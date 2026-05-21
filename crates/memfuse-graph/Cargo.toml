@@ -1,0 +1,18 @@
+[package]
+name = "memfuse-graph"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "CSR-Graph for entity-relation traversal (Signal 3 in 4-Signal Fusion)"
+
+[dependencies]
+memfuse-core = { workspace = true }
+parking_lot = { workspace = true }
+tracing = { workspace = true }
+tokio = { workspace = true }
+async-trait = { workspace = true }
+ahash = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["full", "test-util"] }
