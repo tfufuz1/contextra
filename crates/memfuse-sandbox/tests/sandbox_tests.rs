@@ -1,6 +1,6 @@
 use memfuse_core::{Result, TokenBudget};
-use memfuse_runtime::AgentRuntime;
-use memfuse_runtime::WasmSandbox;
+use memfuse_sandbox::AgentRuntime;
+use memfuse_sandbox::WasmSandbox;
 
 #[tokio::test]
 async fn test_sandbox_initialization() {

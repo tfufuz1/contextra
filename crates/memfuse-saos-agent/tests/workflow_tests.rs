@@ -1,4 +1,4 @@
-use memfuse_orchestrator::{GraphNode, OrchestratorEngine, StateGraph, WorkflowEdge};
+use memfuse_saos_agent::{GraphNode, OrchestratorEngine, StateGraph, WorkflowEdge};
 
 #[tokio::test]
 async fn test_stategraph_construction() {

@@ -1,10 +1,10 @@
 [package]
-name = "memfuse-runtime"
+name = "memfuse-sandbox"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Lightweight runtime environment for MemFuse agents"
+description = "WASM sandbox for secure agent tool execution in MemFuse"
 
 [dependencies]
 async-trait.workspace = true

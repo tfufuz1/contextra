@@ -28,7 +28,7 @@ MemFuse has solid engineering foundations (LSM-Tree, HNSW with SQ8, BM25 with Ge
 | ID | Weakness | Location | Impact |
 |----|----------|----------|--------|
 | **W-05** | **`unwrap()` in production crypto** | [wal_crypto.rs](file:///home/freddy/Arbeitsplatz/DEV/memfuse/crates/memfuse-crypto/src/wal_crypto.rs) L117 `WalHmac::new(key).unwrap()` | Zero-Panic doctrine violation. HMAC init can fail on invalid key lengths → process crash. |
-| **W-06** | **CRIT-001 unresolved: `DocId::from_key()` uses `.expect()`** | `memfuse-core` (documented in AGENTS.md audit findings) | Known since 2026-05-20, still unfixed. |
+| **W-06** | **CRIT-001: DocId::from_key() uses .expect()** | `memfuse-core` | ✅ RESOLVED 2026-05-27 |
 | **W-07** | **HIGH-001: WAL replay has no CRC verification** | `memfuse-store` (documented in AGENTS.md) | Corrupted WAL entries silently accepted on recovery → data integrity risk. |
 
 ### 🟡 Medium — Missing Capabilities (MVP Gap)
@@ -69,7 +69,7 @@ MemFuse has solid engineering foundations (LSM-Tree, HNSW with SQ8, BM25 with Ge
 | Step | Action | Crate | Effort |
 |------|--------|-------|--------|
 | **2a** | Replace `WalHmac::new(key).unwrap()` → `WalHmac::new(key).map_err(...)` with proper error propagation | `memfuse-crypto` | 3 LoC |
-| **2b** | Fix CRIT-001: `DocId::from_key()` `.expect()` → `?` propagation | `memfuse-core` | 5 LoC |
+| **2b** | Fix CRIT-001: `DocId::from_key()` `.expect()` → `?` propagation | `memfuse-core` | ✅ DONE |
 | **2c** | Add CRC32 verification to WAL replay loop | `memfuse-store` | ~30 LoC |
 
 ### Swim Lane 3: RAG Pipeline (W-08, W-10, W-11)

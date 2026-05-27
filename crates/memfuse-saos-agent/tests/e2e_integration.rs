@@ -3,8 +3,8 @@
 // E2E Test: Full Stack Integration
 use memfuse_core::TokenBudget;
 use memfuse_db::{DistanceMetric, MemFuse, MemFuseConfig};
-use memfuse_orchestrator::{GraphNode, OrchestratorEngine, StateGraph, WorkflowEdge};
-use memfuse_runtime::{AgentRuntime, WasmSandbox};
+use memfuse_sandbox::{AgentRuntime, WasmSandbox};
+use memfuse_saos_agent::{GraphNode, OrchestratorEngine, StateGraph, WorkflowEdge};
 use serde_json::json;
 use std::sync::Arc;
 use tempfile::TempDir;

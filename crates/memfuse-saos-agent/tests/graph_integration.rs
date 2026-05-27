@@ -1,4 +1,4 @@
-use memfuse_orchestrator::{GraphNode, StateGraph, WorkflowEdge};
+use memfuse_saos_agent::{GraphNode, StateGraph, WorkflowEdge};
 
 #[test]
 fn test_stategraph_complex_workflow() {

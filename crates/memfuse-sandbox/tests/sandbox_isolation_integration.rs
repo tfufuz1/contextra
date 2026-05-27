@@ -1,5 +1,5 @@
 use memfuse_core::TokenBudget;
-use memfuse_runtime::{AgentRuntime, WasmSandbox};
+use memfuse_sandbox::{AgentRuntime, WasmSandbox};
 
 #[tokio::test]
 async fn test_sandbox_initialization() {
