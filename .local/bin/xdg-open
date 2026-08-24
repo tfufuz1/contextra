@@ -1,5 +1,1 @@
-#!/usr/bin/env bash
-case "$1" in
-  http://*|https://*) exec "/home/freddy/Arbeitsplatz/DEV/memfuse/.local/bin/chromium" "$@" ;;
-  *) exec /nix/store/l6lwzgj70lwmhf1nkdbrcli7sn530lpg-xdg-utils-1.2.1/bin/xdg-open "$@" ;;
-esac
+/nix/store/4dcf00sjlvi0w6qan5xv2wldvmcz3m3k-xdg-open/bin/xdg-open
