@@ -10,6 +10,8 @@ rust-version.workspace = true
 description = "MemFuse — Embedded hybrid-search for AI agents"
 
 [dependencies]
+memfuse-engine = { workspace = true }
+memfuse-cognition = { workspace = true }
 memfuse-sys = { workspace = true }
 memfuse-core = { workspace = true }
 bytes = { workspace = true }
