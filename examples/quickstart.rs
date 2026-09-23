@@ -1,20 +1,20 @@
-//! # MemFuse Quickstart
+//! # Contextra Quickstart
 //!
 //! Demonstrates the core workflow: open a database, insert documents
 //! with embeddings and metadata, then perform semantic search.
 //!
 //! Run with: `cargo run --example quickstart`
 
-use memfuse_db::{MemFuse, MemFuseConfig};
+use contextra_db::{Contextra, ContextraConfig};
 
 #[tokio::main]
-async fn main() -> memfuse_core::Result<()> {
+async fn main() -> contextra_core::Result<()> {
     // 1. Open (or create) a database with 4-dimensional vectors
-    let config = MemFuseConfig {
+    let config = ContextraConfig {
         dimension: 4,
         ..Default::default()
     };
-    let db = MemFuse::open_with_config("./example_data", config).await?;
+    let db = Contextra::open_with_config("./example_data", config).await?;
 
     // 2. Insert documents with embeddings and metadata
     db.insert(
