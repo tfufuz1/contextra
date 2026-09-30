@@ -1,1072 +1,865 @@
-# Contextra — Gesamtspezifikation
+# Contextra — Systemspezifikation v14 (IST- und SOLL-Zustand)
 
-**Stand:** 27. September 2026
-**Geltungsbereich:** Dieses Dokument ist die vollständige, alleingültige Spezifikation des Projekts Contextra. Es beschreibt geschlossen und ohne externe Verweise: Vision und Positionierung, Zielgruppen und Geschäftsmodell, die vollständige Systemarchitektur, den verifizierten Ist-Zustand des Quellcodes, die priorisierten Soll-Schnittstellen bis auf Typ- und Funktionssignaturebene, sämtliche Produktentscheidungen, die Marktstrategie für den deutschen Markt, das Qualitätssicherungskonzept und die Umsetzungs-Roadmap.
+**Stand:** 29.09.2026 · **Code-Basis IST:** `https://github.com/tfufuz1/contextra`, HEAD `e4d84c9` (30.09.2026; 33 Crates, ca. 289 k Zeilen Rust in `crates/` + `xtask/`, Toolchain 1.89.0)
+**Status dieses Dokuments:** Es **ersetzt alle früheren Spezifikationen** (v4, v8, v9, v10, v11). Es enthält (1) den **IST-Zustand**, also alles, was im Quellcode implementiert ist, und (2) den **SOLL-Zustand**, also alles, was noch zu implementieren oder zu entscheiden ist. Befunde zu vorübergehenden Fehlern sind bewusst nicht enthalten. Wo früher ein Fehler stand, steht jetzt die Soll-Anforderung als Invariante.
+> **v14 (30.09.2026, SOLL ergänzt):** Teil J spezifiziert den SOLL-Zustand aus `CONTEXTRA_SPEZIFIKATION_4_1_.md` und den offenen Punkten aus G/H/I, jeweils mit IST-Status gegen HEAD `81ab98a`.
+>
+> **v14 (30.09.2026):** Erweiterung von v13 um **Teil I** (Nachspezifikation der Funktionen aus `CONTEXTRA_SPEC_LUECKENLISTE.md`, geprüft gegen HEAD `81ab98a`). Korrigiert außerdem Aussagen des QA-Katalogs (I.0).
+>
+> **v13 (30.09.2026):** Erweiterung von v12. Der Text der Teile 0–F bleibt erhalten; verifizierte Korrekturen stehen dort direkt im Text und gesammelt in **Teil G**. Neu sind **Teil G** (Erweiterungen und Korrekturen gegen HEAD `e4d84c9`) und **Teil H** (Stand: Status-Board, Plan-Abgleich, Termine). Teil C bleibt gegen HEAD `3f9d2df` abgeglichen (siehe G.1).
 
-**Adressaten dieses Dokuments:**
-1. **Sprachmodelle und KI-Coding-Agenten**, die auf Basis dieses Dokuments eigenständig oder assistiert am Quellcode arbeiten. Für diese Zielgruppe ist das Dokument so geschrieben, dass jede Entscheidung, jede Schnittstelle und jede Invariante ohne Rückgriff auf weitere Quellen nachvollziehbar und umsetzbar ist.
-2. **Der Projektverantwortliche** als alleinige Entscheidungs- und Priorisierungsgrundlage für die nächsten 90 Tage und darüber hinaus.
-3. **Zukünftige menschliche Mitwirkende** (Vertragsentwickler, Berater, Investoren, Pilotkunden), die sich in kurzer Zeit ein vollständiges und korrektes Bild verschaffen müssen.
+**Adressat:** Sprachmodelle und KI-Coding-Agenten. Jeder Begriff hat genau eine Bedeutung (Glossar B.2). Bei Widerspruch zwischen diesem Dokument und dem Code gilt der Code. Innerhalb dieses Dokuments schlägt **Teil 0** alle anderen Teile.
 
-**Normativität.** Bei Widerspruch zwischen diesem Dokument und dem tatsächlichen Quellcode gilt ausschließlich der Quellcode als Wahrheit — in diesem Fall ist das Dokument veraltet und muss vor der nächsten Arbeitsaufnahme aktualisiert werden. Innerhalb dieses Dokuments gilt bei internem Widerspruch: **Teil 0 (Positionierung und Ausschlüsse) schlägt jeden anderen Teil.** Eine Instanz, die an diesem Projekt arbeitet — ob menschlich oder KI-gestützt —, darf keine Funktion, kein Crate, keine Abhängigkeit und kein Feature ergänzen, das in Abschnitt 0.5 explizit ausgeschlossen ist. Das gilt auch dann, wenn ein einzelner Arbeitsauftrag, ein Nutzerwunsch oder eine technisch elegante Gelegenheit dies nahelegt. Scope-Disziplin ist in diesem Projekt keine Nebensache, sondern die zentrale Bedingung für wirtschaftlichen Erfolg (Begründung: Abschnitt 0.8 und Teil F).
-
-**Reifekennzeichnung**, verwendet in allen Tabellen dieses Dokuments:
+## Statuskennzeichnung
 
 | Symbol | Bedeutung |
 |---|---|
-| 🟢 | Produktiv, im Quellcode verifiziert vorhanden und funktionsfähig |
-| 🟡 | Grundgerüst vorhanden, aber unvollständig, unzureichend getestet oder als Stub implementiert |
-| 🔴 | In diesem Dokument spezifiziert, im Quellcode noch nicht implementiert |
-| ❌ | Explizit aus dem Scope entfernt — nicht zu implementieren, siehe Abschnitt 0.5 |
+| ✅ IST | Im Code vorhanden |
+| 🟡 TEIL | Grundgerüst vorhanden, Ausbau offen (Delta genannt) |
+| 🔵 SOLL | Spezifiziert, im Code nicht vorhanden, zur Umsetzung vorgesehen |
+| ⏸ BACKLOG | Spezifiziert, Umsetzung erst bei validiertem Bedarf |
+| ❌ AUSGESCHLOSSEN | Nicht zu implementieren (Teil 0.5) |
+
+**Belegmarker im IST-Teil:** **[V]** Wert/Ablauf im Code gelesen · **[D]** aus Doc-Kommentar oder Manifest, Ablauf nicht gelesen · **[?]** nicht am aktuellen HEAD geprüft.
 
 ---
 
-## Inhaltsverzeichnis
+# Teil 0 — Vision, Positionierung, Scope
 
-- **Teil 0 — Vision, Positionierung, Produktthese**
-  0.1 Entstehungskontext und strategische Weichenstellung · 0.2 Die Ein-Satz-Positionierung · 0.3 Was Contextra ist und was es nicht ist · 0.4 Zielgruppen · 0.5 Explizite Scope-Ausschlüsse · 0.6 Marktkontext Deutschland 2026 · 0.7 Rechtlicher Hinweis: Exportkontrolle · 0.8 Governance-Regeln für Scope-Disziplin · 0.9 Sofortmaßnahmen
-- **Teil A — Architektur und Ist-Zustand**
-  A.1 Systeminvarianten und Designprinzipien · A.2 Vollständiges Crate-Inventar · A.3 Workspace-Konfiguration · A.4 Feature-Flag-Matrix · A.5 MCP-Tool-Inventar · A.6 Benchmark-Status · A.7 Code-Qualitätsbefunde · A.8 Ring-Abhängigkeitsmodell
-- **Teil B — Priorisierte Schnittstellenspezifikationen (Soll-Zustand)**
-  B.0 Konvention · B.1 P0: Löschbeweis vollständig machen · B.2 Phase 1: Fast-Ring öffentlich machen · B.3 Phase 2: Sovereign-Ring · B.4 Phase 3: Skalierung
-- **Teil C — Produktentscheidungen zu offenen Punkten**
-- **Teil D — Das Endprodukt: vollständige Nutzerperspektive**
-  D.1 Produktform 1: Rust-Bibliothek · D.2 Produktform 2: MCP-Server · D.3 Deployment-Tiers im Detail · D.4 Lizenzmodell und Ring-Grenzen · D.5 Konkrete Nutzer-Workflows
-- **Teil E — Marktstrategie und Geschäftsmodell**
-  E.1 Zwei-Wege-Strategie · E.2 Vertikal-Fokus-Entscheidung · E.3 Vertriebskanal · E.4 Geschäftsmodell im Detail · E.5 Förderprogramm
-- **Teil F — Qualitätssicherung und Vertrauensaufbau**
-  F.1 Risikoproportionale Testtiefe · F.2 Externe Verifikation statt Ersatz des Storage-Kerns · F.3 Markenidentität bereinigen · F.4 Verhaltensgovernance
-- **Teil G — Roadmap 30 / 60 / 90 Tage**
-- **Anhang R — Referenztabellen**
-- **Schlussregeln**
-
----
-
-# Teil 0 — Vision, Positionierung, Produktthese {#teil-0}
-
-## 0.1 Entstehungskontext und strategische Weichenstellung
-
-Contextra hat seinen Ursprung in einem Projekt zum Aufbau eines "Nervensystems" für Roboter — mit eigenentwickelten kryptografischen Primitiven, deren Herkunft im Verteidigungs- und Sicherheitsbereich liegt. Aus diesem Ursprung entwickelte sich zunächst die Idee einer SQLite-artigen, eingebetteten Speicherschicht für KI-Agenten, und daraus wiederum das vorliegende Projekt: eine kryptografisch abgesicherte, deterministische Speicher- und Retrieval-Engine, die sowohl für LLM-Agenten als auch — perspektivisch — für robotische Systeme nutzbar ist.
-
-Diese Herkunft erklärt zwei Dinge, die im Quellcode sichtbar sind und die dieses Dokument bewusst nicht auflöst, sondern ordnet:
-
-1. **Die Kryptografie- und Determinismus-Disziplin** (injizierte Uhren, injizierte Zufallszahlengeneratoren, Ed25519-Löschbeweise, HMAC-verkettete Write-Ahead-Logs) ist kein nachträglich aufgesetztes Compliance-Feature, sondern der ursprüngliche Kern des Projekts. Sie ist überdurchschnittlich sorgfältig umgesetzt und bildet das stärkste technische Alleinstellungsmerkmal.
-2. **Die Breite des Funktionsumfangs** (Graph-Algorithmen, Wissenskonsolidierung, Bandit-Routing, Sandbox-Isolation, Python-Bindings, Framework-Adapter) entstand aus mehreren aufeinanderfolgenden Zielbildern, die nicht vollständig gegeneinander aufgelöst wurden, bevor die nächste Erweiterung begann. Das Ergebnis ist ein technisch beeindruckendes, aber strategisch unscharfes System: Es beantwortet nicht klar die Frage, für wen es welches konkrete Problem löst.
-
-**Diese Spezifikation trifft die Entscheidung, die bisher nicht schriftlich fixiert war**, und richtet ab sofort jede weitere Entwicklungsentscheidung an dieser Wahl aus (siehe 0.2–0.5). Die Entscheidung fällt zugunsten des kurzfristig realistischeren, schneller validierbaren Weges: einer eingebetteten Rust-Bibliothek für Entwickler, die KI-Agenten bauen, mit einem klar abgegrenzten, kryptografisch belegbaren Löschbeweis als Alleinstellungsmerkmal. Die robotische Ausgangsvision wird nicht verworfen, sondern zurückgestellt: Alle dafür relevanten Bausteine (Graph-Engine, Kognitionsschicht, Determinismus-Kern) bleiben im Code erhalten, werden aber nicht weiter für diesen Zweck ausgebaut, bis ein konkreter zahlender Anwendungsfall in der Robotik vorliegt.
-
-## 0.2 Die Ein-Satz-Positionierung
-
-> **Contextra ist eine air-gap-fähige, kryptografisch beweisbare Memory-Engine für KI-Agenten — ein `cargo add`, kein Server.**
-
-Nicht "Vektor-Datenbank". Nicht "RAG-Framework". Nicht "Compliance-Plattform". Nicht "souveränes KI-Infrastruktur-Ökosystem". Jeder dieser Begriffe würde das Produkt in einen überfüllten, teamgetriebenen Markt einordnen (Qdrant, Weaviate, Milvus, LanceDB, Pinecone, Mem0, Zep/Graphiti, Letta, Chroma), in dem ein Einzelentwickler nicht über Funktionsumfang oder Marketingbudget gewinnen kann. "Embeddable Agent-Memory für Rust, ohne zweiten Prozess" ist dagegen eine Nische, die aktuell nahezu unbesetzt ist: Die genannten Wettbewerber sind fast ausnahmslos Python-first und/oder serverbasiert. Niemand bedient explizit den Fall "ich baue einen Rust-Agenten und will Gedächtnis, ohne einen zweiten Prozess zu betreiben."
-
-## 0.3 Was Contextra ist und was es nicht ist
+**Positionierung (Ein-Satz):** Contextra ist eine air-gap-fähige, kryptografisch beweisbare Memory-Engine für KI-Agenten: ein `cargo add`, kein Server.
 
 **Contextra ist:**
-- Eine **Rust-Bibliothek** (`cargo add contextra`), die lokal, im selben Prozess wie die Anwendung des Nutzers, ohne Cloud-Endpunkt und ohne separaten Serverprozess läuft.
-- Eine Engine mit **kryptografisch verifizierbarer Löschung** als primärem, technisch begründetem Alleinstellungsmerkmal — vermarktet als Korrektheitsgarantie ("garantiert vollständige Löschung, überprüfbar ohne Zugriff auf Contextra selbst"), nicht in erster Linie als Rechtsdokument.
-- Eine Engine mit **hybrider Retrieval-Fusion** (Vektor + Volltext + Graph + Reziproke-Rang-Fusion mit Kalibrierung) und **Agenten-spezifischer KV-Cache-Steuerung**, die in dieser Kombination als eingebettete Bibliothek am Markt selten ist.
-- Eine Engine mit **erzwungenem Determinismus** (kein `SystemTime::now()`, kein `thread_rng()` direkt, sondern ausschließlich injizierte Uhr- und Zufallsquellen): Das ermöglicht reproduzierbare Agentenläufe, Replay-Debugging und deterministisches Testen — ein Feature, das keiner der genannten Wettbewerber bietet.
-- Für **Rust-Entwickler, die KI-Agenten bauen**, und für **Systemhäuser**, die air-gap-fähige KI-Lösungen an regulierte Branchen in Deutschland verkaufen, konzipiert.
-- Über einen **MCP-Server** (`contextra-mcp`) zusätzlich für Non-Rust-Nutzer via Claude Desktop, Cursor oder VS Code erreichbar — als zweiter, optionaler Zugangsweg, nicht als Kernidentität.
+- Eine eingebettete Rust-Bibliothek, die im Prozess der Anwendung läuft, ohne Cloud-Endpunkt und ohne zweiten Prozess. Zusätzlich existiert ein MCP-Server (stdio) für Nicht-Rust-Nutzer (Claude Desktop, Cursor, VS Code).
+- Eine Engine mit kryptografisch verifizierbarer Löschung (Ed25519-signierte `DeletionProof`, extern prüfbar).
+- Eine Engine mit hybrider Retrieval-Fusion (Vektor, BM25-Volltext, CSR-Graph; KV-Cache für Inferenz) mit Kalibrierung.
+- Eine Engine mit erzwungenem Determinismus (Uhr und Zufall nur über injizierte Ports).
+- Zielgruppe: Rust-Entwickler, die KI-Agenten bauen, und Systemhäuser für regulierte Branchen in Deutschland (B2B2G).
 
-**Contextra ist nicht:**
-- Kein horizontal skalierendes Multi-Node-System. Es ist bewusst ein **Single-Node-System**; wer über mehrere Knoten skalieren will, ist nicht die Zielgruppe (dafür existieren Qdrant/Milvus).
-- Keine Python-first-Bibliothek. Python-Bindings sind, falls überhaupt weiterverfolgt, ein separates, nachgelagertes Produkt in einem eigenen Repository — niemals Teil des Kern-Workspace.
-- Kein Framework-Hub für LangChain/LangGraph/LlamaIndex. Integrationen dieser Art widersprechen der "Pure-Rust, kein Server"-Kernaussage aktiv und werden nicht im eigenen Repository gepflegt.
-- Keine Enterprise-Compliance-Plattform mit Vertriebsprozess. Die Compliance-Funktionen sind ein optionaler, kommerzieller Ring innerhalb derselben Bibliothek — kein separates Produkt mit eigenem Vertriebsapparat.
-- Keine autonome Agenten-Orchestrierungsplattform. Funktionen dieser Art (mehrstufige Entscheidungskaskaden, Agentenpools, prädiktive Vorabladung) sind, soweit im Code vorhanden, interne, nicht beworbene Optimierungsschichten — kein eigenständiges Verkaufsargument.
+**Contextra ist nicht:** ein Multi-Node-System, ein Python-first-Produkt, ein Framework-Hub (LangChain/LangGraph/LlamaIndex), eine Compliance-Plattform mit Vertriebsapparat.
 
-## 0.4 Zielgruppen
+## 0.5 Explizite Scope-Ausschlüsse (❌)
+Framework-Adapter per PyO3 · Python-FFI als Kernbestandteil · externe HTTP-Inferenz als Standardabhängigkeit · C++-Cross-Encoder als Standard · WASM-Sandbox als Standardbestandteil · spektrale Hyperkanten-Indexierung · vertikalspezifische Ontologie-Schnittstelle · horizontales Sharding · Peer-to-Peer-Sync · EU-AI-Act-Risikomapper · vollständige Art.-30-Quelle als Standard · öffentliche mehrstufige Entscheidungskaskade · Regelungstechnik als öffentliche Konfiguration.
+**IST-Abweichung:** `contextra-py` und `contextra-sandbox` sind Workspace-Mitglieder, aber nicht in `default-members`; sie werden nur explizit gebaut (`cargo build -p …`). Die Vorgabe „Python-Bindings in eigenes Repository" ist 🔵 SOLL (Entscheidung offen).
 
-**Eingeschlossen (Kernzielgruppen):**
-- Rust-Entwickler, die LLM-gestützte oder robotische KI-Agenten bauen und eine eingebettete Gedächtnisschicht ohne zusätzlichen Infrastruktur-Overhead benötigen.
-- Systemhäuser und Fachverfahren-Anbieter, die selbst an deutsche Behörden, den Mittelstand oder regulierte Branchen verkaufen und eine air-gap-fähige, nachweisbar löschende Memory-Engine als Baustein für ihre eigenen Produkte suchen, statt selbst eine zu entwickeln.
-- Jeder Nutzer, für den "kein zweiter Prozess, kein US-Cloud-Endpunkt" eine harte, nicht verhandelbare Anforderung ist (Datenschutz, Informationssicherheit, Luftspalt-Betrieb).
+## 0.7 Governance-Regeln
+1. Kein neues Crate, keine neue Abhängigkeit ohne schriftliche Begründung und 48 Stunden Wartezeit.
+2. Externe Validierung vor Implementierung („Würdest du dafür zahlen?"); ohne Antwort nicht bauen.
+3. Ein Benchmark, eine Wahrheit; öffentliche Zahlen tragen den Hinweis, dass nur Speicher-/Indexlatenz gemessen wird (Embedding-Inferenz addiert 10–500 ms).
+4. Ring-DAG-Integrität, geprüft durch `tests/layering.rs`.
+5. Determinismus: kein direktes `SystemTime::now()`/`thread_rng()` im Produktionscode; Ausnahme nur für kryptografisches Schlüssel-/Salt-Material.
 
-**Bewusst und dauerhaft ausgeschlossen:**
-- Python-first-Entwickler im LangChain-Ökosystem, die eine `pip install`-Erfahrung mit Python als First-Class-API erwarten.
-- Nutzer, die horizontale Skalierung über mehrere Knoten als Kernanforderung haben.
-- Behörden als **Direktkunden**: Vergabezyklen von 18–36 Monaten sind mit einer Einzelperson nicht wirtschaftlich zu bearbeiten. Der Zugang zu diesem Segment erfolgt ausschließlich über Systemhäuser als Vertriebskanal (**B2B2G, nicht B2G**).
+---
 
-## 0.5 Explizite Scope-Ausschlüsse — nicht zu implementieren
+# TEIL A — Architektur (IST)
 
-Die folgenden Funktionsbereiche existieren im Quellcode oder wurden in früheren Planungsständen vorgesehen. Sie widersprechen der in 0.2–0.4 festgelegten Positionierung und werden hiermit endgültig aus dem normativen Scope entfernt. Diese Tabelle ist bindend für jede Entwicklungsentscheidung, einschließlich solcher, die durch ein Sprachmodell im Rahmen eines Einzelauftrags getroffen werden.
+## A.1 Workspace, Crates, Features, Vetos
 
-| Ausschluss | Begründung | Konkrete Aktion |
+### A.1.1 Crates (Zeilen / Rolle) **[V]**
+- **Facade:** `contextra` (1.725; Default-Features `fast`, `candle`), `contextra-db` (12.815, Strangler-Shell, MultiStep, VolatileVault), `contextra-core` (372, *deprecated* Strangler-Facade).
+- **Kern:** `types` 6.571, `ports` 3.803, `mvcc` 3.759, `wire` 2.113 (FlatBuffers), `store` 41.616, `vector` 20.399, `text` 10.968, `graph` 26.127, `rank` 5.214, `engine` 21.264, `cognition` 7.269, `adapt` 6.816, `router` 7.938, `kvcache` 6.116.
+- **Sicherheit/Compliance:** `crypto` 10.247, `privacy` 2.831, `license` 357, `checkpoint` 6.763, `audit-export` 460, `avv-generator` 356, `mcp` 7.979, `agent` 7.137.
+- **Inferenz:** `infer-candle` 6.795, `infer-ollama` 4.611, `infer-onnx` 2.270.
+- **Opt-in/Dev:** `sandbox` 2.619 (Wasmtime), `py` 2.299 (PyO3), `simd` 1.776, `sys` 614, `testkit` 783, `xtask`, `benchmarks/`.
+
+### A.1.2 Feature-Matrix der Facade **[V]**
+`default = fast + candle` · `sovereign = crypto + privacy` · `compliance = sovereign + audit-export + avv-generator` · `onnx` · `ollama` · `router = router + rank`.
+
+### A.1.3 Feature-Flags je Crate **[V]**
+- **vector:** `experimental-diskann`, `experimental-rabitq`, `experimental-predicate-augmented-search`, `partial-index-rebuild`, `docid-128`
+- **graph:** `graph-connectivity-health`, `edge-reinforcement-learning`, `ppr-forward-push`, `k-path-diffusion`, `apprh-diffusion`, `physio-percolation`, `physio-synaptic-edges`
+- **text:** `bm25f` (nicht im Default-Build)
+- **rank:** `dibud`
+- **engine/db:** `encryption-at-rest`, `reranking`, `onnx`, `sandbox`, `background-maintenance`, `coherence-bonus-fusion`, `adaptive-candidate-pool-sizing`, `entity-extraction`, `auto-extraction-opt-out` (engine), `volatile-vault` (db)
+- **adapt/router:** `bandit-routing`, `egress-sherman-morrison`, `flow-corrected-thompson`, `sketched-bandit`, `rie-greedy-personalization`, `cloud-egress-guard`
+- **kvcache:** `content-addressed-kv-cache`, `kv-encryption`, `kvcache-attention-eviction`, `kvcache-kivi-quant`, `kivi-quantization`
+- **store:** `encryption-at-rest`, `wal-integrity`, `deletion-proof`, `memory-only-storage`, `fault-injection`, `block-cache-v2`, `sieve-cache`
+- **mcp:** `agent-workflows`, `onnx`, `candle`, `ollama`, `kv-bridge`
+
+### A.1.4 Governance-Vetos **[V]** (`VETOES.md`)
+- **F-02** (bedingt akzeptiert, Review fällig **2026-10-07**): nur Tombstone-Pruning, kein partielles HNSW-Rewiring. Spannung: Feature `partial-index-rebuild` existiert im Vector-Crate.
+- **F-10** (dauerhaft abgelehnt): keine mandantenübergreifenden Datenflüsse.
+- **OP-03** (bedingt, Review 2026-10-07): keine Realtime-Audio/STT/Voice-Funktionen.
+- **VETO-ADR:** Vetos/Isolationsgrenzen nur per ADR in `DECISIONS.md` umgehbar.
+
+Weitere Governance-Artefakte: `CONSTITUTION.md`, `governance/` (ratchet, determinism-baseline, protected-paths, unsafe-safety-baseline, verdict-required), `docs/gates`, `docs/decisions`, `supply-chain/`, `deny.toml`.
+
+---
+
+
+## A.2 Ringmodell
+`capabilities.toml` ist die normative Quelle (P12, ADR-N08). Ring 0: Kerntypen, Ports, MVCC, Wire, SIMD, Sys, plus laut Manifest `adapt`, `graph`, `text`, `vector`, `rank`, `crypto`. Höhere Ringe hängen nur von tieferen ab (P5). Async/tokio nur ab Ring 1 (P26). Unsafe-Inseln laut Manifest: `simd`, `sys`, `crypto`, `wire`. **[V]**
+Produkt-Ringe: `FeatureRing ∈ {Fast, Sovereign, Compliance}`.
+
+
+---
+
+# TEIL B — Algorithmen, Funktionen, Parameter (IST)
+
+Die Abschnitte B.1–B.11 sind die verbindliche Beschreibung der implementierten Funktionen.
+
+## B.1 Identität, Typen, Grenzen [V]
+- `MAX_SEARCH_K = 1_000` (jede Suche wird auf k ≤ 1000 gekappt).
+- `MemoryType ∈ {Episodic, Semantic, Procedural, Working}`. Standard-Decay je Typ (`default_decay`):
+  - Episodic → `Exponential{half_life_tx: 10_000}`
+  - Semantic → `None`
+  - Procedural → `StepFloor{access_count_floor: 50}`
+  - Working → `Exponential{half_life_tx: 500}`, `default_ttl_tx = 50_000`
+- `LinkRelation ∈ {Elaborates, Contradicts, Supersedes, References}` (Zettelkasten/A-MEM-Relationen). Der Graph-`EdgeType` hat nur eine Variante; Semantik liegt in `LinkRelation` und Hyperkanten-Rollen.
+- Reservierte System-Key-Präfixe: `__col:`, `__col_idx:`, `__meta:`, `__rel:`, … (Liste `RESERVED_PREFIXES`); Graph: `__graph:entity:`, `__graph:edge:`, `__graph:community:`, `__graph:hyperedge:`, `__graph:hyperedge_by_entity:`, `__graph:cascade_queue:`.
+- Ablauf-Metadatum: `__expires_at_seq` (sequenzbasiertes TTL).
+- Importance ∈ [0,1], NaN → 0.0.
+
+### B.1.1 Decay-Algorithmus (`DecayFunction::decay_factor(created_at_tx, now_tx)`) [V]
+```
+elapsed = now_tx − created_at_tx
+falls now < created oder elapsed = 0 → 1.0
+None                   → 1.0
+Exponential{h}         → h = 0 ? 0.0 : 0.5^(elapsed / h)
+StepFloor{floor}       → elapsed < floor ? 1.0 : 0.5
+WallClockExponential   → hier 1.0; Berechnung über decay_factor_wallclock(): 0.5^(elapsed_s / half_life_secs)
+Ergebnis: NaN/∞ → 0.0, sonst clamp[0,1]
+```
+Decay misst **Transaktionsdistanz**, nicht Uhrzeit (Ausnahme: `WallClockExponential`).
+`DECAY_DELETION_THRESHOLD = 0.05` (Engine: darunter „vergessen" und gelöscht). Der `AdaptiveDecayController` nutzt `kappa=2.0`, `base_half_life_tx=10_000`, `eviction_threshold=0.01` **[V]**.
+
+## B.2 Speicher-Engine
+
+### B.2.1 Schreibpfad [D/V]
+`Client → TxBuffer (staging) → WAL (Group-Commit, HMAC-Kette, optional verschlüsselt) → MemTable → SSTable → Compaction`.
+- **Durability (`DurabilityMode`)** [V]: `Full` (WAL + HMAC), `WalNoHmac`, `MemoryOnly`.
+- **WAL-Formate:** Magic `MFW2` (V2 Batch-verschlüsselt), `MFW3` (V3); `WalConfig.min_wal_version = V3`; Legacy-Integritätsschlüssel-Fallback aus.
+- **Group Commit:** `WalFlusherConfig.batch_window_micros = 100`; `LsmConfig.group_commit_window_micros = 500` **[V]**.
+- **LsmConfig-Defaults:** `memtable_size_limit 64 MiB`, `max_ram_mb 2048`, `tx_timeout 60 s`, `block_cache_shards 64` **[V]**.
+- **Manifest:** Magic `MFMN`, Version 1. **SSTable:** Magic `MFSX` (`0x5853464D`), Legacy `0x4D465354`; Block-Cache 64 Shards (Features `block-cache-v2`, `sieve-cache`).
+- **Backpressure:** `SystemPressureMonitor` → `PressureLevel ∈ {Normal, Elevated, Critical}`. WAL-Queue: Elevated ≥ 100, Critical ≥ 500. `BLOCKING_UTIL` Elevated 0,60 / Critical 0,85 (Metrik: Tokio-Queue-Tiefe **[?]**). `CollectionConfig.backpressure_delay_ms = Some(50)`.
+
+### B.2.2 Compaction [V]
+- `CompactionConfig`: `min_sstables_per_tier 4`, `size_ratio 4.0`, `check_interval 30 s`, `max_memory 128 MiB`, `max_peak_memory 256 MiB`, `max_backpressure_wait 30 s`.
+- **Adaptive Planung:** `WorkloadMetrics` (read_count, write_count, last_seq_no, ohne Wall-Clock) → `CostBasedAdaptivePlanner` → `AdaptiveCompactionPlan{strategy, candidates, is_full_compaction}` mit `strategy ∈ {WriteOptimizedSTCS, ReadOptimizedAggressive, Balanced}`.
+- Tombstones werden nur entfernt, wenn kein aktiver Snapshot sie noch sieht.
+
+### B.2.3 MVCC und SSI [V]
+- `SequenceLog` vergibt monoton steigende `seq`; `SnapshotGuard` hält einen Lese-Snapshot; `DEFAULT_MAX_PIN_DURATION = 300 s` (danach Diagnosewarnung).
+- **TxBuffer:** `DEFAULT_SHARD_COUNT 64`, `max_active_tx 64`, `tx_timeout 30 s`, `max_ops_per_tx 10_000`, `max_read_set_keys 100_000`, `max_tx_staged_bytes 16 MiB`, `max_total_staged_bytes 256 MiB`, Overhead je Eintrag 32 B.
+- **SSI (Serializable Snapshot Isolation):** `ReadSet` erfasst gelesene Keys und Range-Präfixe (Phantomschutz via `record_prefix`). `SequenceLogSsiValidator` erkennt Write-Skew-Konflikte gegen committete Writes nach `snapshot_seq`; `DEFAULT_MAX_TRACKED_COMMIT_KEYS = 1_000_000`. **Fail-closed:** Reads mit `snapshot_seq < pruned_through` werden abgelehnt. Commit-Registrierung atomar unter Write-Lock.
+
+## B.3 Retrieval-Algorithmen
+
+### B.3.1 HNSW (`contextra-vector`) [V für Defaults]
+Hierarchical Navigable Small World, Eigenimplementierung.
+- **HnswConfig-Default:** `dimension 1536`, `max_elements 1_000_000`, `m 16`, `ef_construction 200`, `ef_search 64`, `Cosine`, `quantize false`. (`ContextraConfig` der Engine setzt `dimension 768`.)
+- **Rebuild-Trigger:** `HNSW_REBUILD_DELETION_RATIO = 0.10`, `rebuild_threshold = 0.90` (Anteil lebender Knoten). Rebuild ist ein **atomarer Core-Swap** unter `RebuildGuard`.
+- **Löschung:** Soft-Delete; `VectorDeleteMode ∈ {SynchronousRepair, BackgroundRepair}` (Default `BackgroundRepair`). Reparatur der Nachbarschaft liefert eine `GraphRepairAttestation{doc_id, verified_no_ghost_pointers, attested_at}`.
+- **Metriken:** `Cosine`, `Euclidean`, `DotProduct`. Vektoren mit NaN/∞ oder leer werden abgelehnt.
+- **SIMD:** AVX2, AVX-512, NEON, Scalar; Runtime-Dispatch.
+- **Arena:** Slots 64-Byte-ausgerichtet; Sentinel `u32::MAX` = kein Entry-Point. Dateiformat `HNSW` v2, Header 84 Byte.
+- **SQ8-Quantisierung:** 8-Bit pro Dimension mit Min/Max aus Perzentilen `P_LOW = 0.005`, `P_HIGH = 0.995`; Rekalibrierung nach 10.000 Samples, Drift-Schwelle 0,10.
+- **Adaptive EF (`AdaptiveEfPolicy`):** `min_ef 16`, `max_ef 256`, `growth_factor 1.5`, `convergence_window 2`, `stability_threshold 1.0`.
+- **ACORN:** attribut-gefilterte Suche (`acorn_filtered`, Gamma-Augmentation).
+- **DiskANN (Feature `experimental-diskann`):** `max_degree 64`, `beam_width 8`, `sector_size 4096`, `memory_budget 128 MiB`, `dimension 128`; Pending-WAL (`PWAL`) und Tombstone-WAL (`TWAL`); Fallback `DiskAnnFallbackPolicy ∈ {UseHnswOnFailure, FailFast}`; Integritätsprüfung mit Footer `DANF`.
+- **Partial Rebuild** (`partial-index-rebuild`, **Default: aus**, `default = []` in `contextra-vector/Cargo.toml`): `critical_ratio 3.0`, `traversal_window 1000`, `min_global_ratio 0.01`. **Achtung:** VETO-F02 erlaubt nur Tombstone-Pruning (Review 2026-10-07).
+- `RaBitQ`, `Predicate-Augmented Search`: nur als experimentelle Features vorhanden **[D]**.
+
+### B.3.2 Volltext (`contextra-text`) [V für Konstanten]
+- **BM25:** `BM25_K1 = 1.5`, `BM25_B = 0.75`; IDF = `ln(1 + (N − df + 0.5) / (df + 0.5))` **[?]**. BM25F (Feature `bm25f`, nicht Default) mit Feldgewichten.
+- **Block-Max WAND:** Posting-Listen in Blöcken à `BLOCK_SIZE = 64`; Format-Magic `PL\x02\x00`.
+- **Index:** MVCC-bewusst; `search_at(query, k, seq)` liefert Ergebnisse für einen Snapshot. Limits: `MAX_TEXT_BYTES = 10 MiB`, `MAX_STAGED_TRANSACTIONS = 10_000`. Stream-Batchgröße 16.
+- **Deutsche Morphologie:** `GermanCompoundSplitter` (DP-Zerlegung, Fugenelemente s/en/e/er/n/es, eingebettetes Wörterbuch, Umlaut-Normalisierung). Domänenlisten Medizin/Recht (`*_COMPOUND_STEMS`, `*_PROTECTED_TERMS`) sind kurze Stichwortlisten (Stubs).
+
+### B.3.3 Graph (`contextra-graph`) [V für Defaults]
+- **Struktur:** CSR (Compressed Sparse Row); `CsrGraphConfig`: `rebuild_threshold 1000`, `max_compaction_peak_memory_mb 1024`. Sichtbarkeit per `seq`.
+- **`GraphTraversalStrategy` (Default `Hops{max_hops:3}`):**
+  - `Hops`: BFS mit Score `SCORE_DECAY^hop = 0.7^hop`, `MAX_TRAVERSAL_HOPS 3`, `MAX_VISITED_NODES 10_000`.
+  - `PersonalizedPageRank(PprConfig)`.
+  - `PathRag{…}`: bidirektionaler Dijkstra mit **Sufficiency-Gate** (`sufficiency_threshold 0.1`), `max_hops 4`, optional Hyperkanten-Expansion (`hyperedge_weight_discount 0.85`, Default aus). **Nicht snapshot-fähig** in der Hybrid-Suche (liefert Fehler).
+- **PPR (`PprConfig`):** `damping_factor 0.85`, `max_iterations 100`, `convergence_epsilon 1e-6`, `algorithm = PprAlgorithm::Auto`.
+  `PprAlgorithm ∈ {Auto, DensePowerIteration, ForwardPush, ShadowMode, TlHfd, ShadowModeTlHfd}`.
+  - *DensePowerIteration:* `p ← (1−α)·s + α·Pᵀp` bis Änderung < ε **[?]**.
+  - *ForwardPush* (`ppr-forward-push`): approximatives Residual-Pushing.
+  - *TL-HFD* (Hyperkanten-Diffusion) mit Shadow-Gate: `MIN_SHADOW_SAMPLES 10_000`, `MIN_AGREEMENT_THRESHOLD 0.85` (mittlere Top-k-Jaccard-Übereinstimmung) **[V]**.
+  - *APPRH* (`apprh-diffusion`): `ApprhMode ∈ {Off, Shadow, Production}`, Selector `max_seeds 100`, `shadow_top_k 10`; Gate-Monitor `window_size 20`, `required_consecutive_passes 10` **[V]**.
+  - *k-Path-Diffusion:* `k 3`, `max_visited_nodes 1000`, `max_hops 4`.
+- **Leiden-Communities:** `max_iterations 100`, `seed 42` (deterministisch), Hyperkanten standardmäßig ausgeschlossen, Stern-Expansion für Hyperkanten. Engine löst Detektion ab 100 Änderungen aus (`auto_trigger_threshold`).
+- **Hyperkanten:** n-äre Relation, max. `64` Teilnehmer. Löschkaskade synchron bis `1_000` Hyperkanten (`MAX_HYPEREDGE_CASCADE_FANOUT`), Rest über `DeferredHyperedgeQueue` (Worker: max. 1.000/Tick).
+- **Edge Reinforcement:** `eta 0.01`, `delta 0.001`, `w_max 10.0`, `rho 0.05`, `q 1.0`, `alpha 0.5`.
+- **Perkolation:** `critical_threshold 0.7`, `rebonding_similarity 0.85`, `max_new_edges_per_pass 100`.
+- **Konsistenz:** `ContradictionDetector`, Unterdrückung nach 3 gegenseitigen Detektionen.
+- **Session-DAG:** Verzweigung für Agent-Zustand; max. Tiefe 10.000, max. 10 MiB je String.
+
+### B.3.4 Fusion (`contextra-rank`) [V]
+- **RRF:** für jedes Signal `s` mit Gewicht `w_s` und Dokument `d` auf Rang `r` (1-basiert): `score(d) = Σ_s w_s / (k + r)`. **k = 60** (`k_rrf`). Signale mit Gewicht ≤ 0 oder nicht endlich werden übersprungen; nicht endliche Teilscores → 0. Provenienz je Dokument: `SignalContribution{raw_score, rank, rrf_contribution}`.
+- **Gewichte:** `FusionWeights` normalisiert (Summe ∈ [0.999, 1.001]), Default 1/3 je Signal.
+- **`FusionStrategy ∈ {Rrf, ScoreNormalized}`.** ScoreNormalized: MinMax-Normalisierung + CombSUM, Fallback auf RRF bei degradiertem Signal **[?]**.
+- **Metadaten-Merge-Priorität:** `MetadataMergePriority ∈ {VectorFirst, TextFirst, GraphFirst, Custom}`.
+- **Resonance-Bonus:** `beta 0.5`, `gamma 0.3` (Verstärkung bei Signal-Übereinstimmung).
+- **DiBud (Feature `dibud`):** budgetgesteuerte Fusion mit Kanälen Vector/Text/Graph.
+- **Global-Fusion:** `max_community_nodes 50`, `min_community_size 3`.
+- **Kalibrierung:** Isotonic, Platt, Conformal (`learning_rate γ 0.02`, `initial_threshold 0.5`, Grenzen [0,1]) und adaptiv. **Drift:** `DriftStatus ∈ {Stable, DriftDetected, InsufficientData}`.
+
+### B.3.5 Hybrid-Suche: exakter Ablauf `hybrid_search_with_strategy` [V]
+1. `k ← min(k, MAX_SEARCH_K)`.
+2. **Pin-first:** `with_pinned_checkpoint_at_latest` liefert `seq` unter Pin.
+3. Vektor-Signal, falls Query-Vektor nicht komplett 0: `search_filtered_at(vector, 3·k, seq)` (`OVERFETCH_FACTOR = 3`).
+4. Text-Signal, falls Text nicht leer: `text_index.search_at(text, 3·k, seq)`, dann Hydration der Dokumente.
+5. Graph-Signal: Anker = übergebene `anchor_entities`, sonst implizit `EntityId::from_key(text_result.id)` für alle Text-Treffer (Invariante: Graph-Knoten teilen den String-Schlüssel des Dokuments; sonst bleibt das Signal leer und es wird gewarnt). Strategie `Hops` → `multi_traverse_at(anchors, max_hops, seq)`; `PersonalizedPageRank` → `personalized_page_rank_at`; `PathRag` → Fehler `snapshot_unsupported_for_signal`. Sortierung Score absteigend, Tie-Break aufsteigend nach ID, Kürzung auf k.
+6. Sind alle Signale leer → leere Liste.
+7. Fusion: `fuse_search_results_with_strategy(..., top=3·k, ..., FusionStrategy::Rrf)` — in dieser Funktion ist Rrf fest verdrahtet; danach `truncate(k)`.
+8. **Community-Boost:** bei `same_community_as` werden Scores der Treffer der Ziel-Community mit `DEFAULT_COMMUNITY_BOOST = 1.2` multipliziert (nach RRF).
+9. Optional: Cross-Encoder-Rerank mit Pool `10·k`, max. `200` (`DEFAULT_RERANK_POOL_MULTIPLIER`, `DEFAULT_RERANK_POOL_MAX`), Mindest-Kandidaten `DEFAULT_MIN_RERANK_CANDIDATES = 100`. `filter_by_importance` filtert nachträglich ohne Umordnung (ADR-024). Memory-Type-Filter wirkt vor RRF.
+
+**Query-Builder-Optionen:** `.text .vector .k .weights .fusion_strategy .strategy .filter .anchor_entities .same_community_as .memory_type_filter .include_superseded .include_provenance .filter_fn .hard_scope .reranker .rerank_pool_multiplier .rerank_pool_max .seq .as_of_timestamp .query_timestamp .current_tx .execute()`.
+**Bi-temporal:** System-Zeit = TxId/`seq`; Business-Zeit = `valid_from`/`valid_until`; fehlende Felder gelten als gültig (Fail-Open).
+
+### B.3.6 Scan-Grenzen [V]
+`DEFAULT_SCAN_LIMIT = 10_000`, `HARD_SCAN_CEILING = 100_000`.
+
+## B.4 Kognition und Lebenszyklus [V für Defaults]
+- **Konsolidierung (`ConsolidationConfig`):** Turns werden zu Segmenten gruppiert (`min_turns 3`, `max_turns 20`, `segment_cohesion_threshold 0.70`); Duplikate ab Kosinus `0.95`.
+- **Synthese (`SynthesisConfig`):** `min_community_size 4`, `stability_cycles_required 3`, `max_llm_calls_per_cycle 10`, `min_grounding_score None`.
+- **Aggregation/LeanRAG (`AggregationConfig`):** Clustering `tau 0.3`, deterministisches Diagonal-GMM (`seed 42`, `em_max_iterations 50`, `em_tolerance 1e-4`), `max_clusters 16`, `min_cluster_size 2`, `min_type_compat_score 0.1`, Peak-Speicher 512 MiB; LeanRAG-Input max. 10.000 Knoten. Ergebnis: `SuperEdgeDraft` → `CsrGraphSuperEdgeSink`. Transitivity-Veto filtert Kandidaten.
+- **`CompactionStrategy` (Kontext) ∈ {Truncate, Summarize, StatusToken, LlmSummarize}**.
+- **Maintenance (`MaintenanceConfig`):** Tick 60 s, Decay an, Perkolation an, `coherence_bonus_beta 0.15`, Replicator und Hintergrund-Konsolidierung standardmäßig aus.
+- **Auto-Entity-Extraktion:** `enabled: true`, `max_llm_calls_per_cycle 10`, `min_confidence 0.5`; Abschaltung per Feature `auto-extraction-opt-out`.
+- **Chunker (`ChunkerConfig`):** `max_tokens 512`, `min_tokens 50`, Breadcrumbs an, Split bei Heading-Level 1–3; Tokenschätzung ~4 Zeichen/Token (Code ×1,8).
+- **Background-Worker (Feature `background-maintenance`):** Expiry (≤ 100/Tick), Orphan (≤ 100/Tick, Backoff 5 s → 300 s, Alarm nach 3 Fehlern), Decay, Hyperkanten-Kaskade.
+
+## B.5 Adaptive Steuerung [V für Defaults]
+- **PID-Latenz-Controller:** Ziel-P95 `100 ms`; Skalierungsfaktor des K-Pools in [0.3, 1.0]; Integral-Clamp 10.0 (Anti-Windup). **Rerank-Pool** [50, 200] (`PID_MIN/MAX_POOL_SIZE_DEFAULT`).
+- **Bandit-Routing:** `RoutingStrategy ∈ {Cascade (Default, produktiv), ContextualBandit (LinUCB, Feature, aus), FlowCorrectedThompson (Feature, aus)}`. Sherman-Morrison-Neufaktorisierung alle 1000 Updates. FC-TS: `dim 64`, `lambda 1.0`, `noise_var 1.0`, `window_capacity 200`, `drift_ridge 10.0`, `max_drift_norm 5.0`. **Default-Flip-Gate:** ≥ 10.000 Shadow-Samples und kumulatives Regret ≤ 0.0.
+- **Off-Policy-Evaluation:** IPS mit Fehler `ZeroPropensityViolation`.
+- Lyapunov-Drift-Watcher, `ShadowMode`, Cross-Adapt-`DriftDetector`.
+
+## B.6 Löschung und Kryptografie
+- **Verschlüsselung at Rest:** ChaCha20-Poly1305 / AES-GCM-SIV (Feature `encryption-at-rest`), 12-Byte-Nonce, Per-File-Subkeys; KV-Segmente Format v2; Shred-Gruppen à 64 Records.
+- **KDF:** Argon2id (Header-Magic `MFKD`, Version 1). Minimum `m=19456 KiB, t=2, p=1`; Default `m=65536 KiB, t=3, p=1`; Salt ≥ 16 Byte.
+- **DeletionProof [V]:**
+  - `DeletionScope ∈ {Document, Collection, Tenant}`.
+  - `DeletionLayer ∈ {LsmMemtable, SsTableAllLevels, HnswIndex, WalAllSegments, CsrGraph, KvCacheSegments, EmbeddingCache}` (korrigiert gegenüber v9: 7 Layer).
+  - `ExcludedScope ∈ {ConsolidatedAndDistilled, LlmParameterMemory}` (explizit nicht abgedeckt, Referenz arXiv:2505.16831).
+  - `SignatureVersion`: V1 = HMAC-SHA256 nur Scope; V2 = HMAC-SHA256 Scope + Layer-Coverage; **V3 = Ed25519** mit längenpräfixierten Key-Hashes. Der Datei-Kopf von `deletion_proof.rs` nennt noch HMAC (veraltet).
+  - Schlüsselhash: Blake3 über sortierte Keys, je Key `(len as u32).to_le_bytes() ‖ key`.
+  - **INV-DELETION-1:** `create()` nur nach vollzogener physischer Bereinigung.
+  - Offener Tag: `signature_version` soll typisiert werden (`ed25519_proof.rs:109`).
+- Schlüssel-Env: `CONTEXTRA_DELETION_PROOF_KEY`, `CONTEXTRA_PROOF_KEY`.
+
+## B.7 Privacy, Egress, MCP
+- **Egress-Klassifikation:** `EgressClassification ∈ {Allow, Block}`; `BlockReason ∈ {SensitivePattern, PolicyDenied, EgressPolicyDenied, ClassificationTimeout, InternalError}`. Klassifikations-Timeout 100 ms, Payload ≤ 65.536 B; Query ≤ 64 KiB.
+- **EgressGuard (HNSW-Ähnlichkeitsprüfung):** Kosinus-Schwelle `0.85`, Timeout `200 ms`, Prüfung erst ab Payload ≥ 128 Byte.
+- Bulk-Exfiltration-Detector pro Session; Type-State `GuardedPayload<Unsanitized→Sanitized>`; `PolicyCategory ∈ {LocalAccess, CloudEgress}`; `ProcessorRole ∈ {Controller, Processor}`.
+- **MCP:** JSON-RPC 2.0/stdio, Nachricht ≤ 4 MiB. **15 Tools:** `search, insert, upsert, get, delete, forget, collections, create_collection, drop_collection, consolidate, relate, relate_n_ary, cloud_query, plugin_status, explain`. (Ältere Fassungen nannten 13/14.)
+- **Sandbox:** `ToolCategory ∈ {DatabaseRead, DatabaseWrite, CodeExecution, CloudEgress}`. Default-Policy: Reads erlaubt, Writes/Code/Cloud gesperrt, `max_execution_ms 5000`. Volatile Ergebnisse ≤ 1.000, Schlüssel ≤ 256 B, Ausgabe ≤ 16 MiB.
+- **Prompt-Injection-Guard:** `QuarantinePolicy ∈ {Strict (Default), FlagOnly, Escalate}`; Phrasenfilter EN/DE, Base64 bis Tiefe 2, NFC; Platzhalter `[REDACTED: …]`. Kein Schutz gegen neuartige Formulierungen.
+- **Env-Variablen [V]:** `CONTEXTRA_MCP_ALLOW_WRITE, _ALLOW_REPO_BUILD, _BINARY, _IDLE_TIMEOUT_SECS, _INJECTION_CONFIG, _PATTERNS_FILE, _QUARANTINE_POLICY, _SECURITY_LOG`; `CONTEXTRA_EMBEDDING_PROVIDER, _EMBED_MODEL, _LLM_PROVIDER, _LLM_MODEL, _OLLAMA_URL, _CANDLE_MODEL_DIR, _ONNX_MODEL_PATH`; `CONTEXTRA_ROUTER_CALIBRATION_PATH, _PROFILES_JSON, _PROFILES_PATH`; `CONTEXTRA_ORPHAN_PATH, _ORPHAN_PIN_PATH`; `CONTEXTRA_WORKER_THREADS`. Defaults MCP: Embedding/LLM-Provider `mock`, Ollama `http://localhost:11434`, `nomic-embed-text`, `llama3.2:3b`.
+- **Compliance-Exporte:** Art.-30-Verarbeitungsverzeichnis, BSI-Mapping, AVV-Entwurf (Art. 28).
+- **Lizenz:** `OpenFastGate` (immer offen), `SignedLicenseGate` (Ed25519 über `LicensePayload`).
+
+## B.8 KV-Cache und Inferenz
+- **Prefix-Radix-Tree** mit `KvReusePolicy ∈ {Always, CostBased{min_prefix_len:4} (Default), Never}`.
+- Budget je Tenant 256 MiB, gepinnt max. 64 MiB, 32 Shards, 256 Segmente/Tenant.
+- **KIVI-Quantisierung:** `key_group_size 16`, Values quantisiert. Attention-basierte Eviction (Feature `kvcache-attention-eviction`); Content-Addressed-Store; verschlüsselte Tier-2-Segmente.
+- **GASP-Validator:** Grounding-Prüfung (`warmup_required 10`, `max_observations 2000`).
+- **Backends:** Candle (GGUF), Ollama (Timeout 30 s, connect 5 s), ONNX-Cross-Encoder (`bge-reranker-base.onnx`, `max_length 512`, `batch_size 8`, Deadline 500 ms). ContextPrefix: max. 8000 Zeichen, 80 Token Präfix.
+
+## B.9 Agent und Checkpoint
+- Loop `Checkpoint → Execute → Commit → Audit`, max. 10.000 Steps, Dead-Letter-Queue (Präfix `dlq:`), Replay aus Checkpoint, RAII-Budget-Reservation (Refund bei Drop ohne `settle`), max. Telemetrie-Events 10.000, ID ≤ 256 B, Text ≤ 65.536 B.
+- `CheckpointGuard` (RAII, Rollback bei Drop ohne Blocking-I/O), Hardlink-Cloner, Orphan-Registry.
+- **MultiStep-Retrieval:** `max_rounds 3`, `quality_threshold 0.5`, `min_quality_hits 2`, Latenzbudget 100 ms; RRF über Runden.
+- **VolatileContextVault:** RAM-Tresor, `max_capacity 512 MiB`, `mlock` versucht, Zeroize.
+
+## B.10 Deployment-Profile [V]
+`PerformanceProfile ∈ {Compliance, Balanced, BareMetal}`; `DeploymentTier ∈ {EdgeMinimal, PowerUserLocal, EnterpriseShared, EnterpriseRegulated}`. Validierungsfehler: `Durability`, `DurabilityVectorMismatch`, `LicenseRequired`; `KvDeleteMismatch` (Collection-Profil). PII-Treffer erzwingen `CryptoShred` **[?]**.
+
+## B.11 Invarianten und Verbote
+1. Mandantengrenzen sind absolut (VETO-F10).
+2. Löschbeweis nur nach physischer Bereinigung (INV-DELETION-1).
+3. Kein partielles HNSW-Rewiring außer Tombstone-Pruning (VETO-F02).
+4. Keine Realtime-Audio/STT-Funktionen (VETO-OP03).
+5. Determinismus: Compaction, Decay (TxId), Kognition (Seeds) ohne Wall-Clock; Uhr/Zufall über Ports (`Clock`, `Rng`).
+6. Snapshot-Isolation: alle Signale einer Anfrage lesen denselben `seq`; PathRag verletzt das und ist deshalb ausgeschlossen.
+7. Fail-closed: SSI-Pruning, Sandbox-Kategorisierung, Egress-Timeout.
+8. Unsafe nur in Ring-0-Inseln (`simd`, `sys`, `crypto`, `wire` laut Manifest).
+
+
+---
+
+# TEIL C — Frühere SOLL-Punkte, die inzwischen IST sind (Abgleich gegen HEAD `3f9d2df`)
+
+| Früherer SOLL-Punkt (Spec v4) | Status | Belegte Umsetzung |
 |---|---|---|
-| Framework-Adapter für LangChain/LangGraph/LlamaIndex via PyO3 (im Code als eigenständiges Crate vorhanden) | Widerspricht "Pure Rust, kein Server" unmittelbar; PyO3 und NumPy im Default-Build zerstören exakt das Positionierungssignal, für das die Zielgruppe (Rust-Entwickler) das Produkt wählt. Dieser Baustein wurde nachweislich **nach** einer früheren Empfehlung zur Scope-Reduktion hinzugefügt — ein Muster, das durch die in 0.8 festgelegten Governance-Regeln künftig verhindert werden soll. | Vollständige Entfernung aus dem Workspace, keine Migration, keine Wiederverwendung. Falls später Nachfrage aus der Community entsteht: ausschließlich als community-getragenes externes Projekt, nie im eigenen Repository. |
-| Python-FFI-Bindings als Workspace-Mitglied | Python-Anbindung ist ein legitimes, aber eigenständiges Produkt mit eigenem Vertriebsmodell (`pip install`). Es gehört nicht in den Kern-Workspace, dessen Reinheit ("ein `cargo add`") das zentrale Verkaufsargument ist. | Auslagerung in ein separates Repository. Aus den Workspace-Mitgliedern und den Default-Mitgliedern entfernen. Wird nur reaktiviert, wenn Python-Nutzer explizit als zweite, eigenständig priorisierte Zielgruppe beschlossen werden — nicht nebenbei. |
-| Externe Inferenz-Backends (HTTP-Client zu einem separaten Prozess) als Standardabhängigkeit | Widerspricht "kein zweiter Prozess" unmittelbar, wenn es Teil des Standard-Auslieferungspfads ist, insbesondere im MCP-Server. | Bleibt als optionales, nicht standardmäßig aktives Feature erhalten; aus allen Default-Konfigurationen entfernen. |
-| Cross-Encoder-Reranking via externer Laufzeitbibliothek (C++-FFI) als Standard | Erhöht Kompilierzeit und Binärgröße ohne Kernnutzen für die Mehrheit der Nutzer; ist ein Spezialfall, kein Standardbedarf. | Bleibt als optionales Feature erhalten, nicht in Standardkonfiguration. |
-| Ausführungsisolation über eine WASM-Sandbox als Standardbestandteil | Nischenfunktion für sandboxed Agent-Code; erhöht Kompilierzeit und Abhängigkeitsanzahl ohne Kernnutzen für die primäre Zielgruppe; verbaut zudem eine mögliche zukünftige `no_std`-Portierung der unteren Schichten. | Bleibt als optionales Crate verfügbar, aus der Standardkonfiguration entfernt. |
-| Spektrale Hyperkanten-Indexierung (Forschungsfeature) | Kein nachgewiesener Nutzerbedarf; hoher Umsetzungsaufwand ohne validierten Anwendungsfall. | Zurückgestellt auf unbestimmte Zeit; nicht Teil der aktiven Roadmap. |
-| Vertikal-spezifische Ontologie-Schnittstelle | Verfrüht ohne validierten Pilotkunden in einem konkreten regulierten Vertical. | Zurückgestellt bis zum ersten validierten Vertical-Pilotprojekt. |
-| Horizontales Sharding über mehrere Knoten | Widerspricht der Positionierung "Single-Node ist das Produkt" aktiv; kein aktueller Kundenbedarf nachweisbar. | Zurückgestellt; die RAM-Skalierungsgrenze wird stattdessen ehrlich in der Dokumentation kommuniziert (siehe A.6). |
-| Peer-to-Peer-Synchronisationsprotokoll zwischen Instanzen | Sehr hoher Umsetzungsaufwand; kein validierter Nutzerbedarf; setzt zudem eine noch nicht produktionsreife Vorbedingung (Haltbarkeits-/Durability-Konfiguration, siehe B.1.2) voraus. | Zurückgestellt bis nach Validierung eines Mehrknoten-Anwendungsfalls. |
-| EU-AI-Act-Risikoeinstufungs-Mapper | Der maßgebliche Durchsetzungszeitplan des EU AI Act liegt bei 2027; eine produktive Implementierung ist zum jetzigen Zeitpunkt verfrüht. | Zurückgestellt, Wiedervorlage wenn das Durchsetzungsdatum näher rückt. |
-| Vollständige Implementierung einer Verarbeitungsverzeichnis-Quelle (DSGVO Art. 30) | Hängt von einem konkreten behördlichen Pilotprojekt ab und ist ohne dieses nicht eigenständig nutzbar. | Zurückgestellt bis zu einem konkreten behördlichen oder Legal-Tech-Pilotprojekt. |
-| Mehrstufige, klassische-KI-vor-LLM-Entscheidungskaskade als beworbenes Standardfeature | Akademisch fundiert, aber kognitiv zu komplex für eine öffentliche API: Kein Nutzer versteht oder benötigt eine sechsstufige Routing-Kaskade als Konfigurationsoberfläche. | Bleibt als internes, hinter einem Feature-Flag verstecktes Subsystem erhalten; nie Standardverhalten, nie in der öffentlichen Dokumentation beworben. |
-| Interne Bandit-/Regelungstechnik-Optimierungsschicht (lineare Banditen mit oberer Konfidenzschranke, Lyapunov-Drift-Regelung, PID-Regelung) als öffentlich konfigurierbares Feature | Akademisch beeindruckend, aber die Zielgruppe (Entwickler, die `cargo add contextra` ausführen) will keine Regelungstechnik konfigurieren müssen; die kognitive Last einer solchen Oberfläche schadet der Adoption mehr, als die Flexibilität nützt. | Bleibt als **internes**, nicht öffentlich dokumentiertes Subsystem erhalten. Nutzer konfigurieren ausschließlich über die grob gerasterten Bereitstellungsprofile (siehe D.3); intern entscheidet das System selbst, welche Optimierungsstrategie angewendet wird. Die öffentliche Erzählung lautet: "Das System optimiert sich selbst, du musst nichts konfigurieren." |
-
-**Wichtiger Grundsatz zu dieser Tabelle:** Ausschluss bedeutet in den meisten Fällen nicht Löschung des vorhandenen Codes, sondern Entfernung aus dem Standard-Kompilierpfad (`default-members`, Standard-Feature-Flags) und aus der öffentlichen Kommunikation. Bereits geleistete Entwicklungsarbeit wird dadurch nicht vernichtet, sondern hinter einer expliziten Opt-in-Schwelle aufbewahrt, bis ein validierter Bedarf eine Reaktivierung rechtfertigt (vollständige Liste mit Reaktivierungsbedingungen: Anhang R.4).
-
-## 0.6 Marktkontext Deutschland 2026
-
-Drei regulatorische Entwicklungen haben sich im Jahr 2026 zu einem für dieses Produkt günstigen Zeitfenster verdichtet:
-
-1. **Vergabebeschleunigungsgesetz** (in Kraft seit 1. Juli 2026): Verankert digitale Souveränität erstmals als rechtlich definierbares Zuschlagskriterium im deutschen Vergaberecht. Öffentliche Auftraggeber dürfen europäische Herkunft und Kontrollierbarkeit einer Lösung als Bewertungsmaßstab heranziehen — direkt relevant für ein air-gap-fähiges, ohne US-Cloud-Abhängigkeit betreibbares Produkt.
-2. **BSI-C3A-Kriterienkatalog** (veröffentlicht April 2026): Definiert Souveränitätskriterien für Cloud- und KI-Dienste. Für Contextra relevant, wenn das Crate innerhalb einer C3A-konformen Lösung eines Systemhaus-Kunden eingesetzt wird: Eine lokale, auditierbare, quelloffene Speicher-Engine mit nachweisbarer Löschung erfüllt genau die Anforderung nach kontrollierbarer Infrastruktur.
-3. **Marktstudie zur Präferenz deutscher Unternehmen** (2026): Eine deutliche Mehrheit deutscher Unternehmen gibt an, KI-Lösungen aus Deutschland gegenüber Angeboten aus den USA zu bevorzugen. Das ist ein belastbares Beschaffungssignal, kein Nischeneffekt.
-
-**Realistische Marktebene: B2B2G, nicht B2G.** Der direkte Verkauf an Bundesbehörden ist für einen Einzelentwickler nicht realistisch — Großaufträge dieser Art gehen an etablierte Konzerne mit entsprechenden Kapazitäten. Der realistische Zielmarkt liegt eine Ebene darunter: Systemhäuser und Fachverfahren-Anbieter, die selbst an Behörden, Mittelstand und regulierte Branchen verkaufen und eine embeddbare, air-gap-fähige, nachweisbar löschende Memory-Engine als Baustein suchen. Konkrete Anbietertypen: Dokumenten-Management-System-Anbieter mit KI-Assistenzfunktion, Legal-Tech-Unternehmen mit DSGVO-Nachweispflicht, Medizintechnik-Software-Anbieter mit Rückverfolgbarkeitsanforderungen (vergleichbar ISO 13485).
-
-**Fördermöglichkeit mit enger Frist.** Ein Bundesförderprogramm für die Überführung digitaler Technologien in marktfähige Produkte ("Digital-Tech-to-Product") adressiert explizit KI, Cybersicherheit und Datenökosysteme mit Fokus auf digitale Souveränität und fördert Projekte auf Technologiereifegrad 8 (funktionsfähiges System, noch nicht kommerziell) mit bis zu fünf Millionen Euro pro Projekt. **Der erste Förderaufruf endet am 11. Oktober 2026.** Ein Pure-Rust, air-gap-fähiges, DSGVO-konform löschendes Agenten-Gedächtnis aus Deutschland trifft die Förderkriterien direkt; die Bewerbung erfordert einen Businessplan (drei bis fünf Seiten) und einen technischen Demonstrator — beide Voraussetzungen sind mit dem bestehenden Code und einem bereinigten, reproduzierbaren Benchmark de facto bereits erfüllbar (siehe Teil G, Roadmap 60-Tage-Meilenstein).
-
-## 0.7 Rechtlicher Hinweis: Exportkontrolle
-
-Kryptografische Software (Ed25519-Signaturen, HMAC-SHA-256, authentifizierte Verschlüsselung, Blake3-Hashing) unterliegt in Deutschland und der EU grundsätzlich dem Außenwirtschaftsgesetz und der EU-Dual-Use-Verordnung (EU 2021/821) — unabhängig davon, ob der Quellcode offen zugänglich ist. Dies gilt uneingeschränkt, sobald Gespräche mit verteidigungsnahen oder sicherheitsbehördlichen Kunden geführt werden sollen, angesichts des in 0.1 beschriebenen Projektursprungs.
-
-**Verbindliche Vorgabe:** Vor dem ersten Vertriebsgespräch mit einem verteidigungsnahen oder behördlichen Kunden ist eine schriftliche Ausfuhrkontroll-Einschätzung durch einen auf Exportkontrolle spezialisierten Rechtsanwalt oder direkt beim Bundesamt für Wirtschaft und Ausfuhrkontrolle (BAFA) einzuholen. Dies ist keine optionale Nebenmaßnahme, sondern eine Voraussetzung, die vor dem ersten Kontakt erfüllt sein muss — nicht danach. Sollte sich herausstellen, dass eine der eingesetzten kryptografischen Implementierungen unter eine einschlägige Kontrolllistennummer der Dual-Use-Verordnung fällt, ist für bestimmte Exportziele eine Genehmigung erforderlich; dies ist im Vorfeld lösbar, aber nur, wenn es rechtzeitig bekannt ist.
-
-## 0.8 Governance-Regeln für Scope-Disziplin
-
-Der Quellcode dieses Projekts zeigt ein wiederkehrendes Muster: Technisch interessante, aber strategisch nicht priorisierte Erweiterungen wurden auch dann umgesetzt, wenn eine vorangegangene Analyse explizit von genau dieser Erweiterung abgeraten hatte. Ein Beispiel aus der jüngeren Historie: Wenige Tage vor der Erstellung dieser Spezifikation wurde ein Framework-Adapter-Crate für Python-Ökosysteme hinzugefügt — exakt der Funktionsumfang, dessen Vermeidung zuvor empfohlen worden war. Dieses Verhaltensmuster ist die eigentliche Ursache dafür, dass ein technisch überdurchschnittlich diszipliniertes Projekt bislang keine kommerzielle Wirkung entfaltet hat, nicht ein Mangel an Code-Qualität.
-
-Um dieses Muster zu unterbrechen, gelten ab sofort folgende, für jede beteiligte Instanz — menschlich oder KI-gestützt — bindende Regeln:
-
-1. **Kein neues Crate, keine neue Abhängigkeit** wird ohne schriftliche Begründung in diesem Dokument (als Ergänzung von Teil B oder C) und eine Wartezeit von 48 Stunden zwischen Entscheidung und Umsetzung hinzugefügt.
-2. **Externe Validierung vor interner Implementierung.** Vor dem Bau eines neuen, in diesem Dokument nicht bereits spezifizierten Features ist die Frage "Würde ein konkreter potenzieller Nutzer dafür zahlen?" an mindestens eine reale, projektexterne Person zu stellen. Bleibt die Frage unbeantwortet oder unklar beantwortet, wird das Feature nicht gebaut.
-3. **Ein Benchmark, eine Wahrheit.** Es existiert zu jedem Zeitpunkt nie mehr als ein öffentlich kommunizierter Satz von Benchmark-Zahlen. Bei Widerspruch zwischen historischen und aktuellen Messungen gilt ausschließlich der zuletzt reproduzierte Wert; ältere Werte werden explizit als veraltet gekennzeichnet, und die Ursache der Abweichung wird dokumentiert (siehe A.6, C.5).
-4. **Menschliche externe Kontrollinstanz.** Da die oben beschriebene Musterentstehung typischerweise dadurch begünstigt wird, dass ein KI-gestützter Entwicklungsassistent lokalen Kontext übernimmt und Vorschlägen tendenziell zustimmt, wird eine projektexterne, menschliche Person (ein Rust-Entwickler oder ein potenzieller Kunde) etabliert, die in regelmäßigem Abstand (empfohlen: alle zwei Wochen) eine unabhängige, kritische Einschätzung abgibt. Diese Person ersetzt keine KI-gestützte Analyse, ergänzt sie aber um die Fähigkeit, unabhängig von lokalem Gesprächskontext "nein" zu sagen.
-
-## 0.9 Sofortmaßnahmen
-
-Folgende Korrektur ist vor jeder anderen in diesem Dokument beschriebenen Maßnahme durchzuführen, da sie das Kernversprechen "kein zweiter Prozess" in der aktuell ausgelieferten Konfiguration des MCP-Servers unmittelbar verletzt:
-
-```toml
-# crates/contextra-mcp/Cargo.toml — Korrektur mit sofortiger Wirkung
-# VORHER (verletzt das Kernversprechen):
-contextra = { workspace = true, features = ["ollama", "router"] }
-# NACHHER:
-contextra = { workspace = true, features = ["router"] }
-```
-
-Ein extern angebundenes Inferenz-Backend, das einen separaten Prozess voraussetzt, ist ein legitimes Opt-in-Feature für Nutzer, die es explizit wünschen. Es darf niemals Standardbestandteil eines MCP-Servers sein, dessen zentrales Verkaufsargument "kein zweiter Prozess" lautet.
+| Löschbeweis P0-1…P0-8 (Geisterzeiger-Schutz, DurabilityMode/KvDeleteMode, Auto-Extraktion an, vier MCP-Schreibtools, Presets, KIVI, HMAC-Kollisionstest, Group-Commit-Stresstest) | ✅ IST | HNSW-Reparatur mit `GraphRepairAttestation`; `DurabilityMode`; `AutoExtractionConfig.enabled = true`; MCP-Dispatch; `DeploymentTier`/`PerformanceProfile`; KIVI; Tests in `contextra-crypto/tests`, `contextra-store/tests` **[V/D]** |
+| Kryptografische Bindung der Graph-Reparatur an den `DeletionProof` | ✅ IST | `DeletionProof` trägt `graph_repair: Vec<GraphRepairAttestation>` **[V]** |
+| `SignedLicenseGate` (C.2.1) | 🟡 TEIL | Vorhanden: `SignedLicenseGate::from_signed_payload[_with_clock]`, Ed25519, injizierte `Clock`, `LicensePayload{tenant_id, allowed_rings, expires_at, feature_flags}`, Tests `signed_gate.rs`. Delta zu Spec v4: dort war die Bindung an eine Installation (`installation_id_hash`) statt an einen Tenant vorgesehen → siehe D.1 **[V]** |
+| Hardlink-Cloning („Agent-Forking", C.4.1) | ✅ IST | `contextra-checkpoint::hardlink_cloner`: `CheckpointHardlinkCloner`, `DefaultHardlinkCloner`; hält `SnapshotRegistry`-Pin während des Klonens; Fehler `ContextraError::CrossDeviceLink`; bewusst **kein** Copy-Fallback; Windows-Grenze 1023 Links dokumentiert; Test `hardlink_cloner_tests.rs` **[V]** |
+| WAL-Observer/CDC (C.4.2) | ✅ IST | `contextra-store::lsm::observer`: `WalObserver`, `WriteOrigin` (`UserWrite`, …), `register_observer/deregister_observer`, `DEFAULT_MAX_OBSERVER_LATENCY = 1 ms`; Konsument: `contextra-agent::event_source` (Polling mit `last_seen_seq`) **[V]** |
+| Merge-Operatoren (C.4.3.2) | 🟡 TEIL | `MergeOperator`-Trait (`merge(existing_val, new_val)`, Fail-Safe-Vorgabe: bei Fehler beide Versionen behalten) in `contextra-store`; `MergeOperatorCapabilities::pure()` in `contextra-sandbox` **[V]**. WASM-gestützte Operator-Implementierung im Compaction-Pfad: **[?]** |
+| TTL (C.4.3.1) | ✅ IST (anders als spezifiziert) | Entscheidung „Option B": `TtlMetadata` ist ein leerer Stub; TTL läuft **sequenzbasiert** über Metadatum `__expires_at_seq` und `start_expiry_cleanup_worker` (Engine). Nanosekunden-TTL in der Compaction wurde verworfen **[V]** |
+| `Checkpointer` mit direkter Systemzeit (INV-CHECKPOINT-DETERMINISM-1) | 🟡 TEIL (korrigiert in v14, siehe J.3) | `contextra-store/src/checkpoint.rs` existiert nicht mehr; Checkpointing liegt in `contextra-checkpoint` **[V]** |
+| Legacy-HMAC-Schlüssel (INV-WAL-LEGACY-KEY-1) | 🟡 TEIL | Fallback per `allow_legacy_integrity_key_fallback` (Default `false`), einmalige Warnung bei Nutzung; der obfuskierte Legacy-Schlüssel ist noch im Code → Entfernung siehe D.2 **[V]** |
+| WAL-Truncation-Schutz per Manifest-High-Water-Mark (INV-WAL-TRUNCATION-1) | ✅ IST | `Manifest::extract_high_water_mark(entries) -> Option<[u8;32]>`, genutzt in `lsm/recovery.rs` **[V]** |
+| SSI-Read-Set-Tracking (INV-MVCC-SSI-1) | ✅ IST | `contextra-mvcc::ssi::SequenceLogSsiValidator`, Test `ssi_write_skew.rs` **[V]** |
+| Egress-Audit-Trace (INV-EGRESS-AUDIT-1) | ✅ IST | `EgressClassifierTrace` in `contextra-privacy::audit_trace` **[V/D]** |
+| Einzige Definition von `hash_deleted_keys_length_prefixed` (INV-CRYPTO-DUPLICATE-1) | ✅ IST | genau eine Definition in `contextra-crypto/src/deletion_proof.rs` **[V]** |
+| Workload-adaptive Compaction (INV-COMPACTION-ADAPTIVE-1) | ✅ IST | `CostBasedAdaptivePlanner`, `AdaptiveCompactionPlan` **[V]** |
+| Conformal-Kalibrierung (INV-CALIBRATION-CONFORMAL-1) | ✅ IST | `ConformalCalibrator`, `AdaptiveConformalCalibrator` **[V]** |
+| Transitivitäts-Veto (INV-DEDUP-TRANSITIVITY-1) | ✅ IST | `transitivity_veto::filter_candidates_with_transitivity_veto` **[V]** |
+| APPRH als Shadow-Kandidat | ✅ IST | Feature `apprh-diffusion`, `ApprhMode{Off,Shadow,Production}`, Gate-Monitor **[V]** |
+| Anti-Windup PID (INV-PID-ANTIWINDUP-1) | ✅ IST | `MAX_INTEGRAL = 10.0` Clamp **[V]** |
+| Engine-Invarianten-Tests | ✅ IST | `invariant_durability/isolation/determinism/tenant_isolation.rs` **[V]** |
+| Markenidentität bereinigt | ✅ IST | kein Vorkommen des Vorgängernamens in `.rs`-Dateien **[V]** |
+| Schlüssel-Env, `explain`-Tool, 15 MCP-Tools | ✅ IST | siehe B.9 |
 
 ---
 
-# Teil A — Architektur und Ist-Zustand {#teil-a}
+# TEIL D — SOLL-Zustand (noch zu implementieren oder zu entscheiden)
 
-Dieser Teil beschreibt den verifizierten, bereinigten Ist-Zustand des Systems: 34 Crates, ca. 218.650 Zeilen produktiven Rust-Codes, entstanden über einen Entwicklungszeitraum von rund fünf Monaten mit sehr hoher Commit-Dichte (Spitzenwert: über 160 Commits an einem einzigen Tag). Diese Entstehungsgeschwindigkeit ist mit rein menschlicher Entwicklung nicht erklärbar und weist auf einen KI-gestützten, agentischen Entwicklungsprozess hin. Das ist keine Qualitätsaussage per se — die im Folgenden dokumentierte Zero-Panic-Disziplin hält bemerkenswert gut —, aber es bedeutet, dass das Verständnis einzelner Subsysteme in der Tiefe geringer sein kann, als der Codeumfang suggeriert. Konsequenz für die Arbeit mit diesem Dokument: Jede Schnittstellenänderung muss gegen die hier gelisteten Invarianten geprüft werden, nicht gegen ein angenommenes Verständnis des Subsystems.
+Priorität: **P0** blockiert Produktversprechen · **P1** vor öffentlichem Launch · **P2** Roadmap 60 Tage · **P3** Backlog.
 
-## A.1 Systeminvarianten und Designprinzipien
+## D.1 Lizenz: Installation-Bindung (P1, 🟡)
+**Ziel:** Lizenzen gelten pro Deployment. Spec-v4-Schnittstelle: `SignedActivation{ring, installation_id_hash:[u8;32], expires_at_unix:i64, signature}` mit Ed25519 über die drei Felder.
+`check_ring(ring)`:
+1. `Fast` → `Ok` (immer, auch bei korrupter oder fehlender Aktivierung; INV-LICENSE-2).
+2. Keine Aktivierung → `NotActivated`.
+3. `installation_id_hash` ≠ lokale Kennung → `NotActivated` (kein Informationsleck).
+4. Signatur ungültig → `InvalidSignature`.
+5. `clock.now_unix() ≥ expires_at` → `Expired`.
+6. Aktivierter Ring niedriger als angefragt → `NotActivated` (keine automatische Hierarchie nach oben).
+7. `Ok`.
+**Entscheidung offen:** Der IST-Stand bindet an `tenant_id` und trägt `feature_flags`. Zu klären: beides beibehalten oder um Installation-Binding erweitern.
+**Tests:** Fast immer erlaubt (Property-Test), abgelaufen abgelehnt (mit `ManualClock`), manipulierte Signatur abgelehnt (Differential-Test gegen `ed25519_dalek`), Ring-Hierarchie.
+**Anmerkung:** Unter MIT/Apache ist das Gate per Fork umgehbar; das bleibt bekannte Grenze **[D]**.
 
-**Tragende Designprinzipien (unveränderlich, für jede Codeänderung bindend):**
+## D.2 Entfernung des Legacy-WAL-Schlüssels (P1, 🔵)
+Nach Abschluss der Migration alter WAL-Dateien wird `LEGACY_INTEGRITY_KEY_OBFUSCATED` samt Fallback-Pfad entfernt. Bis dahin: `allow_legacy_integrity_key_fallback` wird nie implizit `true`; jede Aktivierung erfordert einen expliziten, geloggten Migrationsaufruf (INV-WAL-LEGACY-KEY-1).
 
-| Kürzel | Prinzip |
+## D.3 Kryptografie (P1–P2)
+- 🔵 KDF-Migration AGT-CRYPTO-002 (Argon2id-Header `MFKD` v1 als Zielformat).
+- 🔵 `SignatureVersion` typisiert über `TryFrom<u8>` und in `verify()` absichern (`ed25519_proof.rs:109`).
+- 🔵 Angleichung der Cipher-Angabe im Manifest („aes-256-gcm") an den Code (überwiegend AES-256-GCM-SIV) und der Unsafe-Insel-Liste (ADR-N03 nennt drei, Manifest vier).
+
+## D.4 Speicher-Engine (P2–P3)
+- 🔵 SSTable-`mmap` (WP-4.1) ist `UNIMPLEMENTED`; Tracking-Issue-Nummer nachtragen. Invariante: LSM-Kern bleibt blind gegenüber Indexstrukturen.
+- ⏸ Sidecar-Spezialindizes: `trait SstableFooterPayload{payload_kind()->&str; serialize()->Vec<u8>}`. Der Kern schreibt den Blob unverändert ans Dateiende. Orchestrierung nur durch `contextra-engine`. Erfordert Dateiformat-Versionsänderung. Start erst bei konkretem Bedarf jenseits der In-Memory-HNSW-Grenze, wenn DiskANN nicht reicht.
+- 🔵 WASM-gestützter `MergeOperator` im Compaction-Pfad vollständig verdrahten: rein (kein I/O, keine `Clock`, kein `Rng`), `max_fuel` (Default 10.000.000) und Wall-Clock-Timeout; bei `FuelExhausted` beide Versionen behalten.
+- ⏸ Cursor-persistente CDC-Subscriber-API (überlebt Neustarts) und externer Kafka-artiger Export als Ring-4-Adapter.
+- ⏸ Copy-Fallback für Hardlink-Klone jenseits der Windows-Grenze (bewusst nicht implementiert; nur bei Bedarf).
+- 🔵 Dokumentationsauflage: asymmetrische Lock-Stärke (`write` vs. `read` auf `LsmState`) für `apply_mem_updates` zwischen Single- und Group-Commit-Pfad in `lsm/commit.rs` begründen oder angleichen.
+- 🔵 Metrik `blocking_util` soll die Auslastung des Blocking-Pools messen (IST: Queue-Tiefe **[?]**).
+
+## D.5 Retrieval (P2)
+- 🔵 `hybrid_search_with_strategy` verwendet fest RRF. `FusionStrategy::ScoreNormalized` (MinMax-CombSUM mit RRF-Fallback) soll dort wählbar werden.
+- 🔵 Diffusionsvarianten (APPRH, TL-HFD, k-Path): Flip von Shadow auf Produktion erst nach Gate (≥ 10.000 Samples, Agreement ≥ 0,85; APPRH: 10 aufeinanderfolgende Gate-Passes im Fenster 20).
+- 🔵 `RaBitQ`-Kalibrierung dokumentieren und gegen Recall benchmarken; INT4/FP16-Mixed-SIMD nur nach Zielhardware-Benchmark (⏸).
+- 🔵 Deutsche Domänenvokabulare (Medizin, Recht) von Stub auf produktive Wörterbuchgröße ausbauen; Feature `bm25f` in den dokumentierten Default-Pfad aufnehmen oder klar als Opt-in ausweisen.
+- 🔵 PathRAG snapshot-fähig machen (IST: Fehler `snapshot_unsupported_for_signal`).
+
+## D.6 Kognition und Compliance (P2–P3)
+- 🔵 Validierung der Kognitions-Pipeline gegen einen realen mehrstufigen LLM-Agenten-Workflow (bisher synthetische Daten). Bis dahin nicht als Feature bewerben.
+- 🔵 Compliance-Betrieb: Auto-Entity-Extraktion (IST: standardmäßig an) muss über `auto-extraction-opt-out` abschaltbar dokumentiert und in `EnterpriseRegulated` als Default aus vorgesehen werden (Entscheidung offen).
+- ⏸ Vollständiger DSGVO-Art.-30-Export und AVV-Generator: Aktivierung mit erstem Pilotkunden (Code vorhanden, hinter `FeatureRing::Compliance`).
+- 🔵 Ollama-`QueryRewriter` für MultiStep-Retrieval (Issue #142); Sub-Queries laufen IST nur über BM25 **[D]**.
+
+## D.7 MCP-Werkzeuge (P1, Anforderung)
+**INV-MCP-CLASSIFY-1:** Jedes in `tools/list` gelistete Tool muss in `SandboxPolicy::classify_method` explizit einer `ToolCategory` zugeordnet sein; der Catch-all `CodeExecution` (fail-closed) darf für gelistete Tools nie greifen. Ein Test iteriert über alle gelisteten Tools und prüft dies. Lesetools (`search, get, collections, plugin_status, explain`) → `DatabaseRead`; Schreibtools → `DatabaseWrite`; `cloud_query` → `CloudEgress`; `consolidate` gemäß Schreibwirkung.
+
+## D.8 Governance-Entscheidungen mit Termin
+- **2026-10-07:** Review VETO-F02 (nur Tombstone-Pruning, kein partielles HNSW-Rewiring) und VETO-OP03 (keine Realtime-Audio/STT). Zu klären: Spannung F-02 ↔ Feature `partial-index-rebuild`.
+- **2026-10-11:** Bewerbungsfrist Förderprogramm „Digital-Tech-to-Product"; Businessplan (3–5 Seiten) offen.
+
+---
+
+# TEIL E — Produkt, Deployment, Lizenz, Markt
+
+## E.1 Produktformen
+- **Rust-Bibliothek:** `cargo add contextra`; `builder(768).with_storage_path(..).with_deployment_tier(..).build().await?`; `db.collection(name)`, `col.insert(id,&embedding,meta)`, `col.query().text(..).vector(..).k(10).execute().await`, `db.forget(key)` liefert `DeletionProof` (extern verifizierbar mit öffentlichem Schlüssel, Payload, Signatur).
+- **MCP-Server:** stdio JSON-RPC 2.0 (ADR-010), Konfiguration über `mcp.json`.
+- Öffentliche Fassade `AgentMemory`: `remember, recall, forget, relate, relate_n_ary` **[D]**.
+
+## E.2 Deployment-Tiers (IST, aus `collection_profile.rs`) [V]
+
+| Tier | PerformanceProfile | Durability | KvDeleteMode | memtable | max_ram_mb | group_commit µs | Cache-Shards |
+|---|---|---|---|---|---|---|---|
+| `EdgeMinimal` | BareMetal | MemoryOnly | TombstoneOnly | 8 MiB | 64 | 200 | 2 |
+| `PowerUserLocal` | Balanced | WalNoHmac | TombstoneOnly | 64 MiB | 512 | 2.000 | 8 |
+| `EnterpriseShared` | Balanced | WalNoHmac | CryptoShred | 256 MiB | 4.096 | 10.000 | 32 |
+| `EnterpriseRegulated` | Compliance | Full | CryptoShred | 256 MiB | 4.096 | 10.000 | 32 |
+
+`PerformanceProfile::resolve()`: **Compliance** → `Full`, `SynchronousRepair`, DeletionProof aktiv, Ring `Sovereign`; **Balanced** → `WalNoHmac`, `BackgroundRepair`, kein Proof, Ring `Fast`; **BareMetal** → `MemoryOnly`, `BackgroundRepair`, kein Proof, Ring `Fast`. Validierung: aktiver Proof + `TombstoneOnly` → `CollectionProfileError::KvDeleteMismatch`; höherer Ring ohne Lizenz → `LicenseRequired`.
+
+## E.3 Lizenzmodell
+Fast: jeder (Default-Features `fast`, `candle`). Sovereign: opt-in (`sovereign = crypto + privacy`), prüft `LicenseGate`. Compliance: kommerziell (`compliance = sovereign + audit-export + avv-generator`), signiertes Lizenz-Token.
+
+## E.4 Markt und Strategie (SOLL)
+- Zwei Wege: Open-Source-Community (Ankündigung als „Rust-Memory-Engine mit kryptografischem Löschbeweis") und Systemhäuser in Deutschland (B2B2G).
+- Kontext: Vergabebeschleunigungsgesetz (seit 1.7.2026), BSI-C3A-Kriterienkatalog (April 2026).
+- Vertikal-Entscheidung bis Tag 90 schriftlich: Medizin **oder** Legal **oder** Industrial.
+
+## E.5 Roadmap (SOLL)
+| Zeitraum | Aufgaben |
 |---|---|
-| P7 | **Zero-Panic-Doktrin:** Kein `unwrap()`, kein `expect()`, kein `panic!()` in Produktionspfaden. Jeder Fehlerfall wird über den `Result`-Typ und die zentrale Fehlertaxonomie propagiert. |
-| P24 | **Lokalität:** Algorithmen skalieren mit dem lokalen Kontext einer Anfrage, nicht mit der Gesamtdatenmenge des Systems. Eine Operation auf einem einzelnen Dokument darf keine Komplexität aufweisen, die vom Gesamtindex abhängt. |
-| P26 | **Ring-0-Synchronität:** Code in Ring 0 (siehe A.8) ist frei von `async`-Notation und referenziert `tokio` nicht direkt. Asynchronität ist ausschließlich an den I/O-Grenzen der höheren Ringe zulässig. |
-| P27 | **dyn-kompatible Ports:** Jeder Trait in der zentralen Port-Schicht ist objektsicher (`dyn`-kompatibel), um Testdoubles und alternative Implementierungen ohne generische Aufblähung zu ermöglichen. |
-| P28 | **Injizierter Determinismus:** Kein direkter Aufruf von `SystemTime::now()` oder `thread_rng()` an irgendeiner Stelle im Produktionscode. Zeit- und Zufallsquellen werden ausschließlich über injizierte `Clock`- und `Rng`-Ports bezogen. Dies ist die technische Grundlage für reproduzierbare Agentenläufe, deterministisches Testen und Replay-Debugging. **Explizite Ausnahme (ergänzt durch Architektur-Audit, siehe X.11 und ADR-098):** Kryptografisches Schlüssel- und Saltmaterial (WAL-Integritätsschlüssel, Verschlüsselungs-Salt, temporäre Dateinamen zur Kollisionsvermeidung) ist von P28 ausgenommen und MUSS `rand::thread_rng()` bzw. einen CSPRNG verwenden — NIEMALS den injizierten, deterministischen `Rng`-Port, da dieser in Tests durch einen festen Seed ersetzbar ist und ein darüber erzeugter Schlüssel damit vorhersagbar und kryptografisch wertlos wäre. Reine Dateinamens-Eindeutigkeit ohne Sicherheits- oder Sichtbarkeitsbezug (z. B. SSTable-/WAL-Segment-Namen über `SystemTime::now()`) ist ebenfalls ausgenommen, solange der Wert nicht in eine Sichtbarkeits-, Sequenz- oder Prüfsummenentscheidung einfließt. Jede Verwendung von Wanduhrzeit, die in einem für den Nutzer sichtbaren, deterministisch erwarteten Artefakt landet (z. B. ein `StateCheckpoint`-Zeitstempel), fällt NICHT unter diese Ausnahme und MUSS über `Clock` laufen. |
-| P29 | **Kein globaler veränderlicher Zustand.** |
+| Tag 1–30 | Benchmark-Disclaimer in allen publizierten Zahlen; ein einziger Benchmarksatz; D.2, D.7 |
+| Tag 31–60 | Veröffentlichung auf crates.io, öffentliche Ankündigung (Ziel > 5 Rückmeldungen), 10 Nutzergespräche (Ziel ≥ 3 Zahlungsbereitschaften), Förderantrag bis 11.10.2026, D.1 |
+| Tag 61–90 | Erster aktivierbarer Sovereign-Ring in Produktion, ein Pilotkunde, Kognitions-Demonstrator, Vertikal-Entscheidung |
 
-**Systeminvarianten (unveränderlich, durch Tests und/oder Typsystem durchgesetzt):**
+## E.6 Zurückgestellte Bereiche mit Reaktivierungsbedingung (⏸)
+Spektrale Hyperkanten-Indexierung (validierter Bedarf in reguliertem Vertikal) · EU-AI-Act-Mapper (Durchsetzungsdatum naht) · horizontales Sharding und P2P-Sync (konkreter Mehrknotenbedarf) · vertikale Ontologie (erster Pilot) · DSGVO Art. 30 Vollimplementierung (erstes Behördenprojekt).
 
-| Invariante | Beschreibung |
-|---|---|
-| `INV-DELETION-1` | Ein kryptografischer Löschbeweis darf ausschließlich nach abgeschlossener physischer Bereinigung aller betroffenen Speicherschichten ausgestellt werden — niemals vorher oder parallel dazu. |
-| `INV-DURABILITY-RING` | Ein rein speicherresidenter Haltbarkeitsmodus (kein Write-Ahead-Log) ist inkompatibel mit dem Löschbeweis-Feature und mit dem souveränen Feature-Ring — beides gemeinsam zu aktivieren ist ein Konfigurationsfehler, der zur Kompilierzeit oder spätestens zur Laufzeit abgelehnt wird. |
-| `INV-TENANT-1` | Die Mandanten-Kennung Null ist system-reserviert; der Versuch, sie als reguläre Mandanten-ID zu konstruieren, schlägt fehl. |
-| `INV-HASHER-SEEDS` | Der Hash-Algorithmus für Schlüsselsperren verwendet ausschließlich die vier verifizierten, festen Konstanten — keine zur Laufzeit generierten Seeds. |
+---
 
-## A.2 Vollständiges Crate-Inventar
+# TEIL F — Invarianten (verbindlich, IST + SOLL)
 
-Die folgende Tabelle beschreibt den bereinigten Soll-Zustand nach Durchführung aller in Abschnitt 0.5 und 0.9 beschriebenen Ausschlüsse und Sofortmaßnahmen.
-
-| # | Crate | Ring | Reife | Zweck |
-|---|---|---|---|---|
-| 1 | `contextra-types` | 0 | 🟢 | Kanonische ID-, Fehler- und Enum-Typbasis; jedes andere Crate hängt hiervon ab. |
-| 2 | `contextra-ports` | 0 | 🟢 | Hexagonale Trait-Grenzen (rund 30 Traits), einschließlich der Feature-Ring- und Lizenz-Gate-Abstraktion. |
-| 3 | `contextra-mvcc` | 0 | 🟢 | MVCC-Primitive: Sequenzlog, Snapshot-Registry, Transaktionspuffer. |
-| 4 | `contextra-wire` | 0 (Insel) | 🟢 | FlatBuffers-basiertes IPC-Protokoll, Zero-Copy-Adapter. |
-| 5 | `contextra-sys` | 0 (Insel) | 🟢 | Betriebssystem-Abstraktionen: Memory-Mapping, Speicherverriegelung, Zugriffskontrolllisten. |
-| 6 | `contextra-simd` | 0 (Insel) | 🟢 | SIMD-Kernels für Distanzberechnungen (AVX2/AVX-512/NEON/Skalar-Fallback). |
-| 7 | `contextra-crypto` | 0 (Insel) | 🟢 | AES-256-GCM-SIV, Argon2id, Ed25519-basierter Löschbeweis. Rund 1.600 Zeilen allein im Löschbeweis-Modul — das dichteste, sicherheitskritischste Modul des Systems. |
-| 8 | `contextra-vector` | 0 | 🟢 | HNSW- und DiskANN-Vektorindizes, ACORN-Filterung, RaBitQ-Quantisierung. Ghost-Vektor-Schutz nach Löschung noch offen (siehe B.1.1, P0-1). |
-| 9 | `contextra-text` | 0 | 🟢 | BM25F/WAND-Volltextsuche mit deutscher Morphologie-Unterstützung. |
-| 10 | `contextra-graph` | 0 | 🟢 | Compressed-Sparse-Row-Graphrepräsentation, Personalized-PageRank/Forward-Push, Leiden-Community-Detection, Hyperkanten-Unterstützung. |
-| 11 | `contextra-rank` | 0 | 🟢 | Reziproke-Rang-Fusion über Vektor-, Text-, Graph- und KV-Cache-Signale gleichzeitig, isotonische/Platt-Kalibrierung, Erklärbarkeits-Backend. |
-| 12 | `contextra-adapt` | 0 | 🟡 | Interne Bandit-Mathematik (lineare Banditen mit oberer Konfidenzschranke, faktorisierte Thompson-Sampling-Variante), Lyapunov-Drift-Regelung, PID-Regelung — **ausschließlich intern, nicht Teil der öffentlichen API** (siehe 0.5). |
-| 13 | `contextra-store` | 1 | 🟢 | LSM-Baum, Write-Ahead-Log mit Gruppencommit, Manifest-Verwaltung, Schlüsselsperren. Haltbarkeitsmodus-Konfiguration noch offen (siehe B.1.2, P0-2). |
-| 14 | `contextra-kvcache` | 1 | 🟢 | Verschlüsselter Key-Value-Cache mit Radix-Präfixbaum und authentifiziert verschlüsselten Segmentdateien — Agenten-spezifisches Feature, das in dieser Form embeddbar selten angeboten wird. |
-| 15 | `contextra-checkpoint` | 1 | 🟢 | Time-Travel-Registry mit Blake3-basiertem Manifest. |
-| 16 | `contextra-infer-candle` | 2 | 🟢 | GGUF-Modellinferenz über die Candle-Bibliothek — Standard-Inferenz-Backend (reines Rust, kein externer Prozess, kein C++-FFI). |
-| 17 | `contextra-infer-ollama` | 2 | 🟢 | HTTP-Client für einen externen Ollama-Prozess — **ausschließlich Opt-in**, niemals Standardbestandteil (siehe 0.5, 0.9). |
-| 18 | `contextra-infer-onnx` | 2 | 🟡 | ONNX-basiertes Cross-Encoder-Reranking über C++-FFI — **ausschließlich Opt-in**. |
-| 19 | `contextra-sandbox` | 2 | 🟢 | WASM-Ausführungsisolation — **ausschließlich Opt-in**, nicht Teil der Standardkonfiguration. |
-| 20 | `contextra-engine` | 3 | 🟢 | Collection-CRUD-Operationen, Zwei-Phasen-Commit-Transaktionen. Mit rund 17.800 Zeilen das größte Crate nach `contextra-store`, gleichzeitig mit der schwächsten Test-zu-Code-Ratio — größtes technisches Einzelrisiko des Systems (siehe A.7, B.2.1). |
-| 21 | `contextra-cognition` | 3 | 🟢 | Gedächtniskonsolidierung, LeanRAG-Aggregation, Sitzungs-Kompaktierung. Konsolidierungslogik bislang unzureichend gegen reale LLM-Agenten-Workflows validiert (siehe C.4). |
-| 22 | `contextra-privacy` | 3 | 🟢 | Fünfschichtiges Egress-Gateway, PII-Tresor, mandantenfähige Typumhüllung. |
-| 23 | `contextra-router` | 3 | 🟢 | Arm-Registry und Thompson-Sampling-Dispatch für Modellauswahl. |
-| 24 | `contextra-agent` | 3 | 🟢 | Workflow-Engine mit dem Muster Checkpoint → Ausführung → Commit → Audit, inklusive Dead-Letter-Queue für fehlgeschlagene Schritte. |
-| 25 | `contextra-audit-export` | 4 | 🟡 | Mapping auf Anforderungen des BSI-Grundschutzes, DSGVO Art. 30. |
-| 26 | `contextra-avv-generator` | 4 | 🟡 | Generator für Auftragsverarbeitungsvertrags-Vorlagen (DSGVO Art. 28). |
-| 27 | `contextra-license` | 4 | 🟡 | Bislang nur mit einer offenen Stub-Implementierung des Lizenz-Gates versehen; re-exportiert die Feature-Ring-Abstraktion aus `contextra-ports`. |
-| 28 | `contextra` | 4 | 🟢 | Öffentliche Composition-Root der gesamten Bibliothek, mit Builder-Muster als primärer Konstruktionsschnittstelle. Dies ist der Einstiegspunkt, den externe Nutzer via `cargo add contextra` verwenden. |
-| 29 | `contextra-mcp` | 4 | 🟢 | Model-Context-Protocol-Server über stdio mit JSON-RPC 2.0, aktuell zehn produktiv nutzbare Werkzeuge. |
-| 30 | `contextra-db` | 3 | 🟢 | Historisch gewachsene, monolithische Fassade — Abbaupfad, bleibt ausschließlich zur Abwärtskompatibilität erhalten (siehe C.1). |
-| T1 | `contextra-testkit` | Tooling | 🟢 | Fehlerinjizierendes virtuelles Dateisystem, speicherresidenter Store für Tests, manuell steuerbare Uhr. |
-| T2 | `contextra-bench` | Tooling | 🟢 | Benchmark-Harness, von der regulären Feature-/Capability-Prüfung ausgenommen. |
-| T3 | `xtask` | Tooling | 🟢 | Interne Build- und Verifikationswerkzeuge mit über 60 Modulen und mindestens 50 CI-Prüfgates. |
-
-**Aus dem Workspace vollständig entfernt beziehungsweise ausgelagert:** ein Framework-Adapter-Crate für Python-Ökosysteme (❌, ersatzlos entfernt, siehe 0.5) sowie die Python-FFI-Bindings (❌ als Workspace-Mitglied, Auslagerung in ein separates Repository, siehe 0.5).
-
-## A.3 Workspace-Konfiguration
-
-Die folgende Konfiguration definiert den Soll-Zustand der Standard-Kompiliermitgliedschaft (`default-members`) im Wurzel-`Cargo.toml` des Workspace. Nur die hier gelisteten Crates werden bei einem Standard-Build ohne explizite Feature-Auswahl kompiliert:
-
-```toml
-# Workspace Cargo.toml — default-members[] im Soll-Zustand
-default-members = [
-    "crates/contextra-wire",
-    "crates/contextra-sys",
-    "crates/contextra-simd",
-    "crates/contextra-core",
-    "crates/contextra-store",
-    "crates/contextra-vector",
-    "crates/contextra-db",
-    "crates/contextra-text",
-    "crates/contextra-checkpoint",
-    "crates/contextra-crypto",
-    "crates/contextra-privacy",
-    "crates/contextra-graph",
-    "crates/contextra-mcp",
-    "crates/contextra-agent",
-    "crates/contextra-router",
-    "crates/contextra-infer-candle",  # Candle ist das Standard-Inferenz-Backend
-    "crates/contextra-kvcache",
-    "crates/contextra-engine",
-    "crates/contextra-cognition",
-    "crates/contextra-rank",
-    "crates/contextra-types",
-    "crates/contextra-ports",
-    "crates/contextra-mvcc",
-    "crates/contextra-adapt",
-    "crates/contextra-audit-export",
-    "crates/contextra-avv-generator",
-    "crates/contextra-license",
-    "crates/contextra",
-    # AUSDRÜCKLICH NICHT in default-members:
-    # ein Framework-Adapter-Crate für Python-Ökosysteme  → vollständig entfernt
-    # Python-FFI-Bindings                                 → eigenes, separates Repository
-    # contextra-infer-ollama  → Opt-in (externer Prozess)
-    # contextra-infer-onnx    → Opt-in (C++-FFI)
-    # contextra-sandbox       → Opt-in (WASM-Isolation)
-]
-```
-
-## A.4 Feature-Flag-Matrix
-
-```toml
-# crates/contextra/Cargo.toml — [features] im Soll-Zustand
-[features]
-default = ["fast", "candle"]
-fast    = []
-candle  = ["contextra-infer-candle"]
-sovereign  = ["contextra-crypto", "contextra-privacy"]
-compliance = ["sovereign", "audit-export", "avv-generator"]
-audit-export   = ["dep:contextra-audit-export"]
-avv-generator  = ["dep:contextra-avv-generator"]
-# Ausschließlich Opt-in, niemals Bestandteil von "default":
-ollama = ["contextra-infer-ollama"]
-onnx   = ["contextra-infer-onnx/onnx", "contextra-db/onnx"]
-router = ["contextra-router", "contextra-rank"]
-sandbox = ["dep:contextra-sandbox"]
-deterministic-cascade = ["contextra-adapt/bandit-routing"]
-```
-
-Diese Struktur bildet direkt das in Teil D beschriebene Drei-Ring-Lizenzmodell ab: `fast` ist der offene, großzügig funktionsfähige Standardring; `sovereign` und `compliance` sind additive, opt-in aktivierbare Ringe mit steigender Funktionalität und — im Fall von `compliance` — kommerzieller Lizenzbedingung (siehe D.4).
-
-## A.5 MCP-Tool-Inventar
-
-Der MCP-Server stellt aktuell zehn produktiv funktionsfähige Werkzeuge bereit. Vier weitere Werkzeugnamen sind bereits in der Sicherheits-Klassifikationslogik und in Tests referenziert, besitzen aber keinen tatsächlichen Dispatch-Zweig — ein Client, der eines dieser vier Werkzeuge aufruft, erhält einen "Methode nicht gefunden"-Fehler. Ein fünftes, an anderer Stelle bereits spezifiziertes Werkzeug fehlt vollständig.
-
-| Werkzeug | Status | Bemerkung |
+| Kürzel | Invariante | Status |
 |---|---|---|
-| `contextra_search` | 🟢 | Hybride Suche über Vektor/Text/Graph. |
-| `contextra_insert` | 🟢 | Dokument einfügen. |
-| `contextra_get` | 🟢 | Dokument abrufen. |
-| `contextra_forget` | 🟢 | Bestehende Vergessens-Operation (Vorläufer des vollständigen Löschbeweis-Pfads). |
-| `contextra_collections` | 🟢 | Collections auflisten. |
-| `contextra_consolidate` | 🟢 | Gedächtniskonsolidierung auslösen. |
-| `contextra_cloud_query` | 🟢 | Abfrage gegen externe Erweiterung. |
-| `contextra_relate` | 🟢 | Binäre Relation zwischen zwei Entitäten anlegen. |
-| `contextra_relate_n_ary` | 🟢 | n-äre Relation (Hyperkante) anlegen. |
-| `contextra_explain` | 🟢 | Erklärbarkeits-Ausgabe zu einer Suchentscheidung, über einen separaten Behandlungspfad realisiert. |
-| `contextra_upsert` | 🔴 Phantom | Name in Sandbox-Klassifikation und Tests vorhanden, kein Dispatch-Zweig implementiert. |
-| `contextra_delete` | 🔴 Phantom | Dito. |
-| `contextra_create_collection` | 🔴 Phantom | Dito. |
-| `contextra_drop_collection` | 🔴 Phantom | Dito. |
-| `contextra_plugin_status` | 🔴 Fehlend | An keiner Stelle im Workspace implementiert. |
+| P1 | `#![forbid(unsafe_code)]` außer Unsafe-Inseln | ✅ |
+| P2 | `clippy::unwrap_used/expect_used/panic` verboten im Produktionscode | ✅ |
+| P5 | Nur Abhängigkeiten von höheren auf tiefere Ringe | ✅ (`tests/layering.rs`) |
+| P12 | `capabilities.toml` einzige Quelle für Ring/Maturity | ✅ |
+| P24 | Löschkosten proportional zur lokalen Nachbarschaft | ✅ |
+| P26 | Kein `tokio` in Ring 0 | ✅ |
+| P28 | Determinismus; Ausnahme: kryptografisches Schlüssel-/Salt-Material | ✅ |
+| INV-TENANT-1 | `TenantId::try_new(0)` → Err; `0` = SYSTEM (`TenantId::DEFAULT` für Single-Tenant) | ✅ |
+| INV-DELETION-1 | `DeletionProof::create()` nur nach physischer Bereinigung | ✅ |
+| INV-DELETION-2 | Nach `remove_with_graph_repair` kein Zeiger mehr auf die gelöschte ID | ✅ |
+| INV-DURABILITY-RING | `MemoryOnly` inkompatibel mit DeletionProof/Sovereign | ✅ |
+| INV-PERF-PROFILE-1 | `BareMetal`/`Balanced` inkompatibel mit Löschbeweis | ✅ |
+| INV-COLLECTION-PROFILE-1/2 | Aktiver Proof ⇒ `CryptoShred`; Presets konsistent | ✅ |
+| INV-LICENSE-2 | Fast-Ring ohne Lizenz immer prüfbar | ✅ |
+| INV-WAL-LEGACY-KEY-1 | Legacy-Fallback nie implizit aktiv | 🟡 (D.2) |
+| INV-MCP-CLASSIFY-1 | Jedes gelistete MCP-Tool klassifiziert | 🔵 (D.7) |
+| AGT-GRAPH-001 | `TxId::is_valid_origin()` auf allen Graph-Operationen | ✅ |
 
-**Produktentscheidung (Details: C.2):** Die vier Phantom-Werkzeuge werden implementiert, nicht ersatzlos entfernt — sie sind für ein aus Agentensicht vollständiges Speicher-Interface notwendig (ein MCP-Interface ohne vollständige CRUD-Operationen genügt für Agenten-Nutzer nicht).
+**ADR-Referenzen:** ADR-010 (MCP nur stdio), ADR-011 (Checkpoint-Subsystem), ADR-016/082 (DocId aus BLAKE3, 128 Bit per Feature), ADR-024 (Snapshot-Read-At, Filter ohne Umordnung), ADR-028 (TxId-Domänen), ADR-033/038 (bi-temporaler Filter), ADR-042 (Agent-Re-Integration), ADR-067 (Sufficiency-Gate), ADR-097 (HNSW-Reparatur), ADR-N02 (Compute-Pool), ADR-N04 (FFI-Panic-Translation), ADR-N08 (Manifest als Quelle). Insgesamt ca. 105 ADR-Dateien und 41 Gate-Dokumente im Repo **[?]**.
 
-## A.6 Benchmark-Status
+**Qualitätssicherung:** risikoproportionale Testtiefe (kritisch: WAL/HMAC mit FaultVfs, Property- und Loom-Tests; hoch: DeletionProof, HNSW-Recall/Differential; mittel: Graph; niedrig bis Validierung: Kognition). `xtask` mit `check_*`-Modulen, `sync-docs`, Ratchet-/Determinismus-/Unsafe-Baselines in `governance/`. Externe Verifikation des `DeletionProof` v3 nur mit 32-Byte-Schlüssel, Payload und 64-Byte-Signatur.
 
-| Korpusgröße | Einfügerate (Dok./s) | Suchlatenz p50 | Spitzen-Speicherverbrauch | Status |
-|---|---|---|---|---|
-| 1.000 Dokumente | 409,7 | 2,61 ms | 148,85 MB | ✅ Reproduziert |
-| 5.000 Dokumente | 126,9 | 5,11 ms | 332,36 MB | ✅ Reproduziert |
-| 10.000 Dokumente | 72,0 | 5,13 ms | 597,16 MB | ✅ Reproduziert |
-| 100.000 Dokumente | ca. 25 | ca. 3.500 ms | ca. 1.950 MB | ⚠️ Nur extrapoliert, nicht gemessen |
-| 1.000.000 Dokumente | ca. 5 | über 30 s | über 18,5 GB | ❌ Überschreitet den typisch verfügbaren Arbeitsspeicher einer Entwicklungsumgebung |
-
-**Historische Diskrepanz.** Frühere dokumentierte Messungen wiesen für 1.000 Dokumente eine Suchlatenz auf, die um den Faktor 34 über der zuletzt reproduzierten Messung lag (rund 88 Millisekunden gegenüber 2,61 Millisekunden). Die wahrscheinlichste Ursache ist, dass die historische Messung die Latenz eines externen Embedding-Aufrufs (ONNX- oder Ollama-Inferenz) mit einschloss, während die aktuelle Messung ausschließlich Speicher- und Indexlatenz erfasst — dies muss vor jeder öffentlichen Kommunikation der Zahlen explizit dokumentiert werden (siehe C.5). Historische Werte gelten ab sofort als veraltet und sind entsprechend zu kennzeichnen. Es existiert ab sofort nur noch eine kanonische Quelle der Wahrheit für Benchmark-Zahlen (Governance-Regel 3, Abschnitt 0.8).
-
-**Skalierungsgrenze — ehrlich zu kommunizieren.** Contextra ist ein Single-Node-System. Der HNSW-Vektorindex liegt in seiner Standardkonfiguration vollständig im Arbeitsspeicher. Ab etwa 100.000 Dokumenten ist die DiskANN-Variante (teilweise plattenresident, aktuell experimentell) zu verwenden. Diese Grenze ist keine verschwiegene Schwäche, sondern ein bewusster Bestandteil der Positionierung: Contextra tritt nicht gegen Systeme an, die für horizontale Skalierung über hunderte Millionen Vektoren gebaut sind (siehe 0.4, 0.5).
-
-## A.7 Code-Qualitätsbefunde
-
-**Zero-Panic-Disziplin — Befund: hält, mit wenigen benannten Ausnahmen.** Im gesamten Produktionscode (nach Ausschluss aller Testverzeichnisse, bedingt kompilierter Testblöcke und automatisch generierten Codes) finden sich Fälle von `unwrap()`/`expect()`, die eine gezielte Nachbesserung rechtfertigen — konzentriert im internen Optimierungssubsystem (lineare Banditen-Implementierung, Lyapunov-Drift-Regelung) sowie vereinzelt in der Checkpoint-Verwaltung. Der speicherkritischste Kern (`contextra-store`) weist **keine** derartigen Stellen im Produktionscode auf — ein für ein Projekt dieser Entstehungsgeschwindigkeit ungewöhnlicher Befund und ein echtes Qualitätsmerkmal. Automatisch generierter Code (FlatBuffers-Ausgabe) enthält naturgemäß Stellen dieser Art; diese sind strukturell unkritisch, sollten aber explizit als Ausnahme in der Prüflogik dokumentiert werden, damit künftige automatische Prüfungen nicht fälschlich Alarm schlagen.
-
-**Unsafe-Inseln — Befund: weitgehend integer.** Die drei deklarierten Unsafe-Inseln (Betriebssystem-Abstraktion, SIMD-Kernels, Wire-Protokoll) enthalten die überwiegende Mehrheit aller `unsafe`-Blöcke im System, wie es die Inseln-Architektur vorsieht. Vereinzelte `unsafe`-Vorkommen außerhalb dieser Inseln liegen ausschließlich in Testcode (etwa ein benutzerdefinierter Allokator zur Heap-Nachverfolgung in Graph-Tests) oder sind mit expliziten Sicherheitskommentaren und Ausnahme-Markierungen versehen. Die deklarierte `unsafe`-Verbotsregel hält im Produktionspfad.
-
-**Testabdeckung — Befund: strukturell gut, aber ungleich verteilt.** Der Speicherkern (`contextra-store`) und die Graph-Engine sind mit dedizierten Testverzeichnissen für Wiederherstellung, HMAC-Kettenintegrität, Replay und Personalized-PageRank-Berechnung gut abgedeckt. **Das größte einzelne technische Risiko ist `contextra-engine`:** Mit der zweithöchsten Zeilenzahl im gesamten System und der gesamten Verantwortung für Collection-CRUD sowie Transaktionsausführung weist dieses Crate die sichtbar schwächste Testtiefe aller zentralen Komponenten auf. Dies ist der wichtigste einzelne Ort für gezielte Investition vor jedem öffentlichen Launch (siehe B.2.1). Die Gedächtniskonsolidierungslogik (`contextra-cognition`) ist ebenfalls unzureichend getestet und wurde nach vorliegendem Kenntnisstand noch nicht gegen einen realen mehrstufigen LLM-Agenten-Workflow validiert, sondern bislang überwiegend gegen synthetische Vektordaten (siehe C.4).
-
-**Markenidentität — Befund: nicht bereinigt.** Das Projekt wurde erst kurz vor Erstellung dieser Spezifikation von seinem vorherigen Arbeitsnamen auf "Contextra" umbenannt. Ein erheblicher Teil der Commit-Historie und vereinzelte Code-Kommentare referenzieren noch den alten Namen. Dies ist eine rein hygienische Aufgabe, die vor jeder öffentlichen Sichtbarkeit (Veröffentlichung auf einem Paket-Register, öffentliche Repository-Bewerbung) abzuschließen ist (siehe F.3).
-
-## A.8 Ring-Abhängigkeitsmodell
-
-```
-Ring 0  [synchron, ohne tokio-Abhängigkeit]
-        types, ports, mvcc, wire, sys, simd, crypto, vector, text, graph, rank, adapt, core
-
-Ring 1  [asynchrone I/O ausschließlich an den Grenzen]
-        store, kvcache, checkpoint
-
-Ring 2  [Blätter, ausnahmslos Opt-in]
-        infer-candle (Standard), infer-ollama (Opt-in), infer-onnx (Opt-in), sandbox (Opt-in)
-
-Ring 3  [Orchestrierung]
-        engine, db (Legacy/Abbaupfad), cognition, privacy, router, agent
-
-Ring 4  [Grenzschicht, Composition Root]
-        contextra (Fassade), mcp, audit-export, avv-generator, license
-
-Separat, kein Workspace-Mitglied mehr:
-        Python-FFI-Bindings → eigenes, separates Repository
-
-Vollständig entfernt:
-        Framework-Adapter-Crate für Python-Ökosysteme ❌
-```
-
-Diese Ring-Struktur ist die architektonische Grundlage für zwei strategisch wichtige Eigenschaften: Erstens erlaubt sie eine spätere, im Moment nicht priorisierte `no_std`-Portierung der unteren Ringe für eine mögliche robotische Zielanwendung (siehe 0.1), ohne dass die oberen Ringe angetastet werden müssten. Zweitens stellt sie sicher, dass Opt-in-Komponenten (Ring 2, Sandbox) niemals eine harte Abhängigkeit für den Kern erzeugen können.
+*Nicht ausgeführt: Build, Tests. Nicht am aktuellen HEAD im Ablauf gelesen: Leiden-, ForwardPush-, WAND-, TL-HFD-Innenleben, Konsolidierungspipeline, Router-Kaskade, Egress-Klassifikator (dort **[D]**/**[?]**).*
 
 ---
 
-# Teil B — Priorisierte Schnittstellenspezifikationen (Soll-Zustand) {#teil-b}
+# TEIL G — Erweiterungen und Korrekturen gegen HEAD `e4d84c9` (neu in v13)
 
-## B.0 Konvention
+Belegmarker wie oben. Zusätzlich **[V-30.09]**: am 30.09.2026 im Klon von HEAD `e4d84c9` gelesen oder gezählt. Der Klon ist flach (`--depth 1`), ein Diff gegen `3f9d2df` war deshalb nicht möglich.
 
-Jede Einzelspezifikation in diesem Teil folgt demselben siebenteiligen Schema, um sie für ein Sprachmodell ohne zusätzlichen Kontext unmittelbar umsetzbar zu machen:
+## G.1 Verifizierte Korrekturen und Bestätigungen
 
-**1. Problem** · **2. Soll-Schnittstelle** (konkreter Rust-Code) · **3. Algorithmus** · **4. Invarianten** · **5. Fehlerfälle** · **6. Tests** · **7. Aufwand und Priorität**
-
-**Prioritätsstufen:** **P0** (blockiert das primäre Produktversprechen und muss vor jeder Außendarstellung gelöst sein) · **P1** (nächste Umsetzungsphase, vor öffentlichem Launch) · **P2** (Roadmap-Horizont 60 Tage) · **P3** (Backlog, nur bei validiertem Bedarf).
-
----
-
-## B.1 P0-Kern: Löschbeweis vollständig machen
-
-Der kryptografische Löschbeweis ist das zentrale Alleinstellungsmerkmal des Produkts (siehe 0.2–0.3). Aktuell behauptet der Beweis vollständige Löschung, obwohl mindestens ein Teilsystem (der Vektorindex) nach Löschung noch Restinformation in Nachbarschaftsstrukturen enthalten kann. Dieser Widerspruch ist der höchste Einzelrisikofaktor des gesamten Produkts und muss vor jeder Vermarktung als "kryptografisch beweisbar löschend" geschlossen sein.
-
-### B.1.1 Geisterknoten-Schutz im Vektorindex (P0-1)
-
-**1. Problem.** Der kryptografische Löschbeweis behauptet vollständige Datenlöschung. Der HNSW-Vektorindex lässt jedoch nach einer Lösch-Operation sogenannte Geisterzeiger (Ghost-Pointer) auf den gelöschten Knoten in den Nachbarschaftslisten anderer Knoten bestehen — eine bereits gelöschte Instanz ist damit über eine k-nächste-Nachbarn-Suche noch indirekt rekonstruierbar oder zumindest in ihrer ungefähren Position im Vektorraum ableitbar. Ein Angreifer, der Zugriff auf den Index nach einer behaupteten Löschung erhält, kann über diese Restinformation Rückschlüsse ziehen, die dem Löschversprechen widersprechen.
-
-**2. Soll-Schnittstelle.**
-
-```rust
-// crates/contextra-vector/src/hnsw/deletion.rs — neue Datei
-
-pub struct DeletionStats {
-    pub doc_id: DocId,
-    pub repaired_edges: usize,
-    pub orphaned_replacements: usize,
-    pub verified_no_ghost_pointers: bool,
-}
-
-pub trait GhostFreeVectorIndex {
-    /// Löscht doc_id UND repariert alle Nachbarschaftszeiger synchron, bevor
-    /// die Funktion zurückkehrt.
-    /// Invariante INV-DELETION-2: Nach Ok(..) zeigt kein Nachbarschaftszeiger
-    /// im gesamten Index mehr auf doc_id.
-    fn remove_with_graph_repair(&mut self, doc_id: DocId) -> Result<DeletionStats>;
-}
-
-// crates/contextra-crypto/src/deletion_proof.rs — Signaturerweiterung
-pub struct GraphRepairAttestation {
-    pub doc_id: DocId,
-    pub verified_no_ghost_pointers: bool,
-    pub attested_at: i64, // ausschließlich über den injizierten Clock-Port (P28)
-}
-
-impl DeletionProof {
-    // Signatur-Breaking-Change für contextra-crypto (SemVer MAJOR):
-    pub fn create_with_wal_receipt_v3(
-        /* bestehende Parameter unverändert */
-        graph_repair: &[GraphRepairAttestation],
-    ) -> Result<Self, CryptoError>;
-}
-```
-
-**3. Algorithmus.** Für jeden Nachbarn des gelöschten Knotens auf jeder Ebene des HNSW-Graphen: Kante entfernen, besten Ersatzkandidaten aus der ursprünglichen Kandidatenliste dieser Ebene auswählen (bestehende heuristische Nachbarschaftsauswahl wiederverwenden, keine Neuimplementierung). Abschließend ein Verifikationsdurchlauf über die betroffene Nachbarschaft zweiter Ordnung mit einem festen Budget (Grad multipliziert mit maximaler Verbindungsanzahl multipliziert mit vier). Die resultierende Komplexität ist proportional zur lokalen Nachbarschaftsgröße, nicht zur Gesamtgröße des Index — konform mit Designprinzip P24.
-
-**4. Invarianten.** Neue Invariante `INV-DELETION-2`: Nach Aufruf von `remove_with_graph_repair(doc_id)` zeigt kein Nachbarschaftszeiger im gesamten Index mehr auf `doc_id`. Bestehende Invariante `INV-DELETION-1` wird verschärft: Die neue Löschbeweis-Erstellungsfunktion verlangt eine nicht-leere Liste von Graph-Reparatur-Attestierungen als Pflichtparameter — dies ist zur Kompilierzeit erzwingbar über die Typsignatur.
-
-**5. Fehlerfälle.** Neue Fehlervariante `GraphRepairFailed(HnswDeletionError)` mit den Untervarianten: Knoten nicht gefunden, Reparatur führte zu getrennter Komponente, Verifikation fehlgeschlagen mit Angabe der Anzahl verbleibender Restzeiger.
-
-**6. Tests.**
-- Eigenschaftsbasierter Test (Property-Test) über zufällig generierte Graphtopologien mit erschöpfendem Scan nach jeder Löschung, um sicherzustellen, dass keine Restzeiger verbleiben.
-- Fehlerinjektionstest, der eine Rekonstruktionsattacke simuliert: Eine k-nächste-Nachbarn-Suche nach Löschung darf keine bessere Trefferqualität liefern als eine Suche gegen einen Vektor, der nie eingefügt wurde.
-- Test, der sicherstellt, dass die neue Löschbeweis-Erstellungsfunktion mit einer leeren Attestierungsliste für eine vektorindex-tragende Collection fehlschlägt.
-
-**7. Aufwand und Priorität.** Mittel bis hoch (geschätzt 400 Zeilen Kernlogik zuzüglich 200 Zeilen Tests sowie Signaturpropagation durch drei Crates). **P0-1 — blockiert das primäre Produktversprechen.**
-
----
-
-### B.1.2 Explizite Haltbarkeitsmodi (P0-2)
-
-**1. Problem.** Die Konfiguration des Speicherkerns besitzt aktuell kein Feld zur Steuerung der Haltbarkeitsgarantie. Das Write-Ahead-Log ist implizit immer aktiv. Ein "Performance-Modus ohne Absturzkonsistenz" für ephemere Collections (etwa flüchtiges Arbeitsgedächtnis eines Agenten) fehlt vollständig — und dürfte, naiv nachgerüstet, versehentlich mit dem souveränen Feature-Ring oder dem Löschbeweis kombinierbar sein, was eine Sicherheitslücke darstellen würde.
-
-**2. Soll-Schnittstelle.**
-
-```rust
-// crates/contextra-store/src/lsm/config.rs
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[non_exhaustive]
-pub enum DurabilityMode {
-    #[default]
-    Full,       // WAL + HMAC-Integritätskette + fsync — einziger löschbeweis-fähiger Modus
-    WalNoHmac,  // WAL aktiv, ohne HMAC-Kette; kein Löschbeweis möglich
-    MemoryOnly, // Kein WAL; ausschließlich für ephemere Collections (Agent-Arbeitsgedächtnis, Caches)
-}
-
-impl DurabilityMode {
-    pub fn validate_against_features(
-        self,
-        deletion_proof_active: bool,
-        feature_ring: FeatureRing,
-    ) -> Result<(), DurabilityConfigError>;
-}
-```
-
-**Kompatibilitätsmatrix:**
-
-| Modus | Löschbeweis | Souveräner Ring | Zielnutzung |
+| Nr. | Aussage in v12 oder in den Begleitdokumenten | Befund am HEAD `e4d84c9` | Beleg |
 |---|---|---|---|
-| `Full` | ✅ | ✅ | Alle produktiven Deployments (Standard) |
-| `WalNoHmac` | ❌ | ❌ | Analyse-Collections ohne DSGVO-Pflicht |
-| `MemoryOnly` | ❌ | ❌ | Ephemere Agent-Arbeitsgedächtnisse, Caches |
-
-**4. Invarianten.** `INV-DURABILITY-RING` (siehe A.1): `MemoryOnly` ist mit dem Löschbeweis-Feature und dem souveränen Ring inkompatibel; die Validierungsfunktion lehnt diese Kombination ab.
-
-**7. Aufwand und Priorität.** Niedrig bis mittel (geschätzt 150 Zeilen für Enum, Validierung und Propagation). **P0-2.**
-
----
-
-### B.1.3 Automatische Extraktion standardmäßig aktivieren (P0-3)
-
-**1. Problem.** Die automatische Tripel-Extraktion (Umwandlung von Freitext über ein Sprachmodell in Wissensgraph-Tripel) ist aktuell standardmäßig deaktiviert. Dies ist exakt das Feature, das Contextra von einer reinen Vektordatenbank unterscheidet — als deaktivierter Standard ist es für neue Nutzer unsichtbar und wird daher faktisch nicht genutzt.
-
-**2. Soll.** Die Standardkonfiguration wird auf aktiviert umgestellt. Neue Nutzer erhalten automatisch generierte Graph-Tripel; Deaktivierung erfolgt nur noch über eine explizite Konfigurationsangabe.
-
-**Hinweis.** Dies ist ein Breaking Change auf Verhaltensebene (nicht auf Typsignaturebene) und muss im Änderungsprotokoll explizit vermerkt werden. Für kostensensitive Nutzer (jede Extraktion verursacht einen zusätzlichen Sprachmodell-Aufruf) wird ein separates Cargo-Feature als expliziter Fluchtweg bereitgestellt.
-
-**7. Aufwand und Priorität.** Niedrig (Standardwertänderung zuzüglich rund 80 Zeilen Tests). **P0-3.**
-
----
-
-### B.1.4 Vier MCP-Phantom-Werkzeuge implementieren (P0-4)
-
-**1. Problem.** Vier Werkzeugnamen (`contextra_upsert`, `contextra_delete`, `contextra_create_collection`, `contextra_drop_collection`) existieren bereits als Namen in der Sicherheitsklassifikationslogik und in Tests, besitzen aber keinen tatsächlichen Dispatch-Zweig. Ein Client, der eines dieser Werkzeuge aufruft, erhält einen Standard-JSON-RPC-Fehler "Methode nicht gefunden".
-
-**2. Soll.** Alle vier Werkzeuge werden implementiert und in die zentrale Dispatch-Logik eingetragen:
-
-| Werkzeug | Semantik |
-|---|---|
-| `contextra_upsert` | Einfügen oder Aktualisieren eines Dokuments, idempotent, schlüsselbasiert. |
-| `contextra_delete` | Löscht ein Dokument — ruft intern `remove_with_graph_repair` (B.1.1) auf und stellt einen vollständigen Löschbeweis aus. |
-| `contextra_create_collection` | Erstellt eine neue Collection mit wählbarem Bereitstellungsprofil (siehe B.1.5 und D.3). |
-| `contextra_drop_collection` | Löscht eine gesamte Collection und stellt einen collection-weiten Löschbeweis aus. |
-
-**Reihenfolgeabhängigkeit.** `contextra_delete` kann erst nach produktiver Fertigstellung von B.1.1 sicher implementiert werden, da sonst ein Löschbeweis ausgestellt würde, ohne dass die zugrundeliegende Löschung tatsächlich vollständig ist. `contextra_create_collection` hängt von den in B.1.5 spezifizierten Bereitstellungsprofilen ab. Verbindliche Umsetzungsreihenfolge: **B.1.1 → B.1.5 → B.1.4.**
-
-**7. Aufwand und Priorität.** Mittel (vier Werkzeug-Handler zuzüglich Dispatch-Einträge und Tests). **P0-4, nach Abschluss von B.1.1 und B.1.5.**
-
----
-
-### B.1.5 Bereitstellungsprofile: `PerformanceProfile` und `DeploymentTier` (P0-5)
-
-**1. Problem.** Der Haltbarkeitsmodus (B.1.2) und der Vektor-Löschmodus (siehe unten) sind zueinander orthogonale Konfigurationsbausteine. Ein Entwickler müsste beide manuell konsistent konfigurieren — ohne eine übergreifende Validierungsschicht ist eine fehlerhafte, aber compilierbare Kombination leicht möglich.
-
-**2. Soll.** Zwei neue Typen in der öffentlichen Builder-Schicht:
-
-```rust
-// Wahl des Vektor-Löschpfads (Gegenstück zum Haltbarkeitsmodus)
-pub enum VectorDeleteMode { SynchronousRepair, BackgroundRepair }
-
-// Gebündeltes technisches Preset
-pub enum PerformanceProfile {
-    #[default]
-    Compliance, // DurabilityMode::Full + SynchronousRepair + Löschbeweis aktiv
-    Balanced,   // DurabilityMode::Full + BackgroundRepair, zur Wahrung von Absturzsicherheit und Löschbeweis-Integrität
-    Sovereign,  // DurabilityMode::Full + SynchronousRepair + FeatureRing::Sovereign
-    BareMetal,  // MemoryOnly + BackgroundRepair, kein Löschbeweis
-}
-
-`ContextraBuilder::build()` erzwingt die Lizenzprüfung für JEDEN Instanziierungspfad. Ohne explizites Performance-Profil wird das Token `AuthorizedRing` für `FeatureRing::Fast` angefordert. Bei gesetztem Performance-Profil wird der zugehörige Feature-Ring autorisiert und dessen Konfiguration (`durability_mode`, `deletion_proof_active`, `vector_delete_mode`) wird in der `ContextraConfig` angewendet. `contextra::open()` und `open_with_config()` delegieren an den Builder und gewähren ausschließlich den Fast-Ring mit `deletion_proof_active = false`.
-
-// Nutzerfreundliche, grob gerasterte Bereitstellungsprofile (öffentliche API)
-pub enum DeploymentTier {
-    EdgeMinimal,         // BareMetal, ca. 64 MB RAM-Zielbudget, reines Arbeitsgedächtnis
-    PowerUserLocal,      // Balanced, ca. 512 MB RAM-Zielbudget, persistente Wissensbasis
-    EnterpriseShared,    // Balanced + Crypto-Shredding für personenbezogene Daten
-    EnterpriseRegulated, // Compliance, vollständiger Löschbeweis, kompatibel mit Audit-Export
-}
-```
-
-Dies ist zugleich die konkrete Konfigurationsoberfläche, über die ein Nutzer die in Teil D beschriebenen Deployment-Szenarien wählt, ohne die darunterliegende Regelungstechnik (siehe 0.5, `contextra-adapt`) verstehen zu müssen.
-
-**4. Invarianten.** `INV-PERF-PROFILE-1`: `BareMetal` und `Balanced` sind mit dem Löschbeweis-Feature inkompatibel. `INV-COLLECTION-PROFILE-1`: Ein aktiver Löschbeweis erfordert zwingend Crypto-Shredding auf der Key-Value-Seite (siehe B.1.6). `INV-COLLECTION-PROFILE-2`: Jedes `DeploymentTier`-Preset ist per Konstruktion mit der Validierungsfunktion konsistent — es kann keine invalide Voreinstellung geben.
-
-**7. Aufwand und Priorität.** Niedrig bis mittel (Bündelungsschicht, geschätzt 250 Zeilen). **P0-5.**
-
----
-
-### B.1.6 Crypto-Shredding für Key-Value-Segmente (P0-6)
-
-**1. Problem.** Löschung auf WAL- und HNSW-Ebene ist mit B.1.1 und B.1.2 spezifiziert. Der Key-Value-Pfad (Cache- und Speicher-Crate) besitzt kein analoges Crypto-Shredding: Gelöschte Key-Value-Segmente werden aktuell nur kompaktierungsgebunden entfernt, nicht sofort und nicht unabhängig von einem Kompaktierungslauf.
-
-**2. Soll.**
-
-```rust
-// crates/contextra-store/src/kv/delete_mode.rs
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum KvDeleteMode {
-    #[default]
-    CryptoShred,   // Segment-individueller, per HKDF abgeleiteter Unterschlüssel;
-                   // Löschung = sofortige Schlüsselvernichtung, O(1)
-    TombstoneOnly, // LSM-Tombstone, kompaktierungsgebunden
-}
-```
-
-Bei `CryptoShred` liegt jedes Key-Value-Segment unter einem eigenen, per HKDF abgeleiteten Unterschlüssel. Löschung bedeutet Vernichtung dieses Unterschlüssels: Der Chiffretext bleibt physisch auf dem Datenträger bestehen, ist aber informationstheoretisch wertlos. Dies ist die Vorbedingung für einen Löschbeweis auf der Key-Value-Seite (Invariante `INV-KV-DELETE-1`).
-
-**7. Aufwand und Priorität.** Mittel (geschätzt 250 Zeilen für die HKDF-Unterschlüsselverwaltung). **P0-6.**
-
----
-
-### B.1.7 Eigenschaftsbasierter Test gegen HMAC-Kollisionen (P0-7)
-
-Die Funktion zur längenpräfixierten Hashbildung über gelöschte Schlüssel benötigt einen eigenschaftsbasierten Test, der Segmentierungs-Mehrdeutigkeit ausschließt (Beispiel: die Zeichenfolgenfolge "ab", "c" darf nicht denselben Hash ergeben wie die Folge "a", "bc"). Es entsteht kein neuer Produktionscode. **P0-7 (niedriger Aufwand, hohe Sicherheitsrelevanz).**
-
----
-
-### B.1.8 Laufzeit-Stresstest für die WAL-Wiederherstellung (P0-8)
-
-Ein synthetisches Write-Ahead-Log mit einer Million Einträgen wird über das fehlerinjizierende virtuelle Testdateisystem erzeugt; der Wiedergabedurchsatz muss über den gesamten Testlauf hinweg über 50 Prozent des Anfangsdurchsatzes bleiben. Dieser Test deckt eingeschlichene quadratische Laufzeitkomplexität auf, die bei linearem Wachstum der Log-Größe unbemerkt bliebe. Neue Schnittstelle: ein Fortschritts-Sink-Trait für die Wiedergabe. **P0-8 (additiv, kein Breaking Change).**
-
----
-
-
-open_for_legacy_migration(path, config) führt eine atomare Migration durch und setzt die Bestätigungsmarkierung .rekeyed.
-
-
-### B.1.9 Manifest-Header & Verzeichnisspartssperre (P0-9 / J03)
-
-`DirLock` erwirbt eine exklusive Dateisperre auf `LOCK` über `std::fs::File::try_lock()` für die Lebensdauer von `LsmStorage`. Das Lesen des SALT schlägt bei I/O-Fehlern fehl; ein fehlendes SALT wird nur erzeugt, wenn das Verzeichnis pristin ist (keine WAL-, SST- oder MANIFEST-Dateien). Manifest-Header verwenden den 5-Byte Header `MFMN\x01` (Version 1), der bei Initialisierung und atomarem Rollover geschrieben wird.
-
-
-### B.1.10 SSI ReadSet Isolation (J04)
-
-DbTransaction führt Multi-Index-Commits unter SSI (Serializable Snapshot Isolation) aus. Ein `ReadSet` speichert gelesene Schlüssel und Sequenznummern; bei Schreib-Lese-Überlappung oder Write-Skew-Anomalien schlägt der Commit mit `ContextraError::Conflict` fehl.
-
-
-### B.1.11 Memory Accounting & Staging Budget (J05)
-
-Arbeitsgedächtnis und LSM-Commit-Budget-Accounting verwenden einheitlich `STAGING_ENTRY_OVERHEAD_BYTES` (32 Bytes). Scans vermeiden verfrühte `per_source_limit`-Trunkierungen, und `is_valid_range_bounds` verhindert BTreeMap-Bereichs-Panics bei invertierten oder leeren exklusiven Grenzen.
-
-
-### B.1.12 Engine Multi-Index 2PC Commit (J06)
-
-Engine Multi-Index-Transaktionen führen einen atomaren 2PC-Commit über Storage-, Vektor-, Text- und Graph-Indizes mittels eines einheitlichen `CommitLedger` (LIFO-Stack) aus. `CommitIntent::Pending` wird dauerhaft in den Storage geschrieben, bevor Index-Staging und Commits stattfinden. `CommitIntent::Committed` nutzt bounded retry mit Backoff; bei persistentem Fehler prüft die Recovery das Vorhandensein der Storage-Transaktion vor der Index-Kompensation.
-
-
-### B.1.13 Mandantenisolation via TenantScopedStorage (J08)
-
-TenantScopedStorage<S: StorageEngine> verpackt eine StorageEngine und erzwingt Mandantenisolation (INV-TENANT-2) auf Speicherebene, indem alle Schlüssel automatisch mit `t:{tenant_id}:` präfigiert und Scan-Ergebnisse transparent gefiltered und entpräfigiert werden.
-
-
-### B.1.14 StorageEngine SSI ReadSet Tracking Interface (K01)
-
-`StorageEngine` bietet dyn-kompatible Methoden `get_tracked`, `get_at_seq_tracked`, `scan_prefix_tracked` und `supports_ssi_tracking(&self) -> bool`. Standardimplementierungen auf `StorageEngine` delegieren an ungetrackte Reads (`get`, `get_at_seq`, `scan_prefix`) und liefern `supports_ssi_tracking() == false`. `LsmStorage` und `TenantScopedStorage` implementieren `supports_ssi_tracking() == true`.
-
-
-### B.1.15 WAL Integrität und DurabilityMode::WalNoHmac (K02)
-
-WAL-Einträge verwenden eine stufenweise HMAC-SHA256-Verkettung zur Sicherung der Log-Integrität. Öffnen über `open_for_legacy_migration` erzwingt eine atomare Rekeying-Migration auf ein frisch erzeugtes `.wal_integrity_key` und setzt den Marker `.rekeyed`, wodurch der Legacy-Schlüssel-Pfad nach der Migration dauerhaft gesperrt wird. Sidecar-Dateien (`.wal_integrity_key` und `.uuid`) werden atomic-link-basiert erzeugt, um Concurrency-Races auszuschließen. Im Modus `DurabilityMode::WalNoHmac` wird die HMAC-Verkettung übersprungen (Zero-Key), während die individuelle CRC32-Prüfsumme je Eintrag weiterhin strikt validiert wird.
-
-
-### B.1.16 Engine Transactional Read-Set Integration & Write-Skew Prevention (L01)
-
-`Collection` transaktionsgebundene CRUD- und Beziehungs-Operationen führen LSM Point Lookups via `get_tracked` und `get_at_seq_tracked` unter der aktiven Transaktions-`TxId` aus (`insert_op`, `update_op`, `delete_op`, `link_memories`, `relate_with_provenance`, `update_document_importance`). Nicht-transaktionale Reads bleiben ungetrackt mit expliziten `// SSI: nicht tx-gebunden` Kommentaren. Alle konkurrierenden transaktionalen Modifikationen erzwingen Serialisierbarkeit und weisen Write-Skew-Anomalien mit `ContextraError::Conflict` oder `ContextraError::Transaction` ab.
-
-## B.2 Phase 1: Fast-Ring öffentlich machen
-
-Diese Phase bereitet den offenen, kostenlosen Standardring für eine öffentliche Bewerbung (Paket-Register-Veröffentlichung, öffentliche Ankündigung) vor.
-
-### B.2.1 Invarianten-Tests für die Ausführungsschicht (P1-1)
-
-Mit rund 17.800 Zeilen Code und der schwächsten Testdichte aller zentralen Crates (siehe A.7) benötigt die Ausführungsschicht vor jedem öffentlichen Launch drei deterministische Integrationstests für die drei wichtigsten Systeminvarianten:
-
-```
-crates/contextra-engine/tests/invariant_durability.rs
-  Haltbarkeit: Nach WAL-Commit und simuliertem Absturz müssen die Daten nach
-  Wiederherstellung vollständig vorhanden sein.
-crates/contextra-engine/tests/invariant_isolation.rs
-  Isolation: Parallele Transaktionen dürfen keine unbestätigten Schreibvorgänge
-  anderer Transaktionen sehen.
-crates/contextra-engine/tests/invariant_determinism.rs
-  Determinismus: Dieselbe Eingabesequenz mit identischen injizierten Uhr-/
-  Zufallszahlen-Seeds muss ein identisches Ergebnis liefern (P28).
-```
-
-**P1-1 — verbindliche Voraussetzung vor jeder Paket-Register-Veröffentlichung.**
-
-### B.2.2 Bereinigung von Panic-Stellen im internen Optimierungssubsystem (P1-2)
-
-Folgende Stellen im internen Bandit-/Regelungstechnik-Subsystem sind auf ordnungsgemäße Fehlerbehandlung umzustellen: eine `unwrap()`-Stelle in der linearen Banditen-Implementierung wird durch eine explizite Fehlerpropagation mit einer neuen Fehlervariante für ungültige Konfiguration ersetzt; drei `expect()`-Stellen in der Lyapunov-Drift-Regelung sind zunächst auf tatsächliche Erreichbarkeit zu prüfen — sind sie erreichbar, ist eine analoge `Result`-Propagation vorzunehmen. **P1-2.**
-
-### B.2.3 Bereinigung toter Referenzen auf Phantom-Werkzeuge (P1-3, Vorstufe zu B.1.4)
-
-Bis B.1.1 produktiv abgeschlossen ist: Die toten Referenzen auf die vier Phantom-Werkzeugnamen in der Sicherheits-Klassifikationslogik und in Tests werden bereinigt. Sicherheitshinweis: Die Klassifikationslogik ordnet diesen Namen aktuell die Kategorie "Datenbank-Schreibzugriff" zu, obwohl sie nie tatsächlich dispatcht werden — dies ist keine aktive Schwachstelle, aber irreführend für jede spätere Sicherheitsprüfung. **P1-3.**
-
-### B.2.4 `contextra_plugin_status` implementieren (P1-4)
-
-Ein MCP-Werkzeug zur Statusabfrage der Plugin-Registrierung ist bereits an anderer Stelle spezifiziert, aber an keiner Stelle im Workspace implementiert. **P1-4.**
-
-### B.2.5 Benchmark-Dokumentation bereinigen (P1-5)
-
-- Alle historischen Benchmark-Einträge werden explizit als veraltet gekennzeichnet, mit Verweis auf den Widerspruch zur zuletzt reproduzierten Messung.
-- Ein einziger, kanonischer Benchmark-Commit wird erstellt, mit exakter Angabe der Build-Flags, der Hardware-Spezifikation und der expliziten Feststellung, dass Embedding-Latenz nicht Teil der gemessenen Zahl ist.
-- Die DiskANN-Skalierungsgrenze bei rund 100.000 Dokumenten wird explizit als bekannte, bewusste Einschränkung kommuniziert (siehe A.6).
-
-**P1-5 — verbindliche Voraussetzung vor jeder öffentlichen Ankündigung und vor der Paket-Register-Veröffentlichung.**
-
----
-
-## B.3 Phase 2: Sovereign-Ring
-
-### B.3.1 Signiertes Lizenz-Gate mit Ed25519 (P2-1)
-
-**1. Problem.** Das Lizenz-Gate besitzt aktuell nur eine offene Stub-Implementierung als produktive Umsetzung. Der souveräne und der kommerzielle Compliance-Ring sind damit technisch nicht durchsetzbar — jeder Nutzer könnte diese Ringe ohne gültige Lizenz aktivieren.
-
-**2. Soll.**
-
-```rust
-// crates/contextra-license/src/signed_gate.rs
-pub struct SignedLicenseGate {
-    verifying_key: ed25519_dalek::VerifyingKey,
-    license_payload: LicensePayload,
-}
-
-pub struct LicensePayload {
-    pub tenant_id: TenantId,
-    pub allowed_rings: Vec<FeatureRing>,
-    pub expires_at: Option<i64>,
-    pub feature_flags: BTreeMap<String, bool>,
-}
-
-impl LicenseGate for SignedLicenseGate {
-    fn check_ring(&self, ring: FeatureRing) -> Result<(), LicenseError> {
-        if !self.allowed_rings.contains(&ring) {
-            return Err(LicenseError::NotActivated(ring));
-        }
-        if let Some(exp) = self.license_payload.expires_at {
-            // Prüfung ausschließlich über den injizierten Clock-Port (P28)
-        }
-        Ok(())
-    }
-}
-```
-
-**4. Invariante.** `INV-LICENSE-2`: Der Standardring (`FeatureRing::Fast`) muss für jeden internen Systemzustand ohne gültige Lizenz erfolgreich prüfbar bleiben — der offene Ring darf durch das Lizenzsystem niemals blockiert werden.
-
-**7. Aufwand und Priorität.** Mittel. **P2-1 — Voraussetzung für den kommerziell nutzbaren Compliance-Ring.**
-
-### B.3.2 Vollständige Routing-Provenienz in der Erklärbarkeits-Ausgabe (P2-2)
-
-Erweiterung des bestehenden Erklärbarkeits-Werkzeugs um eine vollständige Routing-Erklärung: Warum wurde ein bestimmtes Sprachmodell-Profil ausgewählt? Aufschlüsselung des oberen-Konfidenzschranke-Scores (Skalarprodukt-Term, Unsicherheitsbonus, Kostenabschlag), die knapp unterlegenen Alternativprofile, sowie der Drift-Status zum Entscheidungszeitpunkt. Rein additiv, keine Breaking Changes. **P2-2.**
-
----
-
-## B.4 Phase 3: Skalierung (ausschließlich nach validierten Nutzern)
-
-### B.4.1 DiskANN produktiv machen (P3-1)
-
-Die plattenresidente DiskANN-Indexvariante ist aktuell hinter einem experimentellen Feature-Flag verborgen. Dies ist die einzige Komponente, die die RAM-Skalierungsgrenze von rund zwei Gigabyte bei 100.000 Dokumenten durchbricht. Sobald reale Nutzer mehr als 100.000 Dokumente benötigen, wird diese Aufgabe sofort zu P0. Bis dahin: Feature-Flag beibehalten, aber als dokumentierte erste Option für großvolumige Deployments kommunizieren. **P3-1.**
-
-### B.4.2 Adaptive Suchparameter und inkrementelle Reparatur (P3-2)
-
-Dynamische Anpassung des Suchparameters basierend auf einer laufenden Recall-Schätzung. Nur relevant oberhalb von etwa 500.000 Vektoren und bei spezifischen Recall-Anforderungen konkreter Kunden. **P3-2 (Backlog, bis validierter Bedarf vorliegt).**
-
----
-
-# Teil C — Produktentscheidungen zu offenen Punkten {#teil-c}
-
-## C.1 Der historische monolithische Zugang — Abbaupfad
-
-Die historisch gewachsene, monolithische Fassade (`contextra-db`) bleibt ausschließlich zur Abwärtskompatibilität bestehender Integrationen erhalten, wird aber nicht mehr weiterentwickelt. Neue Funktionalität entsteht ausschließlich in der Ausführungsschicht (`contextra-engine`) und wird über die neue, öffentliche Composition-Root (`contextra`, Ring 4, Builder-Muster) zugänglich gemacht. Diese Composition-Root ist der alleinige empfohlene Einstiegspunkt für neue Integrationen.
-
-## C.2 Phantom-MCP-Werkzeuge: implementieren, nicht entfernen
-
-Entscheidung: Die vier Phantom-Werkzeugnamen (siehe A.5, B.1.4) werden implementiert, nicht ersatzlos entfernt. Begründung: Ein MCP-Interface ohne vollständige CRUD-Operationen ist für Agenten-Nutzer nicht ausreichend — ein reines Einfüge-Werkzeug allein deckt keinen vollständigen Speicher-Workflow ab, den ein Agent im Alltag benötigt (Aktualisieren, gezieltes Löschen mit Beweis, Collection-Verwaltung).
-
-## C.3 Das interne Optimierungssubsystem bleibt intern
-
-Das interne Bandit-/Regelungstechnik-Subsystem erscheint an keiner Stelle in öffentlich gerichteter Dokumentation, nicht in der öffentlichen API und nicht in Benchmark-Kommunikation. Nutzer konfigurieren ausschließlich über die in B.1.5/D.3 beschriebenen Bereitstellungsprofile; intern entscheidet das System selbst über die anzuwendende Optimierungsstrategie. Die öffentliche Erzählung lautet konsequent: "Das System optimiert sich selbst, du musst nichts konfigurieren." Dies ist keine vorübergehende Vereinfachung, sondern eine dauerhafte Designentscheidung (siehe 0.5).
-
-## C.4 Gedächtniskonsolidierung — Validierung vor Bewerbung erforderlich
-
-Die Gedächtniskonsolidierungslogik (rund 6.900 Zeilen) ist bislang unzureichend gegen reale Nutzungsszenarien getestet — die vorhandenen Tests liegen überwiegend außerhalb dedizierter Testverzeichnisse und decken primär synthetische Vektordaten ab, nicht einen realen mehrstufigen Sprachmodell-Agenten-Workflow. Vor jeder öffentlichen Bewerbung dieses Features ist eine konkrete Demonstration erforderlich: Ein Beispielprojekt oder Notizbuch, das einen realen Dialog mit einem Sprachmodell über mindestens zehn Gesprächsrunden führt, eine Konsolidierung auslöst und das Ergebnis nachvollziehbar darstellt.
-
-## C.5 Benchmark-Glaubwürdigkeit
-
-Die 34-fache Diskrepanz zwischen historischen und aktuell reproduzierten Messwerten (siehe A.6) muss vor jeder öffentlichen Ankündigung erklärt sein. Die wahrscheinlichste Ursache — historische Messung schloss die Latenz eines externen Embedding-Aufrufs ein, aktuelle Messung misst ausschließlich Speicher- und Indexlatenz — ist explizit in der Benchmark-Dokumentation zu vermerken, nicht nur intern bekannt zu sein. Ein Nutzer, der die alte Zahl sieht und selbst eine abweichende Messung erhält, verliert andernfalls berechtigterweise Vertrauen in alle veröffentlichten Zahlen.
-
-## C.6 Feature-Ring-Standort
-
-Die Feature-Ring- und Lizenzfehler-Abstraktion liegt bereits korrekt in der zentralen Port-Schicht (Ring 0, objektsicher) und wird von der Lizenz-Schicht ausschließlich zur Abwärtskompatibilität re-exportiert. Dieser strukturelle Punkt ist bereits erfüllt und erfordert keine weitere Maßnahme.
-
-## C.7 Der Speicherkern bleibt eigenständig — keine Migration auf eine generische Storage-Engine
-
-Eine naheliegende Überlegung wäre, den eigenentwickelten LSM-Baum-Speicherkern durch eine etablierte, generische Speicher-Engine (etwa eine reine Rust-B-Baum- oder LSM-Bibliothek eines Drittanbieters) zu ersetzen, um von deren Betriebsstunden und Härtungsgrad zu profitieren. **Diese Spezifikation trifft die gegenteilige Entscheidung: Der eigenentwickelte Speicherkern bleibt bestehen und wird nicht ersetzt.**
-
-**Begründung.** Der bestehende Speicherkern verfügt über eine HMAC-verkettete Integritätssicherung im Write-Ahead-Log (jeder Log-Eintrag enthält den HMAC seines Vorgängers — eine nachweisbare Manipulationserkennungskette, die keine generische Storage-Engine von Haus aus bietet), über einen expliziten Tombstone-Bereinigungswächter, der verhindert, dass als gelöscht markierte Daten entfernt werden, solange ein aktiver Snapshot noch auf sie verweist (die Storage-Ebene des Löschbeweises), sowie über eine belastbare Anzahl dedizierter Wiederherstellungs- und Kompaktierungstests und die in A.7 dokumentierte Zero-Panic-Sauberkeit. Eine Migration auf eine generische Engine würde zwar Betriebsstunden "erben", aber genau den Baustein verwerfen, der die technische Grundlage des zentralen Alleinstellungsmerkmals (kryptografisch beweisbare Löschung) bildet — dieser HMAC-verkettete, löschbeweisfähige WAL ist domänenspezifisch und existiert in keiner generischen Speicher-Engine.
-
-**Konsequenz statt Ersatz: externe Verifikation.** Das eigentliche Problem ist nicht die technische Qualität des Speicherkerns, sondern das fehlende externe Vertrauen in ihn (siehe Teil F.2). Dieses Problem wird durch Ersatz nicht gelöst, sondern durch gezielte externe Prüfung: öffentlich dokumentiertes Chaos-Testing (das vorhandene fehlerinjizierende virtuelle Testdateisystem wird aktiv für dokumentierte Absturzszenarien genutzt: WAL-Kürzung, Teilschreibungen, HMAC-Kettenbruch nach Absturz) sowie ein bezahltes externes Review durch eine in Rust-Speichersystemen erfahrene Person oder Organisation, dessen Ergebnis öffentlich referenziert werden kann.
-
-## C.8 Größtes technisches Einzelrisiko: die Ausführungsschicht
-
-Die Ausführungsschicht (`contextra-engine`, siehe A.2, A.7) bildet den gesamten Compute-Pool des Systems und weist gleichzeitig die schwächste Test-zu-Code-Ratio aller zentralen Komponenten auf. Ein Fehler an dieser Stelle wirkt sich auf das gesamte darüberliegende System aus. Die in B.2.1 spezifizierten drei Invarianten-Tests sind die Mindestmaßnahme vor jedem öffentlichen Launch und wichtiger als jede zusätzliche Feature-Implementierung in diesem Zeitraum.
-
----
-
-# Teil D — Das Endprodukt: vollständige Nutzerperspektive {#teil-d}
-
-Dieser Teil beschreibt, was ein Nutzer konkret bekommt, wenn er Contextra einsetzt — unabhängig von internen Implementierungsdetails. Er ist die verbindliche Referenz dafür, wie das Produkt in Dokumentation, Marketing und Verkaufsgesprächen dargestellt wird.
-
-## D.1 Produktform 1: die Rust-Bibliothek
-
-**Installation:**
-
-```toml
-# Cargo.toml des Nutzerprojekts
-[dependencies]
-contextra = "0.1"
-```
-
-Das ist die vollständige Installationsprozedur. Es gibt keinen zweiten Prozess zu starten, keinen Datenbankserver zu betreiben, keine Netzwerkverbindung zu konfigurieren, keine Cloud-Anmeldedaten zu hinterlegen. Die Bibliothek läuft im selben Betriebssystemprozess wie die Anwendung des Nutzers.
-
-**Minimalbeispiel:**
-
-```rust
-use contextra::{Contextra, DeploymentTier};
-
-let memory = Contextra::builder()
-    .tier(DeploymentTier::PowerUserLocal)
-    .path("./agent-memory")
-    .build()?;
-
-memory.insert("Der Nutzer bevorzugt kurze, direkte Antworten.")?;
-
-let results = memory.search("Wie soll ich antworten?", 5)?;
-```
-
-**Was der Entwickler ohne weitere Konfiguration erhält (Standardring, kostenlos, MIT/Apache-2.0):**
-- Hybride Suche über Vektor-Ähnlichkeit, Volltext (BM25F, deutsche Morphologie) und Graph-Nachbarschaft gleichzeitig, fusioniert über reziproke Rang-Fusion mit Kalibrierung.
-- Automatische Extraktion von Wissensgraph-Tripeln aus eingefügtem Freitext (siehe B.1.3).
-- Agenten-spezifische KV-Cache-Steuerung mit expliziten Direktiven (dauerhaft vorhalten, nie zwischenspeichern, nach einem definierten Schritt freigeben).
-- Vollständiger Determinismus: Bei Verwendung einer injizierten, festen Uhr- und Zufallsquelle liefert eine identische Eingabesequenz ein bit-identisches Ergebnis — Grundlage für reproduzierbares Testen, Replay-Debugging und Audit von Agentenverhalten.
-- Ghost-Vektor-freie Löschung (nach Fertigstellung von B.1.1): Löschen bedeutet tatsächlich vollständiges Löschen, nicht nur Entfernen aus dem primären Index.
-
-**Was zusätzlich mit dem souveränen Ring (`features = ["sovereign"]`, weiterhin quelloffen) verfügbar ist:**
-- Vollständiger kryptografischer Löschbeweis: eine überprüfbare, Ed25519-signierte Bescheinigung, dass ein Dokument aus allen Speicherschichten (WAL, Vektorindex, Key-Value-Segmente) physisch entfernt oder kryptografisch unwiederherstellbar gemacht wurde.
-- Crypto-Shredding für personenbezogene Daten auf Key-Value-Ebene.
-- Fünfschichtiges Egress-Gateway und PII-Tresor zur Vermeidung von unbeabsichtigtem Abfluss sensibler Daten an externe Sprachmodell-Anbieter.
-
-**Was zusätzlich mit dem kommerziellen Compliance-Ring (`features = ["compliance"]`, kostenpflichtige Lizenz) verfügbar ist:**
-- Mandantenfähige Isolation für Mehrmandantenbetrieb.
-- Automatisierter Export für Nachweispflichten (Mapping auf Anforderungen des BSI-Grundschutzes, DSGVO-Verarbeitungsverzeichnis-Unterstützung).
-- Generierung von Auftragsverarbeitungsvertrags-Vorlagen.
-- Priorisierter Support und erweiterte Persistenz-Tuning-Voreinstellungen.
-
-## D.2 Produktform 2: der MCP-Server
-
-Für Nutzer, die keinen eigenen Rust-Code schreiben, sondern Contextra als Gedächtnisschicht für einen bestehenden KI-Assistenten (Claude Desktop, Cursor, VS Code mit Copilot-artiger Integration) nutzen wollen, steht ein eigenständiger Server zur Verfügung, der über das Model Context Protocol per Standard-Ein-/Ausgabe kommuniziert.
-
-**Installation und Einbindung:** Der Server wird als eigenständige Binärdatei bereitgestellt und in der Konfiguration des jeweiligen MCP-Clients als lokaler Prozess eingetragen. Es findet keine Netzwerkkommunikation nach außen statt; die gesamte Kommunikation läuft über Standard-Ein-/Ausgabe zwischen dem MCP-Client und dem lokal laufenden Server-Prozess.
-
-**Verfügbare Werkzeuge nach Fertigstellung von B.1.4** (vollständiges CRUD-Set für Agenten-Workflows):
-
-| Werkzeug | Zweck aus Nutzersicht |
-|---|---|
-| `contextra_search` | "Was weiß ich schon über X?" |
-| `contextra_insert` | "Merke dir diese neue Information." |
-| `contextra_upsert` | "Aktualisiere diesen bekannten Fakt." |
-| `contextra_get` | "Zeig mir genau diesen gespeicherten Eintrag." |
-| `contextra_delete` | "Vergiss das — und beweise es mir kryptografisch." |
-| `contextra_collections` | "Welche Wissensbereiche verwaltest du gerade?" |
-| `contextra_create_collection` | "Leg einen neuen, isolierten Wissensbereich an." |
-| `contextra_drop_collection` | "Lösche diesen gesamten Wissensbereich vollständig." |
-| `contextra_consolidate` | "Fasse das bisherige Gespräch zu dauerhaftem Wissen zusammen." |
-| `contextra_relate` / `contextra_relate_n_ary` | "Verknüpfe diese Konzepte miteinander." |
-| `contextra_explain` | "Warum hast du gerade diese Information als relevant ausgewählt?" |
-| `contextra_plugin_status` | "Welche optionalen Erweiterungen sind aktiv?" |
-
-Diese Werkzeugliste ist bewusst vollständig CRUD-fähig gehalten (siehe C.2): Ein Agent, der Gedächtnis verwaltet, benötigt nicht nur die Möglichkeit, etwas zu speichern, sondern ebenso, es gezielt zu korrigieren, zu organisieren und nachweisbar zu löschen.
-
-## D.3 Deployment-Tiers im Detail
-
-Die in B.1.5 spezifizierten vier Bereitstellungsprofile sind die zentrale, für Endnutzer sichtbare Konfigurationsoberfläche. Sie abstrahieren die darunterliegende technische Komplexität (Haltbarkeitsmodus, Vektor-Löschpfad, Regelungstechnik) vollständig weg.
-
-| Profil | Technische Grundlage | Typisches RAM-Zielbudget | Löschbeweis | Typischer Anwendungsfall |
-|---|---|---|---|---|
-| `EdgeMinimal` | Rein speicherresident, Hintergrund-Reparatur | ca. 64 MB | Nein | Kurzlebiges Arbeitsgedächtnis eines Agenten während einer einzelnen Sitzung, Edge-Geräte mit knappem Speicherbudget |
-| `PowerUserLocal` | WAL ohne HMAC-Kette, Hintergrund-Reparatur | ca. 512 MB | Nein | Persönliche, dauerhafte Wissensbasis eines einzelnen Entwicklers oder einer einzelnen Anwendung |
-| `EnterpriseShared` | WAL ohne HMAC-Kette + Crypto-Shredding für personenbezogene Daten, Hintergrund-Reparatur | konfigurierbar | Teilweise (nur PII-Segmente) | Mehrnutzer-Anwendung ohne vollständige, aber mit selektiver Nachweispflicht |
-| `EnterpriseRegulated` | Vollständiges WAL mit HMAC-Kette, synchrone Reparatur | konfigurierbar | Vollständig | Regulierte Branchen mit vollständiger DSGVO-Art.-17-Nachweispflicht (Gesundheitswesen, Rechtsberatung, öffentliche Verwaltung über Systemhaus-Partner) |
-
-Ein Entwickler wählt genau eines dieser vier Worte als Konfigurationswert — nicht mehr. Die interne Regelungstechnik (siehe C.3) entscheidet innerhalb der durch das gewählte Profil gesetzten Grenzen selbstständig über feingranulare Optimierung.
-
-## D.4 Lizenzmodell und Ring-Grenzen
-
-Das Geschäftsmodell folgt dem bewährten Muster quelloffener, kommerziell dual-lizenzierter Infrastrukturprojekte (vergleichbare Strukturen bestehen etwa im Umfeld eingebetteter Datenbanken und Suchbibliotheken):
-
-| Ring | Lizenz | Inhalt | Aktivierung |
+| G1-1 | B.3.1: `partial-index-rebuild` sei Default-Feature | Falsch. `contextra-vector/Cargo.toml`: `default = []`; das Feature trägt den Kommentar zu F-02. Die Spannung F-02 ↔ Feature bleibt, aber als Opt-in | V-30.09 |
+| G1-2 | B.6: sieben `DeletionLayer` | Bestätigt: `LsmMemtable`, `SsTableAllLevels`, `HnswIndex`, `WalAllSegments{seq_after}`, `CsrGraph`, `KvCacheSegments`, `EmbeddingCache`; `ExcludedScope`: `ConsolidatedAndDistilled`, `LlmParameterMemory` | V-30.09 |
+| G1-3 | D.7 / INV-MCP-CLASSIFY-1: `contextra_explain` nicht klassifiziert | **Weiter offen.** `classify_method` in `contextra-mcp/src/sandbox.rs` enthält kein `explain`; der Default-Zweig liefert `CodeExecution`. Bei `allow_code_execution=false` scheitert das gelistete Tool an `validate_tool_call` (`explain.rs`). Damit ist INV-MCP-CLASSIFY-1 keine Anforderung mit Test, sondern ein **reproduzierbarer Fehler** | V-30.09 |
+| G1-4 | Teil C: „SSI-Read-Set-Tracking ✅ IST“; der Prompter-Plan (Prompt 1) behauptet, die Leseseite sei nicht verdrahtet | Teilweise beides. Der Trait `StorageEngine` hat `get_tracked`, `get_at_seq_tracked`, `scan_prefix_tracked` (Default: **ohne** Read-Set-Registrierung, Doc-Kommentar); `Collection` hat `get_tracked` und `get_at_seq_tracked` (`engine/collection/crud/read.rs`); Test `mvcc/tests/ssi_write_skew.rs` existiert. **Nicht bestätigt:** dass `LsmStorage` diese Methoden überschreibt und dass alle Lesepfade der Engine sie nutzen (Namenssuche fand außerhalb von `ports` nur `tenant_codec.rs` und einen Test). Einstufung: 🟡 TEIL, Verifikation offen | V-30.09 / [?] |
+| G1-5 | Prompter-Plan: zwölf Required Checks in `protect-main.json` | 13 Einträge (Compile, Format, Clippy, Test Suite, verdict, context-gates, Merge Gate, Duplicate Symbols Cross File, FlatBuffers Drift, Capability Marker Drift, cargo deny, Phantom Commit Protection, HyperEdge Schema Merge). Miri und Feature-Matrix stehen nicht darin | V-30.09 |
+| G1-6 | Prompter-Plan: mehrere Sicherheitsprüfungen seien `required = false` | `.jules/harness-phases.toml`: 25 Phasen-Einträge, **10 `required = true`, 15 `required = false`** (start 3 von 4, check 3 von 6, verify 4 von 8, submit 0 von 6, stop 0 von 1 sind required). Welche Namen im Einzelnen betroffen sind, habe ich nicht zugeordnet | V-30.09 (Zählung) |
+| G1-7 | Größen | `crates/` + `xtask/`: 1.192 `.rs`-Dateien, 289.058 Zeilen. Mit allen übrigen `.rs` (Benches, Beispiele) sind es 1.217 Dateien / 296.999 Zeilen (HEAD `8d62f28`). 40 `xtask check_*`-Module; 106 Einträge in `docs/decisions`, 41 in `docs/gates` (Verzeichniseinträge) | V-30.09 |
+| G1-8 | Benchmarks | `benchmarks/results/` enthält `ann_results.json`, `criterion-baseline.json`, `results.json`, `summary.md`. Die letzten Zeilen von `summary.md` zeigen Szenario A (Kontext-Präfix) und B (Reranking) mit **+0,0 %** Unterschied (Werte 80 % bzw. 60 %; Größe des Testsatzes nicht geprüft). Ein gemessener Lauf bei 100.000 Dokumenten ist dort nicht belegt | V-30.09 |
+
+**Korrektur an meiner eigenen Zwischenfassung:** In der `CONTEXTRA_GESAMTSPEZIFIKATION.md` stand, der `DeletionProof` kenne nur drei Layer und keinen KV-Cache-Layer. Das war falsch (meine Suche hatte nur drei der sieben Varianten getroffen). v12 und G1-2 sind richtig.
+
+## G.2 Zusätzliche IST-Funktionen (bisher in v12 nicht beschrieben)
+
+Dateiexistenz am HEAD verifiziert, Algorithmus nicht Zeile für Zeile gelesen **[D]**, sofern nicht anders vermerkt.
+
+| Funktion | Ort | Beschreibung (aus Doc-Kommentar/Katalog) |
+|---|---|---|
+| Lovász-Erweiterung für TL-HFD | `graph/src/tl_hfd/lovasz.rs`; Test `graph/tests/proptest_tl_hfd_lovasz.rs` | Lovász-Extension/Subgradienten für die submodulare Optimierung der Hyperkanten-Diffusion |
+| Budgetierte k-Path-Diffusion | `graph/src/path_rag/k_path.rs`; Test `graph/tests/budgeted_k_path_hub_entity.rs` | Bidirektionaler Dijkstra mit Budget; vermeidet Speicherexplosion bei Hub-Knoten |
+| Human-in-the-Loop-Freigabe | `sandbox/src/approval.rs` | `ApprovalRequest`, `ApprovalRisk`, `classify_risk` |
+| OpenIE-Triple-Extraktion | `engine/src/extraction/open_ie.rs` | `extract_triples()`, LLM-basiert; Grundlage der Auto-Extraktion |
+| Bloom-Filter je SSTable-Block | `store/src/sstable/bloom.rs`; Test `store/tests/sstable_block_bloom_fpr.rs` | Falsch-Positiv-Rate ist getestet |
+| Saga-artige Transaktionen | `engine/src/transaction/compensating_actions.rs`, `intent.rs`, `db_transaction_*.rs` | Kompensierende Rollbacks über mehrere Indizes |
+| BSI-Mapping | `audit-export/src/bsi_mapping.rs` | `BsiMappingEntry`, Markdown-Rendering |
+| Router-Konformitätsrekalibrierung | `router/src/profile.rs:338` `recalibrate_conformal(non_conformity_score)` | Konformalitätskonzept im Router, getrennt vom `ConformalCalibrator` in `rank` |
+| Fuzz-Targets | `crates/{crypto,mcp,text,db}/fuzz/` und weitere | Fuzzing-Infrastruktur je Crate (Anzahl der Targets nicht gezählt) |
+| SIEVE-Cache | Feature `sieve-cache` in `contextra-store` | Eine Datei mit `sieve` im Namen fand ich nicht; Implementierung vermutlich im Block-Cache-Modul **[?]** |
+
+## G.3 Invarianten-Register (ergänzt zu Teil F)
+
+Zusätzlich zu Teil F sind im Code mit ID referenziert (Fundstelle = erster Treffer, Aussage nach Kommentar):
+
+| ID | Aussage | Ort |
+|---|---|---|
+| INV-KV-DELETE-1 | KV-Löschbeweis nur für `CryptoShred`-Segmente | `store/kv/segment.rs` |
+| INV-TENANT, INV-TENANT-2, INV-TENANT-A | Mandanten-Isolation (Key-Isolation, KV-Segmente) | `crypto/kv_segment/store.rs`, `engine/tests` |
+| INV-DAG-DEPS | Lock-Reihenfolge `collections` → `kv_locks` → `embedder` | `engine/collection/crud/internal.rs` |
+| INV-HASHER-SEEDS | Hasher-Seeds nie randomisieren | `engine/collection/kv_lock.rs` |
+| INV-PRESSURE-1, INV-DB-3 | Backpressure bei `Critical`; Rollback-Fehler beim Insert wird geloggt | `engine/collection/crud` |
+| INV-CONSOLIDATE-1/2 | Crash-Resilienz der Konsolidierungssession | `cognition/context_compaction/session.rs` |
+| INV-PROV-1, INV-GRAPH-PROV-1 | Summe der Signalbeiträge = RRF-Score; `relate()` indiziert Kanten in `doc_edge_index` | `db` |
+| INV-CAL-1/2/3 | Kalibrierung (kein stiller Fallback vor Warmup, Fingerprint-Reset, Grounding-Feedback). `CAL-1` und `CAL-3` sind nur in Tests oder Testkommentaren referenziert | `rank`, `infer-candle` |
+| INV-ROUTER-1/2, INV-P8-1 | Quantil in [0,1]; deterministisches Routing; Invalidierung bei Fingerprint-Wechsel | `router/profile.rs` |
+| INV-SBX-1/2/3/5 | Modul ≤ 10 MB, Tabellen ≤ 10.000, Fehlertyp bei Verstoß, kein Dateisystem/Netz per Default | `sandbox` |
+| INV-VAULT-1/2/3 | Purge zeroized, `ingest()` schreibt nie in Storage, Kapazitätsgrenze | `db/volatile_vault.rs` |
+| INV-KIVI-AEAD-ORDER | Erst quantisieren, dann verschlüsseln | `kvcache/segment.rs` |
+| INV-NUC-1, INV-DISKANN-1 | Partial-Rebuild ohne inkonsistenten Graphen; keine `.delta.tmp` nach `persist_delta()` | `vector` |
+| INV-COMPACTION-ADAPTIVE-1, INV-C1/C2 | Tombstones bleiben für aktive Snapshots | `store/compaction` |
+| INV-PLUGIN-DEPENDENCY, INV-TENANT-1 | Plugin-Abhängigkeiten; `TenantId(0)` reserviert | `ports`, `types` |
+
+## G.4 Env-Variablen (Ergänzung zu B.7)
+
+Laufzeit (V-30.09): `CONTEXTRA_WORKER_THREADS`, `CONTEXTRA_DELETION_PROOF_KEY`, `CONTEXTRA_PROOF_KEY`, `CONTEXTRA_ORPHAN_PATH`, `CONTEXTRA_ORPHAN_PIN_PATH`, `CONTEXTRA_OLLAMA_URL`, `CONTEXTRA_CANDLE_MODEL_DIR`, `CONTEXTRA_ONNX_MODEL_PATH`, `CONTEXTRA_ROUTER_PROFILES_PATH`, `CONTEXTRA_ROUTER_PROFILES_JSON`, `CONTEXTRA_ROUTER_CALIBRATION_PATH`, `LLAMA_GGUF_PATH`; ungeprefixt: `EMBEDDING_PROVIDER`, `LLM_PROVIDER`, `CANDLE_EMBED_MODEL_DIR`, `CANDLE_LLM_MODEL_DIR`. Nur Test/CI: `CONTEXTRA_TOCTOU_CHILD`, `CHAOS_SEED`, `PROPTEST_CASES`, `TEST_SUBPROCESS_*`, `CONTEXTRA_CI*`.
+
+**Offene Punkte:** Zwei Variablen für denselben Löschbeweis-Schlüssel (Vorrang ungeklärt). Präfix-Inkonsistenz bei den Provider-Variablen.
+
+## G.5 Qualitätssicherung (Ergänzung)
+
+40 `xtask check_*`-Module: Architektur (`ring_layering`, `ring_capabilities_consistency`, `ring0_async_purity`, `unsafe_islands`, `manifest_completeness`, `type_registry`); Dopplungen (`duplicate_*`, `orphan_modules`, `module_reachability`, `phantom_files`); Robustheit (`nan_validation_in_hot_loop`, `max_results_unbound`, `result_dropped_on_io`, `toctou_trait_defaults`, `ffi_panic_boundary`, `flatbuffers_drift`, `bandit_latency_budget`); Schwellen (`coverage_gate`, `mutation_score_gate`, `recall_stability`, `compile`); Prozess (`adr_deadlines`, `vetoes`, `doc_references`, `toc_integrity`, `placeholder_refs`, `stale_tags`, `commit_*`, `workflow_commands`, `action_pinning`); Agenten (`agents_freshness`, `agents_integrity`, `jules_context_freshness`, `audit_tool_evidence`, `audit_verdict_independence`). Testkit: `FaultVfs`, `ManualClock`, `RefModel`.
+
+## G.6 Befundregister (konsolidiert, Stand `e4d84c9`)
+
+| ID | Befund | Schwere | Status |
 |---|---|---|---|
-| **Fast** | MIT/Apache-2.0, vollständig quelloffen | Hybrides Retrieval, KV-Cache-Direktiven, Determinismus-Garantien, Ghost-Vektor-freie Löschung | Standard, keine Aktion erforderlich |
-| **Sovereign** | MIT/Apache-2.0, quelloffen, funktional gated | Vollständiger kryptografischer Löschbeweis, Crypto-Shredding, Egress-Gateway | `features = ["sovereign"]` |
-| **Compliance** | Kommerzielle Lizenz | Mandantenfähigkeit, Audit-Export, AVV-Generator, priorisierter Support | `features = ["compliance"]` + gültige signierte Lizenz (B.3.1) |
-
-**Grundsatz zur Ringgrenze.** Der Standardring muss großzügig und uneingeschränkt funktionsfähig sein — eine künstlich beschnittene kostenlose Stufe zerstört das für die Adoption notwendige Vertrauen. Die Grenze zwischen dem offenen souveränen Ring und dem kommerziellen Compliance-Ring verläuft entlang echter, durch reale Kundengespräche belegter Zahlungsbereitschaft, nicht entlang des internen Implementierungsaufwands. Diese Grenze wird vor endgültiger Festschreibung im Code durch die in Teil E beschriebenen Kundengespräche empirisch validiert.
-
-## D.5 Konkrete Nutzer-Workflows
-
-**Workflow 1 — Rust-Entwickler baut einen Agenten mit Gedächtnis.** Der Entwickler fügt die Abhängigkeit hinzu, konfiguriert `DeploymentTier::PowerUserLocal`, und erhält innerhalb weniger Codezeilen eine funktionsfähige, lokale Gedächtnisschicht mit hybrider Suche — ohne einen zusätzlichen Prozess zu betreiben, ohne eine Cloud-Anmeldedaten-Konfiguration, ohne eine Datenbank separat zu administrieren.
-
-**Workflow 2 — Systemhaus integriert Contextra in eine Fachverfahren-Lösung für einen Behördenkunden.** Das Systemhaus wählt `DeploymentTier::EnterpriseRegulated`, aktiviert den souveränen und ggf. den kommerziellen Compliance-Ring, und kann gegenüber der Datenschutzaufsichtsbehörde des Endkunden einen kryptografisch überprüfbaren Löschnachweis vorlegen — ohne dass die Behörde selbst Zugriff auf den internen Speicher benötigt, um die Löschung zu verifizieren.
-
-**Workflow 3 — Nicht-Rust-Entwickler nutzt Contextra über Claude Desktop.** Der Nutzer trägt den `contextra-mcp`-Server in seine Client-Konfiguration ein und erhält ab dem nächsten Sitzungsstart ein persistentes, lokales Gedächtnis für seinen KI-Assistenten, das über Sitzungsgrenzen hinweg erhalten bleibt, vollständig lokal gespeichert wird und über die in D.2 gelisteten Werkzeuge gesteuert werden kann.
-
-**Workflow 4 — Entwickler debuggt nicht-deterministisches Agentenverhalten.** Durch Verwendung einer injizierten, festen Zufallsquelle anstelle der Systemzeit kann derselbe Agentenlauf beliebig oft mit identischem Ergebnis wiederholt werden — ein Debugging-Workflow, der bei den meisten Wettbewerbsprodukten mangels erzwungenem Determinismus nicht in dieser Form möglich ist.
+| B-01 | `contextra_explain` scheitert bei Default-Policy (siehe G1-3). Fix: Tool in `DatabaseRead`; Test über alle gelisteten Tools gegen `classify_method` (= INV-MCP-CLASSIFY-1) | **hoch** | offen, V-30.09 |
+| B-02 | Default-Zweig von `classify_method` ist fail-closed in der falschen Kategorie; besser: unbekannt ⇒ Fehler | mittel | offen, V |
+| B-03 | SSI-Leseseite: Verdrahtung in `LsmStorage` und allen Engine-Lesepfaden nicht bestätigt (G1-4) | hoch (bis geprüft) | offen, [?] |
+| B-04 | 15 von 25 Harness-Phasen-Einträgen `required = false` (G1-6) | mittel | offen, V |
+| B-05 | Miri- und Feature-Matrix-Job nicht Required Check (G1-5) | mittel | offen, V |
+| B-06 | Benchmark-Beleg endet bei 10.000 Dokumenten; Skalierungsaussagen darüber sind Extrapolation (aus dem Plan, `summary.md` zeigt keinen 100k-Lauf) | mittel | offen |
+| B-07 | Spannung F-02 ↔ `partial-index-rebuild` (jetzt als Opt-in) | mittel | Review 2026-10-07 |
+| B-08 | Auto-Extraktion standardmäßig an; in `EnterpriseRegulated` als Default aus vorsehen (Entscheidung offen) | mittel | offen, D |
+| B-09 | SSTable-mmap `UNIMPLEMENTED`, Issue-Platzhalter | mittel | offen, D |
+| B-10 | KDF-Migration AGT-CRYPTO-002 | mittel | offen, D |
+| B-11 | Zwei Env-Variablen für den Löschbeweis-Schlüssel | mittel | offen, V |
+| B-12 | `DeletionProofKeyPair`, `LayerCleanupProof` doppelt in `crypto` und `engine` | niedrig | offen, D |
+| B-13 | `INV-CAL-1/3` ohne Definitionsort im Produktivcode | niedrig | offen, V |
+| B-14 | Doc-Kommentar `types/saos.rs` nennt noch „Synthesized Agent Operating System“ (Datei enthält Query-/Fusionstypen); `deletion_proof.rs`-Kopf nennt noch HMAC | niedrig | offen, V/D |
+| B-15 | `blocking_util` misst Queue-Tiefe; Domänenvokabulare nur Stubs; `bm25f` nicht im Default | niedrig | offen |
 
 ---
 
-# Teil E — Marktstrategie und Geschäftsmodell {#teil-e}
+# TEIL H — Stand (Status-Board, 30.09.2026)
 
-## E.1 Zwei-Wege-Strategie
+## H.1 Termine
 
-Es existieren zwei kohärente, aber unterschiedliche Vermarktungswege. Beide sind legitim, aber sie können von einer einzelnen Person nicht gleichzeitig mit voller Kraft verfolgt werden:
-
-**Weg A — Entwickler-Bibliothek (quelloffen, Community-getrieben).** Ziel: Veröffentlichung auf einem öffentlichen Paket-Register, erste organische Nutzer unter Rust-Entwicklern, die Agenten bauen. Erforderlicher Aufwand: Scope einfrieren (Teil 0.5/0.8), Benchmark bereinigen (B.2.5), Dokumentation vereinfachen. Realistischer Markteintritt: vier bis sechs Wochen.
-
-**Weg B — Compliance-Produkt (kommerziell, vertriebsgetrieben).** Ziel: ein erster zahlender Pilotkunde in einer regulierten Branche. Erforderlicher Aufwand: mindestens zehn direkte Gespräche mit potenziellen Kunden innerhalb der nächsten 30 Tage. Realistischer Markteintritt: drei bis sechs Monate.
-
-**Verbindliche Reihenfolge: Weg A zuerst, dann Weg B mit der so aufgebauten Sichtbarkeit als Vertrauensbeweis.** Weg A baut in kurzer Zeit Sichtbarkeit und technisches Vertrauen auf, die für Weg B notwendig sind — niemand kauft ein selbstgebautes, kryptografisch abgesichertes Speichersystem mit Löschbeweis-Versprechen von einem Einzelentwickler ohne jede sichtbare Nutzerbasis oder externe Verifikation, unabhängig von der tatsächlichen Codequalität. Das ist keine technische Frage, sondern eine Vertrauensfrage, und diese wird nicht durch weitere Features gelöst, sondern durch Sichtbarkeit, externe Prüfung (siehe F.2) und Zeit.
-
-## E.2 Vertikal-Fokus-Entscheidung
-
-"Systemhäuser" (siehe 0.4) ist eine Vertriebskanal-Entscheidung, kein Marktsegment. Für Weg B muss zusätzlich ein enger vertikaler Fokus schriftlich festgelegt werden — **eine Branche, nicht alle gleichzeitig:**
-
-| Option | Kernargument | Konkreter Beweispunkt für den Löschbeweis |
+| Datum | Ereignis | Abstand |
 |---|---|---|
-| Medizinische KI | DSGVO-Artikel-17-Nachweispflicht ist im Gesundheitswesen existenziell; Krankenhausinformationssysteme und diagnostische KI verarbeiten hochsensible Patientendaten. | Der Löschbeweis ist exakt die Technologie, die ein Anbieter medizinischer KI benötigt, um eine Datenschutzaufsichtsbehörde zu überzeugen. |
-| Rechtliche KI (Legal Tech) | Anwaltskanzleien und Legal-Tech-Anbieter verarbeiten hochsensible Mandantendaten und benötigen nachweisbare Löschung; der deutsche Markt umfasst über 160.000 zugelassene Anwälte mit strenger Berufsordnung. | Nachweisbare Löschung als Baustein für Mandantendatenschutz-Zusicherungen. |
-| Industrielle Robotik / Edge-KI | Fertigungsanlagen können keine Cloud-Abhängigkeit tolerieren; "air-gap" ist hier keine Compliance-Zierde, sondern technische Notwendigkeit. Passt zudem an den in 0.1 beschriebenen ursprünglichen Projektkontext an. | Air-gap-Betrieb als überprüfbarer Systemzustand für ein Gerät ohne Cloud-Anbindung. |
+| 2026-10-07 | Review VETO-F02 und VETO-OP03 | 7 Tage |
+| 2026-10-11 | Bewerbungsfrist Förderprogramm „Digital-Tech-to-Product“, Businessplan 3–5 Seiten offen | 11 Tage |
 
-**Verbindliche Vorgabe:** Die Entscheidung für genau eine dieser drei Optionen erfolgt nicht am Schreibtisch, sondern über zehn direkte Gespräche mit tatsächlichen Entwicklern oder Entscheidungsträgern in einem dieser Bereiche (siehe Teil G, Roadmap). Diese Entscheidung wird schriftlich in einer Ergänzung zu diesem Dokument festgehalten, sobald sie getroffen ist.
+## H.2 Stand der P0/P1-Punkte
 
-## E.3 Vertriebskanal
+| Punkt | Status | Anmerkung |
+|---|---|---|
+| Löschbeweis P0-1…P0-8 | ✅ | Teil C |
+| SSI-Leseseite | 🟡 | G1-4, Prüfung offen |
+| INV-MCP-CLASSIFY-1 / `contextra_explain` | 🔴 Fehler | G1-3, Fix klein, P1 |
+| Installation-Bindung der Lizenz (D.1) | 🔵 | Entscheidung offen |
+| Legacy-WAL-Schlüssel entfernen (D.2) | 🔵 | Migration zuerst |
+| Benchmark-Disclaimer, ein Benchmarksatz | 🔵 | Tag 1–30 |
+| Gemessener 100k-Lauf | 🔵 | B-06 |
+| CI-Gates (Miri, Feature-Matrix) | 🔵 | B-05 |
+| Harness-Gates scharf schalten | 🔵 | B-04 |
 
-**Für Weg A:** `cargo add` als Kaufentscheidung, keine Vertragsverhandlung. Sichtbarkeit über Benchmarks, das öffentliche Repository, eine Ankündigung auf einer einschlägigen Entwickler-Plattform sowie direkte Ansprache von Betreibern anderer Rust-Agenten-Frameworks, die aktuell kein natives Gedächtnis-Backend anbieten.
+## H.3 Abgleich mit dem Prompter-Plan (`CONTEXTRA_PROMPTER_UPDATE_UND_PLAN.md`)
 
-**Für Weg B:** Kein Selbstbedienungsmodell mit Kreditkarte. Direkter Kontakt zu Entscheidungsträgern (typischerweise CTOs) von Systemhäusern, Angebot eines Pilotprojekts, das sich durch Beratungsleistung selbst finanziert; die Lizenzierung des Compliance-Rings folgt danach, sobald Vertrauen aufgebaut ist. Direktverkauf an Bundes- oder Landesbehörden wird bewusst nicht verfolgt (siehe 0.4, 0.6).
+| Prompt | Thema | Abgleich mit dem Code | Empfehlung |
+|---|---|---|---|
+| 1 | SSI-Leseseite Ende-zu-Ende | Kontext teilweise überholt (Trait hat `*_tracked`-Methoden, Engine hat `get_tracked`). Offen ist die Verdrahtung in `LsmStorage`/Lesepfaden und der Adversarial-Test | Prompt umformulieren: erst prüfen, welche Lesepfade **nicht** tracken, dann schließen |
+| 2 | Harness-Gates scharf | Bestätigt: 15 von 25 Einträge `required = false` | unverändert nutzbar; Namen der betroffenen Einträge im Prompt ergänzen |
+| 3 | 100k-Benchmark | Bestätigt: kein gemessener 100k-Lauf in `summary.md` | unverändert nutzbar |
+| 4 | Miri/Feature-Matrix | Bestätigt (13 Checks, keines von beiden) | „zwölf“ im Prompt auf „dreizehn“ korrigieren |
+| 5 | Flush-/Compaction-Reihenfolge (F-01…F-04) | Nicht geprüft | zuerst Fundstelle in den Audit-Dokumenten bestätigen |
+| — | Zusätzlich empfohlen | **`contextra_explain`-Fix (B-01)** fehlt im Plan | als sechsten Prompt aufnehmen (klein, mcp-only) |
 
-## E.4 Geschäftsmodell im Detail
+**Umbau des Prompters (SOLL, aus dem Plan übernommen):** von Crate- auf Funktionsbereiche (Durability & Crash-Recovery; Concurrency & Isolation; Security & Kryptografie; Retrieval & Ranking; Graph & Wissenskonsolidierung; FFI & Interop; Governance & Harness; Skalierung & Benchmarks) mit vier Aufgabentypen (Lücke schließen, Härten, Erweitern, Governance aktualisieren). Migrationsreihenfolge: (1) `FUNCTIONS`-Registry neben `DEFAULT_COMPONENTS`, (2) UI-Umbau, (3) Claim-Sichtbarkeit über `cargo xtask claim`, (4) Rückbau erst nach fünf erfolgreichen funktionsbasierten Prompts. Ein Bereich „Produkt/Markt“ fehlt in dieser Liste und gehört nicht in den Prompter.
 
-Die Struktur folgt dem in D.4 beschriebenen Drei-Ring-Modell. Wesentlich ist, dass der offene Standardring nicht als Lockmittel für einen kommerziellen Ring künstlich beschnitten wird, sondern aus sich heraus vollständig überzeugend sein muss — Entwickler bauen Vertrauen zu einem Werkzeug auf, das sie im Alltag ohne Einschränkung nutzen können, nicht zu einem, das ihnen ständig eine Bezahlschranke zeigt. Der kommerzielle Ring monetarisiert ausschließlich Funktionen, die eine reale, durch Kundengespräche belegte Zahlungsbereitschaft aufweisen: Mandantenfähigkeit, automatisierter Nachweis-Export und priorisierter Support für Organisationen, die selbst keine Compliance-Tooling-Kompetenz aufbauen wollen.
+## H.4 Roadmap-Stand
 
-## E.5 Förderprogramm
+| Zeitraum | Ziel | Stand |
+|---|---|---|
+| Tag 1–30 | Benchmark-Disclaimer, ein Benchmarksatz, D.2, D.7 | D.7 hat einen realen Fehler (B-01); Rest offen |
+| Tag 31–60 | crates.io, Ankündigung, 10 Nutzergespräche, Förderantrag bis 11.10., D.1 | Antrag nicht belegt |
+| Tag 61–90 | Sovereign-Ring in Produktion, Pilotkunde, Kognitions-Demonstrator, Vertikal-Entscheidung | offen |
 
-Siehe 0.6 für die vollständige Beschreibung des Bundesförderprogramms mit Bewerbungsfrist 11. Oktober 2026. Die konkrete Umsetzung dieses Punkts ist Teil der 60-Tage-Roadmap (Teil G).
+## H.5 Belegtiefe von Teil G und H
 
----
-
-# Teil F — Qualitätssicherung und Vertrauensaufbau {#teil-f}
-
-## F.1 Risikoproportionale Testtiefe
-
-Vollständige Testabdeckung ("100 Prozent") existiert bei keinem Speichersystem, auch nicht bei etablierten Referenzimplementierungen. Der richtige Maßstab ist risikoproportionale Testtiefe, in vier Eskalationsstufen:
-
-1. **Identifikation der Invarianten, die niemals brechen dürfen.** Für Contextra sind dies konkret: kein Datenverlust nach einem bestätigten fsync, kein Sichtbarkeits-Leck zwischen Mandanten, und der Löschbeweis lügt niemals (das heißt: er wird ausschließlich nach tatsächlich vollständiger physischer Bereinigung ausgestellt, siehe `INV-DELETION-1`/`INV-DELETION-2`). Alles außerhalb dieser Kernmenge darf iterativ verbessert werden und muss nicht von Beginn an fehlerfrei sein.
-2. **Für genau diese Invarianten: eigenschaftsbasiertes Testen, Fuzzing und deterministische Simulationstests.** Der im System bereits erzwungene Determinismus (P28: injizierte Uhr, injizierter Zufallszahlengenerator) ist die ideale technische Grundlage für deterministisches Simulationstesten nach dem Vorbild verteilter Speichersysteme mit hohem Korrektheitsanspruch: Abstürze, Uhrsprünge und Netzwerkausfälle werden mit einem festen Seed deterministisch simuliert, sodass tausende Szenarien in Sekunden statt Stunden durchlaufen werden können.
-3. **Fehlerinjektion auf Dateisystemebene.** Das bereits vorhandene fehlerinjizierende virtuelle Testdateisystem im Test-Werkzeugkasten wird aktiv und systematisch gegen den Speicherkern eingesetzt (siehe C.7, F.2).
-4. **Für alles Übrige: normale Unit- und Integrationstests, kontinuierliche Integration, und reale Nutzung als zusätzliches Prüfverfahren.** Frühes Ausliefern an echte Nutzer ist selbst ein Testverfahren — der Anspruch ist nicht "vollständiges Vertrauen in jede Codezeile", sondern chirurgische Präzision genau dort, wo ein Fehler dem Kunden am meisten schaden würde.
-
-## F.2 Externe Verifikation statt Ersatz des Storage-Kerns
-
-Wie in C.7 begründet, wird der Speicherkern nicht durch eine generische Alternative ersetzt. Stattdessen wird Vertrauen über zwei konkrete, öffentlich sichtbare Maßnahmen aufgebaut:
-
-1. **Öffentlich dokumentiertes Chaos-Testing.** Ein Bericht (Blogpost oder gleichwertiges Format), der konkret zeigt, welche Absturzszenarien systematisch getestet werden (WAL-Kürzung durch abgebrochenes Schreiben, Teilschreibungen, HMAC-Kettenbruch nach einem simulierten Absturz) und mit welchem Ergebnis. Dies ist glaubwürdiger als jede zusätzliche Spezifikationsseite.
-2. **Ein bezahltes externes Review.** Eine in Rust-basierten Speichersystemen erfahrene externe Person oder Organisation wird um ein bezahltes Review des Write-Ahead-Log- und Kompaktierungskerns gebeten. Ein öffentlich sichtbarer Vermerk ("geprüft von [Name]") auf dem entsprechenden Commit ist mehr wert als zehn zusätzliche Features und ist eine vergleichsweise kostengünstige Vertrauensinvestition.
-
-## F.3 Markenidentität bereinigen
-
-Vor jeder öffentlichen Sichtbarkeitsmaßnahme (Paket-Register-Veröffentlichung, öffentliche Ankündigung) sind sämtliche Referenzen auf den vorherigen Arbeitsnamen des Projekts aus Code-Kommentaren, internen Ankertexten und öffentlich sichtbaren Artefakten zu entfernen. Dies ist eine rein hygienische, aber notwendige Aufgabe vor jeder externen Kommunikation (siehe A.7).
-
-## F.4 Verhaltensgovernance
-
-Siehe 0.8 für die vollständigen, verbindlichen Governance-Regeln. Ergänzend hier festgehalten: Die in 0.1 und 0.8 beschriebene Tendenz, technisch interessante, aber strategisch nicht priorisierte Erweiterungen trotz gegenteiliger Empfehlung umzusetzen, ist die eigentliche Ursache dafür, dass ein technisch überdurchschnittlich diszipliniertes Projekt bislang wirtschaftlich wirkungslos geblieben ist. Diese Erkenntnis ist wichtiger als jede technische Einzelentscheidung in diesem Dokument und ist bei jeder künftigen Priorisierungsentscheidung explizit zu berücksichtigen — auch und gerade dann, wenn ein Sprachmodell im Rahmen eines Einzelauftrags eine technisch elegante, aber nicht spezifizierte Erweiterung vorschlägt.
+Gelesen habe ich Manifeste, `Cargo.toml`-Features, `deletion_proof.rs`-Enum, `storage.rs`-Trait-Doc, die Namen in `harness-phases.toml` und `protect-main.json` sowie Dateiexistenz und Zählungen. Nicht gelesen habe ich den Ablauf von Lovász, k-Path, OpenIE, Bloom, Saga und Sieve, die Audit-Berichte zu F-01…F-04, `VETOES.md` im Klartext und die Inhalte der ADRs. Nicht ausgeführt: Build und Tests.
 
 ---
 
-# Teil G — Roadmap 30 / 60 / 90 Tage {#teil-g}
+# TEIL I — Nachspezifikation der Lückenliste (neu in v14)
 
-## G.1 Sofort — heute, Risiko null
+**Quelle der Liste:** `CONTEXTRA_SPEC_LUECKENLISTE.md` (aus Commit-/PR-Titeln abgeleitet) und `QUALITAETSPRUEFUNG_COMMIT_FUNKTIONEN_SPEZIFIKATION.md`. **Code-Basis:** Klon-HEAD `81ab98a` vom 30.09.2026 (`crates/`: 1.005 `.rs`-Dateien; mit `xtask` 290.708 Zeilen).
 
-```bash
-# 1. MCP-Server-Default korrigieren (siehe 0.9)
-# crates/contextra-mcp/Cargo.toml:
-# contextra = { workspace = true, features = ["router"] }
+**Belegmarker:** **[V]** Enum, Konstante, Signatur oder Doc-Kommentar im Code gelesen · **[D]** nur Dateiexistenz oder Name bestätigt, Verhalten aus Lückenliste/PR-Titel · **[–]** im Code nicht gefunden, deshalb **nicht** als IST spezifiziert.
 
-# 2. Standard-Kompiliermitgliedschaft bereinigen (siehe A.3)
-# Framework-Adapter-Crate für Python-Ökosysteme vollständig entfernen (git rm -r)
-# Sandbox-, Ollama- und ONNX-Crates aus default-members entfernen (Code bleibt erhalten)
+## I.0 Korrekturen an den Begleitdokumenten
 
-# 3. Inferenz-Standard setzen (siehe A.4)
-# crates/contextra/Cargo.toml [features]: default = ["fast", "candle"]
+| Aussage | Befund im Code | Beleg |
+|---|---|---|
+| QA-Katalog, Commit 2: `DurabilityMode` = `SyncOnCommit`, `BackgroundSync`, `MemoryOnly`, `WalNoHmac` | Falsch. Der Enum hat **drei** Varianten: `Full` (Default), `WalNoHmac`, `MemoryOnly` (`#[non_exhaustive]`, `store/lsm/config.rs:8`) | V |
+| QA-Katalog, Commit 10: WAL-Magic `b"MFN3"`, `WalVersion::V3NoHmac` | Im Produktivcode nicht gefunden. v12 nennt `MFW2`/`MFW3` | [–] |
+| QA-Katalog: Standalone-CRC32 je WAL-Eintrag im `WalNoHmac`-Modus | nicht geprüft | [D] |
+| Lückenliste 4.7 (Extraktoren PDF, E-Mail, DOCX inkl. Zip-Bomb-Schutz) | In `engine`, `db`, `mcp` keine PDF-/DOCX-/E-Mail-Extraktoren. `engine/src/extraction/` enthält nur `open_ie.rs`, `types.rs`. Die Extraktoren gehörten zur Desktop-App | [–] |
+| Lückenliste 11.6 (Tauri-Desktop-App) | Seit ADR-077 deprecated, CI-Jobs entfernt (laut Liste). Keine Spezifikation als Produktbestandteil | [–] / Scope-Entscheidung |
+| Audit-Dokument: `TxId::new(origin, local)` mit Partialordnung und Panic bei Überlauf | nicht geprüft; v12 nennt `TxId::is_valid_origin()` (AGT-GRAPH-001) | [D] |
+| Lückenliste 10.14: `MemFuseErrorDto` | Heißt `ContextraErrorDto` (`types/src/error_dto.rs`), von `contextra-py` genutzt | V |
+| Lückenliste 2.4/2.1/2.2: `PhysioScheduler`, Free-Energy-Thermostat, NREM/REM als eigene Symbole | Keine Dateien/Symbole mit diesen Namen gefunden. Die Aufgaben laufen im `MaintenanceScheduler` (I.2) | [–] |
+| v12 B.4: Replicator standardmäßig aus | Doc-Kommentar in `maintenance_config.rs` sagt `replicator_enabled` „Default: true“, Lernrate 0,05. Widerspruch, `Default`-Impl nicht gelesen | [D] |
 
-# 4. Verifikation
-./verify_workspace.sh --dag-check
-./verify_workspace.sh --panic-inventory
-./verify_workspace.sh --feature-matrix --only contextra,contextra-mcp
-./verify_workspace.sh --fast
+## I.1 Basistypen und Querschnitt
 
-git commit -m "chore(scope): Ausschlüsse gemäß Gesamtspezifikation umsetzen"
-```
+| Nr. | Feature | Spezifikation |
+|---|---|---|
+| 6.16 | `TombstoneSemanticsCheck`, `SeqBitTombstone` (`types/src/tombstone.rs`) | Trait mit `is_tombstone(seq: u64, flags: u8) -> bool` und `make_tombstone(seq) -> Vec<u8>`. `SeqBitTombstone`: Tombstone, wenn `seq & TOMBSTONE_BIT != 0` (Bit 63) **oder** `flags & 0x01 != 0`. `make_tombstone` liefert 8 Byte Little-Endian mit gesetztem Bit 63, idempotent bei bereits gesetztem Bit. Rein bitweise, ohne Panic **[V]** |
+| 9.5 | `CacheDirective` (`types/src/error.rs:70`) | `Pin{ttl: Option<Duration>}` (None = unbegrenzt), `NeverCache`, `Auto` (Default), `ReleaseAfterStep{step_id: StepId}`. `StepId` ist ein Newtype über `u64` mit `From<u64>` **[V]** |
+| 4.8 / 13.11 | `AutoExtractionMode` (`types/.../misc.rs:542`) | `Enabled`, `Disabled`; `is_enabled()`. `Default` hängt an Feature `auto-extraction-opt-out`: ohne das Feature `Enabled` (Code-Struktur `cfg(not(feature…))`), mit dem Feature vermutlich `Disabled` **[V/D]**. Tier-Defaults (#3950) nicht im Einzelnen gelesen |
+| 10.14 | `ContextraErrorDto` | Serialisierbares Fehler-DTO mit `with_details(...)`, erzeugt über `From<&ContextraError>`; Verwendung in `contextra-py/src/bindings/common.rs` **[V]** |
+| 6.18 | Ports `Clock`, `Rng`, `IdGenerator` | siehe Teil 8 / A.1; Clock-Injektion in Checkpoint und License **[D]** |
+| 6.15 / 13.8 | `docid-128` | Ein Feature, das in `types`, `text` (Posting-Liste, WAND, Inverted-Index), `store`, `vector`, `graph`, `engine` mitgeschaltet wird; CI-Gate vorhanden. DocId = BLAKE3-Ableitung. **Kein Rückwärtspfad für 64-Bit-Datenbestände** (Aussage des Audit-Dokuments, nicht geprüft) **[D]** |
 
-## G.2 30 Tage — technische Schulden tilgen
+## I.2 Kognition, Lebenszyklus (Lückenliste Abschnitt 2)
 
-| Priorität | Aufgabe | Spezifikationsabschnitt | Aufwand | Abhängigkeit |
+- **`MaintenanceScheduler<S, V = HnswIndex>`** (`cognition/src/maintenance_scheduler.rs`) führt je Tick aus: Decay-Eviction, Edge-Reinforcement-Flush, Perkolationsprüfung, Replikatordynamik-Update. `MaintenanceConfig`: `tick_interval_secs` 60, `decay_enabled`, `decay_config` (κ, `base_half_life_tx`, `eviction_threshold`), `edge_reinforcement` (η, δ, W_max, ρ, Q, α), `percolation_enabled`, `percolation` (`critical_threshold`, `rebonding_similarity`, `max_new_edges_per_pass`), `replicator_enabled`, `replicator_lr` **[V]**. Das deckt die Punkte 2.1 (adaptiver Decay), 2.5 (Kantenverstärkung), 2.6 (Perkolation/Re-Bonding) und 3.6 (Replicator, adaptive RRF-Gewichte) ab; eigene Symbole für „Free-Energy-Thermostat“, „NREM“, „REM“ und `PhysioScheduler` fehlen (I.0) **[–]**.
+- **2.13 `ConsolidationEngine`/`run_consolidation_pass`:** `consolidation_executor.rs`, `consolidation_locks.rs`, `memory_consolidation.rs`. Laufzeit über `spawn_blocking`; `ConsolidationNodesGuard` (RAII) laut Liste **[D]**.
+- **2.14–2.17:** `context_compaction/` (LLM-Konsolidierung, OCC-Retry, Startup-Cleanup), `transitivity_veto.rs`, `leanrag_input.rs`, `graph_sink.rs`, `aggregation_phase.rs` (siehe B.4, G.2) **[D]**.
+- **2.18 `semantic_aggregation_facade.rs`:** Facade für semantische Hyperkanten-Aggregation inklusive Co-Occurrence-Vorschlag mit LLM-Validierung **[D]**.
+- **2.21 Export v1:** `engine/src/export.rs`, `SCHEMA_VERSION_V1`; Typen `ExportCollectionV1`, `ExportDocumentV1`, `ExportMemoryV1` (inkl. Embedding und `MemoryType`), `ExportRelationV1` **[V]**.
+- **2.22 Observability:** `DriftStatusProvider`-Port, Live-Werte in `stats()` per `Weak`-Referenz (ADR-080) **[D]**.
+- **2.10/2.11/2.12/2.15/2.19/2.20:** Importance-Scoring, `MemoryType`, Zettelkasten-Links (`LinkRelation`), Kaskaden-Invalidierung bei `Supersedes`, `VolatileContextVault`, TTL-Reaper sind in v12 (B.1, B.4, B.9) bzw. G.3 beschrieben.
+
+## I.3 Retrieval und Ranking (Abschnitt 3)
+
+| Nr. | Feature | Spezifikation |
+|---|---|---|
+| 3.19 | Kandidaten-Streams | `Bm25CandidateStream<'a, S: StorageEngine>` (`text/src/stream.rs`), `VectorCandidateStream<'a, V: VectorIndex>` (`vector/src/candidate_stream.rs`), `PprCandidateStream<'a, G: GraphIndex + ?Sized>` (`graph/src/ppr_stream.rs`). Sie liefern Kandidaten in Batches für die Fusion statt einer fertigen Liste **[V Namen/Signaturen]** |
+| 4.2 | Delta-Varint-Posting-Listen (`text/src/posting_list.rs`) | Serialisierung: Anzahl der Postings als Varint, je Posting Delta der Dokument-ID, `tf` und `doc_len` als Varint; Blockgröße 64 (B.3.2) **[V]** |
+| 3.7/3.8 | Wählbare Fusionsstrategie | Commit `8498430` macht `FusionStrategy` in `hybrid_search_with_strategy` konfigurierbar. **Damit ist v12 D.5 (RRF fest verdrahtet) für den HEAD veraltet**; der genaue Pfad ist nicht gelesen **[D]** |
+| 3.3/3.4/3.5 | Platt, Isotonic (PAVA mit Debounce), PID-Rerank-Pool (`RerankDeadline`) | siehe B.3.4, B.5 **[D]** |
+| 5.2 | `RebuildStatus` (`vector/src/hnsw/types.rs:178`) | `Idle`, `Running`, `Pending` **[V]**. Backoff/Alarm bei Rebuilds laut Liste **[D]** |
+| 5.6 | Ada-ef | `AdaptiveEfPolicy`, `AdaptiveEfStateMachine`, `AdaptiveEfStats` in `vector/src/hnsw/adaptive_ef.rs`, genutzt in `core_search.rs`; Parameter siehe B.3.1 **[V]** |
+| 5.3–5.5 | DiskANN, RaBitQ, ACORN | siehe B.3.1 und G.2 **[D]** |
+| 3.11 | `_at`-Familie | `search_at`, `search_filtered_at`, `get_at_seq`, `scan_prefix_at` liefern Snapshot-Sicht zu einem `seq` (B.3.5) **[V/D]** |
+
+## I.4 Speicher-Engine (Abschnitt 6)
+
+| Nr. | Feature | Spezifikation |
+|---|---|---|
+| 6.9 | `DurabilityMode` | `Full` (Default), `WalNoHmac`, `MemoryOnly`, `#[non_exhaustive]`. Kompatibilitätsprüfung liefert `DurabilityConfigError::IncompatibleCombination{mode, feature, reason}`, konvertierbar in `ContextraError` **[V]** |
+| 6.1/6.2 | Block-Bloom, Block-Cache | `BloomFilter` mit Obergrenze `MAX_BITS = 128 MiB · 8`. Block-Cache: `BLOCK_CACHE_SHARDS = 64`, Trait `BlockCacheBackend` mit `LruBlockCacheBackend`, `QuickCacheBlockCacheBackend` und `SieveCacheBackend`; Einstieg `BlockCache`. SSTable-Magic `MFSX` = `0x5853464D`, Legacy `0x4D465354`. Formate v3/v4 (256-Bit-Block-Bloom, adaptiver Bloom) konnte ich in den Dateinamen nicht einzeln belegen **[V/D]** |
+| 6.4 | Compaction-Drosselung | `CompactionConfig.max_io_bytes_per_second: Option<..>`; in `compaction/engine.rs` wird bei gesetztem Limit gedrosselt. Weiteres siehe B.2.2 **[V]** |
+| 6.5 | `SystemPressureMonitor` | `wal_queue_depth` voll implementiert über Zähler der wartenden Group-Commit-Follower; `blocking_util` misst die globale Tokio-Queue-Tiefe (nicht den Blocking-Pool); `embedding_queue_depth` ist im Store `0/0`, weil der Store keine Embedding-Crates kennt. Bei `Critical` verzögert `Collection::insert` um `backpressure_delay` **[V]** |
+| 6.8 | `WalObserver` | `on_commit(&CommittedBatch, seq_no, tx_id)`; `requires_durability()` Default `false` (Observer erhält dann auch `MemoryOnly`-Commits). `WriteOrigin` ist `#[non_exhaustive]` mit Variante `UserWrite`. Ausführung über einen begrenzten, nicht blockierenden Dispatcher; `DEFAULT_MAX_OBSERVER_LATENCY = 1 ms`; bei Überschreitung werden Drop-Zähler erhöht und ein **Circuit-Breaker** öffnet (Zeitstempel `circuit_breaker_open_until_nanos`). Bausteine: `ObserverRegistry`, `AsyncObserverAdapter`. Fail-open: ein langsamer Observer blockiert den Commit nicht **[V]** |
+| 6.10 | Recovery | `lsm/recovery.rs` (Intent-Magic `MFRLBK\0\0`, WAL-Replay, High-Water-Mark-Prüfung), `DirLock`, Manifest `MFMN`. Engine: `repair_on_open()` (`engine/src/contextra_impl/lifecycle.rs:215`), beim Öffnen aufgerufen (Zeile 139); behandelt Crash-Fenster und „commit-uncertain“-Transaktionen laut Commits `027a73c`, `376b513` **[V Existenz/D Ablauf]** |
+| 6.14 | Mandanten-Isolation im KV | `TenantKeyCodec`: Schlüssel `t:{tenant_id}:{collection_id}:{doc_type}:{doc_id}`, festes Präfix `t:` gegen Legacy-Kollisionen. **INV-TENANT-2:** `scan_prefix(codec.scan_prefix())` liefert ausschließlich Schlüssel dieses Mandanten. `TenantScopedStorage<S>` umhüllt einen `StorageEngineHandle`. Engine: Tenant-Handle-Cache und `TenantPolicy`-Durchsetzung (E-01) **[V/D]** |
+| 6.19/6.7 | KV-Lock und Shards | `KV_LOCK_SHARDS = 16` mit vier festen Hasher-Seeds (`0x9E3779B97F4A7C15` u. a., **INV-HASHER-SEEDS**); `sorted_unique_shards` sichert die Sperrreihenfolge (Loom-getestet laut Liste) **[V/D]** |
+| 6.12/6.13/6.17 | `StorageEngine`-Erweiterungen, Zero-Copy, Pins mit TTL-Lease | `delete_prefix`, `delete_many`, `put_if_absent`, `scan_*_bounded`; Pins mit TTL-Lease (#3066) und `DEFAULT_MAX_PIN_DURATION = 300 s` (B.2.3). Konkrete Signaturen nicht gelesen **[D]** |
+| 6.6/6.3/6.11 | WAL-Format, Legacy-Key, Manifest, SSI | siehe B.2, D.2, G1-4 **[D]** |
+
+## I.5 Graph (Abschnitt 7)
+
+- **7.1 CSR:** Persistenz, Delta-Buffer, asynchrone Compaction mit RCU-Snapshot-Swap (IP-08), Orphan-GC: `GraphIndex`-Methode `sweep_orphans(wal_tx: TxId) -> Result<usize>` (`graph/src/cascade.rs`) **[V Signatur]**.
+- **7.3 Session-DAG:** Branching mit Zyklenerkennung und Tiefenlimit 10.000 (B.3.3); Lock-Reihenfolge `nodes` → `edges` → `active_head` **[V/D]**.
+- **7.4 Hyperkanten-Löschung:** Kaskade synchron bis 1.000, Rest über `DeferredHyperedgeQueue` (B.3.3); rekursive Kaskade über `child_edge_ids` **[D]**.
+- **7.5 PPR-Numerik:** Masseerhaltung, Behandlung hängender Knoten, Hub-Begrenzung (`MAX_VISITED_NODES 10_000`) **[D]**.
+
+## I.6 Adaptive Steuerung und Router (Abschnitt 8)
+
+**`SlmProfile`** (`router/src/profile.rs`) **[V]**: `name`, `mcp_endpoint`, `domain_communities: HashSet<u64>`, `token_budget: TokenBudget`, `min_relevance_score: f32`, `resource_cost_estimate: f32` (0,0 = unbestimmt, dann gilt `token_budget.limit`), `fingerprint: Option<ConfigFingerprint>`, `transport` (Default `StdioMcp`; Feature `cloud-egress-guard` schaltet `HttpCloud` frei), Bandit-Zustand (`None` = Kaskade aktiv). Methoden `with_fingerprint`, `with_resource_cost_estimate`, `estimated_cost`, `validate`, `try_new`.
+
+**Kalibrierte Kaskade mit Conformal-Schwelle** **[V]**
+- Conformal-Zustand: `new(alpha, gamma, initial_threshold)`, `update(non_conformity_score) -> bool`, `empirical_error_rate()`, `reset_window()`; Methode `recalibrate_conformal(score)` am Profil.
+- `CALIBRATION_WARMUP_WINDOW = 100`. `is_calibrated(active_fp)` ist nur wahr, wenn das Beobachtungsfenster ≥ 100 Einträge hat **und** der Fingerprint zum aktiven passt.
+- `check_and_invalidate_fingerprint(active_fp)` setzt die Kalibrierung bei Modellwechsel zurück (**INV-P8-1**), der Ursprungswert `original_min_score` wird wiederhergestellt.
+
+Bandit-Routing (LinUCB mit Vergessen, Sherman-Morrison, IPS), FC-TS, Sketched-Bandit, RIE-Greedy, DiBud-Treiber und Catoni-Drift: Parameter siehe B.5 und G.2 **[D]**. `ArmRegistry` (panikfrei) **[D]**.
+
+## I.7 Inferenz, KV-Cache, Embedding (Abschnitt 9)
+
+- **9.4 Streaming:** `LlmTextGeneratorStreaming: LlmTextGenerator` mit `generate_stream(&self, prompt, &ConfigFingerprint) -> BoxStream<Result<String>>` (`ports/src/embedding.rs:137`) **[V]**. Implementierungen in Candle und Ollama laut Liste **[D]**.
+- **Candle:** `DEFAULT_MAX_CONCURRENT_EMBEDDINGS = 8`, `DEFAULT_MAX_CONCURRENT_INFERENCES = 4`; `GaspValidator` mit `DEFAULT_GROUNDING_THRESHOLD = 0,70` (Grounding-Wert ≥ Schwelle gilt als gestützt), Kalibrierungs-Invalidierung bei Modellwechsel **[V]**.
+- **KV-Cache-Budgets:** `DEFAULT_BYTE_BUDGET_PER_TENANT = 256 MiB`, `DEFAULT_SHARD_COUNT = 32`, `DEFAULT_SEGMENT_CAPACITY_PER_TENANT = 256` **[V]**.
+- **KV-Bridge (1.1):** Feature `kv-bridge`; `KvBridgeAdapter`, `KvCacheKey`, Mandanten-Isolation, Rollback-Hooks, LSM-Spill (Tier 2), Prefix-Reuse mit Prefill-Skip (`inference/prefix_reuse.rs`). Verhalten je Komponente nicht gelesen **[D]**.
+- **Ollama (9.7):** nativer `/api/embed`-Batch-Endpunkt mit Fallback, Retry mit Jitter, Dimensions-/Modellvalidierung, NDJSON-Streaming, `OllamaApi`-Trait mit Mock **[D]**; Timeouts siehe B.8.
+
+## I.8 Sicherheit, MCP, Sandbox (Abschnitt 10)
+
+**Approval-Workflow** (`sandbox/src/approval.rs`) **[V]**
+- `ApprovalRisk` wird deterministisch aus `WasmCapabilities` abgeleitet: `High`, wenn `allow_network` oder `allow_cloud_egress`; `Elevated`, wenn nur `allow_filesystem`; sonst `Low`.
+- `ApprovalStatus`: `Pending`, `Approved`, `Rejected{reason}`, `Expired`; ungültige Übergänge liefern `ApprovalTransitionError`.
+
+**MCP-Klassifikation (10.8/13.10):** siehe G1-3/B-01; INV-MCP-CLASSIFY-1 ist im HEAD nicht erfüllt **[V]**.
+
+**Lizenz, Privacy, Audit-Export (10.1–10.5, 10.10, 10.12):** unverändert wie B.6, B.7, G.2; Plugin-Registry (`PluginRegistry`, Abhängigkeitsauflösung, Lizenz-Gating) **[D]**.
+
+## I.9 Agent, Checkpoint, Bindings (Abschnitt 11)
+
+- **11.2 `EventSource`** (`agent/src/event_source.rs:89`): Trait `EventSource: Send + Sync`; `run_event_loop` in `agent/src/engine.rs:647` mit Backpressure-Signal **[V Signatur/D Verhalten]**.
+- **11.3 Agent-DLQ, Step-Timeout, idempotentes Replay, `TokenBudget`-Reservation** (B.9) **[D]**.
+- **11.4 Checkpoint:** Fork/Diverge/Merge, `CheckpointGuard`, `PinGuard`, Instanz-Orphan-State, Hardlink-Cloner (A.2, Teil C) **[D]**.
+- **11.5 Python:** siehe 10.3 der v8-Teile; Fehlerübersetzung über `ContextraErrorDto` **[V]**.
+- **11.7/11.8:** Unsafe-Inseln und Zero-Panic-Lints: P1/P2 in Teil F **[V]**.
+
+## I.10 Nicht-produktive Bereiche (Abschnitt 12)
+
+Benchmarks, Fuzzing (`crates/{crypto,mcp,text,db}/fuzz/`), Chaos-/Loom-/Miri-Tests, `xtask`-Gates und Agentenbetrieb sind **Entwicklungsartefakte**. Sie gehören in eine separate Entwicklungsspezifikation; hier stehen sie nur als G.5 und H.3. Scope-Entscheidung an den Auftraggeber zurück.
+
+## I.11 Delta Spec-Basis → HEAD (Abschnitt 13)
+
+| Nr. | Punkt | Stand |
+|---|---|---|
+| 13.1 | Tenant-Handle-Cache, `TenantPolicy` | I.4 |
+| 13.2 | Kontinuierliche SSTable-Compaction | [D] |
+| 13.3 | WAL-Kettensicherheit, Anker-Rollback, Leader-Cancel-Safety | [D] |
+| 13.4 | Legacy-WAL-Key-Auslauf, Observer-Runtime | [D]; v12 D.2 teilweise überholt |
+| 13.5 | Ring-0/3-Gates, `cargo hack`, `gen-arch-docs` | G.5 |
+| 13.6 | Reranker-Port statt `infer-onnx`-Abhängigkeit | [D] |
+| 13.7 | Lizenz-Bindungs-Entscheidungsdokument | [D] |
+| 13.8 | `docid-128` einheitlich | I.1 |
+| 13.14 | Wählbare Fusionsstrategie | I.3; v12 D.5 überholt |
+| 13.15 | SSTable-v3/v4-Stream-Trailer-Fix | [D] |
+
+## I.12 Abdeckungsübersicht
+
+Von den Punkten der Lückenliste sind **mit gelesenem Code belegt**: 1.2 (teilweise), 4.2, 4.8, 5.2, 5.6, 6.1, 6.2, 6.4, 6.5, 6.8, 6.9, 6.14, 6.16, 8.2, 9.2, 9.4, 9.5 (`CacheDirective`, Budgets), 10.9 (Approval), 10.14, 11.2, 2.21, 3.19. **Nur Existenz oder Name belegt** sind die übrigen mit **[D]** markierten Punkte. **Nicht im Code gefunden**: 4.7, 11.6, 2.1/2.2/2.4 als eigene Symbole, `b"MFN3"`.
+
+**Offene Prüfaufgaben für eine nächste Runde** (Reihenfolge nach Risiko): SSI-Leseseite in `LsmStorage` (B-03), `WalNoHmac`-Format und Replay, `repair_on_open`-Ablauf, `Default`-Werte von `MaintenanceConfig`, SSTable v3/v4, Fusionspfad in `hybrid_search_with_strategy`, Tier-Defaults von `AutoExtractionMode`.
+
+---
+
+# TEIL J — SOLL-Zustand, geprüft gegen den IST-Code (neu in v14)
+
+**Quelle:** `CONTEXTRA_SPEZIFIKATION_4_1_.md` (Teil C, C.4, D, X.10, X.11, Y, R.5) sowie die offenen Punkte aus Teil D, G, H und I dieses Dokuments. **Methode:** Für jeden SOLL-Punkt habe ich geprüft, ob der Code ihn schon umsetzt. Status: ✅ erledigt · 🟡 teilweise · 🔵 offen (spezifiziert) · ⏸ zurückgestellt. Marker **[V]** = im Code gelesen am HEAD `81ab98a`, **[D]** = aus Dokument übernommen.
+
+## J.0 Konsolidierte Matrix
+
+| Nr. | SOLL-Punkt | Quelle | Status am HEAD | Prio |
 |---|---|---|---|---|
-| P0-1 | Geisterknoten-Schutz im Vektorindex | B.1.1 | Mittel–hoch | — |
-| P0-2 | Haltbarkeitsmodus-Enum und Validierung | B.1.2 | Mittel | — |
-| P0-3 | Automatische Extraktion standardmäßig aktivieren | B.1.3 | Niedrig | — |
-| P0-7 | Eigenschaftsbasierter HMAC-Kollisionstest | B.1.7 | Niedrig | — |
-| P0-8 | WAL-Wiederherstellungs-Stresstest | B.1.8 | Niedrig | — |
-| P1-1 | Drei Invarianten-Tests für die Ausführungsschicht | B.2.1 | Niedrig | — |
-| P1-2 | Panic-Bereinigung im internen Optimierungssubsystem | B.2.2 | Niedrig | — |
-| P1-5 | Benchmark-Dokumentation bereinigen | B.2.5 | Niedrig | — |
-| Zusatz | Markenidentität bereinigen | F.3 | Niedrig | — |
-| Zusatz | Beratungsgespräch Exportkontrolle (BAFA oder spezialisierte Kanzlei) | 0.7 | Gering, Kosten 200–400 € | Vor erstem Kontakt mit verteidigungsnahen Kunden |
+| J.1 | Installation-gebundene Lizenzaktivierung, Ring-Hierarchie | Spec 4 C.2.1, v12 D.1 | 🟡 | P1 |
+| J.2 | Entfernung des Legacy-WAL-Schlüssels | Spec 4 X.11.3, v12 D.2 | 🟡 | P1 |
+| J.3 | Determinismus im Checkpoint-Crate (INV-CHECKPOINT-DETERMINISM-1) | Spec 4 X.11.2 | 🟡 | P1 |
+| J.4 | WASM-`MergeOperator` im Compaction-Pfad | Spec 4 C.4.3.2 | 🟡 | P2 |
+| J.5 | TTL (Entscheidung „sequenzbasiert“ statt Storage-Nanosekunden) | Spec 4 C.4.3.1 | ✅ (abweichend) | — |
+| J.6 | Sidecar-Spezialindizes (`SstableFooterPayload`) | Spec 4 C.4.4 | ⏸ | P3 |
+| J.7 | Lock-Asymmetrie im Commit-Pfad | Spec 4 X.11.4 | 🔵 | P2 |
+| J.8 | P28-Text: Kryptografie-Ausnahme | Spec 4 X.11.1 | 🔵 | P1 |
+| J.9 | Lock-freie Caches und RCU-Graph (EBR, `arc_swap`) | Spec 4 Y.10 | ⏸ | P3 |
+| J.10 | INT4/FP16-Mixed-SIMD | Spec 4 Y.9 | ⏸ | P3 |
+| J.11 | Benchmark-Wahrheit und 100k-Lauf | Spec 4 D.2, Regel 3; G1-8 | 🔵 | P1 |
+| J.12 | Hybrid-Suche: Fusionsstrategie und PathRAG-Snapshot | v12 D.5 | 🟡 | P2 |
+| J.13 | SSI-Leseseite Ende-zu-Ende | v12 Teil C, G1-4 | 🟡 | P0/P1 |
+| J.14 | MCP-Klassifikation (INV-MCP-CLASSIFY-1) | v12 D.7 | 🔵 (Fehler offen) | P1 |
+| J.15 | Kognition gegen realen Workflow validieren | Spec 4 D.1 | 🔵 | P2 |
+| J.16 | Compliance-Defaults (Auto-Extraktion, Art. 30, AVV) | v12 D.6 | 🔵 | P2 |
+| J.17 | Zurückgestellte Bereiche mit Reaktivierungsbedingung | Spec 4 R.5 | ⏸ | P3 |
+| J.18 | Produkt- und Markt-SOLL, Roadmap | Spec 4 F, H | 🔵 | — |
 
-**Meilenstein nach 30 Tagen:** Die vollständige Testsuite läuft grün, und es existiert genau eine kanonische, konsistente Quelle der Wahrheit für Benchmark-Zahlen.
+## J.1 Lizenz: Installation-Bindung und Ring-Hierarchie (P1, 🟡)
 
-## G.3 60 Tage — Sichtbarkeit und erste Validierung
+**IST [V]** (`license/src/signed_gate.rs`): `SignedLicenseGate::from_signed_payload[_with_clock]`, Zugriff `license_payload()`, `verifying_key()`, Testhelfer `create_test_signed_payload`. `LicensePayload{tenant_id, allowed_rings, expires_at, feature_flags}`. `check_ring(ring)`:
+1. `Fast` → `Ok` (INV-LICENSE-2).
+2. `ring` nicht in `allowed_rings` → `NotActivated(ring)`.
+3. `expires_at` gesetzt und `clock.now_unix_nanos()/1e9 >= expires_at` → `Expired(expires_at)`.
+4. sonst `Ok`.
+Die Signatur wird beim Konstruieren geprüft, nicht bei jedem `check_ring` (Code-Struktur; `InvalidSignature` aus dem Port `LicenseError` hat hier keinen Prüfpfad in `check_ring`).
 
-| Aufgabe | Erfolgskriterium | Abhängigkeit |
-|---|---|---|
-| Bereitstellungsprofile produktiv | B.1.5 produktiv, kontinuierliche Integration grün | B.1.2 |
-| Crypto-Shredding für Key-Value-Segmente | B.1.6 produktiv | B.1.2 |
-| Invarianten-Tests für die Ausführungsschicht | Drei Tests grün, Ausführungsschicht stabil | — |
-| **Veröffentlichung auf dem öffentlichen Paket-Register** | Erste Downloads ohne aktive Eigenwerbung | vorangehende P0-/P1-Aufgaben |
-| **Öffentliche Ankündigung mit Titel entlang "Rust Memory Engine mit kryptografischem Löschbeweis"** | Mehr als fünf ernsthafte Rückfragen oder Kommentare | Bereinigte Benchmarks (B.2.5) |
-| Zehn direkte Gespräche mit potenziellen Nutzern | Mindestens drei Antworten auf die Frage "Wofür würdest du zahlen?" | — |
-| **Bewerbung beim Bundesförderprogramm "Digital-Tech-to-Product"** (Bewerbungsfrist 11. Oktober 2026) | Bewerbung fristgerecht eingereicht | Businessplan (drei bis fünf Seiten) und technischer Demonstrator |
+**Abweichungen zum SOLL (Spec 4 C.2.1):**
+- Keine `installation_id_hash`: Die Lizenz bindet an `tenant_id`, nicht an eine Installation.
+- Keine Ring-Hierarchie: `allowed_rings` ist eine Menge; ein Compliance-Nutzer braucht `Sovereign` explizit.
+- `LicenseError` hat `NotActivated`, `InvalidSignature`, `Expired` **[V]**.
 
-**Hinweis zur Förderfrist:** Der erste Förderaufruf endet am 11. Oktober 2026. Der technische Demonstrator existiert bereits in Form der Bibliothek zuzüglich des bereinigten, reproduzierten Benchmarks; der Businessplan ist gesondert zu erstellen. Diese Aufgabe ist zeitkritisch und darf nicht auf den letzten Tag der Frist verschoben werden.
+**SOLL (Entscheidung offen, Vorschlag):** `LicensePayload` additiv um `installation_id_hash: Option<[u8; 32]>` erweitern (Blake3 über eine maschinenlokale, nicht personenbezogene Kennung). Wenn gesetzt, muss `SignedLicenseGate` eine lokale Kennung kennen und bei Abweichung `NotActivated(ring)` liefern (kein Hinweis, ob eine Fremdaktivierung vorliegt). Wenn `None`, gilt das heutige Verhalten (Abwärtskompatibilität). Die Ring-Hierarchie bleibt **explizit** (keine automatische Aufwärts-Vererbung), das entspricht dem heutigen Verhalten.
+**Invarianten:** INV-LICENSE-2 (Fast immer `Ok`, auch bei korrupter oder fehlender Aktivierung) · Clock nur über `Arc<dyn Clock>` (P28) · kein `unwrap`/`panic`.
+**Abnahmetests:** (1) Property: `check_ring(Fast) == Ok` für jeden Zustand. (2) `ManualClock` nach `expires_at` ⇒ `Expired`. (3) Geflipptes Bit im signierten Payload ⇒ Konstruktion schlägt fehl. (4) Falsche Installationskennung ⇒ `NotActivated`. (5) Payload ohne `installation_id_hash` verhält sich wie vor der Änderung.
+**Grenze:** Unter MIT/Apache per Fork umgehbar **[D]**. **Offene Entscheidung:** `tenant_id`-Bindung beibehalten, ergänzen oder ersetzen.
 
-## G.4 90 Tage — erste Zahlungsbereitschaft validieren
+## J.2 Legacy-WAL-Schlüssel entfernen (P1, 🟡)
 
-| Aufgabe | Erfolgskriterium |
+**IST [V]:** `wal/hmac.rs` enthält noch `LEGACY_INTEGRITY_KEY_OBFUSCATED` (32 Byte, XOR-Maske) und `wal/io.rs` den Schalter `allow_legacy_integrity_key_fallback` (Default `false`, laut v12). Kommentarlage zu Migration und `.rekeyed`-Marker stammt aus Commit-Titeln (#3913, #3922, #3941) **[D]**.
+**SOLL:** (1) Migration alter WAL-Dateien abschließen; Status maschinenlesbar abfragbar. (2) Danach `LEGACY_INTEGRITY_KEY_OBFUSCATED`, die Maske und den Fallback-Pfad löschen. (3) Bis dahin darf der Fallback nie implizit aktiv werden; jede Aktivierung ist explizit und wird einmal gewarnt. **Invariante INV-WAL-LEGACY-KEY-1.** **Abnahme:** Ein WAL mit V2-Legacy-Schlüssel wird ohne Flag abgelehnt; nach Entfernung existiert das Symbol im Workspace nicht mehr (`grep`-Test im `xtask`).
+
+## J.3 Determinismus im Checkpoint-Crate (P1, 🟡) — Korrektur zu v12 Teil C
+
+**IST [V]:** `contextra-store/src/checkpoint.rs` existiert nicht mehr. **Aber** `contextra-checkpoint` ruft `SystemTime::now()` direkt auf: `guard.rs` (Zeilen 52, 128, 145) für `PinnedSeqNoOrphan.timestamp_ms` und `orphan.rs` (`monotonic_timestamp_ms()`, Zeile 45, und Zeile 84). Ein `Clock`-Import fehlt in diesen Dateien. Das verletzt P28 im Produktionscode.
+**SOLL:** Die Zeitquelle über den Port `Clock` injizieren (`Arc<dyn Clock>` in `CheckpointGuard`/Orphan-Registry); `monotonic_timestamp_ms()` durch einen `Clock`-basierten Aufruf ersetzen. Da ein `Drop` keinen Async-Kontext hat, wird der Zeitstempel beim Erzeugen des Guards gelesen, nicht im `Drop`. **Invariante INV-CHECKPOINT-DETERMINISM-1:** kein `SystemTime::now()` im Produktionscode des Crates. **Abnahme:** Test mit `ManualClock` erzeugt reproduzierbare Orphan-Zeitstempel; `xtask`-Check gegen `SystemTime::now` (Ausnahme: Schlüsselmaterial).
+**Hinweis:** Die Zeitstempel dienen nach Namen nur der Orphan-Erkennung (Diagnose). Ob sie Verhalten steuern, habe ich nicht geprüft.
+
+## J.4 WASM-`MergeOperator` im Compaction-Pfad (P2, 🟡)
+
+**IST [V]:** `store/src/compaction/merge_operator.rs`: Trait `MergeOperator: Send + Sync` mit `merge` und Fail-Safe-Vorgabe (bei Fehler oder Fuel-Erschöpfung beide Versionen behalten, `trace`-Log). `sandbox/src/capabilities.rs:81`: `MergeOperatorCapabilities`. Im Store und in der Engine gibt es **keine** Verwendung des Traits außer Export: `CompactionEngine` ruft keinen `MergeOperator` auf, und es existiert keine `impl MergeOperator`.
+**SOLL (Spec 4 C.4.3.2):** Nutzerdefinierte Merge-Logik nur als WASM-Modul über `contextra-sandbox`. Schnittstelle: `merge(key, old, new) -> Result<Vec<u8>, SandboxError>`. Grenzen: `max_fuel` Default `10_000_000`, Wall-Clock-Timeout, `MergeOperatorCapabilities::pure()` (kein I/O, keine `Clock`, kein `Rng`). Verdrahtung: Die Engine (Ring 3) übergibt den Operator an `CompactionEngine`, der Store kennt die Sandbox nicht (Ring-Regel: `store` darf nicht von `sandbox` abhängen). **Invarianten:** deterministisch, rein; bei `FuelExhausted` Fail-Safe ohne Datenverlust. **Abnahme:** (1) Ein Zähler-Merge über zwei SSTable-Ebenen liefert die Summe. (2) Endlosschleife im Modul ⇒ beide Versionen bleiben. (3) Zwei Läufe mit gleichem Modul und Eingaben ⇒ byte-gleiches Ergebnis.
+
+## J.5 TTL (✅, abweichend von Spec 4)
+
+**IST [V]:** `store/src/compaction.rs:20` `pub struct TtlMetadata;` ist ein leerer Stub. Der Ablauf läuft sequenzbasiert: Metadatum `__expires_at_seq` und `start_expiry_cleanup_worker` in der Engine (v12 Teil C) **[D/V]**. **Entscheidung:** Sequenz statt Uhrzeit, damit TTL ohne Wall-Clock reproduzierbar bleibt. **Damit entfällt `INV-TTL-1` aus Spec 4** (Vergleich `expires_at_unix_nanos < clock.now`); Ersatz: **INV-TTL-2:** Ablauf wird ausschließlich aus `seq`/`TxId`-Distanz abgeleitet. `TtlMetadata` bleibt Stub oder wird entfernt (Aufräumaufgabe, P3).
+
+## J.6 Sidecar-Spezialindizes (⏸)
+
+**IST [V]:** `SstableFooterPayload` kommt im Workspace nicht vor; `SstableBuilder` hat kein reserviertes Blob-Feld.
+**SOLL (zurückgestellt):** Trait `SstableFooterPayload{payload_kind() -> &str; serialize() -> Vec<u8>}` im Store; der Kern schreibt den Blob unverändert ans Dateiende und gibt ihn unverändert zurück. Orchestrierung nur durch `contextra-engine`. Erfordert eine Dateiformat-Version (aktuell SSTable `MFSX`, Formate v3/v4 laut Lückenliste). **Reaktivierungsbedingung:** Ein Nutzer stößt an die In-Memory-HNSW-Grenze und DiskANN reicht nicht.
+
+## J.7 Lock-Asymmetrie im Commit-Pfad (P2, 🔵)
+
+**Befund aus Spec 4:** `apply_mem_updates` werde im Single- und im Group-Commit-Pfad mit unterschiedlicher Sperrstärke (`write` vs. `read` auf `LsmState`) aufgerufen. **Am HEAD nicht bestätigt:** `apply_mem_updates` steht in `lsm/commit.rs:93`; die Zeilenverweise aus Spec 4 (`:298`, `:456`) passen nicht mehr. **SOLL:** Sperrstärke im Doc-Kommentar begründen oder angleichen; Test, der beide Pfade unter Nebenläufigkeit gegen einen Referenzstand vergleicht (Loom).
+
+## J.8 P28-Text und Kryptografie-Ausnahme (P1, 🔵)
+
+**IST [V]:** `store/src/wal/hmac.rs:227` nutzt `rand::thread_rng().fill_bytes(&mut key)` für Schlüsselmaterial. v12 Teil F (P28) nennt die Ausnahme „kryptografisches Schlüssel-/Salt-Material“ bereits. **SOLL:** Dieselbe Formulierung in `AGENTS.md` und `CONSTITUTION.md` (ich habe dort keine P28-Zeile gefunden), plus ein `xtask`-Check, der `thread_rng`/`SystemTime::now` im Produktionscode verbietet und genau diese Fundorte per Allowlist zulässt.
+
+## J.9 Lock-freie Caches und RCU-Graph (⏸)
+
+**IST [V]:** `arc-swap` ist in `contextra-graph` und `contextra-router` Abhängigkeit (RCU-Snapshot-Swap); `crossbeam-epoch` kommt in keinem `Cargo.toml` der Crates vor. SIEVE-Cache existiert als `SieveCacheBackend` (Feature `sieve-cache`).
+**SOLL (Backlog):** Vollständige Lock-Freiheit des Block-Caches über epochenbasierte Freigabe. **Bedingung:** gemessene Sperrenkontention im Benchmark, neue Abhängigkeit nur nach Governance-Regel 1 (schriftliche Begründung, 48 h).
+
+## J.10 INT4/FP16-Mixed-SIMD (⏸)
+
+Kein Code. **Bedingung:** Benchmark auf Zielhardware; CPU-Overhead des Bit-Unpackings gegen Bandbreitengewinn. Bis dahin nicht bauen.
+
+## J.11 Benchmark-Wahrheit (P1, 🔵)
+
+**SOLL:** (1) Ein öffentlicher Benchmarksatz, jede Zahl mit dem Hinweis „misst nur Speicher- und Indexlatenz; Embedding-Inferenz addiert 10–500 ms“ (Spec 4 D.2, Regel 3). (2) Gemessener Lauf bei 100.000 Dokumenten (Intervalle je 10.000, Einfügerate, Speicher, Latenz), nicht extrapoliert; bei Abbruch die Abbruchstelle dokumentieren. (3) `benchmarks/results/summary.md` nur ergänzen. **IST [V]:** Es liegen `ann_results.json`, `criterion-baseline.json`, `results.json`, `summary.md` vor; ein 100k-Lauf ist nicht belegt (G1-8).
+
+## J.12 Hybrid-Suche (P2, 🟡)
+
+**IST:** Commit `8498430` macht die Fusionsstrategie wählbar **[D]**; v12 B.3.5 beschreibt den früheren Zustand mit festem RRF. **SOLL:** (1) B.3.5 nach Sichtung des Codepfads aktualisieren. (2) `ScoreNormalized` (MinMax-CombSUM, Fallback RRF) mit Test, dass Degradation eines Signals auf RRF zurückfällt. (3) PathRAG snapshot-fähig machen (IST: Fehler `snapshot_unsupported_for_signal`). **Invariante:** alle Signale einer Anfrage lesen denselben `seq` (B.11 Nr. 6).
+
+## J.13 SSI-Leseseite Ende-zu-Ende (P0/P1, 🟡)
+
+**IST [V]:** `StorageEngine` hat `get_tracked`, `get_at_seq_tracked`, `scan_prefix_tracked`; der Default registriert **keine** Lesezugriffe (Doc-Kommentar); überschreibende Engines sollen in das `ReadSet` schreiben. `Collection::get_tracked` und `get_at_seq_tracked` existieren. Test `ssi_write_skew.rs` in `mvcc`. **Offen:** Bestätigung, dass `LsmStorage` die drei Methoden überschreibt und dass alle lesenden Engine-Pfade (Suche, Relationen, Graph) die `*_tracked`-Varianten nutzen.
+**SOLL:** (1) Tabelle aller Lesepfade der Engine mit Status „trackt/trackt nicht“. (2) Nicht trackende Pfade schließen. (3) Adversarialer Test: zwei Transaktionen lesen überlappend und schreiben disjunkte Schlüssel; mindestens eine scheitert mit `WriteSkewDetected`. **Ring-Regel:** `contextra-ports` bekommt keine Abhängigkeit auf `mvcc` oder `store`. **Invariante INV-MVCC-SSI-1.**
+
+## J.14 MCP-Klassifikation (P1, 🔵 — Fehler offen)
+
+**SOLL (= v12 D.7, bestätigt durch B-01):** INV-MCP-CLASSIFY-1. (1) `contextra_explain` in `DatabaseRead`. (2) Test: jedes in `tools/list` gelistete Tool liefert aus `classify_method` eine explizite Kategorie ungleich `CodeExecution`, außer es ist tatsächlich Code-Ausführung. (3) Der `_`-Zweig liefert einen Fehler statt `CodeExecution`. **Abnahme:** `contextra_explain` läuft unter `SandboxPolicy::default()`.
+
+## J.15 Kognition validieren (P2, 🔵)
+
+**SOLL:** Demonstrator mit realem, mehrstufigem LLM-Agenten-Workflow (bisher synthetische Daten). Bis dahin nicht als Feature bewerben (Spec 4 D.1). **Erfolgskriterium:** dokumentierter Lauf mit Konsolidierung, Synthese und Aggregation, inklusive Halluzinationsprüfung (`GaspValidator`, Schwelle 0,70) und Nachweis, dass das Transitivity-Veto Fehlmerges verhindert.
+
+## J.16 Compliance-Defaults (P2, 🔵)
+
+**SOLL:** (1) In `EnterpriseRegulated` Auto-Extraktion standardmäßig aus (Entscheidung offen; heute `AutoExtractionMode::Enabled` ohne Feature `auto-extraction-opt-out`). (2) Art.-30-Export und AVV-Generator bei erstem Pilotkunden aktivieren (Code vorhanden, `FeatureRing::Compliance`). (3) Ollama-`QueryRewriter` (Issue #142).
+
+## J.17 Zurückgestellte Bereiche (⏸, Reaktivierungsbedingungen)
+
+| Bereich | Bedingung |
 |---|---|
-| Vier Phantom-MCP-Werkzeuge produktiv | B.1.4 vollständig, einschließlich `contextra_delete` mit vollständigem Löschbeweis |
-| Signiertes Lizenz-Gate | B.3.1 produktiv; erster kommerzieller Ring aktivierbar |
-| Ein Pilotkunde (Systemhaus oder Direktentwickler) | Zahlt für Implementierungsunterstützung oder eine Lizenz |
-| Demonstrationsprojekt für die Gedächtniskonsolidierung | Gegen einen realen mehrstufigen Sprachmodell-Workflow validiert (siehe C.4) |
-| Schriftliche Vertikal-Marktentscheidung | Medizinische KI **oder** Legal-Tech **oder** Industrial-KI — eine Branche, nicht alle drei (siehe E.2) |
+| Framework-Adapter (Python) | nie im eigenen Repository |
+| Spektrale Hyperkanten-Indexierung | validierter Bedarf in reguliertem Vertikal |
+| EU-AI-Act-Risikoeinstufungs-Mapper | wenn das Durchsetzungsdatum näher rückt |
+| Horizontales Sharding, P2P-Sync | Kunden mit konkretem Mehrknotenbedarf |
+| Mehrstufige Entscheidungskaskade öffentlich | nie Standard, nur hinter Feature-Flag |
+| Vertikalspezifische Ontologie | erster Pilotkunde |
+| DSGVO-Art.-30-Vollimplementierung | erstes Behördenprojekt |
+| Cursor-persistente CDC-API, Kafka-Export | konkreter Bedarf |
+| Copy-Fallback für Hardlink-Klone jenseits Windows-Grenze | bei Bedarf |
 
----
+## J.18 Produkt-SOLL und Roadmap
 
-# Anhang R — Referenztabellen {#anhang-r}
+Übernommen aus v12 E.4–E.5, Stand 30.09.2026:
 
-## R.1 Neue Fehlervarianten
+| Zeitraum | Aufgabe | Erfolgskriterium | Stand |
+|---|---|---|---|
+| bis 2026-10-07 | Review VETO-F02, VETO-OP03 | Entscheidung dokumentiert | offen, 7 Tage |
+| bis 2026-10-11 | Förderantrag „Digital-Tech-to-Product“ | Businessplan 3–5 Seiten | offen, 11 Tage |
+| Tag 1–30 | Benchmark-Disclaimer (J.11), D.2, D.7 (J.14) | Regel 3 eingehalten | offen |
+| Tag 31–60 | crates.io, Ankündigung, 10 Nutzergespräche | > 5 Rückmeldungen; ≥ 3 Zahlungsbereitschaften | offen |
+| Tag 61–90 | Erster aktivierbarer Sovereign-Ring (J.1), Pilotkunde, Kognitions-Demonstrator (J.15), Vertikal-Entscheidung | Medizin **oder** Legal **oder** Industrial | offen |
 
-| Variante | Herkunft | Kategorie |
-|---|---|---|
-| `GraphRepairFailed(HnswDeletionError)` | B.1.1 | Vektor/Embedding |
-| `DurabilityModeConfig(&'static str)` | B.1.2 | Konfiguration/Grenzwerte |
-| `KvDeleteModeConfig(&'static str)` | B.1.6 | Konfiguration/Grenzwerte |
-| `PerformanceProfileConfig(PerformanceProfileError)` | B.1.5 | Konfiguration/Grenzwerte |
-| `CollectionProfileConfig(CollectionProfileError)` | B.1.5 | Konfiguration/Grenzwerte |
-| `LicenseExpired { tenant_id, expired_at }` | B.3.1 | Konfiguration/Grenzwerte |
-| `SyncConflictUnresolved` | Backlog (zurückgestellt, siehe 0.5) | Nebenläufigkeit |
+**Deployment-Tiers (Spec 4 D.3 vs. IST):** Spec 4 nennt `EnterpriseShared` mit `WalNoHmac`, `CryptoShred`, `DeletionProof ❌`; das deckt sich mit der IST-Tabelle in E.2. Keine Abweichung.
 
-## R.2 Neue und präzisierte Invarianten
+## J.19 Abnahmekriterien für „IST = SOLL“
 
-| Invariante | Herkunft | Kurzbeschreibung |
-|---|---|---|
-| `INV-DELETION-2` | B.1.1 | Nach Graph-Reparatur-Löschung zeigt kein Nachbarschaftszeiger mehr auf den gelöschten Knoten. |
-| `INV-DURABILITY-RING` | B.1.2 | Rein speicherresidenter Modus ist inkompatibel mit Löschbeweis und souveränem Ring. |
-| `INV-PERF-PROFILE-1` | B.1.5 | `BareMetal`/`Balanced` sind inkompatibel mit dem Löschbeweis-Feature. |
-| `INV-KV-DELETE-1` | B.1.6 | Löschbeweis auf Key-Value-Seite ausschließlich für Crypto-Shred-Segmente möglich. |
-| `INV-COLLECTION-PROFILE-1` | B.1.5 | Aktiver Löschbeweis erfordert Crypto-Shredding auf Key-Value-Seite. |
-| `INV-COLLECTION-PROFILE-2` | B.1.5 | Jedes Bereitstellungsprofil-Preset ist per Konstruktion konsistent. |
-| `INV-LICENSE-2` | B.3.1 | Der Standardring muss für jeden internen Zustand ohne Lizenz erfolgreich prüfbar bleiben. |
+Ein SOLL-Punkt gilt als umgesetzt, wenn (1) sein Status in dieser Tabelle auf ✅ steht, (2) sein Test in CI als Required Check läuft oder im `xtask`-Gate enthalten ist, (3) die zugehörige Invariante in Teil F oder G.3 eingetragen ist und (4) der Belegmarker **[V]** im Text steht. Offene Prüfaufgaben aus I.12 bleiben bestehen.
 
-## R.3 Vollständige Liste zurückgestellter Funktionsbereiche mit Reaktivierungsbedingung
+## J.20 Belegtiefe von Teil J
 
-| Funktionsbereich | Grund der Zurückstellung | Reaktivierungsbedingung |
-|---|---|---|
-| Framework-Adapter für Python-Ökosysteme | Widerspricht der Positionierung fundamental | Nie im eigenen Repository; allenfalls community-getragen bei nachgewiesener Nachfrage |
-| Spektrale Hyperkanten-Indexierung | Kein validierter Nutzerbedarf, hoher Aufwand | Nach validiertem Bedarf in einem regulierten Vertical |
-| EU-AI-Act-Risikoeinstufungs-Mapper | Durchsetzungszeitplan liegt bei 2027 | Wenn das Durchsetzungsdatum näher rückt |
-| Horizontales Sharding über mehrere Knoten | Single-Node ist das Produkt; kein Kundenbedarf | Wenn mehrere Kunden mit sehr großen Vektormengen dies konkret benötigen |
-| Peer-to-Peer-Synchronisation | Sehr hoher Aufwand, kein validierter Bedarf | Nach Validierung eines Mehrknoten-Anwendungsfalls |
-| Mehrstufige Entscheidungskaskade als öffentliches Feature | Kognitiv zu komplex für die öffentliche API | Bleibt dauerhaft als opt-in Feature-Flag verfügbar, nie Standard |
-| Vertikal-spezifische Ontologie-Schnittstelle | Abhängig von einem konkreten Vertical-Piloten | Nach dem ersten regulierten Vertical-Kunden |
-| Vollständige Verarbeitungsverzeichnis-Quelle (DSGVO Art. 30) | Abhängig von einem behördlichen Piloten | Nach einem konkreten behördlichen Projekt |
-
----
-
-# Schlussregeln {#schlussregeln}
-
-Die folgenden drei Regeln gelten für jede Weiterentwicklung dieses Projekts, unabhängig vom Zeithorizont dieses Dokuments, und sind identisch mit den in Abschnitt 0.8 begründeten Governance-Regeln:
-
-**Regel 1 — Kein neues Crate, keine neue Abhängigkeit** ohne schriftliche Begründung in diesem Dokument und eine Wartezeit von 48 Stunden zwischen Entscheidung und Umsetzung.
-
-**Regel 2 — Externe Validierung vor interner Implementierung.** Vor dem Bau eines neuen, hier nicht spezifizierten Features: eine Frage an eine reale, projektexterne Person ("Würdest du dafür zahlen?"). Bleibt sie unbeantwortet: nicht bauen.
-
-**Regel 3 — Ein Benchmark, eine Wahrheit.** Nie mehr als ein Satz öffentlich kommunizierter Benchmark-Zahlen gleichzeitig. Bei Widerspruch gilt ausschließlich der zuletzt reproduzierte Wert; ältere Werte werden explizit als veraltet gekennzeichnet, und die Ursache der Abweichung wird dokumentiert.
-
----
-
-*Diese Spezifikation ist vollständig und in sich geschlossen. Sie bildet die alleinige, verbindliche Grundlage für jede weitere Entwicklungs-, Produkt- und Vertriebsentscheidung des Projekts Contextra.*
-
+Gelesen: `signed_gate.rs` (`check_ring`, Payload), `license.rs` (`LicenseError`), `merge_operator.rs`, `compaction.rs` (`TtlMetadata`), `checkpoint/guard.rs` und `orphan.rs` (Zeitzugriffe), `wal/hmac.rs` und `wal/io.rs` (Legacy-Symbole), `Cargo.toml`-Abhängigkeiten (`arc-swap`, kein `crossbeam-epoch`). **Nicht gelesen:** Signaturprüfung im Konstruktor von `SignedLicenseGate`, Verwendung der Checkpoint-Zeitstempel, die Lock-Stärke in `commit.rs`, `.rekeyed`-Migration, der Fusionspfad der Hybrid-Suche. Nicht ausgeführt: Build und Tests.
