@@ -1,0 +1,1 @@
+[["contextra", "tests/deletion_e2e.rs", "test_tdel_1_canary_bytes_erased_after_compaction", "par#1:FAILED;t1#2:FAILED;t2n#3:FAILED;ign:FAILED", "rot"], ["contextra", "tests/wiring_matrix.rs", "open_compliance_profile_succeeds_without_license", "par#1:FAILED;t1#2:FAILED;t2n#3:FAILED;ign:FAILED", "rot"]]
