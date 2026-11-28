@@ -1,13 +1,6 @@
----
-title: "Verifikationsplan 2026-11-28 (Miri, Loom, Befundbehebung)"
-kind: plan
-status: informativ
-source: IMPLEMENTIERUNGSPLAN_VERIFIKATION_UND_FIXES_2026-11-28
----
+# Contextra — Implementierungsplan: vollständige Verifikation (Miri, Loom) und Behebung der Befunde
 
-# Verifikationsplan: vollständige Verifikation (Miri, Loom) und Behebung der Befunde
-
-> **Entscheidungsregister (Rev. 3).** Offene Fachfragen dieses Dokuments sind in [Entscheidungsregister](../decisions/README.md) entschieden (Verweise `D-xx`). Wo dieses Dokument noch „offen“ sagt, ist nur die *Ausführung* gemeint.
+> **Entscheidungsregister (Rev. 3).** Offene Fachfragen dieses Dokuments sind in [`ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) entschieden (Verweise `D-xx`). Wo dieses Dokument noch „offen“ sagt, ist nur die *Ausführung* gemeint.
 
 | | |
 |---|---|
@@ -55,7 +48,7 @@ Eine Aussage über den Speicherkern gilt als belegt, wenn **alle** Zeilen zutref
 | Interleavings kleiner Protokolle | **Loom** auf **Produktionscode** | Modell nutzt echte Typen, Invarianten geprüft |
 | Echte Nebenläufigkeit unter Last | Stress (`par`, `t1`, `t2n`), TSan | 0 rot, 0 flaky bei ≥ 20 Wiederholungen |
 | Eingabe-Robustheit | `cargo-fuzz` | je Target ≥ 10 min ohne Crash, Corpus gepflegt |
-| Crash-Konsistenz | Fault-VFS mit Crash-Zuständen (VER-F) | alle erlaubten Persistenzzustände erholen konsistent |
+| Crash-Konsistenz | Fault-VFS mit Crash-Zuständen (WP-F) | alle erlaubten Persistenzzustände erholen konsistent |
 | Testqualität | `cargo-mutants` auf Garantien-Crates | Mutationsrate laut `mutants-guarantees.toml` |
 | Leistung | Criterion auf dediziertem Host | Median-CV < 15 %, Medium validiert, Regressions-Gate |
 
@@ -63,7 +56,7 @@ Jede Zeile bekommt einen **Gate-Schritt**, der rot wird, wenn sie nicht erfüllt
 
 ---
 
-## 2. VER-A: Sync-Fassade und echte Loom-Modelle
+## 2. WP-A: Sync-Fassade und echte Loom-Modelle
 
 ### 2.1 Problem im Detail **[B]**
 
@@ -162,13 +155,13 @@ Entwurfsentscheidungen:
 |---|---|---|---|
 | A1 | `contextra-mvcc` `snapshot.rs` | 10 `parking_lot`-Stellen, 3 Atomics | **M1** `min_active_seqno` ist nie größer als der kleinste lebende Snapshot; monoton unter `register`/`drop` |
 | A2 | `contextra-engine` `collection/kv_lock.rs` | Loom-Tests liegen schon in `src` | **M6** Sperrreihenfolge, kein Deadlock bei zwei Schlüsselmengen |
-| A3 | `contextra-graph` Schreibpfad | `ArcSwap`, `parking_lot` (nach WP-ERA-01) | **M5** Leser sieht nie Kante doppelt oder fehlend über eine Compaction hinweg |
+| A3 | `contextra-graph` Schreibpfad | `ArcSwap`, `parking_lot` (nach WP-E1) | **M5** Leser sieht nie Kante doppelt oder fehlend über eine Compaction hinweg |
 | A4 | `contextra-store` `lsm/group_commit.rs`, `commit.rs`, `flush.rs`, `guard.rs` | Kern extrahieren (2.4) | **M2** Group-Commit, **M3** Sichtbarkeit, **M9** Guard-Rollback |
 | A5 | `contextra-store` Memtable-Shards, Block-Cache | 56+207 Stellen, nur die betroffenen Module | **M7** Put/Freeze/Rotation, **M8** Evict gegen Get |
 | A6 | `contextra-store` Erasure-Gate, `erasure/gate.rs` | Gate-Setzen gegen Lesen | **M4** nach Gate `G1` liefert kein Leser mehr Daten |
 | A7 | `contextra-checkpoint` `hardlink_cloner.rs` | hat schon `cfg(loom)` | **M10** Klon gegen Schreiber |
 | A8 | `contextra-engine` `contextra_impl/collections.rs` | `tenant_collections` Insert gegen Remove in `drop_collection_with_erasure` | **M11** nach `Gated` kann kein Handle neu in den Cache gelangen |
-| A9 | `RankedMutex` (SPEC WP-STO-07.3, laut Spec offen) | `lsm/lock_order.rs` | **M12** Lock-Rang wird zur Laufzeit geprüft, in Loom erschöpfend |
+| A9 | `RankedMutex` (SPEC WP-S7.3, laut Spec offen) | `lsm/lock_order.rs` | **M12** Lock-Rang wird zur Laufzeit geprüft, in Loom erschöpfend |
 
 Jeder Schritt endet mit: (a) Mock gelöscht, (b) Modell importiert echte Typen, (c) Mutationsprobe (2.5).
 
@@ -231,7 +224,7 @@ cargo test -p contextra-mvcc --release --locked --lib --test 'loom_*' -- loom
 
 Konventionen: Testnamen enthalten `loom`; höchstens 3 Threads je Modell; `LOOM_MAX_PREEMPTIONS=2` in der PR-Pipeline, `3` bis `4` nachts, `LOOM_CHECKPOINT_FILE` bei langen Läufen; Zeitlimit je Crate 20 min (PR) bzw. 90 min (nachts). Der Runner `contextra_full_audit.py` (Zeilen ≈ 1150) wird auf diese Kommandozeile umgestellt statt auf `cargo test -p <crate> --release`.
 
-### 2.7 Abnahme VER-A
+### 2.7 Abnahme WP-A
 
 1. `tools/loom_gate.py` grün, `loom-scope.toml` listet alle migrierten Module.
 2. 12 Modelle M1–M12 laufen gegen Produktionscode.
@@ -241,7 +234,7 @@ Konventionen: Testnamen enthalten `loom`; höchstens 3 Threads je Modell; `LOOM_
 
 ---
 
-## 3. VER-B: Miri für alle `unsafe`-Crates
+## 3. WP-B: Miri für alle `unsafe`-Crates
 
 ### 3.1 Ausgangslage **[B]**
 
@@ -323,7 +316,7 @@ fn every_kernel_matches_scalar() {
 3. **Registry der Kernel** (`registered_kernels()`): Wer einen Kernel hinzufügt, ohne ihn zu registrieren, scheitert an einem Test, der per `cargo metadata`/Grep alle `#[target_feature]`-Funktionen zählt.
 4. **Nicht von Miri ausführbare Intrinsics:** je Kernel in `tools/miri-exceptions.toml` mit Begründung; für sie laufen **zusätzlich** ASan und UBSan-ähnliche Prüfungen über `cargo +nightly test -Zsanitizer=address` (der Audit hat den Schritt bereits).
 
-### 3.6 Abnahme VER-B
+### 3.6 Abnahme WP-B
 
 1. `miri-scope.toml` deckt alle Crates mit `unsafe`; Scope-Gate grün.
 2. Pass 1 und Pass 2 grün für `simd`, `sys`, `crypto`, `text`, `store`, `testkit`, `engine`, `ports`.
@@ -333,7 +326,7 @@ fn every_kernel_matches_scalar() {
 
 ---
 
-## 4. VER-C: Runner- und Harness-Reparatur
+## 4. WP-C: Runner- und Harness-Reparatur
 
 Dateien: `tools/contextra_bench_all.py` (1 178 Zeilen), `tools/contextra_full_audit.py` (1 746 Zeilen), `crates/contextra-vector/Cargo.toml`.
 
@@ -380,7 +373,7 @@ partial_results = true
 [lsm_concurrency_bench]
 timeout_min = 25
 [binary_edge_regression]
-timeout_min = 30        # nach WP-ERA-01 deutlich darunter erwartet
+timeout_min = 30        # nach WP-E1 deutlich darunter erwartet
 [harness_scale]
 timeout_min = 120
 mem_limit_gib = 6
@@ -447,7 +440,7 @@ Das Messverzeichnis wird über `BENCH_DATA_DIR` auf ein echtes Blockgerät geleg
 
 Berichte zeigen **Median, Minimum und MAD**. Regressions-Gate: Fehler, wenn `median_neu > median_basis * 1,10` **und** `median_neu − median_basis > 3 × MAD`. Benches mit CV > 30 % werden automatisch mit 5 statt 3 Wiederholungen wiederholt; bleiben sie darüber, erhalten sie das Label `NICHT BELASTBAR` und gehen in kein Gate ein.
 
-### C8. Abnahme VER-C
+### C8. Abnahme WP-C
 
 1. `cargo bench -p contextra-vector --bench acorn_vs_post_filter` liefert Criterion-Daten.
 2. `stress__db` baut und läuft mit `experimental-diskann`.
@@ -457,7 +450,7 @@ Berichte zeigen **Median, Minimum und MAD**. Regressions-Gate: Fehler, wenn `med
 
 ---
 
-## 5. VER-D: Benchmark-Neuentwurf
+## 5. WP-D: Benchmark-Neuentwurf
 
 ### D1. `lsm_concurrency_bench`: Commits statt Setup messen **[B]**
 
@@ -541,7 +534,7 @@ Größen erweitern auf n = 1k, 5k, 20k, 100k (`sample_size(10)`). **Primäres Ga
 - Szenario B (Reranking) wird bei deaktiviertem Cross-Encoder als `SKIPPED` ausgewiesen, **nie** als 0,0 %.
 - Plausibilitätstest: `total_queries` in der JSON muss der Kopfzeile des Berichts entsprechen.
 
-### D8. Abnahme VER-D
+### D8. Abnahme WP-D
 
 1. LSM-Bench: TPS wächst mit Writer-Zahl messbar; `lsm_open_close` getrennt.
 2. Journal/`sys` melden `UNGÜLTIG` auf `tmpfs`, liefern auf Blockgerät Latenzen ≥ 20 µs.
@@ -551,7 +544,7 @@ Größen erweitern auf n = 1k, 5k, 20k, 100k (`sample_size(10)`). **Primäres Ga
 
 ---
 
-## 6. VER-E: Code- und Testfixes
+## 6. WP-E: Code- und Testfixes
 
 ### 6.1 E1: Graph-Schreibpfad **[B]**
 
@@ -616,7 +609,7 @@ fn edge_inserts_do_not_clone_the_graph() {
 
 **Befund aus dem Quelltext:** Die Spezifikation (`docs/SPEC.md`, Zeile 60) bindet die Zusage „physisch nicht auffindbar (G3, Canary `T-DEL-1`)“ an den Zustand **`Sealed` nach einem Erase-Job** (`Contextra::erase(…, AwaitLevel::Purged)`). Der Test `test_tdel_1_canary_bytes_erased_after_compaction` ruft aber nur das einfache `db.delete()` plus `flush()` auf, **ohne** Erase-Kette, **ohne** auf `Sealed` zu warten und ohne Compaction. Er prüft damit eine Eigenschaft, die die Spezifikation für `delete` gar nicht zusagt. Der Kommentar „schlägt auf aktuellem Stand fehl“ passt dazu. **Das ist sehr wahrscheinlich ein Testfehler, kein Produktfehler**, solange nicht beschlossen wird, dass `delete` im Compliance-Profil automatisch erased.
 
-**Schritt 1: Entscheidung (entschieden, DEC-001).** **Option A** gilt: `delete` = Retire (Tombstone); physisches Entfernen nur über `erase(…, Purged)` bis `Sealed`. Das ist DEC-023/F der SPEC (§5.2), kein neuer ADR. **Option B ist verworfen:** `PerformanceProfile::Compliance` und `ErasureProfile::Regulated` sind getrennte Achsen; nur `Regulated` ändert das Löschverhalten (DEC-028). Zusätzlich wird ein zweiter Test `test_delete_is_retire_not_purge` ergänzt, der die Norm dokumentiert.
+**Schritt 1: Entscheidung (entschieden, D-01).** **Option A** gilt: `delete` = Retire (Tombstone); physisches Entfernen nur über `erase(…, Purged)` bis `Sealed`. Das ist ADR A/F der SPEC (§5.2), kein neuer ADR. **Option B ist verworfen:** `PerformanceProfile::Compliance` und `ErasureProfile::Regulated` sind getrennte Achsen; nur `Regulated` ändert das Löschverhalten (ADR F). Zusätzlich wird ein zweiter Test `test_delete_is_retire_not_purge` ergänzt, der die Norm dokumentiert.
 
 **Schritt 2: Tests ersetzen.**
 
@@ -662,7 +655,7 @@ Verbesserungen am Canary-Scanner: Fundstelle (Datei, Offset, Dateityp WAL/SSTabl
 
 ### 6.3 E3: Compliance-Profil öffnet nicht **[H]**
 
-Ursache aus der Evidenz nicht ableitbar. **Diagnose wählt nur die Zeile des Entscheidungsbaums; die Folgen sind festgelegt (DEC-005).** FailClosed bleibt bei `MemoryLockFailed`. **Diagnose zuerst, dann Fix:**
+Ursache aus der Evidenz nicht ableitbar. **Diagnose wählt nur die Zeile des Entscheidungsbaums; die Folgen sind festgelegt (D-05).** FailClosed bleibt bei `MemoryLockFailed`. **Diagnose zuerst, dann Fix:**
 
 ```bash
 RUST_BACKTRACE=1 cargo test -p contextra --test wiring_matrix \
@@ -681,11 +674,11 @@ Entscheidungsbaum:
 
 ### 6.4 E4: Mandanten-Drop (`test_tenant_drop_collection_invalidates_cache_and_clears_data`) **[B] + [H]**
 
-**Befund im Code** (`contextra_impl/collections.rs`): `drop_collection` ruft seit FND-ERA-44 `drop_collection_with_erasure` auf. Das setzt `AwaitLevel::Gated` (nicht `Purged`), entfernt das Handle **nach** dem Gate aus dem Cache und gibt die Layer-Registrierung erst nach `Completed` frei. Der Test erwartet danach ein **neues, leeres** Handle und `get(..) == None`. **[H]** Nach `Gated` liegt der Namensraum im gesperrten Erase-Scope. Ein sofortiges `collection_for_tenant` kann deshalb `Err(Gated)` liefern oder das ReadGate lässt `get` mit `Err` statt `None` scheitern. Der Test stammt vermutlich aus der Zeit vor der Erase-Kette.
+**Befund im Code** (`contextra_impl/collections.rs`): `drop_collection` ruft seit K-44 `drop_collection_with_erasure` auf. Das setzt `AwaitLevel::Gated` (nicht `Purged`), entfernt das Handle **nach** dem Gate aus dem Cache und gibt die Layer-Registrierung erst nach `Completed` frei. Der Test erwartet danach ein **neues, leeres** Handle und `get(..) == None`. **[H]** Nach `Gated` liegt der Namensraum im gesperrten Erase-Scope. Ein sofortiges `collection_for_tenant` kann deshalb `Err(Gated)` liefern oder das ReadGate lässt `get` mit `Err` statt `None` scheitern. Der Test stammt vermutlich aus der Zeit vor der Erase-Kette.
 
 Prüfschritte: `--nocapture`, ermitteln welche Zeile fehlschlägt (`collection_for_tenant`? `ptr_eq`? `get`?). Dann entscheiden:
 
-- **Entschieden (DEC-006):** Namens-Wiederverwendung ist **erst nach `Completed`** erlaubt (G3 braucht die Layer-Registrierung bis dahin, sonst Scope-Kollision, I-8). Davor liefert `collection_for_tenant` `Err(ContextraError::Erased)` (bestehende Variante, keine neue). Der Test wird auf `drop_collection_with_erasure` + `wait_completed` umgestellt; ein zweiter Test prüft `Err(Erased)` **vor** `Completed`. Die Alternative „sofortige Wiederverwendung“ ist verworfen.
+- **Entschieden (D-06):** Namens-Wiederverwendung ist **erst nach `Completed`** erlaubt (G3 braucht die Layer-Registrierung bis dahin, sonst Scope-Kollision, I-8). Davor liefert `collection_for_tenant` `Err(ContextraError::Erased)` (bestehende Variante, keine neue). Der Test wird auf `drop_collection_with_erasure` + `wait_completed` umgestellt; ein zweiter Test prüft `Err(Erased)` **vor** `Completed`. Die Alternative „sofortige Wiederverwendung“ ist verworfen.
 
 Zusätzlich Loom-Modell **M11** (A8): zwischen `erase` und `tenant_collections.write().remove(..)` darf kein paralleles `collection_for_tenant` ein altes Handle neu einsetzen.
 
@@ -699,7 +692,7 @@ Erst **messen**, dann ändern: (1) Bench auf Blockgerät wiederholen (C5), (2) `
 
 ---
 
-## 7. VER-F: Crash-Konsistenz-Harness (Durability)
+## 7. WP-F: Crash-Konsistenz-Harness (Durability)
 
 Loom und Stress zeigen keine Fehler nach Stromausfall. Der Code hat eine VFS-Naht (`contextra_ports::Vfs`, `contextra-testkit` mit `fault_vfs`), die dafür genutzt wird.
 
@@ -731,13 +724,13 @@ pub fn crash_states(log: &[Op], at: usize, mode: CrashMode) -> impl Iterator<Ite
 - **Zufällig** (Proptest, Seed in der Fehlermeldung) für größere Szenarien.
 - Zusätzlich die **`fsync`-lügt-Variante**: Fsync wirkungslos → Test muss die Verletzung von Invariante 1 *erkennen*. Das ist der Beweis, dass der Harness Fehler findet (Mutationsprobe).
 
-### 7.4 Abnahme VER-F
+### 7.4 Abnahme WP-F
 
 Harness deckt WAL-Commit, Flush/SSTable, Manifest-Wechsel und Erase-Journal ab; Invarianten 1–5 grün; die `fsync`-lügt-Variante schlägt erwartungsgemäß fehl.
 
 ---
 
-## 8. VER-G: CI-Pipelines und Gates
+## 8. WP-G: CI-Pipelines und Gates
 
 ### 8.1 PR-Pipeline (Ziel ≤ 25 min)
 
@@ -758,7 +751,7 @@ Harness deckt WAL-Commit, Flush/SSTable, Manifest-Wechsel und Erase-Journal ab; 
 | `sanitizers` | ASan (`simd`, `sys`, `crypto`), **TSan** (`store`, `engine`, `mvcc` Stress) |
 | `stress` | alle Crates, 20 Wiederholungen, drei Modi, Speicherlimit |
 | `fuzz` | 21 Targets × 10 min, Corpus als Cache-Artefakt |
-| `crash` | VER-F exhaustiv + 5 000 Zufallsfälle |
+| `crash` | WP-F exhaustiv + 5 000 Zufallsfälle |
 
 ### 8.3 Wöchentlich (dedizierter Host, `runs-on: [self-hosted, bench]`)
 
@@ -859,10 +852,10 @@ Parallelisierbar ohne Abhängigkeit: B, A1/A2, E2/E3/E4, C1–C4.
 
 ## 12. Entschiedene Punkte vor Umsetzungsbeginn
 
-Alle fünf ehemals offenen Punkte sind entschieden ([Entscheidungsregister](../decisions/README.md)):
+Alle fünf ehemals offenen Punkte sind entschieden ([`ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md)):
 
-1. **Löschsemantik** → **Option A** (DEC-001). Blockade von E2 aufgehoben; die Compliance-Frage ist beantwortet (getrennte Achsen).
-2. **Ort der Fassade** → **neue Crate `contextra-sync`**, Ring 0, Klasse A, `may_depend_on = []`, ohne `tokio` (DEC-002). Änderungen: Workspace-Mitglied, `capabilities.toml`, Layering-Test (nach DEC-037); `deny.toml` unverändert.
-3. **Zielmedium** → validiertes Blockgerät (ext4/xfs, nicht tmpfs/overlay), zwei getrennt berichtete Klassen **M-PLP** und **M-CONSUMER**, dedizierter Runner `[self-hosted, bench]`; Defaults ändern sich nur nach der Regel in DEC-003.
-4. **Hypothesen [H]** → Folge je Hypothese unabhängig vom Diagnoseergebnis festgelegt (DEC-005, DEC-006); `store` nicht im Miri-Scope (`forbid(unsafe_code)`).
+1. **Löschsemantik** → **Option A** (D-01). Blockade von E2 aufgehoben; die Compliance-Frage ist beantwortet (getrennte Achsen).
+2. **Ort der Fassade** → **neue Crate `contextra-sync`**, Ring 0, Klasse A, `may_depend_on = []`, ohne `tokio` (D-02). Änderungen: Workspace-Mitglied, `capabilities.toml`, Layering-Test (nach E-29); `deny.toml` unverändert.
+3. **Zielmedium** → validiertes Blockgerät (ext4/xfs, nicht tmpfs/overlay), zwei getrennt berichtete Klassen **M-PLP** und **M-CONSUMER**, dedizierter Runner `[self-hosted, bench]`; Defaults ändern sich nur nach der Regel in D-03.
+4. **Hypothesen [H]** → Folge je Hypothese unabhängig vom Diagnoseergebnis festgelegt (D-05, D-06); `store` nicht im Miri-Scope (`forbid(unsafe_code)`).
 5. **Feldnamen** → gegen `contextra-types` abgeglichen: `EraseTarget::{Document{tenant,collection,key}, Collection{tenant,collection}, Tenant{tenant}}`; `Guarantee{gated,purged,crypto_erased}`; `ErasureState::{Requested,Planned,Gating,Gated,KeysDestroying,Purging,Verifying,Sealed,Completed,Failed{layer,attempt},Quarantined{layer}}`; `ErasureProfile::{Standard,Regulated}`; `AwaitLevel::{Accepted,Gated,Purged}`. `EraseOptions` liegt in `contextra-engine` (`erasure/api.rs`), **nicht** in `types`. Die Beispielcodes bleiben Skizzen und werden beim Schreiben der Tests gegen diese Typen compiliert (das Feld `h.reached.gated` des Beispiels ist ungeprüft).
