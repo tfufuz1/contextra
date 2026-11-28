@@ -95,16 +95,17 @@ Contextra ist eine eingebettete Speicher- und Abrufmaschine für RAG-Agenten. Ru
 | --- | --- | --- | --- | --- | --- |
 | `types` | 0/B | 8,3k | Gemeinsame Typen, `ContextraError`, Erase-Zustände | – | verboten |
 | `ports` | 0/B | 7,2k | Traits: `Clock`, `Rng`, `Vfs`, `ReadGate`, `ErasureLayer`, `ErasureKernel`, `LedgerSink` | types | verboten |
-| `mvcc` | 0/B | 5,3k | Snapshot-Isolation, Sequenzlog, SSI, Pins | ports, types | verboten |
+| `mvcc` | 0/B | 5,3k | Snapshot-Isolation, Sequenzlog, SSI, Pins | ports, types, sync | verboten |
+| `sync` | 0/A | – | Sync-Fassade (`parking_lot`/`std`, Loom unter `cfg(loom)`), D-02 | – | verboten |
 | `sys` | 0/A | 2,2k | OS-Zugriff (mmap, ACL) | – | **Insel** |
 | `simd` | 0/A | 3,3k | Distanzkerne | types (optional) | **Insel** |
 | `durable-fs` | 0/A | 1,9k | Durable-Write-Referenz, Scrub; **Blatt ohne Abhängige** (E-04) | – (Cap.: ports, sys, types) | verboten |
 | `crypto` | 0/A | 6,5k | AES-256-GCM-SIV, HMAC, KDF, `ErasureRoot` | ports, types | verboten |
 | `text` | 0/A | 9,8k | BM25/Invertierter Index, `TextErasure` | ports, types (optional) | verboten |
-| `vector` | 0/A | 16,9k | HNSW, DiskANN/RaBitQ (experimentell), `HnswErasure` | mvcc, ports, simd, sys, types (alle optional, hinter `ports-compat`) | verboten |
+| `vector` | 0/A | 16,9k | HNSW, DiskANN/RaBitQ (experimentell), `HnswErasure` | mvcc, ports, simd, sys, types, sync (alle optional, hinter `ports-compat`) | verboten |
 | `graph` | 0/A | 22,4k | CSR-Graph, GraphRAG, `EdgeProvenance` | ports, types | verboten |
 | `rank` | 0/A | 5,1k | RRF, Kalibrierung, konforme Vorhersage | ports, types | verboten |
-| `store` | 1/B | 38,4k | LSM, WAL, Manifest, SSTable, Löschkernel | crypto, mvcc, ports, sys, types | verboten |
+| `store` | 1/B | 38,4k | LSM, WAL, Manifest, SSTable, Löschkernel | crypto, mvcc, ports, sys, types, sync | verboten |
 | `checkpoint` | 1/B | 5,0k | Blake3-Checkpoints, Restore | ports, types | verboten |
 | `engine` | 3/C | 23,1k | Collections, Hybrid-Suche, Erase-Treiber und -Worker | checkpoint, graph, mvcc, ports, rank, store, text, types, vector | verboten |
 | `db` | 3/C | 2,1k | Ring-3-Schicht über `engine` | engine, ports, types | verboten |
@@ -583,6 +584,7 @@ export PATH=$HOME/rust189/bin:$PATH && cargo --version
 | **E-36** | neu | Plan setzte `PerformanceProfile::Compliance` mit `ErasureProfile::Regulated` gleich. **Entscheidung (D-01):** zwei Achsen; nur `Regulated` ändert Löschverhalten (ADR F) | ✔ |
 | **E-37** | neu | `tools/erasure_gates.py` meldet 1 Verstoß: Baseline-Eintrag `G-2 crates/contextra-crypto/src/dek.rs 1` ist veraltet (0 Funde). **Entscheidung:** Baseline nur senken ⇒ Eintrag streichen | ✖ Folgearbeit 1 |
 | **E-38** | neu | Facade-Invariante „≤ 20 `pub fn`“ unpräzise (lib.rs: 2, Crate: 36). **Entscheidung (D-17):** gilt für Wurzelfläche (`lib.rs` + inhärente Methoden von `Contextra`), per Gate messen | ◐ |
+| **E-39** | neu | Neue interne Kantenerlaubnis `store`, `mvcc`, `vector` → `sync` (D-02, §3.2 Regel 3). Die Fassade ist angelegt; kein Verbraucher nutzt sie noch. `ArcSwap`/`UnsafeCell` aus Plan §2.2 folgen erst mit dem ersten Verbraucher (`arc-swap` ist keine Workspace-Abhängigkeit, D-15) | ✔ Crate · ✖ Verbraucher |
 
 ---
 

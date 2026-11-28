@@ -123,7 +123,7 @@ description = 'Multi-Version Concurrency Control und Isolation-Mechanismen'
 capabilities = ['snapshot-isolation', 'lockless-read']
 path = "crates/contextra-mvcc"
 unsafe_island = false
-may_depend_on = ['contextra-ports', 'contextra-types']
+may_depend_on = ['contextra-ports', 'contextra-sync', 'contextra-types']
 ci_class = 'pr'
 spec = ['A2', '0', '4', '20']
 test = "cargo test -p contextra-mvcc --locked"
@@ -175,10 +175,23 @@ description = 'LSM-Tree Storage Engine, WAL Durability und Compaction Engine'
 capabilities = ['wal-v3-hmac', 'lsm-compaction', 'crash-consistency']
 path = "crates/contextra-store"
 unsafe_island = false
-may_depend_on = ['contextra-crypto', 'contextra-mvcc', 'contextra-ports', 'contextra-sys', 'contextra-types']
+may_depend_on = ['contextra-crypto', 'contextra-mvcc', 'contextra-ports', 'contextra-sync', 'contextra-sys', 'contextra-types']
 ci_class = 'pr'
 spec = ['A2', '0', '4', '5', '9', '13', '15', '20', 'B']
 test = "cargo test -p contextra-store --locked"
+
+[crates.contextra-sync]
+klasse = 'A'
+ring = 'Ring 0'
+maturity = 'beta'
+description = 'Sync-Fassade: parking_lot/std im Normalbau, Loom-Typen unter cfg(loom) (D-02)'
+capabilities = ['sync-facade', 'loom-switch']
+path = "crates/contextra-sync"
+unsafe_island = false
+may_depend_on = []
+ci_class = 'pr'
+spec = ['0', '4']
+test = "cargo test -p contextra-sync --locked"
 
 [crates.contextra-sys]
 klasse = 'A'
@@ -241,7 +254,7 @@ capabilities = ['hnsw-index', 'diskann-index', 'scalar-quantization']
 path = "crates/contextra-vector"
 # Hinweis: contextra-vector (inkl. distance.rs) ist KEINE Unsafe-Insel (0% unsafe, Delegierung an contextra-simd)
 unsafe_island = false
-may_depend_on = ['contextra-crypto', 'contextra-mvcc', 'contextra-ports', 'contextra-simd', 'contextra-sys', 'contextra-types']
+may_depend_on = ['contextra-crypto', 'contextra-mvcc', 'contextra-ports', 'contextra-simd', 'contextra-sync', 'contextra-sys', 'contextra-types']
 ci_class = 'pr'
 spec = ['A2', 'A3', 'A4', '0', '4', '16', '17', '18', '20', '21', 'D']
 test = "cargo test -p contextra-vector --locked"
