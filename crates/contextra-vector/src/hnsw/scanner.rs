@@ -78,7 +78,7 @@ impl HnswScanner {
         let mmap_guard = index.inner.cold.mmap_index.read();
         let mmap_node_count = mmap_guard
             .as_ref()
-            .map(|m| m.header.node_count() as usize)
+            .map(|m| m.header().node_count() as usize)
             .unwrap_or(0);
 
         // 1. In-Memory Knoten (hot.nodes) scannen
@@ -170,7 +170,7 @@ impl HnswScanner {
 
         // 3. Persistierte Datei (mmap / RawFileScan) scannen
         if let Some(mmap_idx) = mmap_guard.as_ref() {
-            let node_count = mmap_idx.header.node_count() as usize;
+            let node_count = mmap_idx.header().node_count() as usize;
             for i in 0..node_count {
                 if let Ok(rec) = mmap_idx.get_node_record(i) {
                     let is_tombstoned =
@@ -262,7 +262,7 @@ impl HnswIndex {
         let mmap_guard = self.inner.cold.mmap_index.read();
         let mmap_node_count = mmap_guard
             .as_ref()
-            .map(|m| m.header.node_count() as usize)
+            .map(|m| m.header().node_count() as usize)
             .unwrap_or(0);
 
         let mut non_zero_vector_bytes = false;

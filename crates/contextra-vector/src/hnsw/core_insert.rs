@@ -119,7 +119,7 @@ impl HnswIndexCore {
             .mmap_index
             .read()
             .as_ref()
-            .map(|m| m.header.node_count() as usize)
+            .map(|m| m.header().node_count() as usize)
             .unwrap_or(0);
 
         let nodes_read = self.hot.nodes.read();
@@ -424,7 +424,7 @@ impl HnswIndexCore {
             .mmap_index
             .read()
             .as_ref()
-            .map(|m| m.header.node_count() as usize)
+            .map(|m| m.header().node_count() as usize)
             .unwrap_or(0);
         let total = mmap_count + self.hot.nodes.read().len();
         if total == 0 {
@@ -469,7 +469,7 @@ impl HnswIndexCore {
             .mmap_index
             .read()
             .as_ref()
-            .map(|m| m.header.node_count() as usize)
+            .map(|m| m.header().node_count() as usize)
             .unwrap_or(0);
         let m = self.cold.config.m;
 

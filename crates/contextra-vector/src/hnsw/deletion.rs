@@ -47,7 +47,7 @@ impl GhostFreeVectorIndex for HnswIndex {
             .mmap_index
             .read()
             .as_ref()
-            .map(|m| m.header.node_count() as usize)
+            .map(|m| m.header().node_count() as usize)
             .unwrap_or(0);
 
         // Find target node index from doc_to_node
@@ -326,7 +326,7 @@ impl HnswIndex {
             .mmap_index
             .read()
             .as_ref()
-            .map(|m| m.header.node_count() as usize)
+            .map(|m| m.header().node_count() as usize)
             .unwrap_or(0);
 
         let nodes_read = self.inner.hot.nodes.read();
@@ -416,7 +416,7 @@ impl HnswIndex {
         let mmap_guard = self.inner.cold.mmap_index.read();
         let mmap_count = mmap_guard
             .as_ref()
-            .map(|m| m.header.node_count() as usize)
+            .map(|m| m.header().node_count() as usize)
             .unwrap_or(0);
         drop(mmap_guard);
 

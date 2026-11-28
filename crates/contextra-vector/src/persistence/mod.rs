@@ -7,6 +7,7 @@
 //! HNSW Persistence Layer — Serialisierung und mmap-Mapping für Vektor-Indizes.
 
 pub mod atomic;
+pub mod durable;
 mod header;
 mod mmap;
 mod node;
@@ -14,6 +15,7 @@ mod node;
 #[cfg(test)]
 mod tests;
 
+#[allow(deprecated)]
 pub use atomic::write_atomic;
 pub use header::{HnswHeader, HNSW_MAGIC, HNSW_VERSION};
 pub use mmap::MmapIndex;

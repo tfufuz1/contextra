@@ -131,7 +131,7 @@ impl DiskAnnIndex {
 
         file.write_all(&id_bytes).map_err(ContextraError::Io)?;
         file.write_all(&computed_hmac).map_err(ContextraError::Io)?;
-        file.sync_all().map_err(ContextraError::Io)?;
+        crate::persistence::durable::sync_file(&file).map_err(ContextraError::Io)?;
         Ok(())
     }
 
@@ -283,7 +283,7 @@ impl DiskAnnIndex {
 
         file.write_all(&entry_bytes).map_err(ContextraError::Io)?;
         file.write_all(&computed_hmac).map_err(ContextraError::Io)?;
-        file.sync_all().map_err(ContextraError::Io)?;
+        crate::persistence::durable::sync_file(&file).map_err(ContextraError::Io)?;
         Ok(())
     }
 
@@ -716,16 +716,15 @@ impl DiskAnnIndex {
     }
 
     pub fn build_sync(&self, vectors: &[Vec<f32>], ids: &[DocId]) -> Result<()> {
-        let tmp_path = self.inner.config.index_path.with_extension("idx.tmp");
-        self.build_to_path_sync(&tmp_path, vectors, ids)?;
-
-        std::fs::rename(&tmp_path, &self.inner.config.index_path).map_err(ContextraError::Io)?;
-
-        // Fsync parent directory after rename for POSIX atomic directory entry durability
-        if let Some(parent) = self.inner.config.index_path.parent() {
-            let parent_dir = std::fs::File::open(parent).map_err(ContextraError::Io)?;
-            parent_dir.sync_all().map_err(ContextraError::Io)?;
+        let tmp_path = crate::persistence::durable::unique_tmp_path(&self.inner.config.index_path);
+        if let Err(e) = self.build_to_path_sync(&tmp_path, vectors, ids) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(e);
         }
+
+        // Datei-fsync, rename und Verzeichnis-Sync: ein Pfad, alle Fehler fatal (INV-VEC-FSYNC-1).
+        crate::persistence::durable::publish(&tmp_path, &self.inner.config.index_path)
+            .map_err(|e| ContextraError::Io(e.into()))?;
 
         let pending_wal = self.inner.config.index_path.with_extension("pending.wal");
         if pending_wal.exists() {
