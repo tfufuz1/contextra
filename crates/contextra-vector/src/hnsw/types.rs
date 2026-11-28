@@ -578,7 +578,7 @@ impl HnswIndex {
             .mmap_index
             .read()
             .as_ref()
-            .map(|m| m.header.node_count() as usize)
+            .map(|m| m.header().node_count() as usize)
             .unwrap_or(0);
         let m = self.inner.cold.config.m;
         if node_idx < mmap_count {
@@ -682,8 +682,8 @@ impl HnswIndex {
         &self,
         mmap_index: crate::persistence::MmapIndex,
     ) -> Result<()> {
-        let ep = if mmap_index.header.entry_point() >= 0 {
-            Some(mmap_index.header.entry_point() as usize)
+        let ep = if mmap_index.header().entry_point() >= 0 {
+            Some(mmap_index.header().entry_point() as usize)
         } else {
             None
         };
@@ -701,11 +701,11 @@ impl HnswIndex {
             self.inner.hot.max_layer.store(max_layer, Ordering::SeqCst);
         }
 
-        *self.inner.cold.sq8_bias.write() = mmap_index.header.sq8_bias();
+        *self.inner.cold.sq8_bias.write() = mmap_index.header().sq8_bias();
 
-        if mmap_index.header.is_quantized() {
+        if mmap_index.header().is_quantized() {
             let dim = self.inner.cold.config.dimension;
-            let header = &mmap_index.header;
+            let header = &mmap_index.header();
 
             let mut mins = Vec::new();
             let mut maxes = Vec::new();
@@ -716,8 +716,8 @@ impl HnswIndex {
             {
                 let offset = header.quant_calibration_offset() as usize;
                 let cal_bytes = mmap_index
-                    .mmap
-                    .get(offset..offset + dim * 4 * 2)
+                    .bytes()
+                    .get(offset..offset.saturating_add(dim * 4 * 2))
                     .ok_or_else(|| {
                         ContextraError::Storage("Calibration segment out of bounds".into())
                     })?;
@@ -770,7 +770,7 @@ impl HnswIndex {
         self.inner
             .hot
             .last_tx_id
-            .store(mmap_index.header.last_tx_id(), Ordering::SeqCst);
+            .store(mmap_index.header().last_tx_id(), Ordering::SeqCst);
         *guard = Some(mmap_index);
         Ok(())
     }
