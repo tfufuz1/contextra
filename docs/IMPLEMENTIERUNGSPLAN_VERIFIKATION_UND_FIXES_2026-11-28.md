@@ -1,5 +1,7 @@
 # Contextra — Implementierungsplan: vollständige Verifikation (Miri, Loom) und Behebung der Befunde
 
+> **Entscheidungsregister (Rev. 3).** Offene Fachfragen dieses Dokuments sind in [`ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) entschieden (Verweise `D-xx`). Wo dieses Dokument noch „offen“ sagt, ist nur die *Ausführung* gemeint.
+
 | | |
 |---|---|
 | **Bezug** | `docs/BENCHMARK_EVIDENCE_ANALYSE_2026-11-28.md` (Befunde R1–R13) |
@@ -607,14 +609,9 @@ fn edge_inserts_do_not_clone_the_graph() {
 
 **Befund aus dem Quelltext:** Die Spezifikation (`docs/SPEC.md`, Zeile 60) bindet die Zusage „physisch nicht auffindbar (G3, Canary `T-DEL-1`)“ an den Zustand **`Sealed` nach einem Erase-Job** (`Contextra::erase(…, AwaitLevel::Purged)`). Der Test `test_tdel_1_canary_bytes_erased_after_compaction` ruft aber nur das einfache `db.delete()` plus `flush()` auf, **ohne** Erase-Kette, **ohne** auf `Sealed` zu warten und ohne Compaction. Er prüft damit eine Eigenschaft, die die Spezifikation für `delete` gar nicht zusagt. Der Kommentar „schlägt auf aktuellem Stand fehl“ passt dazu. **Das ist sehr wahrscheinlich ein Testfehler, kein Produktfehler**, solange nicht beschlossen wird, dass `delete` im Compliance-Profil automatisch erased.
 
-**Schritt 1: Entscheidung (ADR, 0,5 PT):**
+**Schritt 1: Entscheidung (entschieden, D-01).** **Option A** gilt: `delete` = Retire (Tombstone); physisches Entfernen nur über `erase(…, Purged)` bis `Sealed`. Das ist ADR A/F der SPEC (§5.2), kein neuer ADR. **Option B ist verworfen:** `PerformanceProfile::Compliance` und `ErasureProfile::Regulated` sind getrennte Achsen; nur `Regulated` ändert das Löschverhalten (ADR F). Zusätzlich wird ein zweiter Test `test_delete_is_retire_not_purge` ergänzt, der die Norm dokumentiert.
 
-| Option | Bedeutung | Folge |
-|---|---|---|
-| **A (Standard)** | `delete` = logisch (G1-ähnlich, Tombstone); physisch nur über `erase` | Test umschreiben, Dokumentation ergänzen |
-| **B** | Im Profil `Compliance` mappt `delete` auf `erase(Purged)` | Produktänderung, löst auch die Frage nach der Compliance-Erwartung |
-
-**Schritt 2 (Option A): Tests ersetzen.**
+**Schritt 2: Tests ersetzen.**
 
 ```rust
 #[tokio::test]
@@ -658,7 +655,7 @@ Verbesserungen am Canary-Scanner: Fundstelle (Datei, Offset, Dateityp WAL/SSTabl
 
 ### 6.3 E3: Compliance-Profil öffnet nicht **[H]**
 
-Ursache aus der Evidenz nicht ableitbar. **Diagnose zuerst, dann Fix:**
+Ursache aus der Evidenz nicht ableitbar. **Diagnose wählt nur die Zeile des Entscheidungsbaums; die Folgen sind festgelegt (D-05).** FailClosed bleibt bei `MemoryLockFailed`. **Diagnose zuerst, dann Fix:**
 
 ```bash
 RUST_BACKTRACE=1 cargo test -p contextra --test wiring_matrix \
@@ -681,8 +678,7 @@ Entscheidungsbaum:
 
 Prüfschritte: `--nocapture`, ermitteln welche Zeile fehlschlägt (`collection_for_tenant`? `ptr_eq`? `get`?). Dann entscheiden:
 
-- Soll Namens-Wiederverwendung **erst nach `Completed`** erlaubt sein (sinnvoll, G3 braucht die Layer)? Dann Test auf `drop_collection_with_erasure` + `wait_completed` umstellen, und ein zweiter Test prüft, dass **vor** `Completed` ein klarer, dokumentierter Fehler kommt.
-- Soll Wiederverwendung sofort möglich sein? Dann ist das ein Produktfehler (Scope-Kollision), Fix im Erase-Scope.
+- **Entschieden (D-06):** Namens-Wiederverwendung ist **erst nach `Completed`** erlaubt (G3 braucht die Layer-Registrierung bis dahin, sonst Scope-Kollision, I-8). Davor liefert `collection_for_tenant` `Err(ContextraError::Erased)` (bestehende Variante, keine neue). Der Test wird auf `drop_collection_with_erasure` + `wait_completed` umgestellt; ein zweiter Test prüft `Err(Erased)` **vor** `Completed`. Die Alternative „sofortige Wiederverwendung“ ist verworfen.
 
 Zusätzlich Loom-Modell **M11** (A8): zwischen `erase` und `tenant_collections.write().remove(..)` darf kein paralleles `collection_for_tenant` ein altes Handle neu einsetzen.
 
@@ -854,10 +850,12 @@ Parallelisierbar ohne Abhängigkeit: B, A1/A2, E2/E3/E4, C1–C4.
 
 ---
 
-## 12. Offene Punkte vor Umsetzungsbeginn
+## 12. Entschiedene Punkte vor Umsetzungsbeginn
 
-1. **ADR Löschsemantik** (6.2): Option A oder B. Blockiert E2 und die Compliance-Frage.
-2. **Ort der Fassade:** neue Crate `contextra-sync` (empfohlen) oder Modul in `contextra-sys`. Die Wahl bestimmt Änderungen an `capabilities.toml`, `layering.rs` und `deny.toml`.
-3. **Zielmedium** für Durability-Messungen (NVMe/SSD, mit oder ohne Power-Loss-Protection) und dedizierter Runner.
-4. **Gültigkeit der Hypothesen** [H] in 3.1 (Miri-Unterstützung für `mlock`/`mmap`/Intrinsics), 6.3 (Ursache Compliance-Test), 6.4 (Verhalten nach `Gated`): jeweils ein Diagnoseschritt von unter einer Stunde, Ergebnis in das Dokument zurückschreiben.
-5. **Feldnamen** der Erase-Typen (`Guarantee`, `ErasureState`) beim Schreiben der Tests gegen `contextra-types` abgleichen; die Codebeispiele sind Skizzen und nicht compiliert.
+Alle fünf ehemals offenen Punkte sind entschieden ([`ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md)):
+
+1. **Löschsemantik** → **Option A** (D-01). Blockade von E2 aufgehoben; die Compliance-Frage ist beantwortet (getrennte Achsen).
+2. **Ort der Fassade** → **neue Crate `contextra-sync`**, Ring 0, Klasse A, `may_depend_on = []`, ohne `tokio` (D-02). Änderungen: Workspace-Mitglied, `capabilities.toml`, Layering-Test (nach E-29); `deny.toml` unverändert.
+3. **Zielmedium** → validiertes Blockgerät (ext4/xfs, nicht tmpfs/overlay), zwei getrennt berichtete Klassen **M-PLP** und **M-CONSUMER**, dedizierter Runner `[self-hosted, bench]`; Defaults ändern sich nur nach der Regel in D-03.
+4. **Hypothesen [H]** → Folge je Hypothese unabhängig vom Diagnoseergebnis festgelegt (D-05, D-06); `store` nicht im Miri-Scope (`forbid(unsafe_code)`).
+5. **Feldnamen** → gegen `contextra-types` abgeglichen: `EraseTarget::{Document{tenant,collection,key}, Collection{tenant,collection}, Tenant{tenant}}`; `Guarantee{gated,purged,crypto_erased}`; `ErasureState::{Requested,Planned,Gating,Gated,KeysDestroying,Purging,Verifying,Sealed,Completed,Failed{layer,attempt},Quarantined{layer}}`; `ErasureProfile::{Standard,Regulated}`; `AwaitLevel::{Accepted,Gated,Purged}`. `EraseOptions` liegt in `contextra-engine` (`erasure/api.rs`), **nicht** in `types`. Die Beispielcodes bleiben Skizzen und werden beim Schreiben der Tests gegen diese Typen compiliert (das Feld `h.reached.gated` des Beispiels ist ungeprüft).

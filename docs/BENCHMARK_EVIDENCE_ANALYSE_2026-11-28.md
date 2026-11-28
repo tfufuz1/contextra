@@ -1,5 +1,7 @@
 # Contextra — Analyse der Benchmark- und Belastungstest-Evidenz
 
+> **Entscheidungsregister (Rev. 3).** Offene Fachfragen dieses Dokuments sind in [`ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) entschieden (Verweise `D-xx`). Wo dieses Dokument noch „offen“ sagt, ist nur die *Ausführung* gemeint.
+
 | | |
 |---|---|
 | **Gegenstand** | `evidence/audit-20261128T031011Z-ff2c2a41c/` und `evidence/bench-20261128T032417Z-ff2c2a41c/` |
@@ -370,7 +372,7 @@ Alle drei schlagen in **allen vier** Ausführungsmodi fehl (parallel, 1 Thread, 
 - Zwei Lesarten, die auseinandergehalten werden müssen:
   1. **Produktlücke:** Löschen entfernt Daten nicht physisch aus WAL/SSTables, solange keine Compaction läuft. Dann ist die DSGVO-/Compliance-Zusage „Löschung“ im Default nicht erfüllt.
   2. **Testlücke:** Der Name sagt „after_compaction“, der Test stößt aber **keine** Compaction an (`consolidation_enabled: false`, nur `flush`). Dann prüft er eine Eigenschaft, die das System nicht verspricht.
-- **Empfehlung:** Spezifikation entscheiden (garantiert Löschung ohne Compaktion? Welche Frist?), dann Test und Implementierung angleichen. Zusätzlich Test erweitern: Trefferliste ausgeben (Dateiname/Offset), um WAL, Manifest, SSTable, Vektorindex und Logs zu unterscheiden. **Prüfschritt:** `cargo test -p contextra --test deletion_e2e test_tdel_1 -- --nocapture`.
+- **Entschieden (D-01):** `delete` garantiert **keine** physische Löschung und hat keine Frist (Retire/Tombstone); G3 gilt nur nach `erase(…, Purged)` bis `Sealed` (SLA 24 h). Der Test ist ein **Testfehler**, kein Produktdefekt: Er wird durch `erase`-Variante plus `test_delete_is_retire_not_purge` ersetzt. Zusätzlich Test erweitern: Trefferliste ausgeben (Dateiname/Offset), um WAL, Manifest, SSTable, Vektorindex und Logs zu unterscheiden. **Prüfschritt:** `cargo test -p contextra --test deletion_e2e test_tdel_1 -- --nocapture`.
 - Bedeutung für die Evidenz: Alle Deletion-Proof-Benchmarks (5.2) sind nur dann aussagekräftig, wenn dieser Test grün ist.
 
 ### 6.2 `contextra::wiring_matrix::open_compliance_profile_succeeds_without_license` — **P1**
@@ -445,7 +447,7 @@ Zeigt den Kapazitätsbereich, in dem auch `harness_scale__100000` stirbt. Mit de
 |---|---|---|---|
 | 0.1 | `strace` auf `append_always_sync`, `findmnt -T "$TMPDIR"`, `ulimit -l` | Klärung R2, Hypothese zu R7/`sys_bench` | S |
 | 0.2 | Die drei Rottests mit `--nocapture` einzeln ausführen, Fehlermeldung ins Repo | Ursachen für R1, R4, R7 | S |
-| 0.3 | Entscheidung zur Löschsemantik (Spezifikation), Test umbenennen oder Implementierung ergänzen | R1 | M |
+| 0.3 | Löschsemantik **entschieden (D-01, Option A)**; Test ersetzen, Norm-Test ergänzen | R1 | M |
 | 0.4 | Harness-Flags und `required-features` reparieren, Logs mitliefern | R11, `stress__db` | S |
 
 ### Phase 1 — Kernrisiken (≈ 1–2 Wochen)
