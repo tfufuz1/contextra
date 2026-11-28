@@ -238,6 +238,57 @@ pub(super) async fn commit(storage: &LsmStorage, tx_id: TxId) -> Result<()> {
     res
 }
 
+/// RAII-Zaehler fuer gleichzeitig laufende Commits (WP-S10, INV-W1).
+struct InFlightGuard<'a>(&'a LsmStorage);
+
+impl<'a> InFlightGuard<'a> {
+    fn enter(storage: &'a LsmStorage) -> Self {
+        storage.in_flight_commits.fetch_add(1, Ordering::AcqRel);
+        Self(storage)
+    }
+}
+
+impl Drop for InFlightGuard<'_> {
+    fn drop(&mut self) {
+        self.0.in_flight_commits.fetch_sub(1, Ordering::AcqRel);
+        self.0.commit_join_notify.notify_waiters();
+    }
+}
+
+/// Wartet als Leader hoechstens `window` auf zusteigende Commits und bricht ab, sobald alle
+/// gleichzeitig laufenden Commits eingereiht sind (`joined >= in_flight`).
+/// Ein einzelner Commit (`in_flight <= 1`) kehrt sofort zurueck, ohne Timer (INV-W1).
+///
+/// Lost-Wakeup-Schutz: `Notified::enable()` registriert den Waiter **vor** der Pruefung des
+/// Zustands; `notify_waiters()` (Follower nach Einreihen, Guard-Drop) trifft ihn dann sicher.
+/// Haelt keine Sperre ueber ein `.await` ausser dem kurzen `pending_commit_queue`-Lock (Rang 300),
+/// den der Leader hier ohne weitere Locks nimmt.
+async fn leader_linger(storage: &LsmStorage, notify_full: &tokio::sync::Notify, window: Duration) {
+    let deadline = tokio::time::Instant::now() + window;
+    loop {
+        let notified = storage.commit_join_notify.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+
+        let in_flight = storage.in_flight_commits.load(Ordering::Acquire);
+        if in_flight <= 1 {
+            return;
+        }
+        let joined = {
+            let q = storage.pending_commit_queue.lock().await;
+            q.as_ref().map_or(0, |q| q.requests.len()) + 1
+        };
+        if joined >= in_flight {
+            return;
+        }
+        tokio::select! {
+            _ = &mut notified => {}
+            _ = notify_full.notified() => return,
+            _ = tokio::time::sleep_until(deadline) => return,
+        }
+    }
+}
+
 async fn commit_internal(storage: &LsmStorage, tx_id: TxId) -> Result<()> {
     storage.apply_backpressure().await;
     if !storage.budget.has_memory_capacity() {
@@ -253,6 +304,10 @@ async fn commit_internal(storage: &LsmStorage, tx_id: TxId) -> Result<()> {
         }
     }
     let _intent_guard = IntentLockGuard(storage, tx_id);
+
+    // WP-S10: Zaehler VOR commit_mutex erhoehen, damit ein Leader Commits sieht, die noch
+    // auf den Mutex warten. Das Verlassen (jeder Pfad) weckt wartende Leader.
+    let _in_flight = InFlightGuard::enter(storage);
 
     // LOCK ORDER (SPEC §3.5, INV-LOCK-ORDER-1, see lsm::lock_order::RANK_COMMIT_MUTEX):
     let commit_lock = storage.commit_mutex.lock().await;
@@ -553,6 +608,8 @@ async fn follower_commit_path(
     if let Some(notify) = notify_full {
         notify.notify_one();
     }
+    // WP-S10: Leader im Linger ueber das Zusteigen informieren.
+    storage.commit_join_notify.notify_waiters();
 
     let res = match tokio::time::timeout(storage.config.tx_timeout, &mut rx).await {
         Ok(Ok(res)) => res,
@@ -725,10 +782,12 @@ async fn leader_commit_path(
 
     drop(commit_lock);
 
-    tokio::select! {
-        _ = tokio::time::sleep(Duration::from_micros(storage.config.group_commit_window_micros)) => {},
-        _ = notify_full.notified() => {},
-    }
+    leader_linger(
+        storage,
+        &notify_full,
+        Duration::from_micros(storage.config.group_commit_window_micros),
+    )
+    .await;
 
     let commit_lock = storage.commit_mutex.lock().await;
 

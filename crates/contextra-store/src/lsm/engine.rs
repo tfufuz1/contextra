@@ -67,6 +67,11 @@ pub struct LsmStorage {
     pub(super) segment_counter: Arc<AtomicU64>,
     pub(super) budget_tracking_drift_bytes: std::sync::atomic::AtomicU64,
     pub(super) pending_commit_queue: tokio::sync::Mutex<Option<PendingCommitQueue>>,
+    /// Anzahl Commits zwischen Eintritt in `commit_internal` und Austritt (WP-S10, INV-W1).
+    /// Ein Leader wartet nur dann auf Mitfahrer, wenn dieser Wert > 1 ist.
+    pub(super) in_flight_commits: std::sync::atomic::AtomicUsize,
+    /// Weckt wartende Leader, wenn ein Commit einreiht oder die Commit-Phase verlaesst.
+    pub(super) commit_join_notify: tokio::sync::Notify,
     pub(super) wal_queue_depth: Arc<std::sync::atomic::AtomicUsize>,
     pub(super) pressure_rx: tokio::sync::watch::Receiver<crate::system_pressure::SystemPressure>,
     pub(super) intent_locks: std::sync::Mutex<HashMap<Vec<u8>, TxId>>,

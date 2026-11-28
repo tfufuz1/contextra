@@ -429,7 +429,12 @@ impl LsmStorage {
         } else {
             config.path.join("wal.log")
         };
-        let wal = Wal::open_with_key_manager(&active_wal_path, key_manager.clone()).await?;
+        let wal = Wal::open_for_lsm(
+            &active_wal_path,
+            key_manager.clone(),
+            config.wal_flusher_window_micros,
+        )
+        .await?;
 
         let budget_config = ResourceBudget {
             memory_limit: config.max_ram_mb * 1024 * 1024,
@@ -702,6 +707,7 @@ impl LsmStorage {
             data_dir: config.path.clone(),
             io: store_io.clone(),
             key_manager: key_manager.clone(),
+            wal_flusher_window_micros: config.wal_flusher_window_micros,
             state: Arc::clone(&state),
             sstables: Arc::clone(&sstables),
             wal: Arc::clone(&wal_lock),
@@ -748,6 +754,8 @@ impl LsmStorage {
             segment_counter,
             budget_tracking_drift_bytes: std::sync::atomic::AtomicU64::new(0),
             pending_commit_queue: tokio::sync::Mutex::new(None),
+            in_flight_commits: std::sync::atomic::AtomicUsize::new(0),
+            commit_join_notify: tokio::sync::Notify::new(),
             wal_queue_depth,
             pressure_rx,
             intent_locks: std::sync::Mutex::new(std::collections::HashMap::new()),
