@@ -1,3 +1,9 @@
+---
+title: "Crate-Kopplungsbericht (generiert)"
+kind: analysis
+status: informativ
+---
+
 # Crate-Kopplungsbericht
 
 - Erzeugt: 2026-11-27 17:37
