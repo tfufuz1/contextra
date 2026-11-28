@@ -1,6 +1,12 @@
+---
+title: "Benchmark-Evidenz-Analyse 2026-11-28"
+kind: analysis
+status: informativ
+---
+
 # Contextra — Analyse der Benchmark- und Belastungstest-Evidenz
 
-> **Entscheidungsregister (Rev. 3).** Offene Fachfragen dieses Dokuments sind in [`ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) entschieden (Verweise `D-xx`). Wo dieses Dokument noch „offen“ sagt, ist nur die *Ausführung* gemeint.
+> **Entscheidungsregister (Rev. 3).** Offene Fachfragen dieses Dokuments sind in [Entscheidungsregister](../decisions/README.md) entschieden (Verweise `D-xx`). Wo dieses Dokument noch „offen“ sagt, ist nur die *Ausführung* gemeint.
 
 | | |
 |---|---|
