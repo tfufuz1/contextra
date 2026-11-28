@@ -1,0 +1,1 @@
+{"group_id":"sstable_build","function_id":"streaming_build","value_str":"5000","throughput":{"Bytes":500000},"full_id":"sstable_build/streaming_build/5000","directory_name":"sstable_build/streaming_build/5000","title":"sstable_build/streaming_build/5000"}
