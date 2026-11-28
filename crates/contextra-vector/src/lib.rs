@@ -1,20 +1,23 @@
 // FILE-CONTEXT
-// ZWECK: Layer-1 Vektor-Such- & Index-Engine mit HNSW, DiskANN, Quantisierung und SIMD.
+// ZWECK: Layer-1 Vektor-Such- & Index-Engine mit HNSW, DiskANN und Quantisierung.
 // INVARIANTEN: Einhaltung der DAG Layer-1 Grenzen (keine Aufwärts-Imports); Zero-Panic Invariante.
-// NICHT-OFFENSICHTLICH: Hardware-Dispatch wählt zur Laufzeit die optimalen SIMD intrinsics (AVX-512 > AVX2 > Skalar).
+// NICHT-OFFENSICHTLICH: Distanzen laufen über den `DistanceKernel`-Trait; mitgeliefert ist ein skalarer Kernel (Autovektorisierung des Compilers). Hardware-SIMD wird von außen per Adapter (z.B. contextra-simd) eingesteckt, es gibt hier keinen Runtime-Dispatch.
 // HOTSPOTS: lib.rs (Modul-Deklarationen)
 // STAND: TS:2026-09-04T11:41:54Z (SESSION: 9c384478)
 
-//! Contextra Index — HNSW vector index with SIMD distance computation.
+//! Contextra Index — HNSW vector index with pluggable distance kernels.
 // INVARIANT: Vector Engine (Triebwerk — Layer 1).
 // IMPLEMENTS: VectorIndex Trait (contextra-ports/src/vector.rs)
-// KERNKOMPONENTEN: HNSW (Graph-basierte ANN) + CSR Graph (Relationen) + SIMD-Distanz.
-// INVARIANTE: HNSW-Graphen liegen exklusiv im RAM. Disk-Storage erfolgt über contextra-store (via LsmStorage).
+// KERNKOMPONENTEN: HNSW (Graph-basierte ANN), DiskANN (Out-of-Core, experimental), Quantisierung.
+// INVARIANTE: Der HNSW-Graph wird im RAM betrieben. Snapshots schreibt `persistence::durable` atomar
+// (tmp -> fsync -> rename -> fsync(dir)); gelesen werden sie per mmap (`persistence::MmapIndex`).
+// DiskANN hält seine Datei ebenfalls gemappt. Der Store (LsmStorage) ist nicht beteiligt.
 
 // ANCHOR[REFACTOR:WP-0.0-STABLESIMD] STATUS:DONE (TS:2026-06-01T00:00:00Z) — Remove nightly portable_simd
 // TEST: cargo +stable check -p contextra-index
 // DONE: #![feature(portable_simd)] ist entfernt und distance.rs nutzt stabiles Rust.
-// INVARIANTE: Zero unsafe code in contextra-vector. SIMD an contextra-simd, mmap an contextra-sys ausgelagert.
+// INVARIANTE: Zero unsafe code in contextra-vector. mmap ist an contextra-sys ausgelagert; SIMD-Kernel
+// kommen von außen über den `DistanceKernel`-Adapter.
 #![forbid(unsafe_code)]
 // WP-VEC-7: Zero-Panic & Checked Casts
 #![deny(

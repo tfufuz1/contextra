@@ -9,13 +9,41 @@ use contextra_types::{ContextraError, Result};
 
 #[derive(Clone)]
 /// A reader for memory-mapped HNSW indices.
+///
+/// Felder sind privat (Kapselung, WP-4). Vertrag: Eine Datei ist nach dem Commit immutable;
+/// Writer ersetzen sie ausschließlich per `rename` (siehe `persistence::durable`). Ein In-Place-
+/// Truncate durch Dritte während des Mappings führt zu SIGBUS und liegt außerhalb dieses Vertrags.
 pub struct MmapIndex {
-    pub mmap: std::sync::Arc<memmap2::Mmap>,
-    pub header: HnswHeader,
-    pub path: Option<std::path::PathBuf>,
+    mmap: std::sync::Arc<memmap2::Mmap>,
+    header: HnswHeader,
+    path: Option<std::path::PathBuf>,
 }
 
 impl MmapIndex {
+    /// Geparster Header.
+    #[must_use]
+    pub fn header(&self) -> &HnswHeader {
+        &self.header
+    }
+
+    /// Quellpfad der gemappten Datei.
+    #[must_use]
+    pub fn path(&self) -> Option<&std::path::Path> {
+        self.path.as_deref()
+    }
+
+    /// Rohbytes der gemappten Datei (read-only).
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        &self.mmap
+    }
+
+    /// Länge der gemappten Datei in Bytes.
+    #[must_use]
+    pub fn mapped_len(&self) -> usize {
+        self.mmap.len()
+    }
+
     pub fn open(path: impl AsRef<std::path::Path>) -> Result<Self> {
         let path_buf = path.as_ref().to_path_buf();
         let file = std::fs::File::open(&path_buf)
@@ -87,7 +115,11 @@ impl MmapIndex {
         Ok(index_obj)
     }
 
-    /// Opens an HNSW file without requiring external runtime blocking task spawns.
+    /// Opens an HNSW file.
+    ///
+    /// Achtung: trotz des Namens **synchron** (blockiert den Executor). Ein echtes Async-Open
+    /// gehört in einen Adapter, der Tokio kennt (WP-4).
+    #[deprecated(since = "0.1.0", note = "synchron; use MmapIndex::open in spawn_blocking")]
     pub async fn open_async(path: impl AsRef<std::path::Path> + Send) -> Result<Self> {
         Self::open(path)
     }
@@ -213,7 +245,13 @@ impl MmapIndex {
                     .try_into()
                     .map_err(|_| ContextraError::Storage("Corrupt connection value".into()))?,
             );
-            connections.push(val);
+            // Nachbar-IDs gegen node_count validieren (INV-VEC-NOPANIC-1): ein beschädigter Nachbar
+            // wird übersprungen statt später als Index außerhalb der Grenzen verwendet zu werden.
+            if u64::from(val) < self.header.node_count() {
+                connections.push(val);
+            } else {
+                tracing::warn!(neighbor = val, "corrupt_neighbor_skipped: id >= node_count");
+            }
         }
 
         Ok(connections)

@@ -48,7 +48,7 @@ impl Purger for HnswPurger {
             .mmap_index
             .read()
             .as_ref()
-            .map(|m| m.header.node_count() as usize)
+            .map(|m| m.header().node_count() as usize)
             .unwrap_or(0);
 
         // 1. Identifiziere Ziel-DocIDs/Knoten-Indizes
@@ -216,7 +216,7 @@ impl Purger for HnswPurger {
         // 7. Persistierte Datei neu schreiben & neu mmappen falls mmap_index aktiv
         let mmap_path = {
             let mmap_guard = self.index.inner.cold.mmap_index.read();
-            mmap_guard.as_ref().and_then(|m| m.path.clone())
+            mmap_guard.as_ref().and_then(|m| m.path().map(std::path::Path::to_path_buf))
         };
 
         if let Some(path) = mmap_path {

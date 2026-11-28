@@ -71,7 +71,7 @@ impl VectorIndex for HnswIndex {
         let mmap_guard = self.inner.cold.mmap_index.read();
         let mmap_node_count = mmap_guard
             .as_ref()
-            .map(|m| m.header.node_count() as usize)
+            .map(|m| m.header().node_count() as usize)
             .unwrap_or(0);
 
         let mut ep = Vec::new();
@@ -90,7 +90,7 @@ impl VectorIndex for HnswIndex {
             let mmap_guard = self.inner.cold.mmap_index.read();
             let mmap_node_count = mmap_guard
                 .as_ref()
-                .map(|m| m.header.node_count() as usize)
+                .map(|m| m.header().node_count() as usize)
                 .unwrap_or(0);
             let total = mmap_node_count + nodes.len();
             for i in 0..total {
@@ -432,7 +432,7 @@ impl VectorIndex for HnswIndex {
                 .mmap_index
                 .read()
                 .as_ref()
-                .map(|m| m.header.node_count() as usize)
+                .map(|m| m.header().node_count() as usize)
                 .unwrap_or(0);
             let mut deleted = self.inner.cold.deleted_nodes.write();
             for &idx in &indices_to_remove {
@@ -468,7 +468,7 @@ impl VectorIndex for HnswIndex {
         let mmap_guard = self.inner.cold.mmap_index.read();
         let mmap_node_count = mmap_guard
             .as_ref()
-            .map(|m| m.header.node_count() as usize)
+            .map(|m| m.header().node_count() as usize)
             .unwrap_or(0);
         let deleted = self.inner.cold.deleted_nodes.read();
 
@@ -503,7 +503,7 @@ impl VectorIndex for HnswIndex {
             .mmap_index
             .read()
             .as_ref()
-            .map(|m| m.header.node_count() as usize)
+            .map(|m| m.header().node_count() as usize)
             .unwrap_or(0);
         let total = mmap_count + self.inner.hot.nodes.read().len();
         let deleted = self.inner.hot.deleted_count.load(Ordering::SeqCst) as usize;
@@ -523,7 +523,7 @@ impl VectorIndex for HnswIndex {
         let mmap_guard = self.inner.cold.mmap_index.read();
         let mmap_count = mmap_guard
             .as_ref()
-            .map(|m| m.header.node_count() as usize)
+            .map(|m| m.header().node_count() as usize)
             .unwrap_or(0);
 
         let deleted_count = self.inner.hot.deleted_count.load(Ordering::SeqCst) as usize;
@@ -541,7 +541,7 @@ impl VectorIndex for HnswIndex {
             self.inner.hot.arena.arena.read().len() * std::mem::size_of::<u32>();
 
         if let Some(mmap) = mmap_guard.as_ref() {
-            vector_memory += mmap.mmap.len();
+            vector_memory += mmap.mapped_len();
         }
 
         Ok(VectorIndexStats {
@@ -700,7 +700,7 @@ impl Index<ExternalId, [f32]> for HnswIndex {
             let mmap_guard = self.inner.cold.mmap_index.read();
             let mmap_node_count = mmap_guard
                 .as_ref()
-                .map(|m| m.header.node_count() as usize)
+                .map(|m| m.header().node_count() as usize)
                 .unwrap_or(0);
             let total = mmap_node_count + nodes.len();
             for i in 0..total {
@@ -745,7 +745,7 @@ impl Index<ExternalId, [f32]> for HnswIndex {
         let mmap_guard = self.inner.cold.mmap_index.read();
         let mmap_node_count = mmap_guard
             .as_ref()
-            .map(|m| m.header.node_count() as usize)
+            .map(|m| m.header().node_count() as usize)
             .unwrap_or(0);
 
         let ctx = SearchContext {

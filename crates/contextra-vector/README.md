@@ -11,15 +11,16 @@ Der Baustein kann isoliert in beliebigen Rust-Systemen als eigenständige Vektor
 
 ## Baukasten-Profil (Klasse A)
 - **Ring:** Ring 0 (autarkes Triebwerk)
-- **Status:** 🟢 Vollständig entkoppelter autarker Baustein
+- **Status:** 🟡 Autarkie in Arbeit: `contextra-types`/`-sys` werden im Kern noch ungegatet genutzt (siehe Implementierungsspezifikation WP-1); `cargo check --no-default-features --features std` ist noch nicht grün.
 - **Sicherheits-Invariante:** `#![forbid(unsafe_code)]`
 - **Zero-Panic-Doktrin:** Kein `unwrap()`, `expect()`, `panic!` im Produktionscode.
-- **Abhängigkeiten (Produktion):** Reine Standard- und Third-Party-Bibliotheken (`ahash`, `parking_lot`, `thiserror`, `blake3`, `zeroize`, `roaring`). Keine internen Pflichtabhängigkeiten.
+- **Abhängigkeiten (Produktion):** Reine Standard- und Third-Party-Bibliotheken (`ahash`, `parking_lot`, `thiserror`, `blake3`, `zeroize`, `roaring`). Interne Abhängigkeiten sind als optional deklariert, im Kern aber noch nicht vollständig hinter `ports-compat` gekapselt (WP-1).
 
 ## Features
+Hinweis: Es gibt kein Feature `simd`; Hardware-SIMD wird über einen `DistanceKernel`/`DistanceFn`-Adapter eingebunden (siehe unten). Die Features `serde`, `tracing`, `inspect`, `mmap` und `graph` sind derzeit leer.
+
 - `default = ["std"]`: Minimale Standardkonfiguration.
 - `ports-compat`: Optionale Kompatibilitätsschicht für bestehende Contextra-Workspace-Kerne (`contextra-ports`, `contextra-types`, `contextra-mvcc`).
-- `simd`: Optionales Hardware-SIMD über `contextra-simd`.
 - `experimental-diskann`: Out-of-Core Graphindex für große Vektordatenmengen.
 - `experimental-rabitq`: Experimentelle RaBitQ-Quantisierung.
 - `experimental-predicate-augmented-search`: Prädikat-augmentierte Vektorsuche.

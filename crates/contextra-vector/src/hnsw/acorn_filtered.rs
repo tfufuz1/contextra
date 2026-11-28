@@ -74,7 +74,7 @@ impl FilteredIndex for HnswIndex {
         let mmap_guard = self.inner.cold.mmap_index.read();
         let mmap_node_count = mmap_guard
             .as_ref()
-            .map(|m| m.header.node_count() as usize)
+            .map(|m| m.header().node_count() as usize)
             .unwrap_or(0);
 
         let q_guard = if self.inner.cold.config.quantize {

@@ -37,7 +37,7 @@ impl HnswIndexCore {
         let mmap_guard = self.cold.mmap_index.read();
         let mmap_node_count = mmap_guard
             .as_ref()
-            .map(|m| m.header.node_count() as usize)
+            .map(|m| m.header().node_count() as usize)
             .unwrap_or(0);
 
         let q_guard = if self.cold.config.quantize {
@@ -233,7 +233,7 @@ impl HnswIndex {
             let mmap_guard = self.inner.cold.mmap_index.read();
             let mmap_node_count = mmap_guard
                 .as_ref()
-                .map(|m| m.header.node_count() as usize)
+                .map(|m| m.header().node_count() as usize)
                 .unwrap_or(0);
             let total = mmap_node_count + nodes.len();
             for i in 0..total {
@@ -252,7 +252,7 @@ impl HnswIndex {
             let mmap_guard = self.inner.cold.mmap_index.read();
             let mmap_node_count = mmap_guard
                 .as_ref()
-                .map(|m| m.header.node_count() as usize)
+                .map(|m| m.header().node_count() as usize)
                 .unwrap_or(0);
             let q_guard = if self.inner.cold.config.quantize {
                 Some(self.inner.cold.quantizer.read())
@@ -526,7 +526,7 @@ impl HnswIndex {
             let mmap_guard = self.inner.cold.mmap_index.read();
             let mmap_node_count = mmap_guard
                 .as_ref()
-                .map(|m| m.header.node_count() as usize)
+                .map(|m| m.header().node_count() as usize)
                 .unwrap_or(0);
             let total = mmap_node_count + nodes.len();
             for i in 0..total {
@@ -546,7 +546,7 @@ impl HnswIndex {
             let mmap_guard = self.inner.cold.mmap_index.read();
             let mmap_node_count = mmap_guard
                 .as_ref()
-                .map(|m| m.header.node_count() as usize)
+                .map(|m| m.header().node_count() as usize)
                 .unwrap_or(0);
             let q_guard = if self.inner.cold.config.quantize {
                 Some(self.inner.cold.quantizer.read())
@@ -641,7 +641,7 @@ impl HnswIndex {
             let mmap_guard = self.inner.cold.mmap_index.read();
             let mmap_node_count = mmap_guard
                 .as_ref()
-                .map(|m| m.header.node_count() as usize)
+                .map(|m| m.header().node_count() as usize)
                 .unwrap_or(0);
             let q_guard = if self.inner.cold.config.quantize {
                 Some(self.inner.cold.quantizer.read())

@@ -125,7 +125,7 @@ impl HnswIndexCore {
         quantizer_opt: Option<&crate::quantize::ScalarQuantizer>,
     ) -> Result<f32> {
         let vector_bytes = mmap.get_vector(record)?;
-        if mmap.header.is_quantized() {
+        if mmap.header().is_quantized() {
             let guard;
             let q = if let Some(q_ref) = quantizer_opt {
                 q_ref
@@ -253,7 +253,7 @@ impl HnswIndexCore {
             if idx < ctx.mmap_node_count {
                 let record = mmap.get_node_record(idx)?;
                 let bytes = mmap.get_vector(&record)?;
-                return if mmap.header.is_quantized() {
+                return if mmap.header().is_quantized() {
                     Ok(VectorData::U8(bytes.to_vec()))
                 } else {
                     let mut v = vec![0.0f32; self.cold.config.dimension];
@@ -406,7 +406,7 @@ impl HnswIndexCore {
                 let mmap_guard = self.cold.mmap_index.read();
                 let mmap_node_count = mmap_guard
                     .as_ref()
-                    .map(|m| m.header.node_count() as usize)
+                    .map(|m| m.header().node_count() as usize)
                     .unwrap_or(0);
                 let deleted = self.cold.deleted_nodes.read();
 
@@ -648,7 +648,7 @@ impl HnswIndexCore {
             .mmap_index
             .read()
             .as_ref()
-            .map(|m| m.header.node_count() as usize)
+            .map(|m| m.header().node_count() as usize)
             .unwrap_or(0);
 
         let nodes = self.hot.nodes.read();
@@ -740,7 +740,7 @@ impl HnswIndexCore {
                 .mmap_index
                 .read()
                 .as_ref()
-                .map(|m| m.header.node_count() as usize)
+                .map(|m| m.header().node_count() as usize)
                 .unwrap_or(0);
             let deleted_nodes = self.cold.deleted_nodes.read();
             let seq_log = self.cold.seq_log.read();
@@ -872,7 +872,7 @@ impl HnswIndexCore {
                             .mmap_index
                             .read()
                             .as_ref()
-                            .map(|m| m.header.node_count() as usize)
+                            .map(|m| m.header().node_count() as usize)
                             .unwrap_or(0);
                         if let Some(&global_idx) = doc_map.get(&doc_id.inner()) {
                             if global_idx >= mmap_count {
@@ -958,7 +958,7 @@ impl HnswIndexCore {
                 .mmap_index
                 .read()
                 .as_ref()
-                .map(|m| m.header.node_count() as usize)
+                .map(|m| m.header().node_count() as usize)
                 .unwrap_or(0);
             let mut new_deleted = RoaringTreemap::new();
             for del_idx in deleted_nodes.iter() {
@@ -989,7 +989,7 @@ impl HnswIndex {
         let mmap_guard = self.inner.cold.mmap_index.read();
         let mmap_node_count = mmap_guard
             .as_ref()
-            .map(|m| m.header.node_count() as usize)
+            .map(|m| m.header().node_count() as usize)
             .unwrap_or(0);
         let nodes = self.inner.hot.nodes.read();
         let deleted = self.inner.cold.deleted_nodes.read();

@@ -26,7 +26,7 @@ async fn test_docid_128_hnsw_basic_roundtrip() -> contextra_types::Result<()> {
     index.save(&path)?;
 
     let mmap_index = MmapIndex::open(&path)?;
-    assert_eq!(mmap_index.header.node_count(), 1);
+    assert_eq!(mmap_index.header().node_count(), 1);
 
     let record = mmap_index.get_node_record(0)?;
     assert_eq!(record.doc_id, doc_id.inner());
