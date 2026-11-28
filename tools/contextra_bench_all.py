@@ -1,50 +1,69 @@
 #!/usr/bin/env python3
 """
-contextra_bench_all.py - autonomes Setup, Benchmarking und Belastungstest fuer Contextra.
+contextra_bench_all.py - autonomes Setup, Benchmarking, Belastungs- und Tiefenpruefung fuer Contextra (v2).
 
 Ein Aufruf richtet alles ein (Rust-Toolchain laut rust-toolchain.toml, C-Compiler, Abhaengigkeiten),
-klont das Repo falls noetig, baut, misst, belastet und speichert alle Ergebnisse maschinenlesbar.
+klont das Repo falls noetig, baut, misst, belastet, prueft (Miri, Loom, Sanitizer, Fuzz) und speichert alle
+Ergebnisse maschinenlesbar. v2 behebt die Evidenzluecken und Messfehler aus
+BENCHMARK_EVIDENCE_ANALYSE_2026-11-28.md / IMPLEMENTIERUNGSPLAN_VERIFIKATION_UND_FIXES_2026-11-28.md.
 
-  python3 contextra_bench_all.py                       # alles, Profil standard (Stunden)
-  python3 contextra_bench_all.py --profil smoke        # Funktionstest der Pipeline (Minuten bis ~1 h)
-  python3 contextra_bench_all.py --profil max --deep   # maximale Tiefe inkl. Loom und Fuzzing
+  python3 contextra_bench_all.py                       # alles (inkl. deep), Profil standard (viele Stunden)
+  python3 contextra_bench_all.py --profil smoke        # Funktionstest der Pipeline (Minuten bis ~1 h; ohne deep)
+  python3 contextra_bench_all.py --profil max          # maximale Tiefe
   python3 contextra_bench_all.py --list                # Plan zeigen, nichts ausfuehren
-  python3 contextra_bench_all.py --gruppen setup,bench # nur bestimmte Gruppen
-  python3 contextra_bench_all.py --only store,vector   # nur bestimmte Crates (Kurzname)
-  python3 contextra_bench_all.py --resume evidence/bench-...   # abgeschlossene Schritte uebernehmen
-  python3 contextra_bench_all.py --vergleich evidence/bench-A evidence/bench-B
+  python3 contextra_bench_all.py --gruppen setup,stress --only mvcc,store
+  python3 contextra_bench_all.py --data-dir /mnt/nvme/bench --tune        # echtes Blockgeraet, Governor/Swap
+  python3 contextra_bench_all.py --resume evidence/bench-...
+  python3 contextra_bench_all.py --vergleich evidence/bench-A evidence/bench-B     # Exit 1 bei Regression
 
-Gruppen: setup, build, bench, harness, stress, deep   (Reihenfolge = Ausfuehrung)
-  setup    Rust via rustup, Pin-Toolchain, C-Compiler, cargo fetch, Messhygiene
+Gruppen (Reihenfolge = Ausfuehrung):
+  setup    Rust via rustup, Pin-Toolchain, C-Compiler, cargo fetch, Messumgebungs-Gate (Swap, Last, Governor,
+           Dateisystem + fsync-Probe, memlock, dirty/Lock-Hash)
   build    jedes Bench-Ziel einzeln bauen (Zeit, CPU, Spitzen-RSS); Fehler bleiben isoliert
-  bench    jedes Criterion-Ziel `--repeat` mal mit eigenem CRITERION_HOME; Median, CV, Durchsatz
-  harness  contextra-bench (synthetisch, --ann) und scale-100k (Einfuegerate, Latenz-Perzentile, RSS)
-  stress   Tests im Release-Modus je Crate, abwechselnd parallel/--test-threads=1/2xCPU, plus
-           --include-ignored; Test-Ziele, die nicht kompilieren, werden isoliert; Flake- und Hang-Erkennung
-  deep     (nur mit --deep) Loom-Tests und cargo-fuzz (nightly)
+  check    fmt, clippy, cargo-deny, cargo-audit, unsafe-Inventar, Panic-Flaeche, strace-Nachweis des fsync-Syscalls
+  stress   Tests im Release-Modus je Crate (zuerst die Kern-Crates mvcc/store/vector/simd/graph/sys/db/engine),
+           par/threads=1/2xCPU + --include-ignored; required-features werden aktiviert; Flake-/Hang-/Crash-Erkennung
+  bench    jedes Criterion-Ziel mit Zeitbudget, Teilergebnissen, adaptiver Wiederholung (CV>30 % -> 5 Laeufe);
+           Median, Min, MAD, CV; Plausibilitaetspruefung (No-Op-Sync, Setup-dominiert, nur-Zeit-statt-Recall)
+  harness  contextra-bench (synthetisch, --ann) mit Validierung (Fixture? n? Reranking ausgefuehrt?) und
+           scale-Leiter (10k/20k x768/100k ...) unter Speicherlimit mit Peak-RSS
+  deep     (Standard an, ausser smoke / --no-deep) Loom (nur echte Targets, Attrappen-Erkennung), Miri (alle
+           Crates mit unsafe, Stacked + Tree Borrows, automatische Ausnahmenliste), ASan, TSan, cargo-fuzz
 
 Ergebnisse: evidence/bench-<UTC>-<commit>/
-  summary.md  results.json/.csv  bench_runs.csv  bench_results.csv  scale_curve.csv  metrics.csv
-  flake_report.csv  tests.csv  env.txt  logs/  criterion/  harness/
+  summary.md  failures.md  env.txt  results.json/.csv  bench_runs.csv  bench_results.csv  scale_curve.csv
+  metrics.csv  flake_report.csv  tests.csv  worktree.patch  manifest.patch  logs/  logs.tar.gz  criterion/  harness/
 
-Grenzen (ehrlich): Der Quellcode wird nie veraendert. Es gibt keinen Kill-9-Durability-Zyklus, weil das
-Repo dafuer kein Binary bereitstellt; die vorhandenen Crash-Tests laufen im Gruppen-Schritt `stress`.
-Nur Python-Standardbibliothek (3.9+), Linux/macOS.
+Messvalidiaet: Ergebnisse tragen den Status UNGUELTIG, wenn die Messumgebung (Swap, Last, Governor) oder das
+Messmedium (fsync wirkungslos, tmpfs) die Aussage nicht traegt. Fehlende Evidenz ist ein Fehler, kein stilles
+PENDING: nicht ausgefuehrte Schritte werden ABGEBROCHEN mit Grund, Luecken (SKIPPED) setzen Exit-Code 1.
+
+Grenzen (ehrlich): Rust-Quellcode wird nie veraendert. Einzige Ausnahme: fehlende `[[bench]] harness = false`
+Eintraege in Cargo.toml werden voruebergehend ergaenzt (Plan C1; Patch in manifest.patch, am Ende zurueckgesetzt;
+abschaltbar mit --no-fix-manifests). Nicht moeglich ohne Rust-Aenderung: echte Loom-Modelle gegen Produktionscode,
+LSM-Bench ohne Setup in der Schleife, Recall-Export, Crash-Konsistenz-Harness; das Skript erkennt und meldet diese
+Zustaende, behebt sie aber nicht. Nur Python-Standardbibliothek (3.9+), Linux (macOS eingeschraenkt).
 """
 from __future__ import annotations
 
 import argparse
+import atexit
 import csv
 import datetime as dt
+import difflib
+import hashlib
 import json
+import math
 import os
 import platform
 import re
+import shlex
 import shutil
 import signal
 import statistics
 import subprocess
 import sys
+import tarfile
 import time
 import traceback
 import urllib.request
@@ -52,82 +71,128 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Callable, Optional
 
-REPO_URL = "https://github.com/tfufuz1/contextra"
-GROUPS = ["setup", "build", "bench", "harness", "stress", "deep"]
+try:
+    import resource
+except ImportError:  # Windows
+    resource = None
 
-# crit = Criterion-Argumente; stress_runs = Anzahl Testlaeufe je Crate (zyklisch par/t1/t2n)
+try:
+    import tomllib  # Python 3.11+
+except ImportError:
+    tomllib = None
+
+REPO_URL = "https://github.com/tfufuz1/contextra"
+GROUPS = ["setup", "build", "check", "stress", "bench", "harness", "deep"]
+
+# crit = Criterion-Argumente; stress_runs = Testlaeufe je Crate (zyklisch par/t1/t2n); ladder = (Dokumente, Schritt, Dim)
 PROFILES = {
     "smoke": dict(crit=["--warm-up-time", "0.3", "--measurement-time", "0.5", "--sample-size", "10"], repeat=1,
-                  scale=(10_000, 5_000), stress_runs=1, ignored=False, fuzz=30, bench_to=900),
+                  ladder=[(10_000, 5_000, 128)], stress_runs=1, ignored=False, fuzz=30, bench_to=900,
+                  loom_preempt=2, loom_to=20, miri_to=30, san_to=30, seeds=2, adaptive=False),
     "standard": dict(crit=["--warm-up-time", "1", "--measurement-time", "3", "--sample-size", "50"], repeat=3,
-                     scale=(100_000, 10_000), stress_runs=3, ignored=True, fuzz=120, bench_to=3600),
+                     ladder=[(10_000, 2_000, 128), (20_000, 5_000, 768), (100_000, 10_000, 128)], stress_runs=3,
+                     ignored=True, fuzz=300, bench_to=3600, loom_preempt=3, loom_to=90, miri_to=90, san_to=90,
+                     seeds=16, adaptive=True),
     "max": dict(crit=["--warm-up-time", "3", "--measurement-time", "10", "--sample-size", "100"], repeat=5,
-                scale=(1_000_000, 100_000), stress_runs=6, ignored=True, fuzz=600, bench_to=7200),
+                ladder=[(10_000, 2_000, 128), (20_000, 5_000, 768), (100_000, 10_000, 128),
+                        (1_000_000, 100_000, 128)], stress_runs=6, ignored=True, fuzz=600, bench_to=7200,
+                loom_preempt=4, loom_to=180, miri_to=180, san_to=180, seeds=32, adaptive=False),
 }
-STRESS_FEATURES = ("fault-injection", "test-hooks", "inspect")  # werden aktiviert, wenn das Crate sie definiert
+STRESS_FEATURES = ("fault-injection", "test-hooks", "inspect")  # zusaetzlich zu required-features der Test-Ziele
 MIN_FREE_GB = 8.0
 TEST_TIMEOUT = 3600
+
+# Zeitbudgets je Bench-Ziel (Plan C3). timeout_min gilt je Lauf; args ersetzen Criterion-Flags (nicht im Profil smoke).
+BUDGET_DEFAULT_MIN = 20
+BUDGETS = {
+    "competitive_kv": dict(timeout_min=30, args=["--warm-up-time", "1", "--measurement-time", "2", "--sample-size", "10"]),
+    "lsm_concurrency_bench": dict(timeout_min=25),
+    "binary_edge_regression": dict(timeout_min=30),
+    "harness_scale": dict(timeout_min=120, mem_limit_gib=6),
+}
+STRESS_PRIORITY = ["mvcc", "store", "vector", "simd", "graph", "sys", "db", "engine"]  # zuerst, da bisher PENDING
+CORE_STRESS = set(STRESS_PRIORITY)
+LOOM_CRITICAL = ("mvcc", "store", "engine", "graph")  # ohne Loom-Targets = gemeldete Luecke
+TSAN_CRATES = ("store", "engine", "mvcc", "vector", "graph")
+DURABILITY_CRATES = {"durable-fs", "store", "sys", "checkpoint", "engine", "db"}
+LOAD_PER_CPU_MAX = 0.25
+FSYNC_MIN_US = 20.0
+NOISY_CV = 30.0
+MIRI_MAX_SKIPS = 12
+FAST_FS_TYPES = {"tmpfs", "ramfs"}
+RED = {"FAIL", "TIMEOUT", "PARTIAL", "UNGUELTIG", "ABGEBROCHEN"}
+GAP = {"SKIPPED", "PENDING"}
+STATUS_ORDER = {"FAIL": 0, "TIMEOUT": 1, "ABGEBROCHEN": 2, "UNGUELTIG": 3, "PARTIAL": 4, "SKIPPED": 5, "PENDING": 6,
+                "INFO": 7, "PASS": 8}
 
 
 # ---------------------------------------------------------------------------------------------
 # Hilfen
 # ---------------------------------------------------------------------------------------------
 
-def short(n: str) -> str:
-    return n.removeprefix("contextra-") or n
-
-
-def sh(cmd: str, cwd: Optional[Path] = None, timeout: int = 30) -> str:
-    try:
-        return subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, timeout=timeout).stdout.strip()
-    except (subprocess.SubprocessError, OSError):
-        return ""
-
-
-def read(p: Path) -> str:
-    try:
-        return p.read_text(errors="replace")
-    except OSError:
-        return ""
-
-
-def write_csv(path: Path, header: list, rows: list) -> None:
-    with open(path, "w", newline="") as fh:
-        w = csv.writer(fh)
-        w.writerow(header)
-        w.writerows(rows)
-
-
-def fmt_ns(ns: float) -> str:
-    for unit, div in (("s", 1e9), ("ms", 1e6), ("us", 1e3)):
-        if abs(ns) >= div:
-            return f"{ns / div:.3g} {unit}"
-    return f"{ns:.3g} ns"
-
-
 def cell(s) -> str:
     return str(s).replace("|", "\\|").replace("\n", " ")
 
 
-def table(header: list, rows: list, align: Optional[list] = None) -> list:
-    out = ["| " + " | ".join(header) + " |", "|" + "|".join(align or ["---"] * len(header)) + "|"]
-    return out + ["| " + " | ".join(cell(c) for c in r) + " |" for r in rows]
+def toolchain_pin(root: Path) -> str:
+    m = re.search(r'channel\s*=\s*"([^"]+)"', read(root / "rust-toolchain.toml"))
+    return m.group(1) if m else "stable"
 
 
-def put_data(outdir: Path, kind: str, step: str, payload) -> None:
-    d = outdir / "data"
-    d.mkdir(parents=True, exist_ok=True)
-    (d / f"{kind}__{re.sub(r'[^A-Za-z0-9_.-]', '_', step)}.json").write_text(json.dumps(payload))
+def add_cargo_to_path(ctx: Ctx) -> None:
+    cb = str(Path.home() / ".cargo" / "bin")
+    if cb not in ctx.env["PATH"].split(os.pathsep):
+        ctx.env["PATH"] = cb + os.pathsep + ctx.env["PATH"]
+        os.environ["PATH"] = ctx.env["PATH"]
 
 
-def get_data(outdir: Path, kind: str) -> list:
-    out = []
-    for f in sorted((outdir / "data").glob(f"{kind}__*.json")):
+def capture(cmd: list, cwd: Path, env: dict, timeout: int):
+    try:
+        p = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, p.stdout, p.stderr
+    except subprocess.TimeoutExpired:
+        return None, "", "Zeitlimit"
+    except OSError as e:
+        return 127, "", str(e)
+
+
+def criterion_collect(home: Path, target: str) -> list:
+    rows = []
+    for est in home.rglob("new/estimates.json"):
         try:
-            out.append((f.stem.split("__", 1)[1], json.loads(f.read_text())))
-        except (OSError, ValueError):
-            pass
-    return out
+            d = json.loads(est.read_text())
+            name = "/".join(est.relative_to(home).parts[:-2])
+            row = dict(benchmark=name, target=target, mean_ns=d["mean"]["point_estimate"],
+                       median_ns=d["median"]["point_estimate"], std_ns=d["std_dev"]["point_estimate"],
+                       ci_low_ns=d["mean"]["confidence_interval"]["lower_bound"],
+                       ci_high_ns=d["mean"]["confidence_interval"]["upper_bound"], tp_elems=None, tp_bytes=None)
+            bm = est.parent / "benchmark.json"
+            if bm.exists():
+                tp = json.loads(bm.read_text()).get("throughput") or {}
+                row["tp_elems"], row["tp_bytes"] = tp.get("Elements"), tp.get("Bytes")
+            rows.append(row)
+        except (OSError, KeyError, ValueError):
+            continue
+    return rows
+
+
+def find_root(args) -> Path:
+    root = Path(args.root).resolve()
+    if "[workspace]" in read(root / "Cargo.toml"):
+        return root
+    target = root / "contextra"
+    if "[workspace]" not in read(target / "Cargo.toml"):
+        if not shutil.which("git"):
+            raise SystemExit("git fehlt und kein Repo gefunden. Bitte git installieren oder im Repo-Root starten.")
+        print(f"Klone {args.repo_url} -> {target}")
+        if subprocess.run(["git", "clone", args.repo_url, str(target)]).returncode != 0:
+            raise SystemExit("git clone fehlgeschlagen (Netz/Proxy?)")
+    return target
+
+
+def first_errors(text: str, n: int = 3) -> str:
+    errs = re.findall(r"^error(?:\[\w+\])?: .+$", text, re.M)
+    return " | ".join(errs[:n])
 
 
 def flatten(obj, prefix="", out=None, limit=300):
@@ -147,128 +212,34 @@ def flatten(obj, prefix="", out=None, limit=300):
     return out
 
 
-# ---------------------------------------------------------------------------------------------
-# Prozesse: Prozessgruppe beenden bei Timeout, CPU und Spitzen-RSS per wait4
-# ---------------------------------------------------------------------------------------------
-
-class Res:
-    def __init__(self):
-        self.rc: Optional[int] = None
-        self.timeout = False
-        self.wall = self.user = self.sys = self.rss_mb = 0.0
+def fmt_ns(ns: float) -> str:
+    for unit, div in (("s", 1e9), ("ms", 1e6), ("us", 1e3)):
+        if abs(ns) >= div:
+            return f"{ns / div:.3g} {unit}"
+    return f"{ns:.3g} ns"
 
 
-def kill_group(p: subprocess.Popen) -> None:
-    for sig in (signal.SIGTERM, signal.SIGKILL):
+def free_gb(path: Path) -> float:
+    return shutil.disk_usage(path).free / 2**30
+
+
+def get_data(outdir: Path, kind: str) -> list:
+    out = []
+    for f in sorted((outdir / "data").glob(f"{kind}__*.json")):
         try:
-            os.killpg(p.pid, sig)
-        except ProcessLookupError:
-            break
-        try:
-            p.wait(timeout=15)
-            break
-        except subprocess.TimeoutExpired:
-            continue
+            out.append((f.stem.split("__", 1)[1], json.loads(f.read_text())))
+        except (OSError, ValueError):
+            pass
+    return out
 
 
-def run_proc(cmd: list, cwd: Path, env: dict, fh, timeout: int) -> Res:
-    r = Res()
-    t0 = time.monotonic()
-    try:
-        p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=fh, stderr=subprocess.STDOUT, start_new_session=True)
-    except FileNotFoundError as e:
-        fh.write(f"Befehl nicht gefunden: {e}\n")
-        r.rc = 127
-        return r
-    try:
-        while True:
-            pid, status, ru = os.wait4(p.pid, os.WNOHANG)
-            if pid == p.pid:
-                r.rc = os.waitstatus_to_exitcode(status)
-                r.user, r.sys = ru.ru_utime, ru.ru_stime
-                r.rss_mb = ru.ru_maxrss / (1048576 if sys.platform == "darwin" else 1024)
-                break
-            if time.monotonic() - t0 > timeout:
-                kill_group(p)
-                r.timeout = True
-                break
-            time.sleep(0.1)
-    except KeyboardInterrupt:
-        kill_group(p)
-        raise
-    r.wall = time.monotonic() - t0
-    return r
-
-
-def capture(cmd: list, cwd: Path, env: dict, timeout: int):
-    try:
-        p = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout)
-        return p.returncode, p.stdout, p.stderr
-    except subprocess.TimeoutExpired:
-        return None, "", "Zeitlimit"
-    except OSError as e:
-        return 127, "", str(e)
-
-
-# ---------------------------------------------------------------------------------------------
-# Kontext und Schritte
-# ---------------------------------------------------------------------------------------------
-
-class Ctx:
-    def __init__(self, root: Path, outdir: Path, args):
-        self.root, self.outdir, self.args = root, outdir, args
-        self.prof = PROFILES[args.profil]
-        self.ncpu = os.cpu_count() or 1
-        self.pkgs: dict = {}      # name -> {dir, features, targets}
-        self.target_dir = Path(args.target_dir).resolve() if args.target_dir else root / "target"
-        self.cargo_ok: Optional[bool] = None
-        self.tuned: list = []
-        self.env = os.environ.copy()
-        self.env.update({"CARGO_TERM_COLOR": "never", "RUST_BACKTRACE": "1", "CARGO_TARGET_DIR": str(self.target_dir)})
-        # Debug-Info aus: spart Platz und Linkzeit (frueherer Lauf scheiterte an voller Platte); Messwerte bleiben gleich
-        for prof in ("RELEASE", "BENCH", "TEST", "DEV"):
-            self.env.setdefault(f"CARGO_PROFILE_{prof}_DEBUG", "false")
-        rf = self.env.get("RUSTFLAGS", "")
-        if args.native:
-            rf = (rf + " -C target-cpu=native").strip()
-        if rf:
-            self.env["RUSTFLAGS"] = rf
-        if args.no_overflow_checks:
-            self.env["CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS"] = "false"
-            self.env["CARGO_PROFILE_BENCH_OVERFLOW_CHECKS"] = "false"
-        for kv in args.env or []:
-            k, _, v = kv.partition("=")
-            if not _:
-                raise SystemExit(f"--env erwartet KEY=VALUE: {kv!r}")
-            self.env[k] = v
-        if args.jobs:
-            self.env["CARGO_BUILD_JOBS"] = str(args.jobs)
-
-
-class Step:
-    def __init__(self, group: str, name: str, cmd: Optional[list] = None, *, py: Optional[Callable] = None,
-                 timeout: int = 3600, env: Optional[dict] = None, cwd: Optional[Path] = None, repeat: int = 1,
-                 post: Optional[Callable] = None, dep: str = "", cargo: bool = True, info: bool = False,
-                 crit_base: Optional[Path] = None, note: str = ""):
-        self.group, self.name, self.cmd, self.py = group, name, cmd or [], py
-        self.timeout, self.env, self.cwd, self.repeat = timeout, env or {}, cwd, max(1, repeat)
-        self.post, self.dep, self.cargo, self.info = post, dep, cargo, info
-        self.crit_base, self.note = crit_base, note
-        self.status, self.rc, self.seconds, self.detail, self.log = "PENDING", None, 0.0, "", ""
-        self.cpu_user = self.cpu_sys = self.rss_mb = 0.0
-        self.metrics: dict = {}
-        self.acc: list = []
-        self.force_fail = False
-
-
-# ---------------------------------------------------------------------------------------------
-# Parser
-# ---------------------------------------------------------------------------------------------
-
-TEST_LINE = re.compile(r"^test (\S+) \.\.\. (ok|FAILED|ignored(?:, .*)?)\s*$")
-TEST_OPEN = re.compile(r"^test (\S+) \.\.\. $")
-RUNNING = re.compile(r"^\s+Running (?:unittests )?(.+?) \(([^)]+)\)\s*$")
-RESULT = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored;.*?finished in ([\d.]+)s")
+def parse_kv_lines(text: str) -> dict:
+    """'  Max Recall@10    : 0.9870' und '... : 12.3 ms' -> {name: zahl}."""
+    out = {}
+    for m in re.finditer(r"^\s*([A-Za-z][^:\n=]{1,40}?)\s*:\s*(-?\d+(?:\.\d+)?)\s*(ms|ns|us|s)?\s*$", text, re.M):
+        key = re.sub(r"[^A-Za-z0-9]+", "_", m.group(1).replace("@", " at ")).strip("_").lower()
+        out[key + (f"_{m.group(3)}" if m.group(3) else "")] = float(m.group(2))
+    return out
 
 
 def parse_tests(text: str):
@@ -294,56 +265,6 @@ def parse_tests(text: str):
     return tests, bins, open_
 
 
-def first_errors(text: str, n: int = 3) -> str:
-    errs = re.findall(r"^error(?:\[\w+\])?: .+$", text, re.M)
-    return " | ".join(errs[:n])
-
-
-def parse_kv_lines(text: str) -> dict:
-    """'  Max Recall@10    : 0.9870' und '... : 12.3 ms' -> {name: zahl}."""
-    out = {}
-    for m in re.finditer(r"^\s*([A-Za-z][^:\n=]{1,40}?)\s*:\s*(-?\d+(?:\.\d+)?)\s*(ms|ns|us|s)?\s*$", text, re.M):
-        key = re.sub(r"[^A-Za-z0-9]+", "_", m.group(1).replace("@", " at ")).strip("_").lower()
-        out[key + (f"_{m.group(3)}" if m.group(3) else "")] = float(m.group(2))
-    return out
-
-
-def criterion_collect(home: Path, target: str) -> list:
-    rows = []
-    for est in home.rglob("new/estimates.json"):
-        try:
-            d = json.loads(est.read_text())
-            name = "/".join(est.relative_to(home).parts[:-2])
-            row = dict(benchmark=name, target=target, mean_ns=d["mean"]["point_estimate"],
-                       median_ns=d["median"]["point_estimate"], std_ns=d["std_dev"]["point_estimate"],
-                       ci_low_ns=d["mean"]["confidence_interval"]["lower_bound"],
-                       ci_high_ns=d["mean"]["confidence_interval"]["upper_bound"], tp_elems=None, tp_bytes=None)
-            bm = est.parent / "benchmark.json"
-            if bm.exists():
-                tp = json.loads(bm.read_text()).get("throughput") or {}
-                row["tp_elems"], row["tp_bytes"] = tp.get("Elements"), tp.get("Bytes")
-            rows.append(row)
-        except (OSError, KeyError, ValueError):
-            continue
-    return rows
-
-
-# ---------------------------------------------------------------------------------------------
-# Setup-Schritte
-# ---------------------------------------------------------------------------------------------
-
-def add_cargo_to_path(ctx: Ctx) -> None:
-    cb = str(Path.home() / ".cargo" / "bin")
-    if cb not in ctx.env["PATH"].split(os.pathsep):
-        ctx.env["PATH"] = cb + os.pathsep + ctx.env["PATH"]
-        os.environ["PATH"] = ctx.env["PATH"]
-
-
-def toolchain_pin(root: Path) -> str:
-    m = re.search(r'channel\s*=\s*"([^"]+)"', read(root / "rust-toolchain.toml"))
-    return m.group(1) if m else "stable"
-
-
 def privileged(cmd: list) -> Optional[list]:
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         return cmd
@@ -352,32 +273,65 @@ def privileged(cmd: list) -> Optional[list]:
     return None
 
 
-def step_system_deps(ctx: Ctx, step: Step):
-    """C-Compiler (Crate `cc` ist im Lockfile), git, curl."""
-    missing = [t for t, alts in (("cc", ("cc", "gcc", "clang")), ("git", ("git",)), ("curl", ("curl",)),
-                                 ("make", ("make",))) if not any(shutil.which(a) for a in alts)]
-    if not missing:
-        return "PASS", "cc, git, curl, make vorhanden"
-    if ctx.args.no_system_install:
-        return "FAIL", f"fehlt: {missing} (--no-system-install gesetzt)"
-    pm = next(((n, c) for n, c in (
-        ("apt-get", ["apt-get", "install", "-y", "build-essential", "git", "curl", "pkg-config"]),
-        ("dnf", ["dnf", "install", "-y", "gcc", "gcc-c++", "make", "git", "curl", "pkgconf-pkg-config"]),
-        ("pacman", ["pacman", "-S", "--noconfirm", "base-devel", "git", "curl"]),
-        ("zypper", ["zypper", "-n", "install", "-t", "pattern", "devel_basis"])) if shutil.which(n)), None)
-    if sys.platform == "darwin":
-        return "FAIL", f"fehlt: {missing}. Bitte `xcode-select --install` ausfuehren."
-    if not pm:
-        return "FAIL", f"fehlt: {missing}; kein bekannter Paketmanager"
-    cmd = privileged(pm[1])
-    if cmd is None:
-        return "FAIL", f"fehlt: {missing}. Kein root/sudo ohne Passwort. Manuell: sudo {' '.join(pm[1])}"
+def put_data(outdir: Path, kind: str, step: str, payload) -> None:
+    d = outdir / "data"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{kind}__{re.sub(r'[^A-Za-z0-9_.-]', '_', step)}.json").write_text(json.dumps(payload))
+
+
+def read(p: Path) -> str:
+    try:
+        return p.read_text(errors="replace")
+    except OSError:
+        return ""
+
+
+def selected_crates(ctx: Ctx) -> list:
+    names = sorted(ctx.pkgs)
+    if ctx.args.only:
+        want = {short(w.strip()) for w in ctx.args.only.split(",") if w.strip()}
+        unknown = want - {short(n) for n in names}
+        if unknown:
+            raise SystemExit(f"--only: unbekannte Crates {sorted(unknown)}")
+        names = [n for n in names if short(n) in want]
+    return names
+
+
+def sh(cmd: str, cwd: Optional[Path] = None, timeout: int = 30) -> str:
+    try:
+        return subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, timeout=timeout).stdout.strip()
+    except (subprocess.SubprocessError, OSError):
+        return ""
+
+
+def short(n: str) -> str:
+    return n.removeprefix("contextra-") or n
+
+
+def step_fetch(ctx: Ctx, step: Step):
     with open(step.log, "w") as fh:
-        if pm[0] == "apt-get":
-            run_proc(privileged(["apt-get", "update"]) or cmd, ctx.root, os.environ.copy(), fh, 900)
-        r = run_proc(cmd, ctx.root, os.environ.copy(), fh, 1800)
-    ok = all(any(shutil.which(a) for a in alts) for alts in (("cc", "gcc", "clang"), ("git",), ("curl",)))
-    return ("PASS", f"installiert via {pm[0]}") if ok else ("FAIL", f"Installation ergebnislos (rc={r.rc}), Log pruefen")
+        r = run_proc(["cargo", "fetch", "--locked"], ctx.root, ctx.env, fh, 1800)
+    return ("PASS", "Abhaengigkeiten geladen") if r.rc == 0 else ("FAIL", f"cargo fetch rc={r.rc} (Netz? Lockfile?)")
+
+
+def step_metadata(ctx: Ctx, step: Step):
+    rc, out, err = capture(["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"], ctx.root, ctx.env, 600)
+    if rc != 0:
+        Path(step.log).write_text(err)
+        return "FAIL", "cargo metadata fehlgeschlagen: " + (err.strip().splitlines() or [""])[-1][:160]
+    meta = json.loads(out)
+    members = set(meta["workspace_members"])
+    ctx.target_dir = Path(meta["target_directory"])
+    ctx.env["CARGO_TARGET_DIR"] = str(ctx.target_dir)
+    for p in meta["packages"]:
+        if p["id"] in members:
+            ctx.pkgs[p["name"]] = dict(dir=Path(p["manifest_path"]).parent, features=set(p["features"]),
+                                       targets=[dict(name=t["name"], kind=t["kind"], req=t.get("required-features") or [],
+                                                     src=t["src_path"]) for t in p["targets"]])
+    sel = selected_crates(ctx)
+    if step.log:
+        Path(step.log).write_text("\n".join(f"{n}: {len(p['targets'])} Ziele" for n, p in sorted(ctx.pkgs.items())))
+    return "PASS", f"{len(ctx.pkgs)} Workspace-Crates, {len(sel)} ausgewaehlt, target={ctx.target_dir}"
 
 
 def step_rust(ctx: Ctx, step: Step):
@@ -410,73 +364,610 @@ def step_rust(ctx: Ctx, step: Step):
     return "PASS", f"{v.strip()} | Pin {pin}"
 
 
-def step_metadata(ctx: Ctx, step: Step):
-    rc, out, err = capture(["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"], ctx.root, ctx.env, 600)
-    if rc != 0:
-        Path(step.log).write_text(err)
-        return "FAIL", "cargo metadata fehlgeschlagen: " + (err.strip().splitlines() or [""])[-1][:160]
-    meta = json.loads(out)
-    members = set(meta["workspace_members"])
-    ctx.target_dir = Path(meta["target_directory"])
-    ctx.env["CARGO_TARGET_DIR"] = str(ctx.target_dir)
-    for p in meta["packages"]:
-        if p["id"] in members:
-            ctx.pkgs[p["name"]] = dict(dir=Path(p["manifest_path"]).parent, features=set(p["features"]),
-                                       targets=[dict(name=t["name"], kind=t["kind"], req=t.get("required-features") or [],
-                                                     src=t["src_path"]) for t in p["targets"]])
-    sel = selected_crates(ctx)
-    if step.log:
-        Path(step.log).write_text("\n".join(f"{n}: {len(p['targets'])} Ziele" for n, p in sorted(ctx.pkgs.items())))
-    return "PASS", f"{len(ctx.pkgs)} Workspace-Crates, {len(sel)} ausgewaehlt, target={ctx.target_dir}"
-
-
-def selected_crates(ctx: Ctx) -> list:
-    names = sorted(ctx.pkgs)
-    if ctx.args.only:
-        want = {short(w.strip()) for w in ctx.args.only.split(",") if w.strip()}
-        unknown = want - {short(n) for n in names}
-        if unknown:
-            raise SystemExit(f"--only: unbekannte Crates {sorted(unknown)}")
-        names = [n for n in names if short(n) in want]
-    return names
-
-
-def step_fetch(ctx: Ctx, step: Step):
+def step_system_deps(ctx: Ctx, step: Step):
+    """C-Compiler (Crate `cc` ist im Lockfile), git, curl."""
+    missing = [t for t, alts in (("cc", ("cc", "gcc", "clang")), ("git", ("git",)), ("curl", ("curl",)),
+                                 ("make", ("make",))) if not any(shutil.which(a) for a in alts)]
+    if not missing:
+        return "PASS", "cc, git, curl, make vorhanden"
+    if ctx.args.no_system_install:
+        return "FAIL", f"fehlt: {missing} (--no-system-install gesetzt)"
+    pm = next(((n, c) for n, c in (
+        ("apt-get", ["apt-get", "install", "-y", "build-essential", "git", "curl", "pkg-config"]),
+        ("dnf", ["dnf", "install", "-y", "gcc", "gcc-c++", "make", "git", "curl", "pkgconf-pkg-config"]),
+        ("pacman", ["pacman", "-S", "--noconfirm", "base-devel", "git", "curl"]),
+        ("zypper", ["zypper", "-n", "install", "-t", "pattern", "devel_basis"])) if shutil.which(n)), None)
+    if sys.platform == "darwin":
+        return "FAIL", f"fehlt: {missing}. Bitte `xcode-select --install` ausfuehren."
+    if not pm:
+        return "FAIL", f"fehlt: {missing}; kein bekannter Paketmanager"
+    cmd = privileged(pm[1])
+    if cmd is None:
+        return "FAIL", f"fehlt: {missing}. Kein root/sudo ohne Passwort. Manuell: sudo {' '.join(pm[1])}"
     with open(step.log, "w") as fh:
-        r = run_proc(["cargo", "fetch", "--locked"], ctx.root, ctx.env, fh, 1800)
-    return ("PASS", "Abhaengigkeiten geladen") if r.rc == 0 else ("FAIL", f"cargo fetch rc={r.rc} (Netz? Lockfile?)")
+        if pm[0] == "apt-get":
+            run_proc(privileged(["apt-get", "update"]) or cmd, ctx.root, os.environ.copy(), fh, 900)
+        r = run_proc(cmd, ctx.root, os.environ.copy(), fh, 1800)
+    ok = all(any(shutil.which(a) for a in alts) for alts in (("cc", "gcc", "clang"), ("git",), ("curl",)))
+    return ("PASS", f"installiert via {pm[0]}") if ok else ("FAIL", f"Installation ergebnislos (rc={r.rc}), Log pruefen")
 
 
-def step_hygiene(ctx: Ctx, step: Step):
-    warn, info = [], []
-    load1 = os.getloadavg()[0]
-    if load1 > 0.3 * ctx.ncpu:
-        warn.append(f"Systemlast {load1:.2f} bei {ctx.ncpu} CPUs: Messungen verrauscht")
+def table(header: list, rows: list, align: Optional[list] = None) -> list:
+    out = ["| " + " | ".join(header) + " |", "|" + "|".join(align or ["---"] * len(header)) + "|"]
+    return out + ["| " + " | ".join(cell(c) for c in r) + " |" for r in rows]
+
+
+def test_targets(pkg: dict, excluded: set) -> list:
+    sel = []
+    for t in pkg["targets"]:
+        k = t["kind"]
+        if t["name"] in excluded and "test" in k:
+            continue
+        if "lib" in k or "rlib" in k or "proc-macro" in k:
+            sel += ["--lib"]
+        elif "bin" in k:
+            sel += ["--bin", t["name"]]
+        elif "test" in k:
+            sel += ["--test", t["name"]]
+    return sel
+
+
+def write_csv(path: Path, header: list, rows: list) -> None:
+    with open(path, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(header)
+        w.writerows(rows)
+
+
+
+def wilson(k: float, n: int, z: float = 1.96) -> tuple:
+    """Wilson-Intervall (95 %) fuer einen Anteil k/n."""
+    if n <= 0:
+        return 0.0, 1.0
+    p = k / n
+    d = 1 + z * z / n
+    c = (p + z * z / (2 * n)) / d
+    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+    return max(0.0, c - h), min(1.0, c + h)
+
+
+def mad(xs: list) -> float:
+    if not xs:
+        return 0.0
+    m = statistics.median(xs)
+    return statistics.median([abs(x - m) for x in xs])
+
+
+def swap_used_mb() -> float:
+    v = {m.group(1): int(m.group(2)) for m in
+         re.finditer(r"^(SwapTotal|SwapFree):\s+(\d+)", read(Path("/proc/meminfo")), re.M)}
+    return max(0.0, (v.get("SwapTotal", 0) - v.get("SwapFree", 0)) / 1024)
+
+
+def mem_available_mb() -> float:
+    m = re.search(r"MemAvailable:\s+(\d+)", read(Path("/proc/meminfo")))
+    return int(m.group(1)) / 1024 if m else 0.0
+
+
+def mount_info(p: Path) -> dict:
+    q = shlex.quote(str(p))
+    fstype = sh(f"findmnt -no FSTYPE -T {q} 2>/dev/null") or sh(f"stat -f -c %T {q} 2>/dev/null")
+    return dict(fstype=fstype, source=sh(f"findmnt -no SOURCE -T {q} 2>/dev/null"),
+                options=sh(f"findmnt -no OPTIONS -T {q} 2>/dev/null"))
+
+
+def fsync_probe(d: Path, n: int = 200) -> dict:
+    """Misst die echte fsync-Latenz im Messverzeichnis (Plan C5). 'append' ahmt ein Journal nach (Dateigroesse waechst)."""
+    d.mkdir(parents=True, exist_ok=True)
+    out: dict = {}
+    for mode in ("overwrite", "append"):
+        p = d / f".fsync_probe_{mode}"
+        lat = []
+        fd = os.open(str(p), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            for i in range(n):
+                os.pwrite(fd, os.urandom(4096), 0 if mode == "overwrite" else i * 4096)
+                t = time.perf_counter_ns()
+                os.fsync(fd)
+                lat.append(time.perf_counter_ns() - t)
+        finally:
+            os.close(fd)
+            try:
+                p.unlink()
+            except OSError:
+                pass
+        lat.sort()
+        out[mode] = dict(min_us=lat[0] / 1e3, median_us=lat[len(lat) // 2] / 1e3,
+                         p99_us=lat[min(len(lat) - 1, int(len(lat) * 0.99))] / 1e3)
+    out.update(mount_info(d))
+    out["eatmydata"] = "eatmydata" in os.environ.get("LD_PRELOAD", "")
+    return out
+
+
+def fsync_is_effective(probe: dict, min_us: float) -> tuple:
+    why = []
+    if probe.get("fstype") in FAST_FS_TYPES:
+        why.append(f"Dateisystem {probe['fstype']}")
+    if probe.get("eatmydata"):
+        why.append("LD_PRELOAD eatmydata")
+    med = probe["append"]["median_us"]
+    if med < min_us:
+        why.append(f"fsync-Median {med:.1f} us < {min_us:g} us")
+    return (not why), "; ".join(why)
+
+
+def wait_quiet(ctx, max_min: float) -> tuple:
+    """Wartet, bis die 1-min-Last je CPU unter LOAD_PER_CPU_MAX liegt (Messungen nach Builds/Stress)."""
+    t_end = time.time() + max_min * 60
+    while True:
+        lpc = os.getloadavg()[0] / ctx.ncpu
+        if lpc < LOAD_PER_CPU_MAX:
+            return True, lpc
+        if time.time() >= t_end:
+            return False, lpc
+        time.sleep(10)
+
+
+HINTS = [
+    (r"Unrecognized option: '([^']+)'",
+     "HARNESS-DEFEKT: Criterion-Flag '{0}' an Ziel ohne Criterion (Cargo.toml: `harness = false` fehlt)"),
+    (r"(?:requires|require) the features?: ([^\n]+)", "FEATURE-DEFEKT: Ziel braucht Features {0}"),
+    (r"No space left on device", "Platte voll"),
+    (r"(?i)MemoryLockFailed|mlock\b|FailClosed", "mlock/RLIMIT_MEMLOCK moeglich (ulimit -l, Hard-Limit pruefen)"),
+    (r"(?i)memory allocation of \d+ bytes failed|out of memory|Cannot allocate memory", "Speichermangel"),
+]
+
+
+def oom_hint() -> str:
+    out = sh("dmesg -T 2>/dev/null | grep -i -E 'out of memory|oom-kill|killed process' | tail -2", timeout=15) or \
+        sh("journalctl -k --since '-120min' -g 'oom|killed process' --no-pager 2>/dev/null | tail -2", timeout=15)
+    return out.replace("\n", " | ")[:240]
+
+
+def diagnose(text: str, rc: Optional[int]) -> str:
+    tail = "\n".join(text.splitlines()[-500:])
+    hints = []
+    for pat, msg in HINTS:
+        m = re.search(pat, tail)
+        if m:
+            hints.append(msg.format(*m.groups()))
+    if rc == -9 and not any("Speicher" in h for h in hints):
+        oh = oom_hint()
+        hints.append("rc=-9 (SIGKILL): vermutlich OOM-Kill" + (f" [{oh}]" if oh else " (dmesg nicht lesbar)"))
+    return "; ".join(hints)
+
+
+# ---------------------------------------------------------------------------------------------
+# Prozesse: Prozessgruppe beenden bei Timeout, CPU und Spitzen-RSS per wait4, Speicher-Watchdog
+# ---------------------------------------------------------------------------------------------
+
+class Res:
+    def __init__(self):
+        self.rc: Optional[int] = None
+        self.timeout = False
+        self.mem_exceeded = False
+        self.wall = self.user = self.sys = self.rss_mb = 0.0
+
+
+def group_rss_mb(pgid: int) -> float:
+    """Summe des residenten Speichers aller Prozesse der Prozessgruppe (Linux /proc)."""
+    try:
+        names = os.listdir("/proc")
+        page = os.sysconf("SC_PAGE_SIZE")
+    except (OSError, ValueError):
+        return 0.0
+    total = 0
+    for n in names:
+        if not n.isdigit():
+            continue
+        try:
+            st = read(Path(f"/proc/{n}/stat"))
+            if not st or int(st.rsplit(")", 1)[1].split()[2]) != pgid:
+                continue
+            total += int(read(Path(f"/proc/{n}/statm")).split()[1])
+        except (ValueError, IndexError):
+            continue
+    return total * page / 1048576
+
+
+def kill_group(p: subprocess.Popen):
+    """SIGTERM, dann SIGKILL an die Gruppe; liefert rusage des Leiters (oder None)."""
+    ru = None
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(p.pid, sig)
+        except ProcessLookupError:
+            pass
+        t_end = time.monotonic() + 15
+        while time.monotonic() < t_end:
+            try:
+                pid, _status, ru = os.wait4(p.pid, os.WNOHANG)
+            except ChildProcessError:
+                return ru
+            if pid == p.pid:
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)  # uebrig gebliebene Kinder
+                except ProcessLookupError:
+                    pass
+                return ru
+            time.sleep(0.1)
+    return ru
+
+
+def _raise_memlock() -> None:
+    """Im Kindprozess: Soft-Limit RLIMIT_MEMLOCK auf das Hard-Limit anheben (mlock FailClosed in sys/Compliance)."""
+    if resource is not None:
+        try:
+            _soft, hard = resource.getrlimit(resource.RLIMIT_MEMLOCK)
+            resource.setrlimit(resource.RLIMIT_MEMLOCK, (hard, hard))
+        except (ValueError, OSError):
+            pass
+
+
+def run_proc(cmd: list, cwd: Path, env: dict, fh, timeout: int, mem_limit_mb: float = 0.0) -> Res:
+    r = Res()
+    t0 = time.monotonic()
+    try:
+        p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=fh, stderr=subprocess.STDOUT, start_new_session=True,
+                             preexec_fn=_raise_memlock if resource is not None else None)
+    except FileNotFoundError as e:
+        fh.write(f"Befehl nicht gefunden: {e}\n")
+        r.rc = 127
+        return r
+    peak = 0.0
+    next_watch = 0.0
+    try:
+        while True:
+            pid, status, ru = os.wait4(p.pid, os.WNOHANG)
+            if pid == p.pid:
+                r.rc = os.waitstatus_to_exitcode(status)
+                r.user, r.sys = ru.ru_utime, ru.ru_stime
+                r.rss_mb = max(peak, ru.ru_maxrss / (1048576 if sys.platform == "darwin" else 1024))
+                break
+            now = time.monotonic()
+            if now - t0 > timeout:
+                ru = kill_group(p)
+                r.timeout = True
+                if ru:
+                    r.user, r.sys = ru.ru_utime, ru.ru_stime
+                r.rss_mb = max(peak, ru.ru_maxrss / (1048576 if sys.platform == "darwin" else 1024) if ru else 0.0)
+                break
+            if now >= next_watch:
+                next_watch = now + 1.0
+                cur = group_rss_mb(p.pid)
+                peak = max(peak, cur)
+                if mem_limit_mb and cur > mem_limit_mb:
+                    ru = kill_group(p)
+                    r.mem_exceeded = True
+                    if ru:
+                        r.user, r.sys = ru.ru_utime, ru.ru_stime
+                    r.rss_mb = max(peak, cur)
+                    break
+            time.sleep(0.1)
+    except KeyboardInterrupt:
+        kill_group(p)
+        raise
+    r.wall = time.monotonic() - t0
+    return r
+
+
+
+# ---------------------------------------------------------------------------------------------
+# Kontext und Schritte
+# ---------------------------------------------------------------------------------------------
+
+class Ctx:
+    def __init__(self, root: Path, outdir: Path, args):
+        self.root, self.outdir, self.args = root, outdir, args
+        self.prof = PROFILES[args.profil]
+        self.smoke = args.profil == "smoke"
+        self.ncpu = os.cpu_count() or 1
+        self.pkgs: dict = {}      # name -> {dir, features, targets}
+        self.target_dir = Path(args.target_dir).resolve() if args.target_dir else root / "target"
+        self.cargo_ok: Optional[bool] = None
+        self.tuned: list = []
+        self.start_ts = time.time()
+        self.deadline = self.start_ts + args.max_minuten * 60 if args.max_minuten else None
+        mem = re.search(r"MemTotal:\s+(\d+)", read(Path("/proc/meminfo")))
+        self.mem_total_mb = int(mem.group(1)) / 1024 if mem else 0.0
+        self.mem_limit_mb = args.mem_limit_gib * 1024 if args.mem_limit_gib else 0.8 * self.mem_total_mb
+        base = Path(args.data_dir).resolve() / f"contextra-bench-{os.getpid()}" if args.data_dir else outdir / "tmp"
+        self.data_dir = base
+        self.gate_blocked = False       # Messumgebung verletzt: bench/harness werden uebersprungen
+        self.env_invalid: list = []     # Verstoesse, die bei --allow-dirty-env zu UNGUELTIG fuehren
+        self.durability_valid = True    # fsync im Messverzeichnis wirksam?
+        self.fsync: dict = {}
+        self.meta: dict = {}
+        self.manifest_orig: dict = {}
+        self.host = ""
+        self.nightly = self._nightly()
+        self.env = os.environ.copy()
+        self.env.update({"CARGO_TERM_COLOR": "never", "RUST_BACKTRACE": "1", "CARGO_TARGET_DIR": str(self.target_dir)})
+        # Debug-Info aus: spart Platz und Linkzeit; Messwerte bleiben gleich
+        for prof in ("RELEASE", "BENCH", "TEST", "DEV"):
+            self.env.setdefault(f"CARGO_PROFILE_{prof}_DEBUG", "false")
+        rf = self.env.get("RUSTFLAGS", "")
+        if args.native:
+            rf = (rf + " -C target-cpu=native").strip()
+        if rf:
+            self.env["RUSTFLAGS"] = rf
+        if args.no_overflow_checks:
+            self.env["CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS"] = "false"
+            self.env["CARGO_PROFILE_BENCH_OVERFLOW_CHECKS"] = "false"
+        for kv in args.env or []:
+            k, _, v = kv.partition("=")
+            if not _:
+                raise SystemExit(f"--env erwartet KEY=VALUE: {kv!r}")
+            self.env[k] = v
+        if args.jobs:
+            self.env["CARGO_BUILD_JOBS"] = str(args.jobs)
+
+    def _nightly(self) -> str:
+        v = read(self.root / "tools" / "nightly-version").strip()
+        return v or "nightly"
+
+    def host_triple(self) -> str:
+        if not self.host:
+            m = re.search(r"^host:\s*(\S+)", sh("rustc -vV", self.root), re.M)
+            self.host = m.group(1) if m else "x86_64-unknown-linux-gnu"
+        return self.host
+
+
+class Step:
+    def __init__(self, group: str, name: str, cmd: Optional[list] = None, *, py: Optional[Callable] = None,
+                 timeout: int = 3600, env: Optional[dict] = None, cwd: Optional[Path] = None, repeat: int = 1,
+                 post: Optional[Callable] = None, dep: str = "", cargo: bool = True, info: bool = False,
+                 crit_base: Optional[Path] = None, note: str = "", crate: str = "", mem_mb: Optional[float] = None,
+                 adaptive: bool = False, criterion: bool = False):
+        self.group, self.name, self.cmd, self.py = group, name, cmd or [], py
+        self.timeout, self.env, self.cwd, self.repeat = timeout, env or {}, cwd, max(1, repeat)
+        self.post, self.dep, self.cargo, self.info = post, dep, cargo, info
+        self.crit_base, self.note, self.crate, self.mem_mb = crit_base, note, crate, mem_mb
+        self.adaptive, self.criterion = adaptive, criterion
+        self.status, self.rc, self.seconds, self.detail, self.log = "PENDING", None, 0.0, "", ""
+        self.cpu_user = self.cpu_sys = self.rss_mb = 0.0
+        self.metrics: dict = {}
+        self.acc: list = []
+        self.recall_rows: list = []
+        self.force_fail = False
+        self.force_invalid = False
+        self.validity = ""
+        self.reason = ""
+        self.t0 = 0.0
+
+
+# ---------------------------------------------------------------------------------------------
+# Parser
+# ---------------------------------------------------------------------------------------------
+
+TEST_LINE = re.compile(r"^test (\S+) \.\.\. (ok|FAILED|ignored(?:, .*)?)\s*$")
+TEST_OPEN = re.compile(r"^test (\S+) \.\.\. $")
+RUNNING = re.compile(r"^\s+Running (?:unittests )?(.+?) \(([^)]+)\)\s*$")
+RESULT = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored;.*?finished in ([\d.]+)s")
+FAIL_HDR = re.compile(r"^---- (\S+) stdout ----$")
+
+
+def parse_failures(text: str) -> dict:
+    """Test -> erste Zeilen der Panikmeldung ('---- name stdout ----'-Bloecke)."""
+    out: dict = {}
+    cur, buf = None, []
+    for line in text.splitlines():
+        m = FAIL_HDR.match(line)
+        if m:
+            if cur:
+                out[cur] = " / ".join(buf[:3])
+            cur, buf = m.group(1), []
+        elif cur is not None:
+            if line.startswith("failures:") or line.startswith("test result:"):
+                out[cur] = " / ".join(buf[:3])
+                cur = None
+            elif line.strip():
+                buf.append(line.strip()[:200])
+    if cur:
+        out[cur] = " / ".join(buf[:3])
+    return out
+
+
+def required_features(pkg: dict, kinds=("test", "bin", "lib")) -> set:
+    """required-features aller Test-/Bin-Ziele (Plan C2)."""
+    return {f for t in pkg["targets"] if set(kinds) & set(t["kind"]) for f in (t.get("req") or [])}
+
+
+# ---------------------------------------------------------------------------------------------
+# Quelltext-Inventar (nur Lesen)
+# ---------------------------------------------------------------------------------------------
+
+def src_files(pkgdir: Path) -> list:
+    d = pkgdir / "src"
+    return sorted(d.rglob("*.rs")) if d.is_dir() else []
+
+
+def unsafe_count(pkgdir: Path) -> int:
+    n = 0
+    for f in src_files(pkgdir):
+        for line in read(f).splitlines():
+            s = line.strip()
+            if s.startswith("//"):
+                continue
+            n += len(re.findall(r"\bunsafe\b", s))
+    return n
+
+
+def uses_fs(pkgdir: Path) -> bool:
+    pat = re.compile(r"std::fs|tempfile|OpenOptions|File::(?:open|create)|temp_dir\(")
+    return any(pat.search(read(f)) for f in src_files(pkgdir))
+
+
+def panic_surface(pkgdir: Path) -> dict:
+    """Grober Bestand (ohne #[cfg(test)]-Rest der Datei) an unwrap/expect/panic!/unreachable!/todo!."""
+    pats = dict(unwrap=r"\.unwrap\(\)", expect=r"\.expect\(", panic=r"\bpanic!\(", unreachable=r"\bunreachable!\(",
+                todo=r"\b(?:todo|unimplemented)!\(")
+    out = {k: 0 for k in pats}
+    for f in src_files(pkgdir):
+        txt = read(f)
+        cut = txt.find("#[cfg(test)]")
+        if cut >= 0:
+            txt = txt[:cut]
+        for k, p in pats.items():
+            out[k] += len(re.findall(p, txt))
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# Cargo.toml: [[bench]] harness = false (Plan C1)
+# ---------------------------------------------------------------------------------------------
+
+def parse_bench_entries(text: str) -> dict:
+    ents = {}
+    for m in re.finditer(r"^\[\[bench\]\]\s*\n(.*?)(?=^\[|\Z)", text, re.M | re.S):
+        nm = re.search(r'^\s*name\s*=\s*"([^"]+)"', m.group(1), re.M)
+        if nm:
+            ents[nm.group(1)] = m.group(1)
+    return ents
+
+
+def classify_bench(pkgdir: Path, t: dict) -> tuple:
+    """-> (art, braucht_manifest_patch). art: criterion | custom (eigenes main) | libtest."""
+    src = read(Path(t["src"]))
+    ents = parse_bench_entries(read(pkgdir / "Cargo.toml"))
+    harness_off = t["name"] in ents and re.search(r"^\s*harness\s*=\s*false", ents[t["name"]], re.M) is not None
+    if "criterion_main!" in src or "criterion_group!" in src or "configure_from_args" in src:
+        return "criterion", not harness_off
+    return ("custom", False) if harness_off else ("libtest", False)
+
+
+def patch_manifest_text(text: str, names: list) -> str:
+    ents = parse_bench_entries(text)
+    for name in names:
+        if name in ents:
+            text = re.sub(rf'(^\[\[bench\]\]\s*\n(?:(?!^\[).*\n)*?\s*name\s*=\s*"{re.escape(name)}"[^\n]*\n)',
+                          r"\1harness = false\n", text, count=1, flags=re.M)
+        else:
+            text = text.rstrip("\n") + f'\n\n[[bench]]\nname = "{name}"\nharness = false\n'
+    return text
+
+
+def apply_manifest_patches(ctx: Ctx, needed: dict) -> None:
+    for crate, names in needed.items():
+        mp = ctx.pkgs[crate]["dir"] / "Cargo.toml"
+        orig = read(mp)
+        if mp not in ctx.manifest_orig:
+            ctx.manifest_orig[mp] = orig
+        new = patch_manifest_text(orig, names)
+        if new != orig:
+            mp.write_text(new)
+
+
+def restore_manifests(ctx: Ctx) -> None:
+    for mp, orig in ctx.manifest_orig.items():
+        try:
+            mp.write_text(orig)
+        except OSError:
+            pass
+    ctx.manifest_orig = {}
+
+
+def manifest_patch_text(ctx: Ctx, orig: dict) -> str:
+    out = []
+    for mp, o in orig.items():
+        out += list(difflib.unified_diff(o.splitlines(True), read(mp).splitlines(True),
+                                         f"a/{mp.relative_to(ctx.root)}", f"b/{mp.relative_to(ctx.root)}"))
+    return "".join(out)
+
+
+def load_budgets(ctx: Ctx) -> dict:
+    """BUDGETS + optional benchmarks/budget.toml (Python 3.11+) oder --budget-file (JSON)."""
+    b = {k: dict(v) for k, v in BUDGETS.items()}
+    b["_default"] = dict(timeout_min=BUDGET_DEFAULT_MIN)
+    extra = {}
+    bf = Path(ctx.args.budget_file) if ctx.args.budget_file else ctx.root / "benchmarks" / "budget.toml"
+    if bf.exists():
+        try:
+            extra = tomllib.loads(read(bf)) if (bf.suffix == ".toml" and tomllib) else json.loads(read(bf))
+        except (ValueError, AttributeError):
+            extra = {}
+    for k, v in extra.items():
+        if isinstance(v, dict):
+            key = "_default" if k == "default" else k
+            b.setdefault(key, {}).update(v)
+    return b
+
+
+
+# ---------------------------------------------------------------------------------------------
+# Messumgebungs-Gate (Plan C5)
+# ---------------------------------------------------------------------------------------------
+
+def step_messumgebung(ctx: Ctx, step: Step):
+    a = ctx.args
+    block, flag, info = [], [], []
+    ctx.data_dir.mkdir(parents=True, exist_ok=True)
+    ctx.env["TMPDIR"] = str(ctx.data_dir)          # TempDir::new() der Benches/Tests landet auf dem Messmedium
+    ctx.env["BENCH_DATA_DIR"] = str(ctx.data_dir)
+    flag_tune = tune_system(ctx) if a.tune else []
+    quiet, lpc = wait_quiet(ctx, 0 if ctx.smoke else a.quiet_wait_min)
+    if not quiet:
+        block.append(f"Last {lpc:.2f} je CPU (Grenze {LOAD_PER_CPU_MAX})")
     gov = sh("cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null")
     if gov and gov != "performance":
-        warn.append(f"CPU-Governor `{gov}` (mit --tune wird auf `performance` gestellt)")
+        block.append(f"CPU-Governor `{gov}` (--tune oder cpupower frequency-set -g performance)")
     if sh("cat /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null") == "0":
         info.append("Turbo aktiv (Taktschwankungen moeglich)")
-    sw = re.findall(r"(\d+)", sh("grep -E 'SwapTotal|SwapFree' /proc/meminfo 2>/dev/null"))
-    if len(sw) == 2 and int(sw[0]) - int(sw[1]) > 100 * 1024:
-        warn.append(f"Swap in Benutzung ({(int(sw[0]) - int(sw[1])) // 1024} MiB)")
-    mem = re.search(r"MemTotal:\s+(\d+)", read(Path("/proc/meminfo")))
-    if mem and int(mem.group(1)) < 6 * 1024 * 1024:
-        warn.append("unter 6 GiB RAM: lto=fat-Builds und scale-Laeufe koennen scheitern (OOM); --jobs 1 empfohlen")
+    sw = swap_used_mb()
+    if sw > 1:
+        block.append(f"Swap in Benutzung ({sw:.0f} MiB; --tune versucht swapoff, sonst `sudo swapoff -a`)")
+    if ctx.mem_total_mb and ctx.mem_total_mb < 6 * 1024:
+        flag.append("unter 6 GiB RAM: lto=fat-Builds und scale-Laeufe koennen scheitern (OOM); --jobs 1 empfohlen")
     free = shutil.disk_usage(ctx.root).free / 2**30
     if free < 25:
-        warn.append(f"nur {free:.1f} GiB frei: Release-Builds aller Benches brauchen leicht 15-25 GiB")
+        flag.append(f"nur {free:.1f} GiB frei: Release-Builds aller Benches brauchen leicht 15-25 GiB")
     if ctx.ncpu == 1:
-        warn.append("nur 1 CPU: Parallelitaets-Benches sind nicht aussagekraeftig")
-    if ctx.args.tune:
-        warn.extend(tune_system(ctx))
-    put_data(ctx.outdir, "hygiene", "messhygiene", {"warnungen": warn, "info": info})
-    Path(step.log).write_text("\n".join(info + warn) + "\n")
-    return "INFO", "; ".join(warn) or "keine Warnungen"
+        flag.append("nur 1 CPU: Parallelitaets-Benches sind nicht aussagekraeftig")
+    ml = None
+    if resource is not None:
+        soft, hard = resource.getrlimit(resource.RLIMIT_MEMLOCK)
+        ml = (soft, hard)
+        lim = resource.RLIM_INFINITY
+        if hard != lim and hard < 256 * 2**20:
+            flag.append(f"RLIMIT_MEMLOCK hard={hard // 1024} KiB: mlock(FailClosed) in sys_bench/Compliance-Profil "
+                        "scheitert wahrscheinlich (limits.conf / `ulimit -Hl unlimited`)")
+        elif soft != lim and soft < 256 * 2**20:
+            info.append(f"RLIMIT_MEMLOCK soft={soft // 1024} KiB wird fuer Kindprozesse auf hard angehoben")
+    try:
+        probe = fsync_probe(ctx.data_dir)
+        ok, why = fsync_is_effective(probe, a.fsync_min_us)
+    except OSError as e:
+        probe, ok, why = {"error": str(e)}, False, f"fsync-Probe fehlgeschlagen: {e}"
+    ctx.fsync, ctx.durability_valid = probe, ok
+    if not ok:
+        flag.append(f"Messmedium {ctx.data_dir}: fsync wirkungslos ({why}) -> Durability-Benches "
+                    f"({', '.join(sorted(DURABILITY_CRATES))}) sind UNGUELTIG; --data-dir auf Blockgeraet legen")
+        ctx.env["CONTEXTRA_BENCH_ALLOW_FAST_FS"] = "1"  # Rust-Seite require_real_fsync() soll nicht abbrechen
+    if ctx.meta.get("dirty"):
+        flag.append("Arbeitsbaum dirty: Lauf nicht exakt reproduzierbar (worktree.patch liegt bei)")
+    if not ctx.meta.get("lock_sha256"):
+        flag.append("Cargo.lock-Hash leer: Lauf nicht reproduzierbar")
+    ctx.env_invalid = [] if ctx.smoke else list(block)
+    if block and not ctx.smoke and not a.allow_dirty_env:
+        ctx.gate_blocked = True
+    put_data(ctx.outdir, "hygiene", "messumgebung",
+             {"warnungen": block + flag + flag_tune, "info": info, "blockierend": block, "fsync": probe,
+              "durability_valid": ok, "memlock": list(ml) if ml else None, "load_je_cpu": lpc, "swap_mb": sw,
+              "gate_blockiert": ctx.gate_blocked})
+    Path(step.log).write_text("\n".join(["BLOCKIEREND:"] + block + ["WARNUNGEN:"] + flag + flag_tune + ["INFO:"] + info +
+                                        ["FSYNC: " + json.dumps(probe)]) + "\n")
+    write_env(ctx)
+    if ctx.gate_blocked:
+        return "FAIL", ("Messumgebung ungueltig, bench/harness werden uebersprungen: " + "; ".join(block) +
+                        " | Abhilfe: --tune (root/sudo), Host beruhigen, oder --allow-dirty-env (Ergebnisse UNGUELTIG)")
+    msg = "; ".join(block + flag + flag_tune) or "keine Warnungen"
+    if block and a.allow_dirty_env and not ctx.smoke:
+        msg = "UNGUELTIG-Modus (--allow-dirty-env): " + msg
+    return "INFO", msg
 
 
 def tune_system(ctx: Ctx) -> list:
-    """Optional: Governor und Turbo setzen, beim Ende zuruecksetzen. Braucht root/sudo ohne Passwort."""
+    """Optional: Governor, Turbo, Swap; beim Ende zuruecksetzen. Braucht root/sudo ohne Passwort."""
     msgs = []
     gov_files = sorted(Path("/sys/devices/system/cpu").glob("cpu[0-9]*/cpufreq/scaling_governor"))
     for f in gov_files:
@@ -489,22 +980,82 @@ def tune_system(ctx: Ctx) -> list:
         cmd = privileged(["sh", "-c", f"echo 1 > {nt}"])
         if cmd and subprocess.run(cmd, capture_output=True).returncode == 0:
             ctx.tuned.append(("sh", f"echo 0 > {nt}"))
-    if not ctx.tuned and gov_files:
+    sw = swap_used_mb()
+    if sw > 1:
+        avail = mem_available_mb()
+        if avail > sw * 1.3 + 1024:
+            cmd = privileged(["swapoff", "-a"])
+            if cmd and subprocess.run(cmd, capture_output=True).returncode == 0:
+                ctx.tuned.append(("sh", "swapon -a"))
+            else:
+                msgs.append("swapoff fehlgeschlagen (kein root/sudo ohne Passwort)")
+        else:
+            msgs.append(f"Swap {sw:.0f} MiB belegt, MemAvailable {avail:.0f} MiB reicht fuer swapoff nicht")
+    if not ctx.tuned and gov_files and not msgs:
         msgs.append("--tune ohne Wirkung (kein root/sudo ohne Passwort oder schon performance)")
     return msgs
 
 
 def untune(ctx: Ctx) -> None:
-    for _, c in ctx.tuned:
+    for _, c in reversed(ctx.tuned):
         cmd = privileged(["sh", "-c", c])
         if cmd:
             subprocess.run(cmd, capture_output=True)
     ctx.tuned = []
 
 
+def collect_meta(ctx: Ctx, start: dt.datetime) -> dict:
+    r = ctx.root
+    mem = re.search(r"MemTotal:\s+(\d+)", read(Path("/proc/meminfo")))
+    lock = r / "Cargo.lock"
+    lock_hash = hashlib.sha256(lock.read_bytes()).hexdigest() if lock.exists() else ""
+    return dict(commit=sh("git rev-parse --short HEAD", r) or "unknown", commit_date=sh("git log -1 --format=%ci", r),
+                branch=sh("git rev-parse --abbrev-ref HEAD", r),
+                dirty=bool(sh("git status --porcelain -- . ':(exclude)evidence'", r)),
+                host=f"{platform.platform()} | {ctx.ncpu} CPUs | {int(mem.group(1)) // 1024 // 1024 if mem else '?'} GiB RAM",
+                cpu=sh("lscpu 2>/dev/null | grep 'Model name' | head -1 | cut -d: -f2").strip() or platform.processor(),
+                rustc=sh("rustc -V", r), start=start.isoformat(timespec="seconds"), duration_min=0.0,
+                argv=" ".join(sys.argv), lock_sha256=lock_hash)
+
+
+def write_env(ctx: Ctx) -> None:
+    m, O = ctx.meta, ctx.outdir
+    gov = sh("cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null") or "n/a"
+    ml = resource.getrlimit(resource.RLIMIT_MEMLOCK) if resource is not None else None
+    L = [f"commit: {m.get('commit')} ({m.get('commit_date')}) branch {m.get('branch')}",
+         f"dirty: {m.get('dirty')}", f"Cargo.lock sha256: {m.get('lock_sha256') or 'FEHLT'}",
+         f"host: {m.get('host')}", f"cpu: {m.get('cpu')}", f"rustc: {m.get('rustc')}",
+         f"nightly (deep): {ctx.nightly}", f"governor: {gov}", f"swap_in_benutzung_mib: {swap_used_mb():.0f}",
+         f"last1_je_cpu: {os.getloadavg()[0] / ctx.ncpu:.2f}", f"memlock(soft,hard): {ml}",
+         f"messverzeichnis: {ctx.data_dir}", f"fsync_probe: {json.dumps(ctx.fsync)}",
+         f"durability_valid: {ctx.durability_valid}", f"env_verstoesse: {ctx.env_invalid}",
+         f"native: {ctx.args.native}", f"argv: {m.get('argv')}"]
+    (O / "env.txt").write_text("\n".join(L) + "\n")
+
+
+def save_worktree(ctx: Ctx) -> None:
+    """Bei dirty-Baum: git diff als worktree.patch (Plan C6)."""
+    if not ctx.meta.get("dirty"):
+        return
+    diff = sh("git diff HEAD -- . ':(exclude)evidence'", ctx.root, timeout=120)
+    untracked = sh("git ls-files --others --exclude-standard -- . ':(exclude)evidence'", ctx.root)
+    (ctx.outdir / "worktree.patch").write_text(diff + ("\n# untracked:\n" + untracked if untracked else "") + "\n")
+
+
 # ---------------------------------------------------------------------------------------------
 # Post-Hooks
 # ---------------------------------------------------------------------------------------------
+
+def noisy_fraction(acc: list) -> float:
+    by = defaultdict(list)
+    for r in acc:
+        by[r["benchmark"]].append(r["median_ns"])
+    cvs = []
+    for v in by.values():
+        if len(v) > 1 and statistics.mean(v) > 0:
+            cvs.append(statistics.stdev(v) / statistics.mean(v) * 100)
+    return sum(1 for c in cvs if c > NOISY_CV) / len(cvs) if cvs else 0.0
+
 
 def post_bench(step: Step, text: str, ctx: Ctx, run: int) -> None:
     home = step.crit_base / f"run{run + 1}"
@@ -512,6 +1063,21 @@ def post_bench(step: Step, text: str, ctx: Ctx, run: int) -> None:
         r["run"], r["step"] = run + 1, step.name
         step.acc.append(r)
     put_data(ctx.outdir, "bench", step.name, step.acc)
+    # Recall-Export (Plan D5): recall*.json im CRITERION_HOME oder (Rust-Seite ohne CRITERION_HOME) im Standardpfad
+    for base in (home, ctx.target_dir / "criterion"):
+        if not base.is_dir():
+            continue
+        for f in base.rglob("recall*.json"):
+            if base != home and f.stat().st_mtime < step.t0 - 2:
+                continue
+            try:
+                d = json.loads(read(f))
+                step.recall_rows.append(dict(datei=str(f.relative_to(base)), lauf=run + 1,
+                                             **(d if isinstance(d, dict) else {"wert": d})))
+            except ValueError:
+                continue
+    if step.recall_rows:
+        put_data(ctx.outdir, "recall", step.name, step.recall_rows)
 
 
 def post_build_size(step: Step, text: str, ctx: Ctx, run: int) -> None:
@@ -527,22 +1093,87 @@ def post_ann(step: Step, text: str, ctx: Ctx, run: int) -> None:
     step.detail = " ".join(keep)
 
 
+TS_KEYS = re.compile(r"(timestamp|generated|created|date|time)", re.I)
+
+
+def walk_json(obj, path=""):
+    if isinstance(obj, dict):
+        yield path, obj
+        for k, v in obj.items():
+            yield from walk_json(v, f"{path}.{k}" if path else str(k))
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj[:64]):
+            yield from walk_json(v, f"{path}[{i}]")
+
+
+def validate_retrieval(step: Step, ctx: Ctx, docs: list) -> list:
+    """Erkennt statisches Fixture, zu kleine Stichprobe, nie ausgefuehrtes Szenario; Wilson-Intervalle (Plan D7)."""
+    probs, rows, skipped = [], [], []
+    today = dt.datetime.now(dt.timezone.utc).date()
+    for f, doc in docs:
+        try:
+            if f.stat().st_mtime < step.t0 - 2:
+                probs.append(f"{f.name}: Datei aelter als der Lauf (statisches Fixture)")
+        except OSError:
+            pass
+        for path, d in walk_json(doc):
+            for k, v in d.items():
+                if isinstance(v, str) and TS_KEYS.search(k):
+                    m = re.match(r"(\d{4})-(\d{2})-(\d{2})", v)
+                    if m:
+                        day = dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+                        if abs((today - day).days) > 1:
+                            probs.append(f"{f.name}: Zeitstempel {v[:19]} liegt nicht im Lauf (Fixture?)")
+            n = d.get("total_queries")
+            if isinstance(n, (int, float)) and not isinstance(n, bool):
+                n = int(n)
+                if n == 0:
+                    skipped.append(path or f.name)
+                    rows.append(dict(datei=f.name, pfad=path, n=0, notiz="SZENARIO NIE AUSGEFUEHRT (kein Messwert, nicht 0 %)"))
+                    continue
+                if n < ctx.args.min_queries:
+                    probs.append(f"{f.name}:{path or '.'} n={n} < {ctx.args.min_queries} Abfragen")
+                for k, v in d.items():
+                    if re.search(r"recall|ndcg|mrr|precision|hit", k, re.I) and isinstance(v, (int, float)) \
+                            and not isinstance(v, bool):
+                        p = v / 100 if v > 1 else v
+                        lo, hi = wilson(round(p * n), n)
+                        rows.append(dict(datei=f.name, pfad=path, n=n, metrik=k, wert=round(p, 4),
+                                         ci_low=round(lo, 4), ci_high=round(hi, 4)))
+    for sp in skipped:
+        for k in list(step.metrics):
+            if sp and (k == sp or k.startswith(sp + ".") or k.startswith(sp + "[")):
+                del step.metrics[k]
+    if not any("n" in r and r.get("n") for r in rows) and not skipped:
+        probs.append("kein total_queries-Feld: Stichprobengroesse nicht pruefbar")
+    put_data(ctx.outdir, "retrieval", step.name, rows)
+    return sorted(set(probs))
+
+
 def post_synthetic(step: Step, text: str, ctx: Ctx, run: int) -> None:
     src = step.cwd / "benchmarks" / "results"
     dest = ctx.outdir / "harness" / "synthetic"
-    n = 0
+    n, docs = 0, []
     if src.is_dir():
         dest.mkdir(parents=True, exist_ok=True)
-        for f in src.rglob("*"):
+        for f in sorted(src.rglob("*")):
             if f.is_file():
                 shutil.copy2(f, dest / f.name)
                 n += 1
                 if f.suffix == ".json":
                     try:
-                        step.metrics.update(flatten(json.loads(f.read_text())))
+                        doc = json.loads(f.read_text())
+                        step.metrics.update(flatten(doc))
+                        docs.append((f, doc))
                     except (OSError, ValueError):
                         pass
+    probs = validate_retrieval(step, ctx, docs)
     step.detail = f"{n} Ergebnisdateien, {len(step.metrics)} Kennzahlen"
+    if probs:
+        hard = [p for p in probs if "kein total_queries" not in p]
+        if hard:
+            step.validity = "; ".join(hard)
+        step.detail += " | " + "; ".join(probs)[:300]
 
 
 def post_scale(step: Step, text: str, ctx: Ctx, run: int) -> None:
@@ -579,40 +1210,29 @@ def post_fuzz(step: Step, text: str, ctx: Ctx, run: int) -> None:
 
 
 # ---------------------------------------------------------------------------------------------
-# Stress: Tests im Release-Modus mit Flake- und Hang-Erkennung
+# Stress: Tests im Release-Modus mit Flake-, Hang- und Crash-Erkennung
 # ---------------------------------------------------------------------------------------------
-
-def test_targets(pkg: dict, excluded: set) -> list:
-    sel = []
-    for t in pkg["targets"]:
-        k = t["kind"]
-        if t["name"] in excluded and "test" in k:
-            continue
-        if "lib" in k or "rlib" in k or "proc-macro" in k:
-            sel += ["--lib"]
-        elif "bin" in k:
-            sel += ["--bin", t["name"]]
-        elif "test" in k:
-            sel += ["--test", t["name"]]
-    return sel
-
 
 def make_stress(crate: str) -> Callable:
     def fn(ctx: Ctx, step: Step):
         pkg = ctx.pkgs[crate]
-        feats = [f for f in STRESS_FEATURES if f in pkg["features"]]
+        req = required_features(pkg)
+        unresolved = sorted(f for f in req if "/" not in f and not f.startswith("dep:") and f not in pkg["features"])
+        feats = sorted(set(f for f in STRESS_FEATURES if f in pkg["features"]) | req)
         base = ["cargo", "test", "--release", "-p", crate, "--locked", "--no-fail-fast"]
         if feats:
             base += ["--features", ",".join(feats)]
         excluded: set = set()
         acc = defaultdict(list)
+        fail_msgs: dict = {}
         hangs, timeouts, bins_all, rc_bad = [], 0, [], 0
+        executed, run_clean = [], {}
         with open(step.log, "w") as fh:
             # 1) Kompilierung mit Isolierung kaputter Test-Ziele
             for _ in range(8):
                 sel = test_targets(pkg, excluded)
                 if not sel:
-                    return "SKIPPED", "keine Testziele (oder alle nicht kompilierbar)"
+                    return "SKIPPED", "LUECKE: keine Testziele (oder alle nicht kompilierbar)"
                 fh.write(f"\n$ {' '.join(base + ['--no-run'] + sel)}\n")
                 fh.flush()
                 pos = fh.tell()
@@ -626,12 +1246,16 @@ def make_stress(crate: str) -> Callable:
                 chunk = read(Path(step.log))[pos:]
                 bad = set(re.findall(r'could not compile `[^`]+` \(test "([^"]+)"\)', chunk))
                 if r.timeout or not (bad - excluded):
-                    return "FAIL", "Build der Tests fehlgeschlagen: " + (first_errors(chunk) or "Timeout/unbekannt")
+                    return "FAIL", "Build der Tests fehlgeschlagen: " + (first_errors(chunk) or "Timeout/unbekannt") + \
+                        (f" | {diagnose(chunk, r.rc)}" if diagnose(chunk, r.rc) else "")
                 excluded |= bad
             runs = ctx.prof["stress_runs"]
+            if crate.removeprefix("contextra-") in CORE_STRESS and not ctx.smoke:
+                runs = max(runs, ctx.args.core_stress_runs)
+            if ctx.args.stress_runs:
+                runs = ctx.args.stress_runs
             modes = [("par", []), ("t1", ["--test-threads=1"]), ("t2n", [f"--test-threads={2 * ctx.ncpu}"])]
-            variants = [modes[i % 3] for i in range(runs)]
-            variants = [(f"{m}#{i + 1}", a) for i, (m, a) in enumerate(variants)]
+            variants = [(f"{modes[i % 3][0]}#{i + 1}", modes[i % 3][1]) for i in range(runs)]
             if ctx.prof["ignored"]:
                 variants.append(("ign", ["--include-ignored", "--test-threads=1"]))
             labels_main = [v[0] for v in variants if v[0] != "ign"]
@@ -640,7 +1264,7 @@ def make_stress(crate: str) -> Callable:
                 fh.write(f"\n##### {label}: {' '.join(cmd)}\n")
                 fh.flush()
                 pos = fh.tell()
-                r = run_proc(cmd, ctx.root, ctx.env, fh, int(TEST_TIMEOUT * ctx.args.timeout_faktor))
+                r = run_proc(cmd, ctx.root, ctx.env, fh, int(TEST_TIMEOUT * ctx.args.timeout_faktor), ctx.mem_limit_mb)
                 fh.flush()
                 step.cpu_user += r.user
                 step.cpu_sys += r.sys
@@ -649,54 +1273,328 @@ def make_stress(crate: str) -> Callable:
                 tests, bins, open_ = parse_tests(chunk)
                 for b, t, s in tests:
                     acc[(b, t)].append((label, s))
+                for t, msg in parse_failures(chunk).items():
+                    fail_msgs.setdefault(t, f"{label}: {msg}")
                 bins_all += [(label,) + b for b in bins]
-                if r.timeout:
+                executed.append(label)
+                run_clean[label] = r.rc == 0 and not r.timeout and not r.mem_exceeded
+                if r.mem_exceeded:
+                    hangs.append(f"{label}: Speicherlimit {ctx.mem_limit_mb / 1024:.1f} GiB ueberschritten "
+                                 f"(Peak {r.rss_mb / 1024:.1f} GiB)")
+                elif r.timeout:
                     timeouts += 1
                     hangs.append(f"{label}: " + (f"{open_[0]}::{open_[1]}" if open_ else "unbekannter Test"))
                 elif r.rc != 0:
                     rc_bad += 1
+                    if r.rc is not None and r.rc < 0:  # Signal: Absturz statt Testfehler
+                        hangs.append(f"{label}: ABSTURZ durch Signal {-r.rc}" + (f" in {open_[0]}::{open_[1]}" if open_ else ""))
+        # Fehlt ein Test in einem nicht sauberen Lauf, ist das ein Abbruch/Crash (Plan: Modus sichtbar machen)
+        for key, res in acc.items():
+            present = {l for l, _ in res}
+            for l in executed:
+                if l not in present and not run_clean.get(l, True):
+                    res.append((l, "MISSING"))
         rows, flaky, red = [], 0, 0
         for (b, t), res in sorted(acc.items()):
             main = [s for l, s in res if l in labels_main and s != "ignored"]
             states = set(main)
+            msg = fail_msgs.get(t.split("::")[-1], "") or fail_msgs.get(t, "")
             if len(states) > 1 or (main and len(main) < len(labels_main)):
                 flaky += 1
-                rows.append([crate, b, t, ";".join(f"{l}:{s}" for l, s in res), "flaky"])
+                rows.append([crate, b, t, ";".join(f"{l}:{s}" for l, s in res), "flaky", msg])
             elif states == {"FAILED"} or ({s for l, s in res} == {"FAILED"}):
                 red += 1
-                rows.append([crate, b, t, ";".join(f"{l}:{s}" for l, s in res), "rot"])
-        rows += [[crate, "", "", h, "hang"] for h in hangs]
+                rows.append([crate, b, t, ";".join(f"{l}:{s}" for l, s in res), "rot", msg])
+        rows += [[crate, "", "", h, "hang", ""] for h in hangs]
         put_data(ctx.outdir, "flake", step.name, rows)
         put_data(ctx.outdir, "tests", step.name, [[crate, b, t, ";".join(f"{l}:{s}" for l, s in res)]
                                                   for (b, t), res in sorted(acc.items())])
         put_data(ctx.outdir, "testbins", step.name, [[crate] + list(b) for b in bins_all])
         step.metrics.update(tests=len(acc), rot=red, flaky=flaky, hangs=len(hangs), timeouts=timeouts,
-                            ausgeschlossene_ziele=",".join(sorted(excluded)))
-        detail = (f"{len(acc)} Tests, {red} rot, {flaky} flaky, {len(hangs)} Hang/Timeout"
+                            laeufe=len(executed), ausgeschlossene_ziele=",".join(sorted(excluded)))
+        detail = (f"{len(acc)} Tests, {red} rot, {flaky} flaky, {len(hangs)} Hang/Timeout/Crash, {len(executed)} Laeufe"
                   + (f", nicht kompilierbare Ziele: {sorted(excluded)}" if excluded else "")
-                  + (f", Features {feats}" if feats else ""))
-        bad = red or flaky or hangs or rc_bad or excluded
+                  + (f", Features {feats}" if feats else "")
+                  + (f", FEATURE-LUECKE: {unresolved} nicht definiert" if unresolved else ""))
+        bad = red or flaky or hangs or rc_bad or excluded or unresolved
         return ("FAIL" if bad else "PASS"), detail
     return fn
 
 
+# ---------------------------------------------------------------------------------------------
+# Loom: nur echte Targets, Attrappen-Erkennung (Plan 2.5/2.6)
+# ---------------------------------------------------------------------------------------------
+
 def make_loom(crate: str) -> Callable:
     def fn(ctx: Ctx, step: Step):
+        pkg = ctx.pkgs[crate]
+        d = pkg["dir"]
+        loom_tests = [t for t in pkg["targets"] if "test" in t["kind"] and t["name"].startswith("loom")]
+        lib_has = any(re.search(r"\bloom\b", read(p)) for p in src_files(d))
+        if not loom_tests and not lib_has:
+            return "SKIPPED", "LUECKE: keine Loom-Modelle (kein tests/loom_*.rs, kein `loom` in src); Concurrency nur per Stress/TSan"
+        mod = crate.replace("-", "_")
+        fakes = []
+        for t in loom_tests:
+            src = read(Path(t["src"]))
+            if not re.search(rf"\b{mod}::|\bcrate::", src):
+                fakes.append(f"{t['name']}: importiert keinen Produktionscode ({mod})")
+            if re.search(r"\bstruct\s+(Mock\w+|\w*Model\w*)", src):
+                fakes.append(f"{t['name']}: definiert Mock-/Model-Struktur statt echter Typen")
         env = dict(ctx.env)
         env["RUSTFLAGS"] = (env.get("RUSTFLAGS", "") + " --cfg loom").strip()
         env["CARGO_TARGET_DIR"] = str(ctx.target_dir / "loom")
-        env["LOOM_MAX_PREEMPTIONS"] = "3"
+        env["LOOM_MAX_PREEMPTIONS"] = str(ctx.args.loom_preemptions or ctx.prof["loom_preempt"])
+        feats = sorted(required_features(pkg, ("test",)))
+        feat = ["--features", ",".join(feats)] if feats else []
+        runs = []
+        if lib_has:
+            runs.append(("lib", ["--lib", "--", "loom"]))
+        if loom_tests:
+            runs.append(("tests", [x for t in loom_tests for x in ("--test", t["name"])]))
+        n_ok = 0
         with open(step.log, "w") as fh:
-            r = run_proc(["cargo", "test", "--release", "-p", crate, "--locked", "--", "loom"], ctx.root, env, fh, 7200)
-        text = read(Path(step.log))
+            for label, args in runs:
+                cmd = ["cargo", "test", "--release", "-p", crate, "--locked", "--no-fail-fast"] + feat + args
+                fh.write(f"\n##### {label}: LOOM_MAX_PREEMPTIONS={env['LOOM_MAX_PREEMPTIONS']} {' '.join(cmd)}\n")
+                fh.flush()
+                pos = fh.tell()
+                r = run_proc(cmd, ctx.root, env, fh, ctx.prof["loom_to"] * 60)
+                fh.flush()
+                step.cpu_user += r.user
+                step.cpu_sys += r.sys
+                step.rss_mb = max(step.rss_mb, r.rss_mb)
+                chunk = read(Path(step.log))[pos:]
+                tests, bins, _ = parse_tests(chunk)
+                n_ok += sum(b[1] for b in bins)
+                if r.timeout:
+                    return "TIMEOUT", f"Zeitlimit {ctx.prof['loom_to']} min ({label}); Modell zu gross/Preemption-Bound senken"
+                if r.rc != 0:
+                    return "FAIL", (first_errors(chunk) or f"rc={r.rc}") + f" ({n_ok} ok, {label})"
+        step.metrics.update(loom_tests=n_ok, attrappen=len(fakes))
+        if fakes:
+            return "FAIL", f"ATTRAPPE: {n_ok} Loom-Tests gruen, pruefen aber nicht den Produktionscode: " + " | ".join(fakes)
+        return ("INFO", "keine Loom-Tests ausgefuehrt") if n_ok == 0 else ("PASS", f"{n_ok} Loom-Tests ok")
+    return fn
+
+
+# ---------------------------------------------------------------------------------------------
+# Miri (alle Crates mit unsafe), Sanitizer
+# ---------------------------------------------------------------------------------------------
+
+def make_miri(crate: str, mode: str, test: Optional[str] = None) -> Callable:
+    def fn(ctx: Ctx, step: Step):
+        pkg = ctx.pkgs[crate]
+        env = dict(ctx.env)
+        env["CARGO_TARGET_DIR"] = str(ctx.target_dir / "miri")
+        env["PROPTEST_CASES"] = "4"
+        fl = ["-Zmiri-strict-provenance"]
+        if mode == "sb":
+            fl += ["-Zmiri-symbolic-alignment-check", "-Zmiri-backtrace=full"]
+        elif mode == "tb":
+            fl.append("-Zmiri-tree-borrows")
+        elif mode == "seeds":
+            fl.append(f"-Zmiri-many-seeds=0..{ctx.prof['seeds']}")
+        if uses_fs(pkg["dir"]):
+            fl.append("-Zmiri-disable-isolation")
+        env["MIRIFLAGS"] = " ".join(fl)
+        feats = sorted(required_features(pkg, ("test", "lib")))
+        feat = ["--features", ",".join(feats)] if feats else []
+        tgt = ["--test", test] if test else ["--lib"]
+        skips, unsupported, n_ok = [], [], 0
+        to = ctx.prof["miri_to"] * 60
+        with open(step.log, "w") as fh:
+            for _attempt in range(MIRI_MAX_SKIPS + 1):
+                cmd = ["cargo", f"+{ctx.nightly}", "miri", "test", "-p", crate, "--locked", "--no-fail-fast"] + feat + tgt
+                cmd += ["--", "--test-threads=1"] + [x for s in skips for x in ("--skip", s)]
+                fh.write(f"\n$ MIRIFLAGS='{env['MIRIFLAGS']}' {' '.join(cmd)}\n")
+                fh.flush()
+                pos = fh.tell()
+                r = run_proc(cmd, ctx.root, env, fh, to, ctx.mem_limit_mb)
+                fh.flush()
+                step.cpu_user += r.user
+                step.cpu_sys += r.sys
+                step.rss_mb = max(step.rss_mb, r.rss_mb)
+                chunk = read(Path(step.log))[pos:]
+                tests, bins, open_ = parse_tests(chunk)
+                n_ok = sum(b[1] for b in bins)
+                if r.timeout:
+                    return "TIMEOUT", f"Zeitlimit {ctx.prof['miri_to']} min (Iterationen per cfg!(miri) kuerzen)"
+                if r.rc == 0:
+                    break
+                ub = re.search(r"Undefined Behavior: ([^\n]+)", chunk)
+                if ub:
+                    return "FAIL", "UB: " + ub.group(1)[:200] + (f" in {open_[1]}" if open_ else "")
+                um = re.search(r"unsupported operation: ([^\n]+)", chunk)
+                if um and open_ and open_[1] not in skips:
+                    skips.append(open_[1])
+                    unsupported.append(f"{open_[1]}: {um.group(1)[:90]}")
+                    continue
+                return "FAIL", (first_errors(chunk) or f"rc={r.rc}") + f" ({n_ok} ok)"
+            else:
+                return "FAIL", f"mehr als {MIRI_MAX_SKIPS} nicht unterstuetzte Tests; Miri-Abdeckung ungenuegend"
+        step.metrics.update(miri_ok=n_ok, miri_ausgelassen=len(skips))
+        put_data(ctx.outdir, "miri_exceptions", step.name, unsupported)
+        if skips:
+            return "PARTIAL", f"{n_ok} ok, {len(skips)} Tests von Miri nicht ausfuehrbar (Luecke): " + " | ".join(unsupported)[:600]
+        return ("INFO", "keine Tests") if n_ok == 0 else ("PASS", f"{n_ok} Tests ok unter Miri ({mode})")
+    return fn
+
+
+def make_san(crate: str, kind: str) -> Callable:
+    def fn(ctx: Ctx, step: Step):
+        pkg = ctx.pkgs[crate]
+        san = "address" if kind == "asan" else "thread"
+        env = dict(ctx.env)
+        env["RUSTFLAGS"] = (env.get("RUSTFLAGS", "") + f" -Zsanitizer={san}").strip()
+        env["CARGO_TARGET_DIR"] = str(ctx.target_dir / kind)
+        if kind == "asan":
+            env["ASAN_OPTIONS"] = "detect_stack_use_after_return=1"
+        else:
+            env["TSAN_OPTIONS"] = "halt_on_error=0:second_deadlock_stack=1"
+        feats = sorted(required_features(pkg))
+        cmd = ["cargo", f"+{ctx.nightly}", "test", "-p", crate, "--locked", "--no-fail-fast", "--target", ctx.host_triple(),
+               "-Zbuild-std"] + (["--features", ",".join(feats)] if feats else []) + test_targets(pkg, set())
+        with open(step.log, "w") as fh:
+            fh.write(f"$ RUSTFLAGS='{env['RUSTFLAGS']}' {' '.join(cmd)}\n")
+            fh.flush()
+            r = run_proc(cmd, ctx.root, env, fh, ctx.prof["san_to"] * 60, ctx.mem_limit_mb)
         step.cpu_user, step.cpu_sys, step.rss_mb = r.user, r.sys, r.rss_mb
+        text = read(Path(step.log))
         if r.timeout:
-            return "TIMEOUT", "Zeitlimit"
+            return "TIMEOUT", f"Zeitlimit {ctx.prof['san_to']} min"
+        hit = re.search(r"(ERROR: AddressSanitizer[^\n]*|WARNING: ThreadSanitizer[^\n]*|SUMMARY: (?:Address|Thread)Sanitizer[^\n]*)", text)
         tests, bins, _ = parse_tests(text)
         n = sum(b[1] for b in bins)
+        if hit:
+            return "FAIL", f"Sanitizer-Fund: {hit.group(1)[:200]}"
         if r.rc != 0:
-            return "FAIL", (first_errors(text) or f"rc={r.rc}") + f" ({n} ok)"
-        return ("INFO", "keine Loom-Tests gefunden") if n == 0 else ("PASS", f"{n} Loom-Tests ok")
+            return "FAIL", (first_errors(text) or f"rc={r.rc}") + f" ({n} ok) " + diagnose(text, r.rc)
+        return ("INFO", "keine Tests") if n == 0 else ("PASS", f"{n} Tests ohne {san.capitalize()}Sanitizer-Fund")
+    return fn
+
+
+def step_nightly_tooling(ctx: Ctx, step: Step):
+    n = ctx.nightly
+    with open(step.log, "w") as fh:
+        r1 = run_proc(["rustup", "toolchain", "install", n, "--profile", "minimal", "-c", "miri", "-c", "rust-src"],
+                      ctx.root, ctx.env, fh, 1800)
+        r2 = run_proc(["cargo", f"+{n}", "miri", "setup"], ctx.root, ctx.env, fh, 1800) if r1.rc == 0 else r1
+    ok = r1.rc == 0 and r2.rc == 0
+    return ("PASS", f"{n} mit miri + rust-src bereit") if ok else \
+        ("FAIL", f"nightly {n} rc={r1.rc}, miri setup rc={r2.rc} (Netz/rustup pruefen)")
+
+
+def step_fuzz_tooling(ctx: Ctx, step: Step):
+    n = ctx.nightly
+    with open(step.log, "w") as fh:
+        r1 = run_proc(["rustup", "toolchain", "install", n, "--profile", "minimal"], ctx.root, ctx.env, fh, 1800)
+        r2 = run_proc(["cargo", f"+{n}", "install", "cargo-fuzz", "--locked"], ctx.root, ctx.env, fh, 3600)
+    ok = r1.rc == 0 and r2.rc == 0
+    return ("PASS", f"{n} + cargo-fuzz bereit") if ok else ("FAIL", f"nightly rc={r1.rc}, cargo-fuzz rc={r2.rc}")
+
+
+# ---------------------------------------------------------------------------------------------
+# Check-Gruppe: Inventare, Werkzeuge, fsync-Syscall-Nachweis
+# ---------------------------------------------------------------------------------------------
+
+def step_unsafe_inventory(ctx: Ctx, step: Step):
+    rows = {short(c): unsafe_count(p["dir"]) for c, p in sorted(ctx.pkgs.items())}
+    put_data(ctx.outdir, "unsafe", "unsafe_inventar", rows)
+    step.metrics.update({f"unsafe_{k}": v for k, v in rows.items() if v})
+    tot = {k: v for k, v in rows.items() if v}
+    Path(step.log).write_text(json.dumps(rows, indent=1))
+    return "PASS", f"{sum(tot.values())} unsafe in {len(tot)} Crates (alle erhalten Miri/ASan): " + \
+        ", ".join(f"{k}={v}" for k, v in sorted(tot.items(), key=lambda kv: -kv[1]))
+
+
+def step_panic_surface(ctx: Ctx, step: Step):
+    rows = {short(c): panic_surface(p["dir"]) for c, p in sorted(ctx.pkgs.items())}
+    put_data(ctx.outdir, "panic", "panic_flaeche", rows)
+    Path(step.log).write_text(json.dumps(rows, indent=1))
+    tot = {k: sum(v.values()) for k, v in rows.items() if sum(v.values())}
+    step.metrics.update({f"panic_{k}": v for k, v in tot.items()})
+    return "PASS", f"{sum(tot.values())} unwrap/expect/panic!/todo in Nicht-Test-Code: " + \
+        ", ".join(f"{k}={v}" for k, v in sorted(tot.items(), key=lambda kv: -kv[1])[:8])
+
+
+def step_check_tooling(ctx: Ctx, step: Step):
+    miss, log = [], []
+    for sub, crate in (("deny", "cargo-deny"), ("audit", "cargo-audit")):
+        rc, o, e = capture(["cargo", sub, "--version"], ctx.root, ctx.env, 60)
+        log.append(f"{sub}: rc={rc}")
+        if rc == 0:
+            continue
+        if ctx.args.no_install:
+            miss.append(crate)
+            continue
+        rc2, o, e = capture(["cargo", "install", crate, "--locked"], ctx.root, ctx.env, 3600)
+        log.append(f"install {crate}: rc={rc2} {e[-200:]}")
+        if rc2 != 0:
+            miss.append(crate)
+    Path(step.log).write_text("\n".join(log))
+    return ("FAIL", f"fehlt/nicht installierbar: {miss}") if miss else ("PASS", "cargo-deny, cargo-audit vorhanden")
+
+
+def make_fsync_check(crate: str, bench: str) -> Callable:
+    """Plan 0.1: strace-Nachweis, dass pro Append wirklich fsync/fdatasync aufgerufen wird, plus Latenz je Aufruf."""
+    def fn(ctx: Ctx, step: Step):
+        if not shutil.which("strace"):
+            return "SKIPPED", "LUECKE: strace fehlt (apt install strace); fsync-Syscall nicht nachgewiesen"
+        rc, out, err = capture(["cargo", "bench", "-p", crate, "--bench", bench, "--no-run", "--locked",
+                                "--message-format=json"], ctx.root, ctx.env, 3600)
+        exe = None
+        for line in out.splitlines():
+            try:
+                m = json.loads(line)
+            except ValueError:
+                continue
+            if m.get("reason") == "compiler-artifact" and m.get("executable") and m["target"]["name"] == bench:
+                exe = m["executable"]
+        if rc != 0 or not exe:
+            return "FAIL", f"Bench-Binary nicht gefunden (rc={rc}) {err[-160:]}"
+        trace = ctx.outdir / "logs" / "strace_fsync.txt"
+        env = dict(ctx.env)
+        cmd = ["strace", "-f", "-c", "-o", str(trace), "-e", "trace=fsync,fdatasync,sync_file_range", exe, "--bench",
+               "append_always_sync", "--warm-up-time", "0.3", "--measurement-time", "1", "--sample-size", "10", "--noplot"]
+        rc, o, e = capture(cmd, ctx.root, env, 600)
+        txt = read(trace)
+        Path(step.log).write_text(f"$ {' '.join(cmd)}\nrc={rc}\n{o[-2000:]}\n{e[-2000:]}\n\n{txt}")
+        if "Operation not permitted" in e + txt or (rc not in (0, None) and not txt):
+            return "SKIPPED", "LUECKE: strace nicht erlaubt (ptrace-Rechte) oder Bench-Lauf scheiterte: " + (e or o)[-120:]
+        calls, usec = 0, []
+        for m in re.finditer(r"^\s*[\d.]+\s+[\d.]+\s+(\d+)\s+(\d+)\s+\d*\s*(fsync|fdatasync|sync_file_range)\s*$", txt, re.M):
+            calls += int(m.group(2))
+            usec.append(int(m.group(1)))
+        step.metrics.update(fsync_calls=calls, fsync_usec_pro_aufruf=max(usec) if usec else 0)
+        if calls == 0:
+            return "FAIL", "KEIN fsync/fdatasync-Syscall im Always-Sync-Pfad: echter Durability-Defekt (P0), nicht nur Medium"
+        if usec and max(usec) < ctx.args.fsync_min_us:
+            return "UNGUELTIG", (f"{calls} fsync-Syscalls, aber {max(usec)} us/Aufruf < {ctx.args.fsync_min_us:g} us: "
+                                 "Medium ohne wirksamen Flush (Durability-Zahlen sind Obergrenzen)")
+        return "PASS", f"{calls} fsync-Syscalls, {max(usec) if usec else '?'} us/Aufruf (strace-Overhead inklusive)"
+    return fn
+
+
+def step_harness_probe(ctx: Ctx, step: Step):
+    rel = ctx.target_dir / "release"
+    need = {"scale-100k": ["--docs", "--step", "--dim", "--seed", "--out"], "contextra-bench": ["--ann"]}
+    miss, log = [], []
+    for b, flags in need.items():
+        rc, o, e = capture([str(rel / b), "--help"], ctx.root, ctx.env, 60)
+        txt = o + e
+        log.append(f"$ {b} --help (rc={rc})\n{txt[:3000]}")
+        lost = [f for f in flags if f not in txt]
+        if lost:
+            miss.append(f"{b}: Hilfe nennt {lost} nicht")
+    Path(step.log).write_text("\n\n".join(log))
+    return ("INFO", "CLI-Abgleich unsicher: " + "; ".join(miss)) if miss else ("PASS", "CLI-Flags laut --help vorhanden")
+
+
+def make_manifest_defect(crate: str, name: str) -> Callable:
+    def fn(ctx: Ctx, step: Step):
+        return "FAIL", (f"HARNESS-DEFEKT: {crate}/benches/{name}.rs nutzt Criterion, aber Cargo.toml hat keinen "
+                        f'`[[bench]] name = "{name}" harness = false`; ohne --no-fix-manifests wird das automatisch ergaenzt')
     return fn
 
 
@@ -704,33 +1602,40 @@ def make_loom(crate: str) -> Callable:
 # Plan
 # ---------------------------------------------------------------------------------------------
 
-def is_criterion(src: str) -> bool:
-    return "criterion" in read(Path(src))
-
-
 def build_plan(ctx: Ctx, groups: set) -> list:
-    a, prof = ctx.args, ctx.prof
     S: list = []
-    O = ctx.outdir
     S.append(Step("setup", "system_deps", py=step_system_deps, cargo=False))
     S.append(Step("setup", "rust_toolchain", py=step_rust, cargo=False, timeout=3600))
     S.append(Step("setup", "workspace_metadata", py=step_metadata, dep="rust_toolchain"))
     S.append(Step("setup", "cargo_fetch", py=step_fetch, dep="workspace_metadata"))
-    S.append(Step("setup", "messhygiene", py=step_hygiene, cargo=False, info=True))
+    S.append(Step("setup", "messumgebung", py=step_messumgebung, cargo=False))
     return S  # der restliche Plan entsteht nach dem Setup (expand_plan), weil er cargo metadata braucht
 
 
-def expand_plan(ctx: Ctx, groups: set) -> list:
-    """Wird nach den Setup-Schritten aufgerufen, wenn cargo metadata vorliegt."""
+def bench_flags(ctx: Ctx, bud: dict) -> list:
+    flags = list(ctx.prof["crit"])
+    if bud.get("args") and not ctx.smoke:
+        flags = list(bud["args"])
+    flags.append("--noplot")
+    a = ctx.args
+    if a.baseline:
+        flags += ["--baseline", a.baseline]
+    if a.save_baseline:
+        flags += ["--save-baseline", a.save_baseline]
+    return flags
+
+
+def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
+    """Wird nach den Setup-Schritten aufgerufen, wenn cargo metadata vorliegt. apply=False (--list): nichts aendern."""
     a, prof, O = ctx.args, ctx.prof, ctx.outdir
     crates = selected_crates(ctx)
     S: list = []
-    crit_flags = list(prof["crit"]) + ["--noplot"]
-    if a.baseline:
-        crit_flags += ["--baseline", a.baseline]
-    if a.save_baseline:
-        crit_flags += ["--save-baseline", a.save_baseline]
+    budgets = load_budgets(ctx)
     repeat = a.repeat if a.repeat is not None else prof["repeat"]
+    rel = ctx.target_dir / "release"
+    patch_needed: dict = defaultdict(list)
+
+    # ---- Bench-Ziele: einzeln bauen, dann messen (Zeitbudget je Ziel, Kind-Erkennung, Manifest-Defekt) ----
     for c in crates:
         for t in ctx.pkgs[c]["targets"]:
             if "bench" not in t["kind"]:
@@ -738,76 +1643,159 @@ def expand_plan(ctx: Ctx, groups: set) -> list:
             feat = ["--features", ",".join(t["req"])] if t["req"] else []
             base = ["cargo", "bench", "-p", c, "--bench", t["name"], "--locked"] + feat
             bname = f"build__{short(c)}__{t['name']}"
-            S.append(Step("build", bname, base + ["--no-run"], timeout=7200, dep="cargo_fetch",
-                          note="requires " + ",".join(t["req"]) if t["req"] else ""))
-            crit = is_criterion(t["src"])
-            cmd = base + (["--"] + crit_flags if crit else [])
             nm = f"bench__{short(c)}__{t['name']}"
-            S.append(Step("bench", nm, cmd, timeout=prof["bench_to"] * (repeat if crit else 1), dep=bname,
-                          post=post_bench if crit else None, repeat=repeat if crit else 1,
-                          crit_base=O / "criterion" / nm,
-                          note="Criterion" if crit else "eigener Harness ohne Criterion: Ausgabe nur im Log"))
+            kind, needs_patch = classify_bench(ctx.pkgs[c]["dir"], t)
+            S.append(Step("build", bname, base + ["--no-run"], timeout=7200, dep="cargo_fetch", crate=short(c),
+                          note="requires " + ",".join(t["req"]) if t["req"] else ""))
+            if needs_patch and a.no_fix_manifests:
+                S.append(Step("bench", nm, py=make_manifest_defect(c, t["name"]), dep=bname, cargo=False, crate=short(c)))
+                continue
+            if needs_patch:
+                patch_needed[c].append(t["name"])
+            bud = budgets.get(t["name"], budgets["_default"])
+            to = int(bud.get("timeout_min", budgets["_default"]["timeout_min"]) * 60)
+            if ctx.smoke:
+                to = min(to, prof["bench_to"])
+            crit = kind == "criterion"
+            cmd = base + (["--"] + bench_flags(ctx, bud) if crit else [])
+            mem = bud["mem_limit_gib"] * 1024 if bud.get("mem_limit_gib") else None
+            adaptive = crit and prof["adaptive"] and not a.no_adaptive_repeat and 2 <= repeat < 5
+            S.append(Step("bench", nm, cmd, timeout=to, dep=bname, post=post_bench if crit else None,
+                          repeat=repeat if crit else 1, crit_base=O / "criterion" / nm, crate=short(c), mem_mb=mem,
+                          adaptive=adaptive, criterion=crit,
+                          note={"criterion": f"Criterion, Budget {to // 60} min/Lauf" + (", Patch harness=false" if needs_patch else ""),
+                                "custom": "eigenes main: Ausgabe nur im Log",
+                                "libtest": "libtest-Harness: Ausgabe nur im Log"}[kind]))
+    if patch_needed and apply:
+        apply_manifest_patches(ctx, patch_needed)
+
+    # ---- check: Inventare, Werkzeuge, fsync-Syscall ----
+    scope = [x for c in crates for x in ("-p", c)] if a.only else ["--workspace"]
+    S.append(Step("check", "unsafe_inventar", py=step_unsafe_inventory, cargo=False))
+    S.append(Step("check", "panic_flaeche", py=step_panic_surface, cargo=False))
+    S.append(Step("check", "fmt", ["cargo", "fmt", "--all", "--", "--check"], timeout=900, dep="cargo_fetch"))
+    S.append(Step("check", "clippy", ["cargo", "clippy"] + scope + ["--all-targets", "--locked", "--", "-D", "warnings"],
+                  timeout=5400, dep="cargo_fetch"))
+    S.append(Step("check", "check_tooling", py=step_check_tooling, dep="cargo_fetch", cargo=False, timeout=7200))
+    S.append(Step("check", "deny", ["cargo", "deny", "check"], timeout=1800, dep="check_tooling"))
+    S.append(Step("check", "audit", ["cargo", "audit"], timeout=1800, dep="check_tooling"))
+    dfs = "contextra-durable-fs"
+    if dfs in crates:
+        bn = [t["name"] for t in ctx.pkgs[dfs]["targets"] if "bench" in t["kind"]]
+        tgt = next((n for n in bn if "fs_bench" in n), bn[0] if bn else None)
+        if tgt:
+            S.append(Step("check", "fsync_syscall_check", py=make_fsync_check(dfs, tgt), dep=f"build__durable-fs__{tgt}",
+                          cargo=False, crate="durable-fs", timeout=3600 + 900))
+
+    # ---- harness: CLI-Probe, synthetisch, ANN, scale-Leiter unter Speicherlimit ----
     if "contextra-bench" in crates or not a.only:
         hroot = O / "harness"
-        rel = ctx.target_dir / "release"
-        S.append(Step("harness", "harness_build",
-                      ["cargo", "build", "--release", "-p", "contextra-bench", "--bins", "--features",
-                       "external-benchmarks", "--locked"], timeout=7200, dep="cargo_fetch", post=post_build_size))
+        S.append(Step("harness", "harness_build", ["cargo", "build", "--release", "-p", "contextra-bench", "--bins",
+                                                   "--features", "external-benchmarks", "--locked"],
+                      timeout=7200, dep="cargo_fetch", post=post_build_size, crate="bench"))
+        S.append(Step("harness", "harness_cli_probe", py=step_harness_probe, dep="harness_build", cargo=False))
         S.append(Step("harness", "harness_synthetisch", [str(rel / "contextra-bench")], cwd=hroot / "work_syn",
-                      timeout=3600, dep="harness_build", cargo=False, post=post_synthetic,
-                      note="Szenario A/B; schreibt benchmarks/results im Arbeitsverzeichnis"))
+                      timeout=3600, dep="harness_cli_probe", cargo=False, post=post_synthetic, crate="bench",
+                      note="Szenario A/B; validiert Fixture/n/Reranking (schreibt benchmarks/results im Arbeitsverzeichnis)"))
         S.append(Step("harness", "harness_ann_synthetisch", [str(rel / "contextra-bench"), "--ann"],
-                      cwd=hroot / "work_ann", timeout=1800, dep="harness_build", cargo=False, post=post_ann,
-                      note="Recall@10, QPS bei Recall 0.90/0.95/0.99, p50/p99"))
-        docs, stp = prof["scale"]
-        sj = hroot / f"scale_{docs}.json"
-        S.append(Step("harness", f"harness_scale__{docs}",
-                      [str(rel / "scale-100k"), "--docs", str(docs), "--step", str(stp), "--dim", "128", "--seed", "42",
-                       "--out", str(sj)], cwd=hroot / "work_scale", timeout=max(3600, docs // 100_000 * 7200),
-                      env={"_SCALE_OUT": str(sj)}, dep="harness_build", cargo=False, post=post_scale,
-                      note="Einfuegerate, Such-Perzentile und RSS ueber wachsende Datenmenge"))
-    for c in crates:
+                      cwd=hroot / "work_ann", timeout=1800, dep="harness_cli_probe", cargo=False, post=post_ann,
+                      crate="bench", note="Recall@10, QPS bei Recall 0.90/0.95/0.99, p50/p99"))
+        hb = budgets.get("harness_scale", {})
+        for docs, stp, dim in prof["ladder"]:
+            nm = f"harness_scale__{docs}" + ("" if dim == 128 else f"x{dim}")
+            sj = hroot / f"{nm.removeprefix('harness_')}.json"
+            mem = hb["mem_limit_gib"] * 1024 if hb.get("mem_limit_gib") else None
+            if mem and ctx.mem_limit_mb:
+                mem = min(mem, ctx.mem_limit_mb)
+            S.append(Step("harness", nm, [str(rel / "scale-100k"), "--docs", str(docs), "--step", str(stp), "--dim", str(dim),
+                                          "--seed", "42", "--out", str(sj)], cwd=hroot / f"work_{nm.removeprefix('harness_')}",
+                          timeout=max(int(hb.get("timeout_min", 120)) * 60, docs // 100_000 * 7200),
+                          env={"_SCALE_OUT": str(sj)}, dep="harness_cli_probe", cargo=False, post=post_scale, crate="bench",
+                          mem_mb=mem, note=f"Einfuegerate, Such-Perzentile und RSS bis {docs} Dok., dim {dim}, Speicherlimit"))
+
+    # ---- stress: Kern-Crates zuerst ----
+    def prio(c: str) -> tuple:
+        s = short(c)
+        return (STRESS_PRIORITY.index(s) if s in STRESS_PRIORITY else len(STRESS_PRIORITY), s)
+    for c in sorted(crates, key=prio):
         if any(("test" in t["kind"] or "lib" in t["kind"] or "bin" in t["kind"]) for t in ctx.pkgs[c]["targets"]):
             S.append(Step("stress", f"stress__{short(c)}", py=make_stress(c), dep="cargo_fetch", timeout=10**6,
-                          note="par/threads=1/2xCPU + --include-ignored, Release"))
-    if a.deep:
-        for c in crates:
-            if "loom" in read(ctx.pkgs[c]["dir"] / "Cargo.toml"):
-                S.append(Step("deep", f"loom__{short(c)}", py=make_loom(c), dep="cargo_fetch", timeout=10**6))
-        for c in crates:
-            ft = ctx.pkgs[c]["dir"] / "fuzz" / "fuzz_targets"
-            if ft.is_dir():
-                for tgt in sorted(p.stem for p in ft.glob("*.rs")):
-                    S.append(Step("deep", f"fuzz__{short(c)}__{tgt}",
-                                  ["cargo", "+nightly", "fuzz", "run", tgt, "--", f"-max_total_time={prof['fuzz']}"],
-                                  cwd=ctx.pkgs[c]["dir"], timeout=prof["fuzz"] + 1800, post=post_fuzz,
-                                  dep="fuzz_tooling"))
+                          crate=short(c), note="par/threads=1/2xCPU + --include-ignored, Release"))
+
+    # ---- deep: Loom, Miri, Sanitizer, Fuzz ----
+    unsafe_crates = [c for c in crates if unsafe_count(ctx.pkgs[c]["dir"]) > 0]
+    for c in crates:
+        d = ctx.pkgs[c]["dir"]
+        if short(c) in LOOM_CRITICAL or re.search(r"\bloom\b", read(d / "Cargo.toml")):
+            S.append(Step("deep", f"loom__{short(c)}", py=make_loom(c), dep="cargo_fetch", timeout=10**6, crate=short(c)))
+    if unsafe_crates or any(short(c) in TSAN_CRATES for c in crates):
+        S.append(Step("deep", "nightly_tooling", py=step_nightly_tooling, dep="cargo_fetch", cargo=False, timeout=10**6))
+    for c in unsafe_crates:
+        if any("lib" in t["kind"] or "rlib" in t["kind"] for t in ctx.pkgs[c]["targets"]):
+            for mode in ("sb", "tb"):
+                S.append(Step("deep", f"miri__{short(c)}__{mode}", py=make_miri(c, mode), dep="nightly_tooling",
+                              timeout=10**6, crate=short(c)))
+        for t in ctx.pkgs[c]["targets"]:
+            if "test" in t["kind"] and re.search(r"concurrent|thread|race", t["name"]):
+                S.append(Step("deep", f"miri__{short(c)}__seeds__{t['name']}", py=make_miri(c, "seeds", t["name"]),
+                              dep="nightly_tooling", timeout=10**6, crate=short(c)))
+        S.append(Step("deep", f"san__asan__{short(c)}", py=make_san(c, "asan"), dep="nightly_tooling", timeout=10**6,
+                      crate=short(c)))
+    for c in crates:
+        if short(c) in TSAN_CRATES:
+            S.append(Step("deep", f"san__tsan__{short(c)}", py=make_san(c, "tsan"), dep="nightly_tooling", timeout=10**6,
+                          crate=short(c)))
+    fuzz_targets = []
+    for c in crates:
+        ft = ctx.pkgs[c]["dir"] / "fuzz" / "fuzz_targets"
+        if ft.is_dir():
+            fuzz_targets += [(c, p.stem) for p in sorted(ft.glob("*.rs"))]
+    if fuzz_targets:
+        S.append(Step("deep", "fuzz_tooling", py=step_fuzz_tooling, dep="cargo_fetch", cargo=False, timeout=10**6))
+        secs = a.fuzz_sekunden or prof["fuzz"]
+        for c, tgt in fuzz_targets:
+            S.append(Step("deep", f"fuzz__{short(c)}__{tgt}",
+                          ["cargo", f"+{ctx.nightly}", "fuzz", "run", tgt, "--", f"-max_total_time={secs}"],
+                          cwd=ctx.pkgs[c]["dir"], timeout=secs + 1800, post=post_fuzz, dep="fuzz_tooling", crate=short(c)))
     S = [s for s in S if s.group in groups]
+    S.sort(key=lambda s: GROUPS.index(s.group))  # stabil: Reihenfolge innerhalb der Gruppe bleibt (Abhaengigkeiten)
     return S
-
-
-def step_fuzz_tooling(ctx: Ctx, step: Step):
-    with open(step.log, "w") as fh:
-        r1 = run_proc(["rustup", "toolchain", "install", "nightly", "--profile", "minimal"], ctx.root, ctx.env, fh, 1800)
-        r2 = run_proc(["cargo", "install", "cargo-fuzz", "--locked"], ctx.root, ctx.env, fh, 3600)
-    ok = r1.rc == 0 and r2.rc == 0
-    return ("PASS", "nightly + cargo-fuzz bereit") if ok else ("FAIL", f"nightly rc={r1.rc}, cargo-fuzz rc={r2.rc}")
 
 
 # ---------------------------------------------------------------------------------------------
 # Ausfuehrung
 # ---------------------------------------------------------------------------------------------
 
-def free_gb(path: Path) -> float:
-    return shutil.disk_usage(path).free / 2**30
-
-
 def ensure_disk(ctx: Ctx) -> bool:
     if free_gb(ctx.root) >= ctx.args.min_free_gb:
         return True
-    for sub in ("debug", "loom"):  # werden im Messlauf nicht gebraucht bzw. sind neu erzeugbar
+    for sub in ("debug", "loom", "miri", "asan", "tsan"):  # im Messlauf nicht gebraucht bzw. neu erzeugbar
         shutil.rmtree(ctx.target_dir / sub, ignore_errors=True)
     return free_gb(ctx.root) >= ctx.args.min_free_gb
+
+
+def mem_for(step: Step, ctx: Ctx) -> float:
+    if step.mem_mb is not None:
+        return step.mem_mb
+    if step.group in ("stress", "bench", "harness", "deep") and not step.name.startswith(("build__", "harness_build")):
+        return ctx.mem_limit_mb
+    return 0.0
+
+
+def apply_validity(step: Step, ctx: Ctx) -> None:
+    """Messung lief, traegt aber die Aussage nicht: Status UNGUELTIG (Plan C5)."""
+    reasons = [step.validity] if step.validity else []
+    if step.group in ("bench", "harness") and not ctx.smoke:
+        if ctx.env_invalid:
+            reasons.append("Messumgebung: " + "; ".join(ctx.env_invalid))
+        if step.group == "bench" and step.crate in DURABILITY_CRATES and not ctx.durability_valid:
+            reasons.append("fsync im Messverzeichnis wirkungslos (Zahlen sind nur Obergrenzen)")
+    step.validity = "; ".join(r for r in reasons if r)
+    if not step.validity:
+        return
+    if step.status in ("PASS", "INFO"):
+        step.status = "UNGUELTIG"
+    step.detail = (step.detail + " | UNGUELTIG: " + step.validity).strip()
 
 
 def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
@@ -817,15 +1805,27 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
     if step.dep:
         d = by_name.get(step.dep)
         if d is not None and d.status not in ("PASS", "INFO"):
-            skip = f"Voraussetzung `{step.dep}` ist {d.status}"
+            skip = f"Voraussetzung `{step.dep}` ist {d.status}" + (f" ({d.detail[:100]})" if d.detail else "")
     if step.cargo and ctx.cargo_ok is False:
         skip = "Toolchain nicht verfuegbar"
+    if not skip and step.group in ("bench", "harness") and ctx.gate_blocked:
+        skip = "Messumgebung ungueltig (siehe Schritt `messumgebung`); --tune, Host beruhigen oder --allow-dirty-env"
+    if not skip and ctx.deadline and time.time() > ctx.deadline:
+        step.status, step.detail = "ABGEBROCHEN", f"Zeitbudget --max-minuten {ctx.args.max_minuten} erreicht, nicht ausgefuehrt"
+        Path(step.log).write_text(step.detail + "\n")
+        return
     if not skip and step.cargo and not ensure_disk(ctx):
         skip = f"weniger als {ctx.args.min_free_gb} GiB frei ({free_gb(ctx.root):.1f}); Platz schaffen oder --target-dir waehlen"
     if skip:
         step.status, step.detail = "SKIPPED", skip
         Path(step.log).write_text(f"SKIPPED: {skip}\n")
         return
+    step.t0 = time.time()
+    if step.group in ("bench", "harness") and not ctx.smoke:  # nach Builds/Stress erst beruhigen lassen
+        quiet, lpc = wait_quiet(ctx, ctx.args.quiet_wait_min)
+        step.metrics.update(last_je_cpu_vor=round(lpc, 2), swap_mb_vor=round(swap_used_mb()))
+        if not quiet:
+            step.validity = f"Last {lpc:.2f} je CPU vor dem Schritt"
     t0 = time.time()
     if step.py:
         try:
@@ -835,59 +1835,135 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
             Path(step.log).write_text(traceback.format_exc())
         if not Path(step.log).exists():
             Path(step.log).write_text(detail + "\n")
-        step.status, step.detail = ("INFO" if step.info and status == "PASS" else status), detail
+        step.status, step.detail = (("INFO" if step.info and status == "PASS" else status), detail)
         step.seconds = round(time.time() - t0, 1)
         step.cpu_user, step.cpu_sys, step.rss_mb = round(step.cpu_user, 1), round(step.cpu_sys, 1), round(step.rss_mb, 1)
+        if step.group == "harness" or step.group == "bench":
+            apply_validity(step, ctx)
         return
     env = dict(ctx.env)
     env.update({k: v for k, v in step.env.items() if not k.startswith("_")})
     cwd = step.cwd or ctx.root
     cwd.mkdir(parents=True, exist_ok=True)
     timeout = int(step.timeout * ctx.args.timeout_faktor)
+    mem = mem_for(step, ctx)
     u = s = rss = 0.0
-    timed_out, rc = False, 0
+    timed_out = mem_hit = False
+    rc = 0
+    total, run, last_text = step.repeat, 0, ""
     with open(step.log, "w") as fh:
-        fh.write(f"$ {' '.join(step.cmd)}\n# cwd={cwd} wiederholungen={step.repeat}\n\n")
-        for run in range(step.repeat):
+        fh.write(f"$ {' '.join(step.cmd)}\n# cwd={cwd} wiederholungen={step.repeat} timeout={timeout}s "
+                 f"speicherlimit={mem / 1024:.1f}GiB TMPDIR={env.get('TMPDIR', '')}\n\n")
+        while run < total:
             if step.crit_base:
                 env["CRITERION_HOME"] = str(step.crit_base / f"run{run + 1}")
-            if step.repeat > 1:
-                fh.write(f"\n##### Lauf {run + 1}/{step.repeat}\n")
+            if total > 1:
+                fh.write(f"\n##### Lauf {run + 1}/{total}\n")
             fh.flush()
             pos = fh.tell()
-            r = run_proc(step.cmd, cwd, env, fh, timeout)
+            r = run_proc(step.cmd, cwd, env, fh, timeout, mem)
             fh.flush()
             u, s, rss = u + r.user, s + r.sys, max(rss, r.rss_mb)
-            rc, timed_out = r.rc, r.timeout
+            rc, timed_out, mem_hit = r.rc, r.timeout, r.mem_exceeded
+            last_text = read(Path(step.log))[pos:]
             if step.post:
                 try:
-                    step.post(step, read(Path(step.log))[pos:], ctx, run)
+                    step.post(step, last_text, ctx, run)
                 except Exception as e:
                     step.detail += f" | Auswertung fehlgeschlagen: {type(e).__name__}: {e}"
-            if timed_out or rc != 0:
+            run += 1
+            if timed_out or mem_hit or rc != 0:
                 break
+            if run == total and step.adaptive and total < 5 and step.acc and noisy_fraction(step.acc) > 0:
+                per_run = (time.time() - t0) / run
+                if per_run <= 600:   # CV > 30 %: auf 5 Laeufe aufstocken (Plan C7), nur einmal
+                    total, step.adaptive = 5, False
+                    step.metrics["adaptiv_aufgestockt"] = 1
     step.seconds = round(time.time() - t0, 1)
     step.cpu_user, step.cpu_sys, step.rss_mb = round(u, 1), round(s, 1), round(rss, 1)
     text = read(Path(step.log))
+    hint = diagnose(last_text or text, rc)
     if timed_out:
-        step.status, step.detail = "TIMEOUT", f">{timeout}s je Lauf. " + step.detail
+        step.status = "PARTIAL" if step.acc else "TIMEOUT"
+        step.detail = f">{timeout}s je Lauf" + (" (Teilergebnisse gesichert). " if step.acc else ". ") + step.detail
+    elif mem_hit:
+        step.status = "PARTIAL" if step.acc else "FAIL"
+        step.detail = f"Speicherlimit {mem / 1024:.1f} GiB ueberschritten, Spitzen-RSS {rss / 1024:.1f} GiB. " + step.detail
     else:
         step.rc = rc
-        step.status = "PASS" if rc == 0 else "FAIL"
+        step.status = "PASS" if rc == 0 else ("PARTIAL" if step.criterion and step.acc else "FAIL")
         if rc != 0:
             step.detail = (first_errors(text) or f"rc={rc}") + " " + step.detail
     if step.force_fail and step.status == "PASS":
         step.status = "FAIL"
+    if step.criterion and step.status == "PASS" and not step.acc:
+        step.status, step.detail = "FAIL", "Criterion lieferte keine Daten (Ziel lief, aber keine estimates.json)"
     if step.name.startswith("bench__") and step.acc:
-        step.detail = f"{len({r['benchmark'] for r in step.acc})} Benchmarks x {step.repeat} Lauf/Laeufe " + step.detail
-    if step.name.startswith("bench__") and step.status == "PASS" and not step.acc and not step.post:
+        step.detail = f"{len({r['benchmark'] for r in step.acc})} Benchmarks x {run} Lauf/Laeufe " + step.detail
+    if step.name.startswith("bench__") and step.status == "PASS" and not step.acc and not step.criterion:
         step.status, step.detail = "INFO", "ohne Criterion; Rohausgabe im Log"
+    if hint and step.status in ("FAIL", "PARTIAL", "TIMEOUT"):
+        step.detail += " | " + hint
     step.detail = step.detail.strip()
+    apply_validity(step, ctx)
+    # verwaiste Temp-Dateien (abgebrochene Laeufe) im Messmedium wegraeumen
+    if step.group in ("bench", "harness"):
+        try:
+            for p in ctx.data_dir.iterdir():
+                shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink()
+        except OSError:
+            pass
 
 
 # ---------------------------------------------------------------------------------------------
 # Auswertung
 # ---------------------------------------------------------------------------------------------
+
+SYNC_PAT = re.compile(r"(always_sync|fsync|durable_flush|sync_all|flush_file)", re.I)
+
+
+def plausibility(agg: list, recall_steps: set) -> None:
+    """Haengt jedem Benchmark Messfehler-Hinweise an (x['flags'])."""
+    groups = defaultdict(list)
+    by_name = {(x["step"], x["benchmark"]): x for x in agg}
+    for x in agg:
+        x["flags"] = []
+        if x["runs"] == 1:
+            x["flags"].append("EINZELLAUF")
+        elif x["cv_pct"] is not None and x["cv_pct"] > NOISY_CV:
+            x["flags"].append(f"NICHT BELASTBAR (CV {x['cv_pct']:.0f} %)")
+        if SYNC_PAT.search(x["benchmark"]) and x["median_ns"] < FSYNC_MIN_US * 1000:
+            x["flags"].append(f"SYNC<{FSYNC_MIN_US:g}us: kein wirksames fsync bzw. No-Op")
+        if "recall" in x["benchmark"].lower() and x["step"] not in recall_steps:
+            x["flags"].append("NUR_ZEIT: heisst Recall, exportiert aber keinen Recall")
+        if "always_sync" in x["benchmark"]:
+            for alt in ("manual_sync", "no_sync"):
+                o = by_name.get((x["step"], x["benchmark"].replace("always_sync", alt)))
+                if o and o["median_ns"] > x["median_ns"]:
+                    x["flags"].append(f"PAARUNG: {alt} langsamer als always_sync (Messartefakt)")
+                    o["flags"].append("PAARUNG: ohne Sync langsamer als mit Sync (Messartefakt)")
+        m = re.match(r"^(.*[/_=])(\d+)$", x["benchmark"])
+        if m:
+            groups[(x["step"], m.group(1))].append((int(m.group(2)), x))
+    for (_step, _g), items in groups.items():
+        items.sort(key=lambda t: t[0])
+        if len(items) < 3:
+            continue
+        p0, p1 = items[0][0], items[-1][0]
+        if p0 <= 0 or p1 / p0 < 8:
+            continue
+        tps = [x["tp_elems"] for _, x in items]
+        if not all(tps) or tps[-1] / tps[0] < 0.5 * (p1 / p0):
+            continue  # Arbeit waechst nicht mit dem Parameter: flache Kurve ist legitim (z. B. O(1)-Strukturen)
+        meds = [x["median_ns"] for _, x in items]
+        b = (meds[-1] - meds[0]) / (p1 - p0)
+        a = meds[0] - b * p0
+        share = max(0.0, min(1.0, a / meds[-1])) if meds[-1] > 0 else 0.0
+        if max(meds) / min(meds) < 1.25 or share > 0.8:
+            for _, x in items:
+                x["flags"].append(f"SETUP_DOMINIERT: Arbeit x{p1 / p0:.0f}, Zeit x{meds[-1] / meds[0]:.2f}, "
+                                  f"Fixanteil ~{share:.0%}: Bench misst Oeffnen/Schliessen, nicht die Last")
+
 
 def aggregate_bench(outdir: Path) -> list:
     raw = [r for _, rows in get_data(outdir, "bench") for r in rows]
@@ -903,95 +1979,163 @@ def aggregate_bench(outdir: Path) -> list:
     agg = []
     for (step, name), rs in sorted(groups.items()):
         meds = [x["median_ns"] for x in rs]
+        means = [x["mean_ns"] for x in rs]
         med = statistics.median(meds)
         mean = statistics.mean(meds)
         cv = statistics.stdev(meds) / mean * 100 if len(meds) > 1 and mean > 0 else None
         last = rs[-1]
         agg.append(dict(crate=step.split("__")[1], step=step, benchmark=name, runs=len(rs), median_ns=med,
-                        min_ns=min(meds), max_ns=max(meds), cv_pct=cv,
+                        min_ns=min(meds), max_ns=max(meds), mad_ns=mad(meds), cv_pct=cv,
+                        skew=statistics.mean(means) / med if med > 0 else None, tp_elems=last["tp_elems"],
                         tp_elems_s=(last["tp_elems"] / (med * 1e-9)) if last["tp_elems"] and med > 0 else None,
                         tp_bytes_s=(last["tp_bytes"] / (med * 1e-9)) if last["tp_bytes"] and med > 0 else None))
+    recall_steps = {st for st, rows in get_data(outdir, "recall") if rows}
+    plausibility(agg, recall_steps)
     write_csv(outdir / "bench_results.csv",
-              ["crate", "step", "benchmark", "laeufe", "median_ns", "min_ns", "max_ns", "cv_pct", "durchsatz_elem_s", "durchsatz_byte_s"],
-              [[x["crate"], x["step"], x["benchmark"], x["runs"], f"{x['median_ns']:.3f}", f"{x['min_ns']:.3f}", f"{x['max_ns']:.3f}",
-                "" if x["cv_pct"] is None else f"{x['cv_pct']:.2f}",
+              ["crate", "step", "benchmark", "laeufe", "median_ns", "min_ns", "max_ns", "mad_ns", "cv_pct", "mean_zu_median",
+               "durchsatz_elem_s", "durchsatz_byte_s", "belastbar", "hinweise"],
+              [[x["crate"], x["step"], x["benchmark"], x["runs"], f"{x['median_ns']:.3f}", f"{x['min_ns']:.3f}",
+                f"{x['max_ns']:.3f}", f"{x['mad_ns']:.3f}", "" if x["cv_pct"] is None else f"{x['cv_pct']:.2f}",
+                "" if x["skew"] is None else f"{x['skew']:.2f}",
                 "" if x["tp_elems_s"] is None else f"{x['tp_elems_s']:.1f}",
-                "" if x["tp_bytes_s"] is None else f"{x['tp_bytes_s']:.1f}"] for x in agg])
+                "" if x["tp_bytes_s"] is None else f"{x['tp_bytes_s']:.1f}",
+                "nein" if any(f.startswith(("NICHT", "EINZEL")) for f in x["flags"]) else "ja",
+                " | ".join(x["flags"])] for x in agg])
     return agg
+
+
+def coverage_matrix(steps: list, crates: list) -> list:
+    cols = ["stress", "loom", "miri", "asan", "tsan", "fuzz"]
+    cell: dict = defaultdict(list)
+    for s in steps:
+        p = s.name.split("__")
+        if p[0] in ("stress", "loom", "miri", "fuzz") and len(p) > 1:
+            cell[(p[1], p[0])].append(s.status)
+        elif p[0] == "san" and len(p) > 2:
+            cell[(p[2], p[1])].append(s.status)
+    rows = []
+    for c in crates:
+        r = [c]
+        for col in cols:
+            st = cell.get((c, col))
+            r.append("-" if not st else min(st, key=lambda x: STATUS_ORDER.get(x, 9)))
+        rows.append(r)
+    return ["Crate"] + cols, rows
 
 
 def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> None:
     O = ctx.outdir
     rows = [dict(nr=i, gruppe=s.group, schritt=s.name, status=s.status, rc=s.rc, sekunden=s.seconds, cpu_user_s=s.cpu_user,
-                 cpu_sys_s=s.cpu_sys, rss_mb=s.rss_mb, detail=s.detail, log=os.path.relpath(s.log, O) if s.log else "",
-                 befehl=" ".join(s.cmd), hinweis=s.note, metrics=s.metrics) for i, s in enumerate(steps)]
+                 cpu_sys_s=s.cpu_sys, rss_mb=s.rss_mb, detail=s.detail, validitaet=s.validity,
+                 log=os.path.relpath(s.log, O) if s.log else "", befehl=" ".join(s.cmd), hinweis=s.note, metrics=s.metrics)
+            for i, s in enumerate(steps)]
     (O / "results.json").write_text(json.dumps({"meta": meta, "steps": rows}, indent=2, ensure_ascii=False, default=str))
     if rows:
         with open(O / "results.csv", "w", newline="") as fh:
             w = csv.DictWriter(fh, fieldnames=[k for k in rows[0] if k != "metrics"])
             w.writeheader()
             w.writerows([{k: v for k, v in r.items() if k != "metrics"} for r in rows])
-    order = {"FAIL": 0, "TIMEOUT": 1, "SKIPPED": 2, "INFO": 3, "PASS": 4, "PENDING": 5}
     cnt = defaultdict(int)
     for s in steps:
         cnt[s.status] += 1
+    repro = not meta.get("dirty") and bool(meta.get("lock_sha256"))
     L = ["# Contextra Benchmark und Belastungstest", "",
-         f"- Commit `{meta['commit']}` ({meta['commit_date']}), Branch `{meta['branch']}`, ungespeicherte Aenderungen: {meta['dirty']}",
+         f"- Commit `{meta['commit']}` ({meta['commit_date']}), Branch `{meta['branch']}`, ungespeicherte Aenderungen: {meta['dirty']}, "
+         f"Cargo.lock `{(meta.get('lock_sha256') or 'FEHLT')[:12]}`, reproduzierbar: {'ja' if repro else 'NEIN'}",
          f"- Start {meta['start']}, Dauer {meta['duration_min']} min, Profil `{ctx.args.profil}`, Wiederholungen je Bench "
-         f"{ctx.args.repeat if ctx.args.repeat is not None else ctx.prof['repeat']}",
+         f"{ctx.args.repeat if ctx.args.repeat is not None else ctx.prof['repeat']} (adaptiv bis 5 bei CV > {NOISY_CV:g} %)",
          f"- Host: {meta['host']}", f"- CPU: {meta['cpu']}", f"- Toolchain: {meta['rustc']}",
+         f"- Messverzeichnis: `{ctx.data_dir}`, fsync wirksam: {ctx.durability_valid}",
          f"- native: {ctx.args.native}, Overflow-Checks aus: {ctx.args.no_overflow_checks}, tune: {ctx.args.tune}", "",
          "## Gesamt", ""]
-    L += [f"- **{k}**: {v}" for k, v in sorted(cnt.items(), key=lambda kv: order.get(kv[0], 9))]
+    L += [f"- **{k}**: {v}" for k, v in sorted(cnt.items(), key=lambda kv: STATUS_ORDER.get(kv[0], 9))]
+    if ctx.smoke:
+        L += ["", "**Profil smoke: Funktionstest der Pipeline, keine Messaussage.**"]
+    elif ctx.env_invalid or not ctx.durability_valid or ctx.gate_blocked:
+        L += ["", "**MESSUNG UNGUELTIG ODER EINGESCHRAENKT:**"]
+        L += [f"- Umgebung: {x}" for x in ctx.env_invalid]
+        if ctx.gate_blocked:
+            L += ["- Gate blockiert: bench/harness wurden uebersprungen"]
+        if not ctx.durability_valid:
+            L += ["- fsync im Messverzeichnis wirkungslos: alle Sync-/WAL-/LSM-/redb-Zahlen sind nur Obergrenzen"]
     hyg = get_data(O, "hygiene")
     if hyg and hyg[0][1].get("warnungen"):
-        L += ["", "**Warnungen zur Messumgebung (Ergebnisse entsprechend vorsichtig lesen):**"] + [f"- {w}" for w in hyg[0][1]["warnungen"]]
-    L += ["", "## Rote und uebersprungene Schritte", ""]
+        L += ["", "**Warnungen zur Messumgebung:**"] + [f"- {w}" for w in hyg[0][1]["warnungen"]]
+    L += ["", "## Rote Schritte, Abbrueche und Luecken", ""]
     red = [[f"`{s.name}`", s.status, s.seconds, s.detail[:300], f"`{os.path.relpath(s.log, O) if s.log else ''}`"]
-           for s in sorted(steps, key=lambda x: order.get(x.status, 9)) if s.status in ("FAIL", "TIMEOUT", "SKIPPED")]
+           for s in sorted(steps, key=lambda x: STATUS_ORDER.get(x.status, 9)) if s.status in RED | GAP and s.status != "PENDING"]
     L += table(["Schritt", "Status", "Sek", "Detail", "Log"], red) if red else ["Keine."]
     if final:
+        crates = sorted({short(c) for c in ctx.pkgs} | set(STRESS_PRIORITY))
+        crates = [c for c in crates if any(s.name.split("__")[1:2] == [c] or s.name.split("__")[2:3] == [c] for s in steps)] or crates
+        h, mr = coverage_matrix(steps, crates)
+        L += ["", "## Abdeckungsmatrix (schlechtester Status je Crate; `-` = kein Schritt geplant = Evidenzluecke)", ""] + table(h, mr)
+        unsafe = get_data(O, "unsafe")
+        if unsafe:
+            u = {k: v for k, v in unsafe[0][1].items() if v}
+            miri_cov = {short(c) for c in ctx.pkgs if any(s.name.startswith(f"miri__{short(c)}__") for s in steps)}
+            L += ["", "Crates mit `unsafe` (Anzahl) und Miri-Abdeckung: " +
+                  ", ".join(f"{k}={v}{'' if k in miri_cov else ' (OHNE Miri!)'}" for k, v in sorted(u.items(), key=lambda kv: -kv[1]))]
+        ex = [(st, e) for st, rr in get_data(O, "miri_exceptions") for e in rr]
+        if ex:
+            L += ["", "### Miri-Ausnahmen (Tests, die Miri nicht ausfuehren kann; Gegenmassnahme: ASan + Stress)", ""] + \
+                 [f"- `{st}`: {e}" for st, e in ex[:40]]
         agg = aggregate_bench(O)
         if agg:
             noisy = [x for x in agg if x["cv_pct"] is not None and x["cv_pct"] > 10]
-            L += ["", f"## Criterion: {len(agg)} Benchmarks, {len(noisy)} mit CV > 10 % ueber die Laeufe", "",
-                  "Die 30 langsamsten nach Median. Vollstaendig in `bench_results.csv`, jede Wiederholung in `bench_runs.csv`.", ""]
-            L += table(["Crate", "Benchmark", "Median", "min..max", "CV %", "Durchsatz"],
+            unrel = [x for x in agg if any(f.startswith(("NICHT", "EINZEL")) for f in x["flags"])]
+            L += ["", f"## Criterion: {len(agg)} Benchmarks, {len(noisy)} mit CV > 10 %, {len(unrel)} NICHT BELASTBAR (CV > {NOISY_CV:g} % bzw. Einzellauf)", "",
+                  "Kennzahl ist der Median der Lauf-Mediane (robust gegen Ausreisser), dazu Min..Max und MAD. Die 30 langsamsten; "
+                  "vollstaendig in `bench_results.csv`, jede Wiederholung in `bench_runs.csv`.", ""]
+            L += table(["Crate", "Benchmark", "Median", "min..max", "MAD", "CV %", "Durchsatz", "Hinweise"],
                        [[short(x["crate"]), x["benchmark"], fmt_ns(x["median_ns"]),
                          f"{fmt_ns(x['min_ns'])}..{fmt_ns(x['max_ns'])}" if x["runs"] > 1 else "-",
+                         fmt_ns(x["mad_ns"]) if x["runs"] > 1 else "-",
                          "-" if x["cv_pct"] is None else f"{x['cv_pct']:.1f}",
                          f"{x['tp_elems_s']:.3g} Elem/s" if x["tp_elems_s"] else
-                         (f"{x['tp_bytes_s'] / 1048576:.3g} MiB/s" if x["tp_bytes_s"] else "-")]
-                        for x in sorted(agg, key=lambda x: -x["median_ns"])[:30]], ["---", "---", "---:", "---:", "---:", "---:"])
-            if noisy:
-                L += ["", "Unruhigste Benchmarks (Unterschiede unterhalb dieses Rauschens sind nicht belastbar):", ""]
-                L += table(["Crate", "Benchmark", "CV %"], [[short(x["crate"]), x["benchmark"], f"{x['cv_pct']:.1f}"]
-                                                            for x in sorted(noisy, key=lambda x: -x["cv_pct"])[:15]], ["---", "---", "---:"])
+                         (f"{x['tp_bytes_s'] / 1048576:.3g} MiB/s" if x["tp_bytes_s"] else "-"),
+                         "; ".join(x["flags"])[:90]]
+                        for x in sorted(agg, key=lambda x: -x["median_ns"])[:30]], ["---", "---", "---:", "---:", "---:", "---:", "---:", "---"])
+            sus = [x for x in agg if any(f.startswith(("SYNC", "SETUP", "NUR_ZEIT", "PAARUNG")) for f in x["flags"])]
+            if sus:
+                L += ["", "### Messfehler-Verdacht (Zahl misst nicht, was der Name verspricht)", ""]
+                L += table(["Crate", "Benchmark", "Median", "Hinweis"],
+                           [[short(x["crate"]), x["benchmark"], fmt_ns(x["median_ns"]),
+                             "; ".join(f for f in x["flags"] if f.startswith(("SYNC", "SETUP", "NUR_ZEIT", "PAARUNG")))[:200]]
+                            for x in sus])
         hs = [s for s in steps if s.group == "harness" and s.metrics and not s.name.endswith("_build")]
         if hs:
             L += ["", "## Harness-Kennzahlen", ""]
             for s in hs:
                 L += [f"**`{s.name}`** ({s.status})", ""] + table(["Kennzahl", "Wert"], [[k, v] for k, v in list(s.metrics.items())[:30]],
                                                                   ["---", "---:"]) + [""]
+        rv = [(st, r) for st, rr in get_data(O, "retrieval") for r in rr]
+        if rv:
+            L += ["", "## Retrieval-Validierung (Wilson 95 %)", ""]
+            L += table(["Schritt", "Szenario", "n", "Metrik", "Wert", "95 %-Intervall", "Notiz"],
+                       [[st, r.get("pfad") or r.get("datei"), r.get("n"), r.get("metrik", "-"), r.get("wert", "-"),
+                         f"{r['ci_low']}..{r['ci_high']}" if "ci_low" in r else "-", r.get("notiz", "")] for st, r in rv[:40]])
         sc = []
         for st, iv in get_data(O, "scale"):
             sc += [[st, x["docs_inserted"], round(x["insert_rate_docs_per_sec"], 1), x["search_p50_ns"], x["search_p95_ns"],
                     x["search_p99_ns"], round(x["rss_bytes"] / 1048576, 1)] for x in iv]
         if sc:
             write_csv(O / "scale_curve.csv", ["schritt", "dokumente", "einfuegerate_docs_s", "p50_ns", "p95_ns", "p99_ns", "rss_mb"], sc)
-            L += ["## Skalierung (scale-100k)", ""] + table(["Dokumente", "Einfuegen Docs/s", "p50", "p95", "p99", "RSS MiB"],
-                  [[r[1], r[2], fmt_ns(r[3]), fmt_ns(r[4]), fmt_ns(r[5]), r[6]] for r in sc], ["---:"] * 6)
+            L += ["", "## Skalierung (scale-100k)", ""] + table(["Schritt", "Dokumente", "Einfuegen Docs/s", "p50", "p95", "p99", "RSS MiB"],
+                  [[r[0], r[1], r[2], fmt_ns(r[3]), fmt_ns(r[4]), fmt_ns(r[5]), r[6]] for r in sc], ["---", "---:", "---:", "---:", "---:", "---:", "---:"])
         st_steps = [s for s in steps if s.group == "stress"]
         if st_steps:
             L += ["", "## Stress / Belastungstests (Release, mehrere Laeufe)", ""]
-            L += table(["Crate", "Status", "Tests", "rot", "flaky", "Hang", "Detail"],
-                       [[s.name.split("__", 1)[1], s.status, s.metrics.get("tests", "-"), s.metrics.get("rot", "-"),
-                         s.metrics.get("flaky", "-"), s.metrics.get("hangs", "-"), s.detail[:160]] for s in st_steps])
+            L += table(["Crate", "Status", "Tests", "Laeufe", "rot", "flaky", "Hang/Crash", "Detail"],
+                       [[s.name.split("__", 1)[1], s.status, s.metrics.get("tests", "-"), s.metrics.get("laeufe", "-"),
+                         s.metrics.get("rot", "-"), s.metrics.get("flaky", "-"), s.metrics.get("hangs", "-"), s.detail[:160]]
+                        for s in st_steps])
         fl = [r for _, rr in get_data(O, "flake") for r in rr]
         if fl:
-            write_csv(O / "flake_report.csv", ["crate", "binary", "test", "ergebnisse_je_lauf", "art"], fl)
-            L += ["", "### Rote, flaky und haengende Tests", ""] + table(["Crate", "Test", "Art", "Ergebnisse"],
-                  [[short(r[0]), r[2] or "-", r[4], r[3][:140]] for r in fl[:60]])
+            write_csv(O / "flake_report.csv", ["crate", "binary", "test", "ergebnisse_je_lauf", "art", "meldung"],
+                      [r + [""] * (6 - len(r)) for r in fl])
+            L += ["", "### Rote, flaky und haengende Tests", ""] + table(["Crate", "Test", "Art", "Ergebnisse", "Meldung"],
+                  [[short(r[0]), r[2] or "-", r[4], r[3][:140], (r[5] if len(r) > 5 else "")[:160]] for r in fl[:60]])
         tr = [[st] + r for st, rr in get_data(O, "tests") for r in rr]
         if tr:
             write_csv(O / "tests.csv", ["schritt", "crate", "binary", "test", "ergebnisse_je_lauf"], tr)
@@ -1004,20 +2148,38 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
             L += ["", "## Ressourcenverbrauch (Top 12 nach CPU-Zeit)", ""] + table(
                 ["Schritt", "Wand s", "CPU user s", "CPU sys s", "Spitzen-RSS MiB"],
                 [[f"`{s.name}`", s.seconds, s.cpu_user, s.cpu_sys, s.rss_mb] for s in heavy], ["---", "---:", "---:", "---:", "---:"])
+        # Vollstaendigkeit
+        L += ["", "## Evidenz-Vollstaendigkeit", ""]
+        bg = defaultdict(lambda: defaultdict(int))
+        for s in steps:
+            bg[s.group][s.status] += 1
+        L += table(["Gruppe", "geplant", "PASS/INFO", "rot (FAIL/TIMEOUT/PARTIAL/UNGUELTIG/ABGEBROCHEN)", "Luecke (SKIPPED)"],
+                   [[g, sum(v.values()), v.get("PASS", 0) + v.get("INFO", 0), sum(v.get(k, 0) for k in RED),
+                     sum(v.get(k, 0) for k in GAP)] for g, v in ((g, bg[g]) for g in GROUPS if g in bg)])
     L += ["", "## Alle Schritte", ""] + table(["Gruppe", "Schritt", "Status", "Sek", "CPU s", "RSS MiB", "Detail"],
           [[s.group, f"`{s.name}`", s.status, s.seconds, round(s.cpu_user + s.cpu_sys, 1), s.rss_mb, s.detail[:140]] for s in steps])
     (O / "summary.md").write_text("\n".join(L) + "\n")
 
 
-def collect_meta(ctx: Ctx, start: dt.datetime) -> dict:
-    r = ctx.root
-    mem = re.search(r"MemTotal:\s+(\d+)", read(Path("/proc/meminfo")))
-    return dict(commit=sh("git rev-parse --short HEAD", r) or "unknown", commit_date=sh("git log -1 --format=%ci", r),
-                branch=sh("git rev-parse --abbrev-ref HEAD", r), dirty=bool(sh("git status --porcelain", r)),
-                host=f"{platform.platform()} | {ctx.ncpu} CPUs | {int(mem.group(1)) // 1024 // 1024 if mem else '?'} GiB RAM",
-                cpu=sh("lscpu 2>/dev/null | grep 'Model name' | head -1 | cut -d: -f2") or platform.processor(),
-                rustc=sh("rustc -V", r), start=start.isoformat(timespec="seconds"), duration_min=0.0, argv=" ".join(sys.argv),
-                lock_sha256=sh("sha256sum Cargo.lock | cut -d' ' -f1", r))
+def write_failures(ctx: Ctx, steps: list) -> None:
+    """Letzte 200 Logzeilen jedes nicht gruenen Schritts (Plan C6)."""
+    L = ["# Fehlerauszuege (letzte 200 Zeilen je nicht gruenem Schritt)", ""]
+    for s in sorted(steps, key=lambda x: STATUS_ORDER.get(x.status, 9)):
+        if s.status in RED | {"SKIPPED"}:
+            L += [f"## `{s.name}` - {s.status}", "", s.detail[:600], ""]
+            if s.log and Path(s.log).exists():
+                L += ["```", *read(Path(s.log)).splitlines()[-200:], "```", ""]
+    (ctx.outdir / "failures.md").write_text("\n".join(L) + "\n")
+
+
+def archive_logs(ctx: Ctx) -> None:
+    d = ctx.outdir / "logs"
+    if d.is_dir():
+        try:
+            with tarfile.open(ctx.outdir / "logs.tar.gz", "w:gz") as tf:
+                tf.add(d, arcname="logs")
+        except OSError:
+            pass
 
 
 def compare_runs(a: Path, b: Path) -> int:
@@ -1026,57 +2188,74 @@ def compare_runs(a: Path, b: Path) -> int:
         if not f.exists():
             return {}
         with open(f) as fh:
-            return {f"{r['crate']}/{r['benchmark']}": (float(r["median_ns"]), float(r["cv_pct"]) if r["cv_pct"] else 0.0)
+            return {f"{r['crate']}/{r['benchmark']}": (float(r["median_ns"]), float(r["cv_pct"]) if r["cv_pct"] else 0.0,
+                                                       float(r.get("mad_ns") or 0.0), r.get("belastbar", "ja") == "ja")
                     for r in csv.DictReader(fh)}
     ba, bb = load(a), load(b)
     out = ["# Vergleich", "", f"A: `{a}`", f"B: `{b}`", "",
-           "Nur Abweichungen > 5 % und ueber dem Rauschen (max. CV beider Laeufe). Negativ = B schneller.", "",
-           "| Benchmark | A | B | Delta | Rauschen |", "|---|---:|---:|---:|---:|"]
+           "Regressions-Gate (Plan C7): Fehler nur, wenn Median_B > Median_A x 1,10 UND Differenz > 3 x MAD (groesserer MAD beider Laeufe) "
+           "UND beide Messungen belastbar. Nicht belastbare Benches gehen in kein Gate ein. Negativ = B schneller.", "",
+           "| Benchmark | A | B | Delta | 3xMAD | Urteil |", "|---|---:|---:|---:|---:|---|"]
+    regressions = 0
     for k in sorted(set(ba) & set(bb)):
-        d = (bb[k][0] - ba[k][0]) / ba[k][0] * 100 if ba[k][0] else 0
-        noise = max(ba[k][1], bb[k][1])
-        if abs(d) > 5 and abs(d) > noise:
-            out.append(f"| `{k}` | {fmt_ns(ba[k][0])} | {fmt_ns(bb[k][0])} | {d:+.1f} % | {noise:.1f} % |")
+        (ma, cva, madа, oka), (mb, cvb, madb, okb) = ba[k], bb[k]
+        d = (mb - ma) / ma * 100 if ma else 0.0
+        m3 = 3 * max(madа, madb)
+        if abs(d) <= 5 and abs(mb - ma) <= m3:
+            continue
+        if not (oka and okb):
+            verdict = "NICHT BELASTBAR"
+        elif mb > ma * 1.10 and (mb - ma) > m3:
+            verdict, regressions = "REGRESSION", regressions + 1
+        elif mb < ma * 0.90 and (ma - mb) > m3:
+            verdict = "schneller"
+        else:
+            verdict = "im Rauschen"
+        out.append(f"| `{k}` | {fmt_ns(ma)} | {fmt_ns(mb)} | {d:+.1f} % | {fmt_ns(m3)} | {verdict} |")
+    out += ["", f"**Regressionen: {regressions}**"]
     text = "\n".join(out) + "\n"
     (b / "vergleich.md").write_text(text)
     print(text)
-    return 0
+    return 1 if regressions else 0
 
 
 # ---------------------------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------------------------
 
-def find_root(args) -> Path:
-    root = Path(args.root).resolve()
-    if "[workspace]" in read(root / "Cargo.toml"):
-        return root
-    target = root / "contextra"
-    if "[workspace]" not in read(target / "Cargo.toml"):
-        if not shutil.which("git"):
-            raise SystemExit("git fehlt und kein Repo gefunden. Bitte git installieren oder im Repo-Root starten.")
-        print(f"Klone {args.repo_url} -> {target}")
-        if subprocess.run(["git", "clone", args.repo_url, str(target)]).returncode != 0:
-            raise SystemExit("git clone fehlgeschlagen (Netz/Proxy?)")
-    return target
-
-
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Contextra: autonomes Setup, Benchmarking, Belastungstest")
+    ap = argparse.ArgumentParser(description="Contextra: autonomes Setup, Benchmarking, Belastungs- und Tiefenpruefung")
     ap.add_argument("--profil", choices=sorted(PROFILES), default="standard")
-    ap.add_argument("--gruppen", help=f"kommagetrennt aus {','.join(GROUPS)} (Standard: alle ausser deep)")
-    ap.add_argument("--deep", action="store_true", help="zusaetzlich Gruppe deep (Loom, cargo-fuzz)")
+    ap.add_argument("--gruppen", help=f"kommagetrennt aus {','.join(GROUPS)} (Standard: alle; deep nicht bei smoke)")
+    ap.add_argument("--deep", action="store_true", help="deep auch im Profil smoke (sonst Standard an)")
+    ap.add_argument("--no-deep", action="store_true", help="Loom/Miri/Sanitizer/Fuzz weglassen")
     ap.add_argument("--only", help="Crates (Kurzname), z. B. store,vector")
     ap.add_argument("--repeat", type=int, help="Wiederholungen je Criterion-Bench")
+    ap.add_argument("--no-adaptive-repeat", action="store_true", help="CV>30 %%: nicht automatisch auf 5 Laeufe aufstocken")
     ap.add_argument("--native", action="store_true", help="-C target-cpu=native")
     ap.add_argument("--no-overflow-checks", action="store_true", help="overflow-checks in release/bench aus (A/B-Vergleich)")
-    ap.add_argument("--tune", action="store_true", help="Governor=performance, Turbo aus (braucht root/sudo ohne Passwort), danach Reset")
+    ap.add_argument("--tune", action="store_true", help="Governor=performance, Turbo aus, swapoff (root/sudo ohne Passwort), danach Reset")
+    ap.add_argument("--allow-dirty-env", action="store_true",
+                    help="Messumgebungs-Gate nicht abbrechen lassen; alle Messergebnisse werden UNGUELTIG markiert")
+    ap.add_argument("--quiet-wait-min", type=float, default=5.0, help="max. Wartezeit auf ruhigen Host (Last/CPU < 0,25)")
+    ap.add_argument("--data-dir", help="Messverzeichnis auf einem echten Blockgeraet (wird TMPDIR/BENCH_DATA_DIR)")
+    ap.add_argument("--fsync-min-us", type=float, default=FSYNC_MIN_US, help="darunter gilt fsync als wirkungslos")
+    ap.add_argument("--mem-limit-gib", type=float, help="Speicherlimit je Mess-/Teststart (Standard 80 %% RAM; Watchdog, kein OOM-Kill)")
+    ap.add_argument("--max-minuten", type=int, help="globales Zeitbudget; Rest wird als ABGEBROCHEN protokolliert")
+    ap.add_argument("--budget-file", help="Zeitbudgets je Bench-Ziel (TOML ab Python 3.11, sonst JSON)")
+    ap.add_argument("--no-fix-manifests", action="store_true", help="fehlendes `harness = false` NICHT voruebergehend ergaenzen")
+    ap.add_argument("--min-queries", type=int, default=200, help="Mindestzahl Abfragen im Retrieval-Harness")
+    ap.add_argument("--core-stress-runs", type=int, default=6, help="Mindest-Stresslaeufe fuer mvcc/store/vector/simd/graph/sys/db/engine")
+    ap.add_argument("--stress-runs", type=int, help="Stresslaeufe je Crate ueberschreiben (z. B. 20)")
+    ap.add_argument("--loom-preemptions", type=int, help="LOOM_MAX_PREEMPTIONS (Standard je Profil)")
+    ap.add_argument("--fuzz-sekunden", type=int, help="Fuzzzeit je Target (Standard je Profil)")
+    ap.add_argument("--gaps-ok", action="store_true", help="Exit-Code ignoriert SKIPPED-Luecken")
     ap.add_argument("--env", action="append", metavar="K=V")
     ap.add_argument("--baseline"), ap.add_argument("--save-baseline")
     ap.add_argument("--target-dir"), ap.add_argument("--jobs", type=int)
     ap.add_argument("--min-free-gb", type=float, default=MIN_FREE_GB)
     ap.add_argument("--timeout-faktor", type=float, default=1.0)
-    ap.add_argument("--no-install", action="store_true", help="rustup nicht installieren")
+    ap.add_argument("--no-install", action="store_true", help="rustup/Cargo-Tools nicht installieren")
     ap.add_argument("--no-system-install", action="store_true", help="keine Systempakete installieren")
     ap.add_argument("--fail-fast", action="store_true")
     ap.add_argument("--list", action="store_true", help="Plan zeigen (benoetigt vorhandene Toolchain fuer die Bench-Liste)")
@@ -1090,7 +2269,12 @@ def main() -> int:
     if sys.version_info < (3, 9):
         sys.exit("Python 3.9+ erforderlich")
 
-    groups = {g.strip() for g in args.gruppen.split(",")} if args.gruppen else set(GROUPS) - {"deep"}
+    if args.gruppen:
+        groups = {g.strip() for g in args.gruppen.split(",")}
+    else:
+        groups = set(GROUPS)
+        if args.no_deep or (args.profil == "smoke" and not args.deep):
+            groups.discard("deep")
     if args.deep:
         groups.add("deep")
     bad = groups - set(GROUPS)
@@ -1107,40 +2291,42 @@ def main() -> int:
     ctx = Ctx(root, outdir, args)
     add_cargo_to_path(ctx)
     meta = collect_meta(ctx, start)
+    ctx.meta = meta
     t_start = time.time()
     previous = {}
     if args.resume and (outdir / "results.json").exists():
         previous = {s["schritt"]: s for s in json.loads((outdir / "results.json").read_text())["steps"]}
+    if not args.list:
+        save_worktree(ctx)
+        atexit.register(restore_manifests, ctx)
 
     steps: list = build_plan(ctx, groups)
     by_name = {s.name: s for s in steps}
-    if args.deep and "deep" in groups:
-        steps.append(Step("deep", "fuzz_tooling", py=step_fuzz_tooling, dep="cargo_fetch", timeout=10**6))
-        by_name["fuzz_tooling"] = steps[-1]
 
-    def expand() -> None:
-        extra = expand_plan(ctx, groups)
+    def expand(apply: bool = True) -> None:
+        extra = expand_plan(ctx, groups, apply)
         steps.extend(extra)
         by_name.update({e.name: e for e in extra})
 
-    if args.list:  # nur Plan: einzig cargo metadata (lesend) wird ausgefuehrt
+    if args.list:  # nur Plan: einzig cargo metadata (lesend) wird ausgefuehrt, nichts wird veraendert
         if shutil.which("cargo") and step_metadata(ctx, Step("setup", "m", py=None))[0] == "PASS":
-            expand()
+            expand(apply=False)
         else:
             print("Hinweis: ohne cargo/Toolchain ist nur der Setup-Teil des Plans bekannt.")
         for n, s in enumerate(steps):
-            print(f"{n:03d} [{s.group:7s}] {s.name:55s} {' '.join(s.cmd) if s.cmd else '(Python-Schritt)'}")
+            print(f"{n:03d} [{s.group:7s}] {s.name:58s} {' '.join(s.cmd) if s.cmd else '(Python-Schritt)'}")
         print(f"\n{len(steps)} Schritte geplant.")
         return 0
 
     print(f"Ausgabe: {outdir}\nPlatz frei: {free_gb(root):.1f} GiB\n")
     expanded = False
+    stop_reason = ""
     i = 0
     try:
         while i < len(steps):
             s = steps[i]
             prev = previous.get(s.name)
-            if prev and prev["status"] in ("PASS", "INFO") and s.name not in ("rust_toolchain", "workspace_metadata"):
+            if prev and prev["status"] in ("PASS", "INFO") and s.name not in ("rust_toolchain", "workspace_metadata", "messumgebung"):
                 s.status, s.seconds, s.detail = prev["status"], prev["sekunden"], (prev["detail"] + " (uebernommen)").strip()
                 s.log = str(outdir / prev["log"]) if prev["log"] else ""
                 s.metrics = prev.get("metrics") or {}
@@ -1151,7 +2337,7 @@ def main() -> int:
                 if s.name == "rust_toolchain":
                     ctx.cargo_ok = s.status == "PASS"
                 print(f"{s.status} ({s.seconds}s) {s.detail[:110]}")
-            if s.name == "messhygiene" and not expanded:
+            if s.name == "messumgebung" and not expanded:
                 expanded = True
                 if ctx.pkgs:
                     expand()
@@ -1160,18 +2346,37 @@ def main() -> int:
             meta["duration_min"] = round((time.time() - t_start) / 60, 1)
             write_reports(ctx, steps, meta)
             if args.fail_fast and s.status in ("FAIL", "TIMEOUT") and s.group != "setup":
-                print("Abbruch (--fail-fast)")
+                stop_reason = "Abbruch durch --fail-fast nach " + s.name
+                print(stop_reason)
                 break
             i += 1
     except KeyboardInterrupt:
+        stop_reason = "Abbruch durch Benutzer (Strg-C)"
         print(f"\nAbgebrochen. Zwischenstand gespeichert. Fortsetzen: --resume {outdir}")
+    except Exception as e:  # Runner-Fehler darf Evidenz nicht verlieren
+        stop_reason = f"Runner-Fehler {type(e).__name__}: {e}"
+        (outdir / "runner_error.txt").write_text(traceback.format_exc())
+        print(f"\nRunner-Fehler: {e} (runner_error.txt)")
     finally:
         untune(ctx)
+        if ctx.manifest_orig:
+            (outdir / "manifest.patch").write_text(manifest_patch_text(ctx, ctx.manifest_orig))
+        restore_manifests(ctx)
+        if not args.data_dir or True:
+            shutil.rmtree(ctx.data_dir, ignore_errors=True) if ctx.data_dir.name.startswith(("contextra-bench-", "tmp")) else None
+    for s in steps:  # nie stilles PENDING: Abbruchgrund festhalten (Plan C6)
+        if s.status == "PENDING":
+            s.status, s.detail = "ABGEBROCHEN", stop_reason or "Lauf endete vor diesem Schritt"
+            s.log = s.log or ""
     meta["duration_min"] = round((time.time() - t_start) / 60, 1)
+    meta["abbruchgrund"] = stop_reason
     write_reports(ctx, steps, meta, final=True)
-    red = [s for s in steps if s.status in ("FAIL", "TIMEOUT")]
-    print(f"\nFertig in {meta['duration_min']} min. FAIL/TIMEOUT: {len(red)}  -> {outdir}/summary.md")
-    return 1 if red else 0
+    write_failures(ctx, steps)
+    archive_logs(ctx)
+    red = [s for s in steps if s.status in RED]
+    gaps = [s for s in steps if s.status in GAP]
+    print(f"\nFertig in {meta['duration_min']} min. rot: {len(red)}  Luecken: {len(gaps)}  -> {outdir}/summary.md")
+    return 1 if red or (gaps and not args.gaps_ok) else 0
 
 
 if __name__ == "__main__":
