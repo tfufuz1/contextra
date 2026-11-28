@@ -34,6 +34,7 @@ pub(crate) struct StoreDeps {
     pub data_dir: PathBuf,
     pub io: StoreIo,
     pub key_manager: Option<Arc<KeyManager>>,
+    pub wal_flusher_window_micros: Option<u64>,
     pub state: Arc<RwLock<LsmState>>,
     pub sstables: Arc<RwLock<Vec<Arc<SstableReader>>>>,
     pub wal: Arc<RwLock<Arc<Wal>>>,
@@ -394,9 +395,13 @@ pub(crate) async fn erase_wal_cut(
     let _flush_lock = deps.flush_mutex.lock().await;
     let flush_id = deps.flush_counter.fetch_add(1, Ordering::SeqCst);
     let new_wal_path = deps.data_dir.join(format!("wal-{:020}.log", flush_id));
-    let new_wal = Wal::open_with_key_manager(new_wal_path, deps.key_manager.clone())
-        .await
-        .map_err(|e| ErasureError::Io(e.to_string()))?;
+    let new_wal = Wal::open_for_lsm(
+        new_wal_path,
+        deps.key_manager.clone(),
+        deps.wal_flusher_window_micros,
+    )
+    .await
+    .map_err(|e| ErasureError::Io(e.to_string()))?;
 
     let (to_flush, old_wal) = {
         let _commit_lock = deps.commit_mutex.lock().await;

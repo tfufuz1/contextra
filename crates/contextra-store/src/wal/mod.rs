@@ -667,6 +667,32 @@ impl Wal {
         .await
     }
 
+    /// Oeffnet ein WAL fuer den LSM-Schreibpfad (WP-S10, INV-W1).
+    ///
+    /// Identisch zu [`Wal::open_with_key_manager`], setzt aber das Flusher-Sammelfenster
+    /// explizit. Der Flusher drainiert wartende Kommandos bereits per `try_recv`; ein
+    /// zusaetzliches Warten auf einen leeren Kanal kostet nur Latenz (mind. 1 ms
+    /// Timer-Aufloesung). `None` behaelt den Default von [`WalFlusherConfig`].
+    pub async fn open_for_lsm(
+        path: impl AsRef<Path>,
+        key_manager: Option<Arc<KeyManager>>,
+        flusher_window_micros: Option<u64>,
+    ) -> Result<Self> {
+        let mut flusher_config = WalFlusherConfig::default();
+        if let Some(w) = flusher_window_micros {
+            flusher_config.batch_window_micros = w;
+        }
+        Self::open_with_config(
+            path,
+            WalConfig {
+                key_manager,
+                flusher_config,
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
     /// Opens or creates a WAL file with explicit configuration options.
     pub async fn open_with_config(path: impl AsRef<Path>, config: WalConfig) -> Result<Self> {
         let path = path.as_ref().to_path_buf();

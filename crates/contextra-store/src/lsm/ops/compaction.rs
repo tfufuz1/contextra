@@ -49,7 +49,12 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
             .config
             .path
             .join(format!("wal-{:020}.log", flush_id));
-        let new_wal = Wal::open_with_key_manager(wal_path, storage.key_manager.clone()).await?;
+        let new_wal = Wal::open_for_lsm(
+            wal_path,
+            storage.key_manager.clone(),
+            storage.config.wal_flusher_window_micros,
+        )
+        .await?;
         Some(new_wal)
     } else {
         None
@@ -73,7 +78,12 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
                         .config
                         .path
                         .join(format!("wal-{:020}.log", flush_id));
-                    Wal::open_with_key_manager(wal_path, storage.key_manager.clone()).await?
+                    Wal::open_for_lsm(
+                        wal_path,
+                        storage.key_manager.clone(),
+                        storage.config.wal_flusher_window_micros,
+                    )
+                    .await?
                 }
             };
 
