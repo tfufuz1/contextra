@@ -7,7 +7,7 @@
 use super::types::{DiskAnnIndex, SearchCandidate};
 use contextra_types::{ContextraError, DistanceMetric, DocId, Result, ScoredDocument};
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap, HashSet};
+use std::collections::{BTreeMap, BinaryHeap};
 
 impl DiskAnnIndex {
     /// Executes a predicate-augmented vector search using ACORN 2-hop neighbor expansion during graph traversal.
@@ -148,8 +148,7 @@ impl DiskAnnIndex {
         }
 
         // Deduplicate matching results by DocId, retaining best distance
-        let mut best_matching: BTreeMap<DocId, f32> =
-            BTreeMap::new();
+        let mut best_matching: BTreeMap<DocId, f32> = BTreeMap::new();
         for (doc_id, dist) in matching_results {
             best_matching
                 .entry(doc_id)

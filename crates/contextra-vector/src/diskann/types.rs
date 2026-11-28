@@ -11,7 +11,6 @@ use ahash::AHashMap;
 use contextra_types::{ContextraError, DocId, Result};
 use memmap2::Mmap;
 use parking_lot::RwLock;
-use std::io::Read;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::Arc;
 
@@ -77,7 +76,7 @@ mod tests {
     }
 
     #[test]
-    fn test_try_new_corrupt_magic_fails_immediately() {
+    fn test_try_new_corrupt_magic_defers_validation_to_load() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("corrupt_magic.dann");
         std::fs::write(
@@ -91,23 +90,26 @@ mod tests {
             dimension: 4,
             max_degree: 8,
             sector_size: 512,
+            fallback_policy: crate::diskann::config::DiskAnnFallbackPolicy::FailFast,
             ..Default::default()
         };
 
-        let res = DiskAnnIndex::try_new(config);
+        // try_new führt kein I/O auf der Indexdatei aus; `load` validiert und liefert typisierte Fehler.
+        let index = DiskAnnIndex::try_new(config).expect("try_new does not touch the file");
+        let res = index.load_sync();
         assert!(res.is_err());
         let err = res.err().unwrap();
         match err {
             ContextraError::Storage(msg) => assert!(
-                msg.contains("bad magic"),
-                "Expected bad magic error, got: {msg}"
+                msg.contains("bad magic") || msg.contains("too small"),
+                "Expected bad magic / too small error, got: {msg}"
             ),
             other => panic!("Expected Storage error with bad magic, got {:?}", other),
         }
     }
 
     #[test]
-    fn test_try_new_truncated_file_fails_immediately() {
+    fn test_try_new_truncated_file_defers_validation_to_load() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("truncated.dann");
         // Only write 10 bytes (smaller than DiskAnnHeader::SIZE = 40)
@@ -118,10 +120,13 @@ mod tests {
             dimension: 4,
             max_degree: 8,
             sector_size: 512,
+            fallback_policy: crate::diskann::config::DiskAnnFallbackPolicy::FailFast,
             ..Default::default()
         };
 
-        let res = DiskAnnIndex::try_new(config);
+        // try_new führt kein I/O auf der Indexdatei aus; `load` validiert und liefert typisierte Fehler.
+        let index = DiskAnnIndex::try_new(config).expect("try_new does not touch the file");
+        let res = index.load_sync();
         assert!(res.is_err());
         let err = res.err().unwrap();
         match err {
@@ -202,59 +207,9 @@ impl DiskAnnIndex {
         let raw_node_size = vector_size + neighbors_size + doc_id_size;
         let node_size_bytes = raw_node_size.div_ceil(config.sector_size) * config.sector_size;
 
-        if config.index_path.exists() {
-            let mut file = std::fs::File::open(&config.index_path).map_err(ContextraError::Io)?;
-            let metadata = file.metadata().map_err(ContextraError::Io)?;
-            let file_len = metadata.len() as usize;
-
-            if file_len < DiskAnnHeader::SIZE {
-                return Err(ContextraError::Storage(
-                    "DiskANN file too small for header".into(),
-                ));
-            }
-
-            let mut header_buf = [0u8; DiskAnnHeader::SIZE];
-            file.read_exact(&mut header_buf)
-                .map_err(ContextraError::Io)?;
-
-            let header = DiskAnnHeader::try_from_bytes(&header_buf)?;
-
-            if config.sector_size != header.sector_size as usize {
-                return Err(ContextraError::Index(format!(
-                    "DiskANN-Index inkompatibel: Config-sector_size={} stimmt nicht mit \
-                     Header-sector_size={} überein. Index muss neu aufgebaut werden.",
-                    config.sector_size, header.sector_size
-                )));
-            }
-
-            let header_sector_size = header.sector_size as usize;
-            if header_sector_size == 0 {
-                return Err(ContextraError::Storage(
-                    "DiskANN header corrupt: sector_size is 0".into(),
-                ));
-            }
-
-            let header_vector_size = if header.quantized != 0 {
-                header.dimension as usize
-            } else {
-                header.dimension as usize * 4
-            };
-            let header_neighbors_size = 4 + (header.max_degree as usize * 4);
-            let header_raw_node_size = header_vector_size + header_neighbors_size + doc_id_size;
-            let header_node_size_bytes =
-                header_raw_node_size.div_ceil(header_sector_size) * header_sector_size;
-            let start_offset =
-                DiskAnnHeader::SIZE.div_ceil(header_sector_size) * header_sector_size;
-            let expected_min_size = start_offset.saturating_add(
-                (header.node_count as usize).saturating_mul(header_node_size_bytes),
-            );
-            if file_len < expected_min_size {
-                return Err(ContextraError::Storage(format!(
-                    "DiskANN file truncated or corrupt node_count: file len {}, expected at least {}",
-                    file_len, expected_min_size
-                )));
-            }
-        }
+        // Hinweis: Die Validierung einer vorhandenen Indexdatei (Header, Sektorgröße, node_count)
+        // erfolgt ausschließlich in `load_sync`. Eine Vorab-Prüfung hier würde die
+        // `DiskAnnFallbackPolicy` unerreichbar machen (korrupte Datei => `try_new` scheitert).
 
         Ok(Self {
             inner: Arc::new(DiskAnnIndexInner {
