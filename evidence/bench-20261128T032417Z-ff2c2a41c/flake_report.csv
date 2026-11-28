@@ -1,0 +1,5 @@
+crate,binary,test,ergebnisse_je_lauf,art
+contextra-bench,tests/scale_100k_smoke.rs,test_scale_100k_smoke,par#1:ok;t2n#3:ok,flaky
+contextra,tests/deletion_e2e.rs,test_tdel_1_canary_bytes_erased_after_compaction,par#1:FAILED;t1#2:FAILED;t2n#3:FAILED;ign:FAILED,rot
+contextra,tests/wiring_matrix.rs,open_compliance_profile_succeeds_without_license,par#1:FAILED;t1#2:FAILED;t2n#3:FAILED;ign:FAILED,rot
+contextra-engine,tests/tenant_index_persistence_reload.rs,test_tenant_drop_collection_invalidates_cache_and_clears_data,par#1:FAILED;t1#2:FAILED;t2n#3:FAILED;ign:FAILED,rot
