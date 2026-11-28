@@ -200,6 +200,10 @@ pub struct HnswColdCore {
     pub quantizer: RwLock<Option<crate::quantize::ScalarQuantizer>>,
     pub sq8_bias: RwLock<Sq8Bias>,
     pub mmap_index: RwLock<Option<crate::persistence::MmapIndex>>,
+    /// Durability-Zustand (INV-VEC-FSYNC-1): vergiftet nach fsync/rename-Fehler.
+    pub durability: crate::persistence::durable::DurabilityState,
+    /// Serialisiert parallele `save`-Aufrufe (Lock-Rang L1, vor `write_mutex`).
+    pub save_mutex: Mutex<()>,
     pub seq_log: RwLock<contextra_mvcc::SequenceLog>,
     pub rebuild_count: AtomicU64,
     pub visited_dead_nodes: AtomicU64,
@@ -278,11 +282,15 @@ impl HnswIndex {
                     quantizer: RwLock::new(None),
                     sq8_bias: RwLock::new(Sq8Bias::default()),
                     mmap_index: RwLock::new(None),
+                    durability: crate::persistence::durable::DurabilityState::new(),
+                    save_mutex: Mutex::new(()),
                     seq_log: RwLock::new(contextra_mvcc::SequenceLog::new()),
                     rebuild_count: AtomicU64::new(0),
                     visited_dead_nodes: AtomicU64::new(0),
                     deleted_nodes: RwLock::new(RoaringTreemap::new()),
-                    erased_docs: RwLock::new(std::sync::Arc::new(std::collections::BTreeSet::new())),
+                    erased_docs: RwLock::new(
+                        std::sync::Arc::new(std::collections::BTreeSet::new()),
+                    ),
                     compute_pool,
                     rng,
                     clock: RwLock::new(clock),
@@ -372,11 +380,15 @@ impl HnswIndex {
                     quantizer: RwLock::new(None),
                     sq8_bias: RwLock::new(Sq8Bias::default()),
                     mmap_index: RwLock::new(None),
+                    durability: crate::persistence::durable::DurabilityState::new(),
+                    save_mutex: Mutex::new(()),
                     seq_log: RwLock::new(contextra_mvcc::SequenceLog::new()),
                     rebuild_count: AtomicU64::new(0),
                     visited_dead_nodes: AtomicU64::new(0),
                     deleted_nodes: RwLock::new(RoaringTreemap::new()),
-                    erased_docs: RwLock::new(std::sync::Arc::new(std::collections::BTreeSet::new())),
+                    erased_docs: RwLock::new(
+                        std::sync::Arc::new(std::collections::BTreeSet::new()),
+                    ),
                     compute_pool,
                     rng,
                     clock: RwLock::new(clock),
@@ -566,7 +578,7 @@ impl HnswIndex {
             .mmap_index
             .read()
             .as_ref()
-            .map(|m| m.header.node_count() as usize)
+            .map(|m| m.header().node_count() as usize)
             .unwrap_or(0);
         let m = self.inner.cold.config.m;
         if node_idx < mmap_count {
@@ -647,6 +659,17 @@ impl HnswIndex {
     }
 
     pub fn load_mmap_sync(&self, path: impl AsRef<std::path::Path>) -> Result<()> {
+        let path = path.as_ref();
+        // Verwaiste Temp-Dateien eines abgestürzten Saves aufräumen. Best Effort: ein Fehler
+        // beim Aufräumen darf das Laden einer intakten Datei nicht verhindern.
+        if let (Some(dir), Some(name)) = (
+            path.parent().filter(|p| !p.as_os_str().is_empty()),
+            path.file_name().and_then(|n| n.to_str()),
+        ) {
+            if let Err(e) = crate::persistence::durable::sweep_stale_tmp(dir, name) {
+                tracing::warn!(error = %e, "sweep of stale HNSW tmp files failed");
+            }
+        }
         let mmap_index = crate::persistence::MmapIndex::open(path)?;
         self.load_mmap_from_instance(mmap_index)
     }
@@ -659,8 +682,8 @@ impl HnswIndex {
         &self,
         mmap_index: crate::persistence::MmapIndex,
     ) -> Result<()> {
-        let ep = if mmap_index.header.entry_point() >= 0 {
-            Some(mmap_index.header.entry_point() as usize)
+        let ep = if mmap_index.header().entry_point() >= 0 {
+            Some(mmap_index.header().entry_point() as usize)
         } else {
             None
         };
@@ -678,11 +701,11 @@ impl HnswIndex {
             self.inner.hot.max_layer.store(max_layer, Ordering::SeqCst);
         }
 
-        *self.inner.cold.sq8_bias.write() = mmap_index.header.sq8_bias();
+        *self.inner.cold.sq8_bias.write() = mmap_index.header().sq8_bias();
 
-        if mmap_index.header.is_quantized() {
+        if mmap_index.header().is_quantized() {
             let dim = self.inner.cold.config.dimension;
-            let header = &mmap_index.header;
+            let header = &mmap_index.header();
 
             let mut mins = Vec::new();
             let mut maxes = Vec::new();
@@ -693,8 +716,8 @@ impl HnswIndex {
             {
                 let offset = header.quant_calibration_offset() as usize;
                 let cal_bytes = mmap_index
-                    .mmap
-                    .get(offset..offset + dim * 4 * 2)
+                    .bytes()
+                    .get(offset..offset.saturating_add(dim * 4 * 2))
                     .ok_or_else(|| {
                         ContextraError::Storage("Calibration segment out of bounds".into())
                     })?;
@@ -742,18 +765,23 @@ impl HnswIndex {
             });
         }
 
+        self.inner.cold.durability.clear();
         let mut guard = self.inner.cold.mmap_index.write();
         self.inner
             .hot
             .last_tx_id
-            .store(mmap_index.header.last_tx_id(), Ordering::SeqCst);
+            .store(mmap_index.header().last_tx_id(), Ordering::SeqCst);
         *guard = Some(mmap_index);
         Ok(())
     }
 
-    pub(super) fn save_internal(&self, path: impl AsRef<std::path::Path>) -> Result<()> {
+    /// Serialisiert einen konsistenten Snapshot in den Speicher.
+    ///
+    /// Aufrufer hält `write_mutex`. Es findet **keine** Datei-I/O statt, damit der Schreib-Mutex
+    /// nie über `fsync`/`rename` gehalten wird (WP-5.2). Kosten: transient ein zusätzlicher
+    /// Puffer in Indexgröße.
+    pub(super) fn serialize_snapshot(&self) -> Result<Vec<u8>> {
         let inner = &self.inner;
-        let path_buf = path.as_ref().to_path_buf();
 
         use std::io::{Seek, Write};
 
@@ -761,10 +789,7 @@ impl HnswIndex {
         let entry_point = inner.hot.get_entry_point();
         let q_guard = inner.cold.quantizer.read();
 
-        let temp_path = path_buf.with_extension("hnsw.tmp");
-        let file = std::fs::File::create(&temp_path).map_err(|e| {
-            ContextraError::Storage(format!("Failed to create temporary HNSW file: {}", e))
-        })?;
+        let file = std::io::Cursor::new(Vec::new());
         let mut writer = std::io::BufWriter::new(file);
 
         let node_count = nodes.len();
@@ -933,30 +958,49 @@ impl HnswIndex {
             file.write_all(&record.to_bytes())
                 .map_err(|e| ContextraError::Storage(e.to_string()))?;
         }
-        file.sync_all()
-            .map_err(|e| ContextraError::Storage(e.to_string()))?;
+        Ok(file.into_inner())
+    }
 
-        std::fs::rename(&temp_path, &path_buf).map_err(|e| {
-            ContextraError::Storage(format!("Failed to rename temporary HNSW file: {}", e))
-        })?;
-
-        if let Some(parent) = path_buf.parent() {
-            if let Ok(parent_dir) = std::fs::File::open(parent) {
-                parent_dir.sync_all().map_err(|e| {
-                    ContextraError::Storage(format!(
-                        "Failed to fsync parent directory after rename: {}",
-                        e
-                    ))
-                })?;
-            }
+    /// Schreibt einen serialisierten Snapshot atomar und durable (ohne `write_mutex`).
+    ///
+    /// Nach einem fsync-/rename-/Dir-Sync-Fehler wird der Index vergiftet; weitere Saves werden
+    /// bis zum Neuladen verweigert (INV-VEC-FSYNC-1).
+    pub(super) fn persist_snapshot(&self, path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+        use std::io::Write;
+        let cold = &self.inner.cold;
+        if cold.durability.is_poisoned() {
+            return Err(ContextraError::Storage(
+                "durability poisoned: a previous fsync/rename failed; reload the index before saving again"
+                    .into(),
+            ));
         }
-
+        let mut w = crate::persistence::durable::AtomicFileWriter::create(path).map_err(|e| {
+            ContextraError::Storage(format!("Failed to create temporary HNSW file: {e}"))
+        })?;
+        w.write_all(bytes)
+            .map_err(|e| ContextraError::Storage(format!("Failed to write HNSW snapshot: {e}")))?;
+        w.commit().map_err(|e| {
+            cold.durability.observe(&e);
+            ContextraError::Storage(format!("durable HNSW commit failed: {e}"))
+        })?;
         Ok(())
     }
 
+    /// Serialisieren + Persistieren unter dem bereits gehaltenen `write_mutex` (Erasure-Pfad).
+    pub(super) fn save_internal(&self, path: impl AsRef<std::path::Path>) -> Result<()> {
+        let bytes = self.serialize_snapshot()?;
+        self.persist_snapshot(path.as_ref(), &bytes)
+    }
+
     pub fn save_sync(&self, path: impl AsRef<std::path::Path>) -> Result<()> {
-        let _lock = self.inner.hot.write_mutex.lock();
-        self.save_internal(path)
+        // Lock-Rang: save_mutex (L1) vor write_mutex (L2). Der Schreib-Mutex wird nur für die
+        // In-Memory-Serialisierung gehalten, nicht über fsync/rename (WP-5.2).
+        let _save = self.inner.cold.save_mutex.lock();
+        let bytes = {
+            let _write = self.inner.hot.write_mutex.lock();
+            self.serialize_snapshot()?
+        };
+        self.persist_snapshot(path.as_ref(), &bytes)
     }
 
     pub fn save(&self, path: impl AsRef<std::path::Path>) -> Result<()> {

@@ -154,7 +154,7 @@ async fn extract_raw_layer0_connections(
 ) -> HashMap<u64, Vec<u32>> {
     index.save(save_path).expect("save failed");
     let mmap = MmapIndex::open(save_path).expect("MmapIndex open failed");
-    let node_count = mmap.header.node_count() as usize;
+    let node_count = mmap.header().node_count() as usize;
 
     let mut conn_map = HashMap::with_capacity(node_count);
     for idx in 0..node_count {

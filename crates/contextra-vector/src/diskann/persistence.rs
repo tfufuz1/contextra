@@ -67,24 +67,13 @@ impl DiskAnnIndex {
         }
 
         // Inkrementeller Pfad
-        let tmp_path = self.inner.config.index_path.with_extension("delta.tmp");
+        let tmp_path = crate::persistence::durable::unique_tmp_path(&self.inner.config.index_path);
         self.write_incremental_to_file_sync(&tmp_path, &pending)?;
 
         // Atomares Rename + Parent-fsync (INV-DISKANN-1, P3)
         let index_path = self.inner.config.index_path.clone();
-        let tmp_file = std::fs::File::open(&tmp_path)?;
-        tmp_file
-            .sync_all()
-            .map_err(|e| ContextraError::Storage(format!("fsync tmp: {e}")))?;
-        drop(tmp_file);
-        std::fs::rename(&tmp_path, &index_path)
-            .map_err(|e| ContextraError::Storage(format!("rename: {e}")))?;
-        if let Some(parent) = index_path.parent() {
-            if let Ok(dir) = std::fs::File::open(parent) {
-                dir.sync_all()
-                    .map_err(|e| ContextraError::Storage(format!("parent fsync: {e}")))?;
-            }
-        }
+        crate::persistence::durable::sync_and_publish(&tmp_path, &index_path)
+            .map_err(|e| ContextraError::Storage(format!("durable publish: {e}")))?;
 
         let pending_wal = self.inner.config.index_path.with_extension("pending.wal");
         if pending_wal.exists() {
@@ -225,7 +214,7 @@ impl DiskAnnIndex {
         file.write_all(&footer.to_bytes())
             .map_err(ContextraError::Io)?;
 
-        file.sync_all().map_err(ContextraError::Io)?;
+        crate::persistence::durable::sync_file(&file).map_err(ContextraError::Io)?;
         Ok(())
     }
 
