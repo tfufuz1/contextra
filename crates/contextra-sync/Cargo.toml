@@ -1,0 +1,19 @@
+[package]
+name = "contextra-sync"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Sync-Fassade: parking_lot/std im Normalbau, Loom-Typen unter cfg(loom) (D-02)"
+
+[package.metadata.contextra]
+ring = "0"
+
+[dependencies]
+parking_lot = { workspace = true }
+
+[target.'cfg(loom)'.dependencies]
+loom = "0.7"
+
+[lints]
+workspace = true

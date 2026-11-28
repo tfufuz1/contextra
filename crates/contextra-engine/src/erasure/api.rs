@@ -145,11 +145,11 @@ impl Contextra {
         if opts.await_level == AwaitLevel::Purged {
             // The caller waits: skip the coalescing window for this job.
             let now = rt.clock.monotonic_nanos();
-            let window = rt.cfg.coalesce_window.as_nanos().min(u64::MAX as u128) as u64;
             rt.sched.lock().insert(
                 id,
                 super::driver::JobSched {
-                    first_seen: now.saturating_sub(window),
+                    first_seen: now,
+                    skip_coalescing: true,
                     next_attempt: 0,
                     sla_reported: false,
                 },
@@ -229,5 +229,59 @@ impl Contextra {
     /// Registers an observer that is notified (detached, never blocking) on `Gated`/`Completed`.
     pub fn register_erasure_observer(&self, observer: Arc<dyn contextra_ports::ErasureObserver>) {
         self.erasure.inner().observers.write().push(observer);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Contextra, ContextraConfig};
+    use contextra_types::{ErasureReason, TenantId};
+
+    // Invariante: `await_level = Purged` überspringt das Koaleszenzfenster (ADR D) auch dann,
+    // wenn die monotone Uhr jünger ist als das Fenster (Default 5 min).
+    #[tokio::test]
+    async fn await_purged_starts_purge_without_coalescing_delay(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let tmp = tempfile::tempdir()?;
+        let config = ContextraConfig {
+            dimension: 4,
+            consolidation_enabled: false,
+            ..Default::default()
+        };
+        let db = Contextra::open_with_config(tmp.path(), config).await?;
+        let tenant = TenantId::try_new(100)?;
+        let col = db.collection_for_tenant("docs", tenant).await?;
+        col.insert("doc", &[0.1, 0.2, 0.3, 0.4], None).await?;
+        db.flush().await?;
+
+        let rounds = || db.erasure.inner().purge_rounds.load(Ordering::Relaxed);
+        let erase = db.erase(
+            EraseTarget::Document {
+                tenant,
+                collection: "docs".into(),
+                key: "doc".into(),
+            },
+            EraseOptions {
+                reason: ErasureReason::OperatorAction,
+                await_level: AwaitLevel::Purged,
+                policy: None,
+            },
+        );
+        let purge_started = async {
+            while rounds() == 0 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        // Ob der Job danach `Sealed` erreicht, ist nicht Gegenstand dieses Tests (K-51, WP E4).
+        let started = tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::select! {
+                _ = erase => rounds() > 0,
+                _ = purge_started => true,
+            }
+        })
+        .await;
+        assert!(matches!(started, Ok(true)), "kein Purge innerhalb von 10 s");
+        Ok(())
     }
 }
