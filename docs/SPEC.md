@@ -10,6 +10,8 @@
 
 **Prinzip.** Dieses Dokument enthält Entscheidungen, Status, Reihenfolge und Abnahme, **nicht** die Detailentwürfe. Ein Agent liest immer §1–§4 und §10, dazu **genau** den Abschnitt seiner Aufgabe, danach nur die genannte Stelle der Detailquelle (per `sed -n`/`rg`, nie die ganze Datei). Die Quellen im Repo umfassen rund 1,3 MB; diese Datei ersetzt das Durchlesen.
 
+> **Entscheidungsregister (Rev. 3).** Alle zuvor offenen Fachfragen sind in [`ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) (D-01…D-22) entschieden; „offen“ bedeutet in diesem Dokument nur noch *Ausführung steht aus*. Bei Widerspruch gilt das Register.
+
 | Aufgabe | MSA-Abschnitt | Detailquelle (nur diese Stelle) |
 | --- | --- | --- |
 | Jede Aufgabe | §1–§4, §10 | – |
@@ -161,7 +163,7 @@ Lock-Rangordnung des Stores (✔ `lsm/lock_order.rs`), Erwerb strikt aufsteigend
 - **Scope.** `EraseTarget::{Document, Collection, Tenant}` (Subject nur *Regulated*, ADR E). `KeyScope` = Regeln `(Prefix|Exact, In|Out)`, längste Regel gewinnt, `Exact` vor `Prefix`; `Collection("default")` wird abgelehnt (K-5); Mandantenpräfix immer mit `:`; leerer Scope ⇒ `InvalidTarget` (K-56).
 - **Gate (fail-closed).** Lesen gesperrter Schlüssel = „nicht vorhanden“; Schreiben ⇒ `Erased`. Compaction: `Restricted` behält, `Erased` darf verwerfen. Nicht ladbarer Zustand wirkt wie `Restricted` (I-7). Gate endet nach Witness 0 (I-9); der Erasure-Floor (A-5) bleibt.
 - **Schichtreihenfolge im Treiber.** RAM-Caches (`ErasureObserver`) → Text → Graph → Vektor → Store (`purge_store`) → Checkpoints → Verifikation. `expected_layers` = genau die registrierten Layer.
-- **Profile.** *Regulated* (Pflicht-Layer, externe Wurzel, externes Ledger, `StaticKeyMaterialSource` verboten), *Standard*, *Embedded* (Löschung läuft, fehlende Layer werden als `exceptions += FeatureDisabled{layer}` ausgewiesen, Garantie bleibt `gated`).
+- **Profile.** `ErasureProfile` hat zwei Varianten (D-16, E-35): *Regulated* (Pflicht-Layer, externe Wurzel, externes Ledger, `StaticKeyMaterialSource` verboten, Windows verweigert) und *Standard* (Löschung läuft; fehlende Layer werden als `exceptions += FeatureDisabled{layer}` ausgewiesen, Garantie bleibt `gated`). Ein Profil *Embedded* existiert nicht. `PerformanceProfile::Compliance` ist eine **andere Achse** und ändert die Löschsemantik nie (D-01).
 - **Invarianten** (Texte nur in `13` §11, Quelle fehlt im Repo, E-33): I-1 Reihenfolge · I-2 Write-Ahead · I-3 Kein Wiederaufleben · I-4 Idempotenz · I-5 Epoche monoton · I-6 Witness-Ehrlichkeit · I-7 Fail-closed · I-8 Scope-Treue · I-9 Gate-Lebensdauer · I-10 Lock-Ordnung · I-11 Pins blockieren G1 nie · I-12 Kein Klartext. Jede hat mindestens einen Test, der bei Verletzung rot wird.
 
 ### 5.2 Entscheidungen ADR A–G (übernommen aus v1.1, Quelle: Konzept, E-33)
@@ -324,7 +326,7 @@ Eine Zeile ist erst **geschlossen**, wenn G1, G3, Zeuge und Crash-Test vorhanden
 | --- | --- | --- | --- | --- |
 | F1 | P0 | Rollover verliert `WalCheckpoint`, Dead-Records | ◐ | `ManifestState` (`manifest/state.rs`) mit `wal_hwm`, `rollover(&self)` ohne Parameter ✔; Regressionstest PA-02 |
 | F2 | P0 | Snapshot-Race Rollover ∥ Flush | ◐ | `catalog_mutex` in Flush/Compaction/Erase ✔; Loom-Abdeckung PA-03 |
-| F3 | P0/P1 | VFS-Umgehung | ◐ | `wal/file.rs` auf `VfsFile` ✔. **Noch `tokio::fs`:** Shim `wal/mod.rs:66`, `lsm/engine.rs:398,463,479`, `scanner/wal.rs:71`, `scanner/sstable.rs` ⇒ WP-S1 offen (PA-09 beantwortet) |
+| F3 | P0/P1 | VFS-Umgehung | ◐ | `wal/file.rs` auf `VfsFile` ✔. **Noch `tokio::fs` (Produktivcode):** Shim `wal/mod.rs:66`, `lsm/engine.rs:403,468,484`, `scanner/wal.rs:71,92`, `scanner/sstable.rs:80,148` ⇒ WP-S1 offen (PA-09 beantwortet, Zeilen am Klon verifiziert) |
 | F4 | P0 | Fehler nach `rename` hinterlässt toten Handle | PA | `poisoned` in `manifest/rollover.rs`; Reihenfolge PA-04 |
 | F5 | P0 | Append ohne Torn-Frame-Schutz | ◐ | `AppendFile::append_durable`, typisiertes `IoFault` ✔; Rollback bei Teilschreibung PA-05 |
 | F6 | P1 | `load` maskiert I/O-Fehler als „leer“ | PA | PA-06 |
@@ -477,6 +479,7 @@ Im `testkit`: eine Suite prüft `StoreIo`/`AppendFile`, `vector::persistence::du
 | **0.3** | `capabilities.toml` auf §3.1 (E-12, E-06) | root | 0.2 | – |
 | **0.4** | Doku-Wahrheit: `engine/src/lib.rs` Ring 3 (E-01), Generator-Docstring `tools/` (E-02), Store-README CRC (E-11), `contextra-index`-Alias und -Kommentare (§3.2.4), `governance/`-Verweise in `clippy.toml` (E-30) | engine, store, tools, root | – | – |
 | **0.5** | Temp-Namen vereinheitlichen (E-09) in `store/io_seam`, `durable-fs`, später `vector` (V2); Test `tmp_file_naming_determinism.rs` anpassen | store, durable-fs | 0.1 | S2 |
+| **0.6** | Ausführung der Entscheidungen aus `ENTSCHEIDUNGEN.md` §4: Baseline `dek.rs` streichen (E-37), Crate `contextra-sync` (D-02), `deletion_e2e` ersetzen (D-01), Facade-Gate (D-17, E-38) | tools, root, contextra, engine | 0.2 | – |
 | **E0** | K-45/46/47 + A-4: `begin_purge`, eine Quarantäneschwelle, Cursor-Reset | ports, store, engine | 0.1 | alle E |
 | **E1** | A-1, A-2 (K-33, **Auslieferungsstopp**), `TST-STORE-ROOT-1…5` | ports, store, crypto | 0.1 | E3 |
 | **E2** | Observer-Replay, `TaskTracker`, `NotReady`, `on_gate`-Fehlerpfad (K-49, K-53, K-58) | engine, types | E0 | E3 |
@@ -491,6 +494,7 @@ Im `testkit`: eine Suite prüft `StoreIo`/`AppendFile`, `vector::persistence::du
 | **S2 → S3 → S4** | Manifest, Orphan, Katalog (§6.4) | store | S1, 0.5 | S5 |
 | **S5, S6, S7** | WAL-Fehlerpfade, Typisierung, Wartbarkeit | store | S4 | – |
 | **S8** | Crash-Matrix, Modell, Fuzz; begleitet S1–S7 | store, testkit | – | – |
+| **S9 … S16** | Messung, Commit-Pfad, Scanner, Loom-auf-Produktionscode, Öffnen/Backpressure, Codereview (Store Teil 2 §4–§5; S11 Blockade aufgehoben, D-07) | store, testkit | S1, 0.1 | – |
 | **V1 → V2 → V6 → V3 → V4 → V5 → V7 → V8** | Vector (§7.5) | vector | 0.1 | V7 liefert Matrix Zeile 12 (G3 Datei) |
 
 **Kritischer Pfad der Löschkette:** E0 → E1 → E2 → E3 → E5. Ein praktischer Lauf der Kette ist erst nach E0 möglich; eine Auslieferung erst nach E1.
@@ -556,18 +560,18 @@ export PATH=$HOME/rust189/bin:$PATH && cargo --version
 | E-08 | Erratum | Rangnamen im Code maßgeblich: `RANK_ERASURE_KERNEL` (150), `RANK_ERASURE_GATE` (960), `RANK_CATALOG_MUTEX` (350); `00` §4 nennt noch `…_PLAN`/`…_GATE_SNAPSHOT` | ✔ |
 | E-09 | Erratum | Temp-Muster `.{ziel}.{pid}.{zähler}.tmp` (R-8) | ✖ 0.5 |
 | E-10 | Erratum | `catalog_mutex` (350) existiert bereits | ✔ |
-| E-11 | Entscheidung | CRC-32 IEEE über `crc32fast`, Blake3 für Vollintegrität | ◐ README |
+| E-11 | Entscheidung | CRC-32 IEEE über `crc32fast`, Blake3 für Vollintegrität; `crc32c` nicht in `Cargo.lock` (D-09) | ◐ Store-Spec, README |
 | E-12 | Entscheidung | `capabilities.toml` auf §3.1 | ✖ 0.3 |
 | E-13 | Entscheidung | HEAD `d9ebd1192` normativ, ältere Stände historisch (§2) | ✔ |
 | E-14 | Erratum | Features `encryption-at-rest`, `legacy-wal-key` deklariert; Helper mit Aufrufer-`cfg` | ✔ |
 | E-15 | Entscheidung | Ringverteilung wie §3.1 (✔ stimmt mit `capabilities.toml`) | ✔ |
-| E-16 | Entscheidung | Windows Tier 2, `DirSyncUnavailable`, *Regulated* verweigert | [?] |
-| E-17 | Entscheidung | DocId-Breite per Compile-Feature, im Vector-Header gespeichert | ◐ V3 |
-| E-18 | Entscheidung | Vector-Primitive `persistence::durable`, kein Adapter-Feature | ✖ V2 |
+| E-16 | Entscheidung | Windows Tier 2, `DirSyncUnavailable`, *Regulated* verweigert (D-10); Fehlervariante fehlt im Code | ✔ entschieden · ✖ V2 |
+| E-17 | Entscheidung | DocId-Breite per Compile-Feature, im Vector-Header gespeichert; Laufzeitbreite verworfen (D-14) | ✔ entschieden · ◐ V3 |
+| E-18 | Entscheidung | Vector-Primitive `persistence::durable`, kein Adapter-Feature (D-12); `atomic.rs:40` verschluckt Dir-Sync-Fehler | ✔ entschieden · ✖ V2 |
 | E-19 | Entscheidung | ADR A–G gemäß §5.2 | ✔ (übernommen, E-33) |
 | E-20 | Entscheidung | Erasure-Gates G-1…G-9, Ratsche nur schrumpfend (erweitert um G-7…G-9) | ◐ E7 |
 | E-21 | Entscheidung | Manifest-Rollover ist interner Auslöser, Snapshot aus eigenem Zustand | ◐ S2 |
-| E-22 | Entscheidung | Alte Manifest-Generationen nicht aufbewahrt (außer `.v1.bak`) | [?] |
+| E-22 | Entscheidung | Alte Manifest-Generationen nicht aufbewahrt (außer `.v1.bak`, D-11) | ✔ |
 | E-23–E-28 | Errata | Vector-`rand64`, Store-„CRC32C“, „neuer Rang 350“, `allow(unexpected_cfgs)`, doppelte Interface-Spezifikation, „keine Toolchain“ | erledigt oder gegenstandslos |
 | **E-29** | neu | Root-Tests (`tests/layering.rs`, `tests/unsafe_islands.rs`) laufen nie (virtuelles Workspace, `tests/arch` kein Mitglied). **Entscheidung:** Prüfungen laufen als Test eines Workspace-Mitglieds (z. B. `tests/arch` wird Mitglied), Aufruf von L1 mit Exit-Code | ✖ 0.2 |
 | **E-30** | neu | `clippy.toml` verweist auf `governance/clippy.toml` und `governance/determinism-allow.toml`; das Verzeichnis fehlt. **Entscheidung:** Root-`clippy.toml` ist die einzige Quelle; Verweise entfernen. Gate D bleibt Soll, bis dahin Checkliste per `rg` (§10.2) | ✖ 0.4 |
@@ -575,6 +579,10 @@ export PATH=$HOME/rust189/bin:$PATH && cargo --version
 | **E-32** | neu | KV-Cache-Subsystem entfernt (PR #6094): `KvSegmentCipher` und `ports/src/kv.rs` sind weg, Matrix-Zeile 15 entfällt. **Weiter vorhanden:** `KeyRegistry`, `RevocationLog`, `EncryptedCommitmentSalt`, `kv_shredding.rs`, `deletion_proof`, Default-Feature `legacy-erasure`. **Entscheidung:** `05` §3 (Rückbau, Feature `kv-shredding`) ist vor E9 gegen den HEAD neu zu schneiden; bis dahin bleibt `legacy-erasure` Default | ✖ E9 |
 | **E-33** | neu | `KONZEPT-LOESCHKETTE-FUNDAMENT.md` fehlt im Repo. ADR A–G (§5.2) und I-1…I-12 (§5.1) gelten in der hier wiedergegebenen Form; Änderung nur über Anhang A | ✔ |
 | **E-34** | neu | Quarantäneschwelle liegt allein im Kernel (`StoreErasureConfig.quarantine_after_attempts`); `engine::ErasureConfig.quarantine_after_attempts` entfällt | ✖ E0 |
+| **E-35** | neu | `ErasureProfile` hat nur `Standard`/`Regulated`; das in §5.1 genannte Profil *Embedded* existiert nirgends. **Entscheidung (D-16):** kein drittes Profil, `FeatureDisabled` über Ausnahmen in *Standard* | ✔ |
+| **E-36** | neu | Plan setzte `PerformanceProfile::Compliance` mit `ErasureProfile::Regulated` gleich. **Entscheidung (D-01):** zwei Achsen; nur `Regulated` ändert Löschverhalten (ADR F) | ✔ |
+| **E-37** | neu | `tools/erasure_gates.py` meldet 1 Verstoß: Baseline-Eintrag `G-2 crates/contextra-crypto/src/dek.rs 1` ist veraltet (0 Funde). **Entscheidung:** Baseline nur senken ⇒ Eintrag streichen | ✖ Folgearbeit 1 |
+| **E-38** | neu | Facade-Invariante „≤ 20 `pub fn`“ unpräzise (lib.rs: 2, Crate: 36). **Entscheidung (D-17):** gilt für Wurzelfläche (`lib.rs` + inhärente Methoden von `Contextra`), per Gate messen | ◐ |
 
 ---
 
@@ -595,29 +603,21 @@ export PATH=$HOME/rust189/bin:$PATH && cargo --version
 | B-11 | Struktur: Lesekarte, Crate-Karte, ein globaler Arbeitsplan (§9) statt WP-Listen je Abschnitt; Anhang D (Widersprüche W-1…W-25) entfällt, da jede Zeile bereits in Anhang A steht; Rollout-/Hotfix-Tabelle v1.1 §10.2 durch §9 ersetzt | – |
 | B-12 | Aussagen zu `cargo check`/Testläufen (v1.1 §0.5) entfernt, da hier nicht reproduzierbar | Verifikationsgrenze |
 
+| B-13 | Rev. 3: alle offenen Fachfragen in `ENTSCHEIDUNGEN.md` entschieden; E-16/E-22 geschlossen; E-35…E-38 neu; PA-02…PA-09, PA-14…PA-17, PA-20, PA-21 beantwortet | `ENTSCHEIDUNGEN.md` §1–§3 |
+
 ---
 
 ## Anhang C – Prüfaufträge mit festgelegten Folgen
 
-**Beantwortet durch statische Lesung:** PA-09 ⇒ Treffer > 0 ⇒ **WP-S1 offen** (§6.2 F3) · PA-10 ⇒ K-1 (Gate-Prüfung an zwei Stellen) · PA-11 ⇒ K-13 (Gate im `LsmStorage`-Konstruktor) · PA-12 ⇒ E-22 · PA-13 ⇒ K-38 (Graph tenantweit, `__graph:`-Schlüssel im Store) · PA-18 ⇒ abweichend (`persistence/atomic.rs` verschluckt Dir-Sync-Fehler) ⇒ **V2**.
+Vollständige Ergebnisse mit Belegen: [`ENTSCHEIDUNGEN.md` §2](ENTSCHEIDUNGEN.md). Hier nur Status.
 
-**Offen (Ausführung oder Lesen nötig):**
+**Beantwortet (Klon statisch gelesen ✔ Code, bzw. ausgeführt ✔ Lauf):** PA-02 Test existiert · PA-03 Loom-Modell mit Rollover vorhanden (prüft nur Modell, B6) · PA-04 Poison ab `rename` ⇒ F4 erledigt · PA-05 Torn-Tail-Kürzung ⇒ F5 erledigt · PA-06 Kurzdatei-Behandlung ⇒ F6 erledigt · PA-07 `append_batch` vor `sstables.write()` ⇒ F9 erledigt · PA-08 Port ausreichend · PA-09 ⇒ **WP-S1 offen** (Zeilen in §6.2 F3) · PA-10 ⇒ K-1 · PA-11 ⇒ K-13 · PA-12 ⇒ E-22 (D-11) · PA-13 ⇒ K-38 · PA-14 Intents verarbeitet · PA-15 Indiz B (Pfade nachziehen) · PA-16 Feld bleibt (D-18) · PA-17 Migration nach `ResolvedScope` (D-19) · PA-18 ⇒ **V2** · PA-20 Regel präzisiert (D-17) · **PA-21 ✔ Lauf: 1 Verstoß, Baseline `dek.rs` veraltet ⇒ Eintrag streichen (E-37)**.
 
-| ID | Prüfauftrag | Ergebnis A | Ergebnis B |
+**Ausführung nötig (Konsequenz bereits festgelegt):**
+
+| ID | Prüfauftrag | Grün | Rot |
 | --- | --- | --- | --- |
-| PA-01 | `cargo test -p contextra-store --features encryption-at-rest,legacy-wal-key --lib -- wal::tests::io_tests::test_wal_rotate_and_seal_readonly_guarantee` als Nicht-Root | grün ⇒ Root-Effekt, kein Fix | rot ⇒ Seal erzwingt keine Schreibsperre, Fix in S1 |
-| PA-02 | Test F1 „Rollover erhält `wal_hwm`“ (`manifest/tests.rs`) | grün ⇒ F1 erledigt | rot ⇒ S2 vorziehen |
-| PA-03 | Loom Flush ∥ Rollover in `loom_catalog_publish` | vorhanden ⇒ F2 erledigt bis Erweiterung | fehlt ⇒ Erweiterung in S4 |
-| PA-04 | Reihenfolge `rename → sync_dir → Reopen → poisoned` in `manifest/rollover.rs` | Poison nach jedem Fehler ab `rename` ⇒ F4 erledigt | Lücke ⇒ S2 |
-| PA-05 | Torn-Tail-Kürzung (`set_len`) vor erstem Append | vorhanden ⇒ F5 erledigt | fehlt ⇒ S2 |
-| PA-06 | `load` bei 1–4 Byte großer Datei | Neu-Init ⇒ F6 erledigt | Fehler ⇒ S2 |
-| PA-07 | `manifest.append` relativ zu `sstables.write()` im Compaction-Swap | außerhalb ⇒ F9 erledigt | innerhalb ⇒ S4 (b) |
-| PA-08 | `rg "trait VfsFile" -A40 crates/contextra-ports` | alle Methoden aus S1 vorhanden ⇒ Port unverändert | fehlende additiv ergänzen |
-| PA-14 | Bereinigung der Intent-Dateien beim Start (`lsm/recovery.rs`) | vorhanden ⇒ erledigt | fehlt ⇒ nach R-8 (4) ergänzen |
-| PA-15 | Alle Engine-Pfade durch `TenantScopedStorage` | ja ⇒ Gate sieht Rohschlüssel | nein ⇒ Pfade nachziehen, Test je Pfad |
-| PA-16 | `CheckpointMeta.metadata` im Produktivcode genutzt | ja ⇒ Feld bleibt | nein ⇒ streichen (Anhang A) |
-| PA-17 | Aufrufer von `Purger`/`ScanTarget`/`ScanSession::finish` | vorhanden ⇒ Migration nach `ResolvedScope` | keine ⇒ Typ/Trait löschen |
-| PA-19 | `cargo build/test/clippy/deny` und die drei `#[ignore]`-Tests | grün ⇒ Baseline bestätigt | rot ⇒ Befunde in Anhang A, Ignore mit Verweis |
-| PA-20 | Facade-Invariante „≤ 20 `pub fn`“ (Kopfkommentar `contextra/src/lib.rs:3`): am HEAD 45 `pub fn` im Crate, davon 3 in `lib.rs` | Messregel = nur `lib.rs`/`impl Contextra` ⇒ Regel präzisieren (Anhang A) | Gesamtzahl gemeint ⇒ Invariante verletzt, WP anlegen |
-| PA-21 | `python3 tools/erasure_gates.py` ausführen, Baseline angleichen (Eintrag `dek.rs`) | Ist = Baseline ⇒ nichts | Abweichung ⇒ Baseline senken (nie erhöhen) |
-| PA-22 | Offene Punkte `14` §8: `TST-STORE-SST-3`, `TST-VEC-CB-1`, `TST-MCP-CUR-1`, `TST-STORE-LOCK-1` (exklusives Verzeichnis-Lock) | grün ⇒ Matrix-Zeile schließen | rot ⇒ WP in §9 ergänzen |
+| PA-01 | `cargo test -p contextra-store --features encryption-at-rest,legacy-wal-key --lib -- wal::tests::io_tests::test_wal_rotate_and_seal_readonly_guarantee` als Nicht-Root | Root-Effekt, kein Fix | Seal erzwingt keine Schreibsperre, Fix in S1 |
+| PA-19 | `cargo build/test/clippy/deny` und die drei `#[ignore]`-Tests | Baseline bestätigt | Befunde in Anhang A, Ignore mit Verweis |
+| PA-22 | `TST-STORE-SST-3`, `TST-VEC-CB-1`, `TST-MCP-CUR-1`, `TST-STORE-LOCK-1` | Matrix-Zeile schließen | WP in §9 ergänzen |
+| PA-02 (Lauf) | `manifest_rollover_keeps_wal_hwm_and_dead_sstables` | F1 endgültig erledigt | S2 vorziehen |

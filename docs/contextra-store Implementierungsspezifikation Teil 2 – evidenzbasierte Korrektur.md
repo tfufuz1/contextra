@@ -1,5 +1,7 @@
 # contextra-store: Implementierungsspezifikation Teil 2 – evidenzbasierte Korrekturen
 
+> **Entscheidungsregister (Rev. 3).** Offene Fachfragen dieses Dokuments sind in [`ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) entschieden (Verweise `D-xx`). Wo dieses Dokument noch „offen“ sagt, ist nur die *Ausführung* gemeint.
+
 *Principal-Review (Rust, Durability, Concurrency, RAG-Speicherkern) · Stand HEAD `c93788a02` (Messstand `ff2c2a41c`) · 28.11.2026 · ergänzt `docs/contextra-store Implementierungsspezifikation.md` (F1–F12, WP-S1…S8) und ersetzt sie nicht. Neue IDs: Befunde **B1–B9**, Pakete **WP-S9…S15**, Invarianten **INV-W/D/V**.*
 
 > **Verifikationsgrenze.** Rein statische Analyse. In der Analyseumgebung gibt es keine nutzbare Rust-Toolchain (1 CPU, `static.rust-lang.org` gesperrt); es wurde nichts kompiliert, gemessen oder ausgeführt. **✔** = Code am HEAD gelesen, Fundstelle genannt. **\[B\]** = Messwert aus `BENCHMARK_EVIDENCE_ANALYSE_2026-11-28.md`. **\[?\]** = plausibel, nicht bewiesen, mit Prüfauftrag. Alle Codeskizzen sind **nicht kompiliert** und gegen die echten Signaturen abzugleichen. **Gelesen:** `lsm/ops/write.rs` (Put, Commit, Leader-/Follower-/Single-Pfad), `lsm/commit.rs`, `lsm/group_commit.rs`, `lsm/config.rs`, `lsm/fence.rs`, `lsm/ops/compaction.rs` (Rotation), `lsm/recovery.rs` (Öffnen, Auszug), `wal/flusher.rs`, `wal/hmac.rs` (`prepare_batch`), `wal/io.rs` (Append), Aufrufstellen in `contextra-mvcc` (`tx_buffer.rs`, `ssi.rs`), `benches/{redb_comparative,lsm_concurrency,wal}_bench.rs`, `tests/loom_*.rs`, `tests/erasure_kernel_e2e.rs`, `docs/SPEC.md` §5.2. **Nicht gelesen:** `memtable.rs`, `sstable/reader.rs`, `block_cache.rs`, `scanner/*`, `wal/replay.rs`, `erasure/{gate,ledger,journal}.rs` im Detail, `contextra-mvcc` jenseits der Aufrufstellen.
@@ -187,6 +189,21 @@ Loom 0.7 modelliert kein `tokio`. Deshalb werden die Protokollkerne **synchron u
 2. **Backpressure-Klippe.** (a) Test `budget_released_after_flush`: nach Flush sinkt `memory_used` unter die 80-%-Schwelle (belegt die Freigabe). (b) Statt `sleep(5 ms)` je Put/Commit: Warten auf `budget_released.notified()` mit Obergrenze und Hysterese (an bei 80 %, aus bei 70 %), damit ein Dauerzustand nicht O(n × 5 ms) kostet. (c) Test mit kleinem `max_ram_mb` zählt die Backpressure-Treffer und verlangt Obergrenze je 1 000 Puts. Prüft zugleich die `scale_100k_smoke`-Vermutung.
 3. **SSTable-Build.** Bench `sstable_build` bei n ∈ {5 k, 50 k, 500 k}, Anpassung `T = a + b·Bytes`; Fixkosten `a` (`sync_all`, `rename`, `sync_dir`) getrennt von der Rate `1/b` ausweisen. Nur wenn die Rate bei 500 k unter ca. 200 MiB/s liegt, wird der Builder profiliert (Bloom-`blake3` je Schlüssel, CRC je Block, Block-Allokation). Kein Codeeingriff vor diesen Daten.
 
+### WP-S16: Codereview der bisher ungelesenen Module (neu, Rev. 3)
+
+Je Modul ein Befundbericht mit Checkliste; jeder Befund erhält einen roten Test, bevor er korrigiert wird. Keine Funktionsänderung ohne Befund.
+
+| Modul | Checkliste |
+| --- | --- |
+| `sstable/reader.rs` | Bounds bei Offsets und Längen, Bloom-FPR gegen Soll, Cache-Poisoning durch fehlerhafte Blöcke |
+| `block_cache.rs` | Eviction unter Last gegen `get` (Loom-Modell M8), Speicherzählung |
+| `memtable.rs` | Shard-Verteilung, Speicherzählung, Freeze/Rotation (Modell M7) |
+| `tenant_codec.rs` | Präfix-Isolation zwischen Mandanten, Kollisionen bei `:` im Schlüssel |
+| `wal/replay.rs` | HMAC-Ketten-Randfälle (leere Kette, Segmentgrenze, Teil-Frame) |
+| `erasure/{gate,ledger,journal}.rs` | Fail-closed-Pfade (I-7), Journal-Wiederanlauf, Idempotenz (I-4) |
+
+**Abnahme:** sechs Berichte, alle Befunde mit Test; keine Änderung an `docs/SPEC.md` §5.4 ohne Eintrag.
+
 ## 5. Reihenfolge, Gates, Abnahme
 
 ### 5.1 Reihenfolge
@@ -199,7 +216,7 @@ Loom 0.7 modelliert kein `tokio`. Deshalb werden die Protokollkerne **synchron u
 | 3 (Woche 3–5) | WP-S14 (M2/M3/M9/M4), WP-S11 hinter Feature-Flag `commit_pipeline` | S9, S10, S14, grünes WP-S8 |
 | 4 | Flag-Default an, wenn 20 Nachtläufe ohne Rot; Baselines festschreiben | S11 |
 
-Parallel ohne Abhängigkeit: S12, S13, S15.
+Parallel ohne Abhängigkeit: S12, S13, S15, S16.
 
 ### 5.2 Abhängigkeiten außerhalb des Stores
 
@@ -235,12 +252,13 @@ Parallel ohne Abhängigkeit: S12, S13, S15.
 | Messhost verrauscht (Swap, CV > 30 %) | Fehlentscheidung | Entscheidungen nur auf validiertem Medium, Median und MAD (Plan WP-C5/C7) |
 | Messstand `ff2c2a41c` war dirty | Befunde gelten für unbekannten Baum | Alle \[B\]-Werte vor Abnahme auf sauberem Stand wiederholen |
 
-## 7. Offene Prüfaufträge und blinde Flecken
+## 7. Prüfaufträge und blinde Flecken (Rev. 3: geklärt oder mit festgelegter Folge)
 
-- **Sichtbarkeitsmodell:** `rg "last_committed_tx|publish_visibility" crates/contextra-store/src` und `lsm/ops/read.rs`: Sichtbarkeit nach `TxId` oder nach Sequenznummer? Blockiert die Freigabe von WP-S11.
-- **`spawn_blocking`-Hops im Flusher:** `write_all`, `flush` und `sync_all` laufen über `tokio::fs`, also drei Thread-Hops je Batch. WP-S1 (`AppendFile`) soll Write und Sync in **einem** blockierenden Block je Batch ausführen. Kosten in WP-S9 (`flusher_write`, `flusher_fsync`) messen.
-- **Verschlüsselter Append-Pfad:** `wal/io.rs` nutzt `spawn_blocking` je Batch (Zeile ≈ 533); Anteil an `prepare`/`wal_ack` messen.
-- **`wal_bench`:** prüfen, ob `Wal::open_with_config` in der Messschleife liegt (Zeilen 75–83), sonst enthält jede Zelle Öffnungskosten.
-- **Medium (R2):** Der Journal-Bench (`journal_append`) liegt in `contextra-durable-fs`, nicht im Store. Für alle Store-Durability-Zahlen gilt dasselbe Mediengate.
-- **Nicht gelesen:** `memtable.rs`, `sstable/reader.rs`, `block_cache.rs`, `scanner/*`, `wal/replay.rs`, `erasure/{gate,ledger,journal}.rs` im Detail. Die Evidenz bewertet Memtable-Sharding und Block-Cache positiv; ein Codereview dort steht aus.
-- **Rückschreiben:** K1–K6 aus 1.1 gehören in `BENCHMARK_EVIDENCE_ANALYSE` und `IMPLEMENTIERUNGSPLAN` zurück, damit die Eingangsdokumente dem Code entsprechen.
+- **Sichtbarkeitsmodell – geklärt (D-07).** Lesen nutzt `last_applied_seq` (`lsm/ops/read.rs:20`); `last_committed_tx` ist Konfliktdomäne, `get_tx_snapshot` und Purge-Snapshot (`erasure/purge_lsm.rs:573,634`) nutzen ihn. Entscheidung: **Sequenznummer ist das Sichtbarkeitskriterium.** Die Blockade von WP-S11 ist aufgehoben (Terminierung bleibt Phase 3); Pflichttest: Purge- und Lese-Snapshot sehen dieselbe Schlüsselmenge.
+- **`spawn_blocking`-Hops im Flusher – entschieden (D-08).** WP-S1 (`AppendFile`) führt Write und Sync in **einem** blockierenden Block je Batch aus; Kosten in WP-S9 (`flusher_write`, `flusher_fsync`) messen.
+- **Verschlüsselter Append-Pfad (D-08).** Anteil an `prepare`/`wal_ack` messen, vorher keine Änderung.
+- **`wal_bench` – bestätigt (D-08).** `Wal::open_with_config` und `TempDir::new()` liegen in der Messschleife (`wal_bench.rs:75–83`); Umbau auf `iter_custom`.
+- **Medium (R2) – entschieden (D-03).** Zwei Messklassen **M-PLP** und **M-CONSUMER**, getrennt berichtet; gilt auch für `journal_append` in `contextra-durable-fs`.
+- **Nicht gelesene Module** → WP-S16 (Codereview) mit Checkliste je Modul, siehe Store-Spec Teil 1 §7.
+- **Rückschreiben – erledigt.** K1–K6 sind in `BENCHMARK_EVIDENCE_ANALYSE` und `IMPLEMENTIERUNGSPLAN` zurückgeschrieben (K5 ⇒ D-01; Plan §12.1 war veraltet).
+- **Leerlauf-Timer (D-04).** Leader und Flusher warten nicht ohne Mitbewerber; beide Fenster getrennt messen (K2).

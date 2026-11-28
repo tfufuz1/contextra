@@ -1,5 +1,7 @@
 # contextra-vector – Implementierungsspezifikation
 
+> **Entscheidungsregister (Rev. 3).** Offene Fachfragen dieses Dokuments sind in [`ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) entschieden (Verweise `D-xx`). Wo dieses Dokument noch „offen“ sagt, ist nur die *Ausführung* gemeint.
+
 *Principal-Engineer-Review und Umsetzungsplan, Stand 27.11.2026, Repo `tfufuz1/contextra`, Crate `crates/contextra-vector` (ca. 16,9k LoC src, ca. 29k LoC inkl. Tests).*
 
 ## 0. Methodik und Grenzen
@@ -153,7 +155,7 @@ Regeln:
 - Es gibt einen `DurabilityState` (`AtomicBool`) pro Index. Ein Fehler aus `sync_all`/Dir-Sync setzt ihn auf `Poisoned`, danach liefert `save` sofort `VecError::DurabilityPoisoned`. Kein automatischer Retry.
 - Alle Schreiber (`hnsw::save_internal`, `diskann::build`, `diskann::persistence`, `write_atomic`) werden darauf umgestellt. `write_atomic` bleibt als dünner Wrapper `#[deprecated]`.
 - Klassenregel: `clippy.toml` `disallowed-methods` für `std::fs::rename`, `File::sync_all`, `File::sync_data` außerhalb von `durable.rs` (per `#[allow]` nur dort).
-- Optional (Entscheidung offen, siehe Abschnitt 7): Adapter-Feature `durable-fs`, das `AtomicFileWriter` auf `contextra-durable-fs` abbildet, statt die Logik zu duplizieren.
+- **Entschieden (D-12, E-18):** kein Adapter-Feature `durable-fs`; die interne Primitive `persistence::durable` wird bewusst dupliziert, Gleichheit sichert die gemeinsame Konformanzsuite.
 
 **Akzeptanzkriterien**
 
@@ -215,7 +217,7 @@ Umsetzung: Wrapper `Ordered<const LEVEL: u8, T>` für `Mutex`/`RwLock`. In `debu
 
 **5.2 Save außerhalb des Schreib-Mutex.** `save()` nimmt kurz `write_mutex`, erzeugt einen konsistenten **Snapshot** (`Arc<CoreSnapshot>`, wie ihn Rebuild bereits per Swap nutzt, plus `last_tx_id`), gibt den Lock frei und schreibt dann via `AtomicFileWriter`. Parallele `save`-Aufrufe serialisiert ein eigener `save_mutex`. Nach Erfolg wird `last_saved_tx` gesetzt.
 
-**5.3 Reader ohne lange Locks.** Search klont den aktuellen `Arc<Core>` (RCU) und traversiert ohne `nodes`-Read-Guard über die ganze Suche. Alternativ (Entscheidung nach Benchmark): behalten, aber mit Time-Budget und Dokumentation. Benchmark `contention_bench`: p50/p99-Suchlatenz bei 1/4/8 Writer-Threads, vor/nach Änderung, Zielwert p99 nach Änderung maximal 1,5× des Einzel-Writer-Wertes.
+**5.3 Reader ohne lange Locks (entschieden: RCU, D-15).** Search klont den aktuellen `Arc<Core>` unter kurzem Lock (`RwLock<Arc<Core>>`, Muster ADR C, ohne neue Abhängigkeit) und traversiert ohne `nodes`-Read-Guard. Der Benchmark `contention_bench` ist **Abnahme, nicht Entscheidung:** p50/p99-Suchlatenz bei 1/4/8 Writer-Threads vor/nach Änderung, Ziel p99 ≤ 1,5× Einzel-Writer-Wert; Spitzen-RAM während Rebuild ≤ 2× Dauerzustand (`ram_reduction`). Verfehlt die Speichergrenze, wird der Rebuild inkrementell gestaltet, nicht die Strategie gewechselt.
 
 **5.4 Kein Guard über `.await`.** Die Kernlogik ist synchron (`insert_sync`, `search_sync`, `delete_sync`). Die `async`-Methoden sind dünne Wrapper ohne eigene Locks. Die `allow(await_holding_lock)` in `hnsw/tests.rs` und `persistence/tests.rs` werden entfernt, die betroffenen Tests angepasst.
 
@@ -285,13 +287,13 @@ pub enum VecError {
 | M4 | WP-5.2, 5.3, 5.5 | Save ohne Writer-Stall, Contention-Bench dokumentiert, Loom-Modelle grün |
 | M5 | WP-7, WP-8 Abschluss | Erasure-Receipt, Tests umbenannt und konsolidiert, alle CI-Gates blockierend |
 
-## 7. Offene Entscheidungen
+## 7. Entscheidungen (Rev. 3: alle getroffen)
 
-1. **`contextra-durable-fs` wiederverwenden oder bewusst duplizieren?** Klasse A fordert Autarkie, spricht also für eine interne Primitive mit optionalem Adapter. Das ist die hier empfohlene Variante, bedarf aber einer Freigabe (ADR).
-2. **Eigentümerschaft von `ContextraError`:** Soll `VecError` langfristig in `contextra-types` aufgehen oder bleibt der Crate bewusst eigenständig?
-3. **Windows-Support:** Verzeichnis-Sync ist dort nicht verfügbar. Entscheidung, ob Windows als Tier-2 mit dokumentiertem Durability-Abstrich geführt wird.
-4. **DocId-Breite zur Laufzeit statt Compile-Zeit?** Würde das Feature `docid-128` und die Fixture-Matrix vereinfachen, kostet aber Generics/Monomorphisierung im Hot Path.
-5. **Reader-Strategie (RCU vs. Lock):** Entscheidung nach dem Contention-Benchmark aus WP-5.3.
+1. **`contextra-durable-fs`: bewusst duplizieren** (D-12, E-18). Kein Adapter-Feature; gemeinsame Konformanzsuite (SPEC §8.3). Befund: `persistence/atomic.rs:40` verschluckt den Dir-Sync-Fehler.
+2. **`VecError` bleibt eigenständig** im Vector-Crate (D-13); Abbildung auf `ContextraError` am Ring-1-Rand über das optionale Feature `types`.
+3. **Windows: Tier 2** (D-10, E-16). `DirSyncUnavailable` (im Code noch nicht vorhanden), dokumentierter Durability-Abstrich, *Regulated* verweigert.
+4. **DocId-Breite: Compile-Zeit-Feature** (D-14, E-17), im Header gespeichert und beim Öffnen geprüft. Laufzeitbreite verworfen (Monomorphisierung/Verzweigung im Hot Path, Breite ist Formateigenschaft).
+5. **Reader-Strategie: RCU** (D-15), Benchmark als Abnahme (§5.3).
 
 ## 8. Risiken
 
