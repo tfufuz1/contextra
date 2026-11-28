@@ -647,6 +647,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "contextra-sync"
+version = "0.1.0"
+dependencies = [
+ "loom",
+ "parking_lot 0.12.5",
+]
+
+[[package]]
 name = "contextra-sys"
 version = "0.1.0"
 dependencies = [

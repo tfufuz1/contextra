@@ -23,6 +23,10 @@ use std::time::Duration;
 pub struct JobSched {
     /// When the worker first saw the job (start of the coalescing window).
     pub first_seen: u64,
+    /// `true` if a caller waits for G3: the job is due at `first_seen`, without the
+    /// coalescing window. A flag, not a back-dated timestamp: the monotonic clock may be
+    /// younger than the window.
+    pub skip_coalescing: bool,
     /// Earliest time of the next attempt (backoff), `0` = immediately.
     pub next_attempt: u64,
     /// Whether the SLA breach was already reported.
@@ -419,14 +423,15 @@ impl ErasureRuntimeInner {
             if matches!(job.state, ErasureState::Quarantined { .. }) {
                 continue;
             }
-            let (first_seen, next_attempt) = {
+            let (first_seen, skip_coalescing, next_attempt) = {
                 let mut sched = self.sched.lock();
                 let e = sched.entry(job.id).or_insert(JobSched {
                     first_seen: now,
+                    skip_coalescing: false,
                     next_attempt: 0,
                     sla_reported: false,
                 });
-                (e.first_seen, e.next_attempt)
+                (e.first_seen, e.skip_coalescing, e.next_attempt)
             };
             let mut at_risk = false;
             if let Some(st) = self.kernel.status(job.id) {
@@ -446,7 +451,13 @@ impl ErasureRuntimeInner {
                 }
             }
             any_at_risk |= at_risk;
-            let base = if at_risk { 0 } else { first_seen.saturating_add(window_ns) };
+            let base = if at_risk {
+                0
+            } else if skip_coalescing {
+                first_seen
+            } else {
+                first_seen.saturating_add(window_ns)
+            };
             due.push((base.max(next_attempt), job));
         }
         self.budget.set_sla_boost(any_at_risk);
@@ -513,7 +524,10 @@ impl ErasureRuntimeInner {
             .sched
             .lock()
             .values()
-            .map(|s| s.next_attempt.max(s.first_seen.saturating_add(window_ns)))
+            .map(|s| {
+                let wait = if s.skip_coalescing { 0 } else { window_ns };
+                s.next_attempt.max(s.first_seen.saturating_add(wait))
+            })
             .min();
         let recheck = self.cfg.recheck_interval;
         match next {

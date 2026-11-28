@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/contextra-durable-fs",
+    "crates/contextra-sync",
     "crates/contextra-sys",
     "crates/contextra-simd",
     "crates/contextra-store",
@@ -23,6 +24,7 @@ members = [
 ]
 default-members = [
     "crates/contextra-durable-fs",
+    "crates/contextra-sync",
     "crates/contextra-sys",
     "crates/contextra-simd",
     "crates/contextra-types",
@@ -87,6 +89,7 @@ criterion = { version = "0.5", features = ["async_tokio"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 # Workspace crates
+contextra-sync = { path = "crates/contextra-sync" }
 contextra-sys = { path = "crates/contextra-sys" }
 contextra-simd = { path = "crates/contextra-simd" }
 contextra-store = { path = "crates/contextra-store" }
