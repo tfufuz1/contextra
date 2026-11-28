@@ -46,7 +46,7 @@ impl WalScanner {
             let canary_path = temp_dir.join(format!(
                 "canary_{}_{}.log",
                 std::process::id(),
-                crate::lsm::recovery::next_temp_file_counter()
+                crate::util::next_temp_file_counter()
             ));
             let canary_key = b"t:canary:1:chunk:1";
             let canary_val = b"canary_val";

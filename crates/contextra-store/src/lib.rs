@@ -29,6 +29,9 @@
 
 #![forbid(unsafe_code)]
 #![deny(dead_code)]
+// Loom-Profil: manifest/lsm/compaction sind ausgeblendet, ihre Nutzer damit toter Code.
+// Nur unter cfg(loom); die Produktionsbuilds bleiben bei deny(dead_code).
+#![cfg_attr(loom, allow(dead_code))]
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -54,6 +57,7 @@ pub mod engine;
 #[cfg(not(loom))]
 pub mod erasure;
 pub mod fsync;
+#[cfg(not(loom))]
 pub mod io_budget;
 pub mod key_source;
 #[cfg(not(loom))]
@@ -66,11 +70,21 @@ pub mod memtable;
 pub mod scanner;
 #[cfg(not(loom))]
 pub mod sstable;
+pub(crate) mod sync;
 #[cfg(not(loom))]
 pub mod system_pressure;
 #[cfg(not(loom))]
 pub mod tenant_codec;
 pub mod util;
+
+/// Loom-Modell des Erasure-Gates: bindet nur `erasure/gate.rs` ein (ohne Kernel, der tokio braucht).
+#[cfg(loom)]
+#[path = "erasure/gate.rs"]
+mod gate_model;
+
+/// Oberfläche für die Loom-Tests in `tests/loom_*.rs` (nur `cfg(loom)`, INV-V1).
+#[cfg(loom)]
+pub mod loom_api;
 pub mod wal;
 
 pub use util::{RecordAuthenticator, RecordSealer, SealedEnvelope};
