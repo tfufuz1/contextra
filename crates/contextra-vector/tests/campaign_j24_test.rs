@@ -1,3 +1,4 @@
+#![cfg(feature = "ports-compat")]
 //! Campaign J-24 Test Suite — contextra-vector
 //! Covers Hypotheses H1 - H10 for Product 3 Vector Index Deep Audit.
 
@@ -6,7 +7,8 @@ use std::f32;
 use std::fs;
 
 use contextra_ports::VectorIndex;
-use contextra_types::{DistanceMetric, DocId, TxId};
+use contextra_types::{DocId, TxId};
+use contextra_vector::{DistanceMetric};
 use contextra_vector::candidate_stream::VectorCandidateStream;
 use contextra_vector::compute_pool::ComputePool;
 #[cfg(feature = "experimental-diskann")]

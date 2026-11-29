@@ -19,24 +19,24 @@ pub mod adaptive_ef;
 pub mod arena;
 pub mod clock;
 pub mod deletion;
-pub mod erasure;
-pub mod purge;
-pub mod scanner;
 pub mod sq8_bias;
 
 #[allow(deprecated)]
-pub use purge::{hnsw_purger, HnswPurger};
+#[cfg(feature = "ports-compat")]
+pub use crate::compat::purge::{hnsw_purger, HnswPurger};
 #[allow(deprecated)]
-pub use scanner::{hnsw_scanner, HnswScanner};
+#[cfg(feature = "ports-compat")]
+pub use crate::compat::scanner::{hnsw_scanner, HnswScanner};
 
 mod acorn_filtered;
-mod batch;
-mod config;
+pub(crate) mod batch;
+pub(crate) mod config;
 mod core_insert;
 mod core_rebuild;
 mod core_search;
 pub mod staging;
-mod types;
+pub(crate) mod seq_log;
+pub(crate) mod types;
 mod vector_index_impl;
 
 #[cfg(test)]

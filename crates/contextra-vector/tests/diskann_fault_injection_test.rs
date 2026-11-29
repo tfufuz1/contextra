@@ -1,3 +1,4 @@
+#![cfg(feature = "ports-compat")]
 // FILE-CONTEXT
 // ZWECK: Fault-Injection Test for DiskANN rebuild failures (Pflichttest 1).
 // INVARIANTEN: Simulates interrupted/failed DiskANN rebuild mid-write and verifies that the previous functional index state remains valid, loadable, and searchable.
@@ -5,7 +6,8 @@
 #![cfg(feature = "experimental-diskann")]
 
 use contextra_ports::VectorIndex;
-use contextra_types::{DistanceMetric, DocId};
+use contextra_types::{DocId};
+use contextra_vector::{DistanceMetric};
 use contextra_vector::diskann::{DiskAnnConfig, DiskAnnIndex};
 
 #[tokio::test]
@@ -28,7 +30,7 @@ async fn test_diskann_rebuild_fault_injection_preserves_previous_index() {
     let initial_ids: Vec<DocId> = (0..5).map(|i| DocId::from(100 + i as u64)).collect();
 
     initial_index
-        .build(&initial_vectors, &initial_ids)
+        .build(&initial_vectors, &to_local(&initial_ids))
         .await
         .expect("initial build succeeds");
 
@@ -57,7 +59,7 @@ async fn test_diskann_rebuild_fault_injection_preserves_previous_index() {
 
     // Spawn build in a task and abort it mid-air to simulate abrupt process kill / crash
     let build_task =
-        tokio::spawn(async move { interrupted_index.build(&large_vectors, &large_ids).await });
+        tokio::spawn(async move { interrupted_index.build(&large_vectors, &to_local(&large_ids)).await });
     // Abort immediately
     build_task.abort();
     let _ = build_task.await;
@@ -83,4 +85,9 @@ async fn test_diskann_rebuild_fault_injection_preserves_previous_index() {
     let all_ids = reloaded_index.all_doc_ids().await.expect("all_doc_ids");
     assert_eq!(all_ids.len(), 5);
     assert_eq!(all_ids, initial_ids);
+}
+
+
+fn to_local(ids: &[DocId]) -> Vec<contextra_vector::DocId> {
+    ids.iter().map(|d| contextra_vector::DocId::from(*d)).collect()
 }

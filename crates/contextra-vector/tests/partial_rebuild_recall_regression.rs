@@ -1,7 +1,9 @@
+#![cfg(feature = "ports-compat")]
 #![cfg(feature = "partial-index-rebuild")]
 
 use contextra_ports::VectorIndex;
-use contextra_types::{DistanceMetric, DocId, TxId};
+use contextra_types::{DocId, TxId};
+use contextra_vector::{DistanceMetric};
 use contextra_vector::hnsw::{HnswConfig, HnswIndex};
 use contextra_vector::persistence::MmapIndex;
 use rand::rngs::StdRng;

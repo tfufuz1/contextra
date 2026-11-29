@@ -2,7 +2,9 @@ use roaring::RoaringTreemap;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
-use contextra_types::{ContextraError, DocId, Result};
+use crate::error::VectorError;
+use crate::types::DocId;
+use crate::error::Result;
 use parking_lot::{Mutex, RwLock};
 
 use super::arena::HnswArena;
@@ -30,10 +32,10 @@ pub enum VectorData {
 /// A node in the HNSW graph.
 #[derive(Debug)]
 pub struct HnswNode {
-    pub(super) doc_id: DocId,
-    pub(super) vector: VectorData,
-    pub(super) max_layer: usize,
-    pub(super) committed_tx: u64,
+    pub(crate) doc_id: DocId,
+    pub(crate) vector: VectorData,
+    pub(crate) max_layer: usize,
+    pub(crate) committed_tx: u64,
 }
 
 /// Search candidate.
@@ -89,7 +91,7 @@ impl<'a> Drop for SnapshotPinGuard<'a> {
 
 /// Generic HNSW (Hierarchical Navigable Small World) vector index parameterized by distance kernel.
 pub struct GenericHnswIndex<K: DistanceKernel = ScalarKernel> {
-    pub(super) inner: std::sync::Arc<HnswIndexCore>,
+    pub(crate) inner: std::sync::Arc<HnswIndexCore>,
     pub(super) _kernel: std::marker::PhantomData<K>,
 }
 
@@ -125,22 +127,22 @@ impl HnswIndexCore {
     }
 
     /// Returns the metrics sink.
-    pub fn metrics_sink(&self) -> std::sync::Arc<dyn contextra_ports::MetricsSink> {
+    pub fn metrics_sink(&self) -> std::sync::Arc<dyn crate::types::MetricsSink> {
         self.cold.metrics_sink.read().clone()
     }
 
     /// Sets the metrics sink.
-    pub fn set_metrics_sink(&self, sink: std::sync::Arc<dyn contextra_ports::MetricsSink>) {
+    pub fn set_metrics_sink(&self, sink: std::sync::Arc<dyn crate::types::MetricsSink>) {
         *self.cold.metrics_sink.write() = sink;
     }
 
     /// Returns the clock instance used by this index.
-    pub fn clock(&self) -> std::sync::Arc<dyn contextra_ports::Clock> {
+    pub fn clock(&self) -> std::sync::Arc<dyn crate::types::Clock> {
         self.cold.clock.read().clone()
     }
 
     /// Sets the clock instance.
-    pub fn set_clock(&self, clock: std::sync::Arc<dyn contextra_ports::Clock>) {
+    pub fn set_clock(&self, clock: std::sync::Arc<dyn crate::types::Clock>) {
         *self.cold.clock.write() = clock;
     }
 }
@@ -204,16 +206,16 @@ pub struct HnswColdCore {
     pub durability: crate::persistence::durable::DurabilityState,
     /// Serialisiert parallele `save`-Aufrufe (Lock-Rang L1, vor `write_mutex`).
     pub save_mutex: Mutex<()>,
-    pub seq_log: RwLock<contextra_mvcc::SequenceLog>,
+    pub seq_log: RwLock<crate::hnsw::seq_log::SequenceLog>,
     pub rebuild_count: AtomicU64,
     pub visited_dead_nodes: AtomicU64,
     pub deleted_nodes: RwLock<RoaringTreemap>,
     /// Document-level erase mask. Arc swapping keeps the search hot path read-only.
     pub erased_docs: RwLock<std::sync::Arc<std::collections::BTreeSet<DocId>>>,
     pub compute_pool: crate::compute_pool::ComputePool,
-    pub rng: std::sync::Arc<dyn contextra_ports::Rng>,
-    pub clock: RwLock<std::sync::Arc<dyn contextra_ports::Clock>>,
-    pub metrics_sink: RwLock<std::sync::Arc<dyn contextra_ports::MetricsSink>>,
+    pub rng: std::sync::Arc<dyn crate::types::Rng>,
+    pub clock: RwLock<std::sync::Arc<dyn crate::types::Clock>>,
+    pub metrics_sink: RwLock<std::sync::Arc<dyn crate::types::MetricsSink>>,
     pub last_rebuild_nanos: AtomicU64,
     pub consecutive_rapid_rebuilds: AtomicU32,
     #[cfg(feature = "partial-index-rebuild")]
@@ -244,8 +246,8 @@ impl HnswIndex {
     /// Creates a new HNSW index with explicit random number generator and clock injection for full determinism (B11).
     pub fn try_new_with_rng_and_clock(
         config: HnswConfig,
-        rng: std::sync::Arc<dyn contextra_ports::Rng>,
-        clock: std::sync::Arc<dyn contextra_ports::Clock>,
+        rng: std::sync::Arc<dyn crate::types::Rng>,
+        clock: std::sync::Arc<dyn crate::types::Clock>,
     ) -> Result<Self> {
         config.validate()?;
         let compute_pool = config.compute_pool.clone().unwrap_or_default();
@@ -275,16 +277,13 @@ impl HnswIndex {
                 cold: HnswColdCore {
                     config,
                     validation_error: None,
-                    tx_buffer: super::staging::VectorTxBuffer::new(
-                        16,
-                        std::time::Duration::from_secs(60),
-                    ),
+                    tx_buffer: super::staging::VectorTxBuffer::new(),
                     quantizer: RwLock::new(None),
                     sq8_bias: RwLock::new(Sq8Bias::default()),
                     mmap_index: RwLock::new(None),
                     durability: crate::persistence::durable::DurabilityState::new(),
                     save_mutex: Mutex::new(()),
-                    seq_log: RwLock::new(contextra_mvcc::SequenceLog::new()),
+                    seq_log: RwLock::new(crate::hnsw::seq_log::SequenceLog::new()),
                     rebuild_count: AtomicU64::new(0),
                     visited_dead_nodes: AtomicU64::new(0),
                     deleted_nodes: RwLock::new(RoaringTreemap::new()),
@@ -295,7 +294,7 @@ impl HnswIndex {
                     rng,
                     clock: RwLock::new(clock),
                     metrics_sink: RwLock::new(std::sync::Arc::new(
-                        contextra_ports::NoopMetricsSink,
+                        crate::types::NoopMetricsSink,
                     )),
                     last_rebuild_nanos: AtomicU64::new(0),
                     consecutive_rapid_rebuilds: AtomicU32::new(0),
@@ -321,7 +320,7 @@ impl HnswIndex {
     /// Uses [`MonotonicCounterClock`] by default (never `SystemTime`).
     pub fn try_new_with_rng(
         config: HnswConfig,
-        rng: std::sync::Arc<dyn contextra_ports::Rng>,
+        rng: std::sync::Arc<dyn crate::types::Rng>,
     ) -> Result<Self> {
         let clock = std::sync::Arc::new(super::clock::MonotonicCounterClock::default());
         Self::try_new_with_rng_and_clock(config, rng, clock)
@@ -332,7 +331,7 @@ impl HnswIndex {
     /// Uses an internal, non-cryptographic, reproducible default RNG seeded with `DEFAULT_LAYER_SEED`
     /// and a deterministic [`MonotonicCounterClock`].
     pub fn try_new(config: HnswConfig) -> Result<Self> {
-        let rng = std::sync::Arc::new(contextra_ports::SeededRng::new(DEFAULT_LAYER_SEED));
+        let rng = std::sync::Arc::new(crate::types::SeededRng::new(DEFAULT_LAYER_SEED));
         Self::try_new_with_rng(config, rng)
     }
 
@@ -344,9 +343,9 @@ impl HnswIndex {
         let validation_error = config.validate().err().map(|e| e.to_string());
         let compute_pool = config.compute_pool.clone().unwrap_or_default();
         let ml = 1.0 / (config.m as f64).ln();
-        let rng: std::sync::Arc<dyn contextra_ports::Rng> =
-            std::sync::Arc::new(contextra_ports::SeededRng::new(DEFAULT_LAYER_SEED));
-        let clock: std::sync::Arc<dyn contextra_ports::Clock> =
+        let rng: std::sync::Arc<dyn crate::types::Rng> =
+            std::sync::Arc::new(crate::types::SeededRng::new(DEFAULT_LAYER_SEED));
+        let clock: std::sync::Arc<dyn crate::types::Clock> =
             std::sync::Arc::new(super::clock::MonotonicCounterClock::default());
         #[cfg(feature = "partial-index-rebuild")]
         let partial_rebuild_config = config.partial_rebuild_config.clone();
@@ -373,16 +372,13 @@ impl HnswIndex {
                 cold: HnswColdCore {
                     config,
                     validation_error,
-                    tx_buffer: super::staging::VectorTxBuffer::new(
-                        16,
-                        std::time::Duration::from_secs(60),
-                    ),
+                    tx_buffer: super::staging::VectorTxBuffer::new(),
                     quantizer: RwLock::new(None),
                     sq8_bias: RwLock::new(Sq8Bias::default()),
                     mmap_index: RwLock::new(None),
                     durability: crate::persistence::durable::DurabilityState::new(),
                     save_mutex: Mutex::new(()),
-                    seq_log: RwLock::new(contextra_mvcc::SequenceLog::new()),
+                    seq_log: RwLock::new(crate::hnsw::seq_log::SequenceLog::new()),
                     rebuild_count: AtomicU64::new(0),
                     visited_dead_nodes: AtomicU64::new(0),
                     deleted_nodes: RwLock::new(RoaringTreemap::new()),
@@ -393,7 +389,7 @@ impl HnswIndex {
                     rng,
                     clock: RwLock::new(clock),
                     metrics_sink: RwLock::new(std::sync::Arc::new(
-                        contextra_ports::NoopMetricsSink,
+                        crate::types::NoopMetricsSink,
                     )),
                     last_rebuild_nanos: AtomicU64::new(0),
                     consecutive_rapid_rebuilds: AtomicU32::new(0),
@@ -438,28 +434,28 @@ impl HnswIndex {
     }
 
     /// Returns the metrics sink.
-    pub fn metrics_sink(&self) -> std::sync::Arc<dyn contextra_ports::MetricsSink> {
+    pub fn metrics_sink(&self) -> std::sync::Arc<dyn crate::types::MetricsSink> {
         self.inner.metrics_sink()
     }
 
     /// Sets the metrics sink.
-    pub fn set_metrics_sink(&self, sink: std::sync::Arc<dyn contextra_ports::MetricsSink>) {
+    pub fn set_metrics_sink(&self, sink: std::sync::Arc<dyn crate::types::MetricsSink>) {
         self.inner.set_metrics_sink(sink);
     }
 
     /// Builder method to set the metrics sink.
-    pub fn with_metrics_sink(self, sink: std::sync::Arc<dyn contextra_ports::MetricsSink>) -> Self {
+    pub fn with_metrics_sink(self, sink: std::sync::Arc<dyn crate::types::MetricsSink>) -> Self {
         self.set_metrics_sink(sink);
         self
     }
 
     /// Sets the clock instance.
-    pub fn set_clock(&self, clock: std::sync::Arc<dyn contextra_ports::Clock>) {
+    pub fn set_clock(&self, clock: std::sync::Arc<dyn crate::types::Clock>) {
         self.inner.set_clock(clock);
     }
 
     /// Builder method to set the clock port.
-    pub fn with_clock(self, clock: std::sync::Arc<dyn contextra_ports::Clock>) -> Self {
+    pub fn with_clock(self, clock: std::sync::Arc<dyn crate::types::Clock>) -> Self {
         self.set_clock(clock);
         self
     }
@@ -485,7 +481,7 @@ impl HnswIndex {
         self.inner.connectivity_score()
     }
 
-    pub fn check_connectivity(&self) -> contextra_types::Result<()> {
+    pub fn check_connectivity(&self) -> crate::error::Result<()> {
         self.inner.check_connectivity()
     }
 
@@ -634,7 +630,7 @@ impl HnswIndex {
     }
 
     /// Returns the clock instance used by this index.
-    pub fn clock(&self) -> std::sync::Arc<dyn contextra_ports::Clock> {
+    pub fn clock(&self) -> std::sync::Arc<dyn crate::types::Clock> {
         self.inner.clock()
     }
 
@@ -645,7 +641,7 @@ impl HnswIndex {
     pub fn wait_for_rebuild_blocking(
         &self,
         timeout: std::time::Duration,
-        clock: &dyn contextra_ports::Clock,
+        clock: &dyn crate::types::Clock,
     ) -> bool {
         self.inner.wait_for_rebuild_blocking(timeout, clock)
     }
@@ -678,7 +674,7 @@ impl HnswIndex {
         self.load_mmap_sync(path)
     }
 
-    pub(super) fn load_mmap_from_instance(
+    pub(crate) fn load_mmap_from_instance(
         &self,
         mmap_index: crate::persistence::MmapIndex,
     ) -> Result<()> {
@@ -719,19 +715,19 @@ impl HnswIndex {
                     .bytes()
                     .get(offset..offset.saturating_add(dim * 4 * 2))
                     .ok_or_else(|| {
-                        ContextraError::Storage("Calibration segment out of bounds".into())
+                        VectorError::Io("Calibration segment out of bounds".into())
                     })?;
 
                 for i in 0..dim {
                     let min_bytes = &cal_bytes[i * 4..(i + 1) * 4];
                     mins.push(f32::from_le_bytes(min_bytes.try_into().map_err(|_| {
-                        ContextraError::Storage("Invalid calibration min float".into())
+                        VectorError::Io("Invalid calibration min float".into())
                     })?));
                 }
                 for i in 0..dim {
                     let max_bytes = &cal_bytes[(dim + i) * 4..(dim + i + 1) * 4];
                     maxes.push(f32::from_le_bytes(max_bytes.try_into().map_err(|_| {
-                        ContextraError::Storage("Invalid calibration max float".into())
+                        VectorError::Io("Invalid calibration max float".into())
                     })?));
                 }
             } else {
@@ -828,7 +824,7 @@ impl HnswIndex {
 
         writer
             .write_all(&header.to_bytes())
-            .map_err(|e| ContextraError::Storage(e.to_string()))?;
+            .map_err(|e| VectorError::Io(e.to_string()))?;
 
         let mut node_records = Vec::with_capacity(node_count);
         for _ in 0..node_count {
@@ -842,7 +838,7 @@ impl HnswIndex {
         for record in &node_records {
             writer
                 .write_all(&record.to_bytes())
-                .map_err(|e| ContextraError::Storage(e.to_string()))?;
+                .map_err(|e| VectorError::Io(e.to_string()))?;
         }
 
         let mut current_pos = vectors_offset;
@@ -856,14 +852,14 @@ impl HnswIndex {
                     for &val in v.iter() {
                         writer
                             .write_all(&val.to_le_bytes())
-                            .map_err(|e| ContextraError::Storage(e.to_string()))?;
+                            .map_err(|e| VectorError::Io(e.to_string()))?;
                     }
                     current_pos += (v.len() * 4) as u64;
                 }
                 VectorData::U8(v) => {
                     writer
                         .write_all(v.as_slice())
-                        .map_err(|e| ContextraError::Storage(e.to_string()))?;
+                        .map_err(|e| VectorError::Io(e.to_string()))?;
                     current_pos += v.len() as u64;
                 }
             }
@@ -876,7 +872,7 @@ impl HnswIndex {
             let padding = [0u8; 4];
             writer
                 .write_all(&padding[..(connections_offset - current_pos) as usize])
-                .map_err(|e| ContextraError::Storage(e.to_string()))?;
+                .map_err(|e| VectorError::Io(e.to_string()))?;
         }
 
         let mut conn_pos = connections_offset;
@@ -885,7 +881,7 @@ impl HnswIndex {
             let num_layers = (node.max_layer + 1) as u8;
             writer
                 .write_all(&[num_layers])
-                .map_err(|e| ContextraError::Storage(e.to_string()))?;
+                .map_err(|e| VectorError::Io(e.to_string()))?;
             conn_pos += 1;
 
             for layer in 0..num_layers as usize {
@@ -895,11 +891,11 @@ impl HnswIndex {
                 let len = layer_conns.len() as u32;
                 writer
                     .write_all(&len.to_le_bytes())
-                    .map_err(|e| ContextraError::Storage(e.to_string()))?;
+                    .map_err(|e| VectorError::Io(e.to_string()))?;
                 for &conn in layer_conns.iter() {
                     writer
                         .write_all(&conn.to_le_bytes())
-                        .map_err(|e| ContextraError::Storage(e.to_string()))?;
+                        .map_err(|e| VectorError::Io(e.to_string()))?;
                 }
                 conn_pos += 4 + (len as u64) * 4;
             }
@@ -914,12 +910,12 @@ impl HnswIndex {
             for &m in &q.mins {
                 writer
                     .write_all(&m.to_le_bytes())
-                    .map_err(|e| ContextraError::Storage(e.to_string()))?;
+                    .map_err(|e| VectorError::Io(e.to_string()))?;
             }
             for &m in &q.maxes {
                 writer
                     .write_all(&m.to_le_bytes())
-                    .map_err(|e| ContextraError::Storage(e.to_string()))?;
+                    .map_err(|e| VectorError::Io(e.to_string()))?;
             }
         }
 
@@ -943,20 +939,20 @@ impl HnswIndex {
 
         writer
             .flush()
-            .map_err(|e| ContextraError::Storage(e.to_string()))?;
+            .map_err(|e| VectorError::Io(e.to_string()))?;
         let mut file = writer.into_inner().map_err(|_| {
-            ContextraError::Storage("Failed to retrieve file from BufWriter".into())
+            VectorError::Io("Failed to retrieve file from BufWriter".into())
         })?;
 
         file.seek(std::io::SeekFrom::Start(0))
-            .map_err(|e| ContextraError::Storage(e.to_string()))?;
+            .map_err(|e| VectorError::Io(e.to_string()))?;
         file.write_all(&header.to_bytes())
-            .map_err(|e| ContextraError::Storage(e.to_string()))?;
+            .map_err(|e| VectorError::Io(e.to_string()))?;
         file.seek(std::io::SeekFrom::Start(nodes_offset))
-            .map_err(|e| ContextraError::Storage(e.to_string()))?;
+            .map_err(|e| VectorError::Io(e.to_string()))?;
         for record in &node_records {
             file.write_all(&record.to_bytes())
-                .map_err(|e| ContextraError::Storage(e.to_string()))?;
+                .map_err(|e| VectorError::Io(e.to_string()))?;
         }
         Ok(file.into_inner())
     }
@@ -969,25 +965,25 @@ impl HnswIndex {
         use std::io::Write;
         let cold = &self.inner.cold;
         if cold.durability.is_poisoned() {
-            return Err(ContextraError::Storage(
+            return Err(VectorError::Io(
                 "durability poisoned: a previous fsync/rename failed; reload the index before saving again"
                     .into(),
             ));
         }
         let mut w = crate::persistence::durable::AtomicFileWriter::create(path).map_err(|e| {
-            ContextraError::Storage(format!("Failed to create temporary HNSW file: {e}"))
+            VectorError::Io(format!("Failed to create temporary HNSW file: {e}"))
         })?;
         w.write_all(bytes)
-            .map_err(|e| ContextraError::Storage(format!("Failed to write HNSW snapshot: {e}")))?;
+            .map_err(|e| VectorError::Io(format!("Failed to write HNSW snapshot: {e}")))?;
         w.commit().map_err(|e| {
             cold.durability.observe(&e);
-            ContextraError::Storage(format!("durable HNSW commit failed: {e}"))
+            VectorError::Io(format!("durable HNSW commit failed: {e}"))
         })?;
         Ok(())
     }
 
     /// Serialisieren + Persistieren unter dem bereits gehaltenen `write_mutex` (Erasure-Pfad).
-    pub(super) fn save_internal(&self, path: impl AsRef<std::path::Path>) -> Result<()> {
+    pub(crate) fn save_internal(&self, path: impl AsRef<std::path::Path>) -> Result<()> {
         let bytes = self.serialize_snapshot()?;
         self.persist_snapshot(path.as_ref(), &bytes)
     }

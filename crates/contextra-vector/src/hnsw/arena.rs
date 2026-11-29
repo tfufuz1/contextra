@@ -1,10 +1,11 @@
 // FILE-CONTEXT
 // ZWECK: Arena-Allocator (HnswArena) für HNSW-Nachbarlisten mit 64-Byte-Alignment, Slot-Freilisten und CAS-Relinking.
-// INVARIANTEN: Zero-Panic Doctrine (ContextraError bei Kapazität/Grenzen); SIMD-Cacheline Alignment (64 Bytes).
+// INVARIANTEN: Zero-Panic Doctrine (VectorError bei Kapazität/Grenzen); SIMD-Cacheline Alignment (64 Bytes).
 
 //! Arena Allocator for HNSW neighbor lists and O(1) Backlink management.
 
-use contextra_types::{ContextraError, Result};
+use crate::error::VectorError;
+use crate::error::Result;
 use parking_lot::RwLock;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -111,20 +112,14 @@ impl HnswArena {
     ) -> Result<usize> {
         let raw_capacity = (m * 2) + max_layer * m;
         if raw_capacity == 0 {
-            return Err(ContextraError::invalid_input(
-                "Node connection capacity cannot be 0",
-            ));
+            return Err(VectorError::InvalidInput("Node connection capacity cannot be 0".into()));
         }
         if final_connections.len() > max_layer + 1 {
-            return Err(ContextraError::invalid_input(
-                "Node has more layers than max_layer + 1 allows",
-            ));
+            return Err(VectorError::InvalidInput("Node has more layers than max_layer + 1 allows".into()));
         }
         // Layer lengths are stored as u8 counts; reject configurations where they could truncate.
         if m * 2 > usize::from(u8::MAX) {
-            return Err(ContextraError::invalid_input(
-                "HNSW m too large: neighbor counts must fit in u8",
-            ));
+            return Err(VectorError::InvalidInput("HNSW m too large: neighbor counts must fit in u8".into()));
         }
         let layers_needed = final_connections.len();
         let node_capacity = Self::align_capacity(raw_capacity);
@@ -199,7 +194,7 @@ impl HnswArena {
             arena[l_offset..l_offset + len].copy_from_slice(&layer_conns[..len]);
             let slot = counts
                 .get_mut(count_start + layer)
-                .ok_or_else(|| ContextraError::Index("Layer count region overflow".to_string()))?;
+                .ok_or_else(|| VectorError::Index("Layer count region overflow".to_string()))?;
             *slot = len as u8;
         }
 
@@ -258,7 +253,7 @@ impl HnswArena {
         let mut arena = self.arena.write();
 
         if ram_idx >= offsets.len() || ram_idx >= count_offsets.len() {
-            return Err(ContextraError::Index(format!(
+            return Err(VectorError::Index(format!(
                 "Invalid ram_idx {ram_idx} for backlink update"
             )));
         }

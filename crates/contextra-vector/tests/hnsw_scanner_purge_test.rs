@@ -1,3 +1,4 @@
+#![cfg(feature = "ports-compat")]
 #![allow(deprecated)]
 // FILE-CONTEXT
 // ZWECK: Tests für fail-closed HNSW Hard-Purge und LayerScanner (Welle 2/3).

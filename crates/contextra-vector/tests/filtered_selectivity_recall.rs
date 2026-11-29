@@ -1,8 +1,11 @@
+#![cfg(feature = "ports-compat")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::needless_range_loop)]
 
-use contextra_ports::SeededRng;
+use contextra_vector::DocId as LocalDocId;
+use contextra_vector::SeededRng;
 use contextra_ports::VectorIndex;
-use contextra_types::{DistanceMetric, DocId, TxId};
+use contextra_types::{DocId, TxId};
+use contextra_vector::{DistanceMetric};
 use contextra_vector::acorn::FilteredIndex;
 use contextra_vector::hnsw::{HnswConfigBuilder, HnswIndex};
 use std::sync::Arc;
@@ -46,11 +49,11 @@ fn compute_filtered_ground_truth<F>(
     predicate: F,
 ) -> Vec<(DocId, f32)>
 where
-    F: Fn(DocId) -> bool,
+    F: Fn(LocalDocId) -> bool,
 {
     let mut matching: Vec<(DocId, f32)> = vectors
         .iter()
-        .filter(|(id, _)| predicate(*id))
+        .filter(|(id, _)| predicate(LocalDocId::from(*id)))
         .map(|(id, vec)| {
             let dot = query
                 .iter()
@@ -109,7 +112,7 @@ async fn test_filtered_search_selectivity_recall() {
     println!("(Hinweis: Messung beinhaltet nur Index-/Speicherlatenz, ohne Embedding-Inferenz)");
 
     for (label, modulus, target_rem) in selectivities {
-        let predicate = Arc::new(move |id: DocId| (id.inner() as u64) % modulus == target_rem);
+        let predicate = Arc::new(move |id: LocalDocId| (id.inner() as u64) % modulus == target_rem);
 
         let mut query_rng = SimpleRng::new(54321);
         let mut std_hits = 0;
@@ -129,7 +132,7 @@ async fn test_filtered_search_selectivity_recall() {
 
             // 1. Standard Post-Filtering Search
             let p_std = Arc::clone(&predicate);
-            let filter_fn = move |id: DocId| p_std(id);
+            let filter_fn = move |id: DocId| p_std(LocalDocId::from(id));
             let results_std = idx
                 .search_filtered(&query, k_query, Some(&filter_fn))
                 .await
@@ -142,11 +145,11 @@ async fn test_filtered_search_selectivity_recall() {
 
             // 2. ACORN Predicate-Augmented Search (gamma = 8)
             let p_acorn = Arc::clone(&predicate);
-            let acorn_pred = move |id: DocId| p_acorn(id);
+            let acorn_pred = move |id: LocalDocId| p_acorn(id);
             let gamma = 8;
             if let Ok(results_acorn) = idx.search_knn_acorn(&query, k_query, &acorn_pred, gamma) {
                 for (doc_id, _) in &results_acorn {
-                    if gt_set.contains(doc_id) {
+                    if gt_set.contains(&DocId::from(*doc_id)) {
                         acorn_hits += 1;
                     }
                 }

@@ -9,7 +9,11 @@ use super::format::DiskAnnHeader;
 use super::types::{DiskAnnIndex, SearchCandidate};
 use crate::distance::compute_distance_trusted;
 use contextra_ports::VectorIndex;
-use contextra_types::{ContextraError, DistanceMetric, DocId, Result, ScoredDocument};
+use crate::error::VectorError;
+use crate::types::DistanceMetric;
+use crate::types::DocId;
+use crate::error::Result;
+use crate::types::ScoredDocument;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
@@ -24,7 +28,7 @@ impl DiskAnnIndex {
                 let q_guard = self.inner.quantizer.read();
                 let q = q_guard
                     .as_ref()
-                    .ok_or_else(|| ContextraError::Index("Quantizer missing".into()))?;
+                    .ok_or_else(|| VectorError::Index("Quantizer missing".into()))?;
                 q.asymmetric_dist(query, v, self.inner.config.distance_metric)
             }
         }
@@ -53,7 +57,7 @@ impl DiskAnnIndex {
                 entry_point = entry_point,
                 "DiskANN search_in_memory: non-finite distance for entry point"
             );
-            return Err(ContextraError::Index(
+            return Err(VectorError::Index(
                 "Non-finite distance encountered for entry point in search_in_memory".into(),
             ));
         }
@@ -142,7 +146,7 @@ impl DiskAnnIndex {
                     let q_guard = self.inner.quantizer.read();
                     let q = q_guard
                         .as_ref()
-                        .ok_or_else(|| ContextraError::Index("Quantizer missing".into()))?;
+                        .ok_or_else(|| VectorError::Index("Quantizer missing".into()))?;
                     q.dequantize(&v)
                 }
             }
@@ -171,7 +175,7 @@ impl DiskAnnIndex {
                 entry_point = entry_point,
                 "DiskANN search_streaming: non-finite distance for entry point"
             );
-            return Err(ContextraError::Index(
+            return Err(VectorError::Index(
                 "Non-finite distance encountered for entry point in search_streaming".into(),
             ));
         }
@@ -224,23 +228,23 @@ impl DiskAnnIndex {
     }
 
     pub async fn search_internal(&self, query: &[f32], k: usize) -> Result<Vec<ScoredDocument>> {
-        if k > contextra_types::MAX_SEARCH_K {
-            return Err(ContextraError::invalid_input(format!(
+        if k > crate::types::MAX_SEARCH_K {
+            return Err(VectorError::InvalidInput(format!(
                 "Requested k ({}) exceeds maximum allowed search limit ({})",
                 k,
-                contextra_types::MAX_SEARCH_K
+                crate::types::MAX_SEARCH_K
             )));
         }
 
         if !query.iter().all(|v| v.is_finite()) {
-            return Err(ContextraError::invalid_input(
+            return Err(VectorError::InvalidInput(
                 "Query vector contains non-finite (NaN or Infinity) components".to_string(),
             ));
         }
 
         let fallback_opt = self.inner.hnsw_fallback.read().clone();
         if let Some(hnsw) = fallback_opt {
-            return hnsw.search(query, k).await;
+            return hnsw.search_core(query, k).await;
         }
 
         let header_opt = *self.inner.header.read();
@@ -253,9 +257,9 @@ impl DiskAnnIndex {
                         "DiskANN index not loaded or header missing — using HNSW fallback"
                     );
                     let hnsw = self.init_hnsw_fallback()?;
-                    return hnsw.search(query, k).await;
+                    return hnsw.search_core(query, k).await;
                 } else {
-                    return Err(ContextraError::Index("Index not loaded".into()));
+                    return Err(VectorError::Index("Index not loaded".into()));
                 }
             }
         };
@@ -278,7 +282,7 @@ impl DiskAnnIndex {
                         "DiskANN search failed — falling back to HNSW"
                     );
                     let hnsw = self.init_hnsw_fallback()?;
-                    hnsw.search(query, k).await
+                    hnsw.search_core(query, k).await
                 } else {
                     Err(err)
                 }
@@ -308,7 +312,7 @@ impl DiskAnnIndex {
                 entry_point = ep,
                 "DiskANN search: non-finite distance for entry point"
             );
-            return Err(ContextraError::Index(
+            return Err(VectorError::Index(
                 "Non-finite distance encountered for entry point in search".into(),
             ));
         }
@@ -390,7 +394,7 @@ impl DiskAnnIndex {
                 DistanceMetric::DotProduct => -c.distance,
                 _ => 1.0 / (1.0 + c.distance),
             };
-            final_results.push(ScoredDocument::new(node.doc_id, score));
+            final_results.push(ScoredDocument::new(node.doc_id, score, c.distance));
         }
 
         Ok(final_results)

@@ -1,3 +1,4 @@
+#![cfg(feature = "ports-compat")]
 //! Campaign J-10 Test: HNSW Rebuild Backoff Cooldown Invariant Verification
 //! Demonstrates deterministic exponential backoff cooldown behavior under rapid rebuild requests.
 
@@ -17,7 +18,7 @@ async fn test_campaign_hnsw_backoff_cooldown_exact_bounds() {
         .build()
         .expect("valid config");
 
-    let rng = std::sync::Arc::new(contextra_ports::SeededRng::new(100));
+    let rng = std::sync::Arc::new(contextra_vector::SeededRng::new(100));
     let clock = std::sync::Arc::new(contextra_vector::hnsw::MonotonicCounterClock::default());
     let index = HnswIndex::try_new_with_rng_and_clock(config, rng, clock.clone()).expect("valid index");
 

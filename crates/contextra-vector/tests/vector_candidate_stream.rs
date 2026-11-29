@@ -1,5 +1,8 @@
+#![cfg(feature = "ports-compat")]
 use contextra_ports::{VectorIndex, VectorIndexStats};
-use contextra_types::{ContextraError, DistanceMetric, DocId, Result, ScoredDocument, TxId};
+use contextra_types::{ContextraError, Result};
+use contextra_types::{DocId, ScoredDocument, TxId};
+use contextra_vector::{DistanceMetric};
 use contextra_vector::hnsw::{HnswConfig, HnswIndex};
 use contextra_vector::{VectorCandidateStream, DEFAULT_VECTOR_STREAM_BATCH_SIZE};
 use rand::Rng;
@@ -15,7 +18,7 @@ fn create_hnsw_index(dim: usize, max_elements: usize) -> Result<HnswIndex> {
         distance_metric: DistanceMetric::Cosine,
         ..Default::default()
     };
-    HnswIndex::try_new(config)
+    HnswIndex::try_new(config).map_err(ContextraError::from)
 }
 
 fn generate_random_vector(dim: usize, rng: &mut impl Rng) -> Vec<f32> {
@@ -219,8 +222,8 @@ async fn test_seq_no_snapshot() -> Result<()> {
     let mut stream_mock = VectorCandidateStream::new(&mock_index, vec![1.0; dim], Some(1));
     let res = stream_mock.next_batch().await;
     match res {
-        Err(ContextraError::CapabilityUnsupported { capability, .. }) => {
-            assert_eq!(capability, "snapshot_read_at");
+        Err(contextra_vector::error::VectorError::Unsupported(msg)) => {
+            assert!(msg.starts_with("snapshot_read_at"), "unexpected capability: {msg}");
         }
         _ => {
             return Err(ContextraError::Index(

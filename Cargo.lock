@@ -730,7 +730,6 @@ dependencies = [
  "ahash",
  "bincode",
  "blake3",
- "contextra-mvcc",
  "contextra-ports",
  "contextra-sys",
  "contextra-types",

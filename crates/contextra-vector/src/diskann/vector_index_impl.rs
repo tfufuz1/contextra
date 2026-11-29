@@ -7,15 +7,19 @@
 use super::format::compute_adaptive_flush_threshold;
 use super::types::DiskAnnIndex;
 use crate::distance::validate_vector;
-use contextra_ports::{VectorIndex, VectorIndexStats};
-use contextra_types::{ContextraError, DocId, Result, ScoredDocument, TxId};
+use crate::types::VectorIndexStats;
+use crate::error::VectorError;
+use crate::types::DocId;
+use crate::error::Result;
+use crate::types::ScoredDocument;
+use crate::types::TxId;
 use std::sync::atomic::Ordering;
 
-impl VectorIndex for DiskAnnIndex {
-    async fn insert(&self, tx: TxId, id: DocId, embedding: &[f32]) -> Result<()> {
+impl DiskAnnIndex {
+    pub(crate) async fn insert_core(&self, tx: TxId, id: DocId, embedding: &[f32]) -> Result<()> {
         let fallback_opt = self.inner.hnsw_fallback.read().clone();
         if let Some(hnsw) = fallback_opt {
-            return hnsw.insert(tx, id, embedding).await;
+            return hnsw.insert_core(tx, id, embedding).await;
         }
 
         validate_vector(embedding)?;
@@ -33,7 +37,7 @@ impl VectorIndex for DiskAnnIndex {
         // config.pending_flush_threshold dient als Benchmark-Override (z.B. für Tests).
         // Im Normalfall: adaptiver Schwellenwert basierend auf der aktuellen
         // Collection-Größe (ADR-068).
-        let n_persisted = self.len().await as u64;
+        let n_persisted = self.len_core().await as u64;
         let threshold = self
             .inner
             .config
@@ -46,11 +50,11 @@ impl VectorIndex for DiskAnnIndex {
         Ok(())
     }
 
-    async fn search(&self, query: &[f32], k: usize) -> Result<Vec<ScoredDocument>> {
+    pub(crate) async fn search_core(&self, query: &[f32], k: usize) -> Result<Vec<ScoredDocument>> {
         self.search_internal(query, k).await
     }
 
-    async fn search_filtered(
+    pub(crate) async fn search_filtered_core(
         &self,
         query: &[f32],
         k: usize,
@@ -60,16 +64,16 @@ impl VectorIndex for DiskAnnIndex {
     }
 
     #[allow(clippy::unnecessary_cast)]
-    async fn delete(&self, tx: TxId, id: DocId) -> Result<()> {
+    pub(crate) async fn delete_core(&self, tx: TxId, id: DocId) -> Result<()> {
         let fallback_opt = self.inner.hnsw_fallback.read().clone();
         if let Some(hnsw) = fallback_opt {
-            return hnsw.delete(tx, id).await;
+            return hnsw.delete_core(tx, id).await;
         }
 
         let doc_id_raw = id.inner();
 
         if self.inner.tombstones.read().contains(doc_id_raw) {
-            return Err(ContextraError::NotFound(format!(
+            return Err(VectorError::NotFound(format!(
                 "DocId {} not found in index or already deleted",
                 doc_id_raw
             )));
@@ -84,7 +88,7 @@ impl VectorIndex for DiskAnnIndex {
             .any(|(pid, _)| *pid == id);
 
         if !exists_in_doc_ids && !exists_in_pending {
-            return Err(ContextraError::NotFound(format!(
+            return Err(VectorError::NotFound(format!(
                 "DocId {} not found in DiskANN index",
                 doc_id_raw
             )));
@@ -98,35 +102,35 @@ impl VectorIndex for DiskAnnIndex {
         Ok(())
     }
 
-    async fn commit(&self, tx: TxId) -> Result<()> {
+    pub(crate) async fn commit_core(&self, tx: TxId) -> Result<()> {
         let fallback_opt = self.inner.hnsw_fallback.read().clone();
         if let Some(hnsw) = fallback_opt {
-            return hnsw.commit(tx).await;
+            return hnsw.commit_core(tx).await;
         }
         Ok(())
     }
 
-    async fn rollback(&self, tx: TxId) -> Result<()> {
+    pub(crate) async fn rollback_core(&self, tx: TxId) -> Result<()> {
         let fallback_opt = self.inner.hnsw_fallback.read().clone();
         if let Some(hnsw) = fallback_opt {
-            return hnsw.rollback(tx).await;
+            return hnsw.rollback_core(tx).await;
         }
         Ok(())
     }
 
-    async fn rollback_to_tx(&self, tx_id: TxId) -> Result<()> {
+    pub(crate) async fn rollback_to_tx_core(&self, tx_id: TxId) -> Result<()> {
         let fallback_opt = self.inner.hnsw_fallback.read().clone();
         if let Some(hnsw) = fallback_opt {
-            return hnsw.rollback_to_tx(tx_id).await;
+            return hnsw.rollback_to_tx_core(tx_id).await;
         }
         Ok(())
     }
 
     #[allow(clippy::unnecessary_cast)]
-    async fn all_doc_ids(&self) -> Result<Vec<DocId>> {
+    pub(crate) async fn all_doc_ids_core(&self) -> Result<Vec<DocId>> {
         let fallback_opt = self.inner.hnsw_fallback.read().clone();
         if let Some(hnsw) = fallback_opt {
-            return hnsw.all_doc_ids().await;
+            return hnsw.all_doc_ids_core().await;
         }
         let tombstones = self.inner.tombstones.read();
         let mut ids = Vec::new();
@@ -144,21 +148,21 @@ impl VectorIndex for DiskAnnIndex {
         Ok(ids)
     }
 
-    async fn last_tx_id(&self) -> Result<TxId> {
+    pub(crate) async fn last_tx_id_core(&self) -> Result<TxId> {
         Ok(TxId(0))
     }
 
-    async fn len(&self) -> usize {
+    pub(crate) async fn len_core(&self) -> usize {
         let fallback_opt = self.inner.hnsw_fallback.read().clone();
         if let Some(hnsw) = fallback_opt {
-            return hnsw.len().await;
+            return hnsw.len_core().await;
         }
-        self.all_doc_ids().await.map(|ids| ids.len()).unwrap_or(0)
+        self.all_doc_ids_core().await.map(|ids| ids.len()).unwrap_or(0)
     }
 
-    async fn stats(&self) -> Result<VectorIndexStats> {
+    pub(crate) async fn stats_core(&self) -> Result<VectorIndexStats> {
         use std::sync::atomic::Ordering;
-        let count = self.len().await;
+        let count = self.len_core().await;
         let node_size = self.inner.node_size_bytes.load(Ordering::SeqCst) as usize;
         let cache_usage = self.inner.cache.read().len() * node_size;
 

@@ -1,5 +1,7 @@
+#![cfg(feature = "ports-compat")]
 use contextra_ports::VectorIndex;
-use contextra_types::{DistanceMetric, DocId, TxId};
+use contextra_types::{DocId, TxId};
+use contextra_vector::{DistanceMetric};
 use contextra_vector::hnsw::{HnswConfig, HnswIndex};
 use contextra_vector::types::Maintain;
 
@@ -32,7 +34,7 @@ async fn test_inv_vec_connectivity_1_reachable_after_compact() {
     // 2. Lösche 10 Knoten per Tombstone
     for i in 1..=10u64 {
         let doc_id = DocId::new(i.into());
-        index.remove(doc_id).expect("remove succeeds");
+        index.remove((doc_id).into()).expect("remove succeeds");
     }
 
     // 3. Führe kontrollierten Rebuild via Maintain::compact aus
@@ -48,7 +50,7 @@ async fn test_inv_vec_connectivity_1_reachable_after_compact() {
     // 5. Verifiziere Geisterzeigerfreiheit: Kein lebender Knoten darf eine Kante zu den gelöschten Knoten haben
     for i in 1..=10u64 {
         let doc_id = DocId::new(i.into());
-        let residual = index.inspect_residual(doc_id);
+        let residual = index.inspect_residual((doc_id).into());
         assert!(!residual.in_id_map, "Deleted doc_id must not be in id map");
         assert_eq!(
             residual.incoming_edge_count, 0,

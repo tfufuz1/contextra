@@ -10,7 +10,9 @@ use super::format::{
 };
 use super::types::{DiskAnnIndex, SearchCandidate};
 use crate::distance::compute_distance_trusted;
-use contextra_types::{ContextraError, DocId, Result};
+use crate::error::VectorError;
+use crate::types::DocId;
+use crate::error::Result;
 #[cfg(not(feature = "docid-128"))]
 pub(crate) type TombstoneSet = roaring::RoaringTreemap;
 
@@ -115,13 +117,13 @@ impl DiskAnnIndex {
             .create(true)
             .append(true)
             .open(path)
-            .map_err(ContextraError::Io)?;
+            .map_err(|e| VectorError::Io(e.to_string()))?;
 
         if is_new {
             file.write_all(TOMBSTONE_WAL_MAGIC)
-                .map_err(ContextraError::Io)?;
+                .map_err(|e| VectorError::Io(e.to_string()))?;
             file.write_all(&[TOMBSTONE_WAL_VERSION])
-                .map_err(ContextraError::Io)?;
+                .map_err(|e| VectorError::Io(e.to_string()))?;
         }
 
         let id_bytes = id.inner().to_le_bytes();
@@ -129,9 +131,9 @@ impl DiskAnnIndex {
         hmac.update(&id_bytes);
         let computed_hmac = hmac.finalize();
 
-        file.write_all(&id_bytes).map_err(ContextraError::Io)?;
-        file.write_all(&computed_hmac).map_err(ContextraError::Io)?;
-        crate::persistence::durable::sync_file(&file).map_err(ContextraError::Io)?;
+        file.write_all(&id_bytes).map_err(|e| VectorError::Io(e.to_string()))?;
+        file.write_all(&computed_hmac).map_err(|e| VectorError::Io(e.to_string()))?;
+        crate::persistence::durable::sync_file(&file).map_err(|e| VectorError::Io(e.to_string()))?;
         Ok(())
     }
 
@@ -171,7 +173,7 @@ impl DiskAnnIndex {
         }
 
         if file_len < TOMBSTONE_WAL_HEADER_SIZE {
-            return Err(ContextraError::Storage(
+            return Err(VectorError::Io(
                 "Unbekanntes oder veraltetes tombstone.wal-Format, bitte vor Upgrade leeren".into(),
             ));
         }
@@ -179,13 +181,13 @@ impl DiskAnnIndex {
         let mut magic_buf = [0u8; 4];
         let mut version_buf = [0u8; 1];
         if file.read_exact(&mut magic_buf).is_err() || file.read_exact(&mut version_buf).is_err() {
-            return Err(ContextraError::Storage(
+            return Err(VectorError::Io(
                 "Unbekanntes oder veraltetes tombstone.wal-Format, bitte vor Upgrade leeren".into(),
             ));
         }
 
         if magic_buf != *TOMBSTONE_WAL_MAGIC || version_buf[0] != TOMBSTONE_WAL_VERSION {
-            return Err(ContextraError::Storage(
+            return Err(VectorError::Io(
                 "Unbekanntes oder veraltetes tombstone.wal-Format, bitte vor Upgrade leeren".into(),
             ));
         }
@@ -203,14 +205,14 @@ impl DiskAnnIndex {
                 buf_id
                     .as_slice()
                     .try_into()
-                    .map_err(|_| ContextraError::Storage("Corrupt DocId in WAL".into()))?,
+                    .map_err(|_| VectorError::Io("Corrupt DocId in WAL".into()))?,
             );
             #[cfg(feature = "docid-128")]
             let doc_id = u128::from_le_bytes(
                 buf_id
                     .as_slice()
                     .try_into()
-                    .map_err(|_| ContextraError::Storage("Corrupt DocId in WAL".into()))?,
+                    .map_err(|_| VectorError::Io("Corrupt DocId in WAL".into()))?,
             );
 
             let mut buf_hmac = [0u8; 32];
@@ -256,13 +258,13 @@ impl DiskAnnIndex {
             .create(true)
             .append(true)
             .open(path)
-            .map_err(ContextraError::Io)?;
+            .map_err(|e| VectorError::Io(e.to_string()))?;
 
         if is_new {
             file.write_all(PENDING_WAL_MAGIC)
-                .map_err(ContextraError::Io)?;
+                .map_err(|e| VectorError::Io(e.to_string()))?;
             file.write_all(&[PENDING_WAL_VERSION])
-                .map_err(ContextraError::Io)?;
+                .map_err(|e| VectorError::Io(e.to_string()))?;
         }
 
         let dim = embedding.len() as u32;
@@ -281,9 +283,9 @@ impl DiskAnnIndex {
         hmac.update(&entry_bytes);
         let computed_hmac = hmac.finalize();
 
-        file.write_all(&entry_bytes).map_err(ContextraError::Io)?;
-        file.write_all(&computed_hmac).map_err(ContextraError::Io)?;
-        crate::persistence::durable::sync_file(&file).map_err(ContextraError::Io)?;
+        file.write_all(&entry_bytes).map_err(|e| VectorError::Io(e.to_string()))?;
+        file.write_all(&computed_hmac).map_err(|e| VectorError::Io(e.to_string()))?;
+        crate::persistence::durable::sync_file(&file).map_err(|e| VectorError::Io(e.to_string()))?;
         Ok(())
     }
 
@@ -333,7 +335,7 @@ impl DiskAnnIndex {
         }
 
         if file_len < PENDING_WAL_HEADER_SIZE {
-            return Err(ContextraError::Storage(
+            return Err(VectorError::Io(
                 "Unbekanntes oder veraltetes pending.wal-Format, bitte vor Upgrade leeren".into(),
             ));
         }
@@ -341,13 +343,13 @@ impl DiskAnnIndex {
         let mut magic_buf = [0u8; 4];
         let mut version_buf = [0u8; 1];
         if file.read_exact(&mut magic_buf).is_err() || file.read_exact(&mut version_buf).is_err() {
-            return Err(ContextraError::Storage(
+            return Err(VectorError::Io(
                 "Unbekanntes oder veraltetes pending.wal-Format, bitte vor Upgrade leeren".into(),
             ));
         }
 
         if magic_buf != *PENDING_WAL_MAGIC || version_buf[0] != PENDING_WAL_VERSION {
-            return Err(ContextraError::Storage(
+            return Err(VectorError::Io(
                 "Unbekanntes oder veraltetes pending.wal-Format, bitte vor Upgrade leeren".into(),
             ));
         }
@@ -371,12 +373,12 @@ impl DiskAnnIndex {
             #[cfg(not(feature = "docid-128"))]
             let doc_id =
                 DocId::from(u64::from_le_bytes(buf_id.as_slice().try_into().map_err(
-                    |_| ContextraError::Storage("Corrupt DocId in WAL".into()),
+                    |_| VectorError::Io("Corrupt DocId in WAL".into()),
                 )?));
             #[cfg(feature = "docid-128")]
             let doc_id =
                 DocId::from(u128::from_le_bytes(buf_id.as_slice().try_into().map_err(
-                    |_| ContextraError::Storage("Corrupt DocId in WAL".into()),
+                    |_| VectorError::Io("Corrupt DocId in WAL".into()),
                 )?));
             let dim = u32::from_le_bytes(buf_dim) as usize;
 
@@ -724,7 +726,7 @@ impl DiskAnnIndex {
 
         // Datei-fsync, rename und Verzeichnis-Sync: ein Pfad, alle Fehler fatal (INV-VEC-FSYNC-1).
         crate::persistence::durable::publish(&tmp_path, &self.inner.config.index_path)
-            .map_err(|e| ContextraError::Io(e.into()))?;
+            .map_err(|e| VectorError::Io(e.to_string()))?;
 
         let pending_wal = self.inner.config.index_path.with_extension("pending.wal");
         if pending_wal.exists() {
@@ -776,7 +778,7 @@ mod tests {
     #[cfg(feature = "docid-128")]
     #[tokio::test]
     async fn test_docid_128_wal_roundtrip() -> Result<()> {
-        let temp_dir = tempfile::tempdir().map_err(ContextraError::Io)?;
+        let temp_dir = tempfile::tempdir().map_err(|e| VectorError::Io(e.to_string()))?;
         let pending_wal_path = temp_dir.path().join("test_128.pending.wal");
         let tombstone_wal_path = temp_dir.path().join("test_128.tombstone.wal");
 

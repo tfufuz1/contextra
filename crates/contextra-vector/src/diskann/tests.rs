@@ -12,8 +12,11 @@ mod tests {
         DISKANN_INTEGRITY_KEY, DISKANN_VERSION, PENDING_WAL_MAGIC, PENDING_WAL_VERSION,
     };
     use crate::diskann::types::{DiskAnnIndex, SearchCandidate};
-    use contextra_ports::VectorIndex;
-    use contextra_types::{ContextraError, DistanceMetric, DocId, Result, TxId};
+    use crate::error::VectorError;
+use crate::types::DistanceMetric;
+use crate::types::DocId;
+use crate::error::Result;
+use crate::types::TxId;
     use std::collections::HashSet;
     use std::path::PathBuf;
 
@@ -57,7 +60,7 @@ mod tests {
             ..DiskAnnConfig::default()
         };
         let res = DiskAnnIndex::try_new(bad_config);
-        assert!(matches!(res, Err(ContextraError::InvalidInput(_))));
+        assert!(matches!(res, Err(VectorError::InvalidInput(_))));
     }
 
     #[tokio::test]
@@ -66,13 +69,13 @@ mod tests {
         let tx = TxId::new(1);
         let doc_id = DocId::from(100u64);
 
-        let delete_res = index.delete(tx, doc_id).await;
-        assert!(matches!(delete_res, Err(ContextraError::NotFound(_))));
+        let delete_res = index.delete_core(tx, doc_id).await;
+        assert!(matches!(delete_res, Err(VectorError::NotFound(_))));
     }
 
     #[tokio::test]
     async fn test_diskann_tombstone_delete_search_filtering() -> Result<()> {
-        let dir = tempfile::tempdir().map_err(ContextraError::Io)?;
+        let dir = tempfile::tempdir().map_err(|e| VectorError::Io(e.to_string()))?;
         let index_path = dir.path().join("tombstone_filtering.idx");
         let config = DiskAnnConfig {
             index_path: index_path.clone(),
@@ -95,27 +98,27 @@ mod tests {
 
         // 1. Initial search finds doc 10 as top result
         let query = vec![1.0, 0.0, 0.0, 0.0];
-        let res = index.search(&query, 1).await?;
+        let res = index.search_core(&query, 1).await?;
         assert_eq!(res[0].doc_id, DocId::from(10u64));
-        assert_eq!(index.len().await, 3);
+        assert_eq!(index.len_core().await, 3);
 
         // 2. Delete doc 10
-        index.delete(TxId(1), DocId::from(10u64)).await?;
-        assert_eq!(index.len().await, 2);
+        index.delete_core(TxId(1), DocId::from(10u64)).await?;
+        assert_eq!(index.len_core().await, 2);
 
         // Deleting doc 10 again returns NotFound
-        let del2 = index.delete(TxId(1), DocId::from(10u64)).await;
-        assert!(matches!(del2, Err(ContextraError::NotFound(_))));
+        let del2 = index.delete_core(TxId(1), DocId::from(10u64)).await;
+        assert!(matches!(del2, Err(VectorError::NotFound(_))));
 
         // 3. Search query no longer returns doc 10, instead returns doc 20
-        let res_after_del = index.search(&query, 1).await?;
+        let res_after_del = index.search_core(&query, 1).await?;
         assert_eq!(res_after_del[0].doc_id, DocId::from(20u64));
 
-        let all_ids = index.all_doc_ids().await?;
+        let all_ids = index.all_doc_ids_core().await?;
         assert!(!all_ids.contains(&DocId::from(10u64)));
         assert_eq!(all_ids.len(), 2);
 
-        let stats = index.stats().await?;
+        let stats = index.stats_core().await?;
         assert_eq!(stats.num_vectors, 2);
         assert!((stats.deleted_ratio - (1.0 / 3.0)).abs() < 1e-4);
 
@@ -124,8 +127,8 @@ mod tests {
         let reloaded = DiskAnnIndex::try_new(config)?;
         reloaded.load().await?;
 
-        assert_eq!(reloaded.len().await, 2);
-        let res_reloaded = reloaded.search(&query, 1).await?;
+        assert_eq!(reloaded.len_core().await, 2);
+        let res_reloaded = reloaded.search_core(&query, 1).await?;
         assert_eq!(res_reloaded[0].doc_id, DocId::from(20u64));
 
         Ok(())
@@ -141,7 +144,7 @@ mod tests {
         };
         let index = DiskAnnIndex::try_new(config).unwrap();
         let result = index
-            .insert(TxId(1), DocId::from(42u64), &[0.1, 0.2, 0.3])
+            .insert_core(TxId(1), DocId::from(42u64), &[0.1, 0.2, 0.3])
             .await;
         assert!(result.is_ok(), "insert() darf kein Err mehr zurückgeben");
     }
@@ -184,7 +187,7 @@ mod tests {
         // Insert new vectors
         for i in 5..10 {
             index
-                .insert(TxId(1), DocId::from(i as u64), &vec![i as f32; 64])
+                .insert_core(TxId(1), DocId::from(i as u64), &vec![i as f32; 64])
                 .await
                 .unwrap();
         }
@@ -198,9 +201,9 @@ mod tests {
         );
 
         // Verify total length is now 10 and inserted vectors are searchable
-        assert_eq!(index.len().await, 10);
+        assert_eq!(index.len_core().await, 10);
         let query = vec![7.0f32; 64];
-        let results = index.search(&query, 1).await.unwrap();
+        let results = index.search_core(&query, 1).await.unwrap();
         assert!(!results.is_empty());
         assert_eq!(results[0].doc_id, DocId::from(7u64));
     }
@@ -216,7 +219,7 @@ mod tests {
         };
 
         let index = DiskAnnIndex::try_new(valid_config).expect("valid config"); // expect
-        assert_eq!(index.len().await, 0);
+        assert_eq!(index.len_core().await, 0);
     }
 
     #[tokio::test]
@@ -276,7 +279,7 @@ mod tests {
         index.build(&vectors, &ids).await.expect("Build failed"); // expect
 
         let query = &vectors[50];
-        let results = index.search(query, 1).await.expect("Search failed"); // expect
+        let results = index.search_core(query, 1).await.expect("Search failed"); // expect
         assert!(!results.is_empty());
         assert_eq!(results[0].doc_id, ids[50]);
     }
@@ -311,7 +314,7 @@ mod tests {
         index.build(&vectors, &ids).await.expect("Build failed"); // expect
 
         let query = &vectors[150];
-        let results = index.search(query, 1).await.expect("Search failed"); // expect
+        let results = index.search_core(query, 1).await.expect("Search failed"); // expect
         assert!(!results.is_empty());
         assert_eq!(results[0].doc_id, ids[150]);
     }
@@ -523,7 +526,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_diskann_build_search_roundtrip() -> Result<()> {
-        let dir = tempfile::tempdir().map_err(ContextraError::Io)?;
+        let dir = tempfile::tempdir().map_err(|e| VectorError::Io(e.to_string()))?;
         let config = DiskAnnConfig {
             index_path: dir.path().join("smoke.diskann"),
             dimension: 4,
@@ -538,7 +541,7 @@ mod tests {
         let ids: Vec<DocId> = (0..10u64).map(DocId::from).collect();
         index.build(&vectors, &ids).await?;
         let query = vec![9.0f32, 0.0, 0.0, 0.0];
-        let results = index.search(&query, 1).await?;
+        let results = index.search_core(&query, 1).await?;
         assert!(
             !results.is_empty(),
             "Smoke-Test: Suchergebnis darf nicht leer sein"
@@ -646,7 +649,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_diskann_loaded_doc_ids_match_original() -> Result<()> {
-        let dir = tempfile::tempdir().map_err(ContextraError::Io)?;
+        let dir = tempfile::tempdir().map_err(|e| VectorError::Io(e.to_string()))?;
         let config = DiskAnnConfig {
             index_path: dir.path().join("doc_ids.diskann"),
             dimension: 4,
@@ -680,7 +683,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_diskann_incremental_insert_connectivity_and_searchability() -> Result<()> {
-        let temp_dir = tempfile::tempdir().map_err(ContextraError::Io)?;
+        let temp_dir = tempfile::tempdir().map_err(|e| VectorError::Io(e.to_string()))?;
         let index_path = temp_dir.path().join("connectivity.idx");
 
         let config = DiskAnnConfig {
@@ -713,14 +716,14 @@ mod tests {
             let id = DocId::from((base_n + i + 1) as u64);
             let mut v = vec![0.0f32; 16];
             v[0] = (base_n + i) as f32 + 0.5;
-            index.insert(TxId(1), id, &v).await?;
+            index.insert_core(TxId(1), id, &v).await?;
             new_ids.push((id, v));
         }
 
         index.persist_delta().await?;
 
         // 3. Verify total node count
-        assert_eq!(index.len().await, base_n + new_n);
+        assert_eq!(index.len_core().await, base_n + new_n);
 
         // 4. Verify graph connectivity: newly inserted nodes must be in the graph and reachable
         let ep = {
@@ -754,7 +757,7 @@ mod tests {
 
         // 5. Verify searchability of all new vectors
         for (id, vec) in &new_ids {
-            let res = index.search(vec, 1).await?;
+            let res = index.search_core(vec, 1).await?;
             assert!(!res.is_empty());
             assert_eq!(
                 res[0].doc_id, *id,
@@ -824,7 +827,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_diskann_pending_wal_recovery() -> Result<()> {
-        let temp_dir = tempfile::tempdir().map_err(ContextraError::Io)?;
+        let temp_dir = tempfile::tempdir().map_err(|e| VectorError::Io(e.to_string()))?;
         let index_path = temp_dir.path().join("wal_recovery.idx");
 
         let config = DiskAnnConfig {
@@ -853,7 +856,7 @@ mod tests {
         let uncommitted_doc_id = DocId::from(999u64);
         let uncommitted_vec = vec![99.0, 0.0, 0.0, 0.0];
         index
-            .insert(TxId(1), uncommitted_doc_id, &uncommitted_vec)
+            .insert_core(TxId(1), uncommitted_doc_id, &uncommitted_vec)
             .await?;
 
         // Prüfe, dass pending.wal existiert
@@ -872,11 +875,11 @@ mod tests {
 
         // 5. Verifiziere, dass recover_pending_delta() gelaufen ist und der Vektor auffindbar ist
         assert_eq!(
-            reloaded_index.len().await,
+            reloaded_index.len_core().await,
             6,
             "Der wiederhergestellte Vektor muss im Index enthalten sein"
         );
-        let results = reloaded_index.search(&uncommitted_vec, 1).await?;
+        let results = reloaded_index.search_core(&uncommitted_vec, 1).await?;
         assert!(!results.is_empty());
         assert_eq!(
             results[0].doc_id, uncommitted_doc_id,
@@ -894,7 +897,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_diskann_robust_prune_handles_nan_distance_without_panic() -> Result<()> {
-        let temp_dir = tempfile::tempdir().map_err(ContextraError::Io)?;
+        let temp_dir = tempfile::tempdir().map_err(|e| VectorError::Io(e.to_string()))?;
         let config = DiskAnnConfig {
             index_path: temp_dir.path().join("robust_prune_nan.idx"),
             dimension: 4,
@@ -949,7 +952,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_diskann_query_handles_nan_neighbor_distance() -> Result<()> {
-        let temp_dir = tempfile::tempdir().map_err(ContextraError::Io)?;
+        let temp_dir = tempfile::tempdir().map_err(|e| VectorError::Io(e.to_string()))?;
         let index_path = temp_dir.path().join("query_nan_neighbor.idx");
         let config = DiskAnnConfig {
             index_path: index_path.clone(),
@@ -972,7 +975,7 @@ mod tests {
 
         // Query with normal vector should succeed and find results
         let query = vec![1.0, 0.0, 0.0, 0.0];
-        let results = index.search(&query, 2).await?;
+        let results = index.search_core(&query, 2).await?;
         assert!(!results.is_empty());
         assert_eq!(results[0].doc_id, DocId::from(1u64));
 
@@ -981,7 +984,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_pending_wal_roundtrip_hmac() -> Result<()> {
-        let temp_dir = tempfile::tempdir().map_err(ContextraError::Io)?;
+        let temp_dir = tempfile::tempdir().map_err(|e| VectorError::Io(e.to_string()))?;
         let wal_path = temp_dir.path().join("test_roundtrip.pending.wal");
 
         let doc_id = DocId::from(42u64);
@@ -999,7 +1002,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_pending_wal_corrupt_payload_skips_entry() -> Result<()> {
-        let temp_dir = tempfile::tempdir().map_err(ContextraError::Io)?;
+        let temp_dir = tempfile::tempdir().map_err(|e| VectorError::Io(e.to_string()))?;
         let wal_path = temp_dir.path().join("test_corrupt.pending.wal");
 
         let doc1 = DocId::from(100u64);
@@ -1013,13 +1016,13 @@ mod tests {
         // Corrupt a byte in the embedding payload of entry 1
         let mut data = tokio::fs::read(&wal_path)
             .await
-            .map_err(ContextraError::Io)?;
+            .map_err(|e| VectorError::Io(e.to_string()))?;
         // Header is 5 bytes. Entry 1 starts at byte 5.
         // ID: 8 bytes, Dim: 4 bytes -> Embedding starts at byte 5 + 12 = 17.
         data[18] ^= 0xFF;
         tokio::fs::write(&wal_path, &data)
             .await
-            .map_err(ContextraError::Io)?;
+            .map_err(|e| VectorError::Io(e.to_string()))?;
 
         let recovered = DiskAnnIndex::read_pending_wal(&wal_path)?;
 
@@ -1033,7 +1036,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_pending_wal_absurd_dim_prevents_allocation() -> Result<()> {
-        let temp_dir = tempfile::tempdir().map_err(ContextraError::Io)?;
+        let temp_dir = tempfile::tempdir().map_err(|e| VectorError::Io(e.to_string()))?;
         let wal_path = temp_dir.path().join("test_absurd_dim.pending.wal");
 
         let mut data = Vec::new();
@@ -1047,7 +1050,7 @@ mod tests {
 
         tokio::fs::write(&wal_path, &data)
             .await
-            .map_err(ContextraError::Io)?;
+            .map_err(|e| VectorError::Io(e.to_string()))?;
 
         let recovered = DiskAnnIndex::read_pending_wal(&wal_path)?;
 
@@ -1059,7 +1062,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_pending_wal_rejects_legacy_unversioned_file() -> Result<()> {
-        let temp_dir = tempfile::tempdir().map_err(ContextraError::Io)?;
+        let temp_dir = tempfile::tempdir().map_err(|e| VectorError::Io(e.to_string()))?;
         let wal_path = temp_dir.path().join("legacy.pending.wal");
 
         // Legacy format: raw u64 id, u32 dim, f32s without PWAL magic header
@@ -1071,7 +1074,7 @@ mod tests {
 
         tokio::fs::write(&wal_path, &data)
             .await
-            .map_err(ContextraError::Io)?;
+            .map_err(|e| VectorError::Io(e.to_string()))?;
 
         let result = DiskAnnIndex::read_pending_wal(&wal_path);
         assert!(result.is_err());

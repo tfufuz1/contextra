@@ -1,5 +1,8 @@
+#![cfg(feature = "ports-compat")]
 use contextra_ports::VectorIndex;
-use contextra_types::{ContextraError, DistanceMetric, DocId, TxId};
+use contextra_types::{ContextraError};
+use contextra_types::{DocId, TxId};
+use contextra_vector::{DistanceMetric};
 use contextra_vector::hnsw::{HnswConfig, HnswIndex};
 use contextra_vector::persistence::MmapIndex;
 
@@ -73,7 +76,7 @@ async fn test_docid_format_mismatch_detection() -> contextra_types::Result<()> {
 
     let res = MmapIndex::open(&path);
     assert!(res.is_err(), "Expected storage error on format mismatch");
-    if let Err(ContextraError::Storage(msg)) = res {
+    if let Err(contextra_vector::error::VectorError::Io(msg)) = res {
         assert!(
             msg.contains("mismatch") || msg.contains("size"),
             "Unexpected error message: {}",

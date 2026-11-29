@@ -1,5 +1,7 @@
+#![cfg(feature = "ports-compat")]
 use contextra_ports::VectorIndex;
-use contextra_types::{ContextraError, DistanceMetric, DocId, TxId};
+use contextra_types::{ContextraError, DocId, TxId};
+use contextra_vector::{DistanceMetric};
 use contextra_vector::hnsw::{HnswConfig, HnswIndex};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;

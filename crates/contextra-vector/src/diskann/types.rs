@@ -8,8 +8,10 @@ use super::config::{CachedNode, DiskAnnConfig};
 use super::format::DiskAnnHeader;
 use crate::ComputePool;
 use ahash::AHashMap;
-use contextra_types::{ContextraError, DocId, Result};
-use memmap2::Mmap;
+use crate::error::VectorError;
+use crate::types::DocId;
+use crate::error::Result;
+use crate::persistence::mmap::MappedBytes as Mmap;
 use parking_lot::RwLock;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::Arc;
@@ -100,7 +102,7 @@ mod tests {
         assert!(res.is_err());
         let err = res.err().unwrap();
         match err {
-            ContextraError::Storage(msg) => assert!(
+            VectorError::Io(msg) => assert!(
                 msg.contains("bad magic") || msg.contains("too small"),
                 "Expected bad magic / too small error, got: {msg}"
             ),
@@ -130,7 +132,7 @@ mod tests {
         assert!(res.is_err());
         let err = res.err().unwrap();
         match err {
-            ContextraError::Storage(msg) => assert!(
+            VectorError::Io(msg) => assert!(
                 msg.contains("Header too small") || msg.contains("too small for header"),
                 "Expected Header too small error, got: {msg}"
             ),
@@ -190,7 +192,7 @@ impl Ord for SearchCandidate {
 impl DiskAnnIndex {
     pub fn try_new(config: DiskAnnConfig) -> Result<Self> {
         if !config.sector_size.is_power_of_two() {
-            return Err(ContextraError::InvalidInput(
+            return Err(VectorError::InvalidInput(
                 "Sector size must be a power of 2".to_string(),
             ));
         }

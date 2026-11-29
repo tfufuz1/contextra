@@ -1,9 +1,11 @@
+#![cfg(feature = "ports-compat")]
 //! Integration tests for DiskAnnIndex::search_filtered via adaptive oversampling.
 
 #![cfg(feature = "experimental-diskann")]
 
 use contextra_ports::VectorIndex;
-use contextra_types::{ContextraError, DistanceMetric, DocId};
+use contextra_types::{ContextraError, DocId};
+use contextra_vector::{DistanceMetric};
 use contextra_vector::diskann::{DiskAnnConfig, DiskAnnIndex};
 
 async fn setup_test_index(num_vectors: usize) -> (DiskAnnIndex, Vec<Vec<f32>>, tempfile::TempDir) {
@@ -33,7 +35,7 @@ async fn setup_test_index(num_vectors: usize) -> (DiskAnnIndex, Vec<Vec<f32>>, t
     }
 
     index
-        .build(&vectors, &ids)
+        .build(&vectors, &to_local(&ids))
         .await
         .expect("DiskANN build failed");
 
@@ -209,4 +211,9 @@ async fn test_diskann_search_filtered_deterministic() {
         assert_eq!(a.doc_id, b.doc_id);
         assert_eq!(a.score.to_bits(), b.score.to_bits());
     }
+}
+
+
+fn to_local(ids: &[DocId]) -> Vec<contextra_vector::DocId> {
+    ids.iter().map(|d| contextra_vector::DocId::from(*d)).collect()
 }

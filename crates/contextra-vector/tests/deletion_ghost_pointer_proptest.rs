@@ -1,3 +1,4 @@
+#![cfg(feature = "ports-compat")]
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};
 use contextra_vector::hnsw::{GhostFreeVectorIndex, HnswConfig, HnswIndex};
@@ -39,15 +40,15 @@ proptest! {
             let target_doc_id = DocId::new(1);
 
             let mut mut_index = index;
-            let stats = mut_index.remove_with_graph_repair(target_doc_id).expect("remove_with_graph_repair succeeded");
+            let stats = mut_index.remove_with_graph_repair((target_doc_id).into()).expect("remove_with_graph_repair succeeded");
 
-            assert_eq!(stats.doc_id, target_doc_id);
+            assert_eq!(stats.doc_id, (target_doc_id).into());
             assert!(stats.verified_no_ghost_pointers, "verified_no_ghost_pointers MUST be true");
 
             // Exhaustive verification scan using all_doc_ids_from_map
             let remaining_doc_ids = mut_index.all_doc_ids_from_map();
             for &id in &remaining_doc_ids {
-                assert_ne!(id, target_doc_id, "Deleted doc_id MUST NOT exist in remaining doc_ids");
+                assert_ne!(id, contextra_vector::DocId::from(target_doc_id), "Deleted doc_id MUST NOT exist in remaining doc_ids");
             }
         });
     }
