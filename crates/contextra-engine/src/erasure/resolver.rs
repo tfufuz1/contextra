@@ -22,11 +22,20 @@ impl ScopeResolverImpl {
         let mut rules = Vec::new();
         let ns = tenant_prefix(tenant);
         let col = format!("__col:{collection}:\0");
-        rules.push((KeyPattern::Prefix(prefixed(&ns, col.as_bytes())), Verdict::In));
+        rules.push((
+            KeyPattern::Prefix(prefixed(&ns, col.as_bytes())),
+            Verdict::In,
+        ));
         let txt = format!("__txt:{collection}:");
-        rules.push((KeyPattern::Prefix(prefixed(&ns, txt.as_bytes())), Verdict::In));
+        rules.push((
+            KeyPattern::Prefix(prefixed(&ns, txt.as_bytes())),
+            Verdict::In,
+        ));
         let graph = format!("__graph:prov:{collection}:");
-        rules.push((KeyPattern::Prefix(prefixed(&ns, graph.as_bytes())), Verdict::In));
+        rules.push((
+            KeyPattern::Prefix(prefixed(&ns, graph.as_bytes())),
+            Verdict::In,
+        ));
         let idx = prefixed(&ns, format!("__col_idx:\0{collection}").as_bytes());
         rules.push((KeyPattern::Exact(idx), Verdict::In));
         let keys = KeyScope::new(rules)?;
@@ -35,7 +44,10 @@ impl ScopeResolverImpl {
             TargetKind::Collection,
             &target,
             keys,
-            vec![DocScope::Collection { tenant, collection: collection.to_owned() }],
+            vec![DocScope::Collection {
+                tenant,
+                collection: collection.to_owned(),
+            }],
             0,
         ))
     }
@@ -100,12 +112,14 @@ impl ScopeResolverImpl {
             key: key.to_owned(),
         };
         target.validate()?;
-        let reverse = serde_json::from_slice::<crate::collection::StoredDocumentMeta>(reverse_value)
-            .map_err(|_| ErasureError::InvalidTarget("document not found"))?;
+        let reverse =
+            serde_json::from_slice::<crate::collection::StoredDocumentMeta>(reverse_value)
+                .map_err(|_| ErasureError::InvalidTarget("document not found"))?;
         if reverse.id.as_bytes() != key.as_bytes() {
             return Err(ErasureError::ScopeAmbiguous);
         }
-        let doc = DocId::from_key(key).map_err(|_| ErasureError::InvalidTarget("invalid document key"))?;
+        let doc = DocId::from_key(key)
+            .map_err(|_| ErasureError::InvalidTarget("invalid document key"))?;
         let ns = tenant_prefix(tenant);
         let mut rules = vec![
             (KeyPattern::Exact(prefixed(&ns, &user_key)), Verdict::In),
@@ -115,7 +129,10 @@ impl ScopeResolverImpl {
             rules.push((KeyPattern::Exact(prefixed(&ns, extra)), Verdict::In));
         }
         let prov = format!("__graph:prov:{collection}:{}", doc.inner());
-        rules.push((KeyPattern::Exact(prefixed(&ns, prov.as_bytes())), Verdict::In));
+        rules.push((
+            KeyPattern::Exact(prefixed(&ns, prov.as_bytes())),
+            Verdict::In,
+        ));
         let keys = KeyScope::new(rules)?;
         // Tenant isolation check (I-8): every In-rule carries the tenant prefix.
         if !keys.rules().iter().all(|(p, _)| p.bytes().starts_with(&ns)) {
@@ -128,7 +145,11 @@ impl ScopeResolverImpl {
             TargetKind::Document,
             &target,
             keys,
-            vec![DocScope::Set { tenant, collection: collection.to_owned(), docs }],
+            vec![DocScope::Set {
+                tenant,
+                collection: collection.to_owned(),
+                docs,
+            }],
             unprovenanced,
         ))
     }

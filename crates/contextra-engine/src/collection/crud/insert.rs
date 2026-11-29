@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** Einfügepfad für Dokumente mit automatischer Text-, Vektor- und Graph-Indizierung.
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, strikte Mandanten- und Indexisolation.
 
 use super::auto_extraction::auto_extract_and_relate;

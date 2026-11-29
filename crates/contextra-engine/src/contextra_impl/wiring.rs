@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** Verdrahtung und Initialisierung aller Teilsysteme und Ports.
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, ACID/SSI-Transaktionsgarantien.
 
 use crate::*;

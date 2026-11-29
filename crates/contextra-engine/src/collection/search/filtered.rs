@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** Kombination von Suchtreffern mit Prädikatfiltern.
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, strikte Mandanten- und Indexisolation.
 
 // FILE-CONTEXT
@@ -88,7 +88,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         &self,
         filter: &FilterExpr,
         seq: u64,
-    ) -> Result<std::collections::HashSet<DocId>> {
+    ) -> Result<std::collections::BTreeSet<DocId>> {
         let prefix = if self.name == "default" {
             b"__docid:".to_vec()
         } else {
@@ -98,7 +98,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         };
 
         let entries = self.storage.scan_prefix_at(&prefix, seq).await?;
-        let mut matched = std::collections::HashSet::new();
+        let mut matched = std::collections::BTreeSet::new();
 
         for (_, v) in entries {
             let (id, doc_metadata) =
@@ -124,7 +124,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         &self,
         query: &contextra_types::HybridQuery,
         seq: u64,
-    ) -> Result<Option<std::collections::HashSet<DocId>>> {
+    ) -> Result<Option<std::collections::BTreeSet<DocId>>> {
         if query.filter.is_none() && query.memory_type_filter.is_none() {
             return Ok(None);
         }
@@ -138,7 +138,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         };
 
         let entries = self.storage.scan_prefix_at(&prefix, seq).await?;
-        let mut matched = std::collections::HashSet::new();
+        let mut matched = std::collections::BTreeSet::new();
 
         for (_, v) in entries {
             let (id_str, doc_metadata) =

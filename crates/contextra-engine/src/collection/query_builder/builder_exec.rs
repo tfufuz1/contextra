@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** Ausführung des Query Builders und Koordination der Teilsuchen.
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, strikte Mandanten- und Indexisolation.
 
 use super::builder::HybridQueryBuilder;
@@ -271,7 +271,7 @@ impl<'a, S: StorageEngine, V: VectorIndex> HybridQueryBuilder<'a, S, V> {
 
             reranker.record_implicit_feedback(&accumulated_ranked, 5.min(k));
 
-            let mut evaluated_indices = std::collections::HashSet::new();
+            let mut evaluated_indices = std::collections::BTreeSet::new();
             let mut final_results = Vec::with_capacity(k);
 
             for r in accumulated_ranked {
@@ -355,7 +355,10 @@ where
 
         let results = self
             .hydrate_acorn_search_results(
-                acorn_tuples.into_iter().map(|(d, s)| (d.into(), s)).collect(),
+                acorn_tuples
+                    .into_iter()
+                    .map(|(d, s)| (d.into(), s))
+                    .collect(),
                 seq_no,
             )
             .await?;

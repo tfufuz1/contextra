@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** High-Level CRUD-Operationen auf Collections über die Haupt-Facade.
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, ACID/SSI-Transaktionsgarantien.
 
 use crate::*;

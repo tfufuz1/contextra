@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** Collection-Abstraktion: Bündelt LSM-Speicher, Vektor-, Text- und Graph-Indizes.
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, strikte Mandanten- und Indexisolation.
 
 // FILE-CONTEXT
@@ -130,7 +130,10 @@ pub fn compute_default_importance(text_opt: Option<&str>) -> contextra_types::Im
     if char_count == 0 {
         return contextra_types::ImportanceScore::new(0.5);
     }
-    let unique_chars = text.chars().collect::<std::collections::HashSet<_>>().len() as f32;
+    let unique_chars = text
+        .chars()
+        .collect::<std::collections::BTreeSet<_>>()
+        .len() as f32;
     let entropy_ratio = unique_chars / char_count as f32;
     let len_factor = (char_count as f32 / 500.0).clamp(0.1, 0.8);
     let raw = (len_factor * 0.5) + (entropy_ratio * 0.5);

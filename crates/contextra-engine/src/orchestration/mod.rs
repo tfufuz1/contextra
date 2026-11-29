@@ -56,14 +56,14 @@ where
 /// Dynamischer Workflow-Kontext zur Übergabe von Zwischenergebnissen zwischen Schritten.
 #[derive(Debug, Default, Clone)]
 pub struct WorkflowContext {
-    data: std::collections::HashMap<String, String>,
+    data: std::collections::BTreeMap<String, String>,
 }
 
 impl WorkflowContext {
     /// Erstellt einen leeren Kontext.
     pub fn new() -> Self {
         Self {
-            data: std::collections::HashMap::new(),
+            data: std::collections::BTreeMap::new(),
         }
     }
 
