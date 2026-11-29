@@ -38,11 +38,10 @@ Messvalidiaet: Ergebnisse tragen den Status UNGUELTIG, wenn die Messumgebung (Sw
 Messmedium (fsync wirkungslos, tmpfs) die Aussage nicht traegt. Fehlende Evidenz ist ein Fehler, kein stilles
 PENDING: nicht ausgefuehrte Schritte werden ABGEBROCHEN mit Grund, Luecken (SKIPPED) setzen Exit-Code 1.
 
-Grenzen (ehrlich): Rust-Quellcode wird nie veraendert. Einzige Ausnahme: fehlende `[[bench]] harness = false`
-Eintraege in Cargo.toml werden voruebergehend ergaenzt (Plan C1; Patch in manifest.patch, am Ende zurueckgesetzt;
-abschaltbar mit --no-fix-manifests). Nicht moeglich ohne Rust-Aenderung: echte Loom-Modelle gegen Produktionscode,
-LSM-Bench ohne Setup in der Schleife, Recall-Export, Crash-Konsistenz-Harness; das Skript erkennt und meldet diese
-Zustaende, behebt sie aber nicht. Nur Python-Standardbibliothek (3.9+), Linux (macOS eingeschraenkt).
+Grenzen (ehrlich): Der Runner veraendert keinen Rust-Quellcode. Bench-Implementierungen und ein statisches
+Criterion-Harness-Gate liegen im Workspace; der Runner prueft, baut und misst diese Ziele. Nicht Teil des
+Benchmark-Runners sind Loom-Modelle gegen Produktionscode und ein Crash-Konsistenz-Harness. Nur Python-
+Standardbibliothek (3.9+), Linux (macOS eingeschraenkt).
 """
 from __future__ import annotations
 
@@ -594,25 +593,39 @@ def kill_group(p: subprocess.Popen):
     return ru
 
 
-def _raise_memlock() -> None:
-    """Im Kindprozess: Soft-Limit RLIMIT_MEMLOCK auf das Hard-Limit anheben (mlock FailClosed in sys/Compliance)."""
+def _child_limits(mem_limit_mb: float = 0.0) -> None:
+    """Raise memlock and optionally hard-cap virtual address space in the child."""
     if resource is not None:
         try:
             _soft, hard = resource.getrlimit(resource.RLIMIT_MEMLOCK)
             resource.setrlimit(resource.RLIMIT_MEMLOCK, (hard, hard))
         except (ValueError, OSError):
             pass
+        if mem_limit_mb > 0:
+            try:
+                _soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+                requested = int(mem_limit_mb * 1024 * 1024)
+                limit = min(requested, hard) if hard != resource.RLIM_INFINITY else requested
+                resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+            except (ValueError, OSError) as exc:
+                raise RuntimeError(f"cannot enforce benchmark address-space limit: {exc}") from exc
 
 
-def run_proc(cmd: list, cwd: Path, env: dict, fh, timeout: int, mem_limit_mb: float = 0.0) -> Res:
+def run_proc(cmd: list, cwd: Path, env: dict, fh, timeout: int, mem_limit_mb: float = 0.0,
+             hard_mem_limit: bool = False) -> Res:
     r = Res()
     t0 = time.monotonic()
     try:
         p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=fh, stderr=subprocess.STDOUT, start_new_session=True,
-                             preexec_fn=_raise_memlock if resource is not None else None)
+                             preexec_fn=(lambda: _child_limits(mem_limit_mb if hard_mem_limit else 0.0))
+                             if resource is not None else None)
     except FileNotFoundError as e:
         fh.write(f"Befehl nicht gefunden: {e}\n")
         r.rc = 127
+        return r
+    except subprocess.SubprocessError as e:
+        fh.write(f"Kindprozess-Limits konnten nicht gesetzt werden: {e}\n")
+        r.rc = 125
         return r
     peak = 0.0
     next_watch = 0.0
@@ -1062,6 +1075,17 @@ def post_bench(step: Step, text: str, ctx: Ctx, run: int) -> None:
     for r in criterion_collect(home, step.name):
         r["run"], r["step"] = run + 1, step.name
         step.acc.append(r)
+    backend_report = home / "backend.json"
+    if backend_report.exists():
+        report = json.loads(read(backend_report))
+        if (not isinstance(report, dict) or not report.get("simd_auto_backend")
+                or not report.get("vector_public_backend")):
+            step.force_fail = True
+            raise ValueError(f"unvollstaendiger SIMD-Backend-Bericht: {backend_report}")
+        step.metrics["vector_public_backend"] = report["vector_public_backend"]
+        step.metrics["simd_auto_backend"] = report["simd_auto_backend"]
+        step.metrics["rustflags"] = report.get("rustflags", "")
+        step.metrics["distance_dimensions"] = report.get("dimensions", [])
     put_data(ctx.outdir, "bench", step.name, step.acc)
     # Recall-Export (Plan D5): recall*.json im CRITERION_HOME oder (Rust-Seite ohne CRITERION_HOME) im Standardpfad
     for base in (home, ctx.target_dir / "criterion"):
@@ -1861,7 +1885,7 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
                 fh.write(f"\n##### Lauf {run + 1}/{total}\n")
             fh.flush()
             pos = fh.tell()
-            r = run_proc(step.cmd, cwd, env, fh, timeout, mem)
+            r = run_proc(step.cmd, cwd, env, fh, timeout, mem, hard_mem_limit=step.group == "harness")
             fh.flush()
             u, s, rss = u + r.user, s + r.sys, max(rss, r.rss_mb)
             rc, timed_out, mem_hit = r.rc, r.timeout, r.mem_exceeded

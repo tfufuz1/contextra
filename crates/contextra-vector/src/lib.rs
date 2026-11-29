@@ -76,6 +76,9 @@ pub use contract::{
     Index as ContractIndex, Maintain as ContractMaintain, Metric as ContractMetric,
     Result as ContractResult, Rng as ContractRng, ScoredPoint,
 };
+pub use error::{
+    CorruptKind, FormatError, Result as VectorResult, Section, VecError, VectorError,
+};
 #[cfg(feature = "experimental-diskann")]
 pub use diskann::{DiskAnnConfig, DiskAnnFallbackPolicy, DiskAnnIndex};
 #[cfg_attr(
@@ -88,7 +91,7 @@ pub use diskann::{DiskAnnConfig, DiskAnnFallbackPolicy, DiskAnnIndex};
     )
 )]
 #[allow(deprecated)]
-pub use hnsw::{HnswConfig, HnswIndex, RebuildStatus};
+pub use hnsw::{ErasureReceipt, HnswConfig, HnswIndex, RebuildStatus};
 #[cfg(feature = "ports-compat")]
 pub use hnsw::{hnsw_purger, hnsw_scanner, HnswPurger, HnswScanner};
 pub use persistence::{HnswHeader, MmapIndex};

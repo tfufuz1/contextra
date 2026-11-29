@@ -66,3 +66,21 @@ fn scan_is_fail_closed() {
     assert!(scan_tree(dir.path(), &[], ScanOpts::default()).is_err());
     assert!(scan_tree(dir.path(), &[b""], ScanOpts::default()).is_err());
 }
+
+#[test]
+fn canary_scan_finds_json_escaped_bytes_and_classifies_sealed_wals() {
+    let dir = tempfile::tempdir().unwrap();
+    let canary = Canary {
+        value_needle: b"alpha\nbeta".to_vec(),
+        key_needle: b"secret-key".to_vec(),
+        doc_id_needles: vec![b"unused".to_vec()],
+    };
+    let wal = dir.path().join("wal-1.wal.sealed.42");
+    fs::write(&wal, br#"{"value":"alpha\nbeta"}"#).unwrap();
+
+    let hits = canary_scan(dir.path(), &canary).unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].path, wal);
+    assert_eq!(hits[0].offset, Some(10));
+    assert_eq!(hits[0].kind, FileKind::SealedWal);
+}

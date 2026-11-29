@@ -85,6 +85,6 @@ async fn test_diskann_docid128_tombstones_handling() -> Result<()> {
     Ok(())
 }
 
-fn to_local(ids: &[DocId]) -> Vec<contextra_vector::DocId> {
+fn to_local(ids: &[contextra_vector::DocId]) -> Vec<contextra_vector::DocId> {
     ids.iter().map(|d| contextra_vector::DocId::from(*d)).collect()
 }

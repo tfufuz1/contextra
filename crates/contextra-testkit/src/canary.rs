@@ -64,6 +64,58 @@ pub struct ScanOpts {
     pub exclude: Vec<PathBuf>,
 }
 
+/// Dateiarten, die der Canary-Scan fuer Loesch-Nachweise unterscheidet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FileKind {
+    Wal,
+    SealedWal,
+    Sst,
+    Manifest,
+    Journal,
+    Quarantine,
+    PendingDelete,
+    Temp,
+    Other,
+}
+
+/// Klassifiziert einen Pfad relativ zum Datenverzeichnis.
+pub fn classify(relative: &Path) -> FileKind {
+    let components: Vec<_> = relative.components().collect();
+    if components
+        .first()
+        .is_some_and(|component| component.as_os_str() == std::ffi::OsStr::new("quarantine"))
+    {
+        return FileKind::Quarantine;
+    }
+
+    let name = relative
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    if name == "MANIFEST" || name == "MANIFEST.v1.bak" || name.starts_with("MANIFEST.") {
+        return FileKind::Manifest;
+    }
+    if name.ends_with(".sst") || name.contains(".sst.") {
+        return FileKind::Sst;
+    }
+    if name.contains(".wal.sealed.") || name.ends_with(".wal.sealed") {
+        return FileKind::SealedWal;
+    }
+    if name.ends_with(".wal") || name.starts_with("wal") || name.contains(".wal.") {
+        return FileKind::Wal;
+    }
+    if name == "pending-delete.list" || name.starts_with("pending-delete") {
+        return FileKind::PendingDelete;
+    }
+    if name.contains("journal") || name.ends_with(".ledger") {
+        return FileKind::Journal;
+    }
+    if name.ends_with(".tmp") || name.contains(".tmp.") || name.starts_with(".tmp") {
+        return FileKind::Temp;
+    }
+    FileKind::Other
+}
+
 /// Fundstelle.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Hit {
@@ -73,6 +125,8 @@ pub struct Hit {
     pub offset: Option<u64>,
     /// Index in `needles`.
     pub needle: usize,
+    /// Klassifikation des Fundorts anhand des relativen Dateipfads.
+    pub kind: FileKind,
 }
 
 const CHUNK: usize = 64 * 1024;
@@ -91,6 +145,7 @@ fn scan_name(path: &Path, name: &[u8], needles: &[&[u8]], hits: &mut Vec<Hit>) {
                 path: path.to_path_buf(),
                 offset: None,
                 needle: i,
+                kind: FileKind::Other,
             });
         }
     }
@@ -115,6 +170,7 @@ fn scan_file(path: &Path, needles: &[&[u8]], hits: &mut Vec<Hit>) -> io::Result<
                         path: path.to_path_buf(),
                         offset: Some(base + pos as u64),
                         needle: i,
+                        kind: FileKind::Other,
                     });
                 }
             }
@@ -170,6 +226,54 @@ pub fn scan_tree(root: &Path, needles: &[&[u8]], opts: ScanOpts) -> io::Result<V
             ));
         }
     }
+    for hit in &mut hits {
+        if let Ok(relative) = hit.path.strip_prefix(root) {
+            hit.kind = classify(relative);
+        }
+    }
     hits.sort();
     Ok(hits)
+}
+
+/// Scannt einen Canary sowohl in seiner Rohform als auch in JSON-escaped UTF-8-Darstellung.
+///
+/// Binäre Nadeln werden unverändert gesucht; ihre JSON-Variante wird nur ergänzt, wenn
+/// die Bytes gültiges UTF-8 sind.
+pub fn canary_scan(root: &Path, canary: &Canary) -> io::Result<Vec<Hit>> {
+    let mut needles = vec![canary.value_needle.as_slice(), canary.key_needle.as_slice()];
+    needles.extend(canary.doc_id_needles.iter().map(Vec::as_slice));
+
+    let originals = needles.clone();
+    let escaped: Vec<Vec<u8>> = originals
+        .iter()
+        .filter_map(|needle| json_escape_contents(needle))
+        .filter(|encoded| !originals.iter().any(|needle| *needle == encoded.as_slice()))
+        .collect();
+    needles.extend(escaped.iter().map(Vec::as_slice));
+    scan_tree(root, &needles, ScanOpts::default())
+}
+
+fn json_escape_contents(bytes: &[u8]) -> Option<Vec<u8>> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let mut escaped = Vec::with_capacity(bytes.len());
+    for character in text.chars() {
+        match character {
+            '"' => escaped.extend_from_slice(br#"\""#),
+            '\\' => escaped.extend_from_slice(br"\\"),
+            '\u{08}' => escaped.extend_from_slice(br"\b"),
+            '\u{0c}' => escaped.extend_from_slice(br"\f"),
+            '\n' => escaped.extend_from_slice(br"\n"),
+            '\r' => escaped.extend_from_slice(br"\r"),
+            '\t' => escaped.extend_from_slice(br"\t"),
+            c if c <= '\u{1f}' => {
+                let code = c as u32;
+                escaped.extend_from_slice(format!("\\u{code:04x}").as_bytes());
+            }
+            c => {
+                let mut encoded = [0; 4];
+                escaped.extend_from_slice(c.encode_utf8(&mut encoded).as_bytes());
+            }
+        }
+    }
+    Some(escaped)
 }

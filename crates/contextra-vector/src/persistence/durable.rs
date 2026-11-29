@@ -283,7 +283,9 @@ impl<F: FsOps> Write for AtomicFileWriter<F> {
             .as_mut()
             .ok_or_else(|| io::Error::other("writer already committed"))?;
         let n = f.write(buf)?;
-        self.bytes = self.bytes.max(self.bytes + n as u64);
+        self.bytes = self.bytes.checked_add(n as u64).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::WriteZero, "durable byte count overflow")
+        })?;
         Ok(n)
     }
     fn flush(&mut self) -> io::Result<()> {

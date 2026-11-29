@@ -269,6 +269,17 @@ impl Drop for InFlightGuard<'_> {
 /// den der Leader hier ohne weitere Locks nimmt.
 async fn leader_linger(storage: &LsmStorage, notify_full: &tokio::sync::Notify, window: Duration) {
     let deadline = tokio::time::Instant::now() + window;
+    leader_linger_until(storage, notify_full, || tokio::time::sleep_until(deadline)).await;
+}
+
+async fn leader_linger_until<F, Fut>(
+    storage: &LsmStorage,
+    notify_full: &tokio::sync::Notify,
+    sleep_until: F,
+) where
+    F: Fn() -> Fut,
+    Fut: std::future::Future<Output = ()>,
+{
     loop {
         let notified = storage.commit_join_notify.notified();
         tokio::pin!(notified);
@@ -288,7 +299,7 @@ async fn leader_linger(storage: &LsmStorage, notify_full: &tokio::sync::Notify, 
         tokio::select! {
             _ = &mut notified => {}
             _ = notify_full.notified() => return,
-            _ = tokio::time::sleep_until(deadline) => return,
+            _ = sleep_until() => return,
         }
     }
 }
@@ -958,4 +969,34 @@ async fn leader_commit_path(
     drop(commit_lock);
 
     Ok(())
+}
+
+#[cfg(test)]
+mod linger_tests {
+    use super::super::config::LsmConfig;
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tempfile::TempDir;
+
+    #[tokio::test]
+    async fn lone_commit_does_not_construct_a_timer() {
+        let dir = TempDir::new().unwrap();
+        let storage = LsmStorage::new(LsmConfig {
+            path: dir.path().to_path_buf(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        storage.in_flight_commits.store(1, Ordering::Release);
+        let sleep_calls = AtomicUsize::new(0);
+
+        leader_linger_until(&storage, &tokio::sync::Notify::new(), || {
+            sleep_calls.fetch_add(1, Ordering::Relaxed);
+            std::future::pending()
+        })
+        .await;
+
+        assert_eq!(sleep_calls.load(Ordering::Relaxed), 0);
+        storage.close().await.unwrap();
+    }
 }

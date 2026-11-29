@@ -85,6 +85,19 @@ impl MmapIndex {
             .or_else(|| mmap.get(0..76))
             .or_else(|| mmap.get(0..64))
             .ok_or_else(|| VectorError::Io("HNSW file too small for header".into()))?;
+        let provisional_header = HnswHeader::try_from_bytes(header_slice)?;
+        if provisional_header.version() == super::HNSW_VERSION_V3 {
+            super::verify_v3_trailer(&mmap)
+                .map_err(|_| VectorError::Corrupt {
+                    section: crate::error::Section::Trailer,
+                    offset: mmap.len()
+                        .saturating_sub(super::HNSW_V3_TRAILER_SIZE)
+                        as u64,
+                    kind: crate::error::CorruptKind::Checksum,
+                })
+                .and_then(|_| Ok(()))?;
+        }
+
         let header = HnswHeader::try_from_bytes(header_slice)?;
 
         let index_obj = Self {

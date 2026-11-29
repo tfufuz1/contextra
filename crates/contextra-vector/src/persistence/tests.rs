@@ -17,12 +17,21 @@ fn test_hnsw_header_roundtrip_and_errors() -> Result<()> {
 
     let small_bytes = vec![0u8; 10];
     let err_small = HnswHeader::try_from_bytes(&small_bytes);
-    assert!(matches!(err_small, Err(VectorError::Io(_))));
+    assert!(matches!(
+        err_small,
+        Err(VectorError::Corrupt {
+            kind: crate::error::CorruptKind::Truncated,
+            ..
+        })
+    ));
 
     let mut bad_magic_bytes = bytes;
     bad_magic_bytes[0..4].copy_from_slice(&0xDEADBEEFu32.to_le_bytes());
     let err_magic = HnswHeader::try_from_bytes(&bad_magic_bytes);
-    assert!(matches!(err_magic, Err(VectorError::Io(_))));
+    assert!(matches!(
+        err_magic,
+        Err(VectorError::Format(crate::error::FormatError::BadMagic))
+    ));
 
     Ok(())
 }
@@ -174,15 +183,10 @@ fn test_open_rejects_invalid_magic() -> Result<()> {
 
     let res = MmapIndex::open(&path);
     assert!(res.is_err(), "Expected error for invalid magic");
-    if let Err(VectorError::Io(msg)) = res {
-        assert!(
-            msg.contains("bad magic"),
-            "Unexpected error message: {}",
-            msg
-        );
-    } else {
-        panic!("Expected Storage error");
-    }
+    assert!(matches!(
+        res,
+        Err(VectorError::Format(crate::error::FormatError::BadMagic))
+    ));
     Ok(())
 }
 
@@ -198,15 +202,12 @@ fn test_open_rejects_unsupported_version() -> Result<()> {
 
     let res = MmapIndex::open(&path);
     assert!(res.is_err(), "Expected error for unsupported version");
-    if let Err(VectorError::Io(msg)) = res {
-        assert!(
-            msg.contains("Unsupported HNSW version"),
-            "Unexpected error message: {}",
-            msg
-        );
-    } else {
-        panic!("Expected Storage error");
-    }
+    assert!(matches!(
+        res,
+        Err(VectorError::Format(
+            crate::error::FormatError::UnsupportedVersion
+        ))
+    ));
     Ok(())
 }
 

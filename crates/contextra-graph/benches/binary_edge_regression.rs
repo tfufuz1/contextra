@@ -8,7 +8,7 @@
 use contextra_graph::csr::{CsrGraph, CsrGraphConfig};
 use contextra_graph::hyperedge::{HyperEdge, HyperEdgeId, RoleBinding, RoleId};
 use contextra_types::{Entity, EntityId};
-use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion};
+use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 use std::sync::Arc;
 use tokio::runtime::Runtime;
 
@@ -94,9 +94,16 @@ fn build_graph_with_hyperedges(rt: &Runtime, n_nodes: usize, n_edges: usize) -> 
 fn bench_binary_edge_regression(c: &mut Criterion) {
     let rt = Runtime::new().unwrap();
     let mut group = c.benchmark_group("binary_edge_regression");
+    group.sample_size(10);
 
-    for (n_nodes, n_edges) in [(1_000, 3_000), (5_000, 15_000)] {
+    for (n_nodes, n_edges) in [
+        (1_000, 3_000),
+        (5_000, 15_000),
+        (20_000, 60_000),
+        (100_000, 300_000),
+    ] {
         // 1. Insertion benchmarks
+        group.throughput(Throughput::Elements(n_edges as u64));
         group.bench_with_input(
             BenchmarkId::new("binary_edge_insert", format!("n={n_nodes}_e={n_edges}")),
             &(n_nodes, n_edges),
@@ -189,6 +196,7 @@ fn bench_binary_edge_regression(c: &mut Criterion) {
             },
         );
 
+        group.throughput(Throughput::Elements(1));
         // 2. Traversal/Lookup benchmarks
         let binary_graph = build_graph_with_binary_edges(&rt, n_nodes, n_edges);
         let hyper_graph = build_graph_with_hyperedges(&rt, n_nodes, n_edges);

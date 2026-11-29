@@ -136,3 +136,29 @@ async fn rename_failure_poisons_until_reload() {
     index.load_mmap(&good).unwrap();
     index.save(&good).unwrap();
 }
+
+#[tokio::test]
+async fn erase_and_persist_removes_erased_vector_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("erased.hnsw");
+    let index = populated(20).await;
+    let erased_vector = [1.0f32, 1.0, 0.5, 0.25];
+    let erased_bytes: Vec<u8> = erased_vector
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect();
+
+    let receipt = index
+        .erase_and_persist(DocId::new(1), &path)
+        .unwrap();
+    assert!(receipt.ram_zeroized);
+    assert!(receipt.on_disk_rewritten);
+
+    let bytes = std::fs::read(&path).unwrap();
+    assert!(
+        !bytes
+            .windows(erased_bytes.len())
+            .any(|window| window == erased_bytes.as_slice()),
+        "erased vector bytes must not remain in the rewritten snapshot"
+    );
+}

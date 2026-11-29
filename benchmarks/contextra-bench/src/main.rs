@@ -5,6 +5,8 @@
 
 use contextra_db::{Contextra, ContextraConfig};
 use contextra_types::Result;
+use rand::rngs::StdRng;
+use rand::{Rng, SeedableRng};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs;
@@ -46,6 +48,8 @@ pub struct BenchmarkMetrics {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScenarioComparison {
     pub scenario_name: String,
+    #[serde(default)]
+    pub status: Option<String>,
     pub baseline_metrics: BenchmarkMetrics,
     pub feature_metrics: BenchmarkMetrics,
     pub recall_at_1_delta_pct: f64,
@@ -521,7 +525,27 @@ fn create_synthetic_corpus() -> (
         },
     ];
 
-    (docs, scenario_a_queries, scenario_b_queries)
+    let mut expanded_a = scenario_a_queries;
+    let mut expanded_b = scenario_b_queries;
+    let mut query_rng = StdRng::seed_from_u64(20261129);
+    for (doc_index, doc) in docs.iter().enumerate() {
+        for variant in ["What is", "Explain", "Describe", "Summarize"] {
+            let query = GroundTruthQuery {
+                query_id: format!("generated_{doc_index}_{variant}"),
+                query_text: format!("{variant} {}", doc.title),
+                query_embedding: doc
+                    .embedding
+                    .iter()
+                    .map(|value| value + query_rng.gen_range(-0.0001..0.0001))
+                    .collect(),
+                relevant_doc_ids: vec![doc.id.clone()],
+            };
+            expanded_a.push(query.clone());
+            expanded_b.push(query);
+        }
+    }
+
+    (docs, expanded_a, expanded_b)
 }
 
 fn calculate_metrics(
@@ -676,6 +700,7 @@ async fn run_scenario_a(
 
     Ok(ScenarioComparison {
         scenario_name: "Baseline vs. Kontext-Präfix".into(),
+        status: Some("COMPLETED".into()),
         baseline_metrics: base_metrics,
         feature_metrics: feat_metrics,
         recall_at_1_delta_pct: recall_1_delta,
@@ -711,23 +736,32 @@ fn generate_markdown_summary(report: &BenchmarkReport) -> String {
     ));
 
     out.push_str("## Zusammenfassung der Messergebnisse\n\n");
-    out.push_str("| Szenario | Modus | Recall@1 | Recall@3 | Recall@5 | MRR | Fehlerrate@1 | Delta (Recall@1) | Delta (Fehler) |\n");
+    out.push_str("| Szenario | Modus | Recall@1 (95% CI) | Recall@3 (95% CI) | Recall@5 (95% CI) | MRR | Fehlerrate@1 | Delta (Recall@1) | Delta (Fehler) |\n");
     out.push_str("|---|---|---|---|---|---|---|---|---|\n");
 
     let sc_a = &report.scenario_a_context_prefix;
     out.push_str(&format!(
-        "| **Szenario A**: Kontext-Präfix | Baseline (Ohne) | {:.1}% | {:.1}% | {:.1}% | {:.3} | {:.1}% | - | - |\n",
-        sc_a.baseline_metrics.recall_at_1 * 100.0,
-        sc_a.baseline_metrics.recall_at_3 * 100.0,
-        sc_a.baseline_metrics.recall_at_5 * 100.0,
+        "| **Szenario A**: Kontext-Präfix | Baseline (Ohne) | {} | {} | {} | {:.3} | {:.1}% | - | - |\n",
+        recall_with_wilson(sc_a.baseline_metrics.recall_at_1, sc_a.baseline_metrics.total_queries),
+        recall_with_wilson(sc_a.baseline_metrics.recall_at_3, sc_a.baseline_metrics.total_queries),
+        recall_with_wilson(sc_a.baseline_metrics.recall_at_5, sc_a.baseline_metrics.total_queries),
         sc_a.baseline_metrics.mrr,
         sc_a.baseline_metrics.error_rate_at_1 * 100.0,
     ));
     out.push_str(&format!(
-        "| | Mit Kontext-Präfix | {:.1}% | {:.1}% | {:.1}% | {:.3} | {:.1}% | **+{:.1}%** | **-{:.1}%** |\n",
-        sc_a.feature_metrics.recall_at_1 * 100.0,
-        sc_a.feature_metrics.recall_at_3 * 100.0,
-        sc_a.feature_metrics.recall_at_5 * 100.0,
+        "| | Mit Kontext-Präfix | {} | {} | {} | {:.3} | {:.1}% | **+{:.1}%** | **-{:.1}%** |\n",
+        recall_with_wilson(
+            sc_a.feature_metrics.recall_at_1,
+            sc_a.feature_metrics.total_queries
+        ),
+        recall_with_wilson(
+            sc_a.feature_metrics.recall_at_3,
+            sc_a.feature_metrics.total_queries
+        ),
+        recall_with_wilson(
+            sc_a.feature_metrics.recall_at_5,
+            sc_a.feature_metrics.total_queries
+        ),
         sc_a.feature_metrics.mrr,
         sc_a.feature_metrics.error_rate_at_1 * 100.0,
         sc_a.recall_at_1_delta_pct,
@@ -735,26 +769,60 @@ fn generate_markdown_summary(report: &BenchmarkReport) -> String {
     ));
 
     let sc_b = &report.scenario_b_reranking;
-    out.push_str(&format!(
-        "| **Szenario B**: Reranking | Standard RRF (Ohne) | {:.1}% | {:.1}% | {:.1}% | {:.3} | {:.1}% | - | - |\n",
-        sc_b.baseline_metrics.recall_at_1 * 100.0,
-        sc_b.baseline_metrics.recall_at_3 * 100.0,
-        sc_b.baseline_metrics.recall_at_5 * 100.0,
-        sc_b.baseline_metrics.mrr,
-        sc_b.baseline_metrics.error_rate_at_1 * 100.0,
-    ));
-    out.push_str(&format!(
-        "| | Mit Cross-Encoder | {:.1}% | {:.1}% | {:.1}% | {:.3} | {:.1}% | **+{:.1}%** | **-{:.1}%** |\n",
-        sc_b.feature_metrics.recall_at_1 * 100.0,
-        sc_b.feature_metrics.recall_at_3 * 100.0,
-        sc_b.feature_metrics.recall_at_5 * 100.0,
-        sc_b.feature_metrics.mrr,
-        sc_b.feature_metrics.error_rate_at_1 * 100.0,
-        sc_b.recall_at_1_delta_pct,
-        sc_b.error_rate_reduction_pct,
-    ));
+    if let Some(status) = sc_b.status.as_deref().filter(|s| s.starts_with("SKIPPED")) {
+        out.push_str(&format!(
+            "| **Szenario B**: Reranking | {status} | - | - | - | - | - | - | - |\n"
+        ));
+    } else {
+        out.push_str(&format!(
+            "| **Szenario B**: Reranking | Standard RRF (Ohne) | {} | {} | {} | {:.3} | {:.1}% | - | - |\n",
+            recall_with_wilson(sc_b.baseline_metrics.recall_at_1, sc_b.baseline_metrics.total_queries),
+            recall_with_wilson(sc_b.baseline_metrics.recall_at_3, sc_b.baseline_metrics.total_queries),
+            recall_with_wilson(sc_b.baseline_metrics.recall_at_5, sc_b.baseline_metrics.total_queries),
+            sc_b.baseline_metrics.mrr,
+            sc_b.baseline_metrics.error_rate_at_1 * 100.0,
+        ));
+        out.push_str(&format!(
+            "| | Mit Cross-Encoder | {} | {} | {} | {:.3} | {:.1}% | **+{:.1}%** | **-{:.1}%** |\n",
+            recall_with_wilson(
+                sc_b.feature_metrics.recall_at_1,
+                sc_b.feature_metrics.total_queries
+            ),
+            recall_with_wilson(
+                sc_b.feature_metrics.recall_at_3,
+                sc_b.feature_metrics.total_queries
+            ),
+            recall_with_wilson(
+                sc_b.feature_metrics.recall_at_5,
+                sc_b.feature_metrics.total_queries
+            ),
+            sc_b.feature_metrics.mrr,
+            sc_b.feature_metrics.error_rate_at_1 * 100.0,
+            sc_b.recall_at_1_delta_pct,
+            sc_b.error_rate_reduction_pct,
+        ));
+    }
 
     out
+}
+
+fn recall_with_wilson(rate: f64, samples: usize) -> String {
+    if samples == 0 {
+        return "n/a".into();
+    }
+    let successes = (rate * samples as f64).round();
+    let n = samples as f64;
+    let p = successes / n;
+    let z = 1.96;
+    let denominator = 1.0 + z * z / n;
+    let center = (p + z * z / (2.0 * n)) / denominator;
+    let margin = z * ((p * (1.0 - p) / n + z * z / (4.0 * n * n)).sqrt()) / denominator;
+    format!(
+        "{:.1}% [{:.1}, {:.1}]",
+        p * 100.0,
+        (center - margin).max(0.0) * 100.0,
+        (center + margin).min(1.0) * 100.0
+    )
 }
 
 #[tokio::main]
@@ -853,6 +921,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             eprintln!("[INFO] Scenario B skipped: {e}");
             ScenarioComparison {
                 scenario_name: "Ohne vs. mit Cross-Encoder-Reranking (deaktiviert)".into(),
+                status: Some(format!("SKIPPED: {e}")),
                 baseline_metrics: Default::default(),
                 feature_metrics: Default::default(),
                 recall_at_1_delta_pct: 0.0,
@@ -863,7 +932,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     };
 
     let report = BenchmarkReport {
-        timestamp: "2026-09-03T10:00:00Z".into(),
+        timestamp: current_utc_timestamp(),
         corpus_size_docs: docs.len(),
         total_test_queries: queries_a.len() + queries_b.len(),
         scenario_a_context_prefix: scenario_a,
@@ -888,6 +957,30 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+fn current_utc_timestamp() -> String {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let days = i64::try_from(seconds / 86_400).unwrap_or(i64::MAX);
+    let day_seconds = seconds % 86_400;
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let day_of_era = z - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let mut year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+    let month = month_prime + if month_prime < 10 { 3 } else { -9 };
+    year += i64::from(month <= 2);
+    let hour = day_seconds / 3_600;
+    let minute = day_seconds % 3_600 / 60;
+    let second = day_seconds % 60;
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -898,6 +991,8 @@ mod tests {
         assert!(!docs.is_empty());
         assert!(!q_a.is_empty());
         assert!(!q_b.is_empty());
+        assert!(q_a.len() >= 200);
+        assert!(q_b.len() >= 200);
 
         let doc_ids: HashSet<&str> = docs.iter().map(|d| d.id.as_str()).collect();
         for q in q_a.iter().chain(q_b.iter()) {
@@ -916,5 +1011,41 @@ mod tests {
         let (docs, q_a, _q_b) = create_synthetic_corpus();
         let sc_a = run_scenario_a(&docs, &q_a).await.unwrap();
         assert_eq!(sc_a.baseline_metrics.total_queries, q_a.len());
+    }
+
+    #[test]
+    fn skipped_reranking_is_not_reported_as_zero_recall() {
+        let report = BenchmarkReport {
+            timestamp: current_utc_timestamp(),
+            corpus_size_docs: 1,
+            total_test_queries: 200,
+            scenario_a_context_prefix: ScenarioComparison {
+                scenario_name: "A".into(),
+                status: Some("COMPLETED".into()),
+                baseline_metrics: Default::default(),
+                feature_metrics: Default::default(),
+                recall_at_1_delta_pct: 0.0,
+                recall_at_5_delta_pct: 0.0,
+                error_rate_reduction_pct: 0.0,
+            },
+            scenario_b_reranking: ScenarioComparison {
+                scenario_name: "B".into(),
+                status: Some("SKIPPED: reranker unavailable".into()),
+                baseline_metrics: Default::default(),
+                feature_metrics: Default::default(),
+                recall_at_1_delta_pct: 0.0,
+                recall_at_5_delta_pct: 0.0,
+                error_rate_reduction_pct: 0.0,
+            },
+        };
+        let summary = generate_markdown_summary(&report);
+        assert!(summary.contains("SKIPPED: reranker unavailable"));
+        let rerank_row = summary
+            .lines()
+            .find(|line| line.contains("Szenario B"))
+            .expect("reranking row");
+        assert!(!rerank_row.contains("0.0%"));
+        assert!(summary.contains("95% CI"));
+        assert_ne!(report.timestamp, "2026-09-03T10:00:00Z");
     }
 }

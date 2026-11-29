@@ -454,6 +454,7 @@ dependencies = [
 name = "contextra-durable-fs"
 version = "0.1.0"
 dependencies = [
+ "contextra-testkit",
  "crc32fast",
  "criterion",
  "proptest",
@@ -658,6 +659,7 @@ dependencies = [
 name = "contextra-sys"
 version = "0.1.0"
 dependencies = [
+ "contextra-testkit",
  "criterion",
  "libc",
  "memmap2",
@@ -731,6 +733,7 @@ dependencies = [
  "bincode",
  "blake3",
  "contextra-ports",
+ "contextra-simd",
  "contextra-sys",
  "contextra-types",
  "criterion",
@@ -741,6 +744,7 @@ dependencies = [
  "rand 0.8.8",
  "roaring",
  "serde",
+ "serde_json",
  "subtle",
  "tempfile",
  "thiserror",

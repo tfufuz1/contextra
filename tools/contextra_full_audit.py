@@ -580,13 +580,15 @@ def befund_zufall_zeit(ctx: Ctx, outdir: Path):
 
 
 def befund_bench_inventar(ctx: Ctx, outdir: Path):
-    """Bench-/Fuzz-Ziele aus den Cargo.toml: fehlende Dateien sind ein Befund, Nicht-Criterion-Benches ein Hinweis."""
-    missing, notes, n_bench, n_fuzz = [], [], 0, 0
+    """Bench-/Fuzz-Ziele aus den Cargo.toml: fehlende Criterion-Harnesses sind ein Befund."""
+    missing, bad_harness, notes, n_bench, n_fuzz = [], [], [], 0, 0
     for name, d in sorted(ctx.ws.members.items()):
         for b in bench_targets(d):
             n_bench += 1
             if not b["exists"]:
                 missing.append(f"{name}: Bench `{b['name']}` -> Datei fehlt ({b['path'].relative_to(ctx.root)})")
+            elif b["criterion"] and b["harness"]:
+                bad_harness.append(f"{name}/{b['name']}: Criterion-Bench braucht `harness = false`")
             elif b["harness"]:
                 notes.append(f"{name}/{b['name']}: Standard-Harness (libtest-bench, braucht nightly) wird nicht ausgefuehrt")
             elif not b["criterion"]:
@@ -594,8 +596,10 @@ def befund_bench_inventar(ctx: Ctx, outdir: Path):
         ft = d / "fuzz" / "fuzz_targets"
         if ft.is_dir():
             n_fuzz += len(list(ft.glob("*.rs")))
-    detail = f"{n_bench} Bench-Ziele, {n_fuzz} Fuzz-Ziele, {len(missing)} fehlende Dateien"
-    return ("FAIL" if missing else "INFO"), detail, "\n".join(missing + notes) or "ok"
+    detail = (f"{n_bench} Bench-Ziele, {n_fuzz} Fuzz-Ziele, {len(missing)} fehlende Dateien, "
+              f"{len(bad_harness)} fehlende Criterion-Harnesses")
+    failures = missing + bad_harness
+    return ("FAIL" if failures else "INFO"), detail, "\n".join(failures + notes) or "ok"
 
 
 def befund_daten_verdrahtung(ctx: Ctx, outdir: Path):
