@@ -19,8 +19,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
-// Temp-Dateizaehler liegt in `crate::util` (ungegatet, von `wal` mitbenutzt).
-pub(crate) use crate::util::next_temp_file_counter;
+/// Process-wide counter for deterministic temporary file naming.
+/// `Ordering::Relaxed` is sufficient because process ID + atomic sequence guarantees
+/// intra-process collision freedom, while process ID guarantees inter-process collision freedom.
+static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(1);
+
+pub(crate) fn next_temp_file_counter() -> u64 {
+    TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed)
+}
 
 /// Helper to generate a 32-byte cryptographic salt using the provided [`KeyMaterialSource`].
 pub(crate) fn generate_crypto_salt_with_source(

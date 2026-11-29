@@ -1474,13 +1474,6 @@ impl ErasureKernel for StoreErasureKernel {
             }
 
             if let Some(job_mut) = ks.jobs.get_mut(&id) {
-                // Das Journal schreibt bei Purging `Verified` gefolgt von `Sealed`. Replay wendet
-                // beide Übergänge an (Purging -> Verifying -> Sealed). Der Live-Pfad muss denselben
-                // Zustandspfad gehen, sonst lehnt er die Versiegelung ab, die das Journal bereits
-                // bestätigt hat (Live/Replay-Divergenz, siehe `erasure_kernel_e2e`).
-                if matches!(current_state, ErasureState::Purging) {
-                    job_mut.transition_to(ErasureState::Verifying)?;
-                }
                 job_mut.transition_to(ErasureState::Sealed)?;
                 job_mut.sealed_at = Some(now);
                 job_mut.sealed_flag.store(true, Ordering::Release);

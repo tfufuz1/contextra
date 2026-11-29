@@ -92,7 +92,7 @@ impl Manifest {
         let mut attempt = 0;
         let tmp_path = loop {
             attempt += 1;
-            let counter = crate::util::next_temp_file_counter();
+            let counter = crate::lsm::recovery::next_temp_file_counter();
             let path = parent.join(format!("MANIFEST.new.{}.{}", pid, counter));
             if !self.io.exists(&path).await? {
                 break path;
