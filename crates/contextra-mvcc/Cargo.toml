@@ -15,6 +15,7 @@ ring = "0"
 [dependencies]
 contextra-types = { workspace = true }
 contextra-ports = { workspace = true }
+contextra-sync = { workspace = true }
 parking_lot = { workspace = true }
 ahash = { workspace = true }
 serde = { workspace = true }

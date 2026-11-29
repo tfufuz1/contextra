@@ -81,15 +81,6 @@ pub use error::{
 };
 #[cfg(feature = "experimental-diskann")]
 pub use diskann::{DiskAnnConfig, DiskAnnFallbackPolicy, DiskAnnIndex};
-#[cfg_attr(
-    test,
-    allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        clippy::panic,
-        clippy::await_holding_lock
-    )
-)]
 #[allow(deprecated)]
 pub use hnsw::{ErasureReceipt, HnswConfig, HnswIndex, RebuildStatus};
 #[cfg(feature = "ports-compat")]

@@ -149,7 +149,7 @@ async fn erase_and_persist_removes_erased_vector_bytes() {
         .collect();
 
     let receipt = index
-        .erase_and_persist(DocId::new(1), &path)
+        .erase_and_persist(contextra_vector::DocId::new(1), &path)
         .unwrap();
     assert!(receipt.ram_zeroized);
     assert!(receipt.on_disk_rewritten);

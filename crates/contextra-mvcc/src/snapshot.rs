@@ -33,10 +33,11 @@
 use crate::error::{ContextraError, Result};
 use crate::types::{TenantId, TOMBSTONE_BIT};
 use contextra_ports::{Clock, SystemClock};
-use parking_lot::Mutex;
+use contextra_sync::{
+    atomic::{AtomicBool, AtomicU64, Ordering},
+    Arc, Mutex,
+};
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
 use std::time::Duration;
 
 /// Konfigurationsoptionen für die [`SnapshotRegistry`].
@@ -311,8 +312,13 @@ impl SnapshotRegistry {
     ) -> SnapshotGuard {
         let seq_no = seq_no & !TOMBSTONE_BIT;
         let mut active = self.active.lock();
-        let (id, revoked) =
-            self.insert_meta_locked(&mut active, RegistrationKind::Guard, tenant, seq_no, at_nanos);
+        let (id, revoked) = self.insert_meta_locked(
+            &mut active,
+            RegistrationKind::Guard,
+            tenant,
+            seq_no,
+            at_nanos,
+        );
         SnapshotGuard {
             registry: self.clone(),
             id,
@@ -343,8 +349,13 @@ impl SnapshotRegistry {
             ));
         }
 
-        let (id, revoked) =
-            self.insert_meta_locked(&mut active, RegistrationKind::Guard, tenant, seq_no, at_nanos);
+        let (id, revoked) = self.insert_meta_locked(
+            &mut active,
+            RegistrationKind::Guard,
+            tenant,
+            seq_no,
+            at_nanos,
+        );
         Ok(SnapshotGuard {
             registry: self.clone(),
             id,
@@ -425,7 +436,8 @@ impl SnapshotRegistry {
         range: std::ops::Range<u64>,
         gated_seq: u64,
     ) -> usize {
-        self.revoke_covering_report(tenant, range, gated_seq).revoked
+        self.revoke_covering_report(tenant, range, gated_seq)
+            .revoked
     }
 
     /// Widerruft alle Registrierungen (`Guard` und `Pin`) des Mandanten im Bereich
@@ -547,7 +559,13 @@ impl SnapshotRegistry {
     pub fn pin_for_tenant_at(&self, tenant: TenantId, seq_no: u64, at_nanos: u64) {
         let seq_no = seq_no & !TOMBSTONE_BIT;
         let mut active = self.active.lock();
-        self.insert_meta_locked(&mut active, RegistrationKind::Pin, Some(tenant), seq_no, at_nanos);
+        self.insert_meta_locked(
+            &mut active,
+            RegistrationKind::Pin,
+            Some(tenant),
+            seq_no,
+            at_nanos,
+        );
     }
 
     /// Pinnt eine Sequenznummer zu einem expliziten Zeitstempel.
@@ -652,7 +670,9 @@ impl SnapshotRegistry {
                 let age_nanos = now_nanos.saturating_sub(meta.created_at);
                 let expired = match meta.kind {
                     RegistrationKind::Pin => age_nanos > max_pin_nanos,
-                    RegistrationKind::Guard => max_guard_nanos.is_some_and(|max_g| age_nanos > max_g),
+                    RegistrationKind::Guard => {
+                        max_guard_nanos.is_some_and(|max_g| age_nanos > max_g)
+                    }
                 };
                 if expired {
                     meta.revoked.store(true, Ordering::Release);

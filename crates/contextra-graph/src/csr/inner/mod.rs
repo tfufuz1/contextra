@@ -152,6 +152,7 @@ impl GraphInner {
 pub(crate) struct InnerWriteGuard<'a> {
     pub(crate) guard: parking_lot::MutexGuard<'a, GraphInner>,
     pub(crate) arc_swap: &'a ArcSwap<GraphInner>,
+    pub(crate) changed: bool,
 }
 
 impl<'a> std::ops::Deref for InnerWriteGuard<'a> {
@@ -163,12 +164,48 @@ impl<'a> std::ops::Deref for InnerWriteGuard<'a> {
 
 impl<'a> std::ops::DerefMut for InnerWriteGuard<'a> {
     fn deref_mut(&mut self) -> &mut Self::Target {
+        self.changed = true;
         &mut self.guard
     }
 }
 
 impl<'a> Drop for InnerWriteGuard<'a> {
     fn drop(&mut self) {
-        self.arc_swap.store(Arc::new((*self.guard).clone()));
+        if self.changed {
+            self.arc_swap.store(Arc::new((*self.guard).clone()));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::csr::graph_write::CsrGraph;
+
+    #[test]
+    fn read_only_write_guard_does_not_publish_a_snapshot() {
+        let graph = CsrGraph::new();
+        let before = graph.inner_read();
+
+        drop(graph.inner_write());
+
+        let after = graph.inner_read();
+        assert!(Arc::ptr_eq(&before, &after));
+    }
+
+    #[test]
+    fn mutable_write_guard_publishes_a_new_snapshot() {
+        let graph = CsrGraph::new();
+        let before = graph.inner_read();
+
+        {
+            let mut guard = graph.inner_write();
+            guard.is_dirty = true;
+        }
+
+        let after = graph.inner_read();
+        assert!(!Arc::ptr_eq(&before, &after));
+        assert!(!before.is_dirty);
+        assert!(after.is_dirty);
     }
 }
