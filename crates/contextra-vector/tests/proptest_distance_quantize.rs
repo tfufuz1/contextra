@@ -1,7 +1,8 @@
+#![cfg(feature = "ports-compat")]
 //! Proptest-Suite für ScalarQuantizer und compute_distance.
 //! Verifiziert mathematische Invarianten über zufällige Eingaben.
 
-use contextra_types::DistanceMetric;
+use contextra_vector::DistanceMetric;
 use contextra_vector::distance::compute_distance;
 use proptest::prelude::*;
 

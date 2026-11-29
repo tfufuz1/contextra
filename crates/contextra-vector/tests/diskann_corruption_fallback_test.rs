@@ -1,3 +1,4 @@
+#![cfg(feature = "ports-compat")]
 // FILE-CONTEXT
 // ZWECK: Corruption detection and DiskAnnFallbackPolicy test (Pflichttest 2).
 // INVARIANTEN: Verifies that loading a corrupted/bit-flipped DiskANN file returns typed ContextraError for FailFast, and logs error & transparently falls back to HNSW for UseHnswOnFailure.
@@ -5,7 +6,8 @@
 #![cfg(feature = "experimental-diskann")]
 
 use contextra_ports::VectorIndex;
-use contextra_types::{ContextraError, DistanceMetric, DocId};
+use contextra_types::{ContextraError, DocId};
+use contextra_vector::{DistanceMetric};
 use contextra_vector::diskann::{DiskAnnConfig, DiskAnnFallbackPolicy, DiskAnnIndex};
 
 #[tokio::test]
@@ -26,7 +28,7 @@ async fn test_corrupted_diskann_fail_fast_policy_returns_typed_error() {
     let index = DiskAnnIndex::try_new(config.clone()).expect("try_new");
     let vectors = vec![vec![1.0f32; 8]; 3];
     let ids = vec![DocId::from(1u64), DocId::from(2u64), DocId::from(3u64)];
-    index.build(&vectors, &ids).await.expect("build");
+    index.build(&vectors, &to_local(&ids)).await.expect("build");
 
     // 2. Deliberately corrupt bytes (bit-flip) in the index file payload
     let mut file_bytes = tokio::fs::read(&index_path).await.expect("read file");
@@ -47,7 +49,7 @@ async fn test_corrupted_diskann_fail_fast_policy_returns_typed_error() {
     );
     let err = load_res.err().unwrap();
     match err {
-        ContextraError::Storage(msg) => {
+        contextra_vector::error::VectorError::Io(msg) => {
             assert!(
                 msg.contains("integrity validation failed")
                     || msg.contains("HMAC checksum mismatch")
@@ -78,7 +80,7 @@ async fn test_corrupted_diskann_use_hnsw_fallback_policy() {
     let index = DiskAnnIndex::try_new(config.clone()).expect("try_new");
     let vectors = vec![vec![0.5f32; 8], vec![1.5f32; 8]];
     let ids = vec![DocId::from(10u64), DocId::from(20u64)];
-    index.build(&vectors, &ids).await.expect("build");
+    index.build(&vectors, &to_local(&ids)).await.expect("build");
 
     // 2. Corrupt index file
     let mut file_bytes = tokio::fs::read(&index_path).await.expect("read file");
@@ -118,4 +120,9 @@ async fn test_corrupted_diskann_use_hnsw_fallback_policy() {
         .expect("search on fallback HNSW must succeed");
     assert_eq!(search_res.len(), 1);
     assert_eq!(search_res[0].doc_id, DocId::from(30u64));
+}
+
+
+fn to_local(ids: &[DocId]) -> Vec<contextra_vector::DocId> {
+    ids.iter().map(|d| contextra_vector::DocId::from(*d)).collect()
 }

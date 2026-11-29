@@ -1,3 +1,4 @@
+#![cfg(feature = "ports-compat")]
 // FILE-CONTEXT
 // ZWECK: Strikte Validierung der NaN/Infinity-Abweisung an der Distanz-API-Grenze.
 

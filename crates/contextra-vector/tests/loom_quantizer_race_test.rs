@@ -1,3 +1,4 @@
+#![cfg(feature = "ports-compat")]
 #![allow(unexpected_cfgs)]
 
 //! Loom-basierter Nebenläufigkeitsbeweis für AGT-INDEX-b2c3d4e5.

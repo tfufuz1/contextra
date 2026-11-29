@@ -313,7 +313,7 @@ impl<'a, S: StorageEngine, V: VectorIndex> HybridQueryBuilder<'a, S, V> {
 
 impl<'a, S: StorageEngine, V: VectorIndex> HybridQueryBuilder<'a, S, V>
 where
-    V: contextra_vector::acorn::FilteredIndex<Predicate = dyn Fn(DocId) -> bool>,
+    V: contextra_vector::acorn::FilteredIndex<Predicate = dyn Fn(contextra_vector::DocId) -> bool>,
 {
     /// Executes search query with ACORN hard-boundary scoping (`.scope(ScopeConstraint)`).
     ///
@@ -338,8 +338,8 @@ where
         })?;
 
         let allowed_set = scope.allowed_doc_ids.clone();
-        let predicate: Box<dyn Fn(DocId) -> bool + Send + Sync> =
-            Box::new(move |doc_id| allowed_set.contains(&doc_id));
+        let predicate: Box<dyn Fn(contextra_vector::DocId) -> bool + Send + Sync> =
+            Box::new(move |doc_id| allowed_set.contains(&DocId::from(doc_id)));
 
         let acorn_tuples = self
             .collection
@@ -354,7 +354,10 @@ where
         };
 
         let results = self
-            .hydrate_acorn_search_results(acorn_tuples, seq_no)
+            .hydrate_acorn_search_results(
+                acorn_tuples.into_iter().map(|(d, s)| (d.into(), s)).collect(),
+                seq_no,
+            )
             .await?;
         let results = self.apply_post_rrf_filters(results);
 

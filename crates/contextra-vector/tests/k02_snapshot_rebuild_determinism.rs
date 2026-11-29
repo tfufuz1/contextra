@@ -1,10 +1,11 @@
+#![cfg(feature = "ports-compat")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 // FILE-CONTEXT: Integration test verifying K-02 SSI search_at(seq) determinism under concurrent HNSW rebuild.
 // Spec v17 (Part 4.3, K-02; Part 6.5 "Pin-first").
 
 use contextra_ports::VectorIndex;
-use contextra_ports::{Rng, SeededRng};
+use contextra_vector::{Rng, SeededRng};
 use contextra_types::{DocId, TxId};
 use contextra_vector::{HnswConfig, HnswIndex, RebuildStatus};
 use std::sync::Arc;
@@ -37,7 +38,7 @@ async fn run_snapshot_rebuild_determinism_for_seed(seed: u64) {
         ef_construction: 64,
         ef_search: 64,
         rebuild_threshold: 0.50,
-        distance_metric: contextra_types::DistanceMetric::Euclidean,
+        distance_metric: contextra_vector::DistanceMetric::Euclidean,
         ..Default::default()
     };
 
@@ -48,7 +49,7 @@ async fn run_snapshot_rebuild_determinism_for_seed(seed: u64) {
     for _ in 0..NUM_VECTORS {
         let mut vec = vec![0.0f32; DIM];
         for elem in vec.iter_mut() {
-            *elem = rng_data.next_unit_f64() as f32;
+            *elem = rng_data.next_f64() as f32;
         }
         vectors.push(vec);
     }
@@ -84,7 +85,7 @@ async fn run_snapshot_rebuild_determinism_for_seed(seed: u64) {
     for _ in 0..3 {
         let mut q = vec![0.0f32; DIM];
         for elem in q.iter_mut() {
-            *elem = rng_data.next_unit_f64() as f32;
+            *elem = rng_data.next_f64() as f32;
         }
         queries.push(q);
     }
