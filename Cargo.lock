@@ -555,6 +555,7 @@ dependencies = [
  "ahash",
  "bytes",
  "contextra-ports",
+ "contextra-sync",
  "contextra-testkit",
  "contextra-types",
  "criterion",

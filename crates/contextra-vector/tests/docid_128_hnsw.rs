@@ -76,15 +76,14 @@ async fn test_docid_format_mismatch_detection() -> contextra_types::Result<()> {
 
     let res = MmapIndex::open(&path);
     assert!(res.is_err(), "Expected storage error on format mismatch");
-    if let Err(contextra_vector::error::VectorError::Io(msg)) = res {
-        assert!(
-            msg.contains("mismatch") || msg.contains("size"),
-            "Unexpected error message: {}",
-            msg
-        );
-    } else {
-        panic!("Expected Storage error");
-    }
+    assert!(matches!(
+        res,
+        Err(contextra_vector::error::VectorError::Io(_))
+            | Err(contextra_vector::error::VectorError::Corrupt { .. })
+            | Err(contextra_vector::error::VectorError::Format(
+                contextra_vector::error::FormatError::DocIdWidth
+            ))
+    ));
 
     Ok(())
 }

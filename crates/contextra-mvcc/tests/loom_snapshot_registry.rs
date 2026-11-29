@@ -9,79 +9,34 @@
 
 #[cfg(loom)]
 mod loom_tests {
-    use loom::sync::Arc;
-    use loom::sync::Mutex;
-    use loom::thread;
-    use std::collections::BTreeMap;
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use contextra_mvcc::SnapshotRegistry;
+    use contextra_sync::{thread, Arc};
 
     // APM-LOOM-STATE-EXPLOSION: Limit to 2-3 threads per loom::model execution.
-    // ARCHITECTURE NOTE / PARKING_LOT COMPATIBILITY:
-    // Production SnapshotRegistry uses parking_lot::Mutex which Loom does not intercept directly.
-    // As documented in Loom test patterns across the repository (e.g. loom_kv_deferred_zeroize.rs),
-    // we mirror the state transitions of SnapshotRegistry using loom::sync::Mutex and loom::sync::Arc
-    // to model thread interleaving and atomic minimum state transitions under Loom.
-    struct MockSnapshotRegistry {
-        active: Mutex<BTreeMap<u64, usize>>,
-        min_active_seqno: AtomicU64,
+    fn registry() -> Arc<SnapshotRegistry> {
+        Arc::new(SnapshotRegistry::with_time_fn(|| 0))
     }
 
-    impl MockSnapshotRegistry {
-        fn new() -> Self {
-            Self {
-                active: Mutex::new(BTreeMap::new()),
-                min_active_seqno: AtomicU64::new(u64::MAX),
-            }
-        }
-
-        fn register(&self, seq_no: u64) {
-            let mut active = self.active.lock().unwrap();
-            *active.entry(seq_no).or_default() += 1;
-            self.update_min(&active);
-        }
-
-        fn release(&self, seq_no: u64) {
-            let mut active = self.active.lock().unwrap();
-            if let Some(count) = active.get_mut(&seq_no) {
-                *count -= 1;
-                if *count == 0 {
-                    active.remove(&seq_no);
-                }
-            }
-            self.update_min(&active);
-        }
-
-        fn min_active_seqno(&self) -> u64 {
-            self.min_active_seqno.load(Ordering::Acquire)
-        }
-
-        fn update_min(&self, active: &BTreeMap<u64, usize>) {
-            let min = active.keys().next().copied().unwrap_or(u64::MAX);
-            self.min_active_seqno.store(min, Ordering::Release);
-        }
-    }
-
-    // Loom-Test: Modelliert nebenläufige Registrierung und Freigabe über 2 Threads.
+    // Checks the production registry's atomic minimum while real RAII guards overlap.
     #[test]
     fn test_loom_snapshot_registry_concurrent_register_release() {
         loom::model(|| {
-            let registry = Arc::new(MockSnapshotRegistry::new());
-
+            let registry = registry();
             let r1 = Arc::clone(&registry);
             let r2 = Arc::clone(&registry);
 
             let t1 = thread::spawn(move || {
-                r1.register(100);
+                let guard = r1.register_at(100, 0);
                 let min = r1.min_active_seqno();
                 assert!(min <= 100);
-                r1.release(100);
+                drop(guard);
             });
 
             let t2 = thread::spawn(move || {
-                r2.register(50);
+                let guard = r2.register_at(50, 0);
                 let min = r2.min_active_seqno();
                 assert!(min <= 50);
-                r2.release(50);
+                drop(guard);
             });
 
             t1.join().unwrap();
@@ -91,32 +46,32 @@ mod loom_tests {
         });
     }
 
-    // Loom-Test: Modelliert verschränktes Pinnen und Entpinnen über mehrere Threads.
+    // Dropping one of two equal-sequence guards must not release the other registration.
     #[test]
-    fn test_loom_snapshot_registry_interleaved_pin_unpin() {
+    fn test_loom_snapshot_registry_duplicate_sequence_lifetime() {
         loom::model(|| {
-            let registry = Arc::new(MockSnapshotRegistry::new());
-
+            let registry = registry();
+            let retained = registry.register_at(150, 0);
             let r1 = Arc::clone(&registry);
             let r2 = Arc::clone(&registry);
 
             let t1 = thread::spawn(move || {
-                r1.register(200);
+                let guard = r1.register_at(150, 0);
                 let min = r1.min_active_seqno();
-                assert!(min <= 200);
-                r1.release(200);
+                assert_eq!(min, 150);
+                drop(guard);
             });
 
             let t2 = thread::spawn(move || {
-                r2.register(150);
-                let min = r2.min_active_seqno();
-                assert!(min <= 150);
-                r2.release(150);
+                let guard = r2.register_at(200, 0);
+                assert_eq!(r2.min_active_seqno(), 150);
+                drop(guard);
             });
 
             t1.join().unwrap();
             t2.join().unwrap();
-
+            assert_eq!(registry.min_active_seqno(), 150);
+            drop(retained);
             assert_eq!(registry.min_active_seqno(), u64::MAX);
         });
     }

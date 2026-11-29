@@ -125,6 +125,7 @@ impl CsrGraph {
         InnerWriteGuard {
             guard: self.write_state.lock(),
             arc_swap: &self.inner,
+            changed: false,
         }
     }
 
