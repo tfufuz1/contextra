@@ -1,3 +1,5 @@
+> **Status: überholt.** Ersetzt durch `docs/contextra-vector – Spezifikation Ist- und Soll-Zustand.md`. Nur zur Nachvollziehbarkeit lesen. Übersicht: `docs/README.md`.
+
 # contextra-vector – Implementierungsspezifikation
 
 > **Entscheidungsregister (Rev. 3).** Offene Fachfragen dieses Dokuments sind in [`ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) entschieden (Verweise `D-xx`). Wo dieses Dokument noch „offen“ sagt, ist nur die *Ausführung* gemeint.

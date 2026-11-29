@@ -600,6 +600,22 @@ export PATH=$HOME/rust189/bin:$PATH && cargo --version
 
 ---
 
+**Errata Dokumentationshygiene** (29.11.2026, HEAD `d5fa77f`; Belege in `docs/README.md` §4):
+
+| ID | Typ | Kurzfassung | Status |
+| --- | --- | --- | --- |
+| E-DOC-01 | Erratum | §0 nennt für Vector `docs/contextra-vector – Implementierungsspezifikation.md`. Laut Kopf der Datei `contextra-vector – Spezifikation Ist- und Soll-Zustand.md` ersetzt. Lesekarte auf das Ist-/Soll-Dokument umstellen. | ✖ offen |
+| E-DOC-02 | Erratum | §0 nennt für Store `contextra-store Implementierungsspezifikation.md`. Rev. 5 (`contextra-store_Ist-Soll-Spezifikation.md`) konsolidiert Teil 1 und Teil 2 (Kopfzeile). Lesekarte auf Rev. 5 umstellen. | ✖ offen |
+| E-DOC-03 | Erratum | Referenzierte Quellen fehlen im Repository: `docs/erasure/00–14`, `docs/REDUCTION_SPEC.md` (`tests/arch/src/lib.rs:10`), `docs/specs/CONTEXTRA_SPEC_v2.md` (`crates/contextra-store/tests/wal_backpressure.rs:1`, `crates/contextra-vector/tests/sq8_bias_calibration.rs:2`), `ARCHITECTURE.md`, `CONSTITUTION.md`, `VETOES.md`, `PLAN.md`. Ohne `docs/erasure/` ist die Lesekarte für Erasure nicht nutzbar. | ✖ offen (Dateien ergänzen oder Verweise markieren) |
+| E-DOC-04 | Befund | Test `invariant_coverage::every_invariant_test_id_exists_or_is_pending` schlägt am HEAD `d5fa77f` fehl. `crates/contextra-testkit/tests/invariant_coverage.rs:18,121` liest die fehlende Datei `docs/erasure/13-contextra-testkit.md` (`NotFound`). | ✖ offen |
+| E-DOC-05 | Erratum | `crates/contextra-sys/src/{vault,posix,mmap,mlock,durability,acl_win32}.rs` (Kopfkommentare) zitieren `docs/SPEC.md §7.7`. Der Abschnitt existiert nicht; §7 endet bei 7.5. | ✖ offen |
+| E-DOC-06 | Befund | Reifegrad-Widerspruch: `crates/contextra-rank/src/lib.rs:5` nennt „Experimentell / Aktiv“, Manifest `stable`. `crates/contextra-durable-fs/README.md:9` nennt „Stabil / Produktionsreif“, Manifest `beta`. Bis zu einem Beleg oder ADR gilt das Manifest (Rang 2). | ✖ offen |
+| E-DOC-07 | Befund | CI enthält nur `.github/workflows/erasure-gates.yml` (Gates, Testkit, Loom, Feature-Grenze). Die Angabe `ci_class = 'pr'` im Manifest gilt für alle Crates, ist aber nicht automatisiert durchgesetzt. | ✖ offen |
+| E-DOC-08 | Befund | `.cargo/config.toml` definiert den Alias `xtask = "run --package xtask --"`. Ein Paket `xtask` existiert im Workspace nicht. | ✖ offen |
+| E-DOC-09 | Befund | Feature `auto-extraction-opt-out` ist in `crates/contextra-types/Cargo.toml` und `crates/contextra-engine/Cargo.toml` deklariert. Prüfen, ob es in `types` gehört. | ✖ offen |
+| E-DOC-10 | Befund | `crates/contextra-sync` ist in `capabilities.toml` geführt und wird von `contextra-mvcc` und `contextra-store` genutzt, fehlt aber in der Crate-Karte §3.1. | ✖ offen (Aufnahme in §3.1) |
+| E-DOC-11 | Befund | `docs/CONTEXTRA_INTERFACE_SPECIFICATION_20261129.md` ist bytegleich zu `docs/CONTEXTRA_INTERFACE_SPECIFICATION.md` (md5 identisch). Der Generator-Docstring nennt `scripts/generate_interface_spec.py`, der Generator liegt in `tools/`. | ✖ offen |
+
 ## Anhang B – Änderungen gegenüber MSA v1.1
 
 | Nr | Korrektur | Beleg |
