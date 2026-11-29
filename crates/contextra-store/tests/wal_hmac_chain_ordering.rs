@@ -83,15 +83,21 @@ async fn test_group_commit_hmac_chain_no_bifurcation() {
         );
     }
 
-    // Invariant 2: Unique transaction sequence numbers match the number of committed tasks
+    // Invariant 2: Jeder WAL-Eintrag hat eine eigene Sequenznummer, und die Nummern steigen
+    // in Replay-Reihenfolge streng monoton (INV-W3). Seit #4126 erhält auch `WalOp::TxEnd`
+    // eine eigene Nummer, daher gibt es je Task zwei Nummern (Put/Delete + TxEnd), nicht eine.
     let seq_nos: Vec<u64> = replayed.iter().map(|(seq, _, _)| *seq).collect();
     let mut sorted_seqs = seq_nos.clone();
     sorted_seqs.sort_unstable();
     sorted_seqs.dedup();
     assert_eq!(
         sorted_seqs.len(),
-        num_tasks,
-        "Unique transaction sequence number count mismatch"
+        expected_wal_entries,
+        "Sequence numbers must be unique per WAL entry (one Put/Delete and one TxEnd per task)"
+    );
+    assert!(
+        seq_nos.windows(2).all(|w| w[0] < w[1]),
+        "Sequence numbers must strictly increase in replay order: {seq_nos:?}"
     );
 
     // Invariant 3: Unbroken HMAC chain linkage in physical WAL replay order

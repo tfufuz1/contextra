@@ -196,6 +196,7 @@ impl Wal {
         let allow_legacy_integrity_key_fallback =
             Arc::clone(&self.allow_legacy_integrity_key_fallback);
         let legacy_key_used = Arc::clone(&self.legacy_key_used);
+        let telemetry_cell = Arc::clone(&self.telemetry);
 
         let handle = tokio::spawn(async move {
             let mut pending_cmd: Option<WalCommand> = None;
@@ -253,6 +254,8 @@ impl Wal {
                             }
                         }
 
+                        let tel = telemetry_cell.read().clone();
+                        let window_start = tel.as_ref().map(|t| t.now());
                         if pending_cmd.is_none() && config.batch_window_micros > 0 {
                             let deadline = tokio::time::Instant::now()
                                 + tokio::time::Duration::from_micros(config.batch_window_micros);
@@ -297,6 +300,13 @@ impl Wal {
                             }
                         }
 
+                        if let (Some(t), Some(start)) = (tel.as_ref(), window_start) {
+                            // Nur ein tatsaechlich betretenes Fenster ist eine Wartezeit; bei
+                            // Fenster 0 misst dies den reinen Drain (~0) und bleibt vergleichbar.
+                            t.lap(super::telemetry::STAGE_WINDOW_WAIT, start);
+                            t.batch_size(acks.len());
+                        }
+
                         if acks.iter().all(|a| a.is_closed()) {
                             // All waiting callers cancelled/timed out before physical write.
                             // Discard this batch to maintain atomicity and prevent phantom commits.
@@ -308,6 +318,7 @@ impl Wal {
                             .load(std::sync::atomic::Ordering::Acquire)
                             && size_before == 0;
 
+                        let write_start = tel.as_ref().map(|t| t.now());
                         let write_res: std::result::Result<(), AppendFailure> = async {
                             if write_header {
                                 file.write_all(&WAL_V3_HEADER).await.map_err(|e| {
@@ -374,6 +385,10 @@ impl Wal {
                         }
                         .await;
 
+                        if let (Some(t), Some(start)) = (tel.as_ref(), write_start) {
+                            t.lap(super::telemetry::STAGE_WRITE, start);
+                        }
+
                         if let Err(failure) = write_res {
                             let (cause, write_err) = match failure {
                                 #[cfg(feature = "fault-injection")]
@@ -394,6 +409,7 @@ impl Wal {
                             continue;
                         }
 
+                        let fsync_start = tel.as_ref().map(|t| t.now());
                         let sync_res: Result<()> = async {
                             #[cfg(feature = "fault-injection")]
                             if FAIL_SYNC_ONCE
@@ -419,6 +435,10 @@ impl Wal {
                             Ok(())
                         }
                         .await;
+
+                        if let (Some(t), Some(start)) = (tel.as_ref(), fsync_start) {
+                            t.lap(super::telemetry::STAGE_FSYNC, start);
+                        }
 
                         if let Err(sync_err) = sync_res {
                             let _ = poison_state.compare_exchange(

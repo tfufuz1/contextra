@@ -167,6 +167,9 @@ proptest! {
                             current_tx_id = TxId::new(current_tx_id.inner() + 1);
                             pending_in_tx = false;
                         }
+                        // Drop bricht nur ab und wartet nicht. Der Verzeichnis-Lock haengt an
+                        // Hintergrundtasks; ohne Warten schlaegt der Neustart mit "in Benutzung" fehl.
+                        storage.wait_shutdown().await;
                         drop(storage);
                         storage = LsmStorage::new(config.clone())
                             .await

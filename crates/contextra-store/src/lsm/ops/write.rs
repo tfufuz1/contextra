@@ -2,6 +2,7 @@
 //!
 //! Fuehrt Put- und Delete-Befehle ueber Group-Commit, WAL-Append und MemTable-Update aus.
 
+use super::super::commit_stage::{CommitStages, Stage};
 use super::super::config::DurabilityMode;
 use super::super::engine::LsmStorage;
 use super::super::group_commit::{
@@ -222,7 +223,8 @@ pub(super) async fn delete_prefix(storage: &LsmStorage, tx_id: TxId, prefix: &[u
 pub(super) async fn commit(storage: &LsmStorage, tx_id: TxId) -> Result<()> {
     let clock = storage.clock();
     let start_nanos = clock.monotonic_nanos();
-    let res = commit_internal(storage, tx_id).await;
+    let mut stages = CommitStages::start(Arc::clone(&clock));
+    let res = commit_internal(storage, tx_id, &mut stages).await;
     let end_nanos = clock.monotonic_nanos();
     let elapsed_secs = (end_nanos.saturating_sub(start_nanos)) as f64 / 1_000_000_000.0;
     let status_label = if res.is_ok() { "success" } else { "failure" };
@@ -234,6 +236,8 @@ pub(super) async fn commit(storage: &LsmStorage, tx_id: TxId) -> Result<()> {
         &[("status", status_label)],
     );
     sink.record_counter("lsm_commit_total", 1, &[("status", status_label)]);
+    // WP-S9: je betretene Stufe eine Beobachtung (auch bei Fehlern, die Stufe ist gelaufen).
+    stages.emit(sink.as_ref());
 
     res
 }
@@ -289,13 +293,19 @@ async fn leader_linger(storage: &LsmStorage, notify_full: &tokio::sync::Notify, 
     }
 }
 
-async fn commit_internal(storage: &LsmStorage, tx_id: TxId) -> Result<()> {
+async fn commit_internal(
+    storage: &LsmStorage,
+    tx_id: TxId,
+    stages: &mut CommitStages,
+) -> Result<()> {
     storage.apply_backpressure().await;
     if !storage.budget.has_memory_capacity() {
+        stages.lap(Stage::Backpressure);
         return Err(ContextraError::Storage(
             "Memory budget exceeded (95%)".into(),
         ));
     }
+    stages.lap(Stage::Backpressure);
 
     struct IntentLockGuard<'a>(&'a LsmStorage, TxId);
     impl<'a> Drop for IntentLockGuard<'a> {
@@ -311,6 +321,7 @@ async fn commit_internal(storage: &LsmStorage, tx_id: TxId) -> Result<()> {
 
     // LOCK ORDER (SPEC §3.5, INV-LOCK-ORDER-1, see lsm::lock_order::RANK_COMMIT_MUTEX):
     let commit_lock = storage.commit_mutex.lock().await;
+    stages.lap(Stage::MutexWait);
 
     // 1. ReadSet VOR drain_kv
     let read_set = storage.tx_buffer.get_read_set(tx_id);
@@ -332,12 +343,15 @@ async fn commit_internal(storage: &LsmStorage, tx_id: TxId) -> Result<()> {
         }
     }
 
+    stages.lap(Stage::Validate);
+
     let (wal_ops, mem_updates, first_seq) = prepare_commit_ops(storage, tx_id, &ops)?;
 
     let wal = storage.wal.read().await.clone();
 
     if storage.config.group_commit_window_micros == 0 {
-        return single_commit_path(storage, tx_id, wal, wal_ops, mem_updates, first_seq).await;
+        return single_commit_path(storage, tx_id, wal, wal_ops, mem_updates, first_seq, stages)
+            .await;
     }
 
     let queue_guard = storage.pending_commit_queue.lock().await;
@@ -350,9 +364,9 @@ async fn commit_internal(storage: &LsmStorage, tx_id: TxId) -> Result<()> {
     };
 
     if queue_guard.is_some() {
-        follower_commit_path(storage, params, queue_guard, commit_lock).await
+        follower_commit_path(storage, params, queue_guard, commit_lock, stages).await
     } else {
-        leader_commit_path(storage, wal, params, queue_guard, commit_lock).await
+        leader_commit_path(storage, wal, params, queue_guard, commit_lock, stages).await
     }
 }
 
@@ -435,11 +449,13 @@ fn prepare_commit_ops(
         tx_end_seq_no,
     ));
 
-    for (key, _, seq_no) in &mem_updates {
-        let raw_seq = seq_no & !TOMBSTONE_BIT;
-        if let Some(ref seq_val) = storage.sequence_log_ssi_validator {
-            seq_val.record_commit_key(key, raw_seq);
-        }
+    // WP-S12.1: Alle Schlüssel des Commits in einem Schreibzugriff registrieren.
+    if let Some(ref seq_val) = storage.sequence_log_ssi_validator {
+        seq_val.record_commit_keys_with_seq(
+            mem_updates
+                .iter()
+                .map(|(key, _, seq_no)| (key.as_slice(), seq_no & !TOMBSTONE_BIT)),
+        );
     }
 
     let first_seq = mem_updates
@@ -457,8 +473,10 @@ async fn single_commit_path(
     wal_ops: Vec<(WalOp, u64)>,
     mem_updates: Vec<(Vec<u8>, Vec<u8>, u64)>,
     first_seq: u64,
+    stages: &mut CommitStages,
 ) -> Result<()> {
     let (wal_entries, prev_hmac) = wal.prepare_batch(wal_ops).await?;
+    stages.lap(Stage::Prepare);
     let entries_for_observer = if storage.has_observers() {
         wal_entries.entries().to_vec()
     } else {
@@ -533,6 +551,7 @@ async fn single_commit_path(
         }
     };
 
+    stages.lap(Stage::WalAck);
     if let Err(e) = single_append_res {
         return Err(ContextraError::Storage(format!(
             "Commit failed (at WAL append), WAL anchor rollback executed: {e}"
@@ -558,6 +577,7 @@ async fn single_commit_path(
     if should_flush {
         storage.request_flush();
     }
+    stages.lap(Stage::Apply);
 
     storage.cleanup_intent_locks_for_tx(tx_id);
     Ok(())
@@ -575,7 +595,9 @@ async fn follower_commit_path(
     params: GroupCommitParams,
     mut queue_guard: tokio::sync::MutexGuard<'_, Option<PendingCommitQueue>>,
     commit_lock: tokio::sync::MutexGuard<'_, ()>,
+    stages: &mut CommitStages,
 ) -> Result<()> {
+    stages.lap(Stage::Prepare);
     let queue = match queue_guard.as_mut() {
         Some(q) => q,
         None => {
@@ -672,6 +694,8 @@ async fn follower_commit_path(
             }
         }
     };
+    // Der Follower wartet Linger, Append und Apply des Leaders ab; die Zeit zaehlt als `wal_ack`.
+    stages.lap(Stage::WalAck);
     storage.cleanup_intent_locks_for_tx(tx_id);
     res
 }
@@ -682,6 +706,7 @@ async fn leader_commit_path(
     params: GroupCommitParams,
     mut queue_guard: tokio::sync::MutexGuard<'_, Option<PendingCommitQueue>>,
     commit_lock: tokio::sync::MutexGuard<'_, ()>,
+    stages: &mut CommitStages,
 ) -> Result<()> {
     let leader_tx_id = params.tx_id;
     let leader_wal_ops = params.wal_ops;
@@ -781,6 +806,7 @@ async fn leader_commit_path(
     };
 
     drop(commit_lock);
+    stages.lap(Stage::Prepare);
 
     leader_linger(
         storage,
@@ -790,6 +816,7 @@ async fn leader_commit_path(
     .await;
 
     let commit_lock = storage.commit_mutex.lock().await;
+    stages.lap(Stage::Linger);
 
     let mut queue_guard = storage.pending_commit_queue.lock().await;
     let pending_queue = match queue_guard.take() {
@@ -824,6 +851,7 @@ async fn leader_commit_path(
         }
     };
     leader_guard.prev_hmac = Some(prev_hmac);
+    stages.lap(Stage::Prepare);
 
     let leader_entries_count = leader_mem_updates.len() + 1;
     let leader_entries_for_observer = if storage.has_observers() {
@@ -851,6 +879,7 @@ async fn leader_commit_path(
     if durability_mode == DurabilityMode::MemoryOnly {
         let _ = active_wal.rollback_hmac(prev_hmac).await;
     }
+    stages.lap(Stage::WalAck);
 
     if let Err(e) = append_res {
         let err_msg = format!(
@@ -914,6 +943,7 @@ async fn leader_commit_path(
     if needs_flush {
         storage.request_flush();
     }
+    stages.lap(Stage::Apply);
 
     let mut batch_txs = vec![leader_tx_id];
     batch_txs.extend(pending_queue.requests.iter().map(|r| r.tx_id));
