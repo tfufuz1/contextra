@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** Tests für nebenläufige Zugriffe und Datenrennen auf Collections.
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, strikte Mandanten- und Indexisolation.
 
 use super::fixtures::*;

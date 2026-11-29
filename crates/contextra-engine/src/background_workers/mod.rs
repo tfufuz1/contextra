@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** Subsystem für asynchrone Hintergrund-Wartungsaufgaben (GC, Expiry, Orphan-Bereinigung).
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, deterministische Textverarbeitung.
 
 // FILE-CONTEXT
@@ -20,8 +20,8 @@ mod orphan_workers;
 #[cfg(test)]
 mod tests;
 
-pub use erasure_worker::{erasure_worker_loop, start_erasure_worker};
 pub use config::{calculate_rebuild_cooldown, OrphanCleanupBackoffConfig, OrphanCleanupIndex};
+pub use erasure_worker::{erasure_worker_loop, start_erasure_worker};
 #[cfg(feature = "background-maintenance")]
 #[allow(deprecated)]
 pub use expiry_workers::{start_decay_cleanup_worker, start_thermostat_reaper};

@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** Suchstrategien (z.B. Exact, Approximate, Hybrid, Rerank).
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, strikte Mandanten- und Indexisolation.
 
 use contextra_types::{FusionStrategy, GraphTraversalStrategy, SignalFusionStrategies};

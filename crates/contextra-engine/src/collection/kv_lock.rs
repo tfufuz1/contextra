@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** Schlüsselbasierte Sperren zur Vermeidung von Write-Skews und Datenrennen.
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, strikte Mandanten- und Indexisolation.
 
 use tokio::sync::{Mutex, MutexGuard};
@@ -48,8 +48,11 @@ impl KvKeyLocks {
     // ANCHOR[contextra-engine:COL-LOC-042]
     /// Dokumentation für `lock_shard` im Rahmen der Collection- und Suchabstraktion.
     pub async fn lock_shard<'a>(&'a self, idx: usize) -> KeyGuard<'a> {
+        // allow: Index per Modulo auf KV_LOCK_SHARDS begrenzt, damit beweisbar in-bounds.
+        #[allow(clippy::indexing_slicing)]
+        let shard = &self.shards[idx % KV_LOCK_SHARDS];
         KeyGuard {
-            _guard: self.shards[idx].lock().await,
+            _guard: shard.lock().await,
         }
     }
 

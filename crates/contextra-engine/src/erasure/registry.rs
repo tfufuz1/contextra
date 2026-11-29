@@ -58,7 +58,9 @@ impl LayerRegistry {
         let mut wanted_tenants: Vec<TenantId> = Vec::new();
         for d in &scope.docs {
             match d {
-                DocScope::Set { tenant, collection, .. }
+                DocScope::Set {
+                    tenant, collection, ..
+                }
                 | DocScope::Collection { tenant, collection } => {
                     wanted_exact.push(Self::collection_key(*tenant, collection));
                 }

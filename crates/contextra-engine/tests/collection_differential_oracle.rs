@@ -3,7 +3,12 @@
 //! **Zweck:** Differentialtest der Collection-Vektorsuche gegen ein exaktes Brute-Force Referenz-Orakel über alle Dokumente.
 //! **Soll-Zustand §3:** Gleiche Query + gleicher Zustand -> gleiche Trefferliste, Gleichstände total geordnet (B11).
 
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::approx_constant
+)]
 
 use std::cmp::Ordering;
 

@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** Hydratisierung von Suchtreffer-IDs zu vollständigen Dokumentdaten.
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, strikte Mandanten- und Indexisolation.
 
 // FILE-CONTEXT

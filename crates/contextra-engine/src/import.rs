@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** Import-Pipeline zur Wiederherstellung von Snapshots und Bestandsdaten.
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, kein ungeschützter globaler Zustand.
 
 // FILE-CONTEXT
