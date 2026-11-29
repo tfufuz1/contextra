@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** Direkter Key-Value-Zugriff auf den LSM-Speicher der Collection.
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, strikte Mandanten- und Indexisolation.
 
 use super::internal::validate_doc_id;

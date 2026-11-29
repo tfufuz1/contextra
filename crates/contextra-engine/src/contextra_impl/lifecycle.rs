@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** Start-, Shutdown- und Wiederherstellungsroutinen der Engine.
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, ACID/SSI-Transaktionsgarantien.
 
 use crate::*;
@@ -219,7 +219,9 @@ impl Contextra {
         // SSI: nicht tx-gebunden
         let entries = self.storage.scan_prefix(col_idx_prefix).await?;
         for (k, _) in entries {
-            let name_bytes = &k[col_idx_prefix.len()..];
+            let Some(name_bytes) = k.strip_prefix(col_idx_prefix.as_slice()) else {
+                continue;
+            };
             if let Ok(name) = String::from_utf8(name_bytes.to_vec()) {
                 let _ = self.collection(&name).await?;
             }
@@ -244,15 +246,16 @@ impl Contextra {
     }
 
     async fn repair_on_open_internal(&self) -> Result<()> {
-        let start_time = std::time::Instant::now();
+        let clock = contextra_ports::SystemClock::new();
+        let start_nanos = contextra_ports::Clock::monotonic_nanos(&clock);
 
         let collection_name_from_key = |key: &[u8]| -> String {
             if key.starts_with(b"__tx_intent:") {
                 "default".to_string()
             } else if key.starts_with(b"__col:") {
-                let rest = &key[6..];
+                let rest = key.strip_prefix(b"__col:".as_slice()).unwrap_or_default();
                 if let Some(pos) = rest.windows(3).position(|w| w == b":\x00\x03") {
-                    if let Ok(name) = std::str::from_utf8(&rest[..pos]) {
+                    if let Some(Ok(name)) = rest.get(..pos).map(std::str::from_utf8) {
                         return name.to_string();
                     }
                 }
@@ -382,7 +385,9 @@ impl Contextra {
             }
         }
 
-        let elapsed = start_time.elapsed();
+        let elapsed = std::time::Duration::from_nanos(
+            contextra_ports::Clock::monotonic_nanos(&clock).saturating_sub(start_nanos),
+        );
         tracing::info!(
             "repair_on_open: completed in {:?} — collections verified: {}",
             elapsed,
@@ -432,7 +437,9 @@ impl Contextra {
         let col_idx_prefix = b"__col_idx:\x00";
         let col_entries = self.storage.scan_prefix(col_idx_prefix).await?;
         for (k, _) in col_entries {
-            let name_bytes = &k[col_idx_prefix.len()..];
+            let Some(name_bytes) = k.strip_prefix(col_idx_prefix.as_slice()) else {
+                continue;
+            };
             if let Ok(name) = String::from_utf8(name_bytes.to_vec()) {
                 let prefix = format!("__col:{}:\x00", name);
                 let mut ns_prefix = prefix.into_bytes();

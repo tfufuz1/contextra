@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** Lifecycle-Verwaltung von Collections (Erstellen, Öffnen, Schließen, Löschen).
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, ACID/SSI-Transaktionsgarantien.
 
 use crate::*;
@@ -246,11 +246,13 @@ impl Contextra {
         let col_idx_prefix = b"__col_idx:\x00";
         let entries = self.storage.scan_prefix(col_idx_prefix).await?;
 
-        let mut names = std::collections::HashSet::new();
+        let mut names = std::collections::BTreeSet::new();
         names.insert("default".to_string());
 
         for (k, _) in entries {
-            let name_bytes = &k[col_idx_prefix.len()..];
+            let Some(name_bytes) = k.strip_prefix(col_idx_prefix.as_slice()) else {
+                continue;
+            };
             if let Ok(name) = String::from_utf8(name_bytes.to_vec()) {
                 names.insert(name);
             }
@@ -277,11 +279,13 @@ impl Contextra {
         let col_idx_prefix = b"__col_idx:\x00";
         let entries = tenant_storage.scan_prefix(col_idx_prefix).await?;
 
-        let mut names = std::collections::HashSet::new();
+        let mut names = std::collections::BTreeSet::new();
         names.insert("default".to_string());
 
         for (k, _) in entries {
-            let name_bytes = &k[col_idx_prefix.len()..];
+            let Some(name_bytes) = k.strip_prefix(col_idx_prefix.as_slice()) else {
+                continue;
+            };
             if let Ok(name) = String::from_utf8(name_bytes.to_vec()) {
                 names.insert(name);
             }
@@ -296,12 +300,10 @@ impl Contextra {
     /// Dokumentation für `drop_collection` im Rahmen der Transaktions- und Facade-Orchestrierung.
     /// Führt die rein mechanische Löschung einer Collection und ihrer Daten durch.
     #[tracing::instrument(level = "trace", skip(self))]
-    pub async fn drop_collection(
-        &self,
-        name: &str,
-        tenant_id: TenantId,
-    ) -> Result<()> {
-        self.drop_collection_with_erasure(name, tenant_id).await.map(|_| ())
+    pub async fn drop_collection(&self, name: &str, tenant_id: TenantId) -> Result<()> {
+        self.drop_collection_with_erasure(name, tenant_id)
+            .await
+            .map(|_| ())
     }
 
     /// Drops a collection through the durable erasure pipeline and returns its G1 handle.

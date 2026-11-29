@@ -31,11 +31,11 @@ Transaktions-, Index- und Ausführungsorchestrator (Klasse C, Ring 3).
 - **Klasse:** Klasse C (Integrations- und Kompositionsschicht)
 - **Ring:** Ring 3 (Ausführungsorchestrator)
 - **Sicherheits-Invariante:** `#![forbid(unsafe_code)]`
-- **Zero-Panic-Doktrin:** Vollständig konform im Produktivcode (`tools/zero_panic_analyzer.py`)
+- **Zero-Panic-Doktrin:** Die Deny-Lints (`unwrap`, `expect`, `panic`, Indexierung/Slicing) sind im Produktivcode grün (`cargo clippy -p contextra-engine --no-deps`). Weitere Clippy-Warnungen sind offen (ENG-SPEC §3, WP-01).
 
 ## Architektur-Eigenschaften
-- **Domänenreinheit (M7):** Keine Saga-, Witness- oder DeletionProof-Logik im Kern. Die physische Bereinigung delegiert rein an neutrale `Purger`- und `LayerScanner`-Schnittstellen.
-- **Transaktions-Isolation:** 4-Index 2-Phase-Commit mit Intent-Logging und idempotentem `CommitLedger`-Rollback.
+- **Löschkette:** Die Engine hostet den Erase-Treiber (`src/erasure/`: Planen, Gaten, Layer-Reihenfolge, Verifikation, Beobachter). Löschkernel, Journal und Ledger liegen in `contextra-store`. Die Layer-Registrierung beim Öffnen ist noch offen (ENG-F-08).
+- **Transaktions-Isolation:** Mehrindex-Commit (LSM, Text, Graph, Vektor) mit Intent-Logging und Kompensation. Das Protokoll hat bekannte Lücken bei Crash-Recovery, Kompensation nach durablem Commit und Abbruchsicherheit (ENG-F-01…F-05). Das Soll-Protokoll steht in der Spezifikation ENG-SPEC v1.0, §6 und §7.
 - **Deterministische Worker:** Hintergrund-Worker stellen synchrone `step()`-Primitiven bereit und nutzen injizierte Clocks.
 - **Adapter-Brücken:** Unter `src/adapters/` liegen Brücken zu Port-Traits (`Bm25Scorer`, `OllamaBridge`, `privacy`).
 

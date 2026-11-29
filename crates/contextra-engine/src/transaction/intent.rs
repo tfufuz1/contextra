@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** Transaktions-Intents für zweiphasige Indizierung und Schreibsperren.
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, ACID/SSI-Transaktionsgarantien.
 
 use bytes::Bytes;

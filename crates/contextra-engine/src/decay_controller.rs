@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** Decay-Controller zur zeitlichen Abwertung und Bereinigung von Wissenselementen.
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, kein ungeschützter globaler Zustand.
 
 // FILE-CONTEXT

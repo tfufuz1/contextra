@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** Zentrale Transaktionsabstraktion mit ReadSet/WriteSet-Verwaltung.
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, ACID/SSI-Transaktionsgarantien.
 
 use super::intent::StagedKeyOp;

@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** Zeitbasierte Gültigkeits- und Time-Travel-Filter für historische Dokumentzustände.
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, kein ungeschützter globaler Zustand.
 
 // FILE-CONTEXT

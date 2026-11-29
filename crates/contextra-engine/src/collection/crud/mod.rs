@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** CRUD-Subsystem für Dokumente, Metadaten und Schlüsselwerte.
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, strikte Mandanten- und Indexisolation.
 
 // FILE-CONTEXT

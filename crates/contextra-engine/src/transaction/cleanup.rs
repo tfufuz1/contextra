@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** Bereinigung von Transaktionsmetadaten und Versionseinträgen.
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, ACID/SSI-Transaktionsgarantien.
 
 use super::intent::CommitIntent;
@@ -57,7 +57,9 @@ pub async fn recover_pending_intents<S: StorageEngine>(
     let col_idx_prefix = b"__col_idx:\x00";
     if let Ok(col_entries) = storage.scan_prefix(col_idx_prefix).await {
         for (k, _) in col_entries {
-            let name_bytes = &k[col_idx_prefix.len()..];
+            let Some(name_bytes) = k.strip_prefix(col_idx_prefix.as_slice()) else {
+                continue;
+            };
             if let Ok(name) = String::from_utf8(name_bytes.to_vec()) {
                 let mut ns_prefix = format!("__col:{}:", name).into_bytes();
                 ns_prefix.push(3);
@@ -85,8 +87,8 @@ pub async fn recover_pending_intents<S: StorageEngine>(
                     k.extend_from_slice(&doc_id.inner().to_le_bytes());
                     k
                 } else if intent_key.starts_with(b"__col:") {
-                    if let Some(pos) = intent_key.windows(1).position(|w| w == &[3]) {
-                        let mut k = intent_key[..pos].to_vec();
+                    if let Some(pos) = intent_key.iter().position(|b| *b == 3) {
+                        let mut k = intent_key.get(..pos).unwrap_or_default().to_vec();
                         k.push(1);
                         k.extend_from_slice(&doc_id.inner().to_le_bytes());
                         k

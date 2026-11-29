@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** Strukturierte HybridQuery-Definition und Validierung.
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, strikte Mandanten- und Indexisolation.
 
 // FILE-CONTEXT
@@ -468,7 +468,9 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                     raw_tuples.truncate(candidate_k);
                     let doc_tuples = raw_tuples
                         .into_iter()
-                        .map(|(eid, score)| (contextra_types::DocId::new(eid.inner().into()), score))
+                        .map(|(eid, score)| {
+                            (contextra_types::DocId::new(eid.inner().into()), score)
+                        })
                         .collect();
                     let hydrated = self.hydrate_from_tuples_at(doc_tuples, seq).await?;
                     Ok(filter_pre_rrf(hydrated))
@@ -562,7 +564,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         fused_results.truncate(supersedes_pool_size);
 
         if !query.include_superseded {
-            let mut superseded_targets = std::collections::HashSet::new();
+            let mut superseded_targets = std::collections::BTreeSet::new();
             for res in &fused_results {
                 if let Ok(doc_id) = DocId::from_key(&res.id) {
                     let links = self.get_links(doc_id).await?;

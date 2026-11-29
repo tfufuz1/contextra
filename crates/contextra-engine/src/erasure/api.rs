@@ -18,9 +18,13 @@ use std::time::Duration;
 pub(crate) fn map_erasure_error(e: ErasureError) -> ContextraError {
     match e {
         ErasureError::InvalidTarget(msg) => ContextraError::invalid_input(msg),
-        ErasureError::TenantViolation => ContextraError::invalid_input("erase scope violates tenant isolation"),
+        ErasureError::TenantViolation => {
+            ContextraError::invalid_input("erase scope violates tenant isolation")
+        }
         ErasureError::ScopeAmbiguous | ErasureError::IdempotencyConflict => {
-            ContextraError::Conflict("erase scope is ambiguous or conflicts with an earlier request".into())
+            ContextraError::Conflict(
+                "erase scope is ambiguous or conflicts with an earlier request".into(),
+            )
         }
         ErasureError::NotFound => ContextraError::NotFound("erasure job".into()),
         other => ContextraError::Storage(other.to_string()),
@@ -36,7 +40,9 @@ impl ErasureRuntimeInner {
                 .kernel
                 .status(id)
                 .ok_or_else(|| ContextraError::NotFound("erasure job".into()))?;
-            if st.reached.purged || matches!(st.state, ErasureState::Sealed | ErasureState::Completed) {
+            if st.reached.purged
+                || matches!(st.state, ErasureState::Sealed | ErasureState::Completed)
+            {
                 return Ok(st);
             }
             if matches!(st.state, ErasureState::Quarantined { .. }) {
@@ -89,7 +95,11 @@ impl Contextra {
     ) -> Result<ResolvedScope, ContextraError> {
         target.validate().map_err(map_erasure_error)?;
         match target {
-            EraseTarget::Document { tenant, collection, key } => {
+            EraseTarget::Document {
+                tenant,
+                collection,
+                key,
+            } => {
                 let col = {
                     let map = self.tenant_collections.read().await;
                     map.get(&(*tenant, collection.clone())).cloned()
@@ -140,7 +150,12 @@ impl Contextra {
             sla_secs: rt.cfg.sla.as_secs(),
             ..ErasurePolicy::default()
         });
-        let req = EraseRequest { id, target, reason: opts.reason, policy };
+        let req = EraseRequest {
+            id,
+            target,
+            reason: opts.reason,
+            policy,
+        };
 
         if opts.await_level == AwaitLevel::Purged {
             // The caller waits: skip the coalescing window for this job.
@@ -156,7 +171,9 @@ impl Contextra {
             );
         }
 
-        rt.accept_and_gate(&req, &plan).await.map_err(map_erasure_error)?;
+        rt.accept_and_gate(&req, &plan)
+            .await
+            .map_err(map_erasure_error)?;
         rt.notify.notify_one();
 
         let (reached, state) = if opts.await_level == AwaitLevel::Purged {
@@ -165,7 +182,10 @@ impl Contextra {
         } else {
             let st = rt.kernel.status(id);
             (
-                Guarantee { gated: true, ..Guarantee::default() },
+                Guarantee {
+                    gated: true,
+                    ..Guarantee::default()
+                },
                 st.map(|s| s.state).unwrap_or(ErasureState::Gated),
             )
         };
@@ -182,7 +202,10 @@ impl Contextra {
     }
 
     /// Same planner as `erase`, no effect. Returns counts only, never keys.
-    pub async fn erase_dry_run(&self, target: EraseTarget) -> Result<ErasePlanSummary, ContextraError> {
+    pub async fn erase_dry_run(
+        &self,
+        target: EraseTarget,
+    ) -> Result<ErasePlanSummary, ContextraError> {
         let plan = self
             .resolve_erase_plan(ErasureId::new([0u8; 16]), &target)
             .await?;
@@ -223,7 +246,11 @@ impl Contextra {
         layer: Arc<dyn contextra_ports::ErasureLayer>,
     ) {
         let key = LayerRegistry::collection_key(tenant, collection);
-        self.erasure.inner().registry.write().register(order, key, layer);
+        self.erasure
+            .inner()
+            .registry
+            .write()
+            .register(order, key, layer);
     }
 
     /// Registers an observer that is notified (detached, never blocking) on `Gated`/`Completed`.

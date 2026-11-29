@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** Rollback-Logik für abgebrochene oder fehlerhafte Transaktionen.
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, ACID/SSI-Transaktionsgarantien.
 
 use super::db_transaction::DbTransaction;
