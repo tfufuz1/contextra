@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** Wartungsoperationen für einzelne Collections (Kompaktierung, Index-Optimierung).
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, strikte Mandanten- und Indexisolation.
 
 // FILE-CONTEXT
@@ -169,7 +169,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     async fn repair_internal(&self) -> Result<()> {
         let _guard = self.consolidation_guard.clone().lock_owned().await;
         let docs = self.storage.scan_prefix(&self.prefix).await?;
-        let indexed_ids: std::collections::HashSet<DocId> =
+        let indexed_ids: std::collections::BTreeSet<DocId> =
             self.index.all_doc_ids().await?.into_iter().collect();
 
         tracing::info!("Starting integrity repair for collection '{}'", self.name);
@@ -206,7 +206,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     /// Scans and resolves pending 2-phase commit transaction intents during crash recovery.
     async fn recover_pending_transaction_intents(
         &self,
-        indexed_ids: &std::collections::HashSet<DocId>,
+        indexed_ids: &std::collections::BTreeSet<DocId>,
     ) -> Result<usize> {
         let intent_prefix = self.namespaced_key(&[], 3);
         let intents = self.storage.scan_prefix(&intent_prefix).await?;
@@ -809,6 +809,8 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     }
 
     /// Retrieves community assignments for a batch of entity IDs in a single operation.
+    // allow: Rückgabetyp ist durch den Graph-Port (`get_communities_batch`) vorgegeben.
+    #[allow(clippy::disallowed_types)]
     #[tracing::instrument(level = "trace", skip(self, entity_ids))]
     pub async fn get_communities_batch(
         &self,
@@ -827,7 +829,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         // 2. Fallback: single batch scan over collection's community prefix in storage
         let prefix = self.namespaced_key(b"__graph:community:", 4);
         let entries = self.storage.scan_prefix(&prefix).await?;
-        let target_set: std::collections::HashSet<&EntityId> = entity_ids.iter().collect();
+        let target_set: std::collections::BTreeSet<&EntityId> = entity_ids.iter().collect();
         let mut map = std::collections::HashMap::new();
 
         for (k, v) in entries {
@@ -875,7 +877,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         let from_pat = format!("{key}:");
         let to_pat = format!(":{key}");
         for (k, _) in self.storage.scan_prefix(&rel_prefix).await? {
-            let body = &k[rel_prefix.len().min(k.len())..];
+            let body = k.strip_prefix(rel_prefix.as_slice()).unwrap_or(&[]);
             if body.starts_with(from_pat.as_bytes()) || body.ends_with(to_pat.as_bytes()) {
                 out.push(k);
             }
@@ -922,8 +924,8 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
 
         if rebonding_triggered {
             let user_prefix = self.namespaced_key(b"", 0);
-            let mut embeddings = std::collections::HashMap::new();
-            let mut id_map = std::collections::HashMap::new();
+            let mut embeddings = std::collections::BTreeMap::new();
+            let mut id_map = std::collections::BTreeMap::new();
             let mut cursor: Option<Vec<u8>> = None;
             const BATCH_SIZE: usize = 1000;
 

@@ -14,7 +14,7 @@
 | Testbefehl | `cargo test -p contextra-engine --locked` |
 
 ## Zweck und Module
-`orchestration`, `transaction`, `collection`, `backends` und `adapters`, `background_workers` (Decay, Expiry, Orphan), `decay_controller` (adaptiv), `chunker`, `extraction`, `fusion`, `filter`, `temporal_filter`, `erasure` (Treiber), `export`, `import`, `metrics_names`, Compute-Pool.
+`orchestration`, `transaction`, `collection`, `backends` und `adapters`, `background_workers` (Decay, Expiry, Orphan), `decay_controller` (adaptiv), `chunker`, `extraction`, `fusion`, `filter`, `temporal_filter`, `erasure` (Treiber), `export`, `import`, `metrics_names`.
 
 ## Harte Regeln
 - **Fail-closed bei jedem Fehler.** Kein stiller Teilerfolg bei Mehrindex-Schreibvorgängen. Entweder alle Indizes committen oder sauber fehlschlagen und kompensieren.
@@ -29,7 +29,9 @@
 - Integrationstests über `contextra` und `contextra-db`
 
 ## Optimierungsfokus
-Kosten je Schreibpfad über alle Indizes; Batchbildung für Hintergrund-Maintenance; Compute-Pool-Auslastung unter Last.
+Kosten je Schreibpfad über alle Indizes; Batchbildung für Hintergrund-Maintenance.
 
 ## Bekannte Befunde
-- **E-01 (offen):** Doc-Kommentar in `src/lib.rs` nennt „Ring 2“; laut Manifest und SPEC ist `engine` Ring 3.
+- **E-01 (behoben):** Alle Modulköpfe nennen jetzt „Ring 3“ (vorher 78 Dateien mit „Ring 2“; ENG-W-01).
+- **Compute-Pool (ENG-W-07, ENG-D-08):** Ein „Compute-Pool“ existiert im Code nicht und wurde aus dieser Datei gestrichen.
+- **Offen:** ENG-F-01…F-09 (Recovery, Commit-Protokoll, Abbruchsicherheit, Mandanten-Literale, untracked Tasks) sind in der Detailspezifikation beschrieben und noch nicht umgesetzt.

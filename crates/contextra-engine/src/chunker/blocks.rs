@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** Blockbasierte Segmentierung mit semantischer Grenzerkennung.
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, deterministische Textverarbeitung.
 
 // FILE-CONTEXT

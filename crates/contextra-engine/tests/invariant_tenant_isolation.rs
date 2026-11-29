@@ -1,3 +1,9 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
 //! # Integrationstest: invariant tenant isolation
 //!
 //! **Zweck:** Prüft spezifische Garantien, Transaktionskonsistenz und Fehlertoleranz der Engine.
@@ -76,9 +82,7 @@ async fn test_tenant_isolation_cross_tenant_document_and_collection_operations(
     );
 
     // 5. Error path: Dropping "default" collection MUST return typed ContextraError::InvalidInput
-    let drop_default_res = db
-        .drop_collection("default", tenant_x_id)
-        .await;
+    let drop_default_res = db.drop_collection("default", tenant_x_id).await;
 
     match drop_default_res {
         Err(ContextraError::InvalidInput(msg)) => {

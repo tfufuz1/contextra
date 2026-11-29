@@ -31,6 +31,9 @@ pub async fn erasure_worker_loop(rt: Arc<ErasureRuntimeInner>, cancel: Cancellat
 }
 
 /// Spawns the worker as a free-standing task (tests, embedders without a task tracker).
-pub fn start_erasure_worker(rt: Arc<ErasureRuntimeInner>, cancel: CancellationToken) -> JoinHandle<()> {
+pub fn start_erasure_worker(
+    rt: Arc<ErasureRuntimeInner>,
+    cancel: CancellationToken,
+) -> JoinHandle<()> {
     tokio::spawn(erasure_worker_loop(rt, cancel))
 }

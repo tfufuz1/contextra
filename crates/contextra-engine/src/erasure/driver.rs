@@ -4,11 +4,13 @@ use super::adapters::{KernelProgress, TokenCancel};
 use super::registry::LayerOrder;
 use super::ErasureRuntimeInner;
 use contextra_ports::erasure::{
-    DocScope, EraseRequest, GateReceipt, IoBudget, JobView, PressureHint, PrivilegedRead,
-    PurgeCx, ResolvedScope,
+    DocScope, EraseRequest, GateReceipt, IoBudget, JobView, PressureHint, PrivilegedRead, PurgeCx,
+    ResolvedScope,
 };
 use contextra_ports::observer::{ErasureEvent, ObservedPhase};
-use contextra_ports::scanner::{LayerScanner, LayerWitness, ScanTarget, ScanTechnique, WitnessLayer};
+use contextra_ports::scanner::{
+    LayerScanner, LayerWitness, ScanTarget, ScanTechnique, WitnessLayer,
+};
 use contextra_ports::ErasureLayer;
 use contextra_types::{
     ErasureError, ErasureId, ErasureState, LayerErrorKind, RequestContext, TargetKind, TenantId,
@@ -181,11 +183,7 @@ impl ErasureRuntimeInner {
         }
     }
 
-    async fn purge_phase(
-        &self,
-        job: &JobView,
-        scope: &ResolvedScope,
-    ) -> Result<(), ErasureError> {
+    async fn purge_phase(&self, job: &JobView, scope: &ResolvedScope) -> Result<(), ErasureError> {
         let id = job.id;
         let reader = self.kernel.privileged_reader(id)?;
         let cancel = TokenCancel(self.cancel.clone());
@@ -332,7 +330,10 @@ impl ErasureRuntimeInner {
             LayerErrorKind::Cancelled => DriveOutcome::Paused,
             LayerErrorKind::Poisoned => DriveOutcome::Poisoned,
             LayerErrorKind::Retryable => {
-                let _ = self.kernel.fail(id, layer.as_ref(), LayerErrorKind::Retryable).await;
+                let _ = self
+                    .kernel
+                    .fail(id, layer.as_ref(), LayerErrorKind::Retryable)
+                    .await;
                 DriveOutcome::Retry(self.backoff(job.attempt))
             }
             LayerErrorKind::Permanent | LayerErrorKind::ScopeViolation => {
@@ -500,7 +501,8 @@ impl ErasureRuntimeInner {
             match outcome {
                 DriveOutcome::Retry(d) => {
                     if let Some(e) = sched.get_mut(&job.id) {
-                        e.next_attempt = now2.saturating_add(d.as_nanos().min(u64::MAX as u128) as u64);
+                        e.next_attempt =
+                            now2.saturating_add(d.as_nanos().min(u64::MAX as u128) as u64);
                     }
                 }
                 DriveOutcome::Completed | DriveOutcome::Quarantined => {
@@ -532,7 +534,11 @@ impl ErasureRuntimeInner {
         let recheck = self.cfg.recheck_interval;
         match next {
             None => None,
-            Some(t) => Some(Duration::from_nanos(t.saturating_sub(now3)).min(recheck).max(Duration::from_millis(1))),
+            Some(t) => Some(
+                Duration::from_nanos(t.saturating_sub(now3))
+                    .min(recheck)
+                    .max(Duration::from_millis(1)),
+            ),
         }
     }
 }

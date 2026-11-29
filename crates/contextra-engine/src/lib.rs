@@ -1,8 +1,8 @@
 //! # Modul: lib.rs
 //!
-//! **Zweck:** Zentrale Facade und Orchestrierung der Contextra-Engine (Ring 2).
+//! **Zweck:** Zentrale Facade und Orchestrierung der Contextra-Engine (Ring 3).
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, kein ungeschützter globaler Zustand.
 
 // FILE-CONTEXT
@@ -11,6 +11,16 @@
 // NICHT-OFFENSICHTLICH: Lock-Hierarchie: collections (RwLock) -> kv_locks -> embedder (RwLock).
 
 #![forbid(unsafe_code)]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable,
+        clippy::indexing_slicing
+    )
+)]
 
 pub mod orchestration;
 
@@ -37,9 +47,9 @@ pub mod background_workers;
 pub mod chunker;
 pub mod collection;
 #[cfg(not(loom))]
-pub mod erasure;
-#[cfg(not(loom))]
 pub mod decay_controller;
+#[cfg(not(loom))]
+pub mod erasure;
 #[cfg(not(loom))]
 pub mod export;
 #[cfg(feature = "entity-extraction")]

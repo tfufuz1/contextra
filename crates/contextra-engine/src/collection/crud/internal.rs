@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** Interne Hilfsfunktionen für Dokumenttransformation und Validierung.
 //!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2).
+//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, strikte Mandanten- und Indexisolation.
 
 use crate::collection::Collection;
