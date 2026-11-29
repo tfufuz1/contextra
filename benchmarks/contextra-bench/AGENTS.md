@@ -1,12 +1,34 @@
-Der Harness umfasst scale_bench, rrf_scale_bench, competitive_bench, relate_bench und migration_benchmarks sowie Daten in `data/`. Die Baselines in `baseline_metrics.json` und `baseline_recall.json` sind Referenzen für Regressionen.
+# AGENTS.md — `contextra-bench`
 
-Harte Regeln:
+> Crate-spezifische Anweisungen. Ergänzen `/AGENTS.md` und `/CLAUDE.md`. Bei Widerspruch gilt die Rangfolge aus `docs/SPEC.md` §2: Norm → `capabilities.toml` → Code am HEAD → Detaildokumente.
+
+| Merkmal | Wert |
+| --- | --- |
+| Pfad | `benchmarks/contextra-bench` |
+| Ring / Klasse | Tooling / T |
+| Reife (Manifest) | stable |
+| Unsafe | nein (Workspace-Lint `unsafe_code = deny`) |
+| Interne Abhängigkeiten (Obergrenze, Manifest) | `contextra-db`, `contextra-ports`, `contextra-store`, `contextra-sys`, `contextra-text`, `contextra-types`, `contextra-vector` |
+| Features (`Cargo.toml`) | `default`, `external-benchmarks` |
+| Detailspezifikation | `benchmarks/README.md`; Befundlage: `docs/BENCHMARK_EVIDENCE_ANALYSE_2026-11-28.md` |
+| Testbefehl | `cargo test -p contextra-bench --locked` |
+
+## Zweck und Module
+Eingebunden sind die Targets aus `benchmarks/contextra-bench/Cargo.toml` (u. a. `contextra-bench`, `compare-baseline`, `scale-100k`, Bench `competitive_kv`) sowie Daten in `benchmarks/data/`. Die Quelldateien `benchmarks/scale_bench.rs`, `rrf_scale_bench.rs`, `competitive_bench.rs`, `relate_bench.rs` und `migration_benchmarks.rs` liegen außerhalb des Crates und sind in kein `Cargo.toml` eingebunden. Die Baselines `baseline_metrics.json` und `baseline_recall.json` sind Referenzen für Regressionen.
+
+## Harte Regeln
 - Eine Messung ist nur gültig, wenn sie reproduzierbar ist: fester Seed, dokumentierte Hardware, Warm-up und mehrere Läufe mit Streuung.
 - Baselines werden nur aktualisiert, wenn eine Verbesserung oder bewusste Änderung dokumentiert ist. Stille Baseline-Anpassungen sind verboten.
-- Recall-Messungen gehören zur Messung. Eine Latenzverbesserung auf Kosten des Recalls ist eine Regression.
-- Historische Ergebnisse (`results_old`) werden nicht überschrieben, sondern ergänzt.
+- Recall gehört zur Messung. Eine Latenzverbesserung auf Kosten des Recalls ist eine Regression.
+- Historische Ergebnisse in `benchmarks/results_old/` werden nicht überschrieben, sondern ergänzt.
 - Keine Benchmarks mit echten personenbezogenen Daten. Testdaten sind synthetisch oder öffentlich.
 
-Verifikation: `cargo bench -p contextra-bench`, Vergleich mit den Baselines, Auswertung der Streuung.
+## Verifikation
+- `cargo bench -p contextra-bench --locked`
+- Vergleich mit den Baselines; Auswertung der Streuung.
 
-Optimierungsfokus: Präzisere Messmethodik, weniger Rauschen durch isolierte Läufe, klare Trennung von Warm-up und Messung, sinnvolle Skalierungskurven statt Einzelpunkten.
+## Optimierungsfokus
+Präzisere Messmethodik; weniger Rauschen durch isolierte Läufe; klare Trennung von Warm-up und Messung; Skalierungskurven statt Einzelpunkten.
+
+## Bekannte Befunde
+- Die Root-Quelldateien `benchmarks/*.rs` sind nicht eingebunden (siehe oben). Entweder als Targets aufnehmen oder entfernen. Entscheidung im PR begründen.
