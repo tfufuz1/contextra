@@ -64,6 +64,8 @@ tempfile = "3"
 proptest = "1.4"
 bincode = { workspace = true }
 loom = "0.7"
+contextra-simd = { workspace = true }
+serde_json = { workspace = true }
 
 [[bench]]
 name = "distance_bench"
@@ -96,6 +98,14 @@ required-features = ["partial-index-rebuild"]
 
 [[bench]]
 name = "distance_nan_impact_bench"
+harness = false
+
+[[bench]]
+name = "acorn_vs_post_filter"
+harness = false
+
+[[bench]]
+name = "overfetch_selectivity"
 harness = false
 
 [[bench]]

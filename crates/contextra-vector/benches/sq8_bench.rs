@@ -1,5 +1,5 @@
-use contextra_types::DistanceMetric;
 use contextra_vector::quantize::ScalarQuantizer;
+use contextra_vector::types::DistanceMetric;
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
 use rand::Rng;
 

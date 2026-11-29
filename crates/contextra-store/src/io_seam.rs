@@ -125,8 +125,22 @@ impl Vfs for RealFs {
                 }
             })?
             .permissions();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = perms.mode() & !0o222;
+            perms.set_mode(mode);
+        }
+        #[cfg(not(unix))]
         perms.set_readonly(true);
-        std::fs::set_permissions(path, perms).map_err(ContextraError::Io)
+        std::fs::set_permissions(path, perms).map_err(ContextraError::Io)?;
+        let metadata = std::fs::metadata(path).map_err(ContextraError::Io)?;
+        if !metadata.permissions().readonly() {
+            return Err(ContextraError::Storage(
+                "WAL segment could not be made read-only".into(),
+            ));
+        }
+        Ok(())
     }
 
     fn list_dir(&self, path: &Path) -> Result<Vec<String>> {
@@ -351,6 +365,39 @@ impl StoreIo {
 
     /// Marks `path` read-only through the configured VFS.
     pub async fn set_readonly(&self, path: &Path) -> Result<()> {
+        if self.real_fs {
+            let p = path.to_path_buf();
+            return tokio::task::spawn_blocking(move || -> Result<()> {
+                let mut perms = std::fs::metadata(&p).map_err(ContextraError::Io)?.permissions();
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    perms.set_mode(perms.mode() & !0o222);
+                }
+                #[cfg(not(unix))]
+                perms.set_readonly(true);
+                std::fs::set_permissions(&p, perms).map_err(ContextraError::Io)?;
+                let metadata = std::fs::metadata(&p).map_err(ContextraError::Io)?;
+                if !metadata.permissions().readonly() {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        if metadata.permissions().mode() & 0o222 != 0 {
+                            return Err(ContextraError::Storage(
+                                "WAL segment could not be made read-only".into(),
+                            ));
+                        }
+                    }
+                    #[cfg(not(unix))]
+                    return Err(ContextraError::Storage(
+                        "WAL segment could not be made read-only".into(),
+                    ));
+                }
+                Ok(())
+            })
+            .await
+            .map_err(|error| ContextraError::Storage(format!("Join error: {error}")))?;
+        }
         let vfs = Arc::clone(&self.vfs);
         let p = path.to_path_buf();
         tokio::task::spawn_blocking(move || vfs.set_readonly(&p))

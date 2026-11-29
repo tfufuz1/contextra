@@ -509,9 +509,10 @@ impl Wal {
                                 ));
                             }
 
+                            let previous_size = size.load(std::sync::atomic::Ordering::SeqCst);
                             size.store(offset, std::sync::atomic::Ordering::SeqCst);
-
                             if let Err(e) = file.set_len(offset).await {
+                                size.store(previous_size, std::sync::atomic::Ordering::SeqCst);
                                 let _ = poison_state.compare_exchange(
                                     0,
                                     PoisonCause::TruncateFailed.to_u8(),

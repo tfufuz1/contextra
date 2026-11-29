@@ -9,7 +9,15 @@ use crate::error::Result;
 /// Magic number for HNSW files (0x484E5357 = "HNSW").
 pub const HNSW_MAGIC: u32 = 0x484E5357;
 /// Current file format version.
-pub const HNSW_VERSION: u16 = 2;
+pub const HNSW_VERSION: u16 = 3;
+pub const HNSW_VERSION_V1: u16 = 1;
+pub const HNSW_VERSION_V2: u16 = 2;
+pub const HNSW_VERSION_V3: u16 = 3;
+
+/// Commit marker appended to v3 snapshots.
+pub const HNSW_V3_COMMIT_MAGIC: u64 = 0x56336D48534E5357;
+/// Trailersize: commit_magic (8) + file_len (8) + blake3_full (32).
+pub const HNSW_V3_TRAILER_SIZE: usize = 48;
 
 /// The header of an HNSW persistent file.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -122,7 +130,7 @@ impl HnswHeader {
     ) -> Self {
         Self {
             magic: HNSW_MAGIC,
-            version: HNSW_VERSION,
+            version: HNSW_VERSION_V2,
             dimension,
             m,
             metric,
@@ -139,6 +147,45 @@ impl HnswHeader {
             sq8_bias_mean,
             sq8_bias_variance,
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_v3_with_bias(
+        dimension: u32,
+        m: u32,
+        metric: u8,
+        quantized: u8,
+        q_min: f32,
+        q_max: f32,
+        node_count: u64,
+        entry_point: i64,
+        nodes_offset: u64,
+        connections_offset: u64,
+        last_tx_id: u64,
+        quant_calibration_offset: u64,
+        quant_calibration_len: u32,
+        sq8_bias_mean: f32,
+        sq8_bias_variance: f32,
+    ) -> Self {
+        let mut header = Self::new_v2_with_bias(
+            dimension,
+            m,
+            metric,
+            quantized,
+            q_min,
+            q_max,
+            node_count,
+            entry_point,
+            nodes_offset,
+            connections_offset,
+            last_tx_id,
+            quant_calibration_offset,
+            quant_calibration_len,
+            sq8_bias_mean,
+            sq8_bias_variance,
+        );
+        header.version = HNSW_VERSION_V3;
+        header
     }
 
     pub fn magic(&self) -> u32 {
@@ -231,7 +278,11 @@ impl HnswHeader {
 
     pub fn try_from_bytes(bytes: &[u8]) -> Result<Self> {
         if bytes.len() < 64 {
-            return Err(VectorError::Io("Header too small".into()));
+            return Err(VectorError::Corrupt {
+                section: crate::error::Section::Header,
+                offset: bytes.len() as u64,
+                kind: crate::error::CorruptKind::Truncated,
+            });
         }
 
         let magic = u32::from_le_bytes(
@@ -242,9 +293,7 @@ impl HnswHeader {
                 .map_err(|_| VectorError::Io("Invalid magic bytes".into()))?,
         );
         if magic != HNSW_MAGIC {
-            return Err(VectorError::Io(
-                "Not a valid HNSW file: bad magic".into(),
-            ));
+            return Err(VectorError::Format(crate::error::FormatError::BadMagic));
         }
 
         let version = u16::from_le_bytes(
@@ -254,11 +303,8 @@ impl HnswHeader {
                 .try_into()
                 .map_err(|_| VectorError::Io("Invalid version bytes".into()))?,
         );
-        if version != 1 && version != 2 {
-            return Err(VectorError::Io(format!(
-                "Unsupported HNSW version: {}, expected 1 or 2",
-                version
-            )));
+        if !matches!(version, HNSW_VERSION_V1 | HNSW_VERSION_V2 | HNSW_VERSION_V3) {
+            return Err(VectorError::Format(crate::error::FormatError::UnsupportedVersion));
         }
 
         let dimension = u32::from_le_bytes(
@@ -341,7 +387,7 @@ impl HnswHeader {
                 .map_err(|_| VectorError::Io("Invalid last_tx_id bytes".into()))?,
         );
 
-        let (quant_calibration_offset, quant_calibration_len) = if version == 2 {
+        let (quant_calibration_offset, quant_calibration_len) = if version >= HNSW_VERSION_V2 {
             if bytes.len() < 76 {
                 return Err(VectorError::Io("Header too small for v2".into()));
             }
@@ -435,4 +481,71 @@ impl HnswHeader {
         buf[80..84].copy_from_slice(&self.sq8_bias_variance.to_le_bytes());
         buf
     }
+}
+
+/// Appends the v3 commit trailer and returns the complete snapshot.
+pub(crate) fn append_v3_trailer(mut bytes: Vec<u8>) -> Vec<u8> {
+    let file_len = bytes.len() as u64;
+    let hash = blake3::hash(&bytes);
+    bytes.extend_from_slice(&HNSW_V3_COMMIT_MAGIC.to_le_bytes());
+    bytes.extend_from_slice(&file_len.to_le_bytes());
+    bytes.extend_from_slice(hash.as_bytes());
+    bytes
+}
+
+/// Verifies the v3 commit trailer and full-file Blake3 checksum.
+pub(crate) fn verify_v3_trailer(bytes: &[u8]) -> Result<()> {
+    if bytes.len() < HNSW_V3_TRAILER_SIZE {
+        return Err(VectorError::Corrupt {
+            section: crate::error::Section::Trailer,
+            offset: 0,
+            kind: crate::error::CorruptKind::Truncated,
+        });
+    }
+
+    let trailer_offset = bytes.len() - HNSW_V3_TRAILER_SIZE;
+    let trailer = &bytes[trailer_offset..];
+    let magic = u64::from_le_bytes(
+        trailer[0..8]
+            .try_into()
+            .map_err(|_| VectorError::Corrupt {
+                section: crate::error::Section::Trailer,
+                offset: trailer_offset as u64,
+                kind: crate::error::CorruptKind::OutOfBounds,
+            })?,
+    );
+    if magic != HNSW_V3_COMMIT_MAGIC {
+        return Err(VectorError::Corrupt {
+            section: crate::error::Section::Trailer,
+            offset: trailer_offset as u64,
+            kind: crate::error::CorruptKind::Checksum,
+        });
+    }
+
+    let recorded_len = u64::from_le_bytes(
+        trailer[8..16]
+            .try_into()
+            .map_err(|_| VectorError::Corrupt {
+                section: crate::error::Section::Trailer,
+                offset: (trailer_offset + 8) as u64,
+                kind: crate::error::CorruptKind::OutOfBounds,
+            })?,
+    );
+    if recorded_len as usize != trailer_offset {
+        return Err(VectorError::Corrupt {
+            section: crate::error::Section::Trailer,
+            offset: (trailer_offset + 8) as u64,
+            kind: crate::error::CorruptKind::OutOfBounds,
+        });
+    }
+
+    let expected = blake3::hash(&bytes[..trailer_offset]);
+    if &trailer[16..48] != expected.as_bytes() {
+        return Err(VectorError::Corrupt {
+            section: crate::error::Section::Trailer,
+            offset: (trailer_offset + 16) as u64,
+            kind: crate::error::CorruptKind::Checksum,
+        });
+    }
+    Ok(())
 }

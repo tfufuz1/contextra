@@ -7,10 +7,73 @@
 use crate::types::DocId;
 use thiserror::Error;
 
+/// Persistenzabschnitt, in dem eine Korruption festgestellt wurde.
+#[derive(Debug, Error, PartialEq, Clone)]
+pub enum FormatError {
+    #[error("unsupported format version")]
+    UnsupportedVersion,
+    #[error("unsupported required flags")]
+    UnsupportedFlags,
+    #[error("doc id width mismatch")]
+    DocIdWidth,
+    #[error("bad magic")]
+    BadMagic,
+}
+
+/// Art einer nachgewiesenen Persistenzkorruption.
+#[derive(Debug, Error, PartialEq, Clone)]
+pub enum CorruptKind {
+    #[error("truncated")]
+    Truncated,
+    #[error("checksum mismatch")]
+    Checksum,
+    #[error("offset or length out of bounds")]
+    OutOfBounds,
+    #[error("bad neighbor")]
+    BadNeighbor,
+}
+
+/// Persistenzabschnitt einer korrupten Datei.
+#[derive(Debug, Error, PartialEq, Clone)]
+pub enum Section {
+    #[error("header")]
+    Header,
+    #[error("nodes")]
+    Nodes,
+    #[error("vectors")]
+    Vectors,
+    #[error("connections")]
+    Connections,
+    #[error("calibration")]
+    Calibration,
+    #[error("trailer")]
+    Trailer,
+}
+
 /// Fehlerzustände von `contextra-vector`.
 #[derive(Debug, Error, PartialEq, Clone)]
 #[non_exhaustive]
 pub enum VectorError {
+    /// Explizite Format- oder Versionsabweichung.
+    #[error("format: {0}")]
+    Format(FormatError),
+
+    /// Geprüfte Datei ist korrupt.
+    #[error("corrupt: {section} @{offset}: {kind}")]
+    Corrupt {
+        section: Section,
+        offset: u64,
+        kind: CorruptKind,
+    },
+
+    /// Ein synchrones Schreibziel wurde poisoned und muss neu geladen werden.
+    #[error("durability poisoned")]
+    DurabilityPoisoned,
+
+    /// Die In-Memory-Indexstruktur benötigt Repair.
+    #[error("index needs repair")]
+    Poisoned,
+
     /// Ungültige Eingabe oder Konfiguration.
     #[error("invalid input: {0}")]
     InvalidInput(String),
@@ -70,6 +133,25 @@ pub enum VectorError {
 
 /// Standard-Ergebnistyp von `contextra-vector`.
 pub type Result<T> = std::result::Result<T, VectorError>;
+
+/// Eigenständiger Kurzname des Vector-Fehlertyps.
+pub type VecError = VectorError;
+
+impl VectorError {
+    /// Ob der Fehler einen Neuaufbau oder einen Fallback erlaubt.
+    #[must_use]
+    pub fn is_recoverable_by_rebuild(&self) -> bool {
+        matches!(
+            self,
+            Self::Format(_)
+                | Self::Corrupt { .. }
+                | Self::Index(_)
+                | Self::Poisoned
+                | Self::ConnectivityDegraded { .. }
+                | Self::GraphRepairFailed(_)
+        )
+    }
+}
 
 impl From<std::io::Error> for VectorError {
     fn from(err: std::io::Error) -> Self {

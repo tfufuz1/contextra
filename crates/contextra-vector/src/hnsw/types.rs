@@ -98,6 +98,36 @@ pub struct GenericHnswIndex<K: DistanceKernel = ScalarKernel> {
 /// The default HNSW vector index using the scalar reference distance kernel.
 pub type HnswIndex = GenericHnswIndex<ScalarKernel>;
 
+/// Marks a multi-step graph mutation as requiring repair if dropped before `finish`.
+pub struct MutationGuard<'a> {
+    needs_repair: &'a AtomicBool,
+    finished: bool,
+}
+
+impl<'a> MutationGuard<'a> {
+    /// Starts a mutation guard.
+    #[must_use]
+    pub fn new(needs_repair: &'a AtomicBool) -> Self {
+        Self {
+            needs_repair,
+            finished: false,
+        }
+    }
+
+    /// Successfully finishes the mutation.
+    pub fn finish(mut self) {
+        self.finished = true;
+    }
+}
+
+impl Drop for MutationGuard<'_> {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.needs_repair.store(true, Ordering::Release);
+        }
+    }
+}
+
 #[repr(align(64))]
 pub struct HnswHotCore {
     pub nodes: RwLock<Vec<HnswNode>>,
@@ -116,6 +146,8 @@ pub struct HnswHotCore {
     pub rebuilding: AtomicBool,
     pub rebuild_condvar: parking_lot::Condvar,
     pub rebuild_mutex: Mutex<()>,
+    /// Wird bei einer abgebrochenen mehrstufigen Graphmutation gesetzt.
+    pub needs_repair: AtomicBool,
     pub arena: HnswArena,
 }
 
@@ -242,6 +274,14 @@ pub enum RebuildStatus {
     Pending,
 }
 
+/// Result of a persistent document erasure operation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ErasureReceipt {
+    pub generation: u64,
+    pub ram_zeroized: bool,
+    pub on_disk_rewritten: bool,
+}
+
 impl HnswIndex {
     /// Creates a new HNSW index with explicit random number generator and clock injection for full determinism (B11).
     pub fn try_new_with_rng_and_clock(
@@ -272,6 +312,7 @@ impl HnswIndex {
                     rebuilding: AtomicBool::new(false),
                     rebuild_condvar: parking_lot::Condvar::new(),
                     rebuild_mutex: Mutex::new(()),
+                    needs_repair: AtomicBool::new(false),
                     arena: HnswArena::new(),
                 },
                 cold: HnswColdCore {
@@ -367,6 +408,7 @@ impl HnswIndex {
                     rebuilding: AtomicBool::new(false),
                     rebuild_condvar: parking_lot::Condvar::new(),
                     rebuild_mutex: Mutex::new(()),
+                    needs_repair: AtomicBool::new(false),
                     arena: HnswArena::new(),
                 },
                 cold: HnswColdCore {
@@ -495,6 +537,43 @@ impl HnswIndex {
 
     pub fn rebuild_sync(&self) -> Result<()> {
         self.inner.rebuild_sync()
+    }
+
+    /// `true`, wenn eine vorherige mehrstufige Mutation abgebrochen wurde.
+    pub fn needs_repair(&self) -> bool {
+        self.inner.hot.needs_repair.load(Ordering::Acquire)
+    }
+
+    /// Marks the index as needing repair.
+    pub fn mark_needs_repair(&self) {
+        self.inner.hot.needs_repair.store(true, Ordering::Release);
+    }
+
+    /// Marks a document erased in RAM.
+    pub fn erase(&self, doc_id: DocId) -> Result<bool> {
+        self.remove(doc_id)
+    }
+
+    /// Erases a document and rewrites the persistent snapshot without erased entries.
+    pub fn erase_and_persist(
+        &self,
+        doc_id: DocId,
+        path: impl AsRef<std::path::Path>,
+    ) -> Result<ErasureReceipt> {
+        let ram_zeroized = self.remove(doc_id)?;
+        self.save(path.as_ref())?;
+        Ok(ErasureReceipt {
+            generation: self.inner.hot.last_tx_id.load(Ordering::Acquire),
+            ram_zeroized,
+            on_disk_rewritten: true,
+        })
+    }
+
+    /// Rebuilds and clears the structural repair marker on success.
+    pub fn repair(&self) -> Result<()> {
+        self.inner.rebuild_sync()?;
+        self.inner.hot.needs_repair.store(false, Ordering::Release);
+        Ok(())
     }
 
     pub fn rebuild_region(&self, region_node_ids: Vec<u64>) -> Result<()> {
@@ -706,7 +785,7 @@ impl HnswIndex {
             let mut mins = Vec::new();
             let mut maxes = Vec::new();
 
-            if header.version() == 2
+            if header.version() >= crate::persistence::HNSW_VERSION_V2
                 && header.quant_calibration_offset() > 0
                 && header.quant_calibration_len() as usize >= dim * 4 * 2
             {
@@ -782,13 +861,52 @@ impl HnswIndex {
         use std::io::{Seek, Write};
 
         let nodes = inner.hot.nodes.read();
-        let entry_point = inner.hot.get_entry_point();
+        let deleted = inner.cold.deleted_nodes.read();
+        let erased = inner.cold.erased_docs.read();
+        let mmap_count = inner
+            .cold
+            .mmap_index
+            .read()
+            .as_ref()
+            .map(|m| m.header().node_count() as usize)
+            .unwrap_or(0);
+        let alive_ram_indices: Vec<usize> = nodes
+            .iter()
+            .enumerate()
+            .filter_map(|(ram_idx, node)| {
+                let global_idx = mmap_count + ram_idx;
+                if deleted.contains(global_idx as u64)
+                    || erased.iter().any(|doc| *doc == node.doc_id)
+                {
+                    None
+                } else {
+                    Some(ram_idx)
+                }
+            })
+            .collect();
+        let compact_index: std::collections::BTreeMap<usize, usize> = alive_ram_indices
+            .iter()
+            .enumerate()
+            .map(|(new_idx, old_ram_idx)| (mmap_count + *old_ram_idx, new_idx))
+            .collect();
+        let old_entry_point = inner.hot.get_entry_point();
+        let entry_point = old_entry_point.and_then(|old| {
+            if old < mmap_count {
+                if deleted.contains(old as u64) {
+                    None
+                } else {
+                    Some(old)
+                }
+            } else {
+                compact_index.get(&old).copied()
+            }
+        });
         let q_guard = inner.cold.quantizer.read();
 
         let file = std::io::Cursor::new(Vec::new());
         let mut writer = std::io::BufWriter::new(file);
 
-        let node_count = nodes.len();
+        let node_count = alive_ram_indices.len();
         let nodes_offset = crate::persistence::HnswHeader::SIZE as u64;
         let vectors_offset =
             nodes_offset + (node_count * crate::persistence::NodeRecord::SIZE) as u64;
@@ -804,7 +922,7 @@ impl HnswIndex {
 
         let bias = *inner.cold.sq8_bias.read();
 
-        let mut header = crate::persistence::HnswHeader::new_v2_with_bias(
+        let mut header = crate::persistence::HnswHeader::new_v3_with_bias(
             inner.cold.config.dimension as u32,
             inner.cold.config.m as u32,
             inner.cold.config.distance_metric as u8,
@@ -842,7 +960,8 @@ impl HnswIndex {
         }
 
         let mut current_pos = vectors_offset;
-        for (i, node) in nodes.iter().enumerate() {
+        for (i, ram_idx) in alive_ram_indices.iter().copied().enumerate() {
+            let node = &nodes[ram_idx];
             node_records[i].doc_id = node.doc_id.inner();
             node_records[i].max_layer = node.max_layer as u8;
             node_records[i].vector_offset = current_pos;
@@ -876,7 +995,8 @@ impl HnswIndex {
         }
 
         let mut conn_pos = connections_offset;
-        for (i, node) in nodes.iter().enumerate() {
+        for (i, ram_idx) in alive_ram_indices.iter().copied().enumerate() {
+            let node = &nodes[ram_idx];
             node_records[i].connections_offset = conn_pos;
             let num_layers = (node.max_layer + 1) as u8;
             writer
@@ -887,12 +1007,24 @@ impl HnswIndex {
             for layer in 0..num_layers as usize {
                 let layer_conns = inner
                     .hot
-                    .get_ram_node_connections(i, layer, inner.cold.config.m);
-                let len = layer_conns.len() as u32;
+                    .get_ram_node_connections(ram_idx, layer, inner.cold.config.m);
+                let remapped: Vec<u32> = layer_conns
+                    .iter()
+                    .filter_map(|&conn| {
+                        if (conn as usize) < mmap_count {
+                            Some(conn)
+                        } else {
+                            compact_index
+                                .get(&(conn as usize))
+                                .map(|new_idx| (mmap_count + *new_idx) as u32)
+                        }
+                    })
+                    .collect();
+                let len = remapped.len() as u32;
                 writer
                     .write_all(&len.to_le_bytes())
                     .map_err(|e| VectorError::Io(e.to_string()))?;
-                for &conn in layer_conns.iter() {
+                for &conn in &remapped {
                     writer
                         .write_all(&conn.to_le_bytes())
                         .map_err(|e| VectorError::Io(e.to_string()))?;
@@ -919,7 +1051,7 @@ impl HnswIndex {
             }
         }
 
-        header = crate::persistence::HnswHeader::new_v2_with_bias(
+        header = crate::persistence::HnswHeader::new_v3_with_bias(
             inner.cold.config.dimension as u32,
             inner.cold.config.m as u32,
             inner.cold.config.distance_metric as u8,
@@ -954,7 +1086,8 @@ impl HnswIndex {
             file.write_all(&record.to_bytes())
                 .map_err(|e| VectorError::Io(e.to_string()))?;
         }
-        Ok(file.into_inner())
+        let bytes = file.into_inner();
+        Ok(crate::persistence::append_v3_trailer(bytes))
     }
 
     /// Schreibt einen serialisierten Snapshot atomar und durable (ohne `write_mutex`).

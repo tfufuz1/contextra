@@ -16,7 +16,7 @@
 
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
 use std::fs::{File, OpenOptions};
-use std::io::Write;
+use std::io::{Seek, SeekFrom, Write};
 
 use contextra_sys::{
     durable_flush_file, mem_lock, mem_unlock, mmap_readonly, write_all_durable, DurableFile,
@@ -24,6 +24,8 @@ use contextra_sys::{
 };
 
 fn bench_durability_primitives(c: &mut Criterion) {
+    contextra_testkit::bench_support::require_real_fsync()
+        .expect("durability benchmarks require a validated fsync medium");
     let mut group = c.benchmark_group("durability");
 
     let temp_dir = tempfile::tempdir().expect("tempdir");
@@ -37,7 +39,7 @@ fn bench_durability_primitives(c: &mut Criterion) {
         f.sync_all().expect("sync");
     }
 
-    let file = OpenOptions::new()
+    let mut file = OpenOptions::new()
         .read(true)
         .write(true)
         .open(&file_path)
@@ -45,12 +47,18 @@ fn bench_durability_primitives(c: &mut Criterion) {
 
     group.bench_function("durable_flush_file_no_meta", |b| {
         b.iter(|| {
+            file.seek(SeekFrom::Start(0)).expect("seek before flush");
+            file.write_all(&[0x5A; 4096])
+                .expect("dirty file before flush");
             durable_flush_file(black_box(&file), false).expect("durable flush");
         })
     });
 
     group.bench_function("durable_flush_file_with_meta", |b| {
         b.iter(|| {
+            file.seek(SeekFrom::Start(0)).expect("seek before flush");
+            file.write_all(&[0xA5; 4096])
+                .expect("dirty file before flush");
             durable_flush_file(black_box(&file), true).expect("durable flush meta");
         })
     });
@@ -90,6 +98,11 @@ fn bench_memory_locking_primitives(c: &mut Criterion) {
     let mut group = c.benchmark_group("memory_locking");
 
     let buffer = vec![0x42u8; 4096];
+    let mlock_available = mem_lock(buffer.as_ptr(), buffer.len());
+    eprintln!("sys_bench mlock available: {mlock_available}");
+    if mlock_available {
+        mem_unlock(buffer.as_ptr() as usize, buffer.len());
+    }
 
     group.bench_function("mem_lock_and_unlock_4k", |b| {
         b.iter(|| {

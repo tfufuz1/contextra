@@ -866,6 +866,24 @@ impl SequenceLogSsiValidator {
         self.check_and_coarsen_if_needed(&mut writes);
     }
 
+    /// Zeichnet einen Stapel committeter Schlüssel mit individuellen Commit-Sequenzen auf.
+    ///
+    /// Das Tombstone-Bit wird pro Schlüssel maskiert. Damit wird die SSI-Registrierung
+    /// fuer einen Batch in einem einzigen Schreibzugriff durchgefuehrt.
+    pub fn record_commit_keys_with_seq<'a>(
+        &self,
+        keys: impl IntoIterator<Item = (&'a [u8], u64)>,
+    ) {
+        let mut writes = self.committed_writes.write();
+        for (key, commit_seq) in keys {
+            writes.insert(
+                key.to_vec(),
+                commit_seq & !crate::types::TOMBSTONE_BIT,
+            );
+        }
+        self.check_and_coarsen_if_needed(&mut writes);
+    }
+
     /// Validates point reads against committed write keys and coarsened prefix buckets.
     fn validate_point_reads(
         &self,

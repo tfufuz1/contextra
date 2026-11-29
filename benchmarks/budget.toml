@@ -1,0 +1,22 @@
+[default]
+timeout_min = 20
+
+[competitive_kv]
+timeout_min = 30
+args = ["--sample-size", "10", "--measurement-time", "2", "--warm-up-time", "1"]
+
+[lsm_concurrency_bench]
+timeout_min = 25
+
+[binary_edge_regression]
+timeout_min = 30
+
+[partial_rebuild_recall_bench]
+timeout_min = 120
+
+[hnsw_delete_search_bench]
+timeout_min = 60
+
+[harness_scale]
+timeout_min = 120
+mem_limit_gib = 6

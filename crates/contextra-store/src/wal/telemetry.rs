@@ -21,7 +21,7 @@ pub(crate) const STAGE_FSYNC: &str = "flusher_fsync";
 
 /// Gemeinsame Clock- und Sink-Zellen des Besitzers (`LsmStorage`).
 #[derive(Clone)]
-pub(crate) struct WalTelemetry {
+pub struct WalTelemetry {
     clock: Arc<parking_lot::RwLock<Arc<dyn Clock>>>,
     sink: Arc<parking_lot::RwLock<Arc<dyn MetricsSink>>>,
 }

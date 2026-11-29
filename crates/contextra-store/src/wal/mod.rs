@@ -6,7 +6,7 @@ pub mod flusher;
 pub mod hmac;
 pub mod io;
 pub mod replay;
-pub(crate) mod telemetry;
+pub mod telemetry;
 
 #[cfg(test)]
 mod tests;

@@ -1,12 +1,35 @@
 // FILE-CONTEXT: Criterion benchmark suite for F-02 Partial HNSW Rebuild recall regression curve across growing tombstone ratios.
 
 use contextra_ports::VectorIndex;
-use contextra_types::{DistanceMetric, DocId, TxId};
+use contextra_types::{DocId, TxId};
 use contextra_vector::hnsw::{HnswConfig, HnswIndex};
+use contextra_vector::types::DistanceMetric;
 use criterion::{black_box, criterion_group, criterion_main, BatchSize, BenchmarkId, Criterion};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
+use serde_json::{json, Value};
+use std::cell::Cell;
 use std::collections::HashSet;
+use std::fs;
+use std::path::PathBuf;
+
+fn write_recall_report(results: &[Value]) {
+    let output_dir = std::env::var_os("CRITERION_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("target/criterion"));
+    fs::create_dir_all(&output_dir).expect("create Criterion output directory");
+    for result in results {
+        let deleted_pct = result
+            .get("deleted_pct")
+            .and_then(Value::as_u64)
+            .expect("recall report must include deleted_pct");
+        fs::write(
+            output_dir.join(format!("recall_{deleted_pct}.json")),
+            serde_json::to_vec_pretty(result).expect("serialize recall result"),
+        )
+        .expect("write recall result");
+    }
+}
 
 fn generate_vectors(count: usize, dim: usize, seed: u64) -> Vec<Vec<f32>> {
     let mut rng = StdRng::seed_from_u64(seed);
@@ -59,25 +82,28 @@ fn bench_partial_rebuild_recall_curve(c: &mut Criterion) {
         .build()
         .expect("Tokio runtime required for Partial Rebuild benchmarks");
 
-    let num_vectors = 1_000;
+    let num_vectors = 10_000;
     let dim = 128;
     let num_queries = 50;
 
     let vectors = generate_vectors(num_vectors, dim, 42);
     let queries = generate_vectors(num_queries, dim, 1337);
 
-    let tombstone_ratios = [0.10, 0.20, 0.30, 0.40];
+    let tombstone_ratios = [0.0, 0.10, 0.30, 0.50];
 
     let mut group = c.benchmark_group("Partial_Rebuild_Recall_Regression_Curve");
+    group.sample_size(10);
+    let mut recall_results = Vec::new();
 
     for &ratio in &tombstone_ratios {
         let ratio_percent = (ratio * 100.0) as usize;
         let tombstone_count = (num_vectors as f64 * ratio) as usize;
 
-        let tombstone_ids: Vec<u64> = (0..tombstone_count as u64).collect();
+        let tombstone_ids: Vec<u64> = (1..=tombstone_count as u64).collect();
         let tombstone_set: HashSet<u64> = tombstone_ids.iter().copied().collect();
 
         let ground_truth = brute_force_knn(&vectors, &tombstone_set, &queries, 10);
+        let measured_recall = Cell::new(0.0f64);
 
         group.bench_function(
             BenchmarkId::new(
@@ -139,6 +165,7 @@ fn bench_partial_rebuild_recall_curve(c: &mut Criterion) {
                                     .count();
                             }
                             let recall = total_hits as f64 / (num_queries * 10) as f64;
+                            measured_recall.set(recall);
                             black_box(recall);
                         });
                     },
@@ -146,9 +173,17 @@ fn bench_partial_rebuild_recall_curve(c: &mut Criterion) {
                 );
             },
         );
+        recall_results.push(json!({
+            "recall_at_10": measured_recall.get(),
+            "n": num_vectors,
+            "dim": dim,
+            "seed": 42,
+            "deleted_pct": ratio_percent,
+        }));
     }
 
     group.finish();
+    write_recall_report(&recall_results);
 }
 
 criterion_group!(benches, bench_partial_rebuild_recall_curve);

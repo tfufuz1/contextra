@@ -7,7 +7,7 @@ use contextra_store::{LsmConfig, LsmStorage};
 use contextra_types::TxId;
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
@@ -30,39 +30,63 @@ fn bench_lsm_concurrent_commits(c: &mut Criterion) {
     group.measurement_time(Duration::from_secs(10));
 
     for n_writers in [1usize, 4, 16, 32] {
-        group.throughput(Throughput::Elements((n_writers * 100) as u64));
+        group.throughput(Throughput::Elements(n_writers as u64));
         group.bench_with_input(
-            BenchmarkId::new("tps_writers", n_writers),
+            BenchmarkId::new("commit_tps_writers", n_writers),
             &n_writers,
             |b, &nw| {
-                b.to_async(&rt).iter(|| async move {
+                b.to_async(&rt).iter_custom(|iters| async move {
                     let tmp = TempDir::new().unwrap();
                     let config = LsmConfig {
                         path: tmp.path().to_path_buf(),
                         ..Default::default()
                     };
                     let engine = Arc::new(LsmStorage::new(config).await.unwrap());
+                    let start = Instant::now();
                     let handles: Vec<_> = (0..nw)
-                        .map(|w| {
-                            let e = engine.clone();
+                        .map(|writer| {
+                            let engine = Arc::clone(&engine);
                             tokio::spawn(async move {
-                                for i in 0..100u64 {
-                                    let tx = TxId::new(w as u64 * 100 + i);
-                                    e.put(tx, &[w as u8, i as u8], b"v").await.unwrap();
-                                    e.commit(tx).await.unwrap();
+                                for iteration in 0..iters {
+                                    let tx = TxId::new(iteration * nw as u64 + writer as u64 + 1);
+                                    let mut key = [0u8; 16];
+                                    key[..8].copy_from_slice(&(writer as u64).to_le_bytes());
+                                    key[8..].copy_from_slice(&iteration.to_le_bytes());
+                                    engine.put(tx, &key, b"v").await.unwrap();
+                                    engine.commit(tx).await.unwrap();
                                 }
                             })
                         })
                         .collect();
-                    for h in handles {
-                        h.await.unwrap();
+                    for handle in handles {
+                        handle.await.unwrap();
                     }
-                    black_box(engine);
+                    let elapsed = start.elapsed();
+                    drop(engine);
+                    drop(tmp);
+                    elapsed
                 });
             },
         );
     }
     group.finish();
+}
+
+fn bench_lsm_open_close(c: &mut Criterion) {
+    let rt = Runtime::new().unwrap();
+    c.bench_function("lsm_open_close", |b| {
+        b.to_async(&rt).iter(|| async {
+            let tmp = TempDir::new().unwrap();
+            let config = LsmConfig {
+                path: tmp.path().to_path_buf(),
+                ..Default::default()
+            };
+            let engine = LsmStorage::new(config).await.unwrap();
+            black_box(&engine);
+            drop(engine);
+            drop(tmp);
+        });
+    });
 }
 
 fn bench_lsm_compaction_extreme_load(c: &mut Criterion) {
@@ -142,6 +166,7 @@ Expected Baseline JSON (benchmarks/results/lsm_concurrency_baseline.json):
 criterion_group!(
     benches,
     bench_lsm_concurrent_commits,
+    bench_lsm_open_close,
     bench_lsm_compaction_extreme_load
 );
 criterion_main!(benches);

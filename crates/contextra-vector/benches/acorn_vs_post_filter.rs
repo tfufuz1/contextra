@@ -2,8 +2,8 @@
 // ZWECK: Criterion Benchmark für ACORN Naive-Reference Search vs. Post-Filtering Baseline.
 // INVARIANTEN: O(n) Reference Benchmark für Recall & Latency Baselines.
 
-use contextra_types::DocId;
 use contextra_vector::acorn::{compute_gamma_edge_budget, FilteredIndex, NaiveReferenceIndex};
+use contextra_vector::DocId;
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
 
 fn bench_acorn_vs_post_filter(c: &mut Criterion) {

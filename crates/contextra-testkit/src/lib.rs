@@ -93,6 +93,9 @@ pub mod mocks;
 /// Formales Referenzmodell zur Prüfung von MVCC- und Transaktionsisolationsgarantien.
 pub mod reference_model;
 
+/// Helpers for validating benchmark storage before measuring durability.
+pub mod bench_support;
+
 /// Baukasten-Zielmodul `doubles`: Test-Doubles, In-Memory-Referenzen und steuerbare Uhren.
 pub mod doubles {
     pub use crate::in_memory_graph::InMemoryGraphIndex;

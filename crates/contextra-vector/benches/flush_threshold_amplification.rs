@@ -10,9 +10,11 @@ use std::time::Instant;
 #[cfg(feature = "experimental-diskann")]
 use contextra_ports::VectorIndex;
 #[cfg(feature = "experimental-diskann")]
-use contextra_types::{DistanceMetric, DocId, TxId};
+use contextra_types::TxId;
 #[cfg(feature = "experimental-diskann")]
 use contextra_vector::diskann::{DiskAnnConfig, DiskAnnIndex};
+#[cfg(feature = "experimental-diskann")]
+use contextra_vector::types::{DistanceMetric, DocId};
 #[cfg(feature = "experimental-diskann")]
 use rand::Rng;
 
@@ -98,7 +100,10 @@ async fn run_benchmark_for_config(
 
         let t0 = Instant::now();
 
-        index.insert(tx, doc_id, vec).await.expect("Insert failed");
+        index
+            .insert(tx, doc_id.into(), vec)
+            .await
+            .expect("Insert failed");
         total_bytes_written += wal_entry_bytes;
         pending_count += 1;
 

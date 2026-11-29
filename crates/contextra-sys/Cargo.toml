@@ -34,6 +34,7 @@ tracing = { workspace = true }
 [dev-dependencies]
 criterion = { version = "0.5", features = ["async_tokio"] }
 tempfile = "3"
+contextra-testkit = { workspace = true }
 
 [[bench]]
 name = "sys_bench"

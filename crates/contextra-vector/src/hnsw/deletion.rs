@@ -427,8 +427,14 @@ impl HnswIndex {
                     super::types::VectorData::F32(v) => v.as_mut_slice().zeroize(),
                     super::types::VectorData::U8(v) => v.as_mut_slice().zeroize(),
                 }
+                node.doc_id = DocId::MIN;
             }
         }
+
+        let mut erased = self.inner.cold.erased_docs.write();
+        let mut next = (**erased).clone();
+        next.insert(doc_id);
+        *erased = std::sync::Arc::new(next);
 
         self.inner.do_delete(doc_id)?;
         Ok(true)

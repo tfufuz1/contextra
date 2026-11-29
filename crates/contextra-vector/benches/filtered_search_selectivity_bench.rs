@@ -20,8 +20,9 @@
 // damit VOLLSTÄNDIG GERECHTFERTIGT und ERFORDERLICH.
 
 use contextra_ports::VectorIndex;
-use contextra_types::{DistanceMetric, DocId, ScoredDocument};
+use contextra_types::{DocId, ScoredDocument};
 use contextra_vector::diskann::{DiskAnnConfig, DiskAnnIndex};
+use contextra_vector::types::{DistanceMetric, DocId as IndexDocId};
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
@@ -29,7 +30,7 @@ use std::time::Instant;
 
 fn compute_ground_truth(
     vectors: &[Vec<f32>],
-    doc_ids: &[DocId],
+    doc_ids: &[IndexDocId],
     query: &[f32],
     filter: &(dyn Fn(DocId) -> bool),
     k: usize,
@@ -38,12 +39,12 @@ fn compute_ground_truth(
     let mut scored: Vec<(DocId, f32)> = vectors
         .iter()
         .zip(doc_ids.iter())
-        .filter(|(_, &doc_id)| filter(doc_id))
+        .filter(|(_, &doc_id)| filter(DocId::from(doc_id)))
         .map(|(v, &doc_id)| {
             let dist = contextra_vector::distance::compute_distance_trusted(query, v, metric)
                 .expect("Valid distance computation");
             let score = 1.0 / (1.0 + dist);
-            (doc_id, score)
+            (DocId::from(doc_id), score)
         })
         .collect();
 
@@ -84,7 +85,7 @@ fn bench_filtered_search_selectivity(c: &mut Criterion) {
     let vectors: Vec<Vec<f32>> = (0..n)
         .map(|_| (0..dim).map(|_| rng.gen_range(-1.0..1.0)).collect())
         .collect();
-    let doc_ids: Vec<DocId> = (1..=n as u64).map(DocId::from).collect();
+    let doc_ids: Vec<IndexDocId> = (1..=n as u64).map(IndexDocId::from).collect();
 
     let queries: Vec<Vec<f32>> = (0..num_queries)
         .map(|_| (0..dim).map(|_| rng.gen_range(-1.0..1.0)).collect())

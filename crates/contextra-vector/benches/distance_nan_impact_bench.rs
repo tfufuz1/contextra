@@ -1,5 +1,5 @@
-use contextra_types::DistanceMetric;
-use contextra_vector::distance::{compute_distance, cosine_distance};
+use contextra_vector::distance::{compute_distance, compute_distance_trusted};
+use contextra_vector::types::DistanceMetric;
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
 
 fn bench_distance_nan_impact(c: &mut Criterion) {
@@ -9,7 +9,7 @@ fn bench_distance_nan_impact(c: &mut Criterion) {
 
     let mut group = c.benchmark_group("distance_nan_impact");
 
-    group.bench_function("compute_distance_no_nan_scan", |bench| {
+    group.bench_function("compute_distance_validated_nan_scan", |bench| {
         bench.iter(|| {
             black_box(compute_distance(
                 black_box(&a),
@@ -19,8 +19,14 @@ fn bench_distance_nan_impact(c: &mut Criterion) {
         });
     });
 
-    group.bench_function("cosine_distance_direct", |bench| {
-        bench.iter(|| black_box(cosine_distance(black_box(&a), black_box(&b))));
+    group.bench_function("compute_distance_trusted_no_nan_scan", |bench| {
+        bench.iter(|| {
+            black_box(compute_distance_trusted(
+                black_box(&a),
+                black_box(&b),
+                DistanceMetric::Cosine,
+            ))
+        });
     });
 
     group.finish();
