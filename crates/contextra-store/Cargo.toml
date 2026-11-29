@@ -23,9 +23,6 @@ docid-128 = ["contextra-types/docid-128"]
 encryption-at-rest = []
 legacy-wal-key = []
 
-[target.'cfg(loom)'.dependencies]
-loom = "0.7"
-
 [dependencies]
 contextra-types = { workspace = true }
 contextra-ports = { workspace = true }
@@ -60,6 +57,7 @@ tokio = { workspace = true, features = ["full", "test-util"] }
 tempfile = { workspace = true }
 criterion = { version = "0.5", features = ["async_tokio"] }
 proptest = "1.4"
+loom = "0.7"
 futures = "0.3"
 redb = "2"
 

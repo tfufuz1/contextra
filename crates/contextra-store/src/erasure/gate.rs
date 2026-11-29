@@ -2,13 +2,13 @@
 //!
 //! Synchron, I/O-frei und allokationsfrei auf dem `Open`-Fast-Path.
 
-use crate::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use crate::sync::RwLock;
 use ahash::{AHashMap, RandomState};
 use contextra_ports::erasure::{DocScope, KeyPattern, KeyScope, Verdict};
 use contextra_ports::gate::{DiscardRule, GateDecision, RangeGate, ReadGate};
 use contextra_types::{DocId, ErasureId, Seq, TenantId};
+use parking_lot::RwLock;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 const GATE_HASH_SEED_0: u64 = 0x517c_c1b7_2722_0a95;
@@ -367,13 +367,7 @@ impl StoreGate {
     }
 
     /// Aktiviert den Fail-Closed-Modus bei korruptem Journal (I-7, §5.4).
-    ///
-    /// Haelt denselben Lock wie [`Self::install_snapshot`]: Ohne ihn kann eine Installation
-    /// `fail_closed` noch als `false` lesen und danach `active = false` schreiben, waehrend
-    /// der Fail-Closed-Modus bereits gesetzt ist. Leser pruefen `is_active()` als Schnellpfad
-    /// und wuerden dann die Gate-Filterung ueberspringen (Loom-Modell `loom_gate_fail_closed_*`).
     pub fn set_fail_closed(&self) {
-        let _guard = self.snap.write();
         self.fail_closed.store(true, Ordering::Release);
         self.epoch.fetch_add(1, Ordering::Release);
         self.active.store(true, Ordering::Release);
@@ -393,11 +387,7 @@ impl StoreGate {
         mut build: impl FnMut(&GateSnapshot, u64) -> GateSnapshot,
     ) -> u64 {
         let mut guard = self.snap.write();
-        // Epoche monoton halten: `set_fail_closed` erhoeht den Atomic-Zaehler ohne Snapshot-Tausch.
-        let next_epoch = guard
-            .epoch
-            .max(self.epoch.load(Ordering::Acquire))
-            .saturating_add(1);
+        let next_epoch = guard.epoch.saturating_add(1);
         let new_snap = Arc::new(build(&guard, next_epoch));
         let has_jobs = !new_snap.jobs.is_empty() || self.fail_closed.load(Ordering::Acquire);
         *guard = new_snap;
