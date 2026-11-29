@@ -1,3 +1,4 @@
+#![cfg(feature = "ports-compat")]
 #![forbid(unsafe_code)]
 
 #[cfg(feature = "experimental-diskann")]
@@ -39,7 +40,7 @@ async fn test_diskann_docid128_tombstones_handling() -> Result<()> {
     let v1 = vec![1.0, 0.0, 0.0, 0.0];
     let v2 = vec![0.0, 1.0, 0.0, 0.0];
 
-    index.build(&[v1, v2], &[id1, id2]).await?;
+    index.build(&[v1, v2], &to_local(&[id1, id2])).await?;
 
     let all_before = index.all_doc_ids().await?;
     assert_eq!(all_before.len(), 2);
@@ -82,4 +83,8 @@ async fn test_diskann_docid128_tombstones_handling() -> Result<()> {
     assert!(all_reloaded.contains(&id2));
 
     Ok(())
+}
+
+fn to_local(ids: &[DocId]) -> Vec<contextra_vector::DocId> {
+    ids.iter().map(|d| contextra_vector::DocId::from(*d)).collect()
 }

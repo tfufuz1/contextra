@@ -1,4 +1,5 @@
-use contextra_types::DistanceMetric;
+#![cfg(feature = "ports-compat")]
+use contextra_vector::DistanceMetric;
 use contextra_vector::distance::{
     compute_distance, cosine_distance_scalar, dot_product_scalar, euclidean_distance_scalar,
 };

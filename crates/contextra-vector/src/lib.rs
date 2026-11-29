@@ -53,7 +53,6 @@ pub mod persistence;
 pub mod quantize;
 
 pub mod acorn;
-pub mod candidate_stream;
 pub mod compute_pool;
 pub mod fixed_hasher;
 pub mod partial_rebuild;
@@ -61,8 +60,16 @@ pub mod partial_rebuild;
 #[cfg(feature = "experimental-rabitq")]
 pub mod quantize_rabitq;
 
-pub use candidate_stream::{VectorCandidateStream, DEFAULT_VECTOR_STREAM_BATCH_SIZE};
-pub use hnsw::erasure::HnswErasure;
+/// Workspace-Anbindung (Feature `ports-compat`): Ports, Workspace-Typen, Erasure-Adapter.
+#[cfg(feature = "ports-compat")]
+pub mod compat;
+
+#[cfg(feature = "ports-compat")]
+pub use compat::candidate_stream::{VectorCandidateStream, DEFAULT_VECTOR_STREAM_BATCH_SIZE};
+#[cfg(feature = "ports-compat")]
+pub use compat::candidate_stream;
+#[cfg(feature = "ports-compat")]
+pub use compat::erasure::HnswErasure;
 pub use compute_pool::ComputePool;
 pub use contract::{
     BlockTransform, Clock as ContractClock, DistanceFn, Error as ContractError, ExternalId,
@@ -81,11 +88,13 @@ pub use diskann::{DiskAnnConfig, DiskAnnFallbackPolicy, DiskAnnIndex};
     )
 )]
 #[allow(deprecated)]
-pub use hnsw::{
-    hnsw_purger, hnsw_scanner, HnswConfig, HnswIndex, HnswPurger, HnswScanner, RebuildStatus,
-};
+pub use hnsw::{HnswConfig, HnswIndex, RebuildStatus};
+#[cfg(feature = "ports-compat")]
+pub use hnsw::{hnsw_purger, hnsw_scanner, HnswPurger, HnswScanner};
 pub use persistence::{HnswHeader, MmapIndex};
 pub use quantize::ScalarQuantizer;
 #[cfg(feature = "experimental-rabitq")]
 pub use quantize_rabitq::RaBitQQuantizer;
-pub use types::{Clock, DistanceMetric, DocId, Maintain, MetricsSink, Rng, ScoredDocument, TxId};
+pub use types::{
+    Clock, DistanceMetric, DocId, Maintain, MetricsSink, Rng, ScoredDocument, SeededRng, TxId,
+};

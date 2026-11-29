@@ -1,5 +1,7 @@
+#![cfg(feature = "ports-compat")]
 use contextra_ports::VectorIndex;
-use contextra_types::{DistanceMetric, DocId, TxId};
+use contextra_types::{DocId, TxId};
+use contextra_vector::{DistanceMetric};
 use contextra_vector::hnsw::{GhostFreeVectorIndex, HnswConfig, HnswIndex};
 
 #[tokio::test]
@@ -47,7 +49,7 @@ async fn test_reconstruction_attack_search_quality_baseline() {
 
     // Synchronously delete target vector with graph repair
     let stats = index
-        .remove_with_graph_repair(deleted_doc_id)
+        .remove_with_graph_repair((deleted_doc_id).into())
         .expect("remove_with_graph_repair");
     assert!(stats.verified_no_ghost_pointers);
 

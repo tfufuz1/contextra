@@ -1,24 +1,29 @@
 use std::borrow::Cow;
 use std::sync::atomic::Ordering;
 
-use contextra_ports::{VectorIndex, VectorIndexStats};
-use contextra_types::{ContextraError, DistanceMetric, DocId, Result, ScoredDocument, TxId};
+use crate::types::VectorIndexStats;
+use crate::error::VectorError;
+use crate::types::DistanceMetric;
+use crate::types::DocId;
+use crate::error::Result;
+use crate::types::ScoredDocument;
+use crate::types::TxId;
 
 use super::batch::{BatchContext, SearchContext};
 use super::config::validate_vector;
 use super::sq8_bias::Sq8Bias;
 use super::types::{HnswIndex, HnswNode, SnapshotPinGuard, VectorData};
 
-impl VectorIndex for HnswIndex {
-    async fn insert(&self, tx: TxId, id: DocId, embedding: &[f32]) -> Result<()> {
+impl HnswIndex {
+    pub(crate) async fn insert_core(&self, tx: TxId, id: DocId, embedding: &[f32]) -> Result<()> {
         if let Some(ref err) = self.inner.cold.validation_error {
-            return Err(ContextraError::invalid_input(format!(
+            return Err(VectorError::InvalidInput(format!(
                 "Invalid index configuration: {}",
                 err
             )));
         }
         if embedding.len() != self.inner.cold.config.dimension {
-            return Err(ContextraError::invalid_input(format!(
+            return Err(VectorError::InvalidInput(format!(
                 "Expected dimension {}, got {}",
                 self.inner.cold.config.dimension,
                 embedding.len()
@@ -36,22 +41,22 @@ impl VectorIndex for HnswIndex {
         )
     }
 
-    async fn search(&self, query: &[f32], k: usize) -> Result<Vec<ScoredDocument>> {
-        if k > contextra_types::MAX_SEARCH_K {
-            return Err(ContextraError::invalid_input(format!(
+    pub(crate) async fn search_core(&self, query: &[f32], k: usize) -> Result<Vec<ScoredDocument>> {
+        if k > crate::types::MAX_SEARCH_K {
+            return Err(VectorError::InvalidInput(format!(
                 "Requested k ({}) exceeds maximum allowed search limit ({})",
                 k,
-                contextra_types::MAX_SEARCH_K
+                crate::types::MAX_SEARCH_K
             )));
         }
         if let Some(ref err) = self.inner.cold.validation_error {
-            return Err(ContextraError::invalid_input(format!(
+            return Err(VectorError::InvalidInput(format!(
                 "Invalid index configuration: {}",
                 err
             )));
         }
         if query.len() != self.inner.cold.config.dimension {
-            return Err(ContextraError::invalid_input(format!(
+            return Err(VectorError::InvalidInput(format!(
                 "Expected dimension {}, got {}",
                 self.inner.cold.config.dimension,
                 query.len()
@@ -60,9 +65,7 @@ impl VectorIndex for HnswIndex {
 
         for &val in query {
             if !val.is_finite() {
-                return Err(ContextraError::invalid_input(
-                    "Query vector contains NaN or infinite values",
-                ));
+                return Err(VectorError::InvalidInput("Query vector contains NaN or infinite values".into()));
             }
         }
 
@@ -136,7 +139,7 @@ impl VectorIndex for HnswIndex {
         let score = self.inner.connectivity_score();
         if score < self.inner.cold.config.rebuild_threshold {
             let deleted_ratio = (1.0 - score) * 100.0;
-            let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+            let err = crate::error::VectorError::ConnectivityDegraded { deleted_ratio };
             tracing::warn!(
                 error = %err,
                 connectivity_score = score,
@@ -190,12 +193,12 @@ impl VectorIndex for HnswIndex {
                 DistanceMetric::Euclidean => 1.0 / (1.0 + final_dist),
                 DistanceMetric::DotProduct => -final_dist,
                 other => {
-                    return Err(ContextraError::Index(format!(
+                    return Err(VectorError::Index(format!(
                         "Unsupported DistanceMetric variant in search(): {other:?}"
                     )));
                 }
             };
-            results.push(ScoredDocument::new(doc_id, score));
+            results.push(ScoredDocument::new(doc_id, score, final_dist));
         }
 
         if results.len() > k {
@@ -215,7 +218,7 @@ impl VectorIndex for HnswIndex {
         Ok(results)
     }
 
-    async fn search_filtered(
+    pub(crate) async fn search_filtered_core(
         &self,
         query: &[f32],
         k: usize,
@@ -224,9 +227,9 @@ impl VectorIndex for HnswIndex {
         self.search_filtered_internal(query, k, filter, None).await
     }
 
-    async fn delete(&self, tx: TxId, id: DocId) -> Result<()> {
+    pub(crate) async fn delete_core(&self, tx: TxId, id: DocId) -> Result<()> {
         if let Some(ref err) = self.inner.cold.validation_error {
-            return Err(ContextraError::invalid_input(format!(
+            return Err(VectorError::InvalidInput(format!(
                 "Invalid index configuration: {}",
                 err
             )));
@@ -237,9 +240,9 @@ impl VectorIndex for HnswIndex {
             .stage(tx, super::staging::VectorStagingOp::Delete { doc_id: id })
     }
 
-    async fn commit(&self, tx: TxId) -> Result<()> {
+    pub(crate) async fn commit_core(&self, tx: TxId) -> Result<()> {
         if let Some(ref err) = self.inner.cold.validation_error {
-            return Err(ContextraError::invalid_input(format!(
+            return Err(VectorError::InvalidInput(format!(
                 "Invalid index configuration: {}",
                 err
             )));
@@ -366,7 +369,7 @@ impl VectorIndex for HnswIndex {
     /// Verified by integration tests `crates/contextra-vector/tests/k02_snapshot_rebuild_determinism.rs` and
     /// `crates/contextra-vector/tests/hnsw_rebuild_search_consistency.rs` across multiple deterministic seeds and
     /// targeted timing execution inside the critical rebuild swap window.
-    async fn search_at(&self, query: &[f32], k: usize, seq_no: u64) -> Result<Vec<ScoredDocument>> {
+    pub(crate) async fn search_at_core(&self, query: &[f32], k: usize, seq_no: u64) -> Result<Vec<ScoredDocument>> {
         let _pin_guard = SnapshotPinGuard::new(&self.inner, seq_no);
         let log = {
             let guard = self.inner.cold.seq_log.read();
@@ -377,9 +380,9 @@ impl VectorIndex for HnswIndex {
             .await
     }
 
-    async fn rollback(&self, tx: TxId) -> Result<()> {
+    pub(crate) async fn rollback_core(&self, tx: TxId) -> Result<()> {
         if let Some(ref err) = self.inner.cold.validation_error {
-            return Err(ContextraError::invalid_input(format!(
+            return Err(VectorError::InvalidInput(format!(
                 "Invalid index configuration: {}",
                 err
             )));
@@ -388,9 +391,9 @@ impl VectorIndex for HnswIndex {
         Ok(())
     }
 
-    async fn rollback_to_tx(&self, tx_id: TxId) -> Result<()> {
+    pub(crate) async fn rollback_to_tx_core(&self, tx_id: TxId) -> Result<()> {
         if let Some(ref err) = self.inner.cold.validation_error {
-            return Err(ContextraError::invalid_input(format!(
+            return Err(VectorError::InvalidInput(format!(
                 "Invalid index configuration: {}",
                 err
             )));
@@ -456,11 +459,11 @@ impl VectorIndex for HnswIndex {
         Ok(())
     }
 
-    async fn last_tx_id(&self) -> Result<TxId> {
+    pub(crate) async fn last_tx_id_core(&self) -> Result<TxId> {
         Ok(TxId::new(self.inner.hot.last_tx_id.load(Ordering::SeqCst)))
     }
 
-    async fn all_doc_ids(&self) -> Result<Vec<DocId>> {
+    pub(crate) async fn all_doc_ids_core(&self) -> Result<Vec<DocId>> {
         if self.inner.cold.validation_error.is_some() {
             return Ok(Vec::new());
         }
@@ -493,7 +496,7 @@ impl VectorIndex for HnswIndex {
         Ok(ids)
     }
 
-    async fn len(&self) -> usize {
+    pub(crate) async fn len_core(&self) -> usize {
         if self.inner.cold.validation_error.is_some() {
             return 0;
         }
@@ -510,15 +513,15 @@ impl VectorIndex for HnswIndex {
         total.saturating_sub(deleted)
     }
 
-    fn is_rebuild_required(&self) -> bool {
+    pub(crate) fn is_rebuild_required_core(&self) -> bool {
         self.inner.is_rebuild_required()
     }
 
-    fn trigger_rebuild_async(&self) {
+    pub(crate) fn trigger_rebuild_async_core(&self) {
         self.trigger_rebuild_async();
     }
 
-    async fn stats(&self) -> Result<VectorIndexStats> {
+    pub(crate) async fn stats_core(&self) -> Result<VectorIndexStats> {
         let nodes = self.inner.hot.nodes.read();
         let mmap_guard = self.inner.cold.mmap_index.read();
         let mmap_count = mmap_guard

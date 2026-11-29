@@ -1,8 +1,12 @@
+#![cfg(feature = "ports-compat")]
 //! Campaign J-23: Comprehensive Audit and Verification Test Suite for `contextra-vector`.
 //! Tests cover HNSW, DiskANN, ACORN, Adaptive ef, Rebuild/Swap, Arena Node Reuse, Partial Rebuild, Recall Suite, Limits & MVCC.
 
+use contextra_vector::DocId as LocalDocId;
 use contextra_ports::VectorIndex;
-use contextra_types::{DistanceMetric, DocId, Result, ScoredDocument, TxId};
+use contextra_types::{Result};
+use contextra_types::{DocId, ScoredDocument, TxId};
+use contextra_vector::{DistanceMetric};
 use contextra_vector::acorn::{compute_gamma_edge_budget, FilteredIndex, NaiveReferenceIndex};
 use contextra_vector::hnsw::{AdaptiveEfPolicy, AdaptiveEfStateMachine, HnswConfig, HnswIndex};
 use std::collections::HashSet;
@@ -189,7 +193,7 @@ fn test_h3_adaptive_ef_duplicate_vector_stability() -> Result<()> {
     let mut sm = AdaptiveEfStateMachine::new(policy, 10);
 
     // Duplicate top-k list
-    let top_k_a: Vec<DocId> = (1..=10).map(make_doc_id).collect();
+    let top_k_a: Vec<LocalDocId> = (1..=10).map(|i| LocalDocId::from(make_doc_id(i))).collect();
     let top_k_b = top_k_a.clone();
     let top_k_c = top_k_a.clone();
 
@@ -215,7 +219,7 @@ fn test_h3_adaptive_ef_max_ef_termination() -> Result<()> {
     let mut sm = AdaptiveEfStateMachine::new(policy, 5);
 
     for i in 0..10 {
-        let top_k: Vec<DocId> = (1..=5).map(|j| make_doc_id(i * 10 + j)).collect();
+        let top_k: Vec<LocalDocId> = (1..=5).map(|j| LocalDocId::from(make_doc_id(i * 10 + j))).collect();
         let term = sm.step(&top_k);
         if term {
             break;
@@ -431,48 +435,48 @@ async fn test_h8_acorn_filtered_selectivity_sweeps() -> Result<()> {
     for i in 1..=1000 {
         let doc_id = make_doc_id(i);
         let vec = vec![i as f32, 0.0, 0.0, 0.0];
-        ref_index.insert(doc_id, vec);
+        ref_index.insert((doc_id).into(), vec);
     }
 
     let query = vec![500.0, 0.0, 0.0, 0.0];
 
     // Selectivity 100%
-    let f_100 = |_id: DocId| true;
+    let f_100 = |_id: LocalDocId| true;
     let res_100 = ref_index
         .search_knn_acorn(&query, 10, &f_100, 1)
         .map_err(|e| contextra_types::ContextraError::Index(e.to_string()))?;
     assert_eq!(res_100.len(), 10);
 
     // Selectivity 50% (even IDs)
-    let f_50 = |id: DocId| id.inner() % 2 == 0;
+    let f_50 = |id: LocalDocId| id.inner() % 2 == 0;
     let res_50 = ref_index
         .search_knn_acorn(&query, 10, &f_50, 1)
         .map_err(|e| contextra_types::ContextraError::Index(e.to_string()))?;
     assert_eq!(res_50.len(), 10);
 
     // Selectivity 10% (divisible by 10)
-    let f_10 = |id: DocId| id.inner() % 10 == 0;
+    let f_10 = |id: LocalDocId| id.inner() % 10 == 0;
     let res_10 = ref_index
         .search_knn_acorn(&query, 10, &f_10, 1)
         .map_err(|e| contextra_types::ContextraError::Index(e.to_string()))?;
     assert_eq!(res_10.len(), 10);
 
     // Selectivity 1% (divisible by 100)
-    let f_1 = |id: DocId| id.inner() % 100 == 0;
+    let f_1 = |id: LocalDocId| id.inner() % 100 == 0;
     let res_1 = ref_index
         .search_knn_acorn(&query, 10, &f_1, 1)
         .map_err(|e| contextra_types::ContextraError::Index(e.to_string()))?;
     assert_eq!(res_1.len(), 10);
 
     // Selectivity 0.1% (divisible by 1000)
-    let f_01 = |id: DocId| id.inner() == 1000;
+    let f_01 = |id: LocalDocId| id.inner() == 1000;
     let res_01 = ref_index
         .search_knn_acorn(&query, 10, &f_01, 1)
         .map_err(|e| contextra_types::ContextraError::Index(e.to_string()))?;
     assert_eq!(res_01.len(), 1);
 
     // Selectivity 0% -> empty without hang
-    let f_0 = |_id: DocId| false;
+    let f_0 = |_id: LocalDocId| false;
     let res_0 = ref_index
         .search_knn_acorn(&query, 10, &f_0, 1)
         .map_err(|e| contextra_types::ContextraError::Index(e.to_string()))?;

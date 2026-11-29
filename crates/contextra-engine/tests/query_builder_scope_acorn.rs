@@ -30,7 +30,7 @@ impl MockFilteredIndex {
     fn new(dimension: usize) -> Self {
         let config = HnswConfig {
             dimension,
-            distance_metric: DistanceMetric::Cosine,
+            distance_metric: contextra_vector::DistanceMetric::Cosine,
             ..Default::default()
         };
         Self {
@@ -87,7 +87,7 @@ impl VectorIndex for MockFilteredIndex {
 }
 
 impl FilteredIndex for MockFilteredIndex {
-    type Predicate = dyn Fn(DocId) -> bool;
+    type Predicate = dyn Fn(contextra_vector::DocId) -> bool;
 
     fn search_knn_acorn(
         &self,
@@ -95,7 +95,7 @@ impl FilteredIndex for MockFilteredIndex {
         k: usize,
         predicate: &Self::Predicate,
         _gamma: u32,
-    ) -> Result<Vec<(DocId, f32)>, AcornError> {
+    ) -> Result<Vec<(contextra_vector::DocId, f32)>, AcornError> {
         let hnsw = self.hnsw.clone();
         let query_vec = query.to_vec();
         let search_res = tokio::task::block_in_place(|| {
@@ -106,8 +106,8 @@ impl FilteredIndex for MockFilteredIndex {
 
         let mut matched = Vec::new();
         for doc in search_res {
-            if predicate(doc.doc_id) {
-                matched.push((doc.doc_id, doc.score));
+            if predicate(contextra_vector::DocId::from(doc.doc_id)) {
+                matched.push((contextra_vector::DocId::from(doc.doc_id), doc.score));
             }
             if matched.len() >= k {
                 break;
@@ -150,7 +150,7 @@ async fn create_standard_collection(name: &str) -> (Collection<LsmStorage, HnswI
     let storage = Arc::new(LsmStorage::new(lsm_config).await.unwrap());
     let hnsw_config = HnswConfig {
         dimension: 4,
-        distance_metric: DistanceMetric::Cosine,
+        distance_metric: contextra_vector::DistanceMetric::Cosine,
         ..Default::default()
     };
     let index = Arc::new(HnswIndex::try_new(hnsw_config).unwrap());

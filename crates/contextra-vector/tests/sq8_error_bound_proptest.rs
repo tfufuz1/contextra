@@ -1,3 +1,4 @@
+#![cfg(feature = "ports-compat")]
 // FILE-CONTEXT
 // ZWECK: Proptest für die mathematische Fehlergrenze von SQ8 (INV-SQ8-ERROR-BOUND-1).
 

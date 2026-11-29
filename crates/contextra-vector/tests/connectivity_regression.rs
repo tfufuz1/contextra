@@ -1,8 +1,10 @@
+#![cfg(feature = "ports-compat")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::needless_range_loop, clippy::indexing_slicing, clippy::cast_possible_truncation)]
 
 use ahash::AHashSet;
 use contextra_ports::VectorIndex;
-use contextra_types::{DistanceMetric, DocId, TxId};
+use contextra_types::{DocId, TxId};
+use contextra_vector::{DistanceMetric};
 use contextra_vector::hnsw::{HnswConfigBuilder, HnswIndex};
 use std::collections::VecDeque;
 
@@ -199,7 +201,7 @@ async fn test_edge_cases_entry_point_and_hub_deletion() {
     let ep_doc = ep_doc_id.expect("ep doc id found");
 
     let tx5 = TxId::new(5);
-    index.delete(tx5, ep_doc).await.expect("delete entry point");
+    index.delete(tx5, (ep_doc).into()).await.expect("delete entry point");
     index.commit(tx5).await.expect("commit delete entry point");
 
     assert!(
@@ -325,7 +327,7 @@ async fn test_inv_hnsw_slot_1_no_slot_reuse_before_rebuild() {
     index.commit(tx1).await.expect("commit 1");
 
     let deleted_doc = DocId::new(5);
-    let deleted_slot = index.node_idx_for_doc(deleted_doc).expect("slot for doc 5");
+    let deleted_slot = index.node_idx_for_doc((deleted_doc).into()).expect("slot for doc 5");
 
     // Löschen von doc 5
     let tx2 = TxId::new(2);
@@ -338,7 +340,7 @@ async fn test_inv_hnsw_slot_1_no_slot_reuse_before_rebuild() {
     index.insert(tx3, new_doc, &rng.next_unit_vector(dim)).await.expect("insert 11");
     index.commit(tx3).await.expect("commit 3");
 
-    let new_slot = index.node_idx_for_doc(new_doc).expect("slot for doc 11");
+    let new_slot = index.node_idx_for_doc((new_doc).into()).expect("slot for doc 11");
     assert_ne!(
         new_slot, deleted_slot,
         "INV-HNSW-SLOT-1 verletzt: Slot {} wurde vor Rebuild wiederverwendet!",

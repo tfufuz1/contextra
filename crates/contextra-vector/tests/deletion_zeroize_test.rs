@@ -1,5 +1,7 @@
+#![cfg(feature = "ports-compat")]
 use contextra_ports::VectorIndex;
-use contextra_types::{DistanceMetric, DocId, TxId};
+use contextra_types::{DocId, TxId};
+use contextra_vector::{DistanceMetric};
 use contextra_vector::hnsw::{HnswConfig, HnswIndex};
 
 #[tokio::test]
@@ -22,16 +24,16 @@ async fn test_inv_vec_zeroize_1_slot_nulling_on_deletion() {
     index.commit(tx).await.expect("Commit");
 
     // Vor Löschung: inspect_residual bestätigt Vektor vorhanden
-    let report_before = index.inspect_residual(doc_id);
+    let report_before = index.inspect_residual((doc_id).into());
     assert!(report_before.in_id_map);
     assert!(report_before.non_zero_vector_bytes);
 
     // O(1) Tombstone-Löschung gemäß INV-VEC-ZEROIZE-1
-    let removed = index.remove(doc_id).expect("remove succeeds");
+    let removed = index.remove((doc_id).into()).expect("remove succeeds");
     assert!(removed, "Document must have been removed");
 
     // Nach Löschung: ID nicht mehr in id_map, und Vektor-Bytes im Slot sind genullt!
-    let report_after = index.inspect_residual(doc_id);
+    let report_after = index.inspect_residual((doc_id).into());
     assert!(
         !report_after.in_id_map,
         "doc_id must be removed from ID map"

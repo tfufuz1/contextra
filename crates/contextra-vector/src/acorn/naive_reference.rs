@@ -4,7 +4,8 @@
 
 // NICHT für Produktion — O(n) Referenzimplementierung
 
-use contextra_types::{DistanceMetric, DocId};
+use crate::types::DistanceMetric;
+use crate::types::DocId;
 
 use crate::distance::compute_distance;
 

@@ -1,3 +1,4 @@
+#![cfg(feature = "ports-compat")]
 // FILE-CONTEXT
 // ZWECK: Bit-Determinismus-Test für skalare Distanzen (INV-SIMD-DETERMINISM-1).
 

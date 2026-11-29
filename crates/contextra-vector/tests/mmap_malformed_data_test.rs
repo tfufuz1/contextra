@@ -1,3 +1,4 @@
+#![cfg(feature = "ports-compat")]
 //! Robustheitstests für MmapIndex gegen beschädigte/manipulierte Dateien.
 //! Sichert: try_from_bytes() und MmapIndex::open() paniken NIEMALS —
 //! auch bei abgeschnittenen, korrumpierten oder übergroßen Headern.

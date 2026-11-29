@@ -6,10 +6,12 @@
 use std::sync::Arc;
 
 use contextra_ports::scanner::{LayerScanner, ScanSession, WitnessLayer};
-use contextra_types::{DocId, RequestContext, Result};
+use crate::types::DocId;
+use crate::error::Result;
+use contextra_types::{RequestContext};
 
-use super::config::HnswConfigBuilder;
-use super::types::{HnswIndex, VectorData};
+use crate::hnsw::config::HnswConfigBuilder;
+use crate::hnsw::types::{HnswIndex, VectorData};
 
 /// Neutrale Scan- und Validierungsroutine für Vektorknoten.
 ///
@@ -41,7 +43,7 @@ impl HnswScanner {
             let mut nodes = canary_index.inner.hot.nodes.write();
             let mut map = canary_index.inner.hot.doc_to_node.write();
             let idx = nodes.len();
-            nodes.push(super::types::HnswNode {
+            nodes.push(crate::hnsw::types::HnswNode {
                 doc_id: canary_doc_id,
                 vector: VectorData::F32(canary_vector),
                 max_layer: 0,
@@ -220,8 +222,8 @@ impl LayerScanner for HnswScanner {
         WitnessLayer::HnswIndex
     }
 
-    fn scan_units(&self, session: &mut ScanSession, ctx: &RequestContext) -> Result<()> {
-        HnswScanner::scan_units(self, session, ctx)
+    fn scan_units(&self, session: &mut ScanSession, ctx: &RequestContext) -> contextra_types::Result<()> {
+        Ok(HnswScanner::scan_units(self, session, ctx)?)
     }
 }
 

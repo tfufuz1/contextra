@@ -1,3 +1,4 @@
+#![cfg(feature = "ports-compat")]
 // FILE-CONTEXT
 // ZWECK: Integrationstests für adaptives ef_search (Ada-ef) Recall, Determinismus, Performance- und Lösch-Invarianten.
 // INVARIANTEN: Zero-Panic in Produktion; Lints in Tests freigegeben.
@@ -5,7 +6,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use contextra_ports::VectorIndex;
-use contextra_types::{DistanceMetric, DocId, TxId};
+use contextra_types::{DocId, TxId};
+use contextra_vector::{DistanceMetric};
 use contextra_vector::hnsw::{AdaptiveEfPolicy, HnswConfig, HnswIndex};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
@@ -68,7 +70,7 @@ async fn test_adaptive_ef_easy_queries_early_exit_and_recall() {
             static_res.iter().map(|r| r.doc_id).collect();
 
         for r in &adaptive_res {
-            if static_set.contains(&r.doc_id) {
+            if static_set.contains(&DocId::from(r.doc_id)) {
                 total_adaptive_hits += 1;
             }
         }
@@ -164,7 +166,7 @@ async fn test_adaptive_ef_difficult_queries_grows_to_max_ef() {
     let ground_truth: std::collections::HashSet<_> = static_res.iter().map(|r| r.doc_id).collect();
     let mut hits = 0;
     for r in &adaptive_res {
-        if ground_truth.contains(&r.doc_id) {
+        if ground_truth.contains(&DocId::from(r.doc_id)) {
             hits += 1;
         }
     }
@@ -323,7 +325,7 @@ async fn test_adaptive_ef_deleted_nodes_never_returned() {
 
         for r in &results {
             assert!(
-                !deleted_ids.contains(&r.doc_id),
+                !deleted_ids.contains(&DocId::from(r.doc_id)),
                 "Deleted DocId {} was returned in search_adaptive results",
                 r.doc_id
             );

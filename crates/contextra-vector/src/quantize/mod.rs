@@ -16,7 +16,7 @@
 //! For normalized vectors ($\|v\|_2 = 1$), the reconstructed Euclidean distance error is strictly bounded.
 
 use crate::distance::euclidean_distance_sq_f32_u8;
-use contextra_types::DistanceMetric;
+use crate::types::DistanceMetric;
 
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -68,8 +68,8 @@ impl ScalarQuantizer {
     /// Without recalibration, new vectors that fall outside the initial range will be clamped,
     /// leading to degraded quantization accuracy.
     /// Safely creates a new ScalarQuantizer trained on a batch of vectors using default percentile clipping (0.5% / 99.5%).
-    /// Returns `ContextraError::InvalidInput` if dimension is 0 or any vector dimension mismatches.
-    pub fn try_train(batch: &[&[f32]], dimension: usize) -> contextra_types::Result<Self> {
+    /// Returns `VectorError::InvalidInput` if dimension is 0 or any vector dimension mismatches.
+    pub fn try_train(batch: &[&[f32]], dimension: usize) -> crate::error::Result<Self> {
         Self::try_train_with_percentiles(batch, dimension, DEFAULT_P_LOW, DEFAULT_P_HIGH)
     }
 
@@ -80,11 +80,9 @@ impl ScalarQuantizer {
         dimension: usize,
         p_low: f32,
         p_high: f32,
-    ) -> contextra_types::Result<Self> {
+    ) -> crate::error::Result<Self> {
         if dimension == 0 {
-            return Err(contextra_types::ContextraError::invalid_input(
-                "Quantizer dimension must be greater than 0",
-            ));
+            return Err(crate::error::VectorError::InvalidInput("Quantizer dimension must be greater than 0".into()));
         }
 
         if !p_low.is_finite()
@@ -93,23 +91,21 @@ impl ScalarQuantizer {
             || p_high > 1.0
             || p_low >= p_high
         {
-            return Err(contextra_types::ContextraError::invalid_input(format!(
+            return Err(crate::error::VectorError::InvalidInput(format!(
                 "Invalid percentiles: p_low ({p_low}) and p_high ({p_high}) must satisfy 0.0 <= p_low < p_high <= 1.0"
             )));
         }
 
         for (idx, vec) in batch.iter().enumerate() {
             if vec.len() != dimension {
-                return Err(contextra_types::ContextraError::invalid_input(format!(
+                return Err(crate::error::VectorError::InvalidInput(format!(
                     "Vector at index {idx} has dimension {}, expected {dimension}",
                     vec.len()
                 )));
             }
             for &val in *vec {
                 if !val.is_finite() {
-                    return Err(contextra_types::ContextraError::invalid_input(
-                        "training data contains NaN or infinite values",
-                    ));
+                    return Err(crate::error::VectorError::InvalidInput("training data contains NaN or infinite values".into()));
                 }
             }
         }
@@ -308,18 +304,16 @@ impl ScalarQuantizer {
     }
 
     /// Quantizes an `f32` vector to `u8`.
-    pub fn quantize(&self, vector: &[f32]) -> contextra_types::Result<Vec<u8>> {
+    pub fn quantize(&self, vector: &[f32]) -> crate::error::Result<Vec<u8>> {
         if self.mins.len() < self.dimension
             || self.maxes.len() < self.dimension
             || self.scales.len() < self.dimension
         {
-            return Err(contextra_types::ContextraError::invalid_input(
-                "Quantizer internal state is corrupted or inconsistent with dimension",
-            ));
+            return Err(crate::error::VectorError::InvalidInput("Quantizer internal state is corrupted or inconsistent with dimension".into()));
         }
 
         if vector.len() != self.dimension {
-            return Err(contextra_types::ContextraError::invalid_input(format!(
+            return Err(crate::error::VectorError::InvalidInput(format!(
                 "Vector dimension mismatch: expected {}, got {}",
                 self.dimension,
                 vector.len()
@@ -329,12 +323,10 @@ impl ScalarQuantizer {
         let mut is_out = false;
         for (i, &v) in vector.iter().enumerate().take(self.dimension) {
             let min_v = self.mins.get(i).copied().ok_or_else(|| {
-                contextra_types::ContextraError::invalid_input("Quantizer mins index out of bounds")
+                crate::error::VectorError::InvalidInput("Quantizer mins index out of bounds".into())
             })?;
             let max_v = self.maxes.get(i).copied().ok_or_else(|| {
-                contextra_types::ContextraError::invalid_input(
-                    "Quantizer maxes index out of bounds",
-                )
+                crate::error::VectorError::InvalidInput("Quantizer maxes index out of bounds".into())
             })?;
             if v < min_v || v > max_v {
                 is_out = true;
@@ -361,17 +353,13 @@ impl ScalarQuantizer {
         let mut quantized = Vec::with_capacity(self.dimension);
         for (i, &v) in vector.iter().enumerate().take(self.dimension) {
             let min_v = self.mins.get(i).copied().ok_or_else(|| {
-                contextra_types::ContextraError::invalid_input("Quantizer mins index out of bounds")
+                crate::error::VectorError::InvalidInput("Quantizer mins index out of bounds".into())
             })?;
             let max_v = self.maxes.get(i).copied().ok_or_else(|| {
-                contextra_types::ContextraError::invalid_input(
-                    "Quantizer maxes index out of bounds",
-                )
+                crate::error::VectorError::InvalidInput("Quantizer maxes index out of bounds".into())
             })?;
             let scale_v = self.scales.get(i).copied().ok_or_else(|| {
-                contextra_types::ContextraError::invalid_input(
-                    "Quantizer scales index out of bounds",
-                )
+                crate::error::VectorError::InvalidInput("Quantizer scales index out of bounds".into())
             })?;
             let clamped = v.clamp(min_v, max_v);
             let byte_val = ((clamped - min_v) * scale_v).round().clamp(0.0, 255.0) as u8;
@@ -382,15 +370,13 @@ impl ScalarQuantizer {
     }
 
     /// Dequantizes a `u8` vector back to `f32`.
-    pub fn dequantize(&self, vector: &[u8]) -> contextra_types::Result<Vec<f32>> {
+    pub fn dequantize(&self, vector: &[u8]) -> crate::error::Result<Vec<f32>> {
         if self.inv_scales.len() < self.dimension || self.mins.len() < self.dimension {
-            return Err(contextra_types::ContextraError::invalid_input(
-                "Quantizer internal state is corrupted or inconsistent with dimension",
-            ));
+            return Err(crate::error::VectorError::InvalidInput("Quantizer internal state is corrupted or inconsistent with dimension".into()));
         }
 
         if vector.len() != self.dimension {
-            return Err(contextra_types::ContextraError::invalid_input(format!(
+            return Err(crate::error::VectorError::InvalidInput(format!(
                 "Vector dimension mismatch: expected {}, got {}",
                 self.dimension,
                 vector.len()
@@ -400,12 +386,10 @@ impl ScalarQuantizer {
         let mut dequantized = Vec::with_capacity(self.dimension);
         for (i, &v) in vector.iter().enumerate().take(self.dimension) {
             let inv_scale_v = self.inv_scales.get(i).copied().ok_or_else(|| {
-                contextra_types::ContextraError::invalid_input(
-                    "Quantizer inv_scales index out of bounds",
-                )
+                crate::error::VectorError::InvalidInput("Quantizer inv_scales index out of bounds".into())
             })?;
             let min_v = self.mins.get(i).copied().ok_or_else(|| {
-                contextra_types::ContextraError::invalid_input("Quantizer mins index out of bounds")
+                crate::error::VectorError::InvalidInput("Quantizer mins index out of bounds".into())
             })?;
             dequantized.push(f32::from(v) * inv_scale_v + min_v);
         }
@@ -420,11 +404,9 @@ impl ScalarQuantizer {
         query: &[f32],
         quantized: &[u8],
         metric: DistanceMetric,
-    ) -> contextra_types::Result<f32> {
+    ) -> crate::error::Result<f32> {
         if query.len() != quantized.len() {
-            return Err(contextra_types::ContextraError::invalid_input(
-                "Vector dimensions must match",
-            ));
+            return Err(crate::error::VectorError::InvalidInput("Vector dimensions must match".into()));
         }
 
         let acc = match metric {
@@ -464,9 +446,7 @@ impl ScalarQuantizer {
                 -dot
             }
             _ => {
-                return Err(contextra_types::ContextraError::invalid_input(
-                    "Unsupported distance metric",
-                ))
+                return Err(crate::error::VectorError::InvalidInput("Unsupported distance metric".into()))
             }
         };
         Ok(acc)
@@ -479,11 +459,9 @@ impl ScalarQuantizer {
         q1: &[u8],
         q2: &[u8],
         metric: DistanceMetric,
-    ) -> contextra_types::Result<f32> {
+    ) -> crate::error::Result<f32> {
         if q1.len() != q2.len() {
-            return Err(contextra_types::ContextraError::invalid_input(
-                "Vector dimensions must match",
-            ));
+            return Err(crate::error::VectorError::InvalidInput("Vector dimensions must match".into()));
         }
 
         let mut dot = 0.0_f32;
@@ -512,9 +490,7 @@ impl ScalarQuantizer {
             DistanceMetric::Euclidean => dist_sq.sqrt(),
             DistanceMetric::DotProduct => -dot,
             _ => {
-                return Err(contextra_types::ContextraError::invalid_input(
-                    "Unsupported distance metric",
-                ))
+                return Err(crate::error::VectorError::InvalidInput("Unsupported distance metric".into()))
             }
         };
         Ok(acc)
@@ -559,7 +535,7 @@ mod quantize_validation_tests {
     }
 
     #[test]
-    fn test_drift_ratio_accumulation_and_pure_calculate_vector_drift() -> contextra_types::Result<()>
+    fn test_drift_ratio_accumulation_and_pure_calculate_vector_drift() -> crate::error::Result<()>
     {
         let vec1 = vec![0.0, 5.0, 10.0];
         let vec2 = vec![10.0, 5.0, 0.0];
@@ -590,7 +566,7 @@ mod quantize_validation_tests {
     }
 
     #[test]
-    fn test_sq8_theoretical_error_bound_property() -> contextra_types::Result<()> {
+    fn test_sq8_theoretical_error_bound_property() -> crate::error::Result<()> {
         let dim = 4;
         let batch = [
             [-10.0, 0.0, 50.0, 100.0].as_slice(),

@@ -7,10 +7,11 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
-use contextra_types::{DocId, RequestContext, Result};
+use crate::types::DocId;
+use contextra_types::{RequestContext};
 use zeroize::Zeroize;
 
-use super::types::{HnswIndex, VectorData};
+use crate::hnsw::types::{HnswIndex, VectorData};
 
 /// Neutrale Bereinigungs- und Wartungsroutine für Vektorknoten.
 ///
@@ -35,7 +36,7 @@ pub fn hnsw_purger(index: Arc<HnswIndex>) -> Arc<dyn Purger> {
 
 #[allow(deprecated)]
 impl Purger for HnswPurger {
-    fn purge(&self, _ctx: &RequestContext, target: &ScanTarget) -> Result<PurgeStats> {
+    fn purge(&self, _ctx: &RequestContext, target: &ScanTarget) -> contextra_types::Result<PurgeStats> {
         let mut total_purged = 0u64;
         let mut bytes_freed = 0u64;
 

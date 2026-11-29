@@ -1,3 +1,5 @@
+#![cfg(feature = "ports-compat")]
+use contextra_vector::DocId as LocalDocId;
 use contextra_types::DocId;
 use contextra_vector::acorn::{compute_gamma_edge_budget, FilteredIndex, NaiveReferenceIndex};
 
@@ -7,14 +9,14 @@ fn test_naive_reference_top_k_with_equality_predicate() {
 
     // Build small dataset of 20 2D points: (0,0), (1,0), (2,0), ... (19,0)
     for i in 0..20u64 {
-        index.insert(DocId::from(i), vec![i as f32, 0.0]);
+        index.insert((DocId::from(i)).into(), vec![i as f32, 0.0]);
     }
 
     let query = [2.1f32, 0.0f32];
     let target_ids = [2u64, 3u64, 4u64, 10u64];
 
     // Predicate matching only target_ids
-    let predicate = move |id: DocId| target_ids.contains(&(id.inner() as u64));
+    let predicate = move |id: LocalDocId| target_ids.contains(&(id.inner() as u64));
 
     // Search k=3 nearest neighbors among matching predicate points
     let k = 3;
@@ -29,13 +31,13 @@ fn test_naive_reference_top_k_with_equality_predicate() {
     // 1st: DocId(2) -> dist = |2.1 - 2.0| = 0.1
     // 2nd: DocId(3) -> dist = |2.1 - 3.0| = 0.9
     // 3rd: DocId(4) -> dist = |2.1 - 4.0| = 1.9
-    assert_eq!(results[0].0, DocId::from(2u64));
+    assert_eq!(results[0].0, (DocId::from(2u64)).into());
     assert!((results[0].1 - 0.1).abs() < 1e-5);
 
-    assert_eq!(results[1].0, DocId::from(3u64));
+    assert_eq!(results[1].0, (DocId::from(3u64)).into());
     assert!((results[1].1 - 0.9).abs() < 1e-5);
 
-    assert_eq!(results[2].0, DocId::from(4u64));
+    assert_eq!(results[2].0, (DocId::from(4u64)).into());
     assert!((results[2].1 - 1.9).abs() < 1e-5);
 }
 
