@@ -89,6 +89,13 @@ impl From<u128> for DocId {
     }
 }
 
+#[cfg(feature = "docid-128")]
+impl From<u64> for DocId {
+    fn from(val: u64) -> Self {
+        Self(u128::from(val))
+    }
+}
+
 /// Transaktions-Identifikator (64-Bit).
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,

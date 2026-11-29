@@ -278,6 +278,17 @@ impl From<u64> for DocId {
     }
 }
 
+#[cfg(not(feature = "docid-128"))]
+impl TryFrom<u128> for DocId {
+    type Error = ContextraError;
+
+    fn try_from(id: u128) -> Result<Self> {
+        u64::try_from(id)
+            .map(Self)
+            .map_err(|_| ContextraError::invalid_input("DocId exceeds the configured 64-bit width"))
+    }
+}
+
 #[cfg(feature = "docid-128")]
 impl From<u128> for DocId {
     fn from(id: u128) -> Self {

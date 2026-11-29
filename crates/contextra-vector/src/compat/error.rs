@@ -40,9 +40,12 @@ impl From<VectorError> for contextra_types::ContextraError {
                     },
                 )
             }
-            VectorError::NodeNotFound(doc) => contextra_types::ContextraError::GraphRepairFailed(
-                contextra_types::HnswDeletionError::NodeNotFound(doc.into()),
-            ),
+            VectorError::NodeNotFound(doc) => match contextra_types::DocId::try_from(doc) {
+                Ok(doc) => contextra_types::ContextraError::GraphRepairFailed(
+                    contextra_types::HnswDeletionError::NodeNotFound(doc),
+                ),
+                Err(error) => contextra_types::ContextraError::invalid_input(error.to_string()),
+            },
             VectorError::Conflict(msg) => contextra_types::ContextraError::Conflict(msg),
             VectorError::Concurrency(msg) => contextra_types::ContextraError::Index(msg),
             VectorError::Io(msg) => contextra_types::ContextraError::Io(std::io::Error::other(msg)),
