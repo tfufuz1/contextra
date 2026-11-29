@@ -8,7 +8,6 @@ use contextra_ports::{
     LayerError,
     BoxFuture,
 };
-use contextra_types::DocId;
 use contextra_types::{Cursor, LayerProgress};
 
 use super::scanner::HnswScanner;
@@ -26,16 +25,37 @@ impl HnswErasure {
         Self { scanner: HnswScanner::new(Arc::clone(&index)), index }
     }
 
-    fn scoped_docs(&self, scope: &ResolvedScope) -> BTreeSet<DocId> {
+    fn scoped_docs(
+        &self,
+        scope: &ResolvedScope,
+    ) -> std::result::Result<BTreeSet<crate::types::DocId>, LayerError> {
         let broad = scope.docs.iter().any(|d| !matches!(d, DocScope::Set { .. }));
-        let mut docs: BTreeSet<DocId> = scope.docs.iter().flat_map(|d| match d {
-            DocScope::Set { docs, .. } => docs.iter().copied().collect::<Vec<_>>(),
-            DocScope::Collection { .. } | DocScope::Tenant { .. } => Vec::new(),
-        }).collect();
-        if broad {
-            docs.extend(self.index.inner.hot.doc_to_node.read().keys().copied().map(DocId::from));
+        let mut docs = BTreeSet::new();
+        for doc_scope in &scope.docs {
+            if let DocScope::Set { docs: scoped, .. } = doc_scope {
+                for doc in scoped {
+                    docs.insert(crate::types::DocId::try_from(*doc).map_err(|_| {
+                        Self::layer_error(
+                            contextra_types::LayerErrorKind::Permanent,
+                            "doc_id_width_mismatch",
+                        )
+                    })?);
+                }
+            }
         }
-        docs
+        if broad {
+            docs.extend(
+                self.index
+                    .inner
+                    .hot
+                    .doc_to_node
+                    .read()
+                    .keys()
+                    .copied()
+                    .map(crate::types::DocId::from),
+            );
+        }
+        Ok(docs)
     }
 
     fn layer_error(kind: contextra_types::LayerErrorKind, detail: &'static str) -> LayerError {
@@ -48,8 +68,7 @@ impl ErasureLayer for HnswErasure {
 
     fn on_gate<'a>(&'a self, scope: &'a ResolvedScope) -> BoxFuture<'a, std::result::Result<(), LayerError>> {
         Box::pin(async move {
-            let docs: std::collections::BTreeSet<crate::types::DocId> =
-                self.scoped_docs(scope).into_iter().map(crate::types::DocId::from).collect();
+            let docs = self.scoped_docs(scope)?;
             let mut mask = self.index.inner.cold.erased_docs.write();
             if docs.iter().all(|doc| mask.contains(doc)) { return Ok(()); }
             let mut next = (**mask).clone();
@@ -61,7 +80,7 @@ impl ErasureLayer for HnswErasure {
 
     fn purge<'a>(&'a self, scope: &'a ResolvedScope, cx: &'a PurgeCx<'a>) -> BoxFuture<'a, std::result::Result<PurgeOutcome, LayerError>> {
         Box::pin(async move {
-            let docs = self.scoped_docs(scope);
+            let docs = self.scoped_docs(scope)?;
             let mut nodes: Vec<usize> = {
                 let map = self.index.inner.hot.doc_to_node.read();
                 docs.iter().filter_map(|d| map.get(&d.inner()).copied()).collect()

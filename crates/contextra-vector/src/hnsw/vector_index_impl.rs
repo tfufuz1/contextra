@@ -601,6 +601,20 @@ pub struct HnswCompactStats {
     pub active_docs: usize,
 }
 
+fn doc_id_from_external(id: ExternalId) -> ContractResult<DocId> {
+    #[cfg(feature = "docid-128")]
+    {
+        Ok(DocId::from(id.0))
+    }
+
+    #[cfg(not(feature = "docid-128"))]
+    {
+        u64::try_from(id.0)
+            .map(DocId::from)
+            .map_err(|_| ContractError::InvalidInput("External ID exceeds the configured DocId width"))
+    }
+}
+
 impl Index<ExternalId, [f32]> for HnswIndex {
     type Hit = ScoredPoint;
 
@@ -633,7 +647,7 @@ impl Index<ExternalId, [f32]> for HnswIndex {
             embedding.push(val);
         }
 
-        let doc_id = DocId::from(id.0 as u64);
+        let doc_id = doc_id_from_external(id)?;
         let _lock = self.inner.hot.write_mutex.lock();
         let current_tx = self.inner.hot.last_tx_id.fetch_add(1, Ordering::SeqCst) + 1;
 
@@ -645,7 +659,7 @@ impl Index<ExternalId, [f32]> for HnswIndex {
     }
 
     fn remove(&mut self, id: &ExternalId) -> ContractResult<bool> {
-        let doc_id = DocId::from(id.0 as u64);
+        let doc_id = doc_id_from_external(*id)?;
         let _lock = self.inner.hot.write_mutex.lock();
         let was_present = self
             .inner
@@ -788,7 +802,7 @@ impl Index<ExternalId, [f32]> for HnswIndex {
             };
 
             results.push(ScoredPoint {
-                id: ExternalId(doc_id.inner() as u128),
+                id: ExternalId(u128::from(doc_id.inner())),
                 score,
             });
         }

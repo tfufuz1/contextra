@@ -9,10 +9,7 @@
 //! [`Metric`] support and the safe, allocation-free scalar reference implementation [`ScalarKernel`]
 //! according to architecture principles §3.1 and §3.3.
 
-#[path = "contract.rs"]
-pub mod contract;
-
-use contract::{DistanceFn, Error as ContractError, Metric as ContractMetric};
+use crate::contract::{DistanceFn, Error as ContractError, Metric as ContractMetric};
 use crate::error::VectorError;
 use crate::types::DistanceMetric;
 use crate::error::Result;

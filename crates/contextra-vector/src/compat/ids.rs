@@ -1,16 +1,29 @@
 //! Verlustfreie Abbildung der Kerntypen auf die Workspace-Typen (gleiches Layout, siehe Tests).
 
-use crate::types as local;
+use crate::{error::VectorError, types as local};
 
-impl From<contextra_types::DocId> for local::DocId {
-    fn from(d: contextra_types::DocId) -> Self {
-        Self(d.0)
+impl TryFrom<contextra_types::DocId> for local::DocId {
+    type Error = VectorError;
+
+    fn try_from(d: contextra_types::DocId) -> Result<Self, Self::Error> {
+        let value = u128::from(d.0);
+        #[cfg(not(feature = "docid-128"))]
+        let value = u64::try_from(value).map_err(|_| {
+            VectorError::InvalidInput("workspace DocId exceeds vector's configured width".into())
+        })?;
+        Ok(Self(value))
     }
 }
 
-impl From<local::DocId> for contextra_types::DocId {
-    fn from(d: local::DocId) -> Self {
-        Self(d.0)
+impl TryFrom<local::DocId> for contextra_types::DocId {
+    type Error = VectorError;
+
+    fn try_from(d: local::DocId) -> Result<Self, Self::Error> {
+        contextra_types::DocId::try_from(u128::from(d.0)).map_err(|error| {
+            VectorError::InvalidInput(format!(
+                "vector DocId cannot be represented by workspace types: {error}"
+            ))
+        })
     }
 }
 
@@ -26,9 +39,14 @@ impl From<local::TxId> for contextra_types::TxId {
     }
 }
 
-impl From<local::ScoredDocument> for contextra_types::ScoredDocument {
-    fn from(s: local::ScoredDocument) -> Self {
-        contextra_types::ScoredDocument::new(s.doc_id.into(), s.score)
+impl TryFrom<local::ScoredDocument> for contextra_types::ScoredDocument {
+    type Error = VectorError;
+
+    fn try_from(s: local::ScoredDocument) -> Result<Self, Self::Error> {
+        Ok(contextra_types::ScoredDocument::new(
+            s.doc_id.try_into()?,
+            s.score,
+        ))
     }
 }
 
