@@ -1,3 +1,4 @@
+#![cfg(feature = "ports-compat")]
 // FILE-CONTEXT
 // ZWECK: Concurrency & Unveränderlichkeitstest für Quantisierer unter parallelem Zugriff.
 

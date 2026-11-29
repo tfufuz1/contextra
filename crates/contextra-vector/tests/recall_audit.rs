@@ -1,3 +1,4 @@
+#![cfg(feature = "ports-compat")]
 // FILE-CONTEXT
 // ZWECK: Audit-Testsuite für HNSW & DiskANN Graph-Korrektheit & Brute-Force Recall
 // STAND: TS:2026-08-31T00:00:00Z
@@ -5,7 +6,8 @@
 #![cfg(feature = "experimental-diskann")]
 
 use contextra_ports::VectorIndex;
-use contextra_types::{DistanceMetric, DocId, TxId};
+use contextra_types::{DocId, TxId};
+use contextra_vector::{DistanceMetric};
 use contextra_vector::diskann::{DiskAnnConfig, DiskAnnIndex};
 use contextra_vector::hnsw::{HnswConfig, HnswIndex};
 use rand::seq::SliceRandom;
@@ -188,7 +190,7 @@ async fn test_diskann_recall_matrix() {
             };
 
             let index = DiskAnnIndex::try_new(config).unwrap();
-            index.build(&vectors, &ids).await.unwrap();
+            index.build(&vectors, &to_local(&ids)).await.unwrap();
 
             let mut recall_sum = 0.0f64;
             let num_queries = 20;
@@ -459,4 +461,9 @@ async fn test_concurrency_stress_inserts_and_searches() {
         index.check_connectivity().is_ok(),
         "Graph connectivity must remain healthy"
     );
+}
+
+
+fn to_local(ids: &[DocId]) -> Vec<contextra_vector::DocId> {
+    ids.iter().map(|d| contextra_vector::DocId::from(*d)).collect()
 }

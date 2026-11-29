@@ -322,7 +322,7 @@ async fn test_duplicate_insert_transaction_replay_no_double_vector_entry() {
     );
 
     let map_doc_ids = col_reopened.vector_index().all_doc_ids_from_map();
-    let count_map = map_doc_ids.iter().filter(|&&id| id == doc_id).count();
+    let count_map = map_doc_ids.iter().filter(|&&id| id == contextra_vector::DocId::from(doc_id)).count();
 
     assert_eq!(
         count_map, 1,

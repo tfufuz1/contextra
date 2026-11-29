@@ -1,3 +1,4 @@
+#![cfg(feature = "ports-compat")]
 // FILE-CONTEXT
 // ZWECK: Durability-Verhalten des HNSW-Save-Pfads (WP-2 / WP-5.2).
 // Invariante: INV-VEC-ATOMIC-1, INV-VEC-FSYNC-1 (Poisoning, keine Temp-Kollision, Sweep beim Laden).

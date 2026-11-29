@@ -1,3 +1,4 @@
+#![cfg(feature = "ports-compat")]
 // FILE-CONTEXT
 // ZWECK: Persistenz Mutationsmatrix-Test (Header- und Offset-Beschädigung).
 

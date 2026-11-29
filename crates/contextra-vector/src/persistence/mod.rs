@@ -9,7 +9,7 @@
 pub mod atomic;
 pub mod durable;
 mod header;
-mod mmap;
+pub(crate) mod mmap;
 mod node;
 
 #[cfg(test)]

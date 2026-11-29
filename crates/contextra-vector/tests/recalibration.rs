@@ -1,3 +1,4 @@
+#![cfg(feature = "ports-compat")]
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};
 use contextra_vector::hnsw::{HnswConfig, HnswIndex};
@@ -13,7 +14,7 @@ async fn test_quantizer_recalibration() {
         ef_construction: 100,
         ef_search: 50,
         rebuild_threshold: 0.8,
-        distance_metric: contextra_types::DistanceMetric::Euclidean,
+        distance_metric: contextra_vector::DistanceMetric::Euclidean,
         quantize: true,
         quantizer_recalibration_sample_size: 1000,
         ..Default::default()

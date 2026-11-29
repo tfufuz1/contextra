@@ -1,9 +1,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::await_holding_lock)]
 use super::*;
-use contextra_ports::MetricsSink;
-use contextra_ports::Rng;
-use contextra_ports::VectorIndex;
-use contextra_types::{ContextraError, DistanceMetric, DocId, TxId};
+use crate::types::MetricsSink;
+use crate::types::Rng;
+use crate::error::VectorError;
+use crate::types::DistanceMetric;
+use crate::types::DocId;
+use crate::types::TxId;
 use parking_lot::Mutex;
 
 fn test_config(dim: usize) -> HnswConfig {
@@ -34,27 +36,27 @@ async fn test_hnsw_topology_and_search_determinism() {
         .build()
         .expect("valid config");
 
-    let rng1 = std::sync::Arc::new(contextra_ports::SeededRng::new(seed));
-    let rng2 = std::sync::Arc::new(contextra_ports::SeededRng::new(seed));
+    let rng1 = std::sync::Arc::new(crate::types::SeededRng::new(seed));
+    let rng2 = std::sync::Arc::new(crate::types::SeededRng::new(seed));
 
     let idx1 = HnswIndex::try_new_with_rng(config.clone(), rng1).expect("idx1 creation");
     let idx2 = HnswIndex::try_new_with_rng(config, rng2).expect("idx2 creation");
 
-    let sm = contextra_ports::SeededRng::new(1001);
+    let sm = crate::types::SeededRng::new(1001);
     let mut vecs = Vec::with_capacity(n);
     for _ in 0..n {
-        let v: Vec<f32> = (0..dim).map(|_| sm.next_unit_f64() as f32).collect();
+        let v: Vec<f32> = (0..dim).map(|_| sm.next_f64() as f32).collect();
         vecs.push(v);
     }
 
     let tx = TxId::new(1);
     for (i, v) in vecs.iter().enumerate() {
         let doc_id = DocId::from((i as u64 + 1) as u64);
-        idx1.insert(tx, doc_id, v).await.expect("idx1 insert");
-        idx2.insert(tx, doc_id, v).await.expect("idx2 insert");
+        idx1.insert_core(tx, doc_id, v).await.expect("idx1 insert");
+        idx2.insert_core(tx, doc_id, v).await.expect("idx2 insert");
     }
-    idx1.commit(tx).await.expect("idx1 commit");
-    idx2.commit(tx).await.expect("idx2 commit");
+    idx1.commit_core(tx).await.expect("idx1 commit");
+    idx2.commit_core(tx).await.expect("idx2 commit");
 
     // 1. Verify exact layer assignments (topology) across all documents
     let docs_and_layers1 = idx1.all_doc_ids_and_layers();
@@ -71,11 +73,11 @@ async fn test_hnsw_topology_and_search_determinism() {
     );
 
     // 2. Verify search results are bitwise/identical
-    let query: Vec<f32> = (0..dim).map(|_| sm.next_unit_f64() as f32).collect();
-    let res1 = VectorIndex::search(&idx1, &query, 10)
+    let query: Vec<f32> = (0..dim).map(|_| sm.next_f64() as f32).collect();
+    let res1 = idx1.search_core(&query, 10)
         .await
         .expect("idx1 search");
-    let res2 = VectorIndex::search(&idx2, &query, 10)
+    let res2 = idx2.search_core(&query, 10)
         .await
         .expect("idx2 search");
 
@@ -138,12 +140,12 @@ fn test_hnsw_config_builder_and_validation() {
         ..Default::default()
     }
     .validate();
-    assert!(matches!(res_ef_c, Err(ContextraError::InvalidInput(_))));
+    assert!(matches!(res_ef_c, Err(VectorError::InvalidInput(_))));
 
     let res_builder_err = HnswConfigBuilder::new(128).m(16).ef_construction(8).build();
     assert!(matches!(
         res_builder_err,
-        Err(ContextraError::InvalidInput(_))
+        Err(VectorError::InvalidInput(_))
     ));
 }
 
@@ -158,11 +160,11 @@ async fn test_compact_seq_log() {
     let doc_id = DocId::from(1u64);
     let vec = vec![1.0, 2.0, 3.0, 4.0];
 
-    index.insert(tx, doc_id, &vec).await.expect("insert");
-    index.commit(tx).await.expect("commit");
+    index.insert_core(tx, doc_id, &vec).await.expect("insert");
+    index.commit_core(tx).await.expect("commit");
 
     index.compact_seq_log(10);
-    assert_eq!(index.len().await, 1);
+    assert_eq!(index.len_core().await, 1);
 }
 
 #[tokio::test]
@@ -176,7 +178,7 @@ async fn test_invalid_config_error() {
     let index = HnswIndex::new(config);
     let tx = TxId::new(1);
     let result = index
-        .insert(tx, DocId::from(1u64), &[1.0, 0.0, 0.0, 0.0])
+        .insert_core(tx, DocId::from(1u64), &[1.0, 0.0, 0.0, 0.0])
         .await;
     assert!(result.is_err());
     let err_msg = format!("{}", result.unwrap_err());
@@ -190,20 +192,20 @@ async fn test_insert_and_search() {
     let tx = TxId::new(1);
 
     index
-        .insert(tx, DocId::from(1u64), &[1.0, 0.0, 0.0, 0.0])
+        .insert_core(tx, DocId::from(1u64), &[1.0, 0.0, 0.0, 0.0])
         .await
         .expect("insert 1");
     index
-        .insert(tx, DocId::from(2u64), &[0.0, 1.0, 0.0, 0.0])
+        .insert_core(tx, DocId::from(2u64), &[0.0, 1.0, 0.0, 0.0])
         .await
         .expect("insert 2");
     index
-        .insert(tx, DocId::from(3u64), &[0.9, 0.1, 0.0, 0.0])
+        .insert_core(tx, DocId::from(3u64), &[0.9, 0.1, 0.0, 0.0])
         .await
         .expect("insert 3");
-    index.commit(tx).await.expect("commit");
+    index.commit_core(tx).await.expect("commit");
 
-    let results = VectorIndex::search(&index, &[1.0, 0.0, 0.0, 0.0], 2)
+    let results = index.search_core(&[1.0, 0.0, 0.0, 0.0], 2)
         .await
         .expect("search");
     assert!(!results.is_empty());
@@ -216,18 +218,18 @@ async fn test_delete() {
 
     let tx1 = TxId::new(1);
     index
-        .insert(tx1, DocId::from(1u64), &[1.0, 0.0, 0.0, 0.0])
+        .insert_core(tx1, DocId::from(1u64), &[1.0, 0.0, 0.0, 0.0])
         .await
         .expect("insert");
-    index.commit(tx1).await.expect("commit");
+    index.commit_core(tx1).await.expect("commit");
 
-    assert_eq!(index.len().await, 1);
+    assert_eq!(index.len_core().await, 1);
 
     let tx2 = TxId::new(2);
-    index.delete(tx2, DocId::from(1u64)).await.expect("delete");
-    index.commit(tx2).await.expect("commit");
+    index.delete_core(tx2, DocId::from(1u64)).await.expect("delete");
+    index.commit_core(tx2).await.expect("commit");
 
-    assert_eq!(index.len().await, 0);
+    assert_eq!(index.len_core().await, 0);
 }
 
 #[derive(Default)]
@@ -236,7 +238,7 @@ struct TestMetricsSink {
     histograms: Mutex<Vec<(String, f64, Vec<(String, String)>)>>,
 }
 
-impl contextra_ports::MetricsSink for TestMetricsSink {
+impl crate::types::MetricsSink for TestMetricsSink {
     fn record_counter(&self, name: &str, value: u64, labels: &[(&str, &str)]) {
         let label_vec = labels
             .iter()
@@ -273,10 +275,10 @@ async fn test_hnsw_rebuild_metrics_duration() {
 
     let tx = TxId::new(1);
     index
-        .insert(tx, DocId::from(1u64), &[1.0, 0.0, 0.0, 0.0])
+        .insert_core(tx, DocId::from(1u64), &[1.0, 0.0, 0.0, 0.0])
         .await
         .expect("insert");
-    index.commit(tx).await.expect("commit");
+    index.commit_core(tx).await.expect("commit");
 
     index.rebuild().expect("rebuild must succeed");
 
@@ -318,25 +320,25 @@ async fn test_hnsw_rebuild_exponential_backoff_and_alarm() {
 
     let tx1 = TxId::new(1);
     index
-        .insert(tx1, DocId::from(1u64), &[1.0, 0.0, 0.0, 0.0])
+        .insert_core(tx1, DocId::from(1u64), &[1.0, 0.0, 0.0, 0.0])
         .await
         .expect("insert 1");
     index
-        .insert(tx1, DocId::from(2u64), &[0.0, 1.0, 0.0, 0.0])
+        .insert_core(tx1, DocId::from(2u64), &[0.0, 1.0, 0.0, 0.0])
         .await
         .expect("insert 2");
-    index.commit(tx1).await.expect("commit 1");
+    index.commit_core(tx1).await.expect("commit 1");
 
     // Artificially induce high deletion rate (> 10%)
     let tx2 = TxId::new(2);
     index
-        .delete(tx2, DocId::from(1u64))
+        .delete_core(tx2, DocId::from(1u64))
         .await
         .expect("delete 1");
-    index.commit(tx2).await.expect("commit 2");
+    index.commit_core(tx2).await.expect("commit 2");
 
     assert!(
-        index.is_rebuild_required(),
+        index.is_rebuild_required_core(),
         "rebuild must be required due to high deletion ratio"
     );
 

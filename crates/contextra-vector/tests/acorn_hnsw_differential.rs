@@ -1,9 +1,12 @@
+#![cfg(feature = "ports-compat")]
 // FILE-CONTEXT
 // ZWECK: Differential-Testing & Recall-Regressionstests für HnswIndex::search_knn_acorn (Spec §8.5, §22.4).
 // INVARIANTEN: Zero Panic; Zero Cross-Contamination; Differential vs. NaiveReferenceIndex >= 95% Recall@k.
 
+use contextra_vector::DocId as LocalDocId;
 use contextra_ports::VectorIndex;
-use contextra_types::{DistanceMetric, DocId, TxId};
+use contextra_types::{DocId, TxId};
+use contextra_vector::{DistanceMetric};
 use contextra_vector::acorn::{compute_gamma_edge_budget, FilteredIndex, NaiveReferenceIndex};
 use contextra_vector::hnsw::{HnswConfig, HnswIndex};
 
@@ -77,7 +80,7 @@ async fn test_differential_acorn_hnsw_vs_naive_reference() -> Result<(), Box<dyn
         let mut rng = StdRng::seed_from_u64(tc.seed);
 
         let modulus = (1.0 / tc.selectivity).round() as u64;
-        let predicate = move |id: DocId| (id.inner() as u64) % modulus == 0;
+        let predicate = move |id: LocalDocId| (id.inner() as u64) % modulus == 0;
 
         let hnsw_cfg = HnswConfig {
             dimension: tc.dimension,
@@ -94,11 +97,11 @@ async fn test_differential_acorn_hnsw_vs_naive_reference() -> Result<(), Box<dyn
         let tx = TxId::new(1);
 
         for i in 1..=tc.num_points as u64 {
-            let doc_id = DocId::new(i.into());
+            let doc_id = LocalDocId::new(i.into());
             let vec = generate_random_vector(tc.dimension, &mut rng);
 
-            hnsw_index.insert(tx, doc_id, &vec).await?;
-            naive_index.insert(doc_id, vec);
+            hnsw_index.insert(tx, DocId::from(doc_id), &vec).await?;
+            naive_index.insert((doc_id).into(), vec);
         }
         hnsw_index.commit(tx).await?;
 
@@ -116,7 +119,7 @@ async fn test_differential_acorn_hnsw_vs_naive_reference() -> Result<(), Box<dyn
         // 1. Invariante: Zero-Cross-Contamination
         for (id, _dist) in &hnsw_results {
             assert!(
-                predicate(*id),
+                predicate((*id).into()),
                 "Test case {case_idx}: Returned document {id:?} violates the predicate!"
             );
         }
@@ -130,8 +133,8 @@ async fn test_differential_acorn_hnsw_vs_naive_reference() -> Result<(), Box<dyn
             continue;
         }
 
-        let naive_ids: HashSet<DocId> = naive_results.iter().map(|(id, _)| *id).collect();
-        let hnsw_ids: HashSet<DocId> = hnsw_results.iter().map(|(id, _)| *id).collect();
+        let naive_ids: HashSet<LocalDocId> = naive_results.iter().map(|(id, _)| *id).collect();
+        let hnsw_ids: HashSet<LocalDocId> = hnsw_results.iter().map(|(id, _)| *id).collect();
 
         let intersection_count = hnsw_ids.intersection(&naive_ids).count();
         let recall = intersection_count as f64 / naive_ids.len() as f64;
@@ -162,7 +165,7 @@ async fn test_high_selectivity_beam_starvation_regression() -> Result<(), Box<dy
     let selectivity = 0.01; // 1% selectivity: exactly 1 in 100 pass filter
 
     let modulus = 100u64;
-    let predicate = move |id: DocId| (id.inner() as u64) % modulus == 0;
+    let predicate = move |id: LocalDocId| (id.inner() as u64) % modulus == 0;
 
     let hnsw_cfg = HnswConfig {
         dimension: dim,
@@ -177,9 +180,9 @@ async fn test_high_selectivity_beam_starvation_regression() -> Result<(), Box<dy
     let tx = TxId::new(1);
 
     for i in 1..=num_points as u64 {
-        let doc_id = DocId::new(i.into());
+        let doc_id = LocalDocId::new(i.into());
         let vec = generate_random_vector(dim, &mut rng);
-        hnsw_index.insert(tx, doc_id, &vec).await?;
+        hnsw_index.insert(tx, DocId::from(doc_id), &vec).await?;
     }
     hnsw_index.commit(tx).await?;
 
@@ -195,7 +198,7 @@ async fn test_high_selectivity_beam_starvation_regression() -> Result<(), Box<dy
     let standard_search_results = hnsw_index.search(&query, 16).await?;
     let post_filter_results: Vec<_> = standard_search_results
         .into_iter()
-        .filter(|doc| predicate(doc.doc_id))
+        .filter(|doc| predicate(LocalDocId::from(doc.doc_id)))
         .collect();
 
     assert_eq!(
@@ -214,7 +217,7 @@ async fn test_high_selectivity_beam_starvation_regression() -> Result<(), Box<dy
 
     for (id, _dist) in &acorn_results {
         assert!(
-            predicate(*id),
+            predicate((*id).into()),
             "Returned document {id:?} in ACORN results violates predicate!"
         );
     }
@@ -240,12 +243,12 @@ async fn test_zero_cross_contamination_invariant() -> Result<(), Box<dyn std::er
 
     for i in 1..=300u64 {
         let vec = generate_random_vector(dim, &mut rng);
-        hnsw_index.insert(tx, DocId::new(i.into()), &vec).await?;
+        hnsw_index.insert(tx, DocId::from(LocalDocId::new(i.into())), &vec).await?;
     }
     hnsw_index.commit(tx).await?;
 
     // Arbitrary restrictor predicate (e.g. only prime IDs or specific ranges)
-    let predicate = |id: DocId| id.inner() > 100 && id.inner() % 3 == 0;
+    let predicate = |id: LocalDocId| id.inner() > 100 && id.inner() % 3 == 0;
 
     for _query_run in 0..20 {
         let query = generate_random_vector(dim, &mut rng);
@@ -255,7 +258,7 @@ async fn test_zero_cross_contamination_invariant() -> Result<(), Box<dyn std::er
 
         for (id, _dist) in &results {
             assert!(
-                predicate(*id),
+                predicate((*id).into()),
                 "Zero Cross-Contamination violation! Document {id:?} was returned but fails predicate!"
             );
         }

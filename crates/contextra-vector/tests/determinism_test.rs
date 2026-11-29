@@ -1,9 +1,10 @@
+#![cfg(feature = "ports-compat")]
 use std::sync::Arc;
 
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};
 
-use contextra_ports::{Rng, SeededRng};
+use contextra_vector::{Rng, SeededRng};
 use contextra_vector::hnsw::{HnswConfigBuilder, HnswIndex};
 
 #[tokio::test]
@@ -29,7 +30,7 @@ async fn test_hnsw_determinism_explicit_rng_same_topology() {
     for _ in 0..n {
         let mut v = vec![0.0f32; dim];
         for val in v.iter_mut() {
-            *val = input_rng.next_unit_f64() as f32;
+            *val = input_rng.next_f64() as f32;
         }
         vecs.push(v);
     }
@@ -74,7 +75,7 @@ async fn test_hnsw_determinism_default_try_new_reproducible() {
         let doc_id = DocId::new((i as u64 + 1).into());
         let mut v = vec![0.0f32; dim];
         for val in v.iter_mut() {
-            *val = input_rng.next_unit_f64() as f32;
+            *val = input_rng.next_f64() as f32;
         }
         idx1.insert(tx, doc_id, &v).await.unwrap();
         idx2.insert(tx, doc_id, &v).await.unwrap();
@@ -114,7 +115,7 @@ async fn test_hnsw_determinism_different_seeds_produce_different_layers() {
         let doc_id = DocId::new((i as u64 + 1).into());
         let mut v = vec![0.0f32; dim];
         for val in v.iter_mut() {
-            *val = input_rng.next_unit_f64() as f32;
+            *val = input_rng.next_f64() as f32;
         }
         idx1.insert(tx, doc_id, &v).await.unwrap();
         idx2.insert(tx, doc_id, &v).await.unwrap();

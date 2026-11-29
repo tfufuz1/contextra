@@ -1,4 +1,6 @@
-use contextra_types::{ContextraError, DistanceMetric, Result};
+use crate::error::VectorError;
+use crate::types::DistanceMetric;
+use crate::error::Result;
 
 use super::types::HNSW_REBUILD_DELETION_RATIO;
 
@@ -69,32 +71,28 @@ impl HnswConfig {
     /// Validates that the configuration parameters are within acceptable bounds.
     pub fn validate(&self) -> Result<()> {
         if self.dimension == 0 {
-            return Err(ContextraError::invalid_input(
-                "dimension must be greater than 0",
-            ));
+            return Err(VectorError::InvalidInput("dimension must be greater than 0".into()));
         }
         if self.m == 0 {
-            return Err(ContextraError::invalid_input("m must be greater than 0"));
+            return Err(VectorError::InvalidInput("m must be greater than 0".into()));
         }
         if self.ef_search == 0 {
-            return Err(ContextraError::invalid_input(
-                "ef_search must be greater than 0",
-            ));
+            return Err(VectorError::InvalidInput("ef_search must be greater than 0".into()));
         }
         if self.ef_construction < self.m {
-            return Err(ContextraError::invalid_input(format!(
+            return Err(VectorError::InvalidInput(format!(
                 "ef_construction ({}) must be >= m ({})",
                 self.ef_construction, self.m
             )));
         }
         if !(0.0..=1.0).contains(&self.rebuild_threshold) {
-            return Err(ContextraError::invalid_input(format!(
+            return Err(VectorError::InvalidInput(format!(
                 "rebuild_threshold ({}) must be between 0.0 and 1.0",
                 self.rebuild_threshold
             )));
         }
         if !(0.0..=1.0).contains(&self.quantizer_drift_threshold) {
-            return Err(ContextraError::invalid_input(format!(
+            return Err(VectorError::InvalidInput(format!(
                 "quantizer_drift_threshold ({}) must be between 0.0 and 1.0",
                 self.quantizer_drift_threshold
             )));

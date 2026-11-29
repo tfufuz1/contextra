@@ -16,7 +16,6 @@ klasse = "A"
 [dependencies]
 contextra-types = { workspace = true, optional = true }
 contextra-ports = { workspace = true, optional = true }
-contextra-mvcc = { workspace = true, optional = true }
 contextra-sys = { workspace = true, optional = true }
 subtle = "2.6"
 ahash = { workspace = true }
@@ -24,7 +23,7 @@ parking_lot = { workspace = true }
 rand = { workspace = true }
 roaring = { workspace = true }
 tracing = { workspace = true }
-memmap2 = { workspace = true }
+memmap2 = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }
 zeroize = "1.8"
 thiserror = { workspace = true }
@@ -37,17 +36,15 @@ serde = []
 tracing = []
 inspect = []
 experimental = ["experimental-diskann", "experimental-rabitq", "experimental-predicate-augmented-search"]
-mmap = []
+mmap = ["dep:memmap2", "dep:contextra-sys"]
 diskann = ["experimental-diskann"]
 quantize-rabitq = ["experimental-rabitq"]
 ports-compat = [
     "dep:contextra-ports",
     "dep:contextra-types",
-    "dep:contextra-mvcc",
-    "dep:contextra-sys",
 ]
 docid-128 = []
-experimental-diskann = []
+experimental-diskann = ["dep:memmap2"]
 experimental-rabitq = []
 experimental-predicate-augmented-search = []
 graph = []

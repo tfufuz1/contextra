@@ -1,3 +1,4 @@
+#![cfg(feature = "ports-compat")]
 #![cfg(feature = "experimental-rabitq")]
 
 // FILE-CONTEXT

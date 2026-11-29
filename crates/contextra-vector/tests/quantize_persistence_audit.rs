@@ -1,3 +1,4 @@
+#![cfg(feature = "ports-compat")]
 // FILE-CONTEXT
 // ZWECK: Audit-Testsuite für SQ8 Kendall-Tau Rangkorrelation, Persistence Roundtrips und Mmap Fault-Tolerance
 // STAND: TS:2026-08-31T00:00:00Z
@@ -6,7 +7,8 @@
 
 use contextra_ports::VectorIndex;
 use contextra_types::ContextraError;
-use contextra_types::{DistanceMetric, DocId, TxId};
+use contextra_types::{DocId, TxId};
+use contextra_vector::{DistanceMetric};
 use contextra_vector::diskann::{DiskAnnConfig, DiskAnnFallbackPolicy, DiskAnnIndex};
 use contextra_vector::hnsw::{HnswConfig, HnswIndex};
 use contextra_vector::persistence::MmapIndex;
@@ -255,7 +257,7 @@ async fn test_hnsw_and_diskann_persistence_roundtrip() {
         ..Default::default()
     };
     let diskann_index = DiskAnnIndex::try_new(diskann_config.clone()).unwrap();
-    diskann_index.build(&vectors, &ids).await.unwrap();
+    diskann_index.build(&vectors, &to_local(&ids)).await.unwrap();
 
     let diskann_pre_results = diskann_index.search(query, 5).await.unwrap();
 
@@ -286,7 +288,7 @@ async fn test_corrupted_mmap_file_handling() {
     tokio::fs::write(&empty_path, b"").await.unwrap();
     let res_empty_hnsw = MmapIndex::open(&empty_path);
     assert!(
-        matches!(res_empty_hnsw, Err(ContextraError::Storage(_))),
+        matches!(res_empty_hnsw, Err(contextra_vector::error::VectorError::Io(_))),
         "Opening empty file must return ContextraError::Storage"
     );
 
@@ -296,7 +298,7 @@ async fn test_corrupted_mmap_file_handling() {
     bad_bytes[0..4].copy_from_slice(b"BADM");
     tokio::fs::write(&bad_magic_path, &bad_bytes).await.unwrap();
     let res_bad_magic = MmapIndex::open(&bad_magic_path);
-    assert!(matches!(res_bad_magic, Err(ContextraError::Storage(_))));
+    assert!(matches!(res_bad_magic, Err(contextra_vector::error::VectorError::Io(_))));
 
     // 3. DiskANN Corrupt Magic Bytes
     let bad_diskann_path = temp_dir.path().join("bad_magic.idx");
@@ -310,7 +312,7 @@ async fn test_corrupted_mmap_file_handling() {
     })
     .unwrap();
     let res_diskann_load = diskann.load().await;
-    assert!(matches!(res_diskann_load, Err(ContextraError::Storage(_))));
+    assert!(matches!(res_diskann_load, Err(contextra_vector::error::VectorError::Io(_))));
 
     // 4. DiskANN Truncated Body (Valid header, but missing vector data)
     let trunc_diskann_path = temp_dir.path().join("truncated_body.idx");
@@ -346,4 +348,9 @@ async fn test_corrupted_mmap_file_handling() {
         load_res.is_err(),
         "Loading truncated mmap file must return Err(ContextraError) without panic"
     );
+}
+
+
+fn to_local(ids: &[DocId]) -> Vec<contextra_vector::DocId> {
+    ids.iter().map(|d| contextra_vector::DocId::from(*d)).collect()
 }

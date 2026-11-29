@@ -1,3 +1,4 @@
+#![cfg(feature = "ports-compat")]
 // FILE-CONTEXT
 // ZWECK: Beschädigte Nachbar-IDs im mmap-Reader dürfen nie als gültige Knoten erscheinen.
 // Invariante: INV-VEC-NOPANIC-1 (Nachbar-ID < node_count).
