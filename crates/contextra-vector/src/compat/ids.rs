@@ -76,3 +76,18 @@ impl From<local::VectorIndexStats> for contextra_ports::VectorIndexStats {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn workspace_ids_round_trip_without_changing_the_value() {
+        let workspace_id = contextra_types::DocId::from(42_u64);
+        let vector_id = local::DocId::try_from(workspace_id).expect("42 fits vector DocId");
+        let round_trip =
+            contextra_types::DocId::try_from(vector_id).expect("42 fits workspace DocId");
+
+        assert_eq!(round_trip, workspace_id);
+    }
+}

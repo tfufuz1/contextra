@@ -5,10 +5,10 @@
 //              Deterministische Sortierung (Score absteigend, DocId aufsteigend), Schranke MAX_SEARCH_K.
 
 use super::types::{DiskAnnIndex, SearchCandidate};
+use crate::error::Result;
 use crate::error::VectorError;
 use crate::types::DistanceMetric;
 use crate::types::DocId;
-use crate::error::Result;
 use crate::types::ScoredDocument;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
@@ -193,9 +193,9 @@ impl DiskAnnIndex {
 mod tests {
     use super::*;
     use crate::diskann::config::DiskAnnConfig;
-    use contextra_ports::VectorIndex;
     use crate::types::DistanceMetric;
-use crate::types::DocId;
+    use crate::types::DocId;
+    use contextra_ports::VectorIndex;
 
     #[tokio::test]
     async fn test_gamma_zero_regression_reduction() -> Result<()> {
@@ -220,17 +220,18 @@ use crate::types::DocId;
         index.build(&vecs, &ids).await?;
 
         let query = vec![10.0, 0.0, 0.0, 0.0];
-        let filter = |id: DocId| id.inner() % 2 == 0;
+        let filter = |id: contextra_types::DocId| id.0 % 2 == 0;
+        let local_filter = |id: DocId| id.inner() % 2 == 0;
 
         let filtered_res = index.search_filtered(&query, 5, Some(&filter)).await?;
         let augmented_res = index
-            .search_predicate_augmented(&query, 5, &filter, 0)
+            .search_predicate_augmented(&query, 5, &local_filter, 0)
             .await?;
 
         assert!(!filtered_res.is_empty());
         assert_eq!(filtered_res.len(), augmented_res.len());
         for (f, a) in filtered_res.iter().zip(augmented_res.iter()) {
-            assert_eq!(f.doc_id, a.doc_id);
+            assert_eq!(u128::from(f.doc_id.0), u128::from(a.doc_id.inner()));
             assert!((f.score - a.score).abs() < 1e-5);
         }
 
@@ -261,11 +262,12 @@ use crate::types::DocId;
 
         let query = vec![250.0, 0.0, 0.0, 0.0];
         // Low selectivity: < 2% matching documents (only DocIds divisible by 60)
-        let filter = |id: DocId| id.inner() % 60 == 0;
+        let filter = |id: contextra_types::DocId| id.0 % 60 == 0;
+        let local_filter = |id: DocId| id.inner() % 60 == 0;
 
         let filtered_res = index.search_filtered(&query, 5, Some(&filter)).await?;
         let augmented_res = index
-            .search_predicate_augmented(&query, 5, &filter, 2)
+            .search_predicate_augmented(&query, 5, &local_filter, 2)
             .await?;
 
         assert!(

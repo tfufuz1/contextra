@@ -3,12 +3,12 @@
 // ZWECK: Differential-Testing & Recall-Regressionstests für HnswIndex::search_knn_acorn (Spec §8.5, §22.4).
 // INVARIANTEN: Zero Panic; Zero Cross-Contamination; Differential vs. NaiveReferenceIndex >= 95% Recall@k.
 
-use contextra_vector::DocId as LocalDocId;
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};
-use contextra_vector::{DistanceMetric};
 use contextra_vector::acorn::{compute_gamma_edge_budget, FilteredIndex, NaiveReferenceIndex};
 use contextra_vector::hnsw::{HnswConfig, HnswIndex};
+use contextra_vector::DistanceMetric;
+use contextra_vector::DocId as LocalDocId;
 
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
@@ -100,8 +100,10 @@ async fn test_differential_acorn_hnsw_vs_naive_reference() -> Result<(), Box<dyn
             let doc_id = LocalDocId::new(i.into());
             let vec = generate_random_vector(tc.dimension, &mut rng);
 
-            hnsw_index.insert(tx, DocId::from(doc_id), &vec).await?;
-            naive_index.insert((doc_id).into(), vec);
+            hnsw_index
+                .insert(tx, contextra_types::DocId::try_from(doc_id)?, &vec)
+                .await?;
+            naive_index.insert(doc_id, vec);
         }
         hnsw_index.commit(tx).await?;
 
@@ -182,7 +184,9 @@ async fn test_high_selectivity_beam_starvation_regression() -> Result<(), Box<dy
     for i in 1..=num_points as u64 {
         let doc_id = LocalDocId::new(i.into());
         let vec = generate_random_vector(dim, &mut rng);
-        hnsw_index.insert(tx, DocId::from(doc_id), &vec).await?;
+        hnsw_index
+            .insert(tx, contextra_types::DocId::try_from(doc_id)?, &vec)
+            .await?;
     }
     hnsw_index.commit(tx).await?;
 
@@ -198,7 +202,12 @@ async fn test_high_selectivity_beam_starvation_regression() -> Result<(), Box<dy
     let standard_search_results = hnsw_index.search(&query, 16).await?;
     let post_filter_results: Vec<_> = standard_search_results
         .into_iter()
-        .filter(|doc| predicate(LocalDocId::from(doc.doc_id)))
+        .filter(|doc| {
+            predicate(
+                LocalDocId::try_from(doc.doc_id)
+                    .expect("workspace search DocId fits local vector width"),
+            )
+        })
         .collect();
 
     assert_eq!(
@@ -243,7 +252,13 @@ async fn test_zero_cross_contamination_invariant() -> Result<(), Box<dyn std::er
 
     for i in 1..=300u64 {
         let vec = generate_random_vector(dim, &mut rng);
-        hnsw_index.insert(tx, DocId::from(LocalDocId::new(i.into())), &vec).await?;
+        hnsw_index
+            .insert(
+                tx,
+                contextra_types::DocId::try_from(LocalDocId::new(i.into()))?,
+                &vec,
+            )
+            .await?;
     }
     hnsw_index.commit(tx).await?;
 

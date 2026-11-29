@@ -38,17 +38,19 @@ proptest! {
 
             // Pick a target node to delete that exists in index (e.g. node 1)
             let target_doc_id = DocId::new(1);
+            let local_target_doc_id =
+                contextra_vector::DocId::try_from(target_doc_id).expect("u64 fits vector DocId");
 
             let mut mut_index = index;
-            let stats = mut_index.remove_with_graph_repair((target_doc_id).into()).expect("remove_with_graph_repair succeeded");
+            let stats = mut_index.remove_with_graph_repair(local_target_doc_id).expect("remove_with_graph_repair succeeded");
 
-            assert_eq!(stats.doc_id, (target_doc_id).into());
+            assert_eq!(stats.doc_id, local_target_doc_id);
             assert!(stats.verified_no_ghost_pointers, "verified_no_ghost_pointers MUST be true");
 
             // Exhaustive verification scan using all_doc_ids_from_map
             let remaining_doc_ids = mut_index.all_doc_ids_from_map();
             for &id in &remaining_doc_ids {
-                assert_ne!(id, contextra_vector::DocId::from(target_doc_id), "Deleted doc_id MUST NOT exist in remaining doc_ids");
+                assert_ne!(id, local_target_doc_id, "Deleted doc_id MUST NOT exist in remaining doc_ids");
             }
         });
     }

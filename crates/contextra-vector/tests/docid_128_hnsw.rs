@@ -1,10 +1,10 @@
 #![cfg(feature = "ports-compat")]
 use contextra_ports::VectorIndex;
-use contextra_types::{ContextraError};
+use contextra_types::ContextraError;
 use contextra_types::{DocId, TxId};
-use contextra_vector::{DistanceMetric};
 use contextra_vector::hnsw::{HnswConfig, HnswIndex};
 use contextra_vector::persistence::MmapIndex;
+use contextra_vector::DistanceMetric;
 
 #[tokio::test]
 async fn test_docid_128_hnsw_basic_roundtrip() -> contextra_types::Result<()> {
@@ -32,7 +32,7 @@ async fn test_docid_128_hnsw_basic_roundtrip() -> contextra_types::Result<()> {
     assert_eq!(mmap_index.header().node_count(), 1);
 
     let record = mmap_index.get_node_record(0)?;
-    assert_eq!(record.doc_id, doc_id.inner());
+    assert_eq!(record.doc_id, u128::from(doc_id.inner()));
 
     let loaded_index = HnswIndex::try_new(config)?;
     loaded_index.load_mmap(&path)?;

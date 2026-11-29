@@ -302,6 +302,17 @@ impl std::fmt::Display for DocId {
     }
 }
 
+#[cfg(all(test, not(feature = "docid-128")))]
+mod doc_id_conversion_tests {
+    use super::DocId;
+
+    #[test]
+    fn rejects_values_outside_the_configured_width() {
+        let value = u128::from(u64::MAX) + 1;
+        assert!(DocId::try_from(value).is_err());
+    }
+}
+
 /// Internal entity identifier for graph nodes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[repr(transparent)]

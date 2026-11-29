@@ -143,9 +143,7 @@ async fn test_vector_deleted_process_killed_before_document_tombstone() {
 
     // Save HNSW index to ensure vector deletion persists to disk
     let hnsw_path = dir_path.join("hnsw.index");
-    col.vector_index()
-        .save(&hnsw_path)
-        .expect("save hnsw");
+    col.vector_index().save(&hnsw_path).expect("save hnsw");
 
     // 3. Direct query before repair_on_open: verify HNSW index alone returns 0 hits for doc_2
     let query_vec = vec![3.0, 1.0, 0.0, 0.0];
@@ -322,7 +320,9 @@ async fn test_duplicate_insert_transaction_replay_no_double_vector_entry() {
     );
 
     let map_doc_ids = col_reopened.vector_index().all_doc_ids_from_map();
-    let count_map = map_doc_ids.iter().filter(|&&id| id == contextra_vector::DocId::from(doc_id)).count();
+    let local_doc_id =
+        contextra_vector::DocId::try_from(doc_id).expect("workspace DocId fits vector width");
+    let count_map = map_doc_ids.iter().filter(|&&id| id == local_doc_id).count();
 
     assert_eq!(
         count_map, 1,

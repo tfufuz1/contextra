@@ -1,13 +1,13 @@
 #![cfg(feature = "ports-compat")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::needless_range_loop)]
 
-use contextra_vector::DocId as LocalDocId;
-use contextra_vector::SeededRng;
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};
-use contextra_vector::{DistanceMetric};
 use contextra_vector::acorn::FilteredIndex;
 use contextra_vector::hnsw::{HnswConfigBuilder, HnswIndex};
+use contextra_vector::DistanceMetric;
+use contextra_vector::DocId as LocalDocId;
+use contextra_vector::SeededRng;
 use std::sync::Arc;
 
 struct SimpleRng {
@@ -53,7 +53,9 @@ where
 {
     let mut matching: Vec<(DocId, f32)> = vectors
         .iter()
-        .filter(|(id, _)| predicate(LocalDocId::from(*id)))
+        .filter(|(id, _)| {
+            predicate(LocalDocId::try_from(*id).expect("workspace DocId fits vector width"))
+        })
         .map(|(id, vec)| {
             let dot = query
                 .iter()
@@ -132,7 +134,9 @@ async fn test_filtered_search_selectivity_recall() {
 
             // 1. Standard Post-Filtering Search
             let p_std = Arc::clone(&predicate);
-            let filter_fn = move |id: DocId| p_std(LocalDocId::from(id));
+            let filter_fn = move |id: DocId| {
+                p_std(LocalDocId::try_from(id).expect("workspace DocId fits vector width"))
+            };
             let results_std = idx
                 .search_filtered(&query, k_query, Some(&filter_fn))
                 .await
@@ -149,7 +153,10 @@ async fn test_filtered_search_selectivity_recall() {
             let gamma = 8;
             if let Ok(results_acorn) = idx.search_knn_acorn(&query, k_query, &acorn_pred, gamma) {
                 for (doc_id, _) in &results_acorn {
-                    if gt_set.contains(&DocId::from(*doc_id)) {
+                    if gt_set.contains(
+                        &contextra_types::DocId::try_from(*doc_id)
+                            .expect("vector DocId fits workspace width"),
+                    ) {
                         acorn_hits += 1;
                     }
                 }

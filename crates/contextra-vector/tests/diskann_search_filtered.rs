@@ -5,8 +5,8 @@
 
 use contextra_ports::VectorIndex;
 use contextra_types::{ContextraError, DocId};
-use contextra_vector::{DistanceMetric};
 use contextra_vector::diskann::{DiskAnnConfig, DiskAnnIndex};
+use contextra_vector::DistanceMetric;
 
 async fn setup_test_index(num_vectors: usize) -> (DiskAnnIndex, Vec<Vec<f32>>, tempfile::TempDir) {
     let temp_dir = tempfile::tempdir().expect("tempdir");
@@ -213,7 +213,8 @@ async fn test_diskann_search_filtered_deterministic() {
     }
 }
 
-
 fn to_local(ids: &[DocId]) -> Vec<contextra_vector::DocId> {
-    ids.iter().map(|d| contextra_vector::DocId::from(*d)).collect()
+    ids.iter()
+        .map(|d| contextra_vector::DocId::try_from(*d).expect("workspace DocId fits vector width"))
+        .collect()
 }

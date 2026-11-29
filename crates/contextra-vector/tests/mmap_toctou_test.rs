@@ -86,11 +86,11 @@ fn child_truncation_runner() {
     rt.block_on(async {
         use contextra_ports::VectorIndex;
         use contextra_types::{DocId, TxId};
-        use contextra_vector::{DistanceMetric};
         #[cfg(feature = "experimental-diskann")]
         use contextra_vector::diskann::{DiskAnnConfig, DiskAnnIndex};
         use contextra_vector::hnsw::{HnswConfig, HnswIndex};
         use contextra_vector::persistence::MmapIndex;
+        use contextra_vector::DistanceMetric;
 
         let temp_dir = tempfile::tempdir().unwrap();
         #[cfg(feature = "experimental-diskann")]
@@ -194,10 +194,10 @@ fn child_deletion_runner() {
     rt.block_on(async {
         use contextra_ports::VectorIndex;
         use contextra_types::{DocId, TxId};
-        use contextra_vector::{DistanceMetric};
         #[cfg(feature = "experimental-diskann")]
         use contextra_vector::diskann::{DiskAnnConfig, DiskAnnIndex};
         use contextra_vector::hnsw::{HnswConfig, HnswIndex};
+        use contextra_vector::DistanceMetric;
 
         let temp_dir = tempfile::tempdir().unwrap();
         #[cfg(feature = "experimental-diskann")]
@@ -270,7 +270,8 @@ fn child_deletion_runner() {
     });
 }
 
-
 fn to_local(ids: &[DocId]) -> Vec<contextra_vector::DocId> {
-    ids.iter().map(|d| contextra_vector::DocId::from(*d)).collect()
+    ids.iter()
+        .map(|d| contextra_vector::DocId::try_from(*d).expect("workspace DocId fits vector width"))
+        .collect()
 }

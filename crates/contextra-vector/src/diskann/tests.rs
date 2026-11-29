@@ -12,11 +12,11 @@ mod tests {
         DISKANN_INTEGRITY_KEY, DISKANN_VERSION, PENDING_WAL_MAGIC, PENDING_WAL_VERSION,
     };
     use crate::diskann::types::{DiskAnnIndex, SearchCandidate};
+    use crate::error::Result;
     use crate::error::VectorError;
-use crate::types::DistanceMetric;
-use crate::types::DocId;
-use crate::error::Result;
-use crate::types::TxId;
+    use crate::types::DistanceMetric;
+    use crate::types::DocId;
+    use crate::types::TxId;
     use std::collections::HashSet;
     use std::path::PathBuf;
 
@@ -130,6 +130,40 @@ use crate::types::TxId;
         assert_eq!(reloaded.len_core().await, 2);
         let res_reloaded = reloaded.search_core(&query, 1).await?;
         assert_eq!(res_reloaded[0].doc_id, DocId::from(20u64));
+
+        Ok(())
+    }
+
+    #[cfg(feature = "docid-128")]
+    #[tokio::test]
+    async fn test_diskann_docid128_tombstones_keep_high_bits() -> Result<()> {
+        let dir = tempfile::tempdir().map_err(|e| VectorError::Io(e.to_string()))?;
+        let config = DiskAnnConfig {
+            index_path: dir.path().join("docid128_tombstones.idx"),
+            dimension: 4,
+            max_degree: 4,
+            beam_width: 4,
+            distance_metric: DistanceMetric::Euclidean,
+            ..DiskAnnConfig::default()
+        };
+        let index = DiskAnnIndex::try_new(config.clone())?;
+        let id1 = DocId::from((1_u128 << 64) | 42);
+        let id2 = DocId::from((2_u128 << 64) | 42);
+        let vectors = [vec![1.0, 0.0, 0.0, 0.0], vec![0.0, 1.0, 0.0, 0.0]];
+
+        index.build(&vectors, &[id1, id2]).await?;
+        index.delete_core(TxId::new(1), id1).await?;
+
+        let remaining = index.all_doc_ids_core().await?;
+        assert_eq!(remaining, vec![id2]);
+        let hits = index.search_core(&vectors[0], 2).await?;
+        assert!(hits.iter().all(|hit| hit.doc_id != id1));
+
+        index.persist_delta().await?;
+        drop(index);
+        let reloaded = DiskAnnIndex::try_new(config)?;
+        reloaded.load().await?;
+        assert_eq!(reloaded.all_doc_ids_core().await?, vec![id2]);
 
         Ok(())
     }

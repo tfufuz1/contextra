@@ -1,10 +1,10 @@
 #![cfg(feature = "ports-compat")]
-use contextra_vector::DocId as LocalDocId;
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};
-use contextra_vector::{DistanceMetric};
 use contextra_vector::acorn::{compute_gamma_edge_budget, FilteredIndex, NaiveReferenceIndex};
 use contextra_vector::hnsw::{HnswConfig, HnswIndex};
+use contextra_vector::DistanceMetric;
+use contextra_vector::DocId as LocalDocId;
 
 #[tokio::test]
 async fn test_acorn_selectivity_zero_and_one_and_oracle() {
@@ -26,8 +26,15 @@ async fn test_acorn_selectivity_zero_and_one_and_oracle() {
         let doc_id = LocalDocId::new(i.into());
         let val = i as f32;
         let vec = vec![val, val * 0.5, val * 0.25, val * 0.1];
-        index.insert(tx, DocId::from(doc_id), &vec).await.expect("Insert");
-        oracle.insert((doc_id).into(), vec);
+        index
+            .insert(
+                tx,
+                contextra_types::DocId::try_from(doc_id).expect("local ID fits workspace width"),
+                &vec,
+            )
+            .await
+            .expect("Insert");
+        oracle.insert(doc_id, vec);
     }
     index.commit(tx).await.expect("Commit");
 
@@ -69,8 +76,12 @@ async fn test_acorn_selectivity_zero_and_one_and_oracle() {
     }
 
     // 4. Gelöschte Knoten dürfen nie im ACORN-Ergebnis auftauchen
-    index.remove((LocalDocId::new(4)).into()).expect("Remove doc 4");
-    index.remove((LocalDocId::new(6)).into()).expect("Remove doc 6");
+    index
+        .remove((LocalDocId::new(4)).into())
+        .expect("Remove doc 4");
+    index
+        .remove((LocalDocId::new(6)).into())
+        .expect("Remove doc 6");
 
     let res_even_after_delete = index
         .search_knn_acorn(&query, 5, &pred_even, gamma.max(1))
