@@ -1,6 +1,6 @@
 # Contextra – Master-Spezifikation für Agenten (MSA v2.0)
 
-*Stand 28.11.2026 · Basis: `tfufuz1/contextra` `main`, HEAD `d9ebd1192` · Ersetzt MSA v1.1 · Status: normativ*
+*Stand 29.11.2026 (Rev. 4) · Basis: `tfufuz1/contextra` `main`, HEAD `b6c2716` (Erasure-Code in `store`/`engine` seit `684a411` unverändert; `d9ebd1192` bleibt Mindeststand) · Ersetzt MSA v1.1 · Status: normativ*
 
 > **Verifikationsgrenze.** Statische Lesung des Klons (Dateien, `grep`, `Cargo.toml`-Auswertung mit `tomllib`). **Nichts wurde kompiliert, getestet oder ausgeführt.** Aussagen von v1.1 zu `cargo check` und Testläufen sind nicht übernommen. **✔** = am HEAD per Datei/Symbol belegt · **◐** = teilweise · **✖** = offen · **[?]** = statisch nicht entscheidbar, Prüfauftrag in Anhang C.
 
@@ -178,17 +178,17 @@ Lock-Rangordnung des Stores (✔ `lsm/lock_order.rs`), Erwerb strikt aufsteigend
 | F | `delete` löst nicht automatisch `erase(Document)` aus, nur *Regulated* |
 | G | Schlüsselableitung `PerDocument` Default, `PerSubject` in *Regulated* |
 
-### 5.3 Umsetzungsstand je Crate (HEAD `d9ebd1192`)
+### 5.3 Umsetzungsstand je Crate (HEAD `b6c2716`, Re-Verifikation 29.11.2026)
 
 | Crate | Stand | Offen |
 | --- | --- | --- |
 | `types` | ✔ Zustände, Garantien, Fehler | `ErasureError::LayerMissing`, `ContextraError::NotReady` (jeweils am Ende) |
-| `ports` | ◐ `erasure.rs` (`KeyScope`, `ReadGate`, `ErasureLayer`, `ErasureKernel`, …) ✔; **A-3 ✔** (`LAYER_TEXT`, `LAYER_CHECKPOINTS`, `WitnessLayer::text()/checkpoints()`) | A-1 `register_collapse`, A-4 `begin_purge`, A-8 `resume` |
-| `store` | ◐ Kernel, Gate, Filter, Journal, Ledger, Pending-Delete, `purge_lsm` in `store/src/erasure/` (7 Dateien) ✔ | K-33/A-2, K-45–K-47 (Kernel-Teil), K-50, K-51, Manifest-Zeuge |
+| `ports` | ◐ `erasure.rs` (`KeyScope`, `ReadGate`, `ErasureLayer`, `ErasureKernel`, …) ✔; **A-3 ✔** (`LAYER_TEXT`, `LAYER_CHECKPOINTS`, `WitnessLayer::text()/checkpoints()`) | A-1 `register_collapse`, A-8 `resume`; **A-4 ✔** (`begin_purge`, `ports/src/erasure.rs:765`) |
+| `store` | ◐ Kernel, Gate, Filter, Journal, Ledger, Pending-Delete, `purge_lsm` in `store/src/erasure/` (7 Dateien) ✔ | K-33/A-2 (am HEAD bestätigt, `erasure/mod.rs:394`, `lsm/recovery.rs:288`), K-45–K-47 (Kernel-Teil), K-50, K-51, Manifest-Zeuge |
 | `mvcc` | ✔ Snapshot-Entzug, Pin-Alterung (04) | K-55 (Ergebnis von `reap_expired` erfassen) |
 | `crypto` | ◐ `ErasureRoot`/`ErasureLabel` ✔, **ohne Verwender**; K-40 ✔ behoben | Wurzelquelle (A-2), Rückbau neu zuzuschneiden (E-32), Stufe 2 |
 | `text` | ◐ `TextErasure` ✔, **nicht verdrahtet** | Registrierung, Konformanzsuite voll, C8-Filter, `LAYER_TEXT` nutzen |
-| `vector` | ◐ `HnswErasure` ✔, **nicht verdrahtet**, kein Konformanztest | Registrierung, `TST-VEC-CB-1`, Datei-I/O (E-31) |
+| `vector` | ◐ `HnswErasure` ✔ (seit WP-1 in `vector/src/compat/erasure.rs`, hinter `ports-compat`), **nicht verdrahtet**, kein Konformanztest | Registrierung, `TST-VEC-CB-1`, Datei-I/O (E-31) |
 | `graph` | ✖ kein Layer, kein Zeuge (`EdgeProvenance` vorhanden) | `GraphErasure`, `LAYER_GRAPH` (S1) |
 | `checkpoint` | ◐ Restore-Sperre nur auf Meta-Schlüssel ✔ | Layer, Taint, Floor (A-5), Zeuge `Checkpoints` (S1) |
 | `engine` | ◐ `erasure/` (10 Dateien), Worker ✔; `register_erasure_layer` (`api.rs:218`) **ohne Produktivaufrufer** | K-45–K-49, K-52, K-53, K-56–K-58, `required_layers`, `erase_resume` |
@@ -218,6 +218,10 @@ Schwere: **S1** Löschzusage falsch oder Job hängt (blockiert Auslieferung) · 
 | K-56 | S2 | `tenant_of` fällt auf `SYSTEM` zurück | leerer Scope ⇒ `InvalidTarget` | E7 |
 | K-59 | S2 | G-2-/G-3-Baseline wächst (Engine-Löschkette, CRUD) | Verstöße beheben, Baseline schrumpft | E7 |
 | K-55 | S3 | `reap_expired`-Ergebnis verworfen | erfassen, in `exceptions`/Metrik | E7 |
+| K-61 | S1 | **Unlink ≠ Löschung (Medienebene).** G3 entfernt Dateien nur per `remove_file` (`store/src/erasure/pending.rs:216`); `store` hat keine Kante auf `durable-fs` (ADR B). `purged = true` bedeutet „aus dem Namensraum entfernt“, nicht „Bytes unwiederherstellbar“. `T-DEL-1` durchsucht nur Dateien | `ErasureStatus.media` (`Unlinked`/`Overwritten`/`CryptoErased`), Port `MediaScrub`, Stufe 2 für *Regulated* vorziehen (D-23…D-25) | E10, E9 |
+| K-62 | S1 | **Reihenfolge-Falle.** K-45 ist heute latent, weil keine Layer verdrahtet sind (`driver.rs:175` ruft `record_layer`, `begin_purge` kommt nur über `purge_store`, `mod.rs:1201`). E3 vor E0 schaltet den Fehler scharf | E0 ist harte Voraussetzung von E3 | E0 → E3 |
+| K-63 | S2 | **Statusdrift in der Doku.** A-4 stand als „✖“, ist im Kernel implementiert; Baseline-Zahlen veraltet (Lauf: 0 Verstöße, 28 Altlasten); Quelldokumente `docs/erasure/00–14` fehlen | Doku-Gate in CI (Symbol-Existenz, Baseline-Zahl), fehlende Quellen einchecken oder Verweise entfernen | E7 |
+| K-64 | S2 | `erasure_log_key` (HMAC der `ErasureId` im Ledger) hängt am pro Start neu gezogenen PRK: `erasure_id_hmac` ist nach Neustart nicht mehr korrelierbar, auch ohne `ledger_path` | mit K-33/A-2 beheben | E1 |
 
 **Weitere Altbefunde aus `00` §2, am HEAD nicht neu geprüft:** K-7/K-41 (Rückbau `legacy-erasure`, siehe E-32), K-10 (Manifest/Recovery auf `StoreIo`, hängt an WP-S1), K-11 (HNSW `save_internal` verschluckt Fehler, bestätigt durch `persistence/atomic.rs`), K-15 (WAL-Schnitt gesperrt bis `TST-STORE-ROT-1` grün), K-34 (= A-1), K-43 (`instrument` ohne `skip`, `delete.rs:14`), K-44 (`drop_collection` nicht atomar ⇒ wird `erase(Collection)`), K-25 (Legacy-Symbol nur in einem Store-Test).
 
@@ -228,7 +232,7 @@ Schwere: **S1** Löschzusage falsch oder Job hängt (blockiert Auslieferung) · 
 | A-1 | `ProgressSink::register_collapse(&self, keys: &[(Vec<u8>, Seq)])` und `ErasureKernel::register_collapse(id, keys)`; Treiber liefert `KernelProgress{kernel,id}` | ✖ nur `StoreErasureKernel::register_collapse` (`erasure/mod.rs:834`) | E1 |
 | A-2 | `ErasureRootProvider{ root(); is_external() }` in `store/src/key_source.rs`; `FileErasureRoot` (`<erasure_dir>/root.key`, 0600, `write_atomic`+`sync_dir`, nur beim allerersten Start erzeugt), `DerivedErasureRoot` (aus `KeyManager`), `StaticErasureRoot` (Tests); `open_early(&dyn ErasureRootProvider)`; Journal/Ledger ohne Wurzel ⇒ fail-closed, **nie** Neuerzeugung; *Regulated* + nicht externe Wurzel ⇒ Start verweigert; Schlüssel nur über `ErasureRoot::derive()` | ✖ (`ErasureRoot` in `crypto` ✔, keine Verwender) | E1 |
 | A-3 | Layer-Konstanten `LAYER_TEXT="TextIndex"`, `LAYER_CHECKPOINTS="Checkpoints"` | **✔** (`ports/src/scanner/layer.rs`) | – |
-| A-4 | `ErasureKernel::begin_purge(id)`, idempotent, aus `purge_store` extrahiert; setzt `Purging` (`PurgeStart`), Gate `Restricted → Erased`; Treiber ruft es vor dem ersten Layer jeder Runde; Journal-Format unverändert | ✖ | E0 |
+| A-4 | `ErasureKernel::begin_purge(id)`, idempotent, aus `purge_store` extrahiert; setzt `Purging` (`PurgeStart`), Gate `Restricted → Erased`; Treiber ruft es vor dem ersten Layer jeder Runde; Journal-Format unverändert | ◐ Kernel ✔ (`store/erasure/mod.rs:313,1187`), Port ✔, Testkit ✔; **Treiber ruft `begin_purge` nicht** (K-45) | E0 |
 | A-5 | Persistenter Erasure-Floor aus `completed_summaries` `(erasure_id_hmac, plan_hash, gated_seq, scope_digest)`; `restore_checkpoint` ⇒ `Erased`, wenn `gated_seq > meta.seq_no` und Checkpoint nicht `Rewritten`; Vergleich über `gated_seq` (Erase erzeugt keine `TxId`) | ✖ | E5 |
 | A-6 | `ErasureConfig.required_layers: BTreeSet<WitnessLayer>`; `accept` prüft `⊆ registriert`; *Regulated* ⇒ `{Text, Vector, Graph, Checkpoints}` (soweit gebaut), sonst `LayerMissing`; andere Profile: Ausweis als Ausnahme | ✖ | E3 |
 | A-7 | `ErasureId`-Bytes über `KeyMaterialSource` (OS-CSPRNG); `SeededRng` nur Tests; Jitter darf PRNG bleiben | ✖ (`engine/erasure/mod.rs:93-98`) | E6 |
@@ -275,7 +279,7 @@ Jeder Fehler: fail(...) auswerten (Quarantined | Failed | Err), nie verwerfen.
 
 ### 5.7 Datenort-Matrix (Prüfmaßstab für „lückenlos“)
 
-Eine Zeile ist erst **geschlossen**, wenn G1, G3, Zeuge und Crash-Test vorhanden sind. `purged = true` setzt Zeilen 1–16 geschlossen voraus; 17–20 sind „verhindert“ oder in `ErasureStatus.exceptions` ausgewiesen.
+Eine Zeile ist erst **geschlossen**, wenn G1, G3, Zeuge und Crash-Test vorhanden sind. `purged = true` setzt Zeilen 1–16 geschlossen voraus; 17–21 sind „verhindert“ oder in `ErasureStatus.exceptions` ausgewiesen.
 
 | # | Ort | Lücke am HEAD |
 | --- | --- | --- |
@@ -299,12 +303,15 @@ Eine Zeile ist erst **geschlossen**, wenn G1, G3, Zeuge und Crash-Test vorhanden
 | 18 | Antworten in Flug (MCP-Cursor, Streams) | [?] `TST-MCP-CUR-1`, Lücke dokumentieren |
 | 19 | Prozessspeicher (Heap, Swap, Core-Dumps) | dauerhafte Garantiegrenze, in Doku und Ledger-Scope-Text |
 | 20 | FS-Snapshots, Backups, SSD-Wear-Leveling | `exceptions += OutOfScopeExternalCopies`; nur Stufe 2 wirkt |
+| 21 | Medienebene: freie Blöcke nach `remove_file`, kein Scrub-Port (K-61) | `ErasureStatus.media` + `exceptions += MediaResidue`; Port `MediaScrub` (E10); nur Stufe 2 (E9) erreicht `CryptoErased`; Canary prüft zusätzlich ein Loop-Device-Image |
 
 ### 5.8 Abnahme und Tests der Löschkette
 
 **Globale DoD.** (1) Jede Invariante I-1…I-12 hat einen rot werdenden Test; Mutationstests über `mutants-guarantees.toml`. (2) Crash-Matrix CP-1…CP-18 (`03` §9) und CP-19…CP-30 (`14` §5) über `CrashVfs`: nach `accept`, Gate-Intent, Layer-Seiteneffekt ohne Fortschritt, Ledger ohne `Sealed`, Floor-Aufbau, WAL-Schnitt, Verifikation, Ledger-Torn-Tail, Wurzel-Erstanlage, Layer-Datei-Rewrite, Checkpoint-Halbzustand, zweiter Crash in Recovery. (3) Loom (`loom_erasure`): Schreiber ∥ Gate-Veröffentlichung, `complete` ∥ Lese-Epoche, Layer-`purge` ∥ `restore_checkpoint`. (4) Canary `T-DEL-1` (`crates/contextra/tests/deletion_e2e.rs`): eindeutige Bytefolge schreiben, `erase(Document)`, alle Dateien durchsuchen, 0 Treffer, in **Klartext- und verschlüsseltem WAL-Modus**. (5) Leerlauf-CPU des Workers 0; Lesepfad ohne aktive Gates = ein Acquire-Load. (6) Matrix §5.7 Zeilen 1–16 geschlossen. (7) Gates G-1…G-9 grün, Baseline ohne Eintrag für `engine/src/erasure/`. (8) Ohne Pflicht-Layer nie `purged = true`.
 
 **Neue Rot-Grün-Tests (`14` §6):** `TST-DRV-ORDER-1`, `-FAIL-1`, `-FAIL-2`, `-RESET-1`, `-GATEERR-1`, `-SCHED-1` · `TST-ENG-WIRE-1`, `-NOTREADY-1`, `-ID-1` · `TST-JRN-ENC-1` · `TST-STORE-WIT-1`, `-WIT-2` · `TST-STORE-ROOT-1…5` · `TST-CKPT-RESTORE-3` · `TST-OBS-REPLAY-1` · `TST-GATES-ENC-1`. Treibertests laufen gegen `MockErasureKernel` **und** den echten `StoreErasureKernel` (Differential-Test `TST-MODEL-DIFF-1`).
+
+**Ergänzung Rev. 4 (Crash und Medien).** `CP-31` Crash zwischen `begin_purge` und erstem `record_layer` · `CP-32` zwischen `fail(layer)` und Cursor-Reset · `CP-33` Wurzel-Erstanlage vor Journal-Erstanlage · `CP-34` Journal ohne Wurzel ⇒ Start verweigert · `CP-35` zwischen Scrub und `remove_file` · `CP-36` nach `Sealed`, vor Floor · `CP-37` in `erase_wal_cut` zwischen Manifest-`Add` und WAL-Unlink. Neu: `TST-MEDIA-1/-2`, Doku-Gate (K-63), Invariante I-13 „Wahrheit der Aussage“ (`media` und `exceptions` entsprechen dem Geprüften). Details: [Implementierungsspezifikation Löschung](<Contextra – Implementierungsspezifikation vollständige Löschung (Erasure).md>) §3, §6.
 
 ---
 
@@ -462,6 +469,8 @@ G-1 kein `block_on` in Erase/Purge · G-2 kein `let _ =`, `unwrap_or_default()`,
 
 **Ratsche** `tools/erasure_gates_baseline.txt` (Stand HEAD, 9 Einträge): G-2 `crypto/dek.rs` 1, `engine/erasure/driver.rs` 5, `engine/erasure/mod.rs` 1; G-3 `insert.rs` 5, `kv.rs` 3, `read.rs` 2, `update.rs` 1, `contextra_impl/crud.rs` 10, `text/inverted/index_struct.rs` 1 (zusammen 22). Sie darf **nur schrumpfen**: mehr Verstöße ⇒ Fehler, weniger ⇒ Eintrag senken. [?] `dek.rs` ist laut `14` K-40 behoben, steht aber noch in der Baseline: `python3 tools/erasure_gates.py` ausführen und angleichen.
 
+**Stand 29.11.2026.** `python3 tools/erasure_gates.py` ⇒ 495 Dateien, **0 Verstöße**, 28 Altlasten (HEAD `b6c2716`). Die Zahl „9 Einträge“ oben ist überholt; der `dek.rs`-Verstoß (E-37) ist behoben. Die Ratsche bleibt nur-schrumpfend.
+
 ### 8.3 Konformanzsuite Durable-Semantik (E-04)
 
 Im `testkit`: eine Suite prüft `StoreIo`/`AppendFile`, `vector::persistence::durable` und `contextra-durable-fs` gegen dieselbe R-8-Semantik; läuft in CI für alle drei.
@@ -489,7 +498,8 @@ Im `testkit`: eine Suite prüft `StoreIo`/`AppendFile`, `vector::persistence::du
 | **E6** | Scheduler (K-57), `ErasureId`-Quelle (K-52, A-7), Encoder fallibel (K-50), A-8 `resume` | engine, store, ports | E0 | – |
 | **E7** | Baseline-Abbau (K-55, K-56, K-59), Gates G-7…G-9 | tools, engine | E0, E6 | – |
 | **E8** | Testkit: `MockLayer`-Fehlerinjektion, C8/IDEM, CP-19…30, Differential-Test; begleitet jedes E-Paket | testkit | – | – |
-| **E9** | Krypto-Rückbau neu zuschneiden (E-32), `kv-shredding`-Entscheidung, danach Stufe 2 (opt-in, zuletzt) | crypto | E1 | – |
+| **E9** | Krypto-Rückbau neu zuschneiden (E-32), `kv-shredding`-Entscheidung, danach Stufe 2 (Default opt-in; für *Regulated* vorgezogen und Pflicht, D-24) | crypto | E1 | – |
+| **E10** | Medienebene: `ErasureStatus.media`, Port `MediaScrub`, Scrub vor Unlink in `PendingDelete`, `TST-MEDIA-1/2`, CP-35 (K-61, D-23, D-25) | ports, types, store, engine | E0, E1 | – |
 | **S1** | Einheitlicher I/O-Port (§6.4) | store, ports | 0.1 | S2, E4 |
 | **S2 → S3 → S4** | Manifest, Orphan, Katalog (§6.4) | store | S1, 0.5 | S5 |
 | **S5, S6, S7** | WAL-Fehlerpfade, Typisierung, Wartbarkeit | store | S4 | – |
@@ -581,8 +591,12 @@ export PATH=$HOME/rust189/bin:$PATH && cargo --version
 | **E-34** | neu | Quarantäneschwelle liegt allein im Kernel (`StoreErasureConfig.quarantine_after_attempts`); `engine::ErasureConfig.quarantine_after_attempts` entfällt | ✖ E0 |
 | **E-35** | neu | `ErasureProfile` hat nur `Standard`/`Regulated`; das in §5.1 genannte Profil *Embedded* existiert nirgends. **Entscheidung (D-16):** kein drittes Profil, `FeatureDisabled` über Ausnahmen in *Standard* | ✔ |
 | **E-36** | neu | Plan setzte `PerformanceProfile::Compliance` mit `ErasureProfile::Regulated` gleich. **Entscheidung (D-01):** zwei Achsen; nur `Regulated` ändert Löschverhalten (ADR F) | ✔ |
-| **E-37** | neu | `tools/erasure_gates.py` meldet 1 Verstoß: Baseline-Eintrag `G-2 crates/contextra-crypto/src/dek.rs 1` ist veraltet (0 Funde). **Entscheidung:** Baseline nur senken ⇒ Eintrag streichen | ✖ Folgearbeit 1 |
+| **E-37** | neu | `tools/erasure_gates.py` meldet 1 Verstoß: Baseline-Eintrag `G-2 crates/contextra-crypto/src/dek.rs 1` ist veraltet (0 Funde). **Entscheidung:** Baseline nur senken ⇒ Eintrag streichen | ✔ (Lauf 29.11.2026: 0 Verstöße) |
 | **E-38** | neu | Facade-Invariante „≤ 20 `pub fn`“ unpräzise (lib.rs: 2, Crate: 36). **Entscheidung (D-17):** gilt für Wurzelfläche (`lib.rs` + inhärente Methoden von `Contextra`), per Gate messen | ◐ |
+| **E-39** | neu | Re-Verifikation nach Pull (HEAD `b6c2716`): `store`/`engine`-Erasure-Code unverändert; K-33, K-45, K-46, K-49 am Code bestätigt (`recovery.rs:288`, `driver.rs:127,175,335,339`, `driver.rs:106–113`) | ✔ |
+| **E-40** | neu | `HnswErasure` liegt seit WP-1 in `vector/src/compat/erasure.rs` (hinter `ports-compat`); Pfadverweise auf `hnsw/erasure.rs` sind historisch | ✔ |
+| **E-41** | neu | `purged` wird präzisiert; neues Feld `media` (D-23). Zusage „vollständig gelöscht“ nur bei `CryptoErased` | ✖ E10, E9 |
+| **E-42** | neu | WP-Nummern der Löschspezifikation an diese Tabelle angeglichen: Medienebene = **E10**, Stufe 2 = **E9** | ✔ |
 
 ---
 
@@ -604,6 +618,7 @@ export PATH=$HOME/rust189/bin:$PATH && cargo --version
 | B-12 | Aussagen zu `cargo check`/Testläufen (v1.1 §0.5) entfernt, da hier nicht reproduzierbar | Verifikationsgrenze |
 
 | B-13 | Rev. 3: alle offenen Fachfragen in `ENTSCHEIDUNGEN.md` entschieden; E-16/E-22 geschlossen; E-35…E-38 neu; PA-02…PA-09, PA-14…PA-17, PA-20, PA-21 beantwortet | `ENTSCHEIDUNGEN.md` §1–§3 |
+| B-14 | Rev. 4: Pull auf `b6c2716`, Re-Verifikation der Löschkette; K-61…K-64, E-39…E-42, E10, Zeile 21 der Datenort-Matrix, CP-31…37 aufgenommen; A-4-Status und Baseline-Zahlen korrigiert | `ENTSCHEIDUNGEN.md` D-23…D-25, PA-23 |
 
 ---
 

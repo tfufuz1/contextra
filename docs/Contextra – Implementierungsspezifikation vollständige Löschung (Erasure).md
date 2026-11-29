@@ -1,6 +1,6 @@
 # Contextra – Implementierungsspezifikation vollständige Löschung (Erasure)
 
-Stand: 29.11.2026 · Grundlage: `tfufuz1/contextra`, HEAD `684a411` · Autor: Principal-Review (Rust, Durability, Concurrency)
+Stand: 29.11.2026 · Grundlage: `tfufuz1/contextra`, HEAD `b6c2716` (nach Pull; `store`/`engine`-Erasure-Code gegenüber `684a411` unverändert, Befunde erneut bestätigt) · Autor: Principal-Review (Rust, Durability, Concurrency)
 
 **Verifikationsgrenze.** Der Klon wurde statisch gelesen (`grep`, `sed`) und `python3 tools/erasure_gates.py` lief. Es wurde **nichts mit `cargo` gebaut oder getestet**. Jede Aussage trägt deshalb eine Herkunft: **\[V\]** = am Code verifiziert (Datei:Zeile), **\[S\]** = nur aus `docs/SPEC.md` übernommen, **\[N\]** = neuer Befund dieser Prüfung.
 
@@ -211,7 +211,7 @@ pub trait ErasureRootProvider: Send + Sync + 'static {
 - Journal-Encoder fallibel, keine `_ =>`-Fallbacks (G-9).
 - Tests: `TST-DRV-SCHED-1`, `TST-ENG-ID-1`, `TST-JRN-ENC-1`.
 
-### E7 – Medienebene (neu, löst Befund 1)
+### E10 – Medienebene (neu, löst Befund 1)
 
 - Neuer Port in `ports`: `trait MediaScrub { async fn scrub_and_unlink(&self, path: &Path) -> Result<ScrubReport, IoFault>; }`.
 - Adapter in `engine`/`contextra` (nicht in `store`), der `durable-fs::scrub` nutzt. Damit entfällt die Kante `store → durable-fs`; sie bräuchte sonst Eintrag nach §3.2 Regel 3 und Anhang A.
@@ -219,11 +219,11 @@ pub trait ErasureRootProvider: Send + Sync + 'static {
 - `media` im Status und Ledger (M-1). Ohne Port: `Unlinked`.
 - Tests: `TST-MEDIA-1` (Datei nach Löschung enthält Canary-Bytes nicht mehr, auf Loop-Device/tmpfs), `TST-MEDIA-2` (Crash zwischen Scrub und Unlink, CP-Erweiterung).
 
-### E8 – Stufe 2 (Krypto-Löschung)
+### E9 – Stufe 2 (Krypto-Löschung)
 
 - **Vorgezogen für *Regulated*.** Pro-Dokument-DEK (`PerDocument`, Default), `PerSubject` nur *Regulated* (ADR G). Schlüsselvernichtung = `KeyDestroy`-Record im Journal vor `Purging`, Zustand `KeysDestroying`.
-- Schlüsselablage selbst muss löschbar sein: KEK extern, DEK-Tresor mit Scrub (E7) und Journal-Marker.
-- Vorbedingung: E-32 (Rückbau `KeyRegistry`, `RevocationLog`, `kv_shredding.rs` neu zuschneiden).
+- Schlüsselablage selbst muss löschbar sein: KEK extern, DEK-Tresor mit Scrub (E10) und Journal-Marker.
+- Vorbedingung: E-32 (Nummerierung entspricht `SPEC.md` §9: Medienebene = E10, Stufe 2 = E9) (Rückbau `KeyRegistry`, `RevocationLog`, `kv_shredding.rs` neu zuschneiden).
 - Erst dann darf `media = CryptoErased` gesetzt werden.
 
 ---
@@ -255,7 +255,7 @@ Bestehend: CP-1…CP-18 (`03` §9, Quelle fehlt \[V\]) und CP-19…CP-30 (`14` �
 3. Datenort-Matrix Zeilen 1–16 **geschlossen** (G1, G3, Zeuge, Crash-Test je Zeile). Zeilen 17–20 verhindert oder als Ausnahme ausgewiesen.
 4. Gates G-1…G-9 grün, Baseline ohne Eintrag für `engine/src/erasure/`.
 5. Differential-Test Mock vs. echter Kernel grün.
-6. Ohne Pflicht-Layer nie `purged = true`; ohne E8 nie `media = CryptoErased`.
+6. Ohne Pflicht-Layer nie `purged = true`; ohne E9 nie `media = CryptoErased`.
 7. **Doku-Gate (neu):** CI-Job vergleicht die Status-Tabellen in `docs/SPEC.md` §5.3/§5.5 mit dem Code (Existenz der genannten Symbole) und die Baseline-Zahl mit dem Gate-Lauf. Abweichung ⇒ rot. Fehlende Quelldokumente (`docs/erasure/…`) werden entweder eingecheckt oder aus den Verweisen entfernt.
 8. Leerlauf-CPU des Workers 0; Lesepfad ohne aktive Gates = ein Acquire-Load.
 
