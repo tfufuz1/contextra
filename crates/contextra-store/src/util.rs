@@ -115,14 +115,3 @@ impl DirLock {
         }
     }
 }
-
-/// Prozessweiter Zaehler fuer eindeutige Temp-Dateinamen (`MANIFEST.new.*`, `.wal_integrity_key.tmp.*`).
-///
-/// Liegt bewusst in `util` und nicht hinter einem `cfg(not(loom))`-Modul, weil produktiver Code
-/// in `wal` darauf zugreift. Ein `std`-Atomic ist hier beabsichtigt: der Zaehler ist kein
-/// Synchronisationsprotokoll, und Loom-Atomics sind nicht `const`-initialisierbar.
-static TEMP_FILE_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-
-pub(crate) fn next_temp_file_counter() -> u64 {
-    TEMP_FILE_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-}
