@@ -1,14 +1,38 @@
-Das Crate ist das größte im Workspace und hat die meisten Tests (138) und Benchmarks (6).
+# AGENTS.md — `contextra-store`
 
-Module (Auswahl): wal, memtable, sstable, compaction, manifest, lsm, erasure, fsync, io_budget, key_source, system_pressure, tenant_codec, scanner, io_seam.
+> Crate-spezifische Anweisungen. Ergänzen `/AGENTS.md` und `/CLAUDE.md`. Bei Widerspruch gilt die Rangfolge aus `docs/SPEC.md` §2: Norm → `capabilities.toml` → Code am HEAD → Detaildokumente.
 
-Harte Regeln:
-- Persistenzformate sind heilig. SSTable Format V4 und das WAL-Format dürfen nur mit expliziter Migration und Kompatibilitätstests geändert werden. Feature `legacy-wal-key` zeigt eine bestehende Altkompatibilität.
-- Crash-Konsistenz: Jede Änderung am Schreibpfad (WAL, Flush, Manifest-Commit) braucht einen Crash- oder Fault-Injection-Test (`fault-injection`-Feature, `scrub_*`-Muster aus durable-fs).
+| Merkmal | Wert |
+| --- | --- |
+| Pfad | `crates/contextra-store` |
+| Ring / Klasse | Ring 1 / B |
+| Reife (Manifest) | beta |
+| Unsafe | nein (Workspace-Lint `unsafe_code = deny`) |
+| Interne Abhängigkeiten (Obergrenze, Manifest) | `contextra-crypto`, `contextra-mvcc`, `contextra-ports`, `contextra-sync`, `contextra-sys`, `contextra-types` |
+| Features (`Cargo.toml`) | `block-cache-v2`, `default`, `docid-128`, `encryption-at-rest`, `fault-injection`, `inspect`, `legacy-wal-key`, `memory-only-storage`, `test-hooks` |
+| Detailspezifikation | `docs/contextra-store_Ist-Soll-Spezifikation.md` (Rev. 5, konsolidiert) |
+| Testbefehl | `cargo test -p contextra-store --locked` |
+
+## Zweck und Module
+Größtes Crate des Workspace. Module (Auswahl): `wal`, `memtable`, `sstable`, `compaction`, `manifest`, `lsm`, `erasure` (Verzeichnis `src/erasure/`), `fsync`, `io_budget`, `key_source`, `system_pressure`, `tenant_codec`, `scanner`, `io_seam`.
+Umfang am HEAD: 138 Testdateien in `tests/` und 7 Benchmark-Dateien in `benches/`. Frühere Angaben („138 Tests, 6 Benchmarks“) zählten Dateien bzw. waren ungenau.
+
+## Harte Regeln
+- **Persistenzformate sind heilig.** SSTable Format V4 und das WAL-Format ändern sich nur mit expliziter Migration und Kompatibilitätstests. Feature `legacy-wal-key` hält die Altkompatibilität.
+- **Crash-Konsistenz:** Jede Änderung am Schreibpfad (WAL, Flush, Manifest-Commit) braucht einen Crash- oder Fault-Injection-Test (Feature `fault-injection`, Muster `scrub_*` aus `durable-fs`).
 - Das Manifest wird atomar committet. Kein Zustand ohne gültigen Manifest-Stand.
-- HMAC-Kette im WAL darf nicht gelockert werden.
-- Konkurrenz: Keine Sperren über `.await`-Punkte. Lock-Scopes minimal halten.
+- Die HMAC-Kette im WAL darf nicht gelockert werden.
+- Keine Sperren über `.await`. Lock-Scopes minimal halten.
+- `#![forbid(unsafe_code)]` gilt in Produktion.
 
-Verifikation: `cargo test -p contextra-store --locked`, `cargo test -p contextra-store --features fault-injection`, `cargo bench -p contextra-store` (sechs Benchmarks als Regressionsbasis).
+## Verifikation
+- `cargo test -p contextra-store --locked`
+- `cargo test -p contextra-store --features fault-injection --locked`
+- `cargo bench -p contextra-store` (Regressionsbasis)
 
-Optimierungsfokus: Compaction-Strategie nach Lastprofil, Block-Cache-Treffer (Feature `block-cache-v2`), Bloom-Filter-Größen nach gemessener False-Positive-Rate, I/O-Budget-Steuerung unter Systemdruck.
+## Optimierungsfokus
+Compaction-Strategie nach Lastprofil; Block-Cache-Treffer (Feature `block-cache-v2`); Bloom-Filter-Größen nach gemessener False-Positive-Rate; I/O-Budget unter Systemdruck.
+
+## Bekannte Befunde
+- **E-DOC-02:** `docs/SPEC.md` §0 verweist für Store noch auf die Implementierungsspezifikation; maßgeblich ist Rev. 5.
+- **E-DOC-03:** Die Erasure-Quelle `docs/erasure/03-contextra-store.md` fehlt im Repo.
