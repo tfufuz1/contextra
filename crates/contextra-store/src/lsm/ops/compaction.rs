@@ -53,6 +53,7 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
             wal_path,
             storage.key_manager.clone(),
             storage.config.wal_flusher_window_micros,
+            Some(storage.wal_telemetry()),
         )
         .await?;
         Some(new_wal)
@@ -82,6 +83,7 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
                         wal_path,
                         storage.key_manager.clone(),
                         storage.config.wal_flusher_window_micros,
+            Some(storage.wal_telemetry()),
                     )
                     .await?
                 }

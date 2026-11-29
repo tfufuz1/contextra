@@ -236,6 +236,15 @@ impl LsmStorage {
         self.observer_registry.max_observer_latency()
     }
 
+    /// Stufen-Telemetrie fuer neu geoeffnete WAL-Segmente (WP-S9). Teilt die Clock- und
+    /// Sink-Zellen, sodass `set_clock`/`set_metrics_sink` auch laufende Flusher erreichen.
+    pub(super) fn wal_telemetry(&self) -> crate::wal::telemetry::WalTelemetry {
+        crate::wal::telemetry::WalTelemetry::new(
+            Arc::clone(&self.clock),
+            Arc::clone(&self.metrics_sink),
+        )
+    }
+
     /// Returns the currently configured [`contextra_ports::MetricsSink`].
     pub fn metrics_sink(&self) -> Arc<dyn contextra_ports::MetricsSink> {
         self.metrics_sink.read().clone()

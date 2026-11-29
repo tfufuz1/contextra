@@ -80,6 +80,7 @@ pub mod observer;
 mod validate;
 
 pub mod commit;
+pub(crate) mod commit_stage;
 pub mod fence;
 pub mod flush;
 pub mod group_commit;

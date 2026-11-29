@@ -6,6 +6,7 @@ pub mod flusher;
 pub mod hmac;
 pub mod io;
 pub mod replay;
+pub(crate) mod telemetry;
 
 #[cfg(test)]
 mod tests;
@@ -439,6 +440,8 @@ pub struct Wal {
     pub(crate) sealed: Arc<std::sync::atomic::AtomicBool>,
     pub truncate_lock: Arc<tokio::sync::Mutex<()>>,
     pub(crate) poison_state: Arc<std::sync::atomic::AtomicU8>,
+    /// Stufen-Telemetrie (WP-S9); leer bis `set_telemetry`.
+    pub(crate) telemetry: telemetry::TelemetryCell,
 }
 
 impl Drop for Wal {
@@ -457,6 +460,11 @@ impl std::fmt::Debug for Wal {
 }
 
 impl Wal {
+    /// Schließt Stufen-Telemetrie an (WP-S9). Wirkt auch auf einen laufenden Flusher.
+    pub(crate) fn set_telemetry(&self, telemetry: telemetry::WalTelemetry) {
+        *self.telemetry.write() = Some(telemetry);
+    }
+
     pub async fn open(path: impl AsRef<Path>) -> Result<Self> {
         Self::open_with_config(path, WalConfig::default()).await
     }
@@ -649,6 +657,7 @@ impl Wal {
             sealed: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             truncate_lock: Arc::new(tokio::sync::Mutex::new(())),
             poison_state: Arc::new(std::sync::atomic::AtomicU8::new(0)),
+            telemetry: telemetry::new_cell(),
         })
     }
 
@@ -677,12 +686,13 @@ impl Wal {
         path: impl AsRef<Path>,
         key_manager: Option<Arc<KeyManager>>,
         flusher_window_micros: Option<u64>,
+        telemetry: Option<telemetry::WalTelemetry>,
     ) -> Result<Self> {
         let mut flusher_config = WalFlusherConfig::default();
         if let Some(w) = flusher_window_micros {
             flusher_config.batch_window_micros = w;
         }
-        Self::open_with_config(
+        let wal = Self::open_with_config(
             path,
             WalConfig {
                 key_manager,
@@ -690,7 +700,11 @@ impl Wal {
                 ..Default::default()
             },
         )
-        .await
+        .await?;
+        if let Some(telemetry) = telemetry {
+            wal.set_telemetry(telemetry);
+        }
+        Ok(wal)
     }
 
     /// Opens or creates a WAL file with explicit configuration options.
@@ -788,6 +802,7 @@ impl Wal {
             sealed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             truncate_lock: Arc::new(tokio::sync::Mutex::new(())),
             poison_state: Arc::new(std::sync::atomic::AtomicU8::new(0)),
+            telemetry: telemetry::new_cell(),
         };
 
         wal.enable_flusher_with_config(file, config.flusher_config)?;
@@ -1049,6 +1064,7 @@ impl Wal {
             sealed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             truncate_lock: Arc::new(tokio::sync::Mutex::new(())),
             poison_state: Arc::new(std::sync::atomic::AtomicU8::new(0)),
+            telemetry: telemetry::new_cell(),
         };
         if let Err(e) = wal.enable_flusher_with_config(
             WalFile::new(file::loom_mem_file()),
