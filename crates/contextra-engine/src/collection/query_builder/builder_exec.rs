@@ -8,6 +8,8 @@
 use super::builder::HybridQueryBuilder;
 use contextra_ports::{StorageEngine, VectorIndex};
 use contextra_types::{DocId, Result};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 impl<'a, S: StorageEngine, V: VectorIndex> HybridQueryBuilder<'a, S, V> {
     /// Executes search query, delegating core signal retrieval to `execute_with_report()`.
@@ -338,14 +340,27 @@ where
         })?;
 
         let allowed_set = scope.allowed_doc_ids.clone();
+        let invalid_doc_id = Arc::new(AtomicBool::new(false));
+        let predicate_invalid_doc_id = Arc::clone(&invalid_doc_id);
         let predicate: Box<dyn Fn(contextra_vector::DocId) -> bool + Send + Sync> =
-            Box::new(move |doc_id| allowed_set.contains(&DocId::from(doc_id)));
+            Box::new(move |doc_id| match DocId::try_from(doc_id) {
+                Ok(doc_id) => allowed_set.contains(&doc_id),
+                Err(_) => {
+                    predicate_invalid_doc_id.store(true, Ordering::Release);
+                    false
+                }
+            });
 
         let acorn_tuples = self
             .collection
             .index
             .search_knn_acorn(embedding, k, predicate.as_ref(), scope.gamma)
             .map_err(|e| contextra_types::ContextraError::Internal(e.to_string()))?;
+        if invalid_doc_id.load(Ordering::Acquire) {
+            return Err(contextra_types::ContextraError::invalid_input(
+                "Vector DocId exceeds the configured workspace DocId width",
+            ));
+        }
 
         let seq_no = if let Some(s) = self.seq {
             s
@@ -353,14 +368,21 @@ where
             self.collection.snapshot_seq().await?
         };
 
+        let acorn_tuples = acorn_tuples
+            .into_iter()
+            .map(|(doc_id, score)| {
+                DocId::try_from(doc_id)
+                    .map(|doc_id| (doc_id, score))
+                    .map_err(|error| {
+                        contextra_types::ContextraError::invalid_input(format!(
+                            "Vector DocId cannot be represented by workspace types: {error}"
+                        ))
+                    })
+            })
+            .collect::<Result<Vec<_>>>()?;
+
         let results = self
-            .hydrate_acorn_search_results(
-                acorn_tuples
-                    .into_iter()
-                    .map(|(d, s)| (d.into(), s))
-                    .collect(),
-                seq_no,
-            )
+            .hydrate_acorn_search_results(acorn_tuples, seq_no)
             .await?;
         let results = self.apply_post_rrf_filters(results);
 

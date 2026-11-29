@@ -2,13 +2,12 @@
 // FILE-CONTEXT
 // ZWECK: Corruption detection and DiskAnnFallbackPolicy test (Pflichttest 2).
 // INVARIANTEN: Verifies that loading a corrupted/bit-flipped DiskANN file returns typed ContextraError for FailFast, and logs error & transparently falls back to HNSW for UseHnswOnFailure.
-
 #![cfg(feature = "experimental-diskann")]
 
 use contextra_ports::VectorIndex;
 use contextra_types::{ContextraError, DocId};
-use contextra_vector::{DistanceMetric};
 use contextra_vector::diskann::{DiskAnnConfig, DiskAnnFallbackPolicy, DiskAnnIndex};
+use contextra_vector::DistanceMetric;
 
 #[tokio::test]
 async fn test_corrupted_diskann_fail_fast_policy_returns_typed_error() {
@@ -122,7 +121,8 @@ async fn test_corrupted_diskann_use_hnsw_fallback_policy() {
     assert_eq!(search_res[0].doc_id, DocId::from(30u64));
 }
 
-
 fn to_local(ids: &[DocId]) -> Vec<contextra_vector::DocId> {
-    ids.iter().map(|d| contextra_vector::DocId::from(*d)).collect()
+    ids.iter()
+        .map(|d| contextra_vector::DocId::try_from(*d).expect("workspace DocId fits vector width"))
+        .collect()
 }

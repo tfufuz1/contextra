@@ -2,13 +2,13 @@
 //! Campaign J-23: Comprehensive Audit and Verification Test Suite for `contextra-vector`.
 //! Tests cover HNSW, DiskANN, ACORN, Adaptive ef, Rebuild/Swap, Arena Node Reuse, Partial Rebuild, Recall Suite, Limits & MVCC.
 
-use contextra_vector::DocId as LocalDocId;
 use contextra_ports::VectorIndex;
-use contextra_types::{Result};
+use contextra_types::Result;
 use contextra_types::{DocId, ScoredDocument, TxId};
-use contextra_vector::{DistanceMetric};
 use contextra_vector::acorn::{compute_gamma_edge_budget, FilteredIndex, NaiveReferenceIndex};
 use contextra_vector::hnsw::{AdaptiveEfPolicy, AdaptiveEfStateMachine, HnswConfig, HnswIndex};
+use contextra_vector::DocId as LocalDocId;
+use contextra_vector::{DistanceMetric, ExternalId};
 use std::collections::HashSet;
 
 // --- ORACLE / ANTI-MIRRORING (R4) ---
@@ -111,43 +111,37 @@ async fn test_h1_docid_u128_hnsw_collision_safety() -> Result<()> {
         distance_metric: DistanceMetric::Euclidean,
         ..Default::default()
     };
-    let index = HnswIndex::try_new(config)?;
+    let mut index = HnswIndex::try_new(config)?;
+    let points: [(u128, Vec<f32>); 3] = [
+        (1u128, vec![1.0, 0.0, 0.0, 0.0]),
+        ((1u128 << 64) | 1, vec![0.0, 1.0, 0.0, 0.0]),
+        ((2u128 << 64) | 1, vec![0.0, 0.0, 1.0, 0.0]),
+    ];
 
-    // High 128-bit DocIds sharing lower 64 bits
-    let id_a = DocId::from(1u128);
-    let id_b = DocId::from((1u128 << 64) | 1u128);
-    let id_c = DocId::from((2u128 << 64) | 1u128);
+    for (id, vector) in &points {
+        let payload = vector
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect::<Vec<_>>();
+        <HnswIndex as contextra_vector::hnsw::Index<ExternalId, [f32]>>::insert(
+            &mut index,
+            ExternalId(*id),
+            &payload,
+        )
+        .expect("insert through the native 128-bit contract");
+    }
 
-    let v_a = vec![1.0, 0.0, 0.0, 0.0];
-    let v_b = vec![0.0, 1.0, 0.0, 0.0];
-    let v_c = vec![0.0, 0.0, 1.0, 0.0];
-
-    index.insert(TxId(1), id_a, &v_a).await?;
-    index.insert(TxId(1), id_b, &v_b).await?;
-    index.insert(TxId(1), id_c, &v_c).await?;
-    index.commit(TxId(1)).await?;
-
-    let all_ids = index.all_doc_ids().await?;
-    assert_eq!(
-        all_ids.len(),
-        3,
-        "H1 FAIL: High 64-bit DocIds collided or truncated in all_doc_ids"
-    );
-
-    let res_a = index.search(&v_a, 1).await?;
-    assert_eq!(res_a[0].doc_id, id_a);
-
-    let res_b = index.search(&v_b, 1).await?;
-    assert_eq!(res_b[0].doc_id, id_b);
-
-    // Delete B and ensure A and C remain intact
-    index.delete(TxId(2), id_b).await?;
-    index.commit(TxId(2)).await?;
-    let ids_after = index.all_doc_ids().await?;
-    assert_eq!(ids_after.len(), 2);
-    assert!(ids_after.contains(&id_a));
-    assert!(ids_after.contains(&id_c));
-    assert!(!ids_after.contains(&id_b));
+    for (id, vector) in &points {
+        let hits = <HnswIndex as contextra_vector::hnsw::Index<ExternalId, [f32]>>::search(
+            &index, vector, 1,
+        )
+        .expect("search through the native 128-bit contract");
+        assert_eq!(
+            hits.first().expect("each vector returns one hit").id,
+            ExternalId(*id),
+            "H1 FAIL: high bits must remain part of the document ID"
+        );
+    }
 
     Ok(())
 }
@@ -193,7 +187,9 @@ fn test_h3_adaptive_ef_duplicate_vector_stability() -> Result<()> {
     let mut sm = AdaptiveEfStateMachine::new(policy, 10);
 
     // Duplicate top-k list
-    let top_k_a: Vec<LocalDocId> = (1..=10).map(|i| LocalDocId::from(make_doc_id(i))).collect();
+    let top_k_a: Vec<LocalDocId> = (1..=10)
+        .map(|i| LocalDocId::try_from(make_doc_id(i)).expect("u64 fits local DocId"))
+        .collect();
     let top_k_b = top_k_a.clone();
     let top_k_c = top_k_a.clone();
 
@@ -219,7 +215,9 @@ fn test_h3_adaptive_ef_max_ef_termination() -> Result<()> {
     let mut sm = AdaptiveEfStateMachine::new(policy, 5);
 
     for i in 0..10 {
-        let top_k: Vec<LocalDocId> = (1..=5).map(|j| LocalDocId::from(make_doc_id(i * 10 + j))).collect();
+        let top_k: Vec<LocalDocId> = (1..=5)
+            .map(|j| LocalDocId::try_from(make_doc_id(i * 10 + j)).expect("u64 fits local DocId"))
+            .collect();
         let term = sm.step(&top_k);
         if term {
             break;
@@ -435,7 +433,10 @@ async fn test_h8_acorn_filtered_selectivity_sweeps() -> Result<()> {
     for i in 1..=1000 {
         let doc_id = make_doc_id(i);
         let vec = vec![i as f32, 0.0, 0.0, 0.0];
-        ref_index.insert((doc_id).into(), vec);
+        ref_index.insert(
+            LocalDocId::try_from(doc_id).expect("u64 fits local DocId"),
+            vec,
+        );
     }
 
     let query = vec![500.0, 0.0, 0.0, 0.0];

@@ -17,7 +17,7 @@ use std::sync::Arc;
 use tempfile::TempDir;
 
 use contextra_engine::collection::query_builder::ScopeConstraint;
-use contextra_engine::{Collection, DistanceMetric, Language};
+use contextra_engine::{Collection, Language};
 use contextra_graph::CsrGraph;
 use contextra_ports::{Result as PortResult, TxId, VectorIndex, VectorIndexStats};
 use contextra_store::{LsmConfig, LsmStorage};
@@ -112,8 +112,10 @@ impl FilteredIndex for MockFilteredIndex {
 
         let mut matched = Vec::new();
         for doc in search_res {
-            if predicate(contextra_vector::DocId::from(doc.doc_id)) {
-                matched.push((contextra_vector::DocId::from(doc.doc_id), doc.score));
+            let doc_id = contextra_vector::DocId::try_from(doc.doc_id)
+                .expect("workspace DocId fits vector width");
+            if predicate(doc_id) {
+                matched.push((doc_id, doc.score));
             }
             if matched.len() >= k {
                 break;

@@ -2,9 +2,9 @@ use roaring::RoaringTreemap;
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 
+use crate::error::Result;
 use crate::error::VectorError;
 use crate::types::DocId;
-use crate::error::Result;
 
 use super::arena::HnswArena;
 use super::batch::{PreparedInsert, SearchContext};
@@ -153,11 +153,9 @@ impl HnswIndexCore {
 
     fn compute_symmetric_distance(&self, data_a: &VectorData, data_b: &VectorData) -> Result<f32> {
         match (data_a, data_b) {
-            (VectorData::F32(a), VectorData::F32(b)) => crate::distance::compute_distance_trusted(
-                a,
-                b,
-                self.cold.config.distance_metric,
-            ),
+            (VectorData::F32(a), VectorData::F32(b)) => {
+                crate::distance::compute_distance_trusted(a, b, self.cold.config.distance_metric)
+            }
             (VectorData::U8(a), VectorData::U8(b)) => {
                 let guard = self.cold.quantizer.read();
                 guard
@@ -1093,7 +1091,7 @@ mod tests {
     use super::*;
     use crate::hnsw::config::HnswConfig;
     use crate::types::Clock;
-use crate::types::SeededRng;
+    use crate::types::SeededRng;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::Arc;
 
@@ -1136,13 +1134,13 @@ use crate::types::SeededRng;
             let index = HnswIndex::try_new_with_rng(config, rng)?;
 
             for i in 1..=20 {
-                let doc_id = DocId::new(i as u64);
+                let doc_id = DocId::from(i as u64);
                 let vec = vec![i as f32, (i * 2) as f32, (i * 3) as f32, (i * 4) as f32];
                 index.inner.do_insert(doc_id, &vec, i as u64)?;
             }
 
             for i in 1..=5 {
-                index.inner.do_delete(DocId::new(i as u64))?;
+                index.inner.do_delete(DocId::from(i as u64))?;
             }
 
             clock.advance_nanos(10_000_000_000);
@@ -1187,7 +1185,10 @@ use crate::types::SeededRng;
             .expect("index creation succeeds");
 
         // Initial rebuild sets last_rebuild_nanos
-        assert_eq!(index.inner.cold.last_rebuild_nanos.load(Ordering::Acquire), 0);
+        assert_eq!(
+            index.inner.cold.last_rebuild_nanos.load(Ordering::Acquire),
+            0
+        );
         index.inner.rebuild_sync().expect("rebuild succeeds");
         let first_rebuild_nanos = index.inner.cold.last_rebuild_nanos.load(Ordering::Acquire);
         assert_eq!(first_rebuild_nanos, 10_000_000_000);
@@ -1198,7 +1199,10 @@ use crate::types::SeededRng;
 
         // Advance clock past cooldown
         clock.advance_nanos(600_000_000); // 600ms > 500ms
-        index.inner.rebuild_sync().expect("second rebuild succeeds after clock advance");
+        index
+            .inner
+            .rebuild_sync()
+            .expect("second rebuild succeeds after clock advance");
         let second_rebuild_nanos = index.inner.cold.last_rebuild_nanos.load(Ordering::Acquire);
         assert_eq!(second_rebuild_nanos, 10_600_000_000);
     }

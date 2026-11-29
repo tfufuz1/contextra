@@ -2,8 +2,8 @@
 // FILE-CONTEXT
 // ZWECK: Bit-Determinismus-Test für skalare Distanzen (INV-SIMD-DETERMINISM-1).
 
+use contextra_vector::contract::{DistanceFn, Metric};
 use contextra_vector::distance::ScalarDistance;
-use contextra_vector::distance::contract::{DistanceFn, Metric};
 
 #[test]
 fn test_distance_bit_determinism_repetitions() {

@@ -2,13 +2,12 @@
 // FILE-CONTEXT
 // ZWECK: Integrationstests für adaptives ef_search (Ada-ef) Recall, Determinismus, Performance- und Lösch-Invarianten.
 // INVARIANTEN: Zero-Panic in Produktion; Lints in Tests freigegeben.
-
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};
-use contextra_vector::{DistanceMetric};
 use contextra_vector::hnsw::{AdaptiveEfPolicy, HnswConfig, HnswIndex};
+use contextra_vector::DistanceMetric;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 
@@ -66,11 +65,16 @@ async fn test_adaptive_ef_easy_queries_early_exit_and_recall() {
             .await
             .unwrap();
 
-        let static_set: std::collections::HashSet<_> =
-            static_res.iter().map(|r| r.doc_id).collect();
+        let static_set: std::collections::HashSet<contextra_vector::DocId> = static_res
+            .iter()
+            .map(|r| {
+                contextra_vector::DocId::try_from(r.doc_id)
+                    .expect("workspace DocId fits vector width")
+            })
+            .collect();
 
         for r in &adaptive_res {
-            if static_set.contains(&DocId::from(r.doc_id)) {
+            if static_set.contains(&r.doc_id) {
                 total_adaptive_hits += 1;
             }
         }
@@ -163,10 +167,15 @@ async fn test_adaptive_ef_difficult_queries_grows_to_max_ef() {
 
     let static_res = index.search(&query, 10).await.unwrap();
 
-    let ground_truth: std::collections::HashSet<_> = static_res.iter().map(|r| r.doc_id).collect();
+    let ground_truth: std::collections::HashSet<contextra_vector::DocId> = static_res
+        .iter()
+        .map(|r| {
+            contextra_vector::DocId::try_from(r.doc_id).expect("workspace DocId fits vector width")
+        })
+        .collect();
     let mut hits = 0;
     for r in &adaptive_res {
-        if ground_truth.contains(&DocId::from(r.doc_id)) {
+        if ground_truth.contains(&r.doc_id) {
             hits += 1;
         }
     }
@@ -310,6 +319,12 @@ async fn test_adaptive_ef_deleted_nodes_never_returned() {
 
     let deleted_ids: std::collections::HashSet<DocId> =
         (0..30).map(|i| DocId::new((i as u64).into())).collect();
+    let local_deleted_ids: std::collections::HashSet<contextra_vector::DocId> = deleted_ids
+        .iter()
+        .map(|doc_id| {
+            contextra_vector::DocId::try_from(*doc_id).expect("workspace DocId fits vector width")
+        })
+        .collect();
 
     let tx2 = TxId::new(2);
     for &doc_id in &deleted_ids {
@@ -325,7 +340,7 @@ async fn test_adaptive_ef_deleted_nodes_never_returned() {
 
         for r in &results {
             assert!(
-                !deleted_ids.contains(&DocId::from(r.doc_id)),
+                !local_deleted_ids.contains(&r.doc_id),
                 "Deleted DocId {} was returned in search_adaptive results",
                 r.doc_id
             );

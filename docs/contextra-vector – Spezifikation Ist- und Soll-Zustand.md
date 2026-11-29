@@ -1,6 +1,6 @@
 # contextra-vector – Spezifikation Ist- und Soll-Zustand
 
-*Principal-Rust-Engineer-Review, Stand 29.11.2026. Repo `tfufuz1/contextra` (HEAD `56f2fd43b`), Crate `crates/contextra-vector`. Ersetzt als Ist-Stand das Dokument `docs/contextra-vector – Implementierungsspezifikation.md` (27.11.2026), das hinter dem Code zurückliegt.*
+*Principal-Rust-Engineer-Review, Stand 29.11.2026. Repo `tfufuz1/contextra` (Ausgangs-HEAD `137898c00`; Verifikation mit den Änderungen dieses Arbeitspakets), Crate `crates/contextra-vector`. Ersetzt als Ist-Stand das Dokument `docs/contextra-vector – Implementierungsspezifikation.md` (27.11.2026), das hinter dem Code zurückliegt.*
 
 ## 0. Methodik und Beleg-Stufen
 
@@ -42,12 +42,17 @@ Jeder Befund trägt eine Stufe:
 | --- | --- |
 | `cargo check --no-default-features --features std` | grün \[B\] |
 | `cargo test -p contextra-vector --lib` (Default-Features) | 71 bestanden, 0 fehlgeschlagen \[B\] |
-| `cargo check --all-features` | **rot**, 8 Fehler \[B\] (BF-6) |
-| `cargo test --features experimental-diskann` (lib) | **rot**, Test-Code in `diskann/predicate_augmented.rs:223–266` kompiliert nicht (`DocId`-Typkonflikt) \[B\] |
-| Test-Target `diskann_docid128_tombstones` | kompiliert nicht, bricht jeden Gesamtlauf mit `experimental-diskann` ab \[B\] |
-| Integrationstests (63 Targets) | **nicht vollständig gelaufen \[N\]**; nur die drei Probes liefen |
+| `cargo check -p contextra-vector --all-features --locked` | grün \[B\] |
+| `cargo test -p contextra-vector --all-features --locked --no-run` | alle Testtargets kompilieren \[B\] |
+| `cargo test -p contextra-vector --all-features --locked` | Laufzeitsuite noch nicht grün: 114/115 Lib-Tests bestanden; `test_hnsw_rebuild_exponential_backoff_and_alarm` scheiterte mit „rapid rebuild must fail due to backoff“ \[B\]. |
+| Isolierte Wiederholung von `test_hnsw_rebuild_exponential_backoff_and_alarm` | gleicher Fehler \[B\]; die Integrationstest-Suite wurde dadurch im Gesamtlauf nicht gestartet |
+| `cargo test -p contextra-vector --all-features --test docid_128_hnsw` | 2 bestanden \[B\] |
+| `cargo test -p contextra-vector --all-features --test diskann_docid128_tombstones` | 1 bestanden \[B\] |
+| `cargo test -p contextra-types --locked` | 120 Unit- und 77 Integrationstests bestanden \[B\] |
+| `cargo test -p contextra-types --features docid-128 --locked` | 119 Unit- und 77 Integrationstests bestanden \[B\] |
+| `cargo check --workspace --locked` | grün \[B\] |
 
-Damit sind die CI-Gates der Altspezifikation (`--all-features`, `cargo test --all-features`) im Ist-Zustand nicht erfüllbar.
+Die Compilefehler unter `docid-128` und in den betroffenen Testtargets sind behoben. Der All-Features-Lauf ist als Laufzeit-Gate noch offen; die vollständige Integrationstest-Suite hat wegen des Lib-Testfehlers noch nicht gelaufen.
 
 ## 2. Befunde
 
@@ -74,9 +79,11 @@ Schwere: **P0** = Datenverlust, falsche Zusicherung oder Integritätslücke; **P
 - `MutationGuard` wird nirgends instanziiert; `needs_repair` wird nirgends gelesen; `VecError::Poisoned` existiert nicht. INV-VEC-REPAIR-1 der Altspezifikation ist nicht umgesetzt.
 - `tests/poisoning.rs` testet NaN-Eingaben, keine Panic-Safety. Die Fehlerinjektion (`fault_injection_insert_*`) ist `cfg(test)` und löst in der reinen Prepare-Phase aus, nicht mitten in der Graphmutation.
 
-### BF-6 (P1) `docid-128` und `--all-features` kaputt \[B\]
+### BF-6 (P1) `docid-128` / All-Features-Buildfehler \[B\]
 
-8 Fehler: `vector_index_impl.rs:636,648` (`DocId::from(u64)`), `compat/erasure.rs:36,67`, `compat/ids.rs:7,13`. Zusätzlich Warnung „`contract.rs` is loaded as a module multiple times“ (doppeltes Einbinden). `doc_to_node` hat je nach Feature `u64`- oder `u128`-Schlüssel, die Header-/`NodeRecord`-Breite ist im Format nicht kodiert.
+Der ursprüngliche Befund (fehlende `DocId`-Konvertierungen, doppelte Moduldeklaration und gemischte lokale/Workspace-ID-Typen in Tests) ist für den All-Features-Build behoben: `cargo check` sowie `cargo test --no-run` mit `--all-features` sind grün. Die Konvertierungen zwischen den unabhängig konfigurierbaren lokalen und Workspace-IDs sind fallibel; Überläufe werden nicht abgeschnitten. Regressionstests decken die Breitenkonvertierung sowie HNSW-/DiskANN-IDs mit gesetzten hohen Bits ab.
+
+Die frühere Produktentscheidung ist umgesetzt: `docid-128` bleibt erhalten. Separat offen bleibt die Persistenzformat-Frage: Die ID-Breite ist im HNSW-Header nicht explizit markiert. Eine Formatänderung ist nicht Teil dieses Build-Fixes und benötigt Migration, Fixture und Kompatibilitätsnachweis.
 
 ### BF-7 (P1) `commit_core` ist nicht atomar \[C\]
 
@@ -137,12 +144,12 @@ Schwere: **P0** = Datenverlust, falsche Zusicherung oder Integritätslücke; **P
 | INV-VEC-LOCK-1 | Lock-Reihenfolge ist im Code kodiert und in Debug-Builds geprüft. | nicht umgesetzt |
 | INV-VEC-NOAWAIT-1 | Kein Guard über `.await`, auch nicht in Tests. | zu prüfen \[N\] |
 | INV-VEC-AUTARK-1 | `--no-default-features --features std` baut ohne Workspace-Crates. | erfüllt \[B\] |
-| INV-VEC-BUILD-1 | Jede dokumentierte Featurekombination baut und besteht ihre Tests. | verletzt (BF-6) |
+| INV-VEC-BUILD-1 | Jede dokumentierte Featurekombination baut und besteht ihre Tests. | Build für `--all-features` erfüllt; Laufzeit-Gate wegen eines fehlgeschlagenen Backoff-Tests offen |
 
 ### 3.2 Verbindliche Entscheidungen (zur Schließung von Widersprüchen)
 
 1. **Snapshot-Modell (BF-1):** Ein Save schreibt immer einen *vollständigen* Snapshot (Basis ∪ RAM, abzüglich gelöschter/erased). Delta-Snapshots sind kein Format-Bestandteil. Begründung: das Format hat weder Basis-Referenz noch Merge-Semantik; ein Delta wäre ohne beides nicht ladbar. Die mmap-Basis wird beim Schreiben über `MmapIndex::node/vector/connections` gelesen und mit neu vergebenen IDs remapped.
-2. **ID-Modell (BF-4/6):** `DocId` ist ein einziger Kerntyp im Crate. Die Breite (64/128) ist ein Compile-Time-Feature, steht im Header (`flags.docid128`) und wird beim Öffnen geprüft (bestehende Entscheidung D-14). `ExternalId→DocId` ist `TryFrom` und liefert bei Überlauf `Limit`-Fehler statt Truncation. `compat` konvertiert zu `contextra_types::DocId` an einer Stelle, mit `TryFrom` in beide Richtungen. Alternativ, falls `docid-128` nicht gebraucht wird: Feature streichen. Das ist eine Produktentscheidung (siehe 6).
+2. **ID-Modell (BF-4/6):** `DocId` ist ein einziger Kerntyp im Crate. Die Breite (64/128) ist ein Compile-Time-Feature; ein Header-Flag (`flags.docid128`) mit Prüfung beim Öffnen bleibt das Soll gemäß D-14, ist aber noch nicht umgesetzt (siehe BF-6). `ExternalId→DocId` ist `TryFrom` und liefert bei Überlauf einen Fehler statt Truncation. `compat` konvertiert zu `contextra_types::DocId` an einer Stelle, mit `TryFrom` in beide Richtungen. Die Produktentscheidung zu `docid-128` ist getroffen: Feature beibehalten (siehe 6).
 3. **Format v4 statt Flickwerk (BF-3):** Neues Layout mit Header-CRC über alle Header-Felder inklusive Version, `min_reader_version`, `required_flags`, expliziter Headergröße, Section-Table und Trailer (blake3 über alles inklusive Header). Version wird *zuerst* gegen eine Whitelist geprüft; der Trailer wird für alle Versionen ≥ 3 erzwungen, und „Version 3 mit fehlendem Trailer“ ist ein Fehler, kein Fallback. v1/v2 werden nur über `OpenOptions::allow_legacy(true)` und `migrate()` gelesen und nie als mmap-Basis für Schreibvorgänge verwendet.
 4. **Verify-Modi (BF-9):** `Verify::Header` (O(1): Header-CRC, Trailer-Magic, `file_len`, Section-Bounds) ist Default für mmap; `Verify::Full` (O(n), gestreamt) ist Default beim Laden in den Heap, bei `repair()`, `migrate()` und im Inspect-Pfad. Die Wahl ist explizit im API, nie implizit.
 5. **Erasure-Semantik (BF-2):** Die Suche filtert ausschließlich über *einen* Maskenpfad (`erased_docs` plus `deleted_nodes`) *vor* der Rückgabe. `doc_to_node` enthält auch Basisknoten (aus dem Dateiheader/ID-Sektion beim Laden aufgebaut oder lazy per ID-Index). Zeroize betrifft Heap-Vektoren; für die mmap-Basis gilt: nach `erase_and_persist` ist die Basis nach dem Commit der neuen Generation per Drop ersetzt (`wait_readers_drained`). Bis dahin liefert `ErasureReceipt` `base_zeroized: false` ehrlich zurück.
@@ -240,7 +247,7 @@ Reihenfolge: **WP-A → WP-B → WP-C → WP-D → WP-E → WP-F → WP-G → WP
 
 ## 6. Offene Entscheidungen (für den Auftraggeber)
 
-1. **`docid-128`:** beibehalten (dann BF-6 und Format-Flag vollständig umsetzen) oder streichen? Empfehlung: nur beibehalten, wenn ein Konsument 128-Bit-IDs real benötigt, sonst entfernen und `ExternalId` auf u64 begrenzen.
+1. **`docid-128`: Entscheidung getroffen, Feature beibehalten.** Der All-Features-Build ist repariert; die explizite Persistenzformat-Kennung der ID-Breite bleibt als migrationspflichtige Folgeaufgabe offen.
 2. **Legacy-Formate:** Wie lange v1/v2 lesen (Altspec: bis 0.3)? Empfehlung: nur über `migrate()`.
 3. **DiskANN:** stabilisieren (WP-E gilt dann voll) oder hinter einem separaten Crate abtrennen.
 4. **Erasure-Versprechen:** „nicht mehr in Dateien dieses Index“ (erreichbar) oder „physisch nicht mehr auf dem Medium“ (nicht garantierbar)? Empfehlung: erstere formulieren, zweitere dokumentiert als Best Effort.

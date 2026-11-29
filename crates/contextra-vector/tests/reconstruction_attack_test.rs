@@ -1,8 +1,9 @@
 #![cfg(feature = "ports-compat")]
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};
-use contextra_vector::{DistanceMetric};
 use contextra_vector::hnsw::{GhostFreeVectorIndex, HnswConfig, HnswIndex};
+use contextra_vector::DistanceMetric;
+use contextra_vector::DocId as LocalDocId;
 
 #[tokio::test]
 async fn test_reconstruction_attack_search_quality_baseline() {
@@ -32,6 +33,8 @@ async fn test_reconstruction_attack_search_quality_baseline() {
 
     // Insert target vector to be deleted
     let deleted_doc_id = DocId::new(999);
+    let local_deleted_doc_id =
+        LocalDocId::try_from(deleted_doc_id).expect("workspace DocId fits vector width");
     let target_vector: Vec<f32> = vec![0.5f32; dimension];
     index
         .insert(TxId::new(999), deleted_doc_id, &target_vector)
@@ -49,7 +52,7 @@ async fn test_reconstruction_attack_search_quality_baseline() {
 
     // Synchronously delete target vector with graph repair
     let stats = index
-        .remove_with_graph_repair((deleted_doc_id).into())
+        .remove_with_graph_repair(local_deleted_doc_id)
         .expect("remove_with_graph_repair");
     assert!(stats.verified_no_ghost_pointers);
 

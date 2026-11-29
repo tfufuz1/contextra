@@ -2,14 +2,13 @@
 // FILE-CONTEXT
 // ZWECK: Audit-Testsuite für HNSW & DiskANN Graph-Korrektheit & Brute-Force Recall
 // STAND: TS:2026-08-31T00:00:00Z
-
 #![cfg(feature = "experimental-diskann")]
 
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};
-use contextra_vector::{DistanceMetric};
 use contextra_vector::diskann::{DiskAnnConfig, DiskAnnIndex};
 use contextra_vector::hnsw::{HnswConfig, HnswIndex};
+use contextra_vector::DistanceMetric;
 use rand::seq::SliceRandom;
 use rand::Rng;
 use std::collections::HashSet;
@@ -463,7 +462,8 @@ async fn test_concurrency_stress_inserts_and_searches() {
     );
 }
 
-
 fn to_local(ids: &[DocId]) -> Vec<contextra_vector::DocId> {
-    ids.iter().map(|d| contextra_vector::DocId::from(*d)).collect()
+    ids.iter()
+        .map(|d| contextra_vector::DocId::try_from(*d).expect("workspace DocId fits vector width"))
+        .collect()
 }

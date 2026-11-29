@@ -6,9 +6,9 @@
 #![cfg(feature = "experimental-diskann")]
 
 use contextra_ports::VectorIndex;
-use contextra_types::{DocId};
-use contextra_vector::{DistanceMetric};
+use contextra_types::DocId;
 use contextra_vector::diskann::{DiskAnnConfig, DiskAnnIndex};
+use contextra_vector::DistanceMetric;
 use rand::Rng;
 use std::collections::HashSet;
 
@@ -195,7 +195,10 @@ async fn test_diskann_incremental_vs_full_rebuild_recall_parity() {
         ..DiskAnnConfig::default()
     };
     let full_index = DiskAnnIndex::try_new(full_config).unwrap();
-    full_index.build(&all_vectors, &to_local(&all_ids)).await.unwrap();
+    full_index
+        .build(&all_vectors, &to_local(&all_ids))
+        .await
+        .unwrap();
 
     let mut full_recall = 0.0;
     for (q, gt) in queries.iter().zip(ground_truths.iter()) {
@@ -217,7 +220,10 @@ async fn test_diskann_incremental_vs_full_rebuild_recall_parity() {
     let inc_index = DiskAnnIndex::try_new(inc_config).unwrap();
 
     let (base_vecs, base_doc_ids) = (&all_vectors[..base_vectors], &all_ids[..base_vectors]);
-    inc_index.build(base_vecs, &to_local(&base_doc_ids)).await.unwrap();
+    inc_index
+        .build(base_vecs, &to_local(&base_doc_ids))
+        .await
+        .unwrap();
 
     for i in base_vectors..(base_vectors + incremental_vectors) {
         inc_index
@@ -251,7 +257,8 @@ async fn test_diskann_incremental_vs_full_rebuild_recall_parity() {
     );
 }
 
-
 fn to_local(ids: &[DocId]) -> Vec<contextra_vector::DocId> {
-    ids.iter().map(|d| contextra_vector::DocId::from(*d)).collect()
+    ids.iter()
+        .map(|d| contextra_vector::DocId::try_from(*d).expect("workspace DocId fits vector width"))
+        .collect()
 }
