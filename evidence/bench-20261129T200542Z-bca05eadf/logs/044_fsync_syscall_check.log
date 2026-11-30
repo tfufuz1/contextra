@@ -1,0 +1,16 @@
+$ strace -f -c -o /home/freddy/Projekte/contextra/evidence/bench-20261129T200542Z-bca05eadf/logs/strace_fsync.txt -e trace=fsync,fdatasync,sync_file_range /home/freddy/Projekte/contextra/target/release/deps/fs_bench-1873e32d1a5343b2 --bench append_always_sync --warm-up-time 0.3 --measurement-time 1 --sample-size 10 --noplot
+rc=101
+
+Gnuplot not found, using plotters backend
+
+thread 'main' panicked at crates/contextra-durable-fs/benches/fs_bench.rs:7:10:
+durability benchmarks require a validated fsync medium: Custom { kind: Other, error: "durability benchmark rejected: fsync median 14.6 us is below 20 us" }
+stack backtrace:
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+% time     seconds  usecs/call     calls    errors syscall
+------ ----------- ----------- --------- --------- ----------------
+100,00    0,014383          71       200           fsync
+------ ----------- ----------- --------- --------- ----------------
+100,00    0,014383          71       200           total

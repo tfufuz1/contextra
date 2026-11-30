@@ -1,0 +1,6 @@
+$ cargo bench -p contextra-graph --bench csr_traversal_bench --locked --no-run
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1
+
+   Compiling contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph)
+    Finished `bench` profile [optimized] target(s) in 52.02s
+  Executable benches/csr_traversal_bench.rs (target/release/deps/csr_traversal_bench-ac70530fbadbc420)

@@ -1,0 +1,173 @@
+$ cargo bench -p contextra-vector --bench overfetch_selectivity --locked --no-run
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1 timeout=7200s speicherlimit=0.0GiB TMPDIR=/home/freddy/Projekte/contextra/evidence/bench-20261129T200542Z-bca05eadf/tmp
+
+warning: use of deprecated trait `contextra_ports::Purger`: Ersetzt durch ErasureLayer (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/compat/purge.rs:9:44
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                            ^^^^^^
+  |
+  = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/compat/purge.rs:9:52
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                                    ^^^^^^^^^^
+
+warning: unreachable pattern
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:195:17
+    |
+195 |                 other => {
+    |                 ^^^^^ no value can reach this
+    |
+note: multiple earlier patterns match some of the same values
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:195:17
+    |
+192 |                 DistanceMetric::Cosine => 1.0 - final_dist,
+    |                 ---------------------- matches some of the same values
+193 |                 DistanceMetric::Euclidean => 1.0 / (1.0 + final_dist),
+    |                 ------------------------- matches some of the same values
+194 |                 DistanceMetric::DotProduct => -final_dist,
+    |                 -------------------------- matches some of the same values
+195 |                 other => {
+    |                 ^^^^^ collectively making this unreachable
+    = note: `#[warn(unreachable_patterns)]` on by default
+
+warning: unreachable pattern
+   --> crates/contextra-vector/src/hnsw/core_search.rs:406:17
+    |
+406 |                 other => {
+    |                 ^^^^^ no value can reach this
+    |
+note: multiple earlier patterns match some of the same values
+   --> crates/contextra-vector/src/hnsw/core_search.rs:406:17
+    |
+403 |                 DistanceMetric::Cosine => 1.0 - final_dist,
+    |                 ---------------------- matches some of the same values
+404 |                 DistanceMetric::Euclidean => 1.0 / (1.0 + final_dist),
+    |                 ------------------------- matches some of the same values
+405 |                 DistanceMetric::DotProduct => -final_dist,
+    |                 -------------------------- matches some of the same values
+406 |                 other => {
+    |                 ^^^^^ collectively making this unreachable
+
+warning: unreachable pattern
+   --> crates/contextra-vector/src/hnsw/core_search.rs:697:21
+    |
+697 |                     other => {
+    |                     ^^^^^ no value can reach this
+    |
+note: multiple earlier patterns match some of the same values
+   --> crates/contextra-vector/src/hnsw/core_search.rs:697:21
+    |
+694 |                     DistanceMetric::Cosine => 1.0 - final_dist,
+    |                     ---------------------- matches some of the same values
+695 |                     DistanceMetric::Euclidean => 1.0 / (1.0 + final_dist),
+    |                     ------------------------- matches some of the same values
+696 |                     DistanceMetric::DotProduct => -final_dist,
+    |                     -------------------------- matches some of the same values
+697 |                     other => {
+    |                     ^^^^^ collectively making this unreachable
+
+warning: unreachable pattern
+   --> crates/contextra-vector/src/distance.rs:154:13
+    |
+154 |             _ => Err(VectorError::InvalidInput("Unsupported distance metric".into())),
+    |             ^ no value can reach this
+    |
+note: multiple earlier patterns match some of the same values
+   --> crates/contextra-vector/src/distance.rs:154:13
+    |
+151 |             DistanceMetric::Cosine => self.cosine_distance(a, b),
+    |             ---------------------- matches some of the same values
+152 |             DistanceMetric::Euclidean => self.euclidean_distance(a, b),
+    |             ------------------------- matches some of the same values
+153 |             DistanceMetric::DotProduct => self.dot_product_distance(a, b),
+    |             -------------------------- matches some of the same values
+154 |             _ => Err(VectorError::InvalidInput("Unsupported distance metric".into())),
+    |             ^ collectively making this unreachable
+
+warning: unreachable pattern
+   --> crates/contextra-vector/src/distance.rs:216:13
+    |
+216 |             _ => Err(VectorError::InvalidInput("Unsupported distance metric".into())),
+    |             ^ no value can reach this
+    |
+note: multiple earlier patterns match some of the same values
+   --> crates/contextra-vector/src/distance.rs:216:13
+    |
+173 |             DistanceMetric::Cosine => {
+    |             ---------------------- matches some of the same values
+...
+195 |             DistanceMetric::Euclidean => {
+    |             ------------------------- matches some of the same values
+...
+206 |             DistanceMetric::DotProduct => {
+    |             -------------------------- matches some of the same values
+...
+216 |             _ => Err(VectorError::InvalidInput("Unsupported distance metric".into())),
+    |             ^ collectively making this unreachable
+
+warning: unreachable pattern
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:801:17
+    |
+801 |                 _ => 1.0 / (1.0 + final_dist),
+    |                 ^ no value can reach this
+    |
+note: multiple earlier patterns match some of the same values
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:801:17
+    |
+798 |                 DistanceMetric::Cosine => 1.0 - final_dist,
+    |                 ---------------------- matches some of the same values
+799 |                 DistanceMetric::Euclidean => 1.0 / (1.0 + final_dist),
+    |                 ------------------------- matches some of the same values
+800 |                 DistanceMetric::DotProduct => -final_dist,
+    |                 -------------------------- matches some of the same values
+801 |                 _ => 1.0 / (1.0 + final_dist),
+    |                 ^ collectively making this unreachable
+
+warning: unreachable pattern
+   --> crates/contextra-vector/src/quantize/mod.rs:448:13
+    |
+448 |             _ => {
+    |             ^ no value can reach this
+    |
+note: multiple earlier patterns match some of the same values
+   --> crates/contextra-vector/src/quantize/mod.rs:448:13
+    |
+413 |             DistanceMetric::Cosine => {
+    |             ---------------------- matches some of the same values
+...
+434 |             DistanceMetric::Euclidean => {
+    |             ------------------------- matches some of the same values
+...
+439 |             DistanceMetric::DotProduct => {
+    |             -------------------------- matches some of the same values
+...
+448 |             _ => {
+    |             ^ collectively making this unreachable
+
+warning: unreachable pattern
+   --> crates/contextra-vector/src/quantize/mod.rs:492:13
+    |
+492 |             _ => {
+    |             ^ no value can reach this
+    |
+note: multiple earlier patterns match some of the same values
+   --> crates/contextra-vector/src/quantize/mod.rs:492:13
+    |
+482 |             DistanceMetric::Cosine => {
+    |             ---------------------- matches some of the same values
+...
+490 |             DistanceMetric::Euclidean => dist_sq.sqrt(),
+    |             ------------------------- matches some of the same values
+491 |             DistanceMetric::DotProduct => -dot,
+    |             -------------------------- matches some of the same values
+492 |             _ => {
+    |             ^ collectively making this unreachable
+
+warning: `contextra-vector` (lib) generated 10 warnings
+   Compiling contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+    Finished `bench` profile [optimized] target(s) in 51.19s
+  Executable benches/overfetch_selectivity.rs (target/release/deps/overfetch_selectivity-e3d7dd654a46e96f)

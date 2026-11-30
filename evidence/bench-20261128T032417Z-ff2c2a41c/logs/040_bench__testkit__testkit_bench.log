@@ -1,0 +1,68 @@
+$ cargo bench -p contextra-testkit --bench testkit_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot
+# cwd=/home/freddy/Projekte/contextra wiederholungen=3
+
+
+##### Lauf 1/3
+    Finished `bench` profile [optimized] target(s) in 0.19s
+     Running benches/testkit_bench.rs (target/release/deps/testkit_bench-e3b469c7362139f5)
+Gnuplot not found, using plotters backend
+Benchmarking manual_clock_advance_and_read
+Benchmarking manual_clock_advance_and_read: Warming up for 1.0000 s
+Benchmarking manual_clock_advance_and_read: Collecting 50 samples in estimated 3.0000 s (332M iterations)
+Benchmarking manual_clock_advance_and_read: Analyzing
+manual_clock_advance_and_read
+                        time:   [8.0086 ns 8.1985 ns 8.4087 ns]
+Found 3 outliers among 50 measurements (6.00%)
+  3 (6.00%) high mild
+
+Benchmarking fault_vfs_write_and_read
+Benchmarking fault_vfs_write_and_read: Warming up for 1.0000 s
+Benchmarking fault_vfs_write_and_read: Collecting 50 samples in estimated 3.0002 s (6.7M iterations)
+Benchmarking fault_vfs_write_and_read: Analyzing
+fault_vfs_write_and_read
+                        time:   [135.06 ns 142.79 ns 149.50 ns]
+
+
+##### Lauf 2/3
+    Finished `bench` profile [optimized] target(s) in 0.20s
+     Running benches/testkit_bench.rs (target/release/deps/testkit_bench-e3b469c7362139f5)
+Gnuplot not found, using plotters backend
+Benchmarking manual_clock_advance_and_read
+Benchmarking manual_clock_advance_and_read: Warming up for 1.0000 s
+Benchmarking manual_clock_advance_and_read: Collecting 50 samples in estimated 3.0000 s (330M iterations)
+Benchmarking manual_clock_advance_and_read: Analyzing
+manual_clock_advance_and_read
+                        time:   [8.1837 ns 8.4118 ns 8.6434 ns]
+Found 2 outliers among 50 measurements (4.00%)
+  2 (4.00%) high mild
+
+Benchmarking fault_vfs_write_and_read
+Benchmarking fault_vfs_write_and_read: Warming up for 1.0000 s
+Benchmarking fault_vfs_write_and_read: Collecting 50 samples in estimated 3.0000 s (8.7M iterations)
+Benchmarking fault_vfs_write_and_read: Analyzing
+fault_vfs_write_and_read
+                        time:   [202.98 ns 249.03 ns 318.36 ns]
+
+
+##### Lauf 3/3
+    Finished `bench` profile [optimized] target(s) in 0.20s
+     Running benches/testkit_bench.rs (target/release/deps/testkit_bench-e3b469c7362139f5)
+Gnuplot not found, using plotters backend
+Benchmarking manual_clock_advance_and_read
+Benchmarking manual_clock_advance_and_read: Warming up for 1.0000 s
+Benchmarking manual_clock_advance_and_read: Collecting 50 samples in estimated 3.0000 s (333M iterations)
+Benchmarking manual_clock_advance_and_read: Analyzing
+manual_clock_advance_and_read
+                        time:   [8.0939 ns 8.2953 ns 8.4732 ns]
+Found 1 outliers among 50 measurements (2.00%)
+  1 (2.00%) high mild
+
+Benchmarking fault_vfs_write_and_read
+Benchmarking fault_vfs_write_and_read: Warming up for 1.0000 s
+Benchmarking fault_vfs_write_and_read: Collecting 50 samples in estimated 3.0007 s (5.3M iterations)
+Benchmarking fault_vfs_write_and_read: Analyzing
+fault_vfs_write_and_read
+                        time:   [143.59 ns 155.89 ns 166.81 ns]
+Found 3 outliers among 50 measurements (6.00%)
+  3 (6.00%) high severe
+

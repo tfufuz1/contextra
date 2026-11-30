@@ -1,0 +1,22 @@
+$ bash -c rustc -Vv; cargo -V; cargo clippy -V; cargo fmt -V; rustup show active-toolchain; true
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+rustc 1.89.0 (29483883e 2025-08-04)
+binary: rustc
+commit-hash: 29483883eed69d5fb4db01964cdf2af4d86e9cb2
+commit-date: 2025-08-04
+host: x86_64-unknown-linux-gnu
+release: 1.89.0
+LLVM version: 20.1.7
+cargo 1.89.0 (c24e10642 2025-06-23)
+clippy 0.1.89 (29483883ee 2025-08-04)
+error: unexpected argument '-V' found
+
+  tip: to pass '-V' as a value, use '-- -V'
+
+Usage: cargo fmt [OPTIONS] [-- <rustfmt_options>...]
+
+For more information, try '--help'.
+1.89.0-x86_64-unknown-linux-gnu (overridden by '/home/freddy/Projekte/contextra/rust-toolchain.toml')

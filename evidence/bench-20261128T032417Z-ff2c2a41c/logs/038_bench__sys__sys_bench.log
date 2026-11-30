@@ -1,0 +1,31 @@
+$ cargo bench -p contextra-sys --bench sys_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot
+# cwd=/home/freddy/Projekte/contextra wiederholungen=3
+
+
+##### Lauf 1/3
+    Finished `bench` profile [optimized] target(s) in 0.24s
+     Running benches/sys_bench.rs (target/release/deps/sys_bench-dba42935f04794a4)
+Gnuplot not found, using plotters backend
+Benchmarking durability/durable_flush_file_no_meta
+Benchmarking durability/durable_flush_file_no_meta: Warming up for 1.0000 s
+Benchmarking durability/durable_flush_file_no_meta: Collecting 50 samples in estimated 3.0000 s (12M iterations)
+Benchmarking durability/durable_flush_file_no_meta: Analyzing
+durability/durable_flush_file_no_meta
+                        time:   [204.43 ns 212.46 ns 221.03 ns]
+Found 1 outliers among 50 measurements (2.00%)
+  1 (2.00%) high mild
+Benchmarking durability/durable_flush_file_with_meta
+Benchmarking durability/durable_flush_file_with_meta: Warming up for 1.0000 s
+Benchmarking durability/durable_flush_file_with_meta: Collecting 50 samples in estimated 3.0007 s (2.9M iterations)
+Benchmarking durability/durable_flush_file_with_meta: Analyzing
+durability/durable_flush_file_with_meta
+                        time:   [697.61 ns 966.48 ns 1.3306 µs]
+Benchmarking durability/write_all_durable_4k
+Benchmarking durability/write_all_durable_4k: Warming up for 1.0000 s
+
+thread 'main' panicked at crates/contextra-sys/benches/sys_bench.rs:67:18:
+write all durable: Os { code: 28, kind: StorageFull, message: "No space left on device" }
+stack backtrace:
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+error: bench failed, to rerun pass `-p contextra-sys --bench sys_bench`

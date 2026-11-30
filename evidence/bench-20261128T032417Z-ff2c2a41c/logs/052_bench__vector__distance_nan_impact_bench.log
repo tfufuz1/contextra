@@ -1,0 +1,309 @@
+$ cargo bench -p contextra-vector --bench distance_nan_impact_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot
+# cwd=/home/freddy/Projekte/contextra wiederholungen=3
+
+
+##### Lauf 1/3
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:73:50
+   |
+73 |                 contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:76:50
+   |
+76 |                 contextra_types::ContextraError::GraphRepairFailed(
+   |                                                  ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:46
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:46
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                              ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:59:48
+   |
+59 |                     return Err(ContextraError::GraphRepairFailed(
+   |                                                ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:74:40
+   |
+74 |             return Err(ContextraError::GraphRepairFailed(
+   |                                        ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated trait `contextra_ports::Purger`: Ersetzt durch ErasureLayer (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:44
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                            ^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:52
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                                    ^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:339:56
+    |
+339 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:726:56
+    |
+726 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:139:56
+    |
+139 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::HnswConnectivityDegraded::deleted_ratio`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:73
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                                                         ^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::GraphRepairFailed::0`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:64
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                                                ^
+
+warning: `contextra-vector` (lib) generated 13 warnings
+    Finished `bench` profile [optimized] target(s) in 0.19s
+     Running benches/distance_nan_impact_bench.rs (target/release/deps/distance_nan_impact_bench-c14f1d769ee13c2f)
+Gnuplot not found, using plotters backend
+Benchmarking distance_nan_impact/compute_distance_no_nan_scan
+Benchmarking distance_nan_impact/compute_distance_no_nan_scan: Warming up for 1.0000 s
+Benchmarking distance_nan_impact/compute_distance_no_nan_scan: Collecting 50 samples in estimated 3.0006 s (1.6M iterations)
+Benchmarking distance_nan_impact/compute_distance_no_nan_scan: Analyzing
+distance_nan_impact/compute_distance_no_nan_scan
+                        time:   [2.2403 µs 3.8593 µs 6.0143 µs]
+Found 2 outliers among 50 measurements (4.00%)
+  2 (4.00%) high severe
+Benchmarking distance_nan_impact/cosine_distance_direct
+Benchmarking distance_nan_impact/cosine_distance_direct: Warming up for 1.0000 s
+Benchmarking distance_nan_impact/cosine_distance_direct: Collecting 50 samples in estimated 3.0003 s (2.3M iterations)
+Benchmarking distance_nan_impact/cosine_distance_direct: Analyzing
+distance_nan_impact/cosine_distance_direct
+                        time:   [1.1163 µs 1.1492 µs 1.1859 µs]
+
+
+##### Lauf 2/3
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:73:50
+   |
+73 |                 contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:76:50
+   |
+76 |                 contextra_types::ContextraError::GraphRepairFailed(
+   |                                                  ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:46
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:46
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                              ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:59:48
+   |
+59 |                     return Err(ContextraError::GraphRepairFailed(
+   |                                                ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:74:40
+   |
+74 |             return Err(ContextraError::GraphRepairFailed(
+   |                                        ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated trait `contextra_ports::Purger`: Ersetzt durch ErasureLayer (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:44
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                            ^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:52
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                                    ^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:339:56
+    |
+339 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:726:56
+    |
+726 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:139:56
+    |
+139 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::HnswConnectivityDegraded::deleted_ratio`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:73
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                                                         ^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::GraphRepairFailed::0`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:64
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                                                ^
+
+warning: `contextra-vector` (lib) generated 13 warnings
+    Finished `bench` profile [optimized] target(s) in 0.20s
+     Running benches/distance_nan_impact_bench.rs (target/release/deps/distance_nan_impact_bench-c14f1d769ee13c2f)
+Gnuplot not found, using plotters backend
+Benchmarking distance_nan_impact/compute_distance_no_nan_scan
+Benchmarking distance_nan_impact/compute_distance_no_nan_scan: Warming up for 1.0000 s
+Benchmarking distance_nan_impact/compute_distance_no_nan_scan: Collecting 50 samples in estimated 3.0003 s (705k iterations)
+Benchmarking distance_nan_impact/compute_distance_no_nan_scan: Analyzing
+distance_nan_impact/compute_distance_no_nan_scan
+                        time:   [2.5991 µs 3.0263 µs 3.6661 µs]
+Benchmarking distance_nan_impact/cosine_distance_direct
+Benchmarking distance_nan_impact/cosine_distance_direct: Warming up for 1.0000 s
+Benchmarking distance_nan_impact/cosine_distance_direct: Collecting 50 samples in estimated 3.0003 s (2.6M iterations)
+Benchmarking distance_nan_impact/cosine_distance_direct: Analyzing
+distance_nan_impact/cosine_distance_direct
+                        time:   [1.2985 µs 2.4193 µs 3.5963 µs]
+Found 4 outliers among 50 measurements (8.00%)
+  4 (8.00%) high severe
+
+
+##### Lauf 3/3
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:73:50
+   |
+73 |                 contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:76:50
+   |
+76 |                 contextra_types::ContextraError::GraphRepairFailed(
+   |                                                  ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:46
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:46
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                              ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:59:48
+   |
+59 |                     return Err(ContextraError::GraphRepairFailed(
+   |                                                ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:74:40
+   |
+74 |             return Err(ContextraError::GraphRepairFailed(
+   |                                        ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated trait `contextra_ports::Purger`: Ersetzt durch ErasureLayer (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:44
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                            ^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:52
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                                    ^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:339:56
+    |
+339 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:726:56
+    |
+726 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:139:56
+    |
+139 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::HnswConnectivityDegraded::deleted_ratio`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:73
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                                                         ^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::GraphRepairFailed::0`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:64
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                                                ^
+
+warning: `contextra-vector` (lib) generated 13 warnings
+    Finished `bench` profile [optimized] target(s) in 1.04s
+     Running benches/distance_nan_impact_bench.rs (target/release/deps/distance_nan_impact_bench-c14f1d769ee13c2f)
+Gnuplot not found, using plotters backend
+Benchmarking distance_nan_impact/compute_distance_no_nan_scan
+Benchmarking distance_nan_impact/compute_distance_no_nan_scan: Warming up for 1.0000 s
+Benchmarking distance_nan_impact/compute_distance_no_nan_scan: Collecting 50 samples in estimated 3.0024 s (1.4M iterations)
+Benchmarking distance_nan_impact/compute_distance_no_nan_scan: Analyzing
+distance_nan_impact/compute_distance_no_nan_scan
+                        time:   [2.1137 µs 4.4474 µs 7.1037 µs]
+Found 4 outliers among 50 measurements (8.00%)
+  1 (2.00%) high mild
+  3 (6.00%) high severe
+Benchmarking distance_nan_impact/cosine_distance_direct
+Benchmarking distance_nan_impact/cosine_distance_direct: Warming up for 1.0000 s
+Benchmarking distance_nan_impact/cosine_distance_direct: Collecting 50 samples in estimated 3.0015 s (1.4M iterations)
+Benchmarking distance_nan_impact/cosine_distance_direct: Analyzing
+distance_nan_impact/cosine_distance_direct
+                        time:   [974.05 ns 1.0026 µs 1.0301 µs]
+Found 2 outliers among 50 measurements (4.00%)
+  2 (4.00%) high mild
+

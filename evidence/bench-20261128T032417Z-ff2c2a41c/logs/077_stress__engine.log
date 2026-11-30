@@ -1,0 +1,2798 @@
+
+$ cargo test --release -p contextra-engine --locked --no-fail-fast --no-run --lib --test auto_extraction_default_enabled --test auto_extraction_runtime_mode --test auto_extraction_wiring --test auto_triple_extraction --test chunker_golden_tests --test chunker_hardening_tests --test chunker_robustness --test collection_differential_oracle --test collection_tenant_isolation_veto_f10 --test commit_crash_consistency --test crud_error_robustness --test decay_and_expiry --test engine_commit_crash_points --test engine_recovery_crash_windows --test export_import_roundtrip --test filter_metadata_eval --test hybrid_adaptive_overfetch --test hybrid_pathrag_snapshot --test hybrid_query_fusion --test hybrid_signal_failure_semantics --test invariant_determinism --test invariant_durability --test invariant_isolation --test invariant_tenant_isolation --test kv_lock_send_and_ordering --test metrics_instrumentation --test multi_index_transaction --test openie_determinism_and_provenance --test query_builder_scope_acorn --test query_builder_time_travel --test rule_based_extraction_determinism --test ssi_read_path_coverage --test tenant_collection_handle_sharing --test tenant_index_persistence_reload --test tenant_policy_required --test tenant_wrapper_coverage --test tx_fault_injection --test tx_recovery_and_erasure --test write_skew_via_engine_api
+   Compiling ahash v0.8.12
+   Compiling num-traits v0.2.19
+   Compiling leb128fmt v0.1.0
+   Compiling tokio-util v0.7.19
+   Compiling unicode-width v0.2.2
+   Compiling bumpalo v3.20.3
+   Compiling rand_chacha v0.9.0
+   Compiling loom v0.7.2
+   Compiling wasm-encoder v0.259.0
+   Compiling contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+   Compiling proptest v1.11.0
+   Compiling wast v259.0.0
+   Compiling contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+   Compiling contextra-mvcc v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-mvcc)
+   Compiling contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto)
+   Compiling contextra-checkpoint v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-checkpoint)
+   Compiling contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text)
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+   Compiling contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store)
+   Compiling contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:73:50
+   |
+73 |                 contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:76:50
+   |
+76 |                 contextra_types::ContextraError::GraphRepairFailed(
+   |                                                  ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:46
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:46
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                              ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:59:48
+   |
+59 |                     return Err(ContextraError::GraphRepairFailed(
+   |                                                ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:74:40
+   |
+74 |             return Err(ContextraError::GraphRepairFailed(
+   |                                        ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated trait `contextra_ports::Purger`: Ersetzt durch ErasureLayer (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:44
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                            ^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:52
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                                    ^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:339:56
+    |
+339 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:726:56
+    |
+726 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:139:56
+    |
+139 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+   Compiling contextra-rank v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-rank)
+warning: use of deprecated field `contextra_types::ContextraError::HnswConnectivityDegraded::deleted_ratio`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:73
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                                                         ^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::GraphRepairFailed::0`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:64
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                                                ^
+
+   Compiling contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph)
+warning: `contextra-crypto` (lib) generated 1 warning
+   Compiling contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit)
+   Compiling wat v1.259.0
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+   Compiling contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine)
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-engine/src/erasure/driver.rs:11:60
+   |
+11 | use contextra_ports::scanner::{LayerScanner, LayerWitness, ScanTarget, ScanTechnique, WitnessLayer};
+   |                                                            ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:228:30
+    |
+228 | ...                   .search_filtered_at(vector, oversample, Some(&filter_fn), seq)
+    |                        ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:256:26
+    |
+256 |                         .search_filtered_at(vector, oversample, None, seq)
+    |                          ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:278:18
+    |
+278 |             self.search_filtered_at(vector, candidate_k, None, seq)
+    |                  ^^^^^^^^^^^^^^^^^^
+
+warning: `contextra-vector` (lib) generated 13 warnings
+warning: `contextra-engine` (lib) generated 4 warnings
+warning: `contextra-store` (lib) generated 2 warnings
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-engine/src/background_workers/tests.rs:59:50
+   |
+59 |             Err(contextra_types::ContextraError::HnswConnectivityDegraded {
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-engine/src/erasure/driver.rs:11:60
+   |
+11 | use contextra_ports::scanner::{LayerScanner, LayerWitness, ScanTarget, ScanTechnique, WitnessLayer};
+   |                                                            ^^^^^^^^^^
+
+warning: `contextra-engine` (lib test) generated 5 warnings (3 duplicates)
+    Finished `release` profile [optimized] target(s) in 37m 07s
+  Executable unittests src/lib.rs (target/release/deps/contextra_engine-112993764ac73fa8)
+  Executable tests/auto_extraction_default_enabled.rs (target/release/deps/auto_extraction_default_enabled-5bce94ea0851674e)
+  Executable tests/auto_extraction_runtime_mode.rs (target/release/deps/auto_extraction_runtime_mode-5fd05b70e15a9a0f)
+  Executable tests/auto_extraction_wiring.rs (target/release/deps/auto_extraction_wiring-8b91741549e1b913)
+  Executable tests/auto_triple_extraction.rs (target/release/deps/auto_triple_extraction-bf64a67c4e246a0e)
+  Executable tests/chunker_golden_tests.rs (target/release/deps/chunker_golden_tests-a521394d61570ee6)
+  Executable tests/chunker_hardening_tests.rs (target/release/deps/chunker_hardening_tests-1d9757f9962404af)
+  Executable tests/chunker_robustness.rs (target/release/deps/chunker_robustness-e098e95f51683d98)
+  Executable tests/collection_differential_oracle.rs (target/release/deps/collection_differential_oracle-a374d92500fbee8f)
+  Executable tests/collection_tenant_isolation_veto_f10.rs (target/release/deps/collection_tenant_isolation_veto_f10-f0dbe197c342b286)
+  Executable tests/commit_crash_consistency.rs (target/release/deps/commit_crash_consistency-75d2489bc626d49f)
+  Executable tests/crud_error_robustness.rs (target/release/deps/crud_error_robustness-5f586d0635003f0f)
+  Executable tests/decay_and_expiry.rs (target/release/deps/decay_and_expiry-b59b46ad18969c84)
+  Executable tests/engine_commit_crash_points.rs (target/release/deps/engine_commit_crash_points-5f7eb50707eeb453)
+  Executable tests/engine_recovery_crash_windows.rs (target/release/deps/engine_recovery_crash_windows-22f2a51937a30aca)
+  Executable tests/export_import_roundtrip.rs (target/release/deps/export_import_roundtrip-3ab36fc040a4ea08)
+  Executable tests/filter_metadata_eval.rs (target/release/deps/filter_metadata_eval-ac3d2959ade60c1b)
+  Executable tests/hybrid_adaptive_overfetch.rs (target/release/deps/hybrid_adaptive_overfetch-b881e0dd3941685f)
+  Executable tests/hybrid_pathrag_snapshot.rs (target/release/deps/hybrid_pathrag_snapshot-46c6b8f40d99b86c)
+  Executable tests/hybrid_query_fusion.rs (target/release/deps/hybrid_query_fusion-702ff627fc327096)
+  Executable tests/hybrid_signal_failure_semantics.rs (target/release/deps/hybrid_signal_failure_semantics-06eef911d0174fe0)
+  Executable tests/invariant_determinism.rs (target/release/deps/invariant_determinism-9615ff4fda7367da)
+  Executable tests/invariant_durability.rs (target/release/deps/invariant_durability-78180070507a422f)
+  Executable tests/invariant_isolation.rs (target/release/deps/invariant_isolation-84975d5e1f48d1b7)
+  Executable tests/invariant_tenant_isolation.rs (target/release/deps/invariant_tenant_isolation-91bcb6d2c201242c)
+  Executable tests/kv_lock_send_and_ordering.rs (target/release/deps/kv_lock_send_and_ordering-afecfe481c076bba)
+  Executable tests/metrics_instrumentation.rs (target/release/deps/metrics_instrumentation-7a8eb310ae7ee338)
+  Executable tests/multi_index_transaction.rs (target/release/deps/multi_index_transaction-1442954ce330c0a1)
+  Executable tests/openie_determinism_and_provenance.rs (target/release/deps/openie_determinism_and_provenance-097732ae00096f19)
+  Executable tests/query_builder_scope_acorn.rs (target/release/deps/query_builder_scope_acorn-a0e9ebf1e04c853d)
+  Executable tests/query_builder_time_travel.rs (target/release/deps/query_builder_time_travel-21dc1b39897dbce5)
+  Executable tests/rule_based_extraction_determinism.rs (target/release/deps/rule_based_extraction_determinism-2b95dd90f9a0854f)
+  Executable tests/ssi_read_path_coverage.rs (target/release/deps/ssi_read_path_coverage-72fea93c707cea7a)
+  Executable tests/tenant_collection_handle_sharing.rs (target/release/deps/tenant_collection_handle_sharing-3fa7c8fcc00e8595)
+  Executable tests/tenant_index_persistence_reload.rs (target/release/deps/tenant_index_persistence_reload-d745e152525d0d91)
+  Executable tests/tenant_policy_required.rs (target/release/deps/tenant_policy_required-92feb25e6038fede)
+  Executable tests/tenant_wrapper_coverage.rs (target/release/deps/tenant_wrapper_coverage-89ccd2e6b9f96bb6)
+  Executable tests/tx_fault_injection.rs (target/release/deps/tx_fault_injection-adcbaa5844f40c74)
+  Executable tests/tx_recovery_and_erasure.rs (target/release/deps/tx_recovery_and_erasure-e783721ebccef013)
+  Executable tests/write_skew_via_engine_api.rs (target/release/deps/write_skew_via_engine_api-4d3a43e29d3939c4)
+
+##### par#1: cargo test --release -p contextra-engine --locked --no-fail-fast --lib --test auto_extraction_default_enabled --test auto_extraction_runtime_mode --test auto_extraction_wiring --test auto_triple_extraction --test chunker_golden_tests --test chunker_hardening_tests --test chunker_robustness --test collection_differential_oracle --test collection_tenant_isolation_veto_f10 --test commit_crash_consistency --test crud_error_robustness --test decay_and_expiry --test engine_commit_crash_points --test engine_recovery_crash_windows --test export_import_roundtrip --test filter_metadata_eval --test hybrid_adaptive_overfetch --test hybrid_pathrag_snapshot --test hybrid_query_fusion --test hybrid_signal_failure_semantics --test invariant_determinism --test invariant_durability --test invariant_isolation --test invariant_tenant_isolation --test kv_lock_send_and_ordering --test metrics_instrumentation --test multi_index_transaction --test openie_determinism_and_provenance --test query_builder_scope_acorn --test query_builder_time_travel --test rule_based_extraction_determinism --test ssi_read_path_coverage --test tenant_collection_handle_sharing --test tenant_index_persistence_reload --test tenant_policy_required --test tenant_wrapper_coverage --test tx_fault_injection --test tx_recovery_and_erasure --test write_skew_via_engine_api --
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-store` (lib) generated 2 warnings
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:73:50
+   |
+73 |                 contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:76:50
+   |
+76 |                 contextra_types::ContextraError::GraphRepairFailed(
+   |                                                  ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:46
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:46
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                              ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:59:48
+   |
+59 |                     return Err(ContextraError::GraphRepairFailed(
+   |                                                ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:74:40
+   |
+74 |             return Err(ContextraError::GraphRepairFailed(
+   |                                        ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated trait `contextra_ports::Purger`: Ersetzt durch ErasureLayer (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:44
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                            ^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:52
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                                    ^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:339:56
+    |
+339 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:726:56
+    |
+726 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:139:56
+    |
+139 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::HnswConnectivityDegraded::deleted_ratio`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:73
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                                                         ^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::GraphRepairFailed::0`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:64
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                                                ^
+
+warning: `contextra-vector` (lib) generated 13 warnings
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-engine/src/erasure/driver.rs:11:60
+   |
+11 | use contextra_ports::scanner::{LayerScanner, LayerWitness, ScanTarget, ScanTechnique, WitnessLayer};
+   |                                                            ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:228:30
+    |
+228 | ...                   .search_filtered_at(vector, oversample, Some(&filter_fn), seq)
+    |                        ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:256:26
+    |
+256 |                         .search_filtered_at(vector, oversample, None, seq)
+    |                          ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:278:18
+    |
+278 |             self.search_filtered_at(vector, candidate_k, None, seq)
+    |                  ^^^^^^^^^^^^^^^^^^
+
+warning: `contextra-engine` (lib) generated 4 warnings
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-engine/src/background_workers/tests.rs:59:50
+   |
+59 |             Err(contextra_types::ContextraError::HnswConnectivityDegraded {
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-engine/src/erasure/driver.rs:11:60
+   |
+11 | use contextra_ports::scanner::{LayerScanner, LayerWitness, ScanTarget, ScanTechnique, WitnessLayer};
+   |                                                            ^^^^^^^^^^
+
+warning: `contextra-engine` (lib test) generated 5 warnings (3 duplicates)
+    Finished `release` profile [optimized] target(s) in 0.38s
+     Running unittests src/lib.rs (target/release/deps/contextra_engine-112993764ac73fa8)
+
+running 152 tests
+test background_workers::tests::test_calculate_rebuild_cooldown_exponential ... ok
+test background_workers::tests::test_deferred_hyperedge_queue_fifo_and_limits ... ok
+test background_workers::tests::test_deferred_hyperedge_worker_graceful_shutdown_preserves_queue ... ok
+test background_workers::tests::test_worker_immediate_cancellation ... ok
+test chunker::unit_tests::test_chunk_by_headings ... ok
+test chunker::unit_tests::test_chunk_text_emoji_multibyte_boundary ... ok
+test chunker::unit_tests::test_chunk_text_empty_string_returns_empty ... ok
+test chunker::unit_tests::test_chunk_text_exact_chunk_size_multiple ... ok
+test chunker::unit_tests::test_chunk_text_unicode_german_umlauts ... ok
+test chunker::unit_tests::test_chunk_text_with_overlap_produces_overlapping_windows ... ok
+test chunker::unit_tests::test_chunk_text_with_overlap_respects_utf8_boundaries ... ok
+test chunker::unit_tests::test_chunk_text_zero_chunk_size ... ok
+test chunker::unit_tests::test_chunker_determinism ... ok
+test chunker::unit_tests::test_chunker_empty_input ... ok
+test chunker::unit_tests::test_chunker_handles_headingless_single_paragraph_document ... ok
+test chunker::unit_tests::test_chunker_respects_max_chunk_size ... ok
+test chunker::unit_tests::test_chunker_single_chunk_no_split ... ok
+test chunker::unit_tests::test_chunker_single_line_no_headings ... ok
+test chunker::unit_tests::test_chunker_unsplit_heading_level_ignored ... ok
+test chunker::unit_tests::test_chunker_zero_max_tokens_handled_safely ... ok
+test chunker::unit_tests::test_code_block_within_target_size_preserved_atomically ... ok
+test chunker::unit_tests::test_merge_small_sections ... ok
+test chunker::unit_tests::test_no_content_loss ... ok
+test chunker::unit_tests::test_oversized_paragraph_sliding_window_fallback ... ok
+test chunker::unit_tests::test_real_document ... ok
+test chunker::unit_tests::test_table_header_retention_and_row_splitting ... ok
+test collection::crud::auto_extraction::auto_extraction_tests::test_auto_extraction_config_builder_methods ... ok
+test collection::crud::auto_extraction::auto_extraction_tests::test_noop_llm_generator_behavior_defined_skip ... ok
+test background_workers::tests::test_deferred_hyperedge_worker_single_tick_processing ... ok
+test collection::crud::tests::test_concurrent_put_kv_if_absent_race ... ok
+test background_workers::tests::test_trigger_expiry_cleanup_deletes_expired_documents ... ok
+test background_workers::tests::test_deferred_hyperedge_worker_fanout_multitick_processing ... ok
+test collection::crud::tests::test_independent_collections_kv_lock_isolation ... ok
+test collection::crud::tests::test_insert_rejects_dimension_mismatch_before_lock_acquisition ... ok
+test collection::crud::tests::test_delete_retains_lock_until_commit ... ok
+test background_workers::tests::test_orphan_cleanup_worker_removes_expired ... ok
+test collection::crud::tests::test_insert_does_not_block_on_collection_wide_lock ... ok
+test background_workers::tests::test_expiry_cleanup_worker_task_cleans_documents ... ok
+test collection::crud::tests::test_scan_explicit_limit_equal_or_greater ... ok
+test collection::crud::tests::test_scan_prefix_explicit_limit_equal_or_greater ... ok
+test collection::crud::tests::test_scan_explicit_limit_smaller_than_count_returns_limit_exceeded ... ok
+test collection::kv_lock::non_loom_tests::test_multi_key_lock_deadlock_freedom_non_loom ... ok
+test collection::crud::tests::test_scan_prefix_explicit_limit_smaller_than_count_returns_limit_exceeded ... ok
+test collection::crud::tests::test_update_retains_lock_until_commit ... ok
+test collection::query_builder::tests::test_builder_filter_expr_equivalence ... ok
+test collection::kv_lock::tests::test_prop_sorted_unique_shards_properties ... ok
+test collection::query_builder::tests::test_builder_query_config_equivalence ... ok
+test collection::query_builder::tests::test_builder_hybrid_search_equivalence ... ok
+test collection::query_builder::tests::test_builder_weights_and_strategy ... ok
+test collection::query_builder::tests::test_no_reranker_uses_k_not_10k ... ok
+test collection::query_builder::tests::test_builder_vector_search_equivalence ... ok
+test collection::crud::tests::test_scan_respects_default_limit ... ok
+test collection::query_builder::tests::test_query_builder_reranking_no_text_query_skips_rerank ... ok
+test collection::query_builder::tests::test_query_builder_reranking_with_text_and_reranker ... ok
+test collection::query_builder::tests::test_anytime_rerank_partial_results ... ok
+test background_workers::tests::test_decay_eviction_thresholds ... ok
+test collection::query_builder::tests::test_reranker_expands_to_100_for_k10 ... ok
+test collection::query_builder::tests::test_reranker_deadline_falls_back ... ok
+test collection::relate::tests::test_relate_n_ary_insufficient_participants ... ok
+test collection::tests::concurrency_tests::test_apm3_lock_contention_fallback ... ok
+test collection::relate::tests::test_relate_n_ary_basic ... ok
+test collection::tests::concurrency_tests::test_begin_transaction_returns_active_db_transaction ... ok
+test collection::tests::concurrency_tests::test_collection_allocate_tx_sequence ... ok
+test collection::tests::concurrency_tests::test_collection_next_tx_sequence ... ok
+test collection::tests::concurrency_tests::test_batch_insert_deterministic_lock_order_no_deadlock ... ok
+test background_workers::tests::test_orphan_cleanup_rebuild_backoff_and_alert ... ok
+test collection::tests::concurrency_tests::test_graph_mapping_invariant_missing_entity_graceful_degradation ... ok
+test collection::tests::concurrency_tests::test_insert_does_not_block_on_collection_wide_lock ... ok
+test collection::tests::concurrency_tests::test_kv_locks_guard_release_on_panic_unwind ... ok
+test collection::tests::concurrency_tests::test_kv_locks_try_lock_blocking ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_caps_k_at_max_search_k ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_community_boost_consistency_across_fusion_strategies ... ok
+test collection::tests::concurrency_tests::test_concurrent_insert_and_write_ops_lock_safety ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_fusion_capping_and_resilient_anchors ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_k_clamping_boundaries ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_fusion_strategy_rrf_golden_parity ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_mixed_signal_fusion_strategies ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_score_normalized_constant_scores_fallback_to_rrf ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_score_normalized_determinism_100_runs ... ok
+test collection::tests::concurrency_tests::test_concurrent_insert_many_collision_safety ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_score_normalized_reorders_results ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_snapshot_unsupported_strategies ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_single_fusion_strategy_regression_parity ... ok
+test collection::tests::insert_tests::test_insert_backward_compatible_has_semantic_default ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_with_strategy_score_normalized_ranking ... ok
+test collection::tests::insert_tests::test_insert_typed_episodic_has_decay_metadata ... ok
+test collection::tests::insert_tests::test_insert_typed_working_has_ttl_metadata ... ok
+test collection::tests::insert_tests::test_put_kv_if_absent_rollback_failure_returns_conflict_error ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_with_query_memory_type_filter ... ok
+test collection::tests::link_tests::test_relate_rollback_semantics_on_graph_commit_failure ... ok
+test collection::tests::link_tests::test_relate_rollback_semantics_on_storage_commit_failure ... ok
+test collection::tests::link_tests::test_relate_success_visible_in_storage_and_graph ... ok
+test collection::tests::link_tests::test_link_memories_cycle_prevention_for_all_relations ... ok
+test collection::tests::misc_tests::test_collection_embedder_async_embed ... ok
+test collection::tests::misc_tests::test_collection_mandatory_matrix_empty_inputs ... ok
+test collection::tests::misc_tests::test_apm7_utf8_multibyte_boundary_handling ... ok
+test collection::tests::misc_tests::test_collection_mandatory_matrix_error_paths ... ok
+test collection::tests::misc_tests::test_compute_default_importance_entropy_and_clamping ... ok
+test collection::tests::misc_tests::test_collection_mandatory_matrix_happy_path_hand_calculated ... ok
+test collection::tests::misc_tests::test_extract_effective_importance_defaults ... ok
+test collection::tests::misc_tests::test_extract_text_with_contextual_prefix ... ok
+test collection::tests::misc_tests::test_importance_metadata_integration_and_filtering ... ok
+test collection::tests::misc_tests::test_importance_score_parser_robust ... ok
+test collection::tests::misc_tests::test_doc_id_collision_rejected ... ok
+test collection::tests::misc_tests::test_invalid_doc_ids_rejected ... ok
+test collection::tests::misc_tests::test_input_guards_boundary_validation ... ok
+test collection::tests::misc_tests::test_prop_markdown_chunker_never_panics_on_arbitrary_utf8 ... ok
+test collection::tests::read_tests::test_collection_scan_prefix_batches_via_mock_storage ... ok
+test collection::tests::read_tests::test_migrate_doc_keys_v1 ... ok
+test collection::tests::search_tests::test_checkpoint_unpin_on_search_error_path ... ok
+test collection::tests::insert_tests::test_insert_with_ttl_and_reap_expired_documents ... ok
+test collection::tests::search_tests::test_community_boost_post_rrf_preserves_non_community_and_reranks ... ok
+test collection::tests::search_tests::test_post_rrf_supersedes_displacement_truncation_preserves_k ... ok
+test collection::tests::search_tests::test_search_dimension_mismatch_rejected ... ok
+test collection::tests::search_tests::test_search_k_zero_returns_canonical_error_message ... ok
+test collection::tests::search_tests::test_query_builder_query_config_include_superseded_displacement ... ok
+test collection::tests::update_delete_tests::test_expiry_cleanup_never_deletes_semantic_no_decay ... ok
+test collection::tests::update_delete_tests::test_expiry_cleanup_deletes_decayed_working_memory ... ok
+test collection::tests::update_delete_tests::test_ttl_missing_created_at_does_not_expire ... ok
+test collection::tests::update_delete_tests::test_ttl_overflow_does_not_expire ... ok
+test collection::tests::update_delete_tests::test_ttl_zero_does_not_expire ... ok
+test contextra_impl::lifecycle::consolidation_launcher_tests::test_custom_lsm_configuration_passthrough ... ok
+test collection::tests::update_delete_tests::test_update_document_importance_persists_model_id_provenance ... ok
+test contextra_impl::lifecycle::consolidation_launcher_tests::test_without_consolidation_launcher_initializes_cleanly ... ok
+test contextra_impl::lifecycle::consolidation_launcher_tests::test_instance_bound_consolidation_launchers_isolation ... ok
+test export::tests::test_import_schema_version_mismatch_fails ... ok
+test filter::tests::test_extract_memory_type_missing_key_returns_semantic ... ok
+test filter::tests::test_filter_in_nin_exists_operators ... ok
+test filter::tests::test_filter_type_mismatch_safety ... ok
+test filter::tests::test_try_from_all_filter_ops ... ok
+test filter::tests::test_try_from_empty_and_or_returns_invalid_input_error ... ok
+test orchestration::tests::test_engine_service_container_wiring ... ok
+test orchestration::tests::test_typestate_workflow_failure ... ok
+test orchestration::tests::test_typestate_workflow_success ... ok
+test temporal_filter::tests::test_apply_temporal_validity_filter_at_historical_superseded_chunk ... ok
+test temporal_filter::tests::test_bitemporal_and_logic_business_valid_tx_invalid ... ok
+test temporal_filter::tests::test_temporal_filter_fail_open_without_metadata ... ok
+test temporal_filter::tests::test_temporal_filter_valid_until_in_past_filtered_out ... ok
+test temporal_filter::tests::test_validity_window_exact_boundary_semantics ... ok
+test transaction::compensating_actions::tests::test_docid_u64_overflow_handling ... ok
+test transaction::db_transaction_rollback::tests::test_rollback_docid_overflow_handling ... ok
+test transaction::tests::test_commit_intent_arc_serde_kompatibel_mit_vec ... ok
+test transaction::tests::test_db_transaction_drop_triggers_cleanup ... ok
+test transaction::tests::test_db_transaction_staging_and_commit ... ok
+test transaction::tests::test_db_transaction_staging_and_rollback ... ok
+test export::tests::test_export_import_roundtrip ... ok
+test collection::query_builder::tests::test_rerank_candidate_pool_size_k10_fetches_100_candidates ... ok
+test collection::crud::tests::test_scan_default_limit_bounds_full_range_scan ... ok
+test collection::query_builder::tests::test_pool_clamping_bounds_extreme_k_and_multipliers ... ok
+test collection::query_builder::tests::test_rerank_candidate_pool_max_cap_k100_capped_at_200 ... ok
+test collection::crud::tests::test_scan_prefix_exceeds_default_limit_returns_error ... ok
+test collection::tests::read_tests::test_maintenance_pagination_over_10k_documents ... ok
+
+test result: ok. 152 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 31.85s
+
+     Running tests/auto_extraction_default_enabled.rs (target/release/deps/auto_extraction_default_enabled-5bce94ea0851674e)
+
+running 1 test
+test test_auto_extraction_config_default_value ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/auto_extraction_runtime_mode.rs (target/release/deps/auto_extraction_runtime_mode-5fd05b70e15a9a0f)
+
+running 3 tests
+test test_auto_extraction_disabled_mode_creates_no_triples_and_provenance_empty ... ok
+test test_auto_extraction_enabled_mode_creates_triples ... ok
+test test_auto_extraction_profile_switch_affects_only_new_inserts ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/auto_extraction_wiring.rs (target/release/deps/auto_extraction_wiring-8b91741549e1b913)
+
+running 5 tests
+test test_auto_extraction_llm_error_best_effort ... ok
+test test_auto_extraction_low_confidence_ignored ... ok
+test test_auto_extraction_enabled_creates_edges ... ok
+test test_auto_extraction_default_config_creates_edges_in_graph_index ... ok
+test test_auto_extraction_disabled_no_llm_calls ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/auto_triple_extraction.rs (target/release/deps/auto_triple_extraction-bf64a67c4e246a0e)
+
+running 1 test
+test test_auto_triple_extraction_default_config_creates_graph_edges ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/chunker_golden_tests.rs (target/release/deps/chunker_golden_tests-a521394d61570ee6)
+
+running 1 test
+test test_golden_cases_01_to_27 ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/chunker_hardening_tests.rs (target/release/deps/chunker_hardening_tests-1d9757f9962404af)
+
+running 6 tests
+test test_fence_length_4_nested_backticks ... ok
+test test_crlf_document_span_accuracy ... ok
+test test_extreme_configs_max_tokens_zero_and_usize_max ... ok
+test test_tilde_fence_with_ignored_heading ... ok
+test test_setext_headings_h1_and_h2 ... ok
+test prop_source_span_matches_unsynthesized_content ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/chunker_robustness.rs (target/release/deps/chunker_robustness-e098e95f51683d98)
+
+running 1 test
+test test_chunker_markdown_utf8_and_boundary_safety ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/collection_differential_oracle.rs (target/release/deps/collection_differential_oracle-a374d92500fbee8f)
+
+running 2 tests
+test test_collection_search_differential_against_oracle ... ok
+test test_tie_breaking_total_order_oracle ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/collection_tenant_isolation_veto_f10.rs (target/release/deps/collection_tenant_isolation_veto_f10-f0dbe197c342b286)
+
+running 2 tests
+test test_veto_f10_doc_id_namespace_isolation ... ok
+test test_veto_f10_namespace_never_from_search_params ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/commit_crash_consistency.rs (target/release/deps/commit_crash_consistency-75d2489bc626d49f)
+
+running 2 tests
+test test_storage_commit_failure_leaves_no_orphaned_index_entries ... ok
+test test_crash_after_storage_commit_recovers_indices_from_storage ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running tests/crud_error_robustness.rs (target/release/deps/crud_error_robustness-5f586d0635003f0f)
+
+running 1 test
+test test_crud_error_path_robustness_returns_typed_errors ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/decay_and_expiry.rs (target/release/deps/decay_and_expiry-b59b46ad18969c84)
+
+running 3 tests
+test test_adaptive_decay_controller_temperature_and_eviction ... ok
+test test_trigger_expiry_cleanup_with_custom_clock ... ok
+test test_expiry_reaper_cleans_expired_working_memory ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/engine_commit_crash_points.rs (target/release/deps/engine_commit_crash_points-5f7eb50707eeb453)
+
+running 3 tests
+test test_f19_intent_put_failure_triggers_rollback ... ok
+test test_f20_pending_intent_written_first ... ok
+test test_t06_committed_marker_write_failure_retries ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running tests/engine_recovery_crash_windows.rs (target/release/deps/engine_recovery_crash_windows-22f2a51937a30aca)
+
+running 4 tests
+test test_crash_after_text_staging_before_intent_write ... ok
+test test_pending_intent_without_storage_commit_cleans_indices ... ok
+test test_crash_after_graph_staging_before_storage_commit ... ok
+test test_storage_commit_success_committed_marker_failure_recovery ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running tests/export_import_roundtrip.rs (target/release/deps/export_import_roundtrip-3ab36fc040a4ea08)
+
+running 1 test
+test test_export_import_collection_roundtrip_and_schema_validation ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests/filter_metadata_eval.rs (target/release/deps/filter_metadata_eval-ac3d2959ade60c1b)
+
+running 1 test
+test test_filter_metadata_expression_evaluation_and_error_paths ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/hybrid_adaptive_overfetch.rs (target/release/deps/hybrid_adaptive_overfetch-b881e0dd3941685f)
+
+running 2 tests
+test test_adaptive_overfetch_stage_progression_reporting ... ok
+test test_adaptive_overfetch_1_percent_selectivity ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.72s
+
+     Running tests/hybrid_pathrag_snapshot.rs (target/release/deps/hybrid_pathrag_snapshot-46c6b8f40d99b86c)
+
+running 1 test
+test test_pathrag_snapshot_isolation ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/hybrid_query_fusion.rs (target/release/deps/hybrid_query_fusion-702ff627fc327096)
+
+running 1 test
+test test_hybrid_query_fusion_signals_ranking_and_k_zero_boundary ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/hybrid_signal_failure_semantics.rs (target/release/deps/hybrid_signal_failure_semantics-06eef911d0174fe0)
+
+running 2 tests
+test test_signal_failure_fail_policy_returns_error ... ok
+test test_signal_failure_degrade_policy_delivers_partial_results_with_report ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/invariant_determinism.rs (target/release/deps/invariant_determinism-9615ff4fda7367da)
+
+running 1 test
+test test_determinism_p28_identical_sequence_produces_bit_identical_output ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running tests/invariant_durability.rs (target/release/deps/invariant_durability-78180070507a422f)
+
+running 1 test
+test test_durability_after_wal_commit_and_simulated_crash ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/invariant_isolation.rs (target/release/deps/invariant_isolation-84975d5e1f48d1b7)
+
+running 1 test
+test test_mvcc_isolation_uncommitted_writes_invisible ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/invariant_tenant_isolation.rs (target/release/deps/invariant_tenant_isolation-91bcb6d2c201242c)
+
+running 2 tests
+test test_tenant_isolation_via_collection_for_tenant ... ok
+test test_tenant_isolation_cross_tenant_document_and_collection_operations ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/kv_lock_send_and_ordering.rs (target/release/deps/kv_lock_send_and_ordering-afecfe481c076bba)
+
+running 2 tests
+test test_collection_futures_are_send ... ok
+test test_concurrent_lock_acquisition_deadlock_free ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/metrics_instrumentation.rs (target/release/deps/metrics_instrumentation-7a8eb310ae7ee338)
+
+running 5 tests
+test test_repair_emits_rebuild_duration_metric ... ok
+test test_default_noop_metrics_sink_runs_without_errors ... ok
+test test_insert_emits_commit_latency_metric ... ok
+test test_search_emits_signal_latency_metrics_without_pii ... ok
+test test_panicking_metrics_sink_does_not_fail_commit ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/multi_index_transaction.rs (target/release/deps/multi_index_transaction-1442954ce330c0a1)
+
+running 1 test
+test test_db_transaction_multi_index_staging_commit_and_rollback ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/openie_determinism_and_provenance.rs (target/release/deps/openie_determinism_and_provenance-097732ae00096f19)
+
+running 3 tests
+test test_openie_extraction_determinism ... ok
+test test_openie_deletion_orphan_simulation ... ok
+test test_openie_edge_provenance_source_doc_id ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/query_builder_scope_acorn.rs (target/release/deps/query_builder_scope_acorn-a0e9ebf1e04c853d)
+
+running 3 tests
+test test_scope_with_unsupported_index_returns_capability_error ... ok
+test test_query_builder_without_scope_preserves_standard_execution ... ok
+test test_acorn_hard_boundary_scoping_returns_only_allowed_doc_ids ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/query_builder_time_travel.rs (target/release/deps/query_builder_time_travel-21dc1b39897dbce5)
+
+running 1 test
+test test_query_builder_as_of_historical_time_travel_filtering ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/rule_based_extraction_determinism.rs (target/release/deps/rule_based_extraction_determinism-2b95dd90f9a0854f)
+
+running 3 tests
+test test_rule_based_extraction_100_runs_determinism ... ok
+test test_rule_based_extraction_edge_cases ... ok
+test test_rule_based_extraction_provenance_100_percent ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/ssi_read_path_coverage.rs (target/release/deps/ssi_read_path_coverage-72fea93c707cea7a)
+
+running 4 tests
+test test_non_ssi_storage_engine_startup_behavior ... ok
+test test_ssi_coverage_update_importance ... ok
+test test_ssi_coverage_link_memories ... ok
+test test_ssi_coverage_get_tracked ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/tenant_collection_handle_sharing.rs (target/release/deps/tenant_collection_handle_sharing-3fa7c8fcc00e8595)
+
+running 2 tests
+test test_tenant_handles_are_shared_for_same_tenant_and_collection ... ok
+test test_tenant_handles_are_isolated_for_different_tenants ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/tenant_index_persistence_reload.rs (target/release/deps/tenant_index_persistence_reload-d745e152525d0d91)
+
+running 2 tests
+test test_tenant_drop_collection_invalidates_cache_and_clears_data ... FAILED
+test test_tenant_index_persistence_and_vector_search_reload ... ok
+
+failures:
+
+---- test_tenant_drop_collection_invalidates_cache_and_clears_data stdout ----
+Error: Erased
+
+
+failures:
+    test_tenant_drop_collection_invalidates_cache_and_clears_data
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p contextra-engine --test tenant_index_persistence_reload`
+     Running tests/tenant_policy_required.rs (target/release/deps/tenant_policy_required-92feb25e6038fede)
+
+running 2 tests
+test test_tenant_policy_optional_allows_non_tenant_collections ... ok
+test test_tenant_policy_required_denies_non_tenant_collections ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/tenant_wrapper_coverage.rs (target/release/deps/tenant_wrapper_coverage-89ccd2e6b9f96bb6)
+
+running 1 test
+test test_tenant_scoped_storage_full_coverage ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests/tx_fault_injection.rs (target/release/deps/tx_fault_injection-adcbaa5844f40c74)
+
+running 6 tests
+test test_tx_fault_double_failure_in_compensation ... ok
+test test_tx_fault_after_hnsw_insert ... ok
+test test_tx_fault_after_text_index_update ... ok
+test test_tx_ghost_hit_prevention_after_rollback ... ok
+test test_tx_fault_after_lsm_write ... ok
+test test_tx_fault_crash_between_intent_log_and_execution ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/tx_recovery_and_erasure.rs (target/release/deps/tx_recovery_and_erasure-e783721ebccef013)
+
+running 6 tests
+test test_tx_idempotency_of_compensation_and_recovery ... ok
+test test_tx_multi_document_rollback ... ok
+test test_tx_no_orphaned_intents_after_commit_and_rollback ... ok
+test test_tx_tenant_isolation_during_rollback ... ok
+test test_tx_erasure_across_all_indices ... ok
+test test_tx_erasure_tombstone_consistency ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/write_skew_via_engine_api.rs (target/release/deps/write_skew_via_engine_api-4d3a43e29d3939c4)
+
+running 3 tests
+test test_engine_storage_supports_ssi_tracking ... ok
+test test_write_skew_prevention_via_engine_api ... ok
+test prop_concurrent_engine_transactions_serializable ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.10s
+
+error: 1 target failed:
+    `-p contextra-engine --test tenant_index_persistence_reload`
+
+##### t1#2: cargo test --release -p contextra-engine --locked --no-fail-fast --lib --test auto_extraction_default_enabled --test auto_extraction_runtime_mode --test auto_extraction_wiring --test auto_triple_extraction --test chunker_golden_tests --test chunker_hardening_tests --test chunker_robustness --test collection_differential_oracle --test collection_tenant_isolation_veto_f10 --test commit_crash_consistency --test crud_error_robustness --test decay_and_expiry --test engine_commit_crash_points --test engine_recovery_crash_windows --test export_import_roundtrip --test filter_metadata_eval --test hybrid_adaptive_overfetch --test hybrid_pathrag_snapshot --test hybrid_query_fusion --test hybrid_signal_failure_semantics --test invariant_determinism --test invariant_durability --test invariant_isolation --test invariant_tenant_isolation --test kv_lock_send_and_ordering --test metrics_instrumentation --test multi_index_transaction --test openie_determinism_and_provenance --test query_builder_scope_acorn --test query_builder_time_travel --test rule_based_extraction_determinism --test ssi_read_path_coverage --test tenant_collection_handle_sharing --test tenant_index_persistence_reload --test tenant_policy_required --test tenant_wrapper_coverage --test tx_fault_injection --test tx_recovery_and_erasure --test write_skew_via_engine_api -- --test-threads=1
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-store` (lib) generated 2 warnings
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:73:50
+   |
+73 |                 contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:76:50
+   |
+76 |                 contextra_types::ContextraError::GraphRepairFailed(
+   |                                                  ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:46
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:46
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                              ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:59:48
+   |
+59 |                     return Err(ContextraError::GraphRepairFailed(
+   |                                                ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:74:40
+   |
+74 |             return Err(ContextraError::GraphRepairFailed(
+   |                                        ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated trait `contextra_ports::Purger`: Ersetzt durch ErasureLayer (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:44
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                            ^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:52
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                                    ^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:339:56
+    |
+339 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:726:56
+    |
+726 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:139:56
+    |
+139 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::HnswConnectivityDegraded::deleted_ratio`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:73
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                                                         ^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::GraphRepairFailed::0`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:64
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                                                ^
+
+warning: `contextra-vector` (lib) generated 13 warnings
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-engine/src/erasure/driver.rs:11:60
+   |
+11 | use contextra_ports::scanner::{LayerScanner, LayerWitness, ScanTarget, ScanTechnique, WitnessLayer};
+   |                                                            ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:228:30
+    |
+228 | ...                   .search_filtered_at(vector, oversample, Some(&filter_fn), seq)
+    |                        ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:256:26
+    |
+256 |                         .search_filtered_at(vector, oversample, None, seq)
+    |                          ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:278:18
+    |
+278 |             self.search_filtered_at(vector, candidate_k, None, seq)
+    |                  ^^^^^^^^^^^^^^^^^^
+
+warning: `contextra-engine` (lib) generated 4 warnings
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-engine/src/background_workers/tests.rs:59:50
+   |
+59 |             Err(contextra_types::ContextraError::HnswConnectivityDegraded {
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-engine/src/erasure/driver.rs:11:60
+   |
+11 | use contextra_ports::scanner::{LayerScanner, LayerWitness, ScanTarget, ScanTechnique, WitnessLayer};
+   |                                                            ^^^^^^^^^^
+
+warning: `contextra-engine` (lib test) generated 5 warnings (3 duplicates)
+    Finished `release` profile [optimized] target(s) in 0.18s
+     Running unittests src/lib.rs (target/release/deps/contextra_engine-112993764ac73fa8)
+
+running 152 tests
+test background_workers::tests::test_calculate_rebuild_cooldown_exponential ... ok
+test background_workers::tests::test_decay_eviction_thresholds ... ok
+test background_workers::tests::test_deferred_hyperedge_queue_fifo_and_limits ... ok
+test background_workers::tests::test_deferred_hyperedge_worker_fanout_multitick_processing ... ok
+test background_workers::tests::test_deferred_hyperedge_worker_graceful_shutdown_preserves_queue ... ok
+test background_workers::tests::test_deferred_hyperedge_worker_single_tick_processing ... ok
+test background_workers::tests::test_expiry_cleanup_worker_task_cleans_documents ... ok
+test background_workers::tests::test_orphan_cleanup_rebuild_backoff_and_alert ... ok
+test background_workers::tests::test_orphan_cleanup_worker_removes_expired ... ok
+test background_workers::tests::test_trigger_expiry_cleanup_deletes_expired_documents ... ok
+test background_workers::tests::test_worker_immediate_cancellation ... ok
+test chunker::unit_tests::test_chunk_by_headings ... ok
+test chunker::unit_tests::test_chunk_text_emoji_multibyte_boundary ... ok
+test chunker::unit_tests::test_chunk_text_empty_string_returns_empty ... ok
+test chunker::unit_tests::test_chunk_text_exact_chunk_size_multiple ... ok
+test chunker::unit_tests::test_chunk_text_unicode_german_umlauts ... ok
+test chunker::unit_tests::test_chunk_text_with_overlap_produces_overlapping_windows ... ok
+test chunker::unit_tests::test_chunk_text_with_overlap_respects_utf8_boundaries ... ok
+test chunker::unit_tests::test_chunk_text_zero_chunk_size ... ok
+test chunker::unit_tests::test_chunker_determinism ... ok
+test chunker::unit_tests::test_chunker_empty_input ... ok
+test chunker::unit_tests::test_chunker_handles_headingless_single_paragraph_document ... ok
+test chunker::unit_tests::test_chunker_respects_max_chunk_size ... ok
+test chunker::unit_tests::test_chunker_single_chunk_no_split ... ok
+test chunker::unit_tests::test_chunker_single_line_no_headings ... ok
+test chunker::unit_tests::test_chunker_unsplit_heading_level_ignored ... ok
+test chunker::unit_tests::test_chunker_zero_max_tokens_handled_safely ... ok
+test chunker::unit_tests::test_code_block_within_target_size_preserved_atomically ... ok
+test chunker::unit_tests::test_merge_small_sections ... ok
+test chunker::unit_tests::test_no_content_loss ... ok
+test chunker::unit_tests::test_oversized_paragraph_sliding_window_fallback ... ok
+test chunker::unit_tests::test_real_document ... ok
+test chunker::unit_tests::test_table_header_retention_and_row_splitting ... ok
+test collection::crud::auto_extraction::auto_extraction_tests::test_auto_extraction_config_builder_methods ... ok
+test collection::crud::auto_extraction::auto_extraction_tests::test_noop_llm_generator_behavior_defined_skip ... ok
+test collection::crud::tests::test_concurrent_put_kv_if_absent_race ... ok
+test collection::crud::tests::test_delete_retains_lock_until_commit ... ok
+test collection::crud::tests::test_independent_collections_kv_lock_isolation ... ok
+test collection::crud::tests::test_insert_does_not_block_on_collection_wide_lock ... ok
+test collection::crud::tests::test_insert_rejects_dimension_mismatch_before_lock_acquisition ... ok
+test collection::crud::tests::test_scan_default_limit_bounds_full_range_scan ... ok
+test collection::crud::tests::test_scan_explicit_limit_equal_or_greater ... ok
+test collection::crud::tests::test_scan_explicit_limit_smaller_than_count_returns_limit_exceeded ... ok
+test collection::crud::tests::test_scan_prefix_exceeds_default_limit_returns_error ... ok
+test collection::crud::tests::test_scan_prefix_explicit_limit_equal_or_greater ... ok
+test collection::crud::tests::test_scan_prefix_explicit_limit_smaller_than_count_returns_limit_exceeded ... ok
+test collection::crud::tests::test_scan_respects_default_limit ... ok
+test collection::crud::tests::test_update_retains_lock_until_commit ... ok
+test collection::kv_lock::non_loom_tests::test_multi_key_lock_deadlock_freedom_non_loom ... ok
+test collection::kv_lock::tests::test_prop_sorted_unique_shards_properties ... ok
+test collection::query_builder::tests::test_anytime_rerank_partial_results ... ok
+test collection::query_builder::tests::test_builder_filter_expr_equivalence ... ok
+test collection::query_builder::tests::test_builder_hybrid_search_equivalence ... ok
+test collection::query_builder::tests::test_builder_query_config_equivalence ... ok
+test collection::query_builder::tests::test_builder_vector_search_equivalence ... ok
+test collection::query_builder::tests::test_builder_weights_and_strategy ... ok
+test collection::query_builder::tests::test_no_reranker_uses_k_not_10k ... ok
+test collection::query_builder::tests::test_pool_clamping_bounds_extreme_k_and_multipliers ... ok
+test collection::query_builder::tests::test_query_builder_reranking_no_text_query_skips_rerank ... ok
+test collection::query_builder::tests::test_query_builder_reranking_with_text_and_reranker ... ok
+test collection::query_builder::tests::test_rerank_candidate_pool_max_cap_k100_capped_at_200 ... ok
+test collection::query_builder::tests::test_rerank_candidate_pool_size_k10_fetches_100_candidates ... ok
+test collection::query_builder::tests::test_reranker_deadline_falls_back ... ok
+test collection::query_builder::tests::test_reranker_expands_to_100_for_k10 ... ok
+test collection::relate::tests::test_relate_n_ary_basic ... ok
+test collection::relate::tests::test_relate_n_ary_insufficient_participants ... ok
+test collection::tests::concurrency_tests::test_apm3_lock_contention_fallback ... ok
+test collection::tests::concurrency_tests::test_batch_insert_deterministic_lock_order_no_deadlock ... ok
+test collection::tests::concurrency_tests::test_begin_transaction_returns_active_db_transaction ... ok
+test collection::tests::concurrency_tests::test_collection_allocate_tx_sequence ... ok
+test collection::tests::concurrency_tests::test_collection_next_tx_sequence ... ok
+test collection::tests::concurrency_tests::test_concurrent_insert_and_write_ops_lock_safety ... ok
+test collection::tests::concurrency_tests::test_concurrent_insert_many_collision_safety ... ok
+test collection::tests::concurrency_tests::test_graph_mapping_invariant_missing_entity_graceful_degradation ... ok
+test collection::tests::concurrency_tests::test_insert_does_not_block_on_collection_wide_lock ... ok
+test collection::tests::concurrency_tests::test_kv_locks_guard_release_on_panic_unwind ... ok
+test collection::tests::concurrency_tests::test_kv_locks_try_lock_blocking ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_caps_k_at_max_search_k ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_community_boost_consistency_across_fusion_strategies ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_fusion_capping_and_resilient_anchors ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_fusion_strategy_rrf_golden_parity ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_k_clamping_boundaries ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_mixed_signal_fusion_strategies ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_score_normalized_constant_scores_fallback_to_rrf ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_score_normalized_determinism_100_runs ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_score_normalized_reorders_results ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_single_fusion_strategy_regression_parity ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_snapshot_unsupported_strategies ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_with_query_memory_type_filter ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_with_strategy_score_normalized_ranking ... ok
+test collection::tests::insert_tests::test_insert_backward_compatible_has_semantic_default ... ok
+test collection::tests::insert_tests::test_insert_typed_episodic_has_decay_metadata ... ok
+test collection::tests::insert_tests::test_insert_typed_working_has_ttl_metadata ... ok
+test collection::tests::insert_tests::test_insert_with_ttl_and_reap_expired_documents ... ok
+test collection::tests::insert_tests::test_put_kv_if_absent_rollback_failure_returns_conflict_error ... ok
+test collection::tests::link_tests::test_link_memories_cycle_prevention_for_all_relations ... ok
+test collection::tests::link_tests::test_relate_rollback_semantics_on_graph_commit_failure ... ok
+test collection::tests::link_tests::test_relate_rollback_semantics_on_storage_commit_failure ... ok
+test collection::tests::link_tests::test_relate_success_visible_in_storage_and_graph ... ok
+test collection::tests::misc_tests::test_apm7_utf8_multibyte_boundary_handling ... ok
+test collection::tests::misc_tests::test_collection_embedder_async_embed ... ok
+test collection::tests::misc_tests::test_collection_mandatory_matrix_empty_inputs ... ok
+test collection::tests::misc_tests::test_collection_mandatory_matrix_error_paths ... ok
+test collection::tests::misc_tests::test_collection_mandatory_matrix_happy_path_hand_calculated ... ok
+test collection::tests::misc_tests::test_compute_default_importance_entropy_and_clamping ... ok
+test collection::tests::misc_tests::test_doc_id_collision_rejected ... ok
+test collection::tests::misc_tests::test_extract_effective_importance_defaults ... ok
+test collection::tests::misc_tests::test_extract_text_with_contextual_prefix ... ok
+test collection::tests::misc_tests::test_importance_metadata_integration_and_filtering ... ok
+test collection::tests::misc_tests::test_importance_score_parser_robust ... ok
+test collection::tests::misc_tests::test_input_guards_boundary_validation ... ok
+test collection::tests::misc_tests::test_invalid_doc_ids_rejected ... ok
+test collection::tests::misc_tests::test_prop_markdown_chunker_never_panics_on_arbitrary_utf8 ... ok
+test collection::tests::read_tests::test_collection_scan_prefix_batches_via_mock_storage ... ok
+test collection::tests::read_tests::test_maintenance_pagination_over_10k_documents ... ok
+test collection::tests::read_tests::test_migrate_doc_keys_v1 ... ok
+test collection::tests::search_tests::test_checkpoint_unpin_on_search_error_path ... ok
+test collection::tests::search_tests::test_community_boost_post_rrf_preserves_non_community_and_reranks ... ok
+test collection::tests::search_tests::test_post_rrf_supersedes_displacement_truncation_preserves_k ... ok
+test collection::tests::search_tests::test_query_builder_query_config_include_superseded_displacement ... ok
+test collection::tests::search_tests::test_search_dimension_mismatch_rejected ... ok
+test collection::tests::search_tests::test_search_k_zero_returns_canonical_error_message ... ok
+test collection::tests::update_delete_tests::test_expiry_cleanup_deletes_decayed_working_memory ... ok
+test collection::tests::update_delete_tests::test_expiry_cleanup_never_deletes_semantic_no_decay ... ok
+test collection::tests::update_delete_tests::test_ttl_missing_created_at_does_not_expire ... ok
+test collection::tests::update_delete_tests::test_ttl_overflow_does_not_expire ... ok
+test collection::tests::update_delete_tests::test_ttl_zero_does_not_expire ... ok
+test collection::tests::update_delete_tests::test_update_document_importance_persists_model_id_provenance ... ok
+test contextra_impl::lifecycle::consolidation_launcher_tests::test_custom_lsm_configuration_passthrough ... ok
+test contextra_impl::lifecycle::consolidation_launcher_tests::test_instance_bound_consolidation_launchers_isolation ... ok
+test contextra_impl::lifecycle::consolidation_launcher_tests::test_without_consolidation_launcher_initializes_cleanly ... ok
+test export::tests::test_export_import_roundtrip ... ok
+test export::tests::test_import_schema_version_mismatch_fails ... ok
+test filter::tests::test_extract_memory_type_missing_key_returns_semantic ... ok
+test filter::tests::test_filter_in_nin_exists_operators ... ok
+test filter::tests::test_filter_type_mismatch_safety ... ok
+test filter::tests::test_try_from_all_filter_ops ... ok
+test filter::tests::test_try_from_empty_and_or_returns_invalid_input_error ... ok
+test orchestration::tests::test_engine_service_container_wiring ... ok
+test orchestration::tests::test_typestate_workflow_failure ... ok
+test orchestration::tests::test_typestate_workflow_success ... ok
+test temporal_filter::tests::test_apply_temporal_validity_filter_at_historical_superseded_chunk ... ok
+test temporal_filter::tests::test_bitemporal_and_logic_business_valid_tx_invalid ... ok
+test temporal_filter::tests::test_temporal_filter_fail_open_without_metadata ... ok
+test temporal_filter::tests::test_temporal_filter_valid_until_in_past_filtered_out ... ok
+test temporal_filter::tests::test_validity_window_exact_boundary_semantics ... ok
+test transaction::compensating_actions::tests::test_docid_u64_overflow_handling ... ok
+test transaction::db_transaction_rollback::tests::test_rollback_docid_overflow_handling ... ok
+test transaction::tests::test_commit_intent_arc_serde_kompatibel_mit_vec ... ok
+test transaction::tests::test_db_transaction_drop_triggers_cleanup ... ok
+test transaction::tests::test_db_transaction_staging_and_commit ... ok
+test transaction::tests::test_db_transaction_staging_and_rollback ... ok
+
+test result: ok. 152 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 78.67s
+
+     Running tests/auto_extraction_default_enabled.rs (target/release/deps/auto_extraction_default_enabled-5bce94ea0851674e)
+
+running 1 test
+test test_auto_extraction_config_default_value ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/auto_extraction_runtime_mode.rs (target/release/deps/auto_extraction_runtime_mode-5fd05b70e15a9a0f)
+
+running 3 tests
+test test_auto_extraction_disabled_mode_creates_no_triples_and_provenance_empty ... ok
+test test_auto_extraction_enabled_mode_creates_triples ... ok
+test test_auto_extraction_profile_switch_affects_only_new_inserts ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/auto_extraction_wiring.rs (target/release/deps/auto_extraction_wiring-8b91741549e1b913)
+
+running 5 tests
+test test_auto_extraction_default_config_creates_edges_in_graph_index ... ok
+test test_auto_extraction_disabled_no_llm_calls ... ok
+test test_auto_extraction_enabled_creates_edges ... ok
+test test_auto_extraction_llm_error_best_effort ... ok
+test test_auto_extraction_low_confidence_ignored ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/auto_triple_extraction.rs (target/release/deps/auto_triple_extraction-bf64a67c4e246a0e)
+
+running 1 test
+test test_auto_triple_extraction_default_config_creates_graph_edges ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/chunker_golden_tests.rs (target/release/deps/chunker_golden_tests-a521394d61570ee6)
+
+running 1 test
+test test_golden_cases_01_to_27 ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/chunker_hardening_tests.rs (target/release/deps/chunker_hardening_tests-1d9757f9962404af)
+
+running 6 tests
+test prop_source_span_matches_unsynthesized_content ... ok
+test test_crlf_document_span_accuracy ... ok
+test test_extreme_configs_max_tokens_zero_and_usize_max ... ok
+test test_fence_length_4_nested_backticks ... ok
+test test_setext_headings_h1_and_h2 ... ok
+test test_tilde_fence_with_ignored_heading ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/chunker_robustness.rs (target/release/deps/chunker_robustness-e098e95f51683d98)
+
+running 1 test
+test test_chunker_markdown_utf8_and_boundary_safety ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/collection_differential_oracle.rs (target/release/deps/collection_differential_oracle-a374d92500fbee8f)
+
+running 2 tests
+test test_collection_search_differential_against_oracle ... ok
+test test_tie_breaking_total_order_oracle ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/collection_tenant_isolation_veto_f10.rs (target/release/deps/collection_tenant_isolation_veto_f10-f0dbe197c342b286)
+
+running 2 tests
+test test_veto_f10_doc_id_namespace_isolation ... ok
+test test_veto_f10_namespace_never_from_search_params ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/commit_crash_consistency.rs (target/release/deps/commit_crash_consistency-75d2489bc626d49f)
+
+running 2 tests
+test test_crash_after_storage_commit_recovers_indices_from_storage ... ok
+test test_storage_commit_failure_leaves_no_orphaned_index_entries ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running tests/crud_error_robustness.rs (target/release/deps/crud_error_robustness-5f586d0635003f0f)
+
+running 1 test
+test test_crud_error_path_robustness_returns_typed_errors ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/decay_and_expiry.rs (target/release/deps/decay_and_expiry-b59b46ad18969c84)
+
+running 3 tests
+test test_adaptive_decay_controller_temperature_and_eviction ... ok
+test test_expiry_reaper_cleans_expired_working_memory ... ok
+test test_trigger_expiry_cleanup_with_custom_clock ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running tests/engine_commit_crash_points.rs (target/release/deps/engine_commit_crash_points-5f7eb50707eeb453)
+
+running 3 tests
+test test_f19_intent_put_failure_triggers_rollback ... ok
+test test_f20_pending_intent_written_first ... ok
+test test_t06_committed_marker_write_failure_retries ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running tests/engine_recovery_crash_windows.rs (target/release/deps/engine_recovery_crash_windows-22f2a51937a30aca)
+
+running 4 tests
+test test_crash_after_graph_staging_before_storage_commit ... ok
+test test_crash_after_text_staging_before_intent_write ... ok
+test test_pending_intent_without_storage_commit_cleans_indices ... ok
+test test_storage_commit_success_committed_marker_failure_recovery ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+     Running tests/export_import_roundtrip.rs (target/release/deps/export_import_roundtrip-3ab36fc040a4ea08)
+
+running 1 test
+test test_export_import_collection_roundtrip_and_schema_validation ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests/filter_metadata_eval.rs (target/release/deps/filter_metadata_eval-ac3d2959ade60c1b)
+
+running 1 test
+test test_filter_metadata_expression_evaluation_and_error_paths ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/hybrid_adaptive_overfetch.rs (target/release/deps/hybrid_adaptive_overfetch-b881e0dd3941685f)
+
+running 2 tests
+test test_adaptive_overfetch_1_percent_selectivity ... ok
+test test_adaptive_overfetch_stage_progression_reporting ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.25s
+
+     Running tests/hybrid_pathrag_snapshot.rs (target/release/deps/hybrid_pathrag_snapshot-46c6b8f40d99b86c)
+
+running 1 test
+test test_pathrag_snapshot_isolation ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/hybrid_query_fusion.rs (target/release/deps/hybrid_query_fusion-702ff627fc327096)
+
+running 1 test
+test test_hybrid_query_fusion_signals_ranking_and_k_zero_boundary ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/hybrid_signal_failure_semantics.rs (target/release/deps/hybrid_signal_failure_semantics-06eef911d0174fe0)
+
+running 2 tests
+test test_signal_failure_degrade_policy_delivers_partial_results_with_report ... ok
+test test_signal_failure_fail_policy_returns_error ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/invariant_determinism.rs (target/release/deps/invariant_determinism-9615ff4fda7367da)
+
+running 1 test
+test test_determinism_p28_identical_sequence_produces_bit_identical_output ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+     Running tests/invariant_durability.rs (target/release/deps/invariant_durability-78180070507a422f)
+
+running 1 test
+test test_durability_after_wal_commit_and_simulated_crash ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/invariant_isolation.rs (target/release/deps/invariant_isolation-84975d5e1f48d1b7)
+
+running 1 test
+test test_mvcc_isolation_uncommitted_writes_invisible ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/invariant_tenant_isolation.rs (target/release/deps/invariant_tenant_isolation-91bcb6d2c201242c)
+
+running 2 tests
+test test_tenant_isolation_cross_tenant_document_and_collection_operations ... ok
+test test_tenant_isolation_via_collection_for_tenant ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests/kv_lock_send_and_ordering.rs (target/release/deps/kv_lock_send_and_ordering-afecfe481c076bba)
+
+running 2 tests
+test test_collection_futures_are_send ... ok
+test test_concurrent_lock_acquisition_deadlock_free ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/metrics_instrumentation.rs (target/release/deps/metrics_instrumentation-7a8eb310ae7ee338)
+
+running 5 tests
+test test_default_noop_metrics_sink_runs_without_errors ... ok
+test test_insert_emits_commit_latency_metric ... ok
+test test_panicking_metrics_sink_does_not_fail_commit ... ok
+test test_repair_emits_rebuild_duration_metric ... ok
+test test_search_emits_signal_latency_metrics_without_pii ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests/multi_index_transaction.rs (target/release/deps/multi_index_transaction-1442954ce330c0a1)
+
+running 1 test
+test test_db_transaction_multi_index_staging_commit_and_rollback ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/openie_determinism_and_provenance.rs (target/release/deps/openie_determinism_and_provenance-097732ae00096f19)
+
+running 3 tests
+test test_openie_deletion_orphan_simulation ... ok
+test test_openie_edge_provenance_source_doc_id ... ok
+test test_openie_extraction_determinism ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/query_builder_scope_acorn.rs (target/release/deps/query_builder_scope_acorn-a0e9ebf1e04c853d)
+
+running 3 tests
+test test_acorn_hard_boundary_scoping_returns_only_allowed_doc_ids ... ok
+test test_query_builder_without_scope_preserves_standard_execution ... ok
+test test_scope_with_unsupported_index_returns_capability_error ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/query_builder_time_travel.rs (target/release/deps/query_builder_time_travel-21dc1b39897dbce5)
+
+running 1 test
+test test_query_builder_as_of_historical_time_travel_filtering ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/rule_based_extraction_determinism.rs (target/release/deps/rule_based_extraction_determinism-2b95dd90f9a0854f)
+
+running 3 tests
+test test_rule_based_extraction_100_runs_determinism ... ok
+test test_rule_based_extraction_edge_cases ... ok
+test test_rule_based_extraction_provenance_100_percent ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/ssi_read_path_coverage.rs (target/release/deps/ssi_read_path_coverage-72fea93c707cea7a)
+
+running 4 tests
+test test_non_ssi_storage_engine_startup_behavior ... ok
+test test_ssi_coverage_get_tracked ... ok
+test test_ssi_coverage_link_memories ... ok
+test test_ssi_coverage_update_importance ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests/tenant_collection_handle_sharing.rs (target/release/deps/tenant_collection_handle_sharing-3fa7c8fcc00e8595)
+
+running 2 tests
+test test_tenant_handles_are_isolated_for_different_tenants ... ok
+test test_tenant_handles_are_shared_for_same_tenant_and_collection ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/tenant_index_persistence_reload.rs (target/release/deps/tenant_index_persistence_reload-d745e152525d0d91)
+
+running 2 tests
+test test_tenant_drop_collection_invalidates_cache_and_clears_data ... FAILED
+test test_tenant_index_persistence_and_vector_search_reload ... ok
+
+failures:
+
+---- test_tenant_drop_collection_invalidates_cache_and_clears_data stdout ----
+Error: Erased
+
+
+failures:
+    test_tenant_drop_collection_invalidates_cache_and_clears_data
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+error: test failed, to rerun pass `-p contextra-engine --test tenant_index_persistence_reload`
+     Running tests/tenant_policy_required.rs (target/release/deps/tenant_policy_required-92feb25e6038fede)
+
+running 2 tests
+test test_tenant_policy_optional_allows_non_tenant_collections ... ok
+test test_tenant_policy_required_denies_non_tenant_collections ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/tenant_wrapper_coverage.rs (target/release/deps/tenant_wrapper_coverage-89ccd2e6b9f96bb6)
+
+running 1 test
+test test_tenant_scoped_storage_full_coverage ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests/tx_fault_injection.rs (target/release/deps/tx_fault_injection-adcbaa5844f40c74)
+
+running 6 tests
+test test_tx_fault_after_hnsw_insert ... ok
+test test_tx_fault_after_lsm_write ... ok
+test test_tx_fault_after_text_index_update ... ok
+test test_tx_fault_crash_between_intent_log_and_execution ... ok
+test test_tx_fault_double_failure_in_compensation ... ok
+test test_tx_ghost_hit_prevention_after_rollback ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests/tx_recovery_and_erasure.rs (target/release/deps/tx_recovery_and_erasure-e783721ebccef013)
+
+running 6 tests
+test test_tx_erasure_across_all_indices ... ok
+test test_tx_erasure_tombstone_consistency ... ok
+test test_tx_idempotency_of_compensation_and_recovery ... ok
+test test_tx_multi_document_rollback ... ok
+test test_tx_no_orphaned_intents_after_commit_and_rollback ... ok
+test test_tx_tenant_isolation_during_rollback ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running tests/write_skew_via_engine_api.rs (target/release/deps/write_skew_via_engine_api-4d3a43e29d3939c4)
+
+running 3 tests
+test prop_concurrent_engine_transactions_serializable ... ok
+test test_engine_storage_supports_ssi_tracking ... ok
+test test_write_skew_prevention_via_engine_api ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.21s
+
+error: 1 target failed:
+    `-p contextra-engine --test tenant_index_persistence_reload`
+
+##### t2n#3: cargo test --release -p contextra-engine --locked --no-fail-fast --lib --test auto_extraction_default_enabled --test auto_extraction_runtime_mode --test auto_extraction_wiring --test auto_triple_extraction --test chunker_golden_tests --test chunker_hardening_tests --test chunker_robustness --test collection_differential_oracle --test collection_tenant_isolation_veto_f10 --test commit_crash_consistency --test crud_error_robustness --test decay_and_expiry --test engine_commit_crash_points --test engine_recovery_crash_windows --test export_import_roundtrip --test filter_metadata_eval --test hybrid_adaptive_overfetch --test hybrid_pathrag_snapshot --test hybrid_query_fusion --test hybrid_signal_failure_semantics --test invariant_determinism --test invariant_durability --test invariant_isolation --test invariant_tenant_isolation --test kv_lock_send_and_ordering --test metrics_instrumentation --test multi_index_transaction --test openie_determinism_and_provenance --test query_builder_scope_acorn --test query_builder_time_travel --test rule_based_extraction_determinism --test ssi_read_path_coverage --test tenant_collection_handle_sharing --test tenant_index_persistence_reload --test tenant_policy_required --test tenant_wrapper_coverage --test tx_fault_injection --test tx_recovery_and_erasure --test write_skew_via_engine_api -- --test-threads=16
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:73:50
+   |
+73 |                 contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:76:50
+   |
+76 |                 contextra_types::ContextraError::GraphRepairFailed(
+   |                                                  ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:46
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:46
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                              ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:59:48
+   |
+59 |                     return Err(ContextraError::GraphRepairFailed(
+   |                                                ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:74:40
+   |
+74 |             return Err(ContextraError::GraphRepairFailed(
+   |                                        ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated trait `contextra_ports::Purger`: Ersetzt durch ErasureLayer (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:44
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                            ^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:52
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                                    ^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:339:56
+    |
+339 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:726:56
+    |
+726 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:139:56
+    |
+139 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::HnswConnectivityDegraded::deleted_ratio`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:73
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                                                         ^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::GraphRepairFailed::0`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:64
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                                                ^
+
+warning: `contextra-store` (lib) generated 2 warnings
+warning: `contextra-vector` (lib) generated 13 warnings
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-engine/src/erasure/driver.rs:11:60
+   |
+11 | use contextra_ports::scanner::{LayerScanner, LayerWitness, ScanTarget, ScanTechnique, WitnessLayer};
+   |                                                            ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:228:30
+    |
+228 | ...                   .search_filtered_at(vector, oversample, Some(&filter_fn), seq)
+    |                        ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:256:26
+    |
+256 |                         .search_filtered_at(vector, oversample, None, seq)
+    |                          ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:278:18
+    |
+278 |             self.search_filtered_at(vector, candidate_k, None, seq)
+    |                  ^^^^^^^^^^^^^^^^^^
+
+warning: `contextra-engine` (lib) generated 4 warnings
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-engine/src/background_workers/tests.rs:59:50
+   |
+59 |             Err(contextra_types::ContextraError::HnswConnectivityDegraded {
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-engine/src/erasure/driver.rs:11:60
+   |
+11 | use contextra_ports::scanner::{LayerScanner, LayerWitness, ScanTarget, ScanTechnique, WitnessLayer};
+   |                                                            ^^^^^^^^^^
+
+warning: `contextra-engine` (lib test) generated 5 warnings (3 duplicates)
+    Finished `release` profile [optimized] target(s) in 0.21s
+     Running unittests src/lib.rs (target/release/deps/contextra_engine-112993764ac73fa8)
+
+running 152 tests
+test background_workers::tests::test_calculate_rebuild_cooldown_exponential ... ok
+test background_workers::tests::test_deferred_hyperedge_queue_fifo_and_limits ... ok
+test chunker::unit_tests::test_chunk_text_emoji_multibyte_boundary ... ok
+test chunker::unit_tests::test_chunk_text_empty_string_returns_empty ... ok
+test chunker::unit_tests::test_chunk_by_headings ... ok
+test chunker::unit_tests::test_chunk_text_exact_chunk_size_multiple ... ok
+test chunker::unit_tests::test_chunk_text_unicode_german_umlauts ... ok
+test chunker::unit_tests::test_chunk_text_zero_chunk_size ... ok
+test chunker::unit_tests::test_chunk_text_with_overlap_produces_overlapping_windows ... ok
+test chunker::unit_tests::test_chunker_determinism ... ok
+test chunker::unit_tests::test_chunk_text_with_overlap_respects_utf8_boundaries ... ok
+test chunker::unit_tests::test_chunker_single_chunk_no_split ... ok
+test chunker::unit_tests::test_chunker_single_line_no_headings ... ok
+test chunker::unit_tests::test_chunker_empty_input ... ok
+test chunker::unit_tests::test_chunker_unsplit_heading_level_ignored ... ok
+test chunker::unit_tests::test_chunker_respects_max_chunk_size ... ok
+test chunker::unit_tests::test_no_content_loss ... ok
+test chunker::unit_tests::test_merge_small_sections ... ok
+test chunker::unit_tests::test_chunker_zero_max_tokens_handled_safely ... ok
+test chunker::unit_tests::test_code_block_within_target_size_preserved_atomically ... ok
+test collection::crud::auto_extraction::auto_extraction_tests::test_auto_extraction_config_builder_methods ... ok
+test chunker::unit_tests::test_table_header_retention_and_row_splitting ... ok
+test chunker::unit_tests::test_oversized_paragraph_sliding_window_fallback ... ok
+test chunker::unit_tests::test_chunker_handles_headingless_single_paragraph_document ... ok
+test chunker::unit_tests::test_real_document ... ok
+test collection::crud::auto_extraction::auto_extraction_tests::test_noop_llm_generator_behavior_defined_skip ... ok
+test background_workers::tests::test_deferred_hyperedge_worker_graceful_shutdown_preserves_queue ... ok
+test background_workers::tests::test_worker_immediate_cancellation ... ok
+test collection::crud::tests::test_concurrent_put_kv_if_absent_race ... ok
+test collection::crud::tests::test_insert_rejects_dimension_mismatch_before_lock_acquisition ... ok
+test background_workers::tests::test_deferred_hyperedge_worker_single_tick_processing ... ok
+test collection::crud::tests::test_independent_collections_kv_lock_isolation ... ok
+test collection::crud::tests::test_insert_does_not_block_on_collection_wide_lock ... ok
+test collection::kv_lock::non_loom_tests::test_multi_key_lock_deadlock_freedom_non_loom ... ok
+test background_workers::tests::test_trigger_expiry_cleanup_deletes_expired_documents ... ok
+test background_workers::tests::test_deferred_hyperedge_worker_fanout_multitick_processing ... ok
+test collection::crud::tests::test_delete_retains_lock_until_commit ... ok
+test background_workers::tests::test_orphan_cleanup_worker_removes_expired ... ok
+test collection::crud::tests::test_scan_explicit_limit_equal_or_greater ... ok
+test collection::crud::tests::test_scan_prefix_explicit_limit_equal_or_greater ... ok
+test collection::query_builder::tests::test_builder_query_config_equivalence ... ok
+test collection::query_builder::tests::test_no_reranker_uses_k_not_10k ... ok
+test collection::crud::tests::test_scan_explicit_limit_smaller_than_count_returns_limit_exceeded ... ok
+test collection::crud::tests::test_update_retains_lock_until_commit ... ok
+test collection::crud::tests::test_scan_prefix_explicit_limit_smaller_than_count_returns_limit_exceeded ... ok
+test collection::query_builder::tests::test_builder_filter_expr_equivalence ... ok
+test collection::query_builder::tests::test_builder_weights_and_strategy ... ok
+test collection::query_builder::tests::test_builder_hybrid_search_equivalence ... ok
+test collection::query_builder::tests::test_reranker_expands_to_100_for_k10 ... ok
+test collection::query_builder::tests::test_builder_vector_search_equivalence ... ok
+test background_workers::tests::test_expiry_cleanup_worker_task_cleans_documents ... ok
+test collection::query_builder::tests::test_query_builder_reranking_no_text_query_skips_rerank ... ok
+test collection::tests::concurrency_tests::test_apm3_lock_contention_fallback ... ok
+test collection::relate::tests::test_relate_n_ary_insufficient_participants ... ok
+test collection::tests::concurrency_tests::test_begin_transaction_returns_active_db_transaction ... ok
+test collection::tests::concurrency_tests::test_collection_allocate_tx_sequence ... ok
+test collection::tests::concurrency_tests::test_collection_next_tx_sequence ... ok
+test collection::kv_lock::tests::test_prop_sorted_unique_shards_properties ... ok
+test collection::query_builder::tests::test_query_builder_reranking_with_text_and_reranker ... ok
+test collection::query_builder::tests::test_reranker_deadline_falls_back ... ok
+test collection::tests::concurrency_tests::test_kv_locks_guard_release_on_panic_unwind ... ok
+test collection::tests::concurrency_tests::test_kv_locks_try_lock_blocking ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_caps_k_at_max_search_k ... ok
+test collection::tests::concurrency_tests::test_graph_mapping_invariant_missing_entity_graceful_degradation ... ok
+test collection::tests::concurrency_tests::test_batch_insert_deterministic_lock_order_no_deadlock ... ok
+test collection::tests::concurrency_tests::test_insert_does_not_block_on_collection_wide_lock ... ok
+test collection::relate::tests::test_relate_n_ary_basic ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_k_clamping_boundaries ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_fusion_strategy_rrf_golden_parity ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_score_normalized_constant_scores_fallback_to_rrf ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_fusion_capping_and_resilient_anchors ... ok
+test collection::crud::tests::test_scan_respects_default_limit ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_mixed_signal_fusion_strategies ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_community_boost_consistency_across_fusion_strategies ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_snapshot_unsupported_strategies ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_single_fusion_strategy_regression_parity ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_with_strategy_score_normalized_ranking ... ok
+test collection::tests::insert_tests::test_insert_backward_compatible_has_semantic_default ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_score_normalized_reorders_results ... ok
+test collection::tests::insert_tests::test_put_kv_if_absent_rollback_failure_returns_conflict_error ... ok
+test collection::tests::insert_tests::test_insert_typed_episodic_has_decay_metadata ... ok
+test collection::tests::insert_tests::test_insert_typed_working_has_ttl_metadata ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_score_normalized_determinism_100_runs ... ok
+test collection::tests::link_tests::test_relate_rollback_semantics_on_storage_commit_failure ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_with_query_memory_type_filter ... ok
+test collection::tests::misc_tests::test_collection_embedder_async_embed ... ok
+test collection::tests::link_tests::test_relate_rollback_semantics_on_graph_commit_failure ... ok
+test collection::tests::misc_tests::test_collection_mandatory_matrix_empty_inputs ... ok
+test collection::tests::misc_tests::test_collection_mandatory_matrix_error_paths ... ok
+test collection::tests::misc_tests::test_compute_default_importance_entropy_and_clamping ... ok
+test collection::tests::misc_tests::test_apm7_utf8_multibyte_boundary_handling ... ok
+test collection::tests::misc_tests::test_extract_effective_importance_defaults ... ok
+test collection::tests::link_tests::test_relate_success_visible_in_storage_and_graph ... ok
+test collection::tests::misc_tests::test_extract_text_with_contextual_prefix ... ok
+test collection::tests::misc_tests::test_importance_metadata_integration_and_filtering ... ok
+test collection::tests::misc_tests::test_importance_score_parser_robust ... ok
+test collection::tests::misc_tests::test_invalid_doc_ids_rejected ... ok
+test collection::query_builder::tests::test_anytime_rerank_partial_results ... ok
+test collection::tests::misc_tests::test_input_guards_boundary_validation ... ok
+test collection::tests::misc_tests::test_prop_markdown_chunker_never_panics_on_arbitrary_utf8 ... ok
+test collection::tests::concurrency_tests::test_concurrent_insert_and_write_ops_lock_safety ... ok
+test collection::tests::search_tests::test_checkpoint_unpin_on_search_error_path ... ok
+test collection::tests::read_tests::test_collection_scan_prefix_batches_via_mock_storage ... ok
+test collection::tests::misc_tests::test_collection_mandatory_matrix_happy_path_hand_calculated ... ok
+test collection::tests::misc_tests::test_doc_id_collision_rejected ... ok
+test collection::tests::read_tests::test_migrate_doc_keys_v1 ... ok
+test collection::tests::search_tests::test_search_dimension_mismatch_rejected ... ok
+test collection::tests::search_tests::test_search_k_zero_returns_canonical_error_message ... ok
+test collection::tests::link_tests::test_link_memories_cycle_prevention_for_all_relations ... ok
+test collection::tests::update_delete_tests::test_expiry_cleanup_never_deletes_semantic_no_decay ... ok
+test collection::tests::update_delete_tests::test_ttl_missing_created_at_does_not_expire ... ok
+test collection::tests::update_delete_tests::test_expiry_cleanup_deletes_decayed_working_memory ... ok
+test collection::tests::search_tests::test_query_builder_query_config_include_superseded_displacement ... ok
+test collection::tests::update_delete_tests::test_ttl_overflow_does_not_expire ... ok
+test contextra_impl::lifecycle::consolidation_launcher_tests::test_custom_lsm_configuration_passthrough ... ok
+test collection::tests::search_tests::test_community_boost_post_rrf_preserves_non_community_and_reranks ... ok
+test collection::tests::update_delete_tests::test_ttl_zero_does_not_expire ... ok
+test contextra_impl::lifecycle::consolidation_launcher_tests::test_instance_bound_consolidation_launchers_isolation ... ok
+test filter::tests::test_extract_memory_type_missing_key_returns_semantic ... ok
+test filter::tests::test_filter_in_nin_exists_operators ... ok
+test filter::tests::test_filter_type_mismatch_safety ... ok
+test filter::tests::test_try_from_all_filter_ops ... ok
+test filter::tests::test_try_from_empty_and_or_returns_invalid_input_error ... ok
+test orchestration::tests::test_engine_service_container_wiring ... ok
+test contextra_impl::lifecycle::consolidation_launcher_tests::test_without_consolidation_launcher_initializes_cleanly ... ok
+test orchestration::tests::test_typestate_workflow_failure ... ok
+test orchestration::tests::test_typestate_workflow_success ... ok
+test temporal_filter::tests::test_apply_temporal_validity_filter_at_historical_superseded_chunk ... ok
+test temporal_filter::tests::test_bitemporal_and_logic_business_valid_tx_invalid ... ok
+test temporal_filter::tests::test_temporal_filter_fail_open_without_metadata ... ok
+test temporal_filter::tests::test_validity_window_exact_boundary_semantics ... ok
+test temporal_filter::tests::test_temporal_filter_valid_until_in_past_filtered_out ... ok
+test transaction::compensating_actions::tests::test_docid_u64_overflow_handling ... ok
+test transaction::db_transaction_rollback::tests::test_rollback_docid_overflow_handling ... ok
+test transaction::tests::test_commit_intent_arc_serde_kompatibel_mit_vec ... ok
+test collection::tests::update_delete_tests::test_update_document_importance_persists_model_id_provenance ... ok
+test collection::tests::insert_tests::test_insert_with_ttl_and_reap_expired_documents ... ok
+test transaction::tests::test_db_transaction_staging_and_rollback ... ok
+test export::tests::test_import_schema_version_mismatch_fails ... ok
+test collection::tests::search_tests::test_post_rrf_supersedes_displacement_truncation_preserves_k ... ok
+test transaction::tests::test_db_transaction_staging_and_commit ... ok
+test transaction::tests::test_db_transaction_drop_triggers_cleanup ... ok
+test collection::tests::concurrency_tests::test_concurrent_insert_many_collision_safety ... ok
+test background_workers::tests::test_decay_eviction_thresholds ... ok
+test background_workers::tests::test_orphan_cleanup_rebuild_backoff_and_alert ... ok
+test export::tests::test_export_import_roundtrip ... ok
+test collection::query_builder::tests::test_rerank_candidate_pool_size_k10_fetches_100_candidates ... ok
+test collection::crud::tests::test_scan_default_limit_bounds_full_range_scan ... ok
+test collection::query_builder::tests::test_pool_clamping_bounds_extreme_k_and_multipliers ... ok
+test collection::query_builder::tests::test_rerank_candidate_pool_max_cap_k100_capped_at_200 ... ok
+test collection::crud::tests::test_scan_prefix_exceeds_default_limit_returns_error ... ok
+test collection::tests::read_tests::test_maintenance_pagination_over_10k_documents ... ok
+
+test result: ok. 152 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 31.36s
+
+     Running tests/auto_extraction_default_enabled.rs (target/release/deps/auto_extraction_default_enabled-5bce94ea0851674e)
+
+running 1 test
+test test_auto_extraction_config_default_value ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/auto_extraction_runtime_mode.rs (target/release/deps/auto_extraction_runtime_mode-5fd05b70e15a9a0f)
+
+running 3 tests
+test test_auto_extraction_disabled_mode_creates_no_triples_and_provenance_empty ... ok
+test test_auto_extraction_enabled_mode_creates_triples ... ok
+test test_auto_extraction_profile_switch_affects_only_new_inserts ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/auto_extraction_wiring.rs (target/release/deps/auto_extraction_wiring-8b91741549e1b913)
+
+running 5 tests
+test test_auto_extraction_disabled_no_llm_calls ... ok
+test test_auto_extraction_default_config_creates_edges_in_graph_index ... ok
+test test_auto_extraction_low_confidence_ignored ... ok
+test test_auto_extraction_enabled_creates_edges ... ok
+test test_auto_extraction_llm_error_best_effort ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/auto_triple_extraction.rs (target/release/deps/auto_triple_extraction-bf64a67c4e246a0e)
+
+running 1 test
+test test_auto_triple_extraction_default_config_creates_graph_edges ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/chunker_golden_tests.rs (target/release/deps/chunker_golden_tests-a521394d61570ee6)
+
+running 1 test
+test test_golden_cases_01_to_27 ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/chunker_hardening_tests.rs (target/release/deps/chunker_hardening_tests-1d9757f9962404af)
+
+running 6 tests
+test test_crlf_document_span_accuracy ... ok
+test test_extreme_configs_max_tokens_zero_and_usize_max ... ok
+test test_fence_length_4_nested_backticks ... ok
+test test_setext_headings_h1_and_h2 ... ok
+test test_tilde_fence_with_ignored_heading ... ok
+test prop_source_span_matches_unsynthesized_content ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/chunker_robustness.rs (target/release/deps/chunker_robustness-e098e95f51683d98)
+
+running 1 test
+test test_chunker_markdown_utf8_and_boundary_safety ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/collection_differential_oracle.rs (target/release/deps/collection_differential_oracle-a374d92500fbee8f)
+
+running 2 tests
+test test_collection_search_differential_against_oracle ... ok
+test test_tie_breaking_total_order_oracle ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/collection_tenant_isolation_veto_f10.rs (target/release/deps/collection_tenant_isolation_veto_f10-f0dbe197c342b286)
+
+running 2 tests
+test test_veto_f10_doc_id_namespace_isolation ... ok
+test test_veto_f10_namespace_never_from_search_params ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/commit_crash_consistency.rs (target/release/deps/commit_crash_consistency-75d2489bc626d49f)
+
+running 2 tests
+test test_storage_commit_failure_leaves_no_orphaned_index_entries ... ok
+test test_crash_after_storage_commit_recovers_indices_from_storage ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running tests/crud_error_robustness.rs (target/release/deps/crud_error_robustness-5f586d0635003f0f)
+
+running 1 test
+test test_crud_error_path_robustness_returns_typed_errors ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/decay_and_expiry.rs (target/release/deps/decay_and_expiry-b59b46ad18969c84)
+
+running 3 tests
+test test_adaptive_decay_controller_temperature_and_eviction ... ok
+test test_trigger_expiry_cleanup_with_custom_clock ... ok
+test test_expiry_reaper_cleans_expired_working_memory ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/engine_commit_crash_points.rs (target/release/deps/engine_commit_crash_points-5f7eb50707eeb453)
+
+running 3 tests
+test test_f19_intent_put_failure_triggers_rollback ... ok
+test test_f20_pending_intent_written_first ... ok
+test test_t06_committed_marker_write_failure_retries ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+     Running tests/engine_recovery_crash_windows.rs (target/release/deps/engine_recovery_crash_windows-22f2a51937a30aca)
+
+running 4 tests
+test test_crash_after_text_staging_before_intent_write ... ok
+test test_pending_intent_without_storage_commit_cleans_indices ... ok
+test test_crash_after_graph_staging_before_storage_commit ... ok
+test test_storage_commit_success_committed_marker_failure_recovery ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running tests/export_import_roundtrip.rs (target/release/deps/export_import_roundtrip-3ab36fc040a4ea08)
+
+running 1 test
+test test_export_import_collection_roundtrip_and_schema_validation ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests/filter_metadata_eval.rs (target/release/deps/filter_metadata_eval-ac3d2959ade60c1b)
+
+running 1 test
+test test_filter_metadata_expression_evaluation_and_error_paths ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/hybrid_adaptive_overfetch.rs (target/release/deps/hybrid_adaptive_overfetch-b881e0dd3941685f)
+
+running 2 tests
+test test_adaptive_overfetch_stage_progression_reporting ... ok
+test test_adaptive_overfetch_1_percent_selectivity ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.67s
+
+     Running tests/hybrid_pathrag_snapshot.rs (target/release/deps/hybrid_pathrag_snapshot-46c6b8f40d99b86c)
+
+running 1 test
+test test_pathrag_snapshot_isolation ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/hybrid_query_fusion.rs (target/release/deps/hybrid_query_fusion-702ff627fc327096)
+
+running 1 test
+test test_hybrid_query_fusion_signals_ranking_and_k_zero_boundary ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/hybrid_signal_failure_semantics.rs (target/release/deps/hybrid_signal_failure_semantics-06eef911d0174fe0)
+
+running 2 tests
+test test_signal_failure_degrade_policy_delivers_partial_results_with_report ... ok
+test test_signal_failure_fail_policy_returns_error ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/invariant_determinism.rs (target/release/deps/invariant_determinism-9615ff4fda7367da)
+
+running 1 test
+test test_determinism_p28_identical_sequence_produces_bit_identical_output ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running tests/invariant_durability.rs (target/release/deps/invariant_durability-78180070507a422f)
+
+running 1 test
+test test_durability_after_wal_commit_and_simulated_crash ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/invariant_isolation.rs (target/release/deps/invariant_isolation-84975d5e1f48d1b7)
+
+running 1 test
+test test_mvcc_isolation_uncommitted_writes_invisible ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/invariant_tenant_isolation.rs (target/release/deps/invariant_tenant_isolation-91bcb6d2c201242c)
+
+running 2 tests
+test test_tenant_isolation_via_collection_for_tenant ... ok
+test test_tenant_isolation_cross_tenant_document_and_collection_operations ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/kv_lock_send_and_ordering.rs (target/release/deps/kv_lock_send_and_ordering-afecfe481c076bba)
+
+running 2 tests
+test test_collection_futures_are_send ... ok
+test test_concurrent_lock_acquisition_deadlock_free ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/metrics_instrumentation.rs (target/release/deps/metrics_instrumentation-7a8eb310ae7ee338)
+
+running 5 tests
+test test_repair_emits_rebuild_duration_metric ... ok
+test test_panicking_metrics_sink_does_not_fail_commit ... ok
+test test_default_noop_metrics_sink_runs_without_errors ... ok
+test test_insert_emits_commit_latency_metric ... ok
+test test_search_emits_signal_latency_metrics_without_pii ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/multi_index_transaction.rs (target/release/deps/multi_index_transaction-1442954ce330c0a1)
+
+running 1 test
+test test_db_transaction_multi_index_staging_commit_and_rollback ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/openie_determinism_and_provenance.rs (target/release/deps/openie_determinism_and_provenance-097732ae00096f19)
+
+running 3 tests
+test test_openie_extraction_determinism ... ok
+test test_openie_edge_provenance_source_doc_id ... ok
+test test_openie_deletion_orphan_simulation ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/query_builder_scope_acorn.rs (target/release/deps/query_builder_scope_acorn-a0e9ebf1e04c853d)
+
+running 3 tests
+test test_scope_with_unsupported_index_returns_capability_error ... ok
+test test_query_builder_without_scope_preserves_standard_execution ... ok
+test test_acorn_hard_boundary_scoping_returns_only_allowed_doc_ids ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/query_builder_time_travel.rs (target/release/deps/query_builder_time_travel-21dc1b39897dbce5)
+
+running 1 test
+test test_query_builder_as_of_historical_time_travel_filtering ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/rule_based_extraction_determinism.rs (target/release/deps/rule_based_extraction_determinism-2b95dd90f9a0854f)
+
+running 3 tests
+test test_rule_based_extraction_100_runs_determinism ... ok
+test test_rule_based_extraction_edge_cases ... ok
+test test_rule_based_extraction_provenance_100_percent ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/ssi_read_path_coverage.rs (target/release/deps/ssi_read_path_coverage-72fea93c707cea7a)
+
+running 4 tests
+test test_non_ssi_storage_engine_startup_behavior ... ok
+test test_ssi_coverage_update_importance ... ok
+test test_ssi_coverage_link_memories ... ok
+test test_ssi_coverage_get_tracked ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/tenant_collection_handle_sharing.rs (target/release/deps/tenant_collection_handle_sharing-3fa7c8fcc00e8595)
+
+running 2 tests
+test test_tenant_handles_are_shared_for_same_tenant_and_collection ... ok
+test test_tenant_handles_are_isolated_for_different_tenants ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/tenant_index_persistence_reload.rs (target/release/deps/tenant_index_persistence_reload-d745e152525d0d91)
+
+running 2 tests
+test test_tenant_drop_collection_invalidates_cache_and_clears_data ... FAILED
+test test_tenant_index_persistence_and_vector_search_reload ... ok
+
+failures:
+
+---- test_tenant_drop_collection_invalidates_cache_and_clears_data stdout ----
+Error: Erased
+
+
+failures:
+    test_tenant_drop_collection_invalidates_cache_and_clears_data
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p contextra-engine --test tenant_index_persistence_reload`
+     Running tests/tenant_policy_required.rs (target/release/deps/tenant_policy_required-92feb25e6038fede)
+
+running 2 tests
+test test_tenant_policy_optional_allows_non_tenant_collections ... ok
+test test_tenant_policy_required_denies_non_tenant_collections ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/tenant_wrapper_coverage.rs (target/release/deps/tenant_wrapper_coverage-89ccd2e6b9f96bb6)
+
+running 1 test
+test test_tenant_scoped_storage_full_coverage ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests/tx_fault_injection.rs (target/release/deps/tx_fault_injection-adcbaa5844f40c74)
+
+running 6 tests
+test test_tx_fault_double_failure_in_compensation ... ok
+test test_tx_fault_after_hnsw_insert ... ok
+test test_tx_fault_after_lsm_write ... ok
+test test_tx_fault_after_text_index_update ... ok
+test test_tx_ghost_hit_prevention_after_rollback ... ok
+test test_tx_fault_crash_between_intent_log_and_execution ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/tx_recovery_and_erasure.rs (target/release/deps/tx_recovery_and_erasure-e783721ebccef013)
+
+running 6 tests
+test test_tx_idempotency_of_compensation_and_recovery ... ok
+test test_tx_multi_document_rollback ... ok
+test test_tx_no_orphaned_intents_after_commit_and_rollback ... ok
+test test_tx_tenant_isolation_during_rollback ... ok
+test test_tx_erasure_across_all_indices ... ok
+test test_tx_erasure_tombstone_consistency ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/write_skew_via_engine_api.rs (target/release/deps/write_skew_via_engine_api-4d3a43e29d3939c4)
+
+running 3 tests
+test test_engine_storage_supports_ssi_tracking ... ok
+test test_write_skew_prevention_via_engine_api ... ok
+test prop_concurrent_engine_transactions_serializable ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.12s
+
+error: 1 target failed:
+    `-p contextra-engine --test tenant_index_persistence_reload`
+
+##### ign: cargo test --release -p contextra-engine --locked --no-fail-fast --lib --test auto_extraction_default_enabled --test auto_extraction_runtime_mode --test auto_extraction_wiring --test auto_triple_extraction --test chunker_golden_tests --test chunker_hardening_tests --test chunker_robustness --test collection_differential_oracle --test collection_tenant_isolation_veto_f10 --test commit_crash_consistency --test crud_error_robustness --test decay_and_expiry --test engine_commit_crash_points --test engine_recovery_crash_windows --test export_import_roundtrip --test filter_metadata_eval --test hybrid_adaptive_overfetch --test hybrid_pathrag_snapshot --test hybrid_query_fusion --test hybrid_signal_failure_semantics --test invariant_determinism --test invariant_durability --test invariant_isolation --test invariant_tenant_isolation --test kv_lock_send_and_ordering --test metrics_instrumentation --test multi_index_transaction --test openie_determinism_and_provenance --test query_builder_scope_acorn --test query_builder_time_travel --test rule_based_extraction_determinism --test ssi_read_path_coverage --test tenant_collection_handle_sharing --test tenant_index_persistence_reload --test tenant_policy_required --test tenant_wrapper_coverage --test tx_fault_injection --test tx_recovery_and_erasure --test write_skew_via_engine_api -- --include-ignored --test-threads=1
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:73:50
+   |
+73 |                 contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:76:50
+   |
+76 |                 contextra_types::ContextraError::GraphRepairFailed(
+   |                                                  ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:46
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:46
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                              ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:59:48
+   |
+59 |                     return Err(ContextraError::GraphRepairFailed(
+   |                                                ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:74:40
+   |
+74 |             return Err(ContextraError::GraphRepairFailed(
+   |                                        ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated trait `contextra_ports::Purger`: Ersetzt durch ErasureLayer (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:44
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                            ^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:52
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                                    ^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:339:56
+    |
+339 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:726:56
+    |
+726 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:139:56
+    |
+139 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::HnswConnectivityDegraded::deleted_ratio`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:73
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                                                         ^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::GraphRepairFailed::0`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:64
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                                                ^
+
+warning: `contextra-store` (lib) generated 2 warnings
+warning: `contextra-vector` (lib) generated 13 warnings
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-engine/src/erasure/driver.rs:11:60
+   |
+11 | use contextra_ports::scanner::{LayerScanner, LayerWitness, ScanTarget, ScanTechnique, WitnessLayer};
+   |                                                            ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:228:30
+    |
+228 | ...                   .search_filtered_at(vector, oversample, Some(&filter_fn), seq)
+    |                        ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:256:26
+    |
+256 |                         .search_filtered_at(vector, oversample, None, seq)
+    |                          ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:278:18
+    |
+278 |             self.search_filtered_at(vector, candidate_k, None, seq)
+    |                  ^^^^^^^^^^^^^^^^^^
+
+warning: `contextra-engine` (lib) generated 4 warnings
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-engine/src/background_workers/tests.rs:59:50
+   |
+59 |             Err(contextra_types::ContextraError::HnswConnectivityDegraded {
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-engine/src/erasure/driver.rs:11:60
+   |
+11 | use contextra_ports::scanner::{LayerScanner, LayerWitness, ScanTarget, ScanTechnique, WitnessLayer};
+   |                                                            ^^^^^^^^^^
+
+warning: `contextra-engine` (lib test) generated 5 warnings (3 duplicates)
+    Finished `release` profile [optimized] target(s) in 0.19s
+     Running unittests src/lib.rs (target/release/deps/contextra_engine-112993764ac73fa8)
+
+running 152 tests
+test background_workers::tests::test_calculate_rebuild_cooldown_exponential ... ok
+test background_workers::tests::test_decay_eviction_thresholds ... ok
+test background_workers::tests::test_deferred_hyperedge_queue_fifo_and_limits ... ok
+test background_workers::tests::test_deferred_hyperedge_worker_fanout_multitick_processing ... ok
+test background_workers::tests::test_deferred_hyperedge_worker_graceful_shutdown_preserves_queue ... ok
+test background_workers::tests::test_deferred_hyperedge_worker_single_tick_processing ... ok
+test background_workers::tests::test_expiry_cleanup_worker_task_cleans_documents ... ok
+test background_workers::tests::test_orphan_cleanup_rebuild_backoff_and_alert ... ok
+test background_workers::tests::test_orphan_cleanup_worker_removes_expired ... ok
+test background_workers::tests::test_trigger_expiry_cleanup_deletes_expired_documents ... ok
+test background_workers::tests::test_worker_immediate_cancellation ... ok
+test chunker::unit_tests::test_chunk_by_headings ... ok
+test chunker::unit_tests::test_chunk_text_emoji_multibyte_boundary ... ok
+test chunker::unit_tests::test_chunk_text_empty_string_returns_empty ... ok
+test chunker::unit_tests::test_chunk_text_exact_chunk_size_multiple ... ok
+test chunker::unit_tests::test_chunk_text_unicode_german_umlauts ... ok
+test chunker::unit_tests::test_chunk_text_with_overlap_produces_overlapping_windows ... ok
+test chunker::unit_tests::test_chunk_text_with_overlap_respects_utf8_boundaries ... ok
+test chunker::unit_tests::test_chunk_text_zero_chunk_size ... ok
+test chunker::unit_tests::test_chunker_determinism ... ok
+test chunker::unit_tests::test_chunker_empty_input ... ok
+test chunker::unit_tests::test_chunker_handles_headingless_single_paragraph_document ... ok
+test chunker::unit_tests::test_chunker_respects_max_chunk_size ... ok
+test chunker::unit_tests::test_chunker_single_chunk_no_split ... ok
+test chunker::unit_tests::test_chunker_single_line_no_headings ... ok
+test chunker::unit_tests::test_chunker_unsplit_heading_level_ignored ... ok
+test chunker::unit_tests::test_chunker_zero_max_tokens_handled_safely ... ok
+test chunker::unit_tests::test_code_block_within_target_size_preserved_atomically ... ok
+test chunker::unit_tests::test_merge_small_sections ... ok
+test chunker::unit_tests::test_no_content_loss ... ok
+test chunker::unit_tests::test_oversized_paragraph_sliding_window_fallback ... ok
+test chunker::unit_tests::test_real_document ... ok
+test chunker::unit_tests::test_table_header_retention_and_row_splitting ... ok
+test collection::crud::auto_extraction::auto_extraction_tests::test_auto_extraction_config_builder_methods ... ok
+test collection::crud::auto_extraction::auto_extraction_tests::test_noop_llm_generator_behavior_defined_skip ... ok
+test collection::crud::tests::test_concurrent_put_kv_if_absent_race ... ok
+test collection::crud::tests::test_delete_retains_lock_until_commit ... ok
+test collection::crud::tests::test_independent_collections_kv_lock_isolation ... ok
+test collection::crud::tests::test_insert_does_not_block_on_collection_wide_lock ... ok
+test collection::crud::tests::test_insert_rejects_dimension_mismatch_before_lock_acquisition ... ok
+test collection::crud::tests::test_scan_default_limit_bounds_full_range_scan ... ok
+test collection::crud::tests::test_scan_explicit_limit_equal_or_greater ... ok
+test collection::crud::tests::test_scan_explicit_limit_smaller_than_count_returns_limit_exceeded ... ok
+test collection::crud::tests::test_scan_prefix_exceeds_default_limit_returns_error ... ok
+test collection::crud::tests::test_scan_prefix_explicit_limit_equal_or_greater ... ok
+test collection::crud::tests::test_scan_prefix_explicit_limit_smaller_than_count_returns_limit_exceeded ... ok
+test collection::crud::tests::test_scan_respects_default_limit ... ok
+test collection::crud::tests::test_update_retains_lock_until_commit ... ok
+test collection::kv_lock::non_loom_tests::test_multi_key_lock_deadlock_freedom_non_loom ... ok
+test collection::kv_lock::tests::test_prop_sorted_unique_shards_properties ... ok
+test collection::query_builder::tests::test_anytime_rerank_partial_results ... ok
+test collection::query_builder::tests::test_builder_filter_expr_equivalence ... ok
+test collection::query_builder::tests::test_builder_hybrid_search_equivalence ... ok
+test collection::query_builder::tests::test_builder_query_config_equivalence ... ok
+test collection::query_builder::tests::test_builder_vector_search_equivalence ... ok
+test collection::query_builder::tests::test_builder_weights_and_strategy ... ok
+test collection::query_builder::tests::test_no_reranker_uses_k_not_10k ... ok
+test collection::query_builder::tests::test_pool_clamping_bounds_extreme_k_and_multipliers ... ok
+test collection::query_builder::tests::test_query_builder_reranking_no_text_query_skips_rerank ... ok
+test collection::query_builder::tests::test_query_builder_reranking_with_text_and_reranker ... ok
+test collection::query_builder::tests::test_rerank_candidate_pool_max_cap_k100_capped_at_200 ... ok
+test collection::query_builder::tests::test_rerank_candidate_pool_size_k10_fetches_100_candidates ... ok
+test collection::query_builder::tests::test_reranker_deadline_falls_back ... ok
+test collection::query_builder::tests::test_reranker_expands_to_100_for_k10 ... ok
+test collection::relate::tests::test_relate_n_ary_basic ... ok
+test collection::relate::tests::test_relate_n_ary_insufficient_participants ... ok
+test collection::tests::concurrency_tests::test_apm3_lock_contention_fallback ... ok
+test collection::tests::concurrency_tests::test_batch_insert_deterministic_lock_order_no_deadlock ... ok
+test collection::tests::concurrency_tests::test_begin_transaction_returns_active_db_transaction ... ok
+test collection::tests::concurrency_tests::test_collection_allocate_tx_sequence ... ok
+test collection::tests::concurrency_tests::test_collection_next_tx_sequence ... ok
+test collection::tests::concurrency_tests::test_concurrent_insert_and_write_ops_lock_safety ... ok
+test collection::tests::concurrency_tests::test_concurrent_insert_many_collision_safety ... ok
+test collection::tests::concurrency_tests::test_graph_mapping_invariant_missing_entity_graceful_degradation ... ok
+test collection::tests::concurrency_tests::test_insert_does_not_block_on_collection_wide_lock ... ok
+test collection::tests::concurrency_tests::test_kv_locks_guard_release_on_panic_unwind ... ok
+test collection::tests::concurrency_tests::test_kv_locks_try_lock_blocking ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_caps_k_at_max_search_k ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_community_boost_consistency_across_fusion_strategies ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_fusion_capping_and_resilient_anchors ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_fusion_strategy_rrf_golden_parity ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_k_clamping_boundaries ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_mixed_signal_fusion_strategies ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_score_normalized_constant_scores_fallback_to_rrf ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_score_normalized_determinism_100_runs ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_score_normalized_reorders_results ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_single_fusion_strategy_regression_parity ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_snapshot_unsupported_strategies ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_with_query_memory_type_filter ... ok
+test collection::tests::hybrid_search_tests::test_hybrid_search_with_strategy_score_normalized_ranking ... ok
+test collection::tests::insert_tests::test_insert_backward_compatible_has_semantic_default ... ok
+test collection::tests::insert_tests::test_insert_typed_episodic_has_decay_metadata ... ok
+test collection::tests::insert_tests::test_insert_typed_working_has_ttl_metadata ... ok
+test collection::tests::insert_tests::test_insert_with_ttl_and_reap_expired_documents ... ok
+test collection::tests::insert_tests::test_put_kv_if_absent_rollback_failure_returns_conflict_error ... ok
+test collection::tests::link_tests::test_link_memories_cycle_prevention_for_all_relations ... ok
+test collection::tests::link_tests::test_relate_rollback_semantics_on_graph_commit_failure ... ok
+test collection::tests::link_tests::test_relate_rollback_semantics_on_storage_commit_failure ... ok
+test collection::tests::link_tests::test_relate_success_visible_in_storage_and_graph ... ok
+test collection::tests::misc_tests::test_apm7_utf8_multibyte_boundary_handling ... ok
+test collection::tests::misc_tests::test_collection_embedder_async_embed ... ok
+test collection::tests::misc_tests::test_collection_mandatory_matrix_empty_inputs ... ok
+test collection::tests::misc_tests::test_collection_mandatory_matrix_error_paths ... ok
+test collection::tests::misc_tests::test_collection_mandatory_matrix_happy_path_hand_calculated ... ok
+test collection::tests::misc_tests::test_compute_default_importance_entropy_and_clamping ... ok
+test collection::tests::misc_tests::test_doc_id_collision_rejected ... ok
+test collection::tests::misc_tests::test_extract_effective_importance_defaults ... ok
+test collection::tests::misc_tests::test_extract_text_with_contextual_prefix ... ok
+test collection::tests::misc_tests::test_importance_metadata_integration_and_filtering ... ok
+test collection::tests::misc_tests::test_importance_score_parser_robust ... ok
+test collection::tests::misc_tests::test_input_guards_boundary_validation ... ok
+test collection::tests::misc_tests::test_invalid_doc_ids_rejected ... ok
+test collection::tests::misc_tests::test_prop_markdown_chunker_never_panics_on_arbitrary_utf8 ... ok
+test collection::tests::read_tests::test_collection_scan_prefix_batches_via_mock_storage ... ok
+test collection::tests::read_tests::test_maintenance_pagination_over_10k_documents ... ok
+test collection::tests::read_tests::test_migrate_doc_keys_v1 ... ok
+test collection::tests::search_tests::test_checkpoint_unpin_on_search_error_path ... ok
+test collection::tests::search_tests::test_community_boost_post_rrf_preserves_non_community_and_reranks ... ok
+test collection::tests::search_tests::test_post_rrf_supersedes_displacement_truncation_preserves_k ... ok
+test collection::tests::search_tests::test_query_builder_query_config_include_superseded_displacement ... ok
+test collection::tests::search_tests::test_search_dimension_mismatch_rejected ... ok
+test collection::tests::search_tests::test_search_k_zero_returns_canonical_error_message ... ok
+test collection::tests::update_delete_tests::test_expiry_cleanup_deletes_decayed_working_memory ... ok
+test collection::tests::update_delete_tests::test_expiry_cleanup_never_deletes_semantic_no_decay ... ok
+test collection::tests::update_delete_tests::test_ttl_missing_created_at_does_not_expire ... ok
+test collection::tests::update_delete_tests::test_ttl_overflow_does_not_expire ... ok
+test collection::tests::update_delete_tests::test_ttl_zero_does_not_expire ... ok
+test collection::tests::update_delete_tests::test_update_document_importance_persists_model_id_provenance ... ok
+test contextra_impl::lifecycle::consolidation_launcher_tests::test_custom_lsm_configuration_passthrough ... ok
+test contextra_impl::lifecycle::consolidation_launcher_tests::test_instance_bound_consolidation_launchers_isolation ... ok
+test contextra_impl::lifecycle::consolidation_launcher_tests::test_without_consolidation_launcher_initializes_cleanly ... ok
+test export::tests::test_export_import_roundtrip ... ok
+test export::tests::test_import_schema_version_mismatch_fails ... ok
+test filter::tests::test_extract_memory_type_missing_key_returns_semantic ... ok
+test filter::tests::test_filter_in_nin_exists_operators ... ok
+test filter::tests::test_filter_type_mismatch_safety ... ok
+test filter::tests::test_try_from_all_filter_ops ... ok
+test filter::tests::test_try_from_empty_and_or_returns_invalid_input_error ... ok
+test orchestration::tests::test_engine_service_container_wiring ... ok
+test orchestration::tests::test_typestate_workflow_failure ... ok
+test orchestration::tests::test_typestate_workflow_success ... ok
+test temporal_filter::tests::test_apply_temporal_validity_filter_at_historical_superseded_chunk ... ok
+test temporal_filter::tests::test_bitemporal_and_logic_business_valid_tx_invalid ... ok
+test temporal_filter::tests::test_temporal_filter_fail_open_without_metadata ... ok
+test temporal_filter::tests::test_temporal_filter_valid_until_in_past_filtered_out ... ok
+test temporal_filter::tests::test_validity_window_exact_boundary_semantics ... ok
+test transaction::compensating_actions::tests::test_docid_u64_overflow_handling ... ok
+test transaction::db_transaction_rollback::tests::test_rollback_docid_overflow_handling ... ok
+test transaction::tests::test_commit_intent_arc_serde_kompatibel_mit_vec ... ok
+test transaction::tests::test_db_transaction_drop_triggers_cleanup ... ok
+test transaction::tests::test_db_transaction_staging_and_commit ... ok
+test transaction::tests::test_db_transaction_staging_and_rollback ... ok
+
+test result: ok. 152 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 78.67s
+
+     Running tests/auto_extraction_default_enabled.rs (target/release/deps/auto_extraction_default_enabled-5bce94ea0851674e)
+
+running 1 test
+test test_auto_extraction_config_default_value ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/auto_extraction_runtime_mode.rs (target/release/deps/auto_extraction_runtime_mode-5fd05b70e15a9a0f)
+
+running 3 tests
+test test_auto_extraction_disabled_mode_creates_no_triples_and_provenance_empty ... ok
+test test_auto_extraction_enabled_mode_creates_triples ... ok
+test test_auto_extraction_profile_switch_affects_only_new_inserts ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/auto_extraction_wiring.rs (target/release/deps/auto_extraction_wiring-8b91741549e1b913)
+
+running 5 tests
+test test_auto_extraction_default_config_creates_edges_in_graph_index ... ok
+test test_auto_extraction_disabled_no_llm_calls ... ok
+test test_auto_extraction_enabled_creates_edges ... ok
+test test_auto_extraction_llm_error_best_effort ... ok
+test test_auto_extraction_low_confidence_ignored ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/auto_triple_extraction.rs (target/release/deps/auto_triple_extraction-bf64a67c4e246a0e)
+
+running 1 test
+test test_auto_triple_extraction_default_config_creates_graph_edges ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/chunker_golden_tests.rs (target/release/deps/chunker_golden_tests-a521394d61570ee6)
+
+running 1 test
+test test_golden_cases_01_to_27 ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/chunker_hardening_tests.rs (target/release/deps/chunker_hardening_tests-1d9757f9962404af)
+
+running 6 tests
+test prop_source_span_matches_unsynthesized_content ... ok
+test test_crlf_document_span_accuracy ... ok
+test test_extreme_configs_max_tokens_zero_and_usize_max ... ok
+test test_fence_length_4_nested_backticks ... ok
+test test_setext_headings_h1_and_h2 ... ok
+test test_tilde_fence_with_ignored_heading ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/chunker_robustness.rs (target/release/deps/chunker_robustness-e098e95f51683d98)
+
+running 1 test
+test test_chunker_markdown_utf8_and_boundary_safety ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/collection_differential_oracle.rs (target/release/deps/collection_differential_oracle-a374d92500fbee8f)
+
+running 2 tests
+test test_collection_search_differential_against_oracle ... ok
+test test_tie_breaking_total_order_oracle ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/collection_tenant_isolation_veto_f10.rs (target/release/deps/collection_tenant_isolation_veto_f10-f0dbe197c342b286)
+
+running 2 tests
+test test_veto_f10_doc_id_namespace_isolation ... ok
+test test_veto_f10_namespace_never_from_search_params ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/commit_crash_consistency.rs (target/release/deps/commit_crash_consistency-75d2489bc626d49f)
+
+running 2 tests
+test test_crash_after_storage_commit_recovers_indices_from_storage ... ok
+test test_storage_commit_failure_leaves_no_orphaned_index_entries ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running tests/crud_error_robustness.rs (target/release/deps/crud_error_robustness-5f586d0635003f0f)
+
+running 1 test
+test test_crud_error_path_robustness_returns_typed_errors ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/decay_and_expiry.rs (target/release/deps/decay_and_expiry-b59b46ad18969c84)
+
+running 3 tests
+test test_adaptive_decay_controller_temperature_and_eviction ... ok
+test test_expiry_reaper_cleans_expired_working_memory ... ok
+test test_trigger_expiry_cleanup_with_custom_clock ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running tests/engine_commit_crash_points.rs (target/release/deps/engine_commit_crash_points-5f7eb50707eeb453)
+
+running 3 tests
+test test_f19_intent_put_failure_triggers_rollback ... ok
+test test_f20_pending_intent_written_first ... ok
+test test_t06_committed_marker_write_failure_retries ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running tests/engine_recovery_crash_windows.rs (target/release/deps/engine_recovery_crash_windows-22f2a51937a30aca)
+
+running 4 tests
+test test_crash_after_graph_staging_before_storage_commit ... ok
+test test_crash_after_text_staging_before_intent_write ... ok
+test test_pending_intent_without_storage_commit_cleans_indices ... ok
+test test_storage_commit_success_committed_marker_failure_recovery ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+     Running tests/export_import_roundtrip.rs (target/release/deps/export_import_roundtrip-3ab36fc040a4ea08)
+
+running 1 test
+test test_export_import_collection_roundtrip_and_schema_validation ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests/filter_metadata_eval.rs (target/release/deps/filter_metadata_eval-ac3d2959ade60c1b)
+
+running 1 test
+test test_filter_metadata_expression_evaluation_and_error_paths ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/hybrid_adaptive_overfetch.rs (target/release/deps/hybrid_adaptive_overfetch-b881e0dd3941685f)
+
+running 2 tests
+test test_adaptive_overfetch_1_percent_selectivity ... ok
+test test_adaptive_overfetch_stage_progression_reporting ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.26s
+
+     Running tests/hybrid_pathrag_snapshot.rs (target/release/deps/hybrid_pathrag_snapshot-46c6b8f40d99b86c)
+
+running 1 test
+test test_pathrag_snapshot_isolation ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/hybrid_query_fusion.rs (target/release/deps/hybrid_query_fusion-702ff627fc327096)
+
+running 1 test
+test test_hybrid_query_fusion_signals_ranking_and_k_zero_boundary ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/hybrid_signal_failure_semantics.rs (target/release/deps/hybrid_signal_failure_semantics-06eef911d0174fe0)
+
+running 2 tests
+test test_signal_failure_degrade_policy_delivers_partial_results_with_report ... ok
+test test_signal_failure_fail_policy_returns_error ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/invariant_determinism.rs (target/release/deps/invariant_determinism-9615ff4fda7367da)
+
+running 1 test
+test test_determinism_p28_identical_sequence_produces_bit_identical_output ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running tests/invariant_durability.rs (target/release/deps/invariant_durability-78180070507a422f)
+
+running 1 test
+test test_durability_after_wal_commit_and_simulated_crash ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/invariant_isolation.rs (target/release/deps/invariant_isolation-84975d5e1f48d1b7)
+
+running 1 test
+test test_mvcc_isolation_uncommitted_writes_invisible ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/invariant_tenant_isolation.rs (target/release/deps/invariant_tenant_isolation-91bcb6d2c201242c)
+
+running 2 tests
+test test_tenant_isolation_cross_tenant_document_and_collection_operations ... ok
+test test_tenant_isolation_via_collection_for_tenant ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests/kv_lock_send_and_ordering.rs (target/release/deps/kv_lock_send_and_ordering-afecfe481c076bba)
+
+running 2 tests
+test test_collection_futures_are_send ... ok
+test test_concurrent_lock_acquisition_deadlock_free ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/metrics_instrumentation.rs (target/release/deps/metrics_instrumentation-7a8eb310ae7ee338)
+
+running 5 tests
+test test_default_noop_metrics_sink_runs_without_errors ... ok
+test test_insert_emits_commit_latency_metric ... ok
+test test_panicking_metrics_sink_does_not_fail_commit ... ok
+test test_repair_emits_rebuild_duration_metric ... ok
+test test_search_emits_signal_latency_metrics_without_pii ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests/multi_index_transaction.rs (target/release/deps/multi_index_transaction-1442954ce330c0a1)
+
+running 1 test
+test test_db_transaction_multi_index_staging_commit_and_rollback ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/openie_determinism_and_provenance.rs (target/release/deps/openie_determinism_and_provenance-097732ae00096f19)
+
+running 3 tests
+test test_openie_deletion_orphan_simulation ... ok
+test test_openie_edge_provenance_source_doc_id ... ok
+test test_openie_extraction_determinism ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/query_builder_scope_acorn.rs (target/release/deps/query_builder_scope_acorn-a0e9ebf1e04c853d)
+
+running 3 tests
+test test_acorn_hard_boundary_scoping_returns_only_allowed_doc_ids ... ok
+test test_query_builder_without_scope_preserves_standard_execution ... ok
+test test_scope_with_unsupported_index_returns_capability_error ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/query_builder_time_travel.rs (target/release/deps/query_builder_time_travel-21dc1b39897dbce5)
+
+running 1 test
+test test_query_builder_as_of_historical_time_travel_filtering ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/rule_based_extraction_determinism.rs (target/release/deps/rule_based_extraction_determinism-2b95dd90f9a0854f)
+
+running 3 tests
+test test_rule_based_extraction_100_runs_determinism ... ok
+test test_rule_based_extraction_edge_cases ... ok
+test test_rule_based_extraction_provenance_100_percent ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/ssi_read_path_coverage.rs (target/release/deps/ssi_read_path_coverage-72fea93c707cea7a)
+
+running 4 tests
+test test_non_ssi_storage_engine_startup_behavior ... ok
+test test_ssi_coverage_get_tracked ... ok
+test test_ssi_coverage_link_memories ... ok
+test test_ssi_coverage_update_importance ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests/tenant_collection_handle_sharing.rs (target/release/deps/tenant_collection_handle_sharing-3fa7c8fcc00e8595)
+
+running 2 tests
+test test_tenant_handles_are_isolated_for_different_tenants ... ok
+test test_tenant_handles_are_shared_for_same_tenant_and_collection ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/tenant_index_persistence_reload.rs (target/release/deps/tenant_index_persistence_reload-d745e152525d0d91)
+
+running 2 tests
+test test_tenant_drop_collection_invalidates_cache_and_clears_data ... FAILED
+test test_tenant_index_persistence_and_vector_search_reload ... ok
+
+failures:
+
+---- test_tenant_drop_collection_invalidates_cache_and_clears_data stdout ----
+Error: Erased
+
+
+failures:
+    test_tenant_drop_collection_invalidates_cache_and_clears_data
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+error: test failed, to rerun pass `-p contextra-engine --test tenant_index_persistence_reload`
+     Running tests/tenant_policy_required.rs (target/release/deps/tenant_policy_required-92feb25e6038fede)
+
+running 2 tests
+test test_tenant_policy_optional_allows_non_tenant_collections ... ok
+test test_tenant_policy_required_denies_non_tenant_collections ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/tenant_wrapper_coverage.rs (target/release/deps/tenant_wrapper_coverage-89ccd2e6b9f96bb6)
+
+running 1 test
+test test_tenant_scoped_storage_full_coverage ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests/tx_fault_injection.rs (target/release/deps/tx_fault_injection-adcbaa5844f40c74)
+
+running 6 tests
+test test_tx_fault_after_hnsw_insert ... ok
+test test_tx_fault_after_lsm_write ... ok
+test test_tx_fault_after_text_index_update ... ok
+test test_tx_fault_crash_between_intent_log_and_execution ... ok
+test test_tx_fault_double_failure_in_compensation ... ok
+test test_tx_ghost_hit_prevention_after_rollback ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/tx_recovery_and_erasure.rs (target/release/deps/tx_recovery_and_erasure-e783721ebccef013)
+
+running 6 tests
+test test_tx_erasure_across_all_indices ... ok
+test test_tx_erasure_tombstone_consistency ... ok
+test test_tx_idempotency_of_compensation_and_recovery ... ok
+test test_tx_multi_document_rollback ... ok
+test test_tx_no_orphaned_intents_after_commit_and_rollback ... ok
+test test_tx_tenant_isolation_during_rollback ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+     Running tests/write_skew_via_engine_api.rs (target/release/deps/write_skew_via_engine_api-4d3a43e29d3939c4)
+
+running 3 tests
+test prop_concurrent_engine_transactions_serializable ... ok
+test test_engine_storage_supports_ssi_tracking ... ok
+test test_write_skew_prevention_via_engine_api ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.14s
+
+error: 1 target failed:
+    `-p contextra-engine --test tenant_index_persistence_reload`

@@ -1,0 +1,1451 @@
+
+$ cargo test --release -p contextra --locked --no-fail-fast --no-run --lib --test agent_memory_facade --test agent_memory_hyperedges --test agent_memory_idgen_test --test collection_profile_matrix --test deletion_e2e --test deployment_tier_presets_valid --test encryption_builder_test --test llm_query_rewriter --test regulated_auto_extraction_default --test tenant_isolation_facade --test type_identity_test --test vertical_path_ssi_under_write_load --test wiring_matrix
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-store` (lib) generated 2 warnings
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:73:50
+   |
+73 |                 contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:76:50
+   |
+76 |                 contextra_types::ContextraError::GraphRepairFailed(
+   |                                                  ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:46
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:46
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                              ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:59:48
+   |
+59 |                     return Err(ContextraError::GraphRepairFailed(
+   |                                                ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:74:40
+   |
+74 |             return Err(ContextraError::GraphRepairFailed(
+   |                                        ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated trait `contextra_ports::Purger`: Ersetzt durch ErasureLayer (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:44
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                            ^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:52
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                                    ^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:339:56
+    |
+339 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:726:56
+    |
+726 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:139:56
+    |
+139 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::HnswConnectivityDegraded::deleted_ratio`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:73
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                                                         ^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::GraphRepairFailed::0`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:64
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                                                ^
+
+warning: `contextra-vector` (lib) generated 13 warnings
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-engine/src/erasure/driver.rs:11:60
+   |
+11 | use contextra_ports::scanner::{LayerScanner, LayerWitness, ScanTarget, ScanTechnique, WitnessLayer};
+   |                                                            ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:228:30
+    |
+228 | ...                   .search_filtered_at(vector, oversample, Some(&filter_fn), seq)
+    |                        ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:256:26
+    |
+256 |                         .search_filtered_at(vector, oversample, None, seq)
+    |                          ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:278:18
+    |
+278 |             self.search_filtered_at(vector, candidate_k, None, seq)
+    |                  ^^^^^^^^^^^^^^^^^^
+
+warning: `contextra-engine` (lib) generated 4 warnings
+   Compiling contextra v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra)
+warning: function `check_err` is never used
+  --> crates/contextra/tests/type_identity_test.rs:48:8
+   |
+48 |     fn check_err(_: contextra::ContextraError) -> contextra_types::ContextraError {
+   |        ^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` on by default
+
+warning: function `check_metric` is never used
+  --> crates/contextra/tests/type_identity_test.rs:51:8
+   |
+51 |     fn check_metric(_: contextra::DistanceMetric) -> contextra_types::DistanceMetric {
+   |        ^^^^^^^^^^^^
+
+warning: function `check_doc_id` is never used
+  --> crates/contextra/tests/type_identity_test.rs:54:8
+   |
+54 |     fn check_doc_id(_: contextra::DocId) -> contextra_types::DocId {
+   |        ^^^^^^^^^^^^
+
+warning: `contextra` (test "type_identity_test") generated 3 warnings
+    Finished `release` profile [optimized] target(s) in 12m 22s
+  Executable unittests src/lib.rs (target/release/deps/contextra-da954a75a6873fdf)
+  Executable tests/agent_memory_facade.rs (target/release/deps/agent_memory_facade-c9961619b95d9e23)
+  Executable tests/agent_memory_hyperedges.rs (target/release/deps/agent_memory_hyperedges-2d745565e4e93d96)
+  Executable tests/agent_memory_idgen_test.rs (target/release/deps/agent_memory_idgen_test-c037c696ffa4458d)
+  Executable tests/collection_profile_matrix.rs (target/release/deps/collection_profile_matrix-ec6cc1ace247d40e)
+  Executable tests/deletion_e2e.rs (target/release/deps/deletion_e2e-d32625573250cc3c)
+  Executable tests/deployment_tier_presets_valid.rs (target/release/deps/deployment_tier_presets_valid-02cf0054ef5e8ebf)
+  Executable tests/encryption_builder_test.rs (target/release/deps/encryption_builder_test-581ef495b25bcef2)
+  Executable tests/llm_query_rewriter.rs (target/release/deps/llm_query_rewriter-18461a51f6a36c9d)
+  Executable tests/regulated_auto_extraction_default.rs (target/release/deps/regulated_auto_extraction_default-822decf230078334)
+  Executable tests/tenant_isolation_facade.rs (target/release/deps/tenant_isolation_facade-935351703051bb8a)
+  Executable tests/type_identity_test.rs (target/release/deps/type_identity_test-12c3995517ddb8f4)
+  Executable tests/vertical_path_ssi_under_write_load.rs (target/release/deps/vertical_path_ssi_under_write_load-d9bd7cbac3155be3)
+  Executable tests/wiring_matrix.rs (target/release/deps/wiring_matrix-e72da52d28dc5f41)
+
+##### par#1: cargo test --release -p contextra --locked --no-fail-fast --lib --test agent_memory_facade --test agent_memory_hyperedges --test agent_memory_idgen_test --test collection_profile_matrix --test deletion_e2e --test deployment_tier_presets_valid --test encryption_builder_test --test llm_query_rewriter --test regulated_auto_extraction_default --test tenant_isolation_facade --test type_identity_test --test vertical_path_ssi_under_write_load --test wiring_matrix --
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-store` (lib) generated 2 warnings
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:73:50
+   |
+73 |                 contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:76:50
+   |
+76 |                 contextra_types::ContextraError::GraphRepairFailed(
+   |                                                  ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:46
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:46
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                              ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:59:48
+   |
+59 |                     return Err(ContextraError::GraphRepairFailed(
+   |                                                ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:74:40
+   |
+74 |             return Err(ContextraError::GraphRepairFailed(
+   |                                        ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated trait `contextra_ports::Purger`: Ersetzt durch ErasureLayer (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:44
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                            ^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:52
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                                    ^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:339:56
+    |
+339 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:726:56
+    |
+726 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:139:56
+    |
+139 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::HnswConnectivityDegraded::deleted_ratio`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:73
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                                                         ^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::GraphRepairFailed::0`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:64
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                                                ^
+
+warning: `contextra-vector` (lib) generated 13 warnings
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-engine/src/erasure/driver.rs:11:60
+   |
+11 | use contextra_ports::scanner::{LayerScanner, LayerWitness, ScanTarget, ScanTechnique, WitnessLayer};
+   |                                                            ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:228:30
+    |
+228 | ...                   .search_filtered_at(vector, oversample, Some(&filter_fn), seq)
+    |                        ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:256:26
+    |
+256 |                         .search_filtered_at(vector, oversample, None, seq)
+    |                          ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:278:18
+    |
+278 |             self.search_filtered_at(vector, candidate_k, None, seq)
+    |                  ^^^^^^^^^^^^^^^^^^
+
+warning: `contextra-engine` (lib) generated 4 warnings
+warning: function `check_err` is never used
+  --> crates/contextra/tests/type_identity_test.rs:48:8
+   |
+48 |     fn check_err(_: contextra::ContextraError) -> contextra_types::ContextraError {
+   |        ^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` on by default
+
+warning: function `check_metric` is never used
+  --> crates/contextra/tests/type_identity_test.rs:51:8
+   |
+51 |     fn check_metric(_: contextra::DistanceMetric) -> contextra_types::DistanceMetric {
+   |        ^^^^^^^^^^^^
+
+warning: function `check_doc_id` is never used
+  --> crates/contextra/tests/type_identity_test.rs:54:8
+   |
+54 |     fn check_doc_id(_: contextra::DocId) -> contextra_types::DocId {
+   |        ^^^^^^^^^^^^
+
+warning: `contextra` (test "type_identity_test") generated 3 warnings
+    Finished `release` profile [optimized] target(s) in 0.66s
+     Running unittests src/lib.rs (target/release/deps/contextra-da954a75a6873fdf)
+
+running 15 tests
+test agent_memory::tests::test_fallback_id_prefix_and_monotonicity ... ok
+test agent_memory::tests::test_fallback_id_reproducibility_from_initial_state ... ok
+test builder::tests::test_builder_custom_configuration ... ok
+test builder::tests::test_builder_defaults ... ok
+test builder::tests::test_encryption_passphrase_redaction ... ok
+test builder::tests::test_empty_passphrase_rejected ... ok
+test performance_profile::tests::test_all_resolved_presets_validate_successfully ... ok
+test performance_profile::tests::test_durability_vector_mismatch_error ... ok
+test performance_profile::tests::test_enforce_license_always_succeeds_as_noop ... ok
+test performance_profile::tests::test_error_display_and_from_conversion ... ok
+test performance_profile::tests::test_performance_profile_default ... ok
+test performance_profile::tests::test_performance_profile_resolve_values ... ok
+test builder::tests::test_builder_build_roundtrip ... ok
+test builder::tests::test_explicit_unencrypted_mode ... ok
+test tests::test_facade_open_and_builder_entrypoints ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/agent_memory_facade.rs (target/release/deps/agent_memory_facade-c9961619b95d9e23)
+
+running 1 test
+test test_agent_memory_facade_lifecycle ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/agent_memory_hyperedges.rs (target/release/deps/agent_memory_hyperedges-2d745565e4e93d96)
+
+running 5 tests
+test test_relate_n_ary_insufficient_participants ... ok
+test test_relate_n_ary_nonexistent_memory_id ... ok
+test test_relate_n_ary_empty_predicate_or_role ... ok
+test test_relate_n_ary_forget_participant_does_not_panic ... ok
+test test_relate_n_ary_success_and_unique_ids ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/agent_memory_idgen_test.rs (target/release/deps/agent_memory_idgen_test-c037c696ffa4458d)
+
+running 2 tests
+test test_agent_memory_fallback_id_generation ... ok
+test test_agent_memory_deterministic_id_generation ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/collection_profile_matrix.rs (target/release/deps/collection_profile_matrix-ec6cc1ace247d40e)
+
+running 1 test
+test test_collection_profile_matrix ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/deletion_e2e.rs (target/release/deps/deletion_e2e-d32625573250cc3c)
+
+running 2 tests
+test test_tdel_3_proof_verification_fails_with_invalid_key ... ok
+test test_tdel_1_canary_bytes_erased_after_compaction ... FAILED
+
+failures:
+
+---- test_tdel_1_canary_bytes_erased_after_compaction stdout ----
+
+thread 'test_tdel_1_canary_bytes_erased_after_compaction' panicked at crates/contextra/tests/deletion_e2e.rs:79:5:
+assertion `left == right` failed: T-DEL-1: Canary-Bytes wurden im Datenverzeichnis (1 Datei(en)) nach Schreiben, Löschen und Flush gefunden
+  left: 1
+ right: 0
+stack backtrace:
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    test_tdel_1_canary_bytes_erased_after_compaction
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+error: test failed, to rerun pass `-p contextra --test deletion_e2e`
+     Running tests/deployment_tier_presets_valid.rs (target/release/deps/deployment_tier_presets_valid-02cf0054ef5e8ebf)
+
+running 1 test
+test test_all_deployment_tier_presets_valid ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/encryption_builder_test.rs (target/release/deps/encryption_builder_test-581ef495b25bcef2)
+
+running 5 tests
+test test_empty_passphrase_rejection ... ok
+test test_encryption_mode_redaction_and_facade ... ok
+test test_encrypted_storage_roundtrip ... ok
+test test_implicit_unencrypted_mode_warning ... ok
+test test_explicit_unencrypted_mode_building ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/llm_query_rewriter.rs (target/release/deps/llm_query_rewriter-18461a51f6a36c9d)
+
+running 8 tests
+test test_f_generator_error_propagates_as_err ... ok
+test test_a_plain_line_list_parsing ... ok
+test test_h_snippet_with_embedded_instruction_isolated_in_untrusted_context ... ok
+test test_e_garbage_and_empty_response_yields_ok_empty_vec ... ok
+test test_c_more_lines_than_max_subqueries ... ok
+test test_b_json_list_in_code_fence ... ok
+test test_g_unicode_multi_byte_snippet_not_split_mid_char ... ok
+test test_d_duplicates_and_original_query_removed ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/regulated_auto_extraction_default.rs (target/release/deps/regulated_auto_extraction_default-822decf230078334)
+
+running 2 tests
+test test_enterprise_regulated_auto_extraction_default_is_disabled ... ok
+test test_other_deployment_tiers_auto_extraction_default_is_enabled ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/tenant_isolation_facade.rs (target/release/deps/tenant_isolation_facade-935351703051bb8a)
+
+running 2 tests
+test startup_ssi_tracking_check ... ok
+test tenant_a_cannot_read_tenant_b ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/type_identity_test.rs (target/release/deps/type_identity_test-12c3995517ddb8f4)
+
+running 1 test
+test test_facade_type_identities ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/vertical_path_ssi_under_write_load.rs (target/release/deps/vertical_path_ssi_under_write_load-d9bd7cbac3155be3)
+
+running 1 test
+test vertical_path_test_3_ssi_under_write_load_b16 ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.05s
+
+     Running tests/wiring_matrix.rs (target/release/deps/wiring_matrix-e72da52d28dc5f41)
+
+running 5 tests
+test open_compliance_profile_succeeds_without_license ... FAILED
+test profile_durability_reaches_lsm_config ... ok
+test second_open_same_directory_rejected ... ok
+test flush_preserves_pinned_snapshot ... ok
+test confirmed_commit_survives_drop_reopen ... ok
+
+failures:
+
+---- open_compliance_profile_succeeds_without_license stdout ----
+Error: Internal("no valid activation found for feature ring Sovereign")
+
+
+failures:
+    open_compliance_profile_succeeds_without_license
+
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p contextra --test wiring_matrix`
+error: 2 targets failed:
+    `-p contextra --test deletion_e2e`
+    `-p contextra --test wiring_matrix`
+
+##### t1#2: cargo test --release -p contextra --locked --no-fail-fast --lib --test agent_memory_facade --test agent_memory_hyperedges --test agent_memory_idgen_test --test collection_profile_matrix --test deletion_e2e --test deployment_tier_presets_valid --test encryption_builder_test --test llm_query_rewriter --test regulated_auto_extraction_default --test tenant_isolation_facade --test type_identity_test --test vertical_path_ssi_under_write_load --test wiring_matrix -- --test-threads=1
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-store` (lib) generated 2 warnings
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:73:50
+   |
+73 |                 contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:76:50
+   |
+76 |                 contextra_types::ContextraError::GraphRepairFailed(
+   |                                                  ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:46
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:46
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                              ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:59:48
+   |
+59 |                     return Err(ContextraError::GraphRepairFailed(
+   |                                                ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:74:40
+   |
+74 |             return Err(ContextraError::GraphRepairFailed(
+   |                                        ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated trait `contextra_ports::Purger`: Ersetzt durch ErasureLayer (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:44
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                            ^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:52
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                                    ^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:339:56
+    |
+339 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:726:56
+    |
+726 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:139:56
+    |
+139 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::HnswConnectivityDegraded::deleted_ratio`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:73
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                                                         ^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::GraphRepairFailed::0`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:64
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                                                ^
+
+warning: `contextra-vector` (lib) generated 13 warnings
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-engine/src/erasure/driver.rs:11:60
+   |
+11 | use contextra_ports::scanner::{LayerScanner, LayerWitness, ScanTarget, ScanTechnique, WitnessLayer};
+   |                                                            ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:228:30
+    |
+228 | ...                   .search_filtered_at(vector, oversample, Some(&filter_fn), seq)
+    |                        ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:256:26
+    |
+256 |                         .search_filtered_at(vector, oversample, None, seq)
+    |                          ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:278:18
+    |
+278 |             self.search_filtered_at(vector, candidate_k, None, seq)
+    |                  ^^^^^^^^^^^^^^^^^^
+
+warning: `contextra-engine` (lib) generated 4 warnings
+warning: function `check_err` is never used
+  --> crates/contextra/tests/type_identity_test.rs:48:8
+   |
+48 |     fn check_err(_: contextra::ContextraError) -> contextra_types::ContextraError {
+   |        ^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` on by default
+
+warning: function `check_metric` is never used
+  --> crates/contextra/tests/type_identity_test.rs:51:8
+   |
+51 |     fn check_metric(_: contextra::DistanceMetric) -> contextra_types::DistanceMetric {
+   |        ^^^^^^^^^^^^
+
+warning: function `check_doc_id` is never used
+  --> crates/contextra/tests/type_identity_test.rs:54:8
+   |
+54 |     fn check_doc_id(_: contextra::DocId) -> contextra_types::DocId {
+   |        ^^^^^^^^^^^^
+
+warning: `contextra` (test "type_identity_test") generated 3 warnings
+    Finished `release` profile [optimized] target(s) in 1.11s
+     Running unittests src/lib.rs (target/release/deps/contextra-da954a75a6873fdf)
+
+running 15 tests
+test agent_memory::tests::test_fallback_id_prefix_and_monotonicity ... ok
+test agent_memory::tests::test_fallback_id_reproducibility_from_initial_state ... ok
+test builder::tests::test_builder_build_roundtrip ... ok
+test builder::tests::test_builder_custom_configuration ... ok
+test builder::tests::test_builder_defaults ... ok
+test builder::tests::test_empty_passphrase_rejected ... ok
+test builder::tests::test_encryption_passphrase_redaction ... ok
+test builder::tests::test_explicit_unencrypted_mode ... ok
+test performance_profile::tests::test_all_resolved_presets_validate_successfully ... ok
+test performance_profile::tests::test_durability_vector_mismatch_error ... ok
+test performance_profile::tests::test_enforce_license_always_succeeds_as_noop ... ok
+test performance_profile::tests::test_error_display_and_from_conversion ... ok
+test performance_profile::tests::test_performance_profile_default ... ok
+test performance_profile::tests::test_performance_profile_resolve_values ... ok
+test tests::test_facade_open_and_builder_entrypoints ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests/agent_memory_facade.rs (target/release/deps/agent_memory_facade-c9961619b95d9e23)
+
+running 1 test
+test test_agent_memory_facade_lifecycle ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/agent_memory_hyperedges.rs (target/release/deps/agent_memory_hyperedges-2d745565e4e93d96)
+
+running 5 tests
+test test_relate_n_ary_empty_predicate_or_role ... ok
+test test_relate_n_ary_forget_participant_does_not_panic ... ok
+test test_relate_n_ary_insufficient_participants ... ok
+test test_relate_n_ary_nonexistent_memory_id ... ok
+test test_relate_n_ary_success_and_unique_ids ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+
+     Running tests/agent_memory_idgen_test.rs (target/release/deps/agent_memory_idgen_test-c037c696ffa4458d)
+
+running 2 tests
+test test_agent_memory_deterministic_id_generation ... ok
+test test_agent_memory_fallback_id_generation ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+     Running tests/collection_profile_matrix.rs (target/release/deps/collection_profile_matrix-ec6cc1ace247d40e)
+
+running 1 test
+test test_collection_profile_matrix ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/deletion_e2e.rs (target/release/deps/deletion_e2e-d32625573250cc3c)
+
+running 2 tests
+test test_tdel_1_canary_bytes_erased_after_compaction ... FAILED
+test test_tdel_3_proof_verification_fails_with_invalid_key ... ok
+
+failures:
+
+---- test_tdel_1_canary_bytes_erased_after_compaction stdout ----
+
+thread 'test_tdel_1_canary_bytes_erased_after_compaction' panicked at crates/contextra/tests/deletion_e2e.rs:79:5:
+assertion `left == right` failed: T-DEL-1: Canary-Bytes wurden im Datenverzeichnis (1 Datei(en)) nach Schreiben, Löschen und Flush gefunden
+  left: 1
+ right: 0
+stack backtrace:
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    test_tdel_1_canary_bytes_erased_after_compaction
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+error: test failed, to rerun pass `-p contextra --test deletion_e2e`
+     Running tests/deployment_tier_presets_valid.rs (target/release/deps/deployment_tier_presets_valid-02cf0054ef5e8ebf)
+
+running 1 test
+test test_all_deployment_tier_presets_valid ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/encryption_builder_test.rs (target/release/deps/encryption_builder_test-581ef495b25bcef2)
+
+running 5 tests
+test test_empty_passphrase_rejection ... ok
+test test_encrypted_storage_roundtrip ... ok
+test test_encryption_mode_redaction_and_facade ... ok
+test test_explicit_unencrypted_mode_building ... ok
+test test_implicit_unencrypted_mode_warning ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/llm_query_rewriter.rs (target/release/deps/llm_query_rewriter-18461a51f6a36c9d)
+
+running 8 tests
+test test_a_plain_line_list_parsing ... ok
+test test_b_json_list_in_code_fence ... ok
+test test_c_more_lines_than_max_subqueries ... ok
+test test_d_duplicates_and_original_query_removed ... ok
+test test_e_garbage_and_empty_response_yields_ok_empty_vec ... ok
+test test_f_generator_error_propagates_as_err ... ok
+test test_g_unicode_multi_byte_snippet_not_split_mid_char ... ok
+test test_h_snippet_with_embedded_instruction_isolated_in_untrusted_context ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/regulated_auto_extraction_default.rs (target/release/deps/regulated_auto_extraction_default-822decf230078334)
+
+running 2 tests
+test test_enterprise_regulated_auto_extraction_default_is_disabled ... ok
+test test_other_deployment_tiers_auto_extraction_default_is_enabled ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/tenant_isolation_facade.rs (target/release/deps/tenant_isolation_facade-935351703051bb8a)
+
+running 2 tests
+test startup_ssi_tracking_check ... ok
+test tenant_a_cannot_read_tenant_b ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/type_identity_test.rs (target/release/deps/type_identity_test-12c3995517ddb8f4)
+
+running 1 test
+test test_facade_type_identities ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/vertical_path_ssi_under_write_load.rs (target/release/deps/vertical_path_ssi_under_write_load-d9bd7cbac3155be3)
+
+running 1 test
+test vertical_path_test_3_ssi_under_write_load_b16 ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.03s
+
+     Running tests/wiring_matrix.rs (target/release/deps/wiring_matrix-e72da52d28dc5f41)
+
+running 5 tests
+test confirmed_commit_survives_drop_reopen ... ok
+test flush_preserves_pinned_snapshot ... ok
+test open_compliance_profile_succeeds_without_license ... FAILED
+test profile_durability_reaches_lsm_config ... ok
+test second_open_same_directory_rejected ... ok
+
+failures:
+
+---- open_compliance_profile_succeeds_without_license stdout ----
+Error: Internal("no valid activation found for feature ring Sovereign")
+
+
+failures:
+    open_compliance_profile_succeeds_without_license
+
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+error: test failed, to rerun pass `-p contextra --test wiring_matrix`
+error: 2 targets failed:
+    `-p contextra --test deletion_e2e`
+    `-p contextra --test wiring_matrix`
+
+##### t2n#3: cargo test --release -p contextra --locked --no-fail-fast --lib --test agent_memory_facade --test agent_memory_hyperedges --test agent_memory_idgen_test --test collection_profile_matrix --test deletion_e2e --test deployment_tier_presets_valid --test encryption_builder_test --test llm_query_rewriter --test regulated_auto_extraction_default --test tenant_isolation_facade --test type_identity_test --test vertical_path_ssi_under_write_load --test wiring_matrix -- --test-threads=16
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:73:50
+   |
+73 |                 contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:76:50
+   |
+76 |                 contextra_types::ContextraError::GraphRepairFailed(
+   |                                                  ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:46
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:46
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                              ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:59:48
+   |
+59 |                     return Err(ContextraError::GraphRepairFailed(
+   |                                                ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:74:40
+   |
+74 |             return Err(ContextraError::GraphRepairFailed(
+   |                                        ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated trait `contextra_ports::Purger`: Ersetzt durch ErasureLayer (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:44
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                            ^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:52
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                                    ^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:339:56
+    |
+339 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:726:56
+    |
+726 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:139:56
+    |
+139 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::HnswConnectivityDegraded::deleted_ratio`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:73
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                                                         ^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::GraphRepairFailed::0`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:64
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                                                ^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-vector` (lib) generated 13 warnings
+warning: `contextra-store` (lib) generated 2 warnings
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-engine/src/erasure/driver.rs:11:60
+   |
+11 | use contextra_ports::scanner::{LayerScanner, LayerWitness, ScanTarget, ScanTechnique, WitnessLayer};
+   |                                                            ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:228:30
+    |
+228 | ...                   .search_filtered_at(vector, oversample, Some(&filter_fn), seq)
+    |                        ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:256:26
+    |
+256 |                         .search_filtered_at(vector, oversample, None, seq)
+    |                          ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:278:18
+    |
+278 |             self.search_filtered_at(vector, candidate_k, None, seq)
+    |                  ^^^^^^^^^^^^^^^^^^
+
+warning: `contextra-engine` (lib) generated 4 warnings
+warning: function `check_err` is never used
+  --> crates/contextra/tests/type_identity_test.rs:48:8
+   |
+48 |     fn check_err(_: contextra::ContextraError) -> contextra_types::ContextraError {
+   |        ^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` on by default
+
+warning: function `check_metric` is never used
+  --> crates/contextra/tests/type_identity_test.rs:51:8
+   |
+51 |     fn check_metric(_: contextra::DistanceMetric) -> contextra_types::DistanceMetric {
+   |        ^^^^^^^^^^^^
+
+warning: function `check_doc_id` is never used
+  --> crates/contextra/tests/type_identity_test.rs:54:8
+   |
+54 |     fn check_doc_id(_: contextra::DocId) -> contextra_types::DocId {
+   |        ^^^^^^^^^^^^
+
+warning: `contextra` (test "type_identity_test") generated 3 warnings
+    Finished `release` profile [optimized] target(s) in 0.16s
+     Running unittests src/lib.rs (target/release/deps/contextra-da954a75a6873fdf)
+
+running 15 tests
+test agent_memory::tests::test_fallback_id_prefix_and_monotonicity ... ok
+test agent_memory::tests::test_fallback_id_reproducibility_from_initial_state ... ok
+test builder::tests::test_builder_custom_configuration ... ok
+test builder::tests::test_builder_defaults ... ok
+test builder::tests::test_empty_passphrase_rejected ... ok
+test builder::tests::test_encryption_passphrase_redaction ... ok
+test performance_profile::tests::test_all_resolved_presets_validate_successfully ... ok
+test performance_profile::tests::test_durability_vector_mismatch_error ... ok
+test performance_profile::tests::test_enforce_license_always_succeeds_as_noop ... ok
+test performance_profile::tests::test_error_display_and_from_conversion ... ok
+test performance_profile::tests::test_performance_profile_default ... ok
+test performance_profile::tests::test_performance_profile_resolve_values ... ok
+test builder::tests::test_builder_build_roundtrip ... ok
+test builder::tests::test_explicit_unencrypted_mode ... ok
+test tests::test_facade_open_and_builder_entrypoints ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/agent_memory_facade.rs (target/release/deps/agent_memory_facade-c9961619b95d9e23)
+
+running 1 test
+test test_agent_memory_facade_lifecycle ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/agent_memory_hyperedges.rs (target/release/deps/agent_memory_hyperedges-2d745565e4e93d96)
+
+running 5 tests
+test test_relate_n_ary_insufficient_participants ... ok
+test test_relate_n_ary_nonexistent_memory_id ... ok
+test test_relate_n_ary_empty_predicate_or_role ... ok
+test test_relate_n_ary_forget_participant_does_not_panic ... ok
+test test_relate_n_ary_success_and_unique_ids ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/agent_memory_idgen_test.rs (target/release/deps/agent_memory_idgen_test-c037c696ffa4458d)
+
+running 2 tests
+test test_agent_memory_fallback_id_generation ... ok
+test test_agent_memory_deterministic_id_generation ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/collection_profile_matrix.rs (target/release/deps/collection_profile_matrix-ec6cc1ace247d40e)
+
+running 1 test
+test test_collection_profile_matrix ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/deletion_e2e.rs (target/release/deps/deletion_e2e-d32625573250cc3c)
+
+running 2 tests
+test test_tdel_3_proof_verification_fails_with_invalid_key ... ok
+test test_tdel_1_canary_bytes_erased_after_compaction ... FAILED
+
+failures:
+
+---- test_tdel_1_canary_bytes_erased_after_compaction stdout ----
+
+thread 'test_tdel_1_canary_bytes_erased_after_compaction' panicked at crates/contextra/tests/deletion_e2e.rs:79:5:
+assertion `left == right` failed: T-DEL-1: Canary-Bytes wurden im Datenverzeichnis (1 Datei(en)) nach Schreiben, Löschen und Flush gefunden
+  left: 1
+ right: 0
+stack backtrace:
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    test_tdel_1_canary_bytes_erased_after_compaction
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+
+error: test failed, to rerun pass `-p contextra --test deletion_e2e`
+     Running tests/deployment_tier_presets_valid.rs (target/release/deps/deployment_tier_presets_valid-02cf0054ef5e8ebf)
+
+running 1 test
+test test_all_deployment_tier_presets_valid ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/encryption_builder_test.rs (target/release/deps/encryption_builder_test-581ef495b25bcef2)
+
+running 5 tests
+test test_empty_passphrase_rejection ... ok
+test test_encryption_mode_redaction_and_facade ... ok
+test test_explicit_unencrypted_mode_building ... ok
+test test_implicit_unencrypted_mode_warning ... ok
+test test_encrypted_storage_roundtrip ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/llm_query_rewriter.rs (target/release/deps/llm_query_rewriter-18461a51f6a36c9d)
+
+running 8 tests
+test test_b_json_list_in_code_fence ... ok
+test test_a_plain_line_list_parsing ... ok
+test test_c_more_lines_than_max_subqueries ... ok
+test test_d_duplicates_and_original_query_removed ... ok
+test test_e_garbage_and_empty_response_yields_ok_empty_vec ... ok
+test test_f_generator_error_propagates_as_err ... ok
+test test_g_unicode_multi_byte_snippet_not_split_mid_char ... ok
+test test_h_snippet_with_embedded_instruction_isolated_in_untrusted_context ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/regulated_auto_extraction_default.rs (target/release/deps/regulated_auto_extraction_default-822decf230078334)
+
+running 2 tests
+test test_other_deployment_tiers_auto_extraction_default_is_enabled ... ok
+test test_enterprise_regulated_auto_extraction_default_is_disabled ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/tenant_isolation_facade.rs (target/release/deps/tenant_isolation_facade-935351703051bb8a)
+
+running 2 tests
+test startup_ssi_tracking_check ... ok
+test tenant_a_cannot_read_tenant_b ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/type_identity_test.rs (target/release/deps/type_identity_test-12c3995517ddb8f4)
+
+running 1 test
+test test_facade_type_identities ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/vertical_path_ssi_under_write_load.rs (target/release/deps/vertical_path_ssi_under_write_load-d9bd7cbac3155be3)
+
+running 1 test
+test vertical_path_test_3_ssi_under_write_load_b16 ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.73s
+
+     Running tests/wiring_matrix.rs (target/release/deps/wiring_matrix-e72da52d28dc5f41)
+
+running 5 tests
+test open_compliance_profile_succeeds_without_license ... FAILED
+test profile_durability_reaches_lsm_config ... ok
+test second_open_same_directory_rejected ... ok
+test flush_preserves_pinned_snapshot ... ok
+test confirmed_commit_survives_drop_reopen ... ok
+
+failures:
+
+---- open_compliance_profile_succeeds_without_license stdout ----
+Error: Internal("no valid activation found for feature ring Sovereign")
+
+
+failures:
+    open_compliance_profile_succeeds_without_license
+
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p contextra --test wiring_matrix`
+error: 2 targets failed:
+    `-p contextra --test deletion_e2e`
+    `-p contextra --test wiring_matrix`
+
+##### ign: cargo test --release -p contextra --locked --no-fail-fast --lib --test agent_memory_facade --test agent_memory_hyperedges --test agent_memory_idgen_test --test collection_profile_matrix --test deletion_e2e --test deployment_tier_presets_valid --test encryption_builder_test --test llm_query_rewriter --test regulated_auto_extraction_default --test tenant_isolation_facade --test type_identity_test --test vertical_path_ssi_under_write_load --test wiring_matrix -- --include-ignored --test-threads=1
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:73:50
+   |
+73 |                 contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:76:50
+   |
+76 |                 contextra_types::ContextraError::GraphRepairFailed(
+   |                                                  ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:46
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:46
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                              ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:59:48
+   |
+59 |                     return Err(ContextraError::GraphRepairFailed(
+   |                                                ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:74:40
+   |
+74 |             return Err(ContextraError::GraphRepairFailed(
+   |                                        ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated trait `contextra_ports::Purger`: Ersetzt durch ErasureLayer (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:44
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                            ^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:52
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                                    ^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:339:56
+    |
+339 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:726:56
+    |
+726 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:139:56
+    |
+139 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::HnswConnectivityDegraded::deleted_ratio`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:73
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                                                         ^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::GraphRepairFailed::0`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:64
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                                                ^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-vector` (lib) generated 13 warnings
+warning: `contextra-store` (lib) generated 2 warnings
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-engine/src/erasure/driver.rs:11:60
+   |
+11 | use contextra_ports::scanner::{LayerScanner, LayerWitness, ScanTarget, ScanTechnique, WitnessLayer};
+   |                                                            ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:228:30
+    |
+228 | ...                   .search_filtered_at(vector, oversample, Some(&filter_fn), seq)
+    |                        ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:256:26
+    |
+256 |                         .search_filtered_at(vector, oversample, None, seq)
+    |                          ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:278:18
+    |
+278 |             self.search_filtered_at(vector, candidate_k, None, seq)
+    |                  ^^^^^^^^^^^^^^^^^^
+
+warning: `contextra-engine` (lib) generated 4 warnings
+warning: function `check_err` is never used
+  --> crates/contextra/tests/type_identity_test.rs:48:8
+   |
+48 |     fn check_err(_: contextra::ContextraError) -> contextra_types::ContextraError {
+   |        ^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` on by default
+
+warning: function `check_metric` is never used
+  --> crates/contextra/tests/type_identity_test.rs:51:8
+   |
+51 |     fn check_metric(_: contextra::DistanceMetric) -> contextra_types::DistanceMetric {
+   |        ^^^^^^^^^^^^
+
+warning: function `check_doc_id` is never used
+  --> crates/contextra/tests/type_identity_test.rs:54:8
+   |
+54 |     fn check_doc_id(_: contextra::DocId) -> contextra_types::DocId {
+   |        ^^^^^^^^^^^^
+
+warning: `contextra` (test "type_identity_test") generated 3 warnings
+    Finished `release` profile [optimized] target(s) in 0.16s
+     Running unittests src/lib.rs (target/release/deps/contextra-da954a75a6873fdf)
+
+running 15 tests
+test agent_memory::tests::test_fallback_id_prefix_and_monotonicity ... ok
+test agent_memory::tests::test_fallback_id_reproducibility_from_initial_state ... ok
+test builder::tests::test_builder_build_roundtrip ... ok
+test builder::tests::test_builder_custom_configuration ... ok
+test builder::tests::test_builder_defaults ... ok
+test builder::tests::test_empty_passphrase_rejected ... ok
+test builder::tests::test_encryption_passphrase_redaction ... ok
+test builder::tests::test_explicit_unencrypted_mode ... ok
+test performance_profile::tests::test_all_resolved_presets_validate_successfully ... ok
+test performance_profile::tests::test_durability_vector_mismatch_error ... ok
+test performance_profile::tests::test_enforce_license_always_succeeds_as_noop ... ok
+test performance_profile::tests::test_error_display_and_from_conversion ... ok
+test performance_profile::tests::test_performance_profile_default ... ok
+test performance_profile::tests::test_performance_profile_resolve_values ... ok
+test tests::test_facade_open_and_builder_entrypoints ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/agent_memory_facade.rs (target/release/deps/agent_memory_facade-c9961619b95d9e23)
+
+running 1 test
+test test_agent_memory_facade_lifecycle ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/agent_memory_hyperedges.rs (target/release/deps/agent_memory_hyperedges-2d745565e4e93d96)
+
+running 5 tests
+test test_relate_n_ary_empty_predicate_or_role ... ok
+test test_relate_n_ary_forget_participant_does_not_panic ... ok
+test test_relate_n_ary_insufficient_participants ... ok
+test test_relate_n_ary_nonexistent_memory_id ... ok
+test test_relate_n_ary_success_and_unique_ids ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+     Running tests/agent_memory_idgen_test.rs (target/release/deps/agent_memory_idgen_test-c037c696ffa4458d)
+
+running 2 tests
+test test_agent_memory_deterministic_id_generation ... ok
+test test_agent_memory_fallback_id_generation ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running tests/collection_profile_matrix.rs (target/release/deps/collection_profile_matrix-ec6cc1ace247d40e)
+
+running 1 test
+test test_collection_profile_matrix ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/deletion_e2e.rs (target/release/deps/deletion_e2e-d32625573250cc3c)
+
+running 2 tests
+test test_tdel_1_canary_bytes_erased_after_compaction ... FAILED
+test test_tdel_3_proof_verification_fails_with_invalid_key ... ok
+
+failures:
+
+---- test_tdel_1_canary_bytes_erased_after_compaction stdout ----
+
+thread 'test_tdel_1_canary_bytes_erased_after_compaction' panicked at crates/contextra/tests/deletion_e2e.rs:79:5:
+assertion `left == right` failed: T-DEL-1: Canary-Bytes wurden im Datenverzeichnis (1 Datei(en)) nach Schreiben, Löschen und Flush gefunden
+  left: 1
+ right: 0
+stack backtrace:
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    test_tdel_1_canary_bytes_erased_after_compaction
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+error: test failed, to rerun pass `-p contextra --test deletion_e2e`
+     Running tests/deployment_tier_presets_valid.rs (target/release/deps/deployment_tier_presets_valid-02cf0054ef5e8ebf)
+
+running 1 test
+test test_all_deployment_tier_presets_valid ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/encryption_builder_test.rs (target/release/deps/encryption_builder_test-581ef495b25bcef2)
+
+running 5 tests
+test test_empty_passphrase_rejection ... ok
+test test_encrypted_storage_roundtrip ... ok
+test test_encryption_mode_redaction_and_facade ... ok
+test test_explicit_unencrypted_mode_building ... ok
+test test_implicit_unencrypted_mode_warning ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/llm_query_rewriter.rs (target/release/deps/llm_query_rewriter-18461a51f6a36c9d)
+
+running 8 tests
+test test_a_plain_line_list_parsing ... ok
+test test_b_json_list_in_code_fence ... ok
+test test_c_more_lines_than_max_subqueries ... ok
+test test_d_duplicates_and_original_query_removed ... ok
+test test_e_garbage_and_empty_response_yields_ok_empty_vec ... ok
+test test_f_generator_error_propagates_as_err ... ok
+test test_g_unicode_multi_byte_snippet_not_split_mid_char ... ok
+test test_h_snippet_with_embedded_instruction_isolated_in_untrusted_context ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/regulated_auto_extraction_default.rs (target/release/deps/regulated_auto_extraction_default-822decf230078334)
+
+running 2 tests
+test test_enterprise_regulated_auto_extraction_default_is_disabled ... ok
+test test_other_deployment_tiers_auto_extraction_default_is_enabled ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/tenant_isolation_facade.rs (target/release/deps/tenant_isolation_facade-935351703051bb8a)
+
+running 2 tests
+test startup_ssi_tracking_check ... ok
+test tenant_a_cannot_read_tenant_b ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/type_identity_test.rs (target/release/deps/type_identity_test-12c3995517ddb8f4)
+
+running 1 test
+test test_facade_type_identities ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/vertical_path_ssi_under_write_load.rs (target/release/deps/vertical_path_ssi_under_write_load-d9bd7cbac3155be3)
+
+running 1 test
+test vertical_path_test_3_ssi_under_write_load_b16 ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.06s
+
+     Running tests/wiring_matrix.rs (target/release/deps/wiring_matrix-e72da52d28dc5f41)
+
+running 5 tests
+test confirmed_commit_survives_drop_reopen ... ok
+test flush_preserves_pinned_snapshot ... ok
+test open_compliance_profile_succeeds_without_license ... FAILED
+test profile_durability_reaches_lsm_config ... ok
+test second_open_same_directory_rejected ... ok
+
+failures:
+
+---- open_compliance_profile_succeeds_without_license stdout ----
+Error: Internal("no valid activation found for feature ring Sovereign")
+
+
+failures:
+    open_compliance_profile_succeeds_without_license
+
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+error: test failed, to rerun pass `-p contextra --test wiring_matrix`
+error: 2 targets failed:
+    `-p contextra --test deletion_e2e`
+    `-p contextra --test wiring_matrix`

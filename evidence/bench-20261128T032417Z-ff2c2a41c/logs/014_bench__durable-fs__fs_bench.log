@@ -1,0 +1,65 @@
+$ cargo bench -p contextra-durable-fs --bench fs_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot
+# cwd=/home/freddy/Projekte/contextra wiederholungen=3
+
+
+##### Lauf 1/3
+    Finished `bench` profile [optimized] target(s) in 0.18s
+     Running benches/fs_bench.rs (target/release/deps/fs_bench-6c9b1be9a26263a2)
+Gnuplot not found, using plotters backend
+Benchmarking journal_append/append_always_sync
+Benchmarking journal_append/append_always_sync: Warming up for 1.0000 s
+Benchmarking journal_append/append_always_sync: Collecting 50 samples in estimated 3.0036 s (1.0M iterations)
+Benchmarking journal_append/append_always_sync: Analyzing
+journal_append/append_always_sync
+                        time:   [2.4803 µs 2.6320 µs 2.8025 µs]
+Benchmarking journal_append/append_manual_sync
+Benchmarking journal_append/append_manual_sync: Warming up for 1.0000 s
+Benchmarking journal_append/append_manual_sync: Collecting 50 samples in estimated 3.0036 s (278k iterations)
+Benchmarking journal_append/append_manual_sync: Analyzing
+journal_append/append_manual_sync
+                        time:   [9.0936 µs 12.117 µs 15.731 µs]
+Found 11 outliers among 50 measurements (22.00%)
+  9 (18.00%) low severe
+  2 (4.00%) high mild
+
+
+##### Lauf 2/3
+    Finished `bench` profile [optimized] target(s) in 0.17s
+     Running benches/fs_bench.rs (target/release/deps/fs_bench-6c9b1be9a26263a2)
+Gnuplot not found, using plotters backend
+Benchmarking journal_append/append_always_sync
+Benchmarking journal_append/append_always_sync: Warming up for 1.0000 s
+Benchmarking journal_append/append_always_sync: Collecting 50 samples in estimated 3.0032 s (1.1M iterations)
+Benchmarking journal_append/append_always_sync: Analyzing
+journal_append/append_always_sync
+                        time:   [2.4422 µs 2.5293 µs 2.6143 µs]
+Found 3 outliers among 50 measurements (6.00%)
+  1 (2.00%) low mild
+  2 (4.00%) high mild
+Benchmarking journal_append/append_manual_sync
+Benchmarking journal_append/append_manual_sync: Warming up for 1.0000 s
+Benchmarking journal_append/append_manual_sync: Collecting 50 samples in estimated 3.0018 s (506k iterations)
+Benchmarking journal_append/append_manual_sync: Analyzing
+journal_append/append_manual_sync
+                        time:   [2.3988 µs 2.6837 µs 3.1321 µs]
+
+
+##### Lauf 3/3
+    Finished `bench` profile [optimized] target(s) in 0.20s
+     Running benches/fs_bench.rs (target/release/deps/fs_bench-6c9b1be9a26263a2)
+Gnuplot not found, using plotters backend
+Benchmarking journal_append/append_always_sync
+Benchmarking journal_append/append_always_sync: Warming up for 1.0000 s
+Benchmarking journal_append/append_always_sync: Collecting 50 samples in estimated 3.0009 s (1.1M iterations)
+Benchmarking journal_append/append_always_sync: Analyzing
+journal_append/append_always_sync
+                        time:   [2.3100 µs 2.4134 µs 2.5264 µs]
+Found 1 outliers among 50 measurements (2.00%)
+  1 (2.00%) high mild
+Benchmarking journal_append/append_manual_sync
+Benchmarking journal_append/append_manual_sync: Warming up for 1.0000 s
+Benchmarking journal_append/append_manual_sync: Collecting 50 samples in estimated 3.0003 s (678k iterations)
+Benchmarking journal_append/append_manual_sync: Analyzing
+journal_append/append_manual_sync
+                        time:   [3.2241 µs 3.9996 µs 5.1802 µs]
+

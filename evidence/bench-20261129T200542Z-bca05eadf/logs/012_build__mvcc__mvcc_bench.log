@@ -1,0 +1,8 @@
+$ cargo bench -p contextra-mvcc --bench mvcc_bench --locked --no-run
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1 timeout=7200s speicherlimit=0.0GiB TMPDIR=/home/freddy/Projekte/contextra/evidence/bench-20261129T200542Z-bca05eadf/tmp
+
+   Compiling contextra-sync v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sync)
+   Compiling contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit)
+   Compiling contextra-mvcc v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-mvcc)
+    Finished `bench` profile [optimized] target(s) in 1m 06s
+  Executable benches/mvcc_bench.rs (target/release/deps/mvcc_bench-4f0382a5d3ac7458)

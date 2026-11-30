@@ -1,0 +1,7 @@
+$ cargo bench -p contextra-rank --bench rank_bench --locked --no-run
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1 timeout=7200s speicherlimit=0.0GiB TMPDIR=/home/freddy/Projekte/contextra/evidence/bench-20261129T200542Z-bca05eadf/tmp
+
+   Compiling contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+   Compiling contextra-rank v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-rank)
+    Finished `bench` profile [optimized] target(s) in 48.88s
+  Executable benches/rank_bench.rs (target/release/deps/rank_bench-0194f8916cc60ba3)

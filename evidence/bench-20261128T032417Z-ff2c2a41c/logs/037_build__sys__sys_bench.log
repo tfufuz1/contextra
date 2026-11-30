@@ -1,0 +1,12 @@
+$ cargo bench -p contextra-sys --bench sys_bench --locked --no-run
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1
+
+   Compiling regex-syntax v0.8.11
+   Compiling ciborium v0.2.2
+   Compiling memmap2 v0.9.11
+   Compiling contextra-sys v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sys)
+   Compiling regex-automata v0.4.18
+   Compiling regex v1.13.1
+   Compiling criterion v0.5.1
+    Finished `bench` profile [optimized] target(s) in 1m 12s
+  Executable benches/sys_bench.rs (target/release/deps/sys_bench-dba42935f04794a4)

@@ -1,0 +1,1019 @@
+
+$ cargo test --release -p contextra-graph --locked --no-fail-fast --no-run --lib --test algorithm_test_doubles --test apprh_determinism_permutation --test apprh_gate_monitor --test apprh_selector_shadow_to_production --test apprh_tests --test budgeted_k_path_hub_entity --test community_hyperedges_included_flag --test csr_benchmark --test csr_complexity_bench --test dangling_nodes_audit_test --test diffusion_shadow_gate_thresholds --test docid_128_path_rag --test entity_extraction_benchmark --test entity_extraction_edge_cases --test entity_extraction_tests --test golden_ports_type_compatibility --test graph_collection_mutation_trait_test --test graph_persist_robustness --test hub_node_benchmark --test hyperedge_cascade_crash_recovery --test hyperedge_cascade_fanout --test hyperedge_cascade_queue_persistence --test hyperedge_compact_race --test hyperedge_memory_budget --test hyperedge_payload_sharing --test hyperedge_persistence_survives_restart --test hyperedge_suggest --test hyperedge_suggest_llm_test --test hyperedge_suggest_tests --test integration_graph --test ip08_resource_tracker_test --test leanrag_cascade_through_superedge --test leanrag_graph_sink_batch_commit --test leiden_reference_validation --test path_rag_at_snapshot --test persistence_test --test ppr_alloc_test --test ppr_candidate_stream --test ppr_cost_model_selection --test ppr_reference_validation --test ppr_snapshot_isolation --test ppr_strategy_equivalence --test proptest_csr_invariants --test proptest_tl_hfd_diffusion --test proptest_tl_hfd_lovasz --test provider_tests --test source_doc_ids_populated --test star_expansion_equals_clique --test stress_dag --test supersession_characterization_tests --test tl_hfd_default_flip_gate --test tlhfd_shadow_mode_parity
+   Compiling contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph)
+    Finished `release` profile [optimized] target(s) in 7m 33s
+  Executable unittests src/lib.rs (target/release/deps/contextra_graph-f8c72a69658a8240)
+  Executable tests/algorithm_test_doubles.rs (target/release/deps/algorithm_test_doubles-5ff12355c7d11ba4)
+  Executable tests/apprh_determinism_permutation.rs (target/release/deps/apprh_determinism_permutation-8b078d01cfef231a)
+  Executable tests/apprh_gate_monitor.rs (target/release/deps/apprh_gate_monitor-89d00505c33d81b7)
+  Executable tests/apprh_selector_shadow_to_production.rs (target/release/deps/apprh_selector_shadow_to_production-d88918a5717b87f9)
+  Executable tests/apprh_tests.rs (target/release/deps/apprh_tests-ce4f704a4db0a1cb)
+  Executable tests/budgeted_k_path_hub_entity.rs (target/release/deps/budgeted_k_path_hub_entity-6f91388f5b1afd14)
+  Executable tests/community_hyperedges_included_flag.rs (target/release/deps/community_hyperedges_included_flag-f039b02c2ab99d18)
+  Executable tests/csr_benchmark.rs (target/release/deps/csr_benchmark-7af011ca778a2361)
+  Executable tests/csr_complexity_bench.rs (target/release/deps/csr_complexity_bench-94ca64cacf3d27ea)
+  Executable tests/dangling_nodes_audit_test.rs (target/release/deps/dangling_nodes_audit_test-3db1af0dd7bd6137)
+  Executable tests/diffusion_shadow_gate_thresholds.rs (target/release/deps/diffusion_shadow_gate_thresholds-b64ef780ef54f093)
+  Executable tests/docid_128_path_rag.rs (target/release/deps/docid_128_path_rag-7f083845c14a02d3)
+  Executable tests/entity_extraction_benchmark.rs (target/release/deps/entity_extraction_benchmark-aa008711d6bc74fd)
+  Executable tests/entity_extraction_edge_cases.rs (target/release/deps/entity_extraction_edge_cases-0fabfe0007b91066)
+  Executable tests/entity_extraction_tests.rs (target/release/deps/entity_extraction_tests-22b03375fbd061fc)
+  Executable tests/golden_ports_type_compatibility.rs (target/release/deps/golden_ports_type_compatibility-2c63d67eb1c7f580)
+  Executable tests/graph_collection_mutation_trait_test.rs (target/release/deps/graph_collection_mutation_trait_test-642d3f97a9bede7c)
+  Executable tests/graph_persist_robustness.rs (target/release/deps/graph_persist_robustness-98f4c3eae14c9fcf)
+  Executable tests/hub_node_benchmark.rs (target/release/deps/hub_node_benchmark-c73808bf76b8bc5e)
+  Executable tests/hyperedge_cascade_crash_recovery.rs (target/release/deps/hyperedge_cascade_crash_recovery-76a30426abe5437e)
+  Executable tests/hyperedge_cascade_fanout.rs (target/release/deps/hyperedge_cascade_fanout-879f7f76de9299b9)
+  Executable tests/hyperedge_cascade_queue_persistence.rs (target/release/deps/hyperedge_cascade_queue_persistence-2b29cecea3e0fd3e)
+  Executable tests/hyperedge_compact_race.rs (target/release/deps/hyperedge_compact_race-d50804b824372d1f)
+  Executable tests/hyperedge_memory_budget.rs (target/release/deps/hyperedge_memory_budget-5f398ceaa11b882a)
+  Executable tests/hyperedge_payload_sharing.rs (target/release/deps/hyperedge_payload_sharing-a19ff6268702889f)
+  Executable tests/hyperedge_persistence_survives_restart.rs (target/release/deps/hyperedge_persistence_survives_restart-c47aba7ba6f17049)
+  Executable tests/hyperedge_suggest.rs (target/release/deps/hyperedge_suggest-7e0e36873a8462c8)
+  Executable tests/hyperedge_suggest_llm_test.rs (target/release/deps/hyperedge_suggest_llm_test-a5c7a35fabd048e2)
+  Executable tests/hyperedge_suggest_tests.rs (target/release/deps/hyperedge_suggest_tests-2f4c608133032ee6)
+  Executable tests/integration_graph.rs (target/release/deps/integration_graph-b40ecba91e118c37)
+  Executable tests/ip08_resource_tracker_test.rs (target/release/deps/ip08_resource_tracker_test-f55548e2d8a359cd)
+  Executable tests/leanrag_cascade_through_superedge.rs (target/release/deps/leanrag_cascade_through_superedge-04786541c70a55d4)
+  Executable tests/leanrag_graph_sink_batch_commit.rs (target/release/deps/leanrag_graph_sink_batch_commit-92bbffafd29a443f)
+  Executable tests/leiden_reference_validation.rs (target/release/deps/leiden_reference_validation-23b52227412bc7fe)
+  Executable tests/path_rag_at_snapshot.rs (target/release/deps/path_rag_at_snapshot-262b1098ff14598c)
+  Executable tests/persistence_test.rs (target/release/deps/persistence_test-63e9f9178c181495)
+  Executable tests/ppr_alloc_test.rs (target/release/deps/ppr_alloc_test-8f6dd90ae2208b2c)
+  Executable tests/ppr_candidate_stream.rs (target/release/deps/ppr_candidate_stream-3306d785b82b8e1f)
+  Executable tests/ppr_cost_model_selection.rs (target/release/deps/ppr_cost_model_selection-10ef8551f292205c)
+  Executable tests/ppr_reference_validation.rs (target/release/deps/ppr_reference_validation-14a1d423717651bd)
+  Executable tests/ppr_snapshot_isolation.rs (target/release/deps/ppr_snapshot_isolation-ed1b741421caf2c7)
+  Executable tests/ppr_strategy_equivalence.rs (target/release/deps/ppr_strategy_equivalence-9f6e91720dbd5647)
+  Executable tests/proptest_csr_invariants.rs (target/release/deps/proptest_csr_invariants-324d6b4723cd9cdc)
+  Executable tests/proptest_tl_hfd_diffusion.rs (target/release/deps/proptest_tl_hfd_diffusion-995fe121be0231b5)
+  Executable tests/proptest_tl_hfd_lovasz.rs (target/release/deps/proptest_tl_hfd_lovasz-5cbe5628458c41a7)
+  Executable tests/provider_tests.rs (target/release/deps/provider_tests-1ac0061d2d14ee81)
+  Executable tests/source_doc_ids_populated.rs (target/release/deps/source_doc_ids_populated-90f0bc3b0b9a8aaa)
+  Executable tests/star_expansion_equals_clique.rs (target/release/deps/star_expansion_equals_clique-6c05373ccdea9b33)
+  Executable tests/stress_dag.rs (target/release/deps/stress_dag-7c1fbc13dc9dec4c)
+  Executable tests/supersession_characterization_tests.rs (target/release/deps/supersession_characterization_tests-95093c852422f79b)
+  Executable tests/tl_hfd_default_flip_gate.rs (target/release/deps/tl_hfd_default_flip_gate-2d747c68b7d10b9a)
+  Executable tests/tlhfd_shadow_mode_parity.rs (target/release/deps/tlhfd_shadow_mode_parity-8c6357ec35e8c299)
+
+##### par#1: cargo test --release -p contextra-graph --locked --no-fail-fast --lib --test algorithm_test_doubles --test apprh_determinism_permutation --test apprh_gate_monitor --test apprh_selector_shadow_to_production --test apprh_tests --test budgeted_k_path_hub_entity --test community_hyperedges_included_flag --test csr_benchmark --test csr_complexity_bench --test dangling_nodes_audit_test --test diffusion_shadow_gate_thresholds --test docid_128_path_rag --test entity_extraction_benchmark --test entity_extraction_edge_cases --test entity_extraction_tests --test golden_ports_type_compatibility --test graph_collection_mutation_trait_test --test graph_persist_robustness --test hub_node_benchmark --test hyperedge_cascade_crash_recovery --test hyperedge_cascade_fanout --test hyperedge_cascade_queue_persistence --test hyperedge_compact_race --test hyperedge_memory_budget --test hyperedge_payload_sharing --test hyperedge_persistence_survives_restart --test hyperedge_suggest --test hyperedge_suggest_llm_test --test hyperedge_suggest_tests --test integration_graph --test ip08_resource_tracker_test --test leanrag_cascade_through_superedge --test leanrag_graph_sink_batch_commit --test leiden_reference_validation --test path_rag_at_snapshot --test persistence_test --test ppr_alloc_test --test ppr_candidate_stream --test ppr_cost_model_selection --test ppr_reference_validation --test ppr_snapshot_isolation --test ppr_strategy_equivalence --test proptest_csr_invariants --test proptest_tl_hfd_diffusion --test proptest_tl_hfd_lovasz --test provider_tests --test source_doc_ids_populated --test star_expansion_equals_clique --test stress_dag --test supersession_characterization_tests --test tl_hfd_default_flip_gate --test tlhfd_shadow_mode_parity --
+    Finished `release` profile [optimized] target(s) in 0.22s
+     Running unittests src/lib.rs (target/release/deps/contextra_graph-f8c72a69658a8240)
+
+running 218 tests
+test arc_slice::tests::test_arc_slice_basic ... ok
+test cascade::tests::test_cascade_invalidate_hyperedges_mixed_docs ... ok
+test cascade::tests::test_cascade_invalidate_hyperedges_atomic_role_bindings ... ok
+test cascade::tests::test_cascade_invalidate_hyperedges_idempotency ... ok
+test cascade::tests::test_cascade_invalidation_max_wal_seq ... ok
+test cascade::tests::test_cascade_invalidate_hyperedges_nonexistent_doc ... ok
+test cascade::tests::test_cascade_invalidate_hyperedges_normal ... ok
+test cascade::tests::test_cascade_invalidation_nonexistent_doc_returns_zero_count ... ok
+test cascade::tests::test_cascade_invalidation_tombstones_edges_of_superseded_doc ... ok
+test cascade::tests::test_cascade_invalidation_is_idempotent ... ok
+test cascade::tests::test_cascade_invalidation_multiple_edges_same_doc ... ok
+test cascade::tests::test_pathrag_sufficiency_excludes_cascaded_tombstones ... ok
+test cascade::tests::test_verify_deletion_completeness_cycle_termination ... ok
+test cascade::tests::test_sweep_orphans_sweeps_degenerated_hyperedges ... ok
+test cascade::tests::test_verify_deletion_completeness_multilevel_chain ... ok
+test community::tests::test_community_detection_disconnected_clusters ... ok
+test community::tests::test_community_detection_determinism ... ok
+test community::tests::test_community_detection_with_star_expansion_hyperedges ... ok
+test community::tests::test_detect_communities_CASE_empty_graph ... ok
+test community::tests::test_detect_communities_CASE_single_node ... ok
+test community::tests::test_hyperedges_included_flag_default_is_false ... ok
+test community::tests::test_hyperedges_included_serde_backwards_compatibility ... ok
+test community::tests::test_hyperedges_included_flag_passthrough_from_config_to_assignment ... ok
+test community::tests::test_community_detection_non_convergence_logs_warning_and_returns_best_effort ... ok
+test community::tests::test_leiden_vs_lpa_well_connected_communities_comparison ... ok
+test community::tests::test_serialization_roundtrip_CASE_community_config_and_assignment ... ok
+test community::tests::test_star_expansion_iterator_iteration ... ok
+test consistency_enforcement::tests::test_active_patterns_and_suggest_tombstones ... ok
+test community::tests::test_star_expansion_iterator_and_community_detection ... ok
+test consistency_enforcement::tests::test_check_before_insert ... ok
+test consistency_enforcement::tests::test_consistency_enforcer_bincode_serde_roundtrip ... ok
+test consistency_enforcement::tests::test_conflict_pattern_and_edge_assertion_serde_roundtrip ... ok
+test consistency_enforcement::tests::test_edge_assertion_empty_object_repr ... ok
+test consistency_enforcement::tests::test_exact_predicate_conflict_detector ... ok
+test consistency_enforcement::tests::test_detect_contradiction_delegate ... ok
+test consistency_enforcement::tests::test_first_contradiction ... ok
+test consistency_enforcement::tests::test_get_pattern_nonexistent ... ok
+test consistency_enforcement::tests::test_independent_pattern_hash_counting_no_cross_contamination ... ok
+test consistency_enforcement::tests::test_three_repeated_contradictions_suppresses_pattern ... ok
+test consistency_enforcement::tests::test_zero_threshold_suppresses_immediately ... ok
+test csr::tests::basic_tests::test_compact_entities_without_edges_syncs_offsets ... ok
+test csr::tests::basic_tests::test_compaction_excludes_uncommitted_edges ... ok
+test csr::tests::basic_tests::test_csr_delta_buffer_uncompacted_traversal ... ok
+test csr::tests::basic_tests::test_add_edge_rollback_no_index_growth ... ok
+test csr::tests::basic_tests::test_csr_graph_bfs_score_decay ... ok
+test csr::tests::basic_tests::test_csr_graph_compact_layout ... ok
+test csr::tests::basic_tests::test_csr_graph_cycle_handling ... ok
+test csr::tests::basic_tests::test_csr_graph_max_hop_enforcement ... ok
+test csr::tests::basic_tests::test_get_communities_batch_api ... ok
+test csr::tests::basic_tests::test_csr_graph_stats_accuracy ... ok
+test csr::tests::basic_tests::test_graph_transaction_isolation ... ok
+test csr::tests::basic_tests::test_graph_rollback_isolation ... ok
+test csr::tests::basic_tests::test_invalid_edge_weights_rejected ... ok
+test csr::tests::basic_tests::test_graph_operation_sequence_txid_determinism ... ok
+test csr::tests::basic_tests::test_neighbors_api ... ok
+test csr::tests::basic_tests::test_sentinel_representation_no_value_cases ... ok
+test csr::tests::basic_tests::test_sentinel_txid_zero_debug_assert_panics - should panic ... FAILED
+test csr::tests::basic_tests::test_suspicious_txid_does_not_silently_overwrite ... ok
+test csr::tests::basic_tests::test_wallclock_txid_debug_assert_panics - should panic ... FAILED
+test csr::tests::bitemporal_tests::test_entity_multiple_hyperedges ... ok
+test csr::tests::bitemporal_tests::test_hyperedge_doc_and_entity_rcu_atomicity ... ok
+test csr::tests::bitemporal_tests::test_hyperedge_insertion_and_lookup ... ok
+test csr::tests::bitemporal_tests::test_hyperedge_memory_estimation ... ok
+test csr::tests::bitemporal_tests::test_hyperedge_multiple_participants ... ok
+test csr::tests::bitemporal_tests::test_hyperedge_nonexistent_entity ... ok
+test csr::tests::bitemporal_tests::test_ppr_read_contract_stub ... ok
+test csr::tests::bitemporal_tests::test_source_doc_id_provenance_and_compact_isolation ... ok
+test csr::tests::graph_index_tests::test_bitemporal_independent_axis_evaluation ... ok
+test csr::tests::graph_index_tests::test_bitemporal_regression_pure_tx_time_unchanged ... ok
+test csr::tests::graph_index_tests::test_consistency_enforcer_contradiction_suppression ... ok
+test csr::tests::graph_index_tests::test_csr_is_entity_deleted_returns_false_for_live_entity ... ok
+test csr::tests::graph_index_tests::test_default_csr_graph_no_consistency_check ... ok
+test csr::tests::bitemporal_tests::test_hyperedge_rcu_concurrent_compaction_consistency ... ok
+test csr::tests::graph_index_tests::test_insert_entity_direct_and_edge_direct_CASE_and_boundaries ... ok
+test csr::tests::basic_tests::test_neighbors_hub_node_dedup ... ok
+test csr::tests::graph_index_tests::test_load_from_storage_CASE_legacy_f32_weight_and_invalid_key ... ok
+test csr::tests::graph_index_tests::test_pagerank_CASE_empty_graph_and_isolated_node ... ok
+test csr::tests::graph_index_tests::test_persist_entity_edge_delete_persistence_CASE_direct_calls ... ok
+test csr::tests::graph_index_tests::test_serialization_roundtrip_CASE_persisted_edge_payload ... ok
+test csr::tests::graph_index_tests::test_set_storage_and_with_config_and_storage_CASE_initialization ... ok
+test csr::tests::graph_index_tests::test_traverse_CASE_exceeds_max_hops_returns_invalid_input ... ok
+test csr::tests::graph_index_tests::test_traverse_at_time_CASE_saturating_max_hops ... ok
+test csr::tests::graph_index_tests::test_traverse_max_hops_exceeded_emits_warning ... ok
+test csr::tests::mutation_sequence_tests::test_csr_mutation_sequence_equivalence ... ok
+test csr::tests::persistence_tests::test_add_bidirectional ... ok
+test csr::tests::persistence_tests::test_compact_async_CASE_dirty_and_clean_states ... ok
+test csr::tests::persistence_tests::test_concurrent_add_edge ... ok
+test csr::tests::persistence_tests::test_csr_graph_traverse_at_filtering ... ok
+test csr::tests::persistence_tests::test_graph_edges_survive_storage_roundtrip ... ok
+test csr::tests::persistence_tests::test_last_tx_id_tracking ... ok
+test csr::tests::persistence_tests::test_multi_traverse_keeps_highest_score_per_entity ... ok
+test csr::tests::persistence_tests::test_node_budgeted_cyclic_traversal_termination ... ok
+test csr::tests::persistence_tests::test_pagerank_linear_chain ... ok
+test cascade::tests::test_cascade_invalidate_hyperedges_high_fanout ... ok
+test community::tests::test_prop_community_detection_every_node_assigned ... ok
+test csr::tests::persistence_tests::test_prop_edge_visible_monotone ... ok
+test csr::tests::persistence_tests::test_prop_csr_graph_traverse_at_consistency ... ok
+test csr::tests::persistence_tests::test_remove_edge_uncompacted_and_compacted ... ok
+test csr::tests::persistence_tests::test_staged_edges_invisible_to_concurrent_readers ... ok
+test csr::tests::persistence_tests::test_traverse_at_time_exact_boundary_off_by_one ... ok
+test csr::tests::persistence_tests::test_traverse_at_time_unbounded_validity ... ok
+test csr::tests::persistence_tests::test_traverse_handles_cycles_without_infinite_loop ... ok
+test hyperedge::tests::test_concurrent_consolidation_nodes_guard_deadlock_freedom ... ok
+test hyperedge::tests::test_consolidation_nodes_guard_try_acquire ... ok
+test hyperedge::tests::test_hyperedge_bincode_serialization_roundtrip ... ok
+test hyperedge::tests::test_hyperedge_id_methods_and_traits ... ok
+test hyperedge::tests::test_hyperedge_legacy_deserialization_fallback ... ok
+test hyperedge::tests::test_hyperedge_prefix_constants ... ok
+test hyperedge::tests::test_role_id_methods_and_traits ... ok
+test hyperedge::tests::test_role_interner_basic_operations ... ok
+test hyperedge::tests::test_role_interner_concurrent_access ... ok
+test hyperedge::tests::test_sort_dedup_entities_canonical_order ... ok
+test hyperedge::tests::test_validation_insufficient_participants ... ok
+test hyperedge::tests::test_validation_invalid_weights ... ok
+test hyperedge::tests::test_validation_valid_participants ... ok
+test hyperedge::tests::test_with_child_edge_ids_sorting_dedup_and_self_removal ... ok
+test path_rag::tests::test_default_sufficiency_threshold_meets_minimum_bound ... ok
+test path_rag::tests::test_find_all_paths_multi_hop ... ok
+test path_rag::tests::test_find_path_direct_edge ... ok
+test path_rag::tests::test_find_path_multi_hop ... ok
+test path_rag::tests::test_find_path_same_node ... ok
+test path_rag::tests::test_find_path_unreachable_returns_none ... ok
+test csr::tests::persistence_tests::test_prop_add_edge_rollback_no_index_growth ... ok
+test path_rag::tests::test_find_path_zero_max_hops ... ok
+test path_rag::tests::test_forward_push_ppr_binary_graph ... ok
+test path_rag::tests::test_forward_push_ppr_empty_seeds ... ok
+test path_rag::tests::test_forward_push_ppr_hyperedge_expansion_and_decay ... ok
+test path_rag::tests::test_forward_push_ppr_self_participant_filtered ... ok
+test path_rag::tests::test_fusion_and_signalkind_non_modification_contract ... ok
+test path_rag::tests::test_hyperedge_expansion_disabled_by_default ... ok
+test path_rag::tests::test_hyperedge_expansion_enabled_finds_path_via_hyperedge_only ... ok
+test path_rag::tests::test_hyperedge_weight_discount_applied_correctly ... ok
+test path_rag::tests::test_path_rag_engine_with_real_csr_graph_hyperedges ... ok
+test path_rag::tests::test_ppr_params_defaults ... ok
+test path_rag::tests::test_rrf_signal_filters_by_sufficiency ... ok
+test path_rag::tests::test_self_referencing_hyperedge_no_infinite_loop ... ok
+test path_rag::tests::test_sufficiency_gate_filters_low_confidence ... ok
+test path_rag::tests::test_sufficiency_gate_filters_low_confidence_virtual_neighbors ... ok
+test path_rag::tests::test_to_rrf_signal_empty_paths ... ok
+test ppr::cost::tests::test_cost_estimation_sparse_vs_dense ... ok
+test ppr::cost::tests::test_estimate_ppr_cost_tie_break_prefers_forward_push ... ok
+test ppr::cost::tests::test_fallback_when_stats_none ... ok
+test ppr::cost::tests::test_ppr_cost_calibrator ... ok
+test ppr::shadow_hook::tests::test_log_tl_hfd_vs_baseline_discrepancy_mae_calculation ... ok
+test ppr::tests::algo_tests::test_auto_ppr_cost_model_dense_graph_selects_power_iteration ... ok
+test csr::tests::persistence_tests::test_prop_traverse_at_time_never_panics ... ok
+test ppr::tests::algo_tests::test_auto_ppr_cost_model_few_seeds_small_graph_selects_forward_push ... ok
+test ppr::tests::algo_tests::test_ppr_analytical_5_node_ring ... ok
+test ppr::tests::algo_tests::test_ppr_bit_identical_determinism ... ok
+test ppr::tests::algo_tests::test_ppr_context_reuse_when_graph_grows ... ok
+test ppr::tests::algo_tests::test_ppr_dangling_node_mass_conservation ... ok
+test ppr::tests::algo_tests::test_ppr_duplicate_multi_edges_deterministic ... ok
+test ppr::tests::algo_tests::test_ppr_exact_score_tie_breaking_by_entity_id ... ok
+test ppr::tests::algo_tests::test_ppr_handles_sink_node_correctly ... ok
+test ppr::tests::algo_tests::test_ppr_hyperedge_expansion_dense_and_forward_push ... ok
+test ppr::tests::algo_tests::test_ppr_isolated_nodes_handling ... ok
+test ppr::tests::algo_tests::test_ppr_per_iteration_mass_conservation_dangling_and_isolated ... ok
+test ppr::tests::algo_tests::test_ppr_self_loop_handling ... ok
+test ppr::tests::algo_tests::test_ppr_shadow_mode_tl_hfd_parity ... ok
+test ppr::tests::algo_tests::test_ppr_single_node_no_edges ... ok
+test ppr::tests::algo_tests::test_ppr_tl_hfd_dispatch_valid ... ok
+test ppr::tests::algo_tests::test_ppr_tl_hfd_invalid_params_fallback ... ok
+test csr::tests::graph_index_tests::test_prop_csr_offset_array_structural_consistency ... ok
+test ppr::tests::context_tests::test_compact_async_numerical_equivalence ... ok
+test ppr::tests::context_tests::test_deleted_view_methods ... ok
+test ppr::tests::context_tests::test_deleted_view_tombstone_filtering_all_entry_points ... ok
+test ppr::tests::algo_tests::test_auto_ppr_cost_model_crossover_boundary ... ok
+test ppr::tests::context_tests::test_forward_push_100_runs_bit_identical_determinism ... ok
+test ppr::tests::context_tests::test_forward_push_vs_dense_numerical_equivalence_and_shadow_mode ... ok
+test ppr::tests::context_tests::test_out_weight_sums_incremental_equivalence ... ok
+test ppr::tests::context_tests::test_ppr_ignores_deleted_entities ... ok
+test ppr::tests::context_tests::test_ppr_non_convergence_logs_warning_and_returns_best_effort ... ok
+test ppr::tests::context_tests::test_ppr_pathological_max_iterations_ceiling ... ok
+test ppr::tests::context_tests::test_ppr_phantom_node_no_rank_mass ... ok
+test ppr::tests::context_tests::test_ppr_tl_hfd_and_shadow_mode_context_dispatch ... ok
+test ppr::tests::context_tests::test_ppr_warn_on_non_convergence_suppressible ... ok
+test ppr::tests::golden_tests::test_golden_ppr_chain_star_clusters_sinks ... ok
+test ppr::tests::golden_tests::test_ppr_edge_cases_handling ... ok
+test provenance::tests::test_doc_edge_index_duplicate_records ... ok
+test provenance::tests::test_doc_edge_index_nonexistent_doc ... ok
+test provenance::tests::test_doc_edge_index_record_and_retrieve ... ok
+test provenance::tests::test_edge_provenance_serde_roundtrip ... ok
+test provenance::tests::test_record_provenance ... ok
+test provenance::tests::test_record_provenance_empty_docs ... ok
+test purger::tests::test_graph_purger_empty_target ... ok
+test purger::tests::test_graph_purger_existing_edges ... ok
+test ppr::tests::algo_tests::test_prop_ppr_rank_mass_conservation ... ok
+test session_dag::tests::test_append_step_concurrent_atomicity ... ok
+test session_dag::tests::test_append_step_sequential ... ok
+test session_dag::tests::test_children_of_CASE_leaf_node_returns_empty ... ok
+test session_dag::tests::test_dag_root_creation ... ok
+test session_dag::tests::test_get_node_CASE_existent_and_nonexistent ... ok
+test session_dag::tests::test_invalid_parent_branching_fails ... ok
+test session_dag::tests::test_linear_append ... ok
+test session_dag::tests::test_load_CASE_corrupt_data_returns_serialization_error ... ok
+test session_dag::tests::test_load_CASE_non_existent_namespace_returns_not_found ... ok
+test session_dag::tests::test_new_CASE_empty_and_unicode_strings ... ok
+test session_dag::tests::test_append_step_CASE_oversized_prompt_returns_invalid_input ... ok
+test session_dag::tests::test_path_to_head_detects_cycle ... ok
+test session_dag::tests::test_serialization_roundtrip_CASE_agent_state_node_and_dag_edge ... ok
+test session_dag::tests::test_session_dag_branch_from_arbitrary_node ... ok
+test session_dag::tests::test_session_dag_survives_restart ... ok
+test session_dag::tests::test_set_active_head ... ok
+test session_dag::tests::test_set_active_head_invalid_node_returns_error ... ok
+test tl_hfd::lovasz::tests::test_lovasz_extension_basic ... ok
+test tl_hfd::lovasz::tests::test_lovasz_extension_equal_x ... ok
+test tl_hfd::lovasz::tests::test_lovasz_tie_breaker ... ok
+test tl_hfd::lovasz::tests::test_truncation ... ok
+test tl_hfd::params::tests::test_default_params_valid ... ok
+test tl_hfd::params::tests::test_invalid_params ... ok
+test tl_hfd::tests::test_thresholded_local_hfd_diagnostic_path ... ok
+test csr::tests::bitemporal_tests::test_rcu_snapshot_isolation_no_torn_reads ... ok
+test session_dag::tests::test_path_to_head_depth_limit ... ok
+test community::tests::test_prop_community_detection_never_panics ... ok
+test ppr::tests::algo_tests::test_auto_ppr_cost_model_few_seeds_large_graph_selects_forward_push ... ok
+test csr::tests::bitemporal_tests::test_rcu_concurrent_readers_never_block_during_compaction ... ok
+test ppr::tests::context_tests::test_forward_push_performance_benchmark_vs_dense ... FAILED
+test csr::tests::graph_index_tests::test_hub_node_1m_neighbors_bfs_capped ... ok
+
+failures:
+
+---- csr::tests::basic_tests::test_sentinel_txid_zero_debug_assert_panics stdout ----
+note: test did not panic as expected at crates/contextra-graph/src/csr/tests/basic_tests.rs:605:10
+---- csr::tests::basic_tests::test_wallclock_txid_debug_assert_panics stdout ----
+note: test did not panic as expected at crates/contextra-graph/src/csr/tests/basic_tests.rs:586:10
+---- ppr::tests::context_tests::test_forward_push_performance_benchmark_vs_dense stdout ----
+PPR Benchmark (5 seeds on 50,000 nodes): Forward-Push = 2.26ms, Dense = 5.13ms, Speedup = 2.27x
+
+thread 'ppr::tests::context_tests::test_forward_push_performance_benchmark_vs_dense' panicked at crates/contextra-graph/src/ppr/tests/context_tests.rs:780:5:
+Forward-push must achieve significant speedup over dense power iteration (expected >= 50x, got 2.27x)
+stack backtrace:
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    csr::tests::basic_tests::test_sentinel_txid_zero_debug_assert_panics
+    csr::tests::basic_tests::test_wallclock_txid_debug_assert_panics
+    ppr::tests::context_tests::test_forward_push_performance_benchmark_vs_dense
+
+test result: FAILED. 215 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 25.07s
+
+error: test failed, to rerun pass `-p contextra-graph --lib`
+     Running tests/algorithm_test_doubles.rs (target/release/deps/algorithm_test_doubles-5ff12355c7d11ba4)
+
+running 1 test
+test test_path_rag_engine_with_mock_double ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/apprh_determinism_permutation.rs (target/release/deps/apprh_determinism_permutation-8b078d01cfef231a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/apprh_gate_monitor.rs (target/release/deps/apprh_gate_monitor-89d00505c33d81b7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/apprh_selector_shadow_to_production.rs (target/release/deps/apprh_selector_shadow_to_production-d88918a5717b87f9)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/apprh_tests.rs (target/release/deps/apprh_tests-ce4f704a4db0a1cb)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/budgeted_k_path_hub_entity.rs (target/release/deps/budgeted_k_path_hub_entity-6f91388f5b1afd14)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/community_hyperedges_included_flag.rs (target/release/deps/community_hyperedges_included_flag-f039b02c2ab99d18)
+
+running 1 test
+test test_community_hyperedges_included_flag_effect ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/csr_benchmark.rs (target/release/deps/csr_benchmark-7af011ca778a2361)
+
+running 2 tests
+test test_add_edge_median_latency_10k_nodes_100k_edges has been running for over 60 seconds
+test test_csr_delta_buffer_incremental_benchmark has been running for over 60 seconds
+test test_csr_delta_buffer_incremental_benchmark ... ok
+test test_add_edge_median_latency_10k_nodes_100k_edges ... FAILED
+
+failures:
+
+---- test_add_edge_median_latency_10k_nodes_100k_edges stdout ----
+add_edge median latency (p50): 5.1656 ms (5165601 ns)
+
+thread 'test_add_edge_median_latency_10k_nodes_100k_edges' panicked at crates/contextra-graph/tests/csr_benchmark.rs:179:5:
+Median add_edge latency must be < 1.0 ms, got 5.1656 ms
+stack backtrace:
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    test_add_edge_median_latency_10k_nodes_100k_edges
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 513.58s
+
+error: test failed, to rerun pass `-p contextra-graph --test csr_benchmark`
+     Running tests/csr_complexity_bench.rs (target/release/deps/csr_complexity_bench-94ca64cacf3d27ea)
+
+running 2 tests
+test bench_amortized_1m_edge_inserts has been running for over 60 seconds
+test bench_single_compaction_scaling has been running for over 60 seconds
+
+##### t1#2: cargo test --release -p contextra-graph --locked --no-fail-fast --lib --test algorithm_test_doubles --test apprh_determinism_permutation --test apprh_gate_monitor --test apprh_selector_shadow_to_production --test apprh_tests --test budgeted_k_path_hub_entity --test community_hyperedges_included_flag --test csr_benchmark --test csr_complexity_bench --test dangling_nodes_audit_test --test diffusion_shadow_gate_thresholds --test docid_128_path_rag --test entity_extraction_benchmark --test entity_extraction_edge_cases --test entity_extraction_tests --test golden_ports_type_compatibility --test graph_collection_mutation_trait_test --test graph_persist_robustness --test hub_node_benchmark --test hyperedge_cascade_crash_recovery --test hyperedge_cascade_fanout --test hyperedge_cascade_queue_persistence --test hyperedge_compact_race --test hyperedge_memory_budget --test hyperedge_payload_sharing --test hyperedge_persistence_survives_restart --test hyperedge_suggest --test hyperedge_suggest_llm_test --test hyperedge_suggest_tests --test integration_graph --test ip08_resource_tracker_test --test leanrag_cascade_through_superedge --test leanrag_graph_sink_batch_commit --test leiden_reference_validation --test path_rag_at_snapshot --test persistence_test --test ppr_alloc_test --test ppr_candidate_stream --test ppr_cost_model_selection --test ppr_reference_validation --test ppr_snapshot_isolation --test ppr_strategy_equivalence --test proptest_csr_invariants --test proptest_tl_hfd_diffusion --test proptest_tl_hfd_lovasz --test provider_tests --test source_doc_ids_populated --test star_expansion_equals_clique --test stress_dag --test supersession_characterization_tests --test tl_hfd_default_flip_gate --test tlhfd_shadow_mode_parity -- --test-threads=1
+    Finished `release` profile [optimized] target(s) in 0.29s
+     Running unittests src/lib.rs (target/release/deps/contextra_graph-f8c72a69658a8240)
+
+running 218 tests
+test arc_slice::tests::test_arc_slice_basic ... ok
+test cascade::tests::test_cascade_invalidate_hyperedges_atomic_role_bindings ... ok
+test cascade::tests::test_cascade_invalidate_hyperedges_high_fanout ... ok
+test cascade::tests::test_cascade_invalidate_hyperedges_idempotency ... ok
+test cascade::tests::test_cascade_invalidate_hyperedges_mixed_docs ... ok
+test cascade::tests::test_cascade_invalidate_hyperedges_nonexistent_doc ... ok
+test cascade::tests::test_cascade_invalidate_hyperedges_normal ... ok
+test cascade::tests::test_cascade_invalidation_is_idempotent ... ok
+test cascade::tests::test_cascade_invalidation_max_wal_seq ... ok
+test cascade::tests::test_cascade_invalidation_multiple_edges_same_doc ... ok
+test cascade::tests::test_cascade_invalidation_nonexistent_doc_returns_zero_count ... ok
+test cascade::tests::test_cascade_invalidation_tombstones_edges_of_superseded_doc ... ok
+test cascade::tests::test_pathrag_sufficiency_excludes_cascaded_tombstones ... ok
+test cascade::tests::test_sweep_orphans_sweeps_degenerated_hyperedges ... ok
+test cascade::tests::test_verify_deletion_completeness_cycle_termination ... ok
+test cascade::tests::test_verify_deletion_completeness_multilevel_chain ... ok
+test community::tests::test_community_detection_determinism ... ok
+test community::tests::test_community_detection_disconnected_clusters ... ok
+test community::tests::test_community_detection_non_convergence_logs_warning_and_returns_best_effort ... ok
+test community::tests::test_community_detection_with_star_expansion_hyperedges ... ok
+test community::tests::test_detect_communities_CASE_empty_graph ... ok
+test community::tests::test_detect_communities_CASE_single_node ... ok
+test community::tests::test_hyperedges_included_flag_default_is_false ... ok
+test community::tests::test_hyperedges_included_flag_passthrough_from_config_to_assignment ... ok
+test community::tests::test_hyperedges_included_serde_backwards_compatibility ... ok
+test community::tests::test_leiden_vs_lpa_well_connected_communities_comparison ... ok
+test community::tests::test_prop_community_detection_every_node_assigned ... ok
+test community::tests::test_prop_community_detection_never_panics ... ok
+test community::tests::test_serialization_roundtrip_CASE_community_config_and_assignment ... ok
+test community::tests::test_star_expansion_iterator_and_community_detection ... ok
+test community::tests::test_star_expansion_iterator_iteration ... ok
+test consistency_enforcement::tests::test_active_patterns_and_suggest_tombstones ... ok
+test consistency_enforcement::tests::test_check_before_insert ... ok
+test consistency_enforcement::tests::test_conflict_pattern_and_edge_assertion_serde_roundtrip ... ok
+test consistency_enforcement::tests::test_consistency_enforcer_bincode_serde_roundtrip ... ok
+test consistency_enforcement::tests::test_detect_contradiction_delegate ... ok
+test consistency_enforcement::tests::test_edge_assertion_empty_object_repr ... ok
+test consistency_enforcement::tests::test_exact_predicate_conflict_detector ... ok
+test consistency_enforcement::tests::test_first_contradiction ... ok
+test consistency_enforcement::tests::test_get_pattern_nonexistent ... ok
+test consistency_enforcement::tests::test_independent_pattern_hash_counting_no_cross_contamination ... ok
+test consistency_enforcement::tests::test_three_repeated_contradictions_suppresses_pattern ... ok
+test consistency_enforcement::tests::test_zero_threshold_suppresses_immediately ... ok
+test csr::tests::basic_tests::test_add_edge_rollback_no_index_growth ... ok
+test csr::tests::basic_tests::test_compact_entities_without_edges_syncs_offsets ... ok
+test csr::tests::basic_tests::test_compaction_excludes_uncommitted_edges ... ok
+test csr::tests::basic_tests::test_csr_delta_buffer_uncompacted_traversal ... ok
+test csr::tests::basic_tests::test_csr_graph_bfs_score_decay ... ok
+test csr::tests::basic_tests::test_csr_graph_compact_layout ... ok
+test csr::tests::basic_tests::test_csr_graph_cycle_handling ... ok
+test csr::tests::basic_tests::test_csr_graph_max_hop_enforcement ... ok
+test csr::tests::basic_tests::test_csr_graph_stats_accuracy ... ok
+test csr::tests::basic_tests::test_get_communities_batch_api ... ok
+test csr::tests::basic_tests::test_graph_operation_sequence_txid_determinism ... ok
+test csr::tests::basic_tests::test_graph_rollback_isolation ... ok
+test csr::tests::basic_tests::test_graph_transaction_isolation ... ok
+test csr::tests::basic_tests::test_invalid_edge_weights_rejected ... ok
+test csr::tests::basic_tests::test_neighbors_api ... ok
+test csr::tests::basic_tests::test_neighbors_hub_node_dedup ... ok
+test csr::tests::basic_tests::test_sentinel_representation_no_value_cases ... ok
+test csr::tests::basic_tests::test_sentinel_txid_zero_debug_assert_panics - should panic ... FAILED
+test csr::tests::basic_tests::test_suspicious_txid_does_not_silently_overwrite ... ok
+test csr::tests::basic_tests::test_wallclock_txid_debug_assert_panics - should panic ... FAILED
+test csr::tests::bitemporal_tests::test_entity_multiple_hyperedges ... ok
+test csr::tests::bitemporal_tests::test_hyperedge_doc_and_entity_rcu_atomicity ... ok
+test csr::tests::bitemporal_tests::test_hyperedge_insertion_and_lookup ... ok
+test csr::tests::bitemporal_tests::test_hyperedge_memory_estimation ... ok
+test csr::tests::bitemporal_tests::test_hyperedge_multiple_participants ... ok
+test csr::tests::bitemporal_tests::test_hyperedge_nonexistent_entity ... ok
+test csr::tests::bitemporal_tests::test_hyperedge_rcu_concurrent_compaction_consistency ... ok
+test csr::tests::bitemporal_tests::test_ppr_read_contract_stub ... ok
+test csr::tests::bitemporal_tests::test_rcu_concurrent_readers_never_block_during_compaction ... ok
+test csr::tests::bitemporal_tests::test_rcu_snapshot_isolation_no_torn_reads ... ok
+test csr::tests::bitemporal_tests::test_source_doc_id_provenance_and_compact_isolation ... ok
+test csr::tests::graph_index_tests::test_bitemporal_independent_axis_evaluation ... ok
+test csr::tests::graph_index_tests::test_bitemporal_regression_pure_tx_time_unchanged ... ok
+test csr::tests::graph_index_tests::test_consistency_enforcer_contradiction_suppression ... ok
+test csr::tests::graph_index_tests::test_csr_is_entity_deleted_returns_false_for_live_entity ... ok
+test csr::tests::graph_index_tests::test_default_csr_graph_no_consistency_check ... ok
+test csr::tests::graph_index_tests::test_hub_node_1m_neighbors_bfs_capped ... ok
+test csr::tests::graph_index_tests::test_insert_entity_direct_and_edge_direct_CASE_and_boundaries ... ok
+test csr::tests::graph_index_tests::test_load_from_storage_CASE_legacy_f32_weight_and_invalid_key ... ok
+test csr::tests::graph_index_tests::test_pagerank_CASE_empty_graph_and_isolated_node ... ok
+test csr::tests::graph_index_tests::test_persist_entity_edge_delete_persistence_CASE_direct_calls ... ok
+test csr::tests::graph_index_tests::test_prop_csr_offset_array_structural_consistency ... ok
+test csr::tests::graph_index_tests::test_serialization_roundtrip_CASE_persisted_edge_payload ... ok
+test csr::tests::graph_index_tests::test_set_storage_and_with_config_and_storage_CASE_initialization ... ok
+test csr::tests::graph_index_tests::test_traverse_CASE_exceeds_max_hops_returns_invalid_input ... ok
+test csr::tests::graph_index_tests::test_traverse_at_time_CASE_saturating_max_hops ... ok
+test csr::tests::graph_index_tests::test_traverse_max_hops_exceeded_emits_warning ... ok
+test csr::tests::mutation_sequence_tests::test_csr_mutation_sequence_equivalence ... ok
+test csr::tests::persistence_tests::test_add_bidirectional ... ok
+test csr::tests::persistence_tests::test_compact_async_CASE_dirty_and_clean_states ... ok
+test csr::tests::persistence_tests::test_concurrent_add_edge ... ok
+test csr::tests::persistence_tests::test_csr_graph_traverse_at_filtering ... ok
+test csr::tests::persistence_tests::test_graph_edges_survive_storage_roundtrip ... ok
+test csr::tests::persistence_tests::test_last_tx_id_tracking ... ok
+test csr::tests::persistence_tests::test_multi_traverse_keeps_highest_score_per_entity ... ok
+test csr::tests::persistence_tests::test_node_budgeted_cyclic_traversal_termination ... ok
+test csr::tests::persistence_tests::test_pagerank_linear_chain ... ok
+test csr::tests::persistence_tests::test_prop_add_edge_rollback_no_index_growth ... ok
+test csr::tests::persistence_tests::test_prop_csr_graph_traverse_at_consistency ... ok
+test csr::tests::persistence_tests::test_prop_edge_visible_monotone ... ok
+test csr::tests::persistence_tests::test_prop_traverse_at_time_never_panics ... ok
+test csr::tests::persistence_tests::test_remove_edge_uncompacted_and_compacted ... ok
+test csr::tests::persistence_tests::test_staged_edges_invisible_to_concurrent_readers ... ok
+test csr::tests::persistence_tests::test_traverse_at_time_exact_boundary_off_by_one ... ok
+test csr::tests::persistence_tests::test_traverse_at_time_unbounded_validity ... ok
+test csr::tests::persistence_tests::test_traverse_handles_cycles_without_infinite_loop ... ok
+test hyperedge::tests::test_concurrent_consolidation_nodes_guard_deadlock_freedom ... ok
+test hyperedge::tests::test_consolidation_nodes_guard_try_acquire ... ok
+test hyperedge::tests::test_hyperedge_bincode_serialization_roundtrip ... ok
+test hyperedge::tests::test_hyperedge_id_methods_and_traits ... ok
+test hyperedge::tests::test_hyperedge_legacy_deserialization_fallback ... ok
+test hyperedge::tests::test_hyperedge_prefix_constants ... ok
+test hyperedge::tests::test_role_id_methods_and_traits ... ok
+test hyperedge::tests::test_role_interner_basic_operations ... ok
+test hyperedge::tests::test_role_interner_concurrent_access ... ok
+test hyperedge::tests::test_sort_dedup_entities_canonical_order ... ok
+test hyperedge::tests::test_validation_insufficient_participants ... ok
+test hyperedge::tests::test_validation_invalid_weights ... ok
+test hyperedge::tests::test_validation_valid_participants ... ok
+test hyperedge::tests::test_with_child_edge_ids_sorting_dedup_and_self_removal ... ok
+test path_rag::tests::test_default_sufficiency_threshold_meets_minimum_bound ... ok
+test path_rag::tests::test_find_all_paths_multi_hop ... ok
+test path_rag::tests::test_find_path_direct_edge ... ok
+test path_rag::tests::test_find_path_multi_hop ... ok
+test path_rag::tests::test_find_path_same_node ... ok
+test path_rag::tests::test_find_path_unreachable_returns_none ... ok
+test path_rag::tests::test_find_path_zero_max_hops ... ok
+test path_rag::tests::test_forward_push_ppr_binary_graph ... ok
+test path_rag::tests::test_forward_push_ppr_empty_seeds ... ok
+test path_rag::tests::test_forward_push_ppr_hyperedge_expansion_and_decay ... ok
+test path_rag::tests::test_forward_push_ppr_self_participant_filtered ... ok
+test path_rag::tests::test_fusion_and_signalkind_non_modification_contract ... ok
+test path_rag::tests::test_hyperedge_expansion_disabled_by_default ... ok
+test path_rag::tests::test_hyperedge_expansion_enabled_finds_path_via_hyperedge_only ... ok
+test path_rag::tests::test_hyperedge_weight_discount_applied_correctly ... ok
+test path_rag::tests::test_path_rag_engine_with_real_csr_graph_hyperedges ... ok
+test path_rag::tests::test_ppr_params_defaults ... ok
+test path_rag::tests::test_rrf_signal_filters_by_sufficiency ... ok
+test path_rag::tests::test_self_referencing_hyperedge_no_infinite_loop ... ok
+test path_rag::tests::test_sufficiency_gate_filters_low_confidence ... ok
+test path_rag::tests::test_sufficiency_gate_filters_low_confidence_virtual_neighbors ... ok
+test path_rag::tests::test_to_rrf_signal_empty_paths ... ok
+test ppr::cost::tests::test_cost_estimation_sparse_vs_dense ... ok
+test ppr::cost::tests::test_estimate_ppr_cost_tie_break_prefers_forward_push ... ok
+test ppr::cost::tests::test_fallback_when_stats_none ... ok
+test ppr::cost::tests::test_ppr_cost_calibrator ... ok
+test ppr::shadow_hook::tests::test_log_tl_hfd_vs_baseline_discrepancy_mae_calculation ... ok
+test ppr::tests::algo_tests::test_auto_ppr_cost_model_crossover_boundary ... ok
+test ppr::tests::algo_tests::test_auto_ppr_cost_model_dense_graph_selects_power_iteration ... ok
+test ppr::tests::algo_tests::test_auto_ppr_cost_model_few_seeds_large_graph_selects_forward_push ... ok
+test ppr::tests::algo_tests::test_auto_ppr_cost_model_few_seeds_small_graph_selects_forward_push ... ok
+test ppr::tests::algo_tests::test_ppr_analytical_5_node_ring ... ok
+test ppr::tests::algo_tests::test_ppr_bit_identical_determinism ... ok
+test ppr::tests::algo_tests::test_ppr_context_reuse_when_graph_grows ... ok
+test ppr::tests::algo_tests::test_ppr_dangling_node_mass_conservation ... ok
+test ppr::tests::algo_tests::test_ppr_duplicate_multi_edges_deterministic ... ok
+test ppr::tests::algo_tests::test_ppr_exact_score_tie_breaking_by_entity_id ... ok
+test ppr::tests::algo_tests::test_ppr_handles_sink_node_correctly ... ok
+test ppr::tests::algo_tests::test_ppr_hyperedge_expansion_dense_and_forward_push ... ok
+test ppr::tests::algo_tests::test_ppr_isolated_nodes_handling ... ok
+test ppr::tests::algo_tests::test_ppr_per_iteration_mass_conservation_dangling_and_isolated ... ok
+test ppr::tests::algo_tests::test_ppr_self_loop_handling ... ok
+test ppr::tests::algo_tests::test_ppr_shadow_mode_tl_hfd_parity ... ok
+test ppr::tests::algo_tests::test_ppr_single_node_no_edges ... ok
+test ppr::tests::algo_tests::test_ppr_tl_hfd_dispatch_valid ... ok
+test ppr::tests::algo_tests::test_ppr_tl_hfd_invalid_params_fallback ... ok
+test ppr::tests::algo_tests::test_prop_ppr_rank_mass_conservation ... ok
+test ppr::tests::context_tests::test_compact_async_numerical_equivalence ... ok
+test ppr::tests::context_tests::test_deleted_view_methods ... ok
+test ppr::tests::context_tests::test_deleted_view_tombstone_filtering_all_entry_points ... ok
+test ppr::tests::context_tests::test_forward_push_100_runs_bit_identical_determinism ... ok
+test ppr::tests::context_tests::test_forward_push_performance_benchmark_vs_dense ... FAILED
+test ppr::tests::context_tests::test_forward_push_vs_dense_numerical_equivalence_and_shadow_mode ... ok
+test ppr::tests::context_tests::test_out_weight_sums_incremental_equivalence ... ok
+test ppr::tests::context_tests::test_ppr_ignores_deleted_entities ... ok
+test ppr::tests::context_tests::test_ppr_non_convergence_logs_warning_and_returns_best_effort ... ok
+test ppr::tests::context_tests::test_ppr_pathological_max_iterations_ceiling ... ok
+test ppr::tests::context_tests::test_ppr_phantom_node_no_rank_mass ... ok
+test ppr::tests::context_tests::test_ppr_tl_hfd_and_shadow_mode_context_dispatch ... ok
+test ppr::tests::context_tests::test_ppr_warn_on_non_convergence_suppressible ... ok
+test ppr::tests::golden_tests::test_golden_ppr_chain_star_clusters_sinks ... ok
+test ppr::tests::golden_tests::test_ppr_edge_cases_handling ... ok
+test provenance::tests::test_doc_edge_index_duplicate_records ... ok
+test provenance::tests::test_doc_edge_index_nonexistent_doc ... ok
+test provenance::tests::test_doc_edge_index_record_and_retrieve ... ok
+test provenance::tests::test_edge_provenance_serde_roundtrip ... ok
+test provenance::tests::test_record_provenance ... ok
+test provenance::tests::test_record_provenance_empty_docs ... ok
+test purger::tests::test_graph_purger_empty_target ... ok
+test purger::tests::test_graph_purger_existing_edges ... ok
+test session_dag::tests::test_append_step_CASE_oversized_prompt_returns_invalid_input ... ok
+test session_dag::tests::test_append_step_concurrent_atomicity ... ok
+test session_dag::tests::test_append_step_sequential ... ok
+test session_dag::tests::test_children_of_CASE_leaf_node_returns_empty ... ok
+test session_dag::tests::test_dag_root_creation ... ok
+test session_dag::tests::test_get_node_CASE_existent_and_nonexistent ... ok
+test session_dag::tests::test_invalid_parent_branching_fails ... ok
+test session_dag::tests::test_linear_append ... ok
+test session_dag::tests::test_load_CASE_corrupt_data_returns_serialization_error ... ok
+test session_dag::tests::test_load_CASE_non_existent_namespace_returns_not_found ... ok
+test session_dag::tests::test_new_CASE_empty_and_unicode_strings ... ok
+test session_dag::tests::test_path_to_head_depth_limit ... ok
+test session_dag::tests::test_path_to_head_detects_cycle ... ok
+test session_dag::tests::test_serialization_roundtrip_CASE_agent_state_node_and_dag_edge ... ok
+test session_dag::tests::test_session_dag_branch_from_arbitrary_node ... ok
+test session_dag::tests::test_session_dag_survives_restart ... ok
+test session_dag::tests::test_set_active_head ... ok
+test session_dag::tests::test_set_active_head_invalid_node_returns_error ... ok
+test tl_hfd::lovasz::tests::test_lovasz_extension_basic ... ok
+test tl_hfd::lovasz::tests::test_lovasz_extension_equal_x ... ok
+test tl_hfd::lovasz::tests::test_lovasz_tie_breaker ... ok
+test tl_hfd::lovasz::tests::test_truncation ... ok
+test tl_hfd::params::tests::test_default_params_valid ... ok
+test tl_hfd::params::tests::test_invalid_params ... ok
+test tl_hfd::tests::test_thresholded_local_hfd_diagnostic_path ... ok
+
+failures:
+
+---- csr::tests::basic_tests::test_sentinel_txid_zero_debug_assert_panics stdout ----
+note: test did not panic as expected at crates/contextra-graph/src/csr/tests/basic_tests.rs:605:10
+---- csr::tests::basic_tests::test_wallclock_txid_debug_assert_panics stdout ----
+note: test did not panic as expected at crates/contextra-graph/src/csr/tests/basic_tests.rs:586:10
+---- ppr::tests::context_tests::test_forward_push_performance_benchmark_vs_dense stdout ----
+PPR Benchmark (5 seeds on 50,000 nodes): Forward-Push = 1.18ms, Dense = 2.62ms, Speedup = 2.22x
+
+thread 'ppr::tests::context_tests::test_forward_push_performance_benchmark_vs_dense' panicked at crates/contextra-graph/src/ppr/tests/context_tests.rs:780:5:
+Forward-push must achieve significant speedup over dense power iteration (expected >= 50x, got 2.22x)
+stack backtrace:
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    csr::tests::basic_tests::test_sentinel_txid_zero_debug_assert_panics
+    csr::tests::basic_tests::test_wallclock_txid_debug_assert_panics
+    ppr::tests::context_tests::test_forward_push_performance_benchmark_vs_dense
+
+test result: FAILED. 215 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 36.39s
+
+error: test failed, to rerun pass `-p contextra-graph --lib`
+     Running tests/algorithm_test_doubles.rs (target/release/deps/algorithm_test_doubles-5ff12355c7d11ba4)
+
+running 1 test
+test test_path_rag_engine_with_mock_double ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/apprh_determinism_permutation.rs (target/release/deps/apprh_determinism_permutation-8b078d01cfef231a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/apprh_gate_monitor.rs (target/release/deps/apprh_gate_monitor-89d00505c33d81b7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/apprh_selector_shadow_to_production.rs (target/release/deps/apprh_selector_shadow_to_production-d88918a5717b87f9)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/apprh_tests.rs (target/release/deps/apprh_tests-ce4f704a4db0a1cb)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/budgeted_k_path_hub_entity.rs (target/release/deps/budgeted_k_path_hub_entity-6f91388f5b1afd14)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/community_hyperedges_included_flag.rs (target/release/deps/community_hyperedges_included_flag-f039b02c2ab99d18)
+
+running 1 test
+test test_community_hyperedges_included_flag_effect ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/csr_benchmark.rs (target/release/deps/csr_benchmark-7af011ca778a2361)
+
+running 2 tests
+test test_add_edge_median_latency_10k_nodes_100k_edges ... FAILED
+test test_csr_delta_buffer_incremental_benchmark ... ok
+
+failures:
+
+---- test_add_edge_median_latency_10k_nodes_100k_edges stdout ----
+add_edge median latency (p50): 4.9141 ms (4914103 ns)
+
+thread 'test_add_edge_median_latency_10k_nodes_100k_edges' panicked at crates/contextra-graph/tests/csr_benchmark.rs:179:5:
+Median add_edge latency must be < 1.0 ms, got 4.9141 ms
+stack backtrace:
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    test_add_edge_median_latency_10k_nodes_100k_edges
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 538.74s
+
+error: test failed, to rerun pass `-p contextra-graph --test csr_benchmark`
+     Running tests/csr_complexity_bench.rs (target/release/deps/csr_complexity_bench-94ca64cacf3d27ea)
+
+running 2 tests
+test bench_amortized_1m_edge_inserts ... 
+##### t2n#3: cargo test --release -p contextra-graph --locked --no-fail-fast --lib --test algorithm_test_doubles --test apprh_determinism_permutation --test apprh_gate_monitor --test apprh_selector_shadow_to_production --test apprh_tests --test budgeted_k_path_hub_entity --test community_hyperedges_included_flag --test csr_benchmark --test csr_complexity_bench --test dangling_nodes_audit_test --test diffusion_shadow_gate_thresholds --test docid_128_path_rag --test entity_extraction_benchmark --test entity_extraction_edge_cases --test entity_extraction_tests --test golden_ports_type_compatibility --test graph_collection_mutation_trait_test --test graph_persist_robustness --test hub_node_benchmark --test hyperedge_cascade_crash_recovery --test hyperedge_cascade_fanout --test hyperedge_cascade_queue_persistence --test hyperedge_compact_race --test hyperedge_memory_budget --test hyperedge_payload_sharing --test hyperedge_persistence_survives_restart --test hyperedge_suggest --test hyperedge_suggest_llm_test --test hyperedge_suggest_tests --test integration_graph --test ip08_resource_tracker_test --test leanrag_cascade_through_superedge --test leanrag_graph_sink_batch_commit --test leiden_reference_validation --test path_rag_at_snapshot --test persistence_test --test ppr_alloc_test --test ppr_candidate_stream --test ppr_cost_model_selection --test ppr_reference_validation --test ppr_snapshot_isolation --test ppr_strategy_equivalence --test proptest_csr_invariants --test proptest_tl_hfd_diffusion --test proptest_tl_hfd_lovasz --test provider_tests --test source_doc_ids_populated --test star_expansion_equals_clique --test stress_dag --test supersession_characterization_tests --test tl_hfd_default_flip_gate --test tlhfd_shadow_mode_parity -- --test-threads=16
+    Finished `release` profile [optimized] target(s) in 0.27s
+     Running unittests src/lib.rs (target/release/deps/contextra_graph-f8c72a69658a8240)
+
+running 218 tests
+test arc_slice::tests::test_arc_slice_basic ... ok
+test cascade::tests::test_cascade_invalidate_hyperedges_atomic_role_bindings ... ok
+test cascade::tests::test_cascade_invalidate_hyperedges_idempotency ... ok
+test cascade::tests::test_cascade_invalidate_hyperedges_mixed_docs ... ok
+test cascade::tests::test_cascade_invalidate_hyperedges_nonexistent_doc ... ok
+test cascade::tests::test_cascade_invalidate_hyperedges_normal ... ok
+test cascade::tests::test_cascade_invalidation_is_idempotent ... ok
+test cascade::tests::test_cascade_invalidation_max_wal_seq ... ok
+test cascade::tests::test_cascade_invalidation_multiple_edges_same_doc ... ok
+test cascade::tests::test_cascade_invalidation_nonexistent_doc_returns_zero_count ... ok
+test cascade::tests::test_cascade_invalidation_tombstones_edges_of_superseded_doc ... ok
+test cascade::tests::test_pathrag_sufficiency_excludes_cascaded_tombstones ... ok
+test cascade::tests::test_sweep_orphans_sweeps_degenerated_hyperedges ... ok
+test cascade::tests::test_verify_deletion_completeness_cycle_termination ... ok
+test cascade::tests::test_verify_deletion_completeness_multilevel_chain ... ok
+test community::tests::test_community_detection_determinism ... ok
+test community::tests::test_community_detection_disconnected_clusters ... ok
+test community::tests::test_community_detection_with_star_expansion_hyperedges ... ok
+test community::tests::test_detect_communities_CASE_single_node ... ok
+test community::tests::test_community_detection_non_convergence_logs_warning_and_returns_best_effort ... ok
+test community::tests::test_detect_communities_CASE_empty_graph ... ok
+test community::tests::test_hyperedges_included_flag_default_is_false ... ok
+test community::tests::test_hyperedges_included_serde_backwards_compatibility ... ok
+test community::tests::test_leiden_vs_lpa_well_connected_communities_comparison ... ok
+test community::tests::test_star_expansion_iterator_and_community_detection ... ok
+test community::tests::test_star_expansion_iterator_iteration ... ok
+test consistency_enforcement::tests::test_check_before_insert ... ok
+test community::tests::test_hyperedges_included_flag_passthrough_from_config_to_assignment ... ok
+test consistency_enforcement::tests::test_conflict_pattern_and_edge_assertion_serde_roundtrip ... ok
+test consistency_enforcement::tests::test_consistency_enforcer_bincode_serde_roundtrip ... ok
+test consistency_enforcement::tests::test_detect_contradiction_delegate ... ok
+test community::tests::test_serialization_roundtrip_CASE_community_config_and_assignment ... ok
+test consistency_enforcement::tests::test_edge_assertion_empty_object_repr ... ok
+test consistency_enforcement::tests::test_active_patterns_and_suggest_tombstones ... ok
+test consistency_enforcement::tests::test_get_pattern_nonexistent ... ok
+test consistency_enforcement::tests::test_first_contradiction ... ok
+test consistency_enforcement::tests::test_independent_pattern_hash_counting_no_cross_contamination ... ok
+test consistency_enforcement::tests::test_exact_predicate_conflict_detector ... ok
+test consistency_enforcement::tests::test_zero_threshold_suppresses_immediately ... ok
+test consistency_enforcement::tests::test_three_repeated_contradictions_suppresses_pattern ... ok
+test csr::tests::basic_tests::test_compact_entities_without_edges_syncs_offsets ... ok
+test csr::tests::basic_tests::test_compaction_excludes_uncommitted_edges ... ok
+test csr::tests::basic_tests::test_csr_delta_buffer_uncompacted_traversal ... ok
+test csr::tests::basic_tests::test_csr_graph_bfs_score_decay ... ok
+test csr::tests::basic_tests::test_csr_graph_compact_layout ... ok
+test csr::tests::basic_tests::test_add_edge_rollback_no_index_growth ... ok
+test csr::tests::basic_tests::test_csr_graph_cycle_handling ... ok
+test csr::tests::basic_tests::test_csr_graph_max_hop_enforcement ... ok
+test csr::tests::basic_tests::test_csr_graph_stats_accuracy ... ok
+test csr::tests::basic_tests::test_get_communities_batch_api ... ok
+test csr::tests::basic_tests::test_graph_operation_sequence_txid_determinism ... ok
+test csr::tests::basic_tests::test_graph_rollback_isolation ... ok
+test csr::tests::basic_tests::test_invalid_edge_weights_rejected ... ok
+test csr::tests::basic_tests::test_neighbors_api ... ok
+test csr::tests::basic_tests::test_sentinel_representation_no_value_cases ... ok
+test csr::tests::basic_tests::test_graph_transaction_isolation ... ok
+test csr::tests::basic_tests::test_sentinel_txid_zero_debug_assert_panics - should panic ... FAILED
+test csr::tests::basic_tests::test_suspicious_txid_does_not_silently_overwrite ... ok
+test csr::tests::basic_tests::test_wallclock_txid_debug_assert_panics - should panic ... FAILED
+test csr::tests::bitemporal_tests::test_hyperedge_insertion_and_lookup ... ok
+test csr::tests::bitemporal_tests::test_entity_multiple_hyperedges ... ok
+test csr::tests::bitemporal_tests::test_hyperedge_multiple_participants ... ok
+test csr::tests::bitemporal_tests::test_hyperedge_doc_and_entity_rcu_atomicity ... ok
+test csr::tests::bitemporal_tests::test_hyperedge_nonexistent_entity ... ok
+test csr::tests::bitemporal_tests::test_hyperedge_memory_estimation ... ok
+test csr::tests::bitemporal_tests::test_ppr_read_contract_stub ... ok
+test csr::tests::bitemporal_tests::test_source_doc_id_provenance_and_compact_isolation ... ok
+test csr::tests::graph_index_tests::test_bitemporal_regression_pure_tx_time_unchanged ... ok
+test csr::tests::graph_index_tests::test_csr_is_entity_deleted_returns_false_for_live_entity ... ok
+test csr::tests::graph_index_tests::test_load_from_storage_CASE_legacy_f32_weight_and_invalid_key ... ok
+test csr::tests::bitemporal_tests::test_hyperedge_rcu_concurrent_compaction_consistency ... ok
+test csr::tests::basic_tests::test_neighbors_hub_node_dedup ... ok
+test csr::tests::graph_index_tests::test_bitemporal_independent_axis_evaluation ... ok
+test csr::tests::graph_index_tests::test_default_csr_graph_no_consistency_check ... ok
+test csr::tests::graph_index_tests::test_consistency_enforcer_contradiction_suppression ... ok
+test csr::tests::graph_index_tests::test_serialization_roundtrip_CASE_persisted_edge_payload ... ok
+test csr::tests::graph_index_tests::test_persist_entity_edge_delete_persistence_CASE_direct_calls ... ok
+test csr::tests::graph_index_tests::test_pagerank_CASE_empty_graph_and_isolated_node ... ok
+test csr::tests::graph_index_tests::test_traverse_at_time_CASE_saturating_max_hops ... ok
+test csr::tests::graph_index_tests::test_traverse_max_hops_exceeded_emits_warning ... ok
+test csr::tests::mutation_sequence_tests::test_csr_mutation_sequence_equivalence ... ok
+test csr::tests::graph_index_tests::test_insert_entity_direct_and_edge_direct_CASE_and_boundaries ... ok
+test csr::tests::graph_index_tests::test_set_storage_and_with_config_and_storage_CASE_initialization ... ok
+test csr::tests::graph_index_tests::test_traverse_CASE_exceeds_max_hops_returns_invalid_input ... ok
+test csr::tests::persistence_tests::test_csr_graph_traverse_at_filtering ... ok
+test csr::tests::persistence_tests::test_graph_edges_survive_storage_roundtrip ... ok
+test csr::tests::persistence_tests::test_add_bidirectional ... ok
+test csr::tests::persistence_tests::test_compact_async_CASE_dirty_and_clean_states ... ok
+test csr::tests::persistence_tests::test_concurrent_add_edge ... ok
+test csr::tests::persistence_tests::test_pagerank_linear_chain ... ok
+test csr::tests::persistence_tests::test_last_tx_id_tracking ... ok
+test csr::tests::persistence_tests::test_node_budgeted_cyclic_traversal_termination ... ok
+test csr::tests::persistence_tests::test_multi_traverse_keeps_highest_score_per_entity ... ok
+test csr::tests::persistence_tests::test_remove_edge_uncompacted_and_compacted ... ok
+test csr::tests::persistence_tests::test_staged_edges_invisible_to_concurrent_readers ... ok
+test csr::tests::persistence_tests::test_traverse_at_time_exact_boundary_off_by_one ... ok
+test csr::tests::persistence_tests::test_prop_edge_visible_monotone ... ok
+test csr::tests::persistence_tests::test_traverse_at_time_unbounded_validity ... ok
+test csr::tests::persistence_tests::test_traverse_handles_cycles_without_infinite_loop ... ok
+test hyperedge::tests::test_consolidation_nodes_guard_try_acquire ... ok
+test hyperedge::tests::test_hyperedge_bincode_serialization_roundtrip ... ok
+test hyperedge::tests::test_hyperedge_id_methods_and_traits ... ok
+test hyperedge::tests::test_hyperedge_legacy_deserialization_fallback ... ok
+test hyperedge::tests::test_hyperedge_prefix_constants ... ok
+test hyperedge::tests::test_role_id_methods_and_traits ... ok
+test hyperedge::tests::test_role_interner_basic_operations ... ok
+test hyperedge::tests::test_sort_dedup_entities_canonical_order ... ok
+test hyperedge::tests::test_validation_insufficient_participants ... ok
+test hyperedge::tests::test_validation_invalid_weights ... ok
+test hyperedge::tests::test_concurrent_consolidation_nodes_guard_deadlock_freedom ... ok
+test hyperedge::tests::test_validation_valid_participants ... ok
+test hyperedge::tests::test_with_child_edge_ids_sorting_dedup_and_self_removal ... ok
+test path_rag::tests::test_default_sufficiency_threshold_meets_minimum_bound ... ok
+test path_rag::tests::test_find_all_paths_multi_hop ... ok
+test path_rag::tests::test_find_path_direct_edge ... ok
+test path_rag::tests::test_find_path_multi_hop ... ok
+test path_rag::tests::test_find_path_same_node ... ok
+test path_rag::tests::test_find_path_unreachable_returns_none ... ok
+test path_rag::tests::test_find_path_zero_max_hops ... ok
+test path_rag::tests::test_forward_push_ppr_binary_graph ... ok
+test path_rag::tests::test_forward_push_ppr_empty_seeds ... ok
+test path_rag::tests::test_forward_push_ppr_self_participant_filtered ... ok
+test path_rag::tests::test_forward_push_ppr_hyperedge_expansion_and_decay ... ok
+test path_rag::tests::test_fusion_and_signalkind_non_modification_contract ... ok
+test path_rag::tests::test_hyperedge_expansion_enabled_finds_path_via_hyperedge_only ... ok
+test hyperedge::tests::test_role_interner_concurrent_access ... ok
+test path_rag::tests::test_hyperedge_expansion_disabled_by_default ... ok
+test path_rag::tests::test_sufficiency_gate_filters_low_confidence ... ok
+test path_rag::tests::test_hyperedge_weight_discount_applied_correctly ... ok
+test path_rag::tests::test_path_rag_engine_with_real_csr_graph_hyperedges ... ok
+test path_rag::tests::test_ppr_params_defaults ... ok
+test path_rag::tests::test_rrf_signal_filters_by_sufficiency ... ok
+test path_rag::tests::test_self_referencing_hyperedge_no_infinite_loop ... ok
+test path_rag::tests::test_sufficiency_gate_filters_low_confidence_virtual_neighbors ... ok
+test path_rag::tests::test_to_rrf_signal_empty_paths ... ok
+test ppr::cost::tests::test_cost_estimation_sparse_vs_dense ... ok
+test ppr::cost::tests::test_estimate_ppr_cost_tie_break_prefers_forward_push ... ok
+test ppr::cost::tests::test_fallback_when_stats_none ... ok
+test ppr::cost::tests::test_ppr_cost_calibrator ... ok
+test ppr::shadow_hook::tests::test_log_tl_hfd_vs_baseline_discrepancy_mae_calculation ... ok
+test csr::tests::persistence_tests::test_prop_traverse_at_time_never_panics ... ok
+test csr::tests::persistence_tests::test_prop_csr_graph_traverse_at_consistency ... ok
+test ppr::tests::algo_tests::test_auto_ppr_cost_model_few_seeds_small_graph_selects_forward_push ... ok
+test ppr::tests::algo_tests::test_ppr_bit_identical_determinism ... ok
+test ppr::tests::algo_tests::test_ppr_context_reuse_when_graph_grows ... ok
+test ppr::tests::algo_tests::test_auto_ppr_cost_model_dense_graph_selects_power_iteration ... ok
+test ppr::tests::algo_tests::test_ppr_dangling_node_mass_conservation ... ok
+test ppr::tests::algo_tests::test_ppr_analytical_5_node_ring ... ok
+test ppr::tests::algo_tests::test_ppr_exact_score_tie_breaking_by_entity_id ... ok
+test ppr::tests::algo_tests::test_ppr_handles_sink_node_correctly ... ok
+test ppr::tests::algo_tests::test_ppr_hyperedge_expansion_dense_and_forward_push ... ok
+test ppr::tests::algo_tests::test_ppr_duplicate_multi_edges_deterministic ... ok
+test ppr::tests::algo_tests::test_ppr_per_iteration_mass_conservation_dangling_and_isolated ... ok
+test ppr::tests::algo_tests::test_ppr_self_loop_handling ... ok
+test ppr::tests::algo_tests::test_ppr_isolated_nodes_handling ... ok
+test cascade::tests::test_cascade_invalidate_hyperedges_high_fanout ... ok
+test ppr::tests::algo_tests::test_ppr_shadow_mode_tl_hfd_parity ... ok
+test ppr::tests::algo_tests::test_ppr_tl_hfd_dispatch_valid ... ok
+test ppr::tests::algo_tests::test_ppr_single_node_no_edges ... ok
+test ppr::tests::context_tests::test_compact_async_numerical_equivalence ... ok
+test ppr::tests::context_tests::test_deleted_view_methods ... ok
+test ppr::tests::algo_tests::test_ppr_tl_hfd_invalid_params_fallback ... ok
+test ppr::tests::context_tests::test_deleted_view_tombstone_filtering_all_entry_points ... ok
+test ppr::tests::context_tests::test_ppr_ignores_deleted_entities ... ok
+test ppr::tests::context_tests::test_forward_push_vs_dense_numerical_equivalence_and_shadow_mode ... ok
+test ppr::tests::context_tests::test_out_weight_sums_incremental_equivalence ... ok
+test ppr::tests::context_tests::test_ppr_non_convergence_logs_warning_and_returns_best_effort ... ok
+test ppr::tests::context_tests::test_ppr_phantom_node_no_rank_mass ... ok
+test ppr::tests::context_tests::test_ppr_tl_hfd_and_shadow_mode_context_dispatch ... ok
+test ppr::tests::context_tests::test_ppr_pathological_max_iterations_ceiling ... ok
+test ppr::tests::golden_tests::test_golden_ppr_chain_star_clusters_sinks ... ok
+test ppr::tests::golden_tests::test_ppr_edge_cases_handling ... ok
+test provenance::tests::test_doc_edge_index_duplicate_records ... ok
+test ppr::tests::context_tests::test_ppr_warn_on_non_convergence_suppressible ... ok
+test provenance::tests::test_doc_edge_index_nonexistent_doc ... ok
+test provenance::tests::test_doc_edge_index_record_and_retrieve ... ok
+test provenance::tests::test_edge_provenance_serde_roundtrip ... ok
+test provenance::tests::test_record_provenance ... ok
+test csr::tests::persistence_tests::test_prop_add_edge_rollback_no_index_growth ... ok
+test purger::tests::test_graph_purger_empty_target ... ok
+test ppr::tests::context_tests::test_forward_push_100_runs_bit_identical_determinism ... ok
+test provenance::tests::test_record_provenance_empty_docs ... ok
+test purger::tests::test_graph_purger_existing_edges ... ok
+test session_dag::tests::test_append_step_sequential ... ok
+test session_dag::tests::test_append_step_concurrent_atomicity ... ok
+test session_dag::tests::test_children_of_CASE_leaf_node_returns_empty ... ok
+test session_dag::tests::test_dag_root_creation ... ok
+test session_dag::tests::test_get_node_CASE_existent_and_nonexistent ... ok
+test session_dag::tests::test_invalid_parent_branching_fails ... ok
+test session_dag::tests::test_linear_append ... ok
+test session_dag::tests::test_load_CASE_corrupt_data_returns_serialization_error ... ok
+test community::tests::test_prop_community_detection_every_node_assigned ... ok
+test session_dag::tests::test_load_CASE_non_existent_namespace_returns_not_found ... ok
+test session_dag::tests::test_new_CASE_empty_and_unicode_strings ... ok
+test session_dag::tests::test_path_to_head_detects_cycle ... ok
+test session_dag::tests::test_serialization_roundtrip_CASE_agent_state_node_and_dag_edge ... ok
+test session_dag::tests::test_session_dag_branch_from_arbitrary_node ... ok
+test session_dag::tests::test_session_dag_survives_restart ... ok
+test session_dag::tests::test_set_active_head ... ok
+test session_dag::tests::test_set_active_head_invalid_node_returns_error ... ok
+test tl_hfd::lovasz::tests::test_lovasz_extension_basic ... ok
+test tl_hfd::lovasz::tests::test_lovasz_extension_equal_x ... ok
+test tl_hfd::lovasz::tests::test_lovasz_tie_breaker ... ok
+test tl_hfd::lovasz::tests::test_truncation ... ok
+test tl_hfd::params::tests::test_default_params_valid ... ok
+test tl_hfd::params::tests::test_invalid_params ... ok
+test tl_hfd::tests::test_thresholded_local_hfd_diagnostic_path ... ok
+test session_dag::tests::test_append_step_CASE_oversized_prompt_returns_invalid_input ... ok
+test csr::tests::graph_index_tests::test_prop_csr_offset_array_structural_consistency ... ok
+test ppr::tests::algo_tests::test_auto_ppr_cost_model_crossover_boundary ... ok
+test ppr::tests::algo_tests::test_prop_ppr_rank_mass_conservation ... ok
+test session_dag::tests::test_path_to_head_depth_limit ... ok
+test csr::tests::bitemporal_tests::test_rcu_snapshot_isolation_no_torn_reads ... ok
+test community::tests::test_prop_community_detection_never_panics ... ok
+test ppr::tests::algo_tests::test_auto_ppr_cost_model_few_seeds_large_graph_selects_forward_push ... ok
+test csr::tests::bitemporal_tests::test_rcu_concurrent_readers_never_block_during_compaction ... ok
+test ppr::tests::context_tests::test_forward_push_performance_benchmark_vs_dense ... FAILED
+test csr::tests::graph_index_tests::test_hub_node_1m_neighbors_bfs_capped ... ok
+
+failures:
+
+---- csr::tests::basic_tests::test_sentinel_txid_zero_debug_assert_panics stdout ----
+note: test did not panic as expected at crates/contextra-graph/src/csr/tests/basic_tests.rs:605:10
+---- csr::tests::basic_tests::test_wallclock_txid_debug_assert_panics stdout ----
+note: test did not panic as expected at crates/contextra-graph/src/csr/tests/basic_tests.rs:586:10
+---- ppr::tests::context_tests::test_forward_push_performance_benchmark_vs_dense stdout ----
+PPR Benchmark (5 seeds on 50,000 nodes): Forward-Push = 2.47ms, Dense = 6.46ms, Speedup = 2.62x
+
+thread 'ppr::tests::context_tests::test_forward_push_performance_benchmark_vs_dense' panicked at crates/contextra-graph/src/ppr/tests/context_tests.rs:780:5:
+Forward-push must achieve significant speedup over dense power iteration (expected >= 50x, got 2.62x)
+stack backtrace:
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    csr::tests::basic_tests::test_sentinel_txid_zero_debug_assert_panics
+    csr::tests::basic_tests::test_wallclock_txid_debug_assert_panics
+    ppr::tests::context_tests::test_forward_push_performance_benchmark_vs_dense
+
+test result: FAILED. 215 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 30.40s
+
+error: test failed, to rerun pass `-p contextra-graph --lib`
+     Running tests/algorithm_test_doubles.rs (target/release/deps/algorithm_test_doubles-5ff12355c7d11ba4)
+
+running 1 test
+test test_path_rag_engine_with_mock_double ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/apprh_determinism_permutation.rs (target/release/deps/apprh_determinism_permutation-8b078d01cfef231a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/apprh_gate_monitor.rs (target/release/deps/apprh_gate_monitor-89d00505c33d81b7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/apprh_selector_shadow_to_production.rs (target/release/deps/apprh_selector_shadow_to_production-d88918a5717b87f9)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/apprh_tests.rs (target/release/deps/apprh_tests-ce4f704a4db0a1cb)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/budgeted_k_path_hub_entity.rs (target/release/deps/budgeted_k_path_hub_entity-6f91388f5b1afd14)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/community_hyperedges_included_flag.rs (target/release/deps/community_hyperedges_included_flag-f039b02c2ab99d18)
+
+running 1 test
+test test_community_hyperedges_included_flag_effect ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/csr_benchmark.rs (target/release/deps/csr_benchmark-7af011ca778a2361)
+
+running 2 tests
+test test_add_edge_median_latency_10k_nodes_100k_edges has been running for over 60 seconds
+test test_csr_delta_buffer_incremental_benchmark has been running for over 60 seconds
+test test_csr_delta_buffer_incremental_benchmark ... ok
+test test_add_edge_median_latency_10k_nodes_100k_edges ... FAILED
+
+failures:
+
+---- test_add_edge_median_latency_10k_nodes_100k_edges stdout ----
+add_edge median latency (p50): 5.1269 ms (5126909 ns)
+
+thread 'test_add_edge_median_latency_10k_nodes_100k_edges' panicked at crates/contextra-graph/tests/csr_benchmark.rs:179:5:
+Median add_edge latency must be < 1.0 ms, got 5.1269 ms
+stack backtrace:
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    test_add_edge_median_latency_10k_nodes_100k_edges
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 506.78s
+
+error: test failed, to rerun pass `-p contextra-graph --test csr_benchmark`
+     Running tests/csr_complexity_bench.rs (target/release/deps/csr_complexity_bench-94ca64cacf3d27ea)
+
+running 2 tests
+test bench_amortized_1m_edge_inserts has been running for over 60 seconds
+test bench_single_compaction_scaling has been running for over 60 seconds

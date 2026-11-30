@@ -1,0 +1,19 @@
+$ cargo bench -p contextra-graph --bench binary_edge_regression --locked --no-run
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1
+
+   Compiling futures-sink v0.3.34
+   Compiling regex-automata v0.4.18
+   Compiling contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+   Compiling tracing v0.1.44
+   Compiling futures-channel v0.3.34
+   Compiling futures-util v0.3.34
+   Compiling matchers v0.2.0
+   Compiling regex v1.13.1
+   Compiling tracing-subscriber v0.3.23
+   Compiling futures-executor v0.3.34
+   Compiling contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+   Compiling futures v0.3.34
+   Compiling criterion v0.5.1
+   Compiling contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph)
+    Finished `bench` profile [optimized] target(s) in 1m 43s
+  Executable benches/binary_edge_regression.rs (target/release/deps/binary_edge_regression-0819e9717d6df264)

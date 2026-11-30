@@ -1,0 +1,8 @@
+$ cargo bench -p contextra-simd --bench simd_bench --locked --no-run
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1
+
+   Compiling simsimd v6.5.16
+   Compiling criterion v0.5.1
+   Compiling contextra-simd v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-simd)
+    Finished `bench` profile [optimized] target(s) in 1m 15s
+  Executable benches/simd_bench.rs (target/release/deps/simd_bench-fbaae2416e354f92)

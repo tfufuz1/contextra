@@ -1,0 +1,330 @@
+$ cargo bench -p contextra-store --bench redb_comparative_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot
+# cwd=/home/freddy/Projekte/contextra wiederholungen=3
+
+
+##### Lauf 1/3
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-store` (lib) generated 2 warnings
+    Finished `bench` profile [optimized] target(s) in 0.20s
+     Running benches/redb_comparative_bench.rs (target/release/deps/redb_comparative_bench-435faac45816b70a)
+Gnuplot not found, using plotters backend
+Benchmarking sequential_write/contextra_store_sequential_write
+Benchmarking sequential_write/contextra_store_sequential_write: Warming up for 1.0000 s
+
+Warning: Unable to complete 50 samples in 3.0s. You may wish to increase target time to 53.3s, or reduce sample count to 10.
+Benchmarking sequential_write/contextra_store_sequential_write: Collecting 50 samples in estimated 53.336 s (50 iterations)
+Benchmarking sequential_write/contextra_store_sequential_write: Analyzing
+sequential_write/contextra_store_sequential_write
+                        time:   [1.0294 s 1.1373 s 1.2785 s]
+Found 3 outliers among 50 measurements (6.00%)
+  3 (6.00%) high severe
+Benchmarking sequential_write/redb_sequential_write
+Benchmarking sequential_write/redb_sequential_write: Warming up for 1.0000 s
+Benchmarking sequential_write/redb_sequential_write: Collecting 50 samples in estimated 4.5868 s (100 iterations)
+Benchmarking sequential_write/redb_sequential_write: Analyzing
+sequential_write/redb_sequential_write
+                        time:   [48.220 ms 65.321 ms 86.367 ms]
+Found 5 outliers among 50 measurements (10.00%)
+  5 (10.00%) high severe
+
+
+--- PHYSICAL DISK AMPLIFICATION (10000 items, 128B values) ---
+  contextra-store physical dir size: 10196261 bytes (9.72 MB)
+  redb physical dir size:           4747264 bytes (4.53 MB)
+------------------------------------------------------------
+
+Benchmarking random_read/contextra_store_random_read
+Benchmarking random_read/contextra_store_random_read: Warming up for 1.0000 s
+Benchmarking random_read/contextra_store_random_read: Collecting 50 samples in estimated 3.0015 s (2.5M iterations)
+Benchmarking random_read/contextra_store_random_read: Analyzing
+random_read/contextra_store_random_read
+                        time:   [1.6912 µs 2.4489 µs 3.4434 µs]
+Found 8 outliers among 50 measurements (16.00%)
+  8 (16.00%) high severe
+Benchmarking random_read/redb_random_read
+Benchmarking random_read/redb_random_read: Warming up for 1.0000 s
+Benchmarking random_read/redb_random_read: Collecting 50 samples in estimated 3.0019 s (1.9M iterations)
+Benchmarking random_read/redb_random_read: Analyzing
+random_read/redb_random_read
+                        time:   [2.0269 µs 3.4882 µs 5.1290 µs]
+Found 6 outliers among 50 measurements (12.00%)
+  6 (12.00%) high severe
+
+Benchmarking range_scan/contextra_store_range_scan
+Benchmarking range_scan/contextra_store_range_scan: Warming up for 1.0000 s
+Benchmarking range_scan/contextra_store_range_scan: Collecting 50 samples in estimated 3.0620 s (11k iterations)
+Benchmarking range_scan/contextra_store_range_scan: Analyzing
+range_scan/contextra_store_range_scan
+                        time:   [308.72 µs 523.93 µs 782.36 µs]
+Found 5 outliers among 50 measurements (10.00%)
+  5 (10.00%) high severe
+Benchmarking range_scan/redb_range_scan
+Benchmarking range_scan/redb_range_scan: Warming up for 1.0000 s
+Benchmarking range_scan/redb_range_scan: Collecting 50 samples in estimated 3.0078 s (54k iterations)
+Benchmarking range_scan/redb_range_scan: Analyzing
+range_scan/redb_range_scan
+                        time:   [55.755 µs 58.284 µs 61.236 µs]
+Found 1 outliers among 50 measurements (2.00%)
+  1 (2.00%) high mild
+
+Benchmarking mixed_workload/contextra_store_mixed_workload
+Benchmarking mixed_workload/contextra_store_mixed_workload: Warming up for 1.0000 s
+
+Warning: Unable to complete 50 samples in 3.0s. You may wish to increase target time to 18.4s, or reduce sample count to 10.
+Benchmarking mixed_workload/contextra_store_mixed_workload: Collecting 50 samples in estimated 18.439 s (50 iterations)
+Benchmarking mixed_workload/contextra_store_mixed_workload: Analyzing
+mixed_workload/contextra_store_mixed_workload
+                        time:   [51.601 ms 53.073 ms 55.037 ms]
+Found 2 outliers among 50 measurements (4.00%)
+  2 (4.00%) high severe
+Benchmarking mixed_workload/redb_mixed_workload
+Benchmarking mixed_workload/redb_mixed_workload: Warming up for 1.0000 s
+
+Warning: Unable to complete 50 samples in 3.0s. You may wish to increase target time to 3.2s, or reduce sample count to 40.
+Benchmarking mixed_workload/redb_mixed_workload: Collecting 50 samples in estimated 3.2394 s (50 iterations)
+Benchmarking mixed_workload/redb_mixed_workload: Analyzing
+mixed_workload/redb_mixed_workload
+                        time:   [1.5914 ms 2.2756 ms 3.0759 ms]
+Found 8 outliers among 50 measurements (16.00%)
+  1 (2.00%) high mild
+  7 (14.00%) high severe
+
+
+##### Lauf 2/3
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-store` (lib) generated 2 warnings
+    Finished `bench` profile [optimized] target(s) in 0.29s
+     Running benches/redb_comparative_bench.rs (target/release/deps/redb_comparative_bench-435faac45816b70a)
+Gnuplot not found, using plotters backend
+Benchmarking sequential_write/contextra_store_sequential_write
+Benchmarking sequential_write/contextra_store_sequential_write: Warming up for 1.0000 s
+
+Warning: Unable to complete 50 samples in 3.0s. You may wish to increase target time to 55.5s, or reduce sample count to 10.
+Benchmarking sequential_write/contextra_store_sequential_write: Collecting 50 samples in estimated 55.527 s (50 iterations)
+Benchmarking sequential_write/contextra_store_sequential_write: Analyzing
+sequential_write/contextra_store_sequential_write
+                        time:   [1.0105 s 1.0358 s 1.0617 s]
+Benchmarking sequential_write/redb_sequential_write
+Benchmarking sequential_write/redb_sequential_write: Warming up for 1.0000 s
+
+Warning: Unable to complete 50 samples in 3.0s. You may wish to increase target time to 3.0s, or reduce sample count to 40.
+Benchmarking sequential_write/redb_sequential_write: Collecting 50 samples in estimated 3.0133 s (50 iterations)
+Benchmarking sequential_write/redb_sequential_write: Analyzing
+sequential_write/redb_sequential_write
+                        time:   [35.580 ms 36.930 ms 38.328 ms]
+
+
+--- PHYSICAL DISK AMPLIFICATION (10000 items, 128B values) ---
+  contextra-store physical dir size: 10196261 bytes (9.72 MB)
+  redb physical dir size:           4747264 bytes (4.53 MB)
+------------------------------------------------------------
+
+Benchmarking random_read/contextra_store_random_read
+Benchmarking random_read/contextra_store_random_read: Warming up for 1.0000 s
+Benchmarking random_read/contextra_store_random_read: Collecting 50 samples in estimated 3.0015 s (2.2M iterations)
+Benchmarking random_read/contextra_store_random_read: Analyzing
+random_read/contextra_store_random_read
+                        time:   [1.6154 µs 2.0642 µs 2.7119 µs]
+Found 9 outliers among 50 measurements (18.00%)
+  9 (18.00%) high severe
+Benchmarking random_read/redb_random_read
+Benchmarking random_read/redb_random_read: Warming up for 1.0000 s
+Benchmarking random_read/redb_random_read: Collecting 50 samples in estimated 3.0004 s (1.9M iterations)
+Benchmarking random_read/redb_random_read: Analyzing
+random_read/redb_random_read
+                        time:   [2.0895 µs 3.0739 µs 4.2650 µs]
+Found 8 outliers among 50 measurements (16.00%)
+  2 (4.00%) high mild
+  6 (12.00%) high severe
+
+Benchmarking range_scan/contextra_store_range_scan
+Benchmarking range_scan/contextra_store_range_scan: Warming up for 1.0000 s
+Benchmarking range_scan/contextra_store_range_scan: Collecting 50 samples in estimated 3.0950 s (11k iterations)
+Benchmarking range_scan/contextra_store_range_scan: Analyzing
+range_scan/contextra_store_range_scan
+                        time:   [352.57 µs 524.52 µs 748.88 µs]
+Found 8 outliers among 50 measurements (16.00%)
+  8 (16.00%) high severe
+Benchmarking range_scan/redb_range_scan
+Benchmarking range_scan/redb_range_scan: Warming up for 1.0000 s
+Benchmarking range_scan/redb_range_scan: Collecting 50 samples in estimated 3.0223 s (55k iterations)
+Benchmarking range_scan/redb_range_scan: Analyzing
+range_scan/redb_range_scan
+                        time:   [50.646 µs 53.143 µs 55.832 µs]
+Found 1 outliers among 50 measurements (2.00%)
+  1 (2.00%) high mild
+
+Benchmarking mixed_workload/contextra_store_mixed_workload
+Benchmarking mixed_workload/contextra_store_mixed_workload: Warming up for 1.0000 s
+
+Warning: Unable to complete 50 samples in 3.0s. You may wish to increase target time to 52.4s, or reduce sample count to 10.
+Benchmarking mixed_workload/contextra_store_mixed_workload: Collecting 50 samples in estimated 52.373 s (50 iterations)
+Benchmarking mixed_workload/contextra_store_mixed_workload: Analyzing
+mixed_workload/contextra_store_mixed_workload
+                        time:   [51.212 ms 52.088 ms 53.405 ms]
+Found 2 outliers among 50 measurements (4.00%)
+  1 (2.00%) high mild
+  1 (2.00%) high severe
+Benchmarking mixed_workload/redb_mixed_workload
+Benchmarking mixed_workload/redb_mixed_workload: Warming up for 1.0000 s
+
+Warning: Unable to complete 50 samples in 3.0s. You may wish to increase target time to 5.4s, or reduce sample count to 20.
+Benchmarking mixed_workload/redb_mixed_workload: Collecting 50 samples in estimated 5.4456 s (50 iterations)
+Benchmarking mixed_workload/redb_mixed_workload: Analyzing
+mixed_workload/redb_mixed_workload
+                        time:   [1.0034 ms 1.0481 ms 1.0931 ms]
+
+
+##### Lauf 3/3
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-store` (lib) generated 2 warnings
+    Finished `bench` profile [optimized] target(s) in 0.23s
+     Running benches/redb_comparative_bench.rs (target/release/deps/redb_comparative_bench-435faac45816b70a)
+Gnuplot not found, using plotters backend
+Benchmarking sequential_write/contextra_store_sequential_write
+Benchmarking sequential_write/contextra_store_sequential_write: Warming up for 1.0000 s
+
+Warning: Unable to complete 50 samples in 3.0s. You may wish to increase target time to 56.0s, or reduce sample count to 10.
+Benchmarking sequential_write/contextra_store_sequential_write: Collecting 50 samples in estimated 56.024 s (50 iterations)
+Benchmarking sequential_write/contextra_store_sequential_write: Analyzing
+sequential_write/contextra_store_sequential_write
+                        time:   [1.0092 s 1.0999 s 1.2490 s]
+Found 2 outliers among 50 measurements (4.00%)
+  2 (4.00%) high severe
+Benchmarking sequential_write/redb_sequential_write
+Benchmarking sequential_write/redb_sequential_write: Warming up for 1.0000 s
+
+Warning: Unable to complete 50 samples in 3.0s. You may wish to increase target time to 8.4s, or reduce sample count to 10.
+Benchmarking sequential_write/redb_sequential_write: Collecting 50 samples in estimated 8.4063 s (50 iterations)
+Benchmarking sequential_write/redb_sequential_write: Analyzing
+sequential_write/redb_sequential_write
+                        time:   [48.404 ms 64.395 ms 84.390 ms]
+Found 5 outliers among 50 measurements (10.00%)
+  2 (4.00%) high mild
+  3 (6.00%) high severe
+
+
+--- PHYSICAL DISK AMPLIFICATION (10000 items, 128B values) ---
+  contextra-store physical dir size: 10196261 bytes (9.72 MB)
+  redb physical dir size:           4747264 bytes (4.53 MB)
+------------------------------------------------------------
+
+Benchmarking random_read/contextra_store_random_read
+Benchmarking random_read/contextra_store_random_read: Warming up for 1.0000 s
+Benchmarking random_read/contextra_store_random_read: Collecting 50 samples in estimated 3.0008 s (2.5M iterations)
+Benchmarking random_read/contextra_store_random_read: Analyzing
+random_read/contextra_store_random_read
+                        time:   [1.3973 µs 1.4777 µs 1.5671 µs]
+Found 4 outliers among 50 measurements (8.00%)
+  4 (8.00%) high mild
+Benchmarking random_read/redb_random_read
+Benchmarking random_read/redb_random_read: Warming up for 1.0000 s
+Benchmarking random_read/redb_random_read: Collecting 50 samples in estimated 3.0046 s (779k iterations)
+Benchmarking random_read/redb_random_read: Analyzing
+random_read/redb_random_read
+                        time:   [1.6083 µs 1.6964 µs 1.7822 µs]
+
+Benchmarking range_scan/contextra_store_range_scan
+Benchmarking range_scan/contextra_store_range_scan: Warming up for 1.0000 s
+Benchmarking range_scan/contextra_store_range_scan: Collecting 50 samples in estimated 3.2378 s (11k iterations)
+Benchmarking range_scan/contextra_store_range_scan: Analyzing
+range_scan/contextra_store_range_scan
+                        time:   [316.51 µs 538.02 µs 817.41 µs]
+Found 4 outliers among 50 measurements (8.00%)
+  4 (8.00%) high severe
+Benchmarking range_scan/redb_range_scan
+Benchmarking range_scan/redb_range_scan: Warming up for 1.0000 s
+Benchmarking range_scan/redb_range_scan: Collecting 50 samples in estimated 3.0499 s (47k iterations)
+Benchmarking range_scan/redb_range_scan: Analyzing
+range_scan/redb_range_scan
+                        time:   [87.584 µs 154.23 µs 220.50 µs]
+Found 6 outliers among 50 measurements (12.00%)
+  6 (12.00%) high severe
+
+Benchmarking mixed_workload/contextra_store_mixed_workload
+Benchmarking mixed_workload/contextra_store_mixed_workload: Warming up for 1.0000 s
+
+Warning: Unable to complete 50 samples in 3.0s. You may wish to increase target time to 18.3s, or reduce sample count to 10.
+Benchmarking mixed_workload/contextra_store_mixed_workload: Collecting 50 samples in estimated 18.309 s (50 iterations)
+Benchmarking mixed_workload/contextra_store_mixed_workload: Analyzing
+mixed_workload/contextra_store_mixed_workload
+                        time:   [50.632 ms 51.026 ms 51.461 ms]
+Found 2 outliers among 50 measurements (4.00%)
+  2 (4.00%) high severe
+Benchmarking mixed_workload/redb_mixed_workload
+Benchmarking mixed_workload/redb_mixed_workload: Warming up for 1.0000 s
+
+Warning: Unable to complete 50 samples in 3.0s. You may wish to increase target time to 3.7s, or reduce sample count to 40.
+Benchmarking mixed_workload/redb_mixed_workload: Collecting 50 samples in estimated 3.6580 s (50 iterations)
+Benchmarking mixed_workload/redb_mixed_workload: Analyzing
+mixed_workload/redb_mixed_workload
+                        time:   [1.3586 ms 1.9162 ms 2.5821 ms]
+Found 6 outliers among 50 measurements (12.00%)
+  6 (12.00%) high severe
+

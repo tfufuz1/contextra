@@ -1,0 +1,337 @@
+$ cargo bench -p contextra-crypto --bench deletion_proof_latency_bench --locked --features legacy-erasure -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot
+# cwd=/home/freddy/Projekte/contextra wiederholungen=3
+
+
+##### Lauf 1/3
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+    Finished `bench` profile [optimized] target(s) in 0.24s
+     Running benches/deletion_proof_latency_bench.rs (target/release/deps/deletion_proof_latency_bench-ab77ed94d402ca2e)
+Gnuplot not found, using plotters backend
+Benchmarking deletion_proof_creation_latency/1
+Benchmarking deletion_proof_creation_latency/1: Warming up for 1.0000 s
+Benchmarking deletion_proof_creation_latency/1: Collecting 50 samples in estimated 3.0009 s (3.1M iterations)
+Benchmarking deletion_proof_creation_latency/1: Analyzing
+deletion_proof_creation_latency/1
+                        time:   [1.3191 µs 2.1310 µs 3.0214 µs]
+Found 8 outliers among 50 measurements (16.00%)
+  2 (4.00%) high mild
+  6 (12.00%) high severe
+Benchmarking deletion_proof_creation_latency/100
+Benchmarking deletion_proof_creation_latency/100: Warming up for 1.0000 s
+Benchmarking deletion_proof_creation_latency/100: Collecting 50 samples in estimated 3.0013 s (46k iterations)
+Benchmarking deletion_proof_creation_latency/100: Analyzing
+deletion_proof_creation_latency/100
+                        time:   [65.405 µs 85.932 µs 109.12 µs]
+Found 9 outliers among 50 measurements (18.00%)
+  7 (14.00%) low severe
+  1 (2.00%) low mild
+  1 (2.00%) high mild
+Benchmarking deletion_proof_creation_latency/10000
+Benchmarking deletion_proof_creation_latency/10000: Warming up for 1.0000 s
+Benchmarking deletion_proof_creation_latency/10000: Collecting 20 samples in estimated 3.2107 s (1260 iterations)
+Benchmarking deletion_proof_creation_latency/10000: Analyzing
+deletion_proof_creation_latency/10000
+                        time:   [2.4237 ms 2.5942 ms 2.7910 ms]
+Found 2 outliers among 20 measurements (10.00%)
+  2 (10.00%) high mild
+Benchmarking deletion_proof_creation_latency/1000000
+Benchmarking deletion_proof_creation_latency/1000000: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 3.0s. You may wish to increase target time to 11.1s.
+Benchmarking deletion_proof_creation_latency/1000000: Collecting 10 samples in estimated 11.089 s (10 iterations)
+Benchmarking deletion_proof_creation_latency/1000000: Analyzing
+deletion_proof_creation_latency/1000000
+                        time:   [946.43 ms 992.64 ms 1.0405 s]
+
+Benchmarking deletion_proof_verification_latency/1
+Benchmarking deletion_proof_verification_latency/1: Warming up for 1.0000 s
+Benchmarking deletion_proof_verification_latency/1: Collecting 50 samples in estimated 3.0003 s (5.1M iterations)
+Benchmarking deletion_proof_verification_latency/1: Analyzing
+deletion_proof_verification_latency/1
+                        time:   [545.20 ns 596.58 ns 653.15 ns]
+Found 1 outliers among 50 measurements (2.00%)
+  1 (2.00%) high mild
+Benchmarking deletion_proof_verification_latency/100
+Benchmarking deletion_proof_verification_latency/100: Warming up for 1.0000 s
+Benchmarking deletion_proof_verification_latency/100: Collecting 50 samples in estimated 3.0017 s (1.5M iterations)
+Benchmarking deletion_proof_verification_latency/100: Analyzing
+deletion_proof_verification_latency/100
+                        time:   [520.90 ns 561.50 ns 613.23 ns]
+Found 11 outliers among 50 measurements (22.00%)
+  11 (22.00%) high severe
+Benchmarking deletion_proof_verification_latency/10000
+Benchmarking deletion_proof_verification_latency/10000: Warming up for 1.0000 s
+Benchmarking deletion_proof_verification_latency/10000: Collecting 20 samples in estimated 3.0001 s (5.5M iterations)
+Benchmarking deletion_proof_verification_latency/10000: Analyzing
+deletion_proof_verification_latency/10000
+                        time:   [497.94 ns 516.90 ns 532.30 ns]
+Benchmarking deletion_proof_verification_latency/1000000
+Benchmarking deletion_proof_verification_latency/1000000: Warming up for 1.0000 s
+Benchmarking deletion_proof_verification_latency/1000000: Collecting 10 samples in estimated 3.0000 s (6.2M iterations)
+Benchmarking deletion_proof_verification_latency/1000000: Analyzing
+deletion_proof_verification_latency/1000000
+                        time:   [542.42 ns 851.33 ns 1.5588 µs]
+
+Benchmarking deletion_proof_full_issuance_latency/1
+Benchmarking deletion_proof_full_issuance_latency/1: Warming up for 1.0000 s
+Benchmarking deletion_proof_full_issuance_latency/1: Collecting 50 samples in estimated 3.0016 s (578k iterations)
+Benchmarking deletion_proof_full_issuance_latency/1: Analyzing
+deletion_proof_full_issuance_latency/1
+                        time:   [6.2160 µs 10.882 µs 15.906 µs]
+Found 5 outliers among 50 measurements (10.00%)
+  5 (10.00%) high severe
+Benchmarking deletion_proof_full_issuance_latency/100
+Benchmarking deletion_proof_full_issuance_latency/100: Warming up for 1.0000 s
+Benchmarking deletion_proof_full_issuance_latency/100: Collecting 50 samples in estimated 3.0049 s (150k iterations)
+Benchmarking deletion_proof_full_issuance_latency/100: Analyzing
+deletion_proof_full_issuance_latency/100
+                        time:   [19.387 µs 19.977 µs 20.657 µs]
+Found 3 outliers among 50 measurements (6.00%)
+  3 (6.00%) high mild
+Benchmarking deletion_proof_full_issuance_latency/10000
+Benchmarking deletion_proof_full_issuance_latency/10000: Warming up for 1.0000 s
+Benchmarking deletion_proof_full_issuance_latency/10000: Collecting 20 samples in estimated 3.1169 s (1050 iterations)
+Benchmarking deletion_proof_full_issuance_latency/10000: Analyzing
+deletion_proof_full_issuance_latency/10000
+                        time:   [2.3764 ms 4.7608 ms 8.0212 ms]
+Found 3 outliers among 20 measurements (15.00%)
+  3 (15.00%) high severe
+Benchmarking deletion_proof_full_issuance_latency/1000000
+Benchmarking deletion_proof_full_issuance_latency/1000000: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 3.0s. You may wish to increase target time to 12.1s.
+Benchmarking deletion_proof_full_issuance_latency/1000000: Collecting 10 samples in estimated 12.058 s (10 iterations)
+Benchmarking deletion_proof_full_issuance_latency/1000000: Analyzing
+deletion_proof_full_issuance_latency/1000000
+                        time:   [1.0539 s 1.2926 s 1.6841 s]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) high mild
+  1 (10.00%) high severe
+
+
+##### Lauf 2/3
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+    Finished `bench` profile [optimized] target(s) in 0.27s
+     Running benches/deletion_proof_latency_bench.rs (target/release/deps/deletion_proof_latency_bench-ab77ed94d402ca2e)
+Gnuplot not found, using plotters backend
+Benchmarking deletion_proof_creation_latency/1
+Benchmarking deletion_proof_creation_latency/1: Warming up for 1.0000 s
+Benchmarking deletion_proof_creation_latency/1: Collecting 50 samples in estimated 3.0004 s (3.8M iterations)
+Benchmarking deletion_proof_creation_latency/1: Analyzing
+deletion_proof_creation_latency/1
+                        time:   [1.0139 µs 1.2994 µs 1.7017 µs]
+Found 9 outliers among 50 measurements (18.00%)
+  1 (2.00%) high mild
+  8 (16.00%) high severe
+Benchmarking deletion_proof_creation_latency/100
+Benchmarking deletion_proof_creation_latency/100: Warming up for 1.0000 s
+Benchmarking deletion_proof_creation_latency/100: Collecting 50 samples in estimated 3.0075 s (181k iterations)
+Benchmarking deletion_proof_creation_latency/100: Analyzing
+deletion_proof_creation_latency/100
+                        time:   [15.609 µs 16.462 µs 17.482 µs]
+Found 7 outliers among 50 measurements (14.00%)
+  1 (2.00%) low mild
+  4 (8.00%) high mild
+  2 (4.00%) high severe
+Benchmarking deletion_proof_creation_latency/10000
+Benchmarking deletion_proof_creation_latency/10000: Warming up for 1.0000 s
+Benchmarking deletion_proof_creation_latency/10000: Collecting 20 samples in estimated 3.9637 s (420 iterations)
+Benchmarking deletion_proof_creation_latency/10000: Analyzing
+deletion_proof_creation_latency/10000
+                        time:   [2.6850 ms 3.2230 ms 4.2982 ms]
+Benchmarking deletion_proof_creation_latency/1000000
+Benchmarking deletion_proof_creation_latency/1000000: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 3.0s. You may wish to increase target time to 10.6s.
+Benchmarking deletion_proof_creation_latency/1000000: Collecting 10 samples in estimated 10.596 s (10 iterations)
+Benchmarking deletion_proof_creation_latency/1000000: Analyzing
+deletion_proof_creation_latency/1000000
+                        time:   [919.92 ms 981.09 ms 1.0513 s]
+
+Benchmarking deletion_proof_verification_latency/1
+Benchmarking deletion_proof_verification_latency/1: Warming up for 1.0000 s
+Benchmarking deletion_proof_verification_latency/1: Collecting 50 samples in estimated 3.0004 s (5.2M iterations)
+Benchmarking deletion_proof_verification_latency/1: Analyzing
+deletion_proof_verification_latency/1
+                        time:   [541.86 ns 579.08 ns 621.35 ns]
+Found 4 outliers among 50 measurements (8.00%)
+  4 (8.00%) high mild
+Benchmarking deletion_proof_verification_latency/100
+Benchmarking deletion_proof_verification_latency/100: Warming up for 1.0000 s
+Benchmarking deletion_proof_verification_latency/100: Collecting 50 samples in estimated 3.0003 s (1.7M iterations)
+Benchmarking deletion_proof_verification_latency/100: Analyzing
+deletion_proof_verification_latency/100
+                        time:   [475.12 ns 508.32 ns 537.46 ns]
+Found 5 outliers among 50 measurements (10.00%)
+  5 (10.00%) high severe
+Benchmarking deletion_proof_verification_latency/10000
+Benchmarking deletion_proof_verification_latency/10000: Warming up for 1.0000 s
+Benchmarking deletion_proof_verification_latency/10000: Collecting 20 samples in estimated 3.0001 s (5.4M iterations)
+Benchmarking deletion_proof_verification_latency/10000: Analyzing
+deletion_proof_verification_latency/10000
+                        time:   [511.49 ns 537.11 ns 565.17 ns]
+Benchmarking deletion_proof_verification_latency/1000000
+Benchmarking deletion_proof_verification_latency/1000000: Warming up for 1.0000 s
+Benchmarking deletion_proof_verification_latency/1000000: Collecting 10 samples in estimated 3.0000 s (6.1M iterations)
+Benchmarking deletion_proof_verification_latency/1000000: Analyzing
+deletion_proof_verification_latency/1000000
+                        time:   [534.50 ns 765.51 ns 1.3779 µs]
+
+Benchmarking deletion_proof_full_issuance_latency/1
+Benchmarking deletion_proof_full_issuance_latency/1: Warming up for 1.0000 s
+Benchmarking deletion_proof_full_issuance_latency/1: Collecting 50 samples in estimated 3.0026 s (599k iterations)
+Benchmarking deletion_proof_full_issuance_latency/1: Analyzing
+deletion_proof_full_issuance_latency/1
+                        time:   [6.8606 µs 10.543 µs 15.089 µs]
+Found 9 outliers among 50 measurements (18.00%)
+  1 (2.00%) high mild
+  8 (16.00%) high severe
+Benchmarking deletion_proof_full_issuance_latency/100
+Benchmarking deletion_proof_full_issuance_latency/100: Warming up for 1.0000 s
+Benchmarking deletion_proof_full_issuance_latency/100: Collecting 50 samples in estimated 3.0070 s (149k iterations)
+Benchmarking deletion_proof_full_issuance_latency/100: Analyzing
+deletion_proof_full_issuance_latency/100
+                        time:   [24.963 µs 44.270 µs 65.174 µs]
+Found 4 outliers among 50 measurements (8.00%)
+  4 (8.00%) high severe
+Benchmarking deletion_proof_full_issuance_latency/10000
+Benchmarking deletion_proof_full_issuance_latency/10000: Warming up for 1.0000 s
+Benchmarking deletion_proof_full_issuance_latency/10000: Collecting 20 samples in estimated 3.0826 s (1260 iterations)
+Benchmarking deletion_proof_full_issuance_latency/10000: Analyzing
+deletion_proof_full_issuance_latency/10000
+                        time:   [2.2546 ms 2.3813 ms 2.5272 ms]
+Found 1 outliers among 20 measurements (5.00%)
+  1 (5.00%) high mild
+Benchmarking deletion_proof_full_issuance_latency/1000000
+Benchmarking deletion_proof_full_issuance_latency/1000000: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 3.0s. You may wish to increase target time to 35.2s.
+Benchmarking deletion_proof_full_issuance_latency/1000000: Collecting 10 samples in estimated 35.189 s (10 iterations)
+Benchmarking deletion_proof_full_issuance_latency/1000000: Analyzing
+deletion_proof_full_issuance_latency/1000000
+                        time:   [958.16 ms 1.3514 s 1.9417 s]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high severe
+
+
+##### Lauf 3/3
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+    Finished `bench` profile [optimized] target(s) in 0.19s
+     Running benches/deletion_proof_latency_bench.rs (target/release/deps/deletion_proof_latency_bench-ab77ed94d402ca2e)
+Gnuplot not found, using plotters backend
+Benchmarking deletion_proof_creation_latency/1
+Benchmarking deletion_proof_creation_latency/1: Warming up for 1.0000 s
+Benchmarking deletion_proof_creation_latency/1: Collecting 50 samples in estimated 3.0005 s (3.5M iterations)
+Benchmarking deletion_proof_creation_latency/1: Analyzing
+deletion_proof_creation_latency/1
+                        time:   [1.0144 µs 1.7661 µs 2.6534 µs]
+Found 6 outliers among 50 measurements (12.00%)
+  1 (2.00%) high mild
+  5 (10.00%) high severe
+Benchmarking deletion_proof_creation_latency/100
+Benchmarking deletion_proof_creation_latency/100: Warming up for 1.0000 s
+Benchmarking deletion_proof_creation_latency/100: Collecting 50 samples in estimated 3.0046 s (189k iterations)
+Benchmarking deletion_proof_creation_latency/100: Analyzing
+deletion_proof_creation_latency/100
+                        time:   [14.968 µs 15.557 µs 16.301 µs]
+Found 2 outliers among 50 measurements (4.00%)
+  2 (4.00%) high mild
+Benchmarking deletion_proof_creation_latency/10000
+Benchmarking deletion_proof_creation_latency/10000: Warming up for 1.0000 s
+Benchmarking deletion_proof_creation_latency/10000: Collecting 20 samples in estimated 5.3386 s (420 iterations)
+Benchmarking deletion_proof_creation_latency/10000: Analyzing
+deletion_proof_creation_latency/10000
+                        time:   [2.5403 ms 2.7385 ms 2.8977 ms]
+Benchmarking deletion_proof_creation_latency/1000000
+Benchmarking deletion_proof_creation_latency/1000000: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 3.0s. You may wish to increase target time to 10.5s.
+Benchmarking deletion_proof_creation_latency/1000000: Collecting 10 samples in estimated 10.511 s (10 iterations)
+Benchmarking deletion_proof_creation_latency/1000000: Analyzing
+deletion_proof_creation_latency/1000000
+                        time:   [909.48 ms 1.2030 s 1.7103 s]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+
+Benchmarking deletion_proof_verification_latency/1
+Benchmarking deletion_proof_verification_latency/1: Warming up for 1.0000 s
+Benchmarking deletion_proof_verification_latency/1: Collecting 50 samples in estimated 3.0006 s (5.9M iterations)
+Benchmarking deletion_proof_verification_latency/1: Analyzing
+deletion_proof_verification_latency/1
+                        time:   [486.75 ns 509.47 ns 535.12 ns]
+Benchmarking deletion_proof_verification_latency/100
+Benchmarking deletion_proof_verification_latency/100: Warming up for 1.0000 s
+Benchmarking deletion_proof_verification_latency/100: Collecting 50 samples in estimated 3.0012 s (2.9M iterations)
+Benchmarking deletion_proof_verification_latency/100: Analyzing
+deletion_proof_verification_latency/100
+                        time:   [632.34 ns 798.53 ns 1.0483 µs]
+Benchmarking deletion_proof_verification_latency/10000
+Benchmarking deletion_proof_verification_latency/10000: Warming up for 1.0000 s
+Benchmarking deletion_proof_verification_latency/10000: Collecting 20 samples in estimated 3.0000 s (5.5M iterations)
+Benchmarking deletion_proof_verification_latency/10000: Analyzing
+deletion_proof_verification_latency/10000
+                        time:   [508.02 ns 530.02 ns 551.26 ns]
+Benchmarking deletion_proof_verification_latency/1000000
+Benchmarking deletion_proof_verification_latency/1000000: Warming up for 1.0000 s
+Benchmarking deletion_proof_verification_latency/1000000: Collecting 10 samples in estimated 3.0001 s (2.2M iterations)
+Benchmarking deletion_proof_verification_latency/1000000: Analyzing
+deletion_proof_verification_latency/1000000
+                        time:   [472.93 ns 595.95 ns 933.59 ns]
+
+Benchmarking deletion_proof_full_issuance_latency/1
+Benchmarking deletion_proof_full_issuance_latency/1: Warming up for 1.0000 s
+Benchmarking deletion_proof_full_issuance_latency/1: Collecting 50 samples in estimated 3.0018 s (611k iterations)
+Benchmarking deletion_proof_full_issuance_latency/1: Analyzing
+deletion_proof_full_issuance_latency/1
+                        time:   [4.1637 µs 4.3410 µs 4.5582 µs]
+Found 1 outliers among 50 measurements (2.00%)
+  1 (2.00%) high mild
+Benchmarking deletion_proof_full_issuance_latency/100
+Benchmarking deletion_proof_full_issuance_latency/100: Warming up for 1.0000 s
+Benchmarking deletion_proof_full_issuance_latency/100: Collecting 50 samples in estimated 3.0295 s (20k iterations)
+Benchmarking deletion_proof_full_issuance_latency/100: Analyzing
+deletion_proof_full_issuance_latency/100
+                        time:   [57.932 µs 78.415 µs 104.17 µs]
+Found 12 outliers among 50 measurements (24.00%)
+  12 (24.00%) low severe
+Benchmarking deletion_proof_full_issuance_latency/10000
+Benchmarking deletion_proof_full_issuance_latency/10000: Warming up for 1.0000 s
+Benchmarking deletion_proof_full_issuance_latency/10000: Collecting 20 samples in estimated 3.2981 s (1260 iterations)
+Benchmarking deletion_proof_full_issuance_latency/10000: Analyzing
+deletion_proof_full_issuance_latency/10000
+                        time:   [2.1722 ms 2.2583 ms 2.3908 ms]
+Benchmarking deletion_proof_full_issuance_latency/1000000
+Benchmarking deletion_proof_full_issuance_latency/1000000: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 3.0s. You may wish to increase target time to 11.9s.
+Benchmarking deletion_proof_full_issuance_latency/1000000: Collecting 10 samples in estimated 11.894 s (10 iterations)
+Benchmarking deletion_proof_full_issuance_latency/1000000: Analyzing
+deletion_proof_full_issuance_latency/1000000
+                        time:   [1.0006 s 1.0480 s 1.1019 s]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+

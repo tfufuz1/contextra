@@ -1,0 +1,326 @@
+$ cargo bench -p contextra-crypto --bench crypto_benchmarks --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot
+# cwd=/home/freddy/Projekte/contextra wiederholungen=3
+
+
+##### Lauf 1/3
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+    Finished `bench` profile [optimized] target(s) in 0.30s
+     Running benches/crypto_benchmarks.rs (target/release/deps/crypto_benchmarks-bb3a990ae8794613)
+Gnuplot not found, using plotters backend
+Benchmarking aes_256_gcm_siv_encrypt/1024
+Benchmarking aes_256_gcm_siv_encrypt/1024: Warming up for 1.0000 s
+Benchmarking aes_256_gcm_siv_encrypt/1024: Collecting 50 samples in estimated 3.0000 s (1.5M iterations)
+Benchmarking aes_256_gcm_siv_encrypt/1024: Analyzing
+aes_256_gcm_siv_encrypt/1024
+                        time:   [2.7896 µs 4.3561 µs 6.2042 µs]
+                        thrpt:  [157.40 MiB/s 224.18 MiB/s 350.08 MiB/s]
+Found 7 outliers among 50 measurements (14.00%)
+  7 (14.00%) high severe
+Benchmarking aes_256_gcm_siv_encrypt/65536
+Benchmarking aes_256_gcm_siv_encrypt/65536: Warming up for 1.0000 s
+Benchmarking aes_256_gcm_siv_encrypt/65536: Collecting 50 samples in estimated 3.0123 s (36k iterations)
+Benchmarking aes_256_gcm_siv_encrypt/65536: Analyzing
+aes_256_gcm_siv_encrypt/65536
+                        time:   [93.636 µs 100.29 µs 106.69 µs]
+                        thrpt:  [585.80 MiB/s 623.17 MiB/s 667.48 MiB/s]
+Found 1 outliers among 50 measurements (2.00%)
+  1 (2.00%) high mild
+Benchmarking aes_256_gcm_siv_encrypt/1048576
+Benchmarking aes_256_gcm_siv_encrypt/1048576: Warming up for 1.0000 s
+
+Warning: Unable to complete 50 samples in 3.0s. You may wish to increase target time to 5.9s, enable flat sampling, or reduce sample count to 20.
+Benchmarking aes_256_gcm_siv_encrypt/1048576: Collecting 50 samples in estimated 5.9033 s (1275 iterations)
+Benchmarking aes_256_gcm_siv_encrypt/1048576: Analyzing
+aes_256_gcm_siv_encrypt/1048576
+                        time:   [1.2960 ms 1.3484 ms 1.4040 ms]
+                        thrpt:  [712.24 MiB/s 741.62 MiB/s 771.58 MiB/s]
+Found 6 outliers among 50 measurements (12.00%)
+  1 (2.00%) high mild
+  5 (10.00%) high severe
+Benchmarking aes_256_gcm_siv_encrypt/16777216
+Benchmarking aes_256_gcm_siv_encrypt/16777216: Warming up for 1.0000 s
+Benchmarking aes_256_gcm_siv_encrypt/16777216: Collecting 50 samples in estimated 3.7170 s (150 iterations)
+Benchmarking aes_256_gcm_siv_encrypt/16777216: Analyzing
+aes_256_gcm_siv_encrypt/16777216
+                        time:   [30.874 ms 41.752 ms 54.278 ms]
+                        thrpt:  [294.78 MiB/s 383.22 MiB/s 518.24 MiB/s]
+Found 9 outliers among 50 measurements (18.00%)
+  2 (4.00%) high mild
+  7 (14.00%) high severe
+
+Benchmarking aes_256_gcm_siv_decrypt/1024
+Benchmarking aes_256_gcm_siv_decrypt/1024: Warming up for 1.0000 s
+Benchmarking aes_256_gcm_siv_decrypt/1024: Collecting 50 samples in estimated 3.0004 s (1.4M iterations)
+Benchmarking aes_256_gcm_siv_decrypt/1024: Analyzing
+aes_256_gcm_siv_decrypt/1024
+                        time:   [2.0419 µs 2.1474 µs 2.2524 µs]
+                        thrpt:  [433.56 MiB/s 454.77 MiB/s 478.27 MiB/s]
+Benchmarking aes_256_gcm_siv_decrypt/65536
+Benchmarking aes_256_gcm_siv_decrypt/65536: Warming up for 1.0000 s
+Benchmarking aes_256_gcm_siv_decrypt/65536: Collecting 50 samples in estimated 3.1830 s (18k iterations)
+Benchmarking aes_256_gcm_siv_decrypt/65536: Analyzing
+aes_256_gcm_siv_decrypt/65536
+                        time:   [102.90 µs 113.65 µs 128.52 µs]
+                        thrpt:  [486.32 MiB/s 549.92 MiB/s 607.39 MiB/s]
+Benchmarking aes_256_gcm_siv_decrypt/1048576
+Benchmarking aes_256_gcm_siv_decrypt/1048576: Warming up for 1.0000 s
+Benchmarking aes_256_gcm_siv_decrypt/1048576: Collecting 50 samples in estimated 4.2263 s (2550 iterations)
+Benchmarking aes_256_gcm_siv_decrypt/1048576: Analyzing
+aes_256_gcm_siv_decrypt/1048576
+                        time:   [2.2206 ms 3.4783 ms 5.0289 ms]
+                        thrpt:  [198.85 MiB/s 287.50 MiB/s 450.32 MiB/s]
+Found 4 outliers among 50 measurements (8.00%)
+  4 (8.00%) high severe
+Benchmarking aes_256_gcm_siv_decrypt/16777216
+Benchmarking aes_256_gcm_siv_decrypt/16777216: Warming up for 1.0000 s
+Benchmarking aes_256_gcm_siv_decrypt/16777216: Collecting 50 samples in estimated 4.7868 s (100 iterations)
+Benchmarking aes_256_gcm_siv_decrypt/16777216: Analyzing
+aes_256_gcm_siv_decrypt/16777216
+                        time:   [42.897 ms 44.863 ms 46.769 ms]
+                        thrpt:  [342.10 MiB/s 356.64 MiB/s 372.99 MiB/s]
+Found 6 outliers among 50 measurements (12.00%)
+  5 (10.00%) low mild
+  1 (2.00%) high mild
+
+Benchmarking hkdf_key_derivation_latency
+Benchmarking hkdf_key_derivation_latency: Warming up for 1.0000 s
+Benchmarking hkdf_key_derivation_latency: Collecting 50 samples in estimated 3.0000 s (1.4M iterations)
+Benchmarking hkdf_key_derivation_latency: Analyzing
+hkdf_key_derivation_latency
+                        time:   [2.1162 µs 2.2530 µs 2.4036 µs]
+Found 5 outliers among 50 measurements (10.00%)
+  3 (6.00%) high mild
+  2 (4.00%) high severe
+
+Benchmarking hmac_sha256_integrity_key_derivation
+Benchmarking hmac_sha256_integrity_key_derivation: Warming up for 1.0000 s
+Benchmarking hmac_sha256_integrity_key_derivation: Collecting 50 samples in estimated 3.0003 s (8.4M iterations)
+Benchmarking hmac_sha256_integrity_key_derivation: Analyzing
+hmac_sha256_integrity_key_derivation
+                        time:   [426.10 ns 581.38 ns 797.05 ns]
+Found 12 outliers among 50 measurements (24.00%)
+  12 (24.00%) high severe
+
+
+##### Lauf 2/3
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+    Finished `bench` profile [optimized] target(s) in 0.34s
+     Running benches/crypto_benchmarks.rs (target/release/deps/crypto_benchmarks-bb3a990ae8794613)
+Gnuplot not found, using plotters backend
+Benchmarking aes_256_gcm_siv_encrypt/1024
+Benchmarking aes_256_gcm_siv_encrypt/1024: Warming up for 1.0000 s
+Benchmarking aes_256_gcm_siv_encrypt/1024: Collecting 50 samples in estimated 3.0021 s (1.3M iterations)
+Benchmarking aes_256_gcm_siv_encrypt/1024: Analyzing
+aes_256_gcm_siv_encrypt/1024
+                        time:   [1.9445 µs 2.0280 µs 2.1162 µs]
+                        thrpt:  [461.46 MiB/s 481.54 MiB/s 502.23 MiB/s]
+Benchmarking aes_256_gcm_siv_encrypt/65536
+Benchmarking aes_256_gcm_siv_encrypt/65536: Warming up for 1.0000 s
+Benchmarking aes_256_gcm_siv_encrypt/65536: Collecting 50 samples in estimated 3.0361 s (33k iterations)
+Benchmarking aes_256_gcm_siv_encrypt/65536: Analyzing
+aes_256_gcm_siv_encrypt/65536
+                        time:   [122.63 µs 165.40 µs 225.59 µs]
+                        thrpt:  [277.06 MiB/s 377.87 MiB/s 509.66 MiB/s]
+Found 11 outliers among 50 measurements (22.00%)
+  11 (22.00%) high severe
+Benchmarking aes_256_gcm_siv_encrypt/1048576
+Benchmarking aes_256_gcm_siv_encrypt/1048576: Warming up for 1.0000 s
+Benchmarking aes_256_gcm_siv_encrypt/1048576: Collecting 50 samples in estimated 3.7597 s (2550 iterations)
+Benchmarking aes_256_gcm_siv_encrypt/1048576: Analyzing
+aes_256_gcm_siv_encrypt/1048576
+                        time:   [1.6646 ms 2.9970 ms 4.5094 ms]
+                        thrpt:  [221.76 MiB/s 333.67 MiB/s 600.76 MiB/s]
+Found 5 outliers among 50 measurements (10.00%)
+  1 (2.00%) high mild
+  4 (8.00%) high severe
+Benchmarking aes_256_gcm_siv_encrypt/16777216
+Benchmarking aes_256_gcm_siv_encrypt/16777216: Warming up for 1.0000 s
+Benchmarking aes_256_gcm_siv_encrypt/16777216: Collecting 50 samples in estimated 3.8559 s (150 iterations)
+Benchmarking aes_256_gcm_siv_encrypt/16777216: Analyzing
+aes_256_gcm_siv_encrypt/16777216
+                        time:   [24.642 ms 25.855 ms 27.239 ms]
+                        thrpt:  [587.39 MiB/s 618.84 MiB/s 649.29 MiB/s]
+Found 4 outliers among 50 measurements (8.00%)
+  3 (6.00%) high mild
+  1 (2.00%) high severe
+
+Benchmarking aes_256_gcm_siv_decrypt/1024
+Benchmarking aes_256_gcm_siv_decrypt/1024: Warming up for 1.0000 s
+Benchmarking aes_256_gcm_siv_decrypt/1024: Collecting 50 samples in estimated 3.0034 s (389k iterations)
+Benchmarking aes_256_gcm_siv_decrypt/1024: Analyzing
+aes_256_gcm_siv_decrypt/1024
+                        time:   [7.0913 µs 9.4306 µs 12.297 µs]
+                        thrpt:  [79.414 MiB/s 103.55 MiB/s 137.71 MiB/s]
+Found 12 outliers among 50 measurements (24.00%)
+  9 (18.00%) low severe
+  1 (2.00%) low mild
+  2 (4.00%) high severe
+Benchmarking aes_256_gcm_siv_decrypt/65536
+Benchmarking aes_256_gcm_siv_decrypt/65536: Warming up for 1.0000 s
+Benchmarking aes_256_gcm_siv_decrypt/65536: Collecting 50 samples in estimated 3.0451 s (19k iterations)
+Benchmarking aes_256_gcm_siv_decrypt/65536: Analyzing
+aes_256_gcm_siv_decrypt/65536
+                        time:   [152.49 µs 204.04 µs 276.54 µs]
+                        thrpt:  [226.01 MiB/s 306.31 MiB/s 409.87 MiB/s]
+Benchmarking aes_256_gcm_siv_decrypt/1048576
+Benchmarking aes_256_gcm_siv_decrypt/1048576: Warming up for 1.0000 s
+Benchmarking aes_256_gcm_siv_decrypt/1048576: Collecting 50 samples in estimated 3.4886 s (2550 iterations)
+Benchmarking aes_256_gcm_siv_decrypt/1048576: Analyzing
+aes_256_gcm_siv_decrypt/1048576
+                        time:   [1.4474 ms 1.5088 ms 1.5830 ms]
+                        thrpt:  [631.72 MiB/s 662.76 MiB/s 690.89 MiB/s]
+Found 5 outliers among 50 measurements (10.00%)
+  1 (2.00%) low mild
+  4 (8.00%) high mild
+Benchmarking aes_256_gcm_siv_decrypt/16777216
+Benchmarking aes_256_gcm_siv_decrypt/16777216: Warming up for 1.0000 s
+Benchmarking aes_256_gcm_siv_decrypt/16777216: Collecting 50 samples in estimated 3.3410 s (100 iterations)
+Benchmarking aes_256_gcm_siv_decrypt/16777216: Analyzing
+aes_256_gcm_siv_decrypt/16777216
+                        time:   [33.104 ms 45.215 ms 59.254 ms]
+                        thrpt:  [270.02 MiB/s 353.86 MiB/s 483.32 MiB/s]
+Found 8 outliers among 50 measurements (16.00%)
+  8 (16.00%) high severe
+
+Benchmarking hkdf_key_derivation_latency
+Benchmarking hkdf_key_derivation_latency: Warming up for 1.0000 s
+Benchmarking hkdf_key_derivation_latency: Collecting 50 samples in estimated 3.0013 s (1.6M iterations)
+Benchmarking hkdf_key_derivation_latency: Analyzing
+hkdf_key_derivation_latency
+                        time:   [2.4294 µs 3.7802 µs 5.4831 µs]
+Found 8 outliers among 50 measurements (16.00%)
+  8 (16.00%) high severe
+
+Benchmarking hmac_sha256_integrity_key_derivation
+Benchmarking hmac_sha256_integrity_key_derivation: Warming up for 1.0000 s
+Benchmarking hmac_sha256_integrity_key_derivation: Collecting 50 samples in estimated 3.0003 s (11M iterations)
+Benchmarking hmac_sha256_integrity_key_derivation: Analyzing
+hmac_sha256_integrity_key_derivation
+                        time:   [283.37 ns 296.81 ns 312.57 ns]
+Found 2 outliers among 50 measurements (4.00%)
+  2 (4.00%) high mild
+
+
+##### Lauf 3/3
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+    Finished `bench` profile [optimized] target(s) in 1.65s
+     Running benches/crypto_benchmarks.rs (target/release/deps/crypto_benchmarks-bb3a990ae8794613)
+Gnuplot not found, using plotters backend
+Benchmarking aes_256_gcm_siv_encrypt/1024
+Benchmarking aes_256_gcm_siv_encrypt/1024: Warming up for 1.0000 s
+Benchmarking aes_256_gcm_siv_encrypt/1024: Collecting 50 samples in estimated 3.0032 s (649k iterations)
+Benchmarking aes_256_gcm_siv_encrypt/1024: Analyzing
+aes_256_gcm_siv_encrypt/1024
+                        time:   [1.6498 µs 1.7160 µs 1.7935 µs]
+                        thrpt:  [544.49 MiB/s 569.10 MiB/s 591.92 MiB/s]
+Found 1 outliers among 50 measurements (2.00%)
+  1 (2.00%) high mild
+Benchmarking aes_256_gcm_siv_encrypt/65536
+Benchmarking aes_256_gcm_siv_encrypt/65536: Warming up for 1.0000 s
+Benchmarking aes_256_gcm_siv_encrypt/65536: Collecting 50 samples in estimated 3.0207 s (34k iterations)
+Benchmarking aes_256_gcm_siv_encrypt/65536: Analyzing
+aes_256_gcm_siv_encrypt/65536
+                        time:   [91.133 µs 152.11 µs 231.47 µs]
+                        thrpt:  [270.02 MiB/s 410.90 MiB/s 685.81 MiB/s]
+Found 4 outliers among 50 measurements (8.00%)
+  1 (2.00%) high mild
+  3 (6.00%) high severe
+Benchmarking aes_256_gcm_siv_encrypt/1048576
+Benchmarking aes_256_gcm_siv_encrypt/1048576: Warming up for 1.0000 s
+
+Warning: Unable to complete 50 samples in 3.0s. You may wish to increase target time to 5.0s, enable flat sampling, or reduce sample count to 20.
+Benchmarking aes_256_gcm_siv_encrypt/1048576: Collecting 50 samples in estimated 5.0106 s (1275 iterations)
+Benchmarking aes_256_gcm_siv_encrypt/1048576: Analyzing
+aes_256_gcm_siv_encrypt/1048576
+                        time:   [1.6668 ms 1.8157 ms 2.0214 ms]
+                        thrpt:  [494.70 MiB/s 550.75 MiB/s 599.96 MiB/s]
+Benchmarking aes_256_gcm_siv_encrypt/16777216
+Benchmarking aes_256_gcm_siv_encrypt/16777216: Warming up for 1.0000 s
+Benchmarking aes_256_gcm_siv_encrypt/16777216: Collecting 50 samples in estimated 3.5504 s (100 iterations)
+Benchmarking aes_256_gcm_siv_encrypt/16777216: Analyzing
+aes_256_gcm_siv_encrypt/16777216
+                        time:   [35.722 ms 51.058 ms 68.588 ms]
+                        thrpt:  [233.28 MiB/s 313.37 MiB/s 447.90 MiB/s]
+Found 9 outliers among 50 measurements (18.00%)
+  9 (18.00%) high severe
+
+Benchmarking aes_256_gcm_siv_decrypt/1024
+Benchmarking aes_256_gcm_siv_decrypt/1024: Warming up for 1.0000 s
+Benchmarking aes_256_gcm_siv_decrypt/1024: Collecting 50 samples in estimated 3.0006 s (1.4M iterations)
+Benchmarking aes_256_gcm_siv_decrypt/1024: Analyzing
+aes_256_gcm_siv_decrypt/1024
+                        time:   [2.6113 µs 4.6934 µs 6.9512 µs]
+                        thrpt:  [140.49 MiB/s 208.07 MiB/s 373.97 MiB/s]
+Found 7 outliers among 50 measurements (14.00%)
+  2 (4.00%) high mild
+  5 (10.00%) high severe
+Benchmarking aes_256_gcm_siv_decrypt/65536
+Benchmarking aes_256_gcm_siv_decrypt/65536: Warming up for 1.0000 s
+Benchmarking aes_256_gcm_siv_decrypt/65536: Collecting 50 samples in estimated 3.0187 s (36k iterations)
+Benchmarking aes_256_gcm_siv_decrypt/65536: Analyzing
+aes_256_gcm_siv_decrypt/65536
+                        time:   [88.656 µs 93.324 µs 98.376 µs]
+                        thrpt:  [635.31 MiB/s 669.71 MiB/s 704.97 MiB/s]
+Found 1 outliers among 50 measurements (2.00%)
+  1 (2.00%) high mild
+Benchmarking aes_256_gcm_siv_decrypt/1048576
+Benchmarking aes_256_gcm_siv_decrypt/1048576: Warming up for 1.0000 s
+
+Warning: Unable to complete 50 samples in 3.0s. You may wish to increase target time to 4.2s, enable flat sampling, or reduce sample count to 20.
+Benchmarking aes_256_gcm_siv_decrypt/1048576: Collecting 50 samples in estimated 4.1847 s (1275 iterations)
+Benchmarking aes_256_gcm_siv_decrypt/1048576: Analyzing
+aes_256_gcm_siv_decrypt/1048576
+                        time:   [1.6450 ms 1.9866 ms 2.5107 ms]
+                        thrpt:  [398.29 MiB/s 503.38 MiB/s 607.91 MiB/s]
+Benchmarking aes_256_gcm_siv_decrypt/16777216
+Benchmarking aes_256_gcm_siv_decrypt/16777216: Warming up for 1.0000 s
+Benchmarking aes_256_gcm_siv_decrypt/16777216: Collecting 50 samples in estimated 4.1110 s (150 iterations)
+Benchmarking aes_256_gcm_siv_decrypt/16777216: Analyzing
+aes_256_gcm_siv_decrypt/16777216
+                        time:   [34.204 ms 45.142 ms 57.865 ms]
+                        thrpt:  [276.51 MiB/s 354.43 MiB/s 467.79 MiB/s]
+Found 8 outliers among 50 measurements (16.00%)
+  1 (2.00%) high mild
+  7 (14.00%) high severe
+
+Benchmarking hkdf_key_derivation_latency
+Benchmarking hkdf_key_derivation_latency: Warming up for 1.0000 s
+Benchmarking hkdf_key_derivation_latency: Collecting 50 samples in estimated 3.0006 s (1.6M iterations)
+Benchmarking hkdf_key_derivation_latency: Analyzing
+hkdf_key_derivation_latency
+                        time:   [2.2219 µs 4.2531 µs 6.3807 µs]
+Found 4 outliers among 50 measurements (8.00%)
+  1 (2.00%) high mild
+  3 (6.00%) high severe
+
+Benchmarking hmac_sha256_integrity_key_derivation
+Benchmarking hmac_sha256_integrity_key_derivation: Warming up for 1.0000 s
+Benchmarking hmac_sha256_integrity_key_derivation: Collecting 50 samples in estimated 3.0002 s (7.7M iterations)
+Benchmarking hmac_sha256_integrity_key_derivation: Analyzing
+hmac_sha256_integrity_key_derivation
+                        time:   [279.67 ns 295.75 ns 315.05 ns]
+

@@ -1,0 +1,237 @@
+$ cargo bench -p contextra-bench --bench competitive_kv --locked --no-run
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1 timeout=7200s speicherlimit=0.0GiB TMPDIR=/home/freddy/Projekte/contextra/evidence/bench-20261129T200542Z-bca05eadf/tmp
+
+   Compiling contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+   Compiling contextra-sync v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sync)
+   Compiling contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+   Compiling contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto)
+   Compiling contextra-mvcc v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-mvcc)
+   Compiling contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+   Compiling contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph)
+   Compiling contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text)
+   Compiling contextra-rank v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-rank)
+   Compiling contextra-checkpoint v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-checkpoint)
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated trait `contextra_ports::Purger`: Ersetzt durch ErasureLayer (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/compat/purge.rs:9:44
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                            ^^^^^^
+  |
+  = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/compat/purge.rs:9:52
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                                    ^^^^^^^^^^
+
+warning: unreachable pattern
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:195:17
+    |
+195 |                 other => {
+    |                 ^^^^^ no value can reach this
+    |
+note: multiple earlier patterns match some of the same values
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:195:17
+    |
+192 |                 DistanceMetric::Cosine => 1.0 - final_dist,
+    |                 ---------------------- matches some of the same values
+193 |                 DistanceMetric::Euclidean => 1.0 / (1.0 + final_dist),
+    |                 ------------------------- matches some of the same values
+194 |                 DistanceMetric::DotProduct => -final_dist,
+    |                 -------------------------- matches some of the same values
+195 |                 other => {
+    |                 ^^^^^ collectively making this unreachable
+    = note: `#[warn(unreachable_patterns)]` on by default
+
+warning: unreachable pattern
+   --> crates/contextra-vector/src/hnsw/core_search.rs:406:17
+    |
+406 |                 other => {
+    |                 ^^^^^ no value can reach this
+    |
+note: multiple earlier patterns match some of the same values
+   --> crates/contextra-vector/src/hnsw/core_search.rs:406:17
+    |
+403 |                 DistanceMetric::Cosine => 1.0 - final_dist,
+    |                 ---------------------- matches some of the same values
+404 |                 DistanceMetric::Euclidean => 1.0 / (1.0 + final_dist),
+    |                 ------------------------- matches some of the same values
+405 |                 DistanceMetric::DotProduct => -final_dist,
+    |                 -------------------------- matches some of the same values
+406 |                 other => {
+    |                 ^^^^^ collectively making this unreachable
+
+warning: unreachable pattern
+   --> crates/contextra-vector/src/hnsw/core_search.rs:697:21
+    |
+697 |                     other => {
+    |                     ^^^^^ no value can reach this
+    |
+note: multiple earlier patterns match some of the same values
+   --> crates/contextra-vector/src/hnsw/core_search.rs:697:21
+    |
+694 |                     DistanceMetric::Cosine => 1.0 - final_dist,
+    |                     ---------------------- matches some of the same values
+695 |                     DistanceMetric::Euclidean => 1.0 / (1.0 + final_dist),
+    |                     ------------------------- matches some of the same values
+696 |                     DistanceMetric::DotProduct => -final_dist,
+    |                     -------------------------- matches some of the same values
+697 |                     other => {
+    |                     ^^^^^ collectively making this unreachable
+
+warning: unreachable pattern
+   --> crates/contextra-vector/src/distance.rs:154:13
+    |
+154 |             _ => Err(VectorError::InvalidInput("Unsupported distance metric".into())),
+    |             ^ no value can reach this
+    |
+note: multiple earlier patterns match some of the same values
+   --> crates/contextra-vector/src/distance.rs:154:13
+    |
+151 |             DistanceMetric::Cosine => self.cosine_distance(a, b),
+    |             ---------------------- matches some of the same values
+152 |             DistanceMetric::Euclidean => self.euclidean_distance(a, b),
+    |             ------------------------- matches some of the same values
+153 |             DistanceMetric::DotProduct => self.dot_product_distance(a, b),
+    |             -------------------------- matches some of the same values
+154 |             _ => Err(VectorError::InvalidInput("Unsupported distance metric".into())),
+    |             ^ collectively making this unreachable
+
+warning: unreachable pattern
+   --> crates/contextra-vector/src/distance.rs:216:13
+    |
+216 |             _ => Err(VectorError::InvalidInput("Unsupported distance metric".into())),
+    |             ^ no value can reach this
+    |
+note: multiple earlier patterns match some of the same values
+   --> crates/contextra-vector/src/distance.rs:216:13
+    |
+173 |             DistanceMetric::Cosine => {
+    |             ---------------------- matches some of the same values
+...
+195 |             DistanceMetric::Euclidean => {
+    |             ------------------------- matches some of the same values
+...
+206 |             DistanceMetric::DotProduct => {
+    |             -------------------------- matches some of the same values
+...
+216 |             _ => Err(VectorError::InvalidInput("Unsupported distance metric".into())),
+    |             ^ collectively making this unreachable
+
+warning: unreachable pattern
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:801:17
+    |
+801 |                 _ => 1.0 / (1.0 + final_dist),
+    |                 ^ no value can reach this
+    |
+note: multiple earlier patterns match some of the same values
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:801:17
+    |
+798 |                 DistanceMetric::Cosine => 1.0 - final_dist,
+    |                 ---------------------- matches some of the same values
+799 |                 DistanceMetric::Euclidean => 1.0 / (1.0 + final_dist),
+    |                 ------------------------- matches some of the same values
+800 |                 DistanceMetric::DotProduct => -final_dist,
+    |                 -------------------------- matches some of the same values
+801 |                 _ => 1.0 / (1.0 + final_dist),
+    |                 ^ collectively making this unreachable
+
+warning: unreachable pattern
+   --> crates/contextra-vector/src/quantize/mod.rs:448:13
+    |
+448 |             _ => {
+    |             ^ no value can reach this
+    |
+note: multiple earlier patterns match some of the same values
+   --> crates/contextra-vector/src/quantize/mod.rs:448:13
+    |
+413 |             DistanceMetric::Cosine => {
+    |             ---------------------- matches some of the same values
+...
+434 |             DistanceMetric::Euclidean => {
+    |             ------------------------- matches some of the same values
+...
+439 |             DistanceMetric::DotProduct => {
+    |             -------------------------- matches some of the same values
+...
+448 |             _ => {
+    |             ^ collectively making this unreachable
+
+warning: unreachable pattern
+   --> crates/contextra-vector/src/quantize/mod.rs:492:13
+    |
+492 |             _ => {
+    |             ^ no value can reach this
+    |
+note: multiple earlier patterns match some of the same values
+   --> crates/contextra-vector/src/quantize/mod.rs:492:13
+    |
+482 |             DistanceMetric::Cosine => {
+    |             ---------------------- matches some of the same values
+...
+490 |             DistanceMetric::Euclidean => dist_sq.sqrt(),
+    |             ------------------------- matches some of the same values
+491 |             DistanceMetric::DotProduct => -dot,
+    |             -------------------------- matches some of the same values
+492 |             _ => {
+    |             ^ collectively making this unreachable
+
+   Compiling contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store)
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-vector` (lib) generated 10 warnings
+   Compiling contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine)
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-engine/src/erasure/driver.rs:12:33
+   |
+12 |     LayerScanner, LayerWitness, ScanTarget, ScanTechnique, WitnessLayer,
+   |                                 ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:228:30
+    |
+228 | ...                   .search_filtered_at(vector, oversample, Some(&filter_fn), seq)
+    |                        ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:256:26
+    |
+256 |                         .search_filtered_at(vector, oversample, None, seq)
+    |                          ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:278:18
+    |
+278 |             self.search_filtered_at(vector, candidate_k, None, seq)
+    |                  ^^^^^^^^^^^^^^^^^^
+
+   Compiling contextra-db v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-db)
+   Compiling contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+warning: `contextra-engine` (lib) generated 4 warnings
+warning: `contextra-store` (lib) generated 2 warnings
+    Finished `bench` profile [optimized] target(s) in 5m 05s
+  Executable benches/competitive_kv.rs (target/release/deps/competitive_kv-1111caf88bf2b019)

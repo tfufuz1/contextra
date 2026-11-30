@@ -1,0 +1,12 @@
+$ cargo bench -p contextra-types --bench types_bench --locked --no-run
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1
+
+   Compiling serde v1.0.229
+   Compiling tinytemplate v1.2.1
+   Compiling bincode v1.3.3
+   Compiling ahash v0.8.12
+   Compiling ciborium v0.2.2
+   Compiling contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+   Compiling criterion v0.5.1
+    Finished `bench` profile [optimized] target(s) in 55.20s
+  Executable benches/types_bench.rs (target/release/deps/types_bench-8ebd10a9fa492e51)

@@ -1,0 +1,5 @@
+$ cargo bench -p contextra-simd --bench simd_bench --locked --no-run
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1 timeout=7200s speicherlimit=0.0GiB TMPDIR=/home/freddy/Projekte/contextra/evidence/bench-20261129T200542Z-bca05eadf/tmp
+
+    Finished `bench` profile [optimized] target(s) in 0.23s
+  Executable benches/simd_bench.rs (target/release/deps/simd_bench-fbaae2416e354f92)
