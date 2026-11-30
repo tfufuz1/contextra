@@ -39,12 +39,17 @@ fn compute_ground_truth(
     let mut scored: Vec<(DocId, f32)> = vectors
         .iter()
         .zip(doc_ids.iter())
-        .filter(|(_, &doc_id)| filter(DocId::from(doc_id)))
+        .filter(|(_, &doc_id)| {
+            filter(DocId::try_from(doc_id).expect("DocId conversion failed in benchmark"))
+        })
         .map(|(v, &doc_id)| {
             let dist = contextra_vector::distance::compute_distance_trusted(query, v, metric)
                 .expect("Valid distance computation");
             let score = 1.0 / (1.0 + dist);
-            (DocId::from(doc_id), score)
+            (
+                DocId::try_from(doc_id).expect("DocId conversion failed in benchmark"),
+                score,
+            )
         })
         .collect();
 

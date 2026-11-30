@@ -136,3 +136,7 @@ required-features = ["experimental-diskann"]
 [[test]]
 name = "recall_audit"
 required-features = ["experimental-diskann"]
+
+[[test]]
+name = "docid_128_hnsw"
+required-features = ["docid-128", "ports-compat"]
