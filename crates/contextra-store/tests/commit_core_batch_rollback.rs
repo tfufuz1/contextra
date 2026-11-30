@@ -32,14 +32,19 @@ async fn test_batch_rollback_does_not_truncate_valid_history() {
     storage.commit(tx2).await.unwrap();
 
     // Force failure on tx 3
-    storage.simulate_wal_append_failure_for_test().await;
+    #[cfg(feature = "fault-injection")]
+    let append_fault = storage.faults().arm(
+        contextra_store::wal::TxMatch::Any,
+        contextra_store::wal::Action::Fail(std::io::ErrorKind::Other),
+    );
 
     let tx3 = TxId::new(3);
     storage.put(tx3, b"k3", b"v3").await.unwrap();
     let res = storage.commit(tx3).await;
     assert!(res.is_err(), "tx3 commit must fail");
 
-    storage.restore_wal_file_handle_for_test().await;
+    #[cfg(feature = "fault-injection")]
+    drop(append_fault);
 
     // Verify k1 and k2 are still readable
     assert_eq!(

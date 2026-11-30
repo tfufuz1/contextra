@@ -10,10 +10,6 @@ use super::{PoisonCause, Wal, WalEntry, WalVersion, WAL_V3_HEADER};
 
 static WAL_SEAL_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
-#[cfg(feature = "fault-injection")]
-pub static FAIL_SYNC_ONCE: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
 pub(crate) enum WalCommand {
     Append {
         payload: Vec<u8>,
@@ -200,6 +196,8 @@ impl Wal {
             Arc::clone(&self.allow_legacy_integrity_key_fallback);
         let legacy_key_used = Arc::clone(&self.legacy_key_used);
         let telemetry_cell = Arc::clone(&self.telemetry);
+        #[cfg(feature = "fault-injection")]
+        let faults = self.faults.clone();
 
         let handle = tokio::spawn(async move {
             let mut pending_cmd: Option<WalCommand> = None;
@@ -334,18 +332,8 @@ impl Wal {
                             }
 
                             #[cfg(feature = "fault-injection")]
-                            if crate::wal::FAIL_APPEND_PARTIAL_ONCE
-                                .compare_exchange(
-                                    true,
-                                    false,
-                                    std::sync::atomic::Ordering::SeqCst,
-                                    std::sync::atomic::Ordering::SeqCst,
-                                )
-                                .is_ok()
-                            {
-                                let partial_bytes = crate::wal::FAIL_APPEND_AFTER_PARTIAL_BYTES
-                                    .swap(0, std::sync::atomic::Ordering::SeqCst);
-                                let cut = (partial_bytes as usize).min(batch_payload.len());
+                            if let Some(partial_bytes) = faults.take_torn_write() {
+                                let cut = partial_bytes.min(batch_payload.len());
                                 if cut > 0 {
                                     if let Err(err) = file.write_all(&batch_payload[..cut]).await {
                                         tracing::warn!(
@@ -360,12 +348,8 @@ impl Wal {
                                         );
                                     }
                                 }
-                                crate::wal::FAIL_APPEND_AFTER_PARTIAL_BYTES
-                                    .store(0, std::sync::atomic::Ordering::SeqCst);
-                                crate::wal::FAIL_APPEND_PARTIAL_ONCE
-                                    .store(false, std::sync::atomic::Ordering::SeqCst);
                                 return Err(AppendFailure::Torn(ContextraError::Storage(
-                                    "Simulated WAL append partial write failure (FAIL_APPEND_PARTIAL_ONCE)".into(),
+                                    "Simulated WAL append partial write failure (fault injection)".into(),
                                 )));
                             }
 
@@ -415,17 +399,12 @@ impl Wal {
                         let fsync_start = tel.as_ref().map(|t| t.now());
                         let sync_res: Result<()> = async {
                             #[cfg(feature = "fault-injection")]
-                            if FAIL_SYNC_ONCE
-                                .compare_exchange(
-                                    true,
-                                    false,
-                                    std::sync::atomic::Ordering::SeqCst,
-                                    std::sync::atomic::Ordering::SeqCst,
-                                )
-                                .is_ok()
+                            if let Some(errno) = faults.take_sync_failure()
                             {
                                 return Err(ContextraError::Storage(
-                                    "WAL fsync failed, outcome unknown: simulated fsync failure (FAIL_SYNC_ONCE)".into(),
+                                    format!(
+                                    "WAL fsync failed, outcome unknown: simulated fsync failure (errno {errno})"
+                                ),
                                 ));
                             }
 
@@ -497,15 +476,7 @@ impl Wal {
 
                         let res: Result<()> = async {
                             #[cfg(feature = "fault-injection")]
-                            if crate::wal::FAIL_TRUNCATE_ONCE
-                                .compare_exchange(
-                                    true,
-                                    false,
-                                    std::sync::atomic::Ordering::SeqCst,
-                                    std::sync::atomic::Ordering::SeqCst,
-                                )
-                                .is_ok()
-                            {
+                            if faults.take_truncate_failure() {
                                 let _ = poison_state.compare_exchange(
                                     expected_poison,
                                     PoisonCause::TruncateFailed.to_u8(),
@@ -513,8 +484,7 @@ impl Wal {
                                     std::sync::atomic::Ordering::SeqCst,
                                 );
                                 return Err(ContextraError::Storage(
-                                    "Simulated WAL truncate I/O failure (FAIL_TRUNCATE_ONCE)"
-                                        .into(),
+                                    "Simulated WAL truncate I/O failure (fault injection)".into(),
                                 ));
                             }
 
@@ -582,14 +552,7 @@ impl Wal {
                     WalCommand::Seal { ack } => {
                         let res: Result<PathBuf> = async {
                             #[cfg(feature = "fault-injection")]
-                            if FAIL_SYNC_ONCE
-                                .compare_exchange(
-                                    true,
-                                    false,
-                                    std::sync::atomic::Ordering::SeqCst,
-                                    std::sync::atomic::Ordering::SeqCst,
-                                )
-                                .is_ok()
+                            if let Some(errno) = faults.take_sync_failure()
                             {
                                 let _ = poison_state.compare_exchange(
                                     0,
@@ -598,7 +561,9 @@ impl Wal {
                                     std::sync::atomic::Ordering::SeqCst,
                                 );
                                 return Err(ContextraError::Storage(
-                                    "WAL fsync failed, outcome unknown: simulated fsync failure in seal".into(),
+                                    format!(
+                                    "WAL fsync failed, outcome unknown: simulated fsync failure in seal (errno {errno})"
+                                ),
                                 ));
                             }
 
@@ -769,14 +734,7 @@ impl Wal {
                                 })?;
 
                                 #[cfg(feature = "fault-injection")]
-                                if FAIL_SYNC_ONCE
-                                    .compare_exchange(
-                                        true,
-                                        false,
-                                        std::sync::atomic::Ordering::SeqCst,
-                                        std::sync::atomic::Ordering::SeqCst,
-                                    )
-                                    .is_ok()
+                                if let Some(errno) = faults.take_sync_failure()
                                 {
                                     let _ = poison_state.compare_exchange(
                                         0,
@@ -785,7 +743,9 @@ impl Wal {
                                         std::sync::atomic::Ordering::SeqCst,
                                     );
                                     return Err(ContextraError::Storage(
-                                        "WAL fsync failed, outcome unknown: simulated fsync failure in migration".into(),
+                                        format!(
+                                        "WAL fsync failed, outcome unknown: simulated fsync failure in migration (errno {errno})"
+                                    ),
                                     ));
                                 }
 

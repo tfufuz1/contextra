@@ -2,10 +2,9 @@
 
 use bytes::Bytes;
 use contextra_ports::StorageEngine;
-use contextra_store::wal::{DELAY_APPEND_FOR_TX, DELAY_APPEND_MS, FAIL_APPEND_FOR_TX};
+use contextra_store::wal::{Action, Latch, TxMatch};
 use contextra_store::{LsmConfig, LsmStorage};
 use contextra_types::TxId;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 use tempfile::tempdir;
@@ -40,8 +39,11 @@ async fn test_k2_flush_swap_race_crash_recovery() {
     let tx_id = TxId::new(100);
     storage.put(tx_id, b"key_k2", b"val_k2").await.unwrap();
 
-    DELAY_APPEND_FOR_TX.store(tx_id.inner(), Ordering::SeqCst);
-    DELAY_APPEND_MS.store(200, Ordering::SeqCst);
+    let latch = Latch::new();
+    latch.release_after(Duration::from_millis(200));
+    let delay_fault = storage
+        .faults()
+        .arm(TxMatch::Tx(tx_id.inner()), Action::Block(latch));
 
     let storage_clone = Arc::new(storage);
     let s1 = storage_clone.clone();
@@ -58,8 +60,7 @@ async fn test_k2_flush_swap_race_crash_recovery() {
     commit_res.unwrap().unwrap();
     let _ = flush_res;
 
-    DELAY_APPEND_FOR_TX.store(0, Ordering::SeqCst);
-    DELAY_APPEND_MS.store(0, Ordering::SeqCst);
+    drop(delay_fault);
 
     // Simulate crash without clean shutdown: copy DB directory
     let crash_dir = tempdir().unwrap();
@@ -143,8 +144,11 @@ async fn test_h5_follower_timeout_after_leader_acquisition() {
         .unwrap();
 
     // Delay WAL append for leader so follower's timeout expires while taken by leader
-    DELAY_APPEND_FOR_TX.store(tx_leader.inner(), Ordering::SeqCst);
-    DELAY_APPEND_MS.store(150, Ordering::SeqCst);
+    let latch = Latch::new();
+    latch.release_after(Duration::from_millis(150));
+    let delay_fault = storage
+        .faults()
+        .arm(TxMatch::Tx(tx_leader.inner()), Action::Block(latch));
 
     let s1 = storage.clone();
     let leader_task = tokio::spawn(async move { s1.commit(tx_leader).await });
@@ -155,8 +159,7 @@ async fn test_h5_follower_timeout_after_leader_acquisition() {
     let follower_task = tokio::spawn(async move { s2.commit(tx_follower).await });
 
     let (r1, r2) = tokio::join!(leader_task, follower_task);
-    DELAY_APPEND_FOR_TX.store(0, Ordering::SeqCst);
-    DELAY_APPEND_MS.store(0, Ordering::SeqCst);
+    drop(delay_fault);
 
     let res_leader = r1.unwrap();
     let res_follower = r2.unwrap();
@@ -186,10 +189,13 @@ async fn test_batch_append_error_recovery() {
     let tx_fail = TxId::new(900);
     storage.put(tx_fail, b"k_fail", b"v_fail").await.unwrap();
 
-    FAIL_APPEND_FOR_TX.store(tx_fail.inner(), Ordering::SeqCst);
+    let append_fault = storage.faults().arm(
+        TxMatch::Tx(tx_fail.inner()),
+        Action::Fail(std::io::ErrorKind::Other),
+    );
 
     let commit_res = storage.commit(tx_fail).await;
-    FAIL_APPEND_FOR_TX.store(0, Ordering::SeqCst);
+    drop(append_fault);
 
     assert!(
         commit_res.is_err(),

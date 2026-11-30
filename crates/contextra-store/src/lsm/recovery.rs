@@ -431,10 +431,15 @@ impl LsmStorage {
         } else {
             config.path.join("wal.log")
         };
-        let wal = Wal::open_for_lsm(
+        let wal_config =
+            crate::wal::WalConfig::for_lsm(key_manager.clone(), config.wal_flusher_window_micros);
+        #[cfg(feature = "fault-injection")]
+        let wal_faults = crate::wal::WalFaults::default();
+        #[cfg(feature = "fault-injection")]
+        let wal_config = wal_config.with_faults(wal_faults.clone());
+        let wal = Wal::open_for_lsm_with_config(
             &active_wal_path,
-            key_manager.clone(),
-            config.wal_flusher_window_micros,
+            wal_config,
             Some(wal_telemetry.clone()),
         )
         .await?;
@@ -703,6 +708,8 @@ impl LsmStorage {
         let segment_counter = Arc::new(AtomicU64::new(0));
 
         erasure.attach_deps(crate::erasure::purge_lsm::StoreDeps {
+            #[cfg(feature = "fault-injection")]
+            wal_faults: wal_faults.clone(),
             data_dir: config.path.clone(),
             io: store_io.clone(),
             key_manager: key_manager.clone(),
@@ -727,6 +734,8 @@ impl LsmStorage {
         });
 
         let storage = Self {
+            #[cfg(feature = "fault-injection")]
+            wal_faults,
             config,
             key_manager,
             state,

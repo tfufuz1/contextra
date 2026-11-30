@@ -308,8 +308,6 @@ async fn test_middle_corruption_does_not_truncate() -> Result<()> {
 #[cfg(feature = "fault-injection")]
 #[tokio::test]
 async fn test_fault_injection_recover_from_poison() -> Result<()> {
-    use std::sync::atomic::Ordering;
-
     let dir = tempdir()?;
     let path = dir.path().join("fault_poison.wal");
 
@@ -324,8 +322,10 @@ async fn test_fault_injection_recover_from_poison() -> Result<()> {
     wal.append_batch(batch1).await?;
 
     // Arm fault injection
-    FAIL_APPEND_PARTIAL_ONCE.store(true, Ordering::SeqCst);
-    FAIL_APPEND_AFTER_PARTIAL_BYTES.store(10, Ordering::SeqCst);
+    let _torn = wal.faults().arm(
+        crate::wal::TxMatch::Any,
+        crate::wal::Action::PartialWrite { bytes: 10 },
+    );
 
     let op2 = WalOp::Put {
         tx_id: TxId::new(2),

@@ -34,7 +34,11 @@ async fn test_group_commit_fault_injection_all_participants_fail() {
     storage.commit(tx1).await.expect("commit base");
 
     // Replace WAL file handle with read-only handle to force append_batch failure
-    storage.simulate_wal_append_failure_for_test().await;
+    #[cfg(feature = "fault-injection")]
+    let append_fault = storage.faults().arm(
+        contextra_store::wal::TxMatch::Any,
+        contextra_store::wal::Action::Fail(std::io::ErrorKind::Other),
+    );
 
     // Now spawn 10 concurrent commit tasks in parallel
     let num_tasks = 10u64;
@@ -74,7 +78,8 @@ async fn test_group_commit_fault_injection_all_participants_fail() {
     assert_eq!(fail_count, 10, "All 10 tasks must fail");
 
     // Restore WAL write permissions and verify storage state is uncorrupted
-    storage.restore_wal_file_handle_for_test().await;
+    #[cfg(feature = "fault-injection")]
+    drop(append_fault);
 
     // Baseline key must still exist
     let base_val = storage

@@ -4,9 +4,7 @@
 
 #![cfg(feature = "fault-injection")]
 
-use contextra_store::wal::{
-    Wal, WalConfig, WalOp, WalVersion, FAIL_APPEND_FOR_TX, FAIL_TRUNCATE_ONCE,
-};
+use contextra_store::wal::{Action, TxMatch, Wal, WalConfig, WalOp, WalVersion};
 use contextra_testkit::{FaultConfig, FaultVfs};
 use contextra_types::{ContextraError, TxId};
 use tempfile::TempDir;
@@ -52,17 +50,19 @@ async fn test_command_crash_point(cmd_type: &str, time_point: usize) -> Result<b
 
     let last_hmac_before_cmd = wal.last_hmac_snapshot().await;
 
-    // Reset static fault injection handles
-    FAIL_APPEND_FOR_TX.store(0, std::sync::atomic::Ordering::SeqCst);
-    FAIL_TRUNCATE_ONCE.store(false, std::sync::atomic::Ordering::SeqCst);
+    // Fault rules of this instance; removed again before the simulated restart
+    let mut fault_guards = Vec::new();
 
     // 2. Trigger target WalCommand under injected fault at `time_point`
     let mut cmd_attempt_ok = false;
     match cmd_type {
         "Append" => {
-            // Use FAIL_APPEND_FOR_TX static when time_point maps to target TxId (11..=25)
+            // Fail the append when time_point maps to target TxId (11..=25)
             let fail_tx = 10 + (time_point as u64 % 15) + 1;
-            FAIL_APPEND_FOR_TX.store(fail_tx, std::sync::atomic::Ordering::SeqCst);
+            fault_guards.push(wal.faults().arm(
+                TxMatch::Tx(fail_tx),
+                Action::Fail(std::io::ErrorKind::Other),
+            ));
 
             vfs.set_config(FaultConfig {
                 fail_writes_after: Some(time_point),
@@ -80,7 +80,7 @@ async fn test_command_crash_point(cmd_type: &str, time_point: usize) -> Result<b
         }
         "Truncate" => {
             if time_point % 2 == 0 {
-                FAIL_TRUNCATE_ONCE.store(true, std::sync::atomic::Ordering::SeqCst);
+                fault_guards.push(wal.faults().arm(TxMatch::Any, Action::FailTruncate));
             }
             vfs.set_config(FaultConfig {
                 fail_writes_after: Some(time_point),
@@ -135,11 +135,12 @@ async fn test_command_crash_point(cmd_type: &str, time_point: usize) -> Result<b
         _ => return Err(format!("Unknown command type: {cmd_type}")),
     }
 
-    // Reset VFS fault config and static indicators before process restart simulation
+    // Reset VFS fault config and fault rules before process restart simulation
     vfs.reset_counters();
     vfs.set_config(FaultConfig::default());
-    FAIL_APPEND_FOR_TX.store(0, std::sync::atomic::Ordering::SeqCst);
-    FAIL_TRUNCATE_ONCE.store(false, std::sync::atomic::Ordering::SeqCst);
+    vfs.reset_counters();
+    vfs.set_config(FaultConfig::default());
+    drop(fault_guards);
 
     drop(wal);
 

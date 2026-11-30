@@ -3,10 +3,7 @@
 
 #![cfg(feature = "fault-injection")]
 
-use contextra_store::wal::{
-    PoisonCause, Wal, WalOp, FAIL_APPEND_AFTER_PARTIAL_BYTES, FAIL_APPEND_PARTIAL_ONCE,
-    FAIL_SYNC_ONCE, FAIL_TRUNCATE_ONCE,
-};
+use contextra_store::wal::{Action, PoisonCause, TxMatch, Wal, WalOp};
 use contextra_types::TxId;
 use tempfile::tempdir;
 
@@ -31,7 +28,7 @@ async fn fsync_fail_poisons_irreversibly() -> contextra_types::Result<()> {
     assert!(!wal.is_poisoned());
 
     // Inject fsync failure
-    FAIL_SYNC_ONCE.store(true, std::sync::atomic::Ordering::SeqCst);
+    let _sync_fault = wal.faults().fail_next_syncs(1, libc::EIO);
 
     let op2 = WalOp::Put {
         tx_id: TxId::new(2),
@@ -76,7 +73,7 @@ async fn set_len_fail_poisons() -> contextra_types::Result<()> {
     wal.append_batch(batch1).await?;
 
     // Inject truncate failure (which simulates failure in truncate command in flusher)
-    FAIL_TRUNCATE_ONCE.store(true, std::sync::atomic::Ordering::SeqCst);
+    let _truncate_fault = wal.faults().arm(TxMatch::Any, Action::FailTruncate);
 
     let trunc_res = wal.truncate(4, [0u8; 32]).await;
     assert!(
@@ -186,8 +183,9 @@ async fn recover_from_poison_accepts_torn_write() -> contextra_types::Result<()>
     wal.append_batch(batch1).await?;
 
     // Inject partial write
-    FAIL_APPEND_AFTER_PARTIAL_BYTES.store(15, std::sync::atomic::Ordering::SeqCst);
-    FAIL_APPEND_PARTIAL_ONCE.store(true, std::sync::atomic::Ordering::SeqCst);
+    let _torn = wal
+        .faults()
+        .arm(TxMatch::Any, Action::PartialWrite { bytes: 15 });
 
     let op2 = WalOp::Put {
         tx_id: TxId::new(2),
