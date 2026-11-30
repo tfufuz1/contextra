@@ -1,0 +1,126 @@
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/tests.rs:16:32
+   |
+16 | use contextra_ports::scanner::{ScanTarget, ScanTechnique};
+   |                                ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/tests.rs:65:18
+   |
+65 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xAA; 32]);
+   |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:207:18
+    |
+207 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xBB; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:246:18
+    |
+246 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xCC; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:283:26
+    |
+283 |             let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xDD; 32]);
+    |                          ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:317:18
+    |
+317 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xEE; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:366:18
+    |
+366 |     let target = ScanTarget::new("t:99:".to_string(), [0x99; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:408:18
+    |
+408 |     let target = ScanTarget::new("t:42:".to_string(), [0x42; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-store` (lib test) generated 10 warnings
+    Finished `test` profile [unoptimized] target(s) in 0.12s
+────────────
+ Nextest run ID 2abd574e-fdfd-4b0a-a7de-aa32a075f534 with nextest profile: default
+    Starting 1 test across 1 binary (239 tests skipped)
+        FAIL [   5.212s] (1/1) contextra-store lsm::tests::commit_tests::test_system_pressure_wal_queue_backpressure_transition
+  stdout ───
+
+    running 1 test
+    test lsm::tests::commit_tests::test_system_pressure_wal_queue_backpressure_transition ... FAILED
+
+    failures:
+
+    failures:
+        lsm::tests::commit_tests::test_system_pressure_wal_queue_backpressure_transition
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 239 filtered out; finished in 5.20s
+
+  stderr ───
+
+    thread 'lsm::tests::commit_tests::test_system_pressure_wal_queue_backpressure_transition' (23982) panicked at crates/contextra-store/src/lsm/tests/commit_tests.rs:377:5:
+    Production pressure_rx should transition to Critical when WAL queue depth (0) exceeds threshold (500)
+    stack backtrace:
+       0: __rustc::rust_begin_unwind
+       1: core::panicking::panic_fmt
+       2: contextra_store::lsm::tests::commit_tests::test_system_pressure_wal_queue_backpressure_transition::{closure#0}
+       3: <core::pin::Pin<&mut dyn core::future::future::Future<Output = ()>> as core::future::future::Future>::poll
+       4: <core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output = ()>>> as core::future::future::Future>::poll
+       5: <tokio::runtime::scheduler::current_thread::CoreGuard>::block_on::<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output = ()>>>>::{closure#0}::{closure#0}::{closure#0}
+       6: <tokio::runtime::scheduler::current_thread::CoreGuard>::block_on::<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output = ()>>>>::{closure#0}::{closure#0}
+       7: <tokio::runtime::scheduler::current_thread::Context>::enter::<core::task::poll::Poll<()>, <tokio::runtime::scheduler::current_thread::CoreGuard>::block_on<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output = ()>>>>::{closure#0}::{closure#0}>
+       8: <tokio::runtime::scheduler::current_thread::CoreGuard>::block_on::<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output = ()>>>>::{closure#0}
+       9: <tokio::runtime::scheduler::current_thread::CoreGuard>::enter::<<tokio::runtime::scheduler::current_thread::CoreGuard>::block_on<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output = ()>>>>::{closure#0}, core::option::Option<()>>::{closure#0}
+      10: <tokio::runtime::context::scoped::Scoped<tokio::runtime::scheduler::Context>>::set::<<tokio::runtime::scheduler::current_thread::CoreGuard>::enter<<tokio::runtime::scheduler::current_thread::CoreGuard>::block_on<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output = ()>>>>::{closure#0}, core::option::Option<()>>::{closure#0}, (alloc::boxed::Box<tokio::runtime::scheduler::current_thread::Core>, core::option::Option<()>)>
+      11: tokio::runtime::context::set_scheduler::<(alloc::boxed::Box<tokio::runtime::scheduler::current_thread::Core>, core::option::Option<()>), <tokio::runtime::scheduler::current_thread::CoreGuard>::enter<<tokio::runtime::scheduler::current_thread::CoreGuard>::block_on<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output = ()>>>>::{closure#0}, core::option::Option<()>>::{closure#0}>::{closure#0}
+      12: <std::thread::local::LocalKey<tokio::runtime::context::Context>>::try_with::<tokio::runtime::context::set_scheduler<(alloc::boxed::Box<tokio::runtime::scheduler::current_thread::Core>, core::option::Option<()>), <tokio::runtime::scheduler::current_thread::CoreGuard>::enter<<tokio::runtime::scheduler::current_thread::CoreGuard>::block_on<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output = ()>>>>::{closure#0}, core::option::Option<()>>::{closure#0}>::{closure#0}, (alloc::boxed::Box<tokio::runtime::scheduler::current_thread::Core>, core::option::Option<()>)>
+      13: <std::thread::local::LocalKey<tokio::runtime::context::Context>>::with::<tokio::runtime::context::set_scheduler<(alloc::boxed::Box<tokio::runtime::scheduler::current_thread::Core>, core::option::Option<()>), <tokio::runtime::scheduler::current_thread::CoreGuard>::enter<<tokio::runtime::scheduler::current_thread::CoreGuard>::block_on<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output = ()>>>>::{closure#0}, core::option::Option<()>>::{closure#0}>::{closure#0}, (alloc::boxed::Box<tokio::runtime::scheduler::current_thread::Core>, core::option::Option<()>)>
+      14: tokio::runtime::context::set_scheduler::<(alloc::boxed::Box<tokio::runtime::scheduler::current_thread::Core>, core::option::Option<()>), <tokio::runtime::scheduler::current_thread::CoreGuard>::enter<<tokio::runtime::scheduler::current_thread::CoreGuard>::block_on<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output = ()>>>>::{closure#0}, core::option::Option<()>>::{closure#0}>
+      15: <tokio::runtime::scheduler::current_thread::CoreGuard>::enter::<<tokio::runtime::scheduler::current_thread::CoreGuard>::block_on<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output = ()>>>>::{closure#0}, core::option::Option<()>>
+      16: <tokio::runtime::scheduler::current_thread::CoreGuard>::block_on::<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output = ()>>>>
+      17: <tokio::runtime::scheduler::current_thread::CurrentThread>::block_on::<core::pin::Pin<&mut dyn core::future::future::Future<Output = ()>>>::{closure#0}
+      18: tokio::runtime::context::runtime::enter_runtime::<<tokio::runtime::scheduler::current_thread::CurrentThread>::block_on<core::pin::Pin<&mut dyn core::future::future::Future<Output = ()>>>::{closure#0}, ()>
+      19: <tokio::runtime::scheduler::current_thread::CurrentThread>::block_on::<core::pin::Pin<&mut dyn core::future::future::Future<Output = ()>>>
+      20: <tokio::runtime::runtime::Runtime>::block_on_inner::<core::pin::Pin<&mut dyn core::future::future::Future<Output = ()>>>
+      21: <tokio::runtime::runtime::Runtime>::block_on::<core::pin::Pin<&mut dyn core::future::future::Future<Output = ()>>>
+      22: contextra_store::lsm::tests::commit_tests::test_system_pressure_wal_queue_backpressure_transition
+      23: contextra_store::lsm::tests::commit_tests::test_system_pressure_wal_queue_backpressure_transition::{closure#0}
+      24: <contextra_store::lsm::tests::commit_tests::test_system_pressure_wal_queue_backpressure_transition::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+    note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+  Cancelling due to test failure
+────────────
+     Summary [   5.213s] 1 test run: 0 passed, 1 failed, 239 skipped
+        FAIL [   5.212s] (1/1) contextra-store lsm::tests::commit_tests::test_system_pressure_wal_queue_backpressure_transition
+error: test run failed
