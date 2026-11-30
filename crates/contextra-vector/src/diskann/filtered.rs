@@ -3,9 +3,9 @@
 // INVARIANTEN: MAX_SEARCH_K Schranke; deterministische Ordnung (Score absteigend, DocId aufsteigend); kein unbegrenzter Loop.
 
 use super::types::DiskAnnIndex;
+use crate::error::Result;
 use crate::error::VectorError;
 use crate::types::DocId;
-use crate::error::Result;
 use crate::types::ScoredDocument;
 
 impl DiskAnnIndex {

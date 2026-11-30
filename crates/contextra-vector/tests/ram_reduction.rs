@@ -1,8 +1,8 @@
 #![cfg(feature = "ports-compat")]
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};
-use contextra_vector::{DistanceMetric};
 use contextra_vector::hnsw::{HnswConfig, HnswIndex};
+use contextra_vector::DistanceMetric;
 
 #[tokio::test]
 async fn test_ram_reduction_4x() {

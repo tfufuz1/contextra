@@ -2,8 +2,8 @@
 use contextra_ports::{VectorIndex, VectorIndexStats};
 use contextra_types::{ContextraError, Result};
 use contextra_types::{DocId, ScoredDocument, TxId};
-use contextra_vector::{DistanceMetric};
 use contextra_vector::hnsw::{HnswConfig, HnswIndex};
+use contextra_vector::DistanceMetric;
 use contextra_vector::{VectorCandidateStream, DEFAULT_VECTOR_STREAM_BATCH_SIZE};
 use rand::Rng;
 use std::collections::HashSet;
@@ -223,7 +223,10 @@ async fn test_seq_no_snapshot() -> Result<()> {
     let res = stream_mock.next_batch().await;
     match res {
         Err(contextra_vector::error::VectorError::Unsupported(msg)) => {
-            assert!(msg.starts_with("snapshot_read_at"), "unexpected capability: {msg}");
+            assert!(
+                msg.starts_with("snapshot_read_at"),
+                "unexpected capability: {msg}"
+            );
         }
         _ => {
             return Err(ContextraError::Index(

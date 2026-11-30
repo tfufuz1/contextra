@@ -1,10 +1,10 @@
 #![cfg(feature = "ports-compat")]
 use contextra_ports::VectorIndex;
-use contextra_types::{ContextraError};
+use contextra_types::ContextraError;
 use contextra_types::{DocId, TxId};
-use contextra_vector::{DistanceMetric};
 use contextra_vector::distance::{compute_distance_trusted, validate_vector};
 use contextra_vector::hnsw::HnswIndex;
+use contextra_vector::DistanceMetric;
 use contextra_vector::HnswConfig;
 
 // BEWEIST: [Invariante] Vektoren mit NaN, Infinity oder Negative Infinity werden beim Einfügen in den Index konsistent mit Err(InvalidInput) abgelehnt.
@@ -86,7 +86,10 @@ async fn proof_valid_insert_after_nan_rejection() {
     let nan_vec = vec![1.0, f32::NAN, 0.0, 0.0];
     let res_nan = index.insert(tx, target_doc, &nan_vec).await;
     assert!(
-        matches!(res_nan, Err(contextra_types::ContextraError::InvalidInput(_))),
+        matches!(
+            res_nan,
+            Err(contextra_types::ContextraError::InvalidInput(_))
+        ),
         "Expected InvalidInput for NaN insert, got: {:?}",
         res_nan
     );
@@ -139,7 +142,10 @@ fn proof_validate_vector_covers_all_positions() {
 
             let res = validate_vector(&test_vec);
             assert!(
-                matches!(res, Err(contextra_vector::error::VectorError::InvalidInput(_))),
+                matches!(
+                    res,
+                    Err(contextra_vector::error::VectorError::InvalidInput(_))
+                ),
                 "validate_vector must reject NaN at position {} for dimension {}, got: {:?}",
                 pos,
                 dim,
@@ -176,7 +182,10 @@ async fn proof_nan_in_query_rejected_at_search() {
     let nan_query = vec![1.0, f32::NAN, 0.0, 0.0];
     let search_nan_res = index.search(&nan_query, 5).await;
     assert!(
-        matches!(search_nan_res, Err(contextra_types::ContextraError::InvalidInput(_))),
+        matches!(
+            search_nan_res,
+            Err(contextra_types::ContextraError::InvalidInput(_))
+        ),
         "Expected InvalidInput error when querying with NaN vector, got: {:?}",
         search_nan_res
     );

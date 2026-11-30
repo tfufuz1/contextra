@@ -7,12 +7,12 @@
 use super::format::compute_adaptive_flush_threshold;
 use super::types::DiskAnnIndex;
 use crate::distance::validate_vector;
-use crate::types::VectorIndexStats;
+use crate::error::Result;
 use crate::error::VectorError;
 use crate::types::DocId;
-use crate::error::Result;
 use crate::types::ScoredDocument;
 use crate::types::TxId;
+use crate::types::VectorIndexStats;
 use std::sync::atomic::Ordering;
 
 impl DiskAnnIndex {
@@ -157,7 +157,10 @@ impl DiskAnnIndex {
         if let Some(hnsw) = fallback_opt {
             return hnsw.len_core().await;
         }
-        self.all_doc_ids_core().await.map(|ids| ids.len()).unwrap_or(0)
+        self.all_doc_ids_core()
+            .await
+            .map(|ids| ids.len())
+            .unwrap_or(0)
     }
 
     pub(crate) async fn stats_core(&self) -> Result<VectorIndexStats> {

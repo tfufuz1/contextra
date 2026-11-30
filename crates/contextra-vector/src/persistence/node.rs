@@ -2,8 +2,8 @@
 // ZWECK: Persistenz-Schicht für HNSW-Dateiserialisierung (`.hnsw`) - NodeRecord-Format.
 // INVARIANTEN: Zero-Panic bei Deserialisierung.
 
-use crate::error::VectorError;
 use crate::error::Result;
+use crate::error::VectorError;
 
 /// Represents a node's metadata in the flat file.
 #[derive(Debug, Clone, Copy)]

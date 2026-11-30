@@ -113,7 +113,10 @@ impl SequenceLog {
     pub fn pin_snapshot(&mut self, seq_no: u64) {
         let now_nanos = self.clock.monotonic_nanos();
         let seq_no = seq_no & !TOMBSTONE_BIT;
-        self.pinned_snapshots.entry(seq_no).or_default().push(now_nanos);
+        self.pinned_snapshots
+            .entry(seq_no)
+            .or_default()
+            .push(now_nanos);
     }
 
     /// Entfernt einen Pin derselben Sequenz (LIFO).

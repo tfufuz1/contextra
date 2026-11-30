@@ -21,8 +21,8 @@
 //! 5. Asymmetric Euclidean distance estimation:
 //!    $$d(q, x) = \sqrt{\max\left(0, \|q\|^2 + \|x\|^2 - 2 \langle q', \hat{x}' \rangle\right)}$$
 
-use crate::error::VectorError;
 use crate::error::Result;
+use crate::error::VectorError;
 use serde::{Deserialize, Serialize};
 
 /// RaBitQ Quantizer with random orthogonal rotation and scalar metadata.
@@ -49,7 +49,9 @@ impl RaBitQQuantizer {
     /// contains NaN / infinite values or has a dimension mismatch.
     pub fn try_train_with_seed(vectors: &[Vec<f32>], dimension: usize, seed: u64) -> Result<Self> {
         if dimension == 0 {
-            return Err(VectorError::InvalidInput("RaBitQQuantizer dimension must be greater than 0".into()));
+            return Err(VectorError::InvalidInput(
+                "RaBitQQuantizer dimension must be greater than 0".into(),
+            ));
         }
 
         for (idx, vec) in vectors.iter().enumerate() {
@@ -401,8 +403,10 @@ mod tests {
             rabitq_distances.select_nth_unstable_by(top_k - 1, |a, b| {
                 a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal)
             });
-            let rabitq_top_k: std::collections::HashSet<usize> =
-                rabitq_distances[..top_k].iter().map(|&(idx, _)| idx).collect();
+            let rabitq_top_k: std::collections::HashSet<usize> = rabitq_distances[..top_k]
+                .iter()
+                .map(|&(idx, _)| idx)
+                .collect();
 
             let hits = gt_top_k.intersection(&rabitq_top_k).count();
             total_hits += hits;

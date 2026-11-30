@@ -33,9 +33,7 @@ impl VectorStagingOp {
     fn estimated_bytes(&self) -> usize {
         ENTRY_OVERHEAD_BYTES
             + match self {
-                Self::Insert { embedding, .. } => {
-                    embedding.len() * std::mem::size_of::<f32>()
-                }
+                Self::Insert { embedding, .. } => embedding.len() * std::mem::size_of::<f32>(),
                 Self::Delete { .. } => 0,
             }
     }

@@ -8,12 +8,12 @@ use super::config::{DiskAnnFallbackPolicy, VectorData};
 use super::format::DiskAnnHeader;
 use super::types::{DiskAnnIndex, SearchCandidate};
 use crate::distance::compute_distance_trusted;
-use contextra_ports::VectorIndex;
+use crate::error::Result;
 use crate::error::VectorError;
 use crate::types::DistanceMetric;
 use crate::types::DocId;
-use crate::error::Result;
 use crate::types::ScoredDocument;
+use contextra_ports::VectorIndex;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 

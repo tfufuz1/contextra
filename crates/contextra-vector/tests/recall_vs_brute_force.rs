@@ -4,8 +4,8 @@ use std::error::Error;
 
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};
-use contextra_vector::{DistanceMetric};
 use contextra_vector::hnsw::{HnswConfig, HnswIndex};
+use contextra_vector::DistanceMetric;
 use rand::Rng;
 use rand::SeedableRng;
 

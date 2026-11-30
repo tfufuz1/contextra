@@ -5,9 +5,9 @@
 // Spec v17 (Part 4.3, K-02; Part 6.5 "Pin-first").
 
 use contextra_ports::VectorIndex;
-use contextra_vector::{Rng, SeededRng};
 use contextra_types::{DocId, TxId};
 use contextra_vector::{HnswConfig, HnswIndex, RebuildStatus};
+use contextra_vector::{Rng, SeededRng};
 use std::sync::Arc;
 
 const TEST_SEEDS: [u64; 4] = [

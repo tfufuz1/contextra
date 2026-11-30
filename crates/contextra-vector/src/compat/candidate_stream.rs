@@ -3,11 +3,11 @@
 // INVARIANTEN: #![forbid(unsafe_code)], zero panic/unwrap, max_depth = MAX_SEARCH_K.
 // STAND: TS:2026-09-15T00:00:00Z
 
+use crate::error::Result;
+use crate::types::MAX_SEARCH_K;
 use contextra_ports::VectorIndex;
 use contextra_types::DocId;
-use crate::error::Result;
 use contextra_types::ScoredDocument;
-use crate::types::MAX_SEARCH_K;
 use std::collections::{BTreeSet, VecDeque};
 
 /// Default batch size for vector candidate retrieval.

@@ -2,9 +2,9 @@
 // ZWECK: Persistenz-Schicht für HNSW-Dateiserialisierung (`.hnsw`) - Header-Format.
 // INVARIANTEN: Zero-Panic bei Deserialisierung.
 
-use crate::hnsw::Sq8Bias;
-use crate::error::VectorError;
 use crate::error::Result;
+use crate::error::VectorError;
+use crate::hnsw::Sq8Bias;
 
 /// Magic number for HNSW files (0x484E5357 = "HNSW").
 pub const HNSW_MAGIC: u32 = 0x484E5357;
@@ -304,7 +304,9 @@ impl HnswHeader {
                 .map_err(|_| VectorError::Io("Invalid version bytes".into()))?,
         );
         if !matches!(version, HNSW_VERSION_V1 | HNSW_VERSION_V2 | HNSW_VERSION_V3) {
-            return Err(VectorError::Format(crate::error::FormatError::UnsupportedVersion));
+            return Err(VectorError::Format(
+                crate::error::FormatError::UnsupportedVersion,
+            ));
         }
 
         let dimension = u32::from_le_bytes(
@@ -394,9 +396,7 @@ impl HnswHeader {
             let off = u64::from_le_bytes(
                 bytes
                     .get(64..72)
-                    .ok_or_else(|| {
-                        VectorError::Io("Invalid quant_calibration_offset".into())
-                    })?
+                    .ok_or_else(|| VectorError::Io("Invalid quant_calibration_offset".into()))?
                     .try_into()
                     .map_err(|_| {
                         VectorError::Io("Invalid quant_calibration_offset bytes".into())
@@ -407,9 +407,7 @@ impl HnswHeader {
                     .get(72..76)
                     .ok_or_else(|| VectorError::Io("Invalid quant_calibration_len".into()))?
                     .try_into()
-                    .map_err(|_| {
-                        VectorError::Io("Invalid quant_calibration_len bytes".into())
-                    })?,
+                    .map_err(|_| VectorError::Io("Invalid quant_calibration_len bytes".into()))?,
             );
             (off, len)
         } else {
@@ -430,9 +428,7 @@ impl HnswHeader {
                     .get(80..84)
                     .ok_or_else(|| VectorError::Io("Invalid sq8_bias_variance".into()))?
                     .try_into()
-                    .map_err(|_| {
-                        VectorError::Io("Invalid sq8_bias_variance bytes".into())
-                    })?,
+                    .map_err(|_| VectorError::Io("Invalid sq8_bias_variance bytes".into()))?,
             );
             (mean, variance)
         } else {
@@ -505,15 +501,11 @@ pub(crate) fn verify_v3_trailer(bytes: &[u8]) -> Result<()> {
 
     let trailer_offset = bytes.len() - HNSW_V3_TRAILER_SIZE;
     let trailer = &bytes[trailer_offset..];
-    let magic = u64::from_le_bytes(
-        trailer[0..8]
-            .try_into()
-            .map_err(|_| VectorError::Corrupt {
-                section: crate::error::Section::Trailer,
-                offset: trailer_offset as u64,
-                kind: crate::error::CorruptKind::OutOfBounds,
-            })?,
-    );
+    let magic = u64::from_le_bytes(trailer[0..8].try_into().map_err(|_| VectorError::Corrupt {
+        section: crate::error::Section::Trailer,
+        offset: trailer_offset as u64,
+        kind: crate::error::CorruptKind::OutOfBounds,
+    })?);
     if magic != HNSW_V3_COMMIT_MAGIC {
         return Err(VectorError::Corrupt {
             section: crate::error::Section::Trailer,
@@ -522,15 +514,16 @@ pub(crate) fn verify_v3_trailer(bytes: &[u8]) -> Result<()> {
         });
     }
 
-    let recorded_len = u64::from_le_bytes(
-        trailer[8..16]
-            .try_into()
-            .map_err(|_| VectorError::Corrupt {
-                section: crate::error::Section::Trailer,
-                offset: (trailer_offset + 8) as u64,
-                kind: crate::error::CorruptKind::OutOfBounds,
-            })?,
-    );
+    let recorded_len =
+        u64::from_le_bytes(
+            trailer[8..16]
+                .try_into()
+                .map_err(|_| VectorError::Corrupt {
+                    section: crate::error::Section::Trailer,
+                    offset: (trailer_offset + 8) as u64,
+                    kind: crate::error::CorruptKind::OutOfBounds,
+                })?,
+        );
     if recorded_len as usize != trailer_offset {
         return Err(VectorError::Corrupt {
             section: crate::error::Section::Trailer,

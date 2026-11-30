@@ -3,8 +3,8 @@
 // ZWECK: Unit-Tests für HNSW Persistenz-Schicht.
 
 use super::*;
-use crate::error::VectorError;
 use crate::error::Result;
+use crate::error::VectorError;
 
 #[test]
 fn test_hnsw_header_roundtrip_and_errors() -> Result<()> {
@@ -63,9 +63,9 @@ fn test_node_record_roundtrip_and_errors() -> Result<()> {
 #[tokio::test]
 async fn test_mmap_index_boundary_checks() -> crate::error::Result<()> {
     use crate::hnsw::{HnswConfig, HnswIndex};
-        use crate::types::DistanceMetric;
-use crate::types::DocId;
-use crate::types::TxId;
+    use crate::types::DistanceMetric;
+    use crate::types::DocId;
+    use crate::types::TxId;
 
     let temp_dir = tempfile::tempdir().map_err(|e| VectorError::Io(e.to_string()))?;
     let path = temp_dir.path().join("bounds_test.hnsw");
@@ -101,9 +101,9 @@ use crate::types::TxId;
 #[tokio::test]
 async fn test_mmap_open_async() -> crate::error::Result<()> {
     use crate::hnsw::{HnswConfig, HnswIndex};
-        use crate::types::DistanceMetric;
-use crate::types::DocId;
-use crate::types::TxId;
+    use crate::types::DistanceMetric;
+    use crate::types::DocId;
+    use crate::types::TxId;
 
     let temp_dir = tempfile::tempdir().map_err(|e| VectorError::Io(e.to_string()))?;
     let path = temp_dir.path().join("test_async.hnsw");
@@ -271,8 +271,8 @@ async fn test_v1_legacy_migration_load_degraded_fallback() -> Result<()> {
 #[tokio::test]
 async fn test_v2_save_load_roundtrip_preserves_per_dim_calibration() -> Result<()> {
     use crate::hnsw::{HnswConfig, HnswIndex};
-        use crate::types::DocId;
-use crate::types::TxId;
+    use crate::types::DocId;
+    use crate::types::TxId;
 
     let temp_dir = tempfile::tempdir().map_err(|e| VectorError::Io(e.to_string()))?;
     let path = temp_dir.path().join("v2_roundtrip.hnsw");

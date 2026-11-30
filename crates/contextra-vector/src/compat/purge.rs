@@ -6,9 +6,9 @@
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
 use crate::types::DocId;
-use contextra_types::{RequestContext};
+use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+use contextra_types::RequestContext;
 use zeroize::Zeroize;
 
 use crate::hnsw::types::{HnswIndex, VectorData};
@@ -36,7 +36,11 @@ pub fn hnsw_purger(index: Arc<HnswIndex>) -> Arc<dyn Purger> {
 
 #[allow(deprecated)]
 impl Purger for HnswPurger {
-    fn purge(&self, _ctx: &RequestContext, target: &ScanTarget) -> contextra_types::Result<PurgeStats> {
+    fn purge(
+        &self,
+        _ctx: &RequestContext,
+        target: &ScanTarget,
+    ) -> contextra_types::Result<PurgeStats> {
         let mut total_purged = 0u64;
         let mut bytes_freed = 0u64;
 
@@ -217,7 +221,9 @@ impl Purger for HnswPurger {
         // 7. Persistierte Datei neu schreiben & neu mmappen falls mmap_index aktiv
         let mmap_path = {
             let mmap_guard = self.index.inner.cold.mmap_index.read();
-            mmap_guard.as_ref().and_then(|m| m.path().map(std::path::Path::to_path_buf))
+            mmap_guard
+                .as_ref()
+                .and_then(|m| m.path().map(std::path::Path::to_path_buf))
         };
 
         if let Some(path) = mmap_path {

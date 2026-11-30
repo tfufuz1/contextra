@@ -5,10 +5,10 @@
 
 use std::sync::Arc;
 
-use contextra_ports::scanner::{LayerScanner, ScanSession, WitnessLayer};
-use crate::types::DocId;
 use crate::error::Result;
-use contextra_types::{RequestContext};
+use crate::types::DocId;
+use contextra_ports::scanner::{LayerScanner, ScanSession, WitnessLayer};
+use contextra_types::RequestContext;
 
 use crate::hnsw::config::HnswConfigBuilder;
 use crate::hnsw::types::{HnswIndex, VectorData};
@@ -222,7 +222,11 @@ impl LayerScanner for HnswScanner {
         WitnessLayer::HnswIndex
     }
 
-    fn scan_units(&self, session: &mut ScanSession, ctx: &RequestContext) -> contextra_types::Result<()> {
+    fn scan_units(
+        &self,
+        session: &mut ScanSession,
+        ctx: &RequestContext,
+    ) -> contextra_types::Result<()> {
         Ok(HnswScanner::scan_units(self, session, ctx)?)
     }
 }

@@ -1,9 +1,9 @@
 use std::borrow::Cow;
 use std::sync::atomic::Ordering;
 
+use crate::error::Result;
 use crate::error::VectorError;
 use crate::types::DocId;
-use crate::error::Result;
 
 use super::batch::{
     get_neighbor_conns_in_batch, BatchContext, NeighborBacklink, PreparedInsert, SearchContext,
