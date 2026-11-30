@@ -8,14 +8,21 @@
 | Ring / Klasse | Ring 1 / B |
 | Reife (Manifest) | beta |
 | Unsafe | nein (Workspace-Lint `unsafe_code = deny`) |
-| Interne Abhängigkeiten (Obergrenze, Manifest) | `contextra-crypto`, `contextra-mvcc`, `contextra-ports`, `contextra-sync`, `contextra-sys`, `contextra-types` |
+| Interne Abhängigkeiten (Obergrenze, Manifest) | `contextra-crypto`, `contextra-mvcc`, `contextra-ports`, `contextra-sys`, `contextra-types` |
 | Features (`Cargo.toml`) | `block-cache-v2`, `default`, `docid-128`, `encryption-at-rest`, `fault-injection`, `inspect`, `legacy-wal-key`, `memory-only-storage`, `test-hooks` |
 | Detailspezifikation | `docs/contextra-store_Ist-Soll-Spezifikation.md` (Rev. 5, konsolidiert) |
 | Testbefehl | `cargo test -p contextra-store --locked` |
 
 ## Zweck und Module
 Größtes Crate des Workspace. Module (Auswahl): `wal`, `memtable`, `sstable`, `compaction`, `manifest`, `lsm`, `erasure` (Verzeichnis `src/erasure/`), `fsync`, `io_budget`, `key_source`, `system_pressure`, `tenant_codec`, `scanner`, `io_seam`.
-Umfang am HEAD: 138 Testdateien in `tests/` und 7 Benchmark-Dateien in `benches/`. Frühere Angaben („138 Tests, 6 Benchmarks“) zählten Dateien bzw. waren ungenau.
+Umfang am HEAD: 143 Testdateien in `tests/` (141 Top-Level, `differential/`, `support/`) und 7 Benchmark-Dateien in `benches/`. Frühere Angaben („138 Tests, 6 Benchmarks“) zählten Dateien bzw. waren ungenau.
+
+## Dokumentations-Synchronisation (Pflicht bei jeder Änderung)
+Um Kontextverlust zwischen Sitzungen zu vermeiden, **müssen** folgende Crate-Dokumente bei jeder Code-Änderung synchron gehalten werden:
+- **`API.md`**: Bei jeder Änderung an `pub`-Exporten, Foreign-Trait-Implementierungen, Feature-Flags oder externen Crate-Importen (`contextra-*`) aktualisieren.
+- **`SPEC.md`**: Bei jeder Änderung an internen Modulgrenzen, Abhängigkeiten, Persistenzformaten, Lock-Reihenfolge (`INV-LOCK-ORDER-1`) oder Kern-Lebenszyklen (`open`, `commit`, `flush`, `close`, `erasure`) aktualisieren.
+- **`PLAN.md`**: Bei Abschluss, Split oder Neupriorisierung von Arbeitspaketen (`WP-*`) sowie bei neuen Architekturentscheidungen aktualisieren.
+- **`STATUS.md`**: Zu Beginn und Abschluss jedes Arbeitspakets den Task-Status, bekannte Blocker, Test-Ergebnisse und Übergabehinweise aktualisieren.
 
 ## Harte Regeln
 - **Persistenzformate sind heilig.** SSTable Format V4 und das WAL-Format ändern sich nur mit expliziter Migration und Kompatibilitätstests. Feature `legacy-wal-key` hält die Altkompatibilität.
