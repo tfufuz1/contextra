@@ -531,24 +531,17 @@ async fn single_commit_path(
 
     let single_append_res = match durability_mode {
         DurabilityMode::Full | DurabilityMode::WalNoHmac => {
-            let truncate_guard = wal.truncate_lock.lock().await;
+            let truncate_guard = wal.lock_truncate().await;
             let start_offset = wal.size();
             let append_res = wal.append_batch_locked(wal_entries, &truncate_guard).await;
             if append_res.is_err() {
-                if let Err(trunc_err) = wal.truncate(start_offset, prev_hmac).await {
+                if let Err(rb_err) = wal
+                    .rollback_failed_append_locked(&truncate_guard, start_offset, prev_hmac)
+                    .await
+                {
                     tracing::error!(
-                        "Failed to truncate WAL after failed single append_batch: {trunc_err}"
+                        "Failed to roll back WAL after failed single append_batch: {rb_err}"
                     );
-                }
-                if wal.is_poisoned() {
-                    match wal.recover_from_poison().await {
-                        Ok(()) => {
-                            tracing::info!("WAL successfully recovered from poison state")
-                        }
-                        Err(rec_err) => {
-                            tracing::error!("Failed to recover WAL from poison state: {rec_err}")
-                        }
-                    }
                 }
                 drop(truncate_guard);
             } else {
@@ -877,7 +870,7 @@ async fn leader_commit_path(
 
     let durability_mode = storage.config.durability_mode;
     let batch_for_append = all_wal_entries.clone();
-    let truncate_guard = active_wal.truncate_lock.lock().await;
+    let truncate_guard = active_wal.lock_truncate().await;
     let append_res = execute_group_commit_append(
         &active_wal,
         durability_mode,

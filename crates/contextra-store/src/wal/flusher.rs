@@ -23,6 +23,9 @@ pub(crate) enum WalCommand {
     Truncate {
         offset: u64,
         new_last_hmac: [u8; 32],
+        /// Erlaubt die Ausführung im Zustand `TornWrite`. Nur der Recovery-Pfad setzt es;
+        /// das Poison wird dort erst nach Erfolg gelöscht (kein poison-freies Fenster).
+        allow_when_torn: bool,
         ack: tokio::sync::oneshot::Sender<Result<()>>,
     },
     Seal {
@@ -475,10 +478,16 @@ impl Wal {
                     WalCommand::Truncate {
                         offset,
                         new_last_hmac,
+                        allow_when_torn,
                         ack,
                     } => {
                         let current_cause = poison_state.load(std::sync::atomic::Ordering::SeqCst);
-                        if current_cause != 0 {
+                        let torn_ok =
+                            allow_when_torn && current_cause == PoisonCause::TornWrite.to_u8();
+                        // Poison-Zustand, aus dem ein Fehler den Zustand setzen darf.
+                        // Ohne Erlaubnis: 0. Im Torn-Recovery: TornWrite (Übergang nur nach TruncateFailed/FsyncFailed).
+                        let expected_poison = if torn_ok { current_cause } else { 0 };
+                        if current_cause != 0 && !torn_ok {
                             let cause_enum = PoisonCause::from_u8(current_cause);
                             let _ = ack.send(Err(ContextraError::Storage(format!(
                                 "WAL handle poisoned ({cause_enum:?}); requires explicit recovery or reload before further appends"
@@ -498,7 +507,7 @@ impl Wal {
                                 .is_ok()
                             {
                                 let _ = poison_state.compare_exchange(
-                                    0,
+                                    expected_poison,
                                     PoisonCause::TruncateFailed.to_u8(),
                                     std::sync::atomic::Ordering::SeqCst,
                                     std::sync::atomic::Ordering::SeqCst,
@@ -514,7 +523,7 @@ impl Wal {
                             if let Err(e) = file.set_len(offset).await {
                                 size.store(previous_size, std::sync::atomic::Ordering::SeqCst);
                                 let _ = poison_state.compare_exchange(
-                                    0,
+                                    expected_poison,
                                     PoisonCause::TruncateFailed.to_u8(),
                                     std::sync::atomic::Ordering::SeqCst,
                                     std::sync::atomic::Ordering::SeqCst,
@@ -528,7 +537,7 @@ impl Wal {
 
                             if let Err(e) = file.sync_all().await {
                                 let _ = poison_state.compare_exchange(
-                                    0,
+                                    expected_poison,
                                     PoisonCause::FsyncFailed.to_u8(),
                                     std::sync::atomic::Ordering::SeqCst,
                                     std::sync::atomic::Ordering::SeqCst,
@@ -542,7 +551,7 @@ impl Wal {
 
                             if let Err(e) = file.seek(std::io::SeekFrom::Start(offset)).await {
                                 let _ = poison_state.compare_exchange(
-                                    0,
+                                    expected_poison,
                                     PoisonCause::TruncateFailed.to_u8(),
                                     std::sync::atomic::Ordering::SeqCst,
                                     std::sync::atomic::Ordering::SeqCst,
