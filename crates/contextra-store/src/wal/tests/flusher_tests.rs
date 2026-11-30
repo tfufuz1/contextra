@@ -310,8 +310,8 @@ async fn test_wal_fsync_failure_poisons_handle() -> Result<()> {
     let (batch1, _) = wal.prepare_batch(vec![(op1, 1)]).await?;
     wal.append_batch(batch1).await?;
 
-    // Set FAIL_SYNC_ONCE
-    crate::wal::flusher::FAIL_SYNC_ONCE.store(true, std::sync::atomic::Ordering::SeqCst);
+    // Next fsync of this WAL fails
+    let _sync_fault = wal.faults().fail_next_syncs(1, 5);
 
     let op2 = WalOp::Put {
         tx_id: TxId::new(2),

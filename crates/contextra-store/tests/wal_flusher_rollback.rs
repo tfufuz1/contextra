@@ -1,8 +1,6 @@
 #![cfg(feature = "fault-injection")]
 
-use contextra_store::wal::{
-    Wal, WalOp, FAIL_APPEND_AFTER_PARTIAL_BYTES, FAIL_APPEND_PARTIAL_ONCE, FAIL_TRUNCATE_ONCE,
-};
+use contextra_store::wal::{Action, TxMatch, Wal, WalOp};
 use contextra_types::TxId;
 use tempfile::tempdir;
 
@@ -25,8 +23,9 @@ async fn test_flusher_rollback_after_partial_append_failure() -> contextra_types
     let size_before = meta_before.len();
 
     // Trigger partial write failure in flusher
-    FAIL_APPEND_AFTER_PARTIAL_BYTES.store(20, std::sync::atomic::Ordering::SeqCst);
-    FAIL_APPEND_PARTIAL_ONCE.store(true, std::sync::atomic::Ordering::SeqCst);
+    let _torn = wal
+        .faults()
+        .arm(TxMatch::Any, Action::PartialWrite { bytes: 20 });
 
     let op2 = WalOp::Put {
         tx_id: TxId::new(2),
@@ -100,7 +99,7 @@ async fn test_flusher_truncate_failure_preserves_state() -> contextra_types::Res
     let size_before = wal.size();
     let hmac_before = wal.last_hmac_snapshot().await;
 
-    FAIL_TRUNCATE_ONCE.store(true, std::sync::atomic::Ordering::SeqCst);
+    let _truncate_fault = wal.faults().arm(TxMatch::Any, Action::FailTruncate);
 
     let trunc_res = wal.truncate(4, [0u8; 32]).await;
     assert!(

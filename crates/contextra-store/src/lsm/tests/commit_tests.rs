@@ -4,7 +4,6 @@
 
 use super::*;
 use contextra_testkit::ManualClock;
-use std::sync::atomic::Ordering;
 use tempfile::TempDir;
 
 #[tokio::test]
@@ -211,7 +210,10 @@ async fn test_lsm_commit_append_failure_restores_hmac() {
     let hmac_before = wal.last_hmac_snapshot().await;
     drop(wal);
 
-    storage.simulate_wal_append_failure_for_test().await;
+    let _append_fault = storage.faults().arm(
+        crate::wal::TxMatch::Any,
+        crate::wal::Action::Fail(std::io::ErrorKind::Other),
+    );
 
     let tx2 = TxId::new(2);
     storage.put(tx2, b"k2", b"v2").await.unwrap();
@@ -384,10 +386,10 @@ async fn test_system_pressure_wal_queue_backpressure_transition() {
     storage.shutdown();
 }
 
+#[cfg(feature = "fault-injection")]
 #[tokio::test]
 async fn test_group_commit_leader_releases_commit_mutex_during_disk_io() {
-    use crate::wal::DELAY_APPEND_FOR_TX;
-    use crate::wal::DELAY_APPEND_MS;
+    use crate::wal::{Action, Latch, TxMatch};
 
     let tmp = tempfile::TempDir::new().expect("temp dir");
     let config = LsmConfig {
@@ -408,22 +410,21 @@ async fn test_group_commit_leader_releases_commit_mutex_during_disk_io() {
         .await
         .unwrap();
 
-    // Inject 500ms delay into append_batch for tx_leader
-    DELAY_APPEND_FOR_TX.store(10, Ordering::SeqCst);
-    DELAY_APPEND_MS.store(500, Ordering::SeqCst);
+    // Hold tx_leader inside append_batch until the latch is released
+    let latch = Latch::new();
+    let _block = storage
+        .faults()
+        .arm(TxMatch::Tx(10), Action::Block(latch.clone()));
 
     let storage_leader = Arc::clone(&storage);
     let leader_handle = tokio::spawn(async move { storage_leader.commit(tx_leader).await });
 
-    // Give leader time to initialize group commit queue and enter commit_mutex block
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    // The leader is provably inside wal.append_batch() once the latch is entered
+    latch.entered().await;
 
     // Follower joins group commit queue
     let storage_follower = Arc::clone(&storage);
     let follower_handle = tokio::spawn(async move { storage_follower.commit(tx_follower).await });
-
-    // Wait until the group commit leader starts executing wal.append_batch (with 500ms delay)
-    tokio::time::sleep(Duration::from_millis(100)).await;
 
     // Attempt to acquire commit_mutex while leader is delayed inside wal.append_batch().
     // If commit_mutex was correctly released before disk I/O, try_lock() MUST succeed!
@@ -434,11 +435,10 @@ async fn test_group_commit_leader_releases_commit_mutex_during_disk_io() {
     );
     drop(try_lock_res);
 
-    // Clean up tasks and reset fault injection state
+    // Release the leader and clean up tasks
+    latch.release();
     leader_handle.await.expect("leader task").unwrap();
     follower_handle.await.expect("follower task").unwrap();
-    DELAY_APPEND_FOR_TX.store(0, Ordering::SeqCst);
-    DELAY_APPEND_MS.store(0, Ordering::SeqCst);
 }
 
 #[tokio::test]

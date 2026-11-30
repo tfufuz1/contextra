@@ -31,6 +31,8 @@ use tokio::sync::{Mutex, RwLock};
 /// Gemeinsame, zyklenfreie Abhängigkeiten des Erasure-Kernels auf die Store-Interna.
 #[derive(Clone)]
 pub(crate) struct StoreDeps {
+    #[cfg(feature = "fault-injection")]
+    pub wal_faults: crate::wal::WalFaults,
     pub data_dir: PathBuf,
     pub io: StoreIo,
     pub key_manager: Option<Arc<KeyManager>>,
@@ -396,14 +398,14 @@ pub(crate) async fn erase_wal_cut(
     let _flush_lock = deps.flush_mutex.lock().await;
     let flush_id = deps.flush_counter.fetch_add(1, Ordering::SeqCst);
     let new_wal_path = deps.data_dir.join(format!("wal-{:020}.log", flush_id));
-    let new_wal = Wal::open_for_lsm(
-        new_wal_path,
-        deps.key_manager.clone(),
-        deps.wal_flusher_window_micros,
-        Some(deps.wal_telemetry.clone()),
-    )
-    .await
-    .map_err(|e| ErasureError::Io(e.to_string()))?;
+    let wal_config =
+        crate::wal::WalConfig::for_lsm(deps.key_manager.clone(), deps.wal_flusher_window_micros);
+    #[cfg(feature = "fault-injection")]
+    let wal_config = wal_config.with_faults(deps.wal_faults.clone());
+    let new_wal =
+        Wal::open_for_lsm_with_config(new_wal_path, wal_config, Some(deps.wal_telemetry.clone()))
+            .await
+            .map_err(|e| ErasureError::Io(e.to_string()))?;
 
     let (to_flush, old_wal) = {
         let _commit_lock = deps.commit_mutex.lock().await;

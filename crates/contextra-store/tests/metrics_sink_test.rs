@@ -70,8 +70,6 @@ async fn test_metrics_sink_records_commit_events_with_test_metrics_sink() {
     config.group_commit_window_micros = 0; // Immediate single commits
 
     let storage = LsmStorage::new(config).await.expect("create storage");
-    #[cfg(feature = "fault-injection")]
-    storage.restore_wal_file_handle_for_test().await;
 
     let test_sink = Arc::new(TestMetricsSink::new());
     storage.set_metrics_sink(test_sink.clone());
@@ -136,8 +134,6 @@ async fn test_metrics_sink_records_commit_events() {
     config.group_commit_window_micros = 0; // Immediate single commits
 
     let storage = LsmStorage::new(config).await.expect("create storage");
-    #[cfg(feature = "fault-injection")]
-    storage.restore_wal_file_handle_for_test().await;
 
     let spy_sink = Arc::new(SpyMetricsSink::default());
     storage.set_metrics_sink(spy_sink.clone());
@@ -214,9 +210,10 @@ async fn test_metrics_sink_records_commit_failures() {
         .put(tx_id, b"fail_key", b"fail_value")
         .await
         .expect("stage put");
-    storage
-        .simulate_wal_append_failure_for_tx_for_test(100)
-        .await;
+    let append_fault = storage.faults().arm(
+        contextra_store::wal::TxMatch::Tx(100),
+        contextra_store::wal::Action::Fail(std::io::ErrorKind::Other),
+    );
 
     let commit_res = storage.commit(tx_id).await;
     assert!(
@@ -224,7 +221,7 @@ async fn test_metrics_sink_records_commit_failures() {
         "Commit should fail due to simulated WAL failure"
     );
 
-    storage.restore_wal_file_handle_for_test().await;
+    drop(append_fault);
 
     let success_count = spy_sink.commit_counter_success.load(Ordering::SeqCst);
     let failure_count = spy_sink.commit_counter_failure.load(Ordering::SeqCst);
