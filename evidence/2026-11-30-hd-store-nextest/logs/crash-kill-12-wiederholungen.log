@@ -1,0 +1,40 @@
+    CRASH DURABILITY TEST FAILED at Iteration 19/25!
+    Seed: 1796043345961902593
+    Last ACK: 27
+    Error: LsmStorage::open failed post SIGKILL: Storage("Failed to open WAL for mmap: Not found: <tmpdir>/wal-00000000000000000000.log")
+--- run 1
+--- run 2
+    CRASH DURABILITY TEST FAILED at Iteration 14/25!
+    Seed: 1796043355543767464
+    Last ACK: 22
+    Error: LsmStorage::open failed post SIGKILL: Storage("Failed to open WAL for mmap: Not found: <tmpdir>/wal-00000000000000000000.log")
+--- run 3
+--- run 4
+    CRASH DURABILITY TEST FAILED at Iteration 14/25!
+    Seed: 1796043364265160667
+    Last ACK: 42
+    Error: LsmStorage::open failed post SIGKILL: Storage("Failed to open WAL for mmap: Not found: <tmpdir>/wal-00000000000000000001.log")
+--- run 5
+--- run 6
+    CRASH DURABILITY TEST FAILED at Iteration 1/25!
+    Seed: 1796043373315625704
+    Last ACK: 30
+    Error: LsmStorage::open failed post SIGKILL: Storage("Failed to open WAL for mmap: Not found: <tmpdir>/wal-00000000000000000000.log")
+--- run 7
+    CRASH DURABILITY TEST FAILED at Iteration 22/25!
+    Seed: 1796043375088958356
+    Last ACK: 35
+    Error: LsmStorage::open failed post SIGKILL: Storage("Failed to open WAL for mmap: Not found: <tmpdir>/wal-00000000000000000000.log")
+--- run 8
+    CRASH DURABILITY TEST FAILED at Iteration 1/25!
+    Seed: 1796043379536999494
+    Last ACK: 26
+    Error: LsmStorage::open failed post SIGKILL: Storage("Failed to open WAL for mmap: Not found: <tmpdir>/wal-00000000000000000000.log")
+--- run 9
+--- run 10
+    CRASH DURABILITY TEST FAILED at Iteration 10/25!
+    Seed: 1796043386727856560
+    Last ACK: 23
+    Error: LsmStorage::open failed post SIGKILL: Storage("Failed to open WAL for mmap: Not found: <tmpdir>/wal-00000000000000000000.log")
+--- run 11
+--- run 12
