@@ -80,11 +80,12 @@ impl MmapIndex {
 
         let header_slice = mmap
             .get(0..HnswHeader::SIZE)
+            .or_else(|| mmap.get(0..84))
             .or_else(|| mmap.get(0..76))
             .or_else(|| mmap.get(0..64))
             .ok_or_else(|| VectorError::Io("HNSW file too small for header".into()))?;
         let provisional_header = HnswHeader::try_from_bytes(header_slice)?;
-        if provisional_header.version() == super::HNSW_VERSION_V3 {
+        if provisional_header.version() >= super::HNSW_VERSION_V3 {
             super::verify_v3_trailer(&mmap).map_err(|_| VectorError::Corrupt {
                 section: crate::error::Section::Trailer,
                 offset: mmap.len().saturating_sub(super::HNSW_V3_TRAILER_SIZE) as u64,
@@ -126,7 +127,10 @@ impl MmapIndex {
                 )));
             }
 
-            if index_obj.header.version() == 2 {
+            if matches!(
+                index_obj.header.version(),
+                super::HNSW_VERSION_V2 | super::HNSW_VERSION_V3
+            ) {
                 let rec0 = index_obj.get_node_record(0)?;
                 let expected_vector_offset = index_obj
                     .header
@@ -142,10 +146,7 @@ impl MmapIndex {
                     )
                     .ok_or_else(|| VectorError::Io("Vector offset overflow".into()))?;
                 if rec0.vector_offset != expected_vector_offset {
-                    return Err(VectorError::Io(format!(
-                        "NodeRecord layout mismatch or DocId bit-width mismatch: record 0 vector_offset is {}, expected {}",
-                        rec0.vector_offset, expected_vector_offset
-                    )));
+                    return Err(VectorError::Format(crate::error::FormatError::DocIdWidth));
                 }
             }
         }

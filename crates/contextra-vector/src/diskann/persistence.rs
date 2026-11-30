@@ -169,6 +169,7 @@ impl DiskAnnIndex {
             quantized,
             q_min,
             q_max,
+            doc_id_width: crate::persistence::HnswHeader::compiled_doc_id_width(),
         };
 
         let mut hmac = crate::diskann::integrity::DiskAnnHmac::new(DISKANN_INTEGRITY_KEY)?;
