@@ -417,7 +417,6 @@ async fn test_append_batch_concurrent_double_header_write_race() -> Result<()> {
 #[cfg(feature = "fault-injection")]
 #[tokio::test]
 async fn test_disk_full_mid_append_batch_rollback() -> Result<()> {
-    use std::sync::atomic::Ordering;
     let dir = tempdir()?;
     let wal_path = dir.path().join("disk_full_batch.wal");
 
@@ -447,7 +446,10 @@ async fn test_disk_full_mid_append_batch_rollback() -> Result<()> {
         .prepare_batch(vec![(op_fail1, 2), (op_fail2, 3)])
         .await?;
 
-    FAIL_APPEND_FOR_TX.store(fail_tx.inner(), Ordering::SeqCst);
+    let _append_fault = wal.faults().arm(
+        crate::wal::TxMatch::Tx(fail_tx.inner()),
+        crate::wal::Action::Fail(std::io::ErrorKind::Other),
+    );
 
     let append_res = wal.append_batch(batch).await;
     assert!(

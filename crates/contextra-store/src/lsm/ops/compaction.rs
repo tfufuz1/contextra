@@ -49,13 +49,7 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
             .config
             .path
             .join(format!("wal-{:020}.log", flush_id));
-        let new_wal = Wal::open_for_lsm(
-            wal_path,
-            storage.key_manager.clone(),
-            storage.config.wal_flusher_window_micros,
-            Some(storage.wal_telemetry()),
-        )
-        .await?;
+        let new_wal = open_store_wal(storage, wal_path).await?;
         Some(new_wal)
     } else {
         None
@@ -79,13 +73,7 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
                         .config
                         .path
                         .join(format!("wal-{:020}.log", flush_id));
-                    Wal::open_for_lsm(
-                        wal_path,
-                        storage.key_manager.clone(),
-                        storage.config.wal_flusher_window_micros,
-            Some(storage.wal_telemetry()),
-                    )
-                    .await?
+                    open_store_wal(storage, wal_path).await?
                 }
             };
 
@@ -305,4 +293,15 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
     }
 
     phase3_res
+}
+
+/// Öffnet ein neues Segment mit den Einstellungen (und Fault-Regeln) dieses Stores.
+async fn open_store_wal(storage: &LsmStorage, wal_path: std::path::PathBuf) -> Result<Wal> {
+    let wal_config = crate::wal::WalConfig::for_lsm(
+        storage.key_manager.clone(),
+        storage.config.wal_flusher_window_micros,
+    );
+    #[cfg(feature = "fault-injection")]
+    let wal_config = wal_config.with_faults(storage.wal_faults.clone());
+    Wal::open_for_lsm_with_config(wal_path, wal_config, Some(storage.wal_telemetry())).await
 }

@@ -13,9 +13,6 @@ use super::{
     WAL_V3_HEADER,
 };
 
-#[cfg(feature = "fault-injection")]
-use super::{DELAY_APPEND_FOR_TX, DELAY_APPEND_MS, FAIL_APPEND_FOR_TX};
-
 #[allow(deprecated, clippy::too_many_arguments)]
 pub(crate) async fn do_scan_entries_with_callback<F>(
     file: &mut super::WalFile,
@@ -482,27 +479,14 @@ impl Wal {
         }
 
         #[cfg(feature = "fault-injection")]
+        if let Some(kind) = self
+            .faults
+            .on_append(entries.iter().map(|e| e.tx_id().inner()))
+            .await
         {
-            let fail_tx = FAIL_APPEND_FOR_TX.load(std::sync::atomic::Ordering::SeqCst);
-            if fail_tx != 0
-                && entries
-                    .iter()
-                    .any(|e| e.tx_id().inner() == fail_tx || fail_tx == u64::MAX)
-            {
-                FAIL_APPEND_FOR_TX.store(0, std::sync::atomic::Ordering::SeqCst);
-                return Err(ContextraError::Storage(
-                    "Simulated WAL append_batch I/O failure via fault injection".into(),
-                ));
-            }
-
-            let delay_tx = DELAY_APPEND_FOR_TX.load(std::sync::atomic::Ordering::SeqCst);
-            if delay_tx != 0 && entries.iter().any(|e| e.tx_id().inner() == delay_tx) {
-                let delay_ms = DELAY_APPEND_MS.load(std::sync::atomic::Ordering::SeqCst);
-                DELAY_APPEND_FOR_TX.store(0, std::sync::atomic::Ordering::SeqCst);
-                if delay_ms > 0 {
-                    tokio::time::sleep(tokio::time::Duration::from_millis(delay_ms)).await;
-                }
-            }
+            return Err(ContextraError::Storage(format!(
+                "Simulated WAL append_batch I/O failure via fault injection ({kind:?})"
+            )));
         }
 
         let estimated_size = entries.len() * 256;
@@ -1029,16 +1013,6 @@ impl Wal {
     /// Returns a snapshot of the last HMAC written to the log.
     pub async fn last_hmac_snapshot(&self) -> [u8; 32] {
         *self.last_hmac.lock().await
-    }
-
-    /// Aktiviert eine einmalige simulierte Truncate-I/O-Failure für Tests.
-    /// Der Flusher gibt beim nächsten `WalCommand::Truncate` einen Fehler zurück,
-    /// ohne `set_len()` auszuführen. `size` wird daher nicht aktualisiert.
-    ///
-    /// Setzt `FAIL_TRUNCATE_ONCE = true`. Wird vom Flusher nach Auslösung zurückgesetzt.
-    #[cfg(feature = "fault-injection")]
-    pub fn arm_truncate_failure_for_test(&self) {
-        crate::wal::FAIL_TRUNCATE_ONCE.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 }
 

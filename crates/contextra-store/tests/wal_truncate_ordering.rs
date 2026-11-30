@@ -1,7 +1,7 @@
 // FILE-CONTEXT
 // ZWECK: Audit-Test B-7 — Proof WAL-Truncate-Ordering & Size-Counter-Integrität.
 // INVARIANT 1: WAL-Size-Zähler (self.size) DARF erst NACH erfolgreichem set_len() aktualisiert werden.
-//              Beweis: FAIL_TRUNCATE_ONCE lässt flusher-seitiges set_len() scheitern BEVOR size.store().
+//              Beweis: Action::FailTruncate lässt flusher-seitiges set_len() scheitern BEVOR size.store().
 // INVARIANT 2: truncate() und append_batch() sind über truncate_lock serialisiert.
 // REQUIRES: Feature "fault-injection" für Test 1.
 
@@ -210,9 +210,12 @@ async fn proof_wal_size_counter_consistent_after_failed_truncate() -> Result<()>
     );
 
     // 2. Arm next truncate to fail via fault-injection
-    wal.arm_truncate_failure_for_test();
+    let _truncate_fault = wal.faults().arm(
+        contextra_store::wal::TxMatch::Any,
+        contextra_store::wal::Action::FailTruncate,
+    );
 
-    // 3. Call truncate to offset 4 (should fail due to FAIL_TRUNCATE_ONCE)
+    // 3. Call truncate to offset 4 (should fail due to the injected truncate failure)
     let truncate_res = wal.truncate(4, [0xBB; 32]).await;
     assert!(
         truncate_res.is_err(),

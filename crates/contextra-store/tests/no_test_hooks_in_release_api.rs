@@ -58,3 +58,21 @@ fn test_no_test_hooks_in_release_api() {
         violations.join("\n")
     );
 }
+
+/// WP-1: Fault-Injection existiert nur hinter dem Feature `fault-injection`.
+/// Den Binärnachweis führt der CI-Schritt „Produktionsbuild ohne Fault-Code“.
+#[test]
+fn test_fault_module_is_feature_gated() {
+    let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let wal_mod = fs::read_to_string(src_dir.join("wal/mod.rs")).expect("read wal/mod.rs");
+    for item in ["pub mod fault;", "pub use fault::"] {
+        let before = wal_mod.split(item).next().unwrap_or_default();
+        assert!(
+            wal_mod.contains(item)
+                && before
+                    .trim_end()
+                    .ends_with("#[cfg(feature = \"fault-injection\")]"),
+            "`{item}` must be gated by feature fault-injection"
+        );
+    }
+}

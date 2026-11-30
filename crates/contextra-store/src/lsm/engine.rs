@@ -32,6 +32,8 @@ pub enum StorageHealth {
 // ANCHOR[contextra-store:LSM-ENG-001]
 /// Primaere Schnittstelle fuer den LSM-Baum mit get, put, delete und scan.
 pub struct LsmStorage {
+    #[cfg(feature = "fault-injection")]
+    pub(super) wal_faults: crate::wal::WalFaults,
     pub(super) config: LsmConfig,
     pub(super) key_manager: Option<Arc<KeyManager>>,
     pub(super) state: Arc<RwLock<LsmState>>,
@@ -184,25 +186,10 @@ impl LsmStorage {
         self.task_tracker.spawn(future);
     }
 
-    #[doc(hidden)]
-    #[cfg(any(test, feature = "test-utils", feature = "test-hooks"))]
-    pub async fn simulate_wal_append_failure_for_test(&self) {
-        #[cfg(feature = "fault-injection")]
-        crate::wal::FAIL_APPEND_FOR_TX.store(u64::MAX, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    #[doc(hidden)]
-    #[cfg(any(test, feature = "test-utils", feature = "test-hooks"))]
-    pub async fn simulate_wal_append_failure_for_tx_for_test(&self, _tx_id: u64) {
-        #[cfg(feature = "fault-injection")]
-        crate::wal::FAIL_APPEND_FOR_TX.store(_tx_id, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    #[doc(hidden)]
-    #[cfg(any(test, feature = "test-utils", feature = "test-hooks"))]
-    pub async fn restore_wal_file_handle_for_test(&self) {
-        #[cfg(feature = "fault-injection")]
-        crate::wal::FAIL_APPEND_FOR_TX.store(0, std::sync::atomic::Ordering::SeqCst);
+    /// Fault-Regeln dieses Stores; sie gelten für jedes WAL-Segment, auch nach Rotation.
+    #[cfg(feature = "fault-injection")]
+    pub fn faults(&self) -> &crate::wal::WalFaults {
+        &self.wal_faults
     }
 
     /// Returns the accumulated total memory budget tracking drift in bytes caused by

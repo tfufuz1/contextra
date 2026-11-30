@@ -342,7 +342,10 @@ async fn test_hmac_chain_intact_after_append_failure() {
     assert_eq!(prev_hmac, hmac_before);
 
     // 3. Simulate append failure via fault injection
-    crate::wal::FAIL_APPEND_FOR_TX.store(2, std::sync::atomic::Ordering::SeqCst);
+    let _append_fault = wal.faults().arm(
+        crate::wal::TxMatch::Tx(2),
+        crate::wal::Action::Fail(std::io::ErrorKind::Other),
+    );
 
     let append_res = wal.append_batch(batch2).await;
     assert!(

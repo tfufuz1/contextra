@@ -1,6 +1,8 @@
 //! Write-Ahead Log (WAL) for durability and crash recovery with HMAC chaining.
 
 pub mod encode;
+#[cfg(feature = "fault-injection")]
+pub mod fault;
 mod file;
 pub mod flusher;
 pub mod hmac;
@@ -15,6 +17,8 @@ mod tests;
 mod open_heal_tests;
 
 pub use encode::*;
+#[cfg(feature = "fault-injection")]
+pub use fault::{Action, FaultGuard, Latch, TxMatch, WalFaults};
 pub(crate) use file::WalFile;
 pub use flusher::*;
 pub use hmac::*;
@@ -343,22 +347,6 @@ pub const MAX_WAL_ENTRY_SIZE: u32 = 64 * 1024 * 1024;
 /// Default capacity for the bounded WAL flusher command channel.
 pub const DEFAULT_WAL_QUEUE_CAPACITY: usize = 1_024;
 
-pub static FAIL_APPEND_FOR_TX: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static DELAY_APPEND_FOR_TX: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static DELAY_APPEND_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-#[cfg(feature = "fault-injection")]
-pub static FAIL_TRUNCATE_ONCE: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-#[cfg(feature = "fault-injection")]
-pub static FAIL_APPEND_AFTER_PARTIAL_BYTES: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
-
-#[cfg(feature = "fault-injection")]
-pub static FAIL_APPEND_PARTIAL_ONCE: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
 #[derive(Clone)]
 // ANCHOR[contextra-store:WAL-CORE-001]
 /// Konfigurationsoptionen für das Write-Ahead-Log (WAL).
@@ -373,6 +361,9 @@ pub struct WalConfig {
     pub id_gen: Option<Arc<dyn contextra_ports::IdGen>>,
     /// I/O-Port für die WAL-Datendatei (Default: echtes Dateisystem).
     pub io: crate::io_seam::StoreIo,
+    /// Fault-Regeln dieser Instanz (nur mit Feature `fault-injection`).
+    #[cfg(feature = "fault-injection")]
+    pub faults: WalFaults,
 }
 
 impl std::fmt::Debug for WalConfig {
@@ -400,11 +391,37 @@ impl Default for WalConfig {
             flusher_config: WalFlusherConfig::default(),
             id_gen: None,
             io: crate::io_seam::StoreIo::default(),
+            #[cfg(feature = "fault-injection")]
+            faults: WalFaults::default(),
         }
     }
 }
 
 impl WalConfig {
+    /// Konfiguration des LSM-Schreibpfads (WP-S10, INV-W1): Schlüsselmanager und
+    /// explizites Flusher-Sammelfenster. `None` behält den Default.
+    pub fn for_lsm(
+        key_manager: Option<Arc<KeyManager>>,
+        flusher_window_micros: Option<u64>,
+    ) -> Self {
+        let mut flusher_config = WalFlusherConfig::default();
+        if let Some(w) = flusher_window_micros {
+            flusher_config.batch_window_micros = w;
+        }
+        Self {
+            key_manager,
+            flusher_config,
+            ..Default::default()
+        }
+    }
+
+    /// Teilt dem WAL die Fault-Regeln seines Besitzers zu.
+    #[cfg(feature = "fault-injection")]
+    pub fn with_faults(mut self, faults: WalFaults) -> Self {
+        self.faults = faults;
+        self
+    }
+
     pub fn with_legacy_fallback(mut self, allow: bool) -> Self {
         self.allow_legacy_integrity_key_fallback = allow;
         self
@@ -442,6 +459,8 @@ pub struct Wal {
     pub(crate) poison_state: Arc<std::sync::atomic::AtomicU8>,
     /// Stufen-Telemetrie (WP-S9); leer bis `set_telemetry`.
     pub(crate) telemetry: telemetry::TelemetryCell,
+    #[cfg(feature = "fault-injection")]
+    pub(crate) faults: WalFaults,
 }
 
 impl Drop for Wal {
@@ -658,6 +677,8 @@ impl Wal {
             truncate_lock: Arc::new(tokio::sync::Mutex::new(())),
             poison_state: Arc::new(std::sync::atomic::AtomicU8::new(0)),
             telemetry: telemetry::new_cell(),
+            #[cfg(feature = "fault-injection")]
+            faults: config.faults,
         })
     }
 
@@ -688,19 +709,17 @@ impl Wal {
         flusher_window_micros: Option<u64>,
         telemetry: Option<telemetry::WalTelemetry>,
     ) -> Result<Self> {
-        let mut flusher_config = WalFlusherConfig::default();
-        if let Some(w) = flusher_window_micros {
-            flusher_config.batch_window_micros = w;
-        }
-        let wal = Self::open_with_config(
-            path,
-            WalConfig {
-                key_manager,
-                flusher_config,
-                ..Default::default()
-            },
-        )
-        .await?;
+        let config = WalConfig::for_lsm(key_manager, flusher_window_micros);
+        Self::open_for_lsm_with_config(path, config, telemetry).await
+    }
+
+    /// Wie [`Wal::open_for_lsm`], mit vom Aufrufer ergänzter [`WalConfig::for_lsm`].
+    pub(crate) async fn open_for_lsm_with_config(
+        path: impl AsRef<Path>,
+        config: WalConfig,
+        telemetry: Option<telemetry::WalTelemetry>,
+    ) -> Result<Self> {
+        let wal = Self::open_with_config(path, config).await?;
         if let Some(telemetry) = telemetry {
             wal.set_telemetry(telemetry);
         }
@@ -803,6 +822,8 @@ impl Wal {
             truncate_lock: Arc::new(tokio::sync::Mutex::new(())),
             poison_state: Arc::new(std::sync::atomic::AtomicU8::new(0)),
             telemetry: telemetry::new_cell(),
+            #[cfg(feature = "fault-injection")]
+            faults: config.faults,
         };
 
         wal.enable_flusher_with_config(file, config.flusher_config)?;
@@ -886,6 +907,12 @@ impl Wal {
 
     pub fn is_sealed(&self) -> bool {
         self.sealed.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Fault-Regeln dieser Instanz.
+    #[cfg(feature = "fault-injection")]
+    pub fn faults(&self) -> &WalFaults {
+        &self.faults
     }
 
     /// Gibt an, ob das Handle vergiftet ist.
@@ -1085,6 +1112,8 @@ impl Wal {
             truncate_lock: Arc::new(tokio::sync::Mutex::new(())),
             poison_state: Arc::new(std::sync::atomic::AtomicU8::new(0)),
             telemetry: telemetry::new_cell(),
+            #[cfg(feature = "fault-injection")]
+            faults: WalFaults::default(),
         };
         if let Err(e) = wal.enable_flusher_with_config(
             WalFile::new(file::loom_mem_file()),

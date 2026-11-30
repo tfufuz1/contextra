@@ -17,6 +17,8 @@ jobs:
         run: python3 tools/erasure_gates.py --self-test
       - name: Erasure-Gates
         run: python3 tools/erasure_gates.py
+      - name: Gate globale Fault-Statics (Selbsttest und Prüfung)
+        run: python3 tools/check_no_global_faults.py --self-test && python3 tools/check_no_global_faults.py
       - name: Benchmark-Inventar-Gate
         run: python3 tools/bench_inventory_gate.py --self-test
 
@@ -36,6 +38,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Produktionsbuild ohne Fault-Code
+        run: tools/check_release_without_fault_code.sh
       - name: Ensure test-only store features stay out of release dependencies
         shell: bash
         run: |

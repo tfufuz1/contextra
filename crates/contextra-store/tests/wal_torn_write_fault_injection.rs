@@ -1,6 +1,6 @@
 #![cfg(feature = "fault-injection")]
 
-use contextra_store::wal::{Wal, WalOp, FAIL_APPEND_AFTER_PARTIAL_BYTES, FAIL_APPEND_PARTIAL_ONCE};
+use contextra_store::wal::{Action, TxMatch, Wal, WalOp};
 use contextra_types::TxId;
 use tempfile::tempdir;
 
@@ -28,8 +28,9 @@ async fn test_wal_torn_write_causes_poisoning_and_blocks_further_appends() {
     assert!(initial_size > 0);
 
     // Set fault injection for a partial write
-    FAIL_APPEND_AFTER_PARTIAL_BYTES.store(10, std::sync::atomic::Ordering::SeqCst);
-    FAIL_APPEND_PARTIAL_ONCE.store(true, std::sync::atomic::Ordering::SeqCst);
+    let _torn = wal
+        .faults()
+        .arm(TxMatch::Any, Action::PartialWrite { bytes: 10 });
 
     let op2 = WalOp::Put {
         tx_id: TxId::new(101),
@@ -95,8 +96,9 @@ async fn test_wal_recover_from_poison_restores_handle_and_preserves_valid_entrie
     wal.append_batch(batch1).await.unwrap();
 
     // Trigger torn write
-    FAIL_APPEND_AFTER_PARTIAL_BYTES.store(15, std::sync::atomic::Ordering::SeqCst);
-    FAIL_APPEND_PARTIAL_ONCE.store(true, std::sync::atomic::Ordering::SeqCst);
+    let _torn = wal
+        .faults()
+        .arm(TxMatch::Any, Action::PartialWrite { bytes: 15 });
 
     let op_torn = WalOp::Put {
         tx_id: TxId::new(201),
