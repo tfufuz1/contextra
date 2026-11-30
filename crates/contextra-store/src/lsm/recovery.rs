@@ -209,6 +209,37 @@ impl LsmStorage {
             .map(|p| KeyManager::try_new(p, &salt).map(Arc::new))
             .transpose()?;
 
+        // Drain pending-delete.list (via open_early) BEFORE listing WAL files so that
+        // any old WAL already committed to SSTables/MANIFEST and queued for deletion is
+        // removed prior to directory enumeration, preventing NotFound during WAL replay.
+        let health = Arc::new(parking_lot::RwLock::new(StorageHealth::Healthy));
+        let clock_arc: Arc<dyn contextra_ports::Clock> =
+            Arc::new(contextra_ports::SystemClock::new());
+        let clock_lock = Arc::new(parking_lot::RwLock::new(Arc::clone(&clock_arc)));
+        let metrics_sink_container = Arc::new(parking_lot::RwLock::new(Arc::new(
+            contextra_ports::NoopMetricsSink,
+        )
+            as Arc<dyn contextra_ports::MetricsSink>));
+        let wal_telemetry = crate::wal::telemetry::WalTelemetry::new(
+            Arc::clone(&clock_lock),
+            Arc::clone(&metrics_sink_container),
+        );
+        let erasure_cfg = crate::erasure::StoreErasureConfig::for_data_dir(&config.path);
+        let key_source = crate::key_source::OsKeyMaterialSource;
+        let (erasure_kernel, mut erasure_boot_report) =
+            crate::erasure::StoreErasureKernel::open_early(
+                erasure_cfg,
+                config.path.clone(),
+                store_io.clone(),
+                Arc::clone(&health),
+                Arc::clone(&clock_lock),
+                &key_source,
+                None,
+            )
+            .await
+            .map_err(|e| ContextraError::Storage(format!("Erasure kernel open failed: {e}")))?;
+        let erasure = Arc::new(erasure_kernel);
+
         let mut max_wal_id: Option<u64> = None;
         let mut wal_files = Vec::new();
         let dir_entries = store_io
@@ -271,34 +302,6 @@ impl LsmStorage {
         } else {
             (None, None, None)
         };
-
-        let health = Arc::new(parking_lot::RwLock::new(StorageHealth::Healthy));
-        let clock_arc: Arc<dyn contextra_ports::Clock> =
-            Arc::new(contextra_ports::SystemClock::new());
-        let clock_lock = Arc::new(parking_lot::RwLock::new(Arc::clone(&clock_arc)));
-        let metrics_sink_container = Arc::new(parking_lot::RwLock::new(Arc::new(
-            contextra_ports::NoopMetricsSink,
-        )
-            as Arc<dyn contextra_ports::MetricsSink>));
-        let wal_telemetry = crate::wal::telemetry::WalTelemetry::new(
-            Arc::clone(&clock_lock),
-            Arc::clone(&metrics_sink_container),
-        );
-        let erasure_cfg = crate::erasure::StoreErasureConfig::for_data_dir(&config.path);
-        let key_source = crate::key_source::OsKeyMaterialSource;
-        let (erasure_kernel, mut erasure_boot_report) =
-            crate::erasure::StoreErasureKernel::open_early(
-                erasure_cfg,
-                config.path.clone(),
-                store_io.clone(),
-                Arc::clone(&health),
-                Arc::clone(&clock_lock),
-                &key_source,
-                None,
-            )
-            .await
-            .map_err(|e| ContextraError::Storage(format!("Erasure kernel open failed: {e}")))?;
-        let erasure = Arc::new(erasure_kernel);
 
         let memtable = MemTable::new();
         let mut max_seq = 0u64;
