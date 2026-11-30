@@ -30,4 +30,4 @@ pub use compound_splitter::{GermanCompoundSplitter, MorphologicalTokenizer};
 pub use metrics::TokenReductionMetrics;
 pub use passthrough::PassthroughTokenizer;
 pub use stopwords::{get_german_stopwords, is_german_stopword, normalize_umlauts};
-pub use trie::{Trie, TrieNode};
+pub use trie::{FlatTrie, Trie, TrieNode};

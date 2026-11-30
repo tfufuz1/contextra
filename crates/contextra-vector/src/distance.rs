@@ -538,42 +538,70 @@ pub fn validate_vector(vec: &[f32]) -> Result<()> {
 }
 
 #[inline]
-pub fn compute_distance(a: &[f32], b: &[f32], metric: DistanceMetric) -> Result<f32> {
-    ScalarKernel.distance(metric, a, b)
+fn map_simd_metric(metric: DistanceMetric) -> contextra_simd::DistanceMetric {
+    match metric {
+        DistanceMetric::Cosine => contextra_simd::DistanceMetric::Cosine,
+        DistanceMetric::Euclidean => contextra_simd::DistanceMetric::Euclidean,
+        DistanceMetric::DotProduct => contextra_simd::DistanceMetric::DotProduct,
+    }
 }
 
 #[inline]
-pub fn compute_distance_trusted(a: &[f32], b: &[f32], metric: DistanceMetric) -> Result<f32> {
-    ScalarKernel.distance_trusted(metric, a, b)
+fn map_simd_err(err: contextra_simd::SimdError) -> VectorError {
+    VectorError::InvalidInput(err.to_string())
 }
 
+/// Berechnet die Distanz zwischen zwei unvalidierten `f32`-Vektoren (inkl. NaN/Inf-Prüfung)
+/// über die SIMD-beschleunigte `contextra-simd`-Schicht (0 % `unsafe` in `contextra-vector`).
+#[inline]
+pub fn compute_distance(a: &[f32], b: &[f32], metric: DistanceMetric) -> Result<f32> {
+    validate_vector(a)?;
+    validate_vector(b)?;
+    compute_distance_trusted(a, b, metric)
+}
+
+/// Berechnet die Distanz zwischen zwei bereits validierten `f32`-Vektoren (ohne NaN-Scan)
+/// über `contextra-simd`.
+#[inline]
+pub fn compute_distance_trusted(a: &[f32], b: &[f32], metric: DistanceMetric) -> Result<f32> {
+    contextra_simd::compute_distance_trusted(a, b, map_simd_metric(metric)).map_err(map_simd_err)
+}
+
+/// Berechnet die Distanz zwischen einem validierten `f32`-Vektor und rohen Little-Endian-`f32`-Bytes
+/// über `contextra-simd`.
 #[inline]
 pub fn compute_distance_f32_bytes_trusted(
     a: &[f32],
     b_bytes: &[u8],
     metric: DistanceMetric,
 ) -> Result<f32> {
-    ScalarKernel.distance_f32_bytes_trusted(metric, a, b_bytes)
+    contextra_simd::compute_distance_f32_bytes_trusted(a, b_bytes, map_simd_metric(metric))
+        .map_err(map_simd_err)
 }
 
 #[inline]
 pub fn cosine_distance(a: &[f32], b: &[f32]) -> Result<f32> {
-    ScalarKernel.cosine_distance(a, b)
+    contextra_simd::cosine_distance(a, b).map_err(map_simd_err)
 }
 
 #[inline]
 pub fn dot_product_distance(a: &[f32], b: &[f32]) -> Result<f32> {
-    ScalarKernel.dot_product_distance(a, b)
+    contextra_simd::dot_product_distance(a, b).map_err(map_simd_err)
 }
 
 #[inline]
 pub fn euclidean_distance(a: &[f32], b: &[f32]) -> Result<f32> {
-    ScalarKernel.euclidean_distance(a, b)
+    contextra_simd::euclidean_distance(a, b).map_err(map_simd_err)
 }
 
 #[inline]
 pub fn euclidean_distance_sq_u8(a: &[u8], b: &[u8]) -> u32 {
-    ScalarKernel.euclidean_distance_sq_u8(a, b)
+    if a.len() == b.len() {
+        contextra_simd::euclidean_distance_sq_u8(a, b)
+            .unwrap_or_else(|_| ScalarKernel.euclidean_distance_sq_u8(a, b))
+    } else {
+        ScalarKernel.euclidean_distance_sq_u8(a, b)
+    }
 }
 
 #[inline]
@@ -583,7 +611,11 @@ pub fn euclidean_distance_sq_f32_u8(a: &[f32], b: &[u8], alphas: &[f32], mins: &
 
 #[inline]
 pub fn dot_product_u8(a: &[u8], b: &[u8]) -> u32 {
-    ScalarKernel.dot_product_u8(a, b)
+    if a.len() == b.len() {
+        contextra_simd::dot_product_u8(a, b).unwrap_or_else(|_| ScalarKernel.dot_product_u8(a, b))
+    } else {
+        ScalarKernel.dot_product_u8(a, b)
+    }
 }
 
 #[inline]
@@ -593,7 +625,17 @@ pub fn dot_product_f32_u8(a: &[f32], b: &[u8]) -> f32 {
 
 #[inline]
 pub fn cosine_similarity_parts_u8(a: &[u8], b: &[u8]) -> CosineSimilarityPartsU8 {
-    ScalarKernel.cosine_similarity_parts_u8(a, b)
+    if a.len() == b.len() {
+        contextra_simd::cosine_similarity_parts_u8(a, b)
+            .map(|p| CosineSimilarityPartsU8 {
+                dot: p.dot,
+                norm_a_sq: p.norm_a_sq,
+                norm_b_sq: p.norm_b_sq,
+            })
+            .unwrap_or_else(|_| ScalarKernel.cosine_similarity_parts_u8(a, b))
+    } else {
+        ScalarKernel.cosine_similarity_parts_u8(a, b)
+    }
 }
 
 #[inline]

@@ -218,6 +218,7 @@ async fn test_wal_try_append_backpressure() -> Result<()> {
             payload: vec![1, 2, 3],
             last_hmac_val: [0u8; 32],
             ack: ack1_tx,
+            in_flight: None,
         })
         .await
         .unwrap();
@@ -228,6 +229,7 @@ async fn test_wal_try_append_backpressure() -> Result<()> {
             payload: vec![4, 5, 6],
             last_hmac_val: [0u8; 32],
             ack: ack2_tx,
+            in_flight: None,
         })
         .await
         .unwrap();
@@ -402,5 +404,43 @@ async fn test_wal_rewrite_multi_frame_chunking_encrypted() -> Result<()> {
         }
     }
 
+    Ok(())
+}
+
+#[tokio::test]
+async fn test_single_writer_skips_batch_window_wait() -> Result<()> {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let wal_path = tmp.path().join("single_writer_skip.wal");
+
+    let mut config = WalConfig::default();
+    // 200 ms Sammelfenster: wuerde ein Einzel-Writer warten, dauerte jeder Append >= 200 ms.
+    config.flusher_config = WalFlusherConfig {
+        batch_window_micros: 200_000,
+        queue_capacity: 64,
+    };
+
+    let wal = Wal::open_with_config(&wal_path, config).await?;
+    let op = WalOp::Put {
+        tx_id: TxId::new(1),
+        key: b"k1".to_vec(),
+        value: b"v1".to_vec(),
+    };
+    let (batch, _) = wal.prepare_batch(vec![(op, 1)]).await?;
+
+    let start = std::time::Instant::now();
+    wal.append_batch(batch).await?;
+    let elapsed = start.elapsed();
+
+    assert!(
+        elapsed < std::time::Duration::from_millis(150),
+        "Einzel-Writer darf nicht im 200-ms-batch_window schlafen, dauerte {:?}",
+        elapsed
+    );
+    assert_eq!(
+        wal.in_flight_appends
+            .load(std::sync::atomic::Ordering::Acquire),
+        0,
+        "in_flight_appends muss nach Abschluss wieder 0 sein"
+    );
     Ok(())
 }

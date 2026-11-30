@@ -614,9 +614,10 @@ impl Wal {
     }
 
     pub async fn append_batch(&self, batch: PreparedBatch) -> Result<()> {
+        let in_flight = super::flusher::InFlightAppendGuard::new(Arc::clone(&self.in_flight_appends));
         let ack_rx = {
             let truncate_guard = self.lock_truncate().await;
-            self.enqueue_append_batch_locked(batch, &truncate_guard)
+            self.enqueue_append_batch_inner(batch, &truncate_guard, in_flight)
                 .await?
         };
         ack_rx
@@ -629,6 +630,16 @@ impl Wal {
         &self,
         batch: PreparedBatch,
         guard: &TruncateGuard<'_>,
+    ) -> Result<tokio::sync::oneshot::Receiver<Result<()>>> {
+        let in_flight = super::flusher::InFlightAppendGuard::new(Arc::clone(&self.in_flight_appends));
+        self.enqueue_append_batch_inner(batch, guard, in_flight).await
+    }
+
+    async fn enqueue_append_batch_inner(
+        &self,
+        batch: PreparedBatch,
+        guard: &TruncateGuard<'_>,
+        in_flight: super::flusher::InFlightAppendGuard,
     ) -> Result<tokio::sync::oneshot::Receiver<Result<()>>> {
         self.check_truncate_guard(guard)?;
         if let Some(cause) = self.poison_cause() {
@@ -658,6 +669,7 @@ impl Wal {
             payload: payload_bytes,
             last_hmac_val,
             ack: ack_tx,
+            in_flight: Some(in_flight),
         })
         .await
         .map_err(|_| ContextraError::Storage("WAL flusher channel closed".into()))?;
@@ -680,9 +692,10 @@ impl Wal {
     /// Non-blocking attempt to append a prepared batch. Returns `Err(ContextraError::Storage("WAL queue full (backpressure)"))`
     /// if the flusher channel buffer is full.
     pub async fn try_append_batch(&self, batch: PreparedBatch) -> Result<()> {
+        let in_flight = super::flusher::InFlightAppendGuard::new(Arc::clone(&self.in_flight_appends));
         let ack_rx = {
             let truncate_guard = self.lock_truncate().await;
-            self.try_enqueue_append_batch_locked(batch, &truncate_guard)
+            self.try_enqueue_append_batch_inner(batch, &truncate_guard, in_flight)
                 .await?
         };
         ack_rx
@@ -695,6 +708,17 @@ impl Wal {
         &self,
         batch: PreparedBatch,
         guard: &TruncateGuard<'_>,
+    ) -> Result<tokio::sync::oneshot::Receiver<Result<()>>> {
+        let in_flight = super::flusher::InFlightAppendGuard::new(Arc::clone(&self.in_flight_appends));
+        self.try_enqueue_append_batch_inner(batch, guard, in_flight)
+            .await
+    }
+
+    async fn try_enqueue_append_batch_inner(
+        &self,
+        batch: PreparedBatch,
+        guard: &TruncateGuard<'_>,
+        in_flight: super::flusher::InFlightAppendGuard,
     ) -> Result<tokio::sync::oneshot::Receiver<Result<()>>> {
         self.check_truncate_guard(guard)?;
         if let Some(cause) = self.poison_cause() {
@@ -724,6 +748,7 @@ impl Wal {
             payload: payload_bytes,
             last_hmac_val,
             ack: ack_tx,
+            in_flight: Some(in_flight),
         })
         .map_err(|e| match e {
             tokio::sync::mpsc::error::TrySendError::Full(_) => {
