@@ -128,6 +128,19 @@ impl Drop for MutationGuard<'_> {
     }
 }
 
+/// WP-V4 RCU-Entwurf & Stopp-Punkt (D-15 / INV-VEC-ZEROIZE-1):
+/// - Ziel war `nodes: RwLock<Arc<CoreSnapshot>>` (RCU ohne `arc-swap`).
+/// - Konfliktstelle: `HnswNode` trägt `vector: VectorData` (Klartext-Payload). Liegt die Payload
+///   im geteilten `Arc<CoreSnapshot>`, hält ein Leser mit altem `Arc` die ungenullten Vektorbytes
+///   über den Abschluss von `delete`/`erase` hinaus im RAM; ein In-Place-Zeroize bei
+///   `strong_count > 1` ist unter `#![forbid(unsafe_code)]` ohne Lock nicht möglich.
+///   Liegt die Payload stattdessen außerhalb in einem globalen `RwLock<Vec<VectorData>>`, bleibt
+///   dieselbe Schreib-/Lese-Konkurrenz bestehen; ein `RwLock` pro Knoten erzeugt Millionen
+///   Lock-Zugriffe im Such-Hot-Path.
+/// - Ergebnis: WP-V4 am definierten Stopp-Punkt gestoppt („blockiert durch Invariante").
+/// - Alternativvorschlag: Chunked-Payload-Arena (feste Chunks à N Slots mit je eigenem `RwLock`,
+///   sodass `insert` nur den letzten Chunk und `delete` nur den Ziel-Chunk sofort nullt).
+///
 /// Lock-Akquisitionsordnung (strikt einhalten, um Deadlocks zu vermeiden):
 ///
 /// `L1` `cold.save_mutex`
