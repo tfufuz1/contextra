@@ -139,20 +139,24 @@ impl GraphInner {
         new_source_doc_ids: Vec<DocId>,
         num_nodes: usize,
     ) {
-        self.offsets = new_offsets;
-        self.targets = new_targets;
-        self.weights = new_weights;
-        self.tx_valid_froms = new_tx_valid_froms;
-        self.tx_valid_tos = new_tx_valid_tos;
-        self.business_valid_froms = new_business_valid_froms;
-        self.business_valid_tos = new_business_valid_tos;
-        self.source_doc_ids = new_source_doc_ids;
+        self.offsets = std::sync::Arc::new(new_offsets);
+        self.targets = std::sync::Arc::new(new_targets);
+        self.weights = std::sync::Arc::new(new_weights);
+        self.tx_valid_froms = std::sync::Arc::new(new_tx_valid_froms);
+        self.tx_valid_tos = std::sync::Arc::new(new_tx_valid_tos);
+        self.business_valid_froms = std::sync::Arc::new(new_business_valid_froms);
+        self.business_valid_tos = std::sync::Arc::new(new_business_valid_tos);
+        self.source_doc_ids = std::sync::Arc::new(new_source_doc_ids);
         self.pending_edges.clear();
-        self.tombstoned_edges.clear();
+        if !self.tombstoned_edges.is_empty() {
+            self.tombstoned_edges = std::sync::Arc::new(std::collections::HashSet::new());
+        }
         self.pending_edge_count = 0;
         self.is_dirty = false;
         #[cfg(feature = "edge-reinforcement-learning")]
-        self.edge_store.clear();
+        if !self.edge_store.is_empty() {
+            self.edge_store = std::sync::Arc::new(std::collections::HashMap::new());
+        }
 
         self.out_weight_sums.resize(num_nodes, 0.0);
         for i in 0..num_nodes {
@@ -183,14 +187,19 @@ impl GraphInner {
         let num_nodes = self.reverse_map.len();
 
         if self.pending_edges.is_empty() && self.tombstoned_edges.is_empty() {
-            while self.offsets.len() < num_nodes + 1 {
-                let last = *self.offsets.last().unwrap_or(&0);
-                self.offsets.push(last);
+            if self.offsets.len() < num_nodes + 1 {
+                let offsets = std::sync::Arc::make_mut(&mut self.offsets);
+                while offsets.len() < num_nodes + 1 {
+                    let last = *offsets.last().unwrap_or(&0);
+                    offsets.push(last);
+                }
             }
             self.pending_edge_count = 0;
             self.is_dirty = false;
             #[cfg(feature = "edge-reinforcement-learning")]
-            self.edge_store.clear();
+            if !self.edge_store.is_empty() {
+                self.edge_store = std::sync::Arc::new(std::collections::HashMap::new());
+            }
             return;
         }
 

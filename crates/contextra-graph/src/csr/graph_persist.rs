@@ -249,7 +249,7 @@ impl CsrGraph {
                     if let Ok(key_str) = std::str::from_utf8(key_payload) {
                         let eid = EntityId::from(key_str);
                         if let Ok(comm_id) = serde_json::from_slice::<u64>(&raw_value) {
-                            inner.communities.insert(eid, comm_id);
+                            std::sync::Arc::make_mut(&mut inner.communities).insert(eid, comm_id);
                             community_count += 1;
                         }
                     }

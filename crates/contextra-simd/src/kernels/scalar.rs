@@ -68,20 +68,22 @@ pub fn cosine_distance_scalar(a: &[f32], b: &[f32]) -> f32 {
     let b_rem = b_chunks.remainder();
 
     for (ac, bc) in a_chunks.zip(b_chunks) {
-        dot[0] += ac[0] * bc[0];
-        dot[1] += ac[1] * bc[1];
-        dot[2] += ac[2] * bc[2];
-        dot[3] += ac[3] * bc[3];
+        if let (&[a0, a1, a2, a3], &[b0, b1, b2, b3]) = (ac, bc) {
+            dot[0] += a0 * b0;
+            dot[1] += a1 * b1;
+            dot[2] += a2 * b2;
+            dot[3] += a3 * b3;
 
-        norm_a[0] += ac[0] * ac[0];
-        norm_a[1] += ac[1] * ac[1];
-        norm_a[2] += ac[2] * ac[2];
-        norm_a[3] += ac[3] * ac[3];
+            norm_a[0] += a0 * a0;
+            norm_a[1] += a1 * a1;
+            norm_a[2] += a2 * a2;
+            norm_a[3] += a3 * a3;
 
-        norm_b[0] += bc[0] * bc[0];
-        norm_b[1] += bc[1] * bc[1];
-        norm_b[2] += bc[2] * bc[2];
-        norm_b[3] += bc[3] * bc[3];
+            norm_b[0] += b0 * b0;
+            norm_b[1] += b1 * b1;
+            norm_b[2] += b2 * b2;
+            norm_b[3] += b3 * b3;
+        }
     }
 
     let mut total_dot = (dot[0] + dot[1]) + (dot[2] + dot[3]);
@@ -122,14 +124,16 @@ pub fn euclidean_distance_scalar(a: &[f32], b: &[f32]) -> f32 {
     let b_rem = b_chunks.remainder();
 
     for (ac, bc) in a_chunks.zip(b_chunks) {
-        let d0 = ac[0] - bc[0];
-        let d1 = ac[1] - bc[1];
-        let d2 = ac[2] - bc[2];
-        let d3 = ac[3] - bc[3];
-        acc[0] += d0 * d0;
-        acc[1] += d1 * d1;
-        acc[2] += d2 * d2;
-        acc[3] += d3 * d3;
+        if let (&[a0, a1, a2, a3], &[b0, b1, b2, b3]) = (ac, bc) {
+            let d0 = a0 - b0;
+            let d1 = a1 - b1;
+            let d2 = a2 - b2;
+            let d3 = a3 - b3;
+            acc[0] += d0 * d0;
+            acc[1] += d1 * d1;
+            acc[2] += d2 * d2;
+            acc[3] += d3 * d3;
+        }
     }
 
     let mut sum = (acc[0] + acc[1]) + (acc[2] + acc[3]);
@@ -159,10 +163,12 @@ pub fn dot_product_scalar(a: &[f32], b: &[f32]) -> f32 {
     let b_rem = b_chunks.remainder();
 
     for (ac, bc) in a_chunks.zip(b_chunks) {
-        acc[0] += ac[0] * bc[0];
-        acc[1] += ac[1] * bc[1];
-        acc[2] += ac[2] * bc[2];
-        acc[3] += ac[3] * bc[3];
+        if let (&[a0, a1, a2, a3], &[b0, b1, b2, b3]) = (ac, bc) {
+            acc[0] += a0 * b0;
+            acc[1] += a1 * b1;
+            acc[2] += a2 * b2;
+            acc[3] += a3 * b3;
+        }
     }
 
     let mut dot = (acc[0] + acc[1]) + (acc[2] + acc[3]);

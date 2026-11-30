@@ -4,6 +4,7 @@
 //! Hält Knoten-, Offset- und Kanten-Arrays flach im RAM für optimale CPU-Cache-Ausnutzung.
 
 pub mod compaction;
+pub mod cow;
 pub mod estimate;
 pub mod reinforcement;
 
@@ -15,46 +16,49 @@ use contextra_types::{DocId, Entity, EntityId, TxId};
 
 #[cfg(feature = "edge-reinforcement-learning")]
 use super::types::CsrEdge;
-use super::types::{EdgePayload, InternalIndex, StagedEdgePayload};
+use super::types::{InternalIndex, StagedEdgePayload};
 
+pub use cow::{CowIdMap, CowPendingEdges, CowVec};
 pub use estimate::MemoryEstimate;
 
 #[derive(Clone)]
 // ANCHOR[contextra-graph:SRC-CSR-INNER-MOD-001]
 pub struct GraphInner {
-    pub(crate) id_map: HashMap<EntityId, InternalIndex>,
-    pub(crate) reverse_map: Vec<EntityId>,
-    pub(crate) entities: Vec<Entity>,
-    pub(crate) communities: HashMap<EntityId, u64>,
+    pub(crate) id_map: CowIdMap,
+    pub(crate) reverse_map: CowVec<EntityId>,
+    pub(crate) entities: CowVec<Entity>,
+    pub(crate) communities: Arc<HashMap<EntityId, u64>>,
     pub(crate) communities_loaded: bool,
 
-    pub(crate) offsets: Vec<usize>,
-    pub(crate) targets: Vec<InternalIndex>,
-    pub(crate) weights: Vec<f32>,
-    pub(crate) tx_valid_froms: Vec<TxId>,
-    pub(crate) tx_valid_tos: Vec<TxId>,
-    pub(crate) business_valid_froms: Vec<i64>,
-    pub(crate) business_valid_tos: Vec<i64>,
-    pub(crate) source_doc_ids: Vec<DocId>,
-    pub(crate) out_weight_sums: Vec<f32>,
+    pub(crate) offsets: Arc<Vec<usize>>,
+    pub(crate) targets: Arc<Vec<InternalIndex>>,
+    pub(crate) weights: Arc<Vec<f32>>,
+    pub(crate) tx_valid_froms: Arc<Vec<TxId>>,
+    pub(crate) tx_valid_tos: Arc<Vec<TxId>>,
+    pub(crate) business_valid_froms: Arc<Vec<i64>>,
+    pub(crate) business_valid_tos: Arc<Vec<i64>>,
+    pub(crate) source_doc_ids: Arc<Vec<DocId>>,
+    pub(crate) out_weight_sums: CowVec<f32>,
 
-    pub(crate) doc_to_edges: ahash::AHashMap<DocId, HashSet<(EntityId, EntityId)>>,
+    pub(crate) doc_to_edges: Arc<ahash::AHashMap<DocId, HashSet<(EntityId, EntityId)>>>,
 
-    pub(crate) staged_entities: ahash::AHashMap<(TxId, EntityId), Entity>,
-    pub(crate) staged_edges: ahash::AHashMap<(TxId, EntityId), Vec<StagedEdgePayload>>,
-    pub(crate) staged_removals: ahash::AHashMap<TxId, Vec<(EntityId, EntityId)>>,
-    pub(crate) pending_edges: HashMap<InternalIndex, Vec<EdgePayload>>,
-    pub(crate) tombstoned_edges: HashSet<(InternalIndex, InternalIndex)>,
+    pub(crate) staged_entities: Arc<ahash::AHashMap<(TxId, EntityId), Entity>>,
+    pub(crate) staged_edges: Arc<ahash::AHashMap<(TxId, EntityId), Vec<StagedEdgePayload>>>,
+    pub(crate) staged_removals: Arc<ahash::AHashMap<TxId, Vec<(EntityId, EntityId)>>>,
+    pub(crate) pending_edges: CowPendingEdges,
+    pub(crate) tombstoned_edges: Arc<HashSet<(InternalIndex, InternalIndex)>>,
     pub(crate) pending_edge_count: usize,
     pub(crate) is_dirty: bool,
     #[cfg(feature = "edge-reinforcement-learning")]
-    pub(crate) edge_store: HashMap<EntityId, Vec<CsrEdge>>,
+    pub(crate) edge_store: Arc<HashMap<EntityId, Vec<CsrEdge>>>,
 
-    pub(crate) hyperedges: HashMap<crate::hyperedge::HyperEdgeId, Arc<crate::hyperedge::HyperEdge>>,
-    pub(crate) doc_to_hyperedges: ahash::AHashMap<DocId, HashSet<crate::hyperedge::HyperEdgeId>>,
-    pub(crate) hyperedge_index: ahash::AHashMap<EntityId, HashSet<crate::hyperedge::HyperEdgeId>>,
+    pub(crate) hyperedges:
+        Arc<HashMap<crate::hyperedge::HyperEdgeId, Arc<crate::hyperedge::HyperEdge>>>,
+    pub(crate) doc_to_hyperedges: Arc<ahash::AHashMap<DocId, HashSet<crate::hyperedge::HyperEdgeId>>>,
+    pub(crate) hyperedge_index:
+        Arc<ahash::AHashMap<EntityId, HashSet<crate::hyperedge::HyperEdgeId>>>,
     pub(crate) child_to_parents:
-        ahash::AHashMap<crate::hyperedge::HyperEdgeId, HashSet<crate::hyperedge::HyperEdgeId>>,
+        Arc<ahash::AHashMap<crate::hyperedge::HyperEdgeId, HashSet<crate::hyperedge::HyperEdgeId>>>,
 }
 
 #[inline]
@@ -72,34 +76,34 @@ impl GraphInner {
     // ANCHOR[contextra-graph:SRC-CSR-INNER-MOD-002]
     pub fn new() -> Self {
         Self {
-            id_map: HashMap::new(),
-            reverse_map: Vec::new(),
-            entities: Vec::new(),
-            communities: HashMap::new(),
+            id_map: CowIdMap::new(),
+            reverse_map: CowVec::new(),
+            entities: CowVec::new(),
+            communities: Arc::new(HashMap::new()),
             communities_loaded: false,
-            offsets: vec![0],
-            targets: Vec::new(),
-            weights: Vec::new(),
-            tx_valid_froms: Vec::new(),
-            tx_valid_tos: Vec::new(),
-            business_valid_froms: Vec::new(),
-            business_valid_tos: Vec::new(),
-            source_doc_ids: Vec::new(),
-            out_weight_sums: Vec::new(),
-            doc_to_edges: ahash::AHashMap::new(),
-            staged_entities: ahash::AHashMap::default(),
-            staged_edges: ahash::AHashMap::default(),
-            staged_removals: ahash::AHashMap::default(),
-            pending_edges: HashMap::new(),
-            tombstoned_edges: HashSet::new(),
+            offsets: Arc::new(vec![0]),
+            targets: Arc::new(Vec::new()),
+            weights: Arc::new(Vec::new()),
+            tx_valid_froms: Arc::new(Vec::new()),
+            tx_valid_tos: Arc::new(Vec::new()),
+            business_valid_froms: Arc::new(Vec::new()),
+            business_valid_tos: Arc::new(Vec::new()),
+            source_doc_ids: Arc::new(Vec::new()),
+            out_weight_sums: CowVec::new(),
+            doc_to_edges: Arc::new(ahash::AHashMap::new()),
+            staged_entities: Arc::new(ahash::AHashMap::default()),
+            staged_edges: Arc::new(ahash::AHashMap::default()),
+            staged_removals: Arc::new(ahash::AHashMap::default()),
+            pending_edges: CowPendingEdges::new(),
+            tombstoned_edges: Arc::new(HashSet::new()),
             pending_edge_count: 0,
             is_dirty: false,
             #[cfg(feature = "edge-reinforcement-learning")]
-            edge_store: HashMap::new(),
-            hyperedges: HashMap::new(),
-            doc_to_hyperedges: ahash::AHashMap::new(),
-            hyperedge_index: ahash::AHashMap::new(),
-            child_to_parents: ahash::AHashMap::new(),
+            edge_store: Arc::new(HashMap::new()),
+            hyperedges: Arc::new(HashMap::new()),
+            doc_to_hyperedges: Arc::new(ahash::AHashMap::new()),
+            hyperedge_index: Arc::new(ahash::AHashMap::new()),
+            child_to_parents: Arc::new(ahash::AHashMap::new()),
         }
     }
 

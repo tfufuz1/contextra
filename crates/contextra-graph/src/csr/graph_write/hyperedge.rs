@@ -158,27 +158,25 @@ impl CsrGraph {
         let mut inner = self.inner_write();
         let hyperedge_id = hyperedge_arc.id;
         if let Some(doc_id) = hyperedge_arc.source_doc_id {
-            inner
-                .doc_to_hyperedges
+            Arc::make_mut(&mut inner.doc_to_hyperedges)
                 .entry(doc_id)
                 .or_default()
                 .insert(hyperedge_id);
         }
+        let hedge_idx = Arc::make_mut(&mut inner.hyperedge_index);
         for participant in hyperedge_arc.participants.iter() {
-            inner
-                .hyperedge_index
+            hedge_idx
                 .entry(participant.entity)
                 .or_default()
                 .insert(hyperedge_id);
         }
-        for &child_id in hyperedge_arc.child_edge_ids.iter() {
-            inner
-                .child_to_parents
-                .entry(child_id)
-                .or_default()
-                .insert(hyperedge_id);
+        if !hyperedge_arc.child_edge_ids.is_empty() {
+            let c2p = Arc::make_mut(&mut inner.child_to_parents);
+            for &child_id in hyperedge_arc.child_edge_ids.iter() {
+                c2p.entry(child_id).or_default().insert(hyperedge_id);
+            }
         }
-        inner.hyperedges.insert(hyperedge_id, hyperedge_arc);
+        Arc::make_mut(&mut inner.hyperedges).insert(hyperedge_id, hyperedge_arc);
     }
 
     // ANCHOR[contextra-graph:SRC-CSR-GRAPH-WRITE-HYPEREDGE-005]
@@ -291,33 +289,40 @@ impl CsrGraph {
             let updated_arc = Arc::new(updated);
 
             if let Some(doc_id) = updated_arc.source_doc_id {
-                if let Some(set) = inner_ptr.doc_to_hyperedges.get_mut(&doc_id) {
+                let d2h = Arc::make_mut(&mut inner_ptr.doc_to_hyperedges);
+                if let Some(set) = d2h.get_mut(&doc_id) {
                     set.remove(&id);
                     if set.is_empty() {
-                        inner_ptr.doc_to_hyperedges.remove(&doc_id);
+                        d2h.remove(&doc_id);
                     }
                 }
             }
 
-            for participant in updated_arc.participants.iter() {
-                if let Some(set) = inner_ptr.hyperedge_index.get_mut(&participant.entity) {
-                    set.remove(&id);
-                    if set.is_empty() {
-                        inner_ptr.hyperedge_index.remove(&participant.entity);
+            {
+                let hidx = Arc::make_mut(&mut inner_ptr.hyperedge_index);
+                for participant in updated_arc.participants.iter() {
+                    if let Some(set) = hidx.get_mut(&participant.entity) {
+                        set.remove(&id);
+                        if set.is_empty() {
+                            hidx.remove(&participant.entity);
+                        }
                     }
                 }
             }
 
-            for &child_id in updated_arc.child_edge_ids.iter() {
-                if let Some(set) = inner_ptr.child_to_parents.get_mut(&child_id) {
-                    set.remove(&id);
-                    if set.is_empty() {
-                        inner_ptr.child_to_parents.remove(&child_id);
+            if !updated_arc.child_edge_ids.is_empty() {
+                let c2p = Arc::make_mut(&mut inner_ptr.child_to_parents);
+                for &child_id in updated_arc.child_edge_ids.iter() {
+                    if let Some(set) = c2p.get_mut(&child_id) {
+                        set.remove(&id);
+                        if set.is_empty() {
+                            c2p.remove(&child_id);
+                        }
                     }
                 }
             }
 
-            inner_ptr.hyperedges.insert(id, updated_arc);
+            Arc::make_mut(&mut inner_ptr.hyperedges).insert(id, updated_arc);
         }
     }
 
@@ -329,27 +334,26 @@ impl CsrGraph {
             let hyperedge_arc = Arc::new(edge);
             let hyperedge_id = hyperedge_arc.id;
             if let Some(doc_id) = hyperedge_arc.source_doc_id {
-                inner_ptr
-                    .doc_to_hyperedges
+                Arc::make_mut(&mut inner_ptr.doc_to_hyperedges)
                     .entry(doc_id)
                     .or_default()
                     .insert(hyperedge_id);
             }
-            for participant in hyperedge_arc.participants.iter() {
-                inner_ptr
-                    .hyperedge_index
-                    .entry(participant.entity)
-                    .or_default()
-                    .insert(hyperedge_id);
+            {
+                let hidx = Arc::make_mut(&mut inner_ptr.hyperedge_index);
+                for participant in hyperedge_arc.participants.iter() {
+                    hidx.entry(participant.entity)
+                        .or_default()
+                        .insert(hyperedge_id);
+                }
             }
-            for &child_id in hyperedge_arc.child_edge_ids.iter() {
-                inner_ptr
-                    .child_to_parents
-                    .entry(child_id)
-                    .or_default()
-                    .insert(hyperedge_id);
+            if !hyperedge_arc.child_edge_ids.is_empty() {
+                let c2p = Arc::make_mut(&mut inner_ptr.child_to_parents);
+                for &child_id in hyperedge_arc.child_edge_ids.iter() {
+                    c2p.entry(child_id).or_default().insert(hyperedge_id);
+                }
             }
-            inner_ptr.hyperedges.insert(hyperedge_id, hyperedge_arc);
+            Arc::make_mut(&mut inner_ptr.hyperedges).insert(hyperedge_id, hyperedge_arc);
         }
     }
 

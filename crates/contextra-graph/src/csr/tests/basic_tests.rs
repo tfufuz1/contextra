@@ -178,7 +178,7 @@ async fn test_compact_entities_without_edges_syncs_offsets() {
         let inner = graph.inner_read();
         assert_eq!(inner.reverse_map.len(), 5);
         assert_eq!(inner.offsets.len(), 6);
-        assert_eq!(inner.offsets, vec![0, 0, 0, 0, 0, 0]);
+        assert_eq!(*inner.offsets, vec![0, 0, 0, 0, 0, 0]);
     }
 }
 

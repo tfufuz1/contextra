@@ -35,7 +35,7 @@ impl CsrGraph {
             let to_idx = inner.id_map.get(&to_id).copied();
 
             if let (Some(f_idx), Some(t_idx)) = (from_idx, to_idx) {
-                if inner.tombstoned_edges.insert((f_idx, t_idx)) {
+                if std::sync::Arc::make_mut(&mut inner.tombstoned_edges).insert((f_idx, t_idx)) {
                     if let Some(pending) = inner.pending_edges.get_mut(&f_idx) {
                         for edge in pending.iter_mut() {
                             if edge.target == t_idx {
@@ -48,7 +48,9 @@ impl CsrGraph {
                         let end = inner.offsets[f_idx + 1];
                         for j in start..end {
                             if inner.targets.get(j) == Some(&t_idx) {
-                                if let Some(tx_to) = inner.tx_valid_tos.get_mut(j) {
+                                if let Some(tx_to) =
+                                    std::sync::Arc::make_mut(&mut inner.tx_valid_tos).get_mut(j)
+                                {
                                     *tx_to = wal_tx;
                                 }
                             }
@@ -87,33 +89,40 @@ impl CsrGraph {
         let updated_arc = std::sync::Arc::new(updated);
 
         if let Some(doc_id) = updated_arc.source_doc_id {
-            if let Some(set) = inner_ptr.doc_to_hyperedges.get_mut(&doc_id) {
+            let d2h = std::sync::Arc::make_mut(&mut inner_ptr.doc_to_hyperedges);
+            if let Some(set) = d2h.get_mut(&doc_id) {
                 set.remove(&id);
                 if set.is_empty() {
-                    inner_ptr.doc_to_hyperedges.remove(&doc_id);
+                    d2h.remove(&doc_id);
                 }
             }
         }
 
-        for participant in updated_arc.participants.iter() {
-            if let Some(set) = inner_ptr.hyperedge_index.get_mut(&participant.entity) {
-                set.remove(&id);
-                if set.is_empty() {
-                    inner_ptr.hyperedge_index.remove(&participant.entity);
+        {
+            let hidx = std::sync::Arc::make_mut(&mut inner_ptr.hyperedge_index);
+            for participant in updated_arc.participants.iter() {
+                if let Some(set) = hidx.get_mut(&participant.entity) {
+                    set.remove(&id);
+                    if set.is_empty() {
+                        hidx.remove(&participant.entity);
+                    }
                 }
             }
         }
 
-        for &child_id in updated_arc.child_edge_ids.iter() {
-            if let Some(set) = inner_ptr.child_to_parents.get_mut(&child_id) {
-                set.remove(&id);
-                if set.is_empty() {
-                    inner_ptr.child_to_parents.remove(&child_id);
+        if !updated_arc.child_edge_ids.is_empty() {
+            let c2p = std::sync::Arc::make_mut(&mut inner_ptr.child_to_parents);
+            for &child_id in updated_arc.child_edge_ids.iter() {
+                if let Some(set) = c2p.get_mut(&child_id) {
+                    set.remove(&id);
+                    if set.is_empty() {
+                        c2p.remove(&child_id);
+                    }
                 }
             }
         }
 
-        inner_ptr.hyperedges.insert(id, updated_arc);
+        std::sync::Arc::make_mut(&mut inner_ptr.hyperedges).insert(id, updated_arc);
 
         true
     }

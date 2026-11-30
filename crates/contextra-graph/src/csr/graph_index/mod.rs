@@ -244,9 +244,15 @@ impl GraphIndex for CsrGraph {
     fn rollback<'a>(&'a self, tx: TxId) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             let mut inner = self.inner_write();
-            inner.staged_entities.retain(|&(t, _), _| t != tx);
-            inner.staged_edges.retain(|&(t, _), _| t != tx);
-            inner.staged_removals.remove(&tx);
+            if !inner.staged_entities.is_empty() {
+                std::sync::Arc::make_mut(&mut inner.staged_entities).retain(|&(t, _), _| t != tx);
+            }
+            if !inner.staged_edges.is_empty() {
+                std::sync::Arc::make_mut(&mut inner.staged_edges).retain(|&(t, _), _| t != tx);
+            }
+            if inner.staged_removals.contains_key(&tx) {
+                std::sync::Arc::make_mut(&mut inner.staged_removals).remove(&tx);
+            }
             Ok(())
         })
     }
