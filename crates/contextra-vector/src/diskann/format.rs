@@ -22,11 +22,11 @@ pub(crate) const MAX_PENDING_WAL_DIM: usize = 65_536;
 
 pub(crate) const PENDING_FLUSH_THRESHOLD_MIN: u64 = 50;
 pub(crate) const PENDING_FLUSH_THRESHOLD_MAX: u64 = 1_000;
-pub(crate) const PENDING_FLUSH_THRESHOLD_FACTOR: f64 = 0.05;
+pub(crate) const PENDING_FLUSH_THRESHOLD_DIVISOR: u64 = 20;
 
 #[inline]
 pub(crate) fn compute_adaptive_flush_threshold(n_persisted: u64) -> u64 {
-    let adaptive = (n_persisted as f64 * PENDING_FLUSH_THRESHOLD_FACTOR).floor() as u64;
+    let adaptive = n_persisted / PENDING_FLUSH_THRESHOLD_DIVISOR;
     adaptive.clamp(PENDING_FLUSH_THRESHOLD_MIN, PENDING_FLUSH_THRESHOLD_MAX)
 }
 

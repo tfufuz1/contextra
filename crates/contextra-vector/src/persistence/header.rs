@@ -456,7 +456,7 @@ impl HnswHeader {
         })
     }
 
-    pub fn to_bytes(&self) -> [u8; Self::SIZE] {
+    pub fn to_bytes(self) -> [u8; Self::SIZE] {
         let mut buf = [0u8; Self::SIZE];
         buf[0..4].copy_from_slice(&self.magic.to_le_bytes());
         buf[4..6].copy_from_slice(&self.version.to_le_bytes());
@@ -500,43 +500,69 @@ pub(crate) fn verify_v3_trailer(bytes: &[u8]) -> Result<()> {
     }
 
     let trailer_offset = bytes.len() - HNSW_V3_TRAILER_SIZE;
-    let trailer = &bytes[trailer_offset..];
-    let magic = u64::from_le_bytes(trailer[0..8].try_into().map_err(|_| VectorError::Corrupt {
+    let trailer_offset_u64 = crate::casting::to_u64(trailer_offset);
+    let trailer = bytes.get(trailer_offset..).ok_or(VectorError::Corrupt {
         section: crate::error::Section::Trailer,
-        offset: trailer_offset as u64,
-        kind: crate::error::CorruptKind::OutOfBounds,
-    })?);
+        offset: trailer_offset_u64,
+        kind: crate::error::CorruptKind::Truncated,
+    })?;
+    let magic_bytes: [u8; 8] =
+        trailer
+            .get(0..8)
+            .and_then(|s| s.try_into().ok())
+            .ok_or(VectorError::Corrupt {
+                section: crate::error::Section::Trailer,
+                offset: trailer_offset_u64,
+                kind: crate::error::CorruptKind::OutOfBounds,
+            })?;
+    let magic = u64::from_le_bytes(magic_bytes);
     if magic != HNSW_V3_COMMIT_MAGIC {
         return Err(VectorError::Corrupt {
             section: crate::error::Section::Trailer,
-            offset: trailer_offset as u64,
+            offset: trailer_offset_u64,
             kind: crate::error::CorruptKind::Checksum,
         });
     }
 
-    let recorded_len =
-        u64::from_le_bytes(
-            trailer[8..16]
-                .try_into()
-                .map_err(|_| VectorError::Corrupt {
-                    section: crate::error::Section::Trailer,
-                    offset: (trailer_offset + 8) as u64,
-                    kind: crate::error::CorruptKind::OutOfBounds,
-                })?,
-        );
-    if recorded_len as usize != trailer_offset {
+    let recorded_len_bytes: [u8; 8] =
+        trailer
+            .get(8..16)
+            .and_then(|s| s.try_into().ok())
+            .ok_or(VectorError::Corrupt {
+                section: crate::error::Section::Trailer,
+                offset: trailer_offset_u64.saturating_add(8),
+                kind: crate::error::CorruptKind::OutOfBounds,
+            })?;
+    let recorded_len = u64::from_le_bytes(recorded_len_bytes);
+    let recorded_len_usize =
+        crate::casting::u64_to_usize(recorded_len).map_err(|_| VectorError::Corrupt {
+            section: crate::error::Section::Trailer,
+            offset: trailer_offset_u64.saturating_add(8),
+            kind: crate::error::CorruptKind::OutOfBounds,
+        })?;
+    if recorded_len_usize != trailer_offset {
         return Err(VectorError::Corrupt {
             section: crate::error::Section::Trailer,
-            offset: (trailer_offset + 8) as u64,
+            offset: trailer_offset_u64.saturating_add(8),
             kind: crate::error::CorruptKind::OutOfBounds,
         });
     }
 
-    let expected = blake3::hash(&bytes[..trailer_offset]);
-    if &trailer[16..48] != expected.as_bytes() {
+    let payload = bytes.get(..trailer_offset).ok_or(VectorError::Corrupt {
+        section: crate::error::Section::Trailer,
+        offset: trailer_offset_u64,
+        kind: crate::error::CorruptKind::OutOfBounds,
+    })?;
+    let expected = blake3::hash(payload);
+    let checksum_slice = trailer.get(16..48).ok_or(VectorError::Corrupt {
+        section: crate::error::Section::Trailer,
+        offset: trailer_offset_u64.saturating_add(16),
+        kind: crate::error::CorruptKind::OutOfBounds,
+    })?;
+    if checksum_slice != expected.as_bytes() {
         return Err(VectorError::Corrupt {
             section: crate::error::Section::Trailer,
-            offset: (trailer_offset + 16) as u64,
+            offset: trailer_offset_u64.saturating_add(16),
             kind: crate::error::CorruptKind::Checksum,
         });
     }

@@ -166,7 +166,8 @@ impl DiskAnnIndex {
     pub(crate) async fn stats_core(&self) -> Result<VectorIndexStats> {
         use std::sync::atomic::Ordering;
         let count = self.len_core().await;
-        let node_size = self.inner.node_size_bytes.load(Ordering::SeqCst) as usize;
+        let node_size =
+            crate::casting::u64_to_usize(self.inner.node_size_bytes.load(Ordering::SeqCst))?;
         let cache_usage = self.inner.cache.read().len() * node_size;
 
         let total_nodes = {
@@ -174,12 +175,13 @@ impl DiskAnnIndex {
                 .inner
                 .header
                 .read()
-                .map(|h| h.node_count as usize)
+                .map(|h| crate::casting::u64_to_usize(h.node_count))
+                .transpose()?
                 .unwrap_or(0);
             let pending_nodes = self.inner.pending_inserts.read().len();
             disk_nodes + pending_nodes
         };
-        let deleted_count = self.inner.tombstones.read().len() as usize;
+        let deleted_count = crate::casting::u64_to_usize(self.inner.tombstones.read().len())?;
         let deleted_ratio = if total_nodes > 0 {
             deleted_count as f64 / total_nodes as f64
         } else {

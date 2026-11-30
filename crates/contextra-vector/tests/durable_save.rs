@@ -1,4 +1,6 @@
 #![cfg(feature = "ports-compat")]
+// Integration test: unwrap/expect/indexing permitted
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 // FILE-CONTEXT
 // ZWECK: Durability-Verhalten des HNSW-Save-Pfads (WP-2 / WP-5.2).
 // Invariante: INV-VEC-ATOMIC-1, INV-VEC-FSYNC-1 (Poisoning, keine Temp-Kollision, Sweep beim Laden).

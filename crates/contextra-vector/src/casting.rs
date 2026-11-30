@@ -47,11 +47,13 @@ pub fn to_u64(val: usize) -> u64 {
 /// Converts `f32` to `usize` defensively with bounds validation.
 #[inline]
 pub fn f32_to_usize(val: f32) -> Result<usize> {
-    if !val.is_finite() || val < 0.0 {
+    if !val.is_finite() || val < 0.0 || val >= (usize::MAX as f32) {
         return Err(VectorError::InvalidInput(
             "floating point value cannot be converted to unsigned index".into(),
         ));
     }
+    // Proof: val is finite, >= 0.0, and < usize::MAX as f32, so integer truncation is bounded in [0, usize::MAX).
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let u = val as usize;
     Ok(u)
 }
@@ -59,11 +61,41 @@ pub fn f32_to_usize(val: f32) -> Result<usize> {
 /// Converts `f64` to `usize` defensively with bounds validation.
 #[inline]
 pub fn f64_to_usize(val: f64) -> Result<usize> {
-    if !val.is_finite() || val < 0.0 {
+    if !val.is_finite() || val < 0.0 || val >= (usize::MAX as f64) {
         return Err(VectorError::InvalidInput(
             "floating point value cannot be converted to unsigned index".into(),
         ));
     }
+    // Proof: val is finite, >= 0.0, and < usize::MAX as f64, so integer truncation is bounded in [0, usize::MAX).
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let u = val as usize;
     Ok(u)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_casting_boundaries() {
+        assert_eq!(to_u32(0).unwrap(), 0);
+        assert_eq!(to_u32(u32::MAX as usize).unwrap(), u32::MAX);
+        assert!(to_u32((u32::MAX as usize).saturating_add(1)).is_err());
+
+        assert_eq!(u64_to_u32(0).unwrap(), 0);
+        assert_eq!(u64_to_u32(u64::from(u32::MAX)).unwrap(), u32::MAX);
+        assert!(u64_to_u32(u64::from(u32::MAX) + 1).is_err());
+
+        assert_eq!(f32_to_usize(0.0).unwrap(), 0);
+        assert_eq!(f32_to_usize(42.9).unwrap(), 42);
+        assert!(f32_to_usize(-0.1).is_err());
+        assert!(f32_to_usize(f32::NAN).is_err());
+        assert!(f32_to_usize(f32::INFINITY).is_err());
+
+        assert_eq!(f64_to_usize(0.0).unwrap(), 0);
+        assert_eq!(f64_to_usize(42.9).unwrap(), 42);
+        assert!(f64_to_usize(-1.0).is_err());
+        assert!(f64_to_usize(f64::NAN).is_err());
+        assert!(f64_to_usize(f64::NEG_INFINITY).is_err());
+    }
 }

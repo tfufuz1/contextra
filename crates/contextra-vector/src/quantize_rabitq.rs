@@ -112,7 +112,7 @@ impl RaBitQQuantizer {
         }
 
         let bit_bytes = self.dimension.div_ceil(8);
-        let mut code = vec![0u8; bit_bytes + 8];
+        let mut code = vec![0u8; bit_bytes];
 
         // 1. Compute squared norm of original vector
         let norm_sq: f32 = vector.iter().map(|&x| x * x).sum();
@@ -120,30 +120,27 @@ impl RaBitQQuantizer {
         // 2. Rotate vector x' = R * x
         let mut sum_abs = 0.0f32;
 
-        for i in 0..self.dimension {
-            let row_offset = i * self.dimension;
-            let row = &self.rotation_matrix[row_offset..row_offset + self.dimension];
-            let mut val = 0.0f32;
-            for (j, &v) in vector.iter().enumerate().take(self.dimension) {
-                val += row[j] * v;
-            }
+        for (i, row) in self
+            .rotation_matrix
+            .chunks_exact(self.dimension)
+            .take(self.dimension)
+            .enumerate()
+        {
+            let val: f32 = row.iter().zip(vector.iter()).map(|(&r, &v)| r * v).sum();
             sum_abs += val.abs();
 
             if val >= 0.0 {
-                let byte_idx = i / 8;
-                let bit_idx = i % 8;
-                code[byte_idx] |= 1 << bit_idx;
+                if let Some(b) = code.get_mut(i / 8) {
+                    *b |= 1 << (i % 8);
+                }
             }
         }
 
         let bar_s = sum_abs / (self.dimension as f32);
 
         // Append metadata (norm_sq and bar_s) as little-endian bytes
-        let norm_bytes = norm_sq.to_le_bytes();
-        let bar_s_bytes = bar_s.to_le_bytes();
-
-        code[bit_bytes..bit_bytes + 4].copy_from_slice(&norm_bytes);
-        code[bit_bytes + 4..bit_bytes + 8].copy_from_slice(&bar_s_bytes);
+        code.extend_from_slice(&norm_sq.to_le_bytes());
+        code.extend_from_slice(&bar_s.to_le_bytes());
 
         Ok(code)
     }
@@ -188,36 +185,31 @@ impl RaBitQQuantizer {
 
         let bit_bytes = self.dimension.div_ceil(8);
 
-        let norm_x_sq = f32::from_le_bytes([
-            code[bit_bytes],
-            code[bit_bytes + 1],
-            code[bit_bytes + 2],
-            code[bit_bytes + 3],
-        ]);
+        let norm_bytes: [u8; 4] = code
+            .get(bit_bytes..bit_bytes + 4)
+            .and_then(|s| s.try_into().ok())
+            .ok_or_else(|| VectorError::InvalidInput("Missing RaBitQ norm_x_sq metadata".into()))?;
+        let norm_x_sq = f32::from_le_bytes(norm_bytes);
 
-        let bar_s = f32::from_le_bytes([
-            code[bit_bytes + 4],
-            code[bit_bytes + 5],
-            code[bit_bytes + 6],
-            code[bit_bytes + 7],
-        ]);
+        let bar_s_bytes: [u8; 4] = code
+            .get(bit_bytes + 4..bit_bytes + 8)
+            .and_then(|s| s.try_into().ok())
+            .ok_or_else(|| VectorError::InvalidInput("Missing RaBitQ bar_s metadata".into()))?;
+        let bar_s = f32::from_le_bytes(bar_s_bytes);
 
         let norm_q_sq: f32 = query.iter().map(|&q| q * q).sum();
 
         // Rotate query q' = R * q and estimate inner product <q', x'>
         let mut sum_q_rot_sign = 0.0f32;
 
-        for i in 0..self.dimension {
-            let row_offset = i * self.dimension;
-            let row = &self.rotation_matrix[row_offset..row_offset + self.dimension];
-            let mut q_rot_i = 0.0f32;
-            for j in 0..self.dimension {
-                q_rot_i += row[j] * query[j];
-            }
-
-            let byte_idx = i / 8;
-            let bit_idx = i % 8;
-            let bit = (code[byte_idx] >> bit_idx) & 1;
+        for (i, row) in self
+            .rotation_matrix
+            .chunks_exact(self.dimension)
+            .take(self.dimension)
+            .enumerate()
+        {
+            let q_rot_i: f32 = row.iter().zip(query.iter()).map(|(&r, &q)| r * q).sum();
+            let bit = code.get(i / 8).map(|&b| (b >> (i % 8)) & 1).unwrap_or(0);
             let sign = if bit == 1 { 1.0f32 } else { -1.0f32 };
 
             sum_q_rot_sign += q_rot_i * sign;
@@ -259,9 +251,13 @@ fn generate_orthogonal_matrix(dim: usize, initial_seed: u64) -> Result<Vec<f32>>
             let z0 = r * (2.0 * std::f32::consts::PI * u2).cos();
             let z1 = r * (2.0 * std::f32::consts::PI * u2).sin();
 
-            mat[i * dim + j] = z0;
+            if let Some(slot) = mat.get_mut(i * dim + j) {
+                *slot = z0;
+            }
             if j + 1 < dim {
-                mat[i * dim + j + 1] = z1;
+                if let Some(slot) = mat.get_mut(i * dim + j + 1) {
+                    *slot = z1;
+                }
             }
         }
     }
@@ -269,14 +265,13 @@ fn generate_orthogonal_matrix(dim: usize, initial_seed: u64) -> Result<Vec<f32>>
     // Gram-Schmidt orthogonalization
     let mut ortho = vec![0.0f32; dim * dim];
 
-    for i in 0..dim {
-        let mut v: Vec<f32> = mat[i * dim..(i + 1) * dim].to_vec();
+    for (i, mat_row) in mat.chunks_exact(dim).enumerate() {
+        let mut v: Vec<f32> = mat_row.to_vec();
 
-        for j in 0..i {
-            let u_j = &ortho[j * dim..(j + 1) * dim];
+        for u_j in ortho.chunks_exact(dim).take(i) {
             let dot: f32 = v.iter().zip(u_j.iter()).map(|(&a, &b)| a * b).sum();
-            for k in 0..dim {
-                v[k] -= dot * u_j[k];
+            for (vk, &uk) in v.iter_mut().zip(u_j.iter()) {
+                *vk -= dot * uk;
             }
         }
 
@@ -285,12 +280,13 @@ fn generate_orthogonal_matrix(dim: usize, initial_seed: u64) -> Result<Vec<f32>>
         if norm < 1e-12 {
             // Fallback: use canonical basis vector if degenerate
             v.fill(0.0);
-            v[i] = 1.0;
-            for j in 0..i {
-                let u_j = &ortho[j * dim..(j + 1) * dim];
+            if let Some(vi) = v.get_mut(i) {
+                *vi = 1.0;
+            }
+            for u_j in ortho.chunks_exact(dim).take(i) {
                 let dot: f32 = v.iter().zip(u_j.iter()).map(|(&a, &b)| a * b).sum();
-                for k in 0..dim {
-                    v[k] -= dot * u_j[k];
+                for (vk, &uk) in v.iter_mut().zip(u_j.iter()) {
+                    *vk -= dot * uk;
                 }
             }
             norm = v.iter().map(|&x| x * x).sum::<f32>().sqrt();
@@ -301,8 +297,10 @@ fn generate_orthogonal_matrix(dim: usize, initial_seed: u64) -> Result<Vec<f32>>
             }
         }
 
-        for k in 0..dim {
-            ortho[i * dim + k] = v[k] / norm;
+        if let Some(dst_row) = ortho.get_mut(i * dim..(i + 1) * dim) {
+            for (dst, &vk) in dst_row.iter_mut().zip(v.iter()) {
+                *dst = vk / norm;
+            }
         }
     }
 
@@ -317,9 +315,9 @@ mod tests {
     fn test_rabitq_seed_determinism() -> Result<()> {
         let dim = 16;
         let v = vec![1.0; dim];
-        let q1 = RaBitQQuantizer::try_train_with_seed(&[v.clone()], dim, 42)?;
-        let q2 = RaBitQQuantizer::try_train_with_seed(&[v.clone()], dim, 42)?;
-        let q3 = RaBitQQuantizer::try_train_with_seed(&[v.clone()], dim, 99)?;
+        let q1 = RaBitQQuantizer::try_train_with_seed(std::slice::from_ref(&v), dim, 42)?;
+        let q2 = RaBitQQuantizer::try_train_with_seed(std::slice::from_ref(&v), dim, 42)?;
+        let q3 = RaBitQQuantizer::try_train_with_seed(std::slice::from_ref(&v), dim, 99)?;
 
         assert_eq!(q1.rotation_matrix, q2.rotation_matrix);
         assert_ne!(q1.rotation_matrix, q3.rotation_matrix);
@@ -387,7 +385,7 @@ mod tests {
             gt_distances.select_nth_unstable_by(top_k - 1, |a, b| {
                 a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal)
             });
-            let gt_top_k: std::collections::HashSet<usize> =
+            let gt_top_k: crate::fixed_hasher::FixedHashSet<usize> =
                 gt_distances[..top_k].iter().map(|&(idx, _)| idx).collect();
 
             // RaBitQ asymmetric distance estimation
@@ -403,7 +401,7 @@ mod tests {
             rabitq_distances.select_nth_unstable_by(top_k - 1, |a, b| {
                 a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal)
             });
-            let rabitq_top_k: std::collections::HashSet<usize> = rabitq_distances[..top_k]
+            let rabitq_top_k: crate::fixed_hasher::FixedHashSet<usize> = rabitq_distances[..top_k]
                 .iter()
                 .map(|&(idx, _)| idx)
                 .collect();
@@ -428,10 +426,11 @@ mod tests {
         let valid_vec = vec![1.0, 0.0, 0.0, 0.5];
 
         // NaN during training
-        let res_train = RaBitQQuantizer::try_train(&[nan_vec.clone()], dim);
+        let res_train = RaBitQQuantizer::try_train(std::slice::from_ref(&nan_vec), dim);
         assert!(matches!(res_train, Err(VectorError::InvalidInput(_))));
 
-        let quantizer = RaBitQQuantizer::try_train(&[valid_vec.clone()], dim).expect("valid train");
+        let quantizer =
+            RaBitQQuantizer::try_train(std::slice::from_ref(&valid_vec), dim).expect("valid train");
 
         // NaN during quantization
         let res_quant = quantizer.quantize(&nan_vec);
@@ -503,10 +502,10 @@ mod tests {
         let vec8 = vec![1.0; 8];
         let vec4 = vec![1.0; 4];
 
-        let quantizer = RaBitQQuantizer::try_train(&[vec8.clone()], dim)?;
+        let quantizer = RaBitQQuantizer::try_train(std::slice::from_ref(&vec8), dim)?;
 
         // Training mismatch
-        assert!(RaBitQQuantizer::try_train(&[vec4.clone()], dim).is_err());
+        assert!(RaBitQQuantizer::try_train(std::slice::from_ref(&vec4), dim).is_err());
 
         // Quantize mismatch
         assert!(quantizer.quantize(&vec4).is_err());

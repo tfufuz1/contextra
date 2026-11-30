@@ -2,7 +2,15 @@
 // FILE-CONTEXT
 // ZWECK: Integrationstests für adaptives ef_search (Ada-ef) Recall, Determinismus, Performance- und Lösch-Invarianten.
 // INVARIANTEN: Zero-Panic in Produktion; Lints in Tests freigegeben.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+// Integration test: unwrap/expect/panic/indexing/hashset permitted
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::disallowed_types,
+    clippy::cast_sign_loss
+)]
 
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};
@@ -42,10 +50,7 @@ async fn test_adaptive_ef_easy_queries_early_exit_and_recall() {
 
     let tx = TxId::new(1);
     for (i, v) in data.iter().enumerate() {
-        index
-            .insert(tx, DocId::new((i as u64).into()), v)
-            .await
-            .unwrap();
+        index.insert(tx, DocId::new(i as u64), v).await.unwrap();
     }
     index.commit(tx).await.unwrap();
 
@@ -149,10 +154,7 @@ async fn test_adaptive_ef_difficult_queries_grows_to_max_ef() {
 
     let tx = TxId::new(1);
     for (i, v) in data.iter().enumerate() {
-        index
-            .insert(tx, DocId::new((i as u64).into()), v)
-            .await
-            .unwrap();
+        index.insert(tx, DocId::new(i as u64), v).await.unwrap();
     }
     index.commit(tx).await.unwrap();
 
@@ -224,10 +226,7 @@ async fn test_adaptive_ef_determinism() {
         for x in v.iter_mut() {
             *x /= norm;
         }
-        index
-            .insert(tx, DocId::new((i as u64).into()), &v)
-            .await
-            .unwrap();
+        index.insert(tx, DocId::new(i as u64), &v).await.unwrap();
     }
     index.commit(tx).await.unwrap();
 
@@ -310,15 +309,12 @@ async fn test_adaptive_ef_deleted_nodes_never_returned() {
     let tx1 = TxId::new(1);
     for i in 0..num_vectors {
         let v: Vec<f32> = (0..dim).map(|_| rng.gen_range(-1.0..1.0)).collect();
-        index
-            .insert(tx1, DocId::new((i as u64).into()), &v)
-            .await
-            .unwrap();
+        index.insert(tx1, DocId::new(i as u64), &v).await.unwrap();
     }
     index.commit(tx1).await.unwrap();
 
     let deleted_ids: std::collections::HashSet<DocId> =
-        (0..30).map(|i| DocId::new((i as u64).into())).collect();
+        (0..30).map(|i| DocId::new(i as u64)).collect();
     let local_deleted_ids: std::collections::HashSet<contextra_vector::DocId> = deleted_ids
         .iter()
         .map(|doc_id| {

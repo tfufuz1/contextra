@@ -37,7 +37,8 @@ pub struct BatchContext {
 impl BatchContext {
     pub fn new(core: &HnswIndexCore) -> Self {
         Self {
-            running_max_layer: core.hot.max_layer.load(Ordering::SeqCst) as usize,
+            running_max_layer: usize::try_from(core.hot.max_layer.load(Ordering::SeqCst))
+                .unwrap_or(usize::MAX),
             has_entry_point: core.hot.get_entry_point().is_some(),
             has_ram_entry_point: core.hot.get_ram_entry_point().is_some(),
             backlink_map: BacklinkTable::new(),
@@ -51,7 +52,6 @@ pub(super) fn get_neighbor_conns_in_batch(
     layer: usize,
     base_batch_idx: usize,
     mmap_node_count: usize,
-    _nodes_read: &[HnswNode],
     prior_prepared: &[PreparedInsert],
     batch_ctx: &BatchContext,
 ) -> Vec<u32> {

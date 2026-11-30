@@ -1,6 +1,8 @@
 #![cfg(feature = "ports-compat")]
 //! Campaign J-10 Test: HNSW Rebuild Backoff Cooldown Invariant Verification
 //! Demonstrates deterministic exponential backoff cooldown behavior under rapid rebuild requests.
+// Integration test: expect permitted
+#![allow(clippy::expect_used)]
 
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};

@@ -4,6 +4,8 @@
 //! auch bei abgeschnittenen, korrumpierten oder übergroßen Headern.
 //!
 //! Referenz: Security-Review-Report SEC-01/TST-01
+// Integration test: unwrap/expect/indexing permitted
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use contextra_vector::persistence::{HnswHeader, MmapIndex, HNSW_MAGIC};
 use std::io::Write;

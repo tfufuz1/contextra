@@ -1,4 +1,6 @@
 #![cfg(feature = "ports-compat")]
+// Integration test: unwrap and oracle precision constants permitted
+#![allow(clippy::unwrap_used, clippy::excessive_precision)]
 // FILE-CONTEXT
 // ZWECK: Golden Values Testtabelle und Differentialtests für DistanceKernel / ScalarKernel (WP-VEC-3, INV-SIMD-DETERMINISM-1).
 

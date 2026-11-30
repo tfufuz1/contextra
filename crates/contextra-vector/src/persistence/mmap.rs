@@ -85,13 +85,11 @@ impl MmapIndex {
             .ok_or_else(|| VectorError::Io("HNSW file too small for header".into()))?;
         let provisional_header = HnswHeader::try_from_bytes(header_slice)?;
         if provisional_header.version() == super::HNSW_VERSION_V3 {
-            super::verify_v3_trailer(&mmap)
-                .map_err(|_| VectorError::Corrupt {
-                    section: crate::error::Section::Trailer,
-                    offset: mmap.len().saturating_sub(super::HNSW_V3_TRAILER_SIZE) as u64,
-                    kind: crate::error::CorruptKind::Checksum,
-                })
-                .and_then(|_| Ok(()))?;
+            super::verify_v3_trailer(&mmap).map_err(|_| VectorError::Corrupt {
+                section: crate::error::Section::Trailer,
+                offset: mmap.len().saturating_sub(super::HNSW_V3_TRAILER_SIZE) as u64,
+                kind: crate::error::CorruptKind::Checksum,
+            })?;
         }
 
         let header = HnswHeader::try_from_bytes(header_slice)?;
@@ -103,16 +101,21 @@ impl MmapIndex {
         };
 
         if index_obj.header.node_count() > 0 {
-            let expected_nodes_bytes = (index_obj.header.node_count() as usize)
+            let node_count = crate::casting::u64_to_usize(index_obj.header.node_count())?;
+            let expected_nodes_bytes = node_count
                 .checked_mul(NodeRecord::SIZE)
                 .ok_or_else(|| VectorError::Io("Node records total size overflow".into()))?;
-            let actual_nodes_bytes = (index_obj.header.connections_offset() as usize)
-                .checked_sub(index_obj.header.nodes_offset() as usize)
-                .ok_or_else(|| {
-                    VectorError::Io(
-                        "Invalid nodes_offset / connections_offset relative position".into(),
-                    )
-                })?;
+            let connections_offset =
+                crate::casting::u64_to_usize(index_obj.header.connections_offset())?;
+            let nodes_offset = crate::casting::u64_to_usize(index_obj.header.nodes_offset())?;
+            let actual_nodes_bytes =
+                connections_offset
+                    .checked_sub(nodes_offset)
+                    .ok_or_else(|| {
+                        VectorError::Io(
+                            "Invalid nodes_offset / connections_offset relative position".into(),
+                        )
+                    })?;
             if actual_nodes_bytes < expected_nodes_bytes {
                 return Err(VectorError::Io(format!(
                     "NodeRecord size mismatch / DocId bit-width mismatch: expected at least {} bytes for {} nodes ({} bytes per record), found {} bytes between nodes_offset and connections_offset",
@@ -166,7 +169,7 @@ impl MmapIndex {
         let byte_offset = index
             .checked_mul(NodeRecord::SIZE)
             .ok_or_else(|| VectorError::Io("Node index overflow in mmap".into()))?;
-        let nodes_offset = self.header.nodes_offset() as usize;
+        let nodes_offset = crate::casting::u64_to_usize(self.header.nodes_offset())?;
         let offset = nodes_offset
             .checked_add(byte_offset)
             .ok_or_else(|| VectorError::Io("Node record offset overflow in mmap".into()))?;
@@ -188,7 +191,7 @@ impl MmapIndex {
             dim.checked_mul(4)
                 .ok_or_else(|| VectorError::Io("Vector size overflow in mmap".into()))?
         };
-        let offset = record.vector_offset as usize;
+        let offset = crate::casting::u64_to_usize(record.vector_offset)?;
         let vector_end = offset
             .checked_add(size)
             .ok_or_else(|| VectorError::Io("Vector offset overflow in mmap".into()))?;
@@ -200,7 +203,7 @@ impl MmapIndex {
     }
 
     pub fn get_connections(&self, record: &NodeRecord, layer: usize) -> Result<Vec<u32>> {
-        let offset = record.connections_offset as usize;
+        let offset = crate::casting::u64_to_usize(record.connections_offset)?;
         let num_layers_byte = *self
             .mmap
             .get(offset)

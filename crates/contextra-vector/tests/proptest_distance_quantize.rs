@@ -1,6 +1,8 @@
 #![cfg(feature = "ports-compat")]
 //! Proptest-Suite für ScalarQuantizer und compute_distance.
 //! Verifiziert mathematische Invarianten über zufällige Eingaben.
+// Integration test: expect/indexing permitted
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use contextra_vector::distance::compute_distance;
 use contextra_vector::DistanceMetric;

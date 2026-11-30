@@ -1,14 +1,26 @@
 #![cfg(feature = "ports-compat")]
 //! Campaign J-23: Comprehensive Audit and Verification Test Suite for `contextra-vector`.
 //! Tests cover HNSW, DiskANN, ACORN, Adaptive ef, Rebuild/Swap, Arena Node Reuse, Partial Rebuild, Recall Suite, Limits & MVCC.
+// Integration test: unwrap/expect/indexing/hashset/panic permitted
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::disallowed_types,
+    clippy::panic,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::useless_conversion,
+    unreachable_patterns
+)]
 
 use contextra_ports::VectorIndex;
 use contextra_types::Result;
 use contextra_types::{DocId, ScoredDocument, TxId};
 use contextra_vector::acorn::{compute_gamma_edge_budget, FilteredIndex, NaiveReferenceIndex};
 use contextra_vector::hnsw::{AdaptiveEfPolicy, AdaptiveEfStateMachine, HnswConfig, HnswIndex};
+use contextra_vector::DistanceMetric;
 use contextra_vector::DocId as LocalDocId;
-use contextra_vector::{DistanceMetric, ExternalId};
 use std::collections::HashSet;
 
 // --- ORACLE / ANTI-MIRRORING (R4) ---

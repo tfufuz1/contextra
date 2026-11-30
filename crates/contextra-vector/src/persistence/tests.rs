@@ -483,3 +483,43 @@ fn test_get_connections_rejects_absurd_length_field() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn test_verify_v3_trailer_rejects_corrupt_inputs() {
+    use super::header::{append_v3_trailer, verify_v3_trailer};
+
+    assert!(matches!(
+        verify_v3_trailer(&[0u8; 4]),
+        Err(VectorError::Corrupt {
+            section: crate::error::Section::Trailer,
+            kind: crate::error::CorruptKind::Truncated,
+            ..
+        })
+    ));
+
+    let valid = append_v3_trailer(vec![1, 2, 3, 4]);
+    assert!(verify_v3_trailer(&valid).is_ok());
+
+    let mut bad_magic = valid.clone();
+    bad_magic[4] ^= 0xFF;
+    assert!(matches!(
+        verify_v3_trailer(&bad_magic),
+        Err(VectorError::Corrupt {
+            section: crate::error::Section::Trailer,
+            kind: crate::error::CorruptKind::Checksum,
+            ..
+        })
+    ));
+
+    let mut bad_len = valid.clone();
+    let len_offset = 4 + 8;
+    bad_len[len_offset] ^= 0x01;
+    assert!(matches!(
+        verify_v3_trailer(&bad_len),
+        Err(VectorError::Corrupt {
+            section: crate::error::Section::Trailer,
+            kind: crate::error::CorruptKind::OutOfBounds,
+            ..
+        })
+    ));
+}

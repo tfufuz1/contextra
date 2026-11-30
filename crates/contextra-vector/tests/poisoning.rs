@@ -1,4 +1,6 @@
 #![cfg(feature = "ports-compat")]
+// Integration test: unwrap permitted
+#![allow(clippy::unwrap_used)]
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};
 use contextra_vector::{HnswConfig, HnswIndex};

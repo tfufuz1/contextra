@@ -4,6 +4,15 @@
 //! Ground-truth top-10 neighbors are computed via an independent brute-force reference implementation.
 
 #![cfg(feature = "experimental-diskann")]
+// Integration test: unwrap/expect/indexing/rng/hashset permitted
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    clippy::needless_borrow
+)]
 
 use contextra_ports::VectorIndex;
 use contextra_types::DocId;

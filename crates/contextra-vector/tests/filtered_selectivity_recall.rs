@@ -1,5 +1,11 @@
 #![cfg(feature = "ports-compat")]
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::needless_range_loop)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::needless_range_loop,
+    clippy::unnecessary_cast,
+    clippy::disallowed_types
+)]
 
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};

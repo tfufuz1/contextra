@@ -121,7 +121,8 @@ impl HnswIndexCore {
             .mmap_index
             .read()
             .as_ref()
-            .map(|m| m.header().node_count() as usize)
+            .map(|m| crate::casting::u64_to_usize(m.header().node_count()))
+            .transpose()?
             .unwrap_or(0);
 
         let nodes_read = self.hot.nodes.read();
@@ -189,6 +190,10 @@ impl HnswIndexCore {
 
         let current_max_layer = batch_ctx.running_max_layer;
 
+        let batch_ref = super::core_search::LayerSearchBatch {
+            prior_prepared,
+            backlink_map: Some(&batch_ctx.backlink_map),
+        };
         for layer in (new_layer + 1..=current_max_layer).rev() {
             let best = self.search_layer_with_context(
                 vector,
@@ -196,8 +201,7 @@ impl HnswIndexCore {
                 &ep,
                 1,
                 layer,
-                prior_prepared,
-                Some(&batch_ctx.backlink_map),
+                batch_ref,
             )?;
             if let Some(closest) = best.first() {
                 ep = vec![closest.index];
@@ -220,8 +224,7 @@ impl HnswIndexCore {
                 &ep,
                 self.cold.config.ef_construction,
                 layer,
-                prior_prepared,
-                Some(&batch_ctx.backlink_map),
+                batch_ref,
             )?;
             let ctx = SearchContext {
                 nodes: &nodes_read,
@@ -240,15 +243,21 @@ impl HnswIndexCore {
                 &vector_data,
                 prior_prepared,
             )?;
-            final_connections[layer] = selected;
+            if let Some(slot) = final_connections.get_mut(layer) {
+                *slot = selected;
+            }
             ep = neighbors.iter().map(|c| c.index).collect();
         }
 
         let base_batch_idx = mmap_node_count + ram_nodes_count;
         let mut neighbor_backlinks = Vec::new();
+        let new_idx_u32 = crate::casting::to_u32(new_idx)?;
 
         for layer in (0..=new_layer.min(current_max_layer)).rev() {
-            for &ni in &final_connections[layer] {
+            let Some(layer_conns) = final_connections.get(layer) else {
+                continue;
+            };
+            for &ni in layer_conns {
                 let neighbor_idx = ni as usize;
 
                 if neighbor_idx < mmap_node_count {
@@ -261,14 +270,13 @@ impl HnswIndexCore {
                     layer,
                     base_batch_idx,
                     mmap_node_count,
-                    &nodes_read,
                     prior_prepared,
                     batch_ctx,
                 );
 
                 let mut conn_indices = existing_conns;
-                if !conn_indices.contains(&(new_idx as u32)) {
-                    conn_indices.push(new_idx as u32);
+                if !conn_indices.contains(&new_idx_u32) {
+                    conn_indices.push(new_idx_u32);
                 }
 
                 let selected = if conn_indices.len() > self.cold.config.m * 2 {
@@ -322,8 +330,8 @@ impl HnswIndexCore {
                 if neighbor_idx >= base_batch_idx {
                     let prepared_offset = neighbor_idx - base_batch_idx;
                     if let Some(prep) = prior_prepared.get_mut(prepared_offset) {
-                        if prep.final_connections.len() > layer {
-                            prep.final_connections[layer] = selected;
+                        if let Some(slot) = prep.final_connections.get_mut(layer) {
+                            *slot = selected;
                         }
                     }
                 } else {
@@ -400,7 +408,8 @@ impl HnswIndexCore {
         let current_ep = self.hot.get_entry_point();
         if prepared.should_update_entry_point || current_ep.is_none() {
             self.hot.set_entry_point(Some(prepared.new_idx));
-            let current_max = self.hot.max_layer.load(Ordering::Acquire) as usize;
+            let current_max =
+                usize::try_from(self.hot.max_layer.load(Ordering::Acquire)).unwrap_or(usize::MAX);
             if prepared.new_layer > current_max || current_ep.is_none() {
                 self.hot
                     .max_layer
@@ -426,7 +435,7 @@ impl HnswIndexCore {
             .mmap_index
             .read()
             .as_ref()
-            .map(|m| m.header().node_count() as usize)
+            .and_then(|m| usize::try_from(m.header().node_count()).ok())
             .unwrap_or(0);
         let total = mmap_count + self.hot.nodes.read().len();
         if total == 0 {
@@ -471,7 +480,7 @@ impl HnswIndexCore {
             .mmap_index
             .read()
             .as_ref()
-            .map(|m| m.header().node_count() as usize)
+            .and_then(|m| usize::try_from(m.header().node_count()).ok())
             .unwrap_or(0);
         let m = self.cold.config.m;
 

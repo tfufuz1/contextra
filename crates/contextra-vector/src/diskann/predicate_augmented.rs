@@ -171,7 +171,6 @@ impl DiskAnnIndex {
                     DistanceMetric::Cosine => 1.0 - dist,
                     DistanceMetric::Euclidean => 1.0 / (1.0 + dist),
                     DistanceMetric::DotProduct => -dist,
-                    _ => 1.0 / (1.0 + dist),
                 };
                 ScoredDocument::new(doc_id, score, dist)
             })

@@ -70,14 +70,12 @@ impl NodeRecord {
         })
     }
 
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let mut buf = vec![0u8; Self::SIZE];
-        let doc_id_bytes = std::mem::size_of_val(&self.doc_id);
-        buf[0..doc_id_bytes].copy_from_slice(&self.doc_id.to_le_bytes());
-        buf[doc_id_bytes] = self.max_layer;
-        buf[doc_id_bytes + 1..doc_id_bytes + 9].copy_from_slice(&self.vector_offset.to_le_bytes());
-        buf[doc_id_bytes + 9..doc_id_bytes + 17]
-            .copy_from_slice(&self.connections_offset.to_le_bytes());
+    pub fn to_bytes(self) -> Vec<u8> {
+        let mut buf = Vec::with_capacity(Self::SIZE);
+        buf.extend_from_slice(&self.doc_id.to_le_bytes());
+        buf.push(self.max_layer);
+        buf.extend_from_slice(&self.vector_offset.to_le_bytes());
+        buf.extend_from_slice(&self.connections_offset.to_le_bytes());
         buf
     }
 }

@@ -1,4 +1,10 @@
 #![cfg(feature = "ports-compat")]
+// Integration test: expect/indexing/cast permitted
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::unnecessary_cast
+)]
 use contextra_vector::acorn::{compute_gamma_edge_budget, FilteredIndex, NaiveReferenceIndex};
 use contextra_vector::DocId as LocalDocId;
 

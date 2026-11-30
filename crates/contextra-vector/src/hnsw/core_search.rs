@@ -15,6 +15,12 @@ use super::arena::BacklinkTable;
 use super::batch::{PreparedInsert, SearchContext};
 use super::types::{Candidate, HnswIndex, HnswIndexCore, VectorData};
 
+#[derive(Clone, Copy, Default)]
+pub(super) struct LayerSearchBatch<'a> {
+    pub(super) prior_prepared: &'a [PreparedInsert],
+    pub(super) backlink_map: Option<&'a BacklinkTable>,
+}
+
 impl HnswIndexCore {
     pub(super) fn search_layer(
         &self,
@@ -24,7 +30,14 @@ impl HnswIndexCore {
         ef: usize,
         layer: usize,
     ) -> Result<Vec<Candidate>> {
-        self.search_layer_with_context(query, query_quantized, entry_points, ef, layer, &[], None)
+        self.search_layer_with_context(
+            query,
+            query_quantized,
+            entry_points,
+            ef,
+            layer,
+            LayerSearchBatch::default(),
+        )
     }
 
     pub(super) fn search_layer_with_context(
@@ -34,14 +47,16 @@ impl HnswIndexCore {
         entry_points: &[usize],
         ef: usize,
         layer: usize,
-        prior_prepared: &[PreparedInsert],
-        backlink_map: Option<&BacklinkTable>,
+        batch: LayerSearchBatch<'_>,
     ) -> Result<Vec<Candidate>> {
+        let prior_prepared = batch.prior_prepared;
+        let backlink_map = batch.backlink_map;
         let nodes_guard = self.hot.nodes.read();
         let mmap_guard = self.cold.mmap_index.read();
         let mmap_node_count = mmap_guard
             .as_ref()
-            .map(|m| m.header().node_count() as usize)
+            .map(|m| crate::casting::u64_to_usize(m.header().node_count()))
+            .transpose()?
             .unwrap_or(0);
 
         let q_guard = if self.cold.config.quantize {
@@ -237,7 +252,8 @@ impl HnswIndex {
             let mmap_guard = self.inner.cold.mmap_index.read();
             let mmap_node_count = mmap_guard
                 .as_ref()
-                .map(|m| m.header().node_count() as usize)
+                .map(|m| crate::casting::u64_to_usize(m.header().node_count()))
+                .transpose()?
                 .unwrap_or(0);
             let total = mmap_node_count + nodes.len();
             for i in 0..total {
@@ -256,7 +272,8 @@ impl HnswIndex {
             let mmap_guard = self.inner.cold.mmap_index.read();
             let mmap_node_count = mmap_guard
                 .as_ref()
-                .map(|m| m.header().node_count() as usize)
+                .map(|m| crate::casting::u64_to_usize(m.header().node_count()))
+                .transpose()?
                 .unwrap_or(0);
             let q_guard = if self.inner.cold.config.quantize {
                 Some(self.inner.cold.quantizer.read())
@@ -304,7 +321,8 @@ impl HnswIndex {
             return Ok(Vec::new());
         }
 
-        let max_layer = self.inner.hot.max_layer.load(Ordering::SeqCst) as usize;
+        let max_layer =
+            crate::casting::u64_to_usize(self.inner.hot.max_layer.load(Ordering::SeqCst))?;
 
         for layer in (1..=max_layer).rev() {
             let best = self
@@ -403,11 +421,6 @@ impl HnswIndex {
                 DistanceMetric::Cosine => 1.0 - final_dist,
                 DistanceMetric::Euclidean => 1.0 / (1.0 + final_dist),
                 DistanceMetric::DotProduct => -final_dist,
-                other => {
-                    return Err(VectorError::Index(format!(
-                        "Unsupported DistanceMetric variant in search_filtered(): {other:?}"
-                    )));
-                }
             };
             results.push(ScoredDocument::new(doc_id, score, final_dist));
         }
@@ -530,7 +543,8 @@ impl HnswIndex {
             let mmap_guard = self.inner.cold.mmap_index.read();
             let mmap_node_count = mmap_guard
                 .as_ref()
-                .map(|m| m.header().node_count() as usize)
+                .map(|m| crate::casting::u64_to_usize(m.header().node_count()))
+                .transpose()?
                 .unwrap_or(0);
             let total = mmap_node_count + nodes.len();
             for i in 0..total {
@@ -550,7 +564,8 @@ impl HnswIndex {
             let mmap_guard = self.inner.cold.mmap_index.read();
             let mmap_node_count = mmap_guard
                 .as_ref()
-                .map(|m| m.header().node_count() as usize)
+                .map(|m| crate::casting::u64_to_usize(m.header().node_count()))
+                .transpose()?
                 .unwrap_or(0);
             let q_guard = if self.inner.cold.config.quantize {
                 Some(self.inner.cold.quantizer.read())
@@ -605,7 +620,8 @@ impl HnswIndex {
             ));
         }
 
-        let max_layer = self.inner.hot.max_layer.load(Ordering::SeqCst) as usize;
+        let max_layer =
+            crate::casting::u64_to_usize(self.inner.hot.max_layer.load(Ordering::SeqCst))?;
 
         for layer in (1..=max_layer).rev() {
             let best = self
@@ -645,7 +661,8 @@ impl HnswIndex {
             let mmap_guard = self.inner.cold.mmap_index.read();
             let mmap_node_count = mmap_guard
                 .as_ref()
-                .map(|m| m.header().node_count() as usize)
+                .map(|m| crate::casting::u64_to_usize(m.header().node_count()))
+                .transpose()?
                 .unwrap_or(0);
             let q_guard = if self.inner.cold.config.quantize {
                 Some(self.inner.cold.quantizer.read())
@@ -694,11 +711,6 @@ impl HnswIndex {
                     DistanceMetric::Cosine => 1.0 - final_dist,
                     DistanceMetric::Euclidean => 1.0 / (1.0 + final_dist),
                     DistanceMetric::DotProduct => -final_dist,
-                    other => {
-                        return Err(VectorError::Index(format!(
-                            "Unsupported DistanceMetric variant in search_adaptive(): {other:?}"
-                        )));
-                    }
                 };
                 results.push(ScoredDocument::new(doc_id, score, final_dist));
             }

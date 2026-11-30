@@ -85,18 +85,22 @@ impl DiskAnnIndex {
         self.load_sync() // Mmap neu laden
     }
 
-    #[allow(clippy::unnecessary_cast)]
     pub(crate) fn load_all_vectors_from_mmap(&self) -> Result<(Vec<Vec<f32>>, Vec<DocId>)> {
         let disk_count = {
             let guard = self.inner.header.read();
-            guard.as_ref().map(|h| h.node_count as usize).unwrap_or(0)
+            guard
+                .as_ref()
+                .map(|h| crate::casting::u64_to_usize(h.node_count))
+                .transpose()?
+                .unwrap_or(0)
         };
         let mut all_vecs = Vec::with_capacity(disk_count);
         let mut all_ids = Vec::with_capacity(disk_count);
 
         let tombstones = self.inner.tombstones.read();
+        let disk_count_u32 = crate::casting::to_u32(disk_count)?;
 
-        for i in 0..disk_count as u32 {
+        for i in 0..disk_count_u32 {
             let node = self.load_node(i)?;
             if tombstones.contains(node.doc_id.inner()) {
                 continue;
@@ -153,10 +157,10 @@ impl DiskAnnIndex {
         let header = DiskAnnHeader {
             magic: *DISKANN_MAGIC,
             version: DISKANN_VERSION,
-            node_count: n as u64,
-            dimension: self.inner.config.dimension as u32,
-            max_degree: self.inner.config.max_degree as u32,
-            sector_size: self.inner.config.sector_size as u32,
+            node_count: crate::casting::to_u64(n),
+            dimension: crate::casting::to_u32(self.inner.config.dimension)?,
+            max_degree: crate::casting::to_u32(self.inner.config.max_degree)?,
+            sector_size: crate::casting::to_u32(self.inner.config.sector_size)?,
             entry_point: 0,
             metric: self.inner.config.distance_metric as u8,
             quantized,
@@ -181,27 +185,37 @@ impl DiskAnnIndex {
 
         for i in 0..n {
             let mut node_buf = Vec::new();
+            let vec_i = vectors
+                .get(i)
+                .ok_or_else(|| VectorError::InvalidInput("vectors length mismatch".into()))?;
+            let neighbors = graph
+                .get(i)
+                .ok_or_else(|| VectorError::InvalidInput("graph length mismatch".into()))?;
+            let doc_id_i = ids
+                .get(i)
+                .ok_or_else(|| VectorError::InvalidInput("ids length mismatch".into()))?;
 
             if let Some(ref q) = quantizer_opt {
-                let qv = q.quantize(&vectors[i])?;
+                let qv = q.quantize(vec_i)?;
                 node_buf.extend_from_slice(&qv);
             } else {
-                for &val in &vectors[i] {
+                for &val in vec_i {
                     node_buf.extend_from_slice(&val.to_le_bytes());
                 }
             }
 
-            let neighbors = &graph[i];
-            node_buf.extend_from_slice(&(neighbors.len() as u32).to_le_bytes());
+            let neighbors_len_u32 = crate::casting::to_u32(neighbors.len())?;
+            node_buf.extend_from_slice(&neighbors_len_u32.to_le_bytes());
             for &neighbor in neighbors {
                 node_buf.extend_from_slice(&neighbor.to_le_bytes());
             }
-            let padding_count = self.inner.config.max_degree - neighbors.len();
+            let padding_count = self.inner.config.max_degree.saturating_sub(neighbors.len());
             node_buf.extend_from_slice(&vec![0u8; padding_count * 4]);
-            node_buf.extend_from_slice(&ids[i].inner().to_le_bytes());
+            node_buf.extend_from_slice(&doc_id_i.inner().to_le_bytes());
 
             let used = node_buf.len();
-            let node_size = self.inner.node_size_bytes.load(Ordering::SeqCst) as usize;
+            let node_size =
+                crate::casting::u64_to_usize(self.inner.node_size_bytes.load(Ordering::SeqCst))?;
             if used < node_size {
                 node_buf.extend_from_slice(&vec![0u8; node_size - used]);
             }
@@ -357,8 +371,9 @@ impl DiskAnnIndex {
                 let file_len = mmap.len();
                 let sector_size = header.sector_size as usize;
                 let start_offset = DiskAnnHeader::SIZE.div_ceil(sector_size) * sector_size;
-                let expected_min_size = start_offset
-                    .saturating_add((header.node_count as usize).saturating_mul(node_size_bytes));
+                let node_count_usize = crate::casting::u64_to_usize(header.node_count)?;
+                let expected_min_size =
+                    start_offset.saturating_add(node_count_usize.saturating_mul(node_size_bytes));
                 if file_len < expected_min_size {
                     return Err(VectorError::Io(format!(
                         "DiskANN file truncated or corrupt node_count: file len {}, expected at least {}",
@@ -370,7 +385,7 @@ impl DiskAnnIndex {
                 *inner.mmap.write() = Some(mmap);
                 inner.cache.write().clear();
 
-                let mut ids = Vec::with_capacity(header.node_count as usize);
+                let mut ids = Vec::with_capacity(node_count_usize);
                 let read_size = node_size_bytes;
                 if !read_size.is_multiple_of(sector_size) {
                     return Err(VectorError::Index(
@@ -378,7 +393,8 @@ impl DiskAnnIndex {
                     ));
                 }
 
-                for i in 0..header.node_count as u32 {
+                let node_count_u32 = crate::casting::u64_to_u32(header.node_count)?;
+                for i in 0..node_count_u32 {
                     let index_offset =
                         (i as usize).checked_mul(node_size_bytes).ok_or_else(|| {
                             VectorError::Index("Node offset multiplication overflow".into())
@@ -471,7 +487,8 @@ impl DiskAnnIndex {
             .ok_or_else(|| VectorError::Index("Header missing".into()))?;
 
         let sector_size = header.sector_size as usize;
-        let node_size = self.inner.node_size_bytes.load(Ordering::SeqCst) as usize;
+        let node_size =
+            crate::casting::u64_to_usize(self.inner.node_size_bytes.load(Ordering::SeqCst))?;
         let read_size = node_size;
         if !read_size.is_multiple_of(sector_size) {
             return Err(VectorError::Index(
@@ -626,6 +643,7 @@ mod tests {
     use crate::diskann::config::DiskAnnConfig;
     #[cfg(feature = "docid-128")]
     use crate::types::DistanceMetric;
+    #[cfg(feature = "docid-128")]
     use crate::types::DocId;
 
     #[cfg(feature = "docid-128")]

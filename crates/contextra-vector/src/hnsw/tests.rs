@@ -51,7 +51,7 @@ async fn test_hnsw_topology_and_search_determinism() {
 
     let tx = TxId::new(1);
     for (i, v) in vecs.iter().enumerate() {
-        let doc_id = DocId::from((i as u64 + 1) as u64);
+        let doc_id = DocId::from(i as u64 + 1);
         idx1.insert_core(tx, doc_id, v).await.expect("idx1 insert");
         idx2.insert_core(tx, doc_id, v).await.expect("idx2 insert");
     }
@@ -229,10 +229,13 @@ async fn test_delete() {
     assert_eq!(index.len_core().await, 0);
 }
 
+type MetricCounterEntry = (String, u64, Vec<(String, String)>);
+type MetricHistogramEntry = (String, f64, Vec<(String, String)>);
+
 #[derive(Default)]
 struct TestMetricsSink {
-    counters: Mutex<Vec<(String, u64, Vec<(String, String)>)>>,
-    histograms: Mutex<Vec<(String, f64, Vec<(String, String)>)>>,
+    counters: Mutex<Vec<MetricCounterEntry>>,
+    histograms: Mutex<Vec<MetricHistogramEntry>>,
 }
 
 impl crate::types::MetricsSink for TestMetricsSink {

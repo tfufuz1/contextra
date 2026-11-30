@@ -1,4 +1,11 @@
 #![cfg(feature = "ports-compat")]
+// Integration test: unwrap/expect/indexing permitted
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::cast_possible_truncation
+)]
 // FILE-CONTEXT
 // ZWECK: Audit-Testsuite für numerische Korrektheit (SIMD vs Skalar vs f64-Referenz)
 // STAND: TS:2026-08-31T00:00:00Z

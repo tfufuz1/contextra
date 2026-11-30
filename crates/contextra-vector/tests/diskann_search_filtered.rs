@@ -2,6 +2,13 @@
 //! Integration tests for DiskAnnIndex::search_filtered via adaptive oversampling.
 
 #![cfg(feature = "experimental-diskann")]
+// Integration test: unwrap/expect/indexing permitted
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic
+)]
 
 use contextra_ports::VectorIndex;
 use contextra_types::{ContextraError, DocId};

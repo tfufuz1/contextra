@@ -80,7 +80,7 @@ impl HnswScanner {
         let mmap_guard = index.inner.cold.mmap_index.read();
         let mmap_node_count = mmap_guard
             .as_ref()
-            .map(|m| m.header().node_count() as usize)
+            .and_then(|m| usize::try_from(m.header().node_count()).ok())
             .unwrap_or(0);
 
         // 1. In-Memory Knoten (hot.nodes) scannen
@@ -121,11 +121,10 @@ impl HnswScanner {
 
         // 2a. Inspektion der Arena Freeliste auf verbliebene Nicht-Null-Bytes
         for &freed_ram_idx in free_list.iter() {
-            if freed_ram_idx < offsets.len() && freed_ram_idx < capacities.len() {
-                let start_off = offsets[freed_ram_idx];
-                let cap = capacities[freed_ram_idx];
-                if start_off + cap <= arena_data.len() {
-                    let slice = &arena_data[start_off..start_off + cap];
+            if let (Some(&start_off), Some(&cap)) =
+                (offsets.get(freed_ram_idx), capacities.get(freed_ram_idx))
+            {
+                if let Some(slice) = arena_data.get(start_off..start_off + cap) {
                     let has_dirty_bytes = slice.iter().any(|&val| val != 0);
                     let freed_hash =
                         *blake3::hash(format!("freed_arena_slot:{freed_ram_idx}").as_bytes())
@@ -172,7 +171,7 @@ impl HnswScanner {
 
         // 3. Persistierte Datei (mmap / RawFileScan) scannen
         if let Some(mmap_idx) = mmap_guard.as_ref() {
-            let node_count = mmap_idx.header().node_count() as usize;
+            let node_count = usize::try_from(mmap_idx.header().node_count()).unwrap_or(usize::MAX);
             for i in 0..node_count {
                 if let Ok(rec) = mmap_idx.get_node_record(i) {
                     let is_tombstoned =
@@ -268,7 +267,7 @@ impl HnswIndex {
         let mmap_guard = self.inner.cold.mmap_index.read();
         let mmap_node_count = mmap_guard
             .as_ref()
-            .map(|m| m.header().node_count() as usize)
+            .and_then(|m| usize::try_from(m.header().node_count()).ok())
             .unwrap_or(0);
 
         let mut non_zero_vector_bytes = false;
@@ -319,7 +318,7 @@ impl HnswIndex {
                         .hot
                         .arena
                         .get_ram_node_connections(ram_idx, layer, m);
-                    if conns.contains(&(target_idx as u32)) {
+                    if u32::try_from(target_idx).is_ok_and(|t| conns.contains(&t)) {
                         incoming_edge_count += 1;
                     }
                 }

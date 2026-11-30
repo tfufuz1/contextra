@@ -76,7 +76,7 @@ impl HnswIndex {
         let mmap_guard = self.inner.cold.mmap_index.read();
         let mmap_node_count = mmap_guard
             .as_ref()
-            .map(|m| m.header().node_count() as usize)
+            .and_then(|m| usize::try_from(m.header().node_count()).ok())
             .unwrap_or(0);
 
         let mut ep = Vec::new();
@@ -95,7 +95,7 @@ impl HnswIndex {
             let mmap_guard = self.inner.cold.mmap_index.read();
             let mmap_node_count = mmap_guard
                 .as_ref()
-                .map(|m| m.header().node_count() as usize)
+                .and_then(|m| usize::try_from(m.header().node_count()).ok())
                 .unwrap_or(0);
             let total = mmap_node_count + nodes.len();
             for i in 0..total {
@@ -111,7 +111,8 @@ impl HnswIndex {
             return Ok(Vec::new());
         }
 
-        let max_layer = self.inner.hot.max_layer.load(Ordering::SeqCst) as usize;
+        let max_layer =
+            usize::try_from(self.inner.hot.max_layer.load(Ordering::SeqCst)).unwrap_or(usize::MAX);
 
         for layer in (1..=max_layer).rev() {
             let layer_ef = 1;
@@ -194,11 +195,6 @@ impl HnswIndex {
                 DistanceMetric::Cosine => 1.0 - final_dist,
                 DistanceMetric::Euclidean => 1.0 / (1.0 + final_dist),
                 DistanceMetric::DotProduct => -final_dist,
-                other => {
-                    return Err(VectorError::Index(format!(
-                        "Unsupported DistanceMetric variant in search(): {other:?}"
-                    )));
-                }
             };
             results.push(ScoredDocument::new(doc_id, score, final_dist));
         }
@@ -442,7 +438,7 @@ impl HnswIndex {
                 .mmap_index
                 .read()
                 .as_ref()
-                .map(|m| m.header().node_count() as usize)
+                .and_then(|m| usize::try_from(m.header().node_count()).ok())
                 .unwrap_or(0);
             let mut deleted = self.inner.cold.deleted_nodes.write();
             for &idx in &indices_to_remove {
@@ -478,7 +474,7 @@ impl HnswIndex {
         let mmap_guard = self.inner.cold.mmap_index.read();
         let mmap_node_count = mmap_guard
             .as_ref()
-            .map(|m| m.header().node_count() as usize)
+            .and_then(|m| usize::try_from(m.header().node_count()).ok())
             .unwrap_or(0);
         let deleted = self.inner.cold.deleted_nodes.read();
 
@@ -493,7 +489,9 @@ impl HnswIndex {
         };
 
         let total_nodes = mmap_node_count + nodes.len();
-        let mut ids = Vec::with_capacity(total_nodes.saturating_sub(deleted.len() as usize));
+        let mut ids = Vec::with_capacity(
+            total_nodes.saturating_sub(usize::try_from(deleted.len()).unwrap_or(usize::MAX)),
+        );
 
         for i in 0..total_nodes {
             if !deleted.contains(i as u64) {
@@ -513,10 +511,11 @@ impl HnswIndex {
             .mmap_index
             .read()
             .as_ref()
-            .map(|m| m.header().node_count() as usize)
+            .and_then(|m| usize::try_from(m.header().node_count()).ok())
             .unwrap_or(0);
         let total = mmap_count + self.inner.hot.nodes.read().len();
-        let deleted = self.inner.hot.deleted_count.load(Ordering::SeqCst) as usize;
+        let deleted = usize::try_from(self.inner.hot.deleted_count.load(Ordering::SeqCst))
+            .unwrap_or(usize::MAX);
         total.saturating_sub(deleted)
     }
 
@@ -533,10 +532,11 @@ impl HnswIndex {
         let mmap_guard = self.inner.cold.mmap_index.read();
         let mmap_count = mmap_guard
             .as_ref()
-            .map(|m| m.header().node_count() as usize)
+            .and_then(|m| usize::try_from(m.header().node_count()).ok())
             .unwrap_or(0);
 
-        let deleted_count = self.inner.hot.deleted_count.load(Ordering::SeqCst) as usize;
+        let deleted_count = usize::try_from(self.inner.hot.deleted_count.load(Ordering::SeqCst))
+            .unwrap_or(usize::MAX);
         let num_vectors = (mmap_count + nodes.len()).saturating_sub(deleted_count);
 
         let mut vector_memory: usize = nodes
@@ -559,7 +559,9 @@ impl HnswIndex {
             memory_usage_bytes: vector_memory
                 + connection_memory
                 + (nodes.len() * std::mem::size_of::<HnswNode>()),
-            num_layers: self.inner.hot.max_layer.load(Ordering::SeqCst) as usize + 1,
+            num_layers: usize::try_from(self.inner.hot.max_layer.load(Ordering::SeqCst))
+                .unwrap_or(usize::MAX)
+                .saturating_add(1),
             deleted_ratio: self.inner.deleted_ratio(),
             rebuild_count: self.inner.rebuild_count(),
         })
@@ -724,7 +726,7 @@ impl Index<ExternalId, [f32]> for HnswIndex {
             let mmap_guard = self.inner.cold.mmap_index.read();
             let mmap_node_count = mmap_guard
                 .as_ref()
-                .map(|m| m.header().node_count() as usize)
+                .and_then(|m| usize::try_from(m.header().node_count()).ok())
                 .unwrap_or(0);
             let total = mmap_node_count + nodes.len();
             for i in 0..total {
@@ -740,7 +742,8 @@ impl Index<ExternalId, [f32]> for HnswIndex {
             return Ok(Vec::new());
         }
 
-        let max_layer = self.inner.hot.max_layer.load(Ordering::SeqCst) as usize;
+        let max_layer =
+            usize::try_from(self.inner.hot.max_layer.load(Ordering::SeqCst)).unwrap_or(usize::MAX);
 
         for layer in (1..=max_layer).rev() {
             let best = self
@@ -769,7 +772,7 @@ impl Index<ExternalId, [f32]> for HnswIndex {
         let mmap_guard = self.inner.cold.mmap_index.read();
         let mmap_node_count = mmap_guard
             .as_ref()
-            .map(|m| m.header().node_count() as usize)
+            .and_then(|m| usize::try_from(m.header().node_count()).ok())
             .unwrap_or(0);
 
         let ctx = SearchContext {
@@ -805,7 +808,6 @@ impl Index<ExternalId, [f32]> for HnswIndex {
                 DistanceMetric::Cosine => 1.0 - final_dist,
                 DistanceMetric::Euclidean => 1.0 / (1.0 + final_dist),
                 DistanceMetric::DotProduct => -final_dist,
-                _ => 1.0 / (1.0 + final_dist),
             };
 
             results.push(ScoredPoint {
@@ -831,7 +833,8 @@ impl Maintain for HnswIndex {
     type Stats = HnswCompactStats;
 
     fn compact(&mut self) -> ContractResult<Self::Stats> {
-        let deleted_before = self.inner.hot.deleted_count.load(Ordering::SeqCst) as usize;
+        let deleted_before = usize::try_from(self.inner.hot.deleted_count.load(Ordering::SeqCst))
+            .unwrap_or(usize::MAX);
         self.inner
             .rebuild_sync()
             .map_err(|_| ContractError::StateConflict("HNSW compact / rebuild failed"))?;

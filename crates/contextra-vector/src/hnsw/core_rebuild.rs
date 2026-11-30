@@ -80,9 +80,10 @@ impl HnswIndexCore {
     /// Ports (`Rng` aus `contextra-ports`) bezogen werden. Diese Methode bezieht den
     /// Pseudozufallswert direkt ueber `self.cold.rng.read()`.
     pub(super) fn random_layer(&self) -> usize {
-        let r = self.cold.rng.next_f64() as f32;
-        let r_clamped = r.max(f32::EPSILON);
-        let layer = (-(r_clamped.ln()) as f64 * self.hot.ml) as usize;
+        let r = self.cold.rng.next_f64();
+        let r_clamped = r.max(f64::from(f32::EPSILON));
+        let layer_f64 = (-r_clamped.ln() * self.hot.ml).max(0.0);
+        let layer = crate::casting::f64_to_usize(layer_f64).unwrap_or(32);
         layer.min(32)
     }
 
@@ -256,20 +257,37 @@ impl HnswIndexCore {
                 return if mmap.header().is_quantized() {
                     Ok(VectorData::U8(bytes.to_vec()))
                 } else {
-                    let mut v = vec![0.0f32; self.cold.config.dimension];
-                    for i in 0..self.cold.config.dimension {
-                        v[i] = f32::from_le_bytes(bytes[i * 4..(i + 1) * 4].try_into().map_err(
-                            |_| VectorError::Index("Corrupt f32 in mmap vector".into()),
-                        )?);
+                    let expected_bytes = self
+                        .cold
+                        .config
+                        .dimension
+                        .checked_mul(4)
+                        .ok_or_else(|| VectorError::Index("Dimension overflow".into()))?;
+                    let slice = bytes
+                        .get(..expected_bytes)
+                        .ok_or_else(|| VectorError::Index("Corrupt f32 in mmap vector".into()))?;
+                    let mut v = Vec::with_capacity(self.cold.config.dimension);
+                    for chunk in slice.chunks_exact(4) {
+                        let arr: [u8; 4] = chunk
+                            .try_into()
+                            .map_err(|_| VectorError::Index("Corrupt f32 in mmap vector".into()))?;
+                        v.push(f32::from_le_bytes(arr));
                     }
                     Ok(VectorData::F32(v))
                 };
             }
-            return Ok(ctx.nodes[idx - ctx.mmap_node_count].vector.clone());
+            let local_idx = idx
+                .checked_sub(ctx.mmap_node_count)
+                .ok_or_else(|| VectorError::Index("Invalid mmap node offset".into()))?;
+            return ctx
+                .nodes
+                .get(local_idx)
+                .map(|n| n.vector.clone())
+                .ok_or_else(|| VectorError::Index("Invalid node index in batch".into()));
         }
 
-        if idx < ctx.nodes.len() {
-            return Ok(ctx.nodes[idx].vector.clone());
+        if let Some(node) = ctx.nodes.get(idx) {
+            return Ok(node.vector.clone());
         }
 
         Err(VectorError::Index(format!(
@@ -317,7 +335,10 @@ impl HnswIndexCore {
             return Ok(Vec::new());
         }
         if candidates.len() <= m {
-            return Ok(candidates.iter().map(|c| c.index as u32).collect());
+            return candidates
+                .iter()
+                .map(|c| crate::casting::to_u32(c.index))
+                .collect();
         }
 
         let distances: Vec<f32> = candidates.iter().map(|c| c.distance).collect();
@@ -386,10 +407,16 @@ impl HnswIndexCore {
                     fallback.push(cand);
                 }
             }
-            return Ok(fallback.iter().map(|c| c.index as u32).collect());
+            return fallback
+                .iter()
+                .map(|c| crate::casting::to_u32(c.index))
+                .collect();
         }
 
-        Ok(result.iter().map(|c| c.index as u32).collect())
+        result
+            .iter()
+            .map(|c| crate::casting::to_u32(c.index))
+            .collect()
     }
 
     pub(super) fn do_delete(&self, id: DocId) -> Result<()> {
@@ -406,7 +433,7 @@ impl HnswIndexCore {
                 let mmap_guard = self.cold.mmap_index.read();
                 let mmap_node_count = mmap_guard
                     .as_ref()
-                    .map(|m| m.header().node_count() as usize)
+                    .and_then(|m| usize::try_from(m.header().node_count()).ok())
                     .unwrap_or(0);
                 let deleted = self.cold.deleted_nodes.read();
 
@@ -462,10 +489,13 @@ impl HnswIndexCore {
                                     .map(|r| r.max_layer as usize)
                                     .unwrap_or(0)
                             } else {
-                                nodes[new_idx - mmap_node_count].max_layer
+                                nodes
+                                    .get(new_idx - mmap_node_count)
+                                    .map(|n| n.max_layer)
+                                    .unwrap_or(0)
                             }
                         } else {
-                            nodes[new_idx].max_layer
+                            nodes.get(new_idx).map(|n| n.max_layer).unwrap_or(0)
                         };
                         self.hot
                             .max_layer
@@ -535,11 +565,12 @@ impl HnswIndexCore {
                 } else {
                     let shift = consecutive.saturating_sub(1).min(30);
                     let multiplier = 1u64.checked_shl(shift).unwrap_or(u64::MAX);
+                    let multiplier_u32 = u32::try_from(multiplier).unwrap_or(u32::MAX);
                     let calc = self
                         .cold
                         .config
                         .backoff_base_delay
-                        .saturating_mul(multiplier as u32);
+                        .saturating_mul(multiplier_u32);
                     calc.min(self.cold.config.backoff_max_delay)
                 };
 
@@ -648,7 +679,8 @@ impl HnswIndexCore {
             .mmap_index
             .read()
             .as_ref()
-            .map(|m| m.header().node_count() as usize)
+            .map(|m| crate::casting::u64_to_usize(m.header().node_count()))
+            .transpose()?
             .unwrap_or(0);
 
         let nodes = self.hot.nodes.read();
@@ -665,8 +697,10 @@ impl HnswIndexCore {
             return Ok(());
         }
 
-        let tombstoned_set: BTreeSet<u32> =
-            tombstoned_in_region.iter().map(|&id| id as u32).collect();
+        let tombstoned_set: BTreeSet<u32> = tombstoned_in_region
+            .iter()
+            .filter_map(|&id| u32::try_from(id).ok())
+            .collect();
 
         let m = self.cold.config.m;
         let offsets = self.hot.arena.offsets.read();
@@ -680,28 +714,31 @@ impl HnswIndexCore {
                 continue;
             }
 
-            if i < offsets.len() && i < count_offsets.len() {
-                let node_offset = offsets[i];
-                let count_start = count_offsets[i];
-                let count_end = if i + 1 < count_offsets.len() {
-                    count_offsets[i + 1]
-                } else {
-                    counts.len()
-                };
-                for layer in 0..node.max_layer + 1 {
+            if let (Some(&node_offset), Some(&count_start)) = (offsets.get(i), count_offsets.get(i))
+            {
+                let count_end = count_offsets.get(i + 1).copied().unwrap_or(counts.len());
+                for layer in 0..=node.max_layer {
                     if count_start + layer < count_end {
                         let l_offset = HnswArena::layer_offset(node_offset, layer, m);
-                        let old_len = counts[count_start + layer] as usize;
-                        if l_offset + old_len <= arena.len() {
-                            let layer_slice = &arena[l_offset..l_offset + old_len];
+                        let Some(&old_len_u8) = counts.get(count_start + layer) else {
+                            continue;
+                        };
+                        let old_len = old_len_u8 as usize;
+                        if let Some(layer_slice) = arena.get(l_offset..l_offset + old_len) {
                             let mut kept = Vec::with_capacity(old_len);
                             for &neighbor_u32 in layer_slice {
                                 if !tombstoned_set.contains(&neighbor_u32) {
                                     kept.push(neighbor_u32);
                                 }
                             }
-                            counts[count_start + layer] = kept.len() as u8;
-                            arena[l_offset..l_offset + kept.len()].copy_from_slice(&kept);
+                            let kept_len_u8 = crate::casting::to_u8(kept.len())?;
+                            if let (Some(slot), Some(dst)) = (
+                                counts.get_mut(count_start + layer),
+                                arena.get_mut(l_offset..l_offset + kept.len()),
+                            ) {
+                                *slot = kept_len_u8;
+                                dst.copy_from_slice(&kept);
+                            }
                         }
                     }
                 }
@@ -710,8 +747,9 @@ impl HnswIndexCore {
 
         let mut doc_map = self.hot.doc_to_node.write();
         for &ts_id in &tombstoned_in_region {
-            if ts_id >= mmap_count as u64 {
-                let ram_idx = (ts_id as usize) - mmap_count;
+            let ts_usize = crate::casting::u64_to_usize(ts_id)?;
+            if ts_usize >= mmap_count {
+                let ram_idx = ts_usize - mmap_count;
                 if let Some(node) = nodes.get(ram_idx) {
                     doc_map.remove(&node.doc_id.inner());
                 }
@@ -740,7 +778,8 @@ impl HnswIndexCore {
                 .mmap_index
                 .read()
                 .as_ref()
-                .map(|m| m.header().node_count() as usize)
+                .map(|m| crate::casting::u64_to_usize(m.header().node_count()))
+                .transpose()?
                 .unwrap_or(0);
             let deleted_nodes = self.cold.deleted_nodes.read();
             let seq_log = self.cold.seq_log.read();
@@ -872,7 +911,7 @@ impl HnswIndexCore {
                             .mmap_index
                             .read()
                             .as_ref()
-                            .map(|m| m.header().node_count() as usize)
+                            .and_then(|m| usize::try_from(m.header().node_count()).ok())
                             .unwrap_or(0);
                         if let Some(&global_idx) = doc_map.get(&doc_id.inner()) {
                             if global_idx >= mmap_count {
@@ -958,11 +997,12 @@ impl HnswIndexCore {
                 .mmap_index
                 .read()
                 .as_ref()
-                .map(|m| m.header().node_count() as usize)
+                .map(|m| crate::casting::u64_to_usize(m.header().node_count()))
+                .transpose()?
                 .unwrap_or(0);
             let mut new_deleted = RoaringTreemap::new();
             for del_idx in deleted_nodes.iter() {
-                if (del_idx as usize) < mmap_count {
+                if usize::try_from(del_idx).is_ok_and(|d| d < mmap_count) {
                     new_deleted.insert(del_idx);
                 }
             }
@@ -989,7 +1029,7 @@ impl HnswIndex {
         let mmap_guard = self.inner.cold.mmap_index.read();
         let mmap_node_count = mmap_guard
             .as_ref()
-            .map(|m| m.header().node_count() as usize)
+            .and_then(|m| usize::try_from(m.header().node_count()).ok())
             .unwrap_or(0);
         let nodes = self.inner.hot.nodes.read();
         let deleted = self.inner.cold.deleted_nodes.read();
@@ -998,7 +1038,9 @@ impl HnswIndex {
         let mut alive_nodes = ahash::AHashSet::new();
         for i in 0..total {
             if !deleted.contains(i as u64) {
-                alive_nodes.insert(i as u32);
+                if let Ok(idx_u32) = u32::try_from(i) {
+                    alive_nodes.insert(idx_u32);
+                }
             }
         }
 
@@ -1006,8 +1048,13 @@ impl HnswIndex {
             return true;
         }
 
-        let ep = match self.inner.hot.get_entry_point() {
-            Some(e) => e as u32,
+        let ep = match self
+            .inner
+            .hot
+            .get_entry_point()
+            .and_then(|e| u32::try_from(e).ok())
+        {
+            Some(e) => e,
             None => return false,
         };
 
@@ -1126,10 +1173,12 @@ mod tests {
         let clock = TestClock::new(1_000_000_000);
 
         let build_and_rebuild_index = |seed: u64| -> Result<(f32, Vec<u32>, usize)> {
-            let mut config = HnswConfig::default();
-            config.dimension = 4;
-            config.m = 8;
-            config.ef_construction = 16;
+            let config = HnswConfig {
+                dimension: 4,
+                m: 8,
+                ef_construction: 16,
+                ..Default::default()
+            };
             let rng: Arc<dyn crate::types::Rng> = Arc::new(SeededRng::new(seed));
             let index = HnswIndex::try_new_with_rng(config, rng)?;
 
@@ -1177,9 +1226,11 @@ mod tests {
     #[test]
     fn test_core_rebuild_last_rebuild_nanos_field_backoff() {
         let clock = Arc::new(TestClock::new(10_000_000_000));
-        let mut config = HnswConfig::default();
-        config.dimension = 4;
-        config.backoff_base_delay = std::time::Duration::from_millis(500);
+        let config = HnswConfig {
+            dimension: 4,
+            backoff_base_delay: std::time::Duration::from_millis(500),
+            ..Default::default()
+        };
         let rng: Arc<dyn crate::types::Rng> = Arc::new(SeededRng::new(42));
         let index = HnswIndex::try_new_with_rng_and_clock(config, rng, clock.clone())
             .expect("index creation succeeds");

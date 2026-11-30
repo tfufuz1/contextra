@@ -19,6 +19,16 @@
 // Gemäß der Spike-vor-Neubau-Regel ist die Implementierung von Teil B (ACORN-Stil Graph-Augmentierung)
 // damit VOLLSTÄNDIG GERECHTFERTIGT und ERFORDERLICH.
 
+// Benchmark: expect/indexing/hashset/timing permitted
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    clippy::cast_sign_loss,
+    clippy::type_complexity
+)]
+
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, ScoredDocument};
 use contextra_vector::diskann::{DiskAnnConfig, DiskAnnIndex};

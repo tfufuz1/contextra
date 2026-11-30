@@ -49,7 +49,8 @@ impl GhostFreeVectorIndex for HnswIndex {
             .mmap_index
             .read()
             .as_ref()
-            .map(|m| m.header().node_count() as usize)
+            .map(|m| crate::casting::u64_to_usize(m.header().node_count()))
+            .transpose()?
             .unwrap_or(0);
 
         // Find target node index from doc_to_node
@@ -88,11 +89,7 @@ impl GhostFreeVectorIndex for HnswIndex {
                 }
             } else {
                 let ram_idx = target_idx - mmap_node_count;
-                if ram_idx < nodes_read.len() {
-                    nodes_read[ram_idx].max_layer
-                } else {
-                    0
-                }
+                nodes_read.get(ram_idx).map(|n| n.max_layer).unwrap_or(0)
             }
         };
 
@@ -143,19 +140,20 @@ impl GhostFreeVectorIndex for HnswIndex {
                     };
 
                     // Remove backlink to target_idx
-                    if existing_conns.contains(&(target_idx as u32)) {
+                    let target_u32 = crate::casting::to_u32(target_idx)?;
+                    if existing_conns.contains(&target_u32) {
                         repaired_edges += 1;
-                        let neighbor_u32 = neighbor_idx as u32;
+                        let neighbor_u32 = crate::casting::to_u32(neighbor_idx)?;
 
                         let remaining: Vec<u32> = existing_conns
                             .into_iter()
-                            .filter(|&c| c != target_idx as u32)
+                            .filter(|&c| c != target_u32)
                             .collect();
 
                         // Collect 2nd-order candidates from remaining neighbors' connections
                         let mut candidate_set: BTreeSet<u32> = BTreeSet::new();
                         for &rem in &remaining {
-                            if rem != target_idx as u32 && rem != neighbor_u32 {
+                            if rem != target_u32 && rem != neighbor_u32 {
                                 candidate_set.insert(rem);
                             }
                             let rem_conns = if (rem as usize) < mmap_node_count {
@@ -177,7 +175,7 @@ impl GhostFreeVectorIndex for HnswIndex {
                             };
 
                             for &c_u32 in &rem_conns {
-                                if c_u32 != target_idx as u32
+                                if c_u32 != target_u32
                                     && c_u32 != neighbor_u32
                                     && !self.inner.cold.deleted_nodes.read().contains(c_u32 as u64)
                                 {
@@ -249,7 +247,8 @@ impl GhostFreeVectorIndex for HnswIndex {
         // Fixed budget = (degree of deleted node) * (M) * 4
         let total_degree = target_max_layer * m;
         let budget = (total_degree.max(1)) * m * 4;
-        let remaining_ghost_pointers = self.verify_no_ghost_pointers(target_idx as u32, budget);
+        let remaining_ghost_pointers =
+            self.verify_no_ghost_pointers(crate::casting::to_u32(target_idx)?, budget);
 
         if remaining_ghost_pointers > 0 {
             return Err(VectorError::Conflict(
@@ -261,8 +260,8 @@ impl GhostFreeVectorIndex for HnswIndex {
         if target_idx >= mmap_node_count {
             let ram_idx = target_idx - mmap_node_count;
             let mut nodes_write = self.inner.hot.nodes.write();
-            if ram_idx < nodes_write.len() {
-                match &mut nodes_write[ram_idx].vector {
+            if let Some(node) = nodes_write.get_mut(ram_idx) {
+                match &mut node.vector {
                     VectorData::F32(ref mut v) => {
                         v.fill(0.0f32);
                         v.as_mut_slice().zeroize();
@@ -272,7 +271,7 @@ impl GhostFreeVectorIndex for HnswIndex {
                         v.as_mut_slice().zeroize();
                     }
                 }
-                nodes_write[ram_idx].doc_id = DocId::MIN;
+                node.doc_id = DocId::MIN;
             }
             drop(nodes_write);
 
@@ -305,7 +304,7 @@ impl HnswIndex {
     /// it was not found or already deleted.
     #[allow(deprecated)]
     pub fn remove_with_repair(&mut self, id: &u64) -> Result<bool> {
-        let doc_id = DocId::new((*id).into());
+        let doc_id = DocId::new(*id);
         match self.remove_with_graph_repair(doc_id) {
             Ok(_) => Ok(true),
             Err(VectorError::NodeNotFound(_)) => Ok(false),
@@ -322,7 +321,7 @@ impl HnswIndex {
             .mmap_index
             .read()
             .as_ref()
-            .map(|m| m.header().node_count() as usize)
+            .and_then(|m| usize::try_from(m.header().node_count()).ok())
             .unwrap_or(0);
 
         let nodes_read = self.inner.hot.nodes.read();
@@ -412,7 +411,8 @@ impl HnswIndex {
         let mmap_guard = self.inner.cold.mmap_index.read();
         let mmap_count = mmap_guard
             .as_ref()
-            .map(|m| m.header().node_count() as usize)
+            .map(|m| crate::casting::u64_to_usize(m.header().node_count()))
+            .transpose()?
             .unwrap_or(0);
         drop(mmap_guard);
 

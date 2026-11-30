@@ -185,11 +185,7 @@ impl AdaptiveEfStateMachine {
         self.round_count += 1;
 
         let eval_len = self.k.min(current_top_k.len());
-        let current_slice = if current_top_k.len() > eval_len {
-            &current_top_k[..eval_len]
-        } else {
-            current_top_k
-        };
+        let current_slice = current_top_k.get(..eval_len).unwrap_or(current_top_k);
 
         if self.round_count > 1 && eval_len > 0 {
             let prev_slice = &self.previous_top_k;
@@ -223,7 +219,8 @@ impl AdaptiveEfStateMachine {
             return true;
         }
 
-        let next_raw = (self.current_ef as f32 * self.policy.growth_factor).ceil() as usize;
+        let next_raw_f32 = (self.current_ef as f32 * self.policy.growth_factor).ceil();
+        let next_raw = crate::casting::f32_to_usize(next_raw_f32).unwrap_or(self.policy.max_ef);
         self.current_ef = next_raw.clamp(self.current_ef + 1, self.policy.max_ef);
 
         false

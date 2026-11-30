@@ -1,4 +1,6 @@
 #![cfg(feature = "ports-compat")]
+// Integration test: indexing/useless_conversion permitted
+#![allow(clippy::indexing_slicing, clippy::useless_conversion)]
 use contextra_ports::VectorIndex;
 use contextra_types::{ContextraError, DocId, TxId};
 use contextra_vector::hnsw::{HnswConfig, HnswIndex};

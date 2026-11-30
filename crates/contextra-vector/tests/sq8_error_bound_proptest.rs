@@ -1,6 +1,8 @@
 #![cfg(feature = "ports-compat")]
 // FILE-CONTEXT
 // ZWECK: Proptest für die mathematische Fehlergrenze von SQ8 (INV-SQ8-ERROR-BOUND-1).
+// Integration test: unwrap/indexing permitted
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use contextra_vector::quantize::{ScalarQuantizer, SQ8_MAX_ERROR_FACTOR_PER_DIM};
 use proptest::prelude::*;

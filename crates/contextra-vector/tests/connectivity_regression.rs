@@ -106,7 +106,7 @@ async fn test_bfs_layer0_reachability_property() {
 
     // Folge von Inserts
     for i in 1..=40u64 {
-        let doc_id = DocId::new(i.into());
+        let doc_id = DocId::new(i);
         let vec = rng.next_unit_vector(dim);
         let tx = TxId::new(i);
         index.insert(tx, doc_id, &vec).await.expect("insert");
@@ -195,7 +195,7 @@ async fn test_edge_cases_entry_point_and_hub_deletion() {
     let tx4 = TxId::new(4);
     for i in 10..=40u64 {
         index
-            .insert(tx4, DocId::new(i.into()), &rng.next_unit_vector(dim))
+            .insert(tx4, DocId::new(i), &rng.next_unit_vector(dim))
             .await
             .expect("insert");
     }
@@ -252,7 +252,7 @@ async fn test_50_percent_deletion_recall_regression() {
     let mut dataset = Vec::with_capacity(num_vectors);
     let tx = TxId::new(1);
     for i in 1..=num_vectors {
-        let doc_id = DocId::new((i as u64).into());
+        let doc_id = DocId::new(i as u64);
         let vec = rng.next_unit_vector(dim);
         dataset.push((doc_id, vec.clone()));
         index.insert(tx, doc_id, &vec).await.expect("insert");
@@ -306,7 +306,7 @@ async fn test_50_percent_deletion_recall_regression() {
         let start = batch as usize * 20 + 1;
         let end = start + 20;
         for id in start..end {
-            let doc_id = DocId::new((id as u64).into());
+            let doc_id = DocId::new(id as u64);
             index.delete(tx_del, doc_id).await.expect("delete");
             active_docs.remove(&doc_id);
         }
@@ -348,7 +348,7 @@ async fn test_inv_hnsw_slot_1_no_slot_reuse_before_rebuild() {
     let tx1 = TxId::new(1);
     for i in 1..=10u64 {
         index
-            .insert(tx1, DocId::new(i.into()), &rng.next_unit_vector(dim))
+            .insert(tx1, DocId::new(i), &rng.next_unit_vector(dim))
             .await
             .expect("insert");
     }

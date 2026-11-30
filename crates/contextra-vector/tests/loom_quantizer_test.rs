@@ -1,4 +1,6 @@
 #![cfg(feature = "ports-compat")]
+// Integration test: unwrap permitted
+#![allow(clippy::unwrap_used)]
 // FILE-CONTEXT
 // ZWECK: Concurrency & Unveränderlichkeitstest für Quantisierer unter parallelem Zugriff.
 

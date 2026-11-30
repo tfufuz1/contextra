@@ -1,6 +1,14 @@
 #![cfg(feature = "ports-compat")]
+// Integration test: expect/indexing permitted
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::useless_conversion,
+    clippy::cast_possible_truncation
+)]
+
 use contextra_ports::VectorIndex;
-use contextra_types::{DocId, TxId};
+use contextra_types::TxId;
 use contextra_vector::acorn::{compute_gamma_edge_budget, FilteredIndex, NaiveReferenceIndex};
 use contextra_vector::hnsw::{HnswConfig, HnswIndex};
 use contextra_vector::DistanceMetric;

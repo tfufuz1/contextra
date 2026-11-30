@@ -1,5 +1,7 @@
 //! Campaign J-41 hypothesis test suite for contextra-vector.
 //! Tests static scan findings: neighbor count u8 truncation, distance score casting, index bounds.
+// Integration test: intentional truncation oracle
+#![allow(clippy::cast_possible_truncation)]
 
 #[test]
 fn test_j41_neighbor_count_u8_truncation_oracle() {

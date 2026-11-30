@@ -1,5 +1,10 @@
 #![cfg(feature = "ports-compat")]
-#![allow(deprecated)]
+#![allow(
+    deprecated,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing
+)]
 // FILE-CONTEXT
 // ZWECK: Tests für fail-closed HNSW Hard-Purge und LayerScanner (Welle 2/3).
 // INVARIANTEN: Tombstone-only meldet residual > 0; nach Hard-Purge residual == 0; Byte-Needle Test.

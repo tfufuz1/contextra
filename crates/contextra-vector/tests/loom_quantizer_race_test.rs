@@ -1,5 +1,10 @@
 #![cfg(feature = "ports-compat")]
-#![allow(unexpected_cfgs)]
+#![allow(
+    unexpected_cfgs,
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::useless_conversion
+)]
 
 //! Loom-basierter Nebenläufigkeitsbeweis für AGT-INDEX-b2c3d4e5.
 //! Ausführung: RUSTFLAGS="--cfg loom" cargo test -p contextra-index -- loom

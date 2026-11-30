@@ -74,7 +74,7 @@ impl FilteredIndex for HnswIndex {
         let mmap_guard = self.inner.cold.mmap_index.read();
         let mmap_node_count = mmap_guard
             .as_ref()
-            .map(|m| m.header().node_count() as usize)
+            .and_then(|m| usize::try_from(m.header().node_count()).ok())
             .unwrap_or(0);
 
         let q_guard = if self.inner.cold.config.quantize {
@@ -125,7 +125,8 @@ impl FilteredIndex for HnswIndex {
             return Ok(Vec::new());
         }
 
-        let max_layer = self.inner.hot.max_layer.load(Ordering::SeqCst) as usize;
+        let max_layer =
+            usize::try_from(self.inner.hot.max_layer.load(Ordering::SeqCst)).unwrap_or(usize::MAX);
 
         for layer in (1..=max_layer).rev() {
             let best = self
