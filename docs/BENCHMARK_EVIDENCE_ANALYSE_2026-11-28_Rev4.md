@@ -1,6 +1,6 @@
 # Contextra — Analyse der Benchmark- und Belastungstest-Evidenz
 
-> **Entscheidungsregister (Rev. 3).** Offene Fachfragen dieses Dokuments sind in [`ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) entschieden (Verweise `D-xx`). Wo dieses Dokument noch „offen“ sagt, ist nur die *Ausführung* gemeint.
+> **Entscheidungsregister (Rev. 3).** Offene Fachfragen dieses Dokuments sind in [`ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) entschieden (Verweise `D-xx`). Wo dieses Dokument noch „offen“ sagt, ist nur die *Ausführung* gemeint. Rev. 4: Die Datei existiert im Repository weder am Benchmark-Commit noch auf HEAD (K12).
 
 | | |
 |---|---|
@@ -9,21 +9,46 @@
 | **Messhost** | AMD Ryzen 5 3500U (4C/8T, Zen+, Mobil), 9,65 GiB RAM, Linux 7.3.3 (Liquorix), rustc 1.89.0 |
 | **Profil** | `standard` (Criterion: 1 s Warm-up, 3 s Messzeit, 50 Samples, 3 Wiederholungen) |
 | **Autor der Analyse** | Principal-Rust-Engineering-Review (Systemprogrammierung, Durability, Concurrency, RAG-Speicherkern) |
-| **Methode** | Statische Auswertung der abgelegten Evidenz plus Lesen der betroffenen Quelltexte. **Es wurde nichts neu ausgeführt.** |
+| **Methode** | Statische Auswertung der abgelegten Evidenz plus Lesen der betroffenen Quelltexte. **Es wurde nichts neu ausgeführt.** Rev. 4: nachträglich gegen die Logs (`logs/`, 79 Dateien) und den Quelltext am Benchmark-Commit `ff2c2a41c` geprüft, siehe Abschnitt 0a. |
 
 Kennzeichnung der Aussagen: **[B]** = Befund, direkt aus Evidenz oder Quelltext belegt. **[H]** = Hypothese, plausibel, aber noch nicht bewiesen; jeweils mit Prüfschritt.
 
 ---
 
+## 0a. Korrekturen Rev. 4 (nach Auswertung der Logs)
+
+Die Erstfassung entstand ohne Logs. Die Prüfung der Logs und des Quelltexts am Benchmark-Commit `ff2c2a41c` führt zu folgenden Korrekturen. Alle übrigen Aussagen der Erstfassung wurden gegengeprüft und bestätigt, soweit nicht anders vermerkt.
+
+| # | Erstfassung | Korrektur | Beleg |
+|---|---|---|---|
+| K1 | Laufdauer 639 min | **792 min** (791,9). Der Anteil der drei größten Schritte beträgt damit ca. 50 %, nicht 63 %. | `summary.md`, `results.json` `duration_min` |
+| K2 | `sys_bench` bricht an `mlock`/`FailClosed` ab (Hypothese) | Abbruch durch **`StorageFull` (`No space left on device`)** bei `sys_bench.rs:67`. Die `mlock`-Hypothese ist widerlegt: kein Log enthält `mlock` oder `MEMLOCK`. | `logs/038_bench__sys__sys_bench.log` |
+| K3 | `open_compliance_profile_succeeds_without_license`: Ursache nicht ableitbar, Kandidat `mlock` | Ursache ist belegt: `Internal("no valid activation found for feature ring Sovereign")`. Der Test scheitert an einer fehlenden Lizenzaktivierung, nicht an `mlock`. | `logs/071_stress__contextra.log` |
+| K4 | Engine-Test: Fehler bedeutet veraltetes Handle oder überlebende Daten | Der Test bricht mit `Error: Erased` über ein `?` ab, bevor die Assertions laufen. Die Assertions sind damit für diesen Lauf nicht ausgewertet. | `logs/077_stress__engine.log`, `tenant_index_persistence_reload.rs` |
+| K5 | Lock-Hash im Lauf leer, `env.txt` mit leerem Hash | Lock-Hash `0eb11eb71a9bfe84…` steht in `results.json` und stimmt mit `Cargo.lock` am Benchmark-Commit überein. Die Bench-Evidenz hat keine `env.txt`; nur die Audit-Evidenz hat eine. | `results.json`, `git show ff2c2a41c:Cargo.lock` |
+| K6 | „Nur ein weiterer Commit“ bis HEAD | Bis `c93788a02` drei Commits, bis zum Prüfstand `c7189b8d7` insgesamt 49. | `git rev-list --count` |
+| K7 | Logs fehlen | Logs liegen vor: 79 Dateien Bench, 2 Dateien Audit. Die Befunde zu sys_bench, Compliance-Test und Engine-Test stützen sich jetzt darauf. | `evidence/…/logs/` |
+| K8 | Rauschstatistik (3.2): CV > 30 % = 90, CV < 10 % = 52 | Neu gezählt über 202 IDs (200 mit gültigem CV): **CV > 10 % = 92 (46,0 %), CV > 30 % = 68 (34,0 %), CV > 50 % = 64 (32,0 %), CV < 10 % = 108 (54,0 %)**. M/Md > 1,3: 82 (40,6 %), M/Md > 1,5: 53 (26,2 %). Median des Quotienten: 1,17 (bestätigt). | `bench_results.csv`, `bench_runs.csv` |
+| K9 | Aggregation nicht spezifiziert | Zwei gültige Aggregationen liegen vor. `bench_results.csv` und `summary.md` nutzen den **Median der drei Lauf-Mediane** und den CV dieser Werte. Die Analyse nutzt den **Mittelwert der Lauf-Mittelwerte** (Anhang A). Die Werte weichen ab, z. B. `sstable_scan/sequential_scan/5000`: 347 µs bzw. CV 15,6 % (Median-Aggregation) gegenüber 360 µs bzw. CV 57 % (Mittel-Aggregation). Die Analyse bleibt bei ihrer Definition, muss aber sie und die Zahlen des Summaries nennen. | `bench_runs.csv` |
+| K10 | Graph-Klon im Drop als Ursache (5.3) | Am Benchmark-Commit korrekt belegt. Auf HEAD ist der Drop geändert (Klon nur bei gesetztem `changed`-Flag). Die Kosten pro Kantenmutation sind dort nicht nachgemessen. | `git show ff2c2a41c:…/csr/inner/mod.rs` Zeile 170 bis 172; `git diff ff2c2a41c HEAD` |
+| K11 | Journal-Sync: Software-Defekt unwahrscheinlich | Bestätigt: `journal.rs:165-172` ruft bei `Always` `flush()` auf, `platform.rs:26` `sync_all()`. Der Rust-seitige Fsync-Gate (`bench_support.rs`) existierte am Benchmark-Commit noch nicht. | `git show ff2c2a41c:…` |
+| K12 | `ENTSCHEIDUNGEN.md` als Entscheidungsregister | Datei existiert weder am Benchmark-Commit noch auf HEAD. Die Entscheidung D-01 ist damit im Repository nicht nachweisbar. | `git cat-file -e` |
+| K13 | `harness_scale__100000`: OOM-Kill | Nicht belegt. Log 070 enthält nur den Befehlskopf. Speicherplatzmangel (K2) ist als gleichzeitiger Kandidat zu prüfen. | `logs/070_harness_scale__100000.log` |
+| K14 | `stress__bench` flaky wegen Kapazität/Zeit | Nicht belegt. Die Flake-Aufzeichnung zeigt beide Modi als `ok`, der Fehlerfall fehlt. Log 072 enthält kein `FAILED`. | `flake_report.csv`, `logs/072_stress__bench.log` |
+
+Bestätigt ohne Korrektur: T-DEL-1 schlägt in allen vier Modi fehl (`flake_report.csv`, `logs/071`), Kommentar „schlägt auf aktuellem Stand fehl“ (`deletion_e2e.rs:78`), `consolidation_enabled: false` (Zeile 48), `test_tdel_3` ruft keine Proof-Verifikation auf, Harness-Zeitstempel `2026-09-03`, `total_queries: 5`, Szenario B mit 0 Abfragen, Audit mit 1 PASS und 149 PENDING, alle Quotienten der Store-Gegenüberstellung mit `redb` (19,6×, 29,7×, 6,4×, 1,0×), Memtable-Faktor, Wilson-Intervall 38 bis 96 %.
+
+---
+
 ## 1. Management-Zusammenfassung
 
-Der Lauf (639 min) liefert belastbare Aussagen zu einzelnen Komponenten, aber **kein Gesamturteil über Durability und Concurrency**. Drei Gründe: Die Messumgebung war verrauscht, der Lauf ist unvollständig (12 Stress-Crates, alle Tiefenprüfungen und der gesamte Audit fehlen), und mehrere Benchmarks messen nicht, was ihr Name verspricht.
+Der Lauf (792 min) liefert belastbare Aussagen zu einzelnen Komponenten, aber **kein Gesamturteil über Durability und Concurrency**. Drei Gründe: Die Messumgebung war verrauscht, der Lauf ist unvollständig (12 Stress-Crates, alle Tiefenprüfungen und der gesamte Audit fehlen), und mehrere Benchmarks messen nicht, was ihr Name verspricht.
 
 **Die fünf wichtigsten Aussagen**
 
 1. **Physische Löschung ist nicht nachgewiesen (P0).** `test_tdel_1_canary_bytes_erased_after_compaction` schlägt in allen vier Ausführungsmodi fehl. Der Test kommentiert selbst, dass er auf dem aktuellen Stand fehlschlägt. Nach Schreiben, Löschen, Flush und Close liegen die Canary-Bytes noch im Datenverzeichnis. Die schnellen Deletion-Proof-Benchmarks (Verifikation ≈ 0,5 µs) belegen die Proof-Mathematik, nicht die tatsächliche Datenvernichtung.
 2. **Die Sync-Messwerte sind nicht als Durability-Kosten verwendbar (P1).** `journal_append/append_always_sync` benötigt 2,6 µs pro Append, obwohl der Code `File::sync_all()` aufruft. Das ist auf keinem Blockgerät mit wirksamem Flush möglich. Das Messverzeichnis hat vermutlich ein wirkungsloses `fsync`. Alle Durability-Zahlen (Journal, WAL, LSM, `redb`-Vergleich) sind damit Obergrenzen. Fehlt der Syscall im `strace`, wäre es ein echter Defekt (dann P0).
-3. **Der Graph-Schreibpfad ist quadratisch (P0).** `InnerWriteGuard::drop` klont bei **jedem** Schreibzugriff das komplette `GraphInner` und publiziert es per `ArcSwap`. 15 000 Kanten kosten 17,8 s, pro Kante 1,19 ms statt 0,12 ms bei 3 000 Kanten. Das erklärt 126 min Laufzeit dieses einen Bench-Targets und kann mit den 100k-Scale-Problemen zusammenhängen (Hypothese, Logs fehlen).
+3. **Der Graph-Schreibpfad ist quadratisch (P0).** `InnerWriteGuard::drop` klont bei **jedem** Schreibzugriff das komplette `GraphInner` und publiziert es per `ArcSwap`. 15 000 Kanten kosten 17,8 s, pro Kante 1,19 ms statt 0,12 ms bei 3 000 Kanten. Das erklärt 126 min Laufzeit dieses einen Bench-Targets und kann mit den 100k-Scale-Problemen zusammenhängen (Hypothese; am Benchmark-Commit im Quelltext belegt, auf HEAD teilweise geändert, siehe 5.3).
 4. **Schreiblatenz des Stores liegt 20–30× hinter `redb` (P1).** Sequentielles Schreiben 1,09 s gegen 55,6 ms, Mixed Workload 52 ms gegen 1,75 ms. Lesen ist gleichauf. Der Funktionsumfang unterscheidet sich (MVCC, WAL-Integrität), die Lücke ist aber zu groß, um sie damit allein zu erklären.
 5. **Evidenzlücken sind selbst ein Befund (P1).** Keine Stress-Ergebnisse für `store`, `mvcc`, `vector`, `simd`, `sys`, `graph`; kein `loom`, `miri`, `fuzz`, `mutation`, `clippy`, `deny`. Genau die Crates mit der höchsten Concurrency- und Unsafe-Last sind ungeprüft.
 
@@ -62,13 +87,13 @@ Der Lauf (639 min) liefert belastbare Aussagen zu einzelnen Komponenten, aber **
 
 ### 2.2 Was fehlt
 
-- **Logs.** Alle `logs/NNN_*.log` sind nicht in der Evidenz. Dadurch sind die Fehlerursachen der drei Test-Rotfälle, des `sys_bench`-Abbruchs und der beiden INFO-Benchmarks (`audit_benchmarks`, `flush_threshold_amplification`, nur Rohausgabe im Log) **nicht** auswertbar.
+- **Logs.** Im Analysezeitpunkt lagen die Logs nicht vor. Rev. 4: Sie liegen jetzt vor (Bench 79 Dateien, Audit 2 Dateien) und sind ausgewertet (K7).
 - **Stress** für 12 Crates: `graph`, `mcp`, `mvcc`, `ports`, `rank`, `simd`, `store`, `sys`, `testkit`, `text`, `types`, `vector` (Status PENDING). `db` brach beim Build ab.
 - **Tiefenprüfung** (Audit-Gruppe 5): 21 Fuzz-Targets, `mutation`, 6× `loom`, `miri`/`asan` für `simd` und `sys`, `coverage`, `test_release_workspace`.
 - **Statische Prüfung** (Gruppe 2): `fmt`, `clippy` pro Crate, `deny`, `audit`, `panic_flaeche_lib`, `unsafe_inventar`.
-- **Reproduzierbarkeit:** `env.txt` enthält `Cargo.lock sha256:` **leer**; beide Läufe liefen auf `dirty: True`. Der Stand ist damit nicht exakt rekonstruierbar. Im Repo liegt nach `ff2c2a41c` nur ein weiterer Commit (`c93788a02`, das Ablegen der Evidenz).
+- **Reproduzierbarkeit:** `results.json` trägt den Lock-Hash `0eb11eb71a9bfe84…`, der mit `Cargo.lock` am Benchmark-Commit übereinstimmt (K5). Die Bench-Evidenz hat keine `env.txt`. Beide Läufe liefen auf `dirty: True`, ein Patch des Arbeitsbaums liegt nicht bei. Bis `c93788a02` liegen drei Commits nach `ff2c2a41c` (K6).
 
-### 2.3 Zeitbudget (639 min gesamt)
+### 2.3 Zeitbudget (792 min gesamt, Rev. 4)
 
 | Schritt | Dauer | Ergebnis | Anmerkung |
 |---|---:|---|---|
@@ -77,9 +102,9 @@ Der Lauf (639 min) liefert belastbare Aussagen zu einzelnen Komponenten, aber **
 | `harness_scale__100000` | 94,5 min | FAIL, `rc=-9`, keine Ausgabe | vermutlich OOM-Kill |
 | `lsm_concurrency_bench` | 45 min | PASS | davon 75 s je Iteration der Compaction-Last |
 | `stress__engine` | 41 min | 1 rot | 244 Tests |
-| Rest | ≈ 150 min | | Builds und übrige Messungen |
+| Rest | ≈ 390 min | | Builds, übrige Messungen, Stress (K1) |
 
-Rund **63 % der Gesamtzeit** (≈ 400 min) gingen in drei Schritte, die entweder gescheitert sind oder durch einen behebbaren Defekt aufgebläht wurden.
+Rund **50 % der Gesamtzeit** (≈ 400 min von 792 min) gingen in drei Schritte, die entweder gescheitert sind oder durch einen behebbaren Defekt aufgebläht wurden.
 
 ---
 
@@ -96,11 +121,11 @@ Rund **63 % der Gesamtzeit** (≈ 400 min) gingen in drei Schritte, die entweder
 
 | Kennzahl (Streuung der drei Lauf-Mittelwerte, CV) | Anzahl | Anteil |
 |---|---:|---:|
-| CV > 30 % | 90 | 44,6 % |
-| CV > 50 % | 57 | 28,2 % |
-| CV < 10 % | 52 | 25,7 % |
-| Mittelwert/Median > 1,3 | 80 | 39,6 % |
-| Mittelwert/Median > 1,5 | 52 | 25,7 % |
+| CV > 30 % | 68 | 34,0 % |
+| CV > 50 % | 64 | 32,0 % |
+| CV < 10 % | 108 | 54,0 % |
+| Mittelwert/Median > 1,3 | 82 | 40,6 % |
+| Mittelwert/Median > 1,5 | 53 | 26,2 % |
 
 Der mediane Quotient Mittelwert/Median beträgt 1,17: Die Verteilungen sind rechtsschief, weil einzelne Ausreißer (Swap, Scheduler, Frequenzwechsel) den Mittelwert nach oben ziehen.
 
@@ -119,19 +144,19 @@ Der mediane Quotient Mittelwert/Median beträgt 1,17: Die Verteilungen sind rech
 
 | Schritt | Ursache | Typ |
 |---|---|---|
-| `bench__sys__sys_bench` | Abbruch nach den ersten zwei Benches; Log fehlt | **[H]** `mlock`/`FailClosed` unter `RLIMIT_MEMLOCK` |
+| `bench__sys__sys_bench` | `StorageFull` (`No space left on device`) bei `sys_bench.rs:67` (Log 038) | **[B]** Speicherplatz des Messverzeichnisses erschöpft. `mlock` ist in keinem Log belegt, die Hypothese ist verworfen (K2) |
 | `bench__vector__acorn_vs_post_filter` | `Unrecognized option: 'warm-up-time'` | Harness-Defekt |
 | `bench__vector__overfetch_selectivity` | dito | Harness-Defekt |
-| `harness_scale__100000` | `rc=-9`, 5 671 s, keine Ausgabe | **[H]** OOM-Kill (Swap 12 GiB) |
+| `harness_scale__100000` | `rc=-9`, 5 671 s, Log nur Befehlskopf | **[H]** SIGKILL. Ursache nicht belegt, OOM oder Speichermangel auf dem Messmedium sind Kandidaten (K13) |
 | `stress__contextra` | 2 deterministische Rotfälle | Produktfehler, siehe 6 |
-| `stress__bench` | 1 flaky (`scale_100k_smoke`) | Kapazität/Zeit **[H]** |
+| `stress__bench` | 1 flaky (`scale_100k_smoke`) | `flake_report.csv` zeigt beide erfassten Modi als `ok`, der Fehlerfall fehlt. Log 072 enthält kein `FAILED` **[B]**, Ursache offen (K14) |
 | `stress__db` | Target `diskann_collection_fallback` braucht Feature `experimental-diskann` | Harness-Defekt |
 | `stress__engine` | 1 deterministischer Rotfall | Produktfehler, siehe 6 |
 | `bench__bench__competitive_kv` | >10 800 s je Lauf | Zeitbudget fehlt/ungeeignet |
 
 ### 4.2 Kommentar zu den Harness-Defekten **[B]**
 
-- Die beiden `acorn`/`overfetch`-Benches haben `harness = false` ohne Criterion-Main und akzeptieren die Criterion-Flags des Profils nicht. Sie erzeugen **nie** Daten, solange der Runner sie wie Criterion-Targets aufruft.
+- Die beiden `acorn`/`overfetch`-Benches haben `harness = false` ohne Criterion-Main und akzeptieren die Criterion-Flags des Profils nicht. Sie erzeugen **nie** Daten, solange der Runner sie wie Criterion-Targets aufruft. Logs 046 und 062 bestätigen den Fehler `Unrecognized option: 'warm-up-time'` **[B]**.
 - `stress__db` lässt sich nicht bauen, weil der Runner `required-features` nicht berücksichtigt. Folge: Das Crate, in dem `diskann_collection_fallback` liegt, hat **keinerlei** Stress-Evidenz.
 - Das Ergebnis `stress__bench: flaky` zeigt im Detail nur die Modi `par#1:ok` und `t2n#3:ok`. Der fehlgeschlagene Modus ist in der Aufzeichnung nicht sichtbar, das Protokoll ist unvollständig.
 
@@ -149,12 +174,12 @@ Der mediane Quotient Mittelwert/Median beträgt 1,17: Die Verteilungen sind rech
 | `journal_append/append_manual_sync` (kein Sync) | 11,33 µs | 8,08 µs |
 | `durable_flush_file_no_meta` (`sys_bench`) | 212 ns | 204 ns |
 
-- Code **[B]**: `append()` ruft bei `Always` zwingend `flush()` auf, und `sync_file(DataAndMetadata)` ist in `platform.rs` direkt `File::sync_all()`. Der Code ist korrekt, ein Software-Defekt im Sync-Aufruf ist daher unwahrscheinlich.
+- Code **[B]**: `append()` ruft bei `Always` zwingend `flush()` auf, und `sync_file(DataAndMetadata)` ist in `platform.rs` direkt `File::sync_all()`. Der Code ist korrekt, ein Software-Defekt im Sync-Aufruf ist daher unwahrscheinlich. Rev. 4 bestätigt das am Benchmark-Commit (`journal.rs:165-172`, `platform.rs:26`). Der Rust-seitige Fsync-Gate (`bench_support.rs`) existierte dort noch nicht, ein Fehler dieser Art wäre also nicht abgefangen worden (K11).
 - 2,6 µs pro 148-Byte-Record (20 B Header + 128 B Payload) inklusive `sync_all` entspricht keinem Blockgerät mit wirksamem Flush. `Manual` ohne Sync ist 3–4× **langsamer** als `Always`, was nur durch Messartefakte erklärbar ist.
 - `durable_flush_file_no_meta` ruft Sync auf einer unveränderten Datei auf. Das ist ein No-Op und misst nicht die Flush-Latenz.
 - Die WAL-Benches (`TempDir::new()`) nutzen dasselbe Temp-Verzeichnis. Ein Group-Commit mit einem Producer braucht 1,76 ms je Batch. Wenn `fsync` auf diesem Medium praktisch kostenlos ist, ist diese Zeit **Software-Overhead** (Verschlüsselung, Thread-Übergabe, Allokation), nicht Flush-Latenz. Das stützt die Befunde zu R5.
 - **[H]** Wahrscheinlichste Erklärung: Das Messverzeichnis liegt auf einem Medium mit wirkungslosem `fsync` (tmpfs, Overlay, Cache-/`sync=disabled`-Konfiguration, `eatmydata`). **Konsequenz:** *Alle* Sync-bezogenen Zahlen dieses Laufs (Journal, WAL, LSM, redb-Vergleich mit `Durability::Immediate`) sind Obergrenzen für die Geschwindigkeit, keine Durability-Kosten.
-- **Prüfschritt:** `findmnt -T "$TMPDIR"` und `strace -f -c -e trace=fsync,fdatasync <bench-binary> --bench append_always_sync`. Erwartung: ein `fsync` pro Append. Zeigt `strace` den Syscall, liegt es am Medium. Fehlt er, liegt ein echter Durability-Defekt vor.
+- **Prüfschritt:** `findmnt -T "$TMPDIR"` und `strace -f -c -e trace=fsync,fdatasync <bench-binary> --bench append_always_sync`. Erwartung: ein `fsync` pro Append. Zeigt `strace` den Syscall, liegt es am Medium. **Stand Rev. 4:** Für diesen Lauf gibt es keinen strace-Nachweis. Im späteren Lauf `bca05eadf` (anderer Commit, anderer Lauf) meldete der Rust-Gate 14,6 µs Fsync-Median, der Python-Probe 4,6 ms, und strace zählte 200 Aufrufe aus einem abgebrochenen Prozess. Das Medium ist damit weiterhin nicht geklärt; die Lesart „wirkungsloses fsync“ bleibt Hypothese. Fehlt er, liegt ein echter Durability-Defekt vor.
 
 #### b) LSM-Concurrency-Benchmark misst den Setup, nicht den Commit **[B]**
 
@@ -249,7 +274,7 @@ Setup laut Bench: 10 000 Einträge à 128 B, Batch 100, beide mit `Durability::I
 
 Lesepfade sind dagegen gesund: Kantenabfrage und 2-Hop-BFS 80–330 ns, `get_neighbors` ≈ 80–108 ns, praktisch unabhängig von n.
 
-**Ursache (aus Quelltext belegt):** `contextra-graph/src/csr/inner/mod.rs`
+**Ursache (aus Quelltext belegt am Benchmark-Commit `ff2c2a41c`, Zeilen 170 bis 172):** `contextra-graph/src/csr/inner/mod.rs`
 
 ```rust
 impl<'a> Drop for InnerWriteGuard<'a> {
@@ -259,15 +284,15 @@ impl<'a> Drop for InnerWriteGuard<'a> {
 }
 ```
 
-`GraphInner` ist `#[derive(Clone)]` mit `HashMap`, `Vec`, `AHashMap<…, HashSet<…>>` und weiteren Feldern (`id_map`, `entities`, `pending_edges`, `edge_store`, `doc_to_edges`, …). **Jede** `inner_write()`-Sektion, also jede einzelne Kantenmutation in `add_edge`, kopiert somit alle Entitäten, alle ausstehenden Kanten und alle Indizes. Aufwand pro Schreibzugriff O(N+E), gesamt **O(E·(N+E))**. Das passt zum gemessenen Exponenten ≈ 2,4 (ln 48 / ln 5).
+`GraphInner` ist `#[derive(Clone)]` mit `HashMap`, `Vec`, `AHashMap<…, HashSet<…>>` und weiteren Feldern (`id_map`, `entities`, `pending_edges`, `edge_store`, `doc_to_edges`, …). **Jede** `inner_write()`-Sektion, also jede einzelne Kantenmutation in `add_edge`, kopiert somit alle Entitäten, alle ausstehenden Kanten und alle Indizes. Aufwand pro Schreibzugriff O(N+E), gesamt **O(E·(N+E))**. Das passt zum gemessenen Exponenten ≈ 2,4 (ln 48 / ln 5). **Rev. 4:** Auf HEAD ist der Drop geändert. Es wird nur noch geklont, wenn ein Flag `changed` gesetzt ist (Test `read_only_write_guard_does_not_publish_a_snapshot`). Ob pro Kantenmutation weiterhin ein vollständiger Klon anfällt, ist auf HEAD nicht nachgemessen (K10).
 
 **Auswirkungen**
-- 126 min der 639 min Laufzeit.
+- 126 min der 792 min Laufzeit.
 - Hochgerechnet (≈ 60 ns je Element und Insert) kostet bei 100k Entitäten und 300k Kanten ein einzelner Insert ≈ 20–25 ms, ein Bulk-Load liegt in der Größenordnung von Stunden. **[H]** Das erklärt `scale_100k_smoke` flaky und `harness_scale__100000` abgebrochen, ist aber nicht bewiesen (Logs fehlen).
 - Zusätzlich hoher Speicherspitzenverbrauch durch kurzzeitig doppelte Datenstände, was zum Swap-Problem passt.
 
 **Lösungsrichtung (Reihenfolge nach Aufwand)**
-1. **Publish-on-demand:** `ArcSwap` nur bei Commit/Compaction/explizitem `publish()` aktualisieren, nicht im `Drop`. Leser sehen Pending-Kanten über einen separaten, schmalen, schnell klonbaren Zustand.
+1. **Publish-on-demand:** `ArcSwap` nur bei Commit/Compaction/explizitem `publish()` aktualisieren, nicht im `Drop` (auf HEAD teilweise umgesetzt, siehe oben). Leser sehen Pending-Kanten über einen separaten, schmalen, schnell klonbaren Zustand.
 2. **Strukturelles Teilen:** schwere Felder in `Arc<Vec<…>>` oder persistente Strukturen (`im`/`rpds`) legen, sodass `clone()` O(1) wird und Schreiber via `Arc::make_mut` nur den geänderten Teil kopieren.
 3. **Batch-API:** `insert_edges_direct(&[…])` mit einer Publikation je Batch.
 
@@ -368,7 +393,7 @@ Alle drei schlagen in **allen vier** Ausführungsmodi fehl (parallel, 1 Thread, 
 ### 6.1 `contextra::deletion_e2e::test_tdel_1_canary_bytes_erased_after_compaction` — **P0**
 
 - Szenario: Dokument mit Canary-String einfügen → `flush` → `close` → neu öffnen → `delete` → `flush` → `close` → Datenverzeichnis nach den Canary-Bytes durchsuchen. Erwartet: 0 Treffer.
-- Der Testkommentar vermerkt selbst, er schlage „auf aktuellem Stand fehl“. Der Fehler ist also bekannt, aber nicht behoben.
+- Der Testkommentar vermerkt selbst, er schlage „auf aktuellem Stand fehl“. Der Fehler ist also bekannt, aber nicht behoben. Rev. 4: Der Kommentar steht in `deletion_e2e.rs:78`, `consolidation_enabled: false` in Zeile 48 bestätigt, dass keine Compaction läuft.
 - Zwei Lesarten, die auseinandergehalten werden müssen:
   1. **Produktlücke:** Löschen entfernt Daten nicht physisch aus WAL/SSTables, solange keine Compaction läuft. Dann ist die DSGVO-/Compliance-Zusage „Löschung“ im Default nicht erfüllt.
   2. **Testlücke:** Der Name sagt „after_compaction“, der Test stößt aber **keine** Compaction an (`consolidation_enabled: false`, nur `flush`). Dann prüft er eine Eigenschaft, die das System nicht verspricht.
@@ -378,15 +403,15 @@ Alle drei schlagen in **allen vier** Ausführungsmodi fehl (parallel, 1 Thread, 
 ### 6.2 `contextra::wiring_matrix::open_compliance_profile_succeeds_without_license` — **P1**
 
 - Erwartung laut Kommentar: Nach Entfernen des Lizenz-Gates muss das Compliance-Profil ohne Schlüssel öffnen und `len() == 0` liefern.
-- Ursache aus der Evidenz **nicht** ableitbar (Log fehlt). Das Profil-Setup `PerformanceProfile::Compliance` ist die einzige Abweichung gegenüber den benachbarten, grünen Tests.
-- **[H]** Zwei Kandidaten: (1) ein Rest des Lizenz-Gates oder eine neue Pflichtkonfiguration (Schlüssel/KMS), (2) `mlock` mit `FailClosed` unter niedrigem `RLIMIT_MEMLOCK`. Letzteres würde auch den `sys_bench`-Abbruch erklären (der Bench ruft `VaultBuffer` mit `FailClosed` auf). Zusammenhang ist **nicht belegt**.
-- **Prüfschritt:** Test mit `--nocapture`, `ulimit -l` auf dem Messhost prüfen. Falls `mlock`: Test und Bench müssen `Tolerant` verwenden oder das Limit im Runner setzen; der Produktcode muss einen klaren Fehler liefern.
+- **Rev. 4 (Log 071):** `Error: Internal("no valid activation found for feature ring Sovereign")`. Der Test scheitert also an einer fehlenden Lizenzaktivierung für den Ring `Sovereign`, nicht an Speicherverwaltung (K3). Das Profil-Setup `PerformanceProfile::Compliance` ist die einzige Abweichung gegenüber den benachbarten, grünen Tests.
+- **[B] Kandidat (1) bestätigt, Kandidat (2) verworfen:** Kein Log enthält `mlock` oder `MEMLOCK`, und der `sys_bench`-Abbruch ist ein Speicherplatzfehler (K2). Offen ist, warum das Compliance-Profil ohne Lizenz eine Aktivierung verlangt, obwohl der Test das Gegenteil erwartet.
+- **Prüfschritt (aktualisiert):** Die Stelle suchen, die `ring Sovereign` ohne gültige Aktivierung ablehnt, und klären, ob der Test (Spezifikation: „ohne Lizenzschlüssel erfolgreich“) mit dem Produktstand übereinstimmt.
 
 ### 6.3 `contextra-engine::tenant_index_persistence_reload::test_tenant_drop_collection_invalidates_cache_and_clears_data` — **P1**
 
 - Erwartung: Nach `drop_collection` liefert `collection_for_tenant` ein **neues** Handle (`!Arc::ptr_eq`) und `get("doc_drop")` gibt `None`.
-- Ein Fehler hier bedeutet: veraltetes Handle im Cache **oder** Daten überleben `drop_collection`. Beides ist ein Isolations-/Löschfehler im Mehrmandantenbetrieb und steht inhaltlich neben 6.1.
-- Auffällig: Die Test-Doku nennt „invalidates_cache_and_clears_data“ zwei Eigenschaften, die Assertions prüfen beide nacheinander; die Fehlermeldung unterscheidet nur über den Text. **Prüfschritt:** `--nocapture`, ermitteln, welche der beiden Assertions greift.
+- Ein Fehler hier könnte ein veraltetes Handle oder überlebende Daten bedeuten (Hypothese). Die Logs zeigen einen anderen Fehlerpfad, siehe unten (K4).
+- **Rev. 4 (Log 077):** Der Test bricht mit `Error: Erased` über ein `?` ab, bevor eine seiner beiden Assertions läuft (Test: `tenant_index_persistence_reload.rs`, Zeilen 76 bis 104). Der Test erwartet nach `drop_collection` ein neues, leeres Handle. Die Implementierung liefert stattdessen einen `Erased`-Fehler. Ob das ein Defekt ist oder die Spezifikation gelöschter Collections anders lautet, ist eine Spezifikationsfrage (K4). **Prüfschritt:** Die Stelle des `Erased`-Fehlers mit `RUST_BACKTRACE=1` bestimmen.
 - Nebenbefund: `test_tdel_3_proof_verification_fails_with_invalid_key` in `deletion_e2e.rs` ruft nur `drop_collection` auf und prüft **keine** Proof-Verifikation mit falschem Schlüssel. Name und Inhalt passen nicht zusammen, der Test ist faktisch wertlos.
 
 ### 6.4 `contextra-bench::scale_100k_smoke` — flaky
@@ -424,8 +449,8 @@ Zeigt den Kapazitätsbereich, in dem auch `harness_scale__100000` stirbt. Mit de
 | Criterion-Flags an `harness = false`-Targets ohne Criterion | `acorn`, `overfetch` nie gelaufen | Profil-Flags nur an Criterion-Targets; Targets markieren (`criterion = true`) |
 | `required-features` ignoriert | `stress__db` ohne Evidenz | Runner liest `cargo metadata` und übergibt `--features` |
 | Kein Zeit-Cap pro Target, das nützlich ist | `competitive_kv` verbrennt 3 h ohne Ergebnis | Cap je Target (z. B. 20 min) **und** Teilergebnis speichern |
-| Logs nicht archiviert | Fehlerursachen nicht auswertbar | `logs/` in den Evidenz-Ordner (komprimiert) oder wenigstens die letzten 200 Zeilen je roter Schritt in `summary.md` |
-| `Cargo.lock sha256:` leer, Arbeitsbaum dirty | nicht reproduzierbar | Hash eintragen, `git diff` als Patch ablegen, bei dirty den Lauf als „unreproduzierbar“ markieren |
+| Logs im Analysezeitpunkt nicht vorhanden | Fehlerursachen nicht auswertbar (Rev. 4: Logs liegen vor) | `logs/` in den Evidenz-Ordner (komprimiert) oder wenigstens die letzten 200 Zeilen je roter Schritt in `summary.md` |
+| Arbeitsbaum dirty, kein Patch abgelegt | nur eingeschränkt reproduzierbar (Lock-Hash vorhanden, K5) | `git diff` als Patch ablegen, bei dirty den Lauf als „unreproduzierbar“ markieren |
 | Medium nicht protokolliert | Sync-Zahlen nicht deutbar | `findmnt -T "$TMPDIR"`, Schedulergovernor und Blockgerät in `env.txt` |
 | 12 Stress-Schritte „PENDING“ ohne Ursache | unklar ob Abbruch oder Zeitlimit | Lauf-Ende explizit protokollieren (Abbruchgrund) |
 
@@ -445,9 +470,9 @@ Zeigt den Kapazitätsbereich, in dem auch `harness_scale__100000` stirbt. Mit de
 
 | # | Maßnahme | Ergebnis | Aufwand |
 |---|---|---|---|
-| 0.1 | `strace` auf `append_always_sync`, `findmnt -T "$TMPDIR"`, `ulimit -l` | Klärung R2, Hypothese zu R7/`sys_bench` | S |
+| 0.1 | `strace` auf `append_always_sync`, `findmnt -T "$TMPDIR"`, `ulimit -l` | Klärung R2; die `sys_bench`-Ursache ist Speicherplatz (K2), `ulimit -l` für R7 entfällt | S |
 | 0.2 | Die drei Rottests mit `--nocapture` einzeln ausführen, Fehlermeldung ins Repo | Ursachen für R1, R4, R7 | S |
-| 0.3 | Löschsemantik **entschieden (D-01, Option A)**; Test ersetzen, Norm-Test ergänzen | R1 | M |
+| 0.3 | Löschsemantik **entschieden (D-01, Option A)** (Rev. 4: `ENTSCHEIDUNGEN.md` fehlt im Repository, vor Umsetzung klären, K12); Test ersetzen, Norm-Test ergänzen | R1 | M |
 | 0.4 | Harness-Flags und `required-features` reparieren, Logs mitliefern | R11, `stress__db` | S |
 
 ### Phase 1 — Kernrisiken (≈ 1–2 Wochen)
