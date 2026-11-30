@@ -1009,7 +1009,7 @@ def build_plan(ctx: Ctx, args, outdir: Path) -> list[Step]:
         Step("0-basis", PREFLIGHT, py=toolchain_preflight, timeout=1000, cargo=False,
              note="Gate: schlaegt er fehl, werden alle cargo-Schritte SKIPPED"),
         Step("0-basis", "toolchain_versionen", ["bash", "-c",
-             "rustc -Vv; cargo -V; cargo clippy -V; cargo fmt -V; rustup show active-toolchain; true"],
+             "rustc -Vv; cargo -V; cargo clippy -V; cargo fmt -- -V; rustup show active-toolchain; true"],
              timeout=300, info=True),
         Step("0-basis", "cargo_fetch", cargo + ["fetch", "--locked"], timeout=900),
     ]
@@ -1154,15 +1154,22 @@ def build_plan(ctx: Ctx, args, outdir: Path) -> list[Step]:
                           requires=["cargo-mutants"], timeout=14400))
         for c in crates:
             if "loom" in _read(ws.members[c] / "Cargo.toml"):
-                S.append(Step("5-tief", f"loom__{short(c)}", cargo + ["test", "-p", c, "--release", "--locked"],
-                              env={"RUSTFLAGS": "--cfg loom", "LOOM_MAX_PREEMPTIONS": "3"}, timeout=3600))
+                loom_tgts = [t["name"] for t in ws.pkgs[c]["targets"]
+                             if "test" in t["kind"] and t["name"].startswith("loom")]
+                args_loom = [x for name in loom_tgts for x in ("--test", name)] if loom_tgts else ["--lib", "--", "loom"]
+                S.append(Step("5-tief", f"loom__{short(c)}", cargo + ["test", "-p", c, "--release", "--locked"] + args_loom,
+                              env={"RUSTFLAGS": "--cfg loom", "LOOM_MAX_PREEMPTIONS": "3",
+                                   "CARGO_TARGET_DIR": str(ctx.root / "target" / "loom")}, timeout=3600))
         islands = [c for c in crates if (ctx.caps.get(c) or {}).get("unsafe_island")]
         for c in islands:
-            S.append(Step("5-tief", f"miri__{short(c)}", ["cargo", "+nightly", "miri", "test", "-p", c, "--lib"],
+            S.append(Step("5-tief", f"miri__{short(c)}", ["cargo", "+nightly", "miri", "test", "-p", c, "--locked", "--lib"],
+                          env={"MIRIFLAGS": "-Zmiri-strict-provenance",
+                               "CARGO_TARGET_DIR": str(ctx.root / "target" / "miri")},
                           requires=["cargo-miri"], timeout=7200))
-            S.append(Step("5-tief", f"asan__{short(c)}", ["cargo", "+nightly", "test", "-p", c, "--target",
-                                                          "x86_64-unknown-linux-gnu"],
-                          env={"RUSTFLAGS": "-Zsanitizer=address"}, timeout=3600))
+            S.append(Step("5-tief", f"asan__{short(c)}", ["cargo", "+nightly", "test", "-p", c, "--locked", "--target",
+                                                          "x86_64-unknown-linux-gnu", "-Zbuild-std"],
+                          env={"RUSTFLAGS": "-Zsanitizer=address",
+                               "CARGO_TARGET_DIR": str(ctx.root / "target" / "asan")}, timeout=3600))
         S.append(Step("5-tief", "test_release_workspace", cargo + ["test"] + pk + ["--release", "--locked", "--no-fail-fast"],
                       timeout=7200, post=post_test, note="Release deckt Overflow-/Optimierungsfehler auf"))
         S.append(Step("5-tief", "coverage", cargo + ["llvm-cov"] + pk + ["--locked", "--json", "--output-path",
@@ -1184,8 +1191,10 @@ def build_plan(ctx: Ctx, args, outdir: Path) -> list[Step]:
 def tool_available(step: Step) -> tuple[bool, str]:
     for r in step.requires:
         if r == "cargo-miri":
-            if not which("cargo-miri"):
-                return False, "cargo-miri fehlt (rustup +nightly component add miri)"
+            probe = subprocess.run(["cargo", "+nightly", "miri", "--version"],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if probe.returncode != 0:
+                return False, "cargo-miri fehlt (rustup +nightly component add miri rust-src)"
         elif not which(r):
             hint = f" (cargo install {r} --locked)" if r.startswith("cargo-") else ""
             return False, f"{r} nicht gefunden{hint}"

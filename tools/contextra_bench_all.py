@@ -955,7 +955,8 @@ def step_messumgebung(ctx: Ctx, step: Step):
     if not ok:
         flag.append(f"Messmedium {ctx.data_dir}: fsync wirkungslos ({why}) -> Durability-Benches "
                     f"({', '.join(sorted(DURABILITY_CRATES))}) sind UNGUELTIG; --data-dir auf Blockgeraet legen")
-        ctx.env["CONTEXTRA_BENCH_ALLOW_FAST_FS"] = "1"  # Rust-Seite require_real_fsync() soll nicht abbrechen
+        # D-01: CONTEXTRA_BENCH_ALLOW_FAST_FS wird NICHT automatisch gesetzt, damit das Rust-Gate
+        # require_real_fsync() aktiv bleibt und keine Schein-Durability-Zahlen entstehen.
     if ctx.meta.get("dirty"):
         flag.append("Arbeitsbaum dirty: Lauf nicht exakt reproduzierbar (worktree.patch liegt bei)")
     if not ctx.meta.get("lock_sha256"):
@@ -1501,8 +1502,12 @@ def make_san(crate: str, kind: str) -> Callable:
 def step_nightly_tooling(ctx: Ctx, step: Step):
     n = ctx.nightly
     with open(step.log, "w") as fh:
-        r1 = run_proc(["rustup", "toolchain", "install", n, "--profile", "minimal", "-c", "miri", "-c", "rust-src"],
-                      ctx.root, ctx.env, fh, 1800)
+        check = run_proc(["cargo", f"+{n}", "miri", "--version"], ctx.root, ctx.env, fh, 60)
+        if check.rc == 0:
+            r1 = check
+        else:
+            r1 = run_proc(["rustup", "toolchain", "install", n, "--profile", "minimal", "-c", "miri", "-c", "rust-src"],
+                          ctx.root, ctx.env, fh, 1800)
         r2 = run_proc(["cargo", f"+{n}", "miri", "setup"], ctx.root, ctx.env, fh, 1800) if r1.rc == 0 else r1
     ok = r1.rc == 0 and r2.rc == 0
     return ("PASS", f"{n} mit miri + rust-src bereit") if ok else \
@@ -1512,8 +1517,12 @@ def step_nightly_tooling(ctx: Ctx, step: Step):
 def step_fuzz_tooling(ctx: Ctx, step: Step):
     n = ctx.nightly
     with open(step.log, "w") as fh:
-        r1 = run_proc(["rustup", "toolchain", "install", n, "--profile", "minimal"], ctx.root, ctx.env, fh, 1800)
-        r2 = run_proc(["cargo", f"+{n}", "install", "cargo-fuzz", "--locked"], ctx.root, ctx.env, fh, 3600)
+        if shutil.which("cargo-fuzz"):
+            r1 = run_proc(["cargo", f"+{n}", "--version"], ctx.root, ctx.env, fh, 60)
+            r2 = r1
+        else:
+            r1 = run_proc(["rustup", "toolchain", "install", n, "--profile", "minimal"], ctx.root, ctx.env, fh, 1800)
+            r2 = run_proc(["cargo", f"+{n}", "install", "cargo-fuzz", "--locked"], ctx.root, ctx.env, fh, 3600)
     ok = r1.rc == 0 and r2.rc == 0
     return ("PASS", f"{n} + cargo-fuzz bereit") if ok else ("FAIL", f"nightly rc={r1.rc}, cargo-fuzz rc={r2.rc}")
 
