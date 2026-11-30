@@ -1,0 +1,200 @@
+ Downloading crates ...
+  Downloaded flate2 v1.1.10
+  Downloaded leb128fmt v0.1.0
+  Downloaded fs2 v0.4.3
+  Downloaded fxhash v0.2.1
+  Downloaded instant v0.1.13
+  Downloaded matchers v0.2.0
+  Downloaded parking_lot v0.11.2
+  Downloaded scoped-tls v1.0.1
+  Downloaded thread_local v1.1.10
+  Downloaded wat v1.259.0
+  Downloaded nu-ansi-term v0.50.3
+  Downloaded parking_lot_core v0.8.6
+  Downloaded rustversion v1.0.23
+  Downloaded anyhow v1.0.104
+  Downloaded sdd v3.0.10
+  Downloaded generator v0.8.9
+  Downloaded simd-adler32 v0.3.10
+  Downloaded bytemuck v1.25.2
+  Downloaded miniz_oxide v0.9.1
+  Downloaded loom v0.7.2
+  Downloaded arc-swap v1.9.2
+  Downloaded log v0.4.34
+  Downloaded tinyvec v1.12.0
+  Downloaded indexmap v2.14.1
+  Downloaded quick_cache v0.6.24
+  Downloaded crossbeam-channel v0.5.17
+  Downloaded bumpalo v3.20.3
+  Downloaded wasm-encoder v0.259.0
+  Downloaded roaring v0.10.12
+  Downloaded nom v8.0.0
+  Downloaded unicode-segmentation v1.13.3
+  Downloaded simsimd v6.5.16
+  Downloaded unicode-normalization v0.1.25
+  Downloaded scc v2.4.0
+  Downloaded wast v259.0.0
+  Downloaded zlib-rs v0.6.7
+  Downloaded wasmparser v0.259.0
+  Downloaded hdrhistogram v7.6.0
+  Downloaded sled v0.34.7
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+   Compiling contextra-store v0.1.0 (crates/contextra-store)
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/tests.rs:16:32
+   |
+16 | use contextra_ports::scanner::{ScanTarget, ScanTechnique};
+   |                                ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/tests.rs:65:18
+   |
+65 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xAA; 32]);
+   |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:207:18
+    |
+207 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xBB; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:246:18
+    |
+246 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xCC; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:283:26
+    |
+283 |             let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xDD; 32]);
+    |                          ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:317:18
+    |
+317 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xEE; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:366:18
+    |
+366 |     let target = ScanTarget::new("t:99:".to_string(), [0x99; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:408:18
+    |
+408 |     let target = ScanTarget::new("t:42:".to_string(), [0x42; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-store` (lib test) generated 10 warnings
+    Finished `release` profile [optimized + debuginfo] target(s) in 2m 01s
+────────────
+ Nextest run ID 4c7e84f3-39bf-4701-b7a0-0bfc3c3a9efc with nextest profile: default
+    Starting 4 tests across 1 binary (236 tests skipped)
+        PASS [   0.217s] (1/4) contextra-store system_pressure::tests::test_blocking_pool_load_triggers_pressure
+        PASS [   0.024s] (2/4) contextra-store wal::open_heal_tests::test_fault_injection_recover_from_poison
+        PASS [   0.017s] (3/4) contextra-store wal::tests::flusher_tests::test_wal_fsync_failure_poisons_handle
+        FAIL [   5.217s] (4/4) contextra-store lsm::tests::commit_tests::test_system_pressure_wal_queue_backpressure_transition
+  stdout ───
+
+    running 1 test
+    test lsm::tests::commit_tests::test_system_pressure_wal_queue_backpressure_transition ... FAILED
+
+    failures:
+
+    failures:
+        lsm::tests::commit_tests::test_system_pressure_wal_queue_backpressure_transition
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 239 filtered out; finished in 5.20s
+
+  stderr ───
+
+    thread 'lsm::tests::commit_tests::test_system_pressure_wal_queue_backpressure_transition' (17230) panicked at crates/contextra-store/src/lsm/tests/commit_tests.rs:377:5:
+    Production pressure_rx should transition to Critical when WAL queue depth (0) exceeds threshold (500)
+    stack backtrace:
+       0: __rustc::rust_begin_unwind
+                 at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/std/src/panicking.rs:689:5
+       1: core::panicking::panic_fmt
+                 at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/panicking.rs:80:14
+       2: {async_block#0}
+                 at ./src/lsm/tests/commit_tests.rs:377:5
+       3: poll<&mut dyn core::future::future::Future<Output=()>>
+                 at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/future/future.rs:133:9
+       4: poll<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output=()>>>
+                 at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/future/future.rs:133:9
+       5: {closure#0}<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output=()>>>>
+                 at /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.53.1/src/runtime/scheduler/current_thread/mod.rs:830:70
+       6: with_budget<core::task::poll::Poll<()>, tokio::runtime::scheduler::current_thread::{impl#9}::block_on::{closure#0}::{closure#0}::{closure_env#0}<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output=()>>>>>
+                 at /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.53.1/src/task/coop/mod.rs:167:5
+       7: budget<core::task::poll::Poll<()>, tokio::runtime::scheduler::current_thread::{impl#9}::block_on::{closure#0}::{closure#0}::{closure_env#0}<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output=()>>>>>
+                 at /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.53.1/src/task/coop/mod.rs:133:5
+       8: {closure#0}<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output=()>>>>
+                 at /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.53.1/src/runtime/scheduler/current_thread/mod.rs:830:25
+       9: enter<core::task::poll::Poll<()>, tokio::runtime::scheduler::current_thread::{impl#9}::block_on::{closure#0}::{closure_env#0}<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output=()>>>>>
+                 at /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.53.1/src/runtime/scheduler/current_thread/mod.rs:488:19
+      10: {closure#0}<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output=()>>>>
+                 at /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.53.1/src/runtime/scheduler/current_thread/mod.rs:829:44
+      11: {closure#0}<tokio::runtime::scheduler::current_thread::{impl#9}::block_on::{closure_env#0}<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output=()>>>>, core::option::Option<()>>
+                 at /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.53.1/src/runtime/scheduler/current_thread/mod.rs:906:68
+      12: set<tokio::runtime::scheduler::Context, tokio::runtime::scheduler::current_thread::{impl#9}::enter::{closure_env#0}<tokio::runtime::scheduler::current_thread::{impl#9}::block_on::{closure_env#0}<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output=()>>>>, core::option::Option<()>>, (alloc::boxed::Box<tokio::runtime::scheduler::current_thread::Core, alloc::alloc::Global>, core::option::Option<()>)>
+                 at /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.53.1/src/runtime/context/scoped.rs:40:9
+      13: {closure#0}<(alloc::boxed::Box<tokio::runtime::scheduler::current_thread::Core, alloc::alloc::Global>, core::option::Option<()>), tokio::runtime::scheduler::current_thread::{impl#9}::enter::{closure_env#0}<tokio::runtime::scheduler::current_thread::{impl#9}::block_on::{closure_env#0}<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output=()>>>>, core::option::Option<()>>>
+                 at /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.53.1/src/runtime/context.rs:187:38
+      14: try_with<tokio::runtime::context::Context, tokio::runtime::context::set_scheduler::{closure_env#0}<(alloc::boxed::Box<tokio::runtime::scheduler::current_thread::Core, alloc::alloc::Global>, core::option::Option<()>), tokio::runtime::scheduler::current_thread::{impl#9}::enter::{closure_env#0}<tokio::runtime::scheduler::current_thread::{impl#9}::block_on::{closure_env#0}<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output=()>>>>, core::option::Option<()>>>, (alloc::boxed::Box<tokio::runtime::scheduler::current_thread::Core, alloc::alloc::Global>, core::option::Option<()>)>
+                 at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/std/src/thread/local.rs:462:12
+      15: with<tokio::runtime::context::Context, tokio::runtime::context::set_scheduler::{closure_env#0}<(alloc::boxed::Box<tokio::runtime::scheduler::current_thread::Core, alloc::alloc::Global>, core::option::Option<()>), tokio::runtime::scheduler::current_thread::{impl#9}::enter::{closure_env#0}<tokio::runtime::scheduler::current_thread::{impl#9}::block_on::{closure_env#0}<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output=()>>>>, core::option::Option<()>>>, (alloc::boxed::Box<tokio::runtime::scheduler::current_thread::Core, alloc::alloc::Global>, core::option::Option<()>)>
+                 at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/std/src/thread/local.rs:426:20
+      16: set_scheduler<(alloc::boxed::Box<tokio::runtime::scheduler::current_thread::Core, alloc::alloc::Global>, core::option::Option<()>), tokio::runtime::scheduler::current_thread::{impl#9}::enter::{closure_env#0}<tokio::runtime::scheduler::current_thread::{impl#9}::block_on::{closure_env#0}<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output=()>>>>, core::option::Option<()>>>
+                 at /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.53.1/src/runtime/context.rs:187:17
+      17: enter<tokio::runtime::scheduler::current_thread::{impl#9}::block_on::{closure_env#0}<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output=()>>>>, core::option::Option<()>>
+                 at /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.53.1/src/runtime/scheduler/current_thread/mod.rs:906:27
+      18: block_on<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output=()>>>>
+                 at /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.53.1/src/runtime/scheduler/current_thread/mod.rs:817:24
+      19: {closure#0}<core::pin::Pin<&mut dyn core::future::future::Future<Output=()>>>
+                 at /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.53.1/src/runtime/scheduler/current_thread/mod.rs:218:33
+      20: enter_runtime<tokio::runtime::scheduler::current_thread::{impl#0}::block_on::{closure_env#0}<core::pin::Pin<&mut dyn core::future::future::Future<Output=()>>>, ()>
+                 at /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.53.1/src/runtime/context/runtime.rs:65:16
+      21: block_on<core::pin::Pin<&mut dyn core::future::future::Future<Output=()>>>
+                 at /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.53.1/src/runtime/scheduler/current_thread/mod.rs:206:9
+      22: block_on_inner<core::pin::Pin<&mut dyn core::future::future::Future<Output=()>>>
+                 at /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.53.1/src/runtime/runtime.rs:374:52
+      23: block_on<core::pin::Pin<&mut dyn core::future::future::Future<Output=()>>>
+                 at /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.53.1/src/runtime/runtime.rs:343:18
+      24: test_system_pressure_wal_queue_backpressure_transition
+                 at ./src/lsm/tests/commit_tests.rs:384:23
+      25: {closure#0}
+                 at ./src/lsm/tests/commit_tests.rs:319:66
+      26: call_once<contextra_store::lsm::tests::commit_tests::test_system_pressure_wal_queue_backpressure_transition::{closure_env#0}, ()>
+                 at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/ops/function.rs:250:5
+      27: <fn() -> core::result::Result<(), alloc::string::String> as core::ops::function::FnOnce<()>>::call_once
+                 at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/ops/function.rs:250:5
+    note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+────────────
+     Summary [   5.219s] 4 tests run: 3 passed, 1 failed, 236 skipped
+        FAIL [   5.217s] (4/4) contextra-store lsm::tests::commit_tests::test_system_pressure_wal_queue_backpressure_transition
+error: test run failed
