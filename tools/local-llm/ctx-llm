@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Komfort-Wrapper für den lokalen Contextra-Assistenten & die Vulkan-Ollama-Instanz.
+# Nutzung:
+#   ./tools/local-llm/ctx-llm index
+#   ./tools/local-llm/ctx-llm search "ReadGate fail-closed"
+#   ./tools/local-llm/ctx-llm ask "Wie funktioniert das Durable-Write-Protokoll R-8?"
+#   ./tools/local-llm/ctx-llm chat [contextra-coder|contextra-architect|contextra-fast]
+#   ./tools/local-llm/ctx-llm bench
+#   ./tools/local-llm/ctx-llm status
+
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+BIN_PATH="${REPO_ROOT}/target/local-llm/release/contextra-dev"
+export OLLAMA_HOST="${OLLAMA_HOST:-127.0.0.1:11435}"
+export CONTEXTRA_OLLAMA_URL="${CONTEXTRA_OLLAMA_URL:-http://${OLLAMA_HOST}}"
+
+if [ "${1:-}" = "chat" ]; then
+  shift
+  MODEL="${1:-contextra-coder}"
+  exec ollama run "${MODEL}"
+fi
+
+if [ ! -x "${BIN_PATH}" ]; then
+  echo "Baue contextra-dev Release-Binary..." >&2
+  RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR="${REPO_ROOT}/target/local-llm" CARGO_BUILD_JOBS=2 \
+    cargo build --release --offline --manifest-path "${REPO_ROOT}/tools/local-llm/contextra-dev/Cargo.toml"
+fi
+
+exec "${BIN_PATH}" --repo "${REPO_ROOT}" "$@"
