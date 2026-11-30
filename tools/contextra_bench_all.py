@@ -1560,6 +1560,59 @@ def step_check_tooling(ctx: Ctx, step: Step):
     return ("FAIL", f"fehlt/nicht installierbar: {miss}") if miss else ("PASS", "cargo-deny, cargo-audit vorhanden")
 
 
+# Abgeschlossene Aufrufe aus `strace -f -T`: vollstaendige Zeilen und "<... X resumed>"-Fortsetzungen.
+FSYNC_TRACE_LINE = re.compile(
+    r"^\s*(?:\[pid\s+\d+\]\s+|\d+\s+)?"
+    r"(?:(?P<call>fsync|fdatasync|sync_file_range)\(|<\.\.\. (?P<resumed>fsync|fdatasync|sync_file_range) resumed)"
+    r".*?\)\s+=\s+(?P<ret>-?\d+).*<(?P<secs>\d+\.\d+)>\s*$",
+    re.M,
+)
+
+
+def parse_fsync_trace(text: str) -> dict:
+    """Wertet Rohzeilen von `strace -T` aus. Zeiten sind Wanduhrzeit je Aufruf.
+
+    calls: erfolgreiche Sync-Aufrufe; failed: Aufrufe mit negativem Rueckgabewert;
+    latency_us: Dauer der erfolgreichen fsync/fdatasync-Aufrufe in Mikrosekunden
+    (sync_file_range erzwingt keinen Geraete-Flush und zaehlt hier nicht).
+    """
+    calls, failed, latency_us = 0, 0, []
+    for m in FSYNC_TRACE_LINE.finditer(text):
+        if int(m["ret"]) < 0:
+            failed += 1
+            continue
+        calls += 1
+        if (m["call"] or m["resumed"]) != "sync_file_range":
+            latency_us.append(float(m["secs"]) * 1e6)
+    return dict(calls=calls, failed=failed, latency_us=latency_us)
+
+
+def evaluate_fsync_trace(rc: Optional[int], trace: str, stderr: str, min_us: float) -> tuple:
+    """(Status, Meldung, Metriken). Ausgewertet wird nur ein Lauf mit rc == 0."""
+    parsed = parse_fsync_trace(trace)
+    lat = sorted(parsed["latency_us"])
+    median = lat[len(lat) // 2] if lat else 0.0
+    metrics = dict(fsync_calls=parsed["calls"], fsync_fehlgeschlagen=parsed["failed"],
+                   fsync_median_us=round(median, 1))
+    if rc != 0:
+        if "Operation not permitted" in stderr and not parsed["calls"]:
+            return "SKIPPED", "LUECKE: strace nicht erlaubt (ptrace-Rechte): " + stderr[-120:], metrics
+        return ("FAIL", f"Bench-Lauf unter strace abgebrochen (rc={rc}); fsync-Nachweis nicht ausgewertet: "
+                        + stderr[-120:], metrics)
+    if parsed["failed"]:
+        return "FAIL", f"{parsed['failed']} Sync-Syscalls mit Fehler (siehe Log)", metrics
+    if not parsed["calls"]:
+        return ("FAIL", "KEIN fsync/fdatasync-Syscall im Always-Sync-Pfad: echter Durability-Defekt (P0), "
+                        "nicht nur Medium", metrics)
+    if not lat:
+        return "UNGUELTIG", "nur sync_file_range beobachtet; keine Flush-Latenz messbar", metrics
+    if median < min_us:
+        return ("UNGUELTIG", f"{parsed['calls']} Sync-Syscalls, aber Median {median:.1f} us < {min_us:g} us: "
+                             "Medium ohne wirksamen Flush (Durability-Zahlen sind Obergrenzen)", metrics)
+    return ("PASS", f"{parsed['calls']} Sync-Syscalls, fsync/fdatasync-Median {median:.1f} us "
+                    "(Wanduhrzeit, inklusive strace-Overhead)", metrics)
+
+
 def make_fsync_check(crate: str, bench: str) -> Callable:
     """Plan 0.1: strace-Nachweis, dass pro Append wirklich fsync/fdatasync aufgerufen wird, plus Latenz je Aufruf."""
     def fn(ctx: Ctx, step: Step):
@@ -1578,25 +1631,16 @@ def make_fsync_check(crate: str, bench: str) -> Callable:
         if rc != 0 or not exe:
             return "FAIL", f"Bench-Binary nicht gefunden (rc={rc}) {err[-160:]}"
         trace = ctx.outdir / "logs" / "strace_fsync.txt"
-        env = dict(ctx.env)
-        cmd = ["strace", "-f", "-c", "-o", str(trace), "-e", "trace=fsync,fdatasync,sync_file_range", exe, "--bench",
+        trace.unlink(missing_ok=True)  # nie die Spur eines frueheren Laufs auswerten
+        env = dict(ctx.env, LC_ALL="C")
+        cmd = ["strace", "-f", "-T", "-o", str(trace), "-e", "trace=fsync,fdatasync,sync_file_range", exe, "--bench",
                "append_always_sync", "--warm-up-time", "0.3", "--measurement-time", "1", "--sample-size", "10", "--noplot"]
         rc, o, e = capture(cmd, ctx.root, env, 600)
         txt = read(trace)
         Path(step.log).write_text(f"$ {' '.join(cmd)}\nrc={rc}\n{o[-2000:]}\n{e[-2000:]}\n\n{txt}")
-        if "Operation not permitted" in e + txt or (rc not in (0, None) and not txt):
-            return "SKIPPED", "LUECKE: strace nicht erlaubt (ptrace-Rechte) oder Bench-Lauf scheiterte: " + (e or o)[-120:]
-        calls, usec = 0, []
-        for m in re.finditer(r"^\s*[\d.]+\s+[\d.]+\s+(\d+)\s+(\d+)\s+\d*\s*(fsync|fdatasync|sync_file_range)\s*$", txt, re.M):
-            calls += int(m.group(2))
-            usec.append(int(m.group(1)))
-        step.metrics.update(fsync_calls=calls, fsync_usec_pro_aufruf=max(usec) if usec else 0)
-        if calls == 0:
-            return "FAIL", "KEIN fsync/fdatasync-Syscall im Always-Sync-Pfad: echter Durability-Defekt (P0), nicht nur Medium"
-        if usec and max(usec) < ctx.args.fsync_min_us:
-            return "UNGUELTIG", (f"{calls} fsync-Syscalls, aber {max(usec)} us/Aufruf < {ctx.args.fsync_min_us:g} us: "
-                                 "Medium ohne wirksamen Flush (Durability-Zahlen sind Obergrenzen)")
-        return "PASS", f"{calls} fsync-Syscalls, {max(usec) if usec else '?'} us/Aufruf (strace-Overhead inklusive)"
+        status, msg, metrics = evaluate_fsync_trace(rc, txt, e, ctx.args.fsync_min_us)
+        step.metrics.update(metrics)
+        return status, msg
     return fn
 
 
