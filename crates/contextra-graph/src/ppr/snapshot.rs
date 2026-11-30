@@ -4,12 +4,11 @@
 //! # Zweck
 //! Ermöglicht reproduzierbare PageRank-Berechnungen auf historischen Transaktionsständen.
 
-use crate::csr::types::{EdgePayload, InternalIndex};
+use crate::csr::types::EdgePayload;
 use crate::csr::visibility::is_edge_visible_bitemporal;
 use crate::csr::GraphInner;
 use crate::ppr::{compute_ppr_with_context, DeletedView, PprContext};
 use contextra_types::{EntityId, PprConfig, TxId};
-use std::collections::HashMap;
 
 fn filter_node_visible_edges(inner: &GraphInner, i: usize, as_of_tx: TxId) -> Vec<EdgePayload> {
     let mut visible_edges = Vec::new();
@@ -67,7 +66,7 @@ fn filter_node_visible_edges(inner: &GraphInner, i: usize, as_of_tx: TxId) -> Ve
 }
 
 fn populate_snapshot_hyperedges(inner: &GraphInner, snapshot: &mut GraphInner, as_of_tx: TxId) {
-    for (&hedge_id, hedge) in &inner.hyperedges {
+    for (&hedge_id, hedge) in inner.hyperedges.iter() {
         if is_edge_visible_bitemporal(
             hedge.tx_valid_from,
             hedge.tx_valid_to,
@@ -76,20 +75,18 @@ fn populate_snapshot_hyperedges(inner: &GraphInner, snapshot: &mut GraphInner, a
             hedge.business_valid_to,
             None,
         ) {
-            snapshot.hyperedges.insert(hedge_id, hedge.clone());
-            for p in hedge.participants.iter() {
-                snapshot
-                    .hyperedge_index
-                    .entry(p.entity)
-                    .or_default()
-                    .insert(hedge_id);
+            std::sync::Arc::make_mut(&mut snapshot.hyperedges).insert(hedge_id, hedge.clone());
+            {
+                let hidx = std::sync::Arc::make_mut(&mut snapshot.hyperedge_index);
+                for p in hedge.participants.iter() {
+                    hidx.entry(p.entity).or_default().insert(hedge_id);
+                }
             }
-            for &child_id in hedge.child_edge_ids.iter() {
-                snapshot
-                    .child_to_parents
-                    .entry(child_id)
-                    .or_default()
-                    .insert(hedge_id);
+            if !hedge.child_edge_ids.is_empty() {
+                let c2p = std::sync::Arc::make_mut(&mut snapshot.child_to_parents);
+                for &child_id in hedge.child_edge_ids.iter() {
+                    c2p.entry(child_id).or_default().insert(hedge_id);
+                }
             }
         }
     }
@@ -114,18 +111,18 @@ pub(crate) fn compute_ppr_at(
     snapshot.communities = inner.communities.clone();
     snapshot.communities_loaded = inner.communities_loaded;
 
-    let mut snapshot_pending: HashMap<InternalIndex, Vec<EdgePayload>> = HashMap::new();
     let mut pending_count = 0;
 
     for i in 0..num_nodes {
         let visible_edges = filter_node_visible_edges(inner, i, as_of_tx);
         if !visible_edges.is_empty() {
             pending_count += visible_edges.len();
-            snapshot_pending.insert(i, visible_edges);
+            for edge in visible_edges {
+                snapshot.pending_edges.push_edge(i, edge);
+            }
         }
     }
 
-    snapshot.pending_edges = snapshot_pending;
     snapshot.pending_edge_count = pending_count;
 
     populate_snapshot_hyperedges(inner, &mut snapshot, as_of_tx);

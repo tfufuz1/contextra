@@ -63,7 +63,7 @@ impl GraphIndexExt for CsrGraph {
                 if target_idx < inner.entities.len() {
                     inner.entities[target_idx] = sentinel_entity();
                 }
-                inner.communities.remove(&entity);
+                std::sync::Arc::make_mut(&mut inner.communities).remove(&entity);
                 inner.is_dirty = true;
             }
 
@@ -93,8 +93,7 @@ pub(crate) fn add_entity_impl<'a>(
         validate_tx_id_heuristic(tx, "add_entity");
         {
             let mut inner = graph.inner_write();
-            inner
-                .staged_entities
+            std::sync::Arc::make_mut(&mut inner.staged_entities)
                 .insert((tx, entity.id), entity.clone());
         }
 
@@ -151,8 +150,7 @@ pub(crate) fn add_edge_impl<'a>(
 
         {
             let mut inner = graph.inner_write();
-            inner
-                .staged_edges
+            std::sync::Arc::make_mut(&mut inner.staged_edges)
                 .entry((tx, edge.from))
                 .or_default()
                 .push(StagedEdgePayload {
@@ -211,8 +209,7 @@ pub(crate) fn remove_edge_impl<'a>(
         validate_tx_id_heuristic(tx, "remove_edge");
         {
             let mut inner = graph.inner_write();
-            inner
-                .staged_removals
+            std::sync::Arc::make_mut(&mut inner.staged_removals)
                 .entry(tx)
                 .or_default()
                 .push((from, to));
@@ -227,8 +224,11 @@ pub(crate) fn remove_edge_impl<'a>(
 }
 
 fn commit_staged_entities(inner: &mut super::super::inner::GraphInner, tx: TxId) {
+    if inner.staged_entities.is_empty() {
+        return;
+    }
     let mut tx_entities = Vec::new();
-    inner.staged_entities.retain(|&(t, id), entity| {
+    std::sync::Arc::make_mut(&mut inner.staged_entities).retain(|&(t, id), entity| {
         if t == tx {
             tx_entities.push((id, entity.clone()));
             false
@@ -250,8 +250,11 @@ fn commit_staged_entities(inner: &mut super::super::inner::GraphInner, tx: TxId)
 }
 
 fn commit_staged_edges(inner: &mut super::super::inner::GraphInner, tx: TxId) {
+    if inner.staged_edges.is_empty() {
+        return;
+    }
     let mut tx_edges = Vec::new();
-    inner.staged_edges.retain(|&(t, from_id), edges| {
+    std::sync::Arc::make_mut(&mut inner.staged_edges).retain(|&(t, from_id), edges| {
         if t == tx {
             tx_edges.push((from_id, std::mem::take(edges)));
             false
@@ -267,8 +270,7 @@ fn commit_staged_edges(inner: &mut super::super::inner::GraphInner, tx: TxId) {
             for edge in edges {
                 let to_idx = inner.get_or_create_index(edge.target);
                 if let Some(doc_id) = edge.source_doc_id {
-                    inner
-                        .doc_to_edges
+                    std::sync::Arc::make_mut(&mut inner.doc_to_edges)
                         .entry(doc_id)
                         .or_default()
                         .insert((from_id, edge.target));
@@ -283,15 +285,11 @@ fn commit_staged_edges(inner: &mut super::super::inner::GraphInner, tx: TxId) {
                     source_doc_id: edge.source_doc_id,
                 });
             }
-            for edge in &converted_edges {
-                inner.add_to_out_weight_sum(from_idx, edge.weight);
-            }
             let count = converted_edges.len();
-            inner
-                .pending_edges
-                .entry(from_idx)
-                .or_default()
-                .extend(converted_edges);
+            for edge in converted_edges {
+                inner.add_to_out_weight_sum(from_idx, edge.weight);
+                inner.pending_edges.push_edge(from_idx, edge);
+            }
             inner.pending_edge_count += count;
         }
         inner.is_dirty = true;
@@ -299,7 +297,10 @@ fn commit_staged_edges(inner: &mut super::super::inner::GraphInner, tx: TxId) {
 }
 
 fn commit_staged_removals(inner: &mut super::super::inner::GraphInner, tx: TxId) {
-    if let Some(tx_removals) = inner.staged_removals.remove(&tx) {
+    if !inner.staged_removals.contains_key(&tx) {
+        return;
+    }
+    if let Some(tx_removals) = std::sync::Arc::make_mut(&mut inner.staged_removals).remove(&tx) {
         for (from_id, to_id) in tx_removals {
             let from_idx = inner.id_map.get(&from_id).copied();
             let to_idx = inner.id_map.get(&to_id).copied();
@@ -307,7 +308,7 @@ fn commit_staged_removals(inner: &mut super::super::inner::GraphInner, tx: TxId)
                 if let Some(pending) = inner.pending_edges.get_mut(&f_idx) {
                     pending.retain(|edge| edge.target != t_idx);
                 }
-                inner.tombstoned_edges.insert((f_idx, t_idx));
+                std::sync::Arc::make_mut(&mut inner.tombstoned_edges).insert((f_idx, t_idx));
                 inner.is_dirty = true;
                 inner.recompute_node_out_weight_sum(f_idx);
             }

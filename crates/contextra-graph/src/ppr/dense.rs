@@ -115,11 +115,13 @@ pub(crate) fn compute_out_weight_sums(
         ctx.out_weight_sums.resize(n, 0.0);
     }
     if deleted_nodes.is_empty() && inner.hyperedges.is_empty() && inner.out_weight_sums.len() >= n {
-        if let (Some(dst), Some(src)) = (
-            ctx.out_weight_sums.get_mut(..n),
-            inner.out_weight_sums.get(..n),
-        ) {
-            dst.copy_from_slice(src);
+        for (dst, &src) in ctx
+            .out_weight_sums
+            .iter_mut()
+            .zip(inner.out_weight_sums.iter())
+            .take(n)
+        {
+            *dst = src;
         }
     } else {
         for i in 0..n {

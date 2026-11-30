@@ -12,8 +12,9 @@ impl CsrGraph {
     // ANCHOR[contextra-graph:SRC-CSR-GRAPH-READ-COMMUNITIES-001]
     pub fn set_communities_batch(&self, assignments: &[crate::CommunityAssignment]) {
         let mut inner = self.inner_write();
+        let comms = std::sync::Arc::make_mut(&mut inner.communities);
         for a in assignments {
-            inner.communities.insert(a.entity_id, a.community_id);
+            comms.insert(a.entity_id, a.community_id);
         }
         inner.communities_loaded = true;
     }
@@ -47,7 +48,7 @@ impl CsrGraph {
                     if let Ok(key_str) = std::str::from_utf8(key_payload) {
                         let eid = EntityId::from(key_str);
                         if let Ok(comm_id) = serde_json::from_slice::<u64>(&raw_val) {
-                            inner.communities.insert(eid, comm_id);
+                            std::sync::Arc::make_mut(&mut inner.communities).insert(eid, comm_id);
                         }
                     }
                 }
