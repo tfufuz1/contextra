@@ -1,6 +1,6 @@
 # Contextra — Globale Mikrofeingranulare Schnittstellenspezifikation
 
-**Repository:** `contextra` (Workspace-Root) · **Generiert am:** 2026-11-29
+**Repository:** `contextra` (Workspace-Root) · **Generiert am:** 2026-11-30
 **Erzeugt durch:** `scripts/generate_interface_spec.py` (automatisierte, reproduzierbare Vollanalyse aller Workspace-Crates)
 **Methodik:** Statische Extraktion aller `pub`-Symbole (Traits, Structs, Enums, Funktionen, Typ-Aliase, Konstanten) aus jedem `src/**/*.rs` je Crate, angereichert mit den Original-Doc-Kommentaren (`///`, `//!`), den `Cargo.toml`-Metadaten (Abhängigkeiten, Feature-Flags) und der `lib.rs`-Re-Export-Oberfläche. Test-Module (`#[cfg(test)] mod tests`) sind ausgeschlossen.
 
@@ -11,13 +11,13 @@
 | Kennzahl | Wert |
 |---|---|
 | Analysierte Fach-Crates (`crates/*`) | 17 |
-| Extrahierte öffentliche Symbole gesamt | **3512** |
+| Extrahierte öffentliche Symbole gesamt | **3569** |
 | — davon Public Traits (Schnittstellen im engeren Sinn) | 111 |
-| — davon Public Structs | 578 |
-| — davon Public Enums | 157 |
-| — davon Public Funktionen | 2445 |
-| — davon Typ-Aliase | 44 |
-| — davon Konstanten | 177 |
+| — davon Public Structs | 585 |
+| — davon Public Enums | 162 |
+| — davon Public Funktionen | 2481 |
+| — davon Typ-Aliase | 45 |
+| — davon Konstanten | 185 |
 
 ---
 
@@ -2838,7 +2838,7 @@ pub trait VfsFile : Send + Sync {
 | **Status** | Fertig |
 | **Zweck** | SeqLog, SnapshotRegistry und transaktionaler TxBuffer (MVCC-Isolation). |
 | **Unsafe-Code** | Nein (`#![forbid(unsafe_code)]`) |
-| **Interne Abhängigkeiten** | `contextra-ports`, `contextra-types` |
+| **Interne Abhängigkeiten** | `contextra-ports`, `contextra-sync`, `contextra-types` |
 | **Externe Abhängigkeiten (Auswahl)** | `ahash`, `bytes`, `parking_lot`, `serde`, `thiserror`, `tracing` |
 
 ### Modul- und Re-Export-Oberfläche (lib.rs)
@@ -2926,7 +2926,7 @@ pub trait StagedOpSize {
 | `DEFAULT_SHARD_COUNT` | `usize` | Standardanzahl an Partitionen (Shards) im Transaktionspuffer (64 Shards). |
 | `STAGING_ENTRY_OVERHEAD_BYTES` | `usize` | Fester Speicher-Overhead pro gepufferter Operation (32 Bytes). |
 
-### Öffentliche Funktionen (140)
+### Öffentliche Funktionen (141)
 
 | Signatur | Beschreibung | Datei |
 |---|---|---|
@@ -3017,6 +3017,7 @@ pub trait StagedOpSize {
 | `pub fn pruned_through(&self) -> u64` | Liefert den aktuellen `pruned_through`-Wasserstand. | `src/ssi.rs` |
 | `pub fn record_commit_key(&self, key: &[u8], commit_seq: u64)` | Zeichnet einen committeten Schlüssel zu einer Sequenznummer auf. ### Ablauf: 1. Tombstone-Bit der Commit-Sequenznummer ausmaskieren. 2. Sch… | `src/ssi.rs` |
 | `pub fn record_commit_keys<'a>( &self, keys: impl IntoIterator<Item = &'a [u8]>, commit_seq: u64, )` | Zeichnet eine Menge committeter Schlüssel stapelweise (Batch) zu einer Commit-Sequenznummer auf. | `src/ssi.rs` |
+| `pub fn record_commit_keys_with_seq<'a>( &self, keys: impl IntoIterator<Item = (&'a [u8], u64)>, )` | Zeichnet einen Stapel committeter Schlüssel mit individuellen Commit-Sequenzen auf. Das Tombstone-Bit wird pro Schlüssel maskiert. Damit wi… | `src/ssi.rs` |
 | `pub fn record_prefix(&mut self, prefix: impl Into<Vec<u8>>, snapshot_seq: u64)` | Zeichnet einen Bereichsscan-Präfix zu `snapshot_seq` auf, um Phantom-Reads zu erkennen. Wenn nach diesem Lesezugriff eine andere Transaktio… | `src/ssi.rs` |
 | `pub fn record_read(&mut self, key: impl Into<Vec<u8>>, snapshot_seq: u64)` | Zeichnet einen Lesezugriff auf `key` zu einer bestimmten Snapshot-Sequenznummer `snapshot_seq` auf. ### Ablauf: 1. Maskiere das Tombstone-B… | `src/ssi.rs` |
 | `pub fn register_read(&mut self, key: impl Into<Vec<u8>>, snapshot_seq: u64)` | Alias-Funktion für [`ReadSet::record_read`]. | `src/ssi.rs` |
@@ -3663,7 +3664,7 @@ pub trait LayerWitnessExt {
 | **Status** | In Migration |
 | **Zweck** | HNSW- und DiskANN-Vektorindex-Implementierungen. |
 | **Unsafe-Code** | Nein (`#![forbid(unsafe_code)]`) |
-| **Interne Abhängigkeiten** | `contextra-mvcc`, `contextra-ports`, `contextra-sys`, `contextra-types` |
+| **Interne Abhängigkeiten** | `contextra-ports`, `contextra-sys`, `contextra-types` |
 | **Externe Abhängigkeiten (Auswahl)** | `ahash`, `blake3`, `memmap2`, `parking_lot`, `rand`, `roaring`, `serde`, `subtle`, `thiserror`, `tracing`, `zeroize` |
 
 ### Architekturbeschreibung
@@ -3683,21 +3684,24 @@ pub mod hnsw;
 pub mod persistence;
 pub mod quantize;
 pub mod acorn;
-pub mod candidate_stream;
 pub mod compute_pool;
 pub mod fixed_hasher;
 pub mod partial_rebuild;
 pub mod quantize_rabitq;
-pub use candidate_stream::{VectorCandidateStream, DEFAULT_VECTOR_STREAM_BATCH_SIZE};
-pub use hnsw::erasure::HnswErasure;
+pub mod compat;
+pub use compat::candidate_stream::{VectorCandidateStream, DEFAULT_VECTOR_STREAM_BATCH_SIZE};
+pub use compat::candidate_stream;
+pub use compat::erasure::HnswErasure;
 pub use compute_pool::ComputePool;
 pub use contract::{ BlockTransform, Clock as ContractClock, DistanceFn, Error as ContractError, ExternalId, Index as ContractIndex, Maintain as ContractMaintain, Metric as ContractMetric, Result as ContractResult, Rng as ContractRng, ScoredPoint, };
+pub use error::{ CorruptKind, FormatError, Result as VectorResult, Section, VecError, VectorError, };
 pub use diskann::{DiskAnnConfig, DiskAnnFallbackPolicy, DiskAnnIndex};
-pub use hnsw::{ hnsw_purger, hnsw_scanner, HnswConfig, HnswIndex, HnswPurger, HnswScanner, RebuildStatus, };
+pub use hnsw::{ErasureReceipt, HnswConfig, HnswIndex, RebuildStatus};
+pub use hnsw::{hnsw_purger, hnsw_scanner, HnswPurger, HnswScanner};
 pub use persistence::{HnswHeader, MmapIndex};
 pub use quantize::ScalarQuantizer;
 pub use quantize_rabitq::RaBitQQuantizer;
-pub use types::{Clock, DistanceMetric, DocId, Maintain, MetricsSink, Rng, ScoredDocument, TxId};
+pub use types::{ Clock, DistanceMetric, DocId, Maintain, MetricsSink, Rng, ScoredDocument, SeededRng, TxId, };
 ```
 
 ### Feature-Flags
@@ -3710,11 +3714,11 @@ pub use types::{Clock, DistanceMetric, DocId, Maintain, MetricsSink, Rng, Scored
 | `tracing` | `[]` |
 | `inspect` | `[]` |
 | `experimental` | `["experimental-diskann", "experimental-rabitq", "experimental-predicate-augmented-search"]` |
-| `mmap` | `[]` |
+| `mmap` | `["dep:memmap2", "dep:contextra-sys"]` |
 | `diskann` | `["experimental-diskann"]` |
 | `quantize-rabitq` | `["experimental-rabitq"]` |
 | `docid-128` | `[]` |
-| `experimental-diskann` | `[]` |
+| `experimental-diskann` | `["dep:memmap2"]` |
 | `experimental-rabitq` | `[]` |
 | `experimental-predicate-augmented-search` | `[]` |
 | `graph` | `[]` |
@@ -3962,6 +3966,9 @@ pub trait MetricsSink : Send + Sync {
         value: f64,
         labels: &[(&'static str, &'static str)],
     );
+
+    /// Gauge-Metrik (Standard: keine Ausgabe).
+    fn record_gauge(&self, _name: &str, _value: f64, _labels: &[(&str, &str)]) {}
 }
 ```
 
@@ -3985,7 +3992,7 @@ pub trait Rng : Send + Sync {
 }
 ```
 
-### Öffentliche Datentypen — Structs (59)
+### Öffentliche Datentypen — Structs (64)
 
 | Struct | Felder / Form | Beschreibung | Datei |
 |---|---|---|---|
@@ -4007,23 +4014,25 @@ pub trait Rng : Send + Sync {
 | `DocId` | `(tuple/unit)` | — | `src/types.rs` |
 | `DurabilityState` | `{ poisoned: AtomicBool, }` | Durability-Zustand eines Index. Nach einem Sync-Fehler `poisoned` bis zum Neuladen. | `src/persistence/durable.rs` |
 | `DurableError` | `{ /// Fehlgeschlagener Schritt. pub step: DurableStep, /// Zugrunde liegender I/O-Fehler. pub source: io::Error, }` | Fehler der Durable-Write-Sequenz mit Schrittangabe. | `src/persistence/durable.rs` |
+| `ErasureReceipt` | `{ pub generation: u64, pub ram_zeroized: bool, pub on_disk_rewritten: bool, }` | Result of a persistent document erasure operation. | `src/hnsw/types.rs` |
 | `ExternalId` | `(tuple/unit)` | Externe Identifikationsnummer (128-Bit für breite Kompatibilität). | `src/contract.rs` |
-| `GenericHnswIndex` | `{ pub(super) inner: std::sync::Arc<HnswIndexCore>, pub(super) _kernel: std::marker::PhantomData<K>, }` | Generic HNSW (Hierarchical Navigable Small World) vector index parameterized by distance kernel. | `src/hnsw/types.rs` |
+| `GenericHnswIndex` | `{ pub(crate) inner: std::sync::Arc<HnswIndexCore>, pub(super) _kernel: std::marker::PhantomData<K>, }` | Generic HNSW (Hierarchical Navigable Small World) vector index parameterized by distance kernel. | `src/hnsw/types.rs` |
 | `HnswArena` | `{ pub arena: RwLock<Vec<u32>>, pub offsets: RwLock<Vec<usize>>, pub capacities: RwLock<Vec<usize>>, pub count_offsets: RwLock<Vec<usize>>, pub counts: RwLock<Vec… }` | Contiguous 64-byte aligned arena allocator for HNSW node connections with free-list slot reuse. | `src/hnsw/arena.rs` |
 | `HnswColdCore` | `{ pub config: HnswConfig, pub validation_error: Option<String>, pub tx_buffer: super::staging::VectorTxBuffer, pub quantizer: RwLock<Option<crate::quantize::Scal… }` | — | `src/hnsw/types.rs` |
 | `HnswCompactStats` | `{ /// Anzahl physisch bereinigter Tombstones. pub purged_docs: usize, /// Anzahl verbliebener aktiver Dokumente. pub active_docs: usize, }` | Statistiken über den Kompaktierungsvorgang des HNSW-Vektorindex. | `src/hnsw/vector_index_impl.rs` |
 | `HnswConfig` | `{ /// Vector dimensionality. pub dimension: usize, /// Maximum number of elements. pub max_elements: usize, /// Number of connections per element (M parameter).… }` | — | `src/hnsw/config.rs` |
 | `HnswConfigBuilder` | `{ config: HnswConfig, }` | Builder for HnswConfig with resource limit enforcements to prevent OOM. | `src/hnsw/config.rs` |
-| `HnswErasure` | `{ index: Arc<HnswIndex>, scanner: HnswScanner, }` | HNSW participant in the erasure protocol. | `src/hnsw/erasure.rs` |
+| `HnswErasure` | `{ index: Arc<HnswIndex>, scanner: HnswScanner, }` | HNSW participant in the erasure protocol. | `src/compat/erasure.rs` |
 | `HnswHeader` | `{ magic: u32, version: u16, dimension: u32, m: u32, metric: u8, quantized: u8, q_min: f32, // Legacy v1 field q_max: f32, // Legacy v1 field node_count: u64, ent… }` | The header of an HNSW persistent file. | `src/persistence/header.rs` |
 | `HnswHotCore` | `{ pub nodes: RwLock<Vec<HnswNode>>, #[cfg(not(feature = "docid-128"))] pub doc_to_node: RwLock<BTreeMap<u64, usize>>, #[cfg(feature = "docid-128")] pub doc_to_no… }` | — | `src/hnsw/types.rs` |
 | `HnswIndexCore` | `{ pub hot: HnswHotCore, pub cold: HnswColdCore, }` | The core implementation of the HNSW index. | `src/hnsw/types.rs` |
-| `HnswNode` | `{ pub(super) doc_id: DocId, pub(super) vector: VectorData, pub(super) max_layer: usize, pub(super) committed_tx: u64, }` | A node in the HNSW graph. | `src/hnsw/types.rs` |
-| `HnswPurger` | `{ index: Arc<HnswIndex>, }` | Neutrale Bereinigungs- und Wartungsroutine für Vektorknoten. Als Wartungsprimitiv implementiert. | `src/hnsw/purge.rs` |
-| `HnswScanner` | `{ index: Arc<HnswIndex>, }` | Neutrale Scan- und Validierungsroutine für Vektorknoten. Als Prüfprimitiv implementiert. | `src/hnsw/scanner.rs` |
+| `HnswNode` | `{ pub(crate) doc_id: DocId, pub(crate) vector: VectorData, pub(crate) max_layer: usize, pub(crate) committed_tx: u64, }` | A node in the HNSW graph. | `src/hnsw/types.rs` |
+| `HnswPurger` | `{ index: Arc<HnswIndex>, }` | Neutrale Bereinigungs- und Wartungsroutine für Vektorknoten. Als Wartungsprimitiv implementiert. | `src/compat/purge.rs` |
+| `HnswScanner` | `{ index: Arc<HnswIndex>, }` | Neutrale Scan- und Validierungsroutine für Vektorknoten. Als Prüfprimitiv implementiert. | `src/compat/scanner.rs` |
 | `InjectedDistanceKernel` | `{ pub distance_fn: D, }` | Dynamic adapter enabling any injected [`DistanceFn`] to be used as a [`DistanceKernel`]. | `src/distance.rs` |
-| `MmapIndex` | `{ mmap: std::sync::Arc<memmap2::Mmap>, header: HnswHeader, path: Option<std::path::PathBuf>, }` | A reader for memory-mapped HNSW indices. Felder sind privat (Kapselung, WP-4). Vertrag: Eine Datei ist nach dem Commit immutable; Writer ersetzen sie… | `src/persistence/mmap.rs` |
+| `MmapIndex` | `{ mmap: std::sync::Arc<MappedBytes>, header: HnswHeader, path: Option<std::path::PathBuf>, }` | A reader for memory-mapped HNSW indices. Felder sind privat (Kapselung, WP-4). Vertrag: Eine Datei ist nach dem Commit immutable; Writer ersetzen sie… | `src/persistence/mmap.rs` |
 | `MonotonicCounterClock` | `{ nanos: AtomicU64, }` | Deterministic monotonic counter clock for HNSW vector index. Implements [`Clock`] without any reference to system wall-clock or non-deterministic OS… | `src/hnsw/clock.rs` |
+| `MutationGuard` | `{ needs_repair: &'a AtomicBool, finished: bool, }` | Marks a multi-step graph mutation as requiring repair if dropped before `finish`. | `src/hnsw/types.rs` |
 | `NaiveReferenceIndex` | `{ vectors: Vec<(DocId, Vec<f32>)>, metric: DistanceMetric, }` | Naive reference index performing brute-force search over all stored points. **NICHT für Produktion — O(n) Referenzimplementierung** Serves exclusivel… | `src/acorn/naive_reference.rs` |
 | `NeighborBacklink` | `{ pub neighbor_ram_idx: usize, pub layer: usize, pub updated_connections: Vec<u32>, }` | Back-link connection update for a neighbor node at a specific layer. | `src/hnsw/batch.rs` |
 | `NodeRecord` | `{ #[cfg(not(feature = "docid-128"))] pub doc_id: u64, #[cfg(feature = "docid-128")] pub doc_id: u128, pub max_layer: u8, pub vector_offset: u64, pub connections_… }` | Represents a node's metadata in the flat file. | `src/persistence/node.rs` |
@@ -4033,38 +4042,45 @@ pub trait Rng : Send + Sync {
 | `RaBitQQuantizer` | `{ dimension: usize, /// Row-major orthogonal rotation matrix R of size dimension x dimension. rotation_matrix: Vec<f32>, }` | RaBitQ Quantizer with random orthogonal rotation and scalar metadata. | `src/quantize_rabitq.rs` |
 | `RealFs` | `(tuple/unit)` | Echte Dateisystem-Operationen. | `src/persistence/durable.rs` |
 | `RebuildGuard` | `(tuple/unit)` | — | `src/hnsw/types.rs` |
-| `ResidualReport` | `{ /// Ob die ID noch in der ID-zu-Knoten-Zuordnung auffindbar ist. pub in_id_map: bool, /// Ob im zugehörigen Slot noch Vektordaten ungleich Null liegen. pub non… }` | Struktur für die lesende Inspektionssicht (`inspect`-Sicht). Ermittelt, ob Spuren einer Dokument-ID bzw. eines Vektors noch in ID-Mappings, Slots (Ni… | `src/hnsw/scanner.rs` |
+| `ResidualReport` | `{ /// Ob die ID noch in der ID-zu-Knoten-Zuordnung auffindbar ist. pub in_id_map: bool, /// Ob im zugehörigen Slot noch Vektordaten ungleich Null liegen. pub non… }` | Struktur für die lesende Inspektionssicht (`inspect`-Sicht). Ermittelt, ob Spuren einer Dokument-ID bzw. eines Vektors noch in ID-Mappings, Slots (Ni… | `src/compat/scanner.rs` |
 | `ScalarDistance` | `{ pub metric: ContractMetric, }` | Crate-local scalar distance function implementing [`DistanceFn`]. | `src/distance.rs` |
 | `ScalarKernel` | `(tuple/unit)` | Complete, safe, scalar reference implementation using safe iterators and chunking. | `src/distance.rs` |
 | `ScalarQuantizer` | `{ pub(crate) mins: Vec<f32>, pub(crate) maxes: Vec<f32>, pub(crate) scales: Vec<f32>, pub(crate) inv_scales: Vec<f32>, pub(crate) dimension: usize, #[serde(skip,… }` | An 8-bit Scalar Quantizer (SQ8) with per-dimension scaling. Quantization reduces the memory footprint of vector storage by 4x. Per-dimension scaling… | `src/quantize/mod.rs` |
 | `ScoredDocument` | `{ /// Dokument-ID des Treffers. pub doc_id: DocId, /// Ähnlichkeitswert (Score, höher ist ähnlicher). pub score: f32, /// Distanzwert (niedriger ist näher). pub… }` | Suchergebnis mit Dokument-ID und Relevanz-Score / Distanz. | `src/types.rs` |
 | `ScoredPoint` | `{ /// Externe Identifikationsnummer des Punkts. pub id: ExternalId, /// Ähnlichkeitswert (höher = besser, total geordnet). pub score: f32, }` | Trefferpunkt mit Distanz-/Ähnlichkeitsbewertung. | `src/contract.rs` |
 | `SeededRng` | `{ state: std::sync::atomic::AtomicU64, }` | Einfacher deterministischer SplitMix64 RNG. | `src/types.rs` |
+| `SeqLogEntry` | `{ /// Dokument-Identifikator. pub doc_id: DocId, /// Sequenz der Einfügung. pub insert_seq: u64, /// Sequenz der Löschung, falls vorhanden. pub delete_seq: Optio… }` | Ein Eintrag der Versionshistorie: Einfügung und optional Löschung eines Dokuments. | `src/hnsw/seq_log.rs` |
+| `SequenceLog` | `{ entries: Vec<SeqLogEntry>, pinned_snapshots: AHashMap<u64, Vec<u64>>, compacted_below: Option<u64>, deletions: AHashMap<DocId, u64>, max_pin_duration: Duration… }` | Versionsprotokoll mit Snapshot-Pins und Compaction. | `src/hnsw/seq_log.rs` |
 | `SnapshotPinGuard` | `(tuple/unit)` | — | `src/hnsw/types.rs` |
 | `Sq8Bias` | `{ /// Mean quantization error across distance computations. pub mean_bias: f32, /// Variance of quantization error across distance computations. pub variance_bia… }` | Measured quantization bias and variance statistics for SQ8 distance calculations. | `src/hnsw/sq8_bias.rs` |
 | `SystemClock` | `(tuple/unit)` | Standardmäßige Implementierung von [`Clock`] auf Basis von `std::time::SystemTime` / `Instant`. | `src/types.rs` |
 | `TaskHandle` | `{ rx: Receiver<T>, }` | Handle to await the outcome of a task submitted to [`ComputePool`]. | `src/compute_pool.rs` |
 | `TraversalTracker` | `{ config: PartialRebuildConfig, visited_ring: VecDeque<Vec<u64>>, // Ein Vec<u64> pro Traversierungsaufruf }` | Ringpuffer für besuchte HNSW-Knoten-IDs während ef_search-Traversierungen. | `src/partial_rebuild.rs` |
 | `TxId` | `(tuple/unit)` | — | `src/types.rs` |
-| `VectorCandidateStream` | `{ index: &'a V, query: Vec<f32>, seq_no: Option<u64>, batch_size: usize, buffer: VecDeque<ScoredDocument>, seen: BTreeSet<DocId>, fetched_k: usize, yielded: usiz… }` | On-demand loading async pull-stream for vector search candidates. # Candidate Ordering & Determinism Vector search scores represent relevance (higher… | `src/candidate_stream.rs` |
-| `VectorTxBuffer` | `{ inner: contextra_mvcc::TxBuffer<Vec<f32>>, }` | Transaction staging buffer for vector operations. Encapsulates transactional staging locally, isolating from direct coupling to storage transaction b… | `src/hnsw/staging.rs` |
+| `VectorCandidateStream` | `{ index: &'a V, query: Vec<f32>, seq_no: Option<u64>, batch_size: usize, buffer: VecDeque<ScoredDocument>, seen: BTreeSet<DocId>, fetched_k: usize, yielded: usiz… }` | On-demand loading async pull-stream for vector search candidates. # Candidate Ordering & Determinism Vector search scores represent relevance (higher… | `src/compat/candidate_stream.rs` |
+| `VectorIndexStats` | `{ /// Anzahl aktiver (nicht gelöschter) Vektoren. pub num_vectors: usize, /// Geschätzter Speicherbedarf in Bytes. pub memory_usage_bytes: usize, /// Anzahl der… }` | Laufzeitstatistik eines Vektorindex (lokale Form, Abbildung auf den Port in `compat`). | `src/types.rs` |
+| `VectorTxBuffer` | `{ state: Mutex<StagingState>, }` | Transaktions-Staging-Puffer für Vektoroperationen. | `src/hnsw/staging.rs` |
 
-### Öffentliche Datentypen — Enums (10)
+### Öffentliche Datentypen — Enums (14)
 
 | Enum | Varianten | Beschreibung | Datei |
 |---|---|---|---|
 | `AcornError` | `/// Dimension mismatch between query and vector database points. DimensionMismatch { /// Expected dimension. expected: usize, /// Provided query dimension. got: usize, }, /// Invalid search parameter…` | Errors occurring during ACORN search or graph traversal operations. | `src/acorn/mod.rs` |
+| `CorruptKind` | `#[error("truncated")] Truncated, #[error("checksum mismatch")] Checksum, #[error("offset or length out of bounds")] OutOfBounds, #[error("bad neighbor")] BadNeighbor,` | Art einer nachgewiesenen Persistenzkorruption. | `src/error.rs` |
 | `DiskAnnFallbackPolicy` | `/// Transparently fall back to in-memory HNSW index on load failure or detected corruption. #[default] UseHnswOnFailure, /// Immediately return a typed error on load failure or index corruption. Fail…` | Fallback behavior policy when DiskANN loading, integrity checks, or reads fail. | `src/diskann/config.rs` |
 | `DistanceMetric` | `/// Kosinus-Distanz ($1 - \text{sim}$). #[default] Cosine, /// Euklidische Distanz ($L_2$). Euclidean, /// Skalarprodukt (Dot-Produkt, invertiert für Minimierung). DotProduct,` | — | `src/types.rs` |
 | `DurableStep` | `/// Anlegen der Temp-Datei. Create, /// Schreiben in die Temp-Datei. Write, /// `fsync` der Temp-Datei. SyncFile, /// Atomares `rename` auf das Ziel. Rename, /// Öffnen des Elternverzeichnisses. DirO…` | Schritt der Durable-Write-Sequenz, in dem ein Fehler auftrat. | `src/persistence/durable.rs` |
 | `Error` | `/// Ungültige Eingabedaten. #[error("ungültige Eingabedaten: {0}")] InvalidInput(&'static str), /// Kapazitätsgrenze überschritten. #[error("Kapazitätsgrenze überschritten: gefordert {requested}, max…` | — | `src/contract.rs` |
+| `FormatError` | `#[error("unsupported format version")] UnsupportedVersion, #[error("unsupported required flags")] UnsupportedFlags, #[error("doc id width mismatch")] DocIdWidth, #[error("bad magic")] BadMagic,` | Persistenzabschnitt, in dem eine Korruption festgestellt wurde. | `src/error.rs` |
 | `Metric` | `/// Kosinus-Distanz. Cosine, /// Euklidische Distanz. Euclidean, /// Skalarprodukt. DotProduct,` | Unterstützte Distanzmetriken. | `src/contract.rs` |
 | `RebuildStatus` | `/// Kein Rebuild läuft oder geplant. Idle, /// Rebuild läuft gerade im Hintergrund. Running, /// Rebuild wurde getriggert, startet bald. Pending,` | — | `src/hnsw/types.rs` |
+| `Section` | `#[error("header")] Header, #[error("nodes")] Nodes, #[error("vectors")] Vectors, #[error("connections")] Connections, #[error("calibration")] Calibration, #[error("trailer")] Trailer,` | Persistenzabschnitt einer korrupten Datei. | `src/error.rs` |
+| `SeqLogChange` | `/// Einfügung eines Dokuments. Insert { /// Dokument-Identifikator. doc_id: DocId, /// Sequenz der Einfügung. seq: u64, }, /// Löschung eines Dokuments. Delete { /// Dokument-Identifikator. doc_id: D…` | Änderung der Historie, geordnet nach Sequenz. | `src/hnsw/seq_log.rs` |
 | `VectorData` | `/// Standard 32-bit floating point vectors. F32(Vec<f32>), /// 8-bit quantized vectors (SQ8). U8(Vec<u8>),` | — | `src/hnsw/types.rs` |
-| `VectorError` | `/// Invalid input or configuration parameter. #[error("invalid input: {0}")] InvalidInput(String), /// Index structure corruption or inconsistency. #[error("index error: {0}")] Index(String), /// Dim…` | Error states of `contextra-vector`. | `src/error.rs` |
+| `VectorError` | `/// Explizite Format- oder Versionsabweichung. #[error("format: {0}")] Format(FormatError), /// Geprüfte Datei ist korrupt. #[error("corrupt: {section} @{offset}: {kind}")] Corrupt { section: Section…` | Fehlerzustände von `contextra-vector`. | `src/error.rs` |
 | `VectorStagingOp` | `/// Insertion or update of a vector for a document. Insert { doc_id: DocId, embedding: Vec<f32> }, /// Deletion of a document vector. Delete { doc_id: DocId },` | Operation within a transactional staging buffer. | `src/hnsw/staging.rs` |
 
-### Typ-Aliase (6)
+### Typ-Aliase (7)
 
 | Alias | Definition | Beschreibung |
 |---|---|---|
@@ -4073,9 +4089,10 @@ pub trait Rng : Send + Sync {
 | `FixedHashSet` | `type FixedHashSet<T> = HashSet<T, RandomState>` | A deterministic `HashSet` using constant seeds. |
 | `HnswIndex` | `type HnswIndex= GenericHnswIndex<ScalarKernel>` | The default HNSW vector index using the scalar reference distance kernel. |
 | `Result` | `type Result<T> = core::result::Result<T, Error>` | Standard-Result-Typ für Vertragsoperationen. |
-| `Result` | `type Result<T> = std::result::Result<T, VectorError>` | Standard Result type for `contextra-vector`. |
+| `Result` | `type Result<T> = std::result::Result<T, VectorError>` | Standard-Ergebnistyp von `contextra-vector`. |
+| `VecError` | `type VecError= VectorError` | Eigenständiger Kurzname des Vector-Fehlertyps. |
 
-### Konstanten (18)
+### Konstanten (26)
 
 | Konstante | Typ | Beschreibung |
 |---|---|---|
@@ -4087,8 +4104,16 @@ pub trait Rng : Send + Sync {
 | `DEFAULT_VECTOR_STREAM_BATCH_SIZE` | `usize` | Default batch size for vector candidate retrieval. |
 | `HNSW_MAGIC` | `u32` | Magic number for HNSW files (0x484E5357 = "HNSW"). |
 | `HNSW_REBUILD_DELETION_RATIO` | `f64` | Standard-Löschanteil (0.10 = 10 % gelöschte Knoten), ab dem ein Rebuild getriggert wird. |
+| `HNSW_V3_COMMIT_MAGIC` | `u64` | Commit marker appended to v3 snapshots. |
+| `HNSW_V3_TRAILER_SIZE` | `usize` | Trailersize: commit_magic (8) + file_len (8) + blake3_full (32). |
 | `HNSW_VERSION` | `u16` | Current file format version. |
+| `HNSW_VERSION_V1` | `u16` | — |
+| `HNSW_VERSION_V2` | `u16` | — |
+| `HNSW_VERSION_V3` | `u16` | — |
+| `MAX_OPS_PER_TX` | `usize` | Maximale Anzahl gepufferter Operationen je Transaktion. |
 | `MAX_SEARCH_K` | `usize` | Maximal zulässiges `k` für Nachbarschaftssuchen. |
+| `MAX_TOTAL_STAGED_BYTES` | `usize` | Globales Byte-Budget über alle Transaktionen (256 MiB). |
+| `MAX_TX_STAGED_BYTES` | `usize` | Maximales Byte-Budget je Transaktion (16 MiB). |
 | `MIN` | `Self` | Kleinstmöglicher Bezeichner. |
 | `SENTINEL_NO_ENTRY_POINT` | `u32` | Sentinel-Wert für ungültigen / nicht gesetzten Entry-Point in HNSW. |
 | `SIZE` | `usize` | — |
@@ -4098,7 +4123,7 @@ pub trait Rng : Send + Sync {
 | `SYSTEM` | `Self` | Transaktion 0 (System/Baseline). |
 | `TOMBSTONE_BIT` | `u64` | Bitmaske für Tombstone-Markierung in Sequenznummern. |
 
-### Öffentliche Funktionen (282)
+### Öffentliche Funktionen (307)
 
 | Signatur | Beschreibung | Datei |
 |---|---|---|
@@ -4106,21 +4131,29 @@ pub trait Rng : Send + Sync {
 | `pub fn from_vectors(vectors: Vec<(DocId, Vec<f32>)>) -> Self` | Creates a `NaiveReferenceIndex` pre-populated with vectors using Euclidean distance. | `src/acorn/naive_reference.rs` |
 | `pub fn insert(&mut self, id: DocId, vector: Vec<f32>)` | Inserts a document vector into the index. | `src/acorn/naive_reference.rs` |
 | `pub fn new(metric: DistanceMetric) -> Self` | Creates a new empty `NaiveReferenceIndex` with the specified distance metric. | `src/acorn/naive_reference.rs` |
-| `pub fn fetched_depth(&self) -> usize` | Returns the last $k$ search depth requested from the vector index. | `src/candidate_stream.rs` |
-| `pub fn is_exhausted(&self) -> bool` | Returns whether the candidate stream is exhausted. | `src/candidate_stream.rs` |
-| `pub fn new(index: &'a V, query: impl Into<Vec<f32>>, seq_no: Option<u64>) -> Self` | Creates a new vector candidate stream for a query and index snapshot. | `src/candidate_stream.rs` |
-| `pub async fn next_batch(&mut self) -> Result<Vec<ScoredDocument>>` | Fetches the next batch of candidate documents (up to `batch_size`). Returns an empty `Vec` when exhausted. | `src/candidate_stream.rs` |
-| `pub async fn next_doc(&mut self) -> Result<Option<DocId>>` | Fetches the next single candidate document ID. Returns `Ok(None)` when exhausted. | `src/candidate_stream.rs` |
-| `pub fn with_batch_size(mut self, n: usize) -> Self` | Sets a custom batch size (minimum 1). | `src/candidate_stream.rs` |
-| `pub fn yielded(&self) -> usize` | Returns the total number of items yielded so far. | `src/candidate_stream.rs` |
 | `pub fn f32_to_usize(val: f32) -> Result<usize>` | Converts `f32` to `usize` defensively with bounds validation. | `src/casting.rs` |
 | `pub fn f64_to_usize(val: f64) -> Result<usize>` | Converts `f64` to `usize` defensively with bounds validation. | `src/casting.rs` |
-| `pub fn to_u32(val: usize) -> Result<u32>` | Converts `usize` to `u32`, returning `ContextraError::invalid_input` if out of bounds. | `src/casting.rs` |
+| `pub fn to_u32(val: usize) -> Result<u32>` | Converts `usize` to `u32`, returning `VectorError::invalid_input` if out of bounds. | `src/casting.rs` |
 | `pub fn to_u64(val: usize) -> u64` | Converts `usize` to `u64`. Infallible on 32-bit and 64-bit platforms. | `src/casting.rs` |
-| `pub fn to_u8(val: usize) -> Result<u8>` | Converts `usize` to `u8`, returning `ContextraError::invalid_input` if out of bounds. | `src/casting.rs` |
+| `pub fn to_u8(val: usize) -> Result<u8>` | Converts `usize` to `u8`, returning `VectorError::invalid_input` if out of bounds. | `src/casting.rs` |
 | `pub fn u32_to_usize(val: u32) -> usize` | Converts `u32` to `usize`. On supported architectures (32-bit and 64-bit), this is infallible. | `src/casting.rs` |
-| `pub fn u64_to_u32(val: u64) -> Result<u32>` | Converts `u64` to `u32`, returning `ContextraError::invalid_input` if out of bounds. | `src/casting.rs` |
-| `pub fn u64_to_usize(val: u64) -> Result<usize>` | Converts `u64` to `usize`, returning `ContextraError::invalid_input` if out of bounds. | `src/casting.rs` |
+| `pub fn u64_to_u32(val: u64) -> Result<u32>` | Converts `u64` to `u32`, returning `VectorError::invalid_input` if out of bounds. | `src/casting.rs` |
+| `pub fn u64_to_usize(val: u64) -> Result<usize>` | Converts `u64` to `usize`, returning `VectorError::invalid_input` if out of bounds. | `src/casting.rs` |
+| `pub fn fetched_depth(&self) -> usize` | Returns the last $k$ search depth requested from the vector index. | `src/compat/candidate_stream.rs` |
+| `pub fn is_exhausted(&self) -> bool` | Returns whether the candidate stream is exhausted. | `src/compat/candidate_stream.rs` |
+| `pub fn new(index: &'a V, query: impl Into<Vec<f32>>, seq_no: Option<u64>) -> Self` | Creates a new vector candidate stream for a query and index snapshot. | `src/compat/candidate_stream.rs` |
+| `pub async fn next_batch(&mut self) -> Result<Vec<ScoredDocument>>` | Fetches the next batch of candidate documents (up to `batch_size`). Returns an empty `Vec` when exhausted. | `src/compat/candidate_stream.rs` |
+| `pub async fn next_doc(&mut self) -> Result<Option<DocId>>` | Fetches the next single candidate document ID. Returns `Ok(None)` when exhausted. | `src/compat/candidate_stream.rs` |
+| `pub fn with_batch_size(mut self, n: usize) -> Self` | Sets a custom batch size (minimum 1). | `src/compat/candidate_stream.rs` |
+| `pub fn yielded(&self) -> usize` | Returns the total number of items yielded so far. | `src/compat/candidate_stream.rs` |
+| `pub fn new(index: Arc<HnswIndex>) -> Self` | Creates an erasure layer for an index. | `src/compat/erasure.rs` |
+| `pub fn hnsw_purger(index: Arc<HnswIndex>) -> Arc<dyn Purger>` | Erzeugt einen `Arc<dyn Purger>` für einen HNSW Index. | `src/compat/purge.rs` |
+| `pub fn new(index: Arc<HnswIndex>) -> Self` | Erzeugt einen neuen `HnswPurger`. | `src/compat/purge.rs` |
+| `pub fn has_residual(&self) -> bool` | Gibt an, ob noch irgendwelche Restspuren (ID, Vektorbytes, Kanten, Staging) existieren. | `src/compat/scanner.rs` |
+| `pub fn hnsw_scanner(index: Arc<HnswIndex>) -> Arc<dyn LayerScanner>` | Erzeugt einen `Arc<dyn LayerScanner>` für einen HNSW Index. | `src/compat/scanner.rs` |
+| `pub fn inspect_residual(&self, doc_id: DocId) -> ResidualReport` | Lesende Inspektionssicht: Prüft, ob `doc_id` noch in Slots, Kanten oder Puffern vorkommt. | `src/compat/scanner.rs` |
+| `pub fn new(index: Arc<HnswIndex>) -> Self` | Erzeugt einen neuen `HnswScanner`. | `src/compat/scanner.rs` |
+| `pub fn scan_units(&self, session: &mut ScanSession, _ctx: &RequestContext) -> Result<()>` | Führt den Schicht-Scan für den HNSW-Index aus. | `src/compat/scanner.rs` |
 | `pub fn active_jobs(&self) -> usize` | Returns the number of jobs currently executing in worker threads. | `src/compute_pool.rs` |
 | `pub fn execute<F>(&self, f: F) where F: FnOnce() + Send + 'static,` | Submits a fire-and-forget closure for execution on the pool. | `src/compute_pool.rs` |
 | `pub fn join(self) -> Result<T, std::sync::mpsc::RecvError>` | Waits for the task to complete and returns its result, or an error if the task failed or was dropped. | `src/compute_pool.rs` |
@@ -4160,6 +4193,7 @@ pub trait Rng : Send + Sync {
 | `pub fn new(distance_fn: D) -> Self` | — | `src/distance.rs` |
 | `pub fn normalize_inplace(v: &mut [f32])` | — | `src/distance.rs` |
 | `pub fn validate_vector(vec: &[f32]) -> Result<()>` | Validates that a vector does not contain NaN or infinite values (INV-SIMD-FINITE-1). | `src/distance.rs` |
+| `pub fn is_recoverable_by_rebuild(&self) -> bool` | Ob der Fehler einen Neuaufbau oder einen Fallback erlaubt. | `src/error.rs` |
 | `pub fn fixed_hasher() -> RandomState` | Returns a deterministic `RandomState` build hasher seeded with constant values. | `src/fixed_hasher.rs` |
 | `pub fn new_fixed_hashmap<K, V>(capacity: usize) -> FixedHashMap<K, V>` | Creates a new deterministic `FixedHashMap` with the given capacity. | `src/fixed_hasher.rs` |
 | `pub fn new_fixed_hashset<T>(capacity: usize) -> FixedHashSet<T>` | Creates a new deterministic `FixedHashSet` with the given capacity. | `src/fixed_hasher.rs` |
@@ -4205,7 +4239,7 @@ pub trait Rng : Send + Sync {
 | `pub fn rebuild_threshold(mut self, threshold: f64) -> Self` | Sets the rebuild threshold. | `src/hnsw/config.rs` |
 | `pub fn validate(&self) -> Result<()>` | Validates that the configuration parameters are within acceptable bounds. | `src/hnsw/config.rs` |
 | `pub fn apply_insert(&self, prepared: PreparedInsert, tx_id: u64)` | — | `src/hnsw/core_insert.rs` |
-| `pub fn check_connectivity(&self) -> contextra_types::Result<()>` | Prüft die Graph-Konnektivität (`INV-VEC-CONNECTIVITY-1`): Verifiziert mittels BFS auf Layer 0, dass alle aktiven (nicht gelöschten) Knoten… | `src/hnsw/core_insert.rs` |
+| `pub fn check_connectivity(&self) -> crate::error::Result<()>` | Prüft die Graph-Konnektivität (`INV-VEC-CONNECTIVITY-1`): Verifiziert mittels BFS auf Layer 0, dass alle aktiven (nicht gelöschten) Knoten… | `src/hnsw/core_insert.rs` |
 | `pub fn compute_insert(&self, id: DocId, vector: &[f32]) -> Result<PreparedInsert>` | — | `src/hnsw/core_insert.rs` |
 | `pub fn compute_insert_with_context( &self, id: DocId, vector: &[f32], offset: usize, prior_prepared: &mut [PreparedInsert], batch_ctx: &mut BatchContext, ) -> Result<PreparedInsert>` | — | `src/hnsw/core_insert.rs` |
 | `pub fn connectivity_score(&self) -> f64` | — | `src/hnsw/core_insert.rs` |
@@ -4217,44 +4251,54 @@ pub trait Rng : Send + Sync {
 | `pub fn rebuild_region_sync(&self, region_node_ids: Vec<u64>) -> Result<()>` | — | `src/hnsw/core_rebuild.rs` |
 | `pub fn rebuild_status(&self) -> RebuildStatus` | — | `src/hnsw/core_rebuild.rs` |
 | `pub fn rebuild_sync(&self) -> Result<()>` | — | `src/hnsw/core_rebuild.rs` |
-| `pub fn rebuild_sync_with_clock(&self, clock: &dyn contextra_ports::Clock) -> Result<()>` | — | `src/hnsw/core_rebuild.rs` |
-| `pub fn rebuild_with_clock(&self, clock: &dyn contextra_ports::Clock) -> Result<()>` | — | `src/hnsw/core_rebuild.rs` |
+| `pub fn rebuild_sync_with_clock(&self, clock: &dyn crate::types::Clock) -> Result<()>` | — | `src/hnsw/core_rebuild.rs` |
+| `pub fn rebuild_with_clock(&self, clock: &dyn crate::types::Clock) -> Result<()>` | — | `src/hnsw/core_rebuild.rs` |
 | `pub fn verify_full_connectivity(&self) -> bool` | Führt Graphtraversierung durch zur Überprüfung von `INV-VEC-CONNECTIVITY-1`. Verifiziert, dass jeder lebende Knoten im Index vom Einstiegsp… | `src/hnsw/core_rebuild.rs` |
 | `pub fn visited_dead_nodes(&self) -> u64` | — | `src/hnsw/core_rebuild.rs` |
 | `pub fn wait_for_rebuild(&self) -> bool` | — | `src/hnsw/core_rebuild.rs` |
-| `pub fn wait_for_rebuild_blocking( &self, timeout: std::time::Duration, _clock: &dyn contextra_ports::Clock, ) -> bool` | — | `src/hnsw/core_rebuild.rs` |
-| `pub fn wait_for_rebuild_with_clock(&self, clock: &dyn contextra_ports::Clock) -> bool` | — | `src/hnsw/core_rebuild.rs` |
+| `pub fn wait_for_rebuild_blocking( &self, timeout: std::time::Duration, _clock: &dyn crate::types::Clock, ) -> bool` | — | `src/hnsw/core_rebuild.rs` |
+| `pub fn wait_for_rebuild_with_clock(&self, clock: &dyn crate::types::Clock) -> bool` | — | `src/hnsw/core_rebuild.rs` |
 | `pub fn wait_for_rebuild_with_timeout(&self, timeout: std::time::Duration) -> bool` | — | `src/hnsw/core_rebuild.rs` |
-| `pub fn wait_for_rebuild_with_timeout_and_clock( &self, timeout: std::time::Duration, clock: &dyn contextra_ports::Clock, ) -> bool` | — | `src/hnsw/core_rebuild.rs` |
+| `pub fn wait_for_rebuild_with_timeout_and_clock( &self, timeout: std::time::Duration, clock: &dyn crate::types::Clock, ) -> bool` | — | `src/hnsw/core_rebuild.rs` |
 | `pub async fn search_adaptive( &self, query: &[f32], k: usize, policy: &AdaptiveEfPolicy, ) -> Result<Vec<ScoredDocument>>` | Performs an adaptive search (Ada-ef) on the HNSW index, dynamically adjusting search depth `ef`. | `src/hnsw/core_search.rs` |
 | `pub async fn search_adaptive_filtered( &self, query: &[f32], k: usize, policy: &AdaptiveEfPolicy, filter: Option<&(dyn Fn(DocId) -> bool + Send + Sync)>, ) -> Result<Vec<ScoredDocument>>` | Performs an adaptive search (Ada-ef) with custom document filter predicate. | `src/hnsw/core_search.rs` |
 | `pub async fn search_adaptive_with_stats( &self, query: &[f32], k: usize, policy: &AdaptiveEfPolicy, filter: Option<&(dyn Fn(DocId) -> bool + Send + Sync)>, ) -> Result<(Vec<ScoredDocument>, AdaptiveEfStats)>` | Performs an adaptive search (Ada-ef) returning scored documents along with execution statistics. | `src/hnsw/core_search.rs` |
 | `pub fn remove(&self, doc_id: DocId) -> Result<bool>` | O(1) Tombstone-Löschung gemäß VETO-F02 und INV-VEC-ZEROIZE-1. Markiert den Knoten deterministisch als gelöscht, nullt den Vektorspeicher im… | `src/hnsw/deletion.rs` |
 | `pub fn remove_with_repair(&mut self, id: &u64) -> Result<bool>` | Removes a document from the vector index by its 64-bit ID. Executes tombstone insertion, immediate slot zeroization (`INV-VEC-ZEROIZE-1`),… | `src/hnsw/deletion.rs` |
-| `pub fn new(index: Arc<HnswIndex>) -> Self` | Creates an erasure layer for an index. | `src/hnsw/erasure.rs` |
-| `pub fn hnsw_purger(index: Arc<HnswIndex>) -> Arc<dyn Purger>` | Erzeugt einen `Arc<dyn Purger>` für einen HNSW Index. | `src/hnsw/purge.rs` |
-| `pub fn new(index: Arc<HnswIndex>) -> Self` | Erzeugt einen neuen `HnswPurger`. | `src/hnsw/purge.rs` |
-| `pub fn has_residual(&self) -> bool` | Gibt an, ob noch irgendwelche Restspuren (ID, Vektorbytes, Kanten, Staging) existieren. | `src/hnsw/scanner.rs` |
-| `pub fn hnsw_scanner(index: Arc<HnswIndex>) -> Arc<dyn LayerScanner>` | Erzeugt einen `Arc<dyn LayerScanner>` für einen HNSW Index. | `src/hnsw/scanner.rs` |
-| `pub fn inspect_residual(&self, doc_id: DocId) -> ResidualReport` | Lesende Inspektionssicht: Prüft, ob `doc_id` noch in Slots, Kanten oder Puffern vorkommt. | `src/hnsw/scanner.rs` |
-| `pub fn new(index: Arc<HnswIndex>) -> Self` | Erzeugt einen neuen `HnswScanner`. | `src/hnsw/scanner.rs` |
-| `pub fn scan_units(&self, session: &mut ScanSession, _ctx: &RequestContext) -> Result<()>` | Führt den Schicht-Scan für den HNSW-Index aus. | `src/hnsw/scanner.rs` |
-| `pub fn calibrate( batch: &[&[f32]], quantizer: &crate::quantize::ScalarQuantizer, metric: contextra_types::DistanceMetric, ) -> Self` | Calibrates quantization error statistics across a representative batch of vectors. | `src/hnsw/sq8_bias.rs` |
+| `pub fn changes_since(&self, snapshot_seq: u64) -> Vec<SeqLogChange>` | Alle Änderungen mit Sequenz größer `snapshot_seq`, aufsteigend sortiert. | `src/hnsw/seq_log.rs` |
+| `pub fn compact(&mut self, min_active_seqno: u64)` | Entfernt Einträge, deren Löschung unterhalb `min_active_seqno` liegt. | `src/hnsw/seq_log.rs` |
+| `pub fn deletion_seq(&self, doc_id: DocId) -> Option<u64>` | Löschsequenz eines Dokuments, falls gelöscht. | `src/hnsw/seq_log.rs` |
+| `pub fn doc_id(&self) -> DocId` | Dokument-Identifikator der Änderung. | `src/hnsw/seq_log.rs` |
+| `pub fn is_empty(&self) -> bool` | Ist das Protokoll leer? | `src/hnsw/seq_log.rs` |
+| `pub fn is_visible(&self, doc_id: DocId, seq_no: u64) -> bool` | Ist das Dokument zur Sequenz `seq_no` sichtbar? | `src/hnsw/seq_log.rs` |
+| `pub fn len(&self) -> usize` | Anzahl der Einträge. | `src/hnsw/seq_log.rs` |
+| `pub fn min_retention_seq(&self) -> Option<u64>` | Kleinste gepinnte Sequenz; überschreitet ein Pin die Obergrenze, wird dies geloggt. | `src/hnsw/seq_log.rs` |
+| `pub fn new() -> Self` | Leeres Protokoll mit Systemuhr und 5 Minuten Pin-Obergrenze. | `src/hnsw/seq_log.rs` |
+| `pub fn pin_snapshot(&mut self, seq_no: u64)` | Pinnt eine Snapshot-Sequenz mit dem aktuellen Zeitstempel der Uhr. | `src/hnsw/seq_log.rs` |
+| `pub fn record_delete(&mut self, doc_id: DocId, seq: u64)` | Protokolliert eine Löschung der zuletzt offenen Version eines Dokuments. | `src/hnsw/seq_log.rs` |
+| `pub fn record_insert(&mut self, doc_id: DocId, seq: u64)` | Protokolliert eine Einfügung. Eine vorherige offene Version wird implizit beendet. | `src/hnsw/seq_log.rs` |
+| `pub fn seq(&self) -> u64` | Sequenznummer der Änderung. | `src/hnsw/seq_log.rs` |
+| `pub fn unpin_snapshot(&mut self, seq_no: u64)` | Entfernt einen Pin derselben Sequenz (LIFO). | `src/hnsw/seq_log.rs` |
+| `pub fn with_clock(clock: Arc<dyn Clock>) -> Self` | Leeres Protokoll mit benutzerdefinierter Uhr (z. B. deterministische Tests). | `src/hnsw/seq_log.rs` |
+| `pub fn calibrate( batch: &[&[f32]], quantizer: &crate::quantize::ScalarQuantizer, metric: crate::types::DistanceMetric, ) -> Self` | Calibrates quantization error statistics across a representative batch of vectors. | `src/hnsw/sq8_bias.rs` |
 | `pub fn new(mean_bias: f32, variance_bias: f32, sample_count: u64) -> Self` | Creates a new `Sq8Bias` instance with calibrated parameters. | `src/hnsw/sq8_bias.rs` |
-| `pub fn discard(&self, tx: TxId)` | Discards staged operations on transaction rollback. | `src/hnsw/staging.rs` |
-| `pub fn drain(&self, tx: TxId) -> Vec<VectorStagingOp>` | Drains and returns all staged operations for a given transaction. | `src/hnsw/staging.rs` |
-| `pub fn new(capacity: usize, timeout: std::time::Duration) -> Self` | Creates a new vector staging buffer with the specified concurrency ceiling and timeout. | `src/hnsw/staging.rs` |
-| `pub fn stage(&self, tx: TxId, op: VectorStagingOp) -> contextra_types::Result<()>` | Stages an operation into the transaction buffer. | `src/hnsw/staging.rs` |
+| `pub fn discard(&self, tx: TxId)` | Verwirft alle gepufferten Operationen einer Transaktion. | `src/hnsw/staging.rs` |
+| `pub fn drain(&self, tx: TxId) -> Vec<VectorStagingOp>` | Entnimmt alle gepufferten Operationen einer Transaktion und gibt deren Budget frei. | `src/hnsw/staging.rs` |
+| `pub fn new() -> Self` | Erstellt einen leeren Puffer mit den Standardbudgets. | `src/hnsw/staging.rs` |
+| `pub fn stage(&self, tx: TxId, op: VectorStagingOp) -> Result<()>` | Puffert eine Operation. Verletzt sie ein Budget, bleibt der Puffer unverändert. | `src/hnsw/staging.rs` |
 | `pub fn all_doc_ids_and_layers(&self) -> Vec<(DocId, usize)>` | Returns all non-deleted document IDs and their assigned HNSW max layers. | `src/hnsw/types.rs` |
 | `pub fn all_doc_ids_from_map(&self) -> Vec<DocId>` | — | `src/hnsw/types.rs` |
 | `pub fn check_and_trigger_partial_rebuild(&self)` | — | `src/hnsw/types.rs` |
-| `pub fn check_connectivity(&self) -> contextra_types::Result<()>` | — | `src/hnsw/types.rs` |
-| `pub fn clock(&self) -> std::sync::Arc<dyn contextra_ports::Clock>` | Returns the clock instance used by this index. | `src/hnsw/types.rs` |
-| `pub fn clock(&self) -> std::sync::Arc<dyn contextra_ports::Clock>` | Returns the clock instance used by this index. | `src/hnsw/types.rs` |
+| `pub fn check_connectivity(&self) -> crate::error::Result<()>` | — | `src/hnsw/types.rs` |
+| `pub fn clock(&self) -> std::sync::Arc<dyn crate::types::Clock>` | Returns the clock instance used by this index. | `src/hnsw/types.rs` |
+| `pub fn clock(&self) -> std::sync::Arc<dyn crate::types::Clock>` | Returns the clock instance used by this index. | `src/hnsw/types.rs` |
 | `pub fn compact_seq_log(&self, min_active_seqno: u64)` | — | `src/hnsw/types.rs` |
 | `pub fn connectivity_score(&self) -> f64` | — | `src/hnsw/types.rs` |
 | `pub fn deleted_ratio(&self) -> f64` | — | `src/hnsw/types.rs` |
 | `pub fn entry_point(&self) -> Option<usize>` | Gibt den aktuellen globalen Entry-Point-Knotenindex zurück (falls vorhanden). | `src/hnsw/types.rs` |
+| `pub fn erase(&self, doc_id: DocId) -> Result<bool>` | Marks a document erased in RAM. | `src/hnsw/types.rs` |
+| `pub fn erase_and_persist( &self, doc_id: DocId, path: impl AsRef<std::path::Path>, ) -> Result<ErasureReceipt>` | Erases a document and rewrites the persistent snapshot without erased entries. | `src/hnsw/types.rs` |
+| `pub fn finish(mut self)` | Successfully finishes the mutation. | `src/hnsw/types.rs` |
 | `pub fn get_entry_point(&self) -> Option<usize>` | — | `src/hnsw/types.rs` |
 | `pub fn get_ram_entry_point(&self) -> Option<usize>` | — | `src/hnsw/types.rs` |
 | `pub fn get_ram_node_connections(&self, ram_idx: usize, layer: usize, m: usize) -> Vec<u32>` | — | `src/hnsw/types.rs` |
@@ -4262,8 +4306,11 @@ pub trait Rng : Send + Sync {
 | `pub fn layer0_connections(&self, node_idx: usize) -> Vec<u32>` | Gibt die Layer-0-Verbindungen für einen Knotenindex zurück. | `src/hnsw/types.rs` |
 | `pub fn load_mmap(&self, path: impl AsRef<std::path::Path>) -> Result<()>` | — | `src/hnsw/types.rs` |
 | `pub fn load_mmap_sync(&self, path: impl AsRef<std::path::Path>) -> Result<()>` | — | `src/hnsw/types.rs` |
-| `pub fn metrics_sink(&self) -> std::sync::Arc<dyn contextra_ports::MetricsSink>` | Returns the metrics sink. | `src/hnsw/types.rs` |
-| `pub fn metrics_sink(&self) -> std::sync::Arc<dyn contextra_ports::MetricsSink>` | Returns the metrics sink. | `src/hnsw/types.rs` |
+| `pub fn mark_needs_repair(&self)` | Marks the index as needing repair. | `src/hnsw/types.rs` |
+| `pub fn metrics_sink(&self) -> std::sync::Arc<dyn crate::types::MetricsSink>` | Returns the metrics sink. | `src/hnsw/types.rs` |
+| `pub fn metrics_sink(&self) -> std::sync::Arc<dyn crate::types::MetricsSink>` | Returns the metrics sink. | `src/hnsw/types.rs` |
+| `pub fn needs_repair(&self) -> bool` | `true`, wenn eine vorherige mehrstufige Mutation abgebrochen wurde. | `src/hnsw/types.rs` |
+| `pub fn new(needs_repair: &'a AtomicBool) -> Self` | Starts a mutation guard. | `src/hnsw/types.rs` |
 | `pub fn new(config: HnswConfig) -> Self` | — | `src/hnsw/types.rs` |
 | `pub fn node_idx_for_doc(&self, doc_id: DocId) -> Option<usize>` | Gibt den internen Knotenindex für eine `DocId` zurück (falls vorhanden und nicht gelöscht). | `src/hnsw/types.rs` |
 | `pub fn pin_snapshot(&self, seq_no: u64)` | — | `src/hnsw/types.rs` |
@@ -4274,29 +4321,30 @@ pub trait Rng : Send + Sync {
 | `pub fn rebuild_region_sync(&self, region_node_ids: Vec<u64>) -> Result<()>` | — | `src/hnsw/types.rs` |
 | `pub fn rebuild_status(&self) -> RebuildStatus` | — | `src/hnsw/types.rs` |
 | `pub fn rebuild_sync(&self) -> Result<()>` | — | `src/hnsw/types.rs` |
+| `pub fn repair(&self) -> Result<()>` | Rebuilds and clears the structural repair marker on success. | `src/hnsw/types.rs` |
 | `pub fn save(&self, path: impl AsRef<std::path::Path>) -> Result<()>` | — | `src/hnsw/types.rs` |
 | `pub fn save_sync(&self, path: impl AsRef<std::path::Path>) -> Result<()>` | — | `src/hnsw/types.rs` |
-| `pub fn set_clock(&self, clock: std::sync::Arc<dyn contextra_ports::Clock>)` | Sets the clock instance. | `src/hnsw/types.rs` |
-| `pub fn set_clock(&self, clock: std::sync::Arc<dyn contextra_ports::Clock>)` | Sets the clock instance. | `src/hnsw/types.rs` |
+| `pub fn set_clock(&self, clock: std::sync::Arc<dyn crate::types::Clock>)` | Sets the clock instance. | `src/hnsw/types.rs` |
+| `pub fn set_clock(&self, clock: std::sync::Arc<dyn crate::types::Clock>)` | Sets the clock instance. | `src/hnsw/types.rs` |
 | `pub fn set_entry_point(&self, ep: Option<usize>)` | — | `src/hnsw/types.rs` |
 | `pub fn set_fault_injection_insert_target(&self, target: u64)` | Sets the target insertion count for simulating compute_insert fault injection in tests. | `src/hnsw/types.rs` |
 | `pub fn set_layer_seed(&self, seed: u64)` | Sets the random seed used for HNSW layer selection during insertions. | `src/hnsw/types.rs` |
 | `pub fn set_layer_seed(&self, seed: u64)` | Sets the random seed used for HNSW layer selection during insertions. | `src/hnsw/types.rs` |
-| `pub fn set_metrics_sink(&self, sink: std::sync::Arc<dyn contextra_ports::MetricsSink>)` | Sets the metrics sink. | `src/hnsw/types.rs` |
-| `pub fn set_metrics_sink(&self, sink: std::sync::Arc<dyn contextra_ports::MetricsSink>)` | Sets the metrics sink. | `src/hnsw/types.rs` |
+| `pub fn set_metrics_sink(&self, sink: std::sync::Arc<dyn crate::types::MetricsSink>)` | Sets the metrics sink. | `src/hnsw/types.rs` |
+| `pub fn set_metrics_sink(&self, sink: std::sync::Arc<dyn crate::types::MetricsSink>)` | Sets the metrics sink. | `src/hnsw/types.rs` |
 | `pub fn set_ram_entry_point(&self, ep: Option<usize>)` | — | `src/hnsw/types.rs` |
 | `pub fn sq8_bias(&self) -> Sq8Bias` | Returns the calibrated SQ8 quantization bias statistics. | `src/hnsw/types.rs` |
 | `pub fn trigger_rebuild_async(&self)` | — | `src/hnsw/types.rs` |
 | `pub fn try_new(config: HnswConfig) -> Result<Self>` | Creates a new HNSW index, validating configuration upfront. Uses an internal, non-cryptographic, reproducible default RNG seeded with `DEFA… | `src/hnsw/types.rs` |
-| `pub fn try_new_with_rng( config: HnswConfig, rng: std::sync::Arc<dyn contextra_ports::Rng>, ) -> Result<Self>` | Creates a new HNSW index with an explicit random number generator for deterministic testing or custom seeding. Uses [`MonotonicCounterClock… | `src/hnsw/types.rs` |
-| `pub fn try_new_with_rng_and_clock( config: HnswConfig, rng: std::sync::Arc<dyn contextra_ports::Rng>, clock: std::sync::Arc<dyn contextra_ports::Clock>, ) -> Result<Self>` | Creates a new HNSW index with explicit random number generator and clock injection for full determinism (B11). | `src/hnsw/types.rs` |
+| `pub fn try_new_with_rng( config: HnswConfig, rng: std::sync::Arc<dyn crate::types::Rng>, ) -> Result<Self>` | Creates a new HNSW index with an explicit random number generator for deterministic testing or custom seeding. Uses [`MonotonicCounterClock… | `src/hnsw/types.rs` |
+| `pub fn try_new_with_rng_and_clock( config: HnswConfig, rng: std::sync::Arc<dyn crate::types::Rng>, clock: std::sync::Arc<dyn crate::types::Clock>, ) -> Result<Self>` | Creates a new HNSW index with explicit random number generator and clock injection for full determinism (B11). | `src/hnsw/types.rs` |
 | `pub fn unpin_snapshot(&self, seq_no: u64)` | — | `src/hnsw/types.rs` |
 | `pub fn visited_dead_nodes(&self) -> u64` | — | `src/hnsw/types.rs` |
 | `pub fn wait_for_rebuild(&self) -> bool` | — | `src/hnsw/types.rs` |
-| `pub fn wait_for_rebuild_blocking( &self, timeout: std::time::Duration, clock: &dyn contextra_ports::Clock, ) -> bool` | — | `src/hnsw/types.rs` |
+| `pub fn wait_for_rebuild_blocking( &self, timeout: std::time::Duration, clock: &dyn crate::types::Clock, ) -> bool` | — | `src/hnsw/types.rs` |
 | `pub fn wait_for_rebuild_with_timeout(&self, timeout: std::time::Duration) -> bool` | — | `src/hnsw/types.rs` |
-| `pub fn with_clock(self, clock: std::sync::Arc<dyn contextra_ports::Clock>) -> Self` | Builder method to set the clock port. | `src/hnsw/types.rs` |
-| `pub fn with_metrics_sink(self, sink: std::sync::Arc<dyn contextra_ports::MetricsSink>) -> Self` | Builder method to set the metrics sink. | `src/hnsw/types.rs` |
+| `pub fn with_clock(self, clock: std::sync::Arc<dyn crate::types::Clock>) -> Self` | Builder method to set the clock port. | `src/hnsw/types.rs` |
+| `pub fn with_metrics_sink(self, sink: std::sync::Arc<dyn crate::types::MetricsSink>) -> Self` | Builder method to set the metrics sink. | `src/hnsw/types.rs` |
 | `pub fn find_oversaturated_regions( &self, tombstone_map: &BTreeMap<u64, bool>, // node_id → is_tombstoned ) -> Vec<u64>` | Berechnet S_local für alle Hot-Path-Regionen. Gibt Knoten-IDs zurück, für die S_local > θ_c gilt. | `src/partial_rebuild.rs` |
 | `pub fn hot_path_nodes(&self) -> impl Iterator<Item = u64> + '_` | Gibt die N zuletzt besuchten eindeutigen Knoten-IDs zurück. | `src/partial_rebuild.rs` |
 | `pub fn new(config: PartialRebuildConfig) -> Self` | Erstellt einen neuen TraversalTracker mit der gegebenen Konfiguration. | `src/partial_rebuild.rs` |
@@ -4330,6 +4378,7 @@ pub trait Rng : Send + Sync {
 | `pub fn new( dimension: u32, m: u32, metric: u8, quantized: u8, q_min: f32, q_max: f32, node_count: u64, entry_point: i64, nodes_offset: u64, connections_offset: u64, last_tx_id: u64, ) -> Self` | — | `src/persistence/header.rs` |
 | `pub fn new_v2( dimension: u32, m: u32, metric: u8, quantized: u8, q_min: f32, q_max: f32, node_count: u64, entry_point: i64, nodes_offset: u64, connections_offset: u64, last_tx_id: u64, quant_calibration_offset: u64, quant_calibration_len: u32, ) -> Self` | — | `src/persistence/header.rs` |
 | `pub fn new_v2_with_bias( dimension: u32, m: u32, metric: u8, quantized: u8, q_min: f32, q_max: f32, node_count: u64, entry_point: i64, nodes_offset: u64, connections_offset: u64, last_tx_id: u64, quant_calibration_offset: u64, quant_calibration_len: u32, sq8_…` | — | `src/persistence/header.rs` |
+| `pub fn new_v3_with_bias( dimension: u32, m: u32, metric: u8, quantized: u8, q_min: f32, q_max: f32, node_count: u64, entry_point: i64, nodes_offset: u64, connections_offset: u64, last_tx_id: u64, quant_calibration_offset: u64, quant_calibration_len: u32, sq8_…` | — | `src/persistence/header.rs` |
 | `pub fn node_count(&self) -> u64` | — | `src/persistence/header.rs` |
 | `pub fn nodes_offset(&self) -> u64` | — | `src/persistence/header.rs` |
 | `pub fn q_max(&self) -> f32` | — | `src/persistence/header.rs` |
@@ -4356,10 +4405,10 @@ pub trait Rng : Send + Sync {
 | `pub fn path(&self) -> Option<&std::path::Path>` | Quellpfad der gemappten Datei. | `src/persistence/mmap.rs` |
 | `pub fn from_bytes(bytes: &[u8]) -> Result<Self>` | — | `src/persistence/node.rs` |
 | `pub fn to_bytes(&self) -> Vec<u8>` | — | `src/persistence/node.rs` |
-| `pub fn asymmetric_dist( &self, query: &[f32], quantized: &[u8], metric: DistanceMetric, ) -> contextra_types::Result<f32>` | Computes the asymmetric distance between an exact query and a quantized vector. Optimized for zero allocations via inline dequantization. | `src/quantize/mod.rs` |
+| `pub fn asymmetric_dist( &self, query: &[f32], quantized: &[u8], metric: DistanceMetric, ) -> crate::error::Result<f32>` | Computes the asymmetric distance between an exact query and a quantized vector. Optimized for zero allocations via inline dequantization. | `src/quantize/mod.rs` |
 | `pub fn calculate_vector_drift(&self, vector: &[f32]) -> f32` | Calculates quantization drift for a single vector as the fraction of dimensions falling outside `[mins[i], maxes[i]]`. This is a **pure cal… | `src/quantize/mod.rs` |
 | `pub fn check_drift(&self, vector: &[f32]) -> f32` | Legacy pure drift calculation wrapper for [`calculate_vector_drift`](Self::calculate_vector_drift). # Deprecated Renamed to [`calculate_vec… | `src/quantize/mod.rs` |
-| `pub fn dequantize(&self, vector: &[u8]) -> contextra_types::Result<Vec<f32>>` | Dequantizes a `u8` vector back to `f32`. | `src/quantize/mod.rs` |
+| `pub fn dequantize(&self, vector: &[u8]) -> crate::error::Result<Vec<f32>>` | Dequantizes a `u8` vector back to `f32`. | `src/quantize/mod.rs` |
 | `pub fn dimension(&self) -> usize` | Returns the target dimension of the quantizer. | `src/quantize/mod.rs` |
 | `pub fn drift_ratio(&self) -> f32` | Returns the fraction of quantized queries that contained values outside the trained min/max range. This is a **stateful metric** reflecting… | `src/quantize/mod.rs` |
 | `pub fn inv_scales(&self) -> &[f32]` | Returns a reference to per-dimension inverse scale values. | `src/quantize/mod.rs` |
@@ -4367,13 +4416,13 @@ pub trait Rng : Send + Sync {
 | `pub fn max_reconstruction_error_per_dim(&self, dim: usize) -> Option<f32>` | Returns the theoretical maximum quantization reconstruction error bound for dimension `dim`. According to INV-SQ8-ERROR-BOUND-1: $$e_i \le… | `src/quantize/mod.rs` |
 | `pub fn maxes(&self) -> &[f32]` | Returns a reference to per-dimension maximum values. | `src/quantize/mod.rs` |
 | `pub fn mins(&self) -> &[f32]` | Returns a reference to per-dimension minimum values. | `src/quantize/mod.rs` |
-| `pub fn quantize(&self, vector: &[f32]) -> contextra_types::Result<Vec<u8>>` | Quantizes an `f32` vector to `u8`. | `src/quantize/mod.rs` |
+| `pub fn quantize(&self, vector: &[f32]) -> crate::error::Result<Vec<u8>>` | Quantizes an `f32` vector to `u8`. | `src/quantize/mod.rs` |
 | `pub fn scales(&self) -> &[f32]` | Returns a reference to per-dimension scale values. | `src/quantize/mod.rs` |
-| `pub fn symmetric_dist( &self, q1: &[u8], q2: &[u8], metric: DistanceMetric, ) -> contextra_types::Result<f32>` | Computes symmetric (approximate) distance purely in u8. Optimized for zero allocations via inline dequantization. | `src/quantize/mod.rs` |
+| `pub fn symmetric_dist( &self, q1: &[u8], q2: &[u8], metric: DistanceMetric, ) -> crate::error::Result<f32>` | Computes symmetric (approximate) distance purely in u8. Optimized for zero allocations via inline dequantization. | `src/quantize/mod.rs` |
 | `pub fn train(batch: &[&[f32]], dimension: usize) -> Self` | Creates a new ScalarQuantizer trained on a batch of vectors to find per-dimension min/max. For long-lived or growing collections, callers s… | `src/quantize/mod.rs` |
 | `pub fn train_with_percentiles( batch: &[&[f32]], dimension: usize, p_low: f32, p_high: f32, ) -> Self` | Creates a new ScalarQuantizer trained on a batch of vectors with custom percentile bounds. | `src/quantize/mod.rs` |
-| `pub fn try_train(batch: &[&[f32]], dimension: usize) -> contextra_types::Result<Self>` | Creates a new ScalarQuantizer trained on a batch of vectors to find per-dimension min/max. For long-lived or growing collections, callers s… | `src/quantize/mod.rs` |
-| `pub fn try_train_with_percentiles( batch: &[&[f32]], dimension: usize, p_low: f32, p_high: f32, ) -> contextra_types::Result<Self>` | Safely creates a new ScalarQuantizer trained on a batch of vectors using custom percentile clipping bounds. Range `p_low` and `p_high` must… | `src/quantize/mod.rs` |
+| `pub fn try_train(batch: &[&[f32]], dimension: usize) -> crate::error::Result<Self>` | Creates a new ScalarQuantizer trained on a batch of vectors to find per-dimension min/max. For long-lived or growing collections, callers s… | `src/quantize/mod.rs` |
+| `pub fn try_train_with_percentiles( batch: &[&[f32]], dimension: usize, p_low: f32, p_high: f32, ) -> crate::error::Result<Self>` | Safely creates a new ScalarQuantizer trained on a batch of vectors using custom percentile clipping bounds. Range `p_low` and `p_high` must… | `src/quantize/mod.rs` |
 | `pub fn asymmetric_distance(&self, query: &[f32], code: &[u8]) -> Result<f32>` | Computes the asymmetric Euclidean distance between an unquantized query vector and a quantized bitcode. # Mathematical Derivation & Bias Co… | `src/quantize_rabitq.rs` |
 | `pub fn code_length(&self) -> usize` | Returns the expected byte length of quantized codes (`dimension.div_ceil(8) + 8` bytes). | `src/quantize_rabitq.rs` |
 | `pub fn dimension(&self) -> usize` | Returns the vector dimension supported by this quantizer. | `src/quantize_rabitq.rs` |
@@ -4381,6 +4430,7 @@ pub trait Rng : Send + Sync {
 | `pub fn try_train(vectors: &[Vec<f32>], dimension: usize) -> Result<Self>` | Safely trains a `RaBitQQuantizer` for vectors of the specified `dimension` with a default seed. | `src/quantize_rabitq.rs` |
 | `pub fn try_train_with_seed(vectors: &[Vec<f32>], dimension: usize, seed: u64) -> Result<Self>` | Safely trains a `RaBitQQuantizer` for vectors of the specified `dimension` with an explicit injected `seed`. Generates a deterministic orth… | `src/quantize_rabitq.rs` |
 | `pub fn from_key(key: &str) -> Result<Self, crate::error::VectorError>` | Erzeugt eine DocId aus einem Schlüssel-String via Hashing. | `src/types.rs` |
+| `pub fn inner(&self) -> u64` | Rohwert der Transaktions-ID. | `src/types.rs` |
 | `pub fn new(doc_id: DocId, score: f32, distance: f32) -> Self` | Erzeugt ein neues ScoredDocument. | `src/types.rs` |
 | `pub fn new() -> Self` | Erstellt eine neue [`SystemClock`]. | `src/types.rs` |
 | `pub fn new(seed: u64) -> Self` | Erstellt einen neuen Generator mit Seed. | `src/types.rs` |
@@ -5768,6 +5818,7 @@ pub mod sstable;
 pub mod system_pressure;
 pub mod tenant_codec;
 pub mod util;
+pub mod loom_api;
 pub mod wal;
 pub mod io_seam;
 pub use util::{RecordAuthenticator, RecordSealer, SealedEnvelope};
@@ -6053,7 +6104,7 @@ pub trait WalObserver : Send + Sync {
 }
 ```
 
-### Öffentliche Datentypen — Structs (54)
+### Öffentliche Datentypen — Structs (56)
 
 | Struct | Felder / Form | Beschreibung | Datei |
 |---|---|---|---|
@@ -6070,6 +6121,7 @@ pub trait WalObserver : Send + Sync {
 | `CompactionEngine` | `{ config: CompactionConfig, pub(super) snapshot_registry: Arc<SnapshotRegistry>, block_cache: Arc<BlockCache>, key_manager: Option<Arc<KeyManager>>, budget: Arc<… }` | Orchestriert die periodische Verdichtung und Bereinigung von SSTables. | `src/compaction/engine.rs` |
 | `CostBasedAdaptivePlanner` | `{ read_ratio_threshold: f64, min_sstables_per_tier: usize, size_ratio: f64, }` | Reference implementation of cost-based adaptive compaction (EcoTune / ArceKV inspired). Adjusts compaction aggressiveness based on read-vs-write work… | `src/compaction/adaptive.rs` |
 | `FlushPurgeFence` | `{ flush_active: AtomicBool, purge_active: AtomicBool, }` | Koordiniert das gegenseitige Fencing zwischen MemTable-Flush und Purge-Kompaktion. Atomares Fencing: Garantierter wechselseitiger Ausschluss über Seq… | `src/lsm/fence.rs` |
+| `GateModel` | `{ inner: StoreGate, }` | Produktions-`StoreGate` mit einer schmalen, Loom-tauglichen Schnittstelle. | `src/loom_api.rs` |
 | `InMemoryStorageEngine` | `{ data: Arc<RwLock<StoreDataMap>>, staged: Arc<RwLock<StagedTxMap>>, seq: Arc<AtomicU64>, last_tx: Arc<RwLock<TxId>>, }` | An in-memory implementation of [`StorageEngine`] guaranteed to perform no disk I/O. | `src/engine/memory_only.rs` |
 | `KvSegment` | `{ /// Eindeutige Segment-ID. pub id: u64, /// Nutzdaten des Segments. pub data: Vec<u8>, }` | Neutrales Segment eines KV-Speichers. | `src/kv/mod.rs` |
 | `KvSegmentStore` | `{ segments: std::collections::BTreeMap<u64, KvSegment>, }` | Speicherbereich für KV-Segmente. | `src/kv/mod.rs` |
@@ -6109,6 +6161,7 @@ pub trait WalObserver : Send + Sync {
 | `WalEntryRef` | `{ pub entry: &'a WalEntry, }` | Lightweight view reference into a `WalEntry`. | `src/lsm/observer.rs` |
 | `WalFlusherConfig` | `{ /// Maximum time to wait for additional messages after receiving the first, /// before issuing `sync_all()`. Set to 0 to disable (immediate flush). /// /// Typ… }` | Configuration for the WAL background flusher actor. Controls how aggressively the flusher coalesces concurrent writes into a single `sync_all()` call… | `src/wal/flusher.rs` |
 | `WalScanner` | `{ storage: Arc<LsmStorage>, runtime: ScannerRuntime, }` | Scanner für die `WalAllSegments`-Schicht. | `src/scanner/wal.rs` |
+| `WalTelemetry` | `{ clock: Arc<parking_lot::RwLock<Arc<dyn Clock>>>, sink: Arc<parking_lot::RwLock<Arc<dyn MetricsSink>>>, }` | Gemeinsame Clock- und Sink-Zellen des Besitzers (`LsmStorage`). | `src/wal/telemetry.rs` |
 | `WorkloadMetrics` | `{ read_count: AtomicU64, write_count: AtomicU64, last_seq_no: AtomicU64, }` | Operational workload metrics captured deterministically without wall-clock time (P28 compliance). All trigger decisions are strictly derived from tra… | `src/compaction/adaptive.rs` |
 | `WorkloadMetricsSnapshot` | `{ pub read_count: u64, pub write_count: u64, pub last_seq_no: u64, }` | Point-in-time snapshot of operational workload metrics. | `src/compaction/adaptive.rs` |
 
@@ -6172,7 +6225,7 @@ pub trait WalObserver : Send + Sync {
 | `WAL_V2_HEADER` | `[u8` | Magic header for V2 batch-encrypted WAL files (`b"MFW2"`). |
 | `WAL_V3_HEADER` | `[u8` | Magic header for V3 WAL files (`b"MFW3"`). |
 
-### Öffentliche Funktionen (355)
+### Öffentliche Funktionen (362)
 
 | Signatur | Beschreibung | Datei |
 |---|---|---|
@@ -6209,7 +6262,7 @@ pub trait WalObserver : Send + Sync {
 | `pub fn install_snapshot( &self, mut build: impl FnMut(&GateSnapshot, u64) -> GateSnapshot, ) -> u64` | Atomarer Snapshot-Tausch unter Rang 960. Liefert die neue Epoche zurück. | `src/erasure/gate.rs` |
 | `pub fn is_fail_closed(&self) -> bool` | — | `src/erasure/gate.rs` |
 | `pub fn new() -> Self` | — | `src/erasure/gate.rs` |
-| `pub fn set_fail_closed(&self)` | Aktiviert den Fail-Closed-Modus bei korruptem Journal (I-7, §5.4). | `src/erasure/gate.rs` |
+| `pub fn set_fail_closed(&self)` | Aktiviert den Fail-Closed-Modus bei korruptem Journal (I-7, §5.4). Haelt denselben Lock wie [`Self::install_snapshot`]: Ohne ihn kann eine… | `src/erasure/gate.rs` |
 | `pub fn snapshot(&self) -> Arc<GateSnapshot>` | — | `src/erasure/gate.rs` |
 | `pub fn with_upserted_job(&self, new_epoch: u64, job: JobGate) -> Self` | — | `src/erasure/gate.rs` |
 | `pub fn without_job(&self, new_epoch: u64, id: ErasureId) -> Self` | — | `src/erasure/gate.rs` |
@@ -6273,6 +6326,13 @@ pub trait WalObserver : Send + Sync {
 | `pub fn new() -> Self` | Erzeugt einen neuen leeren Segmentspeicher. | `src/kv/mod.rs` |
 | `pub fn put(&mut self, segment: KvSegment) -> Result<()>` | Speichert ein Segment. | `src/kv/mod.rs` |
 | `pub fn remove(&mut self, id: u64) -> Option<KvSegment>` | Entfernt ein Segment anhand seiner ID (reine neutrale Speicheroperation). | `src/kv/mod.rs` |
+| `pub fn check(&self, raw_key: &[u8]) -> GateDecision` | — | `src/loom_api.rs` |
+| `pub fn install_empty(&self) -> u64` | Installiert einen leeren Snapshot (entspricht dem Ende aller Auftraege). | `src/loom_api.rs` |
+| `pub fn install_restricted(&self, id: u8, prefix: &[u8]) -> u64` | Installiert einen Restricted-Auftrag fuer alle Schluessel mit dem Praefix `prefix`. Liefert die neue Epoche. | `src/loom_api.rs` |
+| `pub fn is_active(&self) -> bool` | Schnellpfad, den Leser vor jeder Gate-Filterung pruefen. | `src/loom_api.rs` |
+| `pub fn is_fail_closed(&self) -> bool` | — | `src/loom_api.rs` |
+| `pub fn new() -> Self` | — | `src/loom_api.rs` |
+| `pub fn set_fail_closed(&self)` | Aktiviert den Fail-Closed-Modus (korruptes Journal, I-7). | `src/loom_api.rs` |
 | `pub fn cleanup_intent_locks_where<F>(&self, mut predicate: F) where F: FnMut(TxId) -> bool,` | Clears intent locks matching a predicate, gracefully recovering from poisoned locks. | `src/lsm/commit.rs` |
 | `pub fn clear_intent_locks_above_tx(&self, target_tx: TxId)` | Removes all intent lock registrations associated with transactions strictly newer than target_tx. | `src/lsm/commit.rs` |
 | `pub fn clear_intent_locks_for_tx(&self, tx_id: TxId)` | — | `src/lsm/commit.rs` |
@@ -6784,7 +6844,7 @@ pub trait SnapshotPinner : Send + Sync {
 
 ### Architekturbeschreibung
 
-# Modul: lib.rs  **Zweck:** Zentrale Facade und Orchestrierung der Contextra-Engine (Ring 2).  **Architektur:** Gehört zur Crate `contextra-engine` (Ring 2). Eingehaltene Invarianten: Fail-Closed bei Fehlern, kein ungeschützter globaler Zustand.
+# Modul: lib.rs  **Zweck:** Zentrale Facade und Orchestrierung der Contextra-Engine (Ring 3).  **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3). Eingehaltene Invarianten: Fail-Closed bei Fehlern, kein ungeschützter globaler Zustand.
 
 ### Modul- und Re-Export-Oberfläche (lib.rs)
 
@@ -6795,8 +6855,8 @@ pub mod backends;
 pub mod background_workers;
 pub mod chunker;
 pub mod collection;
-pub mod erasure;
 pub mod decay_controller;
+pub mod erasure;
 pub mod export;
 pub mod extraction;
 pub mod filter;
@@ -6968,7 +7028,7 @@ pub trait WorkflowStep : Send + Sync {
 | `StoredDocumentMeta` | `{ pub id: String, pub metadata: Option<serde_json::Value>, }` | Leichtgewichtige Metadaten (für doc_key, key_type=1) — KEIN Embedding. Wird für DocId-basierte Hydration nach HNSW/BM25-Suche verwendet. | `src/collection/mod.rs` |
 | `TokenCancel` | `(tuple/unit)` | `Cancel` port backed by a `tokio_util` token. | `src/erasure/adapters.rs` |
 | `ValidityWindow` | `{ /// Start of transaction validity (system time / MVCC). pub tx_valid_from: Option<TxId>, /// End of transaction validity (system time / MVCC, exclusive upper b… }` | Extracted bi-temporal validity window representation for a document or search candidate. | `src/temporal_filter.rs` |
-| `WorkflowContext` | `{ data: std::collections::HashMap<String, String>, }` | Dynamischer Workflow-Kontext zur Übergabe von Zwischenergebnissen zwischen Schritten. | `src/orchestration/mod.rs` |
+| `WorkflowContext` | `{ data: std::collections::BTreeMap<String, String>, }` | Dynamischer Workflow-Kontext zur Übergabe von Zwischenergebnissen zwischen Schritten. | `src/orchestration/mod.rs` |
 | `WorkflowState` | `{ workflow_id: String, steps: Vec<Box<dyn WorkflowStep>>, context: WorkflowContext, completed_steps: usize, error: Option<ContextraError>, _state: PhantomData<St… }` | Typestate-basierte State Machine für Workflows. | `src/orchestration/mod.rs` |
 
 ### Öffentliche Datentypen — Enums (10)
@@ -7036,7 +7096,7 @@ pub trait WorkflowStep : Send + Sync {
 | `pub fn new(storage: Arc<S>, namespace: &str) -> Self` | Creates a new `Bm25Scorer` with the given storage and namespace. | `src/adapters/text.rs` |
 | `pub fn calculate_rebuild_cooldown( consecutive_failures: u32, base_delay: Duration, max_delay: Duration, ) -> Duration` | Helper calculating exponential backoff cooldown given consecutive failures. | `src/background_workers/config.rs` |
 | `pub async fn erasure_worker_loop(rt: Arc<ErasureRuntimeInner>, cancel: CancellationToken)` | Worker body (spawned by `ErasureRuntime::start` on the engine's task tracker). | `src/background_workers/erasure_worker.rs` |
-| `pub fn start_erasure_worker(rt: Arc<ErasureRuntimeInner>, cancel: CancellationToken) -> JoinHandle<()>` | Spawns the worker as a free-standing task (tests, embedders without a task tracker). | `src/background_workers/erasure_worker.rs` |
+| `pub fn start_erasure_worker( rt: Arc<ErasureRuntimeInner>, cancel: CancellationToken, ) -> JoinHandle<()>` | Spawns the worker as a free-standing task (tests, embedders without a task tracker). | `src/background_workers/erasure_worker.rs` |
 | `pub fn start_decay_cleanup_worker<S: StorageEngine, V: VectorIndex>( collection: Arc<Collection<S, V>>, decay_config: DecayControllerConfig, interval: Duration, cancel_token: tokio_util::sync::CancellationToken, ) -> tokio::task::JoinHandle<()>` | Starts a background task for decay-controller-driven importance-score eviction. Nur aktiv wenn `background-maintenance` Feature-Flag gesetz… | `src/background_workers/expiry_workers.rs` |
 | `pub fn start_expiry_cleanup_worker<S: StorageEngine>( collection: Arc<Collection<S>>, interval: Duration, cancel_token: tokio_util::sync::CancellationToken, ) -> tokio::task::JoinHandle<()>` | Starts a background task to periodically clean up expired documents with TTL. | `src/background_workers/expiry_workers.rs` |
 | `pub fn start_expiry_reaper<S: StorageEngine>( collection: Arc<Collection<S>>, interval: Duration, cancel_token: tokio_util::sync::CancellationToken, ) -> tokio::task::JoinHandle<()>` | Deprecated legacy alias for `start_expiry_cleanup_worker`. | `src/background_workers/expiry_workers.rs` |
@@ -7101,7 +7161,7 @@ pub trait WorkflowStep : Send + Sync {
 | `pub fn try_lock_shard<'a>(&'a self, idx: usize) -> Option<KeyGuard<'a>>` | Dokumentation für `try_lock_shard` im Rahmen der Collection- und Suchabstraktion. | `src/collection/kv_lock.rs` |
 | `pub async fn drop_collection(&self) -> Result<()>` | Validates that this collection may be dropped. Physical removal is **not** done here any more (K-44): tombstoning prefixes left HNSW, graph… | `src/collection/maintenance.rs` |
 | `pub async fn evict_decayed_chunks( &self, decay_controller: &AdaptiveDecayController, max_per_tick: usize, ) -> Result<usize>` | Führt einen Importance-Score-Sweep via Adaptive Decay Controller durch. Evictet Chunks deren effective_score unter eviction_threshold liegt… | `src/collection/maintenance.rs` |
-| `pub async fn get_communities_batch( &self, entity_ids: &[EntityId], ) -> Result<std::collections::HashMap<EntityId, u64>>` | Retrieves community assignments for a batch of entity IDs in a single operation. | `src/collection/maintenance.rs` |
+| `pub async fn get_communities_batch( &self, entity_ids: &[EntityId], ) -> Result<std::collections::HashMap<EntityId, u64>>` | — | `src/collection/maintenance.rs` |
 | `pub async fn get_community(&self, entity_id: EntityId) -> Result<Option<u64>>` | Retrieves the persisted community ID for a given entity. | `src/collection/maintenance.rs` |
 | `pub async fn reap_expired_documents(&self, max_expired: usize) -> Result<usize>` | Rebuilds the HNSW index from storage. Scans the collection for documents with expired sequence-based TTLs and deletes them in batches. | `src/collection/maintenance.rs` |
 | `pub async fn repair(&self) -> Result<()>` | Repairs the index by re-syncing with the storage. Scans the storage for any documents that are missing from the index and reconciles them.… | `src/collection/maintenance.rs` |
@@ -7221,7 +7281,7 @@ pub trait WorkflowStep : Send + Sync {
 | `pub async fn collection_for_tenant( &self, name: &str, tenant_id: TenantId, ) -> Result<Arc<Collection<contextra_store::tenant_codec::TenantScopedStorage<Arc<LsmStorage>>>>>` | Liefert oder initialisiert eine Collection für einen Mandanten. | `src/contextra_impl/collections.rs` |
 | `pub async fn collection_with_language( &self, name: &str, language: Language, ) -> Result<Arc<Collection<LsmStorage>>>` | Retrieves or creates an un-tenanted [`Collection`] handle with specified language (Admin / Single-Tenant path). # Errors Returns [`Contextr… | `src/contextra_impl/collections.rs` |
 | `pub async fn collection_with_language_and_tenant( &self, name: &str, language: Language, tenant_id: TenantId, ) -> Result<Arc<Collection<contextra_store::tenant_codec::TenantScopedStorage<Arc<LsmStorage>>>>>` | Öffnet oder erstellt eine Collection mit Sprachkonfiguration für einen Mandanten. | `src/contextra_impl/collections.rs` |
-| `pub async fn drop_collection( &self, name: &str, tenant_id: TenantId, ) -> Result<()>` | Dokumentation für `drop_collection` im Rahmen der Transaktions- und Facade-Orchestrierung. Führt die rein mechanische Löschung einer Collec… | `src/contextra_impl/collections.rs` |
+| `pub async fn drop_collection(&self, name: &str, tenant_id: TenantId) -> Result<()>` | Dokumentation für `drop_collection` im Rahmen der Transaktions- und Facade-Orchestrierung. Führt die rein mechanische Löschung einer Collec… | `src/contextra_impl/collections.rs` |
 | `pub async fn drop_collection_with_erasure( &self, name: &str, tenant_id: TenantId, ) -> Result<crate::erasure::EraseHandle>` | Drops a collection through the durable erasure pipeline and returns its G1 handle. | `src/contextra_impl/collections.rs` |
 | `pub async fn list_collections(&self) -> Result<Vec<String>>` | Dokumentation für `list_collections` im Rahmen der Transaktions- und Facade-Orchestrierung. | `src/contextra_impl/collections.rs` |
 | `pub async fn list_collections_for_tenant(&self, tenant_id: TenantId) -> Result<Vec<String>>` | Dokumentation für `list_collections_for_tenant` im Rahmen der Transaktions- und Facade-Orchestrierung. | `src/contextra_impl/collections.rs` |
@@ -7284,7 +7344,7 @@ pub trait WorkflowStep : Send + Sync {
 | `pub fn with_clock(config: DecayControllerConfig, clock: Arc<dyn Clock>) -> Self` | Erstellt eine neue Instanz des `AdaptiveDecayController` mit injizierter Clock (B11). | `src/decay_controller.rs` |
 | `pub fn with_defaults() -> Self` | Initialisiert den Controller mit den Standardwerten der Spezifikation. | `src/decay_controller.rs` |
 | `pub async fn erase( &self, target: EraseTarget, opts: EraseOptions, ) -> Result<EraseHandle, ContextraError>` | Starts an erase job. Returns once the read gate is durably active (G1); `AwaitLevel::Purged` additionally waits until the physical purge is… | `src/erasure/api.rs` |
-| `pub async fn erase_dry_run(&self, target: EraseTarget) -> Result<ErasePlanSummary, ContextraError>` | Same planner as `erase`, no effect. Returns counts only, never keys. | `src/erasure/api.rs` |
+| `pub async fn erase_dry_run( &self, target: EraseTarget, ) -> Result<ErasePlanSummary, ContextraError>` | Same planner as `erase`, no effect. Returns counts only, never keys. | `src/erasure/api.rs` |
 | `pub async fn erase_status(&self, id: ErasureId) -> Result<ErasureStatus, ContextraError>` | Current status of a job. Unknown id → `NotFound`. | `src/erasure/api.rs` |
 | `pub fn register_erasure_layer( &self, order: super::registry::LayerOrder, tenant: contextra_types::TenantId, collection: &str, layer: Arc<dyn contextra_ports::ErasureLayer>, )` | Registers a secondary erasure layer for a tenant collection (text, graph, vector, checkpoint). Registrations are deterministic and replace… | `src/erasure/api.rs` |
 | `pub fn register_erasure_observer(&self, observer: Arc<dyn contextra_ports::ErasureObserver>)` | Registers an observer that is notified (detached, never blocking) on `Gated`/`Completed`. | `src/erasure/api.rs` |
@@ -7879,6 +7939,7 @@ pub mod in_memory_vector;
 pub mod manual_clock;
 pub mod mocks;
 pub mod reference_model;
+pub mod bench_support;
 pub mod doubles { .. }
 pub mod fault { .. }
 pub mod model { .. }
@@ -8000,7 +8061,7 @@ pub trait SystemUnderTest {
 | `TestMetricsSink` | `{ /// Mutex-geschützte Liste aller eingegangenen Ereignisse. events: std::sync::Arc<std::sync::Mutex<Vec<MetricEvent>>>, }` | In-Memory-Implementierung von [`contextra_ports::MetricsSink`] für Tests. **Zweck:** Fängt alle Metrik-Aufrufe ab und speichert sie chronologisch in… | `src/mocks.rs` |
 | `TreeSnapshot` | `{ /// Pfad → Zustände. pub files: BTreeMap<PathBuf, FileState>, }` | Abbild aller Dateien. | `src/crash_vfs.rs` |
 
-### Öffentliche Datentypen — Enums (10)
+### Öffentliche Datentypen — Enums (11)
 
 | Enum | Varianten | Beschreibung | Datei |
 |---|---|---|---|
@@ -8009,6 +8070,7 @@ pub trait SystemUnderTest {
 | `Entry` | `/// KV-Version (`None` = Tombstone), inklusive Historie. Version { /// KV-Schlüssel, siehe [`kv_key`]. key: Vec<u8>, /// Sequenznummer. seq: u64, /// Wert. value: Option<Vec<u8>>, }, /// Aktuell sich…` | Ein beobachtbarer Eintrag in irgendeiner Schicht. | `src/erasure_model.rs` |
 | `ErrKind` | `/// `ENOSPC`. NoSpace, /// `EIO`. Io, /// `EROFS`. ReadOnly,` | Injizierbare Fehlerart. | `src/crash_vfs.rs` |
 | `FaultSpec` | `/// Transienter I/O-Fehler. Io, /// Korrupte Daten. Corrupt, /// Zeitüberschreitung (z. B. Lock). Timeout, /// Der Scanner findet seine Positivkontrolle nicht. BrokenScanner,` | Zu injizierender Fehler. | `src/conformance/erasure_layer.rs` |
+| `FileKind` | `Wal, SealedWal, Sst, Manifest, Journal, Quarantine, PendingDelete, Temp, Other,` | Dateiarten, die der Canary-Scan fuer Loesch-Nachweise unterscheidet. | `src/canary.rs` |
 | `GateCall` | `/// `is_active`. IsActive, /// `epoch`. Epoch, /// `check`. Check(Vec<u8>), /// `check_version`. CheckVersion(Vec<u8>, Seq), /// `check_prefix`. CheckPrefix(Vec<u8>), /// `discard_rule`. DiscardRule(…` | Protokollierter Gate-Aufruf. | `src/gates.rs` |
 | `MetricEvent` | `/// Inkrement-Ereignis eines monotonen Zählers (Counter). Counter { /// Name der Metrik. name: String, /// Um wie viel der Zähler erhöht wurde. value: u64, /// Schlüssel-Wert-Labels (Tags) zur Dimens…` | Ein einzelnes aufgezeichnetes Metrik-Ereignis aus [`TestMetricsSink`]. **Zweck:** Dient in Test-Assertions der genauen Überprüfung, ob Instrumentieru… | `src/mocks.rs` |
 | `Op` | `/// Anlegen oder vollständig ersetzen. Insert { /// Mandant. tenant: TenantId, /// Collection. collection: String, /// Dokument-ID. doc: DocId, /// Inhalt. record: DocRecord, }, /// Ersetzt ein vorha…` | Modelloperation. | `src/erasure_model.rs` |
@@ -8029,10 +8091,13 @@ pub trait SystemUnderTest {
 | `MOCK_QUARANTINE_ATTEMPTS` | `u32` | Versuche, nach denen ein Auftrag in Quarantäne geht. |
 | `VALUE_NEEDLE_LEN` | `usize` | Länge der Wertnadel in Bytes. |
 
-### Öffentliche Funktionen (106)
+### Öffentliche Funktionen (109)
 
 | Signatur | Beschreibung | Datei |
 |---|---|---|
+| `pub fn require_real_fsync() -> io::Result<()>` | Reject durability measurements on fast-memory filesystems or ineffective fsync media. | `src/bench_support.rs` |
+| `pub fn canary_scan(root: &Path, canary: &Canary) -> io::Result<Vec<Hit>>` | Scannt einen Canary sowohl in seiner Rohform als auch in JSON-escaped UTF-8-Darstellung. Binäre Nadeln werden unverändert gesucht; ihre JSO… | `src/canary.rs` |
+| `pub fn classify(relative: &Path) -> FileKind` | Klassifiziert einen Pfad relativ zum Datenverzeichnis. | `src/canary.rs` |
 | `pub fn from_seed(seed: u64, doc_id: u64) -> Self` | Deterministisch aus `seed`; `doc_id` ist die vom System vergebene ID. Kleine `doc_id`s ergeben kurze Dezimalnadeln mit zufälligen Treffern;… | `src/canary.rs` |
 | `pub fn scan_tree(root: &Path, needles: &[&[u8]], opts: ScanOpts) -> io::Result<Vec<Hit>>` | Durchsucht `root` rekursiv (Inhalte, Namen, Linkziele). Symlinks werden nicht verfolgt. # Errors Fehlende Wurzel, nicht lesbare Einträge, S… | `src/canary.rs` |
 | `pub fn run_clock_suite<C: Clock>(clock: &C) -> ConformanceResult` | Führt die vollständige Konformitätsprüfung für eine [`Clock`]-Implementierung durch. **Ablauf:** 1. Ruft zweimal hintereinander `monotonic_… | `src/conformance/clock.rs` |
