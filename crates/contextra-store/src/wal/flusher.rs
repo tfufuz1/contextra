@@ -10,11 +10,34 @@ use super::{PoisonCause, Wal, WalEntry, WalVersion, WAL_V3_HEADER};
 
 static WAL_SEAL_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
+/// RAII-Guard für aktive `WalCommand::Append`-Aufrufe (D-04).
+///
+/// Inkrementiert `in_flight_appends` beim Eintritt in den Append-Pfad und
+/// dekrementiert beim Drop (nach Abschluss im Flusher, bei Fehler oder Cancel).
+pub(crate) struct InFlightAppendGuard {
+    counter: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl InFlightAppendGuard {
+    pub(crate) fn new(counter: Arc<std::sync::atomic::AtomicUsize>) -> Self {
+        counter.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        Self { counter }
+    }
+}
+
+impl Drop for InFlightAppendGuard {
+    fn drop(&mut self) {
+        self.counter
+            .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+    }
+}
+
 pub(crate) enum WalCommand {
     Append {
         payload: Vec<u8>,
         last_hmac_val: [u8; 32],
         ack: tokio::sync::oneshot::Sender<Result<()>>,
+        in_flight: Option<InFlightAppendGuard>,
     },
     Truncate {
         offset: u64,
@@ -196,6 +219,7 @@ impl Wal {
             Arc::clone(&self.allow_legacy_integrity_key_fallback);
         let legacy_key_used = Arc::clone(&self.legacy_key_used);
         let telemetry_cell = Arc::clone(&self.telemetry);
+        let in_flight_appends = Arc::clone(&self.in_flight_appends);
         #[cfg(feature = "fault-injection")]
         let faults = self.faults.clone();
 
@@ -217,6 +241,7 @@ impl Wal {
                         payload,
                         last_hmac_val,
                         ack,
+                        in_flight,
                     } => {
                         let current_cause = poison_state.load(std::sync::atomic::Ordering::SeqCst);
                         if current_cause != 0 {
@@ -225,6 +250,7 @@ impl Wal {
                                 "WAL handle poisoned ({cause_enum:?}); requires explicit recovery or reload before further appends"
                             );
                             let _ = ack.send(Err(ContextraError::Storage(err_msg.clone())));
+                            drop(in_flight);
                             while let Ok(next_cmd) = rx.try_recv() {
                                 if let WalCommand::Append { ack, .. } = next_cmd {
                                     let _ = ack.send(Err(ContextraError::Storage(err_msg.clone())));
@@ -236,6 +262,10 @@ impl Wal {
                         let mut batch_payload = payload;
                         let mut final_last_hmac_val = last_hmac_val;
                         let mut acks = vec![ack];
+                        let mut in_flight_guards = Vec::new();
+                        if let Some(g) = in_flight {
+                            in_flight_guards.push(g);
+                        }
 
                         while let Ok(next_cmd) = rx.try_recv() {
                             match next_cmd {
@@ -243,10 +273,14 @@ impl Wal {
                                     payload: p,
                                     last_hmac_val: h,
                                     ack: a,
+                                    in_flight: g,
                                 } => {
                                     batch_payload.extend_from_slice(&p);
                                     final_last_hmac_val = h;
                                     acks.push(a);
+                                    if let Some(g) = g {
+                                        in_flight_guards.push(g);
+                                    }
                                 }
                                 other => {
                                     pending_cmd = Some(other);
@@ -257,7 +291,19 @@ impl Wal {
 
                         let tel = telemetry_cell.read().clone();
                         let window_start = tel.as_ref().map(|t| t.now());
-                        if pending_cmd.is_none() && config.batch_window_micros > 0 {
+                        // D-04: Bei Einzel-Writer (`in_flight_appends <= in_flight_guards.len()`)
+                        // das `batch_window_micros`-Fenster ueberspringen und sofort syncen.
+                        // `in_flight_guards.is_empty()` erhaelt das klassische Verhalten fuer
+                        // Low-Level-Tests, die `WalCommand::Append` direkt ueber `flusher_tx` senden.
+                        let has_more_in_flight = |guards_len: usize| {
+                            guards_len == 0
+                                || in_flight_appends.load(std::sync::atomic::Ordering::Acquire)
+                                    > guards_len
+                        };
+                        if pending_cmd.is_none()
+                            && config.batch_window_micros > 0
+                            && has_more_in_flight(in_flight_guards.len())
+                        {
                             let deadline = tokio::time::Instant::now()
                                 + tokio::time::Duration::from_micros(config.batch_window_micros);
                             loop {
@@ -266,20 +312,28 @@ impl Wal {
                                         payload: p,
                                         last_hmac_val: h,
                                         ack: a,
+                                        in_flight: g,
                                     })) => {
                                         batch_payload.extend_from_slice(&p);
                                         final_last_hmac_val = h;
                                         acks.push(a);
+                                        if let Some(g) = g {
+                                            in_flight_guards.push(g);
+                                        }
                                         while let Ok(next_cmd) = rx.try_recv() {
                                             match next_cmd {
                                                 WalCommand::Append {
                                                     payload: p,
                                                     last_hmac_val: h,
                                                     ack: a,
+                                                    in_flight: g,
                                                 } => {
                                                     batch_payload.extend_from_slice(&p);
                                                     final_last_hmac_val = h;
                                                     acks.push(a);
+                                                    if let Some(g) = g {
+                                                        in_flight_guards.push(g);
+                                                    }
                                                 }
                                                 other => {
                                                     pending_cmd = Some(other);
@@ -287,7 +341,9 @@ impl Wal {
                                                 }
                                             }
                                         }
-                                        if pending_cmd.is_some() {
+                                        if pending_cmd.is_some()
+                                            || !has_more_in_flight(in_flight_guards.len())
+                                        {
                                             break;
                                         }
                                     }
