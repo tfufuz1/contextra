@@ -51,8 +51,10 @@
 //!
 //! ## `commit_mutex` Role
 //! `commit_mutex` serializes sequence allocation and WAL batch preparation during commits, preventing
-//! snapshot inversion. In the group commit leader path, `commit_mutex` is released prior to executing physical
-//! disk I/O (`wal.append_batch`) and re-acquired afterwards for MemTable updates / visibility advancement (and on error for WAL rollback).
+//! snapshot inversion. In the group commit leader path, it is released for the linger window only. The leader
+//! re-acquires it to close the queue and **holds it** across `prepare_batch`, the physical WAL append (including
+//! fsync, and the rollback on error), MemTable apply and visibility advancement.
+//! Consequence: every other commit waits for that I/O. See `docs/ENTSCHEIDUNGEN.md` D-26.
 //!
 //! ## Lock Hierarchy & Concurrency Control
 //! To prevent deadlocks, locks across the LSM storage engine must be acquired in the following strict order:

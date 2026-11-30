@@ -1,0 +1,56 @@
+## contextra-store lsm::tests::commit_tests::test_system_pressure_wal_queue_backpressure_transition
+   thread 'lsm::tests::commit_tests::test_system_pressure_wal_queue_backpressure_transition' (17324) panicked at crates/contextra-store/src/lsm/tests/commit_tests.rs:377:5: | Production pressure_rx should transition to Critical when WAL queue depth (0) exceeds threshold (500) | note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## contextra-store wal::tests::io_tests::test_wal_rotate_and_seal_readonly_guarantee
+   thread 'wal::tests::io_tests::test_wal_rotate_and_seal_readonly_guarantee' (18602) panicked at crates/contextra-store/src/wal/tests/io_tests.rs:518:5: | Schreibversuch auf versiegeltes WAL-Segment muss fehlschlagen | note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## contextra-store::chaos_dropped_write test_chaos_dropped_write_error_propagation_and_recovery
+   thread 'test_chaos_dropped_write_error_propagation_and_recovery' (20639) panicked at crates/contextra-store/tests/chaos_dropped_write.rs:143:10: | Re-committing tx2 after restoring write permissions must succeed: Storage("Commit failed (at WAL append), WAL anchor rollback executed: WAL append failed: Storage error: WAL handle poisoned (WriteFailed); requires explicit recovery or reload before further appends") | note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## contextra-store::chaos_task_massacre test_chaos_task_massacre
+   thread 'test_chaos_task_massacre' (20706) panicked at crates/contextra-store/tests/chaos_task_massacre.rs:135:13: | Key "task_06_key_001" from non-aborted task 6 missing in confirmed commits | note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## contextra-store::crash_kill_durability test_crash_kill_durability
+   thread 'test_crash_kill_durability' (21079) panicked at crates/contextra-store/tests/crash_kill_durability.rs:281:17: | CRASH DURABILITY TEST FAILED at Iteration 2/25! | Seed: 1796042532294464446 | Last ACK: 20
+## contextra-store::differential_redb differential_lsm_vs_redb
+   thread 'differential_lsm_vs_redb' (21135) panicked at crates/contextra-store/tests/differential/redb_operation_sequence.rs:786:1: | Test failed: Storage error: Datenverzeichnis bereits in Benutzung. | minimal failing input: ops = [ | Delete(
+## contextra-store::flush_durability test_flush_durability_on_failure
+   thread 'test_flush_durability_on_failure' (21562) panicked at crates/contextra-store/tests/flush_durability.rs:52:5: | Flush must fail when directory is read-only | note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## contextra-store::flush_mvcc_versions test_v1_sst_compatibility_fixture
+   thread 'test_v1_sst_compatibility_fixture' (21604) panicked at crates/contextra-store/tests/flush_mvcc_versions.rs:209:5: | assertion `left == right` failed | left: None | right: Some((b"v1", 10, 1))
+## contextra-store::flush_recovery_lifecycle test_orphan_transaction_isolation_and_no_leak_on_reuse
+   thread 'test_orphan_transaction_isolation_and_no_leak_on_reuse' (21613) panicked at crates/contextra-store/tests/flush_recovery_lifecycle.rs:198:49: | startup recovery: WalCorruption { offset: 105, reason: "Duplicate or non-monotonic sequence number 1 (last: 1)" } | note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## contextra-store::fsync_timeout_rollback test_fsync_timeout_triggers_clean_rollback
+   thread 'test_fsync_timeout_triggers_clean_rollback' (21644) panicked at crates/contextra-store/tests/fsync_timeout_rollback.rs:75:5: | assertion `left == right` failed: Timed-out transaction key must NOT exist after recovery | left: Some(b"val_timeout") | right: None
+## contextra-store::group_commit_fault_injection test_group_commit_fault_injection_all_participants_fail
+   thread 'test_group_commit_fault_injection_all_participants_fail' (21650) panicked at crates/contextra-store/tests/group_commit_fault_injection.rs:58:9: | ALL participants in batch must receive Err when WAL append fails | note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## contextra-store::group_commit_follower_timeout_chain test_follower_timeout_chain_integrity
+   thread 'test_follower_timeout_chain_integrity' (21681) panicked at crates/contextra-store/tests/group_commit_follower_timeout_chain.rs:52:5: | Follower with 10ms tx_timeout should time out while Leader waits in 200ms window | note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## contextra-store::group_commit_test test_group_commit_mid_batch_fsync_failure_atomicity
+   thread 'test_group_commit_mid_batch_fsync_failure_atomicity' (21719) panicked at crates/contextra-store/tests/group_commit_test.rs:143:5: | assertion `left == right` failed: All 10 tasks in failed group commit batch must return Err | left: 9 | right: 10
+## contextra-store::group_commit_timeout test_group_commit_follower_timeout_and_queue_recovery
+   thread 'test_group_commit_follower_timeout_and_queue_recovery' (21725) panicked at crates/contextra-store/tests/group_commit_timeout.rs:76:9: | One transaction must time out and return Err(CommitTimeout) | note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## contextra-store::group_commit_timeout test_group_commit_follower_timeout_preserves_other_followers
+   thread 'test_group_commit_follower_timeout_preserves_other_followers' (21731) panicked at crates/contextra-store/tests/group_commit_timeout.rs:174:5: | Follower must time out: leader=Ok(()), follower=Ok(()) | note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## contextra-store::manifest_corruption scenario3_prevent_sstable_resurrection
+   thread 'scenario3_prevent_sstable_resurrection' (21798) panicked at crates/contextra-store/tests/manifest_corruption.rs:131:9: | B-4 SSTable-Resurrection: sst-dead.sst ist in valid_set nach Remove-Korruption | note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## contextra-store::manifest_crash_no_resurrection test_manifest_crash_scenario_b_unmanifested_sstable_skipped_and_preserved
+   thread 'test_manifest_crash_scenario_b_unmanifested_sstable_skipped_and_preserved' (21817) panicked at crates/contextra-store/tests/manifest_crash_no_resurrection.rs:168:9: | Unmanifested SSTable file must be skipped and preserved on disk | note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## contextra-store::memtable_shard_prefix_distribution test_memtable_shard_for_monotonicity_and_prefix_distribution
+   thread 'test_memtable_shard_for_monotonicity_and_prefix_distribution' (21844) panicked at crates/contextra-store/tests/memtable_shard_prefix_distribution.rs:50:9: | Monotonicity rule keyA <= keyB => shard_for(keyA) <= shard_for(keyB) failed: key "__meta:0001" shard 2 < prev_shard 15 | note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## contextra-store::no_direct_fs_in_production production_code_does_not_grow_direct_fs_usage
+   thread 'production_code_does_not_grow_direct_fs_usage' (22244) panicked at crates/contextra-store/tests/no_direct_fs_in_production.rs:99:5: | io_seam.rs: 24 direkte fs-Aufrufe, erlaubt 20 (INV-IO1: StoreIo/Vfs nutzen) | note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## contextra-store::no_encryption_feature test_no_encryption_or_legacy_features
+   thread 'test_no_encryption_or_legacy_features' (22246) panicked at crates/contextra-store/tests/no_encryption_feature.rs:9:5: | Feature 'encryption-at-rest' must be resolved and removed from Cargo.toml | note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## contextra-store::no_test_hooks_in_release_api test_no_test_hooks_in_release_api
+   thread 'test_no_test_hooks_in_release_api' (22248) panicked at crates/contextra-store/tests/no_test_hooks_in_release_api.rs:55:5: | Found test hooks exposed without cfg protection in production src: | crates/contextra-store/src/wal/io.rs:1040: pub fn arm_truncate_failure_for_test(&self) { | crates/contextra-store/src/wal/mod.rs:926: pub fn legacy_key_used_for_test(&self) -> bool {
+## contextra-store::proptest_model_based prop_model_based_lsm_simulation
+   thread 'prop_model_based_lsm_simulation' (22274) panicked at crates/contextra-store/tests/proptest_model_based.rs:126:1: | Test failed: Storage error: Datenverzeichnis bereits in Benutzung. | minimal failing input: ops = [ | GetOrDefault(
+## contextra-store::recovery_fd_exhaustion_regression test_recovery_fd_exhaustion_regression
+   thread 'test_recovery_fd_exhaustion_regression' (22322) panicked at crates/contextra-store/tests/recovery_fd_exhaustion_regression.rs:81:10: | Recovery must succeed without EMFILE (too many open files): WalCorruption { offset: 127, reason: "Duplicate or non-monotonic sequence number 1 (last: 1)" } | note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## contextra-store::differential_redb differential_redb_under_memory_pressure_large_values
+   thread 'differential_redb_under_memory_pressure_large_values' (21412) panicked at crates/contextra-store/tests/differential/redb_operation_sequence.rs:799:1: | Test failed: Storage error: Datenverzeichnis bereits in Benutzung. | minimal failing input: ops = [ | Restart,
+## contextra-store::wal_hmac_rollback_race test_concurrent_commit_during_wal_rollback_preserves_hmac_chain
+   thread 'test_concurrent_commit_during_wal_rollback_preserves_hmac_chain' (23506) panicked at crates/contextra-store/tests/wal_hmac_rollback_race.rs:48:5: | assertion `left == right` failed: Baseline sequence number must be 1 | left: 2 | right: 1
+## contextra-store::wal_hmac_chain_ordering test_out_of_order_append_hmac_chain_ordering
+   thread 'test_out_of_order_append_hmac_chain_ordering' (23502) panicked at crates/contextra-store/tests/wal_hmac_chain_ordering.rs:199:5: | assertion `left == right` failed: Unique transaction sequence number count mismatch | left: 4 | right: 2
+## contextra-store::wal_observer_integration test_observer_fail_open_timeout_and_latency_unaffected
+   thread 'test_observer_fail_open_timeout_and_latency_unaffected' (23660) panicked at crates/contextra-store/tests/wal_observer_integration.rs:225:5: | assertion `left == right` failed | left: 0 | right: 1
+## contextra-store::wal_recovery_runtime_stall test_wal_recovery_linear_throughput_no_runtime_stall
+   thread 'test_wal_recovery_linear_throughput_no_runtime_stall' (23750) panicked at crates/contextra-store/tests/wal_recovery_runtime_stall.rs:83:10: | replay WAL with sink: WalCorruption { offset: 4, reason: "HMAC mismatch for seq 1" } | note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

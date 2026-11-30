@@ -1,7 +1,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::{self, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 const PROBE_WRITES: usize = 200;
 const MIN_FSYNC_MEDIAN_MICROS: f64 = 20.0;
@@ -68,6 +68,11 @@ fn filesystem_type(path: &Path) -> Option<String> {
         .filter(|filesystem| !filesystem.is_empty())
 }
 
+/// Converts a latency into microseconds, the unit of `MIN_FSYNC_MEDIAN_MICROS`.
+fn duration_micros(elapsed: Duration) -> f64 {
+    elapsed.as_secs_f64() * 1_000_000.0
+}
+
 fn measure_fsync(path: &Path) -> io::Result<f64> {
     let mut file = OpenOptions::new()
         .create(true)
@@ -81,7 +86,7 @@ fn measure_fsync(path: &Path) -> io::Result<f64> {
         file.write_all(&payload)?;
         let start = Instant::now();
         file.sync_all()?;
-        latencies.push(start.elapsed().as_secs_f64() * 1_000.0);
+        latencies.push(duration_micros(start.elapsed()));
     }
     drop(file);
     fs::remove_file(path)?;
@@ -90,4 +95,23 @@ fn measure_fsync(path: &Path) -> io::Result<f64> {
         .get(latencies.len() / 2)
         .copied()
         .ok_or_else(|| io::Error::other("fsync probe produced no measurements"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn duration_micros_returns_microseconds() {
+        assert!((duration_micros(Duration::from_micros(1)) - 1.0).abs() < 1e-9);
+        assert!((duration_micros(Duration::from_millis(4)) - 4_000.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn gate_threshold_is_compared_in_microseconds() {
+        // Ein Medium mit 4,6 ms fsync liegt klar ueber der Grenze von 20 us,
+        // ein Median von 1 us (No-Op-fsync) klar darunter.
+        assert!(duration_micros(Duration::from_micros(4_600)) >= MIN_FSYNC_MEDIAN_MICROS);
+        assert!(duration_micros(Duration::from_micros(1)) < MIN_FSYNC_MEDIAN_MICROS);
+    }
 }

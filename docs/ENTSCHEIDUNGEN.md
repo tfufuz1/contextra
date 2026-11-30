@@ -143,6 +143,24 @@ Für jede Hypothese ist die Folge **unabhängig vom Diagnoseergebnis** festgeleg
 
 **Entscheidung (Vorschlag, ändert ADR B nur in der Ausführung).** Neuer Port `MediaScrub` in `ports`; Adapter in `engine`/`contextra` nutzt `durable-fs::scrub`. Reihenfolge je Datei in `PendingDelete`: Eintrag persistieren ⇒ Scrub ⇒ `fsync` ⇒ `remove_file` ⇒ `sync_dir`. Scrub-Fehler ⇒ Eintrag bleibt, Retry; nach `pending_retry_limit` ⇒ `MediaResidue`. Damit entfällt die nach §3.2 Regel 3 eintragspflichtige Kante. **Freigabe durch den Owner steht aus.**
 
+### D-26 Group-Commit hält `commit_mutex` über I/O (WP-2, Option B) ◆ ✔ Lauf
+
+**Status: vorgeschlagen. Die in Spezifikation §6.7 verlangte Freigabe durch eine zweite Person steht aus.** Der Eintrag gilt erst nach dieser Freigabe.
+
+**Frage.** Ticket-Gate (Option A) oder Erratum (Option B)?
+**Vorschlag: Option B, befristet** bis INV-SEQ-1 hergestellt ist.
+**Grund.** INV-SEQ-1 (Lücken in WAL-Seqs sind erlaubt) gilt am HEAD `aa2d3fc` nicht. `IntegrityVerifier` lehnt jede Lücke ab (`crates/contextra-crypto/src/wal_crypto.rs`, `verify_and_update_v3` und `verify_and_update_v2`, Meldung `Sequence gap detected`). Der Audit-Test `test_sequence_number_gap_rejected` (`crates/contextra-crypto/tests/wal_integrity_audit.rs`) verlangt das ausdrücklich. Spezifikation §6.4 Nr. 4 schreibt für diesen Fall Option B vor.
+**Beleg.** `cargo test -p contextra-store --locked --test replay_accepts_seq_gaps -- --ignored`: `Sequence gap detected: expected 3, got 9`.
+
+**Schwerer Folgebefund (Blocker, unabhängig von WP-2).** Ein fehlgeschlagener Commit gibt seine Seqs nicht zurück. Der nächste bestätigte Commit schreibt hinter die Lücke in dasselbe WAL-Segment. Nach einem Crash vor dem Flush scheitert das Öffnen des Stores mit `Sequence gap detected: expected 3, got 5`. Reproduziert für `group_commit_window_micros` 0 und 500: `cargo test -p contextra-store --locked --features fault-injection --test failed_commit_seq_gap_restart -- --ignored` (Crash als Verzeichniskopie vor `close()` simuliert, Standard-`RecoveryPolicy`).
+
+**Kosten von Option B.** Während des Appends wartet jeder andere Commit auf `commit_mutex`. Die Wartezeit enthält die fsync-Dauer. Batches bilden sich nur im Linger-Fenster, nicht während des fsync. Nicht gemessen.
+**Teständerung (AGENTS Regel 9).** `test_group_commit_leader_releases_commit_mutex_during_disk_io` heißt jetzt `..._holds_...`. Die Assertion ist **umgekehrt**: vorher `try_lock().is_ok()` (am HEAD in 3 von 3 Läufen rot, H-C), jetzt `try_lock().is_err()`, dazu die Prüfung, dass der Leader noch läuft. Spezifikation §6.7 sieht dieses Umschreiben für Option B vor.
+**Nicht gebaut.** `CommitOrderGate`, `quiesce`, `forget_range`, `tests/loom_group_commit.rs`. Loom wurde für Option A daher nicht ausgeführt; über Loom ist nichts ausgesagt.
+
+**Offen (braucht eigene Entscheidung, eigenes Ticket).** Wie wird der Folgebefund behoben? (a) Der Verifier erlaubt streng monotone Lücken. Die HMAC-Kette schützt weiterhin vor entfernten und umgeordneten Einträgen; ob sie jede Funktion der Dichteprüfung ersetzt, ist **nicht** untersucht. Das ändert eine Audit-Invariante und ihren Test. (b) Der Store erzeugt keine Lücken, etwa durch Seq-Vergabe erst beim Schließen des Batches. Das berührt SSI-Registrierung und Follower-Pfade. Beide ändern das WAL-Byteformat nicht; (a) ändert, welche WALs akzeptiert werden.
+**Rückweg zu Option A.** Nach Behebung beide `#[ignore]` entfernen; sind die Tests grün, gilt wieder die Empfehlung aus Spezifikation §6.7.
+
 ## 2. Prüfaufträge (PA) – Ergebnisse
 
 Legende: ✔ Code (gelesen) · ✔ Lauf (ausgeführt) · ▷ Lauf nötig (Konsequenz ist festgelegt).
