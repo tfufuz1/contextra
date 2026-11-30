@@ -128,6 +128,17 @@ impl Drop for MutationGuard<'_> {
     }
 }
 
+/// Lock-Akquisitionsordnung (strikt einhalten, um Deadlocks zu vermeiden):
+///
+/// `L1` `cold.save_mutex`
+/// -> `L2` `hot.write_mutex`
+/// -> `L3` `hot.nodes`
+/// -> `L4` `hot.doc_to_node`
+/// -> `L5` `cold.deleted_nodes`
+/// -> `L6` `cold.mmap_index`
+/// -> `L7` `cold.quantizer` / `cold.sq8_bias` / `cold.seq_log` / `cold.erased_docs` (Blatt-Locks)
+/// -> `L8` `hot.arena` (`offsets` -> `capacities` -> `count_offsets` -> `counts` -> `arena`)
+/// -> `L9` `cold.clock` / `cold.metrics_sink` / `cold.traversal_tracker` (Blatt-Locks; vor Callback-Aufruf klonen/droppen)
 #[repr(align(64))]
 pub struct HnswHotCore {
     pub nodes: RwLock<Vec<HnswNode>>,
