@@ -54,6 +54,13 @@ Die vollständige Befehlsliste und die Umgebungsbesonderheiten (Toolchain-Pin 1.
 - `cargo clippy -p <crate> --all-targets -- -D warnings`
 - `cargo check --workspace --locked`, sobald ein Port, `types` oder ein gemeinsamer Typ betroffen ist.
 
-## Dokumentation
+---
 
-Index, Statusklassen und Inventar: `docs/README.md`. Dort steht auch, welche Dokumente überholt sind und welche Verweise im Repository ins Leere zeigen.
+Dieses Projekt wird hauptsächlich von KI und Coding-Agenten entwickelt. Die Coding-Agenten müssen jeweils isoliert und disjunktiv pro Crate oder Komponente fokussiert arbeiten und implementieren. 
+
+Sauberes Systemdesign im Quellcode ist extrem wichtig für eine verständliche und wartbare Architektur und Geschäftslogik. Die ganzen Lebenszyklen müssen sauber durchdacht, die Schnittstellen zwischen Crates ohne lücken und die Geschäftslogik ohne blinde Flecken.
+Die Kommentare müssen synchron zum Code gehalten werden und die Codebasis jeweils sauber hinterlassen für die nachfolgenden Sitzungen. Eine Nebenmission ist es immer den Kontext für nachfolgende Sitzungen zu verfeinern um Wiederholungen zu vermeiden.
+
+Jedes Arbeitspaket muss sauber isoliert implementiert werden mit Fokus auf die jeweilige vollständigkeit pro Arbeitsschritt.
+Zur Qualitätssicherung muss auch die Testabdeckung sauber mit dem Quellcode gepflegt werden um das System maximal testen und optimieren zu können.
+

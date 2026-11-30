@@ -36,3 +36,5 @@ Compaction-Strategie nach Lastprofil; Block-Cache-Treffer (Feature `block-cache-
 ## Bekannte Befunde
 - **E-DOC-02:** `docs/SPEC.md` §0 verweist für Store noch auf die Implementierungsspezifikation; maßgeblich ist Rev. 5.
 - **E-DOC-03:** Die Erasure-Quelle `docs/erasure/03-contextra-store.md` fehlt im Repo.
+- **WP-S6a (`open` / `PendingDelete`):** `LsmStorage::open` (`src/lsm/recovery.rs`) führt `StoreErasureKernel::open_early` (inkl. `PendingDelete::drain_pending`) vor dem WAL-Verzeichnis-Listing aus, sodass vorgemerkte Alt-WALs nicht zwischen Listing und Replay gelöscht werden (`tests/recovery_pending_delete_ordering.rs`). `test_crash_kill_durability` ist damit 30/30 grün.
+- **Offene Befunde aus WP-S6a-Verifikation:** `test_chaos_task_massacre` ist im 10-fach-Stresslauf weiterhin instabil; `--features fault-injection,inspect,legacy-wal-key,test-hooks` kompiliert `tests/failed_commit_seq_gap_restart.rs` wegen fehlendem `contextra_store::wal::FAIL_APPEND_FOR_TX` nicht; `cargo clippy --all-targets -- -D warnings` hat vorbestehende Lint-Fehler in `contextra-crypto`, `contextra-testkit` und `contextra-store` (nicht in WP-S6a).
