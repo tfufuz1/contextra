@@ -615,6 +615,7 @@ export PATH=$HOME/rust189/bin:$PATH && cargo --version
 | E-DOC-09 | Befund | Feature `auto-extraction-opt-out` ist in `crates/contextra-types/Cargo.toml` und `crates/contextra-engine/Cargo.toml` deklariert. Prüfen, ob es in `types` gehört. | ✖ offen |
 | E-DOC-10 | Befund | `crates/contextra-sync` ist in `capabilities.toml` geführt und wird von `contextra-mvcc` und `contextra-store` genutzt, fehlt aber in der Crate-Karte §3.1. | ✖ offen (Aufnahme in §3.1) |
 | E-DOC-11 | Befund | `docs/CONTEXTRA_INTERFACE_SPECIFICATION_20261129.md` ist bytegleich zu `docs/CONTEXTRA_INTERFACE_SPECIFICATION.md` (md5 identisch). Der Generator-Docstring nennt `scripts/generate_interface_spec.py`, der Generator liegt in `tools/`. | ✖ offen |
+| E-DOC-12 | Erratum (vorgeschlagen, zweite Freigabe offen) | Der Group-Commit-Leader hält `commit_mutex` über WAL-Append, fsync und Apply (`crates/contextra-store/src/lsm/ops/write.rs`, `leader_commit_path`). Die frühere Modul-Doku in `lsm/mod.rs` behauptete das Gegenteil. Grund und Folgebefund (Store nach fehlgeschlagenem Commit nicht mehr zu öffnen): `ENTSCHEIDUNGEN.md` D-26. | ◐ Doku angepasst, Folgebefund ✖ offen |
 
 ## Anhang B – Änderungen gegenüber MSA v1.1
 

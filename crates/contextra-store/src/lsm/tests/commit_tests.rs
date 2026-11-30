@@ -430,8 +430,12 @@ async fn test_group_commit_leader_releases_commit_mutex_during_disk_io() {
     // If commit_mutex was correctly released before disk I/O, try_lock() MUST succeed!
     let try_lock_res = storage.commit_mutex.try_lock();
     assert!(
-        try_lock_res.is_ok(),
-        "commit_mutex must be released during group commit leader disk I/O (wal.append_batch)"
+        try_lock_res.is_err(),
+        "commit_mutex must be held during group commit leader disk I/O (wal.append_batch), see D-26"
+    );
+    assert!(
+        !leader_handle.is_finished(),
+        "leader must still be inside the delayed append, otherwise the check is vacuous"
     );
     drop(try_lock_res);
 

@@ -1,0 +1,30 @@
+# nextest-Konfiguration (WP-7 / N-9; Spezifikation §6.6, WP-4).
+# Standardpfad `.config/nextest.toml`; `.gitignore` nimmt genau diese Datei aus.
+#
+# Zweck: haengende Tests (N-3) werden beendet statt den Lauf zu blockieren,
+# und die beiden Wanduhr-Tests (H-E) laufen nie parallel zu anderen schweren Tests.
+
+[profile.default]
+# Nach `period` gilt ein Test als langsam; nach `terminate-after` Perioden
+# wird er beendet und als fehlgeschlagen gemeldet (nie still uebersprungen).
+slow-timeout = { period = "60s", terminate-after = 3 }
+fail-fast = false
+
+[profile.ci]
+slow-timeout = { period = "60s", terminate-after = 3 }
+fail-fast = false
+
+# Gruppe `heavy`: hoechstens ein Test zur Zeit. Die Tests haengen von Wanduhr
+# und globalen Ressourcen ab (512 spawn_blocking bzw. 600 Tasks).
+[test-groups]
+heavy = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = 'test(test_blocking_pool_load_triggers_pressure) | test(test_system_pressure_wal_queue_backpressure_transition)'
+test-group = 'heavy'
+slow-timeout = { period = "30s", terminate-after = 4 }
+
+[[profile.ci.overrides]]
+filter = 'test(test_blocking_pool_load_triggers_pressure) | test(test_system_pressure_wal_queue_backpressure_transition)'
+test-group = 'heavy'
+slow-timeout = { period = "30s", terminate-after = 4 }
