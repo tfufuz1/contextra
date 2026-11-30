@@ -26,7 +26,7 @@
 //! | Rang | Konstante | Primitiv | Feld / Instanz | Haltedauer-Schranke | Begründung |
 //! |---|---|---|---|---|---|
 //! | 100 | [`RANK_DOCUMENT_INTENT`] | `std::sync::Mutex` | `LsmStorage::intent_locks` | < 10 µs (RAM) | Exklusive Reservierung von Schlüsseln vor Commit |
-//! | 200 | [`RANK_COMMIT_MUTEX`] | `tokio::sync::Mutex` | `LsmStorage::commit_mutex` | < 50 ms (Group Commit Batching) | Serialisiert Validierung und Transaktions-Commit |
+//! | 200 | [`RANK_COMMIT_MUTEX`] | `tokio::sync::Mutex` | `LsmStorage::commit_mutex` | Dauer des WAL-Appends inkl. fsync (keine feste Schranke, D-26) | Serialisiert Validierung und Transaktions-Commit; beim Group-Commit auch Append, Apply und Sichtbarkeit |
 //! | 300 | [`RANK_FLUSH_MUTEX`] | `tokio::sync::Mutex` | `LsmStorage::flush_mutex` | < 500 ms (I/O Flush) | Verhindert parallele Memtable-Flushes |
 //! | 350 | [`RANK_CATALOG_MUTEX`] | `tokio::sync::Mutex` | `LsmStorage::catalog_mutex` | Katalog-Publish | Serialisiert Manifest- und SSTable-Katalog-Mutationen |
 //! | 400 | [`RANK_STATE_RWLOCK`] | `tokio::sync::RwLock` | `LsmStorage::state` | < 50 µs (Write), < 5 µs (Read) | Schützt aktive/unveränderliche Memtables |
