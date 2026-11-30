@@ -19,7 +19,9 @@ CLAUDE.local.md
 # Lokale Umgebungs-/Cache-Verzeichnisse (nie versionieren)
 .cache/
 .local/
-.config/
+.config/*
+# N-9: die nextest-Konfiguration liegt am Standardpfad und muss versioniert sein
+!.config/nextest.toml
 .nix-defexpr/
 .nix-profile
 
