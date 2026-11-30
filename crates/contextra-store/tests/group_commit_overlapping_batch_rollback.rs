@@ -45,12 +45,15 @@ async fn test_overlapping_batch_rollback_does_not_truncate_durable_batch() {
     storage.put(tx3, b"key3", b"val3").await.unwrap();
 
     // Simulate WAL append failure specifically for Tx 3
-    storage.simulate_wal_append_failure_for_tx_for_test(3).await;
+    let append_fault = storage.faults().arm(
+        contextra_store::wal::TxMatch::Tx(3),
+        contextra_store::wal::Action::Fail(std::io::ErrorKind::Other),
+    );
 
     let res3 = storage.commit(tx3).await;
     assert!(res3.is_err(), "Tx 3 (Batch B) must fail on WAL append");
 
-    storage.restore_wal_file_handle_for_test().await;
+    drop(append_fault);
 
     // Verify in-memory state
     assert_eq!(

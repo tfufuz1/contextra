@@ -82,7 +82,7 @@ async fn test_group_commit_200_parallel_tasks_durability_and_replay_parity() {
 #[tokio::test]
 #[cfg(feature = "fault-injection")]
 async fn test_group_commit_mid_batch_fsync_failure_atomicity() {
-    use contextra_store::wal::FAIL_APPEND_FOR_TX;
+    use contextra_store::wal::{Action, TxMatch};
     use contextra_types::ContextraError;
 
     let tmp = TempDir::new().expect("temp dir");
@@ -103,7 +103,9 @@ async fn test_group_commit_mid_batch_fsync_failure_atomicity() {
     storage.commit(tx_base).await.expect("commit base");
 
     // Configure fault injection to fail append_batch for tx 10
-    FAIL_APPEND_FOR_TX.store(10, Ordering::SeqCst);
+    let append_fault = storage
+        .faults()
+        .arm(TxMatch::Tx(10), Action::Fail(std::io::ErrorKind::Other));
 
     let barrier = Arc::new(tokio::sync::Barrier::new(10));
     let mut set = tokio::task::JoinSet::new();
@@ -136,8 +138,8 @@ async fn test_group_commit_mid_batch_fsync_failure_atomicity() {
         }
     }
 
-    // Reset fault injection flag
-    FAIL_APPEND_FOR_TX.store(0, Ordering::SeqCst);
+    // Remove the fault rule
+    drop(append_fault);
 
     // All 10 tasks in the batch must receive an Err (no partial success)
     assert_eq!(

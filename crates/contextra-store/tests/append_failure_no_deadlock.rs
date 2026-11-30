@@ -3,32 +3,19 @@
 //! Regression für N-1/N-2 (Self-Deadlock): Der Fehlerpfad rief `Wal::truncate`
 //! auf, während der Aufrufer `truncate_lock` bereits hielt. Jede Zelle läuft
 //! unter einem Timeout; ein Hänger ist ein Testfehlschlag, kein Hänger des Tests.
-//!
-//! Alle Zellen laufen sequenziell in einem Test, weil die Fault-Statics
-//! prozessweit sind (siehe WP-1: Fault-Injection pro Instanz).
 
 #![cfg(feature = "fault-injection")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use contextra_ports::StorageEngine;
 use contextra_store::lsm::{DurabilityMode, LsmConfig, LsmStorage};
-use contextra_store::wal::{
-    FAIL_APPEND_AFTER_PARTIAL_BYTES, FAIL_APPEND_FOR_TX, FAIL_APPEND_PARTIAL_ONCE, FAIL_SYNC_ONCE,
-};
+use contextra_store::wal::{Action, FaultGuard, TxMatch, WalFaults};
 use contextra_types::TxId;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 use tempfile::TempDir;
 
 const COMMIT_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// Die Fault-Statics sind prozessweit; Tests, die sie nutzen, laufen nacheinander.
-static FAULT_SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-fn fault_serial() -> std::sync::MutexGuard<'static, ()> {
-    FAULT_SERIAL.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 #[derive(Clone, Copy, Debug)]
 enum Fault {
@@ -50,21 +37,13 @@ enum Path {
     GroupEight,
 }
 
-fn disarm_all_faults() {
-    FAIL_APPEND_FOR_TX.store(0, Ordering::SeqCst);
-    FAIL_APPEND_PARTIAL_ONCE.store(false, Ordering::SeqCst);
-    FAIL_APPEND_AFTER_PARTIAL_BYTES.store(0, Ordering::SeqCst);
-    FAIL_SYNC_ONCE.store(false, Ordering::SeqCst);
-}
-
-fn arm_fault(fault: Fault) {
+fn arm_fault(faults: &WalFaults, fault: Fault) -> FaultGuard {
     match fault {
-        Fault::AppendBeforeWrite => FAIL_APPEND_FOR_TX.store(u64::MAX, Ordering::SeqCst),
-        Fault::TornWrite => {
-            FAIL_APPEND_AFTER_PARTIAL_BYTES.store(10, Ordering::SeqCst);
-            FAIL_APPEND_PARTIAL_ONCE.store(true, Ordering::SeqCst);
+        Fault::AppendBeforeWrite => {
+            faults.arm(TxMatch::Any, Action::Fail(std::io::ErrorKind::Other))
         }
-        Fault::FsyncFail => FAIL_SYNC_ONCE.store(true, Ordering::SeqCst),
+        Fault::TornWrite => faults.arm(TxMatch::Any, Action::PartialWrite { bytes: 10 }),
+        Fault::FsyncFail => faults.fail_next_syncs(1, libc::EIO),
     }
 }
 
@@ -105,7 +84,6 @@ async fn commit_with_timeout(
 
 async fn run_cell(mode: DurabilityMode, path: Path, fault: Fault) {
     let cell = format!("{mode:?} / {path:?} / {fault:?}");
-    disarm_all_faults();
     let dir = TempDir::new().expect("temp dir");
     let storage = open_store(dir.path(), path, mode).await;
 
@@ -115,7 +93,7 @@ async fn run_cell(mode: DurabilityMode, path: Path, fault: Fault) {
         .unwrap_or_else(|e| panic!("[{cell}] baseline commit failed: {e:?}"));
 
     // Fehler scharf schalten. MemoryOnly hat keinen WAL-Pfad; dort muss nichts fehlschlagen.
-    arm_fault(fault);
+    let fault_guard = arm_fault(storage.faults(), fault);
 
     let writers: Vec<u64> = match path {
         Path::GroupEight => (10..18).collect(),
@@ -135,7 +113,7 @@ async fn run_cell(mode: DurabilityMode, path: Path, fault: Fault) {
     while let Some(joined) = set.join_next().await {
         results.push(joined.expect("join"));
     }
-    disarm_all_faults();
+    drop(fault_guard);
 
     let any_err = results.iter().any(|(_, r)| r.is_err());
     match mode {
@@ -182,9 +160,7 @@ async fn run_cell(mode: DurabilityMode, path: Path, fault: Fault) {
 }
 
 #[tokio::test]
-#[allow(clippy::await_holding_lock)]
 async fn append_failure_never_deadlocks_across_matrix() {
-    let _serial = fault_serial();
     let modes = [
         DurabilityMode::Full,
         DurabilityMode::WalNoHmac,
@@ -199,7 +175,6 @@ async fn append_failure_never_deadlocks_across_matrix() {
             }
         }
     }
-    disarm_all_faults();
 }
 
 /// Ein `TruncateGuard` eines anderen WAL-Segments wird abgelehnt (`Err(Internal)`).
@@ -228,13 +203,10 @@ async fn truncate_locked_rejects_foreign_guard() {
 /// Während einer Torn-Write-Wiederherstellung bleibt das Poison gesetzt, bis der Truncate
 /// erfolgreich war. Zwischenzeitliche Appends werden abgewiesen (kein poison-freies Fenster).
 #[tokio::test]
-#[allow(clippy::await_holding_lock)]
 async fn recover_from_poison_keeps_poison_until_truncate_succeeds() {
-    let _serial = fault_serial();
     use contextra_store::wal::{PoisonCause, Wal, WalOp};
     use contextra_types::TxId;
 
-    disarm_all_faults();
     let dir = TempDir::new().expect("temp dir");
     let wal = Wal::open(&dir.path().join("torn.wal")).await.expect("open");
 
@@ -246,8 +218,9 @@ async fn recover_from_poison_keeps_poison_until_truncate_succeeds() {
     let (b1, _) = wal.prepare_batch(vec![(op1, 1)]).await.expect("prepare 1");
     wal.append_batch(b1).await.expect("append 1");
 
-    FAIL_APPEND_PARTIAL_ONCE.store(true, Ordering::SeqCst);
-    FAIL_APPEND_AFTER_PARTIAL_BYTES.store(10, Ordering::SeqCst);
+    let torn = wal
+        .faults()
+        .arm(TxMatch::Any, Action::PartialWrite { bytes: 10 });
     let op2 = WalOp::Put {
         tx_id: TxId::new(2),
         key: b"k2".to_vec(),
@@ -256,7 +229,7 @@ async fn recover_from_poison_keeps_poison_until_truncate_succeeds() {
     let (b2, _) = wal.prepare_batch(vec![(op2, 2)]).await.expect("prepare 2");
     assert!(wal.append_batch(b2).await.is_err(), "torn append must fail");
     assert_eq!(wal.poison_cause(), Some(PoisonCause::TornWrite));
-    disarm_all_faults();
+    drop(torn);
 
     wal.recover_from_poison().await.expect("recover");
     assert!(

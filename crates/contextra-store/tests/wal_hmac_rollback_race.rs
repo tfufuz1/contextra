@@ -8,16 +8,15 @@
 
 use contextra_ports::StorageEngine;
 use contextra_store::lsm::{LsmConfig, LsmStorage};
-use contextra_store::wal::FAIL_APPEND_FOR_TX;
+use contextra_store::wal::{Action, TxMatch};
 use contextra_types::TxId;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tempfile::tempdir;
 
 /// Fault Injection Method Documentation (Step 3):
 /// To deterministically induce a WAL `append_batch()` failure for a specific transaction during `commit()`,
-/// we use a test-only fault injection hook (`FAIL_APPEND_FOR_TX` in `crates/contextra-store/src/wal.rs`).
-/// When set to `tx.inner()`, any `append_batch()` call containing entries for `tx` fails with a
+/// we use a test-only fault injection hook (`WalFaults` in `crates/contextra-store/src/wal/fault.rs`).
+/// When armed with `TxMatch::Tx(tx.inner())`, any `append_batch()` call containing entries for `tx` fails with a
 /// `ContextraError::Storage` I/O error, exercising the exact error path in `LsmStorage::commit()` where
 /// `restore_last_hmac()` and `rollback_to_tx_locked()` are invoked.
 
@@ -65,7 +64,10 @@ async fn test_concurrent_commit_during_wal_rollback_preserves_hmac_chain() {
         .expect("put tx2 failed");
 
     // Activate fault injection hook specifically targeting tx1 (tx_id = 2)
-    FAIL_APPEND_FOR_TX.store(tx1.inner(), Ordering::SeqCst);
+    let _append_fault = storage.faults().arm(
+        TxMatch::Tx(tx1.inner()),
+        Action::Fail(std::io::ErrorKind::Other),
+    );
 
     // Spawn concurrent commit tasks
     let task1 = tokio::spawn(async move { storage1.commit(tx1).await });
