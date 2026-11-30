@@ -6,30 +6,68 @@
 | --- | --- |
 | Pfad | `crates/contextra-checkpoint` |
 | Ring / Klasse | Ring 1 / B |
-| Reife (Manifest) | stable |
-| Unsafe | nein (Workspace-Lint `unsafe_code = deny`) |
+| Reife (Manifest) | stable (siehe offene P0 in `STATUS.md`) |
+| Unsafe | nein (`#![forbid(unsafe_code)]`) |
 | Interne Abhängigkeiten (Obergrenze, Manifest) | `contextra-ports`, `contextra-types` |
 | Features (`Cargo.toml`) | – |
-| Detailspezifikation | `docs/contextra-checkpoint – Spezifikation (Ist-Stand und Soll-Zustand).md` |
-| Testbefehl | `cargo test -p contextra-checkpoint --locked` |
+| Detailspezifikation | `API.md`, `SPEC.md`, `PLAN.md`, `STATUS.md` in diesem Ordner |
+| Testbefehl | `cargo test -p contextra-checkpoint --locked` (vollständiges Gate: `PLAN.md` §3) |
 
-## Zweck und Module
-`store` (Checkpoint-Registry), `guard` (RAII-Rollback), `manifest` (Blake3), `meta`, `orphan`, `hardlink_cloner`.
+## 1. Lesereihenfolge
+1. `AGENTS.md` (diese Datei)
+2. `STATUS.md` — Locks, Warnungen
+3. `API.md` — nur die Abschnitte zur berührten Oberfläche
+4. `SPEC.md` — referenzierte `DEC-xx`, §3, §6, §7
+5. `PLAN.md` — nur das eigene `WP-xx` und §3
+6. erst dann die im WP genannten `src/`- und Testdateien (gezielt mit `rg`/`sed -n`)
 
-## Harte Regeln
-- Rollbacks sind deterministisch. Bei Panic und Drop greift der `CheckpointGuard`. Ein Guard setzt nie stillschweigend nichts zurück.
+## 2. Harte Regeln
+Fortgeltend:
+- Rollbacks sind deterministisch. Bei Panic und Drop greift der `CheckpointGuard`. Ein Guard setzt nie stillschweigend nichts zurück. **Präzisierung (`DEC-09`, Änderung):** „greifen“ heißt Orphan-Registrierung, kein Rollback in `Drop`; der IST-Code verletzt die Regel noch (`PLAN.md` F-08, F-09).
 - Kein `unwrap` und kein `expect` im Produktionscode.
-- Hardlink-Klone prüfen Inodes. Das Verhalten über Dateisystemgrenzen hinweg ist dokumentiert.
-- Txid-Monotonie und Tenant-Isolation sind getestet (`txid_monotonicity_and_recovery.rs`, `crash_recovery_and_tenant_isolation.rs`). Diese Tests dürfen nicht abgeschwächt werden.
-- Manifest-Änderungen brauchen Fault-Injection (`manifest_fault_injection.rs`).
+- **Geändert (`DEC-13`):** Die frühere Aussage „Hardlink-Klone prüfen Inodes“ beschreibt den IST-Code nicht. SOLL: Inode-Gleichheit wird per Unix-Test geprüft; Quell-/Zielüberlappung wird im Code abgewiesen; Cross-Device-Verhalten bleibt dokumentiert.
+- Txid-Monotonie und Isolation sind getestet (`tests/txid_monotonicity_and_recovery.rs`, `tests/crash_recovery_and_tenant_isolation.rs`). Diese Tests dürfen nicht abgeschwächt werden. Ersetzung destruktiver Erwartungen nur nach `PLAN.md` §3.
+- Manifest-Änderungen brauchen Fault-Injection (`tests/manifest_fault_injection.rs`).
 
-## Verifikation
-- `cargo test -p contextra-checkpoint --locked`
-- `cargo bench -p contextra-checkpoint`
-- Systematischer Crash-Test: Datei mit `rg -il systematic crates/contextra-checkpoint/tests` finden (Name in dieser Session nicht fixiert verifiziert).
+Neu:
+- Kein Aufruf von `StorageEngine::rollback_to_tx` (`DEC-01`; Aufhebung nur durch neue DEC nach `EXT-01`). IST noch verletzt bis WP-02 und WP-05.
+- Neue oder geänderte Storage-Pfade werden zusätzlich gegen `LsmStorage` getestet (WP-10); Mocks allein sind kein Nachweis.
+- Kein `parking_lot`-Guard über `.await`; Lock-Hierarchie `SPEC.md` §6.
+- `Drop`: kein I/O.
+- Persistenzformate (`API.md` §10) nur mit Migration, Fixture, Kompatibilitätstest.
+- Keine Lösch-/Erasure-Zusage (`DEC-12`).
+- Ein WP pro PR; nur Dateien aus dessen Scope. Scope-Erweiterung zuerst in `PLAN.md` + `STATUS.md`.
 
-## Optimierungsfokus
-Kopierkosten durch Hardlinks minimieren; Blake3-Hashing parallelisieren, wo sicher; Cache-Pinning nur so lange wie nötig.
+## 3. Synchronisations-Matrix (im selben PR)
+| Auslöser | Pflicht-Update |
+|---|---|
+| `pub`-Item, Signatur, Fehler- oder Durability-Semantik, `Cargo.toml`, Workspace-Import, neuer/entfallener Konsument | `API.md` |
+| Modul, `use crate::`-Kante, `pub(crate)`/`pub(super)`-Schnittstelle, Lock, Atomic, Zustandsmaschine, Invariante, Schlüsselformat | `SPEC.md` (Formate zusätzlich `API.md` §10) |
+| WP begonnen, abgeschlossen, geteilt, Scope geändert | `PLAN.md` (bei Split/Scope) + `STATUS.md` |
+| Neue Schwachstelle | `PLAN.md` §1 (neue `F-xx`) + `STATUS.md` |
+| Neue Architekturentscheidung | neue `DEC-xx` in `SPEC.md` §1 |
+| Neuer Beleg / externer Punkt | `SPEC.md` (`EV-xx` / `EXT-xx`) |
+| Neue interne Kante | zusätzlich `capabilities.toml`, `docs/SPEC.md` §3.1, Anhang A |
 
-## Bekannte Befunde
-- Keine am HEAD offen.
+Regeln: IDs werden nie neu vergeben. Überholte `DEC` bleiben stehen mit „ersetzt durch DEC-yy“. Ein Fakt hat einen kanonischen Ort: Signaturen `API.md`, Entscheidungen/Interna `SPEC.md`, Arbeit `PLAN.md`, Status `STATUS.md`. Ist ein `DEC` implementiert, werden in `API.md`/`SPEC.md` die IST-Angaben ersetzt und der Status in `SPEC.md` §1 je DEC nachgeführt.
+
+## 4. Definition of Done
+- [ ] Gate aus `PLAN.md` §3 **und** WP-Gate ausgeführt; im PR: was lief, was nicht, HEAD.
+- [ ] Zugehörige `EV`-Reproduktion ist ein dauerhafter Test und war vor dem Fix rot.
+- [ ] Matrix §3 vollständig bedient; IST/SOLL in `API.md`, `SPEC.md` aktualisiert.
+- [ ] `STATUS.md` aktualisiert, Lock freigegeben.
+- [ ] ID-Prüfung: jede referenzierte `DEC-/WP-/F-/EV-/EXT-`ID ist definiert.
+
+Ein Task oder PR ist nicht abgeschlossen, solange Code, Tests, Lints und betroffene Dokumente nicht synchron sind.
+
+## 5. Zweck, Module, Verifikation
+- Module IST: `store`, `guard`, `manifest`, `meta`, `orphan`, `hardlink_cloner` (SOLL: `SPEC.md` §3).
+- `cargo bench -p contextra-checkpoint --locked`
+- Systematischer Crash-Test: `tests/checkpoint_systematic_crash.rs`.
+- Toolchain: `export RUSTUP_TOOLCHAIN=stable` (`CLAUDE.md` §3); Clippy mit `--no-deps`, solange `contextra-types` unter neuerem Clippy fehlschlägt.
+
+## 6. Optimierungsfokus
+Reihenfolge: Datensicherheit (P0) vor Leistung. Hardlinks statt Kopien beibehalten. Blake3-Parallelisierung zurückgestellt (`PLAN.md` F-20). Optimierungen nur mit Benchmark-Baseline.
+
+## 7. Bekannte Befunde
+Offen, inklusive P0: `PLAN.md` §1. (Ersetzt den früheren Eintrag „Keine am HEAD offen“.)
