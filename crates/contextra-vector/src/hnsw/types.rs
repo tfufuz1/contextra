@@ -193,10 +193,9 @@ impl HnswHotCore {
 
     #[inline]
     pub fn set_entry_point(&self, ep: Option<usize>) {
-        let val = match ep {
-            Some(idx) => idx as u32,
-            None => SENTINEL_NO_ENTRY_POINT,
-        };
+        let val = ep
+            .and_then(|idx| u32::try_from(idx).ok())
+            .unwrap_or(SENTINEL_NO_ENTRY_POINT);
         // NOTE: Release ensures node connections and memory are fully visible before entry point is published.
         self.entry_point.store(val, Ordering::Release);
     }
@@ -214,10 +213,9 @@ impl HnswHotCore {
 
     #[inline]
     pub fn set_ram_entry_point(&self, ep: Option<usize>) {
-        let val = match ep {
-            Some(idx) => idx as u32,
-            None => SENTINEL_NO_ENTRY_POINT,
-        };
+        let val = ep
+            .and_then(|idx| u32::try_from(idx).ok())
+            .unwrap_or(SENTINEL_NO_ENTRY_POINT);
         // NOTE: Release synchronizes RAM node initialization with concurrent readers.
         self.ram_entry_point.store(val, Ordering::Release);
     }
@@ -649,7 +647,7 @@ impl HnswIndex {
             .mmap_index
             .read()
             .as_ref()
-            .map(|m| m.header().node_count() as usize)
+            .and_then(|m| usize::try_from(m.header().node_count()).ok())
             .unwrap_or(0);
         let m = self.inner.cold.config.m;
         if node_idx < mmap_count {
@@ -685,8 +683,15 @@ impl HnswIndex {
         let deleted = self.inner.cold.deleted_nodes.read();
         let mut list: Vec<(DocId, usize)> = map
             .iter()
-            .filter(|(&_doc_id_raw, &node_idx)| !deleted.contains(node_idx as u64))
-            .map(|(&doc_id_raw, &node_idx)| (DocId::new(doc_id_raw), nodes[node_idx].max_layer))
+            .filter_map(|(&doc_id_raw, &node_idx)| {
+                if deleted.contains(node_idx as u64) {
+                    None
+                } else {
+                    nodes
+                        .get(node_idx)
+                        .map(|n| (DocId::new(doc_id_raw), n.max_layer))
+                }
+            })
             .collect();
         list.sort_by_key(|(id, _)| id.inner());
         list
@@ -753,11 +758,7 @@ impl HnswIndex {
         &self,
         mmap_index: crate::persistence::MmapIndex,
     ) -> Result<()> {
-        let ep = if mmap_index.header().entry_point() >= 0 {
-            Some(mmap_index.header().entry_point() as usize)
-        } else {
-            None
-        };
+        let ep = usize::try_from(mmap_index.header().entry_point()).ok();
 
         let max_layer = if let Some(e) = ep {
             let record = mmap_index.get_node_record(e)?;
@@ -785,23 +786,33 @@ impl HnswIndex {
                 && header.quant_calibration_offset() > 0
                 && header.quant_calibration_len() as usize >= dim * 4 * 2
             {
-                let offset = header.quant_calibration_offset() as usize;
+                let offset = crate::casting::u64_to_usize(header.quant_calibration_offset())?;
+                let half_bytes = dim
+                    .checked_mul(4)
+                    .ok_or_else(|| VectorError::Io("Calibration size overflow".into()))?;
+                let total_bytes = half_bytes
+                    .checked_mul(2)
+                    .ok_or_else(|| VectorError::Io("Calibration size overflow".into()))?;
                 let cal_bytes = mmap_index
                     .bytes()
-                    .get(offset..offset.saturating_add(dim * 4 * 2))
+                    .get(offset..offset.saturating_add(total_bytes))
                     .ok_or_else(|| VectorError::Io("Calibration segment out of bounds".into()))?;
+                let (mins_bytes, maxes_bytes) =
+                    cal_bytes.split_at_checked(half_bytes).ok_or_else(|| {
+                        VectorError::Io("Calibration segment split out of bounds".into())
+                    })?;
 
-                for i in 0..dim {
-                    let min_bytes = &cal_bytes[i * 4..(i + 1) * 4];
-                    mins.push(f32::from_le_bytes(min_bytes.try_into().map_err(|_| {
-                        VectorError::Io("Invalid calibration min float".into())
-                    })?));
+                for chunk in mins_bytes.chunks_exact(4) {
+                    let arr: [u8; 4] = chunk
+                        .try_into()
+                        .map_err(|_| VectorError::Io("Invalid calibration min float".into()))?;
+                    mins.push(f32::from_le_bytes(arr));
                 }
-                for i in 0..dim {
-                    let max_bytes = &cal_bytes[(dim + i) * 4..(dim + i + 1) * 4];
-                    maxes.push(f32::from_le_bytes(max_bytes.try_into().map_err(|_| {
-                        VectorError::Io("Invalid calibration max float".into())
-                    })?));
+                for chunk in maxes_bytes.chunks_exact(4) {
+                    let arr: [u8; 4] = chunk
+                        .try_into()
+                        .map_err(|_| VectorError::Io("Invalid calibration max float".into()))?;
+                    maxes.push(f32::from_le_bytes(arr));
                 }
             } else {
                 let q_min = header.q_min();
@@ -813,8 +824,8 @@ impl HnswIndex {
             let mut scales = Vec::with_capacity(dim);
             let mut inv_scales = Vec::with_capacity(dim);
 
-            for i in 0..dim {
-                let mut range = maxes[i] - mins[i];
+            for (&min_v, &max_v) in mins.iter().zip(maxes.iter()) {
+                let mut range = max_v - min_v;
                 if range.abs() < f32::EPSILON {
                     range = 1e-6;
                 }
@@ -862,7 +873,8 @@ impl HnswIndex {
             .mmap_index
             .read()
             .as_ref()
-            .map(|m| m.header().node_count() as usize)
+            .map(|m| crate::casting::u64_to_usize(m.header().node_count()))
+            .transpose()?
             .unwrap_or(0);
         let alive_ram_indices: Vec<usize> = nodes
             .iter()
@@ -916,9 +928,12 @@ impl HnswIndex {
 
         let bias = *inner.cold.sq8_bias.read();
 
+        let dim_u32 = crate::casting::to_u32(inner.cold.config.dimension)?;
+        let m_u32 = crate::casting::to_u32(inner.cold.config.m)?;
+
         let mut header = crate::persistence::HnswHeader::new_v3_with_bias(
-            inner.cold.config.dimension as u32,
-            inner.cold.config.m as u32,
+            dim_u32,
+            m_u32,
             inner.cold.config.distance_metric as u8,
             if inner.cold.config.quantize { 1 } else { 0 },
             q_min,
@@ -955,10 +970,15 @@ impl HnswIndex {
 
         let mut current_pos = vectors_offset;
         for (i, ram_idx) in alive_ram_indices.iter().copied().enumerate() {
-            let node = &nodes[ram_idx];
-            node_records[i].doc_id = node.doc_id.inner();
-            node_records[i].max_layer = node.max_layer as u8;
-            node_records[i].vector_offset = current_pos;
+            let node = nodes
+                .get(ram_idx)
+                .ok_or_else(|| VectorError::Index("Node index out of bounds in snapshot".into()))?;
+            let rec = node_records
+                .get_mut(i)
+                .ok_or_else(|| VectorError::Index("Node record index out of bounds".into()))?;
+            rec.doc_id = node.doc_id.inner();
+            rec.max_layer = crate::casting::to_u8(node.max_layer)?;
+            rec.vector_offset = current_pos;
 
             match &node.vector {
                 VectorData::F32(v) => {
@@ -983,16 +1003,25 @@ impl HnswIndex {
 
         if connections_offset > current_pos {
             let padding = [0u8; 4];
+            let pad_len = crate::casting::u64_to_usize(connections_offset - current_pos)?;
+            let pad_slice = padding
+                .get(..pad_len)
+                .ok_or_else(|| VectorError::Io("Alignment padding out of bounds".into()))?;
             writer
-                .write_all(&padding[..(connections_offset - current_pos) as usize])
+                .write_all(pad_slice)
                 .map_err(|e| VectorError::Io(e.to_string()))?;
         }
 
         let mut conn_pos = connections_offset;
         for (i, ram_idx) in alive_ram_indices.iter().copied().enumerate() {
-            let node = &nodes[ram_idx];
-            node_records[i].connections_offset = conn_pos;
-            let num_layers = (node.max_layer + 1) as u8;
+            let node = nodes
+                .get(ram_idx)
+                .ok_or_else(|| VectorError::Index("Node index out of bounds in snapshot".into()))?;
+            let rec = node_records
+                .get_mut(i)
+                .ok_or_else(|| VectorError::Index("Node record index out of bounds".into()))?;
+            rec.connections_offset = conn_pos;
+            let num_layers = crate::casting::to_u8(node.max_layer + 1)?;
             writer
                 .write_all(&[num_layers])
                 .map_err(|e| VectorError::Io(e.to_string()))?;
@@ -1003,19 +1032,15 @@ impl HnswIndex {
                     inner
                         .hot
                         .get_ram_node_connections(ram_idx, layer, inner.cold.config.m);
-                let remapped: Vec<u32> = layer_conns
-                    .iter()
-                    .filter_map(|&conn| {
-                        if (conn as usize) < mmap_count {
-                            Some(conn)
-                        } else {
-                            compact_index
-                                .get(&(conn as usize))
-                                .map(|new_idx| (mmap_count + *new_idx) as u32)
-                        }
-                    })
-                    .collect();
-                let len = remapped.len() as u32;
+                let mut remapped = Vec::with_capacity(layer_conns.len());
+                for &conn in &layer_conns {
+                    if (conn as usize) < mmap_count {
+                        remapped.push(conn);
+                    } else if let Some(&new_idx) = compact_index.get(&(conn as usize)) {
+                        remapped.push(crate::casting::to_u32(mmap_count + new_idx)?);
+                    }
+                }
+                let len = crate::casting::to_u32(remapped.len())?;
                 writer
                     .write_all(&len.to_le_bytes())
                     .map_err(|e| VectorError::Io(e.to_string()))?;
@@ -1033,7 +1058,7 @@ impl HnswIndex {
 
         if let Some(ref q) = *q_guard {
             let dim = q.mins.len();
-            cal_len = (dim * 4 * 2) as u32;
+            cal_len = crate::casting::to_u32(dim * 4 * 2)?;
             for &m in &q.mins {
                 writer
                     .write_all(&m.to_le_bytes())
@@ -1047,8 +1072,8 @@ impl HnswIndex {
         }
 
         header = crate::persistence::HnswHeader::new_v3_with_bias(
-            inner.cold.config.dimension as u32,
-            inner.cold.config.m as u32,
+            dim_u32,
+            m_u32,
             inner.cold.config.distance_metric as u8,
             if inner.cold.config.quantize { 1 } else { 0 },
             q_min,

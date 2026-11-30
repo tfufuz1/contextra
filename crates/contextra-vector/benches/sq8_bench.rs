@@ -1,11 +1,15 @@
+// Benchmark: unwrap/expect permitted
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use contextra_vector::quantize::ScalarQuantizer;
 use contextra_vector::types::DistanceMetric;
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
-use rand::Rng;
+use rand::rngs::StdRng;
+use rand::{Rng, SeedableRng};
 
 fn bench_sq8(c: &mut Criterion) {
     let dim = 1536;
-    let mut rng = rand::thread_rng();
+    let mut rng = StdRng::seed_from_u64(42);
 
     // Generate batch for training
     let mut batch = Vec::new();

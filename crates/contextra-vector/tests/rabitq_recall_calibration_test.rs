@@ -1,5 +1,7 @@
 #![cfg(feature = "ports-compat")]
 #![cfg(feature = "experimental-rabitq")]
+// Integration test: unwrap/unused_variables permitted
+#![allow(clippy::unwrap_used, unused_variables)]
 
 // FILE-CONTEXT
 // ZWECK: Recall- und Kalibrierungstests für RaBitQ (randomisierte binäre Quantisierung).

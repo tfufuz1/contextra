@@ -1,6 +1,14 @@
 #![cfg(feature = "ports-compat")]
 #![cfg(feature = "experimental-rabitq")]
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::needless_range_loop)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::needless_range_loop,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::indexing_slicing,
+    clippy::disallowed_types
+)]
 
 use contextra_vector::quantize_rabitq::RaBitQQuantizer;
 

@@ -3,6 +3,15 @@
 // ZWECK: Audit-Testsuite für HNSW & DiskANN Graph-Korrektheit & Brute-Force Recall
 // STAND: TS:2026-08-31T00:00:00Z
 #![cfg(feature = "experimental-diskann")]
+// Integration test: unwrap/expect/indexing/rng/hashset permitted
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    clippy::cast_possible_truncation
+)]
 
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};
@@ -58,7 +67,6 @@ fn brute_force_knn(
                     .zip(v.iter())
                     .map(|(&x, &y)| (x as f64) * (y as f64))
                     .sum::<f64>(),
-                _ => unreachable!(),
             };
             (id, dist)
         })
@@ -100,7 +108,7 @@ async fn test_hnsw_recall_matrix() {
             for i in 0..n {
                 let v: Vec<f32> = (0..dim).map(|_| rng.gen_range(-1.0..1.0)).collect();
                 vectors.push(v);
-                ids.push(DocId::new(((i + 1) as u64).into()));
+                ids.push(DocId::new((i + 1) as u64));
             }
 
             let config = HnswConfig {
@@ -176,7 +184,7 @@ async fn test_diskann_recall_matrix() {
             for i in 0..n {
                 let v: Vec<f32> = (0..dim).map(|_| rng.gen_range(-1.0..1.0)).collect();
                 vectors.push(v);
-                ids.push(DocId::new(((i + 1) as u64).into()));
+                ids.push(DocId::new((i + 1) as u64));
             }
 
             let config = DiskAnnConfig {
@@ -224,7 +232,7 @@ async fn test_insert_order_insensitivity() {
     for i in 0..n {
         let v: Vec<f32> = (0..dim).map(|_| rng.gen_range(-1.0..1.0)).collect();
         vectors.push(v);
-        ids.push(DocId::new(((i + 1) as u64).into()));
+        ids.push(DocId::new((i + 1) as u64));
     }
 
     // Index 1: Sequential insertion
@@ -423,9 +431,7 @@ async fn test_concurrency_stress_inserts_and_searches() {
                 let doc_raw = 100 + (worker_id * 20) + i;
                 let tx = TxId::new(200 + doc_raw);
                 let vec = vec![(doc_raw as f32) * 0.05; dim];
-                idx.insert(tx, DocId::new(doc_raw.into()), &vec)
-                    .await
-                    .unwrap();
+                idx.insert(tx, DocId::new(doc_raw), &vec).await.unwrap();
                 idx.commit(tx).await.unwrap();
             }
         });

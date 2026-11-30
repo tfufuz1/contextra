@@ -7,6 +7,8 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use crate::types::DocId;
+// Entfernung nach WP-6..8, siehe ports (E6)
+#[allow(deprecated)]
 use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
 use contextra_types::RequestContext;
 use zeroize::Zeroize;
@@ -53,7 +55,7 @@ impl Purger for HnswPurger {
             .mmap_index
             .read()
             .as_ref()
-            .map(|m| m.header().node_count() as usize)
+            .and_then(|m| usize::try_from(m.header().node_count()).ok())
             .unwrap_or(0);
 
         // 1. Identifiziere Ziel-DocIDs/Knoten-Indizes
@@ -130,17 +132,17 @@ impl Purger for HnswPurger {
                             layer,
                             m,
                         );
-                        if conns.contains(&(target_idx as u32)) {
-                            let updated: Vec<u32> = conns
-                                .into_iter()
-                                .filter(|&c| c != target_idx as u32)
-                                .collect();
-                            let _ = self.index.inner.hot.arena.update_backlink(
-                                neighbor_ram_idx,
-                                layer,
-                                m,
-                                &updated,
-                            );
+                        if let Ok(target_u32) = u32::try_from(target_idx) {
+                            if conns.contains(&target_u32) {
+                                let updated: Vec<u32> =
+                                    conns.into_iter().filter(|&c| c != target_u32).collect();
+                                let _ = self.index.inner.hot.arena.update_backlink(
+                                    neighbor_ram_idx,
+                                    layer,
+                                    m,
+                                    &updated,
+                                );
+                            }
                         }
                     }
                 }
@@ -151,8 +153,7 @@ impl Purger for HnswPurger {
             if target_idx >= mmap_node_count {
                 let ram_idx = target_idx - mmap_node_count;
                 let mut nodes_write = self.index.inner.hot.nodes.write();
-                if ram_idx < nodes_write.len() {
-                    let node = &mut nodes_write[ram_idx];
+                if let Some(node) = nodes_write.get_mut(ram_idx) {
                     match &mut node.vector {
                         VectorData::F32(ref mut v) => {
                             v.iter_mut().for_each(|val| *val = 0.0);
@@ -165,7 +166,6 @@ impl Purger for HnswPurger {
                     node.doc_id = DocId::MIN;
                     bytes_freed += (dim * std::mem::size_of::<f32>()) as u64;
                 }
-                drop(nodes_write);
 
                 // Zeroize arena connection slots und Freigabe erst NACH Zeroize
                 self.index

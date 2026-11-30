@@ -48,6 +48,6 @@ pub fn compute_gamma_edge_budget(base_degree: usize, predicate_selectivity: f32)
     if budget >= usize::MAX as f64 {
         usize::MAX
     } else {
-        budget as usize
+        crate::casting::f64_to_usize(budget).unwrap_or(base_degree)
     }
 }

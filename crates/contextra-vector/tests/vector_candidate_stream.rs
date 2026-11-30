@@ -1,4 +1,14 @@
 #![cfg(feature = "ports-compat")]
+// Integration test: unwrap/expect/indexing/rng/hashset permitted
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
 use contextra_ports::{VectorIndex, VectorIndexStats};
 use contextra_types::{ContextraError, Result};
 use contextra_types::{DocId, ScoredDocument, TxId};

@@ -133,22 +133,36 @@ impl ScalarQuantizer {
             // Apply p_low / p_high percentile clipping to eliminate extreme training outliers
             // and preserve 8-bit quantization resolution for in-distribution values.
             for i in 0..dimension {
-                let mut dim_vals: Vec<f32> = batch.iter().map(|vec| vec[i]).collect();
+                let mut dim_vals: Vec<f32> =
+                    batch.iter().filter_map(|vec| vec.get(i).copied()).collect();
                 dim_vals.sort_by(|a, b| a.total_cmp(b));
-                let max_idx = (dim_vals.len() - 1) as f64;
-                let low_idx = ((max_idx * p_low as f64).round() as usize).min(dim_vals.len() - 1);
-                let high_idx = ((max_idx * p_high as f64).round() as usize).min(dim_vals.len() - 1);
-                mins[i] = dim_vals[low_idx];
-                maxes[i] = dim_vals[high_idx];
+                let max_idx = dim_vals.len().saturating_sub(1);
+                let low_idx =
+                    crate::casting::f64_to_usize((max_idx as f64 * f64::from(p_low)).round())?
+                        .min(max_idx);
+                let high_idx =
+                    crate::casting::f64_to_usize((max_idx as f64 * f64::from(p_high)).round())?
+                        .min(max_idx);
+                if let (Some(&lo), Some(&hi), Some(min_slot), Some(max_slot)) = (
+                    dim_vals.get(low_idx),
+                    dim_vals.get(high_idx),
+                    mins.get_mut(i),
+                    maxes.get_mut(i),
+                ) {
+                    *min_slot = lo;
+                    *max_slot = hi;
+                }
             }
         } else {
             for vec in batch {
-                for (i, &val) in vec.iter().take(dimension).enumerate() {
-                    if val < mins[i] {
-                        mins[i] = val;
+                for ((&val, min_slot), max_slot) in
+                    vec.iter().zip(mins.iter_mut()).zip(maxes.iter_mut())
+                {
+                    if val < *min_slot {
+                        *min_slot = val;
                     }
-                    if val > maxes[i] {
-                        maxes[i] = val;
+                    if val > *max_slot {
+                        *max_slot = val;
                     }
                 }
             }
@@ -157,12 +171,12 @@ impl ScalarQuantizer {
         let mut scales = Vec::with_capacity(dimension);
         let mut inv_scales = Vec::with_capacity(dimension);
 
-        for i in 0..dimension {
+        for (min_v, max_v) in mins.iter().zip(maxes.iter_mut()) {
             // Prevent div by zero if max == min
-            if (maxes[i] - mins[i]).abs() < f32::EPSILON {
-                maxes[i] = mins[i] + 1e-6;
+            if (*max_v - *min_v).abs() < f32::EPSILON {
+                *max_v = *min_v + 1e-6;
             }
-            let range = maxes[i] - mins[i];
+            let range = *max_v - *min_v;
             scales.push(255.0 / range);
             inv_scales.push(range / 255.0);
         }
@@ -265,9 +279,9 @@ impl ScalarQuantizer {
         }
         let out_count = vector
             .iter()
+            .zip(self.mins.iter().zip(self.maxes.iter()))
             .take(self.dimension)
-            .enumerate()
-            .filter(|(i, &v)| v < self.mins[*i] || v > self.maxes[*i])
+            .filter(|(&v, (&min_v, &max_v))| v < min_v || v > max_v)
             .count();
         out_count as f32 / self.dimension as f32
     }
@@ -374,7 +388,10 @@ impl ScalarQuantizer {
                 )
             })?;
             let clamped = v.clamp(min_v, max_v);
-            let byte_val = ((clamped - min_v) * scale_v).round().clamp(0.0, 255.0) as u8;
+            let scaled = ((clamped - min_v) * scale_v).round().clamp(0.0, 255.0);
+            let byte_val = crate::casting::f32_to_usize(scaled)
+                .and_then(crate::casting::to_u8)
+                .unwrap_or(0);
             quantized.push(byte_val);
         }
 
@@ -434,9 +451,14 @@ impl ScalarQuantizer {
                 let mut norm_q_sq = 0.0;
                 let mut norm_d_sq = 0.0;
 
-                for i in 0..self.dimension {
-                    let qi = query[i];
-                    let di = f32::from(quantized[i]) * self.inv_scales[i] + self.mins[i];
+                for (((&qi, &qu8), &inv_s), &min_v) in query
+                    .iter()
+                    .zip(quantized.iter())
+                    .zip(self.inv_scales.iter())
+                    .zip(self.mins.iter())
+                    .take(self.dimension)
+                {
+                    let di = f32::from(qu8) * inv_s + min_v;
                     dot += qi * di;
                     norm_q_sq += qi * qi;
                     norm_d_sq += di * di;
@@ -456,17 +478,17 @@ impl ScalarQuantizer {
             }
             DistanceMetric::DotProduct => {
                 let mut dot = 0.0;
-                for i in 0..self.dimension {
-                    let qi = query[i];
-                    let di = f32::from(quantized[i]) * self.inv_scales[i] + self.mins[i];
+                for (((&qi, &qu8), &inv_s), &min_v) in query
+                    .iter()
+                    .zip(quantized.iter())
+                    .zip(self.inv_scales.iter())
+                    .zip(self.mins.iter())
+                    .take(self.dimension)
+                {
+                    let di = f32::from(qu8) * inv_s + min_v;
                     dot += qi * di;
                 }
                 -dot
-            }
-            _ => {
-                return Err(crate::error::VectorError::InvalidInput(
-                    "Unsupported distance metric".into(),
-                ))
             }
         };
         Ok(acc)
@@ -491,9 +513,15 @@ impl ScalarQuantizer {
         let mut norm_b_sq = 0.0_f32;
         let mut dist_sq = 0.0_f32;
 
-        for i in 0..self.dimension {
-            let v1 = f32::from(q1[i]) * self.inv_scales[i] + self.mins[i];
-            let v2 = f32::from(q2[i]) * self.inv_scales[i] + self.mins[i];
+        for (((&a, &b), &inv_s), &min_v) in q1
+            .iter()
+            .zip(q2.iter())
+            .zip(self.inv_scales.iter())
+            .zip(self.mins.iter())
+            .take(self.dimension)
+        {
+            let v1 = f32::from(a) * inv_s + min_v;
+            let v2 = f32::from(b) * inv_s + min_v;
             dot += v1 * v2;
             norm_a_sq += v1 * v1;
             norm_b_sq += v2 * v2;
@@ -511,11 +539,6 @@ impl ScalarQuantizer {
             }
             DistanceMetric::Euclidean => dist_sq.sqrt(),
             DistanceMetric::DotProduct => -dot,
-            _ => {
-                return Err(crate::error::VectorError::InvalidInput(
-                    "Unsupported distance metric".into(),
-                ))
-            }
         };
         Ok(acc)
     }

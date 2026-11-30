@@ -13,7 +13,6 @@ use crate::error::VectorError;
 use crate::types::DistanceMetric;
 use crate::types::DocId;
 use crate::types::ScoredDocument;
-use contextra_ports::VectorIndex;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
@@ -46,11 +45,10 @@ impl DiskAnnIndex {
         let mut candidates = BinaryHeap::new();
         let mut results = BinaryHeap::new();
 
-        let ep_dist = compute_distance_trusted(
-            query,
-            &vectors[entry_point as usize],
-            self.inner.config.distance_metric,
-        )?;
+        let ep_vec = vectors.get(entry_point as usize).ok_or_else(|| {
+            VectorError::Index("Entry point index out of bounds in search_in_memory".into())
+        })?;
+        let ep_dist = compute_distance_trusted(query, ep_vec, self.inner.config.distance_metric)?;
         if !ep_dist.is_finite() {
             // NAN-CHECK-OK
             tracing::error!(
@@ -77,35 +75,40 @@ impl DiskAnnIndex {
                 }
             }
 
-            for &neighbor in &graph[current.index as usize] {
-                if !visited.insert(neighbor) {
-                    continue;
-                }
-                let dist = compute_distance_trusted(
-                    query,
-                    &vectors[neighbor as usize],
-                    self.inner.config.distance_metric,
-                )?;
-                if !dist.is_finite() {
-                    // NAN-CHECK-OK
-                    tracing::error!(
-                        neighbor = neighbor,
-                        "DiskANN search_in_memory: non-finite distance encountered for neighbor, skipping"
-                    );
-                    continue;
-                }
-                let cand = SearchCandidate {
-                    index: neighbor,
-                    distance: dist,
-                };
+            if let Some(neighbors) = graph.get(current.index as usize) {
+                for &neighbor in neighbors {
+                    if !visited.insert(neighbor) {
+                        continue;
+                    }
+                    let Some(neighbor_vec) = vectors.get(neighbor as usize) else {
+                        continue;
+                    };
+                    let dist = compute_distance_trusted(
+                        query,
+                        neighbor_vec,
+                        self.inner.config.distance_metric,
+                    )?;
+                    if !dist.is_finite() {
+                        // NAN-CHECK-OK
+                        tracing::error!(
+                            neighbor = neighbor,
+                            "DiskANN search_in_memory: non-finite distance encountered for neighbor, skipping"
+                        );
+                        continue;
+                    }
+                    let cand = SearchCandidate {
+                        index: neighbor,
+                        distance: dist,
+                    };
 
-                if results.len() < beam_width
-                    || results.peek().map(|w| dist < w.distance).unwrap_or(true)
-                {
-                    candidates.push(Reverse(cand.clone()));
-                    results.push(cand);
-                    if results.len() > beam_width {
-                        results.pop();
+                    if results.len() < beam_width
+                        || results.peek().map(|w| dist < w.distance).unwrap_or(true)
+                    {
+                        candidates.push(Reverse(cand.clone()));
+                        results.push(cand);
+                        if results.len() > beam_width {
+                            results.pop();
+                        }
                     }
                 }
             }
@@ -124,11 +127,10 @@ impl DiskAnnIndex {
             self.get_dist_to_query(query, idx)
         } else {
             let new_idx = idx as usize - existing_count;
-            compute_distance_trusted(
-                query,
-                &new_vecs[new_idx].1,
-                self.inner.config.distance_metric,
-            )
+            let entry = new_vecs.get(new_idx).ok_or_else(|| {
+                VectorError::Index("Pending vector index out of bounds in get_dist_mixed".into())
+            })?;
+            compute_distance_trusted(query, &entry.1, self.inner.config.distance_metric)
         }
     }
 
@@ -151,7 +153,10 @@ impl DiskAnnIndex {
                 }
             }
         } else {
-            Ok(new_vecs[idx as usize - existing_count].1.clone())
+            let new_idx = idx as usize - existing_count;
+            new_vecs.get(new_idx).map(|e| e.1.clone()).ok_or_else(|| {
+                VectorError::Index("Pending vector index out of bounds in get_vec_mixed".into())
+            })
         }
     }
 
@@ -195,31 +200,33 @@ impl DiskAnnIndex {
                 }
             }
 
-            for &neighbor in &graph[current.index as usize] {
-                if !visited.insert(neighbor) {
-                    continue;
-                }
-                let dist = self.get_dist_mixed(query, neighbor, existing_count, new_vecs)?;
-                if !dist.is_finite() {
-                    // NAN-CHECK-OK
-                    tracing::error!(
-                        neighbor = neighbor,
-                        "DiskANN search_streaming: non-finite distance encountered for neighbor, skipping"
-                    );
-                    continue;
-                }
-                let cand = SearchCandidate {
-                    index: neighbor,
-                    distance: dist,
-                };
+            if let Some(neighbors) = graph.get(current.index as usize) {
+                for &neighbor in neighbors {
+                    if !visited.insert(neighbor) {
+                        continue;
+                    }
+                    let dist = self.get_dist_mixed(query, neighbor, existing_count, new_vecs)?;
+                    if !dist.is_finite() {
+                        // NAN-CHECK-OK
+                        tracing::error!(
+                            neighbor = neighbor,
+                            "DiskANN search_streaming: non-finite distance encountered for neighbor, skipping"
+                        );
+                        continue;
+                    }
+                    let cand = SearchCandidate {
+                        index: neighbor,
+                        distance: dist,
+                    };
 
-                if results.len() < beam_width
-                    || results.peek().map(|w| dist < w.distance).unwrap_or(true)
-                {
-                    candidates.push(Reverse(cand.clone()));
-                    results.push(cand);
-                    if results.len() > beam_width {
-                        results.pop();
+                    if results.len() < beam_width
+                        || results.peek().map(|w| dist < w.distance).unwrap_or(true)
+                    {
+                        candidates.push(Reverse(cand.clone()));
+                        results.push(cand);
+                        if results.len() > beam_width {
+                            results.pop();
+                        }
                     }
                 }
             }
@@ -392,7 +399,6 @@ impl DiskAnnIndex {
                 DistanceMetric::Cosine => 1.0 - c.distance,
                 DistanceMetric::Euclidean => 1.0 / (1.0 + c.distance),
                 DistanceMetric::DotProduct => -c.distance,
-                _ => 1.0 / (1.0 + c.distance),
             };
             final_results.push(ScoredDocument::new(node.doc_id, score, c.distance));
         }

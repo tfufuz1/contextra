@@ -1,5 +1,12 @@
 #![cfg(feature = "ports-compat")]
 #![cfg(feature = "experimental-rabitq")]
+// Integration test: unwrap/expect/indexing permitted
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::disallowed_types
+)]
 
 use contextra_types::ContextraError;
 use contextra_vector::quantize_rabitq::RaBitQQuantizer;

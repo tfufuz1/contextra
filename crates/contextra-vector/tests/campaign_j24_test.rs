@@ -1,6 +1,19 @@
 #![cfg(feature = "ports-compat")]
 //! Campaign J-24 Test Suite — contextra-vector
 //! Covers Hypotheses H1 - H10 for Product 3 Vector Index Deep Audit.
+// Integration test: unwrap/expect/indexing/hashset/cast permitted
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::disallowed_types,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::useless_vec,
+    clippy::panic,
+    clippy::bool_assert_comparison,
+    clippy::field_reassign_with_default
+)]
 
 use std::collections::HashSet;
 use std::f32;

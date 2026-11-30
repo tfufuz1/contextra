@@ -5,7 +5,7 @@
 // STAND: TS:2026-09-10T19:30:00Z (SESSION: a9d67eae)
 
 #[cfg(test)]
-mod tests {
+mod diskann_unit_tests {
     use crate::diskann::config::{DiskAnnConfig, DiskAnnFallbackPolicy};
     use crate::diskann::format::{
         compute_adaptive_flush_threshold, DiskAnnFooter, DiskAnnHeader, DISKANN_FOOTER_MAGIC,
@@ -14,10 +14,10 @@ mod tests {
     use crate::diskann::types::{DiskAnnIndex, SearchCandidate};
     use crate::error::Result;
     use crate::error::VectorError;
+    use crate::fixed_hasher::new_fixed_hashset;
     use crate::types::DistanceMetric;
     use crate::types::DocId;
     use crate::types::TxId;
-    use std::collections::HashSet;
     use std::path::PathBuf;
 
     #[test]
@@ -766,7 +766,7 @@ mod tests {
         };
 
         // BFS / Greedy reachability check from entry_point
-        let mut visited = HashSet::new();
+        let mut visited = new_fixed_hashset(0);
         let mut queue = std::collections::VecDeque::new();
         queue.push_back(ep);
         visited.insert(ep);

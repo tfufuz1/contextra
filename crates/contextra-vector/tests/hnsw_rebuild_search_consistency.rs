@@ -1,5 +1,11 @@
 #![cfg(feature = "ports-compat")]
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+// Integration test: unwrap/expect/indexing permitted
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::cast_possible_truncation
+)]
 
 // FILE-CONTEXT: Integration test verifying HNSW snapshot search consistency before, during, and after index rebuilds. (TS: 2026-09-11)
 

@@ -1,6 +1,8 @@
 #![cfg(feature = "ports-compat")]
 //! Regressionstest für AGT-INDEX-006: Snapshot-Isolation bei Soft-Delete.
 //! Sichert: search_at(seq) gibt Nodes zurück die NACH seq gelöscht wurden.
+// Integration test: expect permitted
+#![allow(clippy::expect_used)]
 
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};

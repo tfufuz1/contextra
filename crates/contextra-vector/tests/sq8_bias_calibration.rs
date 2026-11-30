@@ -1,4 +1,6 @@
 #![cfg(feature = "ports-compat")]
+// Integration test: unwrap/expect/indexing permitted
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 // Testpflicht AK-12 (docs/specs/CONTEXTRA_SPEC_v2.md / Spec §15.2)
 
 use contextra_vector::hnsw::Sq8Bias;

@@ -1,3 +1,6 @@
+// Benchmark: unwrap/expect and env::var for CRITERION_HOME/RUSTFLAGS permitted
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::disallowed_methods)]
+
 use contextra_simd::DistanceMetric as SimdDistanceMetric;
 use contextra_simd::{Dispatcher, SimdTarget};
 use contextra_vector::types::DistanceMetric as VectorDistanceMetric;

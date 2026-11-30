@@ -75,11 +75,14 @@ impl DiskAnnIndex {
 
             let mut keep = true;
             for &p_idx in &pruned {
-                let dist_p_cand = compute_distance_trusted(
-                    &vectors[cand.index as usize],
-                    &vectors[p_idx as usize],
-                    self.inner.config.distance_metric,
-                )?;
+                let (Some(cand_vec), Some(p_vec)) = (
+                    vectors.get(cand.index as usize),
+                    vectors.get(p_idx as usize),
+                ) else {
+                    continue;
+                };
+                let dist_p_cand =
+                    compute_distance_trusted(cand_vec, p_vec, self.inner.config.distance_metric)?;
                 if !dist_p_cand.is_finite() || !cand.distance.is_finite() {
                     tracing::warn!(
                         "DiskANN robust-prune: non-finite distance encountered, treating candidate as non-prunable (fail-open, candidate retained)"
@@ -167,7 +170,7 @@ impl DiskAnnIndex {
         };
 
         let file_len = match file.metadata() {
-            Ok(m) => m.len() as usize,
+            Ok(m) => crate::casting::u64_to_usize(m.len())?,
             Err(_) => return Ok(bitset),
         };
 
@@ -270,7 +273,7 @@ impl DiskAnnIndex {
                 .map_err(|e| VectorError::Io(e.to_string()))?;
         }
 
-        let dim = embedding.len() as u32;
+        let dim = crate::casting::to_u32(embedding.len())?;
         let id_bytes = id.inner().to_le_bytes();
         let dim_bytes = dim.to_le_bytes();
 
@@ -332,7 +335,7 @@ impl DiskAnnIndex {
         };
 
         let file_len = match file.metadata() {
-            Ok(m) => m.len() as usize,
+            Ok(m) => crate::casting::u64_to_usize(m.len())?,
             Err(_) => return Ok(Vec::new()),
         };
 
@@ -559,10 +562,9 @@ impl DiskAnnIndex {
         let mut graph: Vec<Vec<u32>> = vec![vec![]; total_nodes];
 
         // Phase 1: Adjazenzlisten bestehender Knoten aus Mmap laden
-        #[allow(clippy::needless_range_loop)]
-        for i in 0..existing_count {
-            let node = self.load_node(i as u32)?;
-            graph[i] = node.neighbors;
+        for (i, slot) in graph.iter_mut().take(existing_count).enumerate() {
+            let node = self.load_node(crate::casting::to_u32(i)?)?;
+            *slot = node.neighbors;
         }
 
         let mut all_ids = self.inner.doc_ids.read().clone();
@@ -575,7 +577,7 @@ impl DiskAnnIndex {
 
         // Phase 2, 3 & 4: Inkrementelles Einfügen jedes neuen Vektors
         for (j, (_id, vec)) in new_vecs.iter().enumerate() {
-            let new_node_idx = (existing_count + j) as u32;
+            let new_node_idx = crate::casting::to_u32(existing_count + j)?;
 
             // Phase 2: Beam-Search über den bisherigen Graphen (0..new_node_idx)
             let mut candidates = self.search_streaming(
@@ -600,36 +602,49 @@ impl DiskAnnIndex {
             // Phase 4: Rückwärts-Kanten & Re-Pruning bei Grad-Überschreitung
             for &neighbor in &pruned {
                 let neighbor_idx = neighbor as usize;
-                if !graph[neighbor_idx].contains(&new_node_idx) {
-                    graph[neighbor_idx].push(new_node_idx);
-                    if graph[neighbor_idx].len() > self.inner.config.max_degree {
-                        let nbr_v = self.get_vec_mixed(neighbor, existing_count, new_vecs)?;
-                        let mut cand_vec: Vec<SearchCandidate> =
-                            Vec::with_capacity(graph[neighbor_idx].len());
-                        for &idx in &graph[neighbor_idx] {
-                            let idx_v = self.get_vec_mixed(idx, existing_count, new_vecs)?;
-                            let dist = compute_distance_trusted(
-                                &nbr_v,
-                                &idx_v,
-                                self.inner.config.distance_metric,
-                            )?;
-                            cand_vec.push(SearchCandidate {
-                                index: idx,
-                                distance: dist,
-                            });
-                        }
-                        graph[neighbor_idx] = self.prune_streaming(
-                            neighbor,
-                            &mut cand_vec,
-                            existing_count,
-                            new_vecs,
-                            self.inner.config.max_degree,
-                            alpha,
+                let needs_reprune = if let Some(nbr_list) = graph.get_mut(neighbor_idx) {
+                    if !nbr_list.contains(&new_node_idx) {
+                        nbr_list.push(new_node_idx);
+                        nbr_list.len() > self.inner.config.max_degree
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
+                if needs_reprune {
+                    let existing_nbrs = graph.get(neighbor_idx).cloned().unwrap_or_default();
+                    let nbr_v = self.get_vec_mixed(neighbor, existing_count, new_vecs)?;
+                    let mut cand_vec: Vec<SearchCandidate> =
+                        Vec::with_capacity(existing_nbrs.len());
+                    for &idx in &existing_nbrs {
+                        let idx_v = self.get_vec_mixed(idx, existing_count, new_vecs)?;
+                        let dist = compute_distance_trusted(
+                            &nbr_v,
+                            &idx_v,
+                            self.inner.config.distance_metric,
                         )?;
+                        cand_vec.push(SearchCandidate {
+                            index: idx,
+                            distance: dist,
+                        });
+                    }
+                    let repruned = self.prune_streaming(
+                        neighbor,
+                        &mut cand_vec,
+                        existing_count,
+                        new_vecs,
+                        self.inner.config.max_degree,
+                        alpha,
+                    )?;
+                    if let Some(nbr_list) = graph.get_mut(neighbor_idx) {
+                        *nbr_list = repruned;
                     }
                 }
             }
-            graph[new_node_idx as usize] = pruned;
+            if let Some(slot) = graph.get_mut(new_node_idx as usize) {
+                *slot = pruned;
+            }
         }
 
         // Phase 5: Vektoren für alle Knoten zusammenstellen und in tmp_path serialisieren
@@ -663,7 +678,7 @@ impl DiskAnnIndex {
         // 1. Initial State (Ring topology)
         let mut graph: Vec<Vec<u32>> = vec![vec![]; n];
         for (i, node_graph) in graph.iter_mut().enumerate() {
-            let neighbor = ((i + 1) % n) as u32;
+            let neighbor = crate::casting::to_u32((i + 1) % n)?;
             node_graph.push(neighbor);
         }
 
@@ -671,8 +686,12 @@ impl DiskAnnIndex {
         let entry_point = 0u32;
         for alpha in [1.0f32, 1.2f32] {
             for i in 0..n {
+                let vec_i = vectors
+                    .get(i)
+                    .ok_or_else(|| VectorError::Index("Vector index out of bounds".into()))?;
+                let i_u32 = crate::casting::to_u32(i)?;
                 let mut candidates = self.search_in_memory(
-                    &vectors[i],
+                    vec_i,
                     &graph,
                     vectors,
                     entry_point,
@@ -687,34 +706,51 @@ impl DiskAnnIndex {
 
                 for &neighbor in &pruned {
                     let neighbor_idx = neighbor as usize;
-                    if !graph[neighbor_idx].contains(&(i as u32)) {
-                        graph[neighbor_idx].push(i as u32);
-                        if graph[neighbor_idx].len() > self.inner.config.max_degree {
-                            let mut cand_vec: Vec<SearchCandidate> = graph[neighbor_idx]
-                                .iter()
-                                .map(|&idx| {
-                                    let dist = compute_distance_trusted(
-                                        &vectors[neighbor_idx],
-                                        &vectors[idx as usize],
-                                        self.inner.config.distance_metric,
-                                    )
-                                    .unwrap_or(f32::MAX);
-                                    SearchCandidate {
-                                        index: idx,
-                                        distance: dist,
-                                    }
+                    let needs_reprune = if let Some(nbr_list) = graph.get_mut(neighbor_idx) {
+                        if !nbr_list.contains(&i_u32) {
+                            nbr_list.push(i_u32);
+                            nbr_list.len() > self.inner.config.max_degree
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    };
+                    if needs_reprune {
+                        let existing_nbrs = graph.get(neighbor_idx).cloned().unwrap_or_default();
+                        let nbr_vec = vectors.get(neighbor_idx).ok_or_else(|| {
+                            VectorError::Index("Neighbor vector index out of bounds".into())
+                        })?;
+                        let mut cand_vec: Vec<SearchCandidate> = existing_nbrs
+                            .iter()
+                            .filter_map(|&idx| {
+                                let idx_vec = vectors.get(idx as usize)?;
+                                let dist = compute_distance_trusted(
+                                    nbr_vec,
+                                    idx_vec,
+                                    self.inner.config.distance_metric,
+                                )
+                                .unwrap_or(f32::MAX);
+                                Some(SearchCandidate {
+                                    index: idx,
+                                    distance: dist,
                                 })
-                                .collect();
-                            graph[neighbor_idx] = self.prune_in_memory(
-                                &mut cand_vec,
-                                vectors,
-                                self.inner.config.max_degree,
-                                alpha,
-                            )?;
+                            })
+                            .collect();
+                        let repruned = self.prune_in_memory(
+                            &mut cand_vec,
+                            vectors,
+                            self.inner.config.max_degree,
+                            alpha,
+                        )?;
+                        if let Some(nbr_list) = graph.get_mut(neighbor_idx) {
+                            *nbr_list = repruned;
                         }
                     }
                 }
-                graph[i] = pruned;
+                if let Some(slot) = graph.get_mut(i) {
+                    *slot = pruned;
+                }
             }
         }
 
@@ -762,7 +798,7 @@ impl DiskAnnIndex {
                 .inner
                 .header
                 .read()
-                .map(|h| h.node_count as u32)
+                .and_then(|h| u32::try_from(h.node_count).ok())
                 .unwrap_or(0);
             let max_degree = self.inner.config.max_degree;
             for i in 0..node_count {

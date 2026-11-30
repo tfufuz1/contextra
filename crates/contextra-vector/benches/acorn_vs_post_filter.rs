@@ -1,6 +1,12 @@
 // FILE-CONTEXT
 // ZWECK: Criterion Benchmark für ACORN Naive-Reference Search vs. Post-Filtering Baseline.
 // INVARIANTEN: O(n) Reference Benchmark für Recall & Latency Baselines.
+// Benchmark: expect/type_complexity/cast permitted
+#![allow(
+    clippy::expect_used,
+    clippy::type_complexity,
+    clippy::cast_possible_truncation
+)]
 
 use contextra_vector::acorn::{compute_gamma_edge_budget, FilteredIndex, NaiveReferenceIndex};
 use contextra_vector::DocId;

@@ -2,6 +2,12 @@
 // FILE-CONTEXT
 // ZWECK: Beschädigte Nachbar-IDs im mmap-Reader dürfen nie als gültige Knoten erscheinen.
 // Invariante: INV-VEC-NOPANIC-1 (Nachbar-ID < node_count).
+// Integration test: unwrap permitted
+#![allow(
+    clippy::unwrap_used,
+    clippy::cast_possible_truncation,
+    clippy::indexing_slicing
+)]
 
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};

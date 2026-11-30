@@ -3,6 +3,8 @@
 // ZWECK: Fault-Injection Test for DiskANN rebuild failures (Pflichttest 1).
 // INVARIANTEN: Simulates interrupted/failed DiskANN rebuild mid-write and verifies that the previous functional index state remains valid, loadable, and searchable.
 #![cfg(feature = "experimental-diskann")]
+// Integration test: expect/indexing/cast permitted
+#![allow(clippy::expect_used, clippy::indexing_slicing, clippy::cast_sign_loss)]
 
 use contextra_ports::VectorIndex;
 use contextra_types::DocId;

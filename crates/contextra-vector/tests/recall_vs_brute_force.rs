@@ -1,4 +1,12 @@
 #![cfg(feature = "ports-compat")]
+// Integration test: panic/hashset/cast permitted
+#![allow(
+    clippy::panic,
+    clippy::disallowed_types,
+    clippy::useless_conversion,
+    clippy::unnecessary_cast,
+    unreachable_patterns
+)]
 use std::collections::HashSet;
 use std::error::Error;
 

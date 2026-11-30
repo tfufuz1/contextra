@@ -1,4 +1,11 @@
 #![cfg(feature = "ports-compat")]
+// Integration test: unwrap/expect/indexing permitted
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::useless_conversion
+)]
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};
 use contextra_vector::hnsw::{HnswConfig, HnswIndex};

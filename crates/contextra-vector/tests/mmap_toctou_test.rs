@@ -3,6 +3,15 @@
 // ZWECK: Empirische TOCTOU-Testreihen für Mmap Truncation & Unlink/Deletion Szenarien in DiskANN & HNSW.
 // INVARIANTEN: Nutzt Subprozess-Isolierung (`std::process::Command`) zur sicheren Erfassung von SIGBUS (Signal 7 / Exit-Code 135).
 // STAND: TS:2026-08-30T22:30:00Z (SESSION: 37b1d991)
+// Integration test: unwrap/expect/panic/indexing/cast permitted
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::cast_possible_truncation,
+    clippy::disallowed_methods
+)]
 
 use contextra_types::DocId;
 use std::env;

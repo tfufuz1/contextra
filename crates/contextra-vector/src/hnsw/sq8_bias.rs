@@ -50,18 +50,18 @@ impl Sq8Bias {
         let sample_limit = batch.len().min(150);
         let mut diffs = Vec::with_capacity(sample_limit * (sample_limit - 1) / 2);
 
-        for i in 0..sample_limit {
-            let q_i = match quantizer.quantize(batch[i]) {
+        for (i, &vec_i) in batch.iter().take(sample_limit).enumerate() {
+            let q_i = match quantizer.quantize(vec_i) {
                 Ok(q) => q,
                 Err(_) => continue,
             };
-            for j in (i + 1)..sample_limit {
+            for &vec_j in batch.iter().take(sample_limit).skip(i + 1) {
                 let exact_dist =
-                    match crate::distance::compute_distance_trusted(batch[i], batch[j], metric) {
+                    match crate::distance::compute_distance_trusted(vec_i, vec_j, metric) {
                         Ok(d) => d,
                         Err(_) => continue,
                     };
-                let quant_dist = match quantizer.asymmetric_dist(batch[j], &q_i, metric) {
+                let quant_dist = match quantizer.asymmetric_dist(vec_j, &q_i, metric) {
                     Ok(d) => d,
                     Err(_) => continue,
                 };

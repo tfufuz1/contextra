@@ -153,9 +153,6 @@ impl DistanceKernel for ScalarKernel {
             DistanceMetric::Cosine => self.cosine_distance(a, b),
             DistanceMetric::Euclidean => self.euclidean_distance(a, b),
             DistanceMetric::DotProduct => self.dot_product_distance(a, b),
-            _ => Err(VectorError::InvalidInput(
-                "Unsupported distance metric".into(),
-            )),
         }
     }
 
@@ -217,9 +214,6 @@ impl DistanceKernel for ScalarKernel {
                 }
                 Ok(-dot)
             }
-            _ => Err(VectorError::InvalidInput(
-                "Unsupported distance metric".into(),
-            )),
         }
     }
 

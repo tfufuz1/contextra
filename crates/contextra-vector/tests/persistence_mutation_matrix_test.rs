@@ -1,4 +1,11 @@
 #![cfg(feature = "ports-compat")]
+// Integration test: unwrap/expect/indexing permitted
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    deprecated
+)]
 // FILE-CONTEXT
 // ZWECK: Persistenz Mutationsmatrix-Test (Header- und Offset-Beschädigung).
 

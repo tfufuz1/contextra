@@ -143,13 +143,14 @@ impl HnswArena {
         // neighbouring slot's region).
         let mut found_free_index = None;
         for (i, &freed_idx) in free_list.iter().enumerate() {
-            if freed_idx < capacities.len()
-                && capacities[freed_idx] >= node_capacity
-                && Self::slot_layer_count(count_offsets.as_slice(), counts.len(), freed_idx)
-                    >= layers_needed
-            {
-                found_free_index = Some(i);
-                break;
+            if let Some(&cap) = capacities.get(freed_idx) {
+                if cap >= node_capacity
+                    && Self::slot_layer_count(count_offsets.as_slice(), counts.len(), freed_idx)
+                        >= layers_needed
+                {
+                    found_free_index = Some(i);
+                    break;
+                }
             }
         }
 
@@ -197,11 +198,17 @@ impl HnswArena {
             if l_offset + len > arena.len() {
                 arena.resize(l_offset + len, 0);
             }
-            arena[l_offset..l_offset + len].copy_from_slice(&layer_conns[..len]);
+            let dst = arena
+                .get_mut(l_offset..l_offset + len)
+                .ok_or_else(|| VectorError::Index("Arena slice out of bounds".to_string()))?;
+            let src = layer_conns.get(..len).ok_or_else(|| {
+                VectorError::Index("Layer connections slice out of bounds".to_string())
+            })?;
+            dst.copy_from_slice(src);
             let slot = counts
                 .get_mut(count_start + layer)
                 .ok_or_else(|| VectorError::Index("Layer count region overflow".to_string()))?;
-            *slot = len as u8;
+            *slot = crate::casting::to_u8(len)?;
         }
 
         self.total_allocated.fetch_add(1, Ordering::SeqCst);
@@ -214,35 +221,32 @@ impl HnswArena {
         let count_offsets = self.count_offsets.read();
         let counts = self.counts.read();
 
-        if ram_idx >= offsets.len() || ram_idx >= count_offsets.len() {
+        let Some(&node_offset) = offsets.get(ram_idx) else {
             return Vec::new();
-        }
-
-        let count_start = count_offsets[ram_idx];
-        if count_start + layer >= counts.len() {
-            return Vec::new();
-        }
-
-        let count_end = if ram_idx + 1 < count_offsets.len() {
-            count_offsets[ram_idx + 1]
-        } else {
-            counts.len()
         };
+        let Some(&count_start) = count_offsets.get(ram_idx) else {
+            return Vec::new();
+        };
+        let count_end = count_offsets
+            .get(ram_idx + 1)
+            .copied()
+            .unwrap_or(counts.len());
 
         if count_start + layer >= count_end {
             return Vec::new();
         }
+        let Some(&len_u8) = counts.get(count_start + layer) else {
+            return Vec::new();
+        };
 
-        let len = counts[count_start + layer] as usize;
-        let node_offset = offsets[ram_idx];
+        let len = len_u8 as usize;
         let l_offset = Self::layer_offset(node_offset, layer, m);
 
         let arena = self.arena.read();
-        if l_offset + len <= arena.len() {
-            arena[l_offset..l_offset + len].to_vec()
-        } else {
-            Vec::new()
-        }
+        arena
+            .get(l_offset..l_offset + len)
+            .map(<[u32]>::to_vec)
+            .unwrap_or_default()
     }
 
     /// Updates connection list for a backlink update safely.
@@ -258,27 +262,33 @@ impl HnswArena {
         let mut counts = self.counts.write();
         let mut arena = self.arena.write();
 
-        if ram_idx >= offsets.len() || ram_idx >= count_offsets.len() {
+        let Some(&node_offset) = offsets.get(ram_idx) else {
             return Err(VectorError::Index(format!(
                 "Invalid ram_idx {ram_idx} for backlink update"
             )));
-        }
-
-        let node_offset = offsets[ram_idx];
-        let count_start = count_offsets[ram_idx];
-        let count_end = if ram_idx + 1 < count_offsets.len() {
-            count_offsets[ram_idx + 1]
-        } else {
-            counts.len()
         };
+        let Some(&count_start) = count_offsets.get(ram_idx) else {
+            return Err(VectorError::Index(format!(
+                "Invalid ram_idx {ram_idx} for backlink update"
+            )));
+        };
+        let count_end = count_offsets
+            .get(ram_idx + 1)
+            .copied()
+            .unwrap_or(counts.len());
 
         if count_start + layer < count_end {
             let l_offset = Self::layer_offset(node_offset, layer, m);
             let layer_cap = if layer == 0 { m * 2 } else { m };
             let len = updated_connections.len().min(layer_cap);
-            if l_offset + len <= arena.len() {
-                arena[l_offset..l_offset + len].copy_from_slice(&updated_connections[..len]);
-                counts[count_start + layer] = len as u8;
+            if let (Some(dst), Some(src), Some(slot), Ok(len_u8)) = (
+                arena.get_mut(l_offset..l_offset + len),
+                updated_connections.get(..len),
+                counts.get_mut(count_start + layer),
+                u8::try_from(len),
+            ) {
+                dst.copy_from_slice(src);
+                *slot = len_u8;
             }
         }
 
@@ -299,21 +309,25 @@ impl HnswArena {
             self.counts.try_write(),
             self.arena.try_write(),
         ) {
-            if ram_idx < offsets.len() && ram_idx < count_offsets.len() {
-                let node_offset = offsets[ram_idx];
-                let count_start = count_offsets[ram_idx];
-                let count_end = if ram_idx + 1 < count_offsets.len() {
-                    count_offsets[ram_idx + 1]
-                } else {
-                    counts.len()
-                };
+            if let (Some(&node_offset), Some(&count_start)) =
+                (offsets.get(ram_idx), count_offsets.get(ram_idx))
+            {
+                let count_end = count_offsets
+                    .get(ram_idx + 1)
+                    .copied()
+                    .unwrap_or(counts.len());
                 if count_start + layer < count_end {
                     let l_offset = Self::layer_offset(node_offset, layer, m);
                     let layer_cap = if layer == 0 { m * 2 } else { m };
                     let len = kept_neighbors.len().min(layer_cap);
-                    if l_offset + len <= arena.len() {
-                        arena[l_offset..l_offset + len].copy_from_slice(&kept_neighbors[..len]);
-                        counts[count_start + layer] = len as u8;
+                    if let (Some(dst), Some(src), Some(slot), Ok(len_u8)) = (
+                        arena.get_mut(l_offset..l_offset + len),
+                        kept_neighbors.get(..len),
+                        counts.get_mut(count_start + layer),
+                        u8::try_from(len),
+                    ) {
+                        dst.copy_from_slice(src);
+                        *slot = len_u8;
                         return true;
                     }
                 }
@@ -330,24 +344,25 @@ impl HnswArena {
         let mut counts = self.counts.write();
         let mut arena = self.arena.write();
 
-        if ram_idx < offsets.len() && ram_idx < count_offsets.len() {
-            let node_offset = offsets[ram_idx];
-            let count_start = count_offsets[ram_idx];
-            let count_end = if ram_idx + 1 < count_offsets.len() {
-                count_offsets[ram_idx + 1]
-            } else {
-                counts.len()
-            };
+        if let (Some(&node_offset), Some(&count_start)) =
+            (offsets.get(ram_idx), count_offsets.get(ram_idx))
+        {
+            let count_end = count_offsets
+                .get(ram_idx + 1)
+                .copied()
+                .unwrap_or(counts.len());
 
             for layer in 0..=max_layer {
                 if count_start + layer < count_end {
                     let l_offset = Self::layer_offset(node_offset, layer, m);
                     let layer_cap = if layer == 0 { m * 2 } else { m };
-                    if l_offset + layer_cap <= arena.len() {
+                    if let Some(region) = arena.get_mut(l_offset..l_offset + layer_cap) {
                         use zeroize::Zeroize;
-                        arena[l_offset..l_offset + layer_cap].zeroize();
+                        region.zeroize();
                     }
-                    counts[count_start + layer] = 0;
+                    if let Some(slot) = counts.get_mut(count_start + layer) {
+                        *slot = 0;
+                    }
                 }
             }
         }
@@ -496,5 +511,14 @@ mod tests {
         arena.free_node(a);
         assert_eq!(arena.total_allocated.load(Ordering::SeqCst), 0);
         Ok(())
+    }
+
+    #[test]
+    fn test_update_backlink_out_of_bounds_returns_err() {
+        let arena = HnswArena::new();
+        let res = arena.update_backlink(99, 0, 8, &[1, 2]);
+        assert!(matches!(res, Err(VectorError::Index(_))));
+        assert!(arena.get_ram_node_connections(99, 0, 8).is_empty());
+        assert!(!arena.try_relink_pruned_neighbors(99, 0, 8, &[1]));
     }
 }

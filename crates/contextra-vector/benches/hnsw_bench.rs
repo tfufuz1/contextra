@@ -1,5 +1,14 @@
 // FILE-CONTEXT: v3 format, HOTSPOTS: [benches/hnsw_bench.rs]
 // Hot Path HNSW Insertion, Search, and Quantized Search Benchmarks for ADR-031 Regressions.
+// Benchmark: unwrap/expect/rng/cast/conversion permitted
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::disallowed_methods,
+    clippy::cast_sign_loss,
+    clippy::useless_conversion,
+    clippy::indexing_slicing
+)]
 
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};

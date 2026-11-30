@@ -112,15 +112,19 @@ impl ErasureLayer for HnswErasure {
             let done_before = match cx.cursor.as_ref().map(Cursor::as_bytes) {
                 Some(bytes)
                     if bytes.len() == 17
-                        && bytes[0] == 1
-                        && bytes[1..9] == scope.plan_hash[..8] =>
+                        && bytes.first().copied() == Some(1)
+                        && bytes.get(1..9) == scope.plan_hash.get(..8) =>
                 {
-                    u64::from_le_bytes(bytes[9..17].try_into().map_err(|_| {
-                        Self::layer_error(
-                            contextra_types::LayerErrorKind::Permanent,
-                            "invalid_cursor",
-                        )
-                    })?)
+                    let cursor_bytes: [u8; 8] = bytes
+                        .get(9..17)
+                        .and_then(|s| s.try_into().ok())
+                        .ok_or_else(|| {
+                            Self::layer_error(
+                                contextra_types::LayerErrorKind::Permanent,
+                                "invalid_cursor",
+                            )
+                        })?;
+                    u64::from_le_bytes(cursor_bytes)
                 }
                 Some(_) => {
                     return Err(Self::layer_error(
@@ -139,7 +143,7 @@ impl ErasureLayer for HnswErasure {
                     "cancelled",
                 ));
             }
-            let batch = &nodes[..batch_len];
+            let batch = nodes.get(..batch_len).unwrap_or(&nodes);
             if !batch.is_empty() {
                 for &idx in batch {
                     let doc = self.index.inner.hot.nodes.read().get(idx).map(|n| n.doc_id);

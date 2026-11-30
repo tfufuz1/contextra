@@ -3,9 +3,18 @@
 // ZWECK: Audit-Testsuite für SQ8 Kendall-Tau Rangkorrelation, Persistence Roundtrips und Mmap Fault-Tolerance
 // STAND: TS:2026-08-31T00:00:00Z
 #![cfg(feature = "experimental-diskann")]
+// Integration test: unwrap/expect/indexing permitted
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    clippy::useless_conversion,
+    clippy::cast_possible_truncation
+)]
 
 use contextra_ports::VectorIndex;
-use contextra_types::ContextraError;
 use contextra_types::{DocId, TxId};
 use contextra_vector::diskann::{DiskAnnConfig, DiskAnnFallbackPolicy, DiskAnnIndex};
 use contextra_vector::hnsw::{HnswConfig, HnswIndex};

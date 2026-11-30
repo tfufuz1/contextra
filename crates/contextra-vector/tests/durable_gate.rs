@@ -2,6 +2,8 @@
 // ZWECK: Strukturgate für INV-VEC-FSYNC-1 / WP-2: Es gibt genau eine Stelle für
 // `rename` und fsync-Aufrufe (`persistence/durable.rs`).
 // Invariante: keine rohen `fs::rename`, `.sync_all()`, `.sync_data()` außerhalb von durable.rs.
+// Integration test: unwrap permitted
+#![allow(clippy::unwrap_used)]
 
 use std::path::{Path, PathBuf};
 

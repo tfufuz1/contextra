@@ -2,6 +2,17 @@
 // kein Criterion, Rohausgabe
 // ZWECK: Audit Benchmark Suite zur Ermittlung von Durchsatz, Speedup, Latenz-Perzentilen, Pareto-Front und RAM-Footprint
 // STAND: TS:2026-08-31T00:00:00Z
+// Benchmark: unwrap/expect/indexing/timing/rng/hashset/cast permitted
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    clippy::useless_conversion,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
 
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};

@@ -1,4 +1,12 @@
 #![cfg(feature = "ports-compat")]
+// Integration test: unwrap/expect/cast/conversion permitted
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::useless_conversion
+)]
 use std::sync::Arc;
 
 use contextra_ports::VectorIndex;

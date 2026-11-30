@@ -2,6 +2,15 @@
 // kein Criterion, Rohausgabe
 // ZWECK: Quantifizierung von Schreibvolumen und Latenz-Trade-offs für PENDING_FLUSH_THRESHOLD (50 / 200 / 1.000)
 // STAND: TS:2026-09-07T00:00:00Z
+// Benchmark: unwrap/expect/indexing/timing permitted
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::disallowed_methods
+)]
 
 #[cfg(feature = "experimental-diskann")]
 use std::fs;
@@ -149,7 +158,6 @@ async fn run_benchmark_suite() {
     {
         println!("Bitte '--features experimental-diskann' angeben, um den Benchmark auszuführen.");
         println!("Befehl: cargo bench -p contextra-index --bench flush_threshold_amplification --features experimental-diskann");
-        return;
     }
 
     #[cfg(feature = "experimental-diskann")]
