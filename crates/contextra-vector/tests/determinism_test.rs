@@ -4,8 +4,8 @@ use std::sync::Arc;
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};
 
-use contextra_vector::{Rng, SeededRng};
 use contextra_vector::hnsw::{HnswConfigBuilder, HnswIndex};
+use contextra_vector::{Rng, SeededRng};
 
 #[tokio::test]
 async fn test_hnsw_determinism_explicit_rng_same_topology() {

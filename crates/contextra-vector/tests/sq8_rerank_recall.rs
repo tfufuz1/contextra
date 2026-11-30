@@ -1,11 +1,11 @@
 #![cfg(feature = "ports-compat")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::needless_range_loop)]
 
-use contextra_vector::SeededRng;
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};
-use contextra_vector::{DistanceMetric};
 use contextra_vector::hnsw::{HnswConfigBuilder, HnswIndex};
+use contextra_vector::DistanceMetric;
+use contextra_vector::SeededRng;
 use std::sync::Arc;
 
 struct SimpleRng {

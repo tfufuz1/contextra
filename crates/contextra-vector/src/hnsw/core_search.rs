@@ -4,10 +4,10 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::sync::atomic::Ordering;
 
+use crate::error::Result;
 use crate::error::VectorError;
 use crate::types::DistanceMetric;
 use crate::types::DocId;
-use crate::error::Result;
 use crate::types::ScoredDocument;
 
 use super::adaptive_ef::{AdaptiveEfPolicy, AdaptiveEfStateMachine, AdaptiveEfStats};

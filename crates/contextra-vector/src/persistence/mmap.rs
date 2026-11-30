@@ -5,8 +5,8 @@
 // HOTSPOTS: persistence/mmap.rs (MmapIndex::open)
 
 use super::{HnswHeader, NodeRecord};
-use crate::error::VectorError;
 use crate::error::Result;
+use crate::error::VectorError;
 
 /// Abbildung einer Indexdatei. Mit Feature `mmap`: schreibgeschützte Speicherabbildung
 /// (über `contextra-sys`, das den `unsafe`-Aufruf kapselt). Ohne Feature: vollständig in den Heap
@@ -32,8 +32,6 @@ pub(crate) fn map_file(file: &std::fs::File) -> std::io::Result<MappedBytes> {
         Ok(buf)
     }
 }
-
-
 
 #[derive(Clone)]
 /// A reader for memory-mapped HNSW indices.
@@ -77,8 +75,8 @@ impl MmapIndex {
         let file = std::fs::File::open(&path_buf)
             .map_err(|e| VectorError::Io(format!("Failed to open HNSW file: {}", e)))?;
 
-        let mmap = map_file(&file)
-            .map_err(|e| VectorError::Io(format!("Failed to mmap HNSW: {}", e)))?;
+        let mmap =
+            map_file(&file).map_err(|e| VectorError::Io(format!("Failed to mmap HNSW: {}", e)))?;
 
         let header_slice = mmap
             .get(0..HnswHeader::SIZE)
@@ -90,9 +88,7 @@ impl MmapIndex {
             super::verify_v3_trailer(&mmap)
                 .map_err(|_| VectorError::Corrupt {
                     section: crate::error::Section::Trailer,
-                    offset: mmap.len()
-                        .saturating_sub(super::HNSW_V3_TRAILER_SIZE)
-                        as u64,
+                    offset: mmap.len().saturating_sub(super::HNSW_V3_TRAILER_SIZE) as u64,
                     kind: crate::error::CorruptKind::Checksum,
                 })
                 .and_then(|_| Ok(()))?;
@@ -109,9 +105,7 @@ impl MmapIndex {
         if index_obj.header.node_count() > 0 {
             let expected_nodes_bytes = (index_obj.header.node_count() as usize)
                 .checked_mul(NodeRecord::SIZE)
-                .ok_or_else(|| {
-                    VectorError::Io("Node records total size overflow".into())
-                })?;
+                .ok_or_else(|| VectorError::Io("Node records total size overflow".into()))?;
             let actual_nodes_bytes = (index_obj.header.connections_offset() as usize)
                 .checked_sub(index_obj.header.nodes_offset() as usize)
                 .ok_or_else(|| {
@@ -160,7 +154,10 @@ impl MmapIndex {
     ///
     /// Achtung: trotz des Namens **synchron** (blockiert den Executor). Ein echtes Async-Open
     /// gehört in einen Adapter, der Tokio kennt (WP-4).
-    #[deprecated(since = "0.1.0", note = "synchron; use MmapIndex::open in spawn_blocking")]
+    #[deprecated(
+        since = "0.1.0",
+        note = "synchron; use MmapIndex::open in spawn_blocking"
+    )]
     pub async fn open_async(path: impl AsRef<std::path::Path> + Send) -> Result<Self> {
         Self::open(path)
     }
@@ -218,9 +215,9 @@ impl MmapIndex {
             .checked_add(1)
             .ok_or_else(|| VectorError::Io("Connection offset overflow".into()))?;
         for _ in 0..layer {
-            let check_pos = current_pos.checked_add(4).ok_or_else(|| {
-                VectorError::Io("Connection length position overflow".into())
-            })?;
+            let check_pos = current_pos
+                .checked_add(4)
+                .ok_or_else(|| VectorError::Io("Connection length position overflow".into()))?;
             let len_bytes = self
                 .mmap
                 .get(current_pos..check_pos)
@@ -257,9 +254,9 @@ impl MmapIndex {
                 .map_err(|_| VectorError::Io("Corrupt connection length".into()))?,
         ) as usize;
 
-        let connections_byte_size = len.checked_mul(4).ok_or_else(|| {
-            VectorError::Io("Connection count overflow in node record".into())
-        })?;
+        let connections_byte_size = len
+            .checked_mul(4)
+            .ok_or_else(|| VectorError::Io("Connection count overflow in node record".into()))?;
         let start = check_pos;
         let end = start
             .checked_add(connections_byte_size)

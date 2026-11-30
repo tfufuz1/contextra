@@ -1,9 +1,9 @@
 #![cfg(feature = "ports-compat")]
 // Testpflicht AK-12 (docs/specs/CONTEXTRA_SPEC_v2.md / Spec §15.2)
 
-use contextra_vector::DistanceMetric;
 use contextra_vector::hnsw::Sq8Bias;
 use contextra_vector::quantize::ScalarQuantizer;
+use contextra_vector::DistanceMetric;
 
 #[test]
 fn test_sq8_bias_calibration_and_persistence() {

@@ -8,7 +8,6 @@ use std::fs;
 
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};
-use contextra_vector::{DistanceMetric};
 use contextra_vector::candidate_stream::VectorCandidateStream;
 use contextra_vector::compute_pool::ComputePool;
 #[cfg(feature = "experimental-diskann")]
@@ -18,6 +17,7 @@ use contextra_vector::hnsw::sq8_bias::Sq8Bias;
 use contextra_vector::hnsw::{HnswConfig, HnswIndex};
 use contextra_vector::persistence::{MmapIndex, NodeRecord};
 use contextra_vector::quantize::ScalarQuantizer;
+use contextra_vector::DistanceMetric;
 #[cfg(feature = "experimental-rabitq")]
 use contextra_vector::RaBitQQuantizer;
 

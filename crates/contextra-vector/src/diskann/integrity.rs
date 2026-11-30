@@ -1,7 +1,7 @@
 //! Standalone DiskANN integrity hasher replacing the external `contextra-crypto` edge.
 
-use crate::error::VectorError;
 use crate::error::Result;
+use crate::error::VectorError;
 
 /// Standalone keyed BLAKE3 hasher for DiskANN file integrity.
 pub struct DiskAnnHmac {
@@ -12,9 +12,7 @@ impl DiskAnnHmac {
     /// Creates a new `DiskAnnHmac` using the provided integrity key.
     pub fn new(integrity_key: &[u8]) -> Result<Self> {
         if integrity_key.is_empty() {
-            return Err(VectorError::InvalidInput(
-                "Key cannot be empty".to_string(),
-            ));
+            return Err(VectorError::InvalidInput("Key cannot be empty".to_string()));
         }
         if integrity_key.len() > 10_000 {
             return Err(VectorError::InvalidInput(format!(

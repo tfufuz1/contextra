@@ -11,9 +11,9 @@ use super::format::{
     DISKANN_VERSION,
 };
 use super::types::{DiskAnnIndex, DiskAnnIndexInner};
+use crate::error::Result;
 use crate::error::VectorError;
 use crate::types::DocId;
-use crate::error::Result;
 use std::sync::atomic::Ordering;
 
 impl DiskAnnIndex {
@@ -168,14 +168,16 @@ impl DiskAnnIndex {
 
         let header_bytes = header.to_bytes();
         hmac.update(&header_bytes);
-        file.write_all(&header_bytes).map_err(|e| VectorError::Io(e.to_string()))?;
+        file.write_all(&header_bytes)
+            .map_err(|e| VectorError::Io(e.to_string()))?;
         let padding = vec![
             0u8;
             self.inner.config.sector_size
                 - (DiskAnnHeader::SIZE % self.inner.config.sector_size)
         ];
         hmac.update(&padding);
-        file.write_all(&padding).map_err(|e| VectorError::Io(e.to_string()))?;
+        file.write_all(&padding)
+            .map_err(|e| VectorError::Io(e.to_string()))?;
 
         for i in 0..n {
             let mut node_buf = Vec::new();
@@ -205,7 +207,8 @@ impl DiskAnnIndex {
             }
 
             hmac.update(&node_buf);
-            file.write_all(&node_buf).map_err(|e| VectorError::Io(e.to_string()))?;
+            file.write_all(&node_buf)
+                .map_err(|e| VectorError::Io(e.to_string()))?;
         }
 
         let computed_hmac = hmac.finalize();
@@ -216,7 +219,8 @@ impl DiskAnnIndex {
         file.write_all(&footer.to_bytes())
             .map_err(|e| VectorError::Io(e.to_string()))?;
 
-        crate::persistence::durable::sync_file(&file).map_err(|e| VectorError::Io(e.to_string()))?;
+        crate::persistence::durable::sync_file(&file)
+            .map_err(|e| VectorError::Io(e.to_string()))?;
         Ok(())
     }
 
@@ -277,9 +281,10 @@ impl DiskAnnIndex {
                     }
                 }
 
-                let file =
-                    std::fs::File::open(&inner.config.index_path).map_err(|e| VectorError::Io(e.to_string()))?;
-                let mmap = crate::persistence::mmap::map_file(&file).map_err(|e| VectorError::Io(e.to_string()))?;
+                let file = std::fs::File::open(&inner.config.index_path)
+                    .map_err(|e| VectorError::Io(e.to_string()))?;
+                let mmap = crate::persistence::mmap::map_file(&file)
+                    .map_err(|e| VectorError::Io(e.to_string()))?;
 
                 if mmap.len() < DiskAnnHeader::SIZE + DiskAnnFooter::SIZE {
                     return Err(VectorError::Io(
@@ -287,24 +292,20 @@ impl DiskAnnIndex {
                     ));
                 }
 
-                let header_slice = mmap.get(0..DiskAnnHeader::SIZE).ok_or_else(|| {
-                    VectorError::Io("DiskANN file too small for header".into())
-                })?;
+                let header_slice = mmap
+                    .get(0..DiskAnnHeader::SIZE)
+                    .ok_or_else(|| VectorError::Io("DiskANN file too small for header".into()))?;
                 let header = DiskAnnHeader::try_from_bytes(header_slice)?;
 
                 // Verify HMAC integrity footer
-                let footer_slice =
-                    mmap.get(mmap.len() - DiskAnnFooter::SIZE..)
-                        .ok_or_else(|| {
-                            VectorError::Io("DiskANN file too small for footer".into())
-                        })?;
+                let footer_slice = mmap
+                    .get(mmap.len() - DiskAnnFooter::SIZE..)
+                    .ok_or_else(|| VectorError::Io("DiskANN file too small for footer".into()))?;
                 let footer = DiskAnnFooter::try_from_bytes(footer_slice)?;
 
                 let payload = mmap
                     .get(..mmap.len() - DiskAnnFooter::SIZE)
-                    .ok_or_else(|| {
-                        VectorError::Io("DiskANN payload slice out of bounds".into())
-                    })?;
+                    .ok_or_else(|| VectorError::Io("DiskANN payload slice out of bounds".into()))?;
 
                 let mut hmac = crate::diskann::integrity::DiskAnnHmac::new(DISKANN_INTEGRITY_KEY)?;
                 hmac.update(payload);
@@ -506,9 +507,9 @@ impl DiskAnnIndex {
 
         let vector = if header.quantized != 0 {
             let dim = header.dimension as usize;
-            let next_cursor = cursor.checked_add(dim).ok_or_else(|| {
-                VectorError::Index("Cursor overflow in quantized vector".into())
-            })?;
+            let next_cursor = cursor
+                .checked_add(dim)
+                .ok_or_else(|| VectorError::Index("Cursor overflow in quantized vector".into()))?;
             let slice = node_data
                 .get(cursor..next_cursor)
                 .ok_or_else(|| VectorError::Index("Truncated quantized vector data".into()))?;
@@ -625,7 +626,7 @@ mod tests {
     use crate::diskann::config::DiskAnnConfig;
     #[cfg(feature = "docid-128")]
     use crate::types::DistanceMetric;
-use crate::types::DocId;
+    use crate::types::DocId;
 
     #[cfg(feature = "docid-128")]
     #[tokio::test]

@@ -10,9 +10,9 @@
 //! according to architecture principles §3.1 and §3.3.
 
 use crate::contract::{DistanceFn, Error as ContractError, Metric as ContractMetric};
+use crate::error::Result;
 use crate::error::VectorError;
 use crate::types::DistanceMetric;
-use crate::error::Result;
 
 /// Raw integer sum components for u8 cosine similarity calculation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -118,7 +118,9 @@ impl ScalarKernel {
             arr.copy_from_slice(chunk);
             let val = f32::from_le_bytes(arr);
             if !val.is_finite() {
-                return Err(VectorError::InvalidInput("NaN or Infinity detected in vector bytes".into()));
+                return Err(VectorError::InvalidInput(
+                    "NaN or Infinity detected in vector bytes".into(),
+                ));
             }
         }
         Ok(())
@@ -151,7 +153,9 @@ impl DistanceKernel for ScalarKernel {
             DistanceMetric::Cosine => self.cosine_distance(a, b),
             DistanceMetric::Euclidean => self.euclidean_distance(a, b),
             DistanceMetric::DotProduct => self.dot_product_distance(a, b),
-            _ => Err(VectorError::InvalidInput("Unsupported distance metric".into())),
+            _ => Err(VectorError::InvalidInput(
+                "Unsupported distance metric".into(),
+            )),
         }
     }
 
@@ -213,14 +217,18 @@ impl DistanceKernel for ScalarKernel {
                 }
                 Ok(-dot)
             }
-            _ => Err(VectorError::InvalidInput("Unsupported distance metric".into())),
+            _ => Err(VectorError::InvalidInput(
+                "Unsupported distance metric".into(),
+            )),
         }
     }
 
     #[inline]
     fn cosine_distance(&self, a: &[f32], b: &[f32]) -> Result<f32> {
         if a.len() != b.len() {
-            return Err(VectorError::InvalidInput("Vector dimensions must match".into()));
+            return Err(VectorError::InvalidInput(
+                "Vector dimensions must match".into(),
+            ));
         }
         let mut dot = 0.0f32;
         let mut norm_a = 0.0f32;
@@ -244,7 +252,9 @@ impl DistanceKernel for ScalarKernel {
     #[inline]
     fn dot_product_distance(&self, a: &[f32], b: &[f32]) -> Result<f32> {
         if a.len() != b.len() {
-            return Err(VectorError::InvalidInput("Vector dimensions must match".into()));
+            return Err(VectorError::InvalidInput(
+                "Vector dimensions must match".into(),
+            ));
         }
         let mut dot = 0.0f32;
         for (&x, &y) in a.iter().zip(b.iter()) {
@@ -256,7 +266,9 @@ impl DistanceKernel for ScalarKernel {
     #[inline]
     fn euclidean_distance(&self, a: &[f32], b: &[f32]) -> Result<f32> {
         if a.len() != b.len() {
-            return Err(VectorError::InvalidInput("Vector dimensions must match".into()));
+            return Err(VectorError::InvalidInput(
+                "Vector dimensions must match".into(),
+            ));
         }
         let mut sum = 0.0f32;
         for (&x, &y) in a.iter().zip(b.iter()) {
@@ -365,10 +377,14 @@ impl ScalarDistance {
     /// Computes distance with strict validation of finiteness and dimension match.
     pub fn compute(&self, a: &[f32], b: &[f32]) -> core::result::Result<f32, ContractError> {
         if a.len() != b.len() {
-            return Err(ContractError::InvalidInput("Vektordimensionen stimmen nicht überein"));
+            return Err(ContractError::InvalidInput(
+                "Vektordimensionen stimmen nicht überein",
+            ));
         }
         if a.iter().any(|v| !v.is_finite()) || b.iter().any(|v| !v.is_finite()) {
-            return Err(ContractError::InvalidInput("Vektor enthält NaN oder Unendlich"));
+            return Err(ContractError::InvalidInput(
+                "Vektor enthält NaN oder Unendlich",
+            ));
         }
         match self.metric {
             ContractMetric::Cosine => {
@@ -432,7 +448,9 @@ impl<D: DistanceFn + 'static> DistanceKernel for InjectedDistanceKernel<D> {
         ScalarKernel::validate_slices(a, b)?;
         let d = self.distance_fn.distance(a, b);
         if d.is_nan() {
-            Err(VectorError::InvalidInput("Distance computation produced NaN".into()))
+            Err(VectorError::InvalidInput(
+                "Distance computation produced NaN".into(),
+            ))
         } else {
             Ok(d)
         }
@@ -518,7 +536,9 @@ impl<D: DistanceFn + 'static> DistanceKernel for InjectedDistanceKernel<D> {
 #[inline]
 pub fn validate_vector(vec: &[f32]) -> Result<()> {
     if vec.iter().any(|v| !v.is_finite()) {
-        return Err(VectorError::InvalidInput("NaN or Infinity detected in vector".into()));
+        return Err(VectorError::InvalidInput(
+            "NaN or Infinity detected in vector".into(),
+        ));
     }
     Ok(())
 }

@@ -43,6 +43,10 @@ async fn corrupt_neighbor_id_is_skipped() {
 
     let corrupt = MmapIndex::open(&bad).unwrap();
     let got = corrupt.get_connections(&rec, 0).unwrap();
-    assert_eq!(got.len(), conns.len() - 1, "corrupt neighbor must be skipped");
+    assert_eq!(
+        got.len(),
+        conns.len() - 1,
+        "corrupt neighbor must be skipped"
+    );
     assert!(got.iter().all(|n| u64::from(*n) < node_count));
 }

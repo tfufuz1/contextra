@@ -10,9 +10,9 @@ use super::format::{
 };
 use super::types::{DiskAnnIndex, SearchCandidate};
 use crate::distance::compute_distance_trusted;
+use crate::error::Result;
 use crate::error::VectorError;
 use crate::types::DocId;
-use crate::error::Result;
 #[cfg(not(feature = "docid-128"))]
 pub(crate) type TombstoneSet = roaring::RoaringTreemap;
 
@@ -131,9 +131,12 @@ impl DiskAnnIndex {
         hmac.update(&id_bytes);
         let computed_hmac = hmac.finalize();
 
-        file.write_all(&id_bytes).map_err(|e| VectorError::Io(e.to_string()))?;
-        file.write_all(&computed_hmac).map_err(|e| VectorError::Io(e.to_string()))?;
-        crate::persistence::durable::sync_file(&file).map_err(|e| VectorError::Io(e.to_string()))?;
+        file.write_all(&id_bytes)
+            .map_err(|e| VectorError::Io(e.to_string()))?;
+        file.write_all(&computed_hmac)
+            .map_err(|e| VectorError::Io(e.to_string()))?;
+        crate::persistence::durable::sync_file(&file)
+            .map_err(|e| VectorError::Io(e.to_string()))?;
         Ok(())
     }
 
@@ -283,9 +286,12 @@ impl DiskAnnIndex {
         hmac.update(&entry_bytes);
         let computed_hmac = hmac.finalize();
 
-        file.write_all(&entry_bytes).map_err(|e| VectorError::Io(e.to_string()))?;
-        file.write_all(&computed_hmac).map_err(|e| VectorError::Io(e.to_string()))?;
-        crate::persistence::durable::sync_file(&file).map_err(|e| VectorError::Io(e.to_string()))?;
+        file.write_all(&entry_bytes)
+            .map_err(|e| VectorError::Io(e.to_string()))?;
+        file.write_all(&computed_hmac)
+            .map_err(|e| VectorError::Io(e.to_string()))?;
+        crate::persistence::durable::sync_file(&file)
+            .map_err(|e| VectorError::Io(e.to_string()))?;
         Ok(())
     }
 
@@ -371,15 +377,19 @@ impl DiskAnnIndex {
             offset += 4;
 
             #[cfg(not(feature = "docid-128"))]
-            let doc_id =
-                DocId::from(u64::from_le_bytes(buf_id.as_slice().try_into().map_err(
-                    |_| VectorError::Io("Corrupt DocId in WAL".into()),
-                )?));
+            let doc_id = DocId::from(u64::from_le_bytes(
+                buf_id
+                    .as_slice()
+                    .try_into()
+                    .map_err(|_| VectorError::Io("Corrupt DocId in WAL".into()))?,
+            ));
             #[cfg(feature = "docid-128")]
-            let doc_id =
-                DocId::from(u128::from_le_bytes(buf_id.as_slice().try_into().map_err(
-                    |_| VectorError::Io("Corrupt DocId in WAL".into()),
-                )?));
+            let doc_id = DocId::from(u128::from_le_bytes(
+                buf_id
+                    .as_slice()
+                    .try_into()
+                    .map_err(|_| VectorError::Io("Corrupt DocId in WAL".into()))?,
+            ));
             let dim = u32::from_le_bytes(buf_dim) as usize;
 
             if dim == 0 || dim > MAX_PENDING_WAL_DIM {

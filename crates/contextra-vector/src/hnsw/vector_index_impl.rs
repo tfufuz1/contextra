@@ -1,13 +1,13 @@
 use std::borrow::Cow;
 use std::sync::atomic::Ordering;
 
-use crate::types::VectorIndexStats;
+use crate::error::Result;
 use crate::error::VectorError;
 use crate::types::DistanceMetric;
 use crate::types::DocId;
-use crate::error::Result;
 use crate::types::ScoredDocument;
 use crate::types::TxId;
+use crate::types::VectorIndexStats;
 
 use super::batch::{BatchContext, SearchContext};
 use super::config::validate_vector;
@@ -65,7 +65,9 @@ impl HnswIndex {
 
         for &val in query {
             if !val.is_finite() {
-                return Err(VectorError::InvalidInput("Query vector contains NaN or infinite values".into()));
+                return Err(VectorError::InvalidInput(
+                    "Query vector contains NaN or infinite values".into(),
+                ));
             }
         }
 
@@ -369,7 +371,12 @@ impl HnswIndex {
     /// Verified by integration tests `crates/contextra-vector/tests/k02_snapshot_rebuild_determinism.rs` and
     /// `crates/contextra-vector/tests/hnsw_rebuild_search_consistency.rs` across multiple deterministic seeds and
     /// targeted timing execution inside the critical rebuild swap window.
-    pub(crate) async fn search_at_core(&self, query: &[f32], k: usize, seq_no: u64) -> Result<Vec<ScoredDocument>> {
+    pub(crate) async fn search_at_core(
+        &self,
+        query: &[f32],
+        k: usize,
+        seq_no: u64,
+    ) -> Result<Vec<ScoredDocument>> {
         let _pin_guard = SnapshotPinGuard::new(&self.inner, seq_no);
         let log = {
             let guard = self.inner.cold.seq_log.read();
@@ -609,9 +616,9 @@ fn doc_id_from_external(id: ExternalId) -> ContractResult<DocId> {
 
     #[cfg(not(feature = "docid-128"))]
     {
-        u64::try_from(id.0)
-            .map(DocId::from)
-            .map_err(|_| ContractError::InvalidInput("External ID exceeds the configured DocId width"))
+        u64::try_from(id.0).map(DocId::from).map_err(|_| {
+            ContractError::InvalidInput("External ID exceeds the configured DocId width")
+        })
     }
 }
 

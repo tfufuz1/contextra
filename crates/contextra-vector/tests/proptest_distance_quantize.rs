@@ -2,8 +2,8 @@
 //! Proptest-Suite für ScalarQuantizer und compute_distance.
 //! Verifiziert mathematische Invarianten über zufällige Eingaben.
 
-use contextra_vector::DistanceMetric;
 use contextra_vector::distance::compute_distance;
+use contextra_vector::DistanceMetric;
 use proptest::prelude::*;
 
 // --- Suite A: ScalarQuantizer ---

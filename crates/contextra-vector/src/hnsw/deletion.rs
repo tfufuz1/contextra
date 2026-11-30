@@ -5,9 +5,9 @@
 //              INV-HNSW-SLOT-1: Deleted slots are NOT reused before full index rebuild (rebuild_sync).
 // Lock hierarchy: write_mutex -> entry_point -> nodes / doc_to_node / deleted_nodes.
 
+use crate::error::Result;
 use crate::error::VectorError;
 use crate::types::DocId;
-use crate::error::Result;
 use std::collections::BTreeSet;
 use zeroize::Zeroize;
 
@@ -57,9 +57,7 @@ impl GhostFreeVectorIndex for HnswIndex {
             let doc_map = self.inner.hot.doc_to_node.read();
             match doc_map.get(&doc_id.inner()).copied() {
                 Some(idx) => idx,
-                None => {
-                    return Err(VectorError::NodeNotFound(doc_id))
-                }
+                None => return Err(VectorError::NodeNotFound(doc_id)),
             }
         };
 

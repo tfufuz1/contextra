@@ -12,7 +12,9 @@ impl VectorIndex for HnswIndex {
         id: contextra_types::DocId,
         embedding: &[f32],
     ) -> contextra_types::Result<()> {
-        Ok(self.insert_core(tx.into(), id.try_into()?, embedding).await?)
+        Ok(self
+            .insert_core(tx.into(), id.try_into()?, embedding)
+            .await?)
     }
 
     async fn search(
@@ -48,8 +50,8 @@ impl VectorIndex for HnswIndex {
     ) -> contextra_types::Result<Vec<contextra_types::ScoredDocument>> {
         let conversion_failed = AtomicBool::new(false);
         let conversion_failed_ref = &conversion_failed;
-        let adapter = filter.map(|f| move |d: crate::types::DocId| {
-            match contextra_types::DocId::try_from(d) {
+        let adapter = filter.map(|f| {
+            move |d: crate::types::DocId| match contextra_types::DocId::try_from(d) {
                 Ok(doc_id) => f(doc_id),
                 Err(_) => {
                     conversion_failed_ref.store(true, Ordering::Relaxed);
@@ -72,7 +74,11 @@ impl VectorIndex for HnswIndex {
             .collect::<std::result::Result<Vec<_>, _>>()?)
     }
 
-    async fn delete(&self, tx: contextra_types::TxId, id: contextra_types::DocId) -> contextra_types::Result<()> {
+    async fn delete(
+        &self,
+        tx: contextra_types::TxId,
+        id: contextra_types::DocId,
+    ) -> contextra_types::Result<()> {
         Ok(self.delete_core(tx.into(), id.try_into()?).await?)
     }
 

@@ -3,8 +3,8 @@
 // ZWECK: Audit-Testsuite für numerische Korrektheit (SIMD vs Skalar vs f64-Referenz)
 // STAND: TS:2026-08-31T00:00:00Z
 
-use contextra_vector::DistanceMetric;
 use contextra_vector::distance::*;
+use contextra_vector::DistanceMetric;
 
 /// Independent f64 reference implementation for Cosine Distance
 fn cosine_distance_f64_ref(a: &[f32], b: &[f32]) -> f64 {

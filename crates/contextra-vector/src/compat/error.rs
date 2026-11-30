@@ -19,9 +19,9 @@ impl From<VectorError> for contextra_types::ContextraError {
             VectorError::DurabilityPoisoned => contextra_types::ContextraError::Index(
                 "vector durability poisoned; reload the index before saving".to_string(),
             ),
-            VectorError::Poisoned => contextra_types::ContextraError::Index(
-                "vector index needs repair".to_string(),
-            ),
+            VectorError::Poisoned => {
+                contextra_types::ContextraError::Index("vector index needs repair".to_string())
+            }
             VectorError::InvalidInput(msg) => contextra_types::ContextraError::invalid_input(msg),
             VectorError::Index(msg) => contextra_types::ContextraError::Index(msg),
             VectorError::DimensionMismatch { expected, actual } => {

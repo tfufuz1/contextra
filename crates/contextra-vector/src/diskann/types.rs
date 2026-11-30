@@ -6,12 +6,12 @@
 use super::build::TombstoneSet;
 use super::config::{CachedNode, DiskAnnConfig};
 use super::format::DiskAnnHeader;
+use crate::error::Result;
+use crate::error::VectorError;
+use crate::persistence::mmap::MappedBytes as Mmap;
+use crate::types::DocId;
 use crate::ComputePool;
 use ahash::AHashMap;
-use crate::error::VectorError;
-use crate::types::DocId;
-use crate::error::Result;
-use crate::persistence::mmap::MappedBytes as Mmap;
 use parking_lot::RwLock;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::Arc;

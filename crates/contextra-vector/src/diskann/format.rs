@@ -3,8 +3,8 @@
 // INVARIANTEN: Lock-Hierarchie: header -> mmap -> cache / quantizer / doc_ids; atomic rename + parent dir sync bei file persistence.
 // NICHT-OFFENSICHTLICH: Mmap für Vektor- & Graphlesezugriffe, ausgelagert an contextra-sys::mmap_readonly.
 // STAND: TS:2026-09-10T19:30:00Z (SESSION: a9d67eae)
-use crate::error::VectorError;
 use crate::error::Result;
+use crate::error::VectorError;
 
 pub(crate) const DISKANN_MAGIC: &[u8; 4] = b"DANN";
 pub(crate) const DISKANN_VERSION: u16 = 1;
@@ -73,9 +73,7 @@ impl DiskAnnHeader {
             .get(0..4)
             .ok_or_else(|| VectorError::Io("DiskANN header magic out of bounds".into()))?;
         if magic_bytes != DISKANN_MAGIC {
-            return Err(VectorError::Io(
-                "Invalid DiskANN file: bad magic".into(),
-            ));
+            return Err(VectorError::Io("Invalid DiskANN file: bad magic".into()));
         }
         let version = u16::from_le_bytes(
             bytes

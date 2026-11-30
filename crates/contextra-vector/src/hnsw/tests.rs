@@ -1,10 +1,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use super::*;
-use crate::types::MetricsSink;
-use crate::types::Rng;
 use crate::error::VectorError;
 use crate::types::DistanceMetric;
 use crate::types::DocId;
+use crate::types::MetricsSink;
+use crate::types::Rng;
 use crate::types::TxId;
 use parking_lot::Mutex;
 
@@ -74,12 +74,8 @@ async fn test_hnsw_topology_and_search_determinism() {
 
     // 2. Verify search results are bitwise/identical
     let query: Vec<f32> = (0..dim).map(|_| sm.next_f64() as f32).collect();
-    let res1 = idx1.search_core(&query, 10)
-        .await
-        .expect("idx1 search");
-    let res2 = idx2.search_core(&query, 10)
-        .await
-        .expect("idx2 search");
+    let res1 = idx1.search_core(&query, 10).await.expect("idx1 search");
+    let res2 = idx2.search_core(&query, 10).await.expect("idx2 search");
 
     assert_eq!(res1.len(), res2.len());
     for (r1, r2) in res1.iter().zip(res2.iter()) {
@@ -143,10 +139,7 @@ fn test_hnsw_config_builder_and_validation() {
     assert!(matches!(res_ef_c, Err(VectorError::InvalidInput(_))));
 
     let res_builder_err = HnswConfigBuilder::new(128).m(16).ef_construction(8).build();
-    assert!(matches!(
-        res_builder_err,
-        Err(VectorError::InvalidInput(_))
-    ));
+    assert!(matches!(res_builder_err, Err(VectorError::InvalidInput(_))));
 }
 
 #[tokio::test]
@@ -205,7 +198,8 @@ async fn test_insert_and_search() {
         .expect("insert 3");
     index.commit_core(tx).await.expect("commit");
 
-    let results = index.search_core(&[1.0, 0.0, 0.0, 0.0], 2)
+    let results = index
+        .search_core(&[1.0, 0.0, 0.0, 0.0], 2)
         .await
         .expect("search");
     assert!(!results.is_empty());
@@ -226,7 +220,10 @@ async fn test_delete() {
     assert_eq!(index.len_core().await, 1);
 
     let tx2 = TxId::new(2);
-    index.delete_core(tx2, DocId::from(1u64)).await.expect("delete");
+    index
+        .delete_core(tx2, DocId::from(1u64))
+        .await
+        .expect("delete");
     index.commit_core(tx2).await.expect("commit");
 
     assert_eq!(index.len_core().await, 0);

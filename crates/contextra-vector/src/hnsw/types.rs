@@ -2,9 +2,9 @@ use roaring::RoaringTreemap;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
+use crate::error::Result;
 use crate::error::VectorError;
 use crate::types::DocId;
-use crate::error::Result;
 use parking_lot::{Mutex, RwLock};
 
 use super::arena::HnswArena;
@@ -334,9 +334,7 @@ impl HnswIndex {
                     compute_pool,
                     rng,
                     clock: RwLock::new(clock),
-                    metrics_sink: RwLock::new(std::sync::Arc::new(
-                        crate::types::NoopMetricsSink,
-                    )),
+                    metrics_sink: RwLock::new(std::sync::Arc::new(crate::types::NoopMetricsSink)),
                     last_rebuild_nanos: AtomicU64::new(0),
                     consecutive_rapid_rebuilds: AtomicU32::new(0),
                     #[cfg(feature = "partial-index-rebuild")]
@@ -430,9 +428,7 @@ impl HnswIndex {
                     compute_pool,
                     rng,
                     clock: RwLock::new(clock),
-                    metrics_sink: RwLock::new(std::sync::Arc::new(
-                        crate::types::NoopMetricsSink,
-                    )),
+                    metrics_sink: RwLock::new(std::sync::Arc::new(crate::types::NoopMetricsSink)),
                     last_rebuild_nanos: AtomicU64::new(0),
                     consecutive_rapid_rebuilds: AtomicU32::new(0),
                     #[cfg(feature = "partial-index-rebuild")]
@@ -793,9 +789,7 @@ impl HnswIndex {
                 let cal_bytes = mmap_index
                     .bytes()
                     .get(offset..offset.saturating_add(dim * 4 * 2))
-                    .ok_or_else(|| {
-                        VectorError::Io("Calibration segment out of bounds".into())
-                    })?;
+                    .ok_or_else(|| VectorError::Io("Calibration segment out of bounds".into()))?;
 
                 for i in 0..dim {
                     let min_bytes = &cal_bytes[i * 4..(i + 1) * 4];
@@ -1005,9 +999,10 @@ impl HnswIndex {
             conn_pos += 1;
 
             for layer in 0..num_layers as usize {
-                let layer_conns = inner
-                    .hot
-                    .get_ram_node_connections(ram_idx, layer, inner.cold.config.m);
+                let layer_conns =
+                    inner
+                        .hot
+                        .get_ram_node_connections(ram_idx, layer, inner.cold.config.m);
                 let remapped: Vec<u32> = layer_conns
                     .iter()
                     .filter_map(|&conn| {
@@ -1069,12 +1064,10 @@ impl HnswIndex {
             bias.variance_bias,
         );
 
-        writer
-            .flush()
-            .map_err(|e| VectorError::Io(e.to_string()))?;
-        let mut file = writer.into_inner().map_err(|_| {
-            VectorError::Io("Failed to retrieve file from BufWriter".into())
-        })?;
+        writer.flush().map_err(|e| VectorError::Io(e.to_string()))?;
+        let mut file = writer
+            .into_inner()
+            .map_err(|_| VectorError::Io("Failed to retrieve file from BufWriter".into()))?;
 
         file.seek(std::io::SeekFrom::Start(0))
             .map_err(|e| VectorError::Io(e.to_string()))?;
@@ -1103,9 +1096,8 @@ impl HnswIndex {
                     .into(),
             ));
         }
-        let mut w = crate::persistence::durable::AtomicFileWriter::create(path).map_err(|e| {
-            VectorError::Io(format!("Failed to create temporary HNSW file: {e}"))
-        })?;
+        let mut w = crate::persistence::durable::AtomicFileWriter::create(path)
+            .map_err(|e| VectorError::Io(format!("Failed to create temporary HNSW file: {e}")))?;
         w.write_all(bytes)
             .map_err(|e| VectorError::Io(format!("Failed to write HNSW snapshot: {e}")))?;
         w.commit().map_err(|e| {

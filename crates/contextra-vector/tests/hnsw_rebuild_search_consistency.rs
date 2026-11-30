@@ -4,9 +4,9 @@
 // FILE-CONTEXT: Integration test verifying HNSW snapshot search consistency before, during, and after index rebuilds. (TS: 2026-09-11)
 
 use contextra_ports::VectorIndex;
-use contextra_vector::{Rng, SeededRng};
 use contextra_types::{DocId, TxId};
 use contextra_vector::{HnswConfig, HnswIndex, RebuildStatus};
+use contextra_vector::{Rng, SeededRng};
 use std::sync::Arc;
 
 const TEST_SEEDS: [u64; 8] = [

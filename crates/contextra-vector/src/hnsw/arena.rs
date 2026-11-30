@@ -4,8 +4,8 @@
 
 //! Arena Allocator for HNSW neighbor lists and O(1) Backlink management.
 
-use crate::error::VectorError;
 use crate::error::Result;
+use crate::error::VectorError;
 use parking_lot::RwLock;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -112,14 +112,20 @@ impl HnswArena {
     ) -> Result<usize> {
         let raw_capacity = (m * 2) + max_layer * m;
         if raw_capacity == 0 {
-            return Err(VectorError::InvalidInput("Node connection capacity cannot be 0".into()));
+            return Err(VectorError::InvalidInput(
+                "Node connection capacity cannot be 0".into(),
+            ));
         }
         if final_connections.len() > max_layer + 1 {
-            return Err(VectorError::InvalidInput("Node has more layers than max_layer + 1 allows".into()));
+            return Err(VectorError::InvalidInput(
+                "Node has more layers than max_layer + 1 allows".into(),
+            ));
         }
         // Layer lengths are stored as u8 counts; reject configurations where they could truncate.
         if m * 2 > usize::from(u8::MAX) {
-            return Err(VectorError::InvalidInput("HNSW m too large: neighbor counts must fit in u8".into()));
+            return Err(VectorError::InvalidInput(
+                "HNSW m too large: neighbor counts must fit in u8".into(),
+            ));
         }
         let layers_needed = final_connections.len();
         let node_capacity = Self::align_capacity(raw_capacity);
