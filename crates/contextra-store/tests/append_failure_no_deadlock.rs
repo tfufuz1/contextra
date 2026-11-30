@@ -23,6 +23,13 @@ use tempfile::TempDir;
 
 const COMMIT_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// Die Fault-Statics sind prozessweit; Tests, die sie nutzen, laufen nacheinander.
+static FAULT_SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn fault_serial() -> std::sync::MutexGuard<'static, ()> {
+    FAULT_SERIAL.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Fault {
     /// Append schlägt vor dem Schreiben fehl (kein Poison).
@@ -61,11 +68,7 @@ fn arm_fault(fault: Fault) {
     }
 }
 
-async fn open_store(
-    dir: &std::path::Path,
-    path: Path,
-    mode: DurabilityMode,
-) -> Arc<LsmStorage> {
+async fn open_store(dir: &std::path::Path, path: Path, mode: DurabilityMode) -> Arc<LsmStorage> {
     let window = match path {
         Path::Single => 0,
         Path::GroupOne | Path::GroupEight => 500,
@@ -140,7 +143,10 @@ async fn run_cell(mode: DurabilityMode, path: Path, fault: Fault) {
             assert!(!any_err, "[{cell}] MemoryOnly has no WAL and must not fail");
         }
         _ => {
-            assert!(any_err, "[{cell}] armed fault must make at least one commit fail");
+            assert!(
+                any_err,
+                "[{cell}] armed fault must make at least one commit fail"
+            );
         }
     }
 
@@ -151,7 +157,10 @@ async fn run_cell(mode: DurabilityMode, path: Path, fault: Fault) {
         && matches!(mode, DurabilityMode::Full | DurabilityMode::WalNoHmac);
     let probe = commit_with_timeout(&storage, TxId::new(100), b"probe", b"ok", &cell).await;
     if irreversible {
-        assert!(probe.is_err(), "[{cell}] poisoned handle must reject further commits");
+        assert!(
+            probe.is_err(),
+            "[{cell}] poisoned handle must reject further commits"
+        );
     } else {
         probe.unwrap_or_else(|e| panic!("[{cell}] store did not recover: {e:?}"));
         assert!(
@@ -173,8 +182,14 @@ async fn run_cell(mode: DurabilityMode, path: Path, fault: Fault) {
 }
 
 #[tokio::test]
+#[allow(clippy::await_holding_lock)]
 async fn append_failure_never_deadlocks_across_matrix() {
-    let modes = [DurabilityMode::Full, DurabilityMode::WalNoHmac, DurabilityMode::MemoryOnly];
+    let _serial = fault_serial();
+    let modes = [
+        DurabilityMode::Full,
+        DurabilityMode::WalNoHmac,
+        DurabilityMode::MemoryOnly,
+    ];
     let paths = [Path::Single, Path::GroupOne, Path::GroupEight];
     let faults = [Fault::AppendBeforeWrite, Fault::TornWrite, Fault::FsyncFail];
     for mode in modes {
@@ -185,4 +200,75 @@ async fn append_failure_never_deadlocks_across_matrix() {
         }
     }
     disarm_all_faults();
+}
+
+/// Ein `TruncateGuard` eines anderen WAL-Segments wird abgelehnt (`Err(Internal)`).
+#[tokio::test]
+async fn truncate_locked_rejects_foreign_guard() {
+    use contextra_store::wal::Wal;
+    use contextra_types::ContextraError;
+
+    let dir_a = TempDir::new().expect("temp dir a");
+    let dir_b = TempDir::new().expect("temp dir b");
+    let wal_a = Wal::open(&dir_a.path().join("a.wal"))
+        .await
+        .expect("open a");
+    let wal_b = Wal::open(&dir_b.path().join("b.wal"))
+        .await
+        .expect("open b");
+
+    let guard_a = wal_a.lock_truncate().await;
+    let res = wal_b.truncate_locked(&guard_a, 0, [0u8; 32]).await;
+    assert!(
+        matches!(res, Err(ContextraError::Internal(_))),
+        "foreign guard must be rejected with Internal, got {res:?}"
+    );
+}
+
+/// Während einer Torn-Write-Wiederherstellung bleibt das Poison gesetzt, bis der Truncate
+/// erfolgreich war. Zwischenzeitliche Appends werden abgewiesen (kein poison-freies Fenster).
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn recover_from_poison_keeps_poison_until_truncate_succeeds() {
+    let _serial = fault_serial();
+    use contextra_store::wal::{PoisonCause, Wal, WalOp};
+    use contextra_types::TxId;
+
+    disarm_all_faults();
+    let dir = TempDir::new().expect("temp dir");
+    let wal = Wal::open(&dir.path().join("torn.wal")).await.expect("open");
+
+    let op1 = WalOp::Put {
+        tx_id: TxId::new(1),
+        key: b"k1".to_vec(),
+        value: b"v1".to_vec(),
+    };
+    let (b1, _) = wal.prepare_batch(vec![(op1, 1)]).await.expect("prepare 1");
+    wal.append_batch(b1).await.expect("append 1");
+
+    FAIL_APPEND_PARTIAL_ONCE.store(true, Ordering::SeqCst);
+    FAIL_APPEND_AFTER_PARTIAL_BYTES.store(10, Ordering::SeqCst);
+    let op2 = WalOp::Put {
+        tx_id: TxId::new(2),
+        key: b"k2".to_vec(),
+        value: b"v2".to_vec(),
+    };
+    let (b2, _) = wal.prepare_batch(vec![(op2, 2)]).await.expect("prepare 2");
+    assert!(wal.append_batch(b2).await.is_err(), "torn append must fail");
+    assert_eq!(wal.poison_cause(), Some(PoisonCause::TornWrite));
+    disarm_all_faults();
+
+    wal.recover_from_poison().await.expect("recover");
+    assert!(
+        !wal.is_poisoned(),
+        "poison must be cleared after successful recovery"
+    );
+
+    let op3 = WalOp::Put {
+        tx_id: TxId::new(3),
+        key: b"k3".to_vec(),
+        value: b"v3".to_vec(),
+    };
+    let (b3, _) = wal.prepare_batch(vec![(op3, 3)]).await.expect("prepare 3");
+    wal.append_batch(b3).await.expect("append after recovery");
 }

@@ -118,7 +118,7 @@ async fn test_wal_try_append_backpressure_when_queue_full() {
     let rx_resume_enqueue1 = Arc::new(std::sync::Mutex::new(rx_resume_enqueue1));
 
     let task_enqueue1 = tokio::spawn(async move {
-        let guard = wal_c1.truncate_lock.lock().await;
+        let guard = wal_c1.lock_truncate().await;
         let _ = tx_in_enqueue1.send(());
         if let Ok(rx) = rx_resume_enqueue1.lock() {
             let _ = rx.recv();
@@ -133,7 +133,7 @@ async fn test_wal_try_append_backpressure_when_queue_full() {
     // 3. Task 2 calls enqueue_append_batch_locked(batch2): waits for truncate_lock
     let wal_c2 = Arc::clone(&wal);
     let task_enqueue2 = tokio::spawn(async move {
-        let guard = wal_c2.truncate_lock.lock().await;
+        let guard = wal_c2.lock_truncate().await;
         wal_c2.enqueue_append_batch_locked(batch2, &guard).await
     });
 
