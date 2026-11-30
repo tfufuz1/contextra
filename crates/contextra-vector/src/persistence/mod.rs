@@ -17,9 +17,10 @@ mod tests;
 
 #[allow(deprecated)]
 pub use atomic::write_atomic;
-pub(crate) use header::{
-    append_v3_trailer, verify_v3_trailer, HNSW_V3_TRAILER_SIZE, HNSW_VERSION_V3,
+pub(crate) use header::{append_v3_trailer, verify_v3_trailer, HNSW_V3_TRAILER_SIZE};
+pub use header::{
+    HnswHeader, HNSW_MAGIC, HNSW_VERSION, HNSW_VERSION_V1, HNSW_VERSION_V2, HNSW_VERSION_V3,
+    HNSW_VERSION_V4,
 };
-pub use header::{HnswHeader, HNSW_MAGIC, HNSW_VERSION, HNSW_VERSION_V1, HNSW_VERSION_V2};
 pub use mmap::MmapIndex;
 pub use node::NodeRecord;

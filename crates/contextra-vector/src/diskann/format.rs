@@ -7,7 +7,8 @@ use crate::error::Result;
 use crate::error::VectorError;
 
 pub(crate) const DISKANN_MAGIC: &[u8; 4] = b"DANN";
-pub(crate) const DISKANN_VERSION: u16 = 1;
+pub(crate) const DISKANN_VERSION_V1: u16 = 1;
+pub(crate) const DISKANN_VERSION: u16 = 2;
 pub(crate) const DISKANN_FOOTER_MAGIC: &[u8; 4] = b"DANF";
 pub(crate) const DISKANN_INTEGRITY_KEY: &[u8; 32] = b"contextra_diskann_integri_key_32";
 
@@ -44,10 +45,12 @@ pub(crate) struct DiskAnnHeader {
     pub(crate) quantized: u8,
     pub(crate) q_min: f32,
     pub(crate) q_max: f32,
+    pub(crate) doc_id_width: u8,
 }
 
 impl DiskAnnHeader {
-    pub(crate) const SIZE: usize = 40;
+    pub(crate) const SIZE_V1: usize = 40;
+    pub(crate) const SIZE: usize = 41;
 
     pub(crate) fn to_bytes(self) -> [u8; Self::SIZE] {
         let mut buf = [0u8; Self::SIZE];
@@ -62,11 +65,12 @@ impl DiskAnnHeader {
         buf[31] = self.quantized;
         buf[32..36].copy_from_slice(&self.q_min.to_le_bytes());
         buf[36..40].copy_from_slice(&self.q_max.to_le_bytes());
+        buf[40] = self.doc_id_width;
         buf
     }
 
     pub(crate) fn try_from_bytes(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() < Self::SIZE {
+        if bytes.len() < Self::SIZE_V1 {
             return Err(VectorError::Index("Header too small".into()));
         }
         let magic_bytes = bytes
@@ -82,12 +86,27 @@ impl DiskAnnHeader {
                 .try_into()
                 .map_err(|_| VectorError::Index("Invalid version".into()))?,
         );
-        if version != DISKANN_VERSION {
+        if !matches!(version, DISKANN_VERSION_V1 | DISKANN_VERSION) {
             return Err(VectorError::Io(format!(
                 "DiskANN version mismatch: expected {}, got {}",
                 DISKANN_VERSION, version
             )));
         }
+        let expected_width = crate::persistence::HnswHeader::compiled_doc_id_width();
+        let doc_id_width = if version >= DISKANN_VERSION {
+            if bytes.len() < Self::SIZE {
+                return Err(VectorError::Index("Header too small for v2".into()));
+            }
+            let width = *bytes
+                .get(40)
+                .ok_or_else(|| VectorError::Index("Invalid doc_id_width offset".into()))?;
+            if width != expected_width {
+                return Err(VectorError::Format(crate::error::FormatError::DocIdWidth));
+            }
+            width
+        } else {
+            expected_width
+        };
         Ok(Self {
             magic: *DISKANN_MAGIC,
             version,
@@ -146,6 +165,7 @@ impl DiskAnnHeader {
                     .try_into()
                     .map_err(|_| VectorError::Index("Invalid q_max".into()))?,
             ),
+            doc_id_width,
         })
     }
 }

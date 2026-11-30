@@ -304,6 +304,9 @@ impl HnswIndex {
     /// it was not found or already deleted.
     #[allow(deprecated)]
     pub fn remove_with_repair(&mut self, id: &u64) -> Result<bool> {
+        #[cfg(feature = "docid-128")]
+        let doc_id = DocId::new(u128::from(*id));
+        #[cfg(not(feature = "docid-128"))]
         let doc_id = DocId::new(*id);
         match self.remove_with_graph_repair(doc_id) {
             Ok(_) => Ok(true),

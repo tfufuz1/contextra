@@ -942,7 +942,7 @@ impl HnswIndex {
         let dim_u32 = crate::casting::to_u32(inner.cold.config.dimension)?;
         let m_u32 = crate::casting::to_u32(inner.cold.config.m)?;
 
-        let mut header = crate::persistence::HnswHeader::new_v3_with_bias(
+        let mut header = crate::persistence::HnswHeader::new_v4_with_bias(
             dim_u32,
             m_u32,
             inner.cold.config.distance_metric as u8,
@@ -1082,7 +1082,7 @@ impl HnswIndex {
             }
         }
 
-        header = crate::persistence::HnswHeader::new_v3_with_bias(
+        header = crate::persistence::HnswHeader::new_v4_with_bias(
             dim_u32,
             m_u32,
             inner.cold.config.distance_metric as u8,
