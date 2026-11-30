@@ -1,0 +1,200 @@
+    running 1 test
+    test test_flusher_rollback_after_partial_append_failure ... FAILED
+
+    failures:
+
+    failures:
+        test_flusher_rollback_after_partial_append_failure
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.02s
+
+  stderr ───
+    Error: WalCorruption { offset: 105, reason: "Sequence gap detected: expected 2, got 3" }
+
+        PASS [   0.016s] (509/584) contextra-store::wal_flusher_rollback test_flusher_truncate_failure_preserves_state
+        PASS [   0.027s] (510/584) contextra-store::wal_frame_limits test_authenticated_data_parse_error_is_corruption_not_tail
+        SLOW [>120.000s] (───────) contextra-store::sstable_audit test_sstable_bitflip_all_byte_positions
+        PASS [  42.002s] (511/584) contextra-store::wal_frame_limits test_batch_exceeding_64mb_encrypted_succeeds_and_replays
+        PASS [   0.009s] (512/584) contextra-store::wal_frame_limits test_invalid_committed_byte_rejected
+        PASS [ 155.870s] (513/584) contextra-store::sstable_audit test_sstable_bitflip_all_byte_positions
+        PASS [   0.008s] (514/584) contextra-store::wal_frame_limits test_trailing_bytes_in_entry_rejected
+        PASS [   0.039s] (515/584) contextra-store::wal_hmac_chain_ordering test_group_commit_hmac_chain_no_bifurcation
+        PASS [   1.713s] (516/584) contextra-store::wal_frame_limits test_single_entry_exceeding_64mb_returns_err_before_io
+        FAIL [   0.042s] (517/584) contextra-store::wal_hmac_rollback_race test_concurrent_commit_during_wal_rollback_preserves_hmac_chain
+  stdout ───
+
+    running 1 test
+    test test_concurrent_commit_during_wal_rollback_preserves_hmac_chain ... FAILED
+
+    failures:
+
+    failures:
+        test_concurrent_commit_during_wal_rollback_preserves_hmac_chain
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+  stderr ───
+
+    thread 'test_concurrent_commit_during_wal_rollback_preserves_hmac_chain' (23506) panicked at crates/contextra-store/tests/wal_hmac_rollback_race.rs:48:5:
+    assertion `left == right` failed: Baseline sequence number must be 1
+      left: 2
+     right: 1
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        PASS [   0.023s] (518/584) contextra-store::wal_key_lifecycle test_concurrent_key_creation_consistent
+        PASS [   0.017s] (519/584) contextra-store::wal_key_lifecycle test_crash_between_tmp_write_and_rename
+        FAIL [   0.533s] (520/584) contextra-store::wal_hmac_chain_ordering test_out_of_order_append_hmac_chain_ordering
+  stdout ───
+
+    running 1 test
+    test test_out_of_order_append_hmac_chain_ordering ... FAILED
+
+    failures:
+
+    failures:
+        test_out_of_order_append_hmac_chain_ordering
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.53s
+
+  stderr ───
+
+    thread 'test_out_of_order_append_hmac_chain_ordering' (23502) panicked at crates/contextra-store/tests/wal_hmac_chain_ordering.rs:199:5:
+    assertion `left == right` failed: Unique transaction sequence number count mismatch
+      left: 4
+     right: 2
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        PASS [   0.010s] (521/584) contextra-store::wal_key_lifecycle test_empty_key_file_returns_error
+        PASS [   0.016s] (522/584) contextra-store::wal_key_lifecycle test_key_survives_restart
+        PASS [   0.013s] (523/584) contextra-store::wal_legacy_key_forced_migration test_crash_recovery_step2_interrupted_after_rewrite_before_marker
+        PASS [   0.027s] (524/584) contextra-store::wal_legacy_key_forced_migration test_crash_recovery_step1_interrupted_before_rewrite
+        PASS [   0.017s] (525/584) contextra-store::wal_legacy_key_forced_migration test_re_migration_open_does_not_use_legacy_key
+        PASS [   0.019s] (526/584) contextra-store::wal_legacy_key_forced_migration test_forced_legacy_key_migration_creates_secure_key_and_marker
+        PASS [   0.022s] (527/584) contextra-store::wal_legacy_key_forced_migration test_standard_wal_open_succeeds_post_migration
+        PASS [   0.017s] (528/584) contextra-store::wal_legacy_key_migration_store test_regular_open_rejects_legacy_wal_without_migration
+        PASS [   0.060s] (529/584) contextra-store::wal_legacy_key_migration_store test_explicit_migration_rekeys_and_clears_pending_status
+        PASS [   0.032s] (530/584) contextra-store::wal_legacy_key_retirement_marker test_crash_window_before_and_after_marker
+        PASS [   0.041s] (531/584) contextra-store::wal_legacy_key_retirement_marker test_post_migration_legacy_fallback_hard_rejected_when_marker_present
+        PASS [   0.035s] (532/584) contextra-store::wal_legacy_key_retirement_marker test_retirement_marker_created_and_contains_blake3_binding
+        PASS [   0.016s] (533/584) contextra-store::wal_legacy_key_tests test_fallback_remains_inactive_without_explicit_migration_call
+        PASS [   0.028s] (534/584) contextra-store::wal_legacy_key_tests test_explicit_migrate_legacy_wal_produces_structured_audit_log_and_v3_segment
+        PASS [   0.012s] (535/584) contextra-store::wal_legacy_key_tests test_open_for_legacy_migration_accepts_and_logs_warning
+        PASS [   0.014s] (536/584) contextra-store::wal_legacy_key_tests test_regular_open_rejects_legacy_integrity_key
+        PASS [   0.024s] (537/584) contextra-store::wal_legacy_migration_crash test_legacy_migration_crash_recovery_step_by_step
+        PASS [   0.015s] (538/584) contextra-store::wal_no_hmac_replay test_wal_no_hmac_multi_batch_replay_and_corruption
+        PASS [   0.041s] (539/584) contextra-store::wal_observer test_multiple_observers_order
+        PASS [   0.047s] (540/584) contextra-store::wal_observer test_observer_fail_open_timeout_deregistration
+        PASS [   0.025s] (541/584) contextra-store::wal_observer test_observer_group_commit_path
+        PASS [   0.021s] (542/584) contextra-store::wal_observer test_observer_single_commit_and_properties
+        PASS [   0.022s] (543/584) contextra-store::wal_observer test_zero_observers_regression
+        PASS [   0.111s] (544/584) contextra-store::wal_observer_contract test_blocking_observer_no_preemptive_timeout_and_eviction_on_return
+        PASS [   0.036s] (545/584) contextra-store::wal_observer_contract test_panicking_observer_deregistered_without_failing_commit
+        PASS [   0.057s] (546/584) contextra-store::wal_observer_integration test_observer_basic_notification
+        PASS [   0.028s] (547/584) contextra-store::wal_observer_integration test_observer_determinism_with_manual_clock
+        FAIL [   0.024s] (548/584) contextra-store::wal_observer_integration test_observer_fail_open_timeout_and_latency_unaffected
+  stdout ───
+
+    running 1 test
+    test test_observer_fail_open_timeout_and_latency_unaffected ... FAILED
+
+    failures:
+
+    failures:
+        test_observer_fail_open_timeout_and_latency_unaffected
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.02s
+
+  stderr ───
+
+    thread 'test_observer_fail_open_timeout_and_latency_unaffected' (23660) panicked at crates/contextra-store/tests/wal_observer_integration.rs:225:5:
+    assertion `left == right` failed
+      left: 0
+     right: 1
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        PASS [   0.052s] (549/584) contextra-store::wal_observer_integration test_observer_ordering_single_and_group_commit
+        PASS [   0.034s] (550/584) contextra-store::wal_observer_integration test_observer_panic_isolation
+        PASS [   0.045s] (551/584) contextra-store::wal_observer_test test_multiple_observers_called_in_registration_order
+        PASS [   0.037s] (552/584) contextra-store::wal_observer_test test_observer_single_and_group_commit_paths
+        PASS [   0.026s] (553/584) contextra-store::wal_observer_test test_observer_single_commit_called_once
+        PASS [   0.042s] (554/584) contextra-store::wal_observer_test test_slow_observer_deregistered_fail_open
+        PASS [   0.029s] (555/584) contextra-store::wal_observer_test test_zero_observers_regression
+        PASS [   0.029s] (556/584) contextra-store::wal_open_heal test_integration_encrypted_wal_open_heal
+        PASS [   0.017s] (557/584) contextra-store::wal_open_heal test_integration_middle_corruption_rejects_open
+        PASS [   0.018s] (558/584) contextra-store::wal_open_heal test_integration_open_heal_huge_length_prefix
+        PASS [   0.023s] (559/584) contextra-store::wal_open_heal test_integration_open_heal_torn_tail_recovery
+        PASS [   0.014s] (560/584) contextra-store::wal_open_heal test_integration_open_read_only_does_not_modify_disk
+        PASS [   0.027s] (561/584) contextra-store::wal_poison_causes fsync_fail_poisons_irreversibly
+        PASS [   0.847s] (562/584) contextra-store::wal_lifecycle_crash_point_matrix wal_crash_matrix_full_command_coverage
+        PASS [   0.018s] (563/584) contextra-store::wal_poison_causes recover_from_poison_accepts_torn_write
+        PASS [   0.013s] (564/584) contextra-store::wal_poison_causes recover_from_poison_rejects_fsync_cause
+        PASS [   0.010s] (565/584) contextra-store::wal_poison_causes rollback_contention_poisons_handle
+        PASS [   0.018s] (566/584) contextra-store::wal_poison_causes set_len_fail_poisons
+        PASS [   1.016s] (567/584) contextra-store::wal_replay_parity test_wal_replay_parity_bitflips
+        PASS [   0.020s] (568/584) contextra-store::wal_replay_parity test_wal_replay_parity_clean
+        PASS [   0.019s] (569/584) contextra-store::wal_replay_parity test_wal_replay_parity_garbage_tail
+        PASS [   0.840s] (570/584) contextra-store::wal_replay_parity test_wal_replay_parity_truncations
+        PASS [   0.090s] (571/584) contextra-store::wal_systematic_crash crash_exactly_at_fsync_after_commit_marker
+        PASS [   1.266s] (572/584) contextra-store::wal_systematic_crash systematic_crash_at_every_wal_io_point
+        PASS [   0.024s] (573/584) contextra-store::wal_torn_write_fault_injection test_wal_recover_from_poison_restores_handle_and_preserves_valid_entries
+        PASS [   0.013s] (574/584) contextra-store::wal_torn_write_fault_injection test_wal_torn_write_causes_poisoning_and_blocks_further_appends
+        PASS [   0.204s] (575/584) contextra-store::wal_truncate_ordering proof_concurrent_flush_and_truncate_no_panic
+        PASS [   0.008s] (576/584) contextra-store::wal_truncate_ordering proof_flusher_actor_exclusive_after_single_consumer_refactor
+        PASS [   0.129s] (577/584) contextra-store::wal_truncate_ordering proof_hmac_chain_valid_after_truncate_and_rewrite
+        PASS [   0.022s] (578/584) contextra-store::wal_truncate_ordering proof_size_counter_consistent_after_truncate
+        PASS [   0.018s] (579/584) contextra-store::wal_truncate_ordering proof_wal_size_counter_consistent_after_failed_truncate
+        PASS [   0.056s] (580/584) contextra-store::wal_truncate_ordering proof_wal_truncate_ordering_under_concurrent_flush
+        PASS [   0.036s] (581/584) contextra-store::wal_truncation_and_legacy_isolation test_crash_incomplete_tail_write_recovered_without_truncation_error
+        PASS [   0.040s] (582/584) contextra-store::wal_truncation_and_legacy_isolation test_external_wal_truncation_attack_detected
+        PASS [   0.020s] (583/584) contextra-store::wal_truncation_and_legacy_isolation test_legacy_key_migration_isolation
+        FAIL [  14.435s] (584/584) contextra-store::wal_recovery_runtime_stall test_wal_recovery_linear_throughput_no_runtime_stall
+  stdout ───
+
+    running 1 test
+    test test_wal_recovery_linear_throughput_no_runtime_stall ... FAILED
+
+    failures:
+
+    failures:
+        test_wal_recovery_linear_throughput_no_runtime_stall
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.42s
+
+  stderr ───
+
+    thread 'test_wal_recovery_linear_throughput_no_runtime_stall' (23750) panicked at crates/contextra-store/tests/wal_recovery_runtime_stall.rs:83:10:
+    replay WAL with sink: WalCorruption { offset: 4, reason: "HMAC mismatch for seq 1" }
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+────────────
+     Summary [ 396.990s] 584 tests run: 555 passed (2 slow), 29 failed, 13 skipped
+        FAIL [   5.090s] ( 68/584) contextra-store lsm::tests::commit_tests::test_system_pressure_wal_queue_backpressure_transition
+        FAIL [   0.013s] (238/584) contextra-store wal::tests::io_tests::test_wal_rotate_and_seal_readonly_guarantee
+        FAIL [   0.028s] (277/584) contextra-store::chaos_dropped_write test_chaos_dropped_write_error_propagation_and_recovery
+        FAIL [   0.201s] (280/584) contextra-store::chaos_task_massacre test_chaos_task_massacre
+        FAIL [   0.249s] (314/584) contextra-store::crash_kill_durability test_crash_kill_durability
+        FAIL [  53.749s] (326/584) contextra-store::differential_redb differential_lsm_vs_redb
+        FAIL [   0.029s] (357/584) contextra-store::flush_durability test_flush_durability_on_failure
+        FAIL [   0.010s] (364/584) contextra-store::flush_mvcc_versions test_v1_sst_compatibility_fixture
+        FAIL [   0.049s] (366/584) contextra-store::flush_recovery_lifecycle test_orphan_transaction_isolation_and_no_leak_on_reuse
+        FAIL [   0.065s] (372/584) contextra-store::fsync_timeout_rollback test_fsync_timeout_triggers_clean_rollback
+        FAIL [   0.019s] (373/584) contextra-store::group_commit_fault_injection test_group_commit_fault_injection_all_participants_fail
+        FAIL [   0.023s] (378/584) contextra-store::group_commit_follower_timeout_chain test_follower_timeout_chain_integrity
+        FAIL [   0.028s] (385/584) contextra-store::group_commit_test test_group_commit_mid_batch_fsync_failure_atomicity
+        FAIL [   1.028s] (386/584) contextra-store::group_commit_timeout test_group_commit_follower_timeout_and_queue_recovery
+        FAIL [   1.017s] (387/584) contextra-store::group_commit_timeout test_group_commit_follower_timeout_preserves_other_followers
+        FAIL [   0.010s] (402/584) contextra-store::manifest_corruption scenario3_prevent_sstable_resurrection
+        FAIL [   0.075s] (406/584) contextra-store::manifest_crash_no_resurrection test_manifest_crash_scenario_b_unmanifested_sstable_skipped_and_preserved
+        FAIL [   0.005s] (413/584) contextra-store::memtable_shard_prefix_distribution test_memtable_shard_for_monotonicity_and_prefix_distribution
+        FAIL [   0.027s] (419/584) contextra-store::no_direct_fs_in_production production_code_does_not_grow_direct_fs_usage
+        FAIL [   0.006s] (420/584) contextra-store::no_encryption_feature test_no_encryption_or_legacy_features
+        FAIL [   0.019s] (421/584) contextra-store::no_test_hooks_in_release_api test_no_test_hooks_in_release_api
+        FAIL [   1.427s] (427/584) contextra-store::proptest_model_based prop_model_based_lsm_simulation
+        FAIL [   0.721s] (435/584) contextra-store::recovery_fd_exhaustion_regression test_recovery_fd_exhaustion_regression
+        FAIL [ 102.928s] (472/584) contextra-store::differential_redb differential_redb_under_memory_pressure_large_values
+        FAIL [   0.034s] (508/584) contextra-store::wal_flusher_rollback test_flusher_rollback_after_partial_append_failure
+        FAIL [   0.042s] (517/584) contextra-store::wal_hmac_rollback_race test_concurrent_commit_during_wal_rollback_preserves_hmac_chain
+        FAIL [   0.533s] (520/584) contextra-store::wal_hmac_chain_ordering test_out_of_order_append_hmac_chain_ordering
+        FAIL [   0.024s] (548/584) contextra-store::wal_observer_integration test_observer_fail_open_timeout_and_latency_unaffected
+        FAIL [  14.435s] (584/584) contextra-store::wal_recovery_runtime_stall test_wal_recovery_linear_throughput_no_runtime_stall
+error: test run failed
