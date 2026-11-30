@@ -79,6 +79,93 @@ pub struct Dispatcher {
 #[cfg(feature = "std")]
 static DETECTED_TARGET: std::sync::OnceLock<SimdTarget> = std::sync::OnceLock::new();
 
+/// Einmalig initialisierte Funktionszeiger-Tabelle für branch-freien SIMD-Dispatch (WP-14).
+#[cfg(feature = "std")]
+pub struct KernelTable {
+    pub cosine_f32: unsafe fn(&[f32], &[f32]) -> f32,
+    pub euclidean_f32: unsafe fn(&[f32], &[f32]) -> f32,
+    pub dot_f32: unsafe fn(&[f32], &[f32]) -> f32,
+    pub cosine_f32_bytes: unsafe fn(&[f32], &[u8]) -> f32,
+    pub euclidean_f32_bytes: unsafe fn(&[f32], &[u8]) -> f32,
+    pub dot_f32_bytes: unsafe fn(&[f32], &[u8]) -> f32,
+    pub dot_u8: unsafe fn(&[u8], &[u8]) -> u32,
+    pub euclidean_sq_u8: unsafe fn(&[u8], &[u8]) -> u32,
+    pub cosine_parts_u8: unsafe fn(&[u8], &[u8]) -> CosineSimilarityPartsU8,
+}
+
+#[cfg(feature = "std")]
+static KERNELS: std::sync::OnceLock<KernelTable> = std::sync::OnceLock::new();
+
+#[cfg(feature = "std")]
+#[inline]
+fn kernel_table() -> &'static KernelTable {
+    KERNELS.get_or_init(|| {
+        let mut table = KernelTable {
+            cosine_f32: scalar::cosine_distance_scalar,
+            euclidean_f32: scalar::euclidean_distance_scalar,
+            dot_f32: scalar::dot_product_scalar,
+            cosine_f32_bytes: scalar::cosine_distance_f32_bytes_scalar,
+            euclidean_f32_bytes: scalar::euclidean_distance_f32_bytes_scalar,
+            dot_f32_bytes: scalar::dot_product_f32_bytes_scalar,
+            dot_u8: scalar::dot_product_u8_scalar,
+            euclidean_sq_u8: scalar::euclidean_distance_sq_u8_scalar,
+            cosine_parts_u8: scalar::cosine_similarity_parts_u8_scalar,
+        };
+
+        let target = detect_best_target();
+        if target == SimdTarget::Scalar {
+            return table;
+        }
+
+        #[cfg(target_arch = "x86_64")]
+        {
+            if is_x86_feature_detected!("avx512f") {
+                table.cosine_f32 = avx512::cosine_distance_avx512;
+                table.euclidean_f32 = avx512::euclidean_distance_avx512;
+                table.dot_f32 = avx512::dot_product_avx512;
+                table.cosine_f32_bytes = avx512::cosine_distance_f32_bytes_avx512;
+                table.euclidean_f32_bytes = avx512::euclidean_distance_f32_bytes_avx512;
+                table.dot_f32_bytes = avx512::dot_product_f32_bytes_avx512;
+                if is_x86_feature_detected!("avx512bw") {
+                    table.euclidean_sq_u8 = avx512::euclidean_distance_sq_u8_avx512;
+                    if is_x86_feature_detected!("avx512vnni") {
+                        table.dot_u8 = avx512::dot_product_u8_avx512vnni;
+                        table.cosine_parts_u8 = avx512::cosine_similarity_parts_u8_avx512;
+                    } else if is_x86_feature_detected!("avx2") {
+                        table.dot_u8 = avx2::dot_product_u8_avx2;
+                        table.cosine_parts_u8 = avx2::cosine_similarity_parts_u8_avx2;
+                    }
+                } else if is_x86_feature_detected!("avx2") {
+                    table.dot_u8 = avx2::dot_product_u8_avx2;
+                    table.euclidean_sq_u8 = avx2::euclidean_distance_sq_u8_avx2;
+                    table.cosine_parts_u8 = avx2::cosine_similarity_parts_u8_avx2;
+                }
+            } else if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+                table.cosine_f32 = avx2::cosine_distance_avx2;
+                table.euclidean_f32 = avx2::euclidean_distance_avx2;
+                table.dot_f32 = avx2::dot_product_avx2;
+                table.cosine_f32_bytes = avx2::cosine_distance_f32_bytes_avx2;
+                table.euclidean_f32_bytes = avx2::euclidean_distance_f32_bytes_avx2;
+                table.dot_f32_bytes = avx2::dot_product_f32_bytes_avx2;
+                table.dot_u8 = avx2::dot_product_u8_avx2;
+                table.euclidean_sq_u8 = avx2::euclidean_distance_sq_u8_avx2;
+                table.cosine_parts_u8 = avx2::cosine_similarity_parts_u8_avx2;
+            }
+        }
+
+        #[cfg(target_arch = "aarch64")]
+        {
+            if std::arch::is_aarch64_feature_detected!("neon") {
+                table.cosine_f32 = neon::cosine_distance_neon;
+                table.euclidean_f32 = neon::euclidean_distance_neon;
+                table.dot_f32 = neon::dot_product_neon;
+            }
+        }
+
+        table
+    })
+}
+
 /// Detects the best supported SIMD target on the host CPU, with support for caching and env override.
 #[allow(clippy::disallowed_methods)]
 pub fn detect_best_target() -> SimdTarget {
@@ -655,6 +742,18 @@ pub fn cosine_distance(a: &[f32], b: &[f32]) -> Result<f32> {
     if let Some(forced) = get_dispatch_override() {
         return Dispatcher::new(forced).cosine_distance(a, b);
     }
+    #[cfg(feature = "std")]
+    {
+        if a.len() != b.len() {
+            return Err(SimdError::DimensionMismatch {
+                left: a.len(),
+                right: b.len(),
+            });
+        }
+        // SAFETY: Slice lengths match and `kernel_table()` verified CPU features at init.
+        Ok(unsafe { (kernel_table().cosine_f32)(a, b) })
+    }
+    #[cfg(not(feature = "std"))]
     Dispatcher::auto().cosine_distance(a, b)
 }
 
@@ -686,6 +785,18 @@ pub fn euclidean_distance(a: &[f32], b: &[f32]) -> Result<f32> {
     if let Some(forced) = get_dispatch_override() {
         return Dispatcher::new(forced).euclidean_distance(a, b);
     }
+    #[cfg(feature = "std")]
+    {
+        if a.len() != b.len() {
+            return Err(SimdError::DimensionMismatch {
+                left: a.len(),
+                right: b.len(),
+            });
+        }
+        // SAFETY: Slice lengths match and `kernel_table()` verified CPU features at init.
+        Ok(unsafe { (kernel_table().euclidean_f32)(a, b) })
+    }
+    #[cfg(not(feature = "std"))]
     Dispatcher::auto().euclidean_distance(a, b)
 }
 
@@ -717,6 +828,18 @@ pub fn dot_product_distance(a: &[f32], b: &[f32]) -> Result<f32> {
     if let Some(forced) = get_dispatch_override() {
         return Dispatcher::new(forced).dot_product_distance(a, b);
     }
+    #[cfg(feature = "std")]
+    {
+        if a.len() != b.len() {
+            return Err(SimdError::DimensionMismatch {
+                left: a.len(),
+                right: b.len(),
+            });
+        }
+        // SAFETY: Slice lengths match and `kernel_table()` verified CPU features at init.
+        Ok(unsafe { (kernel_table().dot_f32)(a, b) })
+    }
+    #[cfg(not(feature = "std"))]
     Dispatcher::auto().dot_product_distance(a, b)
 }
 
@@ -748,6 +871,18 @@ pub fn cosine_distance_f32_bytes(a: &[f32], b_bytes: &[u8]) -> Result<f32> {
     if let Some(forced) = get_dispatch_override() {
         return Dispatcher::new(forced).cosine_distance_f32_bytes(a, b_bytes);
     }
+    #[cfg(feature = "std")]
+    {
+        if b_bytes.len() < a.len().saturating_mul(4) {
+            return Err(SimdError::DimensionMismatch {
+                left: a.len(),
+                right: b_bytes.len() / 4,
+            });
+        }
+        // SAFETY: `b_bytes` has at least `a.len() * 4` bytes and `kernel_table()` verified CPU features.
+        Ok(unsafe { (kernel_table().cosine_f32_bytes)(a, b_bytes) })
+    }
+    #[cfg(not(feature = "std"))]
     Dispatcher::auto().cosine_distance_f32_bytes(a, b_bytes)
 }
 
@@ -779,6 +914,18 @@ pub fn euclidean_distance_f32_bytes(a: &[f32], b_bytes: &[u8]) -> Result<f32> {
     if let Some(forced) = get_dispatch_override() {
         return Dispatcher::new(forced).euclidean_distance_f32_bytes(a, b_bytes);
     }
+    #[cfg(feature = "std")]
+    {
+        if b_bytes.len() < a.len().saturating_mul(4) {
+            return Err(SimdError::DimensionMismatch {
+                left: a.len(),
+                right: b_bytes.len() / 4,
+            });
+        }
+        // SAFETY: `b_bytes` has at least `a.len() * 4` bytes and `kernel_table()` verified CPU features.
+        Ok(unsafe { (kernel_table().euclidean_f32_bytes)(a, b_bytes) })
+    }
+    #[cfg(not(feature = "std"))]
     Dispatcher::auto().euclidean_distance_f32_bytes(a, b_bytes)
 }
 
@@ -810,6 +957,18 @@ pub fn dot_product_distance_f32_bytes(a: &[f32], b_bytes: &[u8]) -> Result<f32> 
     if let Some(forced) = get_dispatch_override() {
         return Dispatcher::new(forced).dot_product_distance_f32_bytes(a, b_bytes);
     }
+    #[cfg(feature = "std")]
+    {
+        if b_bytes.len() < a.len().saturating_mul(4) {
+            return Err(SimdError::DimensionMismatch {
+                left: a.len(),
+                right: b_bytes.len() / 4,
+            });
+        }
+        // SAFETY: `b_bytes` has at least `a.len() * 4` bytes and `kernel_table()` verified CPU features.
+        Ok(unsafe { (kernel_table().dot_f32_bytes)(a, b_bytes) })
+    }
+    #[cfg(not(feature = "std"))]
     Dispatcher::auto().dot_product_distance_f32_bytes(a, b_bytes)
 }
 
@@ -841,6 +1000,18 @@ pub fn dot_product_u8(a: &[u8], b: &[u8]) -> Result<u32> {
     if let Some(forced) = get_dispatch_override() {
         return Dispatcher::new(forced).dot_product_u8(a, b);
     }
+    #[cfg(feature = "std")]
+    {
+        if a.len() != b.len() {
+            return Err(SimdError::DimensionMismatch {
+                left: a.len(),
+                right: b.len(),
+            });
+        }
+        // SAFETY: Slice lengths match and `kernel_table()` verified CPU features at init.
+        Ok(unsafe { (kernel_table().dot_u8)(a, b) })
+    }
+    #[cfg(not(feature = "std"))]
     Dispatcher::auto().dot_product_u8(a, b)
 }
 
@@ -872,6 +1043,18 @@ pub fn euclidean_distance_sq_u8(a: &[u8], b: &[u8]) -> Result<u32> {
     if let Some(forced) = get_dispatch_override() {
         return Dispatcher::new(forced).euclidean_distance_sq_u8(a, b);
     }
+    #[cfg(feature = "std")]
+    {
+        if a.len() != b.len() {
+            return Err(SimdError::DimensionMismatch {
+                left: a.len(),
+                right: b.len(),
+            });
+        }
+        // SAFETY: Slice lengths match and `kernel_table()` verified CPU features at init.
+        Ok(unsafe { (kernel_table().euclidean_sq_u8)(a, b) })
+    }
+    #[cfg(not(feature = "std"))]
     Dispatcher::auto().euclidean_distance_sq_u8(a, b)
 }
 
@@ -903,6 +1086,18 @@ pub fn cosine_similarity_parts_u8(a: &[u8], b: &[u8]) -> Result<CosineSimilarity
     if let Some(forced) = get_dispatch_override() {
         return Dispatcher::new(forced).cosine_similarity_parts_u8(a, b);
     }
+    #[cfg(feature = "std")]
+    {
+        if a.len() != b.len() {
+            return Err(SimdError::DimensionMismatch {
+                left: a.len(),
+                right: b.len(),
+            });
+        }
+        // SAFETY: Slice lengths match and `kernel_table()` verified CPU features at init.
+        Ok(unsafe { (kernel_table().cosine_parts_u8)(a, b) })
+    }
+    #[cfg(not(feature = "std"))]
     Dispatcher::auto().cosine_similarity_parts_u8(a, b)
 }
 

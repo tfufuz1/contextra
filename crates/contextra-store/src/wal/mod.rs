@@ -457,6 +457,8 @@ pub struct Wal {
     pub(crate) sealed: Arc<std::sync::atomic::AtomicBool>,
     pub truncate_lock: Arc<tokio::sync::Mutex<()>>,
     pub(crate) poison_state: Arc<std::sync::atomic::AtomicU8>,
+    /// Anzahl aktiver `Append`-Aufrufe (D-04: ermoeglicht sofortiges Sync bei Einzel-Writer).
+    pub(crate) in_flight_appends: Arc<std::sync::atomic::AtomicUsize>,
     /// Stufen-Telemetrie (WP-S9); leer bis `set_telemetry`.
     pub(crate) telemetry: telemetry::TelemetryCell,
     #[cfg(feature = "fault-injection")]
@@ -676,6 +678,7 @@ impl Wal {
             sealed: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             truncate_lock: Arc::new(tokio::sync::Mutex::new(())),
             poison_state: Arc::new(std::sync::atomic::AtomicU8::new(0)),
+            in_flight_appends: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             telemetry: telemetry::new_cell(),
             #[cfg(feature = "fault-injection")]
             faults: config.faults,
@@ -821,6 +824,7 @@ impl Wal {
             sealed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             truncate_lock: Arc::new(tokio::sync::Mutex::new(())),
             poison_state: Arc::new(std::sync::atomic::AtomicU8::new(0)),
+            in_flight_appends: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             telemetry: telemetry::new_cell(),
             #[cfg(feature = "fault-injection")]
             faults: config.faults,
@@ -1111,6 +1115,7 @@ impl Wal {
             sealed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             truncate_lock: Arc::new(tokio::sync::Mutex::new(())),
             poison_state: Arc::new(std::sync::atomic::AtomicU8::new(0)),
+            in_flight_appends: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             telemetry: telemetry::new_cell(),
             #[cfg(feature = "fault-injection")]
             faults: WalFaults::default(),

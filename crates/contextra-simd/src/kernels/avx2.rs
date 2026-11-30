@@ -37,18 +37,57 @@ pub(crate) unsafe fn cosine_distance_avx2(a: &[f32], b: &[f32]) -> f32 {
     let len = a.len();
     let mut i = 0;
 
+    // 2-fach entrollte Akkumulatoren (6 unabhängige __m256-Register, 16 f32/Iteration)
+    // vermeiden FMA-Pipeline-Stalls ohne YMM-Register-Spilling.
     // SAFETY: Target features `avx2` and `fma` are verified by caller and enabled on function attribute.
-    let mut dot_v = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are verified by caller and enabled on function attribute.
-    let mut norm_a_v = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are verified by caller and enabled on function attribute.
-    let mut norm_b_v = unsafe { _mm256_setzero_ps() };
+    let mut dot_v0 = unsafe { _mm256_setzero_ps() };
+    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
+    let mut dot_v1 = unsafe { _mm256_setzero_ps() };
+    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
+    let mut norm_a_v0 = unsafe { _mm256_setzero_ps() };
+    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
+    let mut norm_a_v1 = unsafe { _mm256_setzero_ps() };
+    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
+    let mut norm_b_v0 = unsafe { _mm256_setzero_ps() };
+    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
+    let mut norm_b_v1 = unsafe { _mm256_setzero_ps() };
+
+    while i + 16 <= len {
+        // SAFETY: `i + 16 <= len` and `len == a.len() == b.len()` guarantee 16 readable `f32`s from `i`.
+        let (va0, vb0, va1, vb1) = unsafe {
+            (
+                _mm256_loadu_ps(a.as_ptr().add(i)),
+                _mm256_loadu_ps(b.as_ptr().add(i)),
+                _mm256_loadu_ps(a.as_ptr().add(i + 8)),
+                _mm256_loadu_ps(b.as_ptr().add(i + 8)),
+            )
+        };
+
+        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
+        dot_v0 = unsafe { _mm256_fmadd_ps(va0, vb0, dot_v0) };
+        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
+        dot_v1 = unsafe { _mm256_fmadd_ps(va1, vb1, dot_v1) };
+        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
+        norm_a_v0 = unsafe { _mm256_fmadd_ps(va0, va0, norm_a_v0) };
+        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
+        norm_a_v1 = unsafe { _mm256_fmadd_ps(va1, va1, norm_a_v1) };
+        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
+        norm_b_v0 = unsafe { _mm256_fmadd_ps(vb0, vb0, norm_b_v0) };
+        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
+        norm_b_v1 = unsafe { _mm256_fmadd_ps(vb1, vb1, norm_b_v1) };
+
+        i += 16;
+    }
+
+    // SAFETY: Target feature `avx2` is enabled and all registers are valid `__m256`.
+    let mut dot_v = unsafe { _mm256_add_ps(dot_v0, dot_v1) };
+    // SAFETY: Target feature `avx2` is enabled and all registers are valid `__m256`.
+    let mut norm_a_v = unsafe { _mm256_add_ps(norm_a_v0, norm_a_v1) };
+    // SAFETY: Target feature `avx2` is enabled and all registers are valid `__m256`.
+    let mut norm_b_v = unsafe { _mm256_add_ps(norm_b_v0, norm_b_v1) };
 
     while i + 8 <= len {
-        // SAFETY:
-        // 1. Feature: Target features `avx2` and `fma` are enabled via function attribute.
-        // 2. Length/Tail: `i + 8 <= len` where `len == a.len() == b.len()` guarantees `a.as_ptr().add(i)` and `b.as_ptr().add(i)` are valid for reading 8 contiguous `f32` elements.
-        // 3. Alignment: `_mm256_loadu_ps` handles unaligned memory addresses safely.
+        // SAFETY: `i + 8 <= len` where `len == a.len() == b.len()` guarantees 8 readable `f32`s from `i`.
         let (va, vb) = unsafe {
             (
                 _mm256_loadu_ps(a.as_ptr().add(i)),
@@ -76,8 +115,7 @@ pub(crate) unsafe fn cosine_distance_avx2(a: &[f32], b: &[f32]) -> f32 {
     };
 
     while i < len {
-        // SAFETY:
-        // 1. Length/Tail: `i < len` where `len == a.len() == b.len()` guarantees `i` is within bounds of slices `a` and `b`.
+        // SAFETY: `i < len` where `len == a.len() == b.len()` guarantees `i` is within bounds of slices `a` and `b`.
         let (x, y) = unsafe { (*a.get_unchecked(i), *b.get_unchecked(i)) };
         dot += x * y;
         norm_a += x * x;
@@ -108,14 +146,52 @@ pub(crate) unsafe fn euclidean_distance_avx2(a: &[f32], b: &[f32]) -> f32 {
     let len = a.len();
     let mut i = 0;
 
+    // 4-fach entrollte Akkumulatoren (32 f32/Iteration) zur Sättigung beider FMA-Ports.
     // SAFETY: Target features `avx2` and `fma` are verified by caller and enabled on function attribute.
-    let mut sum_v = unsafe { _mm256_setzero_ps() };
+    let mut sum0 = unsafe { _mm256_setzero_ps() };
+    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
+    let mut sum1 = unsafe { _mm256_setzero_ps() };
+    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
+    let mut sum2 = unsafe { _mm256_setzero_ps() };
+    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
+    let mut sum3 = unsafe { _mm256_setzero_ps() };
+
+    while i + 32 <= len {
+        // SAFETY: `i + 32 <= len` where `len == a.len() == b.len()` guarantees 32 readable `f32`s from `i`.
+        unsafe {
+            let d0 = _mm256_sub_ps(
+                _mm256_loadu_ps(a.as_ptr().add(i)),
+                _mm256_loadu_ps(b.as_ptr().add(i)),
+            );
+            let d1 = _mm256_sub_ps(
+                _mm256_loadu_ps(a.as_ptr().add(i + 8)),
+                _mm256_loadu_ps(b.as_ptr().add(i + 8)),
+            );
+            let d2 = _mm256_sub_ps(
+                _mm256_loadu_ps(a.as_ptr().add(i + 16)),
+                _mm256_loadu_ps(b.as_ptr().add(i + 16)),
+            );
+            let d3 = _mm256_sub_ps(
+                _mm256_loadu_ps(a.as_ptr().add(i + 24)),
+                _mm256_loadu_ps(b.as_ptr().add(i + 24)),
+            );
+            sum0 = _mm256_fmadd_ps(d0, d0, sum0);
+            sum1 = _mm256_fmadd_ps(d1, d1, sum1);
+            sum2 = _mm256_fmadd_ps(d2, d2, sum2);
+            sum3 = _mm256_fmadd_ps(d3, d3, sum3);
+        }
+        i += 32;
+    }
+
+    // SAFETY: Target feature `avx2` is enabled and `sum0..sum3` are valid `__m256` registers.
+    let mut sum_v = unsafe {
+        let s01 = _mm256_add_ps(sum0, sum1);
+        let s23 = _mm256_add_ps(sum2, sum3);
+        _mm256_add_ps(s01, s23)
+    };
 
     while i + 8 <= len {
-        // SAFETY:
-        // 1. Feature: Target features `avx2` and `fma` are enabled via function attribute.
-        // 2. Length/Tail: `i + 8 <= len` where `len == a.len() == b.len()` guarantees `a.as_ptr().add(i)` and `b.as_ptr().add(i)` point to 8 readable `f32` elements.
-        // 3. Alignment: `_mm256_loadu_ps` handles unaligned memory addresses safely.
+        // SAFETY: `i + 8 <= len` where `len == a.len() == b.len()` guarantees 8 readable `f32`s from `i`.
         let (va, vb) = unsafe {
             (
                 _mm256_loadu_ps(a.as_ptr().add(i)),
@@ -124,7 +200,6 @@ pub(crate) unsafe fn euclidean_distance_avx2(a: &[f32], b: &[f32]) -> f32 {
         };
         // SAFETY: Target feature `avx2` is enabled and `va`, `vb` are valid `__m256` vector registers.
         let diff = unsafe { _mm256_sub_ps(va, vb) };
-
         // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
         sum_v = unsafe { _mm256_fmadd_ps(diff, diff, sum_v) };
 
@@ -159,21 +234,58 @@ pub(crate) unsafe fn dot_product_avx2(a: &[f32], b: &[f32]) -> f32 {
     let len = a.len();
     let mut i = 0;
 
+    // 4-fach entrollte Akkumulatoren (32 f32/Iteration) zur Sättigung beider FMA-Ports.
     // SAFETY: Target features `avx2` and `fma` are verified by caller and enabled on function attribute.
-    let mut dot_v = unsafe { _mm256_setzero_ps() };
+    let mut sum0 = unsafe { _mm256_setzero_ps() };
+    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
+    let mut sum1 = unsafe { _mm256_setzero_ps() };
+    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
+    let mut sum2 = unsafe { _mm256_setzero_ps() };
+    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
+    let mut sum3 = unsafe { _mm256_setzero_ps() };
+
+    while i + 32 <= len {
+        // SAFETY: `i + 32 <= len` where `len == a.len() == b.len()` guarantees 32 readable `f32`s from `i`.
+        unsafe {
+            sum0 = _mm256_fmadd_ps(
+                _mm256_loadu_ps(a.as_ptr().add(i)),
+                _mm256_loadu_ps(b.as_ptr().add(i)),
+                sum0,
+            );
+            sum1 = _mm256_fmadd_ps(
+                _mm256_loadu_ps(a.as_ptr().add(i + 8)),
+                _mm256_loadu_ps(b.as_ptr().add(i + 8)),
+                sum1,
+            );
+            sum2 = _mm256_fmadd_ps(
+                _mm256_loadu_ps(a.as_ptr().add(i + 16)),
+                _mm256_loadu_ps(b.as_ptr().add(i + 16)),
+                sum2,
+            );
+            sum3 = _mm256_fmadd_ps(
+                _mm256_loadu_ps(a.as_ptr().add(i + 24)),
+                _mm256_loadu_ps(b.as_ptr().add(i + 24)),
+                sum3,
+            );
+        }
+        i += 32;
+    }
+
+    // SAFETY: Target feature `avx2` is enabled and `sum0..sum3` are valid `__m256` registers.
+    let mut dot_v = unsafe {
+        let s01 = _mm256_add_ps(sum0, sum1);
+        let s23 = _mm256_add_ps(sum2, sum3);
+        _mm256_add_ps(s01, s23)
+    };
 
     while i + 8 <= len {
-        // SAFETY:
-        // 1. Feature: Target features `avx2` and `fma` are enabled via function attribute.
-        // 2. Length/Tail: `i + 8 <= len` where `len == a.len() == b.len()` guarantees `a.as_ptr().add(i)` and `b.as_ptr().add(i)` point to 8 readable `f32` elements.
-        // 3. Alignment: `_mm256_loadu_ps` handles unaligned memory addresses safely.
+        // SAFETY: `i + 8 <= len` where `len == a.len() == b.len()` guarantees 8 readable `f32`s from `i`.
         let (va, vb) = unsafe {
             (
                 _mm256_loadu_ps(a.as_ptr().add(i)),
                 _mm256_loadu_ps(b.as_ptr().add(i)),
             )
         };
-
         // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
         dot_v = unsafe { _mm256_fmadd_ps(va, vb, dot_v) };
 
@@ -207,18 +319,56 @@ pub(crate) unsafe fn cosine_distance_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]) -
     let len = a.len();
     let mut i = 0;
 
+    // 2-fach entrollte Akkumulatoren (6 unabhängige __m256-Register, 16 f32/Iteration).
     // SAFETY: Target features `avx2` and `fma` are verified by caller and enabled on function attribute.
-    let mut dot_v = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are verified by caller and enabled on function attribute.
-    let mut norm_a_v = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are verified by caller and enabled on function attribute.
-    let mut norm_b_v = unsafe { _mm256_setzero_ps() };
+    let mut dot_v0 = unsafe { _mm256_setzero_ps() };
+    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
+    let mut dot_v1 = unsafe { _mm256_setzero_ps() };
+    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
+    let mut norm_a_v0 = unsafe { _mm256_setzero_ps() };
+    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
+    let mut norm_a_v1 = unsafe { _mm256_setzero_ps() };
+    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
+    let mut norm_b_v0 = unsafe { _mm256_setzero_ps() };
+    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
+    let mut norm_b_v1 = unsafe { _mm256_setzero_ps() };
+
+    while i + 16 <= len {
+        // SAFETY: `i + 16 <= len` and `b_bytes.len() >= a.len() * 4` guarantee 64 readable bytes in `b_bytes` from `i * 4`.
+        let (va0, vb0, va1, vb1) = unsafe {
+            (
+                _mm256_loadu_ps(a.as_ptr().add(i)),
+                _mm256_loadu_ps(b_bytes.as_ptr().add(i * 4) as *const f32),
+                _mm256_loadu_ps(a.as_ptr().add(i + 8)),
+                _mm256_loadu_ps(b_bytes.as_ptr().add((i + 8) * 4) as *const f32),
+            )
+        };
+
+        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
+        dot_v0 = unsafe { _mm256_fmadd_ps(va0, vb0, dot_v0) };
+        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
+        dot_v1 = unsafe { _mm256_fmadd_ps(va1, vb1, dot_v1) };
+        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
+        norm_a_v0 = unsafe { _mm256_fmadd_ps(va0, va0, norm_a_v0) };
+        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
+        norm_a_v1 = unsafe { _mm256_fmadd_ps(va1, va1, norm_a_v1) };
+        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
+        norm_b_v0 = unsafe { _mm256_fmadd_ps(vb0, vb0, norm_b_v0) };
+        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
+        norm_b_v1 = unsafe { _mm256_fmadd_ps(vb1, vb1, norm_b_v1) };
+
+        i += 16;
+    }
+
+    // SAFETY: Target feature `avx2` is enabled and all registers are valid `__m256`.
+    let mut dot_v = unsafe { _mm256_add_ps(dot_v0, dot_v1) };
+    // SAFETY: Target feature `avx2` is enabled and all registers are valid `__m256`.
+    let mut norm_a_v = unsafe { _mm256_add_ps(norm_a_v0, norm_a_v1) };
+    // SAFETY: Target feature `avx2` is enabled and all registers are valid `__m256`.
+    let mut norm_b_v = unsafe { _mm256_add_ps(norm_b_v0, norm_b_v1) };
 
     while i + 8 <= len {
-        // SAFETY:
-        // 1. Feature: Target features `avx2` and `fma` are enabled via function attribute.
-        // 2. Length/Tail: `i + 8 <= len` and `b_bytes.len() >= a.len() * 4` guarantee `a.as_ptr().add(i)` and `b_bytes.as_ptr().add(i * 4)` point to readable memory for 8 `f32`s (32 bytes).
-        // 3. Alignment: `_mm256_loadu_ps` handles unaligned memory loads safely.
+        // SAFETY: `i + 8 <= len` and `b_bytes.len() >= a.len() * 4` guarantee 32 readable bytes from `i * 4`.
         let (va, vb) = unsafe {
             (
                 _mm256_loadu_ps(a.as_ptr().add(i)),
@@ -246,9 +396,7 @@ pub(crate) unsafe fn cosine_distance_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]) -
     };
 
     while i < len {
-        // SAFETY:
-        // 1. Length/Tail: `i < len` and `b_bytes.len() >= a.len() * 4` guarantee indices are within bounds of `a` and `b_bytes`.
-        // 2. Alignment: `from_le_bytes` constructs `f32` from unaligned byte slice.
+        // SAFETY: `i < len` and `b_bytes.len() >= a.len() * 4` guarantee indices are within bounds of `a` and `b_bytes`.
         let (x, b_val) = unsafe {
             (
                 *a.get_unchecked(i),
@@ -289,14 +437,53 @@ pub(crate) unsafe fn euclidean_distance_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]
     let len = a.len();
     let mut i = 0;
 
+    // 4-fach entrollte Akkumulatoren (32 f32/Iteration), identische Schleifenstruktur wie euclidean_distance_avx2.
     // SAFETY: Target features `avx2` and `fma` are verified by caller and enabled on function attribute.
-    let mut sum_v = unsafe { _mm256_setzero_ps() };
+    let mut sum0 = unsafe { _mm256_setzero_ps() };
+    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
+    let mut sum1 = unsafe { _mm256_setzero_ps() };
+    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
+    let mut sum2 = unsafe { _mm256_setzero_ps() };
+    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
+    let mut sum3 = unsafe { _mm256_setzero_ps() };
+
+    while i + 32 <= len {
+        // SAFETY: `i + 32 <= len` and `b_bytes.len() >= a.len() * 4` guarantee 128 readable bytes in `b_bytes` from `i * 4`.
+        unsafe {
+            let bp = b_bytes.as_ptr().add(i * 4);
+            let d0 = _mm256_sub_ps(
+                _mm256_loadu_ps(a.as_ptr().add(i)),
+                _mm256_loadu_ps(bp as *const f32),
+            );
+            let d1 = _mm256_sub_ps(
+                _mm256_loadu_ps(a.as_ptr().add(i + 8)),
+                _mm256_loadu_ps(bp.add(32) as *const f32),
+            );
+            let d2 = _mm256_sub_ps(
+                _mm256_loadu_ps(a.as_ptr().add(i + 16)),
+                _mm256_loadu_ps(bp.add(64) as *const f32),
+            );
+            let d3 = _mm256_sub_ps(
+                _mm256_loadu_ps(a.as_ptr().add(i + 24)),
+                _mm256_loadu_ps(bp.add(96) as *const f32),
+            );
+            sum0 = _mm256_fmadd_ps(d0, d0, sum0);
+            sum1 = _mm256_fmadd_ps(d1, d1, sum1);
+            sum2 = _mm256_fmadd_ps(d2, d2, sum2);
+            sum3 = _mm256_fmadd_ps(d3, d3, sum3);
+        }
+        i += 32;
+    }
+
+    // SAFETY: Target feature `avx2` is enabled and `sum0..sum3` are valid `__m256` registers.
+    let mut sum_v = unsafe {
+        let s01 = _mm256_add_ps(sum0, sum1);
+        let s23 = _mm256_add_ps(sum2, sum3);
+        _mm256_add_ps(s01, s23)
+    };
 
     while i + 8 <= len {
-        // SAFETY:
-        // 1. Feature: Target features `avx2` and `fma` are enabled via function attribute.
-        // 2. Length/Tail: `i + 8 <= len` and `b_bytes.len() >= a.len() * 4` guarantee `a.as_ptr().add(i)` and `b_bytes.as_ptr().add(i * 4)` point to readable memory for 8 `f32`s (32 bytes).
-        // 3. Alignment: `_mm256_loadu_ps` handles unaligned memory loads safely.
+        // SAFETY: `i + 8 <= len` and `b_bytes.len() >= a.len() * 4` guarantee 32 readable bytes from `i * 4`.
         let (va, vb) = unsafe {
             (
                 _mm256_loadu_ps(a.as_ptr().add(i)),
@@ -305,7 +492,6 @@ pub(crate) unsafe fn euclidean_distance_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]
         };
         // SAFETY: Target feature `avx2` is enabled and `va`, `vb` are valid `__m256` vector registers.
         let diff = unsafe { _mm256_sub_ps(va, vb) };
-
         // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
         sum_v = unsafe { _mm256_fmadd_ps(diff, diff, sum_v) };
 
@@ -316,9 +502,7 @@ pub(crate) unsafe fn euclidean_distance_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]
     let mut sum = unsafe { hsum256_ps_avx(sum_v) };
 
     while i < len {
-        // SAFETY:
-        // 1. Length/Tail: `i < len` and `b_bytes.len() >= a.len() * 4` guarantee indices are within bounds.
-        // 2. Alignment: `from_le_bytes` constructs `f32` from unaligned byte slice.
+        // SAFETY: `i < len` and `b_bytes.len() >= a.len() * 4` guarantee indices are within bounds.
         let (x, b_val) = unsafe {
             (
                 *a.get_unchecked(i),
@@ -352,21 +536,59 @@ pub(crate) unsafe fn dot_product_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]) -> f3
     let len = a.len();
     let mut i = 0;
 
+    // 4-fach entrollte Akkumulatoren (32 f32/Iteration).
     // SAFETY: Target features `avx2` and `fma` are verified by caller and enabled on function attribute.
-    let mut dot_v = unsafe { _mm256_setzero_ps() };
+    let mut sum0 = unsafe { _mm256_setzero_ps() };
+    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
+    let mut sum1 = unsafe { _mm256_setzero_ps() };
+    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
+    let mut sum2 = unsafe { _mm256_setzero_ps() };
+    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
+    let mut sum3 = unsafe { _mm256_setzero_ps() };
+
+    while i + 32 <= len {
+        // SAFETY: `i + 32 <= len` and `b_bytes.len() >= a.len() * 4` guarantee 128 readable bytes from `i * 4`.
+        unsafe {
+            let bp = b_bytes.as_ptr().add(i * 4);
+            sum0 = _mm256_fmadd_ps(
+                _mm256_loadu_ps(a.as_ptr().add(i)),
+                _mm256_loadu_ps(bp as *const f32),
+                sum0,
+            );
+            sum1 = _mm256_fmadd_ps(
+                _mm256_loadu_ps(a.as_ptr().add(i + 8)),
+                _mm256_loadu_ps(bp.add(32) as *const f32),
+                sum1,
+            );
+            sum2 = _mm256_fmadd_ps(
+                _mm256_loadu_ps(a.as_ptr().add(i + 16)),
+                _mm256_loadu_ps(bp.add(64) as *const f32),
+                sum2,
+            );
+            sum3 = _mm256_fmadd_ps(
+                _mm256_loadu_ps(a.as_ptr().add(i + 24)),
+                _mm256_loadu_ps(bp.add(96) as *const f32),
+                sum3,
+            );
+        }
+        i += 32;
+    }
+
+    // SAFETY: Target feature `avx2` is enabled and `sum0..sum3` are valid `__m256` registers.
+    let mut dot_v = unsafe {
+        let s01 = _mm256_add_ps(sum0, sum1);
+        let s23 = _mm256_add_ps(sum2, sum3);
+        _mm256_add_ps(s01, s23)
+    };
 
     while i + 8 <= len {
-        // SAFETY:
-        // 1. Feature: Target features `avx2` and `fma` are enabled via function attribute.
-        // 2. Length/Tail: `i + 8 <= len` and `b_bytes.len() >= a.len() * 4` guarantee readable memory.
-        // 3. Alignment: `_mm256_loadu_ps` handles unaligned memory loads safely.
+        // SAFETY: `i + 8 <= len` and `b_bytes.len() >= a.len() * 4` guarantee 32 readable bytes from `i * 4`.
         let (va, vb) = unsafe {
             (
                 _mm256_loadu_ps(a.as_ptr().add(i)),
                 _mm256_loadu_ps(b_bytes.as_ptr().add(i * 4) as *const f32),
             )
         };
-
         // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
         dot_v = unsafe { _mm256_fmadd_ps(va, vb, dot_v) };
 
@@ -377,9 +599,7 @@ pub(crate) unsafe fn dot_product_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]) -> f3
     let mut dot = unsafe { hsum256_ps_avx(dot_v) };
 
     while i < len {
-        // SAFETY:
-        // 1. Length/Tail: `i < len` and `b_bytes.len() >= a.len() * 4` guarantee indices are within bounds.
-        // 2. Alignment: `from_le_bytes` constructs `f32` from unaligned byte slice.
+        // SAFETY: `i < len` and `b_bytes.len() >= a.len() * 4` guarantee indices are within bounds.
         let (x, b_val) = unsafe {
             (
                 *a.get_unchecked(i),

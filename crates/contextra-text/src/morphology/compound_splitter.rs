@@ -1,9 +1,10 @@
 //! Zerlegung deutscher Komposita mittels Dynamischer Programmierung (DP) und Wörterbuch-Trie.
 
 use super::stopwords::normalize_umlauts;
-use super::trie::Trie;
+use super::trie::FlatTrie;
 use crate::domain::{DomainVocabulary, LegalDomainVocabulary, MedicalDomainVocabulary};
 use std::collections::HashSet;
+use std::sync::{Arc, OnceLock};
 
 // ANCHOR[contextra-text:MORPH-016]
 /// KMU-Fachvokabular und allgemeiner deutscher Wortschatz.
@@ -11,6 +12,30 @@ use std::collections::HashSet;
 /// Zur Kompilierzeit eingebettetes Wörterbuch (aus `data/german_words.txt`).
 /// Verhindert Hartcodierung im Quelltext und ermöglicht einfache Erweiterbarkeit.
 const DEFAULT_GERMAN_WORDS: &str = include_str!("../data/german_words.txt");
+
+/// Einmalig kompilierter, geteilter [`FlatTrie`] für das Standard-Wörterbuch (WP-15).
+/// Macht `GermanCompoundSplitter::new()` / `with_min_length()` zu O(1).
+static DEFAULT_FLAT_TRIE: OnceLock<Arc<FlatTrie>> = OnceLock::new();
+
+fn default_flat_trie() -> Arc<FlatTrie> {
+    Arc::clone(DEFAULT_FLAT_TRIE.get_or_init(|| {
+        let words = DEFAULT_GERMAN_WORDS.lines().filter_map(|line| {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                return None;
+            }
+            let norm = normalize_umlauts(trimmed);
+            (norm.len() >= 2).then_some(norm)
+        });
+        Arc::new(FlatTrie::from_words(words))
+    }))
+}
+
+/// Fugenelemente zwischen Kompositum-Komponenten (Längste zuerst).
+const INTERFIXES: &[&[u8]] = &[b"en", b"er", b"es", b"e", b"n", b"s"];
+
+/// Sentinel-Wert für Byte-Offsets im normalisierten Puffer, die keiner Original-Zeichengrenze entsprechen.
+const INVALID_ORIG_OFFSET: u16 = u16::MAX;
 
 // ANCHOR[contextra-text:MORPH-017]
 /// Trait für morphologische Zerlegung von Wörtern in ihre Grundbestandteile.
@@ -44,8 +69,8 @@ pub struct GermanCompoundSplitter {
     min_component_len: usize,
     /// Maximum decomposition depth (number of segments).
     max_depth: usize,
-    /// Trie data structure for fast prefix checking and dictionary matching.
-    trie: Trie,
+    /// Cache-lokaler Flat-Byte-Trie für inkrementelles Präfix-Stepping ohne Allokationen (WP-15).
+    trie: Arc<FlatTrie>,
 }
 
 impl GermanCompoundSplitter {
@@ -58,60 +83,56 @@ impl GermanCompoundSplitter {
     // ANCHOR[contextra-text:MORPH-020]
     /// Erzeugt einen Zerleger mit konfigurierbarer Mindest-Segmentlänge.
     pub fn with_min_length(min_len: usize) -> Self {
-        let mut trie = Trie::new();
-        for line in DEFAULT_GERMAN_WORDS.lines() {
-            let trimmed = line.trim();
-            if trimmed.is_empty() || trimmed.starts_with('#') {
-                continue;
-            }
-            let norm = normalize_umlauts(trimmed);
-            if norm.len() >= 2 {
-                trie.insert(&norm);
-            }
-        }
         Self {
             min_component_len: min_len,
             max_depth: 8,
-            trie,
+            trie: default_flat_trie(),
         }
     }
 
     // ANCHOR[contextra-text:MORPH-021]
     /// Erzeugt einen Zerleger mit benutzerdefiniertem Wörterbuch.
     pub fn with_dictionary(min_len: usize, custom_words: HashSet<String>) -> Self {
-        let mut trie = Trie::new();
-        for word in custom_words {
+        let words = custom_words.into_iter().filter_map(|word| {
             let norm = normalize_umlauts(&word);
-            if norm.len() >= 2 {
-                trie.insert(&norm);
-            }
-        }
+            (norm.len() >= 2).then_some(norm)
+        });
         Self {
             min_component_len: min_len,
             max_depth: 8,
-            trie,
+            trie: Arc::new(FlatTrie::from_words(words)),
         }
     }
 
     // ANCHOR[contextra-text:MORPH-022]
     /// Erzeugt einen Zerleger erweitert um spezifische Fachvokabulare (z. B. Recht, Medizin).
     pub fn with_domains(min_len: usize, domains: &[&dyn DomainVocabulary]) -> Self {
-        let mut splitter = Self::with_min_length(min_len);
+        let mut extra = Vec::new();
         for domain in domains {
             for stem in domain.compound_stems() {
                 let norm = normalize_umlauts(stem);
                 if norm.len() >= 2 {
-                    splitter.trie.insert(&norm);
+                    extra.push(norm);
                 }
             }
             for term in domain.protected_terms() {
                 let norm = normalize_umlauts(term);
                 if norm.len() >= 2 {
-                    splitter.trie.insert(&norm);
+                    extra.push(norm);
                 }
             }
         }
-        splitter
+        let base = default_flat_trie();
+        let trie = if extra.is_empty() {
+            base
+        } else {
+            Arc::new(base.extended_with(extra))
+        };
+        Self {
+            min_component_len: min_len,
+            max_depth: 8,
+            trie,
+        }
     }
 
     // ANCHOR[contextra-text:MORPH-023]
@@ -125,11 +146,15 @@ impl GermanCompoundSplitter {
     // ANCHOR[contextra-text:MORPH-024]
     /// Erweitert das Wörterbuch des Zerlegers dynamisch um zusätzliche Begriffe.
     pub fn extend_vocabulary(&mut self, words: impl IntoIterator<Item = impl AsRef<str>>) {
-        for word in words {
-            let norm = normalize_umlauts(word.as_ref());
-            if norm.len() >= 2 {
-                self.trie.insert(&norm);
-            }
+        let extra: Vec<String> = words
+            .into_iter()
+            .filter_map(|word| {
+                let norm = normalize_umlauts(word.as_ref());
+                (norm.len() >= 2).then_some(norm)
+            })
+            .collect();
+        if !extra.is_empty() {
+            self.trie = Arc::new(self.trie.extended_with(extra));
         }
     }
 
@@ -149,42 +174,6 @@ impl GermanCompoundSplitter {
     pub fn max_depth(&self) -> usize {
         self.max_depth
     }
-
-    // ANCHOR[contextra-text:MORPH-026]
-    // Prüft, ob ein Teilabschnitt ein gültiges Wörterbuch-Wort oder Stamm + Fugenelement darstellt.
-    fn is_valid_component(&self, sub: &str, is_last: bool) -> bool {
-        let norm_sub = normalize_umlauts(sub);
-        if norm_sub.len() < 2 {
-            return false;
-        }
-
-        // Direct dictionary match via Trie/HashSet
-        if self.trie.contains(&norm_sub) {
-            return true;
-        }
-
-        // Interfix candidates (Fugenelemente) — allowed strictly between components.
-        // Längste-Zuerst-Prüfung verhindert, dass ein kürzeres Fugenelement (z. B. 's') vorzeitig matcht, obwohl ein längeres, spezifischeres Element (z. B. 'es') das eigentlich korrekte Fugenelement wäre.
-        if !is_last {
-            const INTERFIXES: &[&str] = &["en", "er", "es", "e", "n", "s"];
-            for &fuge in INTERFIXES {
-                if norm_sub.ends_with(fuge) && norm_sub.len() > fuge.len() {
-                    let stem_len = norm_sub.len() - fuge.len();
-                    if norm_sub.is_char_boundary(stem_len) {
-                        let norm_stem = &norm_sub[..stem_len];
-                        if norm_stem.len() >= 2 && self.trie.contains(norm_stem) {
-                            return true;
-                        }
-                    }
-                }
-            }
-        } else {
-            // Also allow a component with an interfix if it matches a known stem + interfix pattern
-            // or if it was matched as part of backtracking.
-        }
-
-        false
-    }
 }
 
 impl Default for GermanCompoundSplitter {
@@ -193,103 +182,238 @@ impl Default for GermanCompoundSplitter {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 struct PathNode {
-    prev: usize,
-    segment_count: usize,
-    min_segment_len: usize,
+    prev: u16,
+    segment_count: u16,
+    min_segment_len: u16,
+}
+
+#[inline]
+fn try_update_dp(
+    dp: &mut [Option<PathNode>; 129],
+    i_orig: usize,
+    j_orig: usize,
+    current_node: PathNode,
+    sub_char_count: usize,
+) {
+    let candidate = PathNode {
+        prev: i_orig as u16,
+        segment_count: current_node.segment_count + 1,
+        min_segment_len: current_node
+            .min_segment_len
+            .min(sub_char_count.min(u16::MAX as usize) as u16),
+    };
+
+    let update = match dp[j_orig] {
+        None => true,
+        Some(existing) => {
+            candidate.segment_count < existing.segment_count
+                || (candidate.segment_count == existing.segment_count
+                    && candidate.min_segment_len > existing.min_segment_len)
+        }
+    };
+
+    if update {
+        dp[j_orig] = Some(candidate);
+    }
 }
 
 impl MorphologicalTokenizer for GermanCompoundSplitter {
     // ANCHOR[contextra-text:MORPH-027]
-    // Ablauf der Komposita-Zerlegung:
+    // Ablauf der Komposita-Zerlegung (WP-15: 0-Allokation inkrementelle DP auf FlatTrie):
     // 1. Validierung: Abbruch falls Großbuchstaben vorhanden, Token zu kurz (<= min_component_len) oder > 128 Bytes.
-    // 2. DP-Tabelle initialisieren (dp[i] speichert besten Pfad bis Byte-Offset i).
-    // 3. Vorwärts-Scanning über alle gültigen UTF-8-Zeichengrenzen.
-    // 4. Backtracking: Falls dp[n] mindestens 2 Segmente aufweist, Komponenten rekonstruieren.
-    // 5. Bei Misserfolg Rückgabe des unveränderten Tokens.
+    // 2. Einmalige Umlaut-Normalisierung in einen Stack-Puffer (Fast-Path ohne Kopie für reines ASCII)
+    //    inkl. Mapping `norm_to_orig` und `orig_to_norm` sowie `char_prefix`.
+    // 3. Stack-DP-Tabelle `dp: [Option<PathNode>; 129]` initialisieren.
+    // 4. Für jede erreichbare Startposition `i` genau EIN inkrementeller `FlatTrie::step`-Walk mit
+    //    sofortigem `break` bei fehlender Kante und direkter Fugenprüfung ohne zusätzlichen Trie-Lookup.
+    // 5. Backtracking: Falls `dp[n]` mindestens 2 Segmente aufweist, Komponenten rekonstruieren.
     fn decompose<'a>(&self, token: &'a str) -> Vec<&'a str> {
-        // Fallback safely for non-lowercase or oversized single tokens
-        if token.chars().any(|c| c.is_uppercase())
-            || token.len() <= self.min_component_len
-            || token.len() > 128
-        {
+        let n = token.len();
+        if n <= self.min_component_len || n > 128 {
             return vec![token];
         }
 
-        let n = token.len();
-        let mut dp: Vec<Option<PathNode>> = vec![None; n + 1];
+        // Schneller Großbuchstaben-Check (ASCII-Fast-Path ohne UTF-8-Dekodierung).
+        let is_ascii = token.is_ascii();
+        if is_ascii {
+            if token.bytes().any(|b| b.is_ascii_uppercase()) {
+                return vec![token];
+            }
+        } else if token.chars().any(|c| c.is_uppercase()) {
+            return vec![token];
+        }
+
+        // Stack-DP-Tabelle (n <= 128 garantiert durch Check oben).
+        let mut dp: [Option<PathNode>; 129] = [None; 129];
         dp[0] = Some(PathNode {
             prev: 0,
             segment_count: 0,
-            min_segment_len: usize::MAX,
+            min_segment_len: u16::MAX,
         });
 
-        for i in 0..n {
-            if !token.is_char_boundary(i) {
-                continue;
-            }
+        let max_depth = self.max_depth.min(u16::MAX as usize) as u16;
 
-            let current_node = match &dp[i] {
-                Some(node) => node.clone(),
-                None => continue,
-            };
-
-            if current_node.segment_count >= self.max_depth {
-                continue;
-            }
-
-            for j in (i + 2)..=n {
-                if !token.is_char_boundary(j) {
+        if is_ascii {
+            // Fast-Path: reines ASCII-Kleinbuchstaben-Token -> 0 Kopien, orig_offset == norm_offset,
+            // char_count == byte_len.
+            let bytes = token.as_bytes();
+            for i in 0..n {
+                let current_node = match dp[i] {
+                    Some(node) => node,
+                    None => continue,
+                };
+                if current_node.segment_count >= max_depth {
                     continue;
                 }
 
-                if !token.is_char_boundary(i) {
-                    continue;
-                }
-
-                let sub = &token[i..j];
-                let is_last = j == n;
-
-                if self.is_valid_component(sub, is_last) {
-                    let sub_char_count = sub.chars().count();
-                    let new_seg_count = current_node.segment_count + 1;
-                    let new_min_len = current_node.min_segment_len.min(sub_char_count);
-
-                    let candidate = PathNode {
-                        prev: i,
-                        segment_count: new_seg_count,
-                        min_segment_len: new_min_len,
+                let mut trie_node = self.trie.root();
+                for (offset, &b) in bytes[i..].iter().enumerate() {
+                    trie_node = match self.trie.step(trie_node, b) {
+                        Some(next) => next,
+                        None => break,
                     };
+                    let seg_len = offset + 1;
+                    if seg_len >= 2 && self.trie.is_terminal(trie_node) {
+                        let end = i + seg_len;
+                        // Direkter Treffer (gültig als mittlere oder letzte Komponente).
+                        try_update_dp(&mut dp, i, end, current_node, seg_len);
 
-                    let update = match &dp[j] {
-                        None => true,
-                        Some(existing) => {
-                            if candidate.segment_count < existing.segment_count {
-                                true
-                            } else if candidate.segment_count == existing.segment_count {
-                                candidate.min_segment_len > existing.min_segment_len
-                            } else {
-                                false
+                        // Fugenelemente nur zwischen Komponenten (also j < n).
+                        if end < n {
+                            let rem = &bytes[end..];
+                            for &fuge in INTERFIXES {
+                                let flen = fuge.len();
+                                let j = end + flen;
+                                if j < n && rem.starts_with(fuge) {
+                                    try_update_dp(&mut dp, i, j, current_node, seg_len + flen);
+                                }
                             }
                         }
-                    };
+                    }
+                }
+            }
+        } else {
+            // Non-ASCII-Pfad (Umlaute ä/ö/ü/ß): einmalige Normalisierung auf den Stack.
+            // Da n <= 128 und ä/ö/ü/ß je 2 UTF-8-Bytes -> 2 ASCII-Bytes sind, gilt norm_len <= 128.
+            let mut norm_buf = [0u8; 256];
+            let mut norm_to_orig = [INVALID_ORIG_OFFSET; 257];
+            let mut orig_to_norm = [INVALID_ORIG_OFFSET; 129];
+            let mut char_prefix = [0u16; 129];
 
-                    if update {
-                        dp[j] = Some(candidate);
+            let mut norm_len = 0usize;
+            let mut chars_seen = 0u16;
+            norm_to_orig[0] = 0;
+            orig_to_norm[0] = 0;
+            char_prefix[0] = 0;
+
+            for (orig_idx, ch) in token.char_indices() {
+                orig_to_norm[orig_idx] = norm_len as u16;
+                char_prefix[orig_idx] = chars_seen;
+                let replacement: &[u8] = match ch {
+                    'ä' => b"ae",
+                    'ö' => b"oe",
+                    'ü' => b"ue",
+                    'ß' => b"ss",
+                    _ => &[],
+                };
+                if !replacement.is_empty() {
+                    if norm_len + 2 > norm_buf.len() {
+                        return vec![token];
+                    }
+                    norm_buf[norm_len] = replacement[0];
+                    norm_buf[norm_len + 1] = replacement[1];
+                    norm_len += 2;
+                } else {
+                    let mut tmp = [0u8; 4];
+                    let enc = ch.encode_utf8(&mut tmp).as_bytes();
+                    if norm_len + enc.len() > norm_buf.len() {
+                        return vec![token];
+                    }
+                    norm_buf[norm_len..norm_len + enc.len()].copy_from_slice(enc);
+                    norm_len += enc.len();
+                }
+                chars_seen += 1;
+                let next_orig = orig_idx + ch.len_utf8();
+                norm_to_orig[norm_len] = next_orig as u16;
+                orig_to_norm[next_orig] = norm_len as u16;
+                char_prefix[next_orig] = chars_seen;
+            }
+
+            let norm_bytes = &norm_buf[..norm_len];
+
+            for i_orig in 0..n {
+                let i_norm = orig_to_norm[i_orig];
+                if i_norm == INVALID_ORIG_OFFSET {
+                    continue;
+                }
+                let current_node = match dp[i_orig] {
+                    Some(node) => node,
+                    None => continue,
+                };
+                if current_node.segment_count >= max_depth {
+                    continue;
+                }
+
+                let i_norm = i_norm as usize;
+                let mut trie_node = self.trie.root();
+                for (offset, &b) in norm_bytes[i_norm..].iter().enumerate() {
+                    trie_node = match self.trie.step(trie_node, b) {
+                        Some(next) => next,
+                        None => break,
+                    };
+                    let seg_norm_len = offset + 1;
+                    if seg_norm_len >= 2 && self.trie.is_terminal(trie_node) {
+                        let end_norm = i_norm + seg_norm_len;
+                        let end_orig = norm_to_orig[end_norm];
+                        if end_orig != INVALID_ORIG_OFFSET {
+                            let j_orig = end_orig as usize;
+                            if j_orig >= i_orig + 2 {
+                                let sub_chars =
+                                    (char_prefix[j_orig] - char_prefix[i_orig]) as usize;
+                                try_update_dp(&mut dp, i_orig, j_orig, current_node, sub_chars);
+                            }
+
+                            // Fugenelemente nur zwischen Komponenten (j_orig < n).
+                            if j_orig < n {
+                                let rem = &norm_bytes[end_norm..];
+                                for &fuge in INTERFIXES {
+                                    let flen = fuge.len();
+                                    let fuge_end_norm = end_norm + flen;
+                                    if fuge_end_norm < norm_len && rem.starts_with(fuge) {
+                                        let fuge_end_orig = norm_to_orig[fuge_end_norm];
+                                        if fuge_end_orig != INVALID_ORIG_OFFSET {
+                                            let jf = fuge_end_orig as usize;
+                                            if jf < n && jf >= i_orig + 2 {
+                                                let sub_chars =
+                                                    (char_prefix[jf] - char_prefix[i_orig]) as usize;
+                                                try_update_dp(
+                                                    &mut dp,
+                                                    i_orig,
+                                                    jf,
+                                                    current_node,
+                                                    sub_chars,
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
 
         // Backtrack optimal path if compound decomposition (>= 2 segments) was found
-        if let Some(ref target_node) = dp[n] {
+        if let Some(target_node) = dp[n] {
             if target_node.segment_count >= 2 {
-                let mut path = Vec::with_capacity(target_node.segment_count);
+                let mut path = Vec::with_capacity(target_node.segment_count as usize);
                 let mut curr = n;
                 while curr > 0 {
-                    if let Some(ref node) = dp[curr] {
-                        let prev = node.prev;
+                    if let Some(node) = dp[curr] {
+                        let prev = node.prev as usize;
                         if token.is_char_boundary(prev) && token.is_char_boundary(curr) {
                             path.push(&token[prev..curr]);
                         } else {

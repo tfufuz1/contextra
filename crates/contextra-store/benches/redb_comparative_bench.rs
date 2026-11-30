@@ -39,6 +39,18 @@ const VALUE_SIZE: usize = 128;
 const PREPOPULATE_COUNT: usize = 5_000;
 const MIXED_OPS_COUNT: usize = 100;
 
+/// Erstellt ein temporäres Verzeichnis im konfigurierten `BENCH_DATA_DIR` (ext4/Blockgerät),
+/// sodass beide Engines (`contextra-store` und `redb`) identische `fsync`-Bedingungen messen.
+fn bench_temp_dir() -> TempDir {
+    if let Ok(dir) = std::env::var("BENCH_DATA_DIR") {
+        let p = std::path::PathBuf::from(dir);
+        let _ = fs::create_dir_all(&p);
+        TempDir::new_in(p).unwrap()
+    } else {
+        TempDir::new().unwrap()
+    }
+}
+
 fn calculate_dir_size(path: &Path) -> std::io::Result<u64> {
     let mut total = 0;
     if path.is_dir() {
@@ -90,7 +102,7 @@ fn bench_sequential_write(c: &mut Criterion) {
                     let mut total_duration = std::time::Duration::ZERO;
 
                     for _ in 0..iters {
-                        let tmp_dir = TempDir::new().unwrap();
+                        let tmp_dir = bench_temp_dir();
                         let config = LsmConfig {
                             path: tmp_dir.path().to_path_buf(),
                             memtable_size_limit: 1024 * 1024,
@@ -128,7 +140,7 @@ fn bench_sequential_write(c: &mut Criterion) {
                 let mut total_duration = std::time::Duration::ZERO;
 
                 for _ in 0..iters {
-                    let tmp_dir = TempDir::new().unwrap();
+                    let tmp_dir = bench_temp_dir();
                     let db_path = tmp_dir.path().join("redb_bench.db");
                     let db = Database::create(&db_path).unwrap();
                     setup_redb_table(&db);
@@ -160,7 +172,7 @@ fn bench_sequential_write(c: &mut Criterion) {
 
     // Perform disk usage measurement after sequential write workload
     rt.block_on(async {
-        let lsm_tmp = TempDir::new().unwrap();
+        let lsm_tmp = bench_temp_dir();
         let lsm_config = LsmConfig {
             path: lsm_tmp.path().to_path_buf(),
             memtable_size_limit: 1024 * 1024,
@@ -179,7 +191,7 @@ fn bench_sequential_write(c: &mut Criterion) {
         lsm_storage.force_flush().await.unwrap();
         let lsm_bytes = calculate_dir_size(lsm_tmp.path()).unwrap_or(0);
 
-        let redb_tmp = TempDir::new().unwrap();
+        let redb_tmp = bench_temp_dir();
         let redb_path = redb_tmp.path().join("redb_bench.db");
         let redb_db = Database::create(&redb_path).unwrap();
         setup_redb_table(&redb_db);
@@ -220,7 +232,7 @@ fn bench_random_read(c: &mut Criterion) {
     let val = generate_value();
 
     // Contextra store setup
-    let lsm_tmp = TempDir::new().unwrap();
+    let lsm_tmp = bench_temp_dir();
     let lsm_config = LsmConfig {
         path: lsm_tmp.path().to_path_buf(),
         memtable_size_limit: 1024 * 1024,
@@ -245,7 +257,7 @@ fn bench_random_read(c: &mut Criterion) {
     });
 
     // redb setup
-    let redb_tmp = TempDir::new().unwrap();
+    let redb_tmp = bench_temp_dir();
     let redb_path = redb_tmp.path().join("redb_bench.db");
     let redb_db = {
         let db = Database::create(&redb_path).unwrap();
@@ -310,7 +322,7 @@ fn bench_range_scan(c: &mut Criterion) {
 
     let val = generate_value();
 
-    let lsm_tmp = TempDir::new().unwrap();
+    let lsm_tmp = bench_temp_dir();
     let lsm_config = LsmConfig {
         path: lsm_tmp.path().to_path_buf(),
         memtable_size_limit: 1024 * 1024,
@@ -334,7 +346,7 @@ fn bench_range_scan(c: &mut Criterion) {
         storage
     });
 
-    let redb_tmp = TempDir::new().unwrap();
+    let redb_tmp = bench_temp_dir();
     let redb_path = redb_tmp.path().join("redb_bench.db");
     let redb_db = {
         let db = Database::create(&redb_path).unwrap();
@@ -448,7 +460,7 @@ fn bench_mixed_workload(c: &mut Criterion) {
                     let mut total_duration = std::time::Duration::ZERO;
 
                     for _ in 0..iters {
-                        let tmp_dir = TempDir::new().unwrap();
+                        let tmp_dir = bench_temp_dir();
                         let config = LsmConfig {
                             path: tmp_dir.path().to_path_buf(),
                             memtable_size_limit: 1024 * 1024,
@@ -506,7 +518,7 @@ fn bench_mixed_workload(c: &mut Criterion) {
                 let mut total_duration = std::time::Duration::ZERO;
 
                 for _ in 0..iters {
-                    let tmp_dir = TempDir::new().unwrap();
+                    let tmp_dir = bench_temp_dir();
                     let db_path = tmp_dir.path().join("redb_bench.db");
                     let db = Database::create(&db_path).unwrap();
                     setup_redb_table(&db);
