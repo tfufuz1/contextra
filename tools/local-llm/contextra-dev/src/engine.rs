@@ -6,8 +6,9 @@
 //! - [`contextra_vector::HnswIndex`] (HNSW Cosine-ANN-Index über [`contextra_ports::VectorIndex`])
 //! - [`contextra_rank::rrf_fuse`] (kommutative Reciprocal Rank Fusion mit deterministischem Tie-Break)
 
+use crate::thermal::ThermalGuard;
 use anyhow::{anyhow, bail, Context, Result};
-use contextra_ports::{EmbeddingProvider, StorageEngine, TextIndex, VectorIndex};
+use contextra_ports::{Clock, EmbeddingProvider, StorageEngine, SystemClock, TextIndex, VectorIndex};
 use contextra_rank::{rrf_fuse, ScoredItem};
 use contextra_store::{LsmConfig, LsmStorage};
 use contextra_text::Bm25Scorer;
@@ -132,7 +133,7 @@ impl ContextraDevEngine {
                 );
             }
         } else {
-            let init_tx = TxId::from(1u64);
+            let init_tx = TxId(1);
             let dim_u32 = u32::try_from(dimension).context("Dimension zu groß")?;
             storage
                 .put(init_tx, META_DIM_KEY, &dim_u32.to_le_bytes())
@@ -148,7 +149,7 @@ impl ContextraDevEngine {
         let last_store_tx = storage
             .last_tx_id()
             .await
-            .map(|t| t.inner())
+            .map(|t| t.0)
             .unwrap_or(1);
         let init_tx_id = read_u64_meta(&storage, META_NEXT_TX_ID_KEY)
             .await?
@@ -175,7 +176,7 @@ impl ContextraDevEngine {
             .await
             .map_err(|e| anyhow!("{e}"))?;
         if !stored_vecs.is_empty() {
-            let rebuild_tx = TxId::from(1u64);
+            let rebuild_tx = TxId(1);
             for (k, v) in stored_vecs {
                 if let Some(doc_id) = parse_prefixed_u64(&k, VEC_PREFIX) {
                     if let Some(vec_f32) = decode_f32_vec(&v, dimension) {
@@ -202,7 +203,7 @@ impl ContextraDevEngine {
     }
 
     fn alloc_tx(&self) -> TxId {
-        TxId::from(self.next_tx_id.fetch_add(1, Ordering::SeqCst))
+        TxId(self.next_tx_id.fetch_add(1, Ordering::SeqCst))
     }
 
     fn alloc_doc_id(&self) -> u64 {
@@ -290,7 +291,9 @@ impl ContextraDevEngine {
         repo_root: &Path,
         embedder: &dyn EmbeddingProvider,
     ) -> Result<IndexSummary> {
-        let start = std::time::Instant::now();
+        let clock = SystemClock::new();
+        let t0_ns = clock.monotonic_nanos();
+        let mut thermal = ThermalGuard::default();
         let files = collect_workspace_files(repo_root)?;
         let mut summary = IndexSummary {
             scanned_files: files.len(),
@@ -298,6 +301,7 @@ impl ContextraDevEngine {
         };
 
         for abs_path in files {
+            thermal.ensure_safe("index_workspace").await?;
             let rel_path = abs_path
                 .strip_prefix(repo_root)
                 .unwrap_or(&abs_path)
@@ -384,9 +388,10 @@ impl ContextraDevEngine {
                 });
             }
 
-            // Batch-Embedding in Gruppen zu 8 Chunks (speicherschonend für Vega 8 iGPU)
+            // Batch-Embedding in Gruppen zu 4 Chunks (thermisch & speicherschonend für Vega 8 iGPU)
             let mut all_vecs: Vec<Vec<f32>> = Vec::with_capacity(embed_inputs.len());
-            for batch_slice in embed_inputs.chunks(8) {
+            for batch_slice in embed_inputs.chunks(4) {
+                thermal.ensure_safe("embed_batch").await?;
                 let refs: Vec<&str> = batch_slice.iter().map(String::as_str).collect();
                 let batch_vecs = embedder
                     .embed_batch(&refs)
@@ -397,7 +402,7 @@ impl ContextraDevEngine {
 
             let mut doc_ids = Vec::with_capacity(stored_chunks.len());
             let mut pairs = Vec::with_capacity(stored_chunks.len());
-            for (chunk, vec) in stored_chunks.into_iter().zip(all_vecs.into_iter()) {
+            for (chunk, vec) in stored_chunks.into_iter().zip(all_vecs) {
                 doc_ids.push(chunk.doc_id);
                 pairs.push((chunk, vec, None));
             }
@@ -427,7 +432,7 @@ impl ContextraDevEngine {
 
         let status = self.status().await?;
         summary.total_active_chunks = status.active_chunks;
-        summary.elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
+        summary.elapsed_ms = clock.monotonic_nanos().saturating_sub(t0_ns) as f64 / 1_000_000.0;
         Ok(summary)
     }
 
@@ -438,7 +443,7 @@ impl ContextraDevEngine {
             .map_err(|e| anyhow!("{e}"))?;
         let mut out = Vec::with_capacity(hits.len());
         for (idx, h) in hits.into_iter().enumerate() {
-            if let Some(chunk) = self.load_chunk(h.id.inner()).await? {
+            if let Some(chunk) = self.load_chunk(h.doc_id.inner()).await? {
                 out.push(HybridHit {
                     chunk,
                     rrf_score: h.score,
@@ -463,7 +468,7 @@ impl ContextraDevEngine {
             .map_err(|e| anyhow!("{e}"))?;
         let mut out = Vec::with_capacity(hits.len());
         for (idx, h) in hits.into_iter().enumerate() {
-            if let Some(chunk) = self.load_chunk(h.id.inner()).await? {
+            if let Some(chunk) = self.load_chunk(h.doc_id.inner()).await? {
                 out.push(HybridHit {
                     chunk,
                     rrf_score: h.score,
@@ -510,7 +515,7 @@ impl ContextraDevEngine {
         let mut bm25_meta: BTreeMap<String, (usize, f32)> = BTreeMap::new();
         let mut bm25_items = Vec::with_capacity(bm25_docs.len());
         for (idx, d) in bm25_docs.into_iter().enumerate() {
-            let id_str = d.id.inner().to_string();
+            let id_str = d.doc_id.inner().to_string();
             bm25_meta.insert(id_str.clone(), (idx + 1, d.score));
             bm25_items.push(ScoredItem {
                 id: id_str,
@@ -522,7 +527,7 @@ impl ContextraDevEngine {
         let mut vec_meta: BTreeMap<String, (usize, f32)> = BTreeMap::new();
         let mut vec_items = Vec::with_capacity(vec_docs.len());
         for (idx, d) in vec_docs.into_iter().enumerate() {
-            let id_str = d.id.inner().to_string();
+            let id_str = d.doc_id.inner().to_string();
             vec_meta.insert(id_str.clone(), (idx + 1, d.score));
             vec_items.push(ScoredItem {
                 id: id_str,
@@ -634,9 +639,12 @@ fn decode_f32_vec(bytes: &[u8], expected_dim: usize) -> Option<Vec<f32>> {
     if bytes.len() != expected_dim * 4 {
         return None;
     }
+    let (chunks, rem) = bytes.as_chunks::<4>();
+    if !rem.is_empty() {
+        return None;
+    }
     let mut out = Vec::with_capacity(expected_dim);
-    for chunk in bytes.chunks_exact(4) {
-        let arr: [u8; 4] = chunk.try_into().ok()?;
+    for &arr in chunks {
         out.push(f32::from_le_bytes(arr));
     }
     Some(out)

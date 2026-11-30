@@ -10,13 +10,13 @@
 
 use anyhow::{anyhow, bail, Context, Result};
 use contextra_ports::{
-    BoxFuture, EmbeddingError, EmbeddingProvider, LlmTextGenerator, QueryRewriteOutput,
-    QueryRewriter,
+    BoxFuture, Clock, EmbeddingError, EmbeddingProvider, LlmTextGenerator, QueryRewriter,
+    ScoredEntry, SystemClock,
 };
 use contextra_types::ContextraError;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 
@@ -102,10 +102,8 @@ impl LocalOllamaClient {
                 return Self::new(url);
             }
         }
-        if let Ok(env_host) = std::env::var("CONTEXTRA_OLLAMA_URL") {
-            if !env_host.trim().is_empty() {
-                return Self::new(&env_host);
-            }
+        if let Some(env_host) = read_ollama_env_url() {
+            return Self::new(&env_host);
         }
         let primary = Self::new(DEFAULT_VULKAN_ENDPOINT)?;
         if primary.ping().await {
@@ -274,6 +272,16 @@ impl LocalOllamaClient {
         Ok(out)
     }
 
+    /// Entlädt ein Modell sofort aus VRAM/RAM (`keep_alive: 0`), um GPU-Abwärme und Speicher sofort freizugeben.
+    pub async fn unload_model(&self, model: &str) {
+        let body = json!({
+            "model": model,
+            "prompt": "",
+            "keep_alive": 0
+        });
+        let _ = self.request_json("POST", "/api/generate", Some(&body)).await;
+    }
+
     /// Erzeugt Batch-Embeddings über `/api/embed`.
     pub async fn embed_texts(&self, model: &str, texts: &[&str]) -> Result<Vec<Vec<f32>>> {
         if texts.is_empty() {
@@ -336,7 +344,8 @@ impl LocalOllamaClient {
             }
         });
 
-        let start = Instant::now();
+        let clock = SystemClock::new();
+        let t0_ns = clock.monotonic_nanos();
         let resp = match self.request_json("POST", "/api/chat", Some(&payload)).await {
             Ok(v) => v,
             Err(_) => {
@@ -346,7 +355,7 @@ impl LocalOllamaClient {
                 self.request_json("POST", "/api/chat", Some(&payload)).await?
             }
         };
-        let wall_ms = start.elapsed().as_secs_f64() * 1000.0;
+        let wall_ms = clock.monotonic_nanos().saturating_sub(t0_ns) as f64 / 1_000_000.0;
 
         let content = resp
             .get("message")
@@ -544,10 +553,15 @@ impl LocalOllamaGenerator {
         self.max_tokens = max_tokens;
         self
     }
+}
 
-    pub fn model(&self) -> &str {
-        &self.model
-    }
+#[allow(clippy::disallowed_methods)]
+fn read_ollama_env_url() -> Option<String> {
+    // P28-Randadapter: Einzige autorisierte Auslesestelle für CLI-Umgebungsvariable.
+    std::env::var("CONTEXTRA_OLLAMA_URL")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
 }
 
 impl LlmTextGenerator for LocalOllamaGenerator {
@@ -570,18 +584,17 @@ impl QueryRewriter for LocalOllamaGenerator {
     fn rewrite<'a>(
         &'a self,
         original_query: &'a str,
-        context_snippets: &'a [&'a str],
-        round: usize,
+        current_results: &'a [ScoredEntry],
     ) -> BoxFuture<'a, contextra_types::Result<Vec<String>>> {
         Box::pin(async move {
-            let ctx_preview = context_snippets
+            let ctx_preview = current_results
                 .iter()
                 .take(3)
-                .copied()
+                .map(|e| e.id.as_str())
                 .collect::<Vec<_>>()
                 .join("\n---\n");
             let prompt = format!(
-                "Erzeuge für Runde {round} genau 2 präzise technische Suchanfragen (eine pro Zeile, ohne Nummerierung, ohne Aufzählungszeichen) für die hybride Code- und Spezifikationssuche in Contextra.\nUrsprungsfrage: {original_query}\nBisheriger Kontext:\n{ctx_preview}"
+                "Erzeuge genau 2 präzise technische Suchanfragen (eine pro Zeile, ohne Nummerierung, ohne Aufzählungszeichen) für die hybride Code- und Spezifikationssuche in Contextra.\nUrsprungsfrage: {original_query}\nBisherige Treffer:\n{ctx_preview}"
             );
             let res = self
                 .client
@@ -604,22 +617,6 @@ impl QueryRewriter for LocalOllamaGenerator {
                 queries.push(original_query.to_string());
             }
             Ok(queries)
-        })
-    }
-
-    fn rewrite_structured<'a>(
-        &'a self,
-        original_query: &'a str,
-        context_snippets: &'a [&'a str],
-        round: usize,
-    ) -> BoxFuture<'a, contextra_types::Result<QueryRewriteOutput>> {
-        Box::pin(async move {
-            let sub = self.rewrite(original_query, context_snippets, round).await?;
-            Ok(QueryRewriteOutput {
-                dense_queries: sub.clone(),
-                lexical_queries: sub,
-                entity_hints: Vec::new(),
-            })
         })
     }
 }
