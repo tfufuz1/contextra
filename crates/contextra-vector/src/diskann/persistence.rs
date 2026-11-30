@@ -70,12 +70,15 @@ impl DiskAnnIndex {
 
         // Inkrementeller Pfad
         let tmp_path = crate::persistence::durable::unique_tmp_path(&self.inner.config.index_path);
-        self.write_incremental_to_file_sync(&tmp_path, &pending)?;
+        if let Err(e) = self.write_incremental_to_file_sync(&tmp_path, &pending) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(e);
+        }
 
         // Atomares Rename + Parent-fsync (INV-DISKANN-1, P3)
         let index_path = self.inner.config.index_path.clone();
         crate::persistence::durable::sync_and_publish(&tmp_path, &index_path)
-            .map_err(|e| VectorError::Io(format!("durable publish: {e}")))?;
+            .map_err(VectorError::from)?;
 
         let pending_wal = self.inner.config.index_path.with_extension("pending.wal");
         if pending_wal.exists() {

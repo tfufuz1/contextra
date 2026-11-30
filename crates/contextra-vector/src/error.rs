@@ -129,6 +129,10 @@ pub enum VectorError {
     /// Vom Indexmodul nicht unterstützte Fähigkeit.
     #[error("unsupported capability: {0}")]
     Unsupported(String),
+
+    /// Verzeichnis-Synchronisation auf dieser Plattform/diesem Dateisystem nicht verfügbar (D-10).
+    #[error("directory sync unavailable: {0}")]
+    DirSyncUnavailable(String),
 }
 
 /// Standard-Ergebnistyp von `contextra-vector`.

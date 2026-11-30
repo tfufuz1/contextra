@@ -54,6 +54,9 @@ impl From<VectorError> for contextra_types::ContextraError {
             VectorError::Unsupported(msg) => {
                 contextra_types::ContextraError::capability_unsupported("vector", msg)
             }
+            VectorError::DirSyncUnavailable(msg) => {
+                contextra_types::ContextraError::capability_unsupported("dir_sync", msg)
+            }
         }
     }
 }

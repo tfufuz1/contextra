@@ -79,6 +79,18 @@ impl From<DurableError> for io::Error {
     }
 }
 
+impl From<DurableError> for crate::error::VectorError {
+    fn from(e: DurableError) -> Self {
+        if matches!(e.step, DurableStep::DirOpen | DurableStep::DirSync)
+            && (cfg!(windows) || e.source.kind() == io::ErrorKind::Unsupported)
+        {
+            Self::DirSyncUnavailable(e.to_string())
+        } else {
+            Self::Io(e.to_string())
+        }
+    }
+}
+
 fn err(step: DurableStep) -> impl FnOnce(io::Error) -> DurableError {
     move |source| DurableError { step, source }
 }
@@ -148,9 +160,15 @@ pub fn sync_file(file: &File) -> io::Result<()> {
 fn sync_parent<F: FsOps>(fs: &F, dest: &Path) -> Result<(), DurableError> {
     #[cfg(windows)]
     {
-        // Tier 2 (D-10): Verzeichnis-Sync unter Windows nicht verfügbar; dokumentiertes No-op.
+        // Tier 2 (D-10): Verzeichnis-Sync unter Windows nicht verlässlich verfügbar -> typisierter Fehler.
         let _ = (fs, dest);
-        Ok(())
+        Err(DurableError {
+            step: DurableStep::DirSync,
+            source: io::Error::new(
+                io::ErrorKind::Unsupported,
+                "directory sync unavailable on Windows (Tier 2, D-10)",
+            ),
+        })
     }
     #[cfg(not(windows))]
     {
@@ -325,6 +343,10 @@ pub fn sweep_stale_tmp(dir: &Path, stem: &str) -> io::Result<usize> {
         let name = entry.file_name();
         let name = name.to_string_lossy();
         if name.starts_with(&prefix) && name.ends_with(".tmp") {
+            let is_regular_file = entry.file_type().map(|ft| ft.is_file()).unwrap_or(false);
+            if !is_regular_file {
+                continue;
+            }
             std::fs::remove_file(entry.path())?;
             removed += 1;
         }
@@ -448,7 +470,10 @@ mod tests {
                 w.commit().map(|_| ())
             })();
             #[cfg(windows)]
-            if matches!(step, DurableStep::DirOpen | DurableStep::DirSync) {
+            if step == DurableStep::DirOpen {
+                // Auf Windows wird bereits sync_parent mit DurableStep::DirSync abgebrochen.
+                let e = res.expect_err("fault must surface");
+                assert_eq!(e.step, DurableStep::DirSync);
                 continue;
             }
             let e = res.expect_err("fault must surface");
@@ -527,5 +552,86 @@ mod tests {
         assert!(s.is_poisoned());
         s.clear();
         assert!(!s.is_poisoned());
+    }
+
+    #[test]
+    fn simulated_dir_sync_unsupported_maps_to_dir_sync_unavailable() {
+        struct UnsupportedDirSyncFs(DurableStep);
+        impl FsOps for UnsupportedDirSyncFs {
+            fn create_new(&self, p: &Path) -> io::Result<File> {
+                RealFs.create_new(p)
+            }
+            fn before_write(&self) -> io::Result<()> {
+                Ok(())
+            }
+            fn sync_file(&self, f: &File) -> io::Result<()> {
+                RealFs.sync_file(f)
+            }
+            fn rename(&self, a: &Path, b: &Path) -> io::Result<()> {
+                RealFs.rename(a, b)
+            }
+            fn open_dir(&self, d: &Path) -> io::Result<File> {
+                if self.0 == DurableStep::DirOpen {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Unsupported,
+                        "dir open unsupported",
+                    ));
+                }
+                RealFs.open_dir(d)
+            }
+            fn sync_dir(&self, d: &File) -> io::Result<()> {
+                if self.0 == DurableStep::DirSync {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Unsupported,
+                        "dir sync unsupported",
+                    ));
+                }
+                RealFs.sync_dir(d)
+            }
+        }
+
+        for step in [DurableStep::DirOpen, DurableStep::DirSync] {
+            let d = tempfile::tempdir().unwrap();
+            let dest = d.path().join("d10.hnsw");
+            let mut w = AtomicFileWriter::create_with(UnsupportedDirSyncFs(step), &dest).unwrap();
+            w.write_all(b"DATA").unwrap();
+            let err = w.commit().expect_err("dir sync failure must surface");
+            assert_eq!(err.step, step);
+            let vec_err = crate::error::VectorError::from(err);
+            assert!(
+                matches!(vec_err, crate::error::VectorError::DirSyncUnavailable(_)),
+                "expected DirSyncUnavailable, got {vec_err:?}"
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_dir_sync_returns_dir_sync_unavailable() {
+        let d = tempfile::tempdir().unwrap();
+        let dest = d.path().join("win.hnsw");
+        let err = write_atomic_bytes(&dest, b"WIN").expect_err("Windows dir sync must fail");
+        assert_eq!(err.step, DurableStep::DirSync);
+        let vec_err = crate::error::VectorError::from(err);
+        assert!(matches!(
+            vec_err,
+            crate::error::VectorError::DirSyncUnavailable(_)
+        ));
+    }
+
+    #[test]
+    fn sweep_skips_directories_and_symlinks() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join(".idx.hnsw.dir.tmp")).unwrap();
+        #[cfg(unix)]
+        {
+            let target = d.path().join("real_target");
+            std::fs::write(&target, b"keep").unwrap();
+            std::os::unix::fs::symlink(&target, d.path().join(".idx.hnsw.link.tmp")).unwrap();
+        }
+        assert_eq!(sweep_stale_tmp(d.path(), "idx.hnsw").unwrap(), 0);
+        assert!(d.path().join(".idx.hnsw.dir.tmp").is_dir());
+        #[cfg(unix)]
+        assert!(d.path().join(".idx.hnsw.link.tmp").is_symlink());
     }
 }
