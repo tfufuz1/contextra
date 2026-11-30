@@ -24,8 +24,7 @@ CLAUDE.local.md
 .nix-profile
 
 # Build-/Lint-Logs
-*.log
-clippy*.log
+
 *_output.txt
 contextra_orphaned_checkpoints.json
 *_orphaned_checkpoints.json

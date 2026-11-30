@@ -1,0 +1,372 @@
+$ cargo bench -p contextra-vector --bench filtered_search_selectivity_bench --locked --features experimental-diskann -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot
+# cwd=/home/freddy/Projekte/contextra wiederholungen=3
+
+
+##### Lauf 1/3
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:73:50
+   |
+73 |                 contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:76:50
+   |
+76 |                 contextra_types::ContextraError::GraphRepairFailed(
+   |                                                  ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:46
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:46
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                              ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:59:48
+   |
+59 |                     return Err(ContextraError::GraphRepairFailed(
+   |                                                ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:74:40
+   |
+74 |             return Err(ContextraError::GraphRepairFailed(
+   |                                        ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated trait `contextra_ports::Purger`: Ersetzt durch ErasureLayer (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:44
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                            ^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:52
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                                    ^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:339:56
+    |
+339 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:726:56
+    |
+726 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:139:56
+    |
+139 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::HnswConnectivityDegraded::deleted_ratio`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:73
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                                                         ^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::GraphRepairFailed::0`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:64
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                                                ^
+
+warning: `contextra-vector` (lib) generated 13 warnings
+    Finished `bench` profile [optimized] target(s) in 0.23s
+     Running benches/filtered_search_selectivity_bench.rs (target/release/deps/filtered_search_selectivity_bench-ded7d9add43dbc6f)
+Gnuplot not found, using plotters backend
+[selectivity_50_percent] Recall@10: 0.9960 (99.6%), Avg Latency: 1055.14 µs
+Benchmarking FilteredSearch_Selectivity/selectivity_50_percent
+Benchmarking FilteredSearch_Selectivity/selectivity_50_percent: Warming up for 1.0000 s
+Benchmarking FilteredSearch_Selectivity/selectivity_50_percent: Collecting 50 samples in estimated 3.2915 s (5100 iterations)
+Benchmarking FilteredSearch_Selectivity/selectivity_50_percent: Analyzing
+FilteredSearch_Selectivity/selectivity_50_percent
+                        time:   [528.96 µs 542.63 µs 557.46 µs]
+Found 3 outliers among 50 measurements (6.00%)
+  3 (6.00%) high mild
+[selectivity_20_percent] Recall@10: 0.9560 (95.6%), Avg Latency: 766.38 µs
+Benchmarking FilteredSearch_Selectivity/selectivity_20_percent
+Benchmarking FilteredSearch_Selectivity/selectivity_20_percent: Warming up for 1.0000 s
+Benchmarking FilteredSearch_Selectivity/selectivity_20_percent: Collecting 50 samples in estimated 3.1723 s (550 iterations)
+Benchmarking FilteredSearch_Selectivity/selectivity_20_percent: Analyzing
+FilteredSearch_Selectivity/selectivity_20_percent
+                        time:   [5.7521 ms 5.9127 ms 6.1010 ms]
+Found 3 outliers among 50 measurements (6.00%)
+  2 (4.00%) high mild
+  1 (2.00%) high severe
+[selectivity_05_percent] Recall@10: 0.3200 (32.0%), Avg Latency: 8114.00 µs
+Benchmarking FilteredSearch_Selectivity/selectivity_05_percent
+Benchmarking FilteredSearch_Selectivity/selectivity_05_percent: Warming up for 1.0000 s
+Benchmarking FilteredSearch_Selectivity/selectivity_05_percent: Collecting 50 samples in estimated 4.2198 s (3825 iterations)
+Benchmarking FilteredSearch_Selectivity/selectivity_05_percent: Analyzing
+FilteredSearch_Selectivity/selectivity_05_percent
+                        time:   [921.06 µs 954.80 µs 993.71 µs]
+Found 4 outliers among 50 measurements (8.00%)
+  4 (8.00%) high mild
+[selectivity_01_percent] Recall@10: 0.0600 (6.0%), Avg Latency: 947.04 µs
+Benchmarking FilteredSearch_Selectivity/selectivity_01_percent
+Benchmarking FilteredSearch_Selectivity/selectivity_01_percent: Warming up for 1.0000 s
+Benchmarking FilteredSearch_Selectivity/selectivity_01_percent: Collecting 50 samples in estimated 3.1241 s (550 iterations)
+Benchmarking FilteredSearch_Selectivity/selectivity_01_percent: Analyzing
+FilteredSearch_Selectivity/selectivity_01_percent
+                        time:   [5.4975 ms 6.1627 ms 6.7655 ms]
+Found 9 outliers among 50 measurements (18.00%)
+  8 (16.00%) low severe
+  1 (2.00%) high mild
+
+
+##### Lauf 2/3
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:73:50
+   |
+73 |                 contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:76:50
+   |
+76 |                 contextra_types::ContextraError::GraphRepairFailed(
+   |                                                  ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:46
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:46
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                              ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:59:48
+   |
+59 |                     return Err(ContextraError::GraphRepairFailed(
+   |                                                ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:74:40
+   |
+74 |             return Err(ContextraError::GraphRepairFailed(
+   |                                        ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated trait `contextra_ports::Purger`: Ersetzt durch ErasureLayer (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:44
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                            ^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:52
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                                    ^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:339:56
+    |
+339 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:726:56
+    |
+726 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:139:56
+    |
+139 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::HnswConnectivityDegraded::deleted_ratio`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:73
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                                                         ^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::GraphRepairFailed::0`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:64
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                                                ^
+
+warning: `contextra-vector` (lib) generated 13 warnings
+    Finished `bench` profile [optimized] target(s) in 0.22s
+     Running benches/filtered_search_selectivity_bench.rs (target/release/deps/filtered_search_selectivity_bench-ded7d9add43dbc6f)
+Gnuplot not found, using plotters backend
+[selectivity_50_percent] Recall@10: 0.9960 (99.6%), Avg Latency: 1059.96 µs
+Benchmarking FilteredSearch_Selectivity/selectivity_50_percent
+Benchmarking FilteredSearch_Selectivity/selectivity_50_percent: Warming up for 1.0000 s
+
+Warning: Unable to complete 50 samples in 3.0s. You may wish to increase target time to 3.1s, enable flat sampling, or reduce sample count to 30.
+Benchmarking FilteredSearch_Selectivity/selectivity_50_percent: Collecting 50 samples in estimated 3.0761 s (1275 iterations)
+Benchmarking FilteredSearch_Selectivity/selectivity_50_percent: Analyzing
+FilteredSearch_Selectivity/selectivity_50_percent
+                        time:   [926.21 µs 1.2483 ms 1.7120 ms]
+[selectivity_20_percent] Recall@10: 0.9560 (95.6%), Avg Latency: 878.04 µs
+Benchmarking FilteredSearch_Selectivity/selectivity_20_percent
+Benchmarking FilteredSearch_Selectivity/selectivity_20_percent: Warming up for 1.0000 s
+
+Warning: Unable to complete 50 samples in 3.0s. You may wish to increase target time to 3.5s, enable flat sampling, or reduce sample count to 30.
+Benchmarking FilteredSearch_Selectivity/selectivity_20_percent: Collecting 50 samples in estimated 3.5196 s (1275 iterations)
+Benchmarking FilteredSearch_Selectivity/selectivity_20_percent: Analyzing
+FilteredSearch_Selectivity/selectivity_20_percent
+                        time:   [1.9394 ms 2.6823 ms 3.6800 ms]
+[selectivity_05_percent] Recall@10: 0.3200 (32.0%), Avg Latency: 919.50 µs
+Benchmarking FilteredSearch_Selectivity/selectivity_05_percent
+Benchmarking FilteredSearch_Selectivity/selectivity_05_percent: Warming up for 1.0000 s
+
+Warning: Unable to complete 50 samples in 3.0s. You may wish to increase target time to 5.1s, enable flat sampling, or reduce sample count to 20.
+Benchmarking FilteredSearch_Selectivity/selectivity_05_percent: Collecting 50 samples in estimated 5.0785 s (1275 iterations)
+Benchmarking FilteredSearch_Selectivity/selectivity_05_percent: Analyzing
+FilteredSearch_Selectivity/selectivity_05_percent
+                        time:   [1.6391 ms 2.2405 ms 3.0948 ms]
+[selectivity_01_percent] Recall@10: 0.0600 (6.0%), Avg Latency: 1332.00 µs
+Benchmarking FilteredSearch_Selectivity/selectivity_01_percent
+Benchmarking FilteredSearch_Selectivity/selectivity_01_percent: Warming up for 1.0000 s
+Benchmarking FilteredSearch_Selectivity/selectivity_01_percent: Collecting 50 samples in estimated 3.5416 s (3825 iterations)
+Benchmarking FilteredSearch_Selectivity/selectivity_01_percent: Analyzing
+FilteredSearch_Selectivity/selectivity_01_percent
+                        time:   [912.23 µs 937.57 µs 964.12 µs]
+Found 3 outliers among 50 measurements (6.00%)
+  3 (6.00%) high mild
+
+
+##### Lauf 3/3
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:73:50
+   |
+73 |                 contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:76:50
+   |
+76 |                 contextra_types::ContextraError::GraphRepairFailed(
+   |                                                  ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:46
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:46
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                              ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:59:48
+   |
+59 |                     return Err(ContextraError::GraphRepairFailed(
+   |                                                ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:74:40
+   |
+74 |             return Err(ContextraError::GraphRepairFailed(
+   |                                        ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated trait `contextra_ports::Purger`: Ersetzt durch ErasureLayer (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:44
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                            ^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:52
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                                    ^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:339:56
+    |
+339 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:726:56
+    |
+726 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:139:56
+    |
+139 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::HnswConnectivityDegraded::deleted_ratio`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:73
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                                                         ^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::GraphRepairFailed::0`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:64
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                                                ^
+
+warning: `contextra-vector` (lib) generated 13 warnings
+    Finished `bench` profile [optimized] target(s) in 0.15s
+     Running benches/filtered_search_selectivity_bench.rs (target/release/deps/filtered_search_selectivity_bench-ded7d9add43dbc6f)
+Gnuplot not found, using plotters backend
+[selectivity_50_percent] Recall@10: 0.9960 (99.6%), Avg Latency: 6810.52 µs
+Benchmarking FilteredSearch_Selectivity/selectivity_50_percent
+Benchmarking FilteredSearch_Selectivity/selectivity_50_percent: Warming up for 1.0000 s
+Benchmarking FilteredSearch_Selectivity/selectivity_50_percent: Collecting 50 samples in estimated 5.9181 s (2550 iterations)
+Benchmarking FilteredSearch_Selectivity/selectivity_50_percent: Analyzing
+FilteredSearch_Selectivity/selectivity_50_percent
+                        time:   [561.66 µs 580.63 µs 598.49 µs]
+[selectivity_20_percent] Recall@10: 0.9560 (95.6%), Avg Latency: 1099.40 µs
+Benchmarking FilteredSearch_Selectivity/selectivity_20_percent
+Benchmarking FilteredSearch_Selectivity/selectivity_20_percent: Warming up for 1.0000 s
+Benchmarking FilteredSearch_Selectivity/selectivity_20_percent: Collecting 50 samples in estimated 3.8081 s (3825 iterations)
+Benchmarking FilteredSearch_Selectivity/selectivity_20_percent: Analyzing
+FilteredSearch_Selectivity/selectivity_20_percent
+                        time:   [817.20 µs 845.69 µs 873.59 µs]
+Found 3 outliers among 50 measurements (6.00%)
+  3 (6.00%) high mild
+[selectivity_05_percent] Recall@10: 0.3200 (32.0%), Avg Latency: 849.46 µs
+Benchmarking FilteredSearch_Selectivity/selectivity_05_percent
+Benchmarking FilteredSearch_Selectivity/selectivity_05_percent: Warming up for 1.0000 s
+
+Warning: Unable to complete 50 samples in 3.0s. You may wish to increase target time to 3.3s, enable flat sampling, or reduce sample count to 30.
+Benchmarking FilteredSearch_Selectivity/selectivity_05_percent: Collecting 50 samples in estimated 3.3478 s (1275 iterations)
+Benchmarking FilteredSearch_Selectivity/selectivity_05_percent: Analyzing
+FilteredSearch_Selectivity/selectivity_05_percent
+                        time:   [1.5965 ms 2.1457 ms 2.9454 ms]
+[selectivity_01_percent] Recall@10: 0.0600 (6.0%), Avg Latency: 1458.74 µs
+Benchmarking FilteredSearch_Selectivity/selectivity_01_percent
+Benchmarking FilteredSearch_Selectivity/selectivity_01_percent: Warming up for 1.0000 s
+Benchmarking FilteredSearch_Selectivity/selectivity_01_percent: Collecting 50 samples in estimated 3.9539 s (3825 iterations)
+Benchmarking FilteredSearch_Selectivity/selectivity_01_percent: Analyzing
+FilteredSearch_Selectivity/selectivity_01_percent
+                        time:   [930.37 µs 959.11 µs 989.42 µs]
+Found 1 outliers among 50 measurements (2.00%)
+  1 (2.00%) high severe
+

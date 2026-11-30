@@ -1,0 +1,87 @@
+$ cargo bench -p contextra-vector --bench overfetch_selectivity --locked --no-run
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:73:50
+   |
+73 |                 contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:76:50
+   |
+76 |                 contextra_types::ContextraError::GraphRepairFailed(
+   |                                                  ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:46
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:46
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                              ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:59:48
+   |
+59 |                     return Err(ContextraError::GraphRepairFailed(
+   |                                                ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:74:40
+   |
+74 |             return Err(ContextraError::GraphRepairFailed(
+   |                                        ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated trait `contextra_ports::Purger`: Ersetzt durch ErasureLayer (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:44
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                            ^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:52
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                                    ^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:339:56
+    |
+339 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:726:56
+    |
+726 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:139:56
+    |
+139 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::HnswConnectivityDegraded::deleted_ratio`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:73
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                                                         ^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::GraphRepairFailed::0`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:64
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                                                ^
+
+warning: `contextra-vector` (lib) generated 13 warnings
+   Compiling contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+    Finished `bench` profile [optimized] target(s) in 11.34s
+  Executable benches/overfetch_selectivity.rs (target/release/deps/overfetch_selectivity-af594886ad62f9cd)

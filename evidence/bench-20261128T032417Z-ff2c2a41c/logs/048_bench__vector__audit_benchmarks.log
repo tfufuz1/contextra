@@ -1,0 +1,138 @@
+$ cargo bench -p contextra-vector --bench audit_benchmarks --locked
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:73:50
+   |
+73 |                 contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:76:50
+   |
+76 |                 contextra_types::ContextraError::GraphRepairFailed(
+   |                                                  ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:46
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:46
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                              ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:59:48
+   |
+59 |                     return Err(ContextraError::GraphRepairFailed(
+   |                                                ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:74:40
+   |
+74 |             return Err(ContextraError::GraphRepairFailed(
+   |                                        ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated trait `contextra_ports::Purger`: Ersetzt durch ErasureLayer (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:44
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                            ^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:52
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                                    ^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:339:56
+    |
+339 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:726:56
+    |
+726 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:139:56
+    |
+139 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::HnswConnectivityDegraded::deleted_ratio`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:73
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                                                         ^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::GraphRepairFailed::0`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:64
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                                                ^
+
+warning: `contextra-vector` (lib) generated 13 warnings
+    Finished `bench` profile [optimized] target(s) in 0.19s
+     Running benches/audit_benchmarks.rs (target/release/deps/audit_benchmarks-9b324de5c5a493b8)
+===============================================================================
+                   CONTEXTRA-INDEX EMPIRICAL AUDIT BENCHMARKS                   
+===============================================================================
+
+--- 1. DISTANCE METRIC THROUGHPUT & SIMD SPEEDUP (1536-dim, 100,000 ops) ---
+Metric       	Scalar (ms)	SIMD (ms)	Throughput (ops/s)	Speedup
+Cosine       	207.57		174.65		5.73e5		1.19x
+Euclidean    	187.69		175.61		5.69e5		1.07x
+DotProduct   	172.10		672.83		1.49e5		0.26x
+
+--- 2. HNSW BUILD TIME VS DATASET SIZE (128-dim, M=16, ef_construction=200) ---
+N       	Build Time (ms)	Throughput (vec/sec)
+100		44.72		2236.3
+1000		2374.75		421.1
+5000		5634.62		887.4
+
+--- 3. RECALL VS SEARCH LATENCY PARETO FRONT (N=1,000, 128-dim) ---
+ef_search	p50 (µs)	p95 (µs)	p99 (µs)	Recall@10
+8		147.8		727.5		901.3		0.9960
+16		808.5		1255.3		1294.0		0.9980
+32		118.2		154.1		172.0		1.0000
+64		240.3		459.3		538.5		1.0000
+128		331.8		437.4		575.6		1.0000
+256		537.9		866.2		1227.3		1.0000
+
+--- 4. MEMORY FOOTPRINT & SQ8 REDUCTION FACTOR (2,000 vectors) ---
+Dimension	Unquantized (MB)	SQ8 Quantized (MB)	Reduction Factor	Recall@10 Loss
+128		1.34			0.60			2.22x			0.0050
+384		3.29			1.09			3.01x			0.0050
+768		6.22			1.82			3.41x			0.0100
+
+--- 5. HNSW WRITE THROUGHPUT SCALING (50,000 Base Vectors, 1,000 Total Inserts) ---
+Building base index with 50000 vectors...
+Base index of 50000 vectors built in 128.96s
+Threads	Total Inserts	Elapsed (ms)	Throughput (vec/s)	Scaling Factor
+1	1000		983.34		1016.9		1.00x
+2	1000		1075.81		929.5		0.91x
+4	1000		1114.24		897.5		0.88x
+8	1000		1117.33		895.0		0.88x
+16	1000		1123.71		889.9		0.88x
+
+--- 6. HNSW MIXED WORKLOAD BENCHMARK (Concurrent Reads + High Write Load) ---
+Baseline Search Latency (Idle Index, 50k vectors):
+  Mean: 952.2 µs, P50: 881.2 µs, P95: 1405.0 µs, P99: 1847.7 µs
+
+Mixed Workload Search Latency (Under 16 Parallel Insert Tasks):
+  Mean: 978.0 µs, P50: 943.6 µs, P95: 1318.4 µs, P99: 1502.3 µs
+  Search Latency Degradation Factor: 1.03x (under concurrent write load)
+
+===============================================================================
+                          AUDIT BENCHMARKS COMPLETE                            
+===============================================================================

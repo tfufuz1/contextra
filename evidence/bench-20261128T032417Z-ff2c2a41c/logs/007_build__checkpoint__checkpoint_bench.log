@@ -1,0 +1,63 @@
+$ cargo bench -p contextra-checkpoint --bench checkpoint_bench --locked --no-run
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1
+
+   Compiling getrandom v0.3.4
+   Compiling libc v0.2.189
+   Compiling syn v2.0.119
+   Compiling memchr v2.8.3
+   Compiling futures-sink v0.3.34
+   Compiling futures-core v0.3.34
+   Compiling crypto-common v0.1.7
+   Compiling crossbeam-epoch v0.9.20
+   Compiling tracing-core v0.1.36
+   Compiling digest v0.10.7
+   Compiling futures-util v0.3.34
+   Compiling futures-channel v0.3.34
+   Compiling sha2 v0.10.9
+   Compiling regex-automata v0.4.18
+   Compiling serde_json v1.0.151
+   Compiling crossbeam-deque v0.8.7
+   Compiling quick-error v1.2.3
+   Compiling fnv v1.0.7
+   Compiling rayon-core v1.13.0
+   Compiling bit-vec v0.8.0
+   Compiling parking_lot_core v0.9.12
+   Compiling errno v0.3.14
+   Compiling rand_core v0.9.5
+   Compiling signal-hook-registry v1.4.8
+   Compiling parking_lot v0.12.5
+   Compiling socket2 v0.6.5
+   Compiling mio v1.2.2
+   Compiling getrandom v0.4.3
+   Compiling tokio v1.53.1
+   Compiling wait-timeout v0.2.1
+   Compiling futures-io v0.3.34
+   Compiling tempfile v3.27.0
+   Compiling regex v1.13.1
+   Compiling tinytemplate v1.2.1
+   Compiling rayon v1.12.0
+   Compiling futures v0.3.34
+   Compiling rusty-fork v0.3.1
+   Compiling rand v0.9.5
+   Compiling rand_xorshift v0.4.0
+   Compiling bit-set v0.8.0
+   Compiling is-terminal v0.4.17
+   Compiling unarray v0.1.4
+   Compiling zerocopy-derive v0.8.56
+   Compiling tracing-attributes v0.1.31
+   Compiling tracing v0.1.44
+   Compiling zerocopy v0.8.56
+   Compiling ahash v0.8.12
+   Compiling half v2.7.1
+   Compiling ppv-lite86 v0.2.21
+   Compiling contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+   Compiling ciborium-ll v0.2.2
+   Compiling rand_chacha v0.9.0
+   Compiling ciborium v0.2.2
+   Compiling proptest v1.11.0
+   Compiling criterion v0.5.1
+   Compiling contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+   Compiling contextra-checkpoint v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-checkpoint)
+   Compiling contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit)
+    Finished `bench` profile [optimized] target(s) in 2m 23s
+  Executable benches/checkpoint_bench.rs (target/release/deps/checkpoint_bench-3d826e83b8b58ddb)

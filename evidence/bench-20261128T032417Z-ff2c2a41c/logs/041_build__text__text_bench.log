@@ -1,0 +1,9 @@
+$ cargo bench -p contextra-text --bench text_bench --locked --no-run
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1
+
+   Compiling regex-automata v0.4.18
+   Compiling regex v1.13.1
+   Compiling contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text)
+   Compiling criterion v0.5.1
+    Finished `bench` profile [optimized] target(s) in 1m 22s
+  Executable benches/text_bench.rs (target/release/deps/text_bench-2163c38a6527663b)

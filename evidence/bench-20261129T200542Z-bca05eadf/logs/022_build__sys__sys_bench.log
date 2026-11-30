@@ -1,0 +1,11 @@
+$ cargo bench -p contextra-sys --bench sys_bench --locked --no-run
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1 timeout=7200s speicherlimit=0.0GiB TMPDIR=/home/freddy/Projekte/contextra/evidence/bench-20261129T200542Z-bca05eadf/tmp
+
+   Compiling ahash v0.8.12
+   Compiling contextra-sys v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sys)
+   Compiling criterion v0.5.1
+   Compiling contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+   Compiling contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+   Compiling contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit)
+    Finished `bench` profile [optimized] target(s) in 1m 16s
+  Executable benches/sys_bench.rs (target/release/deps/sys_bench-67b9490692041d64)

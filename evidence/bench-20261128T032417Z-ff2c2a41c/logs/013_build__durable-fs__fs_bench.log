@@ -1,0 +1,30 @@
+$ cargo bench -p contextra-durable-fs --bench fs_bench --locked --no-run
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1
+
+   Compiling serde_core v1.0.229
+   Compiling serde v1.0.229
+   Compiling syn v2.0.119
+   Compiling syn v3.0.4
+   Compiling futures-core v0.3.34
+   Compiling futures-task v0.3.34
+   Compiling tokio v1.53.1
+   Compiling futures-channel v0.3.34
+   Compiling futures-util v0.3.34
+   Compiling futures v0.3.34
+   Compiling serde_derive v1.0.229
+   Compiling thiserror-impl v2.0.20
+   Compiling serde_json v1.0.151
+   Compiling zerocopy-derive v0.8.56
+   Compiling thiserror v2.0.20
+   Compiling contextra-durable-fs v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-durable-fs)
+   Compiling zerocopy v0.8.56
+   Compiling tinytemplate v1.2.1
+   Compiling half v2.7.1
+   Compiling ppv-lite86 v0.2.21
+   Compiling ciborium-ll v0.2.2
+   Compiling rand_chacha v0.9.0
+   Compiling ciborium v0.2.2
+   Compiling proptest v1.11.0
+   Compiling criterion v0.5.1
+    Finished `bench` profile [optimized] target(s) in 1m 50s
+  Executable benches/fs_bench.rs (target/release/deps/fs_bench-6c9b1be9a26263a2)

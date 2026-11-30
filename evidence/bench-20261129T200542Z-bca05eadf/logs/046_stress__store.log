@@ -1,0 +1,1763 @@
+
+$ cargo test --release -p contextra-store --locked --no-fail-fast --features fault-injection,inspect,legacy-wal-key,test-hooks --no-run --lib --test adaptive_compaction_determinism --test adaptive_compaction_regression --test adaptive_compaction_tombstone --test amplification_benchmark --test blocking_util_pool_measurement --test budget_drift --test campaign_fuzzregress_memtable_concurrent --test campaign_j11_h3 --test campaign_j11_memory_deletion --test campaign_j21_hypotheses --test campaign_j41_store --test campaign_j42_audit --test campaign_prop_lsm_ops --test campaign_stress_store --test chaos_bitflip_sstable --test chaos_dropped_write --test chaos_matrix --test chaos_memory_pressure --test chaos_power_cut --test chaos_task_massacre --test commit_cancel_chain_consistency --test commit_cancellation_atomicity --test commit_core_batch_rollback --test commit_core_cancel_safety --test commit_linger_wp_s10 --test commit_paths_equivalence --test commit_read_lock_concurrency --test commit_rollback_batch_scoped --test compaction_contiguous_selection --test compaction_correctness_and_pinning --test compaction_io_rate_limit --test compaction_key_range_selection --test compaction_merge_operator --test compaction_noncontiguous_shadowing --test compaction_overlap_scan_and_tombstone --test compaction_sst_name_restart --test crash_kill_durability --test crash_prefix_enumeration --test crash_recovery --test determinism_injection_test --test differential_redb --test disk_full_during_write --test docid_128_kv_engine --test durability_mode_feature_gate --test encryption_test --test erasure_canary_matrix --test erasure_kernel_e2e --test executor_starvation_test --test fault_injection_recovery --test filename_uniqueness_test --test flush_crash_simulation --test flush_durability --test flush_mvcc_versions --test flush_recovery_lifecycle --test flush_threshold_boundary --test fsync_syscall_verification --test fsync_timeout_rollback --test group_commit_fault_injection --test group_commit_flush_race --test group_commit_follower_timeout_chain --test group_commit_leader_cancel_chain --test group_commit_overlapping_batch_rollback --test group_commit_stress --test group_commit_test --test group_commit_timeout --test hmac_legacy_key_migration --test loom_gate --test lsm_robustness_fixes --test lsm_storage_merge_operator --test manifest_compaction_audit --test manifest_corruption --test manifest_crash_no_resurrection --test manifest_replace_rank_compat --test memory_only_crash_semantics --test memtable_shard_distribution --test memtable_shard_prefix_distribution --test metrics_sink_test --test model_based_mvcc_flush --test no_direct_fs_in_production --test no_encryption_feature --test no_test_hooks_in_release_api --test observer_blocking_failopen --test observer_deadline_no_runtime_block --test proptest_model_based --test proptest_sstable_zero_copy_block_decode --test read_path_audit --test recovery_fd_exhaustion_regression --test recovery_salt_dirlock --test resource_leaks --test rollback_sstables --test scan_limits_and_ranges --test spec_invariants_agents_sec4 --test ssi_tracked_read_seq_clamp --test ssi_tracked_reads_via_trait --test ssi_unbounded_snapshot_seq --test ssi_write_skew_integration --test sstable_audit --test sstable_block_bloom_fpr --test sstable_format_v2_compat --test sstable_format_v3_to_v4_compat --test tenant_codec_properties --test tenant_scoped_storage --test test_wp02_flush_mvcc_bug --test tmp_file_naming_determinism --test toctou_put_if_absent --test tombstone_scan --test vfs_sstable_recovery_lifecycle --test wal_backpressure --test wal_boundary_and_mutation_hardening --test wal_flusher_rollback --test wal_frame_limits --test wal_fuzzing --test wal_hmac_binding_attack_tests --test wal_hmac_chain_ordering --test wal_hmac_rollback_race --test wal_key_lifecycle --test wal_legacy_key_forced_migration --test wal_legacy_key_migration_store --test wal_legacy_key_retirement_marker --test wal_legacy_key_tests --test wal_legacy_migration_crash --test wal_lifecycle_crash_point_matrix --test wal_no_hmac_replay --test wal_observer --test wal_observer_contract --test wal_observer_integration --test wal_observer_test --test wal_open_heal --test wal_poison_causes --test wal_recovery_runtime_stall --test wal_replay_parity --test wal_robustness --test wal_spec_pending --test wal_systematic_crash --test wal_torn_write_fault_injection --test wal_truncate_ordering --test wal_truncation_and_legacy_isolation
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+   Compiling contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store)
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/tests.rs:16:32
+   |
+16 | use contextra_ports::scanner::{ScanTarget, ScanTechnique};
+   |                                ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/tests.rs:65:18
+   |
+65 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xAA; 32]);
+   |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:207:18
+    |
+207 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xBB; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:246:18
+    |
+246 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xCC; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:283:26
+    |
+283 |             let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xDD; 32]);
+    |                          ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:317:18
+    |
+317 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xEE; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:366:18
+    |
+366 |     let target = ScanTarget::new("t:99:".to_string(), [0x99; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:408:18
+    |
+408 |     let target = ScanTarget::new("t:42:".to_string(), [0x42; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-store` (lib) generated 2 warnings
+warning: function `run_differential_large` is never used
+   --> crates/contextra-store/tests/differential/redb_operation_sequence.rs:387:10
+    |
+387 | async fn run_differential_large(ops: Vec<Op>) -> Result<(), TestCaseError> {
+    |          ^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: enum `SimpleOp` is never used
+   --> crates/contextra-store/tests/differential/redb_operation_sequence.rs:643:6
+    |
+643 | enum SimpleOp {
+    |      ^^^^^^^^
+
+warning: function `task_op_strategy` is never used
+   --> crates/contextra-store/tests/differential/redb_operation_sequence.rs:650:4
+    |
+650 | fn task_op_strategy(prefix: u8) -> impl Strategy<Value = SimpleOp> {
+    |    ^^^^^^^^^^^^^^^^
+
+warning: function `run_concurrent_differential` is never used
+   --> crates/contextra-store/tests/differential/redb_operation_sequence.rs:665:10
+    |
+665 | async fn run_concurrent_differential(tasks_ops: Vec<Vec<SimpleOp>>) -> Result<(), TestCaseError> {
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `ContextraError`
+ --> crates/contextra-store/tests/group_commit_test.rs:7:23
+  |
+7 | use contextra_types::{ContextraError, TxId};
+  |                       ^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` on by default
+
+warning: `contextra-store` (test "differential_redb") generated 4 warnings
+warning: `contextra-store` (test "group_commit_test") generated 1 warning (run `cargo fix --test "group_commit_test"` to apply 1 suggestion)
+warning: `contextra-store` (lib test) generated 10 warnings (2 duplicates)
+warning: use of deprecated method `contextra_store::lsm::DurabilityMode::validate_against_features`: use validate_durability(integrity_chain_required, require_persistence) instead (DEBT-01)
+  --> crates/contextra-store/tests/durability_mode_feature_gate.rs:22:35
+   |
+22 |                 let result = mode.validate_against_features(dp_active, ring);
+   |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-store` (test "durability_mode_feature_gate") generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/tests/erasure_canary_matrix.rs:14:32
+   |
+14 | use contextra_ports::scanner::{ScanTarget, ScanTechnique};
+   |                                ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/tests/erasure_canary_matrix.rs:118:18
+    |
+118 |     let target = ScanTarget::new(format!("t:{}:", tenant.inner()), [id_byte; 32]);
+    |                  ^^^^^^^^^^
+
+warning: `contextra-store` (test "erasure_canary_matrix") generated 2 warnings
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-store/tests/determinism_injection_test.rs:9:46
+  |
+9 | use contextra_ports::scanner::{LayerScanner, ScanTarget, ScanTechnique};
+  |                                              ^^^^^^^^^^
+  |
+  = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/tests/determinism_injection_test.rs:136:18
+    |
+136 |     let target = ScanTarget::new("tenant_system", [0x42; 32]);
+    |                  ^^^^^^^^^^
+
+warning: `contextra-store` (test "determinism_injection_test") generated 2 warnings
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/tests/erasure_kernel_e2e.rs:12:32
+   |
+12 | use contextra_ports::scanner::{ScanTarget, ScanTechnique};
+   |                                ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/tests/erasure_kernel_e2e.rs:448:18
+    |
+448 |     let target = ScanTarget::new(format!("t:{}:", t_victim.inner()), [0xAA; 32]);
+    |                  ^^^^^^^^^^
+
+warning: `contextra-store` (test "erasure_kernel_e2e") generated 2 warnings
+    Finished `release` profile [optimized] target(s) in 46m 09s
+  Executable unittests src/lib.rs (target/release/deps/contextra_store-bc99a81e3370918d)
+  Executable tests/adaptive_compaction_determinism.rs (target/release/deps/adaptive_compaction_determinism-c303e27c0cd6fe28)
+  Executable tests/adaptive_compaction_regression.rs (target/release/deps/adaptive_compaction_regression-441f3b6cebb83971)
+  Executable tests/adaptive_compaction_tombstone.rs (target/release/deps/adaptive_compaction_tombstone-737c35df8146fe83)
+  Executable tests/amplification_benchmark.rs (target/release/deps/amplification_benchmark-8456ec970966b478)
+  Executable tests/blocking_util_pool_measurement.rs (target/release/deps/blocking_util_pool_measurement-e2f3f8a707cec528)
+  Executable tests/budget_drift.rs (target/release/deps/budget_drift-0c9957d841d5bbc6)
+  Executable tests/campaign_fuzzregress_memtable_concurrent.rs (target/release/deps/campaign_fuzzregress_memtable_concurrent-5c6e3be668d091c8)
+  Executable tests/campaign_j11_h3.rs (target/release/deps/campaign_j11_h3-184249452e13d780)
+  Executable tests/campaign_j11_memory_deletion.rs (target/release/deps/campaign_j11_memory_deletion-aade7919583e3a89)
+  Executable tests/campaign_j21_hypotheses.rs (target/release/deps/campaign_j21_hypotheses-d37b46bc63b1f722)
+  Executable tests/campaign_j41_store.rs (target/release/deps/campaign_j41_store-8f1bea9b410f61c8)
+  Executable tests/campaign_j42_audit.rs (target/release/deps/campaign_j42_audit-c804e8a298db2a76)
+  Executable tests/campaign_prop_lsm_ops.rs (target/release/deps/campaign_prop_lsm_ops-1efd35312666bea1)
+  Executable tests/campaign_stress_store.rs (target/release/deps/campaign_stress_store-2ae502b9457d1d93)
+  Executable tests/chaos_bitflip_sstable.rs (target/release/deps/chaos_bitflip_sstable-302c1f22c7b92b8d)
+  Executable tests/chaos_dropped_write.rs (target/release/deps/chaos_dropped_write-3bbc42296b7c1022)
+  Executable tests/chaos_matrix.rs (target/release/deps/chaos_matrix-b06045e6b1b3a975)
+  Executable tests/chaos_memory_pressure.rs (target/release/deps/chaos_memory_pressure-ba935989d6e37e78)
+  Executable tests/chaos_power_cut.rs (target/release/deps/chaos_power_cut-15a307bc4cc649ec)
+  Executable tests/chaos_task_massacre.rs (target/release/deps/chaos_task_massacre-6e82a4eb3fbb4759)
+  Executable tests/commit_cancel_chain_consistency.rs (target/release/deps/commit_cancel_chain_consistency-3dc44c6d67ddc1e2)
+  Executable tests/commit_cancellation_atomicity.rs (target/release/deps/commit_cancellation_atomicity-350ee25e2dc8e1f9)
+  Executable tests/commit_core_batch_rollback.rs (target/release/deps/commit_core_batch_rollback-2af1692df2407c22)
+  Executable tests/commit_core_cancel_safety.rs (target/release/deps/commit_core_cancel_safety-b911c22e26f37dc7)
+  Executable tests/commit_linger_wp_s10.rs (target/release/deps/commit_linger_wp_s10-a33719f931474577)
+  Executable tests/commit_paths_equivalence.rs (target/release/deps/commit_paths_equivalence-48cd48e4eb77aca5)
+  Executable tests/commit_read_lock_concurrency.rs (target/release/deps/commit_read_lock_concurrency-dc7c034c80b68b88)
+  Executable tests/commit_rollback_batch_scoped.rs (target/release/deps/commit_rollback_batch_scoped-94387166596dbf31)
+  Executable tests/compaction_contiguous_selection.rs (target/release/deps/compaction_contiguous_selection-bf8ac087528cfb69)
+  Executable tests/compaction_correctness_and_pinning.rs (target/release/deps/compaction_correctness_and_pinning-e731a3deeba01fc3)
+  Executable tests/compaction_io_rate_limit.rs (target/release/deps/compaction_io_rate_limit-e11fd28bf509977b)
+  Executable tests/compaction_key_range_selection.rs (target/release/deps/compaction_key_range_selection-c00a34cac480fbe2)
+  Executable tests/compaction_merge_operator.rs (target/release/deps/compaction_merge_operator-09813a3075c10757)
+  Executable tests/compaction_noncontiguous_shadowing.rs (target/release/deps/compaction_noncontiguous_shadowing-91719a742e278f9c)
+  Executable tests/compaction_overlap_scan_and_tombstone.rs (target/release/deps/compaction_overlap_scan_and_tombstone-8b87d5e3df701633)
+  Executable tests/compaction_sst_name_restart.rs (target/release/deps/compaction_sst_name_restart-869f9cdf034020d2)
+  Executable tests/crash_kill_durability.rs (target/release/deps/crash_kill_durability-8cfc6f428c8f1fc2)
+  Executable tests/crash_prefix_enumeration.rs (target/release/deps/crash_prefix_enumeration-106d1be09423976b)
+  Executable tests/crash_recovery.rs (target/release/deps/crash_recovery-ea8b7ab9be687164)
+  Executable tests/determinism_injection_test.rs (target/release/deps/determinism_injection_test-74668b9820686a7d)
+  Executable tests/differential/redb_operation_sequence.rs (target/release/deps/differential_redb-de018112fba83782)
+  Executable tests/disk_full_during_write.rs (target/release/deps/disk_full_during_write-bbf57376de053453)
+  Executable tests/docid_128_kv_engine.rs (target/release/deps/docid_128_kv_engine-1ae4bc2206601ee4)
+  Executable tests/durability_mode_feature_gate.rs (target/release/deps/durability_mode_feature_gate-80e8930fee4c9e60)
+  Executable tests/encryption_test.rs (target/release/deps/encryption_test-7b40c941880ab92c)
+  Executable tests/erasure_canary_matrix.rs (target/release/deps/erasure_canary_matrix-0f23626e5c467ee4)
+  Executable tests/erasure_kernel_e2e.rs (target/release/deps/erasure_kernel_e2e-30705bfc11471f19)
+  Executable tests/executor_starvation_test.rs (target/release/deps/executor_starvation_test-c421f76d486c29ce)
+  Executable tests/fault_injection_recovery.rs (target/release/deps/fault_injection_recovery-d2bad90a39cc5e89)
+  Executable tests/filename_uniqueness_test.rs (target/release/deps/filename_uniqueness_test-79b027218407dcc3)
+  Executable tests/flush_crash_simulation.rs (target/release/deps/flush_crash_simulation-35dde385b4c54581)
+  Executable tests/flush_durability.rs (target/release/deps/flush_durability-7d0015187adcaa75)
+  Executable tests/flush_mvcc_versions.rs (target/release/deps/flush_mvcc_versions-d009b2e6da9e7a5b)
+  Executable tests/flush_recovery_lifecycle.rs (target/release/deps/flush_recovery_lifecycle-e2179c58839f7d96)
+  Executable tests/flush_threshold_boundary.rs (target/release/deps/flush_threshold_boundary-13ba7d9931f290b4)
+  Executable tests/fsync_syscall_verification.rs (target/release/deps/fsync_syscall_verification-63fe2d5d36b63b4b)
+  Executable tests/fsync_timeout_rollback.rs (target/release/deps/fsync_timeout_rollback-558d3b5a0b6da64e)
+  Executable tests/group_commit_fault_injection.rs (target/release/deps/group_commit_fault_injection-358132af0369c7b0)
+  Executable tests/group_commit_flush_race.rs (target/release/deps/group_commit_flush_race-cdbb00f4b81484c0)
+  Executable tests/group_commit_follower_timeout_chain.rs (target/release/deps/group_commit_follower_timeout_chain-5cb5c9523ca026d5)
+  Executable tests/group_commit_leader_cancel_chain.rs (target/release/deps/group_commit_leader_cancel_chain-83627209b4c8f635)
+  Executable tests/group_commit_overlapping_batch_rollback.rs (target/release/deps/group_commit_overlapping_batch_rollback-172fb1ce54264ffa)
+  Executable tests/group_commit_stress.rs (target/release/deps/group_commit_stress-7fb268b43c09d33a)
+  Executable tests/group_commit_test.rs (target/release/deps/group_commit_test-a19f305bb23185f5)
+  Executable tests/group_commit_timeout.rs (target/release/deps/group_commit_timeout-8e0f4c778f5947a6)
+  Executable tests/hmac_legacy_key_migration.rs (target/release/deps/hmac_legacy_key_migration-42c29e7ae8523a28)
+  Executable tests/loom_gate.rs (target/release/deps/loom_gate-67544d3bd7974c9b)
+  Executable tests/lsm_robustness_fixes.rs (target/release/deps/lsm_robustness_fixes-8813775aba11a1e7)
+  Executable tests/lsm_storage_merge_operator.rs (target/release/deps/lsm_storage_merge_operator-7c897e3097db46e8)
+  Executable tests/manifest_compaction_audit.rs (target/release/deps/manifest_compaction_audit-6b04045c5a5f41cc)
+  Executable tests/manifest_corruption.rs (target/release/deps/manifest_corruption-6bffcf5853e64ac7)
+  Executable tests/manifest_crash_no_resurrection.rs (target/release/deps/manifest_crash_no_resurrection-a7c2cbc2d7330a42)
+  Executable tests/manifest_replace_rank_compat.rs (target/release/deps/manifest_replace_rank_compat-43216e0dadbd9581)
+  Executable tests/memory_only_crash_semantics.rs (target/release/deps/memory_only_crash_semantics-e22700ebe2d1e8b2)
+  Executable tests/memtable_shard_distribution.rs (target/release/deps/memtable_shard_distribution-c4d506e9082deacb)
+  Executable tests/memtable_shard_prefix_distribution.rs (target/release/deps/memtable_shard_prefix_distribution-53301c0a7fe091d2)
+  Executable tests/metrics_sink_test.rs (target/release/deps/metrics_sink_test-34510bc627d9536a)
+  Executable tests/model_based_mvcc_flush.rs (target/release/deps/model_based_mvcc_flush-c0ba82292ce5481d)
+  Executable tests/no_direct_fs_in_production.rs (target/release/deps/no_direct_fs_in_production-86d0837b77d974c3)
+  Executable tests/no_encryption_feature.rs (target/release/deps/no_encryption_feature-762f45d83be5dbf7)
+  Executable tests/no_test_hooks_in_release_api.rs (target/release/deps/no_test_hooks_in_release_api-4722e98aebf7790a)
+  Executable tests/observer_blocking_failopen.rs (target/release/deps/observer_blocking_failopen-6b0f6243557a0931)
+  Executable tests/observer_deadline_no_runtime_block.rs (target/release/deps/observer_deadline_no_runtime_block-006d31d5ceae09d8)
+  Executable tests/proptest_model_based.rs (target/release/deps/proptest_model_based-32cae5d53da531de)
+  Executable tests/proptest_sstable_zero_copy_block_decode.rs (target/release/deps/proptest_sstable_zero_copy_block_decode-b4bf130cc5cdec08)
+  Executable tests/read_path_audit.rs (target/release/deps/read_path_audit-05e3e783bb1b68b7)
+  Executable tests/recovery_fd_exhaustion_regression.rs (target/release/deps/recovery_fd_exhaustion_regression-0e131933f63fd3ed)
+  Executable tests/recovery_salt_dirlock.rs (target/release/deps/recovery_salt_dirlock-ca74865e3210dcf5)
+  Executable tests/resource_leaks.rs (target/release/deps/resource_leaks-d80250bd10f5a805)
+  Executable tests/rollback_sstables.rs (target/release/deps/rollback_sstables-abb30cad73108c11)
+  Executable tests/scan_limits_and_ranges.rs (target/release/deps/scan_limits_and_ranges-af577b85e79adcd2)
+  Executable tests/spec_invariants_agents_sec4.rs (target/release/deps/spec_invariants_agents_sec4-77a60c356134e98e)
+  Executable tests/ssi_tracked_read_seq_clamp.rs (target/release/deps/ssi_tracked_read_seq_clamp-cf6f210a47c538d4)
+  Executable tests/ssi_tracked_reads_via_trait.rs (target/release/deps/ssi_tracked_reads_via_trait-d49319f465f6cabf)
+  Executable tests/ssi_unbounded_snapshot_seq.rs (target/release/deps/ssi_unbounded_snapshot_seq-d75a506c5f80784c)
+  Executable tests/ssi_write_skew_integration.rs (target/release/deps/ssi_write_skew_integration-356d66b248232609)
+  Executable tests/sstable_audit.rs (target/release/deps/sstable_audit-7ceb8068f89bfcb8)
+  Executable tests/sstable_block_bloom_fpr.rs (target/release/deps/sstable_block_bloom_fpr-e3d7d7fa39cedb2e)
+  Executable tests/sstable_format_v2_compat.rs (target/release/deps/sstable_format_v2_compat-f6447ea00ae8f4a3)
+  Executable tests/sstable_format_v3_to_v4_compat.rs (target/release/deps/sstable_format_v3_to_v4_compat-f014a0f62c4fde4f)
+  Executable tests/tenant_codec_properties.rs (target/release/deps/tenant_codec_properties-a2264f30e278060d)
+  Executable tests/tenant_scoped_storage.rs (target/release/deps/tenant_scoped_storage-5b2f53ceaf87e247)
+  Executable tests/test_wp02_flush_mvcc_bug.rs (target/release/deps/test_wp02_flush_mvcc_bug-6eab156f1717f383)
+  Executable tests/tmp_file_naming_determinism.rs (target/release/deps/tmp_file_naming_determinism-751734f8dde8452f)
+  Executable tests/toctou_put_if_absent.rs (target/release/deps/toctou_put_if_absent-e770c42dd246f30c)
+  Executable tests/tombstone_scan.rs (target/release/deps/tombstone_scan-ed4a3049843b1ac3)
+  Executable tests/vfs_sstable_recovery_lifecycle.rs (target/release/deps/vfs_sstable_recovery_lifecycle-ddbecc420864c45c)
+  Executable tests/wal_backpressure.rs (target/release/deps/wal_backpressure-ef9989ea8a655d81)
+  Executable tests/wal_boundary_and_mutation_hardening.rs (target/release/deps/wal_boundary_and_mutation_hardening-59ab90019627c498)
+  Executable tests/wal_flusher_rollback.rs (target/release/deps/wal_flusher_rollback-ec99926a8e81724a)
+  Executable tests/wal_frame_limits.rs (target/release/deps/wal_frame_limits-776823987d05f4ad)
+  Executable tests/wal_fuzzing.rs (target/release/deps/wal_fuzzing-27be70121f8cad08)
+  Executable tests/wal_hmac_binding_attack_tests.rs (target/release/deps/wal_hmac_binding_attack_tests-53614a4ff356e5a4)
+  Executable tests/wal_hmac_chain_ordering.rs (target/release/deps/wal_hmac_chain_ordering-c39baa8ec78d2b10)
+  Executable tests/wal_hmac_rollback_race.rs (target/release/deps/wal_hmac_rollback_race-4437d04eed1d32aa)
+  Executable tests/wal_key_lifecycle.rs (target/release/deps/wal_key_lifecycle-0981c25bf0756209)
+  Executable tests/wal_legacy_key_forced_migration.rs (target/release/deps/wal_legacy_key_forced_migration-339684866465f2ae)
+  Executable tests/wal_legacy_key_migration_store.rs (target/release/deps/wal_legacy_key_migration_store-e98720c4400a400d)
+  Executable tests/wal_legacy_key_retirement_marker.rs (target/release/deps/wal_legacy_key_retirement_marker-1c052b0ac37e5d47)
+  Executable tests/wal_legacy_key_tests.rs (target/release/deps/wal_legacy_key_tests-6e4b503fc32c4b0d)
+  Executable tests/wal_legacy_migration_crash.rs (target/release/deps/wal_legacy_migration_crash-306e7c4b103c5ec7)
+  Executable tests/wal_lifecycle_crash_point_matrix.rs (target/release/deps/wal_lifecycle_crash_point_matrix-8b7e69dddb4924a6)
+  Executable tests/wal_no_hmac_replay.rs (target/release/deps/wal_no_hmac_replay-f78d764dd6ee1638)
+  Executable tests/wal_observer.rs (target/release/deps/wal_observer-95544661f803c2fc)
+  Executable tests/wal_observer_contract.rs (target/release/deps/wal_observer_contract-cd4734321db4ecb6)
+  Executable tests/wal_observer_integration.rs (target/release/deps/wal_observer_integration-ad003552bf801451)
+  Executable tests/wal_observer_test.rs (target/release/deps/wal_observer_test-8b33f6db86e5b58f)
+  Executable tests/wal_open_heal.rs (target/release/deps/wal_open_heal-51dfde03cc918e99)
+  Executable tests/wal_poison_causes.rs (target/release/deps/wal_poison_causes-a26f3f55da0bf4b4)
+  Executable tests/wal_recovery_runtime_stall.rs (target/release/deps/wal_recovery_runtime_stall-2b29b54592b22f72)
+  Executable tests/wal_replay_parity.rs (target/release/deps/wal_replay_parity-f8b38e382e1c2740)
+  Executable tests/wal_robustness.rs (target/release/deps/wal_robustness-e59739e4a63b0fcb)
+  Executable tests/wal_spec_pending.rs (target/release/deps/wal_spec_pending-a7cc9c64b72ad8bd)
+  Executable tests/wal_systematic_crash.rs (target/release/deps/wal_systematic_crash-21d84d859253eb0f)
+  Executable tests/wal_torn_write_fault_injection.rs (target/release/deps/wal_torn_write_fault_injection-f36b84bfb050393d)
+  Executable tests/wal_truncate_ordering.rs (target/release/deps/wal_truncate_ordering-d6b9abc585f214e4)
+  Executable tests/wal_truncation_and_legacy_isolation.rs (target/release/deps/wal_truncation_and_legacy_isolation-62b618f3b8b35321)
+
+##### par#1: cargo test --release -p contextra-store --locked --no-fail-fast --features fault-injection,inspect,legacy-wal-key,test-hooks --lib --test adaptive_compaction_determinism --test adaptive_compaction_regression --test adaptive_compaction_tombstone --test amplification_benchmark --test blocking_util_pool_measurement --test budget_drift --test campaign_fuzzregress_memtable_concurrent --test campaign_j11_h3 --test campaign_j11_memory_deletion --test campaign_j21_hypotheses --test campaign_j41_store --test campaign_j42_audit --test campaign_prop_lsm_ops --test campaign_stress_store --test chaos_bitflip_sstable --test chaos_dropped_write --test chaos_matrix --test chaos_memory_pressure --test chaos_power_cut --test chaos_task_massacre --test commit_cancel_chain_consistency --test commit_cancellation_atomicity --test commit_core_batch_rollback --test commit_core_cancel_safety --test commit_linger_wp_s10 --test commit_paths_equivalence --test commit_read_lock_concurrency --test commit_rollback_batch_scoped --test compaction_contiguous_selection --test compaction_correctness_and_pinning --test compaction_io_rate_limit --test compaction_key_range_selection --test compaction_merge_operator --test compaction_noncontiguous_shadowing --test compaction_overlap_scan_and_tombstone --test compaction_sst_name_restart --test crash_kill_durability --test crash_prefix_enumeration --test crash_recovery --test determinism_injection_test --test differential_redb --test disk_full_during_write --test docid_128_kv_engine --test durability_mode_feature_gate --test encryption_test --test erasure_canary_matrix --test erasure_kernel_e2e --test executor_starvation_test --test fault_injection_recovery --test filename_uniqueness_test --test flush_crash_simulation --test flush_durability --test flush_mvcc_versions --test flush_recovery_lifecycle --test flush_threshold_boundary --test fsync_syscall_verification --test fsync_timeout_rollback --test group_commit_fault_injection --test group_commit_flush_race --test group_commit_follower_timeout_chain --test group_commit_leader_cancel_chain --test group_commit_overlapping_batch_rollback --test group_commit_stress --test group_commit_test --test group_commit_timeout --test hmac_legacy_key_migration --test loom_gate --test lsm_robustness_fixes --test lsm_storage_merge_operator --test manifest_compaction_audit --test manifest_corruption --test manifest_crash_no_resurrection --test manifest_replace_rank_compat --test memory_only_crash_semantics --test memtable_shard_distribution --test memtable_shard_prefix_distribution --test metrics_sink_test --test model_based_mvcc_flush --test no_direct_fs_in_production --test no_encryption_feature --test no_test_hooks_in_release_api --test observer_blocking_failopen --test observer_deadline_no_runtime_block --test proptest_model_based --test proptest_sstable_zero_copy_block_decode --test read_path_audit --test recovery_fd_exhaustion_regression --test recovery_salt_dirlock --test resource_leaks --test rollback_sstables --test scan_limits_and_ranges --test spec_invariants_agents_sec4 --test ssi_tracked_read_seq_clamp --test ssi_tracked_reads_via_trait --test ssi_unbounded_snapshot_seq --test ssi_write_skew_integration --test sstable_audit --test sstable_block_bloom_fpr --test sstable_format_v2_compat --test sstable_format_v3_to_v4_compat --test tenant_codec_properties --test tenant_scoped_storage --test test_wp02_flush_mvcc_bug --test tmp_file_naming_determinism --test toctou_put_if_absent --test tombstone_scan --test vfs_sstable_recovery_lifecycle --test wal_backpressure --test wal_boundary_and_mutation_hardening --test wal_flusher_rollback --test wal_frame_limits --test wal_fuzzing --test wal_hmac_binding_attack_tests --test wal_hmac_chain_ordering --test wal_hmac_rollback_race --test wal_key_lifecycle --test wal_legacy_key_forced_migration --test wal_legacy_key_migration_store --test wal_legacy_key_retirement_marker --test wal_legacy_key_tests --test wal_legacy_migration_crash --test wal_lifecycle_crash_point_matrix --test wal_no_hmac_replay --test wal_observer --test wal_observer_contract --test wal_observer_integration --test wal_observer_test --test wal_open_heal --test wal_poison_causes --test wal_recovery_runtime_stall --test wal_replay_parity --test wal_robustness --test wal_spec_pending --test wal_systematic_crash --test wal_torn_write_fault_injection --test wal_truncate_ordering --test wal_truncation_and_legacy_isolation --
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-store` (lib) generated 2 warnings
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/tests.rs:16:32
+   |
+16 | use contextra_ports::scanner::{ScanTarget, ScanTechnique};
+   |                                ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/tests.rs:65:18
+   |
+65 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xAA; 32]);
+   |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:207:18
+    |
+207 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xBB; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:246:18
+    |
+246 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xCC; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:283:26
+    |
+283 |             let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xDD; 32]);
+    |                          ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:317:18
+    |
+317 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xEE; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:366:18
+    |
+366 |     let target = ScanTarget::new("t:99:".to_string(), [0x99; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:408:18
+    |
+408 |     let target = ScanTarget::new("t:42:".to_string(), [0x42; 32]);
+    |                  ^^^^^^^^^^
+
+warning: `contextra-store` (lib test) generated 10 warnings (2 duplicates)
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-store/tests/determinism_injection_test.rs:9:46
+  |
+9 | use contextra_ports::scanner::{LayerScanner, ScanTarget, ScanTechnique};
+  |                                              ^^^^^^^^^^
+  |
+  = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/tests/determinism_injection_test.rs:136:18
+    |
+136 |     let target = ScanTarget::new("tenant_system", [0x42; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated method `contextra_store::lsm::DurabilityMode::validate_against_features`: use validate_durability(integrity_chain_required, require_persistence) instead (DEBT-01)
+  --> crates/contextra-store/tests/durability_mode_feature_gate.rs:22:35
+   |
+22 |                 let result = mode.validate_against_features(dp_active, ring);
+   |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-store` (test "determinism_injection_test") generated 2 warnings
+warning: `contextra-store` (test "durability_mode_feature_gate") generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/tests/erasure_kernel_e2e.rs:12:32
+   |
+12 | use contextra_ports::scanner::{ScanTarget, ScanTechnique};
+   |                                ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/tests/erasure_kernel_e2e.rs:448:18
+    |
+448 |     let target = ScanTarget::new(format!("t:{}:", t_victim.inner()), [0xAA; 32]);
+    |                  ^^^^^^^^^^
+
+warning: `contextra-store` (test "erasure_kernel_e2e") generated 2 warnings
+warning: function `run_differential_large` is never used
+   --> crates/contextra-store/tests/differential/redb_operation_sequence.rs:387:10
+    |
+387 | async fn run_differential_large(ops: Vec<Op>) -> Result<(), TestCaseError> {
+    |          ^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: enum `SimpleOp` is never used
+   --> crates/contextra-store/tests/differential/redb_operation_sequence.rs:643:6
+    |
+643 | enum SimpleOp {
+    |      ^^^^^^^^
+
+warning: function `task_op_strategy` is never used
+   --> crates/contextra-store/tests/differential/redb_operation_sequence.rs:650:4
+    |
+650 | fn task_op_strategy(prefix: u8) -> impl Strategy<Value = SimpleOp> {
+    |    ^^^^^^^^^^^^^^^^
+
+warning: function `run_concurrent_differential` is never used
+   --> crates/contextra-store/tests/differential/redb_operation_sequence.rs:665:10
+    |
+665 | async fn run_concurrent_differential(tasks_ops: Vec<Vec<SimpleOp>>) -> Result<(), TestCaseError> {
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `contextra-store` (test "differential_redb") generated 4 warnings
+warning: unused import: `ContextraError`
+ --> crates/contextra-store/tests/group_commit_test.rs:7:23
+  |
+7 | use contextra_types::{ContextraError, TxId};
+  |                       ^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` on by default
+
+warning: `contextra-store` (test "group_commit_test") generated 1 warning (run `cargo fix --test "group_commit_test"` to apply 1 suggestion)
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/tests/erasure_canary_matrix.rs:14:32
+   |
+14 | use contextra_ports::scanner::{ScanTarget, ScanTechnique};
+   |                                ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/tests/erasure_canary_matrix.rs:118:18
+    |
+118 |     let target = ScanTarget::new(format!("t:{}:", tenant.inner()), [id_byte; 32]);
+    |                  ^^^^^^^^^^
+
+warning: `contextra-store` (test "erasure_canary_matrix") generated 2 warnings
+    Finished `release` profile [optimized] target(s) in 0.35s
+     Running unittests src/lib.rs (target/release/deps/contextra_store-bc99a81e3370918d)
+
+running 240 tests
+test compaction::retention::tests::test_retain_versions_unpinned_floor_max ... ok
+test compaction::retention::tests::test_retain_versions_with_pinned_floor ... ok
+test compaction::retention::tests::test_tombstone_bit_masking ... ok
+test compaction::tests::advanced::test_compaction_cancellation ... ok
+test compaction::tests::advanced::test_chain_linkage_tier_grouping ... ok
+test compaction::tests::advanced::test_compaction_swap_maintains_shadowing_order_without_restart ... ok
+test compaction::tests::advanced::test_compaction_single_lock_candidate_selection_concurrency ... ok
+test compaction::tests::advanced::test_tombstone_retention_floor_with_active_snapshot ... ok
+test compaction::tests::advanced::test_mvcc_floor_version_retained_for_active_snapshot ... ok
+test compaction::tests::basic::test_compaction_aborts_on_concurrent_modification ... ok
+test compaction::tests::basic::test_compaction_aborts_when_peak_memory_exceeds_limit ... ok
+test compaction::tests::advanced::test_phantom_data_after_partial_compaction ... ok
+test compaction::tests::advanced::test_compaction_concurrent_rollback_flush_no_panic ... ok
+test compaction::tests::basic::test_compact_all_and_compact_range_neutral_maintenance ... ok
+test compaction::tests::basic::test_compaction_candidate_selection_follows_chronological_order ... ok
+test compaction::tests::basic::test_compaction_swap_debug_assert_detects_unsorted_list ... ok
+test compaction::tests::basic::test_generate_sst_path_uniqueness ... ok
+test compaction::tests::basic::test_compaction_succeeds_when_peak_memory_within_limit ... ok
+test compaction::tests::basic::test_compaction_removes_uuid_sidecar_files ... ok
+test compaction::tests::basic::test_compaction_backpressure_timeout_exceeded ... ok
+test compaction::tests::basic::test_compaction_swap_restores_shadowing_order_without_restart ... ok
+test compaction::tests::basic::test_merge_deduplication ... ok
+test compaction::tests::basic::test_mvcc_retention_floor_version_retained_for_snapshot ... ok
+test compaction::tests::basic::test_maybe_compact_full_cycle ... ok
+test compaction::tests::basic::test_mvcc_retention_older_versions_below_floor_discarded ... ok
+test compaction::tests::basic::test_no_compaction_below_threshold ... ok
+test erasure::filter::tests::test_erase_filter_drop_keys_and_collapse ... ok
+test erasure::gate::tests::prop_gate_matches_bruteforce ... ok
+test erasure::gate::tests::test_gate_2_reinsert_after_sealed_up_to ... ok
+test erasure::gate::tests::test_gate_3_fail_closed ... ok
+test erasure::gate::tests::test_gate_4_over_64_prefix_lengths_fallback ... ok
+test erasure::gate::tests::test_gate_5_empty_and_monotonic_epoch ... ok
+test erasure::gate::tests::test_iso_1_tenant_prefix_trap ... ok
+test compaction::tests::basic::test_tombstone_gc ... ok
+test erasure::journal::tests::test_jrn_2_golden_layout ... ok
+test compaction::tests::basic::test_tombstone_gc_stream_advancement_preserves_subsequent_keys ... ok
+test erasure::journal::tests::test_jrn_1_roundtrip_all_16_types ... ok
+test compaction::tests::basic::test_tombstone_preserved_with_active_snapshot ... ok
+test erasure::pending::tests::pending_paths_must_be_safe_and_store_relative ... ok
+test erasure::journal::tests::test_jrn_3_torn_tail_vs_mid_corruption ... ok
+test erasure::ledger::tests::test_ledger_append_idempotent_and_tamper_detect ... ok
+test io_budget::tests::test_io_budget_interactive_never_throttled ... ok
+test io_budget::tests::test_io_budget_unlimited_when_zero ... ok
+test lsm::commit_stage::tests::laps_accumulate_per_stage_and_emit_once ... ok
+test lsm::observer::tests::test_write_origin_user_write ... ok
+test erasure::journal::tests::test_jrn_5_compaction_removes_target_bytes ... ok
+test fsync::tests::test_sync_file_and_parent_dir_unix ... ok
+test erasure::pending::tests::test_pending_delete_roundtrip_and_not_found ... ok
+test compaction::tests::advanced::test_compaction_pressure_awareness ... ok
+test lsm::ops::write::linger_tests::lone_commit_does_not_construct_a_timer ... ok
+test lsm::tests::commit_tests::test_clock_port_integration_with_manual_clock ... ok
+test lsm::tests::commit_tests::test_commit_tracks_budget_drift_on_consume_memory_failure ... ok
+test lsm::tests::commit_tests::test_delete ... ok
+test lsm::tests::commit_tests::test_delete_memory_capacity_exceeded ... ok
+test lsm::tests::commit_tests::test_delete_prefix_removes_all_matching_keys ... ok
+test lsm::tests::commit_tests::test_lsm_storage_delete_many_uses_single_batch ... ok
+test lsm::tests::commit_tests::test_memory_only_commit_restores_hmac ... ok
+test lsm::tests::commit_tests::test_input_boundary_guards ... ok
+test lsm::tests::commit_tests::test_group_commit_leader_releases_commit_mutex_during_disk_io ... FAILED
+test lsm::tests::commit_tests::test_overwrite ... ok
+test lsm::tests::commit_tests::test_put_get_roundtrip ... ok
+test lsm::tests::commit_tests::test_rollback ... ok
+test lsm::tests::commit_tests::test_sequence_numbers_strictly_monotonic_across_concurrent_commits ... ok
+test lsm::tests::commit_tests::test_system_pressure_monitor_integration ... ok
+test lsm::tests::flush_tests::test_close_durability ... ok
+test lsm::tests::flush_tests::test_flush_creates_sstable ... ok
+test lsm::tests::flush_tests::test_flush_phase3_failure_retains_immutable_memtable_and_data ... ok
+test lsm::tests::flush_tests::test_compaction_roundtrip ... ok
+test lsm::tests::flush_tests::test_pin_unpin_checkpoint_prevents_gc ... ok
+test lsm::tests::mvcc_tests::test_commit_mutex_released_before_flusher_await ... ok
+test lsm::tests::flush_tests::test_sstable_ordering_after_consecutive_flushes ... ok
+test lsm::tests::mvcc_tests::test_concurrent_get_and_flush_latency ... ok
+test lsm::tests::mvcc_tests::test_delete_prefix_batch_single_tx_buffer_lock ... ok
+test lsm::tests::mvcc_tests::test_flush_during_read_transaction_snapshot_isolation ... ok
+test lsm::tests::mvcc_tests::test_lsm_put_if_absent_parallel_two_tasks ... ok
+test lsm::tests::mvcc_tests::test_lsm_put_if_absent_stress_200_tasks ... ok
+test lsm::tests::mvcc_tests::test_parallel_flush_counter_no_race ... ok
+test lsm::tests::mvcc_tests::test_put_if_absent_no_commit_mutex_hold ... ok
+test lsm::tests::mvcc_tests::test_put_if_absent_no_deadlock_and_no_commit_mutex_holding ... ok
+test lsm::tests::mvcc_tests::test_put_if_absent_sees_uncommitted_concurrent_stage ... ok
+test lsm::tests::mvcc_tests::test_snapshot_single_load_invariant ... ok
+test lsm::tests::mvcc_tests::test_two_instances_independent_flush_counters ... ok
+test lsm::tests::recovery_tests::recovery_policy_fails_or_quarantines_unmanifested_sstables ... ok
+test lsm::tests::commit_tests::test_system_pressure_wal_queue_backpressure_transition ... FAILED
+test lsm::tests::recovery_tests::test_aborted_transaction_discarded_on_open_recovery ... ok
+test lsm::tests::recovery_tests::test_recovery_scan_ignores_and_removes_tmp_files ... ok
+test lsm::tests::recovery_tests::test_lsm_rollback_persistence ... ok
+test lsm::tests::recovery_tests::test_rollback_crash_recovery_startup ... ok
+test lsm::tests::recovery_tests::test_rollback_drops_sstable_fully_stale_after_recompaction ... ok
+test lsm::tests::recovery_tests::test_rollback_small_tx_inline_no_sstable ... ok
+test lsm::tests::recovery_tests::test_rollback_recompacts_spanning_sstable ... ok
+test lsm::tests::recovery_tests::test_rollback_spanning_sstable_below_min_entries_threshold ... ok
+test lsm::tests::recovery_tests::test_rollback_to_tx_edge_cases ... ok
+test lsm::tests::recovery_tests::test_rollback_tombstone_sstable ... ok
+test lsm::tests::recovery_tests::test_rollback_tombstone_subsequent_ops ... ok
+test lsm::tests::recovery_tests::test_rollback_tombstone_wal ... ok
+test lsm::tests::recovery_tests::test_rollback_with_sstables ... ok
+test lsm::tests::recovery_tests::test_startup_flush_before_wal_cleanup ... ok
+test compaction::tests::advanced::test_concurrent_flush_and_compact_is_safe ... ok
+test lsm::tests::recovery_tests::test_uncommitted_transaction_discarded_on_open_recovery ... ok
+test lsm::tests::recovery_tests::test_wal_survives_process_restart ... ok
+test lsm::tests::recovery_tests::test_wal_discovery_mixed_filenames ... ok
+test lsm::tests::scan_tests::test_bounded_scan_and_prefix_bounded_limits_candidate_evaluation ... ok
+test lsm::tests::scan_tests::test_get_at_seq_mvcc_sequence_correctness ... ok
+test lsm::tests::recovery_tests::test_wal_uuid_sidecar_cleaned_up_on_startup ... ok
+test lsm::tests::scan_tests::test_get_nonexistent ... ok
+test lsm::tests::scan_tests::test_get_records_read_op ... ok
+test lsm::tests::scan_tests::test_mvcc_snapshot_isolation ... ok
+test lsm::tests::scan_tests::test_scan_bounded_pagination_matches_full_scan ... ok
+test lsm::tests::scan_tests::test_scan_bounded_rejects_oversized_internal_merge ... ok
+test lsm::tests::scan_tests::test_scan_bounded_respects_accumulator_ceiling_with_wide_range ... ok
+test lsm::tests::scan_tests::test_scan_bounded_respects_limit_and_cursor ... ok
+test lsm::tests::scan_tests::test_scan_prefix_at_mvcc_sequence_filtering ... ok
+test lsm::tests::scan_tests::test_scan_prefix_at_snapshot_isolation ... ok
+test lsm::tests::scan_tests::test_scan_prefix_at_uncommitted_isolation ... ok
+test lsm::tests::scan_tests::test_scan_prefix_at_tombstone_isolation ... ok
+test lsm::tests::scan_tests::test_scan_prefix_bounded_pagination ... ok
+test lsm::tests::scan_tests::test_scan_range ... ok
+test manifest::tests::manifest_append_batch_is_one_frame_and_validation_is_atomic ... ok
+test manifest::tests::manifest_append_enospc_midframe ... ok
+test manifest::tests::manifest_load_propagates_vfs_read_errors ... ok
+test lsm::tests::scan_tests::test_scan_prefix_memtable_shadows_sstable ... ok
+test manifest::tests::manifest_open_truncates_torn_tail_before_next_append ... ok
+test manifest::tests::manifest_rollover_crash_vfs_preserves_previously_committed_state ... ok
+test manifest::tests::manifest_rejects_complete_malformed_final_frame ... ok
+test manifest::tests::manifest_rollover_post_rename_fault_poisons_handle ... ok
+test manifest::tests::manifest_rollover_racing_append_keeps_both_catalog_entries ... ok
+test manifest::tests::manifest_rollover_keeps_wal_hwm_and_dead_sstables ... ok
+test manifest::tests::manifest_v2_batch_and_snapshot_frames_roundtrip ... ok
+test manifest::tests::manifest_v1_is_migrated_with_backup_to_v2_snapshot ... ok
+test manifest::tests::test_manifest_entry_roundtrip ... ok
+test manifest::tests::test_manifest_crc_corruption_detection ... ok
+test manifest::tests::test_manifest_poisoning_on_fsync_failure ... ok
+test manifest::tests::test_manifest_explicit_rollover ... ok
+test manifest::tests::test_manifest_replace_tail_truncation_discards_incomplete_replace ... ok
+test manifest::tests::test_manifest_rollover_crash_injection_preserves_old_manifest ... ok
+test manifest::tests::test_manifest_rollover_restart_recovery ... ok
+test manifest::tests::test_manifest_truncated_tail_recovery ... ok
+test manifest::tests::test_reconstruct_valid_sstables ... ok
+test memtable::tests::test_concurrent_put_no_data_loss ... ok
+test memtable::tests::test_concurrent_writer_and_range_scanner ... ok
+test memtable::tests::test_empty_memtable_edge_cases ... ok
+test memtable::tests::test_iter_all_versions ... ok
+test memtable::tests::test_iter_latest ... ok
+test memtable::tests::test_iter_ordering_across_shards ... ok
+test memtable::tests::test_mvcc_get_at_seq ... ok
+test memtable::tests::test_mvcc_tombstone_binary_search ... ok
+test memtable::tests::test_out_of_order_seq_put ... ok
+test memtable::tests::test_put_get ... ok
+test memtable::tests::test_range_sharding_monotonicity ... ok
+test memtable::tests::test_saturating_sub_size_underflow_saturates_to_zero ... ok
+test memtable::tests::test_scan_prefix_into_and_scan_range_into ... ok
+test memtable::tests::test_scan_prefix_into_bit_identity_with_iter ... ok
+test memtable::tests::test_scan_prefix_prunes_shards ... ok
+test memtable::tests::test_size_estimation_accuracy ... ok
+test memtable::tests::test_transaction_rollback ... ok
+test scanner::tests::test_current_thread_and_multithread_runtime_parity ... ok
+test scanner::tests::test_logical_deletion_without_purge_shows_remaining ... ok
+test scanner::tests::test_multi_level_sstable_and_wal_only_purge ... ok
+test manifest::tests::test_manifest_rollover_reduces_size_and_preserves_live_sstables ... ok
+test scanner::tests::test_open_snapshot_blocks_purge ... ok
+test scanner::tests::test_purge_clears_remaining_residuals ... ok
+test compaction::tests::basic::test_prop_compaction_tombstone_masking_latest_operation_wins ... ok
+test scanner::tests::test_worker_panic_mapped_to_err ... ok
+test sstable::tests::test_binary_search_vs_linear_search_equivalence ... ok
+test sstable::tests::test_block_binary_search_duplicate_keys_returns_first_index ... ok
+test sstable::tests::test_block_bloom_filter_v4 ... ok
+test sstable::tests::test_block_builder_min_max_clamping ... ok
+test sstable::tests::test_block_builder_min_size ... ok
+test scanner::tests::test_sabotage_unremoved_orphan_file_detected_by_scanner ... ok
+test sstable::tests::test_block_cache_byte_capacity_eviction_threshold ... ok
+test sstable::tests::test_block_cache_eviction_under_load ... ok
+test sstable::tests::test_block_cache_extreme_values ... ok
+test sstable::tests::test_block_cache_sequential_scan_sharding_distribution ... ok
+test scanner::tests::test_scanner_without_runtime_returns_err ... ok
+test sstable::tests::test_bloom_filter_boundary_clamping ... ok
+test sstable::tests::test_bloom_filter_fpr_within_bounds ... ok
+test sstable::tests::test_block_cache_32_concurrent_readers_hotset_latency ... ok
+test sstable::tests::test_bloom_filter_no_probe_repetition ... ok
+test sstable::tests::test_bloom_filter_roundtrip_and_too_short_bytes ... ok
+test sstable::tests::test_bloom_filter_integration ... ok
+test sstable::tests::test_mfsx_bloom_filter_crc_recovery_no_false_rejections ... ok
+test sstable::tests::test_mmap_concurrent_readers ... ok
+test sstable::tests::test_mmap_read_correct_values ... ok
+test sstable::tests::test_sstable_block_crc_corruption ... ok
+test sstable::tests::test_block_cache_shards_config_validation ... ok
+test sstable::tests::test_sharded_block_cache_concurrency_stress ... ok
+test sstable::tests::test_sstable_bloom_integration ... ok
+test sstable::tests::test_sstable_builder_duplicate_keys_coexist ... ok
+test sstable::tests::test_sstable_scan_prefix ... ok
+test sstable::tests::test_sstable_scan_range ... ok
+test sstable::tests::test_sstable_v2_multi_version_get_at ... ok
+test system_pressure::tests::test_compute_pressure_thresholds ... ok
+test system_pressure::tests::test_monitor_run_cancellation ... ok
+test system_pressure::tests::test_watch_receiver_updates ... ok
+test tenant_codec::tests::test_cross_tenant_isolation ... ok
+test tenant_codec::tests::test_decode_invalid_key_returns_none ... ok
+test tenant_codec::tests::test_encode_decode_roundtrip ... ok
+test tenant_codec::tests::test_scan_prefix_cached_no_alloc ... ok
+test tenant_codec::tests::test_upper_bound_calculation ... ok
+test wal::io::tests::test_do_scan_entries_with_callback_v3_without_key_manager ... ok
+test wal::open_heal_tests::test_fault_injection_recover_from_poison ... FAILED
+test wal::open_heal_tests::test_middle_corruption_does_not_truncate ... ok
+test wal::open_heal_tests::test_open_heal_encrypted_wal ... ok
+test wal::open_heal_tests::test_open_heal_huge_len_garbage_tail ... ok
+test sstable::tests::test_sstable_builder_rejects_empty_and_oversized_inputs ... ok
+test wal::open_heal_tests::test_open_heal_truncated_tail_plaintext ... ok
+test wal::open_heal_tests::test_open_read_only_never_modifies_file ... ok
+test wal::open_heal_tests::test_truncate_uncommitted_tail_with_and_without_tx_end ... ok
+test wal::tests::encode_tests::test_wal_entry_crc_corruption_detected ... ok
+test wal::tests::encode_tests::test_wal_entry_crc_roundtrip ... ok
+test wal::tests::encode_tests::test_wal_entry_from_bytes_invalid_cases ... ok
+test wal::tests::encode_tests::test_wal_entry_header_fuzzing ... ok
+test wal::tests::encode_tests::test_wal_entry_serialization_roundtrip ... ok
+test wal::tests::encode_tests::test_wal_op_from_bytes_oversized_key_val ... ok
+test wal::tests::encode_tests::test_batch_plaintext_layout ... ok
+test wal::tests::flusher_tests::test_flusher_batch_window_coalesces_writes ... ok
+test wal::tests::flusher_tests::test_wal_flusher_actor_coalescing ... ok
+test wal::tests::flusher_tests::test_wal_fsync_failure_poisons_handle ... ok
+test wal::tests::flusher_tests::test_wal_flusher_actor_no_write_to_sealed ... ok
+test wal::tests::flusher_tests::test_wal_queue_capacity_zero_rejected ... ok
+test wal::tests::flusher_tests::test_wal_rotate_and_seal_collision_avoidance ... ok
+test wal::tests::flusher_tests::test_wal_try_append_backpressure ... ok
+test wal::tests::io_tests::test_append_batch_concurrent_double_header_write_race ... ok
+test wal::tests::io_tests::test_append_batch_partial_write_atomicity ... ok
+test wal::tests::io_tests::test_concurrent_append_batch_header_atomicity ... ok
+test wal::tests::io_tests::test_disk_full_mid_append_batch_rollback ... ok
+test wal::tests::io_tests::test_truncate_at_offset_zero_yields_empty_wal ... ok
+test wal::tests::io_tests::test_truncate_is_durable_across_simulated_crash ... ok
+test wal::tests::io_tests::test_wal_crash_consistency_write_without_fsync ... ok
+test wal::tests::io_tests::test_wal_direct_append_batch_fsync_discipline ... ok
+test wal::tests::io_tests::test_wal_rotate_and_seal_readonly_guarantee ... ok
+test wal::tests::io_tests::test_wal_rotate_seal_crash_mid_rename ... ok
+test system_pressure::tests::test_blocking_pool_load_triggers_pressure ... FAILED
+test wal::tests::io_tests::test_truncate_size_visible_atomically_with_file_state ... ok
+test lsm::tests::mvcc_tests::test_concurrent_flush_and_get_at_seq_isolation ... ok
+test lsm::tests::mvcc_tests::test_flush_during_active_snapshot_isolation_stress ... ok
+test compaction::tests::advanced::test_compaction_stress_and_gc has been running for over 60 seconds
+test lsm::tests::commit_tests::test_lsm_commit_append_failure_restores_hmac has been running for over 60 seconds
+test lsm::tests::scan_tests::test_prop_lsm_scan_prefix_at_consistency has been running for over 60 seconds
+test compaction::tests::advanced::test_compaction_stress_and_gc ... ok
+
+##### t1#2: cargo test --release -p contextra-store --locked --no-fail-fast --features fault-injection,inspect,legacy-wal-key,test-hooks --lib --test adaptive_compaction_determinism --test adaptive_compaction_regression --test adaptive_compaction_tombstone --test amplification_benchmark --test blocking_util_pool_measurement --test budget_drift --test campaign_fuzzregress_memtable_concurrent --test campaign_j11_h3 --test campaign_j11_memory_deletion --test campaign_j21_hypotheses --test campaign_j41_store --test campaign_j42_audit --test campaign_prop_lsm_ops --test campaign_stress_store --test chaos_bitflip_sstable --test chaos_dropped_write --test chaos_matrix --test chaos_memory_pressure --test chaos_power_cut --test chaos_task_massacre --test commit_cancel_chain_consistency --test commit_cancellation_atomicity --test commit_core_batch_rollback --test commit_core_cancel_safety --test commit_linger_wp_s10 --test commit_paths_equivalence --test commit_read_lock_concurrency --test commit_rollback_batch_scoped --test compaction_contiguous_selection --test compaction_correctness_and_pinning --test compaction_io_rate_limit --test compaction_key_range_selection --test compaction_merge_operator --test compaction_noncontiguous_shadowing --test compaction_overlap_scan_and_tombstone --test compaction_sst_name_restart --test crash_kill_durability --test crash_prefix_enumeration --test crash_recovery --test determinism_injection_test --test differential_redb --test disk_full_during_write --test docid_128_kv_engine --test durability_mode_feature_gate --test encryption_test --test erasure_canary_matrix --test erasure_kernel_e2e --test executor_starvation_test --test fault_injection_recovery --test filename_uniqueness_test --test flush_crash_simulation --test flush_durability --test flush_mvcc_versions --test flush_recovery_lifecycle --test flush_threshold_boundary --test fsync_syscall_verification --test fsync_timeout_rollback --test group_commit_fault_injection --test group_commit_flush_race --test group_commit_follower_timeout_chain --test group_commit_leader_cancel_chain --test group_commit_overlapping_batch_rollback --test group_commit_stress --test group_commit_test --test group_commit_timeout --test hmac_legacy_key_migration --test loom_gate --test lsm_robustness_fixes --test lsm_storage_merge_operator --test manifest_compaction_audit --test manifest_corruption --test manifest_crash_no_resurrection --test manifest_replace_rank_compat --test memory_only_crash_semantics --test memtable_shard_distribution --test memtable_shard_prefix_distribution --test metrics_sink_test --test model_based_mvcc_flush --test no_direct_fs_in_production --test no_encryption_feature --test no_test_hooks_in_release_api --test observer_blocking_failopen --test observer_deadline_no_runtime_block --test proptest_model_based --test proptest_sstable_zero_copy_block_decode --test read_path_audit --test recovery_fd_exhaustion_regression --test recovery_salt_dirlock --test resource_leaks --test rollback_sstables --test scan_limits_and_ranges --test spec_invariants_agents_sec4 --test ssi_tracked_read_seq_clamp --test ssi_tracked_reads_via_trait --test ssi_unbounded_snapshot_seq --test ssi_write_skew_integration --test sstable_audit --test sstable_block_bloom_fpr --test sstable_format_v2_compat --test sstable_format_v3_to_v4_compat --test tenant_codec_properties --test tenant_scoped_storage --test test_wp02_flush_mvcc_bug --test tmp_file_naming_determinism --test toctou_put_if_absent --test tombstone_scan --test vfs_sstable_recovery_lifecycle --test wal_backpressure --test wal_boundary_and_mutation_hardening --test wal_flusher_rollback --test wal_frame_limits --test wal_fuzzing --test wal_hmac_binding_attack_tests --test wal_hmac_chain_ordering --test wal_hmac_rollback_race --test wal_key_lifecycle --test wal_legacy_key_forced_migration --test wal_legacy_key_migration_store --test wal_legacy_key_retirement_marker --test wal_legacy_key_tests --test wal_legacy_migration_crash --test wal_lifecycle_crash_point_matrix --test wal_no_hmac_replay --test wal_observer --test wal_observer_contract --test wal_observer_integration --test wal_observer_test --test wal_open_heal --test wal_poison_causes --test wal_recovery_runtime_stall --test wal_replay_parity --test wal_robustness --test wal_spec_pending --test wal_systematic_crash --test wal_torn_write_fault_injection --test wal_truncate_ordering --test wal_truncation_and_legacy_isolation -- --test-threads=1
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-store` (lib) generated 2 warnings
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/tests/erasure_kernel_e2e.rs:12:32
+   |
+12 | use contextra_ports::scanner::{ScanTarget, ScanTechnique};
+   |                                ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/tests/erasure_kernel_e2e.rs:448:18
+    |
+448 |     let target = ScanTarget::new(format!("t:{}:", t_victim.inner()), [0xAA; 32]);
+    |                  ^^^^^^^^^^
+
+warning: `contextra-store` (test "erasure_kernel_e2e") generated 2 warnings
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/tests/erasure_canary_matrix.rs:14:32
+   |
+14 | use contextra_ports::scanner::{ScanTarget, ScanTechnique};
+   |                                ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/tests/erasure_canary_matrix.rs:118:18
+    |
+118 |     let target = ScanTarget::new(format!("t:{}:", tenant.inner()), [id_byte; 32]);
+    |                  ^^^^^^^^^^
+
+warning: `contextra-store` (test "erasure_canary_matrix") generated 2 warnings
+warning: unused import: `ContextraError`
+ --> crates/contextra-store/tests/group_commit_test.rs:7:23
+  |
+7 | use contextra_types::{ContextraError, TxId};
+  |                       ^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` on by default
+
+warning: `contextra-store` (test "group_commit_test") generated 1 warning (run `cargo fix --test "group_commit_test"` to apply 1 suggestion)
+warning: function `run_differential_large` is never used
+   --> crates/contextra-store/tests/differential/redb_operation_sequence.rs:387:10
+    |
+387 | async fn run_differential_large(ops: Vec<Op>) -> Result<(), TestCaseError> {
+    |          ^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: enum `SimpleOp` is never used
+   --> crates/contextra-store/tests/differential/redb_operation_sequence.rs:643:6
+    |
+643 | enum SimpleOp {
+    |      ^^^^^^^^
+
+warning: function `task_op_strategy` is never used
+   --> crates/contextra-store/tests/differential/redb_operation_sequence.rs:650:4
+    |
+650 | fn task_op_strategy(prefix: u8) -> impl Strategy<Value = SimpleOp> {
+    |    ^^^^^^^^^^^^^^^^
+
+warning: function `run_concurrent_differential` is never used
+   --> crates/contextra-store/tests/differential/redb_operation_sequence.rs:665:10
+    |
+665 | async fn run_concurrent_differential(tasks_ops: Vec<Vec<SimpleOp>>) -> Result<(), TestCaseError> {
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-store/tests/determinism_injection_test.rs:9:46
+  |
+9 | use contextra_ports::scanner::{LayerScanner, ScanTarget, ScanTechnique};
+  |                                              ^^^^^^^^^^
+  |
+  = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/tests/determinism_injection_test.rs:136:18
+    |
+136 |     let target = ScanTarget::new("tenant_system", [0x42; 32]);
+    |                  ^^^^^^^^^^
+
+warning: `contextra-store` (test "differential_redb") generated 4 warnings
+warning: `contextra-store` (test "determinism_injection_test") generated 2 warnings
+warning: use of deprecated method `contextra_store::lsm::DurabilityMode::validate_against_features`: use validate_durability(integrity_chain_required, require_persistence) instead (DEBT-01)
+  --> crates/contextra-store/tests/durability_mode_feature_gate.rs:22:35
+   |
+22 |                 let result = mode.validate_against_features(dp_active, ring);
+   |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-store` (test "durability_mode_feature_gate") generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/tests.rs:16:32
+   |
+16 | use contextra_ports::scanner::{ScanTarget, ScanTechnique};
+   |                                ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/tests.rs:65:18
+   |
+65 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xAA; 32]);
+   |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:207:18
+    |
+207 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xBB; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:246:18
+    |
+246 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xCC; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:283:26
+    |
+283 |             let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xDD; 32]);
+    |                          ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:317:18
+    |
+317 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xEE; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:366:18
+    |
+366 |     let target = ScanTarget::new("t:99:".to_string(), [0x99; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:408:18
+    |
+408 |     let target = ScanTarget::new("t:42:".to_string(), [0x42; 32]);
+    |                  ^^^^^^^^^^
+
+warning: `contextra-store` (lib test) generated 10 warnings (2 duplicates)
+    Finished `release` profile [optimized] target(s) in 0.25s
+     Running unittests src/lib.rs (target/release/deps/contextra_store-bc99a81e3370918d)
+
+running 240 tests
+test compaction::retention::tests::test_retain_versions_unpinned_floor_max ... ok
+test compaction::retention::tests::test_retain_versions_with_pinned_floor ... ok
+test compaction::retention::tests::test_tombstone_bit_masking ... ok
+test compaction::tests::advanced::test_chain_linkage_tier_grouping ... ok
+test compaction::tests::advanced::test_compaction_cancellation ... ok
+test compaction::tests::advanced::test_compaction_concurrent_rollback_flush_no_panic ... ok
+test compaction::tests::advanced::test_compaction_pressure_awareness ... ok
+test compaction::tests::advanced::test_compaction_single_lock_candidate_selection_concurrency ... ok
+test compaction::tests::advanced::test_compaction_stress_and_gc ... ok
+test compaction::tests::advanced::test_compaction_swap_maintains_shadowing_order_without_restart ... ok
+test compaction::tests::advanced::test_concurrent_flush_and_compact_is_safe ... ok
+test compaction::tests::advanced::test_mvcc_floor_version_retained_for_active_snapshot ... ok
+test compaction::tests::advanced::test_phantom_data_after_partial_compaction ... ok
+test compaction::tests::advanced::test_tombstone_retention_floor_with_active_snapshot ... ok
+test compaction::tests::basic::test_compact_all_and_compact_range_neutral_maintenance ... ok
+test compaction::tests::basic::test_compaction_aborts_on_concurrent_modification ... ok
+test compaction::tests::basic::test_compaction_aborts_when_peak_memory_exceeds_limit ... ok
+test compaction::tests::basic::test_compaction_backpressure_timeout_exceeded ... ok
+test compaction::tests::basic::test_compaction_candidate_selection_follows_chronological_order ... ok
+test compaction::tests::basic::test_compaction_removes_uuid_sidecar_files ... ok
+test compaction::tests::basic::test_compaction_succeeds_when_peak_memory_within_limit ... ok
+test compaction::tests::basic::test_compaction_swap_debug_assert_detects_unsorted_list ... ok
+test compaction::tests::basic::test_compaction_swap_restores_shadowing_order_without_restart ... ok
+test compaction::tests::basic::test_generate_sst_path_uniqueness ... ok
+test compaction::tests::basic::test_maybe_compact_full_cycle ... ok
+test compaction::tests::basic::test_merge_deduplication ... ok
+test compaction::tests::basic::test_mvcc_retention_floor_version_retained_for_snapshot ... ok
+test compaction::tests::basic::test_mvcc_retention_older_versions_below_floor_discarded ... ok
+test compaction::tests::basic::test_no_compaction_below_threshold ... ok
+test compaction::tests::basic::test_prop_compaction_tombstone_masking_latest_operation_wins ... ok
+test compaction::tests::basic::test_tombstone_gc ... ok
+test compaction::tests::basic::test_tombstone_gc_stream_advancement_preserves_subsequent_keys ... ok
+test compaction::tests::basic::test_tombstone_preserved_with_active_snapshot ... ok
+test erasure::filter::tests::test_erase_filter_drop_keys_and_collapse ... ok
+test erasure::gate::tests::prop_gate_matches_bruteforce ... ok
+test erasure::gate::tests::test_gate_2_reinsert_after_sealed_up_to ... ok
+test erasure::gate::tests::test_gate_3_fail_closed ... ok
+test erasure::gate::tests::test_gate_4_over_64_prefix_lengths_fallback ... ok
+test erasure::gate::tests::test_gate_5_empty_and_monotonic_epoch ... ok
+test erasure::gate::tests::test_iso_1_tenant_prefix_trap ... ok
+test erasure::journal::tests::test_jrn_1_roundtrip_all_16_types ... ok
+test erasure::journal::tests::test_jrn_2_golden_layout ... ok
+test erasure::journal::tests::test_jrn_3_torn_tail_vs_mid_corruption ... ok
+test erasure::journal::tests::test_jrn_5_compaction_removes_target_bytes ... ok
+test erasure::ledger::tests::test_ledger_append_idempotent_and_tamper_detect ... ok
+test erasure::pending::tests::pending_paths_must_be_safe_and_store_relative ... ok
+test erasure::pending::tests::test_pending_delete_roundtrip_and_not_found ... ok
+test fsync::tests::test_sync_file_and_parent_dir_unix ... ok
+test io_budget::tests::test_io_budget_interactive_never_throttled ... ok
+test io_budget::tests::test_io_budget_unlimited_when_zero ... ok
+test lsm::commit_stage::tests::laps_accumulate_per_stage_and_emit_once ... ok
+test lsm::observer::tests::test_write_origin_user_write ... ok
+test lsm::ops::write::linger_tests::lone_commit_does_not_construct_a_timer ... ok
+test lsm::tests::commit_tests::test_clock_port_integration_with_manual_clock ... ok
+test lsm::tests::commit_tests::test_commit_tracks_budget_drift_on_consume_memory_failure ... ok
+test lsm::tests::commit_tests::test_delete ... ok
+test lsm::tests::commit_tests::test_delete_memory_capacity_exceeded ... ok
+test lsm::tests::commit_tests::test_delete_prefix_removes_all_matching_keys ... ok
+test lsm::tests::commit_tests::test_group_commit_leader_releases_commit_mutex_during_disk_io ... FAILED
+test lsm::tests::commit_tests::test_input_boundary_guards ... ok
+test lsm::tests::commit_tests::test_lsm_commit_append_failure_restores_hmac ... 
+##### t2n#3: cargo test --release -p contextra-store --locked --no-fail-fast --features fault-injection,inspect,legacy-wal-key,test-hooks --lib --test adaptive_compaction_determinism --test adaptive_compaction_regression --test adaptive_compaction_tombstone --test amplification_benchmark --test blocking_util_pool_measurement --test budget_drift --test campaign_fuzzregress_memtable_concurrent --test campaign_j11_h3 --test campaign_j11_memory_deletion --test campaign_j21_hypotheses --test campaign_j41_store --test campaign_j42_audit --test campaign_prop_lsm_ops --test campaign_stress_store --test chaos_bitflip_sstable --test chaos_dropped_write --test chaos_matrix --test chaos_memory_pressure --test chaos_power_cut --test chaos_task_massacre --test commit_cancel_chain_consistency --test commit_cancellation_atomicity --test commit_core_batch_rollback --test commit_core_cancel_safety --test commit_linger_wp_s10 --test commit_paths_equivalence --test commit_read_lock_concurrency --test commit_rollback_batch_scoped --test compaction_contiguous_selection --test compaction_correctness_and_pinning --test compaction_io_rate_limit --test compaction_key_range_selection --test compaction_merge_operator --test compaction_noncontiguous_shadowing --test compaction_overlap_scan_and_tombstone --test compaction_sst_name_restart --test crash_kill_durability --test crash_prefix_enumeration --test crash_recovery --test determinism_injection_test --test differential_redb --test disk_full_during_write --test docid_128_kv_engine --test durability_mode_feature_gate --test encryption_test --test erasure_canary_matrix --test erasure_kernel_e2e --test executor_starvation_test --test fault_injection_recovery --test filename_uniqueness_test --test flush_crash_simulation --test flush_durability --test flush_mvcc_versions --test flush_recovery_lifecycle --test flush_threshold_boundary --test fsync_syscall_verification --test fsync_timeout_rollback --test group_commit_fault_injection --test group_commit_flush_race --test group_commit_follower_timeout_chain --test group_commit_leader_cancel_chain --test group_commit_overlapping_batch_rollback --test group_commit_stress --test group_commit_test --test group_commit_timeout --test hmac_legacy_key_migration --test loom_gate --test lsm_robustness_fixes --test lsm_storage_merge_operator --test manifest_compaction_audit --test manifest_corruption --test manifest_crash_no_resurrection --test manifest_replace_rank_compat --test memory_only_crash_semantics --test memtable_shard_distribution --test memtable_shard_prefix_distribution --test metrics_sink_test --test model_based_mvcc_flush --test no_direct_fs_in_production --test no_encryption_feature --test no_test_hooks_in_release_api --test observer_blocking_failopen --test observer_deadline_no_runtime_block --test proptest_model_based --test proptest_sstable_zero_copy_block_decode --test read_path_audit --test recovery_fd_exhaustion_regression --test recovery_salt_dirlock --test resource_leaks --test rollback_sstables --test scan_limits_and_ranges --test spec_invariants_agents_sec4 --test ssi_tracked_read_seq_clamp --test ssi_tracked_reads_via_trait --test ssi_unbounded_snapshot_seq --test ssi_write_skew_integration --test sstable_audit --test sstable_block_bloom_fpr --test sstable_format_v2_compat --test sstable_format_v3_to_v4_compat --test tenant_codec_properties --test tenant_scoped_storage --test test_wp02_flush_mvcc_bug --test tmp_file_naming_determinism --test toctou_put_if_absent --test tombstone_scan --test vfs_sstable_recovery_lifecycle --test wal_backpressure --test wal_boundary_and_mutation_hardening --test wal_flusher_rollback --test wal_frame_limits --test wal_fuzzing --test wal_hmac_binding_attack_tests --test wal_hmac_chain_ordering --test wal_hmac_rollback_race --test wal_key_lifecycle --test wal_legacy_key_forced_migration --test wal_legacy_key_migration_store --test wal_legacy_key_retirement_marker --test wal_legacy_key_tests --test wal_legacy_migration_crash --test wal_lifecycle_crash_point_matrix --test wal_no_hmac_replay --test wal_observer --test wal_observer_contract --test wal_observer_integration --test wal_observer_test --test wal_open_heal --test wal_poison_causes --test wal_recovery_runtime_stall --test wal_replay_parity --test wal_robustness --test wal_spec_pending --test wal_systematic_crash --test wal_torn_write_fault_injection --test wal_truncate_ordering --test wal_truncation_and_legacy_isolation -- --test-threads=16
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-store` (lib) generated 2 warnings
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/tests.rs:16:32
+   |
+16 | use contextra_ports::scanner::{ScanTarget, ScanTechnique};
+   |                                ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/tests.rs:65:18
+   |
+65 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xAA; 32]);
+   |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:207:18
+    |
+207 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xBB; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:246:18
+    |
+246 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xCC; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:283:26
+    |
+283 |             let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xDD; 32]);
+    |                          ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:317:18
+    |
+317 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xEE; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:366:18
+    |
+366 |     let target = ScanTarget::new("t:99:".to_string(), [0x99; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:408:18
+    |
+408 |     let target = ScanTarget::new("t:42:".to_string(), [0x42; 32]);
+    |                  ^^^^^^^^^^
+
+warning: `contextra-store` (lib test) generated 10 warnings (2 duplicates)
+warning: use of deprecated method `contextra_store::lsm::DurabilityMode::validate_against_features`: use validate_durability(integrity_chain_required, require_persistence) instead (DEBT-01)
+  --> crates/contextra-store/tests/durability_mode_feature_gate.rs:22:35
+   |
+22 |                 let result = mode.validate_against_features(dp_active, ring);
+   |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-store` (test "durability_mode_feature_gate") generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/tests/erasure_kernel_e2e.rs:12:32
+   |
+12 | use contextra_ports::scanner::{ScanTarget, ScanTechnique};
+   |                                ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/tests/erasure_kernel_e2e.rs:448:18
+    |
+448 |     let target = ScanTarget::new(format!("t:{}:", t_victim.inner()), [0xAA; 32]);
+    |                  ^^^^^^^^^^
+
+warning: `contextra-store` (test "erasure_kernel_e2e") generated 2 warnings
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-store/tests/determinism_injection_test.rs:9:46
+  |
+9 | use contextra_ports::scanner::{LayerScanner, ScanTarget, ScanTechnique};
+  |                                              ^^^^^^^^^^
+  |
+  = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/tests/determinism_injection_test.rs:136:18
+    |
+136 |     let target = ScanTarget::new("tenant_system", [0x42; 32]);
+    |                  ^^^^^^^^^^
+
+warning: unused import: `ContextraError`
+ --> crates/contextra-store/tests/group_commit_test.rs:7:23
+  |
+7 | use contextra_types::{ContextraError, TxId};
+  |                       ^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` on by default
+
+warning: `contextra-store` (test "determinism_injection_test") generated 2 warnings
+warning: `contextra-store` (test "group_commit_test") generated 1 warning (run `cargo fix --test "group_commit_test"` to apply 1 suggestion)
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/tests/erasure_canary_matrix.rs:14:32
+   |
+14 | use contextra_ports::scanner::{ScanTarget, ScanTechnique};
+   |                                ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/tests/erasure_canary_matrix.rs:118:18
+    |
+118 |     let target = ScanTarget::new(format!("t:{}:", tenant.inner()), [id_byte; 32]);
+    |                  ^^^^^^^^^^
+
+warning: `contextra-store` (test "erasure_canary_matrix") generated 2 warnings
+warning: function `run_differential_large` is never used
+   --> crates/contextra-store/tests/differential/redb_operation_sequence.rs:387:10
+    |
+387 | async fn run_differential_large(ops: Vec<Op>) -> Result<(), TestCaseError> {
+    |          ^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: enum `SimpleOp` is never used
+   --> crates/contextra-store/tests/differential/redb_operation_sequence.rs:643:6
+    |
+643 | enum SimpleOp {
+    |      ^^^^^^^^
+
+warning: function `task_op_strategy` is never used
+   --> crates/contextra-store/tests/differential/redb_operation_sequence.rs:650:4
+    |
+650 | fn task_op_strategy(prefix: u8) -> impl Strategy<Value = SimpleOp> {
+    |    ^^^^^^^^^^^^^^^^
+
+warning: function `run_concurrent_differential` is never used
+   --> crates/contextra-store/tests/differential/redb_operation_sequence.rs:665:10
+    |
+665 | async fn run_concurrent_differential(tasks_ops: Vec<Vec<SimpleOp>>) -> Result<(), TestCaseError> {
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `contextra-store` (test "differential_redb") generated 4 warnings
+    Finished `release` profile [optimized] target(s) in 0.25s
+     Running unittests src/lib.rs (target/release/deps/contextra_store-bc99a81e3370918d)
+
+running 240 tests
+test compaction::retention::tests::test_retain_versions_unpinned_floor_max ... ok
+test compaction::retention::tests::test_retain_versions_with_pinned_floor ... ok
+test compaction::retention::tests::test_tombstone_bit_masking ... ok
+test compaction::tests::advanced::test_compaction_cancellation ... ok
+test compaction::tests::basic::test_compaction_aborts_when_peak_memory_exceeds_limit ... ok
+test compaction::tests::basic::test_compaction_aborts_on_concurrent_modification ... ok
+test compaction::tests::advanced::test_tombstone_retention_floor_with_active_snapshot ... ok
+test compaction::tests::advanced::test_chain_linkage_tier_grouping ... ok
+test compaction::tests::basic::test_generate_sst_path_uniqueness ... ok
+test compaction::tests::basic::test_compaction_candidate_selection_follows_chronological_order ... ok
+test compaction::tests::advanced::test_compaction_swap_maintains_shadowing_order_without_restart ... ok
+test compaction::tests::basic::test_compaction_backpressure_timeout_exceeded ... ok
+test compaction::tests::basic::test_compaction_swap_debug_assert_detects_unsorted_list ... ok
+test compaction::tests::advanced::test_mvcc_floor_version_retained_for_active_snapshot ... ok
+test compaction::tests::basic::test_compaction_removes_uuid_sidecar_files ... ok
+test compaction::tests::advanced::test_compaction_single_lock_candidate_selection_concurrency ... ok
+test compaction::tests::basic::test_compaction_succeeds_when_peak_memory_within_limit ... ok
+test compaction::tests::basic::test_compact_all_and_compact_range_neutral_maintenance ... ok
+test erasure::filter::tests::test_erase_filter_drop_keys_and_collapse ... ok
+test erasure::gate::tests::prop_gate_matches_bruteforce ... ok
+test erasure::gate::tests::test_gate_2_reinsert_after_sealed_up_to ... ok
+test erasure::gate::tests::test_gate_3_fail_closed ... ok
+test erasure::gate::tests::test_gate_4_over_64_prefix_lengths_fallback ... ok
+test erasure::gate::tests::test_gate_5_empty_and_monotonic_epoch ... ok
+test erasure::gate::tests::test_iso_1_tenant_prefix_trap ... ok
+test compaction::tests::basic::test_no_compaction_below_threshold ... ok
+test compaction::tests::basic::test_merge_deduplication ... ok
+test erasure::journal::tests::test_jrn_2_golden_layout ... ok
+test compaction::tests::basic::test_tombstone_gc ... ok
+test compaction::tests::basic::test_tombstone_gc_stream_advancement_preserves_subsequent_keys ... ok
+test compaction::tests::basic::test_mvcc_retention_floor_version_retained_for_snapshot ... ok
+test erasure::pending::tests::pending_paths_must_be_safe_and_store_relative ... ok
+test compaction::tests::advanced::test_phantom_data_after_partial_compaction ... ok
+test io_budget::tests::test_io_budget_interactive_never_throttled ... ok
+test io_budget::tests::test_io_budget_unlimited_when_zero ... ok
+test lsm::commit_stage::tests::laps_accumulate_per_stage_and_emit_once ... ok
+test lsm::observer::tests::test_write_origin_user_write ... ok
+test erasure::journal::tests::test_jrn_1_roundtrip_all_16_types ... ok
+test compaction::tests::basic::test_compaction_swap_restores_shadowing_order_without_restart ... ok
+test compaction::tests::basic::test_tombstone_preserved_with_active_snapshot ... ok
+test compaction::tests::basic::test_maybe_compact_full_cycle ... ok
+test erasure::ledger::tests::test_ledger_append_idempotent_and_tamper_detect ... ok
+test fsync::tests::test_sync_file_and_parent_dir_unix ... ok
+test compaction::tests::basic::test_mvcc_retention_older_versions_below_floor_discarded ... ok
+test erasure::journal::tests::test_jrn_3_torn_tail_vs_mid_corruption ... ok
+test erasure::journal::tests::test_jrn_5_compaction_removes_target_bytes ... ok
+test erasure::pending::tests::test_pending_delete_roundtrip_and_not_found ... ok
+test compaction::tests::advanced::test_compaction_concurrent_rollback_flush_no_panic ... ok
+test lsm::ops::write::linger_tests::lone_commit_does_not_construct_a_timer ... ok
+test lsm::tests::commit_tests::test_clock_port_integration_with_manual_clock ... ok
+test lsm::tests::commit_tests::test_delete_memory_capacity_exceeded ... ok
+test lsm::tests::commit_tests::test_commit_tracks_budget_drift_on_consume_memory_failure ... ok
+test lsm::tests::commit_tests::test_delete ... ok
+test lsm::tests::commit_tests::test_delete_prefix_removes_all_matching_keys ... ok
+test lsm::tests::commit_tests::test_memory_only_commit_restores_hmac ... ok
+test lsm::tests::commit_tests::test_lsm_storage_delete_many_uses_single_batch ... ok
+test lsm::tests::commit_tests::test_overwrite ... ok
+test lsm::tests::commit_tests::test_input_boundary_guards ... ok
+test lsm::tests::commit_tests::test_put_get_roundtrip ... ok
+test lsm::tests::commit_tests::test_rollback ... ok
+test lsm::tests::commit_tests::test_system_pressure_monitor_integration ... ok
+test lsm::tests::commit_tests::test_sequence_numbers_strictly_monotonic_across_concurrent_commits ... ok
+test lsm::tests::commit_tests::test_group_commit_leader_releases_commit_mutex_during_disk_io ... FAILED
+test compaction::tests::advanced::test_compaction_pressure_awareness ... ok
+test lsm::tests::flush_tests::test_flush_phase3_failure_retains_immutable_memtable_and_data ... ok
+test lsm::tests::mvcc_tests::test_commit_mutex_released_before_flusher_await ... ok
+test lsm::tests::flush_tests::test_flush_creates_sstable ... ok
+test lsm::tests::flush_tests::test_close_durability ... ok
+test lsm::tests::flush_tests::test_pin_unpin_checkpoint_prevents_gc ... ok
+test lsm::tests::mvcc_tests::test_delete_prefix_batch_single_tx_buffer_lock ... ok
+test lsm::tests::mvcc_tests::test_lsm_put_if_absent_parallel_two_tasks ... ok
+test lsm::tests::mvcc_tests::test_lsm_put_if_absent_stress_200_tasks ... ok
+test lsm::tests::flush_tests::test_compaction_roundtrip ... ok
+test lsm::tests::mvcc_tests::test_put_if_absent_no_commit_mutex_hold ... ok
+test lsm::tests::mvcc_tests::test_put_if_absent_sees_uncommitted_concurrent_stage ... ok
+test lsm::tests::mvcc_tests::test_put_if_absent_no_deadlock_and_no_commit_mutex_holding ... ok
+test lsm::tests::mvcc_tests::test_snapshot_single_load_invariant ... ok
+test lsm::tests::mvcc_tests::test_flush_during_read_transaction_snapshot_isolation ... ok
+test lsm::tests::recovery_tests::recovery_policy_fails_or_quarantines_unmanifested_sstables ... ok
+test lsm::tests::recovery_tests::test_recovery_scan_ignores_and_removes_tmp_files ... ok
+test lsm::tests::mvcc_tests::test_parallel_flush_counter_no_race ... ok
+test lsm::tests::recovery_tests::test_aborted_transaction_discarded_on_open_recovery ... ok
+test lsm::tests::recovery_tests::test_lsm_rollback_persistence ... ok
+test lsm::tests::mvcc_tests::test_two_instances_independent_flush_counters ... ok
+test lsm::tests::recovery_tests::test_rollback_small_tx_inline_no_sstable ... ok
+test lsm::tests::recovery_tests::test_rollback_drops_sstable_fully_stale_after_recompaction ... ok
+test lsm::tests::recovery_tests::test_rollback_spanning_sstable_below_min_entries_threshold ... ok
+test lsm::tests::recovery_tests::test_rollback_crash_recovery_startup ... ok
+test lsm::tests::recovery_tests::test_rollback_to_tx_edge_cases ... ok
+test lsm::tests::recovery_tests::test_rollback_recompacts_spanning_sstable ... ok
+test lsm::tests::recovery_tests::test_rollback_tombstone_subsequent_ops ... ok
+test lsm::tests::recovery_tests::test_rollback_tombstone_wal ... ok
+test lsm::tests::recovery_tests::test_rollback_tombstone_sstable ... ok
+test lsm::tests::flush_tests::test_sstable_ordering_after_consecutive_flushes ... ok
+test lsm::tests::recovery_tests::test_uncommitted_transaction_discarded_on_open_recovery ... ok
+test lsm::tests::scan_tests::test_bounded_scan_and_prefix_bounded_limits_candidate_evaluation ... ok
+test lsm::tests::mvcc_tests::test_concurrent_get_and_flush_latency ... ok
+test lsm::tests::recovery_tests::test_startup_flush_before_wal_cleanup ... ok
+test lsm::tests::recovery_tests::test_rollback_with_sstables ... ok
+test lsm::tests::recovery_tests::test_wal_survives_process_restart ... ok
+test lsm::tests::scan_tests::test_get_at_seq_mvcc_sequence_correctness ... ok
+test lsm::tests::scan_tests::test_get_nonexistent ... ok
+test lsm::tests::scan_tests::test_get_records_read_op ... ok
+test lsm::tests::scan_tests::test_mvcc_snapshot_isolation ... ok
+test lsm::tests::recovery_tests::test_wal_discovery_mixed_filenames ... ok
+test lsm::tests::scan_tests::test_scan_bounded_pagination_matches_full_scan ... ok
+test lsm::tests::scan_tests::test_scan_bounded_rejects_oversized_internal_merge ... ok
+test lsm::tests::scan_tests::test_scan_bounded_respects_accumulator_ceiling_with_wide_range ... ok
+test lsm::tests::scan_tests::test_scan_bounded_respects_limit_and_cursor ... ok
+test lsm::tests::recovery_tests::test_wal_uuid_sidecar_cleaned_up_on_startup ... ok
+test manifest::tests::manifest_append_batch_is_one_frame_and_validation_is_atomic ... ok
+test manifest::tests::manifest_append_enospc_midframe ... ok
+test manifest::tests::manifest_load_propagates_vfs_read_errors ... ok
+test lsm::tests::scan_tests::test_scan_prefix_at_mvcc_sequence_filtering ... ok
+test lsm::tests::scan_tests::test_scan_prefix_at_snapshot_isolation ... ok
+test manifest::tests::manifest_rollover_crash_vfs_preserves_previously_committed_state ... ok
+test manifest::tests::manifest_rejects_complete_malformed_final_frame ... ok
+test manifest::tests::manifest_rollover_post_rename_fault_poisons_handle ... ok
+test manifest::tests::manifest_open_truncates_torn_tail_before_next_append ... ok
+test lsm::tests::scan_tests::test_scan_prefix_at_uncommitted_isolation ... ok
+test lsm::tests::scan_tests::test_scan_prefix_bounded_pagination ... ok
+test manifest::tests::manifest_v2_batch_and_snapshot_frames_roundtrip ... ok
+test manifest::tests::test_manifest_entry_roundtrip ... ok
+test manifest::tests::manifest_rollover_keeps_wal_hwm_and_dead_sstables ... ok
+test manifest::tests::manifest_rollover_racing_append_keeps_both_catalog_entries ... ok
+test manifest::tests::manifest_v1_is_migrated_with_backup_to_v2_snapshot ... ok
+test manifest::tests::test_manifest_crc_corruption_detection ... ok
+test lsm::tests::scan_tests::test_scan_range ... ok
+test manifest::tests::test_manifest_explicit_rollover ... ok
+test manifest::tests::test_manifest_poisoning_on_fsync_failure ... ok
+test manifest::tests::test_reconstruct_valid_sstables ... ok
+test memtable::tests::test_concurrent_put_no_data_loss ... ok
+test lsm::tests::scan_tests::test_scan_prefix_at_tombstone_isolation ... ok
+test memtable::tests::test_empty_memtable_edge_cases ... ok
+test memtable::tests::test_iter_all_versions ... ok
+test memtable::tests::test_iter_latest ... ok
+test memtable::tests::test_iter_ordering_across_shards ... ok
+test memtable::tests::test_mvcc_get_at_seq ... ok
+test memtable::tests::test_mvcc_tombstone_binary_search ... ok
+test memtable::tests::test_concurrent_writer_and_range_scanner ... ok
+test memtable::tests::test_out_of_order_seq_put ... ok
+test memtable::tests::test_put_get ... ok
+test memtable::tests::test_range_sharding_monotonicity ... ok
+test memtable::tests::test_saturating_sub_size_underflow_saturates_to_zero ... ok
+test memtable::tests::test_scan_prefix_into_and_scan_range_into ... ok
+test memtable::tests::test_scan_prefix_prunes_shards ... ok
+test memtable::tests::test_size_estimation_accuracy ... ok
+test memtable::tests::test_transaction_rollback ... ok
+test memtable::tests::test_scan_prefix_into_bit_identity_with_iter ... ok
+test manifest::tests::test_manifest_replace_tail_truncation_discards_incomplete_replace ... ok
+test manifest::tests::test_manifest_truncated_tail_recovery ... ok
+test manifest::tests::test_manifest_rollover_restart_recovery ... ok
+test lsm::tests::scan_tests::test_scan_prefix_memtable_shadows_sstable ... ok
+test manifest::tests::test_manifest_rollover_crash_injection_preserves_old_manifest ... ok
+test scanner::tests::test_scanner_without_runtime_returns_err ... ok
+test scanner::tests::test_worker_panic_mapped_to_err ... ok
+test sstable::tests::test_binary_search_vs_linear_search_equivalence ... ok
+test sstable::tests::test_block_binary_search_duplicate_keys_returns_first_index ... ok
+test sstable::tests::test_block_bloom_filter_v4 ... ok
+test sstable::tests::test_block_builder_min_max_clamping ... ok
+test sstable::tests::test_block_builder_min_size ... ok
+test scanner::tests::test_sabotage_unremoved_orphan_file_detected_by_scanner ... ok
+test sstable::tests::test_block_cache_byte_capacity_eviction_threshold ... ok
+test sstable::tests::test_block_cache_eviction_under_load ... ok
+test sstable::tests::test_block_cache_extreme_values ... ok
+test sstable::tests::test_block_cache_sequential_scan_sharding_distribution ... ok
+test sstable::tests::test_block_cache_32_concurrent_readers_hotset_latency ... ok
+test sstable::tests::test_bloom_filter_boundary_clamping ... ok
+test sstable::tests::test_bloom_filter_fpr_within_bounds ... ok
+test scanner::tests::test_multi_level_sstable_and_wal_only_purge ... ok
+test sstable::tests::test_bloom_filter_no_probe_repetition ... ok
+test sstable::tests::test_bloom_filter_roundtrip_and_too_short_bytes ... ok
+test sstable::tests::test_mfsx_bloom_filter_crc_recovery_no_false_rejections ... ok
+test scanner::tests::test_logical_deletion_without_purge_shows_remaining ... ok
+test scanner::tests::test_current_thread_and_multithread_runtime_parity ... ok
+test sstable::tests::test_mmap_read_correct_values ... ok
+test sstable::tests::test_mmap_concurrent_readers ... ok
+test sstable::tests::test_sharded_block_cache_concurrency_stress ... ok
+test sstable::tests::test_bloom_filter_integration ... ok
+test sstable::tests::test_sstable_builder_duplicate_keys_coexist ... ok
+test sstable::tests::test_sstable_block_crc_corruption ... ok
+test sstable::tests::test_sstable_bloom_integration ... ok
+test sstable::tests::test_sstable_scan_prefix ... ok
+test sstable::tests::test_sstable_scan_range ... ok
+test system_pressure::tests::test_compute_pressure_thresholds ... ok
+test sstable::tests::test_sstable_v2_multi_version_get_at ... ok
+test system_pressure::tests::test_monitor_run_cancellation ... ok
+test tenant_codec::tests::test_cross_tenant_isolation ... ok
+test tenant_codec::tests::test_decode_invalid_key_returns_none ... ok
+test tenant_codec::tests::test_encode_decode_roundtrip ... ok
+test tenant_codec::tests::test_scan_prefix_cached_no_alloc ... ok
+test tenant_codec::tests::test_upper_bound_calculation ... ok
+test wal::io::tests::test_do_scan_entries_with_callback_v3_without_key_manager ... ok
+test system_pressure::tests::test_watch_receiver_updates ... ok
+test sstable::tests::test_sstable_builder_rejects_empty_and_oversized_inputs ... ok
+test system_pressure::tests::test_blocking_pool_load_triggers_pressure ... ok
+test sstable::tests::test_block_cache_shards_config_validation ... ok
+test wal::open_heal_tests::test_fault_injection_recover_from_poison ... FAILED
+test scanner::tests::test_open_snapshot_blocks_purge ... ok
+test wal::open_heal_tests::test_middle_corruption_does_not_truncate ... ok
+test wal::open_heal_tests::test_open_heal_huge_len_garbage_tail ... ok
+test wal::tests::encode_tests::test_wal_entry_crc_corruption_detected ... ok
+test wal::tests::encode_tests::test_wal_entry_crc_roundtrip ... ok
+test wal::tests::encode_tests::test_wal_entry_from_bytes_invalid_cases ... ok
+test wal::tests::encode_tests::test_wal_entry_header_fuzzing ... ok
+test wal::tests::encode_tests::test_wal_entry_serialization_roundtrip ... ok
+test wal::tests::encode_tests::test_wal_op_from_bytes_oversized_key_val ... ok
+test wal::open_heal_tests::test_open_heal_encrypted_wal ... ok
+test wal::open_heal_tests::test_open_read_only_never_modifies_file ... ok
+test scanner::tests::test_purge_clears_remaining_residuals ... ok
+test wal::open_heal_tests::test_open_heal_truncated_tail_plaintext ... ok
+test wal::tests::encode_tests::test_batch_plaintext_layout ... ok
+test wal::open_heal_tests::test_truncate_uncommitted_tail_with_and_without_tx_end ... ok
+test wal::tests::flusher_tests::test_flusher_batch_window_coalesces_writes ... ok
+test wal::tests::flusher_tests::test_wal_flusher_actor_coalescing ... ok
+test wal::tests::flusher_tests::test_wal_queue_capacity_zero_rejected ... ok
+test wal::tests::flusher_tests::test_wal_fsync_failure_poisons_handle ... FAILED
+test wal::tests::flusher_tests::test_wal_flusher_actor_no_write_to_sealed ... ok
+test wal::tests::flusher_tests::test_wal_try_append_backpressure ... ok
+test wal::tests::io_tests::test_append_batch_concurrent_double_header_write_race ... ok
+test wal::tests::flusher_tests::test_wal_rotate_and_seal_collision_avoidance ... ok
+test wal::tests::io_tests::test_concurrent_append_batch_header_atomicity ... ok
+test wal::tests::io_tests::test_append_batch_partial_write_atomicity ... ok
+test wal::tests::io_tests::test_disk_full_mid_append_batch_rollback ... ok
+test wal::tests::io_tests::test_wal_crash_consistency_write_without_fsync ... ok
+test wal::tests::io_tests::test_wal_direct_append_batch_fsync_discipline ... ok
+test wal::tests::io_tests::test_wal_rotate_and_seal_readonly_guarantee ... ok
+test wal::tests::io_tests::test_truncate_at_offset_zero_yields_empty_wal ... ok
+test wal::tests::io_tests::test_truncate_is_durable_across_simulated_crash ... ok
+test wal::tests::io_tests::test_wal_rotate_seal_crash_mid_rename ... ok
+test manifest::tests::test_manifest_rollover_reduces_size_and_preserves_live_sstables ... ok
+test lsm::tests::commit_tests::test_system_pressure_wal_queue_backpressure_transition ... FAILED
+test wal::tests::io_tests::test_truncate_size_visible_atomically_with_file_state ... ok
+test compaction::tests::advanced::test_concurrent_flush_and_compact_is_safe ... ok
+test compaction::tests::basic::test_prop_compaction_tombstone_masking_latest_operation_wins ... ok
+test lsm::tests::mvcc_tests::test_flush_during_active_snapshot_isolation_stress ... ok
+test compaction::tests::advanced::test_compaction_stress_and_gc has been running for over 60 seconds
+test lsm::tests::commit_tests::test_lsm_commit_append_failure_restores_hmac has been running for over 60 seconds
+test lsm::tests::mvcc_tests::test_concurrent_flush_and_get_at_seq_isolation has been running for over 60 seconds
+test lsm::tests::scan_tests::test_prop_lsm_scan_prefix_at_consistency has been running for over 60 seconds
+test compaction::tests::advanced::test_compaction_stress_and_gc ... ok
+
+##### par#4: cargo test --release -p contextra-store --locked --no-fail-fast --features fault-injection,inspect,legacy-wal-key,test-hooks --lib --test adaptive_compaction_determinism --test adaptive_compaction_regression --test adaptive_compaction_tombstone --test amplification_benchmark --test blocking_util_pool_measurement --test budget_drift --test campaign_fuzzregress_memtable_concurrent --test campaign_j11_h3 --test campaign_j11_memory_deletion --test campaign_j21_hypotheses --test campaign_j41_store --test campaign_j42_audit --test campaign_prop_lsm_ops --test campaign_stress_store --test chaos_bitflip_sstable --test chaos_dropped_write --test chaos_matrix --test chaos_memory_pressure --test chaos_power_cut --test chaos_task_massacre --test commit_cancel_chain_consistency --test commit_cancellation_atomicity --test commit_core_batch_rollback --test commit_core_cancel_safety --test commit_linger_wp_s10 --test commit_paths_equivalence --test commit_read_lock_concurrency --test commit_rollback_batch_scoped --test compaction_contiguous_selection --test compaction_correctness_and_pinning --test compaction_io_rate_limit --test compaction_key_range_selection --test compaction_merge_operator --test compaction_noncontiguous_shadowing --test compaction_overlap_scan_and_tombstone --test compaction_sst_name_restart --test crash_kill_durability --test crash_prefix_enumeration --test crash_recovery --test determinism_injection_test --test differential_redb --test disk_full_during_write --test docid_128_kv_engine --test durability_mode_feature_gate --test encryption_test --test erasure_canary_matrix --test erasure_kernel_e2e --test executor_starvation_test --test fault_injection_recovery --test filename_uniqueness_test --test flush_crash_simulation --test flush_durability --test flush_mvcc_versions --test flush_recovery_lifecycle --test flush_threshold_boundary --test fsync_syscall_verification --test fsync_timeout_rollback --test group_commit_fault_injection --test group_commit_flush_race --test group_commit_follower_timeout_chain --test group_commit_leader_cancel_chain --test group_commit_overlapping_batch_rollback --test group_commit_stress --test group_commit_test --test group_commit_timeout --test hmac_legacy_key_migration --test loom_gate --test lsm_robustness_fixes --test lsm_storage_merge_operator --test manifest_compaction_audit --test manifest_corruption --test manifest_crash_no_resurrection --test manifest_replace_rank_compat --test memory_only_crash_semantics --test memtable_shard_distribution --test memtable_shard_prefix_distribution --test metrics_sink_test --test model_based_mvcc_flush --test no_direct_fs_in_production --test no_encryption_feature --test no_test_hooks_in_release_api --test observer_blocking_failopen --test observer_deadline_no_runtime_block --test proptest_model_based --test proptest_sstable_zero_copy_block_decode --test read_path_audit --test recovery_fd_exhaustion_regression --test recovery_salt_dirlock --test resource_leaks --test rollback_sstables --test scan_limits_and_ranges --test spec_invariants_agents_sec4 --test ssi_tracked_read_seq_clamp --test ssi_tracked_reads_via_trait --test ssi_unbounded_snapshot_seq --test ssi_write_skew_integration --test sstable_audit --test sstable_block_bloom_fpr --test sstable_format_v2_compat --test sstable_format_v3_to_v4_compat --test tenant_codec_properties --test tenant_scoped_storage --test test_wp02_flush_mvcc_bug --test tmp_file_naming_determinism --test toctou_put_if_absent --test tombstone_scan --test vfs_sstable_recovery_lifecycle --test wal_backpressure --test wal_boundary_and_mutation_hardening --test wal_flusher_rollback --test wal_frame_limits --test wal_fuzzing --test wal_hmac_binding_attack_tests --test wal_hmac_chain_ordering --test wal_hmac_rollback_race --test wal_key_lifecycle --test wal_legacy_key_forced_migration --test wal_legacy_key_migration_store --test wal_legacy_key_retirement_marker --test wal_legacy_key_tests --test wal_legacy_migration_crash --test wal_lifecycle_crash_point_matrix --test wal_no_hmac_replay --test wal_observer --test wal_observer_contract --test wal_observer_integration --test wal_observer_test --test wal_open_heal --test wal_poison_causes --test wal_recovery_runtime_stall --test wal_replay_parity --test wal_robustness --test wal_spec_pending --test wal_systematic_crash --test wal_torn_write_fault_injection --test wal_truncate_ordering --test wal_truncation_and_legacy_isolation --
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-store` (lib) generated 2 warnings
+warning: use of deprecated method `contextra_store::lsm::DurabilityMode::validate_against_features`: use validate_durability(integrity_chain_required, require_persistence) instead (DEBT-01)
+  --> crates/contextra-store/tests/durability_mode_feature_gate.rs:22:35
+   |
+22 |                 let result = mode.validate_against_features(dp_active, ring);
+   |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-store` (test "durability_mode_feature_gate") generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/tests/erasure_kernel_e2e.rs:12:32
+   |
+12 | use contextra_ports::scanner::{ScanTarget, ScanTechnique};
+   |                                ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/tests/erasure_kernel_e2e.rs:448:18
+    |
+448 |     let target = ScanTarget::new(format!("t:{}:", t_victim.inner()), [0xAA; 32]);
+    |                  ^^^^^^^^^^
+
+warning: `contextra-store` (test "erasure_kernel_e2e") generated 2 warnings
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-store/tests/determinism_injection_test.rs:9:46
+  |
+9 | use contextra_ports::scanner::{LayerScanner, ScanTarget, ScanTechnique};
+  |                                              ^^^^^^^^^^
+  |
+  = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/tests/determinism_injection_test.rs:136:18
+    |
+136 |     let target = ScanTarget::new("tenant_system", [0x42; 32]);
+    |                  ^^^^^^^^^^
+
+warning: `contextra-store` (test "determinism_injection_test") generated 2 warnings
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/tests/erasure_canary_matrix.rs:14:32
+   |
+14 | use contextra_ports::scanner::{ScanTarget, ScanTechnique};
+   |                                ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/tests/erasure_canary_matrix.rs:118:18
+    |
+118 |     let target = ScanTarget::new(format!("t:{}:", tenant.inner()), [id_byte; 32]);
+    |                  ^^^^^^^^^^
+
+warning: `contextra-store` (test "erasure_canary_matrix") generated 2 warnings
+warning: unused import: `ContextraError`
+ --> crates/contextra-store/tests/group_commit_test.rs:7:23
+  |
+7 | use contextra_types::{ContextraError, TxId};
+  |                       ^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/tests.rs:16:32
+   |
+16 | use contextra_ports::scanner::{ScanTarget, ScanTechnique};
+   |                                ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/tests.rs:65:18
+   |
+65 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xAA; 32]);
+   |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:207:18
+    |
+207 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xBB; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:246:18
+    |
+246 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xCC; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:283:26
+    |
+283 |             let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xDD; 32]);
+    |                          ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:317:18
+    |
+317 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xEE; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:366:18
+    |
+366 |     let target = ScanTarget::new("t:99:".to_string(), [0x99; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:408:18
+    |
+408 |     let target = ScanTarget::new("t:42:".to_string(), [0x42; 32]);
+    |                  ^^^^^^^^^^
+
+warning: `contextra-store` (test "group_commit_test") generated 1 warning (run `cargo fix --test "group_commit_test"` to apply 1 suggestion)
+warning: `contextra-store` (lib test) generated 10 warnings (2 duplicates)
+warning: function `run_differential_large` is never used
+   --> crates/contextra-store/tests/differential/redb_operation_sequence.rs:387:10
+    |
+387 | async fn run_differential_large(ops: Vec<Op>) -> Result<(), TestCaseError> {
+    |          ^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: enum `SimpleOp` is never used
+   --> crates/contextra-store/tests/differential/redb_operation_sequence.rs:643:6
+    |
+643 | enum SimpleOp {
+    |      ^^^^^^^^
+
+warning: function `task_op_strategy` is never used
+   --> crates/contextra-store/tests/differential/redb_operation_sequence.rs:650:4
+    |
+650 | fn task_op_strategy(prefix: u8) -> impl Strategy<Value = SimpleOp> {
+    |    ^^^^^^^^^^^^^^^^
+
+warning: function `run_concurrent_differential` is never used
+   --> crates/contextra-store/tests/differential/redb_operation_sequence.rs:665:10
+    |
+665 | async fn run_concurrent_differential(tasks_ops: Vec<Vec<SimpleOp>>) -> Result<(), TestCaseError> {
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `contextra-store` (test "differential_redb") generated 4 warnings
+    Finished `release` profile [optimized] target(s) in 0.23s
+     Running unittests src/lib.rs (target/release/deps/contextra_store-bc99a81e3370918d)
+
+running 240 tests
+test compaction::retention::tests::test_retain_versions_unpinned_floor_max ... ok
+test compaction::retention::tests::test_retain_versions_with_pinned_floor ... ok
+test compaction::retention::tests::test_tombstone_bit_masking ... ok
+test compaction::tests::advanced::test_compaction_cancellation ... ok
+test compaction::tests::advanced::test_chain_linkage_tier_grouping ... ok
+test compaction::tests::advanced::test_compaction_swap_maintains_shadowing_order_without_restart ... ok
+test compaction::tests::advanced::test_compaction_single_lock_candidate_selection_concurrency ... ok
+test compaction::tests::advanced::test_tombstone_retention_floor_with_active_snapshot ... ok
+test compaction::tests::advanced::test_mvcc_floor_version_retained_for_active_snapshot ... ok
+test compaction::tests::basic::test_compaction_aborts_on_concurrent_modification ... ok
+test compaction::tests::basic::test_compaction_aborts_when_peak_memory_exceeds_limit ... ok
+test compaction::tests::advanced::test_phantom_data_after_partial_compaction ... ok
+test compaction::tests::basic::test_compact_all_and_compact_range_neutral_maintenance ... ok
+test compaction::tests::advanced::test_compaction_concurrent_rollback_flush_no_panic ... ok
+test compaction::tests::basic::test_compaction_candidate_selection_follows_chronological_order ... ok
+test compaction::tests::basic::test_compaction_swap_debug_assert_detects_unsorted_list ... ok
+test compaction::tests::basic::test_generate_sst_path_uniqueness ... ok
+test compaction::tests::basic::test_compaction_removes_uuid_sidecar_files ... ok
+test compaction::tests::basic::test_compaction_succeeds_when_peak_memory_within_limit ... ok
+test compaction::tests::basic::test_compaction_backpressure_timeout_exceeded ... ok
+test compaction::tests::basic::test_merge_deduplication ... ok
+test compaction::tests::basic::test_compaction_swap_restores_shadowing_order_without_restart ... ok
+test compaction::tests::basic::test_mvcc_retention_floor_version_retained_for_snapshot ... ok
+test compaction::tests::basic::test_maybe_compact_full_cycle ... ok
+test compaction::tests::basic::test_no_compaction_below_threshold ... ok
+test compaction::tests::basic::test_mvcc_retention_older_versions_below_floor_discarded ... ok
+test erasure::filter::tests::test_erase_filter_drop_keys_and_collapse ... ok
+test erasure::gate::tests::prop_gate_matches_bruteforce ... ok
+test erasure::gate::tests::test_gate_2_reinsert_after_sealed_up_to ... ok
+test erasure::gate::tests::test_gate_3_fail_closed ... ok
+test erasure::gate::tests::test_gate_4_over_64_prefix_lengths_fallback ... ok
+test erasure::gate::tests::test_gate_5_empty_and_monotonic_epoch ... ok
+test erasure::gate::tests::test_iso_1_tenant_prefix_trap ... ok
+test compaction::tests::basic::test_tombstone_gc ... ok
+test compaction::tests::basic::test_tombstone_gc_stream_advancement_preserves_subsequent_keys ... ok
+test erasure::journal::tests::test_jrn_2_golden_layout ... ok
+test erasure::journal::tests::test_jrn_1_roundtrip_all_16_types ... ok
+test compaction::tests::basic::test_tombstone_preserved_with_active_snapshot ... ok
+test erasure::pending::tests::pending_paths_must_be_safe_and_store_relative ... ok
+test erasure::ledger::tests::test_ledger_append_idempotent_and_tamper_detect ... ok
+test erasure::journal::tests::test_jrn_5_compaction_removes_target_bytes ... ok
+test io_budget::tests::test_io_budget_interactive_never_throttled ... ok
+test io_budget::tests::test_io_budget_unlimited_when_zero ... ok
+test erasure::journal::tests::test_jrn_3_torn_tail_vs_mid_corruption ... ok
+test lsm::commit_stage::tests::laps_accumulate_per_stage_and_emit_once ... ok
+test lsm::observer::tests::test_write_origin_user_write ... ok
+test fsync::tests::test_sync_file_and_parent_dir_unix ... ok
+test erasure::pending::tests::test_pending_delete_roundtrip_and_not_found ... ok
+test lsm::ops::write::linger_tests::lone_commit_does_not_construct_a_timer ... ok
+test lsm::tests::commit_tests::test_clock_port_integration_with_manual_clock ... ok
+test lsm::tests::commit_tests::test_delete ... ok
+test lsm::tests::commit_tests::test_commit_tracks_budget_drift_on_consume_memory_failure ... ok
+test lsm::tests::commit_tests::test_delete_prefix_removes_all_matching_keys ... ok
+test lsm::tests::commit_tests::test_delete_memory_capacity_exceeded ... ok
+test lsm::tests::commit_tests::test_lsm_storage_delete_many_uses_single_batch ... ok
+test lsm::tests::commit_tests::test_memory_only_commit_restores_hmac ... ok
+test compaction::tests::advanced::test_compaction_pressure_awareness ... ok
+test lsm::tests::commit_tests::test_input_boundary_guards ... ok
+test lsm::tests::commit_tests::test_rollback ... ok
+test lsm::tests::commit_tests::test_group_commit_leader_releases_commit_mutex_during_disk_io ... FAILED
+test lsm::tests::commit_tests::test_put_get_roundtrip ... ok
+test lsm::tests::commit_tests::test_overwrite ... ok
+test lsm::tests::commit_tests::test_system_pressure_monitor_integration ... ok
+test lsm::tests::commit_tests::test_sequence_numbers_strictly_monotonic_across_concurrent_commits ... ok
+test lsm::tests::flush_tests::test_close_durability ... ok
+test lsm::tests::flush_tests::test_flush_creates_sstable ... ok
+test lsm::tests::flush_tests::test_flush_phase3_failure_retains_immutable_memtable_and_data ... ok
+test lsm::tests::flush_tests::test_compaction_roundtrip ... ok
+test lsm::tests::flush_tests::test_pin_unpin_checkpoint_prevents_gc ... ok
+test lsm::tests::mvcc_tests::test_commit_mutex_released_before_flusher_await ... ok
+test lsm::tests::flush_tests::test_sstable_ordering_after_consecutive_flushes ... ok
+test lsm::tests::mvcc_tests::test_delete_prefix_batch_single_tx_buffer_lock ... ok
+test lsm::tests::mvcc_tests::test_concurrent_get_and_flush_latency ... ok
+test lsm::tests::mvcc_tests::test_flush_during_read_transaction_snapshot_isolation ... ok
+test lsm::tests::mvcc_tests::test_lsm_put_if_absent_parallel_two_tasks ... ok
+test lsm::tests::mvcc_tests::test_lsm_put_if_absent_stress_200_tasks ... ok
+test lsm::tests::mvcc_tests::test_parallel_flush_counter_no_race ... ok
+test lsm::tests::mvcc_tests::test_put_if_absent_no_commit_mutex_hold ... ok
+test lsm::tests::mvcc_tests::test_put_if_absent_no_deadlock_and_no_commit_mutex_holding ... ok
+test lsm::tests::mvcc_tests::test_put_if_absent_sees_uncommitted_concurrent_stage ... ok
+test lsm::tests::mvcc_tests::test_snapshot_single_load_invariant ... ok
+test lsm::tests::mvcc_tests::test_two_instances_independent_flush_counters ... ok
+test lsm::tests::recovery_tests::recovery_policy_fails_or_quarantines_unmanifested_sstables ... ok
+test lsm::tests::recovery_tests::test_aborted_transaction_discarded_on_open_recovery ... ok
+test lsm::tests::recovery_tests::test_lsm_rollback_persistence ... ok
+test lsm::tests::recovery_tests::test_recovery_scan_ignores_and_removes_tmp_files ... ok
+test lsm::tests::recovery_tests::test_rollback_crash_recovery_startup ... ok
+test lsm::tests::recovery_tests::test_rollback_drops_sstable_fully_stale_after_recompaction ... ok
+test compaction::tests::advanced::test_concurrent_flush_and_compact_is_safe ... ok
+test lsm::tests::recovery_tests::test_rollback_recompacts_spanning_sstable ... ok
+test lsm::tests::recovery_tests::test_rollback_small_tx_inline_no_sstable ... ok
+test lsm::tests::recovery_tests::test_rollback_spanning_sstable_below_min_entries_threshold ... ok
+test lsm::tests::recovery_tests::test_rollback_to_tx_edge_cases ... ok
+test lsm::tests::recovery_tests::test_rollback_tombstone_sstable ... ok
+test lsm::tests::recovery_tests::test_rollback_tombstone_subsequent_ops ... ok
+test lsm::tests::recovery_tests::test_rollback_tombstone_wal ... ok
+test lsm::tests::recovery_tests::test_rollback_with_sstables ... ok
+test lsm::tests::recovery_tests::test_startup_flush_before_wal_cleanup ... ok
+test lsm::tests::recovery_tests::test_uncommitted_transaction_discarded_on_open_recovery ... ok
+test lsm::tests::recovery_tests::test_wal_discovery_mixed_filenames ... ok
+test lsm::tests::recovery_tests::test_wal_survives_process_restart ... ok
+test lsm::tests::scan_tests::test_bounded_scan_and_prefix_bounded_limits_candidate_evaluation ... ok
+test lsm::tests::scan_tests::test_get_at_seq_mvcc_sequence_correctness ... ok
+test lsm::tests::recovery_tests::test_wal_uuid_sidecar_cleaned_up_on_startup ... ok
+test compaction::tests::basic::test_prop_compaction_tombstone_masking_latest_operation_wins ... ok
+test lsm::tests::scan_tests::test_get_nonexistent ... ok
+test lsm::tests::scan_tests::test_get_records_read_op ... ok
+test lsm::tests::scan_tests::test_mvcc_snapshot_isolation ... ok
+test lsm::tests::scan_tests::test_scan_bounded_pagination_matches_full_scan ... ok
+test lsm::tests::scan_tests::test_scan_bounded_rejects_oversized_internal_merge ... ok
+test lsm::tests::scan_tests::test_scan_bounded_respects_limit_and_cursor ... ok
+test lsm::tests::scan_tests::test_scan_bounded_respects_accumulator_ceiling_with_wide_range ... ok
+test lsm::tests::scan_tests::test_scan_prefix_at_snapshot_isolation ... ok
+test lsm::tests::scan_tests::test_scan_prefix_at_mvcc_sequence_filtering ... ok
+test lsm::tests::scan_tests::test_scan_prefix_at_uncommitted_isolation ... ok
+test lsm::tests::scan_tests::test_scan_prefix_at_tombstone_isolation ... ok
+test lsm::tests::scan_tests::test_scan_prefix_bounded_pagination ... ok
+test lsm::tests::scan_tests::test_scan_range ... ok
+test manifest::tests::manifest_append_batch_is_one_frame_and_validation_is_atomic ... ok
+test manifest::tests::manifest_append_enospc_midframe ... ok
+test manifest::tests::manifest_load_propagates_vfs_read_errors ... ok
+test lsm::tests::scan_tests::test_scan_prefix_memtable_shadows_sstable ... ok
+test manifest::tests::manifest_open_truncates_torn_tail_before_next_append ... ok
+test manifest::tests::manifest_rejects_complete_malformed_final_frame ... ok
+test manifest::tests::manifest_rollover_crash_vfs_preserves_previously_committed_state ... ok
+test manifest::tests::manifest_rollover_post_rename_fault_poisons_handle ... ok
+test manifest::tests::manifest_rollover_racing_append_keeps_both_catalog_entries ... ok
+test manifest::tests::manifest_rollover_keeps_wal_hwm_and_dead_sstables ... ok
+test manifest::tests::manifest_v2_batch_and_snapshot_frames_roundtrip ... ok
+test manifest::tests::manifest_v1_is_migrated_with_backup_to_v2_snapshot ... ok
+test manifest::tests::test_manifest_entry_roundtrip ... ok
+test manifest::tests::test_manifest_crc_corruption_detection ... ok
+test manifest::tests::test_manifest_poisoning_on_fsync_failure ... ok
+test manifest::tests::test_manifest_explicit_rollover ... ok
+test manifest::tests::test_manifest_replace_tail_truncation_discards_incomplete_replace ... ok
+test manifest::tests::test_manifest_rollover_crash_injection_preserves_old_manifest ... ok
+test manifest::tests::test_manifest_rollover_restart_recovery ... ok
+test manifest::tests::test_manifest_truncated_tail_recovery ... ok
+test manifest::tests::test_reconstruct_valid_sstables ... ok
+test memtable::tests::test_concurrent_put_no_data_loss ... ok
+test memtable::tests::test_concurrent_writer_and_range_scanner ... ok
+test memtable::tests::test_empty_memtable_edge_cases ... ok
+test memtable::tests::test_iter_all_versions ... ok
+test memtable::tests::test_iter_latest ... ok
+test memtable::tests::test_iter_ordering_across_shards ... ok
+test memtable::tests::test_mvcc_get_at_seq ... ok
+test memtable::tests::test_mvcc_tombstone_binary_search ... ok
+test memtable::tests::test_out_of_order_seq_put ... ok
+test memtable::tests::test_put_get ... ok
+test memtable::tests::test_range_sharding_monotonicity ... ok
+test memtable::tests::test_saturating_sub_size_underflow_saturates_to_zero ... ok
+test memtable::tests::test_scan_prefix_into_and_scan_range_into ... ok
+test memtable::tests::test_scan_prefix_into_bit_identity_with_iter ... ok
+test memtable::tests::test_scan_prefix_prunes_shards ... ok
+test memtable::tests::test_size_estimation_accuracy ... ok
+test memtable::tests::test_transaction_rollback ... ok
+test scanner::tests::test_current_thread_and_multithread_runtime_parity ... ok
+test scanner::tests::test_logical_deletion_without_purge_shows_remaining ... ok
+test scanner::tests::test_multi_level_sstable_and_wal_only_purge ... ok
+test manifest::tests::test_manifest_rollover_reduces_size_and_preserves_live_sstables ... ok
+test scanner::tests::test_open_snapshot_blocks_purge ... ok
+test scanner::tests::test_purge_clears_remaining_residuals ... ok
+test scanner::tests::test_sabotage_unremoved_orphan_file_detected_by_scanner ... ok
+test scanner::tests::test_worker_panic_mapped_to_err ... ok
+test scanner::tests::test_scanner_without_runtime_returns_err ... ok
+test sstable::tests::test_block_binary_search_duplicate_keys_returns_first_index ... ok
+test sstable::tests::test_block_bloom_filter_v4 ... ok
+test sstable::tests::test_block_builder_min_max_clamping ... ok
+test sstable::tests::test_binary_search_vs_linear_search_equivalence ... ok
+test sstable::tests::test_block_builder_min_size ... ok
+test sstable::tests::test_block_cache_byte_capacity_eviction_threshold ... ok
+test sstable::tests::test_block_cache_eviction_under_load ... ok
+test sstable::tests::test_block_cache_extreme_values ... ok
+test sstable::tests::test_block_cache_sequential_scan_sharding_distribution ... ok
+test sstable::tests::test_block_cache_32_concurrent_readers_hotset_latency ... ok
+test sstable::tests::test_bloom_filter_boundary_clamping ... ok
+test sstable::tests::test_bloom_filter_fpr_within_bounds ... ok
+test sstable::tests::test_bloom_filter_integration ... ok
+test sstable::tests::test_bloom_filter_no_probe_repetition ... ok
+test sstable::tests::test_bloom_filter_roundtrip_and_too_short_bytes ... ok
+test sstable::tests::test_block_cache_shards_config_validation ... ok
+test sstable::tests::test_mfsx_bloom_filter_crc_recovery_no_false_rejections ... ok
+test sstable::tests::test_mmap_concurrent_readers ... ok
+test sstable::tests::test_mmap_read_correct_values ... ok
+test sstable::tests::test_sstable_block_crc_corruption ... ok
+test sstable::tests::test_sharded_block_cache_concurrency_stress ... ok
+test sstable::tests::test_sstable_bloom_integration ... ok
+test sstable::tests::test_sstable_builder_duplicate_keys_coexist ... ok
+test sstable::tests::test_sstable_scan_prefix ... ok
+test sstable::tests::test_sstable_scan_range ... ok
+test sstable::tests::test_sstable_v2_multi_version_get_at ... ok
+test sstable::tests::test_sstable_builder_rejects_empty_and_oversized_inputs ... ok
+test system_pressure::tests::test_compute_pressure_thresholds ... ok
+test system_pressure::tests::test_monitor_run_cancellation ... ok
+test system_pressure::tests::test_watch_receiver_updates ... ok
+test tenant_codec::tests::test_cross_tenant_isolation ... ok
+test tenant_codec::tests::test_decode_invalid_key_returns_none ... ok
+test tenant_codec::tests::test_encode_decode_roundtrip ... ok
+test tenant_codec::tests::test_scan_prefix_cached_no_alloc ... ok
+test tenant_codec::tests::test_upper_bound_calculation ... ok
+test wal::io::tests::test_do_scan_entries_with_callback_v3_without_key_manager ... ok
+test wal::open_heal_tests::test_fault_injection_recover_from_poison ... FAILED
+test wal::open_heal_tests::test_middle_corruption_does_not_truncate ... ok
+test system_pressure::tests::test_blocking_pool_load_triggers_pressure ... ok
+test wal::open_heal_tests::test_open_heal_huge_len_garbage_tail ... ok
+test wal::open_heal_tests::test_open_heal_encrypted_wal ... ok
+test wal::open_heal_tests::test_open_read_only_never_modifies_file ... ok
+test wal::open_heal_tests::test_open_heal_truncated_tail_plaintext ... ok
+test wal::tests::encode_tests::test_batch_plaintext_layout ... ok
+test wal::tests::encode_tests::test_wal_entry_crc_corruption_detected ... ok
+test wal::tests::encode_tests::test_wal_entry_crc_roundtrip ... ok
+test wal::tests::encode_tests::test_wal_entry_from_bytes_invalid_cases ... ok
+test wal::tests::encode_tests::test_wal_entry_header_fuzzing ... ok
+test wal::tests::encode_tests::test_wal_entry_serialization_roundtrip ... ok
+test wal::tests::encode_tests::test_wal_op_from_bytes_oversized_key_val ... ok
+test wal::open_heal_tests::test_truncate_uncommitted_tail_with_and_without_tx_end ... ok
+test wal::tests::flusher_tests::test_flusher_batch_window_coalesces_writes ... ok
+test wal::tests::flusher_tests::test_wal_flusher_actor_coalescing ... ok
+test wal::tests::flusher_tests::test_wal_flusher_actor_no_write_to_sealed ... ok
+test wal::tests::flusher_tests::test_wal_fsync_failure_poisons_handle ... FAILED
+test wal::tests::flusher_tests::test_wal_queue_capacity_zero_rejected ... ok
+test wal::tests::flusher_tests::test_wal_try_append_backpressure ... ok
+test wal::tests::flusher_tests::test_wal_rotate_and_seal_collision_avoidance ... ok
+test wal::tests::io_tests::test_append_batch_concurrent_double_header_write_race ... ok
+test wal::tests::io_tests::test_append_batch_partial_write_atomicity ... ok
+test wal::tests::io_tests::test_concurrent_append_batch_header_atomicity ... ok
+test wal::tests::io_tests::test_disk_full_mid_append_batch_rollback ... ok
+test wal::tests::io_tests::test_truncate_at_offset_zero_yields_empty_wal ... ok
+test wal::tests::io_tests::test_truncate_is_durable_across_simulated_crash ... ok
+test wal::tests::io_tests::test_wal_crash_consistency_write_without_fsync ... ok
+test wal::tests::io_tests::test_wal_direct_append_batch_fsync_discipline ... ok
+test wal::tests::io_tests::test_wal_rotate_and_seal_readonly_guarantee ... ok
+test wal::tests::io_tests::test_wal_rotate_seal_crash_mid_rename ... ok
+test wal::tests::io_tests::test_truncate_size_visible_atomically_with_file_state ... ok
+test lsm::tests::commit_tests::test_system_pressure_wal_queue_backpressure_transition ... FAILED
+test lsm::tests::scan_tests::test_prop_lsm_scan_prefix_at_consistency ... ok
+test lsm::tests::mvcc_tests::test_flush_during_active_snapshot_isolation_stress ... ok
+test compaction::tests::advanced::test_compaction_stress_and_gc has been running for over 60 seconds
+test lsm::tests::commit_tests::test_lsm_commit_append_failure_restores_hmac has been running for over 60 seconds
+test lsm::tests::mvcc_tests::test_concurrent_flush_and_get_at_seq_isolation has been running for over 60 seconds

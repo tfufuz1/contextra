@@ -1,0 +1,22 @@
+{
+ "contextra": 0,
+ "bench": 0,
+ "checkpoint": 0,
+ "crypto": 0,
+ "db": 0,
+ "durable-fs": 0,
+ "engine": 0,
+ "graph": 0,
+ "mcp": 0,
+ "mvcc": 0,
+ "ports": 0,
+ "rank": 0,
+ "simd": 269,
+ "store": 1,
+ "sync": 0,
+ "sys": 24,
+ "testkit": 0,
+ "text": 0,
+ "types": 0,
+ "vector": 0
+}

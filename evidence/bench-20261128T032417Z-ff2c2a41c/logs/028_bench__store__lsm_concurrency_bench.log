@@ -1,0 +1,287 @@
+$ cargo bench -p contextra-store --bench lsm_concurrency_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot
+# cwd=/home/freddy/Projekte/contextra wiederholungen=3
+
+
+##### Lauf 1/3
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-store` (lib) generated 2 warnings
+    Finished `bench` profile [optimized] target(s) in 0.25s
+     Running benches/lsm_concurrency_bench.rs (target/release/deps/lsm_concurrency_bench-0ba1674de72b13bc)
+Gnuplot not found, using plotters backend
+Benchmarking LSM_Concurrent_Commits/tps_writers/1
+Benchmarking LSM_Concurrent_Commits/tps_writers/1: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 10.0s. You may wish to increase target time to 15.9s or enable flat sampling.
+Benchmarking LSM_Concurrent_Commits/tps_writers/1: Collecting 10 samples in estimated 15.892 s (55 iterations)
+Benchmarking LSM_Concurrent_Commits/tps_writers/1: Analyzing
+LSM_Concurrent_Commits/tps_writers/1
+                        time:   [285.65 ms 286.21 ms 286.77 ms]
+                        thrpt:  [348.71  elem/s 349.40  elem/s 350.07  elem/s]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) low mild
+Benchmarking LSM_Concurrent_Commits/tps_writers/4
+Benchmarking LSM_Concurrent_Commits/tps_writers/4: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 10.0s. You may wish to increase target time to 15.9s or enable flat sampling.
+Benchmarking LSM_Concurrent_Commits/tps_writers/4: Collecting 10 samples in estimated 15.850 s (55 iterations)
+Benchmarking LSM_Concurrent_Commits/tps_writers/4: Analyzing
+LSM_Concurrent_Commits/tps_writers/4
+                        time:   [287.11 ms 288.13 ms 289.01 ms]
+                        thrpt:  [1.3840 Kelem/s 1.3883 Kelem/s 1.3932 Kelem/s]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking LSM_Concurrent_Commits/tps_writers/16
+Benchmarking LSM_Concurrent_Commits/tps_writers/16: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 10.0s. You may wish to increase target time to 16.2s or enable flat sampling.
+Benchmarking LSM_Concurrent_Commits/tps_writers/16: Collecting 10 samples in estimated 16.242 s (55 iterations)
+Benchmarking LSM_Concurrent_Commits/tps_writers/16: Analyzing
+LSM_Concurrent_Commits/tps_writers/16
+                        time:   [296.14 ms 296.81 ms 297.26 ms]
+                        thrpt:  [5.3826 Kelem/s 5.3906 Kelem/s 5.4029 Kelem/s]
+Benchmarking LSM_Concurrent_Commits/tps_writers/32
+Benchmarking LSM_Concurrent_Commits/tps_writers/32: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 10.0s. You may wish to increase target time to 16.9s or enable flat sampling.
+Benchmarking LSM_Concurrent_Commits/tps_writers/32: Collecting 10 samples in estimated 16.939 s (55 iterations)
+Benchmarking LSM_Concurrent_Commits/tps_writers/32: Analyzing
+LSM_Concurrent_Commits/tps_writers/32
+                        time:   [308.20 ms 309.08 ms 309.66 ms]
+                        thrpt:  [10.334 Kelem/s 10.353 Kelem/s 10.383 Kelem/s]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) low mild
+  1 (10.00%) high mild
+
+Benchmarking LSM_Compaction_Extreme_Load/50k_puts_large_values_under_compaction
+Benchmarking LSM_Compaction_Extreme_Load/50k_puts_large_values_under_compaction: Warming up for 1.0000 s
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 468 MB (491393024 bytes)
+
+Warning: Unable to complete 10 samples in 3.0s. You may wish to increase target time to 746.3s.
+Benchmarking LSM_Compaction_Extreme_Load/50k_puts_large_values_under_compaction: Collecting 10 samples in estimated 746.35 s (10 iterations)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 470 MB (492847104 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 470 MB (492908544 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 470 MB (492957696 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 470 MB (492945408 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 470 MB (492978176 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 470 MB (492969984 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 470 MB (492998656 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 470 MB (493023232 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 470 MB (493002752 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 464 MB (487227392 bytes)
+Benchmarking LSM_Compaction_Extreme_Load/50k_puts_large_values_under_compaction: Analyzing
+LSM_Compaction_Extreme_Load/50k_puts_large_values_under_compaction
+                        time:   [74.615 s 75.847 s 77.320 s]
+                        thrpt:  [646.66  elem/s 659.22  elem/s 670.11  elem/s]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+
+
+##### Lauf 2/3
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-store` (lib) generated 2 warnings
+    Finished `bench` profile [optimized] target(s) in 0.38s
+     Running benches/lsm_concurrency_bench.rs (target/release/deps/lsm_concurrency_bench-0ba1674de72b13bc)
+Gnuplot not found, using plotters backend
+Benchmarking LSM_Concurrent_Commits/tps_writers/1
+Benchmarking LSM_Concurrent_Commits/tps_writers/1: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 10.0s. You may wish to increase target time to 15.9s or enable flat sampling.
+Benchmarking LSM_Concurrent_Commits/tps_writers/1: Collecting 10 samples in estimated 15.901 s (55 iterations)
+Benchmarking LSM_Concurrent_Commits/tps_writers/1: Analyzing
+LSM_Concurrent_Commits/tps_writers/1
+                        time:   [286.01 ms 286.75 ms 288.00 ms]
+                        thrpt:  [347.22  elem/s 348.73  elem/s 349.64  elem/s]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking LSM_Concurrent_Commits/tps_writers/4
+Benchmarking LSM_Concurrent_Commits/tps_writers/4: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 10.0s. You may wish to increase target time to 15.9s or enable flat sampling.
+Benchmarking LSM_Concurrent_Commits/tps_writers/4: Collecting 10 samples in estimated 15.892 s (55 iterations)
+Benchmarking LSM_Concurrent_Commits/tps_writers/4: Analyzing
+LSM_Concurrent_Commits/tps_writers/4
+                        time:   [289.77 ms 291.46 ms 293.64 ms]
+                        thrpt:  [1.3622 Kelem/s 1.3724 Kelem/s 1.3804 Kelem/s]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking LSM_Concurrent_Commits/tps_writers/16
+Benchmarking LSM_Concurrent_Commits/tps_writers/16: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 10.0s. You may wish to increase target time to 16.4s or enable flat sampling.
+Benchmarking LSM_Concurrent_Commits/tps_writers/16: Collecting 10 samples in estimated 16.381 s (55 iterations)
+Benchmarking LSM_Concurrent_Commits/tps_writers/16: Analyzing
+LSM_Concurrent_Commits/tps_writers/16
+                        time:   [296.20 ms 297.80 ms 299.47 ms]
+                        thrpt:  [5.3427 Kelem/s 5.3727 Kelem/s 5.4017 Kelem/s]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking LSM_Concurrent_Commits/tps_writers/32
+Benchmarking LSM_Concurrent_Commits/tps_writers/32: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 10.0s. You may wish to increase target time to 17.1s or enable flat sampling.
+Benchmarking LSM_Concurrent_Commits/tps_writers/32: Collecting 10 samples in estimated 17.114 s (55 iterations)
+Benchmarking LSM_Concurrent_Commits/tps_writers/32: Analyzing
+LSM_Concurrent_Commits/tps_writers/32
+                        time:   [302.38 ms 304.15 ms 306.59 ms]
+                        thrpt:  [10.437 Kelem/s 10.521 Kelem/s 10.583 Kelem/s]
+
+Benchmarking LSM_Compaction_Extreme_Load/50k_puts_large_values_under_compaction
+Benchmarking LSM_Compaction_Extreme_Load/50k_puts_large_values_under_compaction: Warming up for 1.0000 s
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 465 MB (488013824 bytes)
+
+Warning: Unable to complete 10 samples in 3.0s. You may wish to increase target time to 733.4s.
+Benchmarking LSM_Compaction_Extreme_Load/50k_puts_large_values_under_compaction: Collecting 10 samples in estimated 733.35 s (10 iterations)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 466 MB (489590784 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 466 MB (489582592 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 466 MB (489635840 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 466 MB (489635840 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 466 MB (489660416 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 467 MB (489693184 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 466 MB (489656320 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 466 MB (489652224 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 468 MB (490860544 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 468 MB (490868736 bytes)
+Benchmarking LSM_Compaction_Extreme_Load/50k_puts_large_values_under_compaction: Analyzing
+LSM_Compaction_Extreme_Load/50k_puts_large_values_under_compaction
+                        time:   [73.437 s 75.034 s 76.969 s]
+                        thrpt:  [649.61  elem/s 666.37  elem/s 680.85  elem/s]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high mild
+
+
+##### Lauf 3/3
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-store` (lib) generated 2 warnings
+    Finished `bench` profile [optimized] target(s) in 0.29s
+     Running benches/lsm_concurrency_bench.rs (target/release/deps/lsm_concurrency_bench-0ba1674de72b13bc)
+Gnuplot not found, using plotters backend
+Benchmarking LSM_Concurrent_Commits/tps_writers/1
+Benchmarking LSM_Concurrent_Commits/tps_writers/1: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 10.0s. You may wish to increase target time to 15.5s or enable flat sampling.
+Benchmarking LSM_Concurrent_Commits/tps_writers/1: Collecting 10 samples in estimated 15.534 s (55 iterations)
+Benchmarking LSM_Concurrent_Commits/tps_writers/1: Analyzing
+LSM_Concurrent_Commits/tps_writers/1
+                        time:   [284.04 ms 285.72 ms 287.55 ms]
+                        thrpt:  [347.77  elem/s 349.99  elem/s 352.06  elem/s]
+Benchmarking LSM_Concurrent_Commits/tps_writers/4
+Benchmarking LSM_Concurrent_Commits/tps_writers/4: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 10.0s. You may wish to increase target time to 16.0s or enable flat sampling.
+Benchmarking LSM_Concurrent_Commits/tps_writers/4: Collecting 10 samples in estimated 15.973 s (55 iterations)
+Benchmarking LSM_Concurrent_Commits/tps_writers/4: Analyzing
+LSM_Concurrent_Commits/tps_writers/4
+                        time:   [288.53 ms 288.86 ms 289.33 ms]
+                        thrpt:  [1.3825 Kelem/s 1.3847 Kelem/s 1.3863 Kelem/s]
+Benchmarking LSM_Concurrent_Commits/tps_writers/16
+Benchmarking LSM_Concurrent_Commits/tps_writers/16: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 10.0s. You may wish to increase target time to 16.4s or enable flat sampling.
+Benchmarking LSM_Concurrent_Commits/tps_writers/16: Collecting 10 samples in estimated 16.438 s (55 iterations)
+Benchmarking LSM_Concurrent_Commits/tps_writers/16: Analyzing
+LSM_Concurrent_Commits/tps_writers/16
+                        time:   [297.25 ms 298.13 ms 299.36 ms]
+                        thrpt:  [5.3448 Kelem/s 5.3668 Kelem/s 5.3826 Kelem/s]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking LSM_Concurrent_Commits/tps_writers/32
+Benchmarking LSM_Concurrent_Commits/tps_writers/32: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 10.0s. You may wish to increase target time to 16.9s or enable flat sampling.
+Benchmarking LSM_Concurrent_Commits/tps_writers/32: Collecting 10 samples in estimated 16.912 s (55 iterations)
+Benchmarking LSM_Concurrent_Commits/tps_writers/32: Analyzing
+LSM_Concurrent_Commits/tps_writers/32
+                        time:   [306.93 ms 307.89 ms 308.87 ms]
+                        thrpt:  [10.360 Kelem/s 10.393 Kelem/s 10.426 Kelem/s]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+
+Benchmarking LSM_Compaction_Extreme_Load/50k_puts_large_values_under_compaction
+Benchmarking LSM_Compaction_Extreme_Load/50k_puts_large_values_under_compaction: Warming up for 1.0000 s
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 467 MB (489742336 bytes)
+
+Warning: Unable to complete 10 samples in 3.0s. You may wish to increase target time to 732.3s.
+Benchmarking LSM_Compaction_Extreme_Load/50k_puts_large_values_under_compaction: Collecting 10 samples in estimated 732.32 s (10 iterations)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 468 MB (491204608 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 468 MB (491233280 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 468 MB (491245568 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 468 MB (491257856 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 468 MB (491249664 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 468 MB (491270144 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 468 MB (491270144 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 468 MB (491270144 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 468 MB (491311104 bytes)
+[LSM_Compaction_Extreme_Load] 50,000 puts completed. Peak RSS: 468 MB (491315200 bytes)
+Benchmarking LSM_Compaction_Extreme_Load/50k_puts_large_values_under_compaction: Analyzing
+LSM_Compaction_Extreme_Load/50k_puts_large_values_under_compaction
+                        time:   [73.463 s 74.803 s 76.564 s]
+                        thrpt:  [653.05  elem/s 668.42  elem/s 680.61  elem/s]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+

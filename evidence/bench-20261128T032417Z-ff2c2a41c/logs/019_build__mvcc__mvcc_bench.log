@@ -1,0 +1,9 @@
+$ cargo bench -p contextra-mvcc --bench mvcc_bench --locked --no-run
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1
+
+   Compiling contextra-mvcc v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-mvcc)
+   Compiling contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit)
+   Compiling criterion v0.5.1
+   Compiling loom v0.7.2
+    Finished `bench` profile [optimized] target(s) in 1m 29s
+  Executable benches/mvcc_bench.rs (target/release/deps/mvcc_bench-7bda04485f03ce14)

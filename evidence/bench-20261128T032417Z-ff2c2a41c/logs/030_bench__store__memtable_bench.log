@@ -1,0 +1,150 @@
+$ cargo bench -p contextra-store --bench memtable_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot
+# cwd=/home/freddy/Projekte/contextra wiederholungen=3
+
+
+##### Lauf 1/3
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-store` (lib) generated 2 warnings
+    Finished `bench` profile [optimized] target(s) in 0.19s
+     Running benches/memtable_bench.rs (target/release/deps/memtable_bench-9d9296e89df0b3eb)
+Gnuplot not found, using plotters backend
+Benchmarking MemTable Concurrent Puts/old_first_byte_sharding
+Benchmarking MemTable Concurrent Puts/old_first_byte_sharding: Warming up for 1.0000 s
+
+Warning: Unable to complete 50 samples in 3.0s. You may wish to increase target time to 3.9s, or reduce sample count to 30.
+Benchmarking MemTable Concurrent Puts/old_first_byte_sharding: Collecting 50 samples in estimated 3.8689 s (50 iterations)
+Benchmarking MemTable Concurrent Puts/old_first_byte_sharding: Analyzing
+MemTable Concurrent Puts/old_first_byte_sharding
+                        time:   [51.192 ms 64.211 ms 77.894 ms]
+Benchmarking MemTable Concurrent Puts/new_full_key_blake3_sharding
+Benchmarking MemTable Concurrent Puts/new_full_key_blake3_sharding: Warming up for 1.0000 s
+
+Warning: Unable to complete 50 samples in 3.0s. You may wish to increase target time to 4.8s, enable flat sampling, or reduce sample count to 20.
+Benchmarking MemTable Concurrent Puts/new_full_key_blake3_sharding: Collecting 50 samples in estimated 4.8373 s (1275 iterations)
+Benchmarking MemTable Concurrent Puts/new_full_key_blake3_sharding: Analyzing
+MemTable Concurrent Puts/new_full_key_blake3_sharding
+                        time:   [3.9989 ms 5.1674 ms 6.7832 ms]
+Found 5 outliers among 50 measurements (10.00%)
+  5 (10.00%) high severe
+
+
+##### Lauf 2/3
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-store` (lib) generated 2 warnings
+    Finished `bench` profile [optimized] target(s) in 0.22s
+     Running benches/memtable_bench.rs (target/release/deps/memtable_bench-9d9296e89df0b3eb)
+Gnuplot not found, using plotters backend
+Benchmarking MemTable Concurrent Puts/old_first_byte_sharding
+Benchmarking MemTable Concurrent Puts/old_first_byte_sharding: Warming up for 1.0000 s
+
+Warning: Unable to complete 50 samples in 3.0s. You may wish to increase target time to 5.2s, or reduce sample count to 20.
+Benchmarking MemTable Concurrent Puts/old_first_byte_sharding: Collecting 50 samples in estimated 5.1635 s (50 iterations)
+Benchmarking MemTable Concurrent Puts/old_first_byte_sharding: Analyzing
+MemTable Concurrent Puts/old_first_byte_sharding
+                        time:   [38.640 ms 49.875 ms 62.285 ms]
+Found 9 outliers among 50 measurements (18.00%)
+  9 (18.00%) high severe
+Benchmarking MemTable Concurrent Puts/new_full_key_blake3_sharding
+Benchmarking MemTable Concurrent Puts/new_full_key_blake3_sharding: Warming up for 1.0000 s
+
+Warning: Unable to complete 50 samples in 3.0s. You may wish to increase target time to 4.5s, enable flat sampling, or reduce sample count to 20.
+Benchmarking MemTable Concurrent Puts/new_full_key_blake3_sharding: Collecting 50 samples in estimated 4.5174 s (1275 iterations)
+Benchmarking MemTable Concurrent Puts/new_full_key_blake3_sharding: Analyzing
+MemTable Concurrent Puts/new_full_key_blake3_sharding
+                        time:   [4.2368 ms 5.5589 ms 7.3768 ms]
+Found 8 outliers among 50 measurements (16.00%)
+  8 (16.00%) high severe
+
+
+##### Lauf 3/3
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-store` (lib) generated 2 warnings
+    Finished `bench` profile [optimized] target(s) in 0.18s
+     Running benches/memtable_bench.rs (target/release/deps/memtable_bench-9d9296e89df0b3eb)
+Gnuplot not found, using plotters backend
+Benchmarking MemTable Concurrent Puts/old_first_byte_sharding
+Benchmarking MemTable Concurrent Puts/old_first_byte_sharding: Warming up for 1.0000 s
+
+Warning: Unable to complete 50 samples in 3.0s. You may wish to increase target time to 3.8s, or reduce sample count to 30.
+Benchmarking MemTable Concurrent Puts/old_first_byte_sharding: Collecting 50 samples in estimated 3.7569 s (50 iterations)
+Benchmarking MemTable Concurrent Puts/old_first_byte_sharding: Analyzing
+MemTable Concurrent Puts/old_first_byte_sharding
+                        time:   [51.814 ms 66.458 ms 81.855 ms]
+Benchmarking MemTable Concurrent Puts/new_full_key_blake3_sharding
+Benchmarking MemTable Concurrent Puts/new_full_key_blake3_sharding: Warming up for 1.0000 s
+
+Warning: Unable to complete 50 samples in 3.0s. You may wish to increase target time to 5.1s, enable flat sampling, or reduce sample count to 20.
+Benchmarking MemTable Concurrent Puts/new_full_key_blake3_sharding: Collecting 50 samples in estimated 5.1334 s (1275 iterations)
+Benchmarking MemTable Concurrent Puts/new_full_key_blake3_sharding: Analyzing
+MemTable Concurrent Puts/new_full_key_blake3_sharding
+                        time:   [3.8452 ms 6.2226 ms 9.3744 ms]
+Found 5 outliers among 50 measurements (10.00%)
+  1 (2.00%) high mild
+  4 (8.00%) high severe
+

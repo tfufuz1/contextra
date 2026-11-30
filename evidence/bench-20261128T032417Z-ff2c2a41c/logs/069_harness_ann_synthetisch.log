@@ -1,0 +1,18 @@
+$ /home/freddy/Projekte/contextra/target/release/contextra-bench --ann
+# cwd=/home/freddy/Projekte/contextra/evidence/bench-20261128T032417Z-ff2c2a41c/harness/work_ann wiederholungen=1
+
+=== Running ANN-Benchmark (Synthetic CI Version) ===
+
+ANN Synthetic CI Benchmark Summary:
+  Dataset          : synthetic-1k-128d
+  Vectors          : 1000 (128d)
+  Max Recall@10    : 1.0000
+  QPS @ Recall 0.90: 3937.1
+  QPS @ Recall 0.95: 3937.1
+  QPS @ Recall 0.99: 3937.1
+  P50 Latency      : 0.269 ms
+  P99 Latency      : 1.415 ms
+
+Expected Baseline Thresholds:
+  - BEIR NFCorpus : NDCG@10 >= 0.25 (BM25 Baseline: ~0.32)
+  - ANN synthetic : Recall@10 >= 0.95, QPS >= 500

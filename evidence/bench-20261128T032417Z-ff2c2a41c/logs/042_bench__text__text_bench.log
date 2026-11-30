@@ -1,0 +1,197 @@
+$ cargo bench -p contextra-text --bench text_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot
+# cwd=/home/freddy/Projekte/contextra wiederholungen=3
+
+
+##### Lauf 1/3
+    Finished `bench` profile [optimized] target(s) in 0.21s
+     Running benches/text_bench.rs (target/release/deps/text_bench-2163c38a6527663b)
+Gnuplot not found, using plotters backend
+Benchmarking default_tokenizer_sample
+Benchmarking default_tokenizer_sample: Warming up for 1.0000 s
+Benchmarking default_tokenizer_sample: Collecting 50 samples in estimated 3.0003 s (701k iterations)
+Benchmarking default_tokenizer_sample: Analyzing
+default_tokenizer_sample
+                        time:   [4.7969 µs 7.6829 µs 11.084 µs]
+Found 6 outliers among 50 measurements (12.00%)
+  6 (12.00%) high severe
+
+Benchmarking german_morph_tokenizer_sample
+Benchmarking german_morph_tokenizer_sample: Warming up for 1.0000 s
+Benchmarking german_morph_tokenizer_sample: Collecting 50 samples in estimated 3.0528 s (57k iterations)
+Benchmarking german_morph_tokenizer_sample: Analyzing
+german_morph_tokenizer_sample
+                        time:   [63.860 µs 113.27 µs 168.38 µs]
+Found 4 outliers among 50 measurements (8.00%)
+  4 (8.00%) high severe
+
+Benchmarking bm25_score_term
+Benchmarking bm25_score_term: Warming up for 1.0000 s
+Benchmarking bm25_score_term: Collecting 50 samples in estimated 3.0000 s (178M iterations)
+Benchmarking bm25_score_term: Analyzing
+bm25_score_term         time:   [15.166 ns 16.173 ns 17.330 ns]
+Found 1 outliers among 50 measurements (2.00%)
+  1 (2.00%) high mild
+
+Benchmarking analyzer_pipeline_short_de
+Benchmarking analyzer_pipeline_short_de: Warming up for 1.0000 s
+Benchmarking analyzer_pipeline_short_de: Collecting 50 samples in estimated 3.0847 s (45k iterations)
+Benchmarking analyzer_pipeline_short_de: Analyzing
+analyzer_pipeline_short_de
+                        time:   [35.971 µs 47.136 µs 63.553 µs]
+
+Benchmarking analyzer_pipeline_long_de
+Benchmarking analyzer_pipeline_long_de: Warming up for 1.0000 s
+Benchmarking analyzer_pipeline_long_de: Collecting 50 samples in estimated 3.1988 s (450 iterations)
+Benchmarking analyzer_pipeline_long_de: Analyzing
+analyzer_pipeline_long_de
+                        time:   [8.6723 ms 12.494 ms 16.879 ms]
+Found 7 outliers among 50 measurements (14.00%)
+  7 (14.00%) high severe
+
+Benchmarking analyzer_pipeline_short_en
+Benchmarking analyzer_pipeline_short_en: Warming up for 1.0000 s
+Benchmarking analyzer_pipeline_short_en: Collecting 50 samples in estimated 3.0005 s (1.8M iterations)
+Benchmarking analyzer_pipeline_short_en: Analyzing
+analyzer_pipeline_short_en
+                        time:   [1.4820 µs 1.5412 µs 1.6056 µs]
+
+Benchmarking analyzer_pipeline_long_en
+Benchmarking analyzer_pipeline_long_en: Warming up for 1.0000 s
+
+Warning: Unable to complete 50 samples in 3.0s. You may wish to increase target time to 3.4s, enable flat sampling, or reduce sample count to 30.
+Benchmarking analyzer_pipeline_long_en: Collecting 50 samples in estimated 3.3640 s (1275 iterations)
+Benchmarking analyzer_pipeline_long_en: Analyzing
+analyzer_pipeline_long_en
+                        time:   [733.25 µs 998.09 µs 1.3691 ms]
+
+
+##### Lauf 2/3
+    Finished `bench` profile [optimized] target(s) in 0.19s
+     Running benches/text_bench.rs (target/release/deps/text_bench-2163c38a6527663b)
+Gnuplot not found, using plotters backend
+Benchmarking default_tokenizer_sample
+Benchmarking default_tokenizer_sample: Warming up for 1.0000 s
+Benchmarking default_tokenizer_sample: Collecting 50 samples in estimated 3.0019 s (835k iterations)
+Benchmarking default_tokenizer_sample: Analyzing
+default_tokenizer_sample
+                        time:   [3.3060 µs 3.4284 µs 3.5676 µs]
+
+Benchmarking german_morph_tokenizer_sample
+Benchmarking german_morph_tokenizer_sample: Warming up for 1.0000 s
+Benchmarking german_morph_tokenizer_sample: Collecting 50 samples in estimated 3.2365 s (17k iterations)
+Benchmarking german_morph_tokenizer_sample: Analyzing
+german_morph_tokenizer_sample
+                        time:   [54.621 µs 69.801 µs 93.125 µs]
+
+Benchmarking bm25_score_term
+Benchmarking bm25_score_term: Warming up for 1.0000 s
+Benchmarking bm25_score_term: Collecting 50 samples in estimated 3.0000 s (193M iterations)
+Benchmarking bm25_score_term: Analyzing
+bm25_score_term         time:   [14.954 ns 15.550 ns 16.184 ns]
+Found 1 outliers among 50 measurements (2.00%)
+  1 (2.00%) high mild
+
+Benchmarking analyzer_pipeline_short_de
+Benchmarking analyzer_pipeline_short_de: Warming up for 1.0000 s
+Benchmarking analyzer_pipeline_short_de: Collecting 50 samples in estimated 3.0227 s (110k iterations)
+Benchmarking analyzer_pipeline_short_de: Analyzing
+analyzer_pipeline_short_de
+                        time:   [31.938 µs 42.293 µs 56.709 µs]
+Found 9 outliers among 50 measurements (18.00%)
+  9 (18.00%) high severe
+
+Benchmarking analyzer_pipeline_long_de
+Benchmarking analyzer_pipeline_long_de: Warming up for 1.0000 s
+Benchmarking analyzer_pipeline_long_de: Collecting 50 samples in estimated 3.3245 s (500 iterations)
+Benchmarking analyzer_pipeline_long_de: Analyzing
+analyzer_pipeline_long_de
+                        time:   [9.4727 ms 13.533 ms 18.150 ms]
+Found 9 outliers among 50 measurements (18.00%)
+  9 (18.00%) high severe
+
+Benchmarking analyzer_pipeline_short_en
+Benchmarking analyzer_pipeline_short_en: Warming up for 1.0000 s
+Benchmarking analyzer_pipeline_short_en: Collecting 50 samples in estimated 3.0012 s (1.7M iterations)
+Benchmarking analyzer_pipeline_short_en: Analyzing
+analyzer_pipeline_short_en
+                        time:   [1.9692 µs 2.7654 µs 3.8706 µs]
+Found 7 outliers among 50 measurements (14.00%)
+  7 (14.00%) high severe
+
+Benchmarking analyzer_pipeline_long_en
+Benchmarking analyzer_pipeline_long_en: Warming up for 1.0000 s
+Benchmarking analyzer_pipeline_long_en: Collecting 50 samples in estimated 3.2848 s (10k iterations)
+Benchmarking analyzer_pipeline_long_en: Analyzing
+analyzer_pipeline_long_en
+                        time:   [369.85 µs 534.86 µs 753.93 µs]
+Found 6 outliers among 50 measurements (12.00%)
+  6 (12.00%) high severe
+
+
+##### Lauf 3/3
+    Finished `bench` profile [optimized] target(s) in 0.21s
+     Running benches/text_bench.rs (target/release/deps/text_bench-2163c38a6527663b)
+Gnuplot not found, using plotters backend
+Benchmarking default_tokenizer_sample
+Benchmarking default_tokenizer_sample: Warming up for 1.0000 s
+Benchmarking default_tokenizer_sample: Collecting 50 samples in estimated 3.0041 s (820k iterations)
+Benchmarking default_tokenizer_sample: Analyzing
+default_tokenizer_sample
+                        time:   [3.1844 µs 5.9272 µs 9.3179 µs]
+Found 4 outliers among 50 measurements (8.00%)
+  1 (2.00%) high mild
+  3 (6.00%) high severe
+
+Benchmarking german_morph_tokenizer_sample
+Benchmarking german_morph_tokenizer_sample: Warming up for 1.0000 s
+Benchmarking german_morph_tokenizer_sample: Collecting 50 samples in estimated 3.0242 s (62k iterations)
+Benchmarking german_morph_tokenizer_sample: Analyzing
+german_morph_tokenizer_sample
+                        time:   [52.040 µs 110.88 µs 171.82 µs]
+Found 4 outliers among 50 measurements (8.00%)
+  1 (2.00%) high mild
+  3 (6.00%) high severe
+
+Benchmarking bm25_score_term
+Benchmarking bm25_score_term: Warming up for 1.0000 s
+Benchmarking bm25_score_term: Collecting 50 samples in estimated 3.0000 s (186M iterations)
+Benchmarking bm25_score_term: Analyzing
+bm25_score_term         time:   [14.512 ns 14.877 ns 15.269 ns]
+Found 1 outliers among 50 measurements (2.00%)
+  1 (2.00%) high mild
+
+Benchmarking analyzer_pipeline_short_de
+Benchmarking analyzer_pipeline_short_de: Warming up for 1.0000 s
+Benchmarking analyzer_pipeline_short_de: Collecting 50 samples in estimated 3.1001 s (14k iterations)
+Benchmarking analyzer_pipeline_short_de: Analyzing
+analyzer_pipeline_short_de
+                        time:   [35.833 µs 46.679 µs 62.847 µs]
+
+Benchmarking analyzer_pipeline_long_de
+Benchmarking analyzer_pipeline_long_de: Warming up for 1.0000 s
+Benchmarking analyzer_pipeline_long_de: Collecting 50 samples in estimated 3.2327 s (500 iterations)
+Benchmarking analyzer_pipeline_long_de: Analyzing
+analyzer_pipeline_long_de
+                        time:   [7.8515 ms 11.476 ms 15.909 ms]
+Found 6 outliers among 50 measurements (12.00%)
+  6 (12.00%) high severe
+
+Benchmarking analyzer_pipeline_short_en
+Benchmarking analyzer_pipeline_short_en: Warming up for 1.0000 s
+Benchmarking analyzer_pipeline_short_en: Collecting 50 samples in estimated 3.0009 s (1.9M iterations)
+Benchmarking analyzer_pipeline_short_en: Analyzing
+analyzer_pipeline_short_en
+                        time:   [1.9417 µs 3.1760 µs 4.7617 µs]
+Found 4 outliers among 50 measurements (8.00%)
+  4 (8.00%) high severe
+
+Benchmarking analyzer_pipeline_long_en
+Benchmarking analyzer_pipeline_long_en: Warming up for 1.0000 s
+Benchmarking analyzer_pipeline_long_en: Collecting 50 samples in estimated 3.0947 s (10k iterations)
+Benchmarking analyzer_pipeline_long_en: Analyzing
+analyzer_pipeline_long_en
+                        time:   [330.80 µs 664.43 µs 1.0058 ms]
+Found 5 outliers among 50 measurements (10.00%)
+  1 (2.00%) high mild
+  4 (8.00%) high severe
+

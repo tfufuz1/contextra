@@ -1,0 +1,476 @@
+
+$ cargo test --release -p contextra-durable-fs --locked --no-fail-fast --features inspect --no-run --lib --test basic --test durability_tests --test fault_injector_tests --test inv_crash_matrix --test journal_crash_resume --test journal_property_tests --test p03_health_state_tests --test scrub_and_remove --test scrub_journal_tests --test scrub_refusal_matrix --test vfs_conformance
+   Compiling contextra-durable-fs v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-durable-fs)
+    Finished `release` profile [optimized] target(s) in 1m 13s
+  Executable unittests src/lib.rs (target/release/deps/contextra_durable_fs-0f5a178d8edc0c26)
+  Executable tests/basic.rs (target/release/deps/basic-61761e22cbcc661c)
+  Executable tests/durability_tests.rs (target/release/deps/durability_tests-035d4fc0b442913f)
+  Executable tests/fault_injector_tests.rs (target/release/deps/fault_injector_tests-8b2d8fce7b2197e6)
+  Executable tests/inv_crash_matrix.rs (target/release/deps/inv_crash_matrix-5b464824df9b35dd)
+  Executable tests/journal_crash_resume.rs (target/release/deps/journal_crash_resume-067a0637f6295271)
+  Executable tests/journal_property_tests.rs (target/release/deps/journal_property_tests-b95ebc70d917c194)
+  Executable tests/p03_health_state_tests.rs (target/release/deps/p03_health_state_tests-983a4ea529434978)
+  Executable tests/scrub_and_remove.rs (target/release/deps/scrub_and_remove-df882efa1555e496)
+  Executable tests/scrub_journal_tests.rs (target/release/deps/scrub_journal_tests-29ed2d6925310e1d)
+  Executable tests/scrub_refusal_matrix.rs (target/release/deps/scrub_refusal_matrix-3083dc6effe0d104)
+  Executable tests/vfs_conformance.rs (target/release/deps/vfs_conformance-a7440d96c82dda0a)
+
+##### par#1: cargo test --release -p contextra-durable-fs --locked --no-fail-fast --features inspect --lib --test basic --test durability_tests --test fault_injector_tests --test inv_crash_matrix --test journal_crash_resume --test journal_property_tests --test p03_health_state_tests --test scrub_and_remove --test scrub_journal_tests --test scrub_refusal_matrix --test vfs_conformance --
+    Finished `release` profile [optimized] target(s) in 1.10s
+     Running unittests src/lib.rs (target/release/deps/contextra_durable_fs-0f5a178d8edc0c26)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/basic.rs (target/release/deps/basic-61761e22cbcc661c)
+
+running 2 tests
+test test_durable_remove_success_and_not_found ... ok
+test test_atomic_replace_writes_and_overwrites ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/durability_tests.rs (target/release/deps/durability_tests-035d4fc0b442913f)
+
+running 3 tests
+test test_durable_handle_poisoning_on_failure ... ok
+test test_dirlock_cloud_sync_rejection_and_memory_only_override ... ok
+test test_atomic_replace_property_consistency ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fault_injector_tests.rs (target/release/deps/fault_injector_tests-8b2d8fce7b2197e6)
+
+running 8 tests
+test test_atomic_replace_enospc_write_failure_propagation ... ok
+test test_atomic_replace_rename_failure_propagation ... ok
+test test_counting_fault_injector_tracks_operations ... ok
+test test_durable_handle_fsync_failure_poisons_handle ... ok
+test test_no_fault_default_behavior ... ok
+test test_durable_remove_dir_fsync_failure ... ok
+test test_sync_dir_fsync_failure ... ok
+test test_scrub_and_remove_injector_fault ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/inv_crash_matrix.rs (target/release/deps/inv_crash_matrix-5b464824df9b35dd)
+
+running 2 tests
+test test_inv_fsync_1_handle_poisoning ... ok
+test test_inv_vfs_atomic_1_crash_matrix ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/journal_crash_resume.rs (target/release/deps/journal_crash_resume-067a0637f6295271)
+
+running 1 test
+test test_journal_crash_resume_idempotent ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/journal_property_tests.rs (target/release/deps/journal_property_tests-b95ebc70d917c194)
+
+running 3 tests
+test test_journal_append_and_recovery ... ok
+test test_journal_bit_rot_detection ... ok
+test test_journal_torn_write_and_recovery_policies ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/p03_health_state_tests.rs (target/release/deps/p03_health_state_tests-983a4ea529434978)
+
+running 6 tests
+test test_p03_atomic_health_state_concurrent_transitions ... ok
+test test_p03_health_state_fsync_error_transitions_to_poisoned ... ok
+test test_p03_health_state_enospc_transitions_to_readonly ... ok
+test test_p03_health_state_initial_state_is_healthy ... ok
+test test_p03_health_state_poisoned_never_returns_automatically ... ok
+test test_p03_health_state_read_checksum_warning_transitions_to_degraded ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/scrub_and_remove.rs (target/release/deps/scrub_and_remove-df882efa1555e496)
+
+running 5 tests
+test test_scrub_and_remove_hardlink_overwrite ... ok
+test test_scrub_and_remove_empty_file ... ok
+test test_scrub_and_remove_not_found ... ok
+test test_scrub_and_remove_symlink_rejected ... ok
+test test_scrub_and_remove_large_unaligned_file ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/scrub_journal_tests.rs (target/release/deps/scrub_journal_tests-29ed2d6925310e1d)
+
+running 3 tests
+test test_scrub_if_safe_policy_disabled ... ok
+test test_pending_delete_journal_crash_recovery ... ok
+test test_scrub_if_safe_hardlink_refusal ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/scrub_refusal_matrix.rs (target/release/deps/scrub_refusal_matrix-3083dc6effe0d104)
+
+running 6 tests
+test test_scrub_matrix_hardlink_refused ... ok
+test test_scrub_matrix_not_obsolete_refused ... ok
+test test_scrub_matrix_policy_disabled_removed_unscrubbed ... ok
+test test_scrub_matrix_reader_alive_refused ... ok
+test test_scrub_matrix_readback_failure_returns_err ... ok
+test test_scrub_matrix_normal_file_scrubbed_with_readback ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/vfs_conformance.rs (target/release/deps/vfs_conformance-a7440d96c82dda0a)
+
+running 1 test
+test test_vfs_conformance_basic_ops ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+##### t1#2: cargo test --release -p contextra-durable-fs --locked --no-fail-fast --features inspect --lib --test basic --test durability_tests --test fault_injector_tests --test inv_crash_matrix --test journal_crash_resume --test journal_property_tests --test p03_health_state_tests --test scrub_and_remove --test scrub_journal_tests --test scrub_refusal_matrix --test vfs_conformance -- --test-threads=1
+    Finished `release` profile [optimized] target(s) in 0.16s
+     Running unittests src/lib.rs (target/release/deps/contextra_durable_fs-0f5a178d8edc0c26)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/basic.rs (target/release/deps/basic-61761e22cbcc661c)
+
+running 2 tests
+test test_atomic_replace_writes_and_overwrites ... ok
+test test_durable_remove_success_and_not_found ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/durability_tests.rs (target/release/deps/durability_tests-035d4fc0b442913f)
+
+running 3 tests
+test test_atomic_replace_property_consistency ... ok
+test test_dirlock_cloud_sync_rejection_and_memory_only_override ... ok
+test test_durable_handle_poisoning_on_failure ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fault_injector_tests.rs (target/release/deps/fault_injector_tests-8b2d8fce7b2197e6)
+
+running 8 tests
+test test_atomic_replace_enospc_write_failure_propagation ... ok
+test test_atomic_replace_rename_failure_propagation ... ok
+test test_counting_fault_injector_tracks_operations ... ok
+test test_durable_handle_fsync_failure_poisons_handle ... ok
+test test_durable_remove_dir_fsync_failure ... ok
+test test_no_fault_default_behavior ... ok
+test test_scrub_and_remove_injector_fault ... ok
+test test_sync_dir_fsync_failure ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/inv_crash_matrix.rs (target/release/deps/inv_crash_matrix-5b464824df9b35dd)
+
+running 2 tests
+test test_inv_fsync_1_handle_poisoning ... ok
+test test_inv_vfs_atomic_1_crash_matrix ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/journal_crash_resume.rs (target/release/deps/journal_crash_resume-067a0637f6295271)
+
+running 1 test
+test test_journal_crash_resume_idempotent ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/journal_property_tests.rs (target/release/deps/journal_property_tests-b95ebc70d917c194)
+
+running 3 tests
+test test_journal_append_and_recovery ... ok
+test test_journal_bit_rot_detection ... ok
+test test_journal_torn_write_and_recovery_policies ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/p03_health_state_tests.rs (target/release/deps/p03_health_state_tests-983a4ea529434978)
+
+running 6 tests
+test test_p03_atomic_health_state_concurrent_transitions ... ok
+test test_p03_health_state_enospc_transitions_to_readonly ... ok
+test test_p03_health_state_fsync_error_transitions_to_poisoned ... ok
+test test_p03_health_state_initial_state_is_healthy ... ok
+test test_p03_health_state_poisoned_never_returns_automatically ... ok
+test test_p03_health_state_read_checksum_warning_transitions_to_degraded ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/scrub_and_remove.rs (target/release/deps/scrub_and_remove-df882efa1555e496)
+
+running 5 tests
+test test_scrub_and_remove_empty_file ... ok
+test test_scrub_and_remove_hardlink_overwrite ... ok
+test test_scrub_and_remove_large_unaligned_file ... ok
+test test_scrub_and_remove_not_found ... ok
+test test_scrub_and_remove_symlink_rejected ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/scrub_journal_tests.rs (target/release/deps/scrub_journal_tests-29ed2d6925310e1d)
+
+running 3 tests
+test test_pending_delete_journal_crash_recovery ... ok
+test test_scrub_if_safe_hardlink_refusal ... ok
+test test_scrub_if_safe_policy_disabled ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/scrub_refusal_matrix.rs (target/release/deps/scrub_refusal_matrix-3083dc6effe0d104)
+
+running 6 tests
+test test_scrub_matrix_hardlink_refused ... ok
+test test_scrub_matrix_normal_file_scrubbed_with_readback ... ok
+test test_scrub_matrix_not_obsolete_refused ... ok
+test test_scrub_matrix_policy_disabled_removed_unscrubbed ... ok
+test test_scrub_matrix_readback_failure_returns_err ... ok
+test test_scrub_matrix_reader_alive_refused ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/vfs_conformance.rs (target/release/deps/vfs_conformance-a7440d96c82dda0a)
+
+running 1 test
+test test_vfs_conformance_basic_ops ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+##### t2n#3: cargo test --release -p contextra-durable-fs --locked --no-fail-fast --features inspect --lib --test basic --test durability_tests --test fault_injector_tests --test inv_crash_matrix --test journal_crash_resume --test journal_property_tests --test p03_health_state_tests --test scrub_and_remove --test scrub_journal_tests --test scrub_refusal_matrix --test vfs_conformance -- --test-threads=16
+    Finished `release` profile [optimized] target(s) in 0.14s
+     Running unittests src/lib.rs (target/release/deps/contextra_durable_fs-0f5a178d8edc0c26)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/basic.rs (target/release/deps/basic-61761e22cbcc661c)
+
+running 2 tests
+test test_atomic_replace_writes_and_overwrites ... ok
+test test_durable_remove_success_and_not_found ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/durability_tests.rs (target/release/deps/durability_tests-035d4fc0b442913f)
+
+running 3 tests
+test test_durable_handle_poisoning_on_failure ... ok
+test test_dirlock_cloud_sync_rejection_and_memory_only_override ... ok
+test test_atomic_replace_property_consistency ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fault_injector_tests.rs (target/release/deps/fault_injector_tests-8b2d8fce7b2197e6)
+
+running 8 tests
+test test_atomic_replace_enospc_write_failure_propagation ... ok
+test test_atomic_replace_rename_failure_propagation ... ok
+test test_counting_fault_injector_tracks_operations ... ok
+test test_durable_handle_fsync_failure_poisons_handle ... ok
+test test_no_fault_default_behavior ... ok
+test test_durable_remove_dir_fsync_failure ... ok
+test test_sync_dir_fsync_failure ... ok
+test test_scrub_and_remove_injector_fault ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/inv_crash_matrix.rs (target/release/deps/inv_crash_matrix-5b464824df9b35dd)
+
+running 2 tests
+test test_inv_fsync_1_handle_poisoning ... ok
+test test_inv_vfs_atomic_1_crash_matrix ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/journal_crash_resume.rs (target/release/deps/journal_crash_resume-067a0637f6295271)
+
+running 1 test
+test test_journal_crash_resume_idempotent ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/journal_property_tests.rs (target/release/deps/journal_property_tests-b95ebc70d917c194)
+
+running 3 tests
+test test_journal_append_and_recovery ... ok
+test test_journal_bit_rot_detection ... ok
+test test_journal_torn_write_and_recovery_policies ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/p03_health_state_tests.rs (target/release/deps/p03_health_state_tests-983a4ea529434978)
+
+running 6 tests
+test test_p03_atomic_health_state_concurrent_transitions ... ok
+test test_p03_health_state_enospc_transitions_to_readonly ... ok
+test test_p03_health_state_fsync_error_transitions_to_poisoned ... ok
+test test_p03_health_state_initial_state_is_healthy ... ok
+test test_p03_health_state_poisoned_never_returns_automatically ... ok
+test test_p03_health_state_read_checksum_warning_transitions_to_degraded ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/scrub_and_remove.rs (target/release/deps/scrub_and_remove-df882efa1555e496)
+
+running 5 tests
+test test_scrub_and_remove_empty_file ... ok
+test test_scrub_and_remove_not_found ... ok
+test test_scrub_and_remove_hardlink_overwrite ... ok
+test test_scrub_and_remove_symlink_rejected ... ok
+test test_scrub_and_remove_large_unaligned_file ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/scrub_journal_tests.rs (target/release/deps/scrub_journal_tests-29ed2d6925310e1d)
+
+running 3 tests
+test test_scrub_if_safe_policy_disabled ... ok
+test test_pending_delete_journal_crash_recovery ... ok
+test test_scrub_if_safe_hardlink_refusal ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/scrub_refusal_matrix.rs (target/release/deps/scrub_refusal_matrix-3083dc6effe0d104)
+
+running 6 tests
+test test_scrub_matrix_hardlink_refused ... ok
+test test_scrub_matrix_not_obsolete_refused ... ok
+test test_scrub_matrix_policy_disabled_removed_unscrubbed ... ok
+test test_scrub_matrix_reader_alive_refused ... ok
+test test_scrub_matrix_normal_file_scrubbed_with_readback ... ok
+test test_scrub_matrix_readback_failure_returns_err ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/vfs_conformance.rs (target/release/deps/vfs_conformance-a7440d96c82dda0a)
+
+running 1 test
+test test_vfs_conformance_basic_ops ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+##### ign: cargo test --release -p contextra-durable-fs --locked --no-fail-fast --features inspect --lib --test basic --test durability_tests --test fault_injector_tests --test inv_crash_matrix --test journal_crash_resume --test journal_property_tests --test p03_health_state_tests --test scrub_and_remove --test scrub_journal_tests --test scrub_refusal_matrix --test vfs_conformance -- --include-ignored --test-threads=1
+    Finished `release` profile [optimized] target(s) in 0.13s
+     Running unittests src/lib.rs (target/release/deps/contextra_durable_fs-0f5a178d8edc0c26)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/basic.rs (target/release/deps/basic-61761e22cbcc661c)
+
+running 2 tests
+test test_atomic_replace_writes_and_overwrites ... ok
+test test_durable_remove_success_and_not_found ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/durability_tests.rs (target/release/deps/durability_tests-035d4fc0b442913f)
+
+running 3 tests
+test test_atomic_replace_property_consistency ... ok
+test test_dirlock_cloud_sync_rejection_and_memory_only_override ... ok
+test test_durable_handle_poisoning_on_failure ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fault_injector_tests.rs (target/release/deps/fault_injector_tests-8b2d8fce7b2197e6)
+
+running 8 tests
+test test_atomic_replace_enospc_write_failure_propagation ... ok
+test test_atomic_replace_rename_failure_propagation ... ok
+test test_counting_fault_injector_tracks_operations ... ok
+test test_durable_handle_fsync_failure_poisons_handle ... ok
+test test_durable_remove_dir_fsync_failure ... ok
+test test_no_fault_default_behavior ... ok
+test test_scrub_and_remove_injector_fault ... ok
+test test_sync_dir_fsync_failure ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/inv_crash_matrix.rs (target/release/deps/inv_crash_matrix-5b464824df9b35dd)
+
+running 2 tests
+test test_inv_fsync_1_handle_poisoning ... ok
+test test_inv_vfs_atomic_1_crash_matrix ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/journal_crash_resume.rs (target/release/deps/journal_crash_resume-067a0637f6295271)
+
+running 1 test
+test test_journal_crash_resume_idempotent ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/journal_property_tests.rs (target/release/deps/journal_property_tests-b95ebc70d917c194)
+
+running 3 tests
+test test_journal_append_and_recovery ... ok
+test test_journal_bit_rot_detection ... ok
+test test_journal_torn_write_and_recovery_policies ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/p03_health_state_tests.rs (target/release/deps/p03_health_state_tests-983a4ea529434978)
+
+running 6 tests
+test test_p03_atomic_health_state_concurrent_transitions ... ok
+test test_p03_health_state_enospc_transitions_to_readonly ... ok
+test test_p03_health_state_fsync_error_transitions_to_poisoned ... ok
+test test_p03_health_state_initial_state_is_healthy ... ok
+test test_p03_health_state_poisoned_never_returns_automatically ... ok
+test test_p03_health_state_read_checksum_warning_transitions_to_degraded ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/scrub_and_remove.rs (target/release/deps/scrub_and_remove-df882efa1555e496)
+
+running 5 tests
+test test_scrub_and_remove_empty_file ... ok
+test test_scrub_and_remove_hardlink_overwrite ... ok
+test test_scrub_and_remove_large_unaligned_file ... ok
+test test_scrub_and_remove_not_found ... ok
+test test_scrub_and_remove_symlink_rejected ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/scrub_journal_tests.rs (target/release/deps/scrub_journal_tests-29ed2d6925310e1d)
+
+running 3 tests
+test test_pending_delete_journal_crash_recovery ... ok
+test test_scrub_if_safe_hardlink_refusal ... ok
+test test_scrub_if_safe_policy_disabled ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/scrub_refusal_matrix.rs (target/release/deps/scrub_refusal_matrix-3083dc6effe0d104)
+
+running 6 tests
+test test_scrub_matrix_hardlink_refused ... ok
+test test_scrub_matrix_normal_file_scrubbed_with_readback ... ok
+test test_scrub_matrix_not_obsolete_refused ... ok
+test test_scrub_matrix_policy_disabled_removed_unscrubbed ... ok
+test test_scrub_matrix_readback_failure_returns_err ... ok
+test test_scrub_matrix_reader_alive_refused ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/vfs_conformance.rs (target/release/deps/vfs_conformance-a7440d96c82dda0a)
+
+running 1 test
+test test_vfs_conformance_basic_ops ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

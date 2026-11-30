@@ -1,0 +1,978 @@
+
+$ cargo test --release -p contextra-bench --locked --no-fail-fast --no-run --lib --bin compare-baseline --bin contextra-bench --bin scale-100k --test compare_baseline_test --test scale_100k_smoke
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:73:50
+   |
+73 |                 contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:76:50
+   |
+76 |                 contextra_types::ContextraError::GraphRepairFailed(
+   |                                                  ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:46
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:46
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                              ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:59:48
+   |
+59 |                     return Err(ContextraError::GraphRepairFailed(
+   |                                                ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:74:40
+   |
+74 |             return Err(ContextraError::GraphRepairFailed(
+   |                                        ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated trait `contextra_ports::Purger`: Ersetzt durch ErasureLayer (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:44
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                            ^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:52
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                                    ^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:339:56
+    |
+339 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:726:56
+    |
+726 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:139:56
+    |
+139 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::HnswConnectivityDegraded::deleted_ratio`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:73
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                                                         ^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::GraphRepairFailed::0`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:64
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                                                ^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-vector` (lib) generated 13 warnings
+warning: `contextra-store` (lib) generated 2 warnings
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-engine/src/erasure/driver.rs:11:60
+   |
+11 | use contextra_ports::scanner::{LayerScanner, LayerWitness, ScanTarget, ScanTechnique, WitnessLayer};
+   |                                                            ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:228:30
+    |
+228 | ...                   .search_filtered_at(vector, oversample, Some(&filter_fn), seq)
+    |                        ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:256:26
+    |
+256 |                         .search_filtered_at(vector, oversample, None, seq)
+    |                          ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:278:18
+    |
+278 |             self.search_filtered_at(vector, candidate_k, None, seq)
+    |                  ^^^^^^^^^^^^^^^^^^
+
+warning: `contextra-engine` (lib) generated 4 warnings
+   Compiling contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+    Finished `release` profile [optimized] target(s) in 2m 22s
+  Executable unittests src/lib.rs (target/release/deps/contextra_bench-c4deb55bd8e4617c)
+  Executable unittests src/bin/compare_baseline.rs (target/release/deps/compare_baseline-b85569bb7e9d51ea)
+  Executable unittests src/main.rs (target/release/deps/contextra_bench-1fe47316a4152115)
+  Executable unittests src/bin/scale_100k.rs (target/release/deps/scale_100k-8340d1bc31e4912c)
+  Executable tests/compare_baseline_test.rs (target/release/deps/compare_baseline_test-ed806bd8d75b533e)
+  Executable tests/scale_100k_smoke.rs (target/release/deps/scale_100k_smoke-183278a9a47860d1)
+
+##### par#1: cargo test --release -p contextra-bench --locked --no-fail-fast --lib --bin compare-baseline --bin contextra-bench --bin scale-100k --test compare_baseline_test --test scale_100k_smoke --
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-store` (lib) generated 2 warnings
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:73:50
+   |
+73 |                 contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:76:50
+   |
+76 |                 contextra_types::ContextraError::GraphRepairFailed(
+   |                                                  ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:46
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:46
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                              ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:59:48
+   |
+59 |                     return Err(ContextraError::GraphRepairFailed(
+   |                                                ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:74:40
+   |
+74 |             return Err(ContextraError::GraphRepairFailed(
+   |                                        ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated trait `contextra_ports::Purger`: Ersetzt durch ErasureLayer (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:44
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                            ^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:52
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                                    ^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:339:56
+    |
+339 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:726:56
+    |
+726 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:139:56
+    |
+139 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::HnswConnectivityDegraded::deleted_ratio`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:73
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                                                         ^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::GraphRepairFailed::0`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:64
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                                                ^
+
+warning: `contextra-vector` (lib) generated 13 warnings
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-engine/src/erasure/driver.rs:11:60
+   |
+11 | use contextra_ports::scanner::{LayerScanner, LayerWitness, ScanTarget, ScanTechnique, WitnessLayer};
+   |                                                            ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:228:30
+    |
+228 | ...                   .search_filtered_at(vector, oversample, Some(&filter_fn), seq)
+    |                        ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:256:26
+    |
+256 |                         .search_filtered_at(vector, oversample, None, seq)
+    |                          ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:278:18
+    |
+278 |             self.search_filtered_at(vector, candidate_k, None, seq)
+    |                  ^^^^^^^^^^^^^^^^^^
+
+warning: `contextra-engine` (lib) generated 4 warnings
+    Finished `release` profile [optimized] target(s) in 0.19s
+     Running unittests src/lib.rs (target/release/deps/contextra_bench-c4deb55bd8e4617c)
+
+running 20 tests
+test adapters::tests::test_adapter_sketches_basic_contract ... ok
+test compare::tests::test_compare_metrics_happy_path_equal ... ok
+test compare::tests::test_compare_metrics_improvement_emits_info ... ok
+test compare::tests::test_compare_metrics_missing_section ... ok
+test compare::tests::test_compare_metrics_invalid_threshold ... ok
+test compare::tests::test_compare_metrics_nan_and_inf_detection ... ok
+test compare::tests::test_compare_metrics_regression_exceeds_threshold ... ok
+test compare::tests::test_compare_metrics_within_threshold_passes ... ok
+test compare::tests::test_compare_metrics_zero_baseline ... ok
+test matrix::tests::test_rank_api_rrf_integration ... ok
+test matrix::tests::test_rank_api_score_normalized_integration ... ok
+test matrix::tests::test_rank_api_weighted_rrf_integration ... ok
+test metrics::tests::test_latency_percentiles_hand_calculated ... ok
+test metrics::tests::test_mrr_at_k_hand_calculated ... ok
+test metrics::tests::test_ndcg_at_k_hand_calculated ... ok
+test metrics::tests::test_recall_at_k_hand_calculated ... ok
+test regression_gate::tests::test_regression_gate_passes_when_equal ... ok
+test regression_gate::tests::test_regression_gate_fails_on_drop ... ok
+test regression_gate::tests::test_regression_gate_updates_baseline ... ok
+test regression_gate::tests::test_regression_gate_error_cases ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/compare_baseline.rs (target/release/deps/compare_baseline-b85569bb7e9d51ea)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/release/deps/contextra_bench-1fe47316a4152115)
+
+running 2 tests
+test tests::test_create_synthetic_corpus_integrity ... ok
+test tests::test_benchmark_scenarios_execution ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.54s
+
+     Running unittests src/bin/scale_100k.rs (target/release/deps/scale_100k-8340d1bc31e4912c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compare_baseline_test.rs (target/release/deps/compare_baseline_test-ed806bd8d75b533e)
+
+running 7 tests
+test test_missing_metric_sections_triggers_regression ... ok
+test test_nan_inf_metric_values_trigger_regression ... ok
+test test_compare_metrics_files_errors ... ok
+test test_simulated_current_above_baseline_emits_info_no_regression ... ok
+test test_simulated_current_10pp_below_baseline_triggers_regression ... ok
+test test_simulated_current_within_tolerance_passes ... ok
+test test_zero_baseline_cases ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/scale_100k_smoke.rs (target/release/deps/scale_100k_smoke-183278a9a47860d1)
+
+running 1 test
+[100/300 docs] Insert: 67.2 docs/s | Search p50: 255479 ns, p95: 408571 ns, p99: 710636 ns | RSS: 10 MB
+[200/300 docs] Insert: 63.6 docs/s | Search p50: 278178 ns, p95: 445239 ns, p99: 632273 ns | RSS: 12 MB
+[300/300 docs] Insert: 60.7 docs/s | Search p50: 285720 ns, p95: 328114 ns, p99: 362686 ns | RSS: 15 MB
+Benchmark completed successfully. Output written to `/tmp/.tmpzhYxs2`.
+[100/300 docs] Insert: 66.6 docs/s | Search p50: 246750 ns, p95: 294242 ns, p99: 312609 ns | RSS: 10 MB
+[200/300 docs] Insert: 64.3 docs/s | Search p50: 281321 ns, p95: 478273 ns, p99: 634857 ns | RSS: 12 MB
+[300/300 docs] Insert: 60.1 docs/s | Search p50: 286699 ns, p95: 346692 ns, p99: 492591 ns | RSS: 15 MB
+Benchmark completed successfully. Output written to `/tmp/.tmpanSw4w`.
+test test_scale_100k_smoke ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.85s
+
+
+##### t1#2: cargo test --release -p contextra-bench --locked --no-fail-fast --lib --bin compare-baseline --bin contextra-bench --bin scale-100k --test compare_baseline_test --test scale_100k_smoke -- --test-threads=1
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-store` (lib) generated 2 warnings
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:73:50
+   |
+73 |                 contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:76:50
+   |
+76 |                 contextra_types::ContextraError::GraphRepairFailed(
+   |                                                  ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:46
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:46
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                              ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:59:48
+   |
+59 |                     return Err(ContextraError::GraphRepairFailed(
+   |                                                ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:74:40
+   |
+74 |             return Err(ContextraError::GraphRepairFailed(
+   |                                        ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated trait `contextra_ports::Purger`: Ersetzt durch ErasureLayer (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:44
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                            ^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:52
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                                    ^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:339:56
+    |
+339 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:726:56
+    |
+726 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:139:56
+    |
+139 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::HnswConnectivityDegraded::deleted_ratio`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:73
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                                                         ^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::GraphRepairFailed::0`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:64
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                                                ^
+
+warning: `contextra-vector` (lib) generated 13 warnings
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-engine/src/erasure/driver.rs:11:60
+   |
+11 | use contextra_ports::scanner::{LayerScanner, LayerWitness, ScanTarget, ScanTechnique, WitnessLayer};
+   |                                                            ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:228:30
+    |
+228 | ...                   .search_filtered_at(vector, oversample, Some(&filter_fn), seq)
+    |                        ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:256:26
+    |
+256 |                         .search_filtered_at(vector, oversample, None, seq)
+    |                          ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:278:18
+    |
+278 |             self.search_filtered_at(vector, candidate_k, None, seq)
+    |                  ^^^^^^^^^^^^^^^^^^
+
+warning: `contextra-engine` (lib) generated 4 warnings
+    Finished `release` profile [optimized] target(s) in 0.20s
+     Running unittests src/lib.rs (target/release/deps/contextra_bench-c4deb55bd8e4617c)
+
+running 20 tests
+test adapters::tests::test_adapter_sketches_basic_contract ... ok
+test compare::tests::test_compare_metrics_happy_path_equal ... ok
+test compare::tests::test_compare_metrics_improvement_emits_info ... ok
+test compare::tests::test_compare_metrics_invalid_threshold ... ok
+test compare::tests::test_compare_metrics_missing_section ... ok
+test compare::tests::test_compare_metrics_nan_and_inf_detection ... ok
+test compare::tests::test_compare_metrics_regression_exceeds_threshold ... ok
+test compare::tests::test_compare_metrics_within_threshold_passes ... ok
+test compare::tests::test_compare_metrics_zero_baseline ... ok
+test matrix::tests::test_rank_api_rrf_integration ... ok
+test matrix::tests::test_rank_api_score_normalized_integration ... ok
+test matrix::tests::test_rank_api_weighted_rrf_integration ... ok
+test metrics::tests::test_latency_percentiles_hand_calculated ... ok
+test metrics::tests::test_mrr_at_k_hand_calculated ... ok
+test metrics::tests::test_ndcg_at_k_hand_calculated ... ok
+test metrics::tests::test_recall_at_k_hand_calculated ... ok
+test regression_gate::tests::test_regression_gate_error_cases ... ok
+test regression_gate::tests::test_regression_gate_fails_on_drop ... ok
+test regression_gate::tests::test_regression_gate_passes_when_equal ... ok
+test regression_gate::tests::test_regression_gate_updates_baseline ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/compare_baseline.rs (target/release/deps/compare_baseline-b85569bb7e9d51ea)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/release/deps/contextra_bench-1fe47316a4152115)
+
+running 2 tests
+test tests::test_benchmark_scenarios_execution ... ok
+test tests::test_create_synthetic_corpus_integrity ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.53s
+
+     Running unittests src/bin/scale_100k.rs (target/release/deps/scale_100k-8340d1bc31e4912c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compare_baseline_test.rs (target/release/deps/compare_baseline_test-ed806bd8d75b533e)
+
+running 7 tests
+test test_compare_metrics_files_errors ... ok
+test test_missing_metric_sections_triggers_regression ... ok
+test test_nan_inf_metric_values_trigger_regression ... ok
+test test_simulated_current_10pp_below_baseline_triggers_regression ... ok
+test test_simulated_current_above_baseline_emits_info_no_regression ... ok
+test test_simulated_current_within_tolerance_passes ... ok
+test test_zero_baseline_cases ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/scale_100k_smoke.rs (target/release/deps/scale_100k_smoke-183278a9a47860d1)
+
+running 1 test
+test test_scale_100k_smoke ... [100/300 docs] Insert: 66.6 docs/s | Search p50: 244934 ns, p95: 294521 ns, p99: 373162 ns | RSS: 10 MB
+[200/300 docs] Insert: 64.4 docs/s | Search p50: 271753 ns, p95: 416673 ns, p99: 608248 ns | RSS: 12 MB
+[300/300 docs] Insert: 59.9 docs/s | Search p50: 288863 ns, p95: 436927 ns, p99: 692128 ns | RSS: 15 MB
+Benchmark completed successfully. Output written to `/tmp/.tmpKKIxaE`.
+[100/300 docs] Insert: 67.2 docs/s | Search p50: 255759 ns, p95: 395232 ns, p99: 463117 ns | RSS: 10 MB
+[200/300 docs] Insert: 65.6 docs/s | Search p50: 267213 ns, p95: 323784 ns, p99: 398933 ns | RSS: 12 MB
+[300/300 docs] Insert: 60.7 docs/s | Search p50: 284114 ns, p95: 329092 ns, p99: 349207 ns | RSS: 15 MB
+Benchmark completed successfully. Output written to `/tmp/.tmptD8hiB`.
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.77s
+
+
+##### t2n#3: cargo test --release -p contextra-bench --locked --no-fail-fast --lib --bin compare-baseline --bin contextra-bench --bin scale-100k --test compare_baseline_test --test scale_100k_smoke -- --test-threads=16
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-store` (lib) generated 2 warnings
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:73:50
+   |
+73 |                 contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:76:50
+   |
+76 |                 contextra_types::ContextraError::GraphRepairFailed(
+   |                                                  ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:46
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:46
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                              ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:59:48
+   |
+59 |                     return Err(ContextraError::GraphRepairFailed(
+   |                                                ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:74:40
+   |
+74 |             return Err(ContextraError::GraphRepairFailed(
+   |                                        ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated trait `contextra_ports::Purger`: Ersetzt durch ErasureLayer (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:44
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                            ^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:52
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                                    ^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:339:56
+    |
+339 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:726:56
+    |
+726 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:139:56
+    |
+139 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::HnswConnectivityDegraded::deleted_ratio`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:73
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                                                         ^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::GraphRepairFailed::0`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:64
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                                                ^
+
+warning: `contextra-vector` (lib) generated 13 warnings
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-engine/src/erasure/driver.rs:11:60
+   |
+11 | use contextra_ports::scanner::{LayerScanner, LayerWitness, ScanTarget, ScanTechnique, WitnessLayer};
+   |                                                            ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:228:30
+    |
+228 | ...                   .search_filtered_at(vector, oversample, Some(&filter_fn), seq)
+    |                        ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:256:26
+    |
+256 |                         .search_filtered_at(vector, oversample, None, seq)
+    |                          ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:278:18
+    |
+278 |             self.search_filtered_at(vector, candidate_k, None, seq)
+    |                  ^^^^^^^^^^^^^^^^^^
+
+warning: `contextra-engine` (lib) generated 4 warnings
+    Finished `release` profile [optimized] target(s) in 0.19s
+     Running unittests src/lib.rs (target/release/deps/contextra_bench-c4deb55bd8e4617c)
+
+running 20 tests
+test adapters::tests::test_adapter_sketches_basic_contract ... ok
+test compare::tests::test_compare_metrics_improvement_emits_info ... ok
+test compare::tests::test_compare_metrics_happy_path_equal ... ok
+test compare::tests::test_compare_metrics_invalid_threshold ... ok
+test compare::tests::test_compare_metrics_missing_section ... ok
+test compare::tests::test_compare_metrics_nan_and_inf_detection ... ok
+test compare::tests::test_compare_metrics_regression_exceeds_threshold ... ok
+test compare::tests::test_compare_metrics_within_threshold_passes ... ok
+test compare::tests::test_compare_metrics_zero_baseline ... ok
+test matrix::tests::test_rank_api_rrf_integration ... ok
+test matrix::tests::test_rank_api_score_normalized_integration ... ok
+test metrics::tests::test_latency_percentiles_hand_calculated ... ok
+test matrix::tests::test_rank_api_weighted_rrf_integration ... ok
+test metrics::tests::test_mrr_at_k_hand_calculated ... ok
+test metrics::tests::test_ndcg_at_k_hand_calculated ... ok
+test metrics::tests::test_recall_at_k_hand_calculated ... ok
+test regression_gate::tests::test_regression_gate_fails_on_drop ... ok
+test regression_gate::tests::test_regression_gate_error_cases ... ok
+test regression_gate::tests::test_regression_gate_passes_when_equal ... ok
+test regression_gate::tests::test_regression_gate_updates_baseline ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/compare_baseline.rs (target/release/deps/compare_baseline-b85569bb7e9d51ea)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/release/deps/contextra_bench-1fe47316a4152115)
+
+running 2 tests
+test tests::test_create_synthetic_corpus_integrity ... ok
+test tests::test_benchmark_scenarios_execution ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.51s
+
+     Running unittests src/bin/scale_100k.rs (target/release/deps/scale_100k-8340d1bc31e4912c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compare_baseline_test.rs (target/release/deps/compare_baseline_test-ed806bd8d75b533e)
+
+running 7 tests
+test test_missing_metric_sections_triggers_regression ... ok
+test test_simulated_current_10pp_below_baseline_triggers_regression ... ok
+test test_nan_inf_metric_values_trigger_regression ... ok
+test test_compare_metrics_files_errors ... ok
+test test_simulated_current_above_baseline_emits_info_no_regression ... ok
+test test_simulated_current_within_tolerance_passes ... ok
+test test_zero_baseline_cases ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/scale_100k_smoke.rs (target/release/deps/scale_100k_smoke-183278a9a47860d1)
+
+running 1 test
+[100/300 docs] Insert: 67.0 docs/s | Search p50: 248425 ns, p95: 293403 ns, p99: 343759 ns | RSS: 10 MB
+[200/300 docs] Insert: 63.5 docs/s | Search p50: 272172 ns, p95: 342991 ns, p99: 447962 ns | RSS: 12 MB
+[300/300 docs] Insert: 60.3 docs/s | Search p50: 293822 ns, p95: 493359 ns, p99: 729772 ns | RSS: 15 MB
+Benchmark completed successfully. Output written to `/tmp/.tmpMrRSDp`.
+[100/300 docs] Insert: 67.9 docs/s | Search p50: 243048 ns, p95: 294241 ns, p99: 313866 ns | RSS: 10 MB
+[200/300 docs] Insert: 63.4 docs/s | Search p50: 270286 ns, p95: 322527 ns, p99: 420724 ns | RSS: 12 MB
+[300/300 docs] Insert: 59.9 docs/s | Search p50: 312261 ns, p95: 509771 ns, p99: 565924 ns | RSS: 15 MB
+Benchmark completed successfully. Output written to `/tmp/.tmp9hsmVb`.
+test test_scale_100k_smoke ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.83s
+
+
+##### ign: cargo test --release -p contextra-bench --locked --no-fail-fast --lib --bin compare-baseline --bin contextra-bench --bin scale-100k --test compare_baseline_test --test scale_100k_smoke -- --include-ignored --test-threads=1
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:73:50
+   |
+73 |                 contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio }
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:76:50
+   |
+76 |                 contextra_types::ContextraError::GraphRepairFailed(
+   |                                                  ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:46
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:46
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                              ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:59:48
+   |
+59 |                     return Err(ContextraError::GraphRepairFailed(
+   |                                                ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/hnsw/deletion.rs:74:40
+   |
+74 |             return Err(ContextraError::GraphRepairFailed(
+   |                                        ^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated trait `contextra_ports::Purger`: Ersetzt durch ErasureLayer (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:44
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                            ^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-vector/src/hnsw/purge.rs:9:52
+  |
+9 | use contextra_ports::scanner::{PurgeStats, Purger, ScanTarget};
+  |                                                    ^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:339:56
+    |
+339 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/core_search.rs:726:56
+    |
+726 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated variant `contextra_types::ContextraError::HnswConnectivityDegraded`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/hnsw/vector_index_impl.rs:139:56
+    |
+139 |             let err = contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio };
+    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::HnswConnectivityDegraded::deleted_ratio`: Indexspezifische Fehler gehören in das Crate contextra-vector
+  --> crates/contextra-vector/src/error.rs:97:73
+   |
+97 |             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
+   |                                                                         ^^^^^^^^^^^^^
+
+warning: use of deprecated field `contextra_types::ContextraError::GraphRepairFailed::0`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-vector/src/error.rs:100:64
+    |
+100 |             contextra_types::ContextraError::GraphRepairFailed(e) => {
+    |                                                                ^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-vector` (lib) generated 13 warnings
+warning: `contextra-store` (lib) generated 2 warnings
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-engine/src/erasure/driver.rs:11:60
+   |
+11 | use contextra_ports::scanner::{LayerScanner, LayerWitness, ScanTarget, ScanTechnique, WitnessLayer};
+   |                                                            ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:228:30
+    |
+228 | ...                   .search_filtered_at(vector, oversample, Some(&filter_fn), seq)
+    |                        ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:256:26
+    |
+256 |                         .search_filtered_at(vector, oversample, None, seq)
+    |                          ^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead
+   --> crates/contextra-engine/src/collection/search/hybrid/query.rs:278:18
+    |
+278 |             self.search_filtered_at(vector, candidate_k, None, seq)
+    |                  ^^^^^^^^^^^^^^^^^^
+
+warning: `contextra-engine` (lib) generated 4 warnings
+    Finished `release` profile [optimized] target(s) in 0.19s
+     Running unittests src/lib.rs (target/release/deps/contextra_bench-c4deb55bd8e4617c)
+
+running 20 tests
+test adapters::tests::test_adapter_sketches_basic_contract ... ok
+test compare::tests::test_compare_metrics_happy_path_equal ... ok
+test compare::tests::test_compare_metrics_improvement_emits_info ... ok
+test compare::tests::test_compare_metrics_invalid_threshold ... ok
+test compare::tests::test_compare_metrics_missing_section ... ok
+test compare::tests::test_compare_metrics_nan_and_inf_detection ... ok
+test compare::tests::test_compare_metrics_regression_exceeds_threshold ... ok
+test compare::tests::test_compare_metrics_within_threshold_passes ... ok
+test compare::tests::test_compare_metrics_zero_baseline ... ok
+test matrix::tests::test_rank_api_rrf_integration ... ok
+test matrix::tests::test_rank_api_score_normalized_integration ... ok
+test matrix::tests::test_rank_api_weighted_rrf_integration ... ok
+test metrics::tests::test_latency_percentiles_hand_calculated ... ok
+test metrics::tests::test_mrr_at_k_hand_calculated ... ok
+test metrics::tests::test_ndcg_at_k_hand_calculated ... ok
+test metrics::tests::test_recall_at_k_hand_calculated ... ok
+test regression_gate::tests::test_regression_gate_error_cases ... ok
+test regression_gate::tests::test_regression_gate_fails_on_drop ... ok
+test regression_gate::tests::test_regression_gate_passes_when_equal ... ok
+test regression_gate::tests::test_regression_gate_updates_baseline ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/compare_baseline.rs (target/release/deps/compare_baseline-b85569bb7e9d51ea)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/release/deps/contextra_bench-1fe47316a4152115)
+
+running 2 tests
+test tests::test_benchmark_scenarios_execution ... ok
+test tests::test_create_synthetic_corpus_integrity ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.53s
+
+     Running unittests src/bin/scale_100k.rs (target/release/deps/scale_100k-8340d1bc31e4912c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compare_baseline_test.rs (target/release/deps/compare_baseline_test-ed806bd8d75b533e)
+
+running 7 tests
+test test_compare_metrics_files_errors ... ok
+test test_missing_metric_sections_triggers_regression ... ok
+test test_nan_inf_metric_values_trigger_regression ... ok
+test test_simulated_current_10pp_below_baseline_triggers_regression ... ok
+test test_simulated_current_above_baseline_emits_info_no_regression ... ok
+test test_simulated_current_within_tolerance_passes ... ok
+test test_zero_baseline_cases ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/scale_100k_smoke.rs (target/release/deps/scale_100k_smoke-183278a9a47860d1)
+
+running 1 test
+test test_scale_100k_smoke ... [100/300 docs] Insert: 67.1 docs/s | Search p50: 244654 ns, p95: 297733 ns, p99: 322597 ns | RSS: 10 MB
+[200/300 docs] Insert: 64.0 docs/s | Search p50: 271334 ns, p95: 442165 ns, p99: 617956 ns | RSS: 12 MB
+[300/300 docs] Insert: 60.4 docs/s | Search p50: 285232 ns, p95: 333842 ns, p99: 361289 ns | RSS: 15 MB
+Benchmark completed successfully. Output written to `/tmp/.tmpIOSy4l`.
+[100/300 docs] Insert: 66.2 docs/s | Search p50: 251289 ns, p95: 406197 ns, p99: 481137 ns | RSS: 10 MB
+[200/300 docs] Insert: 64.1 docs/s | Search p50: 286000 ns, p95: 366108 ns, p99: 418629 ns | RSS: 12 MB
+[300/300 docs] Insert: 59.9 docs/s | Search p50: 284184 ns, p95: 328254 ns, p99: 384058 ns | RSS: 15 MB
+Benchmark completed successfully. Output written to `/tmp/.tmpx251ht`.
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.83s
+
