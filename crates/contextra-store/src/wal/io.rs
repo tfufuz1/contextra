@@ -631,7 +631,7 @@ impl Wal {
 
     pub async fn append_batch(&self, batch: PreparedBatch) -> Result<()> {
         let ack_rx = {
-            let truncate_guard = self.truncate_lock.lock().await;
+            let truncate_guard = self.lock_truncate().await;
             self.enqueue_append_batch_locked(batch, &truncate_guard)
                 .await?
         };
@@ -644,8 +644,9 @@ impl Wal {
     pub async fn enqueue_append_batch_locked(
         &self,
         batch: PreparedBatch,
-        _guard: &tokio::sync::MutexGuard<'_, ()>,
+        guard: &TruncateGuard<'_>,
     ) -> Result<tokio::sync::oneshot::Receiver<Result<()>>> {
+        self.check_truncate_guard(guard)?;
         if let Some(cause) = self.poison_cause() {
             return Err(ContextraError::Storage(format!(
                 "WAL handle poisoned ({cause:?}); requires explicit recovery or reload before further appends"
@@ -683,7 +684,7 @@ impl Wal {
     pub async fn append_batch_locked(
         &self,
         batch: PreparedBatch,
-        guard: &tokio::sync::MutexGuard<'_, ()>,
+        guard: &TruncateGuard<'_>,
     ) -> Result<()> {
         let ack_rx = self.enqueue_append_batch_locked(batch, guard).await?;
         ack_rx
@@ -696,7 +697,7 @@ impl Wal {
     /// if the flusher channel buffer is full.
     pub async fn try_append_batch(&self, batch: PreparedBatch) -> Result<()> {
         let ack_rx = {
-            let truncate_guard = self.truncate_lock.lock().await;
+            let truncate_guard = self.lock_truncate().await;
             self.try_enqueue_append_batch_locked(batch, &truncate_guard)
                 .await?
         };
@@ -709,8 +710,9 @@ impl Wal {
     pub async fn try_enqueue_append_batch_locked(
         &self,
         batch: PreparedBatch,
-        _guard: &tokio::sync::MutexGuard<'_, ()>,
+        guard: &TruncateGuard<'_>,
     ) -> Result<tokio::sync::oneshot::Receiver<Result<()>>> {
+        self.check_truncate_guard(guard)?;
         if let Some(cause) = self.poison_cause() {
             return Err(ContextraError::Storage(format!(
                 "WAL handle poisoned ({cause:?}); requires explicit recovery or reload before further appends"
@@ -754,7 +756,7 @@ impl Wal {
     pub async fn try_append_batch_locked(
         &self,
         batch: PreparedBatch,
-        guard: &tokio::sync::MutexGuard<'_, ()>,
+        guard: &TruncateGuard<'_>,
     ) -> Result<()> {
         let ack_rx = self.try_enqueue_append_batch_locked(batch, guard).await?;
         ack_rx
@@ -858,9 +860,31 @@ impl Wal {
         Ok(())
     }
 
+    /// Erwirbt `truncate_lock` und kürzt das WAL. Nicht aufrufen, solange der Aufrufer
+    /// bereits `truncate_lock` hält; dafür `truncate_locked` mit dem vorhandenen Zeugen nutzen.
     pub async fn truncate(&self, offset: u64, new_last_hmac: [u8; 32]) -> Result<()> {
-        let _truncate_guard = self.truncate_lock.lock().await;
+        let guard = self.lock_truncate().await;
+        self.truncate_locked(&guard, offset, new_last_hmac).await
+    }
 
+    /// Kürzt unter einem bereits gehaltenen `truncate_lock`-Zeugen.
+    pub async fn truncate_locked(
+        &self,
+        guard: &TruncateGuard<'_>,
+        offset: u64,
+        new_last_hmac: [u8; 32],
+    ) -> Result<()> {
+        self.check_truncate_guard(guard)?;
+        self.truncate_inner(offset, new_last_hmac, false).await
+    }
+
+    /// Gemeinsamer Kern: sendet den Befehl an den Flusher. Aufrufer hält `truncate_lock`.
+    pub(crate) async fn truncate_inner(
+        &self,
+        offset: u64,
+        new_last_hmac: [u8; 32],
+        allow_when_torn: bool,
+    ) -> Result<()> {
         if self.is_sealed() {
             return Err(ContextraError::Storage(format!(
                 "Cannot truncate sealed WAL segment {}",
@@ -879,6 +903,7 @@ impl Wal {
         tx.send(WalCommand::Truncate {
             offset,
             new_last_hmac,
+            allow_when_torn,
             ack: ack_tx,
         })
         .await
@@ -891,6 +916,57 @@ impl Wal {
         Ok(())
     }
 
+    /// Erwirbt `truncate_lock` und liefert den Zeugen, den Append und Truncate verlangen.
+    pub async fn lock_truncate(&self) -> TruncateGuard<'_> {
+        TruncateGuard {
+            owner: Arc::as_ptr(&self.truncate_lock) as usize,
+            _guard: self.truncate_lock.lock().await,
+        }
+    }
+
+    /// Prüft, dass der Zeuge zu genau diesem `Wal` gehört (Segment-Identität).
+    pub(crate) fn check_truncate_guard(&self, guard: &TruncateGuard<'_>) -> Result<()> {
+        if guard.owner == Arc::as_ptr(&self.truncate_lock) as usize {
+            Ok(())
+        } else {
+            Err(ContextraError::Internal(
+                "TruncateGuard belongs to a different WAL segment".into(),
+            ))
+        }
+    }
+
+    /// Rollback nach einem fehlgeschlagenen Append unter gehaltenem Zeugen.
+    ///
+    /// - Kein Poison: Kette und Datei auf den Startzustand zurückkürzen.
+    /// - `TornWrite`: Kürzen auf den Startzustand, danach Wiederherstellung (siehe `recover_from_poison_locked`).
+    /// - Irreversibler Poison (`FsyncFailed`, `WriteFailed`, `TruncateFailed`, `HmacChainDiverged`):
+    ///   kein Truncate, kein Recover. Der Seitenzustand ist unbekannt; der Fehler geht an den Aufrufer.
+    pub(crate) async fn rollback_failed_append_locked(
+        &self,
+        guard: &TruncateGuard<'_>,
+        start_offset: u64,
+        start_hmac: [u8; 32],
+    ) -> Result<()> {
+        self.check_truncate_guard(guard)?;
+        match self.poison_cause() {
+            None => self.truncate_inner(start_offset, start_hmac, false).await,
+            Some(crate::wal::PoisonCause::TornWrite) => {
+                self.truncate_inner(start_offset, start_hmac, true).await?;
+                self.recover_from_poison_locked(guard).await
+            }
+            Some(_irreversible) => Ok(()),
+        }
+    }
+}
+
+/// Zeugentyp: beweist, dass `truncate_lock` des angegebenen `Wal` gehalten wird.
+/// Einziger Konstruktor ist `Wal::lock_truncate`. Der Besitz ist ein Typ, keine Konvention.
+pub struct TruncateGuard<'a> {
+    owner: usize,
+    _guard: tokio::sync::MutexGuard<'a, ()>,
+}
+
+impl Wal {
     pub async fn rotate_and_seal(&self) -> Result<PathBuf> {
         self.sealed.store(true, std::sync::atomic::Ordering::SeqCst);
 

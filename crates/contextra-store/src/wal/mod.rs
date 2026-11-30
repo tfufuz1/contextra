@@ -984,6 +984,19 @@ impl Wal {
     /// Bricht die Wiederherstellung während des Dateisystem-Truncates ab, bleibt das Handle vergiftet.
     /// Ein erneuter Start liest beim nächsten Öffnen das WAL bis zum letzten gültigen HMAC-Präfix ein.
     pub async fn recover_from_poison(&self) -> Result<()> {
+        let guard = self.lock_truncate().await;
+        self.recover_from_poison_locked(&guard).await
+    }
+
+    /// Wie `recover_from_poison`, aber unter einem bereits gehaltenen `truncate_lock`-Zeugen.
+    ///
+    /// Das Poison bleibt während des Truncates gesetzt (Appends bleiben abgewiesen) und wird
+    /// erst nach Erfolg per CAS `TornWrite -> 0` gelöscht. Es gibt kein poison-freies Fenster.
+    pub(crate) async fn recover_from_poison_locked(
+        &self,
+        guard: &io::TruncateGuard<'_>,
+    ) -> Result<()> {
+        self.check_truncate_guard(guard)?;
         let cause = match self.poison_cause() {
             Some(c) => c,
             None => return Ok(()),
@@ -1022,17 +1035,24 @@ impl Wal {
             ));
         }
 
-        // Reset poison state temporarily to allow truncation command to be executed by flusher
-        self.poison_state
-            .store(0, std::sync::atomic::Ordering::SeqCst);
+        // Der Flusher nimmt den Truncate im Zustand TornWrite an (allow_when_torn). Schlägt er fehl,
+        // setzt er den Zustand irreversibel auf TruncateFailed; wir geben den Fehler weiter.
+        self.truncate_inner(verified_offset, verified_hmac, true)
+            .await?;
 
-        if let Err(e) = self.truncate(verified_offset, verified_hmac).await {
-            self.poison_state.store(
+        // Erst nach erfolgreichem Truncate das Poison löschen.
+        self.poison_state
+            .compare_exchange(
                 PoisonCause::TornWrite.to_u8(),
+                0,
                 std::sync::atomic::Ordering::SeqCst,
-            );
-            return Err(e);
-        }
+                std::sync::atomic::Ordering::SeqCst,
+            )
+            .map_err(|actual| {
+                ContextraError::Storage(format!(
+                    "WAL poison state changed during torn-write recovery (now {actual}); handle stays poisoned"
+                ))
+            })?;
 
         self.size
             .store(verified_offset, std::sync::atomic::Ordering::SeqCst);

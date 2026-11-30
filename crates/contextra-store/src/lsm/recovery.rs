@@ -880,7 +880,10 @@ impl LsmStorage {
         let wal = self.wal.read().await.clone();
 
         let (target_offset, target_hmac) = wal.find_tx_offset(target_tx).await?;
-        wal.truncate(target_offset, target_hmac).await?;
+        let truncate_guard = wal.lock_truncate().await;
+        wal.truncate_locked(&truncate_guard, target_offset, target_hmac)
+            .await?;
+        drop(truncate_guard);
 
         fn prune_memtable_above_tx(memtable: &crate::memtable::MemTable, target_tx: u64) {
             let txs_to_rollback: std::collections::HashSet<u64> = memtable

@@ -3,6 +3,7 @@
 //! Buendelt parallele Schreibanfragen deterministisch zur Reduktion von fsync-Aufrufen.
 
 use crate::lsm::config::DurabilityMode;
+use crate::wal::io::TruncateGuard;
 use crate::wal::{PreparedBatch, Wal, WalOp};
 use contextra_types::{Result, TxId};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,7 +13,7 @@ pub(super) async fn execute_group_commit_append(
     wal: &Wal,
     durability_mode: DurabilityMode,
     all_wal_entries: PreparedBatch,
-    truncate_guard: tokio::sync::MutexGuard<'_, ()>,
+    truncate_guard: TruncateGuard<'_>,
     committed_flag: &AtomicBool,
 ) -> Result<()> {
     match durability_mode {
@@ -23,18 +24,13 @@ pub(super) async fn execute_group_commit_append(
                 .append_batch_locked(all_wal_entries, &truncate_guard)
                 .await;
             if append_res.is_err() {
-                if let Err(trunc_err) = wal.truncate(start_offset, start_hmac).await {
+                if let Err(rb_err) = wal
+                    .rollback_failed_append_locked(&truncate_guard, start_offset, start_hmac)
+                    .await
+                {
                     tracing::error!(
-                        "Failed to truncate WAL after failed group append_batch: {trunc_err}"
+                        "Failed to roll back WAL after failed group append_batch: {rb_err}"
                     );
-                }
-                if wal.is_poisoned() {
-                    match wal.recover_from_poison().await {
-                        Ok(()) => tracing::info!("WAL successfully recovered from poison state"),
-                        Err(rec_err) => {
-                            tracing::error!("Failed to recover WAL from poison state: {rec_err}")
-                        }
-                    }
                 }
                 drop(truncate_guard);
             } else {
