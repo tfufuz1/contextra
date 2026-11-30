@@ -1127,10 +1127,7 @@ impl HnswIndex {
         use std::io::Write;
         let cold = &self.inner.cold;
         if cold.durability.is_poisoned() {
-            return Err(VectorError::Io(
-                "durability poisoned: a previous fsync/rename failed; reload the index before saving again"
-                    .into(),
-            ));
+            return Err(VectorError::DurabilityPoisoned);
         }
         let mut w = crate::persistence::durable::AtomicFileWriter::create(path)
             .map_err(|e| VectorError::Io(format!("Failed to create temporary HNSW file: {e}")))?;
@@ -1138,7 +1135,12 @@ impl HnswIndex {
             .map_err(|e| VectorError::Io(format!("Failed to write HNSW snapshot: {e}")))?;
         w.commit().map_err(|e| {
             cold.durability.observe(&e);
-            VectorError::Io(format!("durable HNSW commit failed: {e}"))
+            match VectorError::from(e) {
+                VectorError::Io(msg) => {
+                    VectorError::Io(format!("durable HNSW commit failed: {msg}"))
+                }
+                other => other,
+            }
         })?;
         Ok(())
     }

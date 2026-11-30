@@ -772,7 +772,7 @@ impl DiskAnnIndex {
 
         // Datei-fsync, rename und Verzeichnis-Sync: ein Pfad, alle Fehler fatal (INV-VEC-FSYNC-1).
         crate::persistence::durable::publish(&tmp_path, &self.inner.config.index_path)
-            .map_err(|e| VectorError::Io(e.to_string()))?;
+            .map_err(VectorError::from)?;
 
         let pending_wal = self.inner.config.index_path.with_extension("pending.wal");
         if pending_wal.exists() {
