@@ -1,4 +1,5 @@
 // FILE-CONTEXT
+// kein Criterion, Rohausgabe
 // ZWECK: Audit Benchmark Suite zur Ermittlung von Durchsatz, Speedup, Latenz-Perzentilen, Pareto-Front und RAM-Footprint
 // STAND: TS:2026-08-31T00:00:00Z
 

@@ -1,4 +1,5 @@
 // FILE-CONTEXT: Benchmark für Write-Amplification und p95-Latenz in DiskANN
+// kein Criterion, Rohausgabe
 // ZWECK: Quantifizierung von Schreibvolumen und Latenz-Trade-offs für PENDING_FLUSH_THRESHOLD (50 / 200 / 1.000)
 // STAND: TS:2026-09-07T00:00:00Z
 
@@ -101,7 +102,12 @@ async fn run_benchmark_for_config(
         let t0 = Instant::now();
 
         index
-            .insert(tx, doc_id.into(), vec)
+            .insert(
+                tx,
+                contextra_ports::DocId::try_from(doc_id)
+                    .expect("DocId conversion failed in benchmark"),
+                vec,
+            )
             .await
             .expect("Insert failed");
         total_bytes_written += wal_entry_bytes;
