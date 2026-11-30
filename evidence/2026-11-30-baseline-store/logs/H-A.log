@@ -1,0 +1,3 @@
+
+running 1 test
+test lsm::tests::commit_tests::test_lsm_commit_append_failure_restores_hmac ... 
