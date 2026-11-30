@@ -154,6 +154,8 @@ Für jede Hypothese ist die Folge **unabhängig vom Diagnoseergebnis** festgeleg
 
 **Schwerer Folgebefund (Blocker, unabhängig von WP-2).** Ein fehlgeschlagener Commit gibt seine Seqs nicht zurück. Der nächste bestätigte Commit schreibt hinter die Lücke in dasselbe WAL-Segment. Nach einem Crash vor dem Flush scheitert das Öffnen des Stores mit `Sequence gap detected: expected 3, got 5`. Reproduziert für `group_commit_window_micros` 0 und 500: `cargo test -p contextra-store --locked --features fault-injection --test failed_commit_seq_gap_restart -- --ignored` (Crash als Verzeichniskopie vor `close()` simuliert, Standard-`RecoveryPolicy`).
 
+**Widersprüchliche Bestandstests.** `test_flusher_rollback_after_partial_append_failure` (`crates/contextra-store/tests/wal_flusher_rollback.rs`, Feature `fault-injection`) erwartet nach einem verworfenen Append das Replay der Seqs 1 und 3 und ist rot (`expected 2, got 3`, H-D-Lauf). Er setzt INV-SEQ-1 voraus; `test_sequence_number_gap_rejected` verbietet es.
+
 **Kosten von Option B.** Während des Appends wartet jeder andere Commit auf `commit_mutex`. Die Wartezeit enthält die fsync-Dauer. Batches bilden sich nur im Linger-Fenster, nicht während des fsync. Nicht gemessen.
 **Teständerung (AGENTS Regel 9).** `test_group_commit_leader_releases_commit_mutex_during_disk_io` heißt jetzt `..._holds_...`. Die Assertion ist **umgekehrt**: vorher `try_lock().is_ok()` (am HEAD in 3 von 3 Läufen rot, H-C), jetzt `try_lock().is_err()`, dazu die Prüfung, dass der Leader noch läuft. Spezifikation §6.7 sieht dieses Umschreiben für Option B vor.
 **Nicht gebaut.** `CommitOrderGate`, `quiesce`, `forget_range`, `tests/loom_group_commit.rs`. Loom wurde für Option A daher nicht ausgeführt; über Loom ist nichts ausgesagt.
