@@ -11,9 +11,9 @@
 |---|---|
 | **Production Safety** | `#![forbid(unsafe_code)]`, `#![deny(dead_code)]`, **0** `.unwrap()` / `.expect()` / `panic!` in non-loom production paths. |
 | **Test Suite Size** | **143** files in `tests/` (141 top-level + `differential/` + `support/`), **2** binary fixtures (`sst_v1`, `sst_v3`), **7** benches, **10** fuzz targets, **2** examples. |
-| **Completed Recently** | **WP-S6a** (`LsmStorage::open` drains `PendingDelete` via `open_early` before WAL `read_dir`; `test_crash_kill_durability` 30/30 green). |
-| **Build / Lint Blockers** | 1. `tests/failed_commit_seq_gap_restart.rs` fails to compile under `--features fault-injection` (`FAIL_APPEND_FOR_TX` missing).<br>2. Pre-existing `clippy --all-targets -- -D warnings` failures. |
-| **Ignored / Flaky Tests** | - `test_chaos_task_massacre`: flaky under 10x stress.<br>- `tests/replay_accepts_seq_gaps.rs` & `failed_commit_seq_gap_restart.rs`: `#[ignore]` (`INV-SEQ-1`).<br>- `tests/wal_spec_pending.rs`: 6 tests `#[ignore]` (`ADR-N12`, `ADR-N13`).<br>- `tests/chaos_matrix.rs`: 3 stress tests `#[ignore]`.<br>- `tests/amplification_benchmark.rs`: 1 benchmark `#[ignore]`. |
+| **Completed Recently** | **WP-S6a** (`LsmStorage::open` drains `PendingDelete` via `open_early` before WAL `read_dir`; `test_crash_kill_durability` 30/30 green).<br>**WP-2B Stufe 1 (`WP-FIX-1`)** (dense WAL `next_wal_seq` / delayed sequence assignment under `commit_mutex`; `failed_commit_seq_gap_restart` migrated to `WalFaults`, 4/4 green).<br>**WP-3B** (Manifest v2 tail-truncation validation in `manifest/recovery.rs`; SSTable v1 bloom compat in `sstable/reader.rs`; Quarantine test in `manifest_crash_no_resurrection.rs`; centralized `Wal::ensure_writable` & `sync_file_or_poison`/`sync_dir_or_poison` in `wal/{mod,io,flusher}.rs` with `E-FSYNC-1` in `docs/SPEC.md`; deterministic `fsync_timeout_rollback.rs`). |
+| **Build / Lint Blockers** | Pre-existing `clippy --all-targets -- -D warnings` failures (outside WP-2B Stufe 1). |
+| **Ignored / Flaky Tests** | - `test_chaos_task_massacre`: flaky under 10x stress.<br>- `tests/replay_accepts_seq_gaps.rs`: `#[ignore]` (Alternative (a) rejected by WP-2B solution (b); `failed_commit_seq_gap_restart` active & green).<br>- `tests/wal_spec_pending.rs`: 6 tests `#[ignore]` (`ADR-N12`, `ADR-N13`).<br>- `tests/chaos_matrix.rs`: 3 stress tests `#[ignore]`.<br>- `tests/amplification_benchmark.rs`: 1 benchmark `#[ignore]`. |
 
 ---
 
@@ -22,7 +22,8 @@
 | ID | Title | Priority | Status | Blocker / Notes |
 |---|---|---|---|---|
 | `WP-S6a` | `open_early` / `PendingDelete` ordering | P0 | **DONE** | Verified in `src/lsm/recovery.rs:229-248`. |
-| `WP-FIX-1` | Fix `failed_commit_seq_gap_restart` & `INV-SEQ-1` | P0 | **READY** | Replace `FAIL_APPEND_FOR_TX` with `WalFaults`; monotonic WAL replay. |
+| `WP-FIX-1` | Fix `failed_commit_seq_gap_restart` & `INV-SEQ-1` (WP-2B Stufe 1, Lösung (b)) | P0 | **DONE** | Migrated to `WalFaults`; dense `wal_seq` assigned under `commit_mutex`; `failed_commit_seq_gap_restart` 4/4 green. |
+| `WP-3B` | H-D Durability blockers & centralized Fsync/Poison (`INV-FSYNC-1` / `E-FSYNC-1`) | P0 | **DONE** | Manifest v2 tail-truncation, SSTable v1 bloom compat, Quarantine test, `ensure_writable` & `sync_*_or_poison` across all 5 WAL sync sites, deterministic `fsync_timeout_rollback`. |
 | `WP-FIX-2` | Stabilize `test_chaos_task_massacre` & cancel-safety | P0 | **READY** | Audit `leader_commit_path`/`follower_commit_path` on task abort. |
 | `WP-IO-1` | Migrate remaining `tokio::fs` to `StoreIo` (`INV-IO1`) | P1 | **READY** | 7 calls across `lsm/engine.rs`, `scanner/wal.rs`, `scanner/sstable.rs`. |
 | `WP-HYGIENE-1` | Dead code, feature gates, clippy & `README.md` | P1 | **READY** | Remove `src/kv/mod.rs` & `SieveCacheBackend`; fix `inspect`/`test-hooks`. |

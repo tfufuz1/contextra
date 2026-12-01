@@ -164,10 +164,34 @@ async fn test_manifest_crash_scenario_b_unmanifested_sstable_skipped_and_preserv
             Some(bytes::Bytes::from_static(b"val-b"))
         );
 
-        // Verify unmanifested SSTable was NOT deleted
+        // Verify unmanifested SSTable was quarantined (moved out of root, preserved on disk)
         assert!(
-            fake_sst_path.exists(),
-            "Unmanifested SSTable file must be skipped and preserved on disk"
+            !fake_sst_path.exists(),
+            "Unmanifested SSTable must be moved out of the active data directory into quarantine"
+        );
+        let quarantine_dir = tmp.path().join("quarantine");
+        let quarantined: Vec<_> = std::fs::read_dir(&quarantine_dir)?
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("sst-compact-99999999999999999999-0000.sst.")
+            })
+            .collect();
+        assert_eq!(
+            quarantined.len(),
+            1,
+            "Expected exactly 1 quarantined file for the unmanifested SSTable"
+        );
+        assert_eq!(
+            std::fs::read(quarantined[0].path())?,
+            b"dummy unmanifested sstable content",
+            "Quarantined SSTable bytes must be preserved on disk"
+        );
+        assert_eq!(
+            storage.erasure_boot_report().orphans.len(),
+            1,
+            "Boot report must record the quarantined orphan"
         );
 
         storage.wait_shutdown().await;

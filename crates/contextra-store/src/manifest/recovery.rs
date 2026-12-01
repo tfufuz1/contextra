@@ -128,3 +128,217 @@ pub(super) fn is_valid_tail_truncation_candidate(claimed_len: usize, partial: &[
 
     true
 }
+
+/// Validates whether a truncated manifest v2 frame at `entry_pos` is a plausible tail
+/// truncation rather than mid-file length corruption.
+#[deny(clippy::indexing_slicing)]
+pub(super) fn is_valid_v2_tail_truncation_candidate(
+    claimed_len: usize,
+    entry_pos: usize,
+    partial: &[u8],
+) -> bool {
+    const MAX_V2_FRAME_LEN: usize = 64 * 1024 * 1024;
+    const MAX_NAME_LEN: usize = 4096;
+
+    enum Step<T> {
+        Parsed(T),
+        Truncated,
+    }
+
+    fn read_u8(buf: &[u8], pos: &mut usize) -> Step<u8> {
+        let Some(&b) = buf.get(*pos) else {
+            return Step::Truncated;
+        };
+        *pos += 1;
+        Step::Parsed(b)
+    }
+
+    fn read_u16(buf: &[u8], pos: &mut usize) -> Step<u16> {
+        let Some(end) = pos.checked_add(2) else {
+            return Step::Truncated;
+        };
+        let Some(slice) = buf.get(*pos..end) else {
+            return Step::Truncated;
+        };
+        let Ok(bytes): Result<[u8; 2], _> = slice.try_into() else {
+            return Step::Truncated;
+        };
+        *pos = end;
+        Step::Parsed(u16::from_le_bytes(bytes))
+    }
+
+    fn read_u32(buf: &[u8], pos: &mut usize) -> Step<u32> {
+        let Some(end) = pos.checked_add(4) else {
+            return Step::Truncated;
+        };
+        let Some(slice) = buf.get(*pos..end) else {
+            return Step::Truncated;
+        };
+        let Ok(bytes): Result<[u8; 4], _> = slice.try_into() else {
+            return Step::Truncated;
+        };
+        *pos = end;
+        Step::Parsed(u32::from_le_bytes(bytes))
+    }
+
+    fn skip_bytes(buf: &[u8], pos: &mut usize, len: usize) -> Step<()> {
+        let Some(end) = pos.checked_add(len) else {
+            return Step::Truncated;
+        };
+        if buf.get(*pos..end).is_none() {
+            return Step::Truncated;
+        }
+        *pos = end;
+        Step::Parsed(())
+    }
+
+    fn skip_name(buf: &[u8], pos: &mut usize) -> Option<Step<()>> {
+        let name_len = match read_u16(buf, pos) {
+            Step::Parsed(n) => n as usize,
+            Step::Truncated => return Some(Step::Truncated),
+        };
+        if name_len == 0 || name_len > MAX_NAME_LEN {
+            return None;
+        }
+        Some(skip_bytes(buf, pos, name_len))
+    }
+
+    if !(5..=MAX_V2_FRAME_LEN).contains(&claimed_len) {
+        return false;
+    }
+
+    let Some(&frame_tag) = partial.get(4) else {
+        // Fewer than 5 bytes available (truncated inside CRC or tag).
+        return true;
+    };
+
+    if (entry_pos == 5 && frame_tag != 2) || (entry_pos != 5 && frame_tag != 1) {
+        return false;
+    }
+
+    let mut p = 5usize;
+    match frame_tag {
+        1 => {
+            if claimed_len < 9 {
+                return false;
+            }
+            let count = match read_u32(partial, &mut p) {
+                Step::Parsed(c) => c,
+                Step::Truncated => return true,
+            };
+            for _ in 0..count {
+                let op_tag = match read_u8(partial, &mut p) {
+                    Step::Parsed(t) => t,
+                    Step::Truncated => return true,
+                };
+                match op_tag {
+                    1 => {
+                        match skip_name(partial, &mut p) {
+                            Some(Step::Parsed(())) => {}
+                            Some(Step::Truncated) => return true,
+                            None => return false,
+                        }
+                        if matches!(skip_bytes(partial, &mut p, 8), Step::Truncated) {
+                            return true;
+                        }
+                    }
+                    2 => {
+                        let removed_count = match read_u32(partial, &mut p) {
+                            Step::Parsed(c) => c,
+                            Step::Truncated => return true,
+                        };
+                        if removed_count > 1_000_000 {
+                            return false;
+                        }
+                        for _ in 0..removed_count {
+                            match skip_name(partial, &mut p) {
+                                Some(Step::Parsed(())) => {}
+                                Some(Step::Truncated) => return true,
+                                None => return false,
+                            }
+                        }
+                        match skip_name(partial, &mut p) {
+                            Some(Step::Parsed(())) => {}
+                            Some(Step::Truncated) => return true,
+                            None => return false,
+                        }
+                        if matches!(skip_bytes(partial, &mut p, 8), Step::Truncated) {
+                            return true;
+                        }
+                    }
+                    3 => match skip_name(partial, &mut p) {
+                        Some(Step::Parsed(())) => {}
+                        Some(Step::Truncated) => return true,
+                        None => return false,
+                    },
+                    4 => {
+                        if matches!(skip_bytes(partial, &mut p, 8), Step::Truncated) {
+                            return true;
+                        }
+                    }
+                    5 => {
+                        if matches!(skip_bytes(partial, &mut p, 32), Step::Truncated) {
+                            return true;
+                        }
+                    }
+                    _ => return false,
+                }
+            }
+            p == claimed_len
+        }
+        2 => {
+            if claimed_len < 18 {
+                return false;
+            }
+            let live_count = match read_u32(partial, &mut p) {
+                Step::Parsed(c) => c,
+                Step::Truncated => return true,
+            };
+            for _ in 0..live_count {
+                match skip_name(partial, &mut p) {
+                    Some(Step::Parsed(())) => {}
+                    Some(Step::Truncated) => return true,
+                    None => return false,
+                }
+                if matches!(skip_bytes(partial, &mut p, 8), Step::Truncated) {
+                    return true;
+                }
+            }
+            let dead_count = match read_u32(partial, &mut p) {
+                Step::Parsed(c) => c,
+                Step::Truncated => return true,
+            };
+            for _ in 0..dead_count {
+                match skip_name(partial, &mut p) {
+                    Some(Step::Parsed(())) => {}
+                    Some(Step::Truncated) => return true,
+                    None => return false,
+                }
+            }
+            let rollback_count = match read_u32(partial, &mut p) {
+                Step::Parsed(c) => c,
+                Step::Truncated => return true,
+            };
+            for _ in 0..rollback_count {
+                if matches!(skip_bytes(partial, &mut p, 8), Step::Truncated) {
+                    return true;
+                }
+            }
+            let hwm_tag = match read_u8(partial, &mut p) {
+                Step::Parsed(t) => t,
+                Step::Truncated => return true,
+            };
+            match hwm_tag {
+                0 => {}
+                1 => {
+                    if matches!(skip_bytes(partial, &mut p, 32), Step::Truncated) {
+                        return true;
+                    }
+                }
+                _ => return false,
+            }
+            p == claimed_len
+        }
+        _ => false,
+    }
+}

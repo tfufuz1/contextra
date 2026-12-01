@@ -27,7 +27,7 @@ fn tx_end(tx: u64) -> WalOp {
 }
 
 #[tokio::test]
-#[ignore = "offener Befund INV-SEQ-1: Replay verlangt dichte Seqs (docs/ENTSCHEIDUNGEN.md D-26)"]
+#[ignore = "Alternative (a) verworfen durch WP-2B Lösung (b): IntegrityVerifier erzwingt weiterhin dichte WAL-Seqs (test_sequence_number_gap_rejected); Store erzeugt keine Lücken (failed_commit_seq_gap_restart)"]
 async fn replay_accepts_seq_gaps() {
     let dir = TempDir::new().unwrap();
     let wal_path = dir.path().join("wal-00000000000000000000.log");

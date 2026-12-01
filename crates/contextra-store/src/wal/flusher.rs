@@ -10,6 +10,108 @@ use super::{PoisonCause, Wal, WalEntry, WalVersion, WAL_V3_HEADER};
 
 static WAL_SEAL_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
+#[derive(Debug, Clone, Copy)]
+enum SyncSite {
+    Append,
+    Truncate,
+    SealFile,
+    #[cfg(feature = "fault-injection")]
+    SealDir,
+    Rewrite,
+}
+
+/// Checks whether the WAL flusher may execute a command under the current `poison_state`,
+/// returning the `expected_poison` value to use for CAS transitions on subsequent failures.
+fn check_writable_state(
+    poison_state: &std::sync::atomic::AtomicU8,
+    allow_when_torn: bool,
+) -> std::result::Result<u8, ContextraError> {
+    let current_cause = poison_state.load(std::sync::atomic::Ordering::SeqCst);
+    let torn_ok = allow_when_torn && current_cause == PoisonCause::TornWrite.to_u8();
+    if current_cause != 0 && !torn_ok {
+        let cause_enum = PoisonCause::from_u8(current_cause);
+        return Err(ContextraError::Storage(format!(
+            "WAL handle poisoned ({cause_enum:?}); requires explicit recovery or reload before further writes (E-FSYNC-1, INV-FSYNC-1)"
+        )));
+    }
+    Ok(if torn_ok { current_cause } else { 0 })
+}
+
+/// Central fsync barrier for WAL file operations (`INV-FSYNC-1`): any sync failure
+/// poisons the handle with `PoisonCause::FsyncFailed` before returning an error.
+async fn sync_file_or_poison(
+    file: &mut super::WalFile,
+    poison_state: &std::sync::atomic::AtomicU8,
+    expected_poison: u8,
+    path: &std::path::Path,
+    site: SyncSite,
+    #[cfg(feature = "fault-injection")] faults: &super::WalFaults,
+) -> Result<()> {
+    #[cfg(feature = "fault-injection")]
+    if let Some(errno) = faults.take_sync_failure() {
+        let _ = poison_state.compare_exchange(
+            expected_poison,
+            PoisonCause::FsyncFailed.to_u8(),
+            std::sync::atomic::Ordering::SeqCst,
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        return Err(ContextraError::Storage(format!(
+            "WAL fsync failed, outcome unknown ({site:?}): simulated fsync failure (errno {errno})"
+        )));
+    }
+
+    if let Err(e) = file.sync_all().await {
+        let _ = poison_state.compare_exchange(
+            expected_poison,
+            PoisonCause::FsyncFailed.to_u8(),
+            std::sync::atomic::Ordering::SeqCst,
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        return Err(ContextraError::Storage(format!(
+            "WAL fsync failed, outcome unknown ({site:?}) for {}: {}",
+            path.display(),
+            e
+        )));
+    }
+
+    Ok(())
+}
+
+/// Central parent-directory fsync barrier (`INV-FSYNC-1`).
+async fn sync_dir_or_poison(
+    io: &crate::io_seam::StoreIo,
+    target: &std::path::Path,
+    poison_state: &std::sync::atomic::AtomicU8,
+    expected_poison: u8,
+    #[cfg(feature = "fault-injection")] faults: &super::WalFaults,
+) -> Result<()> {
+    #[cfg(feature = "fault-injection")]
+    if let Some(errno) = faults.take_sync_failure() {
+        let _ = poison_state.compare_exchange(
+            expected_poison,
+            PoisonCause::FsyncFailed.to_u8(),
+            std::sync::atomic::Ordering::SeqCst,
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        return Err(ContextraError::Storage(format!(
+            "WAL fsync failed, outcome unknown ({:?}): simulated dir fsync failure (errno {errno})",
+            SyncSite::SealDir
+        )));
+    }
+
+    if let Err(e) = io.sync_parent_dir(target).await {
+        let _ = poison_state.compare_exchange(
+            expected_poison,
+            PoisonCause::FsyncFailed.to_u8(),
+            std::sync::atomic::Ordering::SeqCst,
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        return Err(e);
+    }
+
+    Ok(())
+}
+
 /// RAII-Guard für aktive `WalCommand::Append`-Aufrufe (D-04).
 ///
 /// Inkrementiert `in_flight_appends` beim Eintritt in den Append-Pfad und
@@ -243,13 +345,9 @@ impl Wal {
                         ack,
                         in_flight,
                     } => {
-                        let current_cause = poison_state.load(std::sync::atomic::Ordering::SeqCst);
-                        if current_cause != 0 {
-                            let cause_enum = PoisonCause::from_u8(current_cause);
-                            let err_msg = format!(
-                                "WAL handle poisoned ({cause_enum:?}); requires explicit recovery or reload before further appends"
-                            );
-                            let _ = ack.send(Err(ContextraError::Storage(err_msg.clone())));
+                        if let Err(err) = check_writable_state(&poison_state, false) {
+                            let err_msg = err.to_string();
+                            let _ = ack.send(Err(err));
                             drop(in_flight);
                             while let Ok(next_cmd) = rx.try_recv() {
                                 if let WalCommand::Append { ack, .. } = next_cmd {
@@ -453,25 +551,15 @@ impl Wal {
                         }
 
                         let fsync_start = tel.as_ref().map(|t| t.now());
-                        let sync_res: Result<()> = async {
+                        let sync_res = sync_file_or_poison(
+                            &mut file,
+                            &poison_state,
+                            0,
+                            &path,
+                            SyncSite::Append,
                             #[cfg(feature = "fault-injection")]
-                            if let Some(errno) = faults.take_sync_failure()
-                            {
-                                return Err(ContextraError::Storage(
-                                    format!(
-                                    "WAL fsync failed, outcome unknown: simulated fsync failure (errno {errno})"
-                                ),
-                                ));
-                            }
-
-                            file.sync_all().await.map_err(|e| {
-                                ContextraError::Storage(format!(
-                                    "WAL fsync failed, outcome unknown: {}",
-                                    e
-                                ))
-                            })?;
-                            Ok(())
-                        }
+                            &faults,
+                        )
                         .await;
 
                         if let (Some(t), Some(start)) = (tel.as_ref(), fsync_start) {
@@ -479,12 +567,6 @@ impl Wal {
                         }
 
                         if let Err(sync_err) = sync_res {
-                            let _ = poison_state.compare_exchange(
-                                0,
-                                PoisonCause::FsyncFailed.to_u8(),
-                                std::sync::atomic::Ordering::SeqCst,
-                                std::sync::atomic::Ordering::SeqCst,
-                            );
                             for ack in acks {
                                 let _ =
                                     ack.send(Err(ContextraError::Storage(sync_err.to_string())));
@@ -516,19 +598,13 @@ impl Wal {
                         allow_when_torn,
                         ack,
                     } => {
-                        let current_cause = poison_state.load(std::sync::atomic::Ordering::SeqCst);
-                        let torn_ok =
-                            allow_when_torn && current_cause == PoisonCause::TornWrite.to_u8();
-                        // Poison-Zustand, aus dem ein Fehler den Zustand setzen darf.
-                        // Ohne Erlaubnis: 0. Im Torn-Recovery: TornWrite (Übergang nur nach TruncateFailed/FsyncFailed).
-                        let expected_poison = if torn_ok { current_cause } else { 0 };
-                        if current_cause != 0 && !torn_ok {
-                            let cause_enum = PoisonCause::from_u8(current_cause);
-                            let _ = ack.send(Err(ContextraError::Storage(format!(
-                                "WAL handle poisoned ({cause_enum:?}); requires explicit recovery or reload before further appends"
-                            ))));
-                            continue;
-                        }
+                        let expected_poison = match check_writable_state(&poison_state, allow_when_torn) {
+                            Ok(expected) => expected,
+                            Err(err) => {
+                                let _ = ack.send(Err(err));
+                                continue;
+                            }
+                        };
 
                         let res: Result<()> = async {
                             #[cfg(feature = "fault-injection")]
@@ -561,19 +637,16 @@ impl Wal {
                                 )));
                             }
 
-                            if let Err(e) = file.sync_all().await {
-                                let _ = poison_state.compare_exchange(
-                                    expected_poison,
-                                    PoisonCause::FsyncFailed.to_u8(),
-                                    std::sync::atomic::Ordering::SeqCst,
-                                    std::sync::atomic::Ordering::SeqCst,
-                                );
-                                return Err(ContextraError::Storage(format!(
-                                    "WAL truncate fsync failed for {}: {}",
-                                    path.display(),
-                                    e
-                                )));
-                            }
+                            sync_file_or_poison(
+                                &mut file,
+                                &poison_state,
+                                expected_poison,
+                                &path,
+                                SyncSite::Truncate,
+                                #[cfg(feature = "fault-injection")]
+                                &faults,
+                            )
+                            .await?;
 
                             if let Err(e) = file.seek(std::io::SeekFrom::Start(offset)).await {
                                 let _ = poison_state.compare_exchange(
@@ -607,34 +680,17 @@ impl Wal {
 
                     WalCommand::Seal { ack } => {
                         let res: Result<PathBuf> = async {
-                            #[cfg(feature = "fault-injection")]
-                            if let Some(errno) = faults.take_sync_failure()
-                            {
-                                let _ = poison_state.compare_exchange(
-                                    0,
-                                    PoisonCause::FsyncFailed.to_u8(),
-                                    std::sync::atomic::Ordering::SeqCst,
-                                    std::sync::atomic::Ordering::SeqCst,
-                                );
-                                return Err(ContextraError::Storage(
-                                    format!(
-                                    "WAL fsync failed, outcome unknown: simulated fsync failure in seal (errno {errno})"
-                                ),
-                                ));
-                            }
-
-                            if let Err(e) = file.sync_all().await {
-                                let _ = poison_state.compare_exchange(
-                                    0,
-                                    PoisonCause::FsyncFailed.to_u8(),
-                                    std::sync::atomic::Ordering::SeqCst,
-                                    std::sync::atomic::Ordering::SeqCst,
-                                );
-                                return Err(ContextraError::Storage(format!(
-                                    "WAL fsync failed, outcome unknown: vor rotate_and_seal fehlgeschlagen: {}",
-                                    e
-                                )));
-                            }
+                            check_writable_state(&poison_state, false)?;
+                            sync_file_or_poison(
+                                &mut file,
+                                &poison_state,
+                                0,
+                                &path,
+                                SyncSite::SealFile,
+                                #[cfg(feature = "fault-injection")]
+                                &faults,
+                            )
+                            .await?;
 
                             let mut seq = WAL_SEAL_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                             let sealed_path = loop {
@@ -671,15 +727,15 @@ impl Wal {
                                     ))
                                 })?;
 
-                            if let Err(e) = io.sync_parent_dir(&sealed_path).await {
-                                let _ = poison_state.compare_exchange(
-                                    0,
-                                    PoisonCause::FsyncFailed.to_u8(),
-                                    std::sync::atomic::Ordering::SeqCst,
-                                    std::sync::atomic::Ordering::SeqCst,
-                                );
-                                return Err(e);
-                            }
+                            sync_dir_or_poison(
+                                &io,
+                                &sealed_path,
+                                &poison_state,
+                                0,
+                                #[cfg(feature = "fault-injection")]
+                                &faults,
+                            )
+                            .await?;
 
                             io.set_readonly(&sealed_path).await.map_err(|e| {
                                 ContextraError::Storage(format!(
@@ -701,6 +757,7 @@ impl Wal {
                         ack,
                     } => {
                         let res: Result<()> = async {
+                            check_writable_state(&poison_state, false)?;
                             let mut v3_entries = Vec::with_capacity(replayed_entries.len());
                             let mut prev_hmac = [0u8; 32];
 
@@ -789,35 +846,16 @@ impl Wal {
                                     ))
                                 })?;
 
-                                #[cfg(feature = "fault-injection")]
-                                if let Some(errno) = faults.take_sync_failure()
-                                {
-                                    let _ = poison_state.compare_exchange(
-                                        0,
-                                        PoisonCause::FsyncFailed.to_u8(),
-                                        std::sync::atomic::Ordering::SeqCst,
-                                        std::sync::atomic::Ordering::SeqCst,
-                                    );
-                                    return Err(ContextraError::Storage(
-                                        format!(
-                                        "WAL fsync failed, outcome unknown: simulated fsync failure in migration (errno {errno})"
-                                    ),
-                                    ));
-                                }
-
-                                file.sync_all().await.map_err(|e| {
-                                    let _ = poison_state.compare_exchange(
-                                        0,
-                                        PoisonCause::FsyncFailed.to_u8(),
-                                        std::sync::atomic::Ordering::SeqCst,
-                                        std::sync::atomic::Ordering::SeqCst,
-                                    );
-                                    ContextraError::Storage(format!(
-                                        "WAL migration fsync failed for {}: {}",
-                                        path.display(),
-                                        e
-                                    ))
-                                })?;
+                                sync_file_or_poison(
+                                    &mut file,
+                                    &poison_state,
+                                    0,
+                                    &path,
+                                    SyncSite::Rewrite,
+                                    #[cfg(feature = "fault-injection")]
+                                    &faults,
+                                )
+                                .await?;
 
                                 Ok(())
                             }

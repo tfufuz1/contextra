@@ -891,10 +891,12 @@ impl LsmStorage {
         let state = self.state.write().await;
         let wal = self.wal.read().await.clone();
 
-        let (target_offset, target_hmac) = wal.find_tx_offset(target_tx).await?;
+        let (target_offset, target_hmac, wal_last_seq) =
+            wal.find_tx_offset_and_seq(target_tx).await?;
         let truncate_guard = wal.lock_truncate().await;
         wal.truncate_locked(&truncate_guard, target_offset, target_hmac)
             .await?;
+        wal.set_next_wal_seq_locked(&truncate_guard, wal_last_seq.saturating_add(1))?;
         drop(truncate_guard);
 
         fn prune_memtable_above_tx(memtable: &crate::memtable::MemTable, target_tx: u64) {
@@ -1039,6 +1041,7 @@ impl LsmStorage {
             }
         }
 
+        let max_seq = max_seq.max(wal_last_seq);
         self.next_seq_no.store(max_seq + 1, Ordering::SeqCst);
         self.last_committed_tx
             .store(target_tx.inner(), Ordering::SeqCst);

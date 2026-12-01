@@ -45,7 +45,7 @@ Format: **Problem → Entscheidung → Verworfen & Trade-off → Konsequenz/Inva
 
 **DEC-08 Test-Hooks nur hinter Feature (F-09).** `next_seq_no_for_test` erhält dasselbe Gate wie die übrigen. `test-utils` wird **nicht** als Feature deklariert; Gate wird auf `any(test, feature = "test-hooks")` vereinheitlicht (Workspace-`check-cfg` erlaubt `test-utils` weiter; Verweis entfällt im Store). *Verworfen:* `test-utils` deklarieren (zweites, redundantes Feature).
 
-**DEC-09 Fault-Injection instanzgebunden (F-10).** Prozessglobale Statics (`FAIL_APPEND_FOR_TX`) werden **nicht** wieder eingeführt. `tests/failed_commit_seq_gap_restart.rs` nutzt `LsmStorage::faults().arm(TxMatch, Action)` (`wal/fault.rs`, nur `feature = "fault-injection"`). *Verworfen:* Static reaktivieren (parallele Tests beeinflussen sich; widerspricht Store-Impl-Spec „Fault-Injection wird instanzgebunden").
+**DEC-09 Fault-Injection instanzgebunden (F-10).** Prozessglobale Statics (`FAIL_APPEND_FOR_TX`) werden **nicht** wieder eingeführt. `tests/failed_commit_seq_gap_restart.rs` nutzt `LsmStorage::faults().arm(TxMatch, Action)` (`wal/fault.rs`, nur `feature = "fault-injection"`) und ist in WP-2B Stufe 1 (dichte WAL-Sequenzvergabe ohne Seq-Lücken, Lösung (b)) aktiv geschaltet. *Verworfen:* Static reaktivieren (parallele Tests beeinflussen sich; widerspricht Store-Impl-Spec „Fault-Injection wird instanzgebunden").
 
 **DEC-10 Flaky Chaos-Test = Blocker (F-11).** Kein `#[ignore]`, keine Toleranzerhöhung (Repo-Regel 9). Root-Cause-Analyse mit festem Seed, `--test-threads=1` vs. parallel, 50×-Schleife; Ergebnis entweder Produktionsfix (mit Regressionstest) oder dokumentierter Testfehler (Beleg). Bis dahin in `STATUS.md` als `P0-BLOCKER` geführt.
 

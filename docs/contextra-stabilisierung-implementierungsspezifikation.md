@@ -66,16 +66,16 @@ Zwischen v2 (`c7189b8d7`) und `HEAD` (`be046583d`) wurden neun PRs gemergt (#610
 | WP | Titel | Befunde | Prio | Status | Scope / Crates |
 | --- | --- | --- | --- | --- | --- |
 | **WP-S1** | VNNI-`u8`-Kernel korrigieren (`_mm512_dpbusd_epi32` Bias-Korrektur), `KernelTable`/`Dispatcher` vereinheitlichen & alle SIMD-Pfade absichern | N-20 | **P0** | umgesetzt (HEAD `7e8e40b46`; Hardware-Lauf auf VNNI-CPU ausstehend) | `contextra-simd`, `contextra-vector` |
-| **WP-2B** | Seq-Gap Restart-Defekt beheben & WP-2 Rückweg zu Option A | N-10, D-26, D-05 | **P0** | offen | `contextra-store`, `contextra-crypto`, `contextra-mvcc` |
-| **WP-3B** | H-D Durability-Blocker & Fsync-/Poison-Härtung | N-11, D-04, N-6 | **P0** | offen | `contextra-store`, `contextra-durable-fs`, `docs/SPEC.md` |
-| **WP-6B** | Mess- und Gate-Kette fertigstellen (`wal_bench`, D-01, Runner, Synthetic) | N-17, D-01, D-08, B-01..03, L-04, L-05, R11, R12 | **P0** | teilw. erledigt | `tools/`, `contextra-store/benches/`, `contextra-vector/Cargo.toml`, `contextra-bench` |
+| **WP-2B** | Seq-Gap Restart-Defekt beheben & WP-2 Rückweg zu Option A | N-10, D-26, D-05 | **P0** | Stufe 1 erledigt (Basis-HEAD `1014edda5`, Lösung (b)); Stufe 2 (`CommitOrderGate`) offen | `contextra-store`, `contextra-crypto`, `contextra-mvcc` |
+| **WP-3B** | H-D Durability-Blocker & Fsync-/Poison-Härtung | N-11, D-04, N-6 | **P0** | erledigt (Basis-HEAD `1014edda5`; `DurabilityOutcomeUnknown` Ring-0 separat H-1/DEC-12) | `contextra-store`, `contextra-durable-fs`, `docs/SPEC.md` |
+| **WP-6B** | Mess- und Gate-Kette fertigstellen (`wal_bench`, D-01, Runner, Synthetic) | N-17, D-01, D-08, B-01..03, L-04, L-05, R11, R12 | **P0** | erledigt (Basis-HEAD `1014edda5`; Runner-Härtung + `test_bench_runner.py`; Hardware-Lauf auf Zielgerät offen) | `tools/`, `contextra-store/benches/`, `contextra-vector/Cargo.toml`, `contextra-bench` |
 | **WP-7B** | Evidence-Hygiene & Schlüsselmaterial aus Git entfernen | E-02, E-03, L-05 | **P0** | erledigt (Basis-HEAD `1014edda5`) | Repo, `.gitignore`, CI |
 | **WP-13** | Graph: Schreibpfad von O(E·(N+E)) auf amortisiert O(1) | N-15, R3 | **P1** | offen | `contextra-graph` |
-| **WP-14** | Vector & SIMD: Public API → `contextra-simd`, AVX2 4×-Unrolling | N-14, R9 | **P1** | offen | `contextra-vector`, `contextra-simd` |
+| **WP-14** | Vector & SIMD: Public API → `contextra-simd`, AVX2 4×-Unrolling | N-14, R9 | **P1** | Code erledigt & Tests verifiziert (Basis-HEAD `1014edda5`; Hardware-Bench offen) | `contextra-vector`, `contextra-simd` |
 | **WP-14B** | Vector RCU (`WP-V4`) vs. `INV-VEC-ZEROIZE-1` auflösen | N-16, D-15 | **P1** | Stop-Point | `contextra-vector`, `docs/SPEC.md` |
-| **WP-16** | Store-Durchsatz: Flusher Idle-Timer (D-04) & `redb`-Paritätsanalyse | N-12, D-04, R5 | **P1** | teilw. erledigt | `contextra-store` |
+| **WP-16** | Store-Durchsatz: Flusher Idle-Timer (D-04) & `redb`-Paritätsanalyse | N-12, D-04, R5 | **P1** | Code erledigt (`wal/flusher.rs`, `redb_comparative_bench.rs` geprüft; Hardware-Bench offen) | `contextra-store` |
 | **WP-12** | Engine & Facade: Rest-Rotfälle (`Sovereign`, `Erased`, `tdel_3`) | R1, R4, R7, D-01, D-06 | **P1** | teilw. erledigt | `contextra`, `contextra-engine` |
-| **WP-15** | Text: Deutscher Analyzer (Compact Trie + 0-Alloc DP) | N-13, R13 | **P2** | offen | `contextra-text` |
+| **WP-15** | Text: Deutscher Analyzer (Compact Trie + 0-Alloc DP) | N-13, R13 | **P2** | Code erledigt & Tests verifiziert (Basis-HEAD `1014edda5`; Hardware-Bench offen) | `contextra-text` |
 | **WP-5** | WAL-Integritätsschlüssel (`0600`, `Zeroizing`, `KeyManager`-Default) | D-02, D-03 | **P2** | offen | `contextra-store` |
 | **WP-8** | Panic-Oberfläche im Durability-Pfad & Ratchet | P-01..P-04, C-03 | **P2** | offen | `contextra-store` u. a. |
 | **WP-9** | Statische Gates: `fmt`, Clippy `--keep-going`, Ratchet, Nightly Deep | C-02..C-06, U-03, L-03 | **P2** | teilw. erledigt | Workspace, CI |
@@ -138,6 +138,7 @@ Sobald `replay_accepts_seq_gaps` bzw. `failed_commit_seq_gap_restart` ohne `#[ig
 
 - `failed_commit_seq_gap_restart` (für `group_commit_window_micros` = 0 und 500) und `test_flusher_rollback_after_partial_append_failure` grün ohne `#[ignore]`.
 - `test_sequence_number_gap_rejected` in `contextra-crypto` bleibt grün (bei Lösung (b)).
+- **Umgesetzt Stufe 1 (Basis-HEAD `1014edda5`, 01.12.2026, Lösung (b)):** `Wal::next_wal_seq` + verzögerte dichte Sequenzvergabe unter `commit_mutex` (erst nach erfolgreichem Append fortgeschrieben); `rollback_to_tx_locked` über `find_tx_offset_and_seq` + `set_next_wal_seq_locked` synchronisiert; `failed_commit_seq_gap_restart.rs` auf `WalFaults` migriert (4/4 Tests grün inkl. TornWrite, Group-Commit-SSI-Konflikt und `rollback_to_tx`); `wal_flusher_rollback.rs` auf dichte `wal.next_wal_seq()` umgestellt; `test_sequence_number_gap_rejected` unverändert grün. Stufe 2 (`CommitOrderGate` + Loom) bleibt separates Folgepaket.
 - Nach Stufe 2: `test_group_commit_leader_releases_commit_mutex_during_disk_io` (ursprüngliche Assertion `try_lock().is_ok()`), Loom-Test für `CommitOrderGate` (Ticket/Enter/Drop/Quiesce), Crash-Test Kill zwischen Append und Apply.
 
 ---
@@ -171,6 +172,14 @@ Der vollständige `nextest`-Lauf (H-D, 141 Binaries, 584 Tests) deckte 29 Rotfä
 - `cargo nextest run -p contextra-store --locked --features fault-injection,inspect,legacy-wal-key,test-hooks` läuft als Nicht-Root über alle 141 Binaries mit **0 Fehlern** (3 Wiederholungen, 0 Flakes).
 - `test_crash_kill_durability` 50/50 Wiederholungen grün.
 - Fault-Injection-Test: `fail_fsync_once` → Handle vergiftet (`Poisoned`), `recover_from_poison` liefert `Err`, Reopen liest exakt das HMAC-verifizierte Präfix.
+
+### 4.4 Umsetzungsstand (Basis-HEAD `1014edda5`)
+
+- **Manifest v2 Tail-Truncation vs. Mid-File-Korruption:** `is_valid_v2_tail_truncation_candidate` in `crates/contextra-store/src/manifest/recovery.rs` + Verdrahtung in `manifest/core.rs`; `scenario3_prevent_sstable_resurrection` grün.
+- **SSTable v1 Bloom-Kompatibilität:** `crates/contextra-store/src/sstable/reader.rs` überspringt inkompatible v1-Bloom-Filter (whole-SSTable und per-block `format_version < 2`) bei Beibehaltung der Byte-Validierung; `test_v1_sst_compatibility_fixture` grün.
+- **Unmanifested SSTable Quarantine:** `test_manifest_crash_scenario_b_unmanifested_sstable_skipped_and_preserved` in `manifest_crash_no_resurrection.rs` prüft `RecoveryPolicy::Quarantine` (`quarantine/`-Verschiebung, Bytes erhalten, `erasure_boot_report().orphans.len() == 1`).
+- **Zentrale WAL-Sync-/Poison-Barrieren (`INV-FSYNC-1` / `E-FSYNC-1`):** `Wal::ensure_writable` (`wal/mod.rs`), `wal/io.rs` sowie `SyncSite`, `check_writable_state`, `sync_file_or_poison` und `sync_dir_or_poison` (`wal/flusher.rs`); `fsync_timeout_rollback.rs` deterministisch gehärtet inkl. `test_fsync_failure_poisons_handle_and_reopen_reads_verified_prefix`; `E-FSYNC-1` in `docs/SPEC.md` Anhang A verankert.
+- **`test_crash_kill_durability` & `test_chaos_task_massacre`:** Am Basis-HEAD bereits grün (WP-S6a). Ring-0-Fehlertyp `ContextraError::DurabilityOutcomeUnknown` bleibt außerhalb von WP-3B (Handoff H-1 / DEC-12).
 
 ---
 
