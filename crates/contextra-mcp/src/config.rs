@@ -488,8 +488,7 @@ mod tests {
 
     #[test]
     fn test_mock_embedder_available_in_test() {
-        let provider = create_embedding_provider(Some("mock"))
-        .unwrap();
+        let provider = create_embedding_provider(Some("mock")).unwrap();
         assert_eq!(provider.provider_name(), "mock");
         assert_eq!(provider.embedding_dim(), 768);
     }
@@ -588,5 +587,4 @@ mod tests {
         let resp = rt.block_on(generator.generate("hello")).unwrap();
         assert!(resp.contains("[Mock LLM response for: hello]"));
     }
-
 }

@@ -2,7 +2,6 @@
 //! Lifecycle crash point matrix test suite for WAL operations (`Append`, `Truncate`, `Seal`, `Rewrite`, `Scan`).
 //! Feature `fault-injection` is required.
 
-
 use contextra_store::wal::{Action, TxMatch, Wal, WalConfig, WalOp, WalVersion};
 use contextra_testkit::{FaultConfig, FaultVfs};
 use contextra_types::{ContextraError, TxId};

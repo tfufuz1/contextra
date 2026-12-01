@@ -5,10 +5,10 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use contextra_ports::{StorageEngine, TextIndex, TextIndexStats};
 use contextra_ports::gate::ReadGate;
-use contextra_types::{ContextraError, DocId, Result, ScoredDocument, TxId, MAX_SEARCH_K};
+use contextra_ports::{StorageEngine, TextIndex, TextIndexStats};
 use contextra_types::TenantId;
+use contextra_types::{ContextraError, DocId, Result, ScoredDocument, TxId, MAX_SEARCH_K};
 // ANCHOR[contextra-text:INV-008]
 /// Persistenter invertierter Index über einer Kollektion im Storage-Backend.
 ///
@@ -31,7 +31,8 @@ pub struct InvertedIndex<S: StorageEngine> {
     pub(crate) resident_index: Arc<ResidentPostingIndex>,
     pub(crate) erased_docs: Arc<parking_lot::RwLock<Arc<std::collections::BTreeSet<DocId>>>>,
     pub(crate) erased_all: Arc<std::sync::atomic::AtomicBool>,
-    pub(crate) erasure_gate: Arc<parking_lot::RwLock<Option<(Arc<dyn ReadGate>, TenantId, String)>>>,
+    pub(crate) erasure_gate:
+        Arc<parking_lot::RwLock<Option<(Arc<dyn ReadGate>, TenantId, String)>>>,
 }
 
 impl<S: StorageEngine> Clone for InvertedIndex<S> {
@@ -96,7 +97,9 @@ impl<S: StorageEngine> InvertedIndex<S> {
             staged_terms: Arc::new(parking_lot::Mutex::new(HashMap::new())),
             commit_lock: Arc::new(parking_lot::Mutex::new(())),
             resident_index: Arc::new(ResidentPostingIndex::new()),
-            erased_docs: Arc::new(parking_lot::RwLock::new(Arc::new(std::collections::BTreeSet::new()))),
+            erased_docs: Arc::new(parking_lot::RwLock::new(Arc::new(
+                std::collections::BTreeSet::new(),
+            ))),
             erased_all: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             erasure_gate: Arc::new(parking_lot::RwLock::new(None)),
         }
@@ -125,7 +128,9 @@ impl<S: StorageEngine> InvertedIndex<S> {
         &self.prefix
     }
 
-    pub(crate) fn namespace(&self) -> &str { &self.namespace }
+    pub(crate) fn namespace(&self) -> &str {
+        &self.namespace
+    }
 
     pub(crate) fn install_erasure_gate(&self, gate: Arc<dyn ReadGate>, tenant: TenantId) {
         *self.erasure_gate.write() = Some((gate, tenant, self.namespace.clone()));
@@ -214,9 +219,19 @@ impl<S: StorageEngine> InvertedIndex<S> {
 
     /// Applies a committed document-statistics delta to the in-memory BM25 counters.
     pub(crate) fn recompute_stats_after(&self, removed: &RemovedDocStats) {
-        let docs = self.total_docs.load(Ordering::Acquire).saturating_sub(removed.docs);
-        let tokens = self.total_tokens.load(Ordering::Acquire).saturating_sub(removed.tokens);
-        let avg = if docs == 0 { 0 } else { tokens.saturating_mul(1000) / docs };
+        let docs = self
+            .total_docs
+            .load(Ordering::Acquire)
+            .saturating_sub(removed.docs);
+        let tokens = self
+            .total_tokens
+            .load(Ordering::Acquire)
+            .saturating_sub(removed.tokens);
+        let avg = if docs == 0 {
+            0
+        } else {
+            tokens.saturating_mul(1000) / docs
+        };
         self.total_docs.store(docs, Ordering::Release);
         self.total_tokens.store(tokens, Ordering::Release);
         self.avg_doc_len_x1000.store(avg, Ordering::Release);
@@ -668,7 +683,9 @@ impl<S: StorageEngine> InvertedIndex<S> {
         k: usize,
         max_seq: Option<u64>,
     ) -> Result<Vec<(DocId, f32)>> {
-        if self.erased_all.load(Ordering::Acquire) { return Ok(Vec::new()); }
+        if self.erased_all.load(Ordering::Acquire) {
+            return Ok(Vec::new());
+        }
         if query.is_empty() || k == 0 {
             return Ok(Vec::new());
         }
@@ -708,9 +725,13 @@ impl<S: StorageEngine> InvertedIndex<S> {
             |term| self.key_term_prefix(term),
             |doc_id, term| self.key_tombstone(doc_id, term),
             |doc_id_inner| self.key_with_id("dl:", doc_id_inner),
-            |doc| erased.contains(&doc) || (gate_active && gate.as_ref().is_some_and(|(gate, tenant, collection)| {
-                gate.check_doc(*tenant, collection, doc).is_blocked()
-            })),
+            |doc| {
+                erased.contains(&doc)
+                    || (gate_active
+                        && gate.as_ref().is_some_and(|(gate, tenant, collection)| {
+                            gate.check_doc(*tenant, collection, doc).is_blocked()
+                        }))
+            },
             k,
             max_seq,
             n,
@@ -718,12 +739,27 @@ impl<S: StorageEngine> InvertedIndex<S> {
         )
         .await?;
 
-        let epoch_changed = gate.as_ref().zip(gate_epoch).is_some_and(|((gate, _, _), epoch)| gate.epoch() != epoch);
-        let gate_active_after = if gate_active || epoch_changed { gate.as_ref().is_some_and(|(gate, _, _)| gate.is_active()) } else { false };
+        let epoch_changed = gate
+            .as_ref()
+            .zip(gate_epoch)
+            .is_some_and(|((gate, _, _), epoch)| gate.epoch() != epoch);
+        let gate_active_after = if gate_active || epoch_changed {
+            gate.as_ref().is_some_and(|(gate, _, _)| gate.is_active())
+        } else {
+            false
+        };
         let must_recheck = epoch_changed || gate_active_after;
-        Ok(wand_res.results.into_iter().filter(|(doc, _)| {
-            !erased.contains(doc) && (!must_recheck || gate.as_ref().is_none_or(|(gate, tenant, collection)| !gate.check_doc(*tenant, collection, *doc).is_blocked()))
-        }).collect())
+        Ok(wand_res
+            .results
+            .into_iter()
+            .filter(|(doc, _)| {
+                !erased.contains(doc)
+                    && (!must_recheck
+                        || gate.as_ref().is_none_or(|(gate, tenant, collection)| {
+                            !gate.check_doc(*tenant, collection, *doc).is_blocked()
+                        }))
+            })
+            .collect())
     }
 }
 

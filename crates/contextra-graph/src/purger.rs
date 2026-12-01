@@ -100,7 +100,9 @@ mod tests {
 
         let mut edge = Edge::new(id_a, id_b, "rel");
         edge.source_doc_id = Some(doc_id);
-        <CsrGraph as GraphIndex>::add_edge(&graph, tx, edge).await.unwrap();
+        <CsrGraph as GraphIndex>::add_edge(&graph, tx, edge)
+            .await
+            .unwrap();
         graph.commit(tx).await.unwrap();
 
         // Register in doc_edge_index

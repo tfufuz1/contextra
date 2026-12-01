@@ -23,13 +23,13 @@
 // ZWECK: Deterministic I/O error injector and Virtual File System test utility.
 // INVARIANTEN: Zero real data corruption, deterministic fault triggers based on operation count.
 
+use contextra_ports::{VfsFile, VfsOpenOptions};
 use parking_lot::RwLock;
 use std::collections::BTreeMap;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
-use contextra_ports::{VfsFile, VfsOpenOptions};
 
 // ANCHOR[contextra-testkit:FAULT-CONFIG-STRUCT-001]
 /// Konfiguration für deterministische Fehlerinjektion in [`FaultVfs`].
@@ -307,9 +307,9 @@ impl contextra_ports::Vfs for FaultVfs {
         self.check_write_fault()
             .map_err(contextra_types::ContextraError::Io)?;
         let mut files = self.files.write();
-        let contents = files.remove(from).ok_or_else(|| {
-            contextra_types::ContextraError::NotFound(from.display().to_string())
-        })?;
+        let contents = files
+            .remove(from)
+            .ok_or_else(|| contextra_types::ContextraError::NotFound(from.display().to_string()))?;
         files.insert(to.to_path_buf(), contents);
         Ok(())
     }
@@ -373,9 +373,10 @@ impl VfsFile for FaultVfsFile {
         let count = buf.len().min(data.len() - offset);
         buf.get_mut(..count)
             .ok_or_else(|| io::Error::new(ErrorKind::InvalidInput, "read range invalid"))?
-            .copy_from_slice(data.get(offset..offset + count).ok_or_else(|| {
-                io::Error::new(ErrorKind::InvalidInput, "file range invalid")
-            })?);
+            .copy_from_slice(
+                data.get(offset..offset + count)
+                    .ok_or_else(|| io::Error::new(ErrorKind::InvalidInput, "file range invalid"))?,
+            );
         Ok(count)
     }
 

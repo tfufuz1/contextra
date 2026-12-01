@@ -15,9 +15,7 @@
 //! - Schreibkonflikte als erwartete OCC-/SSI-Konflikte behandelt werden, ohne interne Fehler zu werfen.
 //! - Nach Lastspitzen eine vollständige System-Normalisierung eintritt.
 
-mod common;
-
-use common::{create_test_db, dummy_metadata, dummy_vector};
+use crate::common::{create_test_db, dummy_metadata, dummy_vector};
 use contextra::ContextraError;
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

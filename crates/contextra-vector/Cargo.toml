@@ -5,6 +5,7 @@ workspace = true
 name = "contextra-vector"
 version.workspace = true
 edition.workspace = true
+autotests = false
 license.workspace = true
 rust-version = "1.89"
 description = "HNSW vector index with SIMD distance computation for Contextra"
@@ -144,3 +145,15 @@ required-features = ["docid-128", "ports-compat"]
 [[bench]]
 name = "contention_bench"
 harness = false
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
+
+[[test]]
+name = "loom_quantizer_race_test"
+path = "tests/loom_quantizer_race_test.rs"
+
+[[test]]
+name = "loom_quantizer_test"
+path = "tests/loom_quantizer_test.rs"

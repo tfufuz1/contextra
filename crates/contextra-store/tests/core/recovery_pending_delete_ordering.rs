@@ -268,7 +268,9 @@ impl Vfs for StartupCleanupFaultVfs {
 
 async fn run_startup_cleanup_crash_scenario(fault_kind: StartupCleanupFault) {
     let dir = TempDir::new().expect("create temp dir");
-    let fault = Arc::new(std::sync::Mutex::new(StartupCleanupFault::FailPendingListWrite));
+    let fault = Arc::new(std::sync::Mutex::new(
+        StartupCleanupFault::FailPendingListWrite,
+    ));
     let wal_removed_observed = Arc::new(AtomicBool::new(false));
     let vfs = Arc::new(StartupCleanupFaultVfs {
         inner: RealFs,

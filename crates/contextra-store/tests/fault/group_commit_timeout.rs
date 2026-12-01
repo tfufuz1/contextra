@@ -5,7 +5,6 @@
 //!
 //! Ausführung: cargo test -p contextra-store --test group_commit_timeout --features fault-injection
 
-
 use contextra_ports::StorageEngine;
 use contextra_store::lsm::{LsmConfig, LsmStorage};
 use contextra_store::wal::{Action, Latch, TxMatch};

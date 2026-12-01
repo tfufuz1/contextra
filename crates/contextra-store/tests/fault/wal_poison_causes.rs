@@ -1,7 +1,6 @@
 // ANCHOR[TEST:WAL-POISON-CAUSES] STATUS:DONE (TS:2026-11-08)
 //! Test suite verifying fail-closed WAL durability and PoisonCause discipline (WP-STO-3 / INV-FSYNC-1).
 
-
 use contextra_store::wal::{Action, PoisonCause, TxMatch, Wal, WalOp};
 use contextra_types::TxId;
 use tempfile::tempdir;

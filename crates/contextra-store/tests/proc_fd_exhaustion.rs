@@ -59,10 +59,7 @@ async fn test_recovery_fd_exhaustion_regression() {
         let val = format!("sst_value{:05}", i).into_bytes();
         let seq = next_seq;
         next_seq += 1;
-        builder
-            .add(&key, &val, seq, wal_count + i)
-            .await
-            .unwrap();
+        builder.add(&key, &val, seq, wal_count + i).await.unwrap();
         builder.finish().await.unwrap();
     }
 

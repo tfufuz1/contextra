@@ -13,7 +13,9 @@ fn parse_erasure_id(value: &Value) -> Result<ErasureId, McpError> {
         .as_str()
         .ok_or_else(|| McpError::invalid_params("erasure_id must be a 32-character hex string"))?;
     if raw.len() != 32 {
-        return Err(McpError::invalid_params("erasure_id must be a 32-character hex string"));
+        return Err(McpError::invalid_params(
+            "erasure_id must be a 32-character hex string",
+        ));
     }
     let mut bytes = [0u8; 16];
     for (index, pair) in raw.as_bytes().chunks_exact(2).enumerate() {
@@ -45,19 +47,34 @@ fn target(server: &McpServer, args: &Value) -> Result<EraseTarget, McpError> {
                 .and_then(Value::as_str)
                 .ok_or_else(|| McpError::invalid_params("document scope requires id"))?;
             if key.is_empty() || key.len() > 4096 || key.as_bytes().contains(&0) {
-                return Err(McpError::invalid_params("id must be 1..4096 bytes without NUL"));
+                return Err(McpError::invalid_params(
+                    "id must be 1..4096 bytes without NUL",
+                ));
             }
-            Ok(EraseTarget::Document { tenant, collection: collection.to_owned(), key: key.to_owned() })
+            Ok(EraseTarget::Document {
+                tenant,
+                collection: collection.to_owned(),
+                key: key.to_owned(),
+            })
         }
         "collection" => {
             validate_collection_name(collection)?;
             if collection == "default" {
-                return Err(McpError::invalid_params("default collection cannot be erased as collection"));
+                return Err(McpError::invalid_params(
+                    "default collection cannot be erased as collection",
+                ));
             }
-            Ok(EraseTarget::Collection { tenant, collection: collection.to_owned() })
+            Ok(EraseTarget::Collection {
+                tenant,
+                collection: collection.to_owned(),
+            })
         }
-        "tenant" => Err(McpError::invalid_params("tenant erase requires a configured confirmation token")),
-        _ => Err(McpError::invalid_params("scope must be document or collection")),
+        "tenant" => Err(McpError::invalid_params(
+            "tenant erase requires a configured confirmation token",
+        )),
+        _ => Err(McpError::invalid_params(
+            "scope must be document or collection",
+        )),
     }
 }
 
@@ -81,10 +98,24 @@ impl McpServer {
         let await_level = match args.get("await").and_then(Value::as_str).unwrap_or("gated") {
             "accepted" | "gated" => AwaitLevel::Gated,
             "purged" => AwaitLevel::Purged,
-            _ => return Err(McpError::invalid_params("await must be accepted, gated, or purged")),
+            _ => {
+                return Err(McpError::invalid_params(
+                    "await must be accepted, gated, or purged",
+                ))
+            }
         };
-        let handle = self.db.erase(target, EraseOptions { reason, await_level, policy: None })
-            .await.map_err(McpError::from)?;
+        let handle = self
+            .db
+            .erase(
+                target,
+                EraseOptions {
+                    reason,
+                    await_level,
+                    policy: None,
+                },
+            )
+            .await
+            .map_err(McpError::from)?;
         Ok(json!({
             "ok": true,
             "erasure_id": format_erasure_id(handle.id),
@@ -105,7 +136,11 @@ impl McpServer {
 
     pub(crate) async fn handle_erase_dry_run(&self, args: &Value) -> Result<Value, McpError> {
         let target = target(self, args)?;
-        let summary = self.db.erase_dry_run(target).await.map_err(McpError::from)?;
+        let summary = self
+            .db
+            .erase_dry_run(target)
+            .await
+            .map_err(McpError::from)?;
         serde_json::to_value(summary).map_err(|error| McpError::internal_error(error.to_string()))
     }
 }

@@ -373,7 +373,9 @@ impl StoreIo {
         if self.real_fs {
             let p = path.to_path_buf();
             return tokio::task::spawn_blocking(move || -> Result<()> {
-                let mut perms = std::fs::metadata(&p).map_err(ContextraError::Io)?.permissions();
+                let mut perms = std::fs::metadata(&p)
+                    .map_err(ContextraError::Io)?
+                    .permissions();
                 #[cfg(unix)]
                 {
                     use std::os::unix::fs::PermissionsExt;

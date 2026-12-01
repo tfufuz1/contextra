@@ -1,4 +1,3 @@
-
 //! Specification & Invariant Tests for `contextra-store` (AGENTS.md §4 / SPEC §9).
 //!
 //! Validates the nine core contracts and guarantees:

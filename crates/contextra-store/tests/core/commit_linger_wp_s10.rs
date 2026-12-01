@@ -30,10 +30,16 @@ async fn lone_commit_does_not_wait_for_group_window() {
     for i in 1..=5u64 {
         let tx = TxId::new(i);
         let t0 = Instant::now();
-        storage.put(tx, format!("k{i}").as_bytes(), b"v").await.unwrap();
+        storage
+            .put(tx, format!("k{i}").as_bytes(), b"v")
+            .await
+            .unwrap();
         storage.commit(tx).await.unwrap();
         let dt = t0.elapsed();
-        assert!(dt < BOUND, "lone commit {i} took {dt:?} (window is {HUGE_WINDOW_MICROS} us)");
+        assert!(
+            dt < BOUND,
+            "lone commit {i} took {dt:?} (window is {HUGE_WINDOW_MICROS} us)"
+        );
     }
 }
 
@@ -67,7 +73,10 @@ async fn concurrent_commits_group_without_exhausting_window_and_are_durable() {
         r.unwrap();
     }
     let dt = t0.elapsed();
-    assert!(dt < BOUND, "{N} concurrent commits took {dt:?}; leader waited for the full window");
+    assert!(
+        dt < BOUND,
+        "{N} concurrent commits took {dt:?}; leader waited for the full window"
+    );
 
     for i in 1..=N {
         let got = storage.get(format!("g{i}").as_bytes()).await.unwrap();
@@ -80,7 +89,11 @@ async fn concurrent_commits_group_without_exhausting_window_and_are_durable() {
     let reopened = LsmStorage::new(cfg).await.unwrap();
     for i in 1..=N {
         let got = reopened.get(format!("g{i}").as_bytes()).await.unwrap();
-        assert_eq!(got.as_deref(), Some(format!("v{i}").as_bytes()), "key g{i} lost after reopen");
+        assert_eq!(
+            got.as_deref(),
+            Some(format!("v{i}").as_bytes()),
+            "key g{i} lost after reopen"
+        );
     }
 }
 
@@ -101,5 +114,8 @@ async fn empty_and_failed_commits_release_waiting_leader() {
     leader.await.unwrap().unwrap();
     empty.await.unwrap().unwrap();
     let dt = t0.elapsed();
-    assert!(dt < BOUND, "leader was not released by an empty commit: {dt:?}");
+    assert!(
+        dt < BOUND,
+        "leader was not released by an empty commit: {dt:?}"
+    );
 }

@@ -162,8 +162,12 @@ impl SstableReader {
         use std::ops::Bound;
         match start {
             Bound::Unbounded => 0,
-            Bound::Included(s) => self.index.partition_point(|(last_k, _)| last_k.as_ref() < s),
-            Bound::Excluded(s) => self.index.partition_point(|(last_k, _)| last_k.as_ref() <= s),
+            Bound::Included(s) => self
+                .index
+                .partition_point(|(last_k, _)| last_k.as_ref() < s),
+            Bound::Excluded(s) => self
+                .index
+                .partition_point(|(last_k, _)| last_k.as_ref() <= s),
         }
     }
 

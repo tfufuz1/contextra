@@ -1,4 +1,3 @@
-
 use bytes::Bytes;
 use contextra_ports::StorageEngine;
 use contextra_store::wal::{Action, Latch, TxMatch};

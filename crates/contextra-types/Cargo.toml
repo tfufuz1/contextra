@@ -5,6 +5,7 @@ workspace = true
 name = "contextra-types"
 version.workspace = true
 edition.workspace = true
+autotests = false
 license.workspace = true
 rust-version.workspace = true
 description = "Canonical domain types, IDs, budgets, filters, and error types for Contextra"
@@ -34,3 +35,7 @@ criterion = { workspace = true }
 [[bench]]
 name = "types_bench"
 harness = false
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"

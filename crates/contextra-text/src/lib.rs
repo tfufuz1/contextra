@@ -67,12 +67,12 @@ pub mod wand;
 pub use bm25::{score_term_bm25f, FieldId, FieldWeight, BM25, BM25F};
 pub use domain::{DomainVocabulary, LegalDomainVocabulary, MedicalDomainVocabulary};
 #[cfg(feature = "types-compat")]
+pub use erasure::{TextErasure, TextErasureConfig, TextTxSource};
+#[cfg(feature = "types-compat")]
 pub use inverted::{
     text_purger, text_scanner, BM25MorphIndex, InvertedIndex, Language, PurgeReport, TextPurger,
     TextScanner,
 };
-#[cfg(feature = "types-compat")]
-pub use erasure::{TextErasure, TextErasureConfig, TextTxSource};
 pub use morphology::{normalize_umlauts, GermanCompoundSplitter, MorphologicalTokenizer};
 pub use posting_list::{Posting, PostingList, ResidentPostingIndex};
 #[cfg(feature = "types-compat")]

@@ -1,7 +1,7 @@
 # API.md — `contextra-vector` (externe Crate-Grenze)
 
 > Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.2, §3.2 `D-33`, §5 `D-34` Rev. 6, §7.3, §9 `R0.1`/`R0.3a`, HEAD `7e17f1b58`).
-> Fakten zur externen Schnittstelle leben hier; interne Architektur in `SPEC.md`; Arbeitspakete in `PLAN.md`; Live-Status in `STATUS.md`.
+> Fakten zur externen Schnittstelle leben hier; interne Architektur in `SPEC.md`; Arbeitspakete in `PLAN.md`; Live-Status in `TASKS.md`.
 
 ## 1. Verantwortung & Non-Goals
 - **Verantwortung:** Ring 0 / Klasse A. HNSW-Vektorindex mit SQ8-Quantisierung, echtem `mmap` (`contextra-sys`), ACORN-Pre-Filtering (`roaring`) und pluggable Distanzkernen (`contextra-simd`); Implementierung von `contextra_ports::VectorIndex` (hinter `ports-compat`).

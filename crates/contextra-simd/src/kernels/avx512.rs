@@ -452,8 +452,10 @@ pub(crate) unsafe fn dot_product_u8_avx512bw(a: &[u8], b: &[u8]) -> u32 {
         unsafe {
             let va0 = _mm512_cvtepu8_epi16(_mm256_loadu_si256(a.as_ptr().add(i) as *const __m256i));
             let vb0 = _mm512_cvtepu8_epi16(_mm256_loadu_si256(b.as_ptr().add(i) as *const __m256i));
-            let va1 = _mm512_cvtepu8_epi16(_mm256_loadu_si256(a.as_ptr().add(i + 32) as *const __m256i));
-            let vb1 = _mm512_cvtepu8_epi16(_mm256_loadu_si256(b.as_ptr().add(i + 32) as *const __m256i));
+            let va1 =
+                _mm512_cvtepu8_epi16(_mm256_loadu_si256(a.as_ptr().add(i + 32) as *const __m256i));
+            let vb1 =
+                _mm512_cvtepu8_epi16(_mm256_loadu_si256(b.as_ptr().add(i + 32) as *const __m256i));
 
             sum0 = _mm512_add_epi32(sum0, _mm512_madd_epi16(va0, vb0));
             sum1 = _mm512_add_epi32(sum1, _mm512_madd_epi16(va1, vb1));

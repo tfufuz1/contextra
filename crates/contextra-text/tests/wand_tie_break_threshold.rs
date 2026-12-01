@@ -184,7 +184,10 @@ async fn test_wand_tie_break_at_threshold_boundary() -> Result<()> {
 
     // (ii) Tie-break rule: Smaller DocId comes first
     #[allow(clippy::cast_possible_truncation)]
-    let returned_doc_ids: Vec<u64> = wand_results.iter().map(|(id, _)| id.inner() as u64).collect();
+    let returned_doc_ids: Vec<u64> = wand_results
+        .iter()
+        .map(|(id, _)| id.inner() as u64)
+        .collect();
     assert_eq!(
         returned_doc_ids,
         vec![10, 20, 30],
@@ -262,7 +265,10 @@ async fn test_wand_tie_break_heterogeneous_scores_threshold_boundary() -> Result
     assert_eq!(wand_results, reference);
 
     #[allow(clippy::cast_possible_truncation)]
-    let doc_ids: Vec<u64> = wand_results.iter().map(|(id, _)| id.inner() as u64).collect();
+    let doc_ids: Vec<u64> = wand_results
+        .iter()
+        .map(|(id, _)| id.inner() as u64)
+        .collect();
     assert_eq!(
         doc_ids,
         vec![5, 10, 20],

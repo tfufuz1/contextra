@@ -226,20 +226,14 @@ impl CowIdMap {
     #[inline]
     pub fn get(&self, key: &EntityId) -> Option<&InternalIndex> {
         let (top, sub) = shard_coords(key.inner());
-        self.root[top]
-            .as_ref()?
-            .get(sub)?
-            .as_ref()?
-            .get(key)
+        self.root[top].as_ref()?.get(sub)?.as_ref()?.get(key)
     }
 
     pub fn insert(&mut self, key: EntityId, value: InternalIndex) -> Option<InternalIndex> {
         let (top, sub) = shard_coords(key.inner());
-        let sub_arc = self.root[top]
-            .get_or_insert_with(|| Arc::new(std::array::from_fn(|_| None)));
+        let sub_arc = self.root[top].get_or_insert_with(|| Arc::new(std::array::from_fn(|_| None)));
         let sub_arr = Arc::make_mut(sub_arc);
-        let shard_arc = sub_arr[sub]
-            .get_or_insert_with(|| Arc::new(ahash::AHashMap::new()));
+        let shard_arc = sub_arr[sub].get_or_insert_with(|| Arc::new(ahash::AHashMap::new()));
         let shard = Arc::make_mut(shard_arc);
         let prev = shard.insert(key, value);
         if prev.is_none() {
@@ -280,7 +274,8 @@ impl Index<&EntityId> for CowIdMap {
 
     #[inline]
     fn index(&self, key: &EntityId) -> &Self::Output {
-        self.get(key).expect("no entry found for EntityId in CowIdMap")
+        self.get(key)
+            .expect("no entry found for EntityId in CowIdMap")
     }
 }
 
@@ -290,8 +285,9 @@ impl Index<&EntityId> for CowIdMap {
 /// genau einen von 1024 Shards und genau die Kantenliste des betroffenen Quellknotens klont.
 #[derive(Clone, Debug)]
 pub struct CowPendingEdges {
-    root: [Option<Arc<[Option<Arc<ahash::AHashMap<InternalIndex, Arc<Vec<EdgePayload>>>>>; SHARD_SUB]>>;
-        SHARD_TOP],
+    root: [Option<
+        Arc<[Option<Arc<ahash::AHashMap<InternalIndex, Arc<Vec<EdgePayload>>>>>; SHARD_SUB]>,
+    >; SHARD_TOP],
     node_count: usize,
 }
 
@@ -332,11 +328,9 @@ impl CowPendingEdges {
 
     pub fn push_edge(&mut self, from: InternalIndex, edge: EdgePayload) {
         let (top, sub) = shard_coords(from as u64);
-        let sub_arc = self.root[top]
-            .get_or_insert_with(|| Arc::new(std::array::from_fn(|_| None)));
+        let sub_arc = self.root[top].get_or_insert_with(|| Arc::new(std::array::from_fn(|_| None)));
         let sub_arr = Arc::make_mut(sub_arc);
-        let shard_arc = sub_arr[sub]
-            .get_or_insert_with(|| Arc::new(ahash::AHashMap::new()));
+        let shard_arc = sub_arr[sub].get_or_insert_with(|| Arc::new(ahash::AHashMap::new()));
         let shard = Arc::make_mut(shard_arc);
         let is_new = !shard.contains_key(&from);
         let list_arc = shard

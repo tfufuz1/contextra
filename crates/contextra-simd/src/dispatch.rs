@@ -1247,11 +1247,17 @@ mod tests {
     ) -> Result<()> {
         let _guard = OverrideGuard::new();
         let dispatcher = Dispatcher::new(target);
-        let lengths = [0usize, 1, 7, 15, 16, 31, 32, 33, 63, 64, 65, 128, 257, 1536, 4097];
+        let lengths = [
+            0usize, 1, 7, 15, 16, 31, 32, 33, 63, 64, 65, 128, 257, 1536, 4097,
+        ];
 
         for &len in &lengths {
-            let buf_a: Vec<u8> = (0..len + 16).map(|i| ((i * 19 + 128) % 256) as u8).collect();
-            let buf_b: Vec<u8> = (0..len + 16).map(|i| ((i * 41 + 131) % 256) as u8).collect();
+            let buf_a: Vec<u8> = (0..len + 16)
+                .map(|i| ((i * 19 + 128) % 256) as u8)
+                .collect();
+            let buf_b: Vec<u8> = (0..len + 16)
+                .map(|i| ((i * 41 + 131) % 256) as u8)
+                .collect();
 
             for offset in 0..=7 {
                 let a = &buf_a[offset..offset + len];
@@ -1265,9 +1271,18 @@ mod tests {
                 // and `a.len() == b.len()`.
                 let (got_dot, got_euc, got_cos) =
                     unsafe { (dot_fn(a, b), euc_fn(a, b), cos_fn(a, b)) };
-                assert_eq!(got_dot, exp_dot, "direct dot_u8 mismatch len={len} offset={offset}");
-                assert_eq!(got_euc, exp_euc, "direct euc_sq_u8 mismatch len={len} offset={offset}");
-                assert_eq!(got_cos, exp_cos, "direct cosine_u8 mismatch len={len} offset={offset}");
+                assert_eq!(
+                    got_dot, exp_dot,
+                    "direct dot_u8 mismatch len={len} offset={offset}"
+                );
+                assert_eq!(
+                    got_euc, exp_euc,
+                    "direct euc_sq_u8 mismatch len={len} offset={offset}"
+                );
+                assert_eq!(
+                    got_cos, exp_cos,
+                    "direct cosine_u8 mismatch len={len} offset={offset}"
+                );
 
                 assert_eq!(dispatcher.dot_product_u8(a, b)?, exp_dot);
                 assert_eq!(dispatcher.euclidean_distance_sq_u8(a, b)?, exp_euc);
@@ -1395,11 +1410,9 @@ mod tests {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     fn test_vnni_dpbusd_bias_correction_algebraic_model() {
         fn model_dpbusd_uncorrected(a: &[u8], b: &[u8]) -> u32 {
-            a.iter()
-                .zip(b.iter())
-                .fold(0i32, |acc, (&x, &y)| {
-                    acc.wrapping_add((x as i32) * (y as i8 as i32))
-                }) as u32
+            a.iter().zip(b.iter()).fold(0i32, |acc, (&x, &y)| {
+                acc.wrapping_add((x as i32) * (y as i8 as i32))
+            }) as u32
         }
 
         fn model_dpbusd_bias_corrected_dot(a: &[u8], b: &[u8]) -> u32 {

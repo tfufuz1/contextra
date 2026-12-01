@@ -67,7 +67,11 @@ fn bench_commit_probe(c: &mut Criterion) {
     let valid = !matches!(fs_note.as_str(), "tmpfs" | "ramfs" | "overlay");
     eprintln!(
         "[lsm_commit_probe] Dateisystem={fs_note} Messgueltigkeit={} verschluesselt={}",
-        if valid { "gueltig (sofern Medium real)" } else { "UNGUELTIG" },
+        if valid {
+            "gueltig (sofern Medium real)"
+        } else {
+            "UNGUELTIG"
+        },
         LsmConfig::default().encryption_passphrase.is_some(),
     );
 
@@ -127,7 +131,11 @@ fn report_stages(sink: &InMemoryMetricsSink) {
             .find(|(k, _)| k == "stage")
             .map(|(_, v)| v.clone())
             .unwrap_or_default();
-        let mean = if h.count > 0 { h.sum / h.count as f64 } else { 0.0 };
+        let mean = if h.count > 0 {
+            h.sum / h.count as f64
+        } else {
+            0.0
+        };
         if stage == "total" {
             total = Some(mean);
         } else {
@@ -137,7 +145,11 @@ fn report_stages(sink: &InMemoryMetricsSink) {
     let total = total.unwrap_or(0.0);
     rows.sort_by(|a, b| a.0.cmp(&b.0));
     for (stage, mean) in rows {
-        let share = if total > 0.0 { 100.0 * mean / total } else { 0.0 };
+        let share = if total > 0.0 {
+            100.0 * mean / total
+        } else {
+            0.0
+        };
         eprintln!(
             "[lsm_commit_probe] stage={stage:<13} mean={:>10.3} us  share={share:>5.1} %",
             mean * 1e6

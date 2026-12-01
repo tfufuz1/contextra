@@ -121,7 +121,8 @@ impl McpServer {
             .tenant_id
             .ok_or_else(|| McpError::invalid_params("tenant_id not configured on server"))?;
 
-        let handle = self.db
+        let handle = self
+            .db
             .drop_collection_with_erasure(col_name, tenant_id)
             .await
             .map_err(McpError::from)?;
