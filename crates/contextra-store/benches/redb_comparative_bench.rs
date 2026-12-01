@@ -16,9 +16,10 @@
 //! This is a PERFORMANCE benchmark. Functional correctness and differential state
 //! verification are covered separately in `tests/differential/redb_operation_sequence.rs`.
 
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use contextra_ports::StorageEngine;
+use contextra_testkit::bench_support::require_real_fsync;
 use contextra_store::lsm::{LsmConfig, LsmStorage};
 use contextra_types::TxId;
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
@@ -39,16 +40,41 @@ const VALUE_SIZE: usize = 128;
 const PREPOPULATE_COUNT: usize = 5_000;
 const MIXED_OPS_COUNT: usize = 100;
 
-/// Erstellt ein temporäres Verzeichnis im konfigurierten `BENCH_DATA_DIR` (ext4/Blockgerät),
-/// sodass beide Engines (`contextra-store` und `redb`) identische `fsync`-Bedingungen messen.
-fn bench_temp_dir() -> TempDir {
-    if let Ok(dir) = std::env::var("BENCH_DATA_DIR") {
-        let p = std::path::PathBuf::from(dir);
-        let _ = fs::create_dir_all(&p);
-        TempDir::new_in(p).unwrap()
-    } else {
-        TempDir::new().unwrap()
+/// Messverzeichnis für beide Engines (D-03). Gleiches Medium für `contextra-store` und `redb`.
+///
+/// Verzeichnis: `BENCH_DATA_DIR`, sonst `target/bench-fsync-probe` (dieselbe Wahl wie
+/// `require_real_fsync`). Nie das Standard-TMPDIR: dort liegt auf manchen Hosts tmpfs, und
+/// tmpfs-Messungen sind ungültig (Ergebnis des Messlaufs vom 28.11.).
+fn bench_data_dir() -> std::path::PathBuf {
+    match std::env::var_os("BENCH_DATA_DIR") {
+        Some(dir) => std::path::PathBuf::from(dir),
+        None => std::path::PathBuf::from("target/bench-fsync-probe"),
     }
+}
+
+/// Prüft das Medium einmal je Prozess und protokolliert die Kryptoeinstellungen.
+/// Schlägt die Prüfung fehl, bricht der Benchmark ab, statt ungültige Zahlen zu liefern.
+fn ensure_real_fsync() {
+    static CHECKED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    CHECKED.get_or_init(|| {
+        let dir = bench_data_dir();
+        fs::create_dir_all(&dir).expect("bench data dir");
+        require_real_fsync().expect("durability benchmark requires a real block filesystem");
+        let cfg = LsmConfig::default();
+        eprintln!(
+            "[redb_comparative] Messverzeichnis={} durability_mode={:?} verschluesselt={} \
+             (WAL-HMAC-Kette aktiv bei Full/WalNoHmac; redb ohne Verschluesselung und ohne HMAC)",
+            dir.display(),
+            cfg.durability_mode,
+            cfg.encryption_passphrase.is_some(),
+        );
+    });
+}
+
+/// Erstellt ein temporäres Verzeichnis im Messverzeichnis (siehe `bench_data_dir`).
+fn bench_temp_dir() -> TempDir {
+    ensure_real_fsync();
+    TempDir::new_in(bench_data_dir()).expect("tempdir in bench data dir")
 }
 
 fn calculate_dir_size(path: &Path) -> std::io::Result<u64> {
