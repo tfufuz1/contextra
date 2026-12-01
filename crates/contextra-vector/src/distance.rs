@@ -594,11 +594,42 @@ pub fn euclidean_distance(a: &[f32], b: &[f32]) -> Result<f32> {
     contextra_simd::euclidean_distance(a, b).map_err(map_simd_err)
 }
 
+/// Berechnet die quadrierte euklidische Distanz zwischen zwei `u8`-Vektoren (fail-closed).
+#[inline]
+pub fn try_euclidean_distance_sq_u8(a: &[u8], b: &[u8]) -> Result<u32> {
+    contextra_simd::euclidean_distance_sq_u8(a, b).map_err(map_simd_err)
+}
+
+/// Berechnet das ganzzahlige Skalarprodukt zwischen zwei `u8`-Vektoren (fail-closed).
+#[inline]
+pub fn try_dot_product_u8(a: &[u8], b: &[u8]) -> Result<u32> {
+    contextra_simd::dot_product_u8(a, b).map_err(map_simd_err)
+}
+
+/// Berechnet die Kosinus-Komponenten (`dot`, `norm_a_sq`, `norm_b_sq`) für zwei `u8`-Vektoren (fail-closed).
+#[inline]
+pub fn try_cosine_similarity_parts_u8(a: &[u8], b: &[u8]) -> Result<CosineSimilarityPartsU8> {
+    contextra_simd::cosine_similarity_parts_u8(a, b)
+        .map(|p| CosineSimilarityPartsU8 {
+            dot: p.dot,
+            norm_a_sq: p.norm_a_sq,
+            norm_b_sq: p.norm_b_sq,
+        })
+        .map_err(map_simd_err)
+}
+
+/// Unfehlbare Kompatibilitäts-Fassade zu [`DistanceKernel::euclidean_distance_sq_u8`]
+/// (`zip`-Semantik bei ungleichen Längen). Für fail-closed Aufrufer siehe [`try_euclidean_distance_sq_u8`].
 #[inline]
 pub fn euclidean_distance_sq_u8(a: &[u8], b: &[u8]) -> u32 {
     if a.len() == b.len() {
-        contextra_simd::euclidean_distance_sq_u8(a, b)
-            .unwrap_or_else(|_| ScalarKernel.euclidean_distance_sq_u8(a, b))
+        match contextra_simd::euclidean_distance_sq_u8(a, b) {
+            Ok(v) => v,
+            Err(err) => {
+                tracing::warn!(error = %err, "contextra-simd euclidean_distance_sq_u8 failed unexpectedly; falling back to ScalarKernel");
+                ScalarKernel.euclidean_distance_sq_u8(a, b)
+            }
+        }
     } else {
         ScalarKernel.euclidean_distance_sq_u8(a, b)
     }
@@ -609,10 +640,18 @@ pub fn euclidean_distance_sq_f32_u8(a: &[f32], b: &[u8], alphas: &[f32], mins: &
     ScalarKernel.euclidean_distance_sq_f32_u8(a, b, alphas, mins)
 }
 
+/// Unfehlbare Kompatibilitäts-Fassade zu [`DistanceKernel::dot_product_u8`]
+/// (`zip`-Semantik bei ungleichen Längen). Für fail-closed Aufrufer siehe [`try_dot_product_u8`].
 #[inline]
 pub fn dot_product_u8(a: &[u8], b: &[u8]) -> u32 {
     if a.len() == b.len() {
-        contextra_simd::dot_product_u8(a, b).unwrap_or_else(|_| ScalarKernel.dot_product_u8(a, b))
+        match contextra_simd::dot_product_u8(a, b) {
+            Ok(v) => v,
+            Err(err) => {
+                tracing::warn!(error = %err, "contextra-simd dot_product_u8 failed unexpectedly; falling back to ScalarKernel");
+                ScalarKernel.dot_product_u8(a, b)
+            }
+        }
     } else {
         ScalarKernel.dot_product_u8(a, b)
     }
@@ -623,16 +662,22 @@ pub fn dot_product_f32_u8(a: &[f32], b: &[u8]) -> f32 {
     ScalarKernel.dot_product_f32_u8(a, b)
 }
 
+/// Unfehlbare Kompatibilitäts-Fassade zu [`DistanceKernel::cosine_similarity_parts_u8`]
+/// (`zip`-Semantik bei ungleichen Längen). Für fail-closed Aufrufer siehe [`try_cosine_similarity_parts_u8`].
 #[inline]
 pub fn cosine_similarity_parts_u8(a: &[u8], b: &[u8]) -> CosineSimilarityPartsU8 {
     if a.len() == b.len() {
-        contextra_simd::cosine_similarity_parts_u8(a, b)
-            .map(|p| CosineSimilarityPartsU8 {
+        match contextra_simd::cosine_similarity_parts_u8(a, b) {
+            Ok(p) => CosineSimilarityPartsU8 {
                 dot: p.dot,
                 norm_a_sq: p.norm_a_sq,
                 norm_b_sq: p.norm_b_sq,
-            })
-            .unwrap_or_else(|_| ScalarKernel.cosine_similarity_parts_u8(a, b))
+            },
+            Err(err) => {
+                tracing::warn!(error = %err, "contextra-simd cosine_similarity_parts_u8 failed unexpectedly; falling back to ScalarKernel");
+                ScalarKernel.cosine_similarity_parts_u8(a, b)
+            }
+        }
     } else {
         ScalarKernel.cosine_similarity_parts_u8(a, b)
     }
@@ -753,5 +798,41 @@ mod tests {
         let cos_scalar = cosine_distance_scalar(&a, &b);
         let cos_simd = compute_distance(&a, &b, DistanceMetric::Cosine).expect("test");
         assert!((cos_scalar - cos_simd).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_try_u8_distances_match_scalar_and_fail_closed_on_mismatch() {
+        for dim in [64usize, 128, 257] {
+            let a: Vec<u8> = (0..dim).map(|i| ((i * 17 + 128) % 256) as u8).collect();
+            let b: Vec<u8> = (0..dim).map(|i| ((i * 23 + 193) % 256) as u8).collect();
+
+            assert_eq!(
+                try_dot_product_u8(&a, &b).expect("matching len"),
+                ScalarKernel.dot_product_u8(&a, &b)
+            );
+            assert_eq!(
+                try_euclidean_distance_sq_u8(&a, &b).expect("matching len"),
+                ScalarKernel.euclidean_distance_sq_u8(&a, &b)
+            );
+            assert_eq!(
+                try_cosine_similarity_parts_u8(&a, &b).expect("matching len"),
+                ScalarKernel.cosine_similarity_parts_u8(&a, &b)
+            );
+        }
+
+        let short = [1u8, 2, 3];
+        let long = [1u8, 2, 3, 4];
+        assert!(matches!(
+            try_dot_product_u8(&short, &long),
+            Err(VectorError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            try_euclidean_distance_sq_u8(&short, &long),
+            Err(VectorError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            try_cosine_similarity_parts_u8(&short, &long),
+            Err(VectorError::InvalidInput(_))
+        ));
     }
 }

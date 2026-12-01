@@ -11,15 +11,18 @@
 //! an den optimalen Kernel.
 //!
 //! **Funktionsweise:**
-//! 1. Bei jedem Funktionsaufruf werden mittels Compiler-Makros (`is_x86_feature_detected!`,
-//!    `is_aarch64_feature_detected!`) die verfügbaren Prozessorbefehle abgefragt.
-//! 2. Es wird die höchstwertige verfügbare Vektorebene gewählt:
-//!    - x86_64: AVX-512 (falls `avx512f` bzw. `avx512vnni`) -> AVX2+FMA -> Skalarer Fallback.
+//! 1. Beim ersten Aufruf initialisiert `kernel_table()` eine globale `OnceLock<KernelTable>`
+//!    mit Funktionszeigern auf die höchstwertigen unterstützten CPU-Kernel (branch-freier Dispatch
+//!    ohne wiederholte `is_x86_feature_detected!`-Abfragen im Hot-Path).
+//! 2. `Dispatcher` nutzt dieselbe `KernelTable::for_target`-Logik als einzige Quelle der Wahrheit,
+//!    sodass freie Funktionen und `Dispatcher::auto()` garantiert identische Kernel wählen.
+//! 3. Hierarchie:
+//!    - x86_64: AVX-512 (`avx512f`, für `u8` zusätzlich `avx512bw` + optional `avx512vnni`, sonst Fallback auf `avx2`) -> AVX2+FMA -> Skalarer Fallback.
 //!    - AArch64: NEON -> Skalarer Fallback.
-//! 3. Sämtliche Vorbedingungen (z. B. identische Vektorlängen, Puffergrößen bei Bytes) werden
+//! 4. Sämtliche Vorbedingungen (z. B. identische Vektorlängen, Puffergrößen bei Bytes) werden
 //!    vor dem Betreten von `unsafe`-Blöcken strikt validiert.
-//! 4. Für Testläufe und Benchmarks existiert ein Thread-lokaler Überschreibungsmechanismus
-//!    (SimdPathOverride), um gezielt einzelne Pfade zu isolieren.
+//! 5. Für Testläufe und Benchmarks existiert ein Thread-lokaler Überschreibungsmechanismus
+//!    (`SimdPathOverride`), um gezielt einzelne Pfade zu isolieren.
 
 use crate::error::Result;
 use crate::error::SimdError;
@@ -80,7 +83,7 @@ pub struct Dispatcher {
 static DETECTED_TARGET: std::sync::OnceLock<SimdTarget> = std::sync::OnceLock::new();
 
 /// Einmalig initialisierte Funktionszeiger-Tabelle für branch-freien SIMD-Dispatch (WP-14).
-#[cfg(feature = "std")]
+#[derive(Clone, Copy)]
 pub struct KernelTable {
     pub cosine_f32: unsafe fn(&[f32], &[f32]) -> f32,
     pub euclidean_f32: unsafe fn(&[f32], &[f32]) -> f32,
@@ -93,14 +96,9 @@ pub struct KernelTable {
     pub cosine_parts_u8: unsafe fn(&[u8], &[u8]) -> CosineSimilarityPartsU8,
 }
 
-#[cfg(feature = "std")]
-static KERNELS: std::sync::OnceLock<KernelTable> = std::sync::OnceLock::new();
-
-#[cfg(feature = "std")]
-#[inline]
-fn kernel_table() -> &'static KernelTable {
-    KERNELS.get_or_init(|| {
-        let mut table = KernelTable {
+impl KernelTable {
+    const fn scalar() -> Self {
+        Self {
             cosine_f32: scalar::cosine_distance_scalar,
             euclidean_f32: scalar::euclidean_distance_scalar,
             dot_f32: scalar::dot_product_scalar,
@@ -110,16 +108,35 @@ fn kernel_table() -> &'static KernelTable {
             dot_u8: scalar::dot_product_u8_scalar,
             euclidean_sq_u8: scalar::euclidean_distance_sq_u8_scalar,
             cosine_parts_u8: scalar::cosine_similarity_parts_u8_scalar,
+        }
+    }
+
+    pub(crate) fn for_target(target: SimdTarget) -> Result<Self> {
+        let resolved = match target {
+            SimdTarget::Auto => detect_best_target(),
+            other => other,
         };
 
-        let target = detect_best_target();
-        if target == SimdTarget::Scalar {
-            return table;
-        }
-
-        #[cfg(target_arch = "x86_64")]
-        {
-            if is_x86_feature_detected!("avx512f") {
+        let mut table = Self::scalar();
+        match resolved {
+            SimdTarget::Scalar => Ok(table),
+            #[cfg(target_arch = "x86_64")]
+            SimdTarget::Avx2
+                if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") =>
+            {
+                table.cosine_f32 = avx2::cosine_distance_avx2;
+                table.euclidean_f32 = avx2::euclidean_distance_avx2;
+                table.dot_f32 = avx2::dot_product_avx2;
+                table.cosine_f32_bytes = avx2::cosine_distance_f32_bytes_avx2;
+                table.euclidean_f32_bytes = avx2::euclidean_distance_f32_bytes_avx2;
+                table.dot_f32_bytes = avx2::dot_product_f32_bytes_avx2;
+                table.dot_u8 = avx2::dot_product_u8_avx2;
+                table.euclidean_sq_u8 = avx2::euclidean_distance_sq_u8_avx2;
+                table.cosine_parts_u8 = avx2::cosine_similarity_parts_u8_avx2;
+                Ok(table)
+            }
+            #[cfg(target_arch = "x86_64")]
+            SimdTarget::Avx512 if is_x86_feature_detected!("avx512f") => {
                 table.cosine_f32 = avx512::cosine_distance_avx512;
                 table.euclidean_f32 = avx512::euclidean_distance_avx512;
                 table.dot_f32 = avx512::dot_product_avx512;
@@ -130,39 +147,40 @@ fn kernel_table() -> &'static KernelTable {
                     table.euclidean_sq_u8 = avx512::euclidean_distance_sq_u8_avx512;
                     if is_x86_feature_detected!("avx512vnni") {
                         table.dot_u8 = avx512::dot_product_u8_avx512vnni;
-                        table.cosine_parts_u8 = avx512::cosine_similarity_parts_u8_avx512;
-                    } else if is_x86_feature_detected!("avx2") {
-                        table.dot_u8 = avx2::dot_product_u8_avx2;
-                        table.cosine_parts_u8 = avx2::cosine_similarity_parts_u8_avx2;
+                        table.cosine_parts_u8 = avx512::cosine_similarity_parts_u8_avx512vnni;
+                    } else {
+                        table.dot_u8 = avx512::dot_product_u8_avx512bw;
+                        table.cosine_parts_u8 = avx512::cosine_similarity_parts_u8_avx512bw;
                     }
                 } else if is_x86_feature_detected!("avx2") {
                     table.dot_u8 = avx2::dot_product_u8_avx2;
                     table.euclidean_sq_u8 = avx2::euclidean_distance_sq_u8_avx2;
                     table.cosine_parts_u8 = avx2::cosine_similarity_parts_u8_avx2;
                 }
-            } else if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
-                table.cosine_f32 = avx2::cosine_distance_avx2;
-                table.euclidean_f32 = avx2::euclidean_distance_avx2;
-                table.dot_f32 = avx2::dot_product_avx2;
-                table.cosine_f32_bytes = avx2::cosine_distance_f32_bytes_avx2;
-                table.euclidean_f32_bytes = avx2::euclidean_distance_f32_bytes_avx2;
-                table.dot_f32_bytes = avx2::dot_product_f32_bytes_avx2;
-                table.dot_u8 = avx2::dot_product_u8_avx2;
-                table.euclidean_sq_u8 = avx2::euclidean_distance_sq_u8_avx2;
-                table.cosine_parts_u8 = avx2::cosine_similarity_parts_u8_avx2;
+                Ok(table)
             }
-        }
-
-        #[cfg(target_arch = "aarch64")]
-        {
-            if std::arch::is_aarch64_feature_detected!("neon") {
+            #[cfg(target_arch = "aarch64")]
+            SimdTarget::Neon if std::arch::is_aarch64_feature_detected!("neon") => {
                 table.cosine_f32 = neon::cosine_distance_neon;
                 table.euclidean_f32 = neon::euclidean_distance_neon;
                 table.dot_f32 = neon::dot_product_neon;
+                Ok(table)
             }
+            _ => Err(SimdError::InvalidInput(
+                "Requested SIMD target is not supported on this host CPU",
+            )),
         }
+    }
+}
 
-        table
+#[cfg(feature = "std")]
+static KERNELS: std::sync::OnceLock<KernelTable> = std::sync::OnceLock::new();
+
+#[cfg(feature = "std")]
+#[inline]
+fn kernel_table() -> &'static KernelTable {
+    KERNELS.get_or_init(|| {
+        KernelTable::for_target(detect_best_target()).unwrap_or_else(|_| KernelTable::scalar())
     })
 }
 
@@ -252,6 +270,15 @@ impl Dispatcher {
         self.target
     }
 
+    #[inline]
+    fn resolve_table(&self) -> Result<KernelTable> {
+        #[cfg(feature = "std")]
+        if self.target == SimdTarget::Auto || self.target == detect_best_target() {
+            return Ok(*kernel_table());
+        }
+        KernelTable::for_target(self.target)
+    }
+
     /// Computes cosine distance ($1.0 - \text{cosine\_similarity}$) between two `f32` vectors.
     #[inline]
     pub fn cosine_distance(&self, a: &[f32], b: &[f32]) -> Result<f32> {
@@ -261,53 +288,9 @@ impl Dispatcher {
                 right: b.len(),
             });
         }
-
-        match self.target {
-            SimdTarget::Scalar => Ok(scalar::cosine_distance_scalar(a, b)),
-            #[cfg(target_arch = "x86_64")]
-            SimdTarget::Avx2
-                if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") =>
-            {
-                // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU features `avx2` and `fma` are verified.
-                Ok(unsafe { avx2::cosine_distance_avx2(a, b) })
-            }
-            #[cfg(target_arch = "x86_64")]
-            SimdTarget::Avx512 if is_x86_feature_detected!("avx512f") => {
-                // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU feature `avx512f` is verified.
-                Ok(unsafe { avx512::cosine_distance_avx512(a, b) })
-            }
-            #[cfg(target_arch = "aarch64")]
-            SimdTarget::Neon if std::arch::is_aarch64_feature_detected!("neon") => {
-                // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU feature `neon` is verified.
-                return Ok(unsafe { neon::cosine_distance_neon(a, b) });
-            }
-            SimdTarget::Auto => {
-                #[cfg(target_arch = "x86_64")]
-                {
-                    if is_x86_feature_detected!("avx512f") {
-                        // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU feature `avx512f` is confirmed at runtime.
-                        return Ok(unsafe { avx512::cosine_distance_avx512(a, b) });
-                    }
-                    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
-                        // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU features `avx2` and `fma` are confirmed at runtime.
-                        return Ok(unsafe { avx2::cosine_distance_avx2(a, b) });
-                    }
-                }
-
-                #[cfg(target_arch = "aarch64")]
-                {
-                    if std::arch::is_aarch64_feature_detected!("neon") {
-                        // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU feature `neon` is confirmed at runtime.
-                        return Ok(unsafe { neon::cosine_distance_neon(a, b) });
-                    }
-                }
-
-                Ok(scalar::cosine_distance_scalar(a, b))
-            }
-            _ => Err(SimdError::InvalidInput(
-                "Requested SIMD target is not supported on this host CPU",
-            )),
-        }
+        let table = self.resolve_table()?;
+        // SAFETY: Slice lengths `a` and `b` are validated equal above, and `KernelTable` only holds CPU-verified kernels.
+        Ok(unsafe { (table.cosine_f32)(a, b) })
     }
 
     /// Computes Euclidean distance ($\|a - b\|_2$) between two `f32` vectors.
@@ -319,53 +302,9 @@ impl Dispatcher {
                 right: b.len(),
             });
         }
-
-        match self.target {
-            SimdTarget::Scalar => Ok(scalar::euclidean_distance_scalar(a, b)),
-            #[cfg(target_arch = "x86_64")]
-            SimdTarget::Avx2
-                if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") =>
-            {
-                // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU features `avx2` and `fma` are verified.
-                Ok(unsafe { avx2::euclidean_distance_avx2(a, b) })
-            }
-            #[cfg(target_arch = "x86_64")]
-            SimdTarget::Avx512 if is_x86_feature_detected!("avx512f") => {
-                // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU feature `avx512f` is verified.
-                Ok(unsafe { avx512::euclidean_distance_avx512(a, b) })
-            }
-            #[cfg(target_arch = "aarch64")]
-            SimdTarget::Neon if std::arch::is_aarch64_feature_detected!("neon") => {
-                // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU feature `neon` is verified.
-                return Ok(unsafe { neon::euclidean_distance_neon(a, b) });
-            }
-            SimdTarget::Auto => {
-                #[cfg(target_arch = "x86_64")]
-                {
-                    if is_x86_feature_detected!("avx512f") {
-                        // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU feature `avx512f` is confirmed at runtime.
-                        return Ok(unsafe { avx512::euclidean_distance_avx512(a, b) });
-                    }
-                    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
-                        // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU features `avx2` and `fma` are confirmed at runtime.
-                        return Ok(unsafe { avx2::euclidean_distance_avx2(a, b) });
-                    }
-                }
-
-                #[cfg(target_arch = "aarch64")]
-                {
-                    if std::arch::is_aarch64_feature_detected!("neon") {
-                        // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU feature `neon` is confirmed at runtime.
-                        return Ok(unsafe { neon::euclidean_distance_neon(a, b) });
-                    }
-                }
-
-                Ok(scalar::euclidean_distance_scalar(a, b))
-            }
-            _ => Err(SimdError::InvalidInput(
-                "Requested SIMD target is not supported on this host CPU",
-            )),
-        }
+        let table = self.resolve_table()?;
+        // SAFETY: Slice lengths `a` and `b` are validated equal above, and `KernelTable` only holds CPU-verified kernels.
+        Ok(unsafe { (table.euclidean_f32)(a, b) })
     }
 
     /// Computes dot product distance (negated dot product $-a \cdot b$) between two `f32` vectors.
@@ -377,190 +316,63 @@ impl Dispatcher {
                 right: b.len(),
             });
         }
-
-        match self.target {
-            SimdTarget::Scalar => Ok(scalar::dot_product_scalar(a, b)),
-            #[cfg(target_arch = "x86_64")]
-            SimdTarget::Avx2
-                if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") =>
-            {
-                // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU features `avx2` and `fma` are verified.
-                Ok(unsafe { avx2::dot_product_avx2(a, b) })
-            }
-            #[cfg(target_arch = "x86_64")]
-            SimdTarget::Avx512 if is_x86_feature_detected!("avx512f") => {
-                // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU feature `avx512f` is verified.
-                Ok(unsafe { avx512::dot_product_avx512(a, b) })
-            }
-            #[cfg(target_arch = "aarch64")]
-            SimdTarget::Neon if std::arch::is_aarch64_feature_detected!("neon") => {
-                // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU feature `neon` is verified.
-                return Ok(unsafe { neon::dot_product_neon(a, b) });
-            }
-            SimdTarget::Auto => {
-                #[cfg(target_arch = "x86_64")]
-                {
-                    if is_x86_feature_detected!("avx512f") {
-                        // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU feature `avx512f` is confirmed at runtime.
-                        return Ok(unsafe { avx512::dot_product_avx512(a, b) });
-                    }
-                    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
-                        // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU features `avx2` and `fma` are confirmed at runtime.
-                        return Ok(unsafe { avx2::dot_product_avx2(a, b) });
-                    }
-                }
-
-                #[cfg(target_arch = "aarch64")]
-                {
-                    if std::arch::is_aarch64_feature_detected!("neon") {
-                        // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU feature `neon` is confirmed at runtime.
-                        return Ok(unsafe { neon::dot_product_neon(a, b) });
-                    }
-                }
-
-                Ok(scalar::dot_product_scalar(a, b))
-            }
-            _ => Err(SimdError::InvalidInput(
-                "Requested SIMD target is not supported on this host CPU",
-            )),
-        }
+        let table = self.resolve_table()?;
+        // SAFETY: Slice lengths `a` and `b` are validated equal above, and `KernelTable` only holds CPU-verified kernels.
+        Ok(unsafe { (table.dot_f32)(a, b) })
     }
 
     /// Computes cosine distance between an `f32` slice and raw little-endian `f32` byte slice.
     #[inline]
     pub fn cosine_distance_f32_bytes(&self, a: &[f32], b_bytes: &[u8]) -> Result<f32> {
-        if b_bytes.len() < a.len() * 4 {
+        let required_bytes = a.len().checked_mul(4).ok_or(SimdError::DimensionMismatch {
+            left: a.len(),
+            right: b_bytes.len() / 4,
+        })?;
+        if b_bytes.len() < required_bytes {
             return Err(SimdError::DimensionMismatch {
                 left: a.len(),
                 right: b_bytes.len() / 4,
             });
         }
-
-        match self.target {
-            SimdTarget::Scalar => Ok(scalar::cosine_distance_f32_bytes_scalar(a, b_bytes)),
-            #[cfg(target_arch = "x86_64")]
-            SimdTarget::Avx2
-                if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") =>
-            {
-                // SAFETY: `b_bytes` length is validated to contain at least `a.len() * 4` bytes above, and CPU features `avx2` and `fma` are verified.
-                Ok(unsafe { avx2::cosine_distance_f32_bytes_avx2(a, b_bytes) })
-            }
-            #[cfg(target_arch = "x86_64")]
-            SimdTarget::Avx512 if is_x86_feature_detected!("avx512f") => {
-                // SAFETY: `b_bytes` length is validated to contain at least `a.len() * 4` bytes above, and CPU feature `avx512f` is verified.
-                Ok(unsafe { avx512::cosine_distance_f32_bytes_avx512(a, b_bytes) })
-            }
-            SimdTarget::Auto => {
-                #[cfg(target_arch = "x86_64")]
-                {
-                    if is_x86_feature_detected!("avx512f") {
-                        // SAFETY: `b_bytes` length is validated to contain at least `a.len() * 4` bytes above, and CPU feature `avx512f` is confirmed at runtime.
-                        return Ok(unsafe { avx512::cosine_distance_f32_bytes_avx512(a, b_bytes) });
-                    }
-                    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
-                        // SAFETY: `b_bytes` length is validated to contain at least `a.len() * 4` bytes above, and CPU features `avx2` and `fma` are confirmed at runtime.
-                        return Ok(unsafe { avx2::cosine_distance_f32_bytes_avx2(a, b_bytes) });
-                    }
-                }
-
-                Ok(scalar::cosine_distance_f32_bytes_scalar(a, b_bytes))
-            }
-            _ => Err(SimdError::InvalidInput(
-                "Requested SIMD target is not supported on this host CPU",
-            )),
-        }
+        let table = self.resolve_table()?;
+        // SAFETY: `b_bytes` has at least `a.len() * 4` bytes, and `KernelTable` only holds CPU-verified kernels.
+        Ok(unsafe { (table.cosine_f32_bytes)(a, b_bytes) })
     }
 
     /// Computes Euclidean distance between an `f32` slice and raw little-endian `f32` byte slice.
     #[inline]
     pub fn euclidean_distance_f32_bytes(&self, a: &[f32], b_bytes: &[u8]) -> Result<f32> {
-        if b_bytes.len() < a.len() * 4 {
+        let required_bytes = a.len().checked_mul(4).ok_or(SimdError::DimensionMismatch {
+            left: a.len(),
+            right: b_bytes.len() / 4,
+        })?;
+        if b_bytes.len() < required_bytes {
             return Err(SimdError::DimensionMismatch {
                 left: a.len(),
                 right: b_bytes.len() / 4,
             });
         }
-
-        match self.target {
-            SimdTarget::Scalar => Ok(scalar::euclidean_distance_f32_bytes_scalar(a, b_bytes)),
-            #[cfg(target_arch = "x86_64")]
-            SimdTarget::Avx2
-                if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") =>
-            {
-                // SAFETY: `b_bytes` length is validated to contain at least `a.len() * 4` bytes above, and CPU features `avx2` and `fma` are verified.
-                Ok(unsafe { avx2::euclidean_distance_f32_bytes_avx2(a, b_bytes) })
-            }
-            #[cfg(target_arch = "x86_64")]
-            SimdTarget::Avx512 if is_x86_feature_detected!("avx512f") => {
-                // SAFETY: `b_bytes` length is validated to contain at least `a.len() * 4` bytes above, and CPU feature `avx512f` is verified.
-                Ok(unsafe { avx512::euclidean_distance_f32_bytes_avx512(a, b_bytes) })
-            }
-            SimdTarget::Auto => {
-                #[cfg(target_arch = "x86_64")]
-                {
-                    if is_x86_feature_detected!("avx512f") {
-                        // SAFETY: `b_bytes` length is validated to contain at least `a.len() * 4` bytes above, and CPU feature `avx512f` is confirmed at runtime.
-                        return Ok(unsafe {
-                            avx512::euclidean_distance_f32_bytes_avx512(a, b_bytes)
-                        });
-                    }
-                    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
-                        // SAFETY: `b_bytes` length is validated to contain at least `a.len() * 4` bytes above, and CPU features `avx2` and `fma` are confirmed at runtime.
-                        return Ok(unsafe { avx2::euclidean_distance_f32_bytes_avx2(a, b_bytes) });
-                    }
-                }
-
-                Ok(scalar::euclidean_distance_f32_bytes_scalar(a, b_bytes))
-            }
-            _ => Err(SimdError::InvalidInput(
-                "Requested SIMD target is not supported on this host CPU",
-            )),
-        }
+        let table = self.resolve_table()?;
+        // SAFETY: `b_bytes` has at least `a.len() * 4` bytes, and `KernelTable` only holds CPU-verified kernels.
+        Ok(unsafe { (table.euclidean_f32_bytes)(a, b_bytes) })
     }
 
     /// Computes dot product distance between an `f32` slice and raw little-endian `f32` byte slice.
     #[inline]
     pub fn dot_product_distance_f32_bytes(&self, a: &[f32], b_bytes: &[u8]) -> Result<f32> {
-        if b_bytes.len() < a.len() * 4 {
+        let required_bytes = a.len().checked_mul(4).ok_or(SimdError::DimensionMismatch {
+            left: a.len(),
+            right: b_bytes.len() / 4,
+        })?;
+        if b_bytes.len() < required_bytes {
             return Err(SimdError::DimensionMismatch {
                 left: a.len(),
                 right: b_bytes.len() / 4,
             });
         }
-
-        match self.target {
-            SimdTarget::Scalar => Ok(scalar::dot_product_f32_bytes_scalar(a, b_bytes)),
-            #[cfg(target_arch = "x86_64")]
-            SimdTarget::Avx2
-                if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") =>
-            {
-                // SAFETY: `b_bytes` length is validated to contain at least `a.len() * 4` bytes above, and CPU features `avx2` and `fma` are verified.
-                Ok(unsafe { avx2::dot_product_f32_bytes_avx2(a, b_bytes) })
-            }
-            #[cfg(target_arch = "x86_64")]
-            SimdTarget::Avx512 if is_x86_feature_detected!("avx512f") => {
-                // SAFETY: `b_bytes` length is validated to contain at least `a.len() * 4` bytes above, and CPU feature `avx512f` is verified.
-                Ok(unsafe { avx512::dot_product_f32_bytes_avx512(a, b_bytes) })
-            }
-            SimdTarget::Auto => {
-                #[cfg(target_arch = "x86_64")]
-                {
-                    if is_x86_feature_detected!("avx512f") {
-                        // SAFETY: `b_bytes` length is validated to contain at least `a.len() * 4` bytes above, and CPU feature `avx512f` is confirmed at runtime.
-                        return Ok(unsafe { avx512::dot_product_f32_bytes_avx512(a, b_bytes) });
-                    }
-                    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
-                        // SAFETY: `b_bytes` length is validated to contain at least `a.len() * 4` bytes above, and CPU features `avx2` and `fma` are confirmed at runtime.
-                        return Ok(unsafe { avx2::dot_product_f32_bytes_avx2(a, b_bytes) });
-                    }
-                }
-
-                Ok(scalar::dot_product_f32_bytes_scalar(a, b_bytes))
-            }
-            _ => Err(SimdError::InvalidInput(
-                "Requested SIMD target is not supported on this host CPU",
-            )),
-        }
+        let table = self.resolve_table()?;
+        // SAFETY: `b_bytes` has at least `a.len() * 4` bytes, and `KernelTable` only holds CPU-verified kernels.
+        Ok(unsafe { (table.dot_f32_bytes)(a, b_bytes) })
     }
 
     /// Computes integer dot product between two `u8` byte slices.
@@ -572,45 +384,9 @@ impl Dispatcher {
                 right: b.len(),
             });
         }
-
-        match self.target {
-            SimdTarget::Scalar => Ok(scalar::dot_product_u8_scalar(a, b)),
-            #[cfg(target_arch = "x86_64")]
-            SimdTarget::Avx2 if is_x86_feature_detected!("avx2") => {
-                // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU feature `avx2` is verified.
-                Ok(unsafe { avx2::dot_product_u8_avx2(a, b) })
-            }
-            #[cfg(target_arch = "x86_64")]
-            SimdTarget::Avx512
-                if is_x86_feature_detected!("avx512f")
-                    && is_x86_feature_detected!("avx512bw")
-                    && is_x86_feature_detected!("avx512vnni") =>
-            {
-                // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU features `avx512f`, `avx512bw`, `avx512vnni` are verified.
-                Ok(unsafe { avx512::dot_product_u8_avx512vnni(a, b) })
-            }
-            SimdTarget::Auto => {
-                #[cfg(target_arch = "x86_64")]
-                {
-                    if is_x86_feature_detected!("avx512f")
-                        && is_x86_feature_detected!("avx512bw")
-                        && is_x86_feature_detected!("avx512vnni")
-                    {
-                        // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU features `avx512f`, `avx512bw`, `avx512vnni` are confirmed at runtime.
-                        return Ok(unsafe { avx512::dot_product_u8_avx512vnni(a, b) });
-                    }
-                    if is_x86_feature_detected!("avx2") {
-                        // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU feature `avx2` is confirmed at runtime.
-                        return Ok(unsafe { avx2::dot_product_u8_avx2(a, b) });
-                    }
-                }
-
-                Ok(scalar::dot_product_u8_scalar(a, b))
-            }
-            _ => Err(SimdError::InvalidInput(
-                "Requested SIMD target is not supported on this host CPU",
-            )),
-        }
+        let table = self.resolve_table()?;
+        // SAFETY: Slice lengths `a` and `b` are validated equal above, and `KernelTable` only holds CPU-verified kernels.
+        Ok(unsafe { (table.dot_u8)(a, b) })
     }
 
     /// Computes squared Euclidean distance ($\|a - b\|_2^2$) between two `u8` byte slices.
@@ -622,40 +398,9 @@ impl Dispatcher {
                 right: b.len(),
             });
         }
-
-        match self.target {
-            SimdTarget::Scalar => Ok(scalar::euclidean_distance_sq_u8_scalar(a, b)),
-            #[cfg(target_arch = "x86_64")]
-            SimdTarget::Avx2 if is_x86_feature_detected!("avx2") => {
-                // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU feature `avx2` is verified.
-                Ok(unsafe { avx2::euclidean_distance_sq_u8_avx2(a, b) })
-            }
-            #[cfg(target_arch = "x86_64")]
-            SimdTarget::Avx512
-                if is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("avx512bw") =>
-            {
-                // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU features `avx512f` and `avx512bw` are verified.
-                Ok(unsafe { avx512::euclidean_distance_sq_u8_avx512(a, b) })
-            }
-            SimdTarget::Auto => {
-                #[cfg(target_arch = "x86_64")]
-                {
-                    if is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("avx512bw") {
-                        // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU features `avx512f` and `avx512bw` are confirmed at runtime.
-                        return Ok(unsafe { avx512::euclidean_distance_sq_u8_avx512(a, b) });
-                    }
-                    if is_x86_feature_detected!("avx2") {
-                        // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU feature `avx2` is confirmed at runtime.
-                        return Ok(unsafe { avx2::euclidean_distance_sq_u8_avx2(a, b) });
-                    }
-                }
-
-                Ok(scalar::euclidean_distance_sq_u8_scalar(a, b))
-            }
-            _ => Err(SimdError::InvalidInput(
-                "Requested SIMD target is not supported on this host CPU",
-            )),
-        }
+        let table = self.resolve_table()?;
+        // SAFETY: Slice lengths `a` and `b` are validated equal above, and `KernelTable` only holds CPU-verified kernels.
+        Ok(unsafe { (table.euclidean_sq_u8)(a, b) })
     }
 
     /// Computes cosine similarity component parts (dot product, norm_a_sq, norm_b_sq) for two `u8` byte slices.
@@ -671,45 +416,9 @@ impl Dispatcher {
                 right: b.len(),
             });
         }
-
-        match self.target {
-            SimdTarget::Scalar => Ok(scalar::cosine_similarity_parts_u8_scalar(a, b)),
-            #[cfg(target_arch = "x86_64")]
-            SimdTarget::Avx2 if is_x86_feature_detected!("avx2") => {
-                // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU feature `avx2` is verified.
-                Ok(unsafe { avx2::cosine_similarity_parts_u8_avx2(a, b) })
-            }
-            #[cfg(target_arch = "x86_64")]
-            SimdTarget::Avx512
-                if is_x86_feature_detected!("avx512f")
-                    && is_x86_feature_detected!("avx512bw")
-                    && is_x86_feature_detected!("avx512vnni") =>
-            {
-                // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU features `avx512f`, `avx512bw`, `avx512vnni` are verified.
-                Ok(unsafe { avx512::cosine_similarity_parts_u8_avx512(a, b) })
-            }
-            SimdTarget::Auto => {
-                #[cfg(target_arch = "x86_64")]
-                {
-                    if is_x86_feature_detected!("avx512f")
-                        && is_x86_feature_detected!("avx512bw")
-                        && is_x86_feature_detected!("avx512vnni")
-                    {
-                        // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU features `avx512f`, `avx512bw`, `avx512vnni` are confirmed at runtime.
-                        return Ok(unsafe { avx512::cosine_similarity_parts_u8_avx512(a, b) });
-                    }
-                    if is_x86_feature_detected!("avx2") {
-                        // SAFETY: Slice lengths `a` and `b` are validated equal above, and CPU feature `avx2` is confirmed at runtime.
-                        return Ok(unsafe { avx2::cosine_similarity_parts_u8_avx2(a, b) });
-                    }
-                }
-
-                Ok(scalar::cosine_similarity_parts_u8_scalar(a, b))
-            }
-            _ => Err(SimdError::InvalidInput(
-                "Requested SIMD target is not supported on this host CPU",
-            )),
-        }
+        let table = self.resolve_table()?;
+        // SAFETY: Slice lengths `a` and `b` are validated equal above, and `KernelTable` only holds CPU-verified kernels.
+        Ok(unsafe { (table.cosine_parts_u8)(a, b) })
     }
 }
 
@@ -873,7 +582,11 @@ pub fn cosine_distance_f32_bytes(a: &[f32], b_bytes: &[u8]) -> Result<f32> {
     }
     #[cfg(feature = "std")]
     {
-        if b_bytes.len() < a.len().saturating_mul(4) {
+        let required_bytes = a.len().checked_mul(4).ok_or(SimdError::DimensionMismatch {
+            left: a.len(),
+            right: b_bytes.len() / 4,
+        })?;
+        if b_bytes.len() < required_bytes {
             return Err(SimdError::DimensionMismatch {
                 left: a.len(),
                 right: b_bytes.len() / 4,
@@ -916,7 +629,11 @@ pub fn euclidean_distance_f32_bytes(a: &[f32], b_bytes: &[u8]) -> Result<f32> {
     }
     #[cfg(feature = "std")]
     {
-        if b_bytes.len() < a.len().saturating_mul(4) {
+        let required_bytes = a.len().checked_mul(4).ok_or(SimdError::DimensionMismatch {
+            left: a.len(),
+            right: b_bytes.len() / 4,
+        })?;
+        if b_bytes.len() < required_bytes {
             return Err(SimdError::DimensionMismatch {
                 left: a.len(),
                 right: b_bytes.len() / 4,
@@ -959,7 +676,11 @@ pub fn dot_product_distance_f32_bytes(a: &[f32], b_bytes: &[u8]) -> Result<f32> 
     }
     #[cfg(feature = "std")]
     {
-        if b_bytes.len() < a.len().saturating_mul(4) {
+        let required_bytes = a.len().checked_mul(4).ok_or(SimdError::DimensionMismatch {
+            left: a.len(),
+            right: b_bytes.len() / 4,
+        })?;
+        if b_bytes.len() < required_bytes {
             return Err(SimdError::DimensionMismatch {
                 left: a.len(),
                 right: b_bytes.len() / 4,
@@ -975,7 +696,8 @@ pub fn dot_product_distance_f32_bytes(a: &[f32], b_bytes: &[u8]) -> Result<f32> 
 // ANCHOR[contextra-simd:DISP-DOT-U8]
 /// Computes integer dot product between two `u8` byte slices.
 ///
-/// Dynamically dispatches to AVX-512 VNNI (`dpbusd`) or AVX2 (`madd_epi16`),
+/// Dynamically dispatches to AVX-512 VNNI (`dpbusd` with exact bias correction),
+/// AVX-512BW (`vpmaddwd`), or AVX2 (`madd_epi16`),
 /// falling back to scalar execution if SIMD features are missing or overridden in tests.
 ///
 /// # Semantics
@@ -1061,7 +783,8 @@ pub fn euclidean_distance_sq_u8(a: &[u8], b: &[u8]) -> Result<u32> {
 // ANCHOR[contextra-simd:DISP-COSINE-PARTS-U8]
 /// Computes cosine similarity component parts (dot product, norm_a_sq, norm_b_sq) for two `u8` byte slices.
 ///
-/// Dynamically dispatches to AVX-512 VNNI or AVX2 SIMD implementations,
+/// Dynamically dispatches to AVX-512 VNNI (`dpbusd` with exact bias correction),
+/// AVX-512BW (`vpmaddwd`), or AVX2 SIMD implementations,
 /// falling back to scalar execution if SIMD features are missing or overridden in tests.
 ///
 /// # Semantics
@@ -1378,5 +1101,253 @@ mod tests {
         assert_eq!(default_val.to_bits(), reverted_val.to_bits());
         assert!((scalar_val - default_val).abs() < 1e-4);
         Ok(())
+    }
+
+    #[test]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    fn test_kernel_table_and_dispatcher_select_identical_kernels() -> Result<()> {
+        let _guard = OverrideGuard::new();
+        let kt = kernel_table();
+        let auto_kt = KernelTable::for_target(SimdTarget::Auto)?;
+        let disp_auto = Dispatcher::auto();
+        let disp_kt = KernelTable::for_target(disp_auto.target())?;
+
+        assert_eq!(kt.cosine_f32 as usize, auto_kt.cosine_f32 as usize);
+        assert_eq!(kt.euclidean_f32 as usize, auto_kt.euclidean_f32 as usize);
+        assert_eq!(kt.dot_f32 as usize, auto_kt.dot_f32 as usize);
+        assert_eq!(kt.cosine_f32_bytes as usize, auto_kt.cosine_f32_bytes as usize);
+        assert_eq!(kt.euclidean_f32_bytes as usize, auto_kt.euclidean_f32_bytes as usize);
+        assert_eq!(kt.dot_f32_bytes as usize, auto_kt.dot_f32_bytes as usize);
+        assert_eq!(kt.dot_u8 as usize, auto_kt.dot_u8 as usize);
+        assert_eq!(kt.euclidean_sq_u8 as usize, auto_kt.euclidean_sq_u8 as usize);
+        assert_eq!(kt.cosine_parts_u8 as usize, auto_kt.cosine_parts_u8 as usize);
+
+        assert_eq!(kt.dot_u8 as usize, disp_kt.dot_u8 as usize);
+        assert_eq!(kt.euclidean_sq_u8 as usize, disp_kt.euclidean_sq_u8 as usize);
+        assert_eq!(kt.cosine_parts_u8 as usize, disp_kt.cosine_parts_u8 as usize);
+
+        let a: Vec<u8> = (0..129).map(|i| ((i * 37 + 13) % 256) as u8).collect();
+        let b: Vec<u8> = (0..129).map(|i| ((i * 53 + 129) % 256) as u8).collect();
+        assert_eq!(dot_product_u8(&a, &b)?, disp_auto.dot_product_u8(&a, &b)?);
+        assert_eq!(
+            euclidean_distance_sq_u8(&a, &b)?,
+            disp_auto.euclidean_distance_sq_u8(&a, &b)?
+        );
+        assert_eq!(
+            cosine_similarity_parts_u8(&a, &b)?,
+            disp_auto.cosine_similarity_parts_u8(&a, &b)?
+        );
+        Ok(())
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[allow(clippy::cast_possible_truncation, clippy::indexing_slicing)]
+    fn verify_u8_kernels_matrix(
+        target: SimdTarget,
+        dot_fn: unsafe fn(&[u8], &[u8]) -> u32,
+        euc_fn: unsafe fn(&[u8], &[u8]) -> u32,
+        cos_fn: unsafe fn(&[u8], &[u8]) -> CosineSimilarityPartsU8,
+    ) -> Result<()> {
+        let _guard = OverrideGuard::new();
+        let dispatcher = Dispatcher::new(target);
+        let lengths = [0usize, 1, 7, 15, 16, 31, 32, 33, 63, 64, 65, 128, 257, 1536, 4097];
+
+        for &len in &lengths {
+            let buf_a: Vec<u8> = (0..len + 16).map(|i| ((i * 19 + 128) % 256) as u8).collect();
+            let buf_b: Vec<u8> = (0..len + 16).map(|i| ((i * 41 + 131) % 256) as u8).collect();
+
+            for offset in 0..=7 {
+                let a = &buf_a[offset..offset + len];
+                let b = &buf_b[offset + 1..offset + 1 + len];
+
+                let exp_dot = scalar::dot_product_u8_scalar(a, b);
+                let exp_euc = scalar::euclidean_distance_sq_u8_scalar(a, b);
+                let exp_cos = scalar::cosine_similarity_parts_u8_scalar(a, b);
+
+                // SAFETY: Caller verified the required CPU features for `dot_fn`, `euc_fn`, `cos_fn`,
+                // and `a.len() == b.len()`.
+                let (got_dot, got_euc, got_cos) =
+                    unsafe { (dot_fn(a, b), euc_fn(a, b), cos_fn(a, b)) };
+                assert_eq!(got_dot, exp_dot, "direct dot_u8 mismatch len={len} offset={offset}");
+                assert_eq!(got_euc, exp_euc, "direct euc_sq_u8 mismatch len={len} offset={offset}");
+                assert_eq!(got_cos, exp_cos, "direct cosine_u8 mismatch len={len} offset={offset}");
+
+                assert_eq!(dispatcher.dot_product_u8(a, b)?, exp_dot);
+                assert_eq!(dispatcher.euclidean_distance_sq_u8(a, b)?, exp_euc);
+                assert_eq!(dispatcher.cosine_similarity_parts_u8(a, b)?, exp_cos);
+
+                set_dispatch_override(Some(target));
+                assert_eq!(dot_product_u8(a, b)?, exp_dot);
+                assert_eq!(euclidean_distance_sq_u8(a, b)?, exp_euc);
+                assert_eq!(cosine_similarity_parts_u8(a, b)?, exp_cos);
+                set_dispatch_override(None);
+            }
+        }
+
+        // High-value accumulation up to 60,000 * 255^2 = 3,901,500,000 <= u32::MAX
+        let max_a = vec![255u8; 60_000];
+        let max_b = vec![255u8; 60_000];
+        let expected_max = 255u32 * 255u32 * 60_000u32;
+        // SAFETY: Caller verified CPU features and slice lengths match.
+        let (got_dot, got_euc, got_cos) = unsafe {
+            (
+                dot_fn(&max_a, &max_b),
+                euc_fn(&max_a, &max_b),
+                cos_fn(&max_a, &max_b),
+            )
+        };
+        assert_eq!(got_dot, expected_max);
+        assert_eq!(got_euc, 0);
+        assert_eq!(
+            got_cos,
+            CosineSimilarityPartsU8 {
+                dot: expected_max,
+                norm_a_sq: expected_max,
+                norm_b_sq: expected_max,
+            }
+        );
+
+        let zero_b = vec![0u8; 60_000];
+        // SAFETY: Caller verified CPU features and slice lengths match.
+        let (got_dot_z, got_euc_z, got_cos_z) = unsafe {
+            (
+                dot_fn(&max_a, &zero_b),
+                euc_fn(&max_a, &zero_b),
+                cos_fn(&max_a, &zero_b),
+            )
+        };
+        assert_eq!(got_dot_z, 0);
+        assert_eq!(got_euc_z, expected_max);
+        assert_eq!(
+            got_cos_z,
+            CosineSimilarityPartsU8 {
+                dot: 0,
+                norm_a_sq: expected_max,
+                norm_b_sq: 0,
+            }
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_direct_avx2_u8_kernels_vs_scalar() -> Result<()> {
+        #[cfg(target_arch = "x86_64")]
+        {
+            if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+                return verify_u8_kernels_matrix(
+                    SimdTarget::Avx2,
+                    avx2::dot_product_u8_avx2,
+                    avx2::euclidean_distance_sq_u8_avx2,
+                    avx2::cosine_similarity_parts_u8_avx2,
+                );
+            }
+            eprintln!("SKIPPED test_direct_avx2_u8_kernels_vs_scalar: CPU lacks avx2+fma");
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        eprintln!("SKIPPED test_direct_avx2_u8_kernels_vs_scalar: non-x86_64 target");
+        Ok(())
+    }
+
+    #[test]
+    fn test_direct_avx512bw_u8_kernels_vs_scalar() -> Result<()> {
+        #[cfg(target_arch = "x86_64")]
+        {
+            if is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("avx512bw") {
+                return verify_u8_kernels_matrix(
+                    SimdTarget::Avx512,
+                    avx512::dot_product_u8_avx512bw,
+                    avx512::euclidean_distance_sq_u8_avx512,
+                    avx512::cosine_similarity_parts_u8_avx512bw,
+                );
+            }
+            eprintln!(
+                "SKIPPED test_direct_avx512bw_u8_kernels_vs_scalar: CPU lacks avx512f+avx512bw"
+            );
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        eprintln!("SKIPPED test_direct_avx512bw_u8_kernels_vs_scalar: non-x86_64 target");
+        Ok(())
+    }
+
+    #[test]
+    fn test_direct_avx512vnni_u8_kernels_vs_scalar() -> Result<()> {
+        #[cfg(target_arch = "x86_64")]
+        {
+            if is_x86_feature_detected!("avx512f")
+                && is_x86_feature_detected!("avx512bw")
+                && is_x86_feature_detected!("avx512vnni")
+            {
+                return verify_u8_kernels_matrix(
+                    SimdTarget::Avx512,
+                    avx512::dot_product_u8_avx512vnni,
+                    avx512::euclidean_distance_sq_u8_avx512,
+                    avx512::cosine_similarity_parts_u8_avx512vnni,
+                );
+            }
+            eprintln!(
+                "SKIPPED test_direct_avx512vnni_u8_kernels_vs_scalar: CPU lacks avx512f+avx512bw+avx512vnni"
+            );
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        eprintln!("SKIPPED test_direct_avx512vnni_u8_kernels_vs_scalar: non-x86_64 target");
+        Ok(())
+    }
+
+    #[test]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    fn test_vnni_dpbusd_bias_correction_algebraic_model() {
+        fn model_dpbusd_uncorrected(a: &[u8], b: &[u8]) -> u32 {
+            a.iter()
+                .zip(b.iter())
+                .fold(0i32, |acc, (&x, &y)| {
+                    acc.wrapping_add((x as i32) * (y as i8 as i32))
+                }) as u32
+        }
+
+        fn model_dpbusd_bias_corrected_dot(a: &[u8], b: &[u8]) -> u32 {
+            let mut dot_biased = 0i32;
+            let mut sum_a = 0i32;
+            for (&x, &y) in a.iter().zip(b.iter()) {
+                let y_signed = (y ^ 0x80) as i8 as i32;
+                dot_biased = dot_biased.wrapping_add((x as i32) * y_signed);
+                sum_a = sum_a.wrapping_add(x as i32);
+            }
+            (dot_biased as u32).wrapping_add((sum_a as u32).wrapping_shl(7))
+        }
+
+        // 1. Confirm uncorrected dpbusd reproduces N-20 on Dim 64 (`4294859104 != 1042016`)
+        let a64: Vec<u8> = (0..64).map(|i| ((i * 17 + 5) % 256) as u8).collect();
+        let b64: Vec<u8> = (0..64).map(|i| ((i * 23 + 11) % 256) as u8).collect();
+        assert_ne!(
+            model_dpbusd_uncorrected(&a64, &b64),
+            scalar::dot_product_u8_scalar(&a64, &b64)
+        );
+        assert_eq!(
+            model_dpbusd_bias_corrected_dot(&a64, &b64),
+            scalar::dot_product_u8_scalar(&a64, &b64)
+        );
+
+        // 2. Exhaustive check over all 65,536 (u8, u8) pairs
+        for x in 0u8..=255 {
+            for y in 0u8..=255 {
+                let got = model_dpbusd_bias_corrected_dot(&[x], &[y]);
+                let exp = (x as u32) * (y as u32);
+                assert_eq!(got, exp, "mismatch for ({x}, {y})");
+            }
+        }
+
+        // 3. Large lengths including 60,000 (255*255) and 200,000 (255*0, where 128*sum_a > u32::MAX)
+        let max60k = vec![255u8; 60_000];
+        assert_eq!(
+            model_dpbusd_bias_corrected_dot(&max60k, &max60k),
+            scalar::dot_product_u8_scalar(&max60k, &max60k)
+        );
+        let max200k = vec![255u8; 200_000];
+        let zero200k = vec![0u8; 200_000];
+        assert_eq!(
+            model_dpbusd_bias_corrected_dot(&max200k, &zero200k),
+            0
+        );
     }
 }
