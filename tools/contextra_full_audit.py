@@ -1154,8 +1154,15 @@ def build_plan(ctx: Ctx, args, outdir: Path) -> list[Step]:
                           requires=["cargo-mutants"], timeout=14400))
         for c in crates:
             if "loom" in _read(ws.members[c] / "Cargo.toml"):
-                loom_tgts = [t["name"] for t in ws.pkgs[c]["targets"]
-                             if "test" in t["kind"] and t["name"].startswith("loom")]
+                cdir = ws.members[c]
+                loom_set = {
+                    t["name"]
+                    for t in (_toml(cdir / "Cargo.toml").get("test") or [])
+                    if isinstance(t, dict) and str(t.get("name", "")).startswith("loom")
+                }
+                if (cdir / "tests").is_dir():
+                    loom_set.update(p.stem for p in (cdir / "tests").glob("loom*.rs"))
+                loom_tgts = sorted(loom_set)
                 args_loom = [x for name in loom_tgts for x in ("--test", name)] if loom_tgts else ["--lib", "--", "loom"]
                 S.append(Step("5-tief", f"loom__{short(c)}", cargo + ["test", "-p", c, "--release", "--locked"] + args_loom,
                               env={"RUSTFLAGS": "--cfg loom", "LOOM_MAX_PREEMPTIONS": "3",
