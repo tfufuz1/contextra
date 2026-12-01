@@ -1,72 +1,35 @@
-# Implementierungsspezifikation & Arbeitsplan: `contextra-ingest`
+# PLAN.md — `contextra-ingest` (Rückbau- & Migrationsspezifikation)
 
-> **Ring:** 4 | **Klasse:** `R` (Rand / Extension) | **Unsafe:** Streng verboten (#![forbid(unsafe_code)])
-> **Architekturrolle:** Autarkes Dokumenten-Parsing, Text-Extraktion und semantisches Chunking (Paket B24)
-> **Spezifikationsbezug:** `docs/SPEC.md` §4, `PLAN.md`
+> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.1, §3.2 Nr. 1, §9 `R0.3`, `D-32`).
+> Entscheidungen `DEC-xx` → `SPEC.md` §1 · Status → `STATUS.md`.
 
----
+## 1. Schwachstellen- & Optimierungsmatrix
+| ID | Komponente | IST-Schwachstelle (Beleg) | Maßnahme / Optimierung & Trade-off | Prio | MSA-Ref | WP |
+|---|---|---|---|---|---|---|
+| **ING-01** | Gesamtes Crate (`Cargo.toml`, `src/formats/**`) | 21.039 LOC, kompiliert nicht wegen 12 fehlender Parser-Dependencies (`lopdf`, `cfb`, `html5ever`, `calamine`, `mail-parser`), 0 Workspace-Konsumenten | Vollständige Entfernung via `git rm -r crates/contextra-ingest/` (`D-32`); Trade-off: Office-/PDF-Parsing entfällt zugunsten wartbarem Soloentwickler-Scope | P0 | §3.2 Nr. 1, `D-32`, `R0.3` | `WP-01` |
+| **ING-02** | UTF-8/Markdown/Code-Chunking | Benötigte Chunking-Funktionalität ist im nicht-kompilierenden `ingest`-Crate vergraben | Schlanker UTF-8/Markdown/Code-Chunker (`<= 300 LOC`) direkt in `crates/contextra` bereitstellen (in `contextra`-Scope) | P1 | §3.2 Nr. 1, `D-32` | `WP-02` (in `contextra`) |
 
-## 1. Architektonische Leitprinzipien & Baukasten-Vertrag
+## 2. Abhängigkeitsgraph (DAG) & Strikte Disjunktheit
+```
+WP-01 (git rm -r crates/contextra-ingest/, R0.3) ──► abgeschlossen (keine Nachfolge-WPs in diesem Crate)
+```
+`WP-02` (interner `<= 300 LOC` Chunker) liegt vollständig im Datei-Scope von `crates/contextra` und ist dateidisjunkt zu `WP-01`.
 
-Für `contextra-ingest` gelten im Rahmen der Transformation zum modularen Baukastensystem folgende verbindliche Richtlinien:
+## 3. Disjunkte Arbeitspakete (`WP-xx`)
 
-1. **Modulare Autarkie & Isolation:** Der Crate funktioniert als eigenständiger, isolierter Baustein. Direkte Kopplungen an Fremd-Crates werden über wohldefinierte Schnittstellen oder generische Abstraktionen gelöst. Keine Abhängigkeit zu `contextra-engine`.
-2. **Entkopplung der Löschkette:** Sämtliche juristischen Begrifflichkeiten (DSGVO Art. 17), Nachweisketten, Deletion-Proofs und Saga-Orchestrierungen verbleiben exklusiv in `contextra-erasure`. Ingest besitzt keinen Lösch- oder DSGVO-Bezug.
-3. **Design by Contract (DbC) & Invarianten:** Alle Vorbedingungen, Nachbedingungen und Systeminvarianten werden strikt geprüft (Fail-Closed).
-4. **Zero Shared Mutable State:** Parser und Chunker sind synchron und zustandslos. Parallelität liegt beim Aufrufer.
-5. **Code- & Unsafe-Disziplin:** `#![forbid(unsafe_code)]` ist im gesamten Crate verbindlich gesetzt. Keine unwrap(), expect() oder Panics im Produktivcode.
-
----
-
-## 2. Modul- & Komponentenarchitektur
-
-### 2.1 Interne Struktur & Verantwortung
-
-| Komponente / Modul | Verantwortung & Schnittstellen |
-|---|---|
-| `chunking` | Autarkes semantisches, tokenbasiertes und hierarchisches Chunking (Prose, Paged, Tabular, Email, Structured) |
-| `formats` | Extraktion strukturierter und unstrukturierter Formate (PDF, DOCX, XLSX, ODF, HTML, XML, E-Mail, JSON etc.) |
-| `detect` | Sichere MIME- und Format-Erkennung mit Magie-Byte-Validierung |
-| `canonical` | Sanitization und Erzeugung der standardisierten kanonischen Zwischenform |
-| `safe` & `limits` | Nicht abschaltbare Schutzgrenzen gegen Zip-Bomben, Pufferüberläufe und Rekursion |
-| `pipeline` & `registry` | Composition Root für Extraktoren und Ingestion-Pipelines |
-
-### 2.2 Abhängigkeitsmatrix & Schnittstellen
-
-- **Erlaubte interne Abhängigkeiten:** `contextra-types` (Ring 0)
-- **Verbotene Abhängigkeiten:** Höhere Ringe sowie Querverbindungen außerhalb der deklarierten Ports.
-- **Konsumierte / Implementierte Ports:** Reine zustandslose Ingestion-Engine ohne Persistenz-Ports.
-
----
-
-## 3. Umgesetzte Arbeitspakete (Work Packages)
-
-### WP-ING-1: Vollständige Entkopplung von der Engine (Paket B24)
-- **Fokus / Betroffene Dateien:** `Cargo.toml, src/chunking/common.rs, src/chunking/fallback.rs, tests/chunk_prose_parity.rs, tests/contract_tests.rs`
-- **Problemstellung & Baukasten-Ziel:** Vollständige Auflösung der Abhängigkeit zu contextra-engine; Ingest agiert rein als autarke Datenvorbereitungs-Pipeline.
-- **Ergebnis:**
-  - `contextra-engine` aus `Cargo.toml` entfernt.
-  - Autarke `estimate_tokens` und `chunk_text_with_overlap` direkt in `chunking/common.rs`.
-  - `FallbackChunker` delegiert sauber an `ProseChunker`.
-  - Alle Unit- und Integrationstests sowie M2-Isolationsbeweis sind grün.
-
----
-
-## 4. Test-, Benchmark- & Qualitätssicherungsplan
-
-### 4.1 Unit-, Integration- & Conformance-Tests
-- **Unit-Tests:** 100% Testabdeckung für Kernfunktionen und Randfall-Behandlungen.
-- **Traceability:** Jeder Test annotiert die Spezifikationsanforderung (z. B. `/// SPEC: REQ-...`).
-
-### 4.2 Property-Based Testing & Fuzzing
-- Testen aller Invarianten unter zufälligen Eingaben (proptest).
-- Fuzzing aller Parser-, Deserialisierungs- und Eingabepfade unter `fuzz/`.
-
----
-
-## 5. Definition of Done (DoD) für diesen Baustein
-
-1. Alle deklarierten Arbeitspakete sind vollständig implementiert.
-2. `cargo check -p contextra-ingest`, `cargo test -p contextra-ingest` und `cargo clippy -p contextra-ingest` laufen fehlerfrei durch.
-3. Keine unzulässigen Querabhängigkeiten oder Lecks von Implementierungsdetails.
-4. Die Crate-README dokumentiert den autarken Einsatz in Drittprojekten mit einem Minimalbeispiel unter `examples/extract_and_chunk.rs`.
+### `WP-01` — Vollständiger Rückbau von `crates/contextra-ingest/` (`R0.3` / `D-32`)
+1. **Ziel & DEC:** `DEC-01` (`docs/SPEC.md` §3.2, `D-32`). Entfernung des nicht-kompilierenden Alt-Crates ohne Workspace-Konsumenten.
+2. **Scope:**
+   - Delete: `crates/contextra-ingest/**` (`git rm -r crates/contextra-ingest/`).
+   - Verify: Root-`Cargo.toml`, `capabilities.toml`, `deny.toml` auf etwaige verbliebene Referenzen auf `contextra-ingest` prüfen.
+   - Out-of-Scope: Implementierung des neuen UTF-8/Markdown/Code-Chunkers in `crates/contextra` (separates `WP` in `crates/contextra`).
+3. **Abhängigkeiten:** Depends on: `R0.2` · Unblocks: `R1.1` (sauberer Workspace ohne toten Code).
+4. **Implementierungsschritte:**
+   - Per `rg "contextra-ingest"` prüfen, dass keine aktiven Crates oder Scripts (`tools/`, `.github/`) auf `crates/contextra-ingest` verweisen.
+   - `git rm -r crates/contextra-ingest/` ausführen.
+   - Etwaige verwaiste Lockfile-/Workflow-Einträge bereinigen.
+5. **Verifikations-Gate:**
+   - `cargo fmt --all --check`
+   - `cargo clippy --workspace --all-targets -- -D warnings`
+   - `cargo test --workspace --locked`
+   - `cargo deny check`

@@ -1,48 +1,27 @@
 # STATUS.md — `contextra-graph` (Live-Board)
 
-> Pflege-Regeln → `AGENTS.md` §5. Erledigte Detailnotizen werden zu **einer Zeile** verdichtet; max. ~10 offene Handoffs.
+> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.0, HEAD `a4dfa1e79`).
+> Pflege-Regeln → `AGENTS.md` §3. Erledigte Details werden zu einer Zeile verdichtet.
 
 ## 1. Gesamtstand
-| Feld | Wert |
-|---|---|
-| Phase | Spezifikation abgeschlossen (Audit + `DEC-01..15`); Implementierung **0/10 WPs** |
-| Basis-HEAD | `a462065` (2026-11-30) |
-| Letzter verifizierter Build/Test | **keiner** — Audit rein statisch (kein `cargo` in der Erstellungs-Umgebung). Alte Angabe „133/133 Tests grün" (`lib.rs`) ist veraltet (IST ≈404 Testfunktionen) |
-| Aktive Blocker | (B1) Toolchain-Pin 1.89 nicht installierbar → `RUSTUP_TOOLCHAIN=stable` (Root-`CLAUDE.md` §3); (B2) `GraphErasure` wartet auf Ports-Erasure-Arbeit (`X-05`) |
-| Kritischer Pfad | WP-01 → WP-04 → WP-06 ∥ WP-07 → WP-08 |
-| P0-Befunde | V-01 Hyperedge-Verlust nach Neustart · V-02 Purger/Erasure · V-03 Cascade-Queue · V-04 Vollklon pro Mutation |
+- **Phase:** MSA v3.0 Abgleich abgeschlossen; **0/10 WPs** umgesetzt.
+- **Letzter verifizierter Build-/Test-Stand:** `049_stress__graph.log` zeigte 3 rote Release-Tests (`R-03c`); statischer Audit identifizierte 3 produktive `.expect()`-Stellen in `src/csr/inner/cow.rs:176,183,283` (`R-1`).
+- **Aktive Blocker:** 3 rote Release-Tests (`WP-01` / `R0.1`); P0-Performance/Correctness: `ppr/snapshot.rs` Rebuild (`R-03a`), 15 `Arc`-Collections in `GraphInner` (`R-03b`), 3 `.expect()` in `cow.rs` (`R-1`), Hyperedge-Reload (`WP-06`/`WP-07`).
 
 ## 2. Work-Package-Board
-| WP | Titel | Status | Owner/Lock | Berührte Dateien (Kurz) | Abhängigkeiten | Nächster Schritt |
+| WP-ID | Titel | Status | Owner/Lock | Berührte Dateien (Kurz) | Abhängigkeiten | Nächster Schritt |
 |---|---|---|---|---|---|---|
-| WP-01 | Manifest, Features, Orphans, Basis | TODO | – | `Cargo.toml`, `lib.rs`, `README.md`, `capabilities.fragment.toml`, `test_doubles.rs`, −`contract.rs`, −`storage.rs` | – | Cargo-Features umbauen, Baseline `cargo check` je Matrix-Zelle erfassen |
-| WP-02 | Fehlermodell | TODO | – | `error.rs` | WP-01 | `ContextraError`-Varianten lesen, `From` schreiben |
-| WP-03 | Determinismus & Traversal-Alloc | TODO | – | `ppr/**`, `path_rag/**`, `tl_hfd/**`, `apprh/**`, `community.rs`, `provider.rs`, `csr/graph_index/traversal.rs` | WP-01 | Permutationstest als Rot-Test anlegen |
-| WP-04 | Snapshot/Staging, Keys, Config | TODO | – | `csr/inner/**`, `csr/types.rs`, `csr/graph_write/{mod,entity,edge_mutation,collection_mutation}.rs`, `csr/keys.rs`, `csr.rs` | WP-01 | Mutations-Bench (Baseline) anlegen, dann Staging-Trennung |
-| WP-05 | Commit/Rollback/`remove_entity` | TODO | – | `csr/graph_index/{mod,mutations}.rs`, `csr/graph_read/mod.rs`, `provenance.rs` | WP-04 | – (wartet) |
-| WP-06 | Loader/Keyspace/Recovery | TODO | – | `csr/graph_persist.rs`, `fuzz/**` | WP-04 | – (wartet) |
-| WP-07 | Hyperedge/Cascade-Durability, IDs | TODO | – | `hyperedge.rs`, `cascade.rs`, `csr/graph_write/{hyperedge,tombstone}.rs`, `entity_extraction.rs` | WP-04 | – (wartet) |
-| WP-08 | Erasure-Primitive | TODO | – | `purger.rs`, `erasure.rs` | WP-01, 05, 06, 07 | – (wartet) |
-| WP-09 | Loom/Stress | TODO | – | `tests/loom_*`, `tests/lock_order_stress.rs` | WP-05, 07 | – (wartet) |
-| WP-10 | Hardening-Sweep, Abschluss-Sync | TODO | – | Restdateien, 5 Markdown-Dateien | alle | – (wartet) |
-Status-Werte: `TODO | IN_PROGRESS | BLOCKED | REVIEW | DONE`. Owner-Lock = `<Name/Agent>@<YYYY-MM-DD>`; ohne Lock darf kein WP-Besitz-File geändert werden.
+| `WP-01` | Release-Tests (`R-03c`), Manifest, Orphans (`R0.1`) | **TODO** | – | `Cargo.toml`, `lib.rs`, `basic_tests.rs`, `context_tests.rs`, −`contract.rs`, −`storage.rs` | – | 3 Release-Tests fixen, harte Deps |
+| `WP-02` | Fehlermodell (`From<GraphError>`) | **TODO** | – | `error.rs`, `tests/error_mapping.rs` | `WP-01` | `From`-Impl schreiben |
+| `WP-03` | Zero-Copy-PPR (`R-03a`) & Determinismus (`R2.4`) | **TODO** | – | `ppr/**` (`snapshot.rs`), `traversal.rs`, `community.rs`, `percolation.rs` | `WP-01` | `compute_ppr_at` auf Zero-Copy-View |
+| `WP-04` | Base+Delta (`R-03b`), `cow.rs` 0-Panic (`R-1`), Keys | **TODO** | – | `csr/inner/**` (`cow.rs`, `mod.rs`), `csr/keys.rs`, `csr/graph_write/*` | `WP-01` | 3 `.expect()` raus, Staging trennen |
+| `WP-05` | Commit, Rollback, `remove_entity` | **TODO** | – | `csr/graph_index/*`, `csr/graph_read/mod.rs` | `WP-04` | Wartet auf `WP-04` |
+| `WP-06` | Loader, Keyspace (`key_prefix`), Recovery | **TODO** | – | `csr/graph_persist.rs`, `fuzz/**` | `WP-04` | Wartet auf `WP-04` |
+| `WP-07` | Hyperedge-/Cascade-Durability & Atomic IDs | **TODO** | – | `hyperedge.rs`, `cascade.rs`, `csr/graph_write/{hyperedge,tombstone}.rs` | `WP-04` | Wartet auf `WP-04` |
+| `WP-08` | Rückbau ~4,9k LOC (`D-33`/`D-34`) & `bincode` (`R-7`) | **TODO** | – | `Cargo.toml`, `lib.rs`, −11 tote Module (`D-33`) + −`purger.rs` | `WP-05,06,07` | Wartet auf `WP-05..07` |
+| `WP-09` | Loom & Lock-Order-Stress | **TODO** | – | `tests/loom_snapshot_commit.rs`, `tests/lock_order_stress.rs` | `WP-05,07,08` | Wartet auf `WP-08` |
+| `WP-10` | Indexing-Lint (`[]` → `.get()`) & Doku-Sync | **TODO** | – | Restdateien, `*.md` | alle | Abschluss-Sweep |
 
-## 3. Cross-Crate-Übergaben (außerhalb des Crates, Besitz: jeweiliges Crate)
-| ID | Ziel-Crate/Datei (IST) | Aktion | Voraussetzung | Bezug |
-|---|---|---|---|---|
-| X-01 | `contextra-engine` `collection/relate.rs:177` | Hyperedge-Persistenz über `CsrGraph::persist_hyperedge` (kanonischer Key) statt eigenem `__rel:…{dezimal}`-Key | WP-04, WP-07 | DEC-07, V-01 |
-| X-02 | `contextra-engine` `contextra_impl/collections.rs:72,182` | pro Kollektion `CsrGraphConfig.key_prefix` setzen, `load_from_storage_with_config` nutzen (K-38) | WP-04, WP-06 | DEC-07, V-19 |
-| X-03 | `contextra-engine` `collection/maintenance.rs` (Recovery) | `load_core` + explizites Supersedes-Replay | WP-06 | DEC-07 |
-| X-04 | `contextra-engine` `transaction/db_transaction_commit.rs:94,123,338` | Reihenfolge Storage-Commit → `graph.commit` verifizieren/erzwingen; 3 `remove_entity`-Aufrufer committen danach (kompatibel mit stage-only) | WP-05 | DEC-04, DEC-05 |
-| X-05 | `contextra-ports` / `contextra-engine` | `GraphErasure` (`ErasureLayer`, `LAYER_GRAPH`) + Registrierung; Signatur am HEAD verifizieren | WP-08 + Ports A-x | DEC-09, V-02 |
-| X-06 | `contextra-engine` `collection/relate.rs:132` | Info: `role_doc_id.inner() as u32` schneidet ab (Kollisionsrisiko RoleId); nicht Graph-Besitz | – | – |
-
-## 4. Offene Übergaben / Handoff-Notizen
-Format: `[YYYY-MM-DD] [Autor/Agent] [WP-xx]: Fakten & Aktion`
-- [2026-11-30] [claude/spec] [WP-01]: `contract.rs` und `storage.rs` sind nicht in `lib.rs` deklariert (dead). `tokio_test` fehlt in `[dev-dependencies]` (README-Doctest unbelegt). LICENSE-Dateien existieren nicht im Crate. Aktion: lt. PLAN WP-01.
-- [2026-11-30] [claude/spec] [WP-04]: Stubs `benches/graph_mutation_bench.rs` + `[[bench]]`-Eintrag legt WP-01 an; WP-04 füllt. `impl GraphCollectionMutation` wandert unverändert nach `csr/graph_write/collection_mutation.rs` (danach Besitz WP-07).
-- [2026-11-30] [claude/spec] [WP-05]: `DocEdgeIndex::record` hat kein Tx-Tag → Erweiterung `record_with_tx` + `forget_tx(tx)` in `provenance.rs` (Besitz WP-05; WP-08 nutzt nur lesend).
-- [2026-11-30] [claude/spec] [WP-06]: Edge-Key-Split an `:` ist sicher, solange `EntityId::as_bytes()` Dezimalstring liefert (`contextra-types` `ids.rs:343`); Änderung dort bricht Format → Migration.
-- [2026-11-30] [claude/spec] [WP-07]: `GraphMutationError::{LockAcquisitionTimeout, EpochReclamationPending}` werden nie erzeugt; nicht entfernen (`non_exhaustive`, Port-Mapping).
-- [2026-11-30] [claude/spec] [WP-09]: `loom = "0.7"` wird crate-lokal geführt (engine/crypto/mvcc); kein Workspace-Dep. Verfügbarkeit offline ungeprüft.
-- [2026-11-30] [claude/spec] [alle]: Erstellung ohne `cargo`; alle Aussagen „bricht/baut nicht" (`--no-default-features`, Indexing-Lint, `docid-128`) sind **statisch abgeleitet** → in WP-01/WP-10 als erste Aktion per Build bestätigen oder korrigieren.
+## 3. Offene Übergaben / Handoff-Notizen
+- `[2026-12-01] [principal-eng] [MSA-v3.0]`: `API.md`, `SPEC.md`, `PLAN.md`, `STATUS.md` und `AGENTS.md` auf `docs/SPEC.md` (MSA v3.0) aktualisiert. `GraphErasure` (`X-05`) entfällt durch `D-34`; ~4,9k LOC tote Module (`D-33`) in `WP-08` zum Rückbau eingeplant; `R-03a..c` (`ppr/snapshot.rs`, 15 `Arc`-Collections, 3 Release-Tests + 3 `.expect()` in `cow.rs`) in `WP-01`/`WP-03`/`WP-04` verankert.
+- `[2026-12-01] [principal-eng] [WP-04/06/07 → contextra-engine]`: Nach `WP-04/06/07` muss `contextra-engine` (`collection/relate.rs:177`, `contextra_impl/collections.rs`, `maintenance.rs`) auf kanonischen Hyperedge-Key, `key_prefix` und `load_core` adaptiert werden.

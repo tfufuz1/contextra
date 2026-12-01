@@ -1,34 +1,33 @@
 # AGENTS.md — `contextra-db`
 
-> Crate-spezifische Anweisungen. Ergänzen `/AGENTS.md` und `/CLAUDE.md`. Bei Widerspruch gilt die Rangfolge aus `docs/SPEC.md` §2: Norm → `capabilities.toml` → Code am HEAD → Detaildokumente.
+> Crate-spezifische Governance. Ergänzt `/AGENTS.md`. Bei Widerspruch gilt `docs/SPEC.md` §2: `docs/SPEC.md` (MSA v3.1) → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am `HEAD` → Crate-Doku.
 
 | Merkmal | Wert |
-| --- | --- |
+|---|---|
 | Pfad | `crates/contextra-db` |
-| Ring / Klasse | Ring 3 / C |
-| Reife (Manifest) | beta |
-| Unsafe | nein (Workspace-Lint `unsafe_code = deny`) |
-| Interne Abhängigkeiten (Obergrenze, Manifest) | `contextra-checkpoint`, `contextra-crypto`, `contextra-engine`, `contextra-graph`, `contextra-ports`, `contextra-rank`, `contextra-store`, `contextra-sys`, `contextra-text`, `contextra-types`, `contextra-vector` |
-| Features (`Cargo.toml`) | `background-maintenance`, `bench`, `coherence-bonus-fusion`, `default`, `edge-reinforcement-learning`, `experimental-diskann`, `graph-connectivity-health`, `reranking`, `volatile-vault` |
-| Detailspezifikation | – (keine eigene Detailspezifikation; Migrationsstand im jeweiligen PR) |
+| Ring / Klasse / Status | Ring 3 / C / **DEPRECATED (Auflösung in `R2.4`, `D-28`)** |
+| Unsafe | verboten (`#![forbid(unsafe_code)]`) |
+| Konsumenten (IST) | `crates/contextra`, `crates/contextra-bench` |
 | Testbefehl | `cargo test -p contextra-db --locked` |
 
-## Zweck und Module
-Collection-Verwaltung, Hybridsuche und flüchtiger Vault (Feature `volatile-vault`). Der Migrationsstatus gehört in den jeweiligen PR, nicht in eine eigene Datei.
+## 1. Kontextschonende Lesereihenfolge
+1. `AGENTS.md` (diese Datei)
+2. `STATUS.md` (Board & Migrationsstand)
+3. `API.md` (eingefrorene Surface & Konsumenten)
+4. `SPEC.md` (`DEC-01`..`DEC-03` zur Auflösung)
+5. `PLAN.md` (`WP-01`..`WP-03` für `R2.4`)
 
-## Harte Regeln
-- **Keine neuen Features in diesem Crate.** Neue Funktionalität geht nach `contextra` oder in die passende Schicht. Ausnahme: Korrekturen mit Testnachweis.
-- Jede öffentliche Funktion, die verschoben wird, bekommt einen Kompatibilitätspfad mit `#[deprecated]` und einer Migrationsnotiz, bevor sie entfernt wird.
-- Die 45 Testdateien in `tests/` bilden das Verhaltensnetz. Vor jeder Verschiebung grün, nach der Verschiebung unverändert grün.
-- Das Manifest erlaubt bis zu elf interne Abhängigkeiten. Jede Migration prüft die Zyklenfreiheit (`cargo tree -p contextra-db`).
+## 2. Harte Regeln
+- **Striktes Feature-Freeze (`D-28`):** Keine neuen Features, keine neuen `pub`-Symbole und keine neuen Abhängigkeiten in `contextra-db`. Neue Funktionalität gehört ausschließlich nach `contextra-engine` oder `contextra`.
+- **Migrationsdisziplin:** Vor dem Löschen (`WP-03`) müssen alle erhaltenswerten Integrationstests nach `crates/contextra/tests/` verschoben (`R-9` Konsolidierung) und `contextra` + `contextra-bench` direkt auf `contextra-engine` umgestellt sein.
+- **Kein totes Re-Export-Wachstum:** `homeostat`, `pid_latency_controller`, `multistep` und `volatile_vault` werden nicht gepflegt, sondern in `R2.4` ersatzlos entfernt.
 
-## Verifikation
-- `cargo test -p contextra-db --locked`
-- `cargo test --workspace --locked` nach jedem Migrationsschritt
-- `cargo tree -p contextra`
+## 3. Synchronisations-Trigger-Matrix
+| Änderung | Pflicht-Update |
+|---|---|
+| Test-Migration, Konsumenten-Umstellung oder Löschvorbereitung | `PLAN.md` + `STATUS.md` (§2 Board, §3 Handoff) |
+| Änderung an `API`-Re-Exports (nur Notfall-Fix) | `API.md` (§2) + `SPEC.md` |
+| Endgültige Löschung (`WP-03`) | `ext:Cargo.toml`, `ext:capabilities.toml`, `crates/contextra/{API,SPEC,AGENTS}.md` |
 
-## Optimierungsfokus
-Entfernung von Duplikatlogik; keine zusätzliche Indirektion im Suchpfad.
-
-## Bekannte Befunde
-- Ein früherer Verweis auf einen „Falt-Plan“ zeigt auf kein Repository-Dokument. Migrationsstand im PR festhalten.
+## 4. Definition of Done (DoD)
+Für Zwischenschritte: `cargo test -p contextra-db --locked` und `cargo test --workspace --locked` grün; `STATUS.md` aktualisiert. Für `WP-03` (`R2.4`): `crates/contextra-db/` entfernt und `cargo test --workspace --locked` grün.

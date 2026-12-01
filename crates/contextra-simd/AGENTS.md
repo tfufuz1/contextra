@@ -1,38 +1,41 @@
 # AGENTS.md — `contextra-simd`
 
-> Crate-spezifische Anweisungen. Ergänzen `/AGENTS.md` und `/CLAUDE.md`. Bei Widerspruch gilt die Rangfolge aus `docs/SPEC.md` §2: Norm → `capabilities.toml` → Code am HEAD → Detaildokumente.
+> Crate-spezifische Sync- & Governance-Regeln. Ergänzen `/AGENTS.md` und `/CLAUDE.md`.
+> Norm-Rangfolge (`docs/SPEC.md` §2): `docs/SPEC.md` (MSA v3.1) → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am HEAD → `SPEC.md` (Crate).
 
 | Merkmal | Wert |
 | --- | --- |
-| Pfad | `crates/contextra-simd` |
-| Ring / Klasse | Ring 0 / A |
-| Reife (Manifest) | beta |
-| Unsafe | ja (Insel, `// SAFETY:` Pflicht) |
-| Interne Abhängigkeiten (Obergrenze, Manifest) | `contextra-types` |
-| Features (`Cargo.toml`) | `default`, `serde`, `simd-avx512`, `std`, `types-compat` |
-| Detailspezifikation | – |
-| Testbefehl | `cargo test -p contextra-simd --locked` |
+| Pfad / Ring / Klasse / Reife | `crates/contextra-simd` / Ring 0 / A / beta |
+| Unsafe | **Erlaubte Insel** (`R-2`; jeder Block/jede `unsafe fn` mit `// SAFETY:`) |
+| Interne Abhängigkeiten (`docs/SPEC.md` §3.1) | `contextra-types` (optional über `types-compat`) |
+| Features (`Cargo.toml`) | `default = ["std"]`, `std`, `simd-avx512`, `types-compat`, `serde` |
+| Testbefehl | `cargo test -p contextra-simd --locked` (Fallback: `RUSTUP_TOOLCHAIN=stable`) |
 
-## Zweck und Module
-Kernel: `kernels/scalar.rs` (Referenz), `kernels/neon.rs` (ARM), AVX2 und AVX-512 (Feature `simd-avx512`). Der Dispatcher wählt zur Laufzeit den schnellsten verfügbaren Pfad.
+## 1. Kontextschonende Lesereihenfolge
+1. `AGENTS.md` (diese Datei)
+2. `STATUS.md` (Live-Board, Blocker, Handoffs)
+3. `API.md` (nur bei Änderungen an `pub`-API, Features oder `KernelTable`-Sichtbarkeit)
+4. `SPEC.md` (nur relevante `DEC-xx`, Safety-Invarianten §4, Schnittstellentabelle §5)
+5. `PLAN.md` (nur dein zugewiesenes `WP-xx` + Disjunktheitstabelle)
+6. Erst danach gezielt `src/`-Dateien per `rg` / Line-Range lesen.
 
-## Fachliche Schwerpunkte
-Vektorisierung von Dot-Product und Cosinus, Speicherausrichtung, Tail-Behandlung, FMA, Differenztests gegen den Skalarpfad. Benchmarks auf produktionsnahen Dimensionen (typisch 384 bis 1536).
+## 2. Synchronisations-Trigger-Matrix
+| Änderung | Pflicht-Update (im selben PR) |
+| --- | --- |
+| `pub`-Item, `lib.rs`-Re-Exports, `Cargo.toml` (Features/Deps) | `API.md` |
+| Interne Kernels, `KernelTable`-Sichtbarkeit, `// SAFETY:`-Invarianten, Fused-NaN-Logik | `SPEC.md` |
+| WP-Abschluss, Split, Scope-Änderung oder neue Schwachstelle | `PLAN.md` **und** `STATUS.md` |
+| Neue Architekturentscheidung | Neue `DEC-xx` (fortlaufend) in `SPEC.md` §1 |
 
-## Harte Regeln
-- Der skalare Pfad ist die Wahrheit. Jeder SIMD-Kernel wird differenziell gegen ihn getestet, mit definierten Toleranzen.
-- Jeder `unsafe`-Block und jede `unsafe fn` braucht `// SAFETY:` mit den vorausgesetzten CPU-Features und der Längenprüfung.
-- Feature-Detection darf nicht übersprungen werden. Ein Kernel läuft nie auf einer CPU ohne das Feature.
-- `types-compat` bleibt eine reine Konvertierungsschicht.
-- Keine Panics bei Längenunterschieden. Typisierter Fehler oder definiertes Verhalten.
+## 3. Harte Regeln
+- **Unsafe-Insel (`R-2`):** `#![deny(unsafe_op_in_unsafe_fn)]` bleibt aktiv; `#![allow(clippy::missing_safety_doc, unused_unsafe)]` in `src/lib.rs:28-29` wird entfernt (`WP-01`). Jeder `unsafe`-Block und jede `unsafe fn` dokumentiert `// SAFETY:` (CPU-Feature-Garantie + Slice-Längen-Vorbedingung).
+- **Skalar-Referenz:** `kernels/scalar.rs` ist 100 % safe (`#![forbid(unsafe_code)]`-fähig) und die normative Wahrheit für alle Differential- und Miri-Tests (`§8.1`).
+- **Integrierte NaN/Inf-Prüfung (`§7.3`, `§8.3`):** `compute_distance` (untrusted) fusioniert `all_finite` in die Distanz-Schleife und hält `compute_distance <= 1,2x simd_auto`.
+- **Zero-Panic:** Keine `unwrap`/`expect`/`panic!`/Slice-Indexierung `[]` in `src/` (Längenfehler liefern `Err(SimdError::InvalidInput)`).
 
-## Verifikation
-- `cargo test -p contextra-simd --locked`
-- `cargo bench -p contextra-simd` (Regressionen)
-- Tests auf ARM und x86, sofern verfügbar.
-
-## Optimierungsfokus
-Loop-Unrolling mit mehreren Akkumulatoren; weniger Horizontal-Operationen; Prefetching nur, wenn gemessen sinnvoll.
-
-## Bekannte Befunde
-- Keine am HEAD offen.
+## 4. Definition of Done (DoD)
+1. Code im zugewiesenen `WP`-Scope sauber implementiert.
+2. `cargo fmt --all --check`, `cargo clippy -p contextra-simd --all-targets -- -D warnings`, `cargo test -p contextra-simd --locked` und `cargo test -p contextra-simd --all-features --locked` grün.
+3. Bei `pub`- oder Distanz-Änderung: `cargo test -p contextra-vector --locked` grün + `cargo bench -p contextra-simd` ohne Regression (> 1,2× Schwelle).
+4. `API.md`, `SPEC.md`, `PLAN.md` und `STATUS.md` gemäß Trigger-Matrix synchronisiert.
+5. Ehrlicher Prüfbericht (ausgeführte vs. nicht ausgeführte Checks).

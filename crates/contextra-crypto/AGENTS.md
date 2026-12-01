@@ -1,41 +1,42 @@
 # AGENTS.md — `contextra-crypto`
 
-> Crate-spezifische Anweisungen. Ergänzen `/AGENTS.md` und `/CLAUDE.md`. Bei Widerspruch gilt die Rangfolge aus `docs/SPEC.md` §2: Norm → `capabilities.toml` → Code am HEAD → Detaildokumente.
+> Crate-spezifische Sync- & Governance-Regeln. Ergänzen `/AGENTS.md` und `/CLAUDE.md`.
+> Norm-Rangfolge (`docs/SPEC.md` §2): `docs/SPEC.md` (MSA v3.1) → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am HEAD → `SPEC.md` (Crate).
 
 | Merkmal | Wert |
 | --- | --- |
-| Pfad | `crates/contextra-crypto` |
-| Ring / Klasse | Ring 0 / A |
-| Reife (Manifest) | beta |
-| Unsafe | nein (Workspace-Lint `unsafe_code = deny`) |
-| Interne Abhängigkeiten (Obergrenze, Manifest) | `contextra-ports`, `contextra-types` |
-| Features (`Cargo.toml`) | `cloud-egress-guard`, `default`, `legacy-erasure`, `test-utils` |
-| Detailspezifikation | `docs/contextra-crypto-spezifikation.md` (SPEC-CRYPTO-001 v1.0) |
-| Testbefehl | `cargo test -p contextra-crypto --locked` |
+| Pfad / Ring / Klasse / Reife | `crates/contextra-crypto` / Ring 0 / A / beta |
+| Unsafe | verboten (`#![forbid(unsafe_code)]`) |
+| Interne Abhängigkeiten (`docs/SPEC.md` §3.1) | `contextra-ports`, `contextra-types` |
+| Features (`Cargo.toml`, SOLL) | `default = []` (nach `R0.2` Rückbau von `legacy-erasure`, `test-utils`, `cloud-egress-guard`) |
+| Testbefehl | `cargo test -p contextra-crypto --locked` (Fallback: `RUSTUP_TOOLCHAIN=stable`) |
 
-## Zweck und Module
-`aead` (`seal_record_with_nonce`, `open_record`), `dek` (`Dek`), Schlüsseltypen (`SecretKey`, `Secret`, `VolatileEncryptionKey`, `UnitKey`), Integritätsketten, Egress-Verschlüsselung und HMAC. Features u. a. `cloud-egress-guard`, `legacy-erasure`, `test-utils`.
+## 1. Kontextschonende Lesereihenfolge
+1. `AGENTS.md` (diese Datei)
+2. `STATUS.md` (Live-Board, Blocker, Handoffs)
+3. `API.md` (nur bei Änderungen an `pub`-API, Features oder `MFW3`-Format)
+4. `SPEC.md` (nur relevante `DEC-xx`, Invarianten §4, Schnittstellentabelle §5)
+5. `PLAN.md` (nur dein zugewiesenes `WP-xx` + Disjunktheitstabelle)
+6. Erst danach gezielt `src/`-Dateien per `rg` / Line-Range lesen.
 
-## Harte Regeln
-- **INV-CRYPTO-CONSTANT-TIME-1:** Alle Vergleiche von Hashes, Schlüsseln und Tags laufen über `subtle::ConstantTimeEq`. Kein `==` auf Geheimnisse.
-- **INV-CRYPTO-ZEROIZE-1:** Alle Schlüsseltypen implementieren `ZeroizeOnDrop`. `Debug` und `Display` zeigen `[REDACTED]`.
-- Eigene Krypto-Konstruktionen sind verboten. Nur geprüfte Primitive aus etablierten Crates.
-- Nonce-Wiederverwendung wird durch AES-GCM-SIV abgefedert, gilt aber nicht als erlaubt. Nonce-Erzeugung und -Verwaltung sind dokumentiert und getestet.
-- Keine rechtlichen Compliance-Aussagen im Code oder in der Doku (Nicht-Ziel laut README).
-- Jede Änderung an Schlüsselformaten ist ein Migrationsfall. Testvektoren und Round-Trip-Tests erweitern.
-- Fehlermeldungen dürfen keine Schlüsselinformationen preisgeben.
+## 2. Synchronisations-Trigger-Matrix
+| Änderung | Pflicht-Update (im selben PR) |
+| --- | --- |
+| `pub`-Item, `lib.rs`-Re-Exports, `Cargo.toml` (Features/Deps), `MFW3`/HKDF-Format | `API.md` |
+| Interne Module, Invarianten (`Zeroize`, `ConstantTimeEq`), Fehlermodell | `SPEC.md` |
+| WP-Abschluss, Split, Scope-Änderung oder neue Schwachstelle | `PLAN.md` **und** `STATUS.md` |
+| Neue Architekturentscheidung | Neue `DEC-xx` (fortlaufend) in `SPEC.md` §1 |
 
-## Verifikation
-- `cargo test -p contextra-crypto --locked`
-- `cargo clippy -p contextra-crypto --all-targets -- -D warnings`
-- `cargo bench -p contextra-crypto` (zwei Benchmark-Dateien in `benches/`)
-- `cargo deny check`
+## 3. Harte Regeln
+- **Rückbau-Disziplin (`D-29`, `R0.2`):** Reduktion auf ~800 LOC (`KeyManager` + `WalHmac`/`IntegrityVerifier`/`verify_wal_chain_completeness`). Keine `ed25519-dalek` (`RUSTSEC-2026-0620`), `lru` (`RUSTSEC-2026-0253`) oder `bincode` (`RUSTSEC-2025-0141`).
+- **`INV-CRYPTO-CONSTANT-TIME-1`:** Jeder Tag-/HMAC-Vergleich läuft über `subtle::ConstantTimeEq`. Kein `==` auf Geheimnisse oder MACs.
+- **`INV-CRYPTO-ZEROIZE-1`:** Alle Schlüsselpuffer nutzen `Zeroizing<[u8; 32]>` / `ZeroizeOnDrop`; `Debug` zeigt `***REDACTED***`.
+- **Keine eigene Krypto & keine Secrets in Errors:** Nur geprüfte Primitive (`aes-gcm-siv`, `hkdf`, `hmac`, `sha2`); Fehlermeldungen enthalten niemals Schlüssel- oder Klartextdaten.
+- **Zero-Panic & kein `unsafe`:** `#![forbid(unsafe_code)]`, keine `unwrap`/`expect`/`panic!`/Slice-Indexierung `[]` im Produktionscode.
 
-## Fachliche Schwerpunkte
-Schlüsselableitung mit Domänentrennung (HKDF-Labels), Argon2-Parameterwahl, Testvektoren aus RFCs, Seitenkanal-Bewusstsein.
-
-## Optimierungsfokus
-Wiederverwendung von Cipher-Instanzen; Vermeidung unnötiger Kopien geheimer Daten; LRU-Caching nur mit Zeroize der Einträge.
-
-## Bekannte Befunde
-- Keine am HEAD offen.
+## 4. Definition of Done (DoD)
+1. Code im zugewiesenen `WP`-Scope sauber implementiert.
+2. `cargo fmt --all --check`, `cargo clippy -p contextra-crypto --all-targets -- -D warnings`, `cargo test -p contextra-crypto --locked` und `cargo deny check` grün.
+3. Bei `pub`-Änderung: `cargo test -p contextra-store --locked` und `cargo check -p contextra-mcp --locked` grün.
+4. `API.md`, `SPEC.md`, `PLAN.md` und `STATUS.md` gemäß Trigger-Matrix synchronisiert.
+5. Ehrlicher Prüfbericht (ausgeführte vs. nicht ausgeführte Checks).

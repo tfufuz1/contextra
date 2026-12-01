@@ -1,2 +1,4 @@
+# Workspace Cargo-Aliase (Lints sind zentral in Cargo.toml [workspace.lints] und clippy.toml definiert).
 [alias]
-xtask = "run --package xtask --"
+check-ws = "check --workspace --locked"
+clippy-ws = "clippy --workspace --all-targets -- -D warnings"

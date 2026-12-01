@@ -1,38 +1,42 @@
 # AGENTS.md — `contextra-text`
 
-> Crate-spezifische Anweisungen. Ergänzen `/AGENTS.md` und `/CLAUDE.md`. Bei Widerspruch gilt die Rangfolge aus `docs/SPEC.md` §2: Norm → `capabilities.toml` → Code am HEAD → Detaildokumente.
+> Crate-spezifische Sync- & Governance-Regeln. Ergänzen `/AGENTS.md` und `/CLAUDE.md`.
+> Norm-Rangfolge (`docs/SPEC.md` §2): `docs/SPEC.md` (MSA v3.1) → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am HEAD → `SPEC.md` (Crate).
 
 | Merkmal | Wert |
 | --- | --- |
-| Pfad | `crates/contextra-text` |
-| Ring / Klasse | Ring 0 / A |
-| Reife (Manifest) | beta |
-| Unsafe | nein (Workspace-Lint `unsafe_code = deny`) |
-| Interne Abhängigkeiten (Obergrenze, Manifest) | `contextra-ports`, `contextra-types` |
-| Features (`Cargo.toml`) | `bm25f`, `default`, `docid-128`, `experimental`, `inspect`, `ports-compat`, `serde`, `std`, `tracing`, `types-compat` |
-| Detailspezifikation | `docs/contextra-text-SPEC.md` |
-| Testbefehl | `cargo test -p contextra-text --locked` |
+| Pfad / Ring / Klasse / Reife | `crates/contextra-text` / Ring 0 / A / beta |
+| Unsafe | verboten (`#![forbid(unsafe_code)]`) |
+| Interne Abhängigkeiten (`docs/SPEC.md` §3.1) | `contextra-ports`, `contextra-types` (optional über `types-compat`) |
+| Features (`Cargo.toml`) | `default = ["std", "types-compat"]`, `types-compat`, `ports-compat`, `docid-128`, `bm25f`, `inspect`, `std` |
+| Testbefehl | `cargo test -p contextra-text --locked` (Fallback: `RUSTUP_TOOLCHAIN=stable`) |
 
-## Zweck und Module
-`tokenizer`, `morphology` (`compound_splitter`, `trie`, `stopwords`, `passthrough`, `metrics`), `inverted` (mit `scanner`, `purge`, `morph_index`), `bm25`, `bm25f` (Feature), `wand`, `posting_list`, `memory_index`, `erasure`, `contract`, `domain` (`medical_de`, `legal_de`). Datendateien in `data/` und `src/data/` (per `include_str!` eingebunden).
+## 1. Kontextschonende Lesereihenfolge
+1. `AGENTS.md` (diese Datei)
+2. `STATUS.md` (Live-Board, Blocker, Handoffs)
+3. `API.md` (nur bei Änderungen an `pub`-API, Features oder Persistenzformaten)
+4. `SPEC.md` (nur relevante `DEC-xx`, Lock-Hierarchie §5, Schnittstellentabelle §6)
+5. `PLAN.md` (nur dein zugewiesenes `WP-xx` + Disjunktheitstabelle)
+6. Erst danach gezielt `src/`-Dateien per `rg` / Line-Range lesen.
 
-## Fachliche Schwerpunkte
-BM25-Referenzwerte, WAND-Korrektheit (Differenztests in `wand_differential.rs`), Kompositazerlegung mit Abwägung zwischen Precision und Recall, Umlaut-Behandlung (ä/ö/ü/ß, ae/oe/ue/ss).
+## 2. Synchronisations-Trigger-Matrix
+| Änderung | Pflicht-Update (im selben PR) |
+| --- | --- |
+| `pub`-Item, Re-Exports in `lib.rs`, `Cargo.toml` (Features/Deps), Persistenzformate (`CTM2`/`CTF2`/`plb:`) | `API.md` |
+| Interne Module, `pub(crate)`-Signaturen, Locks/Atomics, Invarianten | `SPEC.md` |
+| WP-Abschluss, Split, Scope-Änderung oder neue Schwachstelle | `PLAN.md` **und** `STATUS.md` |
+| Neue Architekturentscheidung | Neue `DEC-xx` (fortlaufend) in `SPEC.md` §2 |
 
-## Harte Regeln
-- **Snapshot-Isolation:** Leser sehen unveränderliche `IndexSnapshot`s. Schreiber blockieren Leser nicht länger als O(1).
-- Löschung läuft über Tombstones. Physische Freigabe ausschließlich über `compact`.
-- Jede Scoring-Änderung braucht Referenzwerte (`bm25_reference_values.rs`) und Property-Tests.
-- Morphologie-Änderungen brauchen Qualitätstests (`domain_vocab_quality.rs`) mit Vorher-Nachher-Vergleich.
-- Nach jeder Tokenizer-Änderung die Fuzz-Targets `fuzz_bm25_tokenize` und `fuzz_tokenizer_smoke` ausführen.
+## 3. Harte Regeln
+- **Rückbau & Löschsemantik (`D-34`, `R0.3`):** `erasure.rs`, `inverted/scanner.rs` und `inverted/purge.rs` werden entfernt; Löschung läuft atomar über Tombstones (`tbs:`, In-RAM-Set) + `compact()` / `drop_collection()`.
+- **Kein `bincode` (`R-7`, `R1.3`):** `CTM2` (28 B) und `CTF2` als Little-Endian-Codecs mit V1-Read-Only-Fallback + Fixture-Test.
+- **Skalierung & Korrektheit (`R-02a..d`, `R2.2`):** 0 LSM-Scans in `wand.rs` (In-RAM Tombstone-Set); `DeltaPostingBuffer` ($O(1)$ Insert, Batch-Merge ab 4.096 Postings); SIEVE-Cache mit 64 MiB Default-Budget & Staging-Buffer (kein Dirty-Read, $O(1)$-Rollback); `docid-128` ohne `as u64`-Truncation; `compound_splitter` prüft `min_component_len` je Teilkomponente.
+- **Lock-Hierarchie (`SPEC.md` §5):** `L0 CommitGate (tokio::sync::Mutex)` → `L1 staged` → `L2 resident` → `L3 {tombstones, delta_buffer, stats}` (nie L1–L3 über `.await`).
+- **Zero-Panic & Determinismus (`R-1`, `R-3`):** Keine `unwrap`/`expect`/`panic!`/Slice-Indexierung `[]` im Produktionscode; Treffer total geordnet (Score ↓, `DocId` ↑).
 
-## Verifikation
-- `cargo test -p contextra-text --locked`
-- `cargo test -p contextra-text --all-features --locked`
-- `cargo bench -p contextra-text`
-
-## Optimierungsfokus
-Posting-Kompression; Skip-Listen; Block-Größen für WAND; Stoppwort-Lookup per Hash oder Trie.
-
-## Bekannte Befunde
-- Detailspezifikation: `docs/contextra-text-SPEC.md`.
+## 4. Definition of Done (DoD)
+1. Code im zugewiesenen `WP`-Scope sauber implementiert.
+2. `cargo fmt --all --check`, `cargo clippy -p contextra-text --all-targets -- -D warnings`, `cargo test -p contextra-text --locked`, `cargo test -p contextra-text --no-default-features --locked` und `cargo test -p contextra-text --all-features --locked` grün.
+3. Bei `pub`/Port-Änderung: `cargo check --workspace --locked` und `cargo test -p contextra-engine --locked` grün.
+4. `API.md`, `SPEC.md`, `PLAN.md` und `STATUS.md` gemäß Trigger-Matrix synchronisiert.
+5. Ehrlicher Prüfbericht (ausgeführte vs. nicht ausgeführte Checks).

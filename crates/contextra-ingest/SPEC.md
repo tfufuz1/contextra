@@ -1,69 +1,38 @@
-# SPEC.md: `contextra-ingest`
+# SPEC.md — `contextra-ingest` (interne Architektur & Entscheidungen)
 
-> **Ring 4** · **Klasse A** (Isolierter Baukasten) · Reifegrad `stable` · Unsafe: `forbid(unsafe_code)` · Status: SPEC v4.0 konform
+> **STATUS: DEPRECATED / ZUM RÜCKBAU VORGESEHEN (`D-32`, `WP R0.3`).**
+> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.1, §3.2 Nr. 1, `D-32`, HEAD `a4dfa1e79`).
+> Externe Grenze: `API.md` · Arbeitspakete: `PLAN.md` · Live-Status: `STATUS.md` · Regeln: `AGENTS.md`.
 
----
+## 1. Architekturentscheidungen (`DEC-xx`)
+- **DEC-01 Vollständiger Rückbau statt Reparatur (`docs/SPEC.md` §3.2, `D-32`, `WP R0.3`).** `crates/contextra-ingest/` umfasst 21.039 LOC, kompiliert aufgrund von 12 fehlenden schweren Parser-Dependencies (`lopdf`, `cfb`, `html5ever`, `calamine`, `mail-parser` u. a.) nicht und hat 0 Workspace-Konsumenten. Es wird vollständig per `git rm -r crates/contextra-ingest/` entfernt.
+- **DEC-02 Ersatz-Architektur in `contextra` (`D-32`).** Statt eines externen Ring-4-Formatparser-Crates erhält `crates/contextra` direkt einen schlanken, deterministischen UTF-8/Markdown/Code-Chunker (`<= 300 LOC`).
+- **DEC-03 Keine Ring-0–3-Abhängigkeiten.** Das Crate bleibt bis zur Löschung vollständig isoliert (0 Workspace-Dependencies, `#![forbid(unsafe_code)]`).
 
-## 1. Zweck & Abgrenzung
+## 2. Modul- & Abhängigkeitsgraph (IST am HEAD)
+| Modul (`src/`) | Verantwortung | Interne Importe | Interne Exporte |
+|---|---|---|---|
+| `lib.rs` | Root-Fassade & Re-Exports | `chunking::types`, `error` | `DocId`, `ContextChunk`, `ContextChunkLink`, `IngestError`, `LimitKind` |
+| `error.rs` | Typisierte Fehler & Limit-Kategorien | `format::FormatId` | `IngestError`, `LimitKind` |
+| `limits.rs`, `safe/` | Größen-, Tiefen-, Zip-Bomb- und XML-Limits | `error`, `format` | Guard-Typen für Extraktoren |
+| `format.rs`, `detect/`, `ir.rs`, `canonical.rs` | Formaterkennung, Zwischenrepräsentation, kanonischer Hash | `error`, `limits` | IR-Typen für Pipeline |
+| `formats/`, `extractor.rs`, `registry.rs`, `pipeline.rs` | Format-Extraktoren & Pipeline | `error`, `format`, `ir`, `limits`, `safe` | Extraktions-Pipeline |
+| `chunking/` (`types.rs`, `prose`, `tabular`, `paged`, `email`, `structured`, `fallback`) | Chunk-Typen & Chunking-Strategien | `error`, `ir` | `ContextChunk`, `ContextChunkLink`, `DocId` |
+| `fuzz_support.rs` | `#[doc(hidden)]` Fuzz-Harness-Einstieg | `pipeline`, `limits` | Fuzz-Wrapper |
 
-`contextra-ingest` ist ein zustandsloser, autarker Extraktions- und Chunking-Baustein für unstrukturierte und strukturierte Dateiformate (PDF, DOCX, PPTX, ODF, OLE/MSG, XLSX/CSV, HTML/EPUB, E-Mail, JSON/YAML/TOML, Plaintext).
+**Verbotene Abhängigkeiten:** Keine Abhängigkeiten auf `contextra-engine`, `contextra-store`, `contextra-ports` oder Netzwerk-/FS-I/O; kein `unsafe`.
 
-### Nicht-Ziele (Abgrenzung)
-* Kein I/O auf persistente Datenbanken oder Retrieval-Kerne (`contextra-store`, `contextra-engine`).
-* Keine Löschlogik oder Löschbeweise (`contextra-erasure`).
-* Keine dynamischen Netzwerkaufrufe oder externe Entity-Resolution (XXE-Schutz, Offline-Betrieb).
-* Keine Mandanten- oder Transaktions-Bindung (`TxId`, `TenantId`).
+## 3. Daten-Ownership & Zustandsmaschinen
+- Zustandslose Byte-Slice-/Stream-Verarbeitung (`&[u8]` → `IR` → `Vec<ContextChunk>`).
+- Alle Ressourcenlimits (`DocumentBytes`, `DecompressedBytes`, `CompressionRatio`, `ArchiveEntries`, `NestingDepth`, `XmlDepth`, `XmlEvents`, `TextBytes`, `Pages`, `TableCells`, `Chunks`, `PathLength`) fail-closed über `IngestError::LimitExceeded`.
+- Keine Persistenz, kein WAL, keine Zustandsmaschine über Aufrufe hinweg.
 
----
+## 4. Concurrency-, Lock- & Durability-Modell
+- **Concurrency:** Rein synchron, keine Locks (`Mutex`/`RwLock`), keine Atomics, kein `tokio`. Parallelisierung liegt beim Aufrufer.
+- **Durability / Tenant-Isolation:** Nicht anwendbar (reiner In-Memory-Transformator ohne Storage-Zugriff).
 
-## 2. Invarianten (INV-INGEST-*)
-
-| ID | Invariante | Prüfung |
-|---|---|---|
-| **INV-INGEST-BOUNDED-1** | **Beschränkte Erkennung:** Die Dateierkennung liest/analysiert strikt maximal `MAX_DETECT_BYTES` (64 KiB) ein, auch bei Streams ohne bekannte Länge. | `tests/inv_ingest_bounded_tests.rs`, `tests/detect_proptest.rs` |
-| **INV-INGEST-NO-ARCHIVE-BOMB-1** | **Archiv- & XML-Bombenschutz:** Dekomprimierung von ZIP/OOXML/ODF ist durch strikte Ratio-, Größen-, Eintrags- und Pfadlimits geschützt; Zip-Slip wird abgewiesen; XML-Tiefe und DTD/Entitäten sind blockiert. | `tests/inv_ingest_archive_bomb_tests.rs`, `fuzz_safe_archive`, `fuzz_safe_xml` |
-| **INV-ING-01** | **Vertikale Autarkie (Klasse A):** Keine internen Abhängigkeiten zu anderen `contextra-*` Crates im Produktionscode. | `cargo tree -p contextra-ingest -e normal --depth 1` |
-| **INV-ING-02** | **Zero-Panic:** Alle Parser und Chunking-Routinen sind fehlergekapselt und lösen niemals Panics aus. | `tools/zero_panic_analyzer.py` / `catch_unwind` |
-| **INV-ING-03** | **Ressourcen- und DoS-Schutz:** Striktes Einhalten von `IngestLimits` (Dokumentgröße, Entpackgröße, Dekompressionsverhältnis, XML-Tiefe, Rekursionstiefe). | `safe::archive::validate_zip_archive`, `SafeArchive`, `SafeXmlReader` |
-| **INV-ING-04** | **Deterministisches Chunking:** Identischer Eingabetext führt bei gleicher `ChunkingConfig` zu exakt identischen Chunks und Spans. | Proptests, `tools/determinism_guard.py` |
-| **INV-ING-05** | **XXE- und Injektionsschutz:** DTDs, externe Entitäten und gefährliche Skripte werden fail-closed abgewiesen oder neutralisiert. | XXE-Audit-Tests in `docx_test.rs`, `xml.rs` |
-
----
-
-## 3. Fehlermodell (`IngestError`)
-
-Alle Fehler werden typisiert und strukturiert über `crate::error::IngestError` kommuniziert:
-* `UnsupportedFormat`: Format wird vom Baustein oder den aktivierten Features nicht unterstützt.
-* `Encrypted`: Dokument ist kennwortgeschützt oder DRM-verschlüsselt.
-* `Corrupt`: Datei ist beschädigt, ungültig oder verletzt Syntaxregeln.
-* `LimitExceeded`: Überschreitung eines konfigurierten Sicherheitslimits (`LimitKind`).
-* `NoExtractableText`: Gültiges Dokument ohne Textinhalt.
-* `ParserPanic`: Isolierte Panik eines Drittanbieter-Parsers (gefangen via `catch_unwind`).
-* `Chunking`: Fehler während der Segmentierungsphase.
-
----
-
-## 4. Concurrency & Reentrancy
-
-* Alle Extractor- und Chunker-Implementierungen sind synchron, reentrant und `Send + Sync`.
-* Zustand existiert nur auf Aufrufer-Stack-Ebene (`ExtractContext`, `ResourceBudget`).
-* Parallelisierung erfolgt durch den Aufrufer (z. B. Dokumenten-Parallelität).
-
----
-
-## 5. Feature-Matrix (SPEC v4.0 G4)
-
-| Feature | Abhängigkeiten | Beschreibung |
-|---|---|---|
-| `default` | `fmt-text` | Minimaler Standard (Plaintext, Markdown, RST, TeX) |
-| `fmt-text` | `encoding_rs` | Plaintext und DACH-Encoding-Unterstützung |
-| `fmt-web` | `html5ever`, `markup5ever_rcdom`, `encoding_rs`, `zip-container`, `xml` | HTML5-DOM-Extraktion & EPUB |
-| `fmt-docx` | `zip-container`, `xml` | WordprocessingML (.docx) |
-| `fmt-pptx` | `zip-container`, `xml` | PresentationML (.pptx) |
-| `fmt-odf` | `zip-container`, `xml` | OpenDocument Format (.odt, .odp) |
-| `fmt-sheets` | `calamine`, `csv`, `encoding_rs`, `zip-container`, `xml` | Excel (.xlsx, .xls) und CSV/TSV |
-| `fmt-pdf` | `lopdf` | PDF Extraktion |
-| `fmt-ole` | `cfb` | Compound File Binary (DOC, PPT, MSG) |
-| `fmt-email` | `mail-parser`, `encoding_rs` | E-Mail (EML, MBOX) |
-| `fmt-structured` | `yaml-rust2`, `toml`, `xml` | JSON, YAML, TOML, XML |
-| `all-formats` | Alle oben genannten | Vollständiger Formatumfang |
+## 5. Interne Schnittstellen-Tabelle
+| Komponente | Datei | Schnittstelle / Signatur | Invarianten | Aufrufer |
+|---|---|---|---|---|
+| Fehler-Typ | `src/error.rs` | `pub enum IngestError`, `pub enum LimitKind` | Zero-Panic, `#[non_exhaustive]` | `formats/`, `safe/`, `pipeline.rs`, `chunking/` |
+| Chunk-Typen | `src/chunking/types.rs` | `DocId`, `ContextChunk`, `ContextChunkLink` | Deterministische `serde`-Typen | `chunking/`, `pipeline.rs`, `lib.rs` |
