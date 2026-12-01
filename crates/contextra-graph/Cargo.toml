@@ -5,6 +5,7 @@ workspace = true
 name = "contextra-graph"
 version.workspace = true
 edition.workspace = true
+autotests = false
 license.workspace = true
 rust-version.workspace = true
 description = "CSR-Graph for entity-relation traversal (Signal 3 in 4-Signal Fusion)"
@@ -59,3 +60,7 @@ harness = false
 [[bench]]
 name = "binary_edge_regression"
 harness = false
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"

@@ -195,7 +195,10 @@ async fn put_neighbor(storage: &LsmStorage, tx: u64) {
     let t_neighbor = TenantId::try_new(70).unwrap();
     let codec = TenantKeyCodec::new(t_neighbor);
     let key = codec.encode_chunk_key(&CollectionId(1), contextra_types::DocId(1));
-    storage.put(TxId(tx), &key, b"neighbor_intact").await.unwrap();
+    storage
+        .put(TxId(tx), &key, b"neighbor_intact")
+        .await
+        .unwrap();
     storage.commit(TxId(tx)).await.unwrap();
 }
 

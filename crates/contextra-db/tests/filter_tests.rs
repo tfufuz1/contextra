@@ -3,7 +3,10 @@
 //! Überprüft Metadaten- und Attributfilter bei Vektor- und Hybridsuchen.
 //!
 #[allow(deprecated)]
-use contextra_db::{filter::{FilterOp, MetadataFilter}, Contextra, ContextraConfig};
+use contextra_db::{
+    filter::{FilterOp, MetadataFilter},
+    Contextra, ContextraConfig,
+};
 use serde_json::json;
 use tempfile::TempDir;
 

@@ -149,16 +149,17 @@ mod tests {
         let obs = |stage: &str| {
             snap.histograms
                 .iter()
-                .find(|(k, _)| {
-                    k.name == STAGE_METRIC && k.labels.iter().any(|(_, v)| v == stage)
-                })
+                .find(|(k, _)| k.name == STAGE_METRIC && k.labels.iter().any(|(_, v)| v == stage))
                 .map(|(_, h)| (h.count, h.sum))
         };
         assert_eq!(obs("mutex_wait").map(|(c, _)| c), Some(1));
         let (count, sum) = obs("prepare").expect("prepare emitted");
         assert_eq!(count, 1, "ein Commit = eine Beobachtung je Stufe");
         assert!((sum - 5e-6).abs() < 1e-12, "2 us + 3 us, war {sum}");
-        assert!(obs("linger").is_none(), "nie betretene Stufe wird nicht emittiert");
+        assert!(
+            obs("linger").is_none(),
+            "nie betretene Stufe wird nicht emittiert"
+        );
         assert_eq!(obs("total").map(|(c, _)| c), Some(1));
     }
 }

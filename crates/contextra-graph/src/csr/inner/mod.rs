@@ -54,7 +54,8 @@ pub struct GraphInner {
 
     pub(crate) hyperedges:
         Arc<HashMap<crate::hyperedge::HyperEdgeId, Arc<crate::hyperedge::HyperEdge>>>,
-    pub(crate) doc_to_hyperedges: Arc<ahash::AHashMap<DocId, HashSet<crate::hyperedge::HyperEdgeId>>>,
+    pub(crate) doc_to_hyperedges:
+        Arc<ahash::AHashMap<DocId, HashSet<crate::hyperedge::HyperEdgeId>>>,
     pub(crate) hyperedge_index:
         Arc<ahash::AHashMap<EntityId, HashSet<crate::hyperedge::HyperEdgeId>>>,
     pub(crate) child_to_parents:

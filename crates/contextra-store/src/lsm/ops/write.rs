@@ -1005,9 +1005,8 @@ async fn leader_commit_path(
     }
 
     type MemUpdateBatch<'a> = (TxId, &'a [(Vec<u8>, Vec<u8>, u64)]);
-    let mut all_updates: Vec<MemUpdateBatch> = Vec::with_capacity(
-        usize::from(leader_mem_updates.is_some()) + accepted_followers.len(),
-    );
+    let mut all_updates: Vec<MemUpdateBatch> =
+        Vec::with_capacity(usize::from(leader_mem_updates.is_some()) + accepted_followers.len());
     if let Some(ref m_updates) = leader_mem_updates {
         all_updates.push((leader_tx_id, m_updates));
     }

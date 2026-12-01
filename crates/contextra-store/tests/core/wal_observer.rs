@@ -1,4 +1,3 @@
-
 use contextra_ports::StorageEngine;
 use contextra_store::lsm::{CommittedBatch, LsmConfig, LsmStorage, WalObserver, WriteOrigin};
 use contextra_types::TxId;

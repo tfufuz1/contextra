@@ -141,8 +141,14 @@ mod layer_constants_tests {
 
     #[test]
     fn text_and_checkpoint_layers_use_stable_wire_names() {
-        assert_eq!(WitnessLayer::text(), WitnessLayer::Custom("TextIndex".to_string()));
-        assert_eq!(WitnessLayer::checkpoints(), WitnessLayer::Custom("Checkpoints".to_string()));
+        assert_eq!(
+            WitnessLayer::text(),
+            WitnessLayer::Custom("TextIndex".to_string())
+        );
+        assert_eq!(
+            WitnessLayer::checkpoints(),
+            WitnessLayer::Custom("Checkpoints".to_string())
+        );
         assert_eq!(WitnessLayer::text().as_str(), LAYER_TEXT);
         assert_eq!(WitnessLayer::checkpoints().as_str(), LAYER_CHECKPOINTS);
     }

@@ -1,0 +1,60 @@
+// Consolidated integration test binary for contextra-text (R0.1).
+#![cfg(not(loom))]
+#![allow(dead_code, unused_imports)]
+
+#[path = "alloc_profiler.rs"]
+mod alloc_profiler;
+#[path = "audit_inspection.rs"]
+mod audit_inspection;
+#[path = "bm25_candidate_stream.rs"]
+mod bm25_candidate_stream;
+#[path = "bm25_edge_cases.rs"]
+mod bm25_edge_cases;
+#[path = "bm25_reference_values.rs"]
+mod bm25_reference_values;
+#[path = "bm25f_field_weighting.rs"]
+mod bm25f_field_weighting;
+#[path = "concurrent_metadata.rs"]
+mod concurrent_metadata;
+#[path = "docid_128_tombstone_resolution.rs"]
+mod docid_128_tombstone_resolution;
+#[path = "domain_compound_integration.rs"]
+mod domain_compound_integration;
+#[path = "domain_vocab_quality.rs"]
+mod domain_vocab_quality;
+#[path = "fault_injection_limits_test.rs"]
+mod fault_injection_limits_test;
+#[path = "index_purge_proptests.rs"]
+mod index_purge_proptests;
+#[path = "pipeline_analyzer_tests.rs"]
+mod pipeline_analyzer_tests;
+#[path = "pipeline_identity_regression.rs"]
+mod pipeline_identity_regression;
+#[path = "posting_roundtrip_tests.rs"]
+mod posting_roundtrip_tests;
+#[path = "proptest_bm25_invariants.rs"]
+mod proptest_bm25_invariants;
+#[path = "purge_error_injection_tests.rs"]
+mod purge_error_injection_tests;
+#[path = "rca_investigation.rs"]
+mod rca_investigation;
+#[path = "snapshot_concurrency_test.rs"]
+mod snapshot_concurrency_test;
+#[path = "snapshot_oracle_proptest.rs"]
+mod snapshot_oracle_proptest;
+#[path = "text_erasure_conformance.rs"]
+mod text_erasure_conformance;
+#[path = "text_scanner_purger_tests.rs"]
+mod text_scanner_purger_tests;
+#[path = "text_search_at_wrappers.rs"]
+mod text_search_at_wrappers;
+#[path = "tombstone_read_your_writes.rs"]
+mod tombstone_read_your_writes;
+#[path = "tombstone_update.rs"]
+mod tombstone_update;
+#[path = "wand_differential.rs"]
+mod wand_differential;
+#[path = "wand_tie_break_threshold.rs"]
+mod wand_tie_break_threshold;
+#[path = "write_amplification.rs"]
+mod write_amplification;

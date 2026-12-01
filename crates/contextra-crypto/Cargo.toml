@@ -5,6 +5,7 @@ workspace = true
 name = "contextra-crypto"
 version.workspace = true
 edition.workspace = true
+autotests = false
 license.workspace = true
 rust-version.workspace = true
 description = "Encryption at Rest and crypto-erase utilities for Contextra"
@@ -57,3 +58,7 @@ harness = false
 name = "deletion_proof_latency_bench"
 harness = false
 required-features = ["legacy-erasure"]
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"

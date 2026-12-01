@@ -137,10 +137,8 @@ fn test_memtable_two_band_scan_and_iter_model_equivalence() {
         .iter()
         .map(|(k, (v, s))| (k.clone(), v.clone(), *s))
         .collect();
-    let actual_latest: Vec<(Bytes, Bytes, u64)> = latest
-        .into_iter()
-        .map(|(k, v, s, _)| (k, v, s))
-        .collect();
+    let actual_latest: Vec<(Bytes, Bytes, u64)> =
+        latest.into_iter().map(|(k, v, s, _)| (k, v, s)).collect();
     assert_eq!(actual_latest, expected_latest, "iter_latest() mismatch");
 
     // 2. iter() must be globally sorted by key, with ascending seq per key.

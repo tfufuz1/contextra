@@ -65,9 +65,15 @@ mod tests {
     #[test]
     fn derivation_is_stable_and_labels_are_separated() {
         let root = ErasureRoot::from_bytes([0x42; 32]);
-        let a = root.derive(ErasureLabel::LedgerMac, b"ctx").expect("valid HKDF input");
-        let b = root.derive(ErasureLabel::LedgerMac, b"ctx").expect("valid HKDF input");
-        let c = root.derive(ErasureLabel::ErasureLog, b"ctx").expect("valid HKDF input");
+        let a = root
+            .derive(ErasureLabel::LedgerMac, b"ctx")
+            .expect("valid HKDF input");
+        let b = root
+            .derive(ErasureLabel::LedgerMac, b"ctx")
+            .expect("valid HKDF input");
+        let c = root
+            .derive(ErasureLabel::ErasureLog, b"ctx")
+            .expect("valid HKDF input");
         assert_eq!(a, b);
         assert_ne!(a, c);
     }

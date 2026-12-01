@@ -177,4 +177,4 @@ WP-01 (R0.1: Test-Binaries ≤ 8, docid-128-Forwarding, Clippy-Clean)
 2. `./scripts/verify.sh -p contextra-vector -p contextra-simd` läuft mit Exit-Code `0` (0 rote Tests, Mmap-Tests + `docid_128_hnsw` + `HnswErasure`/`HnswScanner`-Tests grün, `bincode` = 0 Treffer).
 3. `diskann/` (4 270 LOC), `quantize_rabitq.rs` (525 LOC) und `compat/purge.rs` (240 LOC) sind vollständig entfernt; `default = ["std", "mmap", "simd", "ports-compat"]`; `capabilities.toml` entspricht `docs/SPEC.md` §3.1.
 4. `compute_distance` (untrusted, 1536 d) ≤ `1,2× simd_auto`; keine Recall-Regression vs. `benchmarks/contextra-bench/baseline_recall.json` (`AGENTS.md` Regel 6); `partial_rebuild` bei 50 % Löschung ≥ `delete_search`-Baseline; 8-Kern-`contention_bench` gemessen und unter `evidence/` protokolliert.
-5. `API.md`, `SPEC.md`, `PLAN.md`, `STATUS.md` und `AGENTS.md` sind 1:1 synchronisiert.
+5. `API.md`, `SPEC.md`, `PLAN.md`, `TASKS.md` und `AGENTS.md` sind 1:1 synchronisiert.

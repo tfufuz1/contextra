@@ -348,11 +348,7 @@ impl Guarantee {
     ///
     /// # Crash
     /// Reine Konstruktion ohne Seiteneffekte.
-    pub const fn new(
-        gated: bool,
-        purged: bool,
-        crypto_erased: bool,
-    ) -> Result<Self, ErasureError> {
+    pub const fn new(gated: bool, purged: bool, crypto_erased: bool) -> Result<Self, ErasureError> {
         if (purged || crypto_erased) && !gated {
             return Err(ErasureError::InvalidTransition);
         }
@@ -717,9 +713,7 @@ impl ErasureError {
 impl From<ErasureError> for ContextraError {
     fn from(err: ErasureError) -> Self {
         match err {
-            ErasureError::Busy { .. } => {
-                ContextraError::Storage("erasure worker busy".to_string())
-            }
+            ErasureError::Busy { .. } => ContextraError::Storage("erasure worker busy".to_string()),
             ErasureError::Io(_) => ContextraError::Storage("erasure io error".to_string()),
             ErasureError::InsufficientSpace { .. } => {
                 ContextraError::Storage("erasure insufficient space".to_string())

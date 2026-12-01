@@ -1,4 +1,3 @@
-
 use contextra_store::wal::{Action, TxMatch, Wal, WalOp};
 use contextra_types::TxId;
 use tempfile::tempdir;

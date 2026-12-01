@@ -349,17 +349,39 @@ fn tst_types_05_state_transition_matrix() {
     // 10: Quarantined
     let expected_allowed: [[bool; 11]; 11] = [
         // To: Req, Pla, Gat, Gtd, Key, Prg, Ver, Sea, Cmp, Fai, Qua
-        [false, true, false, false, false, false, false, false, false, true, false], // 0 Requested
-        [false, false, true, false, false, false, false, false, false, true, false], // 1 Planned
-        [false, false, false, true, false, false, false, false, false, true, false], // 2 Gating
-        [false, false, false, false, true, true, false, false, false, false, false], // 3 Gated
-        [false, false, false, false, false, true, false, false, false, false, false], // 4 KeysDestroying
-        [false, false, false, false, false, false, true, false, false, true, false], // 5 Purging
-        [false, false, false, false, false, true, false, true, false, true, false], // 6 Verifying
-        [false, false, false, false, false, false, false, false, true, false, false], // 7 Sealed
-        [false, false, false, false, false, false, false, false, false, false, false], // 8 Completed
-        [false, false, false, false, false, true, true, false, false, false, true], // 9 Failed
-        [false, false, false, false, false, true, false, false, false, false, false], // 10 Quarantined
+        [
+            false, true, false, false, false, false, false, false, false, true, false,
+        ], // 0 Requested
+        [
+            false, false, true, false, false, false, false, false, false, true, false,
+        ], // 1 Planned
+        [
+            false, false, false, true, false, false, false, false, false, true, false,
+        ], // 2 Gating
+        [
+            false, false, false, false, true, true, false, false, false, false, false,
+        ], // 3 Gated
+        [
+            false, false, false, false, false, true, false, false, false, false, false,
+        ], // 4 KeysDestroying
+        [
+            false, false, false, false, false, false, true, false, false, true, false,
+        ], // 5 Purging
+        [
+            false, false, false, false, false, true, false, true, false, true, false,
+        ], // 6 Verifying
+        [
+            false, false, false, false, false, false, false, false, true, false, false,
+        ], // 7 Sealed
+        [
+            false, false, false, false, false, false, false, false, false, false, false,
+        ], // 8 Completed
+        [
+            false, false, false, false, false, true, true, false, false, false, true,
+        ], // 9 Failed
+        [
+            false, false, false, false, false, true, false, false, false, false, false,
+        ], // 10 Quarantined
     ];
 
     for (from, row) in states.iter().zip(expected_allowed.iter()) {
@@ -392,7 +414,10 @@ fn tst_types_05_state_transition_matrix() {
     .gate_active());
     assert!(!ErasureState::Completed.gate_active());
 
-    assert_eq!(ErasureState::KeysDestroying.reached(), ErasureState::Gated.reached());
+    assert_eq!(
+        ErasureState::KeysDestroying.reached(),
+        ErasureState::Gated.reached()
+    );
     assert!(ErasureState::Sealed.reached().purged);
     assert!(ErasureState::Completed.reached().purged);
 }
@@ -474,10 +499,7 @@ fn tst_types_09_erasure_error_kind_exhaustive() {
         (ErasureError::InvalidTransition, LayerErrorKind::Permanent),
         (ErasureError::JournalPoisoned, LayerErrorKind::Poisoned),
         (ErasureError::LedgerCorrupt, LayerErrorKind::Permanent),
-        (
-            ErasureError::Busy { active: 4 },
-            LayerErrorKind::Retryable,
-        ),
+        (ErasureError::Busy { active: 4 }, LayerErrorKind::Retryable),
         (
             ErasureError::InsufficientSpace {
                 needed: 100,

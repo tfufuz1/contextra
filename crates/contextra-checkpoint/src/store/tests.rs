@@ -160,7 +160,10 @@ async fn test_restore_fails_closed_when_read_gate_blocks_checkpoint_key() {
         .await
         .unwrap();
 
-    assert!(matches!(store.restore_checkpoint("cp_erased").await, Err(ContextraError::Erased)));
+    assert!(matches!(
+        store.restore_checkpoint("cp_erased").await,
+        Err(ContextraError::Erased)
+    ));
 }
 
 #[tokio::test]

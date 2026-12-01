@@ -685,38 +685,92 @@ fn test_isolation_handcrafted_snapshot_never_sees_future_commits() {
     log.record_insert(doc_c, 40);
 
     // Handgerechneter Prüfpunkt T=5
-    assert!(!log.is_visible(doc_a, 5), "At seq 5, doc_a (inserted 10) must be invisible");
-    assert!(!log.is_visible(doc_b, 5), "At seq 5, doc_b (inserted 20) must be invisible");
-    assert!(!log.is_visible(doc_c, 5), "At seq 5, doc_c (inserted 40) must be invisible");
+    assert!(
+        !log.is_visible(doc_a, 5),
+        "At seq 5, doc_a (inserted 10) must be invisible"
+    );
+    assert!(
+        !log.is_visible(doc_b, 5),
+        "At seq 5, doc_b (inserted 20) must be invisible"
+    );
+    assert!(
+        !log.is_visible(doc_c, 5),
+        "At seq 5, doc_c (inserted 40) must be invisible"
+    );
 
     // Handgerechneter Prüfpunkt T=10
-    assert!(log.is_visible(doc_a, 10), "At seq 10, doc_a must be visible");
-    assert!(!log.is_visible(doc_b, 10), "At seq 10, doc_b must be invisible");
-    assert!(!log.is_visible(doc_c, 10), "At seq 10, doc_c must be invisible");
+    assert!(
+        log.is_visible(doc_a, 10),
+        "At seq 10, doc_a must be visible"
+    );
+    assert!(
+        !log.is_visible(doc_b, 10),
+        "At seq 10, doc_b must be invisible"
+    );
+    assert!(
+        !log.is_visible(doc_c, 10),
+        "At seq 10, doc_c must be invisible"
+    );
 
     // Handgerechneter Prüfpunkt T=15
-    assert!(log.is_visible(doc_a, 15), "At seq 15, doc_a must be visible");
-    assert!(!log.is_visible(doc_b, 15), "At seq 15, doc_b must be invisible");
+    assert!(
+        log.is_visible(doc_a, 15),
+        "At seq 15, doc_a must be visible"
+    );
+    assert!(
+        !log.is_visible(doc_b, 15),
+        "At seq 15, doc_b must be invisible"
+    );
 
     // Handgerechneter Prüfpunkt T=20
-    assert!(log.is_visible(doc_a, 20), "At seq 20, doc_a must be visible");
-    assert!(log.is_visible(doc_b, 20), "At seq 20, doc_b must be visible");
-    assert!(!log.is_visible(doc_c, 20), "At seq 20, doc_c must be invisible");
+    assert!(
+        log.is_visible(doc_a, 20),
+        "At seq 20, doc_a must be visible"
+    );
+    assert!(
+        log.is_visible(doc_b, 20),
+        "At seq 20, doc_b must be visible"
+    );
+    assert!(
+        !log.is_visible(doc_c, 20),
+        "At seq 20, doc_c must be invisible"
+    );
 
     // Handgerechneter Prüfpunkt T=29
-    assert!(log.is_visible(doc_a, 29), "At seq 29, doc_a must be visible prior to delete at 30");
-    assert!(log.is_visible(doc_b, 29), "At seq 29, doc_b must be visible");
+    assert!(
+        log.is_visible(doc_a, 29),
+        "At seq 29, doc_a must be visible prior to delete at 30"
+    );
+    assert!(
+        log.is_visible(doc_b, 29),
+        "At seq 29, doc_b must be visible"
+    );
 
     // Handgerechneter Prüfpunkt T=30: Grenze Löschzeitpunkt
     // Invariante: delete_seq > as_of ist strikt -> bei as_of == delete_seq (30) ist Doc A NICHT mehr sichtbar.
-    assert!(!log.is_visible(doc_a, 30), "At seq 30, doc_a is deleted and must be invisible");
-    assert!(log.is_visible(doc_b, 30), "At seq 30, doc_b remains visible");
-    assert!(!log.is_visible(doc_c, 30), "At seq 30, doc_c must be invisible");
+    assert!(
+        !log.is_visible(doc_a, 30),
+        "At seq 30, doc_a is deleted and must be invisible"
+    );
+    assert!(
+        log.is_visible(doc_b, 30),
+        "At seq 30, doc_b remains visible"
+    );
+    assert!(
+        !log.is_visible(doc_c, 30),
+        "At seq 30, doc_c must be invisible"
+    );
 
     // Handgerechneter Prüfpunkt T=35
     assert!(!log.is_visible(doc_a, 35), "At seq 35, doc_a is deleted");
-    assert!(log.is_visible(doc_b, 35), "At seq 35, doc_b remains visible");
-    assert!(!log.is_visible(doc_c, 35), "At seq 35, doc_c must be invisible");
+    assert!(
+        log.is_visible(doc_b, 35),
+        "At seq 35, doc_b remains visible"
+    );
+    assert!(
+        !log.is_visible(doc_c, 35),
+        "At seq 35, doc_c must be invisible"
+    );
 
     // Handgerechneter Prüfpunkt T=40
     assert!(!log.is_visible(doc_a, 40), "At seq 40, doc_a is deleted");
@@ -748,7 +802,9 @@ fn test_isolation_handcrafted_write_conflict_detection_and_disjoint_reads() {
     rs2.record_read(b"inventory:item:42", 100);
     // Tx2 schreibt K1 und committet bei seq 105
     let commit_keys_tx2 = vec![b"inventory:item:42".as_slice()];
-    assert!(validator.validate_and_record(tx2, &rs2, commit_keys_tx2, 105).is_ok());
+    assert!(validator
+        .validate_and_record(tx2, &rs2, commit_keys_tx2, 105)
+        .is_ok());
 
     // Tx1 muss scheitern, weil 105 > 100
     let res1 = validator.validate(tx1, &rs1);

@@ -1,6 +1,6 @@
 # AGENTS.md — Contextra
 
-Kanonische, tool-neutrale Single Source of Truth für alle Coding-Agenten (Claude Code, Gemini / Antigravity, Subagenten). Crate-spezifische Verträge liegen in `crates/<crate>/AGENTS.md` (ergänzt durch `API.md`, `SPEC.md`, `PLAN.md`, `STATUS.md`).
+Kanonische, tool-neutrale Single Source of Truth für alle Coding-Agenten (Claude Code, Gemini / Antigravity, Subagenten). Crate-spezifische Verträge liegen in `crates/<crate>/AGENTS.md` (ergänzt durch `TASKS.md`, `PLAN.md`, `SPEC.md`, `API.md`).
 
 ## 1. Auftrag & Erfolgsmaßstab
 
@@ -18,7 +18,7 @@ Bei Widerspruch gewinnt die niedrigere Rangzahl (`docs/SPEC.md` §2):
 2. `docs/ENTSCHEIDUNGEN.md` (Rev. 6, Entscheidungsregister `D-01`..`D-37`)
 3. `capabilities.toml` (Ring-Hierarchie 0→1→2→3→4, erlaubte interne Abhängigkeiten, Unsafe-Inseln)
 4. Grüner Code am `HEAD`
-5. Crate-Doku (`crates/<crate>/{AGENTS,STATUS,SPEC,API,PLAN}.md`)
+5. Crate-Doku (`crates/<crate>/{AGENTS,TASKS,PLAN,SPEC,API}.md`)
 
 **Kontext-Disziplin (< 60 % Auslastung):** Gezielt per `rg` / `sed -n` lesen; generierte Großdateien (`docs/CONTEXTRA_INTERFACE_SPECIFICATION_*.md`, `docs/crate-coupling-report.md`) niemals vollständig laden. Exakte Symbole per `rg` prüfen; konzeptionelle Fragen bedarfsgesteuert über hybrides Retrieval (`contextra-local-llm`).
 

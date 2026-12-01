@@ -77,9 +77,9 @@ mod recovery_salt_dirlock;
 mod replay_accepts_seq_gaps;
 mod rollback_sstables;
 mod scan_limits_and_ranges;
+mod scan_seek_and_lock_release;
 #[cfg(feature = "test-hooks")]
 mod spec_invariants_agents_sec4;
-mod scan_seek_and_lock_release;
 mod ssi_tracked_read_seq_clamp;
 mod ssi_tracked_reads_via_trait;
 mod ssi_unbounded_snapshot_seq;

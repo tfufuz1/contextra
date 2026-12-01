@@ -90,8 +90,8 @@ pub use edge_reinforcement_buffer::{CooccurrenceSignal, EdgeReinforcementBuffer,
 pub use entity_extraction::{
     ingest_extracted_relations, EntityExtractor, ExtractedRelation, RuleBasedEntityExtractor,
 };
-pub use error::{GraphError, GraphMutationError, Result};
 pub use error::GraphError as Error;
+pub use error::{GraphError, GraphMutationError, Result};
 pub use hyperedge::{
     sort_dedup_entities, star_weight, ConsolidationNodesGuard, HyperEdge, HyperEdgeId,
     HyperEdgeView, RoleBinding, RoleId, RoleInterner, HYPEREDGE_BY_ENTITY_PREFIX, HYPEREDGE_PREFIX,
@@ -113,10 +113,10 @@ pub use ppr::compute_ppr_with_apprh_selector;
 pub use ppr::{DeletedView, PprContext};
 pub use ppr_stream::{PprCandidateStream, DEFAULT_PPR_STREAM_BATCH_SIZE};
 pub use provenance::{DocEdgeIndex, EdgeProvenance};
-pub use purger::{graph_purger, GraphPurger};
 pub use provider::{
     compute_pagerank, detect_communities_on_provider, GraphProvider, InMemoryGraphProvider,
 };
+pub use purger::{graph_purger, GraphPurger};
 #[cfg(feature = "experimental-graph")]
 pub use session_dag::{
     AgentStateNode, DagEdge, NodeIdx, NodesGuard, NodesWriteGuard, SessionBranchTree,

@@ -12,9 +12,7 @@
 
 use contextra_crypto::kdf::{KDF_HEADER_MAGIC, KDF_HEADER_VERSION_1, KDF_ID_ARGON2ID};
 use contextra_crypto::kv_shredding::{GroupKek, RecordDek};
-use contextra_crypto::{
-    KdfHeader, KdfParams, KeyManager, KeyRegistry, SignatureVersion, SubKey,
-};
+use contextra_crypto::{KdfHeader, KdfParams, KeyManager, KeyRegistry, SignatureVersion, SubKey};
 
 #[test]
 fn killer_test_signature_version_into_u8() {

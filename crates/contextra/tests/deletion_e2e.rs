@@ -74,7 +74,10 @@ async fn test_tdel_1_canary_bytes_erased_after_erase_purged() -> Result<(), Box<
 
     // Gegenprobe: Ohne diesen Treffer wäre der Scanner blind und der Test wertlos.
     let before = find_canary(tmp.path(), CANARY.as_bytes())?;
-    assert!(!before.is_empty(), "Canary liegt vor erase nicht auf der Platte");
+    assert!(
+        !before.is_empty(),
+        "Canary liegt vor erase nicht auf der Platte"
+    );
 
     let handle = tokio::time::timeout(
         Duration::from_secs(60),

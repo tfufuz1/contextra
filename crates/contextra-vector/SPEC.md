@@ -1,7 +1,7 @@
 # SPEC.md — `contextra-vector` (interne Architektur & Entscheidungen)
 
 > Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.2, §3.2 `D-33`, §5 `D-34` Rev. 6, §7.3, §9 `R0.1`/`R0.3a`, HEAD `7e17f1b58`).
-> Externe Grenze: `API.md` · Arbeitspakete: `PLAN.md` · Live-Status: `STATUS.md` · Regeln: `AGENTS.md`.
+> Externe Grenze: `API.md` · Arbeitspakete: `PLAN.md` · Live-Status: `TASKS.md` · Regeln: `AGENTS.md`.
 
 ## 1. Architekturentscheidungen (`DEC-xx`)
 - **DEC-01 `diskann` Compile-Fix & `mmap`-Feature-Kopplung (`R0.1`, §7.2).** *Problem:* `src/diskann/vector_index_impl.rs:184` ruft `u64_to_usize(self.inner.tombstones.read().len())` auf (`usize` statt `u64` → `E0308`); `experimental-diskann` in `Cargo.toml:48` und `mmap_toctou_test` (`Cargo.toml:128`) aktivieren `"mmap"` nicht, sodass DiskANN die Datei als `Vec<u8>` in den Heap lädt. → *Entscheidung:* `:184` direkt als `usize` verwenden; `experimental-diskann` aktiviert `"mmap"`; `diskann` bleibt `experimental` (solange $O(N \cdot P)$-Inserts und No-op-Txs bestehen).

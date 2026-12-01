@@ -1,0 +1,103 @@
+name: Contextra CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fmt-and-hygiene:
+    name: Format, Context Budgets & Erasure Gates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Context-Budgets & Git-Hygiene
+        run: ./scripts/verify.sh --context-only
+      - name: Gate-Selbsttest (Rot/Grün)
+        run: python3 tools/erasure_gates.py --self-test
+      - name: Erasure-Gates
+        run: python3 tools/erasure_gates.py
+      - name: Gate globale Fault-Statics
+        run: python3 tools/check_no_global_faults.py --self-test && python3 tools/check_no_global_faults.py
+      - name: Benchmark-Inventar-Gate
+        run: python3 tools/bench_inventory_gate.py --self-test
+      - name: Gate Git-Hygiene
+        run: tools/check_git_hygiene.sh --self-test && tools/check_git_hygiene.sh
+
+  clippy:
+    name: Clippy Workspace
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  test:
+    name: Workspace Tests & Architecture
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run workspace tests (incl. tests/arch)
+        run: cargo test --workspace --locked
+      - name: Run testkit Loom erasure model
+        env:
+          RUSTFLAGS: --cfg loom
+        run: cargo test -p contextra-testkit --locked --release --test loom_erasure
+
+  supply-chain:
+    name: Supply Chain (cargo-deny & cargo-audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+      - uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  release-feature-boundary:
+    name: Release Feature Boundary
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Produktionsbuild ohne Fault-Code
+        run: tools/check_release_without_fault_code.sh
+      - name: Ensure test-only store features stay out of release dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          tree="$(cargo tree -e features -p contextra --locked)"
+          if rg -n 'feature "(test-hooks|fault-injection|memory-only-storage)"' <<<"$tree"; then
+            echo "A test-only contextra-store feature is enabled in the release dependency tree" >&2
+            exit 1
+          fi
+
+  nightly-deep-checks:
+    name: Nightly Loom & Miri Checks
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Loom (contextra-mvcc, contextra-store)
+        env:
+          RUSTFLAGS: --cfg loom
+        run: |
+          cargo test -p contextra-mvcc --locked --release --test loom_snapshot_registry
+          cargo test -p contextra-store --locked --release --test loom_gate
+      - name: Install nightly + Miri
+        run: |
+          rustup toolchain install nightly --component miri
+      - name: Miri (contextra-sys)
+        run: cargo +nightly miri test -p contextra-sys --locked

@@ -5,6 +5,7 @@ workspace = true
 name = "contextra-engine"
 version.workspace = true
 edition.workspace = true
+autotests = false
 license.workspace = true
 rust-version.workspace = true
 description = "Contextra — Core storage, index, and transaction orchestrator engine"
@@ -58,3 +59,7 @@ graph-connectivity-health = ["contextra-graph/graph-connectivity-health"]
 edge-reinforcement-learning = []
 entity-extraction = []
 auto-extraction-opt-out = []
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"

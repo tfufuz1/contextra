@@ -23,14 +23,20 @@ async fn test_scan_bytes_and_block_index_seek_correctness() {
         let tx = TxId::new((i + 1) as u64);
         let key = format!("k:{i:06}");
         let val = format!("{val_pad}:{i:06}");
-        storage.put(tx, key.as_bytes(), val.as_bytes()).await.unwrap();
+        storage
+            .put(tx, key.as_bytes(), val.as_bytes())
+            .await
+            .unwrap();
         storage.commit(tx).await.unwrap();
     }
     storage.force_flush().await.unwrap();
 
     // Add a few overlapping keys in active MemTable + a tombstone to verify merge order.
     let tx_ov = TxId::new(2_000);
-    storage.put(tx_ov, b"k:001100", b"updated_in_memtable").await.unwrap();
+    storage
+        .put(tx_ov, b"k:001100", b"updated_in_memtable")
+        .await
+        .unwrap();
     storage.delete(tx_ov, b"k:001105").await.unwrap();
     storage.commit(tx_ov).await.unwrap();
 
@@ -60,7 +66,11 @@ async fn test_scan_bytes_and_block_index_seek_correctness() {
 
     // 2. Excluded start + Included end + limit
     let limited = storage
-        .scan_bytes(Bound::Excluded(b"k:000500".as_slice()), Bound::Included(b"k:000600".as_slice()), Some(5))
+        .scan_bytes(
+            Bound::Excluded(b"k:000500".as_slice()),
+            Bound::Included(b"k:000600".as_slice()),
+            Some(5),
+        )
         .await
         .unwrap();
     assert_eq!(limited.len(), 5);
@@ -69,7 +79,11 @@ async fn test_scan_bytes_and_block_index_seek_correctness() {
 
     // 3. Out-of-range scan before first_key and after last_key (file-level pruning -> 0 entries)
     let before = storage
-        .scan_bytes(Bound::Included(b"a:000".as_slice()), Bound::Included(b"a:999".as_slice()), None)
+        .scan_bytes(
+            Bound::Included(b"a:000".as_slice()),
+            Bound::Included(b"a:999".as_slice()),
+            None,
+        )
         .await
         .unwrap();
     assert!(before.is_empty());

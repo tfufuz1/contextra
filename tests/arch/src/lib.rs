@@ -23,21 +23,29 @@ pub enum Ring {
     Tooling = 99,
 }
 
-/// Ring-Zuordnung je Workspace-Crate (Spezifikation 4.1).
+/// Ring-Zuordnung je Workspace-Crate (SPEC §3.1 & capabilities.toml).
 pub const RING_TABLE: &[(&str, Ring)] = &[
     ("contextra-types", Ring::Ring0),
     ("contextra-ports", Ring::Ring0),
+    ("contextra-sync", Ring::Ring0),
     ("contextra-sys", Ring::Ring0),
     ("contextra-simd", Ring::Ring0),
     ("contextra-mvcc", Ring::Ring0),
     ("contextra-crypto", Ring::Ring0),
+    ("contextra-durable-fs", Ring::Ring0),
     ("contextra-vector", Ring::Ring0),
     ("contextra-text", Ring::Ring0),
+    ("contextra-graph", Ring::Ring0),
     ("contextra-rank", Ring::Ring0),
     ("contextra-store", Ring::Ring1),
-    ("contextra-engine", Ring::Ring2),
+    ("contextra-checkpoint", Ring::Ring1),
+    ("contextra-infer-ollama", Ring::Ring2),
+    ("contextra-infer-onnx", Ring::Ring2),
+    ("contextra-ingest", Ring::Ring2),
+    ("contextra-engine", Ring::Ring3),
     ("contextra-db", Ring::Ring3),
     ("contextra", Ring::Ring4),
+    ("contextra-mcp", Ring::Ring4),
     ("contextra-testkit", Ring::Tooling),
     ("contextra-bench", Ring::Tooling),
 ];
@@ -45,8 +53,10 @@ pub const RING_TABLE: &[(&str, Ring)] = &[
 /// Crates, in denen `unsafe` erlaubt ist (NFR-2).
 pub const UNSAFE_ISLANDS: &[&str] = &["contextra-sys", "contextra-simd"];
 
-/// Ausnahmen von der Ring-Regel. Für v1 leer. Jeder Eintrag braucht eine Begründung und ein Ziel.
-pub const ALLOWLIST: &[(&str, &str)] = &[];
+/// Temporäre Ausnahmen von der Ring-Regel (bis jeweiliges Rückbau-WP abgeschlossen).
+pub const ALLOWLIST: &[(&str, &str)] = &[
+    ("contextra-text", "tokio"), // Übergangs-Altlast in erasure.rs, Abbau in R0.3a
+];
 
 #[derive(Debug, Clone)]
 pub struct Krate {
@@ -63,8 +73,12 @@ pub fn ring_of(name: &str) -> Option<Ring> {
 /// Liest `crates/*/Cargo.toml` aus dem Workspace-Root und sammelt Name und normale Abhängigkeiten.
 pub fn load_crates(root: &Path) -> Result<Vec<Krate>, String> {
     let crates_dir = root.join("crates");
-    let entries = fs::read_dir(&crates_dir)
-        .map_err(|e| format!("crates-Verzeichnis nicht lesbar ({}): {e}", crates_dir.display()))?;
+    let entries = fs::read_dir(&crates_dir).map_err(|e| {
+        format!(
+            "crates-Verzeichnis nicht lesbar ({}): {e}",
+            crates_dir.display()
+        )
+    })?;
     let mut out = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|e| format!("Verzeichniseintrag: {e}"))?;
@@ -114,11 +128,17 @@ pub fn check_layering(crates: &[Krate]) -> Vec<String> {
             continue;
         };
         for dep in &krate.deps {
-            if my_ring == Ring::Ring0 && dep == "tokio" {
-                violations.push(format!("Ring 0 verletzt: {} hängt von tokio ab", krate.name));
+            if ALLOWLIST
+                .iter()
+                .any(|(from, to)| *from == krate.name && *to == dep)
+            {
                 continue;
             }
-            if ALLOWLIST.iter().any(|(from, to)| *from == krate.name && *to == dep) {
+            if my_ring == Ring::Ring0 && dep == "tokio" {
+                violations.push(format!(
+                    "Ring 0 verletzt: {} hängt von tokio ab",
+                    krate.name
+                ));
                 continue;
             }
             let Some(dep_ring) = ring_of(dep) else {
@@ -172,13 +192,20 @@ pub fn check_unsafe(root: &Path, crates: &[Krate]) -> Vec<String> {
                     continue;
                 }
                 let is_block = code.contains("unsafe {") || code.ends_with("unsafe");
-                let is_fn = code.contains("unsafe fn") || code.contains("unsafe impl") || code.contains("unsafe trait");
+                let is_fn = code.contains("unsafe fn")
+                    || code.contains("unsafe impl")
+                    || code.contains("unsafe trait");
                 if !is_block && !is_fn {
                     continue;
                 }
                 let rel = file.strip_prefix(root).unwrap_or(&file).display();
                 if !island {
-                    violations.push(format!("{}:{}: unsafe in Nicht-Insel {}", rel, idx + 1, krate.name));
+                    violations.push(format!(
+                        "{}:{}: unsafe in Nicht-Insel {}",
+                        rel,
+                        idx + 1,
+                        krate.name
+                    ));
                     continue;
                 }
                 if is_block {
@@ -189,7 +216,11 @@ pub fn check_unsafe(root: &Path, crates: &[Krate]) -> Vec<String> {
                         .map(|ctx| ctx.iter().any(|l| l.contains("SAFETY:")))
                         .unwrap_or(false);
                     if !has_safety {
-                        violations.push(format!("{}:{}: unsafe-Block ohne // SAFETY:", rel, idx + 1));
+                        violations.push(format!(
+                            "{}:{}: unsafe-Block ohne // SAFETY:",
+                            rel,
+                            idx + 1
+                        ));
                     }
                 }
             }
@@ -238,7 +269,10 @@ mod tests {
 
     #[test]
     fn erlaubt_abwaerts_abhaengigkeit() {
-        let v = check_layering(&[krate("contextra-db", &["contextra-engine", "contextra-types"])]);
+        let v = check_layering(&[krate(
+            "contextra-db",
+            &["contextra-engine", "contextra-types"],
+        )]);
         assert!(v.is_empty(), "{v:?}");
     }
 }

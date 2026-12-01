@@ -165,7 +165,9 @@ pub async fn run_ann_benchmark(
         let tx = TxId(1);
 
         for (idx, vec) in base_vectors.iter().enumerate() {
-            index.insert(tx, DocId::new((idx as u64).into()), vec).await?;
+            index
+                .insert(tx, DocId::new((idx as u64).into()), vec)
+                .await?;
         }
         index.commit(tx).await?;
 

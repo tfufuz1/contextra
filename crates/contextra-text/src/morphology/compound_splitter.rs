@@ -386,8 +386,9 @@ impl MorphologicalTokenizer for GermanCompoundSplitter {
                                         if fuge_end_orig != INVALID_ORIG_OFFSET {
                                             let jf = fuge_end_orig as usize;
                                             if jf < n && jf >= i_orig + 2 {
-                                                let sub_chars =
-                                                    (char_prefix[jf] - char_prefix[i_orig]) as usize;
+                                                let sub_chars = (char_prefix[jf]
+                                                    - char_prefix[i_orig])
+                                                    as usize;
                                                 try_update_dp(
                                                     &mut dp,
                                                     i_orig,

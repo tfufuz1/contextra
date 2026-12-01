@@ -615,7 +615,8 @@ impl Wal {
 
     pub async fn append_batch(&self, batch: PreparedBatch) -> Result<()> {
         let next_seq_after = batch.0.last().map(|e| e.seq_no.saturating_add(1));
-        let in_flight = super::flusher::InFlightAppendGuard::new(Arc::clone(&self.in_flight_appends));
+        let in_flight =
+            super::flusher::InFlightAppendGuard::new(Arc::clone(&self.in_flight_appends));
         let ack_rx = {
             let truncate_guard = self.lock_truncate().await;
             self.enqueue_append_batch_inner(batch, &truncate_guard, in_flight)
@@ -636,8 +637,10 @@ impl Wal {
         batch: PreparedBatch,
         guard: &TruncateGuard<'_>,
     ) -> Result<tokio::sync::oneshot::Receiver<Result<()>>> {
-        let in_flight = super::flusher::InFlightAppendGuard::new(Arc::clone(&self.in_flight_appends));
-        self.enqueue_append_batch_inner(batch, guard, in_flight).await
+        let in_flight =
+            super::flusher::InFlightAppendGuard::new(Arc::clone(&self.in_flight_appends));
+        self.enqueue_append_batch_inner(batch, guard, in_flight)
+            .await
     }
 
     async fn enqueue_append_batch_inner(
@@ -699,7 +702,8 @@ impl Wal {
     /// if the flusher channel buffer is full.
     pub async fn try_append_batch(&self, batch: PreparedBatch) -> Result<()> {
         let next_seq_after = batch.0.last().map(|e| e.seq_no.saturating_add(1));
-        let in_flight = super::flusher::InFlightAppendGuard::new(Arc::clone(&self.in_flight_appends));
+        let in_flight =
+            super::flusher::InFlightAppendGuard::new(Arc::clone(&self.in_flight_appends));
         let ack_rx = {
             let truncate_guard = self.lock_truncate().await;
             self.try_enqueue_append_batch_inner(batch, &truncate_guard, in_flight)
@@ -720,7 +724,8 @@ impl Wal {
         batch: PreparedBatch,
         guard: &TruncateGuard<'_>,
     ) -> Result<tokio::sync::oneshot::Receiver<Result<()>>> {
-        let in_flight = super::flusher::InFlightAppendGuard::new(Arc::clone(&self.in_flight_appends));
+        let in_flight =
+            super::flusher::InFlightAppendGuard::new(Arc::clone(&self.in_flight_appends));
         self.try_enqueue_append_batch_inner(batch, guard, in_flight)
             .await
     }

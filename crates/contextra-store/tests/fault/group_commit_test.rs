@@ -1,6 +1,5 @@
 //! Group-Commit-Batching verification and benchmark tests for LsmStorage.
 
-
 use contextra_ports::StorageEngine;
 use contextra_store::lsm::{LsmConfig, LsmStorage};
 use contextra_types::{ContextraError, TxId};

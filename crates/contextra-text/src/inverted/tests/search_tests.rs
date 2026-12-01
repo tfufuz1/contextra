@@ -90,7 +90,9 @@ async fn gated_documents_are_removed_before_wand_top_k() -> Result<()> {
     let index = InvertedIndex::new(storage.clone(), "erase_filter");
     let tx = TxId::new(1001);
     for id in [10u64, 20, 30] {
-        index.upsert_document(tx, DocId::new(id), "shared token").await?;
+        index
+            .upsert_document(tx, DocId::new(id), "shared token")
+            .await?;
     }
     index.commit_stats(tx).await?;
     storage.commit(tx).await?;

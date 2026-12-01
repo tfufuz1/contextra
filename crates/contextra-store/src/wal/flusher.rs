@@ -598,13 +598,14 @@ impl Wal {
                         allow_when_torn,
                         ack,
                     } => {
-                        let expected_poison = match check_writable_state(&poison_state, allow_when_torn) {
-                            Ok(expected) => expected,
-                            Err(err) => {
-                                let _ = ack.send(Err(err));
-                                continue;
-                            }
-                        };
+                        let expected_poison =
+                            match check_writable_state(&poison_state, allow_when_torn) {
+                                Ok(expected) => expected,
+                                Err(err) => {
+                                    let _ = ack.send(Err(err));
+                                    continue;
+                                }
+                            };
 
                         let res: Result<()> = async {
                             #[cfg(feature = "fault-injection")]
