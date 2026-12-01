@@ -1,47 +1,43 @@
 # AGENTS.md — `contextra-store`
 
-> Crate-spezifische Anweisungen. Ergänzen `/AGENTS.md` und `/CLAUDE.md`. Bei Widerspruch gilt die Rangfolge aus `docs/SPEC.md` §2: Norm → `capabilities.toml` → Code am HEAD → Detaildokumente.
+> Crate-spezifische Sync- & Governance-Regeln. Ergänzen `/AGENTS.md` und `/CLAUDE.md`.
+> Norm-Rangfolge (`docs/SPEC.md` §2): `docs/SPEC.md` (MSA v3.0) → `capabilities.toml` → Code am HEAD → `SPEC.md` (Crate).
 
 | Merkmal | Wert |
 | --- | --- |
-| Pfad | `crates/contextra-store` |
-| Ring / Klasse | Ring 1 / B |
-| Reife (Manifest) | beta |
-| Unsafe | nein (Workspace-Lint `unsafe_code = deny`) |
-| Interne Abhängigkeiten (Obergrenze, Manifest) | `contextra-crypto`, `contextra-mvcc`, `contextra-ports`, `contextra-sys`, `contextra-types` |
-| Features (`Cargo.toml`) | `block-cache-v2`, `default`, `docid-128`, `encryption-at-rest`, `fault-injection`, `inspect`, `legacy-wal-key`, `memory-only-storage`, `test-hooks` |
-| Detailspezifikation | `docs/contextra-store-implementierungsspezifikation.md` |
-| Testbefehl | `cargo test -p contextra-store --locked` |
+| Pfad / Ring / Klasse / Reife | `crates/contextra-store` / Ring 1 / B / beta |
+| Unsafe | nein (`#![forbid(unsafe_code)]`) |
+| Interne Abhängigkeiten (Soll, `docs/SPEC.md` §3.1) | `contextra-crypto`, `contextra-mvcc`, `contextra-ports`, `contextra-sync`, `contextra-sys`, `contextra-types` |
+| Testbefehl | `RUSTUP_TOOLCHAIN=stable cargo test -p contextra-store --locked` |
 
-## Zweck und Module
-Größtes Crate des Workspace. Module (Auswahl): `wal`, `memtable`, `sstable`, `compaction`, `manifest`, `lsm`, `erasure` (Verzeichnis `src/erasure/`), `fsync`, `io_budget`, `key_source`, `system_pressure`, `tenant_codec`, `scanner`, `io_seam`.
-Umfang am HEAD: 143 Testdateien in `tests/` (141 Top-Level, `differential/`, `support/`) und 7 Benchmark-Dateien in `benches/`. Frühere Angaben („138 Tests, 6 Benchmarks“) zählten Dateien bzw. waren ungenau.
+## 1. Kontextschonende Lesereihenfolge
+1. `AGENTS.md` (diese Datei)
+2. `STATUS.md` (aktuelle Blocker, Locks, WP-Status)
+3. `API.md` (nur bei Änderungen an `pub`-Schnittstelle, Features oder Konsumenten)
+4. `SPEC.md` (nur relevante `DEC-xx`, Lock-Register §4.1, Schnittstellentabelle §5)
+5. `PLAN.md` (nur dein zugewiesenes `WP-xx` + Scope-Grenzen)
+6. Erst danach gezielt relevante `src/`-Dateien per Suche/Line-Range lesen (nie blind ganze Dateien > 200 Zeilen laden).
 
-## Dokumentations-Synchronisation (Pflicht bei jeder Änderung)
-Um Kontextverlust zwischen Sitzungen zu vermeiden, **müssen** folgende Crate-Dokumente bei jeder Code-Änderung synchron gehalten werden:
-- **`API.md`**: Bei jeder Änderung an `pub`-Exporten, Foreign-Trait-Implementierungen, Feature-Flags oder externen Crate-Importen (`contextra-*`) aktualisieren.
-- **`SPEC.md`**: Bei jeder Änderung an internen Modulgrenzen, Abhängigkeiten, Persistenzformaten, Lock-Reihenfolge (`INV-LOCK-ORDER-1`) oder Kern-Lebenszyklen (`open`, `commit`, `flush`, `close`, `erasure`) aktualisieren.
-- **`PLAN.md`**: Bei Abschluss, Split oder Neupriorisierung von Arbeitspaketen (`WP-*`) sowie bei neuen Architekturentscheidungen aktualisieren.
-- **`STATUS.md`**: Zu Beginn und Abschluss jedes Arbeitspakets den Task-Status, bekannte Blocker, Test-Ergebnisse und Übergabehinweise aktualisieren.
+## 2. Synchronisations-Trigger-Matrix
+| Änderung | Pflicht-Update (im selben PR) |
+| --- | --- |
+| `pub`-API, Re-Exports in `lib.rs`, `Cargo.toml` (Features/Deps), Workspace-Importe | `API.md` |
+| Interne Module, `pub(crate)`-Signaturen, Locks/Atomics, Invarianten, Persistenzformate | `SPEC.md` |
+| WP-Abschluss, Split, Scope-Änderung oder neue Schwachstelle | `PLAN.md` **und** `STATUS.md` |
+| Neue Architekturentscheidung | Neue `DEC-xx` (fortlaufend) in `SPEC.md` §1 |
 
-## Harte Regeln
-- **Persistenzformate sind heilig.** SSTable Format V4 und das WAL-Format ändern sich nur mit expliziter Migration und Kompatibilitätstests. Feature `legacy-wal-key` hält die Altkompatibilität.
-- **Crash-Konsistenz:** Jede Änderung am Schreibpfad (WAL, Flush, Manifest-Commit) braucht einen Crash- oder Fault-Injection-Test (Feature `fault-injection`, Muster `scrub_*` aus `durable-fs`).
-- Das Manifest wird atomar committet. Kein Zustand ohne gültigen Manifest-Stand.
-- Die HMAC-Kette im WAL darf nicht gelockert werden.
-- Keine Sperren über `.await`. Lock-Scopes minimal halten.
-- `#![forbid(unsafe_code)]` gilt in Produktion.
+## 3. Harte Regeln
+- **Persistenzformate sind heilig:** WAL (`MFW3`/`MFW2`), SSTable V4 (`MFSX`/`MFST`), Manifest v2 (`CMAN`/`MFMN`) und Tenant-Präfix `t:<tenant>:` ändern sich nur mit Migration, Golden-Fixture und Kompatibilitätstest.
+- **Durable-Write & Poison (`R-4`):** Temp-Datei `.{ziel}.{pid}.{zähler}.tmp` → `write_all` → `sync_all` → `rename` → `sync_dir`. Nach fehlgeschlagenem `fsync` ist der Handle irreversibel `Poisoned`.
+- **Crash-Tests:** Jede Änderung an WAL, Flush, Manifest, Rename oder `fsync` braucht einen Crash-/Fault-Injection-Test (`--features fault-injection,test-hooks`).
+- **Lock-Hierarchie (`INV-LOCK-ORDER-1`, `R-5`):** Strikt `SPEC.md` §4.1 einhalten (`flush 190 < commit 200`, `intent 990` als Blatt); keine Sync-Guards über `.await`.
+- **Pragmatisches Löschmodell (`D-34`):** Kein Ausbau des alten `StoreErasureKernel`; Rückbau in `WP-E0` auf Tombstone + `delete_prefix` + `compact()`.
+- **Keine Panics / kein `unsafe`:** `#![forbid(unsafe_code)]`, `unwrap_used`/`expect_used`/`panic`/`indexing_slicing = deny`.
 
-## Verifikation
-- `cargo test -p contextra-store --locked`
-- `cargo test -p contextra-store --features fault-injection --locked`
-- `cargo bench -p contextra-store` (Regressionsbasis)
-
-## Optimierungsfokus
-Compaction-Strategie nach Lastprofil; Block-Cache-Treffer (Feature `block-cache-v2`); Bloom-Filter-Größen nach gemessener False-Positive-Rate; I/O-Budget unter Systemdruck.
-
-## Bekannte Befunde
-- **E-DOC-02:** `docs/SPEC.md` §0 verweist für Store noch auf die Implementierungsspezifikation; maßgeblich ist Rev. 5.
-- **E-DOC-03:** Die Erasure-Quelle `docs/erasure/03-contextra-store.md` fehlt im Repo.
-- **WP-S6a (`open` / `PendingDelete`):** `LsmStorage::open` (`src/lsm/recovery.rs`) führt `StoreErasureKernel::open_early` (inkl. `PendingDelete::drain_pending`) vor dem WAL-Verzeichnis-Listing aus, sodass vorgemerkte Alt-WALs nicht zwischen Listing und Replay gelöscht werden (`tests/recovery_pending_delete_ordering.rs`). `test_crash_kill_durability` ist damit 30/30 grün.
-- **Offene Befunde:** `test_chaos_task_massacre` ist im 10-fach-Stresslauf weiterhin instabil; `cargo clippy --all-targets -- -D warnings` hat vorbestehende Lint-Fehler in `contextra-crypto`, `contextra-testkit` und `contextra-store` (`--no-deps` für isolierte Store-Prüfung nutzen). (`failed_commit_seq_gap_restart.rs` ist bereits auf `WalFaults` migriert und kompiliert unter `fault-injection,inspect,legacy-wal-key,test-hooks` fehlerfrei.)
+## 4. Definition of Done (DoD)
+Ein Task/PR gilt erst als abgeschlossen, wenn **alle** Punkte erfüllt sind:
+1. Code im zugewiesenen `WP`-Scope sauber implementiert (keine stillen Scope-Überschreitungen).
+2. `cargo fmt --all --check`, `cargo clippy -p contextra-store --no-deps --all-targets -- -D warnings` und `cargo test -p contextra-store --locked` (inkl. betroffener Feature-Matrix-Zeilen wie `fault-injection,test-hooks`) grün.
+3. Bei `pub`/Port-Änderung: `cargo check --workspace --locked` grün.
+4. `API.md`, `SPEC.md`, `PLAN.md` und `STATUS.md` gemäß Trigger-Matrix synchronisiert.
+5. Ehrlicher Prüfbericht (ausgeführte vs. nicht ausgeführte Checks).

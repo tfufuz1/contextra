@@ -1,86 +1,55 @@
-# Implementierungsspezifikation & Arbeitsplan: `contextra-infer-ollama`
+# PLAN.md — `contextra-infer-ollama` (Disjunkte Implementierungs- & Optimierungsspezifikation)
 
-> **Ring:** 2 | **Klasse:** `R` | **Code-Budget:** 1500 LOC | **Unsafe:** Streng verboten (#![forbid(unsafe_code)])
-> **Architekturrolle:** Entkoppelter REST/HTTP-Adapter für externe Ollama- und OpenAI-kompatible Endpunkte
-> **Spezifikationsbezug:** `docs/SPEC.md` §4, `PLAN.md`
+> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.1, §3.1, §7.6, §9 `R3.1`, `D-32`).
+> Entscheidungen `DEC-xx` → `SPEC.md` §1 · Status → `STATUS.md`.
 
----
+## 1. Schwachstellen- & Optimierungsmatrix
+| ID | Komponente | IST-Schwachstelle (Beleg) | Maßnahme / Optimierung & Trade-off | Prio | MSA-Ref | WP |
+|---|---|---|---|---|---|---|
+| **OLL-01** | Workspace- & `capabilities.toml`-Integration (`Cargo.toml`) | Crate fehlt in Root-`Cargo.toml` `members` und `capabilities.toml`; `futures-util` nicht workspace-konsistent (`client`-Feature) | Aufnahme in `members` (exkl. `default-members` für Offline-CI) & `capabilities.toml` (Ring 2, Klasse A), `futures-util`-Fix (`R3.1`) | P0 | §3.1, §9 `R3.1`, `D-32` | `WP-01` |
+| **OLL-02** | `ContextraError`-Mapping (`src/error.rs:50-72`) | `From<OllamaError> for ContextraError` konstruiert `String`-Varianten; bricht bei `R-6` (`Box<str>` ≤ 24 B) | Anpassung der `From`-Implementierung auf `Box<str>` nach Landung von `R1.1` in `contextra-types` | P1 | §4 `R-6`, `R1.1` | `WP-02` |
+| **OLL-03** | `EndpointPolicy` (`Cargo.toml` / `client/policy.rs`) | Im `#[cfg(not(feature = "client"))]`-Fallback (`client/config.rs:3-7`) fehlt `allowed_remote_hosts`/`allowed_unix_sockets` gegenüber der vollen `EndpointPolicy` | Einheitliche `EndpointPolicy`-Definition unabhängig vom `client`-Feature (oder `EndpointPolicy` nach `client/config.rs` ziehen) | P2 | – | `WP-03` |
+| **OLL-04** | `OllamaEmbedder` (`src/embedding.rs`) | `#[allow(dead_code)]` / `concurrency`-Feld in `OllamaEmbedder` wird bei `embed_batch` noch nicht zur Chunking-/Parallelitätsbegrenzung gegen `OllamaClient` genutzt | Batch-Splitting nach `MAX_BATCH_SIZE` / `concurrency` absichern und mit Mock-HTTP-Tests abdecken | P2 | §7.6 | `WP-03` |
 
-## 1. Architektonische Leitprinzipien & Baukasten-Vertrag
+## 2. Abhängigkeitsgraph (DAG) & Strikte Disjunktheit
+```
+WP-01 (Workspace, capabilities.toml, futures-util-Fix, R3.1) ──► WP-02 (R-6 Error-Sync nach R1.1)
+                                                             └──► WP-03 (Policy-Parity & Batch-Tests)
+```
+`WP-02` berührt ausschließlich `src/error.rs`, `WP-03` berührt `src/client/config.rs`, `src/client/policy.rs`, `src/embedding.rs` — strikt disjunkt.
 
-Für `contextra-infer-ollama` gelten im Rahmen der Transformation zum modularen Baukastensystem folgende verbindliche Richtlinien:
+## 3. Disjunkte Arbeitspakete (`WP-xx`)
 
-1. **Modulare Autarkie & Isolation:** Der Crate funktioniert als eigenständiger, isolierter Baustein. Direkte Kopplungen an Fremd-Crates werden über wohldefinierte Schnittstellen in `contextra-ports` oder generische Abstraktionen gelöst.
-2. **Entkopplung der Löschkette:** Sämtliche juristischen Begrifflichkeiten (DSGVO Art. 17), Nachweisketten, Deletion-Proofs und Saga-Orchestrierungen verbleiben exklusiv in `contextra-erasure`. Datenhaltende Module implementieren ausschließlich neutrale, funktionale Bereinigungs-Ports (`Purger`, `LayerScanner`).
-3. **Design by Contract (DbC) & Invarianten:** Alle Vorbedingungen, Nachbedingungen und Systeminvarianten werden strikt geprüft (Fail-Closed).
-4. **Zero Shared Mutable State:** Nebenläufigkeit wird über deterministisches Message-Passing, unteilbare Transaktionszustände oder atomare Sequenznummern strukturell abgesichert.
-5. **Code- & Unsafe-Disziplin:** `#![forbid(unsafe_code)]` ist im gesamten Crate verbindlich gesetzt. Keine unwrap(), expect() oder Panics im Produktivcode.
+### `WP-01` — Workspace-, `capabilities.toml`-Integration & `futures-util`-Fix (`R3.1`)
+1. **Ziel & DEC:** `DEC-02` (`docs/SPEC.md` §3.1, §9 `R3.1`). `contextra-infer-ollama` sauber in den Workspace und die Architektur-Gates (`tests/arch`) aufnehmen.
+2. **Scope:**
+   - Modify: `crates/contextra-infer-ollama/Cargo.toml` (`futures-util`-Abhängigkeit bereinigen), Root-`Cargo.toml` (`members` + `[workspace.dependencies]`), `capabilities.toml` (`[crates.contextra-infer-ollama]`).
+   - Out-of-Scope: `contextra-mcp`-Verdrahtung (eigenes WP in `crates/contextra-mcp`).
+3. **Abhängigkeiten:** Depends on: `R2.4` · Unblocks: `contextra-mcp` (`R3.1`), `WP-02`, `WP-03`.
+4. **Implementierungsschritte:**
+   - `futures-util` in `crates/contextra-infer-ollama/Cargo.toml` an Workspace-Version angleichen (oder über `futures` ohne doppelte Stream-Deps abbilden, falls `futures-util` bereits im Workspace liegt).
+   - Crate in Root-`Cargo.toml` `members` und `[workspace.dependencies]` eintragen (`default-members` exkludiert wegen optionalem Live-Ollama).
+   - `[crates.contextra-infer-ollama]` in `capabilities.toml` (`klasse = 'A'`, `ring = 'Ring 2'`, `may_depend_on = ['contextra-ports', 'contextra-types']`, `unsafe_island = false`) ergänzen.
+5. **Verifikations-Gate:**
+   - `cargo check -p contextra-infer-ollama --no-default-features --locked`
+   - `cargo test -p contextra-infer-ollama --all-features --locked`
+   - `cargo clippy -p contextra-infer-ollama --all-targets --all-features -- -D warnings`
+   - `cargo test -p arch` (Layering- & `capabilities.toml`-Gate)
 
----
+### `WP-02` — `ContextraError`-Shrink-Sync (`R-6` / `R1.1`)
+1. **Ziel & DEC:** `DEC-05` (`docs/SPEC.md` §4 `R-6`).
+2. **Scope:** Modify: `crates/contextra-infer-ollama/src/error.rs`. Out-of-Scope: `OllamaError` selbst (bleibt `#[non_exhaustive]` Lokal-Enum).
+3. **Abhängigkeiten:** Depends on: `WP-01` und `R1.1` (`contextra-types` `Box<str>`).
+4. **Implementierungsschritte:** `From<OllamaError> for contextra_types::ContextraError` auf `.into()` (`Box<str>`) umstellen; Gegenrichtung `From<ContextraError> for OllamaError` prüfen.
+5. **Verifikations-Gate:** `cargo test -p contextra-infer-ollama --features client,ports-compat --locked`.
 
-## 2. Modul- & Komponentenarchitektur
-
-### 2.1 Interne Struktur & Verantwortung
-
-| Komponente / Modul | Verantwortung & Schnittstellen |
-|---|---|
-| `client` | Asynchroner HTTP-Client mit Timeout- und Retry-Richtlinien |
-| `dto` | Anfrage- und Antwortmodelle für Embeddings und Generierung |
-
-### 2.2 Abhängigkeitsmatrix & Schnittstellen
-
-- **Erlaubte interne Abhängigkeiten:** `contextra-types, contextra-ports`
-- **Verbotene Abhängigkeiten:** Höhere Ringe sowie Querverbindungen außerhalb der deklarierten Ports.
-- **Konsumierte / Implementierte Ports:** Spezifiziert in `AGENTS.md` und `docs/SPEC.md`.
-
----
-
-## 3. Zerlegung in Arbeitspakete (Work Packages)
-
-### WP-OLL-1: Resilienter HTTP-Transport
-- **Fokus / Betroffene Dateien:** `src/client.rs`
-- **Problemstellung & Baukasten-Ziel:** Exponential Backoff, Circuit-Breaker und Timeouts gegen externe Dienstausfälle.
-- **Design by Contract (DbC) & Invarianten:**
-  - Vorbedingungen: Gültige, typisierte Parameter; keine ungültigen Zustände oder unvollständige Kontexte.
-  - Nachbedingungen: Deterministisches Verhalten; saubere Fehlerkapselung in `ContextraError` ohne Panics.
-- **Akzeptanzkriterien:**
-  - [ ] Implementierung ist modular gekapselt und autark testbar.
-  - [ ] Alle Unit- und Integrationstests sind grün.
-  - [ ] Keine Verletzung der Ring-Hierarchie oder Crate-Grenzen.
-
-### WP-OLL-2: Port-Adapter für Engine
-- **Fokus / Betroffene Dateien:** `src/lib.rs`
-- **Problemstellung & Baukasten-Ziel:** Abbildung externer Endpunkte auf standardisierte Embedding-Ports.
-- **Design by Contract (DbC) & Invarianten:**
-  - Vorbedingungen: Gültige, typisierte Parameter; keine ungültigen Zustände oder unvollständige Kontexte.
-  - Nachbedingungen: Deterministisches Verhalten; saubere Fehlerkapselung in `ContextraError` ohne Panics.
-- **Akzeptanzkriterien:**
-  - [ ] Implementierung ist modular gekapselt und autark testbar.
-  - [ ] Alle Unit- und Integrationstests sind grün.
-  - [ ] Keine Verletzung der Ring-Hierarchie oder Crate-Grenzen.
-
----
-
-## 4. Test-, Benchmark- & Qualitätssicherungsplan
-
-### 4.1 Unit-, Integration- & Conformance-Tests
-- **Unit-Tests:** 100% Testabdeckung für Kernfunktionen und Randfall-Behandlungen.
-- **Port-Konformität:** Validierung gegen die Prüfsuiten in `contextra-testkit`.
-- **Traceability:** Jeder Test annotiert die Spezifikationsanforderung (z. B. `/// SPEC: REQ-...`).
-
-### 4.2 Property-Based Testing & Fuzzing
-- Testen aller Invarianten unter zufälligen Eingaben (proptest).
-- Fuzzing aller Parser-, Deserialisierungs- und Eingabepfade.
-
-### 4.3 Mutations-Testing (Sabotage-Checks)
-- Mutanten-Injektion zur Verifikation der Testgüte (Ziel: Mutation-Score >= 85%).
-
----
-
-## 5. Definition of Done (DoD) für diesen Baustein
-
-1. Alle deklarierten Arbeitspakete sind vollständig implementiert.
-2. `cargo check -p contextra-infer-ollama`, `cargo test -p contextra-infer-ollama` und `cargo clippy -p contextra-infer-ollama` laufen fehlerfrei durch.
-3. Code-Budget von maximal 1500 LOC wird strikt eingehalten.
-4. Keine unzulässigen Querabhängigkeiten oder Lecks von Implementierungsdetails.
-5. Die Crate-README dokumentiert den autarken Einsatz in Drittprojekten mit einem Minimalbeispiel.
+### `WP-03` — `EndpointPolicy`-Feature-Parität & Batch-Absicherung
+1. **Ziel & DEC:** `DEC-03`.
+2. **Scope:** Modify: `crates/contextra-infer-ollama/src/client/config.rs`, `src/client/policy.rs`, `src/embedding.rs`.
+3. **Abhängigkeiten:** Depends on: `WP-01`.
+4. **Implementierungsschritte:**
+   - `EndpointPolicy`-Struct auch ohne `client`-Feature mit identischen Feldern (`allow_remote`, `allowed_remote_hosts`, `allowed_unix_sockets`) bereitstellen (nur `check_endpoint` bleibt hinter `client`/`Url`).
+   - Batch-Chunking/Concurrency-Verhalten in `OllamaEmbedder::embed_batch` gegen `MAX_BATCH_SIZE` testen.
+5. **Verifikations-Gate:**
+   - `cargo test -p contextra-infer-ollama --no-default-features --locked`
+   - `cargo test -p contextra-infer-ollama --all-features --locked`

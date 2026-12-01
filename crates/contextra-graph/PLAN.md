@@ -1,122 +1,119 @@
-# PLAN.md — `contextra-graph` (disjunkte Arbeitspakete)
+# PLAN.md — `contextra-graph` (Disjunkte Implementierungs- & Optimierungsspezifikation)
 
-> HEAD `a462065`, 2026-11-30. Entscheidungen `DEC-xx` → `SPEC.md` §1. Cross-Crate `X-xx` → `STATUS.md` §3. Alle Befehle mit `RUSTUP_TOOLCHAIN=stable` (Toolchain-Pin 1.89 nicht installierbar, Root-`CLAUDE.md` §3). `cargo nextest` ist im Repo nicht dokumentiert [UNVERIFIED verfügbar] → Standard: `cargo test`.
-> **Standard-Gate G0 (jedes WP):** `cargo fmt --check` · `cargo clippy -p contextra-graph --all-targets -- -D warnings` · `cargo test -p contextra-graph --locked` · `cargo test -p contextra-graph --all-features --locked` · `cargo check --workspace --locked` (sobald `pub`-API/Port betroffen).
-> **Erweitertes Gate G1 (Schreib-/Persistenzpfad):** G0 + `cargo test -p contextra-engine --locked` + Crash-/Fault-Injection-Test (Root-AGENTS Regel 4).
+> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.0, §3.2 `D-33`, §5 `D-34`, §7.4 `R-03a..c`, §9 `R0.1`/`R1.4`/`R2.4`).
+> Entscheidungen `DEC-xx` → `SPEC.md` §1 · Status & Locks → `STATUS.md`.
+> Standard-Gate G0: `RUSTUP_TOOLCHAIN=stable cargo fmt --check && cargo clippy -p contextra-graph --all-targets -- -D warnings && cargo test -p contextra-graph --locked`.
 
 ## 1. Schwachstellen- & Optimierungsmatrix
-| ID | Komponente | IST-Schwachstelle (Beleg) | Maßnahme / Trade-off | Prio | DEC | WP |
+| ID | Komponente | IST-Schwachstelle (Beleg) | Maßnahme / Optimierung & Trade-off | Prio | MSA-Ref | WP |
 |---|---|---|---|---|---|---|
-| V-01 | Hyperedge-Persistenz | `load_from_storage` lädt Hyperedges/Queue nicht (`csr/graph_persist.rs`); Engine-Key `__rel:…{dezimal}` ≠ Graph-Key `{:016x}`; kein Engine-`HyperEdge::deserialize` ⇒ Hyperkanten nach Neustart verloren (Datenverlust, Crash-Safety) | Lader + kanonische Keys; Trade-off: Startzeit +Scan Hyperedge-Prefix | **P0** | DEC-07 | WP-04, WP-06, WP-07, X-01 |
-| V-02 | Löschung | `GraphPurger`: Memory-only-Tombstone, `TxId(u64::MAX)`, erfundenes `bytes_freed`, keine Storage-/Hyperedge-/Entity-Löschung, unverdrahtet; Graph-Erasure-Layer fehlt (SPEC §5.7 S1) | `purge_doc` + Compaction; `GraphErasure` blockiert (Ports) | **P0** | DEC-09 | WP-01, WP-08, X-05 |
-| V-03 | Cascade-Queue | Pop-vor-Verarbeitung, `let _ = storage.delete`, Tombstone nur Memory ⇒ stiller Verlust bei Fehler/Crash | Peek→Persist→Ack, Fehler propagieren; Trade-off: Doppelverarbeitung (idempotent) | **P0** | DEC-10 | WP-07 |
-| V-04 | Snapshot-Publikation | Vollklon `GraphInner` pro Mutation (`csr/inner/mod.rs` Drop); Staging im Snapshot sichtbar | Staging-Trennung + Base/Delta; Trade-off: 2-stufiger Lesepfad | **P0** (Latenz/Korrektheit) | DEC-03 | WP-04 |
-| V-05 | `rollback_to_tx` | No-op trotz Port-Vertrag; `rollback` lässt `doc_edge_index` zurück | echte Semantik + Provenienz-Rollback; Trade-off: Entity-Rollback nur prozess-lokal | P1 | DEC-06 | WP-05 |
-| V-06 | `remove_entity` | impliziter Commit der ganzen Tx; Memory vor Storage; doppelt implementiert | stage-only; Trade-off: Tests mit Sofort-Sicht anpassen | P1 | DEC-05 | WP-05 |
-| V-07 | Add-Pfad-Konsistenz | Stage+Provenienz vor `storage.put`; Fehler hinterlässt Staging | Storage zuerst / Cleanup | P1 | DEC-04 | WP-05 |
-| V-08 | Manifest/Features | `--no-default-features` unbaubar; Fragment widerspricht Manifest; `docid-128` nicht weitergeleitet | harte Deps, Alias-Features, Forwarding | P1 | DEC-01, DEC-14 | WP-01 |
-| V-09 | Determinismus | Hash-Iteration in Ausgaben; Traversal ohne Tie-Break (`traversal.rs:80`); `edges_for_doc` unsortiert | totale Ordnung; Trade-off: Sortierkosten O(k log k) | P1 | DEC-08 | WP-03, WP-04 |
-| V-10 | Hyperedge-IDs | `max_hyperedge_id()+1` TOCTOU (`graph_write/mod.rs`, `entity_extraction.rs:275`); `ConsolidationNodesGuard` ist kein Lock | atomare Vergabe, Doku | P1 | DEC-11 | WP-07 |
-| V-11 | Recovery-Scan | `scan_prefix(b"")` über gesamten Store + JSON-Parse, Fehler `let _` verworfen (`graph_persist.rs`) | `load_core` ohne Replay; Replay explizit/Engine (`X-03`); Fehler propagieren | P1 | DEC-07, DEC-04 | WP-06 |
-| V-12 | Persistenz-Atomizität | Tombstone-Persistenz von Hyperedges fehlt; `last_tx_id` kann Snapshot vorauseilen | Persist `tx_valid_to`; erst nach Publikation erhöhen | P1 | DEC-04, DEC-10 | WP-05, WP-07 |
-| V-13 | Lint-Norm | ≥36 Indexzugriffe in Prod-Pfad (`indexing_slicing` deny) | `.get()`/Iteratoren | P2 | DEC-15 | WP-10 (+jedes WP in eigenen Dateien) |
-| V-14 | Oberfläche | `pub`-Felder `CsrGraph`; `test_doubles` im Prod-Build; Doppel-`remove_entity` | `pub(crate)`, `test-utils` | P2 | DEC-13 | WP-01, WP-04 |
-| V-15 | Fehlermodell | keine `From<GraphError> for ContextraError`; tote Varianten | `From` + Mapping | P2 | DEC-12 | WP-02 |
-| V-16 | Orphans/Doku | `contract.rs`, `storage.rs` unkompiliert; README/AGENTS falsche Aussagen; veralteter Testzähler; Verweis auf nicht existierende Detailspec | löschen/korrigieren | P2 | DEC-02 | WP-01 |
-| V-17 | Concurrency-Tests | keine Loom-/Stress-Tests der Lock-Hierarchie/Snapshot-Publikation | Loom + Stress | P2 | DEC-11 | WP-09 |
-| V-18 | Traversal-Allokation | BFS `HashMap<InternalIndex,f32>` pro Aufruf | dichter `Vec<f32>`/Bitset mit Generation-Counter; Trade-off: O(N) Speicher pro Kontext → `PprContext`-ähnlicher Wiederverwendungspuffer | P2 | DEC-08 | WP-03 |
-| V-19 | Collections-Isolation | Graph-Keys tenantweit (K-38) | `key_prefix` (Graph-Seite) | P1 | DEC-07 | WP-04, X-02 |
+| **G-01** | Release-Tests | 3 rote Release-Tests in `049_stress__graph.log` (2× `#[cfg(debug_assertions)]` in `csr/tests/basic_tests.rs`, Wanduhr-Speedup in `ppr/tests/context_tests.rs:780`) | Debug-Assertions gaten; Wanduhr-Speedup in Criterion-Bench verschieben | **P0** | §7.4 `R-03c`, `R0.1` | `WP-01` |
+| **G-02** | Zero-Panic (`cow.rs`) | 3 produktive `.expect()`-Stellen in `csr/inner/cow.rs:176,183,283` (`Index`/`IndexMut`) | `Index`/`IndexMut`-Impls entfernen → `get()`/`get_mut()` nutzen (0 Panics im gesamten Workspace) | **P0** | §4 `R-1`, `R2.4` | `WP-04` |
+| **G-03** | PPR-Snapshot | `ppr/snapshot.rs:95-133` baut bei jeder PPR-Query neuen `GraphInner` inkl. `compact()` ($O(N + E \log E)$) | Umstellung auf Zero-Copy-Snapshot-View analog `path_rag/snapshot.rs:21-108` | **P0** | §7.4 `R-03a`, `R2.4` | `WP-03` |
+| **G-04** | `GraphInner` Base+Delta | 15 `Arc`-Collections neben `cow.rs` im Snapshot (`csr/inner/mod.rs:26-62, 176-182`); Staging im Snapshot | Staging in `WriteState` trennen; alle 15 Collections auf `CsrBase` + `Delta`-Overlay ($O(1)$ Mutation) | **P0** | §7.4 `R-03b`, `R2.4` | `WP-04` |
+| **G-05** | Hyperedge-Persistenz | `load_from_storage` lädt Hyperedges/Queue nicht; Engine/Graph Key-Drift; Cascade-Queue Pop-vor-Persist | Kanonische Keys (`csr/keys.rs`) + `key_prefix`; Hyperedge-Reload; Peek→Persist→Ack | **P0** | `DEC-07`, `DEC-10` | `WP-06`, `WP-07` |
+| **G-06** | Tote Module (`D-33`) | ~4.900 LOC ungenutzter Code (`apprh/`, `session_dag.rs`, `tl_hfd/`, `consistency_enforcement.rs`, `edge_reinforcement*`, `entity_extraction.rs`, `provider.rs`, `provenance.rs`, `hyperedge_suggest.rs`, `ppr_stream.rs`) + `purger.rs` (`D-34`) | Module & zugehörige Tests/Features nach `rg`-Check entfernen; `bincode` ersetzen (`R-7`) | P1 | §3.2 `D-33`, §5 `D-34`, `R2.4` | `WP-08` |
+| **G-07** | Commit/Rollback/`remove_entity` | `remove_entity` committet implizit; `rollback_to_tx` ist No-op; `add_*` stagt vor `storage.put` | `remove_entity` stage-only; echte `rollback_to_tx`; Storage-Put vor Stage | P1 | `DEC-04..06` | `WP-05` |
+| **G-08** | Manifest/Features/Lint | `--no-default-features` unbaubar; `docid-128` ohne Weiterleitung; ≥ 36 Indexzugriffe (`[]`) | Harte Deps `ports`/`types`; `docid-128` forwarden; `.get()` statt `[]` | P1 | `DEC-01`, `DEC-14`, `DEC-15` | `WP-01`, `WP-10` |
+| **G-09** | Determinismus | Traversal-Tie-Break fehlt; `edges_for_doc` unsortiert | Totale Ordnung `(score desc, EntityId asc)`; Permutationstest | P1 | `DEC-08` | `WP-03` |
+| **G-10** | Fehlermodell & Concurrency | Keine `From<GraphError> for ContextraError`; fehlende Loom-/Stress-Tests | `From`-Impl; Loom-Test für Base+Delta-Publikation | P2 | `DEC-12`, `DEC-11` | `WP-02`, `WP-09` |
 
-## 2. Datei-Ownership (strikt disjunkt; Besitz = einziges Schreibrecht, andere WPs nur lesend)
-| WP | Besitzt (Create **C** / Modify **M** / Delete **D**) |
+## 2. Abhängigkeitsgraph (DAG) & Disjunkte Datei-Ownership
+```
+WP-01 (R0.1 Release-Tests + Manifest/Features)
+  ├──► WP-02 (Fehlermodell)
+  ├──► WP-03 (R-03a Zero-Copy-PPR + Determinismus)
+  └──► WP-04 (R-03b Base+Delta + R-1 cow.rs .expect() weg + Keys)
+         ├──► WP-05 (Commit/Rollback/remove_entity)
+         ├──► WP-06 (Loader/Keyspace/Recovery)
+         └──► WP-07 (Hyperedge/Cascade-Durability + Atomic IDs)
+                └──► WP-08 (D-33/D-34 Rückbau ~4,9k LOC + bincode-Codec)
+                       └──► WP-09 (Loom/Stress) ──► WP-10 (Indexing-Lint + Doku-Sync)
+```
+
+| WP | Exklusive Dateien (Create / Modify / Delete) |
 |---|---|
-| WP-01 | M `Cargo.toml`, M `capabilities.fragment.toml`, M `README.md`, M `src/lib.rs`, D `src/contract.rs`, D `src/storage.rs`, M `src/test_doubles.rs`, C `src/erasure.rs` (Stub), C `benches/graph_mutation_bench.rs` (Stub), C `tests/module_reachability.rs` |
-| WP-02 | M `src/error.rs`, C `tests/error_mapping.rs` |
-| WP-03 | M `src/csr/graph_index/traversal.rs`, `src/csr/graph_read/{pagerank,communities,path_rag}.rs`, `src/csr/path_graph.rs`, `src/ppr/**`, `src/path_rag/**`, `src/community.rs`, `src/community/tests.rs`, `src/provider.rs`, `src/ppr_stream.rs`, `src/percolation.rs`, `src/apprh/**`, `src/tl_hfd/**`; bestehende `tests/{apprh_*,ppr_*,tlhfd_*,tl_hfd_*,proptest_tl_hfd_*,leiden_*,star_expansion_*,diffusion_*,algorithm_test_doubles,budgeted_k_path_*,path_rag_at_snapshot,docid_128_path_rag,hub_node_benchmark,csr_*bench*,golden_*}.rs`; C `tests/determinism_permutation.rs` |
-| WP-04 | M `src/csr/inner/**`, M `src/csr/types.rs`, M `src/csr/graph_write/mod.rs`, M `src/csr/graph_write/entity.rs`, M `src/csr/graph_write/edge_mutation.rs`, C `src/csr/graph_write/collection_mutation.rs`, C `src/csr/keys.rs`, M `src/csr.rs`, M `benches/graph_mutation_bench.rs` (füllen), C `tests/snapshot_publication.rs` |
-| WP-05 | M `src/csr/graph_index/{mod,mutations}.rs`, M `src/csr/graph_read/mod.rs`, M `src/provenance.rs`, M `src/csr/tests.rs`, M `src/csr/tests/{basic,bitemporal,mutation_sequence,graph_index}_tests.rs`, C `tests/rollback_semantics.rs`, M `tests/{ip08_resource_tracker_test,integration_graph,graph_collection_mutation_trait_test}.rs` |
-| WP-06 | M `src/csr/graph_persist.rs`, M `src/csr/tests/persistence_tests.rs`, M `tests/{persistence_test,graph_persist_robustness}.rs`, M `fuzz/**`, C `tests/load_roundtrip_property.rs` |
-| WP-07 | M `src/hyperedge.rs`, M `src/cascade.rs`, M `src/csr/graph_write/hyperedge.rs`, M `src/csr/graph_write/tombstone.rs`, M `src/csr/graph_write/collection_mutation.rs`, M `src/entity_extraction.rs`, M `tests/{hyperedge_*,supersession_characterization_tests,leanrag_*,dangling_nodes_audit_test,source_doc_ids_populated,entity_extraction_*,community_hyperedges_included_flag}.rs`, C `tests/cascade_queue_ack.rs` |
-| WP-08 | M `src/purger.rs`, M `src/erasure.rs`, C `tests/erasure_purge_doc.rs`, M `tests/provider_tests.rs` (falls Purger betroffen) |
-| WP-09 | C `tests/loom_snapshot_commit.rs`, C `tests/lock_order_stress.rs` (nur Create); keine Prod-Dateien |
-| WP-10 | M `src/csr/visibility.rs`, `src/consistency_enforcement.rs`, `src/arc_slice.rs`, `src/session_dag.rs`, `src/edge_reinforcement.rs`, `src/edge_reinforcement_buffer.rs`, `src/hyperedge_suggest.rs`, `AGENTS.md`/`API.md`/`SPEC.md`/`PLAN.md`/`STATUS.md` (Abschluss-Sync) |
-Regeln: Ein WP, das eine fremde Datei ändern muss, trägt einen **Handoff** in `STATUS.md` §4 ein und wartet auf den Besitzer. Neue Tests liegen in neuen `tests/*.rs` des Besitzers. Jedes WP entfernt Indexzugriffe (`DEC-15`) in **seinen** Dateien.
+| `WP-01` | M `Cargo.toml`, `capabilities.fragment.toml`, `src/lib.rs`, `src/test_doubles.rs`, `src/csr/tests/basic_tests.rs`, `src/ppr/tests/context_tests.rs`; D `src/contract.rs`, `src/storage.rs`; C `tests/module_reachability.rs`, `benches/graph_mutation_bench.rs` |
+| `WP-02` | M `src/error.rs`; C `tests/error_mapping.rs` |
+| `WP-03` | M `src/ppr/**` (insb. `snapshot.rs`), `src/csr/graph_index/traversal.rs`, `src/csr/graph_read/{pagerank,communities,path_rag}.rs`, `src/csr/path_graph.rs`, `src/path_rag/**`, `src/community.rs`, `src/percolation.rs`; C `tests/determinism_permutation.rs` |
+| `WP-04` | M `src/csr/inner/**` (inkl. `cow.rs` `.expect()` weg), `src/csr/types.rs`, `src/csr/graph_write/{mod,entity,edge_mutation}.rs`, `src/csr.rs`; C `src/csr/graph_write/collection_mutation.rs`, `src/csr/keys.rs`, `tests/snapshot_publication.rs` |
+| `WP-05` | M `src/csr/graph_index/{mod,mutations}.rs`, `src/csr/graph_read/mod.rs`, `src/csr/tests/*`; C `tests/rollback_semantics.rs` |
+| `WP-06` | M `src/csr/graph_persist.rs`, `src/csr/tests/persistence_tests.rs`, `fuzz/**`; C `tests/load_roundtrip_property.rs` |
+| `WP-07` | M `src/hyperedge.rs`, `src/cascade.rs`, `src/csr/graph_write/{hyperedge,tombstone,collection_mutation}.rs`; C `tests/cascade_queue_ack.rs` |
+| `WP-08` | M `Cargo.toml` (Features/bincode), `src/lib.rs`; D `src/apprh/**`, `src/session_dag.rs`, `src/tl_hfd/**`, `src/consistency_enforcement.rs`, `src/edge_reinforcement*.rs`, `src/entity_extraction.rs`, `src/provider.rs`, `src/provenance.rs`, `src/hyperedge_suggest.rs`, `src/ppr_stream.rs`, `src/purger.rs` (+ zugehörige Tests) |
+| `WP-09` | C `tests/loom_snapshot_commit.rs`, `tests/lock_order_stress.rs` |
+| `WP-10` | M `src/csr/visibility.rs`, `src/arc_slice.rs`, `AGENTS.md`/`API.md`/`SPEC.md`/`PLAN.md`/`STATUS.md` |
 
-## 3. Abhängigkeitsgraph (DAG)
-```
-WP-01 ──┬─► WP-02
-        ├─► WP-03
-        └─► WP-04 ──┬─► WP-05 ──┬─► WP-08 ─► WP-10
-                    ├─► WP-06 ──┤
-                    └─► WP-07 ──┴─► WP-09 ─► WP-10
-(WP-08 hängt zusätzlich von WP-06, WP-07; WP-09 von WP-05, WP-07; WP-10 von allen)
-```
-Empfohlene Start-Reihenfolge: **WP-01 → (WP-02 ∥ WP-03 ∥ WP-04) → (WP-05 ∥ WP-06 ∥ WP-07) → WP-08 → WP-09 → WP-10**. Kritischer Pfad (P0): WP-01 → WP-04 → WP-06/WP-07 → WP-08.
+## 3. Disjunkte Arbeitspakete (`WP-xx`)
 
-## 4. Arbeitspakete
+### `WP-01` — Build-/Release-Tests entblocken & Manifest-Basis (`R0.1`)
+1. **Ziel & DEC:** `DEC-01`, `DEC-02`, `DEC-13`, `DEC-14`, `DEC-18` (`R-03c`).
+2. **Scope:** Siehe Ownership-Tabelle. Out-of-Scope: `ppr/snapshot.rs` (`WP-03`), `cow.rs` (`WP-04`).
+3. **Abhängigkeiten:** – · Unblocks `WP-02`, `WP-03`, `WP-04`.
+4. **Implementierungsschritte:**
+   - 2 `#[cfg(debug_assertions)]`-Tests in `csr/tests/basic_tests.rs` sauber gaten; Wanduhr-Speedup aus `ppr/tests/context_tests.rs:780` in Criterion-Bench verschieben (`R-03c`).
+   - `contextra-types`/`contextra-ports` in `Cargo.toml` als harte Deps; `docid-128 = ["contextra-types/docid-128"]`; `test-utils = []` für `test_doubles`.
+   - `contract.rs` und `storage.rs` löschen; `tests/module_reachability.rs` hinzufügen.
+5. **Verifikations-Gate:** `cargo test -p contextra-graph --release --locked`, `cargo check -p contextra-graph --no-default-features`, `--features docid-128`, `cargo clippy -p contextra-graph --all-targets -- -D warnings`.
 
-### WP-01 — Manifest, Features, Orphans, Oberflächen-Basis
-1. **Ziel/DEC:** `DEC-01, DEC-02, DEC-13 (test-utils), DEC-14`. Basis für alle Folge-WPs (Root-Exports, Features, Stubs).
-2. **Scope:** s. §2. Out-of-Scope: Feld-Sichtbarkeit `CsrGraph` (WP-04), Logik.
-3. **Depends on:** –. **Unblocks:** WP-02, 03, 04, (08).
-4. **Schritte:** (a) `Cargo.toml`: `contextra-types/-ports` nicht mehr `optional`; `types-compat = []`, `ports-compat = []` (leer, Doc-Kommentar „deprecated Alias"); `docid-128 = ["contextra-types/docid-128"]`; neues Feature `test-utils = []`; `[dev-dependencies] contextra-graph = { path = ".", features = ["test-utils"] }` [Workspace-/`cargo deny`-Konformität prüfen; Fallback: `[[test]] required-features` je Datei]; `[target.'cfg(loom)'.dev-dependencies] loom = "0.7"` (Version wie `engine`/`crypto`); `[[bench]] graph_mutation_bench harness=false`. (b) `lib.rs`: `#[cfg(any(test, feature="test-utils"))] pub mod test_doubles;`, `pub mod erasure;`, Re-Export `erasure::PurgeReport`; veralteten REVIEW-PASS-Kommentar („133/133") entfernen; Doc-Block Lock-Hierarchie auf `SPEC.md` §4.1 verweisen. (c) `src/test_doubles.rs`: `#[cfg(feature="types-compat")]`-Attribute entfernen. (d) `contract.rs`, `storage.rs` löschen. (e) `capabilities.fragment.toml`: `may_depend_on = ['contextra-ports','contextra-types']`, `transitional` streichen, `await-holding-invalid-types` unverändert. (f) `README.md`: Verweis auf `contract.rs`, Behauptung „eigene `LICENSE-MIT`/`LICENSE-APACHE`" streichen (Dateien fehlen im Crate-Verzeichnis, verifiziert), Doctest (`tokio_test::block_on`) gegen dev-deps prüfen (`tokio_test` ist **nicht** in `[dev-dependencies]` — Doctest-Gültigkeit [UNVERIFIED]; README ist kein `doc`-Attribut ⇒ ggf. nur Text). (g) `erasure.rs`-Stub: `pub struct PurgeReport{pub edges:u64,pub hyperedges:u64,pub storage_keys_deleted:u64}` (`Debug,Clone,Default,PartialEq,Eq`) + Modul-Doc. (h) `tests/module_reachability.rs`: iteriert `src/**/*.rs` und prüft, dass jede Datei per `mod` erreichbar ist (parst `lib.rs`/`mod.rs`-Deklarationen) — Fail bei Orphan.
-   Edge Cases: `check-cfg`-Warnung für `test-utils` (bereits workspace-erlaubt); Engine/Db leiten `graph-connectivity-health` weiter (unverändert lassen).
-5. **Gate:** G0 + `cargo check -p contextra-graph --no-default-features`, `--features docid-128`, `--all-features`; `cargo check --workspace --locked`; `cargo tree -p contextra-graph -e normal --depth 1` zeigt nur `ports`,`types` intern.
+### `WP-02` — Fehlermodell (`R-6`)
+1. **Ziel & DEC:** `DEC-12`. `impl From<GraphError> for ContextraError` in `src/error.rs`.
+2. **Scope:** `src/error.rs`, `tests/error_mapping.rs`. Out-of-Scope: Aufrufer-Umbau.
+3. **Abhängigkeiten:** Depends on `WP-01`.
+4. **Implementierungsschritte:** Varianten-Mapping ohne String-Reparsierung; Tests für jede `GraphError`-Variante.
+5. **Verifikations-Gate:** G0 + `tests/error_mapping.rs`.
 
-### WP-02 — Fehlermodell
-1. **DEC-12.** 2. **Scope:** `src/error.rs` (M), `tests/error_mapping.rs` (C). Out: Aufrufer-Umbau.
-3. **Depends on:** WP-01. **Unblocks:** –.
-4. **Schritte:** `ContextraError`-Varianten am HEAD lesen (`contextra-types`), Mapping-Tabelle in Doc; `impl From<GraphError> for ContextraError`; `GraphMutationError`↔Ports-Mapping bleibt in `graph_write` (WP-04); Doc-Hinweis ungenutzte Varianten; Tests je Variante (exhaustiv durch `#[non_exhaustive]`-Wildcard + Variantenliste).
-5. **Gate:** G0; Test `error_mapping` grün.
+### `WP-03` — Zero-Copy-Snapshot-PPR & Determinismus (`R-03a` / `R2.4`)
+1. **Ziel & DEC:** `DEC-08`, `DEC-16` (`R-03a`).
+2. **Scope:** Siehe Ownership-Tabelle. Out-of-Scope: `GraphInner` Base+Delta (`WP-04`).
+3. **Abhängigkeiten:** Depends on `WP-01` · Unblocks `WP-10`.
+4. **Implementierungsschritte:**
+   - `ppr/snapshot.rs:95-133` (`compute_ppr_at`) von `GraphInner::new()` + `compact()` ($O(N + E \log E)$) auf Zero-Copy-Snapshot-View analog `path_rag/snapshot.rs:21-108` umstellen.
+   - `traverse*`, `ppr/*`, `community.rs`, `percolation.rs` auf totale Ordnung `(score desc, EntityId asc)` umstellen; BFS-`HashMap` durch wiederverwendbaren `Vec<f32>` + Generationszähler ersetzen.
+5. **Verifikations-Gate:** G0 + `tests/determinism_permutation.rs` + `ppr_reference_validation` + `csr_traversal_bench` ohne Regression.
 
-### WP-03 — Determinismus & Traversal-Allokationen
-1. **DEC-08.** 2. **Scope:** s. §2 (Algorithmen-Module + Tests). Out: `edges_for_doc` (WP-04), Persistenz.
-3. **Depends on:** WP-01. **Unblocks:** WP-10.
-4. **Schritte:** (a) `collect_and_sort_traversal_results`: `sort_unstable_by(|a,b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)))` (`EntityId: Ord`); NaN-Verhalten: Gewichte sind validiert (`add_edge`), `total_cmp` ordnet NaN deterministisch. (b) gleiche Regel in `ppr/{mod,forward_push,dense}.rs`, `percolation.rs:138`, `apprh/shadow.rs`, `tl_hfd/{diffusion,lovasz,shadow}.rs`, `provider.rs`, `community.rs` (Community-IDs/Zuordnung: Iterationsreihenfolge über sortierte Knoten; Seeds/Resolution unverändert). (c) BFS: `HashMap<InternalIndex,f32>` → `Vec<f32>` + Generationszähler oder Bitset (Wiederverwendung über Kontext), Ergebnis identisch. (d) Indexzugriffe in diesen Dateien → `.get()`. Edge Cases: Gleichstand-Scores, leere Seeds, Self-Loops, tombstonierte Kanten, `max_hops=0`.
-5. **Gate:** G0 + `tests/determinism_permutation.rs` (Proptest: Einfüge-/Seed-Permutation ⇒ identische Ausgabe, byte-gleich), `ppr_reference_validation`, `leiden_reference_validation`, `ppr_alloc_test` grün; `cargo bench -p contextra-graph --bench csr_traversal_bench` ohne Regression (Baseline-Änderung nur dokumentiert, Root-AGENTS Regel 6).
+### `WP-04` — Base + Delta-Architektur, Keys & Zero-Panic `cow.rs` (`R-03b` / `R-1` / `R2.4`)
+1. **Ziel & DEC:** `DEC-03`, `DEC-07` (Keys), `DEC-13` (Felder), `DEC-15` (`R-1`).
+2. **Scope:** Siehe Ownership-Tabelle. Out-of-Scope: Commit/Rollback (`WP-05`), Loader (`WP-06`).
+3. **Abhängigkeiten:** Depends on `WP-01` · Unblocks `WP-05`, `WP-06`, `WP-07`.
+4. **Implementierungsschritte:**
+   - Die 3 letzten `.expect()`-Stellen des Workspace in `src/csr/inner/cow.rs:176,183,283` (`Index`/`IndexMut` auf `CowVec`/`CowIdMap`) entfernen; Aufrufer auf `.get()`/`.get_mut()` umstellen (`R-1`).
+   - `StagingArea` hinter `write_state`-Mutex vom Snapshot trennen; alle 15 verbleibenden `Arc`-Collections in `GraphInner` (`csr/inner/mod.rs:26-62, 176-182`) in unveränderliche `CsrBase` + leichtgewichtiges `Delta`-Overlay umbauen (amortisiert $O(1)$ je Mutation).
+   - `csr/keys.rs` + `CsrGraphConfig.key_prefix` anlegen; `CsrGraph`-Felder `pub(crate)`.
+5. **Verifikations-Gate:** G0 + `tests/snapshot_publication.rs` + `benches/graph_mutation_bench.rs` (flach in $N$; `5k/15k` zu `1k/3k` ≤ 6×, `100k` ≤ 4 GiB RSS).
 
-### WP-04 — Snapshot-/Staging-Trennung, Keys, Config-Basis
-1. **DEC-03, DEC-07 (Keys/Prefix), DEC-13 (Felder), DEC-08 (`edges_for_doc` sortiert).** Basis-WP für WP-05/06/07.
-2. **Scope:** s. §2. Out: Commit/Rollback-Semantik (WP-05), Loader (WP-06), Hyperedge-Logik (WP-07).
-3. **Depends on:** WP-01. **Unblocks:** WP-05, 06, 07.
-4. **Schritte:** (a) `csr/keys.rs` (C): `pub(crate) fn entity_key/edge_key/deleted_key/community_key/hyperedge_key/hyperedge_by_entity_key/cascade_key(prefix:&[u8], …) -> Vec<u8>` + Präfix-Konstanten (aus `types.rs`/`cascade.rs`/`hyperedge.rs` hierher; öffentliche Konstanten `HYPEREDGE_PREFIX`, `CASCADE_QUEUE_PREFIX` bleiben als Re-Export an alter Stelle, Werte unverändert); Golden-Test: Bytes identisch zu IST bei leerem Prefix. (b) `CsrGraphConfig.key_prefix: Vec<u8>` (Default leer). (c) `StagingArea` (`staged_entities/edges/removals`, `entity_removals`, Provenienz-Journal `(tx → Vec<(DocId,EdgeId)>)`) aus `GraphInner` herauslösen, im `WriteState` hinter `write_state`-Mutex; Staging-Lesezugriffe (`source_doc_id_at`) über Write-Lock oder entfernen, sofern nur Tests (Verifikation per grep). (d) `GraphInner` → `CsrBase` (`Arc<[T]>`/`ArcSlice` für `offsets,targets,weights,tx_*,business_*,source_doc_ids,out_weight_sums`) + `Delta`; `InnerWriteGuard`: Publikation nur explizit (`publish()`), Drop ohne Klon; `compact` ersetzt `base`. (e) `CsrGraph`-Felder `pub(crate)`; Accessors `config()`; `CsrGraphConfig` bleibt `pub`. (f) `impl GraphCollectionMutation` → `collection_mutation.rs` (unverändert verschoben; Logik WP-07). (g) `edges_for_doc` sortiert (`Vec` aufsteigend). (h) `benches/graph_mutation_bench.rs`: Latenz `add_edge`+`commit` bei N∈{1e3,1e4,1e5} Kanten; Erwartung: flach in N. Edge Cases: Leser halten alten Snapshot während Compaction; `compact` unter Speicherlimit; leerer Graph (`offsets=[0]`); `rebuild_threshold=0`.
-5. **Gate:** G1; `tests/snapshot_publication.rs`: (i) Snapshot enthält nie ungecommittete Daten (Thread A stagt, Thread B liest), (ii) alter Snapshot bleibt nach Commit unverändert (`Arc::ptr_eq`-Tests der bestehenden `inner/mod.rs` angepasst), (iii) Keys byte-identisch (Golden); Bench zeigt keine lineare N-Abhängigkeit pro Mutation; `cargo check --workspace --locked` (Engine-Tests nutzen `CsrGraph`-API).
+### `WP-05` — Commit, Rollback & `remove_entity`
+1. **Ziel & DEC:** `DEC-04`, `DEC-05`, `DEC-06`.
+2. **Scope:** `csr/graph_index/{mod,mutations}.rs`, `csr/graph_read/mod.rs`, `tests/rollback_semantics.rs`.
+3. **Abhängigkeiten:** Depends on `WP-04` · Unblocks `WP-08`, `WP-09`.
+4. **Implementierungsschritte:** `add_*` stagt erst nach `storage.put`; `remove_entity` stage-only; echte `rollback_to_tx(t)`-Semantik; `last_tx_id` erst nach `published.store` erhöhen.
+5. **Verifikations-Gate:** G0 + `tests/rollback_semantics.rs` + `cargo test -p contextra-engine --locked`.
 
-### WP-05 — Commit-/Rollback-/`remove_entity`-Semantik
-1. **DEC-04, DEC-05, DEC-06; V-12 (`last_tx_id`).**
-2. **Scope:** s. §2. Out: Persistenz-Loader, Hyperedge-Tombstone-Persistenz.
-3. **Depends on:** WP-04. **Unblocks:** WP-08, 09.
-4. **Schritte:** (a) `add_entity_impl/add_edge_impl/remove_edge_impl`: Storage-Put/Delete vor Stagen; Fehler ⇒ nichts staged, `doc_edge_index` unverändert. (b) `remove_entity`: stage-only (`entity_removals`), Storage-Deletes (`entity`, `deleted`-Marker) bei Stage, Anwendung in `commit_impl`; Inherent-Duplikat (`graph_read/mod.rs:163`) delegiert; (c) `rollback(tx)`: Staging + Provenienz (`DocEdgeIndex::forget_tx(tx)`, neu in `provenance.rs`; `record` erhält `tx`-Tag, bestehende Signatur bleibt via `record_with_tx`) bereinigen; (d) `rollback_to_tx(t)` gem. `DEC-06` inkl. `entity_created_tx` (Vec, parallel `entities`); (e) `commit_impl`: `last_tx_id.fetch_max` erst nach `publish()`; Idempotenz (zweites `commit(tx)` = No-op); (f) `compact`-Trigger unverändert. Edge Cases: `commit` einer unbekannten `tx`; Rollback nach Teil-Commit (nicht möglich → Fehler); `remove_entity` + `add_edge` zur selben Entity in einer `tx`; Reihenfolge Entities→Edges→Removals bleibt (Removals zuletzt ⇒ Löschung gewinnt).
-5. **Gate:** G1 + `tests/rollback_semantics.rs` (Phantom-Provenienz weg; `traverse_at(t)` vor/nach `rollback_to_tx`), Storage-Fehlerinjektion via `FaultVfs`/`InMemoryStorageEngine` (fail-after-N-puts ⇒ kein Staging-Rest), `cargo test -p contextra-engine --locked` (3 `remove_entity`-Aufrufer; Tx-Tests), `cargo test -p contextra-testkit --locked` (GraphIndex-Konformanz [UNVERIFIED Pfad]).
+### `WP-06` — Persistenz-Loader, Keyspace & Recovery
+1. **Ziel & DEC:** `DEC-07`. `load_core` + `load_from_storage_with_config` (Hyperedges + Cascade-Queue + `key_prefix`), Fehler-Propagation.
+2. **Scope:** `csr/graph_persist.rs`, `fuzz/**`, `tests/load_roundtrip_property.rs`.
+3. **Abhängigkeiten:** Depends on `WP-04` · Unblocks `WP-08`.
+4. **Verifikations-Gate:** G0 + `tests/load_roundtrip_property.rs` + Crash-Test.
 
-### WP-06 — Persistenz-Loader, Keyspace, Recovery
-1. **DEC-07 (Loader), V-11 (Replay), DEC-04 (kein stilles Verwerfen).**
-2. **Scope:** s. §2. Out: Hyperedge-/Cascade-Schreiblogik (WP-07), Engine-Anpassung (`X-01..X-03`).
-3. **Depends on:** WP-04. **Unblocks:** WP-08.
-4. **Schritte:** (a) `load_from_storage` = `load_core` (Entities, Edges+Legacy-Payloads, Tombstones, Communities, **Hyperedges** inkl. Legacy-Dezimal-Keys, Sekundärindizes aus Primärdaten, **Cascade-Queue**) mit `key_prefix` aus Config (neue `load_from_storage_with_config(storage, CsrGraphConfig)`); (b) Supersedes-Replay bleibt in `load_from_storage` (Kompatibilität) **nur** über `scan_prefix` auf Dokument-Prefix, falls Engine-Prefix bekannt — sonst Vollscan wie IST, aber Fehler **propagieren** (`tombstone_edges_direct` `?`); `load_core` ohne Replay; Engine migriert auf `load_core`+`apply_supersedes` (`X-03`); (c) `next_hyperedge_id` initialisieren (`max+1`); (d) deterministische Ladereihenfolge (Keys sortiert); (e) korrupte Einzelrecords: Fehler statt `warn!`-Skip bei Entity/Hyperedge (Edge-Key ohne `:` bleibt Skip+`warn`, dokumentiert); (f) Fuzz-Target erweitern (Hyperedge-Payloads). Edge Cases: gemischte Legacy-/neue Payloads, Tombstone-Marker ohne Entity, leeres Storage, Prefix-Kollision (`key_prefix` ist Präfix eines anderen).
-5. **Gate:** G1 + `tests/load_roundtrip_property.rs` (Proptest: `load(persist(G)) ≡ G` für Entities/Edges/Hyperedges/Tombstones, Legacy-Fixtures), Crash-Test: Storage-Abbruch mitten im Commit ⇒ Neustart konsistent, Fuzz `cargo fuzz run fuzz_graph_persist -- -max_total_time=60` (falls Toolchain verfügbar), bestehende `persistence_*`-Tests grün; **Persistenzformat unverändert** (Fixture-Vergleich).
+### `WP-07` — Hyperedge-/Cascade-Durability & Atomare IDs
+1. **Ziel & DEC:** `DEC-10`, `DEC-11`. Peek→Persist→Ack in `process_cascade_queue`; `AtomicU64 next_hyperedge_id`; Modulzyklus über `csr/keys.rs` brechen.
+2. **Scope:** `hyperedge.rs`, `cascade.rs`, `csr/graph_write/{hyperedge,tombstone,collection_mutation}.rs`, `tests/cascade_queue_ack.rs`.
+3. **Abhängigkeiten:** Depends on `WP-04` · Unblocks `WP-08`, `WP-09`.
+4. **Verifikations-Gate:** G0 + `tests/cascade_queue_ack.rs` + `hyperedge_cascade_crash_recovery`.
 
-### WP-07 — Hyperedge-/Cascade-Durability, ID-Vergabe
-1. **DEC-10, DEC-11, DEC-07 (Hyperedge-Keys/Tombstone-Persistenz).**
-2. **Scope:** s. §2. Out: Loader (WP-06), Purge (WP-08).
-3. **Depends on:** WP-04. **Unblocks:** WP-08, 09.
-4. **Schritte:** (a) `persist_hyperedge` nutzt `keys::hyperedge_key`/`hyperedge_by_entity_key`; (b) `tombstone_hyperedge` bleibt sync/Memory, neu `async persist_hyperedge_tombstone(tx,id)` (schreibt Payload mit `tx_valid_to`); Worker-/Cascade-Pfade rufen es; (c) `process_cascade_queue`: Peek (`front` clone) → Tombstone+Persist → `storage.delete(queue_key)` mit `?` → `pop_front`; Fehler ⇒ Item bleibt, Rückgabe `Err`; (d) `next_hyperedge_id: AtomicU64` (`fetch_add`), Nutzung in `collection_mutation.rs` und `entity_extraction.rs`; Doppel-ID ⇒ `DuplicateHyperEdgeId` (existiert); (e) `ConsolidationNodesGuard`-Doku (kein Lock); (f) Modulzyklus `graph_write::hyperedge → cascade` auflösen (Konstanten aus `keys.rs`); (g) `cascade_invalidate_*`: Persistenzfehler propagieren, Report enthält tatsächliche Zähler. Edge Cases: Zyklus in `child_to_parents`, Fan-out > 1000 (`BudgetExhausted`/Teilverarbeitung dokumentiert), bereits tombstonierte Hyperedge, Crash zwischen Tombstone-Persist und Queue-Delete.
-5. **Gate:** G1 + `tests/cascade_queue_ack.rs` (Fehlerinjektion `storage.delete`/`put` schlägt fehl ⇒ Item bleibt, Retry konvergiert), `hyperedge_cascade_crash_recovery`, `hyperedge_compact_race`, parallele `relate_n_ary` ohne Doppel-ID (Stress), Engine-Tests (`background_workers`, `collection/relate`).
+### `WP-08` — Rückbau toter Module (`D-33` / `D-34`) & `bincode`-Ablösung (`R-7`)
+1. **Ziel & DEC:** `DEC-09`, `DEC-17`, `DEC-18` (`D-33`, `D-34`, `R2.4`).
+2. **Scope:** Entfernung von `apprh/`, `session_dag.rs`, `tl_hfd/`, `consistency_enforcement.rs`, `edge_reinforcement*.rs`, `entity_extraction.rs`, `provider.rs`, `provenance.rs`, `hyperedge_suggest.rs`, `ppr_stream.rs`, `purger.rs` (~4,9k LOC) + `bincode` durch expliziten Binär-Codec ersetzen.
+3. **Abhängigkeiten:** Depends on `WP-05`, `WP-06`, `WP-07` · Unblocks `WP-09`, `WP-10`.
+4. **Implementierungsschritte:** Workspace-`rg` auf 0 Aufrufer bestätigen → Module/Tests/tote Features entfernen → `PersistedEdgePayload` & `Entity` auf expliziten Binär-Codec mit Golden-Fixture-Kompatibilität umstellen.
+5. **Verifikations-Gate:** G0 + `cargo check --workspace --locked` + Golden-Binary-Roundtrip.
 
-### WP-08 — Erasure-Primitive
-1. **DEC-09.** 2. **Scope:** `src/purger.rs`, `src/erasure.rs`, `tests/erasure_purge_doc.rs`. Out: `GraphErasure`-Adapter (`X-05`, blockiert), Engine-Verdrahtung.
-3. **Depends on:** WP-01, 05, 06, 07. **Unblocks:** WP-10.
-4. **Schritte:** `pub async fn purge_doc(graph:&CsrGraph, doc:DocId, tx:TxId)->Result<PurgeReport>`: (1) Kanten via `edges_for_doc` ∪ `hyperedges_for_doc`; (2) Storage-Keys löschen (Edge, Hyperedge, `by_entity`, Queue); (3) Tombstone setzen; (4) `compact` erzwingen; (5) `doc_edge_index.remove_doc`, `doc_to_*` bereinigen; (6) Zähler = tatsächliche Mutationen; verwaiste Entities **nicht** löschen (Entscheidung: Entity-Löschung ist Engine-Politik; dokumentiert). `GraphPurger::purge` (sync `Purger`-Trait): `#[deprecated]`, ruft keine erfundenen Werte; `bytes_freed=0`; `TxId(u64::MAX)`-Nutzung entfernen (Fehler `Unsupported`, falls Sync-Trait keinen Async-Pfad erlaubt — Ports-Trait prüfen). Edge Cases: Doc ohne Kanten, Doc mit Hyperedge-Kind-Hierarchie (Cascade), Wiederholung (idempotent), Storage-Fehler mitten drin (Teilerfolg dokumentiert + wiederholbar).
-5. **Gate:** G1 + `tests/erasure_purge_doc.rs`: nach `purge_doc` + `load_from_storage` kein Slot/Key mit `source_doc_id==doc` (Scan aller `__graph:*`-Keys, Raw-Byte-Suche der DocId im Storage-Dump), Zähler-Äquivalenz, Idempotenz, Fault-Injection.
+### `WP-09` — Concurrency-Verifikation (Loom & Stress)
+1. **Ziel & DEC:** `DEC-03`, `DEC-11`. `tests/loom_snapshot_commit.rs` + `tests/lock_order_stress.rs`.
+2. **Abhängigkeiten:** Depends on `WP-05`, `WP-07`, `WP-08` · Unblocks `WP-10`.
+3. **Verifikations-Gate:** Loom + 10× Stress-Test grün.
 
-### WP-09 — Concurrency-Verifikation
-1. **DEC-11, DEC-03.** 2. **Scope:** `tests/loom_snapshot_commit.rs` (`#![cfg(loom)]`), `tests/lock_order_stress.rs` (Create-only).
-3. **Depends on:** WP-05, WP-07. **Unblocks:** WP-10.
-4. **Schritte:** Loom-Modell: 1 Writer (stage→commit) vs. 2 Reader ⇒ Reader sehen nur committete Zustände, nie Teilzustand; Stress: 8 Threads `add_edge/commit/traverse/relate_n_ary/process_cascade_queue`, Timeout-Watchdog (Deadlock ⇒ Fail), Lock-Order-Assertion per Debug-Hook (falls WP-04 einen anbietet; sonst Test ohne Hook). `SessionBranchTree`: bestehender Stress (`tests/stress_dag.rs`) bleibt.
-5. **Gate:** `RUSTFLAGS="--cfg loom" cargo test -p contextra-graph --test loom_snapshot_commit --release --locked` (loom-Verfügbarkeit offline [UNVERIFIED]); Stress-Test 10× wiederholt grün.
-
-### WP-10 — Hardening-Sweep & Abschluss-Sync
-1. **DEC-15; Abschluss `AGENTS.md`-Sync.** 2. **Scope:** Restdateien (s. §2), Doku-Sync.
-3. **Depends on:** alle. **Unblocks:** –.
-4. **Schritte:** verbleibende Indexzugriffe/`as`-Casts (`cast_possible_truncation` warn) beheben; `grep -rE "\.unwrap\(\)|\.expect\(" src` außerhalb `#[cfg(test)]` = 0 (bereits IST); `API.md`/`SPEC.md`-Abgleich gegen Code (Symbole, Pfade, `DEC`/`WP`-IDs); `STATUS.md` verdichten; Root-`capabilities.toml`/`docs/SPEC.md` Errata prüfen (`DEC-01` ändert keine Kante ⇒ kein Erratum; `DEC-08`-Regel ändert AGENTS-Aussage ⇒ in `AGENTS.md` markiert).
-5. **Gate:** G0 + `cargo clippy -p contextra-graph --all-targets --all-features -- -D warnings`, Feature-Matrix (`--no-default-features`, default, `--all-features`, `docid-128`), `cargo check --workspace --locked`, `cargo test -p contextra-engine --locked`.
+### `WP-10` — Indexing-Lint & Abschluss-Sync
+1. **Ziel & DEC:** `DEC-15`. Verbleibende `[]`-Indexzugriffe → `.get()`, 5 Markdown-Dateien final synchronisieren.
+2. **Abhängigkeiten:** Depends on alle.
+3. **Verifikations-Gate:** G0 + `cargo clippy -p contextra-graph --all-targets -- -D warnings` + `cargo check --workspace --locked`.

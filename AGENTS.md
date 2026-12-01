@@ -1,66 +1,57 @@
 # AGENTS.md — Contextra
 
-Repository-weite Anweisungen für alle Coding-Agenten. Claude-spezifische Hinweise stehen in `CLAUDE.md`, crate-spezifische in `crates/<crate>/AGENTS.md` (bzw. `benchmarks/contextra-bench/AGENTS.md`). Die Norm ist `docs/SPEC.md`; bei Widerspruch gilt die Rangfolge aus SPEC §2.
+Kanonische, tool-neutrale Single Source of Truth für alle Coding-Agenten (Claude Code, Gemini / Antigravity, Subagenten). Crate-spezifische Verträge liegen in `crates/<crate>/AGENTS.md` (ergänzt durch `API.md`, `SPEC.md`, `PLAN.md`, `STATUS.md`).
 
-## Auftrag
+## 1. Auftrag & Erfolgsmaßstab
 
-Contextra ist eine eingebettete Speicher- und Abrufmaschine für RAG-Agenten. Dazu gehören ein WAL/LSM-Store mit Snapshot-Isolation, Vektor-, Text- und Graph-Index, eine Löschkette (Erasure) und ein MCP-Server. Ziele, die jedes Arbeitspaket erfüllen muss, stehen in SPEC §1: kein Datenverlust bei Crash, physische Unauffindbarkeit gelöschter Daten, kein Panic im Produktionspfad, deterministische Testbarkeit.
+Contextra ist eine eingebettete, durable hybride Speicher- und Abrufmaschine für LLM-RAG (LSM/WAL + MVCC + HNSW/SQ8 + BM25/WAND + CSR-Graph + RRF + Stdio-MCP). Maßstab für „fertig“ sind die Produktziele P1–P5 in `docs/SPEC.md` §1:
+- **P1:** Retrieval-Qualität ≥ bestes Einzelsignal, parallele Signale, exakt 1× Hydration nach RRF.
+- **P2:** Begrenztes RAM-Budget (eviction-fähige Posting-Caches, `mmap`, keine `O(N+E)`-Deep-Clones).
+- **P3:** Crash-Sicherheit & Snapshot-Isolation über `last_applied_seq` (nie `u64::MAX` im Query-Pfad).
+- **P4:** Ehrliche Löschsemantik (`D-34`: Tombstone + synchrones `drop_collection` + `compact()`).
+- **P5:** 0 Panics im Produktionspfad, `unsafe` strikt auf Inseln isoliert, grüne deterministische Gates.
 
-## Schichten und Crates
+## 2. Normative Rangfolge & Minimal Context Principle
 
-Die Ringe folgen `capabilities.toml`. Ring 0 sind Bausteine ohne Abhängigkeiten nach oben, Ring 1 ist das Storage-Bundle, Ring 2 ist reserviert und leer, Ring 3 ist Orchestrierung, Ring 4 sind Fassade und Protokoll. `testkit` und `bench` sind Werkzeuge.
+Bei Widerspruch gewinnt die niedrigere Rangzahl (`docs/SPEC.md` §2):
+1. `docs/SPEC.md` (MSA v3.0 — eingefrorene Master-Spezifikation)
+2. `docs/ENTSCHEIDUNGEN.md` (Entscheidungsregister `D-01`..`D-36`)
+3. `capabilities.toml` (Ring-Hierarchie 0→1→2→3→4, erlaubte interne Abhängigkeiten, Unsafe-Inseln)
+4. Grüner Code am `HEAD`
+5. Crate-Doku (`crates/<crate>/{AGENTS,STATUS,SPEC,API,PLAN}.md`)
 
-| Crate | Ring | Klasse | Reife | Unsafe | Anweisungen |
-| --- | --- | --- | --- | --- | --- |
-| `contextra` | 4 | C | stable | – | `crates/contextra/AGENTS.md` |
-| `contextra-mcp` | 4 | C | beta | – | `crates/contextra-mcp/AGENTS.md` |
-| `contextra-db` | 3 | C | beta | – | `crates/contextra-db/AGENTS.md` |
-| `contextra-engine` | 3 | C | beta | – | `crates/contextra-engine/AGENTS.md` |
-| `contextra-store` | 1 | B | beta | – | `crates/contextra-store/AGENTS.md` |
-| `contextra-checkpoint` | 1 | B | stable | – | `crates/contextra-checkpoint/AGENTS.md` |
-| `contextra-mvcc` | 0 | B | stable | – | `crates/contextra-mvcc/AGENTS.md` |
-| `contextra-ports` | 0 | B | stable | – | `crates/contextra-ports/AGENTS.md` |
-| `contextra-types` | 0 | B | stable | – | `crates/contextra-types/AGENTS.md` |
-| `contextra-vector` | 0 | A | beta | – | `crates/contextra-vector/AGENTS.md` |
-| `contextra-graph` | 0 | A | stable | – | `crates/contextra-graph/AGENTS.md` |
-| `contextra-text` | 0 | A | beta | – | `crates/contextra-text/AGENTS.md` |
-| `contextra-rank` | 0 | A | stable | – | `crates/contextra-rank/AGENTS.md` |
-| `contextra-crypto` | 0 | A | beta | – | `crates/contextra-crypto/AGENTS.md` |
-| `contextra-durable-fs` | 0 | A | beta | – | `crates/contextra-durable-fs/AGENTS.md` |
-| `contextra-sync` | 0 | A | beta | – | `crates/contextra-sync/AGENTS.md` |
-| `contextra-sys` | 0 | A | stable | Insel | `crates/contextra-sys/AGENTS.md` |
-| `contextra-simd` | 0 | A | beta | Insel | `crates/contextra-simd/AGENTS.md` |
-| `contextra-testkit` | Tooling | T | stable | – | `crates/contextra-testkit/AGENTS.md` |
-| `contextra-bench` | Tooling | T | stable | – | `benchmarks/contextra-bench/AGENTS.md` |
+**Kontext-Disziplin (< 60 % Auslastung):** Gezielt per `rg` / `sed -n` lesen; generierte Großdateien (`docs/CONTEXTRA_INTERFACE_SPECIFICATION_*.md`, `docs/crate-coupling-report.md`) niemals vollständig laden. Exakte Symbole per `rg` prüfen; konzeptionelle Fragen bedarfsgesteuert über hybrides Retrieval (`contextra-local-llm`).
 
-## Verbindliche Regeln für jeden Agenten
+## 3. Verbindliche Regeln (1–10)
 
-1. **Normen ändern sich nur über Errata.** Die Spezifikation wird nicht stillschweigend überschrieben. Ein Erratum ist ein neuer Eintrag in SPEC Anhang A mit Beleg.
-2. **Neue interne Abhängigkeit = drei Änderungen im selben PR:** `capabilities.toml`, SPEC §3.1 und Anhang A. Vorher mit `cargo tree` auf Zyklenfreiheit prüfen.
-3. **Persistenzformate sind Migrationsfälle.** WAL, SSTable, Manifest, HNSW-Header und Schlüsselformate brauchen Migrationstest, Fixture und Kompatibilitätsnachweis.
-4. **Schreibpfade brauchen Crash-Tests.** Jede Änderung an WAL, Flush, Manifest-Commit, Rename oder fsync braucht einen Crash- oder Fault-Injection-Test.
-5. **`unsafe` nur in `contextra-sys` und `contextra-simd`**, mit `// SAFETY:` vor jedem Block.
-6. **Keine Baseline-Änderung ohne Begründung.** Benchmark-Baselines werden nur mit dokumentierter Verbesserung oder bewusster Änderung angepasst. Recall-Regressionen sind Blocker.
-7. **Kein HTTP-Transport im MCP-Server** (ADR-010).
-8. **Keine Lösch- oder Datenschutzaussagen erfinden.** Löschversprechen sind nur so weit belegt, wie die Gates sie tragen (SPEC §5.7).
-9. **Befunde nennen, nicht verstecken.** Ein PR beschreibt, was ausgeführt wurde und was nicht. Ein fehlschlagender Test wird als solcher gemeldet, nicht umbenannt oder abgeschwächt.
-10. **Ein Arbeitspaket pro PR.** Doku-Stand (HEAD) im PR angeben.
+1. **Normen ändern sich ausschließlich über Errata:** Abweichungen von `docs/SPEC.md` erfordern einen expliziten Beschluss und einen belegten Eintrag in `docs/SPEC.md` Anhang A (`Datei:Zeile`).
+2. **Neue interne Abhängigkeit = drei synchrone Änderungen im selben PR:** `capabilities.toml`, `docs/SPEC.md` §3.1 und Anhang A aktualisieren; vorab Zyklen- und Ring-Freiheit mit `cargo tree` verifizieren.
+3. **Persistenzformate erfordern Migrationsnachweise:** Änderungen an WAL, SSTable (V4), Manifest (v2), HNSW-Header oder Schlüsselformaten liefern Migration, Fixture und Abwärtskompatibilitätstest mit.
+4. **Schreib- und Durability-Pfade erfordern Crash-Tests:** Jede Änderung an WAL, Flush, Manifest-Commit, `write_atomic`/`rename` oder `fsync`/`sync_dir` enthält einen deterministischen Crash- oder Fault-Injection-Test (`CrashVfs`/`FaultVfs` bzw. `--features fault-injection`).
+5. **`unsafe` bleibt auf die Inseln `contextra-sys` und `contextra-simd` beschränkt:** Alle anderen Crates erzwingen `#![forbid(unsafe_code)]`; jeder `unsafe`-Block dokumentiert vorab seine Invariante mit `// SAFETY:`.
+6. **Benchmark- & Recall-Baselines sind geschützt:** Baselines werden nur mit reproduzierbarem Messbeleg auf validiertem Medium (`docs/SPEC.md` §8.3) angepasst; Recall-Regressionen sind Blocker.
+7. **Stdio-exklusiver MCP-Transport (ADR-010):** `contextra-mcp` kommuniziert ausschließlich über lokales Stdio (kein Netzwerk-/HTTP-Listener).
+8. **Ehrliche Lösch- und Garantiegrenzen (`docs/SPEC.md` §5, `D-34`):** Versprich ausschließlich Anwendungs- und Dateisystem-Garantien (logische Unsichtbarkeit ab `delete`, physische Bereinigung bei Compaction/`compact()`/`drop_collection`); mache keine Aussagen über SSD-Wear-Leveling, OS-Swap, CoW-Snapshots oder rechtliche Compliance.
+9. **Verifizierte Befunde statt Annahmen:** Berichte transparent, welche Gates tatsächlich liefen und mit welchem Ergebnis; fehlschlagende Tests bleiben sichtbar benannt, bis die Ursache behoben ist.
+10. **Ein isoliertes Arbeitspaket pro Loop-Zyklus / PR:** Arbeite disjunktiv im Datei-Scope eines einzelnen Pakets aus `TASKS.md` (`docs/SPEC.md` §9) und nenne den geprüften `HEAD`-Commit.
 
-## Befehle
+## 4. Nicht-ableitbare Fallstricke & Invarianten
 
-Die vollständige Befehlsliste und die Umgebungsbesonderheiten (Toolchain-Pin 1.89 nicht über rustup erfüllbar; Workaround mit `RUSTUP_TOOLCHAIN=stable`) stehen in `CLAUDE.md` §3 und §4. Minimal für jede Änderung:
+- **Zero-Panic & P28-Determinismus:** Produktionscode nutzt typisierte `Result`-Pfade (`ContextraError` Ziel ≤ 24 B) ohne `unwrap`/`expect`/`panic!` und ohne Slice-Indexierung `[]` (`Cargo.toml` `[workspace.lints]`). Zeit läuft über `Clock`, Zufall über `Rng`, deterministische Maps über `BTreeMap`/`BTreeSet` (`clippy.toml`). Keine Sync-Locks über `.await`.
+- **Toolchain & Ressourcen:** `rust-toolchain.toml` pinnt `1.89.0`. Nur in Offline-Sandboxen ohne vorinstalliertes `1.89.0` wird `RUSTUP_TOOLCHAIN=stable` genutzt (im Bericht vermerken). Bei knappem RAM `CARGO_BUILD_JOBS` begrenzen; vor Arbeitsbeginn `git status -s` auf fremde Änderungen prüfen.
+- **Lokaler RAG-Index (`DirLock`):** Wenn der MCP-Server `contextra-local-dev` läuft, hält er den exklusiven `DirLock` auf `target/local-llm/contextra-repo-db` — dann die MCP-Tools `contextra_dev_*` statt paralleler `./tools/local-llm/ctx-llm`-Aufrufe verwenden.
+- **Human-in-the-Loop-Pflicht:** Irreversible oder sicherheitskritische Eingriffe (`git push --force`, Verwerfen fremder Working-Tree-Änderungen, Spezifikations-/Baseline-Overrides, `sudo`/Systemeingriffe) erfordern explizite Nutzerfreigabe.
 
-- `cargo test -p <crate> --locked`
-- `cargo clippy -p <crate> --all-targets -- -D warnings`
-- `cargo check --workspace --locked`, sobald ein Port, `types` oder ein gemeinsamer Typ betroffen ist.
+## 5. Agentischer Loop, Zustandsdateien & Progressive Disclosure
 
----
-
-Dieses Projekt wird hauptsächlich von KI und Coding-Agenten entwickelt. Die Coding-Agenten müssen jeweils isoliert und disjunktiv pro Crate oder Komponente fokussiert arbeiten und implementieren. 
-
-Sauberes Systemdesign im Quellcode ist extrem wichtig für eine verständliche und wartbare Architektur und Geschäftslogik. Die ganzen Lebenszyklen müssen sauber durchdacht, die Schnittstellen zwischen Crates ohne lücken und die Geschäftslogik ohne blinde Flecken.
-Die Kommentare müssen synchron zum Code gehalten werden und die Codebasis jeweils sauber hinterlassen für die nachfolgenden Sitzungen. Eine Nebenmission ist es immer den Kontext für nachfolgende Sitzungen zu verfeinern um Wiederholungen zu vermeiden.
-
-Jedes Arbeitspaket muss sauber isoliert implementiert werden mit Fokus auf die jeweilige vollständigkeit pro Arbeitsschritt.
-Zur Qualitätssicherung muss auch die Testabdeckung sauber mit dem Quellcode gepflegt werden um das System maximal testen und optimieren zu können.
-
+- **Zustandsübergabe über Dateien (Fresh Context):**
+  - `docs/SPEC.md` — Eingefrorene Master-Spezifikation (Rang 1).
+  - `TASKS.md` — Schrumpfendes Backlog der offenen Pakete (`R0`–`R4`).
+  - `PROGRESS.log` — Append-only Protokoll abgeschlossener Zyklen und Gate-Nachweise.
+  - `KNOWLEDGE.md` — Kuratierter Anti-Recurrence-Speicher für verifizierte Wurzelursachen und verworfene Sackgassen.
+- **Loop & Verifikation:** Zyklus `Research → Plan → Implement → Verify`. Nach max. 12 nicht-konvergierenden Aktionen abbrechen, Ursache sichern und neu planen (Circuit Breaker). Jeder Implementierungszyklus schließt zwingend über `./scripts/verify.sh -p <crate>` (bzw. `--workspace` bei Änderungen an `contextra-types`/`contextra-ports`) ab; `<promise>COMPLETE</promise>` gilt nur nach Exit-Code `0`.
+- **On-Demand Skills (`.agents/skills/`, nur bei Bedarf lesen):**
+  - `contextra-loop-protocol` — Dreiphasen-Loop, Task-Packets, Verifikationsleiter & Progression Testing.
+  - `contextra-rust-guardrails` — Atomare Rust-, Concurrency-, I/O-Durability- & Test-Regeln.
+  - `contextra-adversarial-review` — Maker-Checker-Gegenprüfung mit frischem Subagent-Kontext.
+  - `contextra-local-llm` — Hybrides Dogfooding-RAG, Health-Gate & lokale Vulkan-Modelle.

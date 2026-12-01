@@ -1,37 +1,41 @@
 # AGENTS.md — `contextra`
 
-> Crate-spezifische Anweisungen. Ergänzen `/AGENTS.md` und `/CLAUDE.md`. Bei Widerspruch gilt die Rangfolge aus `docs/SPEC.md` §2: Norm → `capabilities.toml` → Code am HEAD → Detaildokumente.
+> Crate-spezifische Governance. Ergänzt `/AGENTS.md`. Bei Widerspruch gilt `docs/SPEC.md` §2: `docs/SPEC.md` (MSA v3.1) → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am `HEAD` → Crate-Doku.
 
 | Merkmal | Wert |
-| --- | --- |
+|---|---|
 | Pfad | `crates/contextra` |
-| Ring / Klasse | Ring 4 / C |
-| Reife (Manifest) | stable |
-| Unsafe | nein (Workspace-Lint `unsafe_code = deny`) |
-| Interne Abhängigkeiten (Obergrenze, Manifest) | `contextra-db`, `contextra-ports`, `contextra-types` |
-| Features (`Cargo.toml`) | `default`, `embedded` |
-| Detailspezifikation | `docs/SPEC.md` (Norm); Fassade: `crates/contextra/API.md` |
+| Ring / Klasse / Reife | Ring 4 / C / `stable` |
+| Unsafe | verboten (`#![forbid(unsafe_code)]`) |
+| Interne Abhängigkeiten (SOLL `docs/SPEC.md` §3.1) | `contextra-engine` *(IST noch `contextra-db` bis `R2.4`)*, `contextra-ports`, `contextra-types` |
+| Features (`Cargo.toml`) | `default = ["embedded"]`, `embedded = []` |
+| Konsumenten | `contextra-mcp`, `contextra-bench`, `contextra-dev` (Dogfooding, `docs/SPEC.md` §7.6) |
 | Testbefehl | `cargo test -p contextra --locked` |
 
-## Zweck und Module
-Fassade für Endanwender: `builder` (`ContextraBuilder`), `boot`, `collection_profile`, `performance_profile`, `agent_memory`, `query_rewriter`.
+## 1. Kontextschonende Lesereihenfolge
+1. `AGENTS.md` (diese Datei)
+2. `STATUS.md` (Board & offene Blocker)
+3. `API.md` (Public Surface, `<= 20 pub fn`, Konsumenten)
+4. `SPEC.md` (`DEC-01`..`DEC-06`, Modulgrenzen)
+5. `PLAN.md` (nur das eigene `WP` + Dateibesitz-Tabelle)
+6. Erst dann gezielt `src/`-Dateien aus dem Scope des `WP`.
 
-## Harte Regeln
-- Die öffentliche API ist ein Vertrag. Änderungen laufen über `API.md`, Changelog und semver-Prüfung.
-- Der Builder validiert früh: Ungültige Konfigurationen schlagen beim Bauen fehl, nicht beim ersten Schreibzugriff.
-- Jedes Tier-Preset ist valide (Test `deployment_tier_presets_valid`, ein Test pro Preset ist Pflicht).
-- `regulated_auto_extraction_default` ist sicherheitsrelevant. Änderungen nur mit ausdrücklicher Begründung im PR.
-- Löschung (`deletion_e2e`) und Tenant-Isolation (`tenant_isolation_facade`) sind Kernversprechen. Regressionen sind Blocker.
-- Höchstens 20 `pub fn` (siehe `src/lib.rs:3`); keine direkte Abhängigkeit auf Ring-0/1-Interna.
+## 2. Harte Regeln
+- **Fassaden-Disziplin (Ring 4):** Maximal `20 pub fn` in `src/lib.rs`; **keine** direkte Abhängigkeit auf Ring-0/1-Crates (`store`, `vector`, `text`, `graph`, `sys`, `crypto`, `mvcc`).
+- **Zero-Panic & Determinismus (`R-1`, `R-3`):** Keine `unwrap`/`expect`/`panic!`/`indexing_slicing` in Produktionscode; kein `Uuid::new_v4()`; kein `std::collections::HashSet`/`HashMap`.
+- **Fail-Closed Builder:** Ungültige Konfigurationen (leere Passphrase, `dimension == 0`) schlagen beim `build()` fehl, niemals still beim ersten Schreibzugriff.
+- **Ehrliche Löschung & Tenant-Default (`D-34`, `D-37`):** Keine Lizenzgates, keine `PerformanceProfile`/`CollectionProfile`/`DeploymentTier`, keine `Erasure*`-Typen mehr neu einführen (Rückbau `WP-01`). `DurabilityMode` ausschließlich aus `contextra_types`.
+- **Chunker-Grenze (`D-32`):** `src/chunker.rs` bleibt ≤ 300 LOC und frei von schweren Parser-Dependencies.
 
-## Verifikation
-- `cargo test -p contextra --locked`
-- `cargo test -p contextra --all-features --locked`
-- `cargo doc -p contextra --no-deps`
-- `cargo run -p contextra --example embedded_facade`
+## 3. Synchronisations-Trigger-Matrix (Pflicht im selben PR)
+| Änderung | Pflicht-Update |
+|---|---|
+| `pub`-Symbol, `Cargo.toml` (Deps/Features), Konsumenten (`contextra-mcp`, `contextra-bench`) | `API.md` (§2–§4) |
+| Interne Module, Boot-/Builder-Ablauf, `DEC-xx` | `SPEC.md` (§1–§5) |
+| Start, Abschluss, Split oder Scope-Änderung eines `WP`; neue Schwachstelle | `PLAN.md` (§1–§3) **und** `STATUS.md` (§2, §3) |
+| Änderung außerhalb des Crates (`capabilities.toml`, `docs/SPEC.md`) | Erratum in `docs/SPEC.md` Anhang A + Handoff in `STATUS.md` |
 
-## Fachliche Schwerpunkte
-Einfacher Einstieg mit sinnvollen Defaults; keine versteckten Hintergrund-Tasks ohne Konfiguration; schlanker Standard-Featuresatz (`default`, `embedded`).
-
-## Bekannte Befunde
-- Keine am HEAD `d5fa77f` offen. Dokumentationsbefunde siehe `docs/README.md` §4.
+## 4. Definition of Done (DoD)
+1. `cargo fmt --all --check`, `cargo clippy -p contextra --all-targets -- -D warnings`, `cargo test -p contextra --all-features --locked` und `cargo doc -p contextra --no-deps` grün.
+2. `<= 20 pub fn` in `src/lib.rs` eingehalten.
+3. `API.md`, `SPEC.md`, `PLAN.md`, `STATUS.md` und `AGENTS.md` synchron aktualisiert.

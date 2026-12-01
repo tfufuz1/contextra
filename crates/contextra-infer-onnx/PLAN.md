@@ -1,98 +1,54 @@
-# Implementierungsspezifikation & Arbeitsplan: `contextra-infer-onnx`
+# PLAN.md — `contextra-infer-onnx` (Disjunkte Implementierungs- & Optimierungsspezifikation)
 
-> **Ring:** 2 | **Klasse:** `R` | **Code-Budget:** 2500 LOC | **Unsafe:** Streng verboten (#![forbid(unsafe_code)])
-> **Architekturrolle:** Autarker In-Process ONNX Inferenz- & Embedding-Adapter hinter optionalem Feature 'onnx'
-> **Spezifikationsbezug:** `docs/SPEC.md` §4, `PLAN.md`
+> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.1, §3.1, §7.6, §9 `R3.1`, `D-32`).
+> Entscheidungen `DEC-xx` → `SPEC.md` §1 · Status → `STATUS.md`.
 
----
+## 1. Schwachstellen- & Optimierungsmatrix
+| ID | Komponente | IST-Schwachstelle (Beleg) | Maßnahme / Optimierung & Trade-off | Prio | MSA-Ref | WP |
+|---|---|---|---|---|---|---|
+| **INF-01** | Workspace, `capabilities.toml` & `ports-compat` (`Cargo.toml`) | Crate fehlt in Root-`Cargo.toml` `members` und `capabilities.toml`; kein `ports-compat` (`EmbeddingProvider`) für `contextra-mcp` | Aufnahme in `members` (exkl. `default-members`) & `capabilities.toml` (Ring 2, Klasse A), optionales `ports-compat`-Feature (`R3.1`) | P0 | §3.1, §9 `R3.1`, `D-32` | `WP-01` |
+| **INF-02** | `verify_path_safety` (`src/config.rs:71-88`) | Prüft nur `Component::ParentDir` (`..`); absolute `user_path` außerhalb `base` werden unverändert akzeptiert | Absolute Pfade außerhalb `base` ablehnen (`starts_with(base)` / kanonische Pfadprüfung) + Security-Unit-Tests | P0 | – | `WP-02` |
+| **INF-03** | `OnnxEmbedder` / `OnnxReranker` (`embedder.rs`, `reranker/mod.rs`) | Einzelner `Mutex<Session>` serialisiert alle parallelen Aufrufer; `seq_len` nutzt nur `encodings.first()` statt `max` über den Batch | Session-Pool (konfigurierbare Pool-Größe oder `Mutex`-Round-Robin) prüfen; Batch-`seq_len` auf `max` über alle Encodings korrigieren | P1 | §7.6 | `WP-03` |
+| **INF-04** | Tote Features (`Cargo.toml:21-23`) | `inspect`, `experimental`, `download = ["dep:reqwest"]` haben 0 Nutzung in `src/` | Ungenutzte Features und `reqwest`-Dep entfernen (reduziert Dependency-Baum) | P2 | §4 `R-7` | `WP-01` |
 
-## 1. Architektonische Leitprinzipien & Baukasten-Vertrag
+## 2. Abhängigkeitsgraph (DAG) & Strikte Disjunktheit
+```
+WP-01 (Workspace, capabilities.toml, ports-compat, Feature-Cleanup, R3.1) ──┬─► WP-02 (verify_path_safety Fix)
+                                                                           └─► WP-03 (Batch seq_len & Session-Concurrency)
+```
+`WP-02` berührt nur `src/config.rs`; `WP-03` berührt `src/embedder.rs` und `src/reranker/mod.rs` — strikt disjunkt.
 
-Für `contextra-infer-onnx` gelten im Rahmen der Transformation zum modularen Baukastensystem folgende verbindliche Richtlinien:
+## 3. Disjunkte Arbeitspakete (`WP-xx`)
 
-1. **Modulare Autarkie & Isolation:** Der Crate funktioniert als eigenständiger, isolierter Baustein. Direkte Kopplungen an Fremd-Crates werden über wohldefinierte Schnittstellen in `contextra-ports` oder generische Abstraktionen gelöst.
-2. **Entkopplung der Löschkette:** Sämtliche juristischen Begrifflichkeiten (DSGVO Art. 17), Nachweisketten, Deletion-Proofs und Saga-Orchestrierungen verbleiben exklusiv in `contextra-erasure`. Datenhaltende Module implementieren ausschließlich neutrale, funktionale Bereinigungs-Ports (`Purger`, `LayerScanner`).
-3. **Design by Contract (DbC) & Invarianten:** Alle Vorbedingungen, Nachbedingungen und Systeminvarianten werden strikt geprüft (Fail-Closed).
-4. **Zero Shared Mutable State:** Nebenläufigkeit wird über deterministisches Message-Passing, unteilbare Transaktionszustände oder atomare Sequenznummern strukturell abgesichert.
-5. **Code- & Unsafe-Disziplin:** `#![forbid(unsafe_code)]` ist im gesamten Crate verbindlich gesetzt. Keine unwrap(), expect() oder Panics im Produktivcode.
+### `WP-01` — Workspace-, `capabilities.toml`-Integration & `ports-compat` (`R3.1`)
+1. **Ziel & DEC:** `DEC-02`, `DEC-05` (`docs/SPEC.md` §3.1, §9 `R3.1`).
+2. **Scope:**
+   - Modify: `crates/contextra-infer-onnx/Cargo.toml` (`ports-compat` ergänzen; `download`/`inspect`/`experimental`/`reqwest` entfernen), Root-`Cargo.toml` (`members` + `[workspace.dependencies]`), `capabilities.toml` (`[crates.contextra-infer-onnx]`), `src/embedder.rs` / `src/error.rs` (optionales `impl EmbeddingProvider` hinter `ports-compat`).
+   - Out-of-Scope: `contextra-mcp`-Verdrahtung (eigenes WP in `crates/contextra-mcp`).
+3. **Abhängigkeiten:** Depends on: `R2.4` · Unblocks: `contextra-mcp` (`R3.1`), `WP-02`, `WP-03`.
+4. **Implementierungsschritte:**
+   - `ports-compat = ["dep:contextra-ports", "dep:contextra-types"]` in `Cargo.toml` ergänzen; tote Features `download`, `inspect`, `experimental` und `reqwest` entfernen.
+   - Crate in Root-`Cargo.toml` `members` + `[workspace.dependencies]` sowie `capabilities.toml` (`klasse = 'A'`, `ring = 'Ring 2'`, `may_depend_on = ['contextra-ports', 'contextra-types']`) eintragen.
+   - `#[cfg(feature = "ports-compat")] impl contextra_ports::EmbeddingProvider for OnnxEmbedder` (via `spawn_blocking` oder synchronem Adapter gemäß `EmbeddingProvider`-Signatur) ergänzen.
+5. **Verifikations-Gate:**
+   - `cargo test -p contextra-infer-onnx --no-default-features --locked`
+   - `cargo clippy -p contextra-infer-onnx --all-targets -- -D warnings`
+   - `cargo test -p arch`
 
----
+### `WP-02` — `verify_path_safety` Härtung gegen absolute Pfade
+1. **Ziel & DEC:** `DEC-04`.
+2. **Scope:** Modify: `crates/contextra-infer-onnx/src/config.rs`.
+3. **Abhängigkeiten:** Depends on: `WP-01`.
+4. **Implementierungsschritte:**
+   - In `verify_path_safety(base, user_path)`: `user_path.is_absolute()` nur zulassen, wenn `user_path.starts_with(base)` (bzw. nach Normalisierung); ansonsten `Err(Error::SecurityViolation(...))`.
+   - Unit-Tests für `..`, relative Pfade und externe absolute Pfade (`/etc/passwd`) ergänzen.
+5. **Verifikations-Gate:** `cargo test -p contextra-infer-onnx --no-default-features --locked`.
 
-## 2. Modul- & Komponentenarchitektur
-
-### 2.1 Interne Struktur & Verantwortung
-
-| Komponente / Modul | Verantwortung & Schnittstellen |
-|---|---|
-| `embedder` | TextEmbedder für Dense-Vektorerzeugung |
-| `reranker` | CrossEncoderReranker für sekundäre Ranking-Phasen |
-| `tokenizer` | HuggingFace Tokenizers Integration |
-
-### 2.2 Abhängigkeitsmatrix & Schnittstellen
-
-- **Erlaubte interne Abhängigkeiten:** `contextra-types, contextra-ports, contextra-rank`
-- **Verbotene Abhängigkeiten:** Höhere Ringe sowie Querverbindungen außerhalb der deklarierten Ports.
-- **Konsumierte / Implementierte Ports:** Spezifiziert in `AGENTS.md` und `docs/SPEC.md`.
-
----
-
-## 3. Zerlegung in Arbeitspakete (Work Packages)
-
-### WP-ONX-1: Feature-Gating & Pure-Rust Default
-- **Fokus / Betroffene Dateien:** `Cargo.toml`
-- **Problemstellung & Baukasten-Ziel:** Standard-Build vollständig Pure-Rust ohne externe C++ ort-Bibliotheken; ONNX rein als Opt-in.
-- **Design by Contract (DbC) & Invarianten:**
-  - Vorbedingungen: Gültige, typisierte Parameter; keine ungültigen Zustände oder unvollständige Kontexte.
-  - Nachbedingungen: Deterministisches Verhalten; saubere Fehlerkapselung in `ContextraError` ohne Panics.
-- **Akzeptanzkriterien:**
-  - [ ] Implementierung ist modular gekapselt und autark testbar.
-  - [ ] Alle Unit- und Integrationstests sind grün.
-  - [ ] Keine Verletzung der Ring-Hierarchie oder Crate-Grenzen.
-
-### WP-ONX-2: Checked Bounds & Indexing-Slicing Disziplin
-- **Fokus / Betroffene Dateien:** `src/embedder.rs, src/reranker.rs`
-- **Problemstellung & Baukasten-Ziel:** Vollständige Einhaltung von clippy::indexing_slicing; ausschließliche Nutzung von .get() und try_from.
-- **Design by Contract (DbC) & Invarianten:**
-  - Vorbedingungen: Gültige, typisierte Parameter; keine ungültigen Zustände oder unvollständige Kontexte.
-  - Nachbedingungen: Deterministisches Verhalten; saubere Fehlerkapselung in `ContextraError` ohne Panics.
-- **Akzeptanzkriterien:**
-  - [ ] Implementierung ist modular gekapselt und autark testbar.
-  - [ ] Alle Unit- und Integrationstests sind grün.
-  - [ ] Keine Verletzung der Ring-Hierarchie oder Crate-Grenzen.
-
-### WP-ONX-3: Port-Konforme Einbindung
-- **Fokus / Betroffene Dateien:** `src/lib.rs`
-- **Problemstellung & Baukasten-Ziel:** Bereitstellung des Embedder- und Reranker-Ports für die Engine ohne direkte Crate-Verschachtelung.
-- **Design by Contract (DbC) & Invarianten:**
-  - Vorbedingungen: Gültige, typisierte Parameter; keine ungültigen Zustände oder unvollständige Kontexte.
-  - Nachbedingungen: Deterministisches Verhalten; saubere Fehlerkapselung in `ContextraError` ohne Panics.
-- **Akzeptanzkriterien:**
-  - [ ] Implementierung ist modular gekapselt und autark testbar.
-  - [ ] Alle Unit- und Integrationstests sind grün.
-  - [ ] Keine Verletzung der Ring-Hierarchie oder Crate-Grenzen.
-
----
-
-## 4. Test-, Benchmark- & Qualitätssicherungsplan
-
-### 4.1 Unit-, Integration- & Conformance-Tests
-- **Unit-Tests:** 100% Testabdeckung für Kernfunktionen und Randfall-Behandlungen.
-- **Port-Konformität:** Validierung gegen die Prüfsuiten in `contextra-testkit`.
-- **Traceability:** Jeder Test annotiert die Spezifikationsanforderung (z. B. `/// SPEC: REQ-...`).
-
-### 4.2 Property-Based Testing & Fuzzing
-- Testen aller Invarianten unter zufälligen Eingaben (proptest).
-- Fuzzing aller Parser-, Deserialisierungs- und Eingabepfade.
-
-### 4.3 Mutations-Testing (Sabotage-Checks)
-- Mutanten-Injektion zur Verifikation der Testgüte (Ziel: Mutation-Score >= 85%).
-
----
-
-## 5. Definition of Done (DoD) für diesen Baustein
-
-1. Alle deklarierten Arbeitspakete sind vollständig implementiert.
-2. `cargo check -p contextra-infer-onnx`, `cargo test -p contextra-infer-onnx` und `cargo clippy -p contextra-infer-onnx` laufen fehlerfrei durch.
-3. Code-Budget von maximal 2500 LOC wird strikt eingehalten.
-4. Keine unzulässigen Querabhängigkeiten oder Lecks von Implementierungsdetails.
-5. Die Crate-README dokumentiert den autarken Einsatz in Drittprojekten mit einem Minimalbeispiel.
+### `WP-03` — Batch-`seq_len`-Fix & Session-Concurrency
+1. **Ziel & DEC:** `DEC-03`.
+2. **Scope:** Modify: `crates/contextra-infer-onnx/src/embedder.rs`, `src/reranker/mod.rs`.
+3. **Abhängigkeiten:** Depends on: `WP-01`.
+4. **Implementierungsschritte:**
+   - `seq_len` in `embed_batch` und `score` als `encodings.iter().map(|e| e.get_ids().len()).max().unwrap_or(0).min(max_len)` berechnen (verhindert Abschneiden längerer Texte nach einem kurzen ersten Text im Batch).
+   - Padding-Verhalten in `attention_mask` (`0` für Pad-Positionen) mit Unit-/Property-Tests absichern.
+5. **Verifikations-Gate:** `cargo test -p contextra-infer-onnx --all-features --locked` (in CI mit `onnx`-Feature).

@@ -1,0 +1,7 @@
+# PROGRESS.log — Append-Only Chronologie (Contextra)
+
+# Format:
+# YYYY-MM-DDTHH:MM:SSZ | <WP-ID> | <Scope> | <Status> | <Gates> | <HEAD> | <Kurzfassung>
+
+2026-12-01T15:08:00Z | MSA-v3.0 | docs/SPEC.md, docs/ENTSCHEIDUNGEN.md | DONE | statische Code- & Evidenz-Prüfung (ohne cargo) | a4dfa1e79 | Master-Spezifikation MSA v3.0 und Entscheidungsregister Rev. 4 (D-27..D-36, Arbeitsplan R0..R4) konsolidiert.
+2026-12-01T15:21:00Z | CTX-v2.0 | AGENTS.md, CLAUDE.md, .cargo/config.toml, TASKS.md, KNOWLEDGE.md, PROGRESS.log, scripts/verify.sh, .agents/skills/* | DONE | verify.sh --context-only PASS; verify.sh -p contextra-sync --nextest PASS (fmt/check/clippy/nextest/doc) | 4769da7a0 | SOTA Context- & Loop-Engineering-System (Minimal Context, 4-Zustandsdateien, Progressive Disclosure Skills, deterministische Gates mit Completion Promise & Metriken) eingerichtet.
