@@ -1,6 +1,6 @@
 # SPEC.md — `contextra-checkpoint`: interne Architektur
 
-> Stand: HEAD `a46206512`, 2026-11-30. Externe Signaturen: `API.md` (nicht hier duplizieren). Arbeitspakete: `PLAN.md`.
+> Stand: 2026-12-01 (abgeglichen mit `docs/SPEC.md` MSA v3.1, Basis `a46206512` / `a4dfa1e79`). Externe Signaturen: `API.md` (nicht hier duplizieren). Arbeitspakete: `PLAN.md`.
 > Rangfolge bleibt `docs/SPEC.md` §2. `DEC-xx` sind Crate-Entscheidungen darunter. Die in `AGENTS.md` früher genannte Detailspezifikation `docs/contextra-checkpoint – Spezifikation (…).md` existiert nicht.
 
 ## 1. Entscheidungen (kanonisch)
@@ -13,10 +13,10 @@ Format: **P** Problem · **E** Entscheidung · **V** verworfen / Trade-off · **
 - **I-1:** `rg "rollback_to_tx\(" src --glob '!**/tests*'` liefert in Produktionscode keinen Treffer. Aufhebung nur durch neue DEC nach `EXT-01`.
 
 ### DEC-02 — Ein Restore-Pfad
-- **P:** `Checkpoint::restore` umgeht `write_lock`, Barriere und `ReadGate` (EV-02).
-- **E:** Beide Restore-Eingänge laufen durch `write_lock` → Gate → `barrier::plan`. Da `WorkflowState` keinen Checkpoint-Schlüssel trägt, gilt bei `gate.is_active()` für den Port-Pfad `Err(Erased)`. `graph_hash` wird nicht verifiziert und so dokumentiert.
-- **V:** Port-Methode entfernen: bricht `CheckpointRegistry: Checkpoint`. Hash prüfen: er kodiert nur `last_seq_no` von `take_snapshot`; die Prüfung würde jeden Restore nach weiteren Writes ablehnen. **Trade-off:** Port-Restore bei aktivem Gate pauschal gesperrt.
-- **I-2:** Kein Restore-Eingang ohne Gate und Barriere.
+- **P:** `Checkpoint::restore` umgeht `write_lock`, Barriere und (bis `R0.3a`) `ReadGate` (EV-02).
+- **E:** Beide Restore-Eingänge laufen durch `write_lock` → `barrier::plan` (und bis `R0.3a` optional `ReadGate`; ab `D-34` entfällt `ReadGate` vollständig). `graph_hash` wird nicht verifiziert und so dokumentiert. Für den vollständigen DB-Restore gilt `docs/SPEC.md` §6.5 (`S-07`): `Contextra::restore_checkpoint(id)` setzt `LsmStorage` auf `meta.tx_id` zurück und baut HNSW-, Text- und Graph-Indizes deterministisch neu auf.
+- **V:** Port-Methode entfernen: bricht `CheckpointRegistry: Checkpoint`. Hash prüfen: er kodiert nur `last_seq_no` von `take_snapshot`; die Prüfung würde jeden Restore nach weiteren Writes ablehnen.
+- **I-2:** Kein Restore-Eingang ohne `write_lock` und Barriere.
 
 ### DEC-03 — Eindeutige Checkpoint-TxIds
 - **P:** (a) HWM-Write nutzt `INTERNAL_BASE + new_hwm`; dieselbe ID wird später erneut vergeben, beim ersten Block `+99` bei `raw = 99` (EV-11). (b) Zähler je Namespace, TxId-Raum je Storage: zwei Namespaces starten beide bei 0 (EV-10) und teilen sich den `tx_buffer`. (c) Je Öffnen mit Allokation verfallen rund 100 IDs (EV-12) von 1 000 000. (d) Lesefehler und Parsefehler des Zählers werden verschluckt.
@@ -73,15 +73,14 @@ Format: **P** Problem · **E** Entscheidung · **V** verworfen / Trade-off · **
 - **V:** Quarantäne-Datei: zweites Format. **Trade-off:** Registry wächst bis zur Quittierung; neues `pub`-Feld (Breaking). `agent_step`-Orphans brauchen eine Recovery durch den Registry-Eigentümer (`namespace == "agent_step"` wird von keinem Store außer dem gleichnamigen verarbeitet).
 - **I-11:** Ein Orphan verlässt die Registry nur durch Erfolg oder expliziten Aufruf.
 
-### DEC-12 — Erasure: fail-closed, Floor extern
-- **P:** `restore_checkpoint` prüft nur den Meta-Schlüssel bei aktivem Gate. Nach Abschluss eines Erase kann ein alter Checkpoint Gelöschtes wiederbeleben (`docs/SPEC.md` K-54, A-5).
-- **E:** `DEC-01` entfernt den einzigen Wiederbelebungspfad dieses Crates. Der persistente Floor wird nicht lokal erfunden, sondern ist Vorbedingung jeder späteren destruktiven Restore-Funktion (`EXT-02`). Gate-Prüfung bleibt für den Lese-/Quittierungspfad; Doppelprüfung (Epoche) darf entfallen, wenn die Prüfung nach dem letzten `.await` erfolgt.
-- **V:** Eigener Floor-Speicher: zweite Wahrheit neben dem Erasure-Journal. **Trade-off:** K-54 und der fehlende Checkpoint-Erasure-Layer (`docs/SPEC.md` §5.7 Zeile 14) bleiben offen; auch Klonverzeichnisse aus §5 `API.md` liegen außerhalb jeder Löschkette.
-- **I-12:** Keine Löschzusage für Checkpoints oder Klone in Code oder Doku.
+### DEC-12 — Keine Erasure-Saga, kein `ReadGate` (`D-34`)
+- **P:** Frühere Spezifikationen vorsahen `ReadGate`-Prüfungen und einen Erasure-Floor (`K-54`, `A-5`). Mit `docs/SPEC.md` §1 & §5 (`D-34`) entfällt der gesamte Erasure-Apparat inkl. `ReadGate` und `ContextraError::Erased`.
+- **E:** `with_gate` und `ensure_restore_allowed` werden in `R0.3a` entfernt (`D-34`). Checkpoints und Hardlink-Klone geben keinerlei Lösch-/Erasure-Garantien über `drop_checkpoint` / `compact()` hinaus.
+- **I-12:** Keine Lösch-/Erasure-Zusage für Checkpoints oder Klone in Code oder Doku.
 
 ### DEC-13 — Cloner darf Quelle nie verändern
 - **P:** Gleiches Quell-/Zielverzeichnis löscht Quelldateien (EV-05). `*.tmp` und `*.sst*` werden geklont (EV-06). Kein fsync. `is_cross_device_error` wertet Code 17 plattformunabhängig; unter Unix ist 17 `EEXIST`.
-- **E:** (1) Beide Pfade kanonisieren (Ziel nach `create_dir_all`); gleich oder ineinander ⇒ `InvalidInput` vor jeder Mutation. (2) Nur Extension exakt `sst`, nur reguläre Dateien, Symlinks nicht folgen. (3) Vorhandene Zieldatei ⇒ `Err` (kein Löschen). (4) Kopie nach Temp-Name, `sync_all`, `rename`; Zielverzeichnis fsync. (5) Errno `cfg(unix)` 18, `cfg(windows)` 17. (6) Fehler ⇒ nur in diesem Lauf erzeugte Dateien entfernen. Inode-Prüfung (`AGENTS.md`-Regel) wird als Unix-Test implementiert; IST prüft der Produktionscode keine Inodes.
+- **E (`DEC-13` + `docs/SPEC.md` §6.5 `S-07`):** (1) Beide Pfade kanonisieren (Ziel nach `create_dir_all`); gleich oder ineinander ⇒ `InvalidInput` vor jeder Mutation. (2) Ausschließlich `.sst`- und `MANIFEST`-Dateien (niemals `*.tmp`), nur reguläre Dateien, Symlinks nicht folgen. (3) Vorhandene Zieldatei ⇒ `Err` (kein Löschen). (4) Kopie/Hardlink nach Temp-Name, `sync_all` auf kopierten Dateien, `rename`; `sync_dir` auf Zielverzeichnis. (5) Errno `cfg(unix)` 18, `cfg(windows)` 17. (6) Fehler ⇒ nur in diesem Lauf erzeugte Dateien entfernen. Inode-Prüfung (`AGENTS.md`-Regel) wird als Unix-Test implementiert; IST prüft der Produktionscode keine Inodes.
 - **V:** Staging-Verzeichnis + Directory-Rename: verlangt nicht existierendes Ziel, bricht Nachnutzung. **Trade-off:** Wiederholung in dasselbe Ziel braucht Aufräumen durch den Aufrufer. Kein `seq_no`-Filter: ohne Store-Manifest nicht korrekt bestimmbar.
 - **I-13:** Kein Dateisystemschreiben unterhalb von `source_dir`.
 
@@ -107,11 +106,11 @@ Format: **P** Problem · **E** Entscheidung · **V** verworfen / Trade-off · **
 | ID | Ziel | Inhalt | Beleg |
 |---|---|---|---|
 | EXT-01 | `contextra-store` | `rollback_to_tx` + Neustart: Laufzeit/Platte divergieren (EV-03 F1), `WalTruncationDetected` nach Flush (F3). Vorbedingung jeder Time-Travel-Funktion | Test |
-| EXT-02 | `ports`/`engine` | persistenter Erasure-Floor + Checkpoint-Layer (A-5, K-54) | `docs/SPEC.md` |
-| EXT-03 | `engine`, `ports` | `erasure/driver.rs` ruft `reap_expired(policy, now_unix)` mit **Wanduhr**-ns auf der LSM-`snapshot_registry` (`erasure/mod.rs:121`), `pin` stempelt mit `monotonic_nanos`. Folge nach Codelage: Pins gelten sofort als überaltert. Zudem keine Pin-Handles/-Klassen im Port | **nur Code-Lesung, nicht getestet** |
+| EXT-02 | `ports`/`engine` | **ENTFALLEN (`D-34`)** — Erasure-Floor & `ReadGate` gestrichen | `docs/SPEC.md` §1, §5 |
+| EXT-03 | `engine`, `ports` | Pin-Handles/-Klassen im Port (Erasure-`reap_expired`-Teil entfallen durch `D-34`) | Code |
 | EXT-04 | `contextra-ports` | Doku `drop_named_checkpoint` an `DEC-15` | Code |
 | EXT-05 | `ports`/`store` | zentrale System-TxId-Vergabe; Exklusivität des Bereichs `>= INTERNAL_BASE` ist nirgends zugesichert | Code |
-| EXT-06 | `contextra-db` Tests | Globals aus `instance_orphan_registry_test.rs` entfernen | Code |
+| EXT-06 | `contextra-db` / `contextra` Tests | Globals aus `instance_orphan_registry_test.rs` entfernen (`contextra-db` wird in `R3.1` per `D-28` nach `contextra` aufgelöst) | Code |
 
 ## 2. Belege
 Toolchain: `RUSTUP_TOOLCHAIN=stable` (cargo 1.97.0); MSRV 1.89 **nicht** geprüft. Probe-Tests waren temporär und sind nicht im Repo; `PLAN.md` verlangt sie als dauerhafte Tests. `M` = `contextra_testkit::InMemoryStorageEngine`, `L` = `LsmStorage` (`LsmConfig::default()` + tempdir).
@@ -232,7 +231,7 @@ Siehe I-4. Die Orphan-Registry ist instanz-, nicht namespace-gebunden (`DEC-11`)
 | TxId IST | `store.rs` | `determine_tx_counter_bounds(&Arc<S>, &str) -> Result<(u64,u64)>`; `persist_hwm_internal(&Arc<S>, &str, u64) -> Result<()>` | `DEC-03` | `open_with_orphan_registry`; `allocate_tx` |
 | Persist IST | `store.rs` | `save_checkpoint_with_pin_guard(&self, &CheckpointMeta, u64, u64)`; `save_checkpoint_internal(&self, CheckpointMeta)` | Aufrufer hält `write_lock` | `create_checkpoint`; Trait `save_checkpoint` |
 | Lesen IST | `store.rs` | `get_checkpoint_internal(&self, &str)` | verletzt `DEC-06` bei Aufruf ohne Lock | `create/drop/get/restore` |
-| Gate | `store.rs` | `ensure_restore_allowed(&self, &str, &CheckpointMeta) -> Result<()>` | blockiert ⇒ `Erased` | `restore_checkpoint` |
+| Gate (IST, entfällt `R0.3a`/`D-34`) | `store.rs` | `ensure_restore_allowed(&self, &str, &CheckpointMeta) -> Result<()>` | IST: blockiert ⇒ `Erased`; SOLL: entfällt (`D-34`) | `restore_checkpoint` |
 | Metrik | `store.rs` | `record_duration_metric(&self, u64, &'static str)` | – | `create`, Pin-Fehlerpfad |
 | Cross-Device | `hardlink_cloner.rs` | `is_cross_device_error(&io::Error) -> bool` | `DEC-13` | Cloner |
 | SOLL Barriere | `barrier.rs` | `enum RollbackPlan { Noop, DiscardBuffered, Refuse }`; `const fn plan(last: TxId, target: TxId) -> RollbackPlan`; `async fn apply<S: StorageEngine>(&S, target: TxId) -> Result<()>` (`Refuse` ⇒ `Transaction`) | I-1 | `guard`, `store` (Restore wertet `plan` direkt aus), `recovery` |

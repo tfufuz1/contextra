@@ -1,37 +1,39 @@
 # AGENTS.md — `contextra-mcp`
 
-> Crate-spezifische Anweisungen. Ergänzen `/AGENTS.md` und `/CLAUDE.md`. Bei Widerspruch gilt die Rangfolge aus `docs/SPEC.md` §2: Norm → `capabilities.toml` → Code am HEAD → Detaildokumente.
+> Crate-spezifische Governance. Ergänzt `/AGENTS.md`. Bei Widerspruch gilt `docs/SPEC.md` §2: `docs/SPEC.md` → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am `HEAD` → Crate-Doku.
 
 | Merkmal | Wert |
-| --- | --- |
+|---|---|
 | Pfad | `crates/contextra-mcp` |
-| Ring / Klasse | Ring 4 / C |
-| Reife (Manifest) | beta |
-| Unsafe | nein (Workspace-Lint `unsafe_code = deny`) |
-| Interne Abhängigkeiten (Obergrenze, Manifest) | `contextra`, `contextra-crypto`, `contextra-ports`, `contextra-rank`, `contextra-types` |
-| Features (`Cargo.toml`) | `default`, `test-utils` |
-| Detailspezifikation | – (Protokoll: Quelltext und `crates/contextra-mcp/README.md`) |
+| Ring / Klasse / Status | Ring 4 / C / **beta** |
+| Unsafe | verboten (`#![forbid(unsafe_code)]`) |
+| Erlaubte interne Abhängigkeiten | `contextra`, `contextra-crypto`, `contextra-ports`, `contextra-rank`, `contextra-types` (ab `R3.1` opt. `contextra-infer-ollama`, `contextra-infer-onnx`) |
 | Testbefehl | `cargo test -p contextra-mcp --locked` |
 
-## Zweck und Module
-`protocol`, `server`, `server_dispatch`, `server_tools`, `tools_crud`, `tools_erase`, `validation`, `prompt_injection` (`guard`, `policy`, `audit`), `sandbox`, `config`, `io`, `explain`. Binary: `contextra-mcp-server`. Python-Launcher unter `python/contextra_mcp/`.
+## 1. Kontextschonende Lesereihenfolge
+1. `AGENTS.md` (diese Datei)
+2. `STATUS.md` (aktuelles Board & Blocker)
+3. `API.md` (externe Tool-Surface, Features & Importe)
+4. `SPEC.md` (`DEC-01`..`DEC-06`, Transport- & Sicherheitsinvarianten)
+5. `PLAN.md` (`WP-01`..`WP-03` mit exaktem File-Scope)
+6. Erst danach gezielt betroffene `src/`-Dateien per `rg`/`read_file` lesen.
 
-## Harte Regeln
-- Der Server verarbeitet untrusted stdio-Input direkt.
-- Kein HTTP-Transport und kein Axum (ADR-010). Eine Abweichung ist eine Architekturverletzung.
-- Fail-closed bei Prompt-Injection-Verdacht und bei Cloud-Egress. Im Zweifel blockieren.
-- `MAX_RPC_BYTES` begrenzt jede Nachricht. Parser puffern nie unbegrenzt.
-- Jede Tool-Änderung aktualisiert die Klassifikation in der Tool-Registry und die Tabelle in `src/lib.rs`. Die Tests `tool_registry_classification` und `confirm_required_semantics` sind Pflicht.
-- Löschwerkzeuge (`contextra_delete`, `contextra_forget`) verlangen die dokumentierten Bestätigungen.
-- Der Launcher `python/contextra_mcp/_download.py` lädt eine Binärdatei nach. Herkunft, Versionsbindung und Prüfsumme müssen vor einer Änderung verifiziert sein.
+## 2. Harte Regeln
+- **Stdio-exklusiv (ADR-010, `DEC-01`):** Niemals HTTP/Axum/TCP-Listener hinzufügen. Alle Nachrichten durch `MAX_RPC_BYTES` (`4 MiB`), `MAX_JSON_DEPTH` (`32`) und `MAX_BATCH_SIZE` (`100`) begrenzen.
+- **Fail-Closed Sicherheit (`DEC-06`):** Prompt-Injection-Verdacht (`PromptInjectionGuard`) und unbekannte/unerlaubte Tools (`McpSandbox`) werden im Zweifel blockiert.
+- **Tool-Registry-Synchronität:** Jede Tool-Änderung aktualisiert `TOOL_REGISTRY` (`sandbox.rs`) und die Tabelle in `src/lib.rs`; Tests `tool_registry_classification` und `confirm_required_semantics` sind Pflicht.
+- **Einheitlicher Tenant (`DEC-02`):** Alle Tools nutzen denselben `TenantId` (Default `TenantId::DEFAULT == TenantId(1)`).
+- **Python-Launcher (`python/contextra_mcp/_download.py`):** Herkunft, Versionsbindung und Prüfsumme geladener Binaries vor Änderungen prüfen.
 
-## Verifikation
-- `cargo test -p contextra-mcp --locked`
-- Fuzz-Targets `fuzz_jsonrpc_parsing` und `fuzz_prompt_injection_guard` (Verzeichnis `fuzz/`)
-- `cd crates/contextra-mcp/python && python3 -m pytest tests/`
+## 3. Synchronisations-Trigger-Matrix
+| Änderung | Pflicht-Update |
+|---|---|
+| Änderung an Tools, `pub`-API, Features (`ollama`/`onnx`) oder `Cargo.toml` | `API.md` (§2, §3) + `src/lib.rs` (Tool-Tabelle) |
+| Änderung an internen Modulen, Sandbox-/Guard-Invarianten oder neue `DEC-xx` | `SPEC.md` (§1–§5) |
+| Start, Abschluss, Split oder Scope-Änderung eines WP / neue Schwachstelle | `PLAN.md` + `STATUS.md` (§2 Board, §3 Handoff) |
 
-## Optimierungsfokus
-Parser ohne Zwischenallokation; Guard-Regeln mit geringer Latenz; klare Fehlercodes ohne Informationslecks.
-
-## Bekannte Befunde
-- Keine am HEAD offen.
+## 4. Definition of Done (DoD)
+Kein Task/PR ist abgeschlossen ohne:
+1. `./scripts/verify.sh -p contextra-mcp` (Exit-Code `0`, inkl. `clippy`, `fmt`, `tool_registry_classification`)
+2. Bei Änderungen am Python-Launcher: `cd crates/contextra-mcp/python && python3 -m pytest tests/`
+3. Synchron aktualisierte `API.md`, `SPEC.md`, `PLAN.md` und `STATUS.md`.

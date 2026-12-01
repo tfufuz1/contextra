@@ -1,38 +1,47 @@
-# AGENTS.md — `contextra-durable-fs`
+# `contextra-durable-fs` — Sync- & Governance-Regeln (`AGENTS.md`)
 
-> Crate-spezifische Anweisungen. Ergänzen `/AGENTS.md` und `/CLAUDE.md`. Bei Widerspruch gilt die Rangfolge aus `docs/SPEC.md` §2: Norm → `capabilities.toml` → Code am HEAD → Detaildokumente.
+> **ACHTUNG (`D-27` / `WP R0.2`):** Dieses Crate ist zur **vollständigen Entfernung** vorgesehen (`git rm -r crates/contextra-durable-fs/`). **Keine neuen Features oder Abhängigkeiten hinzufügen.**
+> Ergänzt [`/AGENTS.md`](../../AGENTS.md). Maßgeblich ist [`docs/SPEC.md`](../../docs/SPEC.md) §2.
 
 | Merkmal | Wert |
 | --- | --- |
-| Pfad | `crates/contextra-durable-fs` |
-| Ring / Klasse | Ring 0 / A |
-| Reife (Manifest) | beta |
-| Unsafe | nein (Workspace-Lint `unsafe_code = deny`) |
-| Interne Abhängigkeiten (Obergrenze, Manifest) | `contextra-ports`, `contextra-sys`, `contextra-types` |
-| Features (`Cargo.toml`) | `crc`, `default`, `inspect`, `serde`, `std`, `tracing` |
-| Detailspezifikation | `docs/contextra-durable-fs_SPEZIFIKATION.md` |
+| Pfad | `crates/contextra-durable-fs` *(Löschung in `R0.2`)* |
+| Ring / Klasse | Ring 0 / `A` |
+| Unsafe | Verboten (`#![forbid(unsafe_code)]`) |
+| Workspace-Abhängige | `0` |
 | Testbefehl | `cargo test -p contextra-durable-fs --locked` |
 
-## Zweck und Module
-`vfs` (`RealFs` und Abstraktion), `journal` (append-only mit Prüfsummen), `health` (`AtomicHealthState`, fail-closed), `scrub`, `fault_injector`, `platform`, `error` (`DurableFsError`).
+---
 
-## Harte Regeln
-- **INV-FSYNC-1:** Schlägt ein Flush fehl, wird das Handle vergiftet. Auf demselben Deskriptor folgt kein Schreibzugriff mehr.
-- **INV-VFS-ATOMIC-1:** Atomare Ersetzung läuft über temporäre Datei, `fsync` und Rename. Die Reihenfolge darf nicht ohne bestandene Crash-Tests verändert werden.
-- Der Health-Zustandsautomat bleibt fail-closed. Übergänge sind explizit.
-- Jede Änderung an Schreib- oder Rename-Logik braucht einen Crash-Test über den `fault_injector`.
-- Keine Abhängigkeit zu höheren Crates (Manifest: `ports`, `sys`, `types`).
+## 1. Kontextschonende Lesereihenfolge für Agents
 
-## Verifikation
-- `cargo test -p contextra-durable-fs --locked`
-- `cargo test -p contextra-durable-fs --features inspect --locked`
-- `cargo bench -p contextra-durable-fs` (`benches/fs_bench.rs`)
+1. `crates/contextra-durable-fs/AGENTS.md` (dieses Dokument — Freeze-Hinweis beachten!)
+2. `crates/contextra-durable-fs/STATUS.md` (Löschstatus `WP-DFS-01`)
+3. `crates/contextra-durable-fs/PLAN.md` (exakte Decommissioning-Schritte für `WP R0.2`)
+4. `API.md` / `SPEC.md` nur lesen, falls vor der Löschung noch Migrationsdetails zu `contextra-sys` (`R1.1`) abgeglichen werden müssen.
 
-## Fachliche Schwerpunkte
-Crash-Matrizen, Fault-Injection, Property-Tests für Journal-Recovery, Verifikation von Verzeichnis-Sync.
+---
 
-## Optimierungsfokus
-Batching von `fsync`; Vermeidung unnötiger Syncs; Journal-Kompaktierung ohne Verlust der Recovery-Garantie.
+## 2. Harte Crate-Regeln
 
-## Bekannte Befunde
-- **Reife-Widerspruch (E-DOC-06):** Manifest `beta`, `README.md` (Zeile 9) „Stabil / Produktionsreif“. Gilt das Manifest. Die README-Angabe wird nur mit Testnachweis oder ADR angehoben.
+- **Feature-Freeze (`D-27`):** Keine neuen Funktionen, keine neuen Abhängigkeiten, keine Einbindung in andere Crates.
+- **Kein Rückport von `scrub.rs` (`D-34`):** `scrub.rs` entfällt ersatzlos.
+- **Ziel-Crate für OS-Primitiven (`R-4`):** `contextra-sys` (`DirLock`, `write_atomic`, `sync_dir`, `PlatformCaps`, `INV-FSYNC-1`).
+
+---
+
+## 3. Synchronisations-Trigger-Matrix
+
+| Änderung | Pflicht-Update |
+| --- | --- |
+| Ausführung von `WP-DFS-01` (`WP R0.2`) | Gesamtes Crate löschen + `Cargo.toml` & `capabilities.toml` synchron aktualisieren |
+| Vorab-Änderung an Scope/Blocker | `PLAN.md` + `STATUS.md` |
+
+---
+
+## 4. Definition of Done (DoD)
+
+Für dieses Crate bedeutet „fertig“ die **vollständige Entfernung in `WP R0.2`**:
+1. `git rm -r crates/contextra-durable-fs/`
+2. `Cargo.toml` und `capabilities.toml` bereinigt
+3. `cargo clippy --workspace --all-targets -- -D warnings` und `cargo test --workspace --locked` grün.

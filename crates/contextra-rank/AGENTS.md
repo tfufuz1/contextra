@@ -1,33 +1,53 @@
-# AGENTS.md — `contextra-rank`
+# `contextra-rank` — Sync- & Governance-Regeln (`AGENTS.md`)
 
-> Crate-spezifische Anweisungen. Ergänzen `/AGENTS.md` und `/CLAUDE.md`. Bei Widerspruch gilt die Rangfolge aus `docs/SPEC.md` §2: Norm → `capabilities.toml` → Code am HEAD → Detaildokumente.
+> Ergänzt [`/AGENTS.md`](../../AGENTS.md). Bei Widerspruch gilt strikt [`docs/SPEC.md`](../../docs/SPEC.md) §2: `docs/SPEC.md` → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am `HEAD` → Crate-Doku.
 
 | Merkmal | Wert |
 | --- | --- |
 | Pfad | `crates/contextra-rank` |
-| Ring / Klasse | Ring 0 / A |
-| Reife (Manifest) | stable |
-| Unsafe | nein (Workspace-Lint `unsafe_code = deny`) |
-| Interne Abhängigkeiten (Obergrenze, Manifest) | `contextra-ports`, `contextra-types` |
-| Features (`Cargo.toml`) | `default`, `dibud`, `std`, `types-compat` |
-| Detailspezifikation | – |
+| Ring / Klasse | Ring 0 / `A` |
+| Reife (Manifest) | `stable` |
+| Unsafe | Verboten (`#![forbid(unsafe_code)]`) |
+| Erlaubte interne Deps | `contextra-ports`, `contextra-types` |
 | Testbefehl | `cargo test -p contextra-rank --locked` |
 
-## Zweck und Module
-`fusion::rrf_fuse`, `fusion::ScoredItem`, `calibration::calibrate_score`, `Calibrator`, `PlattScaler`, Bonus-Scorer (Coherence-Bonus), Drift-Monitoring. Features: `dibud`, `std`, `types-compat`.
+---
 
-## Harte Regeln
-- Fusion und Kalibrierung sind reine Berechnungen. Keine I/O, keine Systemzeit.
-- Kalibratoren sind monoton. Tests dafür sind Pflicht.
-- Score-Änderungen brauchen Referenzrechnungen mit handverifizierten Zahlen.
-- Erklärbarkeit ist Vertragsbestandteil: Jede Fusion gibt die Beiträge pro Signal nachvollziehbar aus.
+## 1. Kontextschonende Lesereihenfolge für Agents
 
-## Verifikation
-- `cargo test -p contextra-rank --locked`
-- `cargo bench -p contextra-rank` (Skalierung bei großen Ergebnislisten)
+1. `crates/contextra-rank/AGENTS.md` (dieses Dokument)
+2. `crates/contextra-rank/STATUS.md` (offene WPs & Handoffs)
+3. `crates/contextra-rank/API.md` (Public Surface & Konsumenten)
+4. `crates/contextra-rank/SPEC.md` (interne Module & Invarianten)
+5. `crates/contextra-rank/PLAN.md` (disjunkte WPs & Gates)
+6. Erst danach gezielt betroffene `src/`-Dateien lesen.
 
-## Optimierungsfokus
-Top-k mit partieller Selektion statt vollständiger Sortierung; numerische Stabilität bei kleinen Gewichten; Batch-Kalibrierung.
+---
 
-## Bekannte Befunde
-- **Reife-Widerspruch (E-DOC-06):** Modul-Doku `src/lib.rs:5` nennt „Experimentell / Aktiv“, Manifest `stable`. Vor einem Release angleichen. Das Manifest gilt bis dahin.
+## 2. Harte Crate-Regeln
+
+- **Reine Berechnung:** Keine I/O, kein `tokio` in `[dependencies]`, keine Systemzeit (`R-3`).
+- **Endlichkeit & Determinismus:** Alle Scores werden auf `is_finite()` geprüft; `rrf_fuse` akkumuliert kommutativ in `f64` über sortierte Ränge; Ausgaben sind deterministisch sortiert.
+- **Normative RRF-Defaults (`docs/SPEC.md` §7.2):** `k_rrf = 60.0`, `w_vec = 1.0`, `w_text = 0.65`, `w_graph = 0.35`.
+- **Monotonie:** `IsotonicCalibrator` bleibt streng monoton; Änderungen an Score-Formeln erfordern handverifizierte Referenz-Unit-Tests.
+
+---
+
+## 3. Synchronisations-Trigger-Matrix
+
+| Änderung im Code | Pflicht-Update |
+| --- | --- |
+| Änderung an `pub`-Typen, RRF-Defaults, `RankError`, Features, Deps | `API.md` |
+| Änderung an internen Modulen, `BoundedTopK`, `ProvenanceBuilder` | `SPEC.md` |
+| Abschluss, Split oder Scope-Änderung eines WP / neue Schwachstelle | `PLAN.md` + `STATUS.md` |
+| Neue Architekturentscheidung | Neue `DEC-RK-xx` in `SPEC.md` |
+
+---
+
+## 4. Definition of Done (DoD)
+
+Ein PR an `contextra-rank` ist erst fertig, wenn:
+1. `cargo fmt --all --check`
+2. `cargo clippy -p contextra-rank --all-targets -- -D warnings`
+3. `cargo test -p contextra-rank --locked`
+4. Alle betroffenen Markdown-Artefakte (`API.md`, `SPEC.md`, `PLAN.md`, `STATUS.md`) synchron aktualisiert sind.

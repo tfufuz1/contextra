@@ -1,37 +1,29 @@
 # AGENTS.md — `contextra-sync`
 
-> Crate-spezifische Anweisungen. Ergänzen `/AGENTS.md` und `/CLAUDE.md`. Bei Widerspruch gilt die Rangfolge aus `docs/SPEC.md` §2: Norm → `capabilities.toml` → Code am HEAD → Detaildokumente.
+> Crate-spezifische Sync- & Governance-Regeln. Ergänzen `/AGENTS.md` und `/CLAUDE.md`.
+> Norm-Rangfolge (`docs/SPEC.md` §2): `docs/SPEC.md` (MSA v3.0) → `capabilities.toml` → Code am HEAD → `SPEC.md` (Crate).
 
 | Merkmal | Wert |
 | --- | --- |
-| Pfad | `crates/contextra-sync` |
-| Ring / Klasse | Ring 0 / A |
-| Reife (Manifest) | beta |
-| Unsafe | nein (Workspace-Lint `unsafe_code = deny`) |
-| Interne Abhängigkeiten (Obergrenze, Manifest) | – (keine internen Abhängigkeiten) |
-| Features (`Cargo.toml`) | – |
-| Detailspezifikation | – (Entscheidung D-02, Plan WP-A; Register in `docs/ENTSCHEIDUNGEN.md`) |
-| Testbefehl | `cargo test -p contextra-sync --locked` |
+| Pfad / Ring / Klasse / Reife | `crates/contextra-sync` / Ring 0 / A / beta |
+| Unsafe | nein (`#![forbid(unsafe_code)]`) |
+| Interne Abhängigkeiten (`docs/SPEC.md` §3.1) | keine (`may_depend_on = []`) |
+| Testbefehl | `RUSTUP_TOOLCHAIN=stable cargo test -p contextra-sync --locked` |
 
-## Zweck und Module
-Einheitliche Sync-Primitive (Entscheidung D-02). Im Normalbau Re-Exports aus `parking_lot` und `std` ohne Laufzeitkosten. Unter `cfg(loom)` Loom-Typen hinter derselben, an `parking_lot` angelehnten Schnittstelle (ohne Poisoning).
+## 1. Kontextschonende Lesereihenfolge
+1. `AGENTS.md` → 2. `STATUS.md` → 3. `API.md` → 4. `SPEC.md` → 5. `PLAN.md` → 6. `src/lib.rs`.
 
-Bewusst nicht enthalten: `Condvar` (die `wait`-Signaturen von `parking_lot` und Loom sind unvereinbar), `ArcSwap` (D-15; erst mit dem ersten Verbraucher und ADR-Eintrag), `UnsafeCell` (noch kein Verbraucher).
+## 2. Synchronisations-Trigger-Matrix
+| Änderung | Pflicht-Update (im selben PR) |
+| --- | --- |
+| Neuer Re-Export / Primitiv / `Cargo.toml` | `API.md` |
+| Loom-Wrapper-Verhalten / `DEC-xx` | `SPEC.md` |
+| WP-Status | `PLAN.md` **und** `STATUS.md` |
 
-## Harte Regeln
-- `#![forbid(unsafe_code)]` bleibt bestehen.
-- Neue Primitive nur mit Verbraucher und ADR-Eintrag.
-- Jeder neue Re-Export braucht ein Loom-Gegenstück hinter `cfg(loom)`.
-- Poisoning wird wie bei `parking_lot` ignoriert.
-- Interne Abhängigkeiten: keine. Externe: `parking_lot` (normal), `loom` (nur `cfg(loom)`).
-- **Drift:** Das Crate fehlt in SPEC §3.1, wird aber von `mvcc` und `store` genutzt (E-DOC-10).
+## 3. Harte Regeln
+- `#![forbid(unsafe_code)]`; keine internen Workspace-Abhängigkeiten.
+- Jeder neue Re-Export braucht ein identisches `cfg(loom)`-Gegenstück ohne Poisoning.
 
-## Verifikation
-- `cargo test -p contextra-sync --locked`
-- `RUSTFLAGS="--cfg loom" cargo test -p contextra-sync --test loom_facade --locked`
-
-## Optimierungsfokus
-Im Normalbau keine zusätzliche Indirektion; reine Re-Exports.
-
-## Bekannte Befunde
-- **E-DOC-10 (offen):** Aufnahme in SPEC §3.1 ausstehend.
+## 4. Definition of Done (DoD)
+1. `cargo fmt --all --check`, `cargo clippy -p contextra-sync --all-targets -- -D warnings`, `cargo test -p contextra-sync --locked` und `RUSTFLAGS="--cfg loom" cargo check -p contextra-sync --locked` grün.
+2. Alle 5 Markdown-Dateien synchronisiert.

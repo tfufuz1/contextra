@@ -1,41 +1,31 @@
 # AGENTS.md — `contextra-vector`
 
-> Crate-spezifische Anweisungen. Ergänzen `/AGENTS.md` und `/CLAUDE.md`. Bei Widerspruch gilt die Rangfolge aus `docs/SPEC.md` §2: Norm → `capabilities.toml` → Code am HEAD → Detaildokumente.
+> Crate-spezifische Sync- & Governance-Regeln. Ergänzen `/AGENTS.md` und `/CLAUDE.md`.
+> Norm-Rangfolge (`docs/SPEC.md` §2): `docs/SPEC.md` (MSA v3.0) → `capabilities.toml` → Code am HEAD → `SPEC.md` (Crate).
 
 | Merkmal | Wert |
 | --- | --- |
-| Pfad | `crates/contextra-vector` |
-| Ring / Klasse | Ring 0 / A |
-| Reife (Manifest) | beta |
-| Unsafe | nein (Workspace-Lint `unsafe_code = deny`) |
-| Interne Abhängigkeiten (Obergrenze, Manifest) | `contextra-crypto`, `contextra-mvcc`, `contextra-ports`, `contextra-simd`, `contextra-sync`, `contextra-sys`, `contextra-types` |
-| Features (`Cargo.toml`) | `default`, `diskann`, `docid-128`, `experimental`, `experimental-diskann`, `experimental-predicate-augmented-search`, `experimental-rabitq`, `graph`, `inspect`, `mmap`, `partial-index-rebuild`, `ports-compat`, `quantize-rabitq`, `serde`, `std`, `tracing` |
-| Detailspezifikation | `docs/contextra-vector – Spezifikation Ist- und Soll-Zustand.md` |
-| Testbefehl | `cargo test -p contextra-vector --locked` |
+| Pfad / Ring / Klasse / Reife | `crates/contextra-vector` / Ring 0 / A / beta |
+| Unsafe | nein (`#![forbid(unsafe_code)]`) |
+| Interne Abhängigkeiten (`docs/SPEC.md` §3.1) | `contextra-mvcc`, `contextra-ports`, `contextra-simd`, `contextra-sys`, `contextra-types` |
+| Testbefehl | `RUSTUP_TOOLCHAIN=stable cargo test -p contextra-vector --locked` |
 
-## Zweck und Module
-`hnsw` (inkl. `erasure`), `diskann` (experimentell), `distance`, `quantize` und `quantize_rabitq`, `persistence` (`HnswHeader`, `MmapIndex`), `acorn` (prädikat-gefilterte Suche), `candidate_stream`, `compute_pool`, `partial_rebuild`, `types`, `contract`.
+## 1. Kontextschonende Lesereihenfolge
+1. `AGENTS.md` → 2. `STATUS.md` → 3. `API.md` → 4. `SPEC.md` → 5. `PLAN.md` → 6. gezielt `src/`-Dateien.
 
-## Harte Invarianten
-- **INV-HNSW-SLOT-1:** Slots werden erst nach einem Rebuild wiederverwendet.
-- **INV-VEC-ZEROIZE-1:** Gelöschte Vektoren werden sofort genullt.
-- **INV-VEC-CONNECTIVITY-1:** Ein teilweiser Neuaufbau erhält die Konnektivität.
-- **VETO-F02:** Das Feature `partial-index-rebuild` darf nicht Default werden, bevor `test_partial_rebuild_recall_regression()` über mehr als 30 Tage stabil grün war und ein ADR die Freigabe bestätigt.
+## 2. Synchronisations-Trigger-Matrix
+| Änderung | Pflicht-Update (im selben PR) |
+| --- | --- |
+| `pub`-API, Features, `HnswHeader`-Format, `Cargo.toml` | `API.md` |
+| Interne Module, Locks, Invarianten, `DEC-xx` | `SPEC.md` |
+| WP-Status, neue Schwachstelle | `PLAN.md` **und** `STATUS.md` |
 
-## Pflichten
-- Jede Änderung an Graph-Konstruktion oder Persistenz wird mit Recall-Messungen belegt. Baseline: `benchmarks/contextra-bench/baseline_recall.json`. Recall-Regressionen sind Blocker.
-- Das Format von `HnswHeader` ist versioniert.
-- Ports-Kompatibilität über das Feature `ports-compat`.
+## 3. Harte Regeln
+- **INV-HNSW-SLOT-1 & INV-VEC-ZEROIZE-1:** Slots werden erst nach Rebuild wiederverwendet; gelöschte Vektoren werden sofort genullt.
+- **VETO-F02:** `partial-index-rebuild` darf nicht Default werden bis `test_partial_rebuild_recall_regression` > 30 Tage stabil grün ist.
+- **Recall-Gate (`AGENTS.md` Regel 6):** Änderungen an Graph-Konstruktion oder Quantisierung erfordern Recall-Messung gegen `benchmarks/contextra-bench/baseline_recall.json`.
+- **Zero-Panic & kein `unsafe`:** `#![forbid(unsafe_code)]`, `unwrap_used`/`expect_used`/`panic`/`indexing_slicing = deny`.
 
-## Verifikation
-- `cargo test -p contextra-vector --locked`
-- `cargo test -p contextra-vector --features experimental --locked`
-- `cargo bench -p contextra-vector` (11 Benchmark-Dateien)
-- Recall-Vergleich gegen `benchmarks/contextra-bench/baseline_recall.json`
-
-## Optimierungsfokus
-Parameter `M`, `efConstruction`, `efSearch` nach der Recall-Latenz-Kurve; Speicherlayout für Cache-Lokalität; Quantisierung mit Rerank-Strategie.
-
-## Bekannte Befunde
-- Detailspezifikation ist `docs/contextra-vector – Spezifikation Ist- und Soll-Zustand.md`. Die ältere Implementierungsspezifikation vom 27.11. ist überholt.
-- Das Manifest erlaubt zusätzlich `crypto`; SPEC §3.1 nicht (E-12, Drift).
+## 4. Definition of Done (DoD)
+1. `cargo fmt --all --check`, `cargo clippy -p contextra-vector --all-targets -- -D warnings`, `cargo test -p contextra-vector --locked` (+ `--all-features`) grün.
+2. Keine Recall-Regression; `API.md`, `SPEC.md`, `PLAN.md`, `STATUS.md` synchronisiert.
