@@ -21,6 +21,8 @@ jobs:
         run: python3 tools/check_no_global_faults.py --self-test && python3 tools/check_no_global_faults.py
       - name: Benchmark-Inventar-Gate
         run: python3 tools/bench_inventory_gate.py --self-test
+      - name: Gate Git-Hygiene (Schlüsselmaterial, tmp/, criterion/)
+        run: tools/check_git_hygiene.sh --self-test && tools/check_git_hygiene.sh
 
   testkit:
     runs-on: ubuntu-latest

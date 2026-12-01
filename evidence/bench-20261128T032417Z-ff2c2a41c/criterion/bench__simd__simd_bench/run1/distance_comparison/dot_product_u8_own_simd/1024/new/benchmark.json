@@ -1,1 +1,0 @@
-{"group_id":"distance_comparison","function_id":"dot_product_u8/own_simd","value_str":"1024","throughput":{"Elements":1024},"full_id":"distance_comparison/dot_product_u8/own_simd/1024","directory_name":"distance_comparison/dot_product_u8_own_simd/1024","title":"distance_comparison/dot_product_u8/own_simd/1024"}

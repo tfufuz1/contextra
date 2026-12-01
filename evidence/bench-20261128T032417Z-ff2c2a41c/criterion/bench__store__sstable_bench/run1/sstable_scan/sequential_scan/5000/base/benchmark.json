@@ -1,1 +1,0 @@
-{"group_id":"sstable_scan","function_id":"sequential_scan","value_str":"5000","throughput":{"Bytes":500000},"full_id":"sstable_scan/sequential_scan/5000","directory_name":"sstable_scan/sequential_scan/5000","title":"sstable_scan/sequential_scan/5000"}

@@ -69,7 +69,7 @@ Zwischen v2 (`c7189b8d7`) und `HEAD` (`be046583d`) wurden neun PRs gemergt (#610
 | **WP-2B** | Seq-Gap Restart-Defekt beheben & WP-2 Rückweg zu Option A | N-10, D-26, D-05 | **P0** | offen | `contextra-store`, `contextra-crypto`, `contextra-mvcc` |
 | **WP-3B** | H-D Durability-Blocker & Fsync-/Poison-Härtung | N-11, D-04, N-6 | **P0** | offen | `contextra-store`, `contextra-durable-fs`, `docs/SPEC.md` |
 | **WP-6B** | Mess- und Gate-Kette fertigstellen (`wal_bench`, D-01, Runner, Synthetic) | N-17, D-01, D-08, B-01..03, L-04, L-05, R11, R12 | **P0** | teilw. erledigt | `tools/`, `contextra-store/benches/`, `contextra-vector/Cargo.toml`, `contextra-bench` |
-| **WP-7B** | Evidence-Hygiene & Schlüsselmaterial aus Git entfernen | E-02, E-03, L-05 | **P0** | teilw. erledigt | Repo, `.gitignore`, CI |
+| **WP-7B** | Evidence-Hygiene & Schlüsselmaterial aus Git entfernen | E-02, E-03, L-05 | **P0** | erledigt (Basis-HEAD `1014edda5`) | Repo, `.gitignore`, CI |
 | **WP-13** | Graph: Schreibpfad von O(E·(N+E)) auf amortisiert O(1) | N-15, R3 | **P1** | offen | `contextra-graph` |
 | **WP-14** | Vector & SIMD: Public API → `contextra-simd`, AVX2 4×-Unrolling | N-14, R9 | **P1** | offen | `contextra-vector`, `contextra-simd` |
 | **WP-14B** | Vector RCU (`WP-V4`) vs. `INV-VEC-ZEROIZE-1` auflösen | N-16, D-15 | **P1** | Stop-Point | `contextra-vector`, `docs/SPEC.md` |
@@ -236,6 +236,7 @@ Durch PR #6114 wurden der Einheitenfehler im Rust-Fsync-Gate (`bench_support.rs`
 
 - `git ls-files | rg 'wal_integrity_key|evidence/.*/tmp/'` liefert 0 Treffer.
 - CI-Gate schlägt bei einem absichtlich gestagten `.wal_integrity_key` fehl.
+- **Umgesetzt (Basis-HEAD `1014edda5`, 01.12.2026):** Nach Freigabe gemäß `docs/wp7-schluesselmaterial-befund.md` wurden die 59 Dateien unter `evidence/bench-20261129T200542Z-bca05eadf/tmp/` (inkl. 10 `.wal_integrity_key`) und die 4 816 Dateien unter `evidence/bench-20261128T032417Z-ff2c2a41c/criterion/` per `git rm -r --cached` (ohne History-Rewrite) aus dem Index entfernt, `.gitignore` um die drei Regeln ergänzt und `tools/check_git_hygiene.sh` (`--self-test` + Repo-Prüfung) in `.github/workflows/erasure-gates.yml` verdrahtet.
 
 ---
 
