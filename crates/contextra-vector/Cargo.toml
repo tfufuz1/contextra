@@ -140,3 +140,7 @@ required-features = ["experimental-diskann"]
 [[test]]
 name = "docid_128_hnsw"
 required-features = ["docid-128", "ports-compat"]
+
+[[bench]]
+name = "contention_bench"
+harness = false
