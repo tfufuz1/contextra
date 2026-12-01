@@ -1,0 +1,15 @@
+$ cargo bench -p contextra-crypto --bench deletion_proof_latency_bench --locked --features legacy-erasure --no-run
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1 timeout=7200s speicherlimit=0.0GiB TMPDIR=/home/freddy/Projekte/contextra/evidence/bench-20261201T030735Z-868a64362/tmp
+
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+   Compiling contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto)
+    Finished `bench` profile [optimized] target(s) in 46.33s
+  Executable benches/deletion_proof_latency_bench.rs (target/release/deps/deletion_proof_latency_bench-ab77ed94d402ca2e)

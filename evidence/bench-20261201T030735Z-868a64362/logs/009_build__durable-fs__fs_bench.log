@@ -1,0 +1,6 @@
+$ cargo bench -p contextra-durable-fs --bench fs_bench --locked --no-run
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1 timeout=7200s speicherlimit=0.0GiB TMPDIR=/home/freddy/Projekte/contextra/evidence/bench-20261201T030735Z-868a64362/tmp
+
+   Compiling contextra-durable-fs v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-durable-fs)
+    Finished `bench` profile [optimized] target(s) in 32.81s
+  Executable benches/fs_bench.rs (target/release/deps/fs_bench-1873e32d1a5343b2)

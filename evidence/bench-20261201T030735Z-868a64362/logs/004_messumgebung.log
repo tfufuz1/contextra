@@ -1,0 +1,7 @@
+BLOCKIEREND:
+Swap in Benutzung (939 MiB; --tune versucht swapoff, sonst `sudo swapoff -a`)
+WARNUNGEN:
+nur 22.0 GiB frei: Release-Builds aller Benches brauchen leicht 15-25 GiB
+RLIMIT_MEMLOCK hard=8192 KiB: mlock(FailClosed) in sys_bench/Compliance-Profil scheitert wahrscheinlich (limits.conf / `ulimit -Hl unlimited`)
+INFO:
+FSYNC: {"overwrite": {"min_us": 2883.225, "median_us": 4592.179, "p99_us": 26831.957}, "append": {"min_us": 4323.625, "median_us": 4884.226, "p99_us": 14159.182}, "fstype": "ext4", "source": "/dev/nvme0n1p3", "options": "rw,noatime", "eatmydata": false}

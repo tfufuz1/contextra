@@ -1,0 +1,166 @@
+
+$ cargo test --release -p contextra-store --locked --no-fail-fast --features fault-injection,inspect,legacy-wal-key,test-hooks --no-run --lib --test adaptive_compaction_determinism --test adaptive_compaction_regression --test adaptive_compaction_tombstone --test amplification_benchmark --test append_failure_no_deadlock --test blocking_util_pool_measurement --test budget_drift --test campaign_fuzzregress_memtable_concurrent --test campaign_j11_h3 --test campaign_j11_memory_deletion --test campaign_j21_hypotheses --test campaign_j41_store --test campaign_j42_audit --test campaign_prop_lsm_ops --test campaign_stress_store --test chaos_bitflip_sstable --test chaos_dropped_write --test chaos_matrix --test chaos_memory_pressure --test chaos_power_cut --test chaos_task_massacre --test commit_cancel_chain_consistency --test commit_cancellation_atomicity --test commit_core_batch_rollback --test commit_core_cancel_safety --test commit_linger_wp_s10 --test commit_paths_equivalence --test commit_read_lock_concurrency --test commit_rollback_batch_scoped --test compaction_contiguous_selection --test compaction_correctness_and_pinning --test compaction_io_rate_limit --test compaction_key_range_selection --test compaction_merge_operator --test compaction_noncontiguous_shadowing --test compaction_overlap_scan_and_tombstone --test compaction_sst_name_restart --test crash_kill_durability --test crash_prefix_enumeration --test crash_recovery --test determinism_injection_test --test differential_redb --test disk_full_during_write --test docid_128_kv_engine --test durability_mode_feature_gate --test encryption_test --test erasure_canary_matrix --test erasure_kernel_e2e --test executor_starvation_test --test failed_commit_seq_gap_restart --test fault_injection_recovery --test fault_instance_isolation --test filename_uniqueness_test --test flush_crash_simulation --test flush_durability --test flush_mvcc_versions --test flush_recovery_lifecycle --test flush_threshold_boundary --test fsync_syscall_verification --test fsync_timeout_rollback --test group_commit_fault_injection --test group_commit_flush_race --test group_commit_follower_timeout_chain --test group_commit_leader_cancel_chain --test group_commit_overlapping_batch_rollback --test group_commit_stress --test group_commit_test --test group_commit_timeout --test hmac_legacy_key_migration --test loom_gate --test lsm_robustness_fixes --test lsm_storage_merge_operator --test manifest_compaction_audit --test manifest_corruption --test manifest_crash_no_resurrection --test manifest_replace_rank_compat --test memory_only_crash_semantics --test memtable_shard_distribution --test memtable_shard_prefix_distribution --test metrics_sink_test --test model_based_mvcc_flush --test no_direct_fs_in_production --test no_encryption_feature --test no_test_hooks_in_release_api --test observer_blocking_failopen --test observer_deadline_no_runtime_block --test proptest_model_based --test proptest_sstable_zero_copy_block_decode --test read_path_audit --test recovery_fd_exhaustion_regression --test recovery_pending_delete_ordering --test recovery_salt_dirlock --test replay_accepts_seq_gaps --test resource_leaks --test rollback_sstables --test scan_limits_and_ranges --test spec_invariants_agents_sec4 --test ssi_tracked_read_seq_clamp --test ssi_tracked_reads_via_trait --test ssi_unbounded_snapshot_seq --test ssi_write_skew_integration --test sstable_audit --test sstable_block_bloom_fpr --test sstable_format_v2_compat --test sstable_format_v3_to_v4_compat --test tenant_codec_properties --test tenant_scoped_storage --test test_wp02_flush_mvcc_bug --test tmp_file_naming_determinism --test toctou_put_if_absent --test tombstone_scan --test vfs_sstable_recovery_lifecycle --test wal_backpressure --test wal_boundary_and_mutation_hardening --test wal_flusher_rollback --test wal_frame_limits --test wal_fuzzing --test wal_hmac_binding_attack_tests --test wal_hmac_chain_ordering --test wal_hmac_rollback_race --test wal_key_lifecycle --test wal_legacy_key_forced_migration --test wal_legacy_key_migration_store --test wal_legacy_key_retirement_marker --test wal_legacy_key_tests --test wal_legacy_migration_crash --test wal_lifecycle_crash_point_matrix --test wal_no_hmac_replay --test wal_observer --test wal_observer_contract --test wal_observer_integration --test wal_observer_test --test wal_open_heal --test wal_poison_causes --test wal_recovery_runtime_stall --test wal_replay_parity --test wal_robustness --test wal_spec_pending --test wal_systematic_crash --test wal_torn_write_fault_injection --test wal_truncate_ordering --test wal_truncation_and_legacy_isolation
+warning: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-crypto` (lib) generated 1 warning
+   Compiling contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store)
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/mod.rs:84:39
+   |
+84 |             contextra_ports::scanner::ScanTarget::new("default", *blake3::hash(key).as_bytes());
+   |                                       ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/tests.rs:16:32
+   |
+16 | use contextra_ports::scanner::{ScanTarget, ScanTechnique};
+   |                                ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/src/scanner/tests.rs:65:18
+   |
+65 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xAA; 32]);
+   |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:207:18
+    |
+207 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xBB; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:246:18
+    |
+246 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xCC; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:283:26
+    |
+283 |             let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xDD; 32]);
+    |                          ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:317:18
+    |
+317 |     let target = ScanTarget::new(format!("t:{}:", tenant_id.inner()), [0xEE; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:366:18
+    |
+366 |     let target = ScanTarget::new("t:99:".to_string(), [0x99; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/src/scanner/tests.rs:408:18
+    |
+408 |     let target = ScanTarget::new("t:42:".to_string(), [0x42; 32]);
+    |                  ^^^^^^^^^^
+
+warning: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt.
+  --> crates/contextra-store/src/scanner/mod.rs:86:40
+   |
+86 |             contextra_types::TenantId::new(0),
+   |                                        ^^^
+
+warning: `contextra-store` (lib) generated 2 warnings
+warning: `contextra-store` (lib test) generated 10 warnings (2 duplicates)
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+ --> crates/contextra-store/tests/determinism_injection_test.rs:9:46
+  |
+9 | use contextra_ports::scanner::{LayerScanner, ScanTarget, ScanTechnique};
+  |                                              ^^^^^^^^^^
+  |
+  = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/tests/determinism_injection_test.rs:136:18
+    |
+136 |     let target = ScanTarget::new("tenant_system", [0x42; 32]);
+    |                  ^^^^^^^^^^
+
+warning: `contextra-store` (test "determinism_injection_test") generated 2 warnings
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/tests/erasure_kernel_e2e.rs:12:32
+   |
+12 | use contextra_ports::scanner::{ScanTarget, ScanTechnique};
+   |                                ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/tests/erasure_kernel_e2e.rs:448:18
+    |
+448 |     let target = ScanTarget::new(format!("t:{}:", t_victim.inner()), [0xAA; 32]);
+    |                  ^^^^^^^^^^
+
+warning: `contextra-store` (test "erasure_kernel_e2e") generated 2 warnings
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+  --> crates/contextra-store/tests/erasure_canary_matrix.rs:14:32
+   |
+14 | use contextra_ports::scanner::{ScanTarget, ScanTechnique};
+   |                                ^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen
+   --> crates/contextra-store/tests/erasure_canary_matrix.rs:118:18
+    |
+118 |     let target = ScanTarget::new(format!("t:{}:", tenant.inner()), [id_byte; 32]);
+    |                  ^^^^^^^^^^
+
+warning: `contextra-store` (test "erasure_canary_matrix") generated 2 warnings
+warning: function `run_differential_large` is never used
+   --> crates/contextra-store/tests/differential/redb_operation_sequence.rs:387:10
+    |
+387 | async fn run_differential_large(ops: Vec<Op>) -> Result<(), TestCaseError> {
+    |          ^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: enum `SimpleOp` is never used
+   --> crates/contextra-store/tests/differential/redb_operation_sequence.rs:643:6
+    |
+643 | enum SimpleOp {
+    |      ^^^^^^^^
+
+warning: function `task_op_strategy` is never used
+   --> crates/contextra-store/tests/differential/redb_operation_sequence.rs:650:4
+    |
+650 | fn task_op_strategy(prefix: u8) -> impl Strategy<Value = SimpleOp> {
+    |    ^^^^^^^^^^^^^^^^
+
+warning: function `run_concurrent_differential` is never used
+   --> crates/contextra-store/tests/differential/redb_operation_sequence.rs:665:10
+    |
+665 | async fn run_concurrent_differential(tasks_ops: Vec<Vec<SimpleOp>>) -> Result<(), TestCaseError> {
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `contextra-store` (test "differential_redb") generated 4 warnings
+warning: unused import: `ContextraError`
+ --> crates/contextra-store/tests/group_commit_test.rs:7:23
+  |
+7 | use contextra_types::{ContextraError, TxId};
+  |                       ^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` on by default
+
+warning: `contextra-store` (test "group_commit_test") generated 1 warning (run `cargo fix --test "group_commit_test"` to apply 1 suggestion)
+warning: use of deprecated method `contextra_store::lsm::DurabilityMode::validate_against_features`: use validate_durability(integrity_chain_required, require_persistence) instead (DEBT-01)
+  --> crates/contextra-store/tests/durability_mode_feature_gate.rs:22:35
+   |
+22 |                 let result = mode.validate_against_features(dp_active, ring);
+   |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: `contextra-store` (test "durability_mode_feature_gate") generated 1 warning

@@ -1,0 +1,6 @@
+$ cargo bench -p contextra-testkit --bench testkit_bench --locked --no-run
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1 timeout=7200s speicherlimit=0.0GiB TMPDIR=/home/freddy/Projekte/contextra/evidence/bench-20261201T030735Z-868a64362/tmp
+
+   Compiling contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit)
+    Finished `bench` profile [optimized] target(s) in 31.56s
+  Executable benches/testkit_bench.rs (target/release/deps/testkit_bench-e3b469c7362139f5)

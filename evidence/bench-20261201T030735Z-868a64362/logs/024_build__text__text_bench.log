@@ -1,0 +1,6 @@
+$ cargo bench -p contextra-text --bench text_bench --locked --no-run
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1 timeout=7200s speicherlimit=0.0GiB TMPDIR=/home/freddy/Projekte/contextra/evidence/bench-20261201T030735Z-868a64362/tmp
+
+   Compiling contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text)
+    Finished `bench` profile [optimized] target(s) in 46.07s
+  Executable benches/text_bench.rs (target/release/deps/text_bench-2163c38a6527663b)

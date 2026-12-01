@@ -1,0 +1,25 @@
+
+$ cargo test --release -p contextra-vector --locked --no-fail-fast --features docid-128,experimental-diskann,inspect,ports-compat --no-run --lib --test acorn_hnsw_differential --test acorn_naive_recall --test acorn_selectivity_edge_cases_test --test adaptive_ef_recall --test campaign_hnsw_backoff --test campaign_j23_vector_index --test campaign_j24_test --test campaign_j41_vector --test connectivity_regression --test deleted_nodes_lock_contention --test deletion_ghost_pointer_proptest --test deletion_zeroize_test --test determinism_test --test differential_testing --test diskann_corruption_fallback_test --test diskann_docid128_tombstones --test diskann_fault_injection_test --test diskann_recall_test --test diskann_search_filtered --test distance_determinism --test distance_determinism_test --test docid_128_hnsw --test durable_gate --test durable_save --test filtered_selectivity_recall --test golden_distance_oracle --test header_v4_migration_test --test hnsw_edge_cases --test hnsw_layer_determinism --test hnsw_rebuild_connectivity_test --test hnsw_rebuild_search_consistency --test hnsw_scanner_purge_test --test hnsw_seed_determinism --test hnsw_snapshot_delete_test --test k02_snapshot_rebuild_determinism --test loom_quantizer_race_test --test loom_quantizer_test --test mmap_malformed_data_test --test mmap_neighbor_validation --test mmap_toctou_test --test nan_validation_policy --test nan_validation_test --test partial_rebuild_recall --test partial_rebuild_recall_regression --test partial_rebuild_veto_f02_guard --test persistence_mutation_matrix_test --test poisoning --test proptest_distance_quantize --test quantize_persistence_audit --test quantizer_encapsulation_regression --test rabitq_calibration_recall --test rabitq_recall_calibration --test rabitq_recall_calibration_test --test ram_reduction --test recalibration --test recall --test recall_audit --test recall_vs_brute_force --test reconstruction_attack_test --test rollback --test simd_numerical_audit --test sq8_bias_calibration --test sq8_error_bound_proptest --test sq8_rerank_recall --test vector_candidate_stream
+   Compiling contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+error[E0308]: mismatched types
+   --> crates/contextra-vector/src/diskann/vector_index_impl.rs:184:58
+    |
+184 |         let deleted_count = crate::casting::u64_to_usize(self.inner.tombstones.read().len())?;
+    |                             ---------------------------- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `u64`, found `usize`
+    |                             |
+    |                             arguments to this function are incorrect
+    |
+note: function defined here
+   --> crates/contextra-vector/src/casting.rs:23:8
+    |
+23  | pub fn u64_to_usize(val: u64) -> Result<usize> {
+    |        ^^^^^^^^^^^^ --------
+help: you can convert a `usize` to a `u64` and panic if the converted value doesn't fit
+    |
+184 |         let deleted_count = crate::casting::u64_to_usize(self.inner.tombstones.read().len().try_into().unwrap())?;
+    |                                                                                            ++++++++++++++++++++
+
+For more information about this error, try `rustc --explain E0308`.
+error: could not compile `contextra-vector` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `contextra-vector` (lib test) due to 1 previous error

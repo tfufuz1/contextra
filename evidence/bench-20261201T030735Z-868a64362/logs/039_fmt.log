@@ -1,0 +1,2023 @@
+$ cargo fmt --all -- --check
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1 timeout=900s speicherlimit=0.0GiB TMPDIR=/home/freddy/Projekte/contextra/evidence/bench-20261201T030735Z-868a64362/tmp
+
+Diff in /home/freddy/Projekte/contextra/benchmarks/contextra-bench/src/ann_benchmarks.rs:165:
+         let tx = TxId(1);
+ 
+         for (idx, vec) in base_vectors.iter().enumerate() {
+[31m-            index.insert(tx, DocId::new((idx as u64).into()), vec).await?;
+(B[m[32m+            index
+(B[m[32m+                .insert(tx, DocId::new((idx as u64).into()), vec)
+(B[m[32m+                .await?;
+(B[m         }
+         index.commit(tx).await?;
+ 
+Diff in /home/freddy/Projekte/contextra/crates/contextra/src/lib.rs:50:
+     chunker, Collection, CollectionConfig, Contextra, ContextraConfig, ContextraStats, Document,
+     DriftStatusProvider, EmbeddingBackend, SearchResult, TextEmbeddingEngine,
+ };
+[32m+pub use contextra_db::{EraseHandle, EraseOptions, ErasePlanSummary, ErasureConfig};
+(B[m pub use contextra_types::error::ContextraError;
+ pub use contextra_types::types::domain::{DocId, ScoredDocument};
+ pub use contextra_types::DistanceMetric;
+Diff in /home/freddy/Projekte/contextra/crates/contextra/src/lib.rs:56:
+[31m-pub use performance_profile::{DurabilityConfigError, DurabilityMode, PerformanceProfile};
+(B[m[31m-pub use query_rewriter::LlmQueryRewriter;
+(B[m[31m-pub use contextra_db::{EraseHandle, EraseOptions, ErasePlanSummary, ErasureConfig};
+(B[m pub use contextra_types::{
+     AwaitLevel, CheckpointTaintPolicy, EraseTarget, ErasureException, ErasureId, ErasurePolicy,
+     ErasureProfile, ErasureReason, ErasureState, ErasureStatus, Guarantee, ReinsertPolicy,
+Diff in /home/freddy/Projekte/contextra/crates/contextra/src/lib.rs:62:
+ };
+[32m+pub use performance_profile::{DurabilityConfigError, DurabilityMode, PerformanceProfile};
+(B[m[32m+pub use query_rewriter::LlmQueryRewriter;
+(B[m 
+ // ANCHOR[contextra:LIB-001]
+ /// Erzeugt einen neuen [`ContextraBuilder`] zur Konfiguration und Instanziierung der Datenbank [`Contextra`].
+Diff in /home/freddy/Projekte/contextra/crates/contextra/tests/deletion_e2e.rs:74:
+ 
+     // Gegenprobe: Ohne diesen Treffer wäre der Scanner blind und der Test wertlos.
+     let before = find_canary(tmp.path(), CANARY.as_bytes())?;
+[31m-    assert!(!before.is_empty(), "Canary liegt vor erase nicht auf der Platte");
+(B[m[32m+    assert!(
+(B[m[32m+        !before.is_empty(),
+(B[m[32m+        "Canary liegt vor erase nicht auf der Platte"
+(B[m[32m+    );
+(B[m 
+     let handle = tokio::time::timeout(
+         Duration::from_secs(60),
+Diff in /home/freddy/Projekte/contextra/crates/contextra-checkpoint/src/store/tests.rs:160:
+         .await
+         .unwrap();
+ 
+[31m-    assert!(matches!(store.restore_checkpoint("cp_erased").await, Err(ContextraError::Erased)));
+(B[m[32m+    assert!(matches!(
+(B[m[32m+        store.restore_checkpoint("cp_erased").await,
+(B[m[32m+        Err(ContextraError::Erased)
+(B[m[32m+    ));
+(B[m }
+ 
+ #[tokio::test]
+Diff in /home/freddy/Projekte/contextra/crates/contextra-crypto/src/erasure_root.rs:65:
+     #[test]
+     fn derivation_is_stable_and_labels_are_separated() {
+         let root = ErasureRoot::from_bytes([0x42; 32]);
+[31m-        let a = root.derive(ErasureLabel::LedgerMac, b"ctx").expect("valid HKDF input");
+(B[m[31m-        let b = root.derive(ErasureLabel::LedgerMac, b"ctx").expect("valid HKDF input");
+(B[m[31m-        let c = root.derive(ErasureLabel::ErasureLog, b"ctx").expect("valid HKDF input");
+(B[m[32m+        let a = root
+(B[m[32m+            .derive(ErasureLabel::LedgerMac, b"ctx")
+(B[m[32m+            .expect("valid HKDF input");
+(B[m[32m+        let b = root
+(B[m[32m+            .derive(ErasureLabel::LedgerMac, b"ctx")
+(B[m[32m+            .expect("valid HKDF input");
+(B[m[32m+        let c = root
+(B[m[32m+            .derive(ErasureLabel::ErasureLog, b"ctx")
+(B[m[32m+            .expect("valid HKDF input");
+(B[m         assert_eq!(a, b);
+         assert_ne!(a, c);
+     }
+Diff in /home/freddy/Projekte/contextra/crates/contextra-crypto/src/lib.rs:48:
+ pub mod deletion_proof;
+ #[cfg(feature = "legacy-erasure")]
+ pub mod ed25519_proof;
+[31m-pub mod error;
+(B[m pub mod erasure_root;
+[32m+pub mod error;
+(B[m pub mod kdf;
+ #[cfg(feature = "legacy-erasure")]
+ pub mod kv_shredding;
+Diff in /home/freddy/Projekte/contextra/crates/contextra-crypto/src/lib.rs:79:
+ #[cfg(feature = "legacy-erasure")]
+ #[allow(deprecated)]
+ pub use ed25519_proof::{DeletionProofError, SignatureVersion};
+[31m-pub use error::{CryptoError, Result};
+(B[m pub use erasure_root::{ErasureLabel, ErasureRoot};
+[32m+pub use error::{CryptoError, Result};
+(B[m pub use kdf::{derive_key_argon2id, KdfHeader, KdfParams};
+ #[cfg(feature = "legacy-erasure")]
+ #[allow(deprecated)]
+Diff in /home/freddy/Projekte/contextra/crates/contextra-crypto/tests/campaign_mut_j17.rs:12:
+ 
+ use contextra_crypto::kdf::{KDF_HEADER_MAGIC, KDF_HEADER_VERSION_1, KDF_ID_ARGON2ID};
+ use contextra_crypto::kv_shredding::{GroupKek, RecordDek};
+[31m-use contextra_crypto::{
+(B[m[31m-    KdfHeader, KdfParams, KeyManager, KeyRegistry, SignatureVersion, SubKey,
+(B[m[31m-};
+(B[m[32m+use contextra_crypto::{KdfHeader, KdfParams, KeyManager, KeyRegistry, SignatureVersion, SubKey};
+(B[m 
+ #[test]
+ fn killer_test_signature_version_into_u8() {
+Diff in /home/freddy/Projekte/contextra/crates/contextra-crypto/tests/crypto_property_and_invariants.rs:7:
+ //! - Bit-mutation rejection across ciphertext, tag, AAD, and nonce.
+ 
+ use contextra_crypto::aead::{open_record, seal_record_with_nonce};
+[31m-use contextra_crypto::anti_tamper::{constant_time_compare, verify_tag_constant_time, VolatileEncryptionKey};
+(B[m[32m+use contextra_crypto::anti_tamper::{
+(B[m[32m+    constant_time_compare, verify_tag_constant_time, VolatileEncryptionKey,
+(B[m[32m+};
+(B[m use contextra_crypto::dek::{unwrap_dek, wrap_dek, Dek, UnitKey};
+ use contextra_crypto::secret::{Secret, SecretKey};
+ use proptest::prelude::*;
+Diff in /home/freddy/Projekte/contextra/crates/contextra-db/src/lib.rs:81:
+ 
+ // Abwärtskompatible Re-Exports auf Root-Ebene (bestehender Code kompiliert nahtlos weiter)
+ pub use advanced::*;
+[31m-pub use prelude::*;
+(B[m pub use contextra_engine::erasure::{EraseHandle, EraseOptions, ErasePlanSummary, ErasureConfig};
+[32m+pub use prelude::*;
+(B[m 
+ // ANCHOR[contextra-db:FACADE-012]
+ /// Adaptiver Decay-Controller für zeitliche Relevanz-Abwertung.
+Diff in /home/freddy/Projekte/contextra/crates/contextra-db/tests/filter_tests.rs:3:
+ //! Überprüft Metadaten- und Attributfilter bei Vektor- und Hybridsuchen.
+ //!
+ #[allow(deprecated)]
+[31m-use contextra_db::{filter::{FilterOp, MetadataFilter}, Contextra, ContextraConfig};
+(B[m[32m+use contextra_db::{
+(B[m[32m+    filter::{FilterOp, MetadataFilter},
+(B[m[32m+    Contextra, ContextraConfig,
+(B[m[32m+};
+(B[m use serde_json::json;
+ use tempfile::TempDir;
+ 
+Diff in /home/freddy/Projekte/contextra/crates/contextra-graph/src/csr/inner/cow.rs:226:
+     #[inline]
+     pub fn get(&self, key: &EntityId) -> Option<&InternalIndex> {
+         let (top, sub) = shard_coords(key.inner());
+[31m-        self.root[top]
+(B[m[31m-            .as_ref()?
+(B[m[31m-            .get(sub)?
+(B[m[31m-            .as_ref()?
+(B[m[31m-            .get(key)
+(B[m[32m+        self.root[top].as_ref()?.get(sub)?.as_ref()?.get(key)
+(B[m     }
+ 
+     pub fn insert(&mut self, key: EntityId, value: InternalIndex) -> Option<InternalIndex> {
+Diff in /home/freddy/Projekte/contextra/crates/contextra-graph/src/csr/inner/cow.rs:237:
+         let (top, sub) = shard_coords(key.inner());
+[31m-        let sub_arc = self.root[top]
+(B[m[31m-            .get_or_insert_with(|| Arc::new(std::array::from_fn(|_| None)));
+(B[m[32m+        let sub_arc = self.root[top].get_or_insert_with(|| Arc::new(std::array::from_fn(|_| None)));
+(B[m         let sub_arr = Arc::make_mut(sub_arc);
+[31m-        let shard_arc = sub_arr[sub]
+(B[m[31m-            .get_or_insert_with(|| Arc::new(ahash::AHashMap::new()));
+(B[m[32m+        let shard_arc = sub_arr[sub].get_or_insert_with(|| Arc::new(ahash::AHashMap::new()));
+(B[m         let shard = Arc::make_mut(shard_arc);
+         let prev = shard.insert(key, value);
+         if prev.is_none() {
+Diff in /home/freddy/Projekte/contextra/crates/contextra-graph/src/csr/inner/cow.rs:280:
+ 
+     #[inline]
+     fn index(&self, key: &EntityId) -> &Self::Output {
+[31m-        self.get(key).expect("no entry found for EntityId in CowIdMap")
+(B[m[32m+        self.get(key)
+(B[m[32m+            .expect("no entry found for EntityId in CowIdMap")
+(B[m     }
+ }
+ 
+Diff in /home/freddy/Projekte/contextra/crates/contextra-graph/src/csr/inner/cow.rs:290:
+ /// genau einen von 1024 Shards und genau die Kantenliste des betroffenen Quellknotens klont.
+ #[derive(Clone, Debug)]
+ pub struct CowPendingEdges {
+[31m-    root: [Option<Arc<[Option<Arc<ahash::AHashMap<InternalIndex, Arc<Vec<EdgePayload>>>>>; SHARD_SUB]>>;
+(B[m[31m-        SHARD_TOP],
+(B[m[32m+    root: [Option<
+(B[m[32m+        Arc<[Option<Arc<ahash::AHashMap<InternalIndex, Arc<Vec<EdgePayload>>>>>; SHARD_SUB]>,
+(B[m[32m+    >; SHARD_TOP],
+(B[m     node_count: usize,
+ }
+ 
+Diff in /home/freddy/Projekte/contextra/crates/contextra-graph/src/csr/inner/cow.rs:332:
+ 
+     pub fn push_edge(&mut self, from: InternalIndex, edge: EdgePayload) {
+         let (top, sub) = shard_coords(from as u64);
+[31m-        let sub_arc = self.root[top]
+(B[m[31m-            .get_or_insert_with(|| Arc::new(std::array::from_fn(|_| None)));
+(B[m[32m+        let sub_arc = self.root[top].get_or_insert_with(|| Arc::new(std::array::from_fn(|_| None)));
+(B[m         let sub_arr = Arc::make_mut(sub_arc);
+[31m-        let shard_arc = sub_arr[sub]
+(B[m[31m-            .get_or_insert_with(|| Arc::new(ahash::AHashMap::new()));
+(B[m[32m+        let shard_arc = sub_arr[sub].get_or_insert_with(|| Arc::new(ahash::AHashMap::new()));
+(B[m         let shard = Arc::make_mut(shard_arc);
+         let is_new = !shard.contains_key(&from);
+         let list_arc = shard
+Diff in /home/freddy/Projekte/contextra/crates/contextra-graph/src/csr/inner/mod.rs:54:
+ 
+     pub(crate) hyperedges:
+         Arc<HashMap<crate::hyperedge::HyperEdgeId, Arc<crate::hyperedge::HyperEdge>>>,
+[31m-    pub(crate) doc_to_hyperedges: Arc<ahash::AHashMap<DocId, HashSet<crate::hyperedge::HyperEdgeId>>>,
+(B[m[32m+    pub(crate) doc_to_hyperedges:
+(B[m[32m+        Arc<ahash::AHashMap<DocId, HashSet<crate::hyperedge::HyperEdgeId>>>,
+(B[m     pub(crate) hyperedge_index:
+         Arc<ahash::AHashMap<EntityId, HashSet<crate::hyperedge::HyperEdgeId>>>,
+     pub(crate) child_to_parents:
+Diff in /home/freddy/Projekte/contextra/crates/contextra-graph/src/lib.rs:90:
+ pub use entity_extraction::{
+     ingest_extracted_relations, EntityExtractor, ExtractedRelation, RuleBasedEntityExtractor,
+ };
+[31m-pub use error::{GraphError, GraphMutationError, Result};
+(B[m pub use error::GraphError as Error;
+[32m+pub use error::{GraphError, GraphMutationError, Result};
+(B[m pub use hyperedge::{
+     sort_dedup_entities, star_weight, ConsolidationNodesGuard, HyperEdge, HyperEdgeId,
+     HyperEdgeView, RoleBinding, RoleId, RoleInterner, HYPEREDGE_BY_ENTITY_PREFIX, HYPEREDGE_PREFIX,
+Diff in /home/freddy/Projekte/contextra/crates/contextra-graph/src/lib.rs:113:
+ pub use ppr::{DeletedView, PprContext};
+ pub use ppr_stream::{PprCandidateStream, DEFAULT_PPR_STREAM_BATCH_SIZE};
+ pub use provenance::{DocEdgeIndex, EdgeProvenance};
+[31m-pub use purger::{graph_purger, GraphPurger};
+(B[m pub use provider::{
+     compute_pagerank, detect_communities_on_provider, GraphProvider, InMemoryGraphProvider,
+ };
+Diff in /home/freddy/Projekte/contextra/crates/contextra-graph/src/lib.rs:120:
+[32m+pub use purger::{graph_purger, GraphPurger};
+(B[m #[cfg(feature = "experimental-graph")]
+ pub use session_dag::{
+     AgentStateNode, DagEdge, NodeIdx, NodesGuard, NodesWriteGuard, SessionBranchTree,
+Diff in /home/freddy/Projekte/contextra/crates/contextra-graph/src/purger.rs:100:
+ 
+         let mut edge = Edge::new(id_a, id_b, "rel");
+         edge.source_doc_id = Some(doc_id);
+[31m-        <CsrGraph as GraphIndex>::add_edge(&graph, tx, edge).await.unwrap();
+(B[m[32m+        <CsrGraph as GraphIndex>::add_edge(&graph, tx, edge)
+(B[m[32m+            .await
+(B[m[32m+            .unwrap();
+(B[m         graph.commit(tx).await.unwrap();
+ 
+         // Register in doc_edge_index
+Diff in /home/freddy/Projekte/contextra/crates/contextra-mcp/src/config.rs:488:
+ 
+     #[test]
+     fn test_mock_embedder_available_in_test() {
+[31m-        let provider = create_embedding_provider(Some("mock"))
+(B[m[31m-        .unwrap();
+(B[m[32m+        let provider = create_embedding_provider(Some("mock")).unwrap();
+(B[m         assert_eq!(provider.provider_name(), "mock");
+         assert_eq!(provider.embedding_dim(), 768);
+     }
+Diff in /home/freddy/Projekte/contextra/crates/contextra-mcp/src/config.rs:588:
+         let resp = rt.block_on(generator.generate("hello")).unwrap();
+         assert!(resp.contains("[Mock LLM response for: hello]"));
+     }
+[31m-
+(B[m }
+ 
+Diff in /home/freddy/Projekte/contextra/crates/contextra-mcp/src/tools_crud.rs:121:
+             .tenant_id
+             .ok_or_else(|| McpError::invalid_params("tenant_id not configured on server"))?;
+ 
+[31m-        let handle = self.db
+(B[m[32m+        let handle = self
+(B[m[32m+            .db
+(B[m             .drop_collection_with_erasure(col_name, tenant_id)
+             .await
+             .map_err(McpError::from)?;
+Diff in /home/freddy/Projekte/contextra/crates/contextra-mcp/src/tools_erase.rs:13:
+         .as_str()
+         .ok_or_else(|| McpError::invalid_params("erasure_id must be a 32-character hex string"))?;
+     if raw.len() != 32 {
+[31m-        return Err(McpError::invalid_params("erasure_id must be a 32-character hex string"));
+(B[m[32m+        return Err(McpError::invalid_params(
+(B[m[32m+            "erasure_id must be a 32-character hex string",
+(B[m[32m+        ));
+(B[m     }
+     let mut bytes = [0u8; 16];
+     for (index, pair) in raw.as_bytes().chunks_exact(2).enumerate() {
+Diff in /home/freddy/Projekte/contextra/crates/contextra-mcp/src/tools_erase.rs:45:
+                 .and_then(Value::as_str)
+                 .ok_or_else(|| McpError::invalid_params("document scope requires id"))?;
+             if key.is_empty() || key.len() > 4096 || key.as_bytes().contains(&0) {
+[31m-                return Err(McpError::invalid_params("id must be 1..4096 bytes without NUL"));
+(B[m[32m+                return Err(McpError::invalid_params(
+(B[m[32m+                    "id must be 1..4096 bytes without NUL",
+(B[m[32m+                ));
+(B[m             }
+[31m-            Ok(EraseTarget::Document { tenant, collection: collection.to_owned(), key: key.to_owned() })
+(B[m[32m+            Ok(EraseTarget::Document {
+(B[m[32m+                tenant,
+(B[m[32m+                collection: collection.to_owned(),
+(B[m[32m+                key: key.to_owned(),
+(B[m[32m+            })
+(B[m         }
+         "collection" => {
+             validate_collection_name(collection)?;
+Diff in /home/freddy/Projekte/contextra/crates/contextra-mcp/src/tools_erase.rs:54:
+             if collection == "default" {
+[31m-                return Err(McpError::invalid_params("default collection cannot be erased as collection"));
+(B[m[32m+                return Err(McpError::invalid_params(
+(B[m[32m+                    "default collection cannot be erased as collection",
+(B[m[32m+                ));
+(B[m             }
+[31m-            Ok(EraseTarget::Collection { tenant, collection: collection.to_owned() })
+(B[m[32m+            Ok(EraseTarget::Collection {
+(B[m[32m+                tenant,
+(B[m[32m+                collection: collection.to_owned(),
+(B[m[32m+            })
+(B[m         }
+[31m-        "tenant" => Err(McpError::invalid_params("tenant erase requires a configured confirmation token")),
+(B[m[31m-        _ => Err(McpError::invalid_params("scope must be document or collection")),
+(B[m[32m+        "tenant" => Err(McpError::invalid_params(
+(B[m[32m+            "tenant erase requires a configured confirmation token",
+(B[m[32m+        )),
+(B[m[32m+        _ => Err(McpError::invalid_params(
+(B[m[32m+            "scope must be document or collection",
+(B[m[32m+        )),
+(B[m     }
+ }
+ 
+Diff in /home/freddy/Projekte/contextra/crates/contextra-mcp/src/tools_erase.rs:81:
+         let await_level = match args.get("await").and_then(Value::as_str).unwrap_or("gated") {
+             "accepted" | "gated" => AwaitLevel::Gated,
+             "purged" => AwaitLevel::Purged,
+[31m-            _ => return Err(McpError::invalid_params("await must be accepted, gated, or purged")),
+(B[m[32m+            _ => {
+(B[m[32m+                return Err(McpError::invalid_params(
+(B[m[32m+                    "await must be accepted, gated, or purged",
+(B[m[32m+                ))
+(B[m[32m+            }
+(B[m         };
+[31m-        let handle = self.db.erase(target, EraseOptions { reason, await_level, policy: None })
+(B[m[31m-            .await.map_err(McpError::from)?;
+(B[m[32m+        let handle = self
+(B[m[32m+            .db
+(B[m[32m+            .erase(
+(B[m[32m+                target,
+(B[m[32m+                EraseOptions {
+(B[m[32m+                    reason,
+(B[m[32m+                    await_level,
+(B[m[32m+                    policy: None,
+(B[m[32m+                },
+(B[m[32m+            )
+(B[m[32m+            .await
+(B[m[32m+            .map_err(McpError::from)?;
+(B[m         Ok(json!({
+             "ok": true,
+             "erasure_id": format_erasure_id(handle.id),
+Diff in /home/freddy/Projekte/contextra/crates/contextra-mcp/src/tools_erase.rs:105:
+ 
+     pub(crate) async fn handle_erase_dry_run(&self, args: &Value) -> Result<Value, McpError> {
+         let target = target(self, args)?;
+[31m-        let summary = self.db.erase_dry_run(target).await.map_err(McpError::from)?;
+(B[m[32m+        let summary = self
+(B[m[32m+            .db
+(B[m[32m+            .erase_dry_run(target)
+(B[m[32m+            .await
+(B[m[32m+            .map_err(McpError::from)?;
+(B[m         serde_json::to_value(summary).map_err(|error| McpError::internal_error(error.to_string()))
+     }
+ }
+Diff in /home/freddy/Projekte/contextra/crates/contextra-mcp/tests/confirm_required_semantics.rs:156:
+             );
+         }
+     }
+[31m-
+(B[m }
+ 
+Diff in /home/freddy/Projekte/contextra/crates/contextra-mcp/tests/tools_crud_direct_tests.rs:292:
+     let text = res["content"][0]["text"].as_str().unwrap();
+     assert!(text.contains("\"ok\":true"));
+     assert!(text.contains("\"deleted\":true"));
+[31m-
+(B[m }
+ 
+ #[tokio::test(flavor = "multi_thread")]
+Diff in /home/freddy/Projekte/contextra/crates/contextra-mvcc/src/ssi.rs:870:
+     ///
+     /// Das Tombstone-Bit wird pro Schlüssel maskiert. Damit wird die SSI-Registrierung
+     /// fuer einen Batch in einem einzigen Schreibzugriff durchgefuehrt.
+[31m-    pub fn record_commit_keys_with_seq<'a>(
+(B[m[31m-        &self,
+(B[m[31m-        keys: impl IntoIterator<Item = (&'a [u8], u64)>,
+(B[m[31m-    ) {
+(B[m[32m+    pub fn record_commit_keys_with_seq<'a>(&self, keys: impl IntoIterator<Item = (&'a [u8], u64)>) {
+(B[m         let mut writes = self.committed_writes.write();
+         for (key, commit_seq) in keys {
+[31m-            writes.insert(
+(B[m[31m-                key.to_vec(),
+(B[m[31m-                commit_seq & !crate::types::TOMBSTONE_BIT,
+(B[m[31m-            );
+(B[m[32m+            writes.insert(key.to_vec(), commit_seq & !crate::types::TOMBSTONE_BIT);
+(B[m         }
+         self.check_and_coarsen_if_needed(&mut writes);
+     }
+Diff in /home/freddy/Projekte/contextra/crates/contextra-mvcc/tests/isolation_tests.rs:685:
+     log.record_insert(doc_c, 40);
+ 
+     // Handgerechneter Prüfpunkt T=5
+[31m-    assert!(!log.is_visible(doc_a, 5), "At seq 5, doc_a (inserted 10) must be invisible");
+(B[m[31m-    assert!(!log.is_visible(doc_b, 5), "At seq 5, doc_b (inserted 20) must be invisible");
+(B[m[31m-    assert!(!log.is_visible(doc_c, 5), "At seq 5, doc_c (inserted 40) must be invisible");
+(B[m[32m+    assert!(
+(B[m[32m+        !log.is_visible(doc_a, 5),
+(B[m[32m+        "At seq 5, doc_a (inserted 10) must be invisible"
+(B[m[32m+    );
+(B[m[32m+    assert!(
+(B[m[32m+        !log.is_visible(doc_b, 5),
+(B[m[32m+        "At seq 5, doc_b (inserted 20) must be invisible"
+(B[m[32m+    );
+(B[m[32m+    assert!(
+(B[m[32m+        !log.is_visible(doc_c, 5),
+(B[m[32m+        "At seq 5, doc_c (inserted 40) must be invisible"
+(B[m[32m+    );
+(B[m 
+     // Handgerechneter Prüfpunkt T=10
+[31m-    assert!(log.is_visible(doc_a, 10), "At seq 10, doc_a must be visible");
+(B[m[31m-    assert!(!log.is_visible(doc_b, 10), "At seq 10, doc_b must be invisible");
+(B[m[31m-    assert!(!log.is_visible(doc_c, 10), "At seq 10, doc_c must be invisible");
+(B[m[32m+    assert!(
+(B[m[32m+        log.is_visible(doc_a, 10),
+(B[m[32m+        "At seq 10, doc_a must be visible"
+(B[m[32m+    );
+(B[m[32m+    assert!(
+(B[m[32m+        !log.is_visible(doc_b, 10),
+(B[m[32m+        "At seq 10, doc_b must be invisible"
+(B[m[32m+    );
+(B[m[32m+    assert!(
+(B[m[32m+        !log.is_visible(doc_c, 10),
+(B[m[32m+        "At seq 10, doc_c must be invisible"
+(B[m[32m+    );
+(B[m 
+     // Handgerechneter Prüfpunkt T=15
+[31m-    assert!(log.is_visible(doc_a, 15), "At seq 15, doc_a must be visible");
+(B[m[31m-    assert!(!log.is_visible(doc_b, 15), "At seq 15, doc_b must be invisible");
+(B[m[32m+    assert!(
+(B[m[32m+        log.is_visible(doc_a, 15),
+(B[m[32m+        "At seq 15, doc_a must be visible"
+(B[m[32m+    );
+(B[m[32m+    assert!(
+(B[m[32m+        !log.is_visible(doc_b, 15),
+(B[m[32m+        "At seq 15, doc_b must be invisible"
+(B[m[32m+    );
+(B[m 
+     // Handgerechneter Prüfpunkt T=20
+[31m-    assert!(log.is_visible(doc_a, 20), "At seq 20, doc_a must be visible");
+(B[m[31m-    assert!(log.is_visible(doc_b, 20), "At seq 20, doc_b must be visible");
+(B[m[31m-    assert!(!log.is_visible(doc_c, 20), "At seq 20, doc_c must be invisible");
+(B[m[32m+    assert!(
+(B[m[32m+        log.is_visible(doc_a, 20),
+(B[m[32m+        "At seq 20, doc_a must be visible"
+(B[m[32m+    );
+(B[m[32m+    assert!(
+(B[m[32m+        log.is_visible(doc_b, 20),
+(B[m[32m+        "At seq 20, doc_b must be visible"
+(B[m[32m+    );
+(B[m[32m+    assert!(
+(B[m[32m+        !log.is_visible(doc_c, 20),
+(B[m[32m+        "At seq 20, doc_c must be invisible"
+(B[m[32m+    );
+(B[m 
+     // Handgerechneter Prüfpunkt T=29
+[31m-    assert!(log.is_visible(doc_a, 29), "At seq 29, doc_a must be visible prior to delete at 30");
+(B[m[31m-    assert!(log.is_visible(doc_b, 29), "At seq 29, doc_b must be visible");
+(B[m[32m+    assert!(
+(B[m[32m+        log.is_visible(doc_a, 29),
+(B[m[32m+        "At seq 29, doc_a must be visible prior to delete at 30"
+(B[m[32m+    );
+(B[m[32m+    assert!(
+(B[m[32m+        log.is_visible(doc_b, 29),
+(B[m[32m+        "At seq 29, doc_b must be visible"
+(B[m[32m+    );
+(B[m 
+     // Handgerechneter Prüfpunkt T=30: Grenze Löschzeitpunkt
+     // Invariante: delete_seq > as_of ist strikt -> bei as_of == delete_seq (30) ist Doc A NICHT mehr sichtbar.
+Diff in /home/freddy/Projekte/contextra/crates/contextra-mvcc/tests/isolation_tests.rs:712:
+[31m-    assert!(!log.is_visible(doc_a, 30), "At seq 30, doc_a is deleted and must be invisible");
+(B[m[31m-    assert!(log.is_visible(doc_b, 30), "At seq 30, doc_b remains visible");
+(B[m[31m-    assert!(!log.is_visible(doc_c, 30), "At seq 30, doc_c must be invisible");
+(B[m[32m+    assert!(
+(B[m[32m+        !log.is_visible(doc_a, 30),
+(B[m[32m+        "At seq 30, doc_a is deleted and must be invisible"
+(B[m[32m+    );
+(B[m[32m+    assert!(
+(B[m[32m+        log.is_visible(doc_b, 30),
+(B[m[32m+        "At seq 30, doc_b remains visible"
+(B[m[32m+    );
+(B[m[32m+    assert!(
+(B[m[32m+        !log.is_visible(doc_c, 30),
+(B[m[32m+        "At seq 30, doc_c must be invisible"
+(B[m[32m+    );
+(B[m 
+     // Handgerechneter Prüfpunkt T=35
+     assert!(!log.is_visible(doc_a, 35), "At seq 35, doc_a is deleted");
+Diff in /home/freddy/Projekte/contextra/crates/contextra-mvcc/tests/isolation_tests.rs:718:
+[31m-    assert!(log.is_visible(doc_b, 35), "At seq 35, doc_b remains visible");
+(B[m[31m-    assert!(!log.is_visible(doc_c, 35), "At seq 35, doc_c must be invisible");
+(B[m[32m+    assert!(
+(B[m[32m+        log.is_visible(doc_b, 35),
+(B[m[32m+        "At seq 35, doc_b remains visible"
+(B[m[32m+    );
+(B[m[32m+    assert!(
+(B[m[32m+        !log.is_visible(doc_c, 35),
+(B[m[32m+        "At seq 35, doc_c must be invisible"
+(B[m[32m+    );
+(B[m 
+     // Handgerechneter Prüfpunkt T=40
+     assert!(!log.is_visible(doc_a, 40), "At seq 40, doc_a is deleted");
+Diff in /home/freddy/Projekte/contextra/crates/contextra-mvcc/tests/isolation_tests.rs:748:
+     rs2.record_read(b"inventory:item:42", 100);
+     // Tx2 schreibt K1 und committet bei seq 105
+     let commit_keys_tx2 = vec![b"inventory:item:42".as_slice()];
+[31m-    assert!(validator.validate_and_record(tx2, &rs2, commit_keys_tx2, 105).is_ok());
+(B[m[32m+    assert!(validator
+(B[m[32m+        .validate_and_record(tx2, &rs2, commit_keys_tx2, 105)
+(B[m[32m+        .is_ok());
+(B[m 
+     // Tx1 muss scheitern, weil 105 > 100
+     let res1 = validator.validate(tx1, &rs1);
+Diff in /home/freddy/Projekte/contextra/crates/contextra-ports/src/scanner/layer.rs:141:
+ 
+     #[test]
+     fn text_and_checkpoint_layers_use_stable_wire_names() {
+[31m-        assert_eq!(WitnessLayer::text(), WitnessLayer::Custom("TextIndex".to_string()));
+(B[m[31m-        assert_eq!(WitnessLayer::checkpoints(), WitnessLayer::Custom("Checkpoints".to_string()));
+(B[m[32m+        assert_eq!(
+(B[m[32m+            WitnessLayer::text(),
+(B[m[32m+            WitnessLayer::Custom("TextIndex".to_string())
+(B[m[32m+        );
+(B[m[32m+        assert_eq!(
+(B[m[32m+            WitnessLayer::checkpoints(),
+(B[m[32m+            WitnessLayer::Custom("Checkpoints".to_string())
+(B[m[32m+        );
+(B[m         assert_eq!(WitnessLayer::text().as_str(), LAYER_TEXT);
+         assert_eq!(WitnessLayer::checkpoints().as_str(), LAYER_CHECKPOINTS);
+     }
+Diff in /home/freddy/Projekte/contextra/crates/contextra-simd/src/dispatch.rs:1209:
+     ) -> Result<()> {
+         let _guard = OverrideGuard::new();
+         let dispatcher = Dispatcher::new(target);
+[31m-        let lengths = [0usize, 1, 7, 15, 16, 31, 32, 33, 63, 64, 65, 128, 257, 1536, 4097];
+(B[m[32m+        let lengths = [
+(B[m[32m+            0usize, 1, 7, 15, 16, 31, 32, 33, 63, 64, 65, 128, 257, 1536, 4097,
+(B[m[32m+        ];
+(B[m 
+         for &len in &lengths {
+[31m-            let buf_a: Vec<u8> = (0..len + 16).map(|i| ((i * 19 + 128) % 256) as u8).collect();
+(B[m[31m-            let buf_b: Vec<u8> = (0..len + 16).map(|i| ((i * 41 + 131) % 256) as u8).collect();
+(B[m[32m+            let buf_a: Vec<u8> = (0..len + 16)
+(B[m[32m+                .map(|i| ((i * 19 + 128) % 256) as u8)
+(B[m[32m+                .collect();
+(B[m[32m+            let buf_b: Vec<u8> = (0..len + 16)
+(B[m[32m+                .map(|i| ((i * 41 + 131) % 256) as u8)
+(B[m[32m+                .collect();
+(B[m 
+             for offset in 0..=7 {
+                 let a = &buf_a[offset..offset + len];
+Diff in /home/freddy/Projekte/contextra/crates/contextra-simd/src/dispatch.rs:1227:
+                 // and `a.len() == b.len()`.
+                 let (got_dot, got_euc, got_cos) =
+                     unsafe { (dot_fn(a, b), euc_fn(a, b), cos_fn(a, b)) };
+[31m-                assert_eq!(got_dot, exp_dot, "direct dot_u8 mismatch len={len} offset={offset}");
+(B[m[31m-                assert_eq!(got_euc, exp_euc, "direct euc_sq_u8 mismatch len={len} offset={offset}");
+(B[m[31m-                assert_eq!(got_cos, exp_cos, "direct cosine_u8 mismatch len={len} offset={offset}");
+(B[m[32m+                assert_eq!(
+(B[m[32m+                    got_dot, exp_dot,
+(B[m[32m+                    "direct dot_u8 mismatch len={len} offset={offset}"
+(B[m[32m+                );
+(B[m[32m+                assert_eq!(
+(B[m[32m+                    got_euc, exp_euc,
+(B[m[32m+                    "direct euc_sq_u8 mismatch len={len} offset={offset}"
+(B[m[32m+                );
+(B[m[32m+                assert_eq!(
+(B[m[32m+                    got_cos, exp_cos,
+(B[m[32m+                    "direct cosine_u8 mismatch len={len} offset={offset}"
+(B[m[32m+                );
+(B[m 
+                 assert_eq!(dispatcher.dot_product_u8(a, b)?, exp_dot);
+                 assert_eq!(dispatcher.euclidean_distance_sq_u8(a, b)?, exp_euc);
+Diff in /home/freddy/Projekte/contextra/crates/contextra-simd/src/dispatch.rs:1357:
+     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+     fn test_vnni_dpbusd_bias_correction_algebraic_model() {
+         fn model_dpbusd_uncorrected(a: &[u8], b: &[u8]) -> u32 {
+[31m-            a.iter()
+(B[m[31m-                .zip(b.iter())
+(B[m[31m-                .fold(0i32, |acc, (&x, &y)| {
+(B[m[31m-                    acc.wrapping_add((x as i32) * (y as i8 as i32))
+(B[m[31m-                }) as u32
+(B[m[32m+            a.iter().zip(b.iter()).fold(0i32, |acc, (&x, &y)| {
+(B[m[32m+                acc.wrapping_add((x as i32) * (y as i8 as i32))
+(B[m[32m+            }) as u32
+(B[m         }
+ 
+         fn model_dpbusd_bias_corrected_dot(a: &[u8], b: &[u8]) -> u32 {
+Diff in /home/freddy/Projekte/contextra/crates/contextra-simd/src/kernels/avx512.rs:452:
+         unsafe {
+             let va0 = _mm512_cvtepu8_epi16(_mm256_loadu_si256(a.as_ptr().add(i) as *const __m256i));
+             let vb0 = _mm512_cvtepu8_epi16(_mm256_loadu_si256(b.as_ptr().add(i) as *const __m256i));
+[31m-            let va1 = _mm512_cvtepu8_epi16(_mm256_loadu_si256(a.as_ptr().add(i + 32) as *const __m256i));
+(B[m[31m-            let vb1 = _mm512_cvtepu8_epi16(_mm256_loadu_si256(b.as_ptr().add(i + 32) as *const __m256i));
+(B[m[32m+            let va1 =
+(B[m[32m+                _mm512_cvtepu8_epi16(_mm256_loadu_si256(a.as_ptr().add(i + 32) as *const __m256i));
+(B[m[32m+            let vb1 =
+(B[m[32m+                _mm512_cvtepu8_epi16(_mm256_loadu_si256(b.as_ptr().add(i + 32) as *const __m256i));
+(B[m 
+             sum0 = _mm512_add_epi32(sum0, _mm512_madd_epi16(va0, vb0));
+             sum1 = _mm512_add_epi32(sum1, _mm512_madd_epi16(va1, vb1));
+Diff in /home/freddy/Projekte/contextra/crates/contextra-store/benches/lsm_commit_probe_bench.rs:56:
+     let valid = !matches!(fs_note.as_str(), "tmpfs" | "ramfs" | "overlay");
+     eprintln!(
+         "[lsm_commit_probe] Dateisystem={fs_note} Messgueltigkeit={}",
+[31m-        if valid { "gueltig (sofern Medium real)" } else { "UNGUELTIG" }
+(B[m[32m+        if valid {
+(B[m[32m+            "gueltig (sofern Medium real)"
+(B[m[32m+        } else {
+(B[m[32m+            "UNGUELTIG"
+(B[m[32m+        }
+(B[m     );
+ 
+     group.bench_function("single_writer_1put_per_commit", |b| {
+Diff in /home/freddy/Projekte/contextra/crates/contextra-store/benches/lsm_commit_probe_bench.rs:115:
+             .find(|(k, _)| k == "stage")
+             .map(|(_, v)| v.clone())
+             .unwrap_or_default();
+[31m-        let mean = if h.count > 0 { h.sum / h.count as f64 } else { 0.0 };
+(B[m[32m+        let mean = if h.count > 0 {
+(B[m[32m+            h.sum / h.count as f64
+(B[m[32m+        } else {
+(B[m[32m+            0.0
+(B[m[32m+        };
+(B[m         if stage == "total" {
+             total = Some(mean);
+         } else {
+Diff in /home/freddy/Projekte/contextra/crates/contextra-store/benches/lsm_commit_probe_bench.rs:125:
+     let total = total.unwrap_or(0.0);
+     rows.sort_by(|a, b| a.0.cmp(&b.0));
+     for (stage, mean) in rows {
+[31m-        let share = if total > 0.0 { 100.0 * mean / total } else { 0.0 };
+(B[m[32m+        let share = if total > 0.0 {
+(B[m[32m+            100.0 * mean / total
+(B[m[32m+        } else {
+(B[m[32m+            0.0
+(B[m[32m+        };
+(B[m         eprintln!(
+             "[lsm_commit_probe] stage={stage:<13} mean={:>10.3} us  share={share:>5.1} %",
+             mean * 1e6
+Diff in /home/freddy/Projekte/contextra/crates/contextra-store/src/io_seam.rs:368:
+         if self.real_fs {
+             let p = path.to_path_buf();
+             return tokio::task::spawn_blocking(move || -> Result<()> {
+[31m-                let mut perms = std::fs::metadata(&p).map_err(ContextraError::Io)?.permissions();
+(B[m[32m+                let mut perms = std::fs::metadata(&p)
+(B[m[32m+                    .map_err(ContextraError::Io)?
+(B[m[32m+                    .permissions();
+(B[m                 #[cfg(unix)]
+                 {
+                     use std::os::unix::fs::PermissionsExt;
+Diff in /home/freddy/Projekte/contextra/crates/contextra-store/src/lsm/commit_stage.rs:149:
+         let obs = |stage: &str| {
+             snap.histograms
+                 .iter()
+[31m-                .find(|(k, _)| {
+(B[m[31m-                    k.name == STAGE_METRIC && k.labels.iter().any(|(_, v)| v == stage)
+(B[m[31m-                })
+(B[m[32m+                .find(|(k, _)| k.name == STAGE_METRIC && k.labels.iter().any(|(_, v)| v == stage))
+(B[m                 .map(|(_, h)| (h.count, h.sum))
+         };
+         assert_eq!(obs("mutex_wait").map(|(c, _)| c), Some(1));
+Diff in /home/freddy/Projekte/contextra/crates/contextra-store/src/lsm/commit_stage.rs:158:
+         let (count, sum) = obs("prepare").expect("prepare emitted");
+         assert_eq!(count, 1, "ein Commit = eine Beobachtung je Stufe");
+         assert!((sum - 5e-6).abs() < 1e-12, "2 us + 3 us, war {sum}");
+[31m-        assert!(obs("linger").is_none(), "nie betretene Stufe wird nicht emittiert");
+(B[m[32m+        assert!(
+(B[m[32m+            obs("linger").is_none(),
+(B[m[32m+            "nie betretene Stufe wird nicht emittiert"
+(B[m[32m+        );
+(B[m         assert_eq!(obs("total").map(|(c, _)| c), Some(1));
+     }
+ }
+Diff in /home/freddy/Projekte/contextra/crates/contextra-store/src/lsm/ops/write.rs:1005:
+     }
+ 
+     type MemUpdateBatch<'a> = (TxId, &'a [(Vec<u8>, Vec<u8>, u64)]);
+[31m-    let mut all_updates: Vec<MemUpdateBatch> = Vec::with_capacity(
+(B[m[31m-        usize::from(leader_mem_updates.is_some()) + accepted_followers.len(),
+(B[m[31m-    );
+(B[m[32m+    let mut all_updates: Vec<MemUpdateBatch> =
+(B[m[32m+        Vec::with_capacity(usize::from(leader_mem_updates.is_some()) + accepted_followers.len());
+(B[m     if let Some(ref m_updates) = leader_mem_updates {
+         all_updates.push((leader_tx_id, m_updates));
+     }
+Diff in /home/freddy/Projekte/contextra/crates/contextra-store/src/wal/flusher.rs:598:
+                         allow_when_torn,
+                         ack,
+                     } => {
+[31m-                        let expected_poison = match check_writable_state(&poison_state, allow_when_torn) {
+(B[m[31m-                            Ok(expected) => expected,
+(B[m[31m-                            Err(err) => {
+(B[m[31m-                                let _ = ack.send(Err(err));
+(B[m[31m-                                continue;
+(B[m[31m-                            }
+(B[m[31m-                        };
+(B[m[32m+                        let expected_poison =
+(B[m[32m+                            match check_writable_state(&poison_state, allow_when_torn) {
+(B[m[32m+                                Ok(expected) => expected,
+(B[m[32m+                                Err(err) => {
+(B[m[32m+                                    let _ = ack.send(Err(err));
+(B[m[32m+                                    continue;
+(B[m[32m+                                }
+(B[m[32m+                            };
+(B[m 
+                         let res: Result<()> = async {
+                             #[cfg(feature = "fault-injection")]
+Diff in /home/freddy/Projekte/contextra/crates/contextra-store/src/wal/io.rs:615:
+ 
+     pub async fn append_batch(&self, batch: PreparedBatch) -> Result<()> {
+         let next_seq_after = batch.0.last().map(|e| e.seq_no.saturating_add(1));
+[31m-        let in_flight = super::flusher::InFlightAppendGuard::new(Arc::clone(&self.in_flight_appends));
+(B[m[32m+        let in_flight =
+(B[m[32m+            super::flusher::InFlightAppendGuard::new(Arc::clone(&self.in_flight_appends));
+(B[m         let ack_rx = {
+             let truncate_guard = self.lock_truncate().await;
+             self.enqueue_append_batch_inner(batch, &truncate_guard, in_flight)
+Diff in /home/freddy/Projekte/contextra/crates/contextra-store/src/wal/io.rs:636:
+         batch: PreparedBatch,
+         guard: &TruncateGuard<'_>,
+     ) -> Result<tokio::sync::oneshot::Receiver<Result<()>>> {
+[31m-        let in_flight = super::flusher::InFlightAppendGuard::new(Arc::clone(&self.in_flight_appends));
+(B[m[31m-        self.enqueue_append_batch_inner(batch, guard, in_flight).await
+(B[m[32m+        let in_flight =
+(B[m[32m+            super::flusher::InFlightAppendGuard::new(Arc::clone(&self.in_flight_appends));
+(B[m[32m+        self.enqueue_append_batch_inner(batch, guard, in_flight)
+(B[m[32m+            .await
+(B[m     }
+ 
+     async fn enqueue_append_batch_inner(
+Diff in /home/freddy/Projekte/contextra/crates/contextra-store/src/wal/io.rs:699:
+     /// if the flusher channel buffer is full.
+     pub async fn try_append_batch(&self, batch: PreparedBatch) -> Result<()> {
+         let next_seq_after = batch.0.last().map(|e| e.seq_no.saturating_add(1));
+[31m-        let in_flight = super::flusher::InFlightAppendGuard::new(Arc::clone(&self.in_flight_appends));
+(B[m[32m+        let in_flight =
+(B[m[32m+            super::flusher::InFlightAppendGuard::new(Arc::clone(&self.in_flight_appends));
+(B[m         let ack_rx = {
+             let truncate_guard = self.lock_truncate().await;
+             self.try_enqueue_append_batch_inner(batch, &truncate_guard, in_flight)
+Diff in /home/freddy/Projekte/contextra/crates/contextra-store/src/wal/io.rs:720:
+         batch: PreparedBatch,
+         guard: &TruncateGuard<'_>,
+     ) -> Result<tokio::sync::oneshot::Receiver<Result<()>>> {
+[31m-        let in_flight = super::flusher::InFlightAppendGuard::new(Arc::clone(&self.in_flight_appends));
+(B[m[32m+        let in_flight =
+(B[m[32m+            super::flusher::InFlightAppendGuard::new(Arc::clone(&self.in_flight_appends));
+(B[m         self.try_enqueue_append_batch_inner(batch, guard, in_flight)
+             .await
+     }
+Diff in /home/freddy/Projekte/contextra/crates/contextra-store/tests/commit_linger_wp_s10.rs:30:
+     for i in 1..=5u64 {
+         let tx = TxId::new(i);
+         let t0 = Instant::now();
+[31m-        storage.put(tx, format!("k{i}").as_bytes(), b"v").await.unwrap();
+(B[m[32m+        storage
+(B[m[32m+            .put(tx, format!("k{i}").as_bytes(), b"v")
+(B[m[32m+            .await
+(B[m[32m+            .unwrap();
+(B[m         storage.commit(tx).await.unwrap();
+         let dt = t0.elapsed();
+[31m-        assert!(dt < BOUND, "lone commit {i} took {dt:?} (window is {HUGE_WINDOW_MICROS} us)");
+(B[m[32m+        assert!(
+(B[m[32m+            dt < BOUND,
+(B[m[32m+            "lone commit {i} took {dt:?} (window is {HUGE_WINDOW_MICROS} us)"
+(B[m[32m+        );
+(B[m     }
+ }
+ 
+Diff in /home/freddy/Projekte/contextra/crates/contextra-store/tests/commit_linger_wp_s10.rs:67:
+         r.unwrap();
+     }
+     let dt = t0.elapsed();
+[31m-    assert!(dt < BOUND, "{N} concurrent commits took {dt:?}; leader waited for the full window");
+(B[m[32m+    assert!(
+(B[m[32m+        dt < BOUND,
+(B[m[32m+        "{N} concurrent commits took {dt:?}; leader waited for the full window"
+(B[m[32m+    );
+(B[m 
+     for i in 1..=N {
+         let got = storage.get(format!("g{i}").as_bytes()).await.unwrap();
+Diff in /home/freddy/Projekte/contextra/crates/contextra-store/tests/commit_linger_wp_s10.rs:80:
+     let reopened = LsmStorage::new(cfg).await.unwrap();
+     for i in 1..=N {
+         let got = reopened.get(format!("g{i}").as_bytes()).await.unwrap();
+[31m-        assert_eq!(got.as_deref(), Some(format!("v{i}").as_bytes()), "key g{i} lost after reopen");
+(B[m[32m+        assert_eq!(
+(B[m[32m+            got.as_deref(),
+(B[m[32m+            Some(format!("v{i}").as_bytes()),
+(B[m[32m+            "key g{i} lost after reopen"
+(B[m[32m+        );
+(B[m     }
+ }
+ 
+Diff in /home/freddy/Projekte/contextra/crates/contextra-store/tests/commit_linger_wp_s10.rs:101:
+     leader.await.unwrap().unwrap();
+     empty.await.unwrap().unwrap();
+     let dt = t0.elapsed();
+[31m-    assert!(dt < BOUND, "leader was not released by an empty commit: {dt:?}");
+(B[m[32m+    assert!(
+(B[m[32m+        dt < BOUND,
+(B[m[32m+        "leader was not released by an empty commit: {dt:?}"
+(B[m[32m+    );
+(B[m }
+ 
+Diff in /home/freddy/Projekte/contextra/crates/contextra-store/tests/erasure_canary_matrix.rs:195:
+     let t_neighbor = TenantId::try_new(70).unwrap();
+     let codec = TenantKeyCodec::new(t_neighbor);
+     let key = codec.encode_chunk_key(&CollectionId(1), contextra_types::DocId(1));
+[31m-    storage.put(TxId(tx), &key, b"neighbor_intact").await.unwrap();
+(B[m[32m+    storage
+(B[m[32m+        .put(TxId(tx), &key, b"neighbor_intact")
+(B[m[32m+        .await
+(B[m[32m+        .unwrap();
+(B[m     storage.commit(TxId(tx)).await.unwrap();
+ }
+ 
+Diff in /home/freddy/Projekte/contextra/crates/contextra-store/tests/recovery_pending_delete_ordering.rs:268:
+ 
+ async fn run_startup_cleanup_crash_scenario(fault_kind: StartupCleanupFault) {
+     let dir = TempDir::new().expect("create temp dir");
+[31m-    let fault = Arc::new(std::sync::Mutex::new(StartupCleanupFault::FailPendingListWrite));
+(B[m[32m+    let fault = Arc::new(std::sync::Mutex::new(
+(B[m[32m+        StartupCleanupFault::FailPendingListWrite,
+(B[m[32m+    ));
+(B[m     let wal_removed_observed = Arc::new(AtomicBool::new(false));
+     let vfs = Arc::new(StartupCleanupFaultVfs {
+         inner: RealFs,
+Diff in /home/freddy/Projekte/contextra/crates/contextra-testkit/src/fault_vfs.rs:23:
+ // ZWECK: Deterministic I/O error injector and Virtual File System test utility.
+ // INVARIANTEN: Zero real data corruption, deterministic fault triggers based on operation count.
+ 
+[32m+use contextra_ports::{VfsFile, VfsOpenOptions};
+(B[m use parking_lot::RwLock;
+ use std::collections::BTreeMap;
+ use std::io::{self, ErrorKind};
+Diff in /home/freddy/Projekte/contextra/crates/contextra-testkit/src/fault_vfs.rs:29:
+ use std::path::{Path, PathBuf};
+ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+ use std::sync::Arc;
+[31m-use contextra_ports::{VfsFile, VfsOpenOptions};
+(B[m 
+ // ANCHOR[contextra-testkit:FAULT-CONFIG-STRUCT-001]
+ /// Konfiguration für deterministische Fehlerinjektion in [`FaultVfs`].
+Diff in /home/freddy/Projekte/contextra/crates/contextra-testkit/src/fault_vfs.rs:307:
+         self.check_write_fault()
+             .map_err(contextra_types::ContextraError::Io)?;
+         let mut files = self.files.write();
+[31m-        let contents = files.remove(from).ok_or_else(|| {
+(B[m[31m-            contextra_types::ContextraError::NotFound(from.display().to_string())
+(B[m[31m-        })?;
+(B[m[32m+        let contents = files
+(B[m[32m+            .remove(from)
+(B[m[32m+            .ok_or_else(|| contextra_types::ContextraError::NotFound(from.display().to_string()))?;
+(B[m         files.insert(to.to_path_buf(), contents);
+         Ok(())
+     }
+Diff in /home/freddy/Projekte/contextra/crates/contextra-testkit/src/fault_vfs.rs:373:
+         let count = buf.len().min(data.len() - offset);
+         buf.get_mut(..count)
+             .ok_or_else(|| io::Error::new(ErrorKind::InvalidInput, "read range invalid"))?
+[31m-            .copy_from_slice(data.get(offset..offset + count).ok_or_else(|| {
+(B[m[31m-                io::Error::new(ErrorKind::InvalidInput, "file range invalid")
+(B[m[31m-            })?);
+(B[m[32m+            .copy_from_slice(
+(B[m[32m+                data.get(offset..offset + count)
+(B[m[32m+                    .ok_or_else(|| io::Error::new(ErrorKind::InvalidInput, "file range invalid"))?,
+(B[m[32m+            );
+(B[m         Ok(count)
+     }
+ 
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:3:
+ 
+ use crate::inverted::{InvertedIndex, TextScanner};
+ use crate::posting_list::PostingList;
+[31m-use contextra_ports::erasure::{DocScope, ErasureLayer, LayerError, PurgeCx, PurgeOutcome, ResolvedScope};
+(B[m[32m+use contextra_ports::erasure::{
+(B[m[32m+    DocScope, ErasureLayer, LayerError, PurgeCx, PurgeOutcome, ResolvedScope,
+(B[m[32m+};
+(B[m use contextra_ports::gate::ReadGate;
+ use contextra_ports::scanner::{LayerScanner, WitnessLayer};
+ use contextra_ports::{BoxFuture, StorageEngine};
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:16:
+     fn begin<'a>(&'a self) -> BoxFuture<'a, Result<TxId>>;
+     fn rollback<'a>(&'a self, tx: TxId) -> BoxFuture<'a, Result<()>>;
+     /// Registers posting-key version collapse after the commit sequence is known.
+[31m-    fn register_collapse<'a>(&'a self, keys: Vec<Vec<u8>>, seq: contextra_types::Seq) -> BoxFuture<'a, Result<()>>;
+(B[m[32m+    fn register_collapse<'a>(
+(B[m[32m+        &'a self,
+(B[m[32m+        keys: Vec<Vec<u8>>,
+(B[m[32m+        seq: contextra_types::Seq,
+(B[m[32m+    ) -> BoxFuture<'a, Result<()>>;
+(B[m }
+ 
+ /// Begrenzungen für Textindex-Purge-Ticks.
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:29:
+ }
+ 
+ impl Default for TextErasureConfig {
+[31m-    fn default() -> Self { Self { terms_per_tx: 256, fallback_dictionary_scan: true } }
+(B[m[32m+    fn default() -> Self {
+(B[m[32m+        Self {
+(B[m[32m+            terms_per_tx: 256,
+(B[m[32m+            fallback_dictionary_scan: true,
+(B[m[32m+        }
+(B[m[32m+    }
+(B[m }
+ 
+ /// ErasureLayer für genau einen Collection-Textindex.
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:44:
+ 
+ impl<S: StorageEngine> TextErasure<S> {
+     /// Erzeugt eine Schicht für einen Collection-Index.
+[31m-    pub fn new(index: Arc<InvertedIndex<S>>, tx: Arc<dyn TextTxSource>, cfg: TextErasureConfig, gate: Arc<dyn ReadGate>) -> Self {
+(B[m[32m+    pub fn new(
+(B[m[32m+        index: Arc<InvertedIndex<S>>,
+(B[m[32m+        tx: Arc<dyn TextTxSource>,
+(B[m[32m+        cfg: TextErasureConfig,
+(B[m[32m+        gate: Arc<dyn ReadGate>,
+(B[m[32m+    ) -> Self {
+(B[m         let scanner = TextScanner::new(index.clone());
+[31m-        Self { index, tx, cfg, gate, scanner, erased_docs: RwLock::new(Arc::new(BTreeSet::new())) }
+(B[m[32m+        Self {
+(B[m[32m+            index,
+(B[m[32m+            tx,
+(B[m[32m+            cfg,
+(B[m[32m+            gate,
+(B[m[32m+            scanner,
+(B[m[32m+            erased_docs: RwLock::new(Arc::new(BTreeSet::new())),
+(B[m[32m+        }
+(B[m     }
+ 
+     fn docs_for(&self, scope: &ResolvedScope) -> BTreeSet<DocId> {
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:53:
+[31m-        scope.docs.iter().filter_map(|d| match d {
+(B[m[31m-            DocScope::Set { collection, docs, .. } if collection == self.index.namespace() => Some(docs.iter().copied()),
+(B[m[31m-            _ => None,
+(B[m[31m-        }).flatten().collect()
+(B[m[32m+        scope
+(B[m[32m+            .docs
+(B[m[32m+            .iter()
+(B[m[32m+            .filter_map(|d| match d {
+(B[m[32m+                DocScope::Set {
+(B[m[32m+                    collection, docs, ..
+(B[m[32m+                } if collection == self.index.namespace() => Some(docs.iter().copied()),
+(B[m[32m+                _ => None,
+(B[m[32m+            })
+(B[m[32m+            .flatten()
+(B[m[32m+            .collect()
+(B[m     }
+ 
+     fn covers_index(&self, scope: &ResolvedScope) -> bool {
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:65:
+     }
+ 
+     fn layer_error(kind: LayerErrorKind, detail: &'static str) -> LayerError {
+[31m-        LayerError { kind, layer: WitnessLayer::text(), detail }
+(B[m[32m+        LayerError {
+(B[m[32m+            kind,
+(B[m[32m+            layer: WitnessLayer::text(),
+(B[m[32m+            detail,
+(B[m[32m+        }
+(B[m     }
+ 
+[31m-    fn cursor(done: u64, hash: [u8; 8], phase: u8, stats_applied: bool) -> std::result::Result<Cursor, ErasureError> {
+(B[m[31m-        let mut b = Vec::with_capacity(19); b.push(1); b.push(phase); b.extend_from_slice(&hash); b.extend_from_slice(&done.to_le_bytes()); b.push(u8::from(stats_applied));
+(B[m[32m+    fn cursor(
+(B[m[32m+        done: u64,
+(B[m[32m+        hash: [u8; 8],
+(B[m[32m+        phase: u8,
+(B[m[32m+        stats_applied: bool,
+(B[m[32m+    ) -> std::result::Result<Cursor, ErasureError> {
+(B[m[32m+        let mut b = Vec::with_capacity(19);
+(B[m[32m+        b.push(1);
+(B[m[32m+        b.push(phase);
+(B[m[32m+        b.extend_from_slice(&hash);
+(B[m[32m+        b.extend_from_slice(&done.to_le_bytes());
+(B[m[32m+        b.push(u8::from(stats_applied));
+(B[m         Cursor::new(b)
+     }
+ }
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:76:
+ 
+ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
+[31m-    fn layer(&self) -> WitnessLayer { WitnessLayer::text() }
+(B[m[32m+    fn layer(&self) -> WitnessLayer {
+(B[m[32m+        WitnessLayer::text()
+(B[m[32m+    }
+(B[m 
+[31m-    fn on_gate<'a>(&'a self, scope: &'a ResolvedScope) -> BoxFuture<'a, std::result::Result<(), LayerError>> {
+(B[m[32m+    fn on_gate<'a>(
+(B[m[32m+        &'a self,
+(B[m[32m+        scope: &'a ResolvedScope,
+(B[m[32m+    ) -> BoxFuture<'a, std::result::Result<(), LayerError>> {
+(B[m         Box::pin(async move {
+             let tenant = scope.docs.iter().find_map(|d| match d {
+[31m-                DocScope::Set { tenant, collection, .. } if collection == self.index.namespace() => Some(*tenant),
+(B[m[31m-                DocScope::Collection { tenant, collection } if collection == self.index.namespace() => Some(*tenant),
+(B[m[32m+                DocScope::Set {
+(B[m[32m+                    tenant, collection, ..
+(B[m[32m+                } if collection == self.index.namespace() => Some(*tenant),
+(B[m[32m+                DocScope::Collection { tenant, collection }
+(B[m[32m+                    if collection == self.index.namespace() =>
+(B[m[32m+                {
+(B[m[32m+                    Some(*tenant)
+(B[m[32m+                }
+(B[m                 DocScope::Tenant { tenant } => Some(*tenant),
+                 _ => None,
+             });
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:88:
+[31m-            if let Some(tenant) = tenant { self.index.install_erasure_gate(self.gate.clone(), tenant); }
+(B[m[31m-            let mut next = (**self.erased_docs.read().map_err(|_| Self::layer_error(LayerErrorKind::Permanent, "mask_lock_poisoned"))?).clone();
+(B[m[32m+            if let Some(tenant) = tenant {
+(B[m[32m+                self.index.install_erasure_gate(self.gate.clone(), tenant);
+(B[m[32m+            }
+(B[m[32m+            let mut next = (**self
+(B[m[32m+                .erased_docs
+(B[m[32m+                .read()
+(B[m[32m+                .map_err(|_| Self::layer_error(LayerErrorKind::Permanent, "mask_lock_poisoned"))?)
+(B[m[32m+            .clone();
+(B[m             next.extend(self.docs_for(scope));
+[31m-            if self.covers_index(scope) { self.index.erased_all.store(true, std::sync::atomic::Ordering::Release); }
+(B[m[32m+            if self.covers_index(scope) {
+(B[m[32m+                self.index
+(B[m[32m+                    .erased_all
+(B[m[32m+                    .store(true, std::sync::atomic::Ordering::Release);
+(B[m[32m+            }
+(B[m             let next = Arc::new(next);
+[31m-            *self.erased_docs.write().map_err(|_| Self::layer_error(LayerErrorKind::Permanent, "mask_lock_poisoned"))? = next.clone();
+(B[m[32m+            *self.erased_docs.write().map_err(|_| {
+(B[m[32m+                Self::layer_error(LayerErrorKind::Permanent, "mask_lock_poisoned")
+(B[m[32m+            })? = next.clone();
+(B[m             *self.index.erased_docs.write() = next;
+[31m-            self.scanner.set_erasure_scope(self.docs_for(scope), BTreeSet::new(), self.covers_index(scope));
+(B[m[32m+            self.scanner.set_erasure_scope(
+(B[m[32m+                self.docs_for(scope),
+(B[m[32m+                BTreeSet::new(),
+(B[m[32m+                self.covers_index(scope),
+(B[m[32m+            );
+(B[m             Ok(())
+         })
+     }
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:99:
+ 
+[31m-    fn purge<'a>(&'a self, scope: &'a ResolvedScope, cx: &'a PurgeCx<'a>) -> BoxFuture<'a, std::result::Result<PurgeOutcome, LayerError>> {
+(B[m[32m+    fn purge<'a>(
+(B[m[32m+        &'a self,
+(B[m[32m+        scope: &'a ResolvedScope,
+(B[m[32m+        cx: &'a PurgeCx<'a>,
+(B[m[32m+    ) -> BoxFuture<'a, std::result::Result<PurgeOutcome, LayerError>> {
+(B[m         Box::pin(async move {
+[31m-            if cx.cancel.is_cancelled() { return Err(Self::layer_error(LayerErrorKind::Cancelled, "cancelled")); }
+(B[m[32m+            if cx.cancel.is_cancelled() {
+(B[m[32m+                return Err(Self::layer_error(LayerErrorKind::Cancelled, "cancelled"));
+(B[m[32m+            }
+(B[m             let mut docs = self.docs_for(scope);
+             let remove_all = self.covers_index(scope);
+             if docs.is_empty() && remove_all {
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:106:
+                 let prefix = self.index.key("fw:");
+                 let mut after: Option<Vec<u8>> = None;
+                 loop {
+[31m-                    let rows = cx.reader.scan_prefix(&prefix, after.as_deref(), 1024).await
+(B[m[32m+                    let rows = cx
+(B[m[32m+                        .reader
+(B[m[32m+                        .scan_prefix(&prefix, after.as_deref(), 1024)
+(B[m[32m+                        .await
+(B[m                         .map_err(|e| Self::layer_error(e.kind(), "forward_index_scan_failed"))?;
+[31m-                    if rows.is_empty() { break; }
+(B[m[32m+                    if rows.is_empty() {
+(B[m[32m+                        break;
+(B[m[32m+                    }
+(B[m                     for (key, _) in &rows {
+[31m-                        let raw = std::str::from_utf8(&key[prefix.len()..]).map_err(|_| Self::layer_error(LayerErrorKind::Permanent, "forward_index_key_corrupt"))?;
+(B[m[32m+                        let raw = std::str::from_utf8(&key[prefix.len()..]).map_err(|_| {
+(B[m[32m+                            Self::layer_error(
+(B[m[32m+                                LayerErrorKind::Permanent,
+(B[m[32m+                                "forward_index_key_corrupt",
+(B[m[32m+                            )
+(B[m[32m+                        })?;
+(B[m                         #[cfg(not(feature = "docid-128"))]
+[31m-                        let id = match raw.parse::<u64>() { Ok(id) => id as u128, Err(_) => return Err(Self::layer_error(LayerErrorKind::Permanent, "forward_index_key_corrupt")) };
+(B[m[32m+                        let id = match raw.parse::<u64>() {
+(B[m[32m+                            Ok(id) => id as u128,
+(B[m[32m+                            Err(_) => {
+(B[m[32m+                                return Err(Self::layer_error(
+(B[m[32m+                                    LayerErrorKind::Permanent,
+(B[m[32m+                                    "forward_index_key_corrupt",
+(B[m[32m+                                ))
+(B[m[32m+                            }
+(B[m[32m+                        };
+(B[m                         #[cfg(feature = "docid-128")]
+[31m-                        let id = match raw.parse::<u128>() { Ok(id) => id, Err(_) => return Err(Self::layer_error(LayerErrorKind::Permanent, "forward_index_key_corrupt")) };
+(B[m[32m+                        let id = match raw.parse::<u128>() {
+(B[m[32m+                            Ok(id) => id,
+(B[m[32m+                            Err(_) => {
+(B[m[32m+                                return Err(Self::layer_error(
+(B[m[32m+                                    LayerErrorKind::Permanent,
+(B[m[32m+                                    "forward_index_key_corrupt",
+(B[m[32m+                                ))
+(B[m[32m+                            }
+(B[m[32m+                        };
+(B[m                         docs.insert(DocId::new(id as _));
+                     }
+                     after = rows.last().map(|(k, _)| k.to_vec());
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:121:
+[31m-                    if rows.len() < 1024 { break; }
+(B[m[32m+                    if rows.len() < 1024 {
+(B[m[32m+                        break;
+(B[m[32m+                    }
+(B[m                 }
+             }
+             let mut terms = BTreeSet::<String>::new();
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:126:
+                 let fw = self.index.key_with_id("fw:", doc.inner());
+                 match cx.reader.get(&fw).await {
+                     Ok(Some(bytes)) => {
+[31m-                        let decoded: Vec<String> = bincode::deserialize(&bytes).map_err(|_| Self::layer_error(LayerErrorKind::Permanent, "forward_index_corrupt"))?;
+(B[m[32m+                        let decoded: Vec<String> = bincode::deserialize(&bytes).map_err(|_| {
+(B[m[32m+                            Self::layer_error(LayerErrorKind::Permanent, "forward_index_corrupt")
+(B[m[32m+                        })?;
+(B[m                         terms.extend(decoded);
+                     }
+                     Ok(None) => {}
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:133:
+                     Err(e) => return Err(Self::layer_error(e.kind(), "privileged_read_failed")),
+                 }
+             }
+[31m-            if terms.is_empty() && self.cfg.fallback_dictionary_scan && (!docs.is_empty() || remove_all) {
+(B[m[32m+            if terms.is_empty()
+(B[m[32m+                && self.cfg.fallback_dictionary_scan
+(B[m[32m+                && (!docs.is_empty() || remove_all)
+(B[m[32m+            {
+(B[m                 let prefix = self.index.key("plb:");
+                 let mut after: Option<Vec<u8>> = None;
+                 loop {
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:140:
+[31m-                    let rows = cx.reader.scan_prefix(&prefix, after.as_deref(), 1024).await
+(B[m[32m+                    let rows = cx
+(B[m[32m+                        .reader
+(B[m[32m+                        .scan_prefix(&prefix, after.as_deref(), 1024)
+(B[m[32m+                        .await
+(B[m                         .map_err(|e| Self::layer_error(e.kind(), "dictionary_scan_failed"))?;
+[31m-                    if rows.is_empty() { break; }
+(B[m[32m+                    if rows.is_empty() {
+(B[m[32m+                        break;
+(B[m[32m+                    }
+(B[m                     for (k, _) in &rows {
+[31m-                        let term = std::str::from_utf8(&k[prefix.len()..]).map_err(|_| Self::layer_error(LayerErrorKind::Permanent, "dictionary_key_corrupt"))?;
+(B[m[32m+                        let term = std::str::from_utf8(&k[prefix.len()..]).map_err(|_| {
+(B[m[32m+                            Self::layer_error(LayerErrorKind::Permanent, "dictionary_key_corrupt")
+(B[m[32m+                        })?;
+(B[m                         terms.insert(term.to_owned());
+                     }
+                     after = rows.last().map(|(k, _)| k.to_vec());
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:148:
+[31m-                    if rows.len() < 1024 { break; }
+(B[m[32m+                    if rows.len() < 1024 {
+(B[m[32m+                        break;
+(B[m[32m+                    }
+(B[m                 }
+                 let legacy_prefix = self.index.key("pl:");
+                 let mut after: Option<Vec<u8>> = None;
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:152:
+                 loop {
+[31m-                    let rows = cx.reader.scan_prefix(&legacy_prefix, after.as_deref(), 1024).await
+(B[m[31m-                        .map_err(|e| Self::layer_error(e.kind(), "legacy_dictionary_scan_failed"))?;
+(B[m[31m-                    if rows.is_empty() { break; }
+(B[m[32m+                    let rows = cx
+(B[m[32m+                        .reader
+(B[m[32m+                        .scan_prefix(&legacy_prefix, after.as_deref(), 1024)
+(B[m[32m+                        .await
+(B[m[32m+                        .map_err(|e| {
+(B[m[32m+                            Self::layer_error(e.kind(), "legacy_dictionary_scan_failed")
+(B[m[32m+                        })?;
+(B[m[32m+                    if rows.is_empty() {
+(B[m[32m+                        break;
+(B[m[32m+                    }
+(B[m                     for (key, _) in &rows {
+                         if let Some(split) = key.iter().rposition(|b| *b == b':') {
+                             if split > legacy_prefix.len() {
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:159:
+[31m-                                    let term = std::str::from_utf8(&key[legacy_prefix.len()..split]).map_err(|_| Self::layer_error(LayerErrorKind::Permanent, "legacy_dictionary_key_corrupt"))?;
+(B[m[31m-                                    terms.insert(term.to_owned());
+(B[m[32m+                                let term = std::str::from_utf8(&key[legacy_prefix.len()..split])
+(B[m[32m+                                    .map_err(|_| {
+(B[m[32m+                                        Self::layer_error(
+(B[m[32m+                                            LayerErrorKind::Permanent,
+(B[m[32m+                                            "legacy_dictionary_key_corrupt",
+(B[m[32m+                                        )
+(B[m[32m+                                    })?;
+(B[m[32m+                                terms.insert(term.to_owned());
+(B[m                             }
+                         }
+                     }
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:164:
+                     after = rows.last().map(|(k, _)| k.to_vec());
+[31m-                    if rows.len() < 1024 { break; }
+(B[m[32m+                    if rows.len() < 1024 {
+(B[m[32m+                        break;
+(B[m[32m+                    }
+(B[m                 }
+             }
+[31m-            self.scanner.set_erasure_scope(docs.clone(), terms.clone(), remove_all);
+(B[m[31m-            let hash = blake3::hash(&terms.iter().flat_map(|s| s.as_bytes().iter().copied().chain(std::iter::once(0))).collect::<Vec<_>>());
+(B[m[32m+            self.scanner
+(B[m[32m+                .set_erasure_scope(docs.clone(), terms.clone(), remove_all);
+(B[m[32m+            let hash = blake3::hash(
+(B[m[32m+                &terms
+(B[m[32m+                    .iter()
+(B[m[32m+                    .flat_map(|s| s.as_bytes().iter().copied().chain(std::iter::once(0)))
+(B[m[32m+                    .collect::<Vec<_>>(),
+(B[m[32m+            );
+(B[m             let resume = cx.cursor.as_ref().and_then(|c| {
+                 let b = c.as_bytes();
+[31m-                if b.len() != 19 || b[0] != 1 || b[2..10] != hash.as_bytes()[..8] { return None; }
+(B[m[31m-                let raw: [u8; 8] = match b[10..18].try_into() { Ok(v) => v, Err(_) => return None };
+(B[m[32m+                if b.len() != 19 || b[0] != 1 || b[2..10] != hash.as_bytes()[..8] {
+(B[m[32m+                    return None;
+(B[m[32m+                }
+(B[m[32m+                let raw: [u8; 8] = match b[10..18].try_into() {
+(B[m[32m+                    Ok(v) => v,
+(B[m[32m+                    Err(_) => return None,
+(B[m[32m+                };
+(B[m                 Some((u64::from_le_bytes(raw), b[18] == 1 && b[1] == 1))
+             });
+             let mut done = resume.map_or(0, |(n, _)| n) as usize;
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:180:
+             let page: Vec<_> = terms.iter().skip(start).take(page_size).cloned().collect();
+             let mut bytes_freed = 0u64;
+             if !page.is_empty() {
+[31m-                let mut writes = Vec::new(); let mut io_bytes = 0u64;
+(B[m[32m+                let mut writes = Vec::new();
+(B[m[32m+                let mut io_bytes = 0u64;
+(B[m                 for term in &page {
+[31m-                    if cx.cancel.is_cancelled() { return Err(Self::layer_error(LayerErrorKind::Cancelled, "cancelled")); }
+(B[m[32m+                    if cx.cancel.is_cancelled() {
+(B[m[32m+                        return Err(Self::layer_error(LayerErrorKind::Cancelled, "cancelled"));
+(B[m[32m+                    }
+(B[m                     let key = self.index.key_batch_posting_list(term);
+[31m-                    if let Some(raw) = cx.reader.get(&key).await.map_err(|e| Self::layer_error(e.kind(), "posting_read_failed"))? {
+(B[m[32m+                    if let Some(raw) = cx
+(B[m[32m+                        .reader
+(B[m[32m+                        .get(&key)
+(B[m[32m+                        .await
+(B[m[32m+                        .map_err(|e| Self::layer_error(e.kind(), "posting_read_failed"))?
+(B[m[32m+                    {
+(B[m                         io_bytes = io_bytes.saturating_add(raw.len() as u64);
+                         let source = raw.to_vec();
+                         let target_docs: Vec<DocId> = docs.iter().copied().collect();
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:191:
+[31m-                        let transformed = tokio::task::spawn_blocking(move || -> std::result::Result<(Option<Vec<u8>>, u64), ()> {
+(B[m[31m-                            let mut list = PostingList::decode_compact(&source).map_err(|_| ())?;
+(B[m[31m-                            if remove_all { list = PostingList::empty(); }
+(B[m[31m-                            else { for doc in target_docs { list = list.remove(doc); } }
+(B[m[31m-                            if list.is_empty() { Ok((None, source.len() as u64)) }
+(B[m[31m-                            else {
+(B[m[31m-                                let encoded = list.encode_compact().map_err(|_| ())?;
+(B[m[31m-                                let freed = source.len().saturating_sub(encoded.len()) as u64;
+(B[m[31m-                                Ok((Some(encoded), freed))
+(B[m[31m-                            }
+(B[m[31m-                        }).await.map_err(|_| Self::layer_error(LayerErrorKind::Retryable, "posting_worker_failed"))?
+(B[m[31m-                            .map_err(|_| Self::layer_error(LayerErrorKind::Permanent, "posting_corrupt"))?;
+(B[m[31m-                        io_bytes = io_bytes.saturating_add(transformed.0.as_ref().map_or(0, |v| v.len() as u64));
+(B[m[31m-                        bytes_freed = bytes_freed.saturating_add(transformed.1).saturating_add(if transformed.0.is_none() { key.len() as u64 } else { 0 });
+(B[m[32m+                        let transformed = tokio::task::spawn_blocking(
+(B[m[32m+                            move || -> std::result::Result<(Option<Vec<u8>>, u64), ()> {
+(B[m[32m+                                let mut list =
+(B[m[32m+                                    PostingList::decode_compact(&source).map_err(|_| ())?;
+(B[m[32m+                                if remove_all {
+(B[m[32m+                                    list = PostingList::empty();
+(B[m[32m+                                } else {
+(B[m[32m+                                    for doc in target_docs {
+(B[m[32m+                                        list = list.remove(doc);
+(B[m[32m+                                    }
+(B[m[32m+                                }
+(B[m[32m+                                if list.is_empty() {
+(B[m[32m+                                    Ok((None, source.len() as u64))
+(B[m[32m+                                } else {
+(B[m[32m+                                    let encoded = list.encode_compact().map_err(|_| ())?;
+(B[m[32m+                                    let freed = source.len().saturating_sub(encoded.len()) as u64;
+(B[m[32m+                                    Ok((Some(encoded), freed))
+(B[m[32m+                                }
+(B[m[32m+                            },
+(B[m[32m+                        )
+(B[m[32m+                        .await
+(B[m[32m+                        .map_err(|_| {
+(B[m[32m+                            Self::layer_error(LayerErrorKind::Retryable, "posting_worker_failed")
+(B[m[32m+                        })?
+(B[m[32m+                        .map_err(|_| {
+(B[m[32m+                            Self::layer_error(LayerErrorKind::Permanent, "posting_corrupt")
+(B[m[32m+                        })?;
+(B[m[32m+                        io_bytes = io_bytes
+(B[m[32m+                            .saturating_add(transformed.0.as_ref().map_or(0, |v| v.len() as u64));
+(B[m[32m+                        bytes_freed = bytes_freed.saturating_add(transformed.1).saturating_add(
+(B[m[32m+                            if transformed.0.is_none() {
+(B[m[32m+                                key.len() as u64
+(B[m[32m+                            } else {
+(B[m[32m+                                0
+(B[m[32m+                            },
+(B[m[32m+                        );
+(B[m                         writes.push((key, transformed.0));
+                     }
+                     let legacy_prefix = self.index.key_term_prefix(term);
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:208:
+                     let mut after: Option<Vec<u8>> = None;
+                     loop {
+[31m-                        let rows = cx.reader.scan_prefix(&legacy_prefix, after.as_deref(), 1024).await
+(B[m[31m-                            .map_err(|e| Self::layer_error(e.kind(), "legacy_posting_scan_failed"))?;
+(B[m[31m-                        if rows.is_empty() { break; }
+(B[m[32m+                        let rows = cx
+(B[m[32m+                            .reader
+(B[m[32m+                            .scan_prefix(&legacy_prefix, after.as_deref(), 1024)
+(B[m[32m+                            .await
+(B[m[32m+                            .map_err(|e| {
+(B[m[32m+                                Self::layer_error(e.kind(), "legacy_posting_scan_failed")
+(B[m[32m+                            })?;
+(B[m[32m+                        if rows.is_empty() {
+(B[m[32m+                            break;
+(B[m[32m+                        }
+(B[m                         for (legacy_key, legacy_value) in &rows {
+[31m-                            let raw_id = std::str::from_utf8(&legacy_key[legacy_prefix.len()..]).map_err(|_| Self::layer_error(LayerErrorKind::Permanent, "legacy_document_key_corrupt"))?;
+(B[m[32m+                            let raw_id = std::str::from_utf8(&legacy_key[legacy_prefix.len()..])
+(B[m[32m+                                .map_err(|_| {
+(B[m[32m+                                    Self::layer_error(
+(B[m[32m+                                        LayerErrorKind::Permanent,
+(B[m[32m+                                        "legacy_document_key_corrupt",
+(B[m[32m+                                    )
+(B[m[32m+                                })?;
+(B[m                             #[cfg(not(feature = "docid-128"))]
+[31m-                            let id = match raw_id.parse::<u64>() { Ok(v) => v as u128, Err(_) => return Err(Self::layer_error(LayerErrorKind::Permanent, "legacy_document_key_corrupt")) };
+(B[m[32m+                            let id = match raw_id.parse::<u64>() {
+(B[m[32m+                                Ok(v) => v as u128,
+(B[m[32m+                                Err(_) => {
+(B[m[32m+                                    return Err(Self::layer_error(
+(B[m[32m+                                        LayerErrorKind::Permanent,
+(B[m[32m+                                        "legacy_document_key_corrupt",
+(B[m[32m+                                    ))
+(B[m[32m+                                }
+(B[m[32m+                            };
+(B[m                             #[cfg(feature = "docid-128")]
+[31m-                            let id = match raw_id.parse::<u128>() { Ok(v) => v, Err(_) => return Err(Self::layer_error(LayerErrorKind::Permanent, "legacy_document_key_corrupt")) };
+(B[m[32m+                            let id = match raw_id.parse::<u128>() {
+(B[m[32m+                                Ok(v) => v,
+(B[m[32m+                                Err(_) => {
+(B[m[32m+                                    return Err(Self::layer_error(
+(B[m[32m+                                        LayerErrorKind::Permanent,
+(B[m[32m+                                        "legacy_document_key_corrupt",
+(B[m[32m+                                    ))
+(B[m[32m+                                }
+(B[m[32m+                            };
+(B[m                             if remove_all || docs.contains(&DocId::new(id as _)) {
+[31m-                                bytes_freed = bytes_freed.saturating_add((legacy_key.len() + legacy_value.len()) as u64);
+(B[m[31m-                                io_bytes = io_bytes.saturating_add((legacy_key.len() + legacy_value.len()) as u64);
+(B[m[32m+                                bytes_freed = bytes_freed
+(B[m[32m+                                    .saturating_add((legacy_key.len() + legacy_value.len()) as u64);
+(B[m[32m+                                io_bytes = io_bytes
+(B[m[32m+                                    .saturating_add((legacy_key.len() + legacy_value.len()) as u64);
+(B[m                                 writes.push((legacy_key.to_vec(), None));
+                             }
+                         }
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:225:
+                         after = rows.last().map(|(k, _)| k.to_vec());
+[31m-                        if rows.len() < 1024 { break; }
+(B[m[32m+                        if rows.len() < 1024 {
+(B[m[32m+                            break;
+(B[m[32m+                        }
+(B[m                     }
+                 }
+[31m-                cx.budget.acquire(contextra_ports::erasure::IoClass::Erase, io_bytes).await.map_err(|e| Self::layer_error(e.kind(), "io_budget_failed"))?;
+(B[m[31m-                let tx = self.tx.begin().await.map_err(|_| Self::layer_error(LayerErrorKind::Retryable, "tx_begin_failed"))?;
+(B[m[32m+                cx.budget
+(B[m[32m+                    .acquire(contextra_ports::erasure::IoClass::Erase, io_bytes)
+(B[m[32m+                    .await
+(B[m[32m+                    .map_err(|e| Self::layer_error(e.kind(), "io_budget_failed"))?;
+(B[m[32m+                let tx =
+(B[m[32m+                    self.tx.begin().await.map_err(|_| {
+(B[m[32m+                        Self::layer_error(LayerErrorKind::Retryable, "tx_begin_failed")
+(B[m[32m+                    })?;
+(B[m                 let mut failure = None;
+                 for (key, value) in &writes {
+[31m-                    let result = match value { Some(v) => self.index.storage().put(tx, key, v).await, None => self.index.storage().delete(tx, key).await };
+(B[m[31m-                    if result.is_err() { failure = Some(()); break; }
+(B[m[32m+                    let result = match value {
+(B[m[32m+                        Some(v) => self.index.storage().put(tx, key, v).await,
+(B[m[32m+                        None => self.index.storage().delete(tx, key).await,
+(B[m[32m+                    };
+(B[m[32m+                    if result.is_err() {
+(B[m[32m+                        failure = Some(());
+(B[m[32m+                        break;
+(B[m[32m+                    }
+(B[m                 }
+                 if failure.is_some() || self.index.storage().commit(tx).await.is_err() {
+[31m-                    self.tx.rollback(tx).await.map_err(|_| Self::layer_error(LayerErrorKind::Retryable, "rollback_failed"))?;
+(B[m[31m-                    return Err(Self::layer_error(LayerErrorKind::Retryable, "posting_commit_failed"));
+(B[m[32m+                    self.tx.rollback(tx).await.map_err(|_| {
+(B[m[32m+                        Self::layer_error(LayerErrorKind::Retryable, "rollback_failed")
+(B[m[32m+                    })?;
+(B[m[32m+                    return Err(Self::layer_error(
+(B[m[32m+                        LayerErrorKind::Retryable,
+(B[m[32m+                        "posting_commit_failed",
+(B[m[32m+                    ));
+(B[m                 }
+[31m-                let seq = self.index.storage().last_seq_no().await.map_err(|_| Self::layer_error(LayerErrorKind::Retryable, "commit_sequence_read_failed"))?;
+(B[m[32m+                let seq = self.index.storage().last_seq_no().await.map_err(|_| {
+(B[m[32m+                    Self::layer_error(LayerErrorKind::Retryable, "commit_sequence_read_failed")
+(B[m[32m+                })?;
+(B[m                 let plb_prefix = self.index.key("plb:");
+[31m-                let collapse_keys = writes.iter().filter(|(key, _)| key.starts_with(&plb_prefix)).map(|(key, _)| key.clone()).collect();
+(B[m[31m-                self.tx.register_collapse(collapse_keys, contextra_types::Seq::new(seq)).await
+(B[m[31m-                    .map_err(|_| Self::layer_error(LayerErrorKind::Retryable, "collapse_registration_failed"))?;
+(B[m[32m+                let collapse_keys = writes
+(B[m[32m+                    .iter()
+(B[m[32m+                    .filter(|(key, _)| key.starts_with(&plb_prefix))
+(B[m[32m+                    .map(|(key, _)| key.clone())
+(B[m[32m+                    .collect();
+(B[m[32m+                self.tx
+(B[m[32m+                    .register_collapse(collapse_keys, contextra_types::Seq::new(seq))
+(B[m[32m+                    .await
+(B[m[32m+                    .map_err(|_| {
+(B[m[32m+                        Self::layer_error(LayerErrorKind::Retryable, "collapse_registration_failed")
+(B[m[32m+                    })?;
+(B[m                 done += page.len();
+             }
+             let complete = done >= terms.len();
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:249:
+                 let mut removed = crate::inverted::RemovedDocStats::default();
+                 for doc in &docs {
+                     let key = self.index.key_with_id("dl:", doc.inner());
+[31m-                    let Some(raw) = cx.reader.get(&key).await.map_err(|e| Self::layer_error(e.kind(), "document_length_read_failed"))? else { continue };
+(B[m[31m-                    let bytes: [u8; 4] = raw.as_ref().try_into().map_err(|_| Self::layer_error(LayerErrorKind::Permanent, "document_length_corrupt"))?;
+(B[m[32m+                    let Some(raw) =
+(B[m[32m+                        cx.reader.get(&key).await.map_err(|e| {
+(B[m[32m+                            Self::layer_error(e.kind(), "document_length_read_failed")
+(B[m[32m+                        })?
+(B[m[32m+                    else {
+(B[m[32m+                        continue;
+(B[m[32m+                    };
+(B[m[32m+                    let bytes: [u8; 4] = raw.as_ref().try_into().map_err(|_| {
+(B[m[32m+                        Self::layer_error(LayerErrorKind::Permanent, "document_length_corrupt")
+(B[m[32m+                    })?;
+(B[m                     removed.docs = removed.docs.saturating_add(1);
+[31m-                    removed.tokens = removed.tokens.saturating_add(u32::from_le_bytes(bytes) as u64);
+(B[m[32m+                    removed.tokens = removed
+(B[m[32m+                        .tokens
+(B[m[32m+                        .saturating_add(u32::from_le_bytes(bytes) as u64);
+(B[m                 }
+                 if removed.docs > 0 {
+                     let stats_key = self.index.key("meta:stats");
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:259:
+[31m-                    let mut meta = match cx.reader.get(&stats_key).await.map_err(|e| Self::layer_error(e.kind(), "statistics_read_failed"))? {
+(B[m[31m-                        Some(raw) => bincode::deserialize::<crate::inverted::TextIndexMetadata>(&raw).map_err(|_| Self::layer_error(LayerErrorKind::Permanent, "statistics_corrupt"))?,
+(B[m[32m+                    let mut meta = match cx
+(B[m[32m+                        .reader
+(B[m[32m+                        .get(&stats_key)
+(B[m[32m+                        .await
+(B[m[32m+                        .map_err(|e| Self::layer_error(e.kind(), "statistics_read_failed"))?
+(B[m[32m+                    {
+(B[m[32m+                        Some(raw) => {
+(B[m[32m+                            bincode::deserialize::<crate::inverted::TextIndexMetadata>(&raw)
+(B[m[32m+                                .map_err(|_| {
+(B[m[32m+                                    Self::layer_error(
+(B[m[32m+                                        LayerErrorKind::Permanent,
+(B[m[32m+                                        "statistics_corrupt",
+(B[m[32m+                                    )
+(B[m[32m+                                })?
+(B[m[32m+                        }
+(B[m                         None => crate::inverted::TextIndexMetadata {
+[31m-                            total_docs: self.index.total_docs.load(std::sync::atomic::Ordering::Acquire),
+(B[m[31m-                            total_tokens: self.index.total_tokens.load(std::sync::atomic::Ordering::Acquire),
+(B[m[31m-                            avg_doc_len_x1000: self.index.avg_doc_len_x1000.load(std::sync::atomic::Ordering::Acquire),
+(B[m[32m+                            total_docs: self
+(B[m[32m+                                .index
+(B[m[32m+                                .total_docs
+(B[m[32m+                                .load(std::sync::atomic::Ordering::Acquire),
+(B[m[32m+                            total_tokens: self
+(B[m[32m+                                .index
+(B[m[32m+                                .total_tokens
+(B[m[32m+                                .load(std::sync::atomic::Ordering::Acquire),
+(B[m[32m+                            avg_doc_len_x1000: self
+(B[m[32m+                                .index
+(B[m[32m+                                .avg_doc_len_x1000
+(B[m[32m+                                .load(std::sync::atomic::Ordering::Acquire),
+(B[m                         },
+                     };
+                     meta.total_docs = meta.total_docs.saturating_sub(removed.docs);
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:268:
+                     meta.total_tokens = meta.total_tokens.saturating_sub(removed.tokens);
+[31m-                    meta.avg_doc_len_x1000 = if meta.total_docs == 0 { 0 } else { meta.total_tokens.saturating_mul(1000) / meta.total_docs };
+(B[m[31m-                    let encoded = bincode::serialize(&meta).map_err(|_| Self::layer_error(LayerErrorKind::Permanent, "statistics_encode_failed"))?;
+(B[m[31m-                    cx.budget.acquire(contextra_ports::erasure::IoClass::Erase, encoded.len() as u64).await.map_err(|e| Self::layer_error(e.kind(), "io_budget_failed"))?;
+(B[m[31m-                    let tx = self.tx.begin().await.map_err(|_| Self::layer_error(LayerErrorKind::Retryable, "stats_tx_begin_failed"))?;
+(B[m[31m-                    if self.index.storage().put(tx, &stats_key, &encoded).await.is_err() || self.index.storage().commit(tx).await.is_err() {
+(B[m[31m-                        self.tx.rollback(tx).await.map_err(|_| Self::layer_error(LayerErrorKind::Retryable, "rollback_failed"))?;
+(B[m[31m-                        return Err(Self::layer_error(LayerErrorKind::Retryable, "statistics_commit_failed"));
+(B[m[32m+                    meta.avg_doc_len_x1000 = if meta.total_docs == 0 {
+(B[m[32m+                        0
+(B[m[32m+                    } else {
+(B[m[32m+                        meta.total_tokens.saturating_mul(1000) / meta.total_docs
+(B[m[32m+                    };
+(B[m[32m+                    let encoded = bincode::serialize(&meta).map_err(|_| {
+(B[m[32m+                        Self::layer_error(LayerErrorKind::Permanent, "statistics_encode_failed")
+(B[m[32m+                    })?;
+(B[m[32m+                    cx.budget
+(B[m[32m+                        .acquire(
+(B[m[32m+                            contextra_ports::erasure::IoClass::Erase,
+(B[m[32m+                            encoded.len() as u64,
+(B[m[32m+                        )
+(B[m[32m+                        .await
+(B[m[32m+                        .map_err(|e| Self::layer_error(e.kind(), "io_budget_failed"))?;
+(B[m[32m+                    let tx = self.tx.begin().await.map_err(|_| {
+(B[m[32m+                        Self::layer_error(LayerErrorKind::Retryable, "stats_tx_begin_failed")
+(B[m[32m+                    })?;
+(B[m[32m+                    if self
+(B[m[32m+                        .index
+(B[m[32m+                        .storage()
+(B[m[32m+                        .put(tx, &stats_key, &encoded)
+(B[m[32m+                        .await
+(B[m[32m+                        .is_err()
+(B[m[32m+                        || self.index.storage().commit(tx).await.is_err()
+(B[m[32m+                    {
+(B[m[32m+                        self.tx.rollback(tx).await.map_err(|_| {
+(B[m[32m+                            Self::layer_error(LayerErrorKind::Retryable, "rollback_failed")
+(B[m[32m+                        })?;
+(B[m[32m+                        return Err(Self::layer_error(
+(B[m[32m+                            LayerErrorKind::Retryable,
+(B[m[32m+                            "statistics_commit_failed",
+(B[m[32m+                        ));
+(B[m                     }
+                     self.index.recompute_stats_after(&removed);
+                 }
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:279:
+[31m-                let hash8: [u8; 8] = hash.as_bytes()[..8].try_into().map_err(|_| Self::layer_error(LayerErrorKind::Permanent, "work_hash_invalid"))?;
+(B[m[31m-                let stats_cursor = Self::cursor(done as u64, hash8, 1, true).map_err(|_| Self::layer_error(LayerErrorKind::Permanent, "cursor_invalid"))?;
+(B[m[31m-                let stats_progress = LayerProgress { cursor: Some(stats_cursor), units_done: done as u64, bytes_freed };
+(B[m[31m-                cx.progress.record(&self.layer(), &stats_progress).await.map_err(|e| Self::layer_error(e.kind(), "stats_progress_record_failed"))?;
+(B[m[32m+                let hash8: [u8; 8] = hash.as_bytes()[..8].try_into().map_err(|_| {
+(B[m[32m+                    Self::layer_error(LayerErrorKind::Permanent, "work_hash_invalid")
+(B[m[32m+                })?;
+(B[m[32m+                let stats_cursor = Self::cursor(done as u64, hash8, 1, true)
+(B[m[32m+                    .map_err(|_| Self::layer_error(LayerErrorKind::Permanent, "cursor_invalid"))?;
+(B[m[32m+                let stats_progress = LayerProgress {
+(B[m[32m+                    cursor: Some(stats_cursor),
+(B[m[32m+                    units_done: done as u64,
+(B[m[32m+                    bytes_freed,
+(B[m[32m+                };
+(B[m[32m+                cx.progress
+(B[m[32m+                    .record(&self.layer(), &stats_progress)
+(B[m[32m+                    .await
+(B[m[32m+                    .map_err(|e| Self::layer_error(e.kind(), "stats_progress_record_failed"))?;
+(B[m             }
+[31m-            if complete { self.index.drop_resident_terms(&terms.iter().cloned().collect::<Vec<_>>()); }
+(B[m[31m-            let hash8: [u8; 8] = hash.as_bytes()[..8].try_into().map_err(|_| Self::layer_error(LayerErrorKind::Permanent, "work_hash_invalid"))?;
+(B[m[31m-            let cursor = if complete { None } else { Some(Self::cursor(done as u64, hash8, 0, false).map_err(|_| Self::layer_error(LayerErrorKind::Permanent, "cursor_invalid"))?) };
+(B[m[31m-            let progress = LayerProgress { cursor, units_done: done as u64, bytes_freed };
+(B[m[31m-            cx.progress.record(&self.layer(), &progress).await.map_err(|e| Self::layer_error(e.kind(), "progress_record_failed"))?;
+(B[m[31m-            Ok(PurgeOutcome { progress, units_committed: page.len() as u64, bytes_freed })
+(B[m[32m+            if complete {
+(B[m[32m+                self.index
+(B[m[32m+                    .drop_resident_terms(&terms.iter().cloned().collect::<Vec<_>>());
+(B[m[32m+            }
+(B[m[32m+            let hash8: [u8; 8] = hash.as_bytes()[..8]
+(B[m[32m+                .try_into()
+(B[m[32m+                .map_err(|_| Self::layer_error(LayerErrorKind::Permanent, "work_hash_invalid"))?;
+(B[m[32m+            let cursor =
+(B[m[32m+                if complete {
+(B[m[32m+                    None
+(B[m[32m+                } else {
+(B[m[32m+                    Some(Self::cursor(done as u64, hash8, 0, false).map_err(|_| {
+(B[m[32m+                        Self::layer_error(LayerErrorKind::Permanent, "cursor_invalid")
+(B[m[32m+                    })?)
+(B[m[32m+                };
+(B[m[32m+            let progress = LayerProgress {
+(B[m[32m+                cursor,
+(B[m[32m+                units_done: done as u64,
+(B[m[32m+                bytes_freed,
+(B[m[32m+            };
+(B[m[32m+            cx.progress
+(B[m[32m+                .record(&self.layer(), &progress)
+(B[m[32m+                .await
+(B[m[32m+                .map_err(|e| Self::layer_error(e.kind(), "progress_record_failed"))?;
+(B[m[32m+            Ok(PurgeOutcome {
+(B[m[32m+                progress,
+(B[m[32m+                units_committed: page.len() as u64,
+(B[m[32m+                bytes_freed,
+(B[m[32m+            })
+(B[m         })
+     }
+ 
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/erasure.rs:293:
+[31m-    fn scanner(&self) -> &dyn LayerScanner { &self.scanner }
+(B[m[32m+    fn scanner(&self) -> &dyn LayerScanner {
+(B[m[32m+        &self.scanner
+(B[m[32m+    }
+(B[m }
+[31m-
+(B[m 
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/inverted/index_struct.rs:5:
+ use std::sync::atomic::{AtomicU64, Ordering};
+ use std::sync::Arc;
+ 
+[31m-use contextra_ports::{StorageEngine, TextIndex, TextIndexStats};
+(B[m use contextra_ports::gate::ReadGate;
+[31m-use contextra_types::{ContextraError, DocId, Result, ScoredDocument, TxId, MAX_SEARCH_K};
+(B[m[32m+use contextra_ports::{StorageEngine, TextIndex, TextIndexStats};
+(B[m use contextra_types::TenantId;
+[32m+use contextra_types::{ContextraError, DocId, Result, ScoredDocument, TxId, MAX_SEARCH_K};
+(B[m // ANCHOR[contextra-text:INV-008]
+ /// Persistenter invertierter Index über einer Kollektion im Storage-Backend.
+ ///
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/inverted/index_struct.rs:31:
+     pub(crate) resident_index: Arc<ResidentPostingIndex>,
+     pub(crate) erased_docs: Arc<parking_lot::RwLock<Arc<std::collections::BTreeSet<DocId>>>>,
+     pub(crate) erased_all: Arc<std::sync::atomic::AtomicBool>,
+[31m-    pub(crate) erasure_gate: Arc<parking_lot::RwLock<Option<(Arc<dyn ReadGate>, TenantId, String)>>>,
+(B[m[32m+    pub(crate) erasure_gate:
+(B[m[32m+        Arc<parking_lot::RwLock<Option<(Arc<dyn ReadGate>, TenantId, String)>>>,
+(B[m }
+ 
+ impl<S: StorageEngine> Clone for InvertedIndex<S> {
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/inverted/index_struct.rs:96:
+             staged_terms: Arc::new(parking_lot::Mutex::new(HashMap::new())),
+             commit_lock: Arc::new(parking_lot::Mutex::new(())),
+             resident_index: Arc::new(ResidentPostingIndex::new()),
+[31m-            erased_docs: Arc::new(parking_lot::RwLock::new(Arc::new(std::collections::BTreeSet::new()))),
+(B[m[32m+            erased_docs: Arc::new(parking_lot::RwLock::new(Arc::new(
+(B[m[32m+                std::collections::BTreeSet::new(),
+(B[m[32m+            ))),
+(B[m             erased_all: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+             erasure_gate: Arc::new(parking_lot::RwLock::new(None)),
+         }
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/inverted/index_struct.rs:125:
+         &self.prefix
+     }
+ 
+[31m-    pub(crate) fn namespace(&self) -> &str { &self.namespace }
+(B[m[32m+    pub(crate) fn namespace(&self) -> &str {
+(B[m[32m+        &self.namespace
+(B[m[32m+    }
+(B[m 
+     pub(crate) fn install_erasure_gate(&self, gate: Arc<dyn ReadGate>, tenant: TenantId) {
+         *self.erasure_gate.write() = Some((gate, tenant, self.namespace.clone()));
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/inverted/index_struct.rs:214:
+ 
+     /// Applies a committed document-statistics delta to the in-memory BM25 counters.
+     pub(crate) fn recompute_stats_after(&self, removed: &RemovedDocStats) {
+[31m-        let docs = self.total_docs.load(Ordering::Acquire).saturating_sub(removed.docs);
+(B[m[31m-        let tokens = self.total_tokens.load(Ordering::Acquire).saturating_sub(removed.tokens);
+(B[m[31m-        let avg = if docs == 0 { 0 } else { tokens.saturating_mul(1000) / docs };
+(B[m[32m+        let docs = self
+(B[m[32m+            .total_docs
+(B[m[32m+            .load(Ordering::Acquire)
+(B[m[32m+            .saturating_sub(removed.docs);
+(B[m[32m+        let tokens = self
+(B[m[32m+            .total_tokens
+(B[m[32m+            .load(Ordering::Acquire)
+(B[m[32m+            .saturating_sub(removed.tokens);
+(B[m[32m+        let avg = if docs == 0 {
+(B[m[32m+            0
+(B[m[32m+        } else {
+(B[m[32m+            tokens.saturating_mul(1000) / docs
+(B[m[32m+        };
+(B[m         self.total_docs.store(docs, Ordering::Release);
+         self.total_tokens.store(tokens, Ordering::Release);
+         self.avg_doc_len_x1000.store(avg, Ordering::Release);
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/inverted/index_struct.rs:668:
+         k: usize,
+         max_seq: Option<u64>,
+     ) -> Result<Vec<(DocId, f32)>> {
+[31m-        if self.erased_all.load(Ordering::Acquire) { return Ok(Vec::new()); }
+(B[m[32m+        if self.erased_all.load(Ordering::Acquire) {
+(B[m[32m+            return Ok(Vec::new());
+(B[m[32m+        }
+(B[m         if query.is_empty() || k == 0 {
+             return Ok(Vec::new());
+         }
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/inverted/index_struct.rs:708:
+             |term| self.key_term_prefix(term),
+             |doc_id, term| self.key_tombstone(doc_id, term),
+             |doc_id_inner| self.key_with_id("dl:", doc_id_inner),
+[31m-            |doc| erased.contains(&doc) || (gate_active && gate.as_ref().is_some_and(|(gate, tenant, collection)| {
+(B[m[31m-                gate.check_doc(*tenant, collection, doc).is_blocked()
+(B[m[31m-            })),
+(B[m[32m+            |doc| {
+(B[m[32m+                erased.contains(&doc)
+(B[m[32m+                    || (gate_active
+(B[m[32m+                        && gate.as_ref().is_some_and(|(gate, tenant, collection)| {
+(B[m[32m+                            gate.check_doc(*tenant, collection, doc).is_blocked()
+(B[m[32m+                        }))
+(B[m[32m+            },
+(B[m             k,
+             max_seq,
+             n,
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/inverted/index_struct.rs:718:
+         )
+         .await?;
+ 
+[31m-        let epoch_changed = gate.as_ref().zip(gate_epoch).is_some_and(|((gate, _, _), epoch)| gate.epoch() != epoch);
+(B[m[31m-        let gate_active_after = if gate_active || epoch_changed { gate.as_ref().is_some_and(|(gate, _, _)| gate.is_active()) } else { false };
+(B[m[32m+        let epoch_changed = gate
+(B[m[32m+            .as_ref()
+(B[m[32m+            .zip(gate_epoch)
+(B[m[32m+            .is_some_and(|((gate, _, _), epoch)| gate.epoch() != epoch);
+(B[m[32m+        let gate_active_after = if gate_active || epoch_changed {
+(B[m[32m+            gate.as_ref().is_some_and(|(gate, _, _)| gate.is_active())
+(B[m[32m+        } else {
+(B[m[32m+            false
+(B[m[32m+        };
+(B[m         let must_recheck = epoch_changed || gate_active_after;
+[31m-        Ok(wand_res.results.into_iter().filter(|(doc, _)| {
+(B[m[31m-            !erased.contains(doc) && (!must_recheck || gate.as_ref().is_none_or(|(gate, tenant, collection)| !gate.check_doc(*tenant, collection, *doc).is_blocked()))
+(B[m[31m-        }).collect())
+(B[m[32m+        Ok(wand_res
+(B[m[32m+            .results
+(B[m[32m+            .into_iter()
+(B[m[32m+            .filter(|(doc, _)| {
+(B[m[32m+                !erased.contains(doc)
+(B[m[32m+                    && (!must_recheck
+(B[m[32m+                        || gate.as_ref().is_none_or(|(gate, tenant, collection)| {
+(B[m[32m+                            !gate.check_doc(*tenant, collection, *doc).is_blocked()
+(B[m[32m+                        }))
+(B[m[32m+            })
+(B[m[32m+            .collect())
+(B[m     }
+ }
+ 
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/inverted/scanner.rs:21:
+ use contextra_ports::scanner::{LayerScanner, ScanSession, ScanTarget, WitnessLayer};
+ use contextra_ports::{StorageEngine, TextIndex};
+ use contextra_types::{ContextraError, DocId, RequestContext, Result, TxId};
+[31m-use std::sync::Arc;
+(B[m use std::collections::{BTreeSet, HashSet};
+[32m+use std::sync::Arc;
+(B[m 
+ // ANCHOR[contextra-text:SCAN-001]
+ /// Geparstes Zielobjekt (Dokument-ID oder Kollektion) für den Scanner.
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/inverted/scanner.rs:125:
+     }
+ 
+     /// Installs the in-memory document/term needles for an active erasure witness.
+[31m-    pub(crate) fn set_erasure_scope(&self, docs: BTreeSet<DocId>, terms: BTreeSet<String>, whole_collection: bool) {
+(B[m[32m+    pub(crate) fn set_erasure_scope(
+(B[m[32m+        &self,
+(B[m[32m+        docs: BTreeSet<DocId>,
+(B[m[32m+        terms: BTreeSet<String>,
+(B[m[32m+        whole_collection: bool,
+(B[m[32m+    ) {
+(B[m         *self.erasure_scope.write() = Some((docs, terms, whole_collection));
+     }
+ 
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/inverted/scanner.rs:221:
+         let storage = self.index.storage().clone();
+         let raw_entries = block_on_async(async move { storage.scan_prefix(&index_prefix).await })?;
+ 
+[31m-        if let Some((scope_docs, scope_terms, whole_collection)) = self.erasure_scope.read().clone() {
+(B[m[32m+        if let Some((scope_docs, scope_terms, whole_collection)) = self.erasure_scope.read().clone()
+(B[m[32m+        {
+(B[m             let mut allowed_terms = scope_terms;
+             let terms_prefix = self.index.key("plb:");
+             for (key, value) in &raw_entries {
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/inverted/scanner.rs:228:
+                 let is_plb = key.starts_with(&terms_prefix);
+                 let is_legacy = key.starts_with(&self.index.key("pl:"));
+[31m-                if !is_plb && !is_legacy { continue; }
+(B[m[32m+                if !is_plb && !is_legacy {
+(B[m[32m+                    continue;
+(B[m[32m+                }
+(B[m                 let residual = if is_plb {
+[31m-                    let raw_term = std::str::from_utf8(&key[terms_prefix.len()..])
+(B[m[31m-                        .map_err(|_| ContextraError::Internal("Invalid text dictionary key".into()))?;
+(B[m[32m+                    let raw_term =
+(B[m[32m+                        std::str::from_utf8(&key[terms_prefix.len()..]).map_err(|_| {
+(B[m[32m+                            ContextraError::Internal("Invalid text dictionary key".into())
+(B[m[32m+                        })?;
+(B[m                     allowed_terms.insert(raw_term.to_owned());
+                     let postings = PostingList::decode_compact(value)?;
+[31m-                    whole_collection || postings.as_slice().iter().any(|p| scope_docs.contains(&p.doc_id()))
+(B[m[32m+                    whole_collection
+(B[m[32m+                        || postings
+(B[m[32m+                            .as_slice()
+(B[m[32m+                            .iter()
+(B[m[32m+                            .any(|p| scope_docs.contains(&p.doc_id()))
+(B[m                 } else {
+                     let prefix = self.index.key("pl:");
+                     let suffix = &key[prefix.len()..];
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/inverted/scanner.rs:241:
+                     let Some(split) = split else { continue };
+                     let term = std::str::from_utf8(&suffix[..split])
+                         .map_err(|_| ContextraError::Internal("Invalid legacy text key".into()))?;
+[31m-                    let id_raw = std::str::from_utf8(&suffix[split + 1..])
+(B[m[31m-                        .map_err(|_| ContextraError::Internal("Invalid legacy document key".into()))?;
+(B[m[32m+                    let id_raw = std::str::from_utf8(&suffix[split + 1..]).map_err(|_| {
+(B[m[32m+                        ContextraError::Internal("Invalid legacy document key".into())
+(B[m[32m+                    })?;
+(B[m                     #[cfg(not(feature = "docid-128"))]
+                     let id = id_raw.parse::<u64>().map(|v| DocId::new(v as _));
+                     #[cfg(feature = "docid-128")]
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/inverted/scanner.rs:249:
+                     let id = id_raw.parse::<u128>().map(|v| DocId::new(v as _));
+[31m-                    let id = id.map_err(|_| ContextraError::Internal("Invalid legacy document id".into()))?;
+(B[m[32m+                    let id = id.map_err(|_| {
+(B[m[32m+                        ContextraError::Internal("Invalid legacy document id".into())
+(B[m[32m+                    })?;
+(B[m                     allowed_terms.insert(term.to_owned());
+                     whole_collection || scope_docs.contains(&id)
+                 };
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/inverted/scanner.rs:254:
+[31m-                let mut hasher = blake3::Hasher::new(); hasher.update(key); hasher.update(value);
+(B[m[32m+                let mut hasher = blake3::Hasher::new();
+(B[m[32m+                hasher.update(key);
+(B[m[32m+                hasher.update(value);
+(B[m                 session.record_unit(*hasher.finalize().as_bytes(), residual);
+             }
+[31m-            let resident_terms = if allowed_terms.is_empty() { self.index.resident_index.terms().into_iter().collect::<HashSet<_>>() } else { allowed_terms.into_iter().collect() };
+(B[m[32m+            let resident_terms = if allowed_terms.is_empty() {
+(B[m[32m+                self.index
+(B[m[32m+                    .resident_index
+(B[m[32m+                    .terms()
+(B[m[32m+                    .into_iter()
+(B[m[32m+                    .collect::<HashSet<_>>()
+(B[m[32m+            } else {
+(B[m[32m+                allowed_terms.into_iter().collect()
+(B[m[32m+            };
+(B[m             for term in resident_terms {
+                 if let Some(list) = self.index.resident_index.get(&term) {
+[31m-                    let residual = whole_collection || list.as_slice().iter().any(|p| scope_docs.contains(&p.doc_id()));
+(B[m[31m-                    let mut hasher = blake3::Hasher::new(); hasher.update(b"resident:"); hasher.update(term.as_bytes());
+(B[m[32m+                    let residual = whole_collection
+(B[m[32m+                        || list
+(B[m[32m+                            .as_slice()
+(B[m[32m+                            .iter()
+(B[m[32m+                            .any(|p| scope_docs.contains(&p.doc_id()));
+(B[m[32m+                    let mut hasher = blake3::Hasher::new();
+(B[m[32m+                    hasher.update(b"resident:");
+(B[m[32m+                    hasher.update(term.as_bytes());
+(B[m                     session.record_unit(*hasher.finalize().as_bytes(), residual);
+                 }
+             }
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/inverted/tests/search_tests.rs:90:
+     let index = InvertedIndex::new(storage.clone(), "erase_filter");
+     let tx = TxId::new(1001);
+     for id in [10u64, 20, 30] {
+[31m-        index.upsert_document(tx, DocId::new(id), "shared token").await?;
+(B[m[32m+        index
+(B[m[32m+            .upsert_document(tx, DocId::new(id), "shared token")
+(B[m[32m+            .await?;
+(B[m     }
+     index.commit_stats(tx).await?;
+     storage.commit(tx).await?;
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/inverted.rs:37:
+ pub use morph_index::BM25MorphIndex;
+ pub use purge::{text_purger, PurgeReport, TextPurger};
+ pub use scanner::{text_scanner, ParsedTextTarget, TextScanner};
+[31m-pub use types::{Language, TextIndexMetadata};
+(B[m pub(crate) use types::RemovedDocStats;
+[32m+pub use types::{Language, TextIndexMetadata};
+(B[m 
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/lib.rs:67:
+ pub use bm25::{score_term_bm25f, FieldId, FieldWeight, BM25, BM25F};
+ pub use domain::{DomainVocabulary, LegalDomainVocabulary, MedicalDomainVocabulary};
+ #[cfg(feature = "types-compat")]
+[32m+pub use erasure::{TextErasure, TextErasureConfig, TextTxSource};
+(B[m[32m+#[cfg(feature = "types-compat")]
+(B[m pub use inverted::{
+     text_purger, text_scanner, BM25MorphIndex, InvertedIndex, Language, PurgeReport, TextPurger,
+     TextScanner,
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/lib.rs:73:
+ };
+[31m-#[cfg(feature = "types-compat")]
+(B[m[31m-pub use erasure::{TextErasure, TextErasureConfig, TextTxSource};
+(B[m pub use morphology::{normalize_umlauts, GermanCompoundSplitter, MorphologicalTokenizer};
+ pub use posting_list::{Posting, PostingList, ResidentPostingIndex};
+ #[cfg(feature = "types-compat")]
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/src/morphology/compound_splitter.rs:386:
+                                         if fuge_end_orig != INVALID_ORIG_OFFSET {
+                                             let jf = fuge_end_orig as usize;
+                                             if jf < n && jf >= i_orig + 2 {
+[31m-                                                let sub_chars =
+(B[m[31m-                                                    (char_prefix[jf] - char_prefix[i_orig]) as usize;
+(B[m[32m+                                                let sub_chars = (char_prefix[jf]
+(B[m[32m+                                                    - char_prefix[i_orig])
+(B[m[32m+                                                    as usize;
+(B[m                                                 try_update_dp(
+                                                     &mut dp,
+                                                     i_orig,
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/tests/wand_tie_break_threshold.rs:184:
+ 
+     // (ii) Tie-break rule: Smaller DocId comes first
+     #[allow(clippy::cast_possible_truncation)]
+[31m-    let returned_doc_ids: Vec<u64> = wand_results.iter().map(|(id, _)| id.inner() as u64).collect();
+(B[m[32m+    let returned_doc_ids: Vec<u64> = wand_results
+(B[m[32m+        .iter()
+(B[m[32m+        .map(|(id, _)| id.inner() as u64)
+(B[m[32m+        .collect();
+(B[m     assert_eq!(
+         returned_doc_ids,
+         vec![10, 20, 30],
+Diff in /home/freddy/Projekte/contextra/crates/contextra-text/tests/wand_tie_break_threshold.rs:262:
+     assert_eq!(wand_results, reference);
+ 
+     #[allow(clippy::cast_possible_truncation)]
+[31m-    let doc_ids: Vec<u64> = wand_results.iter().map(|(id, _)| id.inner() as u64).collect();
+(B[m[32m+    let doc_ids: Vec<u64> = wand_results
+(B[m[32m+        .iter()
+(B[m[32m+        .map(|(id, _)| id.inner() as u64)
+(B[m[32m+        .collect();
+(B[m     assert_eq!(
+         doc_ids,
+         vec![5, 10, 20],
+Diff in /home/freddy/Projekte/contextra/crates/contextra-types/src/erasure.rs:348:
+     ///
+     /// # Crash
+     /// Reine Konstruktion ohne Seiteneffekte.
+[31m-    pub const fn new(
+(B[m[31m-        gated: bool,
+(B[m[31m-        purged: bool,
+(B[m[31m-        crypto_erased: bool,
+(B[m[31m-    ) -> Result<Self, ErasureError> {
+(B[m[32m+    pub const fn new(gated: bool, purged: bool, crypto_erased: bool) -> Result<Self, ErasureError> {
+(B[m         if (purged || crypto_erased) && !gated {
+             return Err(ErasureError::InvalidTransition);
+         }
+Diff in /home/freddy/Projekte/contextra/crates/contextra-types/src/erasure.rs:717:
+ impl From<ErasureError> for ContextraError {
+     fn from(err: ErasureError) -> Self {
+         match err {
+[31m-            ErasureError::Busy { .. } => {
+(B[m[31m-                ContextraError::Storage("erasure worker busy".to_string())
+(B[m[31m-            }
+(B[m[32m+            ErasureError::Busy { .. } => ContextraError::Storage("erasure worker busy".to_string()),
+(B[m             ErasureError::Io(_) => ContextraError::Storage("erasure io error".to_string()),
+             ErasureError::InsufficientSpace { .. } => {
+                 ContextraError::Storage("erasure insufficient space".to_string())
+Diff in /home/freddy/Projekte/contextra/crates/contextra-types/tests/erasure_types.rs:349:
+     // 10: Quarantined
+     let expected_allowed: [[bool; 11]; 11] = [
+         // To: Req, Pla, Gat, Gtd, Key, Prg, Ver, Sea, Cmp, Fai, Qua
+[31m-        [false, true, false, false, false, false, false, false, false, true, false], // 0 Requested
+(B[m[31m-        [false, false, true, false, false, false, false, false, false, true, false], // 1 Planned
+(B[m[31m-        [false, false, false, true, false, false, false, false, false, true, false], // 2 Gating
+(B[m[31m-        [false, false, false, false, true, true, false, false, false, false, false], // 3 Gated
+(B[m[31m-        [false, false, false, false, false, true, false, false, false, false, false], // 4 KeysDestroying
+(B[m[31m-        [false, false, false, false, false, false, true, false, false, true, false], // 5 Purging
+(B[m[31m-        [false, false, false, false, false, true, false, true, false, true, false], // 6 Verifying
+(B[m[31m-        [false, false, false, false, false, false, false, false, true, false, false], // 7 Sealed
+(B[m[31m-        [false, false, false, false, false, false, false, false, false, false, false], // 8 Completed
+(B[m[31m-        [false, false, false, false, false, true, true, false, false, false, true], // 9 Failed
+(B[m[31m-        [false, false, false, false, false, true, false, false, false, false, false], // 10 Quarantined
+(B[m[32m+        [
+(B[m[32m+            false, true, false, false, false, false, false, false, false, true, false,
+(B[m[32m+        ], // 0 Requested
+(B[m[32m+        [
+(B[m[32m+            false, false, true, false, false, false, false, false, false, true, false,
+(B[m[32m+        ], // 1 Planned
+(B[m[32m+        [
+(B[m[32m+            false, false, false, true, false, false, false, false, false, true, false,
+(B[m[32m+        ], // 2 Gating
+(B[m[32m+        [
+(B[m[32m+            false, false, false, false, true, true, false, false, false, false, false,
+(B[m[32m+        ], // 3 Gated
+(B[m[32m+        [
+(B[m[32m+            false, false, false, false, false, true, false, false, false, false, false,
+(B[m[32m+        ], // 4 KeysDestroying
+(B[m[32m+        [
+(B[m[32m+            false, false, false, false, false, false, true, false, false, true, false,
+(B[m[32m+        ], // 5 Purging
+(B[m[32m+        [
+(B[m[32m+            false, false, false, false, false, true, false, true, false, true, false,
+(B[m[32m+        ], // 6 Verifying
+(B[m[32m+        [
+(B[m[32m+            false, false, false, false, false, false, false, false, true, false, false,
+(B[m[32m+        ], // 7 Sealed
+(B[m[32m+        [
+(B[m[32m+            false, false, false, false, false, false, false, false, false, false, false,
+(B[m[32m+        ], // 8 Completed
+(B[m[32m+        [
+(B[m[32m+            false, false, false, false, false, true, true, false, false, false, true,
+(B[m[32m+        ], // 9 Failed
+(B[m[32m+        [
+(B[m[32m+            false, false, false, false, false, true, false, false, false, false, false,
+(B[m[32m+        ], // 10 Quarantined
+(B[m     ];
+ 
+     for (from, row) in states.iter().zip(expected_allowed.iter()) {
+Diff in /home/freddy/Projekte/contextra/crates/contextra-types/tests/erasure_types.rs:392:
+     .gate_active());
+     assert!(!ErasureState::Completed.gate_active());
+ 
+[31m-    assert_eq!(ErasureState::KeysDestroying.reached(), ErasureState::Gated.reached());
+(B[m[32m+    assert_eq!(
+(B[m[32m+        ErasureState::KeysDestroying.reached(),
+(B[m[32m+        ErasureState::Gated.reached()
+(B[m[32m+    );
+(B[m     assert!(ErasureState::Sealed.reached().purged);
+     assert!(ErasureState::Completed.reached().purged);
+ }
+Diff in /home/freddy/Projekte/contextra/crates/contextra-types/tests/erasure_types.rs:474:
+         (ErasureError::InvalidTransition, LayerErrorKind::Permanent),
+         (ErasureError::JournalPoisoned, LayerErrorKind::Poisoned),
+         (ErasureError::LedgerCorrupt, LayerErrorKind::Permanent),
+[31m-        (
+(B[m[31m-            ErasureError::Busy { active: 4 },
+(B[m[31m-            LayerErrorKind::Retryable,
+(B[m[31m-        ),
+(B[m[32m+        (ErasureError::Busy { active: 4 }, LayerErrorKind::Retryable),
+(B[m         (
+             ErasureError::InsufficientSpace {
+                 needed: 100,
