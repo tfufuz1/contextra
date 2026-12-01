@@ -1,7 +1,7 @@
 # AGENTS.md — `contextra-store`
 
 > Crate-spezifische Sync- & Governance-Regeln. Ergänzen `/AGENTS.md` und `/CLAUDE.md`.
-> Norm-Rangfolge (`docs/SPEC.md` §2): `docs/SPEC.md` (MSA v3.1) → `capabilities.toml` → Code am HEAD → `SPEC.md` (Crate).
+> Norm-Rangfolge (`docs/SPEC.md` §2): `docs/SPEC.md` (MSA v3.2) → `capabilities.toml` → Code am HEAD → `SPEC.md` (Crate).
 
 | Merkmal | Wert |
 | --- | --- |
@@ -31,7 +31,7 @@
 - **Durable-Write & Poison (`R-4`):** Temp-Datei `.{ziel}.{pid}.{zähler}.tmp` → `write_all` → `sync_all` → `rename` → `sync_dir`. Nach fehlgeschlagenem `fsync` ist der Handle irreversibel `Poisoned`.
 - **Crash-Tests:** Jede Änderung an WAL, Flush, Manifest, Rename oder `fsync` braucht einen Crash-/Fault-Injection-Test (`--features fault-injection,test-hooks`).
 - **Lock-Hierarchie (`INV-LOCK-ORDER-1`, `R-5`):** Strikt `SPEC.md` §4.1 einhalten (`flush 190 < commit 200`, `intent 990` als Blatt); keine Sync-Guards über `.await`.
-- **Pragmatisches Löschmodell (`D-34`):** Kein Ausbau des alten `StoreErasureKernel`; Rückbau in `WP-E0` auf Tombstone + `delete_prefix` + `compact()`.
+- **Schlanker Löschkern (`D-34` Rev. 6, Erratum `E-34`):** `StoreErasureKernel` (`src/erasure/{mod,journal,gate,filter,pending,purge_lsm}.rs`) bleibt als Kern erhalten (~1 ns Fast-Path); in `WP-E0` (`R0.3a`) entfallen nur `erasure/ledger.rs` (`StoreLedger`), `lsm/fence.rs` (`FlushPurgeFence`) und das alte `src/scanner/`-Duplikat, während `KernelStoreScanner` (`K-51`), lazy/≤ 64 KiB Journal-Reserve und dynamische `expected_layers` gefixt werden.
 - **Keine Panics / kein `unsafe`:** `#![forbid(unsafe_code)]`, `unwrap_used`/`expect_used`/`panic`/`indexing_slicing = deny`.
 
 ## 4. Definition of Done (DoD)

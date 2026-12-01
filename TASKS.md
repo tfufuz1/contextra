@@ -1,6 +1,6 @@
 # TASKS.md — Schrumpfendes Arbeitspaket-Backlog (Contextra)
 
-> **Normative Quelle:** `docs/SPEC.md` §9 (MSA v3.1, Arbeitsplan `R0.1`–`R4.1`, Basis `a4dfa1e79`).
+> **Normative Quelle:** `docs/SPEC.md` §9 (MSA v3.2, Arbeitsplan `R0.1`–`R4.1`, Basis `7e17f1b58` inkl. Erratum `E-34`).
 > **Pflegeregeln (Anti-Bloat):**
 > 1. Immer **genau ein** Paket bearbeiten; Dateigrenzen des Pakets strikt einhalten.
 > 2. Nach Grün-Lauf von `./scripts/verify.sh` das abgeschlossene Paket **aus dieser Datei entfernen** und als Einzeiler in `PROGRESS.log` protokollieren.
@@ -19,13 +19,13 @@
 - **[ ] `R0.2` Rückbau Welle 1 (`crypto`, `durable-fs`, `sys`, `license`, `deny`)**
   - **Scope:** `crates/contextra-durable-fs/` (entfernen), `crates/contextra-crypto/`, `crates/contextra-sys/src/{vault,mlock}.rs`, `crates/contextra-ports/`, `crates/contextra-engine/`, `crates/contextra/`, `crates/contextra-store/`, `crates/contextra-graph/`, `crates/contextra-mcp/`, `benchmarks/contextra-bench/`, `Cargo.toml`, `deny.toml`
   - **Depends on:** `R0.1`
-  - **Inhalt:** `crates/contextra-durable-fs/` löschen (`D-27`); tote `contextra-crypto`-Module (~4,35k LOC inkl. `ed25519-dalek` `RUSTSEC-2026-0620`) löschen (`D-29`); `sys/{vault,mlock}` löschen (`D-30`); `ports/license.rs`, `ports/plugin.rs`, `PerformanceProfile`, `OpenFastGate` löschen (`D-31`); `sled` aus `bench`, `scc` aus `mcp`/`graph`, `LruCacheBackend` aus `store` entfernen; `tokio`/`rustix`/`cpufeatures` updaten; `deny.toml` mit exakt 1 befristeter Ausnahme `RUSTSEC-2025-0141` (`bincode`) bis `R1.3`.
+  - **Inhalt:** `crates/contextra-durable-fs/` löschen (`D-27`); tote `contextra-crypto`-Module (~4,35k LOC inkl. `deletion_proof/`/`ed25519_proof.rs` `RUSTSEC-2026-0620`, während `hkdf_expand`/`ledger_mac` ~30 LOC für `StoreErasureKernel` bleiben) löschen (`D-29`); `sys/{vault,mlock}` löschen (`D-30`); `ports/license.rs`, `ports/plugin.rs`, `PerformanceProfile`, `OpenFastGate` löschen (`D-31`); `sled` aus `bench`, `scc` aus `mcp`/`graph`, `LruCacheBackend` aus `store` entfernen; `tokio`/`rustix`/`cpufeatures` updaten; `deny.toml` mit exakt 1 befristeter Ausnahme `RUSTSEC-2025-0141` (`bincode`) bis `R1.3`.
   - **Gate:** `./scripts/verify.sh --workspace --deny`
 
-- **[ ] `R0.3a` Rückbau Welle 2a (Erasure & §5-Lebenszyklus)**
-  - **Scope:** `crates/contextra-store/`, `crates/contextra-engine/`, `crates/contextra-ports/`, `crates/contextra-types/`, `crates/contextra-text/`, `crates/contextra-vector/`, `crates/contextra-mcp/`, `crates/contextra-testkit/`, `tools/`, `.github/workflows/`
+- **[ ] `R0.3a` Erasure-Entschlackung & Fertigstellung Löschkern (`§5`, `D-34` Rev. 6)**
+  - **Scope:** `crates/contextra-store/`, `crates/contextra-engine/`, `crates/contextra-ports/`, `crates/contextra-types/`, `crates/contextra-text/`, `crates/contextra-vector/`, `crates/contextra-graph/`, `crates/contextra-mcp/`, `crates/contextra/`, `crates/contextra-testkit/`, `tools/`, `.github/workflows/`
   - **Depends on:** `R0.2`
-  - **Inhalt:** Erasure-Saga-Apparat komplett entfernen (`D-34`) und `docs/SPEC.md` §5 (`delete` mit HNSW-Reconcile, crash-sicheres batched `drop_collection` mit `__dropping:`-Marker und Batches ≤ 5.000, `compact()`) implementieren.
+  - **Inhalt:** Compliance-/Altlasten-Mantel (`FlushPurgeFence`, `StoreLedger`/`ports/ledger.rs`, `store/src/scanner/`, `text/inverted/purge.rs`, `vector/compat/purge.rs`, `graph/purger.rs`, `ErasureProfile::Regulated`, `CheckpointTaintPolicy`, Scheintest `test_tdel_3`) entfernen; `KernelStoreScanner` (`K-51` auf `ResolvedScope`), `Journal::open` (lazy/≤ 64 KiB Reserve) und dynamische `expected_layers` fixen; `TextErasure`, `HnswErasure` (Leak-Fix + on-disk Persist/Unlink) und schlankes `GraphErasure` in `LayerRegistry` verdrahten; `deletion_e2e::test_tdel_1` (inkl. Zweitdokument im selben Tenant) und `test_tenant_drop_collection_invalidates_cache_and_clears_data` (`D-06`) grün.
   - **Gate:** `./scripts/verify.sh --workspace --nextest`
 
 - **[ ] `R0.3b` Rückbau Welle 2b (Tote RAG-Module & `ingest`)**

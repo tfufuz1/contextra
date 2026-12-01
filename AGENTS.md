@@ -8,14 +8,14 @@ Contextra ist eine eingebettete, durable hybride Speicher- und Abrufmaschine fü
 - **P1:** Retrieval-Qualität ≥ bestes Einzelsignal, parallele Signale, exakt 1× Hydration nach RRF.
 - **P2:** Begrenztes RAM-Budget (eviction-fähige Posting-Caches, `mmap`, keine `O(N+E)`-Deep-Clones).
 - **P3:** Crash-Sicherheit & Snapshot-Isolation über `last_applied_seq` (nie `u64::MAX` im Query-Pfad).
-- **P4:** Ehrliche Löschsemantik (`D-34`: Tombstone + synchrones `drop_collection` + `compact()`).
+- **P4:** Ehrliche Löschsemantik (`D-34` Rev. 6: `delete` Retire/Tombstone + schlanke Löschkette `erase` mit G1-ReadGate & G3-Dateisystem-Purge + `drop_collection` nach `D-06` + `compact()`).
 - **P5:** 0 Panics im Produktionspfad, `unsafe` strikt auf Inseln isoliert, grüne deterministische Gates.
 
 ## 2. Normative Rangfolge & Minimal Context Principle
 
 Bei Widerspruch gewinnt die niedrigere Rangzahl (`docs/SPEC.md` §2):
-1. `docs/SPEC.md` (MSA v3.1 — eingefrorene Master-Spezifikation)
-2. `docs/ENTSCHEIDUNGEN.md` (Rev. 5, Entscheidungsregister `D-01`..`D-37`)
+1. `docs/SPEC.md` (MSA v3.2 — eingefrorene Master-Spezifikation)
+2. `docs/ENTSCHEIDUNGEN.md` (Rev. 6, Entscheidungsregister `D-01`..`D-37`)
 3. `capabilities.toml` (Ring-Hierarchie 0→1→2→3→4, erlaubte interne Abhängigkeiten, Unsafe-Inseln)
 4. Grüner Code am `HEAD`
 5. Crate-Doku (`crates/<crate>/{AGENTS,STATUS,SPEC,API,PLAN}.md`)
@@ -31,7 +31,7 @@ Bei Widerspruch gewinnt die niedrigere Rangzahl (`docs/SPEC.md` §2):
 5. **`unsafe` bleibt auf die Inseln `contextra-sys` und `contextra-simd` beschränkt:** Alle anderen Crates erzwingen `#![forbid(unsafe_code)]`; jeder `unsafe`-Block dokumentiert vorab seine Invariante mit `// SAFETY:`.
 6. **Benchmark- & Recall-Baselines sind geschützt:** Baselines werden nur mit reproduzierbarem Messbeleg auf validiertem Medium (`docs/SPEC.md` §8.3) angepasst; Recall-Regressionen sind Blocker.
 7. **Stdio-exklusiver MCP-Transport (ADR-010):** `contextra-mcp` kommuniziert ausschließlich über lokales Stdio (kein Netzwerk-/HTTP-Listener).
-8. **Ehrliche Lösch- und Garantiegrenzen (`docs/SPEC.md` §5, `D-34`):** Versprich ausschließlich Anwendungs- und Dateisystem-Garantien (logische Unsichtbarkeit ab `delete`, physische Bereinigung bei Compaction/`compact()`/`drop_collection`); mache keine Aussagen über SSD-Wear-Leveling, OS-Swap, CoW-Snapshots oder rechtliche Compliance.
+8. **Ehrliche Lösch- und Garantiegrenzen (`docs/SPEC.md` §5, `D-34` Rev. 6):** Versprich ausschließlich Anwendungs- und Dateisystem-Garantien (logische Unsichtbarkeit ab `delete` bzw. G1-ReadGate, physische Bereinigung aktiver Contextra-Dateien bei `erase()`/`compact()`/`drop_collection`); mache keine Aussagen über SSD-Wear-Leveling, OS-Swap, CoW-Snapshots, externe Backups/Checkpoints oder rechtliche Compliance.
 9. **Verifizierte Befunde statt Annahmen:** Berichte transparent, welche Gates tatsächlich liefen und mit welchem Ergebnis; fehlschlagende Tests bleiben sichtbar benannt, bis die Ursache behoben ist.
 10. **Ein isoliertes Arbeitspaket pro Loop-Zyklus / PR:** Arbeite disjunktiv im Datei-Scope eines einzelnen Pakets aus `TASKS.md` (`docs/SPEC.md` §9) und nenne den geprüften `HEAD`-Commit.
 

@@ -1,13 +1,13 @@
 # API.md — `contextra-store` (externe Crate-Grenze)
 
-> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.0, HEAD `a4dfa1e79`).
-> Legende: **IST** = im Code am HEAD beobachtet · **SOLL** = Zielzustand laut `docs/SPEC.md` (§5, §6 `S-01..S-07`, `D-27..D-36`) und `SPEC.md` (`DEC-xx`).
+> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.2, HEAD `7e17f1b58`).
+> Legende: **IST** = im Code am HEAD beobachtet · **SOLL** = Zielzustand laut `docs/SPEC.md` (§5, §6 `S-01..S-07`, `D-27..D-36`, `E-34`) und `SPEC.md` (`DEC-xx`).
 > Fakten zur externen Schnittstelle leben hier; interne Architektur/Invarianten in `SPEC.md`; Arbeitspakete in `PLAN.md`; Live-Status in `STATUS.md`.
 
 ## 1. Verantwortung & Non-Goals
-- **Verantwortung:** Persistenter LSM-KV-Store (WAL → MemTable → SSTable V4 → Manifest v2 → Compaction) mit Snapshot-Isolation/SSI über `contextra-mvcc`, Implementierung von `contextra_ports::StorageEngine` (`src/lsm/ops.rs`) sowie mandantenfähigem Präfix-Wrapper (`TenantScopedStorage`, `src/tenant_codec.rs`).
-- **Löschmodell (MSA v3.0 §5 / `D-34`):** **SOLL:** Pragmatisches Löschmodell über Tombstones (`delete`), synchrones Präfix-Delete (`delete_prefix`) und physische Bereinigung bei Compaction/`compact()`. Der bisherige `StoreErasureKernel` (`src/erasure/**`, 8-MiB-Boot-Journal, `ErasureLedger`, `PendingDelete`-Saga) ist **IST-Altlast** und wird in `R1.4` (`WP-E0`) rückgebaut.
-- **Non-Goals:** Keine Vektor-/Text-/Graph-Indizes; keine Behörden-Löschkette/Zertifikate/MediaScrub (`D-34`); kein HTTP/Netzwerk; kein `unsafe` (`#![forbid(unsafe_code)]`).
+- **Verantwortung:** Persistenter LSM-KV-Store (WAL → MemTable → SSTable V4 → Manifest v2 → Compaction) mit Snapshot-Isolation/SSI über `contextra-mvcc`, Implementierung von `contextra_ports::StorageEngine` (`src/lsm/ops.rs`), mandantenfähigem Präfix-Wrapper (`TenantScopedStorage`, `src/tenant_codec.rs`) sowie schlankem `StoreErasureKernel` (`src/erasure/{mod,journal,gate,filter,pending,purge_lsm}.rs` — `E-34`).
+- **Löschmodell (MSA v3.2 §5 / `D-34` Rev. 6):** Tombstones (`delete`) + `StoreErasureKernel` (G1 `StoreGate` mit ~1 ns Fast-Path + G3 `MemTable::retain`/1:1-SSTable-Rewrite/`erase_wal_cut`/`PendingDelete`) + `compact()`. Entfernt werden in `R0.3a` (`WP-E0`) nur `erasure/ledger.rs` (`StoreLedger`), `lsm/fence.rs` (`FlushPurgeFence`) und `src/scanner/`; behoben werden `KernelStoreScanner` (`K-51`), die 8-MiB-Boot-Reserve (lazy/≤ 64 KiB) und dynamische `expected_layers`.
+- **Non-Goals:** Keine Vektor-/Text-/Graph-Indizes; keine Behörden-Löschzertifikate/Audit-Ledger/MediaScrub (`D-34` Rev. 6); kein HTTP/Netzwerk; kein `unsafe` (`#![forbid(unsafe_code)]`).
 
 ## 2. Konsumenten (Workspace)
 | Crate | Dep-Art | Genutzte Symbole (Pfad) |
@@ -37,7 +37,7 @@ Thread-Safety: `Send + Sync + 'static` (`Arc<LsmStorage>`). `Drop` ruft aktuell 
 | `fn last_applied_seq(&self) -> u64` · `fn health(&self) -> StorageHealth` · `fn request_flush(&self)` | `StorageHealth::{Healthy, FlushFailing, JournalPoisoned}` (**SOLL `DEC-38`:** `+ DiskFull`) | B |
 | `pub snapshot_registry: Arc<SnapshotRegistry>` | **IST** `pub`-Feld; **SOLL (`DEC-20`):** Accessor `snapshot_registry(&self) -> &Arc<SnapshotRegistry>`, danach Feld `pub(crate)` | A |
 | `pub ssi_validator: Arc<dyn SsiValidator + Send + Sync>` | **IST** `pub`-Feld; **SOLL:** `pub(crate)` (Setter `set_ssi_validator`/`with_ssi_validator` nutzen) | C |
-| `fn erasure_kernel(&self)` · `erasure_pending_delete_notify()` · `erasure_boot_report()` | **IST-Altlast** (`D-34`); **SOLL:** Entfernung in `R1.4` (`WP-E0`) | B (Deprec.) |
+| `fn erasure_kernel(&self)` · `erasure_pending_delete_notify()` · `erasure_boot_report()` | **SOLL (`D-34` Rev. 6 / `E-34`):** Bleibt für `contextra-engine` erhalten (26/26 Store-Tests grün) | A |
 | `async fn force_flush(&self)` · `maybe_compact(&self)` · `rollback_to_tx(&self, TxId)` · `data_path()` · `vfs()` · `faults()` | Diagnose / Wartung / Test | B |
 | `fn next_seq_no_for_test` · `sstables_for_test` · `block_cache_for_test` · `budget_for_test` · `manifest_for_test` · `maybe_compact_for_test` | Test-Hooks (`#[cfg(any(test, feature = "test-hooks"))]`) | B |
 | `point_lookup_metrics` · `cleanup_intent_locks_where` · `clear_intent_locks_*` | **IST** ungated `pub`; **SOLL:** `pub(crate)` (`DEC-03`) | C |
@@ -72,9 +72,9 @@ Thread-Safety: `Send + Sync + 'static` (`Arc<LsmStorage>`). `Drop` ruft aktuell 
 - `sstable/**`: `SstableReader`, `SstableBuilder`, `BlockBuilder`, `SstableMetadata`, `SstableStream`, `BloomFilter`, `BlockCache`, `SSTABLE_MAGIC_MFSX = 0x5853_464D`, `SSTABLE_MAGIC_LEGACY = 0x4D46_5354`.
 - `manifest/**`: `Manifest`, `ManifestEntry`, `MANIFEST_HEADER_MAGIC = b"CMAN"`, `CURRENT_MANIFEST_VERSION = 2`, `LEGACY_MANIFEST_HEADER_MAGIC = b"MFMN"`.
 - `io_seam.rs`, `fsync.rs`, `key_source.rs`: `RealFs`, `RealFsFile`, `StoreIo`, `KeyMaterialSource`, `OsKeyMaterialSource`, `StaticKeyMaterialSource`.
-- `scanner/**`: `StoreInspector`, `*Scanner` (**SOLL `DEC-05`:** hinter `feature = "inspect"`).
+- `scanner/**`: `StoreInspector`, `*Scanner` (**SOLL (`D-34` Rev. 6 / `WP-E0`):** altes Duplikat entfernen; `KernelStoreScanner` auf `ResolvedScope` ist einzige Store-Scanner-Implementierung).
 - `engine/memory_only.rs`: `InMemoryStorageEngine` (`feature = "memory-only-storage"`, Test-Double).
-- `erasure/**`: `StoreErasureKernel`, `BootReport`, `StoreErasureConfig` (**IST-Altlast → SOLL Entfernung in `R1.4` / `D-34`**).
+- `erasure/**`: `StoreErasureKernel`, `BootReport`, `StoreErasureConfig` (**SOLL (`D-34` Rev. 6 / `E-34`):** bleibt als schlanker Löschkern erhalten; nur `ledger.rs` entfällt).
 
 ### 3.5 Feature-Flags (`Cargo.toml [features]`)
 | Feature | Zweck |

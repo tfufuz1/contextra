@@ -14,7 +14,7 @@ Format: **P** Problem · **E** Entscheidung · **V** verworfen / Trade-off · **
 
 ### DEC-02 — Ein Restore-Pfad
 - **P:** `Checkpoint::restore` umgeht `write_lock`, Barriere und (bis `R0.3a`) `ReadGate` (EV-02).
-- **E:** Beide Restore-Eingänge laufen durch `write_lock` → `barrier::plan` (und bis `R0.3a` optional `ReadGate`; ab `D-34` entfällt `ReadGate` vollständig). `graph_hash` wird nicht verifiziert und so dokumentiert. Für den vollständigen DB-Restore gilt `docs/SPEC.md` §6.5 (`S-07`): `Contextra::restore_checkpoint(id)` setzt `LsmStorage` auf `meta.tx_id` zurück und baut HNSW-, Text- und Graph-Indizes deterministisch neu auf.
+- **E:** Beide Restore-Eingänge laufen durch `write_lock` → `barrier::plan` (und optional `ReadGate`; `contextra-checkpoint` hat ab `D-34` Rev. 6 keine `CheckpointErasure`-Schicht (`OutOfScopeExternalCopies`), während `ReadGate` für den Store/Engine-Löschkern im Workspace bleibt). `graph_hash` wird nicht verifiziert und so dokumentiert. Für den vollständigen DB-Restore gilt `docs/SPEC.md` §6.5 (`S-07`): `Contextra::restore_checkpoint(id)` setzt `LsmStorage` auf `meta.tx_id` zurück und baut HNSW-, Text- und Graph-Indizes deterministisch neu auf.
 - **V:** Port-Methode entfernen: bricht `CheckpointRegistry: Checkpoint`. Hash prüfen: er kodiert nur `last_seq_no` von `take_snapshot`; die Prüfung würde jeden Restore nach weiteren Writes ablehnen.
 - **I-2:** Kein Restore-Eingang ohne `write_lock` und Barriere.
 
@@ -73,10 +73,10 @@ Format: **P** Problem · **E** Entscheidung · **V** verworfen / Trade-off · **
 - **V:** Quarantäne-Datei: zweites Format. **Trade-off:** Registry wächst bis zur Quittierung; neues `pub`-Feld (Breaking). `agent_step`-Orphans brauchen eine Recovery durch den Registry-Eigentümer (`namespace == "agent_step"` wird von keinem Store außer dem gleichnamigen verarbeitet).
 - **I-11:** Ein Orphan verlässt die Registry nur durch Erfolg oder expliziten Aufruf.
 
-### DEC-12 — Keine Erasure-Saga, kein `ReadGate` (`D-34`)
-- **P:** Frühere Spezifikationen vorsahen `ReadGate`-Prüfungen und einen Erasure-Floor (`K-54`, `A-5`). Mit `docs/SPEC.md` §1 & §5 (`D-34`) entfällt der gesamte Erasure-Apparat inkl. `ReadGate` und `ContextraError::Erased`.
-- **E:** `with_gate` und `ensure_restore_allowed` werden in `R0.3a` entfernt (`D-34`). Checkpoints und Hardlink-Klone geben keinerlei Lösch-/Erasure-Garantien über `drop_checkpoint` / `compact()` hinaus.
-- **I-12:** Keine Lösch-/Erasure-Zusage für Checkpoints oder Klone in Code oder Doku.
+### DEC-12 — Kein `CheckpointErasure`, keine `CheckpointTaintPolicy` (`D-34` Rev. 6)
+- **P:** Frühere Spezifikationen vorsahen ein eigenes `CheckpointErasure`-Subsystem und `CheckpointTaintPolicy` (`K-54`, `A-5`). Mit `docs/SPEC.md` §1 & §5 (`D-34` Rev. 6) entfallen `CheckpointErasure` und `CheckpointTaintPolicy`; `ReadGate` und `ContextraError::Erased` bleiben im Workspace für `StoreErasureKernel` erhalten.
+- **E:** Checkpoints und Hardlink-Klone geben keinerlei Lösch-/Erasure-Garantien über `drop_checkpoint` / `compact()` hinaus und werden bei `erase()` ehrlich unter `ErasureException::OutOfScopeExternalCopies` ausgewiesen. `with_gate` in `checkpoint` ist rein optional oder kann entfallen.
+- **I-12:** Keine Lösch-/Erasure-Zusage für externe Checkpoints oder Klone in Code oder Doku.
 
 ### DEC-13 — Cloner darf Quelle nie verändern
 - **P:** Gleiches Quell-/Zielverzeichnis löscht Quelldateien (EV-05). `*.tmp` und `*.sst*` werden geklont (EV-06). Kein fsync. `is_cross_device_error` wertet Code 17 plattformunabhängig; unter Unix ist 17 `EEXIST`.

@@ -20,7 +20,7 @@
 | `Serialization` | JSON-Fehler, Prüfsummen-Mismatch |
 | `CheckpointNotFound` | `restore_checkpoint` |
 | `Transaction` | Serialisierungsbarriere |
-| `Erased` | IST: `restore_checkpoint` bei blockierendem `ReadGate` (entfällt in `R0.3a` / `D-34`) |
+| `Erased` | IST: optional bei `with_gate` (`restore_checkpoint` prüft `ReadGate`, falls gesetzt) |
 | `Internal` | TxId-Überlauf/-Regression, Konstruktorfehler, konsumierter Guard, `rollback_blocking` in Tokio, Flush-Fehler |
 | `Io`, `cross_device_link(..)` | Hardlink-Cloner |
 | unverändert durchgereicht | Fehler der `StorageEngine` |
@@ -40,7 +40,7 @@
 | `pub async fn open_and_recover_with_orphan_registry(storage, namespace, orphan_registry) -> Result<(Self, RecoveryReport)>` | wie oben | wie oben |
 | `pub fn new(storage, namespace) -> Result<Self>` / `pub fn new_with_orphan_registry(storage, namespace, orphan_registry) -> Result<Self>` | blockiert; Multi-Thread-RT: `block_in_place`; Current-Thread-RT: eigener OS-Thread + `join` | `new` deprecated |
 | `pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self` | Registry-Clock nur geändert, wenn deren `Arc` exklusiv ist, sonst stille Divergenz | dokumentiert, P2 |
-| `pub fn with_gate(mut self, gate: Arc<dyn ReadGate>) -> Self` | IST: wirkt nur auf `restore_checkpoint` | SOLL: entfällt (`D-34`, `DEC-12`) |
+| `pub fn with_gate(mut self, gate: Arc<dyn ReadGate>) -> Self` | IST: wirkt nur auf `restore_checkpoint` | SOLL: optional oder entfällt in `checkpoint` (`D-34` Rev. 6, `DEC-12`) |
 | `pub fn with_metrics_sink(mut self, Arc<dyn MetricsSink>) -> Self`, `pub fn set_metrics_sink(&mut self, Arc<dyn MetricsSink>)` | Histogramm `checkpoint_duration_seconds{status=commit\|rollback}` | unverändert |
 
 SOLL neu (`DEC-03`, `WP-06`): `pub struct CheckpointTxAllocator` und `pub async fn open_with_allocator(storage, namespace, orphan_registry, allocator: Arc<CheckpointTxAllocator>) -> Result<Self>`.
@@ -148,7 +148,7 @@ Kein Produktionscode im Workspace instanziiert `PersistentCheckpointStore`, `Che
 | `contextra_ports::{Checkpoint, CheckpointCoordinator, BoxFuture}` | implementierte Ports | – | – |
 | `contextra_ports::{Clock, SystemClock}` | Zeitstempel, Dauer | `monotonic_nanos` nicht fallend | – |
 | `contextra_ports::Vfs` | `read`, `write_atomic` → Orphan-Datei | `write_atomic` ist atomar und durabel | Vertrag des Ports, je Impl zu prüfen |
-| `contextra_ports::ReadGate` | IST: `is_active, epoch, check_version(..).is_blocked()` (entfällt in `R0.3a` / `D-34`) | Epoche streng monoton | – |
+| `contextra_ports::ReadGate` | IST: `is_active, epoch, check_version(..).is_blocked()` (optional in `checkpoint`; `ReadGate` bleibt für `StoreErasureKernel` erhalten) | Epoche streng monoton | – |
 | `contextra_ports::MetricsSink` | `record_histogram` | nicht blockierend, panikfrei (Aufruf in `Drop`) | – |
 | `contextra_types::{ContextraError, Result, TxId, Seq, WorkflowState}` | Fehler, IDs | `[TxId::INTERNAL_BASE, u64::MAX]` = Systembereich, `INTERNAL_BASE = u64::MAX - 1_000_000` | Der Bereich ist nicht exklusiv für dieses Crate zugesichert |
 | `tokio` | `fs`, `sync::Mutex`, `spawn_blocking`, Runtime | Transition E29 in `deny.toml` bis 2027-04-30 | – |

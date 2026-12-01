@@ -5,7 +5,7 @@
 
 ## 1. Crate-Verantwortung & Non-Goals
 - **Verantwortung:** Öffentliche Endanwender-Fassade & Composition Root (`open`, `open_with_config`, `ContextraBuilder`, `AgentMemory`, `LlmQueryRewriter`, Boot-Validierung `execute_boot_sequence` sowie ab `R0.3`/`R2.4` ein schlanker interner UTF-8/Markdown/Code-Chunker ≤ 300 LOC, `D-32`).
-- **Non-Goals:** Keine eigene Storage-, WAL-, Index- oder Graph-Logik (`contextra-engine`/Ring 0–1); keine direkte Abhängigkeit auf Ring-0/1-Crates; keine Lizenzgates, `PerformanceProfile`/`CollectionProfile`/`DeploymentTier` oder Erasure-Saga-Typen (`D-31`, `D-34` — im Rückbau).
+- **Non-Goals:** Keine eigene Storage-, WAL-, Index- oder Graph-Logik (`contextra-engine`/Ring 0–1); keine direkte Abhängigkeit auf Ring-0/1-Crates; keine Lizenzgates, `PerformanceProfile`/`CollectionProfile`/`DeploymentTier`, `ErasureProfile::Regulated` oder `CheckpointTaintPolicy` (`D-31`, `D-34` Rev. 6).
 
 ## 2. Exporte (Public Surface)
 
@@ -19,13 +19,13 @@
 ### 2.2 Module & Typen
 | Modul / Pfad | Öffentliche Symbole | IST → SOLL (MSA v3.1) |
 |---|---|---|
-| `builder` (`src/builder.rs`) | `ContextraBuilder` (`new`, `with_storage_path`, `with_max_elements`, `with_distance_metric`, `with_encryption`, `with_encryption_passphrase`, `is_encrypted`, `with_embedding_backend`, `with_consolidation`, `with_embedder`, `with_config`, `build`), `EncryptionMode { Passphrase(Zeroizing<String>), Unencrypted }`, `ContextraConfigExt` (`is_encrypted`) | **Entfernt (`R0.2`/`R0.3`):** `with_license_gate` (`D-31`), `with_performance_profile`, `erasure_config`, `erasure_profile`, `ContextraConfigExt::{erasure_config, set_erasure_config}` (`D-34`). |
+| `builder` (`src/builder.rs`) | `ContextraBuilder` (`new`, `with_storage_path`, `with_max_elements`, `with_distance_metric`, `with_encryption`, `with_encryption_passphrase`, `is_encrypted`, `with_embedding_backend`, `with_consolidation`, `with_embedder`, `with_config`, `erasure_config`, `build`), `EncryptionMode { Passphrase(Zeroizing<String>), Unencrypted }`, `ContextraConfigExt` (`is_encrypted`, `erasure_config`, `set_erasure_config`) | **Entfernt (`R0.2`/`R0.3a`):** `with_license_gate` (`D-31`), `with_performance_profile`, `erasure_profile` (`ErasureProfile::Regulated`, `D-34` Rev. 6). |
 | `boot` (`src/boot.rs`) | `BootPhase` (`B0ConfigValidation`…`B9OperationalTraffic`), `execute_boot_sequence(path, dimension, passphrase_configured, empty_passphrase) -> Result<(), ContextraError>` | `B7SagaContinuation`/`B8SecurityPortsWiring` werden an saga-/lizenzfreie Boot-Prüfung angepasst (`D-31`, `D-34`). |
 | `agent_memory` (`src/agent_memory.rs`) | `AgentMemory` (`new`, `new_arc`, `new_with_id_gen`, `with_id_gen`, `engine`, `remember`, `recall`, `forget`, `relate`, `relate_bidirectional`, `relate_n_ary`), `Memory`, `MemoryId`, `RelationId` | Deterministische IDs via `IdGen`-Port oder `fallback-{seq}` (kein `Uuid::new_v4`); `forget` ruft `Contextra::delete` (`D-34`). |
 | `query_rewriter` (`src/query_rewriter.rs`) | `LlmQueryRewriter` (`new`, `with_max_subqueries`, `with_max_context_results`, `with_max_snippet_chars`, `rewrite_query`), `impl QueryRewriter` | Prompt-Injection-Isolation (`<query>`/`<untrusted_context>`), UTF-8-sicheres Truncating; `QueryRewriter`-Trait wandert bei `D-28` aus `contextra-db` nach `contextra-ports` oder `contextra`. |
 | `chunker` *(SOLL `D-32`)* | Schlanker UTF-8/Markdown/Code-Chunker (≤ 300 LOC) | Ersetzt `crates/contextra-ingest/` (`D-32`) und `contextra_engine::chunker`. |
 | `collection_profile`, `performance_profile` | `CollectionProfile`, `DeploymentTier`, `KvDeleteMode`, `LsmTuning`, `PerformanceProfile`, `DurabilityConfigError`, `DurabilityMode` | **Rückbau (`D-31`, `D-34`):** Module entfallen; `DurabilityMode` kommt ausschließlich aus `contextra_types::DurabilityMode` (`{Synced, Buffered, MemoryOnly}`). |
-| Re-Exports (`src/lib.rs`) | `Collection`, `CollectionConfig`, `Contextra`, `ContextraConfig`, `ContextraStats`, `Document`, `DriftStatusProvider`, `EmbeddingBackend`, `SearchResult`, `TextEmbeddingEngine`, `ContextraError`, `DocId`, `ScoredDocument`, `DistanceMetric`, `DurabilityMode` | **Entfernt (`D-34`):** `EraseHandle`, `EraseOptions`, `ErasePlanSummary`, `ErasureConfig`, `AwaitLevel`, `CheckpointTaintPolicy`, `EraseTarget`, `Erasure*`, `Guarantee`, `ReinsertPolicy`. |
+| Re-Exports (`src/lib.rs`) | `Collection`, `CollectionConfig`, `Contextra`, `ContextraConfig`, `ContextraStats`, `Document`, `DriftStatusProvider`, `EmbeddingBackend`, `SearchResult`, `TextEmbeddingEngine`, `ContextraError`, `DocId`, `ScoredDocument`, `DistanceMetric`, `DurabilityMode`, `EraseHandle`, `EraseOptions`, `ErasePlanSummary`, `ErasureConfig`, `AwaitLevel`, `EraseTarget`, `Erasure*`, `Guarantee`, `ReinsertPolicy` | **Entfernt (`D-34` Rev. 6):** `ErasureProfile`, `CheckpointTaintPolicy`. |
 
 **Feature-Flags (`Cargo.toml`):** `default = ["embedded"]`, `embedded = []`.
 
@@ -57,5 +57,5 @@ Gemäß `docs/SPEC.md` §3.1 darf `contextra` (Ring 4) ab `R2.4` (`D-28`) aussch
 - **Intern frei refaktorierbar:** `boot`-Phasen-Interna, `LlmQueryRewriter`-Prompt-Templates/Parser, Chunker-Interna (`<= 300 LOC`), private Builder-Felder.
 - **Bricht Upstream (`contextra-mcp`, `contextra-bench`, `contextra-dev`):**
   - Änderungen an `open`, `open_with_config`, `builder`, `ContextraBuilder`-Methoden, `AgentMemory` und Root-Re-Exports.
-  - Geplante Rückbau-Brüche (`R0.2`/`R0.3`): Entfernung von `Erasure*`-Re-Exports, `with_license_gate`, `PerformanceProfile`, `CollectionProfile`, `DeploymentTier` (`D-31`, `D-34`).
+  - Geplante Rückbau-Brüche (`R0.2`/`R0.3a`): Entfernung von `ErasureProfile`, `CheckpointTaintPolicy`, `with_license_gate`, `PerformanceProfile`, `CollectionProfile`, `DeploymentTier` (`D-31`, `D-34` Rev. 6). `Erase*`-Kern-APIs bleiben erhalten.
   - `lib.rs` darf maximal `20 pub fn` exportieren.

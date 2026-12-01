@@ -1,6 +1,6 @@
 # AGENTS.md — `contextra-engine`
 
-> Crate-spezifische Governance. Ergänzt `/AGENTS.md`. Bei Widerspruch gilt `docs/SPEC.md` §2: `docs/SPEC.md` (MSA v3.1) → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am `HEAD` → Crate-Doku.
+> Crate-spezifische Governance. Ergänzt `/AGENTS.md`. Bei Widerspruch gilt `docs/SPEC.md` §2: `docs/SPEC.md` (MSA v3.2) → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am `HEAD` → Crate-Doku.
 
 | Merkmal | Wert |
 |---|---|
@@ -23,7 +23,7 @@
 ## 2. Harte Regeln
 - **Fail-closed & 0 Panics (`R-1`):** Keine `unwrap`/`expect`/`panic!`/`indexing_slicing` im Produktionscode; Recovery (`reconcile_intents`) bricht bei jedem Lese-/Parse-/Schreibfehler mit `Err` ab.
 - **Vorwärts-Commit (`DEC-01`/`DEC-04`):** Nach dem Store-Commitpunkt keine Kompensation und keine Index-Löschung im Fehlerpfad; Finalisierung cancel-sicher via `TaskTracker`.
-- **Ehrliche Löschung (`D-34`, `docs/SPEC.md` §5):** Kein Erasure-Saga-Code, keine `LicenseGate`-Prüfung; `delete` atomar, `drop_collection` synchron, `compact()` explizit.
+- **Ehrliche Löschung (`D-34` Rev. 6, `docs/SPEC.md` §5):** `src/erasure/*` und `erasure_worker.rs` bleiben als schlanker Löschkern erhalten; `LicenseGate` und `ErasureProfile::Regulated` entfallen. `delete` atomar (Retire), `erase` über `StoreErasureKernel` + `LayerRegistry` (`TextErasure`/`HnswErasure`/`GraphErasure`), `drop_collection` über `drop_collection_with_erasure` (`D-06`), `compact()` explizit.
 - **Einheitlicher Mandanten-Keyspace (`D-37`):** `TenantId::DEFAULT = TenantId(0)`; `collection()` delegiert an `collection_for_tenant(..., TenantId::DEFAULT)`; alle Keys unter `t:{tenant_id}:`.
 - **Locks (`DEC-14`):** Hierarchie `L0 collections` < `L1 consolidation_guard` < `L2 kv_locks (lock_many_sorted)` < `L3 parking_lot-Blätter` (L3 nie über `.await`).
 - **Query-Hot-Path (`docs/SPEC.md` §7.2):** `PinGuard` vor Signalen, `FilterIndex` (`RoaringBitmap`), `Vector ∥ Text`, gewichtetes RRF (`60.0 / 1.0 / 0.65 / 0.35`), exakt 1× Hydration nach RRF, `supersedes` unter `seq` (nie `u64::MAX`).

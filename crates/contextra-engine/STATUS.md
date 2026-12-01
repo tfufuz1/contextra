@@ -1,34 +1,47 @@
 # STATUS.md — `contextra-engine`
 
-> Kompaktes Live-Board. Lesen nach `AGENTS.md`. Details: `PLAN.md` (WP), `SPEC.md` (DEC), `API.md` (extern).
+> 1:1 synchronisiertes Live-Board zu [`PLAN.md`](PLAN.md). Lesen nach [`AGENTS.md`](AGENTS.md); Architektur & Invarianten in [`SPEC.md`](SPEC.md) und [`docs/SPEC.md`](../../docs/SPEC.md) (MSA v3.2 inkl. `E-34`).
 
 ## 1. Gesamtstand
+
 | Feld | Wert |
 |---|---|
-| Phase | Spezifikation auf MSA v3.1 (`docs/SPEC.md`, 2026-12-01) aktualisiert; Umsetzung entlang `R0`–`R2.4` offen |
-| Basis-HEAD | `a4dfa1e79` (MSA v3.1) |
-| Letzter verifizierter Build/Test | Keiner in dieser Doku-Aktualisierung (`docs/SPEC.md` §0: statische Prüfung Stand `2026-12-01`) |
-| Aktive Blocker | `B-01` Index-Port-Idempotenz in `vector`/`text`/`graph` (`DEC-15`) · `B-02` `DurabilityOutcomeUnknown` in `contextra-types`/`store` (`R-6`) · `B-03` `capabilities.toml`-Sync bei Dep-Bereinigung |
-| Offene Folgeaufgaben | `F-01` `commit-v2`-Flag nach Default-Flip entfernen · `F-02` `chunker` bei Konsolidierung nach `contextra` verschieben (`D-32`) |
+| **Aktuelle Phase** | `R0.1` / `R0.2` (Planung & Spezifikation auf MSA v3.2 / `E-34` synchronisiert; Code-Umsetzung `WP-00a`–`WP-14` offen) |
+| **Basis-HEAD** | `7c4f50b80` |
+| **Normbasis** | `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`) · `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-01`–`D-37`) · `capabilities.toml` |
+| **Letzter verifizierter Build/Test** | Statische Code- und Manifest-Prüfung am `HEAD 7c4f50b80` (`rg` / `read_file`: 39 `.rs`-Test-Binaries, 59 Nicht-Test-Panic-Treffer, `bincode`/Compliance-Reste bestätigt); kein `cargo test`/`verify.sh`-Lauf in diesem Doku-Zyklus |
+| **Aktive Cross-Crate-Blocker** | **`B-01`** `ContextraError`-Shrink `<= 24 B` + `Poisoned` / `DurabilityOutcomeUnknown` in `contextra-types` (`R1.1`) & `contextra-store` (`R1.2`) · **`B-02`** `GraphErasure` in `contextra-graph` (`R0.3a`) · **`B-03`** Port-Idempotenz unter `data_tx` in `vector`/`text`/`graph` (`DEC-15`) · **`B-04`** `TenantId::DEFAULT = TenantId(1)` in `contextra-types` (`D-37`, `R2.4`) · **`B-05`** `capabilities.toml`-Drift (`contextra-crypto`/`contextra-sys` noch bei `engine` gelistet) |
+| **Offene Folgeaufgaben** | **`F-01`** `API.md`, `SPEC.md`, `AGENTS.md` von Altlasten (Vorversions-Bezüge, `TenantId(0)` als Default, `CheckpointId` statt `&str` bei `restore_checkpoint`) im nächsten Engine-Doc-PR bzw. `WP-09` bereinigen · **`F-02`** `chunker/` bei `WP-09` nach `crates/contextra/` verschieben (`D-32`) · **`F-03`** `commit-v2`-Feature-Flag nach Default-Flip entfernen |
 
-## 2. Work-Package-Board
-| WP | Titel | Status | Owner/Lock | Berührte Dateien | Abhängigkeiten | Nächster Schritt |
-|---|---|---|---|---|---|---|
-| WP-00a | Dep-/Feature-Hygiene & Test-Konsolidierung (`R0.1`/`R0.2`) | TODO | – | `Cargo.toml`, `tests/` | – | `bincode`, ungenutzte Deps, `experimental-diskann`, `edge-reinforcement-learning` entfernen; `autotests = false` |
-| WP-00b | Rückbau Erasure & `D-34` Lebenszyklus (`R0.3`) | TODO | – | `lib.rs`, `lifecycle.rs`, `collections.rs`, `maintenance.rs`, `erasure/*` (del) | WP-00a | `erasure/*` & `LicenseGate` entfernen; `delete`/`drop_collection`/`compact` nach `§5` |
-| WP-01 | Charakterisierungstests (rot) | TODO | – | `tests/wp01_recovery_and_commit.rs` | WP-00a | Rote Repro-Tests für Recovery/Compensation schreiben |
-| WP-02 | `TxAllocator`, Intent v2, Flag `commit-v2` | TODO | – | `tx_alloc.rs`, `recovery.rs`, `intent.rs`, `collection/*` | WP-00b | Allocator + Intent v2 + Shims implementieren |
-| WP-03 | `reconcile_intents` & `restore_checkpoint` | TODO | – | `recovery.rs`, `cleanup.rs`, `lifecycle.rs`, `maintenance.rs` | WP-01, WP-02 | Fail-closed Recovery + deterministischen Index-Rebuild bauen |
-| WP-04 | Staging-Härtung (`parking_lot`) | TODO | – | `transaction/db_transaction*.rs` | WP-02 | `std::sync::Mutex` → `parking_lot::Mutex` |
-| WP-05 | Commit v2 & `finalize.rs` | TODO | – | `finalize.rs`, `db_transaction_commit.rs`, `crud/*`, `compensating_actions.rs` (del) | WP-01, WP-03, WP-04 | Port-Idempotenz prüfen (`B-01`), 1-Commit-Pfad bauen |
-| WP-06 | Einheitlicher `TenantId(0)`-Keyspace (`D-37`) | TODO | – | `recovery.rs`, `lifecycle.rs`, `collections.rs`, `lib.rs`, `tests/wp06_*.rs` | WP-03 | `collections`-Registry vereinen, Legacy-`t:0:`-Migration |
-| WP-08 | Worker-Lebenszyklus (`DEC-16`) | TODO | – | `collections.rs`, `background_workers/*`, `tests/wp08_*.rs` | WP-06 | Doppelten Expiry-Worker entfernen |
-| WP-09 | Manifest- & Doku-Hygiene | TODO | – | `Cargo.toml`, `lib.rs`, `tx_alloc.rs`, `AGENTS.md`, `ext:capabilities.toml` | WP-05, WP-08 | Shims entfernen, `capabilities.toml` abgleichen |
-| WP-10 | Store-Commit-Zähler & Bench | TODO | – | `tests/wp10_*.rs`, `ext:contextra-bench/...` | WP-05 | 1 Commit pro `insert` verifizieren |
-| WP-11 | Panic-Ratchet (`R-1`) | TODO | – | `transaction/*`, `lifecycle.rs`, `collections.rs`, `maintenance.rs` | WP-09, WP-10 | Produktions-Panics auf 0 senken |
-| WP-12 | Lock- & `Send+Sync`-Verifikation | TODO | – | `tests/wp12_concurrency.rs` | WP-01 | Timeout-, Loom- & `Send+Sync`-Tests |
-| WP-13 | Hybrid-Hot-Path & `FilterIndex` (`§7.2`) | TODO | – | `filter_index.rs`, `collection/mod.rs`, `crud/*`, `search/hybrid/*`, `fusion.rs` | WP-05, WP-06 | `RoaringBitmap`-Filter, `PinGuard`, `Vector ∥ Text`, RRF, 1× Hydration |
-| WP-14 | Engine-Hygiene (`§7.2.6`) | TODO | – | `auto_extraction.rs`, `relate.rs`, `collection/mod.rs` | WP-13 | `AutoExtractionState` auf `Collection`, 1-Tx-`relate_*` |
+---
 
-## 3. Offene Übergaben / Handoff-Notizen
-- `[2026-12-01] [Principal Rust Engineer] [MSA v3.1]:` Alle 5 Spec-Dateien (`API.md`, `SPEC.md`, `PLAN.md`, `STATUS.md`, `AGENTS.md`) von Stand `2026-11-30` auf `docs/SPEC.md` (MSA v3.1) umgestellt: `D-34` (Erasure-Rückbau), `D-37` (`TenantId(0)`-Keyspace), `§7.2` (`FilterIndex`/`RoaringBitmap`, RRF `1.0/0.65/0.35`, 1× Hydration), `D-28` (`contextra-db`-Auflösung) integriert. Startpunkt für Code-Arbeit ist `WP-00a` → `WP-00b`.
+## 2. Work-Package-Board (1:1 zu `PLAN.md` §5)
+
+| WP | Global-Phase | Titel | Status | Owner | Berührte Dateien (Scope) | Depends on | Nächster Schritt |
+|---|---|---|---|---|---|---|---|
+| `WP-00a` | `R0.1` / `R0.2` | Test-Konsolidierung & Dep-/License-Rückbau | `TODO` | – | `Cargo.toml`, `tests/` (39 → ≤ 8), `src/lib.rs`, `src/contextra_impl/lifecycle.rs` | – | `autotests = false`, ungenutzte Deps (`blake3`, `hmac`, `sha2`, `zeroize`, `thiserror`), `experimental-diskann`, `edge-reinforcement-learning` & `LicenseGate`/`OpenFastGate` entfernen |
+| `WP-00b` | `R0.3a` | Erasure-Entschlackung, Layer-Verdrahtung & atomares `delete` (`D-34` Rev. 6 / `E-34`, `D-06`) | `TODO` | – | `src/erasure/{config,api,resolver,mod,text_tx}.rs`, `src/contextra_impl/{lifecycle,collections}.rs`, `src/collection/{mod,maintenance}.rs`, `src/collection/crud/delete.rs`, `src/lib.rs` | `WP-00a` *(+ `B-02`)* | `ErasureProfile`/`CheckpointTaintPolicy`/`deletion_proof_active` raus; `TextErasure`/`HnswErasure`/`GraphErasure` beim Open registrieren; `D-06` (`Err(Erased)` bis `Completed`); `delete_op` mit `fw:`-Tombstones + `load_index()`-Reconcile |
+| `WP-01` | `R1.1` / `R1.2` | `bincode`-Entfernung & rote Charakterisierungstests | `TODO` | – | `Cargo.toml`, `tests/recovery_and_commit_suite.rs` | `WP-00a` | `bincode` (`:36`) entfernen; rote Repro-Tests für Recovery-Delete, Fail-Open, Lost-Update-Kompensation & Update-Löschung anlegen |
+| `WP-02` | `R1.2` | `TxAllocator`, `CommitRuntime` & `CommitIntent` v2 | `TODO` | – | `src/tx_alloc.rs`, `src/lib.rs`, `src/collection/tx.rs`, `src/transaction/{intent,mod}.rs`, `Cargo.toml` (`commit-v2`), `tests/fixtures/intent_v1_pending.json` | `WP-00b` | CAS-`TxAllocator`, `CommitRuntime` (Semaphore 64) und `CommitIntent::Pending { format: 2, ops, data_tx }` implementieren |
+| `WP-03` | `R1.2` / `R1.3` | Fail-Closed Recovery `reconcile_intents` & `restore_checkpoint` (`S-07`) | `TODO` | – | `src/transaction/{recovery,cleanup,mod}.rs`, `src/contextra_impl/{lifecycle,diagnostics}.rs`, `src/collection/maintenance.rs` | `WP-01`, `WP-02` | 3 Recovery-Pfade in `reconcile_intents` vereinen (`INV-E5`); `Contextra::restore_checkpoint(&str)` mit deterministischem Index-Rebuild bauen (`S-07`) |
+| `WP-04` | `R1.2` | Staging-Härtung ohne Lock-Poisoning | `TODO` | – | `src/transaction/{db_transaction,db_transaction_rollback}.rs` | `WP-02` | `std::sync::Mutex` → `parking_lot::Mutex`, alle 29 `into_inner()` entfernen (`INV-E9`) |
+| `WP-05` | `R1.2` | Ein Commitpunkt (`commit-v2`), `finalize.rs` & Löschung Kompensation | `TODO` | – | `src/transaction/{finalize,db_transaction_commit,mod}.rs`, `src/collection/crud/{insert,update,delete}.rs`, `compensating_actions.rs` (del) | `WP-01`, `WP-03`, `WP-04` *(+ `B-01`, `B-03`)* | 1 Store-Commit (`data + Pending{v2}`), detached `finalize`, `DurabilityOutcomeUnknown -> Degraded`, `compensating_actions.rs` löschen |
+| `WP-06` | `R2.4` | Einheitlicher `TenantId(1)`-Keyspace, Legacy-Migration (`t:1:`) & `contextra-db`-Auflösung (`D-37`, `D-28`) | `TODO` | – | `src/lib.rs`, `src/contextra_impl/{lifecycle,collections,crud,diagnostics}.rs`, `src/transaction/recovery.rs`, `src/erasure/api.rs`, `src/collection/mod.rs`, `tests/tenant_keyspace_suite.rs`, `ext:contextra-db/` (del) | `WP-03` *(+ `B-04`)* | `collections`- & `tenant_collections`-Map vereinen (`BTreeMap<(TenantId, String), ...>`); Legacy-Keys nach `t:1:` migrieren; `contextra-db` auflösen |
+| `WP-08` | `R2.4` | Worker-Lebenszyklus (`DEC-16`) | `TODO` | – | `src/contextra_impl/collections.rs`, `src/background_workers/{expiry_workers,mod}.rs`, `src/collection/mod.rs` | `WP-06` | Genau 1 Expiry-Worker je `(TenantId, Name)` mit Kind-Token; untracked `tokio::spawn` in `collection/mod.rs:704` binden |
+| `WP-09` | `R2.4` | Manifest-, Chunker- & Doku-Hygiene | `TODO` | – | `Cargo.toml`, `src/lib.rs`, `src/tx_alloc.rs`, `src/transaction/mod.rs`, `src/chunker/` (nach `contextra`), `AGENTS.md`, `API.md`, `SPEC.md`, `ext:capabilities.toml` | `WP-05`, `WP-08` *(+ `B-05`)* | Shims entfernen, `commit-v2` als Default, `chunker` übergeben (`D-32`), Doku & `capabilities.toml` synchronisieren |
+| `WP-10` | `R2.4` | Store-Commit-Zähler & Engine-Benchmarks | `TODO` | – | `tests/recovery_and_commit_suite.rs`, `ext:benchmarks/contextra-bench/benches/engine_commit.rs` | `WP-05` | 1 Store-Commit je `insert` verifizieren; `engine_insert_*`, `engine_commit_fsync_count`, `engine_search_hybrid` anlegen |
+| `WP-11` | `R2.4` | Zero-Panic-Ratchet (`R-1`) | `TODO` | – | `src/transaction/*`, `src/contextra_impl/*`, `src/collection/*`, `src/erasure/*` | `WP-09`, `WP-10` | 59 Nicht-Test-`unwrap`/`expect`/`panic!`/`unreachable!` auf 0 abbauen |
+| `WP-12` | `R2.4` | Concurrency-, Lock-Hierarchie-, Loom- & `Send+Sync`-Verifikation | `TODO` | – | `tests/concurrency_suite.rs` | `WP-01` | Statische `Send+Sync`-Asserts, Lock-Ordering-/Timeout-Tests (`L0..L3`), Loom-Modell |
+| `WP-13` | `R2.4` | Hybrid-Search-Hot-Path & RAM-`FilterIndex` (`§7.2`, `P-01`) | `TODO` | – | `Cargo.toml` (`roaring`), `src/filter_index.rs`, `src/collection/mod.rs`, `src/collection/crud/{insert,update,delete}.rs`, `src/collection/search/{basic,checkpoint,filtered,hydrate}.rs`, `src/collection/search/hybrid/{mod,query}.rs`, `src/collection/query_builder/{builder_exec,weights}.rs`, `src/fusion.rs` | `WP-05`, `WP-06` | `CheckpointPinGuard`, RAM-`FilterIndex` (`RoaringBitmap`), `Vector ∥ Text`, alle Anchors (`builder_exec.rs:111`), RRF `60.0 / 1.0 / 0.65 / 0.35`, **1× Hydration nach RRF**, Snapshot-`supersedes` (`seq`), `search_filtered_at` in `query.rs` ablösen |
+| `WP-14` | `R2.4` | Engine-Hygiene: `AutoExtractionState`, `NoopLlmGenerator` & `relate_*` (`§7.2.6`) | `TODO` | – | `Cargo.toml` (`auto-extraction-opt-out`), `src/collection/crud/auto_extraction.rs`, `src/collection/relate.rs`, `src/collection/mod.rs` | `WP-13` | `AUTO_EXTRACTION_REGISTRY` auf `Collection::auto_extraction_state` verschieben; Feature weiterleiten; `NoopLlmGenerator` fail-closed; 1-Tx-`relate_bidirectional`; `relate_n_ary` (`predicate`, ohne `as u32`, `record_keys_with_old_values` + Rollback-Guard) |
+
+*(Hinweis: `WP-07` entfällt dauerhaft durch `D-34` Rev. 6 / `E-34`, da `StoreErasureKernel` + `erasure_worker` in `WP-00b` fertig verdrahtet werden.)*
+
+---
+
+## 3. Cross-Crate-Handoffs & Übergabenotizen
+
+- **`[2026-12-01] [HEAD 7c4f50b80] [Planungs-Sync MSA v3.2]:`** `PLAN.md` und `STATUS.md` vollständig auf Basis von `docs/SPEC.md` (MSA v3.2 inkl. `E-34`), `docs/ENTSCHEIDUNGEN.md` (Rev. 6), `capabilities.toml` und verifiziertem Code am `HEAD 7c4f50b80` überarbeitet. Behobene Doku-Drifts in `PLAN.md`/`STATUS.md`: `TenantId::DEFAULT` von fälschlich `TenantId(0)` auf normatives **`TenantId(1)`** (`t:1:`) korrigiert (`D-37`); `restore_checkpoint` auf die reale Signaturbasis `name: &str -> Result<CheckpointMeta>` (`contextra-checkpoint/src/store.rs:760`, `S-07`) gezogen; exakte `Datei:Zeile`-Belege für `R0.1`–`R2.4` (u. a. 39 Test-Binaries, 59 Nicht-Test-Panics, 29 `into_inner()`, `builder_exec.rs:111`, `query.rs:76,228,256,278,570`, `fusion.rs:21`, `auto_extraction.rs:67,155`, `relate.rs:38,61,93,107,132`) eingepflegt.
+- **Handoff an `contextra-types`:** Für `WP-00b` werden `ErasureProfile`/`CheckpointTaintPolicy` entfernt (`R0.3a`); für `WP-05` `DurabilityOutcomeUnknown`/`Poisoned` und `size_of <= 24` (`R1.1`); für `WP-06` `TenantId::DEFAULT = TenantId(1)` (`R2.4`); für `WP-13` `HybridQuery::graph_anchors: Vec<EntityId>` (`§7.2`).
+- **Handoff an `contextra-graph` / `contextra-store`:** `WP-00b` (`R0.3a`) benötigt `GraphErasure: ErasureLayer` in `contextra-graph` sowie dynamische `expected_layers` + `K-51`-Fix in `contextra-store`.
+- **Handoff an Nachbar-Dokus (`F-01`):** `crates/contextra-engine/{API.md, SPEC.md, AGENTS.md}` liegen außerhalb des Scopes dieses Doku-Commits und enthalten noch Altbezüge (Vorversions-Bezüge, `TenantId(0)` als Default, `CheckpointId` statt `&str`, „`erasure` entfällt“ in `API.md:31`); Abgleich in einem fokussierten Doku-Sync-PR vor `WP-06`/`WP-09`.

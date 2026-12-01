@@ -24,7 +24,7 @@
 - **Fassaden-Disziplin (Ring 4):** Maximal `20 pub fn` in `src/lib.rs`; **keine** direkte Abhängigkeit auf Ring-0/1-Crates (`store`, `vector`, `text`, `graph`, `sys`, `crypto`, `mvcc`).
 - **Zero-Panic & Determinismus (`R-1`, `R-3`):** Keine `unwrap`/`expect`/`panic!`/`indexing_slicing` in Produktionscode; kein `Uuid::new_v4()`; kein `std::collections::HashSet`/`HashMap`.
 - **Fail-Closed Builder:** Ungültige Konfigurationen (leere Passphrase, `dimension == 0`) schlagen beim `build()` fehl, niemals still beim ersten Schreibzugriff.
-- **Ehrliche Löschung & Tenant-Default (`D-34`, `D-37`):** Keine Lizenzgates, keine `PerformanceProfile`/`CollectionProfile`/`DeploymentTier`, keine `Erasure*`-Typen mehr neu einführen (Rückbau `WP-01`). `DurabilityMode` ausschließlich aus `contextra_types`.
+- **Ehrliche Löschung & Tenant-Default (`D-34` Rev. 6, `D-37`):** Keine Lizenzgates, keine `PerformanceProfile`/`CollectionProfile`/`DeploymentTier`, kein `ErasureProfile::Regulated` / `CheckpointTaintPolicy` neu einführen (`WP-01`). `Erase*`-Fassaden-APIs bleiben erhalten; `DurabilityMode` ausschließlich aus `contextra_types`.
 - **Chunker-Grenze (`D-32`):** `src/chunker.rs` bleibt ≤ 300 LOC und frei von schweren Parser-Dependencies.
 
 ## 3. Synchronisations-Trigger-Matrix (Pflicht im selben PR)

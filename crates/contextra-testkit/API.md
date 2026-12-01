@@ -6,7 +6,7 @@
 
 - **Verantwortung:** Deterministische Test-Doubles (`ManualClock`, `InMemoryStorageEngine`, `InMemoryVectorIndex`, `InMemoryTextIndex`, `InMemoryGraphIndex`, `MockEmbedder`, `TestMetricsSink`), Fehlerinjektion/Crash-Simulation (`FaultVfs`, `CrashVfs`), MVCC-Referenzorakel (`ReferenceModel`), Port-Konformitätssuiten (`conformance::*`) und Fsync-Benchmark-Validierung (`bench_support`).
 - **Ring / Klasse:** Tooling / `T` (`#![forbid(unsafe_code)]`).
-- **Non-Goals:** Keine produktive Persistenz, kein `tokio`-Runtime-Management, keine produktive Einbindung (`INV-EMBED-1`: ausschließlich `[dev-dependencies]`, niemals `[dependencies]`). Die Übergangs-Erasure-Testkomponenten (`erasure-conformance`) entfallen in `WP R0.3a` (`D-34`).
+- **Non-Goals:** Keine produktive Persistenz, kein `tokio`-Runtime-Management, keine produktive Einbindung (`INV-EMBED-1`: ausschließlich `[dev-dependencies]`, niemals `[dependencies]`). Das veraltete `tests/invariant_coverage.rs` (tote Referenz `docs/erasure/13-contextra-testkit.md`) wird in `WP R0.3a` entfernt; `erasure_model`, `erasure_mocks`, `canary`, `conformance::erasure_layer` und `loom_erasure` bleiben für die schlanke Löschkette (`D-34` Rev. 6) erhalten.
 
 ---
 
@@ -17,7 +17,7 @@
 | Feature | Default | Wirkung / Status |
 | --- | --- | --- |
 | `testkit` | Ja | Aktiviert Standard-Testkit-Funktionalität |
-| `erasure-conformance` | Ja *(wird in `R0.3a` entfernt)* | Schaltet `crash_vfs`, `gates`, `erasure_mocks`, `canary`, `erasure_model`, `conformance::erasure_layer`, `mint_witness_for_tests` frei. **Hinweis (`D-34`):** `crash_vfs` wird in `R0.3a` aus diesem Flag herausgelöst und dauerhaft verfügbar gemacht; alle übrigen Erasure-Module entfallen. |
+| `erasure-conformance` | Ja *(bleibt, `CrashVfs` entkoppelt)* | Schaltet `gates`, `erasure_mocks`, `canary`, `erasure_model`, `conformance::erasure_layer`, `mint_witness_for_tests` frei. **Hinweis (`D-34` Rev. 6):** `crash_vfs` wird in `R0.3a` aus diesem Flag herausgelöst und dauerhaft verfügbar gemacht; die Löschketten-Testmodule bleiben für die Verifikation des schlanken Löschkerns erhalten. |
 
 ### 2.2 Re-Exports auf Crate-Ebene (`contextra_testkit::*`)
 
@@ -93,8 +93,8 @@ Alle 4 Typen sind `#[derive(Debug, Clone)]`, `Send + Sync`, ohne Disk-I/O, mit t
 - `pub fn require_real_fsync() -> io::Result<()>`
   - **Vorbedingung:** Prüft `BENCH_DATA_DIR` (oder `target/bench-fsync-probe`) via `findmnt -n -o FSTYPE -T` auf Block-Dateisystem (lehnt `tmpfs`/`ramfs` ab) und misst Median-`sync_all()`-Latenz über 200 × 4 KiB-Writes (Minimum `20.0 µs`). Override nur explizit über `CONTEXTRA_BENCH_ALLOW_FAST_FS=1`.
 
-#### H. Abgekündigte Erasure-Exporte (`#[cfg(feature = "erasure-conformance")]`, Entfernung in `R0.3a`)
-- `gates`, `erasure_mocks`, `canary`, `erasure_model`, `conformance::erasure_layer`, `mint_witness_for_tests(...)` — **nicht mehr in neuen Tests verwenden**.
+#### H. Löschketten-Testexporte (`#[cfg(feature = "erasure-conformance")]`)
+- `gates`, `erasure_mocks`, `canary`, `erasure_model`, `conformance::erasure_layer`, `mint_witness_for_tests(...)` — bleiben für die Verifikation von `StoreErasureKernel` und den realen Layern (`TextErasure`, `HnswErasure`, `GraphErasure`) erhalten (`D-34` Rev. 6).
 
 ### 2.4 Workspace-Konsumenten (`[dev-dependencies]`)
 Gemäß `docs/SPEC.md` §3.1 und `src/lib.rs` genutzt in `[dev-dependencies]` von: `contextra`, `contextra-checkpoint`, `contextra-crypto`, `contextra-engine`, `contextra-graph`, `contextra-mvcc`, `contextra-store` (sowie `contextra-bench` / `contextra-durable-fs` bis zu deren Entfernung/Bereinigung).
@@ -120,4 +120,4 @@ Gemäß `docs/SPEC.md` §3.1 und `src/lib.rs` genutzt in `[dev-dependencies]` vo
   1. Änderungen an den Top-Level-Re-Exports (`doubles`, `fault`, `model`, `ManualClock`, `FaultVfs`, `CrashVfs`, `ReferenceModel`, `InMemory*`).
   2. Änderungen an Signaturen der `conformance::run_*_suite`-Funktionen oder `ConformanceResult`.
   3. Änderung von `StorageEngine`-Signaturen (z. B. `KvPair = (Bytes, Bytes)` in `WP R2.1`) erfordert im selben PR die Anpassung von `InMemoryStorageEngine` und `conformance::storage`.
-  4. `WP R0.3a`: Entfernen von `erasure-conformance` bricht `tests/invariant_coverage.rs` und alte Erasure-Tests — diese müssen im selben PR entfernt werden.
+  4. `WP R0.3a`: `tests/invariant_coverage.rs` (tote Referenz `docs/erasure/13-contextra-testkit.md`) bereinigen/entfernen und `CrashVfs` unabhängig von `erasure-conformance` exportieren.
