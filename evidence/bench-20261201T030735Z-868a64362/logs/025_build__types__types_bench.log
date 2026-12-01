@@ -1,0 +1,5 @@
+$ cargo bench -p contextra-types --bench types_bench --locked --no-run
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1 timeout=7200s speicherlimit=0.0GiB TMPDIR=/home/freddy/Projekte/contextra/evidence/bench-20261201T030735Z-868a64362/tmp
+
+    Finished `bench` profile [optimized] target(s) in 0.18s
+  Executable benches/types_bench.rs (target/release/deps/types_bench-8ebd10a9fa492e51)

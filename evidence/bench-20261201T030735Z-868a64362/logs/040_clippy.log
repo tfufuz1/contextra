@@ -1,0 +1,459 @@
+$ cargo clippy --workspace --all-targets --locked -- -D warnings
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1 timeout=5400s speicherlimit=0.0GiB TMPDIR=/home/freddy/Projekte/contextra/evidence/bench-20261201T030735Z-868a64362/tmp
+
+    Checking contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit)
+    Checking contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto)
+error: use of deprecated tuple variant `contextra_types::ContextraError::GraphRepairFailed`: Indexspezifische Fehler gehören in das Crate contextra-vector
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:398:40
+    |
+398 |             return Err(ContextraError::GraphRepairFailed(
+    |                                        ^^^^^^^^^^^^^^^^^
+    |
+    = note: `-D deprecated` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(deprecated)]`
+
+error: casting `usize` to `u32` may truncate the value on targets with 64-bit wide pointers
+   --> crates/contextra-crypto/src/anti_tamper.rs:115:24
+    |
+115 |         hasher.update(&(context.len() as u32).to_be_bytes());
+    |                        ^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: if this is intentional allow the lint with `#[allow(clippy::cast_possible_truncation)]` ...
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#cast_possible_truncation
+    = note: `-D clippy::cast-possible-truncation` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::cast_possible_truncation)]`
+help: ... or use `try_from` and handle the error accordingly
+    |
+115 -         hasher.update(&(context.len() as u32).to_be_bytes());
+115 +         hasher.update(&u32::try_from(context.len()).to_be_bytes());
+    |
+
+error: doc list item without indentation
+  --> crates/contextra-crypto/src/audit_chain.rs:17:5
+   |
+17 | //! Audit-Log als Blake3-Hash-Kette mit periodischer Ed25519-Signatur.
+   |     ^
+   |
+   = help: if this is supposed to be its own paragraph, add a blank line
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#doc_lazy_continuation
+   = note: `-D clippy::doc-lazy-continuation` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(clippy::doc_lazy_continuation)]`
+help: indent this line
+   |
+17 | //!   Audit-Log als Blake3-Hash-Kette mit periodischer Ed25519-Signatur.
+   |     ++
+
+error: casting `usize` to `u32` may truncate the value on targets with 64-bit wide pointers
+  --> crates/contextra-crypto/src/audit_chain.rs:92:24
+   |
+92 |         hasher.update(&(schema_id.len() as u32).to_le_bytes());
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: if this is intentional allow the lint with `#[allow(clippy::cast_possible_truncation)]` ...
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#cast_possible_truncation
+help: ... or use `try_from` and handle the error accordingly
+   |
+92 -         hasher.update(&(schema_id.len() as u32).to_le_bytes());
+92 +         hasher.update(&u32::try_from(schema_id.len()).to_le_bytes());
+   |
+
+error: casting `usize` to `u32` may truncate the value on targets with 64-bit wide pointers
+  --> crates/contextra-crypto/src/audit_chain.rs:98:24
+   |
+98 |         hasher.update(&(class_bytes.len() as u32).to_le_bytes());
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: if this is intentional allow the lint with `#[allow(clippy::cast_possible_truncation)]` ...
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#cast_possible_truncation
+help: ... or use `try_from` and handle the error accordingly
+   |
+98 -         hasher.update(&(class_bytes.len() as u32).to_le_bytes());
+98 +         hasher.update(&u32::try_from(class_bytes.len()).to_le_bytes());
+   |
+
+error: indexing may panic
+   --> crates/contextra-crypto/src/audit_chain.rs:267:13
+    |
+267 |         Ok(&self.entries[last_idx])
+    |             ^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: consider using `.get(n)` or `.get_mut(n)` instead
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#indexing_slicing
+    = note: requested on the command line with `-D clippy::indexing-slicing`
+
+error: casting `u64` to `usize` may truncate the value on targets with 32-bit wide pointers
+   --> crates/contextra-crypto/src/audit_chain.rs:402:26
+    |
+402 |         let anchor_idx = anchor.seq_no as usize;
+    |                          ^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: if this is intentional allow the lint with `#[allow(clippy::cast_possible_truncation)]` ...
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#cast_possible_truncation
+help: ... or use `try_from` and handle the error accordingly
+    |
+402 -         let anchor_idx = anchor.seq_no as usize;
+402 +         let anchor_idx = usize::try_from(anchor.seq_no);
+    |
+
+error: indexing may panic
+   --> crates/contextra-crypto/src/audit_chain.rs:408:29
+    |
+408 |         let target_entry = &self.entries[anchor_idx];
+    |                             ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: consider using `.get(n)` or `.get_mut(n)` instead
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#indexing_slicing
+
+error: doc list item without indentation
+  --> crates/contextra-crypto/src/crypto.rs:19:5
+   |
+19 | //! Encryption utilities for Contextra.
+   |     ^
+   |
+   = help: if this is supposed to be its own paragraph, add a blank line
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#doc_lazy_continuation
+help: indent this line
+   |
+19 | //!   Encryption utilities for Contextra.
+   |     ++
+
+error: casting `usize` to `u32` may truncate the value on targets with 64-bit wide pointers
+   --> crates/contextra-crypto/src/crypto.rs:183:33
+    |
+183 |         info.extend_from_slice(&(file_id.len() as u32).to_le_bytes());
+    |                                 ^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: if this is intentional allow the lint with `#[allow(clippy::cast_possible_truncation)]` ...
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#cast_possible_truncation
+help: ... or use `try_from` and handle the error accordingly
+    |
+183 -         info.extend_from_slice(&(file_id.len() as u32).to_le_bytes());
+183 +         info.extend_from_slice(&u32::try_from(file_id.len()).to_le_bytes());
+    |
+
+error: doc list item without indentation
+  --> crates/contextra-crypto/src/deletion_proof/mod.rs:19:5
+   |
+19 | //! Cryptographic Deletion Proof module for Contextra.
+   |     ^
+   |
+   = help: if this is supposed to be its own paragraph, add a blank line
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#doc_lazy_continuation
+help: indent this line
+   |
+19 | //!   Cryptographic Deletion Proof module for Contextra.
+   |     ++
+
+error: indexing may panic
+  --> crates/contextra-crypto/src/deletion_proof/chain.rs:17:12
+   |
+17 |         if proofs[i].timestamp < proofs[i - 1].timestamp {
+   |            ^^^^^^^^^
+   |
+   = help: consider using `.get(n)` or `.get_mut(n)` instead
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#indexing_slicing
+
+error: indexing may panic
+  --> crates/contextra-crypto/src/deletion_proof/chain.rs:17:34
+   |
+17 |         if proofs[i].timestamp < proofs[i - 1].timestamp {
+   |                                  ^^^^^^^^^^^^^
+   |
+   = help: consider using `.get(n)` or `.get_mut(n)` instead
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#indexing_slicing
+
+error: casting `i64` to `u64` may lose the sign of the value
+   --> crates/contextra-crypto/src/deletion_proof/creation.rs:406:13
+    |
+406 |             attested_at as u64
+    |             ^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#cast_sign_loss
+    = note: `-D clippy::cast-sign-loss` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::cast_sign_loss)]`
+
+error: casting `usize` to `u32` may truncate the value on targets with 64-bit wide pointers
+  --> crates/contextra-crypto/src/deletion_proof/types.rs:88:24
+   |
+88 |         hasher.update(&(key.len() as u32).to_le_bytes());
+   |                        ^^^^^^^^^^^^^^^^^^
+   |
+   = help: if this is intentional allow the lint with `#[allow(clippy::cast_possible_truncation)]` ...
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#cast_possible_truncation
+help: ... or use `try_from` and handle the error accordingly
+   |
+88 -         hasher.update(&(key.len() as u32).to_le_bytes());
+88 +         hasher.update(&u32::try_from(key.len()).to_le_bytes());
+   |
+
+error: doc list item without indentation
+  --> crates/contextra-crypto/src/ed25519_proof.rs:16:5
+   |
+16 | //! Asymmetrische Ed25519-Attestationsbeweis-Signierung und externe Verifikation (Version 3).
+   |     ^
+   |
+   = help: if this is supposed to be its own paragraph, add a blank line
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#doc_lazy_continuation
+help: indent this line
+   |
+16 | //!   Asymmetrische Ed25519-Attestationsbeweis-Signierung und externe Verifikation (Version 3).
+   |     ++
+
+error: doc list item without indentation
+  --> crates/contextra-crypto/src/error.rs:11:5
+   |
+11 | //! Error types for `contextra-crypto`.
+   |     ^
+   |
+   = help: if this is supposed to be its own paragraph, add a blank line
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#doc_lazy_continuation
+help: indent this line
+   |
+11 | //!   Error types for `contextra-crypto`.
+   |     ++
+
+error: casting `usize` to `u32` may truncate the value on targets with 64-bit wide pointers
+   --> crates/contextra-crypto/src/kdf.rs:178:32
+    |
+178 |         buf.extend_from_slice(&(self.salt.len() as u32).to_be_bytes());
+    |                                ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: if this is intentional allow the lint with `#[allow(clippy::cast_possible_truncation)]` ...
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#cast_possible_truncation
+help: ... or use `try_from` and handle the error accordingly
+    |
+178 -         buf.extend_from_slice(&(self.salt.len() as u32).to_be_bytes());
+178 +         buf.extend_from_slice(&u32::try_from(self.salt.len()).to_be_bytes());
+    |
+
+error: slicing may panic
+   --> crates/contextra-crypto/src/kdf.rs:198:13
+    |
+198 |         if &bytes[0..4] != KDF_HEADER_MAGIC {
+    |             ^^^^^^^^^^^
+    |
+    = help: consider using `.get(n..m)` or `.get_mut(n..m)` instead
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#indexing_slicing
+
+error: indexing may panic
+   --> crates/contextra-crypto/src/kdf.rs:204:23
+    |
+204 |         let version = bytes[4];
+    |                       ^^^^^^^^
+    |
+    = help: consider using `.get(n)` or `.get_mut(n)` instead
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#indexing_slicing
+
+error: indexing may panic
+   --> crates/contextra-crypto/src/kdf.rs:212:22
+    |
+212 |         let kdf_id = bytes[5];
+    |                      ^^^^^^^^
+    |
+    = help: consider using `.get(n)` or `.get_mut(n)` instead
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#indexing_slicing
+
+error: slicing may panic
+   --> crates/contextra-crypto/src/kdf.rs:220:45
+    |
+220 |         let m_cost_kib = u32::from_be_bytes(bytes[6..10].try_into().map_err(|_| {
+    |                                             ^^^^^^^^^^^^
+    |
+    = help: consider using `.get(n..m)` or `.get_mut(n..m)` instead
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#indexing_slicing
+
+error: slicing may panic
+   --> crates/contextra-crypto/src/kdf.rs:224:32
+    |
+224 |             u32::from_be_bytes(bytes[10..14].try_into().map_err(|_| {
+    |                                ^^^^^^^^^^^^^
+    |
+    = help: consider using `.get(n..m)` or `.get_mut(n..m)` instead
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#indexing_slicing
+
+error: slicing may panic
+   --> crates/contextra-crypto/src/kdf.rs:228:32
+    |
+228 |             u32::from_be_bytes(bytes[14..18].try_into().map_err(|_| {
+    |                                ^^^^^^^^^^^^^
+    |
+    = help: consider using `.get(n..m)` or `.get_mut(n..m)` instead
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#indexing_slicing
+
+error: slicing may panic
+   --> crates/contextra-crypto/src/kdf.rs:233:32
+    |
+233 |             u32::from_be_bytes(bytes[18..22].try_into().map_err(|_| {
+    |                                ^^^^^^^^^^^^^
+    |
+    = help: consider using `.get(n..m)` or `.get_mut(n..m)` instead
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#indexing_slicing
+
+error: slicing may panic
+   --> crates/contextra-crypto/src/kdf.rs:257:20
+    |
+257 |         let salt = bytes[MIN_HEADER_LEN..MIN_HEADER_LEN + salt_len].to_vec();
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: consider using `.get(n..m)` or `.get_mut(n..m)` instead
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#indexing_slicing
+
+error: doc list item without indentation
+  --> crates/contextra-crypto/src/kv_shredding.rs:16:5
+   |
+16 | //! Envelope encryption and thread-safe key registry for KV crypto-shredding.
+   |     ^
+   |
+   = help: if this is supposed to be its own paragraph, add a blank line
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#doc_lazy_continuation
+help: indent this line
+   |
+16 | //!   Envelope encryption and thread-safe key registry for KV crypto-shredding.
+   |     ++
+
+error: doc list item without indentation
+  --> crates/contextra-crypto/src/revocation_log.rs:18:5
+   |
+18 | //! Persistierter Ed25519-signierter Append-Only Widerrufslog (v17 Teil 16.1).
+   |     ^
+   |
+   = help: if this is supposed to be its own paragraph, add a blank line
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#doc_lazy_continuation
+help: indent this line
+   |
+18 | //!   Persistierter Ed25519-signierter Append-Only Widerrufslog (v17 Teil 16.1).
+   |     ++
+
+error: doc list item without indentation
+  --> crates/contextra-crypto/src/wal_completeness.rs:15:5
+   |
+15 | //! Modul zur Verifikation der WAL-Ketten-Vollständigkeit.
+   |     ^
+   |
+   = help: if this is supposed to be its own paragraph, add a blank line
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#doc_lazy_continuation
+help: indent this line
+   |
+15 | //!   Modul zur Verifikation der WAL-Ketten-Vollständigkeit.
+   |     ++
+
+error: doc list item without indentation
+  --> crates/contextra-crypto/src/wal_crypto.rs:19:5
+   |
+19 | //! Encryption at Rest layer for LSM/WAL components (WP-3.2)
+   |     ^
+   |
+   = help: if this is supposed to be its own paragraph, add a blank line
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#doc_lazy_continuation
+help: indent this line
+   |
+19 | //!   Encryption at Rest layer for LSM/WAL components (WP-3.2)
+   |     ++
+
+error: casting `usize` to `u32` may truncate the value on targets with 64-bit wide pointers
+   --> crates/contextra-crypto/src/wal_crypto.rs:442:25
+    |
+442 |             mac.update(&(entry.key.len() as u32).to_le_bytes());
+    |                         ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: if this is intentional allow the lint with `#[allow(clippy::cast_possible_truncation)]` ...
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#cast_possible_truncation
+help: ... or use `try_from` and handle the error accordingly
+    |
+442 -             mac.update(&(entry.key.len() as u32).to_le_bytes());
+442 +             mac.update(&u32::try_from(entry.key.len()).to_le_bytes());
+    |
+
+error: casting `usize` to `u32` may truncate the value on targets with 64-bit wide pointers
+   --> crates/contextra-crypto/src/wal_crypto.rs:444:25
+    |
+444 |             mac.update(&(entry.value.len() as u32).to_le_bytes());
+    |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: if this is intentional allow the lint with `#[allow(clippy::cast_possible_truncation)]` ...
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#cast_possible_truncation
+help: ... or use `try_from` and handle the error accordingly
+    |
+444 -             mac.update(&(entry.value.len() as u32).to_le_bytes());
+444 +             mac.update(&u32::try_from(entry.value.len()).to_le_bytes());
+    |
+
+error: casting `usize` to `u32` may truncate the value on targets with 64-bit wide pointers
+   --> crates/contextra-crypto/src/wal_crypto.rs:449:25
+    |
+449 |             mac.update(&(entry.key.len() as u32).to_le_bytes());
+    |                         ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: if this is intentional allow the lint with `#[allow(clippy::cast_possible_truncation)]` ...
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#cast_possible_truncation
+help: ... or use `try_from` and handle the error accordingly
+    |
+449 -             mac.update(&(entry.key.len() as u32).to_le_bytes());
+449 +             mac.update(&u32::try_from(entry.key.len()).to_le_bytes());
+    |
+
+error: doc list item without indentation
+   --> crates/contextra-crypto/src/wal_crypto.rs:490:9
+    |
+490 |     /// Verifiziert und aktualisiert die HMAC-Kette im V2-Format (Rückwärtskompatibilität).
+    |         ^
+    |
+    = help: if this is supposed to be its own paragraph, add a blank line
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#doc_lazy_continuation
+help: indent this line
+    |
+490 |     ///   Verifiziert und aktualisiert die HMAC-Kette im V2-Format (Rückwärtskompatibilität).
+    |         ++
+
+error: could not compile `contextra-crypto` (lib) due to 34 previous errors
+warning: build failed, waiting for other jobs to finish...
+error: using `contains()` instead of `iter().any()` is more efficient
+   --> crates/contextra-testkit/src/canary.rs:250:28
+    |
+250 |         .filter(|encoded| !originals.iter().any(|needle| *needle == encoded.as_slice()))
+    |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: try: `originals.contains(&encoded.as_slice())`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#manual_contains
+    = note: `-D clippy::manual-contains` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::manual_contains)]`
+
+error: this boolean expression can be simplified
+   --> crates/contextra-testkit/src/fault_vfs.rs:253:12
+    |
+253 |         if !exists && !(options.create || options.create_new) {
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: try: `!(exists || options.create || options.create_new)`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#nonminimal_bool
+    = note: `-D clippy::nonminimal-bool` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::nonminimal_bool)]`
+
+error: use of a disallowed method `std::env::var`
+  --> crates/contextra-testkit/src/bench_support.rs:18:25
+   |
+18 |     let allow_fast_fs = std::env::var("CONTEXTRA_BENCH_ALLOW_FAST_FS").as_deref() == Ok("1");
+   |                         ^^^^^^^^^^^^^
+   |
+   = note: P28: Umgebungsvariablen nicht in Kernlogik.
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#disallowed_methods
+   = note: `-D clippy::disallowed-methods` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(clippy::disallowed_methods)]`
+
+error: use of a disallowed method `std::env::var_os`
+  --> crates/contextra-testkit/src/bench_support.rs:48:25
+   |
+48 |     if let Some(path) = std::env::var_os("BENCH_DATA_DIR") {
+   |                         ^^^^^^^^^^^^^^^^
+   |
+   = note: P28: Umgebungsvariablen nicht in Kernlogik.
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#disallowed_methods
+
+error: use of a disallowed method `std::time::Instant::now`
+  --> crates/contextra-testkit/src/bench_support.rs:87:21
+   |
+87 |         let start = Instant::now();
+   |                     ^^^^^^^^^^^^
+   |
+   = note: P28: Zeit nur über Clock-Port. Verwende contextra_ports::clock::Clock.
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#disallowed_methods
+
+error: could not compile `contextra-testkit` (lib) due to 5 previous errors

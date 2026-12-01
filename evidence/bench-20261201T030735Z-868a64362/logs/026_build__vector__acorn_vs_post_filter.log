@@ -1,0 +1,6 @@
+$ cargo bench -p contextra-vector --bench acorn_vs_post_filter --locked --no-run
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1 timeout=7200s speicherlimit=0.0GiB TMPDIR=/home/freddy/Projekte/contextra/evidence/bench-20261201T030735Z-868a64362/tmp
+
+   Compiling contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+    Finished `bench` profile [optimized] target(s) in 43.09s
+  Executable benches/acorn_vs_post_filter.rs (target/release/deps/acorn_vs_post_filter-8ad9025ff8f0c453)

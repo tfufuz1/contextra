@@ -1,0 +1,998 @@
+
+$ cargo test --release -p contextra-simd --locked --no-fail-fast --no-run --lib --test building_block_conformance --test differential_tests --test edge_cases_tests --test kernel_reference_tests --test quantized_and_mixed_precision_tests --test simd_cross_validation
+   Compiling contextra-simd v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-simd)
+    Finished `release` profile [optimized] target(s) in 1m 06s
+  Executable unittests src/lib.rs (target/release/deps/contextra_simd-108ea6e1ae9511e1)
+  Executable tests/building_block_conformance.rs (target/release/deps/building_block_conformance-6107a522d894fd37)
+  Executable tests/differential_tests.rs (target/release/deps/differential_tests-aacccbe33e156d5a)
+  Executable tests/edge_cases_tests.rs (target/release/deps/edge_cases_tests-2fab175e6f08e6bb)
+  Executable tests/kernel_reference_tests.rs (target/release/deps/kernel_reference_tests-f76870d9fafc9deb)
+  Executable tests/quantized_and_mixed_precision_tests.rs (target/release/deps/quantized_and_mixed_precision_tests-267dba81582f2392)
+  Executable tests/simd_cross_validation.rs (target/release/deps/simd_cross_validation-b087f428591339f9)
+
+##### par#1: cargo test --release -p contextra-simd --locked --no-fail-fast --lib --test building_block_conformance --test differential_tests --test edge_cases_tests --test kernel_reference_tests --test quantized_and_mixed_precision_tests --test simd_cross_validation --
+    Finished `release` profile [optimized] target(s) in 0.13s
+     Running unittests src/lib.rs (target/release/deps/contextra_simd-108ea6e1ae9511e1)
+
+running 18 tests
+test dispatch::tests::test_bitwise_reproducibility_fixed_path ... ok
+test dispatch::tests::test_direct_avx512bw_u8_kernels_vs_scalar ... ok
+test dispatch::tests::test_direct_avx512vnni_u8_kernels_vs_scalar ... ok
+test dispatch::tests::test_dispatch_override_setter_and_getter ... ok
+test dispatch::tests::test_dispatch_override_toggle_cycle ... ok
+test dispatch::tests::test_forced_avx2_if_available ... ok
+test dispatch::tests::test_forced_avx512_if_available ... ok
+test dispatch::tests::test_forced_neon_if_available ... ok
+test dispatch::tests::test_forced_scalar_path_cosine ... ok
+test dispatch::tests::test_forced_scalar_path_dot_product ... ok
+test dispatch::tests::test_forced_scalar_path_euclidean ... ok
+test dispatch::tests::test_forced_scalar_path_f32_bytes ... ok
+test dispatch::tests::test_forced_scalar_path_high_level_facades ... ok
+test dispatch::tests::test_forced_scalar_path_u8_metrics ... ok
+test dispatch::tests::test_kernel_table_and_dispatcher_select_identical_kernels ... ok
+test dispatch::tests::test_direct_avx2_u8_kernels_vs_scalar ... ok
+test dispatch::tests::test_unsupported_forced_path_rejection ... ok
+test dispatch::tests::test_vnni_dpbusd_bias_correction_algebraic_model ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/building_block_conformance.rs (target/release/deps/building_block_conformance-6107a522d894fd37)
+
+running 3 tests
+test test_building_block_byte_slice_and_trusted_fast_path ... ok
+test test_building_block_injectable_dispatcher_contract ... ok
+test test_building_block_safe_api_and_validation ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/differential_tests.rs (target/release/deps/differential_tests-aacccbe33e156d5a)
+
+running 18 tests
+test test_multiple_prng_seeds_u8_metrics ... ok
+test test_multiple_prng_seeds_f32_metrics ... ok
+test test_sequential_dimensions_cosine_similarity_parts_f32_u8 ... ok
+test test_sequential_dimensions_cosine_f32 ... ok
+test test_sequential_dimensions_cosine_f32_bytes ... ok
+test test_sequential_dimensions_cosine_similarity_parts_u8 ... ok
+test test_sequential_dimensions_dot_product_f32_u8 ... ok
+test test_sequential_dimensions_dot_product_f32 ... ok
+test test_sequential_dimensions_dot_product_u8 ... ok
+test test_sequential_dimensions_dot_product_f32_bytes ... ok
+test test_sequential_dimensions_euclidean_f32 ... ok
+test test_unaligned_slice_windows_f32 ... ok
+test test_sequential_dimensions_euclidean_sq_u8 ... ok
+test test_sequential_dimensions_euclidean_f32_bytes ... ok
+test test_unaligned_f32_bytes_slice_windows ... ok
+test test_unaligned_slice_windows_u8 ... ok
+test test_sequential_dimensions_normalize_inplace ... ok
+test test_sequential_dimensions_euclidean_sq_f32_u8 ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/edge_cases_tests.rs (target/release/deps/edge_cases_tests-2fab175e6f08e6bb)
+
+running 24 tests
+test test_compute_distance_f32_bytes_trusted_all_supported_metrics ... ok
+test test_compute_distance_rejects_nan_and_inf ... ok
+test test_compute_distance_trusted_all_supported_metrics ... ok
+test test_denormal_float_handling ... ok
+test test_dimension_mismatch_error ... ok
+test test_empty_vectors_handling ... ok
+test test_identical_vectors_cosine_and_euclidean ... ok
+test test_infinity_detection_in_vector ... ok
+test test_inv_simd_align_1 ... ok
+test test_inv_simd_determinism_1 ... ok
+test test_inv_simd_finite_1 ... ok
+test test_large_magnitudes_handling ... ok
+test test_nan_detection_in_vector ... ok
+test test_normalize_inplace_edge_cases ... ok
+test test_opposite_vectors_cosine ... ok
+test test_orthogonal_vectors_cosine ... ok
+test test_scalar_functions_zero_length_and_single_element_slices ... ok
+test test_scalar_reference_functions_directly ... ok
+test test_single_element_vectors ... ok
+test test_struct_debug_and_copy_traits ... ok
+test test_validate_vector_empty_and_large_valid_slices ... ok
+test test_validate_vector_nan_and_inf_at_boundary_indices ... ok
+test test_u8_max_accumulation_without_overflow ... ok
+test test_zero_vector_cosine_distance ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/kernel_reference_tests.rs (target/release/deps/kernel_reference_tests-f76870d9fafc9deb)
+
+running 6 tests
+test test_explicit_lengths_f32_all_kernels ... ok
+test test_explicit_lengths_u8_all_kernels ... ok
+test test_explicit_lengths_f32_bytes_all_kernels ... ok
+test test_unaligned_slices_all_lengths ... ok
+test test_proptest_fixed_seed_u8 ... ok
+test test_proptest_fixed_seed_f32 ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/quantized_and_mixed_precision_tests.rs (target/release/deps/quantized_and_mixed_precision_tests-267dba81582f2392)
+
+running 11 tests
+test test_avx512_vnni_dpbusd_signed_unsigned_wrapping_semantics ... ok
+test test_cosine_similarity_parts_u8_varying_vector_magnitudes ... ok
+test test_euclidean_distance_sq_f32_u8_per_dimension_alphas_and_mins ... ok
+test test_normalized_vector_self_cosine_distance_is_zero ... ok
+test test_u8_dot_product_large_range_values ... ok
+test test_sq8_quantization_reconstruction_accuracy ... ok
+test test_u8_metrics_all_zero_inputs ... ok
+test test_mixed_precision_cosine_similarity_parts_f32_u8 ... ok
+test test_u8_metrics_all_ones_inputs ... ok
+test test_mixed_precision_dot_product_f32_u8_differential ... ok
+test test_dequantized_euclidean_distance_f32_u8 ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/simd_cross_validation.rs (target/release/deps/simd_cross_validation-b087f428591339f9)
+
+running 16 tests
+test simd_vs_scalar_dot_product_u8 ... ok
+test simd_vs_scalar_cosine_similarity_parts_u8 ... ok
+test simd_vs_scalar_euclidean_sq_u8 ... ok
+test test_s1_zero_vector_and_l2_norm ... ok
+test test_s2_l2_distance_correctness ... ok
+test test_s3_overflow_behavior ... ok
+test simd_vs_scalar_u8_1_to_4097_unaligned ... ok
+test test_simd_remainder_boundary_lengths_f32 ... ok
+test test_simd_remainder_boundary_lengths_u8 ... ok
+test simd_vs_scalar_euclidean_f32 ... ok
+test simd_vs_scalar_euclidean_f32_bytes ... ok
+test simd_vs_scalar_cosine_f32_bytes ... ok
+test simd_vs_scalar_cosine_f32 ... ok
+test simd_vs_scalar_dot_product_f32 ... ok
+test simd_vs_scalar_dot_product_f32_bytes ... ok
+test test_s4_1000_pairs_equivalence_threshold ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+
+##### t1#2: cargo test --release -p contextra-simd --locked --no-fail-fast --lib --test building_block_conformance --test differential_tests --test edge_cases_tests --test kernel_reference_tests --test quantized_and_mixed_precision_tests --test simd_cross_validation -- --test-threads=1
+    Finished `release` profile [optimized] target(s) in 0.14s
+     Running unittests src/lib.rs (target/release/deps/contextra_simd-108ea6e1ae9511e1)
+
+running 18 tests
+test dispatch::tests::test_bitwise_reproducibility_fixed_path ... ok
+test dispatch::tests::test_direct_avx2_u8_kernels_vs_scalar ... ok
+test dispatch::tests::test_direct_avx512bw_u8_kernels_vs_scalar ... ok
+test dispatch::tests::test_direct_avx512vnni_u8_kernels_vs_scalar ... ok
+test dispatch::tests::test_dispatch_override_setter_and_getter ... ok
+test dispatch::tests::test_dispatch_override_toggle_cycle ... ok
+test dispatch::tests::test_forced_avx2_if_available ... ok
+test dispatch::tests::test_forced_avx512_if_available ... ok
+test dispatch::tests::test_forced_neon_if_available ... ok
+test dispatch::tests::test_forced_scalar_path_cosine ... ok
+test dispatch::tests::test_forced_scalar_path_dot_product ... ok
+test dispatch::tests::test_forced_scalar_path_euclidean ... ok
+test dispatch::tests::test_forced_scalar_path_f32_bytes ... ok
+test dispatch::tests::test_forced_scalar_path_high_level_facades ... ok
+test dispatch::tests::test_forced_scalar_path_u8_metrics ... ok
+test dispatch::tests::test_kernel_table_and_dispatcher_select_identical_kernels ... ok
+test dispatch::tests::test_unsupported_forced_path_rejection ... ok
+test dispatch::tests::test_vnni_dpbusd_bias_correction_algebraic_model ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/building_block_conformance.rs (target/release/deps/building_block_conformance-6107a522d894fd37)
+
+running 3 tests
+test test_building_block_byte_slice_and_trusted_fast_path ... ok
+test test_building_block_injectable_dispatcher_contract ... ok
+test test_building_block_safe_api_and_validation ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/differential_tests.rs (target/release/deps/differential_tests-aacccbe33e156d5a)
+
+running 18 tests
+test test_multiple_prng_seeds_f32_metrics ... ok
+test test_multiple_prng_seeds_u8_metrics ... ok
+test test_sequential_dimensions_cosine_f32 ... ok
+test test_sequential_dimensions_cosine_f32_bytes ... ok
+test test_sequential_dimensions_cosine_similarity_parts_f32_u8 ... ok
+test test_sequential_dimensions_cosine_similarity_parts_u8 ... ok
+test test_sequential_dimensions_dot_product_f32 ... ok
+test test_sequential_dimensions_dot_product_f32_bytes ... ok
+test test_sequential_dimensions_dot_product_f32_u8 ... ok
+test test_sequential_dimensions_dot_product_u8 ... ok
+test test_sequential_dimensions_euclidean_f32 ... ok
+test test_sequential_dimensions_euclidean_f32_bytes ... ok
+test test_sequential_dimensions_euclidean_sq_f32_u8 ... ok
+test test_sequential_dimensions_euclidean_sq_u8 ... ok
+test test_sequential_dimensions_normalize_inplace ... ok
+test test_unaligned_f32_bytes_slice_windows ... ok
+test test_unaligned_slice_windows_f32 ... ok
+test test_unaligned_slice_windows_u8 ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/edge_cases_tests.rs (target/release/deps/edge_cases_tests-2fab175e6f08e6bb)
+
+running 24 tests
+test test_compute_distance_f32_bytes_trusted_all_supported_metrics ... ok
+test test_compute_distance_rejects_nan_and_inf ... ok
+test test_compute_distance_trusted_all_supported_metrics ... ok
+test test_denormal_float_handling ... ok
+test test_dimension_mismatch_error ... ok
+test test_empty_vectors_handling ... ok
+test test_identical_vectors_cosine_and_euclidean ... ok
+test test_infinity_detection_in_vector ... ok
+test test_inv_simd_align_1 ... ok
+test test_inv_simd_determinism_1 ... ok
+test test_inv_simd_finite_1 ... ok
+test test_large_magnitudes_handling ... ok
+test test_nan_detection_in_vector ... ok
+test test_normalize_inplace_edge_cases ... ok
+test test_opposite_vectors_cosine ... ok
+test test_orthogonal_vectors_cosine ... ok
+test test_scalar_functions_zero_length_and_single_element_slices ... ok
+test test_scalar_reference_functions_directly ... ok
+test test_single_element_vectors ... ok
+test test_struct_debug_and_copy_traits ... ok
+test test_u8_max_accumulation_without_overflow ... ok
+test test_validate_vector_empty_and_large_valid_slices ... ok
+test test_validate_vector_nan_and_inf_at_boundary_indices ... ok
+test test_zero_vector_cosine_distance ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/kernel_reference_tests.rs (target/release/deps/kernel_reference_tests-f76870d9fafc9deb)
+
+running 6 tests
+test test_explicit_lengths_f32_all_kernels ... ok
+test test_explicit_lengths_f32_bytes_all_kernels ... ok
+test test_explicit_lengths_u8_all_kernels ... ok
+test test_proptest_fixed_seed_f32 ... ok
+test test_proptest_fixed_seed_u8 ... ok
+test test_unaligned_slices_all_lengths ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/quantized_and_mixed_precision_tests.rs (target/release/deps/quantized_and_mixed_precision_tests-267dba81582f2392)
+
+running 11 tests
+test test_avx512_vnni_dpbusd_signed_unsigned_wrapping_semantics ... ok
+test test_cosine_similarity_parts_u8_varying_vector_magnitudes ... ok
+test test_dequantized_euclidean_distance_f32_u8 ... ok
+test test_euclidean_distance_sq_f32_u8_per_dimension_alphas_and_mins ... ok
+test test_mixed_precision_cosine_similarity_parts_f32_u8 ... ok
+test test_mixed_precision_dot_product_f32_u8_differential ... ok
+test test_normalized_vector_self_cosine_distance_is_zero ... ok
+test test_sq8_quantization_reconstruction_accuracy ... ok
+test test_u8_dot_product_large_range_values ... ok
+test test_u8_metrics_all_ones_inputs ... ok
+test test_u8_metrics_all_zero_inputs ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/simd_cross_validation.rs (target/release/deps/simd_cross_validation-b087f428591339f9)
+
+running 16 tests
+test simd_vs_scalar_cosine_f32 ... ok
+test simd_vs_scalar_cosine_f32_bytes ... ok
+test simd_vs_scalar_cosine_similarity_parts_u8 ... ok
+test simd_vs_scalar_dot_product_f32 ... ok
+test simd_vs_scalar_dot_product_f32_bytes ... ok
+test simd_vs_scalar_dot_product_u8 ... ok
+test simd_vs_scalar_euclidean_f32 ... ok
+test simd_vs_scalar_euclidean_f32_bytes ... ok
+test simd_vs_scalar_euclidean_sq_u8 ... ok
+test simd_vs_scalar_u8_1_to_4097_unaligned ... ok
+test test_s1_zero_vector_and_l2_norm ... ok
+test test_s2_l2_distance_correctness ... ok
+test test_s3_overflow_behavior ... ok
+test test_s4_1000_pairs_equivalence_threshold ... ok
+test test_simd_remainder_boundary_lengths_f32 ... ok
+test test_simd_remainder_boundary_lengths_u8 ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+
+
+##### t2n#3: cargo test --release -p contextra-simd --locked --no-fail-fast --lib --test building_block_conformance --test differential_tests --test edge_cases_tests --test kernel_reference_tests --test quantized_and_mixed_precision_tests --test simd_cross_validation -- --test-threads=16
+    Finished `release` profile [optimized] target(s) in 0.13s
+     Running unittests src/lib.rs (target/release/deps/contextra_simd-108ea6e1ae9511e1)
+
+running 18 tests
+test dispatch::tests::test_bitwise_reproducibility_fixed_path ... ok
+test dispatch::tests::test_direct_avx512bw_u8_kernels_vs_scalar ... ok
+test dispatch::tests::test_direct_avx512vnni_u8_kernels_vs_scalar ... ok
+test dispatch::tests::test_dispatch_override_setter_and_getter ... ok
+test dispatch::tests::test_dispatch_override_toggle_cycle ... ok
+test dispatch::tests::test_forced_avx2_if_available ... ok
+test dispatch::tests::test_forced_avx512_if_available ... ok
+test dispatch::tests::test_forced_neon_if_available ... ok
+test dispatch::tests::test_forced_scalar_path_cosine ... ok
+test dispatch::tests::test_direct_avx2_u8_kernels_vs_scalar ... ok
+test dispatch::tests::test_forced_scalar_path_dot_product ... ok
+test dispatch::tests::test_forced_scalar_path_euclidean ... ok
+test dispatch::tests::test_forced_scalar_path_f32_bytes ... ok
+test dispatch::tests::test_forced_scalar_path_high_level_facades ... ok
+test dispatch::tests::test_forced_scalar_path_u8_metrics ... ok
+test dispatch::tests::test_kernel_table_and_dispatcher_select_identical_kernels ... ok
+test dispatch::tests::test_unsupported_forced_path_rejection ... ok
+test dispatch::tests::test_vnni_dpbusd_bias_correction_algebraic_model ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/building_block_conformance.rs (target/release/deps/building_block_conformance-6107a522d894fd37)
+
+running 3 tests
+test test_building_block_byte_slice_and_trusted_fast_path ... ok
+test test_building_block_injectable_dispatcher_contract ... ok
+test test_building_block_safe_api_and_validation ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/differential_tests.rs (target/release/deps/differential_tests-aacccbe33e156d5a)
+
+running 18 tests
+test test_multiple_prng_seeds_f32_metrics ... ok
+test test_multiple_prng_seeds_u8_metrics ... ok
+test test_sequential_dimensions_cosine_f32 ... ok
+test test_sequential_dimensions_cosine_similarity_parts_f32_u8 ... ok
+test test_sequential_dimensions_cosine_similarity_parts_u8 ... ok
+test test_sequential_dimensions_cosine_f32_bytes ... ok
+test test_sequential_dimensions_dot_product_f32_bytes ... ok
+test test_sequential_dimensions_dot_product_f32_u8 ... ok
+test test_sequential_dimensions_dot_product_f32 ... ok
+test test_sequential_dimensions_dot_product_u8 ... ok
+test test_sequential_dimensions_euclidean_f32 ... ok
+test test_sequential_dimensions_euclidean_f32_bytes ... ok
+test test_unaligned_f32_bytes_slice_windows ... ok
+test test_sequential_dimensions_euclidean_sq_u8 ... ok
+test test_sequential_dimensions_normalize_inplace ... ok
+test test_unaligned_slice_windows_f32 ... ok
+test test_unaligned_slice_windows_u8 ... ok
+test test_sequential_dimensions_euclidean_sq_f32_u8 ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/edge_cases_tests.rs (target/release/deps/edge_cases_tests-2fab175e6f08e6bb)
+
+running 24 tests
+test test_compute_distance_f32_bytes_trusted_all_supported_metrics ... ok
+test test_compute_distance_rejects_nan_and_inf ... ok
+test test_compute_distance_trusted_all_supported_metrics ... ok
+test test_denormal_float_handling ... ok
+test test_dimension_mismatch_error ... ok
+test test_empty_vectors_handling ... ok
+test test_identical_vectors_cosine_and_euclidean ... ok
+test test_infinity_detection_in_vector ... ok
+test test_inv_simd_align_1 ... ok
+test test_inv_simd_determinism_1 ... ok
+test test_inv_simd_finite_1 ... ok
+test test_large_magnitudes_handling ... ok
+test test_nan_detection_in_vector ... ok
+test test_normalize_inplace_edge_cases ... ok
+test test_opposite_vectors_cosine ... ok
+test test_orthogonal_vectors_cosine ... ok
+test test_scalar_functions_zero_length_and_single_element_slices ... ok
+test test_scalar_reference_functions_directly ... ok
+test test_single_element_vectors ... ok
+test test_struct_debug_and_copy_traits ... ok
+test test_validate_vector_nan_and_inf_at_boundary_indices ... ok
+test test_validate_vector_empty_and_large_valid_slices ... ok
+test test_zero_vector_cosine_distance ... ok
+test test_u8_max_accumulation_without_overflow ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/kernel_reference_tests.rs (target/release/deps/kernel_reference_tests-f76870d9fafc9deb)
+
+running 6 tests
+test test_explicit_lengths_f32_all_kernels ... ok
+test test_explicit_lengths_f32_bytes_all_kernels ... ok
+test test_explicit_lengths_u8_all_kernels ... ok
+test test_unaligned_slices_all_lengths ... ok
+test test_proptest_fixed_seed_u8 ... ok
+test test_proptest_fixed_seed_f32 ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/quantized_and_mixed_precision_tests.rs (target/release/deps/quantized_and_mixed_precision_tests-267dba81582f2392)
+
+running 11 tests
+test test_avx512_vnni_dpbusd_signed_unsigned_wrapping_semantics ... ok
+test test_cosine_similarity_parts_u8_varying_vector_magnitudes ... ok
+test test_euclidean_distance_sq_f32_u8_per_dimension_alphas_and_mins ... ok
+test test_normalized_vector_self_cosine_distance_is_zero ... ok
+test test_u8_dot_product_large_range_values ... ok
+test test_sq8_quantization_reconstruction_accuracy ... ok
+test test_u8_metrics_all_ones_inputs ... ok
+test test_mixed_precision_dot_product_f32_u8_differential ... ok
+test test_mixed_precision_cosine_similarity_parts_f32_u8 ... ok
+test test_u8_metrics_all_zero_inputs ... ok
+test test_dequantized_euclidean_distance_f32_u8 ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/simd_cross_validation.rs (target/release/deps/simd_cross_validation-b087f428591339f9)
+
+running 16 tests
+test test_s1_zero_vector_and_l2_norm ... ok
+test test_s2_l2_distance_correctness ... ok
+test simd_vs_scalar_cosine_similarity_parts_u8 ... ok
+test test_s3_overflow_behavior ... ok
+test test_simd_remainder_boundary_lengths_f32 ... ok
+test simd_vs_scalar_dot_product_u8 ... ok
+test test_simd_remainder_boundary_lengths_u8 ... ok
+test simd_vs_scalar_euclidean_sq_u8 ... ok
+test simd_vs_scalar_u8_1_to_4097_unaligned ... ok
+test simd_vs_scalar_euclidean_f32 ... ok
+test simd_vs_scalar_cosine_f32_bytes ... ok
+test simd_vs_scalar_euclidean_f32_bytes ... ok
+test simd_vs_scalar_dot_product_f32 ... ok
+test simd_vs_scalar_dot_product_f32_bytes ... ok
+test simd_vs_scalar_cosine_f32 ... ok
+test test_s4_1000_pairs_equivalence_threshold ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+
+##### par#4: cargo test --release -p contextra-simd --locked --no-fail-fast --lib --test building_block_conformance --test differential_tests --test edge_cases_tests --test kernel_reference_tests --test quantized_and_mixed_precision_tests --test simd_cross_validation --
+    Finished `release` profile [optimized] target(s) in 1.06s
+     Running unittests src/lib.rs (target/release/deps/contextra_simd-108ea6e1ae9511e1)
+
+running 18 tests
+test dispatch::tests::test_bitwise_reproducibility_fixed_path ... ok
+test dispatch::tests::test_direct_avx512bw_u8_kernels_vs_scalar ... ok
+test dispatch::tests::test_direct_avx512vnni_u8_kernels_vs_scalar ... ok
+test dispatch::tests::test_dispatch_override_setter_and_getter ... ok
+test dispatch::tests::test_dispatch_override_toggle_cycle ... ok
+test dispatch::tests::test_forced_avx2_if_available ... ok
+test dispatch::tests::test_forced_avx512_if_available ... ok
+test dispatch::tests::test_forced_neon_if_available ... ok
+test dispatch::tests::test_forced_scalar_path_cosine ... ok
+test dispatch::tests::test_direct_avx2_u8_kernels_vs_scalar ... ok
+test dispatch::tests::test_forced_scalar_path_dot_product ... ok
+test dispatch::tests::test_forced_scalar_path_euclidean ... ok
+test dispatch::tests::test_forced_scalar_path_f32_bytes ... ok
+test dispatch::tests::test_forced_scalar_path_high_level_facades ... ok
+test dispatch::tests::test_forced_scalar_path_u8_metrics ... ok
+test dispatch::tests::test_kernel_table_and_dispatcher_select_identical_kernels ... ok
+test dispatch::tests::test_unsupported_forced_path_rejection ... ok
+test dispatch::tests::test_vnni_dpbusd_bias_correction_algebraic_model ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/building_block_conformance.rs (target/release/deps/building_block_conformance-6107a522d894fd37)
+
+running 3 tests
+test test_building_block_injectable_dispatcher_contract ... ok
+test test_building_block_safe_api_and_validation ... ok
+test test_building_block_byte_slice_and_trusted_fast_path ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/differential_tests.rs (target/release/deps/differential_tests-aacccbe33e156d5a)
+
+running 18 tests
+test test_multiple_prng_seeds_f32_metrics ... ok
+test test_multiple_prng_seeds_u8_metrics ... ok
+test test_sequential_dimensions_cosine_f32 ... ok
+test test_sequential_dimensions_cosine_similarity_parts_f32_u8 ... ok
+test test_sequential_dimensions_cosine_similarity_parts_u8 ... ok
+test test_sequential_dimensions_cosine_f32_bytes ... ok
+test test_sequential_dimensions_dot_product_f32 ... ok
+test test_sequential_dimensions_dot_product_u8 ... ok
+test test_sequential_dimensions_dot_product_f32_u8 ... ok
+test test_sequential_dimensions_dot_product_f32_bytes ... ok
+test test_sequential_dimensions_euclidean_f32 ... ok
+test test_unaligned_f32_bytes_slice_windows ... ok
+test test_unaligned_slice_windows_f32 ... ok
+test test_unaligned_slice_windows_u8 ... ok
+test test_sequential_dimensions_normalize_inplace ... ok
+test test_sequential_dimensions_euclidean_f32_bytes ... ok
+test test_sequential_dimensions_euclidean_sq_u8 ... ok
+test test_sequential_dimensions_euclidean_sq_f32_u8 ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/edge_cases_tests.rs (target/release/deps/edge_cases_tests-2fab175e6f08e6bb)
+
+running 24 tests
+test test_compute_distance_rejects_nan_and_inf ... ok
+test test_compute_distance_f32_bytes_trusted_all_supported_metrics ... ok
+test test_compute_distance_trusted_all_supported_metrics ... ok
+test test_denormal_float_handling ... ok
+test test_empty_vectors_handling ... ok
+test test_dimension_mismatch_error ... ok
+test test_identical_vectors_cosine_and_euclidean ... ok
+test test_infinity_detection_in_vector ... ok
+test test_inv_simd_align_1 ... ok
+test test_inv_simd_finite_1 ... ok
+test test_large_magnitudes_handling ... ok
+test test_inv_simd_determinism_1 ... ok
+test test_nan_detection_in_vector ... ok
+test test_normalize_inplace_edge_cases ... ok
+test test_opposite_vectors_cosine ... ok
+test test_orthogonal_vectors_cosine ... ok
+test test_scalar_functions_zero_length_and_single_element_slices ... ok
+test test_scalar_reference_functions_directly ... ok
+test test_single_element_vectors ... ok
+test test_struct_debug_and_copy_traits ... ok
+test test_validate_vector_nan_and_inf_at_boundary_indices ... ok
+test test_validate_vector_empty_and_large_valid_slices ... ok
+test test_zero_vector_cosine_distance ... ok
+test test_u8_max_accumulation_without_overflow ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/kernel_reference_tests.rs (target/release/deps/kernel_reference_tests-f76870d9fafc9deb)
+
+running 6 tests
+test test_explicit_lengths_f32_all_kernels ... ok
+test test_explicit_lengths_f32_bytes_all_kernels ... ok
+test test_explicit_lengths_u8_all_kernels ... ok
+test test_unaligned_slices_all_lengths ... ok
+test test_proptest_fixed_seed_u8 ... ok
+test test_proptest_fixed_seed_f32 ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/quantized_and_mixed_precision_tests.rs (target/release/deps/quantized_and_mixed_precision_tests-267dba81582f2392)
+
+running 11 tests
+test test_avx512_vnni_dpbusd_signed_unsigned_wrapping_semantics ... ok
+test test_cosine_similarity_parts_u8_varying_vector_magnitudes ... ok
+test test_euclidean_distance_sq_f32_u8_per_dimension_alphas_and_mins ... ok
+test test_normalized_vector_self_cosine_distance_is_zero ... ok
+test test_sq8_quantization_reconstruction_accuracy ... ok
+test test_u8_metrics_all_ones_inputs ... ok
+test test_u8_metrics_all_zero_inputs ... ok
+test test_u8_dot_product_large_range_values ... ok
+test test_mixed_precision_cosine_similarity_parts_f32_u8 ... ok
+test test_mixed_precision_dot_product_f32_u8_differential ... ok
+test test_dequantized_euclidean_distance_f32_u8 ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/simd_cross_validation.rs (target/release/deps/simd_cross_validation-b087f428591339f9)
+
+running 16 tests
+test simd_vs_scalar_cosine_similarity_parts_u8 ... ok
+test simd_vs_scalar_dot_product_u8 ... ok
+test simd_vs_scalar_euclidean_sq_u8 ... ok
+test test_s1_zero_vector_and_l2_norm ... ok
+test test_s2_l2_distance_correctness ... ok
+test test_s3_overflow_behavior ... ok
+test simd_vs_scalar_u8_1_to_4097_unaligned ... ok
+test test_simd_remainder_boundary_lengths_f32 ... ok
+test test_simd_remainder_boundary_lengths_u8 ... ok
+test simd_vs_scalar_euclidean_f32 ... ok
+test simd_vs_scalar_euclidean_f32_bytes ... ok
+test simd_vs_scalar_dot_product_f32_bytes ... ok
+test simd_vs_scalar_cosine_f32 ... ok
+test simd_vs_scalar_cosine_f32_bytes ... ok
+test simd_vs_scalar_dot_product_f32 ... ok
+test test_s4_1000_pairs_equivalence_threshold ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.64s
+
+
+##### t1#5: cargo test --release -p contextra-simd --locked --no-fail-fast --lib --test building_block_conformance --test differential_tests --test edge_cases_tests --test kernel_reference_tests --test quantized_and_mixed_precision_tests --test simd_cross_validation -- --test-threads=1
+    Finished `release` profile [optimized] target(s) in 1.06s
+     Running unittests src/lib.rs (target/release/deps/contextra_simd-108ea6e1ae9511e1)
+
+running 18 tests
+test dispatch::tests::test_bitwise_reproducibility_fixed_path ... ok
+test dispatch::tests::test_direct_avx2_u8_kernels_vs_scalar ... ok
+test dispatch::tests::test_direct_avx512bw_u8_kernels_vs_scalar ... ok
+test dispatch::tests::test_direct_avx512vnni_u8_kernels_vs_scalar ... ok
+test dispatch::tests::test_dispatch_override_setter_and_getter ... ok
+test dispatch::tests::test_dispatch_override_toggle_cycle ... ok
+test dispatch::tests::test_forced_avx2_if_available ... ok
+test dispatch::tests::test_forced_avx512_if_available ... ok
+test dispatch::tests::test_forced_neon_if_available ... ok
+test dispatch::tests::test_forced_scalar_path_cosine ... ok
+test dispatch::tests::test_forced_scalar_path_dot_product ... ok
+test dispatch::tests::test_forced_scalar_path_euclidean ... ok
+test dispatch::tests::test_forced_scalar_path_f32_bytes ... ok
+test dispatch::tests::test_forced_scalar_path_high_level_facades ... ok
+test dispatch::tests::test_forced_scalar_path_u8_metrics ... ok
+test dispatch::tests::test_kernel_table_and_dispatcher_select_identical_kernels ... ok
+test dispatch::tests::test_unsupported_forced_path_rejection ... ok
+test dispatch::tests::test_vnni_dpbusd_bias_correction_algebraic_model ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/building_block_conformance.rs (target/release/deps/building_block_conformance-6107a522d894fd37)
+
+running 3 tests
+test test_building_block_byte_slice_and_trusted_fast_path ... ok
+test test_building_block_injectable_dispatcher_contract ... ok
+test test_building_block_safe_api_and_validation ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/differential_tests.rs (target/release/deps/differential_tests-aacccbe33e156d5a)
+
+running 18 tests
+test test_multiple_prng_seeds_f32_metrics ... ok
+test test_multiple_prng_seeds_u8_metrics ... ok
+test test_sequential_dimensions_cosine_f32 ... ok
+test test_sequential_dimensions_cosine_f32_bytes ... ok
+test test_sequential_dimensions_cosine_similarity_parts_f32_u8 ... ok
+test test_sequential_dimensions_cosine_similarity_parts_u8 ... ok
+test test_sequential_dimensions_dot_product_f32 ... ok
+test test_sequential_dimensions_dot_product_f32_bytes ... ok
+test test_sequential_dimensions_dot_product_f32_u8 ... ok
+test test_sequential_dimensions_dot_product_u8 ... ok
+test test_sequential_dimensions_euclidean_f32 ... ok
+test test_sequential_dimensions_euclidean_f32_bytes ... ok
+test test_sequential_dimensions_euclidean_sq_f32_u8 ... ok
+test test_sequential_dimensions_euclidean_sq_u8 ... ok
+test test_sequential_dimensions_normalize_inplace ... ok
+test test_unaligned_f32_bytes_slice_windows ... ok
+test test_unaligned_slice_windows_f32 ... ok
+test test_unaligned_slice_windows_u8 ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/edge_cases_tests.rs (target/release/deps/edge_cases_tests-2fab175e6f08e6bb)
+
+running 24 tests
+test test_compute_distance_f32_bytes_trusted_all_supported_metrics ... ok
+test test_compute_distance_rejects_nan_and_inf ... ok
+test test_compute_distance_trusted_all_supported_metrics ... ok
+test test_denormal_float_handling ... ok
+test test_dimension_mismatch_error ... ok
+test test_empty_vectors_handling ... ok
+test test_identical_vectors_cosine_and_euclidean ... ok
+test test_infinity_detection_in_vector ... ok
+test test_inv_simd_align_1 ... ok
+test test_inv_simd_determinism_1 ... ok
+test test_inv_simd_finite_1 ... ok
+test test_large_magnitudes_handling ... ok
+test test_nan_detection_in_vector ... ok
+test test_normalize_inplace_edge_cases ... ok
+test test_opposite_vectors_cosine ... ok
+test test_orthogonal_vectors_cosine ... ok
+test test_scalar_functions_zero_length_and_single_element_slices ... ok
+test test_scalar_reference_functions_directly ... ok
+test test_single_element_vectors ... ok
+test test_struct_debug_and_copy_traits ... ok
+test test_u8_max_accumulation_without_overflow ... ok
+test test_validate_vector_empty_and_large_valid_slices ... ok
+test test_validate_vector_nan_and_inf_at_boundary_indices ... ok
+test test_zero_vector_cosine_distance ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/kernel_reference_tests.rs (target/release/deps/kernel_reference_tests-f76870d9fafc9deb)
+
+running 6 tests
+test test_explicit_lengths_f32_all_kernels ... ok
+test test_explicit_lengths_f32_bytes_all_kernels ... ok
+test test_explicit_lengths_u8_all_kernels ... ok
+test test_proptest_fixed_seed_f32 ... ok
+test test_proptest_fixed_seed_u8 ... ok
+test test_unaligned_slices_all_lengths ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/quantized_and_mixed_precision_tests.rs (target/release/deps/quantized_and_mixed_precision_tests-267dba81582f2392)
+
+running 11 tests
+test test_avx512_vnni_dpbusd_signed_unsigned_wrapping_semantics ... ok
+test test_cosine_similarity_parts_u8_varying_vector_magnitudes ... ok
+test test_dequantized_euclidean_distance_f32_u8 ... ok
+test test_euclidean_distance_sq_f32_u8_per_dimension_alphas_and_mins ... ok
+test test_mixed_precision_cosine_similarity_parts_f32_u8 ... ok
+test test_mixed_precision_dot_product_f32_u8_differential ... ok
+test test_normalized_vector_self_cosine_distance_is_zero ... ok
+test test_sq8_quantization_reconstruction_accuracy ... ok
+test test_u8_dot_product_large_range_values ... ok
+test test_u8_metrics_all_ones_inputs ... ok
+test test_u8_metrics_all_zero_inputs ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/simd_cross_validation.rs (target/release/deps/simd_cross_validation-b087f428591339f9)
+
+running 16 tests
+test simd_vs_scalar_cosine_f32 ... ok
+test simd_vs_scalar_cosine_f32_bytes ... ok
+test simd_vs_scalar_cosine_similarity_parts_u8 ... ok
+test simd_vs_scalar_dot_product_f32 ... ok
+test simd_vs_scalar_dot_product_f32_bytes ... ok
+test simd_vs_scalar_dot_product_u8 ... ok
+test simd_vs_scalar_euclidean_f32 ... ok
+test simd_vs_scalar_euclidean_f32_bytes ... ok
+test simd_vs_scalar_euclidean_sq_u8 ... ok
+test simd_vs_scalar_u8_1_to_4097_unaligned ... ok
+test test_s1_zero_vector_and_l2_norm ... ok
+test test_s2_l2_distance_correctness ... ok
+test test_s3_overflow_behavior ... ok
+test test_s4_1000_pairs_equivalence_threshold ... ok
+test test_simd_remainder_boundary_lengths_f32 ... ok
+test test_simd_remainder_boundary_lengths_u8 ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.52s
+
+
+##### t2n#6: cargo test --release -p contextra-simd --locked --no-fail-fast --lib --test building_block_conformance --test differential_tests --test edge_cases_tests --test kernel_reference_tests --test quantized_and_mixed_precision_tests --test simd_cross_validation -- --test-threads=16
+    Finished `release` profile [optimized] target(s) in 0.13s
+     Running unittests src/lib.rs (target/release/deps/contextra_simd-108ea6e1ae9511e1)
+
+running 18 tests
+test dispatch::tests::test_bitwise_reproducibility_fixed_path ... ok
+test dispatch::tests::test_direct_avx512bw_u8_kernels_vs_scalar ... ok
+test dispatch::tests::test_direct_avx512vnni_u8_kernels_vs_scalar ... ok
+test dispatch::tests::test_dispatch_override_setter_and_getter ... ok
+test dispatch::tests::test_dispatch_override_toggle_cycle ... ok
+test dispatch::tests::test_forced_avx2_if_available ... ok
+test dispatch::tests::test_forced_avx512_if_available ... ok
+test dispatch::tests::test_direct_avx2_u8_kernels_vs_scalar ... ok
+test dispatch::tests::test_forced_neon_if_available ... ok
+test dispatch::tests::test_forced_scalar_path_cosine ... ok
+test dispatch::tests::test_forced_scalar_path_dot_product ... ok
+test dispatch::tests::test_forced_scalar_path_euclidean ... ok
+test dispatch::tests::test_forced_scalar_path_f32_bytes ... ok
+test dispatch::tests::test_forced_scalar_path_high_level_facades ... ok
+test dispatch::tests::test_forced_scalar_path_u8_metrics ... ok
+test dispatch::tests::test_kernel_table_and_dispatcher_select_identical_kernels ... ok
+test dispatch::tests::test_unsupported_forced_path_rejection ... ok
+test dispatch::tests::test_vnni_dpbusd_bias_correction_algebraic_model ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/building_block_conformance.rs (target/release/deps/building_block_conformance-6107a522d894fd37)
+
+running 3 tests
+test test_building_block_byte_slice_and_trusted_fast_path ... ok
+test test_building_block_injectable_dispatcher_contract ... ok
+test test_building_block_safe_api_and_validation ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/differential_tests.rs (target/release/deps/differential_tests-aacccbe33e156d5a)
+
+running 18 tests
+test test_multiple_prng_seeds_f32_metrics ... ok
+test test_multiple_prng_seeds_u8_metrics ... ok
+test test_sequential_dimensions_cosine_f32_bytes ... ok
+test test_sequential_dimensions_cosine_f32 ... ok
+test test_sequential_dimensions_cosine_similarity_parts_f32_u8 ... ok
+test test_sequential_dimensions_cosine_similarity_parts_u8 ... ok
+test test_sequential_dimensions_dot_product_u8 ... ok
+test test_sequential_dimensions_dot_product_f32_bytes ... ok
+test test_sequential_dimensions_dot_product_f32_u8 ... ok
+test test_sequential_dimensions_dot_product_f32 ... ok
+test test_unaligned_f32_bytes_slice_windows ... ok
+test test_sequential_dimensions_euclidean_sq_u8 ... ok
+test test_unaligned_slice_windows_u8 ... ok
+test test_sequential_dimensions_euclidean_f32 ... ok
+test test_unaligned_slice_windows_f32 ... ok
+test test_sequential_dimensions_euclidean_f32_bytes ... ok
+test test_sequential_dimensions_normalize_inplace ... ok
+test test_sequential_dimensions_euclidean_sq_f32_u8 ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/edge_cases_tests.rs (target/release/deps/edge_cases_tests-2fab175e6f08e6bb)
+
+running 24 tests
+test test_compute_distance_f32_bytes_trusted_all_supported_metrics ... ok
+test test_compute_distance_rejects_nan_and_inf ... ok
+test test_denormal_float_handling ... ok
+test test_compute_distance_trusted_all_supported_metrics ... ok
+test test_dimension_mismatch_error ... ok
+test test_empty_vectors_handling ... ok
+test test_identical_vectors_cosine_and_euclidean ... ok
+test test_infinity_detection_in_vector ... ok
+test test_inv_simd_align_1 ... ok
+test test_inv_simd_determinism_1 ... ok
+test test_inv_simd_finite_1 ... ok
+test test_large_magnitudes_handling ... ok
+test test_nan_detection_in_vector ... ok
+test test_normalize_inplace_edge_cases ... ok
+test test_opposite_vectors_cosine ... ok
+test test_orthogonal_vectors_cosine ... ok
+test test_scalar_functions_zero_length_and_single_element_slices ... ok
+test test_scalar_reference_functions_directly ... ok
+test test_single_element_vectors ... ok
+test test_struct_debug_and_copy_traits ... ok
+test test_validate_vector_empty_and_large_valid_slices ... ok
+test test_validate_vector_nan_and_inf_at_boundary_indices ... ok
+test test_zero_vector_cosine_distance ... ok
+test test_u8_max_accumulation_without_overflow ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/kernel_reference_tests.rs (target/release/deps/kernel_reference_tests-f76870d9fafc9deb)
+
+running 6 tests
+test test_explicit_lengths_f32_all_kernels ... ok
+test test_explicit_lengths_f32_bytes_all_kernels ... ok
+test test_explicit_lengths_u8_all_kernels ... ok
+test test_unaligned_slices_all_lengths ... ok
+test test_proptest_fixed_seed_u8 ... ok
+test test_proptest_fixed_seed_f32 ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/quantized_and_mixed_precision_tests.rs (target/release/deps/quantized_and_mixed_precision_tests-267dba81582f2392)
+
+running 11 tests
+test test_avx512_vnni_dpbusd_signed_unsigned_wrapping_semantics ... ok
+test test_cosine_similarity_parts_u8_varying_vector_magnitudes ... ok
+test test_euclidean_distance_sq_f32_u8_per_dimension_alphas_and_mins ... ok
+test test_normalized_vector_self_cosine_distance_is_zero ... ok
+test test_sq8_quantization_reconstruction_accuracy ... ok
+test test_u8_dot_product_large_range_values ... ok
+test test_mixed_precision_dot_product_f32_u8_differential ... ok
+test test_u8_metrics_all_ones_inputs ... ok
+test test_u8_metrics_all_zero_inputs ... ok
+test test_mixed_precision_cosine_similarity_parts_f32_u8 ... ok
+test test_dequantized_euclidean_distance_f32_u8 ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/simd_cross_validation.rs (target/release/deps/simd_cross_validation-b087f428591339f9)
+
+running 16 tests
+test simd_vs_scalar_cosine_similarity_parts_u8 ... ok
+test simd_vs_scalar_dot_product_u8 ... ok
+test test_s2_l2_distance_correctness ... ok
+test test_s1_zero_vector_and_l2_norm ... ok
+test test_s3_overflow_behavior ... ok
+test test_simd_remainder_boundary_lengths_f32 ... ok
+test test_simd_remainder_boundary_lengths_u8 ... ok
+test simd_vs_scalar_euclidean_sq_u8 ... ok
+test simd_vs_scalar_u8_1_to_4097_unaligned ... ok
+test simd_vs_scalar_dot_product_f32 ... ok
+test simd_vs_scalar_cosine_f32_bytes ... ok
+test simd_vs_scalar_euclidean_f32_bytes ... ok
+test simd_vs_scalar_dot_product_f32_bytes ... ok
+test simd_vs_scalar_euclidean_f32 ... ok
+test simd_vs_scalar_cosine_f32 ... ok
+test test_s4_1000_pairs_equivalence_threshold ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+
+##### ign: cargo test --release -p contextra-simd --locked --no-fail-fast --lib --test building_block_conformance --test differential_tests --test edge_cases_tests --test kernel_reference_tests --test quantized_and_mixed_precision_tests --test simd_cross_validation -- --include-ignored --test-threads=1
+    Finished `release` profile [optimized] target(s) in 0.15s
+     Running unittests src/lib.rs (target/release/deps/contextra_simd-108ea6e1ae9511e1)
+
+running 18 tests
+test dispatch::tests::test_bitwise_reproducibility_fixed_path ... ok
+test dispatch::tests::test_direct_avx2_u8_kernels_vs_scalar ... ok
+test dispatch::tests::test_direct_avx512bw_u8_kernels_vs_scalar ... ok
+test dispatch::tests::test_direct_avx512vnni_u8_kernels_vs_scalar ... ok
+test dispatch::tests::test_dispatch_override_setter_and_getter ... ok
+test dispatch::tests::test_dispatch_override_toggle_cycle ... ok
+test dispatch::tests::test_forced_avx2_if_available ... ok
+test dispatch::tests::test_forced_avx512_if_available ... ok
+test dispatch::tests::test_forced_neon_if_available ... ok
+test dispatch::tests::test_forced_scalar_path_cosine ... ok
+test dispatch::tests::test_forced_scalar_path_dot_product ... ok
+test dispatch::tests::test_forced_scalar_path_euclidean ... ok
+test dispatch::tests::test_forced_scalar_path_f32_bytes ... ok
+test dispatch::tests::test_forced_scalar_path_high_level_facades ... ok
+test dispatch::tests::test_forced_scalar_path_u8_metrics ... ok
+test dispatch::tests::test_kernel_table_and_dispatcher_select_identical_kernels ... ok
+test dispatch::tests::test_unsupported_forced_path_rejection ... ok
+test dispatch::tests::test_vnni_dpbusd_bias_correction_algebraic_model ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/building_block_conformance.rs (target/release/deps/building_block_conformance-6107a522d894fd37)
+
+running 3 tests
+test test_building_block_byte_slice_and_trusted_fast_path ... ok
+test test_building_block_injectable_dispatcher_contract ... ok
+test test_building_block_safe_api_and_validation ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/differential_tests.rs (target/release/deps/differential_tests-aacccbe33e156d5a)
+
+running 18 tests
+test test_multiple_prng_seeds_f32_metrics ... ok
+test test_multiple_prng_seeds_u8_metrics ... ok
+test test_sequential_dimensions_cosine_f32 ... ok
+test test_sequential_dimensions_cosine_f32_bytes ... ok
+test test_sequential_dimensions_cosine_similarity_parts_f32_u8 ... ok
+test test_sequential_dimensions_cosine_similarity_parts_u8 ... ok
+test test_sequential_dimensions_dot_product_f32 ... ok
+test test_sequential_dimensions_dot_product_f32_bytes ... ok
+test test_sequential_dimensions_dot_product_f32_u8 ... ok
+test test_sequential_dimensions_dot_product_u8 ... ok
+test test_sequential_dimensions_euclidean_f32 ... ok
+test test_sequential_dimensions_euclidean_f32_bytes ... ok
+test test_sequential_dimensions_euclidean_sq_f32_u8 ... ok
+test test_sequential_dimensions_euclidean_sq_u8 ... ok
+test test_sequential_dimensions_normalize_inplace ... ok
+test test_unaligned_f32_bytes_slice_windows ... ok
+test test_unaligned_slice_windows_f32 ... ok
+test test_unaligned_slice_windows_u8 ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/edge_cases_tests.rs (target/release/deps/edge_cases_tests-2fab175e6f08e6bb)
+
+running 24 tests
+test test_compute_distance_f32_bytes_trusted_all_supported_metrics ... ok
+test test_compute_distance_rejects_nan_and_inf ... ok
+test test_compute_distance_trusted_all_supported_metrics ... ok
+test test_denormal_float_handling ... ok
+test test_dimension_mismatch_error ... ok
+test test_empty_vectors_handling ... ok
+test test_identical_vectors_cosine_and_euclidean ... ok
+test test_infinity_detection_in_vector ... ok
+test test_inv_simd_align_1 ... ok
+test test_inv_simd_determinism_1 ... ok
+test test_inv_simd_finite_1 ... ok
+test test_large_magnitudes_handling ... ok
+test test_nan_detection_in_vector ... ok
+test test_normalize_inplace_edge_cases ... ok
+test test_opposite_vectors_cosine ... ok
+test test_orthogonal_vectors_cosine ... ok
+test test_scalar_functions_zero_length_and_single_element_slices ... ok
+test test_scalar_reference_functions_directly ... ok
+test test_single_element_vectors ... ok
+test test_struct_debug_and_copy_traits ... ok
+test test_u8_max_accumulation_without_overflow ... ok
+test test_validate_vector_empty_and_large_valid_slices ... ok
+test test_validate_vector_nan_and_inf_at_boundary_indices ... ok
+test test_zero_vector_cosine_distance ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/kernel_reference_tests.rs (target/release/deps/kernel_reference_tests-f76870d9fafc9deb)
+
+running 6 tests
+test test_explicit_lengths_f32_all_kernels ... ok
+test test_explicit_lengths_f32_bytes_all_kernels ... ok
+test test_explicit_lengths_u8_all_kernels ... ok
+test test_proptest_fixed_seed_f32 ... ok
+test test_proptest_fixed_seed_u8 ... ok
+test test_unaligned_slices_all_lengths ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/quantized_and_mixed_precision_tests.rs (target/release/deps/quantized_and_mixed_precision_tests-267dba81582f2392)
+
+running 11 tests
+test test_avx512_vnni_dpbusd_signed_unsigned_wrapping_semantics ... ok
+test test_cosine_similarity_parts_u8_varying_vector_magnitudes ... ok
+test test_dequantized_euclidean_distance_f32_u8 ... ok
+test test_euclidean_distance_sq_f32_u8_per_dimension_alphas_and_mins ... ok
+test test_mixed_precision_cosine_similarity_parts_f32_u8 ... ok
+test test_mixed_precision_dot_product_f32_u8_differential ... ok
+test test_normalized_vector_self_cosine_distance_is_zero ... ok
+test test_sq8_quantization_reconstruction_accuracy ... ok
+test test_u8_dot_product_large_range_values ... ok
+test test_u8_metrics_all_ones_inputs ... ok
+test test_u8_metrics_all_zero_inputs ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/simd_cross_validation.rs (target/release/deps/simd_cross_validation-b087f428591339f9)
+
+running 16 tests
+test simd_vs_scalar_cosine_f32 ... ok
+test simd_vs_scalar_cosine_f32_bytes ... ok
+test simd_vs_scalar_cosine_similarity_parts_u8 ... ok
+test simd_vs_scalar_dot_product_f32 ... ok
+test simd_vs_scalar_dot_product_f32_bytes ... ok
+test simd_vs_scalar_dot_product_u8 ... ok
+test simd_vs_scalar_euclidean_f32 ... ok
+test simd_vs_scalar_euclidean_f32_bytes ... ok
+test simd_vs_scalar_euclidean_sq_u8 ... ok
+test simd_vs_scalar_u8_1_to_4097_unaligned ... ok
+test test_s1_zero_vector_and_l2_norm ... ok
+test test_s2_l2_distance_correctness ... ok
+test test_s3_overflow_behavior ... ok
+test test_s4_1000_pairs_equivalence_threshold ... ok
+test test_simd_remainder_boundary_lengths_f32 ... ok
+test test_simd_remainder_boundary_lengths_u8 ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+

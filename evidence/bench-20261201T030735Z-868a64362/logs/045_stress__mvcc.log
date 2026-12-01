@@ -1,0 +1,1702 @@
+
+$ cargo test --release -p contextra-mvcc --locked --no-fail-fast --no-run --lib --test audit_regression_tests --test b16_reproduction --test campaign_cov_ssi_coarsening --test campaign_cov_tx_buffer_reap --test campaign_j42_ssi --test history_anomaly_checker --test isolation_tests --test loom_snapshot_registry --test ssi_coarsening_proptest --test ssi_determinism_proptest --test ssi_forget_and_bounds --test ssi_hardening --test ssi_metrics_observability --test ssi_sentinel_guard_tests --test ssi_write_skew --test tx_buffer_byte_budget --test visibility_proptest
+   Compiling contextra-mvcc v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-mvcc)
+    Finished `release` profile [optimized] target(s) in 3m 04s
+  Executable unittests src/lib.rs (target/release/deps/contextra_mvcc-6cc49b6d75c8afa2)
+  Executable tests/audit_regression_tests.rs (target/release/deps/audit_regression_tests-c5c04591a9714be0)
+  Executable tests/b16_reproduction.rs (target/release/deps/b16_reproduction-1c070b2a52dd15c3)
+  Executable tests/campaign_cov_ssi_coarsening.rs (target/release/deps/campaign_cov_ssi_coarsening-f99ea7359f4b50e0)
+  Executable tests/campaign_cov_tx_buffer_reap.rs (target/release/deps/campaign_cov_tx_buffer_reap-778e063bfbb4cec1)
+  Executable tests/campaign_j42_ssi.rs (target/release/deps/campaign_j42_ssi-e79889df07319158)
+  Executable tests/history_anomaly_checker.rs (target/release/deps/history_anomaly_checker-91628d0ab2d27a70)
+  Executable tests/isolation_tests.rs (target/release/deps/isolation_tests-b3ca1fde91a8f356)
+  Executable tests/loom_snapshot_registry.rs (target/release/deps/loom_snapshot_registry-ee56c8cbcf69cea4)
+  Executable tests/ssi_coarsening_proptest.rs (target/release/deps/ssi_coarsening_proptest-cbc4846fe8ed0207)
+  Executable tests/ssi_determinism_proptest.rs (target/release/deps/ssi_determinism_proptest-210b62c7c8ccb6b6)
+  Executable tests/ssi_forget_and_bounds.rs (target/release/deps/ssi_forget_and_bounds-723335030d680c2e)
+  Executable tests/ssi_hardening.rs (target/release/deps/ssi_hardening-dc1c38a5b668bb83)
+  Executable tests/ssi_metrics_observability.rs (target/release/deps/ssi_metrics_observability-c337f3328c011929)
+  Executable tests/ssi_sentinel_guard_tests.rs (target/release/deps/ssi_sentinel_guard_tests-789fb3a8d66ae70d)
+  Executable tests/ssi_write_skew.rs (target/release/deps/ssi_write_skew-4d1b3d2c91ed1669)
+  Executable tests/tx_buffer_byte_budget.rs (target/release/deps/tx_buffer_byte_budget-a9497c341e68bcc1)
+  Executable tests/visibility_proptest.rs (target/release/deps/visibility_proptest-8dc854054ff963a2)
+
+##### par#1: cargo test --release -p contextra-mvcc --locked --no-fail-fast --lib --test audit_regression_tests --test b16_reproduction --test campaign_cov_ssi_coarsening --test campaign_cov_tx_buffer_reap --test campaign_j42_ssi --test history_anomaly_checker --test isolation_tests --test loom_snapshot_registry --test ssi_coarsening_proptest --test ssi_determinism_proptest --test ssi_forget_and_bounds --test ssi_hardening --test ssi_metrics_observability --test ssi_sentinel_guard_tests --test ssi_write_skew --test tx_buffer_byte_budget --test visibility_proptest --
+    Finished `release` profile [optimized] target(s) in 0.24s
+     Running unittests src/lib.rs (target/release/deps/contextra_mvcc-6cc49b6d75c8afa2)
+
+running 60 tests
+test seq_log::tests::test_seq_log_entry_is_visible_o1 ... ok
+test seq_log::tests::test_sequence_log_compact ... ok
+test seq_log::tests::test_sequence_log_changes_since ... ok
+test seq_log::tests::test_sequence_log_edge_cases ... ok
+test seq_log::tests::test_sequence_log_insert_delete_visibility ... ok
+test seq_log::tests::test_sequence_log_pin_ttl_and_expiration ... ok
+test seq_log::tests::test_sequence_log_pin_ttl_custom_duration ... ok
+test seq_log::tests::test_sequence_log_pinning_and_retention ... ok
+test seq_log::tests::test_sequence_log_reinsert_after_delete ... ok
+test seq_log::tests::test_sequence_log_tombstones_and_updates_follow_same_law ... ok
+test seq_log::tests::test_sequence_log_zero_panic_time_arithmetic ... ok
+test snapshot::tests::test_double_registration_and_sequential_drop ... ok
+test snapshot::tests::test_min_read_snapshot_and_min_for_compaction_and_tenant_revoke ... ok
+test snapshot::tests::test_multiple_snapshots_min_calc ... ok
+test snapshot::tests::test_pin_unpin ... ok
+test snapshot::tests::test_ref_counting ... ok
+test snapshot::tests::test_seq_no_tombstone_masking ... ok
+test snapshot::tests::test_snapshot_panic_free_safety ... ok
+test snapshot::tests::test_snapshot_registry_basic ... ok
+test snapshot::tests::test_snapshot_registry_reap_expired_pins ... ok
+test snapshot::tests::test_snapshot_registry_try_register_capacity_limit ... ok
+test snapshot::tests::test_tenant_isolation_revocation_guarantee ... ok
+test snapshot::tests::test_tst_mvcc_01_b_m1_revoke_then_drop_preserves_other_tenant ... ok
+test snapshot::tests::test_tst_mvcc_03_unpin_only_removes_pins_oldest_first ... ok
+test snapshot::tests::test_tst_mvcc_04_revoke_covering_report_pins_guards_and_tenantless ... ok
+test snapshot::tests::test_tst_mvcc_05_guard_is_revoked_on_revoke_and_reap ... ok
+test snapshot::tests::test_tst_mvcc_06_reap_expired_policy_and_sorting ... ok
+test snapshot::tests::test_tst_mvcc_07_blockers_up_to_limit_and_order ... ok
+test snapshot::tests::test_unpin_unknown_seq_no_does_not_panic ... ok
+test ssi::tests::test_read_set_basic ... ok
+test ssi::tests::test_validator_batch_commit_keys ... ok
+test ssi::tests::test_validator_conflict_detected ... ok
+test ssi::tests::test_validator_no_conflict ... ok
+test ssi::tests::test_validator_with_sequence_log ... ok
+test snapshot::tests::test_tst_mvcc_09_concurrent_register_drop_revoke_reap ... ok
+test tx_buffer::tests::test_index_op_helpers ... ok
+test snapshot::tests::test_prop_snapshot_pin_unpin_interleaving ... ok
+test tx_buffer::tests::test_is_key_staged_for_tx_semantics ... ok
+test snapshot::tests::test_prop_snapshot_registry_min_active ... ok
+test tx_buffer::tests::test_has_tx_concurrent ... ok
+test snapshot::tests::test_prop_tst_mvcc_02_double_release_and_state_machine ... ok
+test tx_buffer::tests::test_tx_buffer_config ... ok
+test tx_buffer::tests::test_tx_buffer_discard ... ok
+test tx_buffer::tests::test_tx_buffer_read_set_tracking ... ok
+test tx_buffer::tests::test_tx_buffer_reap_orphans ... ok
+test tx_buffer::tests::test_tx_buffer_reap_orphans_bounded_capping ... ok
+test snapshot::tests::test_prop_snapshot_register_unregister_stress ... ok
+test tx_buffer::tests::test_tx_buffer_stage_many_and_max_ops_constant ... ok
+test tx_buffer::tests::test_tx_buffer_reap_orphans_deterministic_time_injection ... ok
+test tx_buffer::tests::test_tx_buffer_stage_many_exceeds_capacity ... ok
+test tx_buffer::tests::test_tx_buffer_validate_pending_ops ... ok
+test tx_buffer::tests::test_tx_buffer_zero_shards_defaults_to_one ... ok
+test tx_buffer::tests::test_txbuffer_respects_max_ops_limit ... ok
+test tx_buffer::tests::test_txbuffer_default_config_allows_normal_workload ... ok
+test tx_buffer::tests::test_prop_tx_buffer_stage_drain_stage_lifecycle ... ok
+test tx_buffer::tests::test_prop_tx_buffer_partial_discard_isolation ... ok
+test tx_buffer::tests::test_concurrent_stage_no_data_loss ... ok
+test tx_buffer::tests::test_prop_tx_buffer_isolation ... ok
+test tx_buffer::tests::test_prop_tx_buffer_reap_is_complete ... ok
+test snapshot::tests::test_tst_mvcc_08_registration_id_monotonic_and_unique_1m ... ok
+
+test result: ok. 60 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.76s
+
+     Running tests/audit_regression_tests.rs (target/release/deps/audit_regression_tests-c5c04591a9714be0)
+
+running 4 tests
+test test_forget_from_restores_earlier_commit_history ... ok
+test test_tombstone_bit_masking_in_read_set_and_validator ... ok
+test test_tombstone_bit_masking_in_seq_log ... ok
+test test_tombstone_bit_masking_in_tx_buffer ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/b16_reproduction.rs (target/release/deps/b16_reproduction-1c070b2a52dd15c3)
+
+running 4 tests
+test test_b16_coarsening_prevents_false_negatives ... ok
+test test_fail_closed_snapshot_pruned_still_enforced_after_coarsening ... ok
+test test_long_lived_snapshot_pin_blocker_alarm ... ok
+test test_b16_reproduction_capacity_total_outage_resolved ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/campaign_cov_ssi_coarsening.rs (target/release/deps/campaign_cov_ssi_coarsening-f99ea7359f4b50e0)
+
+running 1 test
+test test_ssi_coarsening_trigger_and_diagnose_pruning_blocker ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/campaign_cov_tx_buffer_reap.rs (target/release/deps/campaign_cov_tx_buffer_reap-778e063bfbb4cec1)
+
+running 1 test
+test test_tx_buffer_reap_orphans_bounded_exact_capping_and_time_injection ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/campaign_j42_ssi.rs (target/release/deps/campaign_j42_ssi-e79889df07319158)
+
+running 2 tests
+test test_campaign_j42_ssi_counter_factual_mutation_check ... ok
+test test_campaign_j42_ssi_write_skew_oracle_verification ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/history_anomaly_checker.rs (target/release/deps/history_anomaly_checker-91628d0ab2d27a70)
+
+running 5 tests
+test test_brute_force_serializability_of_ssi_admitted_histories ... ok
+test test_elle_checker_detects_write_skew_cycle ... ok
+test test_ssi_fekete_read_only_anomaly_detection ... ok
+test test_sentinel_boundary_values_and_tombstone_bit ... ok
+test test_ssi_prevents_on_call_doctor_write_skew ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/isolation_tests.rs (target/release/deps/isolation_tests-b3ca1fde91a8f356)
+
+running 29 tests
+test test_isolation_handcrafted_read_your_own_writes_lifecycle ... ok
+test test_isolation_handcrafted_snapshot_never_sees_future_commits ... ok
+test test_isolation_longest_active_pin_diagnostics_manual_clock ... ok
+test test_isolation_handcrafted_write_conflict_detection_and_disjoint_reads ... ok
+test test_isolation_lost_update_atomic_validate_and_record ... ok
+test test_isolation_lost_update_concurrent_counter_increment ... ok
+test test_isolation_phantom_read_multiple_range_prefixes ... ok
+test test_isolation_phantom_read_unrelated_prefix_succeeds ... ok
+test test_isolation_phantom_read_prefix_match_conflicts ... ok
+test test_isolation_pin_expiration_sequence_log_manual_clock ... ok
+test test_isolation_pin_expiration_snapshot_registry_manual_clock ... ok
+test test_isolation_seq_log_boundary_seq_numbers ... ok
+test test_isolation_read_only_snapshot_never_aborted_by_writes ... ok
+test test_isolation_seq_log_compaction_retains_active_versions ... ok
+test test_isolation_read_set_min_snapshot_seq_tracking ... ok
+test test_isolation_read_only_snapshot_empty_read_set_always_valid ... ok
+test test_isolation_snapshot_registry_out_of_order_guard_drop ... ok
+test test_isolation_seq_log_tombstone_bit_masking ... ok
+test test_isolation_snapshot_registry_ref_counting_same_seq ... ok
+test test_isolation_ssi_validator_with_sequence_log_conflict ... ok
+test test_isolation_tx_buffer_bounded_ops_limit ... ok
+test test_isolation_multithreaded_snapshot_registry_concurrency ... ok
+test test_isolation_multithreaded_ssi_validator_concurrent_commits ... ok
+test test_isolation_tx_buffer_orphan_reaping_manual_clock ... ok
+test test_isolation_tx_buffer_tx_staged_bytes_budget ... ok
+test test_isolation_write_skew_classic_bank_account ... ok
+test test_isolation_write_skew_non_overlapping_read_sets_succeed ... ok
+test test_isolation_write_skew_overlapping_reads_disjoint_writes ... ok
+test test_isolation_multithreaded_tx_buffer_sharded_concurrency ... ok
+
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/loom_snapshot_registry.rs (target/release/deps/loom_snapshot_registry-ee56c8cbcf69cea4)
+
+running 1 test
+test normal_tests::test_concurrent_snapshot_registry_stress ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ssi_coarsening_proptest.rs (target/release/deps/ssi_coarsening_proptest-cbc4846fe8ed0207)
+
+running 1 test
+test prop_ssi_coarsening_zero_false_negatives ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/ssi_determinism_proptest.rs (target/release/deps/ssi_determinism_proptest-210b62c7c8ccb6b6)
+
+running 1 test
+test prop_ssi_validation_is_100_percent_deterministic ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/ssi_forget_and_bounds.rs (target/release/deps/ssi_forget_and_bounds-723335030d680c2e)
+
+running 3 tests
+test forget_from_removes_keys_of_failed_batch ... ok
+test phantom_prefix_conflict ... ok
+test committed_writes_bounded ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.67s
+
+     Running tests/ssi_hardening.rs (target/release/deps/ssi_hardening-dc1c38a5b668bb83)
+
+running 6 tests
+test test_fail_closed_validation ... ok
+test test_min_read_snapshot_across_shards ... ok
+test test_prune_through_mechanics ... ok
+test test_try_register_read_limit_and_updates ... ok
+test prop_prune_equivalence_above_watermark ... ok
+test test_validate_and_record_atomicity ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/ssi_metrics_observability.rs (target/release/deps/ssi_metrics_observability-c337f3328c011929)
+
+running 3 tests
+test test_ssi_metrics_observability_hot_swap_consistency ... ok
+test test_ssi_metrics_observability_threshold_and_coarsening ... ok
+test test_ssi_metrics_observability_long_pin_duration ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ssi_sentinel_guard_tests.rs (target/release/deps/ssi_sentinel_guard_tests-789fb3a8d66ae70d)
+
+running 1 test
+test test_ssi_prune_through_rejects_sentinel_and_tombstone ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ssi_write_skew.rs (target/release/deps/ssi_write_skew-4d1b3d2c91ed1669)
+
+running 3 tests
+test test_classic_write_skew_conflict_detected ... ok
+test test_storage_independent_anti_dependency_cycle_detection ... ok
+test test_disjoint_read_write_sets_succeed ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/tx_buffer_byte_budget.rs (target/release/deps/tx_buffer_byte_budget-a9497c341e68bcc1)
+
+running 2 tests
+test tx_buffer_byte_budget_exceeded ... ok
+test tx_buffer_byte_budget_freed_on_drain_discard_reap ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/visibility_proptest.rs (target/release/deps/visibility_proptest-8dc854054ff963a2)
+
+running 2 tests
+test prop_mvcc_visibility_explicit_boundary_cases ... ok
+test prop_mvcc_visibility_matches_reference_10k ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+##### t1#2: cargo test --release -p contextra-mvcc --locked --no-fail-fast --lib --test audit_regression_tests --test b16_reproduction --test campaign_cov_ssi_coarsening --test campaign_cov_tx_buffer_reap --test campaign_j42_ssi --test history_anomaly_checker --test isolation_tests --test loom_snapshot_registry --test ssi_coarsening_proptest --test ssi_determinism_proptest --test ssi_forget_and_bounds --test ssi_hardening --test ssi_metrics_observability --test ssi_sentinel_guard_tests --test ssi_write_skew --test tx_buffer_byte_budget --test visibility_proptest -- --test-threads=1
+    Finished `release` profile [optimized] target(s) in 0.20s
+     Running unittests src/lib.rs (target/release/deps/contextra_mvcc-6cc49b6d75c8afa2)
+
+running 60 tests
+test seq_log::tests::test_seq_log_entry_is_visible_o1 ... ok
+test seq_log::tests::test_sequence_log_changes_since ... ok
+test seq_log::tests::test_sequence_log_compact ... ok
+test seq_log::tests::test_sequence_log_edge_cases ... ok
+test seq_log::tests::test_sequence_log_insert_delete_visibility ... ok
+test seq_log::tests::test_sequence_log_pin_ttl_and_expiration ... ok
+test seq_log::tests::test_sequence_log_pin_ttl_custom_duration ... ok
+test seq_log::tests::test_sequence_log_pinning_and_retention ... ok
+test seq_log::tests::test_sequence_log_reinsert_after_delete ... ok
+test seq_log::tests::test_sequence_log_tombstones_and_updates_follow_same_law ... ok
+test seq_log::tests::test_sequence_log_zero_panic_time_arithmetic ... ok
+test snapshot::tests::test_double_registration_and_sequential_drop ... ok
+test snapshot::tests::test_min_read_snapshot_and_min_for_compaction_and_tenant_revoke ... ok
+test snapshot::tests::test_multiple_snapshots_min_calc ... ok
+test snapshot::tests::test_pin_unpin ... ok
+test snapshot::tests::test_prop_snapshot_pin_unpin_interleaving ... ok
+test snapshot::tests::test_prop_snapshot_register_unregister_stress ... ok
+test snapshot::tests::test_prop_snapshot_registry_min_active ... ok
+test snapshot::tests::test_prop_tst_mvcc_02_double_release_and_state_machine ... ok
+test snapshot::tests::test_ref_counting ... ok
+test snapshot::tests::test_seq_no_tombstone_masking ... ok
+test snapshot::tests::test_snapshot_panic_free_safety ... ok
+test snapshot::tests::test_snapshot_registry_basic ... ok
+test snapshot::tests::test_snapshot_registry_reap_expired_pins ... ok
+test snapshot::tests::test_snapshot_registry_try_register_capacity_limit ... ok
+test snapshot::tests::test_tenant_isolation_revocation_guarantee ... ok
+test snapshot::tests::test_tst_mvcc_01_b_m1_revoke_then_drop_preserves_other_tenant ... ok
+test snapshot::tests::test_tst_mvcc_03_unpin_only_removes_pins_oldest_first ... ok
+test snapshot::tests::test_tst_mvcc_04_revoke_covering_report_pins_guards_and_tenantless ... ok
+test snapshot::tests::test_tst_mvcc_05_guard_is_revoked_on_revoke_and_reap ... ok
+test snapshot::tests::test_tst_mvcc_06_reap_expired_policy_and_sorting ... ok
+test snapshot::tests::test_tst_mvcc_07_blockers_up_to_limit_and_order ... ok
+test snapshot::tests::test_tst_mvcc_08_registration_id_monotonic_and_unique_1m ... ok
+test snapshot::tests::test_tst_mvcc_09_concurrent_register_drop_revoke_reap ... ok
+test snapshot::tests::test_unpin_unknown_seq_no_does_not_panic ... ok
+test ssi::tests::test_read_set_basic ... ok
+test ssi::tests::test_validator_batch_commit_keys ... ok
+test ssi::tests::test_validator_conflict_detected ... ok
+test ssi::tests::test_validator_no_conflict ... ok
+test ssi::tests::test_validator_with_sequence_log ... ok
+test tx_buffer::tests::test_concurrent_stage_no_data_loss ... ok
+test tx_buffer::tests::test_has_tx_concurrent ... ok
+test tx_buffer::tests::test_index_op_helpers ... ok
+test tx_buffer::tests::test_is_key_staged_for_tx_semantics ... ok
+test tx_buffer::tests::test_prop_tx_buffer_isolation ... ok
+test tx_buffer::tests::test_prop_tx_buffer_partial_discard_isolation ... ok
+test tx_buffer::tests::test_prop_tx_buffer_reap_is_complete ... ok
+test tx_buffer::tests::test_prop_tx_buffer_stage_drain_stage_lifecycle ... ok
+test tx_buffer::tests::test_tx_buffer_config ... ok
+test tx_buffer::tests::test_tx_buffer_discard ... ok
+test tx_buffer::tests::test_tx_buffer_read_set_tracking ... ok
+test tx_buffer::tests::test_tx_buffer_reap_orphans ... ok
+test tx_buffer::tests::test_tx_buffer_reap_orphans_bounded_capping ... ok
+test tx_buffer::tests::test_tx_buffer_reap_orphans_deterministic_time_injection ... ok
+test tx_buffer::tests::test_tx_buffer_stage_many_and_max_ops_constant ... ok
+test tx_buffer::tests::test_tx_buffer_stage_many_exceeds_capacity ... ok
+test tx_buffer::tests::test_tx_buffer_validate_pending_ops ... ok
+test tx_buffer::tests::test_tx_buffer_zero_shards_defaults_to_one ... ok
+test tx_buffer::tests::test_txbuffer_default_config_allows_normal_workload ... ok
+test tx_buffer::tests::test_txbuffer_respects_max_ops_limit ... ok
+
+test result: ok. 60 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.77s
+
+     Running tests/audit_regression_tests.rs (target/release/deps/audit_regression_tests-c5c04591a9714be0)
+
+running 4 tests
+test test_forget_from_restores_earlier_commit_history ... ok
+test test_tombstone_bit_masking_in_read_set_and_validator ... ok
+test test_tombstone_bit_masking_in_seq_log ... ok
+test test_tombstone_bit_masking_in_tx_buffer ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/b16_reproduction.rs (target/release/deps/b16_reproduction-1c070b2a52dd15c3)
+
+running 4 tests
+test test_b16_coarsening_prevents_false_negatives ... ok
+test test_b16_reproduction_capacity_total_outage_resolved ... ok
+test test_fail_closed_snapshot_pruned_still_enforced_after_coarsening ... ok
+test test_long_lived_snapshot_pin_blocker_alarm ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/campaign_cov_ssi_coarsening.rs (target/release/deps/campaign_cov_ssi_coarsening-f99ea7359f4b50e0)
+
+running 1 test
+test test_ssi_coarsening_trigger_and_diagnose_pruning_blocker ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/campaign_cov_tx_buffer_reap.rs (target/release/deps/campaign_cov_tx_buffer_reap-778e063bfbb4cec1)
+
+running 1 test
+test test_tx_buffer_reap_orphans_bounded_exact_capping_and_time_injection ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/campaign_j42_ssi.rs (target/release/deps/campaign_j42_ssi-e79889df07319158)
+
+running 2 tests
+test test_campaign_j42_ssi_counter_factual_mutation_check ... ok
+test test_campaign_j42_ssi_write_skew_oracle_verification ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/history_anomaly_checker.rs (target/release/deps/history_anomaly_checker-91628d0ab2d27a70)
+
+running 5 tests
+test test_brute_force_serializability_of_ssi_admitted_histories ... ok
+test test_elle_checker_detects_write_skew_cycle ... ok
+test test_sentinel_boundary_values_and_tombstone_bit ... ok
+test test_ssi_fekete_read_only_anomaly_detection ... ok
+test test_ssi_prevents_on_call_doctor_write_skew ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/isolation_tests.rs (target/release/deps/isolation_tests-b3ca1fde91a8f356)
+
+running 29 tests
+test test_isolation_handcrafted_read_your_own_writes_lifecycle ... ok
+test test_isolation_handcrafted_snapshot_never_sees_future_commits ... ok
+test test_isolation_handcrafted_write_conflict_detection_and_disjoint_reads ... ok
+test test_isolation_longest_active_pin_diagnostics_manual_clock ... ok
+test test_isolation_lost_update_atomic_validate_and_record ... ok
+test test_isolation_lost_update_concurrent_counter_increment ... ok
+test test_isolation_multithreaded_snapshot_registry_concurrency ... ok
+test test_isolation_multithreaded_ssi_validator_concurrent_commits ... ok
+test test_isolation_multithreaded_tx_buffer_sharded_concurrency ... ok
+test test_isolation_phantom_read_multiple_range_prefixes ... ok
+test test_isolation_phantom_read_prefix_match_conflicts ... ok
+test test_isolation_phantom_read_unrelated_prefix_succeeds ... ok
+test test_isolation_pin_expiration_sequence_log_manual_clock ... ok
+test test_isolation_pin_expiration_snapshot_registry_manual_clock ... ok
+test test_isolation_read_only_snapshot_empty_read_set_always_valid ... ok
+test test_isolation_read_only_snapshot_never_aborted_by_writes ... ok
+test test_isolation_read_set_min_snapshot_seq_tracking ... ok
+test test_isolation_seq_log_boundary_seq_numbers ... ok
+test test_isolation_seq_log_compaction_retains_active_versions ... ok
+test test_isolation_seq_log_tombstone_bit_masking ... ok
+test test_isolation_snapshot_registry_out_of_order_guard_drop ... ok
+test test_isolation_snapshot_registry_ref_counting_same_seq ... ok
+test test_isolation_ssi_validator_with_sequence_log_conflict ... ok
+test test_isolation_tx_buffer_bounded_ops_limit ... ok
+test test_isolation_tx_buffer_orphan_reaping_manual_clock ... ok
+test test_isolation_tx_buffer_tx_staged_bytes_budget ... ok
+test test_isolation_write_skew_classic_bank_account ... ok
+test test_isolation_write_skew_non_overlapping_read_sets_succeed ... ok
+test test_isolation_write_skew_overlapping_reads_disjoint_writes ... ok
+
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/loom_snapshot_registry.rs (target/release/deps/loom_snapshot_registry-ee56c8cbcf69cea4)
+
+running 1 test
+test normal_tests::test_concurrent_snapshot_registry_stress ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ssi_coarsening_proptest.rs (target/release/deps/ssi_coarsening_proptest-cbc4846fe8ed0207)
+
+running 1 test
+test prop_ssi_coarsening_zero_false_negatives ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/ssi_determinism_proptest.rs (target/release/deps/ssi_determinism_proptest-210b62c7c8ccb6b6)
+
+running 1 test
+test prop_ssi_validation_is_100_percent_deterministic ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/ssi_forget_and_bounds.rs (target/release/deps/ssi_forget_and_bounds-723335030d680c2e)
+
+running 3 tests
+test committed_writes_bounded ... ok
+test forget_from_removes_keys_of_failed_batch ... ok
+test phantom_prefix_conflict ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.63s
+
+     Running tests/ssi_hardening.rs (target/release/deps/ssi_hardening-dc1c38a5b668bb83)
+
+running 6 tests
+test prop_prune_equivalence_above_watermark ... ok
+test test_fail_closed_validation ... ok
+test test_min_read_snapshot_across_shards ... ok
+test test_prune_through_mechanics ... ok
+test test_try_register_read_limit_and_updates ... ok
+test test_validate_and_record_atomicity ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/ssi_metrics_observability.rs (target/release/deps/ssi_metrics_observability-c337f3328c011929)
+
+running 3 tests
+test test_ssi_metrics_observability_hot_swap_consistency ... ok
+test test_ssi_metrics_observability_long_pin_duration ... ok
+test test_ssi_metrics_observability_threshold_and_coarsening ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ssi_sentinel_guard_tests.rs (target/release/deps/ssi_sentinel_guard_tests-789fb3a8d66ae70d)
+
+running 1 test
+test test_ssi_prune_through_rejects_sentinel_and_tombstone ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ssi_write_skew.rs (target/release/deps/ssi_write_skew-4d1b3d2c91ed1669)
+
+running 3 tests
+test test_classic_write_skew_conflict_detected ... ok
+test test_disjoint_read_write_sets_succeed ... ok
+test test_storage_independent_anti_dependency_cycle_detection ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/tx_buffer_byte_budget.rs (target/release/deps/tx_buffer_byte_budget-a9497c341e68bcc1)
+
+running 2 tests
+test tx_buffer_byte_budget_exceeded ... ok
+test tx_buffer_byte_budget_freed_on_drain_discard_reap ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/visibility_proptest.rs (target/release/deps/visibility_proptest-8dc854054ff963a2)
+
+running 2 tests
+test prop_mvcc_visibility_explicit_boundary_cases ... ok
+test prop_mvcc_visibility_matches_reference_10k ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+##### t2n#3: cargo test --release -p contextra-mvcc --locked --no-fail-fast --lib --test audit_regression_tests --test b16_reproduction --test campaign_cov_ssi_coarsening --test campaign_cov_tx_buffer_reap --test campaign_j42_ssi --test history_anomaly_checker --test isolation_tests --test loom_snapshot_registry --test ssi_coarsening_proptest --test ssi_determinism_proptest --test ssi_forget_and_bounds --test ssi_hardening --test ssi_metrics_observability --test ssi_sentinel_guard_tests --test ssi_write_skew --test tx_buffer_byte_budget --test visibility_proptest -- --test-threads=16
+    Finished `release` profile [optimized] target(s) in 0.19s
+     Running unittests src/lib.rs (target/release/deps/contextra_mvcc-6cc49b6d75c8afa2)
+
+running 60 tests
+test seq_log::tests::test_seq_log_entry_is_visible_o1 ... ok
+test seq_log::tests::test_sequence_log_changes_since ... ok
+test seq_log::tests::test_sequence_log_compact ... ok
+test seq_log::tests::test_sequence_log_edge_cases ... ok
+test seq_log::tests::test_sequence_log_insert_delete_visibility ... ok
+test seq_log::tests::test_sequence_log_pin_ttl_and_expiration ... ok
+test seq_log::tests::test_sequence_log_pin_ttl_custom_duration ... ok
+test seq_log::tests::test_sequence_log_pinning_and_retention ... ok
+test seq_log::tests::test_sequence_log_reinsert_after_delete ... ok
+test seq_log::tests::test_sequence_log_tombstones_and_updates_follow_same_law ... ok
+test seq_log::tests::test_sequence_log_zero_panic_time_arithmetic ... ok
+test snapshot::tests::test_double_registration_and_sequential_drop ... ok
+test snapshot::tests::test_min_read_snapshot_and_min_for_compaction_and_tenant_revoke ... ok
+test snapshot::tests::test_multiple_snapshots_min_calc ... ok
+test snapshot::tests::test_pin_unpin ... ok
+test snapshot::tests::test_ref_counting ... ok
+test snapshot::tests::test_snapshot_panic_free_safety ... ok
+test snapshot::tests::test_snapshot_registry_try_register_capacity_limit ... ok
+test snapshot::tests::test_tenant_isolation_revocation_guarantee ... ok
+test snapshot::tests::test_tst_mvcc_01_b_m1_revoke_then_drop_preserves_other_tenant ... ok
+test snapshot::tests::test_tst_mvcc_03_unpin_only_removes_pins_oldest_first ... ok
+test snapshot::tests::test_tst_mvcc_05_guard_is_revoked_on_revoke_and_reap ... ok
+test snapshot::tests::test_snapshot_registry_reap_expired_pins ... ok
+test snapshot::tests::test_tst_mvcc_04_revoke_covering_report_pins_guards_and_tenantless ... ok
+test snapshot::tests::test_seq_no_tombstone_masking ... ok
+test snapshot::tests::test_tst_mvcc_07_blockers_up_to_limit_and_order ... ok
+test ssi::tests::test_validator_conflict_detected ... ok
+test snapshot::tests::test_snapshot_registry_basic ... ok
+test ssi::tests::test_validator_batch_commit_keys ... ok
+test snapshot::tests::test_tst_mvcc_06_reap_expired_policy_and_sorting ... ok
+test ssi::tests::test_read_set_basic ... ok
+test snapshot::tests::test_unpin_unknown_seq_no_does_not_panic ... ok
+test ssi::tests::test_validator_no_conflict ... ok
+test ssi::tests::test_validator_with_sequence_log ... ok
+test tx_buffer::tests::test_tx_buffer_discard ... ok
+test tx_buffer::tests::test_index_op_helpers ... ok
+test tx_buffer::tests::test_tx_buffer_read_set_tracking ... ok
+test snapshot::tests::test_tst_mvcc_09_concurrent_register_drop_revoke_reap ... ok
+test tx_buffer::tests::test_is_key_staged_for_tx_semantics ... ok
+test tx_buffer::tests::test_tx_buffer_config ... ok
+test tx_buffer::tests::test_has_tx_concurrent ... ok
+test snapshot::tests::test_prop_snapshot_registry_min_active ... ok
+test snapshot::tests::test_prop_snapshot_pin_unpin_interleaving ... ok
+test tx_buffer::tests::test_tx_buffer_reap_orphans ... ok
+test tx_buffer::tests::test_tx_buffer_reap_orphans_bounded_capping ... ok
+test tx_buffer::tests::test_tx_buffer_validate_pending_ops ... ok
+test tx_buffer::tests::test_tx_buffer_stage_many_exceeds_capacity ... ok
+test tx_buffer::tests::test_tx_buffer_zero_shards_defaults_to_one ... ok
+test snapshot::tests::test_prop_tst_mvcc_02_double_release_and_state_machine ... ok
+test tx_buffer::tests::test_tx_buffer_stage_many_and_max_ops_constant ... ok
+test tx_buffer::tests::test_txbuffer_respects_max_ops_limit ... ok
+test tx_buffer::tests::test_txbuffer_default_config_allows_normal_workload ... ok
+test tx_buffer::tests::test_tx_buffer_reap_orphans_deterministic_time_injection ... ok
+test tx_buffer::tests::test_prop_tx_buffer_stage_drain_stage_lifecycle ... ok
+test tx_buffer::tests::test_prop_tx_buffer_partial_discard_isolation ... ok
+test snapshot::tests::test_prop_snapshot_register_unregister_stress ... ok
+test tx_buffer::tests::test_concurrent_stage_no_data_loss ... ok
+test tx_buffer::tests::test_prop_tx_buffer_isolation ... ok
+test tx_buffer::tests::test_prop_tx_buffer_reap_is_complete ... ok
+test snapshot::tests::test_tst_mvcc_08_registration_id_monotonic_and_unique_1m ... ok
+
+test result: ok. 60 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.49s
+
+     Running tests/audit_regression_tests.rs (target/release/deps/audit_regression_tests-c5c04591a9714be0)
+
+running 4 tests
+test test_forget_from_restores_earlier_commit_history ... ok
+test test_tombstone_bit_masking_in_read_set_and_validator ... ok
+test test_tombstone_bit_masking_in_seq_log ... ok
+test test_tombstone_bit_masking_in_tx_buffer ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/b16_reproduction.rs (target/release/deps/b16_reproduction-1c070b2a52dd15c3)
+
+running 4 tests
+test test_b16_coarsening_prevents_false_negatives ... ok
+test test_fail_closed_snapshot_pruned_still_enforced_after_coarsening ... ok
+test test_b16_reproduction_capacity_total_outage_resolved ... ok
+test test_long_lived_snapshot_pin_blocker_alarm ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/campaign_cov_ssi_coarsening.rs (target/release/deps/campaign_cov_ssi_coarsening-f99ea7359f4b50e0)
+
+running 1 test
+test test_ssi_coarsening_trigger_and_diagnose_pruning_blocker ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/campaign_cov_tx_buffer_reap.rs (target/release/deps/campaign_cov_tx_buffer_reap-778e063bfbb4cec1)
+
+running 1 test
+test test_tx_buffer_reap_orphans_bounded_exact_capping_and_time_injection ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/campaign_j42_ssi.rs (target/release/deps/campaign_j42_ssi-e79889df07319158)
+
+running 2 tests
+test test_campaign_j42_ssi_write_skew_oracle_verification ... ok
+test test_campaign_j42_ssi_counter_factual_mutation_check ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/history_anomaly_checker.rs (target/release/deps/history_anomaly_checker-91628d0ab2d27a70)
+
+running 5 tests
+test test_elle_checker_detects_write_skew_cycle ... ok
+test test_brute_force_serializability_of_ssi_admitted_histories ... ok
+test test_sentinel_boundary_values_and_tombstone_bit ... ok
+test test_ssi_fekete_read_only_anomaly_detection ... ok
+test test_ssi_prevents_on_call_doctor_write_skew ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/isolation_tests.rs (target/release/deps/isolation_tests-b3ca1fde91a8f356)
+
+running 29 tests
+test test_isolation_handcrafted_read_your_own_writes_lifecycle ... ok
+test test_isolation_handcrafted_snapshot_never_sees_future_commits ... ok
+test test_isolation_handcrafted_write_conflict_detection_and_disjoint_reads ... ok
+test test_isolation_longest_active_pin_diagnostics_manual_clock ... ok
+test test_isolation_lost_update_atomic_validate_and_record ... ok
+test test_isolation_lost_update_concurrent_counter_increment ... ok
+test test_isolation_phantom_read_multiple_range_prefixes ... ok
+test test_isolation_phantom_read_prefix_match_conflicts ... ok
+test test_isolation_phantom_read_unrelated_prefix_succeeds ... ok
+test test_isolation_pin_expiration_sequence_log_manual_clock ... ok
+test test_isolation_pin_expiration_snapshot_registry_manual_clock ... ok
+test test_isolation_read_only_snapshot_never_aborted_by_writes ... ok
+test test_isolation_read_only_snapshot_empty_read_set_always_valid ... ok
+test test_isolation_read_set_min_snapshot_seq_tracking ... ok
+test test_isolation_multithreaded_ssi_validator_concurrent_commits ... ok
+test test_isolation_multithreaded_snapshot_registry_concurrency ... ok
+test test_isolation_seq_log_boundary_seq_numbers ... ok
+test test_isolation_seq_log_compaction_retains_active_versions ... ok
+test test_isolation_seq_log_tombstone_bit_masking ... ok
+test test_isolation_snapshot_registry_out_of_order_guard_drop ... ok
+test test_isolation_write_skew_classic_bank_account ... ok
+test test_isolation_tx_buffer_tx_staged_bytes_budget ... ok
+test test_isolation_snapshot_registry_ref_counting_same_seq ... ok
+test test_isolation_ssi_validator_with_sequence_log_conflict ... ok
+test test_isolation_tx_buffer_bounded_ops_limit ... ok
+test test_isolation_write_skew_overlapping_reads_disjoint_writes ... ok
+test test_isolation_tx_buffer_orphan_reaping_manual_clock ... ok
+test test_isolation_write_skew_non_overlapping_read_sets_succeed ... ok
+test test_isolation_multithreaded_tx_buffer_sharded_concurrency ... ok
+
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/loom_snapshot_registry.rs (target/release/deps/loom_snapshot_registry-ee56c8cbcf69cea4)
+
+running 1 test
+test normal_tests::test_concurrent_snapshot_registry_stress ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ssi_coarsening_proptest.rs (target/release/deps/ssi_coarsening_proptest-cbc4846fe8ed0207)
+
+running 1 test
+test prop_ssi_coarsening_zero_false_negatives ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/ssi_determinism_proptest.rs (target/release/deps/ssi_determinism_proptest-210b62c7c8ccb6b6)
+
+running 1 test
+test prop_ssi_validation_is_100_percent_deterministic ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/ssi_forget_and_bounds.rs (target/release/deps/ssi_forget_and_bounds-723335030d680c2e)
+
+running 3 tests
+test forget_from_removes_keys_of_failed_batch ... ok
+test phantom_prefix_conflict ... ok
+test committed_writes_bounded ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.60s
+
+     Running tests/ssi_hardening.rs (target/release/deps/ssi_hardening-dc1c38a5b668bb83)
+
+running 6 tests
+test test_fail_closed_validation ... ok
+test test_min_read_snapshot_across_shards ... ok
+test test_prune_through_mechanics ... ok
+test test_try_register_read_limit_and_updates ... ok
+test prop_prune_equivalence_above_watermark ... ok
+test test_validate_and_record_atomicity ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/ssi_metrics_observability.rs (target/release/deps/ssi_metrics_observability-c337f3328c011929)
+
+running 3 tests
+test test_ssi_metrics_observability_hot_swap_consistency ... ok
+test test_ssi_metrics_observability_long_pin_duration ... ok
+test test_ssi_metrics_observability_threshold_and_coarsening ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ssi_sentinel_guard_tests.rs (target/release/deps/ssi_sentinel_guard_tests-789fb3a8d66ae70d)
+
+running 1 test
+test test_ssi_prune_through_rejects_sentinel_and_tombstone ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ssi_write_skew.rs (target/release/deps/ssi_write_skew-4d1b3d2c91ed1669)
+
+running 3 tests
+test test_disjoint_read_write_sets_succeed ... ok
+test test_storage_independent_anti_dependency_cycle_detection ... ok
+test test_classic_write_skew_conflict_detected ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/tx_buffer_byte_budget.rs (target/release/deps/tx_buffer_byte_budget-a9497c341e68bcc1)
+
+running 2 tests
+test tx_buffer_byte_budget_freed_on_drain_discard_reap ... ok
+test tx_buffer_byte_budget_exceeded ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/visibility_proptest.rs (target/release/deps/visibility_proptest-8dc854054ff963a2)
+
+running 2 tests
+test prop_mvcc_visibility_explicit_boundary_cases ... ok
+test prop_mvcc_visibility_matches_reference_10k ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+##### par#4: cargo test --release -p contextra-mvcc --locked --no-fail-fast --lib --test audit_regression_tests --test b16_reproduction --test campaign_cov_ssi_coarsening --test campaign_cov_tx_buffer_reap --test campaign_j42_ssi --test history_anomaly_checker --test isolation_tests --test loom_snapshot_registry --test ssi_coarsening_proptest --test ssi_determinism_proptest --test ssi_forget_and_bounds --test ssi_hardening --test ssi_metrics_observability --test ssi_sentinel_guard_tests --test ssi_write_skew --test tx_buffer_byte_budget --test visibility_proptest --
+    Finished `release` profile [optimized] target(s) in 0.16s
+     Running unittests src/lib.rs (target/release/deps/contextra_mvcc-6cc49b6d75c8afa2)
+
+running 60 tests
+test seq_log::tests::test_seq_log_entry_is_visible_o1 ... ok
+test seq_log::tests::test_sequence_log_compact ... ok
+test seq_log::tests::test_sequence_log_changes_since ... ok
+test seq_log::tests::test_sequence_log_insert_delete_visibility ... ok
+test seq_log::tests::test_sequence_log_edge_cases ... ok
+test seq_log::tests::test_sequence_log_pin_ttl_and_expiration ... ok
+test seq_log::tests::test_sequence_log_pin_ttl_custom_duration ... ok
+test seq_log::tests::test_sequence_log_pinning_and_retention ... ok
+test seq_log::tests::test_sequence_log_reinsert_after_delete ... ok
+test seq_log::tests::test_sequence_log_tombstones_and_updates_follow_same_law ... ok
+test seq_log::tests::test_sequence_log_zero_panic_time_arithmetic ... ok
+test snapshot::tests::test_double_registration_and_sequential_drop ... ok
+test snapshot::tests::test_multiple_snapshots_min_calc ... ok
+test snapshot::tests::test_pin_unpin ... ok
+test snapshot::tests::test_ref_counting ... ok
+test snapshot::tests::test_min_read_snapshot_and_min_for_compaction_and_tenant_revoke ... ok
+test snapshot::tests::test_snapshot_panic_free_safety ... ok
+test snapshot::tests::test_seq_no_tombstone_masking ... ok
+test snapshot::tests::test_snapshot_registry_basic ... ok
+test snapshot::tests::test_snapshot_registry_reap_expired_pins ... ok
+test snapshot::tests::test_snapshot_registry_try_register_capacity_limit ... ok
+test snapshot::tests::test_tenant_isolation_revocation_guarantee ... ok
+test snapshot::tests::test_tst_mvcc_01_b_m1_revoke_then_drop_preserves_other_tenant ... ok
+test snapshot::tests::test_tst_mvcc_03_unpin_only_removes_pins_oldest_first ... ok
+test snapshot::tests::test_tst_mvcc_04_revoke_covering_report_pins_guards_and_tenantless ... ok
+test snapshot::tests::test_tst_mvcc_05_guard_is_revoked_on_revoke_and_reap ... ok
+test snapshot::tests::test_tst_mvcc_06_reap_expired_policy_and_sorting ... ok
+test snapshot::tests::test_tst_mvcc_07_blockers_up_to_limit_and_order ... ok
+test ssi::tests::test_read_set_basic ... ok
+test snapshot::tests::test_unpin_unknown_seq_no_does_not_panic ... ok
+test ssi::tests::test_validator_batch_commit_keys ... ok
+test ssi::tests::test_validator_conflict_detected ... ok
+test ssi::tests::test_validator_no_conflict ... ok
+test ssi::tests::test_validator_with_sequence_log ... ok
+test snapshot::tests::test_prop_snapshot_pin_unpin_interleaving ... ok
+test snapshot::tests::test_tst_mvcc_09_concurrent_register_drop_revoke_reap ... ok
+test tx_buffer::tests::test_is_key_staged_for_tx_semantics ... ok
+test tx_buffer::tests::test_has_tx_concurrent ... ok
+test tx_buffer::tests::test_index_op_helpers ... ok
+test snapshot::tests::test_prop_snapshot_registry_min_active ... ok
+test snapshot::tests::test_prop_tst_mvcc_02_double_release_and_state_machine ... ok
+test tx_buffer::tests::test_tx_buffer_config ... ok
+test tx_buffer::tests::test_tx_buffer_discard ... ok
+test tx_buffer::tests::test_tx_buffer_read_set_tracking ... ok
+test tx_buffer::tests::test_tx_buffer_reap_orphans ... ok
+test tx_buffer::tests::test_tx_buffer_reap_orphans_bounded_capping ... ok
+test tx_buffer::tests::test_tx_buffer_reap_orphans_deterministic_time_injection ... ok
+test snapshot::tests::test_prop_snapshot_register_unregister_stress ... ok
+test tx_buffer::tests::test_tx_buffer_stage_many_and_max_ops_constant ... ok
+test tx_buffer::tests::test_tx_buffer_stage_many_exceeds_capacity ... ok
+test tx_buffer::tests::test_prop_tx_buffer_stage_drain_stage_lifecycle ... ok
+test tx_buffer::tests::test_concurrent_stage_no_data_loss ... ok
+test tx_buffer::tests::test_tx_buffer_validate_pending_ops ... ok
+test tx_buffer::tests::test_tx_buffer_zero_shards_defaults_to_one ... ok
+test tx_buffer::tests::test_txbuffer_respects_max_ops_limit ... ok
+test tx_buffer::tests::test_txbuffer_default_config_allows_normal_workload ... ok
+test tx_buffer::tests::test_prop_tx_buffer_partial_discard_isolation ... ok
+test tx_buffer::tests::test_prop_tx_buffer_reap_is_complete ... ok
+test tx_buffer::tests::test_prop_tx_buffer_isolation ... ok
+test snapshot::tests::test_tst_mvcc_08_registration_id_monotonic_and_unique_1m ... ok
+
+test result: ok. 60 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.56s
+
+     Running tests/audit_regression_tests.rs (target/release/deps/audit_regression_tests-c5c04591a9714be0)
+
+running 4 tests
+test test_forget_from_restores_earlier_commit_history ... ok
+test test_tombstone_bit_masking_in_seq_log ... ok
+test test_tombstone_bit_masking_in_read_set_and_validator ... ok
+test test_tombstone_bit_masking_in_tx_buffer ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/b16_reproduction.rs (target/release/deps/b16_reproduction-1c070b2a52dd15c3)
+
+running 4 tests
+test test_b16_coarsening_prevents_false_negatives ... ok
+test test_fail_closed_snapshot_pruned_still_enforced_after_coarsening ... ok
+test test_long_lived_snapshot_pin_blocker_alarm ... ok
+test test_b16_reproduction_capacity_total_outage_resolved ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/campaign_cov_ssi_coarsening.rs (target/release/deps/campaign_cov_ssi_coarsening-f99ea7359f4b50e0)
+
+running 1 test
+test test_ssi_coarsening_trigger_and_diagnose_pruning_blocker ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/campaign_cov_tx_buffer_reap.rs (target/release/deps/campaign_cov_tx_buffer_reap-778e063bfbb4cec1)
+
+running 1 test
+test test_tx_buffer_reap_orphans_bounded_exact_capping_and_time_injection ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/campaign_j42_ssi.rs (target/release/deps/campaign_j42_ssi-e79889df07319158)
+
+running 2 tests
+test test_campaign_j42_ssi_write_skew_oracle_verification ... ok
+test test_campaign_j42_ssi_counter_factual_mutation_check ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/history_anomaly_checker.rs (target/release/deps/history_anomaly_checker-91628d0ab2d27a70)
+
+running 5 tests
+test test_brute_force_serializability_of_ssi_admitted_histories ... ok
+test test_sentinel_boundary_values_and_tombstone_bit ... ok
+test test_elle_checker_detects_write_skew_cycle ... ok
+test test_ssi_prevents_on_call_doctor_write_skew ... ok
+test test_ssi_fekete_read_only_anomaly_detection ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/isolation_tests.rs (target/release/deps/isolation_tests-b3ca1fde91a8f356)
+
+running 29 tests
+test test_isolation_handcrafted_read_your_own_writes_lifecycle ... ok
+test test_isolation_handcrafted_snapshot_never_sees_future_commits ... ok
+test test_isolation_handcrafted_write_conflict_detection_and_disjoint_reads ... ok
+test test_isolation_longest_active_pin_diagnostics_manual_clock ... ok
+test test_isolation_lost_update_atomic_validate_and_record ... ok
+test test_isolation_lost_update_concurrent_counter_increment ... ok
+test test_isolation_phantom_read_multiple_range_prefixes ... ok
+test test_isolation_pin_expiration_sequence_log_manual_clock ... ok
+test test_isolation_phantom_read_unrelated_prefix_succeeds ... ok
+test test_isolation_phantom_read_prefix_match_conflicts ... ok
+test test_isolation_pin_expiration_snapshot_registry_manual_clock ... ok
+test test_isolation_read_set_min_snapshot_seq_tracking ... ok
+test test_isolation_seq_log_compaction_retains_active_versions ... ok
+test test_isolation_seq_log_boundary_seq_numbers ... ok
+test test_isolation_multithreaded_snapshot_registry_concurrency ... ok
+test test_isolation_read_only_snapshot_never_aborted_by_writes ... ok
+test test_isolation_read_only_snapshot_empty_read_set_always_valid ... ok
+test test_isolation_seq_log_tombstone_bit_masking ... ok
+test test_isolation_snapshot_registry_out_of_order_guard_drop ... ok
+test test_isolation_ssi_validator_with_sequence_log_conflict ... ok
+test test_isolation_multithreaded_ssi_validator_concurrent_commits ... ok
+test test_isolation_tx_buffer_tx_staged_bytes_budget ... ok
+test test_isolation_tx_buffer_bounded_ops_limit ... ok
+test test_isolation_snapshot_registry_ref_counting_same_seq ... ok
+test test_isolation_tx_buffer_orphan_reaping_manual_clock ... ok
+test test_isolation_write_skew_classic_bank_account ... ok
+test test_isolation_write_skew_non_overlapping_read_sets_succeed ... ok
+test test_isolation_write_skew_overlapping_reads_disjoint_writes ... ok
+test test_isolation_multithreaded_tx_buffer_sharded_concurrency ... ok
+
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/loom_snapshot_registry.rs (target/release/deps/loom_snapshot_registry-ee56c8cbcf69cea4)
+
+running 1 test
+test normal_tests::test_concurrent_snapshot_registry_stress ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/ssi_coarsening_proptest.rs (target/release/deps/ssi_coarsening_proptest-cbc4846fe8ed0207)
+
+running 1 test
+test prop_ssi_coarsening_zero_false_negatives ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+     Running tests/ssi_determinism_proptest.rs (target/release/deps/ssi_determinism_proptest-210b62c7c8ccb6b6)
+
+running 1 test
+test prop_ssi_validation_is_100_percent_deterministic ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests/ssi_forget_and_bounds.rs (target/release/deps/ssi_forget_and_bounds-723335030d680c2e)
+
+running 3 tests
+test forget_from_removes_keys_of_failed_batch ... ok
+test phantom_prefix_conflict ... ok
+test committed_writes_bounded ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.61s
+
+     Running tests/ssi_hardening.rs (target/release/deps/ssi_hardening-dc1c38a5b668bb83)
+
+running 6 tests
+test test_fail_closed_validation ... ok
+test test_min_read_snapshot_across_shards ... ok
+test test_prune_through_mechanics ... ok
+test test_try_register_read_limit_and_updates ... ok
+test prop_prune_equivalence_above_watermark ... ok
+test test_validate_and_record_atomicity ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/ssi_metrics_observability.rs (target/release/deps/ssi_metrics_observability-c337f3328c011929)
+
+running 3 tests
+test test_ssi_metrics_observability_hot_swap_consistency ... ok
+test test_ssi_metrics_observability_threshold_and_coarsening ... ok
+test test_ssi_metrics_observability_long_pin_duration ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ssi_sentinel_guard_tests.rs (target/release/deps/ssi_sentinel_guard_tests-789fb3a8d66ae70d)
+
+running 1 test
+test test_ssi_prune_through_rejects_sentinel_and_tombstone ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ssi_write_skew.rs (target/release/deps/ssi_write_skew-4d1b3d2c91ed1669)
+
+running 3 tests
+test test_classic_write_skew_conflict_detected ... ok
+test test_disjoint_read_write_sets_succeed ... ok
+test test_storage_independent_anti_dependency_cycle_detection ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/tx_buffer_byte_budget.rs (target/release/deps/tx_buffer_byte_budget-a9497c341e68bcc1)
+
+running 2 tests
+test tx_buffer_byte_budget_exceeded ... ok
+test tx_buffer_byte_budget_freed_on_drain_discard_reap ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/visibility_proptest.rs (target/release/deps/visibility_proptest-8dc854054ff963a2)
+
+running 2 tests
+test prop_mvcc_visibility_explicit_boundary_cases ... ok
+test prop_mvcc_visibility_matches_reference_10k ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+##### t1#5: cargo test --release -p contextra-mvcc --locked --no-fail-fast --lib --test audit_regression_tests --test b16_reproduction --test campaign_cov_ssi_coarsening --test campaign_cov_tx_buffer_reap --test campaign_j42_ssi --test history_anomaly_checker --test isolation_tests --test loom_snapshot_registry --test ssi_coarsening_proptest --test ssi_determinism_proptest --test ssi_forget_and_bounds --test ssi_hardening --test ssi_metrics_observability --test ssi_sentinel_guard_tests --test ssi_write_skew --test tx_buffer_byte_budget --test visibility_proptest -- --test-threads=1
+    Finished `release` profile [optimized] target(s) in 0.21s
+     Running unittests src/lib.rs (target/release/deps/contextra_mvcc-6cc49b6d75c8afa2)
+
+running 60 tests
+test seq_log::tests::test_seq_log_entry_is_visible_o1 ... ok
+test seq_log::tests::test_sequence_log_changes_since ... ok
+test seq_log::tests::test_sequence_log_compact ... ok
+test seq_log::tests::test_sequence_log_edge_cases ... ok
+test seq_log::tests::test_sequence_log_insert_delete_visibility ... ok
+test seq_log::tests::test_sequence_log_pin_ttl_and_expiration ... ok
+test seq_log::tests::test_sequence_log_pin_ttl_custom_duration ... ok
+test seq_log::tests::test_sequence_log_pinning_and_retention ... ok
+test seq_log::tests::test_sequence_log_reinsert_after_delete ... ok
+test seq_log::tests::test_sequence_log_tombstones_and_updates_follow_same_law ... ok
+test seq_log::tests::test_sequence_log_zero_panic_time_arithmetic ... ok
+test snapshot::tests::test_double_registration_and_sequential_drop ... ok
+test snapshot::tests::test_min_read_snapshot_and_min_for_compaction_and_tenant_revoke ... ok
+test snapshot::tests::test_multiple_snapshots_min_calc ... ok
+test snapshot::tests::test_pin_unpin ... ok
+test snapshot::tests::test_prop_snapshot_pin_unpin_interleaving ... ok
+test snapshot::tests::test_prop_snapshot_register_unregister_stress ... ok
+test snapshot::tests::test_prop_snapshot_registry_min_active ... ok
+test snapshot::tests::test_prop_tst_mvcc_02_double_release_and_state_machine ... ok
+test snapshot::tests::test_ref_counting ... ok
+test snapshot::tests::test_seq_no_tombstone_masking ... ok
+test snapshot::tests::test_snapshot_panic_free_safety ... ok
+test snapshot::tests::test_snapshot_registry_basic ... ok
+test snapshot::tests::test_snapshot_registry_reap_expired_pins ... ok
+test snapshot::tests::test_snapshot_registry_try_register_capacity_limit ... ok
+test snapshot::tests::test_tenant_isolation_revocation_guarantee ... ok
+test snapshot::tests::test_tst_mvcc_01_b_m1_revoke_then_drop_preserves_other_tenant ... ok
+test snapshot::tests::test_tst_mvcc_03_unpin_only_removes_pins_oldest_first ... ok
+test snapshot::tests::test_tst_mvcc_04_revoke_covering_report_pins_guards_and_tenantless ... ok
+test snapshot::tests::test_tst_mvcc_05_guard_is_revoked_on_revoke_and_reap ... ok
+test snapshot::tests::test_tst_mvcc_06_reap_expired_policy_and_sorting ... ok
+test snapshot::tests::test_tst_mvcc_07_blockers_up_to_limit_and_order ... ok
+test snapshot::tests::test_tst_mvcc_08_registration_id_monotonic_and_unique_1m ... ok
+test snapshot::tests::test_tst_mvcc_09_concurrent_register_drop_revoke_reap ... ok
+test snapshot::tests::test_unpin_unknown_seq_no_does_not_panic ... ok
+test ssi::tests::test_read_set_basic ... ok
+test ssi::tests::test_validator_batch_commit_keys ... ok
+test ssi::tests::test_validator_conflict_detected ... ok
+test ssi::tests::test_validator_no_conflict ... ok
+test ssi::tests::test_validator_with_sequence_log ... ok
+test tx_buffer::tests::test_concurrent_stage_no_data_loss ... ok
+test tx_buffer::tests::test_has_tx_concurrent ... ok
+test tx_buffer::tests::test_index_op_helpers ... ok
+test tx_buffer::tests::test_is_key_staged_for_tx_semantics ... ok
+test tx_buffer::tests::test_prop_tx_buffer_isolation ... ok
+test tx_buffer::tests::test_prop_tx_buffer_partial_discard_isolation ... ok
+test tx_buffer::tests::test_prop_tx_buffer_reap_is_complete ... ok
+test tx_buffer::tests::test_prop_tx_buffer_stage_drain_stage_lifecycle ... ok
+test tx_buffer::tests::test_tx_buffer_config ... ok
+test tx_buffer::tests::test_tx_buffer_discard ... ok
+test tx_buffer::tests::test_tx_buffer_read_set_tracking ... ok
+test tx_buffer::tests::test_tx_buffer_reap_orphans ... ok
+test tx_buffer::tests::test_tx_buffer_reap_orphans_bounded_capping ... ok
+test tx_buffer::tests::test_tx_buffer_reap_orphans_deterministic_time_injection ... ok
+test tx_buffer::tests::test_tx_buffer_stage_many_and_max_ops_constant ... ok
+test tx_buffer::tests::test_tx_buffer_stage_many_exceeds_capacity ... ok
+test tx_buffer::tests::test_tx_buffer_validate_pending_ops ... ok
+test tx_buffer::tests::test_tx_buffer_zero_shards_defaults_to_one ... ok
+test tx_buffer::tests::test_txbuffer_default_config_allows_normal_workload ... ok
+test tx_buffer::tests::test_txbuffer_respects_max_ops_limit ... ok
+
+test result: ok. 60 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.67s
+
+     Running tests/audit_regression_tests.rs (target/release/deps/audit_regression_tests-c5c04591a9714be0)
+
+running 4 tests
+test test_forget_from_restores_earlier_commit_history ... ok
+test test_tombstone_bit_masking_in_read_set_and_validator ... ok
+test test_tombstone_bit_masking_in_seq_log ... ok
+test test_tombstone_bit_masking_in_tx_buffer ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/b16_reproduction.rs (target/release/deps/b16_reproduction-1c070b2a52dd15c3)
+
+running 4 tests
+test test_b16_coarsening_prevents_false_negatives ... ok
+test test_b16_reproduction_capacity_total_outage_resolved ... ok
+test test_fail_closed_snapshot_pruned_still_enforced_after_coarsening ... ok
+test test_long_lived_snapshot_pin_blocker_alarm ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/campaign_cov_ssi_coarsening.rs (target/release/deps/campaign_cov_ssi_coarsening-f99ea7359f4b50e0)
+
+running 1 test
+test test_ssi_coarsening_trigger_and_diagnose_pruning_blocker ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/campaign_cov_tx_buffer_reap.rs (target/release/deps/campaign_cov_tx_buffer_reap-778e063bfbb4cec1)
+
+running 1 test
+test test_tx_buffer_reap_orphans_bounded_exact_capping_and_time_injection ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/campaign_j42_ssi.rs (target/release/deps/campaign_j42_ssi-e79889df07319158)
+
+running 2 tests
+test test_campaign_j42_ssi_counter_factual_mutation_check ... ok
+test test_campaign_j42_ssi_write_skew_oracle_verification ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/history_anomaly_checker.rs (target/release/deps/history_anomaly_checker-91628d0ab2d27a70)
+
+running 5 tests
+test test_brute_force_serializability_of_ssi_admitted_histories ... ok
+test test_elle_checker_detects_write_skew_cycle ... ok
+test test_sentinel_boundary_values_and_tombstone_bit ... ok
+test test_ssi_fekete_read_only_anomaly_detection ... ok
+test test_ssi_prevents_on_call_doctor_write_skew ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/isolation_tests.rs (target/release/deps/isolation_tests-b3ca1fde91a8f356)
+
+running 29 tests
+test test_isolation_handcrafted_read_your_own_writes_lifecycle ... ok
+test test_isolation_handcrafted_snapshot_never_sees_future_commits ... ok
+test test_isolation_handcrafted_write_conflict_detection_and_disjoint_reads ... ok
+test test_isolation_longest_active_pin_diagnostics_manual_clock ... ok
+test test_isolation_lost_update_atomic_validate_and_record ... ok
+test test_isolation_lost_update_concurrent_counter_increment ... ok
+test test_isolation_multithreaded_snapshot_registry_concurrency ... ok
+test test_isolation_multithreaded_ssi_validator_concurrent_commits ... ok
+test test_isolation_multithreaded_tx_buffer_sharded_concurrency ... ok
+test test_isolation_phantom_read_multiple_range_prefixes ... ok
+test test_isolation_phantom_read_prefix_match_conflicts ... ok
+test test_isolation_phantom_read_unrelated_prefix_succeeds ... ok
+test test_isolation_pin_expiration_sequence_log_manual_clock ... ok
+test test_isolation_pin_expiration_snapshot_registry_manual_clock ... ok
+test test_isolation_read_only_snapshot_empty_read_set_always_valid ... ok
+test test_isolation_read_only_snapshot_never_aborted_by_writes ... ok
+test test_isolation_read_set_min_snapshot_seq_tracking ... ok
+test test_isolation_seq_log_boundary_seq_numbers ... ok
+test test_isolation_seq_log_compaction_retains_active_versions ... ok
+test test_isolation_seq_log_tombstone_bit_masking ... ok
+test test_isolation_snapshot_registry_out_of_order_guard_drop ... ok
+test test_isolation_snapshot_registry_ref_counting_same_seq ... ok
+test test_isolation_ssi_validator_with_sequence_log_conflict ... ok
+test test_isolation_tx_buffer_bounded_ops_limit ... ok
+test test_isolation_tx_buffer_orphan_reaping_manual_clock ... ok
+test test_isolation_tx_buffer_tx_staged_bytes_budget ... ok
+test test_isolation_write_skew_classic_bank_account ... ok
+test test_isolation_write_skew_non_overlapping_read_sets_succeed ... ok
+test test_isolation_write_skew_overlapping_reads_disjoint_writes ... ok
+
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/loom_snapshot_registry.rs (target/release/deps/loom_snapshot_registry-ee56c8cbcf69cea4)
+
+running 1 test
+test normal_tests::test_concurrent_snapshot_registry_stress ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ssi_coarsening_proptest.rs (target/release/deps/ssi_coarsening_proptest-cbc4846fe8ed0207)
+
+running 1 test
+test prop_ssi_coarsening_zero_false_negatives ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/ssi_determinism_proptest.rs (target/release/deps/ssi_determinism_proptest-210b62c7c8ccb6b6)
+
+running 1 test
+test prop_ssi_validation_is_100_percent_deterministic ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/ssi_forget_and_bounds.rs (target/release/deps/ssi_forget_and_bounds-723335030d680c2e)
+
+running 3 tests
+test committed_writes_bounded ... ok
+test forget_from_removes_keys_of_failed_batch ... ok
+test phantom_prefix_conflict ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.70s
+
+     Running tests/ssi_hardening.rs (target/release/deps/ssi_hardening-dc1c38a5b668bb83)
+
+running 6 tests
+test prop_prune_equivalence_above_watermark ... ok
+test test_fail_closed_validation ... ok
+test test_min_read_snapshot_across_shards ... ok
+test test_prune_through_mechanics ... ok
+test test_try_register_read_limit_and_updates ... ok
+test test_validate_and_record_atomicity ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/ssi_metrics_observability.rs (target/release/deps/ssi_metrics_observability-c337f3328c011929)
+
+running 3 tests
+test test_ssi_metrics_observability_hot_swap_consistency ... ok
+test test_ssi_metrics_observability_long_pin_duration ... ok
+test test_ssi_metrics_observability_threshold_and_coarsening ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ssi_sentinel_guard_tests.rs (target/release/deps/ssi_sentinel_guard_tests-789fb3a8d66ae70d)
+
+running 1 test
+test test_ssi_prune_through_rejects_sentinel_and_tombstone ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ssi_write_skew.rs (target/release/deps/ssi_write_skew-4d1b3d2c91ed1669)
+
+running 3 tests
+test test_classic_write_skew_conflict_detected ... ok
+test test_disjoint_read_write_sets_succeed ... ok
+test test_storage_independent_anti_dependency_cycle_detection ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/tx_buffer_byte_budget.rs (target/release/deps/tx_buffer_byte_budget-a9497c341e68bcc1)
+
+running 2 tests
+test tx_buffer_byte_budget_exceeded ... ok
+test tx_buffer_byte_budget_freed_on_drain_discard_reap ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/visibility_proptest.rs (target/release/deps/visibility_proptest-8dc854054ff963a2)
+
+running 2 tests
+test prop_mvcc_visibility_explicit_boundary_cases ... ok
+test prop_mvcc_visibility_matches_reference_10k ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+##### t2n#6: cargo test --release -p contextra-mvcc --locked --no-fail-fast --lib --test audit_regression_tests --test b16_reproduction --test campaign_cov_ssi_coarsening --test campaign_cov_tx_buffer_reap --test campaign_j42_ssi --test history_anomaly_checker --test isolation_tests --test loom_snapshot_registry --test ssi_coarsening_proptest --test ssi_determinism_proptest --test ssi_forget_and_bounds --test ssi_hardening --test ssi_metrics_observability --test ssi_sentinel_guard_tests --test ssi_write_skew --test tx_buffer_byte_budget --test visibility_proptest -- --test-threads=16
+    Finished `release` profile [optimized] target(s) in 0.21s
+     Running unittests src/lib.rs (target/release/deps/contextra_mvcc-6cc49b6d75c8afa2)
+
+running 60 tests
+test seq_log::tests::test_seq_log_entry_is_visible_o1 ... ok
+test seq_log::tests::test_sequence_log_changes_since ... ok
+test seq_log::tests::test_sequence_log_compact ... ok
+test seq_log::tests::test_sequence_log_edge_cases ... ok
+test seq_log::tests::test_sequence_log_insert_delete_visibility ... ok
+test seq_log::tests::test_sequence_log_pin_ttl_and_expiration ... ok
+test seq_log::tests::test_sequence_log_pin_ttl_custom_duration ... ok
+test seq_log::tests::test_sequence_log_pinning_and_retention ... ok
+test seq_log::tests::test_sequence_log_reinsert_after_delete ... ok
+test seq_log::tests::test_sequence_log_tombstones_and_updates_follow_same_law ... ok
+test seq_log::tests::test_sequence_log_zero_panic_time_arithmetic ... ok
+test snapshot::tests::test_double_registration_and_sequential_drop ... ok
+test snapshot::tests::test_min_read_snapshot_and_min_for_compaction_and_tenant_revoke ... ok
+test snapshot::tests::test_multiple_snapshots_min_calc ... ok
+test snapshot::tests::test_pin_unpin ... ok
+test snapshot::tests::test_ref_counting ... ok
+test snapshot::tests::test_seq_no_tombstone_masking ... ok
+test snapshot::tests::test_snapshot_panic_free_safety ... ok
+test snapshot::tests::test_snapshot_registry_reap_expired_pins ... ok
+test snapshot::tests::test_snapshot_registry_try_register_capacity_limit ... ok
+test snapshot::tests::test_tst_mvcc_01_b_m1_revoke_then_drop_preserves_other_tenant ... ok
+test snapshot::tests::test_tst_mvcc_03_unpin_only_removes_pins_oldest_first ... ok
+test snapshot::tests::test_tst_mvcc_07_blockers_up_to_limit_and_order ... ok
+test snapshot::tests::test_tst_mvcc_04_revoke_covering_report_pins_guards_and_tenantless ... ok
+test snapshot::tests::test_unpin_unknown_seq_no_does_not_panic ... ok
+test ssi::tests::test_read_set_basic ... ok
+test ssi::tests::test_validator_batch_commit_keys ... ok
+test ssi::tests::test_validator_conflict_detected ... ok
+test snapshot::tests::test_snapshot_registry_basic ... ok
+test snapshot::tests::test_tst_mvcc_05_guard_is_revoked_on_revoke_and_reap ... ok
+test snapshot::tests::test_tenant_isolation_revocation_guarantee ... ok
+test snapshot::tests::test_tst_mvcc_06_reap_expired_policy_and_sorting ... ok
+test tx_buffer::tests::test_index_op_helpers ... ok
+test ssi::tests::test_validator_no_conflict ... ok
+test ssi::tests::test_validator_with_sequence_log ... ok
+test tx_buffer::tests::test_is_key_staged_for_tx_semantics ... ok
+test snapshot::tests::test_prop_snapshot_registry_min_active ... ok
+test snapshot::tests::test_prop_snapshot_pin_unpin_interleaving ... ok
+test tx_buffer::tests::test_tx_buffer_config ... ok
+test tx_buffer::tests::test_tx_buffer_discard ... ok
+test tx_buffer::tests::test_tx_buffer_read_set_tracking ... ok
+test tx_buffer::tests::test_tx_buffer_stage_many_and_max_ops_constant ... ok
+test snapshot::tests::test_tst_mvcc_09_concurrent_register_drop_revoke_reap ... ok
+test tx_buffer::tests::test_tx_buffer_reap_orphans ... ok
+test tx_buffer::tests::test_tx_buffer_reap_orphans_bounded_capping ... ok
+test tx_buffer::tests::test_tx_buffer_stage_many_exceeds_capacity ... ok
+test tx_buffer::tests::test_has_tx_concurrent ... ok
+test snapshot::tests::test_prop_tst_mvcc_02_double_release_and_state_machine ... ok
+test tx_buffer::tests::test_tx_buffer_reap_orphans_deterministic_time_injection ... ok
+test tx_buffer::tests::test_prop_tx_buffer_partial_discard_isolation ... ok
+test snapshot::tests::test_prop_snapshot_register_unregister_stress ... ok
+test tx_buffer::tests::test_tx_buffer_validate_pending_ops ... ok
+test tx_buffer::tests::test_tx_buffer_zero_shards_defaults_to_one ... ok
+test tx_buffer::tests::test_txbuffer_default_config_allows_normal_workload ... ok
+test tx_buffer::tests::test_prop_tx_buffer_stage_drain_stage_lifecycle ... ok
+test tx_buffer::tests::test_txbuffer_respects_max_ops_limit ... ok
+test tx_buffer::tests::test_prop_tx_buffer_isolation ... ok
+test tx_buffer::tests::test_concurrent_stage_no_data_loss ... ok
+test tx_buffer::tests::test_prop_tx_buffer_reap_is_complete ... ok
+test snapshot::tests::test_tst_mvcc_08_registration_id_monotonic_and_unique_1m ... ok
+
+test result: ok. 60 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.56s
+
+     Running tests/audit_regression_tests.rs (target/release/deps/audit_regression_tests-c5c04591a9714be0)
+
+running 4 tests
+test test_forget_from_restores_earlier_commit_history ... ok
+test test_tombstone_bit_masking_in_read_set_and_validator ... ok
+test test_tombstone_bit_masking_in_seq_log ... ok
+test test_tombstone_bit_masking_in_tx_buffer ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/b16_reproduction.rs (target/release/deps/b16_reproduction-1c070b2a52dd15c3)
+
+running 4 tests
+test test_b16_coarsening_prevents_false_negatives ... ok
+test test_fail_closed_snapshot_pruned_still_enforced_after_coarsening ... ok
+test test_long_lived_snapshot_pin_blocker_alarm ... ok
+test test_b16_reproduction_capacity_total_outage_resolved ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/campaign_cov_ssi_coarsening.rs (target/release/deps/campaign_cov_ssi_coarsening-f99ea7359f4b50e0)
+
+running 1 test
+test test_ssi_coarsening_trigger_and_diagnose_pruning_blocker ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/campaign_cov_tx_buffer_reap.rs (target/release/deps/campaign_cov_tx_buffer_reap-778e063bfbb4cec1)
+
+running 1 test
+test test_tx_buffer_reap_orphans_bounded_exact_capping_and_time_injection ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/campaign_j42_ssi.rs (target/release/deps/campaign_j42_ssi-e79889df07319158)
+
+running 2 tests
+test test_campaign_j42_ssi_counter_factual_mutation_check ... ok
+test test_campaign_j42_ssi_write_skew_oracle_verification ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/history_anomaly_checker.rs (target/release/deps/history_anomaly_checker-91628d0ab2d27a70)
+
+running 5 tests
+test test_elle_checker_detects_write_skew_cycle ... ok
+test test_brute_force_serializability_of_ssi_admitted_histories ... ok
+test test_sentinel_boundary_values_and_tombstone_bit ... ok
+test test_ssi_fekete_read_only_anomaly_detection ... ok
+test test_ssi_prevents_on_call_doctor_write_skew ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/isolation_tests.rs (target/release/deps/isolation_tests-b3ca1fde91a8f356)
+
+running 29 tests
+test test_isolation_handcrafted_read_your_own_writes_lifecycle ... ok
+test test_isolation_handcrafted_snapshot_never_sees_future_commits ... ok
+test test_isolation_longest_active_pin_diagnostics_manual_clock ... ok
+test test_isolation_handcrafted_write_conflict_detection_and_disjoint_reads ... ok
+test test_isolation_lost_update_atomic_validate_and_record ... ok
+test test_isolation_lost_update_concurrent_counter_increment ... ok
+test test_isolation_phantom_read_multiple_range_prefixes ... ok
+test test_isolation_phantom_read_unrelated_prefix_succeeds ... ok
+test test_isolation_pin_expiration_sequence_log_manual_clock ... ok
+test test_isolation_phantom_read_prefix_match_conflicts ... ok
+test test_isolation_read_only_snapshot_empty_read_set_always_valid ... ok
+test test_isolation_pin_expiration_snapshot_registry_manual_clock ... ok
+test test_isolation_read_only_snapshot_never_aborted_by_writes ... ok
+test test_isolation_seq_log_tombstone_bit_masking ... ok
+test test_isolation_snapshot_registry_out_of_order_guard_drop ... ok
+test test_isolation_snapshot_registry_ref_counting_same_seq ... ok
+test test_isolation_ssi_validator_with_sequence_log_conflict ... ok
+test test_isolation_tx_buffer_bounded_ops_limit ... ok
+test test_isolation_tx_buffer_orphan_reaping_manual_clock ... ok
+test test_isolation_tx_buffer_tx_staged_bytes_budget ... ok
+test test_isolation_seq_log_boundary_seq_numbers ... ok
+test test_isolation_write_skew_overlapping_reads_disjoint_writes ... ok
+test test_isolation_seq_log_compaction_retains_active_versions ... ok
+test test_isolation_multithreaded_ssi_validator_concurrent_commits ... ok
+test test_isolation_multithreaded_snapshot_registry_concurrency ... ok
+test test_isolation_write_skew_non_overlapping_read_sets_succeed ... ok
+test test_isolation_read_set_min_snapshot_seq_tracking ... ok
+test test_isolation_write_skew_classic_bank_account ... ok
+test test_isolation_multithreaded_tx_buffer_sharded_concurrency ... ok
+
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/loom_snapshot_registry.rs (target/release/deps/loom_snapshot_registry-ee56c8cbcf69cea4)
+
+running 1 test
+test normal_tests::test_concurrent_snapshot_registry_stress ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ssi_coarsening_proptest.rs (target/release/deps/ssi_coarsening_proptest-cbc4846fe8ed0207)
+
+running 1 test
+test prop_ssi_coarsening_zero_false_negatives ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/ssi_determinism_proptest.rs (target/release/deps/ssi_determinism_proptest-210b62c7c8ccb6b6)
+
+running 1 test
+test prop_ssi_validation_is_100_percent_deterministic ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/ssi_forget_and_bounds.rs (target/release/deps/ssi_forget_and_bounds-723335030d680c2e)
+
+running 3 tests
+test forget_from_removes_keys_of_failed_batch ... ok
+test phantom_prefix_conflict ... ok
+test committed_writes_bounded ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.72s
+
+     Running tests/ssi_hardening.rs (target/release/deps/ssi_hardening-dc1c38a5b668bb83)
+
+running 6 tests
+test test_fail_closed_validation ... ok
+test test_min_read_snapshot_across_shards ... ok
+test test_try_register_read_limit_and_updates ... ok
+test test_prune_through_mechanics ... ok
+test prop_prune_equivalence_above_watermark ... ok
+test test_validate_and_record_atomicity ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/ssi_metrics_observability.rs (target/release/deps/ssi_metrics_observability-c337f3328c011929)
+
+running 3 tests
+test test_ssi_metrics_observability_hot_swap_consistency ... ok
+test test_ssi_metrics_observability_long_pin_duration ... ok
+test test_ssi_metrics_observability_threshold_and_coarsening ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ssi_sentinel_guard_tests.rs (target/release/deps/ssi_sentinel_guard_tests-789fb3a8d66ae70d)
+
+running 1 test
+test test_ssi_prune_through_rejects_sentinel_and_tombstone ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ssi_write_skew.rs (target/release/deps/ssi_write_skew-4d1b3d2c91ed1669)
+
+running 3 tests
+test test_classic_write_skew_conflict_detected ... ok
+test test_disjoint_read_write_sets_succeed ... ok
+test test_storage_independent_anti_dependency_cycle_detection ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/tx_buffer_byte_budget.rs (target/release/deps/tx_buffer_byte_budget-a9497c341e68bcc1)
+
+running 2 tests
+test tx_buffer_byte_budget_exceeded ... ok
+test tx_buffer_byte_budget_freed_on_drain_discard_reap ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/visibility_proptest.rs (target/release/deps/visibility_proptest-8dc854054ff963a2)
+
+running 2 tests
+test prop_mvcc_visibility_explicit_boundary_cases ... ok
+test prop_mvcc_visibility_matches_reference_10k ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+##### ign: cargo test --release -p contextra-mvcc --locked --no-fail-fast --lib --test audit_regression_tests --test b16_reproduction --test campaign_cov_ssi_coarsening --test campaign_cov_tx_buffer_reap --test campaign_j42_ssi --test history_anomaly_checker --test isolation_tests --test loom_snapshot_registry --test ssi_coarsening_proptest --test ssi_determinism_proptest --test ssi_forget_and_bounds --test ssi_hardening --test ssi_metrics_observability --test ssi_sentinel_guard_tests --test ssi_write_skew --test tx_buffer_byte_budget --test visibility_proptest -- --include-ignored --test-threads=1
+    Finished `release` profile [optimized] target(s) in 0.21s
+     Running unittests src/lib.rs (target/release/deps/contextra_mvcc-6cc49b6d75c8afa2)
+
+running 60 tests
+test seq_log::tests::test_seq_log_entry_is_visible_o1 ... ok
+test seq_log::tests::test_sequence_log_changes_since ... ok
+test seq_log::tests::test_sequence_log_compact ... ok
+test seq_log::tests::test_sequence_log_edge_cases ... ok
+test seq_log::tests::test_sequence_log_insert_delete_visibility ... ok
+test seq_log::tests::test_sequence_log_pin_ttl_and_expiration ... ok
+test seq_log::tests::test_sequence_log_pin_ttl_custom_duration ... ok
+test seq_log::tests::test_sequence_log_pinning_and_retention ... ok
+test seq_log::tests::test_sequence_log_reinsert_after_delete ... ok
+test seq_log::tests::test_sequence_log_tombstones_and_updates_follow_same_law ... ok
+test seq_log::tests::test_sequence_log_zero_panic_time_arithmetic ... ok
+test snapshot::tests::test_double_registration_and_sequential_drop ... ok
+test snapshot::tests::test_min_read_snapshot_and_min_for_compaction_and_tenant_revoke ... ok
+test snapshot::tests::test_multiple_snapshots_min_calc ... ok
+test snapshot::tests::test_pin_unpin ... ok
+test snapshot::tests::test_prop_snapshot_pin_unpin_interleaving ... ok
+test snapshot::tests::test_prop_snapshot_register_unregister_stress ... ok
+test snapshot::tests::test_prop_snapshot_registry_min_active ... ok
+test snapshot::tests::test_prop_tst_mvcc_02_double_release_and_state_machine ... ok
+test snapshot::tests::test_ref_counting ... ok
+test snapshot::tests::test_seq_no_tombstone_masking ... ok
+test snapshot::tests::test_snapshot_panic_free_safety ... ok
+test snapshot::tests::test_snapshot_registry_basic ... ok
+test snapshot::tests::test_snapshot_registry_reap_expired_pins ... ok
+test snapshot::tests::test_snapshot_registry_try_register_capacity_limit ... ok
+test snapshot::tests::test_tenant_isolation_revocation_guarantee ... ok
+test snapshot::tests::test_tst_mvcc_01_b_m1_revoke_then_drop_preserves_other_tenant ... ok
+test snapshot::tests::test_tst_mvcc_03_unpin_only_removes_pins_oldest_first ... ok
+test snapshot::tests::test_tst_mvcc_04_revoke_covering_report_pins_guards_and_tenantless ... ok
+test snapshot::tests::test_tst_mvcc_05_guard_is_revoked_on_revoke_and_reap ... ok
+test snapshot::tests::test_tst_mvcc_06_reap_expired_policy_and_sorting ... ok
+test snapshot::tests::test_tst_mvcc_07_blockers_up_to_limit_and_order ... ok
+test snapshot::tests::test_tst_mvcc_08_registration_id_monotonic_and_unique_1m ... ok
+test snapshot::tests::test_tst_mvcc_09_concurrent_register_drop_revoke_reap ... ok
+test snapshot::tests::test_unpin_unknown_seq_no_does_not_panic ... ok
+test ssi::tests::test_read_set_basic ... ok
+test ssi::tests::test_validator_batch_commit_keys ... ok
+test ssi::tests::test_validator_conflict_detected ... ok
+test ssi::tests::test_validator_no_conflict ... ok
+test ssi::tests::test_validator_with_sequence_log ... ok
+test tx_buffer::tests::test_concurrent_stage_no_data_loss ... ok
+test tx_buffer::tests::test_has_tx_concurrent ... ok
+test tx_buffer::tests::test_index_op_helpers ... ok
+test tx_buffer::tests::test_is_key_staged_for_tx_semantics ... ok
+test tx_buffer::tests::test_prop_tx_buffer_isolation ... ok
+test tx_buffer::tests::test_prop_tx_buffer_partial_discard_isolation ... ok
+test tx_buffer::tests::test_prop_tx_buffer_reap_is_complete ... ok
+test tx_buffer::tests::test_prop_tx_buffer_stage_drain_stage_lifecycle ... ok
+test tx_buffer::tests::test_tx_buffer_config ... ok
+test tx_buffer::tests::test_tx_buffer_discard ... ok
+test tx_buffer::tests::test_tx_buffer_read_set_tracking ... ok
+test tx_buffer::tests::test_tx_buffer_reap_orphans ... ok
+test tx_buffer::tests::test_tx_buffer_reap_orphans_bounded_capping ... ok
+test tx_buffer::tests::test_tx_buffer_reap_orphans_deterministic_time_injection ... ok
+test tx_buffer::tests::test_tx_buffer_stage_many_and_max_ops_constant ... ok
+test tx_buffer::tests::test_tx_buffer_stage_many_exceeds_capacity ... ok
+test tx_buffer::tests::test_tx_buffer_validate_pending_ops ... ok
+test tx_buffer::tests::test_tx_buffer_zero_shards_defaults_to_one ... ok
+test tx_buffer::tests::test_txbuffer_default_config_allows_normal_workload ... ok
+test tx_buffer::tests::test_txbuffer_respects_max_ops_limit ... ok
+
+test result: ok. 60 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.95s
+
+     Running tests/audit_regression_tests.rs (target/release/deps/audit_regression_tests-c5c04591a9714be0)
+
+running 4 tests
+test test_forget_from_restores_earlier_commit_history ... ok
+test test_tombstone_bit_masking_in_read_set_and_validator ... ok
+test test_tombstone_bit_masking_in_seq_log ... ok
+test test_tombstone_bit_masking_in_tx_buffer ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/b16_reproduction.rs (target/release/deps/b16_reproduction-1c070b2a52dd15c3)
+
+running 4 tests
+test test_b16_coarsening_prevents_false_negatives ... ok
+test test_b16_reproduction_capacity_total_outage_resolved ... ok
+test test_fail_closed_snapshot_pruned_still_enforced_after_coarsening ... ok
+test test_long_lived_snapshot_pin_blocker_alarm ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/campaign_cov_ssi_coarsening.rs (target/release/deps/campaign_cov_ssi_coarsening-f99ea7359f4b50e0)
+
+running 1 test
+test test_ssi_coarsening_trigger_and_diagnose_pruning_blocker ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/campaign_cov_tx_buffer_reap.rs (target/release/deps/campaign_cov_tx_buffer_reap-778e063bfbb4cec1)
+
+running 1 test
+test test_tx_buffer_reap_orphans_bounded_exact_capping_and_time_injection ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/campaign_j42_ssi.rs (target/release/deps/campaign_j42_ssi-e79889df07319158)
+
+running 2 tests
+test test_campaign_j42_ssi_counter_factual_mutation_check ... ok
+test test_campaign_j42_ssi_write_skew_oracle_verification ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/history_anomaly_checker.rs (target/release/deps/history_anomaly_checker-91628d0ab2d27a70)
+
+running 5 tests
+test test_brute_force_serializability_of_ssi_admitted_histories ... ok
+test test_elle_checker_detects_write_skew_cycle ... ok
+test test_sentinel_boundary_values_and_tombstone_bit ... ok
+test test_ssi_fekete_read_only_anomaly_detection ... ok
+test test_ssi_prevents_on_call_doctor_write_skew ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/isolation_tests.rs (target/release/deps/isolation_tests-b3ca1fde91a8f356)
+
+running 29 tests
+test test_isolation_handcrafted_read_your_own_writes_lifecycle ... ok
+test test_isolation_handcrafted_snapshot_never_sees_future_commits ... ok
+test test_isolation_handcrafted_write_conflict_detection_and_disjoint_reads ... ok
+test test_isolation_longest_active_pin_diagnostics_manual_clock ... ok
+test test_isolation_lost_update_atomic_validate_and_record ... ok
+test test_isolation_lost_update_concurrent_counter_increment ... ok
+test test_isolation_multithreaded_snapshot_registry_concurrency ... ok
+test test_isolation_multithreaded_ssi_validator_concurrent_commits ... ok
+test test_isolation_multithreaded_tx_buffer_sharded_concurrency ... ok
+test test_isolation_phantom_read_multiple_range_prefixes ... ok
+test test_isolation_phantom_read_prefix_match_conflicts ... ok
+test test_isolation_phantom_read_unrelated_prefix_succeeds ... ok
+test test_isolation_pin_expiration_sequence_log_manual_clock ... ok
+test test_isolation_pin_expiration_snapshot_registry_manual_clock ... ok
+test test_isolation_read_only_snapshot_empty_read_set_always_valid ... ok
+test test_isolation_read_only_snapshot_never_aborted_by_writes ... ok
+test test_isolation_read_set_min_snapshot_seq_tracking ... ok
+test test_isolation_seq_log_boundary_seq_numbers ... ok
+test test_isolation_seq_log_compaction_retains_active_versions ... ok
+test test_isolation_seq_log_tombstone_bit_masking ... ok
+test test_isolation_snapshot_registry_out_of_order_guard_drop ... ok
+test test_isolation_snapshot_registry_ref_counting_same_seq ... ok
+test test_isolation_ssi_validator_with_sequence_log_conflict ... ok
+test test_isolation_tx_buffer_bounded_ops_limit ... ok
+test test_isolation_tx_buffer_orphan_reaping_manual_clock ... ok
+test test_isolation_tx_buffer_tx_staged_bytes_budget ... ok
+test test_isolation_write_skew_classic_bank_account ... ok
+test test_isolation_write_skew_non_overlapping_read_sets_succeed ... ok
+test test_isolation_write_skew_overlapping_reads_disjoint_writes ... ok
+
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/loom_snapshot_registry.rs (target/release/deps/loom_snapshot_registry-ee56c8cbcf69cea4)
+
+running 1 test
+test normal_tests::test_concurrent_snapshot_registry_stress ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/ssi_coarsening_proptest.rs (target/release/deps/ssi_coarsening_proptest-cbc4846fe8ed0207)
+
+running 1 test
+test prop_ssi_coarsening_zero_false_negatives ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+     Running tests/ssi_determinism_proptest.rs (target/release/deps/ssi_determinism_proptest-210b62c7c8ccb6b6)
+
+running 1 test
+test prop_ssi_validation_is_100_percent_deterministic ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests/ssi_forget_and_bounds.rs (target/release/deps/ssi_forget_and_bounds-723335030d680c2e)
+
+running 3 tests
+test committed_writes_bounded ... ok
+test forget_from_removes_keys_of_failed_batch ... ok
+test phantom_prefix_conflict ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.47s
+
+     Running tests/ssi_hardening.rs (target/release/deps/ssi_hardening-dc1c38a5b668bb83)
+
+running 6 tests
+test prop_prune_equivalence_above_watermark ... ok
+test test_fail_closed_validation ... ok
+test test_min_read_snapshot_across_shards ... ok
+test test_prune_through_mechanics ... ok
+test test_try_register_read_limit_and_updates ... ok
+test test_validate_and_record_atomicity ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/ssi_metrics_observability.rs (target/release/deps/ssi_metrics_observability-c337f3328c011929)
+
+running 3 tests
+test test_ssi_metrics_observability_hot_swap_consistency ... ok
+test test_ssi_metrics_observability_long_pin_duration ... ok
+test test_ssi_metrics_observability_threshold_and_coarsening ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ssi_sentinel_guard_tests.rs (target/release/deps/ssi_sentinel_guard_tests-789fb3a8d66ae70d)
+
+running 1 test
+test test_ssi_prune_through_rejects_sentinel_and_tombstone ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ssi_write_skew.rs (target/release/deps/ssi_write_skew-4d1b3d2c91ed1669)
+
+running 3 tests
+test test_classic_write_skew_conflict_detected ... ok
+test test_disjoint_read_write_sets_succeed ... ok
+test test_storage_independent_anti_dependency_cycle_detection ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/tx_buffer_byte_budget.rs (target/release/deps/tx_buffer_byte_budget-a9497c341e68bcc1)
+
+running 2 tests
+test tx_buffer_byte_budget_exceeded ... ok
+test tx_buffer_byte_budget_freed_on_drain_discard_reap ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/visibility_proptest.rs (target/release/deps/visibility_proptest-8dc854054ff963a2)
+
+running 2 tests
+test prop_mvcc_visibility_explicit_boundary_cases ... ok
+test prop_mvcc_visibility_matches_reference_10k ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+

@@ -1,0 +1,6 @@
+$ cargo bench -p contextra-vector --bench filtered_search_selectivity_bench --locked --features experimental-diskann --no-run
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1 timeout=7200s speicherlimit=0.0GiB TMPDIR=/home/freddy/Projekte/contextra/evidence/bench-20261201T030735Z-868a64362/tmp
+
+   Compiling contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+    Finished `bench` profile [optimized] target(s) in 57.29s
+  Executable benches/filtered_search_selectivity_bench.rs (target/release/deps/filtered_search_selectivity_bench-f7d631bf97e599e3)

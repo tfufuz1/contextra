@@ -1,0 +1,6 @@
+$ cargo bench -p contextra-vector --bench partial_rebuild_recall_bench --locked --features partial-index-rebuild --no-run
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1 timeout=7200s speicherlimit=0.0GiB TMPDIR=/home/freddy/Projekte/contextra/evidence/bench-20261201T030735Z-868a64362/tmp
+
+   Compiling contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+    Finished `bench` profile [optimized] target(s) in 53.19s
+  Executable benches/partial_rebuild_recall_bench.rs (target/release/deps/partial_rebuild_recall_bench-7f196cb66acac5f8)

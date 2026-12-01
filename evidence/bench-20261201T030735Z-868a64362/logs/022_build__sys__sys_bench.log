@@ -1,0 +1,7 @@
+$ cargo bench -p contextra-sys --bench sys_bench --locked --no-run
+# cwd=/home/freddy/Projekte/contextra wiederholungen=1 timeout=7200s speicherlimit=0.0GiB TMPDIR=/home/freddy/Projekte/contextra/evidence/bench-20261201T030735Z-868a64362/tmp
+
+   Compiling contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit)
+   Compiling contextra-sys v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sys)
+    Finished `bench` profile [optimized] target(s) in 47.29s
+  Executable benches/sys_bench.rs (target/release/deps/sys_bench-67b9490692041d64)
