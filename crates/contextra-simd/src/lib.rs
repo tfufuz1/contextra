@@ -61,9 +61,10 @@ pub use metric::DistanceMetric;
 /// oder korrupten Ergebnissen. Diese Prüfung verhindert solche Fehler im Vorfeld (Fail-Closed).
 ///
 /// # Ablauf von `validate_vector`:
-/// 1. Iteration über alle Elemente der `f32`-Slice.
-/// 2. Prüfung mittels `v.is_finite()`.
-/// 3. Abbruch mit Fehler (`Error::invalid_input`), falls mindestens ein Wert ungültig ist.
+/// 1. Dispatch auf den gewählten Kernel ([`dispatch::all_finite`]): AVX-512, AVX2 oder NEON, sonst Skalar.
+/// 2. Je Element wird geprüft, ob alle Exponentenbits gesetzt sind (dann NaN oder ±Inf). Die SIMD-Kernel
+///    rechnen dafür `x * 0`, das nur bei endlichen Werten `±0` ergibt; Semantik identisch zu `f32::is_finite`.
+/// 3. Abbruch mit Fehler (`SimdError::InvalidInput`), falls mindestens ein Wert ungültig ist.
 /// 4. Rückgabe von `Ok(())`, wenn alle Werte endlich sind.
 ///
 /// # Fehlerfälle:
@@ -84,12 +85,13 @@ pub use metric::DistanceMetric;
 /// ```
 #[inline]
 pub fn validate_vector(vec: &[f32]) -> Result<()> {
-    if vec.iter().any(|v| !v.is_finite()) {
-        return Err(SimdError::InvalidInput(
+    if dispatch::all_finite(vec) {
+        Ok(())
+    } else {
+        Err(SimdError::InvalidInput(
             "NaN or Infinity detected in vector",
-        ));
+        ))
     }
-    Ok(())
 }
 
 // ANCHOR[contextra-simd:CORE-COMPUTE-DIST]

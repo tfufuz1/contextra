@@ -105,6 +105,8 @@ pub struct KernelTable {
     pub dot_u8: unsafe fn(&[u8], &[u8]) -> u32,
     pub euclidean_sq_u8: unsafe fn(&[u8], &[u8]) -> u32,
     pub cosine_parts_u8: unsafe fn(&[u8], &[u8]) -> CosineSimilarityPartsU8,
+    /// Finitheitsprüfung (INV-SIMD-FINITE-1): `true` ⇔ kein Element ist NaN oder ±Inf.
+    pub all_finite: unsafe fn(&[f32]) -> bool,
 }
 
 impl KernelTable {
@@ -126,6 +128,7 @@ impl KernelTable {
             dot_u8: scalar::dot_product_u8_scalar,
             euclidean_sq_u8: scalar::euclidean_distance_sq_u8_scalar,
             cosine_parts_u8: scalar::cosine_similarity_parts_u8_scalar,
+            all_finite: scalar::all_finite_scalar,
         }
     }
 
@@ -158,6 +161,7 @@ impl KernelTable {
                 table.dot_u8 = avx2::dot_product_u8_avx2;
                 table.euclidean_sq_u8 = avx2::euclidean_distance_sq_u8_avx2;
                 table.cosine_parts_u8 = avx2::cosine_similarity_parts_u8_avx2;
+                table.all_finite = avx2::all_finite_avx2;
                 Ok(table)
             }
             #[cfg(target_arch = "x86_64")]
@@ -170,6 +174,7 @@ impl KernelTable {
                 table.cosine_f32_bytes = avx512::cosine_distance_f32_bytes_avx512;
                 table.euclidean_f32_bytes = avx512::euclidean_distance_f32_bytes_avx512;
                 table.dot_f32_bytes = avx512::dot_product_f32_bytes_avx512;
+                table.all_finite = avx512::all_finite_avx512;
                 if is_x86_feature_detected!("avx512bw") {
                     table.selection.u8_euc_backend = "avx512bw";
                     table.euclidean_sq_u8 = avx512::euclidean_distance_sq_u8_avx512;
@@ -200,6 +205,7 @@ impl KernelTable {
                 table.cosine_f32 = neon::cosine_distance_neon;
                 table.euclidean_f32 = neon::euclidean_distance_neon;
                 table.dot_f32 = neon::dot_product_neon;
+                table.all_finite = neon::all_finite_neon;
                 Ok(table)
             }
             _ => Err(SimdError::InvalidInput(
@@ -313,6 +319,19 @@ impl Dispatcher {
             return Ok(*kernel_table());
         }
         KernelTable::for_target(self.target)
+    }
+
+    /// Prüft, ob alle Elemente endlich sind (kein NaN, kein ±Inf) über den gewählten Kernel.
+    ///
+    /// Fällt die Zielauswahl fehl, wird die Skalar-Referenz verwendet (korrekt, nur langsamer).
+    #[inline]
+    pub fn all_finite(&self, v: &[f32]) -> bool {
+        match self.resolve_table() {
+            // SAFETY: `KernelTable` enthält nur Kernel, deren CPU-Features `for_target` geprüft hat;
+            // der Kernel liest ausschließlich das übergebene Slice.
+            Ok(table) => unsafe { (table.all_finite)(v) },
+            Err(_) => scalar::all_finite_scalar(v),
+        }
     }
 
     /// Computes cosine distance ($1.0 - \text{cosine\_similarity}$) between two `f32` vectors.
@@ -456,6 +475,25 @@ impl Dispatcher {
         // SAFETY: Slice lengths `a` and `b` are validated equal above, and `KernelTable` only holds CPU-verified kernels.
         Ok(unsafe { (table.cosine_parts_u8)(a, b) })
     }
+}
+
+// ANCHOR[contextra-simd:DISP-ALL-FINITE]
+/// Prüft, ob alle `f32`-Elemente endlich sind (INV-SIMD-FINITE-1), über den zur Laufzeit gewählten
+/// Kernel. Semantik identisch zu `v.iter().all(|x| x.is_finite())`.
+#[inline]
+pub fn all_finite(v: &[f32]) -> bool {
+    #[cfg(test)]
+    if let Some(forced) = get_dispatch_override() {
+        return Dispatcher::new(forced).all_finite(v);
+    }
+    #[cfg(feature = "std")]
+    {
+        // SAFETY: `kernel_table()` hat die CPU-Features bei der Initialisierung verifiziert;
+        // der Kernel liest nur das übergebene Slice.
+        unsafe { (kernel_table().all_finite)(v) }
+    }
+    #[cfg(not(feature = "std"))]
+    Dispatcher::auto().all_finite(v)
 }
 
 // ANCHOR[contextra-simd:DISP-COSINE-F32]
