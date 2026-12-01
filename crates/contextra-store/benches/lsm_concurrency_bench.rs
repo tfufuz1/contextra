@@ -90,6 +90,12 @@ fn bench_lsm_open_close(c: &mut Criterion) {
 }
 
 fn bench_lsm_compaction_extreme_load(c: &mut Criterion) {
+    // WP-16: ca. 75 s je Iteration. Nur in der Nightly-Gruppe ausführen (CONTEXTRA_BENCH_NIGHTLY=1),
+    // damit Standard-Bench-Läufe schlank bleiben.
+    if std::env::var("CONTEXTRA_BENCH_NIGHTLY").as_deref() != Ok("1") {
+        eprintln!("[LSM_Compaction_Extreme_Load] übersprungen (setze CONTEXTRA_BENCH_NIGHTLY=1 für die Nightly-Gruppe)");
+        return;
+    }
     let rt = Runtime::new().unwrap();
     let mut group = c.benchmark_group("LSM_Compaction_Extreme_Load");
     group.sample_size(10);
