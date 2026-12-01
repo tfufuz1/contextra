@@ -5,7 +5,7 @@
 ## 1. Architektur-Entscheidungen (`DEC-xx`)
 - **DEC-01 (Stdio-exklusiver MCP-Transport, ADR-010):** `contextra-mcp` kommuniziert ausschließlich über `stdin`/`stdout` (JSON-RPC 2.0, `MAX_RPC_BYTES = 4 MiB`, `MAX_JSON_DEPTH = 32`, `MAX_BATCH_SIZE = 100`). HTTP-/Axum-Abhängigkeiten sind strikt verboten.
 - **DEC-02 (Einheitlicher Tenant `TenantId::DEFAULT`, `docs/SPEC.md` §7.1):** `McpServer` verwendet denselben `tenant_id: TenantId` (Default `TenantId(1) == TenantId::DEFAULT`) konsistent über **jedes** Tool.
-- **DEC-03 (Entfernung Erasure & Plugin-Registry, `docs/SPEC.md` §3.2):** `tools_erase.rs`, `McpServer::allow_erase`, `McpServer::plugin_registry`, `with_erase_enabled`, `with_plugin_registry` sowie `contextra_erase*` und `contextra_forget` werden in `R0.2` entfernt. Löschung läuft ausschließlich über `contextra_delete`, `contextra_drop_collection` und `contextra_compact` (`D-34`).
+- **DEC-03 (Entfernung `plugin_registry` & `contextra_forget`, Erhalt `tools_erase.rs`, `docs/SPEC.md` §3.2, §7.6):** `McpServer::plugin_registry`, `with_plugin_registry` und `contextra_forget` werden in `R0.2` entfernt. `tools_erase.rs` (`contextra_erase`, `contextra_erase_status`, `contextra_erase_dry_run`, geschützt durch `allow_erase` + `confirm: true`) **bleibt** als Teil des schlanken Löschkerns (`D-34` Rev. 6) neben `contextra_delete`, `contextra_drop_collection` und `contextra_compact`.
 - **DEC-04 (`contextra_upsert` & `contextra_explain`, `docs/SPEC.md` §7.6):** `contextra_upsert` muss `col.upsert()` aufrufen (idempotentes Update); `contextra_explain` gibt den echten `ProvenanceRecord` der Hybrid-Fusion zurück.
 - **DEC-05 (Optionale Inference-Features `ollama` / `onnx`, `R3.1`):** `Cargo.toml` definiert optionale Features `ollama` (`contextra-infer-ollama`) und `onnx` (`contextra-infer-onnx`); `default = []`. Ohne Feature oder bei explizitem Test-Flag ist `mock` zulässig (nur Offline-Tests).
 - **DEC-06 (Fail-Closed Untrusted-Input & Prompt-Injection):** `PromptInjectionGuard` normalisiert Unicode (NFKC, Zero-Width-Strip, Homoglyph-Skeleton) und prüft Base64-Kandidaten bis `MAX_RECURSION_DEPTH = 2`; `McpSandbox` prüft `ToolCategory` und `allow_db_writes` vor jeder Ausführung.
@@ -18,7 +18,7 @@ bin/contextra-mcp-server.rs (CLI/Env -> EmbeddingConfig + McpServer::run_stdio)
       ├── server_dispatch.rs (impl McpServer: handle_value, handle -> protocol, server_tools, tools_crud)
       ├── server_tools.rs    (Search/Get/Collections/Explain -> explain, sandbox, prompt_injection)
       ├── tools_crud.rs      (Insert/Upsert/Delete/Create/Drop/Compact -> validation, sandbox)
-      ├── tools_erase.rs     (DEPRECATED R0.2 -> zu entfernen)
+      ├── tools_erase.rs     (aktiv: contextra_erase*, allow_erase + confirm: true)
       ├── explain.rs         (ExplainRequest/Response -> contextra_rank::fusion::ProvenanceRecord)
       ├── sandbox.rs         (TOOL_REGISTRY, McpSandbox, VolatileToolResult -> contextra_crypto)
       ├── prompt_injection/  (guard.rs, policy.rs, audit.rs -> contextra_ports::Clock)
@@ -27,7 +27,7 @@ bin/contextra-mcp-server.rs (CLI/Env -> EmbeddingConfig + McpServer::run_stdio)
       ├── io.rs              (read_line_bounded, MAX_RPC_BYTES)
       └── validation.rs      (is_write_allowed_by_env, validate_collection_name)
 ```
-- **Interne Exporte:** `config::{ResolvedProviderSetting, resolve_provider_setting}` (`pub(crate)`), `tools_erase::format_erasure_id` (`pub(crate)`, entfällt in `R0.2`).
+- **Interne Exporte:** `config::{ResolvedProviderSetting, resolve_provider_setting}` (`pub(crate)`), `tools_erase::format_erasure_id` (`pub(crate)`).
 - **Verbotene Abhängigkeiten:** Kein HTTP/Axum/Reqwest im Transportpfad (außer indirekt hinter optionalem `ollama`-Feature innerhalb `contextra-infer-ollama`); keine direkten Imports von `contextra-store`, `contextra-mvcc`, `contextra-sys` (`capabilities.toml`).
 
 ## 3. Daten-Ownership & Zustandsmaschinen

@@ -1,12 +1,12 @@
 # SPEC.md — `contextra-types`: Interne Schnittstellen- & Design-Spezifikation
 
-> Stand: 2026-12-01 (abgeglichen mit `docs/SPEC.md` MSA v3.1, Basis `a4dfa1e79`). Externe Signaturen: `API.md`. Arbeitspakete: `PLAN.md`.
+> Stand: 2026-12-01 (abgeglichen mit `docs/SPEC.md` MSA v3.2, Basis `7e17f1b58`). Externe Signaturen: `API.md`. Arbeitspakete: `PLAN.md`.
 
 ## 1. Architektur-Entscheidungen (`DEC-xx`)
 
 ### `DEC-01` — Fehlergröße `size_of::<ContextraError>() <= 24` & Fehler-Bereinigung (`docs/SPEC.md` §4 `R-6`)
-- **Problem:** `ContextraError` hält aktuell `String`-Felder (24 B) und große Mehr-Feld-Varianten inline, wodurch der Enum-Umfang über 24 Bytes wächst und jeden `Result<T>`-Hot-Path aufbläht. Zudem existieren tote Alt-Varianten (`Bincode`, `Erased`, `Plugin`, `Cluster`, etc.).
-- **Entscheidung:** Statischer Compile-Time-Assert `const _: () = assert!(std::mem::size_of::<ContextraError>() <= 24);` in `src/error.rs`. Text-Varianten nutzen `Box<str>` (16 B), Mehr-Feld-Varianten (`WalCorruption`, `ChecksumMismatch`, `WalTruncationDetected`, `Timeout`, `LimitExceeded`, `CapabilityUnsupported`, `OrphanedVectorReference`, `CrossDeviceLink`) nutzen `Box<...Detail>` (8 B). Alt-Varianten entfallen; `Poisoned { reason: Box<str> }`, `DurabilityOutcomeUnknown { reason: Box<str> }`, `DirSyncUnavailable { path: Box<str> }` werden am Ende angehängt.
+- **Problem:** `ContextraError` hält aktuell `String`-Felder (24 B) und große Mehr-Feld-Varianten inline, wodurch der Enum-Umfang über 24 Bytes wächst und jeden `Result<T>`-Hot-Path aufbläht. Zudem existieren tote Alt-Varianten (`Bincode`, `Plugin`, `Cluster`, etc.).
+- **Entscheidung:** Statischer Compile-Time-Assert `const _: () = assert!(std::mem::size_of::<ContextraError>() <= 24);` in `src/error.rs`. Text-Varianten nutzen `Box<str>` (16 B), Mehr-Feld-Varianten (`WalCorruption`, `ChecksumMismatch`, `WalTruncationDetected`, `Timeout`, `LimitExceeded`, `CapabilityUnsupported`, `OrphanedVectorReference`, `CrossDeviceLink`) nutzen `Box<...Detail>` (8 B). Alt-Varianten entfallen (`ContextraError::Erased` bleibt als 0-Byte-Unit-Variante für `StoreGate`/`D-06` erhalten); `Poisoned { reason: Box<str> }`, `DurabilityOutcomeUnknown { reason: Box<str> }`, `DirSyncUnavailable { path: Box<str> }` werden am Ende angehängt.
 - **Invariante (`I-1`):** `size_of::<ContextraError>() <= 24` wird zur Compile-Zeit erzwungen.
 
 ### `DEC-02` — Kanonischer Default-Mandant `TenantId::DEFAULT = TenantId(1)` (`docs/SPEC.md` §7.1 `D-37`)
@@ -14,10 +14,10 @@
 - **Entscheidung:** `TenantId::DEFAULT` wird auf `TenantId(1)` geändert (`TenantId::SYSTEM` bleibt `TenantId(0)`). `TenantId::try_new(0)` liefert weiterhin `Err(InvalidInput)`.
 - **Invariante (`I-2`):** `TenantId::DEFAULT != TenantId::SYSTEM` und `TenantId::try_new(TenantId::DEFAULT.as_u64()).is_ok()`.
 
-### `DEC-03` — Rückbau von Erasure-Typen und `bincode` (`docs/SPEC.md` §3.2, §4 `R-7`, `D-33`, `D-34`)
-- **Problem:** `src/erasure.rs` (756 LOC), `ErasureId`/`GateId`, `SubjectRef`/`OperatorRef` und `bincode` (`RUSTSEC-2025-0141`) verstoßen gegen den Soloentwickler-/LLM-RAG-Zuschnitt und die Supply-Chain-Sanierung.
-- **Entscheidung:** `src/erasure.rs` wird in `R0.3a` entfernt; `bincode` wird in `R1.1` aus `Cargo.toml` entfernt.
-- **Invariante (`I-3`):** Keine `bincode`- oder Erasure-Saga-Abhängigkeit nach Abschluss von `R1.1`.
+### `DEC-03` — Entschlackung von Erasure-Typen und Entfernung von `bincode` (`docs/SPEC.md` §3.2, §4 `R-7`, `D-33`, `D-34` Rev. 6)
+- **Problem:** `src/erasure.rs` enthält noch Compliance-Typen (`ErasureProfile::Regulated`, `CheckpointTaintPolicy`, `ErasureStatus.ledger_index`), während `bincode` (`RUSTSEC-2025-0141`) entfernt werden muss.
+- **Entscheidung:** `src/erasure.rs` und `ErasureId` **bleiben** für den schlanken Löschkern erhalten und werden in `R0.3a` entschlackt (`ErasureProfile::Regulated`, `CheckpointTaintPolicy`, `ledger_index` raus); `bincode` wird in `R1.1` aus `Cargo.toml` entfernt.
+- **Invariante (`I-3`):** Keine `bincode`- oder Compliance-Profil-Abhängigkeit nach Abschluss von `R1.1`.
 
 ### `DEC-04` — `DurabilityMode` auf exakt drei Varianten normiert (`docs/SPEC.md` §6.2 `S-04`, `D-31`)
 - **Entscheidung:** `DurabilityMode` hat exakt `Synced` (Default), `Buffered` und `MemoryOnly`. Keine Compliance-/Erasure-Sonderprofile.
@@ -43,8 +43,8 @@ lib.rs
  │    ├── types::filter
  │    ├── types::importance
  │    └── types::saos
- ├── erasure.rs        ──> error, ids, types  [ENTFÄLLT in R0.3a / D-34]
- └── witness.rs        ──> types::domain::ids [Bereinigung in R0.3a / D-34]
+ ├── erasure.rs        ──> error, ids, types  [entschlackt in R0.3a / D-34 Rev. 6]
+ └── witness.rs        ──> types::domain::ids [Bereinigung in R0.3a / D-34 Rev. 6]
 ```
 
 ### Verbotene Abhängigkeiten

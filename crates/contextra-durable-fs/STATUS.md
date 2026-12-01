@@ -1,23 +1,31 @@
-# `contextra-durable-fs` — Status & Entwickler-Kommunikation (`STATUS.md`)
+# STATUS.md — `contextra-durable-fs` (Live-Board)
 
-> **STATUS: ABGEKÜNDIGT (`D-27` / `WP R0.2`)** · Normative Basis: [`docs/SPEC.md`](../../docs/SPEC.md) (MSA v3.1) · Stand: 2026-12-01
-
-## 1. Aktueller Gesamtstand
-
-- **Phase:** Zur vollständigen Löschung in `WP R0.2` (`D-27`) vorgesehen.
-- **Letzter verifizierter Stand:** Statischer Audit am `HEAD` (`a4dfa1e79`) bestätigt **0 Workspace-Abhängige**.
-- **Aktive Blocker:** Keine; `WP-DFS-01` (`WP R0.2`) kann unmittelbar ausgeführt werden.
+> Stand: 2026-12-01 · HEAD: `7c4f50b80` · Normative Basis: [`docs/SPEC.md`](../../docs/SPEC.md) (MSA v3.2, `E-34`), [`docs/ENTSCHEIDUNGEN.md`](../../docs/ENTSCHEIDUNGEN.md) (Rev. 6, `D-27`), [`TASKS.md`](../../TASKS.md) · **STATUS: DECOMMISSIONING / AUFLÖSUNG**
 
 ---
 
-## 2. Work-Package-Board
+## 1. Gesamtstand
 
-| WP-ID | Titel | Status | Owner/Lock | Berührte Dateien | Abhängigkeiten | Nächster Schritt |
-| --- | --- | --- | --- | --- | --- | --- |
-| **WP-DFS-01** | Vollständiger Rückbau (`R0.2` / `D-27`) | `TODO` | – | `crates/contextra-durable-fs/**`, Root-`Cargo.toml`, `capabilities.toml` | – | `rg`-Check auf Restverweise, dann `git rm -r` in `WP R0.2` |
+| Feld | Wert |
+|---|---|
+| Phase | **DECOMMISSIONING (`R0.2` / `D-27`)** — Crate eingefroren, vollständiges `git rm -r` in `WP R0.2` |
+| Basis-HEAD | `7c4f50b80` (MSA v3.2, `E-34`) |
+| Verifizierte LOC | `1.910` `src/` + `1.264` `tests/` = **3.174 LOC** (`3.268` inkl. Bench/Example) |
+| Workspace-Abhängige | **0** in `crates/**` & `benchmarks/**` (nur Tooling-Verweise in `tools/{bench_verify,contextra_bench_all}.py`) |
+| Aktive Blocker | Keine (`R0.1` vorgeschaltet laut `TASKS.md`) |
 
 ---
 
-## 3. Offene Übergaben / Handoff-Notizen
+## 2. Work-Package-Board (1:1 synchron zu `PLAN.md`)
 
-- `[2026-12-01] [Principal-Eng] [WP-DFS-01]:` `docs/SPEC.md` §3.2 (`D-27`) streicht `contextra-durable-fs` komplett. Keine neuen Änderungen oder Bugfixes mehr in diesem Crate durchführen; alle benötigten OS-Primitiven (`DirLock`, `write_atomic`, `sync_dir`, `PlatformCaps`, `INV-FSYNC-1`) werden in `WP R1.1` zentral in `contextra-sys` verankert.
+| WP-ID | TASKS-Ref | Titel | Status | Owner/Lock | Scope | Abhängigkeiten | Nächster Schritt |
+|---|---|---|---|---|---|---|---|
+| **WP-DFS-01** | `R0.2` | Vollständiger Rückbau von `crates/contextra-durable-fs/` (`D-27`) | `TODO` | – | `crates/contextra-durable-fs/**` (del), `Cargo.toml`, `capabilities.toml`, `Cargo.lock`, `tools/{bench_verify,contextra_bench_all}.py`, `crates/contextra-sys/src/{lib,durability}.rs` | `R0.1` | `git rm -r crates/contextra-durable-fs/`, Configs/Tools bereinigen & `./scripts/verify.sh --workspace --deny` |
+
+---
+
+## 3. Handoffs an Ziel-Crates
+
+- **→ `crates/contextra-sys` (`WP-02` / `TASKS.md` `R1.1`):** Übernimmt die produktive OS-Primitiven-Verantwortung (`DirLock` via `std::fs::File::try_lock()` auf `.dirlock` **ohne** Unlink-on-Drop, `write_atomic` mit Schema `.{zieldatei}.{pid}.{atomic_counter}.tmp`, `sync_dir` mit typisiertem `ContextraError::DirSyncUnavailable` auf Windows, `PlatformCaps`).
+- **→ `crates/contextra-types` (`TASKS.md` `R1.1`):** Stellt `ContextraError::Poisoned` (`INV-FSYNC-1`) und `ContextraError::DirSyncUnavailable` (`R-4`, `R-6`) bereit.
+- **→ `crates/contextra-durable-fs` (intern):** **Keine** neuen Features, Bugfixes oder Refactorings in diesem Crate durchführen; ausschließlich vollständige Entfernung in `R0.2`.

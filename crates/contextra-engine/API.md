@@ -49,9 +49,9 @@
   - `Contextra::collection_for_tenant(&self, name: &str, tenant_id: TenantId) -> Result<Arc<Collection<...>>>`
   - `Contextra::collection_with_language(&self, name: &str, language: Language) -> Result<...>` / `collection_with_language_and_tenant(...)`
   - `Contextra::list_collections(&self) -> Result<Vec<String>>` / `list_collections_for_tenant(&self, tenant_id: TenantId) -> Result<Vec<String>>`
-  - `Contextra::drop_collection(&self, name: &str, tenant_id: TenantId) -> Result<()>` *(SOLL `D-34` / `§5`: synchrones Präfix-Löschen, RAM-Drop, `Vfs::remove_file` für `hnsw_{tenant}_{col}.idx` + `sync_dir`, geschützt über `dropping_collections`)*
-  - `Collection::compact(&self) -> Result<()>` *(SOLL `D-34` / `§5`: erzwingt LSM-Major-Compaction, Text-Posting-Kompaktierung und HNSW-Compact-Save v3)*
-  - *(Entfernt `R0.3`: `drop_collection_with_erasure`, `erase`, `erase_status`, `erase_dry_run`, `register_erasure_layer`, `register_erasure_observer`; `Collection::drop_collection` wird `#[deprecated]` → entfernt)*
+  - `Contextra::drop_collection(&self, name: &str, tenant_id: TenantId) -> Result<()>` / `drop_collection_with_erasure(&self, name: &str, tenant_id: TenantId) -> Result<EraseHandle>` *(SOLL `D-34` Rev. 6 / `D-06`: über `erase(EraseTarget::Collection)` + `Completed`-Sperre für Namenswiederverwendung)*
+  - `Contextra::{erase, erase_status, erase_dry_run, register_erasure_layer, register_erasure_observer}` *(SOLL `D-34` Rev. 6 / `§5`: bleiben als schlanker Löschkern erhalten; `TextErasure`/`HnswErasure`/`GraphErasure` werden automatisch in `LayerRegistry` registriert)*
+  - `Collection::compact(&self) -> Result<()>` *(SOLL `D-34` Rev. 6 / `§5`: erzwingt LSM-Major-Compaction, Text-Posting-Kompaktierung und HNSW-Compact-Save v3)*
 - **CRUD, Graph & Transaktionen:**
   - `Collection::{insert, insert_typed, insert_with_ttl, insert_text_only, insert_many, upsert, upsert_text_only, upsert_many, update, delete}`
   - `Collection::{get, get_at_snapshot, get_doc_tx, scan, scan_prefix, put_kv, put_kv_if_absent, get_kv, link_memories, get_links}`

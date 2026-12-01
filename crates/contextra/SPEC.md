@@ -1,13 +1,13 @@
 # SPEC.md — `contextra` (intern, Ring 4 Fassade)
 
-> Stand: 2026-12-01 · Normbasis: `docs/SPEC.md` (MSA v3.1) · Ring 4 / Klasse C · `#![forbid(unsafe_code)]`.
-> `IST` = Code am HEAD · `SOLL` = Zielzustand laut MSA v3.1 (`D-28`, `D-31`, `D-32`, `D-34`, `D-37`). Extern: `API.md` · Pläne: `PLAN.md` · Live: `STATUS.md`.
+> Stand: 2026-12-01 · Normbasis: `docs/SPEC.md` (MSA v3.2) · Ring 4 / Klasse C · `#![forbid(unsafe_code)]`.
+> `IST` = Code am HEAD · `SOLL` = Zielzustand laut MSA v3.2 (`D-28`, `D-31`, `D-32`, `D-34` Rev. 6, `D-37`). Extern: `API.md` · Pläne: `PLAN.md` · Live: `STATUS.md`.
 
 ## 1. Architektur-Entscheidungen (`DEC-xx`)
 
 - **DEC-01 (Direkte Abhängigkeit auf `contextra-engine`, `D-28`):** Mit Auflösung von `contextra-db` in `R2.4` hängt `contextra` direkt von `contextra-engine`, `contextra-ports` und `contextra-types` ab (`docs/SPEC.md` §3.1). `QueryRewriter`-Trait aus `contextra_db::multistep` wird nach `contextra-ports` oder direkt in `src/query_rewriter.rs` verortet.
 - **DEC-02 (Rückbau von `PerformanceProfile`, `CollectionProfile` & `LicenseGate`, `D-31`):** Die Module `performance_profile.rs` und `collection_profile.rs` sowie `ContextraBuilder::with_license_gate` und `FeatureRing`/`OpenFastGate`-Imports entfallen. `DurabilityMode` wird direkt aus `contextra_types::DurabilityMode` (`{Synced, Buffered, MemoryOnly}`) re-exportiert — kein eigener doppelter `DurabilityMode`-Enum in Ring 4.
-- **DEC-03 (Rückbau von Erasure-Fassaden-APIs, `D-34`):** `Erase*`-Re-Exports (`lib.rs:58-62`), `builder.rs::{erasure_config, erasure_profile}`, `ContextraConfigExt::{erasure_config, set_erasure_config}` entfallen. `AgentMemory::forget` delegiert an `Contextra::delete`.
+- **DEC-03 (Entschlackung von Erasure-Fassaden-APIs, `D-34` Rev. 6):** `EraseHandle`, `EraseOptions`, `ErasePlanSummary`, `ErasureConfig`, `AwaitLevel`, `EraseTarget`, `Erasure*`, `Guarantee`, `ReinsertPolicy` und `Builder::erasure_config` bleiben als schlanker Löschkern erhalten; entfernt werden nur `ErasureProfile`, `CheckpointTaintPolicy`, `builder.rs::erasure_profile` sowie der `BLOCKED`-Scheintest `test_tdel_3` in `tests/deletion_e2e.rs` (`test_tdel_1` wird mit `K-51`-Fix grün). `AgentMemory::forget` delegiert an `Contextra::delete`.
 - **DEC-04 (Interner UTF-8/Markdown/Code-Chunker ≤ 300 LOC, `D-32`):** Nach Löschung von `crates/contextra-ingest/` stellt `contextra` einen schlanken, deterministischen Chunker (`src/chunker.rs`, ≤ 300 LOC) bereit, der UTF-8-Zeichengrenzen, Markdown-Überschriften und Code-Blöcke ohne schwere Dritt-Parser (`lopdf`/`html5ever`) schneidet.
 - **DEC-05 (Fail-Closed Builder & Boot-Sequenz):** `ContextraBuilder::build()` führt `execute_boot_sequence` (`boot.rs`) vor `Contextra::open_with_config` aus. Leere/Whitespace-Passphrasen werden bereits in `with_encryption` vorgemerkt und bei `build()` abgewiesen. Passphrasen werden beim `build()` in `ContextraConfig` überführt und als `Zeroizing<String>` gehalten.
 - **DEC-06 (Determinismus in `AgentMemory` & `LlmQueryRewriter`):** `AgentMemory` nutzt `IdGen`-Port oder `FALLBACK_ID_COUNTER` (`AtomicU64`, `Ordering::Relaxed`); die ungenutzte `uuid`-Dependency in `Cargo.toml` wird entfernt. `LlmQueryRewriter` nutzt `BTreeSet` statt `std::collections::HashSet` (`R-3` / `clippy::disallowed_types` ohne `#[allow]`).

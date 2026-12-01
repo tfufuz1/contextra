@@ -1,8 +1,8 @@
-# Contextra – Master-Spezifikation (MSA v3.1 – Final)
+# Contextra – Master-Spezifikation (MSA v3.2 – Final)
 
-*Stand 01.12.2026 · Basis: `main` HEAD `a4dfa1e79` (inkl. Audit-/Evidenzstand 01.12.2026) · Ersetzt MSA v2.0 & v3.0 · Status: normativ & endgültig entschieden*
+*Stand 01.12.2026 · Basis: `main` HEAD `7e17f1b58` (inkl. Erratum `E-34` zur Löschkette) · Ersetzt MSA v3.0 & v3.1 · Status: normativ & endgültig entschieden*
 
-> **Verifikationsgrenze.** Vollständige statische Prüfung der Codebasis (alle 22 Crates, `Cargo.toml`, `Cargo.lock`, `capabilities.toml`, `deny.toml`, `clippy.toml`, `tools/`, `.github/workflows/`) sowie Auswertung aller protokollierten Evidenz- und Benchmark-Artefakte (`evidence/bench-20261201T030735Z-868a64362/`, `evidence/2026-12-01-store-commit-durchsatz/`, `evidence/2026-12-01-wp14-distance-validation/`, `evidence/2026-12-01-wp14b-contention-baseline/`, `benchmarks/results/local_llm_contextra_bench.md`). **In dieser Revision wurden keine neuen Cargo-Läufe ausgeführt.** Es gibt in diesem Dokument **keine offenen Architekturfragen und keine „Entweder-oder“-Optionen** mehr; jede Designentscheidung ist bis auf Datenstruktur-, Protokoll- und Signatur-Ebene festgelegt.
+> **Verifikationsgrenze.** Vollständige statische Prüfung der Codebasis (alle 22 Crates, `Cargo.toml`, `Cargo.lock`, `capabilities.toml`, `deny.toml`, `clippy.toml`, `tools/`, `.github/workflows/`) sowie Auswertung aller protokollierten Evidenz- und Benchmark-Artefakte (`evidence/bench-20261201T030735Z-868a64362/`, `evidence/2026-12-01-store-commit-durchsatz/`, `evidence/2026-12-01-wp14-distance-validation/`, `evidence/2026-12-01-wp14b-contention-baseline/`, `benchmarks/results/local_llm_contextra_bench.md`). Für Erratum `E-34` am `HEAD 7e17f1b58` wurden zusätzlich `python3 tools/erasure_gates.py` (605 Dateien, 0 Verstöße, 28 Altlasten) sowie gezielte `cargo test`-Läufe ausgeführt: `contextra-store --lib erasure::` (14/14 PASS), `contextra-store --test core erasure_` (12/12 PASS), `contextra-engine --lib erasure::` (1/1 PASS), `contextra-engine --test tx_recovery_and_erasure` (6/6 PASS) und `contextra --test deletion_e2e` (2/3, mit reproduziertem 60s-Timeout `K-51` in `test_tdel_1_canary_bytes_erased_after_erase_purged`). Es gibt in diesem Dokument **keine offenen Architekturfragen und keine „Entweder-oder“-Optionen** mehr; jede Designentscheidung ist bis auf Datenstruktur-, Protokoll- und Signatur-Ebene festgelegt.
 
 ---
 
@@ -18,7 +18,7 @@ Ein Coding-Agent liest vor jeder Änderung **§1–§4 und §10** sowie **genau*
 | Store, WAL v4, MemTable, Lock-Ordnung, Ports, Checkpoint | §6 | `evidence/2026-12-01-store-commit-durchsatz/README.md` |
 | Hybrid-Suche, Mandanten-Keyspace, Vector, SIMD, Text, Graph, Rank, MCP | §7 | `evidence/2026-12-01-wp14-distance-validation/`, `benchmarks/results/local_llm_contextra_bench.md` |
 | CI, Supply Chain (`deny.toml`), Profile, Benchmarks, Scanner | §8 | `evidence/bench-20261201T030735Z-868a64362/summary.md` |
-| Entscheidungsregister & abgelöste Alt-Entscheidungen | Anhang A, B | `docs/ENTSCHEIDUNGEN.md` (Rev. 5) |
+| Entscheidungsregister & abgelöste Alt-Entscheidungen | Anhang A, B | `docs/ENTSCHEIDUNGEN.md` (Rev. 6) |
 
 **Entfernte tote Verweise.** Nicht existente Dateien aus älteren Spezifikationen (`docs/erasure/00–14`, `KONZEPT-LOESCHKETTE-FUNDAMENT.md`, `docs/README.md`, `docs/REDUCTION_SPEC.md`, `governance/*`, `PLAN.md`, `VETOES.md`, `SPEC §7.7`) sind ersatzlos gestrichen. Große generierte Berichte (`docs/CONTEXTRA_INTERFACE_SPECIFICATION_20261130.md` 806 KB, `docs/crate-coupling-report.md` 191 KB) nie vollständig laden.
 
@@ -28,14 +28,14 @@ Ein Coding-Agent liest vor jeder Änderung **§1–§4 und §10** sowie **genau*
 
 **Auftrag.** Contextra ist eine eingebettete, latenzarme, ressourcenschonende hybride Speicher- und Abrufmaschine (HNSW-Vektorsuche + BM25/WAND-Volltext + optionaler CSR-Graph + gewichtete RRF-Fusion) zur präzisen Kontext-Versorgung lokaler und externer LLMs — als Rust-Bibliothek (`contextra`) und als lokaler Stdio-MCP-Server (`contextra-mcp`).
 
-**Verbindliche Abgrenzung (Soloentwickler-Fokus).** Contextra ist **kein** Behörden- oder Geheimdienst-Compliance-System. Folgende Subsysteme entfallen vollständig: Ed25519-Löschzertifikate (`DeletionProof`), mehrstufige Erasure-Saga (`StoreErasureKernel`, `ErasureLedger`, `ErasureWorker`, `ReadGate`), `ErasureProfile::Regulated`, `MediaScrub`, `LicenseGate` / `FeatureRing::Sovereign` sowie `mlock(FailClosed)`-Tresore.
+**Verbindliche Abgrenzung (Soloentwickler-Fokus).** Contextra ist **kein** Behörden- oder Geheimdienst-Compliance-System. Folgende Subsysteme entfallen vollständig: Ed25519-Löschzertifikate (`DeletionProof`), `AuditChain`, `kv_shredding`, `StoreLedger`/`LedgerSink`, `ErasureProfile::Regulated`, `CheckpointTaintPolicy`, `MediaScrub` (`contextra-durable-fs`), `LicenseGate` / `FeatureRing::Sovereign`, `mlock(FailClosed)`-Tresore sowie doppelte/veraltete `Purger`-Implementierungen. Der bereits weit umgesetzte, ressourcenschonende Storage-/Engine-Löschkern (`StoreErasureKernel`, `StoreGate`/`ReadGate`, `Journal`, `PendingDelete`, `ErasureRuntime`/`erasure_worker`, `ErasureLayer`) **bleibt im Projekt** und wird fertig verdrahtet (`D-34` Rev. 6).
 
 **Messbare Produktziele (in strikter Prioritätsreihenfolge):**
 
 1. **(P1) Retrieval-Qualität & niedrige Latenz für LLMs:** Hybride Suche erreicht oder schlägt den besten Einzel-Retriever (R@1, R@5, MRR auf ≥ 50–100 Queries über 100 % Korpus); parallele Ausführung `Vector ∥ Text`; exakt **1× Hydration nach RRF**; p50-Hybrid-Query < 10 ms auf lokalen Workloads (exkl. Embedding-Inferenz); produktive Anbindung lokaler Modelle (`contextra-infer-ollama`, `contextra-infer-onnx`).
-2. **(P2) Ressourcenschonung:** Kalkulierbarer RAM-Bedarf — SIEVE-begrenzter Posting-Cache (Default 64 MiB/Collection) in `contextra-text`, echtes `mmap` + SQ8 in `contextra-vector`, Zero-Copy-Snapshot-PPR und Base+Delta-CSR in `contextra-graph`, kein 8-MiB-Erasure-Boot-Journal, keine ungenutzten Hintergrund-Worker, `size_of::<ContextraError>() <= 24`.
+2. **(P2) Ressourcenschonung:** Kalkulierbarer RAM-Bedarf — SIEVE-begrenzter Posting-Cache (Default 64 MiB/Collection) in `contextra-text`, echtes `mmap` + SQ8 in `contextra-vector`, Zero-Copy-Snapshot-PPR und Base+Delta-CSR in `contextra-graph`, kein 8-MiB-Erasure-Boot-Journal beim Start (lazy Anlage bzw. Default-Reserve ≤ 64 KiB; `erasure_worker` rein `Notify`-getrieben mit 0 Idle-CPU und ~1 ns `AtomicBool`-Fast-Path bei Inaktivität), keine ungenutzten Hintergrund-Worker, `size_of::<ContextraError>() <= 24`.
 3. **(P3) Crash-Sicherheit & saubere Nebenläufigkeit:** Kein Verlust bestätigter Commits (WAL + Manifest v2 + `fsync` + echter OS-`DirLock` via `File::try_lock`); strikte Snapshot-Isolation über `last_applied_seq` (nie `u64::MAX` in Lese-/Filterpfaden); widerspruchsfreie Lock-Hierarchie; cancel-sicherer Group-Commit.
-4. **(P4) Ehrliche, atomare Löschung:** `delete(doc_id)` setzt atomar Tombstones in LSM und allen aktiven Indizes; `drop_collection(name)` bereinigt synchron alle Schlüsselpräfixe, RAM-Indizes und Indexdateien; `compact()` erzwingt physische Bereinigung der Contextra-Dateien. Garantiegrenze (`AGENTS.md` Regel 8): Anwendungs- und Dateisystemebene; keine Aussagen über OS-Swap, Core-Dumps, SSD-Wear-Leveling, CoW-Snapshots oder externe Backups.
+4. **(P4) Ehrliche, atomare Löschung:** `delete(doc_id)` = leichtgewichtiges Retire (atomare Tombstones in LSM/Indizes + HNSW-`zeroize`); `erase(target, opts)` = crash-sichere Löschkette mit sofortigem ReadGate (**G1**) und physischer Bereinigung aller aktiven Contextra-Dateien (MemTable, SSTable-1:1-Rewrite, WAL-Schnitt, Text/HNSW/Graph-Indizes — **G3**); `drop_collection(name)` = über `drop_collection_with_erasure` (Namenswiederverwendung erst nach `Completed`, `D-06`); `compact()` = expliziter physischer GC. Garantiegrenze (`AGENTS.md` Regel 8): Anwendungs- und Dateisystemebene; keine Aussagen über OS-Swap, Core-Dumps, SSD-Wear-Leveling, CoW-Snapshots oder externe Backups/Checkpoints.
 5. **(P5) Produktionsreife & Wartbarkeit:** **0** produktive Panics (aktuell real **3** `.expect()` in `crates/contextra-graph/src/csr/inner/cow.rs:176,183,283`), `unsafe` ausschließlich in `contextra-sys` und `contextra-simd` (aktuell real **0** in `store`), **0** Advisory-Ausnahmen in `deny.toml`, grüne Workspace-CI.
 
 ---
@@ -44,8 +44,8 @@ Ein Coding-Agent liest vor jeder Änderung **§1–§4 und §10** sowie **genau*
 
 Bei Widerspruch gewinnt strikt die niedrigere Rangzahl:
 
-1. **`docs/SPEC.md` (MSA v3.1)** — alleinige normative Spezifikation.
-2. **`docs/ENTSCHEIDUNGEN.md` (Rev. 5)** — verbindliches Entscheidungsregister (`D-01`…`D-37`), synchron mit MSA v3.1.
+1. **`docs/SPEC.md` (MSA v3.2)** — alleinige normative Spezifikation.
+2. **`docs/ENTSCHEIDUNGEN.md` (Rev. 6)** — verbindliches Entscheidungsregister (`D-01`…`D-37`), synchron mit MSA v3.2.
 3. **`capabilities.toml`** — Ring, Klasse und erlaubte interne Abhängigkeiten (wird in Phase R0/R3 exakt auf §3.1 gezogen).
 4. **Code am HEAD mit grünen Tests** — Ist-Zustand; Abweichungen zu Rang 1 sind über §9 abzuarbeiten.
 5. **Informative / historische Dokumente** — `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` (Evidenz-Grundlage), `docs/contextra-quelle-der-wahrheit.md`, `docs/contextra-stabilisierung-implementierungsspezifikation.md`, `docs/contextra-loeschkette-spezifikation-ist-stand.md`, `docs/contextra-dogfooding-implementierungsspezifikation.md`, `docs/CONTEXTRA_PLATFORM_COMPAT_SPEC.md`, `docs/implement/*`, generierte Berichte. **Keines dieser Dokumente überstimmt Rang 1.**
@@ -60,18 +60,18 @@ Ring 0 ist strikt frei von `tokio`. `[dev-dependencies]` dürfen zusätzlich `co
 
 | Crate | Ring/Klasse | Zweck (Soll) | Erlaubte interne `[dependencies]` | Unsafe |
 | --- | --- | --- | --- | --- |
-| `contextra-types` | 0/B | Grundtypen (`DocId`, `TxId`, `TenantId`, `DurabilityMode`, `ContextraError` ≤ 24 B) | – | verboten |
-| `contextra-ports` | 0/B | Traits (`Clock`, `Rng`, `Vfs`, `StorageEngine` mit `(Bytes, Bytes)`-Scans, `EmbeddingProvider`) | `types` | verboten |
+| `contextra-types` | 0/B | Grundtypen (`DocId`, `TxId`, `TenantId`, `DurabilityMode`, `ErasureId`/`EraseTarget`/`ErasureState`, `ContextraError` ≤ 24 B) | – | verboten |
+| `contextra-ports` | 0/B | Traits (`Clock`, `Rng`, `Vfs`, `StorageEngine` mit `(Bytes, Bytes)`-Scans, `EmbeddingProvider`, `ErasureKernel`, `ErasureLayer`, `ReadGate`, `LayerScanner`) | `types` | verboten |
 | `contextra-sync` | 0/A | Einheitliche Sync-Fassade (`parking_lot` / `cfg(loom)`, genutzt in `mvcc` und `store`) | – | verboten |
 | `contextra-mvcc` | 0/B | Snapshot-Isolation, SSI inkl. `ReadSet::record_prefix`, Snapshot-Pins | `ports`, `sync`, `types` | verboten |
 | `contextra-sys` | 0/A | OS-Primitiven: `mmap`, `DirLock` (`File::try_lock`), `write_atomic`, `sync_dir`, `PlatformCaps` | – | **Insel** |
 | `contextra-simd` | 0/A | AVX2/AVX-512/NEON Distanz-Kernels inkl. integrierter NaN/Inf-Prüfung | `types` (optional) | **Insel** |
-| `contextra-crypto` | 0/A | Schlankes At-Rest-Crypto (~800 LOC): `KeyManager` (AES-256-GCM-SIV), `WalHmac` (nur für MFW3) | `ports`, `types` | verboten |
+| `contextra-crypto` | 0/A | Schlankes At-Rest-Crypto (~830 LOC): `KeyManager` (AES-256-GCM-SIV), `WalHmac` (nur MFW3), `hkdf_expand`/`ledger_mac` (~30 LOC für `StoreErasureKernel`) | `ports`, `types` | verboten |
 | `contextra-vector` | 0/A | `HnswIndex`, SQ8-Quantisierung, echtes `mmap`, ACORN-Pre-Filtering | `mvcc`, `ports`, `simd`, `sys`, `types` | verboten |
 | `contextra-text` | 0/A | BM25/WAND, `GermanMorphTokenizer`/`compound_splitter`, Delta-Postings, SIEVE-Cache | `ports`, `types` | verboten |
 | `contextra-graph` | 0/A | CSR (`CsrBase` + `GraphDelta` + `GraphWriterState`), Zero-Copy-Snapshot-PPR, Hyperedges | `ports`, `types` | verboten |
 | `contextra-rank` | 0/A | Gewichtetes RRF, Score-Normalisierung, `ProvenanceRecord` | `ports`, `types` | verboten |
-| `contextra-store` | 1/B | LSM, WAL (`MFW4` CRC-32 Default, `MFW3` Encrypted), Manifest v2, SIEVE-Block-Cache | `crypto`, `mvcc`, `ports`, `sync`, `sys`, `types` | verboten |
+| `contextra-store` | 1/B | LSM, WAL (`MFW4` CRC-32 Default, `MFW3` Encrypted), Manifest v2, SIEVE-Block-Cache, `StoreErasureKernel` (`StoreGate`, `Journal`, `PendingDelete`, `purge_lsm`) | `crypto`, `mvcc`, `ports`, `sync`, `sys`, `types` | verboten |
 | `contextra-checkpoint` | 1/B | Konsistentes LSM-Backup + Restore mit deterministischem Index-Rebuild-Vertrag | `ports`, `types` | verboten |
 | `contextra-infer-ollama` | 2/A | Optionaler lokaler Ollama-Adapter (Embeddings, Cross-Encoder/Reranking) | `ports`, `types` | verboten |
 | `contextra-infer-onnx` | 2/A | Optionaler In-Process-ONNX-Adapter (`default = []`; `ort` mit `load-dynamic` statt `download-binaries`) | `ports`, `types` | verboten |
@@ -90,10 +90,11 @@ Ring 0 ist strikt frei von `tokio`. `[dev-dependencies]` dürfen zusätzlich `co
    - `crates/contextra-durable-fs/` (3.174 LOC inkl. Tests, 0 Abhängige — `D-27`).
    - `crates/contextra-db/` (2.089 LOC, reiner Re-Export-Shim + tote Module `homeostat`, `pid_latency_controller`, `multistep`, `volatile_vault`; erhaltenswerte Integrationstests nach `crates/contextra/tests/` verschieben — `D-28`).
    - `crates/contextra-ingest/` (21.039 LOC, kompiliert nicht, 12 fehlende schwere Parser-Deps `lopdf`/`cfb`/`html5ever`/`calamine`/`mail-parser` — `D-32`; stattdessen schlanker UTF-8/Markdown/Code-Chunker ≤ 300 LOC direkt in `contextra`).
-2. **Erasure-Hochsicherheitsapparat komplett entfernen (`D-34`):**
-   - `crates/contextra-store/src/erasure/`, `FlushPurgeFence` (`store/src/lsm/fence.rs`), `crates/contextra-engine/src/erasure/`, `crates/contextra-engine/src/background_workers/erasure_worker.rs`, `crates/contextra-ports/src/{erasure.rs, gate.rs}`, `crates/contextra-types/src/erasure.rs`, `crates/contextra-text/src/erasure.rs`, `crates/contextra-text/src/inverted/{purge.rs, scanner.rs}`, `crates/contextra-vector/src/compat/erasure.rs`, `crates/contextra-mcp/src/tools_erase.rs`, `tools/erasure_gates.py`, `tools/erasure_gates_baseline.txt`, `.github/workflows/erasure-gates.yml` sowie Erasure-Mocks in `contextra-testkit`.
+2. **Unverdrahteten Compliance-/Scrub-Mantel und Alt-Purger entfernen (`D-34` Rev. 6):**
+   - **Entfernt werden:** `FlushPurgeFence` (`store/src/lsm/fence.rs`, `enter_purge` hat 0 Aufrufer), `StoreLedger` (`store/src/erasure/ledger.rs`) & `ports/src/ledger.rs`, altes Scanner-Duplikat `crates/contextra-store/src/scanner/`, `crates/contextra-text/src/inverted/purge.rs` (`TextPurger`, `#[deprecated]`), `crates/contextra-vector/src/compat/purge.rs` (`HnswPurger`), `crates/contextra-graph/src/purger.rs` (`GraphPurger`), `ErasureProfile::Regulated`, `CheckpointTaintPolicy`, `ErasureStatus.ledger_index`, `ContextraConfig::deletion_proof_active`, sowie der `BLOCKED`-Scheintest `test_tdel_3_proof_verification_fails_with_invalid_key` in `crates/contextra/tests/deletion_e2e.rs`.
+   - **Behalten & fertig verdrahtet:** `store/src/erasure/{mod,journal,gate,filter,pending,purge_lsm}.rs`, `engine/src/erasure/*`, `engine/src/background_workers/erasure_worker.rs`, `ports/src/{erasure,gate}.rs`, `types/src/erasure.rs` (entschlackt), `text/src/{erasure.rs, inverted/scanner.rs}`, `vector/src/compat/{erasure.rs, scanner.rs}` + `hnsw/deletion.rs`, `mcp/src/tools_erase.rs`, `testkit/src/{erasure_model,erasure_mocks,conformance/erasure_layer}.rs` + `tools/erasure_gates.py`.
 3. **Tote Krypto-, Lizenz- und Tresor-Module entfernen (`D-29`, `D-30`, `D-31`):**
-   - In `contextra-crypto`: `deletion_proof/`, `kv_shredding.rs`, `revocation_log.rs`, `audit_chain.rs`, `ed25519_proof.rs`, `aead.rs`, `dek.rs`, `secret.rs`, `erasure_root.rs`, `anti_tamper::Blake3Chain`, `wal_crypto::{KmsProvider, LocalKeyManagerKms, EncryptedWal, CloudEgressGuard}`, `kdf::{KdfParams, KdfHeader, derive_key_argon2id}` sowie `default = ["legacy-erasure", "test-utils"]`.
+   - In `contextra-crypto`: `deletion_proof/`, `kv_shredding.rs`, `revocation_log.rs`, `audit_chain.rs`, `ed25519_proof.rs`, `aead.rs`, `dek.rs`, `secret.rs`, `erasure_root.rs`, `anti_tamper::Blake3Chain`, `wal_crypto::{KmsProvider, LocalKeyManagerKms, EncryptedWal, CloudEgressGuard}`, `kdf::{KdfParams, KdfHeader, derive_key_argon2id}` sowie `default = ["legacy-erasure", "test-utils"]`. Es bleiben ausschließlich `KeyManager`, `WalHmac` (MFW3) sowie `hkdf_expand`/`ledger_mac` (~30 LOC für `StoreErasureKernel`).
    - In `contextra-sys`: `vault.rs` und `mlock.rs` (603 LOC, 0 Aufrufer).
    - In `contextra-ports` / `contextra` / `contextra-engine` / `contextra-mcp`: `ports/src/license.rs`, `ports/src/plugin.rs` (0 produktive Plugins; `plugin_registry` in `McpServer` immer `None`), `PerformanceProfile`, `CollectionProfile`/`DeploymentTier`, `OpenFastGate`.
 4. **Tote Index- und Ranking-Module entfernen (`D-33`):**
@@ -117,6 +118,7 @@ Ring 0 ist strikt frei von `tokio`. `[dev-dependencies]` dürfen zusätzlich `co
   - Windows (Tier 2): `sync_dir` liefert typisiert `Err(ContextraError::DirSyncUnavailable { path })`, niemals ein stilles `Ok(())`.
 - **R-5 Nebenläufigkeit & widerspruchsfreie Lock-Ordnung.** Ring 0 ohne `tokio`; kein `.await` unter synchronem Lock (`parking_lot`). Verbindliche, streng aufsteigende Lock-Rangordnung in `contextra-store` (`lsm/lock_order.rs`, unter `cfg(debug_assertions)` per task-/thread-lokalem Stack geprüft):
   - `100 RANK_FLUSH_MUTEX` (`tokio::sync::Mutex` — äußere Serialisierung von Flush-Läufen; nie unter `commit_mutex`)
+  - `150 RANK_ERASURE_KERNEL` (`tokio::sync::Mutex` — `StoreErasureKernel::state`, streng nach `100 RANK_FLUSH_MUTEX` und vor `200 RANK_COMMIT_MUTEX`; `publish_gate` erwirbt `150 → 200 → 960`)
   - `200 RANK_COMMIT_MUTEX` (`tokio::sync::Mutex` — Commit-Batch + kurzer MemTable/WAL-Swap in `flush`)
   - `250 RANK_PENDING_COMMIT_QUEUE` (`parking_lot::Mutex` — synchron, nie über `.await`)
   - `350 RANK_CATALOG_MUTEX` (`tokio::sync::Mutex` — Manifest-Append + SSTable-Swap)
@@ -130,10 +132,11 @@ Ring 0 ist strikt frei von `tokio`. `[dev-dependencies]` dürfen zusätzlich `co
   - `850 RANK_DOCUMENT_INTENT` (`parking_lot::Mutex` — `intent_locks`, Blatt-RAM-Lock)
   - `900 RANK_OBSERVER_REGISTRY` (`parking_lot::RwLock` — Blatt-RAM-Lock)
   - `950 RANK_BLOCK_CACHE` (`parking_lot::RwLock` — 64 SIEVE-Shards, Blatt-RAM-Lock)
+  - `960 RANK_ERASURE_GATE` (`parking_lot::RwLock` — `StoreGate::snap`, Blatt-RAM-Lock, nie über `.await`)
 - **R-6 Fehlerdesign (`size_of::<ContextraError>() <= 24`).**
   - Statischer Assert in `crates/contextra-types/src/error.rs`: `const _: () = assert!(std::mem::size_of::<ContextraError>() <= 24);`.
   - Text-Varianten halten `Box<str>` (16 B statt 24 B `String`), Mehr-Feld-Varianten (`WalCorruption`, `ChecksumMismatch`, `WalTruncationDetected`, `Timeout`, `LimitExceeded`, `CapabilityUnsupported`, `OrphanedVectorReference`, `CrossDeviceLink`) halten `Box<...Detail>` (8 B).
-  - Entfernte Varianten: `Bincode`, `HnswConnectivityDegraded`, `GraphRepairFailed`, `Cluster`, `ModelLoad`, `Plugin`, `KvDeleteModeConfig`, `KvQuantization`, `Erased`.
+  - Entfernte Varianten: `Bincode`, `HnswConnectivityDegraded`, `GraphRepairFailed`, `Cluster`, `ModelLoad`, `Plugin`, `KvDeleteModeConfig`, `KvQuantization`. (`ContextraError::Erased` bleibt als 0-Byte-Unit-Variante erhalten; beeinflusst `size_of::<ContextraError>() <= 24` nicht und wird für `StoreGate` / `D-06` benötigt.)
   - Neue Varianten am Ende: `Poisoned { reason: Box<str> }`, `DurabilityOutcomeUnknown { reason: Box<str> }`, `DirSyncUnavailable { path: Box<str> }`.
 - **R-7 Supply Chain: 0 Advisories, 0 `bincode`, minimales `tokio`.**
   - Entfernt aus dem gesamten Workspace: `ed25519-dalek`/`curve25519-dalek` (`RUSTSEC-2026-0620`), `lru` (`RUSTSEC-2026-0253`), `scc` (`RUSTSEC-2026-0205`, in `mcp` ungenutzt, in `graph/hyperedge.rs` durch `BTreeMap` ersetzt), `sled` aus `contextra-bench/Cargo.toml` (entfernt transitiv `fxhash` `RUSTSEC-2025-0057`, `instant` `RUSTSEC-2024-0384` und doppeltes `parking_lot 0.11`), `bincode` (`RUSTSEC-2025-0141`) und `flatbuffers`.
@@ -148,22 +151,29 @@ Ring 0 ist strikt frei von `tokio`. `[dev-dependencies]` dürfen zusätzlich `co
 
 ---
 
-## 5. Lösch- und Collection-Lebenszyklus (ersetzt v2.0 §5)
+## 5. Lösch- und Collection-Lebenszyklus (MSA v3.2 / D-34 Rev. 6)
 
-1. **`delete(doc_id)` (synchron & crash-konsistent):**
+1. **`delete(doc_id)` (leichtgewichtiges Retire — synchron & crash-konsistent):**
    - Liest innerhalb einer Transaktion `fw:{doc_id}` (Term-Liste des Dokuments), setzt den Dokument-Tombstone, setzt pro Term den Text-Tombstone, löscht `fw:{doc_id}`, entfernt `doc_id` aus dem `FilterIndex` (`RoaringBitmap`) und markiert zugehörige Graph-Kanten als tombstoned → `storage.commit(tx)`.
    - Nach erfolgreichem Commit: HNSW markiert den Knoten in `deleted_nodes` und überschreibt den Vektor-Slot im RAM mit Nullen (`zeroize`).
    - **Crash-Konsistenz LSM ↔ HNSW-Snapshot:** (a) Beim Öffnen (`Collection::load_index()`) werden alle LSM-Deletes/Inserts seit `hnsw.last_tx_id()` deterministisch gegen den geladenen HNSW-Snapshot abgeglichen (`deleted_nodes` + `zeroize`). (b) Die Hydration überspringt Vektor-/Text-Treffer, die zum Snapshot `seq` im LSM nicht mehr existieren, sauber (kein Phantom-Treffer, kein `OrphanedVectorReference` für regulär gelöschte Docs).
-   - Ab `seq > commit_seq` ist das Dokument in **allen** Lesepfaden (Get, Scan, Vector, BM25, Graph) unsichtbar.
-2. **`drop_collection(name)` (synchron, crash-sicher gebatcht ohne Limit-Sprenge):**
-   - Trägt `(tenant_id, name)` in `dropping_collections: Mutex<BTreeSet<(TenantId, String)>>` ein (parallele Zugriffe erhalten `ContextraError::NotFound`, Neuanlage lehnt ab bis Abschluss) und entfernt das Handle aus `collections`.
-   - Committet einen persistenten Drop-Intent-Marker `__dropping:{col}` (1-Key-Tx; bei Crash mitten im Drop nimmt `Contextra::open()` den unvollständigen Drop deterministisch wieder auf und beendet ihn).
-   - Löscht alle Schlüsselpräfixe der Collection (`{col}:`, `__txt:{col}:`, `__graph:{col}:`, `__rel:{col}:`, `__col_idx:\x00{col}`) in deterministischen Batches von **`<= 5_000` Keys je Transaktion** (bleibt sicher unter `MAX_BATCH_SIZE = 10_000` und `MAX_WAL_SIZE = 128 MiB`).
-   - Droppt alle RAM-Strukturen und entfernt persistierte Index-Dateien (`hnsw_{tenant}_{col}.idx`) via `Vfs::remove_file` + `sync_dir` (auf Windows `DirSyncUnavailable` toleriert, wenn Datei entfernt).
-   - Löscht den Marker `__dropping:{col}` in einer finalen 1-Key-Tx und entfernt den Eintrag aus `dropping_collections` (Guard im `Drop`).
-3. **`compact()` (expliziter physischer GC):**
-   - Führt LSM-Major-Compaction (verwirft alle Tombstones unterhalb des kleinsten aktiven Snapshot-Pins), Text-Posting-Kompaktierung (`plb:` neu schreiben, `tbs:`/`pl:` bereinigen) und HNSW-Compact-Save (neuer Snapshot v3 ohne `deleted_nodes`) aus.
-4. **Kompatibilität mit Alt-Verzeichnissen:** Existiert beim Öffnen einer älteren Datenbank `<data_dir>/erasure/`, wird es beim Start protokolliert (`tracing::info!`) und bei `compact()` rückstandsfrei entfernt.
+   - **Semantik (`D-01`):** Ab `seq > commit_seq` ist das Dokument in **allen** Lesepfaden (Get, Scan, Vector, BM25, Graph) logisch unsichtbar; es gibt ohne `erase()` oder `compact()` keine Frist/Zusage physischer Byte-Entfernung.
+2. **`erase(target, opts)` (schlanke, durable Löschkette — G1 + G3 auf Dateisystemebene):**
+   - Unterstützte Ziele: `EraseTarget::{Document, Collection, Tenant}` im einheitlichen Mandanten-Keyspace `t:{tenant_id}:...` (`D-37`).
+   - **G1 (synchron, ungedrosselt):** `StoreErasureKernel::accept` + `publish_gate` unter `commit_mutex` → atomarer Copy-on-Write-`StoreGate`-Snapshot (`~1 ns` `AtomicBool::load(Acquire)` im Normalbetrieb ohne offene Jobs) + RAM-Masking (`on_gate`) auf allen registrierten Layern.
+   - **G3 (resumable Hintergrund-Worker `erasure_worker`, 0 Idle-CPU via `Notify`; `AwaitLevel::Purged` überspringt Koaleszenzfenster):**
+     - Feste Reihenfolge (`LayerOrder`): `TextErasure` → `GraphErasure` → `HnswErasure` → `StoreErasureKernel::purge_store` (`MemTable::retain`, 1:1-SSTable-Rewrite mit Manifest-`Replace`/`Remove` + `BlockCache::evict_file`, `erase_wal_cut` + `PendingDelete`).
+   - **Verbindliche Härtungen (`R0.3a`):**
+     - (a) **`KernelStoreScanner` auf `ResolvedScope` (`K-51`):** Echte Scope-Prüfung gegen MemTable, SSTable-Streams und WAL-Records (inkl. verschlüsselter `MFW3`-Frames) statt pauschaler `t:{tenant}:`-Präfixprüfung oder grober `[first_key..=last_key]`-Überlappung.
+     - (b) **Lazy / kleine Journal-Reserve (P2):** `Journal::open` allokiert bei neu geöffneten DBs keine 8 MiB vorab (lazy Anlage beim ersten `erase()` oder Default-Reserve ≤ 64 KiB).
+     - (c) **Vollständige Layer-Verdrahtung & dynamische `expected_layers`:** `Collection`-Öffnen (`collections.rs`) registriert `TextErasure`, `HnswErasure` (inkl. Behebung des `erased_docs`-Memory-Leaks sowie on-disk HNSW-Compact-Save/Unlink) und ein schlankes `GraphErasure` (`CsrGraph::tombstone` + `compact`) in `LayerRegistry`; `StoreErasureKernel::accept` übernimmt erwartete Layer dynamisch statt nur der 3 Store-Layer.
+     - (d) **Ehrliche Garantiegrenzen (`AGENTS.md` Regel 8):** `Guarantee::purged` bedeutet ausschließlich Entfernung aus allen aktiven Contextra-Dateien. Externe Checkpoints/Backups werden ohne `CheckpointErasure`-Subsystem ehrlich unter `ErasureException::OutOfScopeExternalCopies` ausgewiesen. Keine `DeletionProof`s, kein `StoreLedger`, kein `MediaScrub`, kein `ErasureProfile::Regulated`.
+3. **`drop_collection(name)` (über `drop_collection_with_erasure`, `D-06`):**
+   - Startet `erase(EraseTarget::Collection { tenant, collection })` mit `AwaitLevel::Gated`, entfernt das Collection-Handle nach G1 aus der Registry und deregisteriert Layer nach `Completed` (inkl. Entfernen von `hnsw_{tenant}_{col}.idx` und `__col_idx:\x00{col}`).
+   - Namenswiederverwendung erst nach `ErasureState::Completed`; vorherige Neuanlage liefert deterministisch `Err(ContextraError::Erased)`.
+4. **`compact()` (expliziter physischer GC):**
+   - Unabhängig von `erase()`: LSM-Major-Compaction (verwirft alle Tombstones unterhalb des kleinsten aktiven Snapshot-Pins), Text-Posting-Kompaktierung (`plb:` neu schreiben, `tbs:`/`pl:` bereinigen) und HNSW-Compact-Save (neuer Snapshot v3 ohne `deleted_nodes`).
+5. **Kompatibilität mit Alt-Verzeichnissen:** Existiert beim Öffnen einer älteren Datenbank `<data_dir>/erasure/` noch ein altes `ledger.log`, wird dieses protokolliert und ignoriert; `journal.log` und `pending-delete.list` werden vom `StoreErasureKernel` regulär weitergeführt.
 
 ---
 
@@ -259,7 +269,7 @@ Verbindlicher Ablauf jeder Query in `Collection`:
 
 ### 7.6 MCP-Server & Dogfooding (`contextra-mcp`, `contextra-dev`)
 
-- **Tool-Oberfläche (`sandbox.rs`):** `contextra_search`, `contextra_get`, `contextra_collections`, `contextra_explain`, `contextra_insert`, `contextra_upsert` (ruft `col.upsert()` auf!), `contextra_delete`, `contextra_create_collection`, `contextra_drop_collection`, `contextra_compact`. Entfernt: `contextra_erase*` und `contextra_forget`.
+- **Tool-Oberfläche (`sandbox.rs`, `tools_erase.rs`):** `contextra_search`, `contextra_get`, `contextra_collections`, `contextra_explain`, `contextra_insert`, `contextra_upsert` (ruft `col.upsert()` auf!), `contextra_delete`, `contextra_create_collection`, `contextra_drop_collection`, `contextra_compact` sowie `contextra_erase`, `contextra_erase_status`, `contextra_erase_dry_run` (geschützt durch `allow_erase` + `confirm: true`). Entfernt: `contextra_forget`.
 - `contextra_explain` gibt den echten `ProvenanceRecord` der Hybrid-Fusion zurück.
 - **Embedder-Konfiguration:** Über CLI/Env wählbar zwischen `ollama` (`contextra-infer-ollama`), `onnx` (`contextra-infer-onnx`) und `mock` (nur für Offline-Tests).
 - **Dogfooding (`contextra-dev`):** Nutzt ausschließlich die öffentliche `contextra`-Fassade (Ring 4), führt Datei-Reindexierung in **einer** atomaren Transaktion pro Datei aus (Delete alter Chunks + Insert neuer Chunks + BLAKE3-Hash-Update gemeinsam committet), lädt `hnsw` beim Start von Disk und deckt 100 % des Zielkorpus ab.
@@ -270,12 +280,12 @@ Verbindlicher Ablauf jeder Query in `Collection`:
 
 ### 8.1 Verbindliche GitHub-Actions-CI (`.github/workflows/ci.yml`)
 
-Ersetzt `erasure-gates.yml` und ist bei jedem PR blockierend:
+Integriert `python3 tools/erasure_gates.py` (`G-1`..`G-3`) und ersetzt das isolierte `erasure-gates.yml`; bei jedem PR blockierend:
 1. `cargo fmt --all --check`
 2. `cargo clippy --workspace --all-targets -- -D warnings`
 3. `cargo test --workspace --locked` (inkl. `tests/arch` Layering- & Unsafe-Insel-Prüfung gegen `capabilities.toml`)
 4. `cargo deny check` & `cargo audit` (`advisories.ignore = []`)
-5. `tools/check_release_without_fault_code.sh` + Feature-Boundary-Check auf `contextra`
+5. `tools/check_release_without_fault_code.sh` + `python3 tools/erasure_gates.py` + Feature-Boundary-Check auf `contextra`
 6. Nightly / Pre-Release: Loom (`contextra-mvcc`, `contextra-store`), Miri (`contextra-sys`, `contextra-simd`-Fallback, WAL/Manifest/Vector-Parser), Fuzz-Smoke (WAL, Manifest, HNSW-v3).
 
 ### 8.2 Scanner- & Runner-Korrekturen (`tools/contextra_bench_all.py`)
@@ -302,8 +312,8 @@ Ersetzt `erasure-gates.yml` und ist bei jedem PR blockierend:
 | WP | Scope | Exakter Lieferumfang & Abnahme |
 | --- | --- | --- |
 | **R0.1** | Workspace, CI, Profile | `cargo fmt --all`; `[profile.release]` auf `lto = "thin"` + `[profile.release-dist]`; `.cargo/config.toml` (`xtask`), `clippy.toml` (`governance/`), `Cargo.toml` (`contextra-index`, `flatbuffers`, `tokio` minimal) bereinigen; Test-Binaries konsolidieren; `.github/workflows/ci.yml` + repariertes `tests/arch` aktivieren. |
-| **R0.2** | Rückbau Welle 1 (`crypto`, `durable-fs`, `sys`, `license`, `deny`) | `crates/contextra-durable-fs/` löschen (`D-27`); tote `contextra-crypto`-Module (~4,35k LOC) löschen (`D-29`); `sys/{vault,mlock}` löschen (`D-30`); `ports/license.rs`, `ports/plugin.rs`, `PerformanceProfile`, `OpenFastGate` löschen (`D-31`); `sled` aus `bench`, `scc` aus `mcp`/`graph`, `LruCacheBackend` aus `store` entfernen; `tokio`/`rustix`/`cpufeatures` updaten; `clippy` + `cargo audit`/`cargo deny check` grün (mit exakt 1 befristeter Ausnahme `RUSTSEC-2025-0141` für `bincode` bis `R1.3`). |
-| **R0.3a** | Rückbau Welle 2a (Erasure & §5-Lebenszyklus) | Erasure-Saga-Apparat komplett entfernen (`D-34`) und §5 (`delete` mit HNSW-Reconcile, crash-sicheres batched `drop_collection` mit `__dropping:`-Marker und Batches ≤ 5.000, `compact`) implementieren. |
+| **R0.2** | Rückbau Welle 1 (`crypto`, `durable-fs`, `sys`, `license`, `deny`) | `crates/contextra-durable-fs/` löschen (`D-27`); tote `contextra-crypto`-Module (~4,35k LOC inkl. `deletion_proof/`/`ed25519_proof.rs`, während `hkdf_expand`/`ledger_mac` ~30 LOC für `StoreErasureKernel` bleiben) löschen (`D-29`); `sys/{vault,mlock}` löschen (`D-30`); `ports/license.rs`, `ports/plugin.rs`, `PerformanceProfile`, `OpenFastGate` löschen (`D-31`); `sled` aus `bench`, `scc` aus `mcp`/`graph`, `LruCacheBackend` aus `store` entfernen; `tokio`/`rustix`/`cpufeatures` updaten; `clippy` + `cargo audit`/`cargo deny check` grün (mit exakt 1 befristeter Ausnahme `RUSTSEC-2025-0141` für `bincode` bis `R1.3`). |
+| **R0.3a** | Erasure-Entschlackung & Fertigstellung Löschkern (`§5`, `D-34` Rev. 6) | Compliance-/Altlasten-Mantel (`FlushPurgeFence`, `StoreLedger`/`ports/ledger.rs`, `store/src/scanner/`, `text/inverted/purge.rs`, `vector/compat/purge.rs`, `graph/purger.rs`, `ErasureProfile::Regulated`, `CheckpointTaintPolicy`, Scheintest `test_tdel_3`) entfernen; `KernelStoreScanner` (`K-51` auf `ResolvedScope`), `Journal::open` (lazy/≤ 64 KiB Reserve) und dynamische `expected_layers` fixen; `TextErasure`, `HnswErasure` (Leak-Fix + on-disk Persist/Unlink) und schlankes `GraphErasure` in `LayerRegistry` verdrahten; `deletion_e2e::test_tdel_1` (inkl. Zweitdokument im selben Tenant) und `test_tenant_drop_collection_invalidates_cache_and_clears_data` (`D-06`) grün. |
 | **R0.3b** | Rückbau Welle 2b (Tote RAG-Module & `ingest`) | `vector/{diskann,quantize_rabitq}`, tote `graph`- (~4,9k LOC) und `rank`-Module (~2,3k LOC) sowie `crates/contextra-ingest/` entfernen (`D-32`, `D-33`). |
 | **R1.1** | `sys`, `types`, `store` Fundament | `size_of::<ContextraError>() <= 24` + `bincode` aus `types`/`vector`/`engine` entfernen (`R-6`, `R-7`); echter `DirLock` (`File::try_lock`), `write_atomic`, `sync_dir`, `DirSyncUnavailable` in `contextra-sys` (`R-4`). |
 | **R1.2** | `store`, `mvcc`, `ports` Korrektheit & WAL v4 | `MemTable` Hash-Sharding + 16-Way-Merge (`S-01`); `WAL_V4_HEADER` (`MFW4` CRC-32 Default) + `DurabilityMode::{Synced,Buffered,MemoryOnly}` (`S-04`); `LeaderCancelGuard` auf `parking_lot::Mutex`, Lock-Ordnung (`R-5`) + Debug-Checker, `flusher.rs` Poison-Drain (`S-03`); alle 17+1 roten Store-Tests grün; `contextra_bench_all.py` Scanner-Fixes (`§8.2`). |
@@ -327,30 +337,34 @@ Ersetzt `erasure-gates.yml` und ist bei jedem PR blockierend:
 
 ---
 
-## Anhang A – Verbindliches Entscheidungsregister (`D-27` … `D-37` & Statusabgleich)
+## Anhang A – Verbindliches Entscheidungsregister (`D-27` … `D-37`, Erratum `E-34` & Statusabgleich)
 
-Vollständiger Wortlaut und Historie `D-01`…`D-37`: [`docs/ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) (Rev. 5).
+Vollständiger Wortlaut und Historie `D-01`…`D-37`: [`docs/ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) (Rev. 6).
 
 | ID | Endgültige Entscheidung |
 | --- | --- |
 | **D-27** | `crates/contextra-durable-fs/` löschen; `DirLock` (`File::try_lock`, ohne Unlink-on-Drop), `write_atomic`, `sync_dir`, `PlatformCaps` zentral in `contextra-sys`. |
 | **D-28** | `crates/contextra-db/` löschen; `contextra` und `contextra-bench` hängen direkt an `contextra-engine`. |
-| **D-29** | `contextra-crypto` auf `KeyManager` + `WalHmac` (~800 LOC) reduzieren; ~4.350 LOC Legacy-Code inkl. `ed25519-dalek` (`RUSTSEC-2026-0620`) entfernen. |
+| **D-29** | `contextra-crypto` auf `KeyManager` + `WalHmac` + `hkdf_expand`/`ledger_mac` (~830 LOC) reduzieren; Compliance-/Proof-Module inkl. `ed25519-dalek` (`RUSTSEC-2026-0620`) entfernen. |
 | **D-30** | `contextra-sys/src/{vault.rs, mlock.rs}` und `volatile_vault` ersatzlos löschen. |
 | **D-31** | `LicenseGate`, `FeatureRing`, `PerformanceProfile` löschen; `DurabilityMode::{Synced, Buffered, MemoryOnly}` mit `WAL_V4_HEADER` (`MFW4`, CRC-32 IEEE Default; `MFW3` bei Encryption). |
 | **D-32** | `crates/contextra-ingest/` löschen (interner Chunker ≤ 300 LOC in `contextra`); `contextra-infer-ollama` und `contextra-infer-onnx` als optionale Ring-2-Adapter in den Workspace aufnehmen. |
 | **D-33** | `vector/{diskann, quantize_rabitq}`, tote `graph`- (~4,9k LOC) und `rank`-Module (~2,3k LOC), `LruCacheBackend`, `sled`, `scc`, `bincode`, `flatbuffers` komplett entfernen → `deny.toml` mit `ignore = []`. |
-| **D-34** | Kompletter Rückbau des Erasure-Saga-Apparats; ersetzt durch atomares `delete`, synchrones `drop_collection` und explizites `compact()` (§5). |
+| **D-34** | **Schlanker Löschketten-Kern bleibt; Compliance-/Scrub-Mantel und Alt-Purger entfallen (§5, Erratum `E-34`).** |
 | **D-35** | Konkrete Hot-Path-Architektur: `MemTable` Hash-Sharding + 16-Way-Merge, `(Bytes, Bytes)`-Scan, `FilterIndex` (`RoaringBitmap`), `Vector ∥ Text`, gewichtetes RRF (`1.0/0.65/0.35`), 1× Hydration, `DeltaPostingBuffer` + 64-MiB-SIEVE-Cache, `CsrBase`+`GraphDelta`+Zero-Copy-PPR, fusioniertes SIMD-`all_finite`. |
 | **D-36** | Verbindliche Workspace-CI (`.github/workflows/ci.yml`), `lto = "thin"` in `[profile.release]`, `size_of::<ContextraError>() <= 24`, konsolidierte Test-Binaries, korrigierte AST-/Token-freie Scanner in `contextra_bench_all.py`. |
 | **D-37** | Einheitlicher Mandanten-Keyspace: `TenantId::DEFAULT = TenantId(1)` (`TenantId(0)` bleibt `SYSTEM`), `db.collection(name)` delegiert an `collection_for_tenant(name, TenantId::DEFAULT)`, automatische Einmal-Migration alter ungescopeter Keys nach `t:1:`. |
 
-**Abgelöste Alt-Einträge (`SUPERSEDED`):** `ADR A–G`, `D-01` (Regulated/Saga-Teil), `D-05` (Compliance/mlock-Teil), `D-16`, `D-19`, `D-23`, `D-24`, `D-25`, `E-32`, `E-34…E-42`. **Präzisiert/Integriert:** `D-02…D-04`, `D-06…D-15`, `D-17`, `D-18`, `D-20…D-22`, `D-26` (abgeschlossen als Dauerlösung Option B), `E-FSYNC-1` (in R-4).
+**Erratum `E-34` (2026-12-01, Basis `HEAD 7e17f1b58`):**
+- **Belege am Code:** `crates/contextra-store/src/erasure/mod.rs:293-1764` (`StoreErasureKernel` vollständig implementiert), `crates/contextra-store/src/erasure/gate.rs:410-453` (`StoreGate` mit `~1 ns` `AtomicBool::load(Acquire)`-Fast-Path), `crates/contextra-store/src/erasure/journal.rs:1070-1115` (`Journal::open` mit 8-MiB-Vorab-Allokation → auf lazy/≤ 64 KiB umzustellen), `crates/contextra-store/src/erasure/purge_lsm.rs:714-802` (`KernelStoreScanner` mit `K-51`-Scope-Defekt), `crates/contextra-engine/src/erasure/driver.rs:1-544` (resumable Saga ohne Locks über Layer-Calls), `crates/contextra-engine/src/contextra_impl/lifecycle.rs:129-137` (`LayerRegistry::default()` leer), `crates/contextra/tests/deletion_e2e.rs:62-164` (`test_tdel_1` 60s-Timeout durch `K-51`, `test_tdel_3` `BLOCKED`-Scheintest).
+- **Verifikation:** `cargo test -p contextra-store --lib erasure::` (14/14 PASS) und `cargo test -p contextra-store --test core erasure_` (12/12 PASS) belegen die Funktionsfähigkeit des Store-Kerns; `D-34` wird daher auf den Rückbau des unverdrahteten Compliance-/Scrub-/Alt-Purger-Mantels präzisiert, während der schlanke Löschketten-Kern erhalten bleibt und in `R0.3a` fertig verdrahtet wird.
+
+**Abgelöste Alt-Einträge (`SUPERSEDED`):** `ADR A–G` (Compliance-/Regulated-Teile), `D-01` (`Regulated`-Teil), `D-05` (Compliance/`mlock`-Teil), `D-16`, `D-23` (`MediaResidue`/`StoreLedger`), `D-24`, `D-25`, `DeletionProof`, `MediaScrub`, `E-32`, `E-34…E-42`. **Präzisiert/Integriert:** `D-01` (`delete` = Retire, `erase(Purged)` = G3 auf Dateisystemebene), `D-02…D-04`, `D-06…D-15`, `D-17`, `D-18`, `D-19` (`ResolvedScope`-Migration ohne Alt-`Purger`), `D-20…D-22`, `D-26` (abgeschlossen als Dauerlösung Option B), `E-34` (Erratum zur Löschkette), `E-FSYNC-1` (in R-4).
 
 ---
 
-## Anhang B – Zusammenfassung der Revisionen v2.0 → v3.1
+## Anhang B – Zusammenfassung der Revisionen v2.0 → v3.2
 
-1. **Strategische Schärfung:** Konsequenter Zuschnitt auf schnelles, ressourcensparendes LLM-RAG statt Behörden-Erasure; Abbau von > 45.000 LOC totem/redundantem Code über `ingest`, `erasure`, `crypto`, `graph`, `vector`, `durable-fs`, `rank` und `db`.
+1. **Strategische Schärfung:** Konsequenter Zuschnitt auf schnelles, ressourcensparendes LLM-RAG mit ehrlicher, schlanker Löschkette statt Behörden-Compliance-Mantel; gezielter Abbau von totem/redundantem Code über `ingest`, Compliance-`erasure`/`crypto`, `graph`, `vector`, `durable-fs`, `rank` und `db` bei Erhalt des bereits weit umgesetzten Store-/Engine-Löschkerns (`E-34`).
 2. **Null offene Designfragen:** Jede zuvor offene Wahl ist konkret festgelegt — Hash-Sharding + 16-Way-Merge in `MemTable`, `WAL_V4_HEADER` (`MFW4`), `KvPair = (Bytes, Bytes)`, `size_of::<ContextraError>() <= 24` via `Box<str>`, handgeschriebene LE-Codecs (`CTM2`/`CTF2`/`CGE3`) mit 0.1.0-Format-Cut statt `bincode`, `SieveCacheBackend` statt `lru`, `BTreeMap` statt `scc`, kanonischer `TenantId(1)`-Keyspace, gewichtetes RRF (`1.0/0.65/0.35`) und exakte Lock-Rangordnung (`100`…`950`).
 3. **Vollständige Supply-Chain-Sanierung:** Alle 8 Advisories aus `cargo audit`/`cargo deny` (`curve25519-dalek`, `lru`, `scc`, `bincode`, `fxhash`, `instant`, `tokio`, `rustix`) werden ohne `ignore`-Ausnahmen an der Wurzel beseitigt.

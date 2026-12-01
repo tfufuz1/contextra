@@ -1,9 +1,9 @@
 # SPEC.md — `contextra-text` (Interne Schnittstellen- & Design-Spezifikation)
 
-> Stand: 2026-12-01 · Basis: `docs/SPEC.md` (MSA v3.1, HEAD `4769da7a0`) · Ring 0 / Klasse A / `beta`.
+> Stand: 2026-12-01 · Basis: `docs/SPEC.md` (MSA v3.2, HEAD `7e17f1b58`) · Ring 0 / Klasse A / `beta`.
 > Rangfolge bei Widerspruch: `docs/SPEC.md` → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am HEAD → diese Datei → `API.md`/`PLAN.md`.
 
-## 1. Architektur-Entscheidungen (`DEC-xx`, final gemäß MSA v3.1)
+## 1. Architektur-Entscheidungen (`DEC-xx`, final gemäß MSA v3.2)
 
 - **DEC-01 Schicht-/Feature-Topologie:** Kern-Welt (`contract`, `error`, `traits`, `types`, `bm25`, `tokenizer`, `morphology`, `domain`, `normalize`, `posting_list`, `memory_index`) kompiliert ohne `contextra_*`-Import (`--no-default-features --features std`). Port-Welt (`inverted`, `wand`, `stream`, `Bm25Scorer`) liegt strikt hinter `#[cfg(feature = "types-compat")]` (`ports-compat` als Alias).
 - **DEC-02 Feature-Hygiene:** `bm25f` schaltet `BM25F`/`FieldWeight`/`FieldId`/`score_term_bm25f`; `docid-128 = ["contextra-types?/docid-128"]`; tote Features `serde`, `tracing`, `experimental` werden entfernt (`std` bleibt dokumentiertes No-op).
@@ -14,7 +14,7 @@
 - **DEC-07 Snapshot-Lesepfad & Dirty-Fence:** `ResidentPostingIndex` speichert `(Arc<PostingList>, published_seq: u64, fenced: bool)`. `get_valid(term, max_seq)` liefert `Some` nur bei `¬fenced ∧ (max_seq.is_none() || max_seq >= Some(published_seq))`. Historische Lesungen (`max_seq < published_seq`) lesen via `storage.get_at_seq(plb, seq)` und schreiben nicht in den Cache.
 - **DEC-08 CommitGate, Stats-Atomik & Lazy-Load:** `CommitGate(tokio::sync::Mutex<()>)` ersetzt `commit_lock: parking_lot::Mutex<()>` (darf über `.await` gehalten werden). `CorpusStats` liegt als `RwLock<Arc<CorpusStats>>` vor; `ensure_stats_loaded()` (`tokio::sync::OnceCell`) lädt `meta:stats`, `meta:analyzer` und die aktiven Tombstones (`__txt:{col}:tbs:`) einmalig bei Re-Open.
 - **DEC-09 Namespace-/Schlüsselisolation & `'0'`-Bug (`R-02a`):** Präfix `__txt:{esc(ns)}:` (`%` → `%25`, `:` → `%3A`), Terme im Schlüssel mit `enc(term)`. Der fehlerhafte `take_while(|&b| b != b'0')` in `wand.rs:297` entfällt; alle Key-Builder/Parser liegen zentral in `inverted/keys.rs`.
-- **DEC-10 Pragmatisches Löschmodell (`D-34`, `R0.3`):** `erasure.rs`, `inverted/scanner.rs`, `inverted/purge.rs` und `staged_terms` entfallen ersatzlos. Löschung erfolgt synchron über `delete_document(tx, doc_id)` (Tombstones `tbs:{doc}:{term}` + In-RAM Tombstone-Set nach Commit) sowie `compact()` (`compact_terms` / `resolve_tombstones`) und `drop_collection()` auf Engine-Ebene (`docs/SPEC.md` §5).
+- **DEC-10 Schlanker Löschkern (`D-34` Rev. 6, `R0.3a`):** `TextErasure` (`erasure.rs`) und `TextScanner` (`inverted/scanner.rs`) bleiben als `ErasureLayer`/`LayerScanner` erhalten und werden in `LayerRegistry` verdrahtet (Umstellung von `bincode` auf `CTM2`/`CTF2` in `R1.3`). Entfernt wird nur das `#[deprecated]`-Modul `inverted/purge.rs` (`TextPurger`). Reguläre Löschung erfolgt über `delete_document(tx, doc_id)` (Tombstones `tbs:` + In-RAM Tombstone-Set) sowie `compact()`.
 - **DEC-11 In-RAM Tombstone-Set (`R-02a`):** `InvertedIndex` hält `tombstones: RwLock<BTreeSet<DocId>>`, das beim Öffnen einmalig mit explizitem Präfix `__txt:{col}:tbs:` geladen und bei `commit`/`compact` synchron gepflegt wird. `wand.rs` führt **0 LSM-Scans** pro BM25-Query aus und klont das Set im `search_bm25`-Pfad nicht.
 - **DEC-12 `DeltaPostingBuffer` ($O(1)$ Insert, `R-02b`):** `upsert_document` schreibt pro Term nur den Einzel-Eintrag `pl:{col}:{term}:{doc_id_be}` ins LSM (O(1) statt $O(\text{df})$ Rewrite von `plb:`) und hängt das Posting nach `commit()` an `DeltaPostingBuffer` im RAM an. Erst ab `>= 4_096` gepufferten Postings pro Collection oder bei `flush()`/`compact()` werden betroffene Terme gebatcht zu `plb:{col}:{term}` (V2 Delta-Varint + Block-Max) verschmolzen.
 - **DEC-13 SIEVE-Posting-Cache mit Byte-Budget (`R-02c`):** `ResidentPostingIndex` nutzt SIEVE-Eviction mit `max_bytes: usize` (Default **64 MiB** je Collection) und exakter `memory_usage_bytes`-Zählung (inkl. `PostingList`-Heap-Größe).
@@ -56,7 +56,7 @@ Kern-Welt (ohne contextra_*):
 1. Kern-Welt → `contextra_*` oder `inverted` / `wand` / `stream`.
 2. `wand` → `inverted::index_struct` (bekommt Storage/Tombstones/Resident über Parameter/Traits).
 3. `domain` → `morphology` (Zyklus verboten).
-4. `erasure.rs` / `inverted/scanner.rs` / `inverted/purge.rs` (vollständig entfernt, `D-34`).
+4. `inverted/purge.rs` (`TextPurger`, vollständig entfernt, `D-34` Rev. 6).
 5. `unsafe` in jedem Modul (`#![forbid(unsafe_code)]`).
 
 ## 3. Daten-Ownership & Zustandsmaschinen

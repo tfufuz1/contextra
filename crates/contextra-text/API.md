@@ -1,11 +1,11 @@
 # API.md — `contextra-text` (Externe Schnittstellen-Spezifikation)
 
-> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.1, HEAD `4769da7a0`) · Ring 0 / Klasse A / Reife `beta` (`capabilities.toml`).
-> `IST` = statisch im Code verifiziert; `SOLL` = Zielzustand gemäß `docs/SPEC.md` (`R0.3`, `R1.3`, `R2.2`, `R-7`, `R-9`, `D-34`) und `SPEC.md` (`DEC-xx`).
+> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.2, HEAD `7e17f1b58`) · Ring 0 / Klasse A / Reife `beta` (`capabilities.toml`).
+> `IST` = statisch im Code verifiziert; `SOLL` = Zielzustand gemäß `docs/SPEC.md` (`R0.3a`, `R1.3`, `R2.2`, `R-7`, `R-9`, `D-34` Rev. 6) und `SPEC.md` (`DEC-xx`).
 
 ## 1. Verantwortung & Non-Goals
-- **Verantwortung:** Textanalyse (Tokenizer, deutsche Morphologie/Kompositazerlegung), BM25/BM25F-Scoring, komprimierte Posting-Listen (`PostingList` V2), Block-Max-WAND, transaktionaler LSM-gestützter Volltextindex (`InvertedIndex`) über `StorageEngine`, sowie autarker In-Memory-Index (`MemoryTextIndex`).
-- **Non-Goals:** Eigene WAL-/fsync-Persistenz (delegiert an `StorageEngine`), Tenant-Keyspace-Auflösung (`contextra-engine`), Hybrid-Fusion/Reranking (`contextra-rank`/`engine`), Vektor-/Graph-Suche, Phrase-/Positionssuche (Postings tragen `tf`, keine Token-Positionen), sowie Erasure-Saga/`TextErasure`/`TextScanner`/`TextPurger` (ersatzlos entfernt gemäß `D-34`).
+- **Verantwortung:** Textanalyse (Tokenizer, deutsche Morphologie/Kompositazerlegung), BM25/BM25F-Scoring, komprimierte Posting-Listen (`PostingList` V2), Block-Max-WAND, transaktionaler LSM-gestützter Volltextindex (`InvertedIndex`) über `StorageEngine`, `TextErasure`/`TextScanner` (auf `ResolvedScope`), sowie autarker In-Memory-Index (`MemoryTextIndex`).
+- **Non-Goals:** Eigene WAL-/fsync-Persistenz (delegiert an `StorageEngine`), Tenant-Keyspace-Auflösung (`contextra-engine`), Hybrid-Fusion/Reranking (`contextra-rank`/`engine`), Vektor-/Graph-Suche, Phrase-/Positionssuche (Postings tragen `tf`, keine Token-Positionen), sowie das veraltete `TextPurger` (`inverted/purge.rs`, entfernt gemäß `D-34` Rev. 6).
 
 ## 2. Cargo-Features (`Cargo.toml`)
 | Feature | IST (`Cargo.toml`) | SOLL (`docs/SPEC.md` & `DEC-02`) |
@@ -50,7 +50,7 @@ Workspace-Konsumenten (verifiziert per `rg`): **ENG** = `crates/contextra-engine
 | `wand::{block_max_wand_search, WandSearchResult, BoundedTopK}` | `block_max_wand_search(...) -> Result<WandSearchResult>`; `BoundedTopK` | **SOLL (`R-02a`):** prüft In-RAM Tombstone-Set ohne LSM-Scan; **SOLL:** Sichtbarkeit auf `pub(crate)` (nur Tests/`inspect`) | `Send` Future | deterministisch | – |
 | `stream::{Bm25CandidateStream<'a, S>, DEFAULT_STREAM_BATCH_SIZE}` | `new(&InvertedIndex, impl Into<String>, Option<u64>)`, `next_batch()`, `next_doc()` | geometrische Nachladung bis `MAX_SEARCH_K` (1000); `max_seq` fixiert Snapshot | `&mut self` | deterministisch | – |
 | `Bm25Scorer<S>`, `inverted::BM25MorphIndex<S>` | `#[deprecated]` Delegationen an `InvertedIndex` | Rückbau-Kandidaten (`DEC-16`) | wie `InvertedIndex` | – | – |
-| ~~`erasure::TextErasure*`, `inverted::{TextScanner*, TextPurger*, PurgeReport}`~~ | **ENTFERNT (`D-34`, `R0.3`)** | entfallen ersatzlos mit Lösch-Saga-Rückbau | – | – | **0** |
+| `erasure::TextErasure*`, `inverted::TextScanner*` | **SOLL (`D-34` Rev. 6, `R0.3a`):** bleiben erhalten & werden in `LayerRegistry` verdrahtet (Umstellung auf `CTM2`/`CTF2` in `R1.3`); nur `inverted::{TextPurger*, PurgeReport}` entfallen | `ErasureLayer` + `LayerScanner` | `Send + Sync` | – | **ENG** |
 
 ## 4. Importe (Externe Abhängigkeiten) & getroffene Annahmen
 ### 4.1 Workspace-Crates (nur unter `types-compat`)

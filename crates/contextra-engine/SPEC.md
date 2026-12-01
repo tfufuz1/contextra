@@ -13,7 +13,11 @@
 - **DEC-06 (Staging ohne Poisoning):** Alle Staging-Felder in `DbTransaction` nutzen `parking_lot::Mutex`; nie über `.await` gehalten (`INV-E9`).
 - **DEC-07 (Hyperedges durch Finalisierung):** `stage_hyperedge` wird erst in `finalize` idempotent per `HyperEdgeId` angewendet (`INV-E7`).
 - **DEC-08 (Sichtbarkeitsmodell A):** KV-Daten sind ab Store-Commit sichtbar; Suchindizes für den Aufrufer nach Rückkehr von `commit()` konsistent (für andere Leser begrenztes Finalisierungsfenster).
-- **DEC-09 / D-34 (Ehrliche Löschung & synchroner Drop):** Erasure-Saga-Apparat (`erasure/*`, `erasure_worker.rs`, `LicenseGate`) entfällt komplett (`R0.3`). Ersetzt durch:
+- **DEC-09 / `D-34` Rev. 6 (Schlanker Löschkern & ehrliche Löschung, `R0.3a`):** `src/erasure/*` und `erasure_worker.rs` bleiben erhalten (`Notify`-getrieben, 0 Idle-CPU); `LicenseGate`, `deletion_proof_active`, `ErasureProfile::Regulated` und `CheckpointTaintPolicy` entfallen. In `R0.3a` werden `TextErasure`, `HnswErasure` und `GraphErasure` beim Collection-Open in `LayerRegistry` verdrahtet (`§5`).
+  1. `delete` = Retire (Tombstone in LSM/Text/`FilterIndex`/Graph + HNSW-`zeroize`).
+  2. `erase(target, opts)` = G1 (`StoreGate` + RAM-Masking) + G3 (`erasure_worker` über alle registrierten Layer + `StoreErasureKernel::purge_store`).
+  3. `drop_collection` = `drop_collection_with_erasure` (`D-06`, Namenswiederverwendung erst nach `Completed`).
+  4. Explizites `compact()`: LSM-Major-Compaction + Text-Posting-Kompaktierung + HNSW-Compact-Save v3.
   1. Atomares `delete(doc_id)`: liest `fw:{doc_id}`, setzt Doc- + Term-Tombstones, löscht `fw:{doc_id}`, entfernt `doc_id` aus `FilterIndex`, tombstoned Graph-Kanten → `storage.commit(tx)`, danach HNSW `deleted_nodes` + `zeroize` RAM-Vektor.
   2. Synchrones `drop_collection(name, tenant_id)`: trägt `(tenant_id, name)` in `dropping_collections: Mutex<BTreeSet<(TenantId, String)>>` ein (parallele Zugriffe erhalten `NotFound`), entfernt Handle aus `collections`, löscht in einer Tx alle Präfixe (`{col}:`, `__txt:{col}:`, `__graph:{col}:`, `__rel:{col}:`, `__col_idx:\x00{col}`), droppt RAM-Strukturen, löscht `hnsw_{tenant}_{col}.idx` via `Vfs::remove_file` + `sync_dir` (Windows `DirSyncUnavailable` toleriert), entfernt Guard per `Drop`.
   3. Explizites `compact()`: LSM-Major-Compaction + Text-Posting-Kompaktierung + HNSW-Compact-Save v3; entfernt Alt-`<data_dir>/erasure/` falls vorhanden.
@@ -50,10 +54,10 @@ Layer-Regel (Ring 3): `lib.rs` → `contextra_impl` → `collection` / `backgrou
 | `collection/tx.rs` | `begin_transaction`, `allocate_tx` | `tx_alloc`, `transaction` | – | Rohes `fetch_add` |
 | `transaction/*` | `DbTransaction`, `CommitIntent`, `recovery`, `finalize`, `commit`, `rollback` | `collection::Collection`, `tx_alloc` | `pub` / `pub(crate)` | `contextra_impl`, `Compensate*` (SOLL entfernt) |
 | `tx_alloc.rs` *(SOLL)* | `TxAllocator`, `CommitRuntime` | – | `pub(crate)` | – |
-| `background_workers/*` | Expiry-/Orphan-/Decay-/Hyperedge-Worker | `collection` | `pub fn start_*` | Tasks ohne `CancellationToken`; `erasure_worker` (entfällt) |
+| `background_workers/*` | Expiry-/Orphan-/Decay-/Hyperedge-Worker, `erasure_worker` | `collection` | `pub fn start_*`, `erasure_worker_loop` | Expiry-Tasks ohne `CancellationToken`; `erasure_worker` rein `Notify`-getrieben (0 Idle-CPU) |
 | `filter.rs`, `fusion.rs`, `temporal_filter.rs`, `export.rs`, `import.rs`, `decay_controller.rs`, `metrics_names.rs`, `orchestration/`, `adapters/`, `backends.rs`, `chunker/` | Filter/RRF/Decay/Export/Import/Orchestrierung | max. `collection` | `pub` | Import von `contextra_impl`, `transaction` |
 
-*(Rückbau `R0.3`: `src/erasure/*` und `src/background_workers/erasure_worker.rs` entfallen ersatzlos.)*
+*(Hinweis `R0.3a`: `src/erasure/*` und `src/background_workers/erasure_worker.rs` bleiben erhalten; nur `ErasureConfig.profile` und `LicenseGate`-Verdrahtung entfallen.)*
 
 ## 3. Daten-Ownership & Zustandsmaschinen
 

@@ -1,13 +1,13 @@
 # `contextra-testkit` — Interne Schnittstellen- & Design-Spezifikation (`SPEC.md`)
 
-> Normative Basis: [`docs/SPEC.md`](../../docs/SPEC.md) (MSA v3.1, §3.1, §3.2, §4, §6.4, §9) · Stand: 2026-12-01
+> Normative Basis: [`docs/SPEC.md`](../../docs/SPEC.md) (MSA v3.2, §3.1, §3.2, §4, §6.4, §9) · Stand: 2026-12-01
 
 ## 1. Architektur-Entscheidungen (`DEC-xx`)
 
 | ID | Entscheidung | Begründung / Referenz |
 | --- | --- | --- |
 | **DEC-TK-01** | **Tooling-Isolation (`INV-EMBED-1`, `#![forbid(unsafe_code)]`):** `contextra-testkit` darf ausschließlich in `[dev-dependencies]` stehen und keinen `unsafe`-Code enthalten. | `docs/SPEC.md` §3.1, §4 R-2 |
-| **DEC-TK-02** | **Rückbau `erasure-conformance`, Erhalt von `CrashVfs` (`D-34`, `WP R0.3a`):** Alle Erasure-Saga-Testartefakte (`gates`, `erasure_mocks`, `canary`, `erasure_model`, `conformance::erasure_layer`, `mint_witness_for_tests`, `tests/invariant_coverage.rs`) werden entfernt. `CrashVfs` wird vom Feature `erasure-conformance` entkoppelt und dauerhaft als allgemeines POSIX-Crash-VFS bereitgestellt. | `docs/SPEC.md` §3.1 (listet `CrashVfs`), §3.2 Nr. 2 (`D-34`) |
+| **DEC-TK-02** | **Erhalt der Löschketten-Testmodule & Entkopplung `CrashVfs` (`D-34` Rev. 6, `WP R0.3a`):** `erasure_model`, `erasure_mocks`, `canary`, `conformance::erasure_layer` und `tests/loom_erasure.rs` bleiben für den schlanken Löschkern erhalten. Entfernt/bereinigt wird nur `tests/invariant_coverage.rs` (tote Referenz `docs/erasure/13-contextra-testkit.md`). `CrashVfs` wird vom Feature `erasure-conformance` entkoppelt und dauerhaft als allgemeines POSIX-Crash-VFS bereitgestellt. | `docs/SPEC.md` §3.1, §3.2 Nr. 2 (`D-34` Rev. 6) |
 | **DEC-TK-03** | **Determinismus ohne OS-Zeit/OS-Zufall (`R-3`):** Alle Test-Doubles und Suiten nutzen `BTreeMap`/`BTreeSet` (keine `HashMap`/`HashSet`), explizite Seeds (`XorShift` mit `splitmix64`-Init in `crash_vfs.rs`) und `ManualClock` statt Systemzeit. Einzige Ausnahme ist `bench_support::require_real_fsync()`, die bewusst reale Host-I/O-Latenz misst. | `docs/SPEC.md` §4 R-3, §8.3 |
 | **DEC-TK-04** | **`StorageEngine` `KvPair`-Migration (`S-05`, `WP R2.1`):** `InMemoryStorageEngine` und `conformance::storage` werden synchron mit `contextra-ports` auf `KvPair = (Bytes, Bytes)` und `(Vec<KvPair>, Option<Bytes>)` umgestellt. | `docs/SPEC.md` §6.4, §9 (`R2.1`) |
 | **DEC-TK-05** | **Non-Panicking Conformance-Vertrag:** Alle `conformance::run_*`-Funktionen sammeln Fehler in `ConformanceResult` statt direkt zu panicken; Panics erfolgen erst auf Ebene des Test-Callers via `assert_conformance!`. | `src/conformance/mod.rs` |

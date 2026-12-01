@@ -1,6 +1,6 @@
 # SPEC.md — `contextra-vector` (interne Architektur & Entscheidungen)
 
-> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.0, §3.2 `D-33`, §5 `D-34`, §7.2, §9 `R0.1`/`R2.5`, HEAD `a4dfa1e79`).
+> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.2, §3.2 `D-33`, §5 `D-34` Rev. 6, §7.3, §9 `R0.1`/`R0.3a`, HEAD `7e17f1b58`).
 > Externe Grenze: `API.md` · Arbeitspakete: `PLAN.md` · Live-Status: `STATUS.md` · Regeln: `AGENTS.md`.
 
 ## 1. Architekturentscheidungen (`DEC-xx`)
@@ -9,7 +9,7 @@
 - **DEC-03 Lock- & Allokationsarmer HNSW-Read-Path (`R2.5`, §7.2).** *Problem:* `search_layer_with_context` (`hnsw/core_search.rs:54-171`) mutiert im Read-Pfad die Arena (`try_relink_pruned_neighbors`) und allokiert Per-Node-`Vec<u32>`. → *Entscheidung:* Arena-Mutation aus dem Read-Pfad entfernen; wiederverwendbare Scratch-Buffer statt Per-Node-`Vec<u32>`.
 - **DEC-04 Bedingte RCU-Entscheidung (`D-35`, Update zu `D-15`).** `wp14b` belegte auf 2 vCPU kein Reader-Contention-Problem (p99-Ratio `1,00 / 0,93 / 0,97`). Ein RCU-/Epoch-Umbau von `HnswIndex` erfolgt **nur**, falls eine Re-Messung auf ≥ 8 dedizierten Kernen einen echten Reader-p99-Anstieg nachweist.
 - **DEC-05 Rückbau `quantize_rabitq` (`D-33`, `R2.5`).** `quantize_rabitq.rs` (525 LOC, 0 Produktionsaufrufer, $O(D^3)$ Gram-Schmidt) wird samt Feature `experimental-rabitq`/`quantize-rabitq` entfernt.
-- **DEC-06 Pragmatisches Löschmodell (`D-34`, `R1.4`).** `HnswErasure::on_gate` Memory-Leak, `HnswPurger` und `HnswScanner` werden entfernt; Löschung läuft über `deleted_nodes` + Nullen des Vektor-Slots (`INV-VEC-ZEROIZE-1`) + `compact()`.
+- **DEC-06 Schlanker Löschkern & Härtung (`D-34` Rev. 6, `R0.3a`).** `HnswPurger` (`compat/purge.rs`) wird entfernt. `HnswErasure` (`compat/erasure.rs`) und `HnswScanner` (`compat/scanner.rs`) bleiben erhalten und werden gehärtet: `erased_docs`-Memory-Leak in `on_gate` beheben sowie on-disk HNSW-Compact-Save/Unlink ergänzen; reguläre Löschung läuft über `deleted_nodes` + Nullen des Vektor-Slots (`INV-VEC-ZEROIZE-1`) + `compact()`.
 
 ## 2. Modul- & Abhängigkeitsgraph
 - **Schichten:**

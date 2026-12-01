@@ -1,11 +1,11 @@
 # SPEC.md — `contextra-crypto` (Interne Schnittstellen- & Design-Spezifikation)
 
-> Stand: 2026-12-01 · Basis: `docs/SPEC.md` (MSA v3.1, HEAD `4769da7a0`) · Ring 0 / Klasse A / `beta`.
+> Stand: 2026-12-01 · Basis: `docs/SPEC.md` (MSA v3.2, HEAD `7e17f1b58`) · Ring 0 / Klasse A / `beta`.
 > Rangfolge bei Widerspruch: `docs/SPEC.md` → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am HEAD → diese Datei → `API.md`/`PLAN.md`.
 
-## 1. Architektur-Entscheidungen (`DEC-xx`, final gemäß MSA v3.1)
+## 1. Architektur-Entscheidungen (`DEC-xx`, final gemäß MSA v3.2)
 
-- **DEC-01 Radikale Verschlankung auf At-Rest-Crypto (`D-29`, ~800 LOC):** Contextra ist kein Behörden-Compliance-System (`docs/SPEC.md` §1). Alle Löschzertifikat-, Revocation-, Audit-Chain-, Egress-, KMS-, Argon2id- und Crypto-Shredding-Module (`~4.350 LOC`) entfallen ersatzlos. Es verbleiben ausschließlich `crypto` (`KeyManager`), `wal_crypto` (`WalHmac`, `IntegrityVerifier`, `WalEntrySnapshot`), `wal_completeness` (`verify_wal_chain_completeness`) und `error` (`CryptoError`).
+- **DEC-01 Radikale Verschlankung auf At-Rest-Crypto (`D-29`, `E-34`, ~830 LOC):** Contextra ist kein Behörden-Compliance-System (`docs/SPEC.md` §1). Alle Löschzertifikat-, Revocation-, Audit-Chain-, Egress-, KMS-, Argon2id- und Crypto-Shredding-Module (`~4.350 LOC`) entfallen ersatzlos. Es verbleiben ausschließlich `crypto` (`KeyManager`), `wal_crypto` (`WalHmac`, `IntegrityVerifier`, `WalEntrySnapshot`), `wal_completeness` (`verify_wal_chain_completeness`), die ~30-LOC-Helfer `hkdf_expand`/`ledger_mac` (für `StoreErasureKernel`) und `error` (`CryptoError`).
 - **DEC-02 Supply-Chain-Sanierung (`R-7`):** Mit dem Rückbau entfallen `ed25519-dalek` (`RUSTSEC-2026-0620`), `lru` (`RUSTSEC-2026-0253`) und `bincode` (`RUSTSEC-2025-0141`) sowie `argon2`, `blake3`, `regex`, `serde`, `serde_json`, `ahash`, `parking_lot` vollständig aus `Cargo.toml`.
 - **DEC-03 Direkte `Zeroizing<[u8; 32]>`-Haltung in `KeyManager`:** Durch Wegfall von `anti_tamper::VolatileEncryptionKey` hält `KeyManager` das 32-Byte-Schlüsselmaterial direkt in `zeroize::Zeroizing<[u8; 32]>`. `emergency_wipe(&mut self)` überschreibt via `Zeroize::zeroize()` und invalidiert eine `wiped: AtomicBool`-Flag (bzw. prüft vor AEAD-Nutzung). `KeyManager::try_new_with_kdf` und `derive_deletion_proof_key` entfallen.
 - **DEC-04 Nonce- & Key-Separation-Modell:** `KeyManager` nutzt ausschließlich `AES-256-GCM-SIV` (RFC 8452) mit `12-Byte`-Nonce = `4B OsRng-Präfix || 8B Big-Endian AtomicU64-Counter` (`Ordering::Relaxed` genügt für Eindeutigkeit pro `fetch_add(1)`). Dateispezifische Schlüssel werden per `HKDF-SHA256` (`derive_file_key(file_id)`) isoliert.

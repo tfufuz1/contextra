@@ -28,7 +28,7 @@
 - **INV-EMBED-1:** `contextra-testkit` steht **ausschließlich** in `[dev-dependencies]` anderer Crates, niemals in `[dependencies]`.
 - **Determinismus (`R-3`):** Keine Systemzeit, kein ungeseedeter Zufall, keine `HashMap`/`HashSet` in Doubles oder Konformitätssuiten.
 - **Port-Synchronität:** Ändert sich ein Port-Trait in `contextra-ports`, müssen das zugehörige `InMemory*`-Double und `conformance::*` im selben PR angepasst werden.
-- **Kein neuer Erasure-Code (`D-34`):** Keine neuen Abhängigkeiten oder Tests auf `erasure-conformance` anlegen.
+- **Schlanker Löschkern (`D-34` Rev. 6):** `erasure_model`, `erasure_mocks`, `canary`, `conformance::erasure_layer` und `tests/loom_erasure.rs` bleiben erhalten und testen in `R0.3a` gegen die realen Layer (`TextErasure`, `HnswErasure`, `GraphErasure`, `StoreErasureKernel`). `CrashVfs` wird unabhängig vom Feature `erasure-conformance` verfügbar gemacht.
 
 ---
 

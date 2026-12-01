@@ -35,7 +35,7 @@ Neu:
 - Kein `parking_lot`-Guard über `.await`; Lock-Hierarchie `SPEC.md` §6.
 - `Drop`: kein I/O.
 - Persistenzformate (`API.md` §10) nur mit Migration, Fixture, Kompatibilitätstest.
-- Keine Lösch-/Erasure-Zusage (`DEC-12`, `D-34` — `ReadGate` entfällt in `R0.3a`).
+- Keine eigene Lösch-/Erasure-Zusage für externe Checkpoints (`DEC-12`, `D-34` Rev. 6 — Checkpoints fallen unter `OutOfScopeExternalCopies`).
 - Test-Konsolidierung nach `docs/SPEC.md` §4 (`R-9`: `autotests = false`, max. 4–8 Test-Binaries).
 - Ein WP pro PR; nur Dateien aus dessen Scope. Scope-Erweiterung zuerst in `PLAN.md` + `STATUS.md`.
 

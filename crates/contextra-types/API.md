@@ -20,11 +20,11 @@
 ### 1.2 Fehler-Enums & DTOs
 - `pub type Result<T> = std::result::Result<T, ContextraError>;` (`src/error.rs`)
 - `#[non_exhaustive] pub enum ContextraError` (`src/error.rs`): Einziger kanonischer Fehlertyp im Workspace (`Send + Sync + 'static`, `std::error::Error`, `#[from] std::io::Error`).
-  - **IST:** Hält `String`-Payloads (24 B) und Alt-Varianten (`Bincode`, `HnswConnectivityDegraded`, `GraphRepairFailed`, `Cluster`, `ModelLoad`, `Plugin`, `KvDeleteModeConfig`, `KvQuantization`, `Erased`).
+  - **IST:** Hält `String`-Payloads (24 B) und Alt-Varianten (`Bincode`, `HnswConnectivityDegraded`, `GraphRepairFailed`, `Cluster`, `ModelLoad`, `Plugin`, `KvDeleteModeConfig`, `KvQuantization`).
   - **SOLL (`R-6` / `DEC-01`, Umsetzung in `R1.1`):**
     - Statischer Assert: `const _: () = assert!(std::mem::size_of::<ContextraError>() <= 24);`
     - Text-Varianten nutzen `Box<str>` (16 B), Mehr-Feld-Varianten (`WalCorruption`, `ChecksumMismatch`, `WalTruncationDetected`, `Timeout`, `LimitExceeded`, `CapabilityUnsupported`, `OrphanedVectorReference`, `CrossDeviceLink`) nutzen `Box<...Detail>` (8 B).
-    - Entfernte Varianten: `Bincode`, `HnswConnectivityDegraded`, `GraphRepairFailed`, `Cluster`, `ModelLoad`, `Plugin`, `KvDeleteModeConfig`, `KvQuantization`, `Erased`.
+    - Entfernte Varianten: `Bincode`, `HnswConnectivityDegraded`, `GraphRepairFailed`, `Cluster`, `ModelLoad`, `Plugin`, `KvDeleteModeConfig`, `KvQuantization`. (`ContextraError::Erased` bleibt als 0-Byte-Unit-Variante für `StoreGate`/`D-06` erhalten.)
     - Neue Varianten (streng am Ende angehängt): `Poisoned { reason: Box<str> }`, `DurabilityOutcomeUnknown { reason: Box<str> }`, `DirSyncUnavailable { path: Box<str> }`.
 - `pub struct ContextraErrorDto { pub kind: String, pub message: String, pub details: Option<serde_json::Value> }` (`src/error_dto.rs`): Serialisierbares IPC/FFI-DTO (`From<ContextraError>`, `From<&ContextraError>`, `Display`, `Error`).
 - `pub enum HnswDeletionError` (`src/error.rs`): `NodeNotFound(DocId)`, `DisconnectedComponent(DocId)`, `VerificationFailed { remaining_pointers: usize }`.
@@ -51,10 +51,10 @@ Alle `pub`-Items sind über `contextra_types::*` (Root-Re-Export in `src/lib.rs`
 | `schema` | `DocIdWidth` (`Bit64 = 64`, `Bit128 = 128`), `ManifestSchemaVersion` (`V1 = 1`, `V2 = 2`) | `DocIdWidth::current()`, `bytes_len() -> usize`; `ManifestSchemaVersion::from_u8(u8) -> Result<Self>` (`Err(Serialization)` bei unbekanntem Byte), `is_compatible_with_current_build() -> bool`. |
 | `model_fingerprint` | `ModelFingerprint { pub hash: [u8; 32], pub model_id: String, pub quantization: String }` | `new([u8; 32], impl Into<String>, impl Into<String>) -> Self`. SHA-256-Fingerabdruck über Gewichte + Quantisierung. |
 | `retrieval_strategy` | `#[non_exhaustive] pub enum RetrievalStrategy` | Varianten: `Vector`, `Text`, `Graph`, `Hybrid`, `Global { max_community_nodes, min_community_size }`. |
-| `refs` | `MAX_REF_LEN = 256`, `TenantRef`, `CollectionRef`, `DocKey`, `DocRef`; **IST (entfällt `D-34`):** `SubjectRef`, `OperatorRef` | `try_new(Vec<u8>) -> Result<Self>` (`InvalidInput` bei leer oder `> 256` B); `Debug` redaktiert Inhalt (`[REDACTED N bytes]`). |
-| `ids` | `FileId([u8; 16])`, `StoreId([u8; 16])`, `Seq`, `Timestamp`; **IST (entfällt `D-34`):** `ErasureId`, `GateId` | `#[allow(deprecated)]`-Re-Exports in `lib.rs`. |
-| `erasure` *(IST)* | `TargetKind`, `EraseTarget`, `ErasureProfile`, `ErasureState`, `ErasureError`, u. v. m. | **IST:** 756 LOC. **SOLL (`D-34` / `R0.3a`):** Modul und alle Re-Exports werden komplett entfernt. |
-| `witness` *(IST)* | `RequestContext`, `SagaRecord`, `ScanMethod` | **IST:** Erasure-Saga-Typen. **SOLL (`D-34` / `R0.3a`):** Bereinigung/Entfernung nicht mehr benötigter Saga-Typen. |
+| `refs` | `MAX_REF_LEN = 256`, `TenantRef`, `CollectionRef`, `DocKey`, `DocRef`; **IST (entfällt `D-34` Rev. 6):** `SubjectRef`, `OperatorRef` | `try_new(Vec<u8>) -> Result<Self>` (`InvalidInput` bei leer oder `> 256` B); `Debug` redaktiert Inhalt (`[REDACTED N bytes]`). |
+| `ids` | `FileId([u8; 16])`, `StoreId([u8; 16])`, `Seq`, `Timestamp`, `ErasureId`; **IST (entfällt `D-34` Rev. 6):** `GateId` | `#[allow(deprecated)]`-Re-Exports in `lib.rs`. |
+| `erasure` | `TargetKind`, `EraseTarget`, `ErasureState`, `ErasureError`, `AwaitLevel`, `Guarantee`, u. v. m. | **SOLL (`D-34` Rev. 6 / `R0.3a`):** Bleibt als schlanker Kern erhalten; `ErasureProfile::Regulated`, `CheckpointTaintPolicy` und `ErasureStatus.ledger_index` entfallen. |
+| `witness` | `RequestContext`, `SagaRecord`, `ScanMethod` | **SOLL (`D-34` Rev. 6 / `R0.3a`):** Bereinigung nicht mehr benötigter Compliance-/Ledger-Typen. |
 
 ---
 

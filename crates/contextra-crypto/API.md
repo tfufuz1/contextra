@@ -1,9 +1,9 @@
 # API.md — `contextra-crypto` (Externe Schnittstellen-Spezifikation)
 
-> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.1, HEAD `4769da7a0`, `D-29`, `R-7`, `R-9`, `R0.2`) · Ring 0 / Klasse A / Reife `beta` (`capabilities.toml`).
+> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.2, HEAD `7e17f1b58`, `D-29`, `D-34` Rev. 6, `R-7`, `R-9`, `R0.2`) · Ring 0 / Klasse A / Reife `beta` (`capabilities.toml`).
 
 ## 1. Verantwortung & Non-Goals
-- **Verantwortung:** Schlankes At-Rest-Crypto (~800 LOC SOLL gemäß `D-29`): symmetrische AEAD-Verschlüsselung (`KeyManager` mit AES-256-GCM-SIV + HKDF-SHA256) sowie WAL-Integritätsprüfung (`WalHmac`, `IntegrityVerifier`, `WalEntrySnapshot`, `verify_wal_chain_completeness`) ausschließlich für verschlüsselte `MFW3`-WAL-Dateien.
+- **Verantwortung:** Schlankes At-Rest-Crypto (~830 LOC SOLL gemäß `D-29` / `E-34`): symmetrische AEAD-Verschlüsselung (`KeyManager` mit AES-256-GCM-SIV + HKDF-SHA256), WAL-Integritätsprüfung (`WalHmac`, `IntegrityVerifier`, `WalEntrySnapshot`, `verify_wal_chain_completeness`) ausschließlich für verschlüsselte `MFW3`-WAL-Dateien sowie die schlanken ~30-LOC-Helfer `hkdf_expand` und `ledger_mac` (HMAC-SHA256 für `StoreErasureKernel`).
 - **Non-Goals:** Ed25519-Löschzertifikate (`DeletionProof`), Crypto-Shredding (`kv_shredding`), `RevocationLog`, `AuditChain`, `CloudEgressGuard`, `KmsProvider`/`EncryptedWal`, Argon2id-KDF, Datei-/Netzwerk-I/O, sowie jegliche rechtliche Compliance-Aussagen (`D-29`, `D-34`, `AGENTS.md` Regel 8).
 
 ## 2. Cargo-Features (`Cargo.toml`)
@@ -14,7 +14,7 @@
 
 ## 3. Exporte (Public Surface — SOLL nach `D-29`)
 Workspace-Konsumenten (verifiziert per `rg`):
-- **STORE** = `crates/contextra-store/src/{wal/mod.rs, wal/encode.rs, wal/replay.rs, wal/io.rs, lsm/recovery.rs}` (`KeyManager`, `WalHmac`, `IntegrityVerifier`, `WalEntrySnapshot`, `verify_wal_chain_completeness`). *(Alt-Aufrufer in `store/src/erasure/` entfallen in `R0.3`.)*
+- **STORE** = `crates/contextra-store/src/{wal/mod.rs, wal/encode.rs, wal/replay.rs, wal/io.rs, lsm/recovery.rs, erasure/mod.rs}` (`KeyManager`, `WalHmac`, `IntegrityVerifier`, `WalEntrySnapshot`, `verify_wal_chain_completeness`, `hkdf_expand`, `ledger_mac`). *(Nur `erasure/ledger.rs` entfällt in `R0.3a`.)*
 - **MCP** = `crates/contextra-mcp/src/sandbox.rs` (`CryptoKey` = Alias für `KeyManager`).
 
 | Pfad | Signatur (SOLL) | Vor-/Nachbedingung · Fehler | Concurrency | Garantien | Konsument |

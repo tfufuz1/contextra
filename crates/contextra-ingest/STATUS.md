@@ -1,17 +1,31 @@
 # STATUS.md — `contextra-ingest` (Live-Board)
 
-> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.1, §3.2 Nr. 1, §9 `R0.3`, `D-32`, HEAD `a4dfa1e79`).
-> Pflege-Regeln → `AGENTS.md`.
+> Stand: 2026-12-01 · HEAD: `7c4f50b80` · Normative Basis: [`docs/SPEC.md`](../../docs/SPEC.md) (MSA v3.2, `E-34`), [`docs/ENTSCHEIDUNGEN.md`](../../docs/ENTSCHEIDUNGEN.md) (Rev. 6, `D-32`), [`TASKS.md`](../../TASKS.md) · **STATUS: DECOMMISSIONING / AUFLÖSUNG**
+
+---
 
 ## 1. Gesamtstand
-- **Phase:** **DEPRECATED / ZUR LÖSCHUNG FREIGEGEBEN (`D-32`, `WP R0.3`)**.
-- **Letzter verifizierter Build-/Test-Stand:** Kompiliert am HEAD **nicht** (12 fehlende Parser-Dependencies in Root-`Cargo.toml`; nicht in `members` enthalten).
-- **Aktive Blocker:** Bewusst ungefixt — Crate wird in `WP R0.3` per `git rm -r crates/contextra-ingest/` entfernt (`WP-01`).
 
-## 2. Work-Package-Board
-| WP-ID | Titel | Status | Owner/Lock | Berührte Dateien (Kurz) | Abhängigkeiten | Nächster Schritt |
-|---|---|---|---|---|---|---|
-| `WP-01` | Rückbau `crates/contextra-ingest/` (`D-32` / `R0.3`) | **TODO** | – | `crates/contextra-ingest/**` (Delete) | `R0.2` | `git rm -r crates/contextra-ingest/` in `R0.3` |
+| Feld | Wert |
+|---|---|
+| Phase | **DECOMMISSIONING (`R0.3b` / `D-32` / `B-04`)** — Crate nicht-kompilierend, zur vollständigen Löschung in `WP R0.3b` freigegeben |
+| Basis-HEAD | `7c4f50b80` (MSA v3.2, `E-34`) |
+| Verifizierte LOC | `21.039` `src/` + `8.269` `tests/` + `484` `benches/examples/fuzz` = **29.792 Rust-LOC** (142 Dateien) |
+| Build-/Test-Status | **Kompiliert nicht (`B-04`)** — 12+ fehlende Parser-Dependencies in Root-`Cargo.toml`; nicht in `members`/`capabilities.toml` |
+| Workspace-Abhängige | **0** außerhalb `crates/contextra-ingest/**` |
+| Aktive Blocker | Bewusst ungefixt (`B-04`) — wird in `R0.3b` per `git rm -r` aufgelöst (wartet auf `R0.2`) |
 
-## 3. Offene Übergaben / Handoff-Notizen
-- `[2026-12-01] [principal-eng] [D-32]`: `API.md`, `SPEC.md`, `PLAN.md`, `STATUS.md` und `AGENTS.md` an `docs/SPEC.md` (MSA v3.1) angepasst. Keine neuen Features oder Build-Fixes in `contextra-ingest` beginnen; Ersatz-Chunker (`<= 300 LOC`) wird direkt in `crates/contextra` umgesetzt.
+---
+
+## 2. Work-Package-Board (1:1 synchron zu `PLAN.md`)
+
+| WP-ID | TASKS-Ref | Titel | Status | Owner/Lock | Scope | Abhängigkeiten | Nächster Schritt |
+|---|---|---|---|---|---|---|---|
+| **WP-ING-01** | `R0.3b` | Vollständiger Rückbau von `crates/contextra-ingest/` (`D-32`, `B-04`) | `TODO` | – | `crates/contextra-ingest/**` (del) | `R0.2` | `rg`-Check (`0` Treffer), `git rm -r crates/contextra-ingest/` & `./scripts/verify.sh --workspace --nextest` |
+
+---
+
+## 3. Handoffs an Ziel-Crates
+
+- **→ `crates/contextra` (`WP-03` in `crates/contextra/PLAN.md`, `D-32`):** Implementiert den schlanken, deterministischen UTF-8-/Markdown-/Code-Chunker (`<= 300 LOC`, ohne externe Parser-Deps, 0 Panics / keine Slice-Indexierung) direkt in `crates/contextra/src/chunker.rs`.
+- **→ `crates/contextra-ingest` (intern):** **Keine** Build-Fixes, Dependency-Ergänzungen oder Refactorings mehr in diesem Crate vornehmen; vollständige Löschung in `R0.3b`.

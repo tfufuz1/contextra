@@ -1,13 +1,13 @@
 # SPEC.md — `contextra-store` (interne Architektur & Entscheidungen)
 
-> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.0, HEAD `a4dfa1e79`).
+> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.2, HEAD `7e17f1b58`).
 > Externe Grenze: `API.md` · Arbeitspakete: `PLAN.md` · Live-Status: `STATUS.md` · Regeln: `AGENTS.md`.
 > Rangfolge bei Widerspruch: `docs/SPEC.md` → `capabilities.toml` → Code am HEAD → diese Datei.
 
 ## 1. Architekturentscheidungen (`DEC-xx`)
 Format: **Problem → Entscheidung → Konsequenz/Invariante.**
 
-- **DEC-01 Lock-Hierarchie (`INV-LOCK-ORDER-1`, `R-5`, `S-03`).** `src/lsm/lock_order.rs` ist einzige Quelle (SSoT) mit korrigierten Rängen (§4.1: `RANK_FLUSH_MUTEX = 190 < RANK_COMMIT_MUTEX = 200`, `RANK_PENDING_COMMIT_QUEUE = 250`, `RANK_PENDING_SEALED_WALS = 420`, `RANK_WAL_HANDLE = 450`, `RANK_DOCUMENT_INTENT = 990`). Erzwingung über maschinenlesbare Konstante `LOCK_ORDER`, Registry-Test und `debug_assertions`-Lock-Order-Checker (`WP-X1`). Kein Blatt-Guard (≥ 900) über `.await`.
+- **DEC-01 Lock-Hierarchie (`INV-LOCK-ORDER-1`, `R-5`, `S-03`).** `src/lsm/lock_order.rs` ist einzige Quelle (SSoT) mit den verbindlichen Rängen aus `docs/SPEC.md` §4 `R-5` (`100 RANK_FLUSH_MUTEX < 150 RANK_ERASURE_KERNEL < 200 RANK_COMMIT_MUTEX < 250 RANK_PENDING_COMMIT_QUEUE < ... < 950 RANK_BLOCK_CACHE < 960 RANK_ERASURE_GATE`). Erzwingung über maschinenlesbare Konstante `LOCK_ORDER`, Registry-Test und `debug_assertions`-Lock-Order-Checker (`WP-X1`). Kein Blatt-Guard (≥ 900) über `.await`.
 - **DEC-02 Abhängigkeits-Wahrheit (`R-7`, §3.2 Nr. 8).** Ungenutzte `uuid` und `memmap2` werden aus `Cargo.toml` entfernt (`WP-G1`). `contextra-crypto` wird gemäß `D-29` verschlankt genutzt (nur `KeyManager` / `WalHmac` für optionales `encryption-at-rest`). `contextra-sys` liefert zentrale OS-Primitiven (`D-27`).
 - **DEC-03 Public-Surface-Tiers (`API.md` §3).** Tier A eingefroren; Tier B `#[doc(hidden)]`/Feature-gated; Tier C wird nach `rg`-Nachweis auf `pub(crate)` demoted (`WP-A1`).
 - **DEC-04 Persistenzformate eingefroren.** WAL `MFW3` (liest `MFW2`), SSTable V4 (`MFSX`, liest `MFST`/`<4`), Manifest v2 (`CMAN`, liest `MFMN`), Tenant-Präfix `t:<tenant>:`. Änderungen nur mit Migration + Golden-Fixture (`WP-F1`) + Kompatibilitätstest.
@@ -18,7 +18,7 @@ Format: **Problem → Entscheidung → Konsequenz/Invariante.**
 - **DEC-11 Commit-I/O unter `commit_mutex` (`D-26` abgeschlossen).** Option B (`commit_mutex` über `fsync`) ist dauerhaft akzeptiert (`25,6 Commits/fsync` bei 32 Writern belegt). `INV-COMMIT-1`: Sichtbarkeit (`last_committed_tx`) steigt monoton und erst nach WAL-`fsync` + MemTable-Apply.
 - **DEC-12 / DEC-34 Poison-Zustandsmaschine & typisierte WAL-Fehler (`R-4`, `R-6`).** `Wal::poison` (`AtomicU8`, `compare_exchange(0, cause)`): nach `FsyncFailed | WriteFailed | TruncateFailed | HmacChainDiverged` irreversibel vergiftet; nur `TornWrite` über Open-Heal behebbar. Internes `src/wal/error.rs` (`WalError`) mappt auf typsicheres `ContextraError::Poisoned` / `DurabilityOutcomeUnknown` (`WP-W1`).
 - **DEC-14 `LsmConfig`-Secret-Hygiene.** `encryption_passphrase` mit `#[serde(skip_serializing)]` und redigiertem `Debug`.
-- **DEC-16 Loom-Scope.** `crate::sync` schaltet zwischen `parking_lot`/`std` und `loom` um. `FlushPurgeFence` und Sichtbarkeits-Atomics per `#[cfg(loom)]` prüfbar.
+- **DEC-16 Loom-Scope.** `crate::sync` schaltet zwischen `parking_lot`/`std` und `loom` um. Sichtbarkeits-Atomics und Gate-Snapshots sind per `#[cfg(loom)]` prüfbar (`FlushPurgeFence` entfällt in `WP-E0`).
 - **DEC-19 Altlast `validate_against_features` (`D-31`).** `DurabilityMode::validate_against_features` und `FeatureRing`-Nutzung werden entfernt; ausschließlich `validate_durability` bleibt.
 - **DEC-20 `snapshot_registry`-Zugriff.** Accessor `LsmStorage::snapshot_registry(&self) -> &Arc<SnapshotRegistry>` (Tier A), danach Feld `pub(crate)`.
 - **DEC-22 Modul-Schichtung & Zyklenabbau.** Zyklen `sstable → lsm`, `util → lsm::config`, `erasure → lsm` durch `src/limits.rs` und `src/health.rs` sowie `tests/layering_guard.rs` auflösen (`WP-A1`).
@@ -29,7 +29,7 @@ Format: **Problem → Entscheidung → Konsequenz/Invariante.**
 - **DEC-27..DEC-31 & DEC-33 (`SUPERSEDED` durch MSA v3.0 `D-26`, `D-27`, `D-34`).** Die v2.0-Entscheidungen `StoreKeyring`/`CKR1`, `Journal`-Codecs, fail-closed `Erasure`-Zeugen, `MediaScrub` (`WP-K1`, `WP-E1..E3`) sowie `CommitOrderGate` (`WP-C1`) sind **verworfen/abgelöst**.
 - **DEC-35 Scan-Pfad Zero-Copy & Pushdown (`S-05`, `WP-R1` Teil 1 DONE / `WP-R2`).** `SstableReader::seek_start_block`, `collect_visible_entries` gibt Leselocks vor SST-I/O frei, `LsmStorage::scan_bytes`. In `WP-R2`: `StorageEngine::scan`/`scan_prefix` auf `(Bytes, Bytes)`, Limit-Pushdown, aktiver Accumulator-Guard, `ReadSet::record_prefix` in `scan_prefix_tracked`.
 - **DEC-38 ENOSPC-Degraded-Modus (`WP-D1`).** `RESERVE`-Datei + `StorageHealth::DiskFull` bei `ENOSPC` ohne Datenverlust.
-- **DEC-41 Pragmatisches Löschmodell (`D-34`, `R1.4`, `WP-E0`).** Rückbau von `StoreErasureKernel` (8-MiB-Boot-Journal, `ErasureLedger`, `PendingDelete`-Saga, `StoreGate`, `src/erasure/**`). Löschung erfolgt über Tombstone (`delete`), synchrones `delete_prefix` (`drop_collection`) und physische Bereinigung bei Compaction/`compact()`. `FlushPurgeFence` entfällt bzw. wird auf reine Compaction-Koordination reduziert.
+- **DEC-41 Schlanker Löschkern bleibt; Compliance-/Altlasten-Mantel entfällt (`D-34` Rev. 6, `E-34`, `R0.3a`, `WP-E0`).** `StoreErasureKernel` (`src/erasure/{mod,journal,gate,filter,pending,purge_lsm}.rs`) bleibt erhalten (26/26 Tests grün, ~1 ns `AtomicBool`-Fast-Path). Entfernt werden nur `erasure/ledger.rs` (`StoreLedger`), `lsm/fence.rs` (`FlushPurgeFence`, `enter_purge` hat 0 Aufrufer) und das alte `src/scanner/`-Duplikat. In `WP-E0` werden `KernelStoreScanner` (`K-51` auf `ResolvedScope`), `Journal::open` (lazy/≤ 64 KiB Reserve statt 8 MiB on Boot) und dynamische `expected_layers` gefixt.
 - **DEC-42 `DurabilityMode` & Commit-Allokationen (`S-04`, `D-29`, `R1.2`, `WP-W1`).** Default-WAL nutzt **CRC-32 IEEE** (`crc32fast`); HMAC-SHA256 nur bei aktivierter Verschlüsselung (`KeyManager`). `WalNoHmac` und `MemoryOnly` rechnen kein HMAC; `MemoryOnly` umgeht WAL komplett. `Bytes`-Zero-Copy im Write-Pfad + bedingtes `all_wal_entries.clone()` nur bei aktiven Observern.
 - **DEC-43 Echter OS-`DirLock` (`S-02`, `D-27`, `R1.1`, `WP-L1`).** `DirLock` wird aus `contextra-sys` (`File::try_lock()`) bezogen statt einer leeren `.dirlock`-Datei.
 - **DEC-44 Flusher & Cancel-Guard-Korrekturen (`S-03`, `R1.2`, `WP-T2`/`WP-W1`).** `LeaderCancelGuard::drop` nutzt synchrones `parking_lot::Mutex` statt `try_lock` (verhindert Follower-Livelock). `wal/flusher.rs` Poison-Drain lehnt nur `Append` ab und behält Control-Commands (`Truncate`/`Scan`/`Rewrite`) in `pending_cmd`; `guards_len == 0`-Zweig (D-04-Bypass) und totes `flusher_last_hmac` werden entfernt; Drain-Schleife dedupliziert.
@@ -41,9 +41,9 @@ Format: **Problem → Entscheidung → Konsequenz/Invariante.**
 | **L0 Blätter** | `memtable.rs`, `key_source.rs`, `system_pressure.rs`, `io_seam/**`, `fsync.rs`, `sync.rs`, `limits.rs`, `health.rs` | RAM-Struktur, Schlüsselmaterial, Druck-Signal, VFS-Seam, Sync-Primitive, Limits | nur L0 (`fsync → io_seam`) |
 | **L1 Bausteine** | `wal/**`, `manifest/**`, `sstable/**`, `util.rs` | Dateiformate, Integrität (CRC-32 / opt. HMAC), Block-Cache | L0 |
 | **L1.5** | `io_budget.rs` | Token-Bucket / I/O-Budget | `system_pressure` |
-| **L2 Dienste** | `compaction/**` (`erasure/**` entfällt in `WP-E0`) | Merge/Retention, Tombstone-Bereinigung | L0, L1 |
+| **L2 Dienste** | `compaction/**`, `erasure/**` (ohne `ledger.rs`) | Merge/Retention, Tombstone-Bereinigung, `StoreErasureKernel` | L0, L1 |
 | **L3 Orchestrierung** | `lsm/**` | `LsmStorage`, Commit, Flush, Recovery, Scan, Observer, `StoreLifetime` | L0–L2 |
-| **L4 Adapter** | `scanner/**` (`feature = "inspect"`), `tenant_codec.rs`, `engine/memory_only.rs`, `loom_api.rs` | Tenant-Isolation, Test-Double, Inspektion | L0–L3 |
+| **L4 Adapter** | `tenant_codec.rs`, `engine/memory_only.rs`, `loom_api.rs` | Tenant-Isolation, Test-Double | L0–L3 |
 
 **Verbotene Abhängigkeiten:** Keine Aufwärtskanten (L0/L1/L2 → `lsm`; L0/L1 → `compaction`/`scanner`/`tenant_codec`); kein `unsafe` (`#![forbid(unsafe_code)]`). Modul-Zyklen (`sstable→lsm`, `util→lsm`, `erasure→lsm`) werden in `WP-E0`/`WP-A1` beseitigt und per `tests/layering_guard.rs` überwacht.
 
@@ -55,7 +55,7 @@ Format: **Problem → Entscheidung → Konsequenz/Invariante.**
 - `manifest: Arc<Manifest>`: append-only unter `catalog_mutex`.
 - `next_seq_no`, `last_committed_tx`, `last_applied_seq: Arc<AtomicU64>`: Sequenz & Sichtbarkeit (`fence::publish_visibility`).
 - `tx_buffer: TxBuffer<(Vec<u8>, Vec<u8>)>` (**SOLL `S-04`:** `(Bytes, Bytes)`), `intent_locks: std::Mutex<HashMap<Vec<u8>, TxId>>` (Blatt-Lock).
-- `erasure: Arc<StoreErasureKernel>` (**IST-Altlast → entfällt in `WP-E0` / `D-34`**).
+- `erasure: Arc<StoreErasureKernel>` (bleibt als schlanker Löschkern, `E-34`).
 - `lifetime: Arc<StoreLifetime>` & `closed: AtomicBool` (**SOLL `WP-L1`**).
 
 ### 3.2 Commit-Zustandsmaschine (`lsm/ops/write.rs`)

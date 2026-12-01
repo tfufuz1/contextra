@@ -49,7 +49,7 @@ Concurrency: `CsrGraph: Send + Sync`; Reads lock-frei (`ArcSwap`); Writes serial
 - `arc_slice`, `error` (`GraphError`, `GraphMutationError`, `Result`, `impl From<GraphError> for ContextraError`), `GraphIndexExt`.
 
 **Rückbau-Kandidaten in `R2.4` (`docs/SPEC.md` §3.2 Nr. 7 `D-33` & §5 `D-34` — 0 Produktionsaufrufer):**
-- `apprh/` (`apprh-diffusion`), `session_dag.rs` (`experimental-graph`), `tl_hfd/`, `consistency_enforcement.rs`, `edge_reinforcement*.rs` (`edge-reinforcement-learning`), `entity_extraction.rs`, `provider.rs`, `provenance.rs`, `hyperedge_suggest.rs`, `ppr_stream.rs`, `purger.rs` (`GraphPurger` ersetzt durch pragmatisches `delete` + `cascade` + `compact`, `D-34`).
+- `apprh/` (`apprh-diffusion`), `session_dag.rs` (`experimental-graph`), `tl_hfd/`, `consistency_enforcement.rs`, `edge_reinforcement*.rs` (`edge-reinforcement-learning`), `entity_extraction.rs`, `provider.rs`, `provenance.rs`, `hyperedge_suggest.rs`, `ppr_stream.rs`, `purger.rs` (`GraphPurger` ersetzt durch schlankes `GraphErasure` auf Basis `tombstone` + `compact`, `D-34` Rev. 6).
 
 ### 2.4 Feature-Flags (`Cargo.toml`)
 - `default = ["types-compat", "ports-compat", "experimental-graph"]` (**SOLL (`D-33`):** `experimental-graph` nach Rückbau von `session_dag` bereinigen).
