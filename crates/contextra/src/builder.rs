@@ -369,7 +369,9 @@ impl ContextraBuilder {
             FeatureRing::Fast
         };
 
-        // Direkter Durchlauf ohne Lizenz-Gate: Alle Ringe sind lizenzfrei autorisiert.
+        // Standardgate: `OpenFastGate` autorisiert nur den Fast-Ring lizenzfrei. Höhere Ringe
+        // (z. B. Sovereign aus dem Compliance-Profil) schlagen hier fehl; ob das so bleibt, ist eine
+        // offene Produktentscheidung (Befund 3, ADR-Entwurf im PR). Siehe `OpenFastGate` in contextra-ports.
         // TODO(migration): GateToken::for_test will be eliminated when contextra-db is folded in P42
         let default_gate: Arc<dyn LicenseGate> = Arc::new(OpenFastGate);
         let authorized_token = default_gate
