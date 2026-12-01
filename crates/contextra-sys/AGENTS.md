@@ -1,38 +1,39 @@
 # AGENTS.md — `contextra-sys`
 
-> Crate-spezifische Anweisungen. Ergänzen `/AGENTS.md` und `/CLAUDE.md`. Bei Widerspruch gilt die Rangfolge aus `docs/SPEC.md` §2: Norm → `capabilities.toml` → Code am HEAD → Detaildokumente.
+> Crate-spezifische Governance. Ergänzt `/AGENTS.md`. Bei Widerspruch gilt `docs/SPEC.md` §2: `docs/SPEC.md` → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am `HEAD` → Crate-Doku.
 
 | Merkmal | Wert |
-| --- | --- |
+|---|---|
 | Pfad | `crates/contextra-sys` |
-| Ring / Klasse | Ring 0 / A |
-| Reife (Manifest) | stable |
-| Unsafe | ja (Insel, `// SAFETY:` Pflicht) |
-| Interne Abhängigkeiten (Obergrenze, Manifest) | – (keine internen Abhängigkeiten) |
-| Features (`Cargo.toml`) | – |
-| Detailspezifikation | – |
+| Ring / Klasse / Status | Ring 0 / A / **stable** (`unsafe_island = true`) |
+| Unsafe | **Erlaubt (Insel)** — `#![deny(unsafe_op_in_unsafe_fn)]`, `// SAFETY:` Pflicht |
+| Erlaubte interne Abhängigkeiten | **Keine** (`may_depend_on = []` in `capabilities.toml`) |
 | Testbefehl | `cargo test -p contextra-sys --locked` |
 
-## Zweck und Module
-`durability` (fsync-Familie und Handle-Poisoning über `DurableFile`), `mmap` (`mmap_readonly`, `SealedFile`, `SealedMap`), `mlock` (`MemLockPolicy`), `vault` (`VaultBuffer` mit `write_volatile` und Memory Barrier), `posix`, `acl_win32`, `error` (`#[non_exhaustive]`).
+## 1. Kontextschonende Lesereihenfolge
+1. `AGENTS.md` (diese Datei)
+2. `STATUS.md` (aktuelles Board & Blocker)
+3. `API.md` (öffentliche sichere Surface, Deprecations `D-30` & Konsumenten)
+4. `SPEC.md` (`DEC-01`..`DEC-06`, `INV-SYS-FSYNC-1`, Durability-Barrieren)
+5. `PLAN.md` (`WP-01`..`WP-03` mit exaktem File-Scope)
+6. Erst danach gezielt betroffene `src/`-Dateien per `rg`/`read_file` lesen.
 
-## Fachliche Schwerpunkte
-Plattformunterschiede bei fsync (macOS `F_FULLFSYNC`, Linux `fdatasync`, Windows `FlushFileBuffers`), Verzeichnis-Sync, Kernel-Verhalten bei mlock-Limits, FFI-Sicherheit, Auditierbarkeit von Unsafe-Code.
+## 2. Harte Regeln
+- **`// SAFETY:`-Pflicht (`DEC-01`):** Jeder `unsafe`-Block trägt unmittelbar darüber einen präzisen `// SAFETY:`-Kommentar mit der exakten Invariante. Die öffentliche API bleibt 100 % sicher.
+- **`INV-SYS-FSYNC-1` (`DEC-03`):** Fehlgeschlagene `fsync`/`fdatasync`/`F_FULLFSYNC`/`FlushFileBuffers`-Aufrufe vergiften `DurableFile` permanent; nur `EINTR` darf wiederholt werden.
+- **Keine internen Workspace-Imports (`DEC-02`):** `contextra-sys` darf niemals von anderen `contextra-*`-Crates abhängen.
+- **Cross-Platform-Kompilierbarkeit:** `cfg(unix)`, `cfg(windows)` und macOS-Pfade sauber halten; keine geheimen/sensiblen Daten in Logs oder Fehlermeldungen.
+- **Fault-Injection-Hygiene:** Test-/Fault-Injection-Hooks dürfen niemals in Release-Binaries aktiv sein (`tools/check_release_without_fault_code.sh`).
 
-## Harte Regeln
-- Jeder `unsafe`-Block hat einen präzisen `// SAFETY:`-Kommentar, der die Invariante nennt. Ohne Kommentar kein Merge.
-- Die öffentliche API bleibt vollständig sicher. Unsafe bleibt intern.
-- Plattformpfade (`cfg(unix)`, `cfg(windows)`, macOS) müssen auf allen Zielen kompilieren, z. B. `cargo check -p contextra-sys --target x86_64-pc-windows-gnu` (Target vorher mit `rustup target list --installed` prüfen).
-- **INV-FSYNC-1:** Fehlgeschlagene fsync-Aufrufe machen das Handle unbrauchbar. Diese Eigenschaft darf nicht aufgeweicht werden.
-- Keine Ausgabe sensibler Daten in Logs oder Fehlern.
+## 3. Synchronisations-Trigger-Matrix
+| Änderung | Pflicht-Update |
+|---|---|
+| Änderung an `pub`-API, `Error`-Varianten, Features (`fault-injection`) oder `Cargo.toml` | `API.md` (§2, §3) + `SPEC.md` (falls Invarianten betroffen) |
+| Änderung an `unsafe`-Blöcken, FFI-Pfaden, `DurableFile`/`DirLock`-Invarianten oder neue `DEC-xx` | `SPEC.md` (§1–§5) |
+| Start, Abschluss, Split oder Scope-Änderung eines WP / neue Schwachstelle | `PLAN.md` + `STATUS.md` (§2 Board, §3 Handoff) |
 
-## Verifikation
-- `cargo test -p contextra-sys --locked`
-- `cargo clippy -p contextra-sys --all-targets -- -D warnings`
-- Miri, sofern ein Nightly-Toolchain mit Miri vorhanden ist (`rustup toolchain list`).
-
-## Optimierungsfokus
-Minimierung von Syscalls; korrekte Batch-Strategien bei fsync; keine unnötigen Kopien bei mmap.
-
-## Bekannte Befunde
-- **E-DOC-05 (offen):** Die Kopfkommentare in `src/vault.rs`, `posix.rs`, `mmap.rs`, `mlock.rs`, `durability.rs` zitieren `docs/SPEC.md §7.7`. Dieser Abschnitt existiert nicht (§7 endet bei 7.5).
+## 4. Definition of Done (DoD)
+Kein Task/PR ist abgeschlossen ohne:
+1. `./scripts/verify.sh -p contextra-sys` (Exit-Code `0`, inkl. `clippy --all-targets -- -D warnings`)
+2. `tools/check_release_without_fault_code.sh` grün
+3. Synchron aktualisierte `API.md`, `SPEC.md`, `PLAN.md` und `STATUS.md`.

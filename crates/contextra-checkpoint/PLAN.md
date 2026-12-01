@@ -1,7 +1,8 @@
 # PLAN.md — `contextra-checkpoint`: Arbeitspakete
 
-> Stand: HEAD `a46206512`, 2026-11-30. Entscheidungen `DEC-xx`, Belege `EV-xx`, externe Punkte `EXT-xx`: `SPEC.md`. Status der Pakete: nur `STATUS.md`.
+> Stand: 2026-12-01 (abgeglichen mit `docs/SPEC.md` MSA v3.1, Basis `a46206512` / `a4dfa1e79`). Entscheidungen `DEC-xx`, Belege `EV-xx`, externe Punkte `EXT-xx`: `SPEC.md`. Status der Pakete: nur `STATUS.md`.
 > Pfade relativ zu `crates/contextra-checkpoint/`, sofern nicht mit `crates/` beginnend.
+> *Einordnung in Master-Plan (`docs/SPEC.md` §9):* `WP-04` (`.tmp`-Fix/`S-07`) + Index-Rebuild-Restore-Vertrag entsprechen `R1.3`; `ReadGate`-Entfernung entspricht `R0.3a` (`D-34`); `Cargo.toml`-Bereinigung + Test-Konsolidierung (`R-9`) entsprechen `R0.1`/`R3.1`.
 
 ## 1. Schwachstellenmatrix
 Klassen: C Correctness · S Crash-Safety · N Concurrency · P Performance · K Kopplung/API · T Testlücke.
@@ -77,18 +78,18 @@ cargo test -p contextra-db --locked --test instance_orphan_registry_test --test 
 4. Schritte: ein State-Mutex + Generation; `io_lock`; `write_snapshot` für `persist_sync`, `flush`, `drain_*`, `clear_*`; Std-Atomic-Write mit eindeutigem Temp-Namen; `try_open`; Korrupt-Quarantäne; Edge Cases: Pfad ohne Elternverzeichnisanteil, `""`, Rename-Fehler, leere Datei (= korrupt), Registrierung während laufendem Flush, Cancel des Flush-Futures. JSON-Format byte-kompatibel.
 5. **Gate:** Standard; EV-07a/b als Regressionstests; `FaultVfs`-Fehlerinjektion je Schritt; Stresstest N Registrierer ∥ Flush ∥ `clear_orphan_pin`, danach Reload == RAM; Loom-Modell der Generation, falls `cfg(loom)` dafür eingeführt wird (Testdatei `tests/loom_orphan.rs`, dann Scope-Erweiterung in `STATUS.md` melden).
 
-### WP-04 — Cloner
-1. `DEC-13`, Cloner-Anteil `DEC-16`.
+### WP-04 — Cloner (`R1.3` / `S-07`)
+1. `DEC-13`, Cloner-Anteil `DEC-16`, `docs/SPEC.md` §6.5 (`S-07`).
 2. **Modify:** `src/hardlink_cloner.rs`, `tests/hardlink_cloner_tests.rs`. **Out:** `store.rs::create_hardlink_clone` (Signatur unverändert).
 3. **Depends:** – · **Unblocks:** WP-09.
-4. Schritte nach `DEC-13` (1)–(6); `cfg(loom)`-Mock, `cfg(feature="mvcc")`-Impl, `allow(unexpected_cfgs)` löschen. Edge Cases: Ziel per Symlink = Quelle; Ziel in Quelle und umgekehrt; fehlende Quelle (kein Ziel anlegen); Nicht-UTF-8-Namen; Teilfehler. `AlreadyExists` ⇒ `ContextraError::Io`.
+4. Schritte nach `DEC-13` (1)–(6) und `S-07`: ausschließlich `.sst`- und `MANIFEST`-Dateien klonen (niemals `*.tmp`), `sync_all` auf kopierten Dateien und `sync_dir` auf Zielverzeichnis; `cfg(loom)`-Mock, `cfg(feature="mvcc")`-Impl, `allow(unexpected_cfgs)` löschen. Edge Cases: Ziel per Symlink = Quelle; Ziel in Quelle und umgekehrt; fehlende Quelle (kein Ziel anlegen); Nicht-UTF-8-Namen; Teilfehler. `AlreadyExists` ⇒ `ContextraError::Io`.
 5. **Gate:** Standard; EV-05/EV-06 als Regression; `cfg(unix)`-Inode-Gleichheit; Quellverzeichnis nach jedem Fehlerpfad bytegleich (I-13).
 
 ### WP-05 — Index, CRUD, Restore, Recovery-Barriere
 1. `DEC-01, 02, 05, 06, 11, 12, 15`.
 2. **Modify:** `src/store.rs`, `src/index.rs`, `src/store/tests.rs`, `src/recovery.rs` (nur Orphan-Checkpoint-Recovery nach `DEC-01`/`DEC-11`), `tests/checkpoint_systematic_crash.rs`, `tests/crash_recovery_and_tenant_isolation.rs`, `tests/time_travel_correctness.rs`, `tests/cache_concurrency_pinning.rs`, `tests/concurrency.rs`, `tests/error_paths_and_boundaries.rs`, `tests/txid_monotonicity_and_recovery.rs` (nur durch `DEC-01` erzwungen). **Out:** Pin-Recovery und Re-Pin (WP-07), `tx_alloc.rs`, `manifest.rs`.
 3. **Depends:** WP-01 · **Unblocks:** WP-06.
-4. Schritte: Restore-Pfade nach `DEC-02` (Gate-Prüfung nach letztem `.await`); Multi-Map; `*_locked`-Helfer; gemeinsamer Persistpfad für Trait-`save_checkpoint` inkl. Validierung vor Lock; Überschreiben entpinnt immer; Drop-Reihenfolge `DEC-15`.
+4. Schritte: Restore-Pfade nach `DEC-02` (`ReadGate`-Prüfung entfällt ab `R0.3a`/`D-34`); Multi-Map; `*_locked`-Helfer; gemeinsamer Persistpfad für Trait-`save_checkpoint` inkl. Validierung vor Lock; Überschreiben entpinnt immer; Drop-Reihenfolge `DEC-15`.
 5. **Gate:** Standard; EV-02, EV-04, EV-09 als Tests; proptest über Folgen create/overwrite/drop mit kleinen `seq_no`: I-5 gegen refcountenden Mock; Test `list ∥ drop` mit Barrier-Mock (I-6); Restore und Recovery: Mock zählt `rollback_to_tx == 0` (I-1); EV-08-Recovery-Fall als Regression (I-11); `rg "rollback_to_tx\(" src/store.rs src/recovery.rs` ohne Produktionstreffer (Port-Weiterleitungen existieren nicht).
 
 ### WP-06 — TxId-Allocator und Schlüsselregeln
@@ -112,19 +113,19 @@ cargo test -p contextra-db --locked --test instance_orphan_registry_test --test 
 4. Edge Cases: Legacy-`metadata`, die selbst `meta`/`checksum` enthält (zählt nicht: nur Top-Level); Truncation; Schlüssel/Name-Mismatch; Nicht-Objekt-JSON.
 5. **Gate:** Standard; Bit-Flip- und Truncation-proptest ⇒ nie `Ok` mit abweichender Meta bei Manifest-Form; Golden-Fixture des heutigen Formats.
 
-### WP-09 — Hygiene
-1. `DEC-16`, F-19, F-21-Doku.
-2. **Delete:** `src/guard/tests.rs`, `src/meta/tests.rs`, `src/orphan/tests.rs` (nach Fallabgleich). **Modify:** `src/lib.rs` (Moduldoku, `allow(dead_code)` raus), `README.md`, `examples/checkpoint_memvfs.rs`, `benches/checkpoint_bench.rs`; Globals in `src/orphan.rs` **nur** wenn `EXT-06` erledigt, sonst bleiben sie.
+### WP-09 — Hygiene (`R-9`, `D-32`)
+1. `DEC-16`, F-19, F-21-Doku, `docs/SPEC.md` §3.2 #5 & §4 (`R-9`).
+2. **Delete:** `src/guard/tests.rs`, `src/meta/tests.rs`, `src/orphan/tests.rs` (nach Fallabgleich). **Modify:** `Cargo.toml` (doppeltes `serde_json` entfernen; `autotests = false` + Konsolidierung auf ≤ 4–8 Test-Binaries nach `R-9`), `src/lib.rs` (Moduldoku, `allow(dead_code)` raus), `README.md`, `examples/checkpoint_memvfs.rs`, `benches/checkpoint_bench.rs`; Globals in `src/orphan.rs` **nur** wenn `EXT-06` erledigt, sonst bleiben sie.
 3. **Depends:** WP-02, WP-03, WP-04, WP-08, WP-10.
 4. README: Beispiel kompilierbar (`rust,no_run`), `CheckpointError` raus, Grenzen nach `DEC-04`, Reifeangabe „Produktionsreif“ streichen, bis P0 DONE. Hinweis: `capabilities.toml` führt `maturity = 'stable'`; Änderung ist Entscheidung des Repo-Eigners (nicht Teil dieses WP).
 5. **Gate:** Standard; `cargo bench -p contextra-checkpoint --locked` Vorher/Nachher dokumentiert; `cargo deny check`.
 
 ### WP-10 — LSM-Integrationstest (außerhalb des Crates)
 1. F-17, `DEC-01`.
-2. **Create:** `crates/contextra-db/tests/checkpoint_lsm_restore.rs`. Ort: `contextra-db` hat `store` als Dev-Dependency; eine Dev-Kante `checkpoint → store` (gleicher Ring) deckt `docs/SPEC.md` §3.2 Regel 1 nicht. **Out:** jede Datei unter `crates/contextra-checkpoint/src`, `crates/contextra-store`.
+2. **Create:** `crates/contextra-db/tests/checkpoint_lsm_restore.rs` (wandert in `R3.1` gemäß `D-28` nach `crates/contextra/tests/`). Ort: `contextra-db` hat `store` als Dev-Dependency; eine Dev-Kante `checkpoint → store` (gleicher Ring) deckt `docs/SPEC.md` §3.2 Regel 1 nicht. **Out:** jede Datei unter `crates/contextra-checkpoint/src`, `crates/contextra-store`.
 3. **Depends:** – · **Unblocks:** WP-09.
 4. Fälle: (a) create → restore → `list` enthält Checkpoint → Reopen ok; (b) neuere Tx ⇒ Err, nichts mutiert; (c) Port-Restore mit neuerer Tx ⇒ Err; (d) Guard-Rollback und Orphan-Recovery, danach Reopen ok; (e) Pins nach Reopen. Fälle, die erst spätere WPs grün machen, tragen `#[ignore = "F-xx, WP-yy"]`; das Entfernen des Attributs gehört zum Gate des genannten WP (einzige erlaubte Fremdänderung an dieser Datei).
 5. **Gate:** vor Fix: `cargo test -p contextra-db --locked --test checkpoint_lsm_restore -- --ignored` **rot** (a, c); nach WP-02/05 grün (Fall e: WP-07). Zusätzlich EV-03 F1/F3 als Bericht an `EXT-01` (Test dort, nicht hier).
 
 ## 5. Nicht abgedeckt (externe Blocker)
-`EXT-01`…`EXT-06` (`SPEC.md` §1). „Produktionsreif“ für Restore/Erasure ist **ohne** `EXT-01` und `EXT-02` nicht erreichbar; dieser Plan macht das Crate datensicher, stellt aber kein Time-Travel her.
+`EXT-01`, `EXT-03`…`EXT-06` (`SPEC.md` §1; `EXT-02` entfallen durch `D-34`). „Produktionsreif“ für Time-Travel-Restore ist **ohne** `EXT-01` nicht erreichbar; dieser Plan macht das Crate datensicher, stellt aber kein Time-Travel her (für vollständigen DB-Restore gilt `docs/SPEC.md` §6.5 `S-07` in `Contextra::restore_checkpoint`).

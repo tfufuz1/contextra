@@ -1,216 +1,123 @@
-# Öffentliche API: `contextra-testkit`
+# `contextra-testkit` — Externe Schnittstellen-Spezifikation (`API.md`)
 
-Vollständige Übersicht aller öffentlichen Typen, Traits, Structs und Funktionen in `contextra-testkit`.
+> Normative Basis: [`docs/SPEC.md`](../../docs/SPEC.md) (MSA v3.1, §3.1–§3.2, §4, §9) · Stand: 2026-12-01
 
-## `src/conformance/clock.rs`
+## 1. Crate-Verantwortung & Non-Goals
 
-| Signatur | Beschreibung |
-|---|---|
-| `pub fn run_clock_suite<C: Clock>(clock: &C) -> ConformanceResult ` | Führt die vollständige Konformitätsprüfung für eine [`Clock`]-Implementierung durch. |
+- **Verantwortung:** Deterministische Test-Doubles (`ManualClock`, `InMemoryStorageEngine`, `InMemoryVectorIndex`, `InMemoryTextIndex`, `InMemoryGraphIndex`, `MockEmbedder`, `TestMetricsSink`), Fehlerinjektion/Crash-Simulation (`FaultVfs`, `CrashVfs`), MVCC-Referenzorakel (`ReferenceModel`), Port-Konformitätssuiten (`conformance::*`) und Fsync-Benchmark-Validierung (`bench_support`).
+- **Ring / Klasse:** Tooling / `T` (`#![forbid(unsafe_code)]`).
+- **Non-Goals:** Keine produktive Persistenz, kein `tokio`-Runtime-Management, keine produktive Einbindung (`INV-EMBED-1`: ausschließlich `[dev-dependencies]`, niemals `[dependencies]`). Die Übergangs-Erasure-Testkomponenten (`erasure-conformance`) entfallen in `WP R0.3a` (`D-34`).
 
-## `src/conformance/failure.rs`
+---
 
-| Signatur | Beschreibung |
-|---|---|
-| `pub struct ConformanceFailure ` |  |
-| `pub suite_name: &'static str,` | Name der ausgeführten Suite (z. B. "StorageEngine", "VectorIndex", "Clock"). |
-| `pub test_case: &'static str,` | Name des spezifischen fehlgeschlagenen Testfalls (z. B. "delete_removes_key"). |
-| `pub details: String,` | Detaillierte Beschreibung der festgestellten Vertragsverletzung. |
-| `pub fn new(` | Erstellt eine neue [`ConformanceFailure`]-Instanz. |
-| `pub type ConformanceResult = Result<(), ConformanceFailure>` | Spezialisierter Result-Typ für Konformitätsläufe: `Ok(())` oder `Err(ConformanceFailure)`. |
+## 2. Exporte (Public Surface)
 
-## `src/conformance/graph.rs`
+### 2.1 Feature-Flags (`Cargo.toml`)
 
-| Signatur | Beschreibung |
-|---|---|
-| `pub async fn run_graph_index_suite<F, Fut, G>(factory: F) -> ConformanceResult` | Führt die vollständige Konformitätsprüfung für eine [`GraphIndex`]-Implementierung durch. |
+| Feature | Default | Wirkung / Status |
+| --- | --- | --- |
+| `testkit` | Ja | Aktiviert Standard-Testkit-Funktionalität |
+| `erasure-conformance` | Ja *(wird in `R0.3a` entfernt)* | Schaltet `crash_vfs`, `gates`, `erasure_mocks`, `canary`, `erasure_model`, `conformance::erasure_layer`, `mint_witness_for_tests` frei. **Hinweis (`D-34`):** `crash_vfs` wird in `R0.3a` aus diesem Flag herausgelöst und dauerhaft verfügbar gemacht; alle übrigen Erasure-Module entfallen. |
 
-## `src/conformance/metrics.rs`
+### 2.2 Re-Exports auf Crate-Ebene (`contextra_testkit::*`)
 
-| Signatur | Beschreibung |
-|---|---|
-| `pub fn run_metrics_sink_suite<M: MetricsSink>(sink: &M) -> ConformanceResult ` | Führt die vollständige Konformitätsprüfung für eine [`MetricsSink`]-Implementierung durch. |
+- **Baukasten-Gruppenmodule (`src/lib.rs`):**
+  - `pub mod doubles` (`InMemoryGraphIndex`, `InMemoryStorageEngine`, `InMemoryTextIndex`, `InMemoryVectorIndex`, `ManualClock`, `mocks::*`)
+  - `pub mod fault` (`FaultConfig`, `FaultVfs`)
+  - `pub mod model` (`RefOp`, `ReferenceModel`)
+- **Direkte Re-Exports (`src/lib.rs`):**
+  `FaultConfig`, `FaultVfs`, `InMemoryGraphIndex`, `InMemoryStorageEngine`, `InMemoryTextIndex`, `InMemoryVectorIndex`, `ManualClock`, `MockEmbedder`, `TestMetricsSink`, `MetricEvent`, `RefOp`, `ReferenceModel`.
 
-## `src/conformance/mod.rs`
+### 2.3 Öffentliche Typen, Traits, Funktionen & Fehlersemantik
 
-| Signatur | Beschreibung |
-|---|---|
-| `pub mod clock` | Konformitätssuite für den `Clock`-Port. |
-| `pub mod failure` | Typen zur detaillierten Erfassung von Konformitätsfehlschlägen. |
-| `pub mod graph` | Konformitätssuite für den `GraphIndex`-Port. |
-| `pub mod macros` | Hilfsmakros für Konformitätsprüfungen (`assert_conformance!`). |
-| `pub mod metrics` | Konformitätssuite für den `MetricsSink`-Port. |
-| `pub mod rng` | Konformitätssuite für den Zufallszahlen-Port (`Rng`). |
-| `pub mod storage` | Konformitätssuite für den `StorageEngine`-Port. |
-| `pub mod text` | Konformitätssuite für den `TextIndex`-Port. |
-| `pub mod vector` | Konformitätssuite für den `VectorIndex`-Port. |
-| `pub mod vfs` | Konformitätssuite für den `Vfs`-Port. |
-| `pub use clock::run_clock_suite` |  |
-| `pub use failure::{ConformanceFailure, ConformanceResult}` |  |
-| `pub use graph::run_graph_index_suite` |  |
-| `pub use metrics::run_metrics_sink_suite` |  |
-| `pub use rng::run_rng_suite` |  |
-| `pub use storage::run_storage_engine_suite` |  |
-| `pub use text::run_text_index_suite` |  |
-| `pub use vector::run_vector_index_suite` |  |
-| `pub use vfs::run_vfs_suite` |  |
+#### A. Deterministische Zeit (`manual_clock.rs`)
+- `pub struct ManualClock` (`#[derive(Debug)]`, `Default` startet bei `1_000_000_000` ns = 1 s nach `UNIX_EPOCH`)
+  - `pub fn new(initial_nanos: u64) -> Self`
+  - `pub fn advance(&self, duration: Duration)` — saturating add bis `u64::MAX` (`Ordering::SeqCst`)
+  - `pub fn set_nanos(&self, nanos: u64)` — absolutes Setzen (kann Monotonie verletzen, bewusst für Tests)
+  - `pub fn now_nanos(&self) -> u64`, `pub fn now_secs_f64(&self) -> f64`, `pub fn now_system_time(&self) -> SystemTime`
+  - Impl `contextra_ports::Clock` (`now_unix_nanos`, `monotonic_nanos`).
+  - **Concurrency:** Lock-frei über `AtomicU64` (`SeqCst`), `Send + Sync`.
 
-## `src/conformance/rng.rs`
+#### B. Fehlerinjektion & Crash-Simulation (`fault_vfs.rs`, `crash_vfs.rs`)
+- `pub struct FaultConfig` (`#[derive(Debug, Clone, Default)]`):
+  - `pub fail_writes_after: Option<usize>`
+  - `pub fail_syncs_after: Option<usize>`
+  - `pub fail_reads_after: Option<usize>`
+  - `pub fail_all: bool`
+- `pub struct FaultVfs` (`#[derive(Debug, Clone, Default)]`):
+  - `pub fn new() -> Self`
+  - `pub fn set_config(&self, config: FaultConfig)`
+  - `pub fn trigger_crash(&self)` — setzt Crash-Flag; folgende Read/Write/Sync-Ops liefern `io::ErrorKind::BrokenPipe`.
+  - `pub fn reset_counters(&self)` — setzt Zähler (`read_count`, `write_count`, `sync_count`) und Crash-Flag zurück; Dateiinhalte bleiben erhalten.
+  - `pub fn write_file(&self, path: &Path, data: &[u8]) -> io::Result<()>` (bei Injektion: `ErrorKind::WriteZero` / `BrokenPipe` / `Other`; schreibt bei Fehler nichts in den Speicher)
+  - `pub fn read_file(&self, path: &Path) -> io::Result<Vec<u8>>` (bei Injektion: `UnexpectedEof` / `BrokenPipe` / `Other`; fehlende Datei: `NotFound`)
+  - `pub fn sync(&self) -> io::Result<()>`
+  - Impl `contextra_ports::Vfs` / `VfsFile` (in-memory, `RwLock<BTreeMap<PathBuf, Vec<u8>>>` + `AtomicUsize`/`AtomicBool` `SeqCst`).
+  - **Concurrency:** `Send + Sync`, interne `Arc<RwLock<...>>` (nie über `.await` gehalten).
+- `pub mod crash_vfs` *(aktuell `#[cfg(feature = "erasure-conformance")]`, ab `R0.3a` dauerhaft aktiv)*:
+  - `pub struct CrashSeed(pub u64)`
+  - `pub enum OpKind { Create, Write, SetLen, Rename, Remove, ... }`
+  - `pub struct CrashVfs` (trennt flüchtigen und durablen POSIX-Zustand; nach Crashpunkt liefert jede Operation `io::ErrorKind::Interrupted`; `write_atomic` ist eine atomare Operation alt/neu).
+  - **Durability-Modell:** `write_at`/`set_len` nur flüchtig; `sync_data`/`sync_all` macht Inhalt durabel (nicht Namen); `sync_dir(p)` macht Namensänderungen unterhalb `p` durabel.
 
-| Signatur | Beschreibung |
-|---|---|
-| `pub fn run_rng_suite<R: Rng>(rng: &R) -> ConformanceResult ` | Führt die vollständige Konformitätsprüfung für einen [`Rng`]-Port durch. |
+#### C. In-Memory Port-Referenzen (`in_memory_*.rs`)
+Alle 4 Typen sind `#[derive(Debug, Clone)]`, `Send + Sync`, ohne Disk-I/O, mit transaktionalem `TxId`-Staging (`parking_lot::RwLock` + `BTreeMap`):
+- `pub struct InMemoryStorageEngine` — impl `contextra_ports::StorageEngine` (MVCC via `(Vec<u8>, u64)`-History, `AtomicU64` `SeqCst` für `seq`).
+- `pub struct InMemoryVectorIndex` (`pub fn new(dim: usize) -> Self`) — impl `contextra_ports::VectorIndex` (euklidischer Score `1.0 / (1.0 + dist)`, validiert Dimension und Endlichkeit `NaN`/`Inf` → `ContextraError::invalid_input`, deterministisches Tie-Breaking über `DocId`).
+- `pub struct InMemoryTextIndex` (`pub fn new() -> Self`) — impl `contextra_ports::TextIndex` (Lowercase + Umlaut-Normalisierung `ä→ae`, `ö→oe`, `ü→ue`, `ß→ss`; Token-Overlap-Score).
+- `pub struct InMemoryGraphIndex` (`pub fn new() -> Self`) — impl `contextra_ports::GraphIndex` (gerichteter Graph `BTreeMap<(EntityId, EntityId), Edge>`, BFS-Dämpfung `0.8 * edge.weight`).
 
-## `src/conformance/storage.rs`
+#### D. Mocks (`mocks.rs`)
+- `pub struct MockEmbedder { pub dim: usize, pub fixed_output: Option<Vec<f32>> }`:
+  - `pub fn new(dim: usize) -> Self`, `pub fn with_fixed_output(fixed_output: Vec<f32>) -> Self`
+  - Impl `contextra_ports::EmbeddingProvider` (`provider_name() == "mock"`, liefert `fixed_output` oder `vec![0.1f32; self.dim]`).
+- `pub enum MetricEvent { Counter { name, value, labels }, Gauge { name, value, labels }, Histogram { name, value, labels } }`
+- `pub struct TestMetricsSink` (`#[derive(Debug, Default, Clone)]`):
+  - `pub fn new() -> Self`, `pub fn events(&self) -> Vec<MetricEvent>`, `pub fn clear(&self)`
+  - Impl `contextra_ports::MetricsSink` (nutzt `std::sync::Mutex`, `PoisonError` defensiv über `into_inner()` behandelt).
 
-| Signatur | Beschreibung |
-|---|---|
-| `pub async fn run_storage_engine_suite<F, Fut, S>(factory: F) -> ConformanceResult` | Führt die vollständige Konformitätsprüfung für eine [`StorageEngine`]-Implementierung durch. |
+#### E. MVCC-Referenzmodell (`reference_model.rs`)
+- `pub enum RefOp { Put { key: Vec<u8>, value: Vec<u8> }, Delete { key: Vec<u8> } }`
+- `pub struct ReferenceModel` (`#[derive(Debug, Clone, Default)]`, reines `std::collections::BTreeMap`, `Send + Sync`, keine Locks):
+  - `new()`, `put(&mut self, key: &[u8], value: &[u8])`, `delete(&mut self, key: &[u8])`, `rollback(&mut self)`
+  - `commit(&mut self) -> u64`, `commit_batch(&mut self, ops: Vec<RefOp>) -> u64` (leerer Puffer lässt `current_seq` unverändert)
+  - `snapshot_seq(&self) -> u64`, `get_at(&self, key: &[u8], seq: u64) -> Option<Vec<u8>>`, `scan_prefix_at`, `scan_range_at`, `get_latest`, `scan_prefix_latest`, `snapshot_map_at`
+  - `erase_key(&mut self, key: &[u8])` *(Prüfung in `R0.3a`: ob für physische Compaction-Tests behalten oder entfernt)*.
 
-## `src/conformance/text.rs`
+#### F. Port-Konformitätssuiten (`conformance::*`)
+- `conformance::failure::{ConformanceFailure, ConformanceResult}` (panicken selbst nicht; Auswertung über `assert_conformance!` in `conformance::macros`).
+- Suites: `run_clock_suite`, `run_rng_suite`, `run_vfs_suite`, `run_storage_engine_suite`, `run_vector_index_suite`, `run_text_index_suite`, `run_graph_index_suite`, `run_metrics_sink_suite`.
 
-| Signatur | Beschreibung |
-|---|---|
-| `pub async fn run_text_index_suite<F, Fut, T>(factory: F) -> ConformanceResult` | Führt die vollständige Konformitätsprüfung für eine [`TextIndex`]-Implementierung durch. |
+#### G. Benchmark-Validierung (`bench_support.rs`)
+- `pub fn require_real_fsync() -> io::Result<()>`
+  - **Vorbedingung:** Prüft `BENCH_DATA_DIR` (oder `target/bench-fsync-probe`) via `findmnt -n -o FSTYPE -T` auf Block-Dateisystem (lehnt `tmpfs`/`ramfs` ab) und misst Median-`sync_all()`-Latenz über 200 × 4 KiB-Writes (Minimum `20.0 µs`). Override nur explizit über `CONTEXTRA_BENCH_ALLOW_FAST_FS=1`.
 
-## `src/conformance/vector.rs`
+#### H. Abgekündigte Erasure-Exporte (`#[cfg(feature = "erasure-conformance")]`, Entfernung in `R0.3a`)
+- `gates`, `erasure_mocks`, `canary`, `erasure_model`, `conformance::erasure_layer`, `mint_witness_for_tests(...)` — **nicht mehr in neuen Tests verwenden**.
 
-| Signatur | Beschreibung |
-|---|---|
-| `pub async fn run_vector_index_suite<F, Fut, V>(factory: F) -> ConformanceResult` | Führt die vollständige Konformitätsprüfung für eine [`VectorIndex`]-Implementierung durch. |
+### 2.4 Workspace-Konsumenten (`[dev-dependencies]`)
+Gemäß `docs/SPEC.md` §3.1 und `src/lib.rs` genutzt in `[dev-dependencies]` von: `contextra`, `contextra-checkpoint`, `contextra-crypto`, `contextra-engine`, `contextra-graph`, `contextra-mvcc`, `contextra-store` (sowie `contextra-bench` / `contextra-durable-fs` bis zu deren Entfernung/Bereinigung).
 
-## `src/conformance/vfs.rs`
+---
 
-| Signatur | Beschreibung |
-|---|---|
-| `pub fn run_vfs_suite<V: Vfs>(vfs: &V) -> ConformanceResult ` | Führt die umfassende Konformitätsprüfsuite gegen eine gegebene [`Vfs`]-Instanz aus. |
+## 3. Importe (Externe Abhängigkeiten)
 
-## `src/fault_vfs.rs`
+| Abhängigkeit | Genutzte Symbole | Zweck | Getroffene Annahmen |
+| --- | --- | --- | --- |
+| `contextra-ports` (mit `feature = ["testkit"]`) | `Clock`, `Rng`, `Vfs`, `VfsFile`, `VfsOpenOptions`, `StorageEngine`, `StorageStats`, `VectorIndex`, `VectorIndexStats`, `TextIndex`, `TextIndexStats`, `GraphIndex`, `GraphIndexStats`, `EmbeddingProvider`, `EmbeddingError`, `MetricsSink`, `BoxFuture` | Vertragsdefinitionen für Doubles & Konformitätssuiten | `BoxFuture<'a, T>` ist `Send`; Port-Signaturen (z. B. `KvPair = (Bytes, Bytes)` ab `R2.1`) bleiben synchron |
+| `contextra-types` | `ContextraError`, `Result`, `DocId`, `TxId`, `Entity`, `EntityId`, `Edge`, `ScoredDocument` | Gemeinsame Domain- & Fehlertypen | `ContextraError::invalid_input(...)` existiert; `DocId`/`TxId`/`EntityId` sind `Ord + Clone` |
+| `bytes` | `Bytes` | `StorageEngine`-Adapter-Typen | Zero-Copy-Refcount |
+| `parking_lot` | `RwLock`, `Mutex` | Synchronisation der In-Memory-Doubles & `CrashVfs` | Keine Guards über `.await` |
+| `tracing` | Makros/Events | Diagnoseausgaben | Optional im Testbetrieb |
 
-| Signatur | Beschreibung |
-|---|---|
-| `pub struct FaultConfig ` |  |
-| `pub fail_writes_after: Option<usize>,` | Schreiboperationen nach dieser Anzahl erfolgreicher Schreibvorgänge fehlschlagen lassen. |
-| `pub fail_syncs_after: Option<usize>,` | Sync- bzw. Flush-Operationen (`fsync`) nach dieser Anzahl erfolgreicher Aufrufe fehlschlagen lassen. |
-| `pub fail_reads_after: Option<usize>,` | Leseoperationen nach dieser Anzahl erfolgreicher Lesevorgänge fehlschlagen lassen. |
-| `pub fail_all: bool,` | Globaler Notschalter: Alle Operationen schlagen sofort fehl. |
-| `pub struct FaultVfs ` |  |
-| `pub fn new() -> Self ` | Erstellt eine neue, leere [`FaultVfs`]-Instanz ohne aktive Fehlerregeln. |
-| `pub fn set_config(&self, config: FaultConfig) ` | Aktualisiert die aktive Konfiguration für Fehlerinjektion. |
-| `pub fn trigger_crash(&self) ` | Simuliert einen abrupten Systemabsturz (Power-Cut). |
-| `pub fn reset_counters(&self) ` | Setzt die Operationszähler und den Crash-Status zurück. |
-| `pub fn write_file(&self, path: &Path, data: &[u8]) -> io::Result<()> ` | Schreibt Bytes an den angegebenen Pfad unter Berücksichtigung der Fehlerrichtlinien. |
-| `pub fn read_file(&self, path: &Path) -> io::Result<Vec<u8>> ` | Liest Bytes vom angegebenen Pfad unter Berücksichtigung der Fehlerrichtlinien. |
-| `pub fn sync(&self) -> io::Result<()> ` | Simuliert einen `fsync`-Aufruf zur dauerhaften Bestätigung auf dem Speichermedium. |
-| `pub fn write_count(&self) -> usize ` | Liefert die Anzahl der bisher versuchten Schreiboperationen. |
-| `pub fn read_count(&self) -> usize ` | Liefert die Anzahl der bisher versuchten Leseoperationen. |
-| `pub fn sync_count(&self) -> usize ` | Liefert die Anzahl der bisher versuchten Sync-Operationen. |
+---
 
-## `src/in_memory_graph.rs`
+## 4. Stabilitäts- & Breaking-Change-Regeln
 
-| Signatur | Beschreibung |
-|---|---|
-| `pub struct InMemoryGraphIndex ` |  |
-| `pub fn new() -> Self ` | Erstellt einen neuen, leeren `InMemoryGraphIndex`. |
-
-## `src/in_memory_store.rs`
-
-| Signatur | Beschreibung |
-|---|---|
-| `pub struct InMemoryStorageEngine ` |  |
-| `pub fn new() -> Self ` | Erstellt eine neue, leere In-Memory-Speicher-Engine. |
-
-## `src/in_memory_text.rs`
-
-| Signatur | Beschreibung |
-|---|---|
-| `pub struct InMemoryTextIndex ` |  |
-| `pub fn new() -> Self ` | Erstellt einen neuen, leeren `InMemoryTextIndex`. |
-
-## `src/in_memory_vector.rs`
-
-| Signatur | Beschreibung |
-|---|---|
-| `pub struct InMemoryVectorIndex ` |  |
-| `pub fn new(dim: usize) -> Self ` | Erstellt einen neuen `InMemoryVectorIndex` mit der erwarteten Vektordimension `dim`. |
-
-## `src/lib.rs`
-
-| Signatur | Beschreibung |
-|---|---|
-| `pub mod conformance` | Modul mit standardisierten Konformitätsprüfsuiten für Contextra-Port-Traits. |
-| `pub mod fault_vfs` | Virtuelles Dateisystem mit deterministischer Fehlerinjektion (I/O- und fsync-Failures). |
-| `pub mod in_memory_graph` | Deterministische In-Memory-Referenzimplementierung des `GraphIndex`-Ports. |
-| `pub mod in_memory_store` | Transaktionale In-Memory-Referenzimplementierung des `StorageEngine`-Ports. |
-| `pub mod in_memory_text` | Deterministische In-Memory-Referenzimplementierung des `TextIndex`-Ports. |
-| `pub mod in_memory_vector` | Deterministische In-Memory-Referenzimplementierung des `VectorIndex`-Ports. |
-| `pub mod manual_clock` | Manuell steuerbare Uhr zur reproduzierbaren Zeitmessung im `Clock`-Port. |
-| `pub mod mocks` | Mocks für externe Provider wie Embedding-Generatoren und Metrik-Sinks. |
-| `pub mod reference_model` | Formales Referenzmodell zur Prüfung von MVCC- und Transaktionsisolationsgarantien. |
-| `pub mod doubles ` | Baukasten-Zielmodul `doubles`: Test-Doubles, In-Memory-Referenzen und steuerbare Uhren. |
-| `pub use crate::in_memory_graph::InMemoryGraphIndex` |  |
-| `pub use crate::in_memory_store::InMemoryStorageEngine` |  |
-| `pub use crate::in_memory_text::InMemoryTextIndex` |  |
-| `pub use crate::in_memory_vector::InMemoryVectorIndex` |  |
-| `pub use crate::manual_clock::ManualClock` |  |
-| `pub use crate::mocks::*` |  |
-| `pub mod fault ` | Baukasten-Zielmodul `fault`: Fehlerinjektion und Fehlersimulation (VFS, I/O, Crashes). |
-| `pub use crate::fault_vfs::{FaultConfig, FaultVfs}` |  |
-| `pub mod model ` | Baukasten-Zielmodul `model`: Formale Orakel und Referenzmodelle für MVCC und KV-Semantik. |
-| `pub use crate::reference_model::{RefOp, ReferenceModel}` |  |
-| `pub use fault_vfs::{FaultConfig, FaultVfs}` |  |
-| `pub use in_memory_graph::InMemoryGraphIndex` |  |
-| `pub use in_memory_store::InMemoryStorageEngine` |  |
-| `pub use in_memory_text::InMemoryTextIndex` |  |
-| `pub use in_memory_vector::InMemoryVectorIndex` |  |
-| `pub use manual_clock::ManualClock` |  |
-| `pub use mocks::*` |  |
-| `pub use reference_model::{RefOp, ReferenceModel}` |  |
-| `pub fn mint_witness_for_tests(` |  |
-
-## `src/manual_clock.rs`
-
-| Signatur | Beschreibung |
-|---|---|
-| `pub struct ManualClock ` |  |
-| `pub fn new(initial_nanos: u64) -> Self ` | Erstellt eine neue `ManualClock` mit einem gegebenen Nanosekundenwert. |
-| `pub fn advance(&self, duration: Duration) ` | Stellt die Uhr um eine bestimmte Dauer vor. |
-| `pub fn set_nanos(&self, nanos: u64) ` | Setzt die Uhr absolut auf einen bestimmten Nanosekunden-Zeitstempel. |
-| `pub fn now_nanos(&self) -> u64 ` | Liest den aktuellen Zeitstempel in Nanosekunden seit UNIX_EPOCH aus. |
-| `pub fn now_secs_f64(&self) -> f64 ` | Gibt den aktuellen Zeitstempel als Fließkommazahl in Sekunden zurück. |
-| `pub fn now_system_time(&self) -> SystemTime ` | Konvertiert den aktuellen Zustand in einen Standard-Rust-[`SystemTime`]-Zeitpunkt. |
-
-## `src/mocks.rs`
-
-| Signatur | Beschreibung |
-|---|---|
-| `pub struct MockEmbedder ` | Deterministischer Mock-Embedding-Provider für Testläufe. |
-| `pub dim: usize,` | Ziel-Dimensionalität der generierten Embeddings. |
-| `pub fixed_output: Option<Vec<f32>>,` | Fester Ausgabevektor für reproduzierbare Assertions in Tests. |
-| `pub fn new(dim: usize) -> Self ` | Erzeugt einen `MockEmbedder` mit der vorgegebenen Dimension. |
-| `pub fn with_fixed_output(fixed_output: Vec<f32>) -> Self ` | Erzeugt einen `MockEmbedder` mit einem festen Vektor. |
-| `pub enum MetricEvent ` |  |
-| `pub struct TestMetricsSink ` |  |
-| `pub fn new() -> Self ` | Erstellt eine leere [`TestMetricsSink`]. |
-| `pub fn events(&self) -> Vec<MetricEvent> ` | Erstellt einen Schnappschuss (Snapshot) aller bisher aufgezeichneten Ereignisse. |
-| `pub fn clear(&self) ` | Leert die Liste aller aufgezeichneten Metrik-Ereignisse. |
-
-## `src/reference_model.rs`
-
-| Signatur | Beschreibung |
-|---|---|
-| `pub enum RefOp ` |  |
-| `pub struct ReferenceModel ` |  |
-| `pub fn new() -> Self ` | Creates a new empty reference model initialized at sequence number 0. |
-| `pub fn put(&mut self, key: &[u8], value: &[u8]) ` | Stages a `Put` operation in uncommitted pending buffer. |
-| `pub fn delete(&mut self, key: &[u8]) ` | Stages a `Delete` operation in uncommitted pending buffer. |
-| `pub fn rollback(&mut self) ` | Clears any uncommitted pending writes without advancing sequence number. |
-| `pub fn commit(&mut self) -> u64 ` | Commits all pending operations under a new sequence number. |
-| `pub fn commit_batch(&mut self, ops: Vec<RefOp>) -> u64 ` | Appends `ops` to pending buffer and commits them under a new sequence number. |
-| `pub fn snapshot_seq(&self) -> u64 ` | Returns the current high water mark sequence number. |
-| `pub fn get_at(&self, key: &[u8], seq: u64) -> Option<Vec<u8>> ` | Retrieves the value of `key` as visible at `seq`. |
-| `pub fn scan_prefix_at(&self, prefix: &[u8], seq: u64) -> Vec<(Vec<u8>, Vec<u8>)> ` | Scans keys starting with `prefix` and returns key-value pairs visible at `seq`. |
-| `pub fn scan_range_at(` | Scans key range `[start, end]` (using `Bound`) and returns visible pairs at `seq`. |
-| `pub fn get_latest(&self, key: &[u8]) -> Option<Vec<u8>> ` | Gets the latest committed value for `key`. |
-| `pub fn scan_prefix_latest(&self, prefix: &[u8]) -> Vec<(Vec<u8>, Vec<u8>)> ` | Scans all entries starting with `prefix` at latest sequence number. |
-| `pub fn snapshot_map_at(&self, seq: u64) -> BTreeMap<Vec<u8>, Vec<u8>> ` | Returns a full snapshot map of latest visible key-values at `seq`. |
+- **Frei intern refaktorierbar:** Interne Maps (`StoreDataMap`, `StagedTxMap`), interne PRNG-Implementierung (`XorShift` in `crash_vfs.rs`), interne Zählerstruktur von `FaultVfs`, private Helper in `bench_support.rs`.
+- **Breaking Changes (erfordern Abstimmung mit allen Workspace-Testsuiten):**
+  1. Änderungen an den Top-Level-Re-Exports (`doubles`, `fault`, `model`, `ManualClock`, `FaultVfs`, `CrashVfs`, `ReferenceModel`, `InMemory*`).
+  2. Änderungen an Signaturen der `conformance::run_*_suite`-Funktionen oder `ConformanceResult`.
+  3. Änderung von `StorageEngine`-Signaturen (z. B. `KvPair = (Bytes, Bytes)` in `WP R2.1`) erfordert im selben PR die Anpassung von `InMemoryStorageEngine` und `conformance::storage`.
+  4. `WP R0.3a`: Entfernen von `erasure-conformance` bricht `tests/invariant_coverage.rs` und alte Erasure-Tests — diese müssen im selben PR entfernt werden.

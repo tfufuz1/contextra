@@ -1,36 +1,52 @@
-# AGENTS.md — `contextra-testkit`
+# `contextra-testkit` — Sync- & Governance-Regeln (`AGENTS.md`)
 
-> Crate-spezifische Anweisungen. Ergänzen `/AGENTS.md` und `/CLAUDE.md`. Bei Widerspruch gilt die Rangfolge aus `docs/SPEC.md` §2: Norm → `capabilities.toml` → Code am HEAD → Detaildokumente.
+> Ergänzt [`/AGENTS.md`](../../AGENTS.md). Bei Widerspruch gilt strikt [`docs/SPEC.md`](../../docs/SPEC.md) §2: `docs/SPEC.md` → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am `HEAD` → Crate-Doku.
 
 | Merkmal | Wert |
 | --- | --- |
 | Pfad | `crates/contextra-testkit` |
-| Ring / Klasse | Tooling / T |
-| Reife (Manifest) | stable |
-| Unsafe | nein (Workspace-Lint `unsafe_code = deny`) |
-| Interne Abhängigkeiten (Obergrenze, Manifest) | `contextra-ports`, `contextra-types` |
-| Features (`Cargo.toml`) | `default`, `erasure-conformance`, `testkit` |
-| Detailspezifikation | – (Erasure-Referenz `docs/erasure/13` fehlt im Repo) |
+| Ring / Klasse | Tooling / `T` |
+| Unsafe | Verboten (`#![forbid(unsafe_code)]`) |
+| Erlaubte interne Deps | `contextra-ports` (`feature = "testkit"`), `contextra-types` |
 | Testbefehl | `cargo test -p contextra-testkit --locked` |
 
-## Zweck und Module
-Mocks, In-Memory-Referenzimplementierungen, Fault- und Crash-VFS (`CrashVfs`), Referenzmodelle für Erasure und Konformitätssuiten für Storage, VFS, Clock, Graph, Vector, Text, Metrics und Erasure-Layer.
+---
 
-## Harte Regeln
-- Das Crate steht ausschließlich in `[dev-dependencies]`. Ein Produktions-Dependency darauf ist ein Fehler (INV-EMBED-1; der CI-Job prüft die Feature-Grenze).
-- Alle Doubles sind deterministisch: keine Systemzeit, kein Zufall ohne Seed.
-- Konformitätssuiten sind die Vertragsprüfung jeder Port-Implementierung. Ändert sich ein Port, ändert sich die Suite im selben Schritt.
-- Das Übergangsfeature `erasure-conformance` wird laut Doku in Phase 2 entfernt. Bis dahin keine neuen Abhängigkeiten darauf.
-- In-Memory-Implementierungen bilden die echte Semantik ab. Abweichungen sind dokumentiert und getestet (`in_memory_doubles.rs`).
+## 1. Kontextschonende Lesereihenfolge für Agents
 
-## Verifikation
-- `cargo test -p contextra-testkit --locked`
-- `cargo test -p contextra-testkit --test conformance_selftest --locked`
-- Loom-Modelle wie im CI-Schritt „Loom-Modelle“ (`.github/workflows/erasure-gates.yml`): `cargo test -p contextra-testkit --locked --release --test loom_erasure`
+1. `crates/contextra-testkit/AGENTS.md` (dieses Dokument)
+2. `crates/contextra-testkit/STATUS.md` (offene WPs & Blocker)
+3. `crates/contextra-testkit/API.md` (nur bei Änderungen an Public Surface / Konsumenten)
+4. `crates/contextra-testkit/SPEC.md` (interne Module, Zustandsmaschinen, Locks)
+5. `crates/contextra-testkit/PLAN.md` (exakter WP-Scope)
+6. Erst danach gezielt die im WP genannten `src/`-Dateien per `rg` / `read_file` mit Zeilenbereich lesen.
 
-## Optimierungsfokus
-Schnelle In-Memory-Doubles; geringe Testlaufzeit durch gezielte Seeds und reduzierte Fuzzing-Dauer in Standardläufen.
+---
 
-## Bekannte Befunde
-- **E-DOC-04 (offen):** `tests/invariant_coverage.rs` schlägt am HEAD fehl. Die Datei `docs/erasure/13-contextra-testkit.md` fehlt (`invariant_coverage.rs:18,121`). Den Pfad nicht auf eine andere Datei umbiegen; die Quelle bereitstellen oder den Test begründet markieren.
-- **E-DOC-03:** Die Erasure-Quellen unter `docs/erasure/` fehlen im Repo.
+## 2. Harte Crate-Regeln
+
+- **INV-EMBED-1:** `contextra-testkit` steht **ausschließlich** in `[dev-dependencies]` anderer Crates, niemals in `[dependencies]`.
+- **Determinismus (`R-3`):** Keine Systemzeit, kein ungeseedeter Zufall, keine `HashMap`/`HashSet` in Doubles oder Konformitätssuiten.
+- **Port-Synchronität:** Ändert sich ein Port-Trait in `contextra-ports`, müssen das zugehörige `InMemory*`-Double und `conformance::*` im selben PR angepasst werden.
+- **Kein neuer Erasure-Code (`D-34`):** Keine neuen Abhängigkeiten oder Tests auf `erasure-conformance` anlegen.
+
+---
+
+## 3. Synchronisations-Trigger-Matrix
+
+| Änderung im Code | Pflicht-Update |
+| --- | --- |
+| Änderung an `pub`-Typen, Re-Exports, Feature-Flags, `Cargo.toml`-Deps | `API.md` |
+| Änderung an internen Modulen, Lock-Verhalten, Staging-/Crash-Semantik | `SPEC.md` |
+| Abschluss, Split oder Scope-Änderung eines WP / neuer Befund | `PLAN.md` + `STATUS.md` |
+| Neue Architekturentscheidung im Crate | Neue `DEC-TK-xx` in `SPEC.md` |
+
+---
+
+## 4. Definition of Done (DoD)
+
+Ein PR an `contextra-testkit` ist erst fertig, wenn:
+1. `cargo fmt --all --check`
+2. `cargo clippy -p contextra-testkit --all-targets -- -D warnings`
+3. `cargo test -p contextra-testkit --locked`
+4. Alle betroffenen Markdown-Artefakte (`API.md`, `SPEC.md`, `PLAN.md`, `STATUS.md`) synchron aktualisiert sind.

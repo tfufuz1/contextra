@@ -1,38 +1,39 @@
 # AGENTS.md — `contextra-mvcc`
 
-> Crate-spezifische Anweisungen. Ergänzen `/AGENTS.md` und `/CLAUDE.md`. Bei Widerspruch gilt die Rangfolge aus `docs/SPEC.md` §2: Norm → `capabilities.toml` → Code am HEAD → Detaildokumente.
+> Crate-spezifische Governance. Ergänzt `/AGENTS.md`. Bei Widerspruch gilt `docs/SPEC.md` §2: `docs/SPEC.md` → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am `HEAD` → Crate-Doku.
 
 | Merkmal | Wert |
-| --- | --- |
+|---|---|
 | Pfad | `crates/contextra-mvcc` |
-| Ring / Klasse | Ring 0 / B |
-| Reife (Manifest) | stable |
-| Unsafe | nein (Workspace-Lint `unsafe_code = deny`) |
-| Interne Abhängigkeiten (Obergrenze, Manifest) | `contextra-ports`, `contextra-sync`, `contextra-types` |
-| Features (`Cargo.toml`) | – |
-| Detailspezifikation | `docs/contextra-mvcc — Ist-Analyse und Soll-Spezifikation.md` |
+| Ring / Klasse / Status | Ring 0 / B / **stable** |
+| Unsafe | verboten (`#![forbid(unsafe_code)]`) |
+| Erlaubte interne Abhängigkeiten | `contextra-ports`, `contextra-sync`, `contextra-types` (`capabilities.toml`) |
 | Testbefehl | `cargo test -p contextra-mvcc --locked` |
 
-## Zweck und Module
-`seq_log`, `snapshot`, `tx_buffer`, `ssi` (Validator mit Coarsening), `lib`.
+## 1. Kontextschonende Lesereihenfolge
+1. `AGENTS.md` (diese Datei)
+2. `STATUS.md` (aktuelles Board & Blocker)
+3. `API.md` (externe Surface & Workspace-Konsumenten)
+4. `SPEC.md` (`DEC-01`..`DEC-06`, Lock-Hierarchie `INV-LOCK-ORDER-1`, interne Schnittstellen)
+5. `PLAN.md` (`WP-01`..`WP-03` mit exaktem File-Scope)
+6. Erst danach gezielt betroffene `src/`-Dateien per `rg`/`read_file` lesen.
 
-## Fachliche Schwerpunkte
-Write-Skew- und Phantom-Erkennung, Snapshot-Garbage-Collection, Lock-Ordnung, Loom-Modelle für Interleavings, Property-Tests mit proptest.
+## 2. Harte Regeln
+- **Kein Tokio / keine Async-Abhängigkeit (`DEC-01`):** `contextra-mvcc` bleibt rein synchron.
+- **Zero-Panic & Determinismus:** Keine `unwrap`/`expect`/`panic!`/Slice-Indexierung `[]` im Produktionscode; Zeit ausschließlich über `Clock`, deterministische SSI-Entscheidungen (`tests/ssi_determinism_proptest.rs`).
+- **Lock-Hierarchie (`INV-LOCK-ORDER-1`):** Niemals > 1 `TxBuffer`-Shard gleichzeitig sperren; Multi-Shard-Scans strikt `0..N-1`. Jede Änderung an Lock-Reihenfolge oder `SnapshotRegistry` erfordert Loom-Prüfung (`tests/loom_snapshot_registry.rs`).
+- **Byte-Budget & Fail-Closed SSI:** `TxBuffer`-Budgets und `INV-MVCC-SSI-1` (0 % False Negatives bei Coarsening) sind Sicherheitsgrenzen.
+- **Referenz-Tests:** `tests/history_anomaly_checker.rs`, `tests/ssi_write_skew.rs`, `tests/isolation_tests.rs`.
 
-## Harte Regeln
-- Kein Tokio und keine Async-Abhängigkeit. Die Crate bleibt synchron nutzbar.
-- Die SSI-Entscheidung ist deterministisch (Test `ssi_determinism_proptest`). Keine Abhängigkeit von Hash-Reihenfolge oder Systemzeit.
-- Jede Änderung an Lock-Reihenfolge oder Snapshot-Registrierung braucht einen Loom-Test (Muster `tests/loom_snapshot_registry.rs`).
-- Das Byte-Budget des `TxBuffer` ist eine Sicherheitsgrenze. Verletzungen werden typisiert abgelehnt.
-- `tests/history_anomaly_checker.rs` ist die Referenz für Anomaliefreiheit. Neue Pfade werden dagegen geprüft.
+## 3. Synchronisations-Trigger-Matrix
+| Änderung | Pflicht-Update |
+|---|---|
+| Änderung an `pub`-API, Features, `Cargo.toml` oder Workspace-Importen | `API.md` (§2, §3) + `SPEC.md` (falls Invarianten betroffen) |
+| Änderung an internen Modulen, Locks, `Atomic`-Ordering, `pub(crate)` oder neue `DEC-xx` | `SPEC.md` (§1–§5) |
+| Start, Abschluss, Split oder Scope-Änderung eines WP / neue Schwachstelle | `PLAN.md` + `STATUS.md` (§2 Board, §3 Handoff) |
 
-## Verifikation
-- `cargo test -p contextra-mvcc --locked`
-- `RUSTFLAGS="--cfg loom" cargo test -p contextra-mvcc --test loom_snapshot_registry --locked`
-- `cargo bench -p contextra-mvcc`
-
-## Optimierungsfokus
-Reduktion der Lock-Haltezeiten; Coarsening nur mit messbarem Nutzen; keine Allokationen im Commit-Pfad.
-
-## Bekannte Befunde
-- Keine am HEAD offen.
+## 4. Definition of Done (DoD)
+Kein Task/PR ist abgeschlossen ohne:
+1. `./scripts/verify.sh -p contextra-mvcc` (Exit-Code `0`, inkl. `clippy` & `fmt`)
+2. Bei Änderungen an `snapshot.rs`-Synchronisation: `RUSTFLAGS="--cfg loom" cargo test -p contextra-mvcc --test loom_snapshot_registry --locked` grün
+3. Synchron aktualisierte `API.md`, `SPEC.md`, `PLAN.md` und `STATUS.md`.

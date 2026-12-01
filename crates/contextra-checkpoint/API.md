@@ -1,6 +1,6 @@
 # API.md — `contextra-checkpoint`: externe Crate-Grenze
 
-> Stand: HEAD `a46206512`, 2026-11-30. **IST** = im Code oder per Lauf belegt. **SOLL** = Zielzustand laut `DEC-xx` (kanonisch in `SPEC.md` §1). Belege `EV-xx`: `SPEC.md` §2.
+> Stand: 2026-12-01 (abgeglichen mit `docs/SPEC.md` MSA v3.1, Basis `a46206512` / `a4dfa1e79`). **IST** = im Code oder per Lauf belegt. **SOLL** = Zielzustand laut `DEC-xx` (kanonisch in `SPEC.md` §1) und `docs/SPEC.md` §6.5 (`S-07`). Belege `EV-xx`: `SPEC.md` §2.
 > Ersetzt die frühere generierte Signaturliste. Korrektur: die dort als öffentlich geführten `create_dir_all`, `read_dir`, `metadata`, `remove_file`, `hard_link`, `copy`, `Loom*` liegen im privaten `cfg(loom)`-Modul `fs` und sind **nicht exportiert**.
 
 ## 0. Verantwortung / Non-Goals
@@ -20,7 +20,7 @@
 | `Serialization` | JSON-Fehler, Prüfsummen-Mismatch |
 | `CheckpointNotFound` | `restore_checkpoint` |
 | `Transaction` | Serialisierungsbarriere |
-| `Erased` | `restore_checkpoint` bei blockierendem `ReadGate` |
+| `Erased` | IST: `restore_checkpoint` bei blockierendem `ReadGate` (entfällt in `R0.3a` / `D-34`) |
 | `Internal` | TxId-Überlauf/-Regression, Konstruktorfehler, konsumierter Guard, `rollback_blocking` in Tokio, Flush-Fehler |
 | `Io`, `cross_device_link(..)` | Hardlink-Cloner |
 | unverändert durchgereicht | Fehler der `StorageEngine` |
@@ -40,7 +40,7 @@
 | `pub async fn open_and_recover_with_orphan_registry(storage, namespace, orphan_registry) -> Result<(Self, RecoveryReport)>` | wie oben | wie oben |
 | `pub fn new(storage, namespace) -> Result<Self>` / `pub fn new_with_orphan_registry(storage, namespace, orphan_registry) -> Result<Self>` | blockiert; Multi-Thread-RT: `block_in_place`; Current-Thread-RT: eigener OS-Thread + `join` | `new` deprecated |
 | `pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self` | Registry-Clock nur geändert, wenn deren `Arc` exklusiv ist, sonst stille Divergenz | dokumentiert, P2 |
-| `pub fn with_gate(mut self, gate: Arc<dyn ReadGate>) -> Self` | wirkt nur auf `restore_checkpoint` | `DEC-02`, `DEC-12` |
+| `pub fn with_gate(mut self, gate: Arc<dyn ReadGate>) -> Self` | IST: wirkt nur auf `restore_checkpoint` | SOLL: entfällt (`D-34`, `DEC-12`) |
 | `pub fn with_metrics_sink(mut self, Arc<dyn MetricsSink>) -> Self`, `pub fn set_metrics_sink(&mut self, Arc<dyn MetricsSink>)` | Histogramm `checkpoint_duration_seconds{status=commit\|rollback}` | unverändert |
 
 SOLL neu (`DEC-03`, `WP-06`): `pub struct CheckpointTxAllocator` und `pub async fn open_with_allocator(storage, namespace, orphan_registry, allocator: Arc<CheckpointTxAllocator>) -> Result<Self>`.
@@ -52,7 +52,7 @@ SOLL neu (`DEC-03`, `WP-06`): `pub struct CheckpointTxAllocator` und `pub async 
 | `async fn drop_checkpoint(&self, name: &str) -> Result<()>` | Fehlender Name → `Ok(())` (EV-09; verbindlich, `DEC-15`). delete → commit → unpin → Cache. IST: Unpin-Fehler hinterlässt veralteten Cache |
 | `async fn get_checkpoint(&self, name: &str) -> Result<Option<CheckpointMeta>>` | Cache zuerst (ohne erneute Prüfsumme). IST bei `seq_no`-Kollision falscher Datensatz (EV-04) |
 | `async fn list_checkpoints(&self) -> Result<Vec<CheckpointMeta>>` | Prefix-Scan, verifiziert Manifeste (Legacy-`CheckpointMeta` ohne Prüfsumme akzeptiert), sortiert nach `seq_no`; ein defekter Eintrag → Err für alle. Ohne `write_lock`, ersetzt den Cache (Race, `DEC-06`) |
-| `async fn restore_checkpoint(&self, name: &str) -> Result<CheckpointMeta>` | IST: Gate-Prüfung → Barriere `last_tx_id() > meta.tx_id` ⇒ `Transaction` → `rollback_to_tx`. **Destruktiv, siehe Warnung.** SOLL (`DEC-01`): `last == meta.tx_id` ⇒ `Ok(meta)` ohne Mutation; sonst `Err(Transaction)` |
+| `async fn restore_checkpoint(&self, name: &str) -> Result<CheckpointMeta>` | IST: Gate-Prüfung → Barriere `last_tx_id() > meta.tx_id` ⇒ `Transaction` → `rollback_to_tx`. **Destruktiv, siehe Warnung.** SOLL (`DEC-01`, `S-07`): `last == meta.tx_id` ⇒ `Ok(meta)` ohne Mutation; sonst `Err(Transaction)`. (`Contextra::restore_checkpoint` setzt `LsmStorage` auf `meta.tx_id` und baut HNSW-/Text-/Graph-Indizes deterministisch neu auf.) |
 | `fn create_guard(&self, tx_id: TxId) -> Result<CheckpointGuard<S>>` | teilt Registry, Skip-Zähler, Metrik-Senke; die Store-Clock wird **nicht** weitergegeben (Guard nutzt die Registry-Clock) |
 | `async fn allocate_tx(&self) -> Result<TxId>` | `INTERNAL_BASE + raw`, `raw < 1_000_000`, danach dauerhaft `Internal`. IST: nicht eindeutig (`DEC-03`) |
 | `async fn recover_orphaned_pins(&self) -> Result<Vec<PinId>>` | unpinnt alle Registry-Pins; Einzelfehler geloggt, Eintrag bleibt |
@@ -94,7 +94,7 @@ SOLL neu (`DEC-03`, `WP-06`): `pub struct CheckpointTxAllocator` und `pub async 
 |---|---|
 | `pub trait SnapshotPinner: Send + Sync { fn pin_seq_no(&self, seq_no: u64) -> Box<dyn Any + Send + Sync>; }` | Drop des Rückgabewerts gibt frei. Impls: passende Closures, `()` (**kein Schutz**) |
 | `pub trait CheckpointHardlinkCloner: Send + Sync { fn clone_sstable_hardlinks<'a>(&'a self, seq_no, source_dir: &'a Path, target_dir: &'a Path, snapshot_pinner) -> BoxFuture<'a, Result<HardlinkCloneResult>>; }` | siehe unten |
-| `pub struct DefaultHardlinkCloner`, `new()`, `Default`, `Copy` | **IST P0:** `source_dir == target_dir` **löscht die Quelldatei** (EV-05). Kopiert auch `*.tmp` und Namen mit `.sst` (EV-06). Kein Filter nach `seq_no`, kein fsync, nicht atomar. SOLL `DEC-13` |
+| `pub struct DefaultHardlinkCloner`, `new()`, `Default`, `Copy` | **IST P0:** `source_dir == target_dir` **löscht die Quelldatei** (EV-05). Kopiert auch `*.tmp` und Namen mit `.sst` (EV-06). Kein Filter nach `seq_no`, kein fsync, nicht atomar. SOLL (`DEC-13`, `S-07` in `docs/SPEC.md` §6.5): klont ausschließlich `.sst`- und `MANIFEST`-Dateien (niemals `.tmp`), führt `sync_all` auf kopierten Dateien und `sync_dir` auf dem Zielverzeichnis aus; toter `#[cfg(feature = "mvcc")]`-Block entfällt |
 | `pub struct HardlinkCloneResult { pub source_seq_no: u64, pub linked_files: Vec<PathBuf>, pub wal_tail_offset: Option<u64> }` | `linked_files` sortiert (auch Kopien); `wal_tail_offset` immer `None` |
 
 ## 6. Datentypen (`src/meta.rs`, `src/manifest.rs`)
@@ -130,9 +130,9 @@ SOLL neu (`DEC-03`, `WP-06`): `pub struct CheckpointTxAllocator` und `pub async 
 | `crates/contextra-engine/src/contextra_impl/diagnostics.rs`, `src/lib.rs` (Feld) | `Arc<InstanceOrphanRegistry>` als Accessor `orphan_registry()` |
 | `crates/contextra-engine/src/lib.rs` | `pub use contextra_checkpoint;` ⇒ gesamte Oberfläche ist transitiv öffentlich (kein Pfad-Nutzer im Workspace gefunden) |
 | `crates/contextra-db/tests/instance_orphan_registry_test.rs` | Registry, `StateCheckpoint`, `PinnedSeqNoOrphan`, **deprecated Globals** |
-| `crates/contextra-db/tests/{checkpoint_layer_bounds,checkpoint_stress}.rs` | `PersistentCheckpointStore::new` |
+| `crates/contextra-db/tests/{checkpoint_layer_bounds,checkpoint_stress}.rs` | `PersistentCheckpointStore::new` (wandern nach `crates/contextra/tests/` gemäß `D-28` in `R3.1`) |
 | `benchmarks/migration_benchmarks.rs` | `PersistentCheckpointStore::new` |
-| `crates/contextra-db/Cargo.toml` | Dependency; keine Nutzung in `contextra-db/src` |
+| `crates/contextra-db/Cargo.toml` | Dependency; keine Nutzung in `contextra-db/src` (entfällt mit `D-28`) |
 
 Kein Produktionscode im Workspace instanziiert `PersistentCheckpointStore`, `CheckpointGuard`, `PinGuard` oder den Cloner. Das Gate-Wiring (`with_gate`) hat dort keinen Aufrufer.
 `crates/contextra-engine/src/collection/search/checkpoint.rs::CheckpointPinGuard` ist ein eigener Typ ohne Bezug zu diesem Crate.
@@ -148,7 +148,7 @@ Kein Produktionscode im Workspace instanziiert `PersistentCheckpointStore`, `Che
 | `contextra_ports::{Checkpoint, CheckpointCoordinator, BoxFuture}` | implementierte Ports | – | – |
 | `contextra_ports::{Clock, SystemClock}` | Zeitstempel, Dauer | `monotonic_nanos` nicht fallend | – |
 | `contextra_ports::Vfs` | `read`, `write_atomic` → Orphan-Datei | `write_atomic` ist atomar und durabel | Vertrag des Ports, je Impl zu prüfen |
-| `contextra_ports::ReadGate` | `is_active, epoch, check_version(..).is_blocked()` | Epoche streng monoton | – |
+| `contextra_ports::ReadGate` | IST: `is_active, epoch, check_version(..).is_blocked()` (entfällt in `R0.3a` / `D-34`) | Epoche streng monoton | – |
 | `contextra_ports::MetricsSink` | `record_histogram` | nicht blockierend, panikfrei (Aufruf in `Drop`) | – |
 | `contextra_types::{ContextraError, Result, TxId, Seq, WorkflowState}` | Fehler, IDs | `[TxId::INTERNAL_BASE, u64::MAX]` = Systembereich, `INTERNAL_BASE = u64::MAX - 1_000_000` | Der Bereich ist nicht exklusiv für dieses Crate zugesichert |
 | `tokio` | `fs`, `sync::Mutex`, `spawn_blocking`, Runtime | Transition E29 in `deny.toml` bis 2027-04-30 | – |

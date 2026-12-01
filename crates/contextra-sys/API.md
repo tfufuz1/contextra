@@ -1,127 +1,71 @@
-# Öffentliche API: `contextra-sys`
+# API.md — `contextra-sys`
 
-Vollständige Übersicht aller öffentlichen Typen, Traits, Structs und Funktionen in `contextra-sys`.
+> Externe Schnittstellen-Spezifikation. Ein Entwickler oder Agent muss dieses Crate nutzen können, ohne dessen Implementierung zu lesen.
 
-## `src/acl_win32.rs`
+## 1. Crate-Verantwortung & Non-Goals
+- **Verantwortung:** Ring-0/A-Systemabstraktion und **einzige** OS-/FFI-`unsafe`-Insel neben `contextra-simd`. Kapselt `fsync`/`fdatasync`/`F_FULLFSYNC`/`FlushFileBuffers` (`DurableFile`, `durable_flush_*`), schreibgeschützte `mmap`-Abbildungen (`SealedFile`, `SealedMap`), Datei-ACLs (`acl_win32`), POSIX-`rlimit`/`dup2` sowie (ab `R1.1`, `D-27`) zentral `DirLock`, `write_atomic`, `sync_dir` und `PlatformCaps`.
+- **Non-Goals:** Keine Business-/Storage-Logik, keine Async-Runtime, keine internen Workspace-Abhängigkeiten (`capabilities.toml`), kein `unsafe` in der öffentlichen API. **Deprecated (`D-30`, Entfernung in `R0.2`):** `mlock`, `vault`, `mem`-Re-Export.
 
-| Signatur | Beschreibung |
-|---|---|
-| `pub fn set_restrictive_file_acl(path: &Path) -> std::io::Result<()> ` | Beschränkt die Zugriffsrechte der angegebenen Datei unter Unix auf den Besitzer (`0600` / `-rw-------`). |
-| `pub fn verify_file_acl_owner_only(path: &Path) -> std::io::Result<()> ` | Verifiziert unter Unix, dass eine Datei strikt auf den Besitzer beschränkt ist (`0600`) und dem aktuellen Prozess gehört. |
-| `pub fn set_restrictive_file_acl(path: &Path) -> std::io::Result<()> ` | Beschränkt unter Windows die Zugriffsrechte der angegebenen Datei auf den Prozessbesitzer mittels Win32-DACL. |
-| `pub fn verify_file_acl_owner_only(path: &Path) -> std::io::Result<()> ` | Verifiziert unter Windows, dass die Datei über eine geschützte DACL verfügt, die ausschließlich dem aktuellen Prozessbesitzer Zugriff gewährt. |
-| `pub fn set_restrictive_file_acl(path: &Path) -> std::io::Result<()> ` | Best-Effort-Fallback für Zielarchitekturen, die weder Unix noch Windows sind (No-Op). |
-| `pub fn verify_file_acl_owner_only(path: &Path) -> std::io::Result<()> ` | Best-Effort-Fallback für Zielarchitekturen, die weder Unix noch Windows sind (No-Op). |
+## 2. Exporte (Public Surface)
 
-## `src/durability.rs`
+### 2.1 Feature-Flags & Re-Exports (`src/lib.rs`)
+- **Features:** Keine eigenen Cargo-Features (`Cargo.toml`); plattformbedingte Pfade via `cfg(unix)`, `cfg(windows)`, `cfg(target_os = "macos")`.
+- **Root-Re-Exports (`contextra_sys::*`):**
+  - `pub mod acl_win32;`, `pub mod durability;`, `pub mod error;`, `pub mod mmap;`, `pub mod posix;`
+  - *(Deprecated, Entfernung in `R0.2` / `D-30`):* `pub mod mlock;`, `pub mod vault;`, `pub mod mem { ... }`
+  - `pub mod fsmeta { pub use crate::acl_win32::{set_restrictive_file_acl, verify_file_acl_owner_only}; }`
+  - `pub mod map { pub use crate::mmap::{mmap_readonly, SealedFile, SealedMap, SealedReadOnly, Unsealed}; }`
+  - Top-Level-Re-Exports aller obigen Primitiven sowie `Error`, `Result`.
 
-| Signatur | Beschreibung |
-|---|---|
-| `pub fn set_fail_fsync(fail: bool, errno: i32) ` |  |
-| `pub fn should_fail_fsync() -> Option<i32> ` |  |
-| `pub fn durable_flush_file(file: &File, metadata_changed: bool) -> IoResult<()> ` | Flasht Dateiinhalt und optional Metadaten auf den physischen Datenträger gemäß den Garantien der Zielplattform. |
-| `pub fn durable_flush_dir(path: &Path) -> IoResult<()> ` | Flasht den Verzeichniseintrag (übergeordnetes Verzeichnis) einer neu erstellten oder umbenannten Datei. |
-| `pub fn write_all_durable(file: &mut File, mut buf: &[u8]) -> IoResult<()> ` | Schreibt die gesamten Bytes aus `buf` zuverlässig in `file`, unter robuster Behandlung partieller Schreibvorgänge und Signal-Unterbrechungen. |
-| `pub struct DurableFile ` |  |
-| `pub fn new(file: File) -> Self ` | Kapselt eine geöffnete [`File`] in einem gesunden, unvergifteten Zustand. |
-| `pub fn is_poisoned(&self) -> bool ` | Gibt `true` zurück, wenn das Datei-Handle infolge eines früheren Flush-Fehlers vergiftet ist. |
-| `pub fn get_ref(&self) -> Result<&File> ` | Gibt eine Referenz auf die innere [`File`] zurück, sofern das Handle nicht vergiftet ist. |
-| `pub fn write_all(&mut self, buf: &[u8]) -> Result<()> ` | Schreibt Daten dauerhaft in die Datei. Schlägt sofort fehl, wenn das Handle vergiftet ist. |
-| `pub fn sync_all(&mut self) -> Result<()> ` | Flasht Dateiinhalt und Metadaten auf das physische Speichermedium. |
-| `pub fn sync_data(&mut self) -> Result<()> ` | Flasht den Dateiinhalt (ohne Metadaten, z. B. via `fdatasync` unter Linux). |
+### 2.2 `error` — Strukturiertes OS-Fehlermodell (`src/error.rs`)
+| Symbol | Signatur / Definition | Fehlersemantik | Thread-Safety |
+|---|---|---|---|
+| `Error` | `#[non_exhaustive] pub enum Error { MemoryLockFailed { errno: i32, reason: &'static str } /* R0.2 */, SyncFailed(i32), PermissionDenied(String), InvalidInput(String), Io(#[from] std::io::Error), Unsupported(&'static str), HandlePoisoned }` | Maschinenlesbare OS-`errno`-Codes ohne String-Parsing; `impl From<Error> for std::io::Error` | `Send + Sync` |
+| `Result<T>` | `pub type Result<T> = std::result::Result<T, Error>` | – | – |
 
-## `src/error.rs`
+### 2.3 `durability` — Physische Synchronisation & Handle-Poisoning (`src/durability.rs`)
+| Symbol | Signatur / Definition | Vor-/Nachbedingungen & Durability-Garantien | Thread-Safety |
+|---|---|---|---|
+| `durable_flush_file` | `pub fn durable_flush_file(file: &File, metadata_changed: bool) -> IoResult<()>` | Linux: `fdatasync` / `fsync`; macOS: `fcntl(F_FULLFSYNC)`; Windows: `FlushFileBuffers`; retry nur bei `EINTR`, sonst sofort `Err` (`INV-SYS-FSYNC-1`) | `Sync` (auf `&File`) |
+| `durable_flush_dir` | `pub fn durable_flush_dir(path: &Path) -> IoResult<()>` | Unix: `File::open(path)` + `fsync`; Windows: aktuell `Ok(())` (wird in `R1.1` / `T-01` auf `sync_dir` mit explizitem Tier-2-Vertrag `DirSyncUnavailable` umgestellt); sonst `Unsupported` | `Send + Sync` |
+| `write_all_durable` | `pub fn write_all_durable(file: &mut File, buf: &[u8]) -> IoResult<()>` | Behandelt partielle Writes und `EINTR`; `Ok(0)` liefert `ErrorKind::WriteZero` | `&mut File` |
+| `DurableFile` | `pub struct DurableFile` (`new`, `is_poisoned`, `get_ref`, `write_all`, `sync_all`, `sync_data`) | **INV-SYS-FSYNC-1:** Jeder Fehler bei `sync_all`/`sync_data` vergiftet das Handle permanent (`is_poisoned() == true`); Folgeaufrufe liefern `Err(Error::HandlePoisoned)` | `Send` (nicht `Sync`, `&mut self` für I/O) |
+| *(Geplant `R1.1` / `D-27`)* | `DirLock`, `write_atomic`, `sync_dir`, `PlatformCaps` | Zentrale Ablösung von `contextra-durable-fs`: `DirLock` via `std::fs::File::try_lock()` auf `.dirlock` (**ohne** Unlink bei `Drop`) | `Send` |
 
-| Signatur | Beschreibung |
-|---|---|
-| `pub enum Error ` |  |
-| `pub type Result<T> = std::result::Result<T, Error>` | Spezifischer Result-Typ für `contextra-sys`. |
+### 2.4 `mmap` — Sichere Nur-Lese-Speicherabbildung (`src/mmap.rs`)
+| Symbol | Signatur / Definition | Vor-/Nachbedingungen & Safety-Garantien | Thread-Safety |
+|---|---|---|---|
+| `mmap_readonly` | `pub fn mmap_readonly(file: &File) -> io::Result<memmap2::Mmap>` | Kapselt `unsafe { memmap2::Mmap::map(file) }`. **Annahme:** Abgebildete Datei wird während Lebensdauer der `Mmap` nicht extern trunkiert/mutiert (erzwungen via `DirLock` + immutable SSTables) | `Mmap: Send + Sync` |
+| `SealedReadOnly`, `Unsealed` | Typestate-Marker-Structs (`pub struct SealedReadOnly;`, `pub struct Unsealed;`) | Compile-time-Zustandsunterscheidung für `SealedFile` | `Send + Sync` |
+| `SealedFile<State = SealedReadOnly>` | `new_verified(file: File, expected_len: u64) -> io::Result<Self>`, `as_file(&self) -> &File`, `verified_len(&self) -> u64`, `map_readonly(&self) -> io::Result<SealedMap>` | Prüft reale Dateilänge gegen `expected_len` vor Mapping | `Send + Sync` |
+| `SealedMap` | `map_sealed(file: &SealedFile<SealedReadOnly>) -> io::Result<Self>`, `get_subslice(&self, offset: usize, len: usize) -> Result<&[u8]>`, `as_slice(&self) -> &[u8]`, `len(&self) -> usize`, `is_empty(&self) -> bool` | Geprüfte Subslice-Bounds (`checked_add`, kein Panic bei Out-of-Bounds → `Err(Error::InvalidInput)`) | `Send + Sync` |
 
-## `src/lib.rs`
+### 2.5 `acl_win32` & `posix` — Rechte, Limits & Deskriptoren (`src/acl_win32.rs`, `src/posix.rs`)
+| Symbol | Signatur / Definition | Vor-/Nachbedingungen & Fehler | Thread-Safety |
+|---|---|---|---|
+| `set_restrictive_file_acl` | `pub fn set_restrictive_file_acl(path: &Path) -> io::Result<()>` | Unix: `chmod 0600`; Windows: restriktive Owner-only-DACL | `Send + Sync` |
+| `verify_file_acl_owner_only` | `pub fn verify_file_acl_owner_only(path: &Path) -> io::Result<()>` | Prüft Owner-UID & fehlende Group/Other-Bits (Unix) bzw. DACL (Windows); fail-closed auf nicht unterstützten Zielen | `Send + Sync` |
+| `reopen_and_dup2` | `pub fn reopen_and_dup2(path: &Path, target_fd: i32, flags: i32) -> io::Result<()>` | Unix: öffnet `path` und dupliziert atomar auf `target_fd` (z. B. Stdio-Umleitung für `contextra-mcp`); Nicht-Unix: `Unsupported` | Prozessweiter FD-Eingriff |
+| `ensure_fd_limit` / `set_fd_limit` | `pub fn ensure_fd_limit(min_fds: u64) -> bool`, `pub fn set_fd_limit(limit: u64) -> bool` | Unix: `getrlimit`/`setrlimit(RLIMIT_NOFILE)` | Prozessweit |
+| `available_space` | `pub fn available_space(path: &Path) -> io::Result<u64>` | Unix: `statvfs` (`f_bavail * f_frsize`); Nicht-Unix: platformspezifisch / `Unsupported` | `Send + Sync` |
 
-| Signatur | Beschreibung |
-|---|---|
-| `pub mod acl_win32` |  |
-| `pub mod durability` |  |
-| `pub mod error` |  |
-| `pub mod mlock` |  |
-| `pub mod mmap` |  |
-| `pub mod posix` |  |
-| `pub mod vault` |  |
-| `pub mod mem ` | Baukasten-Zielmodul `mem`: Kapselt Memory-Locking, Vault-Speicher und Zeroization. |
-| `pub use crate::mlock::` |  |
-| `pub use crate::vault::{LockedRegions, VaultBuffer}` |  |
-| `pub mod fsmeta ` | Baukasten-Zielmodul `fsmeta`: Plattformspezifische Datei-ACLs und Eigentümerprüfungen. |
-| `pub use crate::acl_win32::{set_restrictive_file_acl, verify_file_acl_owner_only}` |  |
-| `pub mod map ` | Baukasten-Zielmodul `map`: Sichere Speicherabbildung (INV-IO-1 / INV-ENCRYPT-REST-2). |
-| `pub use crate::mmap::{mmap_readonly, SealedFile, SealedMap, SealedReadOnly, Unsealed}` |  |
-| `pub use acl_win32::{set_restrictive_file_acl, verify_file_acl_owner_only}` |  |
-| `pub use durability::{durable_flush_dir, durable_flush_file, write_all_durable, DurableFile}` |  |
-| `pub use error::{Error, Result}` |  |
-| `pub use mlock::` |  |
-| `pub use mmap::{mmap_readonly, SealedFile, SealedMap, SealedReadOnly, Unsealed}` |  |
-| `pub use posix::{ensure_fd_limit, reopen_and_dup2, set_fd_limit}` |  |
-| `pub use vault::{LockedRegions, VaultBuffer}` |  |
+### 2.6 `mlock` & `vault` — **DEPRECATED (`D-30`, Entfernung in `R0.2`)**
+- `mlock::{MemLockPolicy, apply_dont_dump, mem_lock, mem_lock_typed, mem_lock_with_policy, mem_unlock}` und `vault::{LockedRegions, VaultBuffer}` sind am HEAD noch vorhanden, besitzen **0 produktive Aufrufer** (nur `contextra-db/src/volatile_vault.rs`, ebenfalls zur Löschung markiert) und werden in `R0.2` ersatzlos entfernt (`docs/SPEC.md` §3.2, `D-30`).
 
-## `src/mlock.rs`
+### 2.7 Tatsächliche Workspace-Konsumenten
+- `crates/contextra-store/src/{wal/{io.rs, replay.rs}, erasure/{journal.rs, purge_lsm.rs}}` (`durable_flush_file`, `durable_flush_dir`, `write_all_durable`, `DurableFile`)
+- `crates/contextra-vector/src/persistence/mmap.rs` (`mmap_readonly`, `SealedFile`, `SealedMap`)
+- `crates/contextra-db/src/volatile_vault.rs` *(deprecated `D-28`/`D-30`: `VaultBuffer`, `LockedRegions`)*
 
-| Signatur | Beschreibung |
-|---|---|
-| `pub fn set_fail_mlock(fail: bool, errno: i32) ` |  |
-| `pub fn should_fail_mlock() -> Option<i32> ` |  |
-| `pub enum MemLockPolicy ` |  |
-| `pub fn apply_dont_dump(ptr: *const u8, len: usize) -> Result<()> ` | Schließt eine Speicherregion per `madvise(MADV_DONTDUMP)` aus Core-Dumps aus (Unix). |
-| `pub fn mem_lock_typed(ptr: *const u8, len: usize, policy: MemLockPolicy) -> Result<bool> ` | Sperrt eine Speicherregion im RAM gemäß Richtlinie und liefert ein typisiertes [`Result<bool>`]. |
-| `pub fn mem_lock_with_policy(ptr: *const u8, len: usize, policy: MemLockPolicy) -> IoResult<bool> ` | Sperrt unter POSIX/Windows eine Speicherregion im RAM, um das Auslagern (Swapping) zu verhindern. |
-| `pub fn mem_unlock(addr: usize, len: usize) ` | Entsperrt eine zuvor gesperrte Speicherregion im RAM. |
-| `pub fn mem_lock(ptr: *const u8, len: usize) -> bool ` | Sperrt eine Speicherregion im RAM mit der Standard-Richtlinie [`MemLockPolicy::Tolerant`]. |
+## 3. Importe (Externe Abhängigkeiten)
+| Crate | Importierte Symbole | Zweck & Annahmen |
+|---|---|---|
+| *(Workspace)* | **Keine** (`may_depend_on = []` in `capabilities.toml`) | Strikt zyklenfreie Ring-0-Basis |
+| `libc` *(Unix)* | `fsync`, `fdatasync`, `fcntl(F_FULLFSYNC)`, `geteuid`, `getrlimit`, `setrlimit`, `statvfs`, `open`, `dup2`, `mlock`, `madvise` | Direkte POSIX-Syscalls; jeder Aufruf prüft `errno` und wiederholt ausschließlich bei `EINTR` |
+| `windows-sys` *(Windows)* | `FlushFileBuffers`, `Win32_Security*`, `Win32_Storage_FileSystem`, `Win32_System_Memory` | Win32-Durability- & DACL-APIs; alle Handles werden per RAII/Scope freigegeben |
+| `memmap2` | `Mmap::map` | Plattformübergreifendes Read-Only-Memory-Mapping |
+| `thiserror`, `tracing` | `Error`-Derive, strukturiertes Tracing | Fehlerdefinition ohne Panics; niemals sensible Daten loggen |
 
-## `src/mmap.rs`
-
-| Signatur | Beschreibung |
-|---|---|
-| `pub fn mmap_readonly(file: &File) -> io::Result<memmap2::Mmap> ` | Erstellt eine unveränderliche Nur-Lese-Speicherabbildung (Read-Only Memory Map) für eine geöffnete Datei. |
-| `pub struct SealedReadOnly` |  |
-| `pub struct Unsealed` |  |
-| `pub struct SealedFile<State = SealedReadOnly> ` |  |
-| `pub fn new_verified(file: File, expected_len: u64) -> io::Result<Self> ` | Erstellt eine versiegelte Dateireferenz nach erfolgreicher Integritäts- und Prüfsummenverifikation. |
-| `pub fn as_file(&self) -> &File ` | Gibt eine Referenz auf die zugrundeliegende [`File`] zurück. |
-| `pub fn verified_len(&self) -> u64 ` | Gibt die verifizierte Dateilänge in Bytes zurück. |
-| `pub fn map_readonly(&self) -> io::Result<SealedMap> ` | Mappt die versiegelte Datei über die typgesicherte [`SealedMap`]-Abstraktion. |
-| `pub struct SealedMap ` |  |
-| `pub fn map_sealed(file: &SealedFile<SealedReadOnly>) -> io::Result<Self> ` | Mappt eine nachweislich versiegelte Datei in den virtuellen Adressraum. |
-| `pub fn get_subslice(&self, offset: usize, len: usize) -> Result<&[u8]> ` | Liest einen Teilbereich der Speicherabbildung mit sicherer Grenzenprüfung. |
-| `pub fn as_slice(&self) -> &[u8] ` | Gibt den gesamten Speicherinhalt als Byte-Slice zurück. |
-| `pub fn len(&self) -> usize ` | Gibt die Länge der Speicherabbildung in Bytes zurück. |
-| `pub fn is_empty(&self) -> bool ` | Prüft, ob die Speicherabbildung leer ist (0 Bytes). |
-
-## `src/posix.rs`
-
-| Signatur | Beschreibung |
-|---|---|
-| `pub fn reopen_and_dup2(path: &Path, target_fd: i32, flags: i32) -> std::io::Result<()> ` |  |
-| `pub fn reopen_and_dup2(_path: &Path, _target_fd: i32, _flags: i32) -> std::io::Result<()> ` |  |
-| `pub fn ensure_fd_limit(min_fds: u64) -> bool ` | Stellt sicher, dass das weiche Limit für offene Dateideskriptoren (`RLIMIT_NOFILE`) mindestens `min_fds` beträgt. |
-| `pub fn set_fd_limit(limit: u64) -> bool ` | Setzt das weiche und harte Dateideskriptorlimit (`RLIMIT_NOFILE`) des aktuellen Prozesses exakt auf `limit`. |
-
-## `src/vault.rs`
-
-| Signatur | Beschreibung |
-|---|---|
-| `pub struct LockedRegions ` |  |
-| `pub fn new() -> Self ` | Erstellt eine neue, leere Nachverfolgungsinstanz für gesperrte Speicherregionen. |
-| `pub fn lock_slice(&mut self, slice: &[u8], attempt_mlock: bool) -> bool ` | Versucht einen Byte-Slice im RAM zu sperren, falls `attempt_mlock` wahr ist, unter Verwendung der Standardrichtlinie [`MemLockPolicy::Tolerant`]. |
-| `pub fn lock_slice_with_policy(` | Versucht einen Byte-Slice im RAM gemäß der angegebenen [`MemLockPolicy`] zu sperren, falls `attempt_mlock == true`. |
-| `pub fn zeroize_slice(slice: &mut [u8]) ` | Überschreibt einen veränderbaren Byte-Slice sicher mit Nullen unter Verwendung von flüchtigen Schreibzugriffen (`write_volatile`) |
-| `pub fn unlock_all(&mut self) ` | Entsperrt alle registrierten Speicherregionen und leert die interne Nachverfolgungsliste. |
-| `pub fn len(&self) -> usize ` | Gibt die Anzahl der aktuell nachverfolgten, gesperrten Regionen zurück. |
-| `pub fn is_empty(&self) -> bool ` | Gibt `true` zurück, wenn aktuell keine gesperrten Speicherregionen verwaltet werden. |
-| `pub struct VaultBuffer ` |  |
-| `pub fn allocate(size: usize) -> Result<Self> ` | Allokiert einen neuen Puffer der Größe `size` mit Nullen, verankert ihn im RAM (`MemLockPolicy::FailClosed`) |
-| `pub fn allocate_with_policy(size: usize, policy: MemLockPolicy) -> Result<Self> ` | Allokiert einen neuen Puffer der Größe `size` gemäß der übergebenen Sperr-Richtlinie. |
-| `pub fn from_slice(source: &[u8]) -> Result<Self> ` | Allokiert einen Puffer und initialisiert ihn sofort mit einer Kopie der übergebenen sensiblen Daten. |
-| `pub fn is_locked(&self) -> bool ` | Gibt `true` zurück, wenn der Speicherbereich aktiv im physischen RAM verankert ist. |
-| `pub fn as_slice(&self) -> &[u8] ` | Liefert die unveränderliche Sicht auf den Pufferinhalt. |
-| `pub fn as_mut_slice(&mut self) -> &mut [u8] ` | Liefert die veränderbare Sicht auf den Pufferinhalt. |
-| `pub fn len(&self) -> usize ` | Gibt die Kapazität/Länge des Puffers in Bytes zurück. |
-| `pub fn is_empty(&self) -> bool ` | Prüft, ob der Puffer 0 Bytes lang ist. |
+## 4. Stabilitäts- & Breaking-Change-Regeln
+- **Breaking:** Signaturänderungen an `durability::*`, `mmap::*`, `acl_win32::*`, `posix::*` oder Entfernung/Umbenennung von `Error`-Varianten vor `R0.2`/`R1.1` (bricht `contextra-store` / `contextra-vector`). `mlock`/`vault` sind explizit zur Entfernung in `R0.2` (`D-30`) freigegeben.
+- **Frei intern refaktorierbar:** Plattform-spezifische `unsafe`-Implementierungsdetails, interne `fault_injection`-Module (`#[cfg(test)]`), Fehlertext-Formatierung.

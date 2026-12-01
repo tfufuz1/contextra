@@ -1,0 +1,38 @@
+# API.md — `contextra-ports` (externe Crate-Grenze)
+
+> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.0, HEAD `a4dfa1e79`).
+> Legende: **IST** = im Code am HEAD beobachtet · **SOLL** = Zielzustand laut `docs/SPEC.md` (`D-31`, `D-34`, `R-4`, `S-05`).
+> Fakten zur externen Schnittstelle leben hier; interne Architektur in `SPEC.md`; Arbeitspakete in `PLAN.md`; Live-Status in `STATUS.md`.
+
+## 1. Verantwortung & Non-Goals
+- **Verantwortung:** Ring 0 / Klasse B. Kanonische, `dyn`-kompatible Port-Traits (`BoxFuture`, `BoxStream`) für Speicher (`StorageEngine`), Dateisystem (`Vfs`, `VfsFile`), Indizes (`VectorIndex`, `TextIndex`, `GraphIndex`, `GraphCollectionMutation`), Umgebung (`Clock`, `Rng`, `IdGen`, `MetricsSink`, `ResourceTracker`), Inferenz (`EmbeddingProvider`, `Reranker`, `QueryRewriter`), Checkpoint und Lifecycle.
+- **Non-Goals:** Keine konkreten Implementierungen (außer `SystemClock`, `SplitMix64Rng`, `AtomicIdGen`, `InMemoryMetricsSink`), kein `tokio`, kein `unsafe` (`#![forbid(unsafe_code)]`), kein `LicenseGate`/`FeatureRing` (`D-31`), keine Behörden-Erasure-Ports (`D-34`).
+
+## 2. Exporte (Public Surface)
+Alle Workspace-Crates oberhalb von `contextra-types` konsumieren `contextra-ports` (`store`, `vector`, `text`, `graph`, `rank`, `checkpoint`, `engine`, `contextra`, `mcp`, `infer-*`, `testkit`, `bench`).
+
+| Modul | Zentrale Traits & Typen | Vor-/Nachbedingungen & Concurrency | Status (IST → SOLL) |
+|---|---|---|---|
+| Root | `BoxFuture<'a, T>`, `BoxStream<'a, T>` + Re-Exports aus `contextra-types` | `Send`-Future/Stream, dyn-kompatibel | Aktiv |
+| `storage` | `StorageEngine: Send + Sync + 'static`, `StorageStats`, `MAX_SCAN_MERGE_ACCUMULATOR = 100_000` | `put/delete(tx)` bis `commit(tx)` isoliert. **SOLL (`S-05`, `R2.2`):** `scan*` / `scan_prefix*` auf `Vec<(Bytes, Bytes)>` (statt `Vec<(Vec<u8>, Vec<u8>)>`) umstellen | **SOLL-Upgrade `S-05`** |
+| `vfs` | `Vfs`, `VfsFile`, `VfsOpenOptions`, `VerifiedVia` | Crash-konsistentes `write_atomic` + `sync_dir`. **SOLL (`R-4`, `R1.1`):** `DirSyncUnavailable` auf Windows Tier 2 propagieren (kein stilles `Ok(())`) | **SOLL-Upgrade `R-4`** |
+| `vector_index` | `VectorIndex`, `VectorIndexStats` | Snapshot-isolierte Suche (`search_at`) + `compact` | Aktiv |
+| `text_index` | `TextIndex`, `TextIndexStats` | Snapshot-isolierte BM25-Suche (`search_at`) | Aktiv |
+| `graph_index`, `graph` | `GraphIndex`, `GraphIndexStats`, `GraphCollectionMutation`, `HyperEdgeId`, `RoleBinding`, `RoleId`, `GraphMutationError` | `commit` post-durable; `rollback_to_tx` | Aktiv |
+| `env` / `clock` / `rng` / `id_gen` / `metrics` | `Clock`, `SystemClock`, `Rng`, `IdGen`, `MetricsSink`, `InMemoryMetricsSink` | Deterministische Testbarkeit (`R-3`: keine globale Zeit/Zufall im Produktionspfad) | Aktiv |
+| `inference` / `embedding` / `reranker` / `query_rewriter` | `EmbeddingProvider`, `TextEmbeddingEngine`, `LlmTextGenerator`, `Reranker`, `QueryRewriter` | Async via `BoxFuture` | Aktiv (`R3.2`) |
+| `checkpoint` / `lifecycle` / `observability` | Checkpoint-, Lifecycle- & Observability-Traits | `Send + Sync` | Aktiv |
+| `conformance` | Trait-Conformance-Assertions (`#[cfg(any(feature = "contract-tests", feature = "conformance"))]`) | Nur Test-/Conformance-Builds | Aktiv |
+| `license` / `policy` / `plugin` | `LicenseGate`, `FeatureRing`, `AuthorizedRing`, `PluginCapability` | **IST:** `FeatureRing::Sovereign` bricht `PerformanceProfile::Compliance` (`D-31`) | **SOLL (`D-31`, `R0.2`):** `license.rs` & Lizenz-Checks in `plugin.rs` entfernen (`VectorDeleteMode` nach `vector_index` verschieben) |
+| `scanner` | `LayerScanner`, `WitnessLayer`, `Purger`, `PurgeStats` | **IST:** `BlockOn`/Canary-Altlast | **SOLL (`D-34`, `R1.4`):** Rückbau mit Erasure-Apparat |
+
+## 3. Feature-Flags (`Cargo.toml`)
+`default = []`, `conformance = ["contract-tests"]`, `contract-tests = []`, `testkit = []`, `stage2 = []`.
+
+## 4. Importe (Externe Abhängigkeiten & Annahmen)
+- `contextra-types`: Kanonische IDs, DTOs, `ContextraError`, `Result`. Annahme: `ContextraError` ≤ 24 B (`R-6`).
+- Dritt-Crates: `bytes`, `blake3`, `futures-util`, `serde`, `serde_json`, `ahash`, `thiserror`.
+
+## 5. Stabilitäts- & Breaking-Change-Regeln
+- **Breaking für alle Downstream-Crates:** Jede Änderung an Trait-Signaturen (z. B. `StorageEngine::scan*` in `S-05`) erfordert gleichzeitigen Update aller Implementierer (`store`, `engine`, `testkit`) und `cargo check --workspace --locked`.
+- **Frei refaktorierbar:** Interne Conformance-Helfer und `#[doc(hidden)]`-Test-Adapter.

@@ -25,7 +25,7 @@
 Fortgeltend:
 - Rollbacks sind deterministisch. Bei Panic und Drop greift der `CheckpointGuard`. Ein Guard setzt nie stillschweigend nichts zurück. **Präzisierung (`DEC-09`, Änderung):** „greifen“ heißt Orphan-Registrierung, kein Rollback in `Drop`; der IST-Code verletzt die Regel noch (`PLAN.md` F-08, F-09).
 - Kein `unwrap` und kein `expect` im Produktionscode.
-- **Geändert (`DEC-13`):** Die frühere Aussage „Hardlink-Klone prüfen Inodes“ beschreibt den IST-Code nicht. SOLL: Inode-Gleichheit wird per Unix-Test geprüft; Quell-/Zielüberlappung wird im Code abgewiesen; Cross-Device-Verhalten bleibt dokumentiert.
+- **Geändert (`DEC-13`, `S-07`):** Die frühere Aussage „Hardlink-Klone prüfen Inodes“ beschreibt den IST-Code nicht. SOLL (`docs/SPEC.md` §6.5): ausschließlich `.sst`- und `MANIFEST`-Dateien (niemals `.tmp`), `sync_all` + `sync_dir`; Inode-Gleichheit wird per Unix-Test geprüft; Quell-/Zielüberlappung wird im Code abgewiesen; Cross-Device-Verhalten bleibt dokumentiert.
 - Txid-Monotonie und Isolation sind getestet (`tests/txid_monotonicity_and_recovery.rs`, `tests/crash_recovery_and_tenant_isolation.rs`). Diese Tests dürfen nicht abgeschwächt werden. Ersetzung destruktiver Erwartungen nur nach `PLAN.md` §3.
 - Manifest-Änderungen brauchen Fault-Injection (`tests/manifest_fault_injection.rs`).
 
@@ -35,7 +35,8 @@ Neu:
 - Kein `parking_lot`-Guard über `.await`; Lock-Hierarchie `SPEC.md` §6.
 - `Drop`: kein I/O.
 - Persistenzformate (`API.md` §10) nur mit Migration, Fixture, Kompatibilitätstest.
-- Keine Lösch-/Erasure-Zusage (`DEC-12`).
+- Keine Lösch-/Erasure-Zusage (`DEC-12`, `D-34` — `ReadGate` entfällt in `R0.3a`).
+- Test-Konsolidierung nach `docs/SPEC.md` §4 (`R-9`: `autotests = false`, max. 4–8 Test-Binaries).
 - Ein WP pro PR; nur Dateien aus dessen Scope. Scope-Erweiterung zuerst in `PLAN.md` + `STATUS.md`.
 
 ## 3. Synchronisations-Matrix (im selben PR)

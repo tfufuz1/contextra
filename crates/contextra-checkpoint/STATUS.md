@@ -3,11 +3,11 @@
 > Live-Board. Inhalte der Pakete: `PLAN.md`. Hier nur Status, Locks, Handoffs.
 
 ## Gesamtstand
-- **Phase:** Spezifikation abgeschlossen; Implementierung nicht begonnen. Kein Produktions- oder Testcode geändert.
+- **Phase:** Spezifikation abgeschlossen & mit `docs/SPEC.md` (MSA v3.1, 2026-12-01) abgeglichen; Implementierung nicht begonnen. Kein Produktions- oder Testcode geändert.
 - **Verifiziert:** HEAD `a46206512`, 2026-11-30, stable 1.97.0 — Crate-Tests grün; Clippy `--no-deps -D warnings` grün; Bench baut; 3 `contextra-db`-Checkpoint-Testziele grün. Nicht geprüft: MSRV 1.89, nextest, Bench-Lauf, Loom, `cargo deny`, Workspace-Gesamttest.
 - **Grün heißt nicht sicher:** P0-Befunde sind von der Suite nicht abgedeckt (`SPEC.md` §2).
 - **Aktive Warnung:** Restore/Rollback/Recovery nicht auf persistenten LSM-Daten ausführen (`API.md` §0). Cloner nie mit überlappenden Verzeichnissen aufrufen.
-- **Blocker:** kein Blocker für WP-Start. Für Time-Travel: `EXT-01`; für Erasure-Aussagen: `EXT-02`.
+- **Blocker:** kein Blocker für WP-Start. Für Time-Travel: `EXT-01`; `EXT-02` (Erasure) entfallen (`D-34`). Master-Zuordnung: `WP-04` = `R1.3` (`S-07`).
 
 ## Board
 | WP-ID | Titel | Status | Owner/Lock | Berührte Dateien | Abhängigkeiten | Nächster Schritt |
@@ -25,7 +25,8 @@
 
 ## Handoffs / Risiken
 - [2026-11-30] [Claude/Audit] [WP-10]: EV-03 reproduziert ohne dieses Crate (`LsmStorage`: Flush + System-TxIds + `rollback_to_tx` ⇒ `WalTruncationDetected`). Aktion: `EXT-01` an Store-Owner melden. Ursache dort noch nicht analysiert.
-- [2026-11-30] [Claude/Audit] [WP-07]: `EXT-03` Verdacht Uhr-Domänen-Fehler beim Pin-Reaping im Engine-Erasure-Treiber (nur Code-Lesung). Aktion: Engine-Owner testet; bis dahin gilt I-7 nur ohne laufenden Reaper.
+- [2026-11-30] [Claude/Audit] [WP-07]: `EXT-03` Pin-Handles/-Klassen im Port (Erasure-`reap_expired`-Teil entfallen durch `D-34`).
+- [2026-12-01] [Principal/Sync] [WP-04/05/09/10]: Abgleich mit `docs/SPEC.md` MSA v3.1 (`D-28` `contextra-db`-Auflösung, `D-34` `ReadGate`-Entfall, `S-07` `.sst`+`MANIFEST`-Cloner & Index-Rebuild-Vertrag, `R-9` Test-Konsolidierung).
 - [2026-11-30] [Claude/Audit] [WP-09]: `EXT-06` nötig vor Entfernen der Globals. `capabilities.toml`-Reife `stable` widerspricht den P0-Befunden; Entscheidung beim Repo-Owner.
 
 ## Pflege
