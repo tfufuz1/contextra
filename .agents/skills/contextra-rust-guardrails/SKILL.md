@@ -26,8 +26,7 @@ Abgestimmt auf `Cargo.toml` `[workspace.lints]`, `clippy.toml` und `docs/SPEC.md
 - Synchrone Cancel-Guards im `Drop` ohne fehlbares `try_lock()` (verhindert Livelocks wie `S-03`).
 
 ## 4. Durable-Write-Protokoll & Prüfsummen (`R-4`, `R-8`)
-- Atomares Schreiben: `.{ziel}.{pid}.{counter}.tmp` (`create_new`) → `write_all` → `sync_all` → `rename` → `sync_dir` (zentral in `contextra-sys`).
-- Nach fehlgeschlagenem `fsync` ist der Handle irreversibel vergiftet (`INV-FSYNC-1`).
+- Atomares Schreiben (`contextra-sys`) und `INV-FSYNC-1`-Poisoning strikt gemäß Skill `contextra-persistence-migration` einhalten.
 - CRC-32 IEEE (`crc32fast`) für WAL/Manifest/SSTable/Vector-Header; `blake3` für Snapshot-Vollintegrität.
 
 ## 5. Speicher-, Cache- & Scan-Effizienz (P2)

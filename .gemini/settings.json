@@ -1,0 +1,29 @@
+{
+  "$schema": "https://raw.githubusercontent.com/google-gemini/gemini-cli/main/schemas/settings.schema.json",
+  "context": {
+    "fileName": ["AGENTS.md", "GEMINI.md"],
+    "includeDirectories": [".agents"]
+  },
+  "general": {
+    "checkpointing": {
+      "enabled": true
+    }
+  },
+  "tools": {
+    "sandbox": false
+  },
+  "mcpServers": {
+    "contextra-local-dev": {
+      "command": "cargo",
+      "args": [
+        "run",
+        "--release",
+        "--bin",
+        "contextra-mcp-server",
+        "--",
+        "--db-path",
+        "./target/local-llm/contextra-repo-db"
+      ]
+    }
+  }
+}

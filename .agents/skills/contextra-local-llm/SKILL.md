@@ -29,7 +29,7 @@ Dieses Endgerät (AMD Ryzen 5 3500U, Radeon Vega 8 Vulkan iGPU, 6,8 GiB Grafiksp
   - `nomic-embed-text:latest` (768d, Standard-Dogfooding-Embedding)
   - `qwen3-embedding:0.6b` (1024d, DE/EN + Rust-Code Benchmark-Embedding)
 
-## 4. MCP-Tools (in `~/.gemini/config/mcp_config.json` registriert)
+## 4. MCP-Tools (`.gemini/settings.json` bzw. `~/.gemini/config/mcp_config.json`)
 
 Über den stdio-MCP-Server `contextra-local-dev` stehen in Antigravity bereit:
 - `contextra_dev_search`: Hybride Contextra-Suche (`BM25 + HNSW + RRF`) mit `Datei:Start-Ende`-Provenienz.
