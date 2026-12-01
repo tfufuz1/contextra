@@ -10,7 +10,7 @@ Normativitätsklasse: **Klasse B (Storage Bundle)** (Ring 1, `beta`; SPEC v4.1 �
 * **MemTable:** Nebenläufige, geschardete In-Memory-BTreeMap mit sequenzbasierter MVCC-Versionierung.
 * **SSTables (Sorted String Tables):** Unveränderliche Block-Dateien (Format V4 Standard) mit zweistufigen Bloom-Filtern (Block- und Dateiebene) und Block-Cache.
 * **Compaction:** Asynchrone, mehrstufige Kompaktierung (Leveled und Adaptive) zur Begrenzung von Lese- und Schreibverstärkung.
-* **Manifest:** Atomare, transaktionale Verwaltung des SSTable-Lebenszyklus (`MFMN`).
+* **Manifest:** Atomare, transaktionale Verwaltung des SSTable-Lebenszyklus (`CMAN` v2; Legacy-Lesesupport für `MFMN`).
 
 ## Baukasten-Einordnung (Klasse B: Storage Bundle)
 Im Baukastensystem von Contextra (SPEC §2, §5) ist `contextra-store` nicht als isolierter Einzelbaustein (Klasse A) konzipiert, sondern als Kernkomponente des kohärenten **Storage-Bundles** (Klasse B):
@@ -47,16 +47,16 @@ Im Baukastensystem von Contextra (SPEC §2, §5) ist `contextra-store` nicht als
 ## Physische Wartung & Introspektion
 - `storage.reclaim().await`: Flusht die MemTable und schneidet verwaiste oder unvollständige WAL-Schwänze ab (`wal.truncate_uncommitted_tail()`).
 - `storage.compact().await`: Triggert deterministische physische Zusammenführung und Bereinigung von SSTables.
-- Feature `inspect`: Öffnet unveränderliche Schnappschuss-APIs (`sstables_snapshot()`, `memtables_snapshot()`) für externe Audit- und Scan-Adapter.
+- Feature `inspect`: Deklariertes Audit-Feature für die Inspektions-Oberfläche (`StoreInspector`, `ResidualInspectionReport`, `scanner`-Modul; siehe `API.md` und `SPEC.md`).
 
 ## Nicht-Ziele & Grenzen
 - **Keine Rechts- oder Löschsagas:** Juristische Begriffe (DSGVO/GDPR), Löschbeweise und Sagas sind nicht Teil dieses Crates. Der Speicher stellt neutrale Bereinigungs- und Scan-Primitive bereit.
 - **Keine Vektor-/Volltext-Logik:** Reines Key-Value-Triebwerk; Vektoren liegen in `contextra-vector`, Volltextindizes in `contextra-text`.
-- **Keine automatische Bit-Rot-Korrektur:** Bit-Rot wird über CRC32C und HMAC deterministisch erkannt, jedoch nicht automatisch repariert.
+- **Keine automatische Bit-Rot-Korrektur:** Bit-Rot wird über CRC-32 (IEEE) und HMAC deterministisch erkannt, jedoch nicht automatisch repariert.
 - **Lokaler HMAC-Schlüssel:** Das Ablegen von `.wal_integrity_key` im Dateisystem schützt vor Bit-Rot, jedoch nicht vor Manipulation durch Angreifer mit Schreibrechten (SECURITY NOTE in `wal/hmac.rs`).
 
 ## Abhängigkeiten & Features
-- **Abhängigkeiten (Produktion):** `contextra-types`, `contextra-ports`, `contextra-mvcc`. (Entkoppelt von Klasse-A-Crates `contextra-crypto` und `contextra-sys` via lokale Traits `RecordSealer`/`RecordAuthenticator` und den `Vfs`-Port).
+- **Abhängigkeiten (Produktion):** `contextra-types`, `contextra-ports`, `contextra-mvcc`, `contextra-crypto`, `contextra-sys` (siehe `capabilities.toml` und `API.md`).
 - **Features:**
   - `default`: Minimaler synchroner Build.
   - `inspect`: Öffnet neutrale Inspektions-Sicht (`StoreInspector`, `ResidualInspectionReport`).

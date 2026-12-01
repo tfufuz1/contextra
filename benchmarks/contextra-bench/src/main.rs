@@ -827,8 +827,19 @@ fn recall_with_wilson(rate: f64, samples: usize) -> String {
 
 #[tokio::main]
 async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
-    #[cfg(feature = "external-benchmarks")]
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!(
+            "contextra-bench — Reproduzierbares Retrieval- & ANN-Benchmark-Harness\n\n\
+             VERWENDUNG:\n  contextra-bench [OPTIONEN]\n\n\
+             OPTIONEN:\n  \
+             --ann              Synthetischer ANN-Benchmark (Recall@10, QPS, p50/p99)\n  \
+             --synthetic-only   Alias fuer --ann\n  \
+             --beir             BEIR-Evaluation (nfcorpus, benoetigt external-benchmarks)\n  \
+             --help, -h         Diese Hilfe anzeigen"
+        );
+        return Ok(());
+    }
 
     #[cfg(feature = "external-benchmarks")]
     {

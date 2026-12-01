@@ -105,19 +105,28 @@ impl LsmStorage {
                 }
             }
         }
-        let state = self.state.read().await;
-        let sstables = self.sstables.read().await;
-
-        let last_tx = self.last_committed_tx.load(Ordering::Acquire);
-
         if let SstableScanMode::Range(s, e) = mode {
             if !is_valid_range_bounds(s, e) {
                 return Ok(map);
             }
         }
 
-        // 1. SSTables
-        for sst in sstables.iter() {
+        // Snapshot Arc handles under short read locks and release BOTH locks BEFORE any SST I/O (N-1 / DEC-35).
+        // Holding `state.read()` or `sstables.read()` across `.await` on disk reads blocks flush rotation.
+        let (active_memtable, immutable_memtables, sstables_snap, last_tx) = {
+            let state = self.state.read().await;
+            let sstables = self.sstables.read().await;
+            let last_tx = self.last_committed_tx.load(Ordering::Acquire);
+            (
+                std::sync::Arc::clone(&state.memtable),
+                state.immutable_memtables.clone(),
+                sstables.clone(),
+                last_tx,
+            )
+        };
+
+        // 1. SSTables (with file-level key-range pruning for both Prefix and Range scans)
+        for sst in sstables_snap.iter() {
             let entries = match mode {
                 SstableScanMode::Prefix(prefix) => {
                     let first = sst.first_key();
@@ -135,7 +144,24 @@ impl LsmStorage {
                     sst.scan_prefix(prefix).await?
                 }
                 SstableScanMode::Range(start, end) => {
-                    sst.scan_range(start.map(|s| s), end.map(|e| e)).await?
+                    let first = sst.first_key();
+                    let last = sst.last_key();
+                    if !first.is_empty() && !last.is_empty() {
+                        let before_sst = match end {
+                            std::ops::Bound::Included(e) => e < first.as_ref(),
+                            std::ops::Bound::Excluded(e) => e <= first.as_ref(),
+                            std::ops::Bound::Unbounded => false,
+                        };
+                        let after_sst = match start {
+                            std::ops::Bound::Included(s) => s > last.as_ref(),
+                            std::ops::Bound::Excluded(s) => s >= last.as_ref(),
+                            std::ops::Bound::Unbounded => false,
+                        };
+                        if before_sst || after_sst {
+                            continue;
+                        }
+                    }
+                    sst.scan_range(start, end).await?
                 }
             };
 
@@ -189,7 +215,7 @@ impl LsmStorage {
             };
 
         // 2. Immutable memtables (older -> newer)
-        for mt in &state.immutable_memtables {
+        for mt in &immutable_memtables {
             scan_memtable(mt, &mut map);
             if check_accumulator && map.len() > contextra_ports::MAX_SCAN_MERGE_ACCUMULATOR {
                 return Err(ContextraError::LimitExceeded {
@@ -202,7 +228,7 @@ impl LsmStorage {
         }
 
         // 3. Active memtable
-        scan_memtable(&state.memtable, &mut map);
+        scan_memtable(&active_memtable, &mut map);
         if check_accumulator && map.len() > contextra_ports::MAX_SCAN_MERGE_ACCUMULATOR {
             return Err(ContextraError::LimitExceeded {
                 limit: contextra_ports::MAX_SCAN_MERGE_ACCUMULATOR,

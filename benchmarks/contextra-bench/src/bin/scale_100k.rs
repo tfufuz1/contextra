@@ -82,65 +82,114 @@ fn read_rss_bytes() -> u64 {
     0
 }
 
-fn parse_cli_args() -> (u64, u64, usize, u64, PathBuf) {
+fn parse_cli_args() -> Option<(u64, u64, usize, u64, usize, PathBuf)> {
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!(
+            "scale-100k — Contextra Skalierungs-Benchmark\n\n\
+             VERWENDUNG:\n  scale-100k [OPTIONEN]\n\n\
+             OPTIONEN:\n  \
+             --docs <N>     Gesamtzahl Dokumente (Standard: 100000)\n  \
+             --step <N>     Intervallgroesse (Standard: 10000)\n  \
+             --dim <N>      Vektordimension (Standard: 128)\n  \
+             --queries <N>  Suchanfragen je Intervall (Standard: 200)\n  \
+             --seed <N>     PRNG-Seed (Standard: 42)\n  \
+             --out <PFAD>   JSON-Ausgabepfad (Standard: benchmarks/results/scale_100k.json)\n  \
+             --help, -h     Diese Hilfe anzeigen"
+        );
+        return None;
+    }
     let mut docs = 100_000u64;
     let mut step = 10_000u64;
     let mut dim = 128usize;
     let mut seed = 42u64;
+    let mut queries = 200usize;
     let mut out_path = PathBuf::from("benchmarks/results/scale_100k.json");
 
     let mut i = 1;
     while i < args.len() {
-        match args[i].as_str() {
-            "--docs" if i + 1 < args.len() => {
-                if let Ok(val) = args[i + 1].parse() {
+        let Some(flag) = args.get(i).map(String::as_str) else {
+            break;
+        };
+        match flag {
+            "--docs" => {
+                if let Some(val) = args.get(i + 1).and_then(|s| s.parse().ok()) {
                     docs = val;
+                    i += 1;
                 }
-                i += 1;
             }
-            "--step" if i + 1 < args.len() => {
-                if let Ok(val) = args[i + 1].parse() {
+            "--step" => {
+                if let Some(val) = args.get(i + 1).and_then(|s| s.parse().ok()) {
                     step = val;
+                    i += 1;
                 }
-                i += 1;
             }
-            "--dim" if i + 1 < args.len() => {
-                if let Ok(val) = args[i + 1].parse() {
+            "--dim" => {
+                if let Some(val) = args.get(i + 1).and_then(|s| s.parse().ok()) {
                     dim = val;
+                    i += 1;
                 }
-                i += 1;
             }
-            "--seed" if i + 1 < args.len() => {
-                if let Ok(val) = args[i + 1].parse() {
+            "--queries" => {
+                if let Some(val) = args.get(i + 1).and_then(|s| s.parse::<usize>().ok()) {
+                    queries = val.max(1);
+                    i += 1;
+                }
+            }
+            "--seed" => {
+                if let Some(val) = args.get(i + 1).and_then(|s| s.parse().ok()) {
                     seed = val;
+                    i += 1;
                 }
-                i += 1;
             }
-            "--out" if i + 1 < args.len() => {
-                out_path = PathBuf::from(&args[i + 1]);
-                i += 1;
+            "--out" => {
+                if let Some(p) = args.get(i + 1) {
+                    out_path = PathBuf::from(p);
+                    i += 1;
+                }
             }
             _ => {}
         }
         i += 1;
     }
 
-    (docs, step, dim, seed, out_path)
+    Some((docs, step, dim, seed, queries, out_path))
+}
+
+fn create_bench_tempdir() -> std::io::Result<TempDir> {
+    if let Ok(dir) = std::env::var("BENCH_DATA_DIR") {
+        let base = PathBuf::from(dir);
+        fs::create_dir_all(&base)?;
+        TempDir::new_in(base)
+    } else {
+        TempDir::new()
+    }
 }
 
 fn write_output(output: &ScaleBenchmarkOutput, out_path: &PathBuf) -> std::io::Result<()> {
     if let Some(parent) = out_path.parent() {
-        if !parent.exists() {
+        if !parent.as_os_str().is_empty() && !parent.exists() {
             fs::create_dir_all(parent)?;
         }
     }
     let json = serde_json::to_string_pretty(output)?;
-    fs::write(out_path, json)
+    let tmp_name = format!(
+        ".{}.tmp.{}",
+        out_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("scale_out.json"),
+        std::process::id()
+    );
+    let tmp_path = out_path.with_file_name(tmp_name);
+    fs::write(&tmp_path, json)?;
+    fs::rename(&tmp_path, out_path)
 }
 
 async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
-    let (total_docs, step_size, dim, seed, out_path) = parse_cli_args();
+    let Some((total_docs, step_size, dim, seed, num_queries, out_path)) = parse_cli_args() else {
+        return Ok(());
+    };
 
     let disclaimer = format!(
         "Hinweis: Diese Zahlen messen nur Speicher- und Indexlatenz bzw. Retrieval-Genauigkeit auf dem genannten Testkorpus. Embedding-Inferenz addiert 10 bis 500 ms. Der Testkorpus umfasst {} Chunks; die Zahlen sind nicht auf größere Bestände extrapolierbar.",
@@ -159,7 +208,7 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let mut prng = SimplePrng::new(seed);
-    let temp_dir = TempDir::new()?;
+    let temp_dir = create_bench_tempdir()?;
 
     let db_cfg = ContextraConfig {
         dimension: dim,
@@ -224,8 +273,7 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
             docs_to_insert as f64
         };
 
-        // Measure search latencies over 200 query iterations
-        let num_queries = 200;
+        // Measure search latencies over configured query iterations
         let mut query_latencies_ns = Vec::with_capacity(num_queries);
         let mut query_prng = SimplePrng::new(seed.wrapping_add(current_docs));
 
@@ -256,9 +304,18 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         query_latencies_ns.sort_unstable();
-        let p50_ns = query_latencies_ns[num_queries * 50 / 100];
-        let p95_ns = query_latencies_ns[num_queries * 95 / 100];
-        let p99_ns = query_latencies_ns[num_queries * 99 / 100];
+        let p50_ns = query_latencies_ns
+            .get(num_queries * 50 / 100)
+            .copied()
+            .unwrap_or(0);
+        let p95_ns = query_latencies_ns
+            .get(num_queries * 95 / 100)
+            .copied()
+            .unwrap_or(0);
+        let p99_ns = query_latencies_ns
+            .get(num_queries * 99 / 100)
+            .copied()
+            .unwrap_or(0);
         let rss = read_rss_bytes();
 
         output.intervals.push(IntervalResult {
@@ -269,6 +326,7 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
             search_p99_ns: p99_ns,
             rss_bytes: rss,
         });
+        write_output(&output, &out_path)?;
 
         println!(
             "[{}/{} docs] Insert: {:.1} docs/s | Search p50: {} ns, p95: {} ns, p99: {} ns | RSS: {} MB",

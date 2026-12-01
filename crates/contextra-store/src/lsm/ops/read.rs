@@ -325,29 +325,26 @@ pub(super) async fn scan_bounded(
     Ok((results, next_cursor))
 }
 
-pub(super) async fn scan(
+pub(in crate::lsm) async fn scan_bytes(
     storage: &LsmStorage,
     start: std::ops::Bound<&[u8]>,
     end: std::ops::Bound<&[u8]>,
     limit: Option<usize>,
-) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
+) -> Result<Vec<(Bytes, Bytes)>> {
     let map = storage
         .collect_visible_entries(
             SstableScanMode::Range(start, end),
             |k, _raw_seq, _tx| check_in_range(k, start, end),
             false,
             limit,
-            "scan()",
+            "scan_bytes()",
         )
         .await?;
 
-    // 4. Filter tombstones and apply limit.
-    // Kapazität vorab reservieren: `map.len()` ist eine Obergrenze (Tombstones), das Limit
-    // begrenzt zusätzlich. Ohne Vorreservierung wächst der Vec je Verdopplung neu (PR 1, Messung).
     let mut results = Vec::with_capacity(limit.map_or(map.len(), |l| l.min(map.len())));
     for (k, (v, seq)) in map {
         if (seq & TOMBSTONE_BIT) == 0 {
-            results.push((k.to_vec(), v.to_vec()));
+            results.push((k, v));
             if let Some(lim) = limit {
                 if results.len() == lim {
                     break;
@@ -356,5 +353,19 @@ pub(super) async fn scan(
         }
     }
 
+    Ok(results)
+}
+
+pub(super) async fn scan(
+    storage: &LsmStorage,
+    start: std::ops::Bound<&[u8]>,
+    end: std::ops::Bound<&[u8]>,
+    limit: Option<usize>,
+) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
+    let entries = scan_bytes(storage, start, end, limit).await?;
+    let mut results = Vec::with_capacity(entries.len());
+    for (k, v) in entries {
+        results.push((k.to_vec(), v.to_vec()));
+    }
     Ok(results)
 }

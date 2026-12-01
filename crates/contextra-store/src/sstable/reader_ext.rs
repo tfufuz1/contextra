@@ -154,7 +154,20 @@ impl SstableReader {
         Ok(results)
     }
 
-    /// Scans all entries within a key range.
+    /// Computes the earliest block index that could contain keys matching `start` (`WP-R1` / `DEC-35`).
+    ///
+    /// `self.index` stores `(block_last_key, block_offset)` per block (sorted non-decreasing).
+    /// Any block with `block_last_key < s` (or `<= s` for `Excluded(s)`) cannot contain matching keys.
+    fn seek_start_block(&self, start: std::ops::Bound<&[u8]>) -> usize {
+        use std::ops::Bound;
+        match start {
+            Bound::Unbounded => 0,
+            Bound::Included(s) => self.index.partition_point(|(last_k, _)| last_k.as_ref() < s),
+            Bound::Excluded(s) => self.index.partition_point(|(last_k, _)| last_k.as_ref() <= s),
+        }
+    }
+
+    /// Scans all entries within a key range using block-index seek and upper-bound pruning (`WP-R1`).
     pub async fn scan_range(
         &self,
         start: std::ops::Bound<&[u8]>,
@@ -167,7 +180,22 @@ impl SstableReader {
             return Ok(results);
         }
 
-        for idx in 0..self.index.len() {
+        let start_block = self.seek_start_block(start);
+
+        for idx in start_block..self.index.len() {
+            // If the previous block's last_key already exceeded `end`, no key in this block can match.
+            if idx > 0 {
+                if let Some((prev_last_key, _)) = self.index.get(idx - 1) {
+                    let prev_past_end = match end {
+                        Bound::Included(e) => prev_last_key.as_ref() > e,
+                        Bound::Excluded(e) => prev_last_key.as_ref() >= e,
+                        Bound::Unbounded => false,
+                    };
+                    if prev_past_end {
+                        break;
+                    }
+                }
+            }
             let offset = self
                 .index
                 .get(idx)

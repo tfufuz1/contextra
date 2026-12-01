@@ -15,6 +15,7 @@ export BENCH_DATA_DIR="$DATA_DIR"
 
 # RAM-schonendes CARGO_BUILD_JOBS (verhindert Swap durch competitive_kv ~3 GiB/Job)
 MEM_GIB=$(awk '/MemAvailable:/ {printf "%d", $2/1024/1024}' /proc/meminfo 2>/dev/null || echo 4)
+MEM_AVAIL_MIB=$(awk '/MemAvailable:/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || echo 4096)
 NCPU=$(nproc 2>/dev/null || echo 2)
 SAFE_JOBS=$(( MEM_GIB / 3 ))
 if [ "$SAFE_JOBS" -lt 1 ]; then SAFE_JOBS=1; fi
@@ -24,7 +25,7 @@ export CARGO_BUILD_JOBS="$SAFE_JOBS"
 echo "=== Contextra Benchmark- & Deep-Check-Preflight ==="
 echo "Repo:             $REPO_ROOT"
 echo "TMPDIR/DATA_DIR:  $DATA_DIR"
-echo "CARGO_BUILD_JOBS: $CARGO_BUILD_JOBS (MemAvailable=${MEM_GIB} GiB, CPUs=${NCPU})"
+echo "CARGO_BUILD_JOBS: $CARGO_BUILD_JOBS (MemAvailable=${MEM_AVAIL_MIB} MiB, CPUs=${NCPU})"
 echo ""
 
 # 1. Dateisystem-Check (tmpfs verhindern!)
@@ -37,27 +38,39 @@ else
     echo "[OK]   Messmedium: $FS_TYPE auf $FS_SRC (kein tmpfs)"
 fi
 
-# 2. Swap-Check
+# 2. Swap-Check (ruhender Swap vs. MemAvailable)
 SWAP_USED_MIB=$(awk '/SwapTotal:/{t=$2} /SwapFree:/{f=$2} END{printf "%d", (t-f)/1024}' /proc/meminfo 2>/dev/null || echo 0)
 if [ "$SWAP_USED_MIB" -gt 1 ]; then
-    echo "[FAIL] Swap belegt: ${SWAP_USED_MIB} MiB (blockiert Messungen & erzeugt CV > 30%)"
-    echo "       -> Programme schliessen, dann: sudo swapoff -a && sudo swapon -a"
+    echo "[HINWEIS] Swap belegt: ${SWAP_USED_MIB} MiB (MemAvailable=${MEM_AVAIL_MIB} MiB)."
+    echo "          Ruhender Swap wird durch Live-Paging-Telemetrie toleriert; aktives Thrashing markiert Messungen als INVALID."
+    echo "          Für maximale Reinheit: sudo swapoff -a && sudo swapon -a"
 else
     echo "[OK]   Swap belegt: ${SWAP_USED_MIB} MiB"
 fi
 
-# 3. RLIMIT_MEMLOCK
+# 3. Live-Temperatur (AMD k10temp / acpitz)
+CPU_TEMP="unbekannt"
+for h in /sys/class/hwmon/hwmon*; do
+    [ -d "$h" ] || continue
+    HNAME=$(cat "$h/name" 2>/dev/null || true)
+    if [[ "$HNAME" == "k10temp" || "$HNAME" == "coretemp" || "$HNAME" == "acpitz" ]]; then
+        if [ -r "$h/temp1_input" ]; then
+            CPU_TEMP=$(awk '{printf "%.1f C (%s)", $1/1000, "'"$HNAME"'"}' "$h/temp1_input" 2>/dev/null || echo "unbekannt")
+            [ "$HNAME" != "acpitz" ] && break
+        fi
+    fi
+done
+echo "[INFO] CPU-Temperatur: $CPU_TEMP"
+
+# 4. RLIMIT_MEMLOCK
 MEMLOCK_HARD=$(ulimit -Hl 2>/dev/null || echo "0")
 if [ "$MEMLOCK_HARD" != "unlimited" ] && [ "${MEMLOCK_HARD:-0}" -lt 262144 ]; then
     echo "[WARN] RLIMIT_MEMLOCK hard=${MEMLOCK_HARD} KiB (< 256 MiB; sys_bench/Compliance mlock kann scheitern)"
-    echo "       -> Dauerhaft in /etc/security/limits.conf:"
-    echo "          $USER soft memlock unlimited"
-    echo "          $USER hard memlock unlimited"
 else
     echo "[OK]   RLIMIT_MEMLOCK hard=${MEMLOCK_HARD}"
 fi
 
-# 4. CPU Governor
+# 5. CPU Governor
 GOV=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo "unbekannt")
 if [ "$GOV" = "performance" ]; then
     echo "[OK]   CPU-Governor: performance"
@@ -65,7 +78,14 @@ else
     echo "[WARN] CPU-Governor: $GOV (empfohlen: sudo cpupower frequency-set -g performance)"
 fi
 
-# 5. Rust-Toolchains & Deep-Check-Werkzeuge
+# 6. target/-Speicherbelegung (zeigt großes target/debug)
+if [ -d "$REPO_ROOT/target" ]; then
+    echo ""
+    echo "=== target/ Speicherbelegung (Top 5) ==="
+    du -sh "$REPO_ROOT/target/"* 2>/dev/null | sort -hr | head -n 5 || true
+fi
+
+# 7. Rust-Toolchains & Deep-Check-Werkzeuge
 echo ""
 echo "=== Werkzeuge ==="
 check_cmd() {
@@ -82,15 +102,15 @@ check_cmd "cargo-nextest" cargo nextest --version
 check_cmd "cargo-deny" cargo deny --version
 check_cmd "cargo-audit" cargo audit --version
 check_cmd "cargo-fuzz" cargo fuzz --version
-check_cmd "cargo-mutants" cargo mutants --version
-check_cmd "cargo-llvm-cov" cargo llvm-cov --version
 check_cmd "strace" strace -V
 check_cmd "perf" perf --version
 
 echo ""
-echo "=== Schnellbefehle (mit isoliertem CARGO_TARGET_DIR) ==="
-echo "  Loom:   RUSTFLAGS='--cfg loom' LOOM_MAX_PREEMPTIONS=3 CARGO_TARGET_DIR=target/loom cargo test -p contextra-mvcc --release --locked --test loom_snapshot_registry"
-echo "  Miri:   MIRIFLAGS='-Zmiri-strict-provenance' CARGO_TARGET_DIR=target/miri cargo +nightly miri test -p contextra-simd --locked --lib"
-echo "  ASan:   RUSTFLAGS='-Zsanitizer=address' CARGO_TARGET_DIR=target/asan cargo +nightly test -p contextra-simd --locked --target x86_64-unknown-linux-gnu -Zbuild-std --lib"
-echo "  Store:  cargo nextest run -p contextra-store --locked --features fault-injection,inspect,legacy-wal-key,test-hooks"
-echo "  Bench:  python3 tools/contextra_bench_all.py --profil smoke --data-dir \"$DATA_DIR\" --jobs $CARGO_BUILD_JOBS"
+echo "=== Empfohlene feingranulare Werkzeuge (Laptop / wenig RAM) ==="
+echo "  Diagnose:         python3 tools/bench_doctor.py"
+echo "  Microbench:       python3 tools/bench_micro.py --crate rank --profil laptop"
+echo "  Skalierung:       python3 tools/bench_scale.py --preset laptop"
+echo "  Audit + Fsync:    python3 tools/bench_verify.py --suites static,fsync"
+echo "  Stress (Nextest): python3 tools/bench_verify.py --suites stress --crates store,mvcc"
+echo "  Vergleich:        python3 tools/bench_compare.py --overview evidence/"
+echo "  Voll-Lauf:        python3 tools/contextra_bench_all.py --profil laptop --data-dir \"$DATA_DIR\" --jobs $CARGO_BUILD_JOBS"

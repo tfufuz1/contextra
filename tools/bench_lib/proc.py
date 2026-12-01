@@ -1,0 +1,288 @@
+"""Prozesssteuerung, Ressourcen-Watchdog und atomare Datei-Ausgabe."""
+
+from __future__ import annotations
+
+import csv
+import io
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Optional
+
+from .hardware import read_meminfo, read_thermal_sensors
+from .workspace import sanitize_paths
+
+try:
+    import resource
+except ImportError:
+    resource = None  # type: ignore[assignment]
+
+
+class SignalAbort(BaseException):
+    """Kontrollierter Abbruch bei SIGTERM/SIGHUP mit geordneter Finalisierung."""
+
+    def __init__(self, signum: int):
+        try:
+            self.signame = signal.Signals(signum).name
+        except ValueError:
+            self.signame = f"SIG{signum}"
+        self.signum = signum
+        super().__init__(self.signame)
+
+
+def install_signal_handlers() -> list:
+    """Registriert SIGTERM/SIGHUP-Handler und gibt die alten Handler zurueck."""
+
+    def _handler(signum: int, _frame) -> None:
+        raise SignalAbort(signum)
+
+    saved = []
+    for sig_name in ("SIGTERM", "SIGHUP"):
+        sig = getattr(signal, sig_name, None)
+        if sig is not None:
+            saved.append((sig, signal.getsignal(sig)))
+            signal.signal(sig, _handler)
+    return saved
+
+
+def restore_signal_handlers(saved: list) -> None:
+    """Stellt zuvor gesicherte Signal-Handler wieder her."""
+    for sig, old_handler in saved:
+        try:
+            signal.signal(sig, old_handler)
+        except (ValueError, OSError):
+            pass
+
+
+def write_atomic(path: Path, content: str) -> None:
+    """Schreibt eine Datei atomar via Temp-Datei, flush+fsync und os.replace."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp.{os.getpid()}")
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+
+def write_json_atomic(path: Path, payload, root: Optional[Path] = None) -> None:
+    """Serialisiert JSON und schreibt es optional pfad-sanitisiert atomar."""
+    import json
+
+    txt = json.dumps(payload, indent=2, ensure_ascii=False, default=str)
+    if root is not None:
+        txt = sanitize_paths(txt, root)
+    write_atomic(path, txt)
+
+
+def write_csv_atomic(
+    path: Path,
+    header: list,
+    rows: list,
+    root: Optional[Path] = None,
+) -> None:
+    """Schreibt CSV atomar und optional pfad-sanitisiert."""
+    sio = io.StringIO()
+    w = csv.writer(sio)
+    w.writerow(header)
+    w.writerows(rows)
+    txt = sio.getvalue()
+    if root is not None:
+        txt = sanitize_paths(txt, root)
+    write_atomic(path, txt)
+
+
+def wrap_command(
+    cmd: list[str],
+    *,
+    cpu_affinity: Optional[str] = None,
+    nice_level: Optional[int] = None,
+    ionice_idle: bool = False,
+) -> list[str]:
+    """Kapselt einen Befehl optional mit taskset, nice und ionice."""
+    prefix: list[str] = []
+    if cpu_affinity and shutil.which("taskset"):
+        prefix += ["taskset", "-c", str(cpu_affinity)]
+    if nice_level is not None and shutil.which("nice"):
+        prefix += ["nice", "-n", str(nice_level)]
+    if ionice_idle and shutil.which("ionice"):
+        prefix += ["ionice", "-c", "3"]
+    return prefix + list(cmd)
+
+
+class RunResult:
+    """Ergebnis eines ueberwachten Kindprozess-Laufs."""
+
+    def __init__(self) -> None:
+        self.rc: Optional[int] = None
+        self.timeout = False
+        self.mem_exceeded = False
+        self.wall = 0.0
+        self.user = 0.0
+        self.sys = 0.0
+        self.rss_mb = 0.0
+        self.temp_peak_c: Optional[float] = None
+        self.mem_avail_min_mb: Optional[float] = None
+
+
+def group_rss_mb(pgid: int) -> float:
+    """Summe des residenten Speichers aller Prozesse einer Prozessgruppe (MiB)."""
+    try:
+        names = os.listdir("/proc")
+        page = os.sysconf("SC_PAGE_SIZE")
+    except (OSError, ValueError):
+        return 0.0
+    total = 0
+    for n in names:
+        if not n.isdigit():
+            continue
+        try:
+            st = Path(f"/proc/{n}/stat").read_text(errors="replace")
+            if not st or int(st.rsplit(")", 1)[1].split()[2]) != pgid:
+                continue
+            statm = Path(f"/proc/{n}/statm").read_text(errors="replace")
+            total += int(statm.split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
+    return total * page / 1048576.0
+
+
+def kill_group(p: subprocess.Popen):
+    """Beendet die Prozessgruppe erst sanft (SIGTERM) dann hart (SIGKILL)."""
+    ru = None
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(p.pid, sig)
+        except ProcessLookupError:
+            pass
+        t_end = time.monotonic() + 15.0
+        while time.monotonic() < t_end:
+            try:
+                pid, _status, ru = os.wait4(p.pid, os.WNOHANG)
+            except ChildProcessError:
+                return ru
+            if pid == p.pid:
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                return ru
+            time.sleep(0.1)
+    return ru
+
+
+def _child_limits(mem_limit_mb: float = 0.0) -> None:
+    """Hebt RLIMIT_MEMLOCK auf hard an und setzt optional RLIMIT_AS."""
+    if resource is not None:
+        try:
+            _soft, hard = resource.getrlimit(resource.RLIMIT_MEMLOCK)
+            resource.setrlimit(resource.RLIMIT_MEMLOCK, (hard, hard))
+        except (ValueError, OSError):
+            pass
+        if mem_limit_mb > 0:
+            try:
+                _soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+                requested = int(mem_limit_mb * 1024 * 1024)
+                limit = min(requested, hard) if hard != resource.RLIM_INFINITY else requested
+                resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+            except (ValueError, OSError) as exc:
+                raise RuntimeError(f"cannot enforce address-space limit: {exc}") from exc
+
+
+def run_proc_monitored(
+    cmd: list[str],
+    cwd: Path,
+    env: dict[str, str],
+    fh,
+    timeout: int,
+    mem_limit_mb: float = 0.0,
+    hard_mem_limit: bool = False,
+    sample_sensors: bool = True,
+) -> RunResult:
+    """Startet cmd in eigener Prozessgruppe, ueberwacht RSS, Timeout und optional Thermik."""
+    r = RunResult()
+    t0 = time.monotonic()
+    try:
+        p = subprocess.Popen(
+            cmd,
+            cwd=cwd,
+            env=env,
+            stdout=fh,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+            preexec_fn=(lambda: _child_limits(mem_limit_mb if hard_mem_limit else 0.0))
+            if resource is not None
+            else None,
+        )
+    except FileNotFoundError as e:
+        fh.write(f"Befehl nicht gefunden: {e}\n")
+        r.rc = 127
+        return r
+    except subprocess.SubprocessError as e:
+        fh.write(f"Kindprozess-Limits konnten nicht gesetzt werden: {e}\n")
+        r.rc = 125
+        return r
+
+    peak_rss = 0.0
+    next_watch = 0.0
+    try:
+        while True:
+            pid, status, ru = os.wait4(p.pid, os.WNOHANG)
+            if pid == p.pid:
+                r.rc = os.waitstatus_to_exitcode(status)
+                r.user, r.sys = ru.ru_utime, ru.ru_stime
+                r.rss_mb = max(
+                    peak_rss,
+                    ru.ru_maxrss / (1048576.0 if sys.platform == "darwin" else 1024.0),
+                )
+                break
+            now = time.monotonic()
+            if now - t0 > timeout:
+                ru = kill_group(p)
+                r.timeout = True
+                if ru:
+                    r.user, r.sys = ru.ru_utime, ru.ru_stime
+                r.rss_mb = max(
+                    peak_rss,
+                    (ru.ru_maxrss / (1048576.0 if sys.platform == "darwin" else 1024.0))
+                    if ru
+                    else 0.0,
+                )
+                break
+            if now >= next_watch:
+                next_watch = now + 1.0
+                cur = group_rss_mb(p.pid)
+                peak_rss = max(peak_rss, cur)
+                if sample_sensors:
+                    t_c = read_thermal_sensors().get("cpu_temp_c")
+                    if t_c is not None:
+                        r.temp_peak_c = t_c if r.temp_peak_c is None else max(r.temp_peak_c, t_c)
+                    m_av = read_meminfo().get("mem_available_mb")
+                    if m_av is not None and m_av > 0:
+                        r.mem_avail_min_mb = (
+                            m_av if r.mem_avail_min_mb is None else min(r.mem_avail_min_mb, m_av)
+                        )
+                if mem_limit_mb and cur > mem_limit_mb:
+                    ru = kill_group(p)
+                    r.mem_exceeded = True
+                    if ru:
+                        r.user, r.sys = ru.ru_utime, ru.ru_stime
+                    r.rss_mb = max(peak_rss, cur)
+                    break
+            time.sleep(0.1)
+    except (KeyboardInterrupt, SignalAbort):
+        kill_group(p)
+        raise
+    r.wall = time.monotonic() - t0
+    return r

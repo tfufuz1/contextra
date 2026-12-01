@@ -1,0 +1,273 @@
+"""Statistik-, Criterion-, Plausibilitaets- und Vergleichsfunktionen."""
+
+from __future__ import annotations
+
+import csv
+import json
+import math
+import re
+import statistics
+from collections import defaultdict
+from pathlib import Path
+from typing import Optional
+
+NOISY_CV = 30.0
+FSYNC_MIN_US = 20.0
+SYNC_PAT = re.compile(r"(always_sync|fsync|durable_flush|sync_all|flush_file)", re.I)
+
+
+def fmt_ns(ns: float) -> str:
+    """Formatiert Nanosekunden lesbar (ns, us, ms, s)."""
+    for unit, div in (("s", 1e9), ("ms", 1e6), ("us", 1e3)):
+        if abs(ns) >= div:
+            return f"{ns / div:.3g} {unit}"
+    return f"{ns:.3g} ns"
+
+
+def md_cell(val: object) -> str:
+    """Escapet Pipes und Zeilenumbrueche fuer Markdown-Tabellenzellen."""
+    return str(val).replace("|", "\\|").replace("\n", " ")
+
+
+def mad(xs: list[float]) -> float:
+    """Median Absolute Deviation."""
+    if not xs:
+        return 0.0
+    m = statistics.median(xs)
+    return statistics.median([abs(x - m) for x in xs])
+
+
+def wilson(k: float, n: int, z: float = 1.96) -> tuple[float, float]:
+    """Wilson-Konfidenzintervall (95 %) fuer einen Anteil k/n."""
+    if n <= 0:
+        return 0.0, 1.0
+    p = k / n
+    d = 1.0 + z * z / n
+    c = (p + z * z / (2 * n)) / d
+    h = z * math.sqrt(p * (1.0 - p) / n + z * z / (4 * n * n)) / d
+    return max(0.0, c - h), min(1.0, c + h)
+
+
+def criterion_collect(home: Path, target: str) -> list[dict]:
+    """Liest alle Criterion new/estimates.json aus CRITERION_HOME."""
+    rows: list[dict] = []
+    if not home.is_dir():
+        return rows
+    for est in sorted(home.rglob("new/estimates.json")):
+        try:
+            d = json.loads(est.read_text(encoding="utf-8"))
+            name = "/".join(est.relative_to(home).parts[:-2])
+            row = {
+                "benchmark": name,
+                "target": target,
+                "mean_ns": d["mean"]["point_estimate"],
+                "median_ns": d["median"]["point_estimate"],
+                "std_ns": d["std_dev"]["point_estimate"],
+                "ci_low_ns": d["mean"]["confidence_interval"]["lower_bound"],
+                "ci_high_ns": d["mean"]["confidence_interval"]["upper_bound"],
+                "tp_elems": None,
+                "tp_bytes": None,
+            }
+            bm = est.parent / "benchmark.json"
+            if bm.exists():
+                tp = json.loads(bm.read_text(encoding="utf-8")).get("throughput") or {}
+                row["tp_elems"], row["tp_bytes"] = tp.get("Elements"), tp.get("Bytes")
+            rows.append(row)
+        except (OSError, KeyError, ValueError):
+            continue
+    return rows
+
+
+def plausibility_flags(agg: list[dict], recall_steps: set[str], noisy_cv: float = NOISY_CV) -> None:
+    """Haengt jedem aggregierten Criterion-Datensatz Messfehler-Hinweise an."""
+    groups: dict = defaultdict(list)
+    by_name = {(x["step"], x["benchmark"]): x for x in agg}
+    for x in agg:
+        x["flags"] = []
+        if x["runs"] == 1:
+            x["flags"].append("EINZELLAUF")
+        elif x["cv_pct"] is not None and x["cv_pct"] > noisy_cv:
+            x["flags"].append(f"NICHT BELASTBAR (CV {x['cv_pct']:.0f} %)")
+        if SYNC_PAT.search(x["benchmark"]) and x["median_ns"] < FSYNC_MIN_US * 1000:
+            x["flags"].append(f"SYNC<{FSYNC_MIN_US:g}us: kein wirksames fsync bzw. No-Op")
+        if "recall" in x["benchmark"].lower() and x["step"] not in recall_steps:
+            x["flags"].append("NUR_ZEIT: heisst Recall, exportiert aber keinen Recall")
+        if "always_sync" in x["benchmark"]:
+            for alt in ("manual_sync", "no_sync"):
+                o = by_name.get((x["step"], x["benchmark"].replace("always_sync", alt)))
+                if o and o["median_ns"] > x["median_ns"]:
+                    x["flags"].append(f"PAARUNG: {alt} langsamer als always_sync (Messartefakt)")
+                    o["flags"].append("PAARUNG: ohne Sync langsamer als mit Sync (Messartefakt)")
+        m = re.match(r"^(.*[/_=])(\d+)$", x["benchmark"])
+        if m:
+            groups[(x["step"], m.group(1))].append((int(m.group(2)), x))
+
+    for (_step, _g), items in groups.items():
+        items.sort(key=lambda t: t[0])
+        if len(items) < 3:
+            continue
+        p0, p1 = items[0][0], items[-1][0]
+        if p0 <= 0 or p1 / p0 < 8:
+            continue
+        tps = [x["tp_elems"] for _, x in items]
+        if not all(tps) or tps[-1] / tps[0] < 0.5 * (p1 / p0):
+            continue
+        meds = [x["median_ns"] for _, x in items]
+        b = (meds[-1] - meds[0]) / (p1 - p0)
+        a = meds[0] - b * p0
+        share = max(0.0, min(1.0, a / meds[-1])) if meds[-1] > 0 else 0.0
+        if max(meds) / min(meds) < 1.25 or share > 0.8:
+            for _, x in items:
+                x["flags"].append(
+                    f"SETUP_DOMINIERT: Arbeit x{p1 / p0:.0f}, Zeit x{meds[-1] / meds[0]:.2f}, "
+                    f"Fixanteil ~{share:.0%}: Bench misst Oeffnen/Schliessen, nicht die Last"
+                )
+
+
+def aggregate_criterion_rows(
+    raw: list[dict],
+    recall_steps: Optional[set[str]] = None,
+    noisy_cv: float = NOISY_CV,
+) -> list[dict]:
+    """Aggregiert Einzel-Criterion-Laeufe zu Median, Min, Max, MAD und CV %."""
+    if not raw:
+        return []
+    groups: dict = defaultdict(list)
+    for r in raw:
+        groups[(r["step"], r["benchmark"])].append(r)
+    agg: list[dict] = []
+    for (step, name), rs in sorted(groups.items()):
+        meds = [x["median_ns"] for x in rs]
+        means = [x["mean_ns"] for x in rs]
+        med = statistics.median(meds)
+        mean = statistics.mean(meds)
+        cv = statistics.stdev(meds) / mean * 100.0 if len(meds) > 1 and mean > 0 else None
+        last = rs[-1]
+        parts = step.split("__")
+        crate = parts[1] if len(parts) > 1 else step
+        agg.append(
+            {
+                "crate": crate,
+                "step": step,
+                "benchmark": name,
+                "runs": len(rs),
+                "median_ns": med,
+                "min_ns": min(meds),
+                "max_ns": max(meds),
+                "mad_ns": mad(meds),
+                "cv_pct": cv,
+                "skew": statistics.mean(means) / med if med > 0 else None,
+                "tp_elems": last.get("tp_elems"),
+                "tp_elems_s": (last["tp_elems"] / (med * 1e-9)) if last.get("tp_elems") and med > 0 else None,
+                "tp_bytes_s": (last["tp_bytes"] / (med * 1e-9)) if last.get("tp_bytes") and med > 0 else None,
+            }
+        )
+    plausibility_flags(agg, recall_steps or set(), noisy_cv=noisy_cv)
+    return agg
+
+
+def _load_telemetry_summary(run_dir: Path) -> dict[str, dict]:
+    tf = run_dir / "telemetry.csv"
+    if not tf.is_file():
+        return {}
+    out: dict[str, dict] = {}
+    try:
+        with open(tf, encoding="utf-8") as fh:
+            for row in csv.DictReader(fh):
+                step = row.get("schritt") or row.get("step") or ""
+                if step:
+                    out[step] = row
+    except OSError:
+        return {}
+    return out
+
+
+def compare_bench_runs(
+    dir_a: Path,
+    dir_b: Path,
+    out_md: Optional[Path] = None,
+) -> tuple[int, str, dict]:
+    """Vergleicht zwei Benchmark-Laeufe (3xMAD-Regressionsgate + Telemetrie-Pruefung)."""
+
+    def _load(p: Path) -> dict[str, tuple[float, float, float, bool, str]]:
+        f = p / "bench_results.csv"
+        if not f.exists():
+            return {}
+        with open(f, encoding="utf-8") as fh:
+            out = {}
+            for r in csv.DictReader(fh):
+                key = f"{r['crate']}/{r['benchmark']}"
+                out[key] = (
+                    float(r["median_ns"]),
+                    float(r["cv_pct"]) if r.get("cv_pct") else 0.0,
+                    float(r.get("mad_ns") or 0.0),
+                    r.get("belastbar", "ja") == "ja",
+                    r.get("step", ""),
+                )
+            return out
+
+    ba = _load(dir_a)
+    bb = _load(dir_b)
+    ta = _load_telemetry_summary(dir_a)
+    tb = _load_telemetry_summary(dir_b)
+
+    warnings: list[str] = []
+    for label, tel in (("A", ta), ("B", tb)):
+        degraded = [s for s, r in tel.items() if r.get("qualitaet") in ("DEGRADED", "INVALID")]
+        if degraded:
+            warnings.append(
+                f"Lauf {label}: {len(degraded)} Schritt(e) mit Qualitaet DEGRADED/INVALID ({', '.join(degraded[:5])})"
+            )
+
+    out = [
+        "# Benchmark-Vergleich",
+        "",
+        f"- **Baseline A:** `{dir_a}`",
+        f"- **Kandidat B:** `{dir_b}`",
+        "",
+        "Regressions-Gate: Fehler nur, wenn `Median_B > Median_A * 1.10` UND `Delta > 3 * max(MAD_A, MAD_B)` "
+        "UND beide Messungen belastbar (`belastbar == ja`).",
+        "",
+    ]
+    if warnings:
+        out += ["**Telemetrie-Warnungen:**"] + [f"- {w}" for w in warnings] + [""]
+
+    out += [
+        "| Benchmark | A | B | Delta | 3xMAD | Urteil |",
+        "|---|---:|---:|---:|---:|---|",
+    ]
+    regressions = 0
+    improvements = 0
+    compared = 0
+    for k in sorted(set(ba) & set(bb)):
+        compared += 1
+        (ma, _cva, mada, oka, _sa) = ba[k]
+        (mb, _cvb, madb, okb, _sb) = bb[k]
+        d = (mb - ma) / ma * 100.0 if ma else 0.0
+        m3 = 3.0 * max(mada, madb)
+        if abs(d) <= 5.0 and abs(mb - ma) <= m3:
+            continue
+        if not (oka and okb):
+            verdict = "NICHT BELASTBAR"
+        elif mb > ma * 1.10 and (mb - ma) > m3:
+            verdict = "REGRESSION"
+            regressions += 1
+        elif mb < ma * 0.90 and (ma - mb) > m3:
+            verdict = "schneller"
+            improvements += 1
+        else:
+            verdict = "im Rauschen"
+        out.append(f"| `{k}` | {fmt_ns(ma)} | {fmt_ns(mb)} | {d:+.1f} % | {fmt_ns(m3)} | {verdict} |")
+
+    out += ["", f"**Verglichene Benchmarks:** {compared} | **Schneller:** {improvements} | **Regressionen:** {regressions}"]
+    text = "\n".join(out) + "\n"
+    if out_md is not None:
+        out_md.parent.mkdir(parents=True, exist_ok=True)
+        out_md.write_text(text, encoding="utf-8")
+    summary = {
+        "compared": compared,
+        "regressions": regressions,
+        "improvements": improvements,
+        "warnings": warnings,
+    }
+    return (1 if regressions else 0), text, summary

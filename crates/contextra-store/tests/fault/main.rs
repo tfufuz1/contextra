@@ -1,0 +1,23 @@
+// Harness binary `fault` — consolidated integration tests (WP-B1 / DEC-23).
+#![cfg(not(loom))]
+#![allow(dead_code, unused_imports)]
+
+mod append_failure_no_deadlock;
+#[cfg(feature = "test-hooks")]
+mod commit_core_batch_rollback;
+mod commit_rollback_batch_scoped;
+mod disk_full_during_write;
+mod failed_commit_seq_gap_restart;
+mod fault_instance_isolation;
+mod fsync_timeout_rollback;
+#[cfg(feature = "test-hooks")]
+mod group_commit_fault_injection;
+mod group_commit_flush_race;
+mod group_commit_overlapping_batch_rollback;
+mod group_commit_test;
+mod group_commit_timeout;
+mod wal_flusher_rollback;
+mod wal_hmac_rollback_race;
+mod wal_lifecycle_crash_point_matrix;
+mod wal_poison_causes;
+mod wal_torn_write_fault_injection;
