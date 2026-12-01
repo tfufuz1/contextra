@@ -1,18 +1,18 @@
 # AGENTS.md — `contextra-ingest`
 
-> **STATUS: DEPRECATED / ZUM RÜCKBAU VORGESEHEN (`D-32`, `WP R0.3`).**
+> **STATUS: DEPRECATED / ZUM RÜCKBAU VORGESEHEN (`D-32`, `WP R0.3b`).**
 > Norm-Rangfolge (`docs/SPEC.md` §2): `docs/SPEC.md` (MSA v3.1) → `docs/ENTSCHEIDUNGEN.md` (`D-32`) → `capabilities.toml` → Code am HEAD.
 
 | Merkmal | Wert |
 |---|---|
 | Pfad / Ring / Klasse | `crates/contextra-ingest` / Ring 4 (Altlast) / – (nicht in `capabilities.toml`) |
 | Unsafe | nein (`#![forbid(unsafe_code)]`) |
-| Status | Kompiliert nicht; **Entfernung in `WP R0.3`** (`git rm -r crates/contextra-ingest/`) |
+| Status | Kompiliert nicht; **Entfernung in `WP R0.3b`** (`git rm -r crates/contextra-ingest/`) |
 
 ## 1. Kontextschonende Lesereihenfolge
 1. `AGENTS.md` (diese Datei)
 2. `STATUS.md` (bestätigt Rückbau-Status `WP-01`)
-3. `PLAN.md` (nur `WP-01` für die Löschung in `R0.3`)
+3. `PLAN.md` (nur `WP-01` für die Löschung in `R0.3b`)
 4. `API.md` / `SPEC.md` (nur bei Migration von UTF-8/Markdown-Chunking-Konzepten nach `crates/contextra`)
 
 ## 2. Synchronisations-Trigger-Matrix

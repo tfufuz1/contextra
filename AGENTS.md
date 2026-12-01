@@ -14,8 +14,8 @@ Contextra ist eine eingebettete, durable hybride Speicher- und Abrufmaschine fü
 ## 2. Normative Rangfolge & Minimal Context Principle
 
 Bei Widerspruch gewinnt die niedrigere Rangzahl (`docs/SPEC.md` §2):
-1. `docs/SPEC.md` (MSA v3.0 — eingefrorene Master-Spezifikation)
-2. `docs/ENTSCHEIDUNGEN.md` (Entscheidungsregister `D-01`..`D-36`)
+1. `docs/SPEC.md` (MSA v3.1 — eingefrorene Master-Spezifikation)
+2. `docs/ENTSCHEIDUNGEN.md` (Rev. 5, Entscheidungsregister `D-01`..`D-37`)
 3. `capabilities.toml` (Ring-Hierarchie 0→1→2→3→4, erlaubte interne Abhängigkeiten, Unsafe-Inseln)
 4. Grüner Code am `HEAD`
 5. Crate-Doku (`crates/<crate>/{AGENTS,STATUS,SPEC,API,PLAN}.md`)

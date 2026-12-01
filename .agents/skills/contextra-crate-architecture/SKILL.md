@@ -2,7 +2,7 @@
 name: contextra-crate-architecture
 description: >-
   Use this skill when adding or removing internal crate dependencies, modifying
-  capabilities.toml or Cargo.toml workspace edges, consolidating crates (e.g., R3.1),
+  capabilities.toml or Cargo.toml workspace edges, consolidating crates (e.g., R2.4/R3.1),
   or verifying Ring 0-4 architectural boundaries and cycle freedom.
 ---
 
@@ -19,7 +19,7 @@ Jede neue Kante zwischen Contextra-Crates erfordert **im selben PR** drei synchr
 
 ## 2. Ring-Invarianten
 
-- **Ring 0** (`contextra-types`, `contextra-ports`, `contextra-sys`, `contextra-simd`, `contextra-store`, `contextra-mvcc`, `contextra-text`, `contextra-vector`, `contextra-graph`): strikt frei von `tokio` und höheren Ringen.
+- **Ring 0** (`contextra-types`, `contextra-ports`, `contextra-sync`, `contextra-mvcc`, `contextra-sys`, `contextra-simd`, `contextra-crypto`, `contextra-vector`, `contextra-text`, `contextra-graph`, `contextra-rank`): strikt frei von `tokio` und höheren Ringen.
 - **Ring 1→4:** Abhängigkeitspfeile zeigen ausschließlich streng abwärts (keine Zyklen, keine Aufwärtskanten).
 - **`unsafe`-Inseln:** Nur `contextra-sys` und `contextra-simd`.
 

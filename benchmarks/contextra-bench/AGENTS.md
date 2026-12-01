@@ -8,9 +8,9 @@
 | Ring / Klasse | Tooling / T |
 | Reife (Manifest) | stable |
 | Unsafe | nein (Workspace-Lint `unsafe_code = deny`) |
-| Interne Abhängigkeiten (Obergrenze, Manifest) | `contextra-db`, `contextra-ports`, `contextra-store`, `contextra-sys`, `contextra-text`, `contextra-types`, `contextra-vector` |
+| Interne Abhängigkeiten (SOLL `docs/SPEC.md` §3.1) | `contextra`, `contextra-engine` *(IST noch `contextra-db` bis `R2.4`, `D-28`)*, `contextra-ports`, `contextra-rank`, `contextra-store`, `contextra-text`, `contextra-types`, `contextra-vector` |
 | Features (`Cargo.toml`) | `default`, `external-benchmarks` |
-| Detailspezifikation | `benchmarks/README.md`; Befundlage: `docs/BENCHMARK_EVIDENCE_ANALYSE_2026-11-28.md` |
+| Detailspezifikation | `benchmarks/README.md`; Befundlage: `docs/benchmarks/BENCHMARK_EVIDENCE_ANALYSE_2026-11-28_Rev4.md` |
 | Testbefehl | `cargo test -p contextra-bench --locked` |
 
 ## Zweck und Module

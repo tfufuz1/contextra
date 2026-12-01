@@ -1,7 +1,7 @@
 # AGENTS.md — `contextra-store`
 
 > Crate-spezifische Sync- & Governance-Regeln. Ergänzen `/AGENTS.md` und `/CLAUDE.md`.
-> Norm-Rangfolge (`docs/SPEC.md` §2): `docs/SPEC.md` (MSA v3.0) → `capabilities.toml` → Code am HEAD → `SPEC.md` (Crate).
+> Norm-Rangfolge (`docs/SPEC.md` §2): `docs/SPEC.md` (MSA v3.1) → `capabilities.toml` → Code am HEAD → `SPEC.md` (Crate).
 
 | Merkmal | Wert |
 | --- | --- |
