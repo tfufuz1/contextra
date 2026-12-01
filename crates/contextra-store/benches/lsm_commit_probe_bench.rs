@@ -44,19 +44,31 @@ fn fs_type_of(path: &std::path::Path) -> String {
         .unwrap_or_else(|| "unbekannt".into())
 }
 
+/// Messverzeichnis wie in `redb_comparative_bench` (D-03): `BENCH_DATA_DIR`, sonst
+/// `target/bench-fsync-probe`. Nie das Standard-TMPDIR.
+fn bench_data_dir() -> std::path::PathBuf {
+    match std::env::var_os("BENCH_DATA_DIR") {
+        Some(dir) => std::path::PathBuf::from(dir),
+        None => std::path::PathBuf::from("target/bench-fsync-probe"),
+    }
+}
+
 fn bench_commit_probe(c: &mut Criterion) {
     let rt = Runtime::new().expect("tokio runtime");
     let mut group = c.benchmark_group("lsm_commit_probe");
     group.sample_size(10);
 
-    let fs_note = {
-        let tmp = TempDir::new().expect("tempdir");
-        fs_type_of(tmp.path())
-    };
+    let base = bench_data_dir();
+    std::fs::create_dir_all(&base).expect("bench data dir");
+    // Fail-closed: ohne echtes Blockmedium gibt es keine Zahl (siehe `require_real_fsync`).
+    contextra_testkit::bench_support::require_real_fsync()
+        .expect("durability benchmark requires a real block filesystem");
+    let fs_note = fs_type_of(&base);
     let valid = !matches!(fs_note.as_str(), "tmpfs" | "ramfs" | "overlay");
     eprintln!(
-        "[lsm_commit_probe] Dateisystem={fs_note} Messgueltigkeit={}",
-        if valid { "gueltig (sofern Medium real)" } else { "UNGUELTIG" }
+        "[lsm_commit_probe] Dateisystem={fs_note} Messgueltigkeit={} verschluesselt={}",
+        if valid { "gueltig (sofern Medium real)" } else { "UNGUELTIG" },
+        LsmConfig::default().encryption_passphrase.is_some(),
     );
 
     group.bench_function("single_writer_1put_per_commit", |b| {
@@ -64,7 +76,7 @@ fn bench_commit_probe(c: &mut Criterion) {
             let mut measured = Duration::ZERO;
             for _ in 0..iters {
                 // Setup außerhalb der Zeitnahme.
-                let tmp = TempDir::new().expect("tempdir");
+                let tmp = TempDir::new_in(&base).expect("tempdir in bench data dir");
                 let sink = Arc::new(InMemoryMetricsSink::new());
                 let engine = rt.block_on(async {
                     let config = LsmConfig {

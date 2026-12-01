@@ -291,8 +291,9 @@ pub(super) async fn scan_bounded(
         )
         .await?;
 
-    // 4. Apply limit (cursor is already handled via effective_start)
-    let mut results = Vec::new();
+    // 4. Apply limit (cursor is already handled via effective_start).
+    // Vorreservierung wie in `scan`: höchstens `limit` Ergebnisse, höchstens `map.len()` Kandidaten.
+    let mut results = Vec::with_capacity(limit.min(map.len()));
     let mut iter = map.into_iter();
 
     for (k, (v, seq)) in iter.by_ref() {
@@ -340,8 +341,10 @@ pub(super) async fn scan(
         )
         .await?;
 
-    // 4. Filter tombstones and apply limit
-    let mut results = Vec::new();
+    // 4. Filter tombstones and apply limit.
+    // Kapazität vorab reservieren: `map.len()` ist eine Obergrenze (Tombstones), das Limit
+    // begrenzt zusätzlich. Ohne Vorreservierung wächst der Vec je Verdopplung neu (PR 1, Messung).
+    let mut results = Vec::with_capacity(limit.map_or(map.len(), |l| l.min(map.len())));
     for (k, (v, seq)) in map {
         if (seq & TOMBSTONE_BIT) == 0 {
             results.push((k.to_vec(), v.to_vec()));
