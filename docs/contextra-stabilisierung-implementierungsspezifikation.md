@@ -65,6 +65,7 @@ Zwischen v2 (`c7189b8d7`) und `HEAD` (`be046583d`) wurden neun PRs gemergt (#610
 
 | WP | Titel | Befunde | Prio | Status | Scope / Crates |
 | --- | --- | --- | --- | --- | --- |
+| **WP-S1** | VNNI-`u8`-Kernel korrigieren (`_mm512_dpbusd_epi32` Bias-Korrektur), `KernelTable`/`Dispatcher` vereinheitlichen & alle SIMD-Pfade absichern | N-20 | **P0** | umgesetzt (HEAD `7e8e40b46`; Hardware-Lauf auf VNNI-CPU ausstehend) | `contextra-simd`, `contextra-vector` |
 | **WP-2B** | Seq-Gap Restart-Defekt beheben & WP-2 Rückweg zu Option A | N-10, D-26, D-05 | **P0** | offen | `contextra-store`, `contextra-crypto`, `contextra-mvcc` |
 | **WP-3B** | H-D Durability-Blocker & Fsync-/Poison-Härtung | N-11, D-04, N-6 | **P0** | offen | `contextra-store`, `contextra-durable-fs`, `docs/SPEC.md` |
 | **WP-6B** | Mess- und Gate-Kette fertigstellen (`wal_bench`, D-01, Runner, Synthetic) | N-17, D-01, D-08, B-01..03, L-04, L-05, R11, R12 | **P0** | teilw. erledigt | `tools/`, `contextra-store/benches/`, `contextra-vector/Cargo.toml`, `contextra-bench` |
@@ -353,6 +354,7 @@ pub struct GraphWriterState {
 - `proptest` über Dimensionen `1..=4097` (inkl. unaligned Byteslices): relative Abweichung zu `ScalarKernel` ≤ `1e-5`, 0 Panics.
 - `rg 'unsafe' crates/contextra-vector/src` bleibt **0 Treffer**.
 - Miri (skalare Pfade) + ASan (`contextra-simd`) grün.
+- **Nachtrag WP-S1 (N-20, HEAD `7e8e40b46`):** `_mm512_dpbusd_epi32` in `dot_product_u8_avx512vnni` und `cosine_similarity_parts_u8_avx512vnni` per exakter Bias-Korrektur (`b ^ 0x80` + `sum_a << 7` mod $2^{32}$) korrigiert; `avx512bw`-Fallback (`vpmovzxbw` + `vpmaddwd`) ergänzt; `hsum512_*` auf reines `avx512f` (ohne `avx512dq`) umgestellt; `KernelTable::for_target` als gemeinsame Quelle für freie Funktionen und `Dispatcher` vereinheitlicht; fail-closed `try_*_u8`-Fassaden in `contextra-vector` ergänzt. Verifiziert auf `AMD Ryzen 5 3500U` (`avx2`+`fma`), Assembly-Inspektion und algebraischem Modelltest; Hardware-Lauf auf AVX-512-VNNI-CPU steht noch aus.
 
 ---
 

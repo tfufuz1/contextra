@@ -456,3 +456,48 @@ fn test_s3_overflow_behavior() {
     let huge_dot = dot_product_distance(&huge_a, &huge_b).expect("valid distance calculation");
     assert!(huge_dot.is_infinite());
 }
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn simd_vs_scalar_u8_1_to_4097_unaligned(
+        dim in 1..=4097usize,
+        offset_a in 0..8usize,
+        offset_b in 0..8usize,
+        buf_a in prop::collection::vec(any::<u8>(), 4097 + 8),
+        buf_b in prop::collection::vec(any::<u8>(), 4097 + 8),
+    ) {
+        let a = &buf_a[offset_a..offset_a + dim];
+        let b = &buf_b[offset_b..offset_b + dim];
+
+        let exp_dot = dot_product_u8_scalar(a, b);
+        let exp_euc = euclidean_distance_sq_u8_scalar(a, b);
+        let exp_cos = cosine_similarity_parts_u8_scalar(a, b);
+
+        prop_assert_eq!(dot_product_u8(a, b).expect("valid dot_u8"), exp_dot);
+        prop_assert_eq!(euclidean_distance_sq_u8(a, b).expect("valid euc_sq_u8"), exp_euc);
+        prop_assert_eq!(cosine_similarity_parts_u8(a, b).expect("valid cosine_u8"), exp_cos);
+
+        let disp_auto = contextra_simd::Dispatcher::auto();
+        prop_assert_eq!(disp_auto.dot_product_u8(a, b).expect("auto dot_u8"), exp_dot);
+        prop_assert_eq!(disp_auto.euclidean_distance_sq_u8(a, b).expect("auto euc_sq_u8"), exp_euc);
+        prop_assert_eq!(disp_auto.cosine_similarity_parts_u8(a, b).expect("auto cosine_u8"), exp_cos);
+
+        #[cfg(target_arch = "x86_64")]
+        if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma") {
+            let disp_avx2 = contextra_simd::Dispatcher::new(contextra_simd::SimdTarget::Avx2);
+            prop_assert_eq!(disp_avx2.dot_product_u8(a, b).expect("avx2 dot_u8"), exp_dot);
+            prop_assert_eq!(disp_avx2.euclidean_distance_sq_u8(a, b).expect("avx2 euc_sq_u8"), exp_euc);
+            prop_assert_eq!(disp_avx2.cosine_similarity_parts_u8(a, b).expect("avx2 cosine_u8"), exp_cos);
+        }
+
+        #[cfg(target_arch = "x86_64")]
+        if std::arch::is_x86_feature_detected!("avx512f") {
+            let disp_avx512 = contextra_simd::Dispatcher::new(contextra_simd::SimdTarget::Avx512);
+            prop_assert_eq!(disp_avx512.dot_product_u8(a, b).expect("avx512 dot_u8"), exp_dot);
+            prop_assert_eq!(disp_avx512.euclidean_distance_sq_u8(a, b).expect("avx512 euc_sq_u8"), exp_euc);
+            prop_assert_eq!(disp_avx512.cosine_similarity_parts_u8(a, b).expect("avx512 cosine_u8"), exp_cos);
+        }
+    }
+}
