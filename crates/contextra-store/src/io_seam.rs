@@ -45,7 +45,12 @@ impl Vfs for RealFs {
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("tmp_file");
-        let tmp_path = parent.join(format!("{}.tmp.{}", file_name, std::process::id()));
+        let tmp_path = parent.join(format!(
+            "{}.tmp.{}.{}",
+            file_name,
+            std::process::id(),
+            crate::util::next_temp_file_counter()
+        ));
 
         // 1. Write to tmp file
         let mut f = std::fs::OpenOptions::new()

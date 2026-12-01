@@ -8,6 +8,7 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 description = "LSM-Tree storage engine for Contextra"
+autotests = false
 
 [package.metadata.contextra]
 ring = "1"
@@ -64,38 +65,38 @@ futures = "0.3"
 redb = "2"
 
 [[test]]
-name = "differential_redb"
-path = "tests/differential/redb_operation_sequence.rs"
+name = "core"
+path = "tests/core/main.rs"
 
 [[test]]
-name = "hmac_legacy_key_migration"
-path = "tests/hmac_legacy_key_migration.rs"
+name = "fault"
+path = "tests/fault/main.rs"
+required-features = ["fault-injection"]
+
+[[test]]
+name = "legacy"
+path = "tests/legacy/main.rs"
 required-features = ["legacy-wal-key"]
 
 [[test]]
-name = "wal_legacy_key_forced_migration"
-path = "tests/wal_legacy_key_forced_migration.rs"
-required-features = ["legacy-wal-key"]
+name = "differential"
+path = "tests/differential/main.rs"
 
 [[test]]
-name = "wal_legacy_key_tests"
-path = "tests/wal_legacy_key_tests.rs"
-required-features = ["legacy-wal-key"]
+name = "stress"
+path = "tests/stress/main.rs"
 
 [[test]]
-name = "wal_legacy_migration_crash"
-path = "tests/wal_legacy_migration_crash.rs"
-required-features = ["legacy-wal-key"]
+name = "loom_gate"
+path = "tests/loom_gate.rs"
 
 [[test]]
-name = "wal_legacy_key_retirement_marker"
-path = "tests/wal_legacy_key_retirement_marker.rs"
-required-features = ["legacy-wal-key"]
+name = "proc_fd_exhaustion"
+path = "tests/proc_fd_exhaustion.rs"
 
 [[test]]
-name = "wal_truncation_and_legacy_isolation"
-path = "tests/wal_truncation_and_legacy_isolation.rs"
-required-features = ["legacy-wal-key"]
+name = "proc_resource_leaks"
+path = "tests/proc_resource_leaks.rs"
 
 [[bench]]
 name = "sstable_bench"

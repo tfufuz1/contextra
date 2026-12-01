@@ -388,7 +388,7 @@ async fn test_system_pressure_wal_queue_backpressure_transition() {
 
 #[cfg(feature = "fault-injection")]
 #[tokio::test]
-async fn test_group_commit_leader_releases_commit_mutex_during_disk_io() {
+async fn test_group_commit_leader_holds_commit_mutex_during_disk_io_d26() {
     use crate::wal::{Action, Latch, TxMatch};
 
     let tmp = tempfile::TempDir::new().expect("temp dir");
@@ -426,8 +426,7 @@ async fn test_group_commit_leader_releases_commit_mutex_during_disk_io() {
     let storage_follower = Arc::clone(&storage);
     let follower_handle = tokio::spawn(async move { storage_follower.commit(tx_follower).await });
 
-    // Attempt to acquire commit_mutex while leader is delayed inside wal.append_batch().
-    // If commit_mutex was correctly released before disk I/O, try_lock() MUST succeed!
+    // Verify D-26 / DEC-11 invariant: commit_mutex MUST remain held while leader is inside wal.append_batch().
     let try_lock_res = storage.commit_mutex.try_lock();
     assert!(
         try_lock_res.is_err(),

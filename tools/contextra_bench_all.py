@@ -80,22 +80,56 @@ try:
 except ImportError:
     tomllib = None
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bench_lib import (  # noqa: E402
+    TelemetryWindow,
+    ensure_local_toolchain,
+    grade_quality,
+    probe_swap_activity,
+    run_proc_monitored,
+    thermal_cooldown,
+    wrap_command,
+    write_atomic,
+    write_csv_atomic,
+)
+
 REPO_URL = "https://github.com/tfufuz1/contextra"
 GROUPS = ["setup", "build", "check", "stress", "bench", "harness", "deep"]
 
 # crit = Criterion-Argumente; stress_runs = Testlaeufe je Crate (zyklisch par/t1/t2n); ladder = (Dokumente, Schritt, Dim)
+_LAPTOP_PROFILE = dict(
+    crit=["--warm-up-time", "0.5", "--measurement-time", "1.5", "--sample-size", "25"],
+    repeat=3,
+    ladder=[(2_000, 1_000, 128), (10_000, 2_000, 128), (25_000, 5_000, 128)],
+    stress_runs=2,
+    core_stress_runs=2,
+    stress_fast_build=True,
+    ignored=False,
+    fuzz=45,
+    bench_to=900,
+    loom_preempt=2,
+    loom_to=15,
+    miri_to=20,
+    san_to=20,
+    seeds=4,
+    adaptive=True,
+)
 PROFILES = {
     "smoke": dict(crit=["--warm-up-time", "0.3", "--measurement-time", "0.5", "--sample-size", "10"], repeat=1,
-                  ladder=[(10_000, 5_000, 128)], stress_runs=1, ignored=False, fuzz=30, bench_to=900,
-                  loom_preempt=2, loom_to=20, miri_to=30, san_to=30, seeds=2, adaptive=False),
+                  ladder=[(10_000, 5_000, 128)], stress_runs=1, core_stress_runs=1, stress_fast_build=True,
+                  ignored=False, fuzz=30, bench_to=900, loom_preempt=2, loom_to=20, miri_to=30, san_to=30, seeds=2,
+                  adaptive=False),
+    "laptop": dict(_LAPTOP_PROFILE),
+    "eco": dict(_LAPTOP_PROFILE),
     "standard": dict(crit=["--warm-up-time", "1", "--measurement-time", "3", "--sample-size", "50"], repeat=3,
                      ladder=[(10_000, 2_000, 128), (20_000, 5_000, 768), (100_000, 10_000, 128)], stress_runs=3,
-                     ignored=True, fuzz=300, bench_to=3600, loom_preempt=3, loom_to=90, miri_to=90, san_to=90,
-                     seeds=16, adaptive=True),
+                     core_stress_runs=6, stress_fast_build=False, ignored=True, fuzz=300, bench_to=3600,
+                     loom_preempt=3, loom_to=90, miri_to=90, san_to=90, seeds=16, adaptive=True),
     "max": dict(crit=["--warm-up-time", "3", "--measurement-time", "10", "--sample-size", "100"], repeat=5,
                 ladder=[(10_000, 2_000, 128), (20_000, 5_000, 768), (100_000, 10_000, 128),
-                        (1_000_000, 100_000, 128)], stress_runs=6, ignored=True, fuzz=600, bench_to=7200,
-                loom_preempt=4, loom_to=180, miri_to=180, san_to=180, seeds=32, adaptive=False),
+                        (1_000_000, 100_000, 128)], stress_runs=6, core_stress_runs=6, stress_fast_build=False,
+                ignored=True, fuzz=600, bench_to=7200, loom_preempt=4, loom_to=180, miri_to=180, san_to=180,
+                seeds=32, adaptive=False),
 }
 STRESS_FEATURES = ("fault-injection", "test-hooks", "inspect")  # zusaetzlich zu required-features der Test-Ziele
 MIN_FREE_GB = 8.0
@@ -308,6 +342,10 @@ def short(n: str) -> str:
 
 
 def step_fetch(ctx: Ctx, step: Step):
+    rc_off, _o, _e = capture(["cargo", "metadata", "--no-deps", "--offline", "--locked"], ctx.root, ctx.env, 120)
+    if rc_off == 0:
+        Path(step.log).write_text("offline cargo metadata ok (Cache vollstaendig)\n")
+        return "PASS", "Abhaengigkeiten offline im Cache vorhanden"
     with open(step.log, "w") as fh:
         r = run_proc(["cargo", "fetch", "--locked"], ctx.root, ctx.env, fh, 1800)
     return ("PASS", "Abhaengigkeiten geladen") if r.rc == 0 else ("FAIL", f"cargo fetch rc={r.rc} (Netz? Lockfile?)")
@@ -336,6 +374,10 @@ def step_metadata(ctx: Ctx, step: Step):
 def step_rust(ctx: Ctx, step: Step):
     add_cargo_to_path(ctx)
     pin = toolchain_pin(ctx.root)
+    ok_local, local_info = ensure_local_toolchain(ctx.root, ctx.env)
+    if ok_local:
+        Path(step.log).write_text(f"lokale Toolchain ok: {local_info}\n")
+        return "PASS", local_info
     log = []
     if not shutil.which("rustup"):
         if ctx.args.no_install:
@@ -674,56 +716,13 @@ def _child_limits(mem_limit_mb: float = 0.0) -> None:
 
 
 def run_proc(cmd: list, cwd: Path, env: dict, fh, timeout: int, mem_limit_mb: float = 0.0,
-             hard_mem_limit: bool = False) -> Res:
-    r = Res()
-    t0 = time.monotonic()
-    try:
-        p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=fh, stderr=subprocess.STDOUT, start_new_session=True,
-                             preexec_fn=(lambda: _child_limits(mem_limit_mb if hard_mem_limit else 0.0))
-                             if resource is not None else None)
-    except FileNotFoundError as e:
-        fh.write(f"Befehl nicht gefunden: {e}\n")
-        r.rc = 127
-        return r
-    except subprocess.SubprocessError as e:
-        fh.write(f"Kindprozess-Limits konnten nicht gesetzt werden: {e}\n")
-        r.rc = 125
-        return r
-    peak = 0.0
-    next_watch = 0.0
-    try:
-        while True:
-            pid, status, ru = os.wait4(p.pid, os.WNOHANG)
-            if pid == p.pid:
-                r.rc = os.waitstatus_to_exitcode(status)
-                r.user, r.sys = ru.ru_utime, ru.ru_stime
-                r.rss_mb = max(peak, ru.ru_maxrss / (1048576 if sys.platform == "darwin" else 1024))
-                break
-            now = time.monotonic()
-            if now - t0 > timeout:
-                ru = kill_group(p)
-                r.timeout = True
-                if ru:
-                    r.user, r.sys = ru.ru_utime, ru.ru_stime
-                r.rss_mb = max(peak, ru.ru_maxrss / (1048576 if sys.platform == "darwin" else 1024) if ru else 0.0)
-                break
-            if now >= next_watch:
-                next_watch = now + 1.0
-                cur = group_rss_mb(p.pid)
-                peak = max(peak, cur)
-                if mem_limit_mb and cur > mem_limit_mb:
-                    ru = kill_group(p)
-                    r.mem_exceeded = True
-                    if ru:
-                        r.user, r.sys = ru.ru_utime, ru.ru_stime
-                    r.rss_mb = max(peak, cur)
-                    break
-            time.sleep(0.1)
-    except KeyboardInterrupt:
-        kill_group(p)
-        raise
-    r.wall = time.monotonic() - t0
-    return r
+             hard_mem_limit: bool = False, sample_sensors: bool = False):
+    return run_proc_monitored(
+        cmd, cwd, env, fh, timeout,
+        mem_limit_mb=mem_limit_mb,
+        hard_mem_limit=hard_mem_limit,
+        sample_sensors=sample_sensors,
+    )
 
 
 
@@ -748,12 +747,15 @@ class Ctx:
         self.mem_limit_mb = args.mem_limit_gib * 1024 if args.mem_limit_gib else 0.8 * self.mem_total_mb
         base = Path(args.data_dir).resolve() / f"contextra-bench-{os.getpid()}" if args.data_dir else outdir / "tmp"
         self.data_dir = base
+        self.own_data_dir = True
         self.gate_blocked = False       # Messumgebung verletzt: bench/harness werden uebersprungen
         self.env_invalid: list = []     # Verstoesse, die bei --allow-dirty-env zu UNGUELTIG fuehren
         self.durability_valid = True    # fsync im Messverzeichnis wirksam?
         self.fsync: dict = {}
         self.meta: dict = {}
         self.manifest_orig: dict = {}
+        self.telemetry_rows: list = []
+        self.clippy_rows: list = []
         self.host = ""
         self.nightly = self._nightly()
         self.env = os.environ.copy()
@@ -810,6 +812,8 @@ class Step:
         self.force_invalid = False
         self.validity = ""
         self.reason = ""
+        self.quality = ""
+        self.telemetry: dict = {}
         self.t0 = 0.0
 
 
@@ -977,6 +981,7 @@ def load_budgets(ctx: Ctx) -> dict:
 
 def step_messumgebung(ctx: Ctx, step: Step):
     a = ctx.args
+    strict_gate = bool(getattr(a, "strict_gate", False))
     block, flag, info = [], [], []
     ctx.data_dir.mkdir(parents=True, exist_ok=True)
     ctx.env["TMPDIR"] = str(ctx.data_dir)          # TempDir::new() der Benches/Tests landet auf dem Messmedium
@@ -984,15 +989,25 @@ def step_messumgebung(ctx: Ctx, step: Step):
     flag_tune = tune_system(ctx) if a.tune else []
     quiet, lpc = wait_quiet(ctx, 0 if ctx.smoke else a.quiet_wait_min)
     if not quiet:
-        block.append(f"Last {lpc:.2f} je CPU (Grenze {LOAD_PER_CPU_MAX})")
+        if strict_gate:
+            block.append(f"Last {lpc:.2f} je CPU (Grenze {LOAD_PER_CPU_MAX})")
+        else:
+            flag.append(f"Last {lpc:.2f} je CPU (Grenze {LOAD_PER_CPU_MAX}; Messungen werden ggf. DEGRADED markiert)")
     gov = sh("cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null")
     if gov and gov != "performance":
-        block.append(f"CPU-Governor `{gov}` (--tune oder cpupower frequency-set -g performance)")
+        if strict_gate:
+            block.append(f"CPU-Governor `{gov}` (--tune oder cpupower frequency-set -g performance)")
+        else:
+            flag.append(f"CPU-Governor `{gov}` (kein `performance`; im Bericht vermerkt)")
     if sh("cat /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null") == "0":
         info.append("Turbo aktiv (Taktschwankungen moeglich)")
     sw = swap_used_mb()
     if sw > 1:
-        block.append(f"Swap in Benutzung ({sw:.0f} MiB; --tune versucht swapoff, sonst `sudo swapoff -a`)")
+        sw_act = probe_swap_activity(0.5 if not ctx.smoke else 0.0)
+        if sw_act["active_thrashing"] or strict_gate:
+            block.append(f"Swap in Benutzung ({sw:.0f} MiB, I/O={sw_act['swap_io_pages']} Seiten; --tune versucht swapoff, sonst `sudo swapoff -a`)")
+        else:
+            flag.append(f"Swap belegt ({sw:.0f} MiB), aber ruhend (0 Seiten I/O -> kein Messabbruch)")
     if ctx.mem_total_mb and ctx.mem_total_mb < 6 * 1024:
         flag.append("unter 6 GiB RAM: lto=fat-Builds und scale-Laeufe koennen scheitern (OOM); --jobs 1 empfohlen")
     free = shutil.disk_usage(ctx.root).free / 2**30
@@ -1110,7 +1125,7 @@ def write_env(ctx: Ctx) -> None:
          f"fsync_probe: {json.dumps(ctx.fsync)}",
          f"durability_valid: {ctx.durability_valid}", f"env_verstoesse: {ctx.env_invalid}",
          f"native: {ctx.args.native}", f"argv: {m.get('argv')}"]
-    (O / "env.txt").write_text(sanitize_paths("\n".join(L) + "\n", ctx.root))
+    write_atomic(O / "env.txt", sanitize_paths("\n".join(L) + "\n", ctx.root))
 
 
 def save_worktree(ctx: Ctx) -> None:
@@ -1311,24 +1326,40 @@ def make_stress(crate: str) -> Callable:
         req = required_features(pkg)
         unresolved = sorted(f for f in req if "/" not in f and not f.startswith("dep:") and f not in pkg["features"])
         feats = sorted(set(f for f in STRESS_FEATURES if f in pkg["features"]) | req)
+
+        s_env = dict(ctx.env)
+        if not getattr(ctx.args, "jobs", None):
+            s_env["CARGO_BUILD_JOBS"] = str(compute_safe_build_jobs(ctx.ncpu, mem_available_mb() / 1024.0))
+        fast_build_arg = getattr(ctx.args, "stress_fast_build", None)
+        fast_build = bool(ctx.prof.get("stress_fast_build", False)) if fast_build_arg is None else bool(fast_build_arg)
+        if fast_build:
+            # Nur fuer Stress-Testkompilierung: verhindert 3600s-Link-Timeouts bei kleinem RAM
+            s_env["CARGO_PROFILE_RELEASE_LTO"] = "off"
+            s_env["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"] = "4"
+
+        runner_pref = getattr(ctx.args, "stress_runner", "auto")
+        has_nextest = shutil.which("cargo-nextest", path=s_env.get("PATH")) is not None
+        use_nextest = (runner_pref == "nextest") or (runner_pref == "auto" and has_nextest)
+
         base = ["cargo", "test", "--release", "-p", crate, "--locked", "--no-fail-fast"]
-        if feats:
-            base += ["--features", ",".join(feats)]
+        feat_args = ["--features", ",".join(feats)] if feats else []
         excluded: set = set()
+        feature_fallback_fail = False
         acc = defaultdict(list)
         fail_msgs: dict = {}
         hangs, timeouts, bins_all, rc_bad = [], 0, [], 0
         executed, run_clean = [], {}
         with open(step.log, "w") as fh:
-            # 1) Kompilierung mit Isolierung kaputter Test-Ziele
+            # 1) Kompilierung mit Isolierung kaputter Test-Ziele und Feature-Fallback
             for _ in range(8):
                 sel = test_targets(pkg, excluded)
                 if not sel:
                     return "SKIPPED", "LUECKE: keine Testziele (oder alle nicht kompilierbar)"
-                fh.write(f"\n$ {' '.join(base + ['--no-run'] + sel)}\n")
+                cmd_build = base + feat_args + ["--no-run"] + sel
+                fh.write(f"\n$ {' '.join(cmd_build)}\n")
                 fh.flush()
                 pos = fh.tell()
-                r = run_proc(base + ["--no-run"] + sel, ctx.root, ctx.env, fh, int(TEST_TIMEOUT * ctx.args.timeout_faktor))
+                r = run_proc(cmd_build, ctx.root, s_env, fh, int(TEST_TIMEOUT * ctx.args.timeout_faktor))
                 step.cpu_user += r.user
                 step.cpu_sys += r.sys
                 step.rss_mb = max(step.rss_mb, r.rss_mb)
@@ -1337,13 +1368,20 @@ def make_stress(crate: str) -> Callable:
                 fh.flush()
                 chunk = read(Path(step.log))[pos:]
                 bad = set(re.findall(r'could not compile `[^`]+` \(test "([^"]+)"\)', chunk))
+                if not bad and feat_args and "could not compile" in chunk:
+                    feature_fallback_fail = True
+                    fh.write("\n# FEATURE_BUILD_FAIL: Fallback auf Default-Features fuer Stresslauf\n")
+                    fh.flush()
+                    feat_args = []
+                    continue
                 if r.timeout or not (bad - excluded):
                     return "FAIL", "Build der Tests fehlgeschlagen: " + (first_errors(chunk) or "Timeout/unbekannt") + \
                         (f" | {diagnose(chunk, r.rc)}" if diagnose(chunk, r.rc) else "")
                 excluded |= bad
+
             runs = ctx.prof["stress_runs"]
             if crate.removeprefix("contextra-") in CORE_STRESS and not ctx.smoke:
-                runs = max(runs, ctx.args.core_stress_runs)
+                runs = max(runs, ctx.prof.get("core_stress_runs", ctx.args.core_stress_runs))
             if ctx.args.stress_runs:
                 runs = ctx.args.stress_runs
             modes = [("par", []), ("t1", ["--test-threads=1"]), ("t2n", [f"--test-threads={2 * ctx.ncpu}"])]
@@ -1351,12 +1389,20 @@ def make_stress(crate: str) -> Callable:
             if ctx.prof["ignored"]:
                 variants.append(("ign", ["--include-ignored", "--test-threads=1"]))
             labels_main = [v[0] for v in variants if v[0] != "ign"]
+
             for label, margs in variants:
-                cmd = base + test_targets(pkg, excluded) + ["--"] + margs
+                if use_nextest:
+                    cmd = ["cargo", "nextest", "run", "--release", "-p", crate, "--locked", "--no-fail-fast"] + feat_args + test_targets(pkg, excluded)
+                    if label == "ign":
+                        cmd += ["--run-ignored", "all", "--test-threads", "1"]
+                    elif label.startswith("t1#"):
+                        cmd += ["--test-threads", "1"]
+                else:
+                    cmd = base + feat_args + test_targets(pkg, excluded) + ["--"] + margs
                 fh.write(f"\n##### {label}: {' '.join(cmd)}\n")
                 fh.flush()
                 pos = fh.tell()
-                r = run_proc(cmd, ctx.root, ctx.env, fh, int(TEST_TIMEOUT * ctx.args.timeout_faktor), ctx.mem_limit_mb)
+                r = run_proc(cmd, ctx.root, s_env, fh, int(TEST_TIMEOUT * ctx.args.timeout_faktor), ctx.mem_limit_mb)
                 fh.flush()
                 step.cpu_user += r.user
                 step.cpu_sys += r.sys
@@ -1378,9 +1424,8 @@ def make_stress(crate: str) -> Callable:
                     hangs.append(f"{label}: " + (f"{open_[0]}::{open_[1]}" if open_ else "unbekannter Test"))
                 elif r.rc != 0:
                     rc_bad += 1
-                    if r.rc is not None and r.rc < 0:  # Signal: Absturz statt Testfehler
+                    if r.rc is not None and r.rc < 0:
                         hangs.append(f"{label}: ABSTURZ durch Signal {-r.rc}" + (f" in {open_[0]}::{open_[1]}" if open_ else ""))
-        # Fehlt ein Test in einem nicht sauberen Lauf, ist das ein Abbruch/Crash (Plan: Modus sichtbar machen)
         for key, res in acc.items():
             present = {l for l, _ in res}
             for l in executed:
@@ -1403,12 +1448,15 @@ def make_stress(crate: str) -> Callable:
                                                   for (b, t), res in sorted(acc.items())])
         put_data(ctx.outdir, "testbins", step.name, [[crate] + list(b) for b in bins_all])
         step.metrics.update(tests=len(acc), rot=red, flaky=flaky, hangs=len(hangs), timeouts=timeouts,
-                            laeufe=len(executed), ausgeschlossene_ziele=",".join(sorted(excluded)))
+                            laeufe=len(executed), ausgeschlossene_ziele=",".join(sorted(excluded)),
+                            feature_build_fail=int(feature_fallback_fail))
         detail = (f"{len(acc)} Tests, {red} rot, {flaky} flaky, {len(hangs)} Hang/Timeout/Crash, {len(executed)} Laeufe"
+                  + (f" [{ 'nextest' if use_nextest else 'cargo' }{' +fast-build' if fast_build else ''}]")
+                  + (", FEATURE_BUILD_FAIL (Fallback lief)" if feature_fallback_fail else "")
                   + (f", nicht kompilierbare Ziele: {sorted(excluded)}" if excluded else "")
-                  + (f", Features {feats}" if feats else "")
+                  + (f", Features {feats}" if feat_args and feats else "")
                   + (f", FEATURE-LUECKE: {unresolved} nicht definiert" if unresolved else ""))
-        bad = red or flaky or hangs or rc_bad or excluded or unresolved
+        bad = red or flaky or hangs or rc_bad or excluded or unresolved or feature_fallback_fail
         return ("FAIL" if bad else "PASS"), detail
     return fn
 
@@ -1604,8 +1652,39 @@ def step_unsafe_inventory(ctx: Ctx, step: Step):
     step.metrics.update({f"unsafe_{k}": v for k, v in rows.items() if v})
     tot = {k: v for k, v in rows.items() if v}
     Path(step.log).write_text(json.dumps(rows, indent=1))
-    return "PASS", f"{sum(tot.values())} unsafe in {len(tot)} Crates (alle erhalten Miri/ASan): " + \
+    return "PASS", f"{sum(tot.values())} unsafe in {len(tot)} Crates (Miri/ASan-Status siehe Abdeckungsmatrix): " + \
         ", ".join(f"{k}={v}" for k, v in sorted(tot.items(), key=lambda kv: -kv[1]))
+
+
+def step_clippy_per_crate(ctx: Ctx, step: Step):
+    """Lintet jedes ausgewaehlte Crate isoliert (--no-deps), damit Fehler in Ring 0 nicht alles abbrechen."""
+    crates = selected_crates(ctx)
+    bad_crates, ok_crates, clippy_rows = [], [], []
+    with open(step.log, "w") as fh:
+        for c in crates:
+            sc = short(c)
+            cmd = ["cargo", "clippy", "-p", c, "--no-deps", "--all-targets", "--locked", "--", "-D", "warnings"]
+            fh.write(f"\n$ {' '.join(cmd)}\n")
+            fh.flush()
+            pos = fh.tell()
+            r = run_proc(cmd, ctx.root, ctx.env, fh, 1800)
+            fh.flush()
+            step.cpu_user += r.user
+            step.cpu_sys += r.sys
+            step.rss_mb = max(step.rss_mb, r.rss_mb)
+            chunk = read(Path(step.log))[pos:]
+            errs = len(re.findall(r"^error(?:\[\w+\])?:", chunk, re.M))
+            st = "PASS" if r.rc == 0 else "FAIL"
+            if r.rc == 0:
+                ok_crates.append(sc)
+            else:
+                bad_crates.append(f"{sc}({errs or r.rc})")
+            clippy_rows.append([sc, st, errs, round(r.wall, 1), first_errors(chunk) if r.rc != 0 else "ok"])
+    ctx.clippy_rows = clippy_rows
+    write_csv_atomic(ctx.outdir / "clippy_by_crate.csv", ["crate", "status", "fehler", "sekunden", "detail"], clippy_rows, root=ctx.root)
+    if bad_crates:
+        return "FAIL", f"{len(ok_crates)}/{len(crates)} Crates gruen; rot: {', '.join(bad_crates[:10])}"
+    return "PASS", f"alle {len(ok_crates)} Crates ohne Clippy-Fehler (--no-deps)"
 
 
 def step_panic_surface(ctx: Ctx, step: Step):
@@ -1758,7 +1837,7 @@ def build_plan(ctx: Ctx, groups: set) -> list:
 
 def bench_flags(ctx: Ctx, bud: dict) -> list:
     flags = list(ctx.prof["crit"])
-    if bud.get("args") and not ctx.smoke:
+    if bud.get("args") and not ctx.smoke and ctx.args.profil not in ("laptop", "eco"):
         flags = list(bud["args"])
     flags.append("--noplot")
     a = ctx.args
@@ -1766,6 +1845,8 @@ def bench_flags(ctx: Ctx, bud: dict) -> list:
         flags += ["--baseline", a.baseline]
     if a.save_baseline:
         flags += ["--save-baseline", a.save_baseline]
+    if getattr(a, "filter", None):
+        flags.append(a.filter)
     return flags
 
 
@@ -1780,9 +1861,12 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
     patch_needed: dict = defaultdict(list)
 
     # ---- Bench-Ziele: einzeln bauen, dann messen (Zeitbudget je Ziel, Kind-Erkennung, Manifest-Defekt) ----
+    bench_filter = {x.strip() for x in a.bench.split(",") if x.strip()} if getattr(a, "bench", None) else None
     for c in crates:
         for t in ctx.pkgs[c]["targets"]:
             if "bench" not in t["kind"]:
+                continue
+            if bench_filter and t["name"] not in bench_filter:
                 continue
             feat = ["--features", ",".join(t["req"])] if t["req"] else []
             base = ["cargo", "bench", "-p", c, "--bench", t["name"], "--locked"] + feat
@@ -1818,8 +1902,7 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
     S.append(Step("check", "unsafe_inventar", py=step_unsafe_inventory, cargo=False))
     S.append(Step("check", "panic_flaeche", py=step_panic_surface, cargo=False))
     S.append(Step("check", "fmt", ["cargo", "fmt", "--all", "--", "--check"], timeout=900, dep="cargo_fetch"))
-    S.append(Step("check", "clippy", ["cargo", "clippy"] + scope + ["--all-targets", "--locked", "--", "-D", "warnings"],
-                  timeout=5400, dep="cargo_fetch"))
+    S.append(Step("check", "clippy", py=step_clippy_per_crate, timeout=5400, dep="cargo_fetch"))
     S.append(Step("check", "check_tooling", py=step_check_tooling, dep="cargo_fetch", cargo=False, timeout=7200))
     S.append(Step("check", "deny", ["cargo", "deny", "check"], timeout=1800, dep="check_tooling"))
     S.append(Step("check", "audit", ["cargo", "audit"], timeout=1800, dep="check_tooling"))
@@ -1913,7 +1996,10 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
 def ensure_disk(ctx: Ctx) -> bool:
     if free_gb(ctx.root) >= ctx.args.min_free_gb:
         return True
-    for sub in ("debug", "loom", "miri", "asan", "tsan"):  # im Messlauf nicht gebraucht bzw. neu erzeugbar
+    prune_subs = ("loom", "miri", "asan", "tsan")
+    if getattr(ctx.args, "allow_target_prune", False):
+        prune_subs = ("debug",) + prune_subs
+    for sub in prune_subs:
         shutil.rmtree(ctx.target_dir / sub, ignore_errors=True)
     return free_gb(ctx.root) >= ctx.args.min_free_gb
 
@@ -1966,6 +2052,10 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
         return
     step.t0 = time.time()
     if step.group in ("bench", "harness") and not ctx.smoke:  # nach Builds/Stress erst beruhigen lassen
+        if not getattr(ctx.args, "no_cooldown", False):
+            cool_c = getattr(ctx.args, "cool_target_c", 82.0)
+            cool_w = getattr(ctx.args, "cool_wait_sec", 90.0)
+            thermal_cooldown(cool_c, cool_w)
         quiet, lpc = wait_quiet(ctx, ctx.args.quiet_wait_min)
         step.metrics.update(last_je_cpu_vor=round(lpc, 2), swap_mb_vor=round(swap_used_mb()))
         if not quiet:
@@ -1995,8 +2085,14 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
     timed_out = mem_hit = False
     rc = 0
     total, run, last_text = step.repeat, 0, ""
+    tw = TelemetryWindow() if step.group in ("bench", "harness") else None
+    if tw is not None:
+        tw.start()
+    temp_peak = None
+    mem_min = None
+    cmd_exec = wrap_command(step.cmd, cpu_affinity=getattr(ctx.args, "cpu_affinity", None)) if step.group in ("bench", "harness") else step.cmd
     with open(step.log, "w") as fh:
-        fh.write(f"$ {' '.join(step.cmd)}\n# cwd={cwd} wiederholungen={step.repeat} timeout={timeout}s "
+        fh.write(f"$ {' '.join(cmd_exec)}\n# cwd={cwd} wiederholungen={step.repeat} timeout={timeout}s "
                  f"speicherlimit={mem / 1024:.1f}GiB TMPDIR={env.get('TMPDIR', '')}\n\n")
         while run < total:
             if step.crit_base:
@@ -2005,9 +2101,14 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
                 fh.write(f"\n##### Lauf {run + 1}/{total}\n")
             fh.flush()
             pos = fh.tell()
-            r = run_proc(step.cmd, cwd, env, fh, timeout, mem, hard_mem_limit=step.group == "harness")
+            r = run_proc(cmd_exec, cwd, env, fh, timeout, mem, hard_mem_limit=step.group == "harness",
+                         sample_sensors=(tw is not None))
             fh.flush()
             u, s, rss = u + r.user, s + r.sys, max(rss, r.rss_mb)
+            if r.temp_peak_c is not None:
+                temp_peak = r.temp_peak_c if temp_peak is None else max(temp_peak, r.temp_peak_c)
+            if r.mem_avail_min_mb is not None:
+                mem_min = r.mem_avail_min_mb if mem_min is None else min(mem_min, r.mem_avail_min_mb)
             rc, timed_out, mem_hit = r.rc, r.timeout, r.mem_exceeded
             last_text = read(Path(step.log))[pos:]
             if step.post:
@@ -2050,6 +2151,21 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
         step.detail += " | " + hint
     step.detail = step.detail.strip()
     apply_validity(step, ctx)
+    if tw is not None:
+        tel = tw.finish(temp_peak_c=temp_peak, mem_avail_min_mb=mem_min)
+        qual, q_reasons, q_notes = grade_quality(
+            tel,
+            is_durability=(step.crate in DURABILITY_CRATES),
+            durability_valid=ctx.durability_valid,
+        )
+        step.quality = qual
+        step.telemetry = tel
+        ctx.telemetry_rows.append([
+            step.name, step.status, qual,
+            tel.get("temp_before_c"), tel.get("temp_peak_c"), tel.get("temp_after_c"),
+            tel.get("swap_io_pages"), tel.get("major_faults"), tel.get("governor"),
+            step.rss_mb, "; ".join(q_reasons + q_notes),
+        ])
     # verwaiste Temp-Dateien (abgebrochene Laeufe) im Messmedium wegraeumen
     if step.group in ("bench", "harness"):
         try:
@@ -2170,22 +2286,31 @@ def coverage_matrix(steps: list, crates: list) -> list:
 def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> None:
     O = ctx.outdir
     rows = [dict(nr=i, gruppe=s.group, schritt=s.name, status=s.status, rc=s.rc, sekunden=s.seconds, cpu_user_s=s.cpu_user,
-                 cpu_sys_s=s.cpu_sys, rss_mb=s.rss_mb, detail=sanitize_paths(s.detail, ctx.root), validitaet=s.validity,
+                 cpu_sys_s=s.cpu_sys, rss_mb=s.rss_mb, quality=getattr(s, "quality", ""),
+                 detail=sanitize_paths(s.detail, ctx.root), validitaet=s.validity,
                  log=os.path.relpath(s.log, O) if s.log else "", befehl=sanitize_paths(" ".join(s.cmd), ctx.root),
                  hinweis=sanitize_paths(s.note, ctx.root), metrics=s.metrics)
             for i, s in enumerate(steps)]
-    (O / "results.json").write_text(sanitize_paths(
-        json.dumps({"meta": meta, "steps": rows}, indent=2, ensure_ascii=False, default=str),
-        ctx.root,
-    ))
+    write_atomic(
+        O / "results.json",
+        sanitize_paths(json.dumps({"meta": meta, "steps": rows}, indent=2, ensure_ascii=False, default=str), ctx.root),
+    )
     if rows:
-        buf = []
         import io as _io
         sio = _io.StringIO()
         w = csv.DictWriter(sio, fieldnames=[k for k in rows[0] if k != "metrics"])
         w.writeheader()
         w.writerows([{k: v for k, v in r.items() if k != "metrics"} for r in rows])
-        (O / "results.csv").write_text(sanitize_paths(sio.getvalue(), ctx.root))
+        write_atomic(O / "results.csv", sanitize_paths(sio.getvalue(), ctx.root))
+    tel_rows = getattr(ctx, "telemetry_rows", None)
+    if tel_rows:
+        write_csv_atomic(
+            O / "telemetry.csv",
+            ["schritt", "status", "qualitaet", "temp_vor_c", "temp_peak_c", "temp_nach_c",
+             "swap_io_seiten", "major_faults", "governor", "rss_mb", "gruende"],
+            tel_rows,
+            root=ctx.root,
+        )
     cnt = defaultdict(int)
     for s in steps:
         cnt[s.status] += 1
@@ -2317,7 +2442,7 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
                      sum(v.get(k, 0) for k in GAP)] for g, v in ((g, bg[g]) for g in GROUPS if g in bg)])
     L += ["", "## Alle Schritte", ""] + table(["Gruppe", "Schritt", "Status", "Sek", "CPU s", "RSS MiB", "Detail"],
           [[s.group, f"`{s.name}`", s.status, s.seconds, round(s.cpu_user + s.cpu_sys, 1), s.rss_mb, s.detail[:140]] for s in steps])
-    (O / "summary.md").write_text(sanitize_paths("\n".join(L) + "\n", ctx.root))
+    write_atomic(O / "summary.md", sanitize_paths("\n".join(L) + "\n", ctx.root))
 
 
 def write_failures(ctx: Ctx, steps: list) -> None:
@@ -2328,7 +2453,7 @@ def write_failures(ctx: Ctx, steps: list) -> None:
             L += [f"## `{s.name}` - {s.status}", "", s.detail[:600], ""]
             if s.log and Path(s.log).exists():
                 L += ["```", *read(Path(s.log)).splitlines()[-200:], "```", ""]
-    (ctx.outdir / "failures.md").write_text(sanitize_paths("\n".join(L) + "\n", ctx.root))
+    write_atomic(ctx.outdir / "failures.md", sanitize_paths("\n".join(L) + "\n", ctx.root))
 
 
 def archive_logs(ctx: Ctx) -> None:
@@ -2357,9 +2482,9 @@ def compare_runs(a: Path, b: Path) -> int:
            "| Benchmark | A | B | Delta | 3xMAD | Urteil |", "|---|---:|---:|---:|---:|---|"]
     regressions = 0
     for k in sorted(set(ba) & set(bb)):
-        (ma, cva, madа, oka), (mb, cvb, madb, okb) = ba[k], bb[k]
+        (ma, cva, mada, oka), (mb, cvb, madb, okb) = ba[k], bb[k]
         d = (mb - ma) / ma * 100 if ma else 0.0
-        m3 = 3 * max(madа, madb)
+        m3 = 3 * max(mada, madb)
         if abs(d) <= 5 and abs(mb - ma) <= m3:
             continue
         if not (oka and okb):
@@ -2389,6 +2514,8 @@ def main() -> int:
     ap.add_argument("--deep", action="store_true", help="deep auch im Profil smoke (sonst Standard an)")
     ap.add_argument("--no-deep", action="store_true", help="Loom/Miri/Sanitizer/Fuzz weglassen")
     ap.add_argument("--only", help="Crates (Kurzname), z. B. store,vector")
+    ap.add_argument("--bench", help="Bench-Ziele (kommagetrennt, z. B. wal_bench,rank_bench)")
+    ap.add_argument("--filter", help="Criterion-Regex-Filter")
     ap.add_argument("--repeat", type=int, help="Wiederholungen je Criterion-Bench")
     ap.add_argument("--no-adaptive-repeat", action="store_true", help="CV>30 %%: nicht automatisch auf 5 Laeufe aufstocken")
     ap.add_argument("--native", action="store_true", help="-C target-cpu=native")
@@ -2396,6 +2523,15 @@ def main() -> int:
     ap.add_argument("--tune", action="store_true", help="Governor=performance, Turbo aus, swapoff (root/sudo ohne Passwort), danach Reset")
     ap.add_argument("--allow-dirty-env", action="store_true",
                     help="Messumgebungs-Gate nicht abbrechen lassen; alle Messergebnisse werden UNGUELTIG markiert")
+    ap.add_argument("--strict-gate", action="store_true", help="Strenges Messumgebungs-Gate (ruhender Swap/Governor blockiert)")
+    ap.add_argument("--cool-target-c", type=float, default=82.0, help="Thermisches Cooldown-Ziel in Grad C")
+    ap.add_argument("--cool-wait-sec", type=float, default=90.0, help="Max. Wartezeit fuer thermisches Cooldown")
+    ap.add_argument("--no-cooldown", action="store_true", help="Thermisches Cooldown ueberspringen")
+    ap.add_argument("--stress-runner", choices=["auto", "nextest", "cargo"], default="auto")
+    ap.add_argument("--stress-fast-build", dest="stress_fast_build", action="store_true", default=None)
+    ap.add_argument("--no-stress-fast-build", dest="stress_fast_build", action="store_false")
+    ap.add_argument("--cpu-affinity", help="CPU-Pinning fuer Benches/Harness (z. B. 0-3)")
+    ap.add_argument("--allow-target-prune", action="store_true", help="Erlaubt Loeschen von target/debug bei Platzmangel")
     ap.add_argument("--quiet-wait-min", type=float, default=5.0, help="max. Wartezeit auf ruhigen Host (Last/CPU < 0,25)")
     ap.add_argument("--data-dir", help="Messverzeichnis auf einem echten Blockgeraet (wird TMPDIR/BENCH_DATA_DIR)")
     ap.add_argument("--fsync-min-us", type=float, default=FSYNC_MIN_US, help="darunter gilt fsync als wirkungslos")
@@ -2419,6 +2555,9 @@ def main() -> int:
     ap.add_argument("--fail-fast", action="store_true")
     ap.add_argument("--list", action="store_true", help="Plan zeigen (benoetigt vorhandene Toolchain fuer die Bench-Liste)")
     ap.add_argument("--resume")
+    ap.add_argument("--resume-latest", action="store_true", help="Letzten bench-* Lauf in evidence/ fortsetzen")
+    ap.add_argument("--retry-failed", action="store_true", help="Bei --resume nur PASS/INFO uebernehmen, rote Schritte neu starten")
+    ap.add_argument("--out-dir", help="Explizites Ausgabeverzeichnis")
     ap.add_argument("--vergleich", nargs=2, metavar=("A", "B"))
     ap.add_argument("--root", default=".")
     ap.add_argument("--repo-url", default=REPO_URL)
@@ -2444,7 +2583,16 @@ def main() -> int:
     root = find_root(args)
     start = dt.datetime.now(dt.timezone.utc)
     commit = sh("git rev-parse --short HEAD", root) or "nogit"
-    outdir = Path(args.resume).resolve() if args.resume else root / "evidence" / f"bench-{start.strftime('%Y%m%dT%H%M%SZ')}-{commit}"
+    if args.resume_latest and not args.resume:
+        cand = sorted((root / "evidence").glob("bench-*"))
+        if cand:
+            args.resume = str(cand[-1])
+    if args.resume:
+        outdir = Path(args.resume).resolve()
+    elif args.out_dir:
+        outdir = Path(args.out_dir).resolve()
+    else:
+        outdir = root / "evidence" / f"bench-{start.strftime('%Y%m%dT%H%M%SZ')}-{commit}"
     if not args.list:
         (outdir / "logs").mkdir(parents=True, exist_ok=True)
     ctx = Ctx(root, outdir, args)
@@ -2530,8 +2678,8 @@ def main() -> int:
         if ctx.manifest_orig:
             (outdir / "manifest.patch").write_text(manifest_patch_text(ctx, ctx.manifest_orig))
         restore_manifests(ctx)
-        if not args.data_dir or True:
-            shutil.rmtree(ctx.data_dir, ignore_errors=True) if ctx.data_dir.name.startswith(("contextra-bench-", "tmp")) else None
+        if getattr(ctx, "own_data_dir", False) and ctx.data_dir.name.startswith(("contextra-bench-", "tmp")):
+            shutil.rmtree(ctx.data_dir, ignore_errors=True)
     finalize_pending_steps(steps, stop_reason)
     meta["duration_min"] = round((time.time() - t_start) / 60, 1)
     meta["abbruchgrund"] = stop_reason

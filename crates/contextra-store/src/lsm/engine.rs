@@ -162,6 +162,16 @@ impl LsmStorage {
         self.task_tracker.wait().await;
     }
 
+    /// Zero-copy range scan returning `(Bytes, Bytes)` slices directly from MemTables and cached SSTable blocks (`WP-R1` / `DEC-35`).
+    pub async fn scan_bytes(
+        &self,
+        start: std::ops::Bound<&[u8]>,
+        end: std::ops::Bound<&[u8]>,
+        limit: Option<usize>,
+    ) -> Result<Vec<(bytes::Bytes, bytes::Bytes)>> {
+        super::ops::read::scan_bytes(self, start, end, limit).await
+    }
+
     /// Gracefully closes the storage engine, stopping background tasks and flushing active memtable to disk.
     ///
     /// # Errors
@@ -350,6 +360,7 @@ impl LsmStorage {
 
     /// Returns the current `next_seq_no` value for testing verification.
     #[doc(hidden)]
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn next_seq_no_for_test(&self) -> u64 {
         self.next_seq_no.load(std::sync::atomic::Ordering::Acquire)
     }
@@ -431,7 +442,7 @@ impl LsmStorage {
                     .await?;
 
                     let _ = test_wal.replay().await?;
-                    if test_wal.legacy_key_used_for_test() {
+                    if test_wal.legacy_key_used() {
                         return Ok(true);
                     }
                 }

@@ -1,6 +1,6 @@
-# Contextra – Entscheidungsregister Rev. 3 (Schließung aller offenen Fragen)
+# Contextra – Entscheidungsregister Rev. 4 (Synchronisiert mit MSA v3.0)
 
-**Stand:** 2026-11-28 · **Rolle:** Principal Rust Engineer · **Geltung:** normativ; bei Widerspruch zu einem der Eingangsdokumente gilt dieses Register, die Eingangsdokumente sind in diesem Zug angeglichen.
+**Stand:** 2026-12-01 · **Basis:** `main` HEAD `a4dfa1e79` · **Rolle:** Principal Rust Engineer · **Geltung:** normativ (Rang 2 nach `docs/SPEC.md` MSA v3.0); bei Widerspruch gilt `docs/SPEC.md` v3.0.
 
 > **Verifikationsgrenze (unverändert ehrlich).** Der Klon wurde statisch gelesen (`grep`, `sed`, Typdefinitionen) und `python3 tools/erasure_gates.py` wurde ausgeführt. **Nichts wurde mit `cargo` gebaut oder getestet** (Sandbox: 1 CPU, 3 GB RAM, keine Rust-Toolchain). Jede Aussage trägt deshalb eine Evidenzklasse:
 > **✔ Code** am Klon gelesen · **✔ Lauf** ausgeführt · **◆ Entscheidung** Festlegung ohne Messbedarf · **▷ Abnahme** Entscheidung steht, ein Lauf bestätigt nur die Abnahmekriterien.
@@ -22,6 +22,7 @@
 **Fristen.** Erase: SLA 24 h, Koaleszenzfenster 5 min (ADR D). `delete`: **keine** Frist für physische Entfernung, keine Zusage nach Compaction.
 **Abgrenzung (wichtig).** `PerformanceProfile::Compliance` (`contextra/src/performance_profile.rs`) und `ErasureProfile::Regulated` (`types/src/erasure.rs:266`) sind **zwei getrennte Achsen**. Nur `ErasureProfile::Regulated` ändert Löschverhalten (ADR F: `delete` löst dort `erase(Document)` aus, Await-Level `Gated`). `PerformanceProfile::Compliance` ändert die Löschsemantik **nie**. Plan-Option B („Compliance mappt `delete` auf `erase(Purged)`“) ist damit **verworfen**.
 **Folge.** `deletion_e2e::test_tdel_1_canary_bytes_erased_after_compaction` wird ersetzt durch (a) `test_tdel_1_canary_bytes_erased_after_erase_purged` (`erase(Document, Purged)`, erwartet `ErasureState::Sealed`, Scanner nennt Datei + Offset bei Treffer) und (b) `test_delete_is_retire_not_purge` (nach `delete`+`flush` ist der Schlüssel nicht lesbar, Canary-Bytes dürfen physisch noch existieren; der Test dokumentiert das als Norm). **Abnahme:** beide grün, Mutationsprobe auf (a) rot.
+**Status (Rev. 4 / SPEC v3.0):** `delete` = Tombstone **BESTÄTIGT**; der `ErasureProfile::Regulated`-Zweig sowie die `erase(Purged)`-Saga sind **SUPERSEDED durch D-34** (und `Compliance`-Plumbing durch **D-31**).
 
 ### D-02 Ort der Sync-Fassade (Plan §12.2) ◆
 
@@ -29,6 +30,7 @@
 **Begründung.** `contextra-sys` ist `unsafe_island` und Miri-Scope; eine Sync-Primitive hat keinen Grund, an dessen Prüfumfang und Review-Fläche zu hängen (R-1: `unsafe` wird auf Inseln begrenzt). Eine eigene Crate hält Klasse-A-Isolation (E-04: eine Primitive je Crate) und lässt sich per `cfg(loom)` getrennt bauen.
 **Folge.** (1) Root-`Cargo.toml`: Mitglied + `workspace.dependencies`. (2) `capabilities.toml`: neuer Block `[crates.contextra-sync]`, `klasse='A'`, `ring='Ring 0'`, `unsafe_island=false`, `may_depend_on=[]`, `test="cargo test -p contextra-sync --locked"`; Verbraucher (`store`, `mvcc`, `vector`) tragen `contextra-sync` in `may_depend_on` ein. (3) `deny.toml`: keine Änderung nötig (`deny.toml` enthält keine Sonderregeln für `loom`; geprüft ✔ Code), `loom` bleibt auf `cfg(loom)` beschränkt. (4) Layering-Gate: wirkt erst nach E-29 (Root-Tests laufen nie), siehe WP 0.2.
 **Abnahme.** `tests/layering.rs` (als Mitglied-Test, E-29) grün, `cargo tree -p contextra-sync` zeigt 0 interne Kanten.
+**Status (Rev. 4 / SPEC v3.0):** **BESTÄTIGT**; zusätzlich wird `store/src/sync.rs` auf `contextra-sync` konsolidiert (`tests/arch` übernimmt das Layering-Gate).
 
 ### D-03 Zielmedium für Durability-Messungen (Plan §12.3) ◆
 
@@ -51,11 +53,14 @@ Für jede Hypothese ist die Folge **unabhängig vom Diagnoseergebnis** festgeleg
 | Plan §6.3 Compliance-Profil öffnet nicht | Es gilt der Entscheidungsbaum des Plans; **FailClosed bleibt** bei `MemoryLockFailed`. Der Fehler muss handlungsleitend sein (Limit, aktueller Wert, `ulimit -l`-Hinweis). Der Runner setzt `ulimit -l`. |
 | Plan §6.4 Mandanten-Drop | siehe D-06. |
 
+**Status (Rev. 4 / SPEC v3.0):** Miri-Regel für `sys`/`simd` **BESTÄTIGT**; `Compliance`/`mlock(FailClosed)` **SUPERSEDED durch D-30 und D-31**.
+
 ### D-06 Namenswiederverwendung nach Collection-Drop (Plan §6.4) ◆ ✔ Code
 
 **Entscheidung.** Ein Collection-Name darf **erst nach `ErasureState::Completed`** wiederverwendet werden. Davor liefert `collection_for_tenant` für den Namen `Err(ContextraError::Erased)` (bestehende Variante, DTO-Code `ERASED`, `types/src/error.rs:382`); es wird **keine** neue Fehlervariante eingeführt.
 **Begründung.** G3 braucht die Layer-Registrierung bis `Completed` (`drop_collection_with_erasure`); sofortige Wiederverwendung wäre eine Scope-Kollision (I-8).
 **Folge.** `test_tenant_drop_collection_invalidates_cache_and_clears_data` wird auf `drop_collection_with_erasure` + `wait_completed` umgestellt; ein zweiter Test prüft `Err(Erased)` **vor** `Completed`; Loom-Modell **M11** (kein Alt-Handle zwischen `erase` und `tenant_collections.write().remove`).
+**Status (Rev. 4 / SPEC v3.0):** **PRÄZISIERT durch D-34** (Namenswiederverwendung erst nach synchronem Abschluss von `drop_collection`, ohne Erasure-Saga).
 
 ### D-07 Sichtbarkeitsmodell des Stores (Store §7, blockierte WP-S11) ✔ Code ◆
 
@@ -84,6 +89,7 @@ Für jede Hypothese ist die Folge **unabhängig vom Diagnoseergebnis** festgeleg
 ### D-12 `contextra-durable-fs` im Vector (Vector §7.1, E-18) ◆
 
 **Entscheidung: bewusst duplizieren, kein Adapter-Feature.** Vector (Klasse A, Ring 0) behält die interne Primitive `persistence::durable`. Der Adapter `durable-fs` entfällt endgültig; Gleichheit des Verhaltens sichert die gemeinsame Konformanzsuite (SPEC §8.3, E-04), nicht ein geteilter Code. Befund am Code: `persistence/atomic.rs:40` verschluckt den Dir-Sync-Fehler (`let _ = dir.sync_all();`) ⇒ V2.
+**Status (Rev. 4 / SPEC v3.0):** `durable-fs`-Entfall **BESTÄTIGT**; statt 3-fach-Duplizierung zentrale kleine OS-Primitiven (`DirLock`, `write_atomic`, `sync_dir`) in `contextra-sys` (**PRÄZISIERT durch D-27**).
 
 ### D-13 Fehlertyp des Vectors (Vector §7.2) ◆
 
@@ -97,16 +103,19 @@ Für jede Hypothese ist die Folge **unabhängig vom Diagnoseergebnis** festgeleg
 
 **Entscheidung: RCU.** Search klont `Arc<Core>` unter kurzem Lock und traversiert ohne `nodes`-Guard. Umsetzung als `RwLock<Arc<Core>>` (Muster ADR C), **ohne** neue Abhängigkeit (`arc-swap` steht nicht im Workspace, geprüft ✔ Code).
 **Der Benchmark ist Abnahme, nicht Entscheidung:** `contention_bench`, p99 ≤ 1,5× Einzel-Writer bei 1/4/8 Writern; Spitzen-RAM während Rebuild ≤ 2× Dauerzustand (`ram_reduction`-Tests als Gate). Verfehlt die Speicher-Grenze, wird der Rebuild **inkrementell** gestaltet (Core-Teilmengen), die Reader-Strategie bleibt RCU.
+**Status (Rev. 4 / SPEC v3.0):** **PRÄZISIERT durch D-35** — `wp14b` zeigte auf 2 vCPU kein Lock-Problem (1,00/0,93/0,97); RCU-Umbau nur bei nachgewiesenem Reader-Engpass auf ≥ 8 dedizierten Kernen.
 
 ### D-16 Erasure-Profile: `Embedded` entfällt (neu, E-35) ✔ Code
 
 **Befund.** SPEC §5.1 nannte drei Profile (*Regulated*, *Standard*, *Embedded*). `ErasureProfile` hat **zwei** Varianten (`Standard`, `Regulated`, `types/src/erasure.rs:266–272`); `Embedded` existiert in keinem Crate (Ringsuche, 0 Treffer außerhalb Vector).
 **Entscheidung.** Kein drittes Profil. Fehlende Layer (Feature aus) werden in *Standard* als `exceptions += FeatureDisabled{layer}` ausgewiesen, Garantie bleibt `gated`; *Regulated* verweigert fehlende Pflicht-Layer. SPEC §5.1 ist korrigiert.
+**Status (Rev. 4 / SPEC v3.0):** **SUPERSEDED durch D-34** (kein `ErasureProfile::Regulated`, keine Erasure-Profile-Matrix).
 
 ### D-17 Facade-Invariante „≤ 20 `pub fn`“ (PA-20) ◆ ✔ Code
 
 **Befund.** `contextra/src/lib.rs` hat 2 `pub fn`; `grep -c` über `contextra/src` ergibt 36 (builder 15, agent_memory 7, performance_profile 4, query_rewriter 4, collection_profile 3, lib 2, boot 1), nicht 45 (Zählweise der Altmessung unklar).
 **Entscheidung.** Die Invariante gilt für die **Wurzelfläche**: `pub fn` in `lib.rs` plus inhärente Methoden des Typs `Contextra`. Builder-Setter, Profil- und Hilfsmodule sind ausgenommen, müssen aber `pub(crate)` bleiben, wenn sie nicht zur dokumentierten API gehören. Kopfkommentar `lib.rs:3` wird präzisiert; Messung als Gate in `tools/` (zählt per `syn`/`rg`, nicht per Hand).
+**Status (Rev. 4 / SPEC v3.0):** **PRÄZISIERT durch D-28** (gilt für `contextra` nach direkter Anbindung an `contextra-engine` und Auflösung von `contextra-db`).
 
 ### D-18 `CheckpointMeta.metadata` (PA-16) ✔ Code
 
@@ -115,6 +124,7 @@ Für jede Hypothese ist die Folge **unabhängig vom Diagnoseergebnis** festgeleg
 ### D-19 `Purger`/`ScanTarget`/`ScanSession` (PA-17) ✔ Code
 
 **Entscheidung: Migration nach `ResolvedScope`, kein Löschen.** Verwender sind vorhanden (`text/src/inverted/{purge,scanner}.rs`, `testkit/src/{erasure_mocks,conformance/erasure_layer}.rs`, `ports/src/conformance.rs`).
+**Status (Rev. 4 / SPEC v3.0):** **SUPERSEDED durch D-34** (Abbau des `ErasureLayer`/`LayerScanner`-Subsystems im Zuge von Phase R1.4).
 
 ### D-20 Intent-Dateien beim Start (PA-14) ✔ Code
 
@@ -123,6 +133,7 @@ Für jede Hypothese ist die Folge **unabhängig vom Diagnoseergebnis** festgeleg
 ### D-21 ENOSPC- und FD-Erschöpfung (Store §7) ◆
 
 **Entscheidung.** Beim Öffnen wird eine **Reserve-Datei** (`RESERVE`, 8 MiB, vorab angelegt) wie beim Erasure-Journal gehalten. Bei `ENOSPC` im WAL/Manifest gibt der Store sie frei, schließt Seal/Rollover ab und wechselt in den Zustand **read-only/Degraded** (kein Poison, keine Datenverluste); Wiederaufnahme erst nach freiem Platz und explizitem `resume`. FD-Erschöpfung beim Rollover ⇒ Rollover-Fehler **vor** `rename` (kein Poison, Temp-Datei wird entfernt); Regressionstest existiert (`tests/recovery_fd_exhaustion_regression.rs`).
+**Status (Rev. 4 / SPEC v3.0):** **PRÄZISIERT** — bleibt als optionale Store-ENOSPC-Härtung (P2), entkoppelt vom Erasure-Journal (`D-34`).
 
 ### D-22 Zeit und Zufall (Store §7) ✔ Code
 
@@ -131,21 +142,24 @@ Für jede Hypothese ist die Folge **unabhängig vom Diagnoseergebnis** festgeleg
 ---
 
 ### D-23 Bedeutung von `purged` und neues Feld `media` (K-61) ◆
+**Status (Rev. 4 / SPEC v3.0):** **SUPERSEDED durch D-34** (kein `ErasureStatus.media`, keine `MediaResidue`-Saga).
 
 **Befund.** G3 entfernt Dateien per `remove_file` (`store/src/erasure/pending.rs:216`). Freie Blöcke behalten die Bytes. `Guarantee` kennt nur `gated`/`purged`/`crypto_erased`; `T-DEL-1` sucht nur in Dateien.
 **Entscheidung.** `purged` heißt ausschließlich „aus allen Contextra-Dateien und Zeugen entfernt“. `ErasureStatus` und Ledger führen `media ∈ {Unlinked, Overwritten, CryptoErased}`. Nur `CryptoErased` rechtfertigt „unwiederherstellbar“; sonst `exceptions += MediaResidue`. `Overwritten` ist Best Effort (SSD, CoW, Journaling-Dateisysteme) und nie gleichwertig. Default bleibt `Unlinked` (ADR B).
 
 ### D-24 Stufe 2 für *Regulated* vorziehen (K-61) ◆
+**Status (Rev. 4 / SPEC v3.0):** **SUPERSEDED durch D-34** (kein `Regulated`-Profil, keine Stufe-2-Pflicht).
 
 **Entscheidung.** E9 bleibt für *Standard* opt-in, wird für *Regulated* aber Pflicht und liegt vor dessen Auslieferung. Begründung: ohne Krypto-Löschung gibt es für Klartext-Medien keine belastbare Aussage jenseits des Dateisystems. Empfehlung an den Produkt-Owner: *Regulated* ohne verschlüsselte Medien startet nicht. **Freigabe durch den Owner steht aus.**
 
 ### D-25 Scrub über Port statt Kante `store → durable-fs` (K-61) ◆
+**Status (Rev. 4 / SPEC v3.0):** **SUPERSEDED durch D-34** (`MediaScrub`-Port entfällt; `contextra-durable-fs` wird nach `D-27` entfernt).
 
 **Entscheidung (Vorschlag, ändert ADR B nur in der Ausführung).** Neuer Port `MediaScrub` in `ports`; Adapter in `engine`/`contextra` nutzt `durable-fs::scrub`. Reihenfolge je Datei in `PendingDelete`: Eintrag persistieren ⇒ Scrub ⇒ `fsync` ⇒ `remove_file` ⇒ `sync_dir`. Scrub-Fehler ⇒ Eintrag bleibt, Retry; nach `pending_retry_limit` ⇒ `MediaResidue`. Damit entfällt die nach §3.2 Regel 3 eintragspflichtige Kante. **Freigabe durch den Owner steht aus.**
 
 ### D-26 Group-Commit hält `commit_mutex` über I/O (WP-2, Option B) ◆ ✔ Lauf
 
-**Status: vorgeschlagen. Die in Spezifikation §6.7 verlangte Freigabe durch eine zweite Person steht aus.** Der Eintrag gilt erst nach dieser Freigabe.
+**Status (Rev. 4 / SPEC v3.0): ABGESCHLOSSEN.** Option B (`commit_mutex` über `fsync`) wird mit WP-2B Stufe 1 (`Wal::next_wal_seq`) dauerhaft akzeptiert, solange Multi-Writer-Batching auf echtem Blockmedium ≥ 20 Commits/`fsync` liefert (`evidence/2026-12-01-store-commit-durchsatz/` belegt 25,6 Commits/`fsync`). Kein `CommitOrderGate` ohne nachgewiesenen Multi-Writer-Engpass; der Test `commit_tests.rs:391` wird entsprechend seinem realen Verhalten ehrlich umbenannt/bereinigt (`AGENTS.md` Regel 9).
 
 **Frage.** Ticket-Gate (Option A) oder Erratum (Option B)?
 **Vorschlag: Option B, befristet** bis INV-SEQ-1 hergestellt ist.
@@ -161,6 +175,45 @@ Für jede Hypothese ist die Folge **unabhängig vom Diagnoseergebnis** festgeleg
 **Offen (braucht eigene Entscheidung, eigenes Ticket).** Wie wird der Folgebefund behoben? (a) Der Verifier erlaubt streng monotone Lücken. Die HMAC-Kette schützt weiterhin vor entfernten und umgeordneten Einträgen; ob sie jede Funktion der Dichteprüfung ersetzt, ist **nicht** untersucht. Das ändert eine Audit-Invariante und ihren Test. (b) Der Store erzeugt keine Lücken, etwa durch Seq-Vergabe erst beim Schließen des Batches. Das berührt SSI-Registrierung und Follower-Pfade. Beide ändern das WAL-Byteformat nicht; (a) ändert, welche WALs akzeptiert werden.
 **Nachtrag WP-2B Stufe 1 (Basis-HEAD `1014edda5`, 01.12.2026):** Folgebefund über **Lösung (b)** behoben (`Wal::next_wal_seq`, verzögerte Sequenzvergabe unter `commit_mutex`, erst bei erfolgreichem Append fortgeschrieben; `failed_commit_seq_gap_restart` auf `WalFaults` migriert und 4/4 grün; `test_sequence_number_gap_rejected` unverändert aktiv). Stufe 2 (`CommitOrderGate` + Loom) folgt als eigenes Arbeitspaket.
 **Rückweg zu Option A.** Nach Behebung beide `#[ignore]` entfernen; sind die Tests grün, gilt wieder die Empfehlung aus Spezifikation §6.7.
+
+---
+
+## 1b. Neue Entscheidungen Rev. 4 (D-27 … D-36, MSA v3.0)
+
+### D-27 Entfernung `contextra-durable-fs` & Konsolidierung in `contextra-sys` ◆ ✔ Code
+`crates/contextra-durable-fs/` (1.910 LOC `src/`, 0 Workspace-Abhängige) wird entfernt. Produktive OS-Primitiven (`DirLock` via `std::fs::File::try_lock`, `write_atomic`, `sync_dir`, `PlatformCaps`) werden zentral in `contextra-sys` gebündelt; `Vfs`/`StoreIo` bleiben die testbare Seam.
+
+### D-28 Auflösung von `contextra-db` ◆ ✔ Code
+`crates/contextra-db/` (davon 740/863 Zeilen Tests in `lib.rs` plus tote Module `homeostat`, `pid_latency_controller`, `multistep`, `volatile_vault`) wird aufgelöst. `contextra` und `contextra-bench` binden direkt `contextra-engine`; erhaltenswerte Integrationstests wandern nach `crates/contextra/tests/`.
+
+### D-29 Radikale Entschlackung `contextra-crypto` ◆ ✔ Code
+Rund 4.350 LOC (~67 % von `src/`) ohne Produktionsaufrufer (`deletion_proof/`, `kv_shredding.rs`, `revocation_log.rs`, `audit_chain.rs`, `ed25519_proof.rs`, `aead.rs`, `dek.rs`, `secret.rs`, `erasure_root.rs`, `anti_tamper::Blake3Chain`, ungenutzte `wal_crypto`-Stubs, `argon2`-Pfad) werden entfernt. Damit entfallen `ed25519-dalek` / `curve25519-dalek` (**löst `RUSTSEC-2026-0620` vollständig**), das ungenutzte `lru` (**löst `RUSTSEC-2026-0253` im Crypto-Pfad**), `argon2`, `regex`, `bincode`, `serde_json`, `blake3`, `parking_lot`, `ahash` sowie `default = ["legacy-erasure", "test-utils"]`.
+
+### D-30 Entfernung ungenutzter `vault.rs` / `mlock.rs` / `volatile_vault.rs` ◆ ✔ Code
+`crates/contextra-sys/src/{vault.rs, mlock.rs}` (603 LOC) und `crates/contextra-db/src/volatile_vault.rs` (592 LOC) haben 0 Produktionsaufrufer und werden entfernt.
+
+### D-31 Entfernung `LicenseGate` / `FeatureRing` & ehrliche `DurabilityMode`-Modi ◆ ✔ Code
+`ports/src/license.rs`, Lizenz-Checks in `ports/src/plugin.rs`, `DeploymentTier::EnterpriseRegulated`, `AuthorizedRing` und `OpenFastGate` (`builder.rs:374-377`, wo `PerformanceProfile::Compliance` heute bedingungslos fehlschlägt) werden entfernt. `DurabilityMode` wird ehrlich umgesetzt: `FullSync` (CRC-32 IEEE Default; HMAC nur bei aktiver Verschlüsselung), `Buffered`, `MemoryOnly` (ohne WAL).
+
+### D-32 Umgang mit den 3 verwaisten Crates (`infer-ollama`, `infer-onnx`, `ingest`) ◆ ✔ Code
+`contextra-infer-ollama` (nach Ergänzung von `futures`/`futures-util` in `Cargo.toml`) und optional `contextra-infer-onnx` werden als echte lokale RAG-Adapter in den Workspace und `contextra-mcp` integriert. `contextra-ingest` (21k LOC, 12 fehlende schwere Parser-Deps) wird aus dem Kern-Repo ausgelagert.
+
+### D-33 Rückbau toter Ring-0-RAG-Module & Trennung `experimental-diskann` ◆ ✔ Code
+Tote Module ohne Produktionsaufrufer in `contextra-rank` (~2,3k LOC: `dibud`, `explain.rs`, `metrics.rs`, `fusion/global.rs`, `calibration/{conformal,platt}.rs`, `drift.rs`), `contextra-graph` (~4,9k LOC: `apprh`, `session_dag`, `tl_hfd`, `consistency_enforcement`, `edge_reinforcement*`, `entity_extraction`, `provider`, `provenance`, `hyperedge_suggest`, `ppr_stream`) und `contextra-vector::quantize_rabitq` (525 LOC) werden entfernt. `experimental-diskann` bleibt strikt experimentell (mit `"mmap"`-Feature-Kopplung).
+
+### D-34 Pragmatisches Löschmodell statt Behörden-Erasure-Apparat ◆ ✔ Code
+Der ~10,9k-LOC-Erasure-Apparat (`StoreErasureKernel` mit 8-MiB-Boot-Journal, `ErasureLedger`, `PendingDelete`, `ErasureWorker`, `ReadGate`, `Regulated`) wird stufenweise durch ein einfaches Anwendungsmodell ersetzt: `delete(doc_id)` (LSM-Tombstone + sofortige RAM-Index-Bereinigung), synchrones `drop_collection(name)` über alle Indizes + Disk-Dateien und explizites `compact()`/`vacuum()`. Garantiegrenze nach `AGENTS.md` Regel 8: Anwendungs- und Dateisystemebene.
+
+### D-35 RAG-Hot-Path-Performance & Retrieval-Qualität ◆ ✔ Code ✔ Evidenz
+Verbindliche Optimierungsziele (Details in `docs/SPEC.md` §7):
+- Engine: Vector ∥ Text parallel, exakt **1× Hydration nach RRF**, Snapshot-Isolation im `supersedes`-Filter (`seq` statt `u64::MAX`), `RoaringBitmap`-Metadatenfilter statt Full-Collection-Scan, `AUTO_EXTRACTION_REGISTRY` in `Collection`.
+- Store/Ports: `(Bytes, Bytes)`-Scan (`range_scan` ≤ 1,5× `redb`), 4–5× Commit-Clones reduzieren.
+- Text: Delta-/Segment-Postings statt $O(N^2)$-Rewrite, LRU-Byte-Budget für `ResidentPostingIndex`, Fix für `'0'`-Prefix-Bug (`wand.rs:295`).
+- Graph: Zero-Copy-Snapshot-PPR (`ppr/snapshot.rs`), Base+Delta-Overlay für alle 15 `Arc`-Collections, 0 `.expect()` in `cow.rs`.
+- Vector/Rank: HNSW-RCU erst bei nachgewiesenem ≥ 8-Kern-Engpass; gewichtetes RRF + ≥ 50–100-Query-Eval-Gate auf 100 % Korpus.
+
+### D-36 Echte CI, Build-Profile & Scanner-Hygiene ◆ ✔ Code ✔ Evidenz
+`.github/workflows/ci.yml` prüft `fmt`, `clippy --all-targets -- -D warnings`, `test --workspace --locked`, `deny`/`audit` und `tests/arch`. `[profile.release]` nutzt `lto = "thin"` (`lto = "fat"` in `[profile.release-dist]`); Test-Binaries werden konsolidiert; `bincode`/`fxhash`/`flatbuffers` entfernt; `ContextraError` auf ≤ 24 B geschrumpft; Falsch-Positiv-Bugs in `tools/contextra_bench_all.py` (`panic_surface`, `unsafe_count`, `summary.md`) behoben.
 
 ## 2. Prüfaufträge (PA) – Ergebnisse
 

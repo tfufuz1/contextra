@@ -972,9 +972,15 @@ impl Wal {
             .load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    pub fn legacy_key_used_for_test(&self) -> bool {
+    /// Returns whether the legacy fallback integrity key was used when replaying this WAL.
+    pub(crate) fn legacy_key_used(&self) -> bool {
         self.legacy_key_used
             .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn legacy_key_used_for_test(&self) -> bool {
+        self.legacy_key_used()
     }
 
     pub fn was_legacy_rekeyed(&self) -> bool {

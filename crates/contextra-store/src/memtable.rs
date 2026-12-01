@@ -76,6 +76,23 @@ type MemTableMap = BTreeMap<Bytes, Vec<MemTableEntry>>;
 /// Must be > 0 (compile-time const, enforced by type system).
 const SHARD_COUNT: usize = 16;
 
+/// Inclusive lower bound of the hash-sharded system key band (`__*`).
+///
+/// ## Invariant (`INV-MT-SHARD-1`)
+/// Keys in `B = [HASH_BAND_START, HASH_BAND_END)` (`key.starts_with(b"__")`) are hash-distributed
+/// across all shards to prevent write hotspots on system prefixes.
+/// Keys outside `B` are strictly range-partitioned (`a <= b => shard_for(a) <= shard_for(b)`).
+/// Every prefix or range scan whose interval overlaps `B` scans all shards; all others scan only
+/// `shard_for(start)..=shard_for(end)`.
+const HASH_BAND_START: &[u8] = b"__";
+
+/// Exclusive upper bound of the hash-sharded system key band (`0x5F, 0x60`).
+const HASH_BAND_END: &[u8] = b"_\x60";
+
+/// Shard index that contains the non-band keys adjacent to `HASH_BAND_START` / `HASH_BAND_END`.
+/// Verified: `(0x5F5F * 16) / 65536 == 5` and `(0x5F60 * 16) / 65536 == 5`.
+const HASH_BAND_ADJACENT_SHARD: usize = 5;
+
 /// List of known reserved system key prefixes.
 pub const RESERVED_PREFIXES: &[&[u8]] = &[
     b"__col:",
@@ -92,10 +109,33 @@ pub const RESERVED_PREFIXES: &[&[u8]] = &[
     b"__maintenance_intent:",
 ];
 
-/// Helper to detect if a key matches a reserved system prefix.
+/// Returns `true` iff `key` lies in the hash-sharded system band `B = [b"__", b"_\x60")`.
+#[inline]
+pub fn is_in_hash_band(key: &[u8]) -> bool {
+    key >= HASH_BAND_START && key < HASH_BAND_END
+}
+
+/// Returns `true` iff the interval `(start, end)` overlaps the hash-sharded band `B = [b"__", b"_\x60")`.
+///
+/// Single source of truth for `shard_range_for_prefix` and `shard_range_for_bounds` (`DEC-24`).
+#[inline]
+fn band_overlap(start: Bound<&[u8]>, end: Bound<&[u8]>) -> bool {
+    let starts_before_band_end = match start {
+        Bound::Unbounded => true,
+        Bound::Included(s) | Bound::Excluded(s) => s < HASH_BAND_END,
+    };
+    let ends_at_or_after_band_start = match end {
+        Bound::Unbounded => true,
+        Bound::Included(e) => e >= HASH_BAND_START,
+        Bound::Excluded(e) => e > HASH_BAND_START,
+    };
+    starts_before_band_end && ends_at_or_after_band_start
+}
+
+/// Helper to detect if a key matches a reserved system prefix within `B`.
 #[inline]
 fn matching_reserved_prefix(key: &[u8]) -> Option<&'static [u8]> {
-    if !key.starts_with(b"__") {
+    if !is_in_hash_band(key) {
         return None;
     }
     for &prefix in RESERVED_PREFIXES {
@@ -103,7 +143,7 @@ fn matching_reserved_prefix(key: &[u8]) -> Option<&'static [u8]> {
             return Some(prefix);
         }
     }
-    Some(b"__")
+    Some(HASH_BAND_START)
 }
 
 /// Helper to compute a deterministic hash for reserved system key remainder.
@@ -146,18 +186,17 @@ impl MemTable {
         }
     }
 
-    /// Deterministic shard selector mapping keys to independent shards.
+    /// Deterministic two-band shard selector mapping keys to independent shards (`INV-MT-SHARD-1`).
     ///
-    /// Constructs a 16-bit big-endian value from the first two bytes of the key to maintain
-    /// strict monotonicity: `keyA <= keyB => shard_for(keyA) <= shard_for(keyB)`.
+    /// - **Hash band `B = [b"__", b"_\x60")`:** Reserved system keys (`__col:`, `__meta:`, `__idx:`, …)
+    ///   are distributed across all `SHARD_COUNT` shards via FNV-1a over the suffix to avoid write
+    ///   hotspots on the 8-concurrent-embed pipeline.
+    /// - **Monotone range band (all keys outside `B`):** Maps the first two bytes as a big-endian
+    ///   `u16` linearly onto `0..SHARD_COUNT`, preserving strict monotonicity:
+    ///   `keyA <= keyB => shard_for(keyA) <= shard_for(keyB)`.
     ///
-    /// ## Design Rationale & Trade-offs
-    /// Range sharding is required so that `shard_range_for_prefix` can restrict prefix scans
-    /// (e.g. `scan_prefix_into`) to a single shard (for 2+ byte prefixes) or a small range of shards.
-    /// Keys sharing identical 2-byte prefixes (such as system prefixes `__col:`, `__meta:`, `__sys:`
-    /// or tenant prefixes `t1:`, `t2:`) map to the same shard by design. Replacing range sharding
-    /// with a hash mixer would destroy key monotonicity and force every prefix and range scan
-    /// to query all 16 shards.
+    /// Prefix and range scans use [`band_overlap`] as the single source of truth: queries overlapping
+    /// `B` scan all shards; all others scan only `shard_for(start)..=shard_for(end)`.
     ///
     /// Zero-panic and zero-allocation.
     #[inline]
@@ -176,17 +215,16 @@ impl MemTable {
     /// Computes the target shard index range for a given key prefix.
     #[inline]
     fn shard_range_for_prefix(prefix: &[u8]) -> std::ops::RangeInclusive<usize> {
-        if prefix.first() == Some(&b'_') {
+        // A prefix `p` overlaps `B = [b"__", b"_\x60")` iff `p` is empty, `p == b"_"`, or `p` is in `B`.
+        if prefix.is_empty() || prefix == b"_" || is_in_hash_band(prefix) {
             0..=SHARD_COUNT - 1
         } else if prefix.len() >= 2 {
             let shard = Self::shard_for(prefix);
             shard..=shard
-        } else if prefix.len() == 1 {
+        } else {
             let start = Self::shard_for(&[prefix[0], 0x00]);
             let end = Self::shard_for(&[prefix[0], 0xFF]);
             start..=end
-        } else {
-            0..=SHARD_COUNT - 1
         }
     }
 
@@ -196,19 +234,7 @@ impl MemTable {
         start: Bound<&[u8]>,
         end: Bound<&[u8]>,
     ) -> std::ops::RangeInclusive<usize> {
-        let is_system = match (start, end) {
-            (Bound::Included(s), _) | (Bound::Excluded(s), _) if s.first() == Some(&b'_') => true,
-            (_, Bound::Included(e)) | (_, Bound::Excluded(e)) if e.first() == Some(&b'_') => true,
-            (Bound::Unbounded, _) | (_, Bound::Unbounded) => true,
-            (Bound::Included(s), Bound::Included(e))
-            | (Bound::Included(s), Bound::Excluded(e))
-            | (Bound::Excluded(s), Bound::Included(e))
-            | (Bound::Excluded(s), Bound::Excluded(e)) => {
-                s <= b"__".as_slice() && e >= b"__".as_slice()
-            }
-        };
-
-        if is_system {
+        if band_overlap(start, end) {
             0..=SHARD_COUNT - 1
         } else {
             let start_shard = match start {
@@ -477,16 +503,125 @@ impl MemTable {
             const AVG_ENTRY_BYTES: usize = 64;
             std::cmp::max(16, total_bytes / AVG_ENTRY_BYTES)
         };
-        let mut results = Vec::with_capacity(estimated_entries);
-        for shard in &self.shards {
-            let entries = shard.entries.read();
-            for (k, versions) in entries.iter() {
+        self.collect_sorted(false, estimated_entries)
+    }
+
+    /// Collects entries across all shards in globally sorted key order in
+    /// `O(n_non_band + n_band * log(SHARD_COUNT))` time (`DEC-24`).
+    ///
+    /// Because keys outside `B = [HASH_BAND_START, HASH_BAND_END)` are monotonically partitioned
+    /// across shards (with `HASH_BAND_ADJACENT_SHARD` holding both `< HASH_BAND_START` and
+    /// `>= HASH_BAND_END`), non-band keys require no global sort — only direct shard concatenation.
+    /// Keys inside `B` are k-way merged from the per-shard sorted runs.
+    fn collect_sorted(
+        &self,
+        latest_only: bool,
+        estimated_entries: usize,
+    ) -> Vec<(Bytes, Bytes, u64, u64)> {
+        type Entry = (Bytes, Bytes, u64, u64);
+
+        struct BandRun {
+            head: Entry,
+            rest: std::iter::Peekable<std::vec::IntoIter<Entry>>,
+        }
+        impl PartialEq for BandRun {
+            fn eq(&self, other: &Self) -> bool {
+                self.head.0 == other.head.0
+            }
+        }
+        impl Eq for BandRun {}
+        impl PartialOrd for BandRun {
+            fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+                Some(self.cmp(other))
+            }
+        }
+        impl Ord for BandRun {
+            fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+                // Reverse order for min-heap behavior in `BinaryHeap`.
+                other.head.0.cmp(&self.head.0)
+            }
+        }
+
+        let push_versions = |out: &mut Vec<Entry>, k: &Bytes, versions: &[MemTableEntry]| {
+            if latest_only {
+                if let Some((seq, val, tx)) = versions.last() {
+                    out.push((k.clone(), val.clone(), *seq, *tx));
+                }
+            } else {
                 for (seq, val, tx) in versions {
-                    results.push((k.clone(), val.clone(), *seq, *tx));
+                    out.push((k.clone(), val.clone(), *seq, *tx));
+                }
+            }
+        };
+
+        let mut results = Vec::with_capacity(estimated_entries);
+        let mut after_band = Vec::new();
+        let mut band_heap: std::collections::BinaryHeap<BandRun> =
+            std::collections::BinaryHeap::with_capacity(SHARD_COUNT);
+
+        for (shard_idx, shard) in self.shards.iter().enumerate() {
+            let entries = shard.entries.read();
+            if entries.is_empty() {
+                continue;
+            }
+
+            // 1. Non-band keys strictly before HASH_BAND_START (shards 0..=HASH_BAND_ADJACENT_SHARD)
+            if shard_idx <= HASH_BAND_ADJACENT_SHARD {
+                for (k, versions) in
+                    entries.range::<[u8], _>((Bound::Unbounded, Bound::Excluded(HASH_BAND_START)))
+                {
+                    push_versions(&mut results, k, versions);
+                }
+            }
+
+            // 2. Hash-band keys in [HASH_BAND_START, HASH_BAND_END) (possible in every shard)
+            let mut band_run = Vec::new();
+            for (k, versions) in entries.range::<[u8], _>((
+                Bound::Included(HASH_BAND_START),
+                Bound::Excluded(HASH_BAND_END),
+            )) {
+                push_versions(&mut band_run, k, versions);
+            }
+            let mut run_iter = band_run.into_iter().peekable();
+            if let Some(head) = run_iter.next() {
+                band_heap.push(BandRun {
+                    head,
+                    rest: run_iter,
+                });
+            }
+
+            // 3. Non-band keys >= HASH_BAND_END (shards HASH_BAND_ADJACENT_SHARD..SHARD_COUNT)
+            if shard_idx >= HASH_BAND_ADJACENT_SHARD {
+                for (k, versions) in
+                    entries.range::<[u8], _>((Bound::Included(HASH_BAND_END), Bound::Unbounded))
+                {
+                    push_versions(&mut after_band, k, versions);
                 }
             }
         }
-        results.sort_by(|a, b| a.0.cmp(&b.0));
+
+        // K-way merge of hash-band runs directly into `results`.
+        while let Some(mut run) = band_heap.pop() {
+            let current_key = run.head.0.clone();
+            results.push(run.head);
+            while let Some(next) = run.rest.peek() {
+                if next.0 == current_key {
+                    if let Some(same_key_entry) = run.rest.next() {
+                        results.push(same_key_entry);
+                    }
+                } else {
+                    break;
+                }
+            }
+            if let Some(next_head) = run.rest.next() {
+                band_heap.push(BandRun {
+                    head: next_head,
+                    rest: run.rest,
+                });
+            }
+        }
+
+        results.extend(after_band);
         results
     }
 
@@ -632,17 +767,7 @@ impl MemTable {
     /// Returns (Key, Value, SeqNo, TxId).
     pub fn iter_latest(&self) -> Vec<(Bytes, Bytes, u64, u64)> {
         let estimated_entries: usize = self.shards.iter().map(|s| s.entries.read().len()).sum();
-        let mut results = Vec::with_capacity(estimated_entries);
-        for shard in &self.shards {
-            let entries = shard.entries.read();
-            for (k, versions) in entries.iter() {
-                if let Some((seq, val, tx)) = versions.last() {
-                    results.push((k.clone(), val.clone(), *seq, *tx));
-                }
-            }
-        }
-        results.sort_by(|a, b| a.0.cmp(&b.0));
-        results
+        self.collect_sorted(true, estimated_entries)
     }
 
     /// Returns entry count for each shard (used for testing shard distribution).
