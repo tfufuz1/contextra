@@ -28,7 +28,7 @@
 | Neue Architekturentscheidung | Neue `DEC-xx` (fortlaufend) in `SPEC.md` §2 |
 
 ## 3. Harte Regeln
-- **Rückbau & Löschsemantik (`D-34`, `R0.3`):** `erasure.rs`, `inverted/scanner.rs` und `inverted/purge.rs` werden entfernt; Löschung läuft atomar über Tombstones (`tbs:`, In-RAM-Set) + `compact()` / `drop_collection()`.
+- **Rückbau & Löschsemantik (`D-34`, `R0.3a`):** `erasure.rs`, `inverted/scanner.rs` und `inverted/purge.rs` werden entfernt; Löschung läuft atomar über Tombstones (`tbs:`, In-RAM-Set) + `compact()` / `drop_collection()`.
 - **Kein `bincode` (`R-7`, `R1.3`):** `CTM2` (28 B) und `CTF2` als Little-Endian-Codecs mit V1-Read-Only-Fallback + Fixture-Test.
 - **Skalierung & Korrektheit (`R-02a..d`, `R2.2`):** 0 LSM-Scans in `wand.rs` (In-RAM Tombstone-Set); `DeltaPostingBuffer` ($O(1)$ Insert, Batch-Merge ab 4.096 Postings); SIEVE-Cache mit 64 MiB Default-Budget & Staging-Buffer (kein Dirty-Read, $O(1)$-Rollback); `docid-128` ohne `as u64`-Truncation; `compound_splitter` prüft `min_component_len` je Teilkomponente.
 - **Lock-Hierarchie (`SPEC.md` §5):** `L0 CommitGate (tokio::sync::Mutex)` → `L1 staged` → `L2 resident` → `L3 {tombstones, delta_buffer, stats}` (nie L1–L3 über `.await`).

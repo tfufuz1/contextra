@@ -19,7 +19,7 @@ Die Einheit des Designs ist der **bounded Loop**, nicht der einzelne Prompt. Zus
 ## 2. Task-Packet-Template für Subagenten (`invoke_subagent`)
 
 Jede Delegation enthält exakt diese fünf Felder:
-- **Ziel & Paket-ID:** z. B. `R0.3` / konkrete Teilaufgabe.
+- **Ziel & Paket-ID:** z. B. `R0.3a` / konkrete Teilaufgabe.
 - **Erlaubte Dateien (Crate-Isolation):** explizite Pfadliste; fremde Crates bleiben unberührt.
 - **Normative Quellen:** betroffene Abschnitte in `docs/SPEC.md` und `crates/<crate>/AGENTS.md`.
 - **Verbote:** keine Spezifikations-Overrides, keine fremden Working-Tree-Dateien anfassen.

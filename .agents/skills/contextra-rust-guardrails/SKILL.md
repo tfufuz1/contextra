@@ -32,7 +32,7 @@ Abgestimmt auf `Cargo.toml` `[workspace.lints]`, `clippy.toml` und `docs/SPEC.md
 ## 5. Speicher-, Cache- & Scan-Effizienz (P2)
 - `Bytes` statt `Vec<u8>`-Kopien an Port-Grenzen (`StorageEngine`).
 - Fixe Arrays als `Box<[T]>`; wiederverwendete Scratch-Buffer per `.clear()` statt Re-Allokation.
-- Caches (z. B. `ResidentPostingIndex`) mit explizitem Byte-Budget + LRU-Eviction; Base+Delta statt `Arc::make_mut` auf großen Kollektionen.
+- Caches (z. B. `ResidentPostingIndex`, `SieveCacheBackend`) mit explizitem Byte-Budget + SIEVE-Eviction; Base+Delta statt `Arc::make_mut` auf großen Kollektionen.
 
 ## 6. Determinismus & Port-Disziplin (`R-3`, P28)
 - Zeit ausschließlich über `Clock`, Zufall über `Rng`, Umgebungsvariablen nicht in Kernlogik (`clippy.toml`).

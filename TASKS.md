@@ -1,6 +1,6 @@
 # TASKS.md — Schrumpfendes Arbeitspaket-Backlog (Contextra)
 
-> **Normative Quelle:** `docs/SPEC.md` §9 (Arbeitsplan `R0`–`R4`, Basis `a4dfa1e79`).
+> **Normative Quelle:** `docs/SPEC.md` §9 (MSA v3.1, Arbeitsplan `R0.1`–`R4.1`, Basis `a4dfa1e79`).
 > **Pflegeregeln (Anti-Bloat):**
 > 1. Immer **genau ein** Paket bearbeiten; Dateigrenzen des Pakets strikt einhalten.
 > 2. Nach Grün-Lauf von `./scripts/verify.sh` das abgeschlossene Paket **aus dieser Datei entfernen** und als Einzeiler in `PROGRESS.log` protokollieren.
@@ -8,103 +8,100 @@
 
 ---
 
-## Phase R0 — Blocker weg, CI grün, CVEs eliminiert
+## Phase R0 — Workspace, CI & Rückbau
 
-- **[ ] `R0.1` Build & CI entblocken**
-  - **Scope:** `crates/contextra-vector/`, `crates/contextra-graph/`, `crates/contextra-crypto/`, `crates/contextra-testkit/`, `.github/workflows/ci.yml`, `Cargo.toml` (`[profile.release]`)
+- **[ ] `R0.1` Workspace, CI, Profile**
+  - **Scope:** `Cargo.toml`, `.cargo/config.toml`, `clippy.toml`, `.github/workflows/ci.yml`, `tests/arch/`, Crate-`Cargo.toml` (`autotests = false`)
   - **Depends on:** –
-  - **Inhalt:** `diskann/vector_index_impl.rs:184` (`E0308`), 2 Mmap-Tests + `mmap`-Feature-Kopplung; 3 Release-Tests in `graph`; `cargo fmt --all`; `clippy` in `crypto` & `testkit`; `testkit/invariant_coverage.rs`; `ci.yml` anlegen; `lto = "thin"`.
+  - **Inhalt:** `cargo fmt --all`; `[profile.release]` auf `lto = "thin"` + `[profile.release-dist]` (`D-36`); `.cargo/config.toml` (`xtask`), `clippy.toml` (`governance/`), `Cargo.toml` (`contextra-index`, `flatbuffers`, `tokio` minimal) bereinigen; Test-Binaries konsolidieren; `.github/workflows/ci.yml` + repariertes `tests/arch` aktivieren.
   - **Gate:** `./scripts/verify.sh --workspace --nextest`
 
-- **[ ] `R0.2` Krypto-, Supply-Chain- & License-Rückbau (`D-27`..`D-33`)**
-  - **Scope:** `crates/contextra-crypto/`, `crates/contextra-durable-fs/` (entfernen), `crates/contextra-sys/src/{vault,mlock}.rs`, `crates/contextra-ports/`, `crates/contextra-engine/`, `crates/contextra/`, `Cargo.toml`, `deny.toml`
+- **[ ] `R0.2` Rückbau Welle 1 (`crypto`, `durable-fs`, `sys`, `license`, `deny`)**
+  - **Scope:** `crates/contextra-durable-fs/` (entfernen), `crates/contextra-crypto/`, `crates/contextra-sys/src/{vault,mlock}.rs`, `crates/contextra-ports/`, `crates/contextra-engine/`, `crates/contextra/`, `crates/contextra-store/`, `crates/contextra-graph/`, `crates/contextra-mcp/`, `benchmarks/contextra-bench/`, `Cargo.toml`, `deny.toml`
   - **Depends on:** `R0.1`
-  - **Inhalt:** Tote `crypto`-Module inkl. `ed25519-dalek` (`RUSTSEC-2026-0620`) & `lru` (`RUSTSEC-2026-0253`) entfernen; `durable-fs`, `sys/{vault,mlock}`, `LicenseGate`/`OpenFastGate` entfernen; `bincode`/`fxhash`/`flatbuffers`/`tokio=["full"]`/`deny.toml` bereinigen.
+  - **Inhalt:** `crates/contextra-durable-fs/` löschen (`D-27`); tote `contextra-crypto`-Module (~4,35k LOC inkl. `ed25519-dalek` `RUSTSEC-2026-0620`) löschen (`D-29`); `sys/{vault,mlock}` löschen (`D-30`); `ports/license.rs`, `ports/plugin.rs`, `PerformanceProfile`, `OpenFastGate` löschen (`D-31`); `sled` aus `bench`, `scc` aus `mcp`/`graph`, `LruCacheBackend` aus `store` entfernen; `tokio`/`rustix`/`cpufeatures` updaten; `deny.toml` mit exakt 1 befristeter Ausnahme `RUSTSEC-2025-0141` (`bincode`) bis `R1.3`.
   - **Gate:** `./scripts/verify.sh --workspace --deny`
 
-- **[ ] `R0.3` Store-Testsuite 100 % grün & Tooling-Fix**
-  - **Scope:** `crates/contextra-store/`, `tools/contextra_bench_all.py`, `tests/arch/`
-  - **Depends on:** `R0.1`
-  - **Inhalt:** Alle 17+1 roten Store-Tests fixen (inkl. `S-01` `memtable::shard_for`); Falsch-Positiv-Scanner in `contextra_bench_all.py` beheben; `tests/arch` als Workspace-Mitglied verdrahten.
-  - **Gate:** `./scripts/verify.sh -p contextra-store --fault --nextest`
-
----
-
-## Phase R1 — Korrektheit & Wurzelbugs
-
-- **[ ] `R1.1` Plattform & OS-Primitiven (`S-02`, `R-4`)**
-  - **Scope:** `crates/contextra-sys/`, `crates/contextra-ports/`
+- **[ ] `R0.3a` Rückbau Welle 2a (Erasure & §5-Lebenszyklus)**
+  - **Scope:** `crates/contextra-store/`, `crates/contextra-engine/`, `crates/contextra-ports/`, `crates/contextra-types/`, `crates/contextra-text/`, `crates/contextra-vector/`, `crates/contextra-mcp/`, `crates/contextra-testkit/`, `tools/`, `.github/workflows/`
   - **Depends on:** `R0.2`
-  - **Inhalt:** Echter `DirLock` (`File::try_lock`), einheitliches `write_atomic`/`sync_dir` in `contextra-sys`, `DurabilityError::DirSyncUnavailable` (Windows Tier 2).
-  - **Gate:** `./scripts/verify.sh -p contextra-sys -p contextra-ports`
-
-- **[ ] `R1.2` Store Concurrency & Durability (`S-03`, `S-04`, `R-5`, `R-6`)**
-  - **Scope:** `crates/contextra-store/`, `crates/contextra-types/`
-  - **Depends on:** `R0.3`, `R1.1`
-  - **Inhalt:** `LeaderCancelGuard`-Livelock (`S-03`), Lock-Ordnung (`lock_order.rs` ↔ `compaction.rs`/`write.rs`) + Debug-Checker, `wal/flusher.rs` Poison-Drain, `DurabilityMode` (CRC-32 Default), `ContextraError` ≤ 24 B, typsicheres `Poisoned`.
-  - **Gate:** `./scripts/verify.sh -p contextra-types -p contextra-store --fault`
-
-- **[ ] `R1.3` Text, Engine & MCP Korrektheit (`R-01c`, `R-01e`, `R-02a`, `M-01`, `M-02`)**
-  - **Scope:** `crates/contextra-text/`, `crates/contextra-engine/`, `crates/contextra-mcp/`
-  - **Depends on:** `R0.2`
-  - **Inhalt:** `wand.rs:295` `'0'`-Prefix-Bug, `docid-128`-Truncation, `compound_splitter` `min_component_len`, `supersedes` Snapshot-Isolation (kein `u64::MAX`), Multi-Anchor-Drop, TOCTOU-Pin, `AUTO_EXTRACTION_REGISTRY` in `Collection`, `relate_bidirectional`/`relate_n_ary`, MCP Tenant-Mismatch + `contextra_upsert`.
-  - **Gate:** `./scripts/verify.sh -p contextra-text -p contextra-engine -p contextra-mcp`
-
-- **[ ] `R1.4` Erasure-Entschlackung (`D-34`)**
-  - **Scope:** `crates/contextra-store/`, `crates/contextra-text/`, `crates/contextra-engine/`
-  - **Depends on:** `R1.2`, `R1.3`
-  - **Inhalt:** Hot-Path-Steuer (`index_struct.rs:700`, 8-MiB-Boot-Journal) entfernen und auf pragmatisches Löschmodell (`delete` Tombstone + synchrones `drop_collection` + `compact()`) umbauen.
-  - **Gate:** `./scripts/verify.sh -p contextra-store -p contextra-text -p contextra-engine`
-
----
-
-## Phase R2 — Performance- & Ressourcen-Hebel
-
-- **[ ] `R2.1` `contextra-engine` Hybrid-Hot-Path (`R-01a/b/d`)**
-  - **Scope:** `crates/contextra-engine/`
-  - **Depends on:** `R1.3`, `R1.4`
-  - **Inhalt:** Vector ∥ Text parallel (`tokio::join!`), exakt 1× Hydration nach RRF, `RoaringBitmap`-Metadatenfilter.
-  - **Gate:** `./scripts/verify.sh -p contextra-engine`
-
-- **[ ] `R2.2` `contextra-ports` & `contextra-store` Zero-Copy (`S-05`)**
-  - **Scope:** `crates/contextra-ports/`, `crates/contextra-store/`, `crates/contextra-mvcc/`
-  - **Depends on:** `R1.2`
-  - **Inhalt:** `(Bytes, Bytes)`-Scan mit Pushdown-Limit + Accumulator-Guard + SSI-Prefix-Tracking (Ziel `range_scan` ≤ 1,5× `redb`), Commit-Clones reduzieren.
-  - **Gate:** `./scripts/verify.sh -p contextra-ports -p contextra-store -p contextra-mvcc`
-
-- **[ ] `R2.3` `contextra-text` Skalierung (`R-02b/c`)**
-  - **Scope:** `crates/contextra-text/`
-  - **Depends on:** `R1.4`
-  - **Inhalt:** Delta-/Segment-Posting-Updates statt $O(N^2)$, LRU-Byte-Budget für `ResidentPostingIndex`, Commit-Sichtbarkeit & selektives Rollback.
-  - **Gate:** `./scripts/verify.sh -p contextra-text`
-
-- **[ ] `R2.4` `contextra-graph` Skalierung (`R-03a/b/c`, `D-33`, `R-1`)**
-  - **Scope:** `crates/contextra-graph/`
-  - **Depends on:** `R0.1`
-  - **Inhalt:** Zero-Copy-Snapshot-PPR, Base+Delta für 15 `Arc`-Collections, 3 letzte `.expect()` (`cow.rs:176,183,283`) entfernen, ~4,9k LOC Ballast entfernen.
-  - **Gate:** `./scripts/verify.sh -p contextra-graph`
-
-- **[ ] `R2.5` `contextra-vector` & `contextra-simd` (`D-35`)**
-  - **Scope:** `crates/contextra-vector/`, `crates/contextra-simd/`
-  - **Depends on:** `R0.1`
-  - **Inhalt:** HNSW-Read-Path lock-/allokationsarm, integrierte SIMD-NaN/Inf-Prüfung (untrusted ≤ 1,2×), totes `RaBitQ` entfernen, 8-Kern-Contention-Messung.
-  - **Gate:** `./scripts/verify.sh -p contextra-vector -p contextra-simd`
-
----
-
-## Phase R3 & R4 — Architektur-Konsolidierung, RAG-Reife & Gesamtnachweis
-
-- **[ ] `R3.1` Crate-Bereinigung (`D-28`, `D-32`, `S-07`)**
-  - **Scope:** `crates/contextra-db/` (auflösen), `crates/contextra/`, `crates/contextra-rank/`, `crates/contextra-checkpoint/`, `crates/contextra-ingest/` (auslagern), `Cargo.toml`
-  - **Depends on:** `R2.1`, `R2.2`, `R2.3`, `R2.4`, `R2.5`
+  - **Inhalt:** Erasure-Saga-Apparat komplett entfernen (`D-34`) und `docs/SPEC.md` §5 (`delete` mit HNSW-Reconcile, crash-sicheres batched `drop_collection` mit `__dropping:`-Marker und Batches ≤ 5.000, `compact()`) implementieren.
   - **Gate:** `./scripts/verify.sh --workspace --nextest`
 
-- **[ ] `R3.2` Echte lokale LLM-Pipeline & Dogfooding (`M-03`, `M-04`, `docs/SPEC.md` §7.5)**
-  - **Scope:** `crates/contextra-infer-ollama/`, `crates/contextra-infer-onnx/`, `crates/contextra-mcp/`, `tools/local-llm/contextra-dev/`
-  - **Depends on:** `R3.1`
-  - **Gate:** `./scripts/verify.sh -p contextra-mcp -p contextra-infer-ollama` + ≥ 50-Query-Retrieval-Eval über 100 % Korpus
+- **[ ] `R0.3b` Rückbau Welle 2b (Tote RAG-Module & `ingest`)**
+  - **Scope:** `crates/contextra-vector/`, `crates/contextra-graph/`, `crates/contextra-rank/`, `crates/contextra-ingest/` (entfernen), `crates/contextra/`
+  - **Depends on:** `R0.2`
+  - **Inhalt:** `vector/{diskann,quantize_rabitq}`, tote `graph`- (~4,9k LOC) und `rank`-Module (~2,3k LOC) sowie `crates/contextra-ingest/` entfernen (`D-32`, `D-33`).
+  - **Gate:** `./scripts/verify.sh --workspace --nextest`
+
+---
+
+## Phase R1 — Fundament, Store-Korrektheit, WAL v4 & Supply-Chain-Abschluss
+
+- **[ ] `R1.1` `sys`, `types`, `store` Fundament (`R-4`, `R-6`, `R-7`)**
+  - **Scope:** `crates/contextra-sys/`, `crates/contextra-types/`, `crates/contextra-vector/`, `crates/contextra-engine/`
+  - **Depends on:** `R0.3a`, `R0.3b`
+  - **Inhalt:** `size_of::<ContextraError>() <= 24` + `bincode` aus `types`/`vector`/`engine` entfernen (`R-6`, `R-7`); echter `DirLock` (`File::try_lock`), `write_atomic`, `sync_dir`, `DirSyncUnavailable` in `contextra-sys` (`R-4`, `D-27`).
+  - **Gate:** `./scripts/verify.sh -p contextra-sys -p contextra-types`
+
+- **[ ] `R1.2` `store`, `mvcc`, `ports` Korrektheit & WAL v4 (`S-01`, `S-03`, `S-04`, `R-5`)**
+  - **Scope:** `crates/contextra-store/`, `crates/contextra-mvcc/`, `crates/contextra-ports/`, `crates/contextra-sync/`, `tools/contextra_bench_all.py`
+  - **Depends on:** `R1.1`
+  - **Inhalt:** `MemTable` Hash-Sharding + 16-Way-Merge (`S-01`); `WAL_V4_HEADER` (`MFW4` CRC-32 Default) + `DurabilityMode::{Synced,Buffered,MemoryOnly}` (`S-04`); `LeaderCancelGuard` auf `parking_lot::Mutex`, Lock-Ordnung (`R-5`) + Debug-Checker, `flusher.rs` Poison-Drain (`S-03`); alle 17+1 roten Store-Tests grün; `contextra_bench_all.py` Scanner-Fixes (`§8.2`).
+  - **Gate:** `./scripts/verify.sh -p contextra-store -p contextra-mvcc -p contextra-ports --fault --nextest`
+
+- **[ ] `R1.3` `text`, `graph` Persistenz & `checkpoint` (`R-7`, `S-07`)**
+  - **Scope:** `crates/contextra-text/`, `crates/contextra-graph/`, `crates/contextra-checkpoint/`, `Cargo.toml`, `deny.toml`
+  - **Depends on:** `R1.1`
+  - **Inhalt:** Binär-Codecs (`CTM2`/`CTF2`, `CGE3`/`CGP3`/`CGH3`) + Rebuild bei fehlendem Magic-Header implementieren → `bincode` workspace-weit entfernt, `deny.toml` auf `advisories.ignore = []` (`R-7`); `checkpoint` `.tmp`-Fix + Index-Rebuild-Restore-Vertrag (`S-07`).
+  - **Gate:** `./scripts/verify.sh --workspace --deny --nextest`
+
+---
+
+## Phase R2 — Skalierung & Hot-Path-Performance
+
+- **[ ] `R2.1` `ports`, `store` Zero-Copy-Scans (`S-05`)**
+  - **Scope:** `crates/contextra-ports/`, `crates/contextra-store/`, `crates/contextra-mvcc/`
+  - **Depends on:** `R1.2`
+  - **Inhalt:** `StorageEngine` auf `KvPair = (Bytes, Bytes)` umstellen, lazy k-Way-Merge (MemTable-Batches `256` ohne Guard über `.await`) mit `limit`-Pushdown, `check_accumulator = true` und `ReadSet::record_prefix` (`S-05`); `Bytes`-Zero-Copy im Write-Pfad; `range_scan` ≤ 1,5× `redb`.
+  - **Gate:** `./scripts/verify.sh -p contextra-ports -p contextra-store -p contextra-mvcc`
+
+- **[ ] `R2.2` `text` Skalierung & Korrektheit (`R-02a/b/c/d`)**
+  - **Scope:** `crates/contextra-text/`
+  - **Depends on:** `R1.3`
+  - **Inhalt:** In-RAM Tombstone-Set (`0` LSM-Scans in `wand.rs`, Fix `'0'`-Bug `R-02a`); `DeltaPostingBuffer` ($O(1)$ Insert `R-02b`); 64-MiB-SIEVE-Cache + Staging-Buffer (`R-02c`); `docid-128` + `compound_splitter` Teilwort-Fix + Golden-Tests (`R-02d`).
+  - **Gate:** `./scripts/verify.sh -p contextra-text`
+
+- **[ ] `R2.3a` `graph` Skalierung & Zero-Panic (`R-03a/b/c`, `R-1`)**
+  - **Scope:** `crates/contextra-graph/`
+  - **Depends on:** `R1.3`
+  - **Inhalt:** `CsrBase` + `GraphDelta` + `GraphWriterState` (`R-03b`), Zero-Copy-`SnapshotGraphView` für PPR (`R-03a`), 0 `.expect()` in `cow.rs` + 3 Release-Tests grün (`R-03c`).
+  - **Gate:** `./scripts/verify.sh -p contextra-graph`
+
+- **[ ] `R2.3b` `vector`, `simd` Skalierung & Distanz (`§7.3`, `D-35`)**
+  - **Scope:** `crates/contextra-vector/`, `crates/contextra-simd/`
+  - **Depends on:** `R0.3b`, `R1.1`
+  - **Inhalt:** HNSW read-only Search mit Scratch-Buffer + 2 Mmap-Tests grün; fusionierte SIMD-`all_finite`-Distanz ≤ 1,2× (`§7.3`).
+  - **Gate:** `./scripts/verify.sh -p contextra-vector -p contextra-simd`
+
+- **[ ] `R2.4` `engine`, `rank`, `contextra` Hot-Path & Konsolidierung (`D-28`, `D-37`, `§7.2`)**
+  - **Scope:** `crates/contextra-db/` (auflösen), `crates/contextra-engine/`, `crates/contextra-rank/`, `crates/contextra/`, `Cargo.toml`, `capabilities.toml`
+  - **Depends on:** `R2.1`, `R2.2`, `R2.3a`, `R2.3b`
+  - **Inhalt:** `contextra-db` auflösen (`D-28`); kanonischer Keyspace `TenantId::DEFAULT = TenantId(1)` + Legacy-Migration nach `t:1:` (`D-37`); `FilterIndex` (`RoaringBitmap`), `PinGuard`, `Vector ∥ Text`, gewichtetes RRF (`1.0 / 0.65 / 0.35`), 1× Hydration nach RRF, Snapshot-treues `supersedes`, `AutoExtractionState` auf `Collection`, atomares `relate_*` (`§7.2`).
+  - **Gate:** `./scripts/verify.sh --workspace --nextest`
+
+---
+
+## Phase R3 & R4 — Lokale LLM-Pipeline, Dogfooding & Validierter Gesamtnachweis
+
+- **[ ] `R3.1` `infer-ollama`, `infer-onnx`, `mcp`, Dogfooding (`§7.6`, `§8.3`)**
+  - **Scope:** `crates/contextra-infer-ollama/`, `crates/contextra-infer-onnx/`, `crates/contextra-mcp/`, `tools/local-llm/contextra-dev/`, `Cargo.toml`, `capabilities.toml`
+  - **Depends on:** `R2.4`
+  - **Inhalt:** `infer-ollama` (`futures-util`-Fix) und `infer-onnx` (`default = []`, `load-dynamic` ohne CI-Download) in Workspace & `capabilities.toml` aufnehmen (`D-32`); `contextra-mcp` (`contextra_upsert`-Fix, echte Provenance, `ollama`/`onnx`-Features, einheitlicher Tenant); `contextra-dev` auf `contextra`-Fassade + atomare Datei-Tx + ≥ 60-Query-Eval-Suite über 100 % Repo (`§7.6`, `§8.3`).
+  - **Gate:** `./scripts/verify.sh -p contextra-mcp -p contextra-infer-ollama -p contextra-infer-onnx` + ≥ 60-Query-Retrieval-Eval über 100 % Korpus
 
 - **[ ] `R4.1` Validierter Gesamtnachweis (`docs/SPEC.md` §8.1, §8.3)**
-  - **Scope:** Gesamter Workspace auf Zielhost (`Swap = 0`, `ext4`/`xfs`, ≥ 8 Kerne)
-  - **Depends on:** `R3.2`
+  - **Scope:** Gesamter Workspace auf sauberem Zielhost (`Swap = 0`, `ext4`/`xfs`, ≥ 8 Kerne)
+  - **Depends on:** `R3.1`
+  - **Inhalt:** Vollständiger Lauf von `contextra_bench_all.py` + Nightly Deep-Checks (Loom, Miri, Fuzz): **0 FAIL, 0 ABGEBROCHEN**, alle Schwellen aus §8.3 erfüllt.
   - **Gate:** `./scripts/verify.sh --workspace --nextest --deny` + Loom/Miri/Fuzz-Smoke + Benchmark-Abnahme

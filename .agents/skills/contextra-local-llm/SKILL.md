@@ -44,7 +44,7 @@ Dieses Endgerät (AMD Ryzen 5 3500U, Radeon Vega 8 Vulkan iGPU, 6,8 GiB Grafiksp
 ./tools/local-llm/ctx-llm index
 
 # Hybride Contextra-Suche über SPEC & Rust-Code
-./tools/local-llm/ctx-llm search "ReadGate fail-closed"
+./tools/local-llm/ctx-llm search "WAL_V4_HEADER MFW4"
 
 # Lokale Architektur-/Code-Frage stellen
 ./tools/local-llm/ctx-llm ask "Wie lautet die Lock-Rangordnung im Store?" --model contextra-architect
