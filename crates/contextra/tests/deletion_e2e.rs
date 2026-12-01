@@ -137,6 +137,12 @@ async fn test_delete_is_retire_not_purge() -> Result<(), Box<dyn Error>> {
 
 // ANCHOR[contextra:TEST-DE2-003]
 /// T-DEL-3: Verifikation eines DeletionProof mit falschem Schlüssel muss Err liefern.
+///
+/// **BLOCKED (Befund 4, siehe PR-Beschreibung):** Dieser Körper prüft KEINEN Proof. Er legt eine
+/// Collection an und löscht sie; die Assertion fehlt. Die Facade erzeugt keinen `DeletionProof`, und
+/// `contextra`/`contextra-engine` deklarieren `contextra-crypto` nicht (weder Dependency noch Dev-Dependency).
+/// Der echte Test (gültiger Schlüssel Ok, falscher Schlüssel Err, manipulierter Inhalt Err) braucht
+/// eine Entscheidung über die Abhängigkeit. Bis dahin ist dieser Test kein Nachweis für T-DEL-3.
 #[tokio::test]
 async fn test_tdel_3_proof_verification_fails_with_invalid_key() -> Result<(), ContextraError> {
     let tmp = TempDir::new().expect("Failed to create tempdir");
