@@ -1,1 +1,0 @@
-{"group_id":"distance_comparison","function_id":"cosine_f32_bytes/own_simd","value_str":"384","throughput":{"Elements":384},"full_id":"distance_comparison/cosine_f32_bytes/own_simd/384","directory_name":"distance_comparison/cosine_f32_bytes_own_simd/384","title":"distance_comparison/cosine_f32_bytes/own_simd/384"}

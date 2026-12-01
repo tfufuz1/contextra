@@ -71,3 +71,8 @@ results/
 .agents/jules/session.env
 .agents/jules/gate_ledger.json
 
+# WP-7B: Evidence-Hygiene & Schlüsselmaterial nie versionieren
+evidence/**/tmp/
+evidence/**/criterion/
+**/.wal_integrity_key
+

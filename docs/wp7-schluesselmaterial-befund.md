@@ -1,7 +1,7 @@
 # WP-7: Befund zu Schlüsselmaterial im Repository
 
-**Stand:** HEAD `aa2d3fc` (main), 30.11.2026
-**Status:** Befund. Es wurde nichts entfernt, umbenannt oder umgeschrieben (Rücksprache nötig, siehe unten).
+**Stand:** HEAD `aa2d3fc` (main), 30.11.2026 · **Umsetzung WP-7B:** Basis-HEAD `1014edda5`, 01.12.2026
+**Status:** Freigabe am 01.12.2026 erteilt und WP-7B umgesetzt. Alle 10 `.wal_integrity_key`-Dateien wurden als reine Wegwerf-Benchmark-`TempDir`-Schlüssel bestätigt (verifiziert über `evidence/bench-20261129T200542Z-bca05eadf/env.txt` und `crates/contextra-store/benches/wal_bench.rs` / `tools/contextra_bench_all.py`). Die betroffenen Verzeichnisse (`evidence/bench-20261129T200542Z-bca05eadf/tmp` und `evidence/bench-20261128T032417Z-ff2c2a41c/criterion`) wurden per `git rm -r --cached` (ohne History-Rewrite) aus dem Git-Index entfernt, in `.gitignore` ausgeschlossen und über `tools/check_git_hygiene.sh` in `.github/workflows/erasure-gates.yml` abgesichert.
 **Methode:** `rg` und `git ls-files` auf dem Klon; kein Lauf von Code.
 
 ## Ergebnis in Kürze
@@ -31,12 +31,12 @@ Unter `evidence/` liegen Benchmark-Temp-Verzeichnisse (`…/tmp/.tmpXXXXXX/`) mi
 - `crates/contextra-engine/tests/metrics_instrumentation.rs:108`, `crates/contextra-ports/tests/erasure_ports.rs:185`: Marker-Strings für Leckage-Tests.
 - Hex-Literale in `contextra-crypto/tests/rfc_vectors.rs` und `crypto_vectors_extended.rs`: öffentliche RFC-/Wycheproof-artige Testvektoren.
 
-## Empfehlung (nicht umgesetzt, Rücksprache nötig)
+## Empfehlung (Umsetzungsstatus WP-7B)
 
-1. Bestätigen, dass die Schlüssel nur aus Wegwerf-Stores stammen. Falls ja, ist das Risiko gering.
-2. `evidence/**/tmp/` aus dem Index nehmen (`git rm --cached`) und per `.gitignore` ausschließen. Das ist eine Änderung an Beweisartefakten und betrifft die Reproduzierbarkeit der Berichte.
-3. Ob die Historie bereinigt werden soll (Rewrite), ist eine eigene Entscheidung. Ein Rewrite ändert alle Commit-Hashes.
-4. Prüfen, ob ein Bench-Lauf den Store je mit einem echten, vom Betreiber vergebenen Schlüssel geöffnet hat.
+1. **Erledigt:** Bestätigt, dass die 10 Schlüssel ausschließlich aus Wegwerf-Benchmark-Stores stammen (Freigabe 01.12.2026).
+2. **Erledigt:** `evidence/bench-20261129T200542Z-bca05eadf/tmp` (59 Dateien inkl. 10 `.wal_integrity_key`) und `evidence/bench-20261128T032417Z-ff2c2a41c/criterion` (4 816 Dateien) per `git rm -r --cached` aus dem Index entfernt, `.gitignore` um `evidence/**/tmp/`, `evidence/**/criterion/` und `**/.wal_integrity_key` ergänzt sowie CI-Gate `tools/check_git_hygiene.sh` in `.github/workflows/erasure-gates.yml` aktiviert.
+3. **Entschieden:** Kein Git-History-Rewrite, da reine Wegwerf-Testschlüssel.
+4. **Erledigt:** Geprüft gegen `evidence/bench-20261129T200542Z-bca05eadf/env.txt`, `tools/contextra_bench_all.py` und `crates/contextra-store/benches/wal_bench.rs` — kein Bench-Lauf nutzt Betreiber-/Produktionsschlüssel.
 
 ## Nicht geprüft
 

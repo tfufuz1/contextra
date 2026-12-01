@@ -1,1 +1,0 @@
-{"group_id":"distance_comparison","function_id":"euclidean_sq_u8/own_simd","value_str":"768","throughput":{"Elements":768},"full_id":"distance_comparison/euclidean_sq_u8/own_simd/768","directory_name":"distance_comparison/euclidean_sq_u8_own_simd/768","title":"distance_comparison/euclidean_sq_u8/own_simd/768"}
