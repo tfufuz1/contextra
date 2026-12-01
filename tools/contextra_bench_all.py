@@ -448,6 +448,68 @@ def mem_available_mb() -> float:
     return int(m.group(1)) / 1024 if m else 0.0
 
 
+def compute_safe_build_jobs(ncpu: int, mem_avail_gib: float) -> int:
+    if mem_avail_gib <= 0:
+        return 1
+    return max(1, min(max(1, ncpu), int(mem_avail_gib // 3.5)))
+
+
+def sanitize_paths(text: str, root: Path, home: Optional[Path] = None) -> str:
+    """Ersetzt absolute Repo- und Home-Pfade durch neutrale Platzhalter (<REPO>, <HOME>)."""
+    if not text:
+        return text
+    h = home or Path.home()
+    pairs = []
+    for raw_path, token in (
+        (str(root.resolve()), "<REPO>"),
+        (str(root), "<REPO>"),
+        (str(h.resolve()), "<HOME>"),
+        (str(h), "<HOME>"),
+    ):
+        if raw_path and raw_path != "/":
+            pairs.append((raw_path, token))
+    # Laengere Pfade zuerst (z. B. Repo innerhalb von $HOME vor $HOME selbst).
+    seen = set()
+    for raw_path, token in sorted(pairs, key=lambda kv: -len(kv[0])):
+        if raw_path in seen:
+            continue
+        seen.add(raw_path)
+        text = text.replace(raw_path, token)
+    return text
+
+
+class _SignalAbort(BaseException):
+    def __init__(self, signum: int):
+        try:
+            self.signame = signal.Signals(signum).name
+        except ValueError:
+            self.signame = f"SIG{signum}"
+        self.signum = signum
+        super().__init__(self.signame)
+
+
+def install_signal_handlers() -> list:
+    """Registriert SIGTERM/SIGHUP-Handler fuer geordnete Finalisierung; gibt alte Handler zurueck."""
+    def _handler(signum, _frame):
+        raise _SignalAbort(signum)
+
+    saved = []
+    for sig_name in ("SIGTERM", "SIGHUP"):
+        sig = getattr(signal, sig_name, None)
+        if sig is not None:
+            saved.append((sig, signal.getsignal(sig)))
+            signal.signal(sig, _handler)
+    return saved
+
+
+def finalize_pending_steps(steps: list, stop_reason: str) -> None:
+    """Setzt alle verbliebenen PENDING-Schritte explizit auf ABGEBROCHEN (kein stilles PENDING)."""
+    for s in steps:
+        if s.status == "PENDING":
+            s.status, s.detail = "ABGEBROCHEN", stop_reason or "Lauf endete vor diesem Schritt"
+            s.log = s.log or ""
+
+
 def mount_info(p: Path) -> dict:
     q = shlex.quote(str(p))
     fstype = sh(f"findmnt -no FSTYPE -T {q} 2>/dev/null") or sh(f"stat -f -c %T {q} 2>/dev/null")
@@ -714,6 +776,8 @@ class Ctx:
             self.env[k] = v
         if args.jobs:
             self.env["CARGO_BUILD_JOBS"] = str(args.jobs)
+        elif "CARGO_BUILD_JOBS" not in self.env:
+            self.env["CARGO_BUILD_JOBS"] = str(compute_safe_build_jobs(self.ncpu, mem_available_mb() / 1024.0))
 
     def _nightly(self) -> str:
         v = read(self.root / "tools" / "nightly-version").strip()
@@ -1041,10 +1105,12 @@ def write_env(ctx: Ctx) -> None:
          f"host: {m.get('host')}", f"cpu: {m.get('cpu')}", f"rustc: {m.get('rustc')}",
          f"nightly (deep): {ctx.nightly}", f"governor: {gov}", f"swap_in_benutzung_mib: {swap_used_mb():.0f}",
          f"last1_je_cpu: {os.getloadavg()[0] / ctx.ncpu:.2f}", f"memlock(soft,hard): {ml}",
-         f"messverzeichnis: {ctx.data_dir}", f"fsync_probe: {json.dumps(ctx.fsync)}",
+         f"messverzeichnis: {ctx.data_dir}", f"mount_data_dir: {json.dumps(mount_info(ctx.data_dir))}",
+         f"target_dir: {ctx.target_dir}", f"mount_target_dir: {json.dumps(mount_info(ctx.target_dir))}",
+         f"fsync_probe: {json.dumps(ctx.fsync)}",
          f"durability_valid: {ctx.durability_valid}", f"env_verstoesse: {ctx.env_invalid}",
          f"native: {ctx.args.native}", f"argv: {m.get('argv')}"]
-    (O / "env.txt").write_text("\n".join(L) + "\n")
+    (O / "env.txt").write_text(sanitize_paths("\n".join(L) + "\n", ctx.root))
 
 
 def save_worktree(ctx: Ctx) -> None:
@@ -1053,7 +1119,8 @@ def save_worktree(ctx: Ctx) -> None:
         return
     diff = sh("git diff HEAD -- . ':(exclude)evidence'", ctx.root, timeout=120)
     untracked = sh("git ls-files --others --exclude-standard -- . ':(exclude)evidence'", ctx.root)
-    (ctx.outdir / "worktree.patch").write_text(diff + ("\n# untracked:\n" + untracked if untracked else "") + "\n")
+    patch_txt = diff + ("\n# untracked:\n" + untracked if untracked else "") + "\n"
+    (ctx.outdir / "worktree.patch").write_text(sanitize_paths(patch_txt, ctx.root))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -2103,20 +2170,35 @@ def coverage_matrix(steps: list, crates: list) -> list:
 def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> None:
     O = ctx.outdir
     rows = [dict(nr=i, gruppe=s.group, schritt=s.name, status=s.status, rc=s.rc, sekunden=s.seconds, cpu_user_s=s.cpu_user,
-                 cpu_sys_s=s.cpu_sys, rss_mb=s.rss_mb, detail=s.detail, validitaet=s.validity,
-                 log=os.path.relpath(s.log, O) if s.log else "", befehl=" ".join(s.cmd), hinweis=s.note, metrics=s.metrics)
+                 cpu_sys_s=s.cpu_sys, rss_mb=s.rss_mb, detail=sanitize_paths(s.detail, ctx.root), validitaet=s.validity,
+                 log=os.path.relpath(s.log, O) if s.log else "", befehl=sanitize_paths(" ".join(s.cmd), ctx.root),
+                 hinweis=sanitize_paths(s.note, ctx.root), metrics=s.metrics)
             for i, s in enumerate(steps)]
-    (O / "results.json").write_text(json.dumps({"meta": meta, "steps": rows}, indent=2, ensure_ascii=False, default=str))
+    (O / "results.json").write_text(sanitize_paths(
+        json.dumps({"meta": meta, "steps": rows}, indent=2, ensure_ascii=False, default=str),
+        ctx.root,
+    ))
     if rows:
-        with open(O / "results.csv", "w", newline="") as fh:
-            w = csv.DictWriter(fh, fieldnames=[k for k in rows[0] if k != "metrics"])
-            w.writeheader()
-            w.writerows([{k: v for k, v in r.items() if k != "metrics"} for r in rows])
+        buf = []
+        import io as _io
+        sio = _io.StringIO()
+        w = csv.DictWriter(sio, fieldnames=[k for k in rows[0] if k != "metrics"])
+        w.writeheader()
+        w.writerows([{k: v for k, v in r.items() if k != "metrics"} for r in rows])
+        (O / "results.csv").write_text(sanitize_paths(sio.getvalue(), ctx.root))
     cnt = defaultdict(int)
     for s in steps:
         cnt[s.status] += 1
     repro = not meta.get("dirty") and bool(meta.get("lock_sha256"))
-    L = ["# Contextra Benchmark und Belastungstest", "",
+    L = ["# Contextra Benchmark und Belastungstest", ""]
+    if not final or meta.get("abbruchgrund") or cnt.get("ABGEBROCHEN", 0) > 0 or cnt.get("PENDING", 0) > 0:
+        reason = meta.get("abbruchgrund") or ("Zwischenstand (Lauf noch aktiv)" if not final else "Schritte nicht abgeschlossen")
+        L += [
+            f"> **UNVOLLSTAENDIG:** {reason} "
+            f"(ABGEBROCHEN: {cnt.get('ABGEBROCHEN', 0)}, PENDING: {cnt.get('PENDING', 0)})",
+            "",
+        ]
+    L += [
          f"- Commit `{meta['commit']}` ({meta['commit_date']}), Branch `{meta['branch']}`, ungespeicherte Aenderungen: {meta['dirty']}, "
          f"Cargo.lock `{(meta.get('lock_sha256') or 'FEHLT')[:12]}`, reproduzierbar: {'ja' if repro else 'NEIN'}",
          f"- Start {meta['start']}, Dauer {meta['duration_min']} min, Profil `{ctx.args.profil}`, Wiederholungen je Bench "
@@ -2235,7 +2317,7 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
                      sum(v.get(k, 0) for k in GAP)] for g, v in ((g, bg[g]) for g in GROUPS if g in bg)])
     L += ["", "## Alle Schritte", ""] + table(["Gruppe", "Schritt", "Status", "Sek", "CPU s", "RSS MiB", "Detail"],
           [[s.group, f"`{s.name}`", s.status, s.seconds, round(s.cpu_user + s.cpu_sys, 1), s.rss_mb, s.detail[:140]] for s in steps])
-    (O / "summary.md").write_text("\n".join(L) + "\n")
+    (O / "summary.md").write_text(sanitize_paths("\n".join(L) + "\n", ctx.root))
 
 
 def write_failures(ctx: Ctx, steps: list) -> None:
@@ -2246,7 +2328,7 @@ def write_failures(ctx: Ctx, steps: list) -> None:
             L += [f"## `{s.name}` - {s.status}", "", s.detail[:600], ""]
             if s.log and Path(s.log).exists():
                 L += ["```", *read(Path(s.log)).splitlines()[-200:], "```", ""]
-    (ctx.outdir / "failures.md").write_text("\n".join(L) + "\n")
+    (ctx.outdir / "failures.md").write_text(sanitize_paths("\n".join(L) + "\n", ctx.root))
 
 
 def archive_logs(ctx: Ctx) -> None:
@@ -2398,6 +2480,7 @@ def main() -> int:
     print(f"Ausgabe: {outdir}\nPlatz frei: {free_gb(root):.1f} GiB\n")
     expanded = False
     stop_reason = ""
+    saved_signals = install_signal_handlers()
     i = 0
     try:
         while i < len(steps):
@@ -2427,6 +2510,9 @@ def main() -> int:
                 print(stop_reason)
                 break
             i += 1
+    except _SignalAbort as sig_abort:
+        stop_reason = f"Abbruch durch Signal {sig_abort.signame}"
+        print(f"\n{stop_reason}. Zwischenstand gespeichert. Fortsetzen: --resume {outdir}")
     except KeyboardInterrupt:
         stop_reason = "Abbruch durch Benutzer (Strg-C)"
         print(f"\nAbgebrochen. Zwischenstand gespeichert. Fortsetzen: --resume {outdir}")
@@ -2435,16 +2521,18 @@ def main() -> int:
         (outdir / "runner_error.txt").write_text(traceback.format_exc())
         print(f"\nRunner-Fehler: {e} (runner_error.txt)")
     finally:
+        for sig, old_handler in saved_signals:
+            try:
+                signal.signal(sig, old_handler)
+            except (ValueError, OSError):
+                pass
         untune(ctx)
         if ctx.manifest_orig:
             (outdir / "manifest.patch").write_text(manifest_patch_text(ctx, ctx.manifest_orig))
         restore_manifests(ctx)
         if not args.data_dir or True:
             shutil.rmtree(ctx.data_dir, ignore_errors=True) if ctx.data_dir.name.startswith(("contextra-bench-", "tmp")) else None
-    for s in steps:  # nie stilles PENDING: Abbruchgrund festhalten (Plan C6)
-        if s.status == "PENDING":
-            s.status, s.detail = "ABGEBROCHEN", stop_reason or "Lauf endete vor diesem Schritt"
-            s.log = s.log or ""
+    finalize_pending_steps(steps, stop_reason)
     meta["duration_min"] = round((time.time() - t_start) / 60, 1)
     meta["abbruchgrund"] = stop_reason
     write_reports(ctx, steps, meta, final=True)

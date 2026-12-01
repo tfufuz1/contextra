@@ -60,23 +60,32 @@ async fn test_flusher_rollback_after_partial_append_failure() -> contextra_types
         "File length on disk must be restored to size_before after rollback"
     );
 
-    // Subsequent append must succeed
+    // Subsequent append must succeed with dense WAL sequence number (WP-2B Lösung (b)):
+    // `TxId` schreitet fort (3), während `wal.next_wal_seq()` nach dem Rollback lückenlos auf 2 bleibt,
+    // sodass `IntegrityVerifier` (`test_sequence_number_gap_rejected`) beim Replay erfüllt wird.
+    assert_eq!(
+        wal.next_wal_seq(),
+        2,
+        "next_wal_seq must remain dense after TornWrite rollback"
+    );
     let op3 = WalOp::Put {
         tx_id: TxId::new(3),
         key: b"k3".to_vec(),
         value: b"v3".to_vec(),
     };
-    let (batch3, _) = wal.prepare_batch(vec![(op3, 3)]).await?;
+    let (batch3, _) = wal.prepare_batch(vec![(op3, wal.next_wal_seq())]).await?;
     wal.append_batch(batch3).await?;
 
     drop(wal);
 
-    // Reopen and replay: must see op1 and op3 cleanly
+    // Reopen and replay: must see op1 (seq 1) and op3 (seq 2) cleanly without seq gap
     let wal_reopened = Wal::open(&wal_path).await?;
     let replayed = wal_reopened.replay().await?;
     assert_eq!(replayed.len(), 2);
+    assert_eq!(replayed[0].1.tx_id(), TxId::new(1));
     assert_eq!(replayed[0].1.seq_no, 1);
-    assert_eq!(replayed[1].1.seq_no, 3);
+    assert_eq!(replayed[1].1.tx_id(), TxId::new(3));
+    assert_eq!(replayed[1].1.seq_no, 2);
 
     Ok(())
 }

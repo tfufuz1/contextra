@@ -24,7 +24,7 @@ pub use flusher::*;
 pub use hmac::*;
 pub use replay::*;
 
-/// Typisierte Ursache für das Vergiften eines WAL-Handles (SPEC §3.5, §12.1, INV-FSYNC-1).
+/// Typisierte Ursache für das Vergiften eines WAL-Handles (SPEC §3.5, docs/SPEC.md Anhang A E-FSYNC-1 / INV-FSYNC-1).
 ///
 /// Nach einem Fsync-, Write-, Truncate- oder HMAC-Kettendivergenz-Fehler wird das WAL-Handle
 /// irreversibel vergiftet. Einzig bei einem partiellen Schreibabbruch (`TornWrite`) darf
@@ -461,6 +461,9 @@ pub struct Wal {
     pub(crate) in_flight_appends: Arc<std::sync::atomic::AtomicUsize>,
     /// Stufen-Telemetrie (WP-S9); leer bis `set_telemetry`.
     pub(crate) telemetry: telemetry::TelemetryCell,
+    /// Nächste lückenlose WAL-Sequenznummer dieses Segments (initialisiert aus letztem
+    /// verifiziertem Record + 1; wird erst nach erfolgreichem Append fortgeschrieben).
+    pub(crate) next_wal_seq: Arc<std::sync::atomic::AtomicU64>,
     #[cfg(feature = "fault-injection")]
     pub(crate) faults: WalFaults,
 }
@@ -680,6 +683,7 @@ impl Wal {
             poison_state: Arc::new(std::sync::atomic::AtomicU8::new(0)),
             in_flight_appends: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             telemetry: telemetry::new_cell(),
+            next_wal_seq: Arc::new(std::sync::atomic::AtomicU64::new(1)),
             #[cfg(feature = "fault-injection")]
             faults: config.faults,
         })
@@ -826,6 +830,7 @@ impl Wal {
             poison_state: Arc::new(std::sync::atomic::AtomicU8::new(0)),
             in_flight_appends: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             telemetry: telemetry::new_cell(),
+            next_wal_seq: Arc::new(std::sync::atomic::AtomicU64::new(1)),
             #[cfg(feature = "fault-injection")]
             faults: config.faults,
         };
@@ -895,9 +900,22 @@ impl Wal {
                     *guard = last_hmac;
                 }
             }
+
+            let next_seq = entries
+                .last()
+                .map(|(_, last_entry, _)| last_entry.seq_no.saturating_add(1))
+                .unwrap_or(1);
+            wal.next_wal_seq
+                .store(next_seq, std::sync::atomic::Ordering::SeqCst);
         }
 
         Ok(wal)
+    }
+
+    /// Liefert die nächste lückenlose WAL-Sequenznummer dieses Segments (`last_verified_seq + 1`,
+    /// bzw. `1` bei leerem Segment). Wird erst nach bestätigtem Append fortgeschrieben.
+    pub fn next_wal_seq(&self) -> u64 {
+        self.next_wal_seq.load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// Helper to expose integrity key for tests
@@ -994,6 +1012,30 @@ impl Wal {
         Ok(0)
     }
 
+    /// Prüft zentral vor Schreib-, Truncate- oder Rewrite-Operationen, ob das WAL-Handle
+    /// beschreibbar ist (weder versiegelt noch vergiftet).
+    ///
+    /// Bei `allow_when_torn == true` wird ein behebbarer `PoisonCause::TornWrite`-Zustand
+    /// zugelassen (für `recover_from_poison_locked` -> `truncate_inner`), während alle
+    /// irreversiblen Ursachen (`FsyncFailed`, `WriteFailed`, `TruncateFailed`, `HmacChainDiverged`)
+    /// und versiegelte Segmente deterministisch abgewiesen werden (`INV-FSYNC-1`).
+    pub(crate) fn ensure_writable(&self, allow_when_torn: bool) -> Result<()> {
+        if self.is_sealed() {
+            return Err(ContextraError::Storage(format!(
+                "WAL segment {} is sealed and read-only",
+                self.path.display()
+            )));
+        }
+        if let Some(cause) = self.poison_cause() {
+            if !(allow_when_torn && cause == PoisonCause::TornWrite) {
+                return Err(ContextraError::Storage(format!(
+                    "WAL handle poisoned ({cause:?}); requires explicit recovery or reload before further writes (E-FSYNC-1, INV-FSYNC-1)"
+                )));
+            }
+        }
+        Ok(())
+    }
+
     /// Stellt ein mit `PoisonCause::TornWrite` vergiftetes `Wal`-Handle nach einem partiellen Schreibabbruch wieder her.
     ///
     /// Re-verifiziert den physischen Dateizustand per Replay gegen die letzte gültige HMAC-Kette,
@@ -1001,9 +1043,9 @@ impl Wal {
     /// Bytes am Dateiende physisch ab und setzt den Poison-Zustand auf `0` (nicht vergiftet) zurück.
     ///
     /// **Dies ist der einzige erlaubte Mechanismus, um ein vergiftetes `Wal`-Handle wieder in Betrieb zu nehmen.**
-    /// Gemäß SPEC §12.1 und ADR-002 sind alle anderen Ursachen (`FsyncFailed`, `WriteFailed`, `TruncateFailed`,
-    /// `HmacChainDiverged`) pro Handle-Instanz **irreversibel**. Ein Wiederherstellungsversuch für diese Ursachen
-    /// wird deterministisch mit einem Fehler abgewiesen.
+    /// Gemäß `docs/SPEC.md` Anhang A (`E-FSYNC-1`) und `ADR-002` sind alle anderen Ursachen
+    /// (`FsyncFailed`, `WriteFailed`, `TruncateFailed`, `HmacChainDiverged`) pro Handle-Instanz
+    /// **irreversibel**. Ein Wiederherstellungsversuch für diese Ursachen wird deterministisch mit einem Fehler abgewiesen.
     ///
     /// # Errors
     /// Gibt einen Fehler zurück, wenn:
@@ -1035,7 +1077,7 @@ impl Wal {
 
         if cause != PoisonCause::TornWrite {
             return Err(ContextraError::Storage(format!(
-                "Irreversible WAL poison state ({cause:?}); handle cannot be recovered into service (SPEC §12.1, INV-FSYNC-1)"
+                "Irreversible WAL poison state ({cause:?}); handle cannot be recovered into service (E-FSYNC-1, INV-FSYNC-1)"
             )));
         }
 
@@ -1087,6 +1129,12 @@ impl Wal {
 
         self.size
             .store(verified_offset, std::sync::atomic::Ordering::SeqCst);
+        let verified_next_seq = entries
+            .last()
+            .map(|(_, last_entry, _)| last_entry.seq_no.saturating_add(1))
+            .unwrap_or(1);
+        self.next_wal_seq
+            .store(verified_next_seq, std::sync::atomic::Ordering::SeqCst);
         let mut hmac_guard = self.last_hmac.lock().await;
         *hmac_guard = verified_hmac;
 
@@ -1117,6 +1165,7 @@ impl Wal {
             poison_state: Arc::new(std::sync::atomic::AtomicU8::new(0)),
             in_flight_appends: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             telemetry: telemetry::new_cell(),
+            next_wal_seq: Arc::new(std::sync::atomic::AtomicU64::new(1)),
             #[cfg(feature = "fault-injection")]
             faults: WalFaults::default(),
         };

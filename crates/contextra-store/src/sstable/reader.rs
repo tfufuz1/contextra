@@ -193,7 +193,7 @@ pub(super) fn may_contain_key_in_block_bloom(
             }
         }
         true
-    } else {
+    } else if format_version == 2 {
         if bloom_bytes.len() < 8 {
             return false;
         }
@@ -215,6 +215,10 @@ pub(super) fn may_contain_key_in_block_bloom(
                 return false;
             }
         }
+        true
+    } else {
+        // Format v0/v1 per-block bloom filters used a legacy hash incompatible with
+        // blake3::hash; skip filtering and rely on binary search inside the block.
         true
     }
 }
@@ -523,7 +527,15 @@ impl SstableReader {
                 &bloom_data_raw
             };
 
-            Some(BloomFilter::from_bytes(bloom_data)?)
+            let parsed_bloom = BloomFilter::from_bytes(bloom_data)?;
+            // SSTable format v1 used a legacy probe-based bloom hash incompatible with
+            // BloomFilter::may_contain (Blake3 double-hashing); skip filtering for v1 so
+            // legacy fixtures never suffer false negatives while still validating bytes.
+            if format_version >= 2 {
+                Some(parsed_bloom)
+            } else {
+                None
+            }
         } else {
             None
         };

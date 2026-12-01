@@ -140,7 +140,12 @@ fn parse_manifest_bytes(data: &[u8]) -> Result<(Vec<ManifestEntry>, usize, u8)> 
             let partial = data.get(len_end..).ok_or_else(|| {
                 ContextraError::Storage("MANIFEST partial frame range invalid".into())
             })?;
-            if version == 2 || is_valid_tail_truncation_candidate(len, partial) {
+            let is_tail_truncation = if version == 2 {
+                super::recovery::is_valid_v2_tail_truncation_candidate(len, entry_pos, partial)
+            } else {
+                is_valid_tail_truncation_candidate(len, partial)
+            };
+            if is_tail_truncation {
                 tracing::warn!("MANIFEST tail truncation detected at offset {entry_pos}");
                 break;
             }

@@ -159,6 +159,7 @@ Für jede Hypothese ist die Folge **unabhängig vom Diagnoseergebnis** festgeleg
 **Nicht gebaut.** `CommitOrderGate`, `quiesce`, `forget_range`, `tests/loom_group_commit.rs`. Loom wurde für Option A daher nicht ausgeführt; über Loom ist nichts ausgesagt.
 
 **Offen (braucht eigene Entscheidung, eigenes Ticket).** Wie wird der Folgebefund behoben? (a) Der Verifier erlaubt streng monotone Lücken. Die HMAC-Kette schützt weiterhin vor entfernten und umgeordneten Einträgen; ob sie jede Funktion der Dichteprüfung ersetzt, ist **nicht** untersucht. Das ändert eine Audit-Invariante und ihren Test. (b) Der Store erzeugt keine Lücken, etwa durch Seq-Vergabe erst beim Schließen des Batches. Das berührt SSI-Registrierung und Follower-Pfade. Beide ändern das WAL-Byteformat nicht; (a) ändert, welche WALs akzeptiert werden.
+**Nachtrag WP-2B Stufe 1 (Basis-HEAD `1014edda5`, 01.12.2026):** Folgebefund über **Lösung (b)** behoben (`Wal::next_wal_seq`, verzögerte Sequenzvergabe unter `commit_mutex`, erst bei erfolgreichem Append fortgeschrieben; `failed_commit_seq_gap_restart` auf `WalFaults` migriert und 4/4 grün; `test_sequence_number_gap_rejected` unverändert aktiv). Stufe 2 (`CommitOrderGate` + Loom) folgt als eigenes Arbeitspaket.
 **Rückweg zu Option A.** Nach Behebung beide `#[ignore]` entfernen; sind die Tests grün, gilt wieder die Empfehlung aus Spezifikation §6.7.
 
 ## 2. Prüfaufträge (PA) – Ergebnisse

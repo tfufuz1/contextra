@@ -614,6 +614,7 @@ impl Wal {
     }
 
     pub async fn append_batch(&self, batch: PreparedBatch) -> Result<()> {
+        let next_seq_after = batch.0.last().map(|e| e.seq_no.saturating_add(1));
         let in_flight = super::flusher::InFlightAppendGuard::new(Arc::clone(&self.in_flight_appends));
         let ack_rx = {
             let truncate_guard = self.lock_truncate().await;
@@ -623,6 +624,10 @@ impl Wal {
         ack_rx
             .await
             .map_err(|_| ContextraError::Storage("WAL flusher dropped".into()))??;
+        if let Some(next_seq) = next_seq_after {
+            self.next_wal_seq
+                .store(next_seq, std::sync::atomic::Ordering::SeqCst);
+        }
         Ok(())
     }
 
@@ -642,11 +647,7 @@ impl Wal {
         in_flight: super::flusher::InFlightAppendGuard,
     ) -> Result<tokio::sync::oneshot::Receiver<Result<()>>> {
         self.check_truncate_guard(guard)?;
-        if let Some(cause) = self.poison_cause() {
-            return Err(ContextraError::Storage(format!(
-                "WAL handle poisoned ({cause:?}); requires explicit recovery or reload before further appends"
-            )));
-        }
+        self.ensure_writable(false)?;
         let entries = &batch.0;
         if entries.is_empty() {
             let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
@@ -682,16 +683,22 @@ impl Wal {
         batch: PreparedBatch,
         guard: &TruncateGuard<'_>,
     ) -> Result<()> {
+        let next_seq_after = batch.0.last().map(|e| e.seq_no.saturating_add(1));
         let ack_rx = self.enqueue_append_batch_locked(batch, guard).await?;
         ack_rx
             .await
             .map_err(|_| ContextraError::Storage("WAL flusher dropped".into()))??;
+        if let Some(next_seq) = next_seq_after {
+            self.next_wal_seq
+                .store(next_seq, std::sync::atomic::Ordering::SeqCst);
+        }
         Ok(())
     }
 
     /// Non-blocking attempt to append a prepared batch. Returns `Err(ContextraError::Storage("WAL queue full (backpressure)"))`
     /// if the flusher channel buffer is full.
     pub async fn try_append_batch(&self, batch: PreparedBatch) -> Result<()> {
+        let next_seq_after = batch.0.last().map(|e| e.seq_no.saturating_add(1));
         let in_flight = super::flusher::InFlightAppendGuard::new(Arc::clone(&self.in_flight_appends));
         let ack_rx = {
             let truncate_guard = self.lock_truncate().await;
@@ -701,6 +708,10 @@ impl Wal {
         ack_rx
             .await
             .map_err(|_| ContextraError::Storage("WAL flusher dropped".into()))??;
+        if let Some(next_seq) = next_seq_after {
+            self.next_wal_seq
+                .store(next_seq, std::sync::atomic::Ordering::SeqCst);
+        }
         Ok(())
     }
 
@@ -721,11 +732,7 @@ impl Wal {
         in_flight: super::flusher::InFlightAppendGuard,
     ) -> Result<tokio::sync::oneshot::Receiver<Result<()>>> {
         self.check_truncate_guard(guard)?;
-        if let Some(cause) = self.poison_cause() {
-            return Err(ContextraError::Storage(format!(
-                "WAL handle poisoned ({cause:?}); requires explicit recovery or reload before further appends"
-            )));
-        }
+        self.ensure_writable(false)?;
         let entries = &batch.0;
         if entries.is_empty() {
             let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
@@ -767,10 +774,15 @@ impl Wal {
         batch: PreparedBatch,
         guard: &TruncateGuard<'_>,
     ) -> Result<()> {
+        let next_seq_after = batch.0.last().map(|e| e.seq_no.saturating_add(1));
         let ack_rx = self.try_enqueue_append_batch_locked(batch, guard).await?;
         ack_rx
             .await
             .map_err(|_| ContextraError::Storage("WAL flusher dropped".into()))??;
+        if let Some(next_seq) = next_seq_after {
+            self.next_wal_seq
+                .store(next_seq, std::sync::atomic::Ordering::SeqCst);
+        }
         Ok(())
     }
 
@@ -845,6 +857,7 @@ impl Wal {
         replayed_entries: &[(u64, WalEntry, u64)],
         integrity_key: [u8; 32],
     ) -> Result<()> {
+        self.ensure_writable(false)?;
         let flusher_tx = {
             let guard = self.flusher_tx.read().unwrap_or_else(|e| e.into_inner());
             guard.clone()
@@ -894,12 +907,7 @@ impl Wal {
         new_last_hmac: [u8; 32],
         allow_when_torn: bool,
     ) -> Result<()> {
-        if self.is_sealed() {
-            return Err(ContextraError::Storage(format!(
-                "Cannot truncate sealed WAL segment {}",
-                self.path.display()
-            )));
-        }
+        self.ensure_writable(true)?;
 
         let flusher_tx = {
             let guard = self.flusher_tx.read().unwrap_or_else(|e| e.into_inner());
@@ -922,6 +930,22 @@ impl Wal {
             ContextraError::Storage("WAL flusher dropped ack for truncate command".into())
         })??;
 
+        if offset <= 4 {
+            self.next_wal_seq
+                .store(1, std::sync::atomic::Ordering::SeqCst);
+        }
+
+        Ok(())
+    }
+
+    pub(crate) fn set_next_wal_seq_locked(
+        &self,
+        guard: &TruncateGuard<'_>,
+        next_seq: u64,
+    ) -> Result<()> {
+        self.check_truncate_guard(guard)?;
+        self.next_wal_seq
+            .store(next_seq.max(1), std::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
 
@@ -1003,6 +1027,14 @@ impl Wal {
     }
 
     pub async fn find_tx_offset(&self, target_tx_id: TxId) -> Result<(u64, [u8; 32])> {
+        let (offset, hmac, _) = self.find_tx_offset_and_seq(target_tx_id).await?;
+        Ok((offset, hmac))
+    }
+
+    pub(crate) async fn find_tx_offset_and_seq(
+        &self,
+        target_tx_id: TxId,
+    ) -> Result<(u64, [u8; 32], u64)> {
         let file_size = self
             .io
             .len(&self.path)
@@ -1011,13 +1043,15 @@ impl Wal {
 
         let mut last_offset = 0u64;
         let mut last_hmac = [0u8; 32];
+        let mut last_seq = 0u64;
         let mut found_rollback_point = false;
 
-        self.scan_entries_with_callback(file_size, |_seq, entry, offset| {
+        self.scan_entries_with_callback(file_size, |seq, entry, offset| {
             let entry_tx = entry.tx_id().inner();
             if target_tx_id.inner() < TxId::INTERNAL_BASE && entry_tx >= TxId::INTERNAL_BASE {
                 last_offset = offset;
                 last_hmac = entry.checksum;
+                last_seq = seq;
                 return true;
             }
 
@@ -1027,12 +1061,13 @@ impl Wal {
             }
             last_offset = offset;
             last_hmac = entry.checksum;
+            last_seq = seq;
             true
         })
         .await?;
 
         let _ = found_rollback_point;
-        Ok((last_offset, last_hmac))
+        Ok((last_offset, last_hmac, last_seq))
     }
 
     /// Returns a snapshot of the last HMAC written to the log.

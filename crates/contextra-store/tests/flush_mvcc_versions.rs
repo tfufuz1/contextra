@@ -222,4 +222,5 @@ async fn test_v1_sst_compatibility_fixture() {
         v3.map(|(val, seq, tx)| (val, seq, tx)),
         Some((Bytes::from("v3"), 30, 3))
     );
+    assert_eq!(reader.get(b"nonexistent_key").await.unwrap(), None);
 }

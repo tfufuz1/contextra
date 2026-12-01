@@ -6,7 +6,8 @@ use super::super::commit_stage::{CommitStages, Stage};
 use super::super::config::DurabilityMode;
 use super::super::engine::LsmStorage;
 use super::super::group_commit::{
-    execute_group_commit_append, GroupCommitRequest, PendingCommitQueue, WalQueueGuard,
+    execute_group_commit_append, GroupCommitRequest, PendingCommitQueue, StagedCommitOp,
+    WalQueueGuard,
 };
 use super::super::observer::WriteOrigin;
 use super::super::validate::{derive_doc_id, validate_key, validate_value};
@@ -356,22 +357,20 @@ async fn commit_internal(
 
     stages.lap(Stage::Validate);
 
-    let (wal_ops, mem_updates, first_seq) = prepare_commit_ops(storage, tx_id, &ops)?;
+    let staged_ops = validate_commit_ops(storage, tx_id, &ops)?;
 
     let wal = storage.wal.read().await.clone();
 
     if storage.config.group_commit_window_micros == 0 {
-        return single_commit_path(storage, tx_id, wal, wal_ops, mem_updates, first_seq, stages)
-            .await;
+        return single_commit_path(storage, tx_id, wal, staged_ops, stages).await;
     }
 
     let queue_guard = storage.pending_commit_queue.lock().await;
 
     let params = GroupCommitParams {
         tx_id,
-        wal_ops,
-        mem_updates,
-        first_seq,
+        staged_ops,
+        read_set,
     };
 
     if queue_guard.is_some() {
@@ -381,11 +380,11 @@ async fn commit_internal(
     }
 }
 
-fn prepare_commit_ops(
+fn check_erasure_gate_for_staged_ops(
     storage: &LsmStorage,
     tx_id: TxId,
-    ops: &[IndexOp<(Vec<u8>, Vec<u8>)>],
-) -> Result<(Vec<(WalOp, u64)>, Vec<(Vec<u8>, Vec<u8>, u64)>, u64)> {
+    ops: &[StagedCommitOp],
+) -> Result<()> {
     // H-1: Commit-Ablehnung vor der ersten Sequenzvergabe (§6.3)
     let gate = storage.erasure.gate_ref();
     if gate.is_active() {
@@ -396,50 +395,37 @@ fn prepare_commit_ops(
             ));
         }
         for op in ops {
-            let key_opt = match op {
-                IndexOp::Insert { data: (k, _), .. } => Some(k.as_slice()),
-                IndexOp::Delete {
-                    data: Some((k, _)), ..
-                } => Some(k.as_slice()),
-                _ => None,
+            let key = match op {
+                StagedCommitOp::Put { key, .. } => key.as_slice(),
+                StagedCommitOp::Delete { key } => key.as_slice(),
             };
-            if let Some(key) = key_opt {
-                if gate.check(key).is_blocked() {
-                    storage.cleanup_intent_locks_for_tx(tx_id);
-                    return Err(ContextraError::Erased);
-                }
+            if gate.check(key).is_blocked() {
+                storage.cleanup_intent_locks_for_tx(tx_id);
+                return Err(ContextraError::Erased);
             }
         }
     }
+    Ok(())
+}
 
-    let mut wal_ops = Vec::with_capacity(ops.len() + 1);
-    let mut mem_updates = Vec::with_capacity(ops.len());
-
+fn validate_commit_ops(
+    storage: &LsmStorage,
+    tx_id: TxId,
+    ops: &[IndexOp<(Vec<u8>, Vec<u8>)>],
+) -> Result<Vec<StagedCommitOp>> {
+    let mut staged_ops = Vec::with_capacity(ops.len());
     for op in ops {
-        let seq_no = storage.next_seq_no.fetch_add(1, Ordering::SeqCst);
         match op {
             IndexOp::Insert { doc_id: _, data } => {
                 let (key, value) = data;
-                wal_ops.push((
-                    WalOp::Put {
-                        tx_id,
-                        key: key.clone(),
-                        value: value.clone(),
-                    },
-                    seq_no,
-                ));
-                mem_updates.push((key.clone(), value.clone(), seq_no));
+                staged_ops.push(StagedCommitOp::Put {
+                    key: key.clone(),
+                    value: value.clone(),
+                });
             }
             IndexOp::Delete { doc_id: _, data } => {
                 if let Some((key, _)) = data {
-                    wal_ops.push((
-                        WalOp::Delete {
-                            tx_id,
-                            key: key.clone(),
-                        },
-                        seq_no,
-                    ));
-                    mem_updates.push((key.clone(), Vec::new(), seq_no | TOMBSTONE_BIT));
+                    staged_ops.push(StagedCommitOp::Delete { key: key.clone() });
                 }
             }
             _ => {
@@ -450,8 +436,49 @@ fn prepare_commit_ops(
             }
         }
     }
+    check_erasure_gate_for_staged_ops(storage, tx_id, &staged_ops)?;
+    Ok(staged_ops)
+}
 
-    let tx_end_seq_no = storage.next_seq_no.fetch_add(1, Ordering::SeqCst);
+#[allow(clippy::type_complexity)]
+fn assign_commit_sequences(
+    tx_id: TxId,
+    staged_ops: &[StagedCommitOp],
+    cursor_seq: &mut u64,
+) -> (Vec<(WalOp, u64)>, Vec<(Vec<u8>, Vec<u8>, u64)>, u64) {
+    let mut wal_ops = Vec::with_capacity(staged_ops.len() + 1);
+    let mut mem_updates = Vec::with_capacity(staged_ops.len());
+
+    for op in staged_ops {
+        let seq_no = *cursor_seq;
+        *cursor_seq = cursor_seq.saturating_add(1);
+        match op {
+            StagedCommitOp::Put { key, value } => {
+                wal_ops.push((
+                    WalOp::Put {
+                        tx_id,
+                        key: key.clone(),
+                        value: value.clone(),
+                    },
+                    seq_no,
+                ));
+                mem_updates.push((key.clone(), value.clone(), seq_no));
+            }
+            StagedCommitOp::Delete { key } => {
+                wal_ops.push((
+                    WalOp::Delete {
+                        tx_id,
+                        key: key.clone(),
+                    },
+                    seq_no,
+                ));
+                mem_updates.push((key.clone(), Vec::new(), seq_no | TOMBSTONE_BIT));
+            }
+        }
+    }
+
+    let tx_end_seq_no = *cursor_seq;
+    *cursor_seq = cursor_seq.saturating_add(1);
     wal_ops.push((
         WalOp::TxEnd {
             tx_id,
@@ -460,32 +487,24 @@ fn prepare_commit_ops(
         tx_end_seq_no,
     ));
 
-    // WP-S12.1: Alle Schlüssel des Commits in einem Schreibzugriff registrieren.
-    if let Some(ref seq_val) = storage.sequence_log_ssi_validator {
-        seq_val.record_commit_keys_with_seq(
-            mem_updates
-                .iter()
-                .map(|(key, _, seq_no)| (key.as_slice(), seq_no & !TOMBSTONE_BIT)),
-        );
-    }
-
     let first_seq = mem_updates
         .first()
         .map(|(_, _, seq)| seq & !TOMBSTONE_BIT)
         .unwrap_or(0);
 
-    Ok((wal_ops, mem_updates, first_seq))
+    (wal_ops, mem_updates, first_seq)
 }
 
 async fn single_commit_path(
     storage: &LsmStorage,
     tx_id: TxId,
     wal: Arc<super::super::Wal>,
-    wal_ops: Vec<(WalOp, u64)>,
-    mem_updates: Vec<(Vec<u8>, Vec<u8>, u64)>,
-    first_seq: u64,
+    staged_ops: Vec<StagedCommitOp>,
     stages: &mut CommitStages,
 ) -> Result<()> {
+    let mut cursor_seq = storage.next_seq_no.load(Ordering::Acquire);
+    let (wal_ops, mem_updates, _first_seq) =
+        assign_commit_sequences(tx_id, &staged_ops, &mut cursor_seq);
     let (wal_entries, prev_hmac) = wal.prepare_batch(wal_ops).await?;
     stages.lap(Stage::Prepare);
     let entries_for_observer = if storage.has_observers() {
@@ -499,7 +518,6 @@ async fn single_commit_path(
         storage: &'a LsmStorage,
         wal: &'a super::super::Wal,
         tx_id: TxId,
-        first_seq: u64,
         prev_hmac: [u8; 32],
         committed: bool,
     }
@@ -510,11 +528,6 @@ async fn single_commit_path(
                 if !self.wal.rollback_hmac_sync(self.prev_hmac) {
                     self.wal.poison_with_cause(PoisonCause::HmacChainDiverged);
                 }
-                if self.first_seq > 0 {
-                    if let Some(ref seq_val) = self.storage.sequence_log_ssi_validator {
-                        seq_val.forget_from(self.first_seq);
-                    }
-                }
                 self.storage.cleanup_intent_locks_for_tx(self.tx_id);
             }
         }
@@ -524,7 +537,6 @@ async fn single_commit_path(
         storage,
         wal: &wal,
         tx_id,
-        first_seq,
         prev_hmac,
         committed: false,
     };
@@ -563,6 +575,14 @@ async fn single_commit_path(
     }
 
     guard.committed = true;
+    storage.next_seq_no.store(cursor_seq, Ordering::SeqCst);
+    if let Some(ref seq_val) = storage.sequence_log_ssi_validator {
+        seq_val.record_commit_keys_with_seq(
+            mem_updates
+                .iter()
+                .map(|(key, _, seq_no)| (key.as_slice(), seq_no & !TOMBSTONE_BIT)),
+        );
+    }
 
     let is_durable = storage.config.durability_mode != DurabilityMode::MemoryOnly;
     storage.notify_commit_observers(
@@ -589,9 +609,8 @@ async fn single_commit_path(
 
 struct GroupCommitParams {
     tx_id: TxId,
-    wal_ops: Vec<(WalOp, u64)>,
-    mem_updates: Vec<(Vec<u8>, Vec<u8>, u64)>,
-    first_seq: u64,
+    staged_ops: Vec<StagedCommitOp>,
+    read_set: Option<contextra_mvcc::ReadSet>,
 }
 
 async fn follower_commit_path(
@@ -611,14 +630,13 @@ async fn follower_commit_path(
         }
     };
     let tx_id = params.tx_id;
-    let first_seq = params.first_seq;
     let _wal_queue_guard = WalQueueGuard::new(Arc::clone(&storage.wal_queue_depth));
     let (tx, mut rx) = tokio::sync::oneshot::channel();
     let committed_flag = Arc::clone(&queue.committed_flag);
     let req = GroupCommitRequest {
         tx_id: params.tx_id,
-        wal_ops: params.wal_ops,
-        mem_updates: params.mem_updates,
+        staged_ops: params.staged_ops,
+        read_set: params.read_set,
         sender: tx,
     };
     queue.requests.push(req);
@@ -643,11 +661,6 @@ async fn follower_commit_path(
             if committed_flag.load(Ordering::Acquire) {
                 Ok(())
             } else {
-                if first_seq > 0 {
-                    if let Some(ref seq_val) = storage.sequence_log_ssi_validator {
-                        seq_val.forget_from(first_seq);
-                    }
-                }
                 storage.cleanup_intent_locks_for_tx(tx_id);
                 Err(ContextraError::Storage(
                     "Commit failed at WAL append after leader cancellation".into(),
@@ -666,11 +679,6 @@ async fn follower_commit_path(
                     queue.requests.retain(|r| r.tx_id != tx_id);
                 }
                 drop(queue_guard);
-                if first_seq > 0 {
-                    if let Some(ref seq_val) = storage.sequence_log_ssi_validator {
-                        seq_val.forget_from(first_seq);
-                    }
-                }
                 storage.cleanup_intent_locks_for_tx(tx_id);
                 Err(ContextraError::CommitTimeout {
                     tx_id: tx_id.inner(),
@@ -683,11 +691,6 @@ async fn follower_commit_path(
                         if committed_flag.load(Ordering::Acquire) {
                             Ok(())
                         } else {
-                            if first_seq > 0 {
-                                if let Some(ref seq_val) = storage.sequence_log_ssi_validator {
-                                    seq_val.forget_from(first_seq);
-                                }
-                            }
                             storage.cleanup_intent_locks_for_tx(tx_id);
                             Err(ContextraError::Storage(
                                 "Commit failed at WAL append after leader cancellation".into(),
@@ -704,6 +707,13 @@ async fn follower_commit_path(
     res
 }
 
+struct AcceptedFollower {
+    tx_id: TxId,
+    mem_updates: Vec<(Vec<u8>, Vec<u8>, u64)>,
+    wal_entry_count: usize,
+    sender: tokio::sync::oneshot::Sender<Result<()>>,
+}
+
 async fn leader_commit_path(
     storage: &LsmStorage,
     wal: Arc<super::super::Wal>,
@@ -713,9 +723,8 @@ async fn leader_commit_path(
     stages: &mut CommitStages,
 ) -> Result<()> {
     let leader_tx_id = params.tx_id;
-    let leader_wal_ops = params.wal_ops;
-    let leader_mem_updates = params.mem_updates;
-    let first_seq = params.first_seq;
+    let leader_staged_ops = params.staged_ops;
+    let leader_read_set = params.read_set;
 
     let notify_full = Arc::new(tokio::sync::Notify::new());
     let committed_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -730,8 +739,9 @@ async fn leader_commit_path(
         storage: &'a LsmStorage,
         wal: Arc<super::super::Wal>,
         leader_tx_id: TxId,
-        leader_first_seq: u64,
         pending_queue: Option<PendingCommitQueue>,
+        accepted_followers: Vec<AcceptedFollower>,
+        ssi_recorded_from: Option<u64>,
         prev_hmac: Option<[u8; 32]>,
         committed: bool,
     }
@@ -746,52 +756,31 @@ async fn leader_commit_path(
                         hmac_diverged = true;
                     }
                 }
+                let err_msg = if hmac_diverged {
+                    "Leader cancelled group commit: WAL HMAC chain diverged (handle poisoned)"
+                } else {
+                    "Leader cancelled group commit"
+                };
+                for f in std::mem::take(&mut self.accepted_followers) {
+                    self.storage.cleanup_intent_locks_for_tx(f.tx_id);
+                    let _ = f.sender.send(Err(ContextraError::Storage(err_msg.into())));
+                }
                 if let Some(pending_queue) = self.pending_queue.take() {
                     for r in pending_queue.requests {
-                        let r_first_seq = r
-                            .mem_updates
-                            .first()
-                            .map(|(_, _, seq)| seq & !TOMBSTONE_BIT)
-                            .unwrap_or(0);
-                        if r_first_seq > 0 {
-                            if let Some(ref seq_val) = self.storage.sequence_log_ssi_validator {
-                                seq_val.forget_from(r_first_seq);
-                            }
-                        }
                         self.storage.cleanup_intent_locks_for_tx(r.tx_id);
-                        let err_msg = if hmac_diverged {
-                            "Leader cancelled group commit: WAL HMAC chain diverged (handle poisoned)"
-                        } else {
-                            "Leader cancelled group commit"
-                        };
                         let _ = r.sender.send(Err(ContextraError::Storage(err_msg.into())));
                     }
                 } else if let Ok(mut queue_guard) = self.storage.pending_commit_queue.try_lock() {
                     if let Some(pending_queue) = queue_guard.take() {
                         for r in pending_queue.requests {
-                            let r_first_seq = r
-                                .mem_updates
-                                .first()
-                                .map(|(_, _, seq)| seq & !TOMBSTONE_BIT)
-                                .unwrap_or(0);
-                            if r_first_seq > 0 {
-                                if let Some(ref seq_val) = self.storage.sequence_log_ssi_validator {
-                                    seq_val.forget_from(r_first_seq);
-                                }
-                            }
                             self.storage.cleanup_intent_locks_for_tx(r.tx_id);
-                            let err_msg = if hmac_diverged {
-                                "Leader cancelled group commit: WAL HMAC chain diverged (handle poisoned)"
-                            } else {
-                                "Leader cancelled group commit"
-                            };
                             let _ = r.sender.send(Err(ContextraError::Storage(err_msg.into())));
                         }
                     }
                 }
-                if self.leader_first_seq > 0 {
+                if let Some(first_seq) = self.ssi_recorded_from {
                     if let Some(ref seq_val) = self.storage.sequence_log_ssi_validator {
-                        seq_val.forget_from(self.leader_first_seq);
+                        seq_val.forget_from(first_seq);
                     }
                 }
                 self.storage.cleanup_intent_locks_for_tx(self.leader_tx_id);
@@ -803,8 +792,9 @@ async fn leader_commit_path(
         storage,
         wal: Arc::clone(&wal),
         leader_tx_id,
-        leader_first_seq: first_seq,
         pending_queue: None,
+        accepted_followers: Vec::new(),
+        ssi_recorded_from: None,
         prev_hmac: None,
         committed: false,
     };
@@ -836,17 +826,103 @@ async fn leader_commit_path(
 
     leader_guard.pending_queue = Some(pending_queue);
 
-    let mut all_wal_ops = leader_wal_ops;
-    if let Some(ref pq) = leader_guard.pending_queue {
-        for r in pq.requests.iter() {
-            all_wal_ops.extend(r.wal_ops.clone());
-        }
-    }
-
     // K-15: Nach Re-Akquisition von `commit_mutex` aktuelles WAL neu lesen,
     // falls während des Group-Commit-Fensters eine Rotation stattfand.
     let active_wal = storage.wal.read().await.clone();
     leader_guard.wal = Arc::clone(&active_wal);
+
+    type MemUpdates = Vec<(Vec<u8>, Vec<u8>, u64)>;
+
+    // Sequenzen erst unter `commit_mutex` unmittelbar beim Batch-Zusammenbau vergeben (WP-2B).
+    let mut cursor_seq = storage.next_seq_no.load(Ordering::Acquire);
+    let mut all_wal_ops = Vec::new();
+    let mut leader_mem_updates: Option<MemUpdates> = None;
+    let mut leader_wal_entry_count: usize = 0;
+    let mut leader_rejected: Option<ContextraError> = None;
+
+    let leader_valid = check_erasure_gate_for_staged_ops(storage, leader_tx_id, &leader_staged_ops)
+        .and_then(|()| {
+            if let Some(ref rs) = leader_read_set {
+                if !rs.is_empty() {
+                    storage.ssi_validator.validate(leader_tx_id, rs)?;
+                }
+            }
+            Ok(())
+        });
+
+    match leader_valid {
+        Ok(()) => {
+            let (w_ops, m_updates, first_seq) =
+                assign_commit_sequences(leader_tx_id, &leader_staged_ops, &mut cursor_seq);
+            if let Some(ref seq_val) = storage.sequence_log_ssi_validator {
+                if first_seq > 0 {
+                    leader_guard.ssi_recorded_from.get_or_insert(first_seq);
+                }
+                seq_val.record_commit_keys_with_seq(
+                    m_updates
+                        .iter()
+                        .map(|(key, _, seq_no)| (key.as_slice(), seq_no & !TOMBSTONE_BIT)),
+                );
+            }
+            leader_wal_entry_count = w_ops.len();
+            all_wal_ops.extend(w_ops);
+            leader_mem_updates = Some(m_updates);
+        }
+        Err(e) => {
+            storage.cleanup_intent_locks_for_tx(leader_tx_id);
+            leader_rejected = Some(e);
+        }
+    }
+
+    if let Some(pq) = leader_guard.pending_queue.take() {
+        for r in pq.requests {
+            let follower_valid = check_erasure_gate_for_staged_ops(storage, r.tx_id, &r.staged_ops)
+                .and_then(|()| {
+                    if let Some(ref rs) = r.read_set {
+                        if !rs.is_empty() {
+                            storage.ssi_validator.validate(r.tx_id, rs)?;
+                        }
+                    }
+                    Ok(())
+                });
+
+            match follower_valid {
+                Ok(()) => {
+                    let (w_ops, m_updates, first_seq) =
+                        assign_commit_sequences(r.tx_id, &r.staged_ops, &mut cursor_seq);
+                    if let Some(ref seq_val) = storage.sequence_log_ssi_validator {
+                        if first_seq > 0 {
+                            leader_guard.ssi_recorded_from.get_or_insert(first_seq);
+                        }
+                        seq_val.record_commit_keys_with_seq(
+                            m_updates
+                                .iter()
+                                .map(|(key, _, seq_no)| (key.as_slice(), seq_no & !TOMBSTONE_BIT)),
+                        );
+                    }
+                    let wal_entry_count = w_ops.len();
+                    all_wal_ops.extend(w_ops);
+                    leader_guard.accepted_followers.push(AcceptedFollower {
+                        tx_id: r.tx_id,
+                        mem_updates: m_updates,
+                        wal_entry_count,
+                        sender: r.sender,
+                    });
+                }
+                Err(e) => {
+                    storage.cleanup_intent_locks_for_tx(r.tx_id);
+                    let _ = r.sender.send(Err(e));
+                }
+            }
+        }
+    }
+
+    if all_wal_ops.is_empty() {
+        leader_guard.committed = true;
+        drop(commit_lock);
+        return Err(leader_rejected
+            .unwrap_or_else(|| ContextraError::Internal("Empty group commit batch".into())));
+    }
 
     let (all_wal_entries, prev_hmac) = match active_wal.prepare_batch(all_wal_ops).await {
         Ok(res) => res,
@@ -857,11 +933,10 @@ async fn leader_commit_path(
     leader_guard.prev_hmac = Some(prev_hmac);
     stages.lap(Stage::Prepare);
 
-    let leader_entries_count = leader_mem_updates.len() + 1;
-    let leader_entries_for_observer = if storage.has_observers() {
+    let leader_entries_for_observer = if leader_mem_updates.is_some() && storage.has_observers() {
         all_wal_entries
             .entries()
-            .get(..leader_entries_count)
+            .get(..leader_wal_entry_count)
             .map(|s| s.to_vec())
             .unwrap_or_default()
     } else {
@@ -875,6 +950,7 @@ async fn leader_commit_path(
         &active_wal,
         durability_mode,
         batch_for_append,
+        prev_hmac,
         truncate_guard,
         &committed_flag,
     )
@@ -889,51 +965,54 @@ async fn leader_commit_path(
         let err_msg = format!(
             "Commit failed (at WAL append), WAL anchor rollback executed: WAL append failed: {e}"
         );
+        for f in std::mem::take(&mut leader_guard.accepted_followers) {
+            storage.cleanup_intent_locks_for_tx(f.tx_id);
+            let _ = f.sender.send(Err(ContextraError::Storage(err_msg.clone())));
+        }
         return Err(ContextraError::Storage(err_msg));
     }
 
+    storage.next_seq_no.store(cursor_seq, Ordering::SeqCst);
     leader_guard.committed = true;
-    let pending_queue = match leader_guard.pending_queue.take() {
-        Some(pq) => pq,
-        None => {
-            return Err(ContextraError::Internal(
-                "Group commit pending_queue unexpectedly missing after durability".into(),
-            ));
-        }
-    };
+    let accepted_followers = std::mem::take(&mut leader_guard.accepted_followers);
 
     let is_durable = storage.config.durability_mode != DurabilityMode::MemoryOnly;
-    storage.notify_commit_observers(
-        &leader_entries_for_observer,
-        leader_tx_id,
-        WriteOrigin::UserWrite,
-        is_durable,
-    );
+    if leader_mem_updates.is_some() {
+        storage.notify_commit_observers(
+            &leader_entries_for_observer,
+            leader_tx_id,
+            WriteOrigin::UserWrite,
+            is_durable,
+        );
+    }
 
-    let mut current_idx = leader_entries_count;
-    for r in &pending_queue.requests {
-        let follower_entries_count = r.mem_updates.len() + 1;
+    let mut current_idx = leader_wal_entry_count;
+    for f in &accepted_followers {
         if storage.has_observers() {
             if let Some(entries) = all_wal_entries
                 .entries()
-                .get(current_idx..current_idx + follower_entries_count)
+                .get(current_idx..current_idx + f.wal_entry_count)
             {
                 storage.notify_commit_observers(
                     entries,
-                    r.tx_id,
+                    f.tx_id,
                     WriteOrigin::UserWrite,
                     is_durable,
                 );
             }
         }
-        current_idx += follower_entries_count;
+        current_idx += f.wal_entry_count;
     }
 
     type MemUpdateBatch<'a> = (TxId, &'a [(Vec<u8>, Vec<u8>, u64)]);
-    let mut all_updates: Vec<MemUpdateBatch> = Vec::with_capacity(1 + pending_queue.requests.len());
-    all_updates.push((leader_tx_id, &leader_mem_updates));
-    for r in &pending_queue.requests {
-        all_updates.push((r.tx_id, &r.mem_updates));
+    let mut all_updates: Vec<MemUpdateBatch> = Vec::with_capacity(
+        usize::from(leader_mem_updates.is_some()) + accepted_followers.len(),
+    );
+    if let Some(ref m_updates) = leader_mem_updates {
+        all_updates.push((leader_tx_id, m_updates));
+    }
+    for f in &accepted_followers {
+        all_updates.push((f.tx_id, &f.mem_updates));
     }
 
     let state = storage.state.read().await;
@@ -949,19 +1028,25 @@ async fn leader_commit_path(
     }
     stages.lap(Stage::Apply);
 
-    let mut batch_txs = vec![leader_tx_id];
-    batch_txs.extend(pending_queue.requests.iter().map(|r| r.tx_id));
+    let mut batch_txs = Vec::with_capacity(1 + accepted_followers.len());
+    if leader_mem_updates.is_some() {
+        batch_txs.push(leader_tx_id);
+    }
+    batch_txs.extend(accepted_followers.iter().map(|f| f.tx_id));
     storage.cleanup_intent_locks_for_txs(&batch_txs);
 
-    for r in pending_queue.requests {
-        if r.sender.send(Ok(())).is_err() {
-            tracing::warn!(follower_tx = ?r.tx_id, "Follower dropped receiver before group commit notification");
+    for f in accepted_followers {
+        if f.sender.send(Ok(())).is_err() {
+            tracing::warn!(follower_tx = ?f.tx_id, "Follower dropped receiver before group commit notification");
         }
     }
 
     drop(commit_lock);
 
-    Ok(())
+    match leader_rejected {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]
