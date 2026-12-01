@@ -529,12 +529,10 @@ impl<D: DistanceFn + 'static> DistanceKernel for InjectedDistanceKernel<D> {
 /// Validates that a vector does not contain NaN or infinite values (INV-SIMD-FINITE-1).
 #[inline]
 pub fn validate_vector(vec: &[f32]) -> Result<()> {
-    if vec.iter().any(|v| !v.is_finite()) {
-        return Err(VectorError::InvalidInput(
-            "NaN or Infinity detected in vector".into(),
-        ));
-    }
-    Ok(())
+    // Delegation an contextra-simd (verzweigungsfreie Bit-Prüfung). Der Fehlertext bleibt
+    // exakt erhalten: `map_simd_err` würde das Präfix "invalid input: " ergänzen.
+    contextra_simd::validate_vector(vec)
+        .map_err(|_| VectorError::InvalidInput("NaN or Infinity detected in vector".into()))
 }
 
 #[inline]

@@ -69,6 +69,18 @@ fn bench_distances(c: &mut Criterion) {
                     .unwrap()
                 })
             });
+            // Vergleichs-ID: gleicher Pfad ohne NaN/Inf-Prüfung (Trusted). Die Lücke zu
+            // `vector_public` ist die reine Kosten der Finitheitsprüfung (WP-14 Rest, Aufgabe A).
+            group.bench_function(format!("vector_trusted/{name}"), |bencher| {
+                bencher.iter(|| {
+                    contextra_vector::distance::compute_distance_trusted(
+                        black_box(&a),
+                        black_box(&b),
+                        vector_metric,
+                    )
+                    .unwrap()
+                })
+            });
             group.bench_function(format!("simd_auto/{name}"), |bencher| {
                 bencher.iter(|| match simd_metric {
                     SimdDistanceMetric::Cosine => dispatcher
