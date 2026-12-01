@@ -37,7 +37,7 @@ Klasse aller Verhältnisse: **belastbar**; Absolutwerte: **orientierend**.
 | Kriterium | Ergebnis | Status |
 | --- | --- | --- |
 | `compute_distance` (untrusted) bei 1536 d höchstens 1,5x `simd_auto/cosine` | 1,44x bis 1,59x (Median etwa 1,55x) | **NICHT erfüllt (knapp)** |
-| `compute_distance_trusted` höchstens 1,2x `simd_auto/cosine` | 0,89x bis 1,00x | erfüllt |
+| `compute_distance_trusted` höchstens 1,2x `simd_auto/cosine` | 0,89x bis 0,97x (Endstand; 1,00x nur im Zwischenstand A1) | erfüllt |
 | alle simd- und vector-Tests grün | siehe „Ausgeführt“ (vector: 2 vorbestehend rote Binaries, nicht durch diese Änderung verursacht) | teilweise |
 | `rg unsafe crates/contextra-vector/src` liefert 0 Treffer | 7 Treffer, alle in Kommentaren oder im Attribut `#![forbid(unsafe_code)]`; **kein** `unsafe`-Block und keine `unsafe fn` | Wortsuche nicht erfüllt, Inhalt erfüllt |
 
