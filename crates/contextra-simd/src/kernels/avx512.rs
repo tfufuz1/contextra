@@ -800,3 +800,69 @@ pub(crate) unsafe fn hsum512_epi32_avx512(v: __m512i) -> i32 {
     // SAFETY: Target feature `avx512f` is enabled and `v32` contains a valid 32-bit int at lane 0.
     unsafe { _mm_cvtsi128_si32(v32) }
 }
+
+// ANCHOR[contextra-simd:AVX512-ALL-FINITE]
+/// Prüft mit AVX-512F, ob alle `f32` endlich sind (INV-SIMD-FINITE-1). Semantik wie
+/// `f32::is_finite` pro Element.
+///
+/// Verfahren: Für endliches `x` ist `x * 0.0` gleich ±0.0; für NaN und ±Inf ist das Ergebnis NaN.
+/// Die Akkumulation `acc = fma(x, 0.0, acc)` bleibt daher genau dann in allen Lanes endlich
+/// (gleich ±0), wenn kein Eingabewert NaN oder ±Inf ist. Das entspricht der bitgenauen Prüfung
+/// `(bits & EXP) == EXP`, benötigt aber nur eine Vektoroperation pro Register.
+///
+/// Acht unabhängige Akkumulatoren (128 Elemente pro Schleifendurchlauf) verdecken die
+/// FMA-Latenz. Der Rest (< 16 Elemente) wird über eine Masken-Ladung ohne Speicherzugriff
+/// jenseits des Slice-Endes verarbeitet.
+///
+/// # Safety
+/// Aufrufer stellt sicher, dass `avx512f` zur Laufzeit erkannt wurde (über `KernelTable`).
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f")]
+pub(crate) unsafe fn all_finite_avx512(v: &[f32]) -> bool {
+    // SAFETY: avx512f ist laut Funktionsvertrag verifiziert. Alle Lade-Zeiger liegen innerhalb
+    // von `v`: der 128er-Block prüft `i + 128 <= len`, der 16er-Block `i + 16 <= len`, und die
+    // Masken-Ladung lädt nur Lanes innerhalb von `v` (maskierte Lanes erzeugen keinen Zugriff).
+    unsafe {
+        let zero = _mm512_setzero_ps();
+        let mut acc0 = zero;
+        let mut acc1 = zero;
+        let mut acc2 = zero;
+        let mut acc3 = zero;
+        let mut acc4 = zero;
+        let mut acc5 = zero;
+        let mut acc6 = zero;
+        let mut acc7 = zero;
+        let base = v.as_ptr();
+        let len = v.len();
+        let mut i = 0usize;
+        while i + 128 <= len {
+            let p = base.add(i);
+            acc0 = _mm512_fmadd_ps(_mm512_loadu_ps(p), zero, acc0);
+            acc1 = _mm512_fmadd_ps(_mm512_loadu_ps(p.add(16)), zero, acc1);
+            acc2 = _mm512_fmadd_ps(_mm512_loadu_ps(p.add(32)), zero, acc2);
+            acc3 = _mm512_fmadd_ps(_mm512_loadu_ps(p.add(48)), zero, acc3);
+            acc4 = _mm512_fmadd_ps(_mm512_loadu_ps(p.add(64)), zero, acc4);
+            acc5 = _mm512_fmadd_ps(_mm512_loadu_ps(p.add(80)), zero, acc5);
+            acc6 = _mm512_fmadd_ps(_mm512_loadu_ps(p.add(96)), zero, acc6);
+            acc7 = _mm512_fmadd_ps(_mm512_loadu_ps(p.add(112)), zero, acc7);
+            i += 128;
+        }
+        while i + 16 <= len {
+            acc0 = _mm512_fmadd_ps(_mm512_loadu_ps(base.add(i)), zero, acc0);
+            i += 16;
+        }
+        if i < len {
+            // 1 <= len - i <= 15: Maske mit den gültigen Lanes; maskierte Lanes sind 0.0 und
+            // liefern 0 * 0 = 0 und damit keinen Fehlalarm.
+            let remaining = len - i;
+            // u16::MAX >> (16 - r) setzt genau die unteren r Bits (1 <= r <= 15).
+            let k: u16 = u16::MAX >> (16 - remaining);
+            acc1 = _mm512_fmadd_ps(_mm512_maskz_loadu_ps(k, base.add(i)), zero, acc1);
+        }
+        let lo = _mm512_add_ps(_mm512_add_ps(acc0, acc1), _mm512_add_ps(acc2, acc3));
+        let hi = _mm512_add_ps(_mm512_add_ps(acc4, acc5), _mm512_add_ps(acc6, acc7));
+        let sum = _mm512_add_ps(lo, hi);
+        // NaN in irgendeiner Lane ⇒ `cmpeq` false ⇒ Maske ≠ 0xFFFF ⇒ nicht endlich.
+        _mm512_cmpeq_ps_mask(sum, zero) == 0xFFFF
+    }
+}
