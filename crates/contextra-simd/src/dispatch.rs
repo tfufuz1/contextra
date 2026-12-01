@@ -82,9 +82,20 @@ pub struct Dispatcher {
 #[cfg(feature = "std")]
 static DETECTED_TARGET: std::sync::OnceLock<SimdTarget> = std::sync::OnceLock::new();
 
+/// Backend-Auswahlmetadaten für Miri-sichere Paritätsprüfungen zwischen `kernel_table()` und `Dispatcher`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct KernelSelection {
+    pub f32_backend: &'static str,
+    pub f32_bytes_backend: &'static str,
+    pub u8_dot_backend: &'static str,
+    pub u8_euc_backend: &'static str,
+    pub u8_cos_backend: &'static str,
+}
+
 /// Einmalig initialisierte Funktionszeiger-Tabelle für branch-freien SIMD-Dispatch (WP-14).
 #[derive(Clone, Copy)]
 pub struct KernelTable {
+    pub(crate) selection: KernelSelection,
     pub cosine_f32: unsafe fn(&[f32], &[f32]) -> f32,
     pub euclidean_f32: unsafe fn(&[f32], &[f32]) -> f32,
     pub dot_f32: unsafe fn(&[f32], &[f32]) -> f32,
@@ -99,6 +110,13 @@ pub struct KernelTable {
 impl KernelTable {
     const fn scalar() -> Self {
         Self {
+            selection: KernelSelection {
+                f32_backend: "scalar",
+                f32_bytes_backend: "scalar",
+                u8_dot_backend: "scalar",
+                u8_euc_backend: "scalar",
+                u8_cos_backend: "scalar",
+            },
             cosine_f32: scalar::cosine_distance_scalar,
             euclidean_f32: scalar::euclidean_distance_scalar,
             dot_f32: scalar::dot_product_scalar,
@@ -124,6 +142,13 @@ impl KernelTable {
             SimdTarget::Avx2
                 if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") =>
             {
+                table.selection = KernelSelection {
+                    f32_backend: "avx2",
+                    f32_bytes_backend: "avx2",
+                    u8_dot_backend: "avx2",
+                    u8_euc_backend: "avx2",
+                    u8_cos_backend: "avx2",
+                };
                 table.cosine_f32 = avx2::cosine_distance_avx2;
                 table.euclidean_f32 = avx2::euclidean_distance_avx2;
                 table.dot_f32 = avx2::dot_product_avx2;
@@ -137,6 +162,8 @@ impl KernelTable {
             }
             #[cfg(target_arch = "x86_64")]
             SimdTarget::Avx512 if is_x86_feature_detected!("avx512f") => {
+                table.selection.f32_backend = "avx512";
+                table.selection.f32_bytes_backend = "avx512";
                 table.cosine_f32 = avx512::cosine_distance_avx512;
                 table.euclidean_f32 = avx512::euclidean_distance_avx512;
                 table.dot_f32 = avx512::dot_product_avx512;
@@ -144,15 +171,23 @@ impl KernelTable {
                 table.euclidean_f32_bytes = avx512::euclidean_distance_f32_bytes_avx512;
                 table.dot_f32_bytes = avx512::dot_product_f32_bytes_avx512;
                 if is_x86_feature_detected!("avx512bw") {
+                    table.selection.u8_euc_backend = "avx512bw";
                     table.euclidean_sq_u8 = avx512::euclidean_distance_sq_u8_avx512;
                     if is_x86_feature_detected!("avx512vnni") {
+                        table.selection.u8_dot_backend = "avx512vnni";
+                        table.selection.u8_cos_backend = "avx512vnni";
                         table.dot_u8 = avx512::dot_product_u8_avx512vnni;
                         table.cosine_parts_u8 = avx512::cosine_similarity_parts_u8_avx512vnni;
                     } else {
+                        table.selection.u8_dot_backend = "avx512bw";
+                        table.selection.u8_cos_backend = "avx512bw";
                         table.dot_u8 = avx512::dot_product_u8_avx512bw;
                         table.cosine_parts_u8 = avx512::cosine_similarity_parts_u8_avx512bw;
                     }
                 } else if is_x86_feature_detected!("avx2") {
+                    table.selection.u8_dot_backend = "avx2";
+                    table.selection.u8_euc_backend = "avx2";
+                    table.selection.u8_cos_backend = "avx2";
                     table.dot_u8 = avx2::dot_product_u8_avx2;
                     table.euclidean_sq_u8 = avx2::euclidean_distance_sq_u8_avx2;
                     table.cosine_parts_u8 = avx2::cosine_similarity_parts_u8_avx2;
@@ -161,6 +196,7 @@ impl KernelTable {
             }
             #[cfg(target_arch = "aarch64")]
             SimdTarget::Neon if std::arch::is_aarch64_feature_detected!("neon") => {
+                table.selection.f32_backend = "neon";
                 table.cosine_f32 = neon::cosine_distance_neon;
                 table.euclidean_f32 = neon::euclidean_distance_neon;
                 table.dot_f32 = neon::dot_product_neon;
@@ -1112,19 +1148,42 @@ mod tests {
         let disp_auto = Dispatcher::auto();
         let disp_kt = KernelTable::for_target(disp_auto.target())?;
 
-        assert_eq!(kt.cosine_f32 as usize, auto_kt.cosine_f32 as usize);
-        assert_eq!(kt.euclidean_f32 as usize, auto_kt.euclidean_f32 as usize);
-        assert_eq!(kt.dot_f32 as usize, auto_kt.dot_f32 as usize);
-        assert_eq!(kt.cosine_f32_bytes as usize, auto_kt.cosine_f32_bytes as usize);
-        assert_eq!(kt.euclidean_f32_bytes as usize, auto_kt.euclidean_f32_bytes as usize);
-        assert_eq!(kt.dot_f32_bytes as usize, auto_kt.dot_f32_bytes as usize);
-        assert_eq!(kt.dot_u8 as usize, auto_kt.dot_u8 as usize);
-        assert_eq!(kt.euclidean_sq_u8 as usize, auto_kt.euclidean_sq_u8 as usize);
-        assert_eq!(kt.cosine_parts_u8 as usize, auto_kt.cosine_parts_u8 as usize);
+        assert_eq!(kt.selection, auto_kt.selection);
+        assert_eq!(kt.selection, disp_kt.selection);
 
-        assert_eq!(kt.dot_u8 as usize, disp_kt.dot_u8 as usize);
-        assert_eq!(kt.euclidean_sq_u8 as usize, disp_kt.euclidean_sq_u8 as usize);
-        assert_eq!(kt.cosine_parts_u8 as usize, disp_kt.cosine_parts_u8 as usize);
+        let f_a: Vec<f32> = (0..129).map(|i| (i as f32) * 0.13 - 4.0).collect();
+        let f_b: Vec<f32> = (0..129).map(|i| (i as f32) * 0.07 + 1.5).collect();
+        let f_b_bytes: Vec<u8> = f_b.iter().flat_map(|x| x.to_le_bytes()).collect();
+        assert_eq!(
+            cosine_distance(&f_a, &f_b)?.to_bits(),
+            disp_auto.cosine_distance(&f_a, &f_b)?.to_bits()
+        );
+        assert_eq!(
+            euclidean_distance(&f_a, &f_b)?.to_bits(),
+            disp_auto.euclidean_distance(&f_a, &f_b)?.to_bits()
+        );
+        assert_eq!(
+            dot_product_distance(&f_a, &f_b)?.to_bits(),
+            disp_auto.dot_product_distance(&f_a, &f_b)?.to_bits()
+        );
+        assert_eq!(
+            cosine_distance_f32_bytes(&f_a, &f_b_bytes)?.to_bits(),
+            disp_auto
+                .cosine_distance_f32_bytes(&f_a, &f_b_bytes)?
+                .to_bits()
+        );
+        assert_eq!(
+            euclidean_distance_f32_bytes(&f_a, &f_b_bytes)?.to_bits(),
+            disp_auto
+                .euclidean_distance_f32_bytes(&f_a, &f_b_bytes)?
+                .to_bits()
+        );
+        assert_eq!(
+            dot_product_distance_f32_bytes(&f_a, &f_b_bytes)?.to_bits(),
+            disp_auto
+                .dot_product_distance_f32_bytes(&f_a, &f_b_bytes)?
+                .to_bits()
+        );
 
         let a: Vec<u8> = (0..129).map(|i| ((i * 37 + 13) % 256) as u8).collect();
         let b: Vec<u8> = (0..129).map(|i| ((i * 53 + 129) % 256) as u8).collect();
@@ -1328,26 +1387,43 @@ mod tests {
             scalar::dot_product_u8_scalar(&a64, &b64)
         );
 
-        // 2. Exhaustive check over all 65,536 (u8, u8) pairs
-        for x in 0u8..=255 {
-            for y in 0u8..=255 {
-                let got = model_dpbusd_bias_corrected_dot(&[x], &[y]);
-                let exp = (x as u32) * (y as u32);
-                assert_eq!(got, exp, "mismatch for ({x}, {y})");
+        // 2. Check (u8, u8) pairs: full 65,536 exhaustive grid natively, boundary grid under Miri
+        #[cfg(not(miri))]
+        {
+            for x in 0u8..=255 {
+                for y in 0u8..=255 {
+                    let got = model_dpbusd_bias_corrected_dot(&[x], &[y]);
+                    let exp = (x as u32) * (y as u32);
+                    assert_eq!(got, exp, "mismatch for ({x}, {y})");
+                }
             }
+
+            // 3. Large lengths including 60,000 (255*255) and 200,000 (255*0, where 128*sum_a > u32::MAX)
+            let max60k = vec![255u8; 60_000];
+            assert_eq!(
+                model_dpbusd_bias_corrected_dot(&max60k, &max60k),
+                scalar::dot_product_u8_scalar(&max60k, &max60k)
+            );
+            let max200k = vec![255u8; 200_000];
+            let zero200k = vec![0u8; 200_000];
+            assert_eq!(model_dpbusd_bias_corrected_dot(&max200k, &zero200k), 0);
         }
 
-        // 3. Large lengths including 60,000 (255*255) and 200,000 (255*0, where 128*sum_a > u32::MAX)
-        let max60k = vec![255u8; 60_000];
-        assert_eq!(
-            model_dpbusd_bias_corrected_dot(&max60k, &max60k),
-            scalar::dot_product_u8_scalar(&max60k, &max60k)
-        );
-        let max200k = vec![255u8; 200_000];
-        let zero200k = vec![0u8; 200_000];
-        assert_eq!(
-            model_dpbusd_bias_corrected_dot(&max200k, &zero200k),
-            0
-        );
+        #[cfg(miri)]
+        {
+            let grid = [0u8, 1, 127, 128, 129, 254, 255];
+            for &x in &grid {
+                for &y in &grid {
+                    let got = model_dpbusd_bias_corrected_dot(&[x], &[y]);
+                    let exp = (x as u32) * (y as u32);
+                    assert_eq!(got, exp, "mismatch for ({x}, {y})");
+                }
+            }
+            let max512 = vec![255u8; 512];
+            assert_eq!(
+                model_dpbusd_bias_corrected_dot(&max512, &max512),
+                scalar::dot_product_u8_scalar(&max512, &max512)
+            );
+        }
     }
 }
