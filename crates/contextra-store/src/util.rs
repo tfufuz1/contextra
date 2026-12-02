@@ -73,19 +73,37 @@ pub trait RecordAuthenticator: Send + Sync {
     fn verify(&self, key: &[u8], data: &[u8], expected_tag: &[u8; 32]) -> Result<bool>;
 }
 
+/// Typgelöschter Lebensdauer-Anteil (WP-L1): hält z. B. die Verzeichnissperre eines Stores,
+/// solange ein nicht getrackter, aber besitzgebundener Hintergrund-Task (WAL-Flusher) läuft.
+pub(crate) type KeepAlive = std::sync::Arc<dyn std::any::Any + Send + Sync>;
+
+/// Fehlertext bei belegter Verzeichnissperre (bis `contextra-types` `WP-03` / `contextra-sys`
+/// `WP-02` eine eigene Variante `AlreadyLocked{path}` liefern; Aufrufer und Tests matchen den Präfix).
+pub(crate) const DIR_LOCK_BUSY_MSG: &str = "Datenverzeichnis bereits in Benutzung";
+
 /// Handle for exclusive database directory locking.
 #[cfg(not(loom))]
 #[derive(Debug)]
 // ANCHOR[contextra-store:ROOT-UTIL-001]
 /// Handle fuer exklusive Datenverzeichnissperre.
+///
+/// Die Sperrdatei `dir/LOCK` bleibt beim `Drop` bewusst liegen (`R-4`, WP-L1): ein Unlink
+/// würde die Race „A löscht, B hält Lock auf altem Inode, C lockt neuen Inode“ öffnen.
+/// Die Freigabe erfolgt allein durch Schließen des Datei-Handles.
 pub(crate) struct DirLock {
     _file: Option<File>,
 }
 
 #[cfg(not(loom))]
 impl DirLock {
-    /// Acquires an exclusive lock on `dir/LOCK`.
-    pub(crate) fn acquire(dir: &Path, durability_mode: DurabilityMode) -> Result<Self> {
+    /// Versucht genau einmal, `dir/LOCK` exklusiv zu sperren.
+    ///
+    /// `Ok(None)` heißt: ein anderer Halter besitzt die Sperre (`WouldBlock`); der Aufrufer
+    /// entscheidet über gebundenes Warten (`lsm::lifetime::acquire_dir_lock`).
+    ///
+    /// # Errors
+    /// I/O-Fehler beim Anlegen der Sperrdatei; fehlende Sperrunterstützung bei `DurabilityMode::Full`.
+    pub(crate) fn try_acquire(dir: &Path, durability_mode: DurabilityMode) -> Result<Option<Self>> {
         let lock_path = dir.join("LOCK");
         let file = File::create(&lock_path).map_err(|e| {
             ContextraError::Storage(format!(
@@ -95,10 +113,8 @@ impl DirLock {
         })?;
 
         match file.try_lock() {
-            Ok(()) => Ok(Self { _file: Some(file) }),
-            Err(TryLockError::WouldBlock) => Err(ContextraError::Storage(
-                "Datenverzeichnis bereits in Benutzung".into(),
-            )),
+            Ok(()) => Ok(Some(Self { _file: Some(file) })),
+            Err(TryLockError::WouldBlock) => Ok(None),
             Err(TryLockError::Error(e)) => {
                 if durability_mode == DurabilityMode::Full {
                     Err(ContextraError::Storage(format!(
@@ -109,7 +125,7 @@ impl DirLock {
                         "Dateisperre auf diesem Dateisystem nicht unterstützt ({}); fahre ohne Sperre fort: {e}",
                         lock_path.display()
                     );
-                    Ok(Self { _file: None })
+                    Ok(Some(Self { _file: None }))
                 }
             }
         }

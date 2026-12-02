@@ -14,9 +14,9 @@ use crate::wal::Wal;
 use bytes::Bytes;
 use contextra_mvcc::{SnapshotRegistry, TxBuffer};
 use contextra_ports::{ResourceTracker, StorageEngine};
-use contextra_types::{Result, TxId};
+use contextra_types::{ContextraError, Result, TxId};
 use std::collections::BTreeMap;
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
@@ -27,6 +27,10 @@ pub enum StorageHealth {
     FlushFailing,
     JournalPoisoned,
 }
+
+/// Fehlertext für Schreibzugriffe nach `close()` (WP-L1; eigene Variante folgt mit
+/// `contextra-types` `WP-03`).
+pub const STORE_CLOSED_MSG: &str = "Store ist geschlossen (close()); Schreibzugriff abgewiesen";
 
 /// LSM-Tree based storage engine.
 // ANCHOR[contextra-store:LSM-ENG-001]
@@ -62,8 +66,13 @@ pub struct LsmStorage {
     /// Pending sealed WAL files awaiting SST flush and cleanup (H4a + H4b).
     pub(super) pending_sealed_wals:
         Arc<tokio::sync::Mutex<Vec<crate::erasure::purge_lsm::SealedWal>>>,
-    pub(super) cancel_token: tokio_util::sync::CancellationToken,
-    pub(super) task_tracker: tokio_util::task::TaskTracker,
+    /// Verzeichnissperre, Task-Tracker und Abbruch-Token (WP-L1); die Sperre fällt erst,
+    /// wenn dieser Store und alle internen Tasks beendet sind.
+    pub(super) lifetime: super::lifetime::StoreLifetime,
+    /// Fail-closed-Flag (WP-L1): ab `close()` lehnen alle Schreib-APIs ab.
+    pub(super) closed: std::sync::atomic::AtomicBool,
+    /// Ergebnis des ersten `close()`; parallele/spätere Aufrufe warten darauf (idempotent).
+    pub(super) close_outcome: tokio::sync::OnceCell<bool>,
     pub(super) flush_counter: Arc<AtomicU64>,
     pub(super) segment_counter: Arc<AtomicU64>,
     pub(super) budget_tracking_drift_bytes: std::sync::atomic::AtomicU64,
@@ -87,7 +96,8 @@ pub struct LsmStorage {
 
 impl Drop for LsmStorage {
     fn drop(&mut self) {
-        self.cancel_token.cancel();
+        // Nur Signal: Tasks halten ihren Sperranteil bis zum Ende (kein Unlink, `R-4`).
+        self.lifetime.cancel();
     }
 }
 
@@ -161,13 +171,29 @@ impl LsmStorage {
 
     /// Signals the background compaction engine to stop.
     pub fn shutdown(&self) {
-        self.cancel_token.cancel();
+        self.lifetime.cancel();
     }
 
     /// Waits for all spawned tasks to shut down fully.
     pub async fn wait_shutdown(&self) {
-        self.shutdown();
-        self.task_tracker.wait().await;
+        self.lifetime.shutdown().await;
+    }
+
+    /// `true`, sobald `close()` begonnen hat (WP-L1).
+    pub fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
+    }
+
+    /// Fail-closed-Prüfung für Schreib-APIs (WP-L1).
+    ///
+    /// # Errors
+    /// `ContextraError::Storage`, wenn der Store geschlossen ist (bis `contextra-types`
+    /// `WP-03` eine eigene Variante liefert).
+    pub(super) fn ensure_open(&self) -> Result<()> {
+        if self.closed.load(Ordering::SeqCst) {
+            return Err(ContextraError::Storage(STORE_CLOSED_MSG.into()));
+        }
+        Ok(())
     }
 
     /// Zero-copy range scan returning `(Bytes, Bytes)` slices directly from MemTables and cached SSTable blocks (`WP-R1` / `DEC-35`).
@@ -182,8 +208,17 @@ impl LsmStorage {
 
     /// Gracefully closes the storage engine, stopping background tasks and flushing active memtable to disk.
     ///
+    /// Ablauf (WP-L1): `closed` setzen (neue Schreibzugriffe werden ab sofort abgewiesen) →
+    /// laufende Commits abwarten → Hintergrund-Tasks abbrechen und abwarten → MemTable flushen.
+    /// Ist das WAL vergiftet (`R-4`, fsyncgate), wird **nicht** geflusht und fail-closed ein
+    /// Fehler gemeldet; die Wiederherstellung erfolgt per WAL-Replay beim nächsten `open()`.
+    ///
+    /// Idempotent: Weitere (auch parallele) Aufrufe warten auf den ersten und liefern `Ok(())`,
+    /// wenn er erfolgreich war, sonst erneut einen Fehler.
+    ///
     /// # Errors
-    /// Gibt `ContextraError::Storage` zurück, falls beim abschließenden Flush I/O- oder Fsync-Fehler auftreten.
+    /// Gibt `ContextraError::Storage` zurück, falls das WAL vergiftet ist oder beim
+    /// abschließenden Flush I/O- oder Fsync-Fehler auftreten.
     ///
     /// # Panics
     /// Panics: keine.
@@ -191,9 +226,60 @@ impl LsmStorage {
     /// # Crash
     /// Schreibt und synchronisiert verbleibende MemTable-Inhalte als SSTable auf Platte.
     pub async fn close(&self) -> Result<()> {
+        let mut first_error = None;
+        let succeeded = *self
+            .close_outcome
+            .get_or_init(|| async {
+                match self.close_once().await {
+                    Ok(()) => true,
+                    Err(e) => {
+                        first_error = Some(e);
+                        false
+                    }
+                }
+            })
+            .await;
+        if let Some(e) = first_error {
+            return Err(e);
+        }
+        if succeeded {
+            Ok(())
+        } else {
+            Err(ContextraError::Storage(
+                "close() ist zuvor fehlgeschlagen; Store bleibt fail-closed".into(),
+            ))
+        }
+    }
+
+    async fn close_once(&self) -> Result<()> {
+        self.closed.store(true, Ordering::SeqCst);
+        self.wait_in_flight_commits().await;
         self.wait_shutdown().await;
-        self.flush().await?;
-        Ok(())
+        let poison = self.wal.read().await.poison_cause();
+        if let Some(cause) = poison {
+            return Err(ContextraError::Storage(format!(
+                "close() fail-closed: WAL vergiftet ({cause:?}); MemTable wird nicht geflusht, \
+                 Wiederherstellung per WAL-Replay beim nächsten open() (R-4)"
+            )));
+        }
+        self.flush().await
+    }
+
+    /// Wartet, bis kein Commit mehr in `commit_internal` läuft.
+    ///
+    /// Gegenstück zu `ops::write::commit_internal`: dort wird `in_flight_commits` **vor** der
+    /// `closed`-Prüfung erhöht, hier `closed` **vor** dem Lesen des Zählers gesetzt (beide
+    /// `SeqCst`). Damit sieht entweder der Commit `closed == true` oder `close()` den Commit.
+    async fn wait_in_flight_commits(&self) {
+        loop {
+            let notified = self.commit_join_notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self.in_flight_commits.load(Ordering::SeqCst) == 0 {
+                return;
+            }
+            notified.await;
+        }
     }
 
     /// Spawns a background task tracked by this storage instance.
@@ -201,7 +287,7 @@ impl LsmStorage {
     where
         F: std::future::Future<Output = ()> + Send + 'static,
     {
-        self.task_tracker.spawn(future);
+        self.lifetime.spawn_untethered(future);
     }
 
     /// Fault-Regeln dieses Stores; sie gelten für jedes WAL-Segment, auch nach Rotation.
@@ -490,8 +576,7 @@ impl LsmStorage {
 
         for file_path in wal_files {
             if !Wal::has_migration_marker(&file_path).await {
-                let wal =
-                    Wal::open_for_legacy_migration(&file_path, key_manager.clone()).await?;
+                let wal = Wal::open_for_legacy_migration(&file_path, key_manager.clone()).await?;
 
                 if wal.was_legacy_rekeyed() {
                     let timestamp_nanos = clock.now_unix_nanos();
@@ -541,7 +626,10 @@ async fn list_wal_files(
     let mut wal_files: Vec<std::path::PathBuf> = entries
         .into_iter()
         .filter(|p| {
-            let name = p.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
+            let name = p
+                .file_name()
+                .map(|n| n.to_string_lossy())
+                .unwrap_or_default();
             (name.starts_with("wal-") && name.ends_with(".log"))
                 || name == "wal.log"
                 || name.ends_with(".wal")

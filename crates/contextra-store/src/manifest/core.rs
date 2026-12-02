@@ -20,7 +20,6 @@ use super::recovery::is_valid_tail_truncation_candidate;
 use super::state::ManifestState;
 use super::MAX_MANIFEST_ENTRY_SIZE;
 use crate::io_seam::StoreIo;
-use crate::util::DirLock;
 
 pub const MANIFEST_HEADER_MAGIC: &[u8; 4] = b"CMAN";
 pub const LEGACY_MANIFEST_HEADER_MAGIC: &[u8; 4] = b"MFMN";
@@ -208,7 +207,6 @@ pub struct Manifest {
     pub(super) file: Arc<parking_lot::Mutex<AppendFile>>,
     pub(super) operation_lock: tokio::sync::Mutex<()>,
     pub(super) state: tokio::sync::Mutex<ManifestState>,
-    pub(super) _dir_lock: Option<DirLock>,
     pub(super) is_poisoned: AtomicBool,
 }
 
@@ -227,13 +225,12 @@ impl Manifest {
 
     /// Opens or creates an append-only Manifest file at `path`.
     pub async fn open(path: impl AsRef<Path>) -> Result<Self> {
-        Self::open_with_io(path, None, StoreIo::default()).await
+        Self::open_with_io(path, StoreIo::default()).await
     }
 
     /// Opens or creates an append-only Manifest file with the selected I/O port.
     pub(crate) async fn open_with_io(
         path: impl AsRef<Path>,
-        dir_lock: Option<DirLock>,
         io: StoreIo,
     ) -> Result<Self> {
         let path = path.as_ref().to_path_buf();
@@ -334,7 +331,6 @@ impl Manifest {
             file,
             operation_lock: tokio::sync::Mutex::new(()),
             state: tokio::sync::Mutex::new(state),
-            _dir_lock: dir_lock,
             is_poisoned: AtomicBool::new(false),
         };
         if version == 1 {

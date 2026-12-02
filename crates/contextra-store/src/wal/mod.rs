@@ -364,6 +364,9 @@ pub struct WalConfig {
     /// Fault-Regeln dieser Instanz (nur mit Feature `fault-injection`).
     #[cfg(feature = "fault-injection")]
     pub faults: WalFaults,
+    /// Lebensdauer-Anteil des besitzenden Stores (WP-L1): der Flusher-Task hält ihn bis zu
+    /// seinem Ende, damit die Verzeichnissperre nicht vor dem letzten WAL-Schreibzugriff fällt.
+    pub(crate) keep_alive: Option<crate::util::KeepAlive>,
 }
 
 impl std::fmt::Debug for WalConfig {
@@ -393,11 +396,18 @@ impl Default for WalConfig {
             io: crate::io_seam::StoreIo::default(),
             #[cfg(feature = "fault-injection")]
             faults: WalFaults::default(),
+            keep_alive: None,
         }
     }
 }
 
 impl WalConfig {
+    /// Bindet den Flusher-Task an die Lebensdauer des besitzenden Stores (WP-L1).
+    pub(crate) fn with_keep_alive(mut self, keep_alive: crate::util::KeepAlive) -> Self {
+        self.keep_alive = Some(keep_alive);
+        self
+    }
+
     /// Konfiguration des LSM-Schreibpfads (WP-S10, INV-W1): Schlüsselmanager und
     /// explizites Flusher-Sammelfenster. `None` behält den Default.
     pub fn for_lsm(
@@ -466,6 +476,8 @@ pub struct Wal {
     pub(crate) next_wal_seq: Arc<std::sync::atomic::AtomicU64>,
     #[cfg(feature = "fault-injection")]
     pub(crate) faults: WalFaults,
+    /// Lebensdauer-Anteil für den Flusher-Task (WP-L1, siehe [`WalConfig`]).
+    pub(crate) keep_alive: Option<crate::util::KeepAlive>,
 }
 
 impl Drop for Wal {
@@ -678,6 +690,7 @@ impl Wal {
             last_hmac: Arc::new(tokio::sync::Mutex::new([0u8; 32])),
             flusher_tx: std::sync::RwLock::new(None),
             flusher_task: std::sync::Mutex::new(None),
+            keep_alive: None,
             sealed: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             truncate_lock: Arc::new(tokio::sync::Mutex::new(())),
             poison_state: Arc::new(std::sync::atomic::AtomicU8::new(0)),
@@ -825,6 +838,7 @@ impl Wal {
             last_hmac: Arc::new(tokio::sync::Mutex::new([0u8; 32])),
             flusher_tx: std::sync::RwLock::new(None),
             flusher_task: std::sync::Mutex::new(None),
+            keep_alive: config.keep_alive.clone(),
             sealed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             truncate_lock: Arc::new(tokio::sync::Mutex::new(())),
             poison_state: Arc::new(std::sync::atomic::AtomicU8::new(0)),
@@ -1166,6 +1180,7 @@ impl Wal {
             last_hmac: Arc::new(tokio::sync::Mutex::new([0u8; 32])),
             flusher_tx: std::sync::RwLock::new(None),
             flusher_task: std::sync::Mutex::new(None),
+            keep_alive: None,
             sealed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             truncate_lock: Arc::new(tokio::sync::Mutex::new(())),
             poison_state: Arc::new(std::sync::atomic::AtomicU8::new(0)),

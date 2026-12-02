@@ -266,7 +266,7 @@ async fn manifest_rollover_post_rename_fault_poisons_handle() {
     let vfs = contextra_testkit::FaultVfs::new();
     let io = crate::io_seam::StoreIo::new(std::sync::Arc::new(vfs.clone()));
     let path = PathBuf::from("data/MANIFEST");
-    let manifest = Manifest::open_with_io(&path, None, io.clone())
+    let manifest = Manifest::open_with_io(&path, io.clone())
         .await
         .expect("open manifest on fault VFS");
     manifest
@@ -293,7 +293,7 @@ async fn manifest_rollover_post_rename_fault_poisons_handle() {
     drop(manifest);
     vfs.reset_counters();
     vfs.set_config(contextra_testkit::FaultConfig::default());
-    let recovered = Manifest::open_with_io(&path, None, io).await;
+    let recovered = Manifest::open_with_io(&path, io).await;
     assert!(
         recovered.is_ok(),
         "renamed snapshot must be readable after restart"
@@ -323,7 +323,7 @@ async fn manifest_rollover_crash_vfs_preserves_previously_committed_state() {
             .await
             .expect("make store dir durable");
         let path = dir.join("MANIFEST");
-        let manifest = Manifest::open_with_io(&path, None, io)
+        let manifest = Manifest::open_with_io(&path, io)
             .await
             .expect("open manifest on CrashVfs");
         manifest
@@ -342,7 +342,7 @@ async fn manifest_rollover_crash_vfs_preserves_previously_committed_state() {
 
         let restarted = vfs.restart(CrashPolicy::DropUnsynced);
         let restarted_io = crate::io_seam::StoreIo::new(std::sync::Arc::new(restarted));
-        let recovered = Manifest::open_with_io(&path, None, restarted_io)
+        let recovered = Manifest::open_with_io(&path, restarted_io)
             .await
             .expect("recover manifest after power cut");
         let state = recovered.state_snapshot().await;
@@ -364,7 +364,7 @@ async fn manifest_append_enospc_midframe() {
         .await
         .expect("make store dir durable");
     let path = dir.join("MANIFEST");
-    let manifest = Manifest::open_with_io(&path, None, io)
+    let manifest = Manifest::open_with_io(&path, io)
         .await
         .expect("open manifest");
     manifest
@@ -394,7 +394,7 @@ async fn manifest_append_enospc_midframe() {
 
     let restarted = vfs.restart(CrashPolicy::DropUnsynced);
     let restarted_io = crate::io_seam::StoreIo::new(std::sync::Arc::new(restarted));
-    let recovered = Manifest::open_with_io(&path, None, restarted_io)
+    let recovered = Manifest::open_with_io(&path, restarted_io)
         .await
         .expect("manifest must stay openable after ENOSPC");
     let state = recovered.state_snapshot().await;

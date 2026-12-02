@@ -107,6 +107,12 @@ pub struct LsmConfig {
     /// Optional Vfs instance for file operations.
     #[serde(skip)]
     pub vfs: Option<crate::io_seam::StoreIo>,
+    /// Obere Schranke, wie lange `open()` auf eine belegte Verzeichnissperre wartet (WP-L1).
+    ///
+    /// Deckt den Fall „vorherige Instanz gedroppt, Hintergrund-Tasks beenden sich noch“ ab.
+    /// Hält eine lebende Instanz die Sperre, schlägt `open()` nach dieser Frist mit
+    /// „Datenverzeichnis bereits in Benutzung“ fehl. `Duration::ZERO`: genau ein Versuch.
+    pub dir_lock_wait: Duration,
 }
 
 /// Startup handling for SSTables that are absent from an otherwise valid manifest.
@@ -136,6 +142,7 @@ impl Default for LsmConfig {
             durability_mode: DurabilityMode::default(),
             ssi_max_tracked_keys: 1_000_000,
             vfs: None,
+            dir_lock_wait: Duration::from_secs(2),
         }
     }
 }

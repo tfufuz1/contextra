@@ -702,6 +702,17 @@ impl StoreErasureKernel {
                         (guarantee & 4) != 0,
                     )
                     .unwrap_or(Guarantee::NONE);
+                    // Live/Replay-Parität (WP-E0, Crash nach `Sealed`): `seal()` setzt `purged`
+                    // nur, wenn für *jeden* erwarteten Layer ein Zeuge mit `remaining == 0`
+                    // vorlag. Diese Belegung ist damit aus dem Record exakt ableitbar und wird
+                    // rekonstruiert, sonst lehnt `complete()` nach Neustart dauerhaft ab.
+                    // Ohne `purged` bleibt `layer_remaining` leer ⇒ `complete()` fail-closed.
+                    if job.guarantee_reached.purged {
+                        let keys: Vec<_> = job.expected_layers.iter().map(layer_map_key).collect();
+                        for key in keys {
+                            job.layer_remaining.insert(key, 0);
+                        }
+                    }
                     job.exceptions = exceptions.clone();
                     job.raw_records.push(rec.clone());
                 } else {

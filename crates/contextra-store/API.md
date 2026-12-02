@@ -72,6 +72,7 @@ Thread-Safety: `Send + Sync + 'static` (`Arc<LsmStorage>`). `Drop` ruft aktuell 
 - `sstable/**`: `SstableReader`, `SstableBuilder`, `BlockBuilder`, `SstableMetadata`, `SstableStream`, `BloomFilter`, `BlockCache`, `SSTABLE_MAGIC_MFSX = 0x5853_464D`, `SSTABLE_MAGIC_LEGACY = 0x4D46_5354`.
 - `manifest/**`: `Manifest`, `ManifestEntry`, `MANIFEST_HEADER_MAGIC = b"CMAN"`, `CURRENT_MANIFEST_VERSION = 2`, `LEGACY_MANIFEST_HEADER_MAGIC = b"MFMN"`.
 - `io_seam.rs`, `fsync.rs`, `key_source.rs`: `RealFs`, `RealFsFile`, `StoreIo`, `KeyMaterialSource`, `OsKeyMaterialSource`, `StaticKeyMaterialSource`.
+- `io_seam` (WP-G1b, `DEC-26`): `temp_path_for(&Path) -> PathBuf` (Schema `.{ziel}.{pid}.{counter}.tmp`), `is_legacy_temp_name(&str) -> bool` (Alt-Schema `*.tmp.<pid>[.<c>]`, Recovery-Bereinigung), `COPY_CHUNK_BYTES: usize` (64 KiB); `StoreIo::copy_durable` streamt blockweise (`spawn_blocking`) und bereinigt die Temp-Datei bei Fehler vor `rename`; `RealFs::write_atomic` folgt `R-4`.
 - `scanner/**`: `StoreInspector`, `*Scanner` (**SOLL (`D-34` Rev. 6 / `WP-E0`):** altes Duplikat entfernen; `KernelStoreScanner` auf `ResolvedScope` ist einzige Store-Scanner-Implementierung).
 - `engine/memory_only.rs`: `InMemoryStorageEngine` (`feature = "memory-only-storage"`, Test-Double).
 - `erasure/**`: `StoreErasureKernel`, `BootReport`, `StoreErasureConfig` (**SOLL (`D-34` Rev. 6 / `E-34`):** bleibt als schlanker Löschkern erhalten; nur `ledger.rs` entfällt).
@@ -82,7 +83,6 @@ Thread-Safety: `Send + Sync + 'static` (`Arc<LsmStorage>`). `Drop` ruft aktuell 
 | `default = []` | Minimaler Produktionsbuild |
 | `test-hooks` | Instanz-Test-Hooks (`*_for_test`, `queue_depth`, `flusher_parked`) |
 | `fault-injection` | `WalFaults` für Crash-/Fault-Tests (darf nicht im Release-Default von `contextra` landen, §8.1) |
-| `inspect` | `scanner/**`-Inspektionsoberfläche (`DEC-05`) |
 | `memory-only-storage` | `InMemoryStorageEngine` Test-Double |
 | `block-cache-v2` | `QuickCacheBlockCacheBackend` (`dep:quick_cache`) |
 | `docid-128` | `contextra-types/docid-128` |

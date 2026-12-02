@@ -68,9 +68,8 @@ fn copy_durable_blocking(vfs: &dyn Vfs, from: &Path, to: &Path) -> Result<u64> {
         ..Default::default()
     };
     let dst = vfs.open(&tmp, &dst_opts)?;
-    let copy_res = copy_range(src.as_ref(), dst.as_ref(), total).and_then(|()| {
-        dst.sync_all().map_err(ContextraError::Io)
-    });
+    let copy_res = copy_range(src.as_ref(), dst.as_ref(), total)
+        .and_then(|()| dst.sync_all().map_err(ContextraError::Io));
     drop(dst);
     if let Err(e) = copy_res {
         let _ = vfs.remove_file(&tmp);
@@ -89,10 +88,11 @@ fn copy_range(src: &dyn VfsFile, dst: &dyn VfsFile, total: u64) -> Result<()> {
     let mut buf = vec![0u8; COPY_CHUNK_BYTES];
     let mut offset = 0u64;
     while offset < total {
-        let want = usize::try_from(total - offset).map_or(COPY_CHUNK_BYTES, |r| r.min(COPY_CHUNK_BYTES));
-        let chunk = buf.get_mut(..want).ok_or_else(|| {
-            ContextraError::Internal("copy_durable: chunk exceeds buffer".into())
-        })?;
+        let want =
+            usize::try_from(total - offset).map_or(COPY_CHUNK_BYTES, |r| r.min(COPY_CHUNK_BYTES));
+        let chunk = buf
+            .get_mut(..want)
+            .ok_or_else(|| ContextraError::Internal("copy_durable: chunk exceeds buffer".into()))?;
         let n = src.read_at(chunk, offset).map_err(ContextraError::Io)?;
         if n == 0 {
             return Err(ContextraError::Io(std::io::Error::new(

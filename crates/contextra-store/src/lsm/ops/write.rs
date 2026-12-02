@@ -22,6 +22,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub(super) async fn put(storage: &LsmStorage, tx_id: TxId, key: &[u8], value: &[u8]) -> Result<()> {
+    storage.ensure_open()?;
     validate_key(key)?;
     validate_value(value)?;
     storage.apply_backpressure().await;
@@ -48,6 +49,7 @@ pub(super) async fn put_if_absent(
     key: &[u8],
     value: &[u8],
 ) -> Result<bool> {
+    storage.ensure_open()?;
     validate_key(key)?;
     validate_value(value)?;
     storage.apply_backpressure().await;
@@ -130,6 +132,7 @@ pub(super) async fn put_if_absent(
 }
 
 pub(super) async fn delete(storage: &LsmStorage, tx_id: TxId, key: &[u8]) -> Result<()> {
+    storage.ensure_open()?;
     validate_key(key)?;
     storage.apply_backpressure().await;
     if !storage.budget.has_memory_capacity() {
@@ -154,6 +157,7 @@ pub(super) async fn delete_many(
     tx_id: TxId,
     keys: Vec<Vec<u8>>,
 ) -> Result<u64> {
+    storage.ensure_open()?;
     if keys.len() > MAX_BATCH_SIZE {
         return Err(ContextraError::InvalidInput(format!(
             "Batch size ({} items) exceeds limit of {} items",
@@ -191,6 +195,7 @@ pub(super) async fn delete_many(
 }
 
 pub(super) async fn delete_prefix(storage: &LsmStorage, tx_id: TxId, prefix: &[u8]) -> Result<u64> {
+    storage.ensure_open()?;
     let gate = storage.erasure.gate_ref();
     let gate_active = gate.is_active();
     let matching_keys: Vec<Vec<u8>> = storage
@@ -222,6 +227,7 @@ pub(super) async fn delete_prefix(storage: &LsmStorage, tx_id: TxId, prefix: &[u
 /// only during final SST registration. The Leader holding `commit_mutex` never blocks or waits on Flush completion,
 /// avoiding circular lock dependencies.
 pub(super) async fn commit(storage: &LsmStorage, tx_id: TxId) -> Result<()> {
+    storage.ensure_open()?;
     let clock = storage.clock();
     let start_nanos = clock.monotonic_nanos();
     let mut stages = CommitStages::start(Arc::clone(&clock));
@@ -248,14 +254,15 @@ struct InFlightGuard<'a>(&'a LsmStorage);
 
 impl<'a> InFlightGuard<'a> {
     fn enter(storage: &'a LsmStorage) -> Self {
-        storage.in_flight_commits.fetch_add(1, Ordering::AcqRel);
+        // SeqCst: Dekker-Paarung mit `LsmStorage::close` (`closed` ↔ `in_flight_commits`).
+        storage.in_flight_commits.fetch_add(1, Ordering::SeqCst);
         Self(storage)
     }
 }
 
 impl Drop for InFlightGuard<'_> {
     fn drop(&mut self) {
-        self.0.in_flight_commits.fetch_sub(1, Ordering::AcqRel);
+        self.0.in_flight_commits.fetch_sub(1, Ordering::SeqCst);
         self.0.commit_join_notify.notify_waiters();
     }
 }
@@ -330,6 +337,8 @@ async fn commit_internal(
     // WP-S10: Zaehler VOR commit_mutex erhoehen, damit ein Leader Commits sieht, die noch
     // auf den Mutex warten. Das Verlassen (jeder Pfad) weckt wartende Leader.
     let _in_flight = InFlightGuard::enter(storage);
+    // WP-L1: erst nach dem Zählen prüfen — sonst könnte `close()` diesen Commit übersehen.
+    storage.ensure_open()?;
 
     // LOCK ORDER (SPEC §3.5, INV-LOCK-ORDER-1, see lsm::lock_order::RANK_COMMIT_MUTEX):
     let commit_lock = storage.commit_mutex.lock().await;
