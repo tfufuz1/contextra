@@ -1,7 +1,7 @@
 use contextra_mcp::sandbox::{McpSandbox, ToolCategory, TOOL_REGISTRY};
 use contextra_mcp::McpServer;
 use serde_json::json;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use tempfile::TempDir;
 
@@ -79,12 +79,12 @@ async fn test_tool_registry_alignment_with_tools_list_and_dispatch() {
         .expect("tools array expected")
         .clone();
 
-    let tools_list_names: HashSet<String> = tools_list_val
+    let tools_list_names: BTreeSet<String> = tools_list_val
         .iter()
         .filter_map(|t| t["name"].as_str().map(|s| s.to_string()))
         .collect();
 
-    let registry_names: HashSet<String> =
+    let registry_names: BTreeSet<String> =
         TOOL_REGISTRY.iter().map(|t| t.name.to_string()).collect();
 
     // Verify 1:1 match between TOOL_REGISTRY and tools/list
@@ -107,7 +107,7 @@ async fn test_tool_registry_alignment_with_tools_list_and_dispatch() {
 
     // Bidirectional check: Extract all "contextra_*" tool methods dispatched in server_dispatch.rs
     // and verify that every dispatched tool method is present in TOOL_REGISTRY.
-    let mut dispatched_tools: HashSet<String> = HashSet::new();
+    let mut dispatched_tools: BTreeSet<String> = BTreeSet::new();
     for line in dispatch_src.lines() {
         let trimmed = line.trim();
         if trimmed.starts_with("\"contextra_") {
@@ -126,7 +126,7 @@ async fn test_tool_registry_alignment_with_tools_list_and_dispatch() {
     }
 
     // 2. Erwartete Kategorien festschreiben
-    let expected_categories: HashMap<&'static str, ToolCategory> = HashMap::from([
+    let expected_categories: BTreeMap<&'static str, ToolCategory> = BTreeMap::from([
         ("contextra_search", ToolCategory::DatabaseRead),
         ("contextra_get", ToolCategory::DatabaseRead),
         ("contextra_collections", ToolCategory::DatabaseRead),

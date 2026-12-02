@@ -1,4 +1,9 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
 
 #[cfg(test)]
 use crate::protocol::{JsonRpcRequest, JsonRpcResponse};
@@ -200,7 +205,7 @@ async fn test_inv_mcp_classify_1_tools_list_classification_completeness_and_mapp
         EXPECTED_TOOLS.len()
     );
 
-    let expected_map: std::collections::HashMap<&str, ToolCategory> =
+    let expected_map: std::collections::BTreeMap<&str, ToolCategory> =
         EXPECTED_TOOLS.iter().cloned().collect();
 
     for tool in &tools {

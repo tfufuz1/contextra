@@ -21,8 +21,12 @@ fn parse_erasure_id(value: &Value) -> Result<ErasureId, McpError> {
     for (index, pair) in raw.as_bytes().chunks_exact(2).enumerate() {
         let hex = std::str::from_utf8(pair)
             .map_err(|_| McpError::invalid_params("erasure_id must be hexadecimal"))?;
-        bytes[index] = u8::from_str_radix(hex, 16)
+        let byte = u8::from_str_radix(hex, 16)
             .map_err(|_| McpError::invalid_params("erasure_id must be hexadecimal"))?;
+        let slot = bytes.get_mut(index).ok_or_else(|| {
+            McpError::invalid_params("erasure_id must be a 32-character hex string")
+        })?;
+        *slot = byte;
     }
     Ok(ErasureId::new(bytes))
 }
