@@ -221,11 +221,12 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                     let mut final_filtered = Vec::new();
 
                     for (stage_idx, &stage_mult) in OVERFETCH_STAGE_MULTIPLIERS.iter().enumerate() {
-                        report.overfetch_stages =
-                            report.overfetch_stages.max((stage_idx + 1) as u8);
+                        report.overfetch_stages = report
+                            .overfetch_stages
+                            .max(u8::try_from(stage_idx + 1).unwrap_or(u8::MAX));
                         let oversample = (candidate_k * stage_mult).min(max_cap);
                         let raw_vec_results = self
-                            .search_filtered_at(vector, oversample, Some(&filter_fn), seq)
+                            .search_vector_filtered_at(vector, oversample, Some(&filter_fn), seq)
                             .await?;
                         let raw_len = raw_vec_results.len();
                         final_filtered = filter_pre_rrf(raw_vec_results);
@@ -250,10 +251,12 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                 let mut final_filtered = Vec::new();
 
                 for (stage_idx, &stage_mult) in OVERFETCH_STAGE_MULTIPLIERS.iter().enumerate() {
-                    report.overfetch_stages = report.overfetch_stages.max((stage_idx + 1) as u8);
+                    report.overfetch_stages = report
+                        .overfetch_stages
+                        .max(u8::try_from(stage_idx + 1).unwrap_or(u8::MAX));
                     let oversample = (candidate_k * stage_mult).min(max_cap);
                     let raw_vec_results = self
-                        .search_filtered_at(vector, oversample, None, seq)
+                        .search_vector_filtered_at(vector, oversample, None, seq)
                         .await?;
                     let raw_len = raw_vec_results.len();
                     final_filtered = filter_pre_rrf(raw_vec_results);
@@ -275,7 +278,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
             }
         } else {
             report.overfetch_stages = report.overfetch_stages.max(1);
-            self.search_filtered_at(vector, candidate_k, None, seq)
+            self.search_vector_filtered_at(vector, candidate_k, None, seq)
                 .await
         };
 
@@ -328,13 +331,16 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                 0.1
             };
             let max_cap = total_docs.min(MAX_OVERFETCH_SCAN).max(candidate_k);
-            let calculated_initial =
-                ((candidate_k as f64) / selectivity.max(0.0001)).ceil() as usize;
+            let calculated_initial = crate::numeric::f64_to_usize_saturating(
+                ((candidate_k as f64) / selectivity.max(0.0001)).ceil(),
+            );
 
             let mut final_filtered = Vec::new();
 
             for (stage_idx, &stage_mult) in OVERFETCH_STAGE_MULTIPLIERS.iter().enumerate() {
-                report.overfetch_stages = report.overfetch_stages.max((stage_idx + 1) as u8);
+                report.overfetch_stages = report
+                    .overfetch_stages
+                    .max(u8::try_from(stage_idx + 1).unwrap_or(u8::MAX));
                 let oversample = (calculated_initial * stage_mult / 3).clamp(candidate_k, max_cap);
                 let bm25_results = self.text_index.search_at(text, oversample, seq).await?;
                 let bm25_len = bm25_results.len();
@@ -468,9 +474,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                     raw_tuples.truncate(candidate_k);
                     let doc_tuples = raw_tuples
                         .into_iter()
-                        .map(|(eid, score)| {
-                            (contextra_types::DocId::new(eid.inner().into()), score)
-                        })
+                        .map(|(eid, score)| (contextra_types::DocId::new(eid.inner()), score))
                         .collect();
                     let hydrated = self.hydrate_from_tuples_at(doc_tuples, seq).await?;
                     Ok(filter_pre_rrf(hydrated))

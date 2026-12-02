@@ -229,6 +229,10 @@ impl<'a, S: StorageEngine, V: VectorIndex> HybridQueryBuilder<'a, S, V> {
     }
 
     /// Sets historical point-in-time "as-of" timestamp for temporal validity filtering (Post-RRF, Pre-Reranking).
+    #[expect(
+        clippy::wrong_self_convention,
+        reason = "Öffentliche Builder-Signatur (self by value) ist Vertrag; Umbenennung/Signaturänderung ist verboten"
+    )]
     pub fn as_of(mut self, timestamp: u64) -> Self {
         self.as_of_timestamp = Some(timestamp);
         self

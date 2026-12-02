@@ -60,7 +60,7 @@ fn test_chunker_respects_max_chunk_size() {
         ..Default::default()
     };
     let chunks = MarkdownChunker::new(config).chunk(DocId::new(1), &text);
-    let limit = (100.0 * 1.2) as usize;
+    let limit = crate::numeric::f64_to_usize_saturating(100.0 * 1.2);
     for chunk in &chunks {
         assert!(
             chunk.token_count <= limit,
@@ -146,7 +146,7 @@ fn test_real_document() {
         }
     }
 
-    let limit = (chunker.config.max_tokens as f64 * 1.2) as usize;
+    let limit = crate::numeric::f64_to_usize_saturating(chunker.config.max_tokens as f64 * 1.2);
 
     let chunks = chunker.chunk(doc_id, &markdown);
     assert!(!chunks.is_empty());
@@ -232,7 +232,7 @@ fn test_oversized_paragraph_sliding_window_fallback() {
         "Oversized paragraph must be split into multiple chunks"
     );
 
-    let limit = (20.0 * 1.2) as usize;
+    let limit = crate::numeric::f64_to_usize_saturating(20.0 * 1.2);
     for chunk in &chunks {
         assert!(
             chunk.token_count <= limit || chunk.content.len() <= limit * CHARS_PER_TOKEN,
@@ -337,7 +337,8 @@ fn test_chunker_handles_headingless_single_paragraph_document() {
     assert!(!text.contains("\n\n"));
 
     let chunker = MarkdownChunker::with_defaults();
-    let hard_limit = (chunker.config.max_tokens as f64 * 1.2) as usize;
+    let hard_limit =
+        crate::numeric::f64_to_usize_saturating(chunker.config.max_tokens as f64 * 1.2);
     let chunks = chunker.chunk(DocId::new(100), &text);
 
     assert!(
@@ -408,4 +409,37 @@ fn test_chunk_text_with_overlap_respects_utf8_boundaries() {
         assert!(std::str::from_utf8(window.as_bytes()).is_ok());
         assert!(window.chars().count() <= 25);
     }
+}
+
+#[test]
+fn test_atx_heading_with_more_than_255_hashes_is_not_split_as_level_one() {
+    // min_tokens = 0: kein Zusammenfügen kleiner Abschnitte, Splits sind direkt beobachtbar.
+    let config = ChunkerConfig {
+        min_tokens: 0,
+        ..Default::default()
+    };
+    // Kontrollfall: eine gewöhnliche H1-Überschrift startet einen eigenen Chunk.
+    let control = "Einleitung.\n\n# Titel\n\nText.\n";
+    let control_chunks = MarkdownChunker::new(config.clone()).chunk(DocId::new(1), control);
+    assert!(
+        control_chunks
+            .iter()
+            .any(|c| c.content.starts_with("# Titel")),
+        "Kontrollfall: H1 muss splitten, Chunks: {:?}",
+        control_chunks
+            .iter()
+            .map(|c| &c.content)
+            .collect::<Vec<_>>()
+    );
+
+    // 257 '#': die Tiefe wurde per `as u8` zu 1 umgebrochen (fälschlicher H1-Split).
+    // Gesättigt auf 255 liegt sie außerhalb der Split-Ebenen.
+    let heading = format!("{} Titel", "#".repeat(257));
+    let text = format!("Einleitung.\n\n{heading}\n\nText.\n");
+    let chunks = MarkdownChunker::new(config).chunk(DocId::new(1), &text);
+    assert!(
+        !chunks.iter().any(|c| c.content.starts_with(&heading)),
+        "Überlange Überschrift darf nicht als H1 splitten, Chunks: {:?}",
+        chunks.iter().map(|c| &c.content).collect::<Vec<_>>()
+    );
 }

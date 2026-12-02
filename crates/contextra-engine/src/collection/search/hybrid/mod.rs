@@ -275,7 +275,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         };
         let doc_tuples = tuples
             .into_iter()
-            .map(|(eid, score)| (contextra_types::DocId::new(eid.inner().into()), score))
+            .map(|(eid, score)| (contextra_types::DocId::new(eid.inner()), score))
             .collect();
         self.hydrate_from_tuples_at(doc_tuples, seq).await
     }

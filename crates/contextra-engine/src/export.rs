@@ -221,6 +221,26 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     }
 }
 
+impl Contextra {
+    /// Exportiert alle Collections der Contextra-Datenbank in das ExportDocumentV1 Schema.
+    pub async fn export_memories(&self) -> Result<ExportDocumentV1> {
+        let collection_names = self.list_collections().await?;
+        let mut collections = Vec::new();
+
+        for name in collection_names {
+            let col = self.collection(&name).await?;
+            let export_col = col.export_memories().await?;
+            collections.push(export_col);
+        }
+
+        Ok(ExportDocumentV1 {
+            schema_version: SCHEMA_VERSION_V1.to_string(),
+            exported_at: None,
+            collections,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -371,25 +391,5 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("Incompatible export schema version"));
-    }
-}
-
-impl Contextra {
-    /// Exportiert alle Collections der Contextra-Datenbank in das ExportDocumentV1 Schema.
-    pub async fn export_memories(&self) -> Result<ExportDocumentV1> {
-        let collection_names = self.list_collections().await?;
-        let mut collections = Vec::new();
-
-        for name in collection_names {
-            let col = self.collection(&name).await?;
-            let export_col = col.export_memories().await?;
-            collections.push(export_col);
-        }
-
-        Ok(ExportDocumentV1 {
-            schema_version: SCHEMA_VERSION_V1.to_string(),
-            exported_at: None,
-            collections,
-        })
     }
 }

@@ -129,7 +129,12 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         for &(doc_id_str, role_str) in participants {
             let entity_id = contextra_types::EntityId::from_key(doc_id_str)?;
             let role_doc_id = contextra_types::DocId::from_key(role_str)?;
-            let role_id = contextra_graph::hyperedge::RoleId::new(role_doc_id.inner() as u32);
+            // RoleId ist 32-bit. Maßgeblich bleiben die unteren 32 Bit des Role-Key-Hashes
+            // (bitgleich zum bisherigen `as u32`); die Maskierung macht das Abschneiden explizit.
+            let role_bits = role_doc_id.inner() & u64::from(u32::MAX);
+            let role_id = contextra_graph::hyperedge::RoleId::new(
+                u32::try_from(role_bits).unwrap_or(u32::MAX),
+            );
             resolved_participants.push((doc_id_str, role_id, entity_id));
         }
 

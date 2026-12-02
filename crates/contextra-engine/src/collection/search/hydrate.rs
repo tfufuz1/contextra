@@ -40,7 +40,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                         skipped_tombstones += 1;
                         continue;
                     };
-                let rank = (results.len() + 1) as u32;
+                let rank = u32::try_from(results.len() + 1).unwrap_or(u32::MAX);
                 let rrf_contrib = 1.0 / (60.0 + rank as f32);
                 let prov = crate::fusion::ProvenanceBuilder::new(60.0)
                     .vector(sd.score, rank, 1.0)

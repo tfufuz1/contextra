@@ -134,7 +134,7 @@ impl ErasureRuntimeInner {
         let (min, max) = self.cfg.retry_backoff;
         let factor = 1u32.checked_shl(attempt.min(20)).unwrap_or(u32::MAX);
         let base = min.saturating_mul(factor).min(max);
-        let jitter_ms = self.rng.next_u64() % ((base.as_millis() as u64) / 4 + 1);
+        let jitter_ms = self.rng.next_u64() % (crate::numeric::duration_millis_u64(base) / 4 + 1);
         base + Duration::from_millis(jitter_ms)
     }
 
@@ -410,8 +410,8 @@ impl ErasureRuntimeInner {
 
         let now = self.clock.monotonic_nanos();
         let now_unix = self.clock.now_unix_nanos();
-        let sla_ns = self.cfg.sla.as_nanos().min(u64::MAX as u128) as u64;
-        let window_ns = self.cfg.coalesce_window.as_nanos().min(u64::MAX as u128) as u64;
+        let sla_ns = crate::numeric::duration_nanos_u64(self.cfg.sla);
+        let window_ns = crate::numeric::duration_nanos_u64(self.cfg.coalesce_window);
 
         // Due time per job; SLA-endangered jobs skip the coalescing wait.
         let mut due: Vec<(u64, &JobView)> = Vec::with_capacity(jobs.len());
@@ -497,8 +497,7 @@ impl ErasureRuntimeInner {
             match outcome {
                 DriveOutcome::Retry(d) => {
                     if let Some(e) = sched.get_mut(&job.id) {
-                        e.next_attempt =
-                            now2.saturating_add(d.as_nanos().min(u64::MAX as u128) as u64);
+                        e.next_attempt = now2.saturating_add(crate::numeric::duration_nanos_u64(d));
                     }
                 }
                 DriveOutcome::Completed | DriveOutcome::Quarantined => {
@@ -507,7 +506,7 @@ impl ErasureRuntimeInner {
                 DriveOutcome::Waiting | DriveOutcome::Poisoned => {
                     // Nothing to do until the coarse recheck timer fires (no hot loop).
                     if let Some(e) = sched.get_mut(&job.id) {
-                        let r = self.cfg.recheck_interval.as_nanos().min(u64::MAX as u128) as u64;
+                        let r = crate::numeric::duration_nanos_u64(self.cfg.recheck_interval);
                         e.next_attempt = now2.saturating_add(r);
                     }
                 }
@@ -528,13 +527,10 @@ impl ErasureRuntimeInner {
             })
             .min();
         let recheck = self.cfg.recheck_interval;
-        match next {
-            None => None,
-            Some(t) => Some(
-                Duration::from_nanos(t.saturating_sub(now3))
-                    .min(recheck)
-                    .max(Duration::from_millis(1)),
-            ),
-        }
+        next.map(|t| {
+            Duration::from_nanos(t.saturating_sub(now3))
+                .min(recheck)
+                .max(Duration::from_millis(1))
+        })
     }
 }

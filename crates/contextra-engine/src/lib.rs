@@ -62,6 +62,7 @@ pub mod fusion;
 pub mod import;
 #[cfg(not(loom))]
 pub mod metrics_names;
+pub(crate) mod numeric;
 #[cfg(not(loom))]
 pub mod temporal_filter;
 #[cfg(not(loom))]
