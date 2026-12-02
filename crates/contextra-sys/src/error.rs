@@ -15,15 +15,6 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum Error {
-    /// Ein Speicherpuffer konnte nicht im physischen RAM verankert werden (`mlock`/`VirtualLock`).
-    #[error("memory locking failed (errno {errno}): {reason}")]
-    MemoryLockFailed {
-        /// Betriebssystemspezifischer Fehlercode (`errno` bzw. Win32 `GetLastError`).
-        errno: i32,
-        /// Technische Ursachenbeschreibung.
-        reason: &'static str,
-    },
-
     /// Eine physische Synchronisation (`fsync`/`fdatasync`/`FlushFileBuffers`) ist fehlgeschlagen.
     /// Nach diesem Fehler ist das betroffene Handle unwiderruflich vergiftet (INV-SYS-FSYNC-1).
     #[error("durability sync failed (errno {0})")]
@@ -58,13 +49,6 @@ impl From<Error> for std::io::Error {
         match err {
             Error::Io(io_err) => io_err,
             Error::SyncFailed(code) => std::io::Error::from_raw_os_error(code),
-            Error::MemoryLockFailed { errno, reason } => {
-                if errno != 0 {
-                    std::io::Error::from_raw_os_error(errno)
-                } else {
-                    std::io::Error::other(reason)
-                }
-            }
             Error::PermissionDenied(msg) => {
                 std::io::Error::new(std::io::ErrorKind::PermissionDenied, msg)
             }

@@ -133,8 +133,7 @@ impl ProvenanceRecord {
         fusion_mode: Option<&str>,
         calibrated_threshold: Option<f32>,
     ) -> String {
-        let explanation = crate::explain::explain(self);
-        let base_text = explanation.to_human_readable_de();
+        let base_text = format_provenance_human_readable_de(self);
 
         let mut parts = Vec::new();
 
@@ -157,6 +156,121 @@ impl ProvenanceRecord {
             }
         }
     }
+}
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn round_share_to_pct(share: f32) -> u32 {
+    let scaled = (share * 100.0).round();
+    if !scaled.is_finite() || scaled <= 0.0 {
+        0
+    } else if scaled >= 100.0 {
+        100
+    } else {
+        scaled as u32
+    }
+}
+
+fn format_provenance_human_readable_de(record: &ProvenanceRecord) -> String {
+    use super::signal::SignalKind;
+
+    let signal_configs: &[(SignalKind, Option<f32>, &[&str])] = &[
+        (
+            SignalKind::Vector,
+            record.vector_distance,
+            &["vector", "vec"],
+        ),
+        (
+            SignalKind::Text,
+            record.bm25_score,
+            &["text", "bm25", "keyword"],
+        ),
+        (SignalKind::Graph, record.graph_score, &["graph"]),
+        (
+            SignalKind::EdgeReinforcement,
+            record.rerank_score,
+            &["rerank", "edge-reinforcement"],
+        ),
+    ];
+
+    let mut entries: Vec<(SignalKind, Option<u32>, f32)> = Vec::new();
+    for &(kind, raw_score_opt, keys) in signal_configs {
+        let contrib_opt = keys
+            .iter()
+            .find_map(|k| record.signal_contributions.get(*k));
+        let rank_opt = contrib_opt.map(|c| c.rank).or_else(|| {
+            keys.iter()
+                .find_map(|k| record.signal_ranks.get(*k).copied())
+        });
+        if raw_score_opt.is_some() || contrib_opt.is_some() || rank_opt.is_some() {
+            let weight = contrib_opt
+                .map(|c| c.rrf_contribution)
+                .filter(|v| v.is_finite() && *v >= 0.0)
+                .or_else(|| raw_score_opt.filter(|v| v.is_finite() && *v > 0.0))
+                .unwrap_or(0.0);
+            entries.push((kind, rank_opt, weight));
+        }
+    }
+
+    if entries.is_empty() {
+        return "Keine Treffersignale für dieses Dokument vorhanden.".to_string();
+    }
+
+    let sum: f32 = entries.iter().map(|(_, _, w)| *w).sum();
+    let len = entries.len();
+    let mut normalized: Vec<(SignalKind, Option<u32>, f32)> = entries
+        .into_iter()
+        .map(|(k, r, w)| {
+            let share = if len == 1 {
+                1.0
+            } else if sum > 0.0 && sum.is_finite() {
+                w / sum
+            } else {
+                1.0 / len as f32
+            };
+            (k, r, share)
+        })
+        .collect();
+
+    normalized.sort_by(|a, b| {
+        b.2.total_cmp(&a.2)
+            .then_with(|| a.0.as_str().cmp(b.0.as_str()))
+    });
+
+    let mut signal_texts = Vec::with_capacity(normalized.len());
+    for (idx, (kind, rank_opt, share)) in normalized.iter().enumerate() {
+        let pct = round_share_to_pct(*share);
+        let rank_str = rank_opt
+            .map(|r| format!("Rang {r}"))
+            .unwrap_or_else(|| "kein Rang".to_string());
+        if idx == 0 {
+            signal_texts.push(format!(
+                "Dokument primär über {} gefunden ({rank_str}, Beitrag {pct} %)",
+                kind.name_de()
+            ));
+        } else {
+            signal_texts.push(format!(
+                "zusätzlich bestätigt durch {} ({rank_str}, Beitrag {pct} %)",
+                kind.name_de()
+            ));
+        }
+    }
+
+    let mut result = signal_texts.join(", ");
+    result.push('.');
+
+    if record.coherence_bonus != 0.0 {
+        if record.coherence_bonus > 0.0 {
+            result.push_str(&format!(" Kohärenz-Bonus: +{:.2}.", record.coherence_bonus));
+        } else {
+            result.push_str(&format!(" Kohärenz-Bonus: {:.2}.", record.coherence_bonus));
+        }
+    }
+
+    if let Some(ref col) = record.source_collection {
+        result.push_str(&format!(" [Kollektion: {col}]"));
+    }
+
+    result
 }
 
 fn compute_rrf_contribution(weight: f32, rank: u32, rrf_k: f32) -> (u32, f32) {

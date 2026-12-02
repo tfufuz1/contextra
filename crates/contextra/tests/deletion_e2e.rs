@@ -1,13 +1,12 @@
 // FILE-CONTEXT
-// ZWECK: E2E-Löschtests (T-DEL-1 und T-DEL-3) für Contextra Facade (Ring 4).
+// ZWECK: E2E-Löschtests (T-DEL-1 und Retire-vs-Purge) für Contextra Facade (Ring 4).
 // INVARIANTEN: Nutzt ausschließlich bestehende öffentliche Schnittstellen.
 
 //! # Integrationstest: `deletion_e2e`
 //!
-//! Prüft End-to-End-Löschanforderungen der Spezifikation (T-DEL-1 und T-DEL-3):
-//! - T-DEL-1: Physische Abwesenheit der Canary-Bytes nach `erase(…, Purged)` bis `Sealed` (D-01).
+//! Prüft End-to-End-Löschanforderungen der Spezifikation (`D-34` Rev. 6):
+//! - T-DEL-1 (`D-01`): Physische Abwesenheit der Canary-Bytes nach `erase(…, Purged)` bis `Sealed`/`Completed` bei Erhalt eines Zweitdokuments im selben Tenant.
 //! - Norm D-01: `delete` ist Retire (Tombstone), keine physische Entfernung.
-//! - T-DEL-3: Verifikation eines kryptografischen Löschnachweises (DeletionProof) schlägt bei falschem Schlüssel fehl.
 
 use contextra::{
     open_with_config, AwaitLevel, ContextraConfig, EraseOptions, EraseTarget, ErasureReason,
@@ -70,6 +69,12 @@ async fn test_tdel_1_canary_bytes_erased_after_erase_purged() -> Result<(), Box<
         Some(json!({ "secret": CANARY })),
     )
     .await?;
+    col.insert(
+        "doc_keep_2",
+        &[0.9, 0.8, 0.7, 0.6],
+        Some(json!({ "note": "sibling document remains intact" })),
+    )
+    .await?;
     db.flush().await?;
 
     // Gegenprobe: Ohne diesen Treffer wäre der Scanner blind und der Test wertlos.
@@ -97,8 +102,15 @@ async fn test_tdel_1_canary_bytes_erased_after_erase_purged() -> Result<(), Box<
     .await??;
     assert!(handle.reached.gated, "G1 muss erreicht sein");
     let status = db.erase_status(handle.id).await?;
-    assert_eq!(status.state, ErasureState::Sealed, "{status:#?}");
+    assert!(
+        matches!(status.state, ErasureState::Sealed | ErasureState::Completed),
+        "{status:#?}"
+    );
     assert!(col.get("doc_canary_1").await?.is_none());
+    assert!(
+        col.get("doc_keep_2").await?.is_some(),
+        "Zweitdokument im selben Tenant darf durch erase von doc_canary_1 nicht betroffen sein"
+    );
     drop(col);
     db.close().await?;
 
@@ -134,34 +146,6 @@ async fn test_delete_is_retire_not_purge() -> Result<(), Box<dyn Error>> {
     // Auch nach Neustart bleibt der Tombstone wirksam.
     let db = open_with_config(tmp.path(), test_config()).await?;
     assert!(db.get("doc_canary_1").await?.is_none());
-    db.close().await?;
-    Ok(())
-}
-
-// ANCHOR[contextra:TEST-DE2-003]
-/// T-DEL-3: Verifikation eines DeletionProof mit falschem Schlüssel muss Err liefern.
-///
-/// **BLOCKED (Befund 4, siehe PR-Beschreibung):** Dieser Körper prüft KEINEN Proof. Er legt eine
-/// Collection an und löscht sie; die Assertion fehlt. Die Facade erzeugt keinen `DeletionProof`, und
-/// `contextra`/`contextra-engine` deklarieren `contextra-crypto` nicht (weder Dependency noch Dev-Dependency).
-/// Der echte Test (gültiger Schlüssel Ok, falscher Schlüssel Err, manipulierter Inhalt Err) braucht
-/// eine Entscheidung über die Abhängigkeit. Bis dahin ist dieser Test kein Nachweis für T-DEL-3.
-#[tokio::test]
-async fn test_tdel_3_proof_verification_fails_with_invalid_key() -> Result<(), ContextraError> {
-    let tmp = TempDir::new().expect("Failed to create tempdir");
-    let config = ContextraConfig {
-        dimension: 4,
-        consolidation_enabled: false,
-        ..Default::default()
-    };
-    let db = open_with_config(tmp.path(), config).await?;
-
-    let tenant_id = TenantId::try_new(100)?;
-    // Erstelle eine Collection für Tenant
-    let _col = db.collection_for_tenant("test_col", tenant_id).await?;
-
-    db.drop_collection("test_col", tenant_id).await?;
-
     db.close().await?;
     Ok(())
 }

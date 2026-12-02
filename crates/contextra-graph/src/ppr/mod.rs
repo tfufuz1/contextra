@@ -6,7 +6,6 @@
 pub mod cost;
 pub mod dense;
 pub mod forward_push;
-pub mod shadow_hook;
 pub(crate) mod snapshot;
 pub mod types;
 
@@ -25,46 +24,6 @@ pub(crate) fn compute_ppr(
 ) -> Vec<(EntityId, f32)> {
     let mut ctx = PprContext::new();
     compute_ppr_with_context(inner, seed_nodes, config, deleted_nodes, &mut ctx)
-}
-
-#[cfg(feature = "apprh-diffusion")]
-// ANCHOR[contextra-graph:SRC-PPR-MOD-001]
-pub fn compute_ppr_with_apprh_selector(
-    inner: &GraphInner,
-    seed_nodes: &[EntityId],
-    config: &PprConfig,
-    deleted_nodes: &DeletedView,
-    ctx: &mut PprContext,
-    selector: &crate::apprh::ApprhSelector,
-    apprh_params: &crate::apprh::ApprhParams,
-) -> Vec<(EntityId, f32)> {
-    let ppr_params = crate::path_rag::PprParams {
-        alpha: if config.damping_factor.is_nan()
-            || config.damping_factor <= 0.0
-            || config.damping_factor >= 1.0
-        {
-            0.15
-        } else {
-            1.0 - config.damping_factor
-        },
-        epsilon: if config.convergence_epsilon.is_nan() || config.convergence_epsilon <= 0.0 {
-            1e-6
-        } else {
-            config.convergence_epsilon
-        },
-        hyperedge_decay: apprh_params.hyperedge_decay_factor,
-    };
-
-    match selector.evaluate_and_run(inner, seed_nodes, &ppr_params, apprh_params) {
-        Ok(results) => results,
-        Err(err) => {
-            tracing::warn!(
-                error = %err,
-                "APPRH selector dispatch failed; falling back to standard PPR"
-            );
-            compute_ppr_with_context(inner, seed_nodes, config, deleted_nodes, ctx)
-        }
-    }
 }
 
 pub(crate) fn select_auto_ppr_algorithm(
@@ -132,47 +91,6 @@ fn execute_shadow_mode(
     dense_results
 }
 
-fn execute_tl_hfd(
-    inner: &GraphInner,
-    seed_nodes: &[EntityId],
-    config: &PprConfig,
-    deleted_nodes: &DeletedView,
-    ctx: &mut PprContext,
-    params: &contextra_types::TlHfdParams,
-) -> Vec<(EntityId, f32)> {
-    let g_params = crate::tl_hfd::TlHfdParams {
-        sigma: params.sigma,
-        delta: params.delta,
-        gamma: params.gamma,
-        max_iterations: params.max_iterations,
-        max_top_k_expansion: params.max_top_k_expansion,
-        max_hyperedge_sort_size: params.max_hyperedge_sort_size,
-    };
-    match crate::tl_hfd::tl_hfd_local(inner, seed_nodes, &g_params) {
-        Ok(map) => {
-            let sum: f32 = map.values().sum();
-            let mut vec: Vec<(EntityId, f32)> = if sum > 0.0 {
-                map.into_iter().map(|(id, val)| (id, val / sum)).collect()
-            } else {
-                map.into_iter().collect()
-            };
-            vec.sort_by(|a, b| {
-                b.1.partial_cmp(&a.1)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then_with(|| a.0.cmp(&b.0))
-            });
-            vec
-        }
-        Err(err) => {
-            tracing::warn!(
-                error = %err,
-                "TL-HFD execution failed; falling back to dense power iteration"
-            );
-            compute_ppr_dense(inner, seed_nodes, config, deleted_nodes, ctx)
-        }
-    }
-}
-
 pub(crate) fn compute_ppr_with_context(
     inner: &GraphInner,
     seed_nodes: &[EntityId],
@@ -195,59 +113,13 @@ pub(crate) fn compute_ppr_with_context(
         PprAlgorithm::ShadowMode => {
             execute_shadow_mode(inner, seed_nodes, config, deleted_nodes, ctx)
         }
-        PprAlgorithm::TlHfd(ref params) => {
-            execute_tl_hfd(inner, seed_nodes, config, deleted_nodes, ctx, params)
-        }
-        PprAlgorithm::ShadowModeTlHfd(ref params) => {
-            let g_params = crate::tl_hfd::TlHfdParams {
-                sigma: params.sigma,
-                delta: params.delta,
-                gamma: params.gamma,
-                max_iterations: params.max_iterations,
-                max_top_k_expansion: params.max_top_k_expansion,
-                max_hyperedge_sort_size: params.max_hyperedge_sort_size,
-            };
-            let ppr_params = crate::path_rag::PprParams {
-                alpha: if config.damping_factor.is_nan()
-                    || config.damping_factor <= 0.0
-                    || config.damping_factor >= 1.0
-                {
-                    0.15
-                } else {
-                    1.0 - config.damping_factor
-                },
-                epsilon: if config.convergence_epsilon.is_nan() || config.convergence_epsilon <= 0.0
-                {
-                    1e-6
-                } else {
-                    config.convergence_epsilon
-                },
-                hyperedge_decay: 0.85,
-            };
-            let top_k = g_params.max_top_k_expansion;
-            match crate::tl_hfd::shadow_compare_forward_push_vs_tl_hfd(
-                inner,
-                seed_nodes,
-                &ppr_params,
-                &g_params,
-                top_k,
-            ) {
-                Ok(comp) => comp.forward_push_results,
-                Err(err) => {
-                    tracing::warn!(
-                        error = %err,
-                        "TL-HFD shadow mode comparison failed; falling back to forward push"
-                    );
-                    forward_push_ppr(inner, seed_nodes, config, deleted_nodes, ctx)
-                }
-            }
-        }
         PprAlgorithm::Auto => match select_auto_ppr_algorithm(inner, seed_nodes.len(), config) {
             PprAlgorithm::ForwardPush => {
                 forward_push_ppr(inner, seed_nodes, config, deleted_nodes, ctx)
             }
             _ => compute_ppr_dense(inner, seed_nodes, config, deleted_nodes, ctx),
         },
+        _ => forward_push_ppr(inner, seed_nodes, config, deleted_nodes, ctx),
     }
 }
 

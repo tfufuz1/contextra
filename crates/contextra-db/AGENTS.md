@@ -1,6 +1,6 @@
 # AGENTS.md — `contextra-db`
 
-> Crate-spezifische Governance. Ergänzt `/AGENTS.md`. Bei Widerspruch gilt `docs/SPEC.md` §2: `docs/SPEC.md` (MSA v3.1) → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am `HEAD` → Crate-Doku.
+> Crate-spezifische Governance. Ergänzt `/AGENTS.md`. Bei Widerspruch gilt `docs/SPEC.md` §2: `docs/SPEC.md` (MSA v3.2) → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am `HEAD` → Crate-Doku.
 
 | Merkmal | Wert |
 |---|---|
@@ -8,6 +8,7 @@
 | Ring / Klasse / Status | Ring 3 / C / **DEPRECATED (Auflösung in `R2.4`, `D-28`)** |
 | Unsafe | verboten (`#![forbid(unsafe_code)]`) |
 | Konsumenten (IST) | `crates/contextra`, `crates/contextra-bench` |
+| Implementierungsspezifikation (verbindlich, disjunktiv) | [PLAN.md](PLAN.md) *(Rückbau- & Migrations-Sub-Spezifikation aus `docs/SPEC.md` MSA v3.2, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` & `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`)* |
 | Testbefehl | `cargo test -p contextra-db --locked` |
 
 ## 1. Kontextschonende Lesereihenfolge

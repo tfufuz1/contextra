@@ -15,7 +15,6 @@ mod campaign_j11_h3;
 mod campaign_j11_memory_deletion;
 mod campaign_j21_hypotheses;
 mod campaign_j41_store;
-mod campaign_j42_audit;
 mod commit_cancel_chain_consistency;
 mod commit_cancellation_atomicity;
 mod commit_core_cancel_safety;

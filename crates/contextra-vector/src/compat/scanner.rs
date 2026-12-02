@@ -3,10 +3,12 @@
 // INVARIANTEN: Scanner vertraut Tombstones nie — prüft tatsächliche Vektorbytes (f32/u8), Arena-Nachbarlisten, Freelisten & mmap.
 // NICHT-OFFENSICHTLICH: Positivkontrolle validiert, dass scan_index_content die Canary-Einheiten in der Session aufzeichnet.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::error::Result;
 use crate::types::DocId;
+use contextra_ports::erasure::{DocScope, ResolvedScope};
 use contextra_ports::scanner::{LayerScanner, ScanSession, WitnessLayer};
 use contextra_types::RequestContext;
 
@@ -73,7 +75,24 @@ impl HnswScanner {
     }
 
     /// Scanned den HNSW-Index gezielt auf Restdaten in Knoten, Arena-Nachbarlisten, Freelisten und mmap-Dateien.
-    fn scan_index_content(index: &HnswIndex, session: &mut ScanSession) -> Result<()> {
+    fn scan_index_content(
+        index: &HnswIndex,
+        scope: &ResolvedScope,
+        session: &mut ScanSession,
+    ) -> Result<()> {
+        let broad = scope
+            .docs
+            .iter()
+            .any(|d| !matches!(d, DocScope::Set { .. }));
+        let mut target_docs: BTreeSet<u64> = BTreeSet::new();
+        for doc_scope in &scope.docs {
+            if let DocScope::Set { docs, .. } = doc_scope {
+                for d in docs {
+                    target_docs.insert(d.inner());
+                }
+            }
+        }
+
         let nodes = index.inner.hot.nodes.read();
         let doc_map = index.inner.hot.doc_to_node.read();
         let deleted = index.inner.cold.deleted_nodes.read();
@@ -86,8 +105,11 @@ impl HnswScanner {
         // 1. In-Memory Knoten (hot.nodes) scannen
         for (ram_idx, node) in nodes.iter().enumerate() {
             let global_idx = mmap_node_count + ram_idx;
+            let raw_doc = node.doc_id.inner();
+            let in_scope =
+                raw_doc != DocId::MIN.inner() && (broad || target_docs.contains(&raw_doc));
             let is_tombstoned =
-                deleted.contains(global_idx as u64) || !doc_map.contains_key(&node.doc_id.inner());
+                deleted.contains(global_idx as u64) || !doc_map.contains_key(&raw_doc);
 
             let mut vector_bytes = Vec::new();
             let has_non_zero_vector = match &node.vector {
@@ -104,12 +126,8 @@ impl HnswScanner {
             };
 
             let unit_hash = *blake3::hash(&vector_bytes).as_bytes();
-
-            if is_tombstoned && has_non_zero_vector {
-                session.record_unit(unit_hash, true);
-            } else {
-                session.record_unit(unit_hash, false);
-            }
+            let residual = (in_scope || is_tombstoned) && has_non_zero_vector;
+            session.record_unit(unit_hash, residual);
         }
 
         // 2. Arena-Nachbarlisten & Freelisten (hot.arena) scannen
@@ -174,17 +192,14 @@ impl HnswScanner {
             let node_count = usize::try_from(mmap_idx.header().node_count()).unwrap_or(usize::MAX);
             for i in 0..node_count {
                 if let Ok(rec) = mmap_idx.get_node_record(i) {
+                    let in_scope = broad || target_docs.contains(&rec.doc_id);
                     let is_tombstoned =
                         deleted.contains(i as u64) || !doc_map.contains_key(&rec.doc_id);
-                    if is_tombstoned {
+                    if in_scope || is_tombstoned {
                         if let Ok(vec_bytes) = mmap_idx.get_vector(&rec) {
                             let has_non_zero = vec_bytes.iter().any(|&b| b != 0);
                             let rec_hash = *blake3::hash(vec_bytes).as_bytes();
-                            if has_non_zero {
-                                session.record_unit(rec_hash, true);
-                            } else {
-                                session.record_unit(rec_hash, false);
-                            }
+                            session.record_unit(rec_hash, has_non_zero);
                         }
                     }
                 }
@@ -196,26 +211,28 @@ impl HnswScanner {
 }
 
 /// Erzeugt einen `Arc<dyn LayerScanner>` für einen HNSW Index.
-#[allow(deprecated)]
 pub fn hnsw_scanner(index: Arc<HnswIndex>) -> Arc<dyn LayerScanner> {
     Arc::new(HnswScanner::new(index))
 }
 
-#[allow(deprecated)]
 impl HnswScanner {
     /// Führt den Schicht-Scan für den HNSW-Index aus.
-    pub fn scan_units(&self, session: &mut ScanSession, _ctx: &RequestContext) -> Result<()> {
+    pub fn scan_units(
+        &self,
+        session: &mut ScanSession,
+        _ctx: &RequestContext,
+        scope: &ResolvedScope,
+    ) -> Result<()> {
         // 1. Positivkontrolle (Control Match)
         self.run_positive_control(session)?;
 
         // 2. Target Scan
-        Self::scan_index_content(&self.index, session)?;
+        Self::scan_index_content(&self.index, scope, session)?;
 
         Ok(())
     }
 }
 
-#[allow(deprecated)]
 impl LayerScanner for HnswScanner {
     fn layer(&self) -> WitnessLayer {
         WitnessLayer::HnswIndex
@@ -225,8 +242,9 @@ impl LayerScanner for HnswScanner {
         &self,
         session: &mut ScanSession,
         ctx: &RequestContext,
+        scope: &ResolvedScope,
     ) -> contextra_types::Result<()> {
-        Ok(HnswScanner::scan_units(self, session, ctx)?)
+        Ok(HnswScanner::scan_units(self, session, ctx, scope)?)
     }
 }
 

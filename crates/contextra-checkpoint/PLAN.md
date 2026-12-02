@@ -1,14 +1,27 @@
 # `contextra-checkpoint` — Disjunkte Implementierungs- & Optimierungsspezifikation (`PLAN.md`)
 
-> **Stand:** 2026-12-01 · **Basis:** `HEAD 7c4f50b80`
+> **Stand:** 2026-12-02 · **Basis:** `HEAD b792f7f32` (Detail-Analyse `7c4f50b80`)
 > **Normative Basis:** [`docs/SPEC.md`](../../docs/SPEC.md) (MSA v3.2 inkl. Erratum `E-34`: §3.1, §3.2 #5, §4 `R-1`/`R-3`/`R-4`/`R-8`/`R-9`, §5 `D-34` Rev. 6, §6.5 `S-07`, §9), [`docs/ENTSCHEIDUNGEN.md`](../../docs/ENTSCHEIDUNGEN.md) (Rev. 6), [`capabilities.toml`](../../capabilities.toml), [`TASKS.md`](../../TASKS.md).
+> **Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2):** [`docs/contextra-fehlerinventar-und-implementierungsspezifikation.md`](../../docs/contextra-fehlerinventar-und-implementierungsspezifikation.md) (`D-08`, `G-04`, `M-07`), [`docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`](../../docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md) (`P-06`, `WP-11/12`).
 > **Crate-Spezifikation & Status:** `SPEC.md` (`DEC-01`..`DEC-16`, `EV-01`..`EV-16`, `EXT-01`/`EXT-03`..`EXT-06`) · `API.md` · `STATUS.md` (1:1 synchron).
 > **Master-Zuordnung (`TASKS.md`):** `WP-04` (`S-07` Cloner) + Index-Rebuild-Restore-Vertrag (`WP-05`/Engine) = **`R1.3`** · `WP-09` (`autotests = false`, doppeltes `serde_json` raus) = **`R0.1`/`R-9`** · `WP-10` Migration (`contextra-db` → `crates/contextra/tests/`, `D-28`) = **`R2.4`**.
 > **Standard-Gate:** `cargo fmt --all --check && cargo clippy -p contextra-checkpoint --all-targets -- -D warnings && cargo test -p contextra-checkpoint --locked`
 
 ---
 
-## §1 Baseline & Evidenz (`HEAD 7c4f50b80`)
+### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
+| Quelle & ID | Befund / Vorgabe für `contextra-checkpoint` | Ziel-WP | `TASKS.md` |
+| --- | --- | --- | --- |
+| Fehlerinventar `G-04`, `M-07` · `SPEC` §3.2 #5, §4 `R-1`/`R-9` | `autotests = false` (`Cargo.toml:8`, `[[test]] = 1` `integration.rs` ab `faa991a9d` umgesetzt); doppeltes `serde_json` & tote `src/{guard,meta,orphan}/tests.rs` (79 Test-Panics in `G-04`, `0` in Produktion) bereinigen | `WP-09` | `R0.1` |
+| `SPEC` §3.2 #2, §5, `D-34` Rev. 6 (`E-34`) | Keine `CheckpointErasure`-Schicht / `CheckpointTaintPolicy` (Checkpoints = `OutOfScopeExternalCopies`); optionales `gate` bleibt ohne Erasure-Garantie | `WP-05`, `WP-07` | `R0.3a` |
+| Fehlerinventar `D-08` · Audit `P-06`, `WP-11/12` · `SPEC` §6.5 `S-07` | `hardlink_cloner.rs`: nur `.sst`+`MANIFEST` (keine `.tmp`), `sync_all`/`sync_dir`, `wal_tail_offset` verdrahten, toter `#[cfg(feature = "mvcc")]`-Block (`:50-55`) raus; `restore_checkpoint` Index-Rebuild-Restore-Vertrag + `CheckpointTxAllocator` + `Orphan`-`Vfs`-Write + `barrier::apply` | `WP-01`–`WP-08` | `R1.3` |
+| `SPEC` §3.2 `D-28` | `LsmStorage`-Restore-Integrationstest von `contextra-db` nach `crates/contextra/tests/` umziehen | `WP-10` | `R2.4` |
+
+---
+
+## §1 Baseline & Evidenz (`HEAD b792f7f32`, Detail-Analyse `7c4f50b80`)
+
+*(Hinweis zum Fortschritt seit `7c4f50b80`: Commit `faa991a9d` hat `Cargo.toml:8` auf `autotests = false` gestellt und `tests/integration.rs` gebündelt; `serde_json`-Deduplizierung, tote `src/*/tests.rs` (`WP-09`) und `WP-01`–`WP-08`/`WP-10` bleiben offen.)*
 
 1. **Test-/Clippy-Baseline (verifiziert aus `SPEC.md` `EV-16`, `STATUS.md`):**
    Crate-Tests, `cargo clippy -p contextra-checkpoint --all-targets --locked --no-deps -- -D warnings` und `cargo bench -p contextra-checkpoint --no-run` sind grün, **decken die P0-Befunde `EV-01`..`EV-14` jedoch nicht ab**, da alle Crate-Tests gegen `InMemoryStorageEngine` / `VersionedMockStorage` statt `LsmStorage` laufen.

@@ -6,11 +6,8 @@
 //! Ein Grep-Gate prüft, dass außerhalb von `compat/` kein `contextra_` mehr vorkommt.
 
 pub mod candidate_stream;
-#[cfg(feature = "experimental-diskann")]
-mod diskann_vector_index;
 pub mod erasure;
 mod error;
 mod ids;
-pub mod purge;
 pub mod scanner;
 mod vector_index;

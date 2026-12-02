@@ -6,8 +6,4 @@ await-holding-invalid-types = [
     "parking_lot::MutexGuard",
     "parking_lot::RwLockReadGuard",
     "parking_lot::RwLockWriteGuard",
-    "contextra_graph::session_dag::NodesGuard",
-    "contextra_graph::session_dag::NodesWriteGuard",
-    "contextra_graph::NodesGuard",
-    "contextra_graph::NodesWriteGuard",
 ]

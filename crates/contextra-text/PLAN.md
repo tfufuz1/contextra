@@ -1,18 +1,30 @@
 # PLAN.md — `contextra-text` (Implementierungs- & Optimierungsspezifikation)
 
-> **Stand:** 2026-12-01 · **Basis:** `HEAD 7c4f50b80` (`7c4f50b802c1557e899bb1102c184642731647be`)
+> **Stand:** 2026-12-02 · **Basis:** `HEAD b792f7f32` (Detail-Analyse `7c4f50b80`)
 > **Normative Rangfolge (`docs/SPEC.md` §2):**
 > 1. `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`, §1 P2, §3.1, §3.2, §4 `R-1`..`R-9`, §5, §7.4, §8.3, §9)
 > 2. `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-01`..`D-37`)
 > 3. `capabilities.toml` (`crates.contextra-text`: Ring 0 / Klasse A, `unsafe_island = false`, `may_depend_on = ['contextra-ports', 'contextra-types']`)
-> 4. Verifizierter Codebestand in `crates/contextra-text/` am `HEAD 7c4f50b80`
-> 5. Informative Befundquellen: `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md`, `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`
+> 4. Verifizierter Codebestand in `crates/contextra-text/` am `HEAD b792f7f32`
+> 5. **Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2):** `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` (`P-07`, `G-01`, `G-03`, `G-04`, `M-07`), `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` (`P-05`, `WP-15`)
 > **Zugeordnete Workspace-Phasen (`TASKS.md`):** `R0.1` · `R0.3a` · `R1.3` · `R2.2` (`R-02a/b/c/d`)
 > **Begleitdokumente:** [`SPEC.md`](SPEC.md) · [`API.md`](API.md) · [`AGENTS.md`](AGENTS.md) · [`STATUS.md`](STATUS.md)
 
 ---
 
-## §1 Baseline & Evidenz (am `HEAD 7c4f50b80`)
+### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
+| Quelle & ID | Befund / Vorgabe für `contextra-text` | Ziel-WP | `TASKS.md` |
+| --- | --- | --- | --- |
+| Fehlerinventar `G-01` · `SPEC` §4 `R-9` | `autotests = false` (`Cargo.toml:8`, `[[test]] = 1` `integration.rs` ab `faa991a9d` umgesetzt); `cargo fmt`, tote Features & `docid-128`-Forwarding bereinigen | `WP-01` | `R0.1` |
+| Fehlerinventar `M-07` · `SPEC` §3.2 #2, §5, `D-34` Rev. 6 (`E-34`) | `inverted/purge.rs` (`TextPurger`) entfernen; `erasure.rs` (`TextErasure`) & `inverted/scanner.rs` (`TextScanner`) härten & für `LayerRegistry` verdrahten | `WP-02` | `R0.3a` |
+| Fehlerinventar `G-03` · `SPEC` §4 `R-7` | `bincode` komplett entfernen (`CTM2` 28 B & `CTF2` LE-Codecs + 0.1.0-Format-Cut-Rebuild) | `WP-03` | `R1.3` |
+| Fehlerinventar `P-07`, `G-04` · Audit `P-05`, `WP-15` · `SPEC` §7.4, §8.3 | `docid-128` (`posting_list.rs:219`); `compound_splitter.rs:234` + ≥ 500-Komposita-Golden-Test + 0-Alloc + `text_bench` EN/DE; In-RAM Tombstone-Set (`0` LSM-Scans & Fix `'0'`-Bug in `wand.rs`); `DeltaPostingBuffer` ($O(1)$ Insert); 64-MiB-SIEVE-Cache & `TxOverlay`-Staging; `0` Prod-Panics | `WP-04`–`WP-09` | `R2.2` |
+
+---
+
+## §1 Baseline & Evidenz (am `HEAD b792f7f32`, Detail-Analyse `7c4f50b80`)
+
+*(Hinweis zum Fortschritt seit `7c4f50b80`: Commit `faa991a9d` hat `Cargo.toml:8` auf `autotests = false` gestellt und `tests/integration.rs` gebündelt; `fmt`, Feature-Cleanup (`WP-01`) sowie `WP-02`–`WP-09` bleiben offen.)*
 
 Alle Befunde wurden statisch am `HEAD 7c4f50b80` über `rg`, `read_file` und `cargo fmt -p contextra-text -- --check` verifiziert:
 

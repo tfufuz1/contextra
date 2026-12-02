@@ -11,9 +11,7 @@
 //! - Weitergabe von Profil-Durability in die LSM-Konfiguration.
 //! - Crash-/Reopen-Persistenz geschriebener Datensätze.
 
-use contextra::performance_profile::DurabilityMode;
-use contextra::performance_profile::PerformanceProfile;
-use contextra::{builder, open, open_with_config, ContextraConfig};
+use contextra::{builder, open, open_with_config, ContextraConfig, DurabilityMode};
 use tempfile::TempDir;
 
 // ANCHOR[contextra:TEST-WIR-001]
@@ -71,43 +69,27 @@ async fn second_open_same_directory_rejected() -> Result<(), Box<dyn std::error:
     Ok(())
 }
 
-// ANCHOR[contextra:TEST-WIR-003]
-// Stellt sicher, dass das Anfordern des Compliance-Profils lizenzfrei erfolgreich initialisiert werden kann (direkter Durchlauf).
-#[tokio::test]
-async fn open_compliance_profile_succeeds_without_license() -> Result<(), Box<dyn std::error::Error>>
-{
-    let tmp = TempDir::new()?;
-
-    // Nach Entfernen des Lizenz-Gates muss das Compliance-Profil ohne Lizenzschlüssel erfolgreich bauen
-    let db = builder(16)
-        .with_storage_path(tmp.path())
-        .with_performance_profile(PerformanceProfile::Compliance)
-        .build()
-        .await?;
-
-    assert_eq!(db.len().await?, 0);
-
-    Ok(())
-}
-
 // ANCHOR[contextra:TEST-WIR-004]
-// Überprüft, dass die Durability-Einstellung aus dem PerformanceProfile (z. B. BareMetal -> MemoryOnly) die LSM-Engine erreicht.
+// Überprüft, dass die Durability-Einstellung (`DurabilityMode::MemoryOnly`) über den Builder die Engine-Konfiguration erreicht.
 #[tokio::test]
-async fn profile_durability_reaches_lsm_config() -> Result<(), Box<dyn std::error::Error>> {
+async fn config_durability_reaches_lsm_config() -> Result<(), Box<dyn std::error::Error>> {
     let tmp = TempDir::new()?;
 
-    // BareMetal performance profile sets MemoryOnly durability mode
     let db = builder(16)
+        .with_config(ContextraConfig {
+            dimension: 16,
+            durability_mode: DurabilityMode::MemoryOnly,
+            ..Default::default()
+        })
         .with_storage_path(tmp.path())
-        .with_performance_profile(PerformanceProfile::BareMetal)
         .build()
         .await?;
 
     let config = db.config();
     assert_eq!(
         config.durability_mode,
-        DurabilityMode::MemoryOnly.into(),
-        "BareMetal profile must set MemoryOnly durability in LSM config"
+        DurabilityMode::MemoryOnly,
+        "ContextraConfig must propagate MemoryOnly durability into engine config"
     );
 
     Ok(())

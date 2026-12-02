@@ -15,7 +15,6 @@ pub struct McpServer {
     pub embedder: Arc<dyn EmbeddingProvider>,
     pub sandbox: Arc<McpSandbox>,
     pub injection_guard: Arc<PromptInjectionGuard>,
-    pub plugin_registry: Option<Arc<contextra_ports::plugin::PluginRegistry>>,
     pub tenant_id: Option<TenantId>,
     /// Erase tools are opt-in and default to disabled.
     pub allow_erase: bool,
@@ -57,7 +56,6 @@ impl McpServer {
             embedder,
             sandbox,
             injection_guard: Arc::new(PromptInjectionGuard::from_env()),
-            plugin_registry: None,
             tenant_id,
             allow_erase: false,
         }
@@ -76,14 +74,6 @@ impl McpServer {
 
     pub fn with_injection_guard(mut self, injection_guard: Arc<PromptInjectionGuard>) -> Self {
         self.injection_guard = injection_guard;
-        self
-    }
-
-    pub fn with_plugin_registry(
-        mut self,
-        registry: Option<Arc<contextra_ports::plugin::PluginRegistry>>,
-    ) -> Self {
-        self.plugin_registry = registry;
         self
     }
 

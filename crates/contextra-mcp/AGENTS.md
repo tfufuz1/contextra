@@ -8,6 +8,7 @@
 | Ring / Klasse / Status | Ring 4 / C / **beta** |
 | Unsafe | verboten (`#![forbid(unsafe_code)]`) |
 | Erlaubte interne Abhängigkeiten | `contextra`, `contextra-crypto`, `contextra-ports`, `contextra-rank`, `contextra-types` (ab `R3.1` opt. `contextra-infer-ollama`, `contextra-infer-onnx`) |
+| Implementierungsspezifikation (verbindlich, disjunktiv) | [PLAN.md](PLAN.md) *(Sub-Spezifikation aus `docs/SPEC.md` MSA v3.2, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` & `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`)* |
 | Testbefehl | `cargo test -p contextra-mcp --locked` |
 
 ## 1. Kontextschonende Lesereihenfolge

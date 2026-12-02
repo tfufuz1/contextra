@@ -717,8 +717,8 @@ impl SstableReader {
         })
     }
 
-    async fn read_block_at_file(
-        file: Arc<dyn VfsFile>,
+    fn read_block_at_file_sync(
+        file: &dyn VfsFile,
         offset: u64,
         next_offset: u64,
         key_manager: &Option<Arc<KeyManager>>,
@@ -735,43 +735,43 @@ impl SstableReader {
             ContextraError::Storage("Block offset difference exceeds platform usize".into())
         })?;
 
-        if len < 4 || len > 16 * 1024 * 1024 {
+        if !(4..=16 * 1024 * 1024).contains(&len) {
             return Err(ContextraError::Storage(
                 "SSTable block size invalid or exceeds maximum allowed size".into(),
             ));
         }
 
-        let data = tokio::task::spawn_blocking(move || -> std::io::Result<Vec<u8>> {
-            let mut buf = vec![0u8; len];
-            pread_exact(file.as_ref(), &mut buf, offset)?;
-            Ok(buf)
-        })
-        .await
-        .map_err(|e| ContextraError::Storage(format!("Join error: {}", e)))?
-        .map_err(|e| ContextraError::Storage(format!("Block read failed: {}", e)))?;
+        let mut buf = vec![0u8; len];
+        pread_exact(file, &mut buf, offset)
+            .map_err(|e| ContextraError::Storage(format!("Block read failed: {e}")))?;
 
         let block_data = if let Some(km) = key_manager {
-            if data.len() < 12 {
-                return Err(ContextraError::Storage("Block too small for nonce".into()));
-            }
+            let nonce_slice = buf
+                .get(0..12)
+                .ok_or_else(|| ContextraError::Storage("Block too small for nonce".into()))?;
             let mut nonce = [0u8; 12];
-            nonce.copy_from_slice(&data[0..12]);
-            let decrypted = km.decrypt_auto_nonce(&data[12..], &nonce)?;
+            nonce.copy_from_slice(nonce_slice);
+            let cipher = buf
+                .get(12..)
+                .ok_or_else(|| ContextraError::Storage("Block too small for ciphertext".into()))?;
+            let decrypted = km.decrypt_auto_nonce(cipher, &nonce)?;
             Bytes::from(decrypted)
         } else {
-            Bytes::from(data)
+            Bytes::from(buf)
         };
 
         if has_crc {
-            if block_data.len() < 4 {
-                return Err(ContextraError::Storage("Block too small for CRC".into()));
-            }
+            let crc_slice = block_data
+                .get(0..4)
+                .ok_or_else(|| ContextraError::Storage("Block too small for CRC".into()))?;
             let stored_crc = u32::from_le_bytes(
-                block_data[0..4]
+                crc_slice
                     .try_into()
                     .map_err(|_| ContextraError::Serialization("Invalid CRC format".into()))?,
             );
-            let payload = &block_data[4..];
+            let payload = block_data
+                .get(4..)
+                .ok_or_else(|| ContextraError::Storage("Block too small for payload".into()))?;
             let computed_crc = crc32fast::hash(payload);
 
             if stored_crc != computed_crc {
@@ -784,6 +784,98 @@ impl SstableReader {
         } else {
             Ok(block_data)
         }
+    }
+
+    async fn read_block_at_file(
+        file: Arc<dyn VfsFile>,
+        offset: u64,
+        next_offset: u64,
+        key_manager: &Option<Arc<KeyManager>>,
+        has_crc: bool,
+        path: &Path,
+    ) -> Result<Bytes> {
+        let km = key_manager.clone();
+        let path_owned = path.to_path_buf();
+        tokio::task::spawn_blocking(move || {
+            Self::read_block_at_file_sync(
+                file.as_ref(),
+                offset,
+                next_offset,
+                &km,
+                has_crc,
+                &path_owned,
+            )
+        })
+        .await
+        .map_err(|e| ContextraError::Storage(format!("Join error: {e}")))?
+    }
+
+    pub(super) fn get_block_sync(&self, offset: u64, next_offset: u64) -> Result<Bytes> {
+        if let Some(cached) = self.block_cache.get(self.file_id, offset) {
+            return Ok(cached);
+        }
+        let block = Self::read_block_at_file_sync(
+            self.file.as_ref(),
+            offset,
+            next_offset,
+            &self.key_manager,
+            self.has_crc,
+            &self.file_path,
+        )?;
+        self.block_cache.insert(self.file_id, offset, block.clone());
+        Ok(block)
+    }
+
+    /// Synchronously scans all keys and raw sequence numbers in this SSTable without blocking an async runtime.
+    pub(crate) fn scan_keys_sync(
+        &self,
+        mut on_key: impl FnMut(&[u8], u64) -> Result<bool>,
+    ) -> Result<()> {
+        if self.index.is_empty() {
+            return Ok(());
+        }
+        let is_v3 = self.format_version >= 3;
+        for idx in 0..self.index.len() {
+            let offset = self
+                .index
+                .get(idx)
+                .ok_or_else(|| ContextraError::Storage("index out of bounds".into()))?
+                .1;
+            let next_offset = if let Some((_, off)) = self.index.get(idx + 1) {
+                *off
+            } else {
+                self.index_offset
+            };
+            let block_data = self.get_block_sync(offset, next_offset)?;
+            let (num_offsets, offsets_start, _) =
+                parse_block_trailer(&block_data, self.format_version)?;
+            for i in 0..num_offsets {
+                let (entry_off, k_len) = get_entry_at_index(&block_data, offsets_start, i, is_v3)?;
+                let ep = entry_off.checked_add(2).ok_or_else(|| {
+                    ContextraError::Storage("overflow calculating entry offset".into())
+                })?;
+                let end_k = ep.checked_add(k_len).ok_or_else(|| {
+                    ContextraError::Storage("overflow calculating entry key length".into())
+                })?;
+                let entry_key = block_data
+                    .get(ep..end_k)
+                    .ok_or_else(|| ContextraError::Storage("malformed block: entry_key".into()))?;
+                let end_seq = end_k.checked_add(8).ok_or_else(|| {
+                    ContextraError::Storage("overflow calculating seq position".into())
+                })?;
+                let seq_no = u64::from_le_bytes(
+                    block_data
+                        .get(end_k..end_seq)
+                        .ok_or_else(|| ContextraError::Storage("malformed block: seq_no".into()))?
+                        .try_into()
+                        .map_err(|_| ContextraError::Storage("invalid slice".into()))?,
+                );
+                if !on_key(entry_key, seq_no)? {
+                    return Ok(());
+                }
+            }
+        }
+        Ok(())
     }
 
     pub(super) async fn get_block(&self, offset: u64, next_offset: u64) -> Result<Bytes> {

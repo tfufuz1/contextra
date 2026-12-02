@@ -1,15 +1,27 @@
 # PLAN.md — `contextra-store` (Implementierungs- & Optimierungsspezifikation)
 
-> **Stand:** 2026-12-01 · **HEAD:** `7c4f50b80` · **Normative Basis:** `docs/SPEC.md` (MSA v3.2, Erratum `E-34`), `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-01`…`D-37`), `TASKS.md`
+> **Stand:** 2026-12-02 · **HEAD:** `b792f7f32` (Detail-Analyse `7c4f50b80`) · **Normative Basis:** `docs/SPEC.md` (MSA v3.2, Erratum `E-34`), `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-01`…`D-37`), `TASKS.md`
+> **Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2):** `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` (`B-03`, `D-01`–`D-07`, `G-03`–`G-06`, `M-05`–`M-07`), `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` (`B-02`, `B-05`, `D-01`–`D-06`, `G-03`–`G-05`, `WP-P0-3`, `WP-2B`, `WP-5`, `WP-8`)
 > **Architektur-Ring & Klasse:** Ring 1 / Klasse B (`capabilities.toml`, `crates/contextra-store/Cargo.toml:14`) · **Unsafe-Politik:** `#![forbid(unsafe_code)]` (`src/lib.rs:30`)
 > **Erlaubte interne `[dependencies]`:**
 > - **SOLL (`docs/SPEC.md` §3.1 & `capabilities.toml:178`):** `contextra-crypto`, `contextra-mvcc`, `contextra-ports`, `contextra-sync`, `contextra-sys`, `contextra-types`
-> - **IST (`Cargo.toml:31-37` am `7c4f50b80`):** `contextra-types`, `contextra-ports`, `contextra-sys`, `contextra-mvcc`, `contextra-crypto` *(Fehlstand: `contextra-sync` noch nicht in `Cargo.toml`, lokale Fassade `src/sync.rs` existiert noch)*
-> **Zugeordnete `TASKS.md`-Phasen:** `R0.1` (Workspace/CI/Clippy-Matrix), `R0.2` (Rückbau Welle 1: `LruBlockCacheBackend`/`lru`/`block-cache-v2`/`uuid`/`memmap2`), `R0.3a` (Erasure-Entschlackung & Löschkern-Härtung `WP-E0`), `R1.1` (Fundament `DirLock`/`ContextraError`-Sync), `R1.2` (`S-01`/`S-03`/`S-04`, `MFW4`, `MemTable` Hash-Sharding, Lock-Ordnung `R-5`, rote Tests), `R2.1` (`S-05` `StorageEngine` `(Bytes, Bytes)` & lazy k-Way-Merge)
+> - **IST (`Cargo.toml:31-37` am `b792f7f32`):** `contextra-types`, `contextra-ports`, `contextra-sys`, `contextra-mvcc`, `contextra-crypto` *(Fehlstand: `contextra-sync` noch nicht in `Cargo.toml`, lokale Fassade `src/sync.rs` existiert noch)*
+> **Zugeordnete `TASKS.md`-Phasen:** `R0.1` (Workspace/CI/Clippy-Matrix), `R0.2` (Rückbau Welle 1: `LruBlockCacheBackend`/`lru`/`block-cache-v2`/`uuid`/`memmap2`), `R0.3a` (Erasure-Entschlackung & Löschkern-Härtung `WP-E0`), `R1.1` (Fundament `DirLock`/`ContextraError`-Sync), `R1.2` (`S-01`/`S-03`/`S-04`, `MFW4`, `MemTable` Hash-Sharding, Lock-Ordnung `R-5`, rote Tests), `R2.1` (`S-05` `StorageEngine` `(Bytes, Bytes)` & lazy k-Way-Merge), `R4.1` (Deep-Checks & `redb`-Abnahme)
 
 ---
 
-## §1 Verifizierte Ist-Baseline & Evidenz
+### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
+| Quelle & ID | Befund / Vorgabe für `contextra-store` | Ziel-WP | `TASKS.md` |
+| --- | --- | --- | --- |
+| Fehlerinventar `G-03`, `M-07` · `SPEC` §3.2 #4–5, §4 `R-4`/`R-7` | `LruBlockCacheBackend`/`lru` (`RUSTSEC-2026-0253`), `quick_cache`/`block-cache-v2`, `uuid`, `memmap2` raus; `SieveCacheBackend` alleiniger Standard; `RealFs` in `io_seam/real_fs.rs` | `WP-G1` | `R0.2` |
+| Fehlerinventar `M-07` · `SPEC` §3.2 #2, §5, `D-34` Rev. 6 (`E-34`) | `erasure/ledger.rs`, `FlushPurgeFence`, `src/scanner/` löschen; `StoreErasureKernel` behalten & härten (`K-51` `ResolvedScope`, lazy/≤ 64 KiB `Journal`, dynamische `expected_layers`) | `WP-E0` | `R0.3a` |
+| Fehlerinventar `D-07`, `G-04` · Audit `WP-5` · `SPEC` §4 `R-4`, `D-27` | Zentrales `contextra_sys::DirLock` + `StoreLifetime`/`StoreSpawner` + fail-closed `closed` (inkl. `proc_resource_leaks` FD-Check) | `WP-L1` | `R1.1`, `R1.2` |
+| Fehlerinventar `D-01`–`D-04`, `D-06`, `B-03`, `G-05`, `G-06`, `M-05`, `M-06` · Audit `WP-P0-3`, `WP-2B`, `WP-8` · `SPEC` §4 `R-5`/`R-6`, §6.1–§6.3 | `MemTable` Hash-Sharding + 16-Way-Merge (`256` Batch); `WAL_V4_HEADER` (`MFW4`), `DurabilityMode`, `LeaderCancelGuard` (`parking_lot`), `flusher.rs` Poison-Drain + `ContextraError::{Poisoned, DurabilityOutcomeUnknown}`, `lock_order.rs` `100..960` + `contextra-sync`; alle 17+1 roten Tests + `commit_tests.rs:391` + `wal_bench.rs` (`iter_custom`) + `redb_operation_sequence.rs`; Golden-Fixtures; Runner-Build (`stress__store`), `unsafe`-Scanner `store=1` & Panic-Ratchet (`1 256`) | `WP-M2`, `WP-T2`, `WP-W1`, `WP-F1`, `WP-X1` | `R1.2` |
+| Fehlerinventar `D-05` · Audit `WP-2B` · `SPEC` §6.4 `S-05`, §8.3 | `StorageEngine` auf `KvPair = (Bytes, Bytes)`, lazy k-Way-Merge + `limit`-Pushdown + `check_accumulator = true` + `ReadSet::record_prefix`, bedingtes Observer-Cloning (`write.rs:947`) → `range_scan ≤ 1,5× redb`; Deep-Checks (`Loom`/`Miri`/`Fuzz`) | `WP-R2`, `WP-A1` | `R2.1`, `R4.1` |
+
+---
+
+## §1 Verifizierte Ist-Baseline & Evidenz (`HEAD b792f7f32`, Basis-Analyse `7c4f50b80`)
 
 Alle Angaben sind am `HEAD 7c4f50b80` gegen Code, `evidence/2026-12-01-store-commit-durchsatz/README.md` (Messbasis `868a64362`), `docs/SPEC.md` §8.3 und gezielte Testläufe verifiziert.
 

@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
 use contextra::Contextra;
 use contextra_mcp::protocol::JsonRpcRequest;
 use contextra_mcp::sandbox::{McpSandbox, SandboxPolicy};
@@ -94,17 +92,11 @@ async fn test_crud_create_collection_variants_and_boundaries() {
     let text = res["content"][0]["text"].as_str().unwrap();
     assert!(text.contains("\"ok\":true"));
     assert!(text.contains("test_default_tier"));
-    assert!(text.contains("PowerUserLocal"));
+    assert!(text.contains("\"auto_extraction\":\"disabled\""));
 
-    // 2. Valid creation with explicit tiers and auto_extraction
-    let tiers = [
-        "EdgeMinimal",
-        "PowerUserLocal",
-        "EnterpriseShared",
-        "EnterpriseRegulated",
-    ];
-    for (i, tier) in tiers.iter().enumerate() {
-        let name = format!("col_{}", tier.to_lowercase());
+    // 2. Valid creation with explicit auto_extraction options
+    for (i, ae) in ["enabled", "disabled"].iter().enumerate() {
+        let name = format!("col_ae_{ae}");
         let req = JsonRpcRequest {
             jsonrpc: "2.0".to_string(),
             id: Some(json!(10 + i)),
@@ -113,8 +105,7 @@ async fn test_crud_create_collection_variants_and_boundaries() {
                 "name": "contextra_create_collection",
                 "arguments": {
                     "collection": name,
-                    "deployment_tier": tier,
-                    "auto_extraction": "enabled"
+                    "auto_extraction": ae
                 }
             }),
         };
@@ -122,8 +113,8 @@ async fn test_crud_create_collection_variants_and_boundaries() {
         let res = resp.result.expect("result present");
         assert_ne!(res["isError"], true);
         let text = res["content"][0]["text"].as_str().unwrap();
-        assert!(text.contains(tier));
-        assert!(text.contains("enabled"));
+        assert!(text.contains(&name));
+        assert!(text.contains(ae));
     }
 
     // 3. Error: missing collection name
@@ -162,28 +153,7 @@ async fn test_crud_create_collection_variants_and_boundaries() {
         .unwrap()
         .contains("collection name cannot be empty"));
 
-    // 5. Error: invalid tier
-    let req_tier = JsonRpcRequest {
-        jsonrpc: "2.0".to_string(),
-        id: Some(json!(22)),
-        method: "tools/call".to_string(),
-        params: json!({
-            "name": "contextra_create_collection",
-            "arguments": {
-                "collection": "invalid_tier_col",
-                "deployment_tier": "SuperCloudTier"
-            }
-        }),
-    };
-    let resp_tier = server.handle(req_tier).await;
-    let res_tier = resp_tier.result.expect("result present");
-    assert_eq!(res_tier["isError"], true);
-    assert!(res_tier["content"][0]["text"]
-        .as_str()
-        .unwrap()
-        .contains("Invalid deployment_tier"));
-
-    // 6. Error: invalid auto_extraction
+    // 5. Error: invalid auto_extraction
     let req_ae = JsonRpcRequest {
         jsonrpc: "2.0".to_string(),
         id: Some(json!(23)),

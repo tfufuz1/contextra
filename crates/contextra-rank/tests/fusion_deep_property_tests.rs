@@ -1,29 +1,13 @@
 //! Deep property and adversarial test suite for contextra-rank fusion strategies.
 
-use contextra_rank::drift::DriftStatus;
 use contextra_rank::fusion::{
     fuse_search_results_with_signal_strategies, score_normalized_fusion_with_options,
-    weighted_reciprocal_rank_fusion_mrrf, GlobalFusionConfig, GlobalFusionStrategy,
-    MetadataMergePriority, ProvenanceBuilder, ResonanceConfig, SearchResult,
-    SignalCalibrationContext,
+    weighted_reciprocal_rank_fusion_mrrf, MetadataMergePriority, ProvenanceBuilder,
+    ResonanceConfig, SearchResult, SignalCalibrationContext,
 };
 use contextra_rank::{FusionStrategy, SignalFusionStrategies};
 use proptest::prelude::*;
 
-fn make_doc_with_community(id: &str, score: f32, community_id: u64) -> SearchResult {
-    let mut map = serde_json::Map::new();
-    map.insert(
-        "community_id".to_string(),
-        serde_json::Value::Number(community_id.into()),
-    );
-    SearchResult {
-        id: id.to_string(),
-        score,
-        metadata: Some(serde_json::Value::Object(map)),
-        matched_signals: vec!["vector".to_string()],
-        provenance: None,
-    }
-}
 proptest! {
     // Testet das erwartete Verhalten und mathematische Invarianten.
     #[test]
@@ -71,8 +55,8 @@ proptest! {
         ];
 
         let cal_contexts = vec![
-            SignalCalibrationContext::new("vector", true, DriftStatus::Stable { mean_shift: 0.01 }),
-            SignalCalibrationContext::new("text", true, DriftStatus::Stable { mean_shift: 0.01 }),
+            SignalCalibrationContext::new("vector", true, true),
+            SignalCalibrationContext::new("text", true, true),
         ];
 
         let fused = weighted_reciprocal_rank_fusion_mrrf(
@@ -127,32 +111,6 @@ proptest! {
         prop_assert_eq!(fused.len(), 2);
         for res in &fused {
             prop_assert!(res.score.is_finite());
-        }
-    }
-
-    // Testet das erwartete Verhalten und mathematische Invarianten.
-    #[test]
-    fn prop_global_fusion_strategy_community_cap(
-        max_comm_nodes in 1usize..20usize,
-    ) {
-        let config = GlobalFusionConfig {
-            max_community_nodes: Some(max_comm_nodes),
-            min_community_size: Some(1),
-            k_rrf: 60.0,
-        };
-        let strategy = GlobalFusionStrategy::new(config);
-
-        let docs = vec![
-            make_doc_with_community("doc1", 0.9, 1),
-            make_doc_with_community("doc2", 0.8, 1),
-            make_doc_with_community("doc3", 0.7, 2),
-            make_doc_with_community("doc4", 0.6, 2),
-        ];
-
-        let res = strategy.fuse(vec![("vector".to_string(), docs, 1.0)], 100);
-        prop_assert!(res.is_ok());
-        if let Ok(fused) = res {
-            prop_assert!(fused.len() <= max_comm_nodes);
         }
     }
 }

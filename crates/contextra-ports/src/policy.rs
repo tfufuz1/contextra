@@ -1,8 +1,4 @@
-//! Policy enforcement port contracts (LicenseGate, EgressPolicy).
-
-pub use crate::license::{
-    AuthorizedRing, FeatureRing, LicenseError, LicenseGate, OpenFastGate, VectorDeleteMode,
-};
+//! Policy enforcement port contracts (`EgressPolicy`).
 
 /// Egress evaluation decision.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,7 +24,5 @@ pub trait EgressPolicy: Send + Sync {
 
 /// Prelude for policy ports.
 pub mod prelude {
-    pub use super::{
-        AuthorizedRing, EgressDecision, EgressPolicy, FeatureRing, LicenseGate, VectorDeleteMode,
-    };
+    pub use super::{EgressDecision, EgressPolicy};
 }

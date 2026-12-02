@@ -1,13 +1,25 @@
 # PLAN.md — `contextra-mvcc`
 
-> **Stand:** 2026-12-01 · **Basis-HEAD:** `7c4f50b80` · **Ring / Klasse / Reife:** Ring 0 / Klasse B / `stable` (`capabilities.toml`)
+> **Stand:** 2026-12-02 · **Basis-HEAD:** `b792f7f32` · **Ring / Klasse / Reife:** Ring 0 / Klasse B / `stable` (`capabilities.toml`)
 > **Normative Basis:** `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`: §3.1, §4 `R-1`/`R-3`/`R-5`/`R-6`/`R-9`, §6.3 `S-04`, §6.4 `S-05`, §7.2, §8.1, §9 `R0.1`/`R1.2`/`R2.1`/`R2.4`/`R4.1`), `docs/ENTSCHEIDUNGEN.md` (Rev. 6: `D-02`, `D-35`, `D-36`), `capabilities.toml`.
-> **Informative Detailquelle:** `docs/implement/contextra-mvcc-implementierungsspezifikation.md` (Befunde `M-1`–`M-13`, `B-1`–`B-5`, verifiziert gegen `HEAD 7c4f50b80`).
+> **Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2):** `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` (`D-02`, `D-05`, `G-04`, `G-06`), `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` (`B-05`, `D-02`, `G-04`, `WP-2B`), `docs/implement/contextra-mvcc-implementierungsspezifikation.md` (Befunde `M-1`–`M-13`, `B-1`–`B-5`, verifiziert gegen `HEAD 7c4f50b80`).
 > **Pfad-Konvention:** Pfade relativ zu `crates/contextra-mvcc/`, sofern nicht mit `crates/` beginnend. Status & Locks: [`STATUS.md`](STATUS.md).
 
 ---
 
-## 1. Baseline & Evidenz (`HEAD 7c4f50b80`)
+### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
+| Quelle & ID | Befund / Vorgabe für `contextra-mvcc` | Ziel-WP | `TASKS.md` |
+| --- | --- | --- | --- |
+| Fehlerinventar `G-04` · `SPEC` §4 `R-1`/`R-9` | `autotests = false` (`Cargo.toml:8`, 2 `[[test]]`-Binaries inkl. `integration.rs` ab `faa991a9d` umgesetzt); `lib.rs:70` Doctest-`.unwrap()` auf `?` bereinigen (`0` reale Prod-Panics) | `WP-01` | `R0.1` |
+| Fehlerinventar `D-02`, `G-06` · Audit `B-05`, `WP-2B` · `SPEC` §6.3 `S-04`, §8.1 | `TxBuffer<(Bytes, Bytes)>`, `SequenceLogSsiValidator::forget_range`, RAII-`Registration`, `CommittedWrites` v2 (`INV-MVCC-SSI-1`), `contextra-sync`-Migration & Loom/TSan-Deep-Checks | `WP-02`, `WP-03` | `R1.2`, `R4.1` |
+| Fehlerinventar `D-05` · `SPEC` §6.4 `S-05` | `ReadSet::record_prefix` für `scan_prefix_tracked` + 100k-Oracle-Proptest + 6 stationäre Benches | `WP-04` | `R2.1` |
+| `SPEC` §7.2 | `try_register*`-Audit & gekoppelter `PinGuard`-Vertrag (`pin_checkpoint(seq)`) für `contextra-engine` | `WP-05` | `R2.4` |
+
+---
+
+## 1. Baseline & Evidenz (`HEAD b792f7f32`, Basis-Analyse `7c4f50b80`)
+
+*(Hinweis zum Fortschritt seit `7c4f50b80`: Commit `faa991a9d` hat `Cargo.toml:8` auf `autotests = false` umgestellt und `tests/integration.rs` sowie `tests/isolation_tests.rs` gebündelt (`[[test]] = 2`); `lib.rs:70` und `WP-02`–`WP-05` bleiben offen.)*
 
 Quelle: `evidence/bench-20261201T030735Z-868a64362/` (`summary.md`, `results.csv`, `logs/{002,012,037,038,045}*`) und Quelltextprüfung am `HEAD 7c4f50b80`:
 

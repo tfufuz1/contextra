@@ -9,6 +9,18 @@ use contextra_mvcc::tx_buffer::STAGING_ENTRY_OVERHEAD_BYTES;
 use contextra_ports::gate::ReadGate;
 use contextra_types::{TxId, TOMBSTONE_BIT};
 
+/// Publiziert Sichtbarkeitsfortschritte (`last_committed_tx`) mit `Release`-Semantik.
+#[inline]
+pub(super) fn publish_visibility(target: &std::sync::atomic::AtomicU64, new_tx: u64) {
+    let mut current = target.load(Ordering::Acquire);
+    while new_tx > current {
+        match target.compare_exchange_weak(current, new_tx, Ordering::Release, Ordering::Acquire) {
+            Ok(_) => break,
+            Err(actual) => current = actual,
+        }
+    }
+}
+
 impl LsmStorage {
     /// Notifies registered observers of committed WAL entries for a transaction.
     pub(super) fn notify_commit_observers(
@@ -75,7 +87,7 @@ impl LsmStorage {
             return;
         }
         if tx_id.inner() < TxId::INTERNAL_BASE {
-            super::fence::publish_visibility(&self.last_committed_tx, tx_id.inner());
+            publish_visibility(&self.last_committed_tx, tx_id.inner());
         }
     }
 

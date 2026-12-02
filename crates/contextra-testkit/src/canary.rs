@@ -60,7 +60,7 @@ pub struct ScanOpts {
     /// Dokumentiert die Absicht; dateigestützte Mappings sind Dateiinhalt und werden
     /// ohnehin gelesen. Anonymer Speicher (Heap, Swap) wird **nie** durchsucht.
     pub include_mmap_regions: bool,
-    /// Ausgenommene Pfade samt Unterbaum (nur externe Ledger-Anker).
+    /// Ausgenommene Pfade samt Unterbaum.
     pub exclude: Vec<PathBuf>,
 }
 
@@ -107,7 +107,7 @@ pub fn classify(relative: &Path) -> FileKind {
     if name == "pending-delete.list" || name.starts_with("pending-delete") {
         return FileKind::PendingDelete;
     }
-    if name.contains("journal") || name.ends_with(".ledger") {
+    if name.contains("journal") {
         return FileKind::Journal;
     }
     if name.ends_with(".tmp") || name.contains(".tmp.") || name.starts_with(".tmp") {
@@ -247,7 +247,7 @@ pub fn canary_scan(root: &Path, canary: &Canary) -> io::Result<Vec<Hit>> {
     let escaped: Vec<Vec<u8>> = originals
         .iter()
         .filter_map(|needle| json_escape_contents(needle))
-        .filter(|encoded| !originals.iter().any(|needle| *needle == encoded.as_slice()))
+        .filter(|encoded| !originals.contains(&encoded.as_slice()))
         .collect();
     needles.extend(escaped.iter().map(Vec::as_slice));
     scan_tree(root, &needles, ScanOpts::default())

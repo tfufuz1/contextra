@@ -5,44 +5,10 @@
 
 use super::super::types::EdgePayload;
 use super::CsrGraph;
-use crate::consistency_enforcement::EdgeAssertion;
 use contextra_types::{ContextraError, DocId, EntityId, Result, TxId};
 use std::sync::Arc;
 
 impl CsrGraph {
-    fn check_consistency_before_insert(
-        &self,
-        from: EntityId,
-        predicate_hash: Option<[u8; 32]>,
-        object_repr: Option<Vec<u8>>,
-    ) -> Result<()> {
-        if let Some(ref enforcer_lock) = self.consistency_enforcer {
-            if let (Some(pred_hash), Some(obj)) = (predicate_hash, object_repr.as_ref()) {
-                let assertion = EdgeAssertion {
-                    subject: from.inner(),
-                    predicate_hash: pred_hash,
-                    object_repr: obj.clone(),
-                };
-                let mut enforcer = enforcer_lock.write();
-                if let Some(pattern) = enforcer.check_before_insert(&assertion) {
-                    if pattern.suppressed {
-                        tracing::warn!(
-                            suppression_count = pattern.contradiction_count,
-                            "ConsistencyEnforcer: edge insertion suppressed by conflict pattern"
-                        );
-                        return Err(ContextraError::PolicyViolation(
-                            "Contradictory edge suppressed by consistency enforcer".to_string(),
-                        ));
-                    }
-                    tracing::warn!(
-                        "ConsistencyEnforcer: contradictory edge detected (not yet suppressed)"
-                    );
-                }
-            }
-        }
-        Ok(())
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub async fn add_edge(
         self: &Arc<Self>,
@@ -54,16 +20,14 @@ impl CsrGraph {
         business_valid_from: Option<i64>,
         business_valid_to: Option<i64>,
         source_doc_id: Option<DocId>,
-        predicate_hash: Option<[u8; 32]>,
-        object_repr: Option<Vec<u8>>,
+        _predicate_hash: Option<[u8; 32]>,
+        _object_repr: Option<Vec<u8>>,
     ) -> Result<()> {
         if !weight.is_finite() || weight < 0.0 {
             return Err(ContextraError::InvalidInput(format!(
                 "Invalid edge weight {weight}: weight must be finite and non-negative"
             )));
         }
-
-        self.check_consistency_before_insert(from, predicate_hash, object_repr)?;
 
         let needs_compact = {
             let mut inner = self.inner_write();
@@ -92,10 +56,6 @@ impl CsrGraph {
             inner.add_to_out_weight_sum(from_idx, weight);
             inner.pending_edge_count >= self.config.rebuild_threshold
         };
-
-        if let Some(doc_id) = source_doc_id {
-            self.doc_edge_index.record(doc_id, (from, to));
-        }
 
         if needs_compact {
             self.compact_async().await?;

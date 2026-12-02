@@ -1,7 +1,7 @@
 # AGENTS.md — `contextra-text`
 
 > Crate-spezifische Sync- & Governance-Regeln. Ergänzen `/AGENTS.md` und `/CLAUDE.md`.
-> Norm-Rangfolge (`docs/SPEC.md` §2): `docs/SPEC.md` (MSA v3.1) → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am HEAD → `SPEC.md` (Crate).
+> Norm-Rangfolge (`docs/SPEC.md` §2): `docs/SPEC.md` (MSA v3.2) → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am HEAD → `SPEC.md` (Crate).
 
 | Merkmal | Wert |
 | --- | --- |
@@ -9,6 +9,7 @@
 | Unsafe | verboten (`#![forbid(unsafe_code)]`) |
 | Interne Abhängigkeiten (`docs/SPEC.md` §3.1) | `contextra-ports`, `contextra-types` (optional über `types-compat`) |
 | Features (`Cargo.toml`) | `default = ["std", "types-compat"]`, `types-compat`, `ports-compat`, `docid-128`, `bm25f`, `inspect`, `std` |
+| Implementierungsspezifikation (verbindlich, disjunktiv) | [PLAN.md](PLAN.md) *(Sub-Spezifikation aus `docs/SPEC.md` MSA v3.2, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` & `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`)* |
 | Testbefehl | `cargo test -p contextra-text --locked` (Fallback: `RUSTUP_TOOLCHAIN=stable`) |
 
 ## 1. Kontextschonende Lesereihenfolge

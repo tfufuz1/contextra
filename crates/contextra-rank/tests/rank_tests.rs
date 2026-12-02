@@ -1,4 +1,4 @@
-//! # Integrationstest: Basis-Ranking-Tests für mRRF, RRF, ECE und Drift
+//! # Integrationstest: Basis-Ranking-Tests für mRRF, RRF und Isotonische Kalibrierung
 //!
 //! **Crate:** `contextra-rank`
 //!
@@ -9,8 +9,7 @@
 
 #[cfg(test)]
 mod tests {
-    use contextra_rank::calibration::{IsotonicCalibrator, PlattScaler};
-    use contextra_rank::drift::DriftDetector;
+    use contextra_rank::calibration::IsotonicCalibrator;
     use contextra_rank::fusion::{
         reciprocal_rank_fusion, BoundedTopK, ProvenanceBuilder, SearchResult,
     };
@@ -107,37 +106,6 @@ mod tests {
     }
 
     // Testet das erwartete Verhalten und mathematische Invarianten.
-    #[test]
-    fn test_platt_scaler_fit_and_predict() {
-        let mut obs = Vec::new();
-        for i in -10..=10 {
-            let logit = i as f32 * 0.2;
-            obs.push((logit, logit > 0.0));
-        }
-
-        let scaler = PlattScaler::fit(&obs);
-        assert!(scaler.is_fitted());
-        assert!(scaler.predict(1.0) > 0.7);
-        assert!(scaler.predict(-1.0) < 0.3);
-    }
-
-    // Testet das erwartete Verhalten und mathematische Invarianten.
-    #[test]
-    fn test_drift_detector() {
-        let mut detector = DriftDetector::new(10, 0.1);
-        detector.set_baseline(0.5);
-
-        for _ in 0..10 {
-            detector.observe(0.51);
-        }
-        assert_eq!(detector.overall_drift_status(), "stabil");
-
-        for _ in 0..10 {
-            detector.observe(0.9);
-        }
-        assert_eq!(detector.overall_drift_status(), "kritisch");
-    }
-
     // Testet das erwartete Verhalten und mathematische Invarianten.
     #[test]
     fn test_g_function_standalone_properties() {
@@ -163,7 +131,6 @@ mod tests {
     // Testet das erwartete Verhalten und mathematische Invarianten.
     #[test]
     fn test_mrrf_determinism_baseline() {
-        use contextra_rank::drift::DriftStatus;
         use contextra_rank::fusion::{
             weighted_reciprocal_rank_fusion_mrrf, weighted_reciprocal_rank_fusion_with_options,
             MetadataMergePriority, SearchResult, SignalCalibrationContext,
@@ -229,19 +196,8 @@ mod tests {
 
         // mRRF with beta = 1.0 but uncalibrated/unstable signal context (so m_s defaults to 0)
         let uncalibrated_ctxs = vec![
-            SignalCalibrationContext::new(
-                "signal_a",
-                false,
-                DriftStatus::Stable { mean_shift: 0.0 },
-            ),
-            SignalCalibrationContext::new(
-                "signal_b",
-                true,
-                DriftStatus::DriftDetected {
-                    mean_shift: 0.3,
-                    threshold: 0.1,
-                },
-            ),
+            SignalCalibrationContext::new("signal_a", false, true),
+            SignalCalibrationContext::new("signal_b", true, false),
         ];
         let mrrf_fused_uncalibrated = weighted_reciprocal_rank_fusion_mrrf(
             sets,
@@ -260,7 +216,6 @@ mod tests {
     // Testet das erwartete Verhalten und mathematische Invarianten.
     #[test]
     fn test_mrrf_margin_modulation_relative_weight_effect() {
-        use contextra_rank::drift::DriftStatus;
         use contextra_rank::fusion::{
             modulate_and_renormalize_weights, SearchResult, SignalCalibrationContext,
         };
@@ -307,16 +262,8 @@ mod tests {
         ];
 
         let contexts = vec![
-            SignalCalibrationContext::new(
-                "signal_a",
-                true,
-                DriftStatus::Stable { mean_shift: 0.0 },
-            ),
-            SignalCalibrationContext::new(
-                "signal_b",
-                true,
-                DriftStatus::Stable { mean_shift: 0.0 },
-            ),
+            SignalCalibrationContext::new("signal_a", true, true),
+            SignalCalibrationContext::new("signal_b", true, true),
         ];
 
         let beta = 1.0;

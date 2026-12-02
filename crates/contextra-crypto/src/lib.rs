@@ -23,14 +23,10 @@
 //! ## Hauptaufgaben
 //! 1. **AEAD-Blockverschlüsselung:** Authentifizierte Verschlüsselung via AES-256-GCM-SIV
 //!    mit deterministischer Nonce-Generierung zur Verhinderung von Nonce-Wiederverwendung.
-//! 2. **Schlüsselableitung (KDF):** Schlüsselhierarchie via HKDF (HMAC-SHA256) und
-//!    Argon2id für sichere Passphrasen-Verarbeitung.
+//! 2. **Schlüsselableitung (KDF):** Schlüsselhierarchie via HKDF (HMAC-SHA256) für
+//!    dateispezifische Teilschlüssel und Ledger-/WAL-MAC-Ableitung.
 //! 3. **WAL-Integrität:** Kryptographische Integritätsketten mittels HMAC-SHA256 für
 //!    das Write-Ahead-Log (WAL).
-//! 4. **Kryptographische Attestationsbeweise:** Erstellung und Verifikation signierter
-//!    Attestationszertifikate (Ed25519, BLAKE3).
-//! 5. **Crypto-Shredding:** Feingranulare Mandanten- und Record-Isolierung mit
-//!    kryptographischem Shredding (Crypto-Erase).
 //!
 //! ## Invarianten
 //! - `#![forbid(unsafe_code)]`: Es gibt ausnahmslos keinen Unsafe-Code in dieser Crate.
@@ -39,58 +35,13 @@
 //! - **I/O- und Lock-Freiheit in `src/crypto`:** Reine Kryptographie-Routinen führen keine
 //!   Dateisystem- oder Netzwerk-I/O durch.
 
-pub mod aead;
-pub mod anti_tamper;
-pub mod audit_chain;
 pub mod crypto;
-pub mod dek;
-#[cfg(feature = "legacy-erasure")]
-pub mod deletion_proof;
-#[cfg(feature = "legacy-erasure")]
-pub mod ed25519_proof;
-pub mod erasure_root;
 pub mod error;
-pub mod kdf;
-#[cfg(feature = "legacy-erasure")]
-pub mod kv_shredding;
-#[cfg(feature = "legacy-erasure")]
-pub mod revocation_log;
-pub mod secret;
 pub mod wal_completeness;
 pub mod wal_crypto;
 
-pub use aead::*;
-pub use dek::{derive_dek, AncestorSalts, Dek, UnitKey};
-pub use kdf::{hkdf_expand, ledger_mac};
-pub use secret::SecretKey;
-
-pub use audit_chain::{
-    compute_record_commitment, AuditChain, AuditChainEntry, AuditChainHeadSignature, DataClass,
-    EncryptedCommitmentSalt,
-};
 pub use crypto::KeyManager as CryptoKey;
-pub use crypto::KeyManager;
-#[cfg(feature = "legacy-erasure")]
-#[allow(deprecated)]
-pub use deletion_proof::{
-    CustodyLevel, DeletionLayer, DeletionProof, DeletionProofKeyPair, DeletionScope, ExcludedScope,
-    LayerCleanupProof, SigningKeyHandle,
-};
-#[cfg(feature = "legacy-erasure")]
-#[allow(deprecated)]
-pub use ed25519_proof::{DeletionProofError, SignatureVersion};
-pub use erasure_root::{ErasureLabel, ErasureRoot};
+pub use crypto::{hkdf_expand, ledger_mac, KeyManager};
 pub use error::{CryptoError, Result};
-pub use kdf::{derive_key_argon2id, KdfHeader, KdfParams};
-#[cfg(feature = "legacy-erasure")]
-#[allow(deprecated)]
-pub use kv_shredding::{derive_subkey, KeyRegistry, SubKey, DEFAULT_SHRED_KEY_GROUP_SIZE};
-#[cfg(feature = "legacy-erasure")]
-#[allow(deprecated)]
-pub use revocation_log::{RevocationEntry, RevocationLog, RevocationTarget};
 pub use wal_completeness::verify_wal_chain_completeness;
-#[cfg(feature = "cloud-egress-guard")]
-pub use wal_crypto::CloudEgressGuard;
-pub use wal_crypto::{
-    EncryptedWal, IntegrityVerifier, KmsProvider, LocalKeyManagerKms, WalEntrySnapshot, WalHmac,
-};
+pub use wal_crypto::{IntegrityVerifier, WalEntrySnapshot, WalHmac};

@@ -48,12 +48,10 @@ tempfile = { workspace = true }
 proptest = "1.4"
 loom = "0.7"
 wat = "1"
-contextra-vector = { workspace = true, features = ["experimental-diskann"] }
 
 [features]
 default = []
 reranking = []
-experimental-diskann = ["contextra-vector/experimental-diskann"]
 background-maintenance = []
 graph-connectivity-health = ["contextra-graph/graph-connectivity-health"]
 edge-reinforcement-learning = []

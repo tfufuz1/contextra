@@ -60,9 +60,9 @@ pub mod refs;
 pub mod witness;
 
 pub use erasure::{
-    AwaitLevel, CheckpointTaintPolicy, Cursor, EraseTarget, ErasureError, ErasureException,
-    ErasurePolicy, ErasureProfile, ErasureReason, ErasureState, ErasureStatus, Guarantee,
-    LayerErrorKind, LayerProgress, LayerState, LayerStatus, ReinsertPolicy, TargetKind,
+    AwaitLevel, Cursor, EraseTarget, ErasureError, ErasureException, ErasurePolicy, ErasureReason,
+    ErasureState, ErasureStatus, Guarantee, LayerErrorKind, LayerProgress, LayerState, LayerStatus,
+    ReinsertPolicy, TargetKind,
 };
 #[allow(deprecated)]
 pub use ids::{ErasureId, FileId, GateId, Seq, StoreId, Timestamp};

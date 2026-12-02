@@ -16,13 +16,11 @@ pub mod check {
         TextEmbeddingEngine,
     };
     use crate::graph_index::{CommunityResolver, GraphIndex};
-    use crate::license::{AuthorizedRing, FeatureRing, LicenseError, LicenseGate};
     use crate::lifecycle::{
         ContextPreparer, GroundingAssessment, GroundingValidator, ResponseGroundingValidator,
     };
     use crate::observability::DriftStatusProvider;
     use crate::reranker::Reranker;
-    use crate::scanner::layer::{Purger, ScanTarget};
     use crate::storage::StorageEngine;
     use crate::text_index::{SegmentSynthesizer, TextIndex};
     use crate::vector_index::{HybridSearchProvider, VectorIndex};
@@ -124,12 +122,6 @@ pub mod check {
         let _ = t.overall_drift_status();
     }
 
-    /// Verifies that [`LicenseGate`] methods can be invoked.
-    pub fn assert_license_contract<T: LicenseGate>(t: &T, ring: FeatureRing) {
-        let res: std::result::Result<AuthorizedRing, LicenseError> = t.authorize(ring);
-        drop(res);
-    }
-
     /// Verifies that [`Reranker`] methods can be invoked.
     pub fn assert_reranker_contract<T: Reranker>(t: &T, results: &[RerankResult]) {
         drop(t.rerank("q", &[]));
@@ -163,11 +155,6 @@ pub mod check {
         drop(t.scan_prefix_bounded(key, 10, None));
         drop(t.scan_prefix_at(key, 0));
         drop(t.scan_bounded(Bound::Included(key), Bound::Excluded(key), 10, None));
-    }
-
-    /// Verifies that [`Purger`] methods can be invoked.
-    pub fn assert_purger_contract<T: Purger>(t: &T, ctx: &RequestContext, target: &ScanTarget) {
-        drop(t.purge(ctx, target));
     }
 
     /// Verifies that [`crate::vfs::VfsFile`] methods can be invoked in generic contexts.
@@ -208,19 +195,6 @@ pub mod check {
         drop(s.open(key, b"env"));
         s.evict(scope);
         drop(s.make_slots_durable());
-    }
-
-    /// Verifies that [`crate::ledger::LedgerSink`] and [`crate::ledger::LedgerAnchor`] methods can be invoked.
-    pub fn assert_ledger_contract<L: crate::ledger::LedgerSink, A: crate::ledger::LedgerAnchor>(
-        l: &L,
-        a: &A,
-        draft: crate::ledger::LedgerDraft,
-        head: &crate::ledger::LedgerHead,
-    ) {
-        drop(l.append(draft));
-        drop(l.head());
-        drop(l.verify());
-        drop(a.publish(head));
     }
 
     /// Verifies that [`crate::erasure::ErasureLayer`] and [`crate::erasure::ErasureKernel`] methods can be invoked.

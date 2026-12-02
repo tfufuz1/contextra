@@ -1,6 +1,5 @@
 //! Engine-side configuration for the durable erasure pipeline.
 
-use contextra_types::{CheckpointTaintPolicy, ErasureProfile};
 use std::time::Duration;
 
 /// Scheduling and retry limits for background physical erasure.
@@ -12,10 +11,8 @@ pub struct ErasureConfig {
     pub max_units_per_tick: usize,
     pub retry_backoff: (Duration, Duration),
     pub quarantine_after_attempts: u32,
-    pub checkpoint_policy: CheckpointTaintPolicy,
     pub checkpoint_grace: Duration,
     pub max_pin_age: Duration,
-    pub profile: ErasureProfile,
     pub recheck_interval: Duration,
 }
 
@@ -28,10 +25,8 @@ impl Default for ErasureConfig {
             max_units_per_tick: 1_024,
             retry_backoff: (Duration::from_secs(1), Duration::from_secs(5 * 60)),
             quarantine_after_attempts: 10,
-            checkpoint_policy: CheckpointTaintPolicy::Drop,
             checkpoint_grace: Duration::ZERO,
             max_pin_age: Duration::from_secs(7 * 24 * 60 * 60),
-            profile: ErasureProfile::Standard,
             recheck_interval: Duration::from_secs(5 * 60),
         }
     }

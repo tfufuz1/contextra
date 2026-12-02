@@ -7,7 +7,7 @@
 //! - Keine Panics in Fehlertyp-Konvertierungen.
 //! - Fehler enthalten keine sensiblen Klartextdaten oder Schlüsselmaterialien.
 //! - Nahtlose Integration in `ContextraError` (Ring 0/Types).
-
+//!
 //! Error types for `contextra-crypto`.
 
 use thiserror::Error;
@@ -19,9 +19,6 @@ pub type Result<T> = std::result::Result<T, CryptoError>;
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum CryptoError {
-    #[error("key derivation failed: {0}")]
-    KeyDerivation(String),
-
     #[error("encryption failed: {0}")]
     Encryption(String),
 
@@ -51,17 +48,8 @@ pub enum CryptoError {
         reason: String,
     },
 
-    #[error("invalid deletion proof signature")]
-    InvalidProofSignature,
-
-    #[error("unsupported deletion proof version for external verification: {0}")]
-    UnsupportedProofVersion(u8),
-
     #[error("WAL truncation detected: tail HMAC mismatch")]
     WalTruncationDetected,
-
-    #[error("key or group has been revoked: {0}")]
-    KeyRevoked(String),
 
     #[error("storage or I/O error: {0}")]
     Storage(#[from] contextra_types::ContextraError),

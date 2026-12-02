@@ -11,7 +11,7 @@ use contextra_ports::erasure::{
     Cancel, EraseRequest, EraseTarget, IoBudget, IoClass, KeyPattern, KeyScope, PressureHint,
     ProgressSink, PurgeCx, ResolvedScope, Verdict,
 };
-use contextra_ports::scanner::{ScanTarget, ScanTechnique};
+use contextra_ports::scanner::ScanTechnique;
 use contextra_ports::{BoxFuture, StorageEngine};
 use contextra_store::tenant_codec::TenantKeyCodec;
 use contextra_store::{LsmConfig, LsmStorage};
@@ -78,6 +78,7 @@ fn tenant_plan(tenant: TenantId, id_byte: u8) -> (EraseRequest, ResolvedScope) {
         docs: vec![],
         plan_hash: [id_byte; 32],
         unprovenanced: 0,
+        expected_layers: Vec::new(),
     };
     (req, plan)
 }
@@ -115,12 +116,11 @@ async fn erase_tenant(storage: &LsmStorage, tenant: TenantId, id_byte: u8) {
     }
 
     let ctx = RequestContext::new(tenant, TxId(99));
-    let target = ScanTarget::new(format!("t:{}:", tenant.inner()), [id_byte; 32]);
     let witnesses: Vec<_> = kernel
         .store_scanners()
         .into_iter()
         .map(|s| {
-            s.scan(&ctx, target.clone(), ScanTechnique::Structural, &clock)
+            s.scan(&ctx, &plan, ScanTechnique::Structural, &clock)
                 .unwrap()
         })
         .collect();

@@ -12,6 +12,7 @@ pub mod config;
 pub mod driver;
 pub mod registry;
 pub mod resolver;
+pub mod text_tx;
 pub mod types;
 
 pub use adapters::{KernelProgress, TokenCancel};
@@ -21,6 +22,7 @@ pub use config::{EraseOptions, ErasureConfig};
 pub use driver::{DriveOutcome, JobSched};
 pub use registry::{LayerOrder, LayerRegistry};
 pub use resolver::ScopeResolverImpl;
+pub use text_tx::EngineTextTxSource;
 pub use types::{EraseHandle, ErasePlanSummary};
 
 use contextra_ports::{Clock, ErasureKernel, ErasureObserver, Rng};

@@ -153,10 +153,6 @@ impl GraphInner {
         }
         self.pending_edge_count = 0;
         self.is_dirty = false;
-        #[cfg(feature = "edge-reinforcement-learning")]
-        if !self.edge_store.is_empty() {
-            self.edge_store = std::sync::Arc::new(std::collections::HashMap::new());
-        }
 
         self.out_weight_sums.resize(num_nodes, 0.0);
         for i in 0..num_nodes {
@@ -196,10 +192,6 @@ impl GraphInner {
             }
             self.pending_edge_count = 0;
             self.is_dirty = false;
-            #[cfg(feature = "edge-reinforcement-learning")]
-            if !self.edge_store.is_empty() {
-                self.edge_store = std::sync::Arc::new(std::collections::HashMap::new());
-            }
             return;
         }
 

@@ -328,7 +328,7 @@ impl Wal {
         }
     }
 
-    fn scan_entries_from_slice<F>(
+    pub(crate) fn scan_entries_from_slice<F>(
         &self,
         slice: &[u8],
         file_size: u64,

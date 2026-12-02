@@ -1,13 +1,14 @@
 # AGENTS.md — `contextra-infer-onnx`
 
 > Crate-spezifische Sync- & Governance-Regeln. Ergänzen Root-`AGENTS.md`.
-> Norm-Rangfolge (`docs/SPEC.md` §2): `docs/SPEC.md` (MSA v3.1) → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am HEAD → `SPEC.md` (Crate).
+> Norm-Rangfolge (`docs/SPEC.md` §2): `docs/SPEC.md` (MSA v3.2) → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am HEAD → `SPEC.md` (Crate).
 
 | Merkmal | Wert |
 |---|---|
 | Pfad / Ring / Klasse | `crates/contextra-infer-onnx` / Ring 2 / Klasse A |
 | Unsafe | nein (`#![forbid(unsafe_code)]`, `#![deny(missing_docs)]`) |
 | Interne Abhängigkeiten (Soll, `docs/SPEC.md` §3.1) | `contextra-ports` (opt. `ports-compat`), `contextra-types` (opt. `ports-compat`) |
+| Implementierungsspezifikation (verbindlich, disjunktiv) | [PLAN.md](PLAN.md) *(Sub-Spezifikation aus `docs/SPEC.md` MSA v3.2, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` & `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`)* |
 | Testbefehl | `cargo test -p contextra-infer-onnx --no-default-features --locked` |
 
 ## 1. Kontextschonende Lesereihenfolge

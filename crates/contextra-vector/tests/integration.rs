@@ -30,10 +30,6 @@ mod deletion_zeroize_test;
 mod determinism_test;
 #[path = "differential_testing.rs"]
 mod differential_testing;
-#[path = "diskann_docid128_tombstones.rs"]
-mod diskann_docid128_tombstones;
-#[path = "diskann_search_filtered.rs"]
-mod diskann_search_filtered;
 #[path = "distance_determinism.rs"]
 mod distance_determinism;
 #[path = "distance_determinism_test.rs"]
@@ -88,12 +84,6 @@ mod poisoning;
 mod proptest_distance_quantize;
 #[path = "quantizer_encapsulation_regression.rs"]
 mod quantizer_encapsulation_regression;
-#[path = "rabitq_calibration_recall.rs"]
-mod rabitq_calibration_recall;
-#[path = "rabitq_recall_calibration.rs"]
-mod rabitq_recall_calibration;
-#[path = "rabitq_recall_calibration_test.rs"]
-mod rabitq_recall_calibration_test;
 #[path = "ram_reduction.rs"]
 mod ram_reduction;
 #[path = "recalibration.rs"]

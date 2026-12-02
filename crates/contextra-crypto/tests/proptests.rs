@@ -1,4 +1,3 @@
-#![cfg(feature = "legacy-erasure")]
 //! # Integrationstest: `proptests.rs`
 //!
 //! Validiert die kryptographischen Invarianten und Sicherheitsanforderungen für `proptests`.
@@ -9,7 +8,7 @@
 // INVARIANTEN: Roundtrip invariant: decrypt(encrypt(pt)) == pt. Authenticity invariant: 1-bit ciphertext flip must fail decryption.
 // STAND: TS:2026-08-31T21:13:05Z (SESSION: 8427f167)
 
-use contextra_crypto::wal_crypto::{EncryptedWal, IntegrityVerifier, WalEntrySnapshot, WalHmac};
+use contextra_crypto::wal_crypto::{IntegrityVerifier, WalEntrySnapshot, WalHmac};
 use contextra_crypto::CryptoKey;
 use proptest::prelude::*;
 
@@ -38,18 +37,6 @@ proptest! {
             let res = km.decrypt_auto_nonce(&ciphertext, &nonce);
             prop_assert!(res.is_err(), "Decryption of corrupted ciphertext with 1-bit flip MUST fail");
         }
-    }
-
-    #[test]
-    fn prop_encrypted_wal_roundtrip(
-        payload in proptest::collection::vec(any::<u8>(), 0..5_000),
-        file_id in "[a-zA-Z0-9_-]{1,64}",
-    ) {
-        let km = CryptoKey::try_new("wal-proptest-passphrase", b"wal-proptest-salt").unwrap();
-        let wal = EncryptedWal::new(km, file_id.as_bytes()).unwrap();
-        let encrypted = wal.encrypt_chunk(&payload).unwrap();
-        let decrypted = wal.decrypt_chunk(&encrypted).unwrap();
-        prop_assert_eq!(decrypted, payload);
     }
 
     #[test]

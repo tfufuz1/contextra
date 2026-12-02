@@ -9,8 +9,11 @@ use contextra_text::morphology::{
     normalize_umlauts, GermanCompoundSplitter, MorphologicalTokenizer,
 };
 use contextra_text::tokenizer::{DefaultTokenizer, GermanMorphTokenizer, Tokenizer};
-use contextra_text::{InvertedIndex, TextPurger};
-use contextra_types::{ContextraError, DocId, Result, TxId};
+use contextra_text::{InvertedIndex, TextErasure, TextErasureConfig, TextTxSource};
+use contextra_types::{
+    ContextraError, DocId, EraseTarget, ErasureError, ErasureId, LayerProgress, Result, Seq,
+    TargetKind, TenantId, TxId,
+};
 use parking_lot::RwLock;
 use proptest::prelude::*;
 use std::collections::HashMap;
@@ -218,14 +221,195 @@ async fn test_index_purge_search_never_returns_purged_doc() -> Result<()> {
     let hits_before = index.search("softwareentwicklung", 10).await?;
     assert_eq!(hits_before.len(), 2);
 
-    let purger = TextPurger::new(index.clone());
-    let report = purger.purge_document_report(tx, doc1);
-    assert!(report.is_success());
+    let tenant = TenantId::try_new(1)?;
+    let target = EraseTarget::Document {
+        tenant,
+        collection: "test_prop_purge".to_string(),
+        key: doc1.inner().to_string(),
+    };
+    let scope = contextra_ports::erasure::ResolvedScope::new(
+        ErasureId([0x70; 16]),
+        TargetKind::Document,
+        &target,
+        contextra_ports::erasure::KeyScope::default(),
+        vec![contextra_ports::erasure::DocScope::Set {
+            tenant,
+            collection: "test_prop_purge".to_string(),
+            docs: std::collections::BTreeSet::from([doc1]),
+        }],
+        0,
+    );
+    prop_run_text_erasure(storage, index.clone(), &scope).await?;
 
     let hits_after = index.search("softwareentwicklung", 10).await?;
     assert_eq!(hits_after.len(), 1);
     assert_eq!(hits_after[0].doc_id, doc3);
 
+    Ok(())
+}
+
+// Helper to run TextErasure in index_purge_proptests without duplicating mock boilerplate.
+async fn prop_run_text_erasure(
+    storage: Arc<SimpleMockStore>,
+    index: Arc<InvertedIndex<SimpleMockStore>>,
+    scope: &contextra_ports::erasure::ResolvedScope,
+) -> Result<()> {
+    use contextra_ports::clock::SystemClock;
+    use contextra_ports::erasure::{
+        Cancel, ErasureLayer, IoBudget, IoClass, PressureHint, PrivilegedRead, ProgressSink,
+        PurgeCx,
+    };
+    use contextra_ports::gate::{DiscardRule, GateDecision, RangeGate, ReadGate};
+    use contextra_ports::scanner::WitnessLayer;
+
+    struct PropTx(AtomicU64);
+    impl TextTxSource for PropTx {
+        fn begin<'a>(&'a self) -> BoxFuture<'a, Result<TxId>> {
+            Box::pin(async move { Ok(TxId::new(self.0.fetch_add(1, Ordering::SeqCst))) })
+        }
+        fn rollback<'a>(&'a self, _tx: TxId) -> BoxFuture<'a, Result<()>> {
+            Box::pin(async move { Ok(()) })
+        }
+        fn register_collapse<'a>(&'a self, _: Vec<Vec<u8>>, _: Seq) -> BoxFuture<'a, Result<()>> {
+            Box::pin(async move { Ok(()) })
+        }
+    }
+    struct PropGate;
+    impl ReadGate for PropGate {
+        fn is_active(&self) -> bool {
+            false
+        }
+        fn epoch(&self) -> u64 {
+            0
+        }
+        fn check(&self, _: &[u8]) -> GateDecision {
+            GateDecision::Open
+        }
+        fn check_version(&self, _: &[u8], _: Seq) -> GateDecision {
+            GateDecision::Open
+        }
+        fn check_prefix(&self, _: &[u8]) -> RangeGate {
+            RangeGate::EntirelyOpen
+        }
+        fn discard_rule(&self, _: &[u8], _: Seq) -> DiscardRule {
+            DiscardRule::Keep
+        }
+        fn check_doc(&self, _: TenantId, _: &str, _: DocId) -> GateDecision {
+            GateDecision::Open
+        }
+        fn gated_seq(&self, _: &[u8]) -> Option<Seq> {
+            None
+        }
+    }
+    struct PropReader(Arc<SimpleMockStore>);
+    impl PrivilegedRead for PropReader {
+        fn get<'a>(
+            &'a self,
+            raw_key: &'a [u8],
+        ) -> BoxFuture<'a, std::result::Result<Option<bytes::Bytes>, ErasureError>> {
+            Box::pin(async move {
+                Ok(self
+                    .0
+                    .data
+                    .read()
+                    .get(raw_key)
+                    .cloned()
+                    .map(bytes::Bytes::from))
+            })
+        }
+        fn scan_prefix<'a>(
+            &'a self,
+            prefix: &'a [u8],
+            after: Option<&'a [u8]>,
+            limit: usize,
+        ) -> BoxFuture<'a, std::result::Result<Vec<(bytes::Bytes, bytes::Bytes)>, ErasureError>>
+        {
+            Box::pin(async move {
+                let mut rows: Vec<_> = self
+                    .0
+                    .data
+                    .read()
+                    .iter()
+                    .filter(|(k, _)| {
+                        k.starts_with(prefix) && after.map_or(true, |a| k.as_slice() > a)
+                    })
+                    .map(|(k, v)| (bytes::Bytes::from(k.clone()), bytes::Bytes::from(v.clone())))
+                    .collect();
+                rows.sort_by(|(a, _), (b, _)| a.cmp(b));
+                rows.truncate(limit);
+                Ok(rows)
+            })
+        }
+    }
+    struct NoCancel;
+    impl Cancel for NoCancel {
+        fn is_cancelled(&self) -> bool {
+            false
+        }
+        fn cancelled(&self) -> BoxFuture<'_, ()> {
+            Box::pin(std::future::pending())
+        }
+    }
+    struct NoBudget;
+    impl IoBudget for NoBudget {
+        fn acquire<'a>(
+            &'a self,
+            _: IoClass,
+            _: u64,
+        ) -> BoxFuture<'a, std::result::Result<(), ErasureError>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn pressure(&self) -> PressureHint {
+            PressureHint::Normal
+        }
+    }
+    struct NoProgress;
+    impl ProgressSink for NoProgress {
+        fn record<'a>(
+            &'a self,
+            _: &'a WitnessLayer,
+            _: &'a LayerProgress,
+        ) -> BoxFuture<'a, std::result::Result<(), ErasureError>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    let layer = TextErasure::new(
+        index,
+        Arc::new(PropTx(AtomicU64::new(10))),
+        TextErasureConfig::default(),
+        Arc::new(PropGate),
+    );
+    layer
+        .on_gate(scope)
+        .await
+        .map_err(|e| ContextraError::Internal(format!("{e:?}")))?;
+    let clock = SystemClock::new();
+    let cancel = NoCancel;
+    let budget = NoBudget;
+    let reader = PropReader(storage);
+    let progress = NoProgress;
+    let mut cursor = None;
+    loop {
+        let cx = PurgeCx {
+            erasure_id: scope.id,
+            clock: &clock,
+            cancel: &cancel,
+            budget: &budget,
+            cursor: cursor.take(),
+            reader: &reader,
+            progress: &progress,
+            max_units: 1024,
+        };
+        let outcome = layer
+            .purge(scope, &cx)
+            .await
+            .map_err(|e| ContextraError::Internal(format!("{e:?}")))?;
+        if outcome.progress.cursor.is_none() {
+            break;
+        }
+        cursor = outcome.progress.cursor;
+    }
     Ok(())
 }
 
@@ -243,9 +427,25 @@ async fn test_purge_search_non_retrieval_after_reload() -> Result<()> {
         .await?;
     index.commit(tx).await?;
 
-    let purger = TextPurger::new(index.clone());
-    let report = purger.purge_document_report(tx, doc1);
-    assert!(report.is_success());
+    let tenant = TenantId::try_new(1)?;
+    let target = EraseTarget::Document {
+        tenant,
+        collection: "test_reload_purge".to_string(),
+        key: doc1.inner().to_string(),
+    };
+    let scope = contextra_ports::erasure::ResolvedScope::new(
+        ErasureId([0x72; 16]),
+        TargetKind::Document,
+        &target,
+        contextra_ports::erasure::KeyScope::default(),
+        vec![contextra_ports::erasure::DocScope::Set {
+            tenant,
+            collection: "test_reload_purge".to_string(),
+            docs: std::collections::BTreeSet::from([doc1]),
+        }],
+        0,
+    );
+    prop_run_text_erasure(storage.clone(), index, &scope).await?;
 
     // Reload: construct new InvertedIndex instance pointing to same storage
     let reloaded_index = Arc::new(InvertedIndex::new(storage.clone(), "test_reload_purge"));
@@ -320,42 +520,6 @@ fn test_tokenizer_try_new_fallible_and_deprecated_new() {
     assert!(!german_tok.tokenize("datenschutzrichtlinie").is_empty());
 }
 
-// ANCHOR[contextra-text:TEST-178]
-// Testfall `test_purge_report_default_and_new_equivalence`: Prüft das Verhalten und Invarianten der Textverarbeitung.
-#[test]
-fn test_purge_report_default_and_new_equivalence() {
-    use contextra_text::PurgeReport;
-    let r1 = PurgeReport::new();
-    let r2 = PurgeReport::default();
-    assert_eq!(r1, r2);
-    assert!(r1.is_success());
-    assert_eq!(r1.units_purged, 0);
-    assert_eq!(r1.units_failed, 0);
-    assert_eq!(r1.bytes_freed, 0);
-    assert!(r1.errors.is_empty());
-}
-
-// ANCHOR[contextra-text:TEST-179]
-// Testfall `test_purge_report_partial_failure_error_formatting`: Prüft das Verhalten und Invarianten der Textverarbeitung.
-#[test]
-fn test_purge_report_partial_failure_error_formatting() {
-    use contextra_text::PurgeReport;
-    let mut r = PurgeReport::new();
-    r.units_purged = 5;
-    r.units_failed = 2;
-    r.errors.push("Failed to delete key plb:test".into());
-
-    assert!(!r.is_success());
-    let stats_res = r.to_purge_stats();
-    assert!(stats_res.is_err());
-    if let Err(ContextraError::Text(msg)) = stats_res {
-        assert!(msg.contains("Purge incomplete: 2 units failed"));
-        assert!(msg.contains("plb:test"));
-    } else {
-        panic!("Expected ContextraError::Text");
-    }
-}
-
 // ANCHOR[contextra-text:TEST-180]
 // Testfall `test_compile_protected_regex_valid_pattern`: Prüft das Verhalten und Invarianten der Textverarbeitung.
 #[test]
@@ -412,12 +576,25 @@ async fn test_collection_purge_report_and_reloaded_search() -> Result<()> {
         .await?;
     index.commit(tx).await?;
 
-    let purger = TextPurger::new(index.clone());
-    let report = purger.purge_collection_report(tx, "col_purge_test");
-    assert!(report.is_success());
-    assert!(report.units_purged > 0);
+    let tenant = TenantId::try_new(1)?;
+    let target = EraseTarget::Collection {
+        tenant,
+        collection: "col_purge_test".to_string(),
+    };
+    let scope = contextra_ports::erasure::ResolvedScope::new(
+        ErasureId([0x77; 16]),
+        TargetKind::Collection,
+        &target,
+        contextra_ports::erasure::KeyScope::default(),
+        vec![contextra_ports::erasure::DocScope::Collection {
+            tenant,
+            collection: "col_purge_test".to_string(),
+        }],
+        0,
+    );
+    prop_run_text_erasure(storage.clone(), index, &scope).await?;
 
-    let reloaded = Arc::new(InvertedIndex::new(storage.clone(), "col_purge_test"));
+    let reloaded = Arc::new(InvertedIndex::new(storage, "col_purge_test"));
     assert!(reloaded.search("collection", 10).await?.is_empty());
 
     Ok(())

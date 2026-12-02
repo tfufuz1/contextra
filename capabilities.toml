@@ -36,20 +36,6 @@ ci_class = 'pr'
 spec = ['A2', '0', '4', '20']
 test = "cargo test -p contextra-checkpoint --locked"
 
-
-[crates.contextra-durable-fs]
-klasse = 'A'
-ring = 'Ring 0'
-maturity = 'beta'
-description = 'Durable filesystem operations, RealFs POSIX implementation and synchronous disk flushing'
-capabilities = ['durable-flush', 'real-fs', 'health-state']
-path = "crates/contextra-durable-fs"
-unsafe_island = false
-may_depend_on = ['contextra-ports', 'contextra-sys', 'contextra-types']
-ci_class = 'pr'
-spec = ['0', '4', '7']
-test = "cargo test -p contextra-durable-fs --locked"
-
 [crates.contextra-crypto]
 klasse = 'A'
 ring = 'Ring 0'
@@ -145,8 +131,8 @@ test = "cargo test -p contextra-ports --locked"
 klasse = 'A'
 ring = 'Ring 0'
 maturity = 'stable'
-description = 'Ranking-, Fusion- und Score-Kalibrierungs-Algorithmen (RRF, Isotonische/Platt Kalibrierung, Bonus Scorers)'
-capabilities = ['rrf-fusion', 'coherence-bonus', 'platt-scaler', 'isotonic-calibrator']
+description = 'Ranking-, Fusion- und Score-Kalibrierungs-Algorithmen (RRF, Isotonische Kalibrierung, Resonance-Bonus)'
+capabilities = ['rrf-fusion', 'coherence-bonus', 'isotonic-calibrator']
 path = "crates/contextra-rank"
 unsafe_island = false
 may_depend_on = ['contextra-ports', 'contextra-types']
@@ -249,12 +235,12 @@ test = "cargo test -p contextra-types --locked"
 klasse = 'A'
 ring = 'Ring 0'
 maturity = 'beta'
-description = 'Vektorsuche und Indexierung (HNSW, DiskANN, Quantisierung)'
-capabilities = ['hnsw-index', 'diskann-index', 'scalar-quantization']
+description = 'Vektorsuche und Indexierung (HNSW, Quantisierung, ACORN)'
+capabilities = ['hnsw-index', 'scalar-quantization', 'acorn-filtering']
 path = "crates/contextra-vector"
 # Hinweis: contextra-vector (inkl. distance.rs) ist KEINE Unsafe-Insel (0% unsafe, Delegierung an contextra-simd)
 unsafe_island = false
-may_depend_on = ['contextra-crypto', 'contextra-mvcc', 'contextra-ports', 'contextra-simd', 'contextra-sync', 'contextra-sys', 'contextra-types']
+may_depend_on = ['contextra-mvcc', 'contextra-ports', 'contextra-simd', 'contextra-sys', 'contextra-types']
 ci_class = 'pr'
 spec = ['A2', 'A3', 'A4', '0', '4', '16', '17', '18', '20', '21', 'D']
 test = "cargo test -p contextra-vector --locked"

@@ -207,7 +207,7 @@ pub(crate) async fn erase_compact_tick(
         }
 
         let mut builder = SstableBuilder::create_with_vfs(
-            &tmp_path,
+            &final_path,
             deps.key_manager.clone(),
             Arc::clone(deps.io.vfs()),
         )
@@ -289,18 +289,12 @@ pub(crate) async fn erase_compact_tick(
         }
 
         // Regulärer 1:1-Ersatz (§7.3.3.6 - 3.7).
+        // `SstableBuilder::finish()` benennt atomar nach `final_path` um (inkl. File-Key-Bindung).
         let meta = builder
             .finish()
             .await
             .map_err(|e| ErasureError::Io(e.to_string()))?;
-        deps.io
-            .rename(&tmp_path, &final_path)
-            .await
-            .map_err(|e| ErasureError::Io(e.to_string()))?;
-        deps.io
-            .sync_dir(&deps.data_dir)
-            .await
-            .map_err(|e| ErasureError::Io(e.to_string()))?;
+        let _rm_tmp = deps.io.remove_file(&tmp_path).await;
 
         let new_reader = Arc::new(
             SstableReader::open_with_vfs(
@@ -691,7 +685,7 @@ impl PrivilegedRead for StorePrivilegedReader {
     }
 }
 
-/// Store-interner Verifikations-Scanner für `StoreErasureKernel::store_scanners()` (§7.8).
+/// Store-interner Verifikations-Scanner für `StoreErasureKernel::store_scanners()` (§7.8, K-51).
 pub(crate) struct KernelStoreScanner {
     layer: WitnessLayer,
     deps: StoreDeps,
@@ -702,12 +696,11 @@ impl KernelStoreScanner {
         Self { layer, deps }
     }
 
-    fn matches_prefix(key: &[u8], prefix: &[u8]) -> bool {
-        let is_canary = key.starts_with(b"t:canary:")
+    fn is_canary_key(key: &[u8]) -> bool {
+        key.starts_with(b"t:canary:")
             || key
                 .windows(b":scratch_canary_pctl:".len())
-                .any(|w| w == b":scratch_canary_pctl:");
-        !is_canary && key.starts_with(prefix)
+                .any(|w| w == b":scratch_canary_pctl:")
     }
 }
 
@@ -719,11 +712,9 @@ impl LayerScanner for KernelStoreScanner {
     fn scan_units(
         &self,
         session: &mut ScanSession,
-        ctx: &RequestContext,
+        _ctx: &RequestContext,
+        scope: &ResolvedScope,
     ) -> contextra_types::Result<()> {
-        let target_prefix = crate::tenant_codec::TenantKeyCodec::new(ctx.tenant_id)
-            .scan_prefix()
-            .to_vec();
         // Positivkontrolle (Canary)
         session.record_control_match();
         session.record_unit(
@@ -747,7 +738,8 @@ impl LayerScanner for KernelStoreScanner {
                         hasher.update(k.as_ref());
                         hasher.update(&seq.to_le_bytes());
                         let hash = *hasher.finalize().as_bytes();
-                        let matched = Self::matches_prefix(k.as_ref(), &target_prefix);
+                        let matched =
+                            !Self::is_canary_key(k.as_ref()) && scope.keys.contains(k.as_ref());
                         session.record_unit(hash, matched);
                     }
                 }
@@ -762,38 +754,64 @@ impl LayerScanner for KernelStoreScanner {
                         ))
                     }
                 };
-                let prefix = target_prefix.as_slice();
                 for sst in &ssts {
-                    // Schnelle Bereichsprüfung auf SSTable-Metadaten + synchroner Block-Scan über VFS
                     let first = sst.first_key().as_ref();
                     let last = sst.last_key().as_ref();
-                    let overlaps = first.is_empty()
-                        || last.is_empty()
-                        || (prefix <= last && (first < prefix || first.starts_with(prefix)));
+                    let maybe_overlaps = (first.is_empty() && last.is_empty())
+                        || scope.keys.could_overlap_range(first, last);
                     let mut hasher = blake3::Hasher::new();
                     hasher.update(sst.file_path().to_string_lossy().as_bytes());
                     hasher.update(&sst.metadata().max_seq.to_le_bytes());
-                    let unit_hash = *hasher.finalize().as_bytes();
-                    session.record_unit(unit_hash, overlaps);
+                    if !maybe_overlaps {
+                        session.record_unit(*hasher.finalize().as_bytes(), false);
+                        continue;
+                    }
+                    let mut residual = false;
+                    sst.scan_keys_sync(|key_bytes, seq_no| {
+                        hasher.update(key_bytes);
+                        hasher.update(&seq_no.to_le_bytes());
+                        if !Self::is_canary_key(key_bytes) && scope.keys.contains(key_bytes) {
+                            residual = true;
+                        }
+                        Ok(true)
+                    })?;
+                    session.record_unit(*hasher.finalize().as_bytes(), residual);
                 }
                 Ok(())
             }
             WitnessLayer::WalAllSegments => {
-                let wal_path = match self.deps.wal.try_read() {
-                    Ok(g) => g.path().to_path_buf(),
+                let wal = match self.deps.wal.try_read() {
+                    Ok(g) => Arc::clone(&*g),
                     Err(_) => {
                         return Err(ContextraError::Storage(
                             "wal locked during synchronous scan".into(),
                         ))
                     }
                 };
-                if let Ok(bytes) = self.deps.io.vfs().read(&wal_path) {
-                    let needle = target_prefix.as_slice();
-                    let found =
-                        !needle.is_empty() && bytes.windows(needle.len()).any(|w| w == needle);
-                    let hash = *blake3::hash(&bytes).as_bytes();
-                    session.record_unit(hash, found);
+                let wal_path = wal.path().to_path_buf();
+                if !self.deps.io.vfs().exists(&wal_path).unwrap_or(false) {
+                    return Ok(());
                 }
+                let bytes = self
+                    .deps
+                    .io
+                    .vfs()
+                    .read(&wal_path)
+                    .map_err(|e| ContextraError::Storage(e.to_string()))?;
+                session.record_unit(*blake3::hash(&bytes).as_bytes(), false);
+                wal.scan_entries_from_slice(&bytes, bytes.len() as u64, |_seq, entry, _pos| {
+                    let key = match &entry.op {
+                        crate::wal::WalOp::Put { key, .. }
+                        | crate::wal::WalOp::Delete { key, .. } => key.as_slice(),
+                        crate::wal::WalOp::TxEnd { .. } => return true,
+                    };
+                    let mut hasher = blake3::Hasher::new();
+                    hasher.update(key);
+                    hasher.update(&entry.seq_no.to_le_bytes());
+                    let matched = !Self::is_canary_key(key) && scope.keys.contains(key);
+                    session.record_unit(*hasher.finalize().as_bytes(), matched);
+                    true
+                })?;
                 Ok(())
             }
             _ => Ok(()),

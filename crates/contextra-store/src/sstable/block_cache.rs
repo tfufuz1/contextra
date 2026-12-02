@@ -4,7 +4,6 @@
 //! auf haeufig abgefragte Datenbloecke ohne Festplatten-I/O zu bedienen.
 
 use bytes::Bytes;
-use lru::LruCache;
 use parking_lot::RwLock;
 use std::sync::Arc;
 
@@ -76,28 +75,16 @@ impl BlockCacheBackend for SieveCacheBackend {
         let val_len = value.len();
         let mut s = self.state.write();
 
-        if let Some(old_node) = s.map.get(&key).cloned() {
-            let old_len = old_node.value.len();
-            let new_node = Arc::new(SieveNode {
-                key,
-                value,
-                visited: std::sync::atomic::AtomicBool::new(true),
-            });
-            s.map.insert(key, Arc::clone(&new_node));
-            s.nodes.push_back(Arc::clone(&new_node));
-            s.current_bytes = s.current_bytes.saturating_sub(old_len) + val_len;
+        let was_present = if let Some(old_node) = s.map.remove(&key) {
+            s.current_bytes = s.current_bytes.saturating_sub(old_node.value.len());
+            true
         } else {
-            let new_node = Arc::new(SieveNode {
-                key,
-                value,
-                visited: std::sync::atomic::AtomicBool::new(false),
-            });
-            s.map.insert(key, Arc::clone(&new_node));
-            s.nodes.push_back(Arc::clone(&new_node));
-            s.current_bytes += val_len;
-        }
+            false
+        };
 
-        while s.current_bytes > s.capacity_bytes && !s.map.is_empty() {
+        // Evict existing entries before admitting `new_node` so a fresh block
+        // is never evicted during its own admission sweep.
+        while s.current_bytes.saturating_add(val_len) > s.capacity_bytes && !s.map.is_empty() {
             if s.nodes.is_empty() {
                 break;
             }
@@ -106,26 +93,39 @@ impl BlockCacheBackend for SieveCacheBackend {
                 s.hand = 0;
             }
 
-            let node = s.nodes[s.hand].clone();
-
             let hand = s.hand;
-            if let Some(map_node) = s.map.get(&node.key) {
-                if Arc::ptr_eq(map_node, &node) {
-                    if node.visited.load(std::sync::atomic::Ordering::Relaxed) {
-                        node.visited
-                            .store(false, std::sync::atomic::Ordering::Relaxed);
-                        s.hand += 1;
-                    } else {
-                        s.map.remove(&node.key);
-                        s.current_bytes = s.current_bytes.saturating_sub(node.value.len());
-                        s.nodes.remove(hand);
-                    }
+            let Some(node) = s.nodes.get(hand).cloned() else {
+                s.hand = 0;
+                continue;
+            };
+
+            if s.map
+                .get(&node.key)
+                .is_some_and(|map_node| Arc::ptr_eq(map_node, &node))
+            {
+                if node.visited.load(std::sync::atomic::Ordering::Relaxed) {
+                    node.visited
+                        .store(false, std::sync::atomic::Ordering::Relaxed);
+                    s.hand += 1;
                 } else {
+                    s.map.remove(&node.key);
+                    s.current_bytes = s.current_bytes.saturating_sub(node.value.len());
                     s.nodes.remove(hand);
                 }
             } else {
                 s.nodes.remove(hand);
             }
+        }
+
+        if val_len <= s.capacity_bytes {
+            let new_node = Arc::new(SieveNode {
+                key,
+                value,
+                visited: std::sync::atomic::AtomicBool::new(was_present),
+            });
+            s.map.insert(key, Arc::clone(&new_node));
+            s.nodes.push_back(new_node);
+            s.current_bytes = s.current_bytes.saturating_add(val_len);
         }
     }
 
@@ -156,6 +156,10 @@ impl BlockCacheBackend for SieveCacheBackend {
             if let Some(node) = s.map.remove(&k) {
                 s.current_bytes = s.current_bytes.saturating_sub(node.value.len());
             }
+        }
+        s.nodes.retain(|n| n.key.0 != file_id);
+        if s.hand >= s.nodes.len() {
+            s.hand = 0;
         }
     }
 }
@@ -195,157 +199,7 @@ pub trait BlockCacheBackend: Send + Sync {
     fn evict_file(&self, file_id: u64);
 }
 
-struct LruBlockCacheState {
-    cache: LruCache<(u64, u64), Bytes>,
-    current_bytes: usize,
-    capacity_bytes: usize,
-}
-
-/// Standard strict-LRU block cache backend using `parking_lot::RwLock<LruCache>` with byte-based capacity.
-pub struct LruBlockCacheBackend {
-    state: RwLock<LruBlockCacheState>,
-}
-
-impl BlockCacheBackend for LruBlockCacheBackend {
-    fn new(capacity_bytes: usize) -> Self {
-        let capacity_bytes = capacity_bytes.max(1);
-        Self {
-            state: RwLock::new(LruBlockCacheState {
-                cache: LruCache::unbounded(),
-                current_bytes: 0,
-                capacity_bytes,
-            }),
-        }
-    }
-
-    #[inline]
-    fn current_bytes(&self) -> usize {
-        self.state.read().current_bytes
-    }
-
-    #[inline]
-    fn capacity_bytes(&self) -> usize {
-        self.state.read().capacity_bytes
-    }
-
-    #[inline]
-    fn get(&self, key: &(u64, u64)) -> Option<Bytes> {
-        self.state.write().cache.get(key).cloned()
-    }
-
-    #[inline]
-    fn insert(&self, key: (u64, u64), value: Bytes) {
-        let mut s = self.state.write();
-        let val_len = value.len();
-        if let Some(old_val) = s.cache.put(key, value) {
-            s.current_bytes = s.current_bytes.saturating_sub(old_val.len());
-        }
-        s.current_bytes += val_len;
-
-        while s.current_bytes > s.capacity_bytes && !s.cache.is_empty() {
-            if let Some((_k, popped)) = s.cache.pop_lru() {
-                s.current_bytes = s.current_bytes.saturating_sub(popped.len());
-            } else {
-                break;
-            }
-        }
-    }
-
-    #[inline]
-    fn len(&self) -> usize {
-        self.state.read().cache.len()
-    }
-
-    #[inline]
-    fn contains(&self, key: &(u64, u64)) -> bool {
-        self.state.read().cache.contains(key)
-    }
-
-    fn evict_file(&self, file_id: u64) {
-        let mut s = self.state.write();
-        let keys_to_remove: Vec<(u64, u64)> = s
-            .cache
-            .iter()
-            .filter_map(|(k, _)| if k.0 == file_id { Some(*k) } else { None })
-            .collect();
-        for k in keys_to_remove {
-            if let Some(val) = s.cache.pop(&k) {
-                s.current_bytes = s.current_bytes.saturating_sub(val.len());
-            }
-        }
-    }
-}
-
-#[cfg(feature = "block-cache-v2")]
-#[derive(Clone)]
-struct BlockWeighter;
-
-#[cfg(feature = "block-cache-v2")]
-impl quick_cache::Weighter<(u64, u64), Bytes> for BlockWeighter {
-    fn weight(&self, _key: &(u64, u64), value: &Bytes) -> u64 {
-        value.len() as u64
-    }
-}
-
-/// Lock-optimized block cache backend using `quick_cache::sync::Cache` (S3-FIFO / Clock-based eviction) with byte-based capacity.
-#[cfg(feature = "block-cache-v2")]
-pub struct QuickCacheBlockCacheBackend {
-    cache: quick_cache::sync::Cache<(u64, u64), Bytes, BlockWeighter>,
-}
-
-#[cfg(feature = "block-cache-v2")]
-impl BlockCacheBackend for QuickCacheBlockCacheBackend {
-    fn new(capacity_bytes: usize) -> Self {
-        let estimated_items = (capacity_bytes / 4096).max(16);
-        Self {
-            cache: quick_cache::sync::Cache::with_weighter(
-                estimated_items,
-                capacity_bytes as u64,
-                BlockWeighter,
-            ),
-        }
-    }
-
-    #[inline]
-    fn get(&self, key: &(u64, u64)) -> Option<Bytes> {
-        self.cache.get(key)
-    }
-
-    #[inline]
-    fn insert(&self, key: (u64, u64), value: Bytes) {
-        self.cache.insert(key, value);
-    }
-
-    #[inline]
-    fn len(&self) -> usize {
-        self.cache.len()
-    }
-
-    #[inline]
-    fn contains(&self, key: &(u64, u64)) -> bool {
-        self.cache.get(key).is_some()
-    }
-
-    #[inline]
-    fn current_bytes(&self) -> usize {
-        self.cache.weight() as usize
-    }
-
-    #[inline]
-    fn capacity_bytes(&self) -> usize {
-        self.cache.capacity() as usize
-    }
-
-    fn evict_file(&self, file_id: u64) {
-        self.cache.retain(|k, _| k.0 != file_id);
-    }
-}
-
-#[cfg(not(feature = "block-cache-v2"))]
-pub type BlockCacheShard = LruBlockCacheBackend;
-
-#[cfg(feature = "block-cache-v2")]
-pub type BlockCacheShard = QuickCacheBlockCacheBackend;
+pub type BlockCacheShard = SieveCacheBackend;
 
 pub struct BlockCache {
     shards: Vec<BlockCacheShard>,

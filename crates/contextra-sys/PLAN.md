@@ -1,17 +1,26 @@
 # PLAN.md — `contextra-sys` (Implementierungs- & Stabilisierungsspezifikation)
 
-> **Stand:** 2026-12-01 · **Basis-HEAD:** `7c4f50b80`
+> **Stand:** 2026-12-02 · **Basis-HEAD:** `b792f7f32`
 > **Normative Basis (`docs/SPEC.md` §2):**
 > 1. `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`: §3.1, §3.2 `D-27`/`D-30`, §4 `R-1`/`R-2`/`R-4`/`R-6`, §8.1, §8.3, §9 `R0.2`/`R1.1`/`R4.1`)
 > 2. `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-01`..`D-37`, insbesondere `D-10`, `D-27`, `D-30`)
 > 3. `capabilities.toml:196-207` (Ring 0 / Klasse A, `unsafe_island = true`, `may_depend_on = []`)
-> 4. Verifizierter Codebestand in `crates/contextra-sys/` am `HEAD 7c4f50b80`
-> 5. Informative Quellen: `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` (`D-07`, `G-04`, `M-04`, `M-07`), `evidence/bench-20261128T032417Z-ff2c2a41c/`, `evidence/bench-20261201T030735Z-868a64362/`
+> 4. Verifizierter Codebestand in `crates/contextra-sys/` am `HEAD b792f7f32` (Basis-Analyse `7c4f50b80`)
+> 5. **Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2):** `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` (`D-07`, `G-04`, `G-05`, `G-06`, `M-04`, `M-07`), `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` (`B-04`, `B-05`, `G-04`, `G-05`), `evidence/bench-20261128T032417Z-ff2c2a41c/`, `evidence/bench-20261201T030735Z-868a64362/`
 > **Crate-Position:** Ring 0 / Klasse A (`#![allow(unsafe_code)]`, `#![deny(unsafe_op_in_unsafe_fn)]`, `#![warn(missing_docs)]`, 0 interne Workspace-Abhängigkeiten)
 
 ---
 
-## 1. Baseline & Evidenz (`HEAD 7c4f50b80`)
+### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
+| Quelle & ID | Befund / Vorgabe für `contextra-sys` | Ziel-WP | `TASKS.md` |
+| --- | --- | --- | --- |
+| Fehlerinventar `M-07`, `M-04` · `SPEC` §3.2 `D-30` | `vault.rs` & `mlock.rs` (603 LOC, 6 `unsafe`, 0 Aufrufer) löschen; `RLIMIT_MEMLOCK`-Hürde aus `sys_bench` entfernen | `WP-01` | `R0.2` |
+| Fehlerinventar `D-07`, `M-07` · `SPEC` §3.2 `D-27`, §4 `R-4` | Zentrales `DirLock` (`File::try_lock` auf `.dirlock`, **kein** Unlink im `Drop`), `write_atomic` (`.{ziel}.{pid}.{counter}.tmp`, `INV-FSYNC-1`), `sync_dir` (`DirSyncUnavailable` auf Windows), `PlatformCaps` & `fault-injection`-Feature | `WP-02` | `R1.1` |
+| Fehlerinventar `G-04`, `G-05`, `G-06` · Audit `B-05` · `SPEC` §4 `R-2`, §8.1 | `sys_bench` `StorageFull`-Panic & `tmpfs`-Artefakt fixen; `// SAFETY:`-Audit auf 17 Blöcken; Miri-Smoke-Tests (`R4.1`) | `WP-03` | `R1.1`, `R4.1` |
+
+---
+
+## 1. Baseline & Evidenz (`HEAD b792f7f32`, Basis-Analyse `7c4f50b80`)
 
 ### 1.1 Verifizierter Build-, Lint- & Test-Stand
 - **Formatierung (`cargo fmt -p contextra-sys -- --check`):** **0 Diff-Zeilen** (am `HEAD 7c4f50b80` verifiziert).

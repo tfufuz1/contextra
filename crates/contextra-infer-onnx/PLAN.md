@@ -1,11 +1,20 @@
 # PLAN.md — `contextra-infer-onnx`
 
-> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`, Basis-HEAD `7c4f50b80`: §3.1, §3.2 `D-32`, §4 `R-7`, §7.6, §8.3, §9 `R3.1`).
+> Stand: 2026-12-02 · Basis-HEAD: `b792f7f32` (Detail-Analyse `7c4f50b80`) · Normative Basis: `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`: §3.1, §3.2 `D-32`, §4 `R-7`, §7.6, §8.3, §9 `R3.1`).
+> Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2): `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` (`B-05`), `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` (`P-07`, `WP-11/12`).
 > Entscheidungsregister: `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-01`..`D-37`) · Interne Entscheidungen `DEC-xx`: `SPEC.md` §1 · Live-Board: `STATUS.md`.
 
 ---
 
-## 1. Baseline & Evidenz (HEAD `7c4f50b80`)
+### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
+| Quelle & ID | Befund / Vorgabe für `contextra-infer-onnx` | Ziel-WP | `TASKS.md` |
+| --- | --- | --- | --- |
+| Fehlerinventar `B-05` · Audit `P-07`, `WP-11/12` · `SPEC` §3.1, §3.2 `D-32`, §4 `R-7` | Verwaistes Crate in Root-`Cargo.toml` (`members`, exkl. `default-members`) & `capabilities.toml` (Ring 2/A) aufnehmen; `default = []`; `ort` von `download-binaries` auf `load-dynamic` umstellen; tote Features/`reqwest` raus; `ports-compat` (`EmbeddingProvider`) | `WP-01` | `R3.1` |
+| `SPEC` §7.6, `DEC-03`/`DEC-04` | `verify_path_safety` gegen externe absolute Pfade härten; Batch-`seq_len` auf `max` korrigieren + `spawn_blocking`-Vertrag für `contextra-mcp` | `WP-02`, `WP-03` | `R3.1` |
+
+---
+
+## 1. Baseline & Evidenz (HEAD `b792f7f32`, Basis-Analyse `7c4f50b80`)
 
 - **Workspace-Status (`B-05`):** `contextra-infer-onnx` fehlt am HEAD `7c4f50b80` in Root-`Cargo.toml` (`members` Zeilen 3–24, `[workspace.dependencies]` Zeilen 91–110) sowie in `capabilities.toml` (nur lokales `crates/contextra-infer-onnx/capabilities.fragment.toml:1-5` vorhanden). Damit läuft das Crate nicht in der Workspace-CI (`cargo test --workspace --locked`, `tests/arch`).
 - **Dependency- & Feature-Stand (`crates/contextra-infer-onnx/Cargo.toml:16-55`):**

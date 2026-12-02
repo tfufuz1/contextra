@@ -56,7 +56,6 @@ contextra-sys = { workspace = true }
 criterion = { workspace = true }
 libc = "0.2"
 redb = "2"
-sled = "0.34"
 
 [features]
 default = []

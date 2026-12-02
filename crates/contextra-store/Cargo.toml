@@ -19,7 +19,6 @@ test-hooks = []
 inspect = []
 memory-only-storage = []
 fault-injection = []
-block-cache-v2 = ["dep:quick_cache"]
 docid-128 = ["contextra-types/docid-128"]
 encryption-at-rest = []
 legacy-wal-key = []
@@ -33,7 +32,6 @@ contextra-ports = { workspace = true }
 contextra-sys = { workspace = true }
 contextra-mvcc = { workspace = true }
 ahash = { workspace = true }
-quick_cache = { version = "0.6", optional = true }
 contextra-crypto = { workspace = true }
 bytes = { workspace = true }
 blake3 = { workspace = true }
@@ -41,15 +39,10 @@ crc32fast = { workspace = true }
 parking_lot = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true }
-memmap2 = { workspace = true }
 tracing = { workspace = true }
 thiserror = { workspace = true }
 
 rand = { workspace = true }
-lru = "0.16.3"
-
-
-uuid = { version = "1", features = ["v4"] }
 tokio-util = { version = "0.7.18", features = ["rt"] }
 
 

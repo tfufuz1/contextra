@@ -1158,12 +1158,6 @@ impl HnswIndex {
         Ok(())
     }
 
-    /// Serialisieren + Persistieren unter dem bereits gehaltenen `write_mutex` (Erasure-Pfad).
-    pub(crate) fn save_internal(&self, path: impl AsRef<std::path::Path>) -> Result<()> {
-        let bytes = self.serialize_snapshot()?;
-        self.persist_snapshot(path.as_ref(), &bytes)
-    }
-
     pub fn save_sync(&self, path: impl AsRef<std::path::Path>) -> Result<()> {
         // Lock-Rang: save_mutex (L1) vor write_mutex (L2). Der Schreib-Mutex wird nur für die
         // In-Memory-Serialisierung gehalten, nicht über fsync/rename (WP-5.2).
@@ -1177,5 +1171,37 @@ impl HnswIndex {
 
     pub fn save(&self, path: impl AsRef<std::path::Path>) -> Result<()> {
         self.save_sync(path)
+    }
+
+    /// Rewrites the on-disk HNSW file without erased/deleted nodes, or unlinks it when no live
+    /// nodes remain. Returns net disk bytes freed.
+    pub(crate) fn compact_or_unlink_disk_sync(&self, path: &std::path::Path) -> Result<u64> {
+        if !path.exists() {
+            return Ok(0);
+        }
+        let before_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+        let has_mmap = self.inner.cold.mmap_index.read().is_some();
+        let has_live_nodes = !self.inner.hot.doc_to_node.read().is_empty();
+        if has_live_nodes {
+            self.save_sync(path)?;
+            if has_mmap {
+                self.load_mmap_sync(path)?;
+            }
+            let after_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+            Ok(before_bytes.saturating_sub(after_bytes))
+        } else {
+            *self.inner.cold.mmap_index.write() = None;
+            std::fs::remove_file(path)?;
+            if let Some(parent) = path.parent() {
+                if !parent.as_os_str().is_empty() {
+                    if let Ok(dir_handle) = std::fs::File::open(parent) {
+                        if let Err(sync_err) = dir_handle.sync_all() {
+                            tracing::debug!(error = %sync_err, "parent dir sync failed after HNSW unlink");
+                        }
+                    }
+                }
+            }
+            Ok(before_bytes)
+        }
     }
 }

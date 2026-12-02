@@ -1,19 +1,28 @@
 # PLAN.md — `contextra-simd` (Implementierungs- & Härtungsspezifikation)
 
-> **Stand:** 2026-12-01 · **Basis-HEAD:** `7c4f50b80` · **Ring / Klasse / Status:** Ring 0 / Klasse A / `beta` (**Unsafe-Insel**, `capabilities.toml`)
+> **Stand:** 2026-12-02 · **Basis-HEAD:** `b792f7f32` · **Ring / Klasse / Status:** Ring 0 / Klasse A / `beta` (**Unsafe-Insel**, `capabilities.toml`)
 > **Normative Basis (`docs/SPEC.md` §2):**
 > 1. `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`: §3.1, §4 `R-2`/`R-9`, §7.3, §8.1, §8.3, §9 `R0.1`/`R2.3b`/`R4.1`)
 > 2. `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-01`..`D-37`, insb. `D-05` Miri-Regel und `D-35` Hot-Path-Architektur)
 > 3. `capabilities.toml` (`unsafe_island = true`, `may_depend_on = ['contextra-types']`)
-> 4. Verifizierter Quellcode in `crates/contextra-simd/` am HEAD `7c4f50b80`
-> 5. Informative Evidenz: `evidence/2026-12-01-wp14-distance-validation/README.md`, `evidence/bench-20261201T030735Z-868a64362/summary.md`, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md`
+> 4. Verifizierter Quellcode in `crates/contextra-simd/` am HEAD `b792f7f32` (Basis-Analyse `7c4f50b80`)
+> 5. **Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2):** `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` (`P-06`, `G-01`, `G-05`, `G-06`), `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` (`B-05`, `G-01`, `G-05`, `P-03`, `WP-14`), `evidence/2026-12-01-wp14-distance-validation/README.md`, `evidence/bench-20261201T030735Z-868a64362/summary.md`
 >
 > **Master-Backlog-Zuordnung (`TASKS.md`):** **`R0.1`** (`cargo fmt` + Test-Konsolidierung) · **`R2.3b`** (Unsafe-Insel-Härtung + fusioniertes `all_finite` + Fused-NaN/NEON/VNNI-Tests) · **`R4.1`** (validierte Benchmark- & Miri-Abnahme).
 > **Strikte Regel:** Parallele WPs innerhalb dieses Crates berühren disjunkte Dateimengen; Status-Board → [`STATUS.md`](STATUS.md).
 
 ---
 
-## 1. Baseline & verifizierte Evidenz
+### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
+| Quelle & ID | Befund / Vorgabe für `contextra-simd` | Ziel-WP | `TASKS.md` |
+| --- | --- | --- | --- |
+| Fehlerinventar `G-01` · `SPEC` §4 `R-9`, §8.1 | 4 `fmt`-Hunks bereinigen; 7 Test-Binaries per `autotests = false` auf ≤ 4 konsolidieren | `WP-01` | `R0.1` |
+| Fehlerinventar `G-05`, `P-06` · Audit `G-05`, `P-03` · `SPEC` §4 `R-2`, §7.3 | `#![allow(clippy::missing_safety_doc, unused_unsafe)]` (`src/lib.rs:28-29`) entfernen; `KernelTable` (`dispatch.rs:97`) auf `pub(crate)`; `simd-avx512`-Feature-Gate schließen | `WP-02` | `R2.3b` |
+| Fehlerinventar `P-06` · Audit `P-03`, `WP-14` · `SPEC` §7.3, §8.3, `D-35` | `all_finite` in Distanz-Kernels (Scalar, AVX2, AVX-512, NEON) fusionieren → `compute_distance` (untrusted) von `1,44×–1,59×` auf `≤ 1,2× simd_auto`; `all_finite_neon` + VNNI + Miri/ASan-Nachweis | `WP-03`, `WP-04`, `WP-05` | `R2.3b`, `R4.1` |
+
+---
+
+## 1. Baseline & verifizierte Evidenz (`HEAD b792f7f32`, Basis-Analyse `7c4f50b80`)
 
 ### 1.1 Gemessene Ist-Baseline (Evidenz-Stand)
 | Quelle / Lauf | Messgegenstand | Verifiziertes Ergebnis | Bewertung gegen Ziel (`docs/SPEC.md` §8.1 / §8.3) |

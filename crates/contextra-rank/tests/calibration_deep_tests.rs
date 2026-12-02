@@ -1,4 +1,4 @@
-//! # Integrationstest: Deep-Tests für Kalibrierung (Isotonisch, Platt)
+//! # Integrationstest: Deep-Tests für Kalibrierung (Isotonisch)
 //!
 //! **Crate:** `contextra-rank`
 //!
@@ -9,8 +9,7 @@
 // INVARIANTEN: INV-CAL-1 (no silent fallback before warmup), INV-CAL-2 (invalidation resets observations/weights), P8 compliance.
 
 use contextra_rank::ConfigFingerprint;
-use contextra_rank::{IsotonicCalibrator, PlattScaler};
-use proptest::prelude::*;
+use contextra_rank::IsotonicCalibrator;
 
 // ============================================================================
 // 1. ISOTONIC CALIBRATOR TESTS (PAVA & ECE)
@@ -151,65 +150,7 @@ fn test_isotonic_duplicate_raw_score_pooling() {
 }
 
 // ============================================================================
-// 2. PLATT SCALER TESTS
-// ============================================================================
-
-// Testet das erwartete Verhalten und mathematische Invarianten.
-#[test]
-fn test_platt_scaler_defaults_and_identity() {
-    let scaler = PlattScaler::default();
-    assert!(scaler.is_identity());
-    assert!(!scaler.is_fitted());
-    assert_eq!(scaler.params(), (1.0, 0.0));
-
-    // sigmoid(0.0) = 0.5
-    assert!((scaler.predict(0.0) - 0.5).abs() < 1e-6);
-    assert!((scaler.apply(0.0) - 0.5).abs() < 1e-6);
-    assert!((scaler.transform(0.0) - 0.5).abs() < 1e-6);
-}
-
-// Testet das erwartete Verhalten und mathematische Invarianten.
-#[test]
-fn test_platt_scaler_nan_logit_fallback() {
-    let scaler = PlattScaler::new(2.0, 1.0);
-    assert_eq!(scaler.transform(f32::NAN), 0.5);
-    assert_eq!(scaler.predict(f32::NAN), 0.5);
-}
-
-// Testet das erwartete Verhalten und mathematische Invarianten.
-#[test]
-fn test_platt_scaler_fit_behavior() {
-    // Empty observations -> returns identity
-    let empty_scaler = PlattScaler::fit(&[]);
-    assert!(empty_scaler.is_identity());
-
-    // Single class positive
-    let pos_obs = vec![(0.5, true), (0.8, true), (0.9, true)];
-    let pos_scaler = PlattScaler::fit(&pos_obs);
-    assert!(pos_scaler.predict(0.8) > 0.5);
-
-    // Single class negative
-    let neg_obs = vec![(-0.5, false), (-0.8, false), (-0.9, false)];
-    let neg_scaler = PlattScaler::fit(&neg_obs);
-    assert!(neg_scaler.predict(-0.8) < 0.5);
-}
-
-// Testet das erwartete Verhalten und mathematische Invarianten.
-#[test]
-fn test_platt_scaler_invalidation() {
-    let mut scaler = PlattScaler::new(3.0, -1.0);
-    assert!(!scaler.is_identity());
-
-    let fp = ConfigFingerprint::new("model-a", "Q8_0", "tmpl-a", 0.1);
-    scaler.invalidate_on_config_change(fp.clone());
-
-    // Resets to identity (A=1.0, B=0.0)
-    assert!(scaler.is_identity());
-    assert_eq!(scaler.params(), (1.0, 0.0));
-}
-
-// ============================================================================
-// 3. EDGE-CASE & ANTI-MIRRORING HARDENING TESTS
+// 2. EDGE-CASE & ANTI-MIRRORING HARDENING TESTS
 // ============================================================================
 
 // Testet das erwartete Verhalten und mathematische Invarianten.
@@ -242,48 +183,4 @@ fn test_isotonic_pava_block_merging_fluctuating_sequence() {
         (p2 - 0.5).abs() < 1e-5,
         "Expected 0.5 pooled average, got {p2}"
     );
-}
-
-// Testet das erwartete Verhalten und mathematische Invarianten.
-#[test]
-fn test_platt_scaler_gradient_clipping_and_extreme_logits() {
-    let mut obs = Vec::new();
-    for i in -50..=50 {
-        let logit = i as f32 * 10.0;
-        let outcome = logit > 0.0;
-        obs.push((logit, outcome));
-    }
-
-    let scaler = PlattScaler::fit(&obs);
-    assert!(scaler.is_fitted());
-    let (a, b) = scaler.params();
-    assert!(
-        a.is_finite() && b.is_finite(),
-        "Params must remain finite despite extreme logits"
-    );
-
-    let p_pos = scaler.predict(1000.0);
-    let p_neg = scaler.predict(-1000.0);
-    assert!(
-        p_pos > 0.90,
-        "Expected high confidence for large positive logit"
-    );
-    assert!(
-        p_neg < 0.10,
-        "Expected low confidence for large negative logit"
-    );
-}
-
-// ============================================================================
-// 4. PROPTEST PROPERTY TESTS
-// ============================================================================
-
-proptest! {
-    // Testet das erwartete Verhalten und mathematische Invarianten.
-    #[test]
-    fn prop_platt_scaler_bounded_output(logit in -100.0f32..100.0f32, a in -5.0f32..5.0f32, b in -5.0f32..5.0f32) {
-        let scaler = PlattScaler::new(a, b);
-        let prob = scaler.transform(logit);
-        prop_assert!((0.0..=1.0).contains(&prob), "Probability out of bounds: {}", prob);
-    }
 }

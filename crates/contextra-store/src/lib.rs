@@ -67,8 +67,6 @@ pub mod manifest;
 #[cfg(not(loom))]
 pub mod memtable;
 #[cfg(not(loom))]
-pub mod scanner;
-#[cfg(not(loom))]
 pub mod sstable;
 pub(crate) mod sync;
 #[cfg(not(loom))]

@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
 use contextra::Contextra;
 use contextra_mcp::io::{read_line_bounded, MAX_RPC_BYTES};
 use contextra_mcp::protocol::JsonRpcRequest;
@@ -130,19 +128,22 @@ async fn test_dispatch_tools_list() {
 
     let result = resp.result.expect("result present");
     let tools = result["tools"].as_array().expect("tools array");
-    assert_eq!(tools.len(), 10);
+    assert_eq!(tools.len(), 12);
 
     let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
     assert!(names.contains(&"contextra_search"));
     assert!(names.contains(&"contextra_insert"));
     assert!(names.contains(&"contextra_get"));
-    assert!(names.contains(&"contextra_forget"));
+    assert!(!names.contains(&"contextra_forget"));
     assert!(names.contains(&"contextra_collections"));
     assert!(names.contains(&"contextra_explain"));
     assert!(names.contains(&"contextra_upsert"));
     assert!(names.contains(&"contextra_delete"));
     assert!(names.contains(&"contextra_create_collection"));
     assert!(names.contains(&"contextra_drop_collection"));
+    assert!(names.contains(&"contextra_erase"));
+    assert!(names.contains(&"contextra_erase_status"));
+    assert!(names.contains(&"contextra_erase_dry_run"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

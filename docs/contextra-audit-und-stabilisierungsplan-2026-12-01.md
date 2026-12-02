@@ -1,3 +1,6 @@
+> [!IMPORTANT]
+> **Archiviert / Ersetzt (Stand 2026-12-02):** Dieses Dokument (Evidenzstand `5bc0253b6` vom 01.12.2026) wurde vollständig konsolidiert und durch [docs/contextra-fehlerinventar-und-implementierungsspezifikation.md](docs/contextra-fehlerinventar-und-implementierungsspezifikation.md) (Evidenzstand `b792f7f32` + `bench-20261202T011303Z-b792f7f32` vom 02.12.2026) ersetzt. Bitte ausschließlich das konsolidierte Zieldokument als maßgebliche Spezifikation verwenden.
+
 # Contextra: Gesamtanalyse aller Benchmark-/Audit-Evidenzen & Konsolidierter Stabilisierungsplan
 
 | Feld | Inhalt |

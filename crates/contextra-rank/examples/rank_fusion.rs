@@ -1,12 +1,9 @@
-//! # Beispiel: Autarke Multi-Signal-Rangfusion & IR-Evaluierung
+//! # Beispiel: Autarke Multi-Signal-Rangfusion
 //!
 //! Dieses Beispiel demonstriert, wie `contextra-rank` isoliert als reine Bibliothek
-//! ohne Datenbank, ohne Netzwerk und ohne Laufzeit für Rangfusion und
-//! Qualitätsmessung eingesetzt wird.
+//! ohne Datenbank, ohne Netzwerk und ohne Laufzeit für Rangfusion eingesetzt wird.
 
-use ahash::{AHashMap, AHashSet};
 use contextra_rank::fusion::{reciprocal_rank_fusion, SearchResult};
-use contextra_rank::metrics::{ndcg_at_k, precision_at_k, recall_at_k, reciprocal_rank};
 
 fn make_result(id: &str, score: f32) -> SearchResult {
     SearchResult {
@@ -19,7 +16,7 @@ fn make_result(id: &str, score: f32) -> SearchResult {
 }
 
 fn main() {
-    println!("=== Contextra-Rank: Multi-Signal Rangfusion & IR-Metriken ===");
+    println!("=== Contextra-Rank: Multi-Signal Rangfusion ===");
 
     // 1. Zwei Trefferlisten simulieren (z. B. BM25-Volltextsuche und Dense-Vektorsuche)
     let bm25_results = vec![
@@ -45,29 +42,11 @@ fn main() {
         println!("  #{}: ID={}, RRF-Score={:.6}", rank + 1, res.id, res.score);
     }
 
-    // 3. Evaluation gegen Ground Truth (Relevanz-Urteile)
-    let mut relevant_set = AHashSet::new();
-    relevant_set.insert("doc_102");
-    relevant_set.insert("doc_101");
-
-    let mut relevance_grades = AHashMap::new();
-    relevance_grades.insert("doc_102", 3.0); // Hochrelevant
-    relevance_grades.insert("doc_101", 1.0); // Relevant
-
-    let ranked_ids: Vec<&str> = fused.iter().map(|r| r.id.as_str()).collect();
-
-    let rr = reciprocal_rank(&ranked_ids, &relevant_set);
-    let p_at_2 = precision_at_k(&ranked_ids, &relevant_set, 2);
-    let r_at_2 = recall_at_k(&ranked_ids, &relevant_set, 2);
-    let ndcg_at_3 = ndcg_at_k(&ranked_ids, &relevance_grades, 3);
-
-    println!("\nInformation-Retrieval Evaluierung:");
-    println!("  Reciprocal Rank (RR):   {rr:.4}");
-    println!("  Precision@2:            {p_at_2:.4}");
-    println!("  Recall@2:               {r_at_2:.4}");
-    println!("  nDCG@3:                 {ndcg_at_3:.4}");
-
-    assert!(rr > 0.0, "RR muss positiv sein");
-    assert_eq!(p_at_2, 1.0, "Top 2 Dokumente müssen beide relevant sein");
+    assert!(!fused.is_empty(), "Fusion muss Ergebnisse liefern");
+    assert_eq!(
+        fused.first().map(|r| r.id.as_str()),
+        Some("doc_102"),
+        "doc_102 ist in beiden Listen vorn"
+    );
     println!("\nErfolgreich abgeschlossen!");
 }

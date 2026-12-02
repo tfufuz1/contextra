@@ -15,8 +15,8 @@
 // NICHT-OFFENSICHTLICH: AES-256-GCM-SIV provides nonce-misuse resistance (RFC 8452). Keys zeroized on drop. Lock-free & I/O-free.
 // HOTSPOTS: [50-150]
 // STAND: TS:2026-08-31T21:13:05Z (SESSION: 8427f167)
-
-//! Encryption utilities for Contextra.
+//
+// Encryption utilities for Contextra.
 //!
 //! Implements AES-256-GCM-SIV encryption and HKDF-SHA256 key derivation.
 //!
@@ -42,19 +42,35 @@
 
 #![forbid(unsafe_code)]
 
-use crate::anti_tamper::VolatileEncryptionKey;
 use crate::error::{CryptoError, Result};
-use crate::kdf::{derive_key_argon2id, KdfHeader};
 use aes_gcm_siv::{
     aead::{Aead, KeyInit},
     Aes256GcmSiv, Nonce,
 };
 use hkdf::Hkdf;
+use hmac::{Hmac, Mac};
 use rand::RngCore;
 use sha2::Sha256;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::OnceLock;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
+
+/// HKDF-SHA256 expand helper.
+pub fn hkdf_expand(prk: &[u8], info: &[u8], out: &mut [u8]) -> Result<()> {
+    let hk = Hkdf::<Sha256>::from_prk(prk)
+        .map_err(|_| CryptoError::Crypto("hkdf from_prk failed".into()))?;
+    hk.expand(info, out)
+        .map_err(|_| CryptoError::Crypto("hkdf expand failed".into()))?;
+    Ok(())
+}
+
+/// Computes an HMAC-SHA256 authentication tag for erasure ledger entries.
+pub fn ledger_mac(key: &[u8], bytes: &[u8]) -> Result<[u8; 32]> {
+    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key)
+        .map_err(|e| CryptoError::Crypto(format!("ledger_mac key init failed: {e}")))?;
+    mac.update(bytes);
+    Ok(mac.finalize().into_bytes().into())
+}
 
 /// Manager for encryption keys and block encryption.
 // ANCHOR[contextra-crypto:CRY-002]
@@ -63,7 +79,8 @@ use zeroize::Zeroizing;
 /// Hält den Master-Key im RAM, leitet per HKDF-Expand datei- und mandantenspezifische
 /// Teilschlüssel ab und kapselt symmetrische AEAD-Ver- und Entschlüsselung.
 pub struct KeyManager {
-    key: VolatileEncryptionKey,
+    key: Zeroizing<[u8; 32]>,
+    wiped: AtomicBool,
     cipher_cache: OnceLock<Aes256GcmSiv>,
     nonce_prefix: [u8; 4],
     nonce_counter: AtomicU64,
@@ -80,11 +97,6 @@ impl std::fmt::Debug for KeyManager {
 
 impl KeyManager {
     /// Creates a new KeyManager by deriving a key from a passphrase using HKDF-SHA256.
-    ///
-    /// # WARNHINWEIS
-    /// Diese Funktion nutzt HKDF-SHA256 und setzt voraus, dass `passphrase` hochentropisches
-    /// Schlüsselmaterial darstellt. Für menschliche Passphrasen MUSS [`KeyManager::try_new_with_kdf`]
-    /// mit Argon2id verwendet werden.
     pub fn try_new(passphrase: &str, salt: &[u8]) -> Result<Self> {
         if passphrase.is_empty() {
             return Err(CryptoError::InvalidInput(
@@ -103,11 +115,11 @@ impl KeyManager {
             )));
         }
         let hk = Hkdf::<Sha256>::new(Some(salt), passphrase.as_bytes());
-        let mut key_raw = [0u8; 32];
-        hk.expand(b"contextra-aes-256-gcm-key", &mut key_raw)
+        let mut key_raw = Zeroizing::new([0u8; 32]);
+        hk.expand(b"contextra-aes-256-gcm-key", &mut *key_raw)
             .map_err(|e| CryptoError::Crypto(format!("HKDF expansion failed: {}", e)))?;
 
-        let cipher = Aes256GcmSiv::new_from_slice(&key_raw)
+        let cipher = Aes256GcmSiv::new_from_slice(&*key_raw)
             .map_err(|e| CryptoError::Crypto(format!("Aes256GcmSiv key init failed: {}", e)))?;
         let cipher_cache = OnceLock::new();
         let _ = cipher_cache.set(cipher);
@@ -116,35 +128,19 @@ impl KeyManager {
         rand::rngs::OsRng.fill_bytes(&mut nonce_prefix);
 
         Ok(Self {
-            key: VolatileEncryptionKey::new(key_raw),
+            key: key_raw,
+            wiped: AtomicBool::new(false),
             cipher_cache,
             nonce_prefix,
             nonce_counter: AtomicU64::new(1),
         })
     }
 
-    /// Creates a new KeyManager using Argon2id password-based key derivation.
-    ///
-    /// Nutzt Argon2id mit den im [`KdfHeader`] definierten Kostenparametern und Salt,
-    /// um eine sichere Schlüsselableitung für menschliche Passphrasen zu garantieren.
-    pub fn try_new_with_kdf(passphrase: &str, header: &KdfHeader) -> Result<Self> {
-        let derived = derive_key_argon2id(passphrase, header)?;
-        let key_raw = derived.0;
-
-        let cipher = Aes256GcmSiv::new_from_slice(&key_raw)
-            .map_err(|e| CryptoError::Crypto(format!("Aes256GcmSiv key init failed: {}", e)))?;
-        let cipher_cache = OnceLock::new();
-        let _ = cipher_cache.set(cipher);
-
-        let mut nonce_prefix = [0u8; 4];
-        rand::rngs::OsRng.fill_bytes(&mut nonce_prefix);
-
-        Ok(Self {
-            key: VolatileEncryptionKey::new(key_raw),
-            cipher_cache,
-            nonce_prefix,
-            nonce_counter: AtomicU64::new(1),
-        })
+    fn ensure_not_wiped(&self) -> Result<()> {
+        if self.wiped.load(Ordering::Acquire) {
+            return Err(CryptoError::Crypto("KeyManager has been wiped".to_string()));
+        }
+        Ok(())
     }
 
     /// Creates a new KeyManager with a cryptographically secure random salt.
@@ -158,6 +154,7 @@ impl KeyManager {
     /// Derives a sub-key for a specific file or logical stream.
     /// This prevents nonce-reuse when multiple files use the same master key.
     pub fn derive_file_key(&self, file_id: &[u8]) -> Result<Self> {
+        self.ensure_not_wiped()?;
         if file_id.is_empty() {
             return Err(CryptoError::InvalidInput(
                 "file_id cannot be empty".to_string(),
@@ -169,24 +166,26 @@ impl KeyManager {
                 file_id.len()
             )));
         }
+        let file_id_len = u32::try_from(file_id.len())
+            .map_err(|_| CryptoError::InvalidLength("file_id exceeds u32 length".to_string()))?;
         // Since self.key is already derived via HKDF in try_new, it is a high-entropy PRK.
         // We use HKDF-Expand with a domain-separating prefix to derive a per-file key.
-        let hk = Hkdf::<Sha256>::from_prk(self.key.as_bytes())
+        let hk = Hkdf::<Sha256>::from_prk(&*self.key)
             .map_err(|_| CryptoError::Crypto("Invalid PRK length".to_string()))?;
 
-        let mut sub_key = [0u8; 32];
+        let mut sub_key = Zeroizing::new([0u8; 32]);
         // S-2 (präventiv): Einheitliche Längenpräfixierung aller variablen Felder.
         // Aktuell nur file_id als variables Feld — Präfix jetzt schon, um zukünftige
         // Erweiterungen (z.B. zweites Feld) ohne diese Falle zu schreiben.
         let mut info = Vec::with_capacity(b"contextra-file-key-v1:".len() + 4 + file_id.len());
         info.extend_from_slice(b"contextra-file-key-v1:");
-        info.extend_from_slice(&(file_id.len() as u32).to_le_bytes());
+        info.extend_from_slice(&file_id_len.to_le_bytes());
         info.extend_from_slice(file_id);
 
-        hk.expand(&info, &mut sub_key)
+        hk.expand(&info, &mut *sub_key)
             .map_err(|e| CryptoError::Crypto(format!("HKDF sub-key expansion failed: {}", e)))?;
 
-        let cipher = Aes256GcmSiv::new_from_slice(&sub_key)
+        let cipher = Aes256GcmSiv::new_from_slice(&*sub_key)
             .map_err(|e| CryptoError::Crypto(format!("Aes256GcmSiv key init failed: {}", e)))?;
         let cipher_cache = OnceLock::new();
         let _ = cipher_cache.set(cipher);
@@ -195,7 +194,8 @@ impl KeyManager {
         rand::rngs::OsRng.fill_bytes(&mut nonce_prefix);
 
         Ok(Self {
-            key: VolatileEncryptionKey::new(sub_key),
+            key: sub_key,
+            wiped: AtomicBool::new(false),
             cipher_cache,
             nonce_prefix,
             nonce_counter: AtomicU64::new(1),
@@ -204,7 +204,8 @@ impl KeyManager {
 
     /// Derives an integrity key for HMAC-SHA256.
     pub fn integrity_key(&self) -> Result<[u8; 32]> {
-        let hk = Hkdf::<Sha256>::from_prk(self.key.as_bytes())
+        self.ensure_not_wiped()?;
+        let hk = Hkdf::<Sha256>::from_prk(&*self.key)
             .map_err(|_| CryptoError::Crypto("Invalid PRK length".to_string()))?;
         let mut key = [0u8; 32];
         hk.expand(b"contextra-hmac-sha256-key", &mut key)
@@ -212,23 +213,13 @@ impl KeyManager {
         Ok(key)
     }
 
-    /// Derives a deletion proof signing key for cryptographic deletion verification.
-    pub fn derive_deletion_proof_key(&self) -> Result<[u8; 32]> {
-        let hk = Hkdf::<Sha256>::from_prk(self.key.as_bytes())
-            .map_err(|_| CryptoError::Crypto("Invalid PRK length".to_string()))?;
-        let mut key = [0u8; 32];
-        hk.expand(b"deletion-proof", &mut key).map_err(|e| {
-            CryptoError::Crypto(format!("HKDF deletion proof key expansion failed: {}", e))
-        })?;
-        Ok(key)
-    }
-
     /// Internal accessor for instance-bound cached AES-256-GCM-SIV cipher.
     fn cipher(&self) -> Result<&Aes256GcmSiv> {
+        self.ensure_not_wiped()?;
         if let Some(c) = self.cipher_cache.get() {
             return Ok(c);
         }
-        let cipher = Aes256GcmSiv::new_from_slice(self.key.as_bytes())
+        let cipher = Aes256GcmSiv::new_from_slice(&*self.key)
             .map_err(|e| CryptoError::Crypto(format!("Aes256GcmSiv key init failed: {}", e)))?;
         let _ = self.cipher_cache.set(cipher);
         self.cipher_cache.get().ok_or_else(|| {
@@ -239,6 +230,7 @@ impl KeyManager {
     /// Encrypts a block of data with a deterministically generated 12-byte nonce.
     /// Returns the ciphertext and the full 12-byte nonce used.
     pub fn encrypt_auto_nonce(&self, data: &[u8]) -> Result<(Vec<u8>, [u8; 12])> {
+        self.ensure_not_wiped()?;
         let counter_val = self
             .nonce_counter
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |val| {
@@ -270,6 +262,7 @@ impl KeyManager {
 
     /// Decrypts a block of data using a full 12-byte nonce.
     pub fn decrypt_auto_nonce(&self, ciphertext: &[u8], nonce_bytes: &[u8; 12]) -> Result<Vec<u8>> {
+        self.ensure_not_wiped()?;
         let cipher = self.cipher()?;
         let nonce = Nonce::from_slice(nonce_bytes);
         cipher
@@ -279,20 +272,21 @@ impl KeyManager {
 
     /// Emergency Trigger: Explicitly wipes the key from memory and clears cipher cache.
     pub fn emergency_wipe(&mut self) {
-        self.key.emergency_wipe();
+        self.wiped.store(true, Ordering::Release);
+        self.key.zeroize();
         self.cipher_cache.take();
         self.nonce_counter.store(0, Ordering::SeqCst);
     }
 
     /// Exports the 32-byte raw Data Encryption Key (DEK) wrapped in [`Zeroizing<Vec<u8>>`].
     pub fn export_dek(&self) -> Zeroizing<Vec<u8>> {
-        Zeroizing::new(self.key.as_bytes().to_vec())
+        Zeroizing::new(self.key.to_vec())
     }
 
     /// Provides access to the key bytes ONLY during testing.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(test)]
     pub fn inspect_key_bytes_for_test(&self) -> &[u8; 32] {
-        self.key.inspect_key_bytes_for_test()
+        &self.key
     }
 }
 
@@ -383,18 +377,29 @@ mod tests {
 
         km.emergency_wipe();
 
-        // Ensure key is zero after wipe
+        // Ensure key is zero after wipe, and wiped KeyManager fails closed
         assert_eq!(km.inspect_key_bytes_for_test(), &[0u8; 32]);
+        assert!(matches!(
+            km.encrypt_auto_nonce(b"msg"),
+            Err(CryptoError::Crypto(_))
+        ));
+        assert!(matches!(km.integrity_key(), Err(CryptoError::Crypto(_))));
+        assert!(matches!(
+            km.derive_file_key(b"f1"),
+            Err(CryptoError::Crypto(_))
+        ));
     }
 
     #[test]
-    fn test_derive_deletion_proof_key() {
-        let km = KeyManager::try_new("passphrase", b"salt").unwrap();
-        let deletion_key = km.derive_deletion_proof_key().unwrap();
-        assert_ne!(deletion_key, [0u8; 32]);
+    fn test_hkdf_expand_and_ledger_mac() {
+        let mut out = [0u8; 32];
+        hkdf_expand(&[0x11u8; 32], b"ctx-ledger-mac-v1", &mut out).expect("hkdf_expand");
+        assert_ne!(out, [0u8; 32]);
 
-        let integrity_key = km.integrity_key().unwrap();
-        assert_ne!(deletion_key, integrity_key);
+        let mac1 = ledger_mac(&out, b"entry-1").expect("ledger_mac");
+        let mac2 = ledger_mac(&out, b"entry-2").expect("ledger_mac");
+        assert_ne!(mac1, [0u8; 32]);
+        assert_ne!(mac1, mac2);
     }
 
     #[test]
@@ -473,7 +478,7 @@ mod tests {
     fn test_nonce_uniqueness() {
         let km = KeyManager::try_new("secret-passphrase", b"salt1").expect("try_new"); // expect
         let data = b"sample payload";
-        let mut nonces = std::collections::HashSet::new();
+        let mut nonces = std::collections::BTreeSet::new();
         for _ in 0..1000 {
             let (_, nonce) = km.encrypt_auto_nonce(data).expect("encrypt"); // expect
             assert!(nonces.insert(nonce), "Nonce reuse detected!");
@@ -634,7 +639,7 @@ mod tests {
         let plaintext = b"identical-plaintext-payload";
 
         // (a) Verify 100,000 consecutive encrypt_auto_nonce calls with identical plaintext produce unique nonces
-        let mut seen_nonces = std::collections::HashSet::with_capacity(100_000);
+        let mut seen_nonces = std::collections::BTreeSet::new();
         let mut first_nonce = None;
 
         for i in 0..100_000 {
@@ -665,13 +670,13 @@ mod tests {
 
     #[tokio::test]
     async fn test_parallel_nonce_uniqueness() {
-        use std::collections::HashSet;
+        use std::collections::BTreeSet;
         use std::sync::{Arc, Mutex};
 
         let km = Arc::new(
             KeyManager::try_new("parallel-secret-passphrase", b"salt-parallel-1234").expect("km"), // expect
         );
-        let nonces = Arc::new(Mutex::new(HashSet::with_capacity(100_000)));
+        let nonces = Arc::new(Mutex::new(BTreeSet::new()));
 
         let mut handles = Vec::new();
         for _ in 0..10 {

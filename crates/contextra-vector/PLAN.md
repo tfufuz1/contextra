@@ -1,16 +1,30 @@
 # PLAN.md — `contextra-vector` (Implementierungs- & Stabilisierungsspezifikation)
 
-> **Stand:** 2026-12-01 · **Basis-HEAD:** `7c4f50b80`
+> **Stand:** 2026-12-02 · **Basis-HEAD:** `b792f7f32`
 > **Normative Basis (`docs/SPEC.md` §2):**
 > 1. `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`: §3.1, §3.2 `D-33`/`D-34`, §4 `R-1`..`R-9`, §5, §7.3, §8.3, §9 `R0.1`/`R0.3a`/`R0.3b`/`R1.1`/`R2.3b`)
 > 2. `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-01`..`D-37`)
 > 3. `capabilities.toml` (Ist-Abgleich gegen §3.1 Soll-Abhängigkeiten)
-> 4. Verifizierter Codebestand in `crates/contextra-vector/` am `HEAD 7c4f50b80`
+> 4. Verifizierter Codebestand in `crates/contextra-vector/` am `HEAD b792f7f32` (Basis-Analyse `7c4f50b80`)
+> 5. **Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2):** `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` (`B-01`, `B-02`, `P-02`, `P-05`, `P-06`, `G-01`–`G-04`, `G-06`, `M-06`, `M-07`), `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` (`B-01`, `P-02`, `P-03`, `P-04`, `WP-P0-1`, `WP-14`, `WP-14B`)
 > **Crate-Position:** Ring 0 / Klasse A (`#![forbid(unsafe_code)]`, kein `tokio` im Produktionspfad)
 
 ---
 
-## 1. Baseline & Evidenz (`HEAD 7c4f50b80`)
+### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
+| Quelle & ID | Befund / Vorgabe für `contextra-vector` | Ziel-WP | `TASKS.md` |
+| --- | --- | --- | --- |
+| Fehlerinventar `B-02`, `G-01`, `G-02` · `SPEC` §4 `R-9` | `docid_128_hnsw` über `docid-128 = ["contextra-types?/docid-128"]` verdrahten; `autotests = false` (`Cargo.toml:8`, aktuell 10 `[[test]]`-Binaries ab `faa991a9d`) auf `≤ 8` Binaries bündeln; Clippy-Clean | `WP-01` | `R0.1` |
+| Fehlerinventar `M-07` · `SPEC` §3.2 #2, §5, `D-34` Rev. 6 (`E-34`) | `compat/purge.rs` (`HnswPurger`) entfernen; `HnswErasure` (`erased_docs`-Leak-Fix, on-disk Compact-Save + Re-Mmap + Unlink) & `HnswScanner` fertig verdrahten | `WP-02` | `R0.3a` |
+| Fehlerinventar `B-01`, `M-07` · Audit `WP-P0-1` · `SPEC` §3.2 `D-33` | `diskann/` (inkl. `E0308` in `vector_index_impl.rs:184`) & `quantize_rabitq.rs` entfernen; `default = ["std", "mmap", "simd", "ports-compat"]`; `capabilities.toml` synchronisieren | `WP-03` | `R0.3b` |
+| Fehlerinventar `G-03` · `SPEC` §4 `R-7` | `bincode` aus `[dev-dependencies]` und 2 Tests entfernen | `WP-04` | `R1.1` |
+| Fehlerinventar `P-02`, `P-05`, `P-06`, `G-04`, `G-06`, `M-06` · Audit `WP-P0-1`, `WP-14` · `SPEC` §7.3, §8.3, `D-35` | Read-only HNSW-Search + Scratch-Buffer; 2 rote Mmap-Tests fixen; `partial_rebuild` 2-Hop-Rewiring (`0.436` → `≥ 0.514`); fusioniertes `compute_distance` (`≤ 1,2× simd_auto`) + Legacy-`u8`-Wrapper raus; `acorn`/`overfetch` Benches prüfen; 8-Kern-`contention_bench`; Fuzz/Miri (`R4.1`) | `WP-05` | `R2.3b`, `R4.1` |
+
+---
+
+## 1. Baseline & Evidenz (`HEAD b792f7f32`, Basis-Analyse `7c4f50b80`)
+
+*(Hinweis zum Fortschritt seit `7c4f50b80`: Commit `faa991a9d` hat `autotests = false` in `Cargo.toml:8` gesetzt — derzeit mit 10 `[[test]]`-Einträgen; das Ziel `≤ 8` Binaries aus `WP-01` sowie `WP-02`–`WP-05` bleiben offen.)*
 
 ### 1.1 Verifizierter Build-, Lint- & Test-Stand
 - **Formatierung (`cargo fmt -p contextra-vector -- --check`):**

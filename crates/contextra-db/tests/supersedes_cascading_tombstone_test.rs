@@ -1,4 +1,3 @@
-#![allow(deprecated)]
 //! # Kaskadierende Grabsteine bei Dokument-Ersetzung
 //!
 //! Prüft das Setzen von MVCC-Tombstones bei Dokument-Updates mit Supersedes-Relation.
@@ -45,11 +44,11 @@ async fn test_supersedes_triggers_edge_tombstone() {
     let eid_b = EntityId::from_key("doc-b").unwrap();
     let edge_id = (eid_a, eid_b);
 
-    // 2. Kante wird von relate() automatisch in doc_edge_index indiziert (INV-GRAPH-PROV-1)
-    let recorded_edges = col.graph_index().doc_edge_index.edges_for_doc(doc_a_id);
+    // 2. Kante wird von relate() automatisch in doc_to_edges indiziert (INV-GRAPH-PROV-1)
+    let recorded_edges = col.graph_index().edges_for_doc(doc_a_id);
     assert!(
         recorded_edges.contains(&edge_id),
-        "Automatic edge registration in doc_edge_index failed"
+        "Automatic edge registration in doc_to_edges failed"
     );
 
     // Verify PathRAG initially finds path

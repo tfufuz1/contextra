@@ -9,12 +9,11 @@ pub mod hyperedge;
 pub mod tombstone;
 
 use arc_swap::ArcSwap;
-use parking_lot::{Mutex, RwLock};
-use std::collections::{HashSet, VecDeque};
+use parking_lot::Mutex;
+use std::collections::VecDeque;
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 
-use crate::consistency_enforcement::ConsistencyEnforcer;
 use crate::error::GraphMutationError;
 use contextra_ports::{GraphCollectionMutation, StorageEngine};
 use contextra_types::{DocId, EntityId};
@@ -29,8 +28,6 @@ pub struct CsrGraph {
     pub write_state: Arc<Mutex<GraphInner>>,
     pub storage: Option<Arc<dyn StorageEngine>>,
     pub last_tx_id: AtomicU64,
-    pub consistency_enforcer: Option<RwLock<ConsistencyEnforcer>>,
-    pub doc_edge_index: crate::provenance::DocEdgeIndex,
     pub cascade_queue: Arc<Mutex<VecDeque<(DocId, crate::hyperedge::HyperEdgeId)>>>,
 }
 
@@ -49,8 +46,6 @@ impl CsrGraph {
             write_state: Arc::new(Mutex::new((*initial).clone())),
             storage: None,
             last_tx_id: AtomicU64::new(0),
-            consistency_enforcer: None,
-            doc_edge_index: crate::provenance::DocEdgeIndex::new(),
             cascade_queue: Arc::new(Mutex::new(VecDeque::new())),
         }
     }
@@ -72,25 +67,6 @@ impl CsrGraph {
             write_state: Arc::new(Mutex::new((*initial).clone())),
             storage: Some(storage),
             last_tx_id: AtomicU64::new(0),
-            consistency_enforcer: None,
-            doc_edge_index: crate::provenance::DocEdgeIndex::new(),
-            cascade_queue: Arc::new(Mutex::new(VecDeque::new())),
-        }
-    }
-
-    // ANCHOR[contextra-graph:SRC-CSR-GRAPH-WRITE-MOD-006]
-    pub fn with_consistency_enforcer(suppression_threshold: u32) -> Self {
-        let initial = Arc::new(GraphInner::new());
-        Self {
-            config: CsrGraphConfig::default(),
-            inner: Arc::new(ArcSwap::from(initial.clone())),
-            write_state: Arc::new(Mutex::new((*initial).clone())),
-            storage: None,
-            last_tx_id: AtomicU64::new(0),
-            consistency_enforcer: Some(RwLock::new(ConsistencyEnforcer::new(
-                suppression_threshold,
-            ))),
-            doc_edge_index: crate::provenance::DocEdgeIndex::new(),
             cascade_queue: Arc::new(Mutex::new(VecDeque::new())),
         }
     }
@@ -202,12 +178,11 @@ impl CsrGraph {
     // ANCHOR[contextra-graph:SRC-CSR-GRAPH-WRITE-MOD-015]
     pub fn edges_for_doc(&self, doc_id: DocId) -> Vec<(EntityId, EntityId)> {
         let inner = self.inner_read();
-        let mut edges: HashSet<(EntityId, EntityId)> =
-            inner.doc_to_edges.get(&doc_id).cloned().unwrap_or_default();
-        for edge in self.doc_edge_index.edges_for_doc(doc_id) {
-            edges.insert(edge);
-        }
-        edges.into_iter().collect()
+        inner
+            .doc_to_edges
+            .get(&doc_id)
+            .map(|edges| edges.iter().copied().collect())
+            .unwrap_or_default()
     }
 }
 

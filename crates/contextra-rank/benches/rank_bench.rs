@@ -1,8 +1,8 @@
-// ZWECK: Benchmarks für RRF-Rangfusion und Kalibrierung (Isotonic, Platt).
+// ZWECK: Benchmarks für RRF-Rangfusion und Isotonische Kalibrierung.
 
 //! # Benchmark-Suite: `rank_bench`
 //!
-//! Misst Durchsatz und Latenz von Reciprocal Rank Fusion und Kalibrierungsmethoden
+//! Misst Durchsatz und Latenz von Reciprocal Rank Fusion und Isotonischer Kalibrierung
 //! unter Verwendung des Criterion-Frameworks (SPEC §9.3).
 
 #![allow(clippy::unwrap_used)]
@@ -10,7 +10,7 @@
 
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion};
 
-use contextra_rank::calibration::{calibrate_score, Calibrator, IsotonicCalibrator, PlattScaler};
+use contextra_rank::calibration::{calibrate_score, Calibrator, IsotonicCalibrator};
 use contextra_rank::fusion::{
     reciprocal_rank_fusion, rrf_fuse, weighted_reciprocal_rank_fusion, ScoredItem, SearchResult,
 };
@@ -95,32 +95,14 @@ fn bench_calibration(c: &mut Criterion) {
     }
     isotonic.force_rebuild();
 
-    let obs = vec![
-        (-2.0, false),
-        (-1.0, false),
-        (0.0, false),
-        (1.0, true),
-        (2.0, true),
-    ];
-    let platt = PlattScaler::fit(&obs);
-
     let iso_calibrator = Calibrator::isotonic(isotonic.clone());
-    let platt_calibrator = Calibrator::platt(platt.clone());
 
     group.bench_function("isotonic_lookup", |b| {
         b.iter(|| isotonic.calibrated_probability(black_box(0.55)))
     });
 
-    group.bench_function("platt_predict", |b| {
-        b.iter(|| platt.predict(black_box(0.55)))
-    });
-
     group.bench_function("calibrate_score_isotonic", |b| {
         b.iter(|| calibrate_score(black_box(0.55), &iso_calibrator))
-    });
-
-    group.bench_function("calibrate_score_platt", |b| {
-        b.iter(|| calibrate_score(black_box(0.55), &platt_calibrator))
     });
 
     group.finish();

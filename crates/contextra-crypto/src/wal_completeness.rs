@@ -12,10 +12,6 @@
 
 #![forbid(unsafe_code)]
 
-//! Modul zur Verifikation der WAL-Ketten-Vollständigkeit.
-//!
-//! Schützt gegen unbemerkte WAL-Truncation-Angriffe und partielle Log-Dateitrunkierungen.
-
 use crate::error::CryptoError;
 use subtle::ConstantTimeEq;
 
@@ -30,7 +26,6 @@ use subtle::ConstantTimeEq;
 ///   durch Truncation, Dateisystem-Fehler oder bösartige Rollback-Versuche verloren gegangen oder verfälscht wurden.
 /// - **Grenzen:** Diese Funktion ist ein reiner Prädikatsvergleich (Tail == HighWaterMark). Ein Angreifer mit
 ///   Schreibzugriff auf WAL *und* Checkpoint-Manifest kann beide konsistent zurücksetzen.
-///   Der Schutz gegen synchrone Manifest/WAL-Rollbacks wird durch den Audit-Chain-Anker (siehe ADR-042 / Spec §15.6) hergestellt.
 ///
 /// # Fehler
 /// `CryptoError::WalTruncationDetected` wenn `wal_tail_hmac != manifest_high_water_mark`.

@@ -8,41 +8,36 @@
 use std::fmt;
 
 use super::types::SignalContribution;
-use crate::drift::DriftStatus;
 use ahash::AHashMap;
 use serde::{Deserialize, Serialize};
 
-/// Calibration and drift context for a search signal during mRRF weight modulation.
+/// Calibration context for a search signal during mRRF weight modulation.
 #[derive(Debug, Clone)]
-/// Kontext zu Modellkalibrierung und Driftzustand eines Signals für die mRRF-Gewichtsmodulation.
+/// Kontext zu Modellkalibrierung und Stabilitätszustand eines Signals für die mRRF-Gewichtsmodulation.
 pub struct SignalCalibrationContext {
     /// Signal identifier matching the result set signal name (e.g., "vector", "text", "graph").
     pub signal_name: String,
     /// Indicates whether the calibrator for this signal is warm and calibrated.
     pub is_calibrated: bool,
-    /// Current statistical drift status for this signal.
-    pub drift_status: DriftStatus,
+    /// Indicates whether the signal score distribution is stable.
+    pub is_stable: bool,
 }
 
 impl SignalCalibrationContext {
     /// Creates a new `SignalCalibrationContext`.
-    pub fn new(
-        signal_name: impl Into<String>,
-        is_calibrated: bool,
-        drift_status: DriftStatus,
-    ) -> Self {
+    pub fn new(signal_name: impl Into<String>, is_calibrated: bool, is_stable: bool) -> Self {
         Self {
             signal_name: signal_name.into(),
             is_calibrated,
-            drift_status,
+            is_stable,
         }
     }
 
     /// Evaluates whether calibrated scores should be used for margin calculation.
     ///
-    /// Returns `true` if and only if `is_calibrated` is true AND `drift_status` is `DriftStatus::Stable`.
+    /// Returns `true` if and only if `is_calibrated` is true AND `is_stable` is true.
     pub fn should_use_calibrated_scores(&self) -> bool {
-        self.is_calibrated && matches!(self.drift_status, DriftStatus::Stable { .. })
+        self.is_calibrated && self.is_stable
     }
 }
 

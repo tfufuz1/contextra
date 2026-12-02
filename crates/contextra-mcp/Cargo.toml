@@ -6,6 +6,7 @@ name = "contextra-mcp"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+autotests = false
 
 [package.metadata.contextra]
 ring = "4"
@@ -23,7 +24,6 @@ contextra-crypto = { workspace = true }
 zeroize = { version = "1.8.2", features = ["zeroize_derive"] }
 rand = { workspace = true }
 parking_lot = { workspace = true }
-scc = "2"
 tokio = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -38,3 +38,8 @@ futures-util = "0.3"
 
 [dev-dependencies]
 tempfile = "3"
+tokio = { workspace = true, features = ["process"] }
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"

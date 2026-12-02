@@ -250,7 +250,7 @@ impl contextra_ports::Vfs for FaultVfs {
                 "File already exists in FaultVfs",
             )));
         }
-        if !exists && !(options.create || options.create_new) {
+        if !(exists || options.create || options.create_new) {
             return Err(contextra_types::ContextraError::Io(io::Error::new(
                 ErrorKind::NotFound,
                 "File not found in FaultVfs",

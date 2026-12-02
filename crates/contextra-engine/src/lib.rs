@@ -24,7 +24,6 @@
 
 pub mod orchestration;
 
-use contextra_ports::license::LicenseGate;
 use contextra_ports::StorageEngine;
 pub use contextra_ports::TextEmbeddingEngine;
 pub use contextra_ports::VectorDeleteMode;
@@ -242,13 +241,6 @@ pub struct ContextraConfig {
     /// Default: DurabilityMode::Full.
     pub durability_mode: DurabilityMode,
 
-    /// Enables storage integrity proofs and their durability constraints.
-    ///
-    /// This setting does not enable a deletion proof. Erasure evidence is recorded by
-    /// the durable erasure ledger.
-    /// Default: false.
-    pub deletion_proof_active: bool,
-
     /// Controls vector index deletion repair behavior.
     /// Default: VectorDeleteMode::BackgroundRepair.
     pub vector_delete_mode: VectorDeleteMode,
@@ -319,7 +311,6 @@ impl std::fmt::Debug for ContextraConfig {
                 &self.group_commit_window_micros,
             )
             .field("durability_mode", &self.durability_mode)
-            .field("deletion_proof_active", &self.deletion_proof_active)
             .field("vector_delete_mode", &self.vector_delete_mode)
             .field("memtable_size_limit", &self.memtable_size_limit)
             .field("expiry_reaper_interval", &self.expiry_reaper_interval)
@@ -354,7 +345,6 @@ impl Default for ContextraConfig {
             max_ram_mb: 2048,
             group_commit_window_micros: 500,
             durability_mode: DurabilityMode::default(),
-            deletion_proof_active: false,
             vector_delete_mode: VectorDeleteMode::BackgroundRepair,
             memtable_size_limit: 64 * 1024 * 1024,
             expiry_reaper_interval: std::time::Duration::from_secs(60),
@@ -388,7 +378,6 @@ pub struct Contextra {
     next_tx: Arc<AtomicU64>,
     dimension: usize,
     config: ContextraConfig,
-    license_gate: Arc<dyn LicenseGate>,
     expiry_reaper_interval: std::time::Duration,
     community_detection_threshold: u64,
     collections: tokio::sync::RwLock<ahash::AHashMap<String, Arc<Collection<LsmStorage>>>>,
@@ -424,10 +413,5 @@ impl Contextra {
     /// Returns a reference to the active [`ContextraConfig`].
     pub fn config(&self) -> &ContextraConfig {
         &self.config
-    }
-
-    /// Returns a reference to the attached [`LicenseGate`].
-    pub fn license_gate(&self) -> Arc<dyn LicenseGate> {
-        Arc::clone(&self.license_gate)
     }
 }

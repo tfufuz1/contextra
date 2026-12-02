@@ -9,6 +9,7 @@ target/xtask
 __pycache__/
 *.pyc
 CLAUDE.local.md
+.claude/settings.local.json
 .venv/
 *.so
 *.dylib
@@ -76,3 +77,9 @@ evidence/**/tmp/
 evidence/**/criterion/
 **/.wal_integrity_key
 
+
+# Evidence: große Roh-Logs/Archive nie versionieren (GitHub-Limit 100 MB)
+evidence/bench-*/logs/
+evidence/**/*.tar.gz
+evidence/**/*.tar
+evidence/**/*.zst

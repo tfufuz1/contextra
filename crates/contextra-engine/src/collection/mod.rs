@@ -356,6 +356,15 @@ impl<S: StorageEngine> Collection<S, HnswIndex> {
 
 #[cfg(not(loom))]
 impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
+    /// Exposes the vector, text, and graph indices for erasure-layer wiring.
+    pub(crate) fn erasure_parts(&self) -> (Arc<V>, InvertedIndex<S>, Arc<CsrGraph>) {
+        (
+            Arc::clone(&self.index),
+            self.text_index.clone(),
+            Arc::clone(&self.graph_index),
+        )
+    }
+
     /// werden als "vergessen" markiert und gelöscht.
     pub const DECAY_DELETION_THRESHOLD: f32 = 0.05;
 

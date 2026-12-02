@@ -7,6 +7,7 @@ const PROBE_WRITES: usize = 200;
 const MIN_FSYNC_MEDIAN_MICROS: f64 = 20.0;
 
 /// Reject durability measurements on fast-memory filesystems or ineffective fsync media.
+#[allow(clippy::disallowed_methods)]
 pub fn require_real_fsync() -> io::Result<()> {
     let path = probe_directory()?;
     let filesystem = filesystem_type(&path).ok_or_else(|| {
@@ -44,6 +45,7 @@ pub fn require_real_fsync() -> io::Result<()> {
     Ok(())
 }
 
+#[allow(clippy::disallowed_methods)]
 fn probe_directory() -> io::Result<PathBuf> {
     if let Some(path) = std::env::var_os("BENCH_DATA_DIR") {
         let path = PathBuf::from(path);
@@ -73,6 +75,7 @@ fn duration_micros(elapsed: Duration) -> f64 {
     elapsed.as_secs_f64() * 1_000_000.0
 }
 
+#[allow(clippy::disallowed_methods)]
 fn measure_fsync(path: &Path) -> io::Result<f64> {
     let mut file = OpenOptions::new()
         .create(true)

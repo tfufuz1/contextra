@@ -909,10 +909,9 @@ async fn test_block_cache_32_concurrent_readers_hotset_latency() {
 
     let ns_per_op = elapsed.as_nanos() as f64 / total_reads as f64;
     println!(
-            "[BlockCache Benchmark] 32 concurrent readers hot-set: {} total ops in {:?}, avg {:.2} ns/op (feature block-cache-v2={})",
+            "[BlockCache Benchmark] 32 concurrent readers hot-set: {} total ops in {:?}, avg {:.2} ns/op (backend=SieveCacheBackend)",
             total_reads,
             elapsed,
             ns_per_op,
-            cfg!(feature = "block-cache-v2")
         );
 }

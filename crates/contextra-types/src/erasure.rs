@@ -2,7 +2,7 @@
 //!
 //! Dieses Modul hält alle Datentypen, die von mehr als einem Crate der Löschkette
 //! gebraucht werden: Auftragsidentität (`TargetKind`), Ziel (`EraseTarget`),
-//! Politik (`ErasureReason`, `ErasureProfile`, `ErasurePolicy`, ...),
+//! Politik (`ErasureReason`, `ErasurePolicy`, ...),
 //! Garantiemodell (`Guarantee`, `ErasureException`), Zustandsautomat (`ErasureState`,
 //! `ErasureStatus`, `LayerStatus`, `LayerState`), Fortschritt (`Cursor`, `LayerProgress`)
 //! und Fehler (`ErasureError`, `LayerErrorKind`).
@@ -261,16 +261,6 @@ pub enum ErasureReason {
     TenantOffboarding,
 }
 
-/// Konfigurationsprofil für das Garantie- und Betriebsverhalten einer Löschung.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Debug, Default)]
-pub enum ErasureProfile {
-    /// Standardprofil.
-    #[default]
-    Standard,
-    /// Reguliertes Profil mit verschärften Nachweis- und Zeitvorgaben.
-    Regulated,
-}
-
 /// Richtlinie zur Behandlung erneuter Einfügungen unter demselben Schlüssel.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Debug, Default)]
 pub enum ReinsertPolicy {
@@ -279,18 +269,6 @@ pub enum ReinsertPolicy {
     Deny,
     /// Erneutes Einfügen ist erst nach Erreichen von `Sealed` zulässig.
     AllowAfterSealed,
-}
-
-/// Richtlinie für Checkpoints, die von einer Löschung betroffen sind.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Debug, Default)]
-pub enum CheckpointTaintPolicy {
-    /// Betroffene Checkpoints verwerfen.
-    #[default]
-    Drop,
-    /// Betroffene Checkpoints ohne die gelöschten Daten neu schreiben.
-    Rewrite,
-    /// Checkpoint unter Legal-Hold belassen.
-    LegalHold,
 }
 
 /// Erwartete Synchronisationsstufe beim Warten auf einen Löschauftrag.
@@ -308,8 +286,6 @@ pub enum AwaitLevel {
 /// Richtlinienparameter für einen Löschauftrag.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug, Default)]
 pub struct ErasurePolicy {
-    /// Umgang mit betroffenen Checkpoints.
-    pub checkpoint: CheckpointTaintPolicy,
     /// Umgang mit erneuten Schreibzugriffen.
     pub reinsert: ReinsertPolicy,
     /// SLA-Frist in Sekunden (`0` = Defaultwert des Workers).
@@ -569,8 +545,6 @@ pub struct ErasureStatus {
     pub gated_at: Option<u64>,
     /// Zeitpunkt der Versiegelung in Unix-Nanosekunden.
     pub sealed_at: Option<u64>,
-    /// Optionaler Index im Audit-Ledger.
-    pub ledger_index: Option<u64>,
 }
 
 /// Undurchsichtiger Wiederaufnahmepunkt eines Layers. Maximal 256 Byte (Journal-Limit).
@@ -655,9 +629,6 @@ pub enum ErasureError {
     /// Löschjournal ist vergiftet.
     #[error("erasure journal poisoned")]
     JournalPoisoned,
-    /// Löschledger ist korrupt.
-    #[error("erasure ledger corrupt")]
-    LedgerCorrupt,
     /// Zu viele aktive Löschaufträge.
     #[error("too many active erasure jobs ({active})")]
     Busy {
@@ -704,7 +675,6 @@ impl ErasureError {
             | Self::ScopeAmbiguous
             | Self::NotFound
             | Self::InvalidTransition
-            | Self::LedgerCorrupt
             | Self::Layer { .. } => LayerErrorKind::Permanent,
         }
     }
@@ -724,9 +694,6 @@ impl From<ErasureError> for ContextraError {
             }
             ErasureError::JournalPoisoned => {
                 ContextraError::Storage("erasure journal poisoned".to_string())
-            }
-            ErasureError::LedgerCorrupt => {
-                ContextraError::Storage("erasure ledger corrupt".to_string())
             }
             ErasureError::IdempotencyConflict => {
                 ContextraError::Internal("erasure idempotency conflict".to_string())

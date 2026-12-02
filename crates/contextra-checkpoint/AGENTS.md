@@ -10,6 +10,7 @@
 | Unsafe | nein (`#![forbid(unsafe_code)]`) |
 | Interne Abhängigkeiten (Obergrenze, Manifest) | `contextra-ports`, `contextra-types` |
 | Features (`Cargo.toml`) | – |
+| Implementierungsspezifikation (verbindlich, disjunktiv) | [PLAN.md](PLAN.md) *(Sub-Spezifikation aus `docs/SPEC.md` MSA v3.2, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` & `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`)* |
 | Detailspezifikation | `API.md`, `SPEC.md`, `PLAN.md`, `STATUS.md` in diesem Ordner |
 | Testbefehl | `cargo test -p contextra-checkpoint --locked` (vollständiges Gate: `PLAN.md` §3) |
 

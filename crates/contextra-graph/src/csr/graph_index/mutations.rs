@@ -6,7 +6,6 @@
 
 use std::sync::atomic::Ordering;
 
-use crate::consistency_enforcement::EdgeAssertion;
 use crate::GraphIndexExt;
 use contextra_ports::{BoxFuture, GraphIndex};
 use contextra_types::{ContextraError, Entity, EntityId, Result, TxId};
@@ -118,35 +117,7 @@ pub(crate) fn add_edge_impl<'a>(
             )));
         }
 
-        if let Some(ref enforcer_lock) = graph.consistency_enforcer {
-            let pred_hash = *blake3::hash(edge.label.as_bytes()).as_bytes();
-            let assertion = EdgeAssertion {
-                subject: edge.from.inner(),
-                predicate_hash: pred_hash,
-                object_repr: edge.to.as_bytes(),
-            };
-            let mut enforcer = enforcer_lock.write();
-            if let Some(pattern) = enforcer.check_before_insert(&assertion) {
-                if pattern.suppressed {
-                    tracing::warn!(
-                        suppression_count = pattern.contradiction_count,
-                        "ConsistencyEnforcer: edge insertion suppressed by conflict pattern"
-                    );
-                    return Err(ContextraError::PolicyViolation(
-                        "Contradictory edge suppressed by consistency enforcer".to_string(),
-                    ));
-                }
-                tracing::warn!(
-                    "ConsistencyEnforcer: contradictory edge detected (not yet suppressed)"
-                );
-            }
-        }
-
         let tx_valid_from = edge.tx_valid_from.or(Some(tx));
-
-        if let Some(doc_id) = edge.source_doc_id {
-            graph.doc_edge_index.record(doc_id, (edge.from, edge.to));
-        }
 
         {
             let mut inner = graph.inner_write();

@@ -1,11 +1,21 @@
 # PLAN.md — `contextra-mcp` (Implementierungs- & Stabilisierungsplan)
 
-> Stand: 2026-12-01 · Basis-HEAD: `7c4f50b80` · Normbasis: `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`), `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-01`…`D-37`), `capabilities.toml` · Details: `SPEC.md`, `API.md` · Live: `STATUS.md`.
+> Stand: 2026-12-02 · Basis-HEAD: `b792f7f32` (Detail-Analyse `7c4f50b80`) · Normbasis: `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`), `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-01`…`D-37`), `capabilities.toml` · Details: `SPEC.md`, `API.md` · Live: `STATUS.md`.
+> Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2): `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` (`P-09`, `G-03`, `G-04`, `M-07`), `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` (`G-03`, `G-04`).
 > Regel: Strikte Umsetzung entlang `TASKS.md` (`R0.1`–`R3.1`); ein `WP` = ein PR; bei Bugs zuerst roter Reproduktionstest; disjunkter Dateibesitz (§4).
 
 ---
 
-## 1. Baseline & Evidenz (HEAD `7c4f50b80`)
+### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
+| Quelle & ID | Befund / Vorgabe für `contextra-mcp` | Ziel-WP | `TASKS.md` |
+| --- | --- | --- | --- |
+| Fehlerinventar `P-09`, `G-03`, `M-07` · `SPEC` §3.2 `D-31`/`D-33`, §4 `R-7` | `scc` (`RUSTSEC-2026-0205`), `plugin_registry`, `DeploymentTier`, `contextra_forget` entfernen; `campaign_j42_mcp_audit.rs` bereinigen | `WP-01` | `R0.2` |
+| Fehlerinventar `M-07` · `SPEC` §3.1, §4 `R-9`, §5 `D-34` Rev. 6 (`E-34`) | `contextra-crypto` (`VolatileToolResult`) ablösen (`capabilities.toml` sync), `tools_erase.rs` härten, 9 Tests per `autotests = false` auf `≤ 4` Binaries bündeln | `WP-02` | `R0.3a`, `R0.1` |
+| Fehlerinventar `P-09`, `G-04` · `SPEC` §7.1 `D-37`, §7.6 | `contextra_upsert` → `col.upsert()`, `contextra_compact`, `contextra_explain` mit echtem `ProvenanceRecord`, einheitliches `tenant_id: TenantId` (`DEFAULT = 1`), `tools/list` aus `TOOL_REGISTRY`, `10` `unwrap` abbauen (`R-1`), Features `ollama`/`onnx` | `WP-03`, `WP-04` | `R3.1` |
+
+---
+
+## 1. Baseline & Evidenz (HEAD `b792f7f32`, Detail-Analyse `7c4f50b80`)
 
 | Bereich | Verifizierter IST-Zustand (`HEAD 7c4f50b80`) | Normative Soll-Abweichung |
 |---|---|---|

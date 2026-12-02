@@ -11,7 +11,6 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use contextra_crypto::wal_crypto::EncryptedWal;
 use contextra_crypto::CryptoKey;
 
 #[test]
@@ -20,11 +19,12 @@ fn test_key_separation_encryption_vs_hmac() {
     let salt = b"salt-domain-sep-12345678";
     let km = CryptoKey::try_new(passphrase, salt).expect("CryptoKey try_new");
 
-    let enc_key_bytes = km.inspect_key_bytes_for_test();
+    let enc_key_bytes = km.export_dek();
     let hmac_key_bytes = km.integrity_key().expect("integrity_key derivation");
 
     assert_ne!(
-        enc_key_bytes, &hmac_key_bytes,
+        enc_key_bytes.as_slice(),
+        &hmac_key_bytes,
         "CRITICAL Cryptographic Failure: Encryption Key and HMAC Integrity Key MUST be distinct!"
     );
 }
@@ -133,10 +133,7 @@ fn test_passphrase_reuse_behavior() {
     let km2 = CryptoKey::try_new(pass, salt).expect("km2");
 
     // Key bytes are deterministic for same passphrase and salt
-    assert_eq!(
-        km1.inspect_key_bytes_for_test(),
-        km2.inspect_key_bytes_for_test()
-    );
+    assert_eq!(km1.export_dek(), km2.export_dek());
 
     // However, nonces generated are non-deterministic (OsRng)
     let (ct1, nonce1) = km1.encrypt_auto_nonce(b"data").expect("ct1");
@@ -173,16 +170,4 @@ fn test_extremely_large_passphrase_100k_chars() {
         .expect("encrypt");
     let decrypted = km.decrypt_auto_nonce(&ct, &nonce).expect("decrypt");
     assert_eq!(decrypted, b"100k pass payload");
-}
-
-#[test]
-fn test_encrypted_wal_zero_byte_chunk() {
-    let km = CryptoKey::try_new("wal-pass", b"wal-salt").expect("km");
-    let wal = EncryptedWal::new(km, b"wal_0.log").expect("wal");
-
-    let encrypted = wal.encrypt_chunk(b"").expect("encrypt 0-byte chunk");
-    assert_eq!(encrypted.len(), 12 + 16);
-
-    let decrypted = wal.decrypt_chunk(&encrypted).expect("decrypt 0-byte chunk");
-    assert_eq!(decrypted, b"");
 }

@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
 use contextra::Contextra;
 use contextra_mcp::{
     protocol::JsonRpcRequest,
@@ -122,7 +120,7 @@ async fn test_list_tools() {
     assert!(tool_names.contains(&"contextra_search"));
     assert!(tool_names.contains(&"contextra_get"));
     assert!(tool_names.contains(&"contextra_insert"));
-    assert!(tool_names.contains(&"contextra_forget"));
+    assert!(!tool_names.contains(&"contextra_forget"));
     assert!(tool_names.contains(&"contextra_collections"));
 }
 

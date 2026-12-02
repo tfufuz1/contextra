@@ -30,9 +30,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use contextra_db::{Contextra, ContextraConfig, EmbeddingBackend, TextEmbeddingEngine};
-use contextra_ports::license::FeatureRing;
-#[allow(deprecated)]
-use contextra_ports::license::{LicenseGate, OpenFastGate};
 use contextra_types::error::ContextraError;
 use contextra_types::DistanceMetric;
 use zeroize::Zeroizing;
@@ -97,9 +94,7 @@ pub struct ContextraBuilder {
     config: ContextraConfig,
     encryption_mode: Option<EncryptionMode>,
     encryption_error: Option<String>,
-    explicit_user_config: bool,
     embedder: Option<Arc<dyn TextEmbeddingEngine>>,
-    performance_profile: Option<crate::performance_profile::PerformanceProfile>,
 }
 
 impl std::fmt::Debug for ContextraBuilder {
@@ -108,12 +103,10 @@ impl std::fmt::Debug for ContextraBuilder {
             .field("storage_path", &self.storage_path)
             .field("config", &self.config)
             .field("encryption_mode", &self.encryption_mode)
-            .field("explicit_user_config", &self.explicit_user_config)
             .field(
                 "embedder",
                 &self.embedder.as_ref().map(|_| "<dyn TextEmbeddingEngine>"),
             )
-            .field("performance_profile", &self.performance_profile)
             .finish()
     }
 }
@@ -125,9 +118,7 @@ impl Clone for ContextraBuilder {
             config: self.config.clone(),
             encryption_mode: self.encryption_mode.clone(),
             encryption_error: self.encryption_error.clone(),
-            explicit_user_config: self.explicit_user_config,
             embedder: self.embedder.clone(),
-            performance_profile: self.performance_profile,
         }
     }
 }
@@ -151,9 +142,7 @@ impl ContextraBuilder {
             },
             encryption_mode: None,
             encryption_error: None,
-            explicit_user_config: false,
             embedder: None,
-            performance_profile: None,
         }
     }
 
@@ -167,15 +156,9 @@ impl ContextraBuilder {
         self
     }
 
-    /// Configures durable erasure scheduling and checkpoint policy.
+    /// Configures durable erasure scheduling.
     pub fn erasure_config(mut self, config: contextra_db::ErasureConfig) -> Self {
         self.config.erasure = config;
-        self
-    }
-
-    /// Selects the erasure guarantee profile.
-    pub fn erasure_profile(mut self, profile: contextra_types::ErasureProfile) -> Self {
-        self.config.erasure.profile = profile;
         self
     }
 
@@ -263,29 +246,6 @@ impl ContextraBuilder {
         self
     }
 
-    // ANCHOR[contextra:BLD-014]
-    /// Injiziert ein beliebiges Lizenzgate ([`LicenseGate`]) zur Ring-Autorisierung.
-    ///
-    /// # Veraltet
-    /// Die Lizenzüberprüfung wurde entfernt. Diese Methode ist ein No-op.
-    #[deprecated(note = "license gating was removed; no-op")]
-    pub fn with_license_gate(self, _gate: Arc<dyn LicenseGate>) -> Self {
-        self
-    }
-
-    // ANCHOR[contextra:BLD-016]
-    /// Setzt ein vordefiniertes Performance-Profil ([`PerformanceProfile`]).
-    ///
-    /// Profile (wie `Compliance`, `Balanced`, `BareMetal`) steuern standardisierte
-    /// Kombinationen aus Durability (WAL-fsync), Vektor-Bereinigung und Lizenzringen.
-    pub fn with_performance_profile(
-        mut self,
-        profile: crate::performance_profile::PerformanceProfile,
-    ) -> Self {
-        self.performance_profile = Some(profile);
-        self
-    }
-
     // ANCHOR[contextra:BLD-017]
     /// Überschreibt die Konfiguration vollständig mit einer bestehenden [`ContextraConfig`].
     ///
@@ -301,7 +261,6 @@ impl ContextraBuilder {
         }
         self.config = config;
         self.config.encryption_passphrase = None;
-        self.explicit_user_config = true;
         self
     }
 
@@ -311,14 +270,11 @@ impl ContextraBuilder {
     /// # Ablauf von `build`:
     /// 1. **Vorabprüfung**: Prüfe, ob frühere Fehler (z. B. leere Passphrase) vorliegen.
     /// 2. **Verschlüsselung konfigurieren**: Passphrase aus dem `EncryptionMode` in die Laufzeitkonfiguration übertragen.
-    /// 3. **Performance-Profil auflösen**: Falls ein Profil gesetzt ist, Durability- und Bereinigungsmodi übernehmen
-    ///    oder bei Konflikten mit expliziten Parametern abbrechen.
-    /// 4. **Instanziierung**: Aufruf von `Contextra::open_authorized` mit Pfad, Konfiguration und autorisiertem Token (direkter Durchlauf).
-    /// 5. **Embedder anhängen**: Falls ein benutzerdefinierter Text-Embedder hinterlegt wurde, diesen registrieren.
+    /// 3. **Instanziierung**: Direkter Aufruf von `Contextra::open_with_config` mit Pfad und Konfiguration.
+    /// 4. **Embedder anhängen**: Falls ein benutzerdefinierter Text-Embedder hinterlegt wurde, diesen registrieren.
     ///
     /// # Fehlerfälle
     /// - [`ContextraError::InvalidInput`]: Leere Passphrase.
-    /// - [`ContextraError::PolicyViolation`]: Konflikt zwischen Profil und Konfiguration.
     /// - [`ContextraError::Io`]: Dateisystem- oder Speicherinitialisierungsfehler.
     pub async fn build(self) -> Result<Contextra, ContextraError> {
         if let Some(ref err_msg) = self.encryption_error {
@@ -347,35 +303,6 @@ impl ContextraBuilder {
             }
         }
 
-        let requested_ring = if let Some(profile) = self.performance_profile {
-            let resolved = profile.resolve();
-            if self.explicit_user_config {
-                if config_for_open.durability_mode != resolved.durability_mode.into()
-                    || config_for_open.deletion_proof_active != resolved.integrity_proof_active
-                    || config_for_open.vector_delete_mode != resolved.vector_delete_mode
-                {
-                    return Err(ContextraError::PolicyViolation(
-                        "Explicit ContextraConfig conflicts with PerformanceProfile settings"
-                            .to_string(),
-                    ));
-                }
-            } else {
-                config_for_open.durability_mode = resolved.durability_mode.into();
-                config_for_open.deletion_proof_active = resolved.integrity_proof_active;
-                config_for_open.vector_delete_mode = resolved.vector_delete_mode;
-            }
-            resolved.feature_ring
-        } else {
-            FeatureRing::Fast
-        };
-
-        // Direkter Durchlauf ohne Lizenz-Gate: Alle Ringe sind lizenzfrei autorisiert.
-        // TODO(migration): GateToken::for_test will be eliminated when contextra-db is folded in P42
-        let default_gate: Arc<dyn LicenseGate> = Arc::new(OpenFastGate);
-        let authorized_token = default_gate
-            .authorize(requested_ring)
-            .map_err(|e| contextra_types::ContextraError::Internal(e.to_string()))?;
-
         // ── Startsequenz B0–B9 (INV-BOOT-1, INV-WIRING-2, REQ-FAC-005) ─────────────
         crate::boot::execute_boot_sequence(
             &self.storage_path,
@@ -384,13 +311,7 @@ impl ContextraBuilder {
             self.encryption_error.is_some(),
         )?;
 
-        let instance = Contextra::open_authorized(
-            &self.storage_path,
-            config_for_open,
-            &authorized_token,
-            default_gate,
-        )
-        .await?;
+        let instance = Contextra::open_with_config(&self.storage_path, config_for_open).await?;
 
         if let Some(embedder) = self.embedder {
             Ok(instance.with_embedder(embedder).await)

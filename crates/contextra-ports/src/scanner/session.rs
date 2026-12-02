@@ -5,7 +5,7 @@
 
 #![forbid(unsafe_code)]
 
-use super::layer::{ScanTarget, ScanTechnique, WitnessLayer};
+use super::layer::{ScanTechnique, WitnessLayer};
 use super::witness::LayerWitness;
 use crate::clock::Clock;
 use crate::{ContextraError, Result};
@@ -14,7 +14,7 @@ use crate::{ContextraError, Result};
 #[derive(Debug)]
 pub struct ScanSession {
     layer: WitnessLayer,
-    target: ScanTarget,
+    plan_hash: [u8; 32],
     technique: ScanTechnique,
     scanned: u64,
     remaining: u64,
@@ -24,10 +24,14 @@ pub struct ScanSession {
 
 impl ScanSession {
     /// Startet eine neue ScanSession (modul-intern).
-    pub(crate) fn begin(layer: WitnessLayer, target: ScanTarget, technique: ScanTechnique) -> Self {
+    pub(crate) fn begin(
+        layer: WitnessLayer,
+        plan_hash: [u8; 32],
+        technique: ScanTechnique,
+    ) -> Self {
         Self {
             layer,
-            target,
+            plan_hash,
             technique,
             scanned: 0,
             remaining: 0,
@@ -86,7 +90,7 @@ impl ScanSession {
         let mut hasher = blake3::Hasher::new();
         hasher.update(self.layer.as_str().as_bytes());
         hasher.update(format!("{:?}", self.technique).as_bytes());
-        hasher.update(&self.target.target_hash);
+        hasher.update(&self.plan_hash);
         for uh in &self.unit_hashes {
             hasher.update(uh);
         }

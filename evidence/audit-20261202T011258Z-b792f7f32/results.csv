@@ -1,0 +1,156 @@
+nr,gruppe,schritt,status,rc,sekunden,cpu_user_s,cpu_sys_s,rss_mb,load_vorher,load_nachher,detail,log,befehl,hinweis
+0,0-basis,toolchain_preflight,PASS,,0.0,0.0,0.0,0.0,0.0,0.0,cargo 1.89.0 (c24e10642 2025-06-23) | Pin 1.89.0,logs/000_toolchain_preflight.log,,"Gate: schlaegt er fehl, werden alle cargo-Schritte SKIPPED"
+1,0-basis,toolchain_versionen,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,bash -c rustc -Vv; cargo -V; cargo clippy -V; cargo fmt -- -V; rustup show active-toolchain; true,
+2,0-basis,cargo_fetch,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo fetch --locked,
+3,0-basis,cargo_tree_duplicates,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo tree --workspace --duplicates,
+4,1-befunde,befund_repo_huelle,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,,"LICENSE, README, CI-Inhalt"
+5,1-befunde,befund_cfg_features_undefiniert,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,,
+6,1-befunde,befund_default_members,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,,
+7,1-befunde,befund_maturity_claims,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,,
+8,1-befunde,befund_zufall_zeit,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,,Reproduzierbarkeit der Messungen
+9,1-befunde,befund_bench_inventar,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,,
+10,1-befunde,befund_daten_verdrahtung,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,,Datensaetze in benchmarks/data ohne Referenz messen nichts
+11,1-befunde,befund_profil,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,,"Build-Profile, die die Benchmarks prägen"
+12,1-befunde,inventar_loc,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,,
+13,1-befunde,unsafe_inventar,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,,gegen capabilities.toml
+14,2-statisch,fmt_check,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo fmt --all -- --check,
+15,2-statisch,check_alle_targets,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo check --workspace --all-targets --locked --keep-going,
+16,2-statisch,check_no_default_features,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo check --workspace --no-default-features --locked --keep-going,
+17,2-statisch,doc,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo doc --workspace --no-deps --locked,
+18,2-statisch,clippy__contextra,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo clippy -p contextra --all-targets --locked -- -D warnings,
+19,2-statisch,clippy__contextra-arch-tests,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo clippy -p contextra-arch-tests --all-targets --locked -- -D warnings,
+20,2-statisch,clippy__contextra-bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo clippy -p contextra-bench --all-targets --locked -- -D warnings,
+21,2-statisch,clippy__contextra-checkpoint,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo clippy -p contextra-checkpoint --all-targets --locked -- -D warnings,
+22,2-statisch,clippy__contextra-crypto,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo clippy -p contextra-crypto --all-targets --locked -- -D warnings,
+23,2-statisch,clippy__contextra-db,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo clippy -p contextra-db --all-targets --locked -- -D warnings,
+24,2-statisch,clippy__contextra-engine,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo clippy -p contextra-engine --all-targets --locked -- -D warnings,
+25,2-statisch,clippy__contextra-graph,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo clippy -p contextra-graph --all-targets --locked -- -D warnings,
+26,2-statisch,clippy__contextra-mcp,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo clippy -p contextra-mcp --all-targets --locked -- -D warnings,
+27,2-statisch,clippy__contextra-mvcc,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo clippy -p contextra-mvcc --all-targets --locked -- -D warnings,
+28,2-statisch,clippy__contextra-ports,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo clippy -p contextra-ports --all-targets --locked -- -D warnings,
+29,2-statisch,clippy__contextra-rank,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo clippy -p contextra-rank --all-targets --locked -- -D warnings,
+30,2-statisch,clippy__contextra-simd,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo clippy -p contextra-simd --all-targets --locked -- -D warnings,
+31,2-statisch,clippy__contextra-store,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo clippy -p contextra-store --all-targets --locked -- -D warnings,
+32,2-statisch,clippy__contextra-sync,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo clippy -p contextra-sync --all-targets --locked -- -D warnings,
+33,2-statisch,clippy__contextra-sys,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo clippy -p contextra-sys --all-targets --locked -- -D warnings,
+34,2-statisch,clippy__contextra-testkit,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo clippy -p contextra-testkit --all-targets --locked -- -D warnings,
+35,2-statisch,clippy__contextra-text,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo clippy -p contextra-text --all-targets --locked -- -D warnings,
+36,2-statisch,clippy__contextra-types,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo clippy -p contextra-types --all-targets --locked -- -D warnings,
+37,2-statisch,clippy__contextra-vector,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo clippy -p contextra-vector --all-targets --locked -- -D warnings,
+38,2-statisch,deny,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo deny check,
+39,2-statisch,audit,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo audit,
+40,2-statisch,panic_flaeche_lib,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo clippy --workspace --lib --locked --keep-going -- -W clippy::unwrap_used -W clippy::expect_used -W clippy::panic -W clippy::todo -W clippy::unimplemented -W clippy::indexing_slicing,Panic-Stellen im Produktivcode; Auswertung: panic_flaeche.csv
+41,3-tests,test__contextra,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra --tests --no-fail-fast --locked,"lib-, Bin- und Integrationstests"
+42,3-tests,test_doc__contextra,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra --doc --locked --no-fail-fast,
+43,3-tests,test__contextra-arch-tests,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-arch-tests --tests --no-fail-fast --locked,"lib-, Bin- und Integrationstests"
+44,3-tests,test_doc__contextra-arch-tests,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-arch-tests --doc --locked --no-fail-fast,
+45,3-tests,test__contextra-bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-bench --tests --no-fail-fast --locked,"lib-, Bin- und Integrationstests"
+46,3-tests,test_doc__contextra-bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-bench --doc --locked --no-fail-fast,
+47,3-tests,test__contextra-checkpoint,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-checkpoint --tests --no-fail-fast --locked,"lib-, Bin- und Integrationstests"
+48,3-tests,test_doc__contextra-checkpoint,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-checkpoint --doc --locked --no-fail-fast,
+49,3-tests,test__contextra-crypto,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-crypto --tests --no-fail-fast --locked,"lib-, Bin- und Integrationstests"
+50,3-tests,test_doc__contextra-crypto,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-crypto --doc --locked --no-fail-fast,
+51,3-tests,test__contextra-db,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-db --tests --no-fail-fast --locked,"lib-, Bin- und Integrationstests"
+52,3-tests,test_doc__contextra-db,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-db --doc --locked --no-fail-fast,
+53,3-tests,test__contextra-engine,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-engine --tests --no-fail-fast --locked,"lib-, Bin- und Integrationstests"
+54,3-tests,test_doc__contextra-engine,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-engine --doc --locked --no-fail-fast,
+55,3-tests,test__contextra-graph,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-graph --tests --no-fail-fast --locked,"lib-, Bin- und Integrationstests"
+56,3-tests,test_doc__contextra-graph,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-graph --doc --locked --no-fail-fast,
+57,3-tests,test__contextra-mcp,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-mcp --tests --no-fail-fast --locked,"lib-, Bin- und Integrationstests"
+58,3-tests,test_doc__contextra-mcp,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-mcp --doc --locked --no-fail-fast,
+59,3-tests,test__contextra-mvcc,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-mvcc --tests --no-fail-fast --locked,"lib-, Bin- und Integrationstests"
+60,3-tests,test_doc__contextra-mvcc,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-mvcc --doc --locked --no-fail-fast,
+61,3-tests,test__contextra-ports,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-ports --tests --no-fail-fast --locked,"lib-, Bin- und Integrationstests"
+62,3-tests,test_doc__contextra-ports,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-ports --doc --locked --no-fail-fast,
+63,3-tests,test__contextra-rank,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-rank --tests --no-fail-fast --locked,"lib-, Bin- und Integrationstests"
+64,3-tests,test_doc__contextra-rank,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-rank --doc --locked --no-fail-fast,
+65,3-tests,test__contextra-simd,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-simd --tests --no-fail-fast --locked,"lib-, Bin- und Integrationstests"
+66,3-tests,test_doc__contextra-simd,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-simd --doc --locked --no-fail-fast,
+67,3-tests,test__contextra-store,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-store --tests --no-fail-fast --locked,"lib-, Bin- und Integrationstests"
+68,3-tests,test_doc__contextra-store,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-store --doc --locked --no-fail-fast,
+69,3-tests,test__contextra-sync,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-sync --tests --no-fail-fast --locked,"lib-, Bin- und Integrationstests"
+70,3-tests,test_doc__contextra-sync,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-sync --doc --locked --no-fail-fast,
+71,3-tests,test__contextra-sys,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-sys --tests --no-fail-fast --locked,"lib-, Bin- und Integrationstests"
+72,3-tests,test_doc__contextra-sys,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-sys --doc --locked --no-fail-fast,
+73,3-tests,test__contextra-testkit,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-testkit --tests --no-fail-fast --locked,"lib-, Bin- und Integrationstests"
+74,3-tests,test_doc__contextra-testkit,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-testkit --doc --locked --no-fail-fast,
+75,3-tests,test__contextra-text,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-text --tests --no-fail-fast --locked,"lib-, Bin- und Integrationstests"
+76,3-tests,test_doc__contextra-text,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-text --doc --locked --no-fail-fast,
+77,3-tests,test__contextra-types,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-types --tests --no-fail-fast --locked,"lib-, Bin- und Integrationstests"
+78,3-tests,test_doc__contextra-types,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-types --doc --locked --no-fail-fast,
+79,3-tests,test__contextra-vector,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-vector --tests --no-fail-fast --locked,"lib-, Bin- und Integrationstests"
+80,3-tests,test_doc__contextra-vector,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-vector --doc --locked --no-fail-fast,
+81,4-messung,messhygiene,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,,"Last, Governor, Turbo, Swap: Warnungen vor der Messung"
+82,4-messung,bench_build,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench --no-run --locked -p contextra-bench -p contextra-checkpoint -p contextra-crypto -p contextra-graph -p contextra-mvcc -p contextra-rank -p contextra-simd -p contextra-store -p contextra-sys -p contextra-testkit -p contextra-text -p contextra-types -p contextra-vector,Kompilierzeit/Speicher der Bench-Ziele (bench-Profil = release)
+83,4-messung,bench__contextra-bench__competitive_kv,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-bench --bench competitive_kv --locked --,
+84,4-messung,bench__contextra-checkpoint__checkpoint_bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-checkpoint --bench checkpoint_bench --locked --,
+85,4-messung,bench__contextra-crypto__crypto_benchmarks,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-crypto --bench crypto_benchmarks --locked --,
+86,4-messung,bench__contextra-graph__csr_traversal_bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-graph --bench csr_traversal_bench --locked --,
+87,4-messung,bench__contextra-graph__binary_edge_regression,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-graph --bench binary_edge_regression --locked --,
+88,4-messung,bench__contextra-mvcc__mvcc_bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-mvcc --bench mvcc_bench --locked --,
+89,4-messung,bench__contextra-rank__rank_bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-rank --bench rank_bench --locked --,
+90,4-messung,bench__contextra-simd__simd_bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-simd --bench simd_bench --locked --,
+91,4-messung,bench__contextra-store__sstable_bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-store --bench sstable_bench --locked --,
+92,4-messung,bench__contextra-store__memtable_bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-store --bench memtable_bench --locked --,
+93,4-messung,bench__contextra-store__wal_bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-store --bench wal_bench --locked --,
+94,4-messung,bench__contextra-store__lsm_concurrency_bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-store --bench lsm_concurrency_bench --locked --,
+95,4-messung,bench__contextra-store__lsm_commit_probe_bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-store --bench lsm_commit_probe_bench --locked --,
+96,4-messung,bench__contextra-store__block_cache_bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-store --bench block_cache_bench --locked --,
+97,4-messung,bench__contextra-store__redb_comparative_bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-store --bench redb_comparative_bench --locked --,
+98,4-messung,bench__contextra-sys__sys_bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-sys --bench sys_bench --locked --,
+99,4-messung,bench__contextra-testkit__testkit_bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-testkit --bench testkit_bench --locked --,
+100,4-messung,bench__contextra-text__text_bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-text --bench text_bench --locked --,
+101,4-messung,bench__contextra-types__types_bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-types --bench types_bench --locked --,
+102,4-messung,bench__contextra-vector__distance_bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-vector --bench distance_bench --locked --,
+103,4-messung,bench__contextra-vector__sq8_bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-vector --bench sq8_bench --locked --,
+104,4-messung,bench__contextra-vector__hnsw_bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-vector --bench hnsw_bench --locked --,
+105,4-messung,bench__contextra-vector__hnsw_delete_search_bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-vector --bench hnsw_delete_search_bench --locked --,
+106,4-messung,bench__contextra-vector__audit_benchmarks,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-vector --bench audit_benchmarks --locked,eigener Harness
+107,4-messung,bench__contextra-vector__flush_threshold_amplification,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-vector --bench flush_threshold_amplification --locked,eigener Harness
+108,4-messung,bench__contextra-vector__partial_rebuild_recall_bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-vector --bench partial_rebuild_recall_bench --locked --features partial-index-rebuild --,
+109,4-messung,bench__contextra-vector__distance_nan_impact_bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-vector --bench distance_nan_impact_bench --locked --,
+110,4-messung,bench__contextra-vector__acorn_vs_post_filter,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-vector --bench acorn_vs_post_filter --locked --,
+111,4-messung,bench__contextra-vector__overfetch_selectivity,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-vector --bench overfetch_selectivity --locked --,
+112,4-messung,bench__contextra-vector__filtered_search_selectivity_bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-vector --bench filtered_search_selectivity_bench --locked --features experimental-diskann --,
+113,4-messung,bench__contextra-vector__contention_bench,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo bench -p contextra-vector --bench contention_bench --locked,eigener Harness
+114,4-messung,harness_build,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo build --release -p contextra-bench --bins --features external-benchmarks --locked,Messwerkzeuge von contextra-bench (Release-Profil)
+115,4-messung,harness_synthetic_genauigkeit,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,/home/freddy/Projekte/contextra/target/release/contextra-bench,"Szenario A/B (Kontext-Praefix, Reranking); schreibt benchmarks/results in das Arbeitsverzeichnis"
+116,4-messung,harness_ann_ci_gate,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,/home/freddy/Projekte/contextra/target/release/contextra-bench --ann,"1k Vektoren, 50 Queries: Schwellen des Projekts (nur Smoke-Test)"
+117,4-messung,harness_ann__10000x128,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,/home/freddy/Projekte/contextra/target/release/contextra-measure ann --n 10000 --dim 128 --queries 500 --out /home/freddy/Projekte/contextra/evidence/audit-20261202T011258Z-b792f7f32/harness/ann_10000_128d.json,"HNSW-Sweep: Recall@10, QPS bei Recall 0.90/0.95/0.99, Latenz"
+118,4-messung,harness_ann__100000x128,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,/home/freddy/Projekte/contextra/target/release/contextra-measure ann --n 100000 --dim 128 --queries 500 --out /home/freddy/Projekte/contextra/evidence/audit-20261202T011258Z-b792f7f32/harness/ann_100000_128d.json,"HNSW-Sweep: Recall@10, QPS bei Recall 0.90/0.95/0.99, Latenz"
+119,4-messung,harness_dataset__de_mini,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,/home/freddy/Projekte/contextra/target/release/contextra-measure dataset --dir /home/freddy/Projekte/contextra/benchmarks/data/de_mini --out /home/freddy/Projekte/contextra/evidence/audit-20261202T011258Z-b792f7f32/harness/dataset_de_mini.json,"NDCG@10, Recall@10, MAP@100, Latenz (Textsuche, siehe disclaimer in der JSON)"
+120,4-messung,harness_scale__100000,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,/home/freddy/Projekte/contextra/target/release/scale-100k --docs 100000 --step 10000 --dim 128 --seed 42 --out /home/freddy/Projekte/contextra/evidence/audit-20261202T011258Z-b792f7f32/harness/scale_100000.json,"Einfuegerate, Such-Perzentile und RSS ueber wachsende Datenmenge"
+121,5-tief,fuzz__crypto__wal_hmac_chain_verify_fuzz,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo +nightly fuzz run wal_hmac_chain_verify_fuzz -- -max_total_time=120,
+122,5-tief,fuzz__db__rrf_fusion,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo +nightly fuzz run rrf_fusion -- -max_total_time=120,
+123,5-tief,fuzz__graph__fuzz_graph_persist,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo +nightly fuzz run fuzz_graph_persist -- -max_total_time=120,
+124,5-tief,fuzz__mcp__fuzz_jsonrpc_parsing,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo +nightly fuzz run fuzz_jsonrpc_parsing -- -max_total_time=120,
+125,5-tief,fuzz__mcp__fuzz_prompt_injection_guard,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo +nightly fuzz run fuzz_prompt_injection_guard -- -max_total_time=120,
+126,5-tief,fuzz__store__fuzz_compaction_interleave,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo +nightly fuzz run fuzz_compaction_interleave -- -max_total_time=120,
+127,5-tief,fuzz__store__fuzz_manifest_load,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo +nightly fuzz run fuzz_manifest_load -- -max_total_time=120,
+128,5-tief,fuzz__store__fuzz_memtable_concurrent,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo +nightly fuzz run fuzz_memtable_concurrent -- -max_total_time=120,
+129,5-tief,fuzz__store__fuzz_recovery_arbitrary_state,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo +nightly fuzz run fuzz_recovery_arbitrary_state -- -max_total_time=120,
+130,5-tief,fuzz__store__fuzz_sstable_binary_search,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo +nightly fuzz run fuzz_sstable_binary_search -- -max_total_time=120,
+131,5-tief,fuzz__store__fuzz_sstable_block_footer,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo +nightly fuzz run fuzz_sstable_block_footer -- -max_total_time=120,
+132,5-tief,fuzz__store__fuzz_tenant_codec,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo +nightly fuzz run fuzz_tenant_codec -- -max_total_time=120,
+133,5-tief,fuzz__store__fuzz_wal_replay,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo +nightly fuzz run fuzz_wal_replay -- -max_total_time=120,
+134,5-tief,fuzz__store__wal_mutation_chaos,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo +nightly fuzz run wal_mutation_chaos -- -max_total_time=120,
+135,5-tief,fuzz__store__wal_roundtrip,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo +nightly fuzz run wal_roundtrip -- -max_total_time=120,
+136,5-tief,fuzz__text__fuzz_bm25_tokenize,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo +nightly fuzz run fuzz_bm25_tokenize -- -max_total_time=120,
+137,5-tief,fuzz__text__fuzz_tokenizer_smoke,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo +nightly fuzz run fuzz_tokenizer_smoke -- -max_total_time=120,
+138,5-tief,fuzz__vector__fuzz_hnsw_persistence,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo +nightly fuzz run fuzz_hnsw_persistence -- -max_total_time=120,
+139,5-tief,fuzz__vector__hnsw_insert_search,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo +nightly fuzz run hnsw_insert_search -- -max_total_time=120,
+140,5-tief,mutation,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo mutants --config .cargo/mutants.toml --timeout 120,
+141,5-tief,loom__crypto,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-crypto --release --locked --lib -- loom,
+142,5-tief,loom__db,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-db --release --locked --test loom_relate_n_ary,
+143,5-tief,loom__engine,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-engine --release --locked --lib -- loom,
+144,5-tief,loom__mvcc,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-mvcc --release --locked --test loom_snapshot_registry,
+145,5-tief,loom__store,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-store --release --locked --test loom_gate,
+146,5-tief,loom__sync,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-sync --release --locked --test loom_facade,
+147,5-tief,loom__testkit,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-testkit --release --locked --test loom_erasure,
+148,5-tief,loom__vector,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test -p contextra-vector --release --locked --test loom_quantizer_race_test --test loom_quantizer_test,
+149,5-tief,miri__simd,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo +nightly miri test -p contextra-simd --locked --lib,
+150,5-tief,asan__simd,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo +nightly test -p contextra-simd --locked --target x86_64-unknown-linux-gnu -Zbuild-std,
+151,5-tief,miri__sys,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo +nightly miri test -p contextra-sys --locked --lib,
+152,5-tief,asan__sys,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo +nightly test -p contextra-sys --locked --target x86_64-unknown-linux-gnu -Zbuild-std,
+153,5-tief,test_release_workspace,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo test --workspace --release --locked --no-fail-fast,Release deckt Overflow-/Optimierungsfehler auf
+154,5-tief,coverage,PENDING,,0.0,0.0,0.0,0.0,0.0,0.0,,,cargo llvm-cov --workspace --locked --json --output-path /home/freddy/Projekte/contextra/evidence/audit-20261202T011258Z-b792f7f32/coverage.json,

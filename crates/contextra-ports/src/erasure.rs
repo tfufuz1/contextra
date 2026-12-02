@@ -7,7 +7,7 @@ use crate::clock::Clock;
 use crate::gate::ReadGate;
 use crate::scanner::{LayerScanner, LayerWitness, WitnessLayer};
 use crate::BoxFuture;
-use bytes::Bytes;
+pub use bytes::Bytes;
 pub use contextra_types::{
     Cursor, DocId, EraseTarget, ErasureError, ErasureException, ErasureId, ErasurePolicy,
     ErasureReason, ErasureState, ErasureStatus, Guarantee, LayerErrorKind, LayerProgress, Seq,
@@ -339,6 +339,9 @@ pub struct ResolvedScope {
     pub plan_hash: [u8; 32],
     /// Count of legacy objects lacking `derived_from` provenance.
     pub unprovenanced: u64,
+    /// Expected layers participating in this erasure job (dynamically populated from registry).
+    #[serde(default)]
+    pub expected_layers: Vec<WitnessLayer>,
 }
 
 impl ResolvedScope {
@@ -361,7 +364,14 @@ impl ResolvedScope {
             docs,
             plan_hash,
             unprovenanced,
+            expected_layers: Vec::new(),
         }
+    }
+
+    /// Attaches expected layers participating in this erasure scope.
+    pub fn with_expected_layers(mut self, expected_layers: Vec<WitnessLayer>) -> Self {
+        self.expected_layers = expected_layers;
+        self
     }
 }
 
@@ -618,8 +628,6 @@ pub struct SealReceipt {
     pub guarantee: Guarantee,
     /// Documented exceptions affecting the guarantee.
     pub exceptions: Vec<ErasureException>,
-    /// Optional audit ledger entry index.
-    pub ledger_index: Option<u64>,
 }
 
 /// Snapshot view of an open erasure job for recovery and orchestration.

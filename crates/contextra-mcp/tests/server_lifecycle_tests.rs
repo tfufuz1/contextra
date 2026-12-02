@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
 use contextra::Contextra;
 use contextra_mcp::io::read_line_bounded;
 use contextra_mcp::prompt_injection::PromptInjectionGuard;
@@ -93,8 +91,7 @@ async fn test_server_constructors_and_builder_options() {
 
     let server_custom = s1
         .with_tenant_id(custom_tenant)
-        .with_injection_guard(injection_guard)
-        .with_plugin_registry(None);
+        .with_injection_guard(injection_guard);
 
     assert_eq!(server_custom.tenant_id, custom_tenant);
 }

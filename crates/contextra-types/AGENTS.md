@@ -9,6 +9,7 @@
 | Unsafe | verboten (`#![forbid(unsafe_code)]`) |
 | Interne Abhängigkeiten | keine (`may_depend_on = []`) |
 | Features (`Cargo.toml`) | `default = []`, `docid-128`, `auto-extraction-opt-out` |
+| Implementierungsspezifikation (verbindlich, disjunktiv) | [PLAN.md](PLAN.md) *(Sub-Spezifikation aus `docs/SPEC.md` MSA v3.2, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` & `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`)* |
 | Detailspezifikation | `API.md`, `SPEC.md`, `PLAN.md`, `STATUS.md` in diesem Ordner |
 | Testbefehl | `cargo test -p contextra-types --locked` + `--features docid-128` + `./scripts/verify.sh --workspace` |
 

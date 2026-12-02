@@ -1,4 +1,3 @@
-#![allow(deprecated)]
 //! # Atomare Rollback- und Commit-Prüfung
 //!
 //! Verifiziert atomare Rollbacks bei Transaktions- und Commit-Fehlern über alle Schichten.

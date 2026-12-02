@@ -45,8 +45,6 @@ pub mod contract;
 pub mod error;
 pub mod types;
 
-#[cfg(feature = "experimental-diskann")]
-pub mod diskann;
 pub mod distance;
 pub mod hnsw;
 pub mod persistence;
@@ -56,9 +54,6 @@ pub mod acorn;
 pub mod compute_pool;
 pub mod fixed_hasher;
 pub mod partial_rebuild;
-
-#[cfg(feature = "experimental-rabitq")]
-pub mod quantize_rabitq;
 
 /// Workspace-Anbindung (Feature `ports-compat`): Ports, Workspace-Typen, Erasure-Adapter.
 #[cfg(feature = "ports-compat")]
@@ -76,17 +71,13 @@ pub use contract::{
     Index as ContractIndex, Maintain as ContractMaintain, Metric as ContractMetric,
     Result as ContractResult, Rng as ContractRng, ScoredPoint,
 };
-#[cfg(feature = "experimental-diskann")]
-pub use diskann::{DiskAnnConfig, DiskAnnFallbackPolicy, DiskAnnIndex};
 pub use error::{CorruptKind, FormatError, Result as VectorResult, Section, VecError, VectorError};
 #[cfg(feature = "ports-compat")]
-pub use hnsw::{hnsw_purger, hnsw_scanner, HnswPurger, HnswScanner};
+pub use hnsw::{hnsw_scanner, HnswScanner};
 #[allow(deprecated)]
 pub use hnsw::{ErasureReceipt, HnswConfig, HnswIndex, RebuildStatus};
 pub use persistence::{HnswHeader, MmapIndex};
 pub use quantize::ScalarQuantizer;
-#[cfg(feature = "experimental-rabitq")]
-pub use quantize_rabitq::RaBitQQuantizer;
 pub use types::{
     Clock, DistanceMetric, DocId, Maintain, MetricsSink, Rng, ScoredDocument, SeededRng, TxId,
 };

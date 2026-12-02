@@ -50,17 +50,12 @@ pub mod graph_index;
 /// Unique ID generator port trait and atomic implementation.
 pub mod id_gen;
 /// Key-value prefix store traits and types.
-/// Key-value bridge storage port trait.
-/// License and activation gate port traits.
-pub mod license;
 /// Grounding validator traits and context preparer contracts.
 pub mod lifecycle;
 /// Metrics reporting port trait.
 pub mod metrics;
 /// Observability and lifecycle re-exports.
 pub mod observability;
-/// Plugin registry and dependency resolution.
-pub mod plugin;
 /// QueryRewriter port trait for multi-step retrieval sub-query generation.
 pub mod query_rewriter;
 /// Reranker port trait for cross-encoder post-retrieval ranking.
@@ -86,7 +81,7 @@ pub mod fs;
 pub mod index;
 /// Inference subsystem abstractions (Embedding, Reranker, QueryRewriter) with sub-prelude.
 pub mod inference;
-/// Policy subsystem abstractions (LicenseGate, EgressPolicy) with sub-prelude.
+/// Policy subsystem abstractions (`EgressPolicy`) with sub-prelude.
 pub mod policy;
 
 pub use checkpoint::*;
@@ -96,18 +91,13 @@ pub use embedding::*;
 pub use graph::*;
 pub use graph_index::*;
 pub use id_gen::*;
-pub use license::*;
 pub use lifecycle::*;
 pub use metrics::*;
 pub use observability::*;
-pub use plugin::*;
 pub use query_rewriter::*;
 pub use reranker::*;
 pub use rng::*;
-pub use scanner::{
-    LayerScanner, LayerWitness, PurgeStats, Purger, ScanSession, ScanTarget, ScanTechnique,
-    WitnessLayer,
-};
+pub use scanner::{LayerScanner, LayerWitness, ScanSession, ScanTechnique, WitnessLayer};
 pub use storage::*;
 pub use text_index::*;
 pub use vector_index::*;
@@ -141,16 +131,12 @@ mod dyn_safety {
     fn _assert_dyn_clock(_: Option<&dyn Clock>) {}
     fn _assert_dyn_rng(_: Option<&dyn Rng>) {}
     fn _assert_dyn_id_gen(_: Option<&dyn IdGen>) {}
-    fn _assert_dyn_license_gate(_: Option<&dyn LicenseGate>) {}
     fn _assert_dyn_reranker(_: Option<&dyn Reranker>) {}
     fn _assert_dyn_query_rewriter(_: Option<&dyn QueryRewriter>) {}
     fn _assert_dyn_layer_scanner(_: Option<&dyn LayerScanner>) {}
-    fn _assert_dyn_purger(_: Option<&dyn Purger>) {}
     fn _assert_dyn_read_gate(_: Option<&dyn ReadGate>) {}
     fn _assert_dyn_erasure_layer(_: Option<&dyn ErasureLayer>) {}
     fn _assert_dyn_erasure_kernel(_: Option<&dyn ErasureKernel>) {}
-    fn _assert_dyn_ledger_sink(_: Option<&dyn LedgerSink>) {}
-    fn _assert_dyn_ledger_anchor(_: Option<&dyn LedgerAnchor>) {}
     fn _assert_dyn_io_budget(_: Option<&dyn IoBudget>) {}
     fn _assert_dyn_progress_sink(_: Option<&dyn ProgressSink>) {}
     fn _assert_dyn_cancel(_: Option<&dyn Cancel>) {}
@@ -172,10 +158,6 @@ mod dyn_safety {
         );
         assert_eq!(
             TypeId::of::<crate::Timestamp>(),
-            TypeId::of::<contextra_types::Timestamp>()
-        );
-        assert_eq!(
-            TypeId::of::<crate::ledger::Timestamp>(),
             TypeId::of::<contextra_types::Timestamp>()
         );
         assert_eq!(
@@ -210,16 +192,12 @@ mod dyn_safety {
         _assert_dyn_clock(None);
         _assert_dyn_rng(None);
         _assert_dyn_id_gen(None);
-        _assert_dyn_license_gate(None);
         _assert_dyn_reranker(None);
         _assert_dyn_query_rewriter(None);
         _assert_dyn_layer_scanner(None);
-        _assert_dyn_purger(None);
         _assert_dyn_read_gate(None);
         _assert_dyn_erasure_layer(None);
         _assert_dyn_erasure_kernel(None);
-        _assert_dyn_ledger_sink(None);
-        _assert_dyn_ledger_anchor(None);
         _assert_dyn_io_budget(None);
         _assert_dyn_progress_sink(None);
         _assert_dyn_cancel(None);
@@ -232,7 +210,6 @@ mod dyn_safety {
 
 pub mod erasure;
 pub mod gate;
-pub mod ledger;
 pub mod observer;
 pub mod report_signer;
 #[cfg(feature = "stage2")]
@@ -244,9 +221,6 @@ pub use erasure::{
     PrivilegedRead, ProgressSink, PurgeCx, PurgeOutcome, ResolvedScope, SealReceipt, Verdict,
 };
 pub use gate::{DiscardRule, GateDecision, RangeGate, ReadGate};
-pub use ledger::{
-    LedgerAnchor, LedgerDraft, LedgerEntry, LedgerHead, LedgerSink, LedgerVerification,
-};
 pub use observer::{ErasureEvent, ErasureObserver, ObservedPhase, ObserverError, TargetKind};
 pub use report_signer::ReportSigner;
 #[cfg(feature = "stage2")]

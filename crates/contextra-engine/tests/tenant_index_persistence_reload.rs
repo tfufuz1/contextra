@@ -82,7 +82,10 @@ async fn test_tenant_index_persistence_and_vector_search_reload() -> contextra_t
 async fn test_tenant_drop_collection_invalidates_cache_and_clears_data(
 ) -> contextra_types::Result<()> {
     let dir = tempdir().unwrap();
-    let db = Contextra::open_with_config(dir.path(), ContextraConfig::default()).await?;
+    let mut cfg = ContextraConfig::default();
+    cfg.erasure.coalesce_window = std::time::Duration::from_millis(150);
+    cfg.erasure.recheck_interval = std::time::Duration::from_millis(50);
+    let db = Contextra::open_with_config(dir.path(), cfg).await?;
 
     let tenant_1 = TenantId::try_new(303).unwrap();
 
@@ -96,10 +99,38 @@ async fn test_tenant_drop_collection_invalidates_cache_and_clears_data(
     )
     .await?;
 
-    // 2. Drop collection for tenant
-    db.drop_collection("drop_col", tenant_1).await?;
+    // 2. Drop collection for tenant -> enters G1 (Gated) immediately
+    let handle = db
+        .drop_collection_with_erasure("drop_col", tenant_1)
+        .await?;
+    assert!(handle.reached.gated);
 
-    // 3. Requesting collection again returns a fresh, empty handle
+    // D-06: While collection erasure is open (!= Completed), reopening returns Err(Erased)
+    let reopened_during_erase = db.collection_for_tenant("drop_col", tenant_1).await;
+    assert!(
+        matches!(
+            reopened_during_erase,
+            Err(contextra_types::ContextraError::Erased)
+        ),
+        "D-06 requires Err(ContextraError::Erased) while drop_collection is open"
+    );
+
+    // Wait for background erasure worker to complete (G3 + Completed)
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        let status = db.erase_status(handle.id).await?;
+        if status.state == contextra_types::ErasureState::Completed {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "drop_collection erasure did not reach Completed in time: {:?}",
+            status.state
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+
+    // 3. Requesting collection again after Completed returns a fresh, empty handle
     let col2 = db.collection_for_tenant("drop_col", tenant_1).await?;
     assert!(
         !std::sync::Arc::ptr_eq(&col1, &col2),

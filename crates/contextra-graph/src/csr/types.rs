@@ -27,10 +27,6 @@ pub struct CsrEdge {
     pub target: EntityId,
     pub weight: f32,
     pub edge_type: EdgeType,
-    #[cfg(feature = "edge-reinforcement-learning")]
-    pub cooccurrence_weight: f32, // w_ij, initialisiert mit 0.0
-    #[cfg(feature = "edge-reinforcement-learning")]
-    pub traversal_weight: f32, // τ_ij, initialisiert mit 0.0
 }
 
 impl CsrEdge {
@@ -40,10 +36,6 @@ impl CsrEdge {
             target,
             weight,
             edge_type: EdgeType::Default,
-            #[cfg(feature = "edge-reinforcement-learning")]
-            cooccurrence_weight: 0.0,
-            #[cfg(feature = "edge-reinforcement-learning")]
-            traversal_weight: 0.0,
         }
     }
 }

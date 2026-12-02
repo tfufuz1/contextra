@@ -144,9 +144,16 @@ impl Contextra {
             return Err(ContextraError::Storage("engine shutting down".into()));
         }
         let id = rt.new_id();
-        let plan = self.resolve_erase_plan(id, &target).await?;
+        let mut plan = self.resolve_erase_plan(id, &target).await?;
+        let mut expected = Vec::new();
+        for (_, layer) in rt.registry.read().layers_for(&plan) {
+            let witness_layer = layer.layer();
+            if !expected.contains(&witness_layer) {
+                expected.push(witness_layer);
+            }
+        }
+        plan = plan.with_expected_layers(expected);
         let policy = opts.policy.clone().unwrap_or_else(|| ErasurePolicy {
-            checkpoint: rt.cfg.checkpoint_policy,
             sla_secs: rt.cfg.sla.as_secs(),
             ..ErasurePolicy::default()
         });

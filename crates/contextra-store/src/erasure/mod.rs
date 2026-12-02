@@ -6,7 +6,6 @@
 //! - Zustandsloser Löschfilter (`EraseFilter`) für MemTable, Flush, Compaction und Replay
 //! - Physisches Entfernen in MemTable (`MemTable::retain`), SSTables (1:1-Rewrite) und WAL-Schnitt
 //! - Atomare Pending-Delete-Liste (`pending-delete.list`) für crashsichere Datei-Entsorgung
-//! - Tamper-evidentes Audit-Ledger (`ledger.log`) außerhalb des Datenverzeichnisses
 //!
 //! ## Öffentliche Fläche
 //! Ausschließlich [`StoreErasureKernel`], [`StoreErasureConfig`] und [`BootReport`] sind `pub`.
@@ -14,7 +13,6 @@
 pub(crate) mod filter;
 pub(crate) mod gate;
 pub(crate) mod journal;
-pub(crate) mod ledger;
 pub(crate) mod pending;
 pub(crate) mod purge_lsm;
 
@@ -23,7 +21,6 @@ use crate::erasure::gate::{GatePhase, JobGate, StoreGate};
 use crate::erasure::journal::{
     decode_resolved_scope, encode_resolved_scope, layer_sort_key, Journal, JournalRecord,
 };
-use crate::erasure::ledger::{validate_external_ledger_path, StoreLedger};
 use crate::erasure::pending::PendingDelete;
 use crate::erasure::purge_lsm::{
     build_filter, collect_temp_file_paths, erase_compact_tick, erase_wal_cut, purge_memtables,
@@ -35,12 +32,11 @@ use contextra_ports::erasure::{
     PurgeCx, PurgeOutcome, ResolvedScope, SealReceipt,
 };
 use contextra_ports::gate::ReadGate;
-use contextra_ports::ledger::{LedgerAnchor, LedgerDraft, LedgerSink};
 use contextra_ports::scanner::{LayerScanner, LayerWitness, ScanTechnique, WitnessLayer};
 use contextra_ports::BoxFuture;
 use contextra_types::{
     Cursor, ErasureError, ErasureException, ErasureId, ErasurePolicy, ErasureState, ErasureStatus,
-    Guarantee, LayerErrorKind, LayerProgress, LayerState, LayerStatus, Seq, TargetKind, Timestamp,
+    Guarantee, LayerErrorKind, LayerProgress, LayerState, LayerStatus, Seq, TargetKind,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -48,7 +44,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use tokio::sync::Mutex;
 
-const DEFAULT_RESERVE_BYTES: u64 = 8 * 1024 * 1024;
+const DEFAULT_RESERVE_BYTES: u64 = 64 * 1024;
 const DEFAULT_MAX_OPEN_JOBS: u32 = 64;
 const DEFAULT_MAX_PLAN_BYTES: u32 = 16 * 1024 * 1024;
 const DEFAULT_ERASE_IO_SHARE: f32 = 0.5;
@@ -58,14 +54,12 @@ const JOURNAL_COMPACT_COMPLETED_THRESHOLD: u64 = 64;
 
 /// Konfiguration für den [`StoreErasureKernel`] (§3.1).
 ///
-/// Besitzt bewusst kein `Default`, da `dir` explizit vom Datenpfad abgeleitet werden muss.
+/// Besitzt bewusst kein `Default`, da `dir` explizit vom Datenpfad abgeleitet muss.
 #[derive(Clone, Debug)]
 pub struct StoreErasureConfig {
     /// Ablageverzeichnis für Journal und Pending-Delete-Liste (`<data_dir>/erasure`).
     pub dir: PathBuf,
-    /// Optionaler Pfad für das Audit-Ledger (`None` = Profil Standard, `Some(p)` muss außerhalb von `<data_dir>` liegen).
-    pub ledger_path: Option<PathBuf>,
-    /// Vorab reservierter Speicherplatz für das Journal (Default: 8 MiB).
+    /// Vorab reservierter Speicherplatz für das Journal (Default: 64 KiB, lazy bei erstem Job).
     pub reserve_bytes: u64,
     /// Maximale Anzahl gleichzeitiger nicht-terminaler Aufträge (Default: 64).
     pub max_open_jobs: u32,
@@ -75,8 +69,6 @@ pub struct StoreErasureConfig {
     pub erase_io_share: f32,
     /// Schwellwert für Wiederholungsversuche bei Pending-Delete vor Alarmierung (Default: 10).
     pub pending_retry_limit: u32,
-    /// Erzwingt externes Ledger außerhalb des Datenverzeichnisses (Profil Regulated).
-    pub require_external_ledger: bool,
 }
 
 impl StoreErasureConfig {
@@ -84,13 +76,11 @@ impl StoreErasureConfig {
     pub fn for_data_dir(data_dir: &Path) -> Self {
         Self {
             dir: data_dir.join("erasure"),
-            ledger_path: None,
             reserve_bytes: DEFAULT_RESERVE_BYTES,
             max_open_jobs: DEFAULT_MAX_OPEN_JOBS,
             max_plan_bytes: DEFAULT_MAX_PLAN_BYTES,
             erase_io_share: DEFAULT_ERASE_IO_SHARE,
             pending_retry_limit: DEFAULT_PENDING_RETRY_LIMIT,
-            require_external_ledger: false,
         }
     }
 }
@@ -135,7 +125,6 @@ pub(crate) struct Job {
     pub requested_at: u64,
     pub gated_at: Option<u64>,
     pub sealed_at: Option<u64>,
-    pub ledger_index: Option<u64>,
     pub purge_started: bool,
     pub keys_destroyed: bool,
     pub sealed_flag: Arc<AtomicBool>,
@@ -231,7 +220,6 @@ impl Job {
             requested_at: self.requested_at,
             gated_at: self.gated_at,
             sealed_at: self.sealed_at,
-            ledger_index: self.ledger_index,
         }
     }
 
@@ -297,7 +285,6 @@ pub struct StoreErasureKernel {
     deps: OnceLock<StoreDeps>,
     gate: Arc<StoreGate>,
     pending: Arc<PendingDelete>,
-    ledger: Option<Arc<StoreLedger>>,
     state: Arc<Mutex<KernelState>>,
     /// Synchroner Snapshot für `open_jobs()` und `status()` ohne `.await` auf Rang 150.
     status_cache: Arc<parking_lot::RwLock<BTreeMap<ErasureId, ErasureStatus>>>,
@@ -358,11 +345,10 @@ impl StoreErasureKernel {
         }
         Ok((scope, attempt))
     }
-    /// Öffnet den Erasure-Kernel, validiert Journal & Ledger und rekonstruiert aktive Gates (§5.4).
+    /// Öffnet den Erasure-Kernel, validiert das Journal und rekonstruiert aktive Gates (§5.4).
     ///
     /// # Fehler
-    /// Liefert [`ErasureError::InvalidTarget`] bei verletzter `require_external_ledger`-Regel
-    /// oder [`ErasureError::Io`] bei Basis-Verzeichnisfehlern.
+    /// Liefert [`ErasureError::Io`] bei Basis-Verzeichnisfehlern.
     /// Bei korruptem Journal startet der Kernel im Fail-Closed-Modus (`BootReport::fail_closed = true`).
     ///
     /// # Crash
@@ -375,38 +361,24 @@ impl StoreErasureKernel {
         health: Arc<parking_lot::RwLock<crate::lsm::engine::StorageHealth>>,
         clock: Arc<parking_lot::RwLock<Arc<dyn contextra_ports::Clock>>>,
         key_source: &dyn KeyMaterialSource,
-        anchor: Option<Arc<dyn LedgerAnchor>>,
     ) -> Result<(Self, BootReport), ErasureError> {
-        if cfg.require_external_ledger {
-            let Some(ref lp) = cfg.ledger_path else {
-                return Err(ErasureError::InvalidTarget(
-                    "require_external_ledger requires ledger_path to be set",
-                ));
-            };
-            validate_external_ledger_path(lp, &data_dir)?;
-        } else if let Some(ref lp) = cfg.ledger_path {
-            validate_external_ledger_path(lp, &data_dir)?;
+        // Alt-Verzeichnis-Kompatibilität (SPEC §5.5): altes ledger.log protokollieren und ignorieren.
+        let legacy_ledger = cfg.dir.join("ledger.log");
+        if io.exists(&legacy_ledger).await.unwrap_or(false) {
+            tracing::info!(
+                path = %legacy_ledger.display(),
+                "ignoring legacy erasure ledger.log (D-34 Rev. 6 / SPEC §5.5)"
+            );
         }
 
-        // Schlüsselmaterial ableiten (§11.1) — niemals aus Konstanten.
+        // Schlüsselmaterial für Summary-HMACs ableiten — niemals aus Konstanten.
         let mut prk = [0u8; 32];
         key_source
             .fill_key_bytes(&mut prk)
             .map_err(|e| ErasureError::Io(e.to_string()))?;
-        let mut ledger_key = [0u8; 32];
         let mut erasure_log_key = [0u8; 32];
-        contextra_crypto::hkdf_expand(&prk, b"ctx-ledger-mac-v1", &mut ledger_key)
-            .map_err(|e| ErasureError::Io(e.to_string()))?;
         contextra_crypto::hkdf_expand(&prk, b"ctx-erasure-log-v1", &mut erasure_log_key)
             .map_err(|e| ErasureError::Io(e.to_string()))?;
-
-        let ledger = if let Some(ref ledger_dir) = cfg.ledger_path {
-            Some(Arc::new(
-                StoreLedger::open(io.clone(), ledger_dir.clone(), ledger_key, anchor).await?,
-            ))
-        } else {
-            None
-        };
 
         let pending = Arc::new(
             PendingDelete::open(
@@ -457,7 +429,6 @@ impl StoreErasureKernel {
                 deps: OnceLock::new(),
                 gate,
                 pending,
-                ledger,
                 state: Arc::new(Mutex::new(ks)),
                 status_cache: Arc::new(parking_lot::RwLock::new(BTreeMap::new())),
                 open_views_cache: Arc::new(parking_lot::RwLock::new(Vec::new())),
@@ -524,7 +495,6 @@ impl StoreErasureKernel {
             deps: OnceLock::new(),
             gate,
             pending,
-            ledger,
             state: Arc::new(Mutex::new(ks)),
             status_cache: Arc::new(parking_lot::RwLock::new(status_map)),
             open_views_cache: Arc::new(parking_lot::RwLock::new(open_views)),
@@ -581,6 +551,7 @@ impl StoreErasureKernel {
                         docs: Vec::new(),
                         plan_hash: [0u8; 32],
                         unprovenanced: 0,
+                        expected_layers: Vec::new(),
                     }),
                     policy: policy.clone(),
                     expected_layers: Vec::new(),
@@ -596,7 +567,6 @@ impl StoreErasureKernel {
                     requested_at: *ts,
                     gated_at: None,
                     sealed_at: None,
-                    ledger_index: None,
                     purge_started: false,
                     keys_destroyed: false,
                     sealed_flag: Arc::new(AtomicBool::new(false)),
@@ -719,18 +689,12 @@ impl StoreErasureKernel {
             }
             JournalRecord::Sealed {
                 id,
-                ledger_index,
                 guarantee,
                 exceptions,
             } => {
                 if let Some(job) = jobs.get_mut(id) {
                     job.transition_to(ErasureState::Sealed)?;
                     job.sealed_flag.store(true, Ordering::Release);
-                    job.ledger_index = if *ledger_index >= 0 {
-                        Some(*ledger_index as u64)
-                    } else {
-                        None
-                    };
                     job.guarantee_reached = Guarantee::new(
                         (guarantee & 1) != 0,
                         (guarantee & 2) != 0,
@@ -967,11 +931,6 @@ impl ErasureKernel for StoreErasureKernel {
     ) -> BoxFuture<'a, Result<AcceptReceipt, ErasureError>> {
         Box::pin(async move {
             req.target.validate()?;
-            if let Some(ref ledger) = self.ledger {
-                if ledger.is_corrupt() {
-                    return Err(ErasureError::LedgerCorrupt);
-                }
-            }
 
             let mut ks = self.state.lock().await;
             if ks.journal.is_poisoned() {
@@ -1004,7 +963,12 @@ impl ErasureKernel for StoreErasureKernel {
                 ));
             }
 
-            let expected_layers = Self::default_expected_layers();
+            let mut expected_layers = Self::default_expected_layers();
+            for layer in &plan.expected_layers {
+                if !expected_layers.contains(layer) {
+                    expected_layers.push(layer.clone());
+                }
+            }
             let now = self.clock.read().now_unix_nanos();
             let target_hash = *blake3::hash(&req.target.canonical_bytes()).as_bytes();
 
@@ -1066,7 +1030,6 @@ impl ErasureKernel for StoreErasureKernel {
                 requested_at: now,
                 gated_at: None,
                 sealed_at: None,
-                ledger_index: None,
                 purge_started: false,
                 keys_destroyed: false,
                 sealed_flag: Arc::new(AtomicBool::new(false)),
@@ -1299,11 +1262,8 @@ impl ErasureKernel for StoreErasureKernel {
         w: &'a [LayerWitness],
     ) -> BoxFuture<'a, Result<SealReceipt, ErasureError>> {
         Box::pin(async move {
-            // Vorprüfung & Daten aus KernelState extrahieren, ohne Rang 150 über Ledger-Append zu halten?
-            // Ledger-Append benötigt fsync auf externer Datei, daher zuerst Zustand prüfen:
             let (
                 expected_layers,
-                plan_hash,
                 unprovenanced,
                 gated_seq,
                 keys_destroyed,
@@ -1321,7 +1281,6 @@ impl ErasureKernel for StoreErasureKernel {
                 }
                 (
                     job.expected_layers.clone(),
-                    job.plan.plan_hash,
                     job.plan.unprovenanced,
                     job.gated_seq,
                     job.keys_destroyed,
@@ -1410,28 +1369,6 @@ impl ErasureKernel for StoreErasureKernel {
             let guarantee = Guarantee::new(gated, purged, crypto_erased)?;
 
             let now = self.clock.read().now_unix_nanos();
-            let id_hmac = contextra_crypto::ledger_mac(&self.erasure_log_key, &id.0)
-                .map_err(|e| ErasureError::Io(e.to_string()))?;
-
-            // (5) Zuerst Ledger-Append, danach Sealed ins Journal (§11.2.5, CP-10)
-            let ledger_index = if let Some(ref ledger) = self.ledger {
-                let draft = LedgerDraft {
-                    erasure_id_hmac: id_hmac,
-                    guarantee,
-                    layers_root,
-                    exceptions: exceptions.clone(),
-                    plan_hash,
-                    policy_version: 1,
-                    completed_at: Timestamp::new(now / 1_000),
-                };
-                let entry = ledger.append(draft).await?;
-                if let Ok(head) = ledger.head().await {
-                    ledger.publish_anchor_best_effort(head);
-                }
-                Some(entry.index)
-            } else {
-                None
-            };
 
             let mut g_byte = 0u8;
             if guarantee.gated {
@@ -1451,7 +1388,6 @@ impl ErasureKernel for StoreErasureKernel {
             };
             let r_seal = JournalRecord::Sealed {
                 id,
-                ledger_index: ledger_index.map(|i| i as i64).unwrap_or(-1),
                 guarantee: g_byte,
                 exceptions: exceptions.clone(),
             };
@@ -1484,7 +1420,6 @@ impl ErasureKernel for StoreErasureKernel {
                 job_mut.transition_to(ErasureState::Sealed)?;
                 job_mut.sealed_at = Some(now);
                 job_mut.sealed_flag.store(true, Ordering::Release);
-                job_mut.ledger_index = ledger_index;
                 job_mut.guarantee_reached = guarantee;
                 job_mut.exceptions = exceptions.clone();
                 job_mut.layer_remaining = remaining_map;
@@ -1499,7 +1434,6 @@ impl ErasureKernel for StoreErasureKernel {
                 id,
                 guarantee,
                 exceptions,
-                ledger_index,
             })
         })
     }

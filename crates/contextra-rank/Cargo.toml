@@ -8,7 +8,7 @@ edition.workspace = true
 autotests = false
 license.workspace = true
 rust-version.workspace = true
-description = "4-Signal Fusion, Isotonic & Platt Calibration, and Drift Detection for Contextra Cognitive OS"
+description = "Multi-Signal Fusion (RRF) and Isotonic Calibration for Contextra"
 
 [package.metadata.contextra]
 ring = "0"
@@ -18,7 +18,6 @@ klasse = "A"
 default = ["std", "types-compat"]
 std = []
 types-compat = ["dep:contextra-types", "dep:contextra-ports"]
-dibud = []
 
 [dependencies]
 contextra-types = { workspace = true, optional = true }

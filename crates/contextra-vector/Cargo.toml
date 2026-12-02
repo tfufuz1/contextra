@@ -32,22 +32,18 @@ thiserror = { workspace = true }
 blake3 = { workspace = true }
 
 [features]
-default = ["std", "ports-compat"]
+default = ["std", "mmap", "simd", "ports-compat"]
 std = []
 serde = []
 tracing = []
 inspect = []
-experimental = ["experimental-diskann", "experimental-rabitq", "experimental-predicate-augmented-search"]
+simd = []
 mmap = ["dep:memmap2", "dep:contextra-sys"]
-diskann = ["experimental-diskann"]
-quantize-rabitq = ["experimental-rabitq"]
 ports-compat = [
     "dep:contextra-ports",
     "dep:contextra-types",
 ]
 docid-128 = []
-experimental-diskann = ["dep:memmap2"]
-experimental-rabitq = []
 experimental-predicate-augmented-search = []
 graph = []
 # ACHTUNG: partial-index-rebuild aktiviert den lokalen Partial-Rebuild-Pfad (F-02).
@@ -89,10 +85,6 @@ name = "audit_benchmarks"
 harness = false
 
 [[bench]]
-name = "flush_threshold_amplification"
-harness = false
-
-[[bench]]
 name = "partial_rebuild_recall_bench"
 harness = false
 required-features = ["partial-index-rebuild"]
@@ -109,34 +101,9 @@ harness = false
 name = "overfetch_selectivity"
 harness = false
 
-[[bench]]
-name = "filtered_search_selectivity_bench"
-harness = false
-required-features = ["experimental-diskann"]
-
-[[test]]
-name = "diskann_fault_injection_test"
-required-features = ["experimental-diskann"]
-
-[[test]]
-name = "diskann_corruption_fallback_test"
-required-features = ["experimental-diskann"]
-
-[[test]]
-name = "diskann_recall_test"
-required-features = ["experimental-diskann"]
-
 [[test]]
 name = "mmap_toctou_test"
-required-features = ["experimental-diskann"]
-
-[[test]]
-name = "quantize_persistence_audit"
-required-features = ["experimental-diskann"]
-
-[[test]]
-name = "recall_audit"
-required-features = ["experimental-diskann"]
+required-features = ["mmap"]
 
 [[test]]
 name = "docid_128_hnsw"

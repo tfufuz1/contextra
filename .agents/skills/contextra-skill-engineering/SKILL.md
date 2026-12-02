@@ -20,14 +20,17 @@ Basiert auf Three-Tier Progressive Disclosure (Anthropic), Minimal-Context-Prinz
 
 - `AGENTS.md` bleibt die einzige kanonische Normquelle (`<= 150` Zeilen in `verify.sh`).
 - `.gemini/GEMINI.md` referenziert `@../AGENTS.md` ohne Textduplikation.
+- `CLAUDE.md` importiert `@AGENTS.md`; `.claude/skills` ist ein Symlink auf `.agents/skills`, `.claude/agents/*.md` sind aus `.agents/agents/` generiert. Hooks unter `.agents/hooks/` sprechen beide Protokolle (Antigravity + Claude Code via `--claude`).
 - Jede neue `KNOWLEDGE.md`-Erkenntnis wird nur dann zum Skill/Hook, wenn sie wiederkehrend ist und nicht bereits durch `Cargo.toml`/`clippy.toml`/`verify.sh` erzwungen wird.
 
 ## 3. Deterministisches Audit (Tier-3 Helper)
 
-Nach jeder Änderung an `.agents/` oder `.gemini/` ausführen:
+Nach jeder Änderung an `.agents/`, `.gemini/` oder `.claude/` ausführen:
 
 ```bash
 python3 .agents/skills/contextra-skill-engineering/scripts/audit_skills.py
+python3 .agents/skills/contextra-skill-engineering/scripts/sync_claude_bridge.py          # .claude/ regenerieren
+python3 .agents/skills/contextra-skill-engineering/scripts/sync_claude_bridge.py --check  # Drift-Gate
 ```
 
 Und anschließend `./scripts/verify.sh --context-only` mit `<promise>COMPLETE</promise>` bestätigen.

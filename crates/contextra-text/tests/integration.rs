@@ -34,8 +34,6 @@ mod pipeline_identity_regression;
 mod posting_roundtrip_tests;
 #[path = "proptest_bm25_invariants.rs"]
 mod proptest_bm25_invariants;
-#[path = "purge_error_injection_tests.rs"]
-mod purge_error_injection_tests;
 #[path = "rca_investigation.rs"]
 mod rca_investigation;
 #[path = "snapshot_concurrency_test.rs"]

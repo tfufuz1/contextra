@@ -10,6 +10,22 @@ use crate::Result;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
 
+/// Vector deletion mode for vector index maintenance (§15).
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum VectorDeleteMode {
+    /// Synchronous graph repair during vector deletion.
+    SynchronousRepair,
+    /// Asynchronous background graph repair during vector deletion.
+    BackgroundRepair,
+}
+
+impl Default for VectorDeleteMode {
+    fn default() -> Self {
+        Self::BackgroundRepair
+    }
+}
+
 /// Statistics for a vector index.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct VectorIndexStats {

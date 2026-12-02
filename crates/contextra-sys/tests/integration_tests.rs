@@ -12,10 +12,9 @@ use std::io::{Read, Write};
 use tempfile::tempdir;
 
 use contextra_sys::{
-    durable_flush_dir, durable_flush_file, ensure_fd_limit, mem_lock, mem_lock_with_policy,
-    mem_unlock, mmap_readonly, set_fd_limit, set_restrictive_file_acl, verify_file_acl_owner_only,
-    write_all_durable, DurableFile, Error, LockedRegions, MemLockPolicy, SealedFile, SealedMap,
-    VaultBuffer,
+    durable_flush_dir, durable_flush_file, ensure_fd_limit, mmap_readonly, set_fd_limit,
+    set_restrictive_file_acl, verify_file_acl_owner_only, write_all_durable, DurableFile, Error,
+    SealedFile, SealedMap,
 };
 
 #[test]
@@ -113,55 +112,6 @@ fn test_mmap_and_sealed_map_lifecycle() {
 }
 
 #[test]
-fn test_memory_locking_and_vault() {
-    let mut secret = vec![0xEFu8; 128];
-    let ptr = secret.as_ptr();
-    let len = secret.len();
-
-    // Raw mem_lock and mem_unlock
-    let lock_res = mem_lock(ptr, len);
-    if lock_res {
-        mem_unlock(ptr as usize, len);
-    }
-
-    // MemLockPolicy Tolerant vs FailClosed
-    let tol_res = mem_lock_with_policy(ptr, len, MemLockPolicy::Tolerant);
-    assert!(tol_res.is_ok());
-
-    // LockedRegions RAII abstraction
-    let mut regions = LockedRegions::new();
-    assert!(regions.is_empty());
-    assert_eq!(regions.len(), 0);
-
-    let locked = regions.lock_slice_with_policy(&secret, true, MemLockPolicy::Tolerant);
-    assert!(locked.is_ok());
-    if let Ok(true) = locked {
-        assert_eq!(regions.len(), 1);
-        assert!(!regions.is_empty());
-    } else {
-        assert_eq!(regions.len(), 0);
-    }
-
-    // Volatile zeroization
-    LockedRegions::zeroize_slice(&mut secret);
-    assert!(secret.iter().all(|&b| b == 0));
-
-    // RAII unlock
-    regions.unlock_all();
-    assert_eq!(regions.len(), 0);
-}
-
-#[test]
-fn test_vault_buffer_allocation_and_zeroize() {
-    let raw = b"integration_test_secret_buffer_bytes_9876";
-    let mut buf = VaultBuffer::allocate_with_policy(raw.len(), MemLockPolicy::Tolerant)
-        .expect("allocate vault buffer");
-    buf.as_mut_slice().copy_from_slice(raw);
-    assert_eq!(&buf[..], raw);
-    drop(buf);
-}
-
-#[test]
 fn test_file_acl_restriction_and_verification() {
     let dir = tempdir().expect("tempdir");
     let file_path = dir.path().join("secure_key.dat");
@@ -197,13 +147,6 @@ fn test_typed_error_conversions() {
     let sync_err = Error::SyncFailed(libc::EIO);
     let io_err: std::io::Error = sync_err.into();
     assert_eq!(io_err.raw_os_error(), Some(libc::EIO));
-
-    let lock_err = Error::MemoryLockFailed {
-        errno: libc::ENOMEM,
-        reason: "failed locking memory",
-    };
-    let io_lock: std::io::Error = lock_err.into();
-    assert_eq!(io_lock.raw_os_error(), Some(libc::ENOMEM));
 
     let poisoned = Error::HandlePoisoned;
     let io_poisoned: std::io::Error = poisoned.into();

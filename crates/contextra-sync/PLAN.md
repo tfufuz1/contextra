@@ -1,17 +1,25 @@
 # PLAN.md — `contextra-sync` (Implementierungs- & Stabilisierungsspezifikation)
 
-> **Stand:** 2026-12-01 · **Basis-HEAD:** `7c4f50b80`
+> **Stand:** 2026-12-02 · **Basis-HEAD:** `b792f7f32`
 > **Normative Basis (`docs/SPEC.md` §2):**
 > 1. `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`: §3.1, §3.2 Nr. 4, §4 `R-2`/`R-3`/`R-5`, §8.1, §9 `R1.2`/`R4.1`)
 > 2. `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-02`, `D-15`)
 > 3. `capabilities.toml:183-195` (Ring 0 / Klasse A, `unsafe_island = false`, `may_depend_on = []`)
-> 4. Verifizierter Codebestand in `crates/contextra-sync/` sowie Konsumenten `crates/contextra-mvcc/` und `crates/contextra-store/` am `HEAD 7c4f50b80`
-> 5. Informative Quellen: `evidence/bench-20261201T030735Z-868a64362/summary.md`
+> 4. Verifizierter Codebestand in `crates/contextra-sync/` sowie Konsumenten `crates/contextra-mvcc/` und `crates/contextra-store/` am `HEAD b792f7f32` (Basis-Audit `7c4f50b80`)
+> 5. **Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2):** `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` (`G-06`, `M-07`), `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` (`B-05`), `evidence/bench-20261201T030735Z-868a64362/summary.md`
 > **Crate-Position:** Ring 0 / Klasse A (`#![forbid(unsafe_code)]`, 0 interne Abhängigkeiten, kein `tokio`)
 
 ---
 
-## 1. Baseline & Evidenz (`HEAD 7c4f50b80`)
+### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
+| Quelle & ID | Befund / Vorgabe für `contextra-sync` | Ziel-WP | `TASKS.md` |
+| --- | --- | --- | --- |
+| Fehlerinventar `M-07` · `SPEC` §3.1, §3.2 Nr. 4, §4 `R-5` | `RwLock::try_{read,write}` unter `cfg(loom)` ergänzen; `store/src/sync.rs` & direktes `parking_lot` in `store`/`mvcc` ablösen (`LeaderCancelGuard::drop` auf `contextra_sync::Mutex`) | `WP-01` | `R1.2` |
+| Fehlerinventar `G-06` · Audit `B-05` · `SPEC` §8.1 | Abgebrochenen `loom__sync`-Deep-Check verbindlich in CI/Nightly-Gate (`.github/workflows/ci.yml`) und `R4.1`-Gesamtlauf verankern | `WP-02` | `R1.2`, `R4.1` |
+
+---
+
+## 1. Baseline & Evidenz (`HEAD b792f7f32`, Basis-Analyse `7c4f50b80`)
 
 ### 1.1 Verifizierter Build-, Lint- & Test-Stand
 - **Formatierung (`cargo fmt -p contextra-sync -- --check`):** **0 Diff-Zeilen** (am `HEAD 7c4f50b80` verifiziert).

@@ -1,0 +1,249 @@
+crate,step,benchmark,laeufe,median_ns,min_ns,max_ns,mad_ns,cv_pct,mean_zu_median,durchsatz_elem_s,durchsatz_byte_s,belastbar,hinweise
+bench,bench__bench__competitive_kv,a_sequential_write_1m/Contextra-LSM/1000000,1,11716707213.000,11716707213.000,11716707213.000,0.000,,1.01,85348.2,,nein,EINZELLAUF
+bench,bench__bench__competitive_kv,a_sequential_write_1m/redb/1000000,1,7765740717.000,7765740717.000,7765740717.000,0.000,,1.01,128770.7,,nein,EINZELLAUF
+bench,bench__bench__competitive_kv,b_random_read_100k/Contextra-LSM/100000,1,178323998.764,178323998.764,178323998.764,0.000,,1.00,560777.0,,nein,EINZELLAUF
+bench,bench__bench__competitive_kv,b_random_read_100k/redb/100000,1,119099954.156,119099954.156,119099954.156,0.000,,1.03,839630.9,,nein,EINZELLAUF
+checkpoint,bench__checkpoint__checkpoint_bench,checkpoint_cache_latency/cache_hit_read,3,125.329,123.364,126.963,1.635,1.44,1.01,,,ja,
+checkpoint,bench__checkpoint__checkpoint_bench,checkpoint_cache_latency/cache_miss_read,3,6267.453,5705.765,6321.070,53.617,5.59,0.98,,,ja,
+checkpoint,bench__checkpoint__checkpoint_bench,checkpoint_creation_latency/create_checkpoint_size_kb/1,3,7808.524,7540.545,8405.321,267.980,5.59,1.01,,,ja,
+checkpoint,bench__checkpoint__checkpoint_bench,checkpoint_creation_latency/create_checkpoint_size_kb/10,3,26440.789,25917.218,27368.248,523.571,2.77,1.00,,,ja,
+checkpoint,bench__checkpoint__checkpoint_bench,checkpoint_creation_latency/create_checkpoint_size_kb/100,3,194734.864,193300.208,194911.781,176.917,0.45,1.05,,,ja,
+checkpoint,bench__checkpoint__checkpoint_bench,checkpoint_rollback/restore_checkpoint,3,2272.532,2180.144,2275.851,3.319,2.42,1.00,,,ja,
+checkpoint,bench__checkpoint__checkpoint_bench,concurrent_checkpoint_throughput/concurrent_writers/1,3,13693.145,13440.965,13763.191,70.045,1.24,1.03,73029.2,,ja,
+checkpoint,bench__checkpoint__checkpoint_bench,concurrent_checkpoint_throughput/concurrent_writers/10,3,78355.547,78223.381,79057.561,132.166,0.57,1.06,127623.4,,ja,
+checkpoint,bench__checkpoint__checkpoint_bench,concurrent_checkpoint_throughput/concurrent_writers/100,3,693972.214,686682.879,694440.346,468.132,0.63,1.03,144098.0,,ja,
+crypto,bench__crypto__crypto_benchmarks,aes_256_gcm_siv_decrypt/1024,3,1504.717,1445.755,1510.301,5.584,2.41,1.00,,680526458.6,ja,
+crypto,bench__crypto__crypto_benchmarks,aes_256_gcm_siv_decrypt/1048576,3,1002876.700,980439.745,1015062.314,12185.614,1.76,1.01,,1045568213.9,ja,
+crypto,bench__crypto__crypto_benchmarks,aes_256_gcm_siv_decrypt/16777216,3,18073742.000,18008785.250,18215993.750,64956.750,0.59,1.01,,928264661.5,ja,
+crypto,bench__crypto__crypto_benchmarks,aes_256_gcm_siv_decrypt/65536,3,62103.917,60927.457,63803.939,1176.459,2.32,1.01,,1055263556.9,ja,
+crypto,bench__crypto__crypto_benchmarks,aes_256_gcm_siv_encrypt/1024,3,1464.623,1394.825,1490.107,25.484,3.40,1.22,,699156175.7,ja,
+crypto,bench__crypto__crypto_benchmarks,aes_256_gcm_siv_encrypt/1048576,3,1005507.810,972854.567,1038274.968,32653.243,3.25,1.01,,1042832278.0,ja,
+crypto,bench__crypto__crypto_benchmarks,aes_256_gcm_siv_encrypt/16777216,3,18057962.250,17984695.000,18178548.500,73267.250,0.54,1.00,,929075815.3,ja,
+crypto,bench__crypto__crypto_benchmarks,aes_256_gcm_siv_encrypt/65536,3,63577.095,61841.412,63971.928,394.833,1.80,1.00,,1030811488.4,ja,
+crypto,bench__crypto__crypto_benchmarks,hkdf_key_derivation_latency,3,1484.606,1464.944,1490.825,6.219,0.91,1.01,,,ja,
+crypto,bench__crypto__crypto_benchmarks,hmac_sha256_integrity_key_derivation,3,256.449,244.712,258.131,1.682,2.89,1.00,,,ja,
+graph,bench__graph__binary_edge_regression,binary_edge_regression/binary_edge_insert/n=1000_e=3000,1,6621137.750,6621137.750,6621137.750,0.000,,1.02,453094.3,,nein,EINZELLAUF
+graph,bench__graph__binary_edge_regression,binary_edge_regression/binary_edge_insert/n=20000_e=60000,1,235965318.500,235965318.500,235965318.500,0.000,,1.01,254274.7,,nein,EINZELLAUF
+graph,bench__graph__binary_edge_regression,binary_edge_regression/binary_edge_insert/n=5000_e=15000,1,48926902.250,48926902.250,48926902.250,0.000,,1.00,306579.8,,nein,EINZELLAUF
+graph,bench__graph__binary_edge_regression,binary_edge_regression/binary_edge_lookup/n=1000_e=3000,1,25.211,25.211,25.211,0.000,,1.00,39665557.5,,nein,EINZELLAUF
+graph,bench__graph__binary_edge_regression,binary_edge_regression/binary_edge_lookup/n=5000_e=15000,1,26.403,26.403,26.403,0.000,,1.00,37875129.1,,nein,EINZELLAUF
+graph,bench__graph__binary_edge_regression,binary_edge_regression/hyperedge_2ary_insert/n=1000_e=3000,1,233695288.500,233695288.500,233695288.500,0.000,,1.00,12837.2,,nein,EINZELLAUF
+graph,bench__graph__binary_edge_regression,binary_edge_regression/hyperedge_2ary_insert/n=5000_e=15000,1,7734876497.500,7734876497.500,7734876497.500,0.000,,1.14,1939.3,,nein,EINZELLAUF
+graph,bench__graph__binary_edge_regression,binary_edge_regression/hyperedge_2ary_lookup/n=1000_e=3000,1,239.880,239.880,239.880,0.000,,1.00,4168752.3,,nein,EINZELLAUF
+graph,bench__graph__binary_edge_regression,binary_edge_regression/hyperedge_2ary_lookup/n=5000_e=15000,1,242.257,242.257,242.257,0.000,,1.01,4127849.4,,nein,EINZELLAUF
+graph,bench__graph__csr_traversal_bench,CSR_Traversal/bfs_2hop/n=10000_e=30000,3,73.706,73.240,78.016,0.466,3.51,1.03,,,ja,
+graph,bench__graph__csr_traversal_bench,CSR_Traversal/bfs_2hop/n=1000_e=3000,3,76.023,70.771,77.468,1.446,4.71,1.28,,,ja,
+graph,bench__graph__csr_traversal_bench,CSR_Traversal/bfs_2hop_with_pending/n=10000_e=30000_p=100,3,77.510,75.966,78.467,0.957,1.63,1.00,,,ja,
+graph,bench__graph__csr_traversal_bench,CSR_Traversal/bfs_2hop_with_pending/n=1000_e=3000_p=100,3,74.556,68.848,74.890,0.333,4.67,0.99,,,ja,
+graph,bench__graph__csr_traversal_bench,CSR_Traversal/get_neighbors/n=10000_e=30000,3,59.674,59.525,60.673,0.150,1.04,1.00,,,ja,
+graph,bench__graph__csr_traversal_bench,CSR_Traversal/get_neighbors/n=1000_e=3000,3,59.903,56.560,60.211,0.308,3.44,0.98,,,ja,
+mvcc,bench__mvcc__mvcc_bench,seq_log_entry_is_visible_o1,5,1.555,1.552,1.570,0.003,0.47,1.01,,,ja,
+mvcc,bench__mvcc__mvcc_bench,snapshot_registry_min_active/min_active_seqno/10,5,0.783,0.736,6.398,0.046,102.54,2.70,,,nein,NICHT BELASTBAR (CV 103 %)
+mvcc,bench__mvcc__mvcc_bench,snapshot_registry_min_active/min_active_seqno/1000,5,0.775,0.735,0.797,0.022,3.42,0.99,,,ja,
+mvcc,bench__mvcc__mvcc_bench,snapshot_registry_min_active/min_active_seqno/100000,5,0.783,0.758,0.791,0.002,1.60,1.01,,,ja,
+mvcc,bench__mvcc__mvcc_bench,snapshot_registry_register_drop/register_and_drop/10,5,179.705,176.608,181.091,0.743,0.93,1.01,,,ja,
+mvcc,bench__mvcc__mvcc_bench,snapshot_registry_register_drop/register_and_drop/1000,5,190.780,189.711,192.894,0.842,0.67,1.00,,,ja,
+mvcc,bench__mvcc__mvcc_bench,snapshot_registry_register_drop/register_and_drop/100000,5,206.617,196.067,209.143,2.067,2.50,1.00,,,ja,
+mvcc,bench__mvcc__mvcc_bench,ssi_commit_throughput,5,239.117,232.797,1348.110,2.910,107.93,1.57,,,nein,NICHT BELASTBAR (CV 108 %)
+mvcc,bench__mvcc__mvcc_bench,ssi_validation_by_read_set_size/validate_disjoint/10,5,445.172,381.440,491.327,46.156,11.37,0.97,,,ja,
+mvcc,bench__mvcc__mvcc_bench,ssi_validation_by_read_set_size/validate_disjoint/100,5,6608.562,6344.608,6976.779,223.556,3.65,1.03,,,ja,
+mvcc,bench__mvcc__mvcc_bench,ssi_validation_by_read_set_size/validate_disjoint/1000,5,96991.074,92528.600,100666.918,1293.233,3.04,1.14,,,ja,
+rank,bench__rank__rank_bench,rank_calibration/calibrate_score_isotonic,5,116.669,109.848,119.775,0.129,3.15,0.99,,,ja,
+rank,bench__rank__rank_bench,rank_calibration/calibrate_score_platt,5,11.537,11.488,11.654,0.037,0.58,1.00,,,ja,
+rank,bench__rank__rank_bench,rank_calibration/isotonic_lookup,5,3.720,3.655,28.085,0.042,127.05,2.32,,,nein,NICHT BELASTBAR (CV 127 %)
+rank,bench__rank__rank_bench,rank_calibration/platt_predict,5,6.661,6.541,50.811,0.076,127.68,2.32,,,nein,NICHT BELASTBAR (CV 128 %)
+rank,bench__rank__rank_bench,rank_fusion/reciprocal_rank_fusion_2x100,5,49818.057,46214.420,50086.667,268.610,3.98,1.00,,,ja,
+rank,bench__rank__rank_bench,rank_fusion/rrf_fuse/2lists_10000docs,5,11459302.600,11380367.000,12017315.000,78935.600,2.42,1.02,,,ja,
+rank,bench__rank__rank_bench,rank_fusion/rrf_fuse/2lists_1000docs,5,525258.000,479057.933,534411.347,8076.624,4.31,1.50,,,ja,
+rank,bench__rank__rank_bench,rank_fusion/rrf_fuse/2lists_100docs,5,50892.656,46523.183,51308.932,416.276,4.07,1.31,,,ja,
+rank,bench__rank__rank_bench,rank_fusion/rrf_fuse/4lists_10000docs,5,15494387.500,14880379.400,15667018.400,172630.900,2.42,0.99,,,ja,
+rank,bench__rank__rank_bench,rank_fusion/rrf_fuse/4lists_1000docs,5,709830.607,701306.405,734045.925,8524.202,1.85,1.01,,,ja,
+rank,bench__rank__rank_bench,rank_fusion/rrf_fuse/4lists_100docs,5,74767.674,71258.420,76753.024,1985.350,3.44,1.89,,,ja,
+rank,bench__rank__rank_bench,rank_fusion/rrf_fuse/8lists_10000docs,5,22588845.000,21566791.667,22624311.667,35466.667,2.05,1.00,,,ja,
+rank,bench__rank__rank_bench,rank_fusion/rrf_fuse/8lists_1000docs,5,1143054.909,1083173.000,9318632.857,46788.824,131.80,2.43,,,nein,NICHT BELASTBAR (CV 132 %)
+rank,bench__rank__rank_bench,rank_fusion/rrf_fuse/8lists_100docs,5,122834.500,121238.123,123448.450,536.487,0.73,1.71,,,ja,
+rank,bench__rank__rank_bench,rank_fusion/weighted_reciprocal_rank_fusion_2x100,5,80545.285,72455.806,631299.161,1122.611,130.55,2.36,,,nein,NICHT BELASTBAR (CV 131 %)
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_bytes_own_simd/1024,5,158.207,148.689,1183.386,8.369,126.34,2.31,6472542114.9,,nein,NICHT BELASTBAR (CV 126 %)
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_bytes_own_simd/128,5,39.922,37.638,40.609,0.686,2.95,1.17,3206216306.8,,ja,
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_bytes_own_simd/384,5,75.111,71.930,75.838,0.727,2.60,0.99,5112431408.4,,ja,
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_bytes_own_simd/768,5,127.692,121.989,940.089,3.510,125.82,2.32,6014466900.7,,nein,NICHT BELASTBAR (CV 126 %)
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_own_simd/1024,5,163.247,157.662,1175.066,3.783,124.66,2.42,6272687341.0,,nein,NICHT BELASTBAR (CV 125 %)
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_own_simd/128,5,39.821,39.010,315.072,0.112,130.11,1.85,3214351246.8,,nein,NICHT BELASTBAR (CV 130 %)
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_own_simd/384,5,74.362,67.158,75.528,0.514,4.67,1.27,5163897408.9,,ja,
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_own_simd/768,5,126.481,120.962,932.858,5.066,126.43,2.03,6072075268.3,,nein,NICHT BELASTBAR (CV 126 %)
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_scalar_autovec/1024,5,782.157,766.830,812.503,15.327,2.36,1.02,1309200081.1,,ja,
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_scalar_autovec/128,5,112.996,109.803,113.514,0.518,1.38,1.00,1132784308.2,,ja,
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_scalar_autovec/384,5,309.601,296.800,312.286,2.016,2.05,1.00,1240307679.3,,ja,
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_scalar_autovec/768,5,593.501,561.512,1084.477,14.388,32.48,1.88,1294016732.3,,nein,NICHT BELASTBAR (CV 32 %)
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_simsimd/1024,5,229.877,215.439,1777.725,1.486,129.30,2.08,4454548471.9,,nein,NICHT BELASTBAR (CV 129 %)
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_simsimd/128,5,44.418,40.531,45.107,0.406,4.18,1.20,2881745434.4,,ja,
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_simsimd/384,5,94.306,89.326,97.174,2.868,3.82,1.01,4071853842.3,,ja,
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_simsimd/768,5,173.646,156.250,178.191,4.546,5.49,0.98,4422803916.9,,ja,
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_bytes_own_simd/1024,5,92.706,84.471,93.844,1.137,4.17,0.99,11045617978.0,,ja,
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_bytes_own_simd/128,5,17.671,16.639,18.464,0.222,3.72,1.35,7243664912.7,,ja,
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_bytes_own_simd/384,5,38.407,35.948,39.669,0.237,3.58,1.09,9998086292.4,,ja,
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_bytes_own_simd/768,5,70.621,69.794,542.988,0.827,128.10,2.33,10875004945.6,,nein,NICHT BELASTBAR (CV 128 %)
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_own_simd/1024,5,91.383,82.027,94.263,2.609,5.50,1.00,11205633654.2,,ja,
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_own_simd/128,5,17.026,16.903,17.432,0.122,1.23,1.01,7518131072.1,,ja,
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_own_simd/384,5,39.336,38.777,39.433,0.097,0.72,1.00,9762055486.1,,ja,
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_own_simd/768,5,71.122,64.233,71.348,0.226,4.37,1.24,10798343562.7,,ja,
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_scalar_autovec/1024,5,255.679,246.847,268.942,2.893,3.10,1.27,4005029644.0,,ja,
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_scalar_autovec/128,5,33.300,32.520,244.086,0.330,125.42,2.26,3843841934.4,,nein,NICHT BELASTBAR (CV 125 %)
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_scalar_autovec/384,5,101.940,100.554,756.986,0.706,125.94,2.49,3766936883.8,,nein,NICHT BELASTBAR (CV 126 %)
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_scalar_autovec/768,5,191.870,189.835,1486.506,2.035,128.47,1.79,4002708313.2,,nein,NICHT BELASTBAR (CV 128 %)
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_simsimd/1024,5,193.097,187.137,196.664,3.566,2.08,1.04,5303020619.8,,ja,
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_simsimd/128,5,24.357,23.995,24.617,0.122,0.93,1.01,5255146822.9,,ja,
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_simsimd/384,5,68.793,68.108,69.476,0.658,0.84,1.04,5581936380.0,,ja,
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_simsimd/768,5,142.085,136.992,143.910,1.825,2.38,1.00,5405231893.6,,ja,
+simd,bench__simd__simd_bench,distance_comparison/dot_product_u8_own_simd/1024,5,68.856,66.016,70.174,0.615,2.31,1.01,14871717791.3,,ja,
+simd,bench__simd__simd_bench,distance_comparison/dot_product_u8_own_simd/128,5,12.812,11.625,13.299,0.486,6.02,1.82,9990318104.8,,ja,
+simd,bench__simd__simd_bench,distance_comparison/dot_product_u8_own_simd/384,5,30.552,29.543,226.143,0.065,126.06,1.80,12568710182.1,,nein,NICHT BELASTBAR (CV 126 %)
+simd,bench__simd__simd_bench,distance_comparison/dot_product_u8_own_simd/768,5,51.568,49.060,54.457,2.507,4.51,1.01,14893099479.4,,ja,
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_bytes_own_simd/1024,5,102.496,89.431,105.327,2.831,6.48,0.97,9990625617.1,,ja,
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_bytes_own_simd/128,5,22.123,21.773,22.193,0.070,0.80,1.00,5785718794.6,,ja,
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_bytes_own_simd/384,5,46.032,45.761,46.733,0.271,0.96,1.01,8341995331.6,,ja,
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_bytes_own_simd/768,5,81.394,76.878,599.829,1.102,126.33,2.27,9435596516.2,,nein,NICHT BELASTBAR (CV 126 %)
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_own_simd/1024,5,104.932,103.462,106.260,1.261,1.10,1.01,9758725657.6,,ja,
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_own_simd/128,5,21.301,19.737,21.611,0.297,3.69,1.00,6009052992.8,,ja,
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_own_simd/384,5,45.845,42.189,46.787,0.471,4.02,0.99,8376057270.6,,ja,
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_own_simd/768,5,79.941,75.446,81.555,1.296,3.09,1.00,9607095796.9,,ja,
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_scalar_autovec/1024,5,267.917,259.677,274.702,1.777,2.02,1.00,3822075940.8,,ja,
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_scalar_autovec/128,5,37.145,34.257,38.305,0.396,4.08,0.99,3445985191.0,,ja,
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_scalar_autovec/384,5,102.953,97.300,104.808,1.549,2.92,1.22,3729843993.4,,ja,
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_scalar_autovec/768,5,200.629,187.236,207.038,4.484,3.92,1.36,3827969939.9,,ja,
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_simsimd/1024,5,201.139,200.382,206.011,0.757,1.15,1.02,5091017397.3,,ja,
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_simsimd/128,5,28.847,28.396,29.252,0.282,1.15,1.00,4437151981.7,,ja,
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_simsimd/384,5,77.321,74.044,80.007,2.521,3.23,1.01,4966309493.3,,ja,
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_simsimd/768,5,151.001,150.610,155.583,0.391,1.39,1.01,5086057733.9,,ja,
+simd,bench__simd__simd_bench,distance_comparison/euclidean_sq_u8_own_simd/1024,5,80.194,76.921,80.669,0.475,1.90,0.99,12768999127.2,,ja,
+simd,bench__simd__simd_bench,distance_comparison/euclidean_sq_u8_own_simd/128,5,14.354,13.720,14.873,0.331,3.06,1.00,8917656036.9,,ja,
+simd,bench__simd__simd_bench,distance_comparison/euclidean_sq_u8_own_simd/384,5,33.302,31.200,34.268,0.966,3.95,1.00,11530968162.6,,ja,
+simd,bench__simd__simd_bench,distance_comparison/euclidean_sq_u8_own_simd/768,5,61.809,56.737,62.985,1.052,4.19,0.99,12425297840.2,,ja,
+store,bench__store__block_cache_bench,BlockCache_MultiThreaded_HotSet/readers_16_threads,3,59339.913,53370.238,60306.081,966.168,6.51,0.98,,,ja,
+store,bench__store__block_cache_bench,BlockCache_MultiThreaded_HotSet/readers_32_threads,3,103748.697,96756.604,103957.214,208.518,4.04,0.99,,,ja,
+store,bench__store__block_cache_bench,BlockCache_MultiThreaded_HotSet/readers_8_threads,3,41364.050,37171.647,41569.273,205.223,6.20,0.97,,,ja,
+store,bench__store__lsm_commit_probe_bench,lsm_commit_probe/single_writer_1put_per_commit,3,5467603262.500,5355725945.500,5943593366.000,111877317.000,5.59,1.05,,,ja,
+store,bench__store__lsm_concurrency_bench,LSM_Concurrent_Commits/commit_tps_writers/1,3,5514628.372,5067063.013,5750294.375,235666.003,6.37,1.04,181.3,,ja,"SETUP_DOMINIERT: Arbeit x32, Zeit x1.13, Fixanteil ~88%: Bench misst Oeffnen/Schliessen, nicht die Last"
+store,bench__store__lsm_concurrency_bench,LSM_Concurrent_Commits/commit_tps_writers/16,3,5646240.849,5619972.423,5726405.506,26268.426,0.98,1.06,2833.7,,ja,"SETUP_DOMINIERT: Arbeit x32, Zeit x1.13, Fixanteil ~88%: Bench misst Oeffnen/Schliessen, nicht die Last"
+store,bench__store__lsm_concurrency_bench,LSM_Concurrent_Commits/commit_tps_writers/32,3,6225537.966,6027719.519,6764040.157,197818.447,6.01,1.03,5140.1,,ja,"SETUP_DOMINIERT: Arbeit x32, Zeit x1.13, Fixanteil ~88%: Bench misst Oeffnen/Schliessen, nicht die Last"
+store,bench__store__lsm_concurrency_bench,LSM_Concurrent_Commits/commit_tps_writers/4,3,6285780.227,5793705.359,6291664.253,5884.026,4.67,0.99,636.4,,ja,"SETUP_DOMINIERT: Arbeit x32, Zeit x1.13, Fixanteil ~88%: Bench misst Oeffnen/Schliessen, nicht die Last"
+store,bench__store__lsm_concurrency_bench,lsm_open_close,3,50450771.500,49641749.000,58544522.000,809022.500,9.31,1.08,,,ja,
+store,bench__store__memtable_bench,MemTable Concurrent Puts/new_full_key_blake3_sharding,3,2151041.000,1872063.852,2270155.867,119114.867,9.74,0.99,,,ja,
+store,bench__store__memtable_bench,MemTable Concurrent Puts/old_first_byte_sharding,3,11970820.500,11802542.000,12505029.200,168278.500,3.03,1.02,,,ja,
+store,bench__store__redb_comparative_bench,mixed_workload/contextra_store_mixed_workload,3,88099849.000,82671310.000,90648667.000,2548818.000,4.68,1.02,,,ja,
+store,bench__store__redb_comparative_bench,mixed_workload/redb_mixed_workload,3,48159741.000,47664512.000,51846011.000,495229.000,4.64,1.12,,,ja,
+store,bench__store__redb_comparative_bench,random_read/contextra_store_random_read,3,909.373,884.933,964.802,24.440,4.45,1.10,,,ja,
+store,bench__store__redb_comparative_bench,random_read/redb_random_read,3,980.219,939.761,1000.092,19.872,3.16,2.00,,,ja,
+store,bench__store__redb_comparative_bench,range_scan/contextra_store_range_scan,3,189325.295,181193.258,196846.007,7520.711,4.14,1.02,,,ja,
+store,bench__store__redb_comparative_bench,range_scan/redb_range_scan,3,49368.664,47513.307,51795.048,1855.357,4.33,1.01,,,ja,
+store,bench__store__redb_comparative_bench,sequential_write/contextra_store_sequential_write,3,620781977.000,610050314.000,624915596.000,4133619.000,1.24,1.02,,,ja,
+store,bench__store__redb_comparative_bench,sequential_write/redb_sequential_write,3,639300378.000,619690559.000,657019442.000,17719064.000,2.92,1.01,,,ja,
+store,bench__store__sstable_bench,sstable_build/streaming_build/5000,3,19579196.250,15805109.750,20176268.250,597072.000,12.80,0.97,,25537309.8,ja,
+store,bench__store__sstable_bench,sstable_lookups/point_lookup_with_cache,3,739.292,672.148,744.685,5.393,5.62,0.98,,,ja,
+store,bench__store__sstable_bench,sstable_lookups/point_lookup_without_cache,3,9404.391,9054.069,9772.938,350.322,3.82,0.99,,,ja,
+store,bench__store__sstable_bench,sstable_scan/sequential_scan/5000,3,206900.680,203592.786,227446.469,3307.894,6.08,1.04,,2416618443.5,ja,
+store,bench__store__wal_bench,WAL_Encryption/batch_preparation/128,5,46521.447,45581.592,47612.278,317.880,1.61,1.03,,,ja,
+store,bench__store__wal_bench,WAL_Encryption/batch_preparation/32,5,12011.902,11928.407,99292.633,83.495,132.56,2.16,,,nein,NICHT BELASTBAR (CV 133 %)
+store,bench__store__wal_bench,WAL_Encryption/batch_preparation/8,5,3317.143,3271.915,3377.768,18.353,1.18,1.05,,,ja,
+store,bench__store__wal_bench,WAL_GroupCommit_Throughput/append_batch_concurrency/window_0us_producers_1,5,5119452.500,4866611.417,5674337.909,89622.333,5.73,1.07,195.3,,ja,
+store,bench__store__wal_bench,WAL_GroupCommit_Throughput/append_batch_concurrency/window_0us_producers_128,5,12011648.200,9918408.500,13498516.400,1486868.200,13.11,1.02,10656.3,,ja,
+store,bench__store__wal_bench,WAL_GroupCommit_Throughput/append_batch_concurrency/window_0us_producers_32,5,11399795.600,10175329.333,14598293.667,854993.933,14.96,1.04,2807.1,,ja,
+store,bench__store__wal_bench,WAL_GroupCommit_Throughput/append_batch_concurrency/window_0us_producers_8,5,10346409.833,9873411.800,11554358.500,472998.033,7.27,1.10,773.2,,ja,
+store,bench__store__wal_bench,WAL_GroupCommit_Throughput/append_batch_concurrency/window_100us_producers_1,5,5031127.680,4886309.500,5437556.222,144818.180,4.62,1.03,198.8,,ja,
+store,bench__store__wal_bench,WAL_GroupCommit_Throughput/append_batch_concurrency/window_100us_producers_128,5,10356081.500,10109599.333,11374130.500,246482.167,4.68,1.18,12359.9,,ja,
+store,bench__store__wal_bench,WAL_GroupCommit_Throughput/append_batch_concurrency/window_100us_producers_32,5,9961333.167,9325128.833,10615232.500,383113.333,5.14,1.02,3212.4,,ja,
+store,bench__store__wal_bench,WAL_GroupCommit_Throughput/append_batch_concurrency/window_100us_producers_8,5,9459093.167,9164909.400,10085565.200,227573.452,3.83,1.18,845.7,,ja,
+store,bench__store__wal_bench,WAL_GroupCommit_Throughput/append_batch_concurrency/window_500us_producers_1,5,5517245.333,5050122.944,5615779.000,98533.667,4.36,1.00,181.2,,ja,
+store,bench__store__wal_bench,WAL_GroupCommit_Throughput/append_batch_concurrency/window_500us_producers_128,5,10523812.500,10092752.833,10912761.833,291354.500,3.05,1.08,12162.9,,ja,
+store,bench__store__wal_bench,WAL_GroupCommit_Throughput/append_batch_concurrency/window_500us_producers_32,5,10348772.800,9758370.000,12746460.400,315497.200,11.16,1.10,3092.2,,ja,
+store,bench__store__wal_bench,WAL_GroupCommit_Throughput/append_batch_concurrency/window_500us_producers_8,5,9518765.167,9143135.833,11260363.600,375629.333,9.84,1.17,840.4,,ja,
+sys,bench__sys__sys_bench,durability/durable_file_sync_data,3,46604.311,45386.276,47326.206,721.894,2.11,1.02,,,ja,
+sys,bench__sys__sys_bench,durability/durable_flush_file_no_meta,3,2051595.611,2049153.137,2658002.813,2442.474,15.57,1.22,,,ja,
+sys,bench__sys__sys_bench,durability/durable_flush_file_with_meta,3,5679845.778,4704547.320,6177988.611,498142.833,13.58,1.02,,,ja,
+sys,bench__sys__sys_bench,durability/write_all_durable_4k,3,32919.086,27042.546,42765.575,5876.540,23.20,1.24,,,ja,
+sys,bench__sys__sys_bench,mmap/mmap_readonly_map,3,9128.558,8189.289,9313.110,184.552,6.79,1.01,,,ja,
+sys,bench__sys__sys_bench,mmap/sealed_file_map_readonly,3,9238.241,7910.070,12690.450,1328.171,24.81,1.09,,,ja,
+testkit,bench__testkit__testkit_bench,fault_vfs_write_and_read,3,129.127,129.056,133.368,0.072,1.89,1.24,,,ja,
+testkit,bench__testkit__testkit_bench,manual_clock_advance_and_read,3,6.543,6.523,7.374,0.020,7.13,1.03,,,ja,
+text,bench__text__text_bench,analyzer_pipeline_long_de,3,488531.950,449042.221,496736.778,8204.828,5.33,0.98,,,ja,
+text,bench__text__text_bench,analyzer_pipeline_long_en,3,262929.472,257551.947,265461.757,2532.285,1.54,1.00,,,ja,
+text,bench__text__text_bench,analyzer_pipeline_short_de,3,3682.080,3553.579,3694.652,12.571,2.14,0.99,,,ja,
+text,bench__text__text_bench,analyzer_pipeline_short_en,3,1341.459,1299.353,1354.735,13.275,2.17,1.06,,,ja,
+text,bench__text__text_bench,bm25_score_term,3,11.587,11.510,11.968,0.077,2.10,1.60,,,ja,
+text,bench__text__text_bench,default_tokenizer_sample,3,2965.527,2742.300,3016.004,50.478,5.01,1.61,,,ja,
+text,bench__text__text_bench,german_morph_tokenizer_sample,3,5547.344,4979.999,5706.563,159.219,7.06,0.99,,,ja,
+vector,bench__vector__acorn_vs_post_filter,ACORN_Vs_PostFilter_Baseline/selectivity_01_percent,3,2642.907,2622.399,3193.408,20.509,11.49,1.06,,,ja,
+vector,bench__vector__acorn_vs_post_filter,ACORN_Vs_PostFilter_Baseline/selectivity_10_percent,3,6604.430,6547.189,6751.063,57.241,1.59,1.57,,,ja,
+vector,bench__vector__acorn_vs_post_filter,ACORN_Vs_PostFilter_Baseline/selectivity_50_percent,3,28158.218,26968.805,32406.671,1189.413,9.80,1.37,,,ja,
+vector,bench__vector__distance_bench,Distances_dim_128/simd_auto_cosine,5,42.653,39.794,43.162,0.509,3.30,1.00,3000951758.0,,ja,
+vector,bench__vector__distance_bench,Distances_dim_128/simd_auto_dot_product,5,22.906,22.321,23.392,0.357,1.88,1.22,5587962848.0,,ja,
+vector,bench__vector__distance_bench,Distances_dim_128/simd_auto_euclidean,5,29.311,28.770,29.644,0.307,1.20,1.02,4367011705.1,,ja,
+vector,bench__vector__distance_bench,Distances_dim_128/simd_scalar_cosine,5,117.967,116.145,118.410,0.262,0.75,1.45,1085051725.6,,ja,
+vector,bench__vector__distance_bench,Distances_dim_128/simd_scalar_dot_product,5,39.558,38.415,40.145,0.386,1.70,1.37,3235730913.4,,ja,
+vector,bench__vector__distance_bench,Distances_dim_128/simd_scalar_euclidean,5,46.621,45.909,46.763,0.142,0.73,1.90,2745568091.5,,ja,
+vector,bench__vector__distance_bench,Distances_dim_128/vector_public_cosine,5,63.016,60.645,63.753,0.209,1.91,1.36,2031234516.4,,ja,
+vector,bench__vector__distance_bench,Distances_dim_128/vector_public_dot_product,5,46.738,43.806,47.522,0.784,3.24,0.99,2738664450.1,,ja,
+vector,bench__vector__distance_bench,Distances_dim_128/vector_public_euclidean,5,51.941,46.317,52.212,0.271,4.96,0.99,2464323569.7,,ja,
+vector,bench__vector__distance_bench,Distances_dim_128/vector_trusted_cosine,5,40.916,38.695,337.529,1.353,132.84,2.45,3128347421.2,,nein,NICHT BELASTBAR (CV 133 %)
+vector,bench__vector__distance_bench,Distances_dim_128/vector_trusted_dot_product,5,20.205,20.121,20.415,0.084,0.59,1.00,6335030504.1,,ja,
+vector,bench__vector__distance_bench,Distances_dim_128/vector_trusted_euclidean,5,24.354,23.862,24.666,0.312,1.31,1.01,5255868367.7,,ja,
+vector,bench__vector__distance_bench,Distances_dim_1536/simd_auto_cosine,5,225.145,224.085,236.510,1.060,2.76,1.02,6822255996.8,,ja,
+vector,bench__vector__distance_bench,Distances_dim_1536/simd_auto_dot_product,5,148.905,147.966,149.381,0.086,0.35,1.31,10315280462.7,,ja,
+vector,bench__vector__distance_bench,Distances_dim_1536/simd_auto_euclidean,5,154.962,148.218,159.845,4.751,3.06,1.00,9912103783.5,,ja,
+vector,bench__vector__distance_bench,Distances_dim_1536/simd_scalar_cosine,5,1208.993,1161.376,1225.501,16.508,2.19,0.99,1270479037.0,,ja,
+vector,bench__vector__distance_bench,Distances_dim_1536/simd_scalar_dot_product,5,411.142,391.135,3034.105,20.007,99.30,3.05,3735937222.2,,nein,NICHT BELASTBAR (CV 99 %)
+vector,bench__vector__distance_bench,Distances_dim_1536/simd_scalar_euclidean,5,406.734,403.550,411.703,2.410,0.82,1.01,3776420529.5,,ja,
+vector,bench__vector__distance_bench,Distances_dim_1536/vector_public_cosine,5,412.939,385.985,2956.972,4.019,124.42,2.13,3719679294.5,,nein,NICHT BELASTBAR (CV 124 %)
+vector,bench__vector__distance_bench,Distances_dim_1536/vector_public_dot_product,5,319.269,312.742,322.321,1.995,1.14,1.00,4810987088.8,,ja,
+vector,bench__vector__distance_bench,Distances_dim_1536/vector_public_euclidean,5,325.199,317.155,2400.063,8.044,125.57,2.29,4723259430.9,,nein,NICHT BELASTBAR (CV 126 %)
+vector,bench__vector__distance_bench,Distances_dim_1536/vector_trusted_cosine,5,231.770,208.744,234.111,2.341,4.65,0.99,6627247920.1,,ja,
+vector,bench__vector__distance_bench,Distances_dim_1536/vector_trusted_dot_product,5,143.596,142.568,145.549,1.029,0.90,1.02,10696645362.5,,ja,
+vector,bench__vector__distance_bench,Distances_dim_1536/vector_trusted_euclidean,5,150.852,139.847,154.972,4.120,4.34,0.99,10182137534.7,,ja,
+vector,bench__vector__distance_bench,Distances_dim_384/simd_auto_cosine,5,77.080,75.623,566.787,1.147,125.64,1.94,4981860843.4,,nein,NICHT BELASTBAR (CV 126 %)
+vector,bench__vector__distance_bench,Distances_dim_384/simd_auto_dot_product,5,45.593,44.096,337.457,1.497,98.97,2.62,8422363534.0,,nein,NICHT BELASTBAR (CV 99 %)
+vector,bench__vector__distance_bench,Distances_dim_384/simd_auto_euclidean,5,51.370,50.655,53.360,0.484,1.96,1.02,7475108555.2,,ja,
+vector,bench__vector__distance_bench,Distances_dim_384/simd_scalar_cosine,5,313.343,310.817,323.699,2.526,1.68,1.15,1225494147.5,,ja,
+vector,bench__vector__distance_bench,Distances_dim_384/simd_scalar_dot_product,5,110.537,109.238,111.748,0.857,0.89,1.00,3473950659.5,,ja,
+vector,bench__vector__distance_bench,Distances_dim_384/simd_scalar_euclidean,5,112.379,104.485,115.734,3.355,4.40,0.98,3417006222.5,,ja,
+vector,bench__vector__distance_bench,Distances_dim_384/vector_public_cosine,5,121.609,118.670,123.571,0.650,1.46,1.01,3157652123.1,,ja,
+vector,bench__vector__distance_bench,Distances_dim_384/vector_public_dot_product,5,90.152,88.701,91.814,0.974,1.30,1.00,4259458264.8,,ja,
+vector,bench__vector__distance_bench,Distances_dim_384/vector_public_euclidean,5,101.033,95.703,735.749,1.978,125.12,2.27,3800746328.7,,nein,NICHT BELASTBAR (CV 125 %)
+vector,bench__vector__distance_bench,Distances_dim_384/vector_trusted_cosine,5,75.729,70.348,576.242,0.787,128.28,2.30,5070714992.1,,nein,NICHT BELASTBAR (CV 128 %)
+vector,bench__vector__distance_bench,Distances_dim_384/vector_trusted_dot_product,5,41.965,41.480,42.811,0.342,1.17,1.03,9150469863.2,,ja,
+vector,bench__vector__distance_bench,Distances_dim_384/vector_trusted_euclidean,5,50.195,46.134,51.889,0.821,4.39,1.00,7650203394.0,,ja,
+vector,bench__vector__distance_bench,Distances_dim_768/simd_auto_cosine,5,132.445,124.264,132.873,0.428,3.20,0.98,5798631172.8,,ja,
+vector,bench__vector__distance_bench,Distances_dim_768/simd_auto_dot_product,5,77.369,75.138,77.678,0.309,1.38,1.17,9926424673.6,,ja,
+vector,bench__vector__distance_bench,Distances_dim_768/simd_auto_euclidean,5,88.182,76.943,90.264,2.082,6.42,0.99,8709299952.9,,ja,
+vector,bench__vector__distance_bench,Distances_dim_768/simd_scalar_cosine,5,611.471,574.771,620.597,9.126,3.57,1.17,1255987362.0,,ja,
+vector,bench__vector__distance_bench,Distances_dim_768/simd_scalar_dot_product,5,203.795,193.016,212.648,4.879,3.61,1.01,3768495589.6,,ja,
+vector,bench__vector__distance_bench,Distances_dim_768/simd_scalar_euclidean,5,211.164,208.405,213.766,1.571,1.00,1.00,3636988122.4,,ja,
+vector,bench__vector__distance_bench,Distances_dim_768/vector_public_cosine,5,221.951,211.907,223.129,1.178,2.20,0.99,3460229864.4,,ja,
+vector,bench__vector__distance_bench,Distances_dim_768/vector_public_dot_product,5,156.687,156.037,162.883,0.650,1.99,1.02,4901489412.3,,ja,
+vector,bench__vector__distance_bench,Distances_dim_768/vector_public_euclidean,5,178.284,152.691,178.770,0.486,6.56,0.98,4307735581.2,,ja,
+vector,bench__vector__distance_bench,Distances_dim_768/vector_trusted_cosine,5,130.278,122.538,131.082,0.804,2.82,0.98,5895089525.4,,ja,
+vector,bench__vector__distance_bench,Distances_dim_768/vector_trusted_dot_product,5,74.320,65.570,75.803,1.483,5.61,1.54,10333725655.9,,ja,
+vector,bench__vector__distance_bench,Distances_dim_768/vector_trusted_euclidean,5,87.433,79.426,88.141,0.708,4.71,1.30,8783882012.5,,ja,
+vector,bench__vector__distance_nan_impact_bench,distance_nan_impact/compute_distance_trusted_no_nan_scan,3,141.410,127.810,142.796,1.386,6.03,0.98,,,ja,
+vector,bench__vector__distance_nan_impact_bench,distance_nan_impact/compute_distance_validated_nan_scan,3,232.404,216.632,233.162,0.758,4.10,1.51,,,ja,
+vector,bench__vector__filtered_search_selectivity_bench,FilteredSearch_Selectivity/selectivity_01_percent,5,808816.278,773605.617,833780.014,24963.737,3.14,1.34,,,ja,
+vector,bench__vector__filtered_search_selectivity_bench,FilteredSearch_Selectivity/selectivity_05_percent,5,772474.223,727324.561,790780.426,18306.203,3.28,0.99,,,ja,
+vector,bench__vector__filtered_search_selectivity_bench,FilteredSearch_Selectivity/selectivity_20_percent,5,687565.895,679557.214,719865.816,3316.619,2.26,1.00,,,ja,
+vector,bench__vector__filtered_search_selectivity_bench,FilteredSearch_Selectivity/selectivity_50_percent,5,450319.268,442066.640,2277710.692,3246.814,100.57,2.29,,,nein,NICHT BELASTBAR (CV 101 %)
+vector,bench__vector__hnsw_bench,HNSW_Insertion/insert_100_docs,3,3744431.413,3675028.136,4078119.048,69403.277,5.62,1.03,26706.3,,ja,
+vector,bench__vector__hnsw_bench,HNSW_Search/search_k10,3,28364.462,28044.970,28529.153,164.691,0.87,0.99,,,ja,
+vector,bench__vector__hnsw_bench,HNSW_Search/search_k50,3,28926.729,28860.823,29237.580,65.906,0.69,1.02,,,ja,
+vector,bench__vector__hnsw_delete_search_bench,HNSW_Delete_Search/search_k10/0pct_deleted,5,163403.543,162396.878,170733.810,1006.665,2.22,1.01,,,ja,
+vector,bench__vector__hnsw_delete_search_bench,HNSW_Delete_Search/search_k10/10pct_deleted,5,157562.461,141078.828,163681.179,4024.065,5.70,0.99,,,ja,
+vector,bench__vector__hnsw_delete_search_bench,HNSW_Delete_Search/search_k10/30pct_deleted,5,112827.619,106617.093,872975.556,2203.152,129.36,1.92,,,nein,NICHT BELASTBAR (CV 129 %)
+vector,bench__vector__hnsw_delete_search_bench,HNSW_Delete_Search/search_k10/50pct_deleted,5,77298.535,73934.968,79504.915,720.088,2.65,1.02,,,ja,
+vector,bench__vector__overfetch_selectivity,OverfetchSelectivity/selectivity_1pct,3,133539.560,120631.590,134033.487,493.927,5.87,0.97,,,ja,
+vector,bench__vector__overfetch_selectivity,OverfetchSelectivity/selectivity_20pct,3,174044.381,168412.750,174227.160,182.779,1.92,0.99,,,ja,
+vector,bench__vector__overfetch_selectivity,OverfetchSelectivity/selectivity_5pct,3,145992.186,145422.658,153561.190,569.528,3.06,1.03,,,ja,
+vector,bench__vector__partial_rebuild_recall_bench,Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/0pct_deleted,3,23249582.000,23170152.500,24057531.500,79429.500,2.09,1.15,,,ja,
+vector,bench__vector__partial_rebuild_recall_bench,Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/10pct_deleted,3,27506648.000,27442026.500,27921982.000,64621.500,0.94,1.02,,,ja,
+vector,bench__vector__partial_rebuild_recall_bench,Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/30pct_deleted,3,22094796.000,21921396.000,22150916.500,56120.500,0.54,1.00,,,ja,
+vector,bench__vector__partial_rebuild_recall_bench,Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/50pct_deleted,3,14960826.000,14911979.000,15717810.000,48847.000,2.97,1.01,,,ja,
+vector,bench__vector__sq8_bench,SQ8/asymmetric_dist_cosine,5,1995.302,1878.106,2118.191,55.579,4.61,1.03,,,ja,
+vector,bench__vector__sq8_bench,SQ8/dequantize,5,3276.125,3181.219,24111.560,94.907,98.86,2.95,,,nein,NICHT BELASTBAR (CV 99 %)
+vector,bench__vector__sq8_bench,SQ8/quantize,5,12363.853,11932.021,12695.467,326.094,2.55,1.08,,,ja,
+vector,bench__vector__sq8_bench,SQ8/symmetric_dist_cosine,5,3736.628,3524.432,28183.205,60.959,127.85,2.34,,,nein,NICHT BELASTBAR (CV 128 %)

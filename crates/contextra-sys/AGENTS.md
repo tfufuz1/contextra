@@ -8,6 +8,7 @@
 | Ring / Klasse / Status | Ring 0 / A / **stable** (`unsafe_island = true`) |
 | Unsafe | **Erlaubt (Insel)** — `#![deny(unsafe_op_in_unsafe_fn)]`, `// SAFETY:` Pflicht |
 | Erlaubte interne Abhängigkeiten | **Keine** (`may_depend_on = []` in `capabilities.toml`) |
+| Implementierungsspezifikation (verbindlich, disjunktiv) | [PLAN.md](PLAN.md) *(Sub-Spezifikation aus `docs/SPEC.md` MSA v3.2, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` & `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`)* |
 | Testbefehl | `cargo test -p contextra-sys --locked` |
 
 ## 1. Kontextschonende Lesereihenfolge

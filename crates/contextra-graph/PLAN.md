@@ -1,19 +1,33 @@
 # PLAN.md — `contextra-graph` (Implementierungsspezifikation)
 
-- **Stand:** 2026-12-01
-- **Basis-HEAD:** `7c4f50b80`
+- **Stand:** 2026-12-02
+- **Basis-HEAD:** `b792f7f32` (Detail-Analyse `7c4f50b80`)
 - **Normative Rangfolge (`docs/SPEC.md` §2):**
   1. `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`)
   2. `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-01`…`D-37`)
   3. `capabilities.toml` (Ring `0`, Klasse `A`, `unsafe_island = false`, `may_depend_on = ['contextra-ports', 'contextra-types']`)
-  4. Code am `HEAD 7c4f50b80`
-  5. Informative Evidenz: `evidence/bench-20261201T030735Z-868a64362/logs/049_stress__graph.log`, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md`, `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`
+  4. Code am `HEAD b792f7f32`
+  5. **Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2):** `evidence/bench-20261201T030735Z-868a64362/logs/049_stress__graph.log`, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` (`P-03`, `P-04`, `G-03`, `G-04`, `M-07`), `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` (`B-03`, `P-01`, `WP-P0-4`, `WP-13`)
 - **Begleitdokumente:** `API.md` (externe Grenze), `SPEC.md` (interne Architektur), `STATUS.md` (Live-Board), `AGENTS.md` (Pflegeregeln)
 - **Standard-Gate:** `./scripts/verify.sh -p contextra-graph` (inkl. `cargo fmt --all --check`, `cargo clippy -p contextra-graph --all-targets -- -D warnings`, `cargo test -p contextra-graph --locked`)
 
 ---
 
-## 1. Baseline & Evidenz (am HEAD `7c4f50b80`)
+### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
+| Quelle & ID | Befund / Vorgabe für `contextra-graph` | Ziel-WP | `TASKS.md` |
+| --- | --- | --- | --- |
+| `SPEC` §4 `R-9` | `autotests = false` (`Cargo.toml:8`, `[[test]] = 1` `integration.rs` ab `faa991a9d` umgesetzt); Orphans `contract.rs`/`storage.rs`, optionale Core-Deps & `docid-128`-Forwarding bereinigen | `GR-01` | `R0.1` |
+| Fehlerinventar `G-03` · `SPEC` §4 `R-7`, `D-33` | `scc` (`RUSTSEC-2026-0205`) in `hyperedge.rs` durch `BTreeMap` ersetzen | `GR-02` | `R0.2` |
+| Fehlerinventar `M-07` · `SPEC` §3.2 #2, §5, `D-34` Rev. 6 (`E-34`) | `purger.rs` (`GraphPurger`) entfernen; schlankes `GraphErasure` (`tombstone` + `compact` + `GraphScanner`) für `LayerRegistry` | `GR-03` | `R0.3a` |
+| Fehlerinventar `M-07` · `SPEC` §3.2 `D-33` | ~4,9k LOC tote Module (`apprh/`, `session_dag.rs`, `tl_hfd/`, `consistency_enforcement.rs`, `edge_reinforcement*`, `entity_extraction.rs`, `provider.rs`, `provenance.rs`, `hyperedge_suggest.rs`, `ppr_stream.rs`) löschen | `GR-04` | `R0.3b` |
+| Fehlerinventar `G-03` · `SPEC` §4 `R-7` | `bincode` (`RUSTSEC-2025-0141`) entfernen → handgeschriebene LE-Codecs `CGE3`/`CGP3`/`CGH3` + 0.1.0-Format-Cut-Rebuild | `GR-05` | `R1.3` |
+| Fehlerinventar `P-03`, `P-04`, `G-04` · Audit `B-03`, `P-01`, `WP-P0-4`, `WP-13` · `SPEC` §4 `R-1`, §7.5, §8.3 | `CsrBase` + `GraphDelta` + `GraphWriterState` (`O(E·(N+E))` → amortisiert `O(1)`); Zero-Copy-`SnapshotGraphView` für PPR; 0 `.expect()` in `cow.rs:176,183,283`; 3 Release-Tests in `049_stress__graph.log` beheben | `GR-06`–`GR-09` | `R2.3a` |
+
+---
+
+## 1. Baseline & Evidenz (am HEAD `b792f7f32`, Detail-Analyse `7c4f50b80`)
+
+*(Hinweis zum Fortschritt seit `7c4f50b80`: Commit `faa991a9d` hat `Cargo.toml:8` auf `autotests = false` gesetzt und `tests/integration.rs` gebündelt sowie Anpassungen in `cow.rs`/`inner/mod.rs`/`purger.rs` eingebracht; die offenen Befunde `GR-01`–`GR-09` bleiben anhand des Zielzustands abzuarbeiten.)*
 
 | Bereich | Verifizierter IST-Zustand & Beleg (`Datei:Zeile` / Log) | Auswirkung auf Produktziele (`P2`, `P4`, `P5`) |
 |---|---|---|

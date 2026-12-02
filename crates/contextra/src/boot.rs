@@ -13,7 +13,7 @@ use contextra_types::error::ContextraError;
 /// Repräsentiert die normativen Startphasen B0–B9 gemäß SPEC §13.5.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BootPhase {
-    /// B0: Konfiguration, Tier und Profil prüfen
+    /// B0: Konfiguration prüfen
     B0ConfigValidation,
     /// B1: Datenverzeichnis und Dateisystem-Voraussetzungen
     B1StoragePath,
@@ -95,9 +95,7 @@ pub fn execute_boot_sequence(
     // Phase B6: Lesesperre-Armierung (Leseverkehr vor B6 unzulässig)
     // Wird strukturell im Startup-Prozess als Voraussetzung vor B9 verankert.
 
-    // Phase B7: Saga-Fortsetzungsprüfung
-
-    // Phase B8: Direkter Durchlauf (Lizenz-Gate wurde entfernt, geschützte Funktionen werden immer ausgeführt)
+    // Phase B7/B8: Direkter Anlauf ohne Lizenz-Gate
 
     // Phase B9: Verkehr zugelassen
     Ok(())
