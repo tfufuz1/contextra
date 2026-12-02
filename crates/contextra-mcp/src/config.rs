@@ -8,6 +8,8 @@
 use contextra_ports::{EmbeddingProvider, LlmTextGenerator};
 use contextra_types::ContextraError;
 
+use crate::env_source::{process_env_snapshot, EnvSource};
+
 use std::sync::{Arc, Once};
 
 static EMBEDDING_PROVIDER_DEPRECATION_WARN_ONCE: Once = Once::new();
@@ -111,7 +113,7 @@ pub fn verify_embedding_provider(
 
     // Probe check 3: Norm is plausible (finite, non-zero, within 1e-6..1e6)
     let norm: f32 = vec.iter().map(|x| x * x).sum::<f32>().sqrt();
-    if !norm.is_finite() || norm < 1e-6 || norm > 1e6 {
+    if !norm.is_finite() || !(1e-6..=1e6).contains(&norm) {
         return Err(ContextraError::Internal(format!(
             "Embedding-Selbsttest fehlgeschlagen: Unplausibler Normwert {norm} / Embedding self-test failed: implausible norm {norm}"
         )));
@@ -162,7 +164,7 @@ pub(crate) fn resolve_provider_setting(
 }
 
 /// Embedding provider configuration settings.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct EmbeddingConfig {
     /// Provider type ("mock" in test/dev builds). Unconfigured when empty.
     pub provider: String,
@@ -170,20 +172,16 @@ pub struct EmbeddingConfig {
     pub expected_dim: Option<usize>,
 }
 
-impl Default for EmbeddingConfig {
-    fn default() -> Self {
-        Self {
-            provider: String::new(),
-            expected_dim: None,
-        }
-    }
-}
-
 impl EmbeddingConfig {
     /// Loads configuration from environment variables with fallbacks.
     pub fn from_env() -> Self {
-        let prefixed = std::env::var("CONTEXTRA_EMBEDDING_PROVIDER").ok();
-        let unprefixed = std::env::var("EMBEDDING_PROVIDER").ok();
+        Self::from_source(&process_env_snapshot())
+    }
+
+    /// Lädt die Konfiguration aus einer injizierten Umgebungs-Quelle.
+    pub(crate) fn from_source(env: &dyn EnvSource) -> Self {
+        let prefixed = env.var("CONTEXTRA_EMBEDDING_PROVIDER");
+        let unprefixed = env.var("EMBEDDING_PROVIDER");
         let resolved = resolve_provider_setting(prefixed.as_deref(), unprefixed.as_deref());
 
         if resolved.used_unprefixed_fallback {
@@ -245,25 +243,22 @@ pub fn create_embedding_provider(
 }
 
 /// LLM provider configuration settings.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct LlmConfig {
     /// Provider type ("mock" in test/dev builds). Unconfigured when empty.
     pub provider: String,
 }
 
-impl Default for LlmConfig {
-    fn default() -> Self {
-        Self {
-            provider: String::new(),
-        }
-    }
-}
-
 impl LlmConfig {
     /// Loads configuration from environment variables with fallbacks.
     pub fn from_env() -> Self {
-        let prefixed = std::env::var("CONTEXTRA_LLM_PROVIDER").ok();
-        let unprefixed = std::env::var("LLM_PROVIDER").ok();
+        Self::from_source(&process_env_snapshot())
+    }
+
+    /// Lädt die Konfiguration aus einer injizierten Umgebungs-Quelle.
+    pub(crate) fn from_source(env: &dyn EnvSource) -> Self {
+        let prefixed = env.var("CONTEXTRA_LLM_PROVIDER");
+        let unprefixed = env.var("LLM_PROVIDER");
         let resolved = resolve_provider_setting(prefixed.as_deref(), unprefixed.as_deref());
 
         if resolved.used_unprefixed_fallback {
@@ -405,7 +400,12 @@ impl LlmTextGenerator for MockLlmGenerator {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
 mod tests {
     use super::*;
 
@@ -580,11 +580,56 @@ mod tests {
     fn test_build_generator_mock_success() {
         let config = LlmConfig {
             provider: "mock".to_string(),
-            ..Default::default()
         };
         let generator = config.build_generator().unwrap();
         let rt = tokio::runtime::Runtime::new().unwrap();
         let resp = rt.block_on(generator.generate("hello")).unwrap();
         assert!(resp.contains("[Mock LLM response for: hello]"));
+    }
+
+    fn env_of(pairs: &[(&str, &str)]) -> std::collections::BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn embedding_env_prefixed_set_is_used() {
+        let env = env_of(&[("CONTEXTRA_EMBEDDING_PROVIDER", "mock")]);
+        assert_eq!(EmbeddingConfig::from_source(&env).provider, "mock");
+    }
+
+    #[test]
+    fn embedding_env_unset_yields_empty_provider() {
+        let env = env_of(&[]);
+        assert_eq!(EmbeddingConfig::from_source(&env).provider, "");
+    }
+
+    #[test]
+    fn embedding_env_blank_prefixed_falls_back_to_unprefixed() {
+        let env = env_of(&[
+            ("CONTEXTRA_EMBEDDING_PROVIDER", "   "),
+            ("EMBEDDING_PROVIDER", "mock"),
+        ]);
+        assert_eq!(EmbeddingConfig::from_source(&env).provider, "mock");
+    }
+
+    #[test]
+    fn llm_env_prefixed_set_is_used() {
+        let env = env_of(&[("CONTEXTRA_LLM_PROVIDER", "mock")]);
+        assert_eq!(LlmConfig::from_source(&env).provider, "mock");
+    }
+
+    #[test]
+    fn llm_env_unset_yields_empty_provider() {
+        let env = env_of(&[]);
+        assert_eq!(LlmConfig::from_source(&env).provider, "");
+    }
+
+    #[test]
+    fn llm_env_blank_prefixed_falls_back_to_unprefixed() {
+        let env = env_of(&[("CONTEXTRA_LLM_PROVIDER", "  "), ("LLM_PROVIDER", "mock")]);
+        assert_eq!(LlmConfig::from_source(&env).provider, "mock");
     }
 }

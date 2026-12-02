@@ -1,5 +1,6 @@
 use super::audit::{SecurityAuditLogger, SecurityAuditRecord};
 use super::policy::{PromptInjectionConfig, QuarantinePolicy, DEFAULT_REDACTION_PLACEHOLDER};
+use crate::env_source::{process_env_snapshot, EnvSource};
 use contextra_ports::{Clock, SystemClock};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -216,20 +217,23 @@ impl PromptInjectionGuard {
 
     /// Erstellt eine Instanz basierend auf Umgebungsvariablen.
     pub fn from_env() -> Self {
-        let policy = QuarantinePolicy::from_env();
-        let log_path = std::env::var("CONTEXTRA_MCP_SECURITY_LOG")
-            .ok()
-            .map(PathBuf::from);
+        Self::from_source(&process_env_snapshot())
+    }
+
+    /// Erstellt eine Instanz aus einer injizierten Umgebungs-Quelle.
+    pub(crate) fn from_source(env: &dyn EnvSource) -> Self {
+        let policy = QuarantinePolicy::from_source(env);
+        let log_path = env.var("CONTEXTRA_MCP_SECURITY_LOG").map(PathBuf::from);
         let audit_logger = SecurityAuditLogger::new(log_path);
 
-        if let Ok(config_file) = std::env::var("CONTEXTRA_MCP_INJECTION_CONFIG") {
+        if let Some(config_file) = env.var("CONTEXTRA_MCP_INJECTION_CONFIG") {
             if let Ok(guard) = Self::load_from_file(config_file) {
                 return guard;
             }
         }
 
         let mut patterns = Self::default_patterns();
-        if let Ok(patterns_file) = std::env::var("CONTEXTRA_MCP_PATTERNS_FILE") {
+        if let Some(patterns_file) = env.var("CONTEXTRA_MCP_PATTERNS_FILE") {
             if let Ok(content) = std::fs::read_to_string(&patterns_file) {
                 if let Ok(custom_list) = serde_json::from_str::<Vec<String>>(&content) {
                     for pat in custom_list {
