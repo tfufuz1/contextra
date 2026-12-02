@@ -87,7 +87,8 @@ impl TokenBucket {
         let now = self.clock.monotonic_nanos();
         let total_elapsed_nanos = now.saturating_sub(self.last_reset_nanos);
         let total_elapsed = Duration::from_nanos(total_elapsed_nanos);
-        let allowed_bytes = (total_elapsed.as_secs_f64() * effective_bps as f64) as u64;
+        let allowed_bytes =
+            crate::util::saturating_f64_to_u64(total_elapsed.as_secs_f64() * effective_bps as f64);
         self.bytes_written = self.bytes_written.saturating_sub(allowed_bytes);
         self.last_reset_nanos = now;
     }
@@ -180,7 +181,9 @@ impl StoreIoBudget {
             // Ungenutzten Compaction-Anteil leihen.
             self.max_io_bytes_per_second
         } else {
-            ((self.max_io_bytes_per_second as f64) * (self.erase_io_share as f64)).max(1.0) as u64
+            crate::util::saturating_f64_to_u64(
+                ((self.max_io_bytes_per_second as f64) * (self.erase_io_share as f64)).max(1.0),
+            )
         };
         match hint {
             PressureHint::Normal => base,
@@ -199,7 +202,9 @@ impl StoreIoBudget {
             self.max_io_bytes_per_second
         } else {
             let share = 1.0 - (self.erase_io_share as f64);
-            ((self.max_io_bytes_per_second as f64) * share).max(1.0) as u64
+            crate::util::saturating_f64_to_u64(
+                ((self.max_io_bytes_per_second as f64) * share).max(1.0),
+            )
         }
     }
 }

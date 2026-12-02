@@ -1,7 +1,10 @@
 // ZWECK: Integrationstest für Messung der Blocking-Thread-Pool-Auslastung (blocking_util) und MetricsSink-Emission.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test misst Wanduhr-Latenz; Ablösung durch Clock-Port/`tokio::time::pause` in WP-T2"
+)]
 use contextra_ports::MetricsSink;
 use contextra_store::system_pressure::{SystemPressureMonitor, BLOCKING_UTIL_ELEVATED};
 use parking_lot::RwLock;

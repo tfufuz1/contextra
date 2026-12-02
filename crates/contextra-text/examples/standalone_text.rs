@@ -4,6 +4,7 @@
 //! 1. Text-Normalisierung und deutsche morphologische Komposita-Zerlegung.
 //! 2. Mathematische Relevanzberechnung mit Standard-BM25.
 //! 3. Thread-sicherer In-Memory Volltextindex mit Snapshot-Isolation (`Index<DocKey, str>` & `Maintain`).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use contextra_text::bm25::BM25;
 use contextra_text::contract::DocKey;

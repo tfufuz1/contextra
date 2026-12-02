@@ -4,6 +4,10 @@
 //! Evaluates store durability, crash recovery, and non-corruption invariants under combined
 //! fault injection (task cancellation, memory pressure, bit-flips, crash cycles).
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Chaos-Matrix-Steuerung über Umgebungsvariablen (kein Kernlogik-Pfad)"
+)]
 use contextra_ports::StorageEngine;
 use contextra_store::lsm::{LsmConfig, LsmStorage};
 use contextra_types::{ContextraError, TxId};

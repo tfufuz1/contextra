@@ -4,6 +4,7 @@
 //! - Multi-threaded concurrent readers do not block writers.
 //! - Writers work Copy-on-Write and update `Epoch` monotonically.
 //! - Readers holding an older `IndexSnapshot` see immutable, consistent data.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use contextra_text::bm25::BM25;
 use contextra_text::contract::{DocKey, Epoch};
@@ -21,8 +22,8 @@ fn test_snapshot_concurrent_readers_writers_no_deadlock() {
     // Seed initial documents
     {
         let mut idx = index.write();
-        for i in 1..=50 {
-            let key = DocKey::from(i as u64);
+        for i in 1..=50u64 {
+            let key = DocKey::from(i);
             let text = format!("document {} rust inverted index full text search", i);
             Index::<DocKey, str>::insert(&mut *idx, key, text.as_bytes()).unwrap();
         }
@@ -65,8 +66,8 @@ fn test_snapshot_concurrent_readers_writers_no_deadlock() {
     let writer_handle = {
         let index_clone = Arc::clone(&index);
         thread::spawn(move || {
-            for i in 51..=150 {
-                let key = DocKey::from(i as u64);
+            for i in 51..=150u64 {
+                let key = DocKey::from(i);
                 let text = format!("new doc {} rust benchmark concurrency test", i);
                 {
                     let mut idx = index_clone.write();
@@ -76,8 +77,8 @@ fn test_snapshot_concurrent_readers_writers_no_deadlock() {
             }
 
             // Also test removal and compaction concurrently
-            for i in 1..=20 {
-                let key = DocKey::from(i as u64);
+            for i in 1..=20u64 {
+                let key = DocKey::from(i);
                 let mut idx = index_clone.write();
                 Index::<DocKey, str>::remove(&mut *idx, &key).unwrap();
             }

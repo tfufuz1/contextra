@@ -1,16 +1,16 @@
 //! Deutsche Stoppwörter und Umlaut-Normalisierung.
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
-static GERMAN_STOPWORDS: OnceLock<HashSet<String>> = OnceLock::new();
+static GERMAN_STOPWORDS: OnceLock<BTreeSet<String>> = OnceLock::new();
 
 // ANCHOR[contextra-text:MORPH-007]
 /// Liefert die statische deutsche Stoppwort-Liste.
 ///
 /// Wird per [`OnceLock`] beim ersten Zugriff lazy initialisiert.
 /// Erweitert um hochfrequente deutsche Funktionswörter gemäß DACH-KMU-Domänenanalyse, 2026-09-01.
-pub fn get_german_stopwords() -> &'static HashSet<String> {
+pub fn get_german_stopwords() -> &'static BTreeSet<String> {
     GERMAN_STOPWORDS.get_or_init(|| {
         let words = [
             "nicht", "auch", "noch", "sehr", "mehr", "dann", "beim", "nach", "wenn", "aber",
@@ -19,11 +19,7 @@ pub fn get_german_stopwords() -> &'static HashSet<String> {
             "eine", "einen", "einem", "einer", "des", "dem", "den", "der", "die", "das", "eines",
             "am", "im", "in", "an", "zu", "und", "oder", "auf", "über",
         ];
-        let mut set = HashSet::with_capacity(words.len());
-        for &w in &words {
-            set.insert(w.to_string());
-        }
-        set
+        words.iter().map(|w| (*w).to_string()).collect()
     })
 }
 

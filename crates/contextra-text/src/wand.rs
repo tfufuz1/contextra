@@ -853,10 +853,7 @@ mod tests {
         assert_eq!(query_results.len(), k);
 
         // The top 5 documents should be doc_ids 100, 200, 300, 400, 500 because they match "rare" 5x
-        let top_doc_ids: Vec<u64> = query_results
-            .iter()
-            .map(|(id, _)| id.inner() as u64)
-            .collect();
+        let top_doc_ids: Vec<u64> = query_results.iter().map(|(id, _)| id.inner()).collect();
         assert!(top_doc_ids.contains(&100));
         assert!(top_doc_ids.contains(&200));
         assert!(top_doc_ids.contains(&300));

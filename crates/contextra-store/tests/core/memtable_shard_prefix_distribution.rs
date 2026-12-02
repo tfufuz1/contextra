@@ -4,7 +4,7 @@
 use bytes::Bytes;
 use contextra_store::memtable::{is_in_hash_band, MemTable};
 use contextra_types::TxId;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::ops::Bound;
 
 #[test]
@@ -13,7 +13,7 @@ fn test_memtable_shard_for_monotonicity_and_prefix_distribution() {
         "__col:", "__meta:", "__sys:", "t1:", "t2:", "usr_1:", "usr_2:", "doc:", "vec:", "graph:",
     ];
 
-    let mut shard_distribution: HashMap<usize, Vec<&'static str>> = HashMap::new();
+    let mut shard_distribution: BTreeMap<usize, Vec<&'static str>> = BTreeMap::new();
 
     for &prefix in &prefixes {
         let shard = MemTable::shard_for(prefix.as_bytes());

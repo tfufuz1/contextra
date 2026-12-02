@@ -126,7 +126,7 @@ async fn test_wal_try_append_backpressure_when_queue_full() {
         wal_c1.enqueue_append_batch_locked(batch1, &guard).await
     });
 
-    let _ = rx_in_enqueue1
+    rx_in_enqueue1
         .recv_timeout(Duration::from_secs(5))
         .expect("task_enqueue1 locked");
 

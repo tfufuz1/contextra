@@ -6,6 +6,10 @@
 //! (the only way to get a real restart, since the counter is a static) and verifies that
 //! every key written in every session is still readable afterwards.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Subprozess-/Testlauf-Steuerung über Umgebungsvariablen (kein Kernlogik-Pfad)"
+)]
 use contextra_ports::StorageEngine;
 use contextra_store::lsm::{LsmConfig, LsmStorage};
 use contextra_types::{Result, TxId};

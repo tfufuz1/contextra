@@ -92,8 +92,13 @@ impl CommitStages {
     pub(crate) fn lap(&mut self, stage: Stage) {
         let now = self.clock.monotonic_nanos();
         let slot = stage.index();
-        self.acc[slot] = self.acc[slot].saturating_add(now.saturating_sub(self.last));
-        self.entered[slot] = true;
+        let elapsed = now.saturating_sub(self.last);
+        if let Some(acc) = self.acc.get_mut(slot) {
+            *acc = acc.saturating_add(elapsed);
+        }
+        if let Some(entered) = self.entered.get_mut(slot) {
+            *entered = true;
+        }
         self.last = now;
     }
 
@@ -106,10 +111,10 @@ impl CommitStages {
     pub(crate) fn emit(&self, sink: &dyn MetricsSink) {
         for stage in Stage::ALL {
             let slot = stage.index();
-            if self.entered[slot] {
+            if self.entered.get(slot).copied().unwrap_or(false) {
                 sink.record_histogram(
                     STAGE_METRIC,
-                    nanos_to_secs(self.acc[slot]),
+                    nanos_to_secs(self.acc.get(slot).copied().unwrap_or(0)),
                     &[("stage", stage.label())],
                 );
             }

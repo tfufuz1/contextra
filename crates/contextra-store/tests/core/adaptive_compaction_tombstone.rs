@@ -8,8 +8,10 @@ async fn test_adaptive_compaction_tombstone_protection() {
     let temp_dir = TempDir::new().unwrap();
     let data_path = temp_dir.path().to_path_buf();
 
-    let mut lsm_config = LsmConfig::default();
-    lsm_config.path = data_path.clone();
+    let mut lsm_config = LsmConfig {
+        path: data_path.clone(),
+        ..Default::default()
+    };
     lsm_config.compaction.enable_adaptive_compaction = true;
     lsm_config.compaction.adaptive_read_ratio_threshold = 0.50;
     lsm_config.compaction.min_sstables_per_tier = 2;

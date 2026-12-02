@@ -50,8 +50,10 @@ impl BlockBuilder {
                     *bytes.get(i * 2).unwrap_or(&0),
                     *bytes.get(i * 2 + 1).unwrap_or(&0),
                 ]);
-                let bit_idx = chunk as usize % 256;
-                self.v3_bloom[bit_idx / 64] |= 1u64 << (bit_idx % 64);
+                let bit_idx = usize::from(chunk) % 256;
+                if let Some(word) = self.v3_bloom.get_mut(bit_idx / 64) {
+                    *word |= 1u64 << (bit_idx % 64);
+                }
             }
         }
     }
@@ -153,8 +155,11 @@ impl BlockBuilder {
             if num_bits > 0 {
                 for &(h1, h2) in &self.key_hashes {
                     for i in 0..7u64 {
-                        let bit_idx = (h1.wrapping_add(i.wrapping_mul(h2)) as usize) % num_bits;
-                        bloom_vec[bit_idx / 8] |= 1u8 << (bit_idx % 8);
+                        let bit_idx =
+                            crate::util::hash_index(h1.wrapping_add(i.wrapping_mul(h2)), num_bits);
+                        if let Some(byte) = bloom_vec.get_mut(bit_idx / 8) {
+                            *byte |= 1u8 << (bit_idx % 8);
+                        }
                     }
                 }
             }
@@ -351,7 +356,8 @@ impl SstableBuilder {
             ContextraError::Storage("SstableBuilder file handle already closed".into())
         })?;
         while written < buf.len() {
-            let res = file.write_at(&buf[written..], offset.saturating_add(written as u64));
+            let rest = buf.get(written..).unwrap_or_default();
+            let res = file.write_at(rest, offset.saturating_add(written as u64));
             match res {
                 Ok(0) => {
                     self.poisoned = true;

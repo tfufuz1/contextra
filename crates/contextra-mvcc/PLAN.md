@@ -202,6 +202,19 @@ WP-01 (R0.1: autotests = false ≤ 6 Binaries, Doctest-Fix)
 
 ---
 
+### `WP-06` — Historie-unabhängige SSI-Validierung: verbindliche Performance-Abnahme (`R2.1`, `D-40`, Erratum `E-43`)
+- **Rolle:** Präzisiert und **schließt** `WP-03` Phase C und `WP-04` performanceseitig ab; kein paralleler Umbau, sondern verbindliche Datenstrukturen + Gates.
+- **Ursachen (verifiziert, `HEAD ffd75a6b0`):**
+  1. `validate_point_reads` iteriert je gelesenem Key über **alle** `seq_index`-Buckets (`src/ssi.rs:912`) — `O(R · S)`.
+  2. Je Key `SequenceLog::changes_since` (`src/ssi.rs:947` → `src/seq_log.rs:463-483`): linearer Vollscan des Logs + `Vec`-Allokation — `O(R · N)`. Die Kopplung `with_sequence_log` (`ssi.rs:613`) hat **0 Produktionsaufrufer** (nur `tests/isolation_tests.rs:638`).
+  3. `validate_range_reads` scannt je Präfix alle `committed_writes.keys` einer `AHashMap` (`ssi.rs:982`) — `O(P · K)`.
+  4. Je Validierung `Vec`-Allokation + Sortierung der Read-Einträge (`ssi.rs:1044`), `SeqCst`-Load (`ssi.rs:1041`), `record_commit_keys_with_seq` kopiert jeden Key (`key.to_vec()`).
+  - Messung (R1): `validate_disjoint` 10/100/1000 = 0,45 / 6,6 / **97 µs** (superlinear); in Produktion wächst die Commit-Latenz zusätzlich mit der Historie.
+- **Verbindliche Datenstrukturen:** `CommittedWrites.exact: BTreeMap<Bytes, u64>` (Keys als `Bytes` aus dem Store-Write-Pfad, refcount statt Kopie), `coarse_by_seq: BTreeMap<u64, Vec<Bytes>>` (nur Coarsened-Buckets), Zähler `exact_count`/`coarse_count` (`O(1)` `tracked_count`); `ReadSet.keys`/`prefixes: BTreeMap<Bytes, u64>` (bereits geordnet ⇒ keine Per-Validierung-Sortierung).
+- **Verbindliche Algorithmen:** Punkt-Read: `exact.get(key)` + `coarse_by_seq.range(snapshot+1..)` (nur Präfix-Treffer prüfen); Präfix-Read: `exact.range(prefix..).take_while(starts_with)` + `coarse_by_seq.range(snapshot+1..)`; `pruned_through` mit `Acquire`/`Release`; `with_sequence_log` + `sequence_log`-Feld entfernen (Test auf `record_commit_keys_with_seq` umstellen); `SequenceLog::changes_since` unabhängig davon per `partition_point` (`O(log N + Treffer)`, `M-10`).
+- **Benches (ersetzen `B-1`–`B-5` gemäß `WP-04`):** zusätzlich `ssi_validation_by_history_len/{1k,100k,1m}` (16 Punkt-Reads + 2 Präfixe gegen wachsende Historie disjunkter Keys).
+- **Gate (R1, CV < 15 %):** `validate_disjoint/1000` ≤ **30 µs**; `ssi_validation_by_history_len` 1M/1k ≤ **2,0×** und absolut ≤ **4 µs**; `ssi_commit_throughput` ≤ **250 ns** (keine Regression ggü. 239 ns); Operationszähler-Test (`INV-M7`) belegt `O(R · log K + Treffer)`; Oracle-Proptest 0 False Negatives; `./scripts/verify.sh -p contextra-mvcc -p contextra-store --nextest`.
+
 ## 6. Definition of Done (DoD)
 
 1. **`./scripts/verify.sh -p contextra-mvcc --nextest`** grün; `autotests = false` mit ≤ 6 Integrations-Test-Binaries (`R-9`), **0** `unsafe` (`#![forbid(unsafe_code)]`), **0** Produktions-Panics (`G-04`).

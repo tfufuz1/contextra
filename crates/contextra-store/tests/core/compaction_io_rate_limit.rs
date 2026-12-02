@@ -2,6 +2,10 @@
 //! Verifikation: 1 MB/s Rate Limit auf 2 MB Merge-Daten dauert ≥ 1.8s
 //! und blockiert dabei NICHT parallel laufende Reads.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test misst Wanduhr-Latenz; Ablösung durch Clock-Port/`tokio::time::pause` in WP-T2"
+)]
 use contextra_store::compaction::CompactionConfig;
 use std::time::{Duration, Instant};
 

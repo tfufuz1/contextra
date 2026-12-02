@@ -1,26 +1,27 @@
 #![cfg(feature = "types-compat")]
 //! Integration tests for B-5: Tombstone read evaluation & MVCC snapshot isolation in inverted index search.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use contextra_ports::{BoxFuture, StorageEngine, TextIndex};
 use contextra_text::InvertedIndex;
 use contextra_types::{DocId, Result, TxId};
 use parking_lot::RwLock;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-type MockStoreMap = RwLock<HashMap<Vec<u8>, Vec<(Vec<u8>, u64)>>>;
+type MockStoreMap = RwLock<BTreeMap<Vec<u8>, Vec<(Vec<u8>, u64)>>>;
 
 struct MVCCMockStorage {
     store: MockStoreMap,
-    staged: RwLock<HashMap<TxId, Vec<Vec<u8>>>>,
+    staged: RwLock<BTreeMap<TxId, Vec<Vec<u8>>>>,
     next_seq: std::sync::atomic::AtomicU64,
 }
 
 impl MVCCMockStorage {
     fn new() -> Self {
         Self {
-            store: MockStoreMap::new(HashMap::new()),
-            staged: RwLock::new(HashMap::new()),
+            store: MockStoreMap::new(BTreeMap::new()),
+            staged: RwLock::new(BTreeMap::new()),
             next_seq: std::sync::atomic::AtomicU64::new(1),
         }
     }
@@ -218,7 +219,7 @@ async fn proof_deleted_doc_not_in_search_results() -> Result<()> {
     // Search matches doc 42
     let res = index.search("rust", 10).await?;
     assert_eq!(res.len(), 1);
-    assert_eq!(res[0].doc_id, doc_id);
+    assert_eq!(res.first().expect("index in range").doc_id, doc_id);
 
     // 2. Update document to "python data science" (writes tombstones for "rust", "programming", "language")
     let tx2 = TxId::new(2);
@@ -235,7 +236,7 @@ async fn proof_deleted_doc_not_in_search_results() -> Result<()> {
     // Searching for "python" MUST return doc 42
     let res_python = index.search("python", 10).await?;
     assert_eq!(res_python.len(), 1);
-    assert_eq!(res_python[0].doc_id, doc_id);
+    assert_eq!(res_python.first().expect("index in range").doc_id, doc_id);
 
     // 3. Delete document completely
     let tx3 = TxId::new(3);
@@ -285,7 +286,7 @@ async fn proof_tombstone_snapshot_isolation() -> Result<()> {
         1,
         "Snapshot before update must still return the document for 'architecture'"
     );
-    assert_eq!(res_before[0].doc_id, doc_id);
+    assert_eq!(res_before.first().expect("index in range").doc_id, doc_id);
 
     // At seq_after_update (AFTER update): searching "architecture" MUST NOT find doc 100
     let res_after = index
@@ -299,7 +300,7 @@ async fn proof_tombstone_snapshot_isolation() -> Result<()> {
     // At seq_after_update (AFTER update): searching "performance" MUST find doc 100
     let res_perf = index.search_at("performance", 10, seq_after_update).await?;
     assert_eq!(res_perf.len(), 1);
-    assert_eq!(res_perf[0].doc_id, doc_id);
+    assert_eq!(res_perf.first().expect("index in range").doc_id, doc_id);
 
     Ok(())
 }

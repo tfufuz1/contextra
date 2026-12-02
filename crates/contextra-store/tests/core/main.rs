@@ -1,3 +1,13 @@
+// Testcode: gleicher Lint-Satz wie `src/lib.rs` unter `cfg_attr(test, …)`;
+// Produktionscode bleibt durch die Workspace-Lints (`R-1`) panikfrei.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
 // Harness binary `core` — consolidated integration tests (WP-B1 / DEC-23).
 #![cfg(not(loom))]
 #![allow(dead_code, unused_imports)]
@@ -64,6 +74,7 @@ mod memtable_shard_distribution;
 mod memtable_shard_prefix_distribution;
 mod metrics_sink_test;
 mod model_based_mvcc_flush;
+mod io_seam_temp_names;
 mod no_direct_fs_in_production;
 mod no_encryption_feature;
 mod no_test_hooks_in_release_api;

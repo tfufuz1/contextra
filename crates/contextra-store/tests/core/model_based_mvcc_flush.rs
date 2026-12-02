@@ -3,7 +3,10 @@
 // PROPTEST_CASES: Default 64 for Jules-VM execution, configurable up to 10,000 for nightly runs via `PROPTEST_CASES=10000 cargo test`.
 
 #![forbid(unsafe_code)]
-
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Subprozess-/Testlauf-Steuerung über Umgebungsvariablen (kein Kernlogik-Pfad)"
+)]
 use crate::support;
 
 use contextra_ports::StorageEngine;
@@ -12,7 +15,7 @@ use contextra_testkit::ReferenceModel;
 use contextra_types::TxId;
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use tempfile::TempDir;
 
 #[derive(Debug, Clone)]
@@ -72,7 +75,7 @@ proptest! {
 
             let mut current_tx_id = TxId::new(1);
             let mut pending_in_tx = false;
-            let mut pinned_snapshots: HashMap<usize, u64> = HashMap::new();
+            let mut pinned_snapshots: BTreeMap<usize, u64> = BTreeMap::new();
             let mut snapshot_counter = 0usize;
 
             for op in ops {

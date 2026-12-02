@@ -20,12 +20,12 @@ use crate::error::{Result, TextError as ContextraError};
 #[cfg(feature = "types-compat")]
 use contextra_types::{ContextraError, Result};
 use regex::Regex;
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::OnceLock;
 use unicode_segmentation::UnicodeSegmentation;
 
-static STOPWORDS: OnceLock<HashSet<String>> = OnceLock::new();
+static STOPWORDS: OnceLock<BTreeSet<String>> = OnceLock::new();
 static PROTECTED_REGEX: OnceLock<std::result::Result<Regex, String>> = OnceLock::new();
 static SHARED_SPLITTER: OnceLock<Arc<crate::morphology::GermanCompoundSplitter>> = OnceLock::new();
 
@@ -117,7 +117,7 @@ fn segment_text<'a>(text: &'a str) -> Vec<TextSegment<'a>> {
     segments
 }
 
-fn get_stopwords() -> &'static HashSet<String> {
+fn get_stopwords() -> &'static BTreeSet<String> {
     STOPWORDS.get_or_init(|| {
         let words = vec![
             "a", "an", "and", "are", "as", "at", "be", "but", "by", "for", "if", "in", "into",
@@ -458,7 +458,7 @@ pub struct AnalyzerPipeline {
     version: u32,
     limits: PipelineLimits,
     normalization: NormalizationPolicy,
-    stopwords: Option<HashSet<String>>,
+    stopwords: Option<BTreeSet<String>>,
     filters: Vec<Arc<dyn TokenFilter>>,
     german_splitter: Option<Arc<crate::morphology::GermanCompoundSplitter>>,
 }
@@ -490,7 +490,7 @@ impl AnalyzerPipeline {
     }
 
     /// Konfiguriert die Stoppwortliste.
-    pub fn with_stopwords(mut self, stopwords: HashSet<String>) -> Self {
+    pub fn with_stopwords(mut self, stopwords: BTreeSet<String>) -> Self {
         self.stopwords = Some(stopwords);
         self
     }
@@ -720,6 +720,7 @@ impl Analyzer for AnalyzerPipeline {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
     use proptest::prelude::*;
@@ -815,7 +816,7 @@ mod tests {
                 msg
             );
         } else {
-            unreachable!("Expected ContextraError::Text");
+            panic!("Expected ContextraError::Text");
         }
     }
 
@@ -907,22 +908,15 @@ mod tests {
 
     #[test]
     fn test_trie_caching_performance_bug_txt_002() {
-        use std::time::Instant;
-
-        let start = Instant::now();
+        // Deterministisch (P28: keine Wanduhr): Wiederholte Instanziierung nutzt den geteilten Trie
+        // und liefert stets identische Ergebnisse.
+        let reference = GermanMorphTokenizer::try_new()
+            .expect("try_new succeeds")
+            .tokenize("Testtext für Performance");
         for _ in 0..100 {
             let tok = GermanMorphTokenizer::try_new().expect("try_new succeeds");
-            let _ = tok.tokenize("Testtext für Performance");
+            assert_eq!(tok.tokenize("Testtext für Performance"), reference);
         }
-        let elapsed = start.elapsed();
-
-        println!("100 GermanMorphTokenizer instantiations took {:?}", elapsed);
-        // With shared Trie, 100 instantiations take < 10ms (usually < 1ms), whereas without shared Trie it took > 100ms.
-        assert!(
-            elapsed.as_millis() < 500,
-            "100 instantiations took too long: {:?}. Shared Trie caching should make instantiation lightweight.",
-            elapsed
-        );
     }
 
     #[test]

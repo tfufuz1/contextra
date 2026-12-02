@@ -24,6 +24,12 @@ Eingebunden sind die Targets aus `benchmarks/contextra-bench/Cargo.toml` (u. a. 
 - Historische Ergebnisse in `benchmarks/results_old/` werden nicht überschrieben, sondern ergänzt.
 - Keine Benchmarks mit echten personenbezogenen Daten. Testdaten sind synthetisch oder öffentlich.
 
+## Messvalidität (Rev. 7, Erratum `E-43`, `D-38`)
+
+- Benches messen nur die benannte Operation (`iter_batched`, konstanter Zustand, `throughput`); `SETUP_DOMINIERT`, Einzelläufe und CV ≥ 15 % gelten als **FAIL**.
+- Recall-/Qualitätsgates nur auf repräsentativen Daten; Zufallsdaten sind Diagnose.
+- Absolute Zeit-Gates gelten nur auf dem Referenzhost R1; überall sonst Verhältnis-/Skalierungsgates.
+
 ## Verifikation
 - `cargo bench -p contextra-bench --locked`
 - Vergleich mit den Baselines; Auswertung der Streuung.

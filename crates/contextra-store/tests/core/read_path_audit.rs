@@ -219,7 +219,7 @@ async fn test_concurrent_readers_during_repeated_force_flush() {
                 .unwrap();
 
             // Check no gaps, always 100 unique keys
-            let mut seen_keys = std::collections::HashSet::new();
+            let mut seen_keys = std::collections::BTreeSet::new();
             for (k, _v) in &results {
                 seen_keys.insert(k.clone());
             }

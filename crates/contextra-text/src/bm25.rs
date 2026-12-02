@@ -305,6 +305,7 @@ pub fn score_term_bm25f(
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
 
@@ -376,10 +377,11 @@ mod tests {
         #[test]
         fn test_prop_bm25_idf_non_negative_for_high_df(
             n in 0..100_000u32,
-            df_fraction in 0.0..1.0f64,
+            df_pct in 0u32..=100,
         ) {
-            let df = ((n as f64) * df_fraction).round() as u32;
-            let df = df.min(n);
+            let df = u32::try_from(u64::from(n) * u64::from(df_pct) / 100)
+                .unwrap_or(n)
+                .min(n);
             let n_f = n as f32;
             let df_f = df as f32;
 
@@ -434,7 +436,7 @@ mod tests {
             let max_possible_idf = if n == 0 {
                 0.0f32
             } else {
-                (((2.0 * (n as f64) + 2.0) / 3.0).ln() as f32).max(0.0)
+                ((2.0f32 * (n as f32) + 2.0) / 3.0).ln().max(0.0)
             };
             let upper_bound = (BM25_K1 + 1.0) * max_possible_idf + 1e-4; // float safety margin
 

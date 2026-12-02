@@ -2,6 +2,7 @@
 //!
 //! # Ring-Zuordnung
 //! Ring LAB / Testbereich.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 // FILE-CONTEXT: Integration tests for field-weighted BM25F scoring (§11.3).
 // ZWECK: Prüft Formel-Korrektheit, Degeneration zu einfeldigem BM25 und Zero-Panic Invarianten.

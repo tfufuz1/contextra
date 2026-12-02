@@ -1,0 +1,126 @@
+# TASKS.md — contextra-store (Ring 1 / Klasse B / `#![forbid(unsafe_code)]`)
+
+> **Stand:** 2026-12-02 · **Basis-HEAD:** `ffd75a6b0` · **Evidenz:** `evidence/bench-20261202T011303Z-b792f7f32/` (Befunde `B-05`, `B-06`, `D-01`–`D-06`, `D-09`, `G-01`–`G-03`, `M-02`) · Quelle: `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md`
+> **Normen:** `docs/SPEC.md` §4 (`R-1`, `R-4`, `R-5`, `R-9`), §5, §6, §9 · `docs/ENTSCHEIDUNGEN.md` `D-26`, `D-31`, `D-34` Rev. 6 · **Detail-Spezifikation:** [`PLAN.md`](PLAN.md) §5 (`WP-xx`)
+> **Leseweg:** `AGENTS.md` → `STATUS.md` → `TASKS.md` → `PLAN.md` (nur das zugewiesene `WP`) → gezielt `src/`.
+>
+> **Pflegeregeln:** (1) Genau **ein** Paket je Zyklus, Datei-Scope strikt einhalten. (2) Nach grünem Gate das Paket entfernen, Einzeiler in `PROGRESS.log`, `PLAN.md`/`STATUS.md` synchron halten. (3) Neue Befunde zuerst hier erfassen. (4) Rot-vor-Grün: jeder Fix beginnt mit einem reproduzierenden Test.
+
+---
+
+## §1 Verifizierter Ist-Stand (HEAD `ffd75a6b0`)
+
+| Befund | Status am HEAD | Beleg |
+| --- | --- | --- |
+| `D-02` (Test `commit_tests` invertiert) | **ERLEDIGT:** Test heißt `test_group_commit_leader_holds_commit_mutex_during_disk_io_d26` und asserted `try_lock().is_err()` konsistent zu `D-26`. Offen bleibt nur `LeaderCancelGuard::drop` mit `try_lock()` | `src/lsm/tests/commit_tests.rs:391-440`, `src/lsm/ops/write.rs:738-780` |
+| `D-03` Flusher | **OFFEN** | `src/wal/flusher.rs:396-403` (`has_more_in_flight` ⇒ `true` bei `guards_len == 0`), `try_recv`-Drain doppelt |
+| `D-04` typisierte Poison-Fehler | **OFFEN** (`ContextraError::Poisoned`/`DurabilityOutcomeUnknown` fehlen in `types`) | `contextra-types/src/error.rs` |
+| `B-05` ASan/TSan-Compile | **OFFEN** (Test-Hooks nicht gegated) | `legacy-wal-key`/`test-hooks` in `Cargo.toml:18,24,72` |
+| Clippy (`-D warnings`) | **ROT:** `lib` 134, `lib test` 101 Fehler (`indexing_slicing`, `cast_possible_truncation`, `HashMap`/`HashSet`, deprecated `TenantId::new`) | `cargo clippy -p contextra-store --all-targets` am HEAD |
+| `G-02` Panic-Fläche | **OFFEN:** 1 256 Stellen (489 `unwrap`, 753 `expect`, 14 `panic!`) im Nicht-Test-Code | `logs/037_panic_flaeche.log` |
+| `D-05` Scan-Allokationen | **OFFEN:** `range_scan` 3,83× `redb` | `ports/src/storage.rs:242` (`Vec<(Vec<u8>, Vec<u8>)>`) |
+| Erasure-Kern | **BLEIBT** (SPEC §5/`E-34` > Inventar-Text): `store/src/erasure/{filter,gate,journal,mod,pending,purge_lsm}.rs` ist der schlanke G1/G3-Kern; `ledger.rs`/`fence.rs`/`scanner/` sind bereits entfernt | `docs/SPEC.md` §5 Abs. 2, `src/erasure/` |
+
+---
+
+## §2 Offene Arbeitspakete
+
+- [ ] **`WP-G1` (`R0.2`) — Clippy-Nullstand `store` (134 + 101 Fehler)**
+  - **Findings:** `G-01`, `G-03` · **Depends on:** – · **Unblocks:** alle weiteren `store`-WPs
+  - **Scope:** `crates/contextra-store/src/**`, `tests/**` (nur mechanische Lint-Fixes)
+  - **Spezifikation:**
+    1. `indexing_slicing`: `get(..)`/`get(..).ok_or(ContextraError::…)?`, `split_at_checked`, `chunks_exact`; Fehler als typisierte `Corruption`/`Format`-Varianten, **kein** `unwrap`/`expect` als Ersatz.
+    2. `cast_possible_truncation`: `usize::try_from(..)`/`u32::try_from(..)` mit Fehlerpfad; für Längen aus persistierten Formaten Fehler `Corruption` statt Wrap. Reine Zähler/Metriken über zentralen Helper (`util.rs`) mit dokumentierter Sättigung.
+    3. `HashMap`/`HashSet` → `BTreeMap`/`BTreeSet` (`clippy.toml`, P28); nur wo Reihenfolge irrelevant **und** Hot-Path gemessen wurde, begründete Ausnahme mit `#[expect(clippy::disallowed_types, reason = "…")]`.
+    4. `TenantId::new` (deprecated: „umgeht `INV-TENANT-1`“) → `TenantId::try_new()` mit Fehlerpfad bzw. `TenantId::SYSTEM`; `ScanTarget` ist im Workspace bereits entfernt (`rg ScanTarget` = 0), Reste nur noch als `ResolvedScope`. `#[allow(deprecated)]` entfällt (`tests/arch` prüft `no_blanket_allow_deprecated`).
+    5. Keine crate-weiten `#![allow(clippy::…)]`.
+  - **Gate:** `cargo clippy -p contextra-store --all-targets --locked -- -D warnings` = 0; `./scripts/verify.sh -p contextra-store`.
+
+- [ ] **`WP-E0` (`R0.3a`) — Löschkern härten (nur SPEC §5 Abs. 2 (a)–(d), **kein** Komplett-Rückbau)**
+  - **Findings:** `P-08` (`test_tdel_1`), `D-34` · **Depends on:** `WP-G1`
+  - **Scope:** `src/erasure/{mod,journal,gate,filter,pending,purge_lsm}.rs`, `src/lsm/**` (nur Purge-Hooks), `tests/erasure_*`
+  - **Spezifikation:**
+    1. `KernelStoreScanner` auf `ResolvedScope` (`K-51`): echte Scope-Prüfung für MemTable, SSTable-Streams und WAL-Records (inkl. verschlüsselter `MFW3`-Frames); keine pauschale Präfixprüfung.
+    2. `Journal::open`: lazy Anlage beim ersten `erase()`; Default-Reserve ≤ 64 KiB (statt 8 MiB).
+    3. `StoreErasureKernel::accept`: `expected_layers` dynamisch aus `LayerRegistry`, nicht fest 3.
+    4. `purge_store` terminiert deterministisch: `MemTable::retain` → 1:1-SSTable-Rewrite (Manifest `Replace`/`Remove` + `BlockCache::evict_file`) → `erase_wal_cut` + `PendingDelete` → `sync_dir`. **Root-Cause von `test_tdel_1` (60-s-`Elapsed`) per Repro mit `FaultVfs`/Latch ermitteln** (Hypothesen: `AwaitLevel::Purged` wartet auf Layer, der nie `Completed` meldet; Koaleszenzfenster; fehlende `Notify`), dann beheben; **Timeout-Erhöhung ist kein Fix**.
+    5. Crash-Test je Purge-Phase (`CrashVfs`): nach Neustart wird `erase` fortgesetzt, nie halb sichtbar.
+  - **Gate:** `cargo test -p contextra-store --lib erasure::` + `--test core erasure_` + `cargo test -p contextra --test deletion_e2e test_tdel_1`.
+
+- [ ] **`WP-L1` (`R1.1`/`R1.2`) — `contextra_sys::DirLock`, `Poisoned`-Typisierung, fail-closed `close()`**
+  - **Findings:** `D-04`, `D-07`, `D-01` (Lauf-2-OOM) · **Depends on:** `contextra-sys` `WP-02`, `contextra-types` `WP-03`
+  - **Scope:** `src/util.rs` (lokaler `DirLock` `:81` → entfernen, `contextra_sys::DirLock` nutzen), `src/wal/{flusher,mod,file}.rs`, `src/lsm/**` (Open/Close)
+  - **Spezifikation:**
+    1. `PoisonCause` wird **nicht** mehr in `ContextraError::Storage(String)` serialisiert; Abbildung `PoisonCause → ContextraError::Poisoned{cause}` bzw. `DurabilityOutcomeUnknown` (fsync-Fehler nach Write; Ergebnis ungewiss). Aufrufer können per `matches!` unterscheiden; Test je Cause.
+    2. Nach fehlgeschlagenem `fsync` bleibt der Handle irreversibel poisoned (`R-4`); `close()` meldet fail-closed.
+    3. **OOM-Fix `differential_redb_under_memory_pressure_large_values`:** pro Proptest-Case eigenes `TempDir` (nie geteiltes Datenverzeichnis); DirLock-Kollision liefert einen typisierten `Err` (heute `Storage("Datenverzeichnis bereits in Benutzung")`, `src/util.rs:100`; mit `contextra-sys` `WP-02` eigene Variante) und **keinen** Panic mit `{:?}` des Eingabe-`Vec<u8>`; Proptest-Eingaben in Newtype mit gekürztem `Debug` (≤ 256 B) kapseln; `ProptestConfig { max_shrink_iters }` begrenzen; Test läuft unter `ulimit -v`-Wächter im Runner.
+  - **Gate:** `./scripts/verify.sh -p contextra-store --fault --nextest`; `stress__store` Lauf 2 ohne RSS > 2 GiB.
+
+- [ ] **`WP-W1` (`R1.2`) — WAL v4 (`MFW4`), `DurabilityMode`, Flusher-Drain, `Bytes`-Write-Pfad**
+  - **Findings:** `D-03`, `D-06`, `D-05` (Teil), `G-02` · **Depends on:** `WP-L1`, `contextra-types` `WP-04`
+  - **Scope:** `src/wal/**`, `src/lsm/ops/write.rs`, `src/lsm/group_commit.rs`, `tests/fixtures/wal_*`
+  - **Spezifikation:**
+    1. `WAL_V4_HEADER` (`MFW4`): unverschlüsselt, CRC-32 IEEE je Eintrag (−64 B vs. `MFW3`); `MFW3` bleibt bei Encryption; Replay `MFW2`/`MFW3`/`MFW4`. **Migrationsnachweis (Regel 3):** Golden-Fixtures je Version + Abwärtskompatibilitätstest + Crash-Test (Torn Write im Header/Tail).
+    2. `DurabilityMode::{Synced, Buffered, MemoryOnly}` (kanonisch aus `contextra-types`); `Buffered`/`MemoryOnly` dürfen **nie** `Synced`-Zusagen geben (Test).
+    3. `.wal_integrity_key`: Rechte `0600` erzwingen (Prüfung beim Öffnen, Fehler bei Abweichung), Schlüssel als `Zeroizing<[u8; 32]>`, `KeyManager` einziger Standardpfad; `legacy-wal-key` nur hinter Feature.
+    4. **`flusher.rs`:** (a) `has_more_in_flight`: Semantik explizit — `guards_len == 0` ⇒ klassischer Low-Level-Pfad **darf** das Fenster nutzen, muss aber dokumentiert und per Test (`batch_window_micros > 0`, direkte `Append`s) abgesichert sein; kein stilles Dauer-`true`. (b) Doppelten `try_recv`-Drain (`:368-388`, `:421-441`) in **einen** Helper `drain_ready(&mut rx, &mut batch, cap)` extrahieren. (c) Poison-Drain: `Append` → `Err(Poisoned)`; `Truncate`/`Scan`/`Rewrite` werden **beantwortet** (typisierter Fehler bzw. bei read-only `Scan` regulär), nie verworfen — kein `oneshot`-Sender darf ohne Antwort gedroppt werden (Test mit Zähler).
+    5. `write.rs:~927`: `all_wal_entries` nur klonen, wenn `has_observers()`; Observer-Pfad `Arc<[WalEntry]>`/`Bytes` statt Deep-Clone.
+  - **Gate:** `./scripts/verify.sh -p contextra-store --fault --nextest`; Golden-/Crash-Tests grün.
+
+- [ ] **`WP-M2` (`R1.2`) — `MemTable` 64-Bit-Hash-Sharding + 16-Wege-Merge**
+  - **Findings:** `D-01` (Skalierung) · **Depends on:** `WP-W1`
+  - **Scope:** `src/memtable.rs`, `src/kv/**`, `tests/memtable_*`
+  - **Spezifikation:** 16 Shards (Index = `hash64(key) & 15`, deterministischer fester Hasher, **kein** `RandomState`); Range-/Prefix-Scan = 16-Wege-`BinaryHeap`-Merge über Shard-Iteratoren in synchronen 256-Key-Batches; **kein** Guard über `.await`; Snapshot-Sichtbarkeit unverändert (`seq`-gefiltert). Differential-Test gegen Ein-Shard-Referenz (Proptest, deterministische Seeds).
+  - **Gate:** `./scripts/verify.sh -p contextra-store --nextest`; Bench `memtable_*` ohne Regression > 5 %.
+
+- [ ] **`WP-T2` (`R1.2`) — Cancel-Safety & Test-Härtung (19 FAIL + 6 TIMEOUT)**
+  - **Findings:** `D-01`, `D-02` (Rest), `D-03` · **Depends on:** `WP-W1`
+  - **Scope:** `src/lsm/ops/write.rs:738-780`, `src/lsm/tests/**`, `tests/**`
+  - **Spezifikation:**
+    1. `LeaderCancelGuard::drop`: `try_lock()` auf `pending_commit_queue` darf nicht still scheitern → Queue auf `parking_lot::Mutex` (`RANK 250`, synchron in `drop` zulässig, kurze Kritische Region, kein `.await`); `D-26` Zweitfreigabe `CommitOrderGate` + `ssi.forget_range` umsetzen oder per Erratum zurückstellen.
+    2. Rote Tests einzeln triagieren — pro Test Ursache **vor** Fix in `KNOWLEDGE.md` (Race/Sleep/Latch/echter Bug): `test_system_pressure_wal_queue_backpressure_transition`, `test_blocking_util_increases_under_pool_load`, `test_commit_cancel_safety_future_dropped_leaves_chain_or_state_corrupt`, `compaction_output_names_survive_restart`, `test_orphan_transaction_isolation_and_no_leak_on_reuse`, `test_follower_timeout_chain_integrity`, `test_group_commit_latency_benchmark_zero_wait`, `test_sleeping_observer_does_not_delay_commits`, `test_temp_file_naming_collision_retry`, `test_out_of_order_append_hmac_chain_ordering`, `test_observer_fail_open_timeout_and_latency_unaffected`, `proof_concurrent_flush_and_truncate_no_panic`, `test_group_commit_fault_injection_all_participants_fail`, `test_group_commit_mid_batch_fsync_failure_atomicity`, `test_group_commit_follower_timeout_and_queue_recovery`, `test_group_commit_follower_timeout_preserves_other_followers`, `test_concurrent_commit_during_wal_rollback_preserves_hmac_chain`, `test_chaos_dropped_write_error_propagation_and_recovery`, `test_chaos_power_cut_sigkill_recovery`. Zeitabhängige Assertions → `tokio::time::pause`/Latches/`Clock`-Port statt `sleep`; Wanduhr-Latenz-Asserts → Benchmark.
+    3. 6 TIMEOUTs (180 s, u. a. `test_compaction_stress…`, `test_sstable_bitflip_all_byte_positions`): Bit-Positionen **striden** (jede 8./64. Position + Randbytes) oder parametrisieren; Volllauf nur hinter einem neuen Opt-in-Feature/`#[ignore]` im Nightly-Deep-Check.
+    4. `io_seam`-Test-Dateien ≤ 20 (`R-9`), Test-Binaries ≤ 8 (`autotests = false`).
+  - **Gate:** `stress__store` **3× Nextest**, 0 FAIL, 0 TIMEOUT.
+
+- [ ] **`WP-X1` (`R1.2`) — Loom, Sanitizer & Miri**
+  - **Findings:** `B-05`, `B-06` (store-Teil), `D-09`, `G-04` · **Depends on:** `contextra-mvcc` `WP-02`
+  - **Scope:** `Cargo.toml`, `src/loom_api.rs`, `src/sync.rs`, `src/wal/tests/**`, `src/compaction/tests/**`, `tests/**`
+  - **Spezifikation:**
+    1. `B-05`: Tests, die `legacy_integrity_key_for_test`/`allow_legacy_fallback_for_test` nutzen, mit `#[cfg(all(feature = "legacy-wal-key", feature = "test-hooks"))]` gaten; ASan/TSan-Runner übergeben `--features test-hooks` nur dort, wo nötig.
+    2. `B-06`: `loom__store` kompiliert erst, wenn `contextra-mvcc` unter `--cfg loom` baut (`E0658`, `arbitrary_self_types`) — Abhängigkeit zu `contextra-mvcc` `WP-02`; danach echte Loom-Modelle für Commit-Queue/Flusher-Handoff über `contextra-sync`.
+    3. `D-09`: `compaction::tests::advanced::test_chain_linkage_tier_grouping` unter Miri mit `#[cfg_attr(miri, ignore = "requires OS fsync")]` **oder** In-Memory-VFS (`contextra-testkit`); alle übrigen Tests laufen unter Miri `sb`+`tb`.
+  - **Gate:** `san__asan__store`, `san__tsan__store`, `miri__store__{sb,tb}`, `loom__store` = 0 failed.
+
+- [ ] **`WP-P0` (`R1.2`) — Panic-Ratchet (`G-02`)**
+  - **Findings:** `G-02` · **Depends on:** `WP-G1`
+  - **Spezifikation:** Produktionscode (`#[cfg(not(test))]`) auf 0 `unwrap`/`expect`/`panic!`/`[]`; `.panic-baseline.json`-Ratchet **neu anlegen** (existiert noch nicht; Erzeugung aus `tools/zero_panic_analyzer.py --json`, Vergleich in `verify.sh`/CI) — Zahl darf nur sinken; Test-only-Hilfen über `cfg(test)`/`test-hooks` isolieren.
+  - **Gate:** `python3 tools/zero_panic_analyzer.py --crate contextra-store --fail-on-prod` Exit 0.
+
+- [ ] **`WP-R2` (`R2.1`) — Zero-Copy-Scan, `KvPair = (Bytes, Bytes)`, SSI-Prefix**
+  - **Findings:** `D-05`, `P-11` · **Depends on:** `WP-M2`, `contextra-ports` `WP-05`
+  - **Scope:** `src/lsm/ops/read.rs` (`:347`), `src/kv/**`, `benches/redb_comparative_bench.rs`
+  - **Spezifikation:** Lazy k-Way-Merge mit `limit`-Pushdown (kein `Vec::with_capacity(∞)`), `check_accumulator = true` auf ungeboundeten Scans, `ReadSet::record_prefix` in `scan_prefix_tracked`; Werte als `Bytes`-Slices der SSTable-Blöcke (0 Kopien), `to_vec()`-Doppelung (1 000 Blöcke/500er-Scan) entfernt; `BoxFuture`-Allokation (2 232 B/Commit) auf `impl Future` im Hot-Path prüfen.
+  - **Gate (DHAT + Criterion, CV < 15 %):** `range_scan` ≤ 1,5× `redb` (Ist 3,83×), `sequential_write` ≤ 1,5×, `mixed_workload` ≤ 2,0× (Ist 1,83×), `random_read` ≤ 1,0× (Ist 0,93×); Allokationsblöcke je 500er-Scan ≤ 100.
+
+- [ ] **`WP-B1` (`R1.2`) — Bench-Validität (`M-02`)**
+  - **Scope:** `benches/{wal_bench,lsm_concurrency_bench,lsm_commit_probe_bench}.rs` · **Spezifikation:** `TempDir::new`, `KeyManager::try_new`, `Wal::open` aus `iter()` heraus; `iter_custom`/`iter_batched` mit Setup außerhalb der Messung. `LSM_Concurrent_Commits/commit_tps_writers/{1,4,16,32}` muss ≥ 8× Zeitzunahme bei 32× Arbeit zeigen (Setup nicht mehr dominant).
+  - **Gate:** `cargo bench -p contextra-store --no-run` + 3 Läufe CV < 15 %.
+
+---
+
+- [ ] **`WP-P1` (`R1.2`/`R2.1`, `D-41`, `E-43`) — XXH3 für MemTable & Bloom, SSTable V5 (`P-14`)**
+  - **Befund:** BLAKE3 je Bloom-Probe (`src/sstable/bloom.rs:90-91`); `WP-M2`-Hash offen.
+  - **Spezifikation:** [`PLAN.md`](PLAN.md) `WP-P1` (Footer-Byte `bloom_hash_id`, Reader V3/V4/V5, Golden-Fixtures, Crash-Test).
+  - **Gate:** `bloom_probe` ≤ 15 ns · `MemTable Concurrent Puts` ≤ 1,8 ms · Shard `max/avg ≤ 1,25`.
+- [ ] **`WP-P2` (`R2.1`, `D-42`, `E-43`) — Zero-Copy-Lesepfad `SealedMap` + `multi_get_at` (`P-15`)**
+  - **Befund:** `spawn_blocking` je Blockread (`reader.rs:789-799`, `:881-896`): ungecacht 9,4 µs; Random-Read 100k 1,50× `redb`; `range_scan` 3,83×.
+  - **Depends on:** `WP-R2`, `sys` `WP-04`, `ports` `WP-06`.
+  - **Gate:** ungecachter Punktzugriff ≤ 2 µs · `random_read` ≤ 0,8× · Random-Read 100k ≤ 1,0× · `range_scan` ≤ 1,2× · `mixed_workload` ≤ 1,3× · 1M-Write ≤ 1,0× `redb`.
+- [ ] **`WP-P3` (`R2.1`, `D-38`, `M-02`) — Open-/Build-Latenz & Bench-Validität (`P-15`)**
+  - **Befund:** `lsm_open_close` 50,5 ms; SST-Build 24,4 MiB/s; `LSM_Concurrent_Commits` ~88 % Setup.
+  - **Gate:** `lsm_open_existing` ≤ 5 ms · `lsm_create_new` ≤ 10 ms · `build_only` ≥ 200 MiB/s · 0 `SETUP_DOMINIERT`.
+
+## §3 Handoffs
+- **Wartet auf:** `contextra-types` (`WP-03` Fehlertypen, `WP-04` `DurabilityMode`), `contextra-sys` (`WP-02` `DirLock`), `contextra-mvcc` (`WP-02` Loom-Build), `contextra-ports` (`WP-03`, `WP-05`).
+- **Liefert an:** `contextra-engine` (typisierte Poison-Fehler, `Bytes`-Scans), `contextra-checkpoint` (nur `.sst`+`MANIFEST`-Kontrakt), `contextra-testkit` (Miri-taugliche In-Memory-VFS).

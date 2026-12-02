@@ -21,6 +21,22 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing;
 
+/// Erase-Filter der Compaction: G1-Gate plus aktuelle Collapse-Map (`D-34`).
+type EraseFilter = (
+    Arc<crate::erasure::gate::StoreGate>,
+    Arc<parking_lot::RwLock<Arc<crate::erasure::filter::CollapseMap>>>,
+);
+
+/// Panikfreier Zugriff auf einen Merge-Eingabestrom (`source_idx` stammt aus dem Heap).
+fn stream_at(
+    streams: &mut [crate::sstable::SstableStream],
+    idx: usize,
+) -> Result<&mut crate::sstable::SstableStream> {
+    streams.get_mut(idx).ok_or_else(|| {
+        contextra_types::ContextraError::Internal(format!("compaction: invalid stream index {idx}"))
+    })
+}
+
 struct OutputGuard {
     vfs: Arc<dyn Vfs>,
     path: PathBuf,
@@ -67,10 +83,7 @@ pub struct CompactionEngine {
     merge_operator: Option<Arc<dyn MergeOperator>>,
     clock: Arc<dyn contextra_ports::Clock>,
     pub(crate) vfs: Arc<dyn Vfs>,
-    erase_filter: Option<(
-        Arc<crate::erasure::gate::StoreGate>,
-        Arc<parking_lot::RwLock<Arc<crate::erasure::filter::CollapseMap>>>,
-    )>,
+    erase_filter: Option<EraseFilter>,
     pending_delete: Option<Arc<crate::erasure::pending::PendingDelete>>,
     catalog_mutex: Arc<tokio::sync::Mutex<()>>,
 }
@@ -414,17 +427,20 @@ impl CompactionEngine {
 
         // Catalog mutations serialize publication, while the SSTables write lock covers only RAM work.
         let _catalog_guard = self.catalog_mutex.lock().await;
-        let start_opt = {
-            let ssts = sstables.read().await;
-            ssts.iter().position(|s| Arc::ptr_eq(s, &input_ssts[0]))
+        let start_opt = match input_ssts.first() {
+            Some(first_input) => {
+                let ssts = sstables.read().await;
+                ssts.iter().position(|s| Arc::ptr_eq(s, first_input))
+            }
+            None => None,
         };
         let is_contiguous = if let Some(start) = start_opt {
             let ssts = sstables.read().await;
             start + input_ssts.len() <= ssts.len()
-                && input_ssts
-                    .iter()
-                    .enumerate()
-                    .all(|(idx, input)| Arc::ptr_eq(input, &ssts[start + idx]))
+                && input_ssts.iter().enumerate().all(|(idx, input)| {
+                    ssts.get(start + idx)
+                        .is_some_and(|current| Arc::ptr_eq(input, current))
+                })
         } else {
             false
         };
@@ -439,16 +455,13 @@ impl CompactionEngine {
             .collect();
 
         if let Some(ref manifest) = self.manifest {
-            if let Err(error) = manifest
+            manifest
                 .append(&crate::manifest::ManifestEntry::Replace {
                     removed: old_paths.clone(),
                     added: output_path.clone(),
                     added_max_tx: new_reader.metadata().max_tx_id,
                 })
-                .await
-            {
-                return Err(error);
-            }
+                .await?;
         }
         output_guard.commit();
 
@@ -465,9 +478,12 @@ impl CompactionEngine {
         ssts.insert(insert_idx, new_reader);
         ssts.sort_by_key(|sst| sst.metadata().max_seq & !TOMBSTONE_BIT);
         debug_assert!(
-            ssts.windows(2)
-                .all(|w| (w[0].metadata().max_seq & !TOMBSTONE_BIT)
-                    <= (w[1].metadata().max_seq & !TOMBSTONE_BIT)),
+            ssts.windows(2).all(|w| match w {
+                [a, b] =>
+                    (a.metadata().max_seq & !TOMBSTONE_BIT)
+                        <= (b.metadata().max_seq & !TOMBSTONE_BIT),
+                _ => true,
+            }),
             "SSTable list must be sorted by max_seq in ascending order after compaction swap"
         );
         drop(ssts);
@@ -542,7 +558,7 @@ impl CompactionEngine {
         // Base memory estimate for stream buffers and multi-way merge priority queue:
         // Each stream buffers at least 1 block (BLOCK_SIZE = 4KB), plus heap structures and
         // deserialized entry overhead (estimated as ~1.5x raw candidate file size).
-        let raw_overhead = (total_file_size as f64 * 1.5) as u64;
+        let raw_overhead = crate::util::saturating_f64_to_u64(total_file_size as f64 * 1.5);
         let min_stream_buffer = (candidates.len() as u64) * 4096 * 4;
 
         raw_overhead + min_stream_buffer
@@ -819,7 +835,9 @@ impl CompactionEngine {
                                     // Consume next_item from heap and advance its stream
                                     if let Some(popped_next) = heap.pop() {
                                         if let Some((key, value, seq, tx)) =
-                                            streams[popped_next.source_idx].next_entry().await?
+                                            stream_at(&mut streams, popped_next.source_idx)?
+                                                .next_entry()
+                                                .await?
                                         {
                                             heap.push(HeapItem {
                                                 key,
@@ -908,7 +926,10 @@ impl CompactionEngine {
             }
 
             // Immediately fetch the next item from the source stream
-            if let Some((key, value, seq, tx)) = streams[item.source_idx].next_entry().await? {
+            if let Some((key, value, seq, tx)) = stream_at(&mut streams, item.source_idx)?
+                .next_entry()
+                .await?
+            {
                 heap.push(HeapItem {
                     key,
                     value,

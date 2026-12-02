@@ -64,7 +64,7 @@ async fn test_flush_retry_after_phase3_failure_deletes_sealed_wal_and_no_null_ch
             contextra_store::ManifestEntry::WalCheckpoint { hmac } => Some(*hmac),
             _ => None,
         })
-        .last();
+        .next_back();
 
     assert!(
         last_checkpoint_hmac.is_some(),

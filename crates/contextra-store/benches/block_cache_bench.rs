@@ -2,6 +2,16 @@
 //!
 //! Misst Trefferquote und Latenz des LRU-Block-Caches unter nebenlaeufigem Zugriff.
 
+// Testcode: gleicher Lint-Satz wie `src/lib.rs` unter `cfg_attr(test, …)`;
+// Produktionscode bleibt durch die Workspace-Lints (`R-1`) panikfrei.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
 use bytes::Bytes;
 use contextra_store::sstable::BlockCache;
 use criterion::{black_box, criterion_group, criterion_main, Criterion};

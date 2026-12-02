@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 // Consolidated integration test binary for contextra-text (R0.1).
 #![cfg(not(loom))]
 #![allow(dead_code, unused_imports)]

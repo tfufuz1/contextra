@@ -4,18 +4,19 @@
 //! Verifies that the tombstone update path reduces write amplification
 //! compared to the old read-modify-write approach. The new path should
 //! require O(N_new_terms) puts instead of O(N_old_terms) deletes + O(N_new_terms) puts.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use bytes::Bytes;
 use contextra_ports::{BoxFuture, StorageEngine, TextIndex};
 use contextra_text::InvertedIndex;
 use contextra_types::{DocId, Result, TxId};
 use parking_lot::RwLock;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 struct InstrumentedStorage {
-    store: RwLock<HashMap<Vec<u8>, Vec<u8>>>,
+    store: RwLock<BTreeMap<Vec<u8>, Vec<u8>>>,
     put_count: AtomicU64,
     delete_count: AtomicU64,
 }
@@ -23,7 +24,7 @@ struct InstrumentedStorage {
 impl InstrumentedStorage {
     fn new() -> Self {
         Self {
-            store: RwLock::new(HashMap::new()),
+            store: RwLock::new(BTreeMap::new()),
             put_count: AtomicU64::new(0),
             delete_count: AtomicU64::new(0),
         }

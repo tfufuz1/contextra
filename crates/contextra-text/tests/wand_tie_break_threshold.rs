@@ -3,6 +3,7 @@
 //!
 //! # Ring-Zuordnung
 //! Ring LAB / Testbereich.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 // FILE-CONTEXT: WAND Tie-Break & Threshold Boundary Test (tests/wand_tie_break_threshold.rs).
 // ZWECK: Verifiziert, dass WAND bei Score-Gleichstand an der k-ten Abbruchschwelle deterministisch nach aufsteigender DocId sortiert, exakt mit dem Brute-Force-Referenzergebnis uebereinstimmt und keine Dokumente durch accum_max_score > threshold faelschlich verwirft.
@@ -10,16 +11,16 @@
 use contextra_ports::{BoxFuture, StorageEngine, TextIndex};
 use contextra_text::inverted::InvertedIndex;
 use contextra_types::{DocId, Result, TxId};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 struct MockStorage {
-    data: parking_lot::Mutex<HashMap<Vec<u8>, Vec<u8>>>,
+    data: parking_lot::Mutex<BTreeMap<Vec<u8>, Vec<u8>>>,
 }
 
 impl MockStorage {
     fn new() -> Self {
         Self {
-            data: parking_lot::Mutex::new(HashMap::new()),
+            data: parking_lot::Mutex::new(BTreeMap::new()),
         }
     }
 }
@@ -147,7 +148,7 @@ async fn test_wand_tie_break_at_threshold_boundary() -> Result<()> {
     let doc_ids = [10u64, 20, 30, 40, 50, 60];
     for &id_val in &doc_ids {
         index
-            .upsert_document(tx, DocId::new(id_val.into()), "alpha beta gamma delta")
+            .upsert_document(tx, DocId::new(id_val), "alpha beta gamma delta")
             .await?;
     }
     index.commit(tx).await?;
@@ -184,10 +185,7 @@ async fn test_wand_tie_break_at_threshold_boundary() -> Result<()> {
 
     // (ii) Tie-break rule: Smaller DocId comes first
     #[allow(clippy::cast_possible_truncation)]
-    let returned_doc_ids: Vec<u64> = wand_results
-        .iter()
-        .map(|(id, _)| id.inner() as u64)
-        .collect();
+    let returned_doc_ids: Vec<u64> = wand_results.iter().map(|(id, _)| id.inner()).collect();
     assert_eq!(
         returned_doc_ids,
         vec![10, 20, 30],
@@ -265,10 +263,7 @@ async fn test_wand_tie_break_heterogeneous_scores_threshold_boundary() -> Result
     assert_eq!(wand_results, reference);
 
     #[allow(clippy::cast_possible_truncation)]
-    let doc_ids: Vec<u64> = wand_results
-        .iter()
-        .map(|(id, _)| id.inner() as u64)
-        .collect();
+    let doc_ids: Vec<u64> = wand_results.iter().map(|(id, _)| id.inner()).collect();
     assert_eq!(
         doc_ids,
         vec![5, 10, 20],

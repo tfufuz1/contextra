@@ -7,8 +7,8 @@
 use contextra_ports::StorageEngine;
 use contextra_store::lsm::{LsmConfig, LsmStorage};
 use contextra_types::ContextraError;
-use rand::Rng;
-use std::collections::HashMap;
+use rand::{Rng, SeedableRng};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
@@ -81,7 +81,8 @@ async fn test_chaos_power_cut_sigkill_recovery() {
             .expect("Failed to spawn chaos_writer process");
 
         // 2. Wait randomized time between 30ms and 250ms
-        let mut rng = rand::thread_rng();
+        // P28: deterministischer Seed je Iteration (reproduzierbare Kill-Zeitpunkte).
+        let mut rng = rand::rngs::StdRng::seed_from_u64(0xC0FF_EE00 ^ iteration as u64);
         let sleep_ms = rng.gen_range(30..250);
         tokio::time::sleep(Duration::from_millis(sleep_ms)).await;
 
@@ -125,8 +126,8 @@ async fn test_chaos_power_cut_sigkill_recovery() {
 
         let log_content = String::from_utf8_lossy(valid_bytes);
 
-        let mut committed_entries: HashMap<u64, (String, String)> = HashMap::new();
-        let mut started_entries: HashMap<u64, (String, String)> = HashMap::new();
+        let mut committed_entries: BTreeMap<u64, (String, String)> = BTreeMap::new();
+        let mut started_entries: BTreeMap<u64, (String, String)> = BTreeMap::new();
 
         for line in log_content.lines() {
             let parts: Vec<&str> = line.split_whitespace().collect();

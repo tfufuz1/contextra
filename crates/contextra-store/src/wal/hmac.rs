@@ -73,14 +73,8 @@ impl LegacyKeyStatus {
 
 /// Internal const helper for deobfuscating the legacy static integrity key bytes.
 #[cfg(feature = "legacy-wal-key")]
-pub(crate) const fn deobfuscate_legacy_integrity_key() -> [u8; 32] {
-    let mut out = [0u8; 32];
-    let mut i = 0;
-    while i < 32 {
-        out[i] = LEGACY_INTEGRITY_KEY_OBFUSCATED[i] ^ LEGACY_KEY_OBFUSCATION_MASK;
-        i += 1;
-    }
-    out
+pub(crate) fn deobfuscate_legacy_integrity_key() -> [u8; 32] {
+    LEGACY_INTEGRITY_KEY_OBFUSCATED.map(|b| b ^ LEGACY_KEY_OBFUSCATION_MASK)
 }
 
 /// Obfuscated legacy static HMAC integrity key used strictly for backward-compatibility fallback during WAL replay of legacy databases.

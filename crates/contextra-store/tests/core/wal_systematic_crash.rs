@@ -107,18 +107,9 @@ async fn systematic_crash_at_every_wal_io_point() {
         };
 
         // Phase 4: Verify visibility invariants
-        let k1 = match recovered_storage.get(b"key1").await {
-            Ok(val) => val,
-            Err(_) => None,
-        };
-        let k2 = match recovered_storage.get(b"key2").await {
-            Ok(val) => val,
-            Err(_) => None,
-        };
-        let k3 = match recovered_storage.get(b"key3").await {
-            Ok(val) => val,
-            Err(_) => None,
-        };
+        let k1 = recovered_storage.get(b"key1").await.unwrap_or_default();
+        let k2 = recovered_storage.get(b"key2").await.unwrap_or_default();
+        let k3 = recovered_storage.get(b"key3").await.unwrap_or_default();
 
         // Assert transaction atomicity for tx1: either both k1 AND k2 are present and correct, or both are absent
         match (&k1, &k2) {
@@ -199,14 +190,14 @@ async fn crash_exactly_at_fsync_after_commit_marker() {
 
     // Reopen storage post-crash
     if let Ok(recovered_storage) = LsmStorage::new(config).await {
-        let v1 = match recovered_storage.get(b"commit_k1").await {
-            Ok(v) => v,
-            Err(_) => None,
-        };
-        let v2 = match recovered_storage.get(b"commit_k2").await {
-            Ok(v) => v,
-            Err(_) => None,
-        };
+        let v1 = recovered_storage
+            .get(b"commit_k1")
+            .await
+            .unwrap_or_default();
+        let v2 = recovered_storage
+            .get(b"commit_k2")
+            .await
+            .unwrap_or_default();
 
         // Invariant: either both visible or neither visible (no partial commit)
         match (v1, v2) {

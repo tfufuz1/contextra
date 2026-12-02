@@ -776,7 +776,7 @@ async fn run_concurrent_differential(tasks_ops: Vec<Vec<SimpleOp>>) -> Result<()
     for h in handles {
         h.await
             .map_err(|e| TestCaseError::fail(e.to_string()))?
-            .map_err(|e| TestCaseError::fail(e))?;
+            .map_err(TestCaseError::fail)?;
     }
 
     assert_full_state_match(&storage, &redb_db, "End of concurrent sequence").await?;

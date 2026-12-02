@@ -2,13 +2,14 @@
 //!
 //! # Ring-Zuordnung
 //! Ring LAB / Testbereich.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::mock::MockStorage;
 use crate::inverted::{BM25MorphIndex, InvertedIndex, Language, TextIndexMetadata};
 use crate::tokenizer::{DefaultTokenizer, Tokenizer};
 use contextra_ports::{StorageEngine, TextIndex};
 use contextra_types::{ContextraError, DocId, Result, TxId};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -98,7 +99,7 @@ async fn test_text_search_snapshot_isolation() -> Result<()> {
     // At seq1, only d1 should exist
     let results_at_seq1 = index.search_at("rust", 10, seq1).await?;
     assert_eq!(results_at_seq1.len(), 1);
-    assert_eq!(results_at_seq1[0].doc_id, d1);
+    assert_eq!(results_at_seq1.first().expect("index in range").doc_id, d1);
 
     // At latest (None or higher seq), both should exist
     let results_latest = index.search("rust", 10).await?;
@@ -128,11 +129,11 @@ async fn test_avgdl_accuracy_incremental_updates() -> Result<()> {
         "ugli vanilla walnut ximenia yuzu ziziphus apricot blueberry cranberry durian", // 10 tokens
     ];
 
-    let mut current_doc_lengths = HashMap::new();
+    let mut current_doc_lengths = BTreeMap::new();
 
     for (i, text) in docs.iter().enumerate() {
-        let doc_id = DocId::new((i + 1) as u64);
-        let tx = TxId::new((i + 1) as u64);
+        let doc_id = DocId::new(u64::try_from(i + 1).expect("fits u64"));
+        let tx = TxId::new(u64::try_from(i + 1).expect("fits u64"));
         let tokens = DefaultTokenizer.tokenize(text);
         current_doc_lengths.insert(doc_id, tokens.len() as u64);
 
@@ -144,9 +145,9 @@ async fn test_avgdl_accuracy_incremental_updates() -> Result<()> {
     assert_eq!(index.total_docs.load(Ordering::SeqCst), 10);
 
     // Step 2: Delete 5 documents (DocId 1..=5)
-    for i in 1..=5 {
-        let doc_id = DocId::new(i as u64);
-        let tx = TxId::new(100 + i as u64);
+    for i in 1..=5u64 {
+        let doc_id = DocId::new(i);
+        let tx = TxId::new(100 + i);
         current_doc_lengths.remove(&doc_id);
 
         index.delete_document(tx, doc_id).await?;
@@ -167,7 +168,7 @@ async fn test_avgdl_accuracy_incremental_updates() -> Result<()> {
 
     for (i, text) in new_docs.iter().enumerate() {
         let doc_id = DocId::new((11 + i) as u64);
-        let tx = TxId::new(200 + i as u64);
+        let tx = TxId::new(200 + u64::try_from(i).expect("fits u64"));
         let tokens = DefaultTokenizer.tokenize(text);
         current_doc_lengths.insert(doc_id, tokens.len() as u64);
 
@@ -277,7 +278,7 @@ async fn test_text_index_search_at_snapshot_isolation() -> Result<()> {
     // search_at seq1: should return doc1, but NOT doc2
     let res_seq1 = index.search_at("hello", 10, seq1).await?;
     assert_eq!(res_seq1.len(), 1);
-    assert_eq!(res_seq1[0].doc_id, doc1);
+    assert_eq!(res_seq1.first().expect("index in range").doc_id, doc1);
 
     // search_at seq2: should return doc1 and doc2
     let res_seq2 = index.search_at("hello", 10, seq2).await?;
@@ -370,7 +371,7 @@ async fn test_bm25_morph_index_case_full_lifecycle() -> Result<()> {
     assert_eq!(morph_index.len().await, 1);
     let results = morph_index.search("morphological", 5).await?;
     assert_eq!(results.len(), 1);
-    assert_eq!(results[0].doc_id, doc_id);
+    assert_eq!(results.first().expect("index in range").doc_id, doc_id);
 
     let stats = morph_index.stats().await?;
     assert_eq!(stats.num_documents, 1);
@@ -421,7 +422,7 @@ async fn test_inverted_index_case_empty_and_unicode_inputs() -> Result<()> {
     // Search unicode query
     let unicode_res = index.search("ölpreise", 10).await?;
     assert_eq!(unicode_res.len(), 1);
-    assert_eq!(unicode_res[0].doc_id, doc_id2);
+    assert_eq!(unicode_res.first().expect("index in range").doc_id, doc_id2);
 
     // Search oversized query returns error
     let oversized_q = "q".repeat(InvertedIndex::<MockStorage>::MAX_TEXT_BYTES + 1);
@@ -504,7 +505,10 @@ async fn test_inverted_index_clone_sharing() -> Result<()> {
 
     let results = index2.search("sharing", 10).await?;
     assert_eq!(results.len(), 1);
-    assert_eq!(results[0].doc_id, DocId::new(10));
+    assert_eq!(
+        results.first().expect("index in range").doc_id,
+        DocId::new(10)
+    );
 
     Ok(())
 }

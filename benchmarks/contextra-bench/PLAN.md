@@ -87,3 +87,10 @@
 - **Scope:** Gesamter Benchmark- & Harness-Lauf auf dediziertem Zielhost (`ext4`/`xfs`, `Swap = 0`, `RLIMIT_MEMLOCK` erhöht, ≥ 8 Kerne, Thermik `< 88 °C`, `CV < 15 %`).
 - **Maßnahmen:** Vollständige Ausführung von `contextra_bench_all.py` inkl. `redb_comparative_bench`, `distance_bench`, `contention_bench` (`≥ 8` Kerne), `scale-100k`, `text_bench` sowie Nightly Deep-Checks (Loom, Miri, ASan, TSan, Fuzz).
 - **Gate:** `0 FAIL`, `0 ABGEBROCHEN`, `0 INVALID`; alle Schwellen aus `docs/SPEC.md` §8.3 protokolliert erfüllt.
+
+### `WP-B-06` — Messvalidität & `E-43`-Zielwerte im Runner (`D-38`, Erratum `E-43`) (`TASKS.md`: `R0.1` → `R4.1`)
+- **Regeln (verbindlich für alle Criterion-Benches im Workspace):** (1) Gemessen wird nur die benannte Operation — Setup/Teardown per `iter_batched`; (2) Zustand bleibt über Iterationen konstant (keine wachsenden Namen/Indizes); (3) `throughput` gesetzt, wo Elemente/Bytes verarbeitet werden; (4) Recall-/Qualitätsgates nur auf repräsentativen Daten (geclustert + normiert bzw. Repo-Korpus); (5) ≥ 3 Läufe, CV < 15 %, sonst `INVALID`.
+- **Runner (`tools/contextra_bench_all.py`):** `SETUP_DOMINIERT`, Einzelläufe und `INVALID` ⇒ Status **FAIL** (nicht `PASS`/`PARTIAL`); neue Tabelle „`E-43`-Zielwerte“ mit Ist/Soll je Gate aus `docs/ENTSCHEIDUNGEN.md` `D-39`…`D-45`; Referenzhost **R1** (CPU, Kernel, Dateisystem, `fsync`-Wirksamkeit) im Kopf von `summary.md`; absolute Gates nur auf R1, Verhältnisgates überall.
+- **Pflicht-Benches (existieren heute nicht):** `engine/hybrid_query_bench`, `mvcc` `ssi_validation_by_history_len`, `store` `bloom_probe` + `lsm_open_existing`/`lsm_create_new`, `vector` `hnsw_search_concurrent` + geclusterte Recall-Datensätze, `text` `bm25_query_*`, `mcp_search_roundtrip`; `types_bench` real (`types` `P-11`).
+- **`competitive_kv`:** 1M-Write und 100k-Read als eigene Bench-Gruppen mit `sample_size(10)` und `measurement_time` so, dass ≥ 3 Läufe < 1800 s passen (heute `PARTIAL`).
+- **Gate:** Re-Parse von `bench-20261202…` markiert die heute als `PASS` geführten `SETUP_DOMINIERT`-/Einzellauf-Messungen als `FAIL`; `python3 -m pytest tools/tests -q` grün.

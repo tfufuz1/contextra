@@ -5,7 +5,7 @@ use contextra_store::compaction::CompactionConfig;
 use contextra_store::lsm::{LsmConfig, LsmStorage};
 use contextra_store::sstable::BloomFilter;
 use contextra_types::TxId;
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -14,7 +14,7 @@ use tempfile::TempDir;
 /// File tracker to count total physical bytes written to disk over the workload lifetime.
 struct FileWriteTracker {
     dir_path: PathBuf,
-    tracked_files: std::sync::Mutex<HashSet<PathBuf>>,
+    tracked_files: std::sync::Mutex<BTreeSet<PathBuf>>,
     total_bytes_written: AtomicU64,
 }
 
@@ -22,7 +22,7 @@ impl FileWriteTracker {
     fn new(dir_path: PathBuf) -> Self {
         Self {
             dir_path,
-            tracked_files: std::sync::Mutex::new(HashSet::new()),
+            tracked_files: std::sync::Mutex::new(BTreeSet::new()),
             total_bytes_written: AtomicU64::new(0),
         }
     }

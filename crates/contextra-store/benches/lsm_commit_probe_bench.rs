@@ -11,6 +11,20 @@
 //!
 //! Aufruf: `cargo bench -p contextra-store --bench lsm_commit_probe_bench`
 
+// Testcode: gleicher Lint-Satz wie `src/lib.rs` unter `cfg_attr(test, …)`;
+// Produktionscode bleibt durch die Workspace-Lints (`R-1`) panikfrei.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Benchmark: Wanduhr-Messung und Bench-Konfiguration über Umgebungsvariablen"
+)]
 use contextra_ports::{InMemoryMetricsSink, MetricsSink, StorageEngine};
 use contextra_store::{LsmConfig, LsmStorage};
 use contextra_types::TxId;

@@ -3,29 +3,29 @@
 //!
 //! # Ring-Zuordnung
 //! Ring LAB / Testbereich.
-
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![allow(dead_code, unused_imports)]
 
 use contextra_ports::{StorageEngine, TextIndex};
 use contextra_text::InvertedIndex;
 use contextra_types::{DocId, TxId};
 use parking_lot::RwLock;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-type MockStoreMap = RwLock<HashMap<Vec<u8>, Vec<(Vec<u8>, u64)>>>;
+type MockStoreMap = RwLock<BTreeMap<Vec<u8>, Vec<(Vec<u8>, u64)>>>;
 
 struct MockStorage {
     store: MockStoreMap,
-    staged: RwLock<HashMap<TxId, Vec<Vec<u8>>>>,
+    staged: RwLock<BTreeMap<TxId, Vec<Vec<u8>>>>,
     next_seq: std::sync::atomic::AtomicU64,
 }
 
 impl MockStorage {
     fn new() -> Self {
         Self {
-            store: MockStoreMap::new(HashMap::new()),
-            staged: RwLock::new(HashMap::new()),
+            store: MockStoreMap::new(BTreeMap::new()),
+            staged: RwLock::new(BTreeMap::new()),
             next_seq: std::sync::atomic::AtomicU64::new(1),
         }
     }

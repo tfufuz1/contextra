@@ -11,7 +11,7 @@ proptest! {
     ) {
         let tenant = TenantId::try_new(tenant_val).unwrap();
         let col = CollectionId(col_val);
-        let doc = DocId::new(doc_val.into());
+        let doc = DocId::from(doc_val);
         let codec = TenantKeyCodec::new(tenant);
 
         let encoded = codec.encode_chunk_key(&col, doc);

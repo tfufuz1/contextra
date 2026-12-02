@@ -10,8 +10,10 @@ use tempfile::tempdir;
 #[tokio::test]
 async fn test_campaign_j11_memory_only_storage_contract() {
     let dir = tempdir().expect("Failed to create tempdir");
-    let mut config = LsmConfig::default();
-    config.path = dir.path().join("memory_test_db");
+    let config = LsmConfig {
+        path: dir.path().join("memory_test_db"),
+        ..Default::default()
+    };
 
     let storage = LsmStorage::open(config).await;
     assert!(storage.is_ok(), "LsmStorage::open failed on valid temp dir");
@@ -38,8 +40,10 @@ async fn test_campaign_j11_memory_only_storage_contract() {
 async fn test_campaign_j11_counter_probing_failure() {
     // Counter-probing (R10): If key is put but transaction is NOT committed, get should return None
     let dir = tempdir().expect("Failed to create tempdir");
-    let mut config = LsmConfig::default();
-    config.path = dir.path().join("dummy_db");
+    let config = LsmConfig {
+        path: dir.path().join("dummy_db"),
+        ..Default::default()
+    };
 
     let engine = LsmStorage::open(config)
         .await

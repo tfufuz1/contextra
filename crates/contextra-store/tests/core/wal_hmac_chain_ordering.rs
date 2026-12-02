@@ -10,7 +10,7 @@ use contextra_ports::StorageEngine;
 use contextra_store::lsm::{LsmConfig, LsmStorage};
 use contextra_store::wal::Wal;
 use contextra_types::TxId;
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use tempfile::tempdir;
 
@@ -74,7 +74,7 @@ async fn test_group_commit_hmac_chain_no_bifurcation() {
     );
 
     // Invariant 1: No HMAC chain bifurcation (each entry must have a unique prev_hmac)
-    let mut prev_hmacs = HashSet::new();
+    let mut prev_hmacs = BTreeSet::new();
     for (_, entry, _) in &replayed {
         assert!(
             prev_hmacs.insert(entry.prev_hmac),
@@ -185,7 +185,7 @@ async fn test_out_of_order_append_hmac_chain_ordering() {
     assert_eq!(replayed.len(), 4, "Replayed WAL entry count mismatch");
 
     // Invariant 1: No HMAC chain bifurcation (each entry must have a unique prev_hmac)
-    let mut prev_hmacs = HashSet::new();
+    let mut prev_hmacs = BTreeSet::new();
     for (_, entry, _) in &replayed {
         assert!(
             prev_hmacs.insert(entry.prev_hmac),

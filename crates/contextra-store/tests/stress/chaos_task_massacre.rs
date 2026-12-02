@@ -7,7 +7,8 @@ use contextra_store::lsm::{LsmConfig, LsmStorage};
 use contextra_types::TxId;
 use parking_lot::Mutex;
 use rand::seq::SliceRandom;
-use std::collections::{HashMap, HashSet};
+use rand::SeedableRng;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 use tempfile::TempDir;
@@ -33,7 +34,7 @@ async fn test_chaos_task_massacre() {
     }
 
     let mut ground_truth_plan = Vec::with_capacity(num_tasks);
-    let mut all_ground_truth_keys = HashMap::new();
+    let mut all_ground_truth_keys = BTreeMap::new();
 
     for task_id in 0..num_tasks {
         let mut items = Vec::with_capacity(keys_per_task);
@@ -50,7 +51,7 @@ async fn test_chaos_task_massacre() {
         ground_truth_plan.push(TaskPlan { task_id, items });
     }
 
-    let confirmed_commits: Arc<Mutex<HashSet<Vec<u8>>>> = Arc::new(Mutex::new(HashSet::new()));
+    let confirmed_commits: Arc<Mutex<BTreeSet<Vec<u8>>>> = Arc::new(Mutex::new(BTreeSet::new()));
 
     let mut handles = Vec::with_capacity(num_tasks);
 
@@ -82,11 +83,12 @@ async fn test_chaos_task_massacre() {
     tokio::time::sleep(Duration::from_millis(8)).await;
 
     let num_aborts = (num_tasks as f64 * 0.30) as usize; // 15
-    let mut rng = rand::thread_rng();
+                                                         // P28: deterministischer Seed (reproduzierbare Abbruchmenge).
+    let mut rng = rand::rngs::StdRng::seed_from_u64(0x5EED_0042);
     let mut task_indices: Vec<usize> = (0..num_tasks).collect();
     task_indices.shuffle(&mut rng);
 
-    let aborted_task_ids: HashSet<usize> = task_indices.into_iter().take(num_aborts).collect();
+    let aborted_task_ids: BTreeSet<usize> = task_indices.into_iter().take(num_aborts).collect();
 
     for (task_id, handle) in &handles {
         if aborted_task_ids.contains(task_id) {
@@ -120,7 +122,7 @@ async fn test_chaos_task_massacre() {
     let confirmed = confirmed_commits.lock().clone();
 
     // 5a & 5b Assertions: Check every key in ground truth
-    let mut pre_reopen_snapshot: HashMap<Vec<u8>, Option<bytes::Bytes>> = HashMap::new();
+    let mut pre_reopen_snapshot: BTreeMap<Vec<u8>, Option<bytes::Bytes>> = BTreeMap::new();
 
     for (key, (task_id, expected_val)) in &all_ground_truth_keys {
         let actual_val = storage.get(key).await.expect("get failed");

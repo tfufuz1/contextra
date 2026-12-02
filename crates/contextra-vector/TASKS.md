@@ -1,99 +1,78 @@
-# TASKS.md — contextra-vector (Autarkes Arbeitspaket-Backlog & Agenten-Kontext)
+# TASKS.md — contextra-vector (Ring 0 / Klasse A / `#![forbid(unsafe_code)]`)
 
-> **Stand:** 2026-12-01 · **Basis-HEAD:** `7c4f50b80` · **Ring 0 / Klasse A / `#![forbid(unsafe_code)]`**
+> **Stand:** 2026-12-02 · **Basis-HEAD:** `ffd75a6b0` · **Evidenz:** `evidence/bench-20261202T011303Z-b792f7f32/` (Befunde `P-02`, `P-05`, `P-06`, `B-04`, `B-07`, `G-01`, `G-02`) · Quelle: `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md`
 > **Erlaubte interne Deps (SOLL `docs/SPEC.md` §3.1):** `contextra-mvcc`, `contextra-ports`, `contextra-simd`, `contextra-sys`, `contextra-types`
-> **Normative Basis:** `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`: §3.1, §3.2 `D-33`/`D-34`, §4 `R-1`..`R-9`, §5, §7.3, §8.3, §9 `R0.1`/`R0.3a`/`R0.3b`/`R1.1`/`R2.3b`), `docs/ENTSCHEIDUNGEN.md` (Rev. 6), [`PLAN.md`](PLAN.md)
+> **Normen:** `docs/SPEC.md` §4 (`R-1`, `R-7`, `R-9`), §5, §7.3, §8.3, §9 · `D-33`, `D-35`, `VETO-F02` · **Detail-Spezifikation:** [`PLAN.md`](PLAN.md) §5 · Leseweg: `AGENTS.md` → `TASKS.md` → `API.md` → `SPEC.md` → `PLAN.md` → `src/`.
 >
-> **Leseweg im Crate:** `AGENTS.md` → `TASKS.md` → `API.md` → `SPEC.md` → `PLAN.md` → gezielt `src/`-Dateien.
->
-> **Pflegeregeln (Anti-Bloat):**
-> 1. Immer exakt **ein** Arbeitspaket bearbeiten und dessen Datei-Scope strikt einhalten.
-> 2. Nach Grün-Lauf des Paket-Gates das abgeschlossene Paket aus §2 entfernen, §1 aktualisieren und den Abschluss in Root-`PROGRESS.log` protokollieren; Status/Schwachstellen synchron mit `PLAN.md` halten.
-> 3. Neue Blocker oder entdeckte Bugs vor Code-Änderungen hier erfassen.
-> 4. Implementierungs- und Evidenzdetails verbleiben in `PLAN.md`, interne Architektur/Locks in `SPEC.md` — hier keine redundanten Kopien aufbauen.
+> **Pflegeregeln:** ein Paket je Zyklus · nach grünem Gate Paket entfernen + `PROGRESS.log`, `PLAN.md` synchron · Rot-vor-Grün · neue Befunde zuerst hier eintragen.
 
 ---
 
-## §1 Autarker Crate-Kontext & Verifizierter Ist-Stand (HEAD 7c4f50b80)
+## §1 Verifizierter Ist-Stand (HEAD `ffd75a6b0`; ersetzt Stand `7c4f50b80`)
 
-- **Zweck & Kapselung (`INV-VEC-AUTARK-1`):**
-  - Ring-0-Vektorindex (HNSW + SQ8-Quantisierung + `mmap` via `contextra-sys` + ACORN-Pre-Filtering + Distanzkerne via `contextra-simd`) unter `#![forbid(unsafe_code)]` und Zero-Panic (`R-1`: `unwrap_used`/`expect_used`/`panic`/`indexing_slicing` = `deny`).
-  - `src/compat/` ist die **einzige** Brücke nach außen (`contextra-ports`, `contextra-types`, künftig `contextra-mvcc`). Außerhalb von `compat/` sind keine `contextra_ports::*`- oder `contextra_types::*`-Imports erlaubt.
-  - Kern-Invarianten: `INV-HNSW-SLOT-1` (Slot-Wiederverwendung erst nach Rebuild/`compact()`), `INV-VEC-ZEROIZE-1` (sofortiges Nullen gelöschter Payloads/Nachbarlisten), `VETO-F02` (`partial-index-rebuild` bleibt opt-in bis > 30 Tage stabil grün).
-- **Verifizierter Ist-Stand (`HEAD 7c4f50b80`, `0/5` WPs umgesetzt):**
-  - **Formatierung:** `cargo fmt -p contextra-vector -- --check` liefert **0 Diff-Zeilen** (Baseline hatte 2 168 Diff-Zeilen).
-  - **Build/Test-Konfiguration:** `Cargo.toml` hat **66** Testdateien ohne `autotests = false` (`R-9`); `default = ["std", "ports-compat"]` (noch ohne `mmap`/`simd`); `docid_128_hnsw` trägt bereits `required-features = ["docid-128", "ports-compat"]` (`6dfa1b205`), aber `docid-128 = []` (`Cargo.toml:47`) leitet noch nicht an `contextra-types?/docid-128` weiter; `bincode` steht noch in `[dev-dependencies]` (`Cargo.toml:66`).
-  - **`B-01` (Compile-Blocker `WP-03`):** `E0308` in `src/diskann/vector_index_impl.rs:184` (wird mit komplettem Rückbau von `src/diskann/`, `compat/diskann_vector_index.rs` und `src/quantize_rabitq.rs` per `D-33` behoben).
-  - **`P-05` (`WP-05`, 2 rote Mmap-Tests):** `mmap_malformed_data_test::test_mmap_connection_len_overflow_returns_err` (`nodes_offset = 84` vs. `HnswHeader::SIZE = 85` → `Format(DocIdWidth)`) und `mmap_neighbor_validation::corrupt_neighbor_id_is_skipped` (V4-Blake3-Trailer nicht aktualisiert → `Corrupt(Trailer, Checksum)`).
-  - **`P-02` (`WP-05`, `partial_rebuild`-Recall):** Recall@10 bricht bei 50 % Löschung auf **`0.436`** ein (ohne Rebuild `delete_search`: `0.514`), da `rebuild_region_sync` (`src/hnsw/core_rebuild.rs:668-771`) ohne 2-Hop-Rewiring prunt.
-  - **`§8.3` / `D-35` (`WP-05`, Distanz & Contention):** `compute_distance` (untrusted, 1536 d Cosine) liegt bei **`1,44×–1,59× simd_auto`** (`evidence/2026-12-01-wp14-distance-validation/README.md`) über Ziel `≤ 1,2×` wegen zweier getrennter `validate_vector`-Pässe (`src/distance.rs:555-559`). `vector_trusted / simd_auto` erfüllt (`0,89×–0,97×`). `contention_bench` auf 2 vCPUs (`evidence/2026-12-01-wp14b-contention-baseline/README.md`) wegen Überbelegung unverwertbar → 8-Kern-Lauf offen.
-  - **`capabilities.toml`-Drift (`:252-257`):** listet noch `contextra-crypto`, `contextra-sync` (beide **0** Nutzungen im Code) und `diskann-index`.
-  - **`E-34` (`WP-02`, Löschkette):** `src/compat/purge.rs` (`HnswPurger`, 240 LOC) noch vorhanden; `HnswErasure::on_gate` (`compat/erasure.rs:85-94`) leakt `erased_docs` im RAM; `HnswErasure::purge` (`:97-189`) kompaktiert/unlinked aktive `.hnsw`-Dateien noch nicht auf Disk (`bytes_freed: 0`).
+| Befund | Status | Beleg |
+| --- | --- | --- |
+| `B-01`/`B-03` DiskANN-Build-Bruch | **ERLEDIGT:** `src/diskann/`, `quantize_rabitq.rs`, DiskANN-Features/-Tests entfernt; `cargo check --workspace --all-targets` grün | `Cargo.toml` `[features]`, `ls src/` |
+| `D-33` Default-Features | **ERLEDIGT:** `default = ["std", "mmap", "simd", "ports-compat"]`; `autotests = false` | `Cargo.toml:8,34-46` |
+| `docid-128`-Forwarding | **OFFEN:** `docid-128 = []` leitet nicht an `contextra-types?/docid-128` weiter; Test `docid_128_hnsw` hat `required-features` | `Cargo.toml:46,110` |
+| `R-7` `bincode` | **OFFEN:** `[dev-dependencies]` + `src/quantize/tests.rs`, `tests/sq8_bias_calibration.rs` | `Cargo.toml:63` |
+| `B-04` Fuzz-Manifest | **DEFEKT:** `fuzz/Cargo.toml` `[lints] workspace = true` ohne `[workspace.lints]` → `fuzz_hnsw_persistence`, `hnsw_insert_search` bauen nicht | `fuzz/Cargo.toml:1-10` |
+| `P-05` 2 rote Mmap-Tests | **OFFEN (zu re-verifizieren):** `mmap_malformed_data_test::test_mmap_connection_len_overflow_returns_err` (Header-Offset 84 vs. `HnswHeader::SIZE` 85 ⇒ `Format(DocIdWidth)`), `mmap_neighbor_validation::corrupt_neighbor_id_is_skipped` (V4-Blake3-Trailer nicht neu berechnet ⇒ `Corrupt{Trailer,Checksum}`) | `tests/mmap_*`, `src/hnsw/types.rs:940` |
+| `P-02` Recall `partial_rebuild` | **OFFEN:** Recall@10 (n=10 000, d=128): 0 %→**0,604**, 10 %→0,588, 30 %→0,498, 50 %→**0,436**; `HNSW_Delete_Search` ohne Rebuild 0,596→0,522 | `bench-…/criterion/…/recall_*.json`, `src/hnsw/core_rebuild.rs:668` |
+| `P-06` untrusted Distanz | **OFFEN:** `distance.rs:555-559` = `validate_vector(a)?; validate_vector(b)?; compute_distance_trusted` (zwei zusätzliche Passes); 1,83×/2,14×/2,10× (1536 d), 1,68×/2,03×/2,02× (768 d) `simd_auto`; Ziel ≤ 1,2× | `bench_results.csv` |
+| Clippy | **GRÜN** (0 Fehler) | Inventar `G-01`, bestätigt |
+| `capabilities.toml` | **zu prüfen** (`:252-257` listete `contextra-crypto`/`-sync` ohne Nutzung) | `capabilities.toml` |
+| `E-34` Erasure | **TEILWEISE:** `HnswPurger`/`compat/purge.rs` am HEAD entfernt (`rg HnswPurger` = 0). **Offen:** `erased_docs`-Leak (`RwLock<Arc<BTreeSet<DocId>>>`, `hnsw/types.rs:268`, geschrieben in `deletion.rs:435`), on-disk Compact-Save/Unlink | `src/hnsw/{types,deletion}.rs`, `src/compat/erasure.rs` |
 
 ---
 
-## §2 Offene Arbeitspakete (Schrumpfendes Backlog — 1:1 zu `PLAN.md` & Root-`TASKS.md`)
+## §2 Offene Arbeitspakete
 
-- [ ] **`WP-01` (`R0.1`) — Test-Binary-Konsolidierung (`R-9`), `docid-128`-Forwarding & Clippy-Clean**
-  - **Plan-Ref:** [`PLAN.md`](PLAN.md) §5 `WP-01` (`V-01`) · Root-`TASKS.md`: `R0.1`
-  - **Norm-Ref:** `docs/SPEC.md` §4 `R-9`, `B-02`, `G-02`
-  - **Depends on:** `–`
-  - **Unblocks:** `WP-02`, `WP-03`
-  - **Scope:** `crates/contextra-vector/Cargo.toml` (`:47`, `autotests = false`, `[[test]]`), `crates/contextra-vector/tests/` (66 → ≤ 8 konsolidierte Runner-Dateien), `src/hnsw/{vector_index_impl.rs:195, core_search.rs:406,697}`, `src/distance.rs:154,216`, `src/quantize/mod.rs:492`, `tests/persistence_mutation_matrix_test.rs:5,35`
-  - **Aufgabe:** `autotests = false` setzen und alle 66 Integrationstest-Dateien unter Beibehaltung sämtlicher Testfunktionen in max. 6–8 `[[test]]`-Binaries konsolidieren; `docid-128 = ["contextra-types?/docid-128"]` in `Cargo.toml:47` weiterleiten; verbliebene Clippy-Warnungen (`unreachable_patterns` auf erschöpfendem `DistanceMetric`, deprecated `write_atomic`) beheben.
-  - **Gate:** `./scripts/verify.sh -p contextra-vector` (`fmt`, `clippy --all-targets -- -D warnings`, `test --locked`, `test --features docid-128 --locked`), max. 8 Test-Binaries unter `[[test]]`.
+- [ ] **`WP-01` (`R0.1`) — `docid-128`-Forwarding, Fuzz-Manifest, Test-Binary-Limit**
+  - **Findings:** `B-04`, `B-07` · **Scope:** `Cargo.toml`, `fuzz/Cargo.toml`, `tests/`
+  - **Spezifikation:** (1) `docid-128 = ["contextra-types?/docid-128"]` (+ `ports-compat`-Implikation prüfen); `cargo test -p contextra-vector --features docid-128` grün. (2) `fuzz/Cargo.toml`: `[lints] workspace = true` ersetzen durch explizite Lint-Tabellen (gespiegelt aus Root-`[workspace.lints]`) **oder** `[workspace.lints]` im Fuzz-Workspace; `cargo fuzz build` für `fuzz_hnsw_persistence`, `hnsw_insert_search` + 60-s-Smoke ohne Crash. (3) `[[test]]`-Binaries ≤ 8 (`R-9`; heute 5 + `integration`).
+  - **Gate:** `./scripts/verify.sh -p contextra-vector` (inkl. `--features docid-128`), `cargo fuzz build`.
 
-- [ ] **`WP-02` (`R0.3a`) — `HnswPurger`-Rückbau & `HnswErasure`/`HnswScanner`-Härtung**
-  - **Plan-Ref:** [`PLAN.md`](PLAN.md) §5 `WP-02` (`V-02`) · Root-`TASKS.md`: `R0.3a`
-  - **Norm-Ref:** `docs/SPEC.md` §5 `D-34` Rev. 6, Erratum `E-34`, §9 `R0.3a`, `INV-VEC-ZEROIZE-1`
-  - **Depends on:** `WP-01` (und Workspace-`R0.2` für `ports`-Deprecations)
-  - **Unblocks:** `WP-04`
-  - **Scope:** Delete `src/compat/purge.rs` (240 LOC); Modify `src/compat/mod.rs:14`, `src/hnsw/mod.rs:24-26`, `src/lib.rs:83`, `src/compat/erasure.rs:80-189`, `src/hnsw/deletion.rs:403-442`, `tests/hnsw_scanner_purge_test.rs` (bzw. konsolidiertes Erasure-Test-Binary)
-  - **Aufgabe:** `compat/purge.rs` (`HnswPurger`) samt Re-Exports entfernen (`HnswScanner` behalten); Memory-Leak in `erased_docs` beheben (nach Abschluss von `purge` sowie `compact()`/`rebuild_sync()` physisch getilgte `DocId`s austragen); `HnswErasure::purge` für aktive `mmap_index`-Pfade um on-disk Compact-Save + `MmapIndex::open` + `load_mmap_from_instance` + `bytes_freed` bzw. atomares `remove_file` + `sync_dir` bei 0 lebenden Knoten härten; `HnswErasure`/`HnswScanner`-Tests auf `remaining() == 0`, Zeroize und `erased_docs.is_empty()` umstellen.
+- [ ] **`WP-02` (`R0.3a`) — Löschkette: `HnswErasure`/`HnswScanner`**
+  - **Findings:** `E-34`, `INV-VEC-ZEROIZE-1` · **Depends on:** `WP-01`, `contextra-ports` `WP-03`
+  - **Scope:** `src/compat/{erasure,scanner,mod}.rs`, `src/hnsw/deletion.rs`, `tests/hnsw_scanner_purge_test.rs`
+  - **Spezifikation:** (1) `HnswPurger` ist bereits entfernt — nur Regressionsschutz (`rg HnswPurger crates/` = 0). (2) **Leak:** `HnswErasure::erased_docs` wird nach `purge`/`compact()`/`rebuild_sync()` um physisch getilgte `DocId`s bereinigt (Test: 10 000 erase-Zyklen, `erased_docs.len()` beschränkt). (3) `purge` für aktive `mmap_index`-Pfade: Compact-Save (neuer Snapshot ohne `deleted_nodes`) → atomar `write_atomic` + `sync_dir` → `MmapIndex::open` → `load_mmap_from_instance` → altes File `remove_file`; `bytes_freed` = Differenz > 0 (Test mit Canary-Vektor: Bytes nach `erase` **nicht** mehr in Datei, per `memmem` über die `.hnsw`-Datei). (4) Crash-Test (`CrashVfs`): Abbruch zwischen Save und Unlink ⇒ Recovery liefert konsistenten Index, Canary nicht sichtbar (logisch) und nach Resume physisch weg.
   - **Gate:** `./scripts/verify.sh -p contextra-vector` + `cargo test -p contextra-engine --test tx_recovery_and_erasure --locked`.
 
-- [ ] **`WP-03` (`R0.3b`) — `diskann/` & `quantize_rabitq.rs` entfernen (`D-33`), Default-Features & `capabilities.toml`-Sync**
-  - **Plan-Ref:** [`PLAN.md`](PLAN.md) §5 `WP-03` (`V-03`) · Root-`TASKS.md`: `R0.3b`
-  - **Norm-Ref:** `docs/SPEC.md` §3.1, §3.2 `D-33`, §7.3, §9 `R0.3b`
-  - **Depends on:** `WP-01`
-  - **Unblocks:** `WP-04`
-  - **Scope:** Delete `src/diskann/` (12 Dateien, 4 270 LOC), `src/compat/diskann_vector_index.rs` (103 LOC), `src/quantize_rabitq.rs` (525 LOC), DiskANN-/RaBitQ-Tests (`tests/diskann_*.rs`, `tests/recall_audit.rs`, `tests/quantize_persistence_audit.rs`, `tests/rabitq_*.rs`) & -Benches (`benches/filtered_search_selectivity_bench.rs`, `benches/flush_threshold_amplification.rs`); Modify `Cargo.toml:34,39-42,48-49,112-139`, `src/lib.rs:48-49,60-61,79-80,88-89`, `src/compat/mod.rs:9-10`, `tests/campaign_j24_test.rs`, `tests/mmap_toctou_test.rs` (Workspace-Sync außerhalb Crate-Scope: `capabilities.toml:252-257`)
-  - **Aufgabe:** `diskann/` und `quantize_rabitq.rs` samt Feature-Flags (`experimental`, `diskann`, `quantize-rabitq`, `experimental-diskann`, `experimental-rabitq`), Tests und Benches vollständig entfernen (löst Compile-Blocker `B-01` `E0308`); `simd = []` ergänzen und `default = ["std", "mmap", "simd", "ports-compat"]` setzen; im selben `R0.3b`-PR `capabilities.toml:252-257` auf `docs/SPEC.md` §3.1 abgleichen.
-  - **Gate:** `./scripts/verify.sh -p contextra-vector` + `cargo test -p contextra-vector --all-features --locked` + `cargo test -p contextra-vector --no-default-features --features std --locked`.
+- [ ] **`WP-04` (`R1.1`) — `bincode` aus `dev-dependencies` (`R-7`)**
+  - **Scope:** `Cargo.toml:63`, `src/quantize/tests.rs:45-46`, `tests/sq8_bias_calibration.rs:25-26`
+  - **Spezifikation:** Roundtrip-Tests auf handgeschriebenen LE-Codec (`to_le_bytes`) oder `serde_json` umstellen; **keine** Format-Änderung produktiver Persistenz (HNSW-Header/Trailer unverändert, Regel 3).
+  - **Gate:** `rg -n bincode crates/contextra-vector/` = 0; `cargo deny check`.
 
-- [ ] **`WP-04` (`R1.1`) — Entfernung von `bincode` aus `dev-dependencies` & Tests (`R-7`)**
-  - **Plan-Ref:** [`PLAN.md`](PLAN.md) §5 `WP-04` (`V-04`) · Root-`TASKS.md`: `R1.1`
-  - **Norm-Ref:** `docs/SPEC.md` §4 `R-7`, §9 `R1.1` (`RUSTSEC-2025-0141`)
-  - **Depends on:** `WP-02`, `WP-03`
-  - **Unblocks:** `WP-05`
-  - **Scope:** `crates/contextra-vector/Cargo.toml:66`, `src/quantize/tests.rs:45-46`, `tests/sq8_bias_calibration.rs:25-26`
-  - **Aufgabe:** Roundtrip-Tests in `src/quantize/tests.rs` und `tests/sq8_bias_calibration.rs` auf `serde_json` bzw. binären LE-Codec umstellen und `bincode = { workspace = true }` aus `[dev-dependencies]` entfernen.
-  - **Gate:** `rg -n "bincode" crates/contextra-vector/` liefert **0 Treffer**; `./scripts/verify.sh -p contextra-vector`.
+- [ ] **`WP-05a` (`R2.3b`) — 2 rote Mmap-Tests (`P-05`)**
+  - **Depends on:** `WP-04` · **Scope:** `src/persistence/mmap*.rs`, `src/hnsw/types.rs:~940`, `tests/{mmap_malformed_data_test,mmap_neighbor_validation}.rs`
+  - **Spezifikation:** Für jeden Test erst klären, ob Test oder Produktcode falsch ist (Rot-Analyse in `KNOWLEDGE.md`): (a) `nodes_offset` im Test = `HnswHeader::SIZE as u64` (85, nicht hartkodiert 84) — und `MmapIndex::open` muss `connection_len`-Overflow **vor** jedem Slice-Zugriff mit `Err(Corrupt{…})` ablehnen (`checked_add/mul`, Bounds gegen Dateilänge); (b) Test korrumpiert eine Nachbar-ID → muss Trailer-Hash (Blake3, V4) **neu berechnen**, sonst prüft er nur die Checksumme; erwartetes Produktverhalten „korrupte Nachbar-ID wird übersprungen" ist nur bei gültigem Trailer erreichbar — **kein** Aufweichen der Trailer-Prüfung. Zusätzlich Fuzz-Korpus-Eintrag je Fall.
+  - **Gate:** `cargo test -p contextra-vector --test mmap_malformed_data_test --test mmap_neighbor_validation` grün.
 
-- [ ] **`WP-05` (`R2.3b`) — Read-Only Search + Scratch-Buffer, 2 Mmap-Tests (`P-05`), `partial_rebuild` (`P-02`), fused SIMD `≤ 1,2×`, 8-Kern-Contention (`D-35`)**
-  - **Plan-Ref:** [`PLAN.md`](PLAN.md) §5 `WP-05` (`V-05`..`V-09`) · Root-`TASKS.md`: `R2.3b`
-  - **Norm-Ref:** `docs/SPEC.md` §7.3, §8.3, §9 `R2.3b`, `P-02`, `P-05`, `VETO-F02`, `D-35`
-  - **Depends on:** `WP-04` (und `contextra-simd` `WP-02` für fusioniertes `all_finite`)
-  - **Unblocks:** `R2.4`
-  - **Scope:** `src/hnsw/{core_search.rs, arena.rs, batch.rs, core_rebuild.rs}`, `src/persistence/mmap.rs`, `src/distance.rs`, `tests/{mmap_malformed_data_test.rs, mmap_neighbor_validation.rs, partial_rebuild_recall_regression.rs}`, `benches/{distance_bench.rs, contention_bench.rs}`
-  - **Aufgabe:**
-    1. `try_relink_pruned_neighbors` (`core_search.rs:143-170`) aus dem Suchpfad entfernen; Per-Node-`Vec<u32>` (`:110`) durch wiederverwendeten Thread-/Query-lokalen Scratch-Buffer ersetzen.
-    2. Beide rote Mmap-Tests (`nodes_offset = 85` in `mmap_malformed_data_test.rs`, 48-Byte-V3/V4-Trailer bzw. V2-Header in `mmap_neighbor_validation.rs`) sowie `MmapIndex::open`-Bounds-Checks reparieren (`P-05`).
-    3. Roten 50-%-Regressionstest schreiben und 2-Hop-Live-Rewiring via `select_neighbors_heuristic_with_batch` in `rebuild_region_sync` (`core_rebuild.rs:668-771`) ergänzen (Recall@10 ≥ `delete_search`-Baseline `0.514`).
-    4. `compute_distance` auf fusioniertes `contextra_simd::compute_distance` umstellen (`≤ 1,2× simd_auto`) und unfehlbare Legacy-`u8`-Wrapper (`distance.rs:619-682`) entfernen.
-    5. `contention_bench` auf ≥ 8 dedizierten Kernen messen (`D-35`: Umbau auf `Arc<CoreSnapshot>` nur bei Reader-p99-Anstieg > `1,5×`).
-  - **Gate:** `./scripts/verify.sh -p contextra-vector -p contextra-simd --nextest`, `distance_bench` (`compute_distance ≤ 1,2× simd_auto`), `partial_rebuild_recall_bench` (`50%` Recall ≥ `0.514`), 8-Kern-`contention_bench` unter `evidence/` protokolliert.
+- [ ] **`WP-05b` (`R2.3b`) — `partial_rebuild`-Recall (`P-02`) & Read-only Search**
+  - **Depends on:** `WP-05a` · **Scope:** `src/hnsw/{core_rebuild.rs:668-771,core_search.rs,arena.rs,batch.rs}`, `tests/partial_rebuild_recall_regression.rs`, `benches/partial_rebuild_recall_bench.rs`
+  - **Spezifikation:**
+    1. **Rot-Test:** `n=10 000, d=128`, 50 % gelöscht ⇒ Recall@10 `≥ 0,522` (= `HNSW_Delete_Search` ohne Rebuild; Ist 0,436) und monoton nicht schlechter als der No-Rebuild-Pfad bei 10/30/50 %; deterministischer Seed.
+    2. **Fix `rebuild_region_sync`:** beim Entfernen gelöschter Knoten **2-Hop-Live-Rewiring** — für jeden überlebenden Nachbarn `u` eines gelöschten `v`: Kandidaten = `N(u) ∪ N(v)` (nur lebende), Auswahl mit `select_neighbors_heuristic_with_batch` (`M`/`M0`-Grenzen), Konnektivität (`INV-VEC-CONNECTIVITY-1`) und Einstiegspunkt-Neuwahl (lebender Knoten höchster Ebene) sicherstellen; Slots erst nach Abschluss wiederverwendbar (`INV-HNSW-SLOT-1`); gelöschte Payloads sofort genullt (`INV-VEC-ZEROIZE-1`).
+    3. **Read-only Search:** `try_relink_pruned_neighbors` aus dem Suchpfad entfernen (Suche mutiert nie); Per-Node-`Vec<u32>` durch thread-/query-lokalen, wiederverwendeten Scratch-Buffer ersetzen (0 Allokationen je Query nach Warm-up, Test per Allokationszähler).
+    4. `VETO-F02`: Feature `partial-index-rebuild` bleibt opt-in.
+  - **Gate:** `partial_rebuild_recall_bench` 50 % ≥ 0,522 *(Diagnose-/Regressionskriterium auf Zufallsdaten; Abnahme-Recall nach `WP-06`/`D-43`: ≥ 0,93 geclustert)*; `./scripts/verify.sh -p contextra-vector --nextest`; Loom-Tests `loom_quantizer_*` grün.
+
+- [ ] **`WP-05c` (`R2.3b`) — Distanz ≤ 1,2× `simd_auto` (`P-06`)**
+  - **Depends on:** `contextra-simd` `WP-03` (fusioniertes `all_finite`) · **Scope:** `src/distance.rs:531-682`, `benches/distance_bench.rs`
+  - **Spezifikation:** `compute_distance` delegiert **direkt** an `contextra_simd::compute_distance` (fusioniert; kein zweites `validate_vector`); Semantik unverändert: NaN/±Inf ⇒ `InvalidInput`. Legacy-`u8`-Wrapper (`:619-682`), die bei ungleichen Längen still per `zip` abschneiden, durch längen-prüfende Varianten (`Err(DimensionMismatch)`) ersetzen oder entfernen (Aufrufer per `rg` migrieren). Differentialtest: fusioniert vs. alt (Proptest inkl. NaN/Inf/Subnormals/Länge 0/1/15/16/17).
+  - **Gate:** `distance_bench`: `vector_public` ≤ **1,2×** `simd_auto` (1536 d & 768 d, alle 3 Metriken; CV < 15 %); `vector_trusted` bleibt ≤ 1,05×.
+
+- [ ] **`WP-05d` (`R4.1`) — Contention-Baseline auf ≥ 8 Kernen (`D-35`)**
+  - **Spezifikation:** `contention_bench` auf Host mit ≥ 8 dedizierten Kernen; Umbau auf `Arc<CoreSnapshot>` nur bei Reader-p99-Anstieg > 1,5×; Evidenz unter `evidence/`.
 
 ---
 
-## §3 Cross-Crate-Schnittstellen & Handoffs
+- [ ] **`WP-06` (`R2.3b`, `D-43`, `D-38`, `E-43`) — Lesender Such-Hot-Path & repräsentative Recall-Gates (`P-16`)**
+  - **Befund:** `tracker.write()` + `Vec` je Query (`core_search.rs:84,121,173-176`, Default `partial_rebuild.rs:54`); `HashSet` je Query (`:79`); kein SQ8-Rescoring; `FilteredSearch` 1 % = 809 µs > 50 % = 450 µs; Recall-Basis 0,604 nur auf Zufallsdaten (`hnsw_delete_search_bench.rs:29-36,105`).
+  - **Spezifikation:** [`PLAN.md`](PLAN.md) `WP-06`; **ersetzt** das `0,514`-Gate aus `WP-05`.
+  - **Gate:** Recall@10 ≥ 0,95 (geclustert 10k×128, `ef=64`) · ≥ 0,93 nach 50 % Löschung + Rebuild · `search_k10` (100k×384) p50 ≤ 150 µs · 8 Threads ≥ 5,5× · `FilteredSearch` 1 % ≤ 150 µs · 0 Allokationen/Suche.
 
-- **Wartet auf:**
-  - **`contextra-simd` (`WP-02` → `WP-05` / `R2.3b`):** Liefert fusionierte `all_finite`-Distanzberechnung in `contextra_simd::compute_distance` (`Cosine`, `Euclidean`, `DotProduct` über Scalar/AVX2/AVX-512/NEON) als Voraussetzung für `compute_distance ≤ 1,2× simd_auto`.
-  - **`contextra-ports` & `contextra-engine` (`R0.2` → `WP-02` / `R0.3a`):** Entfernen `Purger` synchron zum `HnswPurger`-Rückbau (`compat/purge.rs`); `LayerRegistry` (`collections.rs`) verdrahtet `HnswErasure` beim `Collection`-Öffnen.
-  - **`capabilities.toml` (Workspace-Sync `R0.1`/`R0.3b`):** Bereinigt Zeilen `:252-257` auf `may_depend_on = ['contextra-mvcc', 'contextra-ports', 'contextra-simd', 'contextra-sys', 'contextra-types']` (ohne `contextra-crypto`, `contextra-sync`) und entfernt `'diskann-index'`.
-- **Liefert an:**
-  - **`contextra-engine` (`WP-02` / `R0.3a`):** Gehärtete `HnswErasure` (`ErasureLayer` mit `erased_docs`-Leak-Fix und on-disk Compact-Save/Unlink) und `HnswScanner` (`LayerScanner`); `HnswPurger` entfällt.
-  - **`contextra-engine` & `contextra-bench` (`WP-03`, `WP-05`):** `default = ["std", "mmap", "simd", "ports-compat"]`, lock-freien HNSW-Read-Pfad, grüne Mmap-/`partial_rebuild`-Gates und 8-Kern-Contention-Evidenz (`D-35`).
-  - **`contextra-types` & `contextra-sys` (`WP-01`, `WP-03`):** `docid-128`-Forwarding an `contextra-types?/docid-128` und standardmäßige `mmap`-Nutzung über `contextra-sys::mmap_readonly`.
-- **Hinweis für Folgelauf (`WP-02`/`WP-03`):** `API.md` und `SPEC.md` in `crates/contextra-vector/` enthalten noch ältere `DEC-01`/DiskANN- und Alt-WP-Verweise; bei Umsetzung von `WP-02`/`WP-03` gemäß `AGENTS.md` §2 synchronisieren.
+## §3 Handoffs
+- **Wartet auf:** `contextra-simd` `WP-03` (→ `WP-05c`), `contextra-ports` `WP-03` (→ `WP-02`), `contextra-types` (`docid-128`-Feature).
+- **Liefert an:** `contextra-engine` (`HnswErasure`, read-only Suche), `contextra-bench` (`partial_rebuild`/`distance`-Gates).

@@ -1,4 +1,5 @@
 #![cfg(feature = "types-compat")]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 // FILE-CONTEXT: WAND Differential Test Suite against Exhaustive BM25 Reference.
 // ZWECK: Verifiziert Block-Max WAND Optimierung gegen naive, vollstaendige BM25-Berechnung ueber alle Dokumente.
 // INVARIANTEN: Zero-Panic Doctrine, deterministische Seeds (Regel 3: keine Systemzeit/Systemzufall), identische Rangfolge.
@@ -9,13 +10,23 @@ use contextra_text::inverted::InvertedIndex;
 use contextra_text::tokenizer::{DefaultTokenizer, Tokenizer};
 use contextra_types::{DocId, Result, TxId};
 use proptest::prelude::*;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+/// Rundet einen endlichen, nicht-negativen Testwert auf `u32` (Float->Int hat in `std` keine
+/// geprüfte Konvertierung; Eingaben sind durch die Testkonstanten klein und positiv).
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn round_to_u32(value: f64) -> u32 {
+    value.round().clamp(0.0, f64::from(u32::MAX)) as u32
+}
+
+/// Key -> Versionen `(Wert, SeqNo)`.
+type VersionedStore = BTreeMap<Vec<u8>, Vec<(Vec<u8>, u64)>>;
+
 #[derive(Default)]
 struct TestRamStorage {
-    store: parking_lot::RwLock<HashMap<Vec<u8>, Vec<(Vec<u8>, u64)>>>,
+    store: parking_lot::RwLock<VersionedStore>,
     next_seq: AtomicU64,
 }
 
@@ -172,24 +183,26 @@ fn naive_bm25_reference(
         return Vec::new();
     }
 
-    let total_docs = docs.len() as u32;
+    let total_docs = u32::try_from(docs.len()).expect("doc count fits u32");
     let total_doc_tokens: usize = docs.values().map(|toks| toks.len()).sum();
     // InvertedIndex stores avg_doc_len as fixed-point x1000 in AtomicU64 (FIND-TXT-004)
     let avg_doc_len = if total_docs > 0 {
-        let avg_x1000 = ((total_doc_tokens as f64 / total_docs as f64) * 1000.0).round() as u64;
+        let avg_x1000 = round_to_u32((total_doc_tokens as f64 / f64::from(total_docs)) * 1000.0);
         avg_x1000 as f32 / 1000.0
     } else {
         0.0
     };
 
     // Precompute document frequencies (df) for unique query tokens across the corpus
-    let mut df_map: HashMap<String, u32> = HashMap::new();
+    let mut df_map: BTreeMap<String, u32> = BTreeMap::new();
     for token in &query_tokens {
         if !df_map.contains_key(token) {
-            let df = docs
-                .values()
-                .filter(|toks| toks.iter().any(|t| t == token))
-                .count() as u32;
+            let df = u32::try_from(
+                docs.values()
+                    .filter(|toks| toks.iter().any(|t| t == token))
+                    .count(),
+            )
+            .expect("df fits u32");
             df_map.insert(token.clone(), df);
         }
     }
@@ -197,7 +210,7 @@ fn naive_bm25_reference(
     let mut scored: Vec<(DocId, f32)> = Vec::new();
 
     for (&doc_id, toks) in docs {
-        let doc_len = toks.len() as u32;
+        let doc_len = u32::try_from(toks.len()).expect("doc_len fits u32");
         let mut doc_score = 0.0f32;
         let mut matched = false;
 
@@ -205,7 +218,8 @@ fn naive_bm25_reference(
         let mut sorted_tokens = query_tokens.clone();
         sorted_tokens.sort();
         for token in &sorted_tokens {
-            let tf = toks.iter().filter(|&t| t == token).count() as u32;
+            let tf =
+                u32::try_from(toks.iter().filter(|&t| t == token).count()).expect("tf fits u32");
             if tf > 0 {
                 let df = df_map.get(token).copied().unwrap_or(0);
                 if df > 0 {
@@ -333,8 +347,8 @@ async fn test_wand_edge_cases_deterministic() -> Result<()> {
         let ids = [100u64, 42, 10, 88, 5, 23, 77, 12];
         for &id in &ids {
             let text = "common term across identical documents";
-            docs.insert(DocId::new(id.into()), DefaultTokenizer.tokenize(text));
-            index.insert(tx, DocId::new(id.into()), text).await?;
+            docs.insert(DocId::new(id), DefaultTokenizer.tokenize(text));
+            index.insert(tx, DocId::new(id), text).await?;
         }
         index.commit(tx).await?;
 
@@ -439,12 +453,12 @@ proptest! {
         let mut doc_texts: Vec<(DocId, String)> = Vec::with_capacity(num_docs);
 
         for i in 1..=num_docs {
-            let doc_id = DocId::new((i as u64).into());
+            let doc_id = DocId::new(i as u64);
             let doc_words_count = (next_u32() % 25) as usize + 2;
             let mut words = Vec::with_capacity(doc_words_count);
             for _ in 0..doc_words_count {
                 let word_idx = (next_u32() as usize) % vocab.len();
-                words.push(vocab[word_idx]);
+                words.push(*vocab.get(word_idx).expect("index in range"));
             }
             let text = words.join(" ");
             docs.insert(doc_id, DefaultTokenizer.tokenize(&text));
@@ -454,9 +468,14 @@ proptest! {
         // Build query of 1 to 8 terms (which may include vocabulary terms, duplicates, and unknown terms)
         let mut query_words = Vec::with_capacity(query_word_count);
         for _ in 0..query_word_count {
-            let choice = next_u32() % (vocab.len() + 2) as u32;
-            if choice < vocab.len() as u32 {
-                query_words.push(vocab[choice as usize]);
+            let vocab_len = u32::try_from(vocab.len()).expect("vocab fits u32");
+            let choice = next_u32() % (vocab_len + 2);
+            if choice < vocab_len {
+                query_words.push(
+                    *vocab
+                        .get(usize::try_from(choice).expect("fits usize"))
+                        .expect("index in range"),
+                );
             } else {
                 query_words.push("unseen_extra_term");
             }

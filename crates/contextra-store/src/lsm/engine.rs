@@ -15,7 +15,7 @@ use bytes::Bytes;
 use contextra_mvcc::{SnapshotRegistry, TxBuffer};
 use contextra_ports::{ResourceTracker, StorageEngine};
 use contextra_types::{Result, TxId};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 use tokio::sync::RwLock;
@@ -60,7 +60,8 @@ pub struct LsmStorage {
     /// Serializes durable manifest publication with the in-memory SSTable catalog swap.
     pub(super) catalog_mutex: Arc<tokio::sync::Mutex<()>>,
     /// Pending sealed WAL files awaiting SST flush and cleanup (H4a + H4b).
-    pub(super) pending_sealed_wals: Arc<tokio::sync::Mutex<Vec<(std::path::PathBuf, [u8; 32])>>>,
+    pub(super) pending_sealed_wals:
+        Arc<tokio::sync::Mutex<Vec<crate::erasure::purge_lsm::SealedWal>>>,
     pub(super) cancel_token: tokio_util::sync::CancellationToken,
     pub(super) task_tracker: tokio_util::task::TaskTracker,
     pub(super) flush_counter: Arc<AtomicU64>,
@@ -74,7 +75,7 @@ pub struct LsmStorage {
     pub(super) commit_join_notify: tokio::sync::Notify,
     pub(super) wal_queue_depth: Arc<std::sync::atomic::AtomicUsize>,
     pub(super) pressure_rx: tokio::sync::watch::Receiver<crate::system_pressure::SystemPressure>,
-    pub(super) intent_locks: std::sync::Mutex<HashMap<Vec<u8>, TxId>>,
+    pub(super) intent_locks: std::sync::Mutex<BTreeMap<Vec<u8>, TxId>>,
     pub(super) observer_registry: ObserverRegistry,
     pub(super) clock: Arc<parking_lot::RwLock<Arc<dyn contextra_ports::Clock>>>,
     pub ssi_validator: Arc<dyn contextra_mvcc::SsiValidator + Send + Sync>,
@@ -410,44 +411,27 @@ impl LsmStorage {
     /// (v17 Teil 4.1, Ziel P1). Die Entfernung selbst erfolgt in einem separaten PR, erst
     /// nachdem bestätigt ist, dass keine produktiven Alt-WAL-Dateien mehr existieren.
     pub async fn has_pending_legacy_wal_migration_path(path: &std::path::Path) -> Result<bool> {
-        let mut entries = match tokio::fs::read_dir(path).await {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-            Err(e) => {
-                return Err(contextra_types::ContextraError::Storage(format!(
-                    "Failed to read directory for legacy WAL check: {e}"
-                )))
-            }
+        // Legacy-WAL-Migration arbeitet bewusst auf dem echten Dateisystem (wie `Wal::open*`).
+        let io = crate::io_seam::StoreIo::default();
+        let Some(wal_files) = list_wal_files(&io, path, "legacy WAL check").await? else {
+            return Ok(false);
         };
 
-        while let Some(entry) = entries.next_entry().await.map_err(|e| {
-            contextra_types::ContextraError::Storage(format!(
-                "Failed to read directory entry for legacy WAL check: {e}"
-            ))
-        })? {
-            let name = entry.file_name();
-            let name_str = name.to_string_lossy();
-            let is_wal_file = (name_str.starts_with("wal-") && name_str.ends_with(".log"))
-                || name_str == "wal.log"
-                || name_str.ends_with(".wal");
+        for file_path in wal_files {
+            if !Wal::has_migration_marker(&file_path).await {
+                let test_wal = Wal::open_read_only_with_config(
+                    &file_path,
+                    crate::wal::WalConfig {
+                        allow_legacy_integrity_key_fallback: true,
+                        min_wal_version: crate::wal::WalVersion::V1,
+                        ..Default::default()
+                    },
+                )
+                .await?;
 
-            if is_wal_file {
-                let file_path = entry.path();
-                if !Wal::has_migration_marker(&file_path).await {
-                    let test_wal = Wal::open_read_only_with_config(
-                        &file_path,
-                        crate::wal::WalConfig {
-                            allow_legacy_integrity_key_fallback: true,
-                            min_wal_version: crate::wal::WalVersion::V1,
-                            ..Default::default()
-                        },
-                    )
-                    .await?;
-
-                    let _ = test_wal.replay().await?;
-                    if test_wal.legacy_key_used() {
-                        return Ok(true);
-                    }
+                let _ = test_wal.replay().await?;
+                if test_wal.legacy_key_used() {
+                    return Ok(true);
                 }
             }
         }
@@ -475,23 +459,20 @@ impl LsmStorage {
         config: &LsmConfig,
         clock: Arc<dyn contextra_ports::Clock>,
     ) -> Result<usize> {
-        let mut entries = match tokio::fs::read_dir(&config.path).await {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
-            Err(e) => {
-                return Err(contextra_types::ContextraError::Storage(format!(
-                    "Failed to read directory for legacy WAL migration: {e}"
-                )))
-            }
+        // Legacy-WAL-Migration arbeitet bewusst auf dem echten Dateisystem (wie `Wal::open*`).
+        let io = crate::io_seam::StoreIo::default();
+        let Some(wal_files) = list_wal_files(&io, &config.path, "legacy WAL migration").await?
+        else {
+            return Ok(0);
         };
 
         let salt_path = config.path.join("SALT");
-        if !salt_path.exists() {
+        if !io.exists(&salt_path).await? {
             let buf = crate::lsm::recovery::generate_crypto_salt()?;
-            crate::lsm::recovery::write_salt_atomically(&salt_path, &buf).await?;
+            crate::lsm::recovery::write_salt_atomically_with_io(&io, &salt_path, &buf).await?;
         }
 
-        let salt = tokio::fs::read(&salt_path).await.map_err(|e| {
+        let salt = io.read(&salt_path).await.map_err(|e| {
             contextra_types::ContextraError::Storage(format!(
                 "SALT file read failed during migration: {e}"
             ))
@@ -507,32 +488,19 @@ impl LsmStorage {
 
         let mut migrated_count = 0usize;
 
-        while let Some(entry) = entries.next_entry().await.map_err(|e| {
-            contextra_types::ContextraError::Storage(format!(
-                "Failed to read directory entry for legacy WAL migration: {e}"
-            ))
-        })? {
-            let name = entry.file_name();
-            let name_str = name.to_string_lossy();
-            let is_wal_file = (name_str.starts_with("wal-") && name_str.ends_with(".log"))
-                || name_str == "wal.log"
-                || name_str.ends_with(".wal");
+        for file_path in wal_files {
+            if !Wal::has_migration_marker(&file_path).await {
+                let wal =
+                    Wal::open_for_legacy_migration(&file_path, key_manager.clone()).await?;
 
-            if is_wal_file {
-                let file_path = entry.path();
-                if !Wal::has_migration_marker(&file_path).await {
-                    let wal =
-                        Wal::open_for_legacy_migration(&file_path, key_manager.clone()).await?;
-
-                    if wal.was_legacy_rekeyed() {
-                        let timestamp_nanos = clock.now_unix_nanos();
-                        tracing::info!(
-                            wal_path = %file_path.display(),
-                            timestamp_nanos = timestamp_nanos,
-                            "Legacy WAL key migration executed for segment"
-                        );
-                        migrated_count += 1;
-                    }
+                if wal.was_legacy_rekeyed() {
+                    let timestamp_nanos = clock.now_unix_nanos();
+                    tracing::info!(
+                        wal_path = %file_path.display(),
+                        timestamp_nanos = timestamp_nanos,
+                        "Legacy WAL key migration executed for segment"
+                    );
+                    migrated_count += 1;
                 }
             }
         }
@@ -548,4 +516,37 @@ impl LsmStorage {
     pub fn vfs(&self) -> &std::sync::Arc<dyn contextra_ports::Vfs> {
         &self.compaction_engine.vfs
     }
+}
+
+/// Listet die WAL-Segmente in `dir` deterministisch sortiert über den I/O-Seam.
+///
+/// `Ok(None)`, wenn das Verzeichnis nicht existiert.
+async fn list_wal_files(
+    io: &crate::io_seam::StoreIo,
+    dir: &std::path::Path,
+    context: &str,
+) -> Result<Option<Vec<std::path::PathBuf>>> {
+    let entries = match io.read_dir(dir).await {
+        Ok(entries) => entries,
+        Err(contextra_types::ContextraError::NotFound(_)) => return Ok(None),
+        Err(contextra_types::ContextraError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(None)
+        }
+        Err(e) => {
+            return Err(contextra_types::ContextraError::Storage(format!(
+                "Failed to read directory for {context}: {e}"
+            )))
+        }
+    };
+    let mut wal_files: Vec<std::path::PathBuf> = entries
+        .into_iter()
+        .filter(|p| {
+            let name = p.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
+            (name.starts_with("wal-") && name.ends_with(".log"))
+                || name == "wal.log"
+                || name.ends_with(".wal")
+        })
+        .collect();
+    wal_files.sort();
+    Ok(Some(wal_files))
 }

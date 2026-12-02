@@ -2,6 +2,7 @@
 //!
 //! # Ring-Zuordnung
 //! Ring LAB / Testbereich.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 // FILE-CONTEXT: Integrationspruefung fuer GermanCompoundSplitter mit Domaenenvokabularen.
 // ZWECK: Verifiziert, dass der GermanCompoundSplitter mit den ausgebauten Vokabularen mindestens 20 reprasentative Komposita je Domaene (Recht & Medizin) korrekt zerlegt und geschuetzte Begriffe unangetastet laesst.

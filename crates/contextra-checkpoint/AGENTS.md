@@ -71,5 +71,10 @@ Ein Task oder PR ist nicht abgeschlossen, solange Code, Tests, Lints und betroff
 ## 6. Optimierungsfokus
 Reihenfolge: Datensicherheit (P0) vor Leistung. Hardlinks statt Kopien beibehalten. Blake3-Parallelisierung zurückgestellt (`PLAN.md` F-20). Optimierungen nur mit Benchmark-Baseline.
 
+## 6a. Performance-Regeln (Rev. 7, Erratum `E-43`, `D-38`)
+
+- **Benches mit konstantem Zustand:** Keine über Iterationen wachsenden Namen/Indizes; Setup per `iter_batched`.
+- **Einmal serialisieren:** Manifest-Checksumme über genau die gespeicherten Bytes; keine Doppel-Serialisierung großer Metadaten.
+
 ## 7. Bekannte Befunde
 Offen, inklusive P0: `PLAN.md` §1. (Ersetzt den früheren Eintrag „Keine am HEAD offen“.)

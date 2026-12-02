@@ -26,16 +26,14 @@ impl SstableStream {
         loop {
             // Load a new block if needed
             if self.current_block.is_none() || self.entry_idx >= self.num_offsets {
-                if self.block_idx >= self.reader.index.len() {
+                let Some(&(_, offset)) = self.reader.index.get(self.block_idx) else {
                     return Ok(None);
-                }
-
-                let offset = self.reader.index[self.block_idx].1;
-                let next_offset = if self.block_idx + 1 < self.reader.index.len() {
-                    self.reader.index[self.block_idx + 1].1
-                } else {
-                    self.reader.index_offset
                 };
+                let next_offset = self
+                    .reader
+                    .index
+                    .get(self.block_idx + 1)
+                    .map_or(self.reader.index_offset, |(_, o)| *o);
 
                 let block_data = self.reader.get_block(offset, next_offset).await?;
                 self.block_idx += 1;

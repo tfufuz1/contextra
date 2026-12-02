@@ -47,8 +47,9 @@ impl KeyMaterialSource for StaticKeyMaterialSource {
         let mut stream = self.key_stream.lock();
         if stream.is_empty() {
             // Fill with deterministic repeating pattern if exhausted
-            for (i, b) in dest.iter_mut().enumerate() {
-                *b = (i as u8).wrapping_add(0x42);
+            // Muster `(i mod 256) + 0x42`, ohne verlustbehafteten Cast.
+            for (b, i) in dest.iter_mut().zip((0..=u8::MAX).cycle()) {
+                *b = i.wrapping_add(0x42);
             }
             return Ok(());
         }
@@ -61,8 +62,8 @@ impl KeyMaterialSource for StaticKeyMaterialSource {
         stream.drain(..take);
         if take < dest.len() {
             if let Some(rest) = dest.get_mut(take..) {
-                for (i, b) in rest.iter_mut().enumerate() {
-                    *b = (i as u8).wrapping_add(0x42);
+                for (b, i) in rest.iter_mut().zip((0..=u8::MAX).cycle()) {
+                    *b = i.wrapping_add(0x42);
                 }
             }
         }

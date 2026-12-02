@@ -5,243 +5,129 @@
 //! Compaction und Recovery unter Vermeidung direkter std::fs / tokio::fs Aufrufe.
 
 pub(crate) mod append_file;
+mod real_fs;
+
+pub use real_fs::{RealFs, RealFsFile};
+
+/// Blockgröße der streamenden Kopie in [`StoreIo::copy_durable`].
+pub const COPY_CHUNK_BYTES: usize = 64 * 1024;
+
+/// Temp-Pfad für einen atomaren Ersatz von `target` (`R-4`, `DEC-26`).
+///
+/// Schema: `<parent>/.{ziel}.{pid}.{counter}.tmp` — versteckt, prozess- und aufrufeindeutig
+/// (prozessweiter `AtomicU64`), Endung `.tmp` (wird von der Recovery als Rest erkannt und
+/// entfernt). Der Aufrufer öffnet die Datei mit `create_new`, damit eine Kollision nie eine
+/// fremde Datei überschreibt.
+#[must_use]
+pub fn temp_path_for(target: &Path) -> PathBuf {
+    let file_name = target
+        .file_name()
+        .map_or_else(|| "tmp_file".into(), |n| n.to_string_lossy());
+    parent_dir(target).join(format!(
+        ".{}.{}.{}.tmp",
+        file_name,
+        std::process::id(),
+        crate::util::next_temp_file_counter()
+    ))
+}
+
+/// Elternverzeichnis von `path`; leerer Elternpfad bedeutet das aktuelle Verzeichnis.
+pub(crate) fn parent_dir(path: &Path) -> &Path {
+    match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    }
+}
+
+/// Erkennt Temp-Reste des **früheren** Schemas (`{ziel}.tmp.{pid}.{counter}` bzw.
+/// `{ziel}.tmp.{pid}` des SSTable-Builders), damit sie nach einem Upgrade von der Recovery
+/// bereinigt werden. Das aktuelle Schema endet auf `.tmp` und braucht diese Prüfung nicht.
+#[must_use]
+pub fn is_legacy_temp_name(file_name: &str) -> bool {
+    let Some(idx) = file_name.rfind(".tmp.") else {
+        return false;
+    };
+    let suffix = file_name.get(idx + ".tmp.".len()..).unwrap_or("");
+    let mut parts = suffix.split('.');
+    let all_numeric = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(pid), None, None) => all_numeric(pid),
+        (Some(pid), Some(counter), None) => all_numeric(pid) && all_numeric(counter),
+        _ => false,
+    }
+}
+
+/// Blockierender Kern von [`StoreIo::copy_durable`] (nur auf dem Blocking-Pool aufrufen).
+fn copy_durable_blocking(vfs: &dyn Vfs, from: &Path, to: &Path) -> Result<u64> {
+    let src = vfs.open(from, &VfsOpenOptions::read_only())?;
+    let total = src.len().map_err(ContextraError::Io)?;
+    let tmp = temp_path_for(to);
+    let dst_opts = VfsOpenOptions {
+        write: true,
+        create_new: true,
+        ..Default::default()
+    };
+    let dst = vfs.open(&tmp, &dst_opts)?;
+    let copy_res = copy_range(src.as_ref(), dst.as_ref(), total).and_then(|()| {
+        dst.sync_all().map_err(ContextraError::Io)
+    });
+    drop(dst);
+    if let Err(e) = copy_res {
+        let _ = vfs.remove_file(&tmp);
+        return Err(e);
+    }
+    if let Err(e) = vfs.rename(&tmp, to) {
+        let _ = vfs.remove_file(&tmp);
+        return Err(e);
+    }
+    vfs.sync_dir(parent_dir(to))?;
+    Ok(total)
+}
+
+/// Kopiert exakt `total` Bytes ab Offset 0 in Blöcken von [`COPY_CHUNK_BYTES`].
+fn copy_range(src: &dyn VfsFile, dst: &dyn VfsFile, total: u64) -> Result<()> {
+    let mut buf = vec![0u8; COPY_CHUNK_BYTES];
+    let mut offset = 0u64;
+    while offset < total {
+        let want = usize::try_from(total - offset).map_or(COPY_CHUNK_BYTES, |r| r.min(COPY_CHUNK_BYTES));
+        let chunk = buf.get_mut(..want).ok_or_else(|| {
+            ContextraError::Internal("copy_durable: chunk exceeds buffer".into())
+        })?;
+        let n = src.read_at(chunk, offset).map_err(ContextraError::Io)?;
+        if n == 0 {
+            return Err(ContextraError::Io(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "copy_durable: source shrank during copy",
+            )));
+        }
+        let data = chunk.get(..n).ok_or_else(|| {
+            ContextraError::Internal("copy_durable: read_at returned more than requested".into())
+        })?;
+        write_all_at(dst, data, offset)?;
+        offset += n as u64;
+    }
+    Ok(())
+}
+
+/// Positionales `write_all` über [`VfsFile::write_at`].
+fn write_all_at(dst: &dyn VfsFile, mut data: &[u8], mut offset: u64) -> Result<()> {
+    while !data.is_empty() {
+        let n = dst.write_at(data, offset).map_err(ContextraError::Io)?;
+        if n == 0 {
+            return Err(ContextraError::Io(std::io::Error::new(
+                std::io::ErrorKind::WriteZero,
+                "copy_durable: write_at wrote 0 bytes",
+            )));
+        }
+        data = data.get(n..).unwrap_or_default();
+        offset += n as u64;
+    }
+    Ok(())
+}
 
 use contextra_ports::{ContextraError, Result, Vfs, VfsFile, VfsOpenOptions};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-
-/// Default POSIX/OS filesystem implementation of [`Vfs`] for contextra-store.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct RealFs;
-
-impl Vfs for RealFs {
-    fn open(&self, path: &Path, opts: &VfsOpenOptions) -> Result<Box<dyn VfsFile>> {
-        let mut std_opts = std::fs::OpenOptions::new();
-        std_opts
-            .read(opts.read)
-            .write(opts.write)
-            .create(opts.create)
-            .create_new(opts.create_new)
-            .truncate(opts.truncate)
-            .append(opts.append);
-
-        let file = std_opts.open(path).map_err(ContextraError::Io)?;
-        Ok(Box::new(RealFsFile { file }))
-    }
-
-    fn read(&self, path: &Path) -> Result<Vec<u8>> {
-        std::fs::read(path).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                ContextraError::NotFound(path.display().to_string())
-            } else {
-                ContextraError::Io(e)
-            }
-        })
-    }
-
-    fn write_atomic(&self, path: &Path, data: &[u8]) -> Result<()> {
-        let parent = path.parent().unwrap_or_else(|| Path::new("."));
-        let file_name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("tmp_file");
-        let tmp_path = parent.join(format!(
-            "{}.tmp.{}.{}",
-            file_name,
-            std::process::id(),
-            crate::util::next_temp_file_counter()
-        ));
-
-        // 1. Write to tmp file
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp_path)
-            .map_err(ContextraError::Io)?;
-        use std::io::Write;
-        f.write_all(data).map_err(ContextraError::Io)?;
-        // 2. fsync file
-        f.sync_all().map_err(ContextraError::Io)?;
-        drop(f);
-
-        // 3. atomic rename
-        if let Err(e) = std::fs::rename(&tmp_path, path) {
-            let _ = std::fs::remove_file(&tmp_path);
-            return Err(ContextraError::Io(e));
-        }
-
-        // 4. fsync parent dir
-        self.sync_dir(parent)?;
-        Ok(())
-    }
-
-    fn create_dir_all(&self, path: &Path) -> Result<()> {
-        std::fs::create_dir_all(path).map_err(ContextraError::Io)
-    }
-
-    fn remove_file(&self, path: &Path) -> Result<()> {
-        std::fs::remove_file(path).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                ContextraError::NotFound(path.display().to_string())
-            } else {
-                ContextraError::Io(e)
-            }
-        })
-    }
-
-    fn rename(&self, from: &Path, to: &Path) -> Result<()> {
-        std::fs::rename(from, to).map_err(ContextraError::Io)
-    }
-
-    fn read_dir(&self, path: &Path) -> Result<Vec<PathBuf>> {
-        let entries = std::fs::read_dir(path).map_err(ContextraError::Io)?;
-        let mut res = Vec::new();
-        for entry in entries {
-            res.push(entry.map_err(ContextraError::Io)?.path());
-        }
-        Ok(res)
-    }
-
-    fn exists(&self, path: &Path) -> Result<bool> {
-        match std::fs::metadata(path) {
-            Ok(_) => Ok(true),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-            Err(error) => Err(ContextraError::Io(error)),
-        }
-    }
-
-    fn len(&self, path: &Path) -> Result<u64> {
-        std::fs::metadata(path).map(|m| m.len()).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                ContextraError::NotFound(path.display().to_string())
-            } else {
-                ContextraError::Io(e)
-            }
-        })
-    }
-
-    fn set_readonly(&self, path: &Path) -> Result<()> {
-        let mut perms = std::fs::metadata(path)
-            .map_err(|e| {
-                if e.kind() == std::io::ErrorKind::NotFound {
-                    ContextraError::NotFound(path.display().to_string())
-                } else {
-                    ContextraError::Io(e)
-                }
-            })?
-            .permissions();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = perms.mode() & !0o222;
-            perms.set_mode(mode);
-        }
-        #[cfg(not(unix))]
-        perms.set_readonly(true);
-        std::fs::set_permissions(path, perms).map_err(ContextraError::Io)?;
-        let metadata = std::fs::metadata(path).map_err(ContextraError::Io)?;
-        if !metadata.permissions().readonly() {
-            return Err(ContextraError::Storage(
-                "WAL segment could not be made read-only".into(),
-            ));
-        }
-        Ok(())
-    }
-
-    fn list_dir(&self, path: &Path) -> Result<Vec<String>> {
-        let entries = std::fs::read_dir(path).map_err(ContextraError::Io)?;
-        let mut res = Vec::new();
-        for entry in entries {
-            let entry = entry.map_err(ContextraError::Io)?;
-            if let Some(name) = entry.file_name().to_str() {
-                res.push(name.to_string());
-            }
-        }
-        res.sort();
-        Ok(res)
-    }
-
-    fn sync_dir(&self, path: &Path) -> Result<()> {
-        let f = std::fs::File::open(path).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                ContextraError::NotFound(path.display().to_string())
-            } else {
-                ContextraError::Io(e)
-            }
-        })?;
-        f.sync_all().map_err(ContextraError::Io)
-    }
-}
-
-/// Standard [`VfsFile`] handle based on [`std::fs::File`].
-#[derive(Debug)]
-pub struct RealFsFile {
-    file: std::fs::File,
-}
-
-impl RealFsFile {
-    /// Creates a new `RealFsFile` from an open file handle.
-    pub fn new(file: std::fs::File) -> Self {
-        Self { file }
-    }
-
-    /// Returns a reference to the inner file.
-    pub fn file(&self) -> &std::fs::File {
-        &self.file
-    }
-}
-
-impl VfsFile for RealFsFile {
-    fn read_at(&self, buf: &mut [u8], offset: u64) -> std::io::Result<usize> {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::FileExt;
-            self.file.read_at(buf, offset)
-        }
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::FileExt;
-            self.file.seek_read(buf, offset)
-        }
-        #[cfg(not(any(unix, windows)))]
-        {
-            compile_error!("Unsupported target OS for positional VfsFile");
-        }
-    }
-
-    fn write_at(&self, buf: &[u8], offset: u64) -> std::io::Result<usize> {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::FileExt;
-            self.file.write_at(buf, offset)
-        }
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::FileExt;
-            self.file.seek_write(buf, offset)
-        }
-        #[cfg(not(any(unix, windows)))]
-        {
-            compile_error!("Unsupported target OS for positional VfsFile");
-        }
-    }
-
-    fn set_len(&self, len: u64) -> std::io::Result<()> {
-        self.file.set_len(len)
-    }
-
-    fn len(&self) -> std::io::Result<u64> {
-        self.file.metadata().map(|m| m.len())
-    }
-
-    fn sync_data(&self) -> std::io::Result<()> {
-        self.file.sync_data()
-    }
-
-    fn sync_all(&self) -> std::io::Result<()> {
-        self.file.sync_all()
-    }
-}
 
 /// Central Store I/O abstraction (`StoreIo`) wrapping `Arc<dyn Vfs>`.
 #[derive(Clone)]
@@ -289,13 +175,7 @@ impl StoreIo {
         if !self.real_fs {
             return Ok(None);
         }
-        std::fs::File::open(path).map(Some).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                ContextraError::NotFound(path.display().to_string())
-            } else {
-                ContextraError::Io(e)
-            }
-        })
+        real_fs::open_mmap_source(path).map(Some)
     }
 
     /// Returns a reference to the inner `Vfs`.
@@ -369,41 +249,15 @@ impl StoreIo {
     }
 
     /// Marks `path` read-only through the configured VFS.
+    ///
+    /// Auf dem echten Dateisystem wird zusätzlich verifiziert, dass keine Schreibbits mehr
+    /// gesetzt sind (`real_fs::set_readonly_verified`).
     pub async fn set_readonly(&self, path: &Path) -> Result<()> {
         if self.real_fs {
             let p = path.to_path_buf();
-            return tokio::task::spawn_blocking(move || -> Result<()> {
-                let mut perms = std::fs::metadata(&p)
-                    .map_err(ContextraError::Io)?
-                    .permissions();
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    perms.set_mode(perms.mode() & !0o222);
-                }
-                #[cfg(not(unix))]
-                perms.set_readonly(true);
-                std::fs::set_permissions(&p, perms).map_err(ContextraError::Io)?;
-                let metadata = std::fs::metadata(&p).map_err(ContextraError::Io)?;
-                if !metadata.permissions().readonly() {
-                    #[cfg(unix)]
-                    {
-                        use std::os::unix::fs::PermissionsExt;
-                        if metadata.permissions().mode() & 0o222 != 0 {
-                            return Err(ContextraError::Storage(
-                                "WAL segment could not be made read-only".into(),
-                            ));
-                        }
-                    }
-                    #[cfg(not(unix))]
-                    return Err(ContextraError::Storage(
-                        "WAL segment could not be made read-only".into(),
-                    ));
-                }
-                Ok(())
-            })
-            .await
-            .map_err(|error| ContextraError::Storage(format!("Join error: {error}")))?;
+            tokio::task::spawn_blocking(move || real_fs::set_readonly_verified(&p))
+                .await
+                .map_err(|error| ContextraError::Storage(format!("Join error: {error}")))??;
         }
         let vfs = Arc::clone(&self.vfs);
         let p = path.to_path_buf();
@@ -412,12 +266,18 @@ impl StoreIo {
             .map_err(|e| ContextraError::Storage(format!("Join error: {}", e)))?
     }
 
-    /// Copies `from` to `to` durably (read, then atomic tmp+fsync+rename+dir-fsync write).
+    /// Copies `from` to `to` durably and streaming (`S-06`, `R-4`).
+    ///
+    /// Ablauf: Quelle `read_only` öffnen und Länge einfrieren → Ziel-Temp
+    /// `.{to}.{pid}.{counter}.tmp` mit `create_new` → Kopie in [`COPY_CHUNK_BYTES`]-Blöcken →
+    /// `sync_all` → `rename` → `sync_dir(parent)`. Bei jedem Fehler vor dem `rename` wird die
+    /// Temp-Datei entfernt; das Ziel bleibt dann unverändert. Speicherbedarf O(64 KiB) statt O(Datei).
     pub async fn copy_durable(&self, from: &Path, to: &Path) -> Result<u64> {
-        let data = self.read(from).await?;
-        let len = data.len() as u64;
-        self.write_atomic(to, data).await?;
-        Ok(len)
+        let vfs = Arc::clone(&self.vfs);
+        let (from, to) = (from.to_path_buf(), to.to_path_buf());
+        tokio::task::spawn_blocking(move || copy_durable_blocking(vfs.as_ref(), &from, &to))
+            .await
+            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e)))?
     }
 
     /// Creates directories along `path`.
@@ -481,12 +341,7 @@ impl StoreIo {
     pub async fn sync_parent_dir(&self, path: &Path) -> Result<()> {
         #[cfg(not(windows))]
         {
-            let parent = path.parent().unwrap_or_else(|| Path::new(""));
-            let dir_path = if parent.as_os_str().is_empty() {
-                Path::new(".")
-            } else {
-                parent
-            };
+            let dir_path = parent_dir(path);
             self.sync_dir(dir_path).await.map_err(|e| {
                 ContextraError::Storage(format!(
                     "Directory fsync failed for {}: {e}",

@@ -170,9 +170,9 @@ async fn open_succeeds_when_old_wal_is_in_pending_delete_list() {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StartupCleanupFault {
-    FailPendingListWrite,
-    FailWalRemoveFile,
-    FailDirSyncAfterRemove,
+    PendingListWrite,
+    WalRemoveFile,
+    DirSyncAfterRemove,
 }
 
 struct StartupCleanupFaultVfs {
@@ -201,7 +201,7 @@ impl Vfs for StartupCleanupFaultVfs {
 
     fn write_atomic(&self, path: &Path, data: &[u8]) -> Result<()> {
         let fault = *self.fault.lock().unwrap();
-        if fault == StartupCleanupFault::FailPendingListWrite
+        if fault == StartupCleanupFault::PendingListWrite
             && path.file_name().and_then(|n| n.to_str()) == Some("pending-delete.list")
         {
             return Err(ContextraError::Io(std::io::Error::other(
@@ -217,7 +217,7 @@ impl Vfs for StartupCleanupFaultVfs {
 
     fn remove_file(&self, path: &Path) -> Result<()> {
         let fault = *self.fault.lock().unwrap();
-        if fault == StartupCleanupFault::FailWalRemoveFile && Self::is_wal_file(path) {
+        if fault == StartupCleanupFault::WalRemoveFile && Self::is_wal_file(path) {
             return Err(ContextraError::Io(std::io::Error::other(
                 "injected fault before WAL remove_file",
             )));
@@ -255,7 +255,7 @@ impl Vfs for StartupCleanupFaultVfs {
 
     fn sync_dir(&self, path: &Path) -> Result<()> {
         let fault = *self.fault.lock().unwrap();
-        if fault == StartupCleanupFault::FailDirSyncAfterRemove
+        if fault == StartupCleanupFault::DirSyncAfterRemove
             && self.wal_removed_observed.load(Ordering::Acquire)
         {
             return Err(ContextraError::Io(std::io::Error::other(
@@ -268,9 +268,7 @@ impl Vfs for StartupCleanupFaultVfs {
 
 async fn run_startup_cleanup_crash_scenario(fault_kind: StartupCleanupFault) {
     let dir = TempDir::new().expect("create temp dir");
-    let fault = Arc::new(std::sync::Mutex::new(
-        StartupCleanupFault::FailPendingListWrite,
-    ));
+    let fault = Arc::new(std::sync::Mutex::new(StartupCleanupFault::PendingListWrite));
     let wal_removed_observed = Arc::new(AtomicBool::new(false));
     let vfs = Arc::new(StartupCleanupFaultVfs {
         inner: RealFs,
@@ -337,15 +335,15 @@ async fn run_startup_cleanup_crash_scenario(fault_kind: StartupCleanupFault) {
 
 #[tokio::test]
 async fn crash_after_startup_flush_before_pending_entry() {
-    run_startup_cleanup_crash_scenario(StartupCleanupFault::FailPendingListWrite).await;
+    run_startup_cleanup_crash_scenario(StartupCleanupFault::PendingListWrite).await;
 }
 
 #[tokio::test]
 async fn crash_after_pending_entry_before_remove_file() {
-    run_startup_cleanup_crash_scenario(StartupCleanupFault::FailWalRemoveFile).await;
+    run_startup_cleanup_crash_scenario(StartupCleanupFault::WalRemoveFile).await;
 }
 
 #[tokio::test]
 async fn crash_after_remove_file_before_dir_sync() {
-    run_startup_cleanup_crash_scenario(StartupCleanupFault::FailDirSyncAfterRemove).await;
+    run_startup_cleanup_crash_scenario(StartupCleanupFault::DirSyncAfterRemove).await;
 }

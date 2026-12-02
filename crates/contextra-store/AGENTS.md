@@ -35,6 +35,13 @@
 - **Schlanker Löschkern (`D-34` Rev. 6, Erratum `E-34`):** `StoreErasureKernel` (`src/erasure/{mod,journal,gate,filter,pending,purge_lsm}.rs`) bleibt als Kern erhalten (~1 ns Fast-Path); in `WP-E0` (`R0.3a`) entfallen nur `erasure/ledger.rs` (`StoreLedger`), `lsm/fence.rs` (`FlushPurgeFence`) und das alte `src/scanner/`-Duplikat, während `KernelStoreScanner` (`K-51`), lazy/≤ 64 KiB Journal-Reserve und dynamische `expected_layers` gefixt werden.
 - **Keine Panics / kein `unsafe`:** `#![forbid(unsafe_code)]`, `unwrap_used`/`expect_used`/`panic`/`indexing_slicing = deny`.
 
+## 3a. Performance-Regeln (Rev. 7, Erratum `E-43`, `D-41`/`D-42`)
+
+- **Kein kryptographischer Hash im Hot Path:** MemTable-Sharding und Bloom nutzen XXH3 (`twox-hash`); BLAKE3 ausschließlich für Integrität (`R-8`). Persistente Hash-Wahl wird über `bloom_hash_id` im SSTable-Footer (V5) codiert — nie implizit.
+- **Kein Thread-Hop im Lesepfad versiegelter SSTables:** Kein `spawn_blocking` für Block-Reads; versiegelte Dateien über `contextra_sys::SealedMap` (zero-copy `Bytes`), Test-VFS über synchrones `read_at`. Schreibpfade bleiben ausnahmslos über `Vfs`.
+- **`INV-SEAL-1`:** Eine gemappte SSTable wird nie in-place verändert oder gekürzt; Entfernen nur per `unlink` nach `BlockCache::evict_file` + Drop aller Reader.
+- **Performance-PRs** enthalten Criterion-Vorher/Nachher der betroffenen `redb_comparative_bench`/`sstable_bench`/`memtable_bench`-Messungen (Median, CV < 15 %).
+
 ## 4. Definition of Done (DoD)
 Ein Task/PR gilt erst als abgeschlossen, wenn **alle** Punkte erfüllt sind:
 1. Code im zugewiesenen `WP`-Scope sauber implementiert (keine stillen Scope-Überschreitungen).

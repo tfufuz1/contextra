@@ -154,7 +154,7 @@ fn hash_remainder(remainder: &[u8]) -> usize {
         hash ^= byte as u64;
         hash = hash.wrapping_mul(0x100000001b3u64);
     }
-    (hash as usize) % SHARD_COUNT
+    crate::util::hash_index(hash, SHARD_COUNT)
 }
 
 /// A single shard of the MemTable, holding a subset of the key space.
@@ -202,8 +202,7 @@ impl MemTable {
     #[inline]
     pub fn shard_for(key: &[u8]) -> usize {
         if let Some(prefix) = matching_reserved_prefix(key) {
-            let remainder = &key[prefix.len()..];
-            hash_remainder(remainder)
+            hash_remainder(key.get(prefix.len()..).unwrap_or_default())
         } else {
             let b0 = key.first().copied().unwrap_or(0) as u16;
             let b1 = key.get(1).copied().unwrap_or(0) as u16;
@@ -222,8 +221,10 @@ impl MemTable {
             let shard = Self::shard_for(prefix);
             shard..=shard
         } else {
-            let start = Self::shard_for(&[prefix[0], 0x00]);
-            let end = Self::shard_for(&[prefix[0], 0xFF]);
+            // prefix.len() == 1 (leer wurde oben abgefangen)
+            let p0 = prefix.first().copied().unwrap_or(0);
+            let start = Self::shard_for(&[p0, 0x00]);
+            let end = Self::shard_for(&[p0, 0xFF]);
             start..=end
         }
     }
@@ -261,14 +262,14 @@ impl MemTable {
     pub fn put(&self, key: Bytes, value: Bytes, seq_no: u64, tx_id: u64) {
         let additional_size = key.len() + value.len() + STAGING_ENTRY_OVERHEAD_BYTES;
         let shard_idx = Self::shard_for(&key);
-        let mut entries = self.shards[shard_idx].entries.write();
+        let mut entries = self.shard_at(shard_idx).entries.write();
 
         let versions = entries.entry(key).or_insert_with(|| Vec::with_capacity(2));
         let raw_seq = seq_no & !TOMBSTONE_BIT;
 
         if versions
             .last()
-            .map_or(true, |(last_s, _, _)| (*last_s & !TOMBSTONE_BIT) <= raw_seq)
+            .is_none_or(|(last_s, _, _)| (*last_s & !TOMBSTONE_BIT) <= raw_seq)
         {
             // Fast path: sequence numbers are monotonically non-decreasing
             versions.push((seq_no, value, tx_id));
@@ -278,7 +279,10 @@ impl MemTable {
             {
                 Ok(i) => {
                     let mut pos = i + 1;
-                    while pos < versions.len() && (versions[pos].0 & !TOMBSTONE_BIT) == raw_seq {
+                    while versions
+                        .get(pos)
+                        .is_some_and(|(s, _, _)| (*s & !TOMBSTONE_BIT) == raw_seq)
+                    {
                         pos += 1;
                     }
                     pos
@@ -424,7 +428,7 @@ impl MemTable {
     /// Retrieves the latest value and sequence number by key.
     pub fn get(&self, key: &[u8]) -> Option<(Bytes, u64)> {
         let shard_idx = Self::shard_for(key);
-        let entries = self.shards[shard_idx].entries.read();
+        let entries = self.shard_at(shard_idx).entries.read();
         entries
             .get(key)
             .and_then(|versions| versions.last().map(|(seq, val, _tx)| (val.clone(), *seq)))
@@ -434,7 +438,7 @@ impl MemTable {
     /// and bounded by maximum transaction ID for Snapshot Isolation.
     pub fn get_at_seq(&self, key: &[u8], seq_no: u64, max_tx: u64) -> Option<(Bytes, u64, u64)> {
         let shard_idx = Self::shard_for(key);
-        let entries = self.shards[shard_idx].entries.read();
+        let entries = self.shard_at(shard_idx).entries.read();
         let versions = entries.get(key)?;
 
         use contextra_types::{TxId, TOMBSTONE_BIT};
@@ -445,8 +449,9 @@ impl MemTable {
             match versions.binary_search_by_key(&target_raw_seq, |(s, _, _)| *s & !TOMBSTONE_BIT) {
                 Ok(i) => {
                     let mut last = i;
-                    while last + 1 < versions.len()
-                        && (versions[last + 1].0 & !TOMBSTONE_BIT) == target_raw_seq
+                    while versions
+                        .get(last + 1)
+                        .is_some_and(|(s, _, _)| (*s & !TOMBSTONE_BIT) == target_raw_seq)
                     {
                         last += 1;
                     }
@@ -461,8 +466,7 @@ impl MemTable {
             };
 
         // Linear search backwards for the latest version satisfying (tx <= max_tx || tx >= INTERNAL_BASE)
-        for i in (0..=idx).rev() {
-            let (s, v, tx) = &versions[i];
+        for (s, v, tx) in versions.iter().take(idx + 1).rev() {
             if *tx <= max_tx || *tx >= TxId::INTERNAL_BASE {
                 return Some((v.clone(), *s, *tx));
             }
@@ -655,7 +659,7 @@ impl MemTable {
         let shard_range = Self::shard_range_for_prefix(prefix);
 
         for shard_idx in shard_range {
-            let entries = self.shards[shard_idx].entries.read();
+            let entries = self.shard_at(shard_idx).entries.read();
             for (k, versions) in
                 entries.range::<[u8], _>((Bound::Included(prefix), Bound::Unbounded))
             {
@@ -729,7 +733,7 @@ impl MemTable {
         let shard_range = Self::shard_range_for_bounds(start, end);
 
         for shard_idx in shard_range {
-            let entries = self.shards[shard_idx].entries.read();
+            let entries = self.shard_at(shard_idx).entries.read();
             for (k, versions) in entries.range::<[u8], _>((start, end)) {
                 let mut best_version: Option<(&Bytes, u64)> = None;
                 for (seq, val, tx) in versions {
@@ -773,7 +777,15 @@ impl MemTable {
     /// Returns entry count for each shard (used for testing shard distribution).
     #[doc(hidden)]
     pub fn shard_entry_counts(&self) -> [usize; SHARD_COUNT] {
-        std::array::from_fn(|i| self.shards[i].entries.read().len())
+        std::array::from_fn(|i| self.shard_at(i).entries.read().len())
+    }
+
+    /// Panikfreier Shard-Zugriff. `shard_for`/`shard_range_*` liefern stets `< SHARD_COUNT`;
+    /// der Rückfall auf Shard 0 ist daher unerreichbar und nur Zero-Panic-Absicherung (`R-1`).
+    #[inline]
+    fn shard_at(&self, idx: usize) -> &MemTableShard {
+        let [first, ..] = &self.shards;
+        self.shards.get(idx).unwrap_or(first)
     }
 }
 

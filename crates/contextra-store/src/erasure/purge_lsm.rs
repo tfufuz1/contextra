@@ -28,6 +28,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use tokio::sync::{Mutex, RwLock};
 
+/// Versiegeltes WAL-Segment: Pfad und HMAC-Kettenkopf.
+pub(crate) type SealedWal = (PathBuf, [u8; 32]);
+
 /// Gemeinsame, zyklenfreie Abhängigkeiten des Erasure-Kernels auf die Store-Interna.
 #[derive(Clone)]
 pub(crate) struct StoreDeps {
@@ -51,7 +54,7 @@ pub(crate) struct StoreDeps {
     pub commit_mutex: Arc<Mutex<()>>,
     pub flush_mutex: Arc<Mutex<()>>,
     pub catalog_mutex: Arc<Mutex<()>>,
-    pub pending_sealed_wals: Arc<Mutex<Vec<(PathBuf, [u8; 32])>>>,
+    pub pending_sealed_wals: Arc<Mutex<Vec<SealedWal>>>,
     pub flush_counter: Arc<AtomicU64>,
     pub segment_counter: Arc<AtomicU64>,
 }
@@ -108,22 +111,36 @@ fn sstable_overlaps_filter(
         .is_some()
 }
 
+/// Job-Parameter eines Erase-Compaction-Ticks (gebündelt, `clippy::too_many_arguments`).
+#[derive(Clone, Copy)]
+pub(crate) struct CompactTickJob<'a> {
+    pub id: ErasureId,
+    pub scope: &'a ResolvedScope,
+    pub filter: &'a EraseFilter,
+    pub collapse: &'a CollapseMap,
+    pub reserve_bytes: u64,
+    pub attempt: u32,
+}
+
 /// Führt einen wiederaufnehmbaren Tick der Erase-Compaction über die SSTables aus (§7.3).
 ///
 /// Liefert `(next_cursor, units_committed, bytes_freed)`.
 /// `next_cursor == None` bedeutet, dass alle SSTable-Kandidaten für diesen Tick-Durchlauf fertig sind.
 pub(crate) async fn erase_compact_tick(
     deps: &StoreDeps,
-    id: ErasureId,
-    scope: &ResolvedScope,
-    filter: &EraseFilter,
-    collapse: &CollapseMap,
+    job: CompactTickJob<'_>,
     cx: &PurgeCx<'_>,
     pending: &PendingDelete,
-    reserve_bytes: u64,
-    attempt: u32,
     journal: &tokio::sync::Mutex<crate::erasure::KernelState>,
 ) -> Result<(Option<Cursor>, u64, u64), ErasureError> {
+    let CompactTickJob {
+        id,
+        scope,
+        filter,
+        collapse,
+        reserve_bytes,
+        attempt,
+    } = job;
     let all_ssts = deps.sstables.read().await.clone();
     let mut candidates: Vec<Arc<SstableReader>> = all_ssts
         .into_iter()

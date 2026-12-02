@@ -329,7 +329,7 @@ impl StoreErasureKernel {
             }
             let now = self.clock.read().now_unix_nanos();
             let rec = JournalRecord::PurgeStart { id, ts: now };
-            if let Err(e) = ks.journal.append_batch(&[rec.clone()]).await {
+            if let Err(e) = ks.journal.append_batch(std::slice::from_ref(&rec)).await {
                 *self.health.write() = crate::lsm::engine::StorageHealth::JournalPoisoned;
                 return Err(e);
             }
@@ -465,7 +465,8 @@ impl StoreErasureKernel {
             gate.install_snapshot(|_old, ep| GateSnapshot::from_jobs(ep, gate_jobs.clone()));
         }
 
-        let jobs_open = jobs.values().filter(|j| !j.state.is_terminal()).count() as u32;
+        let jobs_open = u32::try_from(jobs.values().filter(|j| !j.state.is_terminal()).count())
+            .unwrap_or(u32::MAX);
         let ks = KernelState {
             jobs,
             completed_summaries: BTreeMap::new(),
@@ -867,7 +868,7 @@ impl StoreErasureKernel {
                 id,
                 entries: chunk.to_vec(),
             };
-            if let Err(e) = ks.journal.append_batch(&[rec.clone()]).await {
+            if let Err(e) = ks.journal.append_batch(std::slice::from_ref(&rec)).await {
                 *self.health.write() = crate::lsm::engine::StorageHealth::JournalPoisoned;
                 return Err(e);
             }
@@ -951,7 +952,7 @@ impl ErasureKernel for StoreErasureKernel {
             // (2) max_open_jobs
             if ks.open_job_count() >= self.cfg.max_open_jobs as usize {
                 return Err(ErasureError::Busy {
-                    active: ks.open_job_count() as u32,
+                    active: u32::try_from(ks.open_job_count()).unwrap_or(u32::MAX),
                 });
             }
 
@@ -1070,7 +1071,11 @@ impl ErasureKernel for StoreErasureKernel {
             let now = self.clock.read().now_unix_nanos();
             if matches!(&job.state, ErasureState::Planned) {
                 let intent_rec = JournalRecord::GateIntent { id, ts: now };
-                if let Err(e) = ks.journal.append_batch(&[intent_rec.clone()]).await {
+                if let Err(e) = ks
+                    .journal
+                    .append_batch(std::slice::from_ref(&intent_rec))
+                    .await
+                {
                     *self.health.write() = crate::lsm::engine::StorageHealth::JournalPoisoned;
                     return Err(e);
                 }
@@ -1106,7 +1111,11 @@ impl ErasureKernel for StoreErasureKernel {
                 epoch,
                 ts: now,
             };
-            if let Err(e) = ks.journal.append_batch(&[gated_rec.clone()]).await {
+            if let Err(e) = ks
+                .journal
+                .append_batch(std::slice::from_ref(&gated_rec))
+                .await
+            {
                 *self.health.write() = crate::lsm::engine::StorageHealth::JournalPoisoned;
                 return Err(e);
             }
@@ -1173,14 +1182,16 @@ impl ErasureKernel for StoreErasureKernel {
             // Phase 2: Erase-Compaction über SSTables (§7.3)
             let (next_cursor, sst_units, sst_freed) = erase_compact_tick(
                 deps,
-                id,
-                &scope,
-                &filter,
-                &collapse,
+                purge_lsm::CompactTickJob {
+                    id,
+                    scope: &scope,
+                    filter: &filter,
+                    collapse: &collapse,
+                    reserve_bytes: self.cfg.reserve_bytes,
+                    attempt,
+                },
                 cx,
                 &self.pending,
-                self.cfg.reserve_bytes,
-                attempt,
                 &self.state,
             )
             .await?;
@@ -1243,7 +1254,7 @@ impl ErasureKernel for StoreErasureKernel {
                 bytes_freed: p.bytes_freed,
                 attempt,
             };
-            if let Err(e) = ks.journal.append_batch(&[rec.clone()]).await {
+            if let Err(e) = ks.journal.append_batch(std::slice::from_ref(&rec)).await {
                 *self.health.write() = crate::lsm::engine::StorageHealth::JournalPoisoned;
                 return Err(e);
             }
@@ -1482,7 +1493,11 @@ impl ErasureKernel for StoreErasureKernel {
 
             let now = self.clock.read().now_unix_nanos();
             let comp_rec = JournalRecord::Completed { id, ts: now };
-            if let Err(e) = ks.journal.append_batch(&[comp_rec.clone()]).await {
+            if let Err(e) = ks
+                .journal
+                .append_batch(std::slice::from_ref(&comp_rec))
+                .await
+            {
                 *self.health.write() = crate::lsm::engine::StorageHealth::JournalPoisoned;
                 return Err(e);
             }

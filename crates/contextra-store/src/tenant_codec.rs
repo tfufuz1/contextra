@@ -107,7 +107,7 @@ impl TenantKeyCodec {
             return None; // keine nachfolgenden Segmente erlaubt
         }
         let tenant = TenantId::try_new(tenant_raw).ok()?;
-        Some((tenant, CollectionId(col_raw), DocId::new(doc_raw.into())))
+        Some((tenant, CollectionId(col_raw), DocId::from(doc_raw)))
     }
 }
 
@@ -527,24 +527,14 @@ impl<S> TenantScopedStorage<S> {
     #[inline]
     fn strip_key(&self, key: Vec<u8>) -> Option<Vec<u8>> {
         let prefix = self.codec.scan_prefix();
-        if key.starts_with(prefix) {
-            Some(key[prefix.len()..].to_vec())
-        } else {
-            None
-        }
+        key.strip_prefix(prefix).map(<[u8]>::to_vec)
     }
 
     fn filter_strip_batch(&self, batch: Vec<(Vec<u8>, Vec<u8>)>) -> Vec<(Vec<u8>, Vec<u8>)> {
         let prefix = self.codec.scan_prefix();
         batch
             .into_iter()
-            .filter_map(|(k, v)| {
-                if k.starts_with(prefix) {
-                    Some((k[prefix.len()..].to_vec(), v))
-                } else {
-                    None
-                }
-            })
+            .filter_map(|(k, v)| k.strip_prefix(prefix).map(|rest| (rest.to_vec(), v)))
             .collect()
     }
 }

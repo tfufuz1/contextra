@@ -3,6 +3,7 @@
 //!
 //! # Ring-Zuordnung
 //! Ring LAB / Testbereich.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use contextra_ports::{BoxFuture, StorageEngine, StorageStats, TextIndex};
 use contextra_text::morphology::{
@@ -16,19 +17,19 @@ use contextra_types::{
 };
 use parking_lot::RwLock;
 use proptest::prelude::*;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 struct SimpleMockStore {
-    data: RwLock<HashMap<Vec<u8>, Vec<u8>>>,
+    data: RwLock<BTreeMap<Vec<u8>, Vec<u8>>>,
     next_seq: AtomicU64,
 }
 
 impl SimpleMockStore {
     fn new() -> Self {
         Self {
-            data: RwLock::new(HashMap::new()),
+            data: RwLock::new(BTreeMap::new()),
             next_seq: AtomicU64::new(1),
         }
     }
@@ -243,7 +244,7 @@ async fn test_index_purge_search_never_returns_purged_doc() -> Result<()> {
 
     let hits_after = index.search("softwareentwicklung", 10).await?;
     assert_eq!(hits_after.len(), 1);
-    assert_eq!(hits_after[0].doc_id, doc3);
+    assert_eq!(hits_after.first().expect("index in range").doc_id, doc3);
 
     Ok(())
 }
@@ -331,7 +332,7 @@ async fn prop_run_text_erasure(
                     .read()
                     .iter()
                     .filter(|(k, _)| {
-                        k.starts_with(prefix) && after.map_or(true, |a| k.as_slice() > a)
+                        k.starts_with(prefix) && after.is_none_or(|a| k.as_slice() > a)
                     })
                     .map(|(k, v)| (bytes::Bytes::from(k.clone()), bytes::Bytes::from(v.clone())))
                     .collect();

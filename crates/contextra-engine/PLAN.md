@@ -389,6 +389,18 @@ WP-05 ──► WP-10 (R2.4: Store-Commit-Count & Benchmarks)
 
 ---
 
+### `WP-15` — Latenzbudget, Kandidatenpools & `hybrid_query_bench` (`R2.4`, `D-44`, `D-38`, Erratum `E-43`)
+- **Depends on:** `WP-13` (Pipeline-Struktur), `rank` `WP-RK-05`, `vector` `WP-06`, `text` `WP-09`, `store` `WP-P2` + `ports` `WP-06` (`multi_get_at`).
+- **Befund (verifiziert, `HEAD ffd75a6b0`):** Signale werden nacheinander erwartet (`src/collection/search/hybrid/query.rs:143,158,171`); `self.len().await` je Query (`query.rs:103`); Metadatenfilter vor RRF auf bereits hydrierten Treffern (`query.rs:105-124`, `K-004`); **kein** Benchmark für den P1-Pfad (Hybrid-Query-Latenz).
+- **Verbindliche Ergänzungen zu `WP-13`:**
+  1. **Kandidatenpool je Signal:** `pool = max(4·k, 50)`; mit Cross-Encoder `max(rerank_k, 4·k)`; Graph-Signal nur bei gesetzten Anchors.
+  2. **`O(1)`-Dokumentzähler:** `Collection::doc_count: AtomicU64`, gepflegt bei Insert/Delete nach Commit; `len()` liest nur den Zähler.
+  3. **Fusion** ausschließlich über `contextra_rank::fuse_weighted` mit `FusionScratch` pro Collection-Worker (`D-39`).
+  4. **Hydration genau 1×** über `storage.multi_get_at(&top_keys, seq)` (`D-42`), danach `supersedes` unter `seq`.
+  5. **Bench `benches/hybrid_query_bench.rs`:** 10k/100k Docs, 384 d (geclusterte Embeddings, `D-38`), deutscher+englischer Text, `k = 10`, mit/ohne Filter (1 %, 20 %), Ausgabe p50/p95/p99 + Allokationen je Query (`dhat`) + Phasen-Spans (`vector`, `text`, `fuse`, `hydrate`).
+- **Latenzbudget (R1, 100k × 384, exkl. Embedding):** Vektor ≤ 0,4 ms · BM25 ≤ 1,0 ms (parallel) · Fusion ≤ 0,05 ms · Hydration (k=10) ≤ 0,3 ms.
+- **Gate:** `hybrid_query_bench` p50 ≤ **2 ms**, p99 ≤ **8 ms**, ≤ **256 KiB** Heap je Query; gefilterte Query (1 %) p50 ≤ **2 ms**; Qualitätsgate aus `WP-13` (Hybrid ≥ bester Einzel-Retriever) unverändert.
+
 ## 6. Definition of Done (Crate-Ebene)
 
 1. Alle `WP-00a`–`WP-14` stehen in `STATUS.md` auf `DONE`; keine offenen `BLOCKED`-Einträge.

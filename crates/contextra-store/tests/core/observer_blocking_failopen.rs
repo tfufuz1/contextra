@@ -1,7 +1,10 @@
 // ZWECK: Integrationstests für WalObserver Fail-Open Deadline, Circuit Breaker, Drop Counter und Non-blocking Shutdown.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test misst Wanduhr-Latenz; Ablösung durch Clock-Port/`tokio::time::pause` in WP-T2"
+)]
 use contextra_ports::StorageEngine;
 use contextra_store::{CommittedBatch, LsmConfig, LsmStorage, ObserverRegistry, WalObserver};
 use contextra_types::TxId;

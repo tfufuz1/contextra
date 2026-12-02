@@ -2,6 +2,9 @@
 //! Allocation Profiling Harness for contextra-text
 //! Measures heap allocation count, bytes allocated, execution time, and throughput
 //! for 10,000 documents (~500 words per document) across German and English workloads.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+// Profiling-Harness: misst reale Wanduhrzeit ausschließlich für die Ausgabe (keine Assertion darauf).
+#![allow(clippy::disallowed_methods)]
 
 use contextra_ports::{BoxFuture, StorageEngine, TextIndex};
 use contextra_text::inverted::{InvertedIndex, Language};
@@ -24,8 +27,8 @@ static ALLOC_BYTES: AtomicU64 = AtomicU64::new(0);
 // 1. Thread Safety: Atomic counter increments (`ALLOC_COUNT`, `DEALLOC_COUNT`, `ALLOC_BYTES`) use relaxed atomic operations, preserving `Sync` safety.
 // 2. Memory Safety: All heap allocations and deallocations are forwarded unchanged to `std::alloc::System`.
 // 3. Trait Contract: `alloc` and `dealloc` obey all layout and pointer invariants required by the `GlobalAlloc` contract.
-// SAFETY: GlobalAlloc forwarder implementation.
 #[allow(unsafe_code)]
+// SAFETY: GlobalAlloc forwarder implementation (siehe Invarianten oben).
 unsafe impl GlobalAlloc for CountingAllocator {
     // SAFETY: Thread-safe delegation to System allocator.
     // SAFETY: Layout invariants (size, alignment) are guaranteed by the `GlobalAlloc` contract caller.
@@ -203,7 +206,9 @@ fn generate_german_doc(doc_idx: usize) -> String {
     let mut doc = String::with_capacity(3500);
     doc.push_str(&format!("Dokument ID {} - ", doc_idx));
     for i in 0..35 {
-        let template = sentence_templates[(doc_idx + i) % sentence_templates.len()];
+        let template = *sentence_templates
+            .get((doc_idx + i) % sentence_templates.len())
+            .expect("index in range");
         doc.push_str(template);
         doc.push(' ');
     }
@@ -228,7 +233,9 @@ fn generate_english_doc(doc_idx: usize) -> String {
     let mut doc = String::with_capacity(3500);
     doc.push_str(&format!("Document ID {} - ", doc_idx));
     for i in 0..35 {
-        let template = sentence_templates[(doc_idx + i) % sentence_templates.len()];
+        let template = *sentence_templates
+            .get((doc_idx + i) % sentence_templates.len())
+            .expect("index in range");
         doc.push_str(template);
         doc.push(' ');
     }
@@ -363,7 +370,7 @@ async fn run_profile_10k_documents() {
     let start_de_idx = Instant::now();
     for (i, doc) in german_docs.iter().enumerate() {
         let tx = TxId::new((i + 1) as u64);
-        let doc_id = DocId::new(((i + 1) as u64).into());
+        let doc_id = DocId::new(u64::try_from(i + 1).expect("fits u64"));
         index_de
             .insert(tx, doc_id, doc)
             .await
@@ -408,7 +415,7 @@ async fn run_profile_10k_documents() {
     let start_en_idx = Instant::now();
     for (i, doc) in english_docs.iter().enumerate() {
         let tx = TxId::new((i + 1) as u64);
-        let doc_id = DocId::new(((i + 1) as u64).into());
+        let doc_id = DocId::new(u64::try_from(i + 1).expect("fits u64"));
         index_en
             .insert(tx, doc_id, doc)
             .await
@@ -458,7 +465,7 @@ async fn run_profile_10k_documents() {
     reset_stats();
     let start_search = Instant::now();
     for i in 0..1000 {
-        let q = queries[i % queries.len()];
+        let q = *queries.get(i % queries.len()).expect("index in range");
         let _ = index_de.search(q, 10).await.expect("search succeeds");
     }
     let dur_search = start_search.elapsed();
@@ -551,7 +558,7 @@ async fn alloc_budget_gate() {
     reset_stats();
     for (i, doc) in german_docs.iter().enumerate() {
         let tx = TxId::new((i + 1) as u64);
-        let doc_id = DocId::new(((i + 1) as u64).into());
+        let doc_id = DocId::new(u64::try_from(i + 1).expect("fits u64"));
         index_de
             .insert(tx, doc_id, doc)
             .await
@@ -560,7 +567,7 @@ async fn alloc_budget_gate() {
     }
     for (i, doc) in english_docs.iter().enumerate() {
         let tx = TxId::new((i + 1) as u64);
-        let doc_id = DocId::new(((i + 1) as u64).into());
+        let doc_id = DocId::new(u64::try_from(i + 1).expect("fits u64"));
         index_en
             .insert(tx, doc_id, doc)
             .await
@@ -594,7 +601,7 @@ async fn alloc_budget_gate() {
     ];
     reset_stats();
     for i in 0..50 {
-        let q = queries[i % queries.len()];
+        let q = *queries.get(i % queries.len()).expect("index in range");
         let _ = index_de.search(q, 10).await.expect("search succeeds");
     }
     let (allocs_search, _, bytes_search) = get_stats();

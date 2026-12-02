@@ -40,6 +40,13 @@
 | Start, Abschluss, Split oder Scope-Änderung eines `WP`; neue Schwachstelle | `PLAN.md` (§1–§3) **und** `STATUS.md` (§2, §3) |
 | Änderung außerhalb des Crates (`capabilities.toml`, `docs/SPEC.md`) | Erratum in `docs/SPEC.md` Anhang A + Handoff in `STATUS.md` |
 
+## 3a. Performance-Regeln (Rev. 7, Erratum `E-43`, `D-44`)
+
+- **Ein Snapshot, parallele Signale:** `seq` einmal pinnen; Vektor- und Textsignal per `tokio::join!`; kein `.await` auf Zählerabfragen im Query-Pfad (`AtomicU64`).
+- **Kandidaten sind `(DocId, f32)`:** Keine Hydration und keine Metadaten-Auswertung vor RRF; Filter ausschließlich über `FilterIndex`-Bitmaps.
+- **Genau 1× Hydration** über `multi_get_at` für die Top-k.
+- **Latenzbudget ist Gate:** Änderungen am Query-Pfad zeigen `hybrid_query_bench` p50/p99 + Allokationen vorher/nachher.
+
 ## 4. Definition of Done (DoD)
 Ein Task/PR gilt erst als abgeschlossen, wenn:
 1. `./scripts/verify.sh -p contextra-engine` (inkl. `cargo fmt --all --check`, `cargo clippy -p contextra-engine --all-targets -- -D warnings`, `cargo test -p contextra-engine --all-features --locked`) grün ist (bei Port-/Typ-Änderungen `--workspace`).

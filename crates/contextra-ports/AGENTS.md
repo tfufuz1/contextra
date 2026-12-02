@@ -35,6 +35,10 @@
 | Beginn, Abschluss, Split oder Scope-Änderung eines WP / neue Schwachstelle | `PLAN.md` + `STATUS.md` |
 | Neue Architekturentscheidung | neue `DEC-xx` in `SPEC.md` §1 |
 
+## 3a. Performance-Regeln (Rev. 7, Erratum `E-43`)
+
+- **Neue Port-Methoden sind additiv mit Default-Implementierung**, solange kein Erratum einen Bruch beschließt; Batch-Varianten (`multi_get_at`) definieren Reihenfolge- und `seq`-Semantik exakt wie ihre Einzelvariante.
+
 ## 4. Definition of Done (DoD)
 - [ ] `cargo test -p contextra-ports --locked`, `cargo test -p contextra-ports --features contract-tests --locked` und `cargo clippy -p contextra-ports --all-targets -- -D warnings` grün.
 - [ ] Bei Änderung an Port-Traits: `./scripts/verify.sh --workspace` grün (`AGENTS.md` §5).

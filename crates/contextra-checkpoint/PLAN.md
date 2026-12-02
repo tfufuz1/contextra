@@ -203,6 +203,11 @@ WP-01 (Basis-Schnittstellen, verhaltensneutral)                           │
 
 ---
 
+### `WP-11` — Bench-Validität & Erzeugungslatenz (`D-38`, `D-45`, Erratum `E-43`)
+- **Befund:** `checkpoint_creation_latency` erzeugt je Iteration einen **neuen** Namen `cp_{counter}` (`benches/checkpoint_bench.rs:143-165`) ⇒ Index, Pins und Orphan-Registry wachsen über die Messung; gemeldet 7,8 ms (1 KB) / 26,4 ms (10 KB) / 195 ms (100 KB) gegen eine In-Memory-Storage — weder Größenordnung noch Payload-Steigung (~1,9 µs/Byte) sind durch JSON-Serialisierung + BLAKE3 (`src/manifest.rs:56-75`) erklärbar. `checkpoint_rollback/restore_checkpoint` = 2,3 µs ist für einen Restore physikalisch unplausibel.
+- **Vorgehen (Messung vor Fix):** (1) Bench korrigieren: Namen im Ring `cp_{counter % 64}` (konstanter Zustand) bzw. `iter_batched` mit frischem Store; Payload-Erzeugung außerhalb der Messung. (2) `tracing`-Spans je Phase von `create_checkpoint` (`src/store.rs:524-564`: Validierung, `write_lock`, `get_checkpoint_internal`, `save_checkpoint_with_pin_guard`, Orphan-Registry, Manifest-Serialisierung + BLAKE3, `put`/`commit`, Index-Insert) und dominante Phase im PR benennen. (3) Metadaten nur **einmal** serialisieren (Manifest-Checksumme über dieselben Bytes, die gespeichert werden). (4) `restore_checkpoint` misst einen echten Restore inkl. Index-Rebuild-Vertrag (`S-07`) und berichtet Docs/s.
+- **Gate (R1, konstanter Zustand):** `create_checkpoint` 1 KB ≤ **100 µs**, 100 KB ≤ **1,5 ms** (Steigung ≤ 15 ns/Byte); `restore_checkpoint` als Durchsatz ≥ **50k Docs/s** (10k Docs, In-Memory-LSM); `./scripts/verify.sh -p contextra-checkpoint`.
+
 ## §6 Definition of Done (DoD)
 
 1. **Pro WP:** `./scripts/verify.sh -p contextra-checkpoint` (inkl. `cargo fmt --all --check`, `cargo clippy -p contextra-checkpoint --all-targets -- -D warnings`, `cargo test -p contextra-checkpoint --locked`) und bei `WP-04`/`R1.3` bzw. `WP-10`/`R2.4` zusätzlich `--workspace --nextest --deny`.

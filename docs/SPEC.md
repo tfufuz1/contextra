@@ -1,6 +1,6 @@
 # Contextra – Master-Spezifikation (MSA v3.2 – Final)
 
-*Stand 01.12.2026 · Basis: `main` HEAD `7e17f1b58` (inkl. Erratum `E-34` zur Löschkette) · Ersetzt MSA v3.0 & v3.1 · Status: normativ & endgültig entschieden*
+*Stand 02.12.2026 · Basis: `main` HEAD `7e17f1b58` (inkl. Erratum `E-34` zur Löschkette) + Erratum `E-43` (Performance-Härtung, HEAD `ffd75a6b0`, `D-38`…`D-45`) · Ersetzt MSA v3.0 & v3.1 · Status: normativ & endgültig entschieden*
 
 > **Verifikationsgrenze.** Vollständige statische Prüfung der Codebasis (alle 22 Crates, `Cargo.toml`, `Cargo.lock`, `capabilities.toml`, `deny.toml`, `clippy.toml`, `tools/`, `.github/workflows/`) sowie Auswertung aller protokollierten Evidenz- und Benchmark-Artefakte (`evidence/bench-20261201T030735Z-868a64362/`, `evidence/2026-12-01-store-commit-durchsatz/`, `evidence/2026-12-01-wp14-distance-validation/`, `evidence/2026-12-01-wp14b-contention-baseline/`, `benchmarks/results/local_llm_contextra_bench.md`). Für Erratum `E-34` am `HEAD 7e17f1b58` wurden zusätzlich `python3 tools/erasure_gates.py` (605 Dateien, 0 Verstöße, 28 Altlasten) sowie gezielte `cargo test`-Läufe ausgeführt: `contextra-store --lib erasure::` (14/14 PASS), `contextra-store --test core erasure_` (12/12 PASS), `contextra-engine --lib erasure::` (1/1 PASS), `contextra-engine --test tx_recovery_and_erasure` (6/6 PASS) und `contextra --test deletion_e2e` (2/3, mit reproduziertem 60s-Timeout `K-51` in `test_tdel_1_canary_bytes_erased_after_erase_purged`). Es gibt in diesem Dokument **keine offenen Architekturfragen und keine „Entweder-oder“-Optionen** mehr; jede Designentscheidung ist bis auf Datenstruktur-, Protokoll- und Signatur-Ebene festgelegt.
 
@@ -18,7 +18,7 @@ Ein Coding-Agent liest vor jeder Änderung **§1–§4 und §10** sowie **genau*
 | Store, WAL v4, MemTable, Lock-Ordnung, Ports, Checkpoint | §6 | `evidence/2026-12-01-store-commit-durchsatz/README.md` |
 | Hybrid-Suche, Mandanten-Keyspace, Vector, SIMD, Text, Graph, Rank, MCP | §7 | `evidence/2026-12-01-wp14-distance-validation/`, `benchmarks/results/local_llm_contextra_bench.md` |
 | CI, Supply Chain (`deny.toml`), Profile, Benchmarks, Scanner | §8 | `evidence/bench-20261201T030735Z-868a64362/summary.md` |
-| Entscheidungsregister & abgelöste Alt-Entscheidungen | Anhang A, B | `docs/ENTSCHEIDUNGEN.md` (Rev. 6) |
+| Entscheidungsregister & abgelöste Alt-Entscheidungen | Anhang A, B | `docs/ENTSCHEIDUNGEN.md` (Rev. 7) |
 
 **Entfernte tote Verweise.** Nicht existente Dateien aus älteren Spezifikationen (`docs/erasure/00–14`, `KONZEPT-LOESCHKETTE-FUNDAMENT.md`, `docs/README.md`, `docs/REDUCTION_SPEC.md`, `governance/*`, `PLAN.md`, `VETOES.md`, `SPEC §7.7`) sind ersatzlos gestrichen. Große generierte Berichte (`docs/CONTEXTRA_INTERFACE_SPECIFICATION_20261130.md` 806 KB, `docs/crate-coupling-report.md` 191 KB) nie vollständig laden.
 
@@ -45,7 +45,7 @@ Ein Coding-Agent liest vor jeder Änderung **§1–§4 und §10** sowie **genau*
 Bei Widerspruch gewinnt strikt die niedrigere Rangzahl:
 
 1. **`docs/SPEC.md` (MSA v3.2)** — alleinige normative Spezifikation.
-2. **`docs/ENTSCHEIDUNGEN.md` (Rev. 6)** — verbindliches Entscheidungsregister (`D-01`…`D-37`), synchron mit MSA v3.2.
+2. **`docs/ENTSCHEIDUNGEN.md` (Rev. 7)** — verbindliches Entscheidungsregister (`D-01`…`D-45`), synchron mit MSA v3.2 inkl. Erratum `E-43`.
 3. **`capabilities.toml`** — Ring, Klasse und erlaubte interne Abhängigkeiten (wird in Phase R0/R3 exakt auf §3.1 gezogen).
 4. **Code am HEAD mit grünen Tests** — Ist-Zustand; Abweichungen zu Rang 1 sind über §9 abzuarbeiten.
 5. **Informative / historische Dokumente** — `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` (Evidenz-Grundlage), `docs/contextra-quelle-der-wahrheit.md`, `docs/contextra-stabilisierung-implementierungsspezifikation.md`, `docs/contextra-loeschkette-spezifikation-ist-stand.md`, `docs/contextra-dogfooding-implementierungsspezifikation.md`, `docs/CONTEXTRA_PLATFORM_COMPAT_SPEC.md`, `docs/implement/*`, generierte Berichte. **Keines dieser Dokumente überstimmt Rang 1.**
@@ -182,7 +182,7 @@ Ring 0 ist strikt frei von `tokio`. `[dev-dependencies]` dürfen zusätzlich `co
 ### 6.1 `MemTable` (`S-01` — endgültiges Design)
 
 Das fehlerhafte Zwei-Band-Sharding (`memtable.rs:79-250`, das Byte 1 verwarf und 100 % aller `t:...`-Keys auf Shard 7 legte) wird vollständig ersetzt durch:
-- **Reines deterministisches Hash-Sharding über den gesamten Key:** 64-Bit-FNV-1a / fester `ahash`-Seed, `shard = (hash as usize) & (SHARD_COUNT - 1)` (`SHARD_COUNT = 16`).
+- **Reines deterministisches Hash-Sharding über den gesamten Key:** 64-Bit-FNV-1a / fester `ahash`-Seed *(→ präzisiert durch Erratum `E-43`/`D-41`: XXH3-64, Seed 0)*, `shard = (hash as usize) & (SHARD_COUNT - 1)` (`SHARD_COUNT = 16`).
 - **Punktzugriffe (`get`, `get_at_seq`, `insert`, `delete`):** $O(1)$ Shard-Auswahl, gleichmäßige Lastverteilung für alle Tenant-, System- und User-Keys.
 - **Range- & Prefix-Scans (`scan`, `scan_prefix`):** Deterministischer **16-Wege-`BinaryHeap`-Merge** über `BTreeMap::range(start..end)` aller 16 Shards mit Early-Exit nach `limit` Treffern. **Lock-Regel (`R-5`):** Es werden niemals `parking_lot::RwLockReadGuard`s über ein `.await` (SSTable-I/O) gehalten; der Merge zieht synchron gepufferte Batches (`MEMTABLE_SCAN_BATCH = 256` Keys pro Refill ab `cursor`) und gibt alle Read-Guards vor jedem `.await` frei. Alle Sonderfall-Konstanten (`HASH_BAND_*`, `RESERVED_PREFIXES`, `band_overlap`) entfallen.
 
@@ -247,7 +247,7 @@ Verbindlicher Ablauf jeder Query in `Collection`:
 ### 7.3 Vektor-Engine & SIMD (`contextra-vector`, `contextra-simd`)
 
 - **Umfang:** `HnswIndex` + SQ8 + `mmap` (`default = ["std", "mmap", "simd", "ports-compat"]`) + ACORN. `diskann/` und `quantize_rabitq.rs` sind entfernt (`D-33`).
-- **HNSW-Lesepfad (`core_search.rs:54-171`):** Rein lesend (keine Arena-Mutation `try_relink_pruned_neighbors` im Suchpfad; Reparatur nur bei Rebuild/`compact()`); wiederverwendeter Thread-/Query-lokaler Scratch-Buffer statt Per-Node-`Vec<u32>`-Allokation; die 2 roten Mmap-Tests (`mmap_malformed_data_test`, `mmap_neighbor_validation`) werden behoben.
+- **HNSW-Lesepfad (`core_search.rs:54-171`, präzisiert durch `E-43`/`D-43`):** Rein lesend (keine Arena-Mutation `try_relink_pruned_neighbors` im Suchpfad; Reparatur nur bei Rebuild/`compact()`); wiederverwendeter Thread-/Query-lokaler Scratch-Buffer statt Per-Node-`Vec<u32>`-Allokation; die 2 roten Mmap-Tests (`mmap_malformed_data_test`, `mmap_neighbor_validation`) werden behoben.
 - **Concurrency (`D-35`):** Aktuelles Lock-Modell bleibt bestehen, bis `contention_bench` auf ≥ 8 dedizierten Kernen einen Reader-p99-Anstieg > 1,5× zeigt; erst dann erfolgt Umstellung auf `Arc<CoreSnapshot>`.
 - **SIMD:** Integrierte NaN/Inf-Prüfung (`all_finite` fusioniert in die Distanz-Schleife für Cosine/L2/Dot auf Scalar, AVX2, AVX-512, NEON), sodass `compute_distance` (untrusted) ≤ 1,2× `simd_auto` erreicht; `KernelTable` wird `pub(crate)`; fehlerhafte unfehlbare Legacy-`u8`-Wrapper in `distance.rs` werden entfernt (nur `try_*_u8` bleiben).
 
@@ -304,6 +304,7 @@ Integriert `python3 tools/erasure_gates.py` (`G-1`..`G-3`) und ersetzt das isoli
 | **Text** | Insert-Skalierung `10k` vs `1k` Docs ≤ 12× (linear, kein $O(N^2)$) · 0 LSM-Scans in `wand.rs` · RAM ≤ `max_bytes` |
 | **Graph** | Mutation `5k/15k` vs `1k/3k` ≤ 6× · `scale_100k` ≤ 4 GiB RSS · Snapshot-PPR 0 Graph-Kopien |
 | **LLM-RAG-Qualität** | ≥ 60 Queries über 100 % Repo-Korpus: Hybrid-MRR & R@5 ≥ bester Einzel-Retriever · p50-Query < 10 ms |
+| **Zielwerte `E-43` (R1-Host, `D-39`…`D-45`)** | RRF 2×10k ≤ 600 µs · SSI 1M/1k-Historie ≤ 2,0× · ungecachter Punktzugriff ≤ 2 µs · `range_scan` ≤ 1,2× `redb` · `lsm_open_close` ≤ 5 ms · HNSW Recall@10 ≥ 0,95 (geclustert, `ef=64`) · Hybrid p50 ≤ 2 ms / p99 ≤ 8 ms · Hyperedge-Insert ≤ 5 µs/Kante |
 
 ---
 
@@ -337,9 +338,9 @@ Integriert `python3 tools/erasure_gates.py` (`G-1`..`G-3`) und ersetzt das isoli
 
 ---
 
-## Anhang A – Verbindliches Entscheidungsregister (`D-27` … `D-37`, Erratum `E-34` & Statusabgleich)
+## Anhang A – Verbindliches Entscheidungsregister (`D-27` … `D-45`, Errata `E-34`, `E-43` & Statusabgleich)
 
-Vollständiger Wortlaut und Historie `D-01`…`D-37`: [`docs/ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) (Rev. 6).
+Vollständiger Wortlaut und Historie `D-01`…`D-45`: [`docs/ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) (Rev. 7).
 
 | ID | Endgültige Entscheidung |
 | --- | --- |
@@ -354,10 +355,23 @@ Vollständiger Wortlaut und Historie `D-01`…`D-37`: [`docs/ENTSCHEIDUNGEN.md`]
 | **D-35** | Konkrete Hot-Path-Architektur: `MemTable` Hash-Sharding + 16-Way-Merge, `(Bytes, Bytes)`-Scan, `FilterIndex` (`RoaringBitmap`), `Vector ∥ Text`, gewichtetes RRF (`1.0/0.65/0.35`), 1× Hydration, `DeltaPostingBuffer` + 64-MiB-SIEVE-Cache, `CsrBase`+`GraphDelta`+Zero-Copy-PPR, fusioniertes SIMD-`all_finite`. |
 | **D-36** | Verbindliche Workspace-CI (`.github/workflows/ci.yml`), `lto = "thin"` in `[profile.release]`, `size_of::<ContextraError>() <= 24`, konsolidierte Test-Binaries, korrigierte AST-/Token-freie Scanner in `contextra_bench_all.py`. |
 | **D-37** | Einheitlicher Mandanten-Keyspace: `TenantId::DEFAULT = TenantId(1)` (`TenantId(0)` bleibt `SYSTEM`), `db.collection(name)` delegiert an `collection_for_tenant(name, TenantId::DEFAULT)`, automatische Einmal-Migration alter ungescopeter Keys nach `t:1:`. |
+| **D-38** | Messvalidität vor Optimierung: Benchmarks messen nur die benannte Operation (`iter_batched`, konstanter Zustand); Recall-Gates auf geclusterten, normierten Daten + Repo-Korpus; Pflicht-Benches `hybrid_query_bench`, `ssi_validation_by_history_len`, `bloom_probe`, `hnsw_search_concurrent`. |
+| **D-39** | `contextra-rank`: Fusionskern `fuse_weighted` über `DocId` (sort-merge, feste Signalreihenfolge, `select_nth_unstable` Top-k); `rrf_fuse` nur noch String-Adapter. |
+| **D-40** | `contextra-mvcc`: SSI-Validierung `O(R · log K)` unabhängig von der Commit-Historie (`BTreeMap`-Indizes, Coarsened nur über `range(seq+1..)`); `with_sequence_log` (0 Produktionsaufrufer) entfällt. |
+| **D-41** | XXH3 (`twox-hash` 2, MIT) für MemTable-Sharding und Bloom-Filter (SSTable **V5** mit `bloom_hash_id`); BLAKE3 nur für Integrität (`R-8`). |
+| **D-42** | Store-Lesepfad: versiegelte SSTables über `contextra_sys::SealedMap` (zero-copy, ohne `spawn_blocking`); `StorageEngine::multi_get_at` (additiv). |
+| **D-43** | HNSW-Suche strikt lesend inkl. Telemetrie (gesampeltes `try_write`), thread-lokaler `SearchScratch` mit Epoch-`VisitedSet`, SQ8-Rescoring, Flat-Scan bei kleinen Filtermengen, repräsentative Recall-Gates. |
+| **D-44** | Engine-Latenzbudget: Kandidatenpool `max(4·k, 50)`, `O(1)`-Dokumentzähler, `tokio::join!`, 1× Hydration via `multi_get_at`; `hybrid_query_bench` p50 ≤ 2 ms / p99 ≤ 8 ms (R1, 100k×384). |
+| **D-45** | Absolute Amortisationsziele für Graph-Mutation, BM25-Abfrage und Checkpoint-Erzeugung (zusätzlich zu den Verhältnisgates in §8.3). |
 
 **Erratum `E-34` (2026-12-01, Basis `HEAD 7e17f1b58`):**
 - **Belege am Code:** `crates/contextra-store/src/erasure/mod.rs:293-1764` (`StoreErasureKernel` vollständig implementiert), `crates/contextra-store/src/erasure/gate.rs:410-453` (`StoreGate` mit `~1 ns` `AtomicBool::load(Acquire)`-Fast-Path), `crates/contextra-store/src/erasure/journal.rs:1070-1115` (`Journal::open` mit 8-MiB-Vorab-Allokation → auf lazy/≤ 64 KiB umzustellen), `crates/contextra-store/src/erasure/purge_lsm.rs:714-802` (`KernelStoreScanner` mit `K-51`-Scope-Defekt), `crates/contextra-engine/src/erasure/driver.rs:1-544` (resumable Saga ohne Locks über Layer-Calls), `crates/contextra-engine/src/contextra_impl/lifecycle.rs:129-137` (`LayerRegistry::default()` leer), `crates/contextra/tests/deletion_e2e.rs:62-164` (`test_tdel_1` 60s-Timeout durch `K-51`, `test_tdel_3` `BLOCKED`-Scheintest).
 - **Verifikation:** `cargo test -p contextra-store --lib erasure::` (14/14 PASS) und `cargo test -p contextra-store --test core erasure_` (12/12 PASS) belegen die Funktionsfähigkeit des Store-Kerns; `D-34` wird daher auf den Rückbau des unverdrahteten Compliance-/Scrub-/Alt-Purger-Mantels präzisiert, während der schlanke Löschketten-Kern erhalten bleibt und in `R0.3a` fertig verdrahtet wird.
+
+**Erratum `E-43` (2026-12-02, Basis `HEAD ffd75a6b0`, Evidenz `evidence/bench-20261202T011303Z-b792f7f32/`) — Performance-Härtung (`D-38`…`D-45`):**
+- **Belege am Code:** `crates/contextra-rank/src/fusion/rrf.rs:41-107` (String-/HashMap-Fusion, Vollsortierung; 2×10k = 11,46 ms), `crates/contextra-mvcc/src/ssi.rs:912,947,982,1041-1044` + `seq_log.rs:463-483` (SSI-Validierung `O(R·Historie)`), `crates/contextra-store/src/sstable/bloom.rs:90-91` (BLAKE3 je Bloom-Probe), `crates/contextra-store/src/sstable/reader.rs:789-799,881-896` (`spawn_blocking` je Blocklesevorgang; ungecachter Punktzugriff 9,4 µs), `crates/contextra-vector/src/hnsw/core_search.rs:79-84,173-176` + `partial_rebuild.rs:54` (Write-Lock und Allokationen im Suchpfad), `crates/contextra-vector/benches/hnsw_delete_search_bench.rs:29-36,105` (Recall nur auf Zufallsdaten), `crates/contextra-engine/src/collection/search/hybrid/query.rs:103,143,158,171` (sequenzielle Signale, `len()` je Query), `crates/contextra-checkpoint/benches/checkpoint_bench.rs:143-165` (wachsender Zustand), `crates/contextra-graph/src/csr/inner/mod.rs:170-175` (Deep-Clone).
+- **Normänderungen:** (1) §6.1 — die Hash-Wahl „FNV-1a / fester `ahash`-Seed“ wird durch **XXH3-64** (`twox-hash`, Seed 0) ersetzt (`D-41`). (2) §6.2/§3.2-Format-Liste — SSTable **V5** (= V4 + Footer-Byte `bloom_hash_id`) mit Reader-Kompatibilität V3/V4/V5 (Regel 3, `D-41`). (3) §6.4 — `StorageEngine::multi_get_at` (additiv, Default-Implementierung) (`D-42`). (4) §7.3 — HNSW-Suchpfad inkl. Telemetrie lesend; das `0,514`-Recall-Gate aus der Crate-Doku entfällt zugunsten der Gates aus `D-43`. (5) §8.3 — die Abnahmetabelle wird um die R1-Gates aus `D-39`…`D-45` ergänzt; bestehende Schwellen bleiben als Mindestanforderung gültig, die `E-43`-Schwellen sind die Zielwerte für `R4.1`.
+- **Verifikation:** statische Code-Lesung + Auswertung `bench_results.csv`; es wurde **kein** `cargo`-Lauf für `E-43` ausgeführt. Jede Entscheidung wird in ihrem Arbeitspaket rot-vor-grün mit dem genannten Gate nachgewiesen.
 
 **Abgelöste Alt-Einträge (`SUPERSEDED`):** `ADR A–G` (Compliance-/Regulated-Teile), `D-01` (`Regulated`-Teil), `D-05` (Compliance/`mlock`-Teil), `D-16`, `D-23` (`MediaResidue`/`StoreLedger`), `D-24`, `D-25`, `DeletionProof`, `MediaScrub`, `E-32`, `E-34…E-42`. **Präzisiert/Integriert:** `D-01` (`delete` = Retire, `erase(Purged)` = G3 auf Dateisystemebene), `D-02…D-04`, `D-06…D-15`, `D-17`, `D-18`, `D-19` (`ResolvedScope`-Migration ohne Alt-`Purger`), `D-20…D-22`, `D-26` (abgeschlossen als Dauerlösung Option B), `E-34` (Erratum zur Löschkette), `E-FSYNC-1` (in R-4).
 

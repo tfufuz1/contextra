@@ -6,22 +6,21 @@
 //! den Test fehlschlagen. Wer eine Ausnahme abbaut, senkt die Obergrenze (oder entfernt den
 //! Eintrag); sie darf nie steigen. Offene Ausnahmen:
 //!
-//! - `io_seam.rs`: der Real-FS-Adapter (`RealFs`), die einzige legitime Stelle.
+//! - `io_seam/real_fs.rs`: der Real-FS-Adapter (`RealFs`), die einzige legitime Stelle (`DEC-26`).
+//! - `io_seam.rs`: nur die Signatur `open_mmap_source -> Option<std::fs::File>` (mmap-Quelle).
 //! - `wal/mod.rs`: `secure_fs` für Schlüssel-/Marker-Dateien (`hard_link`, `0600`, ACL) und das
-//!   Loom-Mock-Modul; die WAL-Datendatei selbst läuft über `StoreIo`.
-//! - `util.rs`, `scanner/*`, `lsm/engine.rs`: noch nicht auf `StoreIo` migriert.
+//!   Loom-Mock-Modul; die WAL-Datendatei selbst läuft über `StoreIo` (Abbau mit `WP-W1`).
+//! - `util.rs`: lokaler `DirLock` (Ablösung durch `contextra_sys::DirLock` in `WP-L1`).
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 const ALLOWED: &[(&str, usize)] = &[
-    ("io_seam.rs", 24),
+    ("io_seam/real_fs.rs", 25),
+    ("io_seam.rs", 1),
     ("wal/mod.rs", 18),
     ("util.rs", 1),
-    ("scanner/wal.rs", 2),
-    ("scanner/sstable.rs", 2),
-    ("lsm/engine.rs", 3),
 ];
 
 fn collect(dir: &Path, out: &mut Vec<PathBuf>) {

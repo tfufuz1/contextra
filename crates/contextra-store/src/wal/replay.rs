@@ -193,7 +193,9 @@ impl Wal {
         file_size: u64,
         sink: &S,
     ) -> Result<(Vec<(u64, WalEntry, u64)>, WalVersion)> {
-        let slice_len = (file_size as usize).min(mmap.len());
+        let slice_len = usize::try_from(file_size)
+            .unwrap_or(usize::MAX)
+            .min(mmap.len());
         let slice = mmap
             .get(..slice_len)
             .ok_or_else(|| ContextraError::wal_corruption(0, "Mmap slice bounds exceeded"))?;
@@ -234,7 +236,9 @@ impl Wal {
                 ))
             })?;
 
-            let slice_len = (file_size as usize).min(mmap.len());
+            let slice_len = usize::try_from(file_size)
+                .unwrap_or(usize::MAX)
+                .min(mmap.len());
             let slice = mmap
                 .get(..slice_len)
                 .ok_or_else(|| ContextraError::wal_corruption(0, "Mmap slice bounds exceeded"))?;
@@ -378,7 +382,9 @@ impl Wal {
                 break;
             }
 
-            let len_bytes_slice = match slice.get(pos as usize..pos as usize + 4) {
+            // Nicht darstellbare Position ⇒ `get` liefert `None` ⇒ Tail-Korruptionspfad.
+            let pos_us = usize::try_from(pos).unwrap_or(usize::MAX);
+            let len_bytes_slice = match slice.get(pos_us..pos_us.saturating_add(4)) {
                 Some(s) => s,
                 None => {
                     tracing::warn!(
@@ -419,7 +425,7 @@ impl Wal {
                 ));
             }
 
-            if pos + 4 + len as u64 > file_size || (pos + 4 + len as u64) as usize > slice.len() {
+            if pos + 4 + len as u64 > file_size || pos + 4 + len as u64 > slice.len() as u64 {
                 if entries_count == 0 && file_size > 64 {
                     return Err(ContextraError::wal_corruption(
                         pos,
@@ -433,7 +439,8 @@ impl Wal {
                 break;
             }
 
-            let entry_data_raw = match slice.get(pos as usize + 4..pos as usize + 4 + len) {
+            let entry_start = pos_us.saturating_add(4);
+            let entry_data_raw = match slice.get(entry_start..entry_start.saturating_add(len)) {
                 Some(data) => data,
                 None => {
                     tracing::warn!(

@@ -181,9 +181,27 @@ WP-01 (R0.1: Test-Binaries ≤ 8, docid-128-Forwarding, Clippy-Clean)
   5. **8-Kern-`contention_bench` (`D-35`):**
      - `cargo bench -p contextra-vector --locked --bench contention_bench` auf einem validierten Host mit ≥ 8 dedizierten Kernen ausführen (4 Reader vs. 1/4/8 Writer).
      - Entscheidungsregel (`D-35`): Nur falls Reader-p99 um > `1,5×` ansteigt, wird ein `Arc<CoreSnapshot>`-Reader-Pfad (mit Chunked-Payload-Arena gemäß `hnsw/types.rs:131-143` zur Wahrung von `INV-VEC-ZEROIZE-1`) in einem eigenen Folge-WP entworfen; sonst bleibt das bestehende Lock-Modell unverändert.
-- **Gate:** `./scripts/verify.sh -p contextra-vector -p contextra-simd --nextest`, `distance_bench` (`compute_distance ≤ 1,2× simd_auto`), `partial_rebuild_recall_bench` (`50%` Recall ≥ `0.514`), `contention_bench` auf ≥ 8 Kernen protokolliert.
+- **Gate:** `./scripts/verify.sh -p contextra-vector -p contextra-simd --nextest`, `distance_bench` (`compute_distance ≤ 1,2× simd_auto`), `partial_rebuild_recall_bench` (`50%` Recall ≥ `0.514`), `contention_bench` auf ≥ 8 Kernen protokolliert. *(Rev. 7: das `0.514`-Kriterium ist nur noch Diagnose auf Zufallsdaten; Abnahme-Recall-Gates siehe `WP-06`/`D-43`.)*
 
 ---
+
+### `WP-06` — Strikt lesender Such-Hot-Path & repräsentative Recall-Gates (`R2.3b`, `D-43`, `D-38`, Erratum `E-43`)
+- **Workspace-WP:** `R2.3b` · **Depends on:** `WP-05` Schritt 1 (Relink raus aus der Suche) · **Unblocks:** `engine` `WP-15`.
+- **Ursachen (verifiziert, `HEAD ffd75a6b0`):**
+  1. **Write-Lock im Lesepfad:** Layer-0-Suche schreibt in `cold.traversal_tracker.write()` (`src/hnsw/core_search.rs:173-176`) und alloziert dafür je Query `visited_node_ids: Vec<u64>` (`:84,121`); Default aktiv (`src/partial_rebuild.rs:54`, `traversal_window: 1000`) ⇒ parallele Leser serialisieren.
+  2. **Allokation je Query:** `visited` = neu allozierter `HashSet` (`core_search.rs:79`), Kandidaten-/Ergebnis-Heaps je Layer neu.
+  3. **SQ8 ohne exaktes Rescoring** (Recall-Verlust bei `quantize = true`).
+  4. **Gefilterte Suche invertiert:** 1 % Selektivität **809 µs** > 50 % **450 µs** (`FilteredSearch_Selectivity`).
+  5. **Messartefakt:** Recall-Benches nur auf gleichverteilten 128-d-Zufallsvektoren mit unnormiertem `DotProduct` (`benches/hnsw_delete_search_bench.rs:29-36,105`): Basis-Recall **0,604** bei 0 % Löschung — das Gate `50 % ≥ 0,514` aus `WP-05` misst keine Embedding-Qualität.
+- **Konkrete Maßnahmen:**
+  1. **Telemetrie gesampelt & nicht-blockierend:** `query_counter.fetch_add(1, Relaxed) & 31 == 0` ⇒ `traversal_tracker.try_write()`; bei Konkurrenz verwerfen. Gesammelte IDs in einen thread-lokalen, wiederverwendeten Puffer.
+  2. **`SearchScratch` (thread-lokal, `thread_local!` + `RefCell`):** `VisitedSet` als generationsgestempeltes `Vec<u32>` (`epoch: u32`; Reset = `epoch += 1`, bei Überlauf einmal `fill(0)`), `candidates`/`results`-Heaps und `scratch_conns` (`WP-05`) werden mit `clear()` wiederverwendet. 0 Allokationen im Steady State.
+  3. **SQ8-Rescoring:** bei `quantize = true` exakte f32-Distanz für Top-`max(2·k, ef)` vor der Rückgabe.
+  4. **Flat-Fallback bei kleinen Filtermengen:** `|allowed| ≤ max(4_096, 2·ef·m)` ⇒ exakter SIMD-Scan über die erlaubten Slots (Bitmap-Iteration, `select_nth_unstable` für Top-k), sonst ACORN. Schwellwert als `HnswConfig::flat_filter_threshold` überschreibbar.
+  5. **`ef` effektiv `max(ef_search, 2·k)`.**
+  6. **Repräsentative Datensätze (`benches/common/datasets.rs`):** deterministische Gauß-Mischung (64 Cluster, σ = 0,1, `Rng`-Seed 42, L2-normiert, `Cosine`) für `10k×128` und `100k×384`; Ground Truth per Brute-Force einmalig gecacht unter `target/bench-data/`. Zufallsdaten bleiben als Diagnose (`*_uniform`), nie als Gate.
+  7. **Neuer Bench `hnsw_search_concurrent`:** 1/2/4/8 Threads, gleiche Query-Menge, Durchsatz-Skalierung.
+- **Gate (R1, ersetzt `0,514`):** geclustert `10k×128`, `ef=64`: Recall@10 ≥ **0,95**; nach 50 % Löschung + `partial_rebuild` ≥ **0,93** und ≥ Recall ohne Rebuild; `search_k10` (`100k×384`) p50 ≤ **150 µs**; `hnsw_search_concurrent` 8 Threads ≥ **5,5×** 1 Thread; `FilteredSearch` 1 % ≤ **150 µs** und monoton fallend mit kleinerer Selektivität; `dhat`: 0 Allokationen je Suche im Steady State; `./scripts/verify.sh -p contextra-vector --nextest`.
 
 ## 6. Definition of Done (DoD)
 

@@ -188,6 +188,16 @@ WP-05 (R2.1: StorageEngine KvPair = (Bytes, Bytes) + checkpoint.rs Docstring)
 
 ---
 
+### `WP-06` — `StorageEngine::multi_get_at` (additiv) (`R2.1`, `D-42`, `D-44`, Erratum `E-43`)
+- **Zweck:** Genau-1×-Hydration der Top-k in **einem** Storage-Aufruf statt k Async-Hops.
+- **Signatur (additiv, mit Default-Implementierung — kein Bruch für bestehende Implementierer):**
+  ```rust
+  fn multi_get_at<'a>(&'a self, keys: &'a [&'a [u8]], seq: u64)
+      -> BoxFuture<'a, Result<Vec<Option<Bytes>>>>; // Default: sequenziell über get_at_seq
+  ```
+  Ergebnis in **Eingabereihenfolge**; Duplikate erlaubt; `seq`-Semantik identisch zu `get_at_seq` (nie `u64::MAX` im Query-Pfad).
+- **Gate:** Konformitätstest in `contextra-testkit` (Default- vs. optimierte Implementierung liefern identische Ergebnisse unter Mutation); `./scripts/verify.sh --workspace` (Ring-0-Port).
+
 ## §6 Crate-Abnahmekriterien (DoD)
 
 - [ ] `cargo fmt -p contextra-ports -- --check` und `cargo clippy -p contextra-ports --all-targets -- -D warnings` grün (`0` Warnungen, `0` produktive Panics).

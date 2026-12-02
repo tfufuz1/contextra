@@ -34,12 +34,17 @@ impl BloomFilter {
         let n = n.min(100_000_000);
 
         // m = bits needed
-        let m = (-(n as f64) * p.ln() / (2.0f64.ln().powi(2))).ceil() as usize;
+        // n ≤ 1e8 und p ∈ [1e-4, 0.1] ⇒ m endlich und positiv; sättigende Konvertierung (util).
+        let m = crate::util::saturating_f64_to_usize(
+            (-(n as f64) * p.ln() / (2.0f64.ln().powi(2))).ceil(),
+        );
 
         // Hard upper bound on bloom filter bits (128 MB = 1_073_741_824 bits)
         const MAX_BITS: usize = 128 * 1024 * 1024 * 8;
         let num_bits = m.next_multiple_of(64).clamp(64, MAX_BITS);
-        let num_hashes = ((num_bits as f64 / n as f64) * 2.0f64.ln()).round() as usize;
+        let num_hashes = crate::util::saturating_f64_to_usize(
+            ((num_bits as f64 / n as f64) * 2.0f64.ln()).round(),
+        );
         let num_hashes = num_hashes.clamp(1, 16);
 
         Self {
@@ -58,7 +63,10 @@ impl BloomFilter {
         for i in 0..self.num_hashes {
             // Double Hashing: bit_idx = (h1 + i * h2) % num_bits
             // Garantiert gleichmäßige Verteilung ohne Wiederholungen für i < num_bits
-            let bit_idx = (h1.wrapping_add((i as u64).wrapping_mul(h2)) as usize) % self.num_bits;
+            let bit_idx = crate::util::hash_index(
+                h1.wrapping_add((i as u64).wrapping_mul(h2)),
+                self.num_bits,
+            );
             if let Some(word) = self.bits.get_mut(bit_idx / 64) {
                 *word |= 1u64 << (bit_idx % 64);
             }
@@ -72,7 +80,10 @@ impl BloomFilter {
         }
         let (h1, h2) = Self::hash_pair(key);
         for i in 0..self.num_hashes {
-            let bit_idx = (h1.wrapping_add((i as u64).wrapping_mul(h2)) as usize) % self.num_bits;
+            let bit_idx = crate::util::hash_index(
+                h1.wrapping_add((i as u64).wrapping_mul(h2)),
+                self.num_bits,
+            );
             match self.bits.get(bit_idx / 64) {
                 Some(word) => {
                     if (word & (1u64 << (bit_idx % 64))) == 0 {
@@ -119,12 +130,14 @@ impl BloomFilter {
                 "corrupted bloom filter: too short".into(),
             ));
         }
-        let num_hashes = u64::from_le_bytes(data[0..8].try_into().map_err(|_| {
-            ContextraError::ParseError("corrupted bloom filter: invalid num_hashes".into())
-        })?) as usize;
-        let num_bits = u64::from_le_bytes(data[8..16].try_into().map_err(|_| {
-            ContextraError::ParseError("corrupted bloom filter: invalid num_bits".into())
-        })?) as usize;
+        let num_hashes = crate::util::usize_from_u64(
+            crate::util::le_u64_at(data, 0, "bloom filter num_hashes")?,
+            "bloom filter num_hashes",
+        )?;
+        let num_bits = crate::util::usize_from_u64(
+            crate::util::le_u64_at(data, 8, "bloom filter num_bits")?,
+            "bloom filter num_bits",
+        )?;
 
         if num_hashes == 0 || num_hashes > 64 {
             return Err(ContextraError::Storage(format!(
@@ -161,11 +174,7 @@ impl BloomFilter {
         let mut bits = Vec::with_capacity(required_words);
         let mut offset = 16;
         for _ in 0..required_words {
-            bits.push(u64::from_le_bytes(
-                data[offset..offset + 8].try_into().map_err(|_| {
-                    ContextraError::ParseError("corrupted bloom filter: invalid word".into())
-                })?,
-            ));
+            bits.push(crate::util::le_u64_at(data, offset, "bloom filter word")?);
             offset += 8;
         }
         Ok(Self {

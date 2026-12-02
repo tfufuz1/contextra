@@ -3,6 +3,10 @@
 // INVARIANTEN: Replay throughput across subsequent windows MUST NOT drop below 50% of the baseline throughput (first 10%).
 // STAND: TS:2026-09-26T00:00:00Z
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Stresstest misst Wanduhr-Latenz; Ablösung durch Clock-Port in WP-T2"
+)]
 use contextra_store::wal::{ReplayProgressSink, Wal, WalEntry, WalOp, WalSeq, WAL_V3_HEADER};
 use contextra_types::TxId;
 use std::io::Write;

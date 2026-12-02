@@ -33,6 +33,10 @@
 | Änderung an internen Modulen, Sandbox-/Guard-Invarianten oder neue `DEC-xx` | `SPEC.md` (§1–§5) |
 | Start, Abschluss, Split oder Scope-Änderung eines WP / neue Schwachstelle | `PLAN.md` + `STATUS.md` (§2 Board, §3 Handoff) |
 
+## 3a. Performance-Regeln (Rev. 7, Erratum `E-43`)
+
+- **Overhead-Budget:** Der Stdio-Pfad fügt `contextra_search` p50 ≤ 0,5 ms hinzu; Trefferlisten werden direkt serialisiert (`to_writer`), ohne Zwischen-`serde_json::Value`.
+
 ## 4. Definition of Done (DoD)
 Kein Task/PR ist abgeschlossen ohne:
 1. `./scripts/verify.sh -p contextra-mcp` (Exit-Code `0`, inkl. `clippy`, `fmt`, `tool_registry_classification`)

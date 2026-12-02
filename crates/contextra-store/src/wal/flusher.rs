@@ -489,7 +489,7 @@ impl Wal {
                             if let Some(partial_bytes) = faults.take_torn_write() {
                                 let cut = partial_bytes.min(batch_payload.len());
                                 if cut > 0 {
-                                    if let Err(err) = file.write_all(&batch_payload[..cut]).await {
+                                    if let Err(err) = file.write_all(batch_payload.get(..cut).unwrap_or_default()).await {
                                         tracing::warn!(
                                             "Failed write_all during simulated WAL append partial write: {}",
                                             err
@@ -862,9 +862,7 @@ impl Wal {
                             }
                             .await;
 
-                            if write_res.is_err() {
-                                return write_res;
-                            }
+                            write_res?;
 
                             let total_len_u64 = u64::try_from(total_bytes.len())
                                 .map_err(|e| ContextraError::Storage(e.to_string()))?;

@@ -33,6 +33,11 @@
 | Änderung an `unsafe`-Blöcken, FFI-Pfaden, `DurableFile`/`DirLock`-Invarianten oder neue `DEC-xx` | `SPEC.md` (§1–§5) |
 | Start, Abschluss, Split oder Scope-Änderung eines WP / neue Schwachstelle | `PLAN.md` + `STATUS.md` (§2 Board, §3 Handoff) |
 
+## 3a. Performance-Regeln (Rev. 7, Erratum `E-43`, `D-42`)
+
+- **Mappings nur für versiegelte Dateien (`INV-SEAL-1`):** `SealedMap` ausschließlich nach `SealedFile::new_verified`; jede neue `unsafe`-Stelle dokumentiert die Unveränderlichkeit der Datei per `// SAFETY:`.
+- **`advise` ist ein Hinweis, kein Garantieversprechen;** Fehler werden typisiert zurückgegeben, nie verschluckt.
+
 ## 4. Definition of Done (DoD)
 Kein Task/PR ist abgeschlossen ohne:
 1. `./scripts/verify.sh -p contextra-sys` (Exit-Code `0`, inkl. `clippy --all-targets -- -D warnings`)

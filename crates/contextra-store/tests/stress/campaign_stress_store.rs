@@ -2,7 +2,10 @@
 // TS: 2026-10-03
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Stresstest misst Wanduhr-Latenz; Ablösung durch Clock-Port in WP-T2"
+)]
 use bytes::Bytes;
 use contextra_ports::StorageEngine;
 use contextra_store::{CommittedBatch, LsmConfig, LsmStorage, WalObserver};
@@ -183,10 +186,10 @@ async fn test_campaign_commit_rollback_flush_interleaving_32_tasks() {
                     match op_type {
                         0 => {
                             // Put + Commit
-                            if s_clone.put(tx, &key, &val).await.is_ok() {
-                                if s_clone.commit(tx).await.is_ok() {
-                                    o_clone.put(key, val);
-                                }
+                            if s_clone.put(tx, &key, &val).await.is_ok()
+                                && s_clone.commit(tx).await.is_ok()
+                            {
+                                o_clone.put(key, val);
                             }
                         }
                         1 => {
@@ -207,10 +210,10 @@ async fn test_campaign_commit_rollback_flush_interleaving_32_tasks() {
                         }
                         3 => {
                             // Delete + Commit
-                            if s_clone.delete(tx, &key).await.is_ok() {
-                                if s_clone.commit(tx).await.is_ok() {
-                                    o_clone.delete(&key);
-                                }
+                            if s_clone.delete(tx, &key).await.is_ok()
+                                && s_clone.commit(tx).await.is_ok()
+                            {
+                                o_clone.delete(&key);
                             }
                         }
                         _ => {

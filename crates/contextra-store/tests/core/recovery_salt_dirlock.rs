@@ -1,3 +1,8 @@
+#![allow(
+    clippy::disallowed_methods,
+    clippy::exit,
+    reason = "Kindprozess eines Crash-Tests: Steuerung per Umgebungsvariable, Ergebnis per Exit-Code"
+)]
 use contextra_store::lsm::{LsmConfig, LsmStorage};
 use std::fs;
 use tempfile::TempDir;

@@ -95,7 +95,7 @@ impl Vfs for MemFs {
             }
             files.insert(path_buf.clone(), Vec::new());
         } else if options.create {
-            files.entry(path_buf.clone()).or_insert_with(Vec::new);
+            files.entry(path_buf.clone()).or_default();
         } else if !files.contains_key(&path_buf) {
             return Err(ContextraError::NotFound(format!("{:?}", path)));
         }
@@ -249,8 +249,7 @@ impl Vfs for FaultFs {
 
     fn rename(&self, from: &Path, to: &Path) -> Result<()> {
         if *self.fail_rename.lock().unwrap() {
-            return Err(ContextraError::Io(std::io::Error::new(
-                std::io::ErrorKind::Other,
+            return Err(ContextraError::Io(std::io::Error::other(
                 "Fault injection: rename failed",
             )));
         }

@@ -69,7 +69,9 @@ impl LsmStorage {
     /// Suspends execution briefly if memory usage exceeds 80% to apply backpressure.
     pub(super) async fn apply_backpressure(&self) {
         if self.budget.memory_used()
-            >= (self.config.max_ram_mb as f64 * 1024.0 * 1024.0 * 0.80) as u64
+            >= crate::util::saturating_f64_to_u64(
+                self.config.max_ram_mb as f64 * 1024.0 * 1024.0 * 0.80,
+            )
         {
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         }

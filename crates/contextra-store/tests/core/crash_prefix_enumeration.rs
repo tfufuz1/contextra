@@ -64,7 +64,7 @@ async fn test_wal_prefix_crash_enumeration() {
             let mut entries = tokio::fs::read_dir(&primary_dir).await.expect("read_dir");
             let mut found = None;
             while let Ok(Some(entry)) = entries.next_entry().await {
-                if entry.path().extension().map_or(false, |ext| ext == "log") {
+                if entry.path().extension().is_some_and(|ext| ext == "log") {
                     found = Some(entry.path());
                     break;
                 }

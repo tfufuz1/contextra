@@ -1,5 +1,8 @@
 #![allow(unexpected_cfgs)]
-
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test misst Wanduhr-Latenz; Ablösung durch Clock-Port/`tokio::time::pause` in WP-T2"
+)]
 use contextra_ports::StorageEngine;
 use contextra_store::{CommittedBatch, LsmConfig, LsmStorage, WalObserver, WriteOrigin};
 use contextra_testkit::ManualClock;
@@ -8,19 +11,19 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
+/// Aufgezeichnete Observer-Aufrufe `(seq, tx, origin, ops)`.
+type ObservedRecords = Arc<parking_lot::Mutex<Vec<(u64, TxId, WriteOrigin, usize)>>>;
+
 struct RecordingObserver {
     _id: usize,
-    records: Arc<parking_lot::Mutex<Vec<(u64, TxId, WriteOrigin, usize)>>>,
+    records: ObservedRecords,
     delay: Option<Duration>,
     panic_on_call: bool,
     clock_advance: Option<(Arc<ManualClock>, Duration)>,
 }
 
 impl RecordingObserver {
-    fn new(
-        id: usize,
-        records: Arc<parking_lot::Mutex<Vec<(u64, TxId, WriteOrigin, usize)>>>,
-    ) -> Self {
+    fn new(id: usize, records: ObservedRecords) -> Self {
         Self {
             _id: id,
             records,
@@ -30,11 +33,7 @@ impl RecordingObserver {
         }
     }
 
-    fn with_delay(
-        id: usize,
-        records: Arc<parking_lot::Mutex<Vec<(u64, TxId, WriteOrigin, usize)>>>,
-        delay: Duration,
-    ) -> Self {
+    fn with_delay(id: usize, records: ObservedRecords, delay: Duration) -> Self {
         Self {
             _id: id,
             records,
@@ -44,10 +43,7 @@ impl RecordingObserver {
         }
     }
 
-    fn panicking(
-        id: usize,
-        records: Arc<parking_lot::Mutex<Vec<(u64, TxId, WriteOrigin, usize)>>>,
-    ) -> Self {
+    fn panicking(id: usize, records: ObservedRecords) -> Self {
         Self {
             _id: id,
             records,
@@ -59,7 +55,7 @@ impl RecordingObserver {
 
     fn with_clock_advance(
         id: usize,
-        records: Arc<parking_lot::Mutex<Vec<(u64, TxId, WriteOrigin, usize)>>>,
+        records: ObservedRecords,
         clock: Arc<ManualClock>,
         advance: Duration,
     ) -> Self {

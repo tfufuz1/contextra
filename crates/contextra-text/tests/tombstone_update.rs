@@ -3,12 +3,13 @@
 //!
 //! Verifies that `upsert_document` no longer eagerly deletes old posting-list
 //! entries on updates (tombstone path) while maintaining full BM25 correctness.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use contextra_ports::{BoxFuture, StorageEngine};
 use contextra_text::InvertedIndex;
 use contextra_types::{DocId, Result, TxId};
 use parking_lot::RwLock;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 // ---------------------------------------------------------------------------
@@ -16,14 +17,14 @@ use std::sync::Arc;
 // ---------------------------------------------------------------------------
 
 struct MockStorage {
-    store: RwLock<HashMap<Vec<u8>, Vec<u8>>>,
+    store: RwLock<BTreeMap<Vec<u8>, Vec<u8>>>,
     delete_calls: std::sync::atomic::AtomicU64,
 }
 
 impl MockStorage {
     fn new() -> Self {
         Self {
-            store: RwLock::new(HashMap::new()),
+            store: RwLock::new(BTreeMap::new()),
             delete_calls: std::sync::atomic::AtomicU64::new(0),
         }
     }

@@ -172,6 +172,11 @@ Pfade relativ zu `crates/contextra-mcp/`, außer `ext:`.
 
 ---
 
+### `WP-05` — Stdio-Overhead-Budget für `contextra_search` (`R3.1`, `D-44`, Erratum `E-43`)
+- **Zweck:** Der MCP-Pfad darf das Engine-Budget (`engine` `WP-15`) nicht zunichtemachen.
+- **Maßnahmen:** Bench `mcp_search_roundtrip` (In-Process-Stdio-Pipe, Mock-Embedder mit fester Latenz 0, 10k Docs): misst JSON-RPC-Parse → Tool-Dispatch → Engine → Serialisierung; Antwort-Serialisierung direkt in einen wiederverwendeten `Vec<u8>` (`serde_json::to_writer`), keine Zwischen-`Value`-Bäume für Trefferlisten; Zeilen-Flush genau einmal je Antwort.
+- **Gate (R1):** MCP-Overhead (Roundtrip minus Engine-Zeit) p50 ≤ **0,5 ms**, p99 ≤ **2 ms**; die 4 Stdio-Stresstests (`P-09`) grün.
+
 ## 6. Definition of Done (DoD — Crate-Ebene)
 
 1. Alle Pakete `WP-01`…`WP-04` stehen in `STATUS.md` auf `DONE` ohne offene `BLOCKED`-Einträge.

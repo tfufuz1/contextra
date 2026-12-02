@@ -18,7 +18,12 @@ pub(super) fn pread_exact(
                 "failed to fill whole buffer",
             ));
         }
-        buf = &mut buf[n..];
+        buf = buf.get_mut(n..).ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "read_at returned more bytes than requested",
+            )
+        })?;
         offset += n as u64;
     }
     Ok(())

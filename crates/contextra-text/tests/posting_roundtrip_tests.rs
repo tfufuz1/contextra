@@ -1,5 +1,6 @@
 //! Umfassende Tests für Posting-Listen Delta-Varint-Kompression, Monotonie,
 //! Block-Max Skip-Informationen und defensive Fehlerabfangung bei Korruption.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use contextra_text::posting_list::{Posting, PostingList, BLOCK_SIZE, POSTING_LIST_V2_MAGIC};
 
@@ -26,10 +27,10 @@ fn test_posting_single_and_multiblock_roundtrip() {
     let mut curr_doc_id = 10u64;
 
     for i in 0..count {
-        curr_doc_id += (i % 7 + 1) as u64;
-        let tf = ((i % 15) + 1) as u32;
-        let doc_len = (20 + (i % 80)) as u32;
-        postings.push(Posting::new(DocId::new(curr_doc_id.into()), tf, doc_len));
+        curr_doc_id += u64::try_from(i % 7 + 1).expect("fits u64");
+        let tf = u32::try_from((i % 15) + 1).expect("fits u32");
+        let doc_len = u32::try_from(20 + (i % 80)).expect("fits u32");
+        postings.push(Posting::new(DocId::new(curr_doc_id), tf, doc_len));
     }
 
     let list = PostingList::new(postings);
@@ -44,7 +45,10 @@ fn test_posting_single_and_multiblock_roundtrip() {
     for (b_idx, block) in decoded.blocks().iter().enumerate() {
         let start = b_idx * BLOCK_SIZE;
         let end = (start + BLOCK_SIZE).min(count);
-        let slice = &decoded.as_slice()[start..end];
+        let slice = decoded
+            .as_slice()
+            .get(start..end)
+            .expect("block range in bounds");
 
         let expected_max_doc = slice.last().map(|p| p.doc_id).unwrap_or(0);
         let expected_max_tf = slice.iter().map(|p| p.tf).max().unwrap_or(0);
@@ -66,7 +70,7 @@ fn test_posting_defensive_truncated_payload() {
 
     // Truncate at every single byte boundary
     for cut in 0..bytes.len() {
-        let truncated = &bytes[..cut];
+        let truncated = bytes.get(..cut).expect("cut within bounds");
         let res = PostingList::decode_compact(truncated);
         // Either fallback fails or compact decode detects truncation - never panic!
         assert!(res.is_err(), "Truncated at {cut} bytes should fail closed");
@@ -128,9 +132,7 @@ fn test_posting_defensive_doc_id_overflow() {
     buf.push(2); // count = 2
 
     // First posting: delta = u64::MAX
-    for _ in 0..9 {
-        buf.push(0xff);
-    }
+    buf.extend(std::iter::repeat_n(0xff, 9));
     buf.push(0x01); // 64-bit varint for u64::MAX
     buf.push(1); // tf
     buf.push(1); // doc_len

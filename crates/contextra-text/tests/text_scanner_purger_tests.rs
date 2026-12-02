@@ -1,5 +1,6 @@
 #![cfg(feature = "types-compat")]
 //! Integration and negative tests for `TextScanner` and `TextPurger` (§12.7.4, INV-WITNESS-MINT-1).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use contextra_ports::clock::SystemClock;
 use contextra_ports::erasure::{
@@ -15,18 +16,18 @@ use contextra_types::{
     TargetKind, TenantId, TxId,
 };
 use parking_lot::RwLock;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 struct TestStorage {
-    store: RwLock<HashMap<Vec<u8>, Vec<u8>>>,
+    store: RwLock<BTreeMap<Vec<u8>, Vec<u8>>>,
 }
 
 impl TestStorage {
     fn new() -> Self {
         Self {
-            store: RwLock::new(HashMap::new()),
+            store: RwLock::new(BTreeMap::new()),
         }
     }
 }
@@ -210,7 +211,7 @@ impl PrivilegedRead for TestReader {
                 .store
                 .read()
                 .iter()
-                .filter(|(k, _)| k.starts_with(prefix) && after.map_or(true, |a| k.as_slice() > a))
+                .filter(|(k, _)| k.starts_with(prefix) && after.is_none_or(|a| k.as_slice() > a))
                 .map(|(k, v)| (bytes::Bytes::from(k.clone()), bytes::Bytes::from(v.clone())))
                 .collect();
             entries.sort_by(|(a, _), (b, _)| a.cmp(b));
@@ -425,8 +426,8 @@ async fn test_purge_and_bm25_score_equivalence(
     // Get BM25 score for d200 on "apple" in purged index
     let hits_purged = index1.search("apple", 10).await?;
     assert_eq!(hits_purged.len(), 1);
-    assert_eq!(hits_purged[0].doc_id, d200);
-    let score_purged = hits_purged[0].score;
+    assert_eq!(hits_purged.first().expect("index in range").doc_id, d200);
+    let score_purged = hits_purged.first().expect("index in range").score;
 
     // Build fresh index with only doc 200
     let storage2 = Arc::new(TestStorage::new());
@@ -436,7 +437,7 @@ async fn test_purge_and_bm25_score_equivalence(
 
     let hits_fresh = index2.search("apple", 10).await?;
     assert_eq!(hits_fresh.len(), 1);
-    let score_fresh = hits_fresh[0].score;
+    let score_fresh = hits_fresh.first().expect("index in range").score;
 
     assert!(
         (score_purged - score_fresh).abs() < 1e-5,

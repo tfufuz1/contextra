@@ -33,6 +33,13 @@
 | Änderung an internen Modulen, Locks, `Atomic`-Ordering, `pub(crate)` oder neue `DEC-xx` | `SPEC.md` (§1–§5) |
 | Start, Abschluss, Split oder Scope-Änderung eines WP / neue Schwachstelle | `PLAN.md` + `STATUS.md` (§2 Board, §3 Handoff) |
 
+## 3a. Performance-Regeln (Rev. 7, Erratum `E-43`, `D-40`)
+
+- **Keine Operation im Validierungs-/Commit-Pfad darf `O(Historie)` sein:** Jede Schleife über eine globale Struktur ist durch `range(snapshot_seq + 1..)` oder `range(prefix..)` begrenzt; Vollscans über `committed_writes`, `seq_index` oder `SequenceLog` sind verboten (Operationszähler-Test Pflicht).
+- **Geordnete Strukturen:** `BTreeMap` für Read-/Write-Sets (Determinismus `R-3` **und** Bereichsabfragen); keine Per-Validierung-Allokation/Sortierung.
+- **Zero-Copy-Keys:** Keys als `Bytes` übernehmen, nie `to_vec()` je Commit.
+- **Atomics:** `Acquire`/`Release` statt `SeqCst`, sofern keine Totalordnung über mehrere Atomics nachgewiesen nötig ist (Begründung im Code-Kommentar).
+
 ## 4. Definition of Done (DoD)
 Kein Task/PR ist abgeschlossen ohne:
 1. `./scripts/verify.sh -p contextra-mvcc` (Exit-Code `0`, inkl. `clippy` & `fmt`)

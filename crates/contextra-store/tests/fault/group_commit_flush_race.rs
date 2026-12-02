@@ -29,9 +29,11 @@ async fn test_k2_flush_swap_race_crash_recovery() {
     let dir = tempdir().unwrap();
     let db_path = dir.path().to_path_buf();
 
-    let mut config = LsmConfig::default();
-    config.path = db_path.clone();
-    config.group_commit_window_micros = 5000;
+    let config = LsmConfig {
+        path: db_path.clone(),
+        group_commit_window_micros: 5000,
+        ..Default::default()
+    };
     let storage = LsmStorage::open(config.clone()).await.unwrap();
 
     let tx_id = TxId::new(100);
@@ -79,9 +81,11 @@ async fn test_k2_k3_64_parallel_writers_with_repeated_flushes() {
     let dir = tempdir().unwrap();
     let db_path = dir.path().to_path_buf();
 
-    let mut config = LsmConfig::default();
-    config.path = db_path.clone();
-    config.group_commit_window_micros = 1000;
+    let config = LsmConfig {
+        path: db_path.clone(),
+        group_commit_window_micros: 1000,
+        ..Default::default()
+    };
     let storage = Arc::new(LsmStorage::open(config.clone()).await.unwrap());
 
     let mut handles = Vec::new();
@@ -125,10 +129,12 @@ async fn test_h5_follower_timeout_after_leader_acquisition() {
     let dir = tempdir().unwrap();
     let db_path = dir.path().to_path_buf();
 
-    let mut config = LsmConfig::default();
-    config.path = db_path;
-    config.group_commit_window_micros = 1000;
-    config.tx_timeout = Duration::from_millis(50);
+    let config = LsmConfig {
+        path: db_path,
+        group_commit_window_micros: 1000,
+        tx_timeout: Duration::from_millis(50),
+        ..Default::default()
+    };
 
     let storage = Arc::new(LsmStorage::open(config).await.unwrap());
 
@@ -179,9 +185,11 @@ async fn test_batch_append_error_recovery() {
     let dir = tempdir().unwrap();
     let db_path = dir.path().to_path_buf();
 
-    let mut config = LsmConfig::default();
-    config.path = db_path;
-    config.group_commit_window_micros = 2000;
+    let config = LsmConfig {
+        path: db_path,
+        group_commit_window_micros: 2000,
+        ..Default::default()
+    };
     let storage = Arc::new(LsmStorage::open(config.clone()).await.unwrap());
 
     let tx_fail = TxId::new(900);

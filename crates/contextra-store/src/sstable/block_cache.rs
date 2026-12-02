@@ -245,18 +245,21 @@ impl BlockCache {
     #[inline]
     pub fn shard_idx(&self, file_id: u64, offset: u64) -> usize {
         let hash = self.hash_builder.hash_one((file_id, offset));
-        (hash as usize) % self.shards.len()
+        crate::util::hash_index(hash, self.shards.len())
     }
 
+    /// Shard für `(file_id, offset)`. `new_with_shards` erzwingt ≥ 1 Shard und
+    /// `shard_idx < len`, `None` ist daher unerreichbar und wird als Cache-Miss behandelt.
     #[inline]
-    fn shard(&self, file_id: u64, offset: u64) -> &BlockCacheShard {
-        let idx = self.shard_idx(file_id, offset);
-        &self.shards[idx]
+    fn shard(&self, file_id: u64, offset: u64) -> Option<&BlockCacheShard> {
+        self.shards.get(self.shard_idx(file_id, offset))
     }
 
     #[inline]
     pub fn get(&self, file_id: u64, offset: u64) -> Option<Bytes> {
-        let res = self.shard(file_id, offset).get(&(file_id, offset));
+        let res = self
+            .shard(file_id, offset)
+            .and_then(|s| s.get(&(file_id, offset)));
         if res.is_some() {
             self.hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         } else {
@@ -268,7 +271,9 @@ impl BlockCache {
 
     #[inline]
     pub fn insert(&self, file_id: u64, offset: u64, data: Bytes) {
-        self.shard(file_id, offset).insert((file_id, offset), data);
+        if let Some(s) = self.shard(file_id, offset) {
+            s.insert((file_id, offset), data);
+        }
     }
 
     #[inline]
@@ -283,7 +288,8 @@ impl BlockCache {
 
     #[inline]
     pub fn contains(&self, file_id: u64, offset: u64) -> bool {
-        self.shard(file_id, offset).contains(&(file_id, offset))
+        self.shard(file_id, offset)
+            .is_some_and(|s| s.contains(&(file_id, offset)))
     }
 
     /// Returns the total number of cache hits recorded.

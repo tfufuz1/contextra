@@ -1,5 +1,4 @@
 //! Asynchrone, wiederaufnehmbare Textindex-Löschschicht.
-#![cfg(feature = "types-compat")]
 
 use crate::inverted::{InvertedIndex, TextScanner};
 use crate::posting_list::PostingList;
@@ -119,7 +118,6 @@ impl<S: StorageEngine> TextErasure<S> {
                 .storage()
                 .get(key)
                 .await
-                .map(|opt| opt.map(Bytes::from))
                 .map_err(|e| ErasureError::Io(e.to_string())),
             Err(e) => Err(e),
         }
@@ -259,7 +257,7 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                         })?;
                         #[cfg(not(feature = "docid-128"))]
                         let id = match raw.parse::<u64>() {
-                            Ok(id) => id as u128,
+                            Ok(id) => id,
                             Err(_) => {
                                 return Err(Self::layer_error(
                                     LayerErrorKind::Permanent,
@@ -277,7 +275,7 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                                 ))
                             }
                         };
-                        docs.insert(DocId::new(id as _));
+                        docs.insert(DocId::new(id));
                     }
                     after = rows.last().map(|(k, _)| k.to_vec());
                     if rows.len() < 1024 {
@@ -383,7 +381,7 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                     b.get(18).copied() == Some(1) && b.get(1).copied() == Some(1),
                 ))
             });
-            let mut done = resume.map_or(0, |(n, _)| n) as usize;
+            let mut done = usize::try_from(resume.map_or(0, |(n, _)| n)).unwrap_or(usize::MAX);
             let stats_applied = resume.is_some_and(|(_, applied)| applied);
             let start = done.min(terms.len());
             let page_size = self.cfg.terms_per_tx.max(1).min(cx.max_units.max(1));
@@ -471,7 +469,7 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                             })?;
                             #[cfg(not(feature = "docid-128"))]
                             let id = match raw_id.parse::<u64>() {
-                                Ok(v) => v as u128,
+                                Ok(v) => v,
                                 Err(_) => {
                                     return Err(Self::layer_error(
                                         LayerErrorKind::Permanent,
@@ -489,11 +487,15 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                                     ))
                                 }
                             };
-                            if remove_all || docs.contains(&DocId::new(id as _)) {
-                                bytes_freed = bytes_freed
-                                    .saturating_add((legacy_key.len() + legacy_value.len()) as u64);
-                                io_bytes = io_bytes
-                                    .saturating_add((legacy_key.len() + legacy_value.len()) as u64);
+                            if remove_all || docs.contains(&DocId::new(id)) {
+                                bytes_freed = bytes_freed.saturating_add(
+                                    u64::try_from(legacy_key.len() + legacy_value.len())
+                                        .unwrap_or(u64::MAX),
+                                );
+                                io_bytes = io_bytes.saturating_add(
+                                    u64::try_from(legacy_key.len() + legacy_value.len())
+                                        .unwrap_or(u64::MAX),
+                                );
                                 writes.push((legacy_key.to_vec(), None));
                             }
                         }

@@ -43,7 +43,7 @@ fn test_durability_mode_validate_durability_neutral_matrix() {
                     (MemoryOnly, false, false) => {
                         assert!(result.is_ok());
                     }
-                    _ => unreachable!(),
+                    _ => panic!("unerwartete Feature-/Modus-Kombination"),
                 }
             }
         }

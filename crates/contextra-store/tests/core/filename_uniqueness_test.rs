@@ -4,14 +4,14 @@ use contextra_store::compaction::{CompactionConfig, CompactionEngine};
 use contextra_store::sstable::BlockCache;
 use contextra_store::wal::{Wal, WalOp};
 use contextra_types::TxId;
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use tempfile::tempdir;
 
 #[tokio::test]
 async fn test_wal_seal_filename_uniqueness_rapid_repetition() {
     let dir = tempdir().unwrap();
-    let mut sealed_paths = HashSet::new();
+    let mut sealed_paths = BTreeSet::new();
     let iterations = 50;
 
     for i in 0..iterations {
@@ -82,7 +82,7 @@ async fn test_compaction_sst_filename_uniqueness_rapid_repetition() {
         }));
     }
 
-    let mut all_paths = HashSet::new();
+    let mut all_paths = BTreeSet::new();
     for handle in handles {
         let paths = handle.await.expect("task join");
         for path in paths {

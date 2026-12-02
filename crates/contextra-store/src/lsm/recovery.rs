@@ -289,8 +289,8 @@ impl LsmStorage {
         );
         #[allow(clippy::type_complexity)]
         let (valid_manifest_sstables, dead_manifest_sstables, manifest_hwm): (
-            Option<std::collections::HashSet<std::path::PathBuf>>,
-            Option<std::collections::HashSet<std::path::PathBuf>>,
+            Option<std::collections::BTreeSet<std::path::PathBuf>>,
+            Option<std::collections::BTreeSet<std::path::PathBuf>>,
             Option<[u8; 32]>,
         ) = if manifest_exists {
             let state = manifest.state_snapshot().await;
@@ -306,11 +306,11 @@ impl LsmStorage {
         let mut max_seq = 0u64;
         let mut max_tx = 0u64;
         let mut replayed_size = 0u64;
-        let mut pending_tx_map: std::collections::HashMap<u64, Vec<PendingTxOp>> =
-            std::collections::HashMap::new();
+        let mut pending_tx_map: std::collections::BTreeMap<u64, Vec<PendingTxOp>> =
+            std::collections::BTreeMap::new();
 
         let mut last_replayed_hmac: Option<[u8; 32]> = None;
-        let mut replayed_hmac_set = std::collections::HashSet::new();
+        let mut replayed_hmac_set = std::collections::BTreeSet::new();
         replayed_hmac_set.insert([0u8; 32]);
 
         for (_ts, wal_path) in &wal_files {
@@ -464,7 +464,7 @@ impl LsmStorage {
 
         let mut pending_rollbacks = Vec::new();
         let mut sst_files = Vec::new();
-        let mut adopted_orphans = std::collections::HashSet::new();
+        let mut adopted_orphans = std::collections::BTreeSet::new();
         let mut reported_orphans = Vec::new();
         let dir_entries = store_io
             .read_dir(&config.path)
@@ -489,6 +489,7 @@ impl LsmStorage {
                 || path.extension().is_some_and(|ext| ext == "tmp")
                 || file_name.starts_with("SALT.tmp.")
                 || file_name.starts_with("MANIFEST.new.")
+                || crate::io_seam::is_legacy_temp_name(file_name)
             {
                 tracing::warn!("Removing leftover un-renamed temp file: {:?}", path);
                 if let Err(e) = store_io.remove_file(&path).await {
@@ -768,7 +769,7 @@ impl LsmStorage {
             commit_join_notify: tokio::sync::Notify::new(),
             wal_queue_depth,
             pressure_rx,
-            intent_locks: std::sync::Mutex::new(std::collections::HashMap::new()),
+            intent_locks: std::sync::Mutex::new(std::collections::BTreeMap::new()),
             observer_registry: super::observer::ObserverRegistry::new(),
             clock: clock_lock,
             ssi_validator: Arc::clone(&default_ssi_val)
@@ -794,7 +795,8 @@ impl LsmStorage {
                 let wal = storage.wal.read().await;
                 wal.path().to_path_buf()
             };
-            for (_ts, old_wal_path) in &wal_files[..wal_files.len() - 1] {
+            let sealed_wals = wal_files.split_last().map_or(&[][..], |(_, rest)| rest);
+            for (_ts, old_wal_path) in sealed_wals {
                 if old_wal_path != &active_wal_path {
                     let uuid_sidecar = PathBuf::from(format!("{}.uuid", old_wal_path.display()));
                     if let Err(e) = storage
@@ -871,11 +873,7 @@ impl LsmStorage {
             let mut intent_bytes = Vec::with_capacity(16);
             intent_bytes.extend_from_slice(INTENT_MAGIC);
             intent_bytes.extend_from_slice(&target_tx.inner().to_le_bytes());
-            let store_io = self
-                .config
-                .vfs
-                .clone()
-                .unwrap_or_else(crate::io_seam::StoreIo::default);
+            let store_io = self.config.vfs.clone().unwrap_or_default();
             store_io
                 .write_atomic(&intent_path, intent_bytes)
                 .await
@@ -898,7 +896,7 @@ impl LsmStorage {
         drop(truncate_guard);
 
         fn prune_memtable_above_tx(memtable: &crate::memtable::MemTable, target_tx: u64) {
-            let txs_to_rollback: std::collections::HashSet<u64> = memtable
+            let txs_to_rollback: std::collections::BTreeSet<u64> = memtable
                 .iter()
                 .into_iter()
                 .map(|(_, _, _, tx)| tx)
@@ -977,9 +975,7 @@ impl LsmStorage {
                 sstables_lock.push(Arc::new(new_reader));
             } else if !surviving_entries.is_empty() {
                 for (k, v, seq, tx) in surviving_entries {
-                    state
-                        .memtable
-                        .put(bytes::Bytes::from(k), bytes::Bytes::from(v), seq, tx);
+                    state.memtable.put(k, v, seq, tx);
                 }
             }
 
@@ -1002,11 +998,7 @@ impl LsmStorage {
         }
         drop(sstables_lock);
 
-        let store_io = self
-            .config
-            .vfs
-            .clone()
-            .unwrap_or_else(crate::io_seam::StoreIo::default);
+        let store_io = self.config.vfs.clone().unwrap_or_default();
         let mut manifest_batch = Vec::new();
         for path in sst_to_remove {
             tracing::info!("Removing SSTable during rollback: {:?}", path);

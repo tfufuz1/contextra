@@ -27,6 +27,14 @@
 - **Recall-Gate (`AGENTS.md` Regel 6):** Änderungen an Graph-Konstruktion oder Quantisierung erfordern Recall-Messung gegen `benchmarks/contextra-bench/baseline_recall.json`.
 - **Zero-Panic & kein `unsafe`:** `#![forbid(unsafe_code)]`, `unwrap_used`/`expect_used`/`panic`/`indexing_slicing = deny`.
 
+## 3a. Performance-Regeln (Rev. 7, Erratum `E-43`, `D-43`)
+
+- **Suchpfad strikt lesend:** Keine Write-Locks, keine Graph-Mutation (`try_relink_pruned_neighbors`) und keine blockierende Telemetrie in `search*`; Telemetrie nur gesampelt über `try_write()`.
+- **0 Allokationen je Suche im Steady State:** thread-lokaler `SearchScratch` (Epoch-`VisitedSet`, Heaps, Nachbar-Puffer).
+- **SQ8 wird immer exakt nachbewertet** (Top-`max(2·k, ef)`).
+- **Recall-Gates nur auf repräsentativen Daten** (geclustert + L2-normiert bzw. Repo-Korpus, `D-38`); gleichverteilte Zufallsvektoren sind Diagnose, nie Abnahme.
+- **Validierung an der Grenze:** Query-Vektoren werden einmal pro Suche, gespeicherte Vektoren einmal beim Insert auf Endlichkeit geprüft; innerhalb der Traversierung ausschließlich `*_trusted`-Kernels.
+
 ## 4. Definition of Done (DoD)
 1. `cargo fmt --all --check`, `cargo clippy -p contextra-vector --all-targets -- -D warnings`, `cargo test -p contextra-vector --locked` (+ `--all-features`) grün.
 2. Keine Recall-Regression; `API.md`, `SPEC.md`, `PLAN.md`, `STATUS.md` synchronisiert.

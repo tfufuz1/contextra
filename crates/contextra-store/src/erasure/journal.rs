@@ -27,6 +27,14 @@ pub(crate) const JOURNAL_FILE_NAME: &str = "journal.log";
 /// Temporärer Dateiname während der Verdichtung (Rollover).
 const JOURNAL_NEW_NAME: &str = "journal.new";
 
+/// Geteilter Journal-Datei-Handle (Blocking-I/O unter `spawn_blocking`).
+type SharedJournalFile = Arc<Mutex<Box<dyn VfsFile>>>;
+
+/// Persistierte Länge als `u16`; Überlauf ist ein Kodierungsfehler, keine stille Kürzung.
+fn len_u16(len: usize, what: &'static str) -> Result<u16, ErasureError> {
+    u16::try_from(len).map_err(|_| ErasureError::InvalidTarget(what))
+}
+
 /// Layer-Tag-Kodierung (§5.2, normativ).
 pub(crate) fn encode_layer(layer: &WitnessLayer, out: &mut Vec<u8>) -> Result<(), ErasureError> {
     match layer {
@@ -44,7 +52,12 @@ pub(crate) fn encode_layer(layer: &WitnessLayer, out: &mut Vec<u8>) -> Result<()
                 ));
             }
             out.push(0xFF);
-            out.push(b.len() as u8);
+            // b.len() ≤ 64 (oben geprüft) ⇒ passt verlustfrei in u8.
+            out.push(
+                u8::try_from(b.len()).map_err(|_| {
+                    ErasureError::InvalidTarget("custom layer name exceeds 64 bytes")
+                })?,
+            );
             out.extend_from_slice(b);
         }
     }
@@ -619,7 +632,9 @@ impl JournalRecord {
                 body.push(7);
                 body.extend_from_slice(&id.0);
                 encode_layer(layer, &mut body)?;
-                body.extend_from_slice(&(cursor.len() as u16).to_le_bytes());
+                body.extend_from_slice(
+                    &len_u16(cursor.len(), "journal cursor exceeds 65535 bytes")?.to_le_bytes(),
+                );
                 body.extend_from_slice(cursor);
                 body.extend_from_slice(&units_done.to_le_bytes());
                 body.extend_from_slice(&bytes_freed.to_le_bytes());
@@ -639,7 +654,9 @@ impl JournalRecord {
                 body.push(8);
                 body.extend_from_slice(&id.0);
                 body.push(*phase);
-                body.extend_from_slice(&(cursor.len() as u16).to_le_bytes());
+                body.extend_from_slice(
+                    &len_u16(cursor.len(), "journal cursor exceeds 65535 bytes")?.to_le_bytes(),
+                );
                 body.extend_from_slice(cursor);
                 body.extend_from_slice(&units_done.to_le_bytes());
                 body.extend_from_slice(&bytes_freed.to_le_bytes());
@@ -651,7 +668,13 @@ impl JournalRecord {
                 }
                 body.push(9);
                 body.extend_from_slice(&id.0);
-                body.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+                body.extend_from_slice(
+                    &len_u16(
+                        entries.len(),
+                        "journal collapse batch exceeds 65535 entries",
+                    )?
+                    .to_le_bytes(),
+                );
                 for (k, keep_from) in entries {
                     let klen = u16::try_from(k.len())
                         .map_err(|_| ErasureError::InvalidTarget("collapse key > 64 KiB"))?;
@@ -1258,7 +1281,7 @@ impl Journal {
         let path_c = path.clone();
         let current_len = bytes.len() as u64;
         let (file_arc, reserved_len) = tokio::task::spawn_blocking(
-            move || -> Result<(Arc<Mutex<Box<dyn VfsFile>>>, u64), ErasureError> {
+            move || -> Result<(SharedJournalFile, u64), ErasureError> {
                 let opts = VfsOpenOptions {
                     read: true,
                     write: true,
@@ -1767,9 +1790,9 @@ mod tests {
                 .await
                 .unwrap()
                 .journal;
-            j.append_batch(&[r1.clone()]).await.unwrap();
+            j.append_batch(std::slice::from_ref(&r1)).await.unwrap();
             end_after_r1 = j.offset();
-            j.append_batch(&[r2.clone()]).await.unwrap();
+            j.append_batch(std::slice::from_ref(&r2)).await.unwrap();
         }
 
         // CP-13: Torn tail am Ende (CRC-Bitflip im letzten Frame) -> wird gekürzt, r1 bleibt erhalten.

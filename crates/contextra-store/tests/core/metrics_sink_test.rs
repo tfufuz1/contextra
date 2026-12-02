@@ -1,3 +1,7 @@
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test misst Wanduhr-Latenz; Ablösung durch Clock-Port/`tokio::time::pause` in WP-T2"
+)]
 use contextra_ports::MetricsSink;
 use contextra_ports::StorageEngine;
 use contextra_store::lsm::{LsmConfig, LsmStorage};
@@ -65,8 +69,10 @@ impl MetricsSink for SpyMetricsSink {
 #[tokio::test]
 async fn test_metrics_sink_records_commit_events_with_test_metrics_sink() {
     let temp_dir = TempDir::new().expect("create temp dir");
-    let mut config = LsmConfig::default();
-    config.path = temp_dir.path().to_path_buf();
+    let mut config = LsmConfig {
+        path: temp_dir.path().to_path_buf(),
+        ..Default::default()
+    };
     config.group_commit_window_micros = 0; // Immediate single commits
 
     let storage = LsmStorage::new(config).await.expect("create storage");
@@ -129,8 +135,10 @@ async fn test_metrics_sink_records_commit_events_with_test_metrics_sink() {
 #[tokio::test]
 async fn test_metrics_sink_records_commit_events() {
     let temp_dir = TempDir::new().expect("create temp dir");
-    let mut config = LsmConfig::default();
-    config.path = temp_dir.path().to_path_buf();
+    let mut config = LsmConfig {
+        path: temp_dir.path().to_path_buf(),
+        ..Default::default()
+    };
     config.group_commit_window_micros = 0; // Immediate single commits
 
     let storage = LsmStorage::new(config).await.expect("create storage");
@@ -197,9 +205,11 @@ async fn test_metrics_sink_records_commit_events() {
 #[tokio::test]
 async fn test_metrics_sink_records_commit_failures() {
     let temp_dir = TempDir::new().expect("create temp dir");
-    let mut config = LsmConfig::default();
-    config.path = temp_dir.path().to_path_buf();
-    config.group_commit_window_micros = 0;
+    let config = LsmConfig {
+        path: temp_dir.path().to_path_buf(),
+        group_commit_window_micros: 0,
+        ..Default::default()
+    };
 
     let storage = LsmStorage::new(config).await.expect("create storage");
     let spy_sink = Arc::new(SpyMetricsSink::default());
@@ -300,7 +310,7 @@ async fn test_metrics_sink_backpressure_level_transitions() {
         .iter()
         .map(|e| match e {
             MetricEvent::Gauge { value, .. } => *value,
-            _ => unreachable!(),
+            _ => panic!("nur Gauge-Ereignisse erwartet"),
         })
         .collect();
 

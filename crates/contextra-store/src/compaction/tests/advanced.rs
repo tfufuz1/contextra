@@ -704,7 +704,7 @@ async fn test_compaction_single_lock_candidate_selection_concurrency() {
 
     // 1. Obtain selected candidate Arcs in a single read lock call
     let candidates = engine
-        .select_compaction_candidates(&*sstables.read().await)
+        .select_compaction_candidates(&sstables.read().await)
         .expect("candidates selected");
     assert_eq!(candidates.len(), 3);
 
@@ -980,8 +980,10 @@ async fn test_tombstone_retention_floor_with_active_snapshot() {
     );
     let registry = Arc::new(SnapshotRegistry::new());
 
-    let mut config = CompactionConfig::default();
-    config.min_sstables_per_tier = 2;
+    let config = CompactionConfig {
+        min_sstables_per_tier: 2,
+        ..Default::default()
+    };
 
     let budget = Arc::new(contextra_ports::ResourceTracker::new(
         contextra_ports::ResourceBudget {

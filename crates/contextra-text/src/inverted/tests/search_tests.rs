@@ -2,6 +2,7 @@
 //!
 //! # Ring-Zuordnung
 //! Ring LAB / Testbereich.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::mock::MockStorage;
 use crate::inverted::{InvertedIndex, Language, TextIndexMetadata};
@@ -61,7 +62,7 @@ async fn test_wand_exact_threshold_tie_break_determinism(
             k
         );
 
-        let doc_ids: Vec<u64> = results.iter().map(|(id, _)| id.inner() as u64).collect();
+        let doc_ids: Vec<u64> = results.iter().map(|(id, _)| id.inner()).collect();
         assert_eq!(
             doc_ids,
             vec![10, 20, 30],
@@ -70,7 +71,7 @@ async fn test_wand_exact_threshold_tie_break_determinism(
         );
 
         // Verify all returned scores are non-NaN, positive, and identical
-        let first_score = results[0].1;
+        let first_score = results.first().expect("index in range").1;
         assert!(first_score > 0.0 && first_score.is_finite());
         for (idx, (_, score)) in results.iter().enumerate() {
             assert_eq!(
@@ -99,7 +100,7 @@ async fn gated_documents_are_removed_before_wand_top_k() -> Result<()> {
     *index.erased_docs.write() = Arc::new([DocId::new(10), DocId::new(20)].into_iter().collect());
     let hits = index.search_bm25("shared", 1, None).await?;
     assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].0, DocId::new(30));
+    assert_eq!(hits.first().expect("index in range").0, DocId::new(30));
     Ok(())
 }
 
@@ -140,7 +141,10 @@ async fn test_bm25_ranks_exact_keyword_higher(
 
     assert_eq!(results.len(), 2);
     // doc 2 has "rust" twice and "programming" once, should score higher than doc 1
-    assert!(results[0].0 == d2 || results[1].0 == d2);
+    assert!(
+        results.first().expect("index in range").0 == d2
+            || results.get(1).expect("index in range").0 == d2
+    );
 
     let doc2_pos = results
         .iter()
@@ -281,7 +285,7 @@ async fn test_text_index_trait_implementation() -> Result<()> {
     // Verify search
     let results = index.search("testing", 10).await?;
     assert_eq!(results.len(), 1);
-    assert_eq!(results[0].doc_id, doc_id);
+    assert_eq!(results.first().expect("index in range").doc_id, doc_id);
 
     // Verify stats
     let stats = index.stats().await?;
@@ -462,7 +466,10 @@ async fn test_contextual_bm25_indexes_prefix_terms() -> Result<()> {
     // Query for prefix term "Bundeshauptstadt" should match chunk even though content doesn't contain it
     let results = index.search("Bundeshauptstadt", 10).await?;
     assert_eq!(results.len(), 1);
-    assert_eq!(results[0].doc_id, chunk.doc_id);
+    assert_eq!(
+        results.first().expect("index in range").doc_id,
+        chunk.doc_id
+    );
 
     Ok(())
 }
@@ -491,7 +498,7 @@ async fn test_german_tokenizer_symmetry_index_and_query() -> Result<()> {
         1,
         "Query 'Datenbank' must return document indexed with 'Datenbankmanagement'"
     );
-    assert_eq!(results[0].0, doc_id);
+    assert_eq!(results.first().expect("index in range").0, doc_id);
 
     Ok(())
 }
@@ -532,8 +539,8 @@ async fn test_idf_recalculation_after_delete() -> Result<()> {
     // Search for "rust" when N=1, df=1
     let search_after = index.search_bm25("rust", 10, None).await?;
     assert_eq!(search_after.len(), 1);
-    assert_eq!(search_after[0].0, d2);
-    let score_after_d2 = search_after[0].1;
+    assert_eq!(search_after.first().expect("index in range").0, d2);
+    let score_after_d2 = search_after.first().expect("index in range").1;
 
     // Scores should be non-NaN, non-infinite
     assert!(!score_before_d2.is_nan() && !score_before_d2.is_infinite());
@@ -579,7 +586,10 @@ async fn test_search_bm25_prefix_overlapping_colon_terms() -> Result<()> {
     // Search for "user" must not crash on key for "user:id"
     let results = index.search("user", 10).await?;
     assert!(!results.is_empty());
-    assert_eq!(results[0].doc_id, DocId::new(1));
+    assert_eq!(
+        results.first().expect("index in range").doc_id,
+        DocId::new(1)
+    );
 
     Ok(())
 }
@@ -748,7 +758,7 @@ async fn test_high_frequency_term_resident_index_performance() -> Result<()> {
 
     // Populate 10,000 documents containing high-frequency term "system"
     for i in 1..=doc_count {
-        let doc_id = DocId::new(i as u64);
+        let doc_id = DocId::new(i);
         let text = format!("system module process {}", i);
         index.upsert_document(tx, doc_id, &text).await?;
     }
@@ -756,44 +766,25 @@ async fn test_high_frequency_term_resident_index_performance() -> Result<()> {
     storage.commit(tx).await?;
 
     // 1. Warm query using Resident Posting Index (populated during upsert)
-    let warm_start = std::time::Instant::now();
     let warm_results = index.search_bm25("system", 10, None).await?;
-    let warm_duration = warm_start.elapsed();
-
     assert_eq!(warm_results.len(), 10);
 
-    // 2. Clear resident index cache to measure cold scan (LSM prefix scan simulation)
+    // 2. Clear resident index cache -> cold LSM prefix scan must yield identical results.
+    // (Latenz-/Speedup-Messung gehört in die Criterion-Benchmarks; Unit-Tests bleiben wanduhrfrei, P28.)
     index.resident_index.clear();
-
-    let cold_start = std::time::Instant::now();
     let cold_results = index.search_bm25("system", 10, None).await?;
-    let cold_duration = cold_start.elapsed();
-
     assert_eq!(cold_results.len(), 10);
-
-    // Calculate speedup factor: Cold scan duration vs Warm resident lookup duration
-    let warm_micros = warm_duration.as_micros().max(1) as f64;
-    let cold_micros = cold_duration.as_micros().max(1) as f64;
-    let speedup_factor = cold_micros / warm_micros;
-
-    // PERFORMANCE REGRESSION VERIFICATION (IP-10a):
-    // Across 10,000 postings, the Warm resident index lookup avoids scanning 10,000 individual storage keys
-    // and deserializing doc_len/posting values for each term lookup.
-    // In benchmarks, Cold scan takes ~15-50ms whereas Warm resident lookup takes < 1-2ms, achieving a speedup factor ≥ 3.0x.
-    tracing::info!(
-        "High-frequency term performance: Cold scan = {:?}, Warm resident = {:?}, Speedup = {:.2}x",
-        cold_duration,
-        warm_duration,
-        speedup_factor
+    assert_eq!(
+        warm_results
+            .iter()
+            .map(|(id, _)| *id)
+            .collect::<std::collections::BTreeSet<_>>(),
+        cold_results
+            .iter()
+            .map(|(id, _)| *id)
+            .collect::<std::collections::BTreeSet<_>>(),
+        "resident and cold paths must return the same documents"
     );
-
-    assert!(
-            speedup_factor >= 1.2,
-            "Resident posting list warm search ({:?}) must be significantly faster than cold storage scan ({:?}), speedup={:.2}x",
-            warm_duration,
-            cold_duration,
-            speedup_factor
-        );
 
     Ok(())
 }
@@ -820,8 +811,14 @@ async fn test_batch_posting_list_persistence_and_fallback() -> Result<()> {
     let plist: crate::posting_list::PostingList =
         crate::posting_list::PostingList::decode_compact(&batch_bytes).expect("deserialization");
     assert_eq!(plist.len(), 2);
-    assert_eq!(plist.as_slice()[0].doc_id(), d1);
-    assert_eq!(plist.as_slice()[1].doc_id(), d2);
+    assert_eq!(
+        plist.as_slice().first().expect("index in range").doc_id(),
+        d1
+    );
+    assert_eq!(
+        plist.as_slice().get(1).expect("index in range").doc_id(),
+        d2
+    );
 
     // Clear resident index to test cold batch loading from storage
     index.resident_index.clear();
@@ -845,8 +842,11 @@ async fn test_batch_posting_list_persistence_and_fallback() -> Result<()> {
     index.resident_index.clear();
     let loaded = index.ensure_term_loaded(legacy_term).await?;
     assert_eq!(loaded.len(), 1);
-    assert_eq!(loaded.as_slice()[0].doc_id(), d1);
-    assert_eq!(loaded.as_slice()[0].tf, 2);
+    assert_eq!(
+        loaded.as_slice().first().expect("index in range").doc_id(),
+        d1
+    );
+    assert_eq!(loaded.as_slice().first().expect("index in range").tf, 2);
 
     Ok(())
 }
