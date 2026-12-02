@@ -9,11 +9,7 @@ use contextra_types::{EntityId, Result, TxId};
 use std::collections::HashSet;
 
 impl CsrGraph {
-    pub async fn tombstone_edge(
-        &self,
-        edge_id: crate::consistency_enforcement::EdgeId,
-        tx: TxId,
-    ) -> Result<()> {
+    pub async fn tombstone_edge(&self, edge_id: (EntityId, EntityId), tx: TxId) -> Result<()> {
         let (from, to) = edge_id;
         GraphIndex::remove_edge(self, tx, from, to).await?;
         GraphIndex::commit(self, tx).await?;

@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "contextra-local-dev": {
+      "type": "stdio",
+      "command": "./tools/local-llm/ctx-llm",
+      "args": ["mcp", "--model", "contextra-coder"],
+      "env": {
+        "OLLAMA_HOST": "127.0.0.1:11435",
+        "CONTEXTRA_OLLAMA_URL": "http://127.0.0.1:11435"
+      }
+    }
+  }
+}

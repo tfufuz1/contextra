@@ -5,7 +5,6 @@
 //! Dieses Modul bündelt alle Algorithmen zur Zusammenführung (Fusion) mehrdimensionaler
 //! Suchergebnisse aus verschiedenen Retrieval-Kanälen (Dense Vector, BM25-Volltext,
 //! Graph-Traversierung, Reranking).
-mod global;
 mod normalized;
 mod provenance;
 mod resonance;
@@ -14,8 +13,6 @@ mod signal;
 mod topk;
 mod types;
 
-pub use crate::local_types::{FusionStrategy, SignalFusionStrategies};
-pub use global::{GlobalFusionConfig, GlobalFusionStrategy};
 #[cfg(feature = "types-compat")]
 pub use normalized::weights_to_signal_factors_types_compat;
 pub use normalized::{score_normalized_fusion_with_options, weights_to_signal_factors};
@@ -30,6 +27,7 @@ pub use rrf::{
 pub use signal::{MetadataMergePriority, SignalCalibrationContext, SignalKind};
 pub use topk::BoundedTopK;
 pub use types::{
-    FusedScore, ProvenanceRecord, ScoredItem, SearchReport, SearchResult, Signal,
-    SignalContribution, SignalFailurePolicy,
+    ConfigFingerprint, DocId, FusedScore, FusionStrategy, FusionWeights, ProvenanceRecord,
+    ScoredItem, SearchReport, SearchResult, Signal, SignalContribution, SignalFailurePolicy,
+    SignalFusionStrategies, MAX_SEARCH_K,
 };

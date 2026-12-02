@@ -10,28 +10,10 @@
 
 ## Phase R0 — Workspace, CI & Rückbau
 
-- **[ ] `R0.1` Workspace, CI, Profile**
-  - **Scope:** `Cargo.toml`, `.cargo/config.toml`, `clippy.toml`, `.github/workflows/ci.yml`, `tests/arch/`, Crate-`Cargo.toml` (`autotests = false`)
-  - **Depends on:** –
-  - **Inhalt:** `cargo fmt --all`; `[profile.release]` auf `lto = "thin"` + `[profile.release-dist]` (`D-36`); `.cargo/config.toml` (`xtask`), `clippy.toml` (`governance/`), `Cargo.toml` (`contextra-index`, `flatbuffers`, `tokio` minimal) bereinigen; Test-Binaries konsolidieren; `.github/workflows/ci.yml` + repariertes `tests/arch` aktivieren.
-  - **Gate:** `./scripts/verify.sh --workspace --nextest`
-
-- **[ ] `R0.2` Rückbau Welle 1 (`crypto`, `durable-fs`, `sys`, `license`, `deny`)**
-  - **Scope:** `crates/contextra-durable-fs/` (entfernen), `crates/contextra-crypto/`, `crates/contextra-sys/src/{vault,mlock}.rs`, `crates/contextra-ports/`, `crates/contextra-engine/`, `crates/contextra/`, `crates/contextra-store/`, `crates/contextra-graph/`, `crates/contextra-mcp/`, `benchmarks/contextra-bench/`, `Cargo.toml`, `deny.toml`
-  - **Depends on:** `R0.1`
-  - **Inhalt:** `crates/contextra-durable-fs/` löschen (`D-27`); tote `contextra-crypto`-Module (~4,35k LOC inkl. `deletion_proof/`/`ed25519_proof.rs` `RUSTSEC-2026-0620`, während `hkdf_expand`/`ledger_mac` ~30 LOC für `StoreErasureKernel` bleiben) löschen (`D-29`); `sys/{vault,mlock}` löschen (`D-30`); `ports/license.rs`, `ports/plugin.rs`, `PerformanceProfile`, `OpenFastGate` löschen (`D-31`); `sled` aus `bench`, `scc` aus `mcp`/`graph`, `LruCacheBackend` aus `store` entfernen; `tokio`/`rustix`/`cpufeatures` updaten; `deny.toml` mit exakt 1 befristeter Ausnahme `RUSTSEC-2025-0141` (`bincode`) bis `R1.3`.
-  - **Gate:** `./scripts/verify.sh --workspace --deny`
-
 - **[ ] `R0.3a` Erasure-Entschlackung & Fertigstellung Löschkern (`§5`, `D-34` Rev. 6)**
   - **Scope:** `crates/contextra-store/`, `crates/contextra-engine/`, `crates/contextra-ports/`, `crates/contextra-types/`, `crates/contextra-text/`, `crates/contextra-vector/`, `crates/contextra-graph/`, `crates/contextra-mcp/`, `crates/contextra/`, `crates/contextra-testkit/`, `tools/`, `.github/workflows/`
   - **Depends on:** `R0.2`
   - **Inhalt:** Compliance-/Altlasten-Mantel (`FlushPurgeFence`, `StoreLedger`/`ports/ledger.rs`, `store/src/scanner/`, `text/inverted/purge.rs`, `vector/compat/purge.rs`, `graph/purger.rs`, `ErasureProfile::Regulated`, `CheckpointTaintPolicy`, Scheintest `test_tdel_3`) entfernen; `KernelStoreScanner` (`K-51` auf `ResolvedScope`), `Journal::open` (lazy/≤ 64 KiB Reserve) und dynamische `expected_layers` fixen; `TextErasure`, `HnswErasure` (Leak-Fix + on-disk Persist/Unlink) und schlankes `GraphErasure` in `LayerRegistry` verdrahten; `deletion_e2e::test_tdel_1` (inkl. Zweitdokument im selben Tenant) und `test_tenant_drop_collection_invalidates_cache_and_clears_data` (`D-06`) grün.
-  - **Gate:** `./scripts/verify.sh --workspace --nextest`
-
-- **[ ] `R0.3b` Rückbau Welle 2b (Tote RAG-Module & `ingest`)**
-  - **Scope:** `crates/contextra-vector/`, `crates/contextra-graph/`, `crates/contextra-rank/`, `crates/contextra-ingest/` (entfernen), `crates/contextra/`
-  - **Depends on:** `R0.2`
-  - **Inhalt:** `vector/{diskann,quantize_rabitq}`, tote `graph`- (~4,9k LOC) und `rank`-Module (~2,3k LOC) sowie `crates/contextra-ingest/` entfernen (`D-32`, `D-33`).
   - **Gate:** `./scripts/verify.sh --workspace --nextest`
 
 ---

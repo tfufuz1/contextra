@@ -59,8 +59,6 @@ pub struct LsmStorage {
     pub(super) flush_mutex: Arc<tokio::sync::Mutex<()>>,
     /// Serializes durable manifest publication with the in-memory SSTable catalog swap.
     pub(super) catalog_mutex: Arc<tokio::sync::Mutex<()>>,
-    /// Write-fencing coordinator between Flush and Purge (SPEC §3.5, WP-STO-5).
-    pub(crate) flush_purge_fence: super::fence::FlushPurgeFence,
     /// Pending sealed WAL files awaiting SST flush and cleanup (H4a + H4b).
     pub(super) pending_sealed_wals: Arc<tokio::sync::Mutex<Vec<(std::path::PathBuf, [u8; 32])>>>,
     pub(super) cancel_token: tokio_util::sync::CancellationToken,
@@ -139,6 +137,15 @@ impl LsmStorage {
     /// Liefert den primären Erasure-Kernel dieses Stores (K-24, §3).
     pub fn erasure_kernel(&self) -> Arc<dyn contextra_ports::ErasureKernel> {
         Arc::clone(&self.erasure) as Arc<dyn contextra_ports::ErasureKernel>
+    }
+
+    /// Registriert Version-Collapse-Einträge im Erasure-Kernel (§7.2).
+    pub async fn register_erasure_collapse(
+        &self,
+        id: contextra_types::ErasureId,
+        entries: Vec<(Vec<u8>, u64)>,
+    ) -> std::result::Result<(), contextra_types::ErasureError> {
+        self.erasure.register_collapse(id, entries).await
     }
 
     /// Notify handle fired while pending-delete paths remain (Löschkette §8).
@@ -365,10 +372,6 @@ impl LsmStorage {
         self.next_seq_no.load(std::sync::atomic::Ordering::Acquire)
     }
 
-    pub(crate) fn block_cache(&self) -> Arc<BlockCache> {
-        Arc::clone(&self.block_cache)
-    }
-
     #[doc(hidden)]
     #[cfg(any(test, feature = "test-utils", feature = "test-hooks"))]
     pub fn sstables_for_test(&self) -> Arc<RwLock<Vec<Arc<SstableReader>>>> {
@@ -535,25 +538,6 @@ impl LsmStorage {
         }
 
         Ok(migrated_count)
-    }
-
-    /// Returns a snapshot of the active memtable and immutable memtables for scanner/purger introspection.
-    pub(crate) async fn memtables_for_scanner(
-        &self,
-    ) -> (
-        Arc<crate::memtable::MemTable>,
-        Vec<Arc<crate::memtable::MemTable>>,
-    ) {
-        let state = self.state.read().await;
-        (
-            Arc::clone(&state.memtable),
-            state.immutable_memtables.clone(),
-        )
-    }
-
-    /// Returns a snapshot of currently open SSTable readers.
-    pub(crate) async fn sstables_for_scanner(&self) -> Vec<Arc<crate::sstable::SstableReader>> {
-        self.sstables.read().await.clone()
     }
 
     /// Returns the data directory path.

@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
 use contextra_mcp::sandbox::{McpSandbox, ToolCategory, TOOL_REGISTRY};
 use contextra_mcp::McpServer;
 use serde_json::json;
@@ -136,7 +134,6 @@ async fn test_tool_registry_alignment_with_tools_list_and_dispatch() {
         ("contextra_insert", ToolCategory::DatabaseWrite),
         ("contextra_upsert", ToolCategory::DatabaseWrite),
         ("contextra_delete", ToolCategory::DatabaseWrite),
-        ("contextra_forget", ToolCategory::DatabaseWrite),
         ("contextra_create_collection", ToolCategory::DatabaseWrite),
         ("contextra_drop_collection", ToolCategory::DatabaseWrite),
         ("contextra_erase", ToolCategory::DatabaseErase),

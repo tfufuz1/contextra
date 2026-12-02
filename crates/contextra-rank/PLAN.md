@@ -1,13 +1,26 @@
 # `contextra-rank` — Disjunkte Implementierungs- & Optimierungsspezifikation (`PLAN.md`)
 
-> **Stand:** 2026-12-01 · **Basis:** `HEAD 7c4f50b80`
+> **Stand:** 2026-12-02 · **Basis:** `HEAD b792f7f32` (Detail-Analyse `7c4f50b80`)
 > **Normative Basis:** [`docs/SPEC.md`](../../docs/SPEC.md) (MSA v3.2, inkl. Erratum `E-34`: §3.1, §3.2 `D-33`, §4 `R-1`/`R-3`/`R-6`/`R-9`, §7.2, §9), [`docs/ENTSCHEIDUNGEN.md`](../../docs/ENTSCHEIDUNGEN.md) (Rev. 6), [`capabilities.toml`](../../capabilities.toml), [`TASKS.md`](../../TASKS.md).
+> **Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2):** [`docs/contextra-fehlerinventar-und-implementierungsspezifikation.md`](../../docs/contextra-fehlerinventar-und-implementierungsspezifikation.md) (`P-01`, `G-02`, `M-01`, `M-07`), [`docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`](../../docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md).
 > **Crate-Spezifikation & Status:** `SPEC.md` (`DEC-RK-01`..`DEC-RK-05`) · `API.md` · `STATUS.md` (1:1 synchron).
 > **Standard-Gate:** `cargo fmt --all --check && cargo clippy -p contextra-rank --all-targets -- -D warnings && cargo test -p contextra-rank --locked`
 
 ---
 
-## §1 Baseline & Evidenz (`HEAD 7c4f50b80`)
+### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
+| Quelle & ID | Befund / Vorgabe für `contextra-rank` | Ziel-WP | `TASKS.md` |
+| --- | --- | --- | --- |
+| `SPEC` §4 `R-9` | `autotests = false` (`Cargo.toml:8`, `[[test]] = 1` `integration.rs` ab `faa991a9d` umgesetzt) | `WP-RK-01` | `R0.1` |
+| Fehlerinventar `G-02` · `SPEC` §4 `R-1` | 3–4 Clippy-Fehler in `fusion/rrf.rs:89` & `local_types.rs:56,63` beheben | `WP-RK-02` | `R0.2` |
+| Fehlerinventar `M-07` · `SPEC` §3.2 `D-33`, §4 `R-3` | ~2,3k LOC tote Module (`dibud/`, `explain.rs`, `metrics.rs`, `drift.rs`, `local_types.rs`, `fusion/global.rs`, `calibration/{conformal,platt}.rs`) + `SystemClock` entfernen | `WP-RK-03` | `R0.3b` |
+| Fehlerinventar `P-01`, `M-01` · `SPEC` §7.2, §8.3 | Gewichtete RRF-Defaults `k_rrf = 60.0, w_vec = 1.0, w_text = 0.65, w_graph = 0.35` (löst Hybrid < HNSW), `ContextraError::invalid_input(...)` (`R-6`), `ProvenanceRecord`; `rank_bench`-Rebaseline (`R4.1` auf `Swap = 0`, `CV < 15 %`, Behebung `verify-micro` `INVALID`) | `WP-RK-04` | `R2.4`, `R4.1` |
+
+---
+
+## §1 Baseline & Evidenz (`HEAD b792f7f32`, Detail-Analyse `7c4f50b80`)
+
+*(Hinweis zum Fortschritt seit `7c4f50b80`: Commit `faa991a9d` hat `Cargo.toml:8` auf `autotests = false` gestellt und `tests/integration.rs` gebündelt (`WP-RK-01`); `WP-RK-02`–`WP-RK-04` bleiben offen.)*
 
 1. **Clippy-Gate (`G-02`, verifiziert via `target/evidence/verify-audit/logs/008_clippy__rank.log`):**
    `cargo clippy -p contextra-rank --no-deps --all-targets --locked -- -D warnings` bricht aktuell mit **3 harten Fehlern** ab (im Fehlerinventar als 3–4 Stellen geführt):

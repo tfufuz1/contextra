@@ -1,0 +1,21 @@
+crate,status,fehler,sekunden,detail
+contextra,FAIL,4,41.4,error: doc list item without indentation | error: doc list item without indentation | error: doc list item without indentation
+arch-tests,PASS,0,8.0,ok
+bench,FAIL,22,26.3,error: casting `f64` to `f32` may truncate the value | error: casting `f64` to `f32` may truncate the value | error: use of a disallowed type `std::collections::HashMap`
+checkpoint,PASS,0,17.1,ok
+crypto,PASS,0,18.2,ok
+db,FAIL,6,35.3,error: use of a disallowed method `std::time::Instant::now` | error: use of a disallowed method `std::time::Instant::now` | error: use of a disallowed method `std::time::Instant::now`
+engine,FAIL,47,31.7,"error: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen | error: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead | error: use of deprecated method `collection::search::filtered::<impl collection::Collection<S, V>>::search_filtered_at`: use Collection::query() instead"
+graph,FAIL,121,12.1,error: slicing may panic | error: indexing may panic | error: indexing may panic
+mcp,FAIL,23,25.6,error: manual `!RangeInclusive::contains` implementation | error: this `impl` can be derived | error: use of a disallowed method `std::env::var`
+mvcc,FAIL,2,7.7,"error: indexing may panic | error: could not compile `contextra-mvcc` (test ""integration"") due to 1 previous error"
+ports,PASS,0,11.5,ok
+rank,PASS,0,9.1,ok
+simd,PASS,0,10.6,ok
+store,FAIL,143,11.7,error: use of deprecated struct `contextra_ports::ScanTarget`: Ersetzt durch ResolvedScope (WP-02); nach WP-6..8 entfernen | error: use of deprecated associated function `contextra_ports::TenantId::new`: Nutze TenantId::try_new() oder TenantId::SYSTEM — new() umgeht INV-TENANT-1 und wird in einer künftigen Version entfernt. | error: indexing may panic
+sync,PASS,0,0.6,ok
+sys,PASS,0,10.0,ok
+testkit,PASS,0,8.4,ok
+text,FAIL,120,7.6,error: duplicated attribute | error: empty line after doc comment | error: casting `usize` to `u32` may truncate the value on targets with 64-bit wide pointers
+types,PASS,0,9.6,ok
+vector,PASS,0,18.0,ok

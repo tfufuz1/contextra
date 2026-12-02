@@ -8,8 +8,8 @@ use contextra_ports::erasure::{DocScope, KeyPattern, KeyScope, ResolvedScope, Ve
 use contextra_ports::scanner::WitnessLayer;
 use contextra_ports::vfs::{VfsFile, VfsOpenOptions};
 use contextra_types::{
-    CheckpointTaintPolicy, DocId, ErasureError, ErasureException, ErasureId, ErasurePolicy,
-    ErasureReason, LayerErrorKind, ReinsertPolicy, TargetKind, TenantId,
+    DocId, ErasureError, ErasureException, ErasureId, ErasurePolicy, ErasureReason, LayerErrorKind,
+    ReinsertPolicy, TargetKind, TenantId,
 };
 use parking_lot::Mutex;
 use std::collections::BTreeSet;
@@ -109,23 +109,6 @@ pub(crate) fn decode_reason(tag: u8) -> ErasureReason {
         4 => ErasureReason::OperatorAction,
         5 => ErasureReason::TenantOffboarding,
         _ => ErasureReason::UserRequest,
-    }
-}
-
-fn encode_checkpoint_policy(p: CheckpointTaintPolicy) -> u8 {
-    match p {
-        CheckpointTaintPolicy::Drop => 0,
-        CheckpointTaintPolicy::Rewrite => 1,
-        CheckpointTaintPolicy::LegalHold => 2,
-    }
-}
-
-fn decode_checkpoint_policy(tag: u8) -> Result<CheckpointTaintPolicy, ErasureError> {
-    match tag {
-        0 => Ok(CheckpointTaintPolicy::Drop),
-        1 => Ok(CheckpointTaintPolicy::Rewrite),
-        2 => Ok(CheckpointTaintPolicy::LegalHold),
-        _ => Err(ErasureError::Io("invalid checkpoint policy tag".into())),
     }
 }
 
@@ -453,6 +436,7 @@ pub(crate) fn decode_resolved_scope(blob: &[u8]) -> Result<ResolvedScope, Erasur
         docs,
         plan_hash,
         unprovenanced,
+        expected_layers: Vec::new(),
     })
 }
 
@@ -522,7 +506,6 @@ pub(crate) enum JournalRecord {
     },
     Sealed {
         id: ErasureId,
-        ledger_index: i64,
         guarantee: u8,
         exceptions: Vec<ErasureException>,
     },
@@ -563,7 +546,8 @@ impl JournalRecord {
                 body.extend_from_slice(&id.0);
                 body.extend_from_slice(target_hash);
                 body.push(encode_reason(reason));
-                body.push(encode_checkpoint_policy(policy.checkpoint));
+                // Reserved legacy checkpoint_policy byte (CTXERJ01 wire compatibility).
+                body.push(0);
                 body.push(encode_reinsert_policy(policy.reinsert));
                 body.extend_from_slice(&policy.sla_secs.to_le_bytes());
                 body.push(u8::from(policy.allow_g2_unavailable));
@@ -697,13 +681,13 @@ impl JournalRecord {
             }
             Self::Sealed {
                 id,
-                ledger_index,
                 guarantee,
                 exceptions,
             } => {
                 body.push(12);
                 body.extend_from_slice(&id.0);
-                body.extend_from_slice(&ledger_index.to_le_bytes());
+                // Reserved legacy ledger_index slot (CTXERJ01 wire compatibility).
+                body.extend_from_slice(&(-1i64).to_le_bytes());
                 body.push(*guarantee);
                 encode_exceptions(exceptions, &mut body)?;
             }
@@ -772,7 +756,7 @@ impl JournalRecord {
                 let id = ErasureId(r.read_arr32_or_16()?);
                 let target_hash = r.read_arr32()?;
                 let reason = decode_reason(r.read_u8()?);
-                let checkpoint = decode_checkpoint_policy(r.read_u8()?)?;
+                let _legacy_checkpoint = r.read_u8()?;
                 let reinsert = decode_reinsert_policy(r.read_u8()?)?;
                 let sla_secs = r.read_u64()?;
                 let allow_g2_unavailable = r.read_u8()? != 0;
@@ -782,7 +766,6 @@ impl JournalRecord {
                     target_hash,
                     reason,
                     policy: ErasurePolicy {
-                        checkpoint,
                         reinsert,
                         sla_secs,
                         allow_g2_unavailable,
@@ -896,12 +879,15 @@ impl JournalRecord {
                 witness_root: r.read_arr32()?,
                 attempt: r.read_u32()?,
             },
-            12 => Self::Sealed {
-                id: ErasureId(r.read_arr32_or_16()?),
-                ledger_index: r.read_i64()?,
-                guarantee: r.read_u8()?,
-                exceptions: decode_exceptions(&mut r)?,
-            },
+            12 => {
+                let id = ErasureId(r.read_arr32_or_16()?);
+                let _legacy_ledger_index = r.read_i64()?;
+                Self::Sealed {
+                    id,
+                    guarantee: r.read_u8()?,
+                    exceptions: decode_exceptions(&mut r)?,
+                }
+            }
             13 => Self::Completed {
                 id: ErasureId(r.read_arr32_or_16()?),
                 ts: r.read_u64()?,
@@ -1084,53 +1070,14 @@ impl Journal {
             .map_err(|e| ErasureError::Io(e.to_string()))?;
 
         if !exists {
-            let io_c = io.clone();
-            let dir_c = dir.clone();
-            let path_c = path.clone();
-            let target_len = reserve_bytes.max(JOURNAL_HEADER_LEN as u64);
-            let file_arc = tokio::task::spawn_blocking(
-                move || -> Result<Arc<Mutex<Box<dyn VfsFile>>>, ErasureError> {
-                    let opts = VfsOpenOptions {
-                        read: true,
-                        write: true,
-                        create: true,
-                        ..Default::default()
-                    };
-                    let f = io_c
-                        .open(&path_c, &opts)
-                        .map_err(|e| ErasureError::Io(e.to_string()))?;
-                    let mut hdr = [0u8; JOURNAL_HEADER_LEN];
-                    hdr[..8].copy_from_slice(JOURNAL_MAGIC);
-                    hdr[8..10].copy_from_slice(&JOURNAL_VERSION.to_le_bytes());
-                    f.write_at(&hdr, 0)
-                        .map_err(|e| ErasureError::Io(e.to_string()))?;
-                    f.set_len(target_len)
-                        .map_err(|e| ErasureError::Io(e.to_string()))?;
-                    f.sync_all().map_err(|e| ErasureError::Io(e.to_string()))?;
-                    io_c.vfs()
-                        .sync_dir(&dir_c)
-                        .map_err(|e| ErasureError::Io(e.to_string()))?;
-                    if let Some(parent) = dir_c.parent() {
-                        if !parent.as_os_str().is_empty() {
-                            io_c.vfs()
-                                .sync_dir(parent)
-                                .map_err(|e| ErasureError::Io(e.to_string()))?;
-                        }
-                    }
-                    Ok(Arc::new(Mutex::new(f)))
-                },
-            )
-            .await
-            .map_err(|e| ErasureError::Io(e.to_string()))??;
-
             return Ok(JournalOpenResult {
                 journal: Self {
                     io,
                     dir,
                     path,
-                    file: Some(file_arc),
-                    offset: JOURNAL_HEADER_LEN as u64,
-                    reserved_len: target_len,
+                    file: None,
+                    offset: 0,
+                    reserved_len: 0,
                     reserve_bytes,
                     max_plan_bytes,
                     poisoned: Arc::new(AtomicBool::new(false)),
@@ -1149,47 +1096,15 @@ impl Journal {
             .map_err(|e| ErasureError::Io(e.to_string()))?;
 
         if bytes.is_empty() {
-            // Leere Datei (0 Bytes) -> wie neue Datei initialisieren.
-            let io_c = io.clone();
-            let dir_c = dir.clone();
-            let path_c = path.clone();
-            let target_len = reserve_bytes.max(JOURNAL_HEADER_LEN as u64);
-            let file_arc = tokio::task::spawn_blocking(
-                move || -> Result<Arc<Mutex<Box<dyn VfsFile>>>, ErasureError> {
-                    let opts = VfsOpenOptions {
-                        read: true,
-                        write: true,
-                        create: true,
-                        ..Default::default()
-                    };
-                    let f = io_c
-                        .open(&path_c, &opts)
-                        .map_err(|e| ErasureError::Io(e.to_string()))?;
-                    let mut hdr = [0u8; JOURNAL_HEADER_LEN];
-                    hdr[..8].copy_from_slice(JOURNAL_MAGIC);
-                    hdr[8..10].copy_from_slice(&JOURNAL_VERSION.to_le_bytes());
-                    f.write_at(&hdr, 0)
-                        .map_err(|e| ErasureError::Io(e.to_string()))?;
-                    f.set_len(target_len)
-                        .map_err(|e| ErasureError::Io(e.to_string()))?;
-                    f.sync_all().map_err(|e| ErasureError::Io(e.to_string()))?;
-                    io_c.vfs()
-                        .sync_dir(&dir_c)
-                        .map_err(|e| ErasureError::Io(e.to_string()))?;
-                    Ok(Arc::new(Mutex::new(f)))
-                },
-            )
-            .await
-            .map_err(|e| ErasureError::Io(e.to_string()))??;
-
+            // Leere Datei (0 Bytes) -> lazy bei Bedarf initialisieren.
             return Ok(JournalOpenResult {
                 journal: Self {
                     io,
                     dir,
                     path,
-                    file: Some(file_arc),
-                    offset: JOURNAL_HEADER_LEN as u64,
-                    reserved_len: target_len,
+                    file: None,
+                    offset: 0,
+                    reserved_len: 0,
                     reserve_bytes,
                     max_plan_bytes,
                     poisoned: Arc::new(AtomicBool::new(false)),
@@ -1422,6 +1337,73 @@ impl Journal {
         self.completed_since_compact
     }
 
+    async fn ensure_initialized(&mut self) -> Result<Arc<Mutex<Box<dyn VfsFile>>>, ErasureError> {
+        if let Some(ref f) = self.file {
+            return Ok(Arc::clone(f));
+        }
+        self.io.create_dir_all(&self.dir).await.map_err(|_| {
+            self.poisoned.store(true, Ordering::Release);
+            ErasureError::JournalPoisoned
+        })?;
+        let io_c = self.io.clone();
+        let dir_c = self.dir.clone();
+        let path_c = self.path.clone();
+        let target_len = self.reserve_bytes.max(JOURNAL_HEADER_LEN as u64);
+        let poisoned = Arc::clone(&self.poisoned);
+        let file_arc = tokio::task::spawn_blocking(
+            move || -> Result<Arc<Mutex<Box<dyn VfsFile>>>, ErasureError> {
+                let opts = VfsOpenOptions {
+                    read: true,
+                    write: true,
+                    create: true,
+                    ..Default::default()
+                };
+                let f = io_c.open(&path_c, &opts).map_err(|_| {
+                    poisoned.store(true, Ordering::Release);
+                    ErasureError::JournalPoisoned
+                })?;
+                let mut hdr = [0u8; JOURNAL_HEADER_LEN];
+                hdr[..8].copy_from_slice(JOURNAL_MAGIC);
+                hdr[8..10].copy_from_slice(&JOURNAL_VERSION.to_le_bytes());
+                f.write_at(&hdr, 0).map_err(|_| {
+                    poisoned.store(true, Ordering::Release);
+                    ErasureError::JournalPoisoned
+                })?;
+                f.set_len(target_len).map_err(|_| {
+                    poisoned.store(true, Ordering::Release);
+                    ErasureError::JournalPoisoned
+                })?;
+                f.sync_all().map_err(|_| {
+                    poisoned.store(true, Ordering::Release);
+                    ErasureError::JournalPoisoned
+                })?;
+                io_c.vfs().sync_dir(&dir_c).map_err(|_| {
+                    poisoned.store(true, Ordering::Release);
+                    ErasureError::JournalPoisoned
+                })?;
+                if let Some(parent) = dir_c.parent() {
+                    if !parent.as_os_str().is_empty() {
+                        io_c.vfs().sync_dir(parent).map_err(|_| {
+                            poisoned.store(true, Ordering::Release);
+                            ErasureError::JournalPoisoned
+                        })?;
+                    }
+                }
+                Ok(Arc::new(Mutex::new(f)))
+            },
+        )
+        .await
+        .map_err(|_| {
+            self.poisoned.store(true, Ordering::Release);
+            ErasureError::JournalPoisoned
+        })??;
+
+        self.file = Some(Arc::clone(&file_arc));
+        self.offset = JOURNAL_HEADER_LEN as u64;
+        self.reserved_len = target_len;
+        Ok(file_arc)
+    }
+
     /// Schreibt alle Records als einen zusammenhängenden Puffer + `sync_data` (Write-Ahead, I-2).
     ///
     /// Bei jedem I/O- oder `sync_data`-Fehler wird `poisoned = true` gesetzt.
@@ -1429,10 +1411,7 @@ impl Journal {
         if self.is_poisoned() {
             return Err(ErasureError::JournalPoisoned);
         }
-        let Some(ref file_arc) = self.file else {
-            self.poisoned.store(true, Ordering::Release);
-            return Err(ErasureError::JournalPoisoned);
-        };
+        let f_arc = self.ensure_initialized().await?;
 
         let mut buf = Vec::with_capacity(records.len() * 96);
         let mut completed_delta = 0u64;
@@ -1448,7 +1427,6 @@ impl Journal {
         let new_offset = write_offset
             .checked_add(buf.len() as u64)
             .ok_or(ErasureError::JournalPoisoned)?;
-        let f_arc = Arc::clone(file_arc);
         let poisoned = Arc::clone(&self.poisoned);
         let need_extend = new_offset > self.reserved_len;
         let new_reserved = if need_extend {
@@ -1620,6 +1598,7 @@ mod tests {
             }],
             plan_hash: [0x22; 32],
             unprovenanced: 3,
+            expected_layers: Vec::new(),
         };
         let plan_blob = encode_resolved_scope(&scope).unwrap();
         vec![
@@ -1628,7 +1607,6 @@ mod tests {
                 target_hash: [0x33; 32],
                 reason: ErasureReason::UserRequest,
                 policy: ErasurePolicy {
-                    checkpoint: CheckpointTaintPolicy::Rewrite,
                     reinsert: ReinsertPolicy::AllowAfterSealed,
                     sla_secs: 3600,
                     allow_g2_unavailable: true,
@@ -1690,7 +1668,6 @@ mod tests {
             },
             JournalRecord::Sealed {
                 id,
-                ledger_index: 5,
                 guarantee: 0b0000_0111,
                 exceptions: vec![
                     ErasureException::OutOfScopeExternalCopies,
@@ -1841,6 +1818,7 @@ mod tests {
             docs: vec![],
             plan_hash: [0x88; 32],
             unprovenanced: 0,
+            expected_layers: Vec::new(),
         };
         let plan_blob = encode_resolved_scope(&scope).unwrap();
 

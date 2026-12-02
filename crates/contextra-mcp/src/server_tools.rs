@@ -357,7 +357,7 @@ impl McpServer {
                 }
             }
 
-            "contextra_forget" | "contextra_delete" => self.handle_delete(args).await,
+            "contextra_delete" => self.handle_delete(args).await,
 
             "contextra_collections" => {
                 let names = self.db.list_collections().await.map_err(McpError::from)?;

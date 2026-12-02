@@ -6,13 +6,13 @@
 //! 3. KeyMaterialSource deterministic reproducibility for database salt.
 //! 4. Scanner determinism: identical output across two runs.
 
-use contextra_ports::scanner::{LayerScanner, ScanTarget, ScanTechnique};
-use contextra_ports::{Clock, RequestContext, StorageEngine, TenantId};
+use contextra_ports::erasure::{DocScope, KeyPattern, KeyScope, ResolvedScope, Verdict};
+use contextra_ports::scanner::{ScanTechnique, WitnessLayer};
+use contextra_ports::{Clock, ErasureKernel, RequestContext, StorageEngine, TenantId};
 use contextra_store::key_source::{KeyMaterialSource, StaticKeyMaterialSource};
 use contextra_store::lsm::{LsmConfig, LsmStorage};
-use contextra_store::scanner::SstableScanner;
 use contextra_store::system_pressure::SystemPressureMonitor;
-use contextra_types::TxId;
+use contextra_types::{EraseTarget, ErasureId, TargetKind, TxId};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -126,22 +126,40 @@ async fn test_sstable_scanner_determinism_across_runs() {
     storage.commit(tx).await.unwrap();
     storage.flush().await.unwrap();
 
-    let scanner = SstableScanner::new(Arc::clone(&storage));
+    let scanner = storage
+        .erasure_kernel()
+        .store_scanners()
+        .into_iter()
+        .find(|s| s.layer() == WitnessLayer::SsTableAllLevels)
+        .expect("sstable store scanner present");
 
     let ctx = RequestContext {
         tenant_id: TenantId::SYSTEM,
         tx_id: tx,
     };
 
-    let target = ScanTarget::new("tenant_system", [0x42; 32]);
+    let target = EraseTarget::Tenant {
+        tenant: TenantId::SYSTEM,
+    };
+    let keys = KeyScope::new(vec![(KeyPattern::Prefix(b"t:0:".to_vec()), Verdict::In)]).unwrap();
+    let scope = ResolvedScope::new(
+        ErasureId([0x42; 16]),
+        TargetKind::Tenant,
+        &target,
+        keys,
+        vec![DocScope::Tenant {
+            tenant: TenantId::SYSTEM,
+        }],
+        0,
+    );
     let clock = FakeClock::new(100_000);
 
     let witness1 = scanner
-        .scan(&ctx, target.clone(), ScanTechnique::Structural, &clock)
+        .scan(&ctx, &scope, ScanTechnique::Structural, &clock)
         .unwrap();
 
     let witness2 = scanner
-        .scan(&ctx, target, ScanTechnique::Structural, &clock)
+        .scan(&ctx, &scope, ScanTechnique::Structural, &clock)
         .unwrap();
 
     assert_eq!(witness1.scanned(), witness2.scanned());

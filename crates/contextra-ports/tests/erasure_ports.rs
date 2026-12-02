@@ -11,7 +11,7 @@ use contextra_ports::erasure::{
 };
 use contextra_ports::gate::{DiscardRule, GateDecision, RangeGate, ReadGate};
 use contextra_ports::scanner::{
-    LayerScanner, LayerWitness, ScanSession, ScanTarget, ScanTechnique, WitnessLayer,
+    LayerScanner, LayerWitness, ScanSession, ScanTechnique, WitnessLayer,
 };
 use contextra_ports::{BoxFuture, RequestContext, TxId};
 use contextra_types::{
@@ -239,10 +239,6 @@ fn tst_ports_08_reexports_match_contextra_types() {
         TypeId::of::<contextra_types::Timestamp>()
     );
     assert_eq!(
-        TypeId::of::<contextra_ports::ledger::Timestamp>(),
-        TypeId::of::<contextra_types::Timestamp>()
-    );
-    assert_eq!(
         TypeId::of::<contextra_ports::TargetKind>(),
         TypeId::of::<contextra_types::TargetKind>()
     );
@@ -414,7 +410,6 @@ impl ErasureKernel for MockKernel {
                 id,
                 guarantee: Guarantee::new(true, true, false)?,
                 exceptions: vec![],
-                ledger_index: Some(0),
             })
         })
     }
@@ -479,7 +474,6 @@ impl ErasureKernel for MockKernel {
                 requested_at: 0,
                 gated_at: None,
                 sealed_at: None,
-                ledger_index: None,
             })
     }
 
@@ -555,6 +549,7 @@ impl LayerScanner for DummyScanner {
         &self,
         session: &mut ScanSession,
         _ctx: &RequestContext,
+        _scope: &ResolvedScope,
     ) -> contextra_ports::Result<()> {
         session.record_control_match();
         session.record_unit([1u8; 32], false);
@@ -643,12 +638,7 @@ fn tst_ports_09_mock_erasure_kernel_transitions() {
     let scanner = DummyScanner;
     let ctx = RequestContext::new(tenant, TxId(1));
     let witness = scanner
-        .scan(
-            &ctx,
-            ScanTarget::new("t1", [0u8; 32]),
-            ScanTechnique::Structural,
-            &clock,
-        )
+        .scan(&ctx, &scope, ScanTechnique::Structural, &clock)
         .unwrap();
     let seal_rcpt = kernel.seal(id, &[witness]).now_or_never().unwrap().unwrap();
     assert!(seal_rcpt.guarantee.gated && seal_rcpt.guarantee.purged);

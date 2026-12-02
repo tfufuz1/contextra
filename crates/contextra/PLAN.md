@@ -1,11 +1,25 @@
 # PLAN.md — `contextra` (Implementierungs- & Stabilisierungsplan)
 
-> Stand: 2026-12-01 · Basis-HEAD: `7c4f50b80` · Normbasis: `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`), `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-01`…`D-37`), `capabilities.toml` · Details: `SPEC.md`, `API.md` · Live: `STATUS.md`.
+> Stand: 2026-12-02 · Basis-HEAD: `b792f7f32` (Detail-Analyse `7c4f50b80`) · Normbasis: `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`), `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-01`…`D-37`), `capabilities.toml` · Details: `SPEC.md`, `API.md` · Live: `STATUS.md`.
+> Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2): `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` (`P-08`, `M-07`), `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` (`P-06`, `WP-11/12`).
 > Regel: Strikte Umsetzung entlang `TASKS.md` (`R0.1`–`R2.4`); ein `WP` = ein PR; bei Bugs zuerst roter Reproduktionstest; disjunkter Dateibesitz (§4).
 
 ---
 
-## 1. Baseline & Evidenz (HEAD `7c4f50b80`)
+### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
+| Quelle & ID | Befund / Vorgabe für `contextra` | Ziel-WP | `TASKS.md` |
+| --- | --- | --- | --- |
+| `SPEC` §4 `R-9` | `autotests = false` (`Cargo.toml:5`, `[[test]] = 1` `integration.rs` ab `faa991a9d` umgesetzt); `common/mod.rs` & Profil-Test-Cleanup | `WP-01` | `R0.1` |
+| Fehlerinventar `P-08`, `M-07` · Audit `P-06`, `WP-11/12` · `SPEC` §3.2 `D-31` | `PerformanceProfile`, `CollectionProfile`, `DeploymentTier`, `OpenFastGate`, `with_license_gate`, `uuid` entfernen; `DurabilityMode` aus `contextra_types`; `open_compliance_profile_succeeds_without_license` bereinigen | `WP-02` | `R0.2` |
+| Fehlerinventar `P-08`, `M-07` · Audit `P-06` · `SPEC` §5, `D-34` Rev. 6 (`E-34`) | `ErasureProfile`/`CheckpointTaintPolicy` & `BLOCKED`-Scheintest `test_tdel_3` entfernen (`Erase*`-Kern bleibt); `test_tdel_1` (60s-Timeout `K-51`) grün machen | `WP-03` | `R0.3a` |
+| Fehlerinventar `M-07` · `SPEC` §3.1, §3.2 `D-32` | Schlanker interner UTF-8/Markdown/Code-Chunker `src/chunker.rs` (`≤ 300 LOC`) nach Löschung von `contextra-ingest` | `WP-04` | `R0.3b`, `R2.4` |
+| Fehlerinventar `P-08`, `M-07` · `SPEC` §3.1, §3.2 `D-28`, §7.1 `D-37` | `contextra-db` auflösen (direkt auf `contextra-engine`), `HashSet` → `BTreeSet` (`query_rewriter.rs`), Tests aus `contextra-db/tests/` migrieren | `WP-05` | `R2.4` |
+
+---
+
+## 1. Baseline & Evidenz (HEAD `b792f7f32`, Detail-Analyse `7c4f50b80`)
+
+*(Hinweis zum Fortschritt seit `7c4f50b80`: Commit `faa991a9d` hat `Cargo.toml:5` auf `autotests = false` gestellt und `tests/integration.rs` gebündelt (`WP-01`); `WP-02`–`WP-05` bleiben offen.)*
 
 | Bereich | Verifizierter IST-Zustand (`HEAD 7c4f50b80`) | Normative Soll-Abweichung |
 |---|---|---|

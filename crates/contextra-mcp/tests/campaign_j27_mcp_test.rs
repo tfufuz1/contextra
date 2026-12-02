@@ -1,4 +1,3 @@
-#![forbid(unsafe_code)]
 //! Campaign J-27 MCP Server Test Suite — Prompt Injection Guard & Tool Dispatch Matrix
 
 use contextra_mcp::prompt_injection::PromptInjectionGuard;

@@ -2,12 +2,21 @@
 //! Integration and negative tests for `TextScanner` and `TextPurger` (§12.7.4, INV-WITNESS-MINT-1).
 
 use contextra_ports::clock::SystemClock;
-use contextra_ports::scanner::{LayerScanner, ScanTarget, ScanTechnique, WitnessLayer};
+use contextra_ports::erasure::{
+    Cancel, DocScope, ErasureLayer, IoBudget, IoClass, KeyScope, PressureHint, PrivilegedRead,
+    ProgressSink, PurgeCx, ResolvedScope,
+};
+use contextra_ports::gate::{DiscardRule, GateDecision, RangeGate, ReadGate};
+use contextra_ports::scanner::{LayerScanner, ScanTechnique, WitnessLayer};
 use contextra_ports::{BoxFuture, StorageEngine, TextIndex};
-use contextra_text::{text_purger, InvertedIndex, TextPurger, TextScanner};
-use contextra_types::{DocId, RequestContext, Result, TenantId, TxId};
+use contextra_text::{InvertedIndex, TextErasure, TextErasureConfig, TextScanner, TextTxSource};
+use contextra_types::{
+    DocId, EraseTarget, ErasureError, ErasureId, LayerProgress, RequestContext, Result, Seq,
+    TargetKind, TenantId, TxId,
+};
 use parking_lot::RwLock;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 struct TestStorage {
@@ -123,6 +132,210 @@ impl StorageEngine for TestStorage {
     }
 }
 
+struct DummyTxSource(AtomicU64);
+impl DummyTxSource {
+    fn new() -> Self {
+        Self(AtomicU64::new(100))
+    }
+}
+impl TextTxSource for DummyTxSource {
+    fn begin<'a>(&'a self) -> BoxFuture<'a, Result<TxId>> {
+        Box::pin(async move { Ok(TxId::new(self.0.fetch_add(1, Ordering::SeqCst))) })
+    }
+    fn rollback<'a>(&'a self, _tx: TxId) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move { Ok(()) })
+    }
+    fn register_collapse<'a>(
+        &'a self,
+        _keys: Vec<Vec<u8>>,
+        _seq: Seq,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move { Ok(()) })
+    }
+}
+
+struct DummyGate;
+impl ReadGate for DummyGate {
+    fn is_active(&self) -> bool {
+        false
+    }
+    fn epoch(&self) -> u64 {
+        0
+    }
+    fn check(&self, _raw_key: &[u8]) -> GateDecision {
+        GateDecision::Open
+    }
+    fn check_version(&self, _raw_key: &[u8], _seq: Seq) -> GateDecision {
+        GateDecision::Open
+    }
+    fn check_prefix(&self, _prefix: &[u8]) -> RangeGate {
+        RangeGate::EntirelyOpen
+    }
+    fn discard_rule(&self, _raw_key: &[u8], _seq: Seq) -> DiscardRule {
+        DiscardRule::Keep
+    }
+    fn check_doc(&self, _tenant: TenantId, _collection: &str, _doc: DocId) -> GateDecision {
+        GateDecision::Open
+    }
+    fn gated_seq(&self, _raw_key: &[u8]) -> Option<Seq> {
+        None
+    }
+}
+
+struct TestReader(Arc<TestStorage>);
+impl PrivilegedRead for TestReader {
+    fn get<'a>(
+        &'a self,
+        raw_key: &'a [u8],
+    ) -> BoxFuture<'a, std::result::Result<Option<bytes::Bytes>, ErasureError>> {
+        Box::pin(async move {
+            Ok(self
+                .0
+                .store
+                .read()
+                .get(raw_key)
+                .cloned()
+                .map(bytes::Bytes::from))
+        })
+    }
+    fn scan_prefix<'a>(
+        &'a self,
+        prefix: &'a [u8],
+        after: Option<&'a [u8]>,
+        limit: usize,
+    ) -> BoxFuture<'a, std::result::Result<Vec<(bytes::Bytes, bytes::Bytes)>, ErasureError>> {
+        Box::pin(async move {
+            let mut entries: Vec<(bytes::Bytes, bytes::Bytes)> = self
+                .0
+                .store
+                .read()
+                .iter()
+                .filter(|(k, _)| k.starts_with(prefix) && after.map_or(true, |a| k.as_slice() > a))
+                .map(|(k, v)| (bytes::Bytes::from(k.clone()), bytes::Bytes::from(v.clone())))
+                .collect();
+            entries.sort_by(|(a, _), (b, _)| a.cmp(b));
+            entries.truncate(limit);
+            Ok(entries)
+        })
+    }
+}
+
+struct NoCancel;
+impl Cancel for NoCancel {
+    fn is_cancelled(&self) -> bool {
+        false
+    }
+    fn cancelled(&self) -> BoxFuture<'_, ()> {
+        Box::pin(std::future::pending())
+    }
+}
+
+struct NoBudget;
+impl IoBudget for NoBudget {
+    fn acquire<'a>(
+        &'a self,
+        _class: IoClass,
+        _bytes: u64,
+    ) -> BoxFuture<'a, std::result::Result<(), ErasureError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn pressure(&self) -> PressureHint {
+        PressureHint::Normal
+    }
+}
+
+struct NoProgress;
+impl ProgressSink for NoProgress {
+    fn record<'a>(
+        &'a self,
+        _layer: &'a WitnessLayer,
+        _p: &'a LayerProgress,
+    ) -> BoxFuture<'a, std::result::Result<(), ErasureError>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+fn doc_scope(tenant: TenantId, ns: &str, docs: Vec<DocId>, id_byte: u8) -> ResolvedScope {
+    let target = EraseTarget::Document {
+        tenant,
+        collection: ns.to_string(),
+        key: format!("doc:{}", docs.first().map(|d| d.inner()).unwrap_or(0)),
+    };
+    ResolvedScope::new(
+        ErasureId([id_byte; 16]),
+        TargetKind::Document,
+        &target,
+        KeyScope::default(),
+        vec![DocScope::Set {
+            tenant,
+            collection: ns.to_string(),
+            docs: docs.into_iter().collect(),
+        }],
+        0,
+    )
+}
+
+fn collection_scope(tenant: TenantId, ns: &str, id_byte: u8) -> ResolvedScope {
+    let target = EraseTarget::Collection {
+        tenant,
+        collection: ns.to_string(),
+    };
+    ResolvedScope::new(
+        ErasureId([id_byte; 16]),
+        TargetKind::Collection,
+        &target,
+        KeyScope::default(),
+        vec![DocScope::Collection {
+            tenant,
+            collection: ns.to_string(),
+        }],
+        0,
+    )
+}
+
+async fn run_erasure_layer(
+    storage: Arc<TestStorage>,
+    index: Arc<InvertedIndex<TestStorage>>,
+    scope: &ResolvedScope,
+) -> std::result::Result<u64, Box<dyn std::error::Error>> {
+    let layer = TextErasure::new(
+        index,
+        Arc::new(DummyTxSource::new()),
+        TextErasureConfig::default(),
+        Arc::new(DummyGate),
+    );
+    layer.on_gate(scope).await.map_err(|e| format!("{e:?}"))?;
+    let clock = SystemClock::new();
+    let cancel = NoCancel;
+    let budget = NoBudget;
+    let reader = TestReader(storage);
+    let progress = NoProgress;
+    let mut cursor = None;
+    let mut total_units = 0u64;
+    loop {
+        let cx = PurgeCx {
+            erasure_id: scope.id,
+            clock: &clock,
+            cancel: &cancel,
+            budget: &budget,
+            cursor: cursor.take(),
+            reader: &reader,
+            progress: &progress,
+            max_units: 1024,
+        };
+        let out = layer
+            .purge(scope, &cx)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        total_units += out.units_committed;
+        if out.progress.cursor.is_none() {
+            break;
+        }
+        cursor = out.progress.cursor;
+    }
+    Ok(total_units)
+}
+
 /// Test 1: Scanner reports residual when document is present or only logically tombstoned.
 #[tokio::test]
 async fn test_scanner_detects_unpurged_residual(
@@ -139,11 +352,15 @@ async fn test_scanner_detects_unpurged_residual(
     index.commit(tx1).await?;
 
     let clock = SystemClock::new();
-    let target = ScanTarget::new("doc:100", [0xAA; 32]);
-    let scanner = TextScanner::new_with_target(index.clone(), target.clone());
-    let req_ctx = RequestContext::new(TenantId::try_new(1)?, tx1);
+    let tenant = TenantId::try_new(1)?;
+    let scope = doc_scope(tenant, "test_ns", vec![doc_id], 0xAA);
+    let scanner = TextScanner::new(index.clone());
+    let req_ctx = RequestContext::new(tenant, tx1);
 
-    let witness = scanner.scan(&req_ctx, target, ScanTechnique::IndexIntrospection, &clock)?;
+    let witness = tokio::task::spawn_blocking(move || {
+        scanner.scan(&req_ctx, &scope, ScanTechnique::IndexIntrospection, &clock)
+    })
+    .await??;
 
     assert_eq!(witness.witness_layer(), &WitnessLayer::from("TextIndex"));
     assert!(witness.scanned() > 0, "Scanned count must be > 0");
@@ -155,13 +372,13 @@ async fn test_scanner_detects_unpurged_residual(
     Ok(())
 }
 
-/// Test 2: After `Purger::purge`, `remaining == 0`, doc is unsearchable,
+/// Test 2: After `TextErasure::purge`, `remaining == 0`, doc is unsearchable,
 /// and BM25 score of remaining doc matches a freshly built index without doc 100.
 #[tokio::test]
 async fn test_purge_and_bm25_score_equivalence(
 ) -> std::result::Result<(), Box<dyn std::error::Error>> {
     let storage1 = Arc::new(TestStorage::new());
-    let index1 = Arc::new(InvertedIndex::new(storage1, "ns1"));
+    let index1 = Arc::new(InvertedIndex::new(storage1.clone(), "ns1"));
 
     let d100 = DocId::new(100);
     let d200 = DocId::new(200);
@@ -171,18 +388,26 @@ async fn test_purge_and_bm25_score_equivalence(
     index1.insert(tx1, d200, "apple cherry melon").await?;
     index1.commit(tx1).await?;
 
-    // Purge doc 100
-    let purger = text_purger(index1.clone());
-    let req_ctx = RequestContext::new(TenantId::try_new(1)?, tx1);
-    let target = ScanTarget::new("doc:100", [0xBB; 32]);
+    let tenant = TenantId::try_new(1)?;
+    let req_ctx = RequestContext::new(tenant, tx1);
+    let scope = doc_scope(tenant, "ns1", vec![d100], 0xBB);
 
-    let stats = purger.purge(&req_ctx, &target)?;
-    assert!(stats.purged_units > 0);
+    let purged_units = run_erasure_layer(storage1, index1.clone(), &scope).await?;
+    assert!(purged_units > 0);
 
     // Verify scanner reports 0 remaining
     let clock = SystemClock::new();
-    let scanner = TextScanner::new_with_target(index1.clone(), target.clone());
-    let witness = scanner.scan(&req_ctx, target, ScanTechnique::IndexIntrospection, &clock)?;
+    let scanner = TextScanner::new(index1.clone());
+    let scope_c = scope.clone();
+    let witness = tokio::task::spawn_blocking(move || {
+        scanner.scan(
+            &req_ctx,
+            &scope_c,
+            ScanTechnique::IndexIntrospection,
+            &clock,
+        )
+    })
+    .await??;
     assert_eq!(
         witness.remaining(),
         0,
@@ -226,7 +451,7 @@ async fn test_purge_and_bm25_score_equivalence(
 async fn test_unique_term_dictionary_purge() -> std::result::Result<(), Box<dyn std::error::Error>>
 {
     let storage = Arc::new(TestStorage::new());
-    let index = Arc::new(InvertedIndex::new(storage, "unique_ns"));
+    let index = Arc::new(InvertedIndex::new(storage.clone(), "unique_ns"));
 
     let doc_id = DocId::new(300);
     let tx = TxId::new(1);
@@ -239,9 +464,10 @@ async fn test_unique_term_dictionary_purge() -> std::result::Result<(), Box<dyn 
     let hits_before = index.search("unique_xyz_canary_term", 10).await?;
     assert_eq!(hits_before.len(), 1);
 
-    // Purge document 300
-    let purger = TextPurger::new(index.clone());
-    purger.purge_document(tx, doc_id)?;
+    // Purge document 300 via TextErasure
+    let tenant = TenantId::try_new(1)?;
+    let scope = doc_scope(tenant, "unique_ns", vec![doc_id], 0x33);
+    run_erasure_layer(storage, index.clone(), &scope).await?;
 
     let hits_after = index.search("unique_xyz_canary_term", 10).await?;
     assert_eq!(hits_after.len(), 0, "Unique term must yield 0 search hits");
@@ -249,7 +475,7 @@ async fn test_unique_term_dictionary_purge() -> std::result::Result<(), Box<dyn 
     Ok(())
 }
 
-/// Test 4: Collection-wide fast purge clears all documents in namespace.
+/// Test 4: Collection-wide purge clears all documents in namespace.
 #[tokio::test]
 async fn test_collection_wide_fast_purge() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let storage = Arc::new(TestStorage::new());
@@ -266,19 +492,26 @@ async fn test_collection_wide_fast_purge() -> std::result::Result<(), Box<dyn st
 
     assert_eq!(index.len().await, 10);
 
-    let purger = TextPurger::new(index.clone());
-    let stats = purger.purge_collection(tx, ns)?;
+    let tenant = TenantId::try_new(1)?;
+    let scope = collection_scope(tenant, ns, 0x44);
+    let purged = run_erasure_layer(storage.clone(), index.clone(), &scope).await?;
+    assert!(purged >= 10);
 
-    assert!(stats.purged_units >= 10);
-    assert_eq!(index.len().await, 0);
-
-    let prefix = index.prefix();
-    let remaining_keys = storage.scan_prefix(prefix).await?;
-    assert_eq!(
-        remaining_keys.len(),
-        0,
-        "No keys must remain under collection prefix after collection purge"
-    );
+    let scanner = TextScanner::new(index.clone());
+    let clock = SystemClock::new();
+    let req_ctx = RequestContext::new(tenant, tx);
+    let scope_c = scope.clone();
+    let witness = tokio::task::spawn_blocking(move || {
+        scanner.scan(
+            &req_ctx,
+            &scope_c,
+            ScanTechnique::IndexIntrospection,
+            &clock,
+        )
+    })
+    .await??;
+    assert_eq!(witness.remaining(), 0);
+    assert!(index.search("document", 10).await?.is_empty());
 
     Ok(())
 }
@@ -287,7 +520,7 @@ async fn test_collection_wide_fast_purge() -> std::result::Result<(), Box<dyn st
 #[tokio::test]
 async fn test_concurrency_purge_and_read() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let storage = Arc::new(TestStorage::new());
-    let index = Arc::new(InvertedIndex::new(storage, "concurrent_ns"));
+    let index = Arc::new(InvertedIndex::new(storage.clone(), "concurrent_ns"));
 
     let tx1 = TxId::new(1);
     index
@@ -309,9 +542,9 @@ async fn test_concurrency_purge_and_read() -> std::result::Result<(), Box<dyn st
         saw_valid
     });
 
-    let purger = TextPurger::new(index);
-    let tx2 = TxId::new(2);
-    purger.purge_document(tx2, DocId::new(1))?;
+    let tenant = TenantId::try_new(1)?;
+    let scope = doc_scope(tenant, "concurrent_ns", vec![DocId::new(1)], 0x55);
+    run_erasure_layer(storage, index, &scope).await?;
 
     let saw_valid = reader_handle.await?;
     assert!(saw_valid, "Concurrent reader must never see invalid state");
@@ -333,15 +566,15 @@ async fn test_sabotage_unpurged_residual_detected(
 
     // DO NOT PURGE - instead run scanner
     let clock = SystemClock::new();
-    let scanner = TextScanner::new_with_target(index, ScanTarget::new("doc:500", [0xCC; 32]));
-    let req_ctx = RequestContext::new(TenantId::try_new(1)?, tx);
+    let tenant = TenantId::try_new(1)?;
+    let scope = doc_scope(tenant, "sabotage_ns", vec![d1], 0xCC);
+    let scanner = TextScanner::new(index);
+    let req_ctx = RequestContext::new(tenant, tx);
 
-    let witness = scanner.scan(
-        &req_ctx,
-        ScanTarget::new("doc:500", [0xCC; 32]),
-        ScanTechnique::IndexIntrospection,
-        &clock,
-    )?;
+    let witness = tokio::task::spawn_blocking(move || {
+        scanner.scan(&req_ctx, &scope, ScanTechnique::IndexIntrospection, &clock)
+    })
+    .await??;
 
     assert!(
         witness.remaining() > 0,
@@ -358,12 +591,16 @@ async fn test_scanner_positive_control_execution(
     let storage = Arc::new(TestStorage::new());
     let index = Arc::new(InvertedIndex::new(storage, "pctl_test_ns"));
 
-    let target = ScanTarget::new("doc:9999", [0xEE; 32]);
-    let scanner = TextScanner::new_with_target(index, target.clone());
+    let tenant = TenantId::try_new(1)?;
+    let scope = doc_scope(tenant, "pctl_test_ns", vec![DocId::new(9999)], 0xEE);
+    let scanner = TextScanner::new(index);
     let clock = SystemClock::new();
-    let req_ctx = RequestContext::new(TenantId::try_new(1)?, TxId::new(1));
+    let req_ctx = RequestContext::new(tenant, TxId::new(1));
 
-    let witness = scanner.scan(&req_ctx, target, ScanTechnique::IndexIntrospection, &clock)?;
+    let witness = tokio::task::spawn_blocking(move || {
+        scanner.scan(&req_ctx, &scope, ScanTechnique::IndexIntrospection, &clock)
+    })
+    .await??;
 
     assert_eq!(witness.witness_layer(), &WitnessLayer::from("TextIndex"));
     assert!(witness.scanned() > 0);

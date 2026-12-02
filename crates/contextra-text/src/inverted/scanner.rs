@@ -18,7 +18,8 @@
 
 use crate::inverted::index_struct::InvertedIndex;
 use crate::posting_list::PostingList;
-use contextra_ports::scanner::{LayerScanner, ScanSession, ScanTarget, WitnessLayer};
+use contextra_ports::erasure::{DocScope, ResolvedScope};
+use contextra_ports::scanner::{LayerScanner, ScanSession, WitnessLayer};
 use contextra_ports::{StorageEngine, TextIndex};
 use contextra_types::{ContextraError, DocId, RequestContext, Result, TxId};
 use std::collections::{BTreeSet, HashSet};
@@ -86,7 +87,6 @@ where
 /// Scanner zur Feststellung verbleibender Restdaten im Textindex.
 pub struct TextScanner<S: StorageEngine + 'static> {
     index: Arc<InvertedIndex<S>>,
-    target: Arc<parking_lot::Mutex<Option<ScanTarget>>>,
     erasure_scope: Arc<parking_lot::RwLock<Option<(BTreeSet<DocId>, BTreeSet<String>, bool)>>>,
 }
 
@@ -96,32 +96,8 @@ impl<S: StorageEngine + 'static> TextScanner<S> {
     pub fn new(index: Arc<InvertedIndex<S>>) -> Self {
         Self {
             index,
-            target: Arc::new(parking_lot::Mutex::new(None)),
             erasure_scope: Arc::new(parking_lot::RwLock::new(None)),
         }
-    }
-
-    // ANCHOR[contextra-text:SCAN-004]
-    /// Erzeugt einen neuen `TextScanner` mit vorab konfiguriertem Scan-Ziel.
-    pub fn new_with_target(index: Arc<InvertedIndex<S>>, target: ScanTarget) -> Self {
-        Self {
-            index,
-            target: Arc::new(parking_lot::Mutex::new(Some(target))),
-            erasure_scope: Arc::new(parking_lot::RwLock::new(None)),
-        }
-    }
-
-    // ANCHOR[contextra-text:SCAN-005]
-    /// Konfiguriert das Scan-Ziel im Builder-Muster.
-    pub fn with_target(self, target: ScanTarget) -> Self {
-        *self.target.lock() = Some(target);
-        self
-    }
-
-    // ANCHOR[contextra-text:SCAN-006]
-    /// Weist dem Scanner ein neues Zielobjekt zu.
-    pub fn set_target(&self, target: ScanTarget) {
-        *self.target.lock() = Some(target);
     }
 
     /// Installs the in-memory document/term needles for an active erasure witness.
@@ -201,7 +177,12 @@ impl<S: StorageEngine + 'static> LayerScanner for TextScanner<S> {
         WitnessLayer::text()
     }
 
-    fn scan_units(&self, session: &mut ScanSession, ctx: &RequestContext) -> Result<()> {
+    fn scan_units(
+        &self,
+        session: &mut ScanSession,
+        _ctx: &RequestContext,
+        scope: &ResolvedScope,
+    ) -> Result<()> {
         // Step 1: Run mandatory positive control
         self.run_positive_control(session)?;
 
@@ -212,159 +193,115 @@ impl<S: StorageEngine + 'static> LayerScanner for TextScanner<S> {
         let index_unit_hash: [u8; 32] = *hasher.finalize().as_bytes();
         session.record_unit(index_unit_hash, false);
 
-        // Step 2: Determine target
-        let target_opt = self.target.lock().clone();
-        let target_str = match target_opt {
-            Some(ref t) => t.target_id.clone(),
-            None => format!("doc:{}", ctx.tx_id.inner()),
-        };
-
-        let parsed_target = ParsedTextTarget::parse(&target_str);
-
-        // Step 3: Scan physical LSM storage entries for index namespace
+        // Step 2: Scan physical LSM storage entries for index namespace.
+        // If ReadGate has the entire collection/tenant prefix blocked, treat LSM entries as empty
+        // here (StoreScanners verify physical store cleanup independently) and still scan RAM.
         let index_prefix = self.index.prefix().to_vec();
         let storage = self.index.storage().clone();
-        let raw_entries = block_on_async(async move { storage.scan_prefix(&index_prefix).await })?;
-
-        if let Some((scope_docs, scope_terms, whole_collection)) = self.erasure_scope.read().clone()
-        {
-            let mut allowed_terms = scope_terms;
-            let terms_prefix = self.index.key("plb:");
-            for (key, value) in &raw_entries {
-                let is_plb = key.starts_with(&terms_prefix);
-                let is_legacy = key.starts_with(&self.index.key("pl:"));
-                if !is_plb && !is_legacy {
-                    continue;
-                }
-                let residual = if is_plb {
-                    let raw_term =
-                        std::str::from_utf8(&key[terms_prefix.len()..]).map_err(|_| {
-                            ContextraError::Internal("Invalid text dictionary key".into())
-                        })?;
-                    allowed_terms.insert(raw_term.to_owned());
-                    let postings = PostingList::decode_compact(value)?;
-                    whole_collection
-                        || postings
-                            .as_slice()
-                            .iter()
-                            .any(|p| scope_docs.contains(&p.doc_id()))
-                } else {
-                    let prefix = self.index.key("pl:");
-                    let suffix = &key[prefix.len()..];
-                    let split = suffix.iter().rposition(|b| *b == b':');
-                    let Some(split) = split else { continue };
-                    let term = std::str::from_utf8(&suffix[..split])
-                        .map_err(|_| ContextraError::Internal("Invalid legacy text key".into()))?;
-                    let id_raw = std::str::from_utf8(&suffix[split + 1..]).map_err(|_| {
-                        ContextraError::Internal("Invalid legacy document key".into())
-                    })?;
-                    #[cfg(not(feature = "docid-128"))]
-                    let id = id_raw.parse::<u64>().map(|v| DocId::new(v as _));
-                    #[cfg(feature = "docid-128")]
-                    let id = id_raw.parse::<u128>().map(|v| DocId::new(v as _));
-                    let id = id.map_err(|_| {
-                        ContextraError::Internal("Invalid legacy document id".into())
-                    })?;
-                    allowed_terms.insert(term.to_owned());
-                    whole_collection || scope_docs.contains(&id)
-                };
-                let mut hasher = blake3::Hasher::new();
-                hasher.update(key);
-                hasher.update(value);
-                session.record_unit(*hasher.finalize().as_bytes(), residual);
-            }
-            let resident_terms = if allowed_terms.is_empty() {
-                self.index
-                    .resident_index
-                    .terms()
-                    .into_iter()
-                    .collect::<HashSet<_>>()
-            } else {
-                allowed_terms.into_iter().collect()
+        let raw_entries =
+            match block_on_async(async move { storage.scan_prefix(&index_prefix).await }) {
+                Ok(entries) => entries,
+                Err(ContextraError::Erased) => Vec::new(),
+                Err(err) => return Err(err),
             };
-            for term in resident_terms {
-                if let Some(list) = self.index.resident_index.get(&term) {
-                    let residual = whole_collection
-                        || list
-                            .as_slice()
-                            .iter()
-                            .any(|p| scope_docs.contains(&p.doc_id()));
-                    let mut hasher = blake3::Hasher::new();
-                    hasher.update(b"resident:");
-                    hasher.update(term.as_bytes());
-                    session.record_unit(*hasher.finalize().as_bytes(), residual);
+
+        let (scope_docs, scope_terms, whole_collection) =
+            if let Some(installed) = self.erasure_scope.read().clone() {
+                installed
+            } else {
+                let mut docs = BTreeSet::new();
+                let mut whole = false;
+                for d in &scope.docs {
+                    match d {
+                        DocScope::Tenant { .. } => whole = true,
+                        DocScope::Collection { collection, .. }
+                            if collection == self.index.namespace() =>
+                        {
+                            whole = true;
+                        }
+                        DocScope::Set {
+                            collection,
+                            docs: ids,
+                            ..
+                        } if collection == self.index.namespace() => {
+                            for id in ids {
+                                docs.insert(DocId::new(id.inner() as _));
+                            }
+                        }
+                        _ => {}
+                    }
                 }
+                (docs, BTreeSet::new(), whole)
+            };
+
+        let mut allowed_terms = scope_terms;
+        let terms_prefix = self.index.key("plb:");
+        let legacy_prefix = self.index.key("pl:");
+        for (key, value) in &raw_entries {
+            let is_plb = key.starts_with(&terms_prefix);
+            let is_legacy = key.starts_with(&legacy_prefix);
+            if !is_plb && !is_legacy {
+                continue;
             }
-            return Ok(());
+            let residual = if is_plb {
+                let raw_term_bytes = key.get(terms_prefix.len()..).ok_or_else(|| {
+                    ContextraError::Internal("Invalid text dictionary key".into())
+                })?;
+                let raw_term = std::str::from_utf8(raw_term_bytes)
+                    .map_err(|_| ContextraError::Internal("Invalid text dictionary key".into()))?;
+                allowed_terms.insert(raw_term.to_owned());
+                let postings = PostingList::decode_compact(value)?;
+                whole_collection
+                    || postings
+                        .as_slice()
+                        .iter()
+                        .any(|p| scope_docs.contains(&p.doc_id()))
+            } else {
+                let suffix = key
+                    .get(legacy_prefix.len()..)
+                    .ok_or_else(|| ContextraError::Internal("Invalid legacy text key".into()))?;
+                let split = suffix.iter().rposition(|b| *b == b':');
+                let Some(split) = split else { continue };
+                let term_bytes = suffix
+                    .get(..split)
+                    .ok_or_else(|| ContextraError::Internal("Invalid legacy text key".into()))?;
+                let id_bytes = suffix.get(split + 1..).ok_or_else(|| {
+                    ContextraError::Internal("Invalid legacy document key".into())
+                })?;
+                let term = std::str::from_utf8(term_bytes)
+                    .map_err(|_| ContextraError::Internal("Invalid legacy text key".into()))?;
+                let id_raw = std::str::from_utf8(id_bytes)
+                    .map_err(|_| ContextraError::Internal("Invalid legacy document key".into()))?;
+                #[cfg(not(feature = "docid-128"))]
+                let id = id_raw.parse::<u64>().map(|v| DocId::new(v as _));
+                #[cfg(feature = "docid-128")]
+                let id = id_raw.parse::<u128>().map(|v| DocId::new(v as _));
+                let id =
+                    id.map_err(|_| ContextraError::Internal("Invalid legacy document id".into()))?;
+                allowed_terms.insert(term.to_owned());
+                whole_collection || scope_docs.contains(&id)
+            };
+            let mut hasher = blake3::Hasher::new();
+            hasher.update(key);
+            hasher.update(value);
+            session.record_unit(*hasher.finalize().as_bytes(), residual);
         }
-
-        match parsed_target {
-            ParsedTextTarget::Document(target_doc_id) => {
-                let doc_suffix = format!(":{}", target_doc_id.inner()).into_bytes();
-                let doc_infix = format!(":{}:", target_doc_id.inner()).into_bytes();
-
-                for (k, v) in &raw_entries {
-                    let mut hasher = blake3::Hasher::new();
-                    hasher.update(k);
-                    hasher.update(v);
-                    let unit_hash: [u8; 32] = *hasher.finalize().as_bytes();
-
-                    let mut is_residual = false;
-
-                    if k.ends_with(&doc_suffix) || slice_contains(k, &doc_infix) {
-                        is_residual = true;
-                    } else if k.starts_with(&self.index.key("plb:")) {
-                        if let Ok(plist) = PostingList::decode_compact(v) {
-                            if plist.as_slice().iter().any(|p| p.doc_id() == target_doc_id) {
-                                is_residual = true;
-                            }
-                        }
-                    }
-
-                    session.record_unit(unit_hash, is_residual);
-                }
-
-                // Step 4: Scan in-memory ResidentPostingIndex cache
-                let resident = &self.index.resident_index;
-                let plb_prefix = self.index.key("plb:");
-                for (k, _) in &raw_entries {
-                    if k.starts_with(&plb_prefix) {
-                        let term_bytes = &k[plb_prefix.len()..];
-                        if let Ok(term) = std::str::from_utf8(term_bytes) {
-                            if let Some(plist) = resident.get(term) {
-                                if plist.as_slice().iter().any(|p| p.doc_id() == target_doc_id) {
-                                    let mut hasher = blake3::Hasher::new();
-                                    hasher.update(b"resident:");
-                                    hasher.update(term.as_bytes());
-                                    hasher.update(&target_doc_id.inner().to_le_bytes());
-                                    let unit_hash: [u8; 32] = *hasher.finalize().as_bytes();
-                                    session.record_unit(unit_hash, true);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            ParsedTextTarget::Collection(ref col_ns) => {
-                let col_prefix = if col_ns == "default" {
-                    b"__txt:default:".to_vec()
-                } else if col_ns.starts_with("__txt:") {
-                    col_ns.as_bytes().to_vec()
-                } else {
-                    format!("__txt:{}:", col_ns).into_bytes()
-                };
-
-                let storage = self.index.storage().clone();
-                let col_entries =
-                    block_on_async(async move { storage.scan_prefix(&col_prefix).await })?;
-
-                for (k, v) in col_entries {
-                    let mut hasher = blake3::Hasher::new();
-                    hasher.update(&k);
-                    hasher.update(&v);
-                    let unit_hash: [u8; 32] = *hasher.finalize().as_bytes();
-                    session.record_unit(unit_hash, true);
-                }
+        let resident_terms: HashSet<String> = if allowed_terms.is_empty() {
+            self.index.resident_index.terms().into_iter().collect()
+        } else {
+            allowed_terms.into_iter().collect()
+        };
+        for term in resident_terms {
+            if let Some(list) = self.index.resident_index.get(&term) {
+                let residual = whole_collection
+                    || list
+                        .as_slice()
+                        .iter()
+                        .any(|p| scope_docs.contains(&p.doc_id()));
+                let mut hasher = blake3::Hasher::new();
+                hasher.update(b"resident:");
+                hasher.update(term.as_bytes());
+                session.record_unit(*hasher.finalize().as_bytes(), residual);
             }
         }
 

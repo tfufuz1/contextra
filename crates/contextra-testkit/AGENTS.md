@@ -8,6 +8,7 @@
 | Ring / Klasse | Tooling / `T` |
 | Unsafe | Verboten (`#![forbid(unsafe_code)]`) |
 | Erlaubte interne Deps | `contextra-ports` (`feature = "testkit"`), `contextra-types` |
+| Implementierungsspezifikation (verbindlich, disjunktiv) | [PLAN.md](PLAN.md) *(Sub-Spezifikation aus `docs/SPEC.md` MSA v3.2, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` & `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`)* |
 | Testbefehl | `cargo test -p contextra-testkit --locked` |
 
 ---

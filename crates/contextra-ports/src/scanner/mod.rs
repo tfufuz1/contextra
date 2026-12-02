@@ -64,18 +64,23 @@ pub trait LayerScanner: Send + Sync {
     /// Liefert `ContextraError` bei I/O- oder Verifizierungsfehlern.
     /// # Crash
     /// Reiner Lese- und Messzugriff auf Speicherschichten; verändert niemals persistente Daten.
-    fn scan_units(&self, session: &mut ScanSession, ctx: &crate::RequestContext) -> Result<()>;
+    fn scan_units(
+        &self,
+        session: &mut ScanSession,
+        ctx: &crate::RequestContext,
+        scope: &crate::erasure::ResolvedScope,
+    ) -> Result<()>;
 
     /// Default-Implementierung von `scan`, die `begin`, `scan_units` und `finish` ausführt.
     fn scan(
         &self,
         ctx: &contextra_types::RequestContext,
-        target: ScanTarget,
+        scope: &crate::erasure::ResolvedScope,
         technique: ScanTechnique,
         clock: &dyn Clock,
     ) -> Result<LayerWitness> {
-        let mut session = ScanSession::begin(self.layer(), target, technique);
-        self.scan_units(&mut session, ctx)?;
+        let mut session = ScanSession::begin(self.layer(), scope.plan_hash, technique);
+        self.scan_units(&mut session, ctx, scope)?;
         session.finish(clock)
     }
 }
@@ -84,7 +89,24 @@ pub trait LayerScanner: Send + Sync {
 mod tests {
     use super::*;
     use crate::clock::SystemClock;
+    use crate::erasure::{DocScope, KeyPattern, KeyScope, ResolvedScope, Verdict};
     use crate::{RequestContext, TenantId, TxId};
+    use contextra_types::{EraseTarget, ErasureId, TargetKind};
+
+    fn test_scope() -> ResolvedScope {
+        let tenant = TenantId::try_new(1).unwrap();
+        let target = EraseTarget::Tenant { tenant };
+        let keys = KeyScope::new(vec![(KeyPattern::Prefix(b"t:1:".to_vec()), Verdict::In)])
+            .expect("valid key scope");
+        ResolvedScope::new(
+            ErasureId::new([0xAA; 16]),
+            TargetKind::Tenant,
+            &target,
+            keys,
+            vec![DocScope::Tenant { tenant }],
+            0,
+        )
+    }
 
     struct TestScanner;
 
@@ -93,7 +115,12 @@ mod tests {
             WitnessLayer::LsmMemtable
         }
 
-        fn scan_units(&self, session: &mut ScanSession, _ctx: &RequestContext) -> Result<()> {
+        fn scan_units(
+            &self,
+            session: &mut ScanSession,
+            _ctx: &RequestContext,
+            _scope: &ResolvedScope,
+        ) -> Result<()> {
             session.record_control_match();
             session.record_unit([1u8; 32], false);
             session.record_unit([2u8; 32], false);
@@ -106,10 +133,10 @@ mod tests {
         let clock = SystemClock::new();
         let scanner = TestScanner;
         let ctx = RequestContext::new(TenantId::try_new(1).unwrap(), TxId(100));
-        let target = ScanTarget::new("tenant_1", [0xAA; 32]);
+        let scope = test_scope();
 
         let witness = scanner
-            .scan(&ctx, target, ScanTechnique::Structural, &clock)
+            .scan(&ctx, &scope, ScanTechnique::Structural, &clock)
             .expect("scan should succeed");
 
         assert_eq!(witness.witness_layer(), &WitnessLayer::LsmMemtable);
@@ -122,10 +149,13 @@ mod tests {
     #[test]
     fn test_scan_session_scanned_zero_fails() {
         let clock = SystemClock::new();
-        let target = ScanTarget::new("tenant_1", [0xAA; 32]);
+        let scope = test_scope();
 
-        let mut session =
-            ScanSession::begin(WitnessLayer::LsmMemtable, target, ScanTechnique::Structural);
+        let mut session = ScanSession::begin(
+            WitnessLayer::LsmMemtable,
+            scope.plan_hash,
+            ScanTechnique::Structural,
+        );
         session.record_control_match();
 
         let res = session.finish(&clock);
@@ -135,10 +165,13 @@ mod tests {
     #[test]
     fn test_scan_session_control_matches_zero_fails() {
         let clock = SystemClock::new();
-        let target = ScanTarget::new("tenant_1", [0xAA; 32]);
+        let scope = test_scope();
 
-        let mut session =
-            ScanSession::begin(WitnessLayer::LsmMemtable, target, ScanTechnique::Structural);
+        let mut session = ScanSession::begin(
+            WitnessLayer::LsmMemtable,
+            scope.plan_hash,
+            ScanTechnique::Structural,
+        );
         session.record_unit([1u8; 32], false);
 
         let res = session.finish(&clock);
@@ -148,11 +181,11 @@ mod tests {
     #[test]
     fn test_scan_session_not_measured_empty_reason_fails() {
         let clock = SystemClock::new();
-        let target = ScanTarget::new("tenant_1", [0xAA; 32]);
+        let scope = test_scope();
 
         let session = ScanSession::begin(
             WitnessLayer::LsmMemtable,
-            target,
+            scope.plan_hash,
             ScanTechnique::NotMeasured("".to_string()),
         );
 
@@ -166,11 +199,11 @@ mod tests {
     #[test]
     fn test_digest_is_deterministic_and_changes_with_unit() {
         let clock = SystemClock::new();
-        let target = ScanTarget::new("tenant_1", [0xAA; 32]);
+        let scope = test_scope();
 
         let mut s1 = ScanSession::begin(
             WitnessLayer::LsmMemtable,
-            target.clone(),
+            scope.plan_hash,
             ScanTechnique::Structural,
         );
         s1.record_control_match();
@@ -179,15 +212,18 @@ mod tests {
 
         let mut s2 = ScanSession::begin(
             WitnessLayer::LsmMemtable,
-            target.clone(),
+            scope.plan_hash,
             ScanTechnique::Structural,
         );
         s2.record_control_match();
         s2.record_unit([2u8; 32], false);
         s2.record_unit([1u8; 32], false); // order swapped, should produce same digest due to sorting
 
-        let mut s3 =
-            ScanSession::begin(WitnessLayer::LsmMemtable, target, ScanTechnique::Structural);
+        let mut s3 = ScanSession::begin(
+            WitnessLayer::LsmMemtable,
+            scope.plan_hash,
+            ScanTechnique::Structural,
+        );
         s3.record_control_match();
         s3.record_unit([1u8; 32], false);
         s3.record_unit([3u8; 32], false); // unit changed

@@ -1,68 +1,37 @@
 //! # Contextra Rank (`contextra-rank`)
 //!
 //! **Ring:** Ring 0 (Ranking & Kalibrierung / Kernlogik)
-//! **Klasse:** Rand `[R]`
-//! **Reifegrad:** Experimentell / Aktiv (Kern v1)
+//! **Klasse:** A
+//! **Reifegrad:** stable
 //!
 //! ## Zweck des Crates
-//! Dieses Crate implementiert Methoden zur Fusion, Kalibrierung und Erklärung
+//! Dieses Crate implementiert Methoden zur Fusion und Kalibrierung
 //! von Retrieval-Ergebnissen im Contextra-System. Dazu gehören:
-//! - **4-Signal-Fusion:** Verknüpfung von Vektor-, Text- (BM25), Graph- und
+//! - **Multi-Signal-Fusion:** Verknüpfung von Vektor-, Text- (BM25), Graph- und
 //!   Rerank-Scores mittels reziproker Rangfusion (RRF = Reciprocal Rank Fusion)
 //!   und score-basierter Normalisierung.
 //! - **Kalibrierung:** Umwandlung von Roh-Scores in Wahrscheinlichkeiten via
-//!   Platt-Scaling (logistische Regression) und Isotonische Regression
-//!   (PAVA = Pool-Adjacent Violators Algorithm).
-//! - **Konforme Prädiktion:** Finite-Sample-Abdeckungsgarantien und adaptive
-//!   Schwellenwertanpassung bei Verteilungsverschiebung (Covariate Shift).
-//! - **Drift-Erkennung:** Überwachung von Score-Verteilungen zur Laufzeit.
-//! - **Erklärbarkeit (Explainability):** Umwandlung maschinenlesbarer Herkunftsnachweise
-//!   (`ProvenanceRecord`) in strukturierte und deutschsprachige Erklärungen.
-//! - **DiBud (Discrete Budgeted):** Jederzeit abbrechbare Streaming-Fusion unter Zeit-
-//!   und Kanalbudgets.
+//!   Isotonische Regression (PAVA = Pool-Adjacent Violators Algorithm).
 //!
 //! ## Einbindung und Abhängigkeiten
 //! - **Konsumiert (Ring 0):** `contextra-types` (Domain-Typen), `contextra-ports` (Hardware-Abstraktionen).
-//! - **Wird eingebunden von:** `contextra`, `contextra-db`, `contextra-engine`,
-//!   `contextra-mcp`.
+//! - **Wird eingebunden von:** `contextra`, `contextra-engine`, `contextra-mcp`.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 pub mod calibration;
-pub mod drift;
 pub mod error;
-pub mod explain;
 pub mod fusion;
-pub mod local_types;
-pub mod metrics;
 
+pub use calibration::{calibrate_score, Calibrator, Clock, IsotonicCalibrator};
 pub use error::{RankError, Result};
-pub use local_types::{
-    ConfigFingerprint, DocId, FusionStrategy, FusionWeights, SignalFailurePolicy,
-    SignalFusionStrategies, MAX_SEARCH_K,
-};
-
-#[cfg(feature = "dibud")]
-pub mod dibud;
-
-pub use calibration::{
-    calibrate_score, AdaptiveConformalCalibrator, Calibrator, Clock, ConformalCalibrator,
-    ConformalError, IsotonicCalibrator, PlattScaler, SystemClock,
-};
-#[cfg(feature = "dibud")]
-pub use dibud::{
-    fuse_exact_prefix, fuse_exact_prefix_async, BudgetedChannel, DiBudFusionState, DiBudOutcome,
-    DiBudStep, FusionBudget,
-};
-pub use drift::{DriftDetector, DriftStatus};
-pub use explain::{explain, ExplanationEntry, RetrievalExplanation};
 pub use fusion::{
     apply_resonance_bonus, fuse_search_results_with_strategy, g, modulate_and_renormalize_weights,
     reciprocal_rank_fusion, rrf_fuse, score_normalized_fusion_with_options,
     weighted_reciprocal_rank_fusion, weighted_reciprocal_rank_fusion_mrrf,
     weighted_reciprocal_rank_fusion_with_options, weighted_reciprocal_rank_fusion_with_priority,
-    weights_to_signal_factors, BoundedTopK, GlobalFusionConfig, GlobalFusionStrategy,
-    MetadataMergePriority, ProvenanceBuilder, ProvenanceRecord, ResonanceConfig, ScoredItem,
-    SearchResult, SignalCalibrationContext, SignalContribution, SignalKind,
+    weights_to_signal_factors, BoundedTopK, ConfigFingerprint, DocId, FusionStrategy,
+    FusionWeights, MetadataMergePriority, ProvenanceBuilder, ProvenanceRecord, ResonanceConfig,
+    ScoredItem, SearchResult, SignalCalibrationContext, SignalContribution, SignalFailurePolicy,
+    SignalFusionStrategies, SignalKind, MAX_SEARCH_K,
 };
-pub use metrics::{mean_reciprocal_rank, ndcg_at_k, precision_at_k, recall_at_k, reciprocal_rank};

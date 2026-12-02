@@ -12,8 +12,7 @@
 //! ## Ring-Zugehörigkeit und Zweck
 //! - **Ring 0 (Kern):** Kapselt direkte Betriebssystem-Aufrufe (`libc::fsync`, `libc::fdatasync`,
 //!   `libc::fcntl(F_FULLFSYNC)`, `FlushFileBuffers`).
-//! - **Verwendung im System:** Wird von `contextra-store` (Write-Ahead-Log WAL und LSM-SSTables)
-//!   sowie `contextra-durable-fs` genutzt.
+//! - **Verwendung im System:** Wird von `contextra-store` (Write-Ahead-Log WAL und LSM-SSTables) genutzt.
 //! - **Persistenz & Fehlergarantie (INV-SYS-FSYNC-1):**
 //!   Schlägt ein `fsync`/`fdatasync` fehl, wird sofort ein [`crate::Error::SyncFailed`] bzw.
 //!   [`std::io::Error`] an den Aufrufer propagiert. Es gibt keinen stillen Retry auf demselben

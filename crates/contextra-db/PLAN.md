@@ -1,11 +1,19 @@
 # PLAN.md — `contextra-db` (Rückbau- & Migrationsspezifikation)
 
-> Stand: 2026-12-01 · HEAD: 7c4f50b80 · Normative Basis: docs/SPEC.md (MSA v3.2, E-34), docs/ENTSCHEIDUNGEN.md (Rev. 6), TASKS.md · STATUS: DECOMMISSIONING / AUFLÖSUNG
+> Stand: 2026-12-02 · HEAD: `b792f7f32` (Detail-Analyse `7c4f50b80`) · Normative Basis: `docs/SPEC.md` (MSA v3.2, E-34: §3.2 #1, §9 `R2.4`), `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-28`, `D-30`), `TASKS.md` · STATUS: DECOMMISSIONING / AUFLÖSUNG
+> Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2): `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` (`B-04`, `M-07`), `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` (`P-07`)
 > Entscheidungen `DEC-xx` → `SPEC.md` §1 · Live-Status → `STATUS.md`.
 
 ---
 
-## §1 Verifizierte Ist-Baseline (HEAD `7c4f50b80`)
+### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
+| Quelle & ID | Befund / Vorgabe für `contextra-db` | Ziel-WP | `TASKS.md` |
+| --- | --- | --- | --- |
+| Fehlerinventar `B-04`, `M-07` · `SPEC` §3.2 #1, `D-28`, `D-30` | 2 089 LOC Re-Export-Shim + tote Module (`volatile_vault`, `homeostat`, `pid_latency_controller`, `multistep`) auflösen; `diskann_collection_fallback` löschen (`B-04`); erhaltenswerte Integrationstests konsolidiert nach `crates/contextra/tests/` migrieren; `contextra` & `contextra-bench` direkt auf `contextra-engine` umstellen | `WP-DB-01`–`WP-DB-03` | `R2.4` |
+
+---
+
+## §1 Verifizierte Ist-Baseline (HEAD `b792f7f32`, Basis-Analyse `7c4f50b80`)
 
 - **LOC-Inventar (gemessen via `wc -l`):**
   - `src/*.rs`: **2.089 LOC** über 5 Rust-Dateien (`docs/SPEC.md` §3.2 Nr. 1):

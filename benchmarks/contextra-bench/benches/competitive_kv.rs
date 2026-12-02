@@ -9,7 +9,6 @@ use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criteri
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use redb::{Database as RedbDb, TableDefinition as RedbTableDefinition};
-use sled::Db as SledDb;
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
@@ -122,20 +121,8 @@ fn populate_redb(db: &RedbDb, dataset: &[(Vec<u8>, Vec<u8>)]) {
     write_txn.commit().expect("redb commit failed");
 }
 
-fn create_sled(dir: &Path) -> SledDb {
-    sled::open(dir.join("sled_db")).expect("Failed to create sled database")
-}
-
-fn populate_sled(db: &SledDb, dataset: &[(Vec<u8>, Vec<u8>)]) {
-    for (k, v) in dataset {
-        db.insert(k.as_slice(), v.as_slice())
-            .expect("sled insert failed");
-    }
-    db.flush().expect("sled flush failed");
-}
-
 // ---------------------------------------------------------------------------
-// 3.a) Sequential Write 1M keys: put(tx, k, v) / insert(k, v) / insert(k, v)
+// 3.a) Sequential Write 1M keys: put(tx, k, v) / insert(k, v)
 // ---------------------------------------------------------------------------
 fn bench_sequential_write_1m(c: &mut Criterion) {
     let rt = Runtime::new().expect("Tokio runtime creation failed");
@@ -200,31 +187,11 @@ fn bench_sequential_write_1m(c: &mut Criterion) {
         });
     });
 
-    // sled
-    group.bench_function(BenchmarkId::new("sled", WRITE_KEY_COUNT), |b| {
-        b.iter_custom(|iters| {
-            let mut total_duration = Duration::ZERO;
-            for _ in 0..iters {
-                let tmp = TempDir::new().expect("TempDir failed");
-                let db = create_sled(tmp.path());
-                let start = Instant::now();
-                for (k, v) in &dataset {
-                    db.insert(k.as_slice(), v.as_slice())
-                        .expect("sled insert failed");
-                }
-                db.flush().expect("sled flush failed");
-                total_duration += start.elapsed();
-                black_box(db);
-            }
-            total_duration
-        });
-    });
-
     group.finish();
 }
 
 // ---------------------------------------------------------------------------
-// 3.b) Random Read 100k keys: get(&k) / get(&k) / get(&k)
+// 3.b) Random Read 100k keys: get(&k) / get(&k)
 // ---------------------------------------------------------------------------
 fn bench_random_read_100k(c: &mut Criterion) {
     let rt = Runtime::new().expect("Tokio runtime creation failed");
@@ -248,10 +215,6 @@ fn bench_random_read_100k(c: &mut Criterion) {
     let db_redb = create_redb(tmp_redb.path());
     populate_redb(&db_redb, &dataset);
 
-    let tmp_sled = TempDir::new().expect("TempDir failed");
-    let db_sled = create_sled(tmp_sled.path());
-    populate_sled(&db_sled, &dataset);
-
     // Contextra-LSM
     group.bench_function(BenchmarkId::new("Contextra-LSM", READ_KEY_COUNT), |b| {
         b.to_async(&rt).iter(|| async {
@@ -271,16 +234,6 @@ fn bench_random_read_100k(c: &mut Criterion) {
                 .expect("redb open_table failed");
             for k in &read_keys {
                 let res = table.get(k.as_slice()).expect("redb get failed");
-                black_box(res);
-            }
-        });
-    });
-
-    // sled
-    group.bench_function(BenchmarkId::new("sled", READ_KEY_COUNT), |b| {
-        b.iter(|| {
-            for k in &read_keys {
-                let res = db_sled.get(k.as_slice()).expect("sled get failed");
                 black_box(res);
             }
         });
@@ -377,35 +330,6 @@ fn bench_mixed_50_50(c: &mut Criterion) {
         });
     });
 
-    // sled
-    group.bench_function(BenchmarkId::new("sled", MIXED_OP_COUNT), |b| {
-        b.iter_custom(|iters| {
-            let mut total_duration = Duration::ZERO;
-            for _ in 0..iters {
-                let tmp = TempDir::new().expect("TempDir failed");
-                let db = create_sled(tmp.path());
-                populate_sled(&db, &base_dataset);
-
-                let start = Instant::now();
-                for op in &ops {
-                    match op {
-                        KvOp::Read(k) => {
-                            let res = db.get(k.as_slice()).expect("sled get failed");
-                            black_box(res);
-                        }
-                        KvOp::Write(k, v) => {
-                            db.insert(k.as_slice(), v.as_slice())
-                                .expect("sled insert failed");
-                        }
-                    }
-                }
-                total_duration += start.elapsed();
-                black_box(db);
-            }
-            total_duration
-        });
-    });
-
     group.finish();
 }
 
@@ -435,10 +359,6 @@ fn bench_scan_10k_range(c: &mut Criterion) {
     let db_redb = create_redb(tmp_redb.path());
     populate_redb(&db_redb, &dataset);
 
-    let tmp_sled = TempDir::new().expect("TempDir failed");
-    let db_sled = create_sled(tmp_sled.path());
-    populate_sled(&db_sled, &dataset);
-
     // Contextra-LSM
     group.bench_function(BenchmarkId::new("Contextra-LSM", SCAN_RANGE_LIMIT), |b| {
         b.to_async(&rt).iter(|| async {
@@ -467,20 +387,6 @@ fn bench_scan_10k_range(c: &mut Criterion) {
             let mut count = 0;
             for item in range.take(SCAN_RANGE_LIMIT) {
                 let pair = item.expect("redb row decode failed");
-                black_box(pair);
-                count += 1;
-            }
-            black_box(count);
-        });
-    });
-
-    // sled
-    group.bench_function(BenchmarkId::new("sled", SCAN_RANGE_LIMIT), |b| {
-        b.iter(|| {
-            let range = db_sled.range(start_key.as_slice()..end_key.as_slice());
-            let mut count = 0;
-            for item in range.take(SCAN_RANGE_LIMIT) {
-                let pair = item.expect("sled row decode failed");
                 black_box(pair);
                 count += 1;
             }
@@ -537,13 +443,6 @@ fn bench_recovery_time_1m(c: &mut Criterion) {
         populate_redb(&db, &dataset);
     }
 
-    let tmp_sled = TempDir::new().expect("TempDir failed");
-    let sled_path = tmp_sled.path().join("sled_db");
-    {
-        let db = sled::open(&sled_path).expect("Failed to create sled database");
-        populate_sled(&db, &dataset);
-    }
-
     // Contextra-LSM Recovery
     group.bench_function(BenchmarkId::new("Contextra-LSM", WRITE_KEY_COUNT), |b| {
         b.to_async(&rt).iter(|| async {
@@ -577,23 +476,6 @@ fn bench_recovery_time_1m(c: &mut Criterion) {
                 }
                 Err(err) => {
                     eprintln!("[WARN] redb recovery benchmark iteration failed: {err}");
-                }
-            }
-        });
-    });
-
-    // sled Recovery
-    group.bench_function(BenchmarkId::new("sled", WRITE_KEY_COUNT), |b| {
-        b.iter(|| {
-            let start = Instant::now();
-            match sled::open(&sled_path) {
-                Ok(db) => {
-                    let elapsed = start.elapsed();
-                    black_box(db);
-                    black_box(elapsed);
-                }
-                Err(err) => {
-                    eprintln!("[WARN] sled recovery benchmark iteration failed: {err}");
                 }
             }
         });

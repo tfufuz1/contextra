@@ -8,6 +8,7 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 description = "Contextra — Embedded hybrid-search for AI agents"
+autotests = false
 
 [package.metadata.contextra]
 ring = "3"
@@ -33,7 +34,7 @@ tokio = { workspace = true, features = ["full", "test-util"] }
 tempfile = { workspace = true }
 criterion = { version = "0.5", features = ["async_tokio", "html_reports"] }
 proptest = "1.4"
-contextra-vector = { workspace = true, features = ["experimental-diskann"] }
+contextra-vector = { workspace = true }
 contextra-testkit = { workspace = true }
 contextra-store = { workspace = true }
 contextra-graph = { workspace = true }
@@ -45,7 +46,6 @@ contextra-rank = { workspace = true }
 default = []
 bench = []
 reranking = []
-experimental-diskann = ["contextra-vector/experimental-diskann"]
 background-maintenance = ["contextra-engine/background-maintenance"]
 graph-connectivity-health = ["contextra-engine/graph-connectivity-health"]
 coherence-bonus-fusion = []
@@ -59,8 +59,12 @@ name = "quickstart"
 name = "hybrid_search"
 
 [[test]]
-name = "diskann_collection_fallback"
-required-features = ["experimental-diskann"]
+name = "integration"
+path = "tests/integration.rs"
+
+[[test]]
+name = "loom_relate_n_ary"
+path = "tests/loom_relate_n_ary.rs"
 
 [[example]]
 name = "collections"

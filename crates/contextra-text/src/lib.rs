@@ -69,10 +69,7 @@ pub use domain::{DomainVocabulary, LegalDomainVocabulary, MedicalDomainVocabular
 #[cfg(feature = "types-compat")]
 pub use erasure::{TextErasure, TextErasureConfig, TextTxSource};
 #[cfg(feature = "types-compat")]
-pub use inverted::{
-    text_purger, text_scanner, BM25MorphIndex, InvertedIndex, Language, PurgeReport, TextPurger,
-    TextScanner,
-};
+pub use inverted::{text_scanner, BM25MorphIndex, InvertedIndex, Language, TextScanner};
 pub use morphology::{normalize_umlauts, GermanCompoundSplitter, MorphologicalTokenizer};
 pub use posting_list::{Posting, PostingList, ResidentPostingIndex};
 #[cfg(feature = "types-compat")]

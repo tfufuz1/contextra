@@ -1,12 +1,24 @@
 # PLAN.md — `contextra-crypto`
 
-> **Stand:** 2026-12-01 · **Basis-HEAD:** `7c4f50b80` · **Ring / Klasse / Reife:** Ring 0 / Klasse A / `beta` (`capabilities.toml`)
+> **Stand:** 2026-12-02 · **Basis-HEAD:** `b792f7f32` · **Ring / Klasse / Reife:** Ring 0 / Klasse A / `beta` (`capabilities.toml`)
 > **Normative Basis:** `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`: §3.1, §3.2 #3, §4 `R-1`/`R-2`/`R-6`/`R-7`/`R-9`, §6.2 `S-04`, §8.1, §9 `R0.1`/`R0.2`/`R1.1`/`R1.3`), `docs/ENTSCHEIDUNGEN.md` (Rev. 6: `D-29`, `D-31`, `D-34`), `capabilities.toml`.
+> **Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2):** `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` (`D-06`, `G-02`, `G-03`, `G-04`, `M-07`), `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` (`G-02`, `G-03`, `G-04`, `WP-P0-2`, `WP-5`).
 > **Pfad-Konvention:** Pfade relativ zu `crates/contextra-crypto/`, sofern nicht mit `crates/` beginnend. Status & Locks: [`STATUS.md`](STATUS.md).
 
 ---
 
-## 1. Baseline & Evidenz (`HEAD 7c4f50b80`)
+### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
+| Quelle & ID | Befund / Vorgabe für `contextra-crypto` | Ziel-WP | `TASKS.md` |
+| --- | --- | --- | --- |
+| Fehlerinventar `M-07`, `G-02`, `G-03` · Audit `WP-P0-2` · `SPEC` §3.2 #3, `D-29`, `E-34` | ~4,35k LOC tote Compliance-/Proof-Module (`deletion_proof/`, `kv_shredding.rs`, `revocation_log.rs`, `audit_chain.rs`, `ed25519_proof.rs` inkl. `RUSTSEC-2026-0620`, `lru` `RUSTSEC-2026-0253`, `kdf::*`, `default = ["legacy-erasure", "test-utils"]`) löschen; `KeyManager`, `WalHmac` (`MFW3`) sowie `hkdf_expand`/`ledger_mac` (~30 LOC für `StoreErasureKernel`) behalten; 34 Clippy-Fehler beheben | `WP-01`, `WP-02` | `R0.2` |
+| Fehlerinventar `G-04` · `SPEC` §4 `R-9` | `autotests = false` (`Cargo.toml:8`, `[[test]] = 1` `integration.rs` ab `faa991a9d` umgesetzt); Legacy-Tests/-Bench/-Fuzz bereinigen; `0` reale Prod-Panics | `WP-03` | `R0.1`, `R0.2` |
+| Fehlerinventar `D-06`, `G-03` · `SPEC` §4 `R-6`, `R-7` | `From<CryptoError> for ContextraError` an `Box<str>` (`size_of <= 24 B`) anpassen; `bincode` restlos entfernen (`ignore = []` in `deny.toml`) | `WP-04` | `R1.1`, `R1.3` |
+
+---
+
+## 1. Baseline & Evidenz (`HEAD b792f7f32`, Basis-Analyse `7c4f50b80`)
+
+*(Hinweis zum Fortschritt seit `7c4f50b80`: Commit `faa991a9d` hat `Cargo.toml:8` auf `autotests = false` gestellt und `tests/integration.rs` ergänzt; der Rückbau der Legacy-Tests und Module (`WP-01`–`WP-03`) steht noch aus.)*
 
 Quelle: `evidence/bench-20261201T030735Z-868a64362/` (`summary.md`, `failures.md`, `logs/{002,037,038,040,042,043}*`) und statische Code-Prüfung am `HEAD 7c4f50b80`:
 

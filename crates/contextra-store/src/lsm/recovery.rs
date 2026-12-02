@@ -234,7 +234,6 @@ impl LsmStorage {
                 Arc::clone(&health),
                 Arc::clone(&clock_lock),
                 &key_source,
-                None,
             )
             .await
             .map_err(|e| ContextraError::Storage(format!("Erasure kernel open failed: {e}")))?;
@@ -758,7 +757,6 @@ impl LsmStorage {
             commit_mutex,
             flush_mutex,
             catalog_mutex,
-            flush_purge_fence: super::fence::FlushPurgeFence::new(),
             pending_sealed_wals,
             cancel_token,
             task_tracker,

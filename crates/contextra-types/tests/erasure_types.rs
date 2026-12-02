@@ -249,7 +249,6 @@ fn tst_types_03_golden_bytes_and_json_contract() {
         requested_at: 100,
         gated_at: Some(200),
         sealed_at: Some(300),
-        ledger_index: Some(42),
     };
     let s_json: serde_json::Value = serde_json::to_value(&status).unwrap();
     let obj = s_json.as_object().unwrap();
@@ -262,7 +261,6 @@ fn tst_types_03_golden_bytes_and_json_contract() {
         "requested_at",
         "gated_at",
         "sealed_at",
-        "ledger_index",
     ] {
         assert!(obj.contains_key(field), "missing field {field}");
     }
@@ -439,7 +437,6 @@ fn tst_types_06_status_json_no_target_bytes() {
         requested_at: 1,
         gated_at: Some(2),
         sealed_at: None,
-        ledger_index: None,
     };
     let json = serde_json::to_string(&status).unwrap();
     assert!(!json.contains("secret_collection"));
@@ -498,7 +495,6 @@ fn tst_types_09_erasure_error_kind_exhaustive() {
         (ErasureError::NotFound, LayerErrorKind::Permanent),
         (ErasureError::InvalidTransition, LayerErrorKind::Permanent),
         (ErasureError::JournalPoisoned, LayerErrorKind::Poisoned),
-        (ErasureError::LedgerCorrupt, LayerErrorKind::Permanent),
         (ErasureError::Busy { active: 4 }, LayerErrorKind::Retryable),
         (
             ErasureError::InsufficientSpace {

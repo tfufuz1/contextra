@@ -1,10 +1,6 @@
 //! Test suite verifying zero-panic and deterministic behavior for NaN and Infinity float inputs.
 
-use contextra_rank::calibration::{
-    AdaptiveConformalCalibrator, ConformalCalibrator, ConformalError, IsotonicCalibrator,
-    PlattScaler,
-};
-use contextra_rank::drift::{DriftDetector, DriftStatus};
+use contextra_rank::calibration::IsotonicCalibrator;
 use contextra_rank::fusion::{
     apply_resonance_bonus, g, modulate_and_renormalize_weights, reciprocal_rank_fusion,
     ProvenanceBuilder, ResonanceConfig, SearchResult,
@@ -34,65 +30,6 @@ fn test_isotonic_calibrator_nan_inf_safety() {
     assert!(cal.calibrated_probability(f32::INFINITY).is_some());
     assert!(cal.calibrated_probability(f32::NEG_INFINITY).is_some());
     assert!(cal.calibrated_probability(0.5).is_some());
-}
-
-// Testet das erwartete Verhalten und mathematische Invarianten.
-#[test]
-fn test_platt_scaler_nan_inf_safety() {
-    let bad_scaler = PlattScaler::new(f32::NAN, 1.0);
-    assert!(bad_scaler.is_identity());
-
-    let scaler = PlattScaler::new(2.0, -1.0);
-    assert_eq!(scaler.predict(f32::NAN), 0.5);
-    assert_eq!(scaler.predict(f32::INFINITY), 0.5);
-    assert_eq!(scaler.predict(f32::NEG_INFINITY), 0.5);
-    assert_eq!(scaler.transform(f32::NAN), 0.5);
-}
-
-// Testet das erwartete Verhalten und mathematische Invarianten.
-#[test]
-fn test_conformal_calibrator_nan_inf_safety() {
-    assert!(matches!(
-        AdaptiveConformalCalibrator::new(f32::NAN),
-        Err(ConformalError::Alpha(_))
-    ));
-    assert!(matches!(
-        AdaptiveConformalCalibrator::new(f32::INFINITY),
-        Err(ConformalError::Alpha(_))
-    ));
-
-    if let Ok(mut cal) = AdaptiveConformalCalibrator::new(0.1) {
-        assert!(matches!(
-            cal.update(f32::NAN, 1.0),
-            Err(ConformalError::NonConformityScore(_))
-        ));
-        assert!(matches!(
-            cal.update(0.5, f32::NAN),
-            Err(ConformalError::PropensityWeight(_))
-        ));
-        assert!(matches!(
-            cal.update(0.5, -1.0),
-            Err(ConformalError::PropensityWeight(_))
-        ));
-    }
-}
-
-// Testet das erwartete Verhalten und mathematische Invarianten.
-#[test]
-fn test_drift_detector_nan_inf_safety() {
-    let mut detector = DriftDetector::new(10, f32::NAN);
-    detector.set_baseline(f32::NAN);
-    detector.set_baseline(f32::INFINITY);
-
-    let status = detector.observe(f32::NAN);
-    assert_eq!(status, DriftStatus::InsufficientData);
-
-    detector.set_baseline(0.5);
-    for _ in 0..10 {
-        detector.observe(0.5);
-    }
-
-    assert_eq!(detector.overall_drift_status(), "stabil");
 }
 
 // Testet das erwartete Verhalten und mathematische Invarianten.

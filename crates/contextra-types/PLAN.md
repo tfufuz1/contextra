@@ -1,6 +1,7 @@
 # PLAN.md — `contextra-types`: Disjunkte Implementierungs- & Optimierungsspezifikation
 
-> **Stand:** 2026-12-01 · **HEAD:** `7c4f50b80` · **Normative Basis:** `docs/SPEC.md` (MSA v3.2, Erratum `E-34`), `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-01`–`D-37`), `TASKS.md`
+> **Stand:** 2026-12-02 · **HEAD:** `b792f7f32` · **Normative Basis:** `docs/SPEC.md` (MSA v3.2, Erratum `E-34`), `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-01`–`D-37`), `TASKS.md`
+> **Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2):** `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md`, `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`
 > **Ring / Klasse:** `0/B` · **Unsafe-Status:** `#![forbid(unsafe_code)]` (`src/lib.rs:26`, `src/witness.rs:20`)
 > **Interne Deps IST:** `[]` (0 interne Kanten, `Cargo.toml:20-29`) · **SOLL:** `[]` (`capabilities.toml:235-246`, `docs/SPEC.md` §3.1)
 > **`TASKS.md`-Phasen:** `R0.1`, `R0.3a`, `R1.1`, `R1.2`, `R2.4`
@@ -8,7 +9,19 @@
 
 ---
 
-## §1 Verifizierte Ist-Baseline & Evidenz (HEAD `7c4f50b80`)
+### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
+| Quelle & ID | Befund / Vorgabe für `contextra-types` | Ziel-WP | `TASKS.md` |
+| --- | --- | --- | --- |
+| Fehlerinventar `G-01` · `SPEC` §4 `R-9`, §8.1 | `cargo fmt` grün; `autotests = false` (`Cargo.toml:8`, 1 `[[test]]`-Binary `integration.rs` ab `faa991a9d` umgesetzt) | `WP-01` | `R0.1` |
+| Fehlerinventar `M-07` · `SPEC` §3.2 #2, §5, `D-34` Rev. 6 (`E-34`) | Compliance-/Ledger-Altlasten (`ErasureProfile`, `CheckpointTaintPolicy`, `LedgerCorrupt`, `GateId` etc.) entfernen; schlanken Löschkern inkl. `ContextraError::Erased` behalten | `WP-02` | `R0.3a` |
+| Fehlerinventar `D-04`, `D-07`, `G-03`, `G-04` · `SPEC` §4 `R-6`/`R-7`, §6.2 | `size_of::<ContextraError>() <= 24` (`Box<str>` + geboxte Details), neue Varianten `Poisoned`, `DurabilityOutcomeUnknown`, `DirSyncUnavailable`; `bincode` raus; 68 Test-Panics verifiziert (`0` in Produktion); `DurabilityMode` kanonisieren | `WP-03`, `WP-04` | `R1.1`, `R1.2` |
+| Fehlerinventar `P-08` · `SPEC` §7.1, §7.2, `D-37` | `TenantId::DEFAULT = TenantId(1)` (statt `0`), `FusionWeights::default()` mit RRF-Pfad abstimmen | `WP-05` | `R2.4` |
+
+---
+
+## §1 Verifizierte Ist-Baseline & Evidenz (HEAD `b792f7f32`, Basis-Analyse `7c4f50b80`)
+
+*(Hinweis zum Fortschritt seit `7c4f50b80`: In `faa991a9d` wurde `autotests = false` in `Cargo.toml:8` samt konsolidiertem `[[test]] name = "integration"` ergänzt; die `cargo fmt`-Prüfung und die fachlichen WPs `WP-02`–`WP-05` bleiben zu verifizieren.)*
 
 | Mess- / Prüfbereich | IST-Befund am HEAD `7c4f50b80` | Verifizierter Beleg (`Datei:Zeile` / Quelle) | Zielzustand (SOLL) |
 | --- | --- | --- | --- |

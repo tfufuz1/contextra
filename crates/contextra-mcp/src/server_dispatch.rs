@@ -189,18 +189,6 @@ impl McpServer {
                             }
                         },
                         {
-                            "name": "contextra_forget",
-                            "description": "Delete a document without verification receipt (Alias for contextra_delete).",
-                            "inputSchema": {
-                                "type": "object",
-                                "properties": {
-                                    "id":         { "type": "string" },
-                                    "collection": { "type": "string", "default": "default" }
-                                },
-                                "required": ["id"]
-                            }
-                        },
-                        {
                             "name": "contextra_collections",
                             "description": "List all collections.",
                             "inputSchema": {
@@ -249,12 +237,11 @@ impl McpServer {
                         },
                         {
                             "name": "contextra_create_collection",
-                            "description": "Create a new collection with specified DeploymentTier and optional auto_extraction mode.",
+                            "description": "Create a new collection with optional auto_extraction mode.",
                             "inputSchema": {
                                 "type": "object",
                                 "properties": {
                                     "collection":      { "type": "string" },
-                                    "deployment_tier": { "type": "string", "enum": ["EdgeMinimal", "PowerUserLocal", "EnterpriseShared", "EnterpriseRegulated"], "default": "PowerUserLocal" },
                                     "auto_extraction": { "type": "string", "enum": ["enabled", "disabled"] }
                                 },
                                 "required": ["collection"]
@@ -335,7 +322,6 @@ impl McpServer {
             "contextra_search"
             | "contextra_insert"
             | "contextra_get"
-            | "contextra_forget"
             | "contextra_collections"
             | "contextra_upsert"
             | "contextra_delete"

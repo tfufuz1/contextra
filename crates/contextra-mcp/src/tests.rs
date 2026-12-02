@@ -89,17 +89,20 @@ async fn test_tools_list_returns_all_tools() {
         .unwrap() // unwrap
         .clone();
     let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
-    assert_eq!(tools.len(), 10);
+    assert_eq!(tools.len(), 12);
     assert!(names.contains(&"contextra_search"));
     assert!(names.contains(&"contextra_insert"));
     assert!(names.contains(&"contextra_get"));
-    assert!(names.contains(&"contextra_forget"));
+    assert!(!names.contains(&"contextra_forget"));
     assert!(names.contains(&"contextra_collections"));
     assert!(names.contains(&"contextra_explain"));
     assert!(names.contains(&"contextra_upsert"));
     assert!(names.contains(&"contextra_delete"));
     assert!(names.contains(&"contextra_create_collection"));
     assert!(names.contains(&"contextra_drop_collection"));
+    assert!(names.contains(&"contextra_erase"));
+    assert!(names.contains(&"contextra_erase_status"));
+    assert!(names.contains(&"contextra_erase_dry_run"));
 
     // Dynamic assertion: every tool returned in tools/list MUST NOT classify as CodeExecution (INV-MCP-CLASSIFY-1)
     for name in &names {
@@ -167,7 +170,6 @@ async fn test_inv_mcp_classify_1_tools_list_classification_completeness_and_mapp
         ("contextra_search", ToolCategory::DatabaseRead),
         ("contextra_insert", ToolCategory::DatabaseWrite),
         ("contextra_get", ToolCategory::DatabaseRead),
-        ("contextra_forget", ToolCategory::DatabaseWrite),
         ("contextra_collections", ToolCategory::DatabaseRead),
         ("contextra_explain", ToolCategory::DatabaseRead),
         ("contextra_upsert", ToolCategory::DatabaseWrite),
@@ -229,52 +231,39 @@ async fn test_inv_mcp_classify_1_tools_list_classification_completeness_and_mapp
 }
 
 #[tokio::test]
-async fn test_contextra_forget_single_doc() {
+async fn test_contextra_forget_removed_and_rejected() {
+    use crate::sandbox::McpSandbox;
+
+    // 1. Removed alias must not classify as a registered tool
+    assert!(
+        McpSandbox::try_classify_method("contextra_forget").is_err(),
+        "contextra_forget must no longer be registered in TOOL_REGISTRY"
+    );
+
     let (server, _tmp) = create_mock_server_with_write(true).await;
 
-    // 1. Insert document
-    let insert_req = make_request(
-        "contextra_insert",
-        json!({
-            "id": "forget_doc_1",
-            "text": "Secret data to forget",
-            "collection": "default"
-        }),
+    // 2. Direct RPC method dispatch must return -32601 Method not found
+    let direct_req = make_request(
+        "contextra_forget",
+        json!({ "collection": "default", "id": "doc_1" }),
     );
-    let resp = server.handle(insert_req).await;
-    assert!(resp.error.is_none());
+    let direct_resp = server.handle(direct_req).await;
+    let err = direct_resp
+        .error
+        .expect("expected -32601 error for removed contextra_forget");
+    assert_eq!(err.code, -32601);
 
-    // 2. Forget single doc via alias contextra_forget (same as contextra_delete)
-    let forget_req = make_request(
+    // 3. tools/call dispatch must fail closed with isError = true
+    let call_req = make_request(
         "tools/call",
         json!({
             "name": "contextra_forget",
-            "arguments": {
-                "collection": "default",
-                "id": "forget_doc_1"
-            }
+            "arguments": { "collection": "default", "id": "doc_1" }
         }),
     );
-    let resp_f = server.handle(forget_req).await;
-    assert!(resp_f.error.is_none());
-    let res_f = serde_json::to_value(&resp_f).unwrap();
-    assert_ne!(res_f["result"]["isError"], true);
-    let text = res_f["result"]["content"][0]["text"].as_str().unwrap();
-    let json_res: serde_json::Value = serde_json::from_str(text).unwrap();
-    assert_eq!(json_res["ok"], true);
-    assert_eq!(json_res["deleted"], true);
-    assert_eq!(json_res["id"], "forget_doc_1");
-
-    // 3. Verify contextra_get returns null
-    let get_req = make_request(
-        "contextra_get",
-        json!({
-            "id": "forget_doc_1",
-            "collection": "default"
-        }),
-    );
-    let resp_g = server.handle(get_req).await;
-    assert_eq!(resp_g.result.unwrap(), serde_json::Value::Null);
+    let call_resp = server.handle(call_req).await;
+    let call_val = serde_json::to_value(&call_resp).unwrap();
+    assert_eq!(call_val["result"]["isError"], true);
 }
 
 #[tokio::test]
@@ -604,7 +593,6 @@ async fn test_create_collection_with_auto_extraction_param() {
             "name": "contextra_create_collection",
             "arguments": {
                 "collection": "disabled_ae_col",
-                "deployment_tier": "PowerUserLocal",
                 "auto_extraction": "disabled"
             }
         }),
@@ -625,7 +613,6 @@ async fn test_create_collection_with_auto_extraction_param() {
             "name": "contextra_create_collection",
             "arguments": {
                 "collection": "enabled_ae_col",
-                "deployment_tier": "EnterpriseRegulated",
                 "auto_extraction": "enabled"
             }
         }),
@@ -639,14 +626,13 @@ async fn test_create_collection_with_auto_extraction_param() {
     assert_eq!(json2["collection"], "enabled_ae_col");
     assert_eq!(json2["auto_extraction"], "enabled");
 
-    // 3. Create collection omitting auto_extraction (inherits tier default: "disabled" for EnterpriseRegulated)
+    // 3. Create collection omitting auto_extraction (defaults to "disabled")
     let req3 = make_request(
         "tools/call",
         json!({
             "name": "contextra_create_collection",
             "arguments": {
-                "collection": "default_ae_col",
-                "deployment_tier": "EnterpriseRegulated"
+                "collection": "default_ae_col"
             }
         }),
     );

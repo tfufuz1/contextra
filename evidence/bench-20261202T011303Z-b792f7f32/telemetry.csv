@@ -1,0 +1,33 @@
+schritt,status,qualitaet,temp_vor_c,temp_peak_c,temp_nach_c,swap_io_seiten,major_faults,governor,rss_mb,gruende
+bench__bench__competitive_kv,PARTIAL,DEGRADED,77.5,98.1,82.2,74,242,performance,956.8,leichtes Swap-Paging waehrend Messung (74 Seiten); Thermik-Spitze 98.1 C >= 88.0 C; CPU-Boost aktiv
+bench__checkpoint__checkpoint_bench,PASS,DEGRADED,77.5,99.1,93.4,0,31,performance,473.7,"Thermik-Spitze 99.1 C >= 88.0 C; ruhender Desktop-Swap (1277 MiB belegt, 0 Seiten I/O); CPU-Boost aktiv"
+bench__crypto__crypto_benchmarks,PASS,DEGRADED,79.1,98.6,94.6,0,21,performance,121.8,"Thermik-Spitze 98.6 C >= 88.0 C; ruhender Desktop-Swap (1277 MiB belegt, 0 Seiten I/O); CPU-Boost aktiv"
+bench__graph__binary_edge_regression,PARTIAL,DEGRADED,80.2,104.2,92.6,26,106,performance,101.4,leichtes Swap-Paging waehrend Messung (26 Seiten); Thermik-Spitze 104.2 C >= 88.0 C; CPU-Boost aktiv
+bench__graph__csr_traversal_bench,PASS,DEGRADED,78.1,100.0,94.8,2,24,performance,83.7,leichtes Swap-Paging waehrend Messung (2 Seiten); Thermik-Spitze 100.0 C >= 88.0 C; CPU-Boost aktiv
+bench__mvcc__mvcc_bench,PASS,INVALID,80.4,101.4,94.0,313,441,performance,217.7,aktives Swap-Thrashing waehrend Messung (313 Seiten); Thermik-Spitze 101.4 C >= 88.0 C; CPU-Boost aktiv
+bench__rank__rank_bench,PASS,DEGRADED,79.6,101.1,91.1,0,26,performance,95.2,"Thermik-Spitze 101.1 C >= 88.0 C; ruhender Desktop-Swap (1277 MiB belegt, 0 Seiten I/O); CPU-Boost aktiv"
+bench__simd__simd_bench,PASS,DEGRADED,81.5,103.9,94.6,27,59,performance,65.2,leichtes Swap-Paging waehrend Messung (27 Seiten); Thermik-Spitze 103.9 C >= 88.0 C; CPU-Boost aktiv
+bench__store__block_cache_bench,PASS,DEGRADED,80.2,90.5,88.8,0,25,performance,64.0,"Thermik-Spitze 90.5 C >= 88.0 C; ruhender Desktop-Swap (1277 MiB belegt, 0 Seiten I/O); CPU-Boost aktiv"
+bench__store__lsm_commit_probe_bench,PASS,DEGRADED,63.6,77.6,68.6,1,40,performance,61.8,leichtes Swap-Paging waehrend Messung (1 Seiten); CPU-Boost aktiv
+bench__store__lsm_concurrency_bench,PASS,CLEAN,53.5,73.4,58.8,0,40,performance,72.8,"ruhender Desktop-Swap (1277 MiB belegt, 0 Seiten I/O); CPU-Boost aktiv"
+bench__store__memtable_bench,PASS,DEGRADED,58.9,94.1,88.9,1,32,performance,62.1,leichtes Swap-Paging waehrend Messung (1 Seiten); Thermik-Spitze 94.1 C >= 88.0 C; CPU-Boost aktiv
+bench__store__redb_comparative_bench,PASS,DEGRADED,63.8,97.2,64.8,0,69,performance,87.9,"Thermik-Spitze 97.2 C >= 88.0 C; ruhender Desktop-Swap (1277 MiB belegt, 0 Seiten I/O); CPU-Boost aktiv"
+bench__store__sstable_bench,PASS,DEGRADED,64.8,99.9,97.4,0,34,performance,70.0,"Thermik-Spitze 99.9 C >= 88.0 C; ruhender Desktop-Swap (1277 MiB belegt, 0 Seiten I/O); CPU-Boost aktiv"
+bench__store__wal_bench,PASS,DEGRADED,78.1,99.1,63.2,4,48,performance,70.5,leichtes Swap-Paging waehrend Messung (4 Seiten); Thermik-Spitze 99.1 C >= 88.0 C; CPU-Boost aktiv
+bench__sys__sys_bench,PASS,DEGRADED,63.2,88.1,88.1,0,22,performance,63.4,"Thermik-Spitze 88.1 C >= 88.0 C; ruhender Desktop-Swap (1277 MiB belegt, 0 Seiten I/O); CPU-Boost aktiv"
+bench__testkit__testkit_bench,PASS,DEGRADED,78.5,100.5,93.9,0,30,performance,59.6,"Thermik-Spitze 100.5 C >= 88.0 C; ruhender Desktop-Swap (1277 MiB belegt, 0 Seiten I/O); CPU-Boost aktiv"
+bench__text__text_bench,PASS,DEGRADED,79.5,100.0,93.1,0,44,performance,65.2,"Thermik-Spitze 100.0 C >= 88.0 C; ruhender Desktop-Swap (1277 MiB belegt, 0 Seiten I/O); CPU-Boost aktiv"
+bench__types__types_bench,FAIL,CLEAN,78.8,78.9,78.9,0,20,performance,58.5,"ruhender Desktop-Swap (1277 MiB belegt, 0 Seiten I/O); CPU-Boost aktiv"
+bench__vector__acorn_vs_post_filter,PASS,DEGRADED,78.8,100.6,93.6,0,12,performance,64.2,"Thermik-Spitze 100.6 C >= 88.0 C; ruhender Desktop-Swap (1277 MiB belegt, 0 Seiten I/O); CPU-Boost aktiv"
+bench__vector__audit_benchmarks,INFO,DEGRADED,79.2,103.9,90.2,2,22,performance,196.9,leichtes Swap-Paging waehrend Messung (2 Seiten); Thermik-Spitze 103.9 C >= 88.0 C; CPU-Boost aktiv
+bench__vector__contention_bench,INFO,DEGRADED,80.6,94.0,88.5,0,14,performance,66.6,"Thermik-Spitze 94.0 C >= 88.0 C; ruhender Desktop-Swap (1277 MiB belegt, 0 Seiten I/O); CPU-Boost aktiv"
+bench__vector__distance_bench,PASS,DEGRADED,78.9,104.8,93.6,3,35,performance,70.8,leichtes Swap-Paging waehrend Messung (3 Seiten); Thermik-Spitze 104.8 C >= 88.0 C; CPU-Boost aktiv
+bench__vector__distance_nan_impact_bench,PASS,DEGRADED,79.2,99.5,95.0,0,29,performance,61.5,"Thermik-Spitze 99.5 C >= 88.0 C; ruhender Desktop-Swap (1277 MiB belegt, 0 Seiten I/O); CPU-Boost aktiv"
+bench__vector__filtered_search_selectivity_bench,PASS,DEGRADED,80.6,101.5,92.2,0,25,performance,306.4,"Thermik-Spitze 101.5 C >= 88.0 C; ruhender Desktop-Swap (1277 MiB belegt, 0 Seiten I/O); CPU-Boost aktiv"
+bench__vector__flush_threshold_amplification,INFO,CLEAN,77.9,77.9,77.6,0,5,performance,61.4,"ruhender Desktop-Swap (1277 MiB belegt, 0 Seiten I/O); CPU-Boost aktiv"
+bench__vector__hnsw_bench,PASS,DEGRADED,77.5,95.5,91.6,0,24,performance,137.5,"Thermik-Spitze 95.5 C >= 88.0 C; ruhender Desktop-Swap (1277 MiB belegt, 0 Seiten I/O); CPU-Boost aktiv"
+bench__vector__hnsw_delete_search_bench,PASS,DEGRADED,81.9,101.6,93.5,19,139,performance,91.6,leichtes Swap-Paging waehrend Messung (19 Seiten); Thermik-Spitze 101.6 C >= 88.0 C; CPU-Boost aktiv
+bench__vector__overfetch_selectivity,PASS,DEGRADED,79.2,98.1,94.4,0,21,performance,68.1,"Thermik-Spitze 98.1 C >= 88.0 C; ruhender Desktop-Swap (1277 MiB belegt, 0 Seiten I/O); CPU-Boost aktiv"
+bench__vector__partial_rebuild_recall_bench,PASS,DEGRADED,80.0,102.8,91.4,27,63,performance,134.3,leichtes Swap-Paging waehrend Messung (27 Seiten); Thermik-Spitze 102.8 C >= 88.0 C; CPU-Boost aktiv
+bench__vector__sq8_bench,PASS,DEGRADED,81.6,104.0,94.5,0,21,performance,68.1,"Thermik-Spitze 104.0 C >= 88.0 C; ruhender Desktop-Swap (1277 MiB belegt, 0 Seiten I/O); CPU-Boost aktiv"
+harness_build,FAIL,DEGRADED,80.1,99.4,91.1,0,12,performance,856.8,"Thermik-Spitze 99.4 C >= 88.0 C; ruhender Desktop-Swap (1276 MiB belegt, 0 Seiten I/O); CPU-Boost aktiv"

@@ -13,6 +13,61 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 impl Contextra {
+    fn has_open_collection_or_tenant_erasure(&self, tenant: TenantId, name: &str) -> bool {
+        use contextra_ports::erasure::DocScope;
+        use contextra_types::ErasureState;
+        self.erasure
+            .inner()
+            .kernel
+            .open_jobs()
+            .into_iter()
+            .any(|job| {
+                !matches!(job.state, ErasureState::Completed)
+                    && job.scope.docs.iter().any(|scope| match scope {
+                        DocScope::Tenant { tenant: t } => *t == tenant,
+                        DocScope::Collection {
+                            tenant: t,
+                            collection,
+                        } => *t == tenant && collection == name,
+                        DocScope::Set { .. } => false,
+                    })
+            })
+    }
+
+    fn register_collection_erasure_layers<S: contextra_ports::StorageEngine + 'static>(
+        &self,
+        tenant: TenantId,
+        name: &str,
+        tenanted: bool,
+        col: &Collection<S, HnswIndex>,
+    ) {
+        use crate::erasure::{EngineTextTxSource, LayerOrder, LayerRegistry};
+        let (vec_index, text_index, graph_index) = col.erasure_parts();
+        let tx_source = Arc::new(EngineTextTxSource::new(
+            Arc::clone(&self.storage),
+            Arc::clone(&self.next_tx),
+            tenant,
+            name,
+            tenanted,
+        ));
+        let text_layer: Arc<dyn contextra_ports::ErasureLayer> =
+            Arc::new(contextra_text::TextErasure::new(
+                Arc::new(text_index),
+                tx_source,
+                contextra_text::TextErasureConfig::default(),
+                self.erasure.inner().kernel.gate(),
+            ));
+        let graph_layer: Arc<dyn contextra_ports::ErasureLayer> =
+            Arc::new(contextra_graph::GraphErasure::new(graph_index));
+        let vec_layer: Arc<dyn contextra_ports::ErasureLayer> =
+            Arc::new(contextra_vector::HnswErasure::new(vec_index));
+
+        let key = LayerRegistry::collection_key(tenant, name);
+        let mut reg = self.erasure.inner().registry.write();
+        reg.register(LayerOrder::Text, key.clone(), text_layer);
+        reg.register(LayerOrder::Graph, key.clone(), graph_layer);
+        reg.register(LayerOrder::Vector, key, vec_layer);
+    }
     // ANCHOR[contextra-engine:COL-001]
     /// Liefert oder initialisiert eine Collection für einen Mandanten.
     pub async fn collection_for_tenant(
@@ -47,6 +102,10 @@ impl Contextra {
             return Err(contextra_types::ContextraError::invalid_input(
                 "Invalid characters in collection name",
             ));
+        }
+
+        if self.has_open_collection_or_tenant_erasure(tenant_id, name) {
+            return Err(contextra_types::ContextraError::Erased);
         }
 
         let cache_key = (tenant_id, name.to_string());
@@ -106,6 +165,7 @@ impl Contextra {
         if let Some(existing) = write_guard.get(&cache_key) {
             return Ok(Arc::clone(existing));
         }
+        self.register_collection_erasure_layers(tenant_id, name, true, &col_arc);
         write_guard.insert(cache_key, Arc::clone(&col_arc));
 
         let worker_handle = background_workers::start_expiry_cleanup_worker(
@@ -162,6 +222,10 @@ impl Contextra {
             ));
         }
 
+        if self.has_open_collection_or_tenant_erasure(TenantId::SYSTEM, name) {
+            return Err(contextra_types::ContextraError::Erased);
+        }
+
         let read_guard = self.collections.read().await;
         if let Some(col) = read_guard.get(name) {
             return Ok(Arc::clone(col));
@@ -211,6 +275,7 @@ impl Contextra {
         col.migrate_doc_keys_v1().await?;
 
         let col_arc = Arc::new(col);
+        self.register_collection_erasure_layers(TenantId::SYSTEM, name, false, &col_arc);
         write_guard.insert(name.to_string(), Arc::clone(&col_arc));
 
         let worker_handle = background_workers::start_expiry_cleanup_worker(
@@ -314,6 +379,10 @@ impl Contextra {
     ) -> Result<crate::erasure::EraseHandle> {
         use crate::erasure::{EraseOptions, LayerRegistry};
         use contextra_types::{AwaitLevel, EraseTarget, ErasureReason};
+
+        if self.has_open_collection_or_tenant_erasure(tenant_id, name) {
+            return Err(contextra_types::ContextraError::Erased);
+        }
 
         let cache_key = (tenant_id, name.to_string());
 

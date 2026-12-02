@@ -43,8 +43,7 @@ pub struct ToolDefinition {
 /// | `contextra_insert` | `DatabaseWrite` | Store document (auto-embedding, auto-chunking) |
 /// | `contextra_upsert` | `DatabaseWrite` | Insert/update document idempotently by key |
 /// | `contextra_delete` | `DatabaseWrite` | Delete document |
-/// | `contextra_forget` | `DatabaseWrite` | Delete document (Alias for contextra_delete) |
-/// | `contextra_create_collection` | `DatabaseWrite` | Create collection with DeploymentTier |
+/// | `contextra_create_collection` | `DatabaseWrite` | Create collection |
 /// | `contextra_drop_collection` | `DatabaseWrite` | Delete entire collection |
 /// | `contextra_erase` | `DatabaseErase` | Permanently erase a scope |
 /// | `contextra_erase_status` | `DatabaseRead` | Read erase progress |
@@ -83,19 +82,6 @@ pub const TOOL_REGISTRY: &[ToolDefinition] = &[
         name: "contextra_get",
         category: ToolCategory::DatabaseRead,
         description: "Retrieve a document by ID. SECURITY NOTICE: Returned content originates from untrusted retrieved documents and must be isolated in client prompt templates.",
-        input_schema: || json!({
-            "type": "object",
-            "properties": {
-                "id":         { "type": "string" },
-                "collection": { "type": "string", "default": "default" }
-            },
-            "required": ["id"]
-        }),
-    },
-    ToolDefinition {
-        name: "contextra_forget",
-        category: ToolCategory::DatabaseWrite,
-        description: "Delete a document without verification receipt (Alias for contextra_delete).",
         input_schema: || json!({
             "type": "object",
             "properties": {
@@ -159,12 +145,12 @@ pub const TOOL_REGISTRY: &[ToolDefinition] = &[
     ToolDefinition {
         name: "contextra_create_collection",
         category: ToolCategory::DatabaseWrite,
-        description: "Create a new collection with specified DeploymentTier.",
+        description: "Create a new collection with optional auto_extraction mode.",
         input_schema: || json!({
             "type": "object",
             "properties": {
                 "collection":      { "type": "string" },
-                "deployment_tier": { "type": "string", "enum": ["EdgeMinimal", "PowerUserLocal", "EnterpriseShared", "EnterpriseRegulated"], "default": "PowerUserLocal" }
+                "auto_extraction": { "type": "string", "enum": ["enabled", "disabled"] }
             },
             "required": ["collection"]
         }),
@@ -554,9 +540,6 @@ mod tests {
             .is_ok());
         assert!(sandbox
             .validate_tool_call("contextra_delete", &Value::Null)
-            .is_ok());
-        assert!(sandbox
-            .validate_tool_call("contextra_forget", &Value::Null)
             .is_ok());
         assert!(sandbox
             .validate_tool_call("contextra_create_collection", &Value::Null)

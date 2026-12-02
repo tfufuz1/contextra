@@ -1,4 +1,3 @@
-#![allow(deprecated)]
 //! # Erkennung verwaister Instanzen
 //!
 //! Überprüft die Registrierung und Bereinigung verwaister Collection-Ressourcen.

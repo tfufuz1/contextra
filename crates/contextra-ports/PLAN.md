@@ -1,6 +1,7 @@
 # PLAN.md — `contextra-ports`: Disjunkte Implementierungs- & Optimierungsspezifikation
 
-> **Stand:** 2026-12-01 · **HEAD:** `7c4f50b80` · **Normative Basis:** `docs/SPEC.md` (MSA v3.2, Erratum `E-34`), `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-01`–`D-37`), `TASKS.md`
+> **Stand:** 2026-12-02 · **HEAD:** `b792f7f32` · **Normative Basis:** `docs/SPEC.md` (MSA v3.2, Erratum `E-34`), `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-01`–`D-37`), `TASKS.md`
+> **Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2):** `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md`, `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`
 > **Ring / Klasse:** `0/B` · **Unsafe-Status:** `#![forbid(unsafe_code)]` (`src/lib.rs:6`, `src/scanner/{mod,layer,session,witness}.rs:6`)
 > **Interne Deps IST:** `['contextra-types']` (`Cargo.toml:23`) · **SOLL:** `['contextra-types']` (`capabilities.toml:131-142`, `docs/SPEC.md` §3.1)
 > **`TASKS.md`-Phasen:** `R0.1`, `R0.2`, `R0.3a`, `R1.1`, `R2.1`
@@ -8,7 +9,18 @@
 
 ---
 
-## §1 Verifizierte Ist-Baseline & Evidenz (HEAD `7c4f50b80`)
+### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
+| Quelle & ID | Befund / Vorgabe für `contextra-ports` | Ziel-WP | `TASKS.md` |
+| --- | --- | --- | --- |
+| Fehlerinventar `G-01` · `SPEC` §4 `R-3`, §8.1 | `cargo fmt` grün; `graph_index.rs` Default-Impls auf deterministische `BTreeMap` umstellen | `WP-01` | `R0.1` |
+| Fehlerinventar `M-07` · Audit `WP-11` · `SPEC` §3.2 #3, `D-31` | Tote `license.rs`, `plugin.rs`, `PerformanceProfile`, `OpenFastGate` entfernen (`VectorDeleteMode` nach `vector_index.rs` verschieben) | `WP-02` | `R0.2` |
+| Fehlerinventar `M-07` · `SPEC` §3.2 #2, §5, `D-34` Rev. 6 (`E-34`) | `ledger.rs`, `SealReceipt.ledger_index`, `Purger`/`PurgeStats`/`ScanTarget` entfernen; `ErasureKernel`, `ErasureLayer`, `ReadGate`, `LayerScanner` (`&ResolvedScope`) fertig verdrahten | `WP-03` | `R0.3a` |
+| Fehlerinventar `D-07` · `SPEC` §4 `R-4`, `D-10` | `Vfs::sync_dir` auf `DirSyncUnavailable` (Windows Tier 2) & `write_atomic` Temp-Schema schärfen | `WP-04` | `R1.1` |
+| Fehlerinventar `D-05` · Audit `D-05` (`H-4`/`H-5`), `WP-2B` · `SPEC` §6.4 `S-05` | `StorageEngine` auf `pub type KvPair = (Bytes, Bytes);` umstellen (`1 000` `to_vec()`-Allokationen & `3,15× redb` abbauen) | `WP-05` | `R2.1` |
+
+---
+
+## §1 Verifizierte Ist-Baseline & Evidenz (HEAD `b792f7f32`, Basis-Analyse `7c4f50b80`)
 
 | Mess- / Prüfbereich | IST-Befund am HEAD `7c4f50b80` | Verifizierter Beleg (`Datei:Zeile` / Quelle) | Zielzustand (SOLL) |
 | --- | --- | --- | --- |

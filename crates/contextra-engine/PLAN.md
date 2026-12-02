@@ -1,20 +1,32 @@
 # PLAN.md — `contextra-engine` (Implementierungs- & Optimierungsspezifikation)
 
-- **Stand:** 2026-12-01
-- **Basis-HEAD:** `7c4f50b80`
+- **Stand:** 2026-12-02
+- **Basis-HEAD:** `b792f7f32` (Detail-Analyse `7c4f50b80`)
 - **Normative Rangfolge (`docs/SPEC.md` §2):**
   1. `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`, §3.1–§3.2, §4 `R-1`–`R-9`, §5, §6.5, §7.1–§7.2, §8.3, §9, Anhang A)
   2. `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-01`–`D-37`)
   3. `capabilities.toml` *(bekannter Drift zu `docs/SPEC.md` §3.1 — siehe §1.3 & §4)*
-  4. Verifizierter Quelltext in `crates/contextra-engine/` am `HEAD 7c4f50b80`
-  5. Informative Quellen: `docs/implement/contextra-engine-implementierungsspezifikation.md`, `benchmarks/results/local_llm_contextra_bench.md`, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` *(MSA-v3.1-Anteile vor `E-34` durch `docs/SPEC.md` §5/Anhang A übersteuert)*, `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`
+  4. Verifizierter Quelltext in `crates/contextra-engine/` am `HEAD b792f7f32`
+  5. **Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2):** `docs/implement/contextra-engine-implementierungsspezifikation.md`, `benchmarks/results/local_llm_contextra_bench.md`, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` (`P-01`, `P-08`, `D-08`, `G-03`, `G-04`, `M-07`), `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` (`P-06`, `WP-11/12`)
 - **Live-Board:** [`STATUS.md`](STATUS.md) (1:1 synchron zu diesem Plan)
 - **Standard-Abnahme-Gate:** `RUSTUP_TOOLCHAIN=1.89.0 ./scripts/verify.sh -p contextra-engine` *(bzw. `--workspace` bei Cross-Crate-Änderungen an `types`/`ports`/`capabilities.toml`; Fallback in Sandboxen ohne `1.89.0`: `RUSTUP_TOOLCHAIN=stable` mit Vermerk)*
 - **Arbeitsregel:** Ein `WP` = ein PR; strikt disjunkter Datei-Scope (§4); bei Bugfixes zuerst roter Reproduktionstest.
 
 ---
 
-## 1. Baseline & Evidenz (`HEAD 7c4f50b80`)
+### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
+| Quelle & ID | Befund / Vorgabe für `contextra-engine` | Ziel-WP | `TASKS.md` |
+| --- | --- | --- | --- |
+| Fehlerinventar `M-07` · `SPEC` §3.2, §4 `R-7`/`R-9` | `autotests = false` (`Cargo.toml:8`, `[[test]] = 1` `integration.rs` ab `faa991a9d` umgesetzt); ungenutzte Deps, `experimental-diskann`, `edge-reinforcement-learning` raus | `WP-00a` | `R0.1`, `R0.2` |
+| Fehlerinventar `P-08`, `M-07` · `SPEC` §3.2 #2, §5, `D-06`, `D-31`, `D-34` Rev. 6 (`E-34`) | `LicenseGate`/`OpenFastGate`, `ErasureProfile`, `CheckpointTaintPolicy` raus; `TextErasure`/`HnswErasure`/`GraphErasure` in `LayerRegistry` verdrahten; `drop_collection_with_erasure` (`Err(Erased)` bis `Completed`, `test_tenant_drop_collection_invalidates_cache_and_clears_data`); `fw:`-Tombstones & `load_index()`-Reconcile | `WP-00b` | `R0.3a` |
+| Fehlerinventar `G-03`, `D-08` · `SPEC` §4 `R-6`/`R-7`, §6.5 `S-07` | `bincode` raus (`R1.1`), typisierte `ContextraError::{Poisoned, DurabilityOutcomeUnknown}`; `TxAllocator` + 1-Store-Commit + `reconcile_intents` + `Contextra::restore_checkpoint` (deterministischer Index-Rebuild) | `WP-01`–`WP-05` | `R1.1`–`R1.3` |
+| Fehlerinventar `P-01`, `P-08`, `G-04` · Audit `P-06`, `WP-11/12` · `SPEC` §7.1–§7.2, `D-28`, `D-37` | `contextra-db` ablösen; `TenantId::DEFAULT = TenantId(1)` + Legacy-Migration nach `t:1:`; `PinGuard`, RAM-`FilterIndex` (`RoaringBitmap`), `Vector ∥ Text`, alle Anchors (`builder_exec.rs:111`), gewichtetes RRF (`60.0 / 1.0 / 0.65 / 0.35`), 1× Hydration nach RRF, Snapshot-`supersedes` (kein `u64::MAX`), `search_filtered_at` ablösen; `AutoExtractionState` auf `Collection`, atomares `relate_*` (`RollbackGuard`, kein `dummy_doc_id`/`as u32`), fail-closed `NoopLlmGenerator`, `59` Prod-Panics → `0` | `WP-06`–`WP-14` | `R2.4` |
+
+---
+
+## 1. Baseline & Evidenz (`HEAD b792f7f32`, Detail-Analyse `7c4f50b80`)
+
+*(Hinweis zum Fortschritt seit `7c4f50b80`: Commit `faa991a9d` hat `Cargo.toml:8` auf `autotests = false` gestellt und `tests/integration.rs` gebündelt; Deps-Bereinigung (`WP-00a`) sowie `WP-00b`–`WP-14` bleiben offen.)*
 
 ### 1.1 Verifizierte Quelltext-Befunde in `crates/contextra-engine/`
 

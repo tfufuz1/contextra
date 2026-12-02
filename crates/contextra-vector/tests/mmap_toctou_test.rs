@@ -13,7 +13,6 @@
     clippy::disallowed_methods
 )]
 
-use contextra_types::DocId;
 use std::env;
 use std::process::{Command, ExitStatus};
 
@@ -95,15 +94,11 @@ fn child_truncation_runner() {
     rt.block_on(async {
         use contextra_ports::VectorIndex;
         use contextra_types::{DocId, TxId};
-        #[cfg(feature = "experimental-diskann")]
-        use contextra_vector::diskann::{DiskAnnConfig, DiskAnnIndex};
         use contextra_vector::hnsw::{HnswConfig, HnswIndex};
         use contextra_vector::persistence::MmapIndex;
         use contextra_vector::DistanceMetric;
 
         let temp_dir = tempfile::tempdir().unwrap();
-        #[cfg(feature = "experimental-diskann")]
-        let diskann_path = temp_dir.path().join("diskann_trunc.idx");
         let hnsw_path = temp_dir.path().join("hnsw_trunc.hnsw");
 
         let dim = 128;
@@ -111,25 +106,7 @@ fn child_truncation_runner() {
         let vectors: Vec<Vec<f32>> = (0..n).map(|i| vec![i as f32; dim]).collect();
         let ids: Vec<DocId> = (0..n).map(|i| DocId::from(i as u64)).collect();
 
-        // 1. Build DiskANN
-        #[cfg(feature = "experimental-diskann")]
-        let diskann = {
-            let config = DiskAnnConfig {
-                index_path: diskann_path.clone(),
-                dimension: dim,
-                max_degree: 32,
-                beam_width: 16,
-                sector_size: 4096,
-                distance_metric: DistanceMetric::Euclidean,
-                quantize: false,
-                ..Default::default()
-            };
-            let diskann = DiskAnnIndex::try_new(config).unwrap();
-            diskann.build(&vectors, &to_local(&ids)).await.unwrap();
-            diskann
-        };
-
-        // 2. Build HNSW
+        // Build HNSW
         let hnsw_config = HnswConfig {
             dimension: dim,
             m: 16,
@@ -150,20 +127,10 @@ fn child_truncation_runner() {
 
         let mmap_index = MmapIndex::open(&hnsw_path).unwrap();
 
-        println!("Active mmap handles opened for DiskANN & HNSW.");
+        println!("Active mmap handle opened for HNSW.");
 
-        // 3. Truncate files in-place
-        println!("Truncating DiskANN and HNSW files to 10 bytes in-place...");
-        #[cfg(feature = "experimental-diskann")]
-        {
-            let f1 = std::fs::OpenOptions::new()
-                .write(true)
-                .open(&diskann_path)
-                .unwrap();
-            f1.set_len(10).unwrap();
-            drop(f1);
-        }
-
+        // Truncate file in-place
+        println!("Truncating HNSW file to 10 bytes in-place...");
         let f2 = std::fs::OpenOptions::new()
             .write(true)
             .open(&hnsw_path)
@@ -172,15 +139,8 @@ fn child_truncation_runner() {
         drop(f2);
 
         println!("Files truncated! Attempting queries against mmap regions...");
-        // 4. Access mmap memory post-truncation -> Trigger SIGBUS
+        // Access mmap memory post-truncation -> Trigger SIGBUS
         let query = vec![500.0f32; dim];
-
-        #[cfg(feature = "experimental-diskann")]
-        {
-            // Accessing DiskANN or HNSW mmap memory
-            println!("Executing DiskANN search_internal...");
-            let _ = diskann.search(&query, 10).await;
-        }
 
         println!("Executing HNSW search...");
         let _ = hnsw_mmap.search(&query, 10).await;
@@ -203,37 +163,16 @@ fn child_deletion_runner() {
     rt.block_on(async {
         use contextra_ports::VectorIndex;
         use contextra_types::{DocId, TxId};
-        #[cfg(feature = "experimental-diskann")]
-        use contextra_vector::diskann::{DiskAnnConfig, DiskAnnIndex};
         use contextra_vector::hnsw::{HnswConfig, HnswIndex};
         use contextra_vector::DistanceMetric;
 
         let temp_dir = tempfile::tempdir().unwrap();
-        #[cfg(feature = "experimental-diskann")]
-        let diskann_path = temp_dir.path().join("diskann_del.idx");
         let hnsw_path = temp_dir.path().join("hnsw_del.hnsw");
 
         let dim = 128;
         let n = 100;
         let vectors: Vec<Vec<f32>> = (0..n).map(|i| vec![i as f32; dim]).collect();
         let ids: Vec<DocId> = (0..n).map(|i| DocId::from(i as u64)).collect();
-
-        #[cfg(feature = "experimental-diskann")]
-        let diskann = {
-            let config = DiskAnnConfig {
-                index_path: diskann_path.clone(),
-                dimension: dim,
-                max_degree: 16,
-                beam_width: 8,
-                sector_size: 4096,
-                distance_metric: DistanceMetric::Euclidean,
-                quantize: false,
-                ..Default::default()
-            };
-            let diskann = DiskAnnIndex::try_new(config).unwrap();
-            diskann.build(&vectors, &to_local(&ids)).await.unwrap();
-            diskann
-        };
 
         let hnsw_config = HnswConfig {
             dimension: dim,
@@ -254,11 +193,6 @@ fn child_deletion_runner() {
         hnsw_mmap.load_mmap(&hnsw_path).unwrap();
 
         println!("Deleting index files from filesystem...");
-        #[cfg(feature = "experimental-diskann")]
-        {
-            std::fs::remove_file(&diskann_path).unwrap();
-            assert!(!diskann_path.exists());
-        }
         std::fs::remove_file(&hnsw_path).unwrap();
         assert!(!hnsw_path.exists());
         println!("Files unlinked successfully.");
@@ -266,21 +200,9 @@ fn child_deletion_runner() {
         println!("Querying mmap'd indexes post-deletion...");
         let query = vec![50.0f32; dim];
 
-        #[cfg(feature = "experimental-diskann")]
-        {
-            let res_diskann = diskann.search(&query, 5).await.unwrap();
-            assert_eq!(res_diskann.len(), 5);
-        }
-
         let res_hnsw = hnsw_mmap.search(&query, 5).await.unwrap();
         assert_eq!(res_hnsw.len(), 5);
 
         println!("CHILD_DELETION_SUCCESSFUL");
     });
-}
-
-fn to_local(ids: &[DocId]) -> Vec<contextra_vector::DocId> {
-    ids.iter()
-        .map(|d| contextra_vector::DocId::try_from(*d).expect("workspace DocId fits vector width"))
-        .collect()
 }

@@ -9,7 +9,7 @@ use contextra_ports::erasure::{
     Cancel, EraseRequest, EraseTarget, IoBudget, IoClass, KeyPattern, KeyScope, PressureHint,
     ProgressSink, PurgeCx, ResolvedScope, Verdict,
 };
-use contextra_ports::scanner::{ScanTarget, ScanTechnique};
+use contextra_ports::scanner::ScanTechnique;
 use contextra_ports::vfs::{Vfs, VfsFile, VfsOpenOptions};
 use contextra_ports::{BoxFuture, StorageEngine};
 use contextra_store::memtable::MemTable;
@@ -79,6 +79,7 @@ fn tenant_plan(tenant_id: TenantId, id_byte: u8) -> (EraseRequest, ResolvedScope
         docs: vec![],
         plan_hash: [id_byte; 32],
         unprovenanced: 0,
+        expected_layers: Vec::new(),
     };
     (req, plan)
 }
@@ -445,12 +446,11 @@ async fn test_e2e_erasure_lifecycle_and_canary_t_del_1() {
     // Scanner-Zeugen einsammeln
     let clock = SystemClock::new();
     let ctx = RequestContext::new(t_victim, TxId(99));
-    let target = ScanTarget::new(format!("t:{}:", t_victim.inner()), [0xAA; 32]);
     let witnesses: Vec<_> = kernel
         .store_scanners()
         .into_iter()
         .map(|s| {
-            s.scan(&ctx, target.clone(), ScanTechnique::Structural, &clock)
+            s.scan(&ctx, &plan, ScanTechnique::Structural, &clock)
                 .unwrap()
         })
         .collect();
@@ -533,4 +533,128 @@ async fn test_concurrent_commits_with_gate_and_wal_cut() {
     // Alle safe-Schlüssel sind noch vollständig lesbar
     let safe_scan = storage.scan_prefix(c_safe.scan_prefix()).await.unwrap();
     assert_eq!(safe_scan.len(), 10);
+}
+
+/// K-51: `KernelStoreScanner` prüft exakt auf `ResolvedScope` (nicht pauschal `ctx.tenant_id`):
+/// Zwei Dokumente im selben Tenant (`doc1` im Scope, `doc2` nicht im Scope) über MemTable,
+/// SSTable und verschlüsseltes WAL.
+#[tokio::test]
+async fn test_k51_store_scanner_distinguishes_two_docs_in_same_tenant() {
+    let dir = tempdir().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        encryption_passphrase: Some("test-k51-secret-passphrase-1234".to_string()),
+        ..Default::default()
+    };
+    let storage = LsmStorage::open(cfg).await.unwrap();
+    let kernel = storage.erasure_kernel();
+
+    // Fresh open MUST NOT allocate an 8 MiB journal.log eagerly (lazy open / <= 64 KiB reserve).
+    let journal_path = dir.path().join("erasure").join("journal.log");
+    assert!(
+        !journal_path.exists(),
+        "Journal::open must be lazy on fresh DB without open jobs"
+    );
+
+    let tenant = TenantId::try_new(77).unwrap();
+    let codec = TenantKeyCodec::new(tenant);
+    let k_victim = codec.encode_chunk_key(&CollectionId(1), DocId(101));
+    let k_neighbor_same_tenant = codec.encode_chunk_key(&CollectionId(1), DocId(202));
+
+    // doc101 + doc202 in SSTable flushen
+    storage
+        .put(TxId(1), &k_victim, b"victim_sst")
+        .await
+        .unwrap();
+    storage
+        .put(TxId(1), &k_neighbor_same_tenant, b"neighbor_sst")
+        .await
+        .unwrap();
+    storage.commit(TxId(1)).await.unwrap();
+    storage.flush().await.unwrap();
+
+    // Zweite Version beider Dokumente in aktiver MemTable + verschlüsseltem MFW3 WAL
+    storage
+        .put(TxId(2), &k_victim, b"victim_wal")
+        .await
+        .unwrap();
+    storage
+        .put(TxId(2), &k_neighbor_same_tenant, b"neighbor_wal")
+        .await
+        .unwrap();
+    storage.commit(TxId(2)).await.unwrap();
+
+    let id = ErasureId([0x51; 16]);
+    let target = EraseTarget::Document {
+        tenant,
+        collection: "c1".to_string(),
+        key: "doc101".to_string(),
+    };
+    let scope = ResolvedScope::new(
+        id,
+        TargetKind::Document,
+        &target,
+        KeyScope::new(vec![(KeyPattern::Exact(k_victim.clone()), Verdict::In)]).unwrap(),
+        vec![],
+        0,
+    );
+    let req = EraseRequest {
+        id,
+        target,
+        reason: ErasureReason::UserRequest,
+        policy: ErasurePolicy::default(),
+    };
+
+    // Vor Purge: Alle 3 Store-Scanner melden remaining > 0 fuer k_victim
+    let clock = SystemClock::new();
+    let ctx = RequestContext::new(tenant, TxId(99));
+    for s in kernel.store_scanners() {
+        let w = s
+            .scan(&ctx, &scope, ScanTechnique::Structural, &clock)
+            .unwrap();
+        assert!(
+            w.remaining() > 0,
+            "scanner {} must detect victim before purge",
+            w.layer()
+        );
+    }
+
+    kernel.accept(&req, &scope).await.unwrap();
+    let journal_len = std::fs::metadata(&journal_path).unwrap().len();
+    assert!(
+        journal_len <= 64 * 1024,
+        "journal preallocation must be <= 64 KiB, got {journal_len}"
+    );
+
+    kernel.publish_gate(id).await.unwrap();
+    drive_purge_to_end(&storage, id).await;
+
+    // Nach Purge: Alle 3 Store-Scanner melden remaining == 0 fuer scope, OBWOHL k_neighbor_same_tenant existiert!
+    let witnesses: Vec<_> = kernel
+        .store_scanners()
+        .into_iter()
+        .map(|s| {
+            let w = s
+                .scan(&ctx, &scope, ScanTechnique::Structural, &clock)
+                .unwrap();
+            assert_eq!(
+                w.remaining(),
+                0,
+                "scanner {} reported false positive residual for sibling doc in same tenant",
+                w.layer()
+            );
+            w
+        })
+        .collect();
+
+    let seal = kernel.seal(id, &witnesses).await.unwrap();
+    assert!(seal.guarantee.purged);
+    kernel.complete(id).await.unwrap();
+
+    // Nachbardokument im selben Tenant bleibt bit-identisch lesbar
+    assert_eq!(storage.get(&k_victim).await.unwrap(), None);
+    assert_eq!(
+        storage.get(&k_neighbor_same_tenant).await.unwrap(),
+        Some(Bytes::from_static(b"neighbor_wal"))
+    );
 }

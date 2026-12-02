@@ -5,7 +5,7 @@
 //! Implementiert die nicht-parametrische isotonische Regression über den
 //! Pool-Adjacent Violators Algorithm (PAVA) sowie die ECE-Berechnung.
 
-use crate::local_types::ConfigFingerprint;
+use crate::fusion::ConfigFingerprint;
 use std::collections::VecDeque;
 use std::fmt;
 use std::sync::Arc;
@@ -18,35 +18,6 @@ pub trait Clock: Send + Sync {
     /// Gibt eine monotone Zeit in Nanosekunden zurück.
     fn monotonic_nanos(&self) -> u64 {
         self.now_unix_nanos()
-    }
-}
-
-/// Standard SystemClock basierend auf std::time::SystemTime.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct SystemClock;
-
-impl SystemClock {
-    /// Erzeugt eine neue `SystemClock`.
-    pub fn new() -> Self {
-        Self
-    }
-}
-
-impl Clock for SystemClock {
-    #[allow(clippy::disallowed_methods, clippy::cast_possible_truncation)]
-    fn now_unix_nanos(&self) -> u64 {
-        std::time::SystemTime::now() // ALLOW-DETERMINISM: Wall clock baseline in standalone SystemClock (P28)
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos() as u64)
-            .unwrap_or(0)
-    }
-
-    #[allow(clippy::disallowed_methods, clippy::cast_possible_truncation)]
-    fn monotonic_nanos(&self) -> u64 {
-        std::time::SystemTime::now() // ALLOW-DETERMINISM: Wall clock baseline in standalone SystemClock (P28)
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos() as u64)
-            .unwrap_or(0)
     }
 }
 
@@ -94,12 +65,8 @@ pub struct IsotonicCalibrator {
     fingerprint: Option<ConfigFingerprint>,
     last_calibration_at: Option<u64>,
     cached_ece: Option<f32>,
-    #[serde(skip, default = "_default_clock")]
-    clock: Arc<dyn Clock>,
-}
-
-fn _default_clock() -> Arc<dyn Clock> {
-    Arc::new(SystemClock::new())
+    #[serde(skip)]
+    clock: Option<Arc<dyn Clock>>,
 }
 
 impl PartialEq for IsotonicCalibrator {
@@ -149,20 +116,20 @@ impl IsotonicCalibrator {
             fingerprint: None,
             last_calibration_at: None,
             cached_ece: None,
-            clock: Arc::new(SystemClock::new()),
+            clock: None,
         }
     }
 
     /// Sets a custom clock port for deterministic time access.
     pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
-        self.clock = clock;
+        self.clock = Some(clock);
         self
     }
 
     #[cfg(feature = "types-compat")]
     /// Sets a custom clock port from `contextra-ports` (transitional compat).
     pub fn with_ports_clock(mut self, clock: Arc<dyn contextra_ports::Clock>) -> Self {
-        self.clock = Arc::new(PortsClockAdapter(clock));
+        self.clock = Some(Arc::new(PortsClockAdapter(clock)));
         self
     }
 
@@ -321,7 +288,10 @@ impl IsotonicCalibrator {
         );
         self.model_dirty = false;
         self.observations_since_rebuild = 0;
-        self.last_calibration_at = Some(self.clock.now_unix_nanos() / 1_000_000_000);
+        self.last_calibration_at = self
+            .clock
+            .as_ref()
+            .map(|c| c.now_unix_nanos() / 1_000_000_000);
         self.cached_ece = self.calculate_ece();
     }
 

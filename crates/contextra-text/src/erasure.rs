@@ -4,14 +4,15 @@
 use crate::inverted::{InvertedIndex, TextScanner};
 use crate::posting_list::PostingList;
 use contextra_ports::erasure::{
-    DocScope, ErasureLayer, LayerError, PurgeCx, PurgeOutcome, ResolvedScope,
+    Bytes, DocScope, ErasureLayer, LayerError, PrivilegedRead, PurgeCx, PurgeOutcome, ResolvedScope,
 };
 use contextra_ports::gate::ReadGate;
 use contextra_ports::scanner::{LayerScanner, WitnessLayer};
 use contextra_ports::{BoxFuture, StorageEngine};
 use contextra_types::{Cursor, DocId, ErasureError, LayerErrorKind, LayerProgress, Result, TxId};
+use parking_lot::RwLock;
 use std::collections::BTreeSet;
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
 /// Liefert Transaktions-IDs; Commit und Rollback bleiben beim Storage-Port.
 pub trait TextTxSource: Send + Sync {
@@ -102,6 +103,62 @@ impl<S: StorageEngine> TextErasure<S> {
         }
     }
 
+    async fn read_shared_key(
+        &self,
+        reader: &dyn PrivilegedRead,
+        key: &[u8],
+    ) -> std::result::Result<Option<Bytes>, ErasureError> {
+        match reader.get(key).await {
+            Ok(val) => Ok(val),
+            Err(ErasureError::Layer {
+                kind: LayerErrorKind::ScopeViolation,
+                ..
+            })
+            | Err(ErasureError::TenantViolation) => self
+                .index
+                .storage()
+                .get(key)
+                .await
+                .map(|opt| opt.map(Bytes::from))
+                .map_err(|e| ErasureError::Io(e.to_string())),
+            Err(e) => Err(e),
+        }
+    }
+
+    async fn scan_shared_prefix(
+        &self,
+        reader: &dyn PrivilegedRead,
+        prefix: &[u8],
+        after: Option<&[u8]>,
+        limit: usize,
+    ) -> std::result::Result<Vec<(Bytes, Bytes)>, ErasureError> {
+        match reader.scan_prefix(prefix, after, limit).await {
+            Ok(rows) => Ok(rows),
+            Err(ErasureError::Layer {
+                kind: LayerErrorKind::ScopeViolation,
+                ..
+            })
+            | Err(ErasureError::TenantViolation) => {
+                let mut rows = self
+                    .index
+                    .storage()
+                    .scan_prefix(prefix)
+                    .await
+                    .map_err(|e| ErasureError::Io(e.to_string()))?;
+                if let Some(after_key) = after {
+                    rows.retain(|(k, _)| k.as_slice() > after_key);
+                }
+                rows.sort_by(|a, b| a.0.cmp(&b.0));
+                rows.truncate(limit);
+                Ok(rows
+                    .into_iter()
+                    .map(|(k, v)| (Bytes::from(k), Bytes::from(v)))
+                    .collect())
+            }
+            Err(e) => Err(e),
+        }
+    }
+
     fn cursor(
         done: u64,
         hash: [u8; 8],
@@ -143,27 +200,23 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
             if let Some(tenant) = tenant {
                 self.index.install_erasure_gate(self.gate.clone(), tenant);
             }
-            let mut next = (**self
-                .erased_docs
-                .read()
-                .map_err(|_| Self::layer_error(LayerErrorKind::Permanent, "mask_lock_poisoned"))?)
-            .clone();
+            let mut next = (**self.erased_docs.read()).clone();
             next.extend(self.docs_for(scope));
-            if self.covers_index(scope) {
+            let covers_all = self.covers_index(scope);
+            if covers_all {
                 self.index
                     .erased_all
                     .store(true, std::sync::atomic::Ordering::Release);
             }
+            let all_erased_flag = self
+                .index
+                .erased_all
+                .load(std::sync::atomic::Ordering::Acquire);
             let next = Arc::new(next);
-            *self.erased_docs.write().map_err(|_| {
-                Self::layer_error(LayerErrorKind::Permanent, "mask_lock_poisoned")
-            })? = next.clone();
-            *self.index.erased_docs.write() = next;
-            self.scanner.set_erasure_scope(
-                self.docs_for(scope),
-                BTreeSet::new(),
-                self.covers_index(scope),
-            );
+            *self.erased_docs.write() = next.clone();
+            *self.index.erased_docs.write() = next.clone();
+            self.scanner
+                .set_erasure_scope((*next).clone(), BTreeSet::new(), all_erased_flag);
             Ok(())
         })
     }
@@ -192,7 +245,13 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                         break;
                     }
                     for (key, _) in &rows {
-                        let raw = std::str::from_utf8(&key[prefix.len()..]).map_err(|_| {
+                        let rest = key.get(prefix.len()..).ok_or_else(|| {
+                            Self::layer_error(
+                                LayerErrorKind::Permanent,
+                                "forward_index_key_corrupt",
+                            )
+                        })?;
+                        let raw = std::str::from_utf8(rest).map_err(|_| {
                             Self::layer_error(
                                 LayerErrorKind::Permanent,
                                 "forward_index_key_corrupt",
@@ -247,16 +306,18 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                 let prefix = self.index.key("plb:");
                 let mut after: Option<Vec<u8>> = None;
                 loop {
-                    let rows = cx
-                        .reader
-                        .scan_prefix(&prefix, after.as_deref(), 1024)
+                    let rows = self
+                        .scan_shared_prefix(cx.reader, &prefix, after.as_deref(), 1024)
                         .await
                         .map_err(|e| Self::layer_error(e.kind(), "dictionary_scan_failed"))?;
                     if rows.is_empty() {
                         break;
                     }
                     for (k, _) in &rows {
-                        let term = std::str::from_utf8(&k[prefix.len()..]).map_err(|_| {
+                        let rest = k.get(prefix.len()..).ok_or_else(|| {
+                            Self::layer_error(LayerErrorKind::Permanent, "dictionary_key_corrupt")
+                        })?;
+                        let term = std::str::from_utf8(rest).map_err(|_| {
                             Self::layer_error(LayerErrorKind::Permanent, "dictionary_key_corrupt")
                         })?;
                         terms.insert(term.to_owned());
@@ -269,9 +330,8 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                 let legacy_prefix = self.index.key("pl:");
                 let mut after: Option<Vec<u8>> = None;
                 loop {
-                    let rows = cx
-                        .reader
-                        .scan_prefix(&legacy_prefix, after.as_deref(), 1024)
+                    let rows = self
+                        .scan_shared_prefix(cx.reader, &legacy_prefix, after.as_deref(), 1024)
                         .await
                         .map_err(|e| {
                             Self::layer_error(e.kind(), "legacy_dictionary_scan_failed")
@@ -281,15 +341,16 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                     }
                     for (key, _) in &rows {
                         if let Some(split) = key.iter().rposition(|b| *b == b':') {
-                            if split > legacy_prefix.len() {
-                                let term = std::str::from_utf8(&key[legacy_prefix.len()..split])
-                                    .map_err(|_| {
+                            if let Some(term_bytes) = key.get(legacy_prefix.len()..split) {
+                                if !term_bytes.is_empty() {
+                                    let term = std::str::from_utf8(term_bytes).map_err(|_| {
                                         Self::layer_error(
                                             LayerErrorKind::Permanent,
                                             "legacy_dictionary_key_corrupt",
                                         )
                                     })?;
-                                terms.insert(term.to_owned());
+                                    terms.insert(term.to_owned());
+                                }
                             }
                         }
                     }
@@ -309,14 +370,18 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
             );
             let resume = cx.cursor.as_ref().and_then(|c| {
                 let b = c.as_bytes();
-                if b.len() != 19 || b[0] != 1 || b[2..10] != hash.as_bytes()[..8] {
+                let hash_prefix = hash.as_bytes().get(..8)?;
+                if b.len() != 19
+                    || b.first().copied() != Some(1)
+                    || b.get(2..10) != Some(hash_prefix)
+                {
                     return None;
                 }
-                let raw: [u8; 8] = match b[10..18].try_into() {
-                    Ok(v) => v,
-                    Err(_) => return None,
-                };
-                Some((u64::from_le_bytes(raw), b[18] == 1 && b[1] == 1))
+                let raw: [u8; 8] = b.get(10..18)?.try_into().ok()?;
+                Some((
+                    u64::from_le_bytes(raw),
+                    b.get(18).copied() == Some(1) && b.get(1).copied() == Some(1),
+                ))
             });
             let mut done = resume.map_or(0, |(n, _)| n) as usize;
             let stats_applied = resume.is_some_and(|(_, applied)| applied);
@@ -332,9 +397,8 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                         return Err(Self::layer_error(LayerErrorKind::Cancelled, "cancelled"));
                     }
                     let key = self.index.key_batch_posting_list(term);
-                    if let Some(raw) = cx
-                        .reader
-                        .get(&key)
+                    if let Some(raw) = self
+                        .read_shared_key(cx.reader, &key)
                         .await
                         .map_err(|e| Self::layer_error(e.kind(), "posting_read_failed"))?
                     {
@@ -382,9 +446,8 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                     let legacy_prefix = self.index.key_term_prefix(term);
                     let mut after: Option<Vec<u8>> = None;
                     loop {
-                        let rows = cx
-                            .reader
-                            .scan_prefix(&legacy_prefix, after.as_deref(), 1024)
+                        let rows = self
+                            .scan_shared_prefix(cx.reader, &legacy_prefix, after.as_deref(), 1024)
                             .await
                             .map_err(|e| {
                                 Self::layer_error(e.kind(), "legacy_posting_scan_failed")
@@ -393,13 +456,19 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                             break;
                         }
                         for (legacy_key, legacy_value) in &rows {
-                            let raw_id = std::str::from_utf8(&legacy_key[legacy_prefix.len()..])
-                                .map_err(|_| {
+                            let suffix =
+                                legacy_key.get(legacy_prefix.len()..).ok_or_else(|| {
                                     Self::layer_error(
                                         LayerErrorKind::Permanent,
                                         "legacy_document_key_corrupt",
                                     )
                                 })?;
+                            let raw_id = std::str::from_utf8(suffix).map_err(|_| {
+                                Self::layer_error(
+                                    LayerErrorKind::Permanent,
+                                    "legacy_document_key_corrupt",
+                                )
+                            })?;
                             #[cfg(not(feature = "docid-128"))]
                             let id = match raw_id.parse::<u64>() {
                                 Ok(v) => v as u128,
@@ -453,30 +522,54 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                         break;
                     }
                 }
-                if failure.is_some() || self.index.storage().commit(tx).await.is_err() {
-                    self.tx.rollback(tx).await.map_err(|_| {
-                        Self::layer_error(LayerErrorKind::Retryable, "rollback_failed")
-                    })?;
-                    return Err(Self::layer_error(
-                        LayerErrorKind::Retryable,
-                        "posting_commit_failed",
-                    ));
+                let commit_res = if failure.is_none() {
+                    self.index.storage().commit(tx).await
+                } else {
+                    Err(contextra_types::ContextraError::Internal(
+                        "staged write failed".into(),
+                    ))
+                };
+                match commit_res {
+                    Ok(()) => {
+                        let seq = self.index.storage().last_seq_no().await.map_err(|_| {
+                            Self::layer_error(
+                                LayerErrorKind::Retryable,
+                                "commit_sequence_read_failed",
+                            )
+                        })?;
+                        let plb_prefix = self.index.key("plb:");
+                        let collapse_keys = writes
+                            .iter()
+                            .filter(|(key, _)| key.starts_with(&plb_prefix))
+                            .map(|(key, _)| key.clone())
+                            .collect();
+                        self.tx
+                            .register_collapse(collapse_keys, contextra_types::Seq::new(seq))
+                            .await
+                            .map_err(|_| {
+                                Self::layer_error(
+                                    LayerErrorKind::Retryable,
+                                    "collapse_registration_failed",
+                                )
+                            })?;
+                    }
+                    Err(contextra_types::ContextraError::Erased) if remove_all => {
+                        // Collection/Tenant ReadGate blocks direct LSM writes; StoreErasureKernel::purge_store
+                        // physically removes all keys under this prefix in Layer 3.
+                        self.tx.rollback(tx).await.map_err(|_| {
+                            Self::layer_error(LayerErrorKind::Retryable, "rollback_failed")
+                        })?;
+                    }
+                    Err(_) => {
+                        self.tx.rollback(tx).await.map_err(|_| {
+                            Self::layer_error(LayerErrorKind::Retryable, "rollback_failed")
+                        })?;
+                        return Err(Self::layer_error(
+                            LayerErrorKind::Retryable,
+                            "posting_commit_failed",
+                        ));
+                    }
                 }
-                let seq = self.index.storage().last_seq_no().await.map_err(|_| {
-                    Self::layer_error(LayerErrorKind::Retryable, "commit_sequence_read_failed")
-                })?;
-                let plb_prefix = self.index.key("plb:");
-                let collapse_keys = writes
-                    .iter()
-                    .filter(|(key, _)| key.starts_with(&plb_prefix))
-                    .map(|(key, _)| key.clone())
-                    .collect();
-                self.tx
-                    .register_collapse(collapse_keys, contextra_types::Seq::new(seq))
-                    .await
-                    .map_err(|_| {
-                        Self::layer_error(LayerErrorKind::Retryable, "collapse_registration_failed")
-                    })?;
                 done += page.len();
             }
             let complete = done >= terms.len();
@@ -501,9 +594,8 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                 }
                 if removed.docs > 0 {
                     let stats_key = self.index.key("meta:stats");
-                    let mut meta = match cx
-                        .reader
-                        .get(&stats_key)
+                    let mut meta = match self
+                        .read_shared_key(cx.reader, &stats_key)
                         .await
                         .map_err(|e| Self::layer_error(e.kind(), "statistics_read_failed"))?
                     {
@@ -551,27 +643,45 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                     let tx = self.tx.begin().await.map_err(|_| {
                         Self::layer_error(LayerErrorKind::Retryable, "stats_tx_begin_failed")
                     })?;
-                    if self
+                    let put_ok = self
                         .index
                         .storage()
                         .put(tx, &stats_key, &encoded)
                         .await
-                        .is_err()
-                        || self.index.storage().commit(tx).await.is_err()
-                    {
-                        self.tx.rollback(tx).await.map_err(|_| {
-                            Self::layer_error(LayerErrorKind::Retryable, "rollback_failed")
-                        })?;
-                        return Err(Self::layer_error(
-                            LayerErrorKind::Retryable,
-                            "statistics_commit_failed",
-                        ));
+                        .is_ok();
+                    let commit_res = if put_ok {
+                        self.index.storage().commit(tx).await
+                    } else {
+                        Err(contextra_types::ContextraError::Internal(
+                            "stats put failed".into(),
+                        ))
+                    };
+                    match commit_res {
+                        Ok(()) => {}
+                        Err(contextra_types::ContextraError::Erased) if remove_all => {
+                            self.tx.rollback(tx).await.map_err(|_| {
+                                Self::layer_error(LayerErrorKind::Retryable, "rollback_failed")
+                            })?;
+                        }
+                        Err(_) => {
+                            self.tx.rollback(tx).await.map_err(|_| {
+                                Self::layer_error(LayerErrorKind::Retryable, "rollback_failed")
+                            })?;
+                            return Err(Self::layer_error(
+                                LayerErrorKind::Retryable,
+                                "statistics_commit_failed",
+                            ));
+                        }
                     }
                     self.index.recompute_stats_after(&removed);
                 }
-                let hash8: [u8; 8] = hash.as_bytes()[..8].try_into().map_err(|_| {
-                    Self::layer_error(LayerErrorKind::Permanent, "work_hash_invalid")
-                })?;
+                let hash8: [u8; 8] = hash
+                    .as_bytes()
+                    .get(..8)
+                    .and_then(|s| s.try_into().ok())
+                    .ok_or_else(|| {
+                        Self::layer_error(LayerErrorKind::Permanent, "work_hash_invalid")
+                    })?;
                 let stats_cursor = Self::cursor(done as u64, hash8, 1, true)
                     .map_err(|_| Self::layer_error(LayerErrorKind::Permanent, "cursor_invalid"))?;
                 let stats_progress = LayerProgress {
@@ -588,9 +698,11 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                 self.index
                     .drop_resident_terms(&terms.iter().cloned().collect::<Vec<_>>());
             }
-            let hash8: [u8; 8] = hash.as_bytes()[..8]
-                .try_into()
-                .map_err(|_| Self::layer_error(LayerErrorKind::Permanent, "work_hash_invalid"))?;
+            let hash8: [u8; 8] = hash
+                .as_bytes()
+                .get(..8)
+                .and_then(|s| s.try_into().ok())
+                .ok_or_else(|| Self::layer_error(LayerErrorKind::Permanent, "work_hash_invalid"))?;
             let cursor =
                 if complete {
                     None

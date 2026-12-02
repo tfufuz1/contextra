@@ -34,13 +34,6 @@ fn test_facade_type_identities() {
     let facade_metric: contextra::DistanceMetric = contextra::DistanceMetric::Cosine;
     let types_metric: contextra_types::DistanceMetric = contextra_types::DistanceMetric::Cosine;
     _assert_same_type(facade_metric, types_metric);
-
-    // 5. AutoExtractionMode
-    let facade_auto: contextra::collection_profile::AutoExtractionMode =
-        contextra::collection_profile::AutoExtractionMode::Enabled;
-    let types_auto: contextra_types::types::domain::AutoExtractionMode =
-        contextra_types::types::domain::AutoExtractionMode::Enabled;
-    _assert_same_type(facade_auto, types_auto);
 }
 
 // Compile-time check via const fn pointers

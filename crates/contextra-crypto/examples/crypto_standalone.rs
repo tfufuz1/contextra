@@ -2,31 +2,17 @@
 //!
 //! Dieses Beispiel demonstriert die vollständig autarke Nutzung von `contextra-crypto`
 //! ohne Abhängigkeit zu höheren Contextra-Ringen:
-//! 1. KDF-Passphrasenverarbeitung mit Argon2id.
-//! 2. Deterministische Nonce-basierte AEAD-Verschlüsselung (AES-256-GCM-SIV).
-//! 3. Ableitung dateispezifischer Teilschlüssel (HKDF-Expand).
-//! 4. WAL HMAC-Integritätsprüfung.
+//! 1. Deterministische Nonce-basierte AEAD-Verschlüsselung (AES-256-GCM-SIV).
+//! 2. Ableitung dateispezifischer Teilschlüssel (HKDF-Expand).
+//! 3. WAL HMAC-Integritätsprüfung.
 
-use contextra_crypto::{derive_key_argon2id, KdfHeader, KdfParams, KeyManager, WalHmac};
+use contextra_crypto::{KeyManager, WalHmac};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("=== contextra-crypto Standalone Building Block Demo ===");
 
-    // 1. Sichere Passphrasen-Ableitung via Argon2id
+    // 1. Initialisierung des KeyManagers und AEAD-Verschlüsselung
     let passphrase = "correct-horse-battery-staple-secure-passphrase";
-    let salt = vec![0x42u8; 16];
-    let header = KdfHeader::new(
-        KdfParams {
-            m_cost_kib: 19456, // OWASP-Mindestanforderung für schnelle Tests
-            t_cost: 2,
-            p_cost: 1,
-        },
-        salt,
-    )?;
-    let _derived_key = derive_key_argon2id(passphrase, &header)?;
-    println!("✓ Argon2id KDF erfolgreich ausgeführt: 32 Bytes abgeleitet");
-
-    // 2. Initialisierung des KeyManagers und AEAD-Verschlüsselung
     let km = KeyManager::try_new(passphrase, b"random_salt_1234")?;
     let plaintext = b"Autarker kryptographischer Baustein fuer lokale Vektoren und Dokumente";
 

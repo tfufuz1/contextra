@@ -39,26 +39,22 @@
 pub mod agent_memory;
 pub mod boot;
 pub mod builder;
-pub mod collection_profile;
-pub mod performance_profile;
 pub mod query_rewriter;
 
 pub use agent_memory::{AgentMemory, Memory, MemoryId};
 pub use builder::{ContextraBuilder, ContextraConfigExt, EncryptionMode};
-pub use collection_profile::{CollectionProfile, DeploymentTier, KvDeleteMode, LsmTuning};
 pub use contextra_db::{
     chunker, Collection, CollectionConfig, Contextra, ContextraConfig, ContextraStats, Document,
-    DriftStatusProvider, EmbeddingBackend, SearchResult, TextEmbeddingEngine,
+    DriftStatusProvider, DurabilityMode, EmbeddingBackend, SearchResult, TextEmbeddingEngine,
 };
 pub use contextra_db::{EraseHandle, EraseOptions, ErasePlanSummary, ErasureConfig};
 pub use contextra_types::error::ContextraError;
 pub use contextra_types::types::domain::{DocId, ScoredDocument};
 pub use contextra_types::DistanceMetric;
 pub use contextra_types::{
-    AwaitLevel, CheckpointTaintPolicy, EraseTarget, ErasureException, ErasureId, ErasurePolicy,
-    ErasureProfile, ErasureReason, ErasureState, ErasureStatus, Guarantee, ReinsertPolicy,
+    AwaitLevel, EraseTarget, ErasureException, ErasureId, ErasurePolicy, ErasureReason,
+    ErasureState, ErasureStatus, Guarantee, ReinsertPolicy,
 };
-pub use performance_profile::{DurabilityConfigError, DurabilityMode, PerformanceProfile};
 pub use query_rewriter::LlmQueryRewriter;
 
 // ANCHOR[contextra:LIB-001]
@@ -72,7 +68,7 @@ pub use query_rewriter::LlmQueryRewriter;
 ///
 /// # Ablauf von `builder`:
 /// 1. Übernahme der gewünschten Vektordimension (`dimension`).
-/// 2. Initialisierung des Builders mit Default-Parametern (Speicherpfad `./contextra_data`, Fast-Lizenzgate).
+/// 2. Initialisierung des Builders mit Default-Parametern (Speicherpfad `./contextra_data`).
 /// 3. Rückgabe der Builder-Instanz zur methodenweisen Weiterkonfiguration.
 ///
 /// # Vorbedingungen
@@ -94,7 +90,7 @@ pub fn builder(dimension: usize) -> ContextraBuilder {
 // ANCHOR[contextra:LIB-002]
 /// Öffnet oder erstellt eine [`Contextra`]-Datenbankinstanz am angegebenen Dateisystempfad mit Standardkonfiguration.
 ///
-/// Verwendet standardmäßig eine Vektordimension von 768 und das unbeschränkte Entwicklungs-Lizenzgate (`OpenFastGate`).
+/// Verwendet standardmäßig eine Vektordimension von 768.
 ///
 /// # Parameter
 /// - `path`: Dateipfad zum Datenbankverzeichnis (wird bei Bedarf erstellt).
@@ -142,7 +138,7 @@ pub async fn open(path: impl AsRef<std::path::Path>) -> Result<Contextra, Contex
 ///
 /// # Rückgabe
 /// - `Ok(Contextra)`: Bereitgestellte Datenbankinstanz.
-/// - `Err(ContextraError)`: Konfigurationskonflikt, I/O-Fehler oder Verstoß gegen Lizenzrichtlinien.
+/// - `Err(ContextraError)`: Konfigurationskonflikt oder I/O-Fehler.
 ///
 /// # Ablauf von `open_with_config`:
 /// 1. Entnahme der Dimension aus der übergebenen `config` (`config.dimension`).

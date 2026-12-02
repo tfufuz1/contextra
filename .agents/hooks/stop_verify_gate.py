@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Antigravity Stop hook checking whether Rust edits were verified via verify.sh."""
+"""Stop hook checking whether Rust edits were verified via verify.sh.
+
+Dual-protocol (Single Source of Truth für Antigravity und Claude Code):
+- Antigravity: ``terminationReason``/``continuationActive`` -> ``{"decision": "continue"}``.
+- Claude Code: ``hook_event_name == "Stop"``/``stop_hook_active`` -> ``{"decision": "block"}``.
+"""
 
 from __future__ import annotations
 
@@ -9,6 +14,13 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+
+REASON = (
+    "Unverifizierte Änderungen in crates/ oder Cargo.toml erkannt. "
+    "Bitte vor Abschluss `./scripts/verify.sh -p <crate>` (bzw. `--workspace`) "
+    "ausführen, bis `<promise>COMPLETE</promise>` erscheint — oder offen berichten, "
+    "warum die Verifikation nicht lief (AGENTS.md Regel 9)."
+)
 
 
 def latest_dirty_mtime(repo: Path) -> float | None:
@@ -28,10 +40,14 @@ def latest_dirty_mtime(repo: Path) -> float | None:
 
     newest = 0.0
     for line in res.stdout.splitlines():
-        rel = line[3:].strip().split(" -> ")[-1]
+        rel = line[3:].strip().split(" -> ")[-1].strip('"')
         p = repo / rel
-        if p.exists():
+        if p.is_file():
             newest = max(newest, p.stat().st_mtime)
+        elif p.is_dir():
+            for sub in p.rglob("*"):
+                if sub.is_file():
+                    newest = max(newest, sub.stat().st_mtime)
     return newest or None
 
 
@@ -53,44 +69,52 @@ def last_pass_timestamp(metrics_file: Path) -> float | None:
     return last_ts
 
 
+def needs_verification(cwd: Path) -> bool:
+    dirty_mtime = latest_dirty_mtime(cwd)
+    if dirty_mtime is None:
+        return False
+    pass_ts = last_pass_timestamp(cwd / "target" / "agent-metrics.jsonl")
+    return not (pass_ts is not None and pass_ts >= dirty_mtime)
+
+
+def handle_claude(payload: dict) -> None:
+    # Endlosschleifen-Schutz: nach einer erzwungenen Fortsetzung nicht erneut blockieren.
+    if payload.get("stop_hook_active") is True:
+        return
+    cwd = Path(os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd") or os.getcwd())
+    if needs_verification(cwd):
+        print(json.dumps({"decision": "block", "reason": REASON}, ensure_ascii=False))
+
+
+def handle_antigravity(payload: dict) -> None:
+    if payload.get("continuationActive") is True:
+        print(json.dumps({}))
+        return
+    if payload.get("terminationReason") != "NO_TOOL_CALL":
+        print(json.dumps({}))
+        return
+    cwd = Path(payload.get("cwd") or os.getcwd())
+    if needs_verification(cwd):
+        print(json.dumps({"decision": "continue", "reason": REASON}, ensure_ascii=False))
+        return
+    print(json.dumps({}))
+
+
 def main() -> None:
     try:
         payload = json.load(sys.stdin)
     except Exception:
-        print(json.dumps({}))
+        payload = None
+
+    if not isinstance(payload, dict):
+        if "--claude" not in sys.argv:
+            print(json.dumps({}))
         return
 
-    if payload.get("continuationActive") is True:
-        print(json.dumps({}))
-        return
-
-    if payload.get("terminationReason") != "NO_TOOL_CALL":
-        print(json.dumps({}))
-        return
-
-    cwd = Path(payload.get("cwd") or os.getcwd())
-    dirty_mtime = latest_dirty_mtime(cwd)
-    if dirty_mtime is None:
-        print(json.dumps({}))
-        return
-
-    pass_ts = last_pass_timestamp(cwd / "target" / "agent-metrics.jsonl")
-    if pass_ts is not None and pass_ts >= dirty_mtime:
-        print(json.dumps({}))
-        return
-
-    print(
-        json.dumps(
-            {
-                "decision": "continue",
-                "reason": (
-                    "Unverifizierte Änderungen in crates/ oder Cargo.toml erkannt. "
-                    "Bitte vor Abschluss `./scripts/verify.sh -p <crate>` (bzw. `--workspace`) "
-                    "ausführen, bis `<promise>COMPLETE</promise>` erscheint."
-                ),
-            }
-        )
-    )
+    if "--claude" in sys.argv or "hook_event_name" in payload:
+        handle_claude(payload)
+    else:
+        handle_antigravity(payload)
 
 
 if __name__ == "__main__":

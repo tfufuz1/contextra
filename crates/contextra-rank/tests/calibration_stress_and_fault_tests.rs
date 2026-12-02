@@ -8,7 +8,7 @@
 // ZWECK: Stress, fault-injection, and multi-threading concurrency tests for contextra-rank calibration.
 // INVARIANTEN: INV-CAL-1 (no silent fallback before warmup), INV-CAL-2 (fingerprint reset), PID anti-windup & k_min floor >= 50.
 
-use contextra_rank::{IsotonicCalibrator, PlattScaler};
+use contextra_rank::IsotonicCalibrator;
 use proptest::prelude::*;
 #[test]
 fn test_isotonic_fifo_eviction_and_force_rebuild() {
@@ -34,35 +34,6 @@ fn test_isotonic_fifo_eviction_and_force_rebuild() {
         prob_after < prob_before,
         "Evicting true observations and adding false observations must lower probability"
     );
-}
-
-// Testet das erwartete Verhalten und mathematische Invarianten.
-#[test]
-fn test_platt_scaler_extreme_finite_logits_monotonicity() {
-    let mut obs = Vec::new();
-    for i in -50..=50 {
-        let logit = i as f32 * 0.1;
-        obs.push((logit, logit > 0.0));
-    }
-
-    let scaler = PlattScaler::fit(&obs);
-    assert!(scaler.is_fitted());
-
-    let logits: Vec<f32> = vec![-100.0, -10.0, -1.0, 0.0, 1.0, 10.0, 100.0];
-    let probs: Vec<f32> = logits.iter().map(|&l| scaler.predict(l)).collect();
-
-    for w in probs.windows(2) {
-        if let (Some(&w0), Some(&w1)) = (w.first(), w.get(1)) {
-            assert!(
-                w0 <= w1 + 1e-6,
-                "PlattScaler output must be monotonically non-decreasing"
-            );
-            assert!(
-                (0.0..=1.0).contains(&w0),
-                "PlattScaler output must be within [0, 1]"
-            );
-        }
-    }
 }
 
 proptest! {

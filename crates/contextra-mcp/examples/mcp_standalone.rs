@@ -20,7 +20,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         allow_cloud_egress: false,
         max_execution_ms: 1000,
     };
-    let sandbox = McpSandbox::new(policy)?;
+    let _sandbox = McpSandbox::new(policy)?;
     println!("[1] MCP-Sandbox initialisiert mit Fail-Closed Policy.");
 
     // 2. Prompt-Injection-Sicherheitsgate testen

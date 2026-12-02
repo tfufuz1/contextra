@@ -1,4 +1,3 @@
-#![allow(deprecated)]
 //! # Zettelkasten-Verlinkungstests
 //!
 //! Validiert das bidirektionale Verlinken und Navigieren im agentischen Zettelkasten-Netzwerk.

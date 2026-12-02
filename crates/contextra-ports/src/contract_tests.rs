@@ -13,7 +13,7 @@ use crate::metrics::MetricsSink;
 use crate::rng::{Rng, SeededRng};
 #[cfg(test)]
 use crate::scanner::WitnessLayer;
-use crate::scanner::{LayerScanner, Purger, ScanTarget, ScanTechnique};
+use crate::scanner::{LayerScanner, ScanTechnique};
 use crate::storage::StorageEngine;
 use crate::text_index::TextIndex;
 use crate::types::{DocId, TenantId, TxId};
@@ -321,37 +321,29 @@ pub async fn verify_text_index_contract<T: TextIndex>(index: &T) {
     index.commit(tx2).await.expect("text commit must succeed");
 }
 
-/// Contract test helper verifying [`Purger`] trait implementation compliance.
-///
-/// Verifies idempotency and safe fail-closed execution.
-pub fn verify_purger_contract<P: Purger>(purger: &P) {
-    let ctx = RequestContext::new(TenantId::try_new(1).unwrap(), TxId(401));
-    let target = ScanTarget::new("tenant_contract_test", [0xFE; 32]);
-
-    // 1. First execution
-    let stats1 = purger.purge(&ctx, &target).expect("first purge call");
-
-    // 2. Idempotent second execution
-    let stats2 = purger
-        .purge(&ctx, &target)
-        .expect("second purge call must be idempotent");
-
-    assert_eq!(
-        stats2.purged_units, 0,
-        "Subsequent purge on already cleaned target should report 0 units"
-    );
-    let _ = stats1;
-}
-
 /// Contract test helper verifying [`LayerScanner`] trait implementation compliance.
 ///
 /// Verifies positive control, scanned unit registration, and invariant `INV-WITNESS-MINT-1`.
 pub fn verify_layer_scanner_contract<L: LayerScanner>(scanner: &L, clock: &dyn Clock) {
-    let ctx = RequestContext::new(TenantId::try_new(1).unwrap(), TxId(501));
-    let target = ScanTarget::new("tenant_scanner_test", [0xEE; 32]);
+    let tenant = TenantId::try_new(1).unwrap();
+    let ctx = RequestContext::new(tenant, TxId(501));
+    let target = contextra_types::EraseTarget::Tenant { tenant };
+    let keys = crate::erasure::KeyScope::new(vec![(
+        crate::erasure::KeyPattern::Prefix(b"t:1:".to_vec()),
+        crate::erasure::Verdict::In,
+    )])
+    .expect("valid key scope");
+    let scope = crate::erasure::ResolvedScope::new(
+        contextra_types::ErasureId::new([0xEE; 16]),
+        contextra_types::TargetKind::Tenant,
+        &target,
+        keys,
+        vec![crate::erasure::DocScope::Tenant { tenant }],
+        0,
+    );
 
     let witness = scanner
-        .scan(&ctx, target, ScanTechnique::Structural, clock)
+        .scan(&ctx, &scope, ScanTechnique::Structural, clock)
         .expect("scan must succeed with positive control");
 
     assert_eq!(witness.witness_layer(), &scanner.layer());
@@ -536,37 +528,7 @@ mod self_tests {
     }
 
     #[test]
-    fn test_contract_purger_and_scanner() {
-        use std::sync::atomic::{AtomicBool, Ordering};
-
-        struct MockPurger {
-            purged: AtomicBool,
-        }
-        impl Purger for MockPurger {
-            fn purge(
-                &self,
-                _ctx: &RequestContext,
-                _target: &ScanTarget,
-            ) -> crate::Result<crate::scanner::PurgeStats> {
-                if !self.purged.swap(true, Ordering::SeqCst) {
-                    Ok(crate::scanner::PurgeStats {
-                        purged_units: 5,
-                        bytes_freed: 256,
-                    })
-                } else {
-                    Ok(crate::scanner::PurgeStats {
-                        purged_units: 0,
-                        bytes_freed: 0,
-                    })
-                }
-            }
-        }
-
-        let purger = MockPurger {
-            purged: AtomicBool::new(false),
-        };
-        verify_purger_contract(&purger);
-
+    fn test_contract_layer_scanner() {
         struct MockScanner;
         impl LayerScanner for MockScanner {
             fn layer(&self) -> WitnessLayer {
@@ -576,6 +538,7 @@ mod self_tests {
                 &self,
                 session: &mut crate::scanner::ScanSession,
                 _ctx: &RequestContext,
+                _scope: &crate::erasure::ResolvedScope,
             ) -> crate::Result<()> {
                 session.record_control_match();
                 session.record_unit([42u8; 32], false);

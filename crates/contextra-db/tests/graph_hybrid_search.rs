@@ -1,4 +1,3 @@
-#![allow(deprecated)]
 //! # Graph-unterstützte Hybrid-Suche
 //!
 //! Testet die Integration von Graph-Anchor-Signalen in die hybride RRF-Suche.

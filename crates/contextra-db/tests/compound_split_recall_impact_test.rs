@@ -5,8 +5,6 @@
 // TEST-SUITE: Compound Split Recall Impact Benchmark (contextra-index / contextra-db)
 // PURPOSE: Quantify actual search quality / recall degradation caused by un-split German compounds in 4-signal fusion.
 
-#![allow(deprecated, clippy::needless_range_loop)]
-
 use contextra_db::{Contextra, ContextraConfig};
 use contextra_types::FusionWeights;
 use tempfile::tempdir;

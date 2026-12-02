@@ -287,8 +287,7 @@ impl ErasureModel {
 
     /// Entfernt das Ziel physisch aus **allen** Schichten, inklusive Historie.
     ///
-    /// Checkpoints, die zum Zeitpunkt ihrer Erstellung ein betroffenes Dokument enthielten,
-    /// werden verworfen (`CheckpointTaintPolicy::Drop`). Unbekannte Zielvarianten
+    /// Betroffene Daten im Referenzmodell verwerfen. Unbekannte Zielvarianten
     /// (`EraseTarget` ist `non_exhaustive`) löschen nichts und fallen im Vergleich auf.
     pub fn erase(&mut self, target: &EraseTarget) {
         let hit: BTreeMap<Vec<u8>, DocKey> = self

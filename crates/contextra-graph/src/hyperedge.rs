@@ -7,10 +7,10 @@ use crate::arc_slice::ArcSlice;
 use crate::csr::EdgeType;
 use crate::error::GraphMutationError;
 use contextra_types::{ContextraError, DocId, EntityId, Result, TxId};
-use scc::HashMap;
+use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::ops::Deref;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
 /// LSM-Key-Präfix für Hyperkanten.
@@ -262,16 +262,18 @@ impl<'a> Deref for HyperEdgeView<'a> {
     }
 }
 
+struct RoleInternerTable {
+    forward: BTreeMap<String, RoleId>,
+    backward: Vec<String>,
+}
+
 /// Concurrent string interner for hyperedge participant roles ([`RoleId`]).
 ///
-/// Maps role names (`&str`) to numeric [`RoleId`]s and vice versa.
-/// Uses lock-free/concurrent [`scc::HashMap`] for both forward and backward lookups
-/// to ensure high-throughput concurrent access without global lock contention.
+/// Maps role names (`&str`) to numeric [`RoleId`]s and vice versa
+/// using a `parking_lot::RwLock`-guarded deterministic `BTreeMap` + `Vec`.
 // ANCHOR[contextra-graph:SRC-HYPEREDGE-017]
 pub struct RoleInterner {
-    forward: HashMap<String, RoleId>,
-    backward: HashMap<RoleId, String>,
-    next_id: AtomicU32,
+    inner: RwLock<RoleInternerTable>,
 }
 
 impl Default for RoleInterner {
@@ -354,9 +356,10 @@ impl RoleInterner {
     // ANCHOR[contextra-graph:SRC-HYPEREDGE-024]
     pub fn new() -> Self {
         Self {
-            forward: HashMap::new(),
-            backward: HashMap::new(),
-            next_id: AtomicU32::new(1),
+            inner: RwLock::new(RoleInternerTable {
+                forward: BTreeMap::new(),
+                backward: Vec::new(),
+            }),
         }
     }
 
@@ -366,20 +369,21 @@ impl RoleInterner {
     /// Neue Allokationen finden nur beim Einfügen von zuvor ungesehenen Strings statt.
     // ANCHOR[contextra-graph:SRC-HYPEREDGE-025]
     pub fn get_or_intern(&self, name: &str) -> RoleId {
-        if let Some(id) = self.forward.read(name, |_, id| *id) {
+        if let Some(&id) = self.inner.read().forward.get(name) {
             return id;
         }
 
-        let name_str = name.to_string();
-        let new_id = RoleId(self.next_id.fetch_add(1, Ordering::Relaxed));
-
-        match self.forward.insert(name_str.clone(), new_id) {
-            Ok(()) => {
-                let _ = self.backward.insert(new_id, name_str);
-                new_id
-            }
-            Err((_, existing_id)) => existing_id,
+        let mut guard = self.inner.write();
+        if let Some(&id) = guard.forward.get(name) {
+            return id;
         }
+
+        let id_raw = u32::try_from(guard.backward.len() + 1).unwrap_or(u32::MAX);
+        let new_id = RoleId(id_raw);
+        let owned = name.to_string();
+        guard.forward.insert(owned.clone(), new_id);
+        guard.backward.push(owned);
+        new_id
     }
 
     /// Löst eine [`RoleId`] im Lesepfad zero-copy über eine Closure auf.
@@ -390,37 +394,41 @@ impl RoleInterner {
     where
         F: FnOnce(&str) -> R,
     {
-        self.backward.read(&id, |_, name| f(name.as_str()))
+        let idx = usize::try_from(id.0.checked_sub(1)?).ok()?;
+        let guard = self.inner.read();
+        guard.backward.get(idx).map(|name| f(name.as_str()))
     }
 
     /// Löst eine [`RoleId`] in ein owned `String` auf.
     // ANCHOR[contextra-graph:SRC-HYPEREDGE-027]
     pub fn resolve_string(&self, id: RoleId) -> Option<String> {
-        self.backward.read(&id, |_, name| name.clone())
+        self.resolve(id, str::to_owned)
     }
 
     /// Prüft, ob ein Rollenname im Interner vorhanden ist.
     // ANCHOR[contextra-graph:SRC-HYPEREDGE-028]
     pub fn contains_role(&self, name: &str) -> bool {
-        self.forward.contains(name)
+        self.inner.read().forward.contains_key(name)
     }
 
     /// Prüft, ob eine [`RoleId`] im Interner vorhanden ist.
     // ANCHOR[contextra-graph:SRC-HYPEREDGE-029]
     pub fn contains_id(&self, id: RoleId) -> bool {
-        self.backward.contains(&id)
+        id.0.checked_sub(1)
+            .and_then(|i| usize::try_from(i).ok())
+            .is_some_and(|idx| idx < self.inner.read().backward.len())
     }
 
     /// Gibt die Anzahl der internierten Rollen zurück.
     // ANCHOR[contextra-graph:SRC-HYPEREDGE-030]
     pub fn len(&self) -> usize {
-        self.forward.len()
+        self.inner.read().backward.len()
     }
 
     /// Gibt `true` zurück, falls der Interner leer ist.
     // ANCHOR[contextra-graph:SRC-HYPEREDGE-031]
     pub fn is_empty(&self) -> bool {
-        self.forward.is_empty()
+        self.inner.read().backward.is_empty()
     }
 }
 

@@ -21,10 +21,6 @@ pub mod clock;
 pub mod deletion;
 pub mod sq8_bias;
 
-#[allow(deprecated)]
-#[cfg(feature = "ports-compat")]
-pub use crate::compat::purge::{hnsw_purger, HnswPurger};
-#[allow(deprecated)]
 #[cfg(feature = "ports-compat")]
 pub use crate::compat::scanner::{hnsw_scanner, HnswScanner};
 

@@ -1,0 +1,64 @@
+# PLAN.md — `contextra-arch-tests` (`tests/arch`, Implementierungs- & Gate-Spezifikation)
+
+> **Stand:** 2026-12-02 · **Basis-HEAD:** `b792f7f32`
+> **Ring / Klasse / Reife:** Tooling / Klasse T (`tests/arch/Cargo.toml`) · **Unsafe-Politik:** `#![forbid(unsafe_code)]` / Workspace-Lint `unsafe_code = deny`
+> **Normative Rangfolge (`docs/SPEC.md` §2):**
+> 1. `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`: §3.1, §3.2, §4 `R-2`, §8.1, §9 `R0.1`/`R0.2`/`R0.3b`/`R2.4`/`R3.1`)
+> 2. `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-27`, `D-28`, `D-32`)
+> 3. `capabilities.toml` (verbindliche Ring-Hierarchie 0→1→2→3→4, erlaubte Kanten & Unsafe-Inseln)
+> 4. Verifizierter Codebestand in `tests/arch/` am `HEAD b792f7f32`
+> 5. **Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2):**
+>    - `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` (`B-05`, `G-05`, `M-07`)
+>    - `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` (`G-05`, `P-07`)
+
+---
+
+## §1 Verifizierte Baseline & Quellen-Traceability (`HEAD b792f7f32`)
+
+### 1.1 Verifizierter Ist-Stand (`tests/arch/`)
+- **CI-Anbindung (`R0.1`):** `.github/workflows/ci.yml` wurde in Commit `faa991a9d` bereits angelegt; `tests/arch/tests/arch.rs` prüft `ring_regeln_gelten` und `unsafe_nur_in_inseln`.
+- **Offener Drift in `tests/arch/src/lib.rs` am `HEAD b792f7f32`:**
+  - `src/lib.rs:10` referenziert noch veraltet `docs/REDUCTION_SPEC.md` und `engine` als Ring 2 (normativ laut `docs/SPEC.md` §3.1: `contextra-engine` ist **Ring 3**; `RING_TABLE` in `:45` führt bereits `Ring::Ring3`).
+  - `RING_TABLE` (`:27-51`) listet noch die Rückbau-Crates `contextra-durable-fs` (`:35`), `contextra-ingest` (`:44`) und `contextra-db` (`:46`), welche in `R0.2`, `R0.3b` und `R2.4` entfallen.
+  - `ALLOWLIST` (`:57-59`) enthält noch `("contextra-text", "tokio")` bis zum Abschluss von `R0.3a`.
+  - Root-Altlasten `tests/layering.rs` & `tests/unsafe_islands.rs` (falls noch im Repo-Root vorhanden) laut `docs/SPEC.md` §3.2 Nr. 5 bereinigen; zudem Abgleich zwischen `tests/arch/src/lib.rs` und `capabilities.toml` sicherstellen (inkl. AST-/Token-freier Erkennung von `unsafe` statt Kommentar-Fehlalarm `store=1` in `G-05`).
+
+### 1.2 Quellen- & Befund-Traceability
+| Quelle & ID | Befund / Vorgabe für `tests/arch` | Ziel-WP | `TASKS.md` |
+| --- | --- | --- | --- |
+| Fehlerinventar `G-05` · Audit `G-05` · `SPEC` §3.2 #5, §4 `R-2`, §8.1 | `tests/arch` als CI-Gate gegen `capabilities.toml` schärfen, Alt-Verweise (`REDUCTION_SPEC.md`, Root-`tests/{layering,unsafe_islands}.rs`) bereinigen, Kommentar-/String-Fehlalarme bei `unsafe`-Prüfung vermeiden | `WP-ARCH-01` | `R0.1` |
+| Fehlerinventar `B-05`, `M-07` · Audit `P-07` · `SPEC` §3.1, §3.2 `D-27`/`D-28`/`D-32` | Synchronisation von `RING_TABLE` / `capabilities.toml` / `ALLOWLIST` bei Rückbau (`durable-fs` `R0.2`, `text`/`tokio` `R0.3a`, `ingest` `R0.3b`, `db` `R2.4`) und Aufnahme von `infer-ollama` / `infer-onnx` (`R3.1`) | `WP-ARCH-02` | `R0.2`–`R3.1` |
+
+---
+
+## §2 Architektur & Invarianten
+
+1. **Ring-Regel (`docs/SPEC.md` §3.1, `AGENTS.md` Regel 2):**
+   - Abhängigkeiten zeigen strikt abwärts oder gleichrangig (`Ring 4 → 3 → 2 → 1 → 0`), Zyklen sind verboten.
+   - Ring 0 (`types`, `ports`, `sync`, `sys`, `simd`, `mvcc`, `crypto`, `vector`, `text`, `graph`, `rank`) bleibt strikt frei von `tokio`.
+   - Tooling-Crates (`contextra-testkit`, `contextra-bench`, `contextra-arch-tests`) dürfen niemals von Produktcrates als normale `[dependencies]` referenziert werden.
+2. **Unsafe-Insel-Regel (`docs/SPEC.md` §4 `R-2`):**
+   - `UNSAFE_ISLANDS = ["contextra-sys", "contextra-simd"]`; alle anderen Workspace-Crates erzwingen `#![forbid(unsafe_code)]`.
+3. **Disjunkter Datei-Scope:** `tests/arch/Cargo.toml`, `tests/arch/src/lib.rs`, `tests/arch/tests/arch.rs` (sowie abgestimmte Bereinigung von `capabilities.toml` in den jeweiligen Workspace-PRs).
+
+---
+
+## §3 Arbeitspakete (`WP-ARCH-01` … `WP-ARCH-02`)
+
+### `WP-ARCH-01` — Gate-Härtung & Doku-/Altlastenbereinigung (`TASKS.md`: `R0.1`)
+- **Scope:** `tests/arch/src/lib.rs`, `tests/arch/tests/arch.rs`, ggf. verwaiste Root-`tests/{layering,unsafe_islands}.rs`.
+- **Maßnahmen:**
+  1. Veralteten Kommentar `docs/REDUCTION_SPEC.md` / „Ring 2“ in `src/lib.rs:10-11` durch `docs/SPEC.md` §3.1 (`MSA v3.2`) und `capabilities.toml` ersetzen.
+  2. Prüfen, ob `check_layering` alle `capabilities.toml`-`may_depend_on`-Kanten (nicht nur numerische Ringe) und `check_unsafe` echte `#![forbid(unsafe_code)]`-Header sowie kommentarfreie `unsafe`-Blöcke prüft (`G-05`).
+  3. Verifizieren, dass `tests/arch` als fester Schritt in `.github/workflows/ci.yml` und `./scripts/verify.sh` grün läuft.
+- **Gate:** `cargo test -p contextra-arch-tests --locked` und `cargo clippy -p contextra-arch-tests --all-targets -- -D warnings`.
+
+### `WP-ARCH-02` — Synchronisation bei Crate-Rückbau & Ring-2-Aufnahme (`TASKS.md`: `R0.2`, `R0.3a`, `R0.3b`, `R2.4`, `R3.1`)
+- **Scope:** `tests/arch/src/lib.rs` (`RING_TABLE`, `ALLOWLIST`), synchron mit `capabilities.toml` im jeweiligen Rückbau-/Integrations-PR.
+- **Maßnahmen:**
+  - `R0.2`: `contextra-durable-fs` aus `RING_TABLE` & `capabilities.toml` entfernen (`D-27`).
+  - `R0.3a`: `("contextra-text", "tokio")` aus `ALLOWLIST` (`src/lib.rs:57-59`) nach Abschluss der `text/erasure.rs`-Entschlackung entfernen.
+  - `R0.3b`: `contextra-ingest` aus `RING_TABLE` & `capabilities.toml` entfernen (`D-32`).
+  - `R2.4`: `contextra-db` aus `RING_TABLE` & `capabilities.toml` entfernen (`D-28`).
+  - `R3.1`: `contextra-infer-ollama` und `contextra-infer-onnx` (Ring 2/A, `may_depend_on = ["contextra-ports", "contextra-types"]`) in `capabilities.toml` verankern und gegen `RING_TABLE` verifizieren (`B-05`, `D-32`).
+- **Gate:** `cargo test -p contextra-arch-tests --locked` nach jedem dieser PRs grün (`0 violations`).

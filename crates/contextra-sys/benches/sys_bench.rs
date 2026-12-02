@@ -1,12 +1,11 @@
 // STAND: 2026-11-08T00:00:00Z
 // ZWECK: Criterion benchmarks for contextra-sys low-level OS primitives (SPEC §10.1 / B8)
-// INVARIANTEN: Zero panic; reliable benchmarking of lock, flush, vault, and mmap operations.
+// INVARIANTEN: Zero panic; reliable benchmarking of flush and mmap operations.
 
 //! # Benchmark-Suite: `sys_bench`
 //!
 //! Misst Durchsatz und Latenz zentraler Betriebssystem-Primitive aus `contextra-sys`:
 //! - **Durability Flushes:** `durable_flush_file`, `write_all_durable`, und `DurableFile`.
-//! - **Memory-Locking & Vault:** `mem_lock` / `mem_unlock`, `LockedRegions` Allokation, Sperrung und Zeroization, sowie `VaultBuffer`.
 //! - **Memory-Mapping:** `mmap_readonly` und `SealedMap` Zugriffe.
 
 #![allow(unsafe_code)]
@@ -19,8 +18,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{Seek, SeekFrom, Write};
 
 use contextra_sys::{
-    durable_flush_file, mem_lock, mem_unlock, mmap_readonly, write_all_durable, DurableFile,
-    LockedRegions, MemLockPolicy, SealedFile, VaultBuffer,
+    durable_flush_file, mmap_readonly, write_all_durable, DurableFile, SealedFile,
 };
 
 fn bench_durability_primitives(c: &mut Criterion) {
@@ -94,51 +92,6 @@ fn bench_durability_primitives(c: &mut Criterion) {
     group.finish();
 }
 
-fn bench_memory_locking_primitives(c: &mut Criterion) {
-    let mut group = c.benchmark_group("memory_locking");
-
-    let buffer = vec![0x42u8; 4096];
-    let mlock_available = mem_lock(buffer.as_ptr(), buffer.len());
-    eprintln!("sys_bench mlock available: {mlock_available}");
-    if mlock_available {
-        mem_unlock(buffer.as_ptr() as usize, buffer.len());
-    }
-
-    group.bench_function("mem_lock_and_unlock_4k", |b| {
-        b.iter(|| {
-            let ptr = buffer.as_ptr();
-            let len = buffer.len();
-            let _ = mem_lock(black_box(ptr), black_box(len));
-            mem_unlock(black_box(ptr as usize), black_box(len));
-        })
-    });
-
-    group.bench_function("locked_regions_lock_and_zeroize", |b| {
-        b.iter(|| {
-            let mut regions = LockedRegions::new();
-            let mut secret = vec![0x99u8; 1024];
-            let _ = regions.lock_slice_with_policy(
-                &secret,
-                false, // attempt_mlock = false for pure zeroize/region overhead
-                MemLockPolicy::Tolerant,
-            );
-            LockedRegions::zeroize_slice(black_box(&mut secret));
-            regions.unlock_all();
-        })
-    });
-
-    group.bench_function("vault_buffer_alloc_zeroize_64b", |b| {
-        b.iter(|| {
-            let mut buf = VaultBuffer::allocate_with_policy(black_box(64), MemLockPolicy::Tolerant)
-                .expect("vault alloc");
-            buf[0] = 0xAA;
-            drop(black_box(buf));
-        })
-    });
-
-    group.finish();
-}
-
 fn bench_mmap_primitives(c: &mut Criterion) {
     let mut group = c.benchmark_group("mmap");
 
@@ -172,10 +125,5 @@ fn bench_mmap_primitives(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(
-    benches,
-    bench_durability_primitives,
-    bench_memory_locking_primitives,
-    bench_mmap_primitives
-);
+criterion_group!(benches, bench_durability_primitives, bench_mmap_primitives);
 criterion_main!(benches);

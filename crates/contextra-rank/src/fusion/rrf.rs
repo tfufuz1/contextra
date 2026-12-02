@@ -12,9 +12,9 @@ use super::signal::{
     FusedEntry, MetadataMergePriority, SignalCalibrationContext, SignalKey, SignalKind,
 };
 use super::topk::{BoundedTopK, TopKCandidate};
+pub use super::types::FusionStrategy;
 use super::types::{ProvenanceRecord, ScoredItem, SearchResult, SignalContribution};
 use crate::error::{RankError, Result};
-pub use crate::local_types::FusionStrategy;
 use ahash::AHashMap;
 
 /// Bounded smooth influence function $g(x) = \frac{x}{1 + |x|}$.
@@ -86,7 +86,10 @@ pub fn rrf_fuse(ranked_lists: &[Vec<ScoredItem>], k: usize) -> Result<Vec<Scored
         for rank in ranks {
             sum_f64 += 1.0f64 / (k as f64 + rank as f64);
         }
-        doc_scores.insert(id, sum_f64 as f32);
+        // f32 holds 24-bit mantissa precision which is sufficient for RRF score ranking.
+        #[allow(clippy::cast_possible_truncation)]
+        let score = sum_f64 as f32;
+        doc_scores.insert(id, score);
     }
 
     let mut items: Vec<ScoredItem> = doc_scores
@@ -704,7 +707,7 @@ fn compute_doc_weighted_score(
 struct HybridAccumulatorContext<'a> {
     result_sets: &'a [(String, Vec<SearchResult>, f32)],
     effective_strategies: &'a AHashMap<String, FusionStrategy>,
-    strategies: &'a crate::local_types::SignalFusionStrategies,
+    strategies: &'a super::types::SignalFusionStrategies,
     k_rrf: f32,
 }
 
@@ -782,7 +785,7 @@ fn accumulate_hybrid_strategy_scores<'a>(
 
 fn evaluate_effective_signal_strategies(
     active_sets: &[&(String, Vec<SearchResult>, f32)],
-    strategies: &crate::local_types::SignalFusionStrategies,
+    strategies: &super::types::SignalFusionStrategies,
 ) -> AHashMap<String, FusionStrategy> {
     let mut effective_strategies = AHashMap::new();
     let total_active_signals = active_sets.len();
@@ -848,7 +851,7 @@ pub fn fuse_search_results_with_signal_strategies(
     priority: MetadataMergePriority,
     include_provenance: bool,
     resonance_config: Option<&ResonanceConfig>,
-    strategies: crate::local_types::SignalFusionStrategies,
+    strategies: super::types::SignalFusionStrategies,
 ) -> Vec<SearchResult> {
     if max_results == 0 {
         return Vec::new();

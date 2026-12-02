@@ -4,7 +4,7 @@ use crate::validation::validate_collection_name;
 use serde_json::{json, Value};
 
 impl McpServer {
-    /// Handler für `contextra_create_collection` — Erstellt eine neue Collection mit wählbarem DeploymentTier.
+    /// Handler für `contextra_create_collection` — Erstellt eine neue Collection.
     pub(crate) async fn handle_create_collection(&self, args: &Value) -> Result<Value, McpError> {
         let name = match args.get("collection").or_else(|| args.get("name")) {
             Some(col_val) => {
@@ -24,56 +24,25 @@ impl McpServer {
             }
         };
 
-        let tier_str = match args.get("deployment_tier") {
-            Some(v) => v.as_str().ok_or_else(|| {
-                McpError::invalid_params("Invalid params: 'deployment_tier' must be a string")
-            })?,
-            None => "PowerUserLocal", // Default tier if omitted
+        let auto_extraction = match args.get("auto_extraction") {
+            Some(ae_val) => {
+                let ae_str = ae_val.as_str().ok_or_else(|| {
+                    McpError::invalid_params(
+                        "Invalid params: 'auto_extraction' must be a string ('enabled' or 'disabled')",
+                    )
+                })?;
+                match ae_str.to_lowercase().as_str() {
+                    "enabled" => "enabled",
+                    "disabled" => "disabled",
+                    invalid => {
+                        return Err(McpError::invalid_params(format!(
+                            "Invalid auto_extraction '{invalid}'. Valid options are: 'enabled', 'disabled'"
+                        )));
+                    }
+                }
+            }
+            None => "disabled",
         };
-
-        let tier = match tier_str {
-            "EdgeMinimal" => contextra::collection_profile::DeploymentTier::EdgeMinimal,
-            "PowerUserLocal" => contextra::collection_profile::DeploymentTier::PowerUserLocal,
-            "EnterpriseShared" => contextra::collection_profile::DeploymentTier::EnterpriseShared,
-            "EnterpriseRegulated" => {
-                contextra::collection_profile::DeploymentTier::EnterpriseRegulated
-            }
-            invalid => {
-                return Err(McpError::invalid_params(format!(
-                    "Invalid deployment_tier '{invalid}'. Valid options are: 'EdgeMinimal', 'PowerUserLocal', 'EnterpriseShared', 'EnterpriseRegulated'"
-                )));
-            }
-        };
-
-        // Initialize collection profile and resolve configuration
-        let mut profile = tier.resolve();
-
-        if let Some(ae_val) = args.get("auto_extraction") {
-            let ae_str = ae_val.as_str().ok_or_else(|| {
-                McpError::invalid_params(
-                    "Invalid params: 'auto_extraction' must be a string ('enabled' or 'disabled')",
-                )
-            })?;
-            match ae_str.to_lowercase().as_str() {
-                "enabled" => {
-                    profile.auto_extraction =
-                        contextra::collection_profile::AutoExtractionMode::Enabled
-                }
-                "disabled" => {
-                    profile.auto_extraction =
-                        contextra::collection_profile::AutoExtractionMode::Disabled
-                }
-                invalid => {
-                    return Err(McpError::invalid_params(format!(
-                        "Invalid auto_extraction '{invalid}'. Valid options are: 'enabled', 'disabled'"
-                    )));
-                }
-            }
-        }
-
-        profile.validate().map_err(|e| {
-            McpError::invalid_params(format!("Invalid collection profile configuration: {e}"))
-        })?;
 
         // Initialize / open collection via Contextra DB
         let _col = self.db.collection(name).await.map_err(McpError::from)?;
@@ -81,9 +50,7 @@ impl McpServer {
         Ok(json!({
             "ok": true,
             "collection": name,
-            "deployment_tier": tier_str,
-            "auto_extraction": format!("{:?}", profile.auto_extraction).to_lowercase(),
-            "kv_delete_mode": format!("{:?}", profile.kv_delete_mode)
+            "auto_extraction": auto_extraction
         }))
     }
 

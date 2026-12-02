@@ -6,7 +6,6 @@
 pub mod compaction;
 pub mod cow;
 pub mod estimate;
-pub mod reinforcement;
 
 use arc_swap::ArcSwap;
 use std::collections::{HashMap, HashSet};
@@ -14,8 +13,6 @@ use std::sync::Arc;
 
 use contextra_types::{DocId, Entity, EntityId, TxId};
 
-#[cfg(feature = "edge-reinforcement-learning")]
-use super::types::CsrEdge;
 use super::types::{InternalIndex, StagedEdgePayload};
 
 pub use cow::{CowIdMap, CowPendingEdges, CowVec};
@@ -49,8 +46,6 @@ pub struct GraphInner {
     pub(crate) tombstoned_edges: Arc<HashSet<(InternalIndex, InternalIndex)>>,
     pub(crate) pending_edge_count: usize,
     pub(crate) is_dirty: bool,
-    #[cfg(feature = "edge-reinforcement-learning")]
-    pub(crate) edge_store: Arc<HashMap<EntityId, Vec<CsrEdge>>>,
 
     pub(crate) hyperedges:
         Arc<HashMap<crate::hyperedge::HyperEdgeId, Arc<crate::hyperedge::HyperEdge>>>,
@@ -99,8 +94,6 @@ impl GraphInner {
             tombstoned_edges: Arc::new(HashSet::new()),
             pending_edge_count: 0,
             is_dirty: false,
-            #[cfg(feature = "edge-reinforcement-learning")]
-            edge_store: Arc::new(HashMap::new()),
             hyperedges: Arc::new(HashMap::new()),
             doc_to_hyperedges: Arc::new(ahash::AHashMap::new()),
             hyperedge_index: Arc::new(ahash::AHashMap::new()),

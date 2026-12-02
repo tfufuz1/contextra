@@ -551,7 +551,6 @@ impl ErasureKernel for MockErasureKernel {
                     id,
                     guarantee: Guarantee::new(true, purged, false)?,
                     exceptions,
-                    ledger_index: None,
                 })
             })
         })
@@ -627,7 +626,6 @@ impl ErasureKernel for MockErasureKernel {
                 requested_at: 0,
                 gated_at: None,
                 sealed_at: None,
-                ledger_index: None,
             }
         })
     }
@@ -910,6 +908,7 @@ impl LayerScanner for MockLayer {
         &self,
         session: &mut ScanSession,
         _ctx: &RequestContext,
+        _scope: &ResolvedScope,
     ) -> contextra_types::Result<()> {
         let broken = *self.0.fault.lock() == Some(FaultSpec::BrokenScanner);
         let names = self.0.vfs.list_dir(std::path::Path::new(DIR))?;

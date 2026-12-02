@@ -1,17 +1,18 @@
 # AGENTS.md — `contextra-sync`
 
 > Crate-spezifische Sync- & Governance-Regeln. Ergänzen `/AGENTS.md` und `/CLAUDE.md`.
-> Norm-Rangfolge (`docs/SPEC.md` §2): `docs/SPEC.md` (MSA v3.1) → `capabilities.toml` → Code am HEAD → `SPEC.md` (Crate).
+> Norm-Rangfolge (`docs/SPEC.md` §2): `docs/SPEC.md` (MSA v3.2) → `capabilities.toml` → Code am HEAD → `SPEC.md` (Crate).
 
 | Merkmal | Wert |
 | --- | --- |
 | Pfad / Ring / Klasse / Reife | `crates/contextra-sync` / Ring 0 / A / beta |
 | Unsafe | nein (`#![forbid(unsafe_code)]`) |
 | Interne Abhängigkeiten (`docs/SPEC.md` §3.1) | keine (`may_depend_on = []`) |
+| Implementierungsspezifikation (verbindlich, disjunktiv) | [PLAN.md](PLAN.md) *(Sub-Spezifikation aus `docs/SPEC.md` MSA v3.2, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` & `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`)* |
 | Testbefehl | `RUSTUP_TOOLCHAIN=stable cargo test -p contextra-sync --locked` |
 
 ## 1. Kontextschonende Lesereihenfolge
-1. `AGENTS.md` → 2. `STATUS.md` → 3. `API.md` → 4. `SPEC.md` → 5. `PLAN.md` → 6. `src/lib.rs`.
+1. `AGENTS.md` → 2. `STATUS.md` → 3. `API.md` → 4. `SPEC.md` → 5. [PLAN.md](PLAN.md) (verbindliche Implementierungsspezifikation mit disjunktem WP-Scope) → 6. `src/lib.rs`.
 
 ## 2. Synchronisations-Trigger-Matrix
 | Änderung | Pflicht-Update (im selben PR) |

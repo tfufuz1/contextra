@@ -1,6 +1,6 @@
 # AGENTS.md — `contextra`
 
-> Crate-spezifische Governance. Ergänzt `/AGENTS.md`. Bei Widerspruch gilt `docs/SPEC.md` §2: `docs/SPEC.md` (MSA v3.1) → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am `HEAD` → Crate-Doku.
+> Crate-spezifische Governance. Ergänzt `/AGENTS.md`. Bei Widerspruch gilt `docs/SPEC.md` §2: `docs/SPEC.md` (MSA v3.2) → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am `HEAD` → Crate-Doku.
 
 | Merkmal | Wert |
 |---|---|
@@ -10,6 +10,7 @@
 | Interne Abhängigkeiten (SOLL `docs/SPEC.md` §3.1) | `contextra-engine` *(IST noch `contextra-db` bis `R2.4`)*, `contextra-ports`, `contextra-types` |
 | Features (`Cargo.toml`) | `default = ["embedded"]`, `embedded = []` |
 | Konsumenten | `contextra-mcp`, `contextra-bench`, `contextra-dev` (Dogfooding, `docs/SPEC.md` §7.6) |
+| Implementierungsspezifikation (verbindlich, disjunktiv) | [PLAN.md](PLAN.md) *(Sub-Spezifikation aus `docs/SPEC.md` MSA v3.2, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` & `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`)* |
 | Testbefehl | `cargo test -p contextra --locked` |
 
 ## 1. Kontextschonende Lesereihenfolge

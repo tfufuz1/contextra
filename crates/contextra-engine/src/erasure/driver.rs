@@ -1,6 +1,6 @@
 //! Saga driver (Spezifikation §6): resumable, idempotent, no lock held across layer calls.
 
-use super::adapters::{KernelProgress, TokenCancel};
+use super::adapters::{KernelProgress, PrefixedPrivilegedRead, TokenCancel};
 use super::registry::LayerOrder;
 use super::ErasureRuntimeInner;
 use contextra_ports::erasure::{
@@ -8,9 +8,7 @@ use contextra_ports::erasure::{
     ResolvedScope,
 };
 use contextra_ports::observer::{ErasureEvent, ObservedPhase};
-use contextra_ports::scanner::{
-    LayerScanner, LayerWitness, ScanTarget, ScanTechnique, WitnessLayer,
-};
+use contextra_ports::scanner::{LayerScanner, LayerWitness, ScanTechnique, WitnessLayer};
 use contextra_ports::ErasureLayer;
 use contextra_types::{
     ErasureError, ErasureId, ErasureState, LayerErrorKind, RequestContext, TargetKind, TenantId,
@@ -50,14 +48,6 @@ pub enum DriveOutcome {
     Quarantined,
     /// Journal poisoned; job stays gated, health degraded.
     Poisoned,
-}
-
-fn hex(id: &ErasureId) -> String {
-    let mut s = String::with_capacity(32);
-    for b in id.as_bytes() {
-        s.push_str(&format!("{b:02x}"));
-    }
-    s
 }
 
 fn tenant_of(scope: &ResolvedScope) -> TenantId {
@@ -185,7 +175,12 @@ impl ErasureRuntimeInner {
 
     async fn purge_phase(&self, job: &JobView, scope: &ResolvedScope) -> Result<(), ErasureError> {
         let id = job.id;
+        self.kernel.begin_purge(id).await?;
         let reader = self.kernel.privileged_reader(id)?;
+        let text_reader: Arc<dyn PrivilegedRead> = Arc::new(PrefixedPrivilegedRead::new(
+            Arc::clone(&reader),
+            format!("t:{}:", tenant_of(scope).inner()).into_bytes(),
+        ));
         let cancel = TokenCancel(self.cancel.clone());
         let progress = KernelProgress {
             kernel: Arc::clone(&self.kernel),
@@ -195,11 +190,15 @@ impl ErasureRuntimeInner {
 
         // (2) Text → Graph → Vector, then (3) store, then (4) checkpoints.
         for (order, layer) in layers.iter().filter(|(o, _)| *o != LayerOrder::Checkpoint) {
-            let _ = order;
             if job.layers_done.contains(&layer.layer()) {
                 continue;
             }
-            self.run_layer(id, layer, scope, &reader, &cancel, &progress)
+            let layer_reader = if *order == LayerOrder::Text {
+                &text_reader
+            } else {
+                &reader
+            };
+            self.run_layer(id, layer, scope, layer_reader, &cancel, &progress)
                 .await?;
         }
 
@@ -238,10 +237,9 @@ impl ErasureRuntimeInner {
 
     /// Collects one witness per expected layer plus the store scanners (blocking work runs in
     /// `spawn_blocking`).
-    #[allow(deprecated)]
     async fn collect_witnesses(
         &self,
-        id: ErasureId,
+        _id: ErasureId,
         scope: &ResolvedScope,
     ) -> Result<Vec<LayerWitness>, ErasureError> {
         let layers: Vec<Arc<dyn ErasureLayer>> = {
@@ -255,23 +253,21 @@ impl ErasureRuntimeInner {
         let store_scanners: Vec<Arc<dyn LayerScanner>> = self.kernel.store_scanners();
         let clock = Arc::clone(&self.clock);
         let tenant = tenant_of(scope);
-        let plan_hash = scope.plan_hash;
-        let target_id = hex(&id);
+        let scope_owned = scope.clone();
 
         let joined = tokio::task::spawn_blocking(move || {
             let ctx = RequestContext::new(tenant, TxId::new(0));
-            let target = || ScanTarget::new(target_id.clone(), plan_hash);
             let mut out = Vec::with_capacity(layers.len() + store_scanners.len());
             for l in &layers {
                 out.push(l.scanner().scan(
                     &ctx,
-                    target(),
+                    &scope_owned,
                     ScanTechnique::IndexIntrospection,
                     &*clock,
                 )?);
             }
             for s in &store_scanners {
-                out.push(s.scan(&ctx, target(), ScanTechnique::Structural, &*clock)?);
+                out.push(s.scan(&ctx, &scope_owned, ScanTechnique::Structural, &*clock)?);
             }
             Ok::<_, contextra_types::ContextraError>(out)
         })

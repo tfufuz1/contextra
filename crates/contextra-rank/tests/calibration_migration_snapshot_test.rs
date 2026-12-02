@@ -1,13 +1,13 @@
-//! # Integrationstest: Migrations- und Snapshot-Stabilität für Isotonische Kalibrierer und Platt-Skalierer
+//! # Integrationstest: Migrations- und Snapshot-Stabilität für Isotonische Kalibrierer
 //!
 //! **Crate:** `contextra-rank`
 //!
 //! Prüft die Korrektheit, Stabilität und Invarianten der Ranking- und Kalibrierungskomponenten.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-// ZWECK: Snapshot-Vergleich, der garantiert, dass Isotonic- und Platt-Kalibrierung nach dem Verschieben nach contextra-rank identische Ergebnisse liefern.
+// ZWECK: Snapshot-Vergleich, der garantiert, dass Isotonic-Kalibrierung deterministische Ergebnisse liefert.
 
-use contextra_rank::{IsotonicCalibrator, PlattScaler};
+use contextra_rank::IsotonicCalibrator;
 #[test]
 fn test_isotonic_migration_snapshot() {
     let mut calibrator = IsotonicCalibrator::new(10, 100);
@@ -44,35 +44,5 @@ fn test_isotonic_migration_snapshot() {
             (actual - expected).abs() < 1e-5,
             "Isotonic probability snapshot mismatch: actual={actual}, expected={expected}"
         );
-    }
-}
-
-// Testet das erwartete Verhalten und mathematische Invarianten.
-#[test]
-fn test_platt_scaler_migration_snapshot() {
-    let obs = vec![
-        (-2.0f32, false),
-        (-1.5, false),
-        (-0.5, false),
-        (0.0, true),
-        (0.5, true),
-        (1.2, true),
-        (2.0, true),
-    ];
-
-    let scaler = PlattScaler::fit(&obs);
-    assert!(scaler.is_fitted());
-
-    let (a, b) = scaler.params();
-    assert!(a.is_finite() && b.is_finite());
-
-    let test_inputs = [-2.0f32, 0.0, 2.0];
-    let probs: Vec<f32> = test_inputs.iter().map(|&x| scaler.predict(x)).collect();
-
-    for &p in &probs {
-        assert!((0.0..=1.0).contains(&p));
-    }
-    if let (Some(&p0), Some(&p1), Some(&p2)) = (probs.first(), probs.get(1), probs.get(2)) {
-        assert!(p0 < p1 && p1 < p2);
     }
 }

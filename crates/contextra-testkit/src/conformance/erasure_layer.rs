@@ -275,12 +275,10 @@ impl<F: LayerFixture> Harness<F> {
     fn witness(&self) -> contextra_types::Result<LayerWitness> {
         let clock = ManualClock::new(1);
         let ctx = RequestContext::new(TenantId::try_new(1)?, TxId::new(1));
-        #[allow(deprecated)]
-        let target = contextra_ports::scanner::ScanTarget::new("conformance", [7; 32]);
         self.fix
             .layer()
             .scanner()
-            .scan(&ctx, target, ScanTechnique::Structural, &clock)
+            .scan(&ctx, &self.scope, ScanTechnique::Structural, &clock)
     }
 
     /// Endzustand: nichts aus dem Scope sichtbar, Witness ohne Rest.

@@ -1,16 +1,26 @@
 # `contextra-testkit` — Implementierungs- & Optimierungsspezifikation (`PLAN.md`)
 
-> **Stand:** 2026-12-01 · **HEAD:** `7c4f50b80` · **Ring / Klasse:** Tooling / `T` (`#![forbid(unsafe_code)]`)
+> **Stand:** 2026-12-02 · **HEAD:** `b792f7f32` (Detail-Analyse `7c4f50b80`) · **Ring / Klasse:** Tooling / `T` (`#![forbid(unsafe_code)]`)
 > **Normative Rangfolge (`docs/SPEC.md` §2):**
 > 1. [`docs/SPEC.md`](../../docs/SPEC.md) (MSA v3.2 – Final, Basis `7e17f1b58` inkl. Erratum `E-34`: §3.1, §3.2, §4 `R-1`/`R-3`/`R-9`, §5, §6.4 `S-05`, §8.3, §9)
 > 2. [`docs/ENTSCHEIDUNGEN.md`](../../docs/ENTSCHEIDUNGEN.md) (Rev. 6, `D-01`..`D-37`, insb. `D-27`, `D-29`, `D-34`)
 > 3. [`capabilities.toml`](../../capabilities.toml) (`may_depend_on = ['contextra-ports', 'contextra-types']`, `unsafe_island = false`, `test = "cargo test -p contextra-testkit --locked"`)
-> 4. Aktueller Code in `crates/contextra-testkit/` am `HEAD 7c4f50b80`
-> 5. Informative Quellen: [`docs/contextra-fehlerinventar-und-implementierungsspezifikation.md`](../../docs/contextra-fehlerinventar-und-implementierungsspezifikation.md) (`G-02`), [`SPEC.md`](./SPEC.md), [`API.md`](./API.md), [`STATUS.md`](./STATUS.md)
+> 4. Aktueller Code in `crates/contextra-testkit/` am `HEAD b792f7f32`
+> 5. **Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2):** [`docs/contextra-fehlerinventar-und-implementierungsspezifikation.md`](../../docs/contextra-fehlerinventar-und-implementierungsspezifikation.md) (`G-02`, `M-08`), [`docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`](../../docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md) (`G-02`, `P-08`, `WP-P0-2`, `WP-11`), [`SPEC.md`](./SPEC.md), [`API.md`](./API.md), [`STATUS.md`](./STATUS.md)
 
 ---
 
-## 1. Baseline & Evidenz (`HEAD 7c4f50b80`)
+### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
+| Quelle & ID | Befund / Vorgabe für `contextra-testkit` | Ziel-WP | `TASKS.md` |
+| --- | --- | --- | --- |
+| Fehlerinventar `G-02` · Audit `WP-P0-2` · `SPEC` §4 `R-3` | **5 Clippy-Fehler** (`canary.rs:250`, `fault_vfs.rs:253`, `bench_support.rs:18,48,87`) beheben, um Workspace-Clippy für `contextra-store` zu entblocken | `WP-TK-01` | `R0.2` |
+| Fehlerinventar `M-08` · Audit `P-08`, `WP-11` · `SPEC` §0, §5 `E-34` | Toter Verweis `13-contextra-testkit.md` (`tests/invariant_coverage.rs`) entfernen; `CrashVfs` entkoppeln; `erasure_layer`/`erasure_mocks` auf `ResolvedScope` umstellen (Löschkern-Testmodule erhalten) | `WP-TK-02` | `R0.3a` |
+| `SPEC` §6.4 `S-05` | `InMemoryStorageEngine` & `conformance::storage` auf `KvPair = (Bytes, Bytes)` und `(Vec<KvPair>, Option<Bytes>)` umstellen | `WP-TK-03` | `R2.1` |
+| `SPEC` §4 `R-9` | `TestMetricsSink` auf `parking_lot::Mutex`, `--no-default-features`-Build & Binary-Check (`7 ≤ 8`) | `WP-TK-04` | `R0.1`/`R2.1` |
+
+---
+
+## 1. Baseline & Evidenz (`HEAD b792f7f32`, Detail-Analyse `7c4f50b80`)
 
 | Messgröße / Befund | Verifizierter IST-Stand am `HEAD 7c4f50b80` | Beleg (`Datei:Zeile` / Quelle) |
 |---|---|---|

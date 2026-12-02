@@ -13,8 +13,7 @@
 //! | `contextra_insert` | `DatabaseWrite` | Store a document with auto-chunking & auto-embedding |
 //! | `contextra_upsert` | `DatabaseWrite` | Insert/update document idempotently by key |
 //! | `contextra_delete` | `DatabaseWrite` | Delete single document |
-//! | `contextra_forget` | `DatabaseWrite` | Delete single document (Alias für contextra_delete) |
-//! | `contextra_create_collection` | `DatabaseWrite` | Create collection with specified DeploymentTier |
+//! | `contextra_create_collection` | `DatabaseWrite` | Create collection |
 //! | `contextra_drop_collection` | `DatabaseWrite` | Delete entire collection |
 
 pub mod config;
