@@ -6,7 +6,8 @@
     unused_imports,
     clippy::unwrap_used,
     clippy::expect_used,
-    clippy::panic
+    clippy::panic,
+    clippy::indexing_slicing
 )]
 
 #[path = "campaign_j27_mcp_test.rs"]

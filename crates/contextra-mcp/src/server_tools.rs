@@ -50,9 +50,14 @@ impl McpServer {
 
                 let k_val = args.get("k").or_else(|| args.get("limit"));
                 let k_raw = match k_val {
-                    Some(Value::Number(n)) => n.as_u64().ok_or_else(|| {
-                        McpError::invalid_params("k/limit muss eine positive Ganzzahl sein")
-                    })? as usize,
+                    Some(Value::Number(n)) => {
+                        let raw = n.as_u64().ok_or_else(|| {
+                            McpError::invalid_params("k/limit muss eine positive Ganzzahl sein")
+                        })?;
+                        // Sättigend statt abschneidend: über usize::MAX liegende Werte
+                        // werden ohnehin durch MAX_SEARCH_K begrenzt.
+                        usize::try_from(raw).unwrap_or(usize::MAX)
+                    }
                     Some(_) => return Err(McpError::invalid_params("k/limit muss eine Zahl sein")),
                     None => 10,
                 };
@@ -157,6 +162,10 @@ impl McpServer {
                                 "Invalid params: 'vector' must contain numbers",
                             )
                         })?;
+                        #[expect(
+                            clippy::cast_possible_truncation,
+                            reason = "Vertrag: JSON-f64 wird zu f32-Embedding gerundet; Überlauf nach inf wird unten per is_infinite abgewiesen"
+                        )]
                         let f = num as f32;
                         if f.is_nan() || f.is_infinite() {
                             return Err(McpError::invalid_params("NaN or Inf in vector"));

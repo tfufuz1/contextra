@@ -8,7 +8,7 @@ use serde_json::json;
 use std::sync::Arc;
 use tempfile::TempDir;
 
-static ENV_MUTEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static ENV_MUTEX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[derive(Debug)]
 struct MockEmbedder {
@@ -177,7 +177,7 @@ async fn test_crud_create_collection_variants_and_boundaries() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn test_crud_drop_collection_preflight_and_tenant_origin() {
-    let _guard = ENV_MUTEX.lock().unwrap();
+    let _guard = ENV_MUTEX.lock().await;
     let (server, _tmp) = create_test_server().await;
 
     // 1. Missing confirm -> error
@@ -266,7 +266,7 @@ async fn test_crud_drop_collection_preflight_and_tenant_origin() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn test_crud_handle_delete_boundaries_and_semantics() {
-    let _guard = ENV_MUTEX.lock().unwrap();
+    let _guard = ENV_MUTEX.lock().await;
     let (server, _tmp) = create_test_server().await;
 
     // 1. Missing id

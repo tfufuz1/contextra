@@ -29,6 +29,8 @@ pub mod tools_crud;
 pub mod tools_erase;
 pub mod validation;
 
+mod env_source;
+
 #[cfg(test)]
 mod tests;
 

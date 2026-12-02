@@ -52,6 +52,9 @@ mod policy;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod env_tests;
+
 pub use audit::{SecurityAuditLogger, SecurityAuditRecord};
 pub use guard::{NormalizedPattern, PromptInjectionGuard};
 pub use policy::{PromptInjectionConfig, QuarantinePolicy, DEFAULT_REDACTION_PLACEHOLDER};

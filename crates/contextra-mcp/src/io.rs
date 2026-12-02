@@ -56,7 +56,13 @@ pub async fn read_line_bounded<R: tokio::io::AsyncBufRead + Unpin>(
             ));
         }
 
-        raw_bytes.extend_from_slice(&available[..used]);
+        let chunk = available.get(..used).ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "Interner Lesepuffer: ungültige Länge",
+            )
+        })?;
+        raw_bytes.extend_from_slice(chunk);
         reader.consume(used);
 
         if done {
