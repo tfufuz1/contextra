@@ -36,6 +36,7 @@ bytes = { workspace = true }
 blake3 = { workspace = true }
 crc32fast = { workspace = true }
 parking_lot = { workspace = true }
+twox-hash = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }

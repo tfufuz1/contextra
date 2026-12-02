@@ -1,6 +1,6 @@
 // FILE-CONTEXT
-// STAND: 2026-09-28T00:00:00Z
-// ZWECK: Integrationstests für MemTable Systempräfix-Hash-Sharding und Scans.
+// STAND: 2026-12-02T00:00:00Z
+// ZWECK: Integrationstests für MemTable Hash-Sharding, Scans, k-Wege-Merge und `next_batch`.
 // INVARIANTEN: Systempräfix-Schlüssel verteilen sich gleichmäßig über Shards; Scans stimmen 100% mit BTreeMap überein.
 
 #![allow(
@@ -11,7 +11,7 @@
 )]
 
 use bytes::Bytes;
-use contextra_store::memtable::{MemTable, RESERVED_PREFIXES};
+use contextra_store::memtable::{MemTable, MEMTABLE_SCAN_BATCH};
 use contextra_types::{TxId, TOMBSTONE_BIT};
 use proptest::prelude::*;
 use std::collections::BTreeMap;
@@ -43,8 +43,14 @@ fn test_system_keys_distribution_across_shards() {
     );
 
     // Also verify for other system prefixes
-    for &prefix in RESERVED_PREFIXES {
-        let prefix_str = std::str::from_utf8(prefix).unwrap();
+    for prefix_str in [
+        "__col_idx:",
+        "__meta:",
+        "__rel:",
+        "__graph:",
+        "__txt:",
+        "__docid:",
+    ] {
         let mt_sys = MemTable::new();
         for i in 0..1_000 {
             let key = Bytes::from(format!("{prefix_str}item_{i}"));
@@ -255,4 +261,112 @@ proptest! {
             );
         }
     }
+}
+
+type Reference = BTreeMap<Bytes, Vec<(u64, Bytes, u64)>>;
+
+/// Sammelt über `next_batch` alles ein und prüft dabei die Batch-Schranke.
+fn drain_batches(mt: &MemTable, range: (Bound<&[u8]>, Bound<&[u8]>), batch: usize) -> Reference {
+    let mut cursor = None;
+    let mut out = Reference::new();
+    let mut previous: Option<Bytes> = None;
+    loop {
+        let chunk = mt.next_batch(range, &mut cursor, batch);
+        if chunk.is_empty() {
+            return out;
+        }
+        assert!(chunk.len() <= batch);
+        for (key, versions) in chunk {
+            assert!(
+                previous.as_ref().is_none_or(|p| p < &key),
+                "nicht aufsteigend"
+            );
+            previous = Some(key.clone());
+            out.insert(key, versions);
+        }
+    }
+}
+
+proptest! {
+    #[test]
+    fn test_merge_and_next_batch_equal_reference(
+        keys in prop::collection::vec(key_strategy(), 1..600),
+        batch in prop_oneof![Just(1usize), Just(7), Just(MEMTABLE_SCAN_BATCH)],
+        low in key_strategy(),
+        high in key_strategy(),
+    ) {
+        let mt = MemTable::new();
+        let mut reference = Reference::new();
+        for (i, key) in keys.into_iter().enumerate() {
+            let key = Bytes::from(key);
+            let seq = i as u64 + 1;
+            mt.put(key.clone(), Bytes::from_static(b"v"), seq, 1);
+            reference.entry(key).or_default().push((seq, Bytes::from_static(b"v"), 1));
+        }
+
+        let flat: Vec<(Bytes, Bytes, u64, u64)> = reference
+            .iter()
+            .flat_map(|(k, vs)| vs.iter().map(|(s, v, t)| (k.clone(), v.clone(), *s, *t)))
+            .collect();
+        prop_assert_eq!(mt.iter(), flat);
+
+        let (low, high) = (low.into_bytes(), high.into_bytes());
+        let ranges = [
+            (Bound::Unbounded, Bound::Unbounded),
+            (Bound::Included(low.as_slice()), Bound::Excluded(high.as_slice())),
+            (Bound::Excluded(low.as_slice()), Bound::Included(high.as_slice())),
+            (Bound::Excluded(low.as_slice()), Bound::Excluded(low.as_slice())),
+        ];
+        for range in ranges {
+            let expected: Reference = if contextra_store::memtable::is_valid_range_bounds(range.0, range.1) {
+                reference.range::<[u8], _>(range).map(|(k, v)| (k.clone(), v.clone())).collect()
+            } else {
+                Reference::new()
+            };
+            prop_assert_eq!(drain_batches(&mt, range, batch), expected);
+        }
+    }
+}
+
+#[test]
+fn test_next_batch_tolerates_concurrent_mutation_between_batches() {
+    let mt = MemTable::new();
+    for i in 0..1_000u64 {
+        mt.put(
+            Bytes::from(format!("k{i:05}")),
+            Bytes::from_static(b"v"),
+            i + 1,
+            1,
+        );
+    }
+    let all = (Bound::Unbounded, Bound::Unbounded);
+    let mut cursor = None;
+    let first = mt.next_batch(all, &mut cursor, MEMTABLE_SCAN_BATCH);
+    assert_eq!(first.len(), MEMTABLE_SCAN_BATCH);
+
+    // Kein Guard überlebt den Aufruf: Schreiben im selben Thread darf nicht blockieren.
+    mt.put(
+        Bytes::from_static(b"k00000a"),
+        Bytes::from_static(b"v"),
+        2_000,
+        2,
+    );
+    mt.put(
+        Bytes::from_static(b"k00500a"),
+        Bytes::from_static(b"v"),
+        2_001,
+        2,
+    );
+
+    let mut seen = first.len();
+    loop {
+        let chunk = mt.next_batch(all, &mut cursor, MEMTABLE_SCAN_BATCH);
+        if chunk.is_empty() {
+            break;
+        }
+        seen += chunk.len();
+    }
+    // Hinter dem Cursor eingefügt: sichtbar; davor eingefügt: nicht.
+    assert_eq!(seen, 1_001);
+    assert!(mt.next_batch(all, &mut None, 0).is_empty());
 }
