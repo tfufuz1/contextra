@@ -233,8 +233,11 @@ impl Contextra {
             .iter()
             .map(|(_, l)| l.layer().as_str().to_owned())
             .collect();
+        let rules = u32::try_from(plan.keys.rules().len()).map_err(|_| {
+            ContextraError::Internal("erase plan: rule count exceeds u32".to_owned())
+        })?;
         Ok(ErasePlanSummary {
-            rules: plan.keys.rules().len() as u32,
+            rules,
             docs,
             unprovenanced: plan.unprovenanced,
             layers,

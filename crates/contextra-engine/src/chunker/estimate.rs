@@ -88,5 +88,5 @@ pub fn estimate_tokens(text: &str) -> usize {
         tokens += 0.1;
     }
 
-    (tokens.ceil() as usize).max(1)
+    crate::numeric::f64_to_usize_saturating(tokens.ceil()).max(1)
 }

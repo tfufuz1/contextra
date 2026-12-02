@@ -52,6 +52,10 @@ struct MockDegradedHnswIndex {
 }
 
 impl OrphanCleanupIndex for MockDegradedHnswIndex {
+    #[expect(
+        deprecated,
+        reason = "Mock bildet genau den degradierten HNSW-Pfad ab, den der Orphan-Worker auswertet"
+    )]
     fn check_connectivity(&self) -> contextra_types::Result<()> {
         if self.connectivity_ok.load(Ordering::SeqCst) {
             Ok(())
@@ -67,10 +71,10 @@ impl OrphanCleanupIndex for MockDegradedHnswIndex {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = contextra_types::Result<()>> + Send + '_>>
     {
         let calls = self.rebuild_calls.clone();
-        let should_restore = self.rebuild_should_restore.load(Ordering::SeqCst);
+        // Der Flag wird weiterhin gelesen, bleibt im Mock aber ohne Wirkung.
+        let _should_restore = self.rebuild_should_restore.load(Ordering::SeqCst);
         Box::pin(async move {
             calls.fetch_add(1, Ordering::SeqCst);
-            if should_restore {}
             Ok(())
         })
     }
@@ -535,10 +539,10 @@ async fn test_trigger_expiry_cleanup_deletes_expired_documents() {
     );
 
     let vec = vec![1.0, 0.0, 0.0, 0.0];
-    let now_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as u64;
+    let now_ms = {
+        use contextra_ports::clock::Clock as _;
+        contextra_ports::clock::SystemClock::new().now_unix_nanos() / 1_000_000
+    };
 
     col.insert(
         "doc1",

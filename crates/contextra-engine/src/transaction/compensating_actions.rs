@@ -220,15 +220,12 @@ impl<S: StorageEngine, V: VectorIndex> CompensatingAction for CompensateGraphAct
                     .fetch_add(1, std::sync::atomic::Ordering::SeqCst),
             );
             for &doc_id in self.doc_ids.iter() {
-                #[allow(irrefutable_let_patterns)]
-                if let Ok(raw) = u64::try_from(doc_id.inner()) {
-                    let eid = EntityId::new(raw);
-                    let _ = self
-                        .collection
-                        .graph_index
-                        .remove_entity(comp_tx, eid)
-                        .await;
-                }
+                let eid = EntityId::new(doc_id.inner());
+                let _ = self
+                    .collection
+                    .graph_index
+                    .remove_entity(comp_tx, eid)
+                    .await;
             }
             if let Err(e) = self.collection.graph_index.commit(comp_tx).await {
                 tracing::error!("[INV-DB-3] Compensating graph commit failed: {}", e);
@@ -297,26 +294,6 @@ impl<S: StorageEngine, V: VectorIndex> CompensatingAction for CompensateHnswActi
             }
             Ok(())
         })
-    }
-}
-
-#[cfg(test)]
-#[allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::indexing_slicing
-)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_docid_u64_overflow_handling() {
-        let max_u64_doc = DocId::new(u64::MAX as _);
-        assert_eq!(u128::from(max_u64_doc.inner()), u128::from(u64::MAX));
-
-        let overflow_raw: u128 = (u64::MAX as u128) + 1;
-        assert!(u64::try_from(overflow_raw).is_err());
     }
 }
 
@@ -401,5 +378,25 @@ impl<S: StorageEngine, V: VectorIndex> CompensatingAction for RollbackStagedActi
             }
             Ok(())
         })
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_docid_u64_overflow_handling() {
+        let max_u64_doc = DocId::new(u64::MAX as _);
+        assert_eq!(u128::from(max_u64_doc.inner()), u128::from(u64::MAX));
+
+        let overflow_raw: u128 = (u64::MAX as u128) + 1;
+        assert!(u64::try_from(overflow_raw).is_err());
     }
 }

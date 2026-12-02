@@ -9,6 +9,14 @@ use tokio::sync::{Mutex, MutexGuard};
 
 const KV_LOCK_SHARDS: usize = 16;
 
+/// Shard-Index aus einem Hash: `hash % shard_count`, ohne den Hash vorab abzuschneiden.
+/// Der Rest liegt unter `shard_count` und ist daher immer als `usize` darstellbar.
+/// `shard_count == 0` wird von den Aufrufern ausgeschlossen (siehe `sorted_unique_shards`).
+fn shard_of_hash(hash: u64, shard_count: usize) -> usize {
+    let idx = hash.checked_rem(shard_count as u64).unwrap_or(0);
+    usize::try_from(idx).unwrap_or(0)
+}
+
 // INV-HASHER-SEEDS: niemals randomisieren
 const SEED_A: u64 = 0x9E37_79B9_7F4A_7C15;
 const SEED_B: u64 = 0xBF58_476D_1CE4_E5B9;
@@ -42,7 +50,7 @@ impl KvKeyLocks {
     // ANCHOR[contextra-engine:COL-SHA-038]
     /// Dokumentation für `shard_idx` im Rahmen der Collection- und Suchabstraktion.
     pub fn shard_idx(&self, key: &str) -> usize {
-        (self.hasher.hash_one(key) as usize) % KV_LOCK_SHARDS
+        shard_of_hash(self.hasher.hash_one(key), KV_LOCK_SHARDS)
     }
 
     // ANCHOR[contextra-engine:COL-LOC-042]
@@ -111,7 +119,7 @@ pub fn sorted_unique_shards<'a>(
     }
     let mut shard_indices: Vec<usize> = keys
         .into_iter()
-        .map(|k| (hasher.hash_one(k) as usize) % shard_count)
+        .map(|k| shard_of_hash(hasher.hash_one(k), shard_count))
         .collect();
     shard_indices.sort_unstable();
     shard_indices.dedup();

@@ -36,7 +36,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
             .index
             .stats()
             .await
-            .map(|s| s.deleted_ratio as f32)
+            .map(|s| crate::numeric::f64_to_f32_rounded(s.deleted_ratio))
             .unwrap_or(0.0);
 
         let inputs = DecaySignalInputs {
@@ -98,7 +98,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                                 .get("created_at_tx")
                                 .and_then(|v| v.as_u64())
                                 .unwrap_or(0);
-                            (raw_f64 as f32, created)
+                            (crate::numeric::f64_to_f32_rounded(raw_f64), created)
                         } else {
                             continue;
                         };

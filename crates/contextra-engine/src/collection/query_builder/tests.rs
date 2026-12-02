@@ -6,7 +6,7 @@
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, strikte Mandanten- und Indexisolation.
 
 use super::*;
-use crate::{Collection, DistanceMetric, Language};
+use crate::{Collection, Language};
 use contextra_graph::CsrGraph;
 use contextra_ports::{BoxFuture, RerankResult, Reranker};
 use contextra_store::{LsmConfig, LsmStorage};

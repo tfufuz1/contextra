@@ -202,6 +202,20 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         filter: Option<&(dyn Fn(DocId) -> bool + Send + Sync)>,
         seq: u64,
     ) -> Result<Vec<crate::SearchResult>> {
+        self.search_vector_filtered_at(query, k, filter, seq).await
+    }
+
+    /// Vektorsignal der Suche am Snapshot `seq`; Semantik identisch zu `search_filtered_at`.
+    ///
+    /// Die Hybridsuche ruft diesen Pfad direkt auf. `Collection::query()` wäre dort rekursiv,
+    /// weil der Builder selbst die Hybridsuche inkl. dieses Vektorsignals ausführt.
+    pub(crate) async fn search_vector_filtered_at(
+        &self,
+        query: &[f32],
+        k: usize,
+        filter: Option<&(dyn Fn(DocId) -> bool + Send + Sync)>,
+        seq: u64,
+    ) -> Result<Vec<crate::SearchResult>> {
         if query.len() != self.dimension {
             return Err(contextra_types::ContextraError::invalid_input(format!(
                 "Dimension mismatch: expected {}, got {}",
