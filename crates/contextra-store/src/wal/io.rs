@@ -997,6 +997,31 @@ impl Wal {
     }
 }
 
+impl Wal {
+    /// Merkt einen Append vor, dessen Ausgang kein Aufrufer mehr abwartet (Abbruch des
+    /// Commit-Futures). Synchron, damit aus `Drop` nutzbar; muss geschehen, **bevor**
+    /// `commit_mutex` frei wird.
+    pub(crate) fn mark_append_abandoned(&self, start_offset: u64, start_hmac: [u8; 32]) {
+        *self.abandoned_append.lock() = Some((start_offset, start_hmac));
+    }
+
+    /// Kürzt einen abgebrochenen Append zurück. Der `Truncate`-Befehl durchläuft dieselbe
+    /// FIFO wie der `Append` und wirkt daher erst, nachdem dieser geschrieben oder
+    /// verworfen ist. Die Vormerkung bleibt bei Fehler oder Abbruch bestehen (fail-closed).
+    /// Aufrufer halten `commit_mutex` und **nicht** `truncate_lock`.
+    pub(crate) async fn repair_abandoned_append(&self) -> Result<()> {
+        let pending = *self.abandoned_append.lock();
+        let Some((start_offset, start_hmac)) = pending else {
+            return Ok(());
+        };
+        let guard = self.lock_truncate().await;
+        self.rollback_failed_append_locked(&guard, start_offset, start_hmac)
+            .await?;
+        *self.abandoned_append.lock() = None;
+        Ok(())
+    }
+}
+
 /// Zeugentyp: beweist, dass `truncate_lock` des angegebenen `Wal` gehalten wird.
 /// Einziger Konstruktor ist `Wal::lock_truncate`. Der Besitz ist ein Typ, keine Konvention.
 pub struct TruncateGuard<'a> {

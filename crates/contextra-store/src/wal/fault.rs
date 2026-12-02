@@ -104,6 +104,7 @@ struct State {
     sync: Mutex<Vec<SyncRule>>,
     /// Ausgelöste Torn Writes `(id, bytes)`, die der Flusher noch ausführen muss.
     torn: Mutex<Vec<(u64, usize)>>,
+    sync_block: Mutex<Option<(u64, Latch)>>,
 }
 
 /// Fault-Regeln einer WAL- bzw. Store-Instanz. Klone teilen sich den Zustand.
@@ -124,6 +125,10 @@ impl Drop for FaultGuard {
         self.state.rules.lock().retain(|r| r.id != self.id);
         self.state.sync.lock().retain(|r| r.id != self.id);
         self.state.torn.lock().retain(|(id, _)| *id != self.id);
+        self.state
+            .sync_block
+            .lock()
+            .take_if(|(id, _)| *id == self.id);
         if let Some(latch) = &self.latch {
             latch.release();
         }
@@ -208,6 +213,25 @@ impl WalFaults {
                 None
             }
             Action::FailTruncate => None,
+        }
+    }
+
+    /// Hält den Flusher beim nächsten Append **nach** dem Schreiben und **vor** dem `fsync`
+    /// an, bis der `latch` freigegeben wird (Batch ist dann unwiderruflich übergeben).
+    pub fn block_next_sync(&self, latch: Latch) -> FaultGuard {
+        let id = self.next_id();
+        *self.0.sync_block.lock() = Some((id, latch.clone()));
+        FaultGuard {
+            state: Arc::clone(&self.0),
+            id,
+            latch: Some(latch),
+        }
+    }
+
+    pub(crate) async fn on_append_sync(&self) {
+        let blocked = self.0.sync_block.lock().take();
+        if let Some((_, latch)) = blocked {
+            latch.block().await;
         }
     }
 

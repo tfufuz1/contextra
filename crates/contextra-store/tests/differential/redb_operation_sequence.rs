@@ -35,6 +35,43 @@ enum Op {
     Restart,
 }
 
+/// Op-Folge mit gekürztem `Debug` (≤ 256 B, WP-L1): Ein Fehlschlag darf nicht hunderte MiB
+/// Eingabewerte formatieren (OOM in `differential_redb_under_memory_pressure_large_values`).
+#[derive(Clone)]
+struct Ops(Vec<Op>);
+
+impl std::fmt::Debug for Ops {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Ops(len={}, first=[", self.0.len())?;
+        let mut used = 0;
+        for op in &self.0 {
+            let part = match op {
+                Op::Put(k, v) => format!("Put(k{},v{}) ", k.len(), v.len()),
+                Op::Delete(k) => format!("Del(k{}) ", k.len()),
+                Op::Get(k) => format!("Get(k{}) ", k.len()),
+                Op::Scan { .. } => "Scan ".to_string(),
+                Op::Flush => "Flush ".to_string(),
+                Op::Compact => "Compact ".to_string(),
+                Op::CheckpointPinUnpin => "Pin ".to_string(),
+                Op::Restart => "Restart ".to_string(),
+            };
+            used += part.len();
+            if used > 180 {
+                f.write_str("…")?;
+                break;
+            }
+            f.write_str(&part)?;
+        }
+        f.write_str("])")
+    }
+}
+
+#[test]
+fn ops_debug_output_is_bounded() {
+    let ops = Ops(vec![Op::Put(vec![7; 64], vec![9; 4 * 1024 * 1024]); 250]);
+    assert!(format!("{ops:?}").len() <= 256);
+}
+
 fn op_strategy() -> impl Strategy<Value = Op> {
     let key_strat = prop::collection::vec(any::<u8>(), 1..=32);
     let val_strat = prop::collection::vec(any::<u8>(), 1..=256);
@@ -784,28 +821,28 @@ async fn run_concurrent_differential(tasks_ops: Vec<Vec<SimpleOp>>) -> Result<()
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(500))]
+    #![proptest_config(ProptestConfig { max_shrink_iters: 256, ..ProptestConfig::with_cases(500) })]
     #[test]
     fn differential_lsm_vs_redb(
-        ops in prop::collection::vec(op_strategy(), 1..200)
+        ops in prop::collection::vec(op_strategy(), 1..200).prop_map(Ops)
     ) {
         let rt = tokio::runtime::Runtime::new().map_err(|e| TestCaseError::fail(e.to_string()))?;
         rt.block_on(async {
-            run_differential(ops).await
+            run_differential(ops.0).await
         })?;
     }
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(2))]
+    #![proptest_config(ProptestConfig { max_shrink_iters: 8, ..ProptestConfig::with_cases(2) })]
     #[test]
     fn differential_redb_under_memory_pressure_large_values(
-        ops in prop::collection::vec(op_strategy_large(), 200..250)
+        ops in prop::collection::vec(op_strategy_large(), 200..250).prop_map(Ops)
     ) {
         let rt = tokio::runtime::Runtime::new().map_err(|e| TestCaseError::fail(e.to_string()))?;
         rt.block_on(async {
             // Force frequent memtable flushes & compaction with 8 KiB memtable limit and large values
-            run_differential_with_config(ops, 8192, true).await
+            run_differential_with_config(ops.0, 8192, true).await
         })?;
     }
 }

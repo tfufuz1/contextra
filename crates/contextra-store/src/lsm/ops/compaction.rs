@@ -45,6 +45,8 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
     // ── Phase 2: Atomarer Swap unter commit_mutex und state.write() ──────
     let (to_flush, old_wal_opt) = {
         let _commit_lock = storage.commit_mutex.lock().await;
+        let active_wal = storage.wal.read().await.clone();
+        active_wal.repair_abandoned_append().await?;
 
         let mut state = storage.state.write().await;
         if state.memtable.is_empty() && state.immutable_memtables.is_empty() {
@@ -289,7 +291,8 @@ async fn open_store_wal(storage: &LsmStorage, wal_path: std::path::PathBuf) -> R
     let wal_config = crate::wal::WalConfig::for_lsm(
         storage.key_manager.clone(),
         storage.config.wal_flusher_window_micros,
-    );
+    )
+    .with_keep_alive(storage.lifetime.keep_alive());
     #[cfg(feature = "fault-injection")]
     let wal_config = wal_config.with_faults(storage.wal_faults.clone());
     Wal::open_for_lsm_with_config(wal_path, wal_config, Some(storage.wal_telemetry())).await

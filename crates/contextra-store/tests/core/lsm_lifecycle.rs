@@ -51,14 +51,23 @@ async fn close_is_idempotent_and_persists_data() {
     assert!(!storage.is_closed());
     storage.close().await.unwrap();
     assert!(storage.is_closed());
-    storage.close().await.expect("zweites close() ist ein No-op");
-    storage.close().await.expect("drittes close() ist ein No-op");
+    storage
+        .close()
+        .await
+        .expect("zweites close() ist ein No-op");
+    storage
+        .close()
+        .await
+        .expect("drittes close() ist ein No-op");
     drop(storage);
 
     let reopened = LsmStorage::new(config(dir.path(), Duration::from_secs(5)))
         .await
         .unwrap();
-    assert_eq!(reopened.get(b"k1").await.unwrap().as_deref(), Some(&b"v1"[..]));
+    assert_eq!(
+        reopened.get(b"k1").await.unwrap().as_deref(),
+        Some(&b"v1"[..])
+    );
     reopened.close().await.unwrap();
 }
 
@@ -78,7 +87,9 @@ async fn concurrent_close_calls_all_succeed() {
         handles.push(tokio::spawn(async move { s.close().await }));
     }
     for h in handles {
-        h.await.unwrap().expect("paralleles close() muss Ok liefern");
+        h.await
+            .unwrap()
+            .expect("paralleles close() muss Ok liefern");
     }
 }
 
@@ -101,17 +112,25 @@ async fn writes_are_rejected_after_close() {
     );
     assert_closed_err(storage.delete(TxId::new(3), b"k1").await, "delete");
     assert_closed_err(
-        storage.delete_many(TxId::new(3), vec![b"k1".to_vec()]).await,
+        storage
+            .delete_many(TxId::new(3), vec![b"k1".to_vec()])
+            .await,
         "delete_many",
     );
-    assert_closed_err(storage.delete_prefix(TxId::new(3), b"k").await, "delete_prefix");
+    assert_closed_err(
+        storage.delete_prefix(TxId::new(3), b"k").await,
+        "delete_prefix",
+    );
     assert_closed_err(storage.commit(TxId::new(2)).await, "commit");
     drop(storage);
 
     let reopened = LsmStorage::new(config(dir.path(), Duration::from_secs(5)))
         .await
         .unwrap();
-    assert_eq!(reopened.get(b"k1").await.unwrap().as_deref(), Some(&b"v1"[..]));
+    assert_eq!(
+        reopened.get(b"k1").await.unwrap().as_deref(),
+        Some(&b"v1"[..])
+    );
     assert_eq!(reopened.get(b"staged").await.unwrap(), None);
     reopened.close().await.unwrap();
 }
@@ -175,7 +194,11 @@ async fn drop_then_immediate_reopen_succeeds_repeatedly() {
         .unwrap();
     for i in 0..50u64 {
         assert!(
-            storage.get(format!("k{i}").as_bytes()).await.unwrap().is_some(),
+            storage
+                .get(format!("k{i}").as_bytes())
+                .await
+                .unwrap()
+                .is_some(),
             "k{i} fehlt nach Drop-Zyklen"
         );
     }
@@ -213,13 +236,21 @@ async fn parallel_open_drop_never_overlaps() {
     for h in handles {
         h.await.unwrap();
     }
-    assert_eq!(max_live.load(Ordering::SeqCst), 1, "DirLock-Exklusivität verletzt");
+    assert_eq!(
+        max_live.load(Ordering::SeqCst),
+        1,
+        "DirLock-Exklusivität verletzt"
+    );
 
     let storage = LsmStorage::new(config(&path, Duration::from_secs(10)))
         .await
         .unwrap();
     for i in 0..50u64 {
-        assert!(storage.get(format!("p{i}").as_bytes()).await.unwrap().is_some());
+        assert!(storage
+            .get(format!("p{i}").as_bytes())
+            .await
+            .unwrap()
+            .is_some());
     }
     storage.close().await.unwrap();
 }
@@ -252,16 +283,32 @@ async fn close_waits_for_in_flight_commit() {
         let s = Arc::clone(&storage);
         tokio::spawn(async move { s.close().await })
     };
+    // Gebunden warten, bis close() begonnen hat (multi_thread: kein Yield-Zählen).
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !storage.is_closed() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("close() muss `closed` setzen");
     // Solange der Commit hängt, darf close() nicht fertig werden.
     for _ in 0..20 {
         tokio::task::yield_now().await;
     }
-    assert!(!closer.is_finished(), "close() darf laufende Commits nicht überholen");
-    assert!(storage.is_closed(), "closed ist ab Beginn von close() gesetzt");
+    assert!(
+        !closer.is_finished(),
+        "close() darf laufende Commits nicht überholen"
+    );
 
     latch.release();
-    committer.await.unwrap().expect("laufender Commit wird zu Ende geführt");
-    closer.await.unwrap().expect("close() nach Commit-Ende erfolgreich");
+    committer
+        .await
+        .unwrap()
+        .expect("laufender Commit wird zu Ende geführt");
+    closer
+        .await
+        .unwrap()
+        .expect("close() nach Commit-Ende erfolgreich");
     drop(storage);
 
     let reopened = LsmStorage::new(config(dir.path(), Duration::from_secs(5)))
@@ -275,7 +322,7 @@ async fn close_waits_for_in_flight_commit() {
 }
 
 /// Nach fehlgeschlagenem fsync bleibt das WAL vergiftet; `close()` meldet fail-closed (auch
-/// beim zweiten Aufruf), Wiederherstellung per Replay liefert den bestätigten Präfix.
+/// beim zweiten Aufruf), Replay liefert mindestens den bestätigten Präfix.
 #[cfg(feature = "fault-injection")]
 #[tokio::test]
 async fn close_after_fsync_poison_is_fail_closed() {
@@ -292,7 +339,10 @@ async fn close_after_fsync_poison_is_fail_closed() {
         .await
         .expect_err("fsync-Fehler muss den Commit scheitern lassen");
 
-    let first = storage.close().await.expect_err("close() muss fail-closed melden");
+    let first = storage
+        .close()
+        .await
+        .expect_err("close() muss fail-closed melden");
     assert!(first.to_string().contains("fail-closed"), "{first}");
     let second = storage
         .close()
@@ -308,6 +358,12 @@ async fn close_after_fsync_poison_is_fail_closed() {
         reopened.get(b"acked").await.unwrap().as_deref(),
         Some(&b"v1"[..])
     );
-    assert_eq!(reopened.get(b"lost").await.unwrap(), None);
+    // fsync schlug **nach** dem Write fehl: der Ausgang ist ungewiss (fsyncgate). Der Frame
+    // darf nach Replay sichtbar sein oder fehlen, aber nie verfälscht.
+    let lost = reopened.get(b"lost").await.unwrap();
+    assert!(
+        lost.as_deref().is_none_or(|v| v == b"v2"),
+        "ungewisser Commit darf nur fehlen oder vollständig sein: {lost:?}"
+    );
     reopened.close().await.unwrap();
 }

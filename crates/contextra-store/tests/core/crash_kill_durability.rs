@@ -177,6 +177,13 @@ async fn child_writer() {
 
 /// Parent process durability verification test harness.
 ///
+/// libtest-Filter relativ zum Test-Binary (`<modul>::<test>`); `--exact` braucht den vollen Pfad.
+fn libtest_path(test: &str) -> String {
+    let module = module_path!();
+    let relative = module.split_once("::").map_or(module, |(_, rest)| rest);
+    format!("{relative}::{test}")
+}
+
 /// Spawns the child writer via `std::env::current_exe()`, issues SIGKILL at randomized ACK counts,
 /// and validates durability, atomicity, phantom prevention, recovery writeability, and HMAC counter-probe.
 #[tokio::test]
@@ -216,7 +223,7 @@ async fn test_crash_kill_durability() {
 
         let mut child = Command::new(&current_exe)
             .arg("--exact")
-            .arg("child_writer")
+            .arg(libtest_path("child_writer"))
             .arg("--nocapture")
             .arg("--include-ignored")
             .env("CRASH_CHILD", "1")
@@ -262,6 +269,12 @@ async fn test_crash_kill_durability() {
 
         let _ = child.kill();
         let _ = child.wait();
+
+        // Ohne ACKs wäre die Prüfung leer (z. B. Filter ohne Treffer ⇒ Exit 0).
+        assert!(
+            last_ack >= target_ack,
+            "child writer did not reach target ACK {target_ack} (got {last_ack}), iteration {iter}, seed {seed}"
+        );
 
         // Passphrase for reopening
         let passphrase = if encrypted {

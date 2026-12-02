@@ -81,15 +81,32 @@ async fn verify_all_sessions(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// libtest-Filter relativ zum Test-Binary (`<modul>::<test>`); `--exact` braucht den vollen Pfad.
+fn libtest_path(test: &str) -> String {
+    let module = module_path!();
+    let relative = module.split_once("::").map_or(module, |(_, rest)| rest);
+    format!("{relative}::{test}")
+}
+
 fn run_child_session(dir: &Path, tag: u64) {
     let exe = std::env::current_exe().expect("current test binary");
     let status = std::process::Command::new(exe)
-        .args(["--exact", TEST_NAME, "--test-threads=1", "--nocapture"])
+        .args([
+            "--exact",
+            &libtest_path(TEST_NAME),
+            "--test-threads=1",
+            "--nocapture",
+        ])
         .env(SESSION_DIR_ENV, dir)
         .env(SESSION_TAG_ENV, tag.to_string())
         .status()
         .expect("spawn child session");
     assert!(status.success(), "child session {tag} failed");
+    // Ein Filter ohne Treffer endet ebenfalls mit Exit 0: die Wirkung muss sichtbar sein.
+    assert!(
+        dir.join(format!("session-{tag}.done")).exists(),
+        "child session {tag} did not run"
+    );
 }
 
 #[tokio::test]
@@ -99,7 +116,10 @@ async fn compaction_output_names_survive_restart() -> Result<()> {
             .expect("session tag")
             .parse()
             .expect("session tag is a number");
-        return run_session(Path::new(&dir), tag).await;
+        run_session(Path::new(&dir), tag).await?;
+        std::fs::write(Path::new(&dir).join(format!("session-{tag}.done")), b"ok")
+            .expect("write session marker");
+        return Ok(());
     }
 
     let tmp = TempDir::new().expect("temp dir");

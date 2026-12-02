@@ -478,6 +478,10 @@ pub struct Wal {
     pub(crate) faults: WalFaults,
     /// Lebensdauer-Anteil für den Flusher-Task (WP-L1, siehe [`WalConfig`]).
     pub(crate) keep_alive: Option<crate::util::KeepAlive>,
+    /// `(Startoffset, Start-HMAC)` eines Appends, dessen Aufrufer nach der Übergabe an den
+    /// Flusher abgebrochen wurde. Der nächste Schreiber kürzt darauf zurück
+    /// (`repair_abandoned_append`).
+    pub(crate) abandoned_append: parking_lot::Mutex<Option<(u64, [u8; 32])>>,
 }
 
 impl Drop for Wal {
@@ -697,6 +701,7 @@ impl Wal {
             in_flight_appends: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             telemetry: telemetry::new_cell(),
             next_wal_seq: Arc::new(std::sync::atomic::AtomicU64::new(1)),
+            abandoned_append: parking_lot::Mutex::new(None),
             #[cfg(feature = "fault-injection")]
             faults: config.faults,
         })
@@ -845,6 +850,7 @@ impl Wal {
             in_flight_appends: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             telemetry: telemetry::new_cell(),
             next_wal_seq: Arc::new(std::sync::atomic::AtomicU64::new(1)),
+            abandoned_append: parking_lot::Mutex::new(None),
             #[cfg(feature = "fault-injection")]
             faults: config.faults,
         };
@@ -1187,6 +1193,7 @@ impl Wal {
             in_flight_appends: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             telemetry: telemetry::new_cell(),
             next_wal_seq: Arc::new(std::sync::atomic::AtomicU64::new(1)),
+            abandoned_append: parking_lot::Mutex::new(None),
             #[cfg(feature = "fault-injection")]
             faults: WalFaults::default(),
         };

@@ -60,6 +60,7 @@ async fn test_commit_cancel_safety_future_dropped_leaves_chain_or_state_corrupt(
 
     assert!(
         storage_reopen.is_ok(),
-        "Storage reopening must succeed without WAL HMAC chain error"
+        "Storage reopening must succeed without WAL HMAC chain error: {:?}",
+        storage_reopen.as_ref().err()
     );
 }

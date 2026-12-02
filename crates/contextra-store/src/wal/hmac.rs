@@ -144,6 +144,8 @@ pub fn migrate_legacy_key(_legacy: &[u8], _new_key_material: &[u8]) -> Result<[u
 impl Wal {
     /// Prepares a batch of WAL operations with sequential sequence numbers and HMAC hash-chaining.
     pub async fn prepare_batch(&self, ops: Vec<(WalOp, u64)>) -> Result<(PreparedBatch, [u8; 32])> {
+        // Vor der nächsten Kettenfortschreibung: Rest eines abgebrochenen Commits entfernen.
+        self.repair_abandoned_append().await?;
         let mut last_hmac = self.last_hmac.lock().await;
         if self.is_sealed() {
             return Err(ContextraError::Storage(format!(
