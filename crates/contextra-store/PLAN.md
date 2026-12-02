@@ -210,6 +210,7 @@ R2.1 & Abschluss:
 - **Pflicht-Tests & Gate:** `lsm_lifecycle` (Idempotentes `close()`, Write-Rejection nach `close()`), `no_untracked_spawn` (Static-Guard auf `src/`), 50× paralleles `DirLock`-Open/Drop, `proc_resource_leaks` (inkl. `test_file_descriptor_leak_on_repeated_open_close` grün!).
 
 ### `WP-M2` — `MemTable` 64-Bit-Hash-Sharding & 16-Wege-`BinaryHeap`-Merge (`TASKS.md`: `R1.2`, `S-01`)
+> **Status 2026-12-02:** umgesetzt (`DEC-48`, Review ausstehend; Restpunkte → `TASKS.md`).
 - **Ziel & Ref:** `docs/SPEC.md` §6.1 (`S-01`), `D-35`, `D-37` (löst Zwei-Band-Zustand `WP-M1` / `DEC-24` ab!).
 - **Scope:**
   - *Modify:* `src/memtable.rs`, `tests/core/memtable_shard_distribution.rs`, `tests/core/memtable_shard_prefix_distribution.rs`.

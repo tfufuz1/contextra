@@ -229,10 +229,7 @@ impl Manifest {
     }
 
     /// Opens or creates an append-only Manifest file with the selected I/O port.
-    pub(crate) async fn open_with_io(
-        path: impl AsRef<Path>,
-        io: StoreIo,
-    ) -> Result<Self> {
+    pub(crate) async fn open_with_io(path: impl AsRef<Path>, io: StoreIo) -> Result<Self> {
         let path = path.as_ref().to_path_buf();
         let create_new = VfsOpenOptions {
             read: true,

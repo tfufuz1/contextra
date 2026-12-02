@@ -57,6 +57,8 @@ pub(crate) struct StoreDeps {
     pub pending_sealed_wals: Arc<Mutex<Vec<SealedWal>>>,
     pub flush_counter: Arc<AtomicU64>,
     pub segment_counter: Arc<AtomicU64>,
+    /// Lebensdauer-Anteil des Stores für Flusher rotierter WAL-Segmente (WP-L1).
+    pub keep_alive: crate::util::KeepAlive,
 }
 
 /// Entfernt alle vom `EraseFilter` verworfenen Versionen aus der aktiven und allen
@@ -410,7 +412,8 @@ pub(crate) async fn erase_wal_cut(
     let flush_id = deps.flush_counter.fetch_add(1, Ordering::SeqCst);
     let new_wal_path = deps.data_dir.join(format!("wal-{:020}.log", flush_id));
     let wal_config =
-        crate::wal::WalConfig::for_lsm(deps.key_manager.clone(), deps.wal_flusher_window_micros);
+        crate::wal::WalConfig::for_lsm(deps.key_manager.clone(), deps.wal_flusher_window_micros)
+            .with_keep_alive(Arc::clone(&deps.keep_alive));
     #[cfg(feature = "fault-injection")]
     let wal_config = wal_config.with_faults(deps.wal_faults.clone());
     let new_wal =
@@ -420,6 +423,11 @@ pub(crate) async fn erase_wal_cut(
 
     let (to_flush, old_wal) = {
         let _commit_lock = deps.commit_mutex.lock().await;
+        let active_wal = deps.wal.read().await.clone();
+        active_wal
+            .repair_abandoned_append()
+            .await
+            .map_err(|e| ErasureError::Io(e.to_string()))?;
         let mut st = deps.state.write().await;
 
         let old_memtable = std::mem::replace(&mut st.memtable, Arc::new(MemTable::new()));

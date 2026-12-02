@@ -14,6 +14,7 @@
 
 mod append_failure_no_deadlock;
 #[cfg(feature = "test-hooks")]
+mod commit_cancel_after_handoff;
 mod commit_core_batch_rollback;
 mod commit_rollback_batch_scoped;
 mod disk_full_during_write;

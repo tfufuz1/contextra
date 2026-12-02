@@ -553,6 +553,9 @@ impl Wal {
                             continue;
                         }
 
+                        #[cfg(feature = "fault-injection")]
+                        faults.on_append_sync().await;
+
                         let fsync_start = tel.as_ref().map(|t| t.now());
                         let sync_res = sync_file_or_poison(
                             &mut file,

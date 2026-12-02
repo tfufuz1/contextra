@@ -298,7 +298,7 @@ async fn leader_linger_until<F, Fut>(
             return;
         }
         let joined = {
-            let q = storage.pending_commit_queue.lock().await;
+            let q = storage.pending_commit_queue.lock();
             q.as_ref().map_or(0, |q| q.requests.len()) + 1
         };
         if joined >= in_flight {
@@ -374,19 +374,66 @@ async fn commit_internal(
         return single_commit_path(storage, tx_id, wal, staged_ops, stages).await;
     }
 
-    let queue_guard = storage.pending_commit_queue.lock().await;
-
-    let params = GroupCommitParams {
-        tx_id,
-        staged_ops,
-        read_set,
+    // Einreihen bzw. Leader-Queue anlegen in EINER synchronen kritischen Region (Rang 250).
+    let role = {
+        let mut queue_slot = storage.pending_commit_queue.lock();
+        match queue_slot.as_mut() {
+            Some(queue) => Role::Follower(enqueue_follower(
+                storage, queue, tx_id, staged_ops, read_set,
+            )),
+            None => {
+                let notify_full = Arc::new(tokio::sync::Notify::new());
+                let committed_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                *queue_slot = Some(PendingCommitQueue {
+                    requests: Vec::new(),
+                    notify_full: notify_full.clone(),
+                    committed_flag: committed_flag.clone(),
+                });
+                Role::Leader {
+                    params: GroupCommitParams {
+                        tx_id,
+                        staged_ops,
+                        read_set,
+                    },
+                    notify_full,
+                    committed_flag,
+                }
+            }
+        }
     };
 
-    if queue_guard.is_some() {
-        follower_commit_path(storage, params, queue_guard, commit_lock, stages).await
-    } else {
-        leader_commit_path(storage, wal, params, queue_guard, commit_lock, stages).await
+    match role {
+        Role::Follower(ticket) => {
+            drop(commit_lock);
+            follower_commit_path(storage, ticket, stages).await
+        }
+        Role::Leader {
+            params,
+            notify_full,
+            committed_flag,
+        } => {
+            // Bis zum Anlegen des `LeaderCancelGuard` darf kein `.await` liegen.
+            leader_commit_path(
+                storage,
+                wal,
+                params,
+                notify_full,
+                committed_flag,
+                commit_lock,
+                stages,
+            )
+            .await
+        }
     }
+}
+
+enum Role {
+    Follower(FollowerTicket),
+    Leader {
+        params: GroupCommitParams,
+        notify_full: Arc<tokio::sync::Notify>,
+        committed_flag: Arc<std::sync::atomic::AtomicBool>,
+    },
 }
 
 fn check_erasure_gate_for_staged_ops(
@@ -528,13 +575,17 @@ async fn single_commit_path(
         wal: &'a super::super::Wal,
         tx_id: TxId,
         prev_hmac: [u8; 32],
+        /// `Some` solange ein übergebener Append unbestätigt ist.
+        append_start: Option<u64>,
         committed: bool,
     }
 
     impl<'a> Drop for SingleCommitGuard<'a> {
         fn drop(&mut self) {
             if !self.committed {
-                if !self.wal.rollback_hmac_sync(self.prev_hmac) {
+                if let Some(start) = self.append_start {
+                    self.wal.mark_append_abandoned(start, self.prev_hmac);
+                } else if !self.wal.rollback_hmac_sync(self.prev_hmac) {
                     self.wal.poison_with_cause(PoisonCause::HmacChainDiverged);
                 }
                 self.storage.cleanup_intent_locks_for_tx(self.tx_id);
@@ -547,13 +598,18 @@ async fn single_commit_path(
         wal: &wal,
         tx_id,
         prev_hmac,
+        append_start: None,
         committed: false,
     };
 
+    // `state` VOR dem Append nehmen: zwischen bestätigtem `fsync` und MemTable-Apply darf
+    // kein abbrechbares `.await` liegen.
+    let state = storage.state.read().await;
     let single_append_res = match durability_mode {
         DurabilityMode::Full | DurabilityMode::WalNoHmac => {
             let truncate_guard = wal.lock_truncate().await;
             let start_offset = wal.size();
+            guard.append_start = Some(start_offset);
             let append_res = wal.append_batch_locked(wal_entries, &truncate_guard).await;
             if append_res.is_err() {
                 if let Err(rb_err) = wal
@@ -568,6 +624,7 @@ async fn single_commit_path(
             } else {
                 drop(truncate_guard);
             }
+            guard.append_start = None;
             append_res
         }
         DurabilityMode::MemoryOnly => {
@@ -601,7 +658,6 @@ async fn single_commit_path(
         is_durable,
     );
 
-    let state = storage.state.read().await;
     storage.apply_mem_updates(&state.memtable, &mem_updates, tx_id);
     storage.advance_visibility(tx_id);
 
@@ -622,41 +678,52 @@ struct GroupCommitParams {
     read_set: Option<contextra_mvcc::ReadSet>,
 }
 
+struct FollowerTicket {
+    tx_id: TxId,
+    rx: tokio::sync::oneshot::Receiver<Result<()>>,
+    committed_flag: Arc<std::sync::atomic::AtomicBool>,
+    notify_full: Option<Arc<tokio::sync::Notify>>,
+    wal_queue_guard: WalQueueGuard,
+}
+
+/// Reiht einen Follower ein. Synchron: läuft unter `pending_commit_queue`.
+fn enqueue_follower(
+    storage: &LsmStorage,
+    queue: &mut PendingCommitQueue,
+    tx_id: TxId,
+    staged_ops: Vec<StagedCommitOp>,
+    read_set: Option<contextra_mvcc::ReadSet>,
+) -> FollowerTicket {
+    let (sender, rx) = tokio::sync::oneshot::channel();
+    queue.requests.push(GroupCommitRequest {
+        tx_id,
+        staged_ops,
+        read_set,
+        sender,
+    });
+    FollowerTicket {
+        tx_id,
+        rx,
+        committed_flag: Arc::clone(&queue.committed_flag),
+        notify_full: (queue.requests.len() >= MAX_GROUP_COMMIT_BATCH_SIZE)
+            .then(|| queue.notify_full.clone()),
+        wal_queue_guard: WalQueueGuard::new(Arc::clone(&storage.wal_queue_depth)),
+    }
+}
+
 async fn follower_commit_path(
     storage: &LsmStorage,
-    params: GroupCommitParams,
-    mut queue_guard: tokio::sync::MutexGuard<'_, Option<PendingCommitQueue>>,
-    commit_lock: tokio::sync::MutexGuard<'_, ()>,
+    ticket: FollowerTicket,
     stages: &mut CommitStages,
 ) -> Result<()> {
     stages.lap(Stage::Prepare);
-    let queue = match queue_guard.as_mut() {
-        Some(q) => q,
-        None => {
-            return Err(ContextraError::Internal(
-                "Group commit queue missing".into(),
-            ));
-        }
-    };
-    let tx_id = params.tx_id;
-    let _wal_queue_guard = WalQueueGuard::new(Arc::clone(&storage.wal_queue_depth));
-    let (tx, mut rx) = tokio::sync::oneshot::channel();
-    let committed_flag = Arc::clone(&queue.committed_flag);
-    let req = GroupCommitRequest {
-        tx_id: params.tx_id,
-        staged_ops: params.staged_ops,
-        read_set: params.read_set,
-        sender: tx,
-    };
-    queue.requests.push(req);
-    let is_full = queue.requests.len() >= MAX_GROUP_COMMIT_BATCH_SIZE;
-    let notify_full = if is_full {
-        Some(queue.notify_full.clone())
-    } else {
-        None
-    };
-    drop(queue_guard);
-    drop(commit_lock);
+    let FollowerTicket {
+        tx_id,
+        mut rx,
+        committed_flag,
+        notify_full,
+        wal_queue_guard: _wal_queue_guard,
+    } = ticket;
 
     if let Some(notify) = notify_full {
         notify.notify_one();
@@ -677,23 +744,24 @@ async fn follower_commit_path(
             }
         }
         Err(_) => {
-            let mut queue_guard = storage.pending_commit_queue.lock().await;
-            let queue_active = queue_guard.is_some();
-            let taken_by_leader = queue_guard
-                .as_ref()
-                .is_some_and(|q| !q.requests.iter().any(|r| r.tx_id == tx_id));
-
-            if queue_active && !taken_by_leader {
-                if let Some(ref mut queue) = *queue_guard {
-                    queue.requests.retain(|r| r.tx_id != tx_id);
+            // Synchron entscheiden; der Guard endet vor dem nächsten `.await`.
+            let withdrawn = {
+                let mut queue_slot = storage.pending_commit_queue.lock();
+                match queue_slot.as_mut() {
+                    Some(queue) if queue.requests.iter().any(|r| r.tx_id == tx_id) => {
+                        queue.requests.retain(|r| r.tx_id != tx_id);
+                        true
+                    }
+                    _ => false,
                 }
-                drop(queue_guard);
+            };
+
+            if withdrawn {
                 storage.cleanup_intent_locks_for_tx(tx_id);
                 Err(ContextraError::CommitTimeout {
                     tx_id: tx_id.inner(),
                 })
             } else {
-                drop(queue_guard);
                 match rx.await {
                     Ok(res) => res,
                     Err(_) => {
@@ -727,22 +795,14 @@ async fn leader_commit_path(
     storage: &LsmStorage,
     wal: Arc<super::super::Wal>,
     params: GroupCommitParams,
-    mut queue_guard: tokio::sync::MutexGuard<'_, Option<PendingCommitQueue>>,
+    notify_full: Arc<tokio::sync::Notify>,
+    committed_flag: Arc<std::sync::atomic::AtomicBool>,
     commit_lock: tokio::sync::MutexGuard<'_, ()>,
     stages: &mut CommitStages,
 ) -> Result<()> {
     let leader_tx_id = params.tx_id;
     let leader_staged_ops = params.staged_ops;
     let leader_read_set = params.read_set;
-
-    let notify_full = Arc::new(tokio::sync::Notify::new());
-    let committed_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    *queue_guard = Some(PendingCommitQueue {
-        requests: Vec::new(),
-        notify_full: notify_full.clone(),
-        committed_flag: committed_flag.clone(),
-    });
-    drop(queue_guard);
 
     struct LeaderCancelGuard<'a> {
         storage: &'a LsmStorage,
@@ -752,7 +812,14 @@ async fn leader_commit_path(
         accepted_followers: Vec<AcceptedFollower>,
         ssi_recorded_from: Option<u64>,
         prev_hmac: Option<[u8; 32]>,
+        /// `Some` solange ein übergebener Append unbestätigt ist.
+        append_start: Option<u64>,
+        /// Ab Übernahme gehört die gemeinsame Queue ggf. schon einem neuen Leader.
+        queue_claimed: bool,
         committed: bool,
+        /// Als Feld, damit `commit_mutex` erst NACH dem Aufräumen in `drop` frei wird
+        /// (Vormerkung des WAL-Rests, SSI-Rücknahme `S-12`).
+        commit_lock: Option<tokio::sync::MutexGuard<'a, ()>>,
     }
 
     impl<'a> Drop for LeaderCancelGuard<'a> {
@@ -760,7 +827,9 @@ async fn leader_commit_path(
             if !self.committed {
                 let mut hmac_diverged = false;
                 if let Some(prev) = self.prev_hmac {
-                    if !self.wal.rollback_hmac_sync(prev) {
+                    if let Some(start) = self.append_start {
+                        self.wal.mark_append_abandoned(start, prev);
+                    } else if !self.wal.rollback_hmac_sync(prev) {
                         self.wal.poison_with_cause(PoisonCause::HmacChainDiverged);
                         hmac_diverged = true;
                     }
@@ -779,8 +848,9 @@ async fn leader_commit_path(
                         self.storage.cleanup_intent_locks_for_tx(r.tx_id);
                         let _ = r.sender.send(Err(ContextraError::Storage(err_msg.into())));
                     }
-                } else if let Ok(mut queue_guard) = self.storage.pending_commit_queue.try_lock() {
-                    if let Some(pending_queue) = queue_guard.take() {
+                } else if !self.queue_claimed {
+                    let orphaned = self.storage.pending_commit_queue.lock().take();
+                    if let Some(pending_queue) = orphaned {
                         for r in pending_queue.requests {
                             self.storage.cleanup_intent_locks_for_tx(r.tx_id);
                             let _ = r.sender.send(Err(ContextraError::Storage(err_msg.into())));
@@ -805,7 +875,10 @@ async fn leader_commit_path(
         accepted_followers: Vec::new(),
         ssi_recorded_from: None,
         prev_hmac: None,
+        append_start: None,
+        queue_claimed: false,
         committed: false,
+        commit_lock: None,
     };
 
     drop(commit_lock);
@@ -818,11 +891,12 @@ async fn leader_commit_path(
     )
     .await;
 
-    let commit_lock = storage.commit_mutex.lock().await;
+    leader_guard.commit_lock = Some(storage.commit_mutex.lock().await);
     stages.lap(Stage::Linger);
 
-    let mut queue_guard = storage.pending_commit_queue.lock().await;
-    let pending_queue = match queue_guard.take() {
+    let claimed = storage.pending_commit_queue.lock().take();
+    leader_guard.queue_claimed = true;
+    let pending_queue = match claimed {
         Some(q) => q,
         None => {
             tracing::error!("Group commit leader: pending_commit_queue unexpectedly missing.");
@@ -831,7 +905,6 @@ async fn leader_commit_path(
             ));
         }
     };
-    drop(queue_guard);
 
     leader_guard.pending_queue = Some(pending_queue);
 
@@ -928,7 +1001,7 @@ async fn leader_commit_path(
 
     if all_wal_ops.is_empty() {
         leader_guard.committed = true;
-        drop(commit_lock);
+        drop(leader_guard.commit_lock.take());
         return Err(leader_rejected
             .unwrap_or_else(|| ContextraError::Internal("Empty group commit batch".into())));
     }
@@ -954,7 +1027,12 @@ async fn leader_commit_path(
 
     let durability_mode = storage.config.durability_mode;
     let batch_for_append = all_wal_entries.clone();
+    // Siehe `single_commit_path`: nach bestätigtem Append kein abbrechbares `.await` mehr.
+    let state = storage.state.read().await;
     let truncate_guard = active_wal.lock_truncate().await;
+    if durability_mode != DurabilityMode::MemoryOnly {
+        leader_guard.append_start = Some(active_wal.size());
+    }
     let append_res = execute_group_commit_append(
         &active_wal,
         durability_mode,
@@ -964,6 +1042,7 @@ async fn leader_commit_path(
         &committed_flag,
     )
     .await;
+    leader_guard.append_start = None;
 
     if durability_mode == DurabilityMode::MemoryOnly {
         let _ = active_wal.rollback_hmac(prev_hmac).await;
@@ -1023,7 +1102,6 @@ async fn leader_commit_path(
         all_updates.push((f.tx_id, &f.mem_updates));
     }
 
-    let state = storage.state.read().await;
     for (req_tx_id, mem_updates) in all_updates {
         storage.apply_mem_updates(&state.memtable, mem_updates, req_tx_id);
         storage.advance_visibility(req_tx_id);
@@ -1049,7 +1127,7 @@ async fn leader_commit_path(
         }
     }
 
-    drop(commit_lock);
+    drop(leader_guard.commit_lock.take());
 
     match leader_rejected {
         Some(e) => Err(e),
@@ -1083,6 +1161,8 @@ mod linger_tests {
         .await;
 
         assert_eq!(sleep_calls.load(Ordering::Relaxed), 0);
+        // Künstlichen Zähler zurücksetzen: `close()` wartet auf laufende Commits (WP-L1).
+        storage.in_flight_commits.store(0, Ordering::Release);
         storage.close().await.unwrap();
     }
 }

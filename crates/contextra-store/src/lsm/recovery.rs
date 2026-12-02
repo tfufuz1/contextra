@@ -271,8 +271,7 @@ impl LsmStorage {
         let manifest_path = config.path.join("MANIFEST");
         let manifest_exists = store_io.exists(&manifest_path).await?;
         let manifest = Arc::new(
-            crate::manifest::Manifest::open_with_io(&manifest_path, store_io.clone())
-            .await?,
+            crate::manifest::Manifest::open_with_io(&manifest_path, store_io.clone()).await?,
         );
         #[allow(clippy::type_complexity)]
         let (valid_manifest_sstables, dead_manifest_sstables, manifest_hwm): (
@@ -720,6 +719,7 @@ impl LsmStorage {
             pending_sealed_wals: Arc::clone(&pending_sealed_wals),
             flush_counter: Arc::clone(&flush_counter),
             segment_counter: Arc::clone(&segment_counter),
+            keep_alive: lifetime.keep_alive(),
         });
 
         let storage = Self {
@@ -751,7 +751,7 @@ impl LsmStorage {
             flush_counter,
             segment_counter,
             budget_tracking_drift_bytes: std::sync::atomic::AtomicU64::new(0),
-            pending_commit_queue: tokio::sync::Mutex::new(None),
+            pending_commit_queue: parking_lot::Mutex::new(None),
             in_flight_commits: std::sync::atomic::AtomicUsize::new(0),
             commit_join_notify: tokio::sync::Notify::new(),
             wal_queue_depth,
@@ -873,6 +873,9 @@ impl LsmStorage {
         let _catalog_guard = self.catalog_mutex.lock().await;
         let state = self.state.write().await;
         let wal = self.wal.read().await.clone();
+        // Zuerst: ein abgebrochener Append würde sonst mitgezählt, und seine Vormerkung
+        // zeigte nach dem Kürzen auf einen veralteten Offset.
+        wal.repair_abandoned_append().await?;
 
         let (target_offset, target_hmac, wal_last_seq) =
             wal.find_tx_offset_and_seq(target_tx).await?;

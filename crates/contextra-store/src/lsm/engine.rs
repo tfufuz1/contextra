@@ -76,7 +76,8 @@ pub struct LsmStorage {
     pub(super) flush_counter: Arc<AtomicU64>,
     pub(super) segment_counter: Arc<AtomicU64>,
     pub(super) budget_tracking_drift_bytes: std::sync::atomic::AtomicU64,
-    pub(super) pending_commit_queue: tokio::sync::Mutex<Option<PendingCommitQueue>>,
+    /// Rang 250 (`R-5`): synchron (auch in `Drop`), nie über `.await`.
+    pub(super) pending_commit_queue: parking_lot::Mutex<Option<PendingCommitQueue>>,
     /// Anzahl Commits zwischen Eintritt in `commit_internal` und Austritt (WP-S10, INV-W1).
     /// Ein Leader wartet nur dann auf Mitfahrer, wenn dieser Wert > 1 ist.
     pub(super) in_flight_commits: std::sync::atomic::AtomicUsize,
@@ -261,6 +262,12 @@ impl LsmStorage {
                 "close() fail-closed: WAL vergiftet ({cause:?}); MemTable wird nicht geflusht, \
                  Wiederherstellung per WAL-Replay beim nächsten open() (R-4)"
             )));
+        }
+        {
+            // Auch bei leerer MemTable (Flush kehrt dann früh zurück) keinen Rest hinterlassen.
+            let _commit_lock = self.commit_mutex.lock().await;
+            let wal = self.wal.read().await.clone();
+            wal.repair_abandoned_append().await?;
         }
         self.flush().await
     }

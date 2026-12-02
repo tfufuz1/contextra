@@ -27,7 +27,7 @@ Thread-Safety: `Send + Sync + 'static` (`Arc<LsmStorage>`). `Drop` ruft aktuell 
 |---|---|---|
 | `async fn open(config: LsmConfig) -> Result<Self>` / `new(config: LsmConfig) -> Result<Self>` | Öffnet/heilt WAL-Tail (Open-Heal), spielt Manifest v2 + WAL ab. Hält exklusiven `DirLock` (**SOLL `S-02` / `D-27`:** echter OS-Lock via `contextra_sys::DirLock` / `File::try_lock()`). Fehler: `Storage`, `WalCorruption`, `Io`, `DurabilityConfig` | A |
 | `async fn open_with_merge_operator(config, Arc<dyn MergeOperator>)` / `new_with_merge_operator(..)` / `*_with_recovery_policy(.., RecoveryPolicy)` | `RecoveryPolicy::{Quarantine(Default), Fail, Adopt}` für unmanifestierte SSTables | B |
-| `async fn close(&self) -> Result<()>` | **IST:** `wait_shutdown()` + `flush()`, nicht idempotent. **SOLL (`DEC-25`):** setzt `closed`, wartet In-Flight-Commits ab, flusht, fährt Tasks herunter, gibt `DirLock` bei Drop frei | A |
+| `async fn close(&self) -> Result<()>` | **IST (`WP-L1`, `DEC-47`):** setzt `closed`, wartet In-Flight-Commits ab, fährt Tasks herunter, flusht; idempotent. Vergiftetes WAL ⇒ `Err` ohne Flush (fail-closed). Danach lehnen Schreib-APIs mit `lsm::STORE_CLOSED_MSG` ab; `is_closed()` meldet den Zustand. `DirLock` fällt, wenn Store und interne Tasks beendet sind | A |
 | `fn shutdown(&self)` · `async fn wait_shutdown(&self)` | Kooperativer Task-Shutdown über `CancellationToken` + `TaskTracker` | A |
 | `fn pressure_receiver(&self) -> watch::Receiver<SystemPressure>` | Lock-freier Klon des `watch::Receiver` | A |
 | `async fn scan_bytes(&self, start: Bound<&[u8]>, end: Bound<&[u8]>, limit: Option<usize>) -> Result<Vec<(Bytes, Bytes)>>` | Zero-Copy-Bereichsscan (`WP-R1`); gibt Leselocks vor SST-I/O frei und nutzt `SstableReader::seek_start_block` | A |
@@ -57,7 +57,7 @@ Thread-Safety: `Send + Sync + 'static` (`Arc<LsmStorage>`). `Drop` ruft aktuell 
 
 ### 3.2 `LsmConfig`, `DurabilityMode`, `RecoveryPolicy` — `src/lsm/config.rs` (Tier A/B)
 `LsmConfig` (`Clone, Serialize, Deserialize`, `#[serde(default)]`; **SOLL `DEC-14`:** `#[serde(skip_serializing)]` auf `encryption_passphrase` + redigiertes `Debug`):
-- `path: PathBuf` (`"contextra_data"`), `memtable_size_limit: usize` (64 MiB), `max_ram_mb: u64` (2048), `tx_timeout: Duration` (60 s), `compaction: CompactionConfig`, `encryption_passphrase: Option<String>`, `group_commit_window_micros: u64` (500), `wal_flusher_window_micros: Option<u64>` (`Some(0)`), `block_cache_shards: usize` (64), `durability_mode: DurabilityMode` (`Full`), `ssi_max_tracked_keys: usize` (1 000 000), `vfs: Option<StoreIo>` (`#[serde(skip)]`).
+- `path: PathBuf` (`"contextra_data"`), `memtable_size_limit: usize` (64 MiB), `max_ram_mb: u64` (2048), `tx_timeout: Duration` (60 s), `compaction: CompactionConfig`, `encryption_passphrase: Option<String>`, `group_commit_window_micros: u64` (500), `wal_flusher_window_micros: Option<u64>` (`Some(0)`), `block_cache_shards: usize` (64), `durability_mode: DurabilityMode` (`Full`), `ssi_max_tracked_keys: usize` (1 000 000), `vfs: Option<StoreIo>` (`#[serde(skip)]`), `dir_lock_wait: Duration` (2 s; gebundenes Warten auf die Verzeichnissperre, `ZERO` = ein Versuch).
 
 ### 3.3 Weitere Tier-A-Exporte
 | Pfad | Signatur / Inhalt | Vertrag |
@@ -68,7 +68,8 @@ Thread-Safety: `Send + Sync + 'static` (`Arc<LsmStorage>`). `Drop` ruft aktuell 
 
 ### 3.4 Tier B/C-Module (Auszug)
 - `wal/**`: `Wal`, `WalConfig`, `WalEntry`, `WalOp`, `WalFaults` (nur `fault-injection`), `KeyManager`-Re-Export, `MAX_WAL_SIZE = 128 MiB`, `MAX_WAL_ENTRY_SIZE = 64 MiB`, `WAL_V3_HEADER = b"MFW3"`, `WAL_V2_HEADER = b"MFW2"`.
-- `memtable.rs`: `MemTable`, `is_tombstone`, `is_valid_range_bounds`, `RESERVED_PREFIXES`, `TOMBSTONE_BIT = 1 << 63`.
+- `fault-injection` zusätzlich: `WalFaults::block_next_sync(Latch)` (Haltepunkt zwischen `write` und `fsync`).
+- `memtable.rs`: `MemTable`, `is_tombstone`, `is_valid_range_bounds`, `MEMTABLE_SCAN_BATCH = 256`, `MemTableVersion = (u64, Bytes, u64)`, `MemTable::{shard_for, next_batch}`, `TOMBSTONE_BIT = 1 << 63`. Entfernt mit `WP-M2` (DEC-48): `RESERVED_PREFIXES`, `is_in_hash_band`.
 - `sstable/**`: `SstableReader`, `SstableBuilder`, `BlockBuilder`, `SstableMetadata`, `SstableStream`, `BloomFilter`, `BlockCache`, `SSTABLE_MAGIC_MFSX = 0x5853_464D`, `SSTABLE_MAGIC_LEGACY = 0x4D46_5354`.
 - `manifest/**`: `Manifest`, `ManifestEntry`, `MANIFEST_HEADER_MAGIC = b"CMAN"`, `CURRENT_MANIFEST_VERSION = 2`, `LEGACY_MANIFEST_HEADER_MAGIC = b"MFMN"`.
 - `io_seam.rs`, `fsync.rs`, `key_source.rs`: `RealFs`, `RealFsFile`, `StoreIo`, `KeyMaterialSource`, `OsKeyMaterialSource`, `StaticKeyMaterialSource`.
