@@ -1,7 +1,10 @@
 // ZWECK: Testet, dass Observer-Benachrichtigungen Tokio Runtime-Threads in current_thread-Runtimes nicht blockieren.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test misst Wanduhr-Latenz; Ablösung durch Clock-Port/`tokio::time::pause` in WP-T2"
+)]
 use contextra_store::{CommittedBatch, ObserverRegistry, WalObserver, WriteOrigin};
 use contextra_types::TxId;
 use std::sync::atomic::{AtomicUsize, Ordering};

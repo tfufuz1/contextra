@@ -199,6 +199,21 @@ WP-01 (R0.2 / D-30: vault.rs & mlock.rs löschen, mem & MemoryLockFailed raus)
 
 ---
 
+### `WP-04` — `SealedMap` als Zero-Copy-Lesebasis für versiegelte SSTables (`D-42`, Erratum `E-43`)
+- **Zweck:** Liefert die sichere Fassade, mit der `contextra-store` `WP-P2` versiegelte SSTables ohne `spawn_blocking` liest; `unsafe` bleibt in dieser Insel (`R-2`).
+- **Scope:** `src/mmap.rs` (`SealedFile`/`SealedMap`, `:48-100`), `src/posix.rs`, `tests/`, `benches/sys_bench.rs`.
+- **API (additiv):**
+  ```rust
+  pub enum Advice { Normal, Random, Sequential, WillNeed }
+  impl SealedMap {
+      pub fn advise(&self, advice: Advice) -> io::Result<()>; // posix_madvise; Windows: dokumentierter No-op-Hinweis
+      pub fn len(&self) -> usize;
+  }
+  impl AsRef<[u8]> for SealedMap {}   // ermöglicht Bytes::from_owner(Arc<SealedMap>) + slice()
+  ```
+- **Invarianten:** `INV-SEAL-1` (gemappte Datei wird nie in-place verändert oder gekürzt — nur `unlink`; dokumentiert mit `// SAFETY:` am Mapping); `SealedFile::new_verified` prüft die erwartete Länge vor dem Mapping; unter `cfg(miri)` liest `SealedMap` die Datei in einen `Vec<u8>` (Miri unterstützt kein `mmap`).
+- **Gate:** Miri `sb`+`tb` für den `cfg(miri)`-Pfad grün; ASan-Lauf über Map/Advise/Drop; Test: Datei nach `unlink` bleibt über bestehendes Mapping lesbar, neues Öffnen scheitert; `./scripts/verify.sh -p contextra-sys`.
+
 ## 6. Definition of Done (DoD)
 
 Kein Arbeitspaket von `contextra-sys` gilt als abgeschlossen ohne:

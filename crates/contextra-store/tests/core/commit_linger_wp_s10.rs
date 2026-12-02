@@ -4,6 +4,10 @@
 //! Die Tests verwenden ein absichtlich riesiges Fenster (5 s). Wuerde ein Commit unbedingt
 //! auf den Timer warten, laege jede Messung deutlich ueber der Schranke.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test misst Wanduhr-Latenz; Ablösung durch Clock-Port/`tokio::time::pause` in WP-T2"
+)]
 use contextra_ports::StorageEngine;
 use contextra_store::lsm::{LsmConfig, LsmStorage};
 use contextra_types::TxId;

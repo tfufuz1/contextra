@@ -6,23 +6,23 @@
 use contextra_ports::{BoxFuture, StorageEngine};
 use contextra_types::{Result, TxId};
 use parking_lot::RwLock;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
-type MockStoreMap = RwLock<HashMap<Vec<u8>, Vec<(Vec<u8>, u64)>>>;
+type MockStoreMap = RwLock<BTreeMap<Vec<u8>, Vec<(Vec<u8>, u64)>>>;
 
 pub(crate) struct MockStorage {
     // Map from Key -> Vec<(Value, SeqNo)>
     store: MockStoreMap,
     // TxId -> Vec<Key> staged for current transaction
-    staged: RwLock<HashMap<TxId, Vec<Vec<u8>>>>,
+    staged: RwLock<BTreeMap<TxId, Vec<Vec<u8>>>>,
     next_seq: std::sync::atomic::AtomicU64,
 }
 
 impl MockStorage {
     pub(crate) fn new() -> Self {
         Self {
-            store: MockStoreMap::new(HashMap::new()),
-            staged: RwLock::new(HashMap::new()),
+            store: MockStoreMap::new(BTreeMap::new()),
+            staged: RwLock::new(BTreeMap::new()),
             next_seq: std::sync::atomic::AtomicU64::new(1),
         }
     }

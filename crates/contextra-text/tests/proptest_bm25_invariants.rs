@@ -1,5 +1,6 @@
 #![cfg(feature = "types-compat")]
 //! Property-based tests for BM25 score invariants and tombstone isolation.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use contextra_ports::{BoxFuture, StorageEngine, TextIndex};
 use contextra_text::bm25::score_term;
@@ -8,23 +9,23 @@ use contextra_text::InvertedIndex;
 use contextra_types::{DocId, Result, TxId};
 use parking_lot::RwLock;
 use proptest::prelude::*;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-type MockStoreMap = RwLock<HashMap<Vec<u8>, Vec<(Vec<u8>, u64)>>>;
+type MockStoreMap = RwLock<BTreeMap<Vec<u8>, Vec<(Vec<u8>, u64)>>>;
 
 /// In-memory MVCC MockStorage for testing InvertedIndex snapshot isolation and tombstone behavior.
 struct MVCCMockStorage {
     store: MockStoreMap,
-    staged: RwLock<HashMap<TxId, Vec<Vec<u8>>>>,
+    staged: RwLock<BTreeMap<TxId, Vec<Vec<u8>>>>,
     next_seq: std::sync::atomic::AtomicU64,
 }
 
 impl MVCCMockStorage {
     fn new() -> Self {
         Self {
-            store: MockStoreMap::new(HashMap::new()),
-            staged: RwLock::new(HashMap::new()),
+            store: MockStoreMap::new(BTreeMap::new()),
+            staged: RwLock::new(BTreeMap::new()),
             next_seq: std::sync::atomic::AtomicU64::new(1),
         }
     }
@@ -328,7 +329,7 @@ proptest! {
         rt.block_on(async move {
             let storage = Arc::new(MVCCMockStorage::new());
             let index = InvertedIndex::new(storage.clone(), "prop5_ns");
-            let doc_id = DocId::new(doc_id_raw.into());
+            let doc_id = DocId::new(doc_id_raw);
 
             // Step 1: Insert document with the query text `q` at transaction tx1
             let tx1 = TxId::new(1);

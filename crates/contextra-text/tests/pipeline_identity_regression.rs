@@ -1,27 +1,28 @@
 #![cfg(feature = "types-compat")]
 //! Regression test for Tokenizer Pipeline Identity (P1), Snapshot Isolation (P4), and Tx Rollback (P5).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use contextra_ports::{BoxFuture, StorageEngine, TextIndex};
 use contextra_text::inverted::{InvertedIndex, Language};
 use contextra_text::tokenizer::{GermanMorphTokenizer, Tokenizer};
 use contextra_types::{DocId, Result, TxId};
 use parking_lot::RwLock;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-type MockStoreMap = RwLock<HashMap<Vec<u8>, Vec<(Vec<u8>, u64)>>>;
+type MockStoreMap = RwLock<BTreeMap<Vec<u8>, Vec<(Vec<u8>, u64)>>>;
 
 struct TestMVCCStorage {
     store: MockStoreMap,
-    staged: RwLock<HashMap<TxId, Vec<Vec<u8>>>>,
+    staged: RwLock<BTreeMap<TxId, Vec<Vec<u8>>>>,
     next_seq: std::sync::atomic::AtomicU64,
 }
 
 impl TestMVCCStorage {
     fn new() -> Self {
         Self {
-            store: MockStoreMap::new(HashMap::new()),
-            staged: RwLock::new(HashMap::new()),
+            store: MockStoreMap::new(BTreeMap::new()),
+            staged: RwLock::new(BTreeMap::new()),
             next_seq: std::sync::atomic::AtomicU64::new(1),
         }
     }
@@ -264,7 +265,7 @@ async fn test_snapshot_isolation_same_doc_id_update() -> Result<()> {
     // Query at historical seq_a for "Softwarearchitektur" MUST find doc_id
     let res_seq_a = index.search_at("Softwarearchitektur", 10, seq_a).await?;
     assert_eq!(res_seq_a.len(), 1);
-    assert_eq!(res_seq_a[0].doc_id, doc_id);
+    assert_eq!(res_seq_a.first().expect("index in range").doc_id, doc_id);
 
     // Query at historical seq_a for "Datenbankverbindung" MUST NOT find doc_id
     let res_beta_at_seq_a = index.search_at("Datenbankverbindung", 10, seq_a).await?;
@@ -278,7 +279,10 @@ async fn test_snapshot_isolation_same_doc_id_update() -> Result<()> {
         .search_at("Datenbankverbindung", 10, seq_a_prime)
         .await?;
     assert_eq!(res_beta_at_latest.len(), 1);
-    assert_eq!(res_beta_at_latest[0].doc_id, doc_id);
+    assert_eq!(
+        res_beta_at_latest.first().expect("index in range").doc_id,
+        doc_id
+    );
 
     Ok(())
 }

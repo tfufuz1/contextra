@@ -7,7 +7,11 @@
 //! and WAL/HMAC integrity counter-probe fails closed on corrupted files.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, deprecated)]
-
+#![allow(
+    clippy::disallowed_methods,
+    clippy::exit,
+    reason = "Kindprozess eines Crash-Tests: Steuerung per Umgebungsvariable, Ergebnis per Exit-Code"
+)]
 use contextra_ports::StorageEngine;
 use contextra_store::lsm::{LsmConfig, LsmStorage};
 use contextra_types::TxId;
@@ -243,7 +247,7 @@ async fn test_crash_kill_durability() {
                         let _ = child.kill();
                         let _ = child.wait();
                         // Drain remaining buffered ACKs from pipe written before child process termination
-                        for rem_line in reader.lines().flatten() {
+                        for rem_line in reader.lines().map_while(Result::ok) {
                             if let Some(num_str) = rem_line.trim().strip_prefix("ACK ") {
                                 if let Ok(ack_n) = num_str.parse::<u64>() {
                                     last_ack = ack_n;

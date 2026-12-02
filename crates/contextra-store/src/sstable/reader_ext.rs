@@ -24,7 +24,10 @@ impl SstableReader {
         };
 
         // Rewind start_idx to the earliest block whose last_key >= prefix
-        while start_idx > 0 && self.index[start_idx - 1].0.as_ref() >= prefix {
+        while let Some((prev_key, _)) = start_idx.checked_sub(1).and_then(|i| self.index.get(i)) {
+            if prev_key.as_ref() < prefix {
+                break;
+            }
             start_idx -= 1;
         }
 

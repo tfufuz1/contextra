@@ -2,6 +2,10 @@
 //!
 //! Prueft Flush-Backpressure, Batch-Grouping und Fehlerweitergabe.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test misst Wanduhr-Latenz; Ablösung durch Clock-Port/`tokio::time::pause` in WP-T2"
+)]
 use super::*;
 use crate::wal::{PreparedBatch, WalConfig, WalEntry, WalOp};
 use contextra_types::TxId;
@@ -412,11 +416,13 @@ async fn test_single_writer_skips_batch_window_wait() -> Result<()> {
     let tmp = tempfile::TempDir::new().unwrap();
     let wal_path = tmp.path().join("single_writer_skip.wal");
 
-    let mut config = WalConfig::default();
     // 200 ms Sammelfenster: wuerde ein Einzel-Writer warten, dauerte jeder Append >= 200 ms.
-    config.flusher_config = WalFlusherConfig {
-        batch_window_micros: 200_000,
-        queue_capacity: 64,
+    let config = WalConfig {
+        flusher_config: WalFlusherConfig {
+            batch_window_micros: 200_000,
+            queue_capacity: 64,
+        },
+        ..Default::default()
     };
 
     let wal = Wal::open_with_config(&wal_path, config).await?;

@@ -7,7 +7,7 @@ pub struct TrieNode {
     /// Zeigt an, ob an diesem Knoten ein vollständiges Wort aus dem Wörterbuch endet.
     pub is_terminal: bool,
     /// Kindknoten, indiziert nach Folgezeichen.
-    pub children: std::collections::HashMap<char, TrieNode>,
+    pub children: std::collections::BTreeMap<char, TrieNode>,
 }
 
 // ANCHOR[contextra-text:MORPH-011]
@@ -92,6 +92,12 @@ struct BuilderNode {
     children: Vec<(u8, usize)>,
 }
 
+/// Saturierende Konvertierung `usize -> u32` (Knotenzahl ist praktisch durch den RAM begrenzt).
+#[inline]
+fn to_u32(value: usize) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
+}
+
 impl FlatTrie {
     /// Erzeugt einen leeren [`FlatTrie`].
     pub fn empty() -> Self {
@@ -125,12 +131,23 @@ impl FlatTrie {
         let mut stack: Vec<(u32, usize)> = vec![(0, 0)];
         let mut buf: Vec<u8> = Vec::with_capacity(64);
         while let Some((node_idx, edge_offset)) = stack.last_mut() {
-            let node = self.nodes[*node_idx as usize];
+            let Some(node) = self.nodes.get(*node_idx as usize).copied() else {
+                stack.pop();
+                buf.pop();
+                continue;
+            };
             if *edge_offset == 0 && node.is_terminal && !buf.is_empty() {
                 Self::insert_builder(&mut builder, &buf);
             }
-            if *edge_offset < node.edges_len as usize {
-                let (byte, child_idx) = self.edges[node.edges_start as usize + *edge_offset];
+            let edge = if *edge_offset < usize::from(node.edges_len) {
+                (node.edges_start as usize)
+                    .checked_add(*edge_offset)
+                    .and_then(|idx| self.edges.get(idx))
+                    .copied()
+            } else {
+                None
+            };
+            if let Some((byte, child_idx)) = edge {
                 *edge_offset += 1;
                 buf.push(byte);
                 stack.push((child_idx, 0));
@@ -148,21 +165,26 @@ impl FlatTrie {
     fn insert_builder(builder: &mut Vec<BuilderNode>, bytes: &[u8]) {
         let mut curr = 0usize;
         for &b in bytes {
-            let next_opt = builder[curr]
-                .children
-                .iter()
-                .find(|(ch, _)| *ch == b)
-                .map(|(_, idx)| *idx);
+            let next_opt = builder.get(curr).and_then(|node| {
+                node.children
+                    .iter()
+                    .find(|(ch, _)| *ch == b)
+                    .map(|(_, idx)| *idx)
+            });
             curr = if let Some(idx) = next_opt {
                 idx
             } else {
                 let new_idx = builder.len();
                 builder.push(BuilderNode::default());
-                builder[curr].children.push((b, new_idx));
+                if let Some(parent) = builder.get_mut(curr) {
+                    parent.children.push((b, new_idx));
+                }
                 new_idx
             };
         }
-        builder[curr].is_terminal = true;
+        if let Some(node) = builder.get_mut(curr) {
+            node.is_terminal = true;
+        }
     }
 
     fn compile_builder(builder: &[BuilderNode]) -> Self {
@@ -175,11 +197,15 @@ impl FlatTrie {
         let mut remap = vec![0u32; builder.len()];
         bfs_order.push(0usize);
         let mut head = 0usize;
-        while head < bfs_order.len() {
-            let b_idx = bfs_order[head];
-            remap[b_idx] = head as u32;
+        while let Some(&b_idx) = bfs_order.get(head) {
+            if let Some(slot) = remap.get_mut(b_idx) {
+                *slot = to_u32(head);
+            }
             head += 1;
-            let mut sorted_children = builder[b_idx].children.clone();
+            let Some(b_node) = builder.get(b_idx) else {
+                continue;
+            };
+            let mut sorted_children = b_node.children.clone();
             sorted_children.sort_unstable_by_key(|(b, _)| *b);
             for &(_, child_b_idx) in &sorted_children {
                 bfs_order.push(child_b_idx);
@@ -187,16 +213,18 @@ impl FlatTrie {
         }
 
         for &b_idx in &bfs_order {
-            let b_node = &builder[b_idx];
-            let edges_start = edges.len() as u32;
+            let Some(b_node) = builder.get(b_idx) else {
+                continue;
+            };
+            let edges_start = to_u32(edges.len());
             let mut sorted_children = b_node.children.clone();
             sorted_children.sort_unstable_by_key(|(b, _)| *b);
             for &(byte, child_b_idx) in &sorted_children {
-                edges.push((byte, remap[child_b_idx]));
+                edges.push((byte, remap.get(child_b_idx).copied().unwrap_or_default()));
             }
             nodes.push(FlatTrieNode {
                 edges_start,
-                edges_len: sorted_children.len() as u16,
+                edges_len: u16::try_from(sorted_children.len()).unwrap_or(u16::MAX),
                 is_terminal: b_node.is_terminal,
             });
         }
@@ -226,11 +254,11 @@ impl FlatTrie {
     pub fn step(&self, node: u32, byte: u8) -> Option<u32> {
         let n = *self.nodes.get(node as usize)?;
         let start = n.edges_start as usize;
-        let len = n.edges_len as usize;
+        let len = usize::from(n.edges_len);
         if len == 0 {
             return None;
         }
-        let slice = &self.edges[start..start + len];
+        let slice = self.edges.get(start..start.checked_add(len)?)?;
         if len <= 8 {
             for &(b, next) in slice {
                 if b == byte {
@@ -245,7 +273,8 @@ impl FlatTrie {
             slice
                 .binary_search_by_key(&byte, |&(b, _)| b)
                 .ok()
-                .map(|idx| slice[idx].1)
+                .and_then(|idx| slice.get(idx))
+                .map(|&(_, next)| next)
         }
     }
 

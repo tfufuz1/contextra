@@ -1,3 +1,7 @@
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test misst Wanduhr-Latenz; Ablösung durch Clock-Port/`tokio::time::pause` in WP-T2"
+)]
 use contextra_ports::StorageEngine;
 use contextra_store::lsm::{CommittedBatch, LsmConfig, LsmStorage, WalObserver, WriteOrigin};
 use contextra_types::TxId;
@@ -5,17 +9,17 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
+/// Aufgezeichnete Observer-Aufrufe `(observer, seq, tx, origin, ops)`.
+type ObservedInvocations = Arc<parking_lot::Mutex<Vec<(usize, u64, TxId, WriteOrigin, usize)>>>;
+
 struct TestObserver {
     id: usize,
-    invocations: Arc<parking_lot::Mutex<Vec<(usize, u64, TxId, WriteOrigin, usize)>>>,
+    invocations: ObservedInvocations,
     delay: Option<Duration>,
 }
 
 impl TestObserver {
-    fn new(
-        id: usize,
-        invocations: Arc<parking_lot::Mutex<Vec<(usize, u64, TxId, WriteOrigin, usize)>>>,
-    ) -> Self {
+    fn new(id: usize, invocations: ObservedInvocations) -> Self {
         Self {
             id,
             invocations,
@@ -23,11 +27,7 @@ impl TestObserver {
         }
     }
 
-    fn with_delay(
-        id: usize,
-        invocations: Arc<parking_lot::Mutex<Vec<(usize, u64, TxId, WriteOrigin, usize)>>>,
-        delay: Duration,
-    ) -> Self {
+    fn with_delay(id: usize, invocations: ObservedInvocations, delay: Duration) -> Self {
         Self {
             id,
             invocations,

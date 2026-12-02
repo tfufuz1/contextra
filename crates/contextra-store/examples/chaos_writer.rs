@@ -15,16 +15,19 @@ use std::time::Duration;
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
-    if args.len() < 4 {
+    let [_, storage_dir_arg, n_writes_arg, ground_truth_arg, ..] = args.as_slice() else {
         eprintln!("Usage: chaos_writer <storage_dir> <n_writes> <ground_truth_log_path>");
         std::process::exit(1);
-    }
+    };
 
-    let storage_dir = PathBuf::from(&args[1]);
-    let n_writes: usize = args[2].parse().map_err(|e| {
-        ContextraError::InvalidInput(format!("Invalid n_writes argument '{}': {}", args[2], e))
+    let storage_dir = PathBuf::from(storage_dir_arg);
+    let n_writes: usize = n_writes_arg.parse().map_err(|e| {
+        ContextraError::InvalidInput(format!(
+            "Invalid n_writes argument '{}': {}",
+            n_writes_arg, e
+        ))
     })?;
-    let ground_truth_log_path = PathBuf::from(&args[3]);
+    let ground_truth_log_path = PathBuf::from(ground_truth_arg);
 
     let config = LsmConfig {
         path: storage_dir,

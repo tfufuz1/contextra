@@ -5,6 +5,7 @@
 //! - Document payloads exceeding `MAX_DOC_BYTES` return `CapacityExceeded`.
 //! - Oversized queries return `CapacityExceeded`.
 //! - Inspect API under feature `inspect` accurately reports presence and tombstones.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use contextra_text::contract::DocKey;
 use contextra_text::error::TextError;

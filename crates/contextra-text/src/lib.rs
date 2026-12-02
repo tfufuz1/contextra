@@ -192,21 +192,22 @@ impl<S: contextra_ports::StorageEngine> TextIndex for Bm25Scorer<S> {
 
 #[cfg(test)]
 #[cfg(feature = "types-compat")]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
     use contextra_ports::BoxFuture;
     use contextra_ports::{StorageEngine, StorageStats};
-    use std::collections::HashMap;
+    use std::collections::BTreeMap;
     use std::sync::Mutex;
 
     struct MockStorage {
-        data: Mutex<HashMap<Vec<u8>, Vec<u8>>>,
+        data: Mutex<BTreeMap<Vec<u8>, Vec<u8>>>,
     }
 
     impl MockStorage {
         fn new() -> Self {
             Self {
-                data: Mutex::new(HashMap::new()),
+                data: Mutex::new(BTreeMap::new()),
             }
         }
     }
@@ -347,7 +348,7 @@ mod tests {
 
         let results = scorer.search("rust engine", 10).await?;
         assert_eq!(results.len(), 1);
-        assert_eq!(results[0].doc_id, doc_id);
+        assert_eq!(results.first().map(|r| r.doc_id), Some(doc_id));
 
         let stats = scorer.stats().await?;
         assert_eq!(stats.num_documents, 1);

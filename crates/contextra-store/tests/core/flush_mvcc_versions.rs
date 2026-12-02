@@ -206,21 +206,12 @@ async fn test_v1_sst_compatibility_fixture() {
         .expect("SstableReader must open v1 SSTable fixture");
 
     let v1 = reader.get(b"key1").await.unwrap();
-    assert_eq!(
-        v1.map(|(val, seq, tx)| (val, seq, tx)),
-        Some((Bytes::from("v1"), 10, 1))
-    );
+    assert_eq!(v1, Some((Bytes::from("v1"), 10, 1)));
 
     let v2 = reader.get(b"key2").await.unwrap();
-    assert_eq!(
-        v2.map(|(val, seq, tx)| (val, seq, tx)),
-        Some((Bytes::from("v2"), 20, 2))
-    );
+    assert_eq!(v2, Some((Bytes::from("v2"), 20, 2)));
 
     let v3 = reader.get(b"key3").await.unwrap();
-    assert_eq!(
-        v3.map(|(val, seq, tx)| (val, seq, tx)),
-        Some((Bytes::from("v3"), 30, 3))
-    );
+    assert_eq!(v3, Some((Bytes::from("v3"), 30, 3)));
     assert_eq!(reader.get(b"nonexistent_key").await.unwrap(), None);
 }

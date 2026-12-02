@@ -7,9 +7,11 @@ use tempfile::tempdir;
 #[tokio::test]
 async fn test_memory_only_crash_semantics() {
     let dir = tempdir().expect("Failed to create temporary directory");
-    let mut config = LsmConfig::default();
-    config.path = dir.path().to_path_buf();
-    config.durability_mode = DurabilityMode::MemoryOnly;
+    let config = LsmConfig {
+        path: dir.path().to_path_buf(),
+        durability_mode: DurabilityMode::MemoryOnly,
+        ..Default::default()
+    };
 
     // 1. Initialize MemoryOnly storage engine
     let storage = LsmStorage::new(config.clone())

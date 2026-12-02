@@ -35,6 +35,12 @@
 - **Lock-Hierarchie (`SPEC.md` §5):** `L0 CommitGate (tokio::sync::Mutex)` → `L1 staged` → `L2 resident` → `L3 {tombstones, delta_buffer, stats}` (nie L1–L3 über `.await`).
 - **Zero-Panic & Determinismus (`R-1`, `R-3`):** Keine `unwrap`/`expect`/`panic!`/Slice-Indexierung `[]` im Produktionscode; Treffer total geordnet (Score ↓, `DocId` ↑).
 
+## 3a. Performance-Regeln (Rev. 7, Erratum `E-43`)
+
+- **Abfragepfad ohne LSM-Scan und ohne Set-Klon:** Tombstones aus dem In-RAM-Set (`R-02a`); jede Änderung am WAND-Pfad belegt per Zähler `0` LSM-Scans.
+- **Analyzer allokationsarm:** Tokens als Spannen/`Cow`, wiederverwendete Scratch-Puffer; Semantikänderungen nur mit Golden-Test-Beleg.
+- **Messung des Nutzerpfads:** Performance-PRs zeigen `bm25_query_*` über 1k/10k/100k (Median, CV < 15 %).
+
 ## 4. Definition of Done (DoD)
 1. Code im zugewiesenen `WP`-Scope sauber implementiert.
 2. `cargo fmt --all --check`, `cargo clippy -p contextra-text --all-targets -- -D warnings`, `cargo test -p contextra-text --locked`, `cargo test -p contextra-text --no-default-features --locked` und `cargo test -p contextra-text --all-features --locked` grün.

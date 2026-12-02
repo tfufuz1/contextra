@@ -45,6 +45,13 @@
 
 ---
 
+## 3a. Performance-Regeln (Rev. 7, Erratum `E-43`, `D-39`)
+
+- **IDs im Hot Path sind `DocId` (Copy):** Keine `String`-IDs, keine Hash-Maps und keine Per-Dokument-`Vec`s in Fusionspfaden; Akkumulation per Sort-Merge in **fester Signalreihenfolge** (`Vector → Text → Graph`).
+- **Top-k statt Vollsortierung:** Bei `top_k < n` ausschließlich `select_nth_unstable_by` + Sortierung der Top-k.
+- **Aufrufer-Puffer:** Fusionsfunktionen nehmen `&mut FusionScratch`/`&mut Vec<_>`; 0 Allokationen im Steady State (per `dhat` belegt).
+- **Performance-PRs** enthalten Criterion-Vorher/Nachher (Median, CV) der betroffenen `rank_fusion/*`-Benches.
+
 ## 4. Definition of Done (DoD)
 
 Ein PR an `contextra-rank` ist erst fertig, wenn:

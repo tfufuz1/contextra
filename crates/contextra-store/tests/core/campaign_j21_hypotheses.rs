@@ -2,6 +2,10 @@
 //! for Intent-Locks, Tenant Isolation, Deletion Proof Binding, DirLock,
 //! Observer Fail-Open, Differential BTreeMap Model, and System Pressure.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test misst Wanduhr-Latenz; Ablösung durch Clock-Port/`tokio::time::pause` in WP-T2"
+)]
 use bytes::Bytes;
 use contextra_ports::StorageEngine;
 use contextra_store::{
@@ -427,9 +431,7 @@ async fn test_h7_differential_btree_map_oracle() {
                 let inserted = lsm.put_if_absent(tx, &key, &val).await.unwrap();
                 if inserted {
                     lsm.commit(tx).await.unwrap();
-                    if !model.contains_key(&key) {
-                        model.insert(key, val);
-                    }
+                    model.entry(key).or_insert(val);
                 } else {
                     lsm.rollback(tx).await.unwrap();
                 }
@@ -449,7 +451,7 @@ async fn test_h7_differential_btree_map_oracle() {
                 drop(lsm);
                 lsm = open_db(&db_path).await;
             }
-            _ => unreachable!(),
+            _ => panic!("unerwartete Operationsauswahl"),
         }
 
         // Verify model invariant after each batch of operations

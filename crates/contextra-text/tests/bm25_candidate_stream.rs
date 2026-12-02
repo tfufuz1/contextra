@@ -3,17 +3,18 @@
 //!
 //! Verifies pull-stream batching, geometric reloading, deduplication, prefix ordering,
 //! snapshot isolation, and laziness using `MockStorage`.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use contextra_ports::{BoxFuture, StorageEngine, TextIndex};
 use contextra_text::{Bm25CandidateStream, InvertedIndex, DEFAULT_STREAM_BATCH_SIZE};
 use contextra_types::{DocId, Result, TxId, MAX_SEARCH_K};
 use parking_lot::RwLock;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 type MockVersion = (u64, Option<Vec<u8>>);
-type MockVersionMap = HashMap<Vec<u8>, Vec<MockVersion>>;
+type MockVersionMap = BTreeMap<Vec<u8>, Vec<MockVersion>>;
 
 struct MockStorage {
     store: RwLock<MockVersionMap>,
@@ -24,7 +25,7 @@ struct MockStorage {
 impl MockStorage {
     fn new() -> Self {
         Self {
-            store: RwLock::new(HashMap::new()),
+            store: RwLock::new(BTreeMap::new()),
             seq_counter: AtomicU64::new(1),
             scan_prefix_calls: AtomicU64::new(0),
         }
@@ -174,7 +175,7 @@ async fn create_test_index_with_docs(
 
     let tx = TxId::new(1);
     for i in 1..=count {
-        let doc_id = DocId::new((i as u64).into());
+        let doc_id = DocId::new(i as u64);
         let text = format!("rust database candidate search benchmark item {i}");
         index.upsert_document(tx, doc_id, &text).await?;
     }
@@ -248,7 +249,7 @@ async fn test_stream_deduplication_across_reloads() -> Result<()> {
     let (index, _) = create_test_index_with_docs(60).await?;
     let mut stream = Bm25CandidateStream::new(&index, "candidate search", None).with_batch_size(10);
 
-    let mut seen_ids = std::collections::HashSet::new();
+    let mut seen_ids = std::collections::BTreeSet::new();
     let mut total_count = 0;
 
     while let Some(doc_id) = stream.next_doc().await? {
@@ -354,7 +355,7 @@ async fn test_stream_snapshot_isolation() -> Result<()> {
         remaining.extend(batch);
     }
 
-    let all_streamed_ids: std::collections::HashSet<_> = batch1
+    let all_streamed_ids: std::collections::BTreeSet<_> = batch1
         .into_iter()
         .chain(remaining)
         .map(|(doc_id, _)| doc_id)

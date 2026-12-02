@@ -2,14 +2,20 @@
 //!
 //! # Ring-Zuordnung
 //! Ring LAB / Testbereich.
-
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 // FILE-CONTEXT: Reference value verification tests for BM25 and BM25F implementation.
 // ZWECK: Verifiziert BM25 score_term_with_params und score_term_bm25f gegen unabhängig berechnete Referenzwerte der publizierten Formeln.
 // INVARIANTEN: #![forbid(unsafe_code)], alle Erwartungswerte werden unabhängig in Rust (f64) nachgerechnet.
-
 #![forbid(unsafe_code)]
 
 use contextra_text::bm25::{score_term_bm25f, score_term_with_params};
+
+/// Rundet einen endlichen, nicht-negativen Testwert auf `u32` (Float->Int hat in `std` keine
+/// geprüfte Konvertierung; Eingaben sind durch die Testkonstanten klein und positiv).
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn round_to_u32(value: f64) -> u32 {
+    value.round().clamp(0.0, f64::from(u32::MAX)) as u32
+}
 
 /// Calculates the expected Robertson-Spärck-Jones BM25 score independently in f64.
 fn compute_reference_bm25_score(
@@ -173,8 +179,8 @@ fn test_bm25_reference_table() {
             for &df_ratio in &df_ratios {
                 for &k1 in &k1_values {
                     for &b in &b_values {
-                        let doc_len = (avg_doc_len as f64 * dl_ratio).round() as u32;
-                        let df = (n as f64 * df_ratio).round() as u32;
+                        let doc_len = round_to_u32(f64::from(avg_doc_len) * dl_ratio);
+                        let df = round_to_u32(f64::from(n) * df_ratio);
 
                         let expected = compute_reference_bm25_score(
                             tf,

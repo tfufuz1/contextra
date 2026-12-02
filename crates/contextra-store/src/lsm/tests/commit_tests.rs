@@ -2,6 +2,10 @@
 //!
 //! Prueft Rollbacks, Timeouts und Batch-Sicherheit.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test misst Wanduhr-Latenz; Ablösung durch Clock-Port/`tokio::time::pause` in WP-T2"
+)]
 use super::*;
 use contextra_testkit::ManualClock;
 use tempfile::TempDir;

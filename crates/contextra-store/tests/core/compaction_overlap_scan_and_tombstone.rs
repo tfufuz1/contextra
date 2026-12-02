@@ -1,5 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Subprozess-/Testlauf-Steuerung über Umgebungsvariablen (kein Kernlogik-Pfad)"
+)]
 use contextra_ports::StorageEngine;
 use contextra_store::compaction::CompactionConfig;
 use contextra_store::lsm::{LsmConfig, LsmStorage};

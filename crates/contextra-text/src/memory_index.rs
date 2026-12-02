@@ -96,7 +96,7 @@ impl IndexSnapshot {
                 // Berechne df (nur über aktive Dokumente)
                 let df = posting_list
                     .iter()
-                    .filter(|p| !self.tombstones.contains(&DocKey(p.doc_id as u128)))
+                    .filter(|p| !self.tombstones.contains(&DocKey(u128::from(p.doc_id))))
                     .count();
 
                 if df == 0 {
@@ -104,7 +104,7 @@ impl IndexSnapshot {
                 }
 
                 for p in posting_list {
-                    let key = DocKey(p.doc_id as u128);
+                    let key = DocKey(u128::from(p.doc_id));
                     if self.tombstones.contains(&key) {
                         continue;
                     }
@@ -112,8 +112,8 @@ impl IndexSnapshot {
                         p.tf,
                         p.doc_len,
                         avg_doc_len,
-                        df as u32,
-                        total_docs as u32,
+                        u32::try_from(df).unwrap_or(u32::MAX),
+                        u32::try_from(total_docs).unwrap_or(u32::MAX),
                     );
                     *scores.entry(key).or_insert(0.0) += score;
                 }
@@ -122,9 +122,14 @@ impl IndexSnapshot {
 
         let mut hits: Vec<TextHit> = scores
             .into_iter()
-            .map(|(key, score)| TextHit {
-                doc_id: DocId::new(key.0 as _),
-                score,
+            // Schlüssel jenseits des `DocId`-Wertebereichs können nie eingefügt werden
+            // (siehe `insert`) und werden defensiv übersprungen.
+            .filter_map(|(key, score)| {
+                let raw = DocIdRaw::try_from(key.0).ok()?;
+                Some(TextHit {
+                    doc_id: DocId::new(raw),
+                    score,
+                })
             })
             .collect();
 
@@ -250,14 +255,19 @@ impl Index<DocKey, str> for MemoryTextIndex {
                 maximum: MAX_DOC_TERMS,
             });
         }
-        let doc_len = tokens.len() as u32;
+        let doc_len = u32::try_from(tokens.len()).map_err(|_| TextError::CapacityExceeded {
+            requested: tokens.len(),
+            maximum: MAX_DOC_TERMS,
+        })?;
 
         let mut tfs: BTreeMap<String, u32> = BTreeMap::new();
         for t in tokens {
             *tfs.entry(t).or_insert(0) += 1;
         }
 
-        let raw_id = id.0 as DocIdRaw;
+        let raw_id = DocIdRaw::try_from(id.0).map_err(|_| {
+            TextError::InvalidInput("Dokument-ID überschreitet den DocId-Wertebereich".to_string())
+        })?;
 
         // Copy-on-Write: Aktuellen Snapshot duplizieren und modifizieren
         let current = self.snapshot.read().clone();
@@ -270,8 +280,8 @@ impl Index<DocKey, str> for MemoryTextIndex {
 
         for (term, tf) in tfs {
             let list = new_postings.entry(term).or_default();
-            if let Some(pos) = list.iter().position(|p| p.doc_id == raw_id) {
-                list[pos] = Posting {
+            if let Some(existing) = list.iter_mut().find(|p| p.doc_id == raw_id) {
+                *existing = Posting {
                     doc_id: raw_id,
                     tf,
                     doc_len,
@@ -388,11 +398,11 @@ impl Index<DocId, str> for MemoryTextIndex {
     type Hit = TextHit;
 
     fn insert(&mut self, id: DocId, payload: &[u8]) -> Result<()> {
-        Index::<DocKey, str>::insert(self, DocKey(id.inner() as u128), payload)
+        Index::<DocKey, str>::insert(self, DocKey(u128::from(id.inner())), payload)
     }
 
     fn remove(&mut self, id: &DocId) -> Result<bool> {
-        Index::<DocKey, str>::remove(self, &DocKey(id.inner() as u128))
+        Index::<DocKey, str>::remove(self, &DocKey(u128::from(id.inner())))
     }
 
     fn search(&self, query: &str, limit: usize) -> Result<Vec<Self::Hit>> {
@@ -420,7 +430,7 @@ impl Maintain for MemoryTextIndex {
 
         let mut new_postings = current.postings.clone();
         for list in new_postings.values_mut() {
-            list.retain(|p| !current.tombstones.contains(&DocKey(p.doc_id as u128)));
+            list.retain(|p| !current.tombstones.contains(&DocKey(u128::from(p.doc_id))));
         }
         new_postings.retain(|_, list| !list.is_empty());
 
@@ -457,6 +467,7 @@ impl Maintain for MemoryTextIndex {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
 
@@ -491,7 +502,7 @@ mod tests {
         // Neue Suche sieht doc1 nicht mehr
         let results_after = Index::<DocKey, str>::search(&index, "banana", 10).unwrap();
         assert_eq!(results_after.len(), 1);
-        assert_eq!(results_after[0].doc_id, DocId::new(2));
+        assert_eq!(results_after.first().map(|h| h.doc_id), Some(DocId::new(2)));
 
         // Compact ausführen
         let stats = index.compact().unwrap();
@@ -502,6 +513,9 @@ mod tests {
         // Nach compact bleibt Suche konsistent
         let results_compact = Index::<DocKey, str>::search(&index, "banana", 10).unwrap();
         assert_eq!(results_compact.len(), 1);
-        assert_eq!(results_compact[0].doc_id, DocId::new(2));
+        assert_eq!(
+            results_compact.first().map(|h| h.doc_id),
+            Some(DocId::new(2))
+        );
     }
 }

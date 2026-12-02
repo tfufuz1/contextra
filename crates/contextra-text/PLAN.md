@@ -388,6 +388,12 @@ Sequenzielle Pfade für gemeinsam berührte Dateien:
 
 ---
 
+### `WP-09` — BM25-Abfragelatenz über Korpusgröße & allokationsarmer Analyzer (`R2.2`, `D-45`, `D-38`, Erratum `E-43`)
+- **Blinder Fleck:** `text_bench` misst Tokenizer und Einzelterm-Scoring (`bm25_score_term` 11,6 ns), aber **keine** BM25/WAND-Abfrage über wachsende Korpora — der für P1 relevante Pfad ist ungemessen. Analyzer (R1): `analyzer_pipeline_short_de` **3,68 µs** vs. EN 1,34 µs; `german_morph_tokenizer_sample` 5,55 µs.
+- **Scope:** `benches/text_bench.rs` (neue Gruppe `bm25_query`), `src/tokenizer.rs`, `src/morphology/{compound_splitter,trie}.rs` (nur Allokationsabbau, Semantik unverändert — Golden-Tests aus `WP-04` sind Vorbedingung).
+- **Maßnahmen:** (1) Bench `bm25_query_{1,3,8}terms` über 1k/10k/100k Docs (deterministischer DE/EN-Korpus, warmer Posting-Cache) inkl. `0`-LSM-Scan-Zähler (`WAND` nutzt In-RAM-`TombstoneSet`, `WP-06`). (2) Analyzer: Tokens als `Cow<'_, str>`/Spannen in den Eingabetext, wiederverwendbarer `AnalyzerScratch` (Lowercase-/Normalisierungspuffer), Trie-Lookups auf `&str` ohne Zwischen-`String`.
+- **Gate (R1):** `bm25_query_3terms` p50 ≤ **1 ms** bei 100k Docs, Skalierung 100k/10k ≤ **4×** (sublinear dank WAND); `analyzer_pipeline_short_de` ≤ **2,5 µs**; `german_morph_tokenizer_sample` ≤ **4 µs**; Golden-Tests (500/500) unverändert grün.
+
 ## §6 Definition of Done (DoD) & Quantitative Abnahme (`docs/SPEC.md` §8.3)
 
 Ein Arbeitspaket bzw. der Abschluss von `R2.2` in `contextra-text` gilt erst als **DONE**, wenn sämtliche folgenden Prüfungen mit Exit-Code `0` nachgewiesen sind:

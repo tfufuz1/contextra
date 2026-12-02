@@ -3,7 +3,6 @@
 use super::stopwords::normalize_umlauts;
 use super::trie::FlatTrie;
 use crate::domain::{DomainVocabulary, LegalDomainVocabulary, MedicalDomainVocabulary};
-use std::collections::HashSet;
 use std::sync::{Arc, OnceLock};
 
 // ANCHOR[contextra-text:MORPH-016]
@@ -58,7 +57,7 @@ pub trait MorphologicalTokenizer: Send + Sync {
 /// Deutscher Komposita-Zerleger basierend auf Dynamischer Programmierung und Fugenanalyse.
 ///
 /// # Funktionsweise & Algorithmus
-/// 1. **Eingebettetes Wörterbuch**: Tausende deutsche Stämme, Grundwörter und Affixe im [`Trie`].
+/// 1. **Eingebettetes Wörterbuch**: Tausende deutsche Stämme, Grundwörter und Affixe im [`FlatTrie`].
 /// 2. **Dynamische Programmierung**: Sucht den optimalen Pfad durch das Wort mit minimaler
 ///    Segmentanzahl und maximaler Mindestsegmentlänge.
 /// 3. **Fugenelemente**: Berücksichtigt Zwischenfugen (`-s-`, `-en-`, `-e-`, `-er-`, `-n-`, `-es-`).
@@ -92,9 +91,12 @@ impl GermanCompoundSplitter {
 
     // ANCHOR[contextra-text:MORPH-021]
     /// Erzeugt einen Zerleger mit benutzerdefiniertem Wörterbuch.
-    pub fn with_dictionary(min_len: usize, custom_words: HashSet<String>) -> Self {
+    pub fn with_dictionary(
+        min_len: usize,
+        custom_words: impl IntoIterator<Item = impl AsRef<str>>,
+    ) -> Self {
         let words = custom_words.into_iter().filter_map(|word| {
-            let norm = normalize_umlauts(&word);
+            let norm = normalize_umlauts(word.as_ref());
             (norm.len() >= 2).then_some(norm)
         });
         Self {
@@ -189,23 +191,43 @@ struct PathNode {
     min_segment_len: u16,
 }
 
+/// Saturierende Konvertierung `usize -> u16` (alle Offsets sind durch `n <= 128` begrenzt).
+#[inline]
+fn to_u16(value: usize) -> u16 {
+    u16::try_from(value).unwrap_or(u16::MAX)
+}
+
+/// Bounds-geprüfter Lesezugriff auf eine `u16`-Tabelle mit Ersatzwert außerhalb des Bereichs.
+#[inline]
+fn at(table: &[u16], idx: usize, default: u16) -> u16 {
+    table.get(idx).copied().unwrap_or(default)
+}
+
+/// Bounds-geprüfter Schreibzugriff; `None`, falls `idx` außerhalb der Tabelle liegt.
+#[inline]
+fn put(table: &mut [u16], idx: usize, value: u16) -> Option<()> {
+    *table.get_mut(idx)? = value;
+    Some(())
+}
+
 #[inline]
 fn try_update_dp(
-    dp: &mut [Option<PathNode>; 129],
+    dp: &mut [Option<PathNode>],
     i_orig: usize,
     j_orig: usize,
     current_node: PathNode,
     sub_char_count: usize,
 ) {
     let candidate = PathNode {
-        prev: i_orig as u16,
-        segment_count: current_node.segment_count + 1,
-        min_segment_len: current_node
-            .min_segment_len
-            .min(sub_char_count.min(u16::MAX as usize) as u16),
+        prev: to_u16(i_orig),
+        segment_count: current_node.segment_count.saturating_add(1),
+        min_segment_len: current_node.min_segment_len.min(to_u16(sub_char_count)),
     };
 
-    let update = match dp[j_orig] {
+    let Some(slot) = dp.get_mut(j_orig) else {
+        return;
+    };
+    let update = match *slot {
         None => true,
         Some(existing) => {
             candidate.segment_count < existing.segment_count
@@ -215,7 +237,68 @@ fn try_update_dp(
     };
 
     if update {
-        dp[j_orig] = Some(candidate);
+        *slot = Some(candidate);
+    }
+}
+
+/// Normalisierungspuffer samt Offset-Abbildungen für den Non-ASCII-Pfad (Umlaute/ß).
+struct NormMap {
+    buf: [u8; 256],
+    len: usize,
+    norm_to_orig: [u16; 257],
+    orig_to_norm: [u16; 129],
+    char_prefix: [u16; 129],
+}
+
+impl NormMap {
+    /// Baut die Abbildung einmalig auf. `None`, falls die Invarianten (`n <= 128`) verletzt sind.
+    fn build(token: &str) -> Option<Self> {
+        let mut map = Self {
+            buf: [0u8; 256],
+            len: 0,
+            norm_to_orig: [INVALID_ORIG_OFFSET; 257],
+            orig_to_norm: [INVALID_ORIG_OFFSET; 129],
+            char_prefix: [0u16; 129],
+        };
+        put(&mut map.norm_to_orig, 0, 0)?;
+        put(&mut map.orig_to_norm, 0, 0)?;
+
+        let mut chars_seen = 0u16;
+        for (orig_idx, ch) in token.char_indices() {
+            put(&mut map.orig_to_norm, orig_idx, to_u16(map.len))?;
+            put(&mut map.char_prefix, orig_idx, chars_seen)?;
+            let replacement: &[u8] = match ch {
+                'ä' => b"ae",
+                'ö' => b"oe",
+                'ü' => b"ue",
+                'ß' => b"ss",
+                _ => &[],
+            };
+            let mut tmp = [0u8; 4];
+            let enc: &[u8] = if replacement.is_empty() {
+                ch.encode_utf8(&mut tmp).as_bytes()
+            } else {
+                replacement
+            };
+            let end = map.len.checked_add(enc.len())?;
+            map.buf.get_mut(map.len..end)?.copy_from_slice(enc);
+            map.len = end;
+            chars_seen = chars_seen.saturating_add(1);
+            let next_orig = orig_idx.checked_add(ch.len_utf8())?;
+            put(&mut map.norm_to_orig, map.len, to_u16(next_orig))?;
+            put(&mut map.orig_to_norm, next_orig, to_u16(map.len))?;
+            put(&mut map.char_prefix, next_orig, chars_seen)?;
+        }
+        Some(map)
+    }
+
+    fn bytes(&self) -> &[u8] {
+        self.buf.get(..self.len).unwrap_or_default()
+    }
+
+    /// Anzahl Zeichen im Originalbereich `[from, to)`.
+    fn chars_between(&self, from: usize, to: usize) -> usize {
+        usize::from(at(&self.char_prefix, to, 0).saturating_sub(at(&self.char_prefix, from, 0)))
     }
 }
 
@@ -247,29 +330,30 @@ impl MorphologicalTokenizer for GermanCompoundSplitter {
 
         // Stack-DP-Tabelle (n <= 128 garantiert durch Check oben).
         let mut dp: [Option<PathNode>; 129] = [None; 129];
-        dp[0] = Some(PathNode {
-            prev: 0,
-            segment_count: 0,
-            min_segment_len: u16::MAX,
-        });
+        if let Some(start) = dp.first_mut() {
+            *start = Some(PathNode {
+                prev: 0,
+                segment_count: 0,
+                min_segment_len: u16::MAX,
+            });
+        }
 
-        let max_depth = self.max_depth.min(u16::MAX as usize) as u16;
+        let max_depth = to_u16(self.max_depth);
 
         if is_ascii {
             // Fast-Path: reines ASCII-Kleinbuchstaben-Token -> 0 Kopien, orig_offset == norm_offset,
             // char_count == byte_len.
             let bytes = token.as_bytes();
             for i in 0..n {
-                let current_node = match dp[i] {
-                    Some(node) => node,
-                    None => continue,
+                let Some(current_node) = dp.get(i).copied().flatten() else {
+                    continue;
                 };
                 if current_node.segment_count >= max_depth {
                     continue;
                 }
 
                 let mut trie_node = self.trie.root();
-                for (offset, &b) in bytes[i..].iter().enumerate() {
+                for (offset, &b) in bytes.get(i..).unwrap_or_default().iter().enumerate() {
                     trie_node = match self.trie.step(trie_node, b) {
                         Some(next) => next,
                         None => break,
@@ -282,7 +366,7 @@ impl MorphologicalTokenizer for GermanCompoundSplitter {
 
                         // Fugenelemente nur zwischen Komponenten (also j < n).
                         if end < n {
-                            let rem = &bytes[end..];
+                            let rem = bytes.get(end..).unwrap_or_default();
                             for &fuge in INTERFIXES {
                                 let flen = fuge.len();
                                 let j = end + flen;
@@ -297,110 +381,66 @@ impl MorphologicalTokenizer for GermanCompoundSplitter {
         } else {
             // Non-ASCII-Pfad (Umlaute ä/ö/ü/ß): einmalige Normalisierung auf den Stack.
             // Da n <= 128 und ä/ö/ü/ß je 2 UTF-8-Bytes -> 2 ASCII-Bytes sind, gilt norm_len <= 128.
-            let mut norm_buf = [0u8; 256];
-            let mut norm_to_orig = [INVALID_ORIG_OFFSET; 257];
-            let mut orig_to_norm = [INVALID_ORIG_OFFSET; 129];
-            let mut char_prefix = [0u16; 129];
-
-            let mut norm_len = 0usize;
-            let mut chars_seen = 0u16;
-            norm_to_orig[0] = 0;
-            orig_to_norm[0] = 0;
-            char_prefix[0] = 0;
-
-            for (orig_idx, ch) in token.char_indices() {
-                orig_to_norm[orig_idx] = norm_len as u16;
-                char_prefix[orig_idx] = chars_seen;
-                let replacement: &[u8] = match ch {
-                    'ä' => b"ae",
-                    'ö' => b"oe",
-                    'ü' => b"ue",
-                    'ß' => b"ss",
-                    _ => &[],
-                };
-                if !replacement.is_empty() {
-                    if norm_len + 2 > norm_buf.len() {
-                        return vec![token];
-                    }
-                    norm_buf[norm_len] = replacement[0];
-                    norm_buf[norm_len + 1] = replacement[1];
-                    norm_len += 2;
-                } else {
-                    let mut tmp = [0u8; 4];
-                    let enc = ch.encode_utf8(&mut tmp).as_bytes();
-                    if norm_len + enc.len() > norm_buf.len() {
-                        return vec![token];
-                    }
-                    norm_buf[norm_len..norm_len + enc.len()].copy_from_slice(enc);
-                    norm_len += enc.len();
-                }
-                chars_seen += 1;
-                let next_orig = orig_idx + ch.len_utf8();
-                norm_to_orig[norm_len] = next_orig as u16;
-                orig_to_norm[next_orig] = norm_len as u16;
-                char_prefix[next_orig] = chars_seen;
-            }
-
-            let norm_bytes = &norm_buf[..norm_len];
+            let Some(map) = NormMap::build(token) else {
+                return vec![token];
+            };
+            let norm_bytes = map.bytes();
+            let norm_len = map.len;
 
             for i_orig in 0..n {
-                let i_norm = orig_to_norm[i_orig];
+                let i_norm = at(&map.orig_to_norm, i_orig, INVALID_ORIG_OFFSET);
                 if i_norm == INVALID_ORIG_OFFSET {
                     continue;
                 }
-                let current_node = match dp[i_orig] {
-                    Some(node) => node,
-                    None => continue,
+                let Some(current_node) = dp.get(i_orig).copied().flatten() else {
+                    continue;
                 };
                 if current_node.segment_count >= max_depth {
                     continue;
                 }
 
-                let i_norm = i_norm as usize;
+                let i_norm = usize::from(i_norm);
                 let mut trie_node = self.trie.root();
-                for (offset, &b) in norm_bytes[i_norm..].iter().enumerate() {
+                let tail = norm_bytes.get(i_norm..).unwrap_or_default();
+                for (offset, &b) in tail.iter().enumerate() {
                     trie_node = match self.trie.step(trie_node, b) {
                         Some(next) => next,
                         None => break,
                     };
                     let seg_norm_len = offset + 1;
-                    if seg_norm_len >= 2 && self.trie.is_terminal(trie_node) {
-                        let end_norm = i_norm + seg_norm_len;
-                        let end_orig = norm_to_orig[end_norm];
-                        if end_orig != INVALID_ORIG_OFFSET {
-                            let j_orig = end_orig as usize;
-                            if j_orig >= i_orig + 2 {
-                                let sub_chars =
-                                    (char_prefix[j_orig] - char_prefix[i_orig]) as usize;
-                                try_update_dp(&mut dp, i_orig, j_orig, current_node, sub_chars);
-                            }
+                    if seg_norm_len < 2 || !self.trie.is_terminal(trie_node) {
+                        continue;
+                    }
+                    let end_norm = i_norm + seg_norm_len;
+                    let end_orig = at(&map.norm_to_orig, end_norm, INVALID_ORIG_OFFSET);
+                    if end_orig == INVALID_ORIG_OFFSET {
+                        continue;
+                    }
+                    let j_orig = usize::from(end_orig);
+                    if j_orig >= i_orig + 2 {
+                        let sub_chars = map.chars_between(i_orig, j_orig);
+                        try_update_dp(&mut dp, i_orig, j_orig, current_node, sub_chars);
+                    }
 
-                            // Fugenelemente nur zwischen Komponenten (j_orig < n).
-                            if j_orig < n {
-                                let rem = &norm_bytes[end_norm..];
-                                for &fuge in INTERFIXES {
-                                    let flen = fuge.len();
-                                    let fuge_end_norm = end_norm + flen;
-                                    if fuge_end_norm < norm_len && rem.starts_with(fuge) {
-                                        let fuge_end_orig = norm_to_orig[fuge_end_norm];
-                                        if fuge_end_orig != INVALID_ORIG_OFFSET {
-                                            let jf = fuge_end_orig as usize;
-                                            if jf < n && jf >= i_orig + 2 {
-                                                let sub_chars = (char_prefix[jf]
-                                                    - char_prefix[i_orig])
-                                                    as usize;
-                                                try_update_dp(
-                                                    &mut dp,
-                                                    i_orig,
-                                                    jf,
-                                                    current_node,
-                                                    sub_chars,
-                                                );
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                    // Fugenelemente nur zwischen Komponenten (j_orig < n).
+                    if j_orig >= n {
+                        continue;
+                    }
+                    let rem = norm_bytes.get(end_norm..).unwrap_or_default();
+                    for &fuge in INTERFIXES {
+                        let fuge_end_norm = end_norm + fuge.len();
+                        if fuge_end_norm >= norm_len || !rem.starts_with(fuge) {
+                            continue;
+                        }
+                        let fuge_end_orig =
+                            at(&map.norm_to_orig, fuge_end_norm, INVALID_ORIG_OFFSET);
+                        if fuge_end_orig == INVALID_ORIG_OFFSET {
+                            continue;
+                        }
+                        let jf = usize::from(fuge_end_orig);
+                        if jf < n && jf >= i_orig + 2 {
+                            let sub_chars = map.chars_between(i_orig, jf);
+                            try_update_dp(&mut dp, i_orig, jf, current_node, sub_chars);
                         }
                     }
                 }
@@ -408,22 +448,21 @@ impl MorphologicalTokenizer for GermanCompoundSplitter {
         }
 
         // Backtrack optimal path if compound decomposition (>= 2 segments) was found
-        if let Some(target_node) = dp[n] {
+        if let Some(target_node) = dp.get(n).copied().flatten() {
             if target_node.segment_count >= 2 {
-                let mut path = Vec::with_capacity(target_node.segment_count as usize);
+                let mut path = Vec::with_capacity(usize::from(target_node.segment_count));
                 let mut curr = n;
                 while curr > 0 {
-                    if let Some(node) = dp[curr] {
-                        let prev = node.prev as usize;
-                        if token.is_char_boundary(prev) && token.is_char_boundary(curr) {
-                            path.push(&token[prev..curr]);
-                        } else {
-                            break;
-                        }
-                        curr = prev;
-                    } else {
+                    let Some(node) = dp.get(curr).copied().flatten() else {
                         break;
-                    }
+                    };
+                    let prev = usize::from(node.prev);
+                    // `get(..)` liefert `None` bei Nicht-Zeichengrenzen oder `prev > curr`.
+                    let Some(segment) = token.get(prev..curr) else {
+                        break;
+                    };
+                    path.push(segment);
+                    curr = prev;
                 }
                 path.reverse();
                 return path;

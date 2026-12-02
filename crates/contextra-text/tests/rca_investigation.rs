@@ -2,9 +2,12 @@
 //!
 //! # Ring-Zuordnung
 //! Ring LAB / Testbereich.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+// Diagnose-Harness: misst reale Wanduhrzeit ausschließlich für die Ausgabe (keine Assertion darauf).
+#![allow(clippy::disallowed_methods)]
 
 use contextra_text::morphology::{GermanCompoundSplitter, MorphologicalTokenizer};
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::time::Instant;
 
 // ANCHOR[contextra-text:TEST-188]
@@ -37,7 +40,7 @@ fn test_rca_investigation_full_suite() {
     }
 
     // Now test with custom dictionary that includes missing stems
-    let mut custom_dict = HashSet::new();
+    let mut custom_dict = BTreeSet::new();
     // Add embedded default dictionary words if possible, plus missing stems
     let default_words = include_str!("../src/data/german_words.txt");
     for line in default_words.lines() {
@@ -97,7 +100,11 @@ fn test_rca_investigation_full_suite() {
     for count in 2..=25 {
         let mut word = String::new();
         for i in 0..count {
-            word.push_str(components[i % components.len()]);
+            word.push_str(
+                components
+                    .get(i % components.len())
+                    .expect("index in range"),
+            );
             if i < count - 1 && i % 2 == 1 {
                 word.push('s'); // insert interfix -s- periodically
             }
@@ -118,7 +125,12 @@ fn test_rca_investigation_full_suite() {
 
         let is_success = parts.len() > 1;
         let sample = if parts.len() > 3 {
-            format!("[{}, {}, ... +{}]", parts[0], parts[1], parts.len() - 2)
+            format!(
+                "[{}, {}, ... +{}]",
+                parts.first().expect("index in range"),
+                parts.get(1).expect("index in range"),
+                parts.len() - 2
+            )
         } else {
             format!("{:?}", parts)
         };

@@ -1,4 +1,5 @@
 #![cfg(feature = "types-compat")]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use contextra_ports::clock::SystemClock;
 use contextra_ports::erasure::{
@@ -184,7 +185,7 @@ impl PrivilegedRead for StoreReader {
                  .0
                 .read()
                 .iter()
-                .filter(|(k, _)| k.starts_with(prefix) && after.map_or(true, |a| k.as_slice() > a))
+                .filter(|(k, _)| k.starts_with(prefix) && after.is_none_or(|a| k.as_slice() > a))
                 .map(|(k, v)| (bytes::Bytes::from(k.clone()), bytes::Bytes::from(v.clone())))
                 .collect();
             out.truncate(limit);

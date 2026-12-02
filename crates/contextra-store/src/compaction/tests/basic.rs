@@ -693,7 +693,7 @@ async fn test_compaction_aborts_on_concurrent_modification() {
     // Simulate concurrent modification by clearing sstables right after selection or before swap
     // We test that retain/Arc::ptr_eq check properly detects missing input sstables
     let candidates = engine
-        .select_compaction_candidates(&*sstables.read().await)
+        .select_compaction_candidates(&sstables.read().await)
         .unwrap(); // unwrap
     assert_eq!(candidates.len(), 2);
 

@@ -135,19 +135,13 @@ impl VfsFile for FailJournalSyncFile {
     }
     fn sync_data(&self) -> std::io::Result<()> {
         if self.is_journal && self.fail_sync.load(Ordering::Acquire) {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                "injected journal sync_data failure",
-            ));
+            return Err(std::io::Error::other("injected journal sync_data failure"));
         }
         self.inner.sync_data()
     }
     fn sync_all(&self) -> std::io::Result<()> {
         if self.is_journal && self.fail_sync.load(Ordering::Acquire) {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                "injected journal sync_all failure",
-            ));
+            return Err(std::io::Error::other("injected journal sync_all failure"));
         }
         self.inner.sync_all()
     }
@@ -507,8 +501,8 @@ async fn test_concurrent_commits_with_gate_and_wal_cut() {
     let mut handles = Vec::new();
     for i in 0u64..10 {
         let st = Arc::clone(&storage);
-        let kv = c_victim.encode_chunk_key(&CollectionId(1), DocId(i + 1));
-        let ks = c_safe.encode_chunk_key(&CollectionId(1), DocId(i + 1));
+        let kv = c_victim.encode_chunk_key(&CollectionId(1), DocId::from(i + 1));
+        let ks = c_safe.encode_chunk_key(&CollectionId(1), DocId::from(i + 1));
         handles.push(tokio::spawn(async move {
             let tx_v = TxId(100 + i * 2);
             let _ = st.put(tx_v, &kv, b"v").await;

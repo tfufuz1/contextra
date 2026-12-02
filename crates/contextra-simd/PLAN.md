@@ -279,6 +279,11 @@ Verifiziert über `rg` in `crates/contextra-vector/`:
 
 ---
 
+### Ergänzung Rev. 7 — Validierung an der Grenze & NaN-sichere Nachbearbeitung (`D-43`, Erratum `E-43`)
+- **Abgrenzung:** `WP-03` (fusioniertes `all_finite`) betrifft ausschließlich die **öffentliche untrusted** API (`compute_distance`). Interne Hot Paths (`contextra-vector` Traversierung, Rescoring, Flat-Filter-Scan) rufen **nur** `*_trusted`-Kernels auf, nachdem Query (einmal je Suche) und gespeicherte Vektoren (einmal beim Insert) validiert wurden — 0 Validierungskosten je Distanzpaar.
+- **Neue Invariante `INV-SIMD-FUSED-2`:** Die Endlichkeitsprüfung erfolgt auf den **rohen** Akkumulatoren, bevor irgendein `min`/`max`/`clamp` angewandt wird — `f32::min(NaN, 1.0) == 1.0` würde eine NaN-Vergiftung sonst still maskieren (z. B. Cosine-Clamp auf `[-1, 1]`). Differentialtest: `a = [NaN, …]` mit Cosine-Clamp ⇒ `Err`.
+- **Gate:** unverändert `compute_distance ≤ 1,2× simd_auto` (`WP-05`); zusätzlich `vector_trusted_*` ≤ **1,05×** `simd_auto` (heute bereits erfüllt, Regressionsschutz).
+
 ## 6. Definition of Done (DoD) für `contextra-simd`
 
 1. **Architektur & Unsafe-Insel (`R-2`, `capabilities.toml`):** `#![allow(clippy::missing_safety_doc, unused_unsafe)]` aus `src/lib.rs:28-29` entfernt; `KernelTable` in `src/dispatch.rs:97` ist `pub(crate)`; alle `unsafe fn` und `unsafe`-Blöcke tragen vollständige `# Safety`-/`// SAFETY:`-Dokumentation; `#[cfg(feature = "simd-avx512")]` konsistent verdrahtet.

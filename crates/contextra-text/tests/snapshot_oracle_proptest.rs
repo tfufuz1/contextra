@@ -2,6 +2,7 @@
 //!
 //! Verifies that `MemoryTextIndex` operations (insert, remove, compact) yield
 //! identical search results and active document tracking compared to a trivial reference model.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use contextra_text::contract::DocKey;
 use contextra_text::memory_index::MemoryTextIndex;
@@ -98,7 +99,7 @@ proptest! {
             for id in 1u64..30 {
                 if !oracle.contains_active(id) {
                     let res = Index::<DocKey, str>::search(&index, "apple", 50).unwrap();
-                    prop_assert!(!res.iter().any(|hit| (hit.doc_id.inner() as u64) == id));
+                    prop_assert!(!res.iter().any(|hit| (hit.doc_id.inner()) == id));
                 }
             }
         }

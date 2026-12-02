@@ -158,6 +158,25 @@ WP-RK-04 (R2.4 / §7.2: Gewichtete RRF-Defaults 60.0 / 1.0 / 0.65 / 0.35 + Prove
 
 ---
 
+### `WP-RK-05` — Allokationsarmer Fusionskern über `DocId` & Top-k (`TASKS.md`: `R2.4`, `D-39`, Erratum `E-43`)
+- **Ursache (verifiziert, `HEAD ffd75a6b0`):** `rrf_fuse` (`src/fusion/rrf.rs:41-107`) baut je Aufruf drei `AHashMap`s, klont jede ID mehrfach als `String` (`id.to_string()` je Liste), hält je Dokument einen `Vec<usize>` und sortiert **alle** fusionierten Dokumente. Messung (R1): `rrf_fuse` 2×100 = **50,9 µs**, 2×10k = **11,46 ms**, 8×10k = **22,6 ms** (≈ 1,1 µs je Dokument-Rang). Für eine Hybrid-Query (2–3 Signale × 50–200 Kandidaten) ist das allein ein Vielfaches des Fusionsbudgets aus `D-44` (≤ 50 µs).
+- **Scope:** Create `src/fusion/kernel.rs`; Modify `src/fusion/{mod,rrf,types}.rs`, `benches/rank_bench.rs`, `tests/` (Proptest). Out-of-Scope: Aufrufer in `contextra-engine` (Handoff `engine` `WP-15`).
+- **Signaturen (verbindlich):**
+  ```rust
+  pub struct SignalRanks<'a> { pub kind: SignalKind, pub ids: &'a [DocId] } // rangsortiert, Rang = Index + 1
+  #[derive(Clone, Copy, Debug, PartialEq)]
+  pub struct Fused { pub doc: DocId, pub score: f32, pub ranks: [u32; 3] }   // [vec, text, graph], 0 = fehlt
+  #[derive(Default)]
+  pub struct FusionScratch { triples: Vec<(DocId, u8, u32)> }              // vom Aufrufer wiederverwendet
+  pub fn fuse_weighted(signals: &[SignalRanks<'_>], cfg: &RrfConfig, top_k: usize,
+                       scratch: &mut FusionScratch, out: &mut Vec<Fused>) -> Result<()>;
+  ```
+- **Algorithmus:** (1) `scratch.triples.clear()`, alle `(doc, signal_idx, rank)` anhängen (`rank: u32`, Liste > `u32::MAX` ⇒ `InvalidInput`); (2) `sort_unstable()` auf dem Tripel (sortiert nach `doc`, dann Signal, dann Rang) und Duplikate je `(doc, signal)` auf den besten Rang reduzieren; (3) linearer Merge je `doc`: `score = Σ w_s / (k_rrf + rank_s)` in `f64`, Summation **in fester Signalreihenfolge** `Vector → Text → Graph` ⇒ bitgenau deterministisch ohne Hash-Iteration (`R-3`); (4) `out` über `select_nth_unstable_by(top_k)` begrenzen, danach nur die Top-k sortieren (`score desc`, `doc asc`). Komplexität `O(L log L)`, `L = Σ |Liste|`; 0 Heap-Allokation im Steady State. `Fused::ranks` speist `ProvenanceRecord` ohne Zusatz-Map.
+- **Adapter:** `rrf_fuse(&[Vec<ScoredItem>], k)` bleibt öffentlich, wird aber auf denselben Sort-Merge über `(&str, list_idx, rank)` umgestellt (keine `String`-Klone außer der Ausgabe); die alte Implementierung wandert als Orakel in `tests/`.
+- **Validierung:** `k_rrf` endlich und ≥ 1, Gewichte endlich und ≥ 0, sonst `RankError::InvalidInput`; `top_k == 0` ⇒ leeres `out`.
+- **Tests:** Proptest gegen das Orakel (gleiche Rangfolge, Scores bis 1 ULP), Permutationsinvarianz der Signal-Listen, Duplikate innerhalb einer Liste, leere Listen, `top_k > n`, Einzel-Signal-Idempotenz (`WP-RK-04`).
+- **Gate (R1, Criterion CV < 15 %):** `rank_fusion/fuse_weighted_docid` 2×100 ≤ **3 µs**, 2×10k ≤ **600 µs**, 8×10k ≤ **3 ms**; `rrf_fuse` (Adapter) 2×10k ≤ **2 ms**; `dhat`-Test: 0 Allokationen ab dem zweiten Aufruf mit wiederverwendetem `FusionScratch`; `./scripts/verify.sh -p contextra-rank`.
+
 ## §6 Definition of Done (DoD)
 
 1. **Pro WP:** `./scripts/verify.sh -p contextra-rank` (bzw. `--workspace --nextest` ab `R2.4`) endet mit Exit-Code `0`.

@@ -204,18 +204,20 @@ async fn test_explicit_migrate_legacy_wal_produces_structured_audit_log_and_v3_s
         "migrate_legacy_wal must return true on legacy segment"
     );
 
-    // Check structured audit log
-    let captured_logs = logs.lock().unwrap();
-    let audit_found = captured_logs.iter().any(|msg| {
-        msg.contains("legacy_integrity_key_fallback_used")
-            || msg.contains("Legacy-WAL-Integritätsschlüssel aktiv für Segment")
-    });
+    // Check structured audit log (Guard endet vor dem nächsten `.await`).
+    {
+        let captured_logs = logs.lock().unwrap();
+        let audit_found = captured_logs.iter().any(|msg| {
+            msg.contains("legacy_integrity_key_fallback_used")
+                || msg.contains("Legacy-WAL-Integritätsschlüssel aktiv für Segment")
+        });
 
-    assert!(
-        audit_found,
-        "Expected structured audit log for legacy key fallback. Captured logs: {:?}",
-        *captured_logs
-    );
+        assert!(
+            audit_found,
+            "Expected structured audit log for legacy key fallback. Captured logs: {:?}",
+            *captured_logs
+        );
+    }
 
     // Re-opening with standard Wal::open MUST now succeed without legacy fallback
     let std_wal = Wal::open(&wal_path)

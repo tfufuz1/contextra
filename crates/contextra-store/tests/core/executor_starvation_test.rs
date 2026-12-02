@@ -1,5 +1,9 @@
 //! Empirical verification test for executor starvation under heavy I/O load.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test misst Wanduhr-Latenz; Ablösung durch Clock-Port/`tokio::time::pause` in WP-T2"
+)]
 use contextra_store::sstable::{create_block_cache, SstableBuilder, SstableReader};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;

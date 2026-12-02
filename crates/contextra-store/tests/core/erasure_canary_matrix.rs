@@ -185,7 +185,7 @@ fn victim() -> (TenantId, TenantKeyCodec) {
 }
 
 async fn put_victim(storage: &LsmStorage, codec: &TenantKeyCodec, tx: u64, doc: u64, v: &[u8]) {
-    let key = codec.encode_chunk_key(&CollectionId(1), contextra_types::DocId(doc));
+    let key = codec.encode_chunk_key(&CollectionId(1), contextra_types::DocId::from(doc));
     storage.put(TxId(tx), &key, v).await.unwrap();
     storage.commit(TxId(tx)).await.unwrap();
 }

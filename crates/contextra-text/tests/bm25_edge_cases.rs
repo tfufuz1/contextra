@@ -2,6 +2,7 @@
 //!
 //! # Ring-Zuordnung
 //! Ring LAB / Testbereich.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 // FILE-CONTEXT: Integration tests for BM25 score edge cases.
 // ZWECK: Testet score_term_with_params und score_term mit degenerierten/Grenzfall-Eingaben.

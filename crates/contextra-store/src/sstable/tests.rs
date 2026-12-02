@@ -2,6 +2,10 @@
 //!
 //! Testet Serialisierung, Deserialisierung, Block-Caching und Filter-Korrektheit.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test misst Wanduhr-Latenz; Ablösung durch Clock-Port/`tokio::time::pause` in WP-T2"
+)]
 use super::*;
 use bytes::Bytes;
 use contextra_types::ContextraError;
@@ -315,20 +319,14 @@ async fn test_sstable_v2_multi_version_get_at() {
         .get_at(b"key1", 25, u64::MAX)
         .await
         .expect("get_at 25"); // #[cfg(test)]
-    assert_eq!(
-        res_25.map(|(v, seq, tx)| (v, seq, tx)),
-        Some((Bytes::from("val_v2"), 20, 2))
-    );
+    assert_eq!(res_25, Some((Bytes::from("val_v2"), 20, 2)));
 
     // Query at max_seq=15 -> should get v1
     let res_15 = reader
         .get_at(b"key1", 15, u64::MAX)
         .await
         .expect("get_at 15"); // #[cfg(test)]
-    assert_eq!(
-        res_15.map(|(v, seq, tx)| (v, seq, tx)),
-        Some((Bytes::from("val_v1"), 10, 1))
-    );
+    assert_eq!(res_15, Some((Bytes::from("val_v1"), 10, 1)));
 
     // Query at max_seq=5 -> None
     let res_5 = reader.get_at(b"key1", 5, u64::MAX).await.expect("get_at 5"); // #[cfg(test)]

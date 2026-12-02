@@ -401,7 +401,7 @@ async fn test_scan_prefix_at_mvcc_sequence_filtering() {
 
     let res_seq1 = storage.scan_prefix_at(b"pfx:", seq1).await.unwrap();
     assert_eq!(res_seq1.len(), 2);
-    let map1: std::collections::HashMap<_, _> = res_seq1.into_iter().collect();
+    let map1: std::collections::BTreeMap<_, _> = res_seq1.into_iter().collect();
     assert_eq!(map1.get(&b"pfx:1"[..]), Some(&b"v1"[..].to_vec()));
     assert_eq!(map1.get(&b"pfx:2"[..]), Some(&b"v2"[..].to_vec()));
 

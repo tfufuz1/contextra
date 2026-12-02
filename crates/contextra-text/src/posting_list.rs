@@ -216,7 +216,7 @@ impl PostingList {
 
         let mut prev_doc_id = 0u64;
         for p in &self.postings {
-            let p_doc_raw = p.doc_id as u64;
+            let p_doc_raw = p.doc_id;
             let delta = p_doc_raw.checked_sub(prev_doc_id).ok_or_else(|| {
                 ContextraError::Storage("Unsorted or overflow doc_id in posting list".to_string())
             })?;
@@ -430,8 +430,14 @@ impl ResidentPostingIndex {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    /// Bounds-geprüfter Testzugriff auf das `idx`-te Posting.
+    fn at(list: &PostingList, idx: usize) -> &Posting {
+        list.as_slice().get(idx).expect("posting index in range")
+    }
 
     // ANCHOR[contextra-text:TEST-POST-001]
     // Prüft, dass PostingList Eingaben automatisch nach DocId sortiert und Duplikate dedupliziert.
@@ -443,8 +449,8 @@ mod tests {
 
         let list = PostingList::new(vec![p1, p2, p3]);
         assert_eq!(list.len(), 2);
-        assert_eq!(list.as_slice()[0].doc_id(), DocId::new(5));
-        assert_eq!(list.as_slice()[1].doc_id(), DocId::new(10));
+        assert_eq!(at(&list, 0).doc_id(), DocId::new(5));
+        assert_eq!(at(&list, 1).doc_id(), DocId::new(10));
     }
 
     #[test]
@@ -455,19 +461,19 @@ mod tests {
         let list = list.upsert(Posting::new(DocId::new(2), 4, 30));
 
         assert_eq!(list.len(), 3);
-        assert_eq!(list.as_slice()[0].doc_id(), DocId::new(1));
-        assert_eq!(list.as_slice()[1].doc_id(), DocId::new(2));
-        assert_eq!(list.as_slice()[2].doc_id(), DocId::new(3));
+        assert_eq!(at(&list, 0).doc_id(), DocId::new(1));
+        assert_eq!(at(&list, 1).doc_id(), DocId::new(2));
+        assert_eq!(at(&list, 2).doc_id(), DocId::new(3));
 
         // Update doc 2
         let list = list.upsert(Posting::new(DocId::new(2), 5, 35));
         assert_eq!(list.len(), 3);
-        assert_eq!(list.as_slice()[1].tf, 5);
+        assert_eq!(at(&list, 1).tf, 5);
 
         // Remove doc 1
         let list = list.remove(DocId::new(1));
         assert_eq!(list.len(), 2);
-        assert_eq!(list.as_slice()[0].doc_id(), DocId::new(2));
+        assert_eq!(at(&list, 0).doc_id(), DocId::new(2));
     }
 
     #[test]
@@ -480,13 +486,13 @@ mod tests {
 
         let plist = index.get(&term).unwrap();
         assert_eq!(plist.len(), 2);
-        assert_eq!(plist.as_slice()[0].doc_id(), DocId::new(50));
-        assert_eq!(plist.as_slice()[1].doc_id(), DocId::new(100));
+        assert_eq!(at(&plist, 0).doc_id(), DocId::new(50));
+        assert_eq!(at(&plist, 1).doc_id(), DocId::new(100));
 
         index.remove_posting_from_terms(std::slice::from_ref(&term), DocId::new(50));
         let plist_after = index.get(&term).unwrap();
         assert_eq!(plist_after.len(), 1);
-        assert_eq!(plist_after.as_slice()[0].doc_id(), DocId::new(100));
+        assert_eq!(at(&plist_after, 0).doc_id(), DocId::new(100));
 
         index.remove_posting_from_terms(std::slice::from_ref(&term), DocId::new(100));
         assert!(index.get(&term).is_none());
@@ -523,9 +529,9 @@ mod tests {
         let single_bytes = single_list.encode_compact().expect("encode single");
         let decoded_single = PostingList::decode_compact(&single_bytes).expect("decode single");
         assert_eq!(decoded_single.len(), 1);
-        assert_eq!(decoded_single.as_slice()[0].doc_id(), DocId::new(42));
-        assert_eq!(decoded_single.as_slice()[0].tf, 7);
-        assert_eq!(decoded_single.as_slice()[0].doc_len, 120);
+        assert_eq!(at(&decoded_single, 0).doc_id(), DocId::new(42));
+        assert_eq!(at(&decoded_single, 0).tf, 7);
+        assert_eq!(at(&decoded_single, 0).doc_len, 120);
 
         // Test 3: Multi-block posting list across block boundaries (> BLOCK_SIZE)
         let count = BLOCK_SIZE * 3 + 15; // 207 postings
@@ -535,8 +541,8 @@ mod tests {
             // Mix small delta (+1) and large delta (+1000)
             let delta = if i % 5 == 0 { 1000 } else { 1 };
             curr_doc_id += delta;
-            let tf = ((i % 20) + 1) as u32;
-            let doc_len = (50 + (i % 100)) as u32;
+            let tf = u32::try_from((i % 20) + 1).expect("tf fits u32");
+            let doc_len = u32::try_from(50 + (i % 100)).expect("doc_len fits u32");
             postings.push(Posting::new(DocId::new(curr_doc_id), tf, doc_len));
         }
 
@@ -555,7 +561,10 @@ mod tests {
         for (idx, block) in blocks.iter().enumerate() {
             let start = idx * BLOCK_SIZE;
             let end = (start + BLOCK_SIZE).min(count);
-            let chunk = &decoded_multi.as_slice()[start..end];
+            let chunk = decoded_multi
+                .as_slice()
+                .get(start..end)
+                .expect("chunk range in bounds");
 
             let chunk_max_doc = chunk.last().unwrap().doc_id;
             let chunk_max_tf = chunk.iter().map(|p| p.tf).max().unwrap();

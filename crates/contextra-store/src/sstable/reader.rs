@@ -151,7 +151,7 @@ pub(super) fn may_contain_key_in_block_bloom(
         }
         let (h1, h2) = BloomFilter::hash_pair(key);
         for i in 0..7u64 {
-            let bit_idx = (h1.wrapping_add(i.wrapping_mul(h2)) as usize) % m;
+            let bit_idx = crate::util::hash_index(h1.wrapping_add(i.wrapping_mul(h2)), m);
             let byte_idx = bit_idx / 8;
             let bit_mask = 1u8 << (bit_idx % 8);
             if let Some(&byte) = bloom_bytes.get(byte_idx) {
@@ -187,8 +187,9 @@ pub(super) fn may_contain_key_in_block_bloom(
                 *hash_bytes.get(i * 2).unwrap_or(&0),
                 *hash_bytes.get(i * 2 + 1).unwrap_or(&0),
             ]);
-            let bit_idx = chunk as usize % 256;
-            if (bloom_words[bit_idx / 64] & (1u64 << (bit_idx % 64))) == 0 {
+            let bit_idx = usize::from(chunk) % 256;
+            let word = bloom_words.get(bit_idx / 64).copied().unwrap_or(0);
+            if (word & (1u64 << (bit_idx % 64))) == 0 {
                 return false;
             }
         }
@@ -197,9 +198,7 @@ pub(super) fn may_contain_key_in_block_bloom(
         if bloom_bytes.len() < 8 {
             return false;
         }
-        let bloom = if let Ok(arr) = bloom_bytes[0..8].try_into() {
-            u64::from_le_bytes(arr)
-        } else {
+        let Ok(bloom) = crate::util::le_u64_at(bloom_bytes, 0, "v2 bloom") else {
             return false;
         };
 
@@ -441,16 +440,13 @@ impl SstableReader {
                     .map_err(|_| ContextraError::ParseError("Invalid index_offset".into()))?,
             )
         } else if trailer_len >= 54 {
-            let magic_legacy =
-                u32::from_le_bytes(trailer_data[50..54].try_into().map_err(|_| {
+            let magic_legacy = u32::from_le_bytes(
+                crate::util::array_at::<4>(&trailer_data, 50, "legacy magic").map_err(|_| {
                     ContextraError::checksum_mismatch(path_buf.to_string_lossy(), 0)
-                })?);
+                })?,
+            );
             if magic_legacy == SSTABLE_MAGIC_LEGACY {
-                u64::from_le_bytes(
-                    trailer_data[42..50]
-                        .try_into()
-                        .map_err(|_| ContextraError::ParseError("Invalid index offset".into()))?,
-                )
+                crate::util::le_u64_at(&trailer_data, 42, "legacy index offset")?
             } else {
                 return Err(ContextraError::Storage(
                     "Invalid SSTable magic number".into(),
@@ -510,12 +506,8 @@ impl SstableReader {
                         "Bloom filter data too short for CRC".into(),
                     ));
                 }
-                let stored_crc = u32::from_le_bytes(
-                    bloom_data_raw[0..4]
-                        .try_into()
-                        .map_err(|_| ContextraError::Serialization("Invalid CRC".into()))?,
-                );
-                let payload = &bloom_data_raw[4..];
+                let stored_crc = crate::util::le_u32_at(&bloom_data_raw, 0, "bloom crc")?;
+                let payload = bloom_data_raw.get(4..).unwrap_or_default();
                 if crc32fast::hash(payload) != stored_crc {
                     return Err(ContextraError::checksum_mismatch(
                         path_buf.to_string_lossy(),
@@ -579,11 +571,7 @@ impl SstableReader {
                     "Index data too short for CRC".into(),
                 ));
             }
-            let stored_crc = u32::from_le_bytes(
-                index_bytes_raw[0..4]
-                    .try_into()
-                    .map_err(|_| ContextraError::Serialization("Invalid CRC".into()))?,
-            );
+            let stored_crc = crate::util::le_u32_at(&index_bytes_raw, 0, "index crc")?;
             let payload = index_bytes_raw.slice(4..);
             if crc32fast::hash(&payload) != stored_crc {
                 return Err(ContextraError::checksum_mismatch(
@@ -601,11 +589,7 @@ impl SstableReader {
         let index_len = index_bytes.len();
 
         while pos + 10 <= index_len {
-            let key_len = usize::from(u16::from_le_bytes(
-                index_bytes[pos..pos + 2]
-                    .try_into()
-                    .map_err(|_| ContextraError::ParseError("corrupted index: key_len".into()))?,
-            ));
+            let key_len = usize::from(crate::util::le_u16_at(&index_bytes, pos, "index key_len")?);
             pos += 2;
 
             if pos + key_len + 8 > index_len {
@@ -617,11 +601,7 @@ impl SstableReader {
             let key = index_bytes.slice(pos..pos + key_len);
             pos += key_len;
 
-            let offset = u64::from_le_bytes(
-                index_bytes[pos..pos + 8]
-                    .try_into()
-                    .map_err(|_| ContextraError::ParseError("corrupted index: offset".into()))?,
-            );
+            let offset = crate::util::le_u64_at(&index_bytes, pos, "index offset")?;
             pos += 8;
 
             if offset > index_offset {
@@ -652,13 +632,8 @@ impl SstableReader {
             ));
         }
 
-        let first_key = if !index.is_empty() {
-            let offset = index[0].1;
-            let next_offset = if index.len() > 1 {
-                index[1].1
-            } else {
-                index_offset
-            };
+        let first_key = if let Some(&(_, offset)) = index.first() {
+            let next_offset = index.get(1).map_or(index_offset, |(_, o)| *o);
             let block = Self::read_block_at_file(
                 Arc::clone(&file),
                 offset,
@@ -673,10 +648,7 @@ impl SstableReader {
                     "corrupted block: header too short".into(),
                 ));
             }
-            let k_len =
-                usize::from(u16::from_le_bytes(block[0..2].try_into().map_err(
-                    |_| ContextraError::ParseError("corrupted block: k_len".into()),
-                )?));
+            let k_len = usize::from(crate::util::le_u16_at(&block, 0, "block k_len")?);
             let end_k = 2usize.checked_add(k_len).ok_or_else(|| {
                 ContextraError::ParseError("corrupted block: k_len overflow".into())
             })?;
@@ -920,20 +892,21 @@ impl SstableReader {
         };
 
         // Rewind start_idx to the earliest block whose last_key >= key (handles multi-block key spans)
-        while start_idx > 0 && self.index[start_idx - 1].0.as_ref() >= key {
+        while let Some((prev_key, _)) = start_idx.checked_sub(1).and_then(|i| self.index.get(i)) {
+            if prev_key.as_ref() < key {
+                break;
+            }
             start_idx -= 1;
         }
 
         let max_seq_raw = max_seq & !contextra_types::TOMBSTONE_BIT;
         let is_v3 = self.format_version >= 3;
 
-        for idx in start_idx..self.index.len() {
-            let (block_last_key, offset) = &self.index[idx];
-            let next_offset = if idx + 1 < self.index.len() {
-                self.index[idx + 1].1
-            } else {
-                self.index_offset
-            };
+        for (idx, (block_last_key, offset)) in self.index.iter().enumerate().skip(start_idx) {
+            let next_offset = self
+                .index
+                .get(idx + 1)
+                .map_or(self.index_offset, |(_, o)| *o);
 
             let block_data = self.get_block(*offset, next_offset).await?;
 

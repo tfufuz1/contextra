@@ -2,6 +2,10 @@
 //! Validates stateful LSM operations (`put`, `delete`, `put_batch`, `delete_prefix`, `get`, `get_at_seq`, `scan_prefix`, `scan_range`, `commit`, `rollback`, close/reopen)
 //! against an independent `BTreeMap`-based reference model tracking active transactions, MVCC versions, and committed history.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Proptest-Fallzahl über Umgebungsvariable (kein Kernlogik-Pfad)"
+)]
 use contextra_ports::StorageEngine;
 use contextra_store::lsm::{LsmConfig, LsmStorage};
 use contextra_types::TxId;
@@ -11,13 +15,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound;
 use tempfile::TempDir;
 
+/// `(seq, Some(value) | None = Tombstone)`.
+type VersionedValue = (u64, Option<Vec<u8>>);
+/// `(key, Some(value) | None = Delete)`.
+type StagedWrite = (Vec<u8>, Option<Vec<u8>>);
+
 /// Independent MVCC Reference Model
 #[derive(Debug, Default, Clone)]
 struct ReferenceModel {
     /// Committed state: Key -> list of (seq, Option<Value>), ordered by seq asc
-    committed: BTreeMap<Vec<u8>, Vec<(u64, Option<Vec<u8>>)>>,
+    committed: BTreeMap<Vec<u8>, Vec<VersionedValue>>,
     /// Uncommitted transaction staging: TxId -> Vec<(Key, Option<Value>)>
-    active_txs: BTreeMap<u64, Vec<(Vec<u8>, Option<Vec<u8>>)>>,
+    active_txs: BTreeMap<u64, Vec<StagedWrite>>,
 }
 
 impl ReferenceModel {

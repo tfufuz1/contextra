@@ -887,7 +887,7 @@ fn test_isolation_handcrafted_read_your_own_writes_lifecycle() {
     );
     let ops_tx1 = tx_buffer.get_ops(tx1).expect("Tx1 ops must exist");
     assert_eq!(ops_tx1.len(), 1);
-    match &ops_tx1[0] {
+    match ops_tx1.first().expect("Tx1 must have one staged op") {
         IndexOp::Insert { data, .. } => {
             assert_eq!(data.0, key);
             assert_eq!(data.1, b"value_v2");

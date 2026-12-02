@@ -1,7 +1,7 @@
 use super::types::{Language, RemovedDocStats, StagedStatsChange, TextIndexMetadata};
 use crate::posting_list::{Posting, ResidentPostingIndex};
 use crate::tokenizer::{DefaultTokenizer, GermanMorphTokenizer, Tokenizer};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -9,6 +9,9 @@ use contextra_ports::gate::ReadGate;
 use contextra_ports::{StorageEngine, TextIndex, TextIndexStats};
 use contextra_types::TenantId;
 use contextra_types::{ContextraError, DocId, Result, ScoredDocument, TxId, MAX_SEARCH_K};
+/// Lesesperre samt Mandant und Kollektionsname für die Löschschicht.
+pub(crate) type ErasureGate = (Arc<dyn ReadGate>, TenantId, String);
+
 // ANCHOR[contextra-text:INV-008]
 /// Persistenter invertierter Index über einer Kollektion im Storage-Backend.
 ///
@@ -25,14 +28,13 @@ pub struct InvertedIndex<S: StorageEngine> {
     pub(crate) total_docs: Arc<AtomicU64>,
     pub(crate) total_tokens: Arc<AtomicU64>,
     pub(crate) avg_doc_len_x1000: Arc<AtomicU64>, // Cached fixed-point (FIND-TXT-004)
-    pub(crate) staged_stats: Arc<parking_lot::Mutex<HashMap<TxId, StagedStatsChange>>>,
-    pub(crate) staged_terms: Arc<parking_lot::Mutex<HashMap<TxId, Vec<String>>>>,
+    pub(crate) staged_stats: Arc<parking_lot::Mutex<BTreeMap<TxId, StagedStatsChange>>>,
+    pub(crate) staged_terms: Arc<parking_lot::Mutex<BTreeMap<TxId, Vec<String>>>>,
     commit_lock: Arc<parking_lot::Mutex<()>>,
     pub(crate) resident_index: Arc<ResidentPostingIndex>,
     pub(crate) erased_docs: Arc<parking_lot::RwLock<Arc<std::collections::BTreeSet<DocId>>>>,
     pub(crate) erased_all: Arc<std::sync::atomic::AtomicBool>,
-    pub(crate) erasure_gate:
-        Arc<parking_lot::RwLock<Option<(Arc<dyn ReadGate>, TenantId, String)>>>,
+    pub(crate) erasure_gate: Arc<parking_lot::RwLock<Option<ErasureGate>>>,
 }
 
 impl<S: StorageEngine> Clone for InvertedIndex<S> {
@@ -93,8 +95,8 @@ impl<S: StorageEngine> InvertedIndex<S> {
             total_docs: Arc::new(AtomicU64::new(0)),
             total_tokens: Arc::new(AtomicU64::new(0)),
             avg_doc_len_x1000: Arc::new(AtomicU64::new(0)),
-            staged_stats: Arc::new(parking_lot::Mutex::new(HashMap::new())),
-            staged_terms: Arc::new(parking_lot::Mutex::new(HashMap::new())),
+            staged_stats: Arc::new(parking_lot::Mutex::new(BTreeMap::new())),
+            staged_terms: Arc::new(parking_lot::Mutex::new(BTreeMap::new())),
             commit_lock: Arc::new(parking_lot::Mutex::new(())),
             resident_index: Arc::new(ResidentPostingIndex::new()),
             erased_docs: Arc::new(parking_lot::RwLock::new(Arc::new(
@@ -261,7 +263,9 @@ impl<S: StorageEngine> InvertedIndex<S> {
         let raw_entries = self.storage.scan_prefix(&prefix).await?;
         let mut postings = Vec::with_capacity(raw_entries.len());
         for (key, val_bytes) in raw_entries {
-            let suffix_bytes = &key[prefix.len()..];
+            let Some(suffix_bytes) = key.get(prefix.len()..) else {
+                continue;
+            };
             if let Ok(suffix) = std::str::from_utf8(suffix_bytes) {
                 #[cfg(not(feature = "docid-128"))]
                 let parsed_doc_id = suffix.parse::<u64>().ok();
@@ -270,11 +274,11 @@ impl<S: StorageEngine> InvertedIndex<S> {
 
                 if let Some(doc_id_raw) = parsed_doc_id {
                     if val_bytes.len() == 4 {
-                        let doc_id = DocId::new(doc_id_raw as _);
+                        let doc_id = DocId::new(doc_id_raw);
                         let tf =
-                            u32::from_le_bytes((&val_bytes[..4]).try_into().map_err(|_| {
-                                ContextraError::Storage("Invalid posting tf length".into())
-                            })?);
+                            u32::from_le_bytes(<[u8; 4]>::try_from(val_bytes.as_slice()).map_err(
+                                |_| ContextraError::Storage("Invalid posting tf length".into()),
+                            )?);
                         let dl_key = self.key_with_id("dl:", doc_id.inner());
                         let doc_len = match self.storage.get(&dl_key).await? {
                             Some(dl_bytes) if dl_bytes.len() == 4 => {
@@ -338,9 +342,11 @@ impl<S: StorageEngine> InvertedIndex<S> {
         }
 
         let tokens = self.tokenizer.tokenize(text);
-        let new_len = tokens.len() as u32;
+        let new_len = u32::try_from(tokens.len()).map_err(|_| {
+            ContextraError::InvalidInput("token count exceeds u32::MAX".to_string())
+        })?;
 
-        let mut tfs = HashMap::with_capacity(tokens.len());
+        let mut tfs = BTreeMap::new();
         for t in tokens {
             *tfs.entry(t).or_insert(0u32) += 1;
         }
@@ -411,9 +417,8 @@ impl<S: StorageEngine> InvertedIndex<S> {
         Ok(())
     }
 
-    ///
     // ANCHOR[contextra-text:INV-016]
-    /// Löst aufgelaufene Tombstones (`tbs:{doc_id}:{term}`) auf und bereinigt verwaiste Posting-Listen.
+    // Löst aufgelaufene Tombstones (`tbs:{doc_id}:{term}`) auf und bereinigt verwaiste Posting-Listen.
 
     // ANCHOR[contextra-text:INV-025]
     /// Schreibt Postinglisten für gegebene Terme neu (Maintenance / Rewrite API).
@@ -461,27 +466,29 @@ impl<S: StorageEngine> InvertedIndex<S> {
 
         for (tbs_key, _) in tombstones {
             // Format: {prefix}tbs:{doc_id}:{term}
-            let suffix = &tbs_key[tbs_prefix.len()..];
-            let parts: Vec<&[u8]> = suffix.split(|&b| b == b':').collect();
-            if parts.len() < 2 {
+            let Some(suffix) = tbs_key.get(tbs_prefix.len()..) else {
                 continue;
-            }
+            };
+            let mut parts = suffix.split(|&b| b == b':');
+            let (Some(id_part), Some(term_part)) = (parts.next(), parts.next()) else {
+                continue;
+            };
 
             #[cfg(not(feature = "docid-128"))]
-            let doc_id_raw_opt = std::str::from_utf8(parts[0])
+            let doc_id_raw_opt = std::str::from_utf8(id_part)
                 .ok()
                 .and_then(|s| s.parse::<u64>().ok())
                 .map(DocId::new);
             #[cfg(feature = "docid-128")]
-            let doc_id_raw_opt = std::str::from_utf8(parts[0])
+            let doc_id_raw_opt = std::str::from_utf8(id_part)
                 .ok()
                 .and_then(|s| s.parse::<u128>().ok())
-                .map(|v| DocId::new(v as _));
+                .map(DocId::new);
             let doc_id = match doc_id_raw_opt {
                 Some(v) => v,
                 None => continue,
             };
-            let term = String::from_utf8_lossy(parts[1]).to_string();
+            let term = String::from_utf8_lossy(term_part).to_string();
 
             // Read the *current* forward index to know which terms are live.
             // DECISION-REF: Consistent with load_stats() (L92) — bincode errors must propagate,
@@ -605,7 +612,7 @@ impl<S: StorageEngine> InvertedIndex<S> {
         if change.docs_delta != 0 || change.tokens_delta != 0 {
             if change.docs_delta > 0 {
                 self.total_docs
-                    .fetch_add(change.docs_delta as u64, Ordering::SeqCst);
+                    .fetch_add(change.docs_delta.unsigned_abs(), Ordering::SeqCst);
             } else if change.docs_delta < 0 {
                 self.total_docs
                     .fetch_sub(change.docs_delta.unsigned_abs(), Ordering::SeqCst);
@@ -613,7 +620,7 @@ impl<S: StorageEngine> InvertedIndex<S> {
 
             if change.tokens_delta > 0 {
                 self.total_tokens
-                    .fetch_add(change.tokens_delta as u64, Ordering::SeqCst);
+                    .fetch_add(change.tokens_delta.unsigned_abs(), Ordering::SeqCst);
             } else if change.tokens_delta < 0 {
                 self.total_tokens
                     .fetch_sub(change.tokens_delta.unsigned_abs(), Ordering::SeqCst);
@@ -622,12 +629,12 @@ impl<S: StorageEngine> InvertedIndex<S> {
             let docs = self.total_docs.load(Ordering::SeqCst);
             let tokens = self.total_tokens.load(Ordering::SeqCst);
             let avg_len = if docs > 0 {
-                let ratio = (tokens as f64) / (docs as f64);
-                if ratio.is_finite() && ratio >= 0.0 {
-                    (ratio * 1000.0).round().clamp(0.0, u64::MAX as f64) as u64
-                } else {
-                    0
-                }
+                // Festkomma-Mittelwert x1000, kaufmännisch gerundet, rein ganzzahlig (kein Float-Cast).
+                let docs_wide = u128::from(docs);
+                let scaled = u128::from(tokens)
+                    .saturating_mul(2000)
+                    .saturating_add(docs_wide);
+                u64::try_from(scaled / docs_wide.saturating_mul(2)).unwrap_or(u64::MAX)
             } else {
                 0
             };
@@ -811,7 +818,7 @@ impl<S: StorageEngine> TextIndex for InvertedIndex<S> {
     }
 
     async fn len(&self) -> usize {
-        self.total_docs.load(Ordering::Acquire) as usize
+        usize::try_from(self.total_docs.load(Ordering::Acquire)).unwrap_or(usize::MAX)
     }
 
     async fn stats(&self) -> Result<TextIndexStats> {
@@ -824,8 +831,8 @@ impl<S: StorageEngine> TextIndex for InvertedIndex<S> {
         };
 
         Ok(TextIndexStats {
-            num_documents: meta.total_docs as usize,
-            num_tokens: meta.total_tokens as usize,
+            num_documents: usize::try_from(meta.total_docs).unwrap_or(usize::MAX),
+            num_tokens: usize::try_from(meta.total_tokens).unwrap_or(usize::MAX),
             memory_usage_bytes: 0,
         })
     }

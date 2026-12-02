@@ -34,6 +34,11 @@
 - **Integrierte NaN/Inf-Prüfung (`§7.3`, `§8.3`):** `compute_distance` (untrusted) fusioniert `all_finite` in die Distanz-Schleife und hält `compute_distance <= 1,2x simd_auto`.
 - **Zero-Panic:** Keine `unwrap`/`expect`/`panic!`/Slice-Indexierung `[]` in `src/` (Längenfehler liefern `Err(SimdError::InvalidInput)`).
 
+## 3a. Performance-Regeln (Rev. 7, Erratum `E-43`)
+
+- **Validierung an der Grenze, nicht je Distanzpaar:** Aufrufer im Hot Path nutzen `*_trusted`; die fusionierte untrusted API ist für externe Eingaben.
+- **`INV-SIMD-FUSED-2`:** Endlichkeit auf Roh-Akkumulatoren **vor** `min`/`max`/`clamp` prüfen (NaN-Maskierung durch `f32::min` verhindern).
+
 ## 4. Definition of Done (DoD)
 1. Code im zugewiesenen `WP`-Scope sauber implementiert.
 2. `cargo fmt --all --check`, `cargo clippy -p contextra-simd --all-targets -- -D warnings`, `cargo test -p contextra-simd --locked` und `cargo test -p contextra-simd --all-features --locked` grün.

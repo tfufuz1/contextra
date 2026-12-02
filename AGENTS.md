@@ -15,7 +15,7 @@ Contextra ist eine eingebettete, durable hybride Speicher- und Abrufmaschine fü
 
 Bei Widerspruch gewinnt die niedrigere Rangzahl (`docs/SPEC.md` §2):
 1. `docs/SPEC.md` (MSA v3.2 — eingefrorene Master-Spezifikation)
-2. `docs/ENTSCHEIDUNGEN.md` (Rev. 6, Entscheidungsregister `D-01`..`D-37`)
+2. `docs/ENTSCHEIDUNGEN.md` (Rev. 7, Entscheidungsregister `D-01`..`D-45`; Performance-Härtung `D-38`..`D-45` via Erratum `E-43`)
 3. `capabilities.toml` (Ring-Hierarchie 0→1→2→3→4, erlaubte interne Abhängigkeiten, Unsafe-Inseln)
 4. Grüner Code am `HEAD`
 5. Crate-Doku (`crates/<crate>/{AGENTS,TASKS,PLAN,SPEC,API}.md`, `benchmarks/contextra-bench/{AGENTS,PLAN}.md`, `tests/arch/{AGENTS,PLAN}.md` — `PLAN.md` ist jeweils die verbindliche, aus `docs/SPEC.md`, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` und `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` abgeleitete Crate-Sub-Spezifikation)

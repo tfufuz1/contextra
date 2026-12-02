@@ -306,8 +306,10 @@ impl WalEntry {
         }
 
         // 4. Compute CRC32 over payload and fill placeholder
-        let crc = crc32fast::hash(&buf[payload_start..]);
-        buf[crc_offset..crc_offset + 4].copy_from_slice(&crc.to_le_bytes());
+        let crc = crc32fast::hash(buf.get(payload_start..).unwrap_or_default());
+        buf.get_mut(crc_offset..crc_offset + 4)
+            .ok_or_else(|| ContextraError::Internal("WAL encode: CRC placeholder missing".into()))?
+            .copy_from_slice(&crc.to_le_bytes());
 
         Ok(buf)
     }

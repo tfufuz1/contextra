@@ -22,7 +22,7 @@ use contextra_ports::erasure::{DocScope, ResolvedScope};
 use contextra_ports::scanner::{LayerScanner, ScanSession, WitnessLayer};
 use contextra_ports::{StorageEngine, TextIndex};
 use contextra_types::{ContextraError, DocId, RequestContext, Result, TxId};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 // ANCHOR[contextra-text:SCAN-001]
@@ -83,11 +83,14 @@ where
     futures::executor::block_on(f)
 }
 
+/// Löschumfang: betroffene Dokumente, betroffene Terme, gesamte Kollektion.
+type ErasureScope = (BTreeSet<DocId>, BTreeSet<String>, bool);
+
 // ANCHOR[contextra-text:SCAN-002]
 /// Scanner zur Feststellung verbleibender Restdaten im Textindex.
 pub struct TextScanner<S: StorageEngine + 'static> {
     index: Arc<InvertedIndex<S>>,
-    erasure_scope: Arc<parking_lot::RwLock<Option<(BTreeSet<DocId>, BTreeSet<String>, bool)>>>,
+    erasure_scope: Arc<parking_lot::RwLock<Option<ErasureScope>>>,
 }
 
 impl<S: StorageEngine + 'static> TextScanner<S> {
@@ -286,7 +289,7 @@ impl<S: StorageEngine + 'static> LayerScanner for TextScanner<S> {
             hasher.update(value);
             session.record_unit(*hasher.finalize().as_bytes(), residual);
         }
-        let resident_terms: HashSet<String> = if allowed_terms.is_empty() {
+        let resident_terms: BTreeSet<String> = if allowed_terms.is_empty() {
             self.index.resident_index.terms().into_iter().collect()
         } else {
             allowed_terms.into_iter().collect()

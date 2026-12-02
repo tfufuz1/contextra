@@ -1,27 +1,28 @@
 #![cfg(feature = "types-compat")]
 //! Integration tests for Bm25Scorer and BM25MorphIndex search_at delegation (ADR-024 Snapshot Isolation).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use contextra_ports::{BoxFuture, StorageEngine, TextIndex};
 use contextra_text::morphology::GermanCompoundSplitter;
 use contextra_text::{BM25MorphIndex, Bm25Scorer};
 use contextra_types::{DocId, Result, TxId};
 use parking_lot::RwLock;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-type MockStoreMap = RwLock<HashMap<Vec<u8>, Vec<(Vec<u8>, u64)>>>;
+type MockStoreMap = RwLock<BTreeMap<Vec<u8>, Vec<(Vec<u8>, u64)>>>;
 
 struct MVCCMockStorage {
     store: MockStoreMap,
-    staged: RwLock<HashMap<TxId, Vec<Vec<u8>>>>,
+    staged: RwLock<BTreeMap<TxId, Vec<Vec<u8>>>>,
     next_seq: std::sync::atomic::AtomicU64,
 }
 
 impl MVCCMockStorage {
     fn new() -> Self {
         Self {
-            store: MockStoreMap::new(HashMap::new()),
-            staged: RwLock::new(HashMap::new()),
+            store: MockStoreMap::new(BTreeMap::new()),
+            staged: RwLock::new(BTreeMap::new()),
             next_seq: std::sync::atomic::AtomicU64::new(1),
         }
     }
@@ -235,7 +236,8 @@ async fn test_bm25_scorer_search_at_snapshot_isolation() -> Result<()> {
     let res_at_a = res_at_a_raw?;
     assert_eq!(res_at_a.len(), 1, "search_at(seq_a) should return 1 doc");
     assert_eq!(
-        res_at_a[0].doc_id, doc_a,
+        res_at_a.first().expect("index in range").doc_id,
+        doc_a,
         "search_at(seq_a) should return Document A"
     );
 
@@ -288,7 +290,8 @@ async fn test_bm25_morph_index_search_at_snapshot_isolation() -> Result<()> {
     let res_at_a = res_at_a_raw?;
     assert_eq!(res_at_a.len(), 1, "search_at(seq_a) should return 1 doc");
     assert_eq!(
-        res_at_a[0].doc_id, doc_a,
+        res_at_a.first().expect("index in range").doc_id,
+        doc_a,
         "search_at(seq_a) should return Document A"
     );
 
@@ -368,7 +371,7 @@ async fn test_bm25_morph_index_compound_term_search_at() -> Result<()> {
         .search_at("bundesverfassungsgericht", 10, seq_a)
         .await?;
     assert_eq!(res_a.len(), 1);
-    assert_eq!(res_a[0].doc_id, doc_a);
+    assert_eq!(res_a.first().expect("index in range").doc_id, doc_a);
 
     // 4. search_at seq_a for "datenbankverbindung" returns empty (Doc B came later)
     let res_b_at_seq_a = morph_index

@@ -352,7 +352,7 @@ impl ObserverRegistry {
 
         let clock = self.clock.read().clone();
         let max_latency = self.max_observer_latency();
-        let max_latency_nanos = max_latency.as_nanos() as u64;
+        let max_latency_nanos = crate::util::saturating_u128_to_u64(max_latency.as_nanos());
         let now_nanos = clock.monotonic_nanos();
 
         // Circuit breaker cooldown: 1 second

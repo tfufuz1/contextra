@@ -9,8 +9,10 @@ async fn test_adaptive_compaction_regression_default_disabled() {
     let data_path = temp_dir.path().to_path_buf();
 
     // Default LsmConfig has enable_adaptive_compaction = false
-    let mut lsm_config = LsmConfig::default();
-    lsm_config.path = data_path.clone();
+    let mut lsm_config = LsmConfig {
+        path: data_path.clone(),
+        ..Default::default()
+    };
     assert!(!lsm_config.compaction.enable_adaptive_compaction);
     lsm_config.compaction.min_sstables_per_tier = 2;
 

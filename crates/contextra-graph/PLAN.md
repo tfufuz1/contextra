@@ -399,6 +399,11 @@ Zur Wahrung disjunkter Datei-Ownership gliedert sich `R2.3a` intern in vier aufe
 
 ---
 
+### `R2.3a-4` — Absolute Mutations-Budgets & `O(arity · log n)`-Hyperedge-Index (`D-45`, Erratum `E-43`)
+- **Befund (R1):** `binary_edge_insert` 1k/3k = 6,6 ms, 5k/15k = 48,9 ms, 20k/60k = 236 ms (**3,9 µs/Kante**); `hyperedge_2ary_insert` 1k/3k = 234 ms, 5k/15k = **7,73 s** (**515 µs/Kante**, quadratisch); Ursache `InnerWriteGuard::drop` klont `GraphInner` vollständig (`src/csr/inner/mod.rs:170-175`).
+- **Ergänzung zu `R2.3a-2`:** Hyperedge-Mitgliedschaft im `GraphDelta` als `BTreeMap<EntityId, SmallVec<[HyperEdgeId; 4]>>` (Insert/Lookup `O(arity · log n)`); Veröffentlichung eines neuen Reader-Snapshots kopiert nur `Arc<GraphDelta>`-Wurzeln, nie `CsrBase`; Batch-API `insert_edges(&[EdgeSpec])` publiziert **einen** Snapshot je Batch.
+- **Gate (R1, zusätzlich zu §8.3-Verhältnissen):** `binary_edge_insert` 20k/60k ≤ **1,5 µs/Kante** amortisiert; `hyperedge_2ary_insert` 5k/15k ≤ **5 µs/Kante**; `hyperedge_2ary_lookup` ≤ **100 ns** (heute 240 ns); `binary_edge_regression` läuft ohne `PARTIAL` (< 1800 s) mit ≥ 3 Läufen.
+
 ## 6. Definition of Done (DoD)
 
 Ein WP gilt erst als abgeschlossen, wenn alle folgenden Punkte nachweislich mit Exit-Code `0` erfüllt sind:

@@ -3,11 +3,15 @@
 //!
 //! # Ring-Zuordnung
 //! Ring LAB / Testbereich.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use contextra_text::morphology::{
     normalize_umlauts, GermanCompoundSplitter, MorphologicalTokenizer,
 };
 use contextra_text::tokenizer::{GermanMorphTokenizer, Tokenizer};
+
+/// Key -> Versionen `(Wert, SeqNo)`.
+type VersionedStore = std::collections::BTreeMap<Vec<u8>, Vec<(Vec<u8>, u64)>>;
 
 // ANCHOR[contextra-text:TEST-135]
 // Testfall `inspect_20_compounds`: Prüft das Verhalten und Invarianten der Textverarbeitung.
@@ -94,14 +98,14 @@ async fn test_b3_avgdl_consistency_100_insert_50_delete() -> contextra_types::Re
     use contextra_text::inverted::InvertedIndex;
     use contextra_text::tokenizer::DefaultTokenizer;
     use contextra_types::{DocId, TxId};
-    use std::collections::HashMap;
+    use std::collections::BTreeMap;
     use std::sync::atomic::Ordering;
     use std::sync::Arc;
 
     // Use MockStorage from inverted tests or lightweight in-memory storage implementation
     #[derive(Default)]
     struct LocalMockStorage {
-        store: parking_lot::RwLock<HashMap<Vec<u8>, Vec<(Vec<u8>, u64)>>>,
+        store: parking_lot::RwLock<VersionedStore>,
         next_seq: std::sync::atomic::AtomicU64,
     }
 
@@ -270,7 +274,7 @@ async fn test_b3_avgdl_consistency_100_insert_50_delete() -> contextra_types::Re
     assert_eq!(DefaultTokenizer.tokenize(text).len(), 10);
 
     for i in 1..=100u64 {
-        let doc_id = DocId::new(i.into());
+        let doc_id = DocId::new(i);
         let tx = TxId::new(i);
         index.insert(tx, doc_id, text).await?;
         index.commit(tx).await?;
@@ -289,7 +293,7 @@ async fn test_b3_avgdl_consistency_100_insert_50_delete() -> contextra_types::Re
 
     // Delete 50 documents
     for i in 1..=50u64 {
-        let doc_id = DocId::new(i.into());
+        let doc_id = DocId::new(i);
         let tx = TxId::new(100 + i);
         index.delete(tx, doc_id).await?;
         index.commit(tx).await?;
@@ -349,13 +353,13 @@ async fn test_b5_wand_vs_bruteforce_1000_docs_3_terms() -> contextra_types::Resu
     use contextra_text::inverted::InvertedIndex;
     use contextra_text::tokenizer::DefaultTokenizer;
     use contextra_types::{DocId, TxId};
-    use std::collections::HashMap;
+    use std::collections::BTreeMap;
     use std::sync::atomic::Ordering;
     use std::sync::Arc;
 
     #[derive(Default)]
     struct LocalMockStorage {
-        store: parking_lot::RwLock<HashMap<Vec<u8>, Vec<(Vec<u8>, u64)>>>,
+        store: parking_lot::RwLock<VersionedStore>,
         next_seq: std::sync::atomic::AtomicU64,
     }
 
@@ -522,7 +526,7 @@ async fn test_b5_wand_vs_bruteforce_1000_docs_3_terms() -> contextra_types::Resu
     // Corpus construction: 1000 documents
     // Query terms: "alpha", "beta", "gamma"
     // Term frequencies and document lengths vary across 1000 documents
-    let mut doc_tokens: HashMap<DocId, Vec<String>> = HashMap::new();
+    let mut doc_tokens: BTreeMap<DocId, Vec<String>> = BTreeMap::new();
 
     let tx = TxId::new(1);
     for i in 1..=1000 {
@@ -555,29 +559,35 @@ async fn test_b5_wand_vs_bruteforce_1000_docs_3_terms() -> contextra_types::Resu
 
     // Execute Full Brute-Force BM25 Calculation across all 1000 documents
     let total_docs = 1000u32;
-    let total_tokens: u32 = doc_tokens.values().map(|t| t.len() as u32).sum();
+    let total_tokens: u32 = doc_tokens
+        .values()
+        .map(|t| u32::try_from(t.len()).expect("fits u32"))
+        .sum();
     let avg_doc_len = total_tokens as f32 / total_docs as f32;
 
     // Document frequencies (DF) for query terms
     let query_terms = ["alpha", "beta", "gamma"];
-    let mut dfs: HashMap<&str, u32> = HashMap::new();
+    let mut dfs: BTreeMap<&str, u32> = BTreeMap::new();
     for term in &query_terms {
-        let df = doc_tokens
-            .values()
-            .filter(|toks| toks.contains(&term.to_string()))
-            .count() as u32;
+        let df = u32::try_from(
+            doc_tokens
+                .values()
+                .filter(|toks| toks.contains(&term.to_string()))
+                .count(),
+        )
+        .expect("fits u32");
         dfs.insert(term, df);
     }
 
     let mut brute_force_scores: Vec<(DocId, f32)> = Vec::new();
     for (&doc_id, toks) in &doc_tokens {
-        let doc_len = toks.len() as u32;
+        let doc_len = u32::try_from(toks.len()).expect("fits u32");
         let mut total_score = 0.0f32;
 
         for &term in &query_terms {
-            let tf = toks.iter().filter(|&t| t == term).count() as u32;
+            let tf = u32::try_from(toks.iter().filter(|&t| t == term).count()).expect("fits u32");
             if tf > 0 {
-                let df = dfs[term];
+                let df = *dfs.get(term).expect("df present");
                 let score = score_term(tf, doc_len, avg_doc_len, df, total_docs);
                 total_score += score;
             }

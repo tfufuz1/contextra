@@ -34,6 +34,12 @@
 - **Pragmatisches Löschmodell (`D-34`):** Tombstone/Cascade + `compact()`; kein `GraphErasure`-Apparat; echte Zähler (`AGENTS.md` Regel 8).
 - **Zero-Panic & kein `unsafe`:** `#![forbid(unsafe_code)]`, `unwrap_used`/`expect_used`/`panic`/`indexing_slicing = deny` (3 Rest-`.expect()` in `cow.rs` in `WP-04` entfernen).
 
+## 3a. Performance-Regeln (Rev. 7, Erratum `E-43`, `D-45`)
+
+- **Keine `O(N+E)`-Kopie je Mutation:** Schreiber veröffentlichen nur neue `Arc<GraphDelta>`-Wurzeln; `CsrBase` wird ausschließlich bei Kompaktierung (`delta_edges ≥ max(4_096, base_edges / 8)`) neu gebaut.
+- **Batch publiziert einmal:** Mehrkanten-Einfügungen erzeugen genau einen Reader-Snapshot.
+- **Budget-Gates sind absolut je Kante** (R1) zusätzlich zu den Verhältnisgates.
+
 ## 4. Definition of Done (DoD)
 1. Code im zugewiesenen `WP`-Scope sauber implementiert.
 2. `cargo fmt --all --check`, `cargo clippy -p contextra-graph --all-targets -- -D warnings` und `cargo test -p contextra-graph --locked` (+ `--release` für `R-03c`) grün.

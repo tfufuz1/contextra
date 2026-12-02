@@ -236,7 +236,7 @@ impl PendingDelete {
             }
         }
 
-        let removed_count = removed_rel.len() as u32;
+        let removed_count = u32::try_from(removed_rel.len()).unwrap_or(u32::MAX);
         if !had_error {
             for rel in &removed_rel {
                 st.entries.remove(rel);

@@ -54,8 +54,10 @@ async fn test_compaction_rate_limit_with_fake_clock() {
     let clock = Arc::new(FakeClock::new(1_000_000_000));
     let dir = TempDir::new().unwrap();
 
-    let mut config = LsmConfig::default();
-    config.path = dir.path().to_path_buf();
+    let mut config = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..Default::default()
+    };
     config.compaction.max_io_bytes_per_second = Some(1024 * 1024); // 1 MB/s
 
     let storage = LsmStorage::new(config)

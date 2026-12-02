@@ -1,11 +1,13 @@
 //! Tests für morphologische Zerlegung und deutsche Sprachverarbeitung.
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use super::compound_splitter::{GermanCompoundSplitter, MorphologicalTokenizer};
 use super::metrics::TokenReductionMetrics;
 use super::passthrough::PassthroughTokenizer;
 use super::stopwords::{is_german_stopword, normalize_umlauts};
 use super::trie::Trie;
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 // ANCHOR[contextra-text:TEST-MORPH-001]
 // Prüft die Zerlegung deutscher Komposita durch den GermanMorphTokenizer.
@@ -632,7 +634,7 @@ fn test_german_compound_splitter_case_constructors() {
     let custom_min = GermanCompoundSplitter::with_min_length(4);
     assert_eq!(custom_min.min_component_len(), 4);
 
-    let mut custom_words = HashSet::new();
+    let mut custom_words = BTreeSet::new();
     custom_words.insert("super".to_string());
     custom_words.insert("kauf".to_string());
 
@@ -735,15 +737,15 @@ fn test_fuzz_german_compound_splitter_utf8_panic_free_10k() {
         x
     };
 
-    let start = std::time::Instant::now();
-
     for i in 0..10_000 {
         // Generate a random string composed of 1 to 15 building blocks
-        let num_blocks = (next_u64() % 15 + 1) as usize;
+        let num_blocks = usize::try_from(next_u64() % 15 + 1).expect("<= 15 fits usize");
         let mut test_str = String::new();
         for _ in 0..num_blocks {
-            let idx = (next_u64() as usize) % alphabet.len();
-            test_str.push_str(alphabet[idx]);
+            let idx =
+                usize::try_from(next_u64() % u64::try_from(alphabet.len()).expect("len fits u64"))
+                    .expect("index < len fits usize");
+            test_str.push_str(alphabet.get(idx).expect("index in alphabet"));
         }
 
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -759,6 +761,4 @@ fn test_fuzz_german_compound_splitter_utf8_panic_free_10k() {
             test_str
         );
     }
-
-    println!("Fuzz 10,000 iterations completed in {:?}", start.elapsed());
 }
