@@ -50,7 +50,9 @@
       "Edit(/.claude/agents/**)"
     ],
     "deny": [
-      "Read(**/.wal_integrity_key)"
+      "Read(**/.wal_integrity_key)",
+      "Agent",
+      "Task"
     ]
   },
   "enabledMcpjsonServers": [
