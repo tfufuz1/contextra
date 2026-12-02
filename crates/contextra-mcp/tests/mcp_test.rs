@@ -504,7 +504,7 @@ async fn test_mcp_insert_multi_chunk_document() {
     );
 
     let chunk_ids = insert_res["chunk_ids"].as_array().unwrap();
-    assert_eq!(chunk_ids.len(), chunks_inserted as usize);
+    assert_eq!(chunk_ids.len() as u64, chunks_inserted);
     assert_eq!(chunk_ids[0], "doc_multi:chunk:0");
 
     // Retrieve chunk 0 via contextra_get
@@ -576,7 +576,7 @@ async fn test_mcp_insert_large_document_over_2000_tokens() {
     );
 
     let chunk_ids = insert_res["chunk_ids"].as_array().unwrap();
-    assert_eq!(chunk_ids.len(), chunks_inserted as usize);
+    assert_eq!(chunk_ids.len() as u64, chunks_inserted);
     assert_eq!(chunk_ids[0], "large_doc_2000:chunk:0");
 }
 
@@ -1172,6 +1172,10 @@ async fn test_slowloris_stdio_attack_simulation() {
     // Send the request 1 byte at a time with 50ms delay between bytes (Slowloris pattern)
     // Sending first 30 bytes over 1.5 seconds
     let slow_bytes = &request_payload[..30];
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Wanduhr-Messung eines echten Subprozess-Slowloris-Tests; Clock-Port wäre hier inhaltlich falsch"
+    )]
     let start_time = std::time::Instant::now();
 
     for &b in slow_bytes {

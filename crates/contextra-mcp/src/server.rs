@@ -1,3 +1,4 @@
+use crate::env_source::{process_env_snapshot, EnvSource};
 use crate::io::{read_line_bounded, MAX_RPC_BYTES};
 use crate::prompt_injection::PromptInjectionGuard;
 use crate::protocol::JsonRpcResponse;
@@ -9,6 +10,13 @@ use contextra_types::{ContextraError, TenantId};
 use serde_json::Value;
 use std::sync::Arc;
 use tokio::io::{AsyncWriteExt, BufReader};
+
+/// Leerlauf-Timeout des stdio-Loops in Sekunden (Default 30) aus injizierter Quelle.
+fn idle_timeout_secs(env: &dyn EnvSource) -> u64 {
+    env.var("CONTEXTRA_MCP_IDLE_TIMEOUT_SECS")
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .unwrap_or(30)
+}
 
 pub struct McpServer {
     pub db: Arc<Contextra>,
@@ -87,10 +95,7 @@ impl McpServer {
         let mut stdout = tokio::io::stdout();
         let mut reader = BufReader::new(stdin);
         let mut line_buf = String::new();
-        let timeout_secs = std::env::var("CONTEXTRA_MCP_IDLE_TIMEOUT_SECS")
-            .ok()
-            .and_then(|s| s.trim().parse::<u64>().ok())
-            .unwrap_or(30);
+        let timeout_secs = idle_timeout_secs(&process_env_snapshot());
         let timeout_duration = std::time::Duration::from_secs(timeout_secs);
 
         loop {
@@ -147,5 +152,34 @@ impl McpServer {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod idle_timeout_tests {
+    use super::idle_timeout_secs;
+    use std::collections::BTreeMap;
+
+    fn env_of(value: Option<&str>) -> BTreeMap<String, String> {
+        value
+            .map(|v| ("CONTEXTRA_MCP_IDLE_TIMEOUT_SECS".to_string(), v.to_string()))
+            .into_iter()
+            .collect()
+    }
+
+    #[test]
+    fn idle_timeout_set_is_parsed() {
+        assert_eq!(idle_timeout_secs(&env_of(Some(" 5 "))), 5);
+    }
+
+    #[test]
+    fn idle_timeout_unset_defaults_to_30() {
+        assert_eq!(idle_timeout_secs(&env_of(None)), 30);
+    }
+
+    #[test]
+    fn idle_timeout_invalid_defaults_to_30() {
+        assert_eq!(idle_timeout_secs(&env_of(Some("-1"))), 30);
+        assert_eq!(idle_timeout_secs(&env_of(Some("abc"))), 30);
     }
 }

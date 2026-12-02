@@ -12,7 +12,7 @@ use contextra_types::ContextraError;
 type Result<T> = std::result::Result<T, ContextraError>;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 /// Maximale Anzahl von volatilen Ergebnissen pro Sandbox-Session.
 pub const MAX_VOLATILE_RESULTS: usize = 1_000;
@@ -282,7 +282,7 @@ impl VolatileToolResult {
 pub struct McpSandbox {
     policy: SandboxPolicy,
     /// Session-lokale volatile Ergebnisse (werden bei Session-Ende gedropt).
-    volatile_results: Mutex<HashMap<String, VolatileToolResult>>,
+    volatile_results: Mutex<BTreeMap<String, VolatileToolResult>>,
     /// Session-Schlüssel (wird bei Drop zeroized).
     session_key: contextra_crypto::CryptoKey,
 }
@@ -300,7 +300,7 @@ impl McpSandbox {
 
         Ok(Self {
             policy,
-            volatile_results: Mutex::new(HashMap::new()),
+            volatile_results: Mutex::new(BTreeMap::new()),
             session_key: key,
         })
     }
@@ -457,15 +457,15 @@ impl Drop for McpSandbox {
 }
 
 /// Generiert Zufallsmaterial für die Sandbox-Sitzungsverschlüsselung.
-/// P28-Ausnahme: kryptografisches Material
+/// P28-Ausnahme (ADR-098): kryptografisches Material. Quelle ist `OsRng` (OS-CSPRNG),
+/// dieselbe Primitive, die `contextra-crypto` für Salt und Nonce verwendet; der
+/// Rng-Port ist bewusst nicht zulässig.
 fn generate_sandbox_crypto_material() -> ([u8; 32], [u8; 32]) {
     use rand::RngCore;
-    // P28-Ausnahme: kryptografisches Material
     let mut salt = [0u8; 32];
-    rand::thread_rng().fill_bytes(&mut salt);
-    // P28-Ausnahme: kryptografisches Material
+    rand::rngs::OsRng.fill_bytes(&mut salt);
     let mut passphrase = [0u8; 32];
-    rand::thread_rng().fill_bytes(&mut passphrase);
+    rand::rngs::OsRng.fill_bytes(&mut passphrase);
     (salt, passphrase)
 }
 
@@ -477,12 +477,17 @@ mod hex {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
 mod tests {
     use super::*;
 
-    /// Deckt OPUS-0.4 ab: Cloud-Egress ("contextra_cloud_query") ist in eigener ToolCategory::CloudEgress
-    /// und im Default-Zustand (allow_cloud_egress: false) gesperrt.
+    // Deckt OPUS-0.4 ab: Cloud-Egress ("contextra_cloud_query") ist in eigener ToolCategory::CloudEgress
+    // und im Default-Zustand (allow_cloud_egress: false) gesperrt.
 
     /// Deckt R-01 ab: Schreibzugriff ist im Default gesperrt (Read-Only Safety Policy).
     #[test]
@@ -772,5 +777,15 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("limit reached"));
+    }
+
+    #[test]
+    fn sandbox_crypto_material_is_32_bytes_and_fresh_per_call() {
+        let (salt_a, pass_a) = generate_sandbox_crypto_material();
+        let (salt_b, pass_b) = generate_sandbox_crypto_material();
+        assert_eq!(salt_a.len(), 32);
+        assert_eq!(pass_a.len(), 32);
+        assert_ne!(salt_a, salt_b);
+        assert_ne!(pass_a, pass_b);
     }
 }

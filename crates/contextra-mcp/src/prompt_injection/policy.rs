@@ -1,3 +1,4 @@
+use crate::env_source::{process_env_snapshot, EnvSource};
 use serde::{Deserialize, Serialize};
 
 /// Neutraler Standard-Platzhalter für als verdächtig erkannten Text im Strict/Escalate-Modus.
@@ -31,7 +32,12 @@ pub enum QuarantinePolicy {
 
 impl QuarantinePolicy {
     pub fn from_env() -> Self {
-        if let Ok(val) = std::env::var("CONTEXTRA_MCP_QUARANTINE_POLICY") {
+        Self::from_source(&process_env_snapshot())
+    }
+
+    /// Ermittelt die Policy aus einer injizierten Umgebungs-Quelle.
+    pub(crate) fn from_source(env: &dyn EnvSource) -> Self {
+        if let Some(val) = env.var("CONTEXTRA_MCP_QUARANTINE_POLICY") {
             match val.trim().to_lowercase().as_str() {
                 "flag_only" | "flagonly" | "flag" => QuarantinePolicy::FlagOnly,
                 "escalate" => QuarantinePolicy::Escalate,
@@ -40,6 +46,55 @@ impl QuarantinePolicy {
         } else {
             QuarantinePolicy::Strict
         }
+    }
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    fn env_of(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn policy_env_set_flag_only() {
+        let env = env_of(&[("CONTEXTRA_MCP_QUARANTINE_POLICY", "flag_only")]);
+        assert_eq!(
+            QuarantinePolicy::from_source(&env),
+            QuarantinePolicy::FlagOnly
+        );
+    }
+
+    #[test]
+    fn policy_env_set_escalate_is_case_insensitive() {
+        let env = env_of(&[("CONTEXTRA_MCP_QUARANTINE_POLICY", "  ESCALATE ")]);
+        assert_eq!(
+            QuarantinePolicy::from_source(&env),
+            QuarantinePolicy::Escalate
+        );
+    }
+
+    #[test]
+    fn policy_env_unset_defaults_to_strict() {
+        let env = env_of(&[]);
+        assert_eq!(
+            QuarantinePolicy::from_source(&env),
+            QuarantinePolicy::Strict
+        );
+    }
+
+    #[test]
+    fn policy_env_invalid_value_fails_closed_to_strict() {
+        let env = env_of(&[("CONTEXTRA_MCP_QUARANTINE_POLICY", "irgendwas")]);
+        assert_eq!(
+            QuarantinePolicy::from_source(&env),
+            QuarantinePolicy::Strict
+        );
     }
 }
 
