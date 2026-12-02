@@ -1,0 +1,502 @@
+//! WP-E0 Nr. 5 (`D-34` Rev. 6, SPEC §5 Abs. 2): Crash je Purge-Phase.
+//!
+//! Für jede Phase der Löschkette (`Planned` → `Gated` → `Purging` (Tick / Fault vor bzw. nach
+//! dem `rename` der Ersatz-SSTable) → nach Purge → `Sealed`) wird der Prozess-Crash durch
+//! `drop` ohne `close()` simuliert und die Datenbank neu geöffnet. Nach jedem Neustart gilt:
+//!
+//! * ab `Gated` ist kein Opfer-Schlüssel lesbar („nie halb sichtbar“), der Nachbar-Tenant
+//!   (`t:70:` vs. `t:7:`, Präfix-Falle) bleibt bit-identisch;
+//! * `erase` lässt sich fortsetzen und erreicht `Sealed`/`Completed`;
+//! * am Ende liegen die Canary-Bytes in keiner Datei des Datenverzeichnisses (rekursiv).
+
+use bytes::Bytes;
+use contextra_ports::clock::SystemClock;
+use contextra_ports::erasure::{
+    Cancel, EraseRequest, EraseTarget, IoBudget, IoClass, KeyPattern, KeyScope, PressureHint,
+    ProgressSink, PurgeCx, ResolvedScope, Verdict,
+};
+use contextra_ports::scanner::ScanTechnique;
+use contextra_ports::vfs::{Vfs, VfsFile, VfsOpenOptions};
+use contextra_ports::{BoxFuture, StorageEngine};
+use contextra_store::tenant_codec::TenantKeyCodec;
+use contextra_store::{LsmConfig, LsmStorage, RealFs, StoreIo};
+use contextra_types::{
+    CollectionId, ContextraError, DocId, ErasureError, ErasureId, ErasurePolicy, ErasureReason,
+    ErasureState, LayerProgress, RequestContext, Result, TargetKind, TenantId, TxId,
+};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use tempfile::{tempdir, TempDir};
+
+const CANARY: &[u8] = b"CRASH_PHASE_CANARY_7f3e9a_SECRET";
+const NEIGHBOR_VALUE: &[u8] = b"neighbor_intact_value";
+
+struct NoCancel;
+impl Cancel for NoCancel {
+    fn is_cancelled(&self) -> bool {
+        false
+    }
+    fn cancelled(&self) -> BoxFuture<'_, ()> {
+        Box::pin(std::future::pending())
+    }
+}
+
+struct Unlimited;
+impl IoBudget for Unlimited {
+    fn acquire(
+        &self,
+        _class: IoClass,
+        _bytes: u64,
+    ) -> BoxFuture<'_, std::result::Result<(), ErasureError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn pressure(&self) -> PressureHint {
+        PressureHint::Normal
+    }
+}
+
+struct KernelProgress<'a> {
+    kernel: &'a dyn contextra_ports::ErasureKernel,
+    id: ErasureId,
+}
+impl ProgressSink for KernelProgress<'_> {
+    fn record<'a>(
+        &'a self,
+        layer: &'a contextra_ports::scanner::WitnessLayer,
+        p: &'a LayerProgress,
+    ) -> BoxFuture<'a, std::result::Result<(), ErasureError>> {
+        self.kernel.record_layer(self.id, layer, p)
+    }
+}
+
+/// Fault-Stellen innerhalb der Erase-Compaction (fail-stop, danach „Crash“ per `drop`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum PurgeFault {
+    /// `rename(tmp → *.erase.NNNNNN.sst)` scheitert: Ersatz-SSTable entsteht nie.
+    BeforeEraseSstRename,
+    /// Ersatz-SSTable ist umbenannt, aber das Öffnen zum Manifest-`Replace` scheitert:
+    /// verwaiste Ersatzdatei, Manifest zeigt weiter auf die alte SSTable.
+    AfterEraseSstRename,
+}
+
+/// RealFs-Wrapper mit schaltbaren Fault-Stellen für die Erase-Compaction.
+struct PhaseFaultVfs {
+    inner: RealFs,
+    fail_erase_rename: AtomicBool,
+    fail_erase_open: AtomicBool,
+}
+
+impl PhaseFaultVfs {
+    fn new() -> Self {
+        Self {
+            inner: RealFs,
+            fail_erase_rename: AtomicBool::new(false),
+            fail_erase_open: AtomicBool::new(false),
+        }
+    }
+
+    fn arm(&self, fault: PurgeFault) {
+        match fault {
+            PurgeFault::BeforeEraseSstRename => {
+                self.fail_erase_rename.store(true, Ordering::SeqCst)
+            }
+            PurgeFault::AfterEraseSstRename => self.fail_erase_open.store(true, Ordering::SeqCst),
+        }
+    }
+
+    fn disarm(&self) {
+        self.fail_erase_rename.store(false, Ordering::SeqCst);
+        self.fail_erase_open.store(false, Ordering::SeqCst);
+    }
+
+    fn is_erase_sst(path: &Path) -> bool {
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.contains(".erase.") && n.ends_with(".sst"))
+    }
+
+    fn injected(what: &str) -> ContextraError {
+        ContextraError::Io(std::io::Error::other(format!("injected crash: {what}")))
+    }
+}
+
+impl Vfs for PhaseFaultVfs {
+    fn open(&self, path: &Path, opts: &VfsOpenOptions) -> Result<Box<dyn VfsFile>> {
+        if !opts.write && Self::is_erase_sst(path) && self.fail_erase_open.load(Ordering::SeqCst) {
+            return Err(Self::injected("open erase sst"));
+        }
+        self.inner.open(path, opts)
+    }
+    fn read(&self, path: &Path) -> Result<Vec<u8>> {
+        self.inner.read(path)
+    }
+    fn write_atomic(&self, path: &Path, data: &[u8]) -> Result<()> {
+        self.inner.write_atomic(path, data)
+    }
+    fn create_dir_all(&self, path: &Path) -> Result<()> {
+        self.inner.create_dir_all(path)
+    }
+    fn remove_file(&self, path: &Path) -> Result<()> {
+        self.inner.remove_file(path)
+    }
+    fn rename(&self, from: &Path, to: &Path) -> Result<()> {
+        if Self::is_erase_sst(to) && self.fail_erase_rename.load(Ordering::SeqCst) {
+            return Err(Self::injected("rename erase sst"));
+        }
+        self.inner.rename(from, to)
+    }
+    fn read_dir(&self, path: &Path) -> Result<Vec<PathBuf>> {
+        self.inner.read_dir(path)
+    }
+    fn exists(&self, path: &Path) -> Result<bool> {
+        self.inner.exists(path)
+    }
+    fn len(&self, path: &Path) -> Result<u64> {
+        self.inner.len(path)
+    }
+    fn set_readonly(&self, path: &Path) -> Result<()> {
+        self.inner.set_readonly(path)
+    }
+    fn list_dir(&self, path: &Path) -> Result<Vec<String>> {
+        self.inner.list_dir(path)
+    }
+    fn sync_dir(&self, path: &Path) -> Result<()> {
+        self.inner.sync_dir(path)
+    }
+}
+
+/// Crash-Stelle in der Löschkette.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum CrashPoint {
+    AfterAccept,
+    AfterGate,
+    AfterFirstPurgeTick,
+    PurgeFault(PurgeFault),
+    AfterPurge,
+    AfterSeal,
+}
+
+struct Fixture {
+    dir: TempDir,
+    vfs: Arc<PhaseFaultVfs>,
+    victim_keys: Vec<Vec<u8>>,
+    neighbor_key: Vec<u8>,
+    req: EraseRequest,
+    plan: ResolvedScope,
+}
+
+impl Fixture {
+    async fn open(&self) -> LsmStorage {
+        LsmStorage::open(LsmConfig {
+            path: self.dir.path().to_path_buf(),
+            vfs: Some(StoreIo::new(Arc::clone(&self.vfs) as Arc<dyn Vfs>)),
+            ..Default::default()
+        })
+        .await
+        .expect("open")
+    }
+
+    fn id(&self) -> ErasureId {
+        self.req.id
+    }
+}
+
+/// Legt Opferdaten in SSTable (zwei Generationen) und aktiver MemTable/WAL an.
+async fn setup() -> (Fixture, LsmStorage) {
+    let victim = TenantId::try_new(7).unwrap();
+    let neighbor = TenantId::try_new(70).unwrap();
+    let cv = TenantKeyCodec::new(victim);
+    let cn = TenantKeyCodec::new(neighbor);
+    let kv_sst_a = cv.encode_chunk_key(&CollectionId(1), DocId(1));
+    let kv_sst_b = cv.encode_chunk_key(&CollectionId(1), DocId(2));
+    let kv_wal = cv.encode_chunk_key(&CollectionId(1), DocId(3));
+    let kn = cn.encode_chunk_key(&CollectionId(1), DocId(1));
+
+    let id = ErasureId([0xE0; 16]);
+    let keys = KeyScope::new(vec![(KeyPattern::Prefix(b"t:7:".to_vec()), Verdict::In)]).unwrap();
+    let req = EraseRequest {
+        id,
+        target: EraseTarget::Tenant { tenant: victim },
+        reason: ErasureReason::UserRequest,
+        policy: ErasurePolicy::default(),
+    };
+    let plan = ResolvedScope {
+        id,
+        target_kind: TargetKind::Tenant,
+        keys,
+        docs: vec![],
+        plan_hash: [0xE0; 32],
+        unprovenanced: 0,
+        expected_layers: Vec::new(),
+    };
+
+    let fx = Fixture {
+        dir: tempdir().unwrap(),
+        vfs: Arc::new(PhaseFaultVfs::new()),
+        victim_keys: vec![kv_sst_a.clone(), kv_sst_b.clone(), kv_wal.clone()],
+        neighbor_key: kn.clone(),
+        req,
+        plan,
+    };
+
+    let storage = fx.open().await;
+    // SSTable 1: Opfer + Nachbar
+    storage.put(TxId(1), &kv_sst_a, CANARY).await.unwrap();
+    storage.put(TxId(1), &kn, NEIGHBOR_VALUE).await.unwrap();
+    storage.commit(TxId(1)).await.unwrap();
+    storage.flush().await.unwrap();
+    // SSTable 2: nur Opfer ⇒ Erase-Compaction entfernt sie vollständig (`Remove`-Pfad)
+    storage.put(TxId(2), &kv_sst_b, CANARY).await.unwrap();
+    storage.commit(TxId(2)).await.unwrap();
+    storage.flush().await.unwrap();
+    // aktive MemTable + WAL
+    storage.put(TxId(3), &kv_wal, CANARY).await.unwrap();
+    storage.commit(TxId(3)).await.unwrap();
+
+    (fx, storage)
+}
+
+fn state_of(storage: &LsmStorage, id: ErasureId) -> ErasureState {
+    storage
+        .erasure_kernel()
+        .status(id)
+        .expect("Job muss nach Neustart aus dem Journal rekonstruiert sein")
+        .state
+}
+
+fn is_gated_or_later(state: &ErasureState) -> bool {
+    !matches!(
+        state,
+        ErasureState::Requested | ErasureState::Planned | ErasureState::Gating
+    )
+}
+
+/// Invarianten nach einem Neustart: Job bekannt, ab `Gated` kein Opfer lesbar, Nachbar intakt.
+async fn assert_never_half_visible(fx: &Fixture, storage: &LsmStorage, point: CrashPoint) {
+    let state = state_of(storage, fx.id());
+    assert!(
+        !matches!(state, ErasureState::Failed { .. }),
+        "{point:?}: Job nach Neustart im Fehlerzustand: {state:?}"
+    );
+    if is_gated_or_later(&state) {
+        for k in &fx.victim_keys {
+            assert_eq!(
+                storage.get(k).await.unwrap(),
+                None,
+                "{point:?}: Opfer-Schlüssel nach Neustart im Zustand {state:?} sichtbar"
+            );
+        }
+    }
+    assert_eq!(
+        storage.get(&fx.neighbor_key).await.unwrap(),
+        Some(Bytes::from_static(NEIGHBOR_VALUE)),
+        "{point:?}: Nachbar-Tenant verändert"
+    );
+}
+
+/// Ein `purge_store`-Tick; `Err` wird für Fault-Szenarien zurückgegeben.
+async fn purge_tick(
+    storage: &LsmStorage,
+    id: ErasureId,
+    cursor: Option<contextra_types::Cursor>,
+    max_units: usize,
+) -> std::result::Result<Option<contextra_types::Cursor>, ErasureError> {
+    let kernel = storage.erasure_kernel();
+    let reader = kernel.privileged_reader(id)?;
+    let clock = SystemClock::new();
+    let progress = KernelProgress {
+        kernel: kernel.as_ref(),
+        id,
+    };
+    let cx = PurgeCx {
+        erasure_id: id,
+        clock: &clock,
+        cancel: &NoCancel,
+        budget: &Unlimited,
+        cursor,
+        reader: reader.as_ref(),
+        progress: &progress,
+        max_units,
+    };
+    Ok(kernel.purge_store(id, &cx).await?.progress.cursor)
+}
+
+async fn purge_to_end(storage: &LsmStorage, id: ErasureId) {
+    let mut cursor = None;
+    for _ in 0..1_000 {
+        cursor = purge_tick(storage, id, cursor, 4)
+            .await
+            .expect("purge_store");
+        if cursor.is_none() {
+            return;
+        }
+    }
+    panic!("purge_store terminiert nicht deterministisch (1000 Ticks)");
+}
+
+async fn scan_and_seal(storage: &LsmStorage, plan: &ResolvedScope) {
+    let kernel = storage.erasure_kernel();
+    let clock = SystemClock::new();
+    let ctx = RequestContext::new(TenantId::try_new(7).unwrap(), TxId(999));
+    let witnesses: Vec<_> = kernel
+        .store_scanners()
+        .into_iter()
+        .map(|s| {
+            s.scan(&ctx, plan, ScanTechnique::Structural, &clock)
+                .unwrap()
+        })
+        .collect();
+    let seal = kernel.seal(plan.id, &witnesses).await.expect("seal");
+    assert!(seal.guarantee.gated && seal.guarantee.purged);
+}
+
+/// Setzt die Löschkette ab dem rekonstruierten Zustand fort bis `Completed`.
+async fn resume_to_completion(fx: &Fixture, storage: &LsmStorage) {
+    let kernel = storage.erasure_kernel();
+    let id = fx.id();
+    // Idempotentes Wieder-Annehmen ist erlaubt und darf den Job nicht verändern.
+    let receipt = kernel.accept(&fx.req, &fx.plan).await.expect("re-accept");
+    assert!(receipt.existing, "Job muss aus dem Journal bekannt sein");
+
+    let state = state_of(storage, id);
+    if !is_gated_or_later(&state) {
+        kernel.publish_gate(id).await.expect("publish_gate");
+    }
+    let state = state_of(storage, id);
+    if !matches!(state, ErasureState::Sealed | ErasureState::Completed) {
+        purge_to_end(storage, id).await;
+        scan_and_seal(storage, &fx.plan).await;
+    }
+    if !matches!(state_of(storage, id), ErasureState::Completed) {
+        kernel.complete(id).await.expect("complete");
+    }
+}
+
+fn canary_hits(dir: &Path) -> Vec<PathBuf> {
+    let mut hits = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for entry in std::fs::read_dir(&d).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if std::fs::read(&path)
+                .unwrap()
+                .windows(CANARY.len())
+                .any(|w| w == CANARY)
+            {
+                hits.push(path);
+            }
+        }
+    }
+    hits
+}
+
+/// Läuft die Löschkette bis `point`, simuliert dort den Crash und setzt nach Neustart fort.
+async fn run_crash_case(point: CrashPoint) {
+    let (fx, storage) = setup().await;
+    assert!(
+        !canary_hits(fx.dir.path()).is_empty(),
+        "Gegenprobe: Canary muss vor erase auf der Platte liegen"
+    );
+    let kernel = storage.erasure_kernel();
+    let id = fx.id();
+
+    kernel.accept(&fx.req, &fx.plan).await.expect("accept");
+    if point != CrashPoint::AfterAccept {
+        kernel.publish_gate(id).await.expect("publish_gate");
+        match point {
+            CrashPoint::AfterGate => {}
+            CrashPoint::AfterFirstPurgeTick => {
+                let cursor = purge_tick(&storage, id, None, 1).await.expect("tick");
+                assert!(
+                    cursor.is_some(),
+                    "ein Tick mit max_units=1 darf nicht alles erledigen"
+                );
+            }
+            CrashPoint::PurgeFault(fault) => {
+                fx.vfs.arm(fault);
+                let mut cursor = None;
+                let mut failed = false;
+                for _ in 0..100 {
+                    match purge_tick(&storage, id, cursor, 4).await {
+                        Ok(None) => break,
+                        Ok(next) => cursor = next,
+                        Err(_) => {
+                            failed = true;
+                            break;
+                        }
+                    }
+                }
+                assert!(failed, "{fault:?}: Fault-Stelle wurde nicht erreicht");
+            }
+            CrashPoint::AfterPurge => purge_to_end(&storage, id).await,
+            CrashPoint::AfterSeal => {
+                purge_to_end(&storage, id).await;
+                scan_and_seal(&storage, &fx.plan).await;
+            }
+            CrashPoint::AfterAccept => {}
+        }
+    }
+
+    // Crash: kein `close()`, Hintergrund-Tasks und Handles werden hart fallengelassen.
+    drop(kernel);
+    drop(storage);
+    fx.vfs.disarm();
+
+    let storage = fx.open().await;
+    assert_never_half_visible(&fx, &storage, point).await;
+    resume_to_completion(&fx, &storage).await;
+    assert_never_half_visible(&fx, &storage, point).await;
+    assert!(matches!(state_of(&storage, id), ErasureState::Completed));
+    storage.close().await.expect("close");
+    drop(storage);
+
+    // Zweiter Neustart: Zustand bleibt stabil, keine Reste, Canary physisch entfernt.
+    let storage = fx.open().await;
+    assert_never_half_visible(&fx, &storage, point).await;
+    storage.close().await.expect("close");
+    drop(storage);
+
+    let hits = canary_hits(fx.dir.path());
+    assert!(
+        hits.is_empty(),
+        "{point:?}: Canary nach Completed gefunden: {hits:#?}"
+    );
+}
+
+#[tokio::test]
+async fn crash_after_accept_resumes_erase() {
+    run_crash_case(CrashPoint::AfterAccept).await;
+}
+
+#[tokio::test]
+async fn crash_after_gate_resumes_erase_and_keeps_gate() {
+    run_crash_case(CrashPoint::AfterGate).await;
+}
+
+#[tokio::test]
+async fn crash_after_first_purge_tick_resumes_erase() {
+    run_crash_case(CrashPoint::AfterFirstPurgeTick).await;
+}
+
+#[tokio::test]
+async fn crash_before_erase_sst_rename_resumes_erase() {
+    run_crash_case(CrashPoint::PurgeFault(PurgeFault::BeforeEraseSstRename)).await;
+}
+
+#[tokio::test]
+async fn crash_after_erase_sst_rename_before_manifest_resumes_erase() {
+    run_crash_case(CrashPoint::PurgeFault(PurgeFault::AfterEraseSstRename)).await;
+}
+
+#[tokio::test]
+async fn crash_after_purge_before_seal_resumes_erase() {
+    run_crash_case(CrashPoint::AfterPurge).await;
+}
+
+#[tokio::test]
+async fn crash_after_seal_completes_erase() {
+    run_crash_case(CrashPoint::AfterSeal).await;
+}

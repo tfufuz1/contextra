@@ -16,7 +16,7 @@
 | `D-03` Flusher | **OFFEN** | `src/wal/flusher.rs:396-403` (`has_more_in_flight` ⇒ `true` bei `guards_len == 0`), `try_recv`-Drain doppelt |
 | `D-04` typisierte Poison-Fehler | **OFFEN** (`ContextraError::Poisoned`/`DurabilityOutcomeUnknown` fehlen in `types`) | `contextra-types/src/error.rs` |
 | `B-05` ASan/TSan-Compile | **OFFEN** (Test-Hooks nicht gegated) | `legacy-wal-key`/`test-hooks` in `Cargo.toml:18,24,72` |
-| Clippy (`-D warnings`) | **ROT:** `lib` 134, `lib test` 101 Fehler (`indexing_slicing`, `cast_possible_truncation`, `HashMap`/`HashSet`, deprecated `TenantId::new`) | `cargo clippy -p contextra-store --all-targets` am HEAD |
+| Clippy (`-D warnings`) | **ERLEDIGT (`WP-G1`):** 0 Befunde in allen Feature-Kombinationen | `cargo clippy -p contextra-store --no-deps --all-targets --locked -- -D warnings` |
 | `G-02` Panic-Fläche | **OFFEN:** 1 256 Stellen (489 `unwrap`, 753 `expect`, 14 `panic!`) im Nicht-Test-Code | `logs/037_panic_flaeche.log` |
 | `D-05` Scan-Allokationen | **OFFEN:** `range_scan` 3,83× `redb` | `ports/src/storage.rs:242` (`Vec<(Vec<u8>, Vec<u8>)>`) |
 | Erasure-Kern | **BLEIBT** (SPEC §5/`E-34` > Inventar-Text): `store/src/erasure/{filter,gate,journal,mod,pending,purge_lsm}.rs` ist der schlanke G1/G3-Kern; `ledger.rs`/`fence.rs`/`scanner/` sind bereits entfernt | `docs/SPEC.md` §5 Abs. 2, `src/erasure/` |
@@ -25,27 +25,14 @@
 
 ## §2 Offene Arbeitspakete
 
-- [ ] **`WP-G1` (`R0.2`) — Clippy-Nullstand `store` (134 + 101 Fehler)**
-  - **Findings:** `G-01`, `G-03` · **Depends on:** – · **Unblocks:** alle weiteren `store`-WPs
-  - **Scope:** `crates/contextra-store/src/**`, `tests/**` (nur mechanische Lint-Fixes)
-  - **Spezifikation:**
-    1. `indexing_slicing`: `get(..)`/`get(..).ok_or(ContextraError::…)?`, `split_at_checked`, `chunks_exact`; Fehler als typisierte `Corruption`/`Format`-Varianten, **kein** `unwrap`/`expect` als Ersatz.
-    2. `cast_possible_truncation`: `usize::try_from(..)`/`u32::try_from(..)` mit Fehlerpfad; für Längen aus persistierten Formaten Fehler `Corruption` statt Wrap. Reine Zähler/Metriken über zentralen Helper (`util.rs`) mit dokumentierter Sättigung.
-    3. `HashMap`/`HashSet` → `BTreeMap`/`BTreeSet` (`clippy.toml`, P28); nur wo Reihenfolge irrelevant **und** Hot-Path gemessen wurde, begründete Ausnahme mit `#[expect(clippy::disallowed_types, reason = "…")]`.
-    4. `TenantId::new` (deprecated: „umgeht `INV-TENANT-1`“) → `TenantId::try_new()` mit Fehlerpfad bzw. `TenantId::SYSTEM`; `ScanTarget` ist im Workspace bereits entfernt (`rg ScanTarget` = 0), Reste nur noch als `ResolvedScope`. `#[allow(deprecated)]` entfällt (`tests/arch` prüft `no_blanket_allow_deprecated`).
-    5. Keine crate-weiten `#![allow(clippy::…)]`.
-  - **Gate:** `cargo clippy -p contextra-store --all-targets --locked -- -D warnings` = 0; `./scripts/verify.sh -p contextra-store`.
+- [x] **`WP-G1` (`R0.2`) + `WP-G1b` (I/O-Seam) — Gate grün, Maker-Checker-Review ausstehend**
+  - Clippy `-D warnings` = 0 (`--all-targets`, Features: default · `fault-injection,test-hooks` · `legacy-wal-key,test-hooks` · `memory-only-storage,encryption-at-rest,docid-128` · Vollkombination); `fmt` = 0; Deps `lru`/`quick_cache`/`uuid`/`memmap2`/`block-cache-v2` entfernt (`DEC-45`, `DEC-26`).
+  - `io_seam/real_fs.rs`, `temp_path_for` (`.{ziel}.{pid}.{c}.tmp`), streamendes `copy_durable` (64 KiB, Temp-Bereinigung), Recovery räumt Alt-Temp-Schema; Tests `tests/core/io_seam_temp_names.rs` (inkl. `FaultVfs` fsync/write vor `rename`).
+  - **Rest/Folgebefunde:** Temp-Namen `sstable/builder.rs` (`{name}.tmp.{pid}`), `wal/hmac.rs`, `manifest/rollover.rs` noch nicht auf `temp_path_for` (→ `WP-W1`); `wal/mod.rs` `secure_fs` (`tokio::fs`, → `WP-W1`); `test_wal_try_append_backpressure_when_queue_full` unter Volllast flaky (isoliert 3/3 grün, → `WP-T2`).
 
-- [ ] **`WP-E0` (`R0.3a`) — Löschkern härten (nur SPEC §5 Abs. 2 (a)–(d), **kein** Komplett-Rückbau)**
-  - **Findings:** `P-08` (`test_tdel_1`), `D-34` · **Depends on:** `WP-G1`
-  - **Scope:** `src/erasure/{mod,journal,gate,filter,pending,purge_lsm}.rs`, `src/lsm/**` (nur Purge-Hooks), `tests/erasure_*`
-  - **Spezifikation:**
-    1. `KernelStoreScanner` auf `ResolvedScope` (`K-51`): echte Scope-Prüfung für MemTable, SSTable-Streams und WAL-Records (inkl. verschlüsselter `MFW3`-Frames); keine pauschale Präfixprüfung.
-    2. `Journal::open`: lazy Anlage beim ersten `erase()`; Default-Reserve ≤ 64 KiB (statt 8 MiB).
-    3. `StoreErasureKernel::accept`: `expected_layers` dynamisch aus `LayerRegistry`, nicht fest 3.
-    4. `purge_store` terminiert deterministisch: `MemTable::retain` → 1:1-SSTable-Rewrite (Manifest `Replace`/`Remove` + `BlockCache::evict_file`) → `erase_wal_cut` + `PendingDelete` → `sync_dir`. **Root-Cause von `test_tdel_1` (60-s-`Elapsed`) per Repro mit `FaultVfs`/Latch ermitteln** (Hypothesen: `AwaitLevel::Purged` wartet auf Layer, der nie `Completed` meldet; Koaleszenzfenster; fehlende `Notify`), dann beheben; **Timeout-Erhöhung ist kein Fix**.
-    5. Crash-Test je Purge-Phase (`CrashVfs`): nach Neustart wird `erase` fortgesetzt, nie halb sichtbar.
-  - **Gate:** `cargo test -p contextra-store --lib erasure::` + `--test core erasure_` + `cargo test -p contextra --test deletion_e2e test_tdel_1`.
+- [x] **`WP-E0` (`R0.3a`) — Löschkern gehärtet — Gate grün, Maker-Checker-Review ausstehend**
+  - (1) `K-51` erledigt (`test_k51_store_scanner_distinguishes_two_docs_in_same_tenant`), (2) Journal lazy + 64 KiB, (3) `expected_layers` = Store-Layer ∪ `plan.expected_layers`, (4) `test_tdel_1` grün (10/10, 60–90 ms; Ursache `K-011`: Tenant-Präfix-Scanner zählte Geschwisterdokument als Rest), (5) `tests/core/erasure_crash_phases.rs` (7 Crash-Punkte) — fand Live/Replay-Divergenz nach `Sealed` (`complete()` → `InvalidTransition`), behoben (`DEC-46`). Feature `inspect` entfernt.
+  - **Folgebefunde:** (a) Journal-`TempFile` notiert `{sst}.erase.tmp`, `SstableBuilder` schreibt aber `{final}.tmp.{pid}` ⇒ Journal-gestützte Temp-Bereinigung greift nie (Recovery-Alt-Schema-Bereinigung fängt es ab) — vereinheitlichen mit `WP-W1`/Builder-Temp-Migration. (b) Verwaiste Ersatz-SSTable nach Crash zwischen `rename` und Manifest-`Replace` folgt `RecoveryPolicy` (`Adopt`/`Quarantine`); enthält keine Opferdaten, sollte aber per Journal als Erase-Rest erkannt und gelöscht werden. (c) `Sealed` ohne `purged`-Bit bleibt nach Neustart fail-closed (kein `complete()`), da `layer_remaining` nicht persistiert ist (Formatänderung nötig, Regel 3). (d) Power-Loss-Modell (`CrashVfs`) erst nach vollständiger `Vfs`-Migration von WAL/SSTable (`WP-W1`).
 
 - [ ] **`WP-L1` (`R1.1`/`R1.2`) — `contextra_sys::DirLock`, `Poisoned`-Typisierung, fail-closed `close()`**
   - **Findings:** `D-04`, `D-07`, `D-01` (Lauf-2-OOM) · **Depends on:** `contextra-sys` `WP-02`, `contextra-types` `WP-03`
@@ -55,6 +42,8 @@
     2. Nach fehlgeschlagenem `fsync` bleibt der Handle irreversibel poisoned (`R-4`); `close()` meldet fail-closed.
     3. **OOM-Fix `differential_redb_under_memory_pressure_large_values`:** pro Proptest-Case eigenes `TempDir` (nie geteiltes Datenverzeichnis); DirLock-Kollision liefert einen typisierten `Err` (heute `Storage("Datenverzeichnis bereits in Benutzung")`, `src/util.rs:100`; mit `contextra-sys` `WP-02` eigene Variante) und **keinen** Panic mit `{:?}` des Eingabe-`Vec<u8>`; Proptest-Eingaben in Newtype mit gekürztem `Debug` (≤ 256 B) kapseln; `ProptestConfig { max_shrink_iters }` begrenzen; Test läuft unter `ulimit -v`-Wächter im Runner.
   - **Gate:** `./scripts/verify.sh -p contextra-store --fault --nextest`; `stress__store` Lauf 2 ohne RSS > 2 GiB.
+  - **Zwischenstand 2026-12-02 (IN ARBEIT, kein Gate):** `src/lsm/lifetime.rs` (`StoreLifetime`/`StoreSpawner`/`acquire_dir_lock` mit `dir_lock_wait`), DirLock aus `Manifest` entfernt, `util::DirLock::try_acquire` typisiert (`Option`), `closed` + idempotentes fail-closed `close()` (OnceCell, wartet In-Flight-Commits, WAL-Poison ⇒ Err ohne Flush), `ensure_open` in allen Schreib-APIs, `WalConfig::keep_alive` für Flusher (nur Recovery-WAL verdrahtet). Tests `tests/core/{lsm_lifecycle,no_untracked_spawn}.rs`: 20/23 grün vor Flusher-Fix.
+    **Offen:** (a) `with_keep_alive` auch in WAL-Rotation (`lsm/engine.rs:~510`, `lsm/ops/compaction.rs:~289`, `erasure/purge_lsm.rs:~413` via `StoreDeps`); (b) Test `close_after_fsync_poison_is_fail_closed`: `lost` kann nach Replay sichtbar sein (fsync-Fehler nach Write = Ergebnis ungewiss, `DurabilityOutcomeUnknown`) ⇒ Assert lockern + KNOWLEDGE-Eintrag; (c) `close_waits_for_in_flight_commit`: vor Assert gebunden auf `is_closed()` warten; (d) Pressure-Monitor reagiert träge auf Cancel (~120 ms/Reopen); (e) Proptest-Newtype mit gekürztem `Debug` + `max_shrink_iters`; (f) API.md/SPEC.md (`dir_lock_wait`, `is_closed`, `STORE_CLOSED_MSG`), Gate. Blockiert: typisierte `Poisoned`/`AlreadyLocked` (types `WP-03`, sys `WP-02` fehlen).
 
 - [ ] **`WP-W1` (`R1.2`) — WAL v4 (`MFW4`), `DurabilityMode`, Flusher-Drain, `Bytes`-Write-Pfad**
   - **Findings:** `D-03`, `D-06`, `D-05` (Teil), `G-02` · **Depends on:** `WP-L1`, `contextra-types` `WP-04`

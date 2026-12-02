@@ -1,0 +1,154 @@
+//! # Lebensdauer eines `LsmStorage` (WP-L1, `R-4`, `D-27`, `DEC-25`, `DEC-43`)
+//!
+//! [`StoreLifetime`] bündelt die drei Dinge, deren Reihenfolge beim Herunterfahren zählt:
+//!
+//! 1. die exklusive Verzeichnissperre (`DirLock`),
+//! 2. den [`TaskTracker`] aller Hintergrund-Tasks (Pressure-Monitor, Compaction-Loop),
+//! 3. das [`CancellationToken`], mit dem diese Tasks beendet werden.
+//!
+//! **Invariante (Anti-Pattern „DirLock vor `tracker.wait()` droppen“):** Jeder über
+//! [`StoreSpawner::spawn`] gestartete Task hält einen Anteil an der Sperre, bis er fertig ist.
+//! Die Sperre fällt daher erst, wenn sowohl der `LsmStorage` als auch der letzte interne Task
+//! weg sind. Ein zweiter `open()` auf demselben Verzeichnis kann nie mit einem noch laufenden
+//! Compaction-Loop der alten Instanz überlappen.
+//!
+//! Die Sperrdatei wird beim `Drop` nicht gelöscht (`R-4`).
+//!
+//! Ablösung: Sobald `contextra-sys` `WP-02` `contextra_sys::DirLock` (`.dirlock`, typisiertes
+//! `AlreadyLocked`) liefert, wird nur der Typ von [`StoreLifetime`]s Sperranteil getauscht.
+
+use crate::lsm::config::DurabilityMode;
+use crate::util::{DirLock, DIR_LOCK_BUSY_MSG};
+use contextra_ports::Clock;
+use contextra_types::{ContextraError, Result};
+use std::future::Future;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
+
+/// Erste Wartezeit zwischen zwei Sperrversuchen; verdoppelt sich bis [`MAX_LOCK_BACKOFF`].
+const INITIAL_LOCK_BACKOFF: Duration = Duration::from_millis(1);
+/// Obergrenze des Backoffs zwischen zwei Sperrversuchen.
+const MAX_LOCK_BACKOFF: Duration = Duration::from_millis(50);
+
+/// Erwirbt die Verzeichnissperre und wartet bei Belegung gebunden bis `wait`.
+///
+/// Der Fristablauf wird über `clock` gemessen (P28: Zeit nur über den Clock-Port); zwischen
+/// den Versuchen wird mit exponentiellem Backoff geschlafen. `wait == 0` heißt: genau ein Versuch.
+///
+/// Typischer Fall für Warten: Ein vorheriger Halter wurde ohne `close()` gedroppt, seine
+/// Hintergrund-Tasks beenden sich gerade und geben die Sperre in Kürze frei.
+///
+/// # Errors
+/// `ContextraError::Storage` mit Präfix [`DIR_LOCK_BUSY_MSG`], wenn die Sperre bis zum
+/// Fristablauf belegt bleibt; I/O- bzw. Plattformfehler aus [`DirLock::try_acquire`].
+pub(crate) async fn acquire_dir_lock(
+    dir: &Path,
+    durability_mode: DurabilityMode,
+    wait: Duration,
+    clock: &dyn Clock,
+) -> Result<DirLock> {
+    let wait_nanos = u64::try_from(wait.as_nanos()).unwrap_or(u64::MAX);
+    let deadline = clock.monotonic_nanos().saturating_add(wait_nanos);
+    let mut backoff = INITIAL_LOCK_BACKOFF;
+    loop {
+        if let Some(lock) = DirLock::try_acquire(dir, durability_mode)? {
+            return Ok(lock);
+        }
+        let now = clock.monotonic_nanos();
+        if now >= deadline {
+            return Err(ContextraError::Storage(format!(
+                "{DIR_LOCK_BUSY_MSG}: {} (Sperre nach {} ms nicht frei)",
+                dir.display(),
+                wait.as_millis()
+            )));
+        }
+        let remaining = Duration::from_nanos(deadline.saturating_sub(now));
+        tokio::time::sleep(backoff.min(remaining)).await;
+        backoff = backoff.saturating_mul(2).min(MAX_LOCK_BACKOFF);
+    }
+}
+
+/// Lebensdauer-Bündel eines `LsmStorage`: Sperre, Task-Tracker und Abbruch-Token.
+#[derive(Debug)]
+pub(crate) struct StoreLifetime {
+    dir_lock: Arc<DirLock>,
+    tracker: TaskTracker,
+    cancel: CancellationToken,
+}
+
+impl StoreLifetime {
+    /// Übernimmt eine bereits erworbene Sperre.
+    pub(crate) fn new(dir_lock: DirLock) -> Self {
+        Self {
+            dir_lock: Arc::new(dir_lock),
+            tracker: TaskTracker::new(),
+            cancel: CancellationToken::new(),
+        }
+    }
+
+    /// Spawner für interne Hintergrund-Tasks (halten jeweils einen Sperranteil).
+    pub(crate) fn spawner(&self) -> StoreSpawner {
+        StoreSpawner {
+            dir_lock: Arc::clone(&self.dir_lock),
+            tracker: self.tracker.clone(),
+            cancel: self.cancel.clone(),
+        }
+    }
+
+    /// Typgelöschter Sperranteil für besitzgebundene, nicht getrackte Tasks (WAL-Flusher).
+    pub(crate) fn keep_alive(&self) -> crate::util::KeepAlive {
+        Arc::clone(&self.dir_lock) as crate::util::KeepAlive
+    }
+
+    /// Spawnt einen vom Nutzer gelieferten Task im Tracker (ohne Sperranteil: ein
+    /// `'static`-Future ohne `Arc<LsmStorage>` kann den Store nicht mehr berühren).
+    pub(crate) fn spawn_untethered<F>(&self, future: F)
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        self.tracker.spawn(future);
+    }
+
+    /// Signalisiert allen Tasks das Beenden (idempotent, synchron; auch aus `Drop`).
+    pub(crate) fn cancel(&self) {
+        self.cancel.cancel();
+    }
+
+    /// Bricht alle Tasks ab und wartet, bis jeder getrackte Task beendet ist.
+    pub(crate) async fn shutdown(&self) {
+        self.cancel.cancel();
+        self.tracker.close();
+        self.tracker.wait().await;
+    }
+}
+
+/// Startet interne Hintergrund-Tasks eines Stores; es gibt keinen anderen Weg (WP-L1:
+/// 0 untracked `tokio::spawn`, statisch geprüft durch `tests/core/no_untracked_spawn.rs`).
+#[derive(Debug, Clone)]
+pub(crate) struct StoreSpawner {
+    dir_lock: Arc<DirLock>,
+    tracker: TaskTracker,
+    cancel: CancellationToken,
+}
+
+impl StoreSpawner {
+    /// Abbruch-Token, auf das der Task reagieren muss.
+    pub(crate) fn cancel_token(&self) -> CancellationToken {
+        self.cancel.clone()
+    }
+
+    /// Spawnt `future` im Tracker; der Task hält die Verzeichnissperre bis zu seinem Ende.
+    pub(crate) fn spawn<F>(&self, future: F)
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        let lock_share = Arc::clone(&self.dir_lock);
+        self.tracker.spawn(async move {
+            future.await;
+            drop(lock_share);
+        });
+    }
+}

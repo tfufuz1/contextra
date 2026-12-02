@@ -12,7 +12,11 @@ use tempfile::TempDir;
 
 /// Prüft das Schema `.{ziel}.{pid}.{counter}.tmp` und liefert den Zähler.
 fn parse_temp_name(tmp: &Path, target: &Path) -> u64 {
-    assert_eq!(tmp.parent(), target.parent(), "Temp-Datei muss im Zielverzeichnis liegen");
+    assert_eq!(
+        tmp.parent(),
+        target.parent(),
+        "Temp-Datei muss im Zielverzeichnis liegen"
+    );
     let name = tmp.file_name().unwrap().to_str().unwrap();
     let target_name = target.file_name().unwrap().to_str().unwrap();
     let rest = name
@@ -44,7 +48,12 @@ fn temp_path_for_uses_hidden_pid_counter_tmp_schema() {
     // Relativer Pfad ohne Elternteil: Temp landet im aktuellen Verzeichnis.
     let rel = temp_path_for(Path::new("SALT"));
     assert_eq!(rel.parent(), Some(Path::new(".")));
-    assert!(rel.file_name().unwrap().to_str().unwrap().starts_with(".SALT."));
+    assert!(rel
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .starts_with(".SALT."));
 }
 
 #[test]
@@ -55,7 +64,10 @@ fn legacy_temp_names_are_recognised_but_data_files_are_not() {
         ".wal_integrity_key.tmp.42.1",
         "sst-000001.sst.tmp.4711",
     ] {
-        assert!(is_legacy_temp_name(legacy), "{legacy} muss als Alt-Temp gelten");
+        assert!(
+            is_legacy_temp_name(legacy),
+            "{legacy} muss als Alt-Temp gelten"
+        );
     }
     for keep in [
         "MANIFEST",
@@ -66,7 +78,10 @@ fn legacy_temp_names_are_recognised_but_data_files_are_not() {
         "x.tmp.",
         "x.tmp.1.2.3",
     ] {
-        assert!(!is_legacy_temp_name(keep), "{keep} darf nicht entfernt werden");
+        assert!(
+            !is_legacy_temp_name(keep),
+            "{keep} darf nicht entfernt werden"
+        );
     }
 }
 
@@ -89,7 +104,10 @@ fn real_fs_write_atomic_failure_before_rename_cleans_temp() {
     std::fs::write(target.join("child"), b"x").unwrap();
 
     let err = RealFs.write_atomic(&target, b"payload");
-    assert!(err.is_err(), "rename auf belegtes Verzeichnis muss fehlschlagen");
+    assert!(
+        err.is_err(),
+        "rename auf belegtes Verzeichnis muss fehlschlagen"
+    );
     assert_eq!(
         real_dir_names(dir.path()),
         vec!["occupied".to_string()],
@@ -129,9 +147,15 @@ async fn copy_durable_on_fault_vfs_copies_exact_bytes() {
     vfs.write_atomic(&from, &data).unwrap();
 
     let io = StoreIo::new(Arc::new(vfs.clone()));
-    assert_eq!(io.copy_durable(&from, &to).await.unwrap(), data.len() as u64);
+    assert_eq!(
+        io.copy_durable(&from, &to).await.unwrap(),
+        data.len() as u64
+    );
     assert_eq!(vfs.read(&to).unwrap(), data);
-    assert_eq!(vfs.list_dir(&dir).unwrap(), vec!["dst".to_string(), "src".to_string()]);
+    assert_eq!(
+        vfs.list_dir(&dir).unwrap(),
+        vec!["dst".to_string(), "src".to_string()]
+    );
 }
 
 /// Fault zwischen `write_all` und `rename`: `fsync` der Temp-Datei scheitert.
@@ -142,7 +166,8 @@ async fn copy_durable_fsync_fault_before_rename_keeps_target_and_cleans_temp() {
     let dir = PathBuf::from("/db");
     let from = dir.join("wal");
     let to = dir.join("wal.bak");
-    vfs.write_atomic(&from, &pattern(COPY_CHUNK_BYTES + 5)).unwrap();
+    vfs.write_atomic(&from, &pattern(COPY_CHUNK_BYTES + 5))
+        .unwrap();
     vfs.write_atomic(&to, b"previous-backup").unwrap();
     vfs.reset_counters();
     vfs.set_config(FaultConfig {
@@ -151,10 +176,17 @@ async fn copy_durable_fsync_fault_before_rename_keeps_target_and_cleans_temp() {
     });
 
     let io = StoreIo::new(Arc::new(vfs.clone()));
-    assert!(io.copy_durable(&from, &to).await.is_err(), "fsync-Fehler muss propagieren");
+    assert!(
+        io.copy_durable(&from, &to).await.is_err(),
+        "fsync-Fehler muss propagieren"
+    );
 
     vfs.set_config(FaultConfig::default());
-    assert_eq!(vfs.read(&to).unwrap(), b"previous-backup", "Ziel bleibt unverändert");
+    assert_eq!(
+        vfs.read(&to).unwrap(),
+        b"previous-backup",
+        "Ziel bleibt unverändert"
+    );
     assert_eq!(
         vfs.list_dir(&dir).unwrap(),
         vec!["wal".to_string(), "wal.bak".to_string()],
@@ -170,7 +202,8 @@ async fn copy_durable_mid_copy_write_fault_never_touches_target() {
     let dir = PathBuf::from("/db");
     let from = dir.join("wal");
     let to = dir.join("wal.bak");
-    vfs.write_atomic(&from, &pattern(3 * COPY_CHUNK_BYTES)).unwrap();
+    vfs.write_atomic(&from, &pattern(3 * COPY_CHUNK_BYTES))
+        .unwrap();
     vfs.write_atomic(&to, b"previous-backup").unwrap();
     vfs.reset_counters();
     vfs.set_config(FaultConfig {
@@ -185,7 +218,9 @@ async fn copy_durable_mid_copy_write_fault_never_touches_target() {
     assert_eq!(vfs.read(&to).unwrap(), b"previous-backup");
     for name in vfs.list_dir(&dir).unwrap() {
         assert!(
-            name == "wal" || name == "wal.bak" || (name.starts_with(".wal.bak.") && name.ends_with(".tmp")),
+            name == "wal"
+                || name == "wal.bak"
+                || (name.starts_with(".wal.bak.") && name.ends_with(".tmp")),
             "unerwarteter Rest: {name}"
         );
     }
@@ -196,7 +231,10 @@ async fn copy_durable_missing_source_creates_nothing() {
     let vfs = FaultVfs::new();
     let io = StoreIo::new(Arc::new(vfs.clone()));
     let dir = PathBuf::from("/db");
-    assert!(io.copy_durable(&dir.join("missing"), &dir.join("dst")).await.is_err());
+    assert!(io
+        .copy_durable(&dir.join("missing"), &dir.join("dst"))
+        .await
+        .is_err());
     assert!(vfs.list_dir(&dir).unwrap().is_empty());
 }
 

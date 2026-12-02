@@ -7,7 +7,6 @@ use crate::compaction::{CompactionEngine, MergeOperator};
 use crate::io_seam::RealFs;
 use crate::memtable::MemTable;
 use crate::sstable::{create_block_cache_with_shards, SstableReader};
-use crate::util::DirLock;
 use crate::wal::KeyManager;
 use crate::wal::{Wal, WalOp};
 use contextra_mvcc::{SnapshotRegistry, TxBuffer};
@@ -37,6 +36,8 @@ pub(crate) fn generate_crypto_salt() -> Result<[u8; 32]> {
     generate_crypto_salt_with_source(&source)
 }
 
+/// Testhilfe: `SALT` atomar über das echte Dateisystem schreiben.
+#[cfg(test)]
 pub(crate) async fn write_salt_atomically(
     salt_path: &std::path::Path,
     buf: &[u8; 32],
@@ -156,26 +157,16 @@ impl LsmStorage {
             .clone()
             .unwrap_or_else(|| crate::io_seam::StoreIo::new(Arc::clone(&vfs)));
 
-        let dir_lock = match DirLock::acquire(&config.path, config.durability_mode) {
-            Ok(lock) => lock,
-            Err(ContextraError::Storage(ref msg))
-                if msg == "Datenverzeichnis bereits in Benutzung" =>
-            {
-                let mut acquired = None;
-                for _ in 0..10 {
-                    tokio::task::yield_now().await;
-                    if let Ok(lock) = DirLock::acquire(&config.path, config.durability_mode) {
-                        acquired = Some(lock);
-                        break;
-                    }
-                }
-                match acquired {
-                    Some(lock) => lock,
-                    None => DirLock::acquire(&config.path, config.durability_mode)?,
-                }
-            }
-            Err(e) => return Err(e),
-        };
+        // WP-L1: gebundenes Warten auf die Sperre (vorherige Instanz beendet evtl. noch Tasks).
+        let lock_clock = contextra_ports::SystemClock::new();
+        let dir_lock = super::lifetime::acquire_dir_lock(
+            &config.path,
+            config.durability_mode,
+            config.dir_lock_wait,
+            &lock_clock,
+        )
+        .await?;
+        let lifetime = super::lifetime::StoreLifetime::new(dir_lock);
 
         let salt_path = config.path.join("SALT");
         let salt = match vfs.read(&salt_path) {
@@ -280,11 +271,7 @@ impl LsmStorage {
         let manifest_path = config.path.join("MANIFEST");
         let manifest_exists = store_io.exists(&manifest_path).await?;
         let manifest = Arc::new(
-            crate::manifest::Manifest::open_with_io(
-                &manifest_path,
-                Some(dir_lock),
-                store_io.clone(),
-            )
+            crate::manifest::Manifest::open_with_io(&manifest_path, store_io.clone())
             .await?,
         );
         #[allow(clippy::type_complexity)]
@@ -434,7 +421,8 @@ impl LsmStorage {
             config.path.join("wal.log")
         };
         let wal_config =
-            crate::wal::WalConfig::for_lsm(key_manager.clone(), config.wal_flusher_window_micros);
+            crate::wal::WalConfig::for_lsm(key_manager.clone(), config.wal_flusher_window_micros)
+                .with_keep_alive(lifetime.keep_alive());
         #[cfg(feature = "fault-injection")]
         let wal_faults = crate::wal::WalFaults::default();
         #[cfg(feature = "fault-injection")]
@@ -623,8 +611,7 @@ impl LsmStorage {
 
         let snapshot_registry = Arc::new(SnapshotRegistry::new());
 
-        let cancel_token = tokio_util::sync::CancellationToken::new();
-        let task_tracker = tokio_util::task::TaskTracker::new();
+        let spawner = lifetime.spawner();
 
         let wal_queue_depth = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let wal_queue_depth_clone = Arc::clone(&wal_queue_depth);
@@ -634,10 +621,10 @@ impl LsmStorage {
             Arc::clone(&clock_arc),
         );
         let pressure_rx = pressure_monitor.pressure_rx.clone();
-        let ct_pressure = cancel_token.clone();
+        let ct_pressure = spawner.cancel_token();
         let metrics_sink_for_pressure = Arc::clone(&metrics_sink_container);
 
-        task_tracker.spawn(async move {
+        spawner.spawn(async move {
             pressure_monitor
                 .run_with_metrics_sink(
                     ct_pressure,
@@ -677,13 +664,12 @@ impl LsmStorage {
         let compaction_sstables = Arc::clone(&sstables);
         let compaction_path = config.path.clone();
 
-        let ct_clone = cancel_token.clone();
-        task_tracker.spawn(async move {
+        let ct_clone = spawner.cancel_token();
+        spawner.spawn(async move {
             compaction_engine_for_loop
                 .run_loop(compaction_sstables, compaction_path, ct_clone)
                 .await;
         });
-        task_tracker.close();
 
         let flush_notify = Arc::new(tokio::sync::Notify::new());
 
@@ -759,8 +745,9 @@ impl LsmStorage {
             flush_mutex,
             catalog_mutex,
             pending_sealed_wals,
-            cancel_token,
-            task_tracker,
+            lifetime,
+            closed: std::sync::atomic::AtomicBool::new(false),
+            close_outcome: tokio::sync::OnceCell::new(),
             flush_counter,
             segment_counter,
             budget_tracking_drift_bytes: std::sync::atomic::AtomicU64::new(0),

@@ -1,6 +1,6 @@
 # STATUS.md — `contextra-store` (Synchronisiertes Live-Board)
 
-> **Stand:** 2026-12-01 · **HEAD:** `7c4f50b80` · **Normative Basis:** `docs/SPEC.md` (MSA v3.2, Erratum `E-34`), `docs/ENTSCHEIDUNGEN.md` (Rev. 6), `TASKS.md`
+> **Stand:** 2026-12-02 · **HEAD:** `ffd684acb` (+ Working Tree WP-E0) · **Normative Basis:** `docs/SPEC.md` (MSA v3.2, Erratum `E-34`), `docs/ENTSCHEIDUNGEN.md` (Rev. 6), `TASKS.md`
 > **1:1 Synchronisation:** Exakte WP-IDs, `TASKS-Ref`, Scope und Abhängigkeiten entsprechen [`PLAN.md`](PLAN.md).
 
 ---
@@ -16,9 +16,8 @@
     2. `src/lsm/lock_order.rs:48-84` weicht von `docs/SPEC.md` §4 `R-5` ab (`RANK_DOCUMENT_INTENT=100`, `RANK_FLUSH_MUTEX=300`, fehlende `250`/`450`/`550`; `pending_commit_queue` noch `tokio::sync::Mutex`).
     3. `Cargo.toml` enthält noch `lru` (`RUSTSEC-2026-0253`), `quick_cache`/`block-cache-v2`, `uuid`, `memmap2`, `inspect` und bindet `contextra-sync` noch nicht ein.
     4. Vollständige 8-Binary-Suite + `--features fault-injection,test-hooks` + `clippy --all-targets` + `deny` am `7c4f50b80` nicht vollständig durchgelaufen (Baseline-Lauf auf `868a64362`: 498 PASS / 17+1 FAIL / 12 IGNORED; `erasure::` auf `7e17f1b58`: 14/14 Unit + 12/12 Core PASS).
+- **Verifikation 2026-12-02 (`ffd684acb` + Working Tree):** Clippy `-D warnings` = 0 in 5 Feature-Kombinationen, `fmt` = 0; `nextest --features fault-injection,test-hooks`: 581 Tests, 560 PASS / 17 FAIL / 4 TIMEOUT (vorher am HEAD: 19 FAIL + 6 TIMEOUT; alle verbleibenden Fehler vorbestehend, Zuordnung `WP-T2`/`WP-L1`); Erasure 33/33 PASS (inkl. 7 Crash-Phasen); `contextra` `deletion_e2e` 2/2 PASS, `test_tdel_1` 10/10.
 - **Aktive Blocker:**
-  - `R0.2`: `LruBlockCacheBackend`/`lru` + `quick_cache`/`uuid`/`memmap2` entfernen (`WP-G1`).
-  - `R0.3a`: `K-51` (`KernelStoreScanner`), 8-MiB-Boot-Reserve & statische `expected_layers` blockieren `deletion_e2e::test_tdel_1` (`WP-E0`).
   - `R1.1` / `R1.2`: `contextra_sys::DirLock` (`WP-L1`), `ContextraError::{Poisoned, DurabilityOutcomeUnknown}` + `DurabilityMode` in `contextra-types` (`WP-W1`), `SequenceLogSsiValidator::forget_range` + `TxBuffer<(Bytes, Bytes)>` in `contextra-mvcc` (`WP-T2`/`WP-W1`).
   - `R2.1`: `StorageEngine::scan*` auf `KvPair = (Bytes, Bytes)` + `ReadSet::record_prefix` (`WP-R2`, `range_scan` aktuell `3,15×` `redb`).
 
@@ -32,8 +31,8 @@
 | `WP-M1` | *(v3.0)* | MemTable Zwei-Band-Sharding (`DEC-24`) | **DONE (überholt)** | – | `memtable.rs:79-250,516-626` | `WP-B1` | Durch `WP-M2` (`S-01`) ablösen (`t:*` → Shard 7) |
 | `WP-T1` | *(Vorarbeit)* | `WalFaults`-Instanz & erste Guard-Fixes | **DONE (Teil)** | – | `wal/fault.rs`, `tests/core/{flush_durability,no_*}.rs` | `WP-B1` | Rest der `17+1` roten Tests in `WP-T2`/`WP-W1` |
 | `WP-R1` | *(S-05 Teil 1)* | `seek_start_block`, Lock-Release, `scan_bytes` | **DONE (Teil 1)** | – | `sstable/reader_ext.rs:161-198`, `lsm/scan.rs:116-126`, `ops/read.rs:328-357` | `WP-B1` | Teil 2 in `WP-R2` |
-| `WP-G1` | `R0.2` | I/O-Seam, `SieveCacheBackend`-Alleinstand, Deps-Cleanup | **TODO** | – | `Cargo.toml`, `sstable/block_cache.rs`, `io_seam/**`, `lsm/engine.rs:409-538`, `wal/mod.rs` | `WP-B1` | `lru`/`LruBlockCacheBackend`/`block-cache-v2`/`uuid`/`memmap2` raus; `copy_durable` streaming |
-| `WP-E0` | `R0.3a` | Entschlackung & Härtung `StoreErasureKernel` (`E-34`) | **TODO** | – | `-erasure/ledger.rs`, `-lsm/fence.rs`, `-scanner/**`, `erasure/{mod,journal,purge_lsm}.rs`, `lsm/{engine,recovery,ops/compaction,commit}.rs` | `WP-G1` | `K-51` (`ResolvedScope` + WAL-Records), Reserve ≤ 64 KiB/lazy, dynamische `expected_layers` |
+| `WP-G1` | `R0.2` | I/O-Seam, `SieveCacheBackend`-Alleinstand, Deps-Cleanup, Clippy-Nullstand (+ `WP-G1b`) | **DONE (Review ausstehend)** | – | `Cargo.toml`, `util.rs`, `io_seam{.rs,/real_fs.rs}`, `lsm/{engine,recovery}.rs`, `sstable/**`, `wal/**`, `tests/**` | `WP-B1` | Maker-Checker-Review (frische Sitzung); Rest-Temp-Namen → `WP-W1` |
+| `WP-E0` | `R0.3a` | Entschlackung & Härtung `StoreErasureKernel` (`E-34`) | **DONE (Review ausstehend)** | – | `Cargo.toml` (`-inspect`), `erasure/mod.rs` (Replay `Sealed`), `tests/core/erasure_crash_phases.rs` | `WP-G1` | Maker-Checker-Review; Folgebefunde (a)–(d) in `TASKS.md` |
 | `WP-L1` | `R1.1` / `R1.2` | `StoreLifetime`, `contextra_sys::DirLock` & `closed` | **TODO** | – | `lsm/{lifetime,engine,recovery,ops,config,observer}.rs`, `manifest/core.rs`, `util.rs`, `system_pressure.rs` | `WP-E0`, `R1.1` (`sys`) | `StoreLifetime` + `contextra_sys::DirLock` + `StoreSpawner` |
 | `WP-M2` | `R1.2` | `MemTable` 64-Bit-Hash-Sharding & 16-Way-Merge (`S-01`) | **TODO** | – | `memtable.rs`, `tests/core/memtable_shard_*.rs` | `WP-B1` | Zwei-Band raus; 64-Bit-Hash + `MEMTABLE_SCAN_BATCH = 256` |
 | `WP-T2` | `R1.2` | `LeaderCancelGuard` (`parking_lot`), `forget_range`, `17+1`-Fixes | **TODO** | – | `lsm/engine.rs`, `lsm/ops/write.rs`, `tests/{core,stress,differential}/*`, `proc_fd_exhaustion.rs` | `WP-B1`, `R1.2` (`mvcc::forget_range`) | `pending_commit_queue` auf `parking_lot::Mutex`, `forget_range`, rote Tests grün |

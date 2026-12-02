@@ -325,7 +325,10 @@ impl Wal {
         #[cfg(feature = "fault-injection")]
         let faults = self.faults.clone();
 
+        // WP-L1: Sperranteil des Stores bis zum Task-Ende halten (Join/Drain → WP-W1).
+        let keep_alive = self.keep_alive.clone();
         let handle = tokio::spawn(async move {
+            let _keep_alive = keep_alive;
             let mut pending_cmd: Option<WalCommand> = None;
             let mut flusher_last_hmac = *last_hmac.lock().await;
 

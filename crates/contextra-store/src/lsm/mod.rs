@@ -78,6 +78,7 @@ pub(super) use std::sync::atomic::Ordering;
 pub mod config;
 pub(crate) mod engine;
 pub(crate) mod guard;
+pub(crate) mod lifetime;
 pub mod observer;
 mod validate;
 
@@ -95,7 +96,7 @@ mod tests;
 pub mod ops;
 
 pub use config::{DurabilityConfigError, DurabilityMode, LsmConfig, RecoveryPolicy};
-pub use engine::{LsmStorage, StorageHealth};
+pub use engine::{LsmStorage, StorageHealth, STORE_CLOSED_MSG};
 
 pub(super) use guard::{CommitGuard, LsmState};
 pub use observer::{
