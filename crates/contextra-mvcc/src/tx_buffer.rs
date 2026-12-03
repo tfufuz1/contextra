@@ -38,6 +38,7 @@ use crate::error::{ContextraError, Result};
 use crate::ssi::ReadSet;
 use crate::types::{DocId, TxId};
 use ahash::AHashMap;
+use bytes::Bytes;
 use contextra_ports::{Clock, SystemClock};
 use contextra_sync::{
     atomic::{AtomicUsize, Ordering},
@@ -146,6 +147,36 @@ impl StagedOpSize for (Vec<u8>, Vec<u8>) {
     }
 }
 
+impl StagedOpSize for Bytes {
+    fn staged_bytes(&self) -> usize {
+        self.len()
+    }
+}
+
+impl StagedOpSize for (Bytes, Bytes) {
+    fn staged_bytes(&self) -> usize {
+        self.0.len() + self.1.len()
+    }
+}
+
+/// Nutzdaten mit Schlüssel, die [`TxBuffer::stage_kv`] im Key-Staging verfolgen kann.
+pub trait StagedKey {
+    /// Schlüssel der Operation; für `Bytes` ohne Kopie.
+    fn staged_key(&self) -> Bytes;
+}
+
+impl StagedKey for (Vec<u8>, Vec<u8>) {
+    fn staged_key(&self) -> Bytes {
+        Bytes::copy_from_slice(&self.0)
+    }
+}
+
+impl StagedKey for (Bytes, Bytes) {
+    fn staged_key(&self) -> Bytes {
+        self.0.clone()
+    }
+}
+
 impl StagedOpSize for String {
     fn staged_bytes(&self) -> usize {
         self.len()
@@ -201,7 +232,7 @@ impl<T: Clone> TxShard<T> {
 
 #[derive(Debug)]
 struct KeyShard {
-    staged: AHashMap<Vec<u8>, AHashMap<TxId, bool>>,
+    staged: AHashMap<Bytes, AHashMap<TxId, bool>>,
 }
 
 impl KeyShard {
@@ -355,6 +386,8 @@ impl<T: Clone> TxBuffer<T> {
         if num_shards == 0 {
             0
         } else {
+            // Nur prozessintern zur Shard-Wahl (nie persistiert, ohne Einfluss auf
+            // Ergebnisse); ein prozessübergreifend stabiler Hash ist nicht nötig.
             use std::hash::Hasher;
             let mut hasher = ahash::AHasher::default();
             hasher.write(key);
@@ -684,6 +717,15 @@ impl<T: Clone> TxBuffer<T> {
     /// 4. Gebe für jede entfernte Transaktion deren ReadSet und Staging-Bytes frei.
     /// 5. `thread::yield_now()` nach jedem Shard ausführen, um parallelen Schreibern Vorrang zu gewähren.
     pub fn reap_orphans_bounded_at(&self, max: usize, now_nanos: u64) -> Vec<TxId> {
+        self.reap_collect(max, now_nanos)
+            .into_iter()
+            .map(|(tx, _)| tx)
+            .collect()
+    }
+
+    /// Entfernt abgelaufene Transaktionen und gibt deren Operationen zurück.
+    /// Beim Rücksprung wird kein Shard-Lock mehr gehalten.
+    fn reap_collect(&self, max: usize, now_nanos: u64) -> Vec<(TxId, Vec<IndexOp<T>>)> {
         let mut expired = Vec::new();
         let timeout_nanos = u64::try_from(self.tx_timeout.as_nanos()).unwrap_or(u64::MAX);
 
@@ -693,17 +735,17 @@ impl<T: Clone> TxBuffer<T> {
             }
             if let Some(mut shard) = shard_lock.try_write() {
                 let mut shard_expired = Vec::new();
-                shard.ops.retain(|tx, (_, created_nanos)| {
+                shard.ops.retain(|tx, (ops, created_nanos)| {
                     if expired.len() + shard_expired.len() < max
                         && now_nanos.saturating_sub(*created_nanos) > timeout_nanos
                     {
-                        shard_expired.push(*tx);
+                        shard_expired.push((*tx, std::mem::take(ops)));
                         false
                     } else {
                         true
                     }
                 });
-                for tx in &shard_expired {
+                for (tx, _) in &shard_expired {
                     shard.read_sets.remove(tx);
                     let tx_bytes = shard.staged_bytes.remove(tx).unwrap_or(0);
                     if tx_bytes > 0 {
@@ -738,88 +780,96 @@ impl<T: Clone> TxBuffer<T> {
     }
 }
 
-impl TxBuffer<(Vec<u8>, Vec<u8>)> {
-    fn track_key_stage(&self, tx: TxId, key: &[u8], is_insert: bool) {
-        let idx = self.key_shard_idx(key);
-        if let Some(shard_lock) = self.key_shards.get(idx) {
-            let mut shard = shard_lock.write();
-            shard
-                .staged
-                .entry(key.to_vec())
-                .or_default()
-                .insert(tx, is_insert);
+impl<T: Clone + StagedOpSize + StagedKey> TxBuffer<T> {
+    fn op_data(op: &IndexOp<T>) -> Option<(&T, bool)> {
+        match op {
+            IndexOp::Insert { data, .. } => Some((data, true)),
+            IndexOp::Delete { data: Some(d), .. } => Some((d, false)),
+            IndexOp::Delete { data: None, .. } => None,
         }
     }
 
-    fn untrack_key_ops_kv(&self, tx: TxId, ops: &[IndexOp<(Vec<u8>, Vec<u8>)>]) {
-        for op in ops {
-            let key = match op {
-                IndexOp::Insert { data, .. } => &data.0,
-                IndexOp::Delete { data: Some(d), .. } => &d.0,
-                IndexOp::Delete { data: None, .. } => continue,
-            };
-            let idx = self.key_shard_idx(key);
-            if let Some(shard_lock) = self.key_shards.get(idx) {
-                let mut shard = shard_lock.write();
-                if let std::collections::hash_map::Entry::Occupied(mut entry) =
-                    shard.staged.entry(key.to_vec())
-                {
-                    entry.get_mut().remove(&tx);
-                    if entry.get().is_empty() {
-                        entry.remove();
-                    }
-                }
+    fn track_key_stage(&self, tx: TxId, key: Bytes, is_insert: bool) {
+        let idx = self.key_shard_idx(&key);
+        if let Some(shard_lock) = self.key_shards.get(idx) {
+            let mut shard = shard_lock.write();
+            shard.staged.entry(key).or_default().insert(tx, is_insert);
+        }
+    }
+
+    fn untrack_key(&self, tx: TxId, key: &[u8]) {
+        let idx = self.key_shard_idx(key);
+        if let Some(shard_lock) = self.key_shards.get(idx) {
+            let mut shard = shard_lock.write();
+            let emptied = shard.staged.get_mut(key).is_some_and(|txs| {
+                txs.remove(&tx);
+                txs.is_empty()
+            });
+            if emptied {
+                shard.staged.remove(key);
             }
+        }
+    }
+
+    fn untrack_key_ops_kv(&self, tx: TxId, ops: &[IndexOp<T>]) {
+        for (data, _) in ops.iter().filter_map(Self::op_data) {
+            self.untrack_key(tx, &data.staged_key());
         }
     }
 
     /// Puffert eine Schlüssel-Wert-Operation und aktualisiert die Key-Staging-Map.
     ///
-    /// Bei Fehlschlag von `stage()` (z. B. Budget-Überlauf) wird das Key-Tracking atomar zurückgerollt.
-    pub fn stage_kv(&self, tx: TxId, op: IndexOp<(Vec<u8>, Vec<u8>)>) -> Result<()> {
-        let (key, is_insert) = match &op {
-            IndexOp::Insert { data, .. } => (data.0.as_slice(), true),
-            IndexOp::Delete { data: Some(d), .. } => (d.0.as_slice(), false),
-            IndexOp::Delete { data: None, .. } => {
-                return self.stage(tx, op);
+    /// Zuerst prüft [`TxBuffer::stage`] Budget und Limits; erst bei Erfolg wird der
+    /// Schlüssel sichtbar. Eine abgelehnte Operation ist nie sichtbar.
+    ///
+    /// # Fehler
+    /// Wie [`TxBuffer::stage`].
+    pub fn stage_kv(&self, tx: TxId, op: IndexOp<T>) -> Result<()> {
+        let tracked = Self::op_data(&op).map(|(data, is_insert)| (data.staged_key(), is_insert));
+        self.stage(tx, op)?;
+        if let Some((key, is_insert)) = tracked {
+            self.track_key_stage(tx, key.clone(), is_insert);
+            // Wurde die Transaktion zwischen beiden Schritten entfernt (Reaper,
+            // Drain), darf kein verwaister Eintrag zurückbleiben.
+            if !self.has_tx(tx) {
+                self.untrack_key(tx, &key);
             }
-        };
-
-        self.track_key_stage(tx, key, is_insert);
-        let key_vec = key.to_vec();
-        if let Err(e) = self.stage(tx, op) {
-            let idx = self.key_shard_idx(&key_vec);
-            if let Some(shard_lock) = self.key_shards.get(idx) {
-                let mut shard = shard_lock.write();
-                if let std::collections::hash_map::Entry::Occupied(mut entry) =
-                    shard.staged.entry(key_vec)
-                {
-                    entry.get_mut().remove(&tx);
-                    if entry.get().is_empty() {
-                        entry.remove();
-                    }
-                }
-            }
-            return Err(e);
         }
         Ok(())
     }
 
     /// Entnimmt alle gepufferten KV-Operationen einer Transaktion und bereinigt das Key-Staging.
-    pub fn drain_kv(&self, tx: TxId) -> Vec<IndexOp<(Vec<u8>, Vec<u8>)>> {
+    pub fn drain_kv(&self, tx: TxId) -> Vec<IndexOp<T>> {
         let ops = self.drain(tx);
-        if !ops.is_empty() {
-            self.untrack_key_ops_kv(tx, &ops);
-        }
+        self.untrack_key_ops_kv(tx, &ops);
         ops
     }
 
     /// Verwirft alle KV-Operationen einer Transaktion und bereinigt das Key-Staging.
     pub fn discard_kv(&self, tx: TxId) {
-        if let Some(ops) = self.get_ops(tx) {
-            self.untrack_key_ops_kv(tx, &ops);
-        }
-        self.discard(tx);
+        drop(self.drain_kv(tx));
+    }
+
+    /// Wie [`TxBuffer::reap_orphans`], räumt zusätzlich das Key-Staging auf.
+    pub fn reap_orphans_kv(&self) -> Vec<TxId> {
+        self.reap_orphans_kv_at(self.clock.monotonic_nanos())
+    }
+
+    /// Wie [`TxBuffer::reap_orphans_at`], räumt zusätzlich das Key-Staging auf.
+    pub fn reap_orphans_kv_at(&self, now_nanos: u64) -> Vec<TxId> {
+        self.reap_orphans_kv_bounded_at(usize::MAX, now_nanos)
+    }
+
+    /// Begrenzte Variante. Zweiphasig (INV-LOCK-ORDER-1): erst werden die
+    /// Shard-Locks freigegeben, dann `key_shards` bereinigt.
+    pub fn reap_orphans_kv_bounded_at(&self, max: usize, now_nanos: u64) -> Vec<TxId> {
+        self.reap_collect(max, now_nanos)
+            .into_iter()
+            .map(|(tx, ops)| {
+                self.untrack_key_ops_kv(tx, &ops);
+                tx
+            })
+            .collect()
     }
 
     /// Prüft, ob ein Schlüssel `key` innerhalb der Transaktion `tx_id` als Einfügung vorgemerkt ist.
@@ -830,7 +880,7 @@ impl TxBuffer<(Vec<u8>, Vec<u8>)> {
             if let Some((ops, _)) = shard.ops.get(&tx_id) {
                 for op in ops {
                     if let IndexOp::Insert { data, .. } = op {
-                        if data.0 == key {
+                        if data.staged_key() == key {
                             return true;
                         }
                     }

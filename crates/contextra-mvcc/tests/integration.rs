@@ -32,5 +32,7 @@ mod ssi_sentinel_guard_tests;
 mod ssi_write_skew;
 #[path = "tx_buffer_byte_budget.rs"]
 mod tx_buffer_byte_budget;
+#[path = "tx_buffer_kv.rs"]
+mod tx_buffer_kv;
 #[path = "visibility_proptest.rs"]
 mod visibility_proptest;

@@ -35,7 +35,7 @@ lib.rs (Re-Exports & Crate-Doku)
   - **Revocation/Reap:** `revoke_covering_report` / `reap_expired` setzt `revoked.store(true, Ordering::Release)` und entfernt den Eintrag aus `active`; späteres `SnapshotGuard::drop` bleibt idempotent.
 - **`TxBuffer<T>` (`tx_buffer.rs`):**
   - `shards: Vec<RwLock<TxShard<T>>>` (`tx_id -> (Vec<IndexOp<T>>, start_nanos)`, `read_sets`, `staged_bytes`), indiziert via `ahash` über `TxId`.
-  - `key_shards: Vec<RwLock<KeyShard>>` (`key -> AHashMap<TxId, bool>`) nur für `TxBuffer<(Vec<u8>, Vec<u8>)>`.
+  - `key_shards: Vec<RwLock<KeyShard>>` (`Bytes` -> `AHashMap<TxId, bool>`) für `T: StagedKey`. `stage_kv`: erst `stage` (Budget), dann Eintrag, danach Nachprüfung `has_tx`. `reap_orphans_kv*` ist zweiphasig: Shard-Locks freigeben, dann `key_shards`. Der `ahash`-Shard-Index ist rein prozessintern. Rest-Risiko: wird dieselbe `TxId` nach einem Reap sofort neu bestückt, während der Reaper noch aufräumt, kann deren Key-Eintrag mit entfernt werden.
   - `global_staged_bytes: AtomicUsize` hält die globale Byte-Summe; Fehler bei `stage*` oder `discard`/`drain` dekrementieren exakt um den zuvor addierten Betrag (kein Drift).
 - **`SequenceLogSsiValidator` (`ssi.rs`):**
   - `CommittedWrites { keys: AHashMap<Vec<u8>, u64>, seq_index: BTreeMap<u64, SeqBucket> }` + `pruned_through: AtomicU64`.
