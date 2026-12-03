@@ -85,6 +85,7 @@ pub use contextra_types::{
     types::{self, DocId, TenantId, TxId, TOMBSTONE_BIT},
 };
 
+mod committed;
 pub mod seq_log;
 pub mod snapshot;
 pub mod ssi;
@@ -95,5 +96,5 @@ pub use snapshot::{
     Blocker, ReapPolicy, Reaped, RegistrationId, RegistrationKind, RevokeReport, SnapshotGuard,
     SnapshotRegistry, SnapshotRegistryConfig,
 };
-pub use ssi::{PruningBlockerInfo, ReadSet, SequenceLogSsiValidator, SsiValidator};
+pub use ssi::{PruningBlockerInfo, ReadSet, Registration, SequenceLogSsiValidator, SsiValidator};
 pub use tx_buffer::{IndexOp, StagedKey, StagedOpSize, TxBuffer};

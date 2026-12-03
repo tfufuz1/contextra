@@ -13,6 +13,7 @@
 //! 9. TxBuffer Staging, Sharding, Byte-Budget-Limits und Orphan Reaping.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(deprecated)] // Vertrag von validate_and_record bleibt geprüft
 
 use contextra_mvcc::seq_log::SequenceLog;
 use contextra_mvcc::snapshot::SnapshotRegistry;

@@ -7,6 +7,7 @@
 //! - O(1)-Sichtbarkeitsprüfung von `SeqLogEntry::is_visible`.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
+#![allow(deprecated)] // Vertrag von validate_and_record bleibt geprüft
 
 use contextra_mvcc::{SeqLogEntry, SnapshotRegistry};
 use contextra_types::DocId;

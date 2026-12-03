@@ -5,6 +5,7 @@
 //! SSI-Validator die zweite Transaktion deterministisch abbricht.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(deprecated)] // Vertrag von validate_and_record bleibt geprüft
 
 use contextra_mvcc::{ContextraError, SequenceLogSsiValidator, SsiValidator, TxBuffer, TxId};
 

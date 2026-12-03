@@ -378,6 +378,10 @@ Vollständiger Wortlaut und Historie `D-01`…`D-45`: [`docs/ENTSCHEIDUNGEN.md`]
 - **Normänderung:** `contextra-sync` und `contextra-mvcc` schalten auf das eigene Cfg **`contextra_loom`** (`RUSTFLAGS="--cfg contextra_loom"`). Dies präzisiert `D-02` („`cfg(loom)`“), die Loom-Zeile in §3.1 und jede Nennung von `--cfg loom` für diese beiden Crates (§8.1, `crates/contextra-mvcc/{AGENTS,SPEC}.md` `DEC-04`).
 - **Nicht umfasst:** `store`, `engine`, `vector`, `testkit` und `db` behalten ihre crate-eigenen `cfg(loom)`-Pfade, bis ihre Pakete migrieren; `check-cfg` führt beide Namen, der Runner wählt das Cfg je Crate.
 
+**Erratum `E-45` (2026-12-03, Basis `HEAD 5e6017a09`) — Commit-Register mit Per-Key-Historie (`D-40`):**
+- **Beleg:** Mit dem in `D-40` genannten Modell `exact: BTreeMap<Key, u64>` geht beim Überschreiben die ältere Sequenz verloren; `forget_range` des jüngeren Commits erzeugte dann einen False Negative (`INV-MVCC-SSI-1`). Die bisherige Rekonstruktion durchsuchte ältere Buckets linear (`crates/contextra-mvcc/src/ssi.rs:424-439` am `HEAD e0888142e`; `D-40` verbietet Historien-Scans). Test `forget_range_keeps_older_commit_of_same_key`, `tests/ssi_forget_oracle.rs`.
+- **Normänderung:** `exact: BTreeMap<Bytes, VecDeque<u64>>` (alle ungeprunten Sequenzen je Key), Index `by_seq: BTreeMap<u64, Vec<Bytes>>`, `coarse_by_seq: BTreeMap<u64, {seq_lo, Vec<Bytes>}>`. Die Kapazität zählt `(Key, Sequenz)`-Paare plus Präfixe. `forget_range` und Prune bleiben `O(R · log K)`.
+
 **Abgelöste Alt-Einträge (`SUPERSEDED`):** `ADR A–G` (Compliance-/Regulated-Teile), `D-01` (`Regulated`-Teil), `D-05` (Compliance/`mlock`-Teil), `D-16`, `D-23` (`MediaResidue`/`StoreLedger`), `D-24`, `D-25`, `DeletionProof`, `MediaScrub`, `E-32`, `E-34…E-42`. **Präzisiert/Integriert:** `D-01` (`delete` = Retire, `erase(Purged)` = G3 auf Dateisystemebene), `D-02…D-04`, `D-06…D-15`, `D-17`, `D-18`, `D-19` (`ResolvedScope`-Migration ohne Alt-`Purger`), `D-20…D-22`, `D-26` (abgeschlossen als Dauerlösung Option B), `E-34` (Erratum zur Löschkette), `E-FSYNC-1` (in R-4).
 
 ---
