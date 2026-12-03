@@ -15,10 +15,6 @@
 
 ## §2 Offene Arbeitspakete
 
-- [ ] **`WP-02b` (`R1.2`) — echte Loom-Modelle**
-  - **Spezifikation:** Modelle für (a) `SnapshotRegistry` register/drop vs. `min_active_snapshot`-Lesen (Invariante: Min niemals > aktiver Pin), (b) `CommittedWrites`-Publish vs. SSI-Validate (kein verpasster Konflikt), (c) `SequenceLog` Allokation (lückenlos, monoton). Jedes Modell importiert **Produktionscode** (keine Kopien).
-  - **Gate:** `loom__mvcc` ≥ 3 Modelle PASS.
-
 - [ ] **`WP-04` (`R2.1`) — `ReadSet::record_prefix`-Vertrag**
   - **Spezifikation:** `record_prefix` (`S-05`) wird von `store::scan_prefix_tracked` genutzt (Phantom-Schutz: Insert in den gelesenen Prefix nach Snapshot ⇒ SSI-Konflikt; Proptest gegen Oracle).
   - **Gate:** `cargo clippy -p contextra-mvcc --all-targets -- -D warnings`; TSan bleibt PASS.
