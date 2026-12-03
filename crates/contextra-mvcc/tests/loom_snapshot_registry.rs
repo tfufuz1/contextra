@@ -7,6 +7,7 @@
 
 #[cfg(contextra_loom)]
 mod loom_tests {
+    use contextra_mvcc::tx_buffer::TxBufferConfig;
     use contextra_mvcc::types::{DocId, TenantId, TxId};
     use contextra_mvcc::{
         IndexOp, ReadSet, SequenceLog, SequenceLogSsiValidator, SnapshotRegistry, SsiValidator,
@@ -248,6 +249,68 @@ mod loom_tests {
             buffer.discard(tx);
             assert_eq!(buffer.staged_bytes(), 0);
             assert_eq!(buffer.len(), 0);
+        });
+    }
+
+    // Eine am Budget gescheiterte stage_kv-Operation ist zu keinem Zeitpunkt sichtbar.
+    #[test]
+    fn test_loom_rejected_stage_kv_is_never_visible() {
+        model(|| {
+            let config = TxBufferConfig {
+                max_ops_per_tx: 0,
+                ..TxBufferConfig::default()
+            };
+            let buffer = Arc::new(TxBuffer::<(Vec<u8>, Vec<u8>)>::new_with_config_ext(
+                1,
+                std::time::Duration::from_secs(30),
+                config,
+            ));
+            let writer = Arc::clone(&buffer);
+
+            let t1 = thread::spawn(move || {
+                let op = IndexOp::Insert {
+                    doc_id: DocId::from(1u64),
+                    data: (b"k".to_vec(), b"v".to_vec()),
+                };
+                assert!(writer.stage_kv(TxId::new(1), op).is_err());
+            });
+            assert_eq!(buffer.staged_status(b"k"), None);
+            t1.join().unwrap();
+        });
+    }
+
+    // stage_kv gegen reap_orphans_kv: nach Abschluss bleibt kein verwaister Key-Eintrag.
+    #[test]
+    fn test_loom_stage_kv_vs_reap_kv_leaves_no_tracking() {
+        model(|| {
+            let buffer = Arc::new(TxBuffer::<(Vec<u8>, Vec<u8>)>::new_with_config(
+                1,
+                std::time::Duration::ZERO,
+            ));
+            let tx = TxId::new(1);
+            buffer.begin_at(tx, 0);
+            let writer = Arc::clone(&buffer);
+            let reaper = Arc::clone(&buffer);
+
+            let t1 = thread::spawn(move || {
+                let op = IndexOp::Insert {
+                    doc_id: DocId::from(1u64),
+                    data: (b"k".to_vec(), b"v".to_vec()),
+                };
+                writer.stage_kv(tx, op).unwrap();
+            });
+            let t2 = thread::spawn(move || {
+                reaper.reap_orphans_kv_at(u64::MAX);
+            });
+
+            t1.join().unwrap();
+            t2.join().unwrap();
+            if !buffer.has_tx(tx) {
+                assert_eq!(buffer.staged_status(b"k"), None);
+            }
+            buffer.discard_kv(tx);
+            assert_eq!(buffer.staged_status(b"k"), None);
+            assert_eq!(buffer.staged_bytes(), 0);
         });
     }
 }

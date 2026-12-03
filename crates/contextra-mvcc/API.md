@@ -16,7 +16,7 @@
   - `pub use seq_log::{SeqLogChange, SeqLogEntry, SequenceLog};`
   - `pub use snapshot::{Blocker, ReapPolicy, Reaped, RegistrationId, RegistrationKind, RevokeReport, SnapshotGuard, SnapshotRegistry, SnapshotRegistryConfig};`
   - `pub use ssi::{PruningBlockerInfo, ReadSet, SequenceLogSsiValidator, SsiValidator};`
-  - `pub use tx_buffer::{IndexOp, TxBuffer};`
+  - `pub use tx_buffer::{IndexOp, StagedKey, StagedOpSize, TxBuffer};`
 
 ### 2.2 `seq_log` — Sequenz-Log & Sichtbarkeit (`src/seq_log.rs`)
 | Symbol | Signatur / Definition | Vor-/Nachbedingungen & Fehler | Thread-Safety & Determinismus |
@@ -47,9 +47,9 @@
 | Konstanten | `STAGING_ENTRY_OVERHEAD_BYTES = 32`, `DEFAULT_SHARD_COUNT = 64`, `DEFAULT_MAX_OPS_PER_TX = 10_000`, `DEFAULT_MAX_READ_SET_KEYS = 100_000`, `DEFAULT_MAX_TX_STAGED_BYTES = 16 MiB`, `DEFAULT_MAX_TOTAL_STAGED_BYTES = 256 MiB` | Sicherheitsgrenzen gegen OOM | `Sync` |
 | `TxBufferConfig` | `pub struct TxBufferConfig { tx_timeout, max_active_tx, max_ops_per_tx, max_tx_staged_bytes, max_total_staged_bytes }` | `Default` nutzt obige Konstanten (`tx_timeout = 30s`, `max_active_tx = 64`) | `Clone`, `Serialize`, `Deserialize` |
 | `IndexOp<T: Clone>` | `#[non_exhaustive] pub enum IndexOp<T: Clone> { Insert { doc_id: DocId, data: T }, Delete { doc_id: DocId, data: Option<T> } }` | `doc_id(&self) -> DocId`, `estimated_bytes(&self) -> usize` (für `T: StagedOpSize`) | `Send + Sync` wenn `T: Send + Sync` |
-| `StagedOpSize` | `pub trait StagedOpSize { fn staged_bytes(&self) -> usize; }` | Impl. für `Vec<T>`, `(Vec<u8>, Vec<u8>)`, `String`, `usize`, `u64`, `u8` | – |
+| `StagedOpSize` | `pub trait StagedOpSize { fn staged_bytes(&self) -> usize; }` | Impl. für `Vec<T>`, `Bytes`, `(Bytes, Bytes)`, `(Vec<u8>, Vec<u8>)`, `String`, `usize`, `u64`, `u8` | – |
 | `TxBuffer<T: Clone>` | `new()`, `new_with_config(...)`, `new_with_config_ext(...)`, `new_with_clock_and_config(...)`, `new_with_time_fn_and_config(...)`, `with_clock(...)`, `with_time_fn(...)`, `clock()`, `staged_bytes()`, `has_tx(tx)`, `begin[_at](tx, ...)`, `register_read(...)`, `try_register_read(...) -> Result<()>`, `record_read(...)`, `min_read_snapshot()`, `get_read_set(tx)`, `read_set(tx)`, `stage(tx, op) -> Result<()>`, `stage_bounded(tx, op) -> Result<()>`, `stage_many(tx, ops) -> Result<()>`, `validate_pending_ops(tx) -> Result<()>`, `drain(tx) -> Vec<IndexOp<T>>`, `discard(tx)`, `len()`, `is_empty()`, `reap_orphans[_at]`, `reap_orphans_bounded[_at]`, `get_ops(tx)`, `tx_timeout()` | `stage*` / `try_register_read` lehnen Budget-/Limit-Überschreitungen typisiert ab (`ContextraError`); `drain`/`discard` geben `global_staged_bytes` frei | Sharded `contextra_sync::RwLock`; niemals > 1 Shard-Lock gleichzeitig; Multi-Shard-Iteration strikt `0..N-1` |
-| `TxBuffer<(Vec<u8>, Vec<u8>)>` | `stage_kv(&self, tx: TxId, op: IndexOp<(Vec<u8>, Vec<u8>)>) -> Result<()>`, `drain_kv(&self, tx: TxId) -> Vec<IndexOp<(Vec<u8>, Vec<u8>)>>`, `discard_kv(&self, tx: TxId)`, `is_key_staged_for_tx(&self, tx_id: TxId, key: &[u8]) -> bool`, `staged_status(&self, key: &[u8]) -> Option<bool>` | Read-your-own-writes & Key-Staging-Tracking über `key_shards` | Bei `stage_kv`-Fehler wird `key_shards` zurückgerollt |
+| `TxBuffer<T: StagedOpSize + StagedKey>` (`StagedKey`: `(Vec<u8>, Vec<u8>)`, `(Bytes, Bytes)`) | `stage_kv`, `drain_kv`, `discard_kv`, `reap_orphans_kv()`, `reap_orphans_kv_at(now)`, `reap_orphans_kv_bounded_at(max, now)`, `is_key_staged_for_tx`, `staged_status` | Read-your-own-writes über `key_shards`; KV-Puffer müssen mit den `*_kv`-Reapern geräumt werden, sonst bleibt Key-Tracking stehen | `stage_kv` trägt erst nach erfolgreichem `stage` ein; abgelehnte Operationen sind nie sichtbar |
 
 ### 2.5 `ssi` — Serializable Snapshot Isolation (`src/ssi.rs`)
 | Symbol | Signatur / Definition | Vor-/Nachbedingungen & Fehler | Thread-Safety & Determinismus |

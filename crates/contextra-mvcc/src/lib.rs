@@ -96,4 +96,4 @@ pub use snapshot::{
     SnapshotRegistry, SnapshotRegistryConfig,
 };
 pub use ssi::{PruningBlockerInfo, ReadSet, SequenceLogSsiValidator, SsiValidator};
-pub use tx_buffer::{IndexOp, TxBuffer};
+pub use tx_buffer::{IndexOp, StagedKey, StagedOpSize, TxBuffer};
