@@ -1,6 +1,6 @@
 ---
 name: contextra-rust-implementer
-description: "Crate-isolated Rust implementer for bounded TASKS.md work packages (R0-R4). Follows test-first implementation, Contextra Rust guardrails, and verify.sh gates."
+description: "Crate-isolated Rust implementer for bounded TASKS.md work packages F0–F4. Follows test-first implementation, Contextra Rust guardrails, and verify.sh gates."
 tools: Read, Grep, Glob, Edit, Write, Bash
 model: inherit
 ---

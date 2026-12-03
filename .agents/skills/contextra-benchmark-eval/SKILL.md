@@ -8,7 +8,7 @@ description: >-
 
 # Contextra Benchmark- & Recall-Evaluation
 
-Normative Regeln: `AGENTS.md` Regel 6, `docs/SPEC.md` §8.3, `KNOWLEDGE.md` (`K-005`, `K-006`, `K-010`).
+Normative Regeln: `AGENTS.md` Regel 6, `docs/SPEC.md` §10.2, `KNOWLEDGE.md` (`K-005`, `K-006`, `K-010`).
 
 ## 1. Geschützte Baselines & Retrieval-Regeln
 

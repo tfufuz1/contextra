@@ -1,9 +1,11 @@
 # PLAN.md — `contextra-arch-tests` (`tests/arch`, Implementierungs- & Gate-Spezifikation)
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > **Stand:** 2026-12-02 · **Basis-HEAD:** `b792f7f32`
 > **Ring / Klasse / Reife:** Tooling / Klasse T (`tests/arch/Cargo.toml`) · **Unsafe-Politik:** `#![forbid(unsafe_code)]` / Workspace-Lint `unsafe_code = deny`
 > **Normative Rangfolge (`docs/SPEC.md` §2):**
-> 1. `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`: §3.1, §3.2, §4 `R-2`, §8.1, §9 `R0.1`/`R0.2`/`R0.3b`/`R2.4`/`R3.1`)
+> 1. `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`: §3.1, §3.2, §4 `R-2`, §8.1, §9 `F0.5`/`F1.1`/`F1.7`/`F3.1`/`F0.2`)
 > 2. `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-27`, `D-28`, `D-32`)
 > 3. `capabilities.toml` (verbindliche Ring-Hierarchie 0→1→2→3→4, erlaubte Kanten & Unsafe-Inseln)
 > 4. Verifizierter Codebestand in `tests/arch/` am `HEAD b792f7f32`
@@ -16,18 +18,18 @@
 ## §1 Verifizierte Baseline & Quellen-Traceability (`HEAD b792f7f32`)
 
 ### 1.1 Verifizierter Ist-Stand (`tests/arch/`)
-- **CI-Anbindung (`R0.1`):** `.github/workflows/ci.yml` wurde in Commit `faa991a9d` bereits angelegt; `tests/arch/tests/arch.rs` prüft `ring_regeln_gelten` und `unsafe_nur_in_inseln`.
+- **CI-Anbindung (`F0.5`):** `.github/workflows/ci.yml` wurde in Commit `faa991a9d` bereits angelegt; `tests/arch/tests/arch.rs` prüft `ring_regeln_gelten` und `unsafe_nur_in_inseln`.
 - **Offener Drift in `tests/arch/src/lib.rs` am `HEAD b792f7f32`:**
   - `src/lib.rs:10` referenziert noch veraltet `docs/REDUCTION_SPEC.md` und `engine` als Ring 2 (normativ laut `docs/SPEC.md` §3.1: `contextra-engine` ist **Ring 3**; `RING_TABLE` in `:45` führt bereits `Ring::Ring3`).
-  - `RING_TABLE` (`:27-51`) listet noch die Rückbau-Crates `contextra-durable-fs` (`:35`), `contextra-ingest` (`:44`) und `contextra-db` (`:46`), welche in `R0.2`, `R0.3b` und `R2.4` entfallen.
-  - `ALLOWLIST` (`:57-59`) enthält noch `("contextra-text", "tokio")` bis zum Abschluss von `R0.3a`.
+  - `RING_TABLE` (`:27-51`) listet noch die Rückbau-Crates `contextra-durable-fs` (`:35`), `contextra-ingest` (`:44`) und `contextra-db` (`:46`), welche in `F1.1`, `F1.7` und `F3.1` entfallen.
+  - `ALLOWLIST` (`:57-59`) enthält noch `("contextra-text", "tokio")` bis zum Abschluss von `F1.2`.
   - Root-Altlasten `tests/layering.rs` & `tests/unsafe_islands.rs` (falls noch im Repo-Root vorhanden) laut `docs/SPEC.md` §3.2 Nr. 5 bereinigen; zudem Abgleich zwischen `tests/arch/src/lib.rs` und `capabilities.toml` sicherstellen (inkl. AST-/Token-freier Erkennung von `unsafe` statt Kommentar-Fehlalarm `store=1` in `G-05`).
 
 ### 1.2 Quellen- & Befund-Traceability
 | Quelle & ID | Befund / Vorgabe für `tests/arch` | Ziel-WP | `TASKS.md` |
 | --- | --- | --- | --- |
-| Fehlerinventar `G-05` · Audit `G-05` · `SPEC` §3.2 #5, §4 `R-2`, §8.1 | `tests/arch` als CI-Gate gegen `capabilities.toml` schärfen, Alt-Verweise (`REDUCTION_SPEC.md`, Root-`tests/{layering,unsafe_islands}.rs`) bereinigen, Kommentar-/String-Fehlalarme bei `unsafe`-Prüfung vermeiden | `WP-ARCH-01` | `R0.1` |
-| Fehlerinventar `B-05`, `M-07` · Audit `P-07` · `SPEC` §3.1, §3.2 `D-27`/`D-28`/`D-32` | Synchronisation von `RING_TABLE` / `capabilities.toml` / `ALLOWLIST` bei Rückbau (`durable-fs` `R0.2`, `text`/`tokio` `R0.3a`, `ingest` `R0.3b`, `db` `R2.4`) und Aufnahme von `infer-ollama` / `infer-onnx` (`R3.1`) | `WP-ARCH-02` | `R0.2`–`R3.1` |
+| Fehlerinventar `G-05` · Audit `G-05` · `SPEC` §3.2 #5, §4 `R-2`, §8.1 | `tests/arch` als CI-Gate gegen `capabilities.toml` schärfen, Alt-Verweise (`REDUCTION_SPEC.md`, Root-`tests/{layering,unsafe_islands}.rs`) bereinigen, Kommentar-/String-Fehlalarme bei `unsafe`-Prüfung vermeiden | `WP-ARCH-01` | `F0.5` |
+| Fehlerinventar `B-05`, `M-07` · Audit `P-07` · `SPEC` §3.1, §3.2 `D-27`/`D-28`/`D-32` | Synchronisation von `RING_TABLE` / `capabilities.toml` / `ALLOWLIST` bei Rückbau (`durable-fs` `F1.1`, `text`/`tokio` `F1.2`, `ingest` `F1.7`, `db` `F3.1`) und Aufnahme von `infer-ollama` / `infer-onnx` (`F0.2`) | `WP-ARCH-02` | `F1.1`–`F0.2` |
 
 ---
 
@@ -45,7 +47,7 @@
 
 ## §3 Arbeitspakete (`WP-ARCH-01` … `WP-ARCH-02`)
 
-### `WP-ARCH-01` — Gate-Härtung & Doku-/Altlastenbereinigung (`TASKS.md`: `R0.1`)
+### `WP-ARCH-01` — Gate-Härtung & Doku-/Altlastenbereinigung (`TASKS.md`: `F0.5`)
 - **Scope:** `tests/arch/src/lib.rs`, `tests/arch/tests/arch.rs`, ggf. verwaiste Root-`tests/{layering,unsafe_islands}.rs`.
 - **Maßnahmen:**
   1. Veralteten Kommentar `docs/REDUCTION_SPEC.md` / „Ring 2“ in `src/lib.rs:10-11` durch `docs/SPEC.md` §3.1 (`MSA v3.2`) und `capabilities.toml` ersetzen.
@@ -53,12 +55,12 @@
   3. Verifizieren, dass `tests/arch` als fester Schritt in `.github/workflows/ci.yml` und `./scripts/verify.sh` grün läuft.
 - **Gate:** `cargo test -p contextra-arch-tests --locked` und `cargo clippy -p contextra-arch-tests --all-targets -- -D warnings`.
 
-### `WP-ARCH-02` — Synchronisation bei Crate-Rückbau & Ring-2-Aufnahme (`TASKS.md`: `R0.2`, `R0.3a`, `R0.3b`, `R2.4`, `R3.1`)
+### `WP-ARCH-02` — Synchronisation bei Crate-Rückbau & Ring-2-Aufnahme (`TASKS.md`: `F1.1`, `F1.2`, `F1.7`, `F3.1`, `F0.2`)
 - **Scope:** `tests/arch/src/lib.rs` (`RING_TABLE`, `ALLOWLIST`), synchron mit `capabilities.toml` im jeweiligen Rückbau-/Integrations-PR.
 - **Maßnahmen:**
-  - `R0.2`: `contextra-durable-fs` aus `RING_TABLE` & `capabilities.toml` entfernen (`D-27`).
-  - `R0.3a`: `("contextra-text", "tokio")` aus `ALLOWLIST` (`src/lib.rs:57-59`) nach Abschluss der `text/erasure.rs`-Entschlackung entfernen.
-  - `R0.3b`: `contextra-ingest` aus `RING_TABLE` & `capabilities.toml` entfernen (`D-32`).
-  - `R2.4`: `contextra-db` aus `RING_TABLE` & `capabilities.toml` entfernen (`D-28`).
-  - `R3.1`: `contextra-infer-ollama` und `contextra-infer-onnx` (Ring 2/A, `may_depend_on = ["contextra-ports", "contextra-types"]`) in `capabilities.toml` verankern und gegen `RING_TABLE` verifizieren (`B-05`, `D-32`).
+  - `F1.1`: `contextra-durable-fs` aus `RING_TABLE` & `capabilities.toml` entfernen (`D-27`).
+  - `F1.2`: `("contextra-text", "tokio")` aus `ALLOWLIST` (`src/lib.rs:57-59`) nach Abschluss der `text/erasure.rs`-Entschlackung entfernen.
+  - `F1.7`: `contextra-ingest` aus `RING_TABLE` & `capabilities.toml` entfernen (`D-32`).
+  - `F3.1`: `contextra-db` aus `RING_TABLE` & `capabilities.toml` entfernen (`D-28`).
+  - `F0.2`: `contextra-infer-ollama` und `contextra-infer-onnx` (Ring 2/A, `may_depend_on = ["contextra-ports", "contextra-types"]`) in `capabilities.toml` verankern und gegen `RING_TABLE` verifizieren (`B-05`, `D-32`).
 - **Gate:** `cargo test -p contextra-arch-tests --locked` nach jedem dieser PRs grün (`0 violations`).

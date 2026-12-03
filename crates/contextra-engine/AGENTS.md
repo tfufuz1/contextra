@@ -1,5 +1,7 @@
 # AGENTS.md — `contextra-engine`
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > Crate-spezifische Governance. Ergänzt `/AGENTS.md`. Bei Widerspruch gilt `docs/SPEC.md` §2: `docs/SPEC.md` (MSA v3.2) → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am `HEAD` → Crate-Doku.
 
 | Merkmal | Wert |
@@ -9,7 +11,7 @@
 | Unsafe | verboten (`#![forbid(unsafe_code)]`) |
 | Interne Abhängigkeiten (`docs/SPEC.md` §3.1) | `contextra-checkpoint`, `contextra-graph`, `contextra-mvcc`, `contextra-ports`, `contextra-rank`, `contextra-store`, `contextra-text`, `contextra-types`, `contextra-vector` |
 | Features (SOLL) | `default = []`, `reranking`, `background-maintenance`, `entity-extraction`, `auto-extraction-opt-out`, `graph-connectivity-health`, temporär `commit-v2` |
-| Konsumenten | Übergangsweise `contextra-db` (Entfernung `R2.4`, `D-28`), danach direkt `contextra`, `contextra-bench` |
+| Konsumenten | Übergangsweise `contextra-db` (Entfernung `F3.1/F3.3`, `D-28`), danach direkt `contextra`, `contextra-bench` |
 | Implementierungsspezifikation (verbindlich, disjunktiv) | [PLAN.md](PLAN.md) *(Sub-Spezifikation aus `docs/SPEC.md` MSA v3.2, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` & `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`)* |
 | Testbefehl | `cargo test -p contextra-engine --locked` |
 
@@ -27,7 +29,7 @@
 - **Ehrliche Löschung (`D-34` Rev. 6, `docs/SPEC.md` §5):** `src/erasure/*` und `erasure_worker.rs` bleiben als schlanker Löschkern erhalten; `LicenseGate` und `ErasureProfile::Regulated` entfallen. `delete` atomar (Retire), `erase` über `StoreErasureKernel` + `LayerRegistry` (`TextErasure`/`HnswErasure`/`GraphErasure`), `drop_collection` über `drop_collection_with_erasure` (`D-06`), `compact()` explizit.
 - **Einheitlicher Mandanten-Keyspace (`D-37`):** `TenantId::DEFAULT = TenantId(1)` (`TenantId(0)` bleibt `TenantId::SYSTEM`); `collection()` delegiert an `collection_for_tenant(..., TenantId::DEFAULT)`; alle Keys unter `t:{tenant_id}:`.
 - **Locks (`DEC-14`):** Hierarchie `L0 collections` < `L1 consolidation_guard` < `L2 kv_locks (lock_many_sorted)` < `L3 parking_lot-Blätter` (L3 nie über `.await`).
-- **Query-Hot-Path (`docs/SPEC.md` §7.2):** `PinGuard` vor Signalen, `FilterIndex` (`RoaringBitmap`), `Vector ∥ Text`, gewichtetes RRF (`60.0 / 1.0 / 0.65 / 0.35`), exakt 1× Hydration nach RRF, `supersedes` unter `seq` (nie `u64::MAX`).
+- **Query-Hot-Path (`docs/SPEC.md` §8.2):** `PinGuard` vor Signalen, `FilterIndex` (`RoaringBitmap`), `Vector ∥ Text`, gewichtetes RRF (`60.0 / 1.0 / 0.65 / 0.35`), exakt 1× Hydration nach RRF, `supersedes` unter `seq` (nie `u64::MAX`).
 - **Id-Vergabe:** Nur über `TxAllocator` (`INV-E8`).
 - **Persistenzformate:** Änderungen an `CommitIntent`, Intent-Keys, `__meta:dimension`, `__col_idx:` oder Export-Schema `1.0` nur additiv mit Migration + Fixture + Test.
 

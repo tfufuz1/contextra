@@ -1,5 +1,7 @@
 # AGENTS.md — `contextra-types`
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > Crate-spezifische Sync- & Governance-Regeln. Ergänzen `/AGENTS.md` und `/CLAUDE.md`. Bei Widerspruch gilt die Rangfolge aus `docs/SPEC.md` §2: Norm (`docs/SPEC.md`) → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am `HEAD` → Crate-Doku.
 
 | Merkmal | Wert |
@@ -26,7 +28,7 @@
 - `#![forbid(unsafe_code)]` und Zero-Panic (`unwrap`/`expect`/`panic!`/`[]` verboten in Produktionscode).
 - `ContextraError`: neue Varianten ausschließlich am Ende anhängen (`#[non_exhaustive]`); Zielgröße `size_of::<ContextraError>() <= 24` (`DEC-01`).
 - Beide Varianten von `docid-128` müssen kompilieren und testen (`--no-default-features` und `--features docid-128`).
-- `bincode` darf nach `WP-02` (`R1.1`) nicht mehr verwendet werden.
+- `bincode` darf nach `WP-02` (`F1.3`) nicht mehr verwendet werden.
 
 ## 3. Synchronisations-Trigger-Matrix (im selben PR)
 | Auslöser | Pflicht-Update |

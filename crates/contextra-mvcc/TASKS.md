@@ -1,5 +1,7 @@
 # TASKS.md — contextra-mvcc (Ring 0 / `#![forbid(unsafe_code)]`)
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > **Stand:** 2026-12-02 · **Basis-HEAD:** `ffd75a6b0` · **Evidenz:** `evidence/bench-20261202T011303Z-b792f7f32/` · Quelle: `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` · Normen: `docs/SPEC.md` §4/§9, `docs/ENTSCHEIDUNGEN.md` · **Detail-Spezifikation:** [`PLAN.md`](PLAN.md) §5 · Leseweg: `AGENTS.md` → `TASKS.md` → `PLAN.md` → `src/`.
 >
 > **Pflegeregeln:** ein Paket je Zyklus · nach grünem Gate Paket entfernen + `PROGRESS.log` · Rot-vor-Grün · neue Befunde zuerst hier eintragen.
@@ -15,11 +17,11 @@
 
 ## §2 Offene Arbeitspakete
 
-- [ ] **`WP-04` (`R2.1`) — `ReadSet::record_prefix`-Vertrag**
+- [ ] **`WP-04` (`F3.2`) — `ReadSet::record_prefix`-Vertrag**
   - **Spezifikation:** `record_prefix` (`S-05`) wird von `store::scan_prefix_tracked` genutzt (Phantom-Schutz: Insert in den gelesenen Prefix nach Snapshot ⇒ SSI-Konflikt; Proptest gegen Oracle).
   - **Gate:** `cargo clippy -p contextra-mvcc --all-targets -- -D warnings`; TSan bleibt PASS.
 
-- [ ] **`WP-06` (`R2.1`, `D-40`, `E-43`) — Historie-unabhängige SSI-Validierung (`P-13`)**
+- [ ] **`WP-06` (`F3.2`, `D-40`, `E-43`) — Historie-unabhängige SSI-Validierung (`P-13`)**
   - **Befund:** `ssi.rs:912` (alle Buckets je Read), `ssi.rs:947` → `seq_log.rs:463-483` (Log-Vollscan je Read), `ssi.rs:982` (alle Keys je Präfix), `ssi.rs:1041-1044`; `validate_disjoint` 10/100/1000 = 0,45/6,6/97 µs. `with_sequence_log` ohne Produktionsaufrufer.
   - **Spezifikation:** [`PLAN.md`](PLAN.md) `WP-06` (präzisiert `WP-03` C / `WP-04`).
   - **Gate:** `validate_disjoint/1000` ≤ 30 µs · `ssi_validation_by_history_len` 1M/1k ≤ 2,0× und ≤ 4 µs · `ssi_commit_throughput` ≤ 250 ns.

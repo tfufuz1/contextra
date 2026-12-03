@@ -1,5 +1,7 @@
 # PLAN.md — `contextra-graph` (Implementierungsspezifikation)
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 - **Stand:** 2026-12-02
 - **Basis-HEAD:** `b792f7f32` (Detail-Analyse `7c4f50b80`)
 - **Normative Rangfolge (`docs/SPEC.md` §2):**
@@ -16,12 +18,12 @@
 ### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
 | Quelle & ID | Befund / Vorgabe für `contextra-graph` | Ziel-WP | `TASKS.md` |
 | --- | --- | --- | --- |
-| `SPEC` §4 `R-9` | `autotests = false` (`Cargo.toml:8`, `[[test]] = 1` `integration.rs` ab `faa991a9d` umgesetzt); Orphans `contract.rs`/`storage.rs`, optionale Core-Deps & `docid-128`-Forwarding bereinigen | `GR-01` | `R0.1` |
-| Fehlerinventar `G-03` · `SPEC` §4 `R-7`, `D-33` | `scc` (`RUSTSEC-2026-0205`) in `hyperedge.rs` durch `BTreeMap` ersetzen | `GR-02` | `R0.2` |
-| Fehlerinventar `M-07` · `SPEC` §3.2 #2, §5, `D-34` Rev. 6 (`E-34`) | `purger.rs` (`GraphPurger`) entfernen; schlankes `GraphErasure` (`tombstone` + `compact` + `GraphScanner`) für `LayerRegistry` | `GR-03` | `R0.3a` |
-| Fehlerinventar `M-07` · `SPEC` §3.2 `D-33` | ~4,9k LOC tote Module (`apprh/`, `session_dag.rs`, `tl_hfd/`, `consistency_enforcement.rs`, `edge_reinforcement*`, `entity_extraction.rs`, `provider.rs`, `provenance.rs`, `hyperedge_suggest.rs`, `ppr_stream.rs`) löschen | `GR-04` | `R0.3b` |
-| Fehlerinventar `G-03` · `SPEC` §4 `R-7` | `bincode` (`RUSTSEC-2025-0141`) entfernen → handgeschriebene LE-Codecs `CGE3`/`CGP3`/`CGH3` + 0.1.0-Format-Cut-Rebuild | `GR-05` | `R1.3` |
-| Fehlerinventar `P-03`, `P-04`, `G-04` · Audit `B-03`, `P-01`, `WP-P0-4`, `WP-13` · `SPEC` §4 `R-1`, §7.5, §8.3 | `CsrBase` + `GraphDelta` + `GraphWriterState` (`O(E·(N+E))` → amortisiert `O(1)`); Zero-Copy-`SnapshotGraphView` für PPR; 0 `.expect()` in `cow.rs:176,183,283`; 3 Release-Tests in `049_stress__graph.log` beheben | `GR-06`–`GR-09` | `R2.3a` |
+| `SPEC` §4 `R-9` | `autotests = false` (`Cargo.toml:8`, `[[test]] = 1` `integration.rs` ab `faa991a9d` umgesetzt); Orphans `contract.rs`/`storage.rs`, optionale Core-Deps & `docid-128`-Forwarding bereinigen | `GR-01` | `F0.5` |
+| Fehlerinventar `G-03` · `SPEC` §4 `R-7`, `D-33` | `scc` (`RUSTSEC-2026-0205`) in `hyperedge.rs` durch `BTreeMap` ersetzen | `GR-02` | `F1.1` |
+| Fehlerinventar `M-07` · `SPEC` §3.2 #2, §5, `D-34` Rev. 6 (`E-34`) | `purger.rs` (`GraphPurger`) entfernen; schlankes `GraphErasure` (`tombstone` + `compact` + `GraphScanner`) für `LayerRegistry` | `GR-03` | `F1.2` |
+| Fehlerinventar `M-07` · `SPEC` §3.2 `D-33` | ~4,9k LOC tote Module (`apprh/`, `session_dag.rs`, `tl_hfd/`, `consistency_enforcement.rs`, `edge_reinforcement*`, `entity_extraction.rs`, `provider.rs`, `provenance.rs`, `hyperedge_suggest.rs`, `ppr_stream.rs`) löschen | `GR-04` | `F1.7` |
+| Fehlerinventar `G-03` · `SPEC` §4 `R-7` | `bincode` (`RUSTSEC-2025-0141`) entfernen → handgeschriebene LE-Codecs `CGE3`/`CGP3`/`CGH3` + 0.1.0-Format-Cut-Rebuild | `GR-05` | `F3.7` |
+| Fehlerinventar `P-03`, `P-04`, `G-04` · Audit `B-03`, `P-01`, `WP-P0-4`, `WP-13` · `SPEC` §4 `R-1`, §7.5, §8.3 | `CsrBase` + `GraphDelta` + `GraphWriterState` (`O(E·(N+E))` → amortisiert `O(1)`); Zero-Copy-`SnapshotGraphView` für PPR; 0 `.expect()` in `cow.rs:176,183,283`; 3 Release-Tests in `049_stress__graph.log` beheben | `GR-06`–`GR-09` | `F3.7` |
 
 ---
 
@@ -47,15 +49,15 @@
 
 | ID | Komponente / Stelle | IST-Problem (Beleg) | Maßnahme & Trade-off | Prio | MSA-Ref | Ziel-WP |
 |---|---|---|---|---|---|---|
-| **GR-01** | `tests/` (54 Binaries), Orphans, `Cargo.toml` | 54 Test-Executables (`9m 40s` Link-Zeit), unkompilierte `contract.rs`/`storage.rs`, optionale Core-Deps, `docid-128` nicht weitergeleitet | `autotests = false`, Konsolidierung auf **≤ 8** Test-Binaries; `contract.rs`/`storage.rs` löschen; harte Deps `types`/`ports`; `docid-128` forwarden | **P0** | §4 `R-9`, §9 `R0.1` | **`R0.1`** |
-| **GR-02** | `Cargo.toml:44`, `hyperedge.rs:10,271-275` | `scc = "2"` (`RUSTSEC-2026-0205`) in `RoleInterner` | `RoleInterner` auf `parking_lot::RwLock<RoleInternerTable>` (`BTreeMap<String, RoleId>` + `Vec<String>`) umbauen; `scc` entfernen | **P0** | §4 `R-7`, §9 `R0.2` | **`R0.2`** |
-| **GR-03** | `purger.rs`, neue `erasure.rs` | Legacy-`GraphPurger` (`TxId(u64::MAX)`, Fake-`bytes_freed`); `LayerRegistry` ohne Graph-Layer | `purger.rs` entfernen; schlankes `GraphErasure` (`impl ErasureLayer` mit `tombstone` + `compact` + `GraphScanner`) bereitstellen | **P0** | §3.2 Nr. 2, §5 `D-34` Rev. 6, `E-34`, `R0.3a` | **`R0.3a`** |
-| **GR-04** | 11 tote Module + `reinforcement.rs`/`shadow_hook.rs` | 4.999 LOC toter Ring-0-Code (`D-33`), unnötige Feature-Gates (`apprh-diffusion`, `edge-reinforcement-learning`, `experimental-graph`) | Module, Re-Exports, tote Features, `edge_store`, `consistency_enforcer`, `doc_edge_index` (`doc_to_edges` im Delta reicht) + tote Tests löschen | **P1** | §3.2 Nr. 4 `D-33`, §9 `R0.3b` | **`R0.3b`** |
-| **GR-05** | `Cargo.toml:41`, `graph_persist.rs`, `hyperedge.rs` | `bincode` (`RUSTSEC-2025-0141`) in `Entity`, `PersistedEdgePayload`, `HyperEdge` | Handgeschriebene versionierte LE-Codecs (`b"CGE3"`, `b"CGP3"`, `b"CGH3"`) + CRC-32 + goldene Fixtures + `FormatIncompatible` bei fehlendem Magic-Header (0.1.0-Format-Cut); `bincode` entfernen | **P0** | §4 `R-7`, §9 `R1.3` | **`R1.3`** |
-| **GR-06** | `csr/inner/mod.rs:26-62,176-181`, `cow.rs:176,183,283` | Quadratischer Deep-Clone (`369,5 ms → 17,82 s`), `SIGKILL` bei `100k`, Staging im Snapshot, **3 `.expect()`** in `cow.rs` | Dreiteilung `CsrBase` (`Arc`) + `GraphDelta` (`Arc`, Compact ab `max(4_096, base_edges / 8)`) + `GraphWriterState` (`parking_lot::Mutex`); `Index`/`IndexMut` in `cow.rs` entfernen | **P0** | §1 P2/P5, §4 `R-1`, §7.5 `R-03b` | **`R2.3a`** |
-| **GR-07** | `ppr/snapshot.rs:95-133`, `traversal.rs`, `community.rs` | `compute_ppr_at` baut komplettes `GraphInner` + `compact()` pro Query; fehlende Tie-Breaks | Allokationsfreie `SnapshotGraphView<'_>(&CsrBase, &GraphDelta, seq)`; totale Ordnung `(score desc, EntityId asc)`; wiederverwendbarer Scratch-Buffer | **P0** | §7.5 `R-03a`, §9 `R2.3a` | **`R2.3a`** |
-| **GR-08** | `csr/tests/basic_tests.rs:584-617`, `ppr/tests/context_tests.rs:780` | 3 rote Release-Tests in `049_stress__graph.log` | `#[cfg(debug_assertions)]` auf die 2 Debug-Assert-Tests; Wanduhr-Assertion `>= 50x` in Criterion-Bench (`benches/`) auslagern | **P0** | §7.5 `R-03c`, §9 `R2.3a` | **`R2.3a`** |
-| **GR-09** | `error.rs`, `mutations.rs`, `graph_index/mod.rs`, `graph_persist.rs`, `hyperedge.rs` | Kein `From<GraphError>`; `remove_entity` committet implizit; `rollback_to_tx` No-op; kein `key_prefix`/Hyperedge-Reload; Pop-vor-Persist; TOCTOU-Hyperedge-ID; `pub`-Felder; `[]`-Slicing | `From<GraphError> for ContextraError`; stage-only `remove_entity`; echte `rollback_to_tx`; `csr/keys.rs` + `key_prefix`; Hyperedge-/Queue-Reload; Peek→Persist→Ack; `AtomicU64 next_hyperedge_id`; Loom-/Stress-Tests; `[]` → `.get()` | **P1** | §4 `R-1`/`R-3`, §7.5, §9 `R2.3a` | **`R2.3a`** |
+| **GR-01** | `tests/` (54 Binaries), Orphans, `Cargo.toml` | 54 Test-Executables (`9m 40s` Link-Zeit), unkompilierte `contract.rs`/`storage.rs`, optionale Core-Deps, `docid-128` nicht weitergeleitet | `autotests = false`, Konsolidierung auf **≤ 8** Test-Binaries; `contract.rs`/`storage.rs` löschen; harte Deps `types`/`ports`; `docid-128` forwarden | **P0** | §4 `R-9`, §9 `F0.5` | **`F0.5`** |
+| **GR-02** | `Cargo.toml:44`, `hyperedge.rs:10,271-275` | `scc = "2"` (`RUSTSEC-2026-0205`) in `RoleInterner` | `RoleInterner` auf `parking_lot::RwLock<RoleInternerTable>` (`BTreeMap<String, RoleId>` + `Vec<String>`) umbauen; `scc` entfernen | **P0** | §4 `R-7`, §9 `F1.1` | **`F1.1`** |
+| **GR-03** | `purger.rs`, neue `erasure.rs` | Legacy-`GraphPurger` (`TxId(u64::MAX)`, Fake-`bytes_freed`); `LayerRegistry` ohne Graph-Layer | `purger.rs` entfernen; schlankes `GraphErasure` (`impl ErasureLayer` mit `tombstone` + `compact` + `GraphScanner`) bereitstellen | **P0** | §3.2 Nr. 2, §5 `D-34` Rev. 6, `E-34`, `F1.2` | **`F1.2`** |
+| **GR-04** | 11 tote Module + `reinforcement.rs`/`shadow_hook.rs` | 4.999 LOC toter Ring-0-Code (`D-33`), unnötige Feature-Gates (`apprh-diffusion`, `edge-reinforcement-learning`, `experimental-graph`) | Module, Re-Exports, tote Features, `edge_store`, `consistency_enforcer`, `doc_edge_index` (`doc_to_edges` im Delta reicht) + tote Tests löschen | **P1** | §3.2 Nr. 4 `D-33`, §9 `F1.7` | **`F1.7`** |
+| **GR-05** | `Cargo.toml:41`, `graph_persist.rs`, `hyperedge.rs` | `bincode` (`RUSTSEC-2025-0141`) in `Entity`, `PersistedEdgePayload`, `HyperEdge` | Handgeschriebene versionierte LE-Codecs (`b"CGE3"`, `b"CGP3"`, `b"CGH3"`) + CRC-32 + goldene Fixtures + `FormatIncompatible` bei fehlendem Magic-Header (0.1.0-Format-Cut); `bincode` entfernen | **P0** | §4 `R-7`, §9 `F3.7` | **`F3.7`** |
+| **GR-06** | `csr/inner/mod.rs:26-62,176-181`, `cow.rs:176,183,283` | Quadratischer Deep-Clone (`369,5 ms → 17,82 s`), `SIGKILL` bei `100k`, Staging im Snapshot, **3 `.expect()`** in `cow.rs` | Dreiteilung `CsrBase` (`Arc`) + `GraphDelta` (`Arc`, Compact ab `max(4_096, base_edges / 8)`) + `GraphWriterState` (`parking_lot::Mutex`); `Index`/`IndexMut` in `cow.rs` entfernen | **P0** | §1 P2/P5, §4 `R-1`, §7.5 `R-03b` | **`F3.7`** |
+| **GR-07** | `ppr/snapshot.rs:95-133`, `traversal.rs`, `community.rs` | `compute_ppr_at` baut komplettes `GraphInner` + `compact()` pro Query; fehlende Tie-Breaks | Allokationsfreie `SnapshotGraphView<'_>(&CsrBase, &GraphDelta, seq)`; totale Ordnung `(score desc, EntityId asc)`; wiederverwendbarer Scratch-Buffer | **P0** | §7.5 `R-03a`, §9 `F3.7` | **`F3.7`** |
+| **GR-08** | `csr/tests/basic_tests.rs:584-617`, `ppr/tests/context_tests.rs:780` | 3 rote Release-Tests in `049_stress__graph.log` | `#[cfg(debug_assertions)]` auf die 2 Debug-Assert-Tests; Wanduhr-Assertion `>= 50x` in Criterion-Bench (`benches/`) auslagern | **P0** | §7.5 `R-03c`, §9 `F3.7` | **`F3.7`** |
+| **GR-09** | `error.rs`, `mutations.rs`, `graph_index/mod.rs`, `graph_persist.rs`, `hyperedge.rs` | Kein `From<GraphError>`; `remove_entity` committet implizit; `rollback_to_tx` No-op; kein `key_prefix`/Hyperedge-Reload; Pop-vor-Persist; TOCTOU-Hyperedge-ID; `pub`-Felder; `[]`-Slicing | `From<GraphError> for ContextraError`; stage-only `remove_entity`; echte `rollback_to_tx`; `csr/keys.rs` + `key_prefix`; Hyperedge-/Queue-Reload; Peek→Persist→Ack; `AtomicU64 next_hyperedge_id`; Loom-/Stress-Tests; `[]` → `.get()` | **P1** | §4 `R-1`/`R-3`, §7.5, §9 `F3.7` | **`F3.7`** |
 
 ---
 
@@ -72,7 +74,7 @@
 - Modulzyklus `csr::graph_write::hyperedge → cascade → csr::CsrGraph` wird in `csr/keys.rs` über gemeinsam genutzte Key-Formatter gebrochen.
 - `CsrGraph`-Felder werden `pub(crate)` mit expliziten Read-Accessoren (`config()`, `storage()`, `last_tx_id()`, `inner_read()`).
 
-### 3.2 Dreiteilung des Graph-Zustands (`R-03b`, `docs/SPEC.md` §7.5)
+### 3.2 Dreiteilung des Graph-Zustands (`R-03b`, `docs/SPEC.md` §8.7)
 ```text
 CsrGraph
  ├── inner: Arc<ArcSwap<GraphSnapshot>>          [Lock-freier Reader-Snapshot — NUR committeter Zustand]
@@ -118,54 +120,54 @@ CsrGraph
 
 ## 4. DAG & Cross-Crate-Schnittstellen
 
-### 4.1 Abhängigkeits-DAG (`TASKS.md` / `docs/SPEC.md` §9)
+### 4.1 Abhängigkeits-DAG (`TASKS.md` / `docs/SPEC.md` §11)
 ```text
-R0.1 (Test-Konsolidierung autotests=false, Orphans weg, Deps/docid-128)
+F0.5 (Test-Konsolidierung autotests=false, Orphans weg, Deps/docid-128)
   │
   ▼
-R0.2 (scc → BTreeMap in hyperedge.rs, Cargo.toml-Bereinigung)
+F1.1 (scc → BTreeMap in hyperedge.rs, Cargo.toml-Bereinigung)
   │
   ├───────────────────────────────┐
   ▼                               ▼
-R0.3a (purger.rs weg,             R0.3b (~4,9k LOC tote Module D-33 entfernen)
+F1.2 (purger.rs weg,             F1.7 (~4,9k LOC tote Module D-33 entfernen)
        GraphErasure + Scanner)    │
   │                               │
   └───────────────┬───────────────┘
                   ▼
-R1.3 (LE-Binär-Codecs CGE3/CGP3/CGH3, Golden-Fixtures, bincode raus)
+F3.7 (LE-Binär-Codecs CGE3/CGP3/CGH3, Golden-Fixtures, bincode raus)
   │
   ▼
-R2.3a (CsrBase + GraphDelta + GraphWriterState, SnapshotGraphView,
+F3.7 (CsrBase + GraphDelta + GraphWriterState, SnapshotGraphView,
        0 .expect() in cow.rs, 3 Release-Tests, Commit/Rollback/Keys/Loom)
 ```
 
 ### 4.2 Disjunkte Datei-Ownership über WPs
-- `R0.1` berührt `Cargo.toml` (`[[test]]` + Deps/Features), löscht `src/contract.rs` & `src/storage.rs`, konsolidiert `tests/*.rs` (≤ 8 Binaries).
-- `R0.2` berührt `Cargo.toml` (`scc` raus) & `src/hyperedge.rs` (`RoleInterner`).
-- `R0.3a` löscht `src/purger.rs`, erstellt `src/erasure.rs`, passt `src/lib.rs` (nur `purger` → `erasure`) und `capabilities.fragment.toml` an.
-- `R0.3b` löscht die 11 toten Module (`D-33`) + `src/csr/inner/reinforcement.rs` + `src/ppr/shadow_hook.rs` + zugehörige Integrationstests und entfernt `edge_store` / `consistency_enforcer` / `doc_edge_index` aus `lib.rs`, `Cargo.toml`, `ppr/mod.rs`, `csr/types.rs`, `csr/graph_write/*`, `csr/graph_index/mutations.rs`.
-- `R1.3` erstellt `src/csr/codecs.rs` und `tests/fixtures/*.bin`, ersetzt `bincode` in `Cargo.toml`, `src/csr/graph_persist.rs`, `src/hyperedge.rs`, `src/community/tests.rs`, `src/csr/tests/graph_index_tests.rs`.
-- `R2.3a` baut `src/csr/inner/**`, `src/ppr/**`, `src/csr/keys.rs`, `src/csr/graph_{write,read,index,persist}`, `src/error.rs`, `src/cascade.rs`, `src/community.rs`, `src/percolation.rs`, `src/path_rag/**`, `src/csr/tests/basic_tests.rs`, `src/ppr/tests/context_tests.rs`, `benches/` und `tests/` um.
+- `F0.5` berührt `Cargo.toml` (`[[test]]` + Deps/Features), löscht `src/contract.rs` & `src/storage.rs`, konsolidiert `tests/*.rs` (≤ 8 Binaries).
+- `F1.1` berührt `Cargo.toml` (`scc` raus) & `src/hyperedge.rs` (`RoleInterner`).
+- `F1.2` löscht `src/purger.rs`, erstellt `src/erasure.rs`, passt `src/lib.rs` (nur `purger` → `erasure`) und `capabilities.fragment.toml` an.
+- `F1.7` löscht die 11 toten Module (`D-33`) + `src/csr/inner/reinforcement.rs` + `src/ppr/shadow_hook.rs` + zugehörige Integrationstests und entfernt `edge_store` / `consistency_enforcer` / `doc_edge_index` aus `lib.rs`, `Cargo.toml`, `ppr/mod.rs`, `csr/types.rs`, `csr/graph_write/*`, `csr/graph_index/mutations.rs`.
+- `F3.7` erstellt `src/csr/codecs.rs` und `tests/fixtures/*.bin`, ersetzt `bincode` in `Cargo.toml`, `src/csr/graph_persist.rs`, `src/hyperedge.rs`, `src/community/tests.rs`, `src/csr/tests/graph_index_tests.rs`.
+- `F3.7` baut `src/csr/inner/**`, `src/ppr/**`, `src/csr/keys.rs`, `src/csr/graph_{write,read,index,persist}`, `src/error.rs`, `src/cascade.rs`, `src/community.rs`, `src/percolation.rs`, `src/path_rag/**`, `src/csr/tests/basic_tests.rs`, `src/ppr/tests/context_tests.rs`, `benches/` und `tests/` um.
 
 ### 4.3 Cross-Crate-Schnittstellen (Handoff-Verträge)
 | Gegenüber | Vertrag / Auswirkung (außerhalb des `contextra-graph`-Scopes separat zu koordinieren) |
 |---|---|
 | **`contextra-ports`** | `GraphIndex` (`add_*`, `remove_edge`, `commit`, `rollback*`, `traverse*`, `personalized_page_rank*`), `GraphCollectionMutation` (`relate_n_ary`), `ErasureLayer` + `LayerScanner` (`WitnessLayer::CsrGraph`). |
-| **`contextra-types`** | `Entity`, `EntityId`, `DocId` (`u64` / `u128` unter `docid-128`), `TxId`, `Edge`, `PprConfig`, `ContextraError` (`Serialization` bzw. `FormatIncompatible` bei `R1.3`). |
-| **`contextra-engine`** | • **`R0.3a`:** `contextra_impl/lifecycle.rs` / `collections.rs` registriert `GraphErasure` in `LayerRegistry` (`LayerOrder`: `TextErasure → GraphErasure → HnswErasure → StoreErasureKernel`).<br>• **`R1.3`:** `Collection::open` löst bei `FormatIncompatible` / fehlendem Magic-Header (`CGE3`/`CGP3`/`CGH3`) deterministischen Rebuild aus dem LSM-Primärspeicher aus (`docs/SPEC.md` §4 `R-7`).<br>• **`R2.3a`:** `collections.rs:72,182` nutzt `load_from_storage_with_config` (`key_prefix`), `relate.rs:148,178` delegiert Hyperedge-ID & Keys an `CsrGraph`/`csr::keys`, Aufrufer von `remove_entity` committen explizit (`DEC-05`), `maintenance.rs` ruft `compact()` nach `erase()`. |
+| **`contextra-types`** | `Entity`, `EntityId`, `DocId` (`u64` / `u128` unter `docid-128`), `TxId`, `Edge`, `PprConfig`, `ContextraError` (`Serialization` bzw. `FormatIncompatible` bei `F3.7`). |
+| **`contextra-engine`** | • **`F1.2`:** `contextra_impl/lifecycle.rs` / `collections.rs` registriert `GraphErasure` in `LayerRegistry` (`LayerOrder`: `TextErasure → GraphErasure → HnswErasure → StoreErasureKernel`).<br>• **`F3.7`:** `Collection::open` löst bei `FormatIncompatible` / fehlendem Magic-Header (`CGE3`/`CGP3`/`CGH3`) deterministischen Rebuild aus dem LSM-Primärspeicher aus (`docs/SPEC.md` §4 `R-7`).<br>• **`F3.7`:** `collections.rs:72,182` nutzt `load_from_storage_with_config` (`key_prefix`), `relate.rs:148,178` delegiert Hyperedge-ID & Keys an `CsrGraph`/`csr::keys`, Aufrufer von `remove_entity` committen explizit (`DEC-05`), `maintenance.rs` ruft `compact()` nach `erase()`. |
 
 ---
 
-## 5. Detail-Work-Packages (`R0.1`, `R0.2`, `R0.3a`, `R0.3b`, `R1.3`, `R2.3a`)
+## 5. Detail-Work-Packages (`F0.5`, `F1.1`, `F1.2`, `F1.7`, `F3.7`, `F3.7`)
 
-### `R0.1` — Test-Binary-Konsolidierung (`autotests = false`), Orphans & Manifest-Basis
-1. **Ziel & Norm-Ref:** `docs/SPEC.md` §4 `R-9`, §9 `R0.1`; `DEC-01`, `DEC-02`, `DEC-14`. Reduziert die **54** Integrations-Test-Binaries auf **≤ 8** konsolidierte Binaries, löscht unkompilierte Orphans und härtet `Cargo.toml`-Features.
+### `F0.5` — Test-Binary-Konsolidierung (`autotests = false`), Orphans & Manifest-Basis
+1. **Ziel & Norm-Ref:** `docs/SPEC.md` §4 `R-9`, §9 `F0.5`; `DEC-01`, `DEC-02`, `DEC-14`. Reduziert die **54** Integrations-Test-Binaries auf **≤ 8** konsolidierte Binaries, löscht unkompilierte Orphans und härtet `Cargo.toml`-Features.
 2. **Scope:**
    - **Modify:** `crates/contextra-graph/Cargo.toml`, `crates/contextra-graph/src/lib.rs`, `crates/contextra-graph/src/test_doubles.rs`.
    - **Delete:** `crates/contextra-graph/src/contract.rs` (21 LOC), `crates/contextra-graph/src/storage.rs` (81 LOC).
-   - **Create / Consolidate:** `crates/contextra-graph/tests/{csr_suite.rs, hyperedge_suite.rs, ppr_path_suite.rs, community_persistence_suite.rs, module_reachability.rs}` (und Bündelung der bestehenden Tests als Submodule; `tests/`-Dateien der `D-33`-Module verbleiben bis `R0.3b` in einem eigenen konsolidierten `legacy_d33_suite.rs` oder werden nach `R0.3b` direkt mitabgebaut).
-   - **Out-of-Scope:** Entfernen von `scc` (`R0.2`), `purger.rs` (`R0.3a`), `D-33`-Modulen (`R0.3b`), `bincode` (`R1.3`), Release-Test-Fixes (`R2.3a`).
-3. **Abhängigkeiten:** Depends on: `–` · Unblocks: `R0.2`.
+   - **Create / Consolidate:** `crates/contextra-graph/tests/{csr_suite.rs, hyperedge_suite.rs, ppr_path_suite.rs, community_persistence_suite.rs, module_reachability.rs}` (und Bündelung der bestehenden Tests als Submodule; `tests/`-Dateien der `D-33`-Module verbleiben bis `F1.7` in einem eigenen konsolidierten `legacy_d33_suite.rs` oder werden nach `F1.7` direkt mitabgebaut).
+   - **Out-of-Scope:** Entfernen von `scc` (`F1.1`), `purger.rs` (`F1.2`), `D-33`-Modulen (`F1.7`), `bincode` (`F3.7`), Release-Test-Fixes (`F3.7`).
+3. **Abhängigkeiten:** Depends on: `–` · Unblocks: `F1.1`.
 4. **Exakte Implementierungsschritte:**
    - In `Cargo.toml`: `autotests = false` im `[package]`-Abschnitt setzen und maximal **6–8** explizite `[[test]]`-Einträge definieren.
    - `contextra-types` und `contextra-ports` in `Cargo.toml:33-34` von `optional = true` auf Pflicht-Dependencies umstellen (`types-compat = []`, `ports-compat = []` als leere Aliase für Downstream-Kompatibilität); `docid-128 = ["contextra-types/docid-128"]` (`Cargo.toml:21`); `test-utils = []` ergänzt und `src/test_doubles.rs` in `src/lib.rs:59` mit `#[cfg(any(test, feature = "test-utils"))]` gaten.
@@ -177,12 +179,12 @@ R2.3a (CsrBase + GraphDelta + GraphWriterState, SnapshotGraphView,
 
 ---
 
-### `R0.2` — `scc` aus `Cargo.toml` / `hyperedge.rs` durch `BTreeMap` ersetzen (`R-7`)
-1. **Ziel & Norm-Ref:** `docs/SPEC.md` §4 `R-3`, §4 `R-7` (`RUSTSEC-2026-0205`), §9 `R0.2`; `D-33`. Beseitigt die `scc = "2"`-Abhängigkeit vollständig aus `contextra-graph`.
+### `F1.1` — `scc` aus `Cargo.toml` / `hyperedge.rs` durch `BTreeMap` ersetzen (`R-7`)
+1. **Ziel & Norm-Ref:** `docs/SPEC.md` §4 `R-3`, §4 `R-7` (`RUSTSEC-2026-0205`), §9 `F1.1`; `D-33`. Beseitigt die `scc = "2"`-Abhängigkeit vollständig aus `contextra-graph`.
 2. **Scope:**
    - **Modify:** `crates/contextra-graph/Cargo.toml` (`scc = "2"` aus Zeile `44` entfernen), `crates/contextra-graph/src/hyperedge.rs` (`RoleInterner` in Zeilen `10, 271-275, 352-415`).
-   - **Out-of-Scope:** `bincode`-Entfernung in `hyperedge.rs` (`R1.3`), Base+Delta (`R2.3a`).
-3. **Abhängigkeiten:** Depends on: `R0.1` · Unblocks: `R0.3a`, `R0.3b`.
+   - **Out-of-Scope:** `bincode`-Entfernung in `hyperedge.rs` (`F3.7`), Base+Delta (`F3.7`).
+3. **Abhängigkeiten:** Depends on: `F0.5` · Unblocks: `F1.2`, `F1.7`.
 4. **Exakte Typen & Implementierungsschritte (`src/hyperedge.rs`):**
    - `use scc::HashMap;` (`hyperedge.rs:10`) entfernen.
    - `RoleInterner` (`hyperedge.rs:271-275`) umbauen auf deterministisches, lock-geordnetes `BTreeMap` + Index-Vektor:
@@ -204,14 +206,14 @@ R2.3a (CsrBase + GraphDelta + GraphWriterState, SnapshotGraphView,
 
 ---
 
-### `R0.3a` — `purger.rs` entfernen (`E-34`) & schlankes `GraphErasure` (`ErasureLayer`) bereitstellen
-1. **Ziel & Norm-Ref:** `docs/SPEC.md` §3.2 Nr. 2, §5 `D-34` Rev. 6, §9 `R0.3a`, Anhang A Erratum `E-34`. Entfernt den veralteten `GraphPurger` (`src/purger.rs`) und stellt ein schlankes, crash-sicheres `GraphErasure` + `GraphScanner` (`ErasureLayer` / `LayerScanner` mit `WitnessLayer::CsrGraph`) für `LayerRegistry` in `contextra-engine` bereit.
+### `F1.2` — `purger.rs` entfernen (`E-34`) & schlankes `GraphErasure` (`ErasureLayer`) bereitstellen
+1. **Ziel & Norm-Ref:** `docs/SPEC.md` §3.2 Nr. 2, §5 `D-34` Rev. 6, §9 `F1.2`, Anhang A Erratum `E-34`. Entfernt den veralteten `GraphPurger` (`src/purger.rs`) und stellt ein schlankes, crash-sicheres `GraphErasure` + `GraphScanner` (`ErasureLayer` / `LayerScanner` mit `WitnessLayer::CsrGraph`) für `LayerRegistry` in `contextra-engine` bereit.
 2. **Scope:**
    - **Delete:** `crates/contextra-graph/src/purger.rs` (117 LOC).
    - **Create:** `crates/contextra-graph/src/erasure.rs`.
    - **Modify:** `crates/contextra-graph/src/lib.rs` (`pub mod purger; pub use purger::...` → `pub mod erasure; pub use erasure::{GraphErasure, GraphScanner};`), `crates/contextra-graph/src/csr/graph_write/mod.rs` (leichtgewichtiges `erased_docs: parking_lot::RwLock<BTreeSet<DocId>>` / Gate-Check in `edges_for_doc` & Read-Pfaden), `crates/contextra-graph/tests/` (Conformance-Test gegen `contextra_ports::erasure::ErasureLayer`).
-   - **Out-of-Scope:** Entfernen der `D-33`-Module (`R0.3b`), `bincode`-Ablösung (`R1.3`), `LayerRegistry`-Registrierung in `contextra-engine` (separater `R0.3a`-Engine-Schritt im selben Workspace-WP `R0.3a`).
-3. **Abhängigkeiten:** Depends on: `R0.2` · Unblocks: `R1.3`.
+   - **Out-of-Scope:** Entfernen der `D-33`-Module (`F1.7`), `bincode`-Ablösung (`F3.7`), `LayerRegistry`-Registrierung in `contextra-engine` (separater `F1.2`-Engine-Schritt im selben Workspace-WP `F1.2`).
+3. **Abhängigkeiten:** Depends on: `F1.1` · Unblocks: `F3.7`.
 4. **Exakte Typen & Implementierungsschritte (`src/erasure.rs`):**
    - `GraphErasure`:
      ```rust
@@ -243,8 +245,8 @@ R2.3a (CsrBase + GraphDelta + GraphWriterState, SnapshotGraphView,
 
 ---
 
-### `R0.3b` — Rückbau ~4,9k LOC tote Ring-0-Module (`D-33`)
-1. **Ziel & Norm-Ref:** `docs/SPEC.md` §3.2 Nr. 4 (`D-33`), §9 `R0.3b`; `DEC-14`, `DEC-17`. Entfernt alle 11 produktionslosen Ring-0-Module (4.999 LOC) samt toten Submodulen, Feature-Flags und Integrationstests.
+### `F1.7` — Rückbau ~4,9k LOC tote Ring-0-Module (`D-33`)
+1. **Ziel & Norm-Ref:** `docs/SPEC.md` §3.2 Nr. 4 (`D-33`), §9 `F1.7`; `DEC-14`, `DEC-17`. Entfernt alle 11 produktionslosen Ring-0-Module (4.999 LOC) samt toten Submodulen, Feature-Flags und Integrationstests.
 2. **Scope:**
    - **Delete (`src/`):**
      - `src/apprh/` (`mod.rs`, `diffusion.rs`, `error.rs`, `gate_monitor.rs`, `params.rs`, `selector.rs`, `shadow.rs` — 1.107 LOC)
@@ -261,8 +263,8 @@ R2.3a (CsrBase + GraphDelta + GraphWriterState, SnapshotGraphView,
      - `src/csr/inner/reinforcement.rs`, `src/ppr/shadow_hook.rs`
    - **Delete (`tests/`):** alle Tests für die entfernten Module (`apprh_*.rs`, `tl_hfd_*.rs`, `tlhfd_*.rs`, `proptest_tl_hfd_*.rs`, `diffusion_shadow_gate_thresholds.rs`, `entity_extraction_*.rs`, `hyperedge_suggest*.rs`, `ppr_candidate_stream.rs`, `provider_tests.rs`, `stress_dag.rs`, `tests/data/entity_gold.json`).
    - **Modify:** `Cargo.toml` (Features `experimental-graph`, `edge-reinforcement-learning`, `apprh-diffusion` entfernen), `src/lib.rs`, `src/ppr/mod.rs` (`compute_ppr_with_apprh_selector`, `execute_tl_hfd`, `shadow_hook` raus), `src/ppr/tests/{algo_tests,context_tests}.rs` (`tl_hfd`-/Shadow-Tests raus), `src/csr/types.rs` (`cooccurrence_weight`/`traversal_weight` raus), `src/csr/inner/{mod,compaction}.rs` (`edge_store` raus), `src/csr/graph_write/{mod,edge_mutation,tombstone}.rs` (`with_consistency_enforcer`, `consistency_enforcer`, `doc_edge_index`, `EdgeId`-Import raus), `src/csr/graph_index/mutations.rs` (`consistency_enforcer`, `doc_edge_index` raus), `src/csr/tests/graph_index_tests.rs` (`with_consistency_enforcer`-/RL-Tests raus).
-   - **Out-of-Scope:** `bincode`-Codecs (`R1.3`), `CsrBase`/`GraphDelta` (`R2.3a`).
-3. **Abhängigkeiten:** Depends on: `R0.2` · Unblocks: `R1.3`.
+   - **Out-of-Scope:** `bincode`-Codecs (`F3.7`), `CsrBase`/`GraphDelta` (`F3.7`).
+3. **Abhängigkeiten:** Depends on: `F1.1` · Unblocks: `F3.7`.
 4. **Implementierungsschritte:**
    - Vor Löschung per `rg` im gesamten Workspace bestätigen, dass 0 Produktionsaufrufer außerhalb `contextra-graph` existieren (nur `contextra-engine` prüft keine dieser Module).
    - Module, Re-Exports und Feature-Flags aus `Cargo.toml` & `src/lib.rs` entfernen.
@@ -274,18 +276,18 @@ R2.3a (CsrBase + GraphDelta + GraphWriterState, SnapshotGraphView,
 
 ---
 
-### `R1.3` — Versionierte Little-Endian-Binär-Codecs (`CGE3`, `CGP3`, `CGH3`) & `bincode`-Ablösung (`R-7`)
-1. **Ziel & Norm-Ref:** `docs/SPEC.md` §4 `R-7` Nr. 2–3, §9 `R1.3`. Ersetzt die letzten produktiven `bincode`-Stellen (`Entity`, `PersistedEdgePayload`, `HyperEdge`) durch handgeschriebene, deterministische Little-Endian-Codecs mit Magic-Header und CRC-32-Prüfsumme und entfernt `bincode` vollständig aus `Cargo.toml` & Code.
+### `F3.7` — Versionierte Little-Endian-Binär-Codecs (`CGE3`, `CGP3`, `CGH3`) & `bincode`-Ablösung (`R-7`)
+1. **Ziel & Norm-Ref:** `docs/SPEC.md` §4 `R-7` Nr. 2–3, §9 `F3.7`. Ersetzt die letzten produktiven `bincode`-Stellen (`Entity`, `PersistedEdgePayload`, `HyperEdge`) durch handgeschriebene, deterministische Little-Endian-Codecs mit Magic-Header und CRC-32-Prüfsumme und entfernt `bincode` vollständig aus `Cargo.toml` & Code.
 2. **Scope:**
    - **Create:** `crates/contextra-graph/src/csr/codecs.rs`, `crates/contextra-graph/tests/fixtures/{entity_cge3.bin, edge_cgp3.bin, hyperedge_cgh3.bin}` (plus Korruptions-Testfälle).
    - **Modify:** `crates/contextra-graph/Cargo.toml` (`bincode` aus `[dependencies]` Zeile `41` entfernen; `crc32fast` via Workspace-Dep falls noch nicht vorhanden), `crates/contextra-graph/src/csr.rs`, `crates/contextra-graph/src/csr/graph_persist.rs` (`:31,52,94,114-173`), `crates/contextra-graph/src/hyperedge.rs` (`:4, 76-92, 190-219, 459-515`), `crates/contextra-graph/src/community/tests.rs` (`:457-475` auf `serde_json`), `crates/contextra-graph/src/csr/tests/graph_index_tests.rs` (`:115,128,251-252`).
-   - **Out-of-Scope:** `CsrBase`/`GraphDelta` (`R2.3a`), `key_prefix`/Hyperedge-Reload (`R2.3a`).
-3. **Abhängigkeiten:** Depends on: `R0.3a`, `R0.3b` · Unblocks: `R2.3a`.
+   - **Out-of-Scope:** `CsrBase`/`GraphDelta` (`F3.7`), `key_prefix`/Hyperedge-Reload (`F3.7`).
+3. **Abhängigkeiten:** Depends on: `F1.2`, `F1.7` · Unblocks: `F3.7`.
 4. **Exakte Binär-Codecs (Little-Endian, 0.1.0-Format-Cut):**
    - **Gemeinsame Regeln (`src/csr/codecs.rs`):**
      - Alle Integer little-endian (`to_le_bytes` / `from_le_bytes`), `f32` als `f32::to_le_bytes`, Längenfelder `u32le`, alle String-Slices via `std::str::from_utf8` validiert.
      - Jeder Frame endet mit 4-Byte-CRC-32 IEEE (`u32le`, berechnet über alle Bytes vor dem Trailer).
-     - **0.1.0-Format-Cut (`docs/SPEC.md` §4 `R-7` Nr. 3):** Stimmt der 4-Byte-Magic-Header (`b"CGE3"`, `b"CGP3"`, `b"CGH3"`) nicht überein (z. B. alte `bincode`-Bytes), liefert der Decoder **ohne Legacy-bincode-Fallback** `Err(ContextraError::FormatIncompatible { .. })` (sofern in `R1.1` vorhanden, sonst `ContextraError::Serialization("FormatIncompatible: ...".into())`), sodass `Collection::open` deterministisch aus dem LSM neu aufbaut. Bei CRC-Mismatch oder Truncation → `ContextraError::Serialization(...)`.
+     - **0.1.0-Format-Cut (`docs/SPEC.md` §4 `R-7` Nr. 3):** Stimmt der 4-Byte-Magic-Header (`b"CGE3"`, `b"CGP3"`, `b"CGH3"`) nicht überein (z. B. alte `bincode`-Bytes), liefert der Decoder **ohne Legacy-bincode-Fallback** `Err(ContextraError::FormatIncompatible { .. })` (sofern in `F1.3` vorhanden, sonst `ContextraError::Serialization("FormatIncompatible: ...".into())`), sodass `Collection::open` deterministisch aus dem LSM neu aufbaut. Bei CRC-Mismatch oder Truncation → `ContextraError::Serialization(...)`.
      - Größen-/Allokations-Caps beim Decodieren (z. B. `MAX_ATTRS = 10_000`, `MAX_PARTICIPANTS = 100_000`, `MAX_STR_BYTES = 16 MiB`) gegen OOM bei korrupten Bytes (Fuzz-sicher).
    - **`b"CGE3"` — `Entity` (`contextra_types::Entity`: `id`, `name`, `entity_type`, `attributes`):**
      ```text
@@ -335,10 +337,10 @@ R2.3a (CsrBase + GraphDelta + GraphWriterState, SnapshotGraphView,
 
 ---
 
-### `R2.3a` — Skalierung (`CsrBase` + `GraphDelta` + `GraphWriterState`), Zero-Copy-PPR, Zero-Panic `cow.rs` & Release-Tests
-Zur Wahrung disjunkter Datei-Ownership gliedert sich `R2.3a` intern in vier aufeinander aufbauende Arbeitsschritte (`R2.3a.1` → `R2.3a.2` → `R2.3a.3` → `R2.3a.4`), die im selben PR oder als eng gekoppelte Teil-Commits umgesetzt werden.
+### `F3.7` — Skalierung (`CsrBase` + `GraphDelta` + `GraphWriterState`), Zero-Copy-PPR, Zero-Panic `cow.rs` & Release-Tests
+Zur Wahrung disjunkter Datei-Ownership gliedert sich `F3.7` intern in vier aufeinander aufbauende Arbeitsschritte (`F3.7.1` → `F3.7.2` → `F3.7.3` → `F3.7.4`), die im selben PR oder als eng gekoppelte Teil-Commits umgesetzt werden.
 
-#### `R2.3a.1` — `CsrBase` + `GraphDelta` + `GraphWriterState` (`R-03b`) & `cow.rs` Zero-Panic (`R-1`)
+#### `F3.7.1` — `CsrBase` + `GraphDelta` + `GraphWriterState` (`R-03b`) & `cow.rs` Zero-Panic (`R-1`)
 - **Scope:**
   - **Modify:** `src/csr/inner/{mod.rs, cow.rs, compaction.rs, estimate.rs}`, `src/csr/types.rs`, `src/csr/graph_write/{mod.rs, entity.rs, edge_mutation.rs, hyperedge.rs, tombstone.rs}`, `src/csr.rs`, `src/error.rs` (`impl From<GraphError> for ContextraError`).
   - **Create:** `src/csr/inner/{base.rs, delta.rs}`, `src/csr/keys.rs`, `tests/snapshot_publication.rs`.
@@ -352,7 +354,7 @@ Zur Wahrung disjunkter Datei-Ownership gliedert sich `R2.3a` intern in vier aufe
      - Kompaktierung von `GraphDelta` in neues `CsrBase` erst ab `delta_edges >= max(4_096, base_edges / 8)` (bzw. explizitem `compact()`).
   3. **Kanonische Keys & Kapselung:** `src/csr/keys.rs` mit `CsrGraphConfig.key_prefix: Vec<u8>` (Default leer); `CsrGraph`-Felder `pub(crate)`; `next_hyperedge_id: AtomicU64`; `impl From<GraphError> for ContextraError` in `src/error.rs`.
 
-#### `R2.3a.2` — Allokationsfreies `SnapshotGraphView<'_>` (`R-03a`) & Determinismus (`R-3`)
+#### `F3.7.2` — Allokationsfreies `SnapshotGraphView<'_>` (`R-03a`) & Determinismus (`R-3`)
 - **Scope:**
   - **Modify:** `src/ppr/{mod.rs, snapshot.rs, forward_push.rs, dense.rs, types.rs}`, `src/csr/graph_index/{mod.rs, traversal.rs}`, `src/csr/graph_read/**`, `src/csr/path_graph.rs`, `src/path_rag/**`, `src/community.rs`, `src/percolation.rs`.
   - **Create:** `tests/determinism_permutation.rs`, `tests/ppr_zero_copy_snapshot.rs`.
@@ -370,7 +372,7 @@ Zur Wahrung disjunkter Datei-Ownership gliedert sich `R2.3a` intern in vier aufe
      - `forward_push_ppr` und `compute_ppr_dense` arbeiten über einen schlanken Trait / Methoden-Satz auf `SnapshotGraphView<'_>` (analog `SnapshotPathGraph<'a>` in `src/path_rag/snapshot.rs:21-108`) mit On-the-fly-Filterung über `is_edge_visible_bitemporal`.
   2. **Determinismus (`DEC-08`):** `traverse*`, `ppr*`, `community`, `percolation`, `edges_for_doc` liefern totale Ordnung `(score.total_cmp desc, EntityId asc)`; BFS in `traversal.rs` nutzt wiederverwendbare Scratch-Buffer (`Vec<f32>` + Generationszähler) statt `HashMap`.
 
-#### `R2.3a.3` — 3 Release-Testfehler (`R-03c`), Commit/Rollback/Persist-Recovery & Criterion-Bench
+#### `F3.7.3` — 3 Release-Testfehler (`R-03c`), Commit/Rollback/Persist-Recovery & Criterion-Bench
 - **Scope:**
   - **Modify:** `src/csr/tests/basic_tests.rs:584-617`, `src/ppr/tests/context_tests.rs:735-784`, `src/csr/graph_index/{mod.rs, mutations.rs}`, `src/csr/graph_persist.rs`, `src/cascade.rs`, `Cargo.toml` (`[[bench]]`).
   - **Create:** `benches/graph_mutation_bench.rs` (inkl. PPR-Speedup-Benchmark & `1k/3k` vs `5k/15k` & `100k`-Skalierung), `tests/rollback_semantics.rs`, `tests/cascade_queue_ack.rs`.
@@ -385,11 +387,11 @@ Zur Wahrung disjunkter Datei-Ownership gliedert sich `R2.3a` intern in vier aufe
      - `load_from_storage_with_config` / `load_core` (`graph_persist.rs`): nutzt `key_prefix`, lädt auch Hyperedges (`__graph:hyperedge:`) + baut Sekundärindizes neu auf + lädt Cascade-Queue (`__graph:cascade_queue:`), propagiert Decode-Fehler (keine `b""`-Full-Scan-Krücke).
      - `process_cascade_queue` (`graph_write/hyperedge.rs:58-100`): Peek → Tombstone + Persist → `storage.delete` (Fehler propagieren) → `pop_front` Ack.
 
-#### `R2.3a.4` — Concurrency-Härtung (Loom/Stress) & Indexing-Sweep
+#### `F3.7.4` — Concurrency-Härtung (Loom/Stress) & Indexing-Sweep
 - **Scope:**
   - **Create:** `tests/loom_snapshot_commit.rs`, `tests/lock_order_stress.rs`.
   - **Modify:** `src/csr/visibility.rs`, `src/arc_slice.rs`, Rest-`[]`-Stellen, Doku-Sync (`API.md`, `SPEC.md`, `PLAN.md`, `STATUS.md`).
-- **Tests & Quantitative Abnahmeschwellen (`docs/SPEC.md` §8.3):**
+- **Tests & Quantitative Abnahmeschwellen (`docs/SPEC.md` §10.2):**
   1. `cargo test -p contextra-graph --release --locked` → **0 FAIL** (alle Release-Tests inkl. `--lib` grün).
   2. `rg -n "\.(unwrap|expect)\(" crates/contextra-graph/src/ | rg -v "tests"` → **0 Treffer** (0 `.expect()` in `cow.rs`).
   3. **Skalierung (`§8.3`):** Mutation `5k/15k` vs `1k/3k` **≤ 6×** (statt vorher `48×`: `369,5 ms → 17,82 s`).
@@ -399,9 +401,9 @@ Zur Wahrung disjunkter Datei-Ownership gliedert sich `R2.3a` intern in vier aufe
 
 ---
 
-### `R2.3a-4` — Absolute Mutations-Budgets & `O(arity · log n)`-Hyperedge-Index (`D-45`, Erratum `E-43`)
+### `F3.7-4` — Absolute Mutations-Budgets & `O(arity · log n)`-Hyperedge-Index (`D-45`, Erratum `E-43`)
 - **Befund (R1):** `binary_edge_insert` 1k/3k = 6,6 ms, 5k/15k = 48,9 ms, 20k/60k = 236 ms (**3,9 µs/Kante**); `hyperedge_2ary_insert` 1k/3k = 234 ms, 5k/15k = **7,73 s** (**515 µs/Kante**, quadratisch); Ursache `InnerWriteGuard::drop` klont `GraphInner` vollständig (`src/csr/inner/mod.rs:170-175`).
-- **Ergänzung zu `R2.3a-2`:** Hyperedge-Mitgliedschaft im `GraphDelta` als `BTreeMap<EntityId, SmallVec<[HyperEdgeId; 4]>>` (Insert/Lookup `O(arity · log n)`); Veröffentlichung eines neuen Reader-Snapshots kopiert nur `Arc<GraphDelta>`-Wurzeln, nie `CsrBase`; Batch-API `insert_edges(&[EdgeSpec])` publiziert **einen** Snapshot je Batch.
+- **Ergänzung zu `F3.7-2`:** Hyperedge-Mitgliedschaft im `GraphDelta` als `BTreeMap<EntityId, SmallVec<[HyperEdgeId; 4]>>` (Insert/Lookup `O(arity · log n)`); Veröffentlichung eines neuen Reader-Snapshots kopiert nur `Arc<GraphDelta>`-Wurzeln, nie `CsrBase`; Batch-API `insert_edges(&[EdgeSpec])` publiziert **einen** Snapshot je Batch.
 - **Gate (R1, zusätzlich zu §8.3-Verhältnissen):** `binary_edge_insert` 20k/60k ≤ **1,5 µs/Kante** amortisiert; `hyperedge_2ary_insert` 5k/15k ≤ **5 µs/Kante**; `hyperedge_2ary_lookup` ≤ **100 ns** (heute 240 ns); `binary_edge_regression` läuft ohne `PARTIAL` (< 1800 s) mit ≥ 3 Läufen.
 
 ## 6. Definition of Done (DoD)
@@ -410,6 +412,6 @@ Ein WP gilt erst als abgeschlossen, wenn alle folgenden Punkte nachweislich mit 
 1. Alle Änderungen liegen strikt im definierten Datei-Scope des jeweiligen WP (`TASKS.md` / §5).
 2. `cargo fmt --all --check` grün.
 3. `cargo clippy -p contextra-graph --all-targets -- -D warnings` grün (`0` `unwrap_used`/`expect_used`/`panic`/`indexing_slicing`/`await_holding_lock`-Verstöße im Produktionscode).
-4. `./scripts/verify.sh -p contextra-graph` (inkl. `--release` ab `R2.3a`, `--features docid-128` und `--no-default-features`) grün; ab `R1.3`: `rg -n "bincode" crates/contextra-graph` = 0 Treffer; ab `R0.2`: `rg -n "scc" crates/contextra-graph` = 0 Treffer.
-5. Bei `pub`-API-/Port-/Format-Änderung: `cargo check --workspace --locked` und `cargo test -p contextra-engine --locked` grün; ab `R2.3a`: alle quantitativen Abnahmeschwellen aus `docs/SPEC.md` §8.3 erfüllt und mit Messprotokoll belegt.
+4. `./scripts/verify.sh -p contextra-graph` (inkl. `--release` ab `F3.7`, `--features docid-128` und `--no-default-features`) grün; ab `F3.7`: `rg -n "bincode" crates/contextra-graph` = 0 Treffer; ab `F1.1`: `rg -n "scc" crates/contextra-graph` = 0 Treffer.
+5. Bei `pub`-API-/Port-/Format-Änderung: `cargo check --workspace --locked` und `cargo test -p contextra-engine --locked` grün; ab `F3.7`: alle quantitativen Abnahmeschwellen aus `docs/SPEC.md` §10.2 erfüllt und mit Messprotokoll belegt.
 6. `PLAN.md`, `STATUS.md` (und bei Schnittstellen-/Architekturänderung `API.md`/`SPEC.md`) 1:1 synchron aktualisiert; `PROGRESS.log` auf Workspace-Ebene nachgetragen.

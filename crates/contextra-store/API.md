@@ -1,19 +1,21 @@
 # API.md — `contextra-store` (externe Crate-Grenze)
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.2, HEAD `7e17f1b58`).
 > Legende: **IST** = im Code am HEAD beobachtet · **SOLL** = Zielzustand laut `docs/SPEC.md` (§5, §6 `S-01..S-07`, `D-27..D-36`, `E-34`) und `SPEC.md` (`DEC-xx`).
 > Fakten zur externen Schnittstelle leben hier; interne Architektur/Invarianten in `SPEC.md`; Arbeitspakete in `PLAN.md`; Live-Status in `STATUS.md`.
 
 ## 1. Verantwortung & Non-Goals
 - **Verantwortung:** Persistenter LSM-KV-Store (WAL → MemTable → SSTable V4 → Manifest v2 → Compaction) mit Snapshot-Isolation/SSI über `contextra-mvcc`, Implementierung von `contextra_ports::StorageEngine` (`src/lsm/ops.rs`), mandantenfähigem Präfix-Wrapper (`TenantScopedStorage`, `src/tenant_codec.rs`) sowie schlankem `StoreErasureKernel` (`src/erasure/{mod,journal,gate,filter,pending,purge_lsm}.rs` — `E-34`).
-- **Löschmodell (MSA v3.2 §5 / `D-34` Rev. 6):** Tombstones (`delete`) + `StoreErasureKernel` (G1 `StoreGate` mit ~1 ns Fast-Path + G3 `MemTable::retain`/1:1-SSTable-Rewrite/`erase_wal_cut`/`PendingDelete`) + `compact()`. Entfernt werden in `R0.3a` (`WP-E0`) nur `erasure/ledger.rs` (`StoreLedger`), `lsm/fence.rs` (`FlushPurgeFence`) und `src/scanner/`; behoben werden `KernelStoreScanner` (`K-51`), die 8-MiB-Boot-Reserve (lazy/≤ 64 KiB) und dynamische `expected_layers`.
+- **Löschmodell (MSA v3.2 §5 / `D-34` Rev. 6):** Tombstones (`delete`) + `StoreErasureKernel` (G1 `StoreGate` mit ~1 ns Fast-Path + G3 `MemTable::retain`/1:1-SSTable-Rewrite/`erase_wal_cut`/`PendingDelete`) + `compact()`. Entfernt werden in `F1.2` (`WP-E0`) nur `erasure/ledger.rs` (`StoreLedger`), `lsm/fence.rs` (`FlushPurgeFence`) und `src/scanner/`; behoben werden `KernelStoreScanner` (`K-51`), die 8-MiB-Boot-Reserve (lazy/≤ 64 KiB) und dynamische `expected_layers`.
 - **Non-Goals:** Keine Vektor-/Text-/Graph-Indizes; keine Behörden-Löschzertifikate/Audit-Ledger/MediaScrub (`D-34` Rev. 6); kein HTTP/Netzwerk; kein `unsafe` (`#![forbid(unsafe_code)]`).
 
 ## 2. Konsumenten (Workspace)
 | Crate | Dep-Art | Genutzte Symbole (Pfad) |
 |---|---|---|
 | `contextra-engine` | `[dependencies]` | `LsmStorage` (`src/lib.rs`, `backends.rs`, `contextra_impl/*.rs`, `collection/mod.rs`), `LsmConfig` (`contextra_impl/lifecycle.rs`), `lsm::DurabilityMode`, `SystemPressure`/`PressureLevel` (`collection/mod.rs`, `collection/crud/internal.rs`), `tenant_codec::TenantScopedStorage` (`contextra_impl/collections.rs`, `lib.rs`), `LsmStorage::snapshot_registry` (`erasure/mod.rs` — entfällt mit `D-34`), `pressure_receiver`, `set_metrics_sink`, `get_tracked`, `get_at_seq_tracked`, `close`, `shutdown`, `wait_shutdown`, `pin_checkpoint`, `put_if_absent`, `scan_bounded`, `scan_bytes` (SOLL) |
-| `contextra-db` | `[dependencies]` (IST) | `LsmConfig`, `LsmStorage`, `PressureLevel`, `SystemPressure`, `CompactionConfig` — **SOLL (`D-28`, `R3.1`):** `contextra-db` wird aufgelöst |
+| `contextra-db` | `[dependencies]` (IST) | `LsmConfig`, `LsmStorage`, `PressureLevel`, `SystemPressure`, `CompactionConfig` — **SOLL (`D-28`, `F0.2/F0.4`):** `contextra-db` wird aufgelöst |
 | `contextra-bench` | `[dependencies]` | `LsmConfig`, `LsmStorage` (`benches/competitive_kv.rs`) |
 
 ## 3. Public Surface
@@ -31,7 +33,7 @@ Thread-Safety: `Send + Sync + 'static` (`Arc<LsmStorage>`). `Drop` ruft aktuell 
 | `fn shutdown(&self)` · `async fn wait_shutdown(&self)` | Kooperativer Task-Shutdown über `CancellationToken` + `TaskTracker` | A |
 | `fn pressure_receiver(&self) -> watch::Receiver<SystemPressure>` | Lock-freier Klon des `watch::Receiver` | A |
 | `async fn scan_bytes(&self, start: Bound<&[u8]>, end: Bound<&[u8]>, limit: Option<usize>) -> Result<Vec<(Bytes, Bytes)>>` | Zero-Copy-Bereichsscan (`WP-R1`); gibt Leselocks vor SST-I/O frei und nutzt `SstableReader::seek_start_block` | A |
-| `async fn get_tracked(&self, TxId, &[u8])` · `get_at_seq_tracked(..)` · `scan_prefix_tracked(..)` | SSI-Read-Tracking; **SOLL (`S-05`, `R2.2`):** `scan_prefix_tracked` ruft `ReadSet::record_prefix` auf | A |
+| `async fn get_tracked(&self, TxId, &[u8])` · `get_at_seq_tracked(..)` · `scan_prefix_tracked(..)` | SSI-Read-Tracking; **SOLL (`S-05`, `F3.5`):** `scan_prefix_tracked` ruft `ReadSet::record_prefix` auf | A |
 | `fn set_metrics_sink(&self, Arc<dyn MetricsSink>)` · `metrics_sink()` · `with_metrics_sink()` · `set_clock()` · `clock()` · `with_clock()` | `parking_lot::RwLock`-Swap ohne `.await` | A (`set_metrics_sink`), B |
 | `fn register_observer` / `deregister_observer` / `set_max_observer_latency` / `max_observer_latency` / `has_observers` | Nicht-blockierende Post-Commit-Observer mit Circuit-Breaker (`DEFAULT_MAX_OBSERVER_LATENCY = 1 ms`) | B |
 | `fn last_applied_seq(&self) -> u64` · `fn health(&self) -> StorageHealth` · `fn request_flush(&self)` | `StorageHealth::{Healthy, FlushFailing, JournalPoisoned}` (**SOLL `DEC-38`:** `+ DiskFull`) | B |
@@ -53,7 +55,7 @@ Thread-Safety: `Send + Sync + 'static` (`Arc<LsmStorage>`). `Drop` ruft aktuell 
   - `MemoryOnly`: Keine Persistenzzusage (**SOLL `S-04`:** umgeht WAL komplett).
   - `validate_durability(integrity_chain_required, require_persistence)` ersetzt `#[deprecated] validate_against_features` (**SOLL `D-31`:** `LicenseGate`/`FeatureRing` entfernen).
 - **Crash- & Fehler-Garantie:** Nach `Ok` von `commit` (`Full`) ist der Commit nach Neustart sichtbar; Torn-Tail wird beim Öffnen abgeschnitten (Open-Heal). Nach fehlgeschlagenem `fsync` ist der Handle irreversibel vergiftet (`Poisoned`, `R-4`). **SOLL (`R-6`, `WP-W1`):** `Poisoned` und `DurabilityOutcomeUnknown` typsicher über `ContextraError` (≤ 24 B) statt `Storage(String)`.
-- **SOLL (`S-05`, `R2.2`):** `StorageEngine::scan` / `scan_prefix` auf `(Bytes, Bytes)` umstellen + Limit-Pushdown + aktiver `check_accumulator`-Guard.
+- **SOLL (`S-05`, `F3.5`):** `StorageEngine::scan` / `scan_prefix` auf `(Bytes, Bytes)` umstellen + Limit-Pushdown + aktiver `check_accumulator`-Guard.
 
 ### 3.2 `LsmConfig`, `DurabilityMode`, `RecoveryPolicy` — `src/lsm/config.rs` (Tier A/B)
 `LsmConfig` (`Clone, Serialize, Deserialize`, `#[serde(default)]`; **SOLL `DEC-14`:** `#[serde(skip_serializing)]` auf `encryption_passphrase` + redigiertes `Debug`):
@@ -97,9 +99,9 @@ Thread-Safety: `Send + Sync + 'static` (`Arc<LsmStorage>`). `Drop` ruft aktuell 
 | `contextra-ports` | `StorageEngine`, `StorageStats`, `BoxFuture`, `Vfs`, `VfsFile`, `VfsOpenOptions`, `Clock`, `MetricsSink`, `IdGen`, `ResourceTracker`, `ResourceBudget` (`erasure::*`/`license::FeatureRing` entfallen mit `D-31`/`D-34`) | `Vfs` liefert atomare Rename-/Fsync-Semantik; `Clock` monoton; **SOLL (`S-05`):** `StorageEngine::scan*` auf `(Bytes, Bytes)` |
 | `contextra-mvcc` | `SnapshotRegistry`, `TxBuffer<(Vec<u8>, Vec<u8>)>`, `IndexOp`, `SsiValidator`, `SequenceLogSsiValidator`, `ReadSet` | `SnapshotRegistry` liefert aktive Floors für Compaction; `SsiValidator::validate` ist synchron, kurz und lock-frei gegenüber Store-Locks |
 | `contextra-crypto` | `wal_crypto::{WalHmac, IntegrityVerifier, WalEntrySnapshot}`, `crypto::KeyManager` (`D-29`: verschlankte Crypto-Oberfläche) | `KeyManager` thread-safe (`Arc`); HMAC-SHA256 nur bei aktivierter Verschlüsselung (`S-04`) |
-| `contextra-sys` | `available_space`, `set_restrictive_file_acl`, `mmap_readonly`; **SOLL (`D-27`, `R1.1`):** `DirLock` (`File::try_lock`), `write_atomic`, `sync_dir`, `PlatformCaps` | `mmap_readonly` unveränderlich während Replay; `DirLock` hält exklusiven OS-Lock bis Drop |
+| `contextra-sys` | `available_space`, `set_restrictive_file_acl`, `mmap_readonly`; **SOLL (`D-27`, `F1.3`):** `DirLock` (`File::try_lock`), `write_atomic`, `sync_dir`, `PlatformCaps` | `mmap_readonly` unveränderlich während Replay; `DirLock` hält exklusiven OS-Lock bis Drop |
 | `contextra-sync` (SOLL §3.1) | Einheitliche Sync-Fassade (ersetzt perspektivisch `src/sync.rs` für Loom/`parking_lot`) | Kein `.await` unter Sync-Lock |
-| Dritt-Crates | `tokio`, `tokio-util`, `parking_lot`, `bytes`, `blake3`, `crc32fast`, `ahash`, `lru`, `quick_cache` (opt.), `thiserror`, `serde`, `rand`, `tracing`, `loom` (`cfg(loom)`); **SOLL (`R0.2`):** ungenutzte `uuid` und `memmap2` aus `Cargo.toml` entfernen | `--locked` über `Cargo.lock` |
+| Dritt-Crates | `tokio`, `tokio-util`, `parking_lot`, `bytes`, `blake3`, `crc32fast`, `ahash`, `lru`, `quick_cache` (opt.), `thiserror`, `serde`, `rand`, `tracing`, `loom` (`cfg(loom)`); **SOLL (`F1.1`):** ungenutzte `uuid` und `memmap2` aus `Cargo.toml` entfernen | `--locked` über `Cargo.lock` |
 
 ## 5. Stabilitäts- & Breaking-Change-Regeln
 - **Breaking für Upstream-Crates (`contextra-engine`, `contextra-bench`):**

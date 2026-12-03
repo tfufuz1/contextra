@@ -1,7 +1,7 @@
 ---
 name: contextra-loop-protocol
 description: >-
-  Use this skill when planning or executing multi-step work packages (R0-R4),
+  Use this skill when planning or executing multi-step work packages F0–F4,
   delegating tasks to subagents with Task Packets, managing context compaction,
   or running progression testing across model generations.
 ---
@@ -19,7 +19,7 @@ Die Einheit des Designs ist der **bounded Loop**, nicht der einzelne Prompt. Zus
 ## 2. Task-Packet-Template für Subagenten (`invoke_subagent`)
 
 Jede Delegation enthält exakt diese fünf Felder:
-- **Ziel & Paket-ID:** z. B. `R0.3a` / konkrete Teilaufgabe.
+- **Ziel & Paket-ID:** z. B. `F1.2` / konkrete Teilaufgabe.
 - **Erlaubte Dateien (Crate-Isolation):** explizite Pfadliste; fremde Crates bleiben unberührt.
 - **Normative Quellen:** betroffene Abschnitte in `docs/SPEC.md` und `crates/<crate>/AGENTS.md`.
 - **Verbote:** keine Spezifikations-Overrides, keine fremden Working-Tree-Dateien anfassen.

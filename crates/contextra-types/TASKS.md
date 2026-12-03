@@ -1,5 +1,7 @@
 # TASKS.md — contextra-types (Ring 0 / `#![forbid(unsafe_code)]`)
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > **Stand:** 2026-12-02 · **Basis-HEAD:** `ffd75a6b0` · **Evidenz:** `evidence/bench-20261202T011303Z-b792f7f32/` · Quelle: `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` · Normen: `docs/SPEC.md` §4/§9, `docs/ENTSCHEIDUNGEN.md` · **Detail-Spezifikation:** [`PLAN.md`](PLAN.md) §5 · Leseweg: `AGENTS.md` → `TASKS.md` → `PLAN.md` → `src/`.
 >
 > **Pflegeregeln:** ein Paket je Zyklus · nach grünem Gate Paket entfernen + `PROGRESS.log` · Rot-vor-Grün · neue Befunde zuerst hier eintragen.
@@ -19,7 +21,7 @@
 
 ## §2 Offene Arbeitspakete
 
-- [ ] **`WP-03` (`R1.1`) — `ContextraError` ≤ 24 B, neue Varianten, `bincode` raus**
+- [ ] **`WP-03` (`F1.3`) — `ContextraError` ≤ 24 B, neue Varianten, `bincode` raus**
   - **Findings:** `D-04`, `D-07`, `R-6`, `R-7` · **Scope:** `src/error.rs`, `src/erasure.rs` (nur Fehler-Mapping), `Cargo.toml:25`, Konsumenten-Anpassungen **nur** als Folge-PRs je Crate
   - **Spezifikation:**
     1. `ContextraError`-Payloads: `String` → `Box<str>`; Varianten mit mehreren Feldern → `Box<Detail>`-Structs. `const _: () = assert!(core::mem::size_of::<ContextraError>() <= 24);` (und `Result<(), ContextraError>` ≤ 24 B).
@@ -28,16 +30,16 @@
     4. Semver: alle Änderungen additiv; `API.md` synchron.
   - **Gate:** `./scripts/verify.sh --workspace` (Änderung an `types`!); Assert kompiliert; `cargo deny check`.
 
-- [ ] **`WP-04` (`R1.1`/`R1.2`) — kanonisches `DurabilityMode`**
+- [ ] **`WP-04` (`F1.3`/`F1.4`) — kanonisches `DurabilityMode`**
   - **Spezifikation:** `pub enum DurabilityMode { Synced, Buffered, MemoryOnly }` (`Default = Synced`), `Serialize/Deserialize`, `Display`; Semantik-Doku: nur `Synced` gibt Crash-Garantie; `store` konsumiert dieses Enum (kein Duplikat). **Gate:** `./scripts/verify.sh --workspace`.
 
-- [ ] **`WP-02` (`R0.3a`) — Erasure-Typen: Restaudit (`E-34`)**
+- [ ] **`WP-02` (`F1.2`) — Erasure-Typen: Restaudit (`E-34`)**
   - **Spezifikation:** Typen sind bereits schlank. Nur noch: ungenutzte `pub`-Typen in `src/erasure.rs` per `rg` auf Konsumenten prüfen und mit `#![deny(dead_code)]`-Ratchet (`pub(crate)` wo möglich) abbauen; Doku `Guarantee::purged` = „Entfernung aus allen aktiven Contextra-Dateien“ (Regel 8). **Gate:** `cargo check --workspace --all-targets`.
 
-- [ ] **`WP-05` (`R2.4`) — `TenantId::DEFAULT = TenantId(1)` (`D-37`)**
+- [ ] **`WP-05` (`F3.1`) — `TenantId::DEFAULT = TenantId(1)` (`D-37`)**
   - **Spezifikation:** `DEFAULT` nicht mehr deprecated, Wert `1`; `SYSTEM = 0` bleibt. **Persistenz (Regel 3):** Alt-Daten unter `t:0:…` (bisheriger Default) werden von `contextra-engine` `WP-06` einmalig nach `t:1:` migriert — in `types` nur die Konstante + Doku + Test, dass `DEFAULT != SYSTEM` und Display/Parse stabil sind. **Gate:** zusammen mit `engine` `WP-06` (gleicher Release-Zyklus; nie allein mergen).
 
-- [ ] **`P-11` (`R2.4`) — echte `types_bench`**
+- [ ] **`P-11` (`F3.1`) — echte `types_bench`**
   - **Spezifikation:** `c.bench_function` für `DocId::from_key`, `TenantId`-Key-Encode, `ContextraError`-Konstruktion/`Display`, `FusionWeights`-Konstruktion; `black_box` um Ein-/Ausgaben. **Gate:** `cargo bench -p contextra-types` erzeugt `estimates.json`.
 
 - [ ] **`WP-P0` — Panic-Fläche 68 → 0** · **Gate:** `zero_panic_analyzer.py --crate contextra-types --fail-on-prod` Exit 0.

@@ -1,5 +1,7 @@
 # TASKS.md — contextra-store (Ring 1 / Klasse B / `#![forbid(unsafe_code)]`)
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > **Stand:** 2026-12-02 · **Basis-HEAD:** `ffd75a6b0` · **Evidenz:** `evidence/bench-20261202T011303Z-b792f7f32/` (Befunde `B-05`, `B-06`, `D-01`–`D-06`, `D-09`, `G-01`–`G-03`, `M-02`) · Quelle: `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md`
 > **Normen:** `docs/SPEC.md` §4 (`R-1`, `R-4`, `R-5`, `R-9`), §5, §6, §9 · `docs/ENTSCHEIDUNGEN.md` `D-26`, `D-31`, `D-34` Rev. 6 · **Detail-Spezifikation:** [`PLAN.md`](PLAN.md) §5 (`WP-xx`)
 > **Leseweg:** `AGENTS.md` → `STATUS.md` → `TASKS.md` → `PLAN.md` (nur das zugewiesene `WP`) → gezielt `src/`.
@@ -25,16 +27,16 @@
 
 ## §2 Offene Arbeitspakete
 
-- [x] **`WP-G1` (`R0.2`) + `WP-G1b` (I/O-Seam) — Gate grün, Maker-Checker-Review ausstehend**
+- [x] **`WP-G1` (`F1.1`) + `WP-G1b` (I/O-Seam) — Gate grün, Maker-Checker-Review ausstehend**
   - Clippy `-D warnings` = 0 (`--all-targets`, Features: default · `fault-injection,test-hooks` · `legacy-wal-key,test-hooks` · `memory-only-storage,encryption-at-rest,docid-128` · Vollkombination); `fmt` = 0; Deps `lru`/`quick_cache`/`uuid`/`memmap2`/`block-cache-v2` entfernt (`DEC-45`, `DEC-26`).
   - `io_seam/real_fs.rs`, `temp_path_for` (`.{ziel}.{pid}.{c}.tmp`), streamendes `copy_durable` (64 KiB, Temp-Bereinigung), Recovery räumt Alt-Temp-Schema; Tests `tests/core/io_seam_temp_names.rs` (inkl. `FaultVfs` fsync/write vor `rename`).
   - **Rest/Folgebefunde:** Temp-Namen `sstable/builder.rs` (`{name}.tmp.{pid}`), `wal/hmac.rs`, `manifest/rollover.rs` noch nicht auf `temp_path_for` (→ `WP-W1`); `wal/mod.rs` `secure_fs` (`tokio::fs`, → `WP-W1`); `test_wal_try_append_backpressure_when_queue_full` unter Volllast flaky (isoliert 3/3 grün, → `WP-T2`).
 
-- [x] **`WP-E0` (`R0.3a`) — Löschkern gehärtet — Gate grün, Maker-Checker-Review ausstehend**
+- [x] **`WP-E0` (`F1.2`) — Löschkern gehärtet — Gate grün, Maker-Checker-Review ausstehend**
   - (1) `K-51` erledigt (`test_k51_store_scanner_distinguishes_two_docs_in_same_tenant`), (2) Journal lazy + 64 KiB, (3) `expected_layers` = Store-Layer ∪ `plan.expected_layers`, (4) `test_tdel_1` grün (10/10, 60–90 ms; Ursache `K-011`: Tenant-Präfix-Scanner zählte Geschwisterdokument als Rest), (5) `tests/core/erasure_crash_phases.rs` (7 Crash-Punkte) — fand Live/Replay-Divergenz nach `Sealed` (`complete()` → `InvalidTransition`), behoben (`DEC-46`). Feature `inspect` entfernt.
   - **Folgebefunde:** (a) Journal-`TempFile` notiert `{sst}.erase.tmp`, `SstableBuilder` schreibt aber `{final}.tmp.{pid}` ⇒ Journal-gestützte Temp-Bereinigung greift nie (Recovery-Alt-Schema-Bereinigung fängt es ab) — vereinheitlichen mit `WP-W1`/Builder-Temp-Migration. (b) Verwaiste Ersatz-SSTable nach Crash zwischen `rename` und Manifest-`Replace` folgt `RecoveryPolicy` (`Adopt`/`Quarantine`); enthält keine Opferdaten, sollte aber per Journal als Erase-Rest erkannt und gelöscht werden. (c) `Sealed` ohne `purged`-Bit bleibt nach Neustart fail-closed (kein `complete()`), da `layer_remaining` nicht persistiert ist (Formatänderung nötig, Regel 3). (d) Power-Loss-Modell (`CrashVfs`) erst nach vollständiger `Vfs`-Migration von WAL/SSTable (`WP-W1`).
 
-- [ ] **`WP-L1` (`R1.1`/`R1.2`) — `contextra_sys::DirLock`, `Poisoned`-Typisierung, fail-closed `close()`**
+- [ ] **`WP-L1` (`F1.3`/`F1.4`) — `contextra_sys::DirLock`, `Poisoned`-Typisierung, fail-closed `close()`**
   - **Findings:** `D-04`, `D-07`, `D-01` (Lauf-2-OOM) · **Depends on:** `contextra-sys` `WP-02`, `contextra-types` `WP-03`
   - **Scope:** `src/util.rs` (lokaler `DirLock` `:81` → entfernen, `contextra_sys::DirLock` nutzen), `src/wal/{flusher,mod,file}.rs`, `src/lsm/**` (Open/Close)
   - **Spezifikation:**
@@ -45,7 +47,7 @@
   - **Stand 2026-12-02:** Lebensdauer-Teil umgesetzt (`DEC-47`: Lock-Anteile inkl. WAL-Rotation, `dir_lock_wait`, idempotentes fail-closed `close()`, Schreibsperre, Proptest-`Debug`/Shrink-Grenzen). **Blockiert/offen:** Spezifikation 1 (typisierte `Poisoned`/`DurabilityOutcomeUnknown`/`AlreadyLocked`, `contextra_sys::DirLock`) bis types `WP-03` + sys `WP-02`; `stress__store` Lauf 2 (RSS) nicht gemessen; Maker-Checker-Review ausstehend.
   - **Folgebefund (`WP-T2`):** `differential_lsm_vs_redb` (500 Fälle, ~2,4 s/Fall), `prop_model_based_lsm_simulation`, `differential_redb_under_memory_pressure_large_values` überschreiten das 180-s-Timeout; mit 10 Fällen besteht der erste.
 
-- [ ] **`WP-W1` (`R1.2`) — WAL v4 (`MFW4`), `DurabilityMode`, Flusher-Drain, `Bytes`-Write-Pfad**
+- [ ] **`WP-W1` (`F1.4`) — WAL v4 (`MFW4`), `DurabilityMode`, Flusher-Drain, `Bytes`-Write-Pfad**
   - **Findings:** `D-03`, `D-06`, `D-05` (Teil), `G-02` · **Depends on:** `WP-L1`, `contextra-types` `WP-04`
   - **Scope:** `src/wal/**`, `src/lsm/ops/write.rs`, `src/lsm/group_commit.rs`, `tests/fixtures/wal_*`
   - **Spezifikation:**
@@ -56,14 +58,14 @@
     5. `write.rs:~927`: `all_wal_entries` nur klonen, wenn `has_observers()`; Observer-Pfad `Arc<[WalEntry]>`/`Bytes` statt Deep-Clone.
   - **Gate:** `./scripts/verify.sh -p contextra-store --fault --nextest`; Golden-/Crash-Tests grün.
 
-- [x] **`WP-M2` (`R1.2`) — `MemTable` 64-Bit-Hash-Sharding + 16-Wege-Merge — umgesetzt, Maker-Checker-Review ausstehend**
+- [x] **`WP-M2` (`F1.4`) — `MemTable` 64-Bit-Hash-Sharding + 16-Wege-Merge — umgesetzt, Maker-Checker-Review ausstehend**
   - **Findings:** `D-01` (Skalierung) · **Depends on:** `WP-W1`
   - **Scope:** `src/memtable.rs`, `src/kv/**`, `tests/memtable_*`
   - **Spezifikation:** 16 Shards (Index = `hash64(key) & 15`, deterministischer fester Hasher, **kein** `RandomState`); Range-/Prefix-Scan = 16-Wege-`BinaryHeap`-Merge über Shard-Iteratoren in synchronen 256-Key-Batches; **kein** Guard über `.await`; Snapshot-Sichtbarkeit unverändert (`seq`-gefiltert). Differential-Test gegen Ein-Shard-Referenz (Proptest, deterministische Seeds).
   - **Gate:** `./scripts/verify.sh -p contextra-store --nextest`; Bench `memtable_*` ohne Regression > 5 %.
   - **Stand 2026-12-02 (`DEC-48`):** XXH3-64-Sharding, Merge, `next_batch`; Tests `memtable_shard_*` grün. Abhängigkeit auf `WP-W1` nicht benötigt (`PLAN.md` §4.2). `verify.sh` nicht Exit 0 (vorbestehende rote Tests, `WP-T2`). **Offen:** Bench-Gate auf ruhiger Maschine (Streuung > 5 %, Ergebnis nicht aussagekräftig); `memtable_bench`-Label `new_full_key_blake3_sharding` veraltet (→ `WP-P1`). `cargo doc -D warnings` scheitert vorbestehend an Intra-Doc-Links in `erasure/` (→ `WP-A1`).
 
-- [ ] **`WP-T2` (`R1.2`) — Cancel-Safety & Test-Härtung (19 FAIL + 6 TIMEOUT)**
+- [ ] **`WP-T2` (`F1.4`) — Cancel-Safety & Test-Härtung (19 FAIL + 6 TIMEOUT)**
   - **Findings:** `D-01`, `D-02` (Rest), `D-03` · **Depends on:** `WP-W1`
   - **Scope:** `src/lsm/ops/write.rs:738-780`, `src/lsm/tests/**`, `tests/**`
   - **Spezifikation:**
@@ -75,7 +77,7 @@
   - **Gate:** `stress__store` **3× Nextest**, 0 FAIL, 0 TIMEOUT.
   - **Stand 2026-12-02 (`DEC-49`, Teilumfang, Review ausstehend):** Punkt 1 umgesetzt (`parking_lot`, `forget_from` jetzt unter `commit_mutex`; `forget_range` damit für diesen Pfad nicht nötig). Behoben: WAL nach abgebrochenem Commit nicht mehr abspielbar (`tests/fault/commit_cancel_after_handoff.rs`); `crash_kill_durability` und `compaction_sst_name_restart` prüften nichts (`--exact`-Filter ohne Treffer). **Offen rot** (alle auch ohne die Änderung): `follower_timeout_chain`, `wal_backpressure::…blocks_until…`, `observer_fail_open…`, `chaos_dropped_write`, `orphan_transaction_isolation`, `wal_legacy_key_migration_store` (2), `wal_hmac_chain_ordering`, `wal_hmac_rollback_race`, `group_commit_fault_injection`, `mid_batch_fsync`, `group_commit_timeout` (2); 6 TIMEOUTs. Lastabhängig: `blocking_util`, `blocking_pool_load`, `observer_determinism`. **Offen:** Abbruch-Test für den Erasure-Tausch und für Follower; `MemoryOnly`-`.await` nach Commit-Flag (`WP-W1`); Commit-Latenz nach Lock-Verschiebung nicht gemessen.
 
-- [ ] **`WP-X1` (`R1.2`) — Loom, Sanitizer & Miri**
+- [ ] **`WP-X1` (`F1.4`) — Loom, Sanitizer & Miri**
   - **Findings:** `B-05`, `B-06` (store-Teil), `D-09`, `G-04` · **Depends on:** `contextra-mvcc` `WP-02`
   - **Scope:** `Cargo.toml`, `src/loom_api.rs`, `src/sync.rs`, `src/wal/tests/**`, `src/compaction/tests/**`, `tests/**`
   - **Spezifikation:**
@@ -84,32 +86,32 @@
     3. `D-09`: `compaction::tests::advanced::test_chain_linkage_tier_grouping` unter Miri mit `#[cfg_attr(miri, ignore = "requires OS fsync")]` **oder** In-Memory-VFS (`contextra-testkit`); alle übrigen Tests laufen unter Miri `sb`+`tb`.
   - **Gate:** `san__asan__store`, `san__tsan__store`, `miri__store__{sb,tb}`, `loom__store` = 0 failed.
 
-- [ ] **`WP-P0` (`R1.2`) — Panic-Ratchet (`G-02`)**
+- [ ] **`WP-P0` (`F1.4`) — Panic-Ratchet (`G-02`)**
   - **Findings:** `G-02` · **Depends on:** `WP-G1`
   - **Spezifikation:** Produktionscode (`#[cfg(not(test))]`) auf 0 `unwrap`/`expect`/`panic!`/`[]`; `.panic-baseline.json`-Ratchet **neu anlegen** (existiert noch nicht; Erzeugung aus `tools/zero_panic_analyzer.py --json`, Vergleich in `verify.sh`/CI) — Zahl darf nur sinken; Test-only-Hilfen über `cfg(test)`/`test-hooks` isolieren.
   - **Gate:** `python3 tools/zero_panic_analyzer.py --crate contextra-store --fail-on-prod` Exit 0.
 
-- [ ] **`WP-R2` (`R2.1`) — Zero-Copy-Scan, `KvPair = (Bytes, Bytes)`, SSI-Prefix**
+- [ ] **`WP-R2` (`F3.2`) — Zero-Copy-Scan, `KvPair = (Bytes, Bytes)`, SSI-Prefix**
   - **Findings:** `D-05`, `P-11` · **Depends on:** `WP-M2`, `contextra-ports` `WP-05`
   - **Scope:** `src/lsm/ops/read.rs` (`:347`), `src/kv/**`, `benches/redb_comparative_bench.rs`
   - **Spezifikation:** Lazy k-Way-Merge mit `limit`-Pushdown (kein `Vec::with_capacity(∞)`), `check_accumulator = true` auf ungeboundeten Scans, `ReadSet::record_prefix` in `scan_prefix_tracked`; Werte als `Bytes`-Slices der SSTable-Blöcke (0 Kopien), `to_vec()`-Doppelung (1 000 Blöcke/500er-Scan) entfernt; `BoxFuture`-Allokation (2 232 B/Commit) auf `impl Future` im Hot-Path prüfen.
   - **Gate (DHAT + Criterion, CV < 15 %):** `range_scan` ≤ 1,5× `redb` (Ist 3,83×), `sequential_write` ≤ 1,5×, `mixed_workload` ≤ 2,0× (Ist 1,83×), `random_read` ≤ 1,0× (Ist 0,93×); Allokationsblöcke je 500er-Scan ≤ 100.
 
-- [ ] **`WP-B1` (`R1.2`) — Bench-Validität (`M-02`)**
+- [ ] **`WP-B1` (`F1.4`) — Bench-Validität (`M-02`)**
   - **Scope:** `benches/{wal_bench,lsm_concurrency_bench,lsm_commit_probe_bench}.rs` · **Spezifikation:** `TempDir::new`, `KeyManager::try_new`, `Wal::open` aus `iter()` heraus; `iter_custom`/`iter_batched` mit Setup außerhalb der Messung. `LSM_Concurrent_Commits/commit_tps_writers/{1,4,16,32}` muss ≥ 8× Zeitzunahme bei 32× Arbeit zeigen (Setup nicht mehr dominant).
   - **Gate:** `cargo bench -p contextra-store --no-run` + 3 Läufe CV < 15 %.
 
 ---
 
-- [ ] **`WP-P1` (`R1.2`/`R2.1`, `D-41`, `E-43`) — XXH3 für MemTable & Bloom, SSTable V5 (`P-14`)**
+- [ ] **`WP-P1` (`F1.4`/`F3.2`, `D-41`, `E-43`) — XXH3 für MemTable & Bloom, SSTable V5 (`P-14`)**
   - **Befund:** BLAKE3 je Bloom-Probe (`src/sstable/bloom.rs:90-91`); `WP-M2`-Hash offen.
   - **Spezifikation:** [`PLAN.md`](PLAN.md) `WP-P1` (Footer-Byte `bloom_hash_id`, Reader V3/V4/V5, Golden-Fixtures, Crash-Test).
   - **Gate:** `bloom_probe` ≤ 15 ns · `MemTable Concurrent Puts` ≤ 1,8 ms · Shard `max/avg ≤ 1,25`.
-- [ ] **`WP-P2` (`R2.1`, `D-42`, `E-43`) — Zero-Copy-Lesepfad `SealedMap` + `multi_get_at` (`P-15`)**
+- [ ] **`WP-P2` (`F3.2`, `D-42`, `E-43`) — Zero-Copy-Lesepfad `SealedMap` + `multi_get_at` (`P-15`)**
   - **Befund:** `spawn_blocking` je Blockread (`reader.rs:789-799`, `:881-896`): ungecacht 9,4 µs; Random-Read 100k 1,50× `redb`; `range_scan` 3,83×.
   - **Depends on:** `WP-R2`, `sys` `WP-04`, `ports` `WP-06`.
   - **Gate:** ungecachter Punktzugriff ≤ 2 µs · `random_read` ≤ 0,8× · Random-Read 100k ≤ 1,0× · `range_scan` ≤ 1,2× · `mixed_workload` ≤ 1,3× · 1M-Write ≤ 1,0× `redb`.
-- [ ] **`WP-P3` (`R2.1`, `D-38`, `M-02`) — Open-/Build-Latenz & Bench-Validität (`P-15`)**
+- [ ] **`WP-P3` (`F3.2`, `D-38`, `M-02`) — Open-/Build-Latenz & Bench-Validität (`P-15`)**
   - **Befund:** `lsm_open_close` 50,5 ms; SST-Build 24,4 MiB/s; `LSM_Concurrent_Commits` ~88 % Setup.
   - **Gate:** `lsm_open_existing` ≤ 5 ms · `lsm_create_new` ≤ 10 ms · `build_only` ≥ 200 MiB/s · 0 `SETUP_DOMINIERT`.
 

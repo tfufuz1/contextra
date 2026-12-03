@@ -1,5 +1,7 @@
 # AGENTS.md — `contextra`
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > Crate-spezifische Governance. Ergänzt `/AGENTS.md`. Bei Widerspruch gilt `docs/SPEC.md` §2: `docs/SPEC.md` (MSA v3.2) → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am `HEAD` → Crate-Doku.
 
 | Merkmal | Wert |
@@ -7,9 +9,9 @@
 | Pfad | `crates/contextra` |
 | Ring / Klasse / Reife | Ring 4 / C / `stable` |
 | Unsafe | verboten (`#![forbid(unsafe_code)]`) |
-| Interne Abhängigkeiten (SOLL `docs/SPEC.md` §3.1) | `contextra-engine` *(IST noch `contextra-db` bis `R2.4`)*, `contextra-ports`, `contextra-types` |
+| Interne Abhängigkeiten (SOLL `docs/SPEC.md` §3.1) | `contextra-engine` *(IST noch `contextra-db` bis `F3.1`)*, `contextra-ports`, `contextra-types` |
 | Features (`Cargo.toml`) | `default = ["embedded"]`, `embedded = []` |
-| Konsumenten | `contextra-mcp`, `contextra-bench`, `contextra-dev` (Dogfooding, `docs/SPEC.md` §7.6) |
+| Konsumenten | `contextra-mcp`, `contextra-bench`, `contextra-dev` (Dogfooding, `docs/SPEC.md` §8.8) |
 | Implementierungsspezifikation (verbindlich, disjunktiv) | [PLAN.md](PLAN.md) *(Sub-Spezifikation aus `docs/SPEC.md` MSA v3.2, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` & `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`)* |
 | Testbefehl | `cargo test -p contextra --locked` |
 

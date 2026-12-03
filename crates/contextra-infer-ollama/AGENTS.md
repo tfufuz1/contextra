@@ -1,5 +1,7 @@
 # AGENTS.md — `contextra-infer-ollama`
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > Crate-spezifische Sync- & Governance-Regeln. Ergänzen Root-`AGENTS.md`.
 > Norm-Rangfolge (`docs/SPEC.md` §2): `docs/SPEC.md` (MSA v3.2) → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am HEAD → `SPEC.md` (Crate).
 
@@ -37,5 +39,5 @@
 Ein Task/PR gilt erst als abgeschlossen, wenn **alle** Punkte erfüllt sind:
 1. Code im zugewiesenen `WP`-Scope sauber implementiert.
 2. `cargo fmt --all --check`, `cargo clippy -p contextra-infer-ollama --all-targets --all-features -- -D warnings` sowie `cargo test -p contextra-infer-ollama --no-default-features --locked` und `--all-features --locked` grün.
-3. Bei `pub`/Feature-Änderung: `cargo check -p contextra-mcp --all-features --locked` (ab `R3.1`) grün.
+3. Bei `pub`/Feature-Änderung: `cargo check -p contextra-mcp --all-features --locked` (ab `F0.2`) grün.
 4. `API.md`, `SPEC.md`, `PLAN.md` und `STATUS.md` gemäß Trigger-Matrix synchronisiert.

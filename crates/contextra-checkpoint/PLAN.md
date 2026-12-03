@@ -1,10 +1,12 @@
 # `contextra-checkpoint` — Disjunkte Implementierungs- & Optimierungsspezifikation (`PLAN.md`)
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > **Stand:** 2026-12-02 · **Basis:** `HEAD b792f7f32` (Detail-Analyse `7c4f50b80`)
 > **Normative Basis:** [`docs/SPEC.md`](../../docs/SPEC.md) (MSA v3.2 inkl. Erratum `E-34`: §3.1, §3.2 #5, §4 `R-1`/`R-3`/`R-4`/`R-8`/`R-9`, §5 `D-34` Rev. 6, §6.5 `S-07`, §9), [`docs/ENTSCHEIDUNGEN.md`](../../docs/ENTSCHEIDUNGEN.md) (Rev. 6), [`capabilities.toml`](../../capabilities.toml), [`TASKS.md`](../../TASKS.md).
 > **Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2):** [`docs/contextra-fehlerinventar-und-implementierungsspezifikation.md`](../../docs/contextra-fehlerinventar-und-implementierungsspezifikation.md) (`D-08`, `G-04`, `M-07`), [`docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`](../../docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md) (`P-06`, `WP-11/12`).
 > **Crate-Spezifikation & Status:** `SPEC.md` (`DEC-01`..`DEC-16`, `EV-01`..`EV-16`, `EXT-01`/`EXT-03`..`EXT-06`) · `API.md` · `STATUS.md` (1:1 synchron).
-> **Master-Zuordnung (`TASKS.md`):** `WP-04` (`S-07` Cloner) + Index-Rebuild-Restore-Vertrag (`WP-05`/Engine) = **`R1.3`** · `WP-09` (`autotests = false`, doppeltes `serde_json` raus) = **`R0.1`/`R-9`** · `WP-10` Migration (`contextra-db` → `crates/contextra/tests/`, `D-28`) = **`R2.4`**.
+> **Master-Zuordnung (`TASKS.md`):** `WP-04` (`S-07` Cloner) + Index-Rebuild-Restore-Vertrag (`WP-05`/Engine) = **`F1.5`** · `WP-09` (`autotests = false`, doppeltes `serde_json` raus) = **`F0.5`/`R-9`** · `WP-10` Migration (`contextra-db` → `crates/contextra/tests/`, `D-28`) = **`F3.1/F3.3`**.
 > **Standard-Gate:** `cargo fmt --all --check && cargo clippy -p contextra-checkpoint --all-targets -- -D warnings && cargo test -p contextra-checkpoint --locked`
 
 ---
@@ -12,10 +14,10 @@
 ### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
 | Quelle & ID | Befund / Vorgabe für `contextra-checkpoint` | Ziel-WP | `TASKS.md` |
 | --- | --- | --- | --- |
-| Fehlerinventar `G-04`, `M-07` · `SPEC` §3.2 #5, §4 `R-1`/`R-9` | `autotests = false` (`Cargo.toml:8`, `[[test]] = 1` `integration.rs` ab `faa991a9d` umgesetzt); doppeltes `serde_json` & tote `src/{guard,meta,orphan}/tests.rs` (79 Test-Panics in `G-04`, `0` in Produktion) bereinigen | `WP-09` | `R0.1` |
-| `SPEC` §3.2 #2, §5, `D-34` Rev. 6 (`E-34`) | Keine `CheckpointErasure`-Schicht / `CheckpointTaintPolicy` (Checkpoints = `OutOfScopeExternalCopies`); optionales `gate` bleibt ohne Erasure-Garantie | `WP-05`, `WP-07` | `R0.3a` |
-| Fehlerinventar `D-08` · Audit `P-06`, `WP-11/12` · `SPEC` §6.5 `S-07` | `hardlink_cloner.rs`: nur `.sst`+`MANIFEST` (keine `.tmp`), `sync_all`/`sync_dir`, `wal_tail_offset` verdrahten, toter `#[cfg(feature = "mvcc")]`-Block (`:50-55`) raus; `restore_checkpoint` Index-Rebuild-Restore-Vertrag + `CheckpointTxAllocator` + `Orphan`-`Vfs`-Write + `barrier::apply` | `WP-01`–`WP-08` | `R1.3` |
-| `SPEC` §3.2 `D-28` | `LsmStorage`-Restore-Integrationstest von `contextra-db` nach `crates/contextra/tests/` umziehen | `WP-10` | `R2.4` |
+| Fehlerinventar `G-04`, `M-07` · `SPEC` §3.2 #5, §4 `R-1`/`R-9` | `autotests = false` (`Cargo.toml:8`, `[[test]] = 1` `integration.rs` ab `faa991a9d` umgesetzt); doppeltes `serde_json` & tote `src/{guard,meta,orphan}/tests.rs` (79 Test-Panics in `G-04`, `0` in Produktion) bereinigen | `WP-09` | `F0.5` |
+| `SPEC` §3.2 #2, §5, `D-34` Rev. 6 (`E-34`) | Keine `CheckpointErasure`-Schicht / `CheckpointTaintPolicy` (Checkpoints = `OutOfScopeExternalCopies`); optionales `gate` bleibt ohne Erasure-Garantie | `WP-05`, `WP-07` | `F1.2` |
+| Fehlerinventar `D-08` · Audit `P-06`, `WP-11/12` · `SPEC` §6.5 `S-07` | `hardlink_cloner.rs`: nur `.sst`+`MANIFEST` (keine `.tmp`), `sync_all`/`sync_dir`, `wal_tail_offset` verdrahten, toter `#[cfg(feature = "mvcc")]`-Block (`:50-55`) raus; `restore_checkpoint` Index-Rebuild-Restore-Vertrag + `CheckpointTxAllocator` + `Orphan`-`Vfs`-Write + `barrier::apply` | `WP-01`–`WP-08` | `F1.5` |
+| `SPEC` §3.2 `D-28` | `LsmStorage`-Restore-Integrationstest von `contextra-db` nach `crates/contextra/tests/` umziehen | `WP-10` | `F3.1/F3.3` |
 
 ---
 
@@ -26,7 +28,7 @@
 1. **Test-/Clippy-Baseline (verifiziert aus `SPEC.md` `EV-16`, `STATUS.md`):**
    Crate-Tests, `cargo clippy -p contextra-checkpoint --all-targets --locked --no-deps -- -D warnings` und `cargo bench -p contextra-checkpoint --no-run` sind grün, **decken die P0-Befunde `EV-01`..`EV-14` jedoch nicht ab**, da alle Crate-Tests gegen `InMemoryStorageEngine` / `VersionedMockStorage` statt `LsmStorage` laufen.
 2. **Panic-Oberfläche (`G-04`, verifiziert am `HEAD 7c4f50b80`):**
-   Das Fehlerinventar (`logs/038_panic_flaeche.log`) weist `checkpoint = 79` Panic-Stellen im „Nicht-Test-Code“ aus. Ein direkter Audit am `HEAD 7c4f50b80` belegt: **0** `.unwrap()`/`.expect()`/`panic!()` liegen im Produktionspfad von `src/*.rs`; alle 79 Treffer stammen aus Inline-`#[cfg(test)]`-Modulen (`meta.rs:118+`, `manifest.rs:103+`, `guard.rs:503+`, `orphan.rs:656+`) sowie den Testdateien `src/{guard,meta,orphan,store}/tests.rs` (die der alte `contextra_bench_all.py`-Scanner fälschlich mitzählte, vgl. `R1.2` / §8.2; `src/{guard,meta,orphan}/tests.rs` werden zudem in `WP-09` nach Fallabgleich gelöscht).
+   Das Fehlerinventar (`logs/038_panic_flaeche.log`) weist `checkpoint = 79` Panic-Stellen im „Nicht-Test-Code“ aus. Ein direkter Audit am `HEAD 7c4f50b80` belegt: **0** `.unwrap()`/`.expect()`/`panic!()` liegen im Produktionspfad von `src/*.rs`; alle 79 Treffer stammen aus Inline-`#[cfg(test)]`-Modulen (`meta.rs:118+`, `manifest.rs:103+`, `guard.rs:503+`, `orphan.rs:656+`) sowie den Testdateien `src/{guard,meta,orphan,store}/tests.rs` (die der alte `contextra_bench_all.py`-Scanner fälschlich mitzählte, vgl. `F1.4` / §8.2; `src/{guard,meta,orphan}/tests.rs` werden zudem in `WP-09` nach Fallabgleich gelöscht).
 3. **Verifizierte P0/P1-Befunde am `HEAD 7c4f50b80`:**
    - **Destruktiver Restore (`EV-01`..`EV-03`):** `store.rs:791` (`restore_checkpoint`), `store.rs:901` (`recover_orphaned_checkpoints`), `store.rs:1022` (`Checkpoint::restore`, zusätzlich ohne `write_lock` und Barriere) und `guard.rs:397,462` rufen `StorageEngine::rollback_to_tx` auf, was mit `LsmStorage` zu Checkpoint-Verlust und `WalTruncationDetected` beim Reopen führt (`EXT-01` in `contextra-store`).
    - **Cloner (`D-08`, `S-07`, `EV-05`, `EV-06`):** `src/hardlink_cloner.rs:221-228` klont neben `.sst` auch `*.tmp` und alles mit `.sst` im Namen (ohne `MANIFEST`), fehlt `sync_all`/`sync_dir`, löscht bei `source_dir == target_dir` Quelldateien (`:235-237`), prüft `code == 18 || code == 17` plattformblind (`:288`), setzt `wal_tail_offset` immer auf `None` (`:138,271`) und enthält toten `#[cfg(feature = "mvcc")]`-Code (`:50-55, 58-59`), `#![allow(unexpected_cfgs)]` (`:22`) sowie `#[cfg(loom)] mod fs` (`:64-113`).
@@ -44,9 +46,9 @@
 
 | ID | Komponente | IST-Schwachstelle (Beleg) | Kl. | Maßnahme → Trade-off | Prio | MSA-Ref / `TASKS.md` | WP |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **F-01** | Restore (`store.rs:791,901,1022`, `guard.rs:397,462`) | `rollback_to_tx` auf `LsmStorage` löscht Checkpoints, Reopen `WalTruncationDetected` (`EV-01`..`EV-03`) | C,S | `DEC-01` (`barrier::plan`/`apply`) → kein destruktives Time-Travel in `checkpoint`; Index-Rebuild-Vertrag `S-07` in `Contextra::restore_checkpoint` | **P0** | §6.5 `S-07` / `R1.3` | `WP-02`, `WP-05` |
+| **F-01** | Restore (`store.rs:791,901,1022`, `guard.rs:397,462`) | `rollback_to_tx` auf `LsmStorage` löscht Checkpoints, Reopen `WalTruncationDetected` (`EV-01`..`EV-03`) | C,S | `DEC-01` (`barrier::plan`/`apply`) → kein destruktives Time-Travel in `checkpoint`; Index-Rebuild-Vertrag `S-07` in `Contextra::restore_checkpoint` | **P0** | §6.5 `S-07` / `F1.5` | `WP-02`, `WP-05` |
 | **F-02** | Port-Restore (`store.rs:1020-1026`) | `Checkpoint::restore` ohne `write_lock` und Barriere (`EV-02`) | C | `DEC-02`: ein Pfad durch `write_lock` + `barrier::plan` | **P0** | `DEC-02` | `WP-05` |
-| **F-03** | Cloner (`hardlink_cloner.rs:235-237`) | Gleiches Quell-/Zielverzeichnis löscht Quelldateien (`EV-05`) | S | `DEC-13`: Pfad-Kanonisierung + In-einander-Prüfung vor Mutation | **P0** | §6.5 `S-07` / `R1.3` | `WP-04` |
+| **F-03** | Cloner (`hardlink_cloner.rs:235-237`) | Gleiches Quell-/Zielverzeichnis löscht Quelldateien (`EV-05`) | S | `DEC-13`: Pfad-Kanonisierung + In-einander-Prüfung vor Mutation | **P0** | §6.5 `S-07` / `F1.5` | `WP-04` |
 | **F-04** | TxId (`store.rs:143-219, 414-434`) | Wiederverwendung HWM-ID (`INTERNAL_BASE + new_hwm`) & Namespace-Kollision (`EV-10`..`EV-12`) | C,N | `DEC-03`: `CheckpointTxAllocator` (Block 16, globaler Key) → mehr HWM-Writes | **P0** | `DEC-03` | `WP-06` |
 | **F-05** | Index (`store.rs:84-132`) | `by_seq: u64 → Meta` überschreibt bei gleicher `seq_no` (`EV-04`) | C | `DEC-05`: `by_name` Primärschlüssel + `BTreeMap<u64, BTreeSet<String>>` | **P0** | `DEC-05` | `WP-05` |
 | **F-06** | Orphan (`orphan.rs`) | `flush` umgeht `Vfs`, nicht atomar; korrupte Datei wird stiller Leerzustand (`EV-07a/b`) | S | `DEC-08`: ein `write_snapshot` über `Vfs::write_atomic` / temp+`sync_all`+`rename`+`sync_dir`, `.corrupt-`Quarantäne | **P0** | `R-4`, `DEC-08` | `WP-03` |
@@ -58,11 +60,11 @@
 | **F-12** | Schlüssel (`store.rs:147,176,655,720`) | `__sys_tx_counter__` kollidiert, Namespace mit `:`/`/` bricht Prefix (`EV-13`, `EV-14`) | C | `DEC-04`: `keys.rs`, Präfix `__sys_` verboten, exakter Key-Skip | **P1** | `DEC-04` | `WP-06` |
 | **F-13** | Manifest (`store.rs:153-159, 691-697, 724-730`) | Fail-open-Fallback auf ungeprüfte `CheckpointMeta` | C | `DEC-14`: zentrales `manifest::decode_entry` fail-closed | **P1** | `DEC-14` | `WP-08` |
 | **F-14** | Orphan-Concurrency (`orphan.rs`) | Lost Update über `is_dirty` bei parallelen Writern/Clear | N | `DEC-08`: `Mutex<State { pins, checkpoints, generation }>` + `io_lock` | **P1** | `DEC-08` | `WP-03` |
-| **F-15** | Cloner (`hardlink_cloner.rs:50-59,138,221-228,288`) | Klont `*.tmp` statt `MANIFEST`, kein `sync_all`/`sync_dir`, `wal_tail_offset = None`, `errno 17`, toter `mvcc`/`loom`-Code | S,C | `DEC-13` + `S-07`: nur `.sst` + `MANIFEST`, `sync_all`/`sync_dir`, `wal_tail_offset` verdrahten (`D-08`), `cfg(unix)`/`cfg(windows)` | **P0** | §6.5 `S-07` / `R1.3` | `WP-04` |
+| **F-15** | Cloner (`hardlink_cloner.rs:50-59,138,221-228,288`) | Klont `*.tmp` statt `MANIFEST`, kein `sync_all`/`sync_dir`, `wal_tail_offset = None`, `errno 17`, toter `mvcc`/`loom`-Code | S,C | `DEC-13` + `S-07`: nur `.sst` + `MANIFEST`, `sync_all`/`sync_dir`, `wal_tail_offset` verdrahten (`D-08`), `cfg(unix)`/`cfg(windows)` | **P0** | §6.5 `S-07` / `F1.5` | `WP-04` |
 | **F-16** | Drop (`store.rs:645-648`) | Unpin-Fehler nach Delete lässt Cache stale | C | `DEC-15`: erst Index entfernen, dann unpinnen; Fehler → Pin-Orphan + `Err` | **P1** | `DEC-15` | `WP-05` |
-| **F-17** | Integrationstests | Kein `LsmStorage`-Restore-Test; Mocks verdecken `F-01` (`EV-01`) | T | LSM-Integrationstest (`contextra-db` → wandert in `R2.4` nach `crates/contextra/tests/`, `D-28`) | **P0** | `D-28` / `R2.4` | `WP-10` |
-| **F-18** | Hygiene, `G-04`, `R-9` | Tote `src/{guard,meta,orphan}/tests.rs` (verfälschen `G-04` auf 79 Stellen), doppeltes `serde_json` (`Cargo.toml:22,27`), 14 Test-Binaries | K | `DEC-16`, `R-9`: doppeltes `serde_json` raus, `autotests = false` (≤ 8 Binaries), tote Testdateien abgleichen & löschen | **P1** | §3.2 #5, §4 `R-1`/`R-9` / `R0.1` | `WP-09` |
-| **F-19** | List/Load (`store.rs:714, 945`) | `load_checkpoint`-Miss & `restore` scannen Namespace voll | P | Erst messen (`benches/checkpoint_bench.rs`), keine Optimierung ohne Baseline | **P2** | §8.3 / `R4.1` | `WP-09` |
+| **F-17** | Integrationstests | Kein `LsmStorage`-Restore-Test; Mocks verdecken `F-01` (`EV-01`) | T | LSM-Integrationstest (`contextra-db` → wandert in `F3.1/F3.3` nach `crates/contextra/tests/`, `D-28`) | **P0** | `D-28` / `F3.1/F3.3` | `WP-10` |
+| **F-18** | Hygiene, `G-04`, `R-9` | Tote `src/{guard,meta,orphan}/tests.rs` (verfälschen `G-04` auf 79 Stellen), doppeltes `serde_json` (`Cargo.toml:22,27`), 14 Test-Binaries | K | `DEC-16`, `R-9`: doppeltes `serde_json` raus, `autotests = false` (≤ 8 Binaries), tote Testdateien abgleichen & löschen | **P1** | §3.2 #5, §4 `R-1`/`R-9` / `F0.5` | `WP-09` |
+| **F-19** | List/Load (`store.rs:714, 945`) | `load_checkpoint`-Miss & `restore` scannen Namespace voll | P | Erst messen (`benches/checkpoint_bench.rs`), keine Optimierung ohne Baseline | **P2** | §8.3 / `F4.1` | `WP-09` |
 | **F-20** | Blake3 | Paralleles Hashen kleiner Manifeste | P | **Verworfen**, bis Profil Gegenteil zeigt | **P2** | – | – |
 | **F-21** | `with_clock` (`store.rs:455`) | Stille Clock-Divergenz bei geteilter Registry | C | `tracing::warn!` bei `Arc::get_mut == None` | **P2** | `R-3` | `WP-07` |
 
@@ -91,8 +93,8 @@
 ## §4 DAG & Cross-Crate-Schnittstellen
 
 ```text
-WP-10 (rot in R2.4: contextra-db -> crates/contextra/tests/) ──────────────┐
-WP-04 (R1.3 / S-07: HardlinkCloner .sst+MANIFEST, sync, wal_tail_offset) ─┤
+WP-10 (rot in F3.1/F3.3: contextra-db -> crates/contextra/tests/) ──────────────┐
+WP-04 (F1.5 / S-07: HardlinkCloner .sst+MANIFEST, sync, wal_tail_offset) ─┤
 WP-01 (Basis-Schnittstellen, verhaltensneutral)                           │
   ├──► WP-02 (Guards, barrier::apply, Take-after-Ok) ─────────────────────┤
   ├──► WP-03 (Orphan-Persistenz: write_snapshot, Vfs, Quarantine) ────────┤
@@ -106,8 +108,8 @@ WP-01 (Basis-Schnittstellen, verhaltensneutral)                           │
   - Parallel zulässig am Start: `{WP-01, WP-04, WP-10}`; nach `WP-01`: `{WP-02, WP-03, WP-05, WP-04, WP-10}`.
   - `src/store.rs` gehört **strikt sequentiell** `WP-01 → WP-05 → WP-06 → WP-07 → WP-08` (nie gleichzeitig).
 - **Cross-Crate-Schnittstellen & Externe Punkte (`SPEC.md` §1):**
-  - **`contextra-engine` (`S-07`, `R1.3`):** `Contextra::restore_checkpoint(id)` (`engine/src/contextra_impl/lifecycle.rs`) implementiert den verbindlichen Restore-Vertrag: `LsmStorage` auf `meta.tx_id` zurücksetzen + deterministischer Rebuild von HNSW-, Text- und Graph-Indizes vor Freigabe der Lesepfade; `lifecycle.rs` nutzt `InstanceOrphanRegistry`.
-  - **`contextra` / `contextra-db` (`D-28`, `R2.4`):** `crates/contextra-db/` wird aufgelöst; bestehende Checkpoint-Tests (`instance_orphan_registry_test`, `checkpoint_layer_bounds`, `checkpoint_stress`) sowie `WP-10` (`checkpoint_lsm_restore.rs`) wandern nach `crates/contextra/tests/`.
+  - **`contextra-engine` (`S-07`, `F1.5`):** `Contextra::restore_checkpoint(id)` (`engine/src/contextra_impl/lifecycle.rs`) implementiert den verbindlichen Restore-Vertrag: `LsmStorage` auf `meta.tx_id` zurücksetzen + deterministischer Rebuild von HNSW-, Text- und Graph-Indizes vor Freigabe der Lesepfade; `lifecycle.rs` nutzt `InstanceOrphanRegistry`.
+  - **`contextra` / `contextra-db` (`D-28`, `F3.1/F3.3`):** `crates/contextra-db/` wird aufgelöst; bestehende Checkpoint-Tests (`instance_orphan_registry_test`, `checkpoint_layer_bounds`, `checkpoint_stress`) sowie `WP-10` (`checkpoint_lsm_restore.rs`) wandern nach `crates/contextra/tests/`.
   - **`EXT-01` (`contextra-store`):** `LsmStorage::rollback_to_tx` + Reopen (`WalTruncationDetected`, `EV-03` F1/F3) bleibt Vorbedingung für echtes Time-Travel.
   - **`EXT-03` (`contextra-engine`, `contextra-ports`):** Eindeutige Pin-Handles/-Klassen im Port (ohne `reap_expired`-Erasure-Teil, da `D-34` Rev. 6).
   - **`EXT-04` (`contextra-ports`):** Doku von `drop_named_checkpoint` an idempotentes `Ok(())` (`DEC-15`) angleichen.
@@ -140,10 +142,10 @@ WP-01 (Basis-Schnittstellen, verhaltensneutral)                           │
 4. **Schritte:** Konsolidierter `Mutex<State { pins, checkpoints, generation }>` + `io_lock`; einheitliches `write_snapshot` für `persist_sync`, `flush_orphan_registry`, `drain_*`, `clear_*` (über `Vfs::write_atomic` bzw. temp-Datei + `sync_all` + `rename` + `sync_dir`); `try_open` + `<name>.corrupt-<unix_ns>`-Quarantäne; Edge-Cases (`""`, ohne Parent-Dir, leere Datei = korrupt, Flush-Cancel).
 5. **Gate:** Standard-Gate + `EV-07a/b`-Regression + `FaultVfs`-Fehlerinjektion + Concurrency-Stresstest.
 
-### `WP-04` — Hardlink-Cloner (`TASKS.md`: `R1.3` / `docs/SPEC.md` §6.5 `S-07`)
-1. **Ziel & DEC:** `DEC-13`, `DEC-16`-Cloner-Anteil, `docs/SPEC.md` §6.5 (`S-07`), `D-08`.
+### `WP-04` — Hardlink-Cloner (`TASKS.md`: `F1.5` / `docs/SPEC.md` §6.7 `S-07`)
+1. **Ziel & DEC:** `DEC-13`, `DEC-16`-Cloner-Anteil, `docs/SPEC.md` §6.7 (`S-07`), `D-08`.
 2. **Scope:** *Modify:* `src/hardlink_cloner.rs` (`:22, 50-59, 64-113, 138, 221-271, 282-291`), `tests/hardlink_cloner_tests.rs` · *Out:* `store.rs::create_hardlink_clone`-Signatur.
-3. **Depends:** – · **Unblocks:** `R1.3`, `WP-09`.
+3. **Depends:** – · **Unblocks:** `F1.5`, `WP-09`.
 4. **Schritte:**
    - Ausschließlich `.sst`- und `MANIFEST`-Dateien klonen (niemals `*.tmp` — Fix für `:221-228`), nur reguläre Dateien, Symlinks nicht folgen.
    - Pfade kanonisieren; bei identischen/verschachtelten Verzeichnissen `InvalidInput` vor jeder Mutation (`EV-05`).
@@ -155,7 +157,7 @@ WP-01 (Basis-Schnittstellen, verhaltensneutral)                           │
 5. **Gate:** Standard-Gate + `EV-05`/`EV-06`-Regression + `cfg(unix)`-Inode-Test + Bytegleichheit von `source_dir` in allen Fehlerpfaden (`I-13`) + `FaultVfs`/Disk-Crash-Test.
 
 ### `WP-05` — Index, CRUD, Restore & Recovery-Barriere (`S-07`, `D-34` Rev. 6)
-1. **Ziel & DEC:** `DEC-01, 02, 05, 06, 11, 12, 15`, `docs/SPEC.md` §6.5 (`S-07`), `D-34` Rev. 6.
+1. **Ziel & DEC:** `DEC-01, 02, 05, 06, 11, 12, 15`, `docs/SPEC.md` §6.7 (`S-07`), `D-34` Rev. 6.
 2. **Scope:** *Modify:* `src/store.rs`, `src/index.rs`, `src/recovery.rs`, `src/store/tests.rs`, `tests/{checkpoint_systematic_crash, crash_recovery_and_tenant_isolation, time_travel_correctness, cache_concurrency_pinning, concurrency, error_paths_and_boundaries, txid_monotonicity_and_recovery}.rs` · *Out:* `WP-07` (`repin_all`), `tx_alloc.rs`, `manifest.rs`.
 3. **Depends:** `WP-01` · **Unblocks:** `WP-06`.
 4. **Schritte:**
@@ -186,7 +188,7 @@ WP-01 (Basis-Schnittstellen, verhaltensneutral)                           │
 4. **Schritte:** Zentraler Dekoder `manifest::decode_entry` für alle 3 Lesestellen (`determine_tx_counter_bounds`, `get_checkpoint_internal`, `list_checkpoints`): Top-Level-`checksum` oder `meta` ⇒ zwingend BLAKE3-`verify()`, Schlüsselsuffix == `meta.name`.
 5. **Gate:** Standard-Gate + Bit-Flip-/Truncation-Proptest + Golden-Manifest-Fixture.
 
-### `WP-09` — Hygiene, Build-Deduplizierung & Test-Konsolidierung (`TASKS.md`: `R0.1`, `R-9`, `G-04`)
+### `WP-09` — Hygiene, Build-Deduplizierung & Test-Konsolidierung (`TASKS.md`: `F0.5`, `R-9`, `G-04`)
 1. **Ziel & DEC:** `DEC-16`, `F-18`, `F-19`, `docs/SPEC.md` §3.2 #5 & §4 (`R-9`).
 2. **Scope:**
    - *Delete:* verwaiste `src/{guard,meta,orphan}/tests.rs` (nach vollständigem Fallabgleich gegen Inline-`#[cfg(test)]`).
@@ -194,12 +196,12 @@ WP-01 (Basis-Schnittstellen, verhaltensneutral)                           │
 3. **Depends:** `WP-02`, `WP-03`, `WP-04`, `WP-08`, `WP-10`.
 4. **Gate:** Standard-Gate + `cargo bench -p contextra-checkpoint --locked` Baseline dokumentiert + `cargo deny check` + 0 verwaiste `tests.rs` unter `src/`.
 
-### `WP-10` — LSM-Integrationstest (`TASKS.md`: `R2.4`, `D-28`)
+### `WP-10` — LSM-Integrationstest (`TASKS.md`: `F3.1/F3.3`, `D-28`)
 1. **Ziel & DEC:** `F-17`, `DEC-01`, `D-28`.
-2. **Scope:** *Create/Migrate:* `crates/contextra-db/tests/checkpoint_lsm_restore.rs` (wandert im Zuge der `contextra-db`-Auflösung in **`R2.4`** gemäß `D-28` nach `crates/contextra/tests/checkpoint_lsm_restore.rs`!). *Out:* `crates/contextra-checkpoint/src/**`, `crates/contextra-store/**`.
+2. **Scope:** *Create/Migrate:* `crates/contextra-db/tests/checkpoint_lsm_restore.rs` (wandert im Zuge der `contextra-db`-Auflösung in **`F3.1/F3.3`** gemäß `D-28` nach `crates/contextra/tests/checkpoint_lsm_restore.rs`!). *Out:* `crates/contextra-checkpoint/src/**`, `crates/contextra-store/**`.
 3. **Depends:** – · **Unblocks:** `WP-09`.
 4. **Schritte:** Fälle (a) create → restore → `list` → Reopen ok; (b) neuere Tx ⇒ Err, nichts mutiert; (c) Port-Restore bei neuerer Tx ⇒ Err; (d) Guard-Rollback & Orphan-Recovery + Reopen ok; (e) Pins nach Reopen; plus `S-07`-Vertrag mit `Contextra::restore_checkpoint` (Index-Rebuild). Vor Fix mit `#[ignore = "F-xx, WP-yy"]`; Entfernen gehört zum Gate des jeweiligen WP.
-5. **Gate:** Vor Fix rot auf `(a, c)`; nach `WP-02`/`WP-05` bzw. `WP-07` grün; in `R2.4` unter `crates/contextra/tests/` grün.
+5. **Gate:** Vor Fix rot auf `(a, c)`; nach `WP-02`/`WP-05` bzw. `WP-07` grün; in `F3.1/F3.3` unter `crates/contextra/tests/` grün.
 
 ---
 
@@ -210,9 +212,9 @@ WP-01 (Basis-Schnittstellen, verhaltensneutral)                           │
 
 ## §6 Definition of Done (DoD)
 
-1. **Pro WP:** `./scripts/verify.sh -p contextra-checkpoint` (inkl. `cargo fmt --all --check`, `cargo clippy -p contextra-checkpoint --all-targets -- -D warnings`, `cargo test -p contextra-checkpoint --locked`) und bei `WP-04`/`R1.3` bzw. `WP-10`/`R2.4` zusätzlich `--workspace --nextest --deny`.
+1. **Pro WP:** `./scripts/verify.sh -p contextra-checkpoint` (inkl. `cargo fmt --all --check`, `cargo clippy -p contextra-checkpoint --all-targets -- -D warnings`, `cargo test -p contextra-checkpoint --locked`) und bei `WP-04`/`F1.5` bzw. `WP-10`/`F3.1/F3.3` zusätzlich `--workspace --nextest --deny`.
 2. **Invarianz-Checks:**
    - `rg "rollback_to_tx\(" crates/contextra-checkpoint/src --glob '!**/tests*'` → **0 Treffer** (`I-1`).
-   - 0 Panics im Produktionscode (`R-1`, `G-04` sauber durch `WP-09` + Scanner-Fix in `R1.2`), `#![forbid(unsafe_code)]`, `#![deny(dead_code)]`.
+   - 0 Panics im Produktionscode (`R-1`, `G-04` sauber durch `WP-09` + Scanner-Fix in `F1.4`), `#![forbid(unsafe_code)]`, `#![deny(dead_code)]`.
    - `Cargo.toml` ohne doppeltes `serde_json`, `autotests = false` mit ≤ 8 Test-Binaries (`R-9`).
 3. **Durability & Vertrag (`S-07`, `D-34` Rev. 6):** Cloner kopiert/linkt ausschließlich `.sst` + `MANIFEST` (nie `*.tmp`) mit `sync_all` + `sync_dir` und verdrahtetem `wal_tail_offset`; `Contextra::restore_checkpoint` baut HNSW/Text/Graph deterministisch neu; Dokumentation nennt Checkpoints/Klone ehrlich als `OutOfScopeExternalCopies`.

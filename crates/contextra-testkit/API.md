@@ -1,12 +1,14 @@
 # `contextra-testkit` — Externe Schnittstellen-Spezifikation (`API.md`)
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > Normative Basis: [`docs/SPEC.md`](../../docs/SPEC.md) (MSA v3.1, §3.1–§3.2, §4, §9) · Stand: 2026-12-01
 
 ## 1. Crate-Verantwortung & Non-Goals
 
 - **Verantwortung:** Deterministische Test-Doubles (`ManualClock`, `InMemoryStorageEngine`, `InMemoryVectorIndex`, `InMemoryTextIndex`, `InMemoryGraphIndex`, `MockEmbedder`, `TestMetricsSink`), Fehlerinjektion/Crash-Simulation (`FaultVfs`, `CrashVfs`), MVCC-Referenzorakel (`ReferenceModel`), Port-Konformitätssuiten (`conformance::*`) und Fsync-Benchmark-Validierung (`bench_support`).
 - **Ring / Klasse:** Tooling / `T` (`#![forbid(unsafe_code)]`).
-- **Non-Goals:** Keine produktive Persistenz, kein `tokio`-Runtime-Management, keine produktive Einbindung (`INV-EMBED-1`: ausschließlich `[dev-dependencies]`, niemals `[dependencies]`). Das veraltete `tests/invariant_coverage.rs` (tote Referenz `docs/erasure/13-contextra-testkit.md`) wird in `WP R0.3a` entfernt; `erasure_model`, `erasure_mocks`, `canary`, `conformance::erasure_layer` und `loom_erasure` bleiben für die schlanke Löschkette (`D-34` Rev. 6) erhalten.
+- **Non-Goals:** Keine produktive Persistenz, kein `tokio`-Runtime-Management, keine produktive Einbindung (`INV-EMBED-1`: ausschließlich `[dev-dependencies]`, niemals `[dependencies]`). Das veraltete `tests/invariant_coverage.rs` (tote Referenz `docs/erasure/13-contextra-testkit.md`) wird in `WP F1.2` entfernt; `erasure_model`, `erasure_mocks`, `canary`, `conformance::erasure_layer` und `loom_erasure` bleiben für die schlanke Löschkette (`D-34` Rev. 6) erhalten.
 
 ---
 
@@ -17,7 +19,7 @@
 | Feature | Default | Wirkung / Status |
 | --- | --- | --- |
 | `testkit` | Ja | Aktiviert Standard-Testkit-Funktionalität |
-| `erasure-conformance` | Ja *(bleibt, `CrashVfs` entkoppelt)* | Schaltet `gates`, `erasure_mocks`, `canary`, `erasure_model`, `conformance::erasure_layer`, `mint_witness_for_tests` frei. **Hinweis (`D-34` Rev. 6):** `crash_vfs` wird in `R0.3a` aus diesem Flag herausgelöst und dauerhaft verfügbar gemacht; die Löschketten-Testmodule bleiben für die Verifikation des schlanken Löschkerns erhalten. |
+| `erasure-conformance` | Ja *(bleibt, `CrashVfs` entkoppelt)* | Schaltet `gates`, `erasure_mocks`, `canary`, `erasure_model`, `conformance::erasure_layer`, `mint_witness_for_tests` frei. **Hinweis (`D-34` Rev. 6):** `crash_vfs` wird in `F1.2` aus diesem Flag herausgelöst und dauerhaft verfügbar gemacht; die Löschketten-Testmodule bleiben für die Verifikation des schlanken Löschkerns erhalten. |
 
 ### 2.2 Re-Exports auf Crate-Ebene (`contextra_testkit::*`)
 
@@ -55,7 +57,7 @@
   - `pub fn sync(&self) -> io::Result<()>`
   - Impl `contextra_ports::Vfs` / `VfsFile` (in-memory, `RwLock<BTreeMap<PathBuf, Vec<u8>>>` + `AtomicUsize`/`AtomicBool` `SeqCst`).
   - **Concurrency:** `Send + Sync`, interne `Arc<RwLock<...>>` (nie über `.await` gehalten).
-- `pub mod crash_vfs` *(aktuell `#[cfg(feature = "erasure-conformance")]`, ab `R0.3a` dauerhaft aktiv)*:
+- `pub mod crash_vfs` *(aktuell `#[cfg(feature = "erasure-conformance")]`, ab `F1.2` dauerhaft aktiv)*:
   - `pub struct CrashSeed(pub u64)`
   - `pub enum OpKind { Create, Write, SetLen, Rename, Remove, ... }`
   - `pub struct CrashVfs` (trennt flüchtigen und durablen POSIX-Zustand; nach Crashpunkt liefert jede Operation `io::ErrorKind::Interrupted`; `write_atomic` ist eine atomare Operation alt/neu).
@@ -83,7 +85,7 @@ Alle 4 Typen sind `#[derive(Debug, Clone)]`, `Send + Sync`, ohne Disk-I/O, mit t
   - `new()`, `put(&mut self, key: &[u8], value: &[u8])`, `delete(&mut self, key: &[u8])`, `rollback(&mut self)`
   - `commit(&mut self) -> u64`, `commit_batch(&mut self, ops: Vec<RefOp>) -> u64` (leerer Puffer lässt `current_seq` unverändert)
   - `snapshot_seq(&self) -> u64`, `get_at(&self, key: &[u8], seq: u64) -> Option<Vec<u8>>`, `scan_prefix_at`, `scan_range_at`, `get_latest`, `scan_prefix_latest`, `snapshot_map_at`
-  - `erase_key(&mut self, key: &[u8])` *(Prüfung in `R0.3a`: ob für physische Compaction-Tests behalten oder entfernt)*.
+  - `erase_key(&mut self, key: &[u8])` *(Prüfung in `F1.2`: ob für physische Compaction-Tests behalten oder entfernt)*.
 
 #### F. Port-Konformitätssuiten (`conformance::*`)
 - `conformance::failure::{ConformanceFailure, ConformanceResult}` (panicken selbst nicht; Auswertung über `assert_conformance!` in `conformance::macros`).
@@ -105,7 +107,7 @@ Gemäß `docs/SPEC.md` §3.1 und `src/lib.rs` genutzt in `[dev-dependencies]` vo
 
 | Abhängigkeit | Genutzte Symbole | Zweck | Getroffene Annahmen |
 | --- | --- | --- | --- |
-| `contextra-ports` (mit `feature = ["testkit"]`) | `Clock`, `Rng`, `Vfs`, `VfsFile`, `VfsOpenOptions`, `StorageEngine`, `StorageStats`, `VectorIndex`, `VectorIndexStats`, `TextIndex`, `TextIndexStats`, `GraphIndex`, `GraphIndexStats`, `EmbeddingProvider`, `EmbeddingError`, `MetricsSink`, `BoxFuture` | Vertragsdefinitionen für Doubles & Konformitätssuiten | `BoxFuture<'a, T>` ist `Send`; Port-Signaturen (z. B. `KvPair = (Bytes, Bytes)` ab `R2.1`) bleiben synchron |
+| `contextra-ports` (mit `feature = ["testkit"]`) | `Clock`, `Rng`, `Vfs`, `VfsFile`, `VfsOpenOptions`, `StorageEngine`, `StorageStats`, `VectorIndex`, `VectorIndexStats`, `TextIndex`, `TextIndexStats`, `GraphIndex`, `GraphIndexStats`, `EmbeddingProvider`, `EmbeddingError`, `MetricsSink`, `BoxFuture` | Vertragsdefinitionen für Doubles & Konformitätssuiten | `BoxFuture<'a, T>` ist `Send`; Port-Signaturen (z. B. `KvPair = (Bytes, Bytes)` ab `F3.2`) bleiben synchron |
 | `contextra-types` | `ContextraError`, `Result`, `DocId`, `TxId`, `Entity`, `EntityId`, `Edge`, `ScoredDocument` | Gemeinsame Domain- & Fehlertypen | `ContextraError::invalid_input(...)` existiert; `DocId`/`TxId`/`EntityId` sind `Ord + Clone` |
 | `bytes` | `Bytes` | `StorageEngine`-Adapter-Typen | Zero-Copy-Refcount |
 | `parking_lot` | `RwLock`, `Mutex` | Synchronisation der In-Memory-Doubles & `CrashVfs` | Keine Guards über `.await` |
@@ -119,5 +121,5 @@ Gemäß `docs/SPEC.md` §3.1 und `src/lib.rs` genutzt in `[dev-dependencies]` vo
 - **Breaking Changes (erfordern Abstimmung mit allen Workspace-Testsuiten):**
   1. Änderungen an den Top-Level-Re-Exports (`doubles`, `fault`, `model`, `ManualClock`, `FaultVfs`, `CrashVfs`, `ReferenceModel`, `InMemory*`).
   2. Änderungen an Signaturen der `conformance::run_*_suite`-Funktionen oder `ConformanceResult`.
-  3. Änderung von `StorageEngine`-Signaturen (z. B. `KvPair = (Bytes, Bytes)` in `WP R2.1`) erfordert im selben PR die Anpassung von `InMemoryStorageEngine` und `conformance::storage`.
-  4. `WP R0.3a`: `tests/invariant_coverage.rs` (tote Referenz `docs/erasure/13-contextra-testkit.md`) bereinigen/entfernen und `CrashVfs` unabhängig von `erasure-conformance` exportieren.
+  3. Änderung von `StorageEngine`-Signaturen (z. B. `KvPair = (Bytes, Bytes)` in `WP F3.2`) erfordert im selben PR die Anpassung von `InMemoryStorageEngine` und `conformance::storage`.
+  4. `WP F1.2`: `tests/invariant_coverage.rs` (tote Referenz `docs/erasure/13-contextra-testkit.md`) bereinigen/entfernen und `CrashVfs` unabhängig von `erasure-conformance` exportieren.

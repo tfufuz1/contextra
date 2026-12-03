@@ -1,7 +1,9 @@
 # API.md — `contextra-text` (Externe Schnittstellen-Spezifikation)
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.2, HEAD `7e17f1b58`) · Ring 0 / Klasse A / Reife `beta` (`capabilities.toml`).
-> `IST` = statisch im Code verifiziert; `SOLL` = Zielzustand gemäß `docs/SPEC.md` (`R0.3a`, `R1.3`, `R2.2`, `R-7`, `R-9`, `D-34` Rev. 6) und `SPEC.md` (`DEC-xx`).
+> `IST` = statisch im Code verifiziert; `SOLL` = Zielzustand gemäß `docs/SPEC.md` (`F1.2`, `F1.5`, `F3.5`, `R-7`, `R-9`, `D-34` Rev. 6) und `SPEC.md` (`DEC-xx`).
 
 ## 1. Verantwortung & Non-Goals
 - **Verantwortung:** Textanalyse (Tokenizer, deutsche Morphologie/Kompositazerlegung), BM25/BM25F-Scoring, komprimierte Posting-Listen (`PostingList` V2), Block-Max-WAND, transaktionaler LSM-gestützter Volltextindex (`InvertedIndex`) über `StorageEngine`, `TextErasure`/`TextScanner` (auf `ResolvedScope`), sowie autarker In-Memory-Index (`MemoryTextIndex`).
@@ -50,7 +52,7 @@ Workspace-Konsumenten (verifiziert per `rg`): **ENG** = `crates/contextra-engine
 | `wand::{block_max_wand_search, WandSearchResult, BoundedTopK}` | `block_max_wand_search(...) -> Result<WandSearchResult>`; `BoundedTopK` | **SOLL (`R-02a`):** prüft In-RAM Tombstone-Set ohne LSM-Scan; **SOLL:** Sichtbarkeit auf `pub(crate)` (nur Tests/`inspect`) | `Send` Future | deterministisch | – |
 | `stream::{Bm25CandidateStream<'a, S>, DEFAULT_STREAM_BATCH_SIZE}` | `new(&InvertedIndex, impl Into<String>, Option<u64>)`, `next_batch()`, `next_doc()` | geometrische Nachladung bis `MAX_SEARCH_K` (1000); `max_seq` fixiert Snapshot | `&mut self` | deterministisch | – |
 | `Bm25Scorer<S>`, `inverted::BM25MorphIndex<S>` | `#[deprecated]` Delegationen an `InvertedIndex` | Rückbau-Kandidaten (`DEC-16`) | wie `InvertedIndex` | – | – |
-| `erasure::TextErasure*`, `inverted::TextScanner*` | **SOLL (`D-34` Rev. 6, `R0.3a`):** bleiben erhalten & werden in `LayerRegistry` verdrahtet (Umstellung auf `CTM2`/`CTF2` in `R1.3`); nur `inverted::{TextPurger*, PurgeReport}` entfallen | `ErasureLayer` + `LayerScanner` | `Send + Sync` | – | **ENG** |
+| `erasure::TextErasure*`, `inverted::TextScanner*` | **SOLL (`D-34` Rev. 6, `F1.2`):** bleiben erhalten & werden in `LayerRegistry` verdrahtet (Umstellung auf `CTM2`/`CTF2` in `F1.5`); nur `inverted::{TextPurger*, PurgeReport}` entfallen | `ErasureLayer` + `LayerScanner` | `Send + Sync` | – | **ENG** |
 
 ## 4. Importe (Externe Abhängigkeiten) & getroffene Annahmen
 ### 4.1 Workspace-Crates (nur unter `types-compat`)
@@ -62,7 +64,7 @@ Workspace-Konsumenten (verifiziert per `rg`): **ENG** = `crates/contextra-engine
 
 ### 4.2 Dritt-Crates
 - `bytes`, `itoa`, `regex`, `unicode-segmentation`, `serde`/`serde_json`, `thiserror`, `parking_lot`, `tracing`, `tokio`, `blake3`, `futures`.
-- **`bincode` (`RUSTSEC-2025-0141`):** **Wird in `R1.3` (`R-7`) vollständig entfernt** und durch handgeschriebene Little-Endian-Codecs (`CTM2` 28 B, `CTF2`) + V1-Read-Only-Decoder ersetzt.
+- **`bincode` (`RUSTSEC-2025-0141`):** **Wird in `F1.5` (`R-7`) vollständig entfernt** und durch handgeschriebene Little-Endian-Codecs (`CTM2` 28 B, `CTF2`) + V1-Read-Only-Decoder ersetzt.
 
 ## 5. Stabilitäts- & Breaking-Change-Regeln
 | Klasse | Symbole / Formate | Regel |
@@ -70,4 +72,4 @@ Workspace-Konsumenten (verifiziert per `rg`): **ENG** = `crates/contextra-engine
 | **Engine-kritisch** | `InvertedIndex::{new_with_language, upsert_document, delete_document, search_bm25, load_stats, scope_keys_for, commit/rollback}`, `Language` | Signatur-/Semantikänderung nur gemeinsam mit `contextra-engine`-PR und `cargo test -p contextra-engine --locked`. |
 | **Persistenzformate (`R-7`, Regel 3)** | `PostingList` V2 (`PL\x02\0`), `TextIndexMetadata` (`CTM2` 28 B), Forward-Index `fw:{doc_id}` (`CTF2`), `meta:analyzer`, Key-Präfixe `__txt:{esc(ns)}:` | Jede Änderung erfordert Migration, goldene Fixtures (inkl. V1-Bestandsdaten) und Abwärtskompatibilitätstest. |
 | **Eingefroren** | `contract::*`, `traits::{Index, Maintain}`, `TextError` (`#[non_exhaustive]`) | Keine Breaking Changes ohne Erratum. |
-| **Entfernung (`R0.3a`, `R1.3`)** | `inverted/purge.rs` (`TextPurger`), `bincode`-Dep | Entfernung gemäß `docs/SPEC.md` §3.2.2 & §4 R-7. `erasure.rs` (`TextErasure`) und `inverted/scanner.rs` **bleiben** (`D-34` Rev. 6 / `E-34`). |
+| **Entfernung (`F1.2`, `F1.5`)** | `inverted/purge.rs` (`TextPurger`), `bincode`-Dep | Entfernung gemäß `docs/SPEC.md` §3.2.2 & §4 R-7. `erasure.rs` (`TextErasure`) und `inverted/scanner.rs` **bleiben** (`D-34` Rev. 6 / `E-34`). |

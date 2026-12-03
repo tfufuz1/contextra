@@ -1,13 +1,15 @@
-# API.md — `contextra-db` (extern, **DEPRECATED / Auflösung in `R2.4`**)
+# API.md — `contextra-db` (extern, **DEPRECATED / Auflösung in `F3.1`**)
 
-> Stand: 2026-12-01 · Normbasis: `docs/SPEC.md` (MSA v3.1, §3.2, §9 `R2.4`, `D-28`) · Ring 3 / Klasse C · `#![forbid(unsafe_code)]`.
-> **Status:** Dieses Crate ist **eingefroren** und wird in `R2.4` vollständig entfernt (`git rm -r crates/contextra-db/`, `D-28`). Keine neuen Features oder öffentlichen Symbole.
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
+> Stand: 2026-12-01 · Normbasis: `docs/SPEC.md` (MSA v3.1, §3.2, §9 `F3.1`, `D-28`) · Ring 3 / Klasse C · `#![forbid(unsafe_code)]`.
+> **Status:** Dieses Crate ist **eingefroren** und wird in `F3.1` vollständig entfernt (`git rm -r crates/contextra-db/`, `D-28`). Keine neuen Features oder öffentlichen Symbole.
 
 ## 1. Crate-Verantwortung & Non-Goals
 - **Verantwortung (IST):** Dünner Re-Export-Shim über `contextra-engine` (`prelude`, `advanced`) sowie Alt-Module (`homeostat`, `multistep`, `pid_latency_controller`, `volatile_vault`) und Integrations-/Beispiel-Hub.
-- **Non-Goals (SOLL `D-28`):** Eigene Geschäftslogik, Weiterentwicklung oder dauerhafter Bestand. Alle erhaltenswerten Integrationstests wandern nach `crates/contextra/tests/`; `contextra` und `contextra-bench` hängen ab `R2.4` direkt an `contextra-engine`.
+- **Non-Goals (SOLL `D-28`):** Eigene Geschäftslogik, Weiterentwicklung oder dauerhafter Bestand. Alle erhaltenswerten Integrationstests wandern nach `crates/contextra/tests/`; `contextra` und `contextra-bench` hängen ab `F3.1` direkt an `contextra-engine`.
 
-## 2. Exporte (Public Surface — Eingefroren bis `R2.4`)
+## 2. Exporte (Public Surface — Eingefroren bis `F3.1`)
 
 ### 2.1 Module & Re-Exports (`src/lib.rs`)
 | Pfad / Symbol | Quelle / Inhalt | Feature | Migrationsziel (`D-28`) |
@@ -31,7 +33,7 @@
 | Konsument | Beleg | Genutzt |
 |---|---|---|
 | `crates/contextra` | `Cargo.toml:15`, `src/{lib,builder,agent_memory,query_rewriter}.rs` | `Contextra`, `ContextraConfig`, `ContextraStats`, `Collection`, `CollectionConfig`, `Document`, `EmbeddingBackend`, `SearchResult`, `ProvenanceRecord`, `DriftStatusProvider`, `TextEmbeddingEngine`, `chunker`, `QueryRewriter`, `ErasureConfig` (entfällt) |
-| `crates/contextra-bench` | `Cargo.toml` | Benchmarks (wechseln in `R2.4` direkt auf `contextra-engine`) |
+| `crates/contextra-bench` | `Cargo.toml` | Benchmarks (wechseln in `F3.1` direkt auf `contextra-engine`) |
 
 ## 3. Importe (Externe Abhängigkeiten)
 `Cargo.toml` deklariert `contextra-engine`, `contextra-types`, `contextra-ports`, `bytes`, `blake3`, `ahash`, `serde`, `serde_json`, `tokio`, `tracing`, `parking_lot`, `tokio-util`, `zeroize`, `thiserror` sowie 7 zusätzliche `dev-dependencies` (`contextra-store`, `contextra-graph`, `contextra-text`, `contextra-checkpoint`, `contextra-rank`, `contextra-vector`, `contextra-testkit`).
@@ -39,4 +41,4 @@
 
 ## 4. Stabilitäts- & Breaking-Change-Regeln
 - **Absolute Freeze-Regel:** Keine neuen `pub`-Symbole, keine neuen Features.
-- **Geplanter Breaking Change (`R2.4`, `D-28`):** Das gesamte Crate wird nach Migration der Konsumenten (`contextra`, `contextra-bench`) und der erhaltenswerten Tests (`crates/contextra/tests/`) aus dem Workspace gelöscht.
+- **Geplanter Breaking Change (`F3.1`, `D-28`):** Das gesamte Crate wird nach Migration der Konsumenten (`contextra`, `contextra-bench`) und der erhaltenswerten Tests (`crates/contextra/tests/`) aus dem Workspace gelöscht.

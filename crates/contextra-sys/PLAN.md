@@ -1,8 +1,10 @@
 # PLAN.md — `contextra-sys` (Implementierungs- & Stabilisierungsspezifikation)
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > **Stand:** 2026-12-02 · **Basis-HEAD:** `b792f7f32`
 > **Normative Basis (`docs/SPEC.md` §2):**
-> 1. `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`: §3.1, §3.2 `D-27`/`D-30`, §4 `R-1`/`R-2`/`R-4`/`R-6`, §8.1, §8.3, §9 `R0.2`/`R1.1`/`R4.1`)
+> 1. `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`: §3.1, §3.2 `D-27`/`D-30`, §4 `R-1`/`R-2`/`R-4`/`R-6`, §8.1, §8.3, §9 `F1.1`/`F1.3`/`F4.1`)
 > 2. `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-01`..`D-37`, insbesondere `D-10`, `D-27`, `D-30`)
 > 3. `capabilities.toml:196-207` (Ring 0 / Klasse A, `unsafe_island = true`, `may_depend_on = []`)
 > 4. Verifizierter Codebestand in `crates/contextra-sys/` am `HEAD b792f7f32` (Basis-Analyse `7c4f50b80`)
@@ -14,9 +16,9 @@
 ### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
 | Quelle & ID | Befund / Vorgabe für `contextra-sys` | Ziel-WP | `TASKS.md` |
 | --- | --- | --- | --- |
-| Fehlerinventar `M-07`, `M-04` · `SPEC` §3.2 `D-30` | `vault.rs` & `mlock.rs` (603 LOC, 6 `unsafe`, 0 Aufrufer) löschen; `RLIMIT_MEMLOCK`-Hürde aus `sys_bench` entfernen | `WP-01` | `R0.2` |
-| Fehlerinventar `D-07`, `M-07` · `SPEC` §3.2 `D-27`, §4 `R-4` | Zentrales `DirLock` (`File::try_lock` auf `.dirlock`, **kein** Unlink im `Drop`), `write_atomic` (`.{ziel}.{pid}.{counter}.tmp`, `INV-FSYNC-1`), `sync_dir` (`DirSyncUnavailable` auf Windows), `PlatformCaps` & `fault-injection`-Feature | `WP-02` | `R1.1` |
-| Fehlerinventar `G-04`, `G-05`, `G-06` · Audit `B-05` · `SPEC` §4 `R-2`, §8.1 | `sys_bench` `StorageFull`-Panic & `tmpfs`-Artefakt fixen; `// SAFETY:`-Audit auf 17 Blöcken; Miri-Smoke-Tests (`R4.1`) | `WP-03` | `R1.1`, `R4.1` |
+| Fehlerinventar `M-07`, `M-04` · `SPEC` §3.2 `D-30` | `vault.rs` & `mlock.rs` (603 LOC, 6 `unsafe`, 0 Aufrufer) löschen; `RLIMIT_MEMLOCK`-Hürde aus `sys_bench` entfernen | `WP-01` | `F1.1` |
+| Fehlerinventar `D-07`, `M-07` · `SPEC` §3.2 `D-27`, §4 `R-4` | Zentrales `DirLock` (`File::try_lock` auf `.dirlock`, **kein** Unlink im `Drop`), `write_atomic` (`.{ziel}.{pid}.{counter}.tmp`, `INV-FSYNC-1`), `sync_dir` (`DirSyncUnavailable` auf Windows), `PlatformCaps` & `fault-injection`-Feature | `WP-02` | `F1.3` |
+| Fehlerinventar `G-04`, `G-05`, `G-06` · Audit `B-05` · `SPEC` §4 `R-2`, §8.1 | `sys_bench` `StorageFull`-Panic & `tmpfs`-Artefakt fixen; `// SAFETY:`-Audit auf 17 Blöcken; Miri-Smoke-Tests (`F4.1`) | `WP-03` | `F1.3`, `F4.1` |
 
 ---
 
@@ -26,13 +28,13 @@
 - **Formatierung (`cargo fmt -p contextra-sys -- --check`):** **0 Diff-Zeilen** (am `HEAD 7c4f50b80` verifiziert).
 - **Clippy:**
   - `cargo clippy -p contextra-sys --no-deps --all-targets -- -D warnings`: **PASS** (0 Fehler/Warnungen in `contextra-sys`).
-  - `cargo clippy -p contextra-sys --all-targets -- -D warnings` (ohne `--no-deps`): **FAIL** wegen 5 vorbestehender Clippy-Fehler in der `dev-dependency` `contextra-testkit` (`canary.rs:250`, `fault_vfs.rs:253`, `bench_support.rs:18,48,87`; Bereinigung erfolgt in `R0.2`).
+  - `cargo clippy -p contextra-sys --all-targets -- -D warnings` (ohne `--no-deps`): **FAIL** wegen 5 vorbestehender Clippy-Fehler in der `dev-dependency` `contextra-testkit` (`canary.rs:250`, `fault_vfs.rs:253`, `bench_support.rs:18,48,87`; Bereinigung erfolgt in `F1.1`).
 - **Tests (`cargo test -p contextra-sys --locked` am `HEAD 7c4f50b80`):**
   - `33/33` Unit-Tests (`src/`), `8/8` Integrationstests (`tests/integration_tests.rs`), `1/1` Doc-Test (`src/acl_win32.rs:50`) = **42/42 PASS**.
-  - Davon entfallen `10` Unit-Tests (`mlock::tests::*`, `vault::tests::*`) und `2` Integrationstests (`test_memory_locking_and_vault`, `test_vault_buffer_allocation_and_zeroize`) auf die in `R0.2` (`D-30`) zu löschenden Module.
+  - Davon entfallen `10` Unit-Tests (`mlock::tests::*`, `vault::tests::*`) und `2` Integrationstests (`test_memory_locking_and_vault`, `test_vault_buffer_allocation_and_zeroize`) auf die in `F1.1` (`D-30`) zu löschenden Module.
 - **Unsafe-Inventar in `crates/contextra-sys/src/` (am `HEAD 7c4f50b80`):**
   - Gesamt: **23 `unsafe`-Blöcke** (`acl_win32.rs`: 7, `durability.rs`: 4, `mmap.rs`: 1, `posix.rs`: 5 prod + 1 test, `mlock.rs`: 5, `vault.rs`: 1), alle mit `// SAFETY:`-Kommentar versehen.
-  - Nach `R0.2` (`D-30`, Entfernung von `vault.rs` + `mlock.rs`): **17 `unsafe`-Blöcke** (16 produktiv, 1 im Test `posix.rs:208`).
+  - Nach `F1.1` (`D-30`, Entfernung von `vault.rs` + `mlock.rs`): **17 `unsafe`-Blöcke** (16 produktiv, 1 im Test `posix.rs:208`).
 
 ### 1.2 Benchmark-, Host- & Miri-Evidenz
 - **`evidence/bench-20261128T032417Z-ff2c2a41c/logs/038_bench__sys__sys_bench.log` (`bench__sys__sys_bench` FAIL):**
@@ -40,12 +42,12 @@
   - `write_all_durable_4k`: Panic `StorageFull` („No space left on device“) an damals `benches/sys_bench.rs:67:18` (`G-04`).
   - Verifizierte Ursache im Code (`benches/sys_bench.rs:31,72-77,145` am `HEAD 7c4f50b80`): Obwohl inzwischen `contextra_testkit::bench_support::require_real_fsync()` (`:27-28`) ergänzt wurde, nutzen `bench_durability_primitives` (`:31`) und `bench_mmap_primitives` (`:145`) weiterhin `tempfile::tempdir()` (`/tmp` statt `BENCH_DATA_DIR`), und die Closure in `write_all_durable_4k` (`:72-77`) schreibt 4 KiB je Iteration ohne `seek(SeekFrom::Start(0))` unbegrenzt wachsend bis zum Volllauf des Dateisystems.
 - **`evidence/bench-20261201T030735Z-868a64362/summary.md` & `env.txt` (`M-04`):**
-  - `bench__sys__sys_bench`, `miri__sys__sb` und `miri__sys__tb` im Lauf durch Benutzerabbruch (`ABGEBROCHEN`), `RLIMIT_MEMLOCK hard=8192 KiB` Warnung wegen `bench_memory_locking_primitives` (`benches/sys_bench.rs:97-140`, entfällt mit `R0.2`/`D-30`).
+  - `bench__sys__sys_bench`, `miri__sys__sb` und `miri__sys__tb` im Lauf durch Benutzerabbruch (`ABGEBROCHEN`), `RLIMIT_MEMLOCK hard=8192 KiB` Warnung wegen `bench_memory_locking_primitives` (`benches/sys_bench.rs:97-140`, entfällt mit `F1.1`/`D-30`).
 
 ### 1.3 Rückbau- & Konsolidierungsabgleich (`D-27`, `D-30`, `R-4`)
 - **Toter Code `vault.rs` & `mlock.rs` (`D-30`):**
   - `src/vault.rs` (297 LOC, 1 `unsafe`) + `src/mlock.rs` (306 LOC, 5 `unsafe`) = **603 LOC** mit **0 produktiven Aufrufern** im Workspace (`rg` bestätigt).
-  - `crates/contextra-db/src/volatile_vault.rs:26` nutzt bereits eine lokale `include!("vault_sys.inc")` und erwähnt `contextra_sys::LockedRegions` nur noch im Doc-Kommentar (`:16`); `contextra-db` wird zudem in `R2.4` (`D-28`) vollständig aufgelöst.
+  - `crates/contextra-db/src/volatile_vault.rs:26` nutzt bereits eine lokale `include!("vault_sys.inc")` und erwähnt `contextra_sys::LockedRegions` nur noch im Doc-Kommentar (`:16`); `contextra-db` wird zudem in `F3.1/F3.3` (`D-28`) vollständig aufgelöst.
 - **Fragmentierte OS-Durability (`D-27`, `R-4`, `D-07`):**
   - `crates/contextra-durable-fs/src/lib.rs` hält noch `DirLock` (`:256-316`, löscht `.dirlock` im `Drop` bei `:313` → Open/Unlink/Recreate-Race!), `atomic_replace` (`:330-379`, Schema `.{stem}.tmp.{pid}.{count}`) und `sync_dir` (`:319-327`, Windows `Ok(())` in `platform.rs:43-47`).
   - Duplikate in Konsumenten: `crates/contextra-store/src/util.rs:81-117` (`DirLock` auf `LOCK`), `crates/contextra-store/src/io_seam.rs:42-76` (`write_atomic` mit `{file_name}.tmp.{pid}.{counter}`), `crates/contextra-vector/src/persistence/durable.rs:144-294` (`unique_tmp_path`, `AtomicFileWriter`, `sync_parent` mit Windows-`Unsupported`).
@@ -61,11 +63,11 @@
 
 | ID | Komponente (`Datei:Zeile`) | IST-Schwachstelle | Konkrete Maßnahme & Trade-off | Prio | MSA-Ref | WP |
 |---|---|---|---|---|---|---|
-| **SYS-01** | `src/{vault,mlock}.rs` (603 LOC), `src/lib.rs:36,39,42-47,64-66,69`, `src/error.rs:18-25,61-67`, `tests/integration_tests.rs:116-162,201-206`, `examples/sys_primitives.rs:8,20-30`, `benches/sys_bench.rs:9,22-23,97-140,178` | 603 LOC toter `unsafe`-Code (`6` Blöcke) ohne produktive Aufrufer; künstliche `RLIMIT_MEMLOCK`-Hürde in `sys_bench` | Ersatzlose Löschung von `vault.rs`, `mlock.rs`, `pub mod mem`, `Error::MemoryLockFailed` sowie der betroffenen Tests/Beispiele/Benches; Verifizierung dass `volatile_vault.rs` bereits entkoppelt ist | **P0** | §3.2 Nr. 3, `D-30`, `R0.2` | `WP-01` |
-| **SYS-02** | `src/durability.rs:169-190,411-415`, `src/error.rs`, `src/lib.rs`, `Cargo.toml` | `DirLock`, `write_atomic`, `sync_dir`, `PlatformCaps` fehlen in `contextra-sys` (liegen in `durable-fs` bzw. Duplikaten); `durable_flush_dir` gibt auf Windows still `Ok(())` zurück | Zentrale Primitiven in `durability.rs` (oder Submodulen unter `durability`): `DirLock` (`File::try_lock()` auf `.dirlock`, **ohne** Unlink im `Drop`), `write_atomic` (`.{zieldatei}.{pid}.{atomic_counter}.tmp`, `INV-FSYNC-1`-Handle-Poisoning), `sync_dir` (`Error::DirSyncUnavailable { path }` auf Windows Tier 2), `PlatformCaps::probe()` | **P0** | §4 `R-4`, `D-27`, `D-07`, `R1.1` | `WP-02` |
-| **SYS-03** | `Cargo.toml`, `src/durability.rs:37-56,66-69,136-139`, `tools/check_release_without_fault_code.sh` | `fault_injection` nur unter `#[cfg(test)]` verfügbar; keine Cross-Crate-Injection für `store`-Crash-Tests und kein Release-Symbol-Gate für `contextra-sys` | Optionales Feature `fault-injection = []` in `Cargo.toml`, Aktivierung über `#[cfg(any(test, feature = "fault-injection"))]`, Release-Gate in `tools/check_release_without_fault_code.sh` auf `contextra-sys` ausweiten | **P1** | §4 `R-4`, §8.1, `R1.1` | `WP-02` |
-| **SYS-04** | `benches/sys_bench.rs:31,66-77,145` | `write_all_durable_4k` panickt mit `StorageFull` (fehlendes `seek(0)`); `tempfile::tempdir()` nutzt `/tmp` (`tmpfs`-212-ns-Artefakt statt `BENCH_DATA_DIR`) | Verzeichnisauflösung über `BENCH_DATA_DIR` (oder non-`tmpfs`-Pfad aus `bench_support`), `seek(SeekFrom::Start(0))` vor jedem `write_all_durable` im Bench-Loop, Ergebnis-Prüfung ohne `.expect()`-Crash bei validierten Medien | **P1** | `G-04`, `M-04`, §8.3, `R1.1` | `WP-03` |
-| **SYS-05** | `src/{acl_win32,durability,mmap,posix,lib}.rs`, `§8.1` Miri | Veraltete `docs/SPEC.md §7.7`-/`contextra-db`/`durable-fs`/`DiskANN`-Kommentare (`E-DOC-05`); fehlende `cfg(miri)`-fähige reine Rust-Tests | Kommentare auf MSA v3.2 (`docs/SPEC.md §4 R-4`, `crates/contextra-sys/SPEC.md`) bereinigen; `// SAFETY:`-Audit auf 17 Blöcken; Miri-Smoke-Test auf reinen Rust-Pfaden (`error.rs`, `SealedMap::get_subslice`, Temp-Name-Generator, `DurableFile`-State-Machine) | **P2** | §4 `R-2`, §8.1, `E-DOC-05`, `R4.1` | `WP-03` |
+| **SYS-01** | `src/{vault,mlock}.rs` (603 LOC), `src/lib.rs:36,39,42-47,64-66,69`, `src/error.rs:18-25,61-67`, `tests/integration_tests.rs:116-162,201-206`, `examples/sys_primitives.rs:8,20-30`, `benches/sys_bench.rs:9,22-23,97-140,178` | 603 LOC toter `unsafe`-Code (`6` Blöcke) ohne produktive Aufrufer; künstliche `RLIMIT_MEMLOCK`-Hürde in `sys_bench` | Ersatzlose Löschung von `vault.rs`, `mlock.rs`, `pub mod mem`, `Error::MemoryLockFailed` sowie der betroffenen Tests/Beispiele/Benches; Verifizierung dass `volatile_vault.rs` bereits entkoppelt ist | **P0** | §3.2 Nr. 3, `D-30`, `F1.1` | `WP-01` |
+| **SYS-02** | `src/durability.rs:169-190,411-415`, `src/error.rs`, `src/lib.rs`, `Cargo.toml` | `DirLock`, `write_atomic`, `sync_dir`, `PlatformCaps` fehlen in `contextra-sys` (liegen in `durable-fs` bzw. Duplikaten); `durable_flush_dir` gibt auf Windows still `Ok(())` zurück | Zentrale Primitiven in `durability.rs` (oder Submodulen unter `durability`): `DirLock` (`File::try_lock()` auf `.dirlock`, **ohne** Unlink im `Drop`), `write_atomic` (`.{zieldatei}.{pid}.{atomic_counter}.tmp`, `INV-FSYNC-1`-Handle-Poisoning), `sync_dir` (`Error::DirSyncUnavailable { path }` auf Windows Tier 2), `PlatformCaps::probe()` | **P0** | §4 `R-4`, `D-27`, `D-07`, `F1.3` | `WP-02` |
+| **SYS-03** | `Cargo.toml`, `src/durability.rs:37-56,66-69,136-139`, `tools/check_release_without_fault_code.sh` | `fault_injection` nur unter `#[cfg(test)]` verfügbar; keine Cross-Crate-Injection für `store`-Crash-Tests und kein Release-Symbol-Gate für `contextra-sys` | Optionales Feature `fault-injection = []` in `Cargo.toml`, Aktivierung über `#[cfg(any(test, feature = "fault-injection"))]`, Release-Gate in `tools/check_release_without_fault_code.sh` auf `contextra-sys` ausweiten | **P1** | §4 `R-4`, §8.1, `F1.3` | `WP-02` |
+| **SYS-04** | `benches/sys_bench.rs:31,66-77,145` | `write_all_durable_4k` panickt mit `StorageFull` (fehlendes `seek(0)`); `tempfile::tempdir()` nutzt `/tmp` (`tmpfs`-212-ns-Artefakt statt `BENCH_DATA_DIR`) | Verzeichnisauflösung über `BENCH_DATA_DIR` (oder non-`tmpfs`-Pfad aus `bench_support`), `seek(SeekFrom::Start(0))` vor jedem `write_all_durable` im Bench-Loop, Ergebnis-Prüfung ohne `.expect()`-Crash bei validierten Medien | **P1** | `G-04`, `M-04`, §8.3, `F1.3` | `WP-03` |
+| **SYS-05** | `src/{acl_win32,durability,mmap,posix,lib}.rs`, `§8.1` Miri | Veraltete `docs/SPEC.md §7.7`-/`contextra-db`/`durable-fs`/`DiskANN`-Kommentare (`E-DOC-05`); fehlende `cfg(miri)`-fähige reine Rust-Tests | Kommentare auf MSA v3.2 (`docs/SPEC.md §4 R-4`, `crates/contextra-sys/SPEC.md`) bereinigen; `// SAFETY:`-Audit auf 17 Blöcken; Miri-Smoke-Test auf reinen Rust-Pfaden (`error.rs`, `SealedMap::get_subslice`, Temp-Name-Generator, `DurableFile`-State-Machine) | **P2** | §4 `R-2`, §8.1, `E-DOC-05`, `F4.1` | `WP-03` |
 
 ---
 
@@ -99,31 +101,31 @@
 ## 4. Abhängigkeitsgraph (DAG) & Cross-Crate-Schnittstellen
 
 ```text
-WP-01 (R0.2 / D-30: vault.rs & mlock.rs löschen, mem & MemoryLockFailed raus)
+WP-01 (F1.1 / D-30: vault.rs & mlock.rs löschen, mem & MemoryLockFailed raus)
   │
-  ├──► WP-02 (R1.1 / D-27 / R-4: DirLock, write_atomic, sync_dir, PlatformCaps,
+  ├──► WP-02 (F1.3 / D-27 / R-4: DirLock, write_atomic, sync_dir, PlatformCaps,
   │           Error::DirSyncUnavailable, fault-injection-Feature + Release-Gate)
   │
-  └──► WP-03 (R1.1 / R4.1: sys_bench.rs Fix [StorageFull & BENCH_DATA_DIR],
+  └──► WP-03 (F1.3 / F4.1: sys_bench.rs Fix [StorageFull & BENCH_DATA_DIR],
               E-DOC-05 Doku-Hygiene, // SAFETY:-Audit & Miri-Smoke-Check)
 ```
 
 - **Cross-Crate-Schnittstellen:**
-  - **`contextra-durable-fs` (`R0.2` / `D-27`):** Wird im Workspace-Schritt `R0.2` vollständig per `git rm -r crates/contextra-durable-fs/` gelöscht; benötigte OS-Primitiven werden in `WP-02` (`R1.1`) zentral hier konsolidiert (`scrub.rs` entfällt gemäß `D-34`).
-  - **`contextra-db/src/volatile_vault.rs` (`R0.2` / `R2.4` / `D-30`):** Am `HEAD 7c4f50b80` bereits über `include!("vault_sys.inc")` entkoppelt (`:26`); `WP-01` bricht `contextra-db` nicht, und `contextra-db` entfällt in `R2.4` (`D-28`) komplett.
-  - **`contextra-types` (`R1.1` / `R-6`):** Definiert `ContextraError::{Poisoned, DurabilityOutcomeUnknown, DirSyncUnavailable}`; `contextra-sys` liefert in `WP-02` die korrespondierenden Ring-0-Fehlertypen (`Error::DirSyncUnavailable`, `Error::HandlePoisoned`, `Error::DirLocked`, `Error::SyncFailed`) ohne Abhängigkeit auf `contextra-types`.
-  - **`contextra-store` (`R1.1` / `R1.2` / `WP-L1`, `WP-G1`, `WP-W1`):**
+  - **`contextra-durable-fs` (`F1.1` / `D-27`):** Wird im Workspace-Schritt `F1.1` vollständig per `git rm -r crates/contextra-durable-fs/` gelöscht; benötigte OS-Primitiven werden in `WP-02` (`F1.3`) zentral hier konsolidiert (`scrub.rs` entfällt gemäß `D-34`).
+  - **`contextra-db/src/volatile_vault.rs` (`F1.1` / `F3.1/F3.3` / `D-30`):** Am `HEAD 7c4f50b80` bereits über `include!("vault_sys.inc")` entkoppelt (`:26`); `WP-01` bricht `contextra-db` nicht, und `contextra-db` entfällt in `F3.1/F3.3` (`D-28`) komplett.
+  - **`contextra-types` (`F1.3` / `R-6`):** Definiert `ContextraError::{Poisoned, DurabilityOutcomeUnknown, DirSyncUnavailable}`; `contextra-sys` liefert in `WP-02` die korrespondierenden Ring-0-Fehlertypen (`Error::DirSyncUnavailable`, `Error::HandlePoisoned`, `Error::DirLocked`, `Error::SyncFailed`) ohne Abhängigkeit auf `contextra-types`.
+  - **`contextra-store` (`F1.3` / `F1.4` / `WP-L1`, `WP-G1`, `WP-W1`):**
     - Bezieht `DirLock` (ersetzt `store/src/util.rs:81-117` `LOCK`), `write_atomic` (ersetzt `store/src/io_seam.rs:42-76`), `sync_dir` und `PlatformCaps` zentral aus `contextra-sys`.
     - Nutzt weiterhin `durable_flush_file`, `write_all_durable`, `DurableFile`, `mmap_readonly`, `set_restrictive_file_acl`, `verify_file_acl_owner_only`, `available_space`, `set_fd_limit`, `reopen_and_dup2`.
-  - **`contextra-vector` (`R1.1` / `R2.3b`):**
+  - **`contextra-vector` (`F1.3` / `F3.4`):**
     - Nutzt `mmap_readonly` (`persistence/mmap.rs:24`) und kann `persistence/durable.rs` (`write_atomic` / `sync_dir` mit Windows-`DirSyncUnavailable`) auf die zentrale Primitive in `contextra-sys` abstützen.
 
 ---
 
 ## 5. Detail-Arbeitspakete (`WP-01` … `WP-03`)
 
-### `WP-01` — Entfernung `vault.rs` & `mlock.rs` (`R0.2` / `D-30`)
-- **Workspace-WP:** `R0.2` · **Abhängigkeiten:** `–` (Entkopplung von `volatile_vault.rs` am `HEAD 7c4f50b80` bereits gegeben) · **Unblocks:** `WP-02`, `WP-03`, `D-30`-Abschluss
+### `WP-01` — Entfernung `vault.rs` & `mlock.rs` (`F1.1` / `D-30`)
+- **Workspace-WP:** `F1.1` · **Abhängigkeiten:** `–` (Entkopplung von `volatile_vault.rs` am `HEAD 7c4f50b80` bereits gegeben) · **Unblocks:** `WP-02`, `WP-03`, `D-30`-Abschluss
 - **Datei-Scope:**
   - Delete: `crates/contextra-sys/src/vault.rs` (297 LOC), `crates/contextra-sys/src/mlock.rs` (306 LOC)
   - Modify:
@@ -134,14 +136,14 @@ WP-01 (R0.2 / D-30: vault.rs & mlock.rs löschen, mem & MemoryLockFailed raus)
     - `crates/contextra-sys/benches/sys_bench.rs`: `mem_lock`/`mem_unlock`/`LockedRegions`/`MemLockPolicy`/`VaultBuffer`-Imports (`:22-23`), `bench_memory_locking_primitives` (`:97-140`) und Registrierung in `criterion_group!` (`:178`) entfernen.
 - **Verifikations-Gate:**
   - `rg -n "LockedRegions|VaultBuffer|MemLockPolicy|MemoryLockFailed|mlock|pub mod mem" crates/contextra-sys/` liefert **0 Treffer**.
-  - `cargo test -p contextra-sys --locked` und `cargo clippy -p contextra-sys --no-deps --all-targets -- -D warnings` grün (nach `R0.2`-Fix in `contextra-testkit` auch ohne `--no-deps`).
+  - `cargo test -p contextra-sys --locked` und `cargo clippy -p contextra-sys --no-deps --all-targets -- -D warnings` grün (nach `F1.1`-Fix in `contextra-testkit` auch ohne `--no-deps`).
   - `./scripts/verify.sh -p contextra-sys` grün (`<promise>COMPLETE</promise>`).
 
-### `WP-02` — Zentrale Durability-Primitiven & `fault-injection`-Gate (`R1.1` / `D-27` / `R-4`)
-- **Workspace-WP:** `R1.1` · **Abhängigkeiten:** `WP-01` (und Workspace-`R0.2` wegen Löschung von `contextra-durable-fs`) · **Unblocks:** `contextra-store` (`R1.2` / `WP-L1`, `WP-G1`, `WP-W1`), `R1.3`
+### `WP-02` — Zentrale Durability-Primitiven & `fault-injection`-Gate (`F1.3` / `D-27` / `R-4`)
+- **Workspace-WP:** `F1.3` · **Abhängigkeiten:** `WP-01` (und Workspace-`F1.1` wegen Löschung von `contextra-durable-fs`) · **Unblocks:** `contextra-store` (`F1.4` / `WP-L1`, `WP-G1`, `WP-W1`), `F1.5`
 - **Datei-Scope:**
   - Modify: `crates/contextra-sys/Cargo.toml`, `crates/contextra-sys/src/error.rs`, `crates/contextra-sys/src/durability.rs` (oder Aufteilung in `src/durability/{mod,lock,atomic,caps}.rs` mit Re-Export über `durability` + `lib.rs`), `crates/contextra-sys/src/lib.rs`, `crates/contextra-sys/tests/integration_tests.rs`.
-  - Workspace-Gate (im selben `R1.1`-PR): `tools/check_release_without_fault_code.sh` um `contextra-sys` erweitern.
+  - Workspace-Gate (im selben `F1.3`-PR): `tools/check_release_without_fault_code.sh` um `contextra-sys` erweitern.
 - **Exakte Ziel-Signaturen & Semantik:**
   1. **`Error`-Erweiterung (`src/error.rs`):**
      - `Error::DirSyncUnavailable { path: Box<str> }` (`io::ErrorKind::Unsupported`, Mapping in `store`/`ports` auf `ContextraError::DirSyncUnavailable { path }`).
@@ -178,8 +180,8 @@ WP-01 (R0.2 / D-30: vault.rs & mlock.rs löschen, mem & MemoryLockFailed raus)
   - `./scripts/verify.sh -p contextra-sys --fault`
   - `tools/check_release_without_fault_code.sh` (positiv mit `--features fault-injection`, negativ ohne Feature auf Release-`rlib`).
 
-### `WP-03` — `sys_bench.rs`-Härtung, `E-DOC-05` & Miri-Smoke-Check (`R1.1` / `R4.1`)
-- **Workspace-WP:** `R1.1` (Bench- & Doku-Fix) / `R4.1` (Miri-Abnahme) · **Abhängigkeiten:** `WP-01` (für Entfernung von `bench_memory_locking_primitives`), `WP-02` (für Benches/Tests neuer Primitiven optional) · **Unblocks:** `R4.1` Validierter Gesamtnachweis
+### `WP-03` — `sys_bench.rs`-Härtung, `E-DOC-05` & Miri-Smoke-Check (`F1.3` / `F4.1`)
+- **Workspace-WP:** `F1.3` (Bench- & Doku-Fix) / `F4.1` (Miri-Abnahme) · **Abhängigkeiten:** `WP-01` (für Entfernung von `bench_memory_locking_primitives`), `WP-02` (für Benches/Tests neuer Primitiven optional) · **Unblocks:** `F4.1` Validierter Gesamtnachweis
 - **Datei-Scope:**
   - Modify:
     - `crates/contextra-sys/benches/sys_bench.rs`
@@ -219,6 +221,6 @@ WP-01 (R0.2 / D-30: vault.rs & mlock.rs löschen, mem & MemoryLockFailed raus)
 Kein Arbeitspaket von `contextra-sys` gilt als abgeschlossen ohne:
 1. `./scripts/verify.sh -p contextra-sys` (Exit-Code `0`, Ausgabe `<promise>COMPLETE</promise>`, inkl. `fmt`, `clippy --all-targets -- -D warnings`, `test --locked`).
 2. Für `WP-02`+: `./scripts/verify.sh -p contextra-sys --fault` sowie `tools/check_release_without_fault_code.sh` grün (0 Fault-Symbole im Default-Release-Build).
-3. Für `WP-03` / `R4.1`: `sys_bench` auf validiertem Block-FS (`ext4`/`xfs`, `BENCH_DATA_DIR`) ohne `StorageFull`/`tmpfs`-Artefakt und Miri-Check auf reinen Rust-Pfaden grün.
+3. Für `WP-03` / `F4.1`: `sys_bench` auf validiertem Block-FS (`ext4`/`xfs`, `BENCH_DATA_DIR`) ohne `StorageFull`/`tmpfs`-Artefakt und Miri-Check auf reinen Rust-Pfaden grün.
 4. `capabilities.toml:196-207` unverändert mit `may_depend_on = []`, `unsafe_island = true`; **0** neue `unsafe`-Blöcke ohne `// SAFETY:`.
-5. Synchron aktualisierte `API.md`, `SPEC.md`, `PLAN.md` und `STATUS.md` im Crate (sowie Vermerk in `TASKS.md`/`PROGRESS.log` bei Abschluss von `R0.2` / `R1.1` / `R4.1`).
+5. Synchron aktualisierte `API.md`, `SPEC.md`, `PLAN.md` und `STATUS.md` im Crate (sowie Vermerk in `TASKS.md`/`PROGRESS.log` bei Abschluss von `F1.1` / `F1.3` / `F4.1`).

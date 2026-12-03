@@ -1,7 +1,9 @@
 # PLAN.md — `contextra-mvcc`
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > **Stand:** 2026-12-02 · **Basis-HEAD:** `b792f7f32` · **Ring / Klasse / Reife:** Ring 0 / Klasse B / `stable` (`capabilities.toml`)
-> **Normative Basis:** `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`: §3.1, §4 `R-1`/`R-3`/`R-5`/`R-6`/`R-9`, §6.3 `S-04`, §6.4 `S-05`, §7.2, §8.1, §9 `R0.1`/`R1.2`/`R2.1`/`R2.4`/`R4.1`), `docs/ENTSCHEIDUNGEN.md` (Rev. 6: `D-02`, `D-35`, `D-36`), `capabilities.toml`.
+> **Normative Basis:** `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`: §3.1, §4 `R-1`/`R-3`/`R-5`/`R-6`/`R-9`, §6.3 `S-04`, §6.4 `S-05`, §7.2, §8.1, §9 `F0.5`/`F1.0`/`F3.2`/`F3.1/F3.3`/`F4.1`), `docs/ENTSCHEIDUNGEN.md` (Rev. 6: `D-02`, `D-35`, `D-36`), `capabilities.toml`.
 > **Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2):** `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` (`D-02`, `D-05`, `G-04`, `G-06`), `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` (`B-05`, `D-02`, `G-04`, `WP-2B`), `docs/implement/contextra-mvcc-implementierungsspezifikation.md` (Befunde `M-1`–`M-13`, `B-1`–`B-5`, verifiziert gegen `HEAD 7c4f50b80`).
 > **Pfad-Konvention:** Pfade relativ zu `crates/contextra-mvcc/`, sofern nicht mit `crates/` beginnend. Status & Locks: [`STATUS.md`](STATUS.md).
 
@@ -10,10 +12,10 @@
 ### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
 | Quelle & ID | Befund / Vorgabe für `contextra-mvcc` | Ziel-WP | `TASKS.md` |
 | --- | --- | --- | --- |
-| Fehlerinventar `G-04` · `SPEC` §4 `R-1`/`R-9` | `autotests = false` (`Cargo.toml:8`, 2 `[[test]]`-Binaries inkl. `integration.rs` ab `faa991a9d` umgesetzt); `lib.rs:70` Doctest-`.unwrap()` auf `?` bereinigen (`0` reale Prod-Panics) | `WP-01` | `R0.1` |
-| Fehlerinventar `D-02`, `G-06` · Audit `B-05`, `WP-2B` · `SPEC` §6.3 `S-04`, §8.1 | `TxBuffer<(Bytes, Bytes)>`, `SequenceLogSsiValidator::forget_range`, RAII-`Registration`, `CommittedWrites` v2 (`INV-MVCC-SSI-1`), `contextra-sync`-Migration & Loom/TSan-Deep-Checks | `WP-02`, `WP-03` | `R1.2`, `R4.1` |
-| Fehlerinventar `D-05` · `SPEC` §6.4 `S-05` | `ReadSet::record_prefix` für `scan_prefix_tracked` + 100k-Oracle-Proptest + 6 stationäre Benches | `WP-04` | `R2.1` |
-| `SPEC` §7.2 | `try_register*`-Audit & gekoppelter `PinGuard`-Vertrag (`pin_checkpoint(seq)`) für `contextra-engine` | `WP-05` | `R2.4` |
+| Fehlerinventar `G-04` · `SPEC` §4 `R-1`/`R-9` | `autotests = false` (`Cargo.toml:8`, 2 `[[test]]`-Binaries inkl. `integration.rs` ab `faa991a9d` umgesetzt); `lib.rs:70` Doctest-`.unwrap()` auf `?` bereinigen (`0` reale Prod-Panics) | `WP-01` | `F0.5` |
+| Fehlerinventar `D-02`, `G-06` · Audit `B-05`, `WP-2B` · `SPEC` §6.3 `S-04`, §8.1 | `TxBuffer<(Bytes, Bytes)>`, `SequenceLogSsiValidator::forget_range`, RAII-`Registration`, `CommittedWrites` v2 (`INV-MVCC-SSI-1`), `contextra-sync`-Migration & Loom/TSan-Deep-Checks | `WP-02`, `WP-03` | `F1.0`, `F4.1` |
+| Fehlerinventar `D-05` · `SPEC` §6.4 `S-05` | `ReadSet::record_prefix` für `scan_prefix_tracked` + 100k-Oracle-Proptest + 6 stationäre Benches | `WP-04` | `F3.2` |
+| `SPEC` §7.2 | `try_register*`-Audit & gekoppelter `PinGuard`-Vertrag (`pin_checkpoint(seq)`) für `contextra-engine` | `WP-05` | `F3.1/F3.3` |
 
 ---
 
@@ -30,7 +32,7 @@ Quelle: `evidence/bench-20261201T030735Z-868a64362/` (`summary.md`, `results.csv
   - `src/`: `5.325 LOC` (`lib.rs:97`, `seq_log.rs:836`, `ssi.rs:1.224`, `tx_buffer.rs:1.435`, `snapshot.rs:1.733`).
 - **Unsafe & Panic-Fläche (`037_unsafe_inventar.log:11`, `038_panic_flaeche.log:65-71`):**
   - `unsafe = 0` (`#![forbid(unsafe_code)]` in `src/lib.rs:77`).
-  - `panic_flaeche.log` (`G-04`) meldet `"mvcc": { "unwrap": 1, "expect": 0, "panic": 0, "unreachable": 0, "todo": 0 }`: Verifizierter einziger Treffer ist das Doctest-Beispiel `src/lib.rs:70` (`//! buffer.stage(...).unwrap();`); realer Produktionscode hat **0** Panics (`panic_surface()`-Scanner-Fix folgt in `R1.2` gemäß `docs/SPEC.md` §8.2; Doctest wird in `WP-01` ebenfalls auf `?` bereinigt).
+  - `panic_flaeche.log` (`G-04`) meldet `"mvcc": { "unwrap": 1, "expect": 0, "panic": 0, "unreachable": 0, "todo": 0 }`: Verifizierter einziger Treffer ist das Doctest-Beispiel `src/lib.rs:70` (`//! buffer.stage(...).unwrap();`); realer Produktionscode hat **0** Panics (`panic_surface()`-Scanner-Fix folgt in `F1.0` gemäß `docs/SPEC.md` §10.2; Doctest wird in `WP-01` ebenfalls auf `?` bereinigt).
 - **Verifizierte offene Befunde am `HEAD 7c4f50b80`:**
   - **SSI-Register & Store-Kopplung (`M-1`–`M-12`, alle am `HEAD` offen):**
     - `M-1` (Hoch): `snapshot.rs:404-417` (`min_active_seqno()` liefert `u64::MAX`), `ssi.rs:671-682` (`prune_through` weist `u64::MAX` ab), `crates/contextra-store/src/lsm/ops/compaction.rs:266-273` nutzt noch nicht `snapshot.rs:421` (`min_for_compaction`).
@@ -59,13 +61,13 @@ Quelle: `evidence/bench-20261201T030735Z-868a64362/` (`summary.md`, `results.csv
 
 | ID | Komponente | IST-Schwachstelle (Beleg) | Maßnahme & Trade-off | Prio | Norm-Ref | WP |
 |---|---|---|---|---|---|---|
-| **V-01** | Test-Targets (`Cargo.toml`, `lib.rs:70`) | `20 Ziele` (17 Testdateien ohne `autotests = false`); `lib.rs:70` Doctest-`.unwrap()` erzeugt 1 Treffer in `G-04` | `autotests = false`, Konsolidierung auf ≤ 6 Test-Binaries; `lib.rs:70` auf `?` umstellen | **P1** | `R-9`, `R0.1`, `G-04` | `WP-01` |
-| **V-02** | `TxBuffer` (`tx_buffer.rs:131-170, 667-822`) | Kein `StagedOpSize` für `Bytes`/`(Bytes, Bytes)`; `stage_kv` schreibt `key_shards` vor Budget-Check; `reap_orphans` lässt `key_shards` lecken | `StagedOpSize for (Bytes, Bytes)` + KV-Bytes-Pfad; `stage` vor `track_key_stage`; `reap_orphans_kv[_at]` | **P0** | §6.3 `S-04`, `R1.2` | `WP-02` |
-| **V-03** | `contextra-sync` & Loom (`tx_buffer.rs:42-45`, `ssi.rs:36-40`, `tests/loom_*`) | `tx_buffer.rs` & `ssi.rs` umgehen `contextra-sync`; Loom prüft weder `TxBuffer` noch `try_register`/`revoke_covering_report`/`ssi`-Races | Migration auf `contextra_sync::{Arc, RwLock, atomic::*}`; Loom-Modelle für `TxBuffer`, `SnapshotRegistry` & `Registration`/Prune | **P1** | `D-02`, §8.1, `R1.2` | `WP-02`, `WP-03` |
-| **V-04** | `CommittedWrites` Soundness (`M-1`–`M-3`, `ssi.rs:306-484, 671`) | `merge_adjacent_buckets` + `remove_from_seq` verletzt `INV-MVCC-SSI-1` (False Negative); `u64::MAX`-Sentinel verhindert Pruning; `Coarsened` leckt `keys` | Charakterisierungstests (`WP-M0`), `seq_lo..=seq_hi` + konservative Löschung, `keys`-Cleanup; Store nutzt `min_for_compaction(visible_seq)` | **P0** | `R1.2`, `INV-MVCC-SSI-1` | `WP-03` |
-| **V-05** | `forget_range`, `Registration` & `CommittedWrites` v2 (`M-4`–`M-12`, `R-6`) | `O(K)`/`O(B)`-Validierung unter `commit_mutex`; Fail-Closed-Totalausfall (`M-7`); kein `forget_range`/`Registration`; `AHasher::default()`; `String` in `ContextraError` | `forget_range` + RAII-`Registration` (`validate_and_register`), indiziertes `CommittedWrites` v2 (`exact`/`by_seq`/`coarse`, O(1)-Zähler, 80 %→60 % Coarsening), `CommitSeq`, stabiler Key-Hash, `Box<str>`-Sync | **P0** | `R-3`, `R-6`, `R1.1`, `R1.2` | `WP-03` |
-| **V-06** | Prefix-SSI & Benchmarks (`S-05`, `B-1`–`B-5`) | `scan_prefix_tracked` soll `ReadSet::record_prefix` aktivieren; `mvcc_bench.rs` misst leeres `ReadSet` mit unbegrenztem Wachstum | `by_seq.range(snapshot+1..)` + `coarse`-Prüfung; 100k-Oracle-Proptest (`record_read` + `record_prefix` + `forget_range`); 6 stationäre Benches | **P1** | §6.4 `S-05`, `R2.1` | `WP-04` |
-| **V-07** | `SnapshotRegistry::try_register` & `PinGuard` (`snapshot.rs`, `§7.2`) | Unbegrenztes `register`/`pin` vs `try_register` (`hardlink_cloner.rs:53`, `maintenance.rs:20-28`); `PinGuard`-Vertrag für `contextra-engine` | Caller-Audit (`register` → `try_register`), gekoppelter `PinGuard`/Capacity-Vertrag (`pin_checkpoint(seq)`) für `engine` (`§7.2`) | **P1** | §7.2, `R2.4` | `WP-05` |
+| **V-01** | Test-Targets (`Cargo.toml`, `lib.rs:70`) | `20 Ziele` (17 Testdateien ohne `autotests = false`); `lib.rs:70` Doctest-`.unwrap()` erzeugt 1 Treffer in `G-04` | `autotests = false`, Konsolidierung auf ≤ 6 Test-Binaries; `lib.rs:70` auf `?` umstellen | **P1** | `R-9`, `F0.5`, `G-04` | `WP-01` |
+| **V-02** | `TxBuffer` (`tx_buffer.rs:131-170, 667-822`) | Kein `StagedOpSize` für `Bytes`/`(Bytes, Bytes)`; `stage_kv` schreibt `key_shards` vor Budget-Check; `reap_orphans` lässt `key_shards` lecken | `StagedOpSize for (Bytes, Bytes)` + KV-Bytes-Pfad; `stage` vor `track_key_stage`; `reap_orphans_kv[_at]` | **P0** | §6.3 `S-04`, `F1.0` | `WP-02` |
+| **V-03** | `contextra-sync` & Loom (`tx_buffer.rs:42-45`, `ssi.rs:36-40`, `tests/loom_*`) | `tx_buffer.rs` & `ssi.rs` umgehen `contextra-sync`; Loom prüft weder `TxBuffer` noch `try_register`/`revoke_covering_report`/`ssi`-Races | Migration auf `contextra_sync::{Arc, RwLock, atomic::*}`; Loom-Modelle für `TxBuffer`, `SnapshotRegistry` & `Registration`/Prune | **P1** | `D-02`, §8.1, `F1.0` | `WP-02`, `WP-03` |
+| **V-04** | `CommittedWrites` Soundness (`M-1`–`M-3`, `ssi.rs:306-484, 671`) | `merge_adjacent_buckets` + `remove_from_seq` verletzt `INV-MVCC-SSI-1` (False Negative); `u64::MAX`-Sentinel verhindert Pruning; `Coarsened` leckt `keys` | Charakterisierungstests (`WP-M0`), `seq_lo..=seq_hi` + konservative Löschung, `keys`-Cleanup; Store nutzt `min_for_compaction(visible_seq)` | **P0** | `F1.0`, `INV-MVCC-SSI-1` | `WP-03` |
+| **V-05** | `forget_range`, `Registration` & `CommittedWrites` v2 (`M-4`–`M-12`, `R-6`) | `O(K)`/`O(B)`-Validierung unter `commit_mutex`; Fail-Closed-Totalausfall (`M-7`); kein `forget_range`/`Registration`; `AHasher::default()`; `String` in `ContextraError` | `forget_range` + RAII-`Registration` (`validate_and_register`), indiziertes `CommittedWrites` v2 (`exact`/`by_seq`/`coarse`, O(1)-Zähler, 80 %→60 % Coarsening), `CommitSeq`, stabiler Key-Hash, `Box<str>`-Sync | **P0** | `R-3`, `R-6`, `F1.3`, `F1.0` | `WP-03` |
+| **V-06** | Prefix-SSI & Benchmarks (`S-05`, `B-1`–`B-5`) | `scan_prefix_tracked` soll `ReadSet::record_prefix` aktivieren; `mvcc_bench.rs` misst leeres `ReadSet` mit unbegrenztem Wachstum | `by_seq.range(snapshot+1..)` + `coarse`-Prüfung; 100k-Oracle-Proptest (`record_read` + `record_prefix` + `forget_range`); 6 stationäre Benches | **P1** | §6.4 `S-05`, `F3.2` | `WP-04` |
+| **V-07** | `SnapshotRegistry::try_register` & `PinGuard` (`snapshot.rs`, `§7.2`) | Unbegrenztes `register`/`pin` vs `try_register` (`hardlink_cloner.rs:53`, `maintenance.rs:20-28`); `PinGuard`-Vertrag für `contextra-engine` | Caller-Audit (`register` → `try_register`), gekoppelter `PinGuard`/Capacity-Vertrag (`pin_checkpoint(seq)`) für `engine` (`§7.2`) | **P1** | §7.2, `F3.1/F3.3` | `WP-05` |
 
 ---
 
@@ -100,44 +102,44 @@ Quelle: `evidence/bench-20261201T030735Z-868a64362/` (`summary.md`, `results.csv
 
 ### 4.1 Interner WP-DAG
 ```text
-WP-01 (R0.1: autotests = false ≤ 6 Binaries, Doctest-Fix)
+WP-01 (F0.5: autotests = false ≤ 6 Binaries, Doctest-Fix)
   │
-  ├──► WP-02 (R1.2: TxBuffer Bytes/(Bytes,Bytes), stage_kv-Atomizität, reap_orphans_kv, contextra-sync + Loom)
+  ├──► WP-02 (F1.0: TxBuffer Bytes/(Bytes,Bytes), stage_kv-Atomizität, reap_orphans_kv, contextra-sync + Loom)
   │      │
-  │      ├──► WP-03 (R1.2/R1.1: SSI Soundness M-1..M-3 → forget_range/Registration → CommittedWrites v2 + ContextraError-Sync)
+  │      ├──► WP-03 (F1.0/F1.3: SSI Soundness M-1..M-3 → forget_range/Registration → CommittedWrites v2 + ContextraError-Sync)
   │      │      │
-  │      │      └──► WP-04 (R2.1: ReadSet::record_prefix S-05 + 100k-Oracle-Proptest + 6 stationäre Benches)
+  │      │      └──► WP-04 (F3.2: ReadSet::record_prefix S-05 + 100k-Oracle-Proptest + 6 stationäre Benches)
   │      │
-  │      └──► WP-05 (R2.4: SnapshotRegistry::try_register Audit + PinGuard-Vertrag für engine §7.2)
+  │      └──► WP-05 (F3.1/F3.3: SnapshotRegistry::try_register Audit + PinGuard-Vertrag für engine §7.2)
   │
-  └──► (R4.1: Validierte Deep-Checks: loom__mvcc, san__tsan__mvcc, mvcc_bench bei Swap = 0)
+  └──► (F4.1: Validierte Deep-Checks: loom__mvcc, san__tsan__mvcc, mvcc_bench bei Swap = 0)
 ```
 *Disjunkte Datei-Ownership:* `tx_buffer.rs` gehört `WP-02`; `ssi.rs` + `seq_log.rs` gehören `WP-03` (danach `WP-04` für `record_prefix`-Feinschliff & Benches); `snapshot.rs` gehört `WP-05` (Loom-Test-Erweiterung koordiniert zwischen `WP-02` und `WP-05`).
 
 ### 4.2 Cross-Crate-Schnittstellen (`HEAD 7c4f50b80` verifiziert)
 | Partner-Crate | Datei:Zeile | Schnittstelle / Vertrag | WP / Master-Phase |
 |---|---|---|---|
-| `contextra-types` | `src/error.rs:133,188,239,302` | `ContextraError::{Conflict, InvalidInput, MemoryLimitExceeded, LimitExceeded}` (`Box<str>`/`Box<Detail>` ≤ 24 B) | `WP-03` (`R1.1`-Sync) |
-| `contextra-sync` | `src/lib.rs:16-82` | `Arc`, `Mutex`, `RwLock`, `atomic::*` (`parking_lot` / `cfg(loom)`) | `WP-02`, `WP-03` (`R1.2`) |
-| `contextra-store` | `src/lsm/ops/compaction.rs:266-273` | `prune_bound` mit `min_for_compaction(visible_seq)` statt `u64::MAX` (`M-1`) | `WP-03` (`R1.2`) |
-| `contextra-store` | `src/lsm/ops/write.rs:35,112,142,783` | `TxBuffer<(Bytes, Bytes)>` (`stage_kv`, `reap_orphans_kv`), `validate_and_register` + RAII-`Registration` statt `forget_from` (`M-9`) | `WP-02`, `WP-03` (`R1.2`) |
-| `contextra-store` | `src/lsm/ops/read.rs` / `scan.rs` | `scan_prefix_tracked` ruft `ReadSet::record_prefix` (`S-05`) | `WP-04` (`R2.1`) |
-| `contextra-store` | `src/lsm/ops/maintenance.rs:20-28` | `pin_checkpoint` / `unpin_checkpoint` → `SnapshotRegistry::{pin, unpin}` (Capacity-/Orphan-Vertrag für `PinGuard`) | `WP-05` (`R2.4`) |
-| `contextra-engine` | `src/collection/search/checkpoint.rs:22-106`, `src/background_workers/orphan_workers.rs:24-63` | `CheckpointPinGuard` (`§7.2`), `reap_orphans_bounded` | `WP-02`, `WP-05` (`R2.4`) |
-| `contextra-checkpoint` | `src/hardlink_cloner.rs:51-53` | `SnapshotPinner::pin_snapshot` nutzt aktuell `self.register(seq_no)` → auf `try_register` prüfen | `WP-05` (`R2.4`) |
+| `contextra-types` | `src/error.rs:133,188,239,302` | `ContextraError::{Conflict, InvalidInput, MemoryLimitExceeded, LimitExceeded}` (`Box<str>`/`Box<Detail>` ≤ 24 B) | `WP-03` (`F1.3`-Sync) |
+| `contextra-sync` | `src/lib.rs:16-82` | `Arc`, `Mutex`, `RwLock`, `atomic::*` (`parking_lot` / `cfg(loom)`) | `WP-02`, `WP-03` (`F1.0`) |
+| `contextra-store` | `src/lsm/ops/compaction.rs:266-273` | `prune_bound` mit `min_for_compaction(visible_seq)` statt `u64::MAX` (`M-1`) | `WP-03` (`F1.0`) |
+| `contextra-store` | `src/lsm/ops/write.rs:35,112,142,783` | `TxBuffer<(Bytes, Bytes)>` (`stage_kv`, `reap_orphans_kv`), `validate_and_register` + RAII-`Registration` statt `forget_from` (`M-9`) | `WP-02`, `WP-03` (`F1.0`) |
+| `contextra-store` | `src/lsm/ops/read.rs` / `scan.rs` | `scan_prefix_tracked` ruft `ReadSet::record_prefix` (`S-05`) | `WP-04` (`F3.2`) |
+| `contextra-store` | `src/lsm/ops/maintenance.rs:20-28` | `pin_checkpoint` / `unpin_checkpoint` → `SnapshotRegistry::{pin, unpin}` (Capacity-/Orphan-Vertrag für `PinGuard`) | `WP-05` (`F3.1/F3.3`) |
+| `contextra-engine` | `src/collection/search/checkpoint.rs:22-106`, `src/background_workers/orphan_workers.rs:24-63` | `CheckpointPinGuard` (`§7.2`), `reap_orphans_bounded` | `WP-02`, `WP-05` (`F3.1/F3.3`) |
+| `contextra-checkpoint` | `src/hardlink_cloner.rs:51-53` | `SnapshotPinner::pin_snapshot` nutzt aktuell `self.register(seq_no)` → auf `try_register` prüfen | `WP-05` (`F3.1/F3.3`) |
 | `contextra-vector` | `src/hnsw/staging.rs` | `TxBuffer<IndexOp<...>>` | stabil |
 
 ---
 
 ## 5. Detail-Arbeitspakete (`WP-xx`)
 
-### `WP-01` — Test-Binary-Konsolidierung (`R0.1`, `R-9`, `G-04`) — **ERLEDIGT 2026-12-03** (2 statt ≤ 6 Binaries; Dateiliste unten ist historisch)
+### `WP-01` — Test-Binary-Konsolidierung (`F0.5`, `R-9`, `G-04`) — **ERLEDIGT 2026-12-03** (2 statt ≤ 6 Binaries; Dateiliste unten ist historisch)
 - **Ziel:** Reduktion der Integrations-Test-Binaries von 17 auf **≤ 6** Binaries (`002_workspace_metadata.log`: `20` → `≤ 9` Ziele) und Beseitigung des Doctest-`.unwrap()` (`src/lib.rs:70`).
 - **Datei-Scope:**
   - **Modify:** `Cargo.toml` (`autotests = false`, `[[test]]`-Deklarationen), `src/lib.rs:70` (`buffer.stage(...)?.` in `no_run`-/`Result`-Doctest), `tests/` (Konsolidierung in `tests/ssi_suite.rs`, `tests/tx_buffer_suite.rs`, `tests/snapshot_suite.rs`, `tests/isolation_and_anomaly_suite.rs`, `tests/proptests_suite.rs`, `tests/loom_suite.rs` — Beibehaltung von `history_anomaly_checker`, `ssi_write_skew`, `isolation_tests`, `loom_snapshot_registry` als Module/Entrypoints).
 - **Tests & Gates:** `./scripts/verify.sh -p contextra-mvcc --nextest`, `cargo test --doc -p contextra-mvcc --locked`.
 
-### `WP-02` — `TxBuffer` `Bytes`/`(Bytes, Bytes)`, atomares `stage_kv`, `reap_orphans_kv` & `contextra-sync` + Loom (`R1.2`, `§6.3`, `§8.1`)
+### `WP-02` — `TxBuffer` `Bytes`/`(Bytes, Bytes)`, atomares `stage_kv`, `reap_orphans_kv` & `contextra-sync` + Loom (`F1.0`, `§6.3`, `§8.1`)
 - **Ziel:** Zero-Copy-`Bytes`-Staging für `contextra-store` (`§6.3`), Schließen des Sichtbarkeitsfensters in `stage_kv`, Bereinigung von `key_shards` beim Orphan-Reap, und einheitliche Sync-Fassade (`contextra-sync`).
 - **Datei-Scope:**
   - **Modify:** `src/tx_buffer.rs` (`:42-45, 131-170, 201-212, 666-865`), `src/ssi.rs` (`:36-40`), Tests in `tx_buffer_suite` / `loom_suite`.
@@ -151,11 +153,11 @@ WP-01 (R0.1: autotests = false ≤ 6 Binaries, Doctest-Fix)
   - Regressionstests: Budget-Überschreitung in `stage_kv` hinterlässt `staged_status(key) == None`; `reap_orphans_kv` entfernt `key_shards`-Einträge vollständig.
   - `./scripts/verify.sh -p contextra-mvcc --nextest` und `RUSTFLAGS="--cfg loom" cargo test -p contextra-mvcc --test loom_snapshot_registry --locked`.
 
-### `WP-03` — SSI Soundness, `forget_range`/`Registration`, `CommittedWrites` v2 & `SequenceLog`-Determinismus (`R1.2`, `R1.1`, `M-1`–`M-12`)
-- **Ziel:** Behebung aller verifizierten SSI-Defekte `M-1`–`M-12` bei voller Abwärtskompatibilität (`forget_from` bleibt für Recovery, `validate_and_record` `#[deprecated]` auf `validate_and_register`) und `R1.1`-`ContextraError`-Sync.
+### `WP-03` — SSI Soundness, `forget_range`/`Registration`, `CommittedWrites` v2 & `SequenceLog`-Determinismus (`F1.0`, `F1.3`, `M-1`–`M-12`)
+- **Ziel:** Behebung aller verifizierten SSI-Defekte `M-1`–`M-12` bei voller Abwärtskompatibilität (`forget_from` bleibt für Recovery, `validate_and_record` `#[deprecated]` auf `validate_and_register`) und `F1.3`-`ContextraError`-Sync.
 - **Datei-Scope:**
   - **Modify:** `src/ssi.rs` (`:285-505, 671-1111`), `src/seq_log.rs` (`:463`), `src/snapshot.rs` (`try_register` + `min_active_seqno` Loom-Abdeckung), `tests/` (Charakterisierungstests `WP-M0`, Oracle-Proptest, Loom).
-  - **Koordiniert mit `contextra-store` (`R1.2`):** `crates/contextra-store/src/lsm/ops/compaction.rs:266-273` (`min_for_compaction`), `crates/contextra-store/src/lsm/ops/write.rs:783` (`Registration` statt `forget_from`).
+  - **Koordiniert mit `contextra-store` (`F1.0`):** `crates/contextra-store/src/lsm/ops/compaction.rs:266-273` (`min_for_compaction`), `crates/contextra-store/src/lsm/ops/write.rs:783` (`Registration` statt `forget_from`).
 - **Konkrete Schritte (in 3 geordneten Teilphasen):**
   1. **Phase A — Charakterisierungstests & Sofort-Soundness (`M-1`, `M-2`, `M-3`):**
      - Deterministische Operationszähler-Tests (`WP-M0`) für `M-1`, `M-2`, `M-4`, `M-5`, `M-7` (zunächst rot).
@@ -163,19 +165,19 @@ WP-01 (R0.1: autotests = false ≤ 6 Binaries, Doctest-Fix)
   2. **Phase B — `forget_range`, `Registration` & `validate_and_register` (`M-4`, `M-9`):**
      - `pub fn forget_range(&self, first: u64, last: u64) -> usize` (entfernt nur `[first, last]`, `INV-M5`).
      - RAII-Guard `pub struct Registration` (`confirm(self)` deaktiviert Rollback; `Drop` ruft `forget_range(first, last)` auf) + `pub fn validate_and_register(...) -> Result<Registration>` unter einem Write-Lock.
-  3. **Phase C — `CommittedWrites` v2, Auto-Prune, Determinismus & `R1.1`-Error-Sync (`M-5`–`M-8`, `M-10`–`M-12`, `R-6`):**
+  3. **Phase C — `CommittedWrites` v2, Auto-Prune, Determinismus & `F1.3`-Error-Sync (`M-5`–`M-8`, `M-10`–`M-12`, `R-6`):**
      - `CommittedWrites` v2 mit `exact: BTreeMap<Box<[u8]>, KeyHistory>`, `by_seq: BTreeMap<CommitSeq, Vec<Box<[u8]>>>`, `coarse: BTreeMap<Box<[u8]>, CoarseEntry>`, inkrementellen Zählern `exact_count`/`coarse_count` (`O(1)` `tracked_count()`, löst `M-6`), ohne Totalabbruch bei `max_tracked_keys` (`M-7`).
      - Coarsening-Wasserstände **80 % → 60 %**, älteste Seqs zuerst, Hot-Fenster (5 %), pluggable `CoarsenPolicy` + globales Fallback-Limit (`4_096`, `M-8`).
      - Auto-Prune über `SnapshotRegistry::min_for_compaction` bei > 50 % Auslastung (`M-1`); Loom-Tests für (a) Prune vs. `try_register`, (b) `Registration::drop` vs. `validate`, (c) `validate_and_register` vs. `prune_through`.
      - `CommitSeq(u64)`-Newtype statt verstreuter `& !TOMBSTONE_BIT` (`M-12`); `derive_doc_id_for_key` mit deterministischem festem Hasher statt `AHasher::default()` (`M-11`); `SequenceLog::changes_since`-Index (`BTreeMap`/sortiertes `partition_point`, `O(log N + Treffer)`, `M-10`).
-     - `R1.1` (`R-6`): `ContextraError::Conflict`/`InvalidInput`/`MemoryLimitExceeded`/`limit_exceeded` mit `Box<str>`-Änderung in `contextra-types` synchronisieren.
+     - `F1.3` (`R-6`): `ContextraError::Conflict`/`InvalidInput`/`MemoryLimitExceeded`/`limit_exceeded` mit `Box<str>`-Änderung in `contextra-types` synchronisieren.
 - **Tests & Gates:**
   - `WP-M0` Charakterisierungstests alle grün; Operationszähler belegen `O(Reads × (log K + len))` statt `O(K)`/`O(B)` (`INV-M7`).
   - `catch_unwind`-Paniktest auf `Registration` ohne `confirm()`; Subprozess-Determinismustest mit Nicht-UTF-8-Keys (`M-11`).
   - `./scripts/verify.sh -p contextra-mvcc -p contextra-store --nextest`.
 
-### `WP-04` — `ReadSet::record_prefix` (`S-05`), Oracle-Proptest & Bench-Suite (`R2.1`, `B-1`–`B-5`)
-- **Ziel:** Härtung der Prefix-SSI-Validierung für `LsmStorage::scan_prefix_tracked` (`docs/SPEC.md` §6.4 `S-05`), 100.000-Fälle-Oracle-Property-Test und Ablösung der fehlerhaften Benchmarks `B-1`–`B-5`.
+### `WP-04` — `ReadSet::record_prefix` (`S-05`), Oracle-Proptest & Bench-Suite (`F3.2`, `B-1`–`B-5`)
+- **Ziel:** Härtung der Prefix-SSI-Validierung für `LsmStorage::scan_prefix_tracked` (`docs/SPEC.md` §6.5 `S-05`), 100.000-Fälle-Oracle-Property-Test und Ablösung der fehlerhaften Benchmarks `B-1`–`B-5`.
 - **Datei-Scope:**
   - **Modify:** `src/ssi.rs` (`validate_range_reads` über `by_seq.range(snapshot+1..)` + `coarse`-Prüfung), `tests/` (`ssi_determinism_proptest` / `ssi_suite`), `benches/mvcc_bench.rs`.
 - **Konkrete Schritte:**
@@ -184,13 +186,13 @@ WP-01 (R0.1: autotests = false ≤ 6 Binaries, Doctest-Fix)
   3. `benches/mvcc_bench.rs`: Alte `bench_ssi_commit_throughput` & `validate_disjoint` ersetzen durch die 6 stationären Benches aus `docs/implement/contextra-mvcc-implementierungsspezifikation.md` §5 (`ssi_validate_point`, `ssi_validate_range`, `ssi_commit_cycle` mit `tracked_count`-Assert, `ssi_record_under_pressure` p99/max, `ssi_forget_range`, `ssi_contention` 1/4/16 Threads).
 - **Tests & Gates:**
   - `./scripts/verify.sh -p contextra-mvcc -p contextra-store -p contextra-ports`
-  - `cargo bench -p contextra-mvcc --bench mvcc_bench --locked --no-run` (und Lauf in `R4.1` auf `Swap = 0`).
+  - `cargo bench -p contextra-mvcc --bench mvcc_bench --locked --no-run` (und Lauf in `F4.1` auf `Swap = 0`).
 
-### `WP-05` — `SnapshotRegistry::try_register`-Audit & `PinGuard`-Vertrag (`R2.4`, `§7.2`)
-- **Ziel:** Schutz vor unbegrenzter Snapshot-Registrierung (`max_active_snapshots`) und Absicherung des `PinGuard`-Vertrags (`pin_checkpoint(seq)`) für die parallele Hybrid-Search-Pipeline in `contextra-engine` (`docs/SPEC.md` §7.2).
+### `WP-05` — `SnapshotRegistry::try_register`-Audit & `PinGuard`-Vertrag (`F3.1/F3.3`, `§7.2`)
+- **Ziel:** Schutz vor unbegrenzter Snapshot-Registrierung (`max_active_snapshots`) und Absicherung des `PinGuard`-Vertrags (`pin_checkpoint(seq)`) für die parallele Hybrid-Search-Pipeline in `contextra-engine` (`docs/SPEC.md` §8.2).
 - **Datei-Scope:**
   - **Modify:** `src/snapshot.rs` (`register*` klar als Test-/Infallible-Pfad abgrenzen bzw. `try_pin`/`pin` Kapazitätsvertrag dokumentieren/absichern), `tests/snapshot_suite.rs`, `tests/loom_snapshot_registry.rs`.
-  - **Koordinierte Aufrufer-Prüfung (Cross-Crate in `R2.4`):** `crates/contextra-checkpoint/src/hardlink_cloner.rs:51-53` (`register` → `try_register`), `crates/contextra-store/src/lsm/ops/maintenance.rs:20-28` (`pin_checkpoint`/`unpin_checkpoint`), `crates/contextra-engine/src/collection/search/checkpoint.rs:22-106` (`CheckpointPinGuard`).
+  - **Koordinierte Aufrufer-Prüfung (Cross-Crate in `F3.1/F3.3`):** `crates/contextra-checkpoint/src/hardlink_cloner.rs:51-53` (`register` → `try_register`), `crates/contextra-store/src/lsm/ops/maintenance.rs:20-28` (`pin_checkpoint`/`unpin_checkpoint`), `crates/contextra-engine/src/collection/search/checkpoint.rs:22-106` (`CheckpointPinGuard`).
 - **Konkrete Schritte:**
   1. Audit aller Workspace-Aufrufer von `SnapshotRegistry::{register*, try_register*, pin*, unpin}`: Produktivpfade (`hardlink_cloner.rs`, `engine`-Query-Pin) dürfen `max_active_snapshots` nicht unkontrolliert umgehen; `register*` mit klarem Vertrag/Deprecation-Hinweis auf `try_register*` abgrenzen, ohne `#[cfg(test)]`-Aufrufer zu brechen.
   2. `PinGuard`-Vertrag (`pin_checkpoint(seq)` / `unpin_checkpoint(seq)`) prüfen: `pin_for_tenant` / `pin` + `unpin` refcounted FIFO, `reap_expired_pins` unter `max_snapshot_age` / `max_pin_duration`, deterministische `Clock`-Alterung und fehlertoleranter Leak-Schutz bei frühem Future-Drop in `CheckpointPinGuard`.
@@ -202,7 +204,7 @@ WP-01 (R0.1: autotests = false ≤ 6 Binaries, Doctest-Fix)
 
 ---
 
-### `WP-06` — Historie-unabhängige SSI-Validierung: verbindliche Performance-Abnahme (`R2.1`, `D-40`, Erratum `E-43`)
+### `WP-06` — Historie-unabhängige SSI-Validierung: verbindliche Performance-Abnahme (`F3.2`, `D-40`, Erratum `E-43`)
 - **Rolle:** Präzisiert und **schließt** `WP-03` Phase C und `WP-04` performanceseitig ab; kein paralleler Umbau, sondern verbindliche Datenstrukturen + Gates.
 - **Ursachen (verifiziert, `HEAD ffd75a6b0`):**
   1. `validate_point_reads` iteriert je gelesenem Key über **alle** `seq_index`-Buckets (`src/ssi.rs:912`) — `O(R · S)`.
@@ -220,5 +222,5 @@ WP-01 (R0.1: autotests = false ≤ 6 Binaries, Doctest-Fix)
 1. **`./scripts/verify.sh -p contextra-mvcc --nextest`** grün; `autotests = false` mit ≤ 6 Integrations-Test-Binaries (`R-9`), **0** `unsafe` (`#![forbid(unsafe_code)]`), **0** Produktions-Panics (`G-04`).
 2. **SSI-Soundness & Skalierung (`M-1`–`M-12`):** `WP-M0`-Tests, `forget_range`/`Registration`, `CommittedWrites` v2 (`tracked_count()` `O(1)`, kein `O(K)`/`O(B)` im Hot-Path), 100.000-Fälle-Oracle-Proptest ohne False Negative, kein `forget_from` mehr im Commit-Pfad von `contextra-store`, `min_for_compaction` aktiv in `compaction.rs`.
 3. **`TxBuffer` & `contextra-sync`:** `StagedOpSize` für `Bytes`/`(Bytes, Bytes)`, atomares `stage_kv`, `reap_orphans_kv`, vollständige Nutzung von `contextra-sync` in `tx_buffer.rs` und `ssi.rs`.
-4. **Benchmarks & Deep-Checks (`§8.1`, `R4.1`):** Alle 6 stationären Benches in `mvcc_bench.rs` mit beschränktem `tracked_count`; Loom (`SnapshotRegistry`, `TxBuffer`, `Registration`/Prune) und TSAN (`san__tsan__mvcc`) grün auf sauberem Host (`Swap = 0`).
+4. **Benchmarks & Deep-Checks (`§8.1`, `F4.1`):** Alle 6 stationären Benches in `mvcc_bench.rs` mit beschränktem `tracked_count`; Loom (`SnapshotRegistry`, `TxBuffer`, `Registration`/Prune) und TSAN (`san__tsan__mvcc`) grün auf sauberem Host (`Swap = 0`).
 5. **Dokumenten-Sync:** `API.md`, `SPEC.md`, `AGENTS.md`, `PLAN.md` und `STATUS.md` konsistent ohne veraltete Verweise.

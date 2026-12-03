@@ -1,5 +1,7 @@
 # `contextra-testkit` — Sync- & Governance-Regeln (`AGENTS.md`)
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > Ergänzt [`/AGENTS.md`](../../AGENTS.md). Bei Widerspruch gilt strikt [`docs/SPEC.md`](../../docs/SPEC.md) §2: `docs/SPEC.md` → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am `HEAD` → Crate-Doku.
 
 | Merkmal | Wert |
@@ -29,7 +31,7 @@
 - **INV-EMBED-1:** `contextra-testkit` steht **ausschließlich** in `[dev-dependencies]` anderer Crates, niemals in `[dependencies]`.
 - **Determinismus (`R-3`):** Keine Systemzeit, kein ungeseedeter Zufall, keine `HashMap`/`HashSet` in Doubles oder Konformitätssuiten.
 - **Port-Synchronität:** Ändert sich ein Port-Trait in `contextra-ports`, müssen das zugehörige `InMemory*`-Double und `conformance::*` im selben PR angepasst werden.
-- **Schlanker Löschkern (`D-34` Rev. 6):** `erasure_model`, `erasure_mocks`, `canary`, `conformance::erasure_layer` und `tests/loom_erasure.rs` bleiben erhalten und testen in `R0.3a` gegen die realen Layer (`TextErasure`, `HnswErasure`, `GraphErasure`, `StoreErasureKernel`). `CrashVfs` wird unabhängig vom Feature `erasure-conformance` verfügbar gemacht.
+- **Schlanker Löschkern (`D-34` Rev. 6):** `erasure_model`, `erasure_mocks`, `canary`, `conformance::erasure_layer` und `tests/loom_erasure.rs` bleiben erhalten und testen in `F1.2` gegen die realen Layer (`TextErasure`, `HnswErasure`, `GraphErasure`, `StoreErasureKernel`). `CrashVfs` wird unabhängig vom Feature `erasure-conformance` verfügbar gemacht.
 
 ---
 

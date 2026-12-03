@@ -1,6 +1,8 @@
 # PLAN.md — `contextra-db` (Rückbau- & Migrationsspezifikation)
 
-> Stand: 2026-12-02 · HEAD: `b792f7f32` (Detail-Analyse `7c4f50b80`) · Normative Basis: `docs/SPEC.md` (MSA v3.2, E-34: §3.2 #1, §9 `R2.4`), `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-28`, `D-30`), `TASKS.md` · STATUS: DECOMMISSIONING / AUFLÖSUNG
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
+> Stand: 2026-12-02 · HEAD: `b792f7f32` (Detail-Analyse `7c4f50b80`) · Normative Basis: `docs/SPEC.md` (MSA v3.2, E-34: §3.2 #1, §9 `F3.1`), `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-28`, `D-30`), `TASKS.md` · STATUS: DECOMMISSIONING / AUFLÖSUNG
 > Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2): `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` (`B-04`, `M-07`), `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` (`P-07`)
 > Entscheidungen `DEC-xx` → `SPEC.md` §1 · Live-Status → `STATUS.md`.
 
@@ -9,7 +11,7 @@
 ### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
 | Quelle & ID | Befund / Vorgabe für `contextra-db` | Ziel-WP | `TASKS.md` |
 | --- | --- | --- | --- |
-| Fehlerinventar `B-04`, `M-07` · `SPEC` §3.2 #1, `D-28`, `D-30` | 2 089 LOC Re-Export-Shim + tote Module (`volatile_vault`, `homeostat`, `pid_latency_controller`, `multistep`) auflösen; `diskann_collection_fallback` löschen (`B-04`); erhaltenswerte Integrationstests konsolidiert nach `crates/contextra/tests/` migrieren; `contextra` & `contextra-bench` direkt auf `contextra-engine` umstellen | `WP-DB-01`–`WP-DB-03` | `R2.4` |
+| Fehlerinventar `B-04`, `M-07` · `SPEC` §3.2 #1, `D-28`, `D-30` | 2 089 LOC Re-Export-Shim + tote Module (`volatile_vault`, `homeostat`, `pid_latency_controller`, `multistep`) auflösen; `diskann_collection_fallback` löschen (`B-04`); erhaltenswerte Integrationstests konsolidiert nach `crates/contextra/tests/` migrieren; `contextra` & `contextra-bench` direkt auf `contextra-engine` umstellen | `WP-DB-01`–`WP-DB-03` | `F3.1` |
 
 ---
 
@@ -30,7 +32,7 @@
   - Aktiver Workspace-Member in Root-`Cargo.toml` (`members` Z. 10, `default-members` Z. 40, `[workspace.dependencies]` Z. 98), `capabilities.toml` (Z. 66–77, Ring 3 / Klasse C, 11 interne `may_depend_on`-Kanten) und `deny.toml` (`tokio`-Wrapper Z. 49).
   - `crates/contextra-db/Cargo.toml` führt noch `experimental-diskann = ["contextra-vector/experimental-diskann"]` (Z. 48) und `[[test]] diskann_collection_fallback` (Z. 61–63) sowie tote Features `edge-reinforcement-learning`, `coherence-bonus-fusion`, `volatile-vault`.
 - **Workspace-Abhängige & Referenzen (verifiziert via `rg "contextra[-_]db"`):**
-  1. **`crates/contextra/`:** `Cargo.toml:15`, `src/lib.rs:49,58`, `src/builder.rs:32,68,70,80,84,171`, `src/agent_memory.rs:31`, `src/query_rewriter.rs:27`, `src/performance_profile.rs:307-322` *(entfällt bereits in `R0.2`)*, `tests/llm_query_rewriter.rs:15`.
+  1. **`crates/contextra/`:** `Cargo.toml:15`, `src/lib.rs:49,58`, `src/builder.rs:32,68,70,80,84,171`, `src/agent_memory.rs:31`, `src/query_rewriter.rs:27`, `src/performance_profile.rs:307-322` *(entfällt bereits in `F1.1`)*, `tests/llm_query_rewriter.rs:15`.
   2. **`benchmarks/contextra-bench/`:** `Cargo.toml:39`, `src/main.rs:6`, `src/beir_eval.rs:12`, `src/bin/scale_100k.rs:5`.
   3. **Root-Benchmarks:** `benchmarks/{competitive_bench,migration_benchmarks,relate_bench,rrf_scale_bench,scale_bench}.rs`.
   4. **Architektur-, Sicherheits- & Tooling-Dateien:** `tests/arch/src/lib.rs` (Z. 39, 241), `tests/unsafe_islands.rs` (Z. 20), `deny.toml` (Z. 49), `tools/generate_interface_spec.py` (Z. 64, 85), `tools/contextra_bench_all.py` (Z. 150 `"db"` in `DURABILITY_CRATES`).
@@ -44,20 +46,20 @@
 | Datei / Modul (`crates/contextra-db/`) | LOC | Schicksal | Ziel / Begründung (`D-28`, `D-30`, `D-33`) |
 |---|---|---|---|
 | `src/lib.rs` (Z. 1–123: `prelude`, `advanced`, `decay_controller`, Root-Re-Exports) | 123 | **Entfällt als Zwischenschicht** | Konsumenten (`contextra`, `contextra-bench`) importieren direkt aus `contextra_engine`, `contextra_ports` und `contextra_types` (`D-28`). |
-| `src/lib.rs` (Z. 124–863: `mod tests`, 27 Tests) | 740 | **Migriert nach `crates/contextra/tests/`** | Kern-Tests werden in die konsolidierte `contextra`-Integrationssuite (`R-9`) übernommen (`test_stats_live_data_and_weak_reference_lifecycle` an bereinigte `rank`/`engine`-APIs aus `R0.3b`/`R2.4` anpassen). |
+| `src/lib.rs` (Z. 124–863: `mod tests`, 27 Tests) | 740 | **Migriert nach `crates/contextra/tests/`** | Kern-Tests werden in die konsolidierte `contextra`-Integrationssuite (`R-9`) übernommen (`test_stats_live_data_and_weak_reference_lifecycle` an bereinigte `rank`/`engine`-APIs aus `F1.7`/`F3.1` anpassen). |
 | `src/homeostat.rs` (`RerankDeadline`, `RerankPidController`) | 58 | **Ersatzlos gelöscht** | Totes Modul ohne Produktionspfad (`D-28`). |
 | `src/pid_latency_controller.rs` (`PidLatencyController`, `LatencyBudgetGuard`) | 134 | **Ersatzlos gelöscht** | Totes Modul ohne Produktionspfad (`D-28`). |
 | `src/multistep.rs` + `src/multistep_pid.inc` | 473 | **Ersatzlos gelöscht (Ausnahme: `QueryRewriter`)** | `MultiStepConfig`/`MultiStepEngine`/`MultiStepResult`/`PidController` entfallen (`D-28`); einzig der `QueryRewriter`-Trait wird vor Löschung nach `contextra-ports` oder `crates/contextra/src/query_rewriter.rs` migriert. |
 | `src/volatile_vault.rs` + `src/vault_compat.inc` + `src/vault_sys.inc` | 628 | **Ersatzlos gelöscht** | Totes Vault-/mlock-Modul ohne Produktionsaufrufer (`D-28`, `D-30`). |
 | `examples/{collections,hybrid_search,quickstart,db_standalone}.rs` | 359 | **Ersatzlos gelöscht** | Entfallen mit `contextra-db` (Fassaden-Beispiele liegen bei Bedarf in `crates/contextra`). |
-| `fuzz/fuzz_targets/rrf_fusion.rs` + `fuzz/{Cargo.toml,README.md}` | 86 | **Gelöscht (optional nach `contextra-rank/fuzz/`)** | Testet `weighted_reciprocal_rank_fusion` (liegt in `contextra-rank`); im Zuge von `R2.4` hier gelöscht bzw. bei Bedarf nach `contextra-rank` verschoben. |
+| `fuzz/fuzz_targets/rrf_fusion.rs` + `fuzz/{Cargo.toml,README.md}` | 86 | **Gelöscht (optional nach `contextra-rank/fuzz/`)** | Testet `weighted_reciprocal_rank_fusion` (liegt in `contextra-rank`); im Zuge von `F3.1` hier gelöscht bzw. bei Bedarf nach `contextra-rank` verschoben. |
 
 ### 2.2 Vollständige Test-Migrationsliste (`crates/contextra-db/tests/`, 45 bestehende Dateien + 1 geplante Datei)
 
 Verifiziert über `ls -1 crates/contextra-db/tests/` und `rg` am HEAD `7c4f50b80`:
 
 1. **Ersatzlos gelöscht (5 bestehende Dateien, `857 LOC`):**
-   - `tests/diskann_collection_fallback.rs` (110 LOC — `D-33`: `DiskAnnIndex` in `R0.3b` entfernt)
+   - `tests/diskann_collection_fallback.rs` (110 LOC — `D-33`: `DiskAnnIndex` in `F1.7` entfernt)
    - `tests/multistep_retrieval_tests.rs` (343 LOC — `D-28`: `MultiStepEngine` entfernt)
    - `tests/multistep_query_rewriter_modalities.rs` (229 LOC — `D-28`: `MultiStepEngine` entfernt; `LlmQueryRewriter`-Tests bestehen bereits in `crates/contextra/tests/llm_query_rewriter.rs`)
    - `tests/pid_pool_production_caller.rs` (139 LOC — `D-28`: `PidController`/`MultiStepEngine` entfernt)
@@ -71,13 +73,13 @@ Verifiziert über `ls -1 crates/contextra-db/tests/` und `rg` am HEAD `7c4f50b80
    - **Ziel-Binary-Gruppe C — Graph, Text, HNSW-Delete/Orphans & Supersedes (9 Dateien):**
      `auto_community_detection_test.rs`, `cascade_invalidation_test.rs`, `graph_entity_delete_test.rs`, `hnsw_delete_and_backfill.rs`, `loom_relate_n_ary.rs`, `split_brain_vector_orphan_test.rs`, `supersedes_cascading_tombstone_test.rs`, `text_integration.rs`, `zettelkasten_links_test.rs`
    - **Ziel-Binary-Gruppe D — Checkpoint-Integration (3 bestehende + 1 geplante Datei):**
-     `checkpoint_layer_bounds.rs`, `checkpoint_stress.rs`, `instance_orphan_registry_test.rs`, sowie das in `crates/contextra-checkpoint/PLAN.md` (`WP-10`) vorgesehene `checkpoint_lsm_restore.rs` *(am HEAD `7c4f50b80` noch nicht angelegt; falls in `R1.3` unter `crates/contextra-db/tests/checkpoint_lsm_restore.rs` erstellt, in `R2.4` zwingend mit nach `crates/contextra/tests/` migrieren bzw. dort konsolidieren)*.
+     `checkpoint_layer_bounds.rs`, `checkpoint_stress.rs`, `instance_orphan_registry_test.rs`, sowie das in `crates/contextra-checkpoint/PLAN.md` (`WP-10`) vorgesehene `checkpoint_lsm_restore.rs` *(am HEAD `7c4f50b80` noch nicht angelegt; falls in `F1.5` unter `crates/contextra-db/tests/checkpoint_lsm_restore.rs` erstellt, in `F3.1` zwingend mit nach `crates/contextra/tests/` migrieren bzw. dort konsolidieren)*.
 
 ---
 
 ## §3 Vorbedingungen & Cross-Crate-Abhängigkeiten
 
-1. **Vorgelagerte Phasen (`TASKS.md`):** `R2.4` hängt von **`R2.1` (`ports`/`store`), `R2.2` (`text`), `R2.3a` (`graph`), `R2.3b` (`vector`/`simd`)** ab. Zusätzlich müssen vorab die `R0.2`/`R0.3a`/`R0.3b`-Rückbauten (`LicenseGate`, `ErasureConfig`/`profile`, `diskann_collection_fallback` in `Cargo.toml`) abgeschlossen sein.
+1. **Vorgelagerte Phasen (`TASKS.md`):** `F3.1` hängt von **`F3.2` (`ports`/`store`), `F3.5` (`text`), `F3.7` (`graph`), `F3.4` (`vector`/`simd`)** ab. Zusätzlich müssen vorab die `F1.1`/`F1.2`/`F1.7`-Rückbauten (`LicenseGate`, `ErasureConfig`/`profile`, `diskann_collection_fallback` in `Cargo.toml`) abgeschlossen sein.
 2. **Engine-Konsolidierung (`crates/contextra-engine` `WP-06`..`WP-14`):** `contextra-engine` stellt den einheitlichen Keyspace `TenantId::DEFAULT = TenantId(1)` (`D-37`), `FilterIndex` (`RoaringBitmap`), `PinGuard`, `Vector ∥ Text`, gewichtetes RRF (`1.0 / 0.65 / 0.35`), 1× Hydration und atomares `relate_*` (`§7.2`) direkt bereit.
 3. **Fassaden-Umstellung (`crates/contextra` `WP-02` & `WP-04`):**
    - `crates/contextra/Cargo.toml` ersetzt `contextra-db` durch `contextra-engine`.
@@ -91,8 +93,8 @@ Verifiziert über `ls -1 crates/contextra-db/tests/` und `rg` am HEAD `7c4f50b80
 
 ## §4 Chirurgische Arbeitspakete (`WP-xx`)
 
-### `WP-DB-01` — Test-Triage, Migration & `R-9`-Konsolidierung nach `crates/contextra/tests/` (`TASKS.md`: `R2.4`)
-- **Depends on:** `R2.1`, `R2.2`, `R2.3a`, `R2.3b` · **Unblocks:** `WP-DB-02`, `WP-DB-03`
+### `WP-DB-01` — Test-Triage, Migration & `R-9`-Konsolidierung nach `crates/contextra/tests/` (`TASKS.md`: `F3.1`)
+- **Depends on:** `F3.2`, `F3.5`, `F3.7`, `F3.4` · **Unblocks:** `WP-DB-02`, `WP-DB-03`
 - **Scope:**
   - **Create / Modify:** Konsolidierte Test-Binaries in `crates/contextra/tests/` (max. 4–8 Binaries gemäß `R-9`, inkl. 27 `src/lib.rs`-Tests, der 40 erhaltenswerten Dateien aus `crates/contextra-db/tests/` sowie `checkpoint_lsm_restore.rs` aus `contextra-checkpoint` `WP-10`), `crates/contextra/Cargo.toml` (`autotests = false` + `dev-dependencies` wie `contextra-checkpoint`, `contextra-store`, `contextra-testkit`, `proptest` falls benötigt).
   - **Out-of-Scope:** Löschen von `crates/contextra-db/` (erst in `WP-DB-03`).
@@ -101,7 +103,7 @@ Verifiziert über `ls -1 crates/contextra-db/tests/` und `rg` am HEAD `7c4f50b80
   2. `checkpoint_lsm_restore.rs` (falls in `crates/contextra-db/tests/` durch `contextra-checkpoint` `WP-10` erstellt) verlustfrei in die konsolidierte Checkpoint-Test-Suite von `crates/contextra/tests/` überführen.
   3. Gate: `cargo test -p contextra --all-features --locked`.
 
-### `WP-DB-02` — Konsumenten, Benchmarks & `QueryRewriter` direkt auf `contextra-engine` umhängen (`TASKS.md`: `R2.4` / `D-28`)
+### `WP-DB-02` — Konsumenten, Benchmarks & `QueryRewriter` direkt auf `contextra-engine` umhängen (`TASKS.md`: `F3.1` / `D-28`)
 - **Depends on:** `WP-DB-01` · **Unblocks:** `WP-DB-03`
 - **Scope:**
   - **Modify:**
@@ -116,8 +118,8 @@ Verifiziert über `ls -1 crates/contextra-db/tests/` und `rg` am HEAD `7c4f50b80
   2. Alle `contextra_db::`-Imports in `crates/contextra/` und `benchmarks/` auf `contextra_engine::` / `contextra_ports::` / `contextra_types::` umstellen.
   3. Gate: `rg -n "contextra[-_]db" crates/contextra/ benchmarks/` liefert 0 Code-Treffer; `cargo check --workspace --all-targets --locked` grün.
 
-### `WP-DB-03` — Entfernung von `crates/contextra-db/`, Bereinigung `Cargo.toml`, `capabilities.toml` & Gates (`TASKS.md`: `R2.4` / `D-28`)
-- **Depends on:** `WP-DB-01`, `WP-DB-02` · **Unblocks:** `R3.1`
+### `WP-DB-03` — Entfernung von `crates/contextra-db/`, Bereinigung `Cargo.toml`, `capabilities.toml` & Gates (`TASKS.md`: `F3.1` / `D-28`)
+- **Depends on:** `WP-DB-01`, `WP-DB-02` · **Unblocks:** `F0.2/F0.4`
 - **Scope:**
   - **Delete:** `crates/contextra-db/` (komplettes Verzeichnis inkl. `src/{homeostat,pid_latency_controller,multistep,volatile_vault,lib}.rs`, `*.inc`, `tests/`, `examples/`, `fuzz/`)
   - **Modify:** `Cargo.toml` (Root), `capabilities.toml`, `deny.toml`, `Cargo.lock`, `tests/arch/src/lib.rs`, `tests/unsafe_islands.rs`, `tools/generate_interface_spec.py`, `tools/contextra_bench_all.py`
@@ -136,7 +138,7 @@ Verifiziert über `ls -1 crates/contextra-db/tests/` und `rg` am HEAD `7c4f50b80
      - Bei `[crates.contextra]` (Z. 21): `may_depend_on = ['contextra-engine', 'contextra-ports', 'contextra-types']` setzen.
      - Bei `[crates.contextra-bench]` (Z. 270): `"contextra-db"` durch `"contextra", "contextra-engine"` ersetzen (`["contextra", "contextra-engine", "contextra-ports", "contextra-rank", "contextra-store", "contextra-text", "contextra-types", "contextra-vector"]`).
   5. **`deny.toml` & Governance/Tools bereinigen:** `"contextra-db",` aus `deny.toml` (Z. 49) entfernen; `("contextra-db", Ring::Ring3)` und Test-Case in `tests/arch/src/lib.rs` (Z. 39, 241), `"contextra-db"` in `tests/unsafe_islands.rs` (Z. 20), `tools/generate_interface_spec.py` (Z. 64, 85) und `"db"` in `tools/contextra_bench_all.py` (Z. 150) entfernen; `Cargo.lock` aktualisieren.
-- **Post-Removal-Gate (`R2.4`):**
+- **Post-Removal-Gate (`F3.1`):**
   ```bash
   rg -n "contextra[-_]db" Cargo.toml capabilities.toml deny.toml crates/ benchmarks/ tests/ tools/ .github/ -g '!*.md'   # erwartet: 0 Treffer
   ./scripts/verify.sh --workspace --nextest

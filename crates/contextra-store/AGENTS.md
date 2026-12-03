@@ -1,5 +1,7 @@
 # AGENTS.md — `contextra-store`
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > Crate-spezifische Sync- & Governance-Regeln. Ergänzen `/AGENTS.md` und `/CLAUDE.md`.
 > Norm-Rangfolge (`docs/SPEC.md` §2): `docs/SPEC.md` (MSA v3.2) → `capabilities.toml` → Code am HEAD → `SPEC.md` (Crate).
 
@@ -32,7 +34,7 @@
 - **Durable-Write & Poison (`R-4`):** Temp-Datei `.{ziel}.{pid}.{zähler}.tmp` → `write_all` → `sync_all` → `rename` → `sync_dir`. Nach fehlgeschlagenem `fsync` ist der Handle irreversibel `Poisoned`.
 - **Crash-Tests:** Jede Änderung an WAL, Flush, Manifest, Rename oder `fsync` braucht einen Crash-/Fault-Injection-Test (`--features fault-injection,test-hooks`).
 - **Lock-Hierarchie (`INV-LOCK-ORDER-1`, `R-5`):** Strikt `SPEC.md` §4.1 einhalten (`flush 190 < commit 200`, `intent 990` als Blatt); keine Sync-Guards über `.await`.
-- **Schlanker Löschkern (`D-34` Rev. 6, Erratum `E-34`):** `StoreErasureKernel` (`src/erasure/{mod,journal,gate,filter,pending,purge_lsm}.rs`) bleibt als Kern erhalten (~1 ns Fast-Path); in `WP-E0` (`R0.3a`) entfallen nur `erasure/ledger.rs` (`StoreLedger`), `lsm/fence.rs` (`FlushPurgeFence`) und das alte `src/scanner/`-Duplikat, während `KernelStoreScanner` (`K-51`), lazy/≤ 64 KiB Journal-Reserve und dynamische `expected_layers` gefixt werden.
+- **Schlanker Löschkern (`D-34` Rev. 6, Erratum `E-34`):** `StoreErasureKernel` (`src/erasure/{mod,journal,gate,filter,pending,purge_lsm}.rs`) bleibt als Kern erhalten (~1 ns Fast-Path); in `WP-E0` (`F1.2`) entfallen nur `erasure/ledger.rs` (`StoreLedger`), `lsm/fence.rs` (`FlushPurgeFence`) und das alte `src/scanner/`-Duplikat, während `KernelStoreScanner` (`K-51`), lazy/≤ 64 KiB Journal-Reserve und dynamische `expected_layers` gefixt werden.
 - **Keine Panics / kein `unsafe`:** `#![forbid(unsafe_code)]`, `unwrap_used`/`expect_used`/`panic`/`indexing_slicing = deny`.
 
 ## 3a. Performance-Regeln (Rev. 7, Erratum `E-43`, `D-41`/`D-42`)
