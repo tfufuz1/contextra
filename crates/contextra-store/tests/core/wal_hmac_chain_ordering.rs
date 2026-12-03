@@ -14,6 +14,13 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use tempfile::tempdir;
 
+/// Neue Stores schreiben `MFW4` ohne Kette. Die Ketteninvarianten gelten für `MFW3`
+/// (verschlüsselt und Altbestand): ein leeres `MFW3`-Segment wird weitergeschrieben.
+async fn seed_v3_segment(config: &LsmConfig) {
+    drop(LsmStorage::new(config.clone()).await.expect("init"));
+    std::fs::write(config.path.join("wal.log"), b"MFW3").expect("seed MFW3");
+}
+
 #[tokio::test]
 async fn test_group_commit_hmac_chain_no_bifurcation() {
     let dir = tempdir().expect("tempdir creation failed");
@@ -23,6 +30,7 @@ async fn test_group_commit_hmac_chain_no_bifurcation() {
         ..Default::default()
     };
 
+    seed_v3_segment(&config).await;
     let storage = Arc::new(
         LsmStorage::new(config.clone())
             .await
@@ -125,6 +133,7 @@ async fn test_out_of_order_append_hmac_chain_ordering() {
         ..Default::default()
     };
 
+    seed_v3_segment(&config).await;
     let storage = Arc::new(
         LsmStorage::new(config.clone())
             .await

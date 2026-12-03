@@ -159,7 +159,19 @@ impl Wal {
         let mut entries = Vec::with_capacity(ops.len());
         let mut current_chain = prev_hmac;
 
+        let v4 = self.v4.load(std::sync::atomic::Ordering::SeqCst);
         for (op, seq_no) in ops {
+            if v4 {
+                // MFW4 hat keine Kette: kein HMAC, Anker bleibt null.
+                entries.push(WalEntry {
+                    op,
+                    seq_no,
+                    checksum: [0u8; 32],
+                    prev_hmac: [0u8; 32],
+                });
+                current_chain = [0u8; 32];
+                continue;
+            }
             let entry = WalEntry::try_new(op, seq_no, &integrity_key, current_chain)?;
             current_chain = entry.checksum;
             entries.push(entry);

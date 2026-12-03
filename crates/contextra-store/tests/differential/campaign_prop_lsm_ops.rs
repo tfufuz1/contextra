@@ -264,6 +264,12 @@ proptest! {
             let mut storage = LsmStorage::new(config.clone())
                 .await
                 .map_err(|e| TestCaseError::fail(e.to_string()))?;
+            // Retention (`retain_key_versions`): ohne Pin verwirft jeder Flush alte Versionen.
+            // Der Pin auf Seq 0 hält die Historie, damit sie exakt prüfbar ist.
+            storage
+                .pin_checkpoint(0)
+                .await
+                .map_err(|e| TestCaseError::fail(e.to_string()))?;
             let mut model = ReferenceModel::new();
             let mut model_seq = 0u64;
 
@@ -331,8 +337,10 @@ proptest! {
                     CampaignOp::GetAtSeq { key, target_seq } => {
                         if !key.is_empty() && key.len() <= 2048 {
                             let actual = storage.get_at_seq(&key, target_seq).await.map_err(|e| TestCaseError::fail(e.to_string()))?;
+                            let actual = actual.map(|b| b.to_vec());
+                            // Der Pin ist durabel: Die Historie bleibt auch über Neustarts exakt.
                             let expected = model.get_at_seq(&key, target_seq);
-                            prop_assert_eq!(actual.map(|b| b.to_vec()), expected, "Mismatch on GetAtSeq for key {:?} at seq {}", key, target_seq);
+                            prop_assert_eq!(actual, expected, "Mismatch on GetAtSeq for key {:?} at seq {}", key, target_seq);
                         }
                     }
                     CampaignOp::ScanPrefix { prefix } => {

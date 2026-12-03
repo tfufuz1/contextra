@@ -238,7 +238,7 @@ pub struct ContextraConfig {
     pub group_commit_window_micros: u64,
 
     /// Durability mode for WAL persistence. Passed directly to LsmConfig::durability_mode.
-    /// Default: DurabilityMode::Full.
+    /// Default: DurabilityMode::Synced.
     pub durability_mode: DurabilityMode,
 
     /// Controls vector index deletion repair behavior.

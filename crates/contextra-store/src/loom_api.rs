@@ -30,14 +30,15 @@ impl GateModel {
     /// Installiert einen Restricted-Auftrag fuer alle Schluessel mit dem Praefix `prefix`.
     /// Liefert die neue Epoche.
     pub fn install_restricted(&self, id: u8, prefix: &[u8]) -> u64 {
-        let prefix = prefix.to_vec();
+        let pattern = (KeyPattern::Prefix(prefix.to_vec()), Verdict::In);
+        // Ein ungültiger Scope liefert Epoche 0, die jedes Modell als Fehler erkennt.
+        let Ok(scope) = KeyScope::new(vec![pattern]) else {
+            return 0;
+        };
         self.inner.install_snapshot(move |s, ep| {
             let job = JobGate {
                 id: ErasureId([id; 16]),
-                scope: Arc::new(
-                    KeyScope::new(vec![(KeyPattern::Prefix(prefix.clone()), Verdict::In)])
-                        .expect("valid scope"),
-                ),
+                scope: Arc::new(scope.clone()),
                 docs: Vec::new(),
                 up_to: Seq(10),
                 phase: GatePhase::Restricted,

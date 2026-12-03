@@ -74,11 +74,15 @@ pub const WAL_V2_HEADER: [u8; 4] = *b"MFW2";
 /// Magic header for V3 WAL files (`b"MFW3"`).
 pub const WAL_V3_HEADER: [u8; 4] = *b"MFW3";
 
+/// Magic header for V4 WAL files (`b"MFW4"`): CRC-32 only, no HMAC chain, never encrypted.
+pub const WAL_V4_HEADER: [u8; 4] = *b"MFW4";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum WalVersion {
     V1, // Legacy: kein HMAC
     V2, // Current: HMAC ohne tx_id
     V3, // New: HMAC mit tx_id
+    V4, // CRC-32 ohne HMAC (D-31), nur unverschlüsselt
 }
 
 /// A batch of prepared WAL entries bound to a specific HMAC chain.
@@ -89,6 +93,20 @@ pub enum WalVersion {
 pub struct PreparedBatch(pub(crate) Vec<WalEntry>);
 
 impl PreparedBatch {
+    /// Einträge ohne Kette, für Pfade, die nie in ein WAL geschrieben werden.
+    pub(crate) fn unchained(ops: Vec<(WalOp, u64)>) -> Self {
+        Self(
+            ops.into_iter()
+                .map(|(op, seq_no)| WalEntry {
+                    op,
+                    seq_no,
+                    checksum: [0u8; 32],
+                    prev_hmac: [0u8; 32],
+                })
+                .collect(),
+        )
+    }
+
     /// Returns `true` if the batch contains no entries.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
@@ -283,27 +301,7 @@ impl WalEntry {
         buf.extend_from_slice(&self.checksum);
         buf.extend_from_slice(&self.prev_hmac);
 
-        match &self.op {
-            WalOp::Put { tx_id, key, value } => {
-                buf.push(0u8);
-                buf.extend_from_slice(&tx_id.inner().to_le_bytes());
-                buf.extend_from_slice(&checked_u32_len(key.len(), "key")?.to_le_bytes());
-                buf.extend_from_slice(key);
-                buf.extend_from_slice(&checked_u32_len(value.len(), "value")?.to_le_bytes());
-                buf.extend_from_slice(value);
-            }
-            WalOp::Delete { tx_id, key } => {
-                buf.push(1u8);
-                buf.extend_from_slice(&tx_id.inner().to_le_bytes());
-                buf.extend_from_slice(&checked_u32_len(key.len(), "key")?.to_le_bytes());
-                buf.extend_from_slice(key);
-            }
-            WalOp::TxEnd { tx_id, committed } => {
-                buf.push(2u8);
-                buf.extend_from_slice(&tx_id.inner().to_le_bytes());
-                buf.push(*committed as u8);
-            }
-        }
+        encode_op(&mut buf, &self.op)?;
 
         // 4. Compute CRC32 over payload and fill placeholder
         let crc = crc32fast::hash(buf.get(payload_start..).unwrap_or_default());
@@ -348,117 +346,7 @@ impl WalEntry {
             .try_into()
             .map_err(|_| WalParseError::Truncated)?;
 
-        let (op, read_bytes) = match op_type {
-            0 => {
-                // Put
-                let tx_bytes = remaining.get(0..8).ok_or(WalParseError::Truncated)?;
-                let klen_bytes = remaining.get(8..12).ok_or(WalParseError::Truncated)?;
-
-                let tx_id = TxId::new(u64::from_le_bytes(
-                    tx_bytes.try_into().map_err(|_| WalParseError::Truncated)?,
-                ));
-                let key_len = u32::from_le_bytes(
-                    klen_bytes
-                        .try_into()
-                        .map_err(|_| WalParseError::Truncated)?,
-                ) as usize;
-
-                if key_len > 1024 * 1024 {
-                    return Err(WalParseError::OversizedKey);
-                }
-
-                let key_end = 12usize
-                    .checked_add(key_len)
-                    .ok_or(WalParseError::Malformed("key offset overflow"))?;
-
-                let key = remaining
-                    .get(12..key_end)
-                    .ok_or(WalParseError::Truncated)?
-                    .to_vec();
-
-                let vlen_start = key_end;
-                let vlen_end = vlen_start
-                    .checked_add(4)
-                    .ok_or(WalParseError::Malformed("val_len offset overflow"))?;
-
-                let vlen_bytes = remaining
-                    .get(vlen_start..vlen_end)
-                    .ok_or(WalParseError::Truncated)?;
-
-                let val_len = u32::from_le_bytes(
-                    vlen_bytes
-                        .try_into()
-                        .map_err(|_| WalParseError::Truncated)?,
-                ) as usize;
-
-                if val_len > MAX_WAL_ENTRY_SIZE as usize {
-                    return Err(WalParseError::OversizedValue {
-                        limit: MAX_WAL_ENTRY_SIZE as usize,
-                    });
-                }
-
-                let val_start = vlen_end;
-                let val_end = val_start
-                    .checked_add(val_len)
-                    .ok_or(WalParseError::Malformed("value offset overflow"))?;
-
-                let value = remaining
-                    .get(val_start..val_end)
-                    .ok_or(WalParseError::Truncated)?
-                    .to_vec();
-
-                (WalOp::Put { tx_id, key, value }, val_end)
-            }
-            1 => {
-                // Delete
-                let tx_bytes = remaining.get(0..8).ok_or(WalParseError::Truncated)?;
-                let klen_bytes = remaining.get(8..12).ok_or(WalParseError::Truncated)?;
-
-                let tx_id = TxId::new(u64::from_le_bytes(
-                    tx_bytes.try_into().map_err(|_| WalParseError::Truncated)?,
-                ));
-                let key_len = u32::from_le_bytes(
-                    klen_bytes
-                        .try_into()
-                        .map_err(|_| WalParseError::Truncated)?,
-                ) as usize;
-
-                if key_len > 1024 * 1024 {
-                    return Err(WalParseError::OversizedKey);
-                }
-
-                let key_end = 12usize
-                    .checked_add(key_len)
-                    .ok_or(WalParseError::Malformed("key offset overflow"))?;
-
-                let key = remaining
-                    .get(12..key_end)
-                    .ok_or(WalParseError::Truncated)?
-                    .to_vec();
-
-                (WalOp::Delete { tx_id, key }, key_end)
-            }
-            2 => {
-                // TxEnd
-                let tx_bytes = remaining.get(0..8).ok_or(WalParseError::Truncated)?;
-                let committed_byte = *remaining.get(8).ok_or(WalParseError::Truncated)?;
-
-                let tx_id = TxId::new(u64::from_le_bytes(
-                    tx_bytes.try_into().map_err(|_| WalParseError::Truncated)?,
-                ));
-                if committed_byte > 1 {
-                    return Err(WalParseError::InvalidCommittedByte(committed_byte));
-                }
-                let committed = committed_byte == 1;
-
-                (WalOp::TxEnd { tx_id, committed }, 9usize)
-            }
-            _ => return Err(WalParseError::UnknownOp(op_type)),
-        };
-
-        if remaining.len() > read_bytes {
-            return Err(WalParseError::TrailingBytes);
-        }
+        let op = decode_op(op_type, remaining)?;
 
         Ok(Self {
             op,
@@ -472,4 +360,150 @@ impl WalEntry {
     pub fn from_bytes(data: &[u8]) -> Result<Self> {
         Self::from_bytes_classified(data).map_err(|e| ContextraError::Serialization(e.to_string()))
     }
+}
+
+/// Dekodiert den Operationsteil eines Frames (`tx_id | ...`); gemeinsam für V3 und V4.
+pub(super) fn decode_op(
+    op_type: u8,
+    remaining: &[u8],
+) -> std::result::Result<WalOp, WalParseError> {
+    let (op, read_bytes) = match op_type {
+        0 => {
+            // Put
+            let tx_bytes = remaining.get(0..8).ok_or(WalParseError::Truncated)?;
+            let klen_bytes = remaining.get(8..12).ok_or(WalParseError::Truncated)?;
+
+            let tx_id = TxId::new(u64::from_le_bytes(
+                tx_bytes.try_into().map_err(|_| WalParseError::Truncated)?,
+            ));
+            let key_len = u32::from_le_bytes(
+                klen_bytes
+                    .try_into()
+                    .map_err(|_| WalParseError::Truncated)?,
+            ) as usize;
+
+            if key_len > 1024 * 1024 {
+                return Err(WalParseError::OversizedKey);
+            }
+
+            let key_end = 12usize
+                .checked_add(key_len)
+                .ok_or(WalParseError::Malformed("key offset overflow"))?;
+
+            let key = remaining
+                .get(12..key_end)
+                .ok_or(WalParseError::Truncated)?
+                .to_vec();
+
+            let vlen_start = key_end;
+            let vlen_end = vlen_start
+                .checked_add(4)
+                .ok_or(WalParseError::Malformed("val_len offset overflow"))?;
+
+            let vlen_bytes = remaining
+                .get(vlen_start..vlen_end)
+                .ok_or(WalParseError::Truncated)?;
+
+            let val_len = u32::from_le_bytes(
+                vlen_bytes
+                    .try_into()
+                    .map_err(|_| WalParseError::Truncated)?,
+            ) as usize;
+
+            if val_len > MAX_WAL_ENTRY_SIZE as usize {
+                return Err(WalParseError::OversizedValue {
+                    limit: MAX_WAL_ENTRY_SIZE as usize,
+                });
+            }
+
+            let val_start = vlen_end;
+            let val_end = val_start
+                .checked_add(val_len)
+                .ok_or(WalParseError::Malformed("value offset overflow"))?;
+
+            let value = remaining
+                .get(val_start..val_end)
+                .ok_or(WalParseError::Truncated)?
+                .to_vec();
+
+            (WalOp::Put { tx_id, key, value }, val_end)
+        }
+        1 => {
+            // Delete
+            let tx_bytes = remaining.get(0..8).ok_or(WalParseError::Truncated)?;
+            let klen_bytes = remaining.get(8..12).ok_or(WalParseError::Truncated)?;
+
+            let tx_id = TxId::new(u64::from_le_bytes(
+                tx_bytes.try_into().map_err(|_| WalParseError::Truncated)?,
+            ));
+            let key_len = u32::from_le_bytes(
+                klen_bytes
+                    .try_into()
+                    .map_err(|_| WalParseError::Truncated)?,
+            ) as usize;
+
+            if key_len > 1024 * 1024 {
+                return Err(WalParseError::OversizedKey);
+            }
+
+            let key_end = 12usize
+                .checked_add(key_len)
+                .ok_or(WalParseError::Malformed("key offset overflow"))?;
+
+            let key = remaining
+                .get(12..key_end)
+                .ok_or(WalParseError::Truncated)?
+                .to_vec();
+
+            (WalOp::Delete { tx_id, key }, key_end)
+        }
+        2 => {
+            // TxEnd
+            let tx_bytes = remaining.get(0..8).ok_or(WalParseError::Truncated)?;
+            let committed_byte = *remaining.get(8).ok_or(WalParseError::Truncated)?;
+
+            let tx_id = TxId::new(u64::from_le_bytes(
+                tx_bytes.try_into().map_err(|_| WalParseError::Truncated)?,
+            ));
+            if committed_byte > 1 {
+                return Err(WalParseError::InvalidCommittedByte(committed_byte));
+            }
+            let committed = committed_byte == 1;
+
+            (WalOp::TxEnd { tx_id, committed }, 9usize)
+        }
+        _ => return Err(WalParseError::UnknownOp(op_type)),
+    };
+
+    if remaining.len() > read_bytes {
+        return Err(WalParseError::TrailingBytes);
+    }
+
+    Ok(op)
+}
+
+/// Kodiert `op_type | tx_id | ...`; gemeinsam für V3 und V4.
+pub(super) fn encode_op(buf: &mut Vec<u8>, op: &WalOp) -> Result<()> {
+    match op {
+        WalOp::Put { tx_id, key, value } => {
+            buf.push(0u8);
+            buf.extend_from_slice(&tx_id.inner().to_le_bytes());
+            buf.extend_from_slice(&checked_u32_len(key.len(), "key")?.to_le_bytes());
+            buf.extend_from_slice(key);
+            buf.extend_from_slice(&checked_u32_len(value.len(), "value")?.to_le_bytes());
+            buf.extend_from_slice(value);
+        }
+        WalOp::Delete { tx_id, key } => {
+            buf.push(1u8);
+            buf.extend_from_slice(&tx_id.inner().to_le_bytes());
+            buf.extend_from_slice(&checked_u32_len(key.len(), "key")?.to_le_bytes());
+            buf.extend_from_slice(key);
+        }
+        WalOp::TxEnd { tx_id, committed } => {
+            buf.push(2u8);
+            buf.extend_from_slice(&tx_id.inner().to_le_bytes());
+            buf.push(*committed as u8);
+        }
+    }
+    Ok(())
 }

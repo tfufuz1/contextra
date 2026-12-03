@@ -119,6 +119,9 @@ async fn run_cell(mode: DurabilityMode, path: Path, fault: Fault) {
         DurabilityMode::MemoryOnly => {
             assert!(!any_err, "[{cell}] MemoryOnly has no WAL and must not fail");
         }
+        DurabilityMode::Buffered if matches!(fault, Fault::FsyncFail) => {
+            assert!(!any_err, "[{cell}] Buffered never syncs per commit");
+        }
         _ => {
             assert!(
                 any_err,
@@ -130,8 +133,7 @@ async fn run_cell(mode: DurabilityMode, path: Path, fault: Fault) {
     // Erholung: Nach Disarm muss ein frischer Commit auf demselben Store gelingen,
     // außer bei irreversiblem Poison (FsyncFail im WAL-Modus), dort muss er
     // typisiert fehlschlagen, ohne zu hängen.
-    let irreversible = matches!(fault, Fault::FsyncFail)
-        && matches!(mode, DurabilityMode::Full | DurabilityMode::WalNoHmac);
+    let irreversible = matches!(fault, Fault::FsyncFail) && mode == DurabilityMode::Synced;
     let probe = commit_with_timeout(&storage, TxId::new(100), b"probe", b"ok", &cell).await;
     if irreversible {
         assert!(
@@ -161,8 +163,8 @@ async fn run_cell(mode: DurabilityMode, path: Path, fault: Fault) {
 #[tokio::test]
 async fn append_failure_never_deadlocks_across_matrix() {
     let modes = [
-        DurabilityMode::Full,
-        DurabilityMode::WalNoHmac,
+        DurabilityMode::Synced,
+        DurabilityMode::Buffered,
         DurabilityMode::MemoryOnly,
     ];
     let paths = [Path::Single, Path::GroupOne, Path::GroupEight];

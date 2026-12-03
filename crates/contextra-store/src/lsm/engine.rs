@@ -48,6 +48,8 @@ pub struct LsmStorage {
     pub(super) block_cache: Arc<BlockCache>,
     pub(super) wal: Arc<RwLock<Arc<Wal>>>,
     pub snapshot_registry: Arc<SnapshotRegistry>,
+    /// Durable Checkpoint-Pins hinter `pin_checkpoint`/`unpin_checkpoint`.
+    pub(super) pins: Arc<super::pins::DurablePins>,
     /// Persistent CompactionEngine instance — retains counter across maybe_compact() calls.
     /// Prevents SSTable name collisions from fresh-counter ad-hoc instantiation (audit H-3).
     pub(super) compaction_engine: Arc<CompactionEngine>,
@@ -71,6 +73,8 @@ pub struct LsmStorage {
     pub(super) lifetime: super::lifetime::StoreLifetime,
     /// Fail-closed-Flag (WP-L1): ab `close()` lehnen alle Schreib-APIs ab.
     pub(super) closed: std::sync::atomic::AtomicBool,
+    /// Ein Rollback wurde nicht vollendet; nur ein Neustart holt ihn nach.
+    pub(super) rollback_incomplete: std::sync::atomic::AtomicBool,
     /// Ergebnis des ersten `close()`; parallele/spätere Aufrufe warten darauf (idempotent).
     pub(super) close_outcome: tokio::sync::OnceCell<bool>,
     pub(super) flush_counter: Arc<AtomicU64>,
@@ -194,6 +198,17 @@ impl LsmStorage {
         if self.closed.load(Ordering::SeqCst) {
             return Err(ContextraError::Storage(STORE_CLOSED_MSG.into()));
         }
+        self.ensure_rollback_complete()
+    }
+
+    /// Nach einem nicht vollendeten Rollback darf nichts mehr geschrieben werden: der beim
+    /// Neustart nachgeholte Rollback würde später Bestätigtes verwerfen.
+    pub(super) fn ensure_rollback_complete(&self) -> Result<()> {
+        if self.rollback_incomplete.load(Ordering::SeqCst) {
+            return Err(ContextraError::Storage(
+                "rollback incomplete: reopen the store to finish it".into(),
+            ));
+        }
         Ok(())
     }
 
@@ -256,6 +271,8 @@ impl LsmStorage {
         self.closed.store(true, Ordering::SeqCst);
         self.wait_in_flight_commits().await;
         self.wait_shutdown().await;
+        // Fail-closed wie bei vergiftetem WAL: kein Flush eines halben Zustands.
+        self.ensure_rollback_complete()?;
         let poison = self.wal.read().await.poison_cause();
         if let Some(cause) = poison {
             // Fail-closed: die MemTable wird nicht geflusht; das nächste `open()` stellt

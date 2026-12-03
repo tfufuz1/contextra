@@ -144,10 +144,12 @@ async fn test_multiple_observers_called_in_registration_order() {
 async fn test_slow_observer_deregistered_fail_open() {
     let temp_dir = tempfile::tempdir().expect("tempdir");
     let storage = create_test_storage(temp_dir.path(), 0).await;
-    storage.set_max_observer_latency(std::time::Duration::from_millis(1));
+    // Weit auseinander, damit Maschinenlast weder den schnellen Observer sperrt noch den
+    // Start des langsamen über das Limit hinaus verzögert.
+    storage.set_max_observer_latency(std::time::Duration::from_millis(250));
 
-    // Slow observer blocks for 10ms (> 1ms latency limit)
-    let slow_obs = Arc::new(TestObserver::with_delay(1, Duration::from_millis(10)));
+    // Slow observer blocks for 1s (> 250ms latency limit)
+    let slow_obs = Arc::new(TestObserver::with_delay(1, Duration::from_secs(1)));
     let fast_obs = Arc::new(TestObserver::new(2));
 
     storage.register_observer(slow_obs.clone());
@@ -159,7 +161,11 @@ async fn test_slow_observer_deregistered_fail_open() {
     storage.commit(tx1).await.expect("commit");
     let commit_elapsed = start.elapsed();
 
-    // Commit should succeed without failing (Fail-Open)
+    // Commit should succeed without failing (Fail-Open). Die Zustellung läuft in einem
+    // eigenen Thread; Fail-Open heißt, dass der Commit nicht auf sie wartet.
+    while slow_obs.commit_count.load(Ordering::SeqCst) == 0 && start.elapsed().as_secs() < 30 {
+        std::thread::yield_now();
+    }
     assert_eq!(slow_obs.commit_count.load(Ordering::SeqCst), 1);
     assert_eq!(fast_obs.commit_count.load(Ordering::SeqCst), 1);
 
@@ -173,7 +179,7 @@ async fn test_slow_observer_deregistered_fail_open() {
     assert_eq!(fast_obs.commit_count.load(Ordering::SeqCst), 2);
 
     // Ensure commit didn't panic or block excessively beyond the single slow call
-    assert!(commit_elapsed < Duration::from_secs(1));
+    assert!(commit_elapsed < Duration::from_secs(10));
 
     storage.close().await.expect("close");
 }

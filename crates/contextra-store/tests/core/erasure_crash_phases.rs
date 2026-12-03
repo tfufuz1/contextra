@@ -91,6 +91,8 @@ struct PhaseFaultVfs {
     /// beim `sync` des MANIFEST.
     pending_list: Arc<Hold>,
     manifest_sync: Arc<Hold>,
+    /// MANIFEST-Abbild im Moment jeder SSTable-Löschung: (Dateiname, Manifest-Bytes).
+    removals: std::sync::Mutex<Vec<(PathBuf, Vec<u8>)>>,
 }
 
 #[derive(Default)]
@@ -99,9 +101,18 @@ struct Hold {
     reached: AtomicBool,
     /// So viele Aufrufe laufen noch durch, bevor angehalten wird.
     skip: std::sync::atomic::AtomicUsize,
+    /// `sync` meldet einen Fehler; die geschriebenen Bytes bleiben in der Datei.
+    fail: AtomicBool,
 }
 
 impl Hold {
+    fn injected_sync_error(&self) -> std::io::Result<()> {
+        if self.fail.load(Ordering::SeqCst) {
+            return Err(std::io::Error::other("injected fsync failure"));
+        }
+        Ok(())
+    }
+
     fn pause(&self) {
         if self.armed.load(Ordering::SeqCst) {
             if self
@@ -139,6 +150,7 @@ impl VfsFile for HoldingManifest {
     }
     fn sync_data(&self) -> std::io::Result<()> {
         self.hold.pause();
+        self.hold.injected_sync_error()?;
         self.inner.sync_data()
     }
     fn sync_all(&self) -> std::io::Result<()> {
@@ -155,6 +167,7 @@ impl PhaseFaultVfs {
             fail_erase_open: AtomicBool::new(false),
             pending_list: Arc::default(),
             manifest_sync: Arc::default(),
+            removals: Default::default(),
         }
     }
 
@@ -210,6 +223,16 @@ impl Vfs for PhaseFaultVfs {
         self.inner.create_dir_all(path)
     }
     fn remove_file(&self, path: &Path) -> Result<()> {
+        if path.extension().is_some_and(|e| e == "sst") {
+            if let (Some(dir), Some(name)) = (path.parent(), path.file_name()) {
+                if let Ok(manifest) = self.inner.read(&dir.join("MANIFEST")) {
+                    self.removals
+                        .lock()
+                        .unwrap()
+                        .push((PathBuf::from(name), manifest));
+                }
+            }
+        }
         self.inner.remove_file(path)
     }
     fn rename(&self, from: &Path, to: &Path) -> Result<()> {
@@ -697,4 +720,335 @@ async fn cancelled_purge_in_wal_cut_finishes_on_its_own() {
         hits.is_empty(),
         "Canary nach abgebrochenem Schnitt: {hits:#?}"
     );
+}
+
+/// Startet `task`, wartet auf den Haltepunkt, bricht ab und gibt ihn frei.
+async fn abort_at<T: Send + 'static>(hold: &Hold, task: tokio::task::JoinHandle<T>) {
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while !hold.reached.load(Ordering::SeqCst) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("Abbruchstelle nicht erreicht");
+    task.abort();
+    assert!(task.await.is_err_and(|e| e.is_cancelled()));
+    hold.armed.store(false, Ordering::SeqCst);
+}
+
+/// WP-T2: Ein im Manifest-Commit abgebrochener `flush` hinterlässt keine SSTable, die nur
+/// das Manifest kennt (sie wäre für Kompaktierung und `erase` unerreichbar).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelled_flush_in_manifest_commit_leaves_no_unknown_sstable() {
+    let (fx, storage) = setup().await;
+    storage
+        .put(TxId(4), b"t:70:late", NEIGHBOR_VALUE)
+        .await
+        .unwrap();
+    storage.commit(TxId(4)).await.unwrap();
+    let storage = Arc::new(storage);
+    let hold = Arc::clone(&fx.vfs.manifest_sync);
+    hold.armed.store(true, Ordering::SeqCst);
+    let task = tokio::spawn({
+        let storage = Arc::clone(&storage);
+        async move { storage.flush().await }
+    });
+    abort_at(&hold, task).await;
+
+    storage.flush().await.expect("flush nach Abbruch");
+    storage.close().await.expect("close");
+    let entries = Manifest::load(&fx.dir.path().join("MANIFEST"))
+        .await
+        .expect("load manifest");
+    let mut copies = Vec::new();
+    for (path, _) in Manifest::reconstruct_valid_sstables(&entries) {
+        let path = fx.dir.path().join(path);
+        let reader = SstableReader::open(&path, Arc::new(BlockCache::new(10)))
+            .await
+            .expect("open sst");
+        if reader.get(b"t:70:late").await.expect("get").is_some() {
+            copies.push(path);
+        }
+    }
+    assert_eq!(copies.len(), 1, "verwaiste Kopie im Manifest: {copies:#?}");
+}
+
+/// WP-T2: Eine im Manifest-Commit abgebrochene Kompaktierung darf ihre Ausgabedatei nicht
+/// löschen, während das Manifest sie einträgt.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelled_compaction_in_manifest_commit_keeps_store_openable() {
+    let (fx, storage) = setup().await;
+    for i in 0..6u64 {
+        let key = format!("t:70:c{i}");
+        storage
+            .put(TxId(10 + i), key.as_bytes(), NEIGHBOR_VALUE)
+            .await
+            .unwrap();
+        storage.commit(TxId(10 + i)).await.unwrap();
+        storage.flush().await.unwrap();
+    }
+    let storage = Arc::new(storage);
+    let hold = Arc::clone(&fx.vfs.manifest_sync);
+    hold.armed.store(true, Ordering::SeqCst);
+    let task = tokio::spawn({
+        let storage = Arc::clone(&storage);
+        async move { storage.maybe_compact().await }
+    });
+    abort_at(&hold, task).await;
+
+    storage.close().await.expect("close");
+    drop(storage);
+    let reopened = fx.open().await;
+    for i in 0..6u64 {
+        let key = format!("t:70:c{i}");
+        assert_eq!(
+            reopened.get(key.as_bytes()).await.unwrap().as_deref(),
+            Some(NEIGHBOR_VALUE)
+        );
+    }
+    reopened.close().await.expect("close");
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// Sechs bestätigte, einzeln geflushte Schlüssel als Kompaktierungs-Eingaben.
+async fn put_flushed_neighbors(storage: &LsmStorage) {
+    for i in 0..6u64 {
+        let key = format!("t:70:c{i}");
+        storage
+            .put(TxId(10 + i), key.as_bytes(), NEIGHBOR_VALUE)
+            .await
+            .unwrap();
+        storage.commit(TxId(10 + i)).await.unwrap();
+        storage.flush().await.unwrap();
+    }
+}
+
+async fn assert_manifest_files_exist(dir: &Path) {
+    let entries = Manifest::load(&dir.join("MANIFEST"))
+        .await
+        .expect("load manifest");
+    for (path, _) in Manifest::reconstruct_valid_sstables(&entries) {
+        assert!(
+            dir.join(&path).exists(),
+            "Manifest führt {path:?}, die Datei fehlt"
+        );
+    }
+}
+
+/// WP-T2: Scheitert der `fsync` des Manifests, ist offen, ob der Eintrag durabel ist. Die
+/// Ausgabedatei darf dann nicht gelöscht werden: Der Eintrag erklärt die Eingaben für tot.
+#[tokio::test]
+async fn failed_manifest_sync_in_compaction_loses_no_data() {
+    let (fx, storage) = setup().await;
+    put_flushed_neighbors(&storage).await;
+
+    fx.vfs.manifest_sync.fail.store(true, Ordering::SeqCst);
+    assert!(storage.maybe_compact().await.is_err());
+    fx.vfs.manifest_sync.fail.store(false, Ordering::SeqCst);
+    drop(storage);
+
+    assert_manifest_files_exist(fx.dir.path()).await;
+    let reopened = fx.open().await;
+    for i in 0..6u64 {
+        let key = format!("t:70:c{i}");
+        assert_eq!(
+            reopened.get(key.as_bytes()).await.unwrap().as_deref(),
+            Some(NEIGHBOR_VALUE),
+            "bestätigter Schlüssel {key} fehlt"
+        );
+    }
+    reopened.close().await.expect("close");
+}
+
+/// WP-T2: Wie oben für `flush`; das Manifest darf keine fehlende Datei führen.
+#[tokio::test]
+async fn failed_manifest_sync_in_flush_keeps_listed_sstable() {
+    let (fx, storage) = setup().await;
+    storage
+        .put(TxId(4), b"t:70:late", NEIGHBOR_VALUE)
+        .await
+        .unwrap();
+    storage.commit(TxId(4)).await.unwrap();
+
+    fx.vfs.manifest_sync.fail.store(true, Ordering::SeqCst);
+    assert!(storage.flush().await.is_err());
+    fx.vfs.manifest_sync.fail.store(false, Ordering::SeqCst);
+    drop(storage);
+
+    assert_manifest_files_exist(fx.dir.path()).await;
+    let reopened = fx.open().await;
+    assert_eq!(
+        reopened.get(b"t:70:late").await.unwrap().as_deref(),
+        Some(NEIGHBOR_VALUE)
+    );
+    reopened.close().await.expect("close");
+}
+
+/// WP-T2: Der Rollback löscht eine SSTable erst, wenn das Manifest sie nicht mehr führt.
+#[tokio::test]
+async fn rollback_removes_sstables_only_after_manifest_commit() {
+    let (fx, storage) = setup().await;
+    put_flushed_neighbors(&storage).await;
+    storage.rollback_to_tx(TxId(12)).await.expect("rollback");
+    storage.close().await.expect("close");
+
+    let removals = std::mem::take(&mut *fx.vfs.removals.lock().unwrap());
+    assert!(
+        !removals.is_empty(),
+        "keine SSTable gelöscht: Test wäre leer"
+    );
+    let image = tempdir().unwrap();
+    for (name, bytes) in removals {
+        let manifest = image.path().join("MANIFEST");
+        std::fs::write(&manifest, bytes).unwrap();
+        let entries = Manifest::load(&manifest).await.expect("load");
+        assert!(
+            !Manifest::reconstruct_valid_sstables(&entries)
+                .iter()
+                .any(|(path, _)| path.file_name() == name.file_name()),
+            "{name:?} gelöscht, während das Manifest sie noch führt"
+        );
+    }
+}
+
+/// WP-T2: Fehlt eine laut Manifest lebende SSTable, darf der Store nicht still öffnen.
+#[tokio::test]
+async fn open_fails_when_manifest_listed_sstable_is_missing() {
+    let (fx, storage) = setup().await;
+    put_flushed_neighbors(&storage).await;
+    storage.close().await.expect("close");
+    drop(storage);
+
+    let entries = Manifest::load(&fx.dir.path().join("MANIFEST"))
+        .await
+        .expect("load manifest");
+    let (victim, _) = Manifest::reconstruct_valid_sstables(&entries)
+        .into_iter()
+        .next()
+        .expect("lebende SSTable");
+    std::fs::remove_file(fx.dir.path().join(&victim)).unwrap();
+
+    let reopened = LsmStorage::open(LsmConfig {
+        path: fx.dir.path().to_path_buf(),
+        ..Default::default()
+    })
+    .await;
+    let error = reopened.err().expect("Open trotz fehlender SSTable");
+    assert!(error.to_string().contains("MissingSstable"), "{error}");
+}
+
+/// WP-T2: Mit offenem Rollback-Intent (Crash alter Stände zwischen Löschen und Manifest) wird
+/// die fehlende Datei ausgetragen und der Rollback zu Ende geführt.
+#[tokio::test]
+async fn pending_rollback_intent_repairs_missing_sstable() {
+    let (fx, storage) = setup().await;
+    put_flushed_neighbors(&storage).await;
+    storage.close().await.expect("close");
+    drop(storage);
+
+    let entries = Manifest::load(&fx.dir.path().join("MANIFEST"))
+        .await
+        .expect("load manifest");
+    let newest = Manifest::reconstruct_valid_sstables(&entries)
+        .into_iter()
+        .max_by_key(|(_, max_tx)| *max_tx)
+        .expect("lebende SSTable")
+        .0;
+    std::fs::remove_file(fx.dir.path().join(newest)).unwrap();
+    let mut intent = b"MFRLBK\0\0".to_vec();
+    intent.extend_from_slice(&12u64.to_le_bytes());
+    std::fs::write(
+        fx.dir
+            .path()
+            .join(format!("rollback-{:016x}.intent", 12u64)),
+        intent,
+    )
+    .unwrap();
+
+    for _ in 0..2 {
+        let reopened = fx.open().await;
+        assert_eq!(
+            reopened.get(b"t:70:c2").await.unwrap().as_deref(),
+            Some(NEIGHBOR_VALUE)
+        );
+        assert_eq!(reopened.get(b"t:70:c3").await.unwrap(), None);
+        reopened.close().await.expect("close");
+    }
+    assert_manifest_files_exist(fx.dir.path()).await;
+}
+
+/// WP-T2: Crash zwischen Manifest-Commit des Tauschs und Vormerkung der Löschung. Die aus
+/// dem Manifest entfernte SSTable mit Opferdaten darf nach `Sealed` nicht liegen bleiben.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn crash_between_swap_commit_and_pending_entry_leaves_no_orphan() {
+    let (fx, storage) = setup().await;
+    let storage = Arc::new(storage);
+    let id = fx.id();
+    let kernel = storage.erasure_kernel();
+    kernel.accept(&fx.req, &fx.plan).await.expect("accept");
+    kernel.publish_gate(id).await.expect("publish_gate");
+
+    let hold = Arc::clone(&fx.vfs.pending_list);
+    hold.armed.store(true, Ordering::SeqCst);
+    let task = tokio::spawn({
+        let storage = Arc::clone(&storage);
+        async move { purge_tick(&storage, id, None, 1).await }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while !hold.reached.load(Ordering::SeqCst) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("Abbruchstelle nicht erreicht");
+    // Crash-Abbild: genau der Plattenzustand an der Haltestelle.
+    let image = tempdir().unwrap();
+    copy_tree(fx.dir.path(), image.path());
+    hold.armed.store(false, Ordering::SeqCst);
+    task.await.expect("join").expect("tick");
+
+    // Vorbedingung: das Abbild enthält eine ausgetragene SSTable mit Opferdaten.
+    let entries = Manifest::load(&image.path().join("MANIFEST"))
+        .await
+        .expect("load manifest");
+    let live: Vec<PathBuf> = Manifest::reconstruct_valid_sstables(&entries)
+        .into_iter()
+        .map(|(path, _)| image.path().join(path))
+        .collect();
+    let orphaned = canary_hits(image.path())
+        .iter()
+        .map(|hit| PathBuf::from(format!("{hit:?}").trim_matches('"')))
+        .filter(|p| p.extension().is_some_and(|e| e == "sst") && !live.contains(p))
+        .count();
+    assert!(
+        orphaned > 0,
+        "Abbild ohne ausgetragene SSTable: Test wäre leer"
+    );
+
+    let crashed = Fixture {
+        dir: image,
+        vfs: Arc::new(PhaseFaultVfs::new()),
+        victim_keys: fx.victim_keys.clone(),
+        neighbor_key: fx.neighbor_key.clone(),
+        req: fx.req.clone(),
+        plan: fx.plan.clone(),
+    };
+    let reopened = crashed.open().await;
+    resume_to_completion(&crashed, &reopened).await;
+    assert_never_half_visible(&crashed, &reopened, CrashPoint::AfterPurge).await;
+    reopened.close().await.expect("close");
+    let hits = canary_hits(crashed.dir.path());
+    assert!(hits.is_empty(), "Canary nach Completed gefunden: {hits:#?}");
 }

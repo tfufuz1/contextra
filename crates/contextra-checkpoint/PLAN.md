@@ -178,8 +178,9 @@ WP-01 (Basis-Schnittstellen, verhaltensneutral)                           │
 1. **Ziel & DEC:** `DEC-07, 10`, `F-21`.
 2. **Scope:** *Modify:* `src/recovery.rs`, `src/store.rs` (`open*`, `with_clock`, Deprecations), `tests/checkpoint_systematic_crash.rs`, `tests/crash_recovery_and_tenant_isolation.rs`, `src/store/tests.rs`.
 3. **Depends:** `WP-06` · **Unblocks:** `WP-08`.
-4. **Schritte:** `open*` mit `repin_all` (`DEC-07`), Teilfehler-Rollback gesetzter Pins, `recover_orphaned_pins` unter `write_lock` mit `I-5`-Schranke, `tracing::warn!` in `with_clock` bei geteilter Registry.
-5. **Gate:** Standard-Gate + Crash-Matrix (pin/put/commit/defuse/delete/unpin + Reopen) + `I-1`-`rg`-Check.
+4. **Achtung (2026-12-03):** `contextra-store` hält Pins jetzt durabel (`PINS`); `repin_all` würde doppelt zählen und ist **zu streichen**.
+5. **Schritte (überholt für `repin_all`):** `open*` mit `repin_all` (`DEC-07`), Teilfehler-Rollback gesetzter Pins, `recover_orphaned_pins` unter `write_lock` mit `I-5`-Schranke, `tracing::warn!` in `with_clock` bei geteilter Registry.
+6. **Gate:** Standard-Gate + Crash-Matrix (pin/put/commit/defuse/delete/unpin + Reopen) + `I-1`-`rg`-Check.
 
 ### `WP-08` — Manifest fail-closed (`manifest.rs`)
 1. **Ziel & DEC:** `DEC-14`.

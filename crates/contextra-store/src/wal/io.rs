@@ -64,7 +64,22 @@ where
     if file_size >= 4 {
         let mut header_buf = [0u8; 4];
         if reader.read_exact(&mut header_buf).await.is_ok() {
-            if header_buf == WAL_V3_HEADER {
+            if header_buf == super::WAL_V4_HEADER {
+                if key_manager.is_some() {
+                    return Err(super::v4_downgrade_error(path));
+                }
+                // V4 braucht für die Gap-Regel die ganze Datei.
+                let len = usize::try_from(file_size)
+                    .map_err(|_| ContextraError::Storage("WAL too large".into()))?;
+                let mut data = header_buf.to_vec();
+                data.resize(len.max(header_buf.len()), 0);
+                reader
+                    .read_exact(data.get_mut(header_buf.len()..).unwrap_or_default())
+                    .await
+                    .map_err(|e| ContextraError::Storage(format!("WAL read failed: {e}")))?;
+                super::v4::scan(&data, callback)?;
+                return Ok(WalVersion::V4);
+            } else if header_buf == WAL_V3_HEADER {
                 version = WalVersion::V3;
                 pos = 4;
             } else if header_buf == WAL_V2_HEADER {
@@ -259,6 +274,7 @@ where
                     let verify_res = match version {
                         WalVersion::V3 => verifier.verify_and_update_v3(&snapshot, chunk_start_pos),
                         WalVersion::V2 => verifier.verify_and_update_v2(&snapshot, chunk_start_pos),
+                        WalVersion::V4 => Ok(()), // eigener Pfad (v4::scan)
                         WalVersion::V1 => {
                             verifier.skip_hmac_verify_legacy(&snapshot);
                             Ok(())
@@ -276,6 +292,7 @@ where
                                         .verify_and_update_v3(&snapshot, chunk_start_pos),
                                     WalVersion::V2 => legacy_verifier
                                         .verify_and_update_v2(&snapshot, chunk_start_pos),
+                                    WalVersion::V4 => Ok(()), // eigener Pfad (v4::scan)
                                     WalVersion::V1 => {
                                         legacy_verifier.skip_hmac_verify_legacy(&snapshot);
                                         Ok(())
@@ -407,6 +424,7 @@ where
                 let verify_res = match version {
                     WalVersion::V3 => verifier.verify_and_update_v3(&snapshot, chunk_start_pos),
                     WalVersion::V2 => verifier.verify_and_update_v2(&snapshot, chunk_start_pos),
+                    WalVersion::V4 => Ok(()), // eigener Pfad (v4::scan)
                     WalVersion::V1 => {
                         verifier.skip_hmac_verify_legacy(&snapshot);
                         Ok(())
@@ -425,6 +443,7 @@ where
                             WalVersion::V2 => {
                                 legacy_verifier.verify_and_update_v2(&snapshot, chunk_start_pos)
                             }
+                            WalVersion::V4 => Ok(()), // eigener Pfad (v4::scan)
                             WalVersion::V1 => {
                                 legacy_verifier.skip_hmac_verify_legacy(&snapshot);
                                 Ok(())
@@ -603,8 +622,13 @@ impl Wal {
                 last_hmac_val = last.checksum;
             }
         } else {
+            let v4 = self.v4.load(std::sync::atomic::Ordering::SeqCst);
             for entry in entries {
-                let bytes = entry.to_bytes()?;
+                let bytes = if v4 {
+                    super::v4::encode_frame(entry)?
+                } else {
+                    entry.to_bytes()?
+                };
                 payload_bytes.extend_from_slice(&bytes);
                 last_hmac_val = entry.checksum;
             }

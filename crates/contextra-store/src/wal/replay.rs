@@ -281,6 +281,7 @@ impl Wal {
         let verify_res = match version {
             WalVersion::V3 => verifier.verify_and_update_v3(snapshot, chunk_start_pos),
             WalVersion::V2 => verifier.verify_and_update_v2(snapshot, chunk_start_pos),
+            WalVersion::V4 => Ok(()), // eigener Pfad (v4::scan)
             WalVersion::V1 => {
                 verifier.skip_hmac_verify_legacy(snapshot);
                 Ok(())
@@ -303,6 +304,7 @@ impl Wal {
                     WalVersion::V2 => {
                         legacy_verifier.verify_and_update_v2(snapshot, chunk_start_pos)
                     }
+                    WalVersion::V4 => Ok(()), // eigener Pfad (v4::scan)
                     WalVersion::V1 => {
                         legacy_verifier.skip_hmac_verify_legacy(snapshot);
                         Ok(())
@@ -357,7 +359,16 @@ impl Wal {
         // Detect version from header
         if file_size >= 4 && slice_len >= 4 {
             if let Some(header_slice) = slice.get(0..4) {
-                if header_slice == WAL_V3_HEADER {
+                if header_slice == super::WAL_V4_HEADER {
+                    if self.key_manager.is_some() {
+                        return Err(super::v4_downgrade_error(&self.path));
+                    }
+                    let end = usize::try_from(file_size)
+                        .unwrap_or(usize::MAX)
+                        .min(slice.len());
+                    super::v4::scan(slice.get(..end).unwrap_or_default(), callback)?;
+                    return Ok(WalVersion::V4);
+                } else if header_slice == WAL_V3_HEADER {
                     version = WalVersion::V3;
                     pos = 4;
                 } else if header_slice == WAL_V2_HEADER {

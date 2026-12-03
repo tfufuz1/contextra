@@ -24,7 +24,13 @@ pub(super) async fn execute_group_commit_append(
     committed_flag: &AtomicBool,
 ) -> Result<()> {
     match durability_mode {
-        DurabilityMode::Full | DurabilityMode::WalNoHmac => {
+        DurabilityMode::MemoryOnly => {
+            committed_flag.store(true, Ordering::Release);
+            drop(truncate_guard);
+            Ok(())
+        }
+        // `Synced`, `Buffered` und unbekannte künftige Modi schreiben das WAL.
+        _ => {
             let start_offset = wal.size();
             let append_res = wal
                 .append_batch_locked(all_wal_entries, &truncate_guard)
@@ -44,11 +50,6 @@ pub(super) async fn execute_group_commit_append(
                 drop(truncate_guard);
             }
             append_res
-        }
-        DurabilityMode::MemoryOnly => {
-            committed_flag.store(true, Ordering::Release);
-            drop(truncate_guard);
-            Ok(())
         }
     }
 }
