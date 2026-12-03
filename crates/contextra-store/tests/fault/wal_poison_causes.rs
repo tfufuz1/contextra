@@ -104,6 +104,7 @@ async fn set_len_fail_poisons() -> contextra_types::Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "test-hooks")]
 #[tokio::test]
 async fn rollback_contention_poisons_handle() -> contextra_types::Result<()> {
     let _guard = TEST_MUTEX.lock().await;

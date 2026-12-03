@@ -22,6 +22,7 @@
 ## §2 Offene Arbeitspakete
 
 - [ ] **`WP-03` (`F1.3`) — `ContextraError` ≤ 24 B, neue Varianten, `bincode` raus**
+  - **Stand 2026-12-03:** nur Punkt 2 (neue Varianten, `PoisonCauseKind` 1:1 zu den fünf Store-Ursachen statt `IoError`). Offen: 1, 3, 4.
   - **Findings:** `D-04`, `D-07`, `R-6`, `R-7` · **Scope:** `src/error.rs`, `src/erasure.rs` (nur Fehler-Mapping), `Cargo.toml:25`, Konsumenten-Anpassungen **nur** als Folge-PRs je Crate
   - **Spezifikation:**
     1. `ContextraError`-Payloads: `String` → `Box<str>`; Varianten mit mehreren Feldern → `Box<Detail>`-Structs. `const _: () = assert!(core::mem::size_of::<ContextraError>() <= 24);` (und `Result<(), ContextraError>` ≤ 24 B).
@@ -31,6 +32,7 @@
   - **Gate:** `./scripts/verify.sh --workspace` (Änderung an `types`!); Assert kompiliert; `cargo deny check`.
 
 - [ ] **`WP-04` (`F1.3`/`F1.4`) — kanonisches `DurabilityMode`**
+  - **Stand 2026-12-03:** `DurabilityMode` liegt in `src/durability.rs`; `store` nutzt noch sein altes Enum (`store` `WP-W1`).
   - **Spezifikation:** `pub enum DurabilityMode { Synced, Buffered, MemoryOnly }` (`Default = Synced`), `Serialize/Deserialize`, `Display`; Semantik-Doku: nur `Synced` gibt Crash-Garantie; `store` konsumiert dieses Enum (kein Duplikat). **Gate:** `./scripts/verify.sh --workspace`.
 
 - [ ] **`WP-02` (`F1.2`) — Erasure-Typen: Restaudit (`E-34`)**

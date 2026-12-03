@@ -39,17 +39,16 @@ impl CsrGraph {
                             }
                         }
                     }
-                    if f_idx < inner.offsets.len() - 1 {
-                        let start = inner.offsets[f_idx];
-                        let end = inner.offsets[f_idx + 1];
-                        for j in start..end {
-                            if inner.targets.get(j) == Some(&t_idx) {
-                                if let Some(tx_to) =
-                                    std::sync::Arc::make_mut(&mut inner.tx_valid_tos).get_mut(j)
-                                {
-                                    *tx_to = wal_tx;
-                                }
-                            }
+                    let matching: Vec<usize> = inner
+                        .csr_edges(f_idx)
+                        .filter(|&(_, target, _)| target == t_idx)
+                        .map(|(j, _, _)| j)
+                        .collect();
+                    for j in matching {
+                        if let Some(tx_to) =
+                            std::sync::Arc::make_mut(&mut inner.tx_valid_tos).get_mut(j)
+                        {
+                            *tx_to = wal_tx;
                         }
                     }
                     inner.is_dirty = true;

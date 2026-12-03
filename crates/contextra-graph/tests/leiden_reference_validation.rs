@@ -106,7 +106,7 @@ async fn compute_modularity(graph: &CsrGraph, assignments: &[CommunityAssignment
 
             if c_u == c_v {
                 let k_v = degrees.get(&v).copied().unwrap_or(0.0);
-                let a_uv = if u_neighs.map_or(false, |set| set.contains(&v)) {
+                let a_uv = if u_neighs.is_some_and(|set| set.contains(&v)) {
                     1.0f32
                 } else {
                     0.0f32

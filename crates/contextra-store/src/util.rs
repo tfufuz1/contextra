@@ -12,8 +12,6 @@ use std::path::Path;
 
 #[cfg(not(loom))]
 use crate::lsm::config::DurabilityMode;
-#[cfg(not(loom))]
-use std::fs::{File, TryLockError};
 
 pub(crate) use crate::fsync::fsync_parent_dir;
 
@@ -77,57 +75,51 @@ pub trait RecordAuthenticator: Send + Sync {
 /// solange ein nicht getrackter, aber besitzgebundener Hintergrund-Task (WAL-Flusher) läuft.
 pub(crate) type KeepAlive = std::sync::Arc<dyn std::any::Any + Send + Sync>;
 
-/// Fehlertext bei belegter Verzeichnissperre (bis `contextra-types` `WP-03` / `contextra-sys`
-/// `WP-02` eine eigene Variante `AlreadyLocked{path}` liefern; Aufrufer und Tests matchen den Präfix).
-pub(crate) const DIR_LOCK_BUSY_MSG: &str = "Datenverzeichnis bereits in Benutzung";
-
-/// Handle for exclusive database directory locking.
+/// Sperre des Datenverzeichnisses.
+///
+/// Hält `.dirlock` ([`contextra_sys::DirLock`]) und zusätzlich die bisherige Sperrdatei
+/// `LOCK`, damit eine ältere Version nicht parallel auf dasselbe Verzeichnis zugreift.
+/// Beide Dateien bleiben beim `Drop` liegen (`R-4`).
 #[cfg(not(loom))]
 #[derive(Debug)]
 // ANCHOR[contextra-store:ROOT-UTIL-001]
-/// Handle fuer exklusive Datenverzeichnissperre.
-///
-/// Die Sperrdatei `dir/LOCK` bleibt beim `Drop` bewusst liegen (`R-4`, WP-L1): ein Unlink
-/// würde die Race „A löscht, B hält Lock auf altem Inode, C lockt neuen Inode“ öffnen.
-/// Die Freigabe erfolgt allein durch Schließen des Datei-Handles.
-pub(crate) struct DirLock {
-    _file: Option<File>,
+pub(crate) struct StoreDirLock {
+    _locks: Option<(contextra_sys::DirLock, contextra_sys::DirLock)>,
 }
 
 #[cfg(not(loom))]
-impl DirLock {
-    /// Versucht genau einmal, `dir/LOCK` exklusiv zu sperren.
+impl StoreDirLock {
+    /// Versucht genau einmal, das Verzeichnis exklusiv zu sperren.
     ///
-    /// `Ok(None)` heißt: ein anderer Halter besitzt die Sperre (`WouldBlock`); der Aufrufer
-    /// entscheidet über gebundenes Warten (`lsm::lifetime::acquire_dir_lock`).
+    /// `Ok(None)` heißt: ein anderer Halter besitzt die Sperre; der Aufrufer entscheidet
+    /// über gebundenes Warten (`lsm::lifetime::acquire_dir_lock`).
     ///
     /// # Errors
-    /// I/O-Fehler beim Anlegen der Sperrdatei; fehlende Sperrunterstützung bei `DurabilityMode::Full`.
+    /// I/O-Fehler beim Anlegen der Sperrdateien; fehlende Sperrunterstützung bei
+    /// `DurabilityMode::Full`.
     pub(crate) fn try_acquire(dir: &Path, durability_mode: DurabilityMode) -> Result<Option<Self>> {
-        let lock_path = dir.join("LOCK");
-        let file = File::create(&lock_path).map_err(|e| {
-            ContextraError::Storage(format!(
-                "Failed to open/create LOCK file at {}: {e}",
-                lock_path.display()
-            ))
-        })?;
-
-        match file.try_lock() {
-            Ok(()) => Ok(Some(Self { _file: Some(file) })),
-            Err(TryLockError::WouldBlock) => Ok(None),
-            Err(TryLockError::Error(e)) => {
-                if durability_mode == DurabilityMode::Full {
-                    Err(ContextraError::Storage(format!(
-                        "Dateisperre auf diesem Dateisystem nicht unterstützt: {e}"
-                    )))
-                } else {
-                    tracing::warn!(
-                        "Dateisperre auf diesem Dateisystem nicht unterstützt ({}); fahre ohne Sperre fort: {e}",
-                        lock_path.display()
-                    );
-                    Ok(Some(Self { _file: None }))
-                }
+        let both = contextra_sys::DirLock::try_acquire(dir).and_then(|current| {
+            let legacy = contextra_sys::DirLock::try_acquire_file(dir.join("LOCK"))?;
+            Ok((current, legacy))
+        });
+        match both {
+            Ok(locks) => Ok(Some(Self {
+                _locks: Some(locks),
+            })),
+            Err(contextra_sys::Error::AlreadyLocked { .. }) => Ok(None),
+            Err(contextra_sys::Error::Unsupported(what))
+                if durability_mode != DurabilityMode::Full =>
+            {
+                tracing::warn!(
+                    "Dateisperre auf diesem Dateisystem nicht unterstützt ({}); fahre ohne Sperre fort: {what}",
+                    dir.display()
+                );
+                Ok(Some(Self { _locks: None }))
             }
+            Err(e) => Err(ContextraError::Storage(format!(
+                "Verzeichnissperre in {} fehlgeschlagen: {e}",
+                dir.display()
+            ))),
         }
     }
 }

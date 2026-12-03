@@ -87,7 +87,10 @@ async fn create_test_storage(dir: &std::path::Path, group_commit_micros: u64) ->
         memtable_size_limit: 4 * 1024 * 1024,
         ..Default::default()
     };
-    Arc::new(LsmStorage::new(config).await.expect("LsmStorage::new"))
+    let storage = Arc::new(LsmStorage::new(config).await.expect("LsmStorage::new"));
+    // Zustellung wird geprüft: Maschinenlast darf kein Fail-Open auslösen.
+    storage.set_max_observer_latency(std::time::Duration::from_secs(30));
+    storage
 }
 
 #[tokio::test]
@@ -141,6 +144,7 @@ async fn test_multiple_observers_called_in_registration_order() {
 async fn test_slow_observer_deregistered_fail_open() {
     let temp_dir = tempfile::tempdir().expect("tempdir");
     let storage = create_test_storage(temp_dir.path(), 0).await;
+    storage.set_max_observer_latency(std::time::Duration::from_millis(1));
 
     // Slow observer blocks for 10ms (> 1ms latency limit)
     let slow_obs = Arc::new(TestObserver::with_delay(1, Duration::from_millis(10)));

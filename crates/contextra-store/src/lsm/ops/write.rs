@@ -12,6 +12,7 @@ use super::super::group_commit::{
 use super::super::observer::WriteOrigin;
 use super::super::validate::{derive_doc_id, validate_key, validate_value};
 use super::super::{WalOp, MAX_BATCH_SIZE, MAX_GROUP_COMMIT_BATCH_SIZE};
+use crate::wal::error::forward;
 use crate::wal::PoisonCause;
 use contextra_mvcc::IndexOp;
 use contextra_ports::gate::ReadGate;
@@ -551,6 +552,19 @@ fn assign_commit_sequences(
     (wal_ops, mem_updates, first_seq)
 }
 
+/// Fehler eines gescheiterten Commit-Appends. Typisierte Persistenzzustände bleiben erhalten;
+/// nur ein behebbarer Abbruch meldet den ausgeführten Anker-Rollback.
+fn append_failure(e: &ContextraError) -> ContextraError {
+    match e {
+        ContextraError::Poisoned { .. } | ContextraError::DurabilityOutcomeUnknown { .. } => {
+            forward("Commit failed (at WAL append)", e)
+        }
+        other => ContextraError::Storage(format!(
+            "Commit failed (at WAL append), WAL anchor rollback executed: WAL append failed: {other}"
+        )),
+    }
+}
+
 async fn single_commit_path(
     storage: &LsmStorage,
     tx_id: TxId,
@@ -635,9 +649,7 @@ async fn single_commit_path(
 
     stages.lap(Stage::WalAck);
     if let Err(e) = single_append_res {
-        return Err(ContextraError::Storage(format!(
-            "Commit failed (at WAL append), WAL anchor rollback executed: {e}"
-        )));
+        return Err(append_failure(&e));
     }
 
     guard.committed = true;
@@ -834,26 +846,28 @@ async fn leader_commit_path(
                         hmac_diverged = true;
                     }
                 }
-                let err_msg = if hmac_diverged {
-                    "Leader cancelled group commit: WAL HMAC chain diverged (handle poisoned)"
-                } else {
-                    "Leader cancelled group commit"
+                let cancelled = || {
+                    if hmac_diverged {
+                        crate::wal::error::poisoned(PoisonCause::HmacChainDiverged)
+                    } else {
+                        ContextraError::Storage("Leader cancelled group commit".into())
+                    }
                 };
                 for f in std::mem::take(&mut self.accepted_followers) {
                     self.storage.cleanup_intent_locks_for_tx(f.tx_id);
-                    let _ = f.sender.send(Err(ContextraError::Storage(err_msg.into())));
+                    let _ = f.sender.send(Err(cancelled()));
                 }
                 if let Some(pending_queue) = self.pending_queue.take() {
                     for r in pending_queue.requests {
                         self.storage.cleanup_intent_locks_for_tx(r.tx_id);
-                        let _ = r.sender.send(Err(ContextraError::Storage(err_msg.into())));
+                        let _ = r.sender.send(Err(cancelled()));
                     }
                 } else if !self.queue_claimed {
                     let orphaned = self.storage.pending_commit_queue.lock().take();
                     if let Some(pending_queue) = orphaned {
                         for r in pending_queue.requests {
                             self.storage.cleanup_intent_locks_for_tx(r.tx_id);
-                            let _ = r.sender.send(Err(ContextraError::Storage(err_msg.into())));
+                            let _ = r.sender.send(Err(cancelled()));
                         }
                     }
                 }
@@ -1050,14 +1064,12 @@ async fn leader_commit_path(
     stages.lap(Stage::WalAck);
 
     if let Err(e) = append_res {
-        let err_msg = format!(
-            "Commit failed (at WAL append), WAL anchor rollback executed: WAL append failed: {e}"
-        );
+        let err = append_failure(&e);
         for f in std::mem::take(&mut leader_guard.accepted_followers) {
             storage.cleanup_intent_locks_for_tx(f.tx_id);
-            let _ = f.sender.send(Err(ContextraError::Storage(err_msg.clone())));
+            let _ = f.sender.send(Err(forward("", &err)));
         }
-        return Err(ContextraError::Storage(err_msg));
+        return Err(err);
     }
 
     storage.next_seq_no.store(cursor_seq, Ordering::SeqCst);

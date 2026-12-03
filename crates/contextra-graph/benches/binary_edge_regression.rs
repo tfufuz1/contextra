@@ -5,6 +5,17 @@
 //! Misst Latenzen und Durchsatz bei Graph-Mutationen unter Verwendung von n-ären Hyperkanten
 //! und Standard-Adjazenzkanten zur Erkennung von Laufzeitregressionen.
 
+// Benchmark: unwrap/cast erlaubt
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::unit_arg
+)]
+
 use contextra_graph::csr::{CsrGraph, CsrGraphConfig};
 use contextra_graph::hyperedge::{HyperEdge, HyperEdgeId, RoleBinding, RoleId};
 use contextra_types::{Entity, EntityId};

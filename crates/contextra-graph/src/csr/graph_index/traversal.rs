@@ -33,7 +33,9 @@ pub(crate) fn traverse_at_bitemporal_impl<'a>(
             return Ok(Vec::new());
         }
 
-        let effective_max = (max_hops.min(255) as u8).min(MAX_TRAVERSAL_HOPS);
+        let effective_max = u8::try_from(max_hops)
+            .unwrap_or(u8::MAX)
+            .min(MAX_TRAVERSAL_HOPS);
         let visited =
             execute_bfs_bitemporal(&inner, start_idx, effective_max, as_of_tx, as_of_business);
         Ok(collect_and_sort_traversal_results(
@@ -59,7 +61,9 @@ pub(crate) fn traverse_impl<'a>(
             return Ok(Vec::new());
         }
 
-        let effective_max = (max_hops.min(255) as u8).min(MAX_TRAVERSAL_HOPS);
+        let effective_max = u8::try_from(max_hops)
+            .unwrap_or(u8::MAX)
+            .min(MAX_TRAVERSAL_HOPS);
         let visited = execute_bfs_unconditional(&inner, start_idx, effective_max);
         Ok(collect_and_sort_traversal_results(
             &inner, start_idx, visited,
@@ -97,33 +101,30 @@ fn process_bitemporal_node_edges(
     queue: &mut VecDeque<(InternalIndex, u8, f32)>,
 ) {
     let inner = args.inner;
-    if node_idx < inner.offsets.len() - 1 {
-        for edge_idx in inner.offsets[node_idx]..inner.offsets[node_idx + 1] {
-            let neighbor_idx = inner.targets[edge_idx];
-            if inner.tombstoned_edges.contains(&(node_idx, neighbor_idx)) {
-                continue;
-            }
-            if !is_edge_visible_bitemporal(
-                inner.tx_valid_from_at(edge_idx),
-                inner.tx_valid_to_at(edge_idx),
-                args.as_of_tx,
-                inner.business_valid_from_at(edge_idx),
-                inner.business_valid_to_at(edge_idx),
-                args.as_of_business,
-            ) {
-                continue;
-            }
-            let next_score = current_score * SCORE_DECAY * inner.weights[edge_idx];
-            if (!visited.contains_key(&neighbor_idx) || visited[&neighbor_idx] < next_score)
-                && inner.entity_at(neighbor_idx).is_some()
+    for (edge_idx, neighbor_idx, weight) in inner.csr_edges(node_idx) {
+        if inner.tombstoned_edges.contains(&(node_idx, neighbor_idx)) {
+            continue;
+        }
+        if !is_edge_visible_bitemporal(
+            inner.tx_valid_from_at(edge_idx),
+            inner.tx_valid_to_at(edge_idx),
+            args.as_of_tx,
+            inner.business_valid_from_at(edge_idx),
+            inner.business_valid_to_at(edge_idx),
+            args.as_of_business,
+        ) {
+            continue;
+        }
+        let next_score = current_score * SCORE_DECAY * weight;
+        if visited.get(&neighbor_idx).is_none_or(|&s| s < next_score)
+            && inner.entity_at(neighbor_idx).is_some()
+        {
+            if !visited.contains_key(&neighbor_idx)
+                && visited.len() + queue.len() >= MAX_VISITED_NODES
             {
-                if !visited.contains_key(&neighbor_idx)
-                    && visited.len() + queue.len() >= MAX_VISITED_NODES
-                {
-                    break;
-                }
-                queue.push_back((neighbor_idx, hop + 1, next_score));
+                break;
             }
+            queue.push_back((neighbor_idx, hop + 1, next_score));
         }
     }
 
@@ -144,7 +145,7 @@ fn process_bitemporal_node_edges(
                 continue;
             }
             let next_score = current_score * SCORE_DECAY * edge.weight;
-            if (!visited.contains_key(&neighbor_idx) || visited[&neighbor_idx] < next_score)
+            if visited.get(&neighbor_idx).is_none_or(|&s| s < next_score)
                 && inner.entity_at(neighbor_idx).is_some()
             {
                 if !visited.contains_key(&neighbor_idx)
@@ -211,23 +212,20 @@ fn process_unconditional_node_edges(
     visited: &mut HashMap<InternalIndex, f32>,
     queue: &mut VecDeque<(InternalIndex, u8, f32)>,
 ) {
-    if node_idx < inner.offsets.len() - 1 {
-        for edge_idx in inner.offsets[node_idx]..inner.offsets[node_idx + 1] {
-            let neighbor_idx = inner.targets[edge_idx];
-            if inner.tombstoned_edges.contains(&(node_idx, neighbor_idx)) {
-                continue;
-            }
-            let next_score = current_score * SCORE_DECAY * inner.weights[edge_idx];
-            if (!visited.contains_key(&neighbor_idx) || visited[&neighbor_idx] < next_score)
-                && inner.entity_at(neighbor_idx).is_some()
+    for (_, neighbor_idx, weight) in inner.csr_edges(node_idx) {
+        if inner.tombstoned_edges.contains(&(node_idx, neighbor_idx)) {
+            continue;
+        }
+        let next_score = current_score * SCORE_DECAY * weight;
+        if visited.get(&neighbor_idx).is_none_or(|&s| s < next_score)
+            && inner.entity_at(neighbor_idx).is_some()
+        {
+            if !visited.contains_key(&neighbor_idx)
+                && visited.len() + queue.len() >= MAX_VISITED_NODES
             {
-                if !visited.contains_key(&neighbor_idx)
-                    && visited.len() + queue.len() >= MAX_VISITED_NODES
-                {
-                    break;
-                }
-                queue.push_back((neighbor_idx, hop + 1, next_score));
+                break;
             }
+            queue.push_back((neighbor_idx, hop + 1, next_score));
         }
     }
 
@@ -238,7 +236,7 @@ fn process_unconditional_node_edges(
                 continue;
             }
             let next_score = current_score * SCORE_DECAY * edge.weight;
-            if (!visited.contains_key(&neighbor_idx) || visited[&neighbor_idx] < next_score)
+            if visited.get(&neighbor_idx).is_none_or(|&s| s < next_score)
                 && inner.entity_at(neighbor_idx).is_some()
             {
                 if !visited.contains_key(&neighbor_idx)

@@ -210,6 +210,12 @@ async fn test_crash_recovery_step1_interrupted_before_rewrite() {
     fs::write(&key_path, mock_secure_key)
         .await
         .expect("write mock key");
+    #[cfg(unix)]
+    std::fs::set_permissions(
+        &key_path,
+        std::os::unix::fs::PermissionsExt::from_mode(0o600),
+    )
+    .expect("chmod key");
 
     let marker_path = dir.path().join("crash_step1.wal.rekeyed");
     assert!(!marker_path.exists());
@@ -240,6 +246,12 @@ async fn test_crash_recovery_step2_interrupted_after_rewrite_before_marker() {
     fs::write(&key_path, secure_key)
         .await
         .expect("write secure key");
+    #[cfg(unix)]
+    std::fs::set_permissions(
+        &key_path,
+        std::os::unix::fs::PermissionsExt::from_mode(0o600),
+    )
+    .expect("chmod key");
 
     let op = WalOp::Put {
         tx_id: TxId::new(20),

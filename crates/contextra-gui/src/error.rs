@@ -4,10 +4,6 @@ use std::path::{Path, PathBuf};
 
 use contextra::ContextraError;
 
-/// Präfix der Engine-Meldung bei belegter Verzeichnissperre
-/// (`contextra-store/src/util.rs`, `DIR_LOCK_BUSY_MSG`). Entfällt mit `AlreadyLocked` (V3).
-const DIR_LOCK_BUSY: &str = "Datenverzeichnis bereits in Benutzung";
-
 /// Höchstlänge angezeigter Engine-Texte in Zeichen.
 const MAX_DETAIL_CHARS: usize = 300;
 
@@ -65,9 +61,7 @@ impl GuiError {
     pub fn from_engine(error: &ContextraError, data_dir: &Path) -> Self {
         let data_dir = data_dir.to_path_buf();
         match error {
-            ContextraError::Storage(msg) if msg.starts_with(DIR_LOCK_BUSY) => {
-                Self::Locked { data_dir }
-            }
+            ContextraError::AlreadyLocked { .. } => Self::Locked { data_dir },
             ContextraError::Io(io) => Self::Io {
                 data_dir,
                 kind: io.kind(),
@@ -94,7 +88,7 @@ mod tests {
         let dir = Path::new("/d");
         let map = |e: ContextraError| GuiError::from_engine(&e, dir);
         assert_eq!(
-            map(ContextraError::Storage(format!("{DIR_LOCK_BUSY}: /d"))),
+            map(ContextraError::AlreadyLocked { path: "/d".into() }),
             GuiError::Locked {
                 data_dir: dir.into()
             }

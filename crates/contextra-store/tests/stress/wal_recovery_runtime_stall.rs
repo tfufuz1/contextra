@@ -53,6 +53,12 @@ async fn test_wal_recovery_linear_throughput_no_runtime_stall() {
     let integrity_key = [0xA5u8; 32];
     std::fs::write(dir.path().join(".wal_integrity_key"), integrity_key)
         .expect("write .wal_integrity_key");
+    #[cfg(unix)]
+    std::fs::set_permissions(
+        dir.path().join(".wal_integrity_key"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o600),
+    )
+    .expect("chmod key");
     {
         let file = std::fs::File::create(&wal_path).expect("create WAL file");
         let mut writer = std::io::BufWriter::with_capacity(8 * 1024 * 1024, file);

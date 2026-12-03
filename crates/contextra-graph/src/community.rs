@@ -95,10 +95,10 @@ impl StarExpansionIterator {
     // ANCHOR[contextra-graph:SRC-COMMUNITY-006]
     pub fn next_with_weight(&mut self) -> Option<(EntityId, VirtualHyperedgeNode, f32)> {
         while self.current_hyperedge_idx < self.hyperedge_keys.len() {
-            let key = self.hyperedge_keys[self.current_hyperedge_idx];
+            let &key = self.hyperedge_keys.get(self.current_hyperedge_idx)?;
             if let Some(hedge) = self.inner.hyperedges.get(&key) {
-                if self.current_participant_idx < hedge.participants.len() {
-                    let entity_id = hedge.participants[self.current_participant_idx].entity;
+                if let Some(participant) = hedge.participants.get(self.current_participant_idx) {
+                    let entity_id = participant.entity;
                     let vnode = VirtualHyperedgeNode {
                         hyperedge_id: hedge.id,
                     };
@@ -176,7 +176,8 @@ impl SimpleRng {
         if bound <= 1 {
             return 0;
         }
-        (self.next_u64() as usize) % bound
+        // Der Rest ist < bound und passt damit in `usize`.
+        usize::try_from(self.next_u64() % bound as u64).unwrap_or(0)
     }
 
     fn shuffle<T>(&mut self, slice: &mut [T]) {
@@ -235,27 +236,21 @@ pub async fn detect_communities(
         // Build undirected adjacency list with deduplicated max edge weights
         let mut adj_raw: HashMap<usize, HashMap<usize, f32>> = HashMap::new();
         for &u in &valid_nodes {
-            if u < inner.offsets.len() - 1 {
-                let start = inner.offsets[u];
-                let end = inner.offsets[u + 1];
-                for edge_idx in start..end {
-                    let v = inner.targets[edge_idx];
-                    if !inner.tombstoned_edges.contains(&(u, v)) && inner.entity_at(v).is_some() {
-                        let w = inner.weights[edge_idx];
-                        let w_val = if w > 0.0 { w } else { 1.0 };
-                        adj_raw
-                            .entry(u)
-                            .or_default()
-                            .entry(v)
-                            .and_modify(|existing| *existing = existing.max(w_val))
-                            .or_insert(w_val);
-                        adj_raw
-                            .entry(v)
-                            .or_default()
-                            .entry(u)
-                            .and_modify(|existing| *existing = existing.max(w_val))
-                            .or_insert(w_val);
-                    }
+            for (_, v, w) in inner.csr_edges(u) {
+                if !inner.tombstoned_edges.contains(&(u, v)) && inner.entity_at(v).is_some() {
+                    let w_val = if w > 0.0 { w } else { 1.0 };
+                    adj_raw
+                        .entry(u)
+                        .or_default()
+                        .entry(v)
+                        .and_modify(|existing| *existing = existing.max(w_val))
+                        .or_insert(w_val);
+                    adj_raw
+                        .entry(v)
+                        .or_default()
+                        .entry(u)
+                        .and_modify(|existing| *existing = existing.max(w_val))
+                        .or_insert(w_val);
                 }
             }
         }
@@ -312,12 +307,9 @@ pub async fn detect_communities(
 
     // Sort valid node indices: real entity nodes by EntityId ascending, then virtual nodes by index
     let mut node_indices = valid_nodes;
-    node_indices.sort_by_key(|&idx| {
-        if idx < reverse_map.len() {
-            (0u8, reverse_map[idx].inner())
-        } else {
-            (1u8, idx as u64)
-        }
+    node_indices.sort_by_key(|&idx| match reverse_map.get(idx) {
+        Some(eid) => (0u8, eid.inner()),
+        None => (1u8, idx as u64),
     });
 
     let num_entity_nodes = num_real_nodes;
@@ -332,12 +324,12 @@ pub async fn detect_communities(
 
     for (local_idx, &global_idx) in node_indices.iter().enumerate() {
         global_to_local.insert(global_idx, local_idx);
-        let (eid, u64_id) = if global_idx < reverse_map.len() {
-            let eid = reverse_map[global_idx];
-            (eid, eid.inner())
-        } else {
-            let u64_id = u64::MAX - (global_idx - reverse_map.len()) as u64;
-            (EntityId::new(0), u64_id)
+        let (eid, u64_id) = match reverse_map.get(global_idx) {
+            Some(&eid) => (eid, eid.inner()),
+            None => {
+                let u64_id = u64::MAX - (global_idx - reverse_map.len()) as u64;
+                (EntityId::new(0), u64_id)
+            }
         };
         local_entity_ids.push(eid);
         local_u64_ids.push(u64_id);
@@ -368,14 +360,16 @@ pub async fn detect_communities(
                     idx
                 });
 
-                vnode_local_adj[v_idx - num_entity_nodes].push((local_entity_idx, weight));
+                if let Some(adj) = vnode_local_adj.get_mut(v_idx - num_entity_nodes) {
+                    adj.push((local_entity_idx, weight));
+                }
             }
         }
     }
 
     let num_total_nodes = num_entity_nodes + vnode_u64_ids.len();
     let mut local_u64_ids: Vec<u64> = Vec::with_capacity(num_total_nodes);
-    for &eid in &local_entity_ids[..num_entity_nodes] {
+    for &eid in local_entity_ids.iter().take(num_entity_nodes) {
         local_u64_ids.push(eid.inner());
     }
     for &v_u64 in &vnode_u64_ids {
@@ -390,8 +384,12 @@ pub async fn detect_communities(
         if let Some(&local_u) = global_to_local.get(&global_u) {
             for (&global_v, &w) in neighbors {
                 if let Some(&local_v) = global_to_local.get(&global_v) {
-                    local_adj[local_u].push((local_v, w));
-                    node_degrees[local_u] += w;
+                    if let (Some(adj), Some(degree)) =
+                        (local_adj.get_mut(local_u), node_degrees.get_mut(local_u))
+                    {
+                        adj.push((local_v, w));
+                        *degree += w;
+                    }
                 }
             }
         }
@@ -402,22 +400,31 @@ pub async fn detect_communities(
     // If graph has no edges, return singletons
     if total_2m <= 0.0 {
         let mut assignments = Vec::with_capacity(num_real_nodes);
-        for i in 0..num_real_nodes {
+        for (&entity_id, &community_id) in local_entity_ids
+            .iter()
+            .zip(&local_u64_ids)
+            .take(num_real_nodes)
+        {
             assignments.push(CommunityAssignment {
-                entity_id: local_entity_ids[i],
-                community_id: local_u64_ids[i],
+                entity_id,
+                community_id,
                 hyperedges_included: config.hyperedges_included,
             });
         }
         return Ok(assignments);
     }
 
+    // Alle folgenden Indizes liegen in 0..num_total_nodes; die Defaults sind unerreichbar.
+    let degree_of = |u: usize| node_degrees.get(u).copied().unwrap_or_default();
+    let u64_id_of = |u: usize| local_u64_ids.get(u).copied().unwrap_or_default();
+    let neighbors_of = |u: usize| local_adj.get(u).map_or(&[][..], Vec::as_slice);
+
     // Initialize communities: Each node starts in its own community
     let mut communities: Vec<u64> = local_u64_ids.clone();
     let mut community_degrees: HashMap<u64, f32> = HashMap::new();
 
-    for i in 0..num_total_nodes {
-        community_degrees.insert(local_u64_ids[i], node_degrees[i]);
+    for (&id, &degree) in local_u64_ids.iter().zip(&node_degrees) {
+        community_degrees.insert(id, degree);
     }
 
     let mut last_unstable_nodes = 0usize;
@@ -433,18 +440,21 @@ pub async fn detect_communities(
         rng.shuffle(&mut order);
 
         for &u in &order {
-            let d_u = node_degrees[u];
+            let d_u = degree_of(u);
             if d_u <= 0.0 {
                 continue;
             }
 
-            let c_cur = communities[u];
+            let Some(&c_cur) = communities.get(u) else {
+                continue;
+            };
 
             // Calculate weight sum to neighbor communities
             let mut comm_weights: HashMap<u64, f32> = HashMap::new();
-            for &(v, w) in &local_adj[u] {
-                let c_v = communities[v];
-                *comm_weights.entry(c_v).or_default() += w;
+            for &(v, w) in neighbors_of(u) {
+                if let Some(&c_v) = communities.get(v) {
+                    *comm_weights.entry(c_v).or_default() += w;
+                }
             }
 
             if comm_weights.is_empty() {
@@ -478,7 +488,9 @@ pub async fn detect_communities(
             // Deterministic Tie-Breaking: smallest community_id (u64 / EntityId)
             if let Some(&c_best) = candidate_communities.iter().min() {
                 if c_best != c_cur {
-                    communities[u] = c_best;
+                    if let Some(slot) = communities.get_mut(u) {
+                        *slot = c_best;
+                    }
                     *community_degrees.entry(c_cur).or_default() -= d_u;
                     *community_degrees.entry(c_best).or_default() += d_u;
                     iter_changed += 1;
@@ -505,9 +517,9 @@ pub async fn detect_communities(
             let mut sub_degrees: HashMap<u64, f32> = HashMap::new();
 
             for &u in members {
-                let sub_id = local_u64_ids[u];
+                let sub_id = u64_id_of(u);
                 sub_comm.insert(u, sub_id);
-                sub_degrees.insert(sub_id, node_degrees[u]);
+                sub_degrees.insert(sub_id, degree_of(u));
             }
 
             let mut sub_changed = true;
@@ -518,15 +530,12 @@ pub async fn detect_communities(
                 sub_pass += 1;
 
                 for &u in members {
-                    let d_u = node_degrees[u];
-                    let s_cur = sub_comm
-                        .get(&u)
-                        .copied()
-                        .unwrap_or_else(|| local_u64_ids[u]);
+                    let d_u = degree_of(u);
+                    let s_cur = sub_comm.get(&u).copied().unwrap_or_else(|| u64_id_of(u));
 
                     // Calculate weight sum to sub-communities within members
                     let mut sub_weights: HashMap<u64, f32> = HashMap::new();
-                    for &(v, w) in &local_adj[u] {
+                    for &(v, w) in neighbors_of(u) {
                         if members.contains(&v) {
                             if let Some(&s_v) = sub_comm.get(&v) {
                                 *sub_weights.entry(s_v).or_default() += w;
@@ -576,21 +585,20 @@ pub async fn detect_communities(
             // Map each refined sub-community to its minimum u64 EntityId
             let mut sub_members: HashMap<u64, Vec<usize>> = HashMap::new();
             for &u in members {
-                let s_u = sub_comm
-                    .get(&u)
-                    .copied()
-                    .unwrap_or_else(|| local_u64_ids[u]);
+                let s_u = sub_comm.get(&u).copied().unwrap_or_else(|| u64_id_of(u));
                 sub_members.entry(s_u).or_default().push(u);
             }
 
             for (_sub_id, sub_nodes) in sub_members {
                 let min_eid = sub_nodes
                     .iter()
-                    .map(|&u| local_u64_ids[u])
+                    .map(|&u| u64_id_of(u))
                     .min()
                     .unwrap_or(_comm_id);
                 for u in sub_nodes {
-                    refined_communities[u] = min_eid;
+                    if let Some(slot) = refined_communities.get_mut(u) {
+                        *slot = min_eid;
+                    }
                 }
             }
         }
@@ -598,7 +606,7 @@ pub async fn detect_communities(
         communities = refined_communities;
         community_degrees.clear();
         for (i, &comm_id) in communities.iter().enumerate().take(num_total_nodes) {
-            *community_degrees.entry(comm_id).or_default() += node_degrees[i];
+            *community_degrees.entry(comm_id).or_default() += degree_of(i);
         }
 
         total_iter += 1;
@@ -621,7 +629,9 @@ pub async fn detect_communities(
     // Build final result list sorted by EntityId (only for actual Entity nodes, not virtual hyperedge nodes)
     let mut assignments = Vec::with_capacity(num_real_nodes);
     for (i, &community_id) in communities.iter().enumerate().take(num_real_nodes) {
-        let entity_id = local_entity_ids[i];
+        let Some(&entity_id) = local_entity_ids.get(i) else {
+            continue;
+        };
         assignments.push(CommunityAssignment {
             entity_id,
             community_id,

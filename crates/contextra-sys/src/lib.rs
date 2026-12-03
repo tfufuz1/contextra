@@ -28,6 +28,7 @@
 //! 5. [`posix`]: POSIX-Ressourcenlimits (`rlimit` für Dateideskriptoren) und Deskriptorumleitungen (`dup2`).
 
 pub mod acl_win32;
+pub mod dirlock;
 pub mod durability;
 pub mod error;
 pub mod mmap;
@@ -46,6 +47,7 @@ pub mod map {
 // ANCHOR[contextra-sys:LIB-REEXPORT-001]
 // Öffentliche Re-Exports für ergonomischen Direktzugriff durch übergeordnete Ringe (z. B. contextra-store, contextra-vector).
 pub use acl_win32::{set_restrictive_file_acl, verify_file_acl_owner_only};
+pub use dirlock::{DirLock, DIR_LOCK_FILE};
 pub use durability::{durable_flush_dir, durable_flush_file, write_all_durable, DurableFile};
 pub use error::{Error, Result};
 pub use mmap::{mmap_readonly, SealedFile, SealedMap, SealedReadOnly, Unsealed};

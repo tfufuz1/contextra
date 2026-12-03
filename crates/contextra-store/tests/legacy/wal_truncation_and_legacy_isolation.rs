@@ -155,6 +155,12 @@ async fn test_legacy_key_migration_isolation() {
     fs::write(dir.path().join(".wal_integrity_key"), non_legacy_key)
         .await
         .expect("write non-legacy key");
+    #[cfg(unix)]
+    std::fs::set_permissions(
+        dir.path().join(".wal_integrity_key"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o600),
+    )
+    .expect("chmod key");
 
     // 2. Write a legacy WAL file signed with the legacy static key
     {

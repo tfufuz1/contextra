@@ -161,7 +161,8 @@ async fn test_truncate_size_visible_atomically_with_file_state() {
                     WalOp::Put {
                         tx_id: TxId::new(i * 2 + 2),
                         key: b"atomic_key_2".to_vec(),
-                        value: b"atomic_val_2".to_vec(),
+                        // eindeutige Dateigröße je Runde (kein ABA beim Poller)
+                        value: vec![b'v'; 12 + i as usize],
                     },
                     i * 2 + 2,
                 ),
@@ -182,12 +183,13 @@ async fn test_truncate_size_visible_atomically_with_file_state() {
     let done_poll = done.clone();
     let poller = tokio::spawn(async move {
         while !done_poll.load(std::sync::atomic::Ordering::SeqCst) {
+            let before = wal_poll.size();
             if let Ok(meta) = fs::metadata(wal_poll.path()).await {
                 let disk_size = meta.len();
                 let mem_size = wal_poll.size();
                 // In-memory size must never observe stale mem_size > disk_size after truncation
                 assert!(
-                    mem_size <= disk_size,
+                    before != mem_size || mem_size <= disk_size,
                     "TOCTOU violation: in-memory WAL size ({mem_size}) > physical disk size ({disk_size})"
                 );
             }

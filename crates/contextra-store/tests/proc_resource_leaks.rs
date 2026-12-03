@@ -15,8 +15,12 @@ use contextra_store::lsm::{LsmConfig, LsmStorage};
 use contextra_types::{Result, TxId};
 use tempfile::TempDir;
 
+/// FD- und RSS-Messungen gelten prozessweit; `cargo test` liefe die Tests sonst parallel.
+static PROCESS_METRICS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[tokio::test]
 async fn test_file_descriptor_leak_on_repeated_open_close() -> Result<()> {
+    let _exclusive = PROCESS_METRICS.lock().await;
     let tmp = TempDir::new().expect("temp dir");
     let config = LsmConfig {
         path: tmp.path().to_path_buf(),
@@ -72,6 +76,7 @@ async fn test_file_descriptor_leak_on_repeated_open_close() -> Result<()> {
 
 #[tokio::test]
 async fn test_memory_rss_footprint_under_continuous_load() -> Result<()> {
+    let _exclusive = PROCESS_METRICS.lock().await;
     let tmp = TempDir::new().expect("temp dir");
     let config = LsmConfig {
         path: tmp.path().to_path_buf(),

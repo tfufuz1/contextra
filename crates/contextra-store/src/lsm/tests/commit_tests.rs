@@ -326,67 +326,40 @@ async fn test_system_pressure_wal_queue_backpressure_transition() {
     let tmp = TempDir::new().expect("temp dir");
     let config = LsmConfig {
         path: tmp.path().to_path_buf(),
-        group_commit_window_micros: 200_000,
+        group_commit_window_micros: 60_000_000,
         ..Default::default()
     };
     let storage = Arc::new(LsmStorage::new(config).await.expect("create storage"));
     let mut pressure_rx = storage.pressure_receiver();
+    // Der Hold hält den Leader im Linger, die Follower-Queue bleibt stabil stehen.
+    let hold = storage.hold_group_commit_linger();
 
     let num_tasks = 600;
-    let barrier = Arc::new(tokio::sync::Barrier::new(num_tasks));
     let mut handles = Vec::with_capacity(num_tasks);
-
     for i in 0..num_tasks {
         let storage = Arc::clone(&storage);
-        let barrier = Arc::clone(&barrier);
         handles.push(tokio::spawn(async move {
             let tx = TxId::new((i + 1) as u64);
             let key = format!("k{:05}", i).into_bytes();
             let val = format!("v{:05}", i).into_bytes();
             storage.put(tx, &key, &val).await.expect("put");
-            barrier.wait().await;
             storage.commit(tx).await.expect("commit");
         }));
     }
 
-    let mut max_wal_depth = 0;
-    let mut critical_observed = false;
+    tokio::time::timeout(
+        Duration::from_secs(30),
+        pressure_rx
+            .wait_for(|p| p.pressure_level == crate::system_pressure::PressureLevel::Critical),
+    )
+    .await
+    .expect("pressure must turn Critical while >500 followers are queued")
+    .expect("monitor alive");
 
-    let monitor_handle = tokio::spawn(async move {
-        let timeout = Duration::from_secs(5);
-        let start = std::time::Instant::now();
-        loop {
-            let current = pressure_rx.borrow().clone();
-            if current.wal_queue_depth > max_wal_depth {
-                max_wal_depth = current.wal_queue_depth;
-            }
-            if current.pressure_level == crate::system_pressure::PressureLevel::Critical {
-                critical_observed = true;
-                break;
-            }
-            if start.elapsed() > timeout {
-                break;
-            }
-            if pressure_rx.changed().await.is_err() {
-                break;
-            }
-        }
-        (max_wal_depth, critical_observed)
-    });
-
+    drop(hold);
     for h in handles {
         h.await.expect("task join");
     }
-
-    let (max_depth, transitioned) = monitor_handle.await.expect("monitor join");
-
-    assert!(
-        transitioned || max_depth > crate::system_pressure::WAL_QUEUE_CRITICAL_THRESHOLD,
-        "Production pressure_rx should transition to Critical when WAL queue depth ({}) exceeds threshold ({})",
-        max_depth,
-        crate::system_pressure::WAL_QUEUE_CRITICAL_THRESHOLD
-    );
-
     storage.shutdown();
 }
 

@@ -101,6 +101,25 @@ impl GraphInner {
         }
     }
 
+    /// Kompaktierte CSR-Kanten eines Knotens als `(edge_idx, target, weight)`.
+    ///
+    /// Leer fuer Knoten ohne CSR-Zeile (noch nicht kompaktiert) und bei inkonsistenten Offsets.
+    #[inline]
+    pub(crate) fn csr_edges(
+        &self,
+        node_idx: usize,
+    ) -> impl Iterator<Item = (usize, InternalIndex, f32)> + '_ {
+        let range = match (self.offsets.get(node_idx), self.offsets.get(node_idx + 1)) {
+            (Some(&start), Some(&end)) => start..end,
+            _ => 0..0,
+        };
+        let targets = self.targets.get(range.clone()).unwrap_or_default();
+        let weights = self.weights.get(range.clone()).unwrap_or_default();
+        range
+            .zip(targets.iter().zip(weights))
+            .map(|(edge_idx, (&target, &weight))| (edge_idx, target, weight))
+    }
+
     #[inline]
     pub(crate) fn entity_at(&self, idx: usize) -> Option<&Entity> {
         self.entities.get(idx).filter(|e| e.id != EntityId::new(0))

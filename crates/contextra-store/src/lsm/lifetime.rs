@@ -14,11 +14,10 @@
 //!
 //! Die Sperrdatei wird beim `Drop` nicht gelöscht (`R-4`).
 //!
-//! Ablösung: Sobald `contextra-sys` `WP-02` `contextra_sys::DirLock` (`.dirlock`, typisiertes
-//! `AlreadyLocked`) liefert, wird nur der Typ von [`StoreLifetime`]s Sperranteil getauscht.
+//! Die Sperre selbst liefert `contextra_sys::DirLock`, siehe [`StoreDirLock`].
 
 use crate::lsm::config::DurabilityMode;
-use crate::util::{DirLock, DIR_LOCK_BUSY_MSG};
+use crate::util::StoreDirLock;
 use contextra_ports::Clock;
 use contextra_types::{ContextraError, Result};
 use std::future::Future;
@@ -42,28 +41,30 @@ const MAX_LOCK_BACKOFF: Duration = Duration::from_millis(50);
 /// Hintergrund-Tasks beenden sich gerade und geben die Sperre in Kürze frei.
 ///
 /// # Errors
-/// `ContextraError::Storage` mit Präfix [`DIR_LOCK_BUSY_MSG`], wenn die Sperre bis zum
-/// Fristablauf belegt bleibt; I/O- bzw. Plattformfehler aus [`DirLock::try_acquire`].
+/// `ContextraError::AlreadyLocked`, wenn die Sperre bis zum Fristablauf belegt bleibt;
+/// I/O- bzw. Plattformfehler aus [`StoreDirLock::try_acquire`].
 pub(crate) async fn acquire_dir_lock(
     dir: &Path,
     durability_mode: DurabilityMode,
     wait: Duration,
     clock: &dyn Clock,
-) -> Result<DirLock> {
+) -> Result<StoreDirLock> {
     let wait_nanos = u64::try_from(wait.as_nanos()).unwrap_or(u64::MAX);
     let deadline = clock.monotonic_nanos().saturating_add(wait_nanos);
     let mut backoff = INITIAL_LOCK_BACKOFF;
     loop {
-        if let Some(lock) = DirLock::try_acquire(dir, durability_mode)? {
+        if let Some(lock) = StoreDirLock::try_acquire(dir, durability_mode)? {
             return Ok(lock);
         }
         let now = clock.monotonic_nanos();
         if now >= deadline {
-            return Err(ContextraError::Storage(format!(
-                "{DIR_LOCK_BUSY_MSG}: {} (Sperre nach {} ms nicht frei)",
-                dir.display(),
-                wait.as_millis()
-            )));
+            return Err(ContextraError::AlreadyLocked {
+                path: format!(
+                    "{} (Sperre nach {} ms nicht frei)",
+                    dir.display(),
+                    wait.as_millis()
+                ),
+            });
         }
         let remaining = Duration::from_nanos(deadline.saturating_sub(now));
         tokio::time::sleep(backoff.min(remaining)).await;
@@ -74,14 +75,14 @@ pub(crate) async fn acquire_dir_lock(
 /// Lebensdauer-Bündel eines `LsmStorage`: Sperre, Task-Tracker und Abbruch-Token.
 #[derive(Debug)]
 pub(crate) struct StoreLifetime {
-    dir_lock: Arc<DirLock>,
+    dir_lock: Arc<StoreDirLock>,
     tracker: TaskTracker,
     cancel: CancellationToken,
 }
 
 impl StoreLifetime {
     /// Übernimmt eine bereits erworbene Sperre.
-    pub(crate) fn new(dir_lock: DirLock) -> Self {
+    pub(crate) fn new(dir_lock: StoreDirLock) -> Self {
         Self {
             dir_lock: Arc::new(dir_lock),
             tracker: TaskTracker::new(),
@@ -129,7 +130,7 @@ impl StoreLifetime {
 /// 0 untracked `tokio::spawn`, statisch geprüft durch `tests/core/no_untracked_spawn.rs`).
 #[derive(Debug, Clone)]
 pub(crate) struct StoreSpawner {
-    dir_lock: Arc<DirLock>,
+    dir_lock: Arc<StoreDirLock>,
     tracker: TaskTracker,
     cancel: CancellationToken,
 }

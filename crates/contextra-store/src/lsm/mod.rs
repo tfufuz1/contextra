@@ -96,7 +96,7 @@ mod tests;
 pub mod ops;
 
 pub use config::{DurabilityConfigError, DurabilityMode, LsmConfig, RecoveryPolicy};
-#[cfg(any(feature = "fault-injection", feature = "test-hooks"))]
+#[cfg(any(test, feature = "fault-injection", feature = "test-hooks"))]
 pub use engine::LingerHold;
 pub use engine::{LsmStorage, StorageHealth, STORE_CLOSED_MSG};
 

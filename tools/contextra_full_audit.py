@@ -59,6 +59,7 @@ import platform
 import re
 import shutil
 import signal
+import signal
 import statistics
 import subprocess
 import sys
@@ -71,6 +72,9 @@ from typing import Callable, Optional
 if sys.version_info < (3, 11):
     sys.exit("Python 3.11+ erforderlich (tomllib).")
 import tomllib  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bench_lib import testparse  # noqa: E402
 
 # ----------------------------------------------------------------------------------------------
 # Konfiguration
@@ -327,6 +331,9 @@ class Step:
         self.cpu_user = self.cpu_sys = self.rss_mb = 0.0
         self.load_before = self.load_after = 0.0
         self.metrics: dict[str, object] = {}
+        self.force_fail = False
+        self.acc: list = []
+        self.t_run0 = 0.0
         # ----------------------------------------------------------------------------------------------
 # Datenablage je Schritt (eine Datei je Schritt und Art: bei erneutem Lauf wird ueberschrieben)
 # ----------------------------------------------------------------------------------------------
@@ -353,7 +360,7 @@ def get_data(outdir: Path, kind: str) -> list[tuple[str, object]]:
 # ----------------------------------------------------------------------------------------------
 
 TEST_LINE = re.compile(r"^test (\S+) \.\.\. (ok|FAILED|ignored(?:, .*)?)\s*$")
-TEST_START = re.compile(r"^test (\S+) \.\.\. $")
+TEST_START = re.compile(r"^test (\S+) \.\.\. (?:$|error|warning)")
 RUNNING = re.compile(r"^\s+Running (?:unittests )?(.+?) \(([^)]+)\)\s*$")
 DOCTESTS = re.compile(r"^\s+Doc-tests (\S+)")
 RESULT = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored;.*?finished in ([\d.]+)s")
@@ -405,17 +412,21 @@ def parse_cargo_test_summary(text: str) -> str:
 
 
 def parse_nextest_summary(text: str) -> str:
-    lines = re.findall(r"^.*tests? run: .*$", text, re.M)
-    if not lines:
-        return "nextest: keine Summary-Zeile gefunden"
-    last = lines[-1]
-    p = re.search(r"(\d+) passed", last)
-    f = re.search(r"(\d+) failed", last)
-    failing = re.findall(r"^\s*(?:FAIL|TIMEOUT|SIGSEGV|ABORT)\s+\[[^\]]*\]\s+(\S.*?)\s*$", text, re.M)
-    s = f"passed={p.group(1) if p else 0} failed={f.group(1) if f else 0}"
+    nx = testparse.parse_nextest(text)
+    failing = sorted(f"{b} {t}" for b, t, s in nx["tests"] if s == "FAILED")
+    s = f"passed={len(nx['tests']) - len(failing)} failed={len(failing)} planned={nx['planned']}"
+    if nx["planned"] is None:
+        return "nextest: kein Testlauf erkannt"
+    if len(nx["tests"]) < nx["planned"]:
+        s += f" | UNVOLLSTAENDIG: {nx['planned'] - len(nx['tests'])} Tests ohne Ergebnis"
     if failing:
-        s += " | FAILED: " + ", ".join(sorted(set(failing))[:12])
+        s += " | FAILED: " + ", ".join(failing[:12]) + (" ..." if len(failing) > 12 else "")
     return s
+
+
+def crate_features(crate_dir: Path) -> list[str]:
+    feats = testparse.features_for(_toml(crate_dir / "Cargo.toml"))
+    return ["--features", ",".join(feats)] if feats else []
 
 
 def parse_clippy(text: str) -> str:
@@ -441,7 +452,7 @@ def to_num(v: str):
 
 def parse_panic_surface(text: str, dir_map: dict[str, str]) -> dict[str, dict[str, int]]:
     out: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
-    for m in re.finditer(r"^warning: (.+)\n\s+--> ([^:\n]+):\d+:\d+", text, re.M):
+    for m in re.finditer(r"^(?:warning|error): (.+)\n\s+--> ([^:\n]+):\d+:\d+", text, re.M):
         msg, path = m.group(1), m.group(2)
         kind = next((k for k, needle in PANIC_KINDS if needle in msg), None)
         if kind:
@@ -788,7 +799,12 @@ def parse_tests_json(text: str):
 
 def post_test(step: Step, text: str, ctx: Ctx, outdir: Path, run: int) -> None:
     crate = step.name.split("__", 1)[-1]
-    if ctx.args.test_json and not step.name.startswith("test_doc__"):
+    if testparse.is_nextest(text):
+        nx = testparse.parse_nextest(text)
+        rows = [[b, t, s, nx["seconds"].get((b, t))] for b, t, s in nx["tests"]]
+        bins, hang = nx["binaries"], None
+        step.metrics["fehlermeldungen"] = nx["messages"]
+    elif ctx.args.test_json and not step.name.startswith("test_doc__"):
         t4, bins = parse_tests_json(text)
         _, _, hang = parse_tests(text)
         rows = [[b, t, s, e] for b, t, s, e in t4]
@@ -809,6 +825,9 @@ def post_bench(step: Step, text: str, ctx: Ctx, outdir: Path, run: int) -> None:
         r["step"] = step.name
     step.acc.extend(rows)
     put_data(outdir, "bench", step.name, step.acc)
+    recall = testparse.parse_recall_lines(text)
+    if recall:
+        put_data(outdir, "recall", step.name, recall)
 
 
 def _kv_metrics(step: Step, text: str) -> dict:
@@ -910,7 +929,8 @@ def make_flake(crate: str, n: int, timeout: int) -> PyFn:
         hangs, log, timeouts = [], [], 0
         for i in range(n):
             mode = "parallel" if i % 2 == 0 else "threads=1"
-            cmd = ["cargo", "test", "-p", crate, "--tests", "--no-fail-fast", "--locked"]
+            cmd = (["cargo", "test", "-p", crate, "--tests", "--no-fail-fast", "--locked"]
+                   + crate_features(ctx.ws.members[crate]))
             if mode == "threads=1":
                 cmd += ["--", "--test-threads=1"]
             rc, out, err, to = run_capture(cmd, ctx.root, env, timeout)
@@ -1027,8 +1047,8 @@ def build_plan(ctx: Ctx, args, outdir: Path) -> list[Step]:
             Step("2-statisch", "doc", cargo + ["doc"] + pk + ["--no-deps", "--locked"], env={"RUSTDOCFLAGS": "-D warnings"}),
         ]
         for c in crates:
-            S.append(Step("2-statisch", f"clippy__{c}", cargo + ["clippy", "-p", c, "--all-targets", "--locked", "--",
-                                                                "-D", "warnings"]))
+            S.append(Step("2-statisch", f"clippy__{c}", cargo + ["clippy", "-p", c, "--no-deps", "--all-targets", "--locked"]
+                          + crate_features(ws.members[c]) + ["--", "-D", "warnings"]))
         S += [
             Step("2-statisch", "deny", cargo + ["deny", "check"], requires=["cargo-deny"]),
             Step("2-statisch", "audit", cargo + ["audit"], requires=["cargo-audit"]),
@@ -1048,15 +1068,18 @@ def build_plan(ctx: Ctx, args, outdir: Path) -> list[Step]:
             tj_args = ["--", "-Z", "unstable-options", "--format", "json", "--report-time"]
         for c in crates:
             t = SLOW_CRATES.get(c, DEFAULT_TIMEOUT)
-            S.append(Step("3-tests", f"test__{c}", cargo + ["test", "-p", c, "--tests", "--no-fail-fast", "--locked"] + tj_args,
-                          timeout=t, env=tj_env, post=post_test, note="lib-, Bin- und Integrationstests"))
+            feat = crate_features(ws.members[c])
+            if nextest_ok() and not args.test_json:
+                cmd = cargo + ["nextest", "run", "-p", c, "--locked", "--no-fail-fast", "--retries", "0", "--color", "never",
+                               "--status-level", "pass", "--no-tests", "pass"] + feat
+                note = "nextest: je Test eigener Prozess, haengende Tests werden einzeln beendet"
+            else:
+                cmd = cargo + ["test", "-p", c, "--tests", "--no-fail-fast", "--locked"] + feat + tj_args
+                note = "lib-, Bin- und Integrationstests"
+            S.append(Step("3-tests", f"test__{c}", cmd, timeout=t, env=tj_env, post=post_test, note=note))
             if c in libs:
-                S.append(Step("3-tests", f"test_doc__{c}", cargo + ["test", "-p", c, "--doc", "--locked", "--no-fail-fast"],
+                S.append(Step("3-tests", f"test_doc__{c}", cargo + ["test", "-p", c, "--doc", "--locked", "--no-fail-fast"] + feat,
                               timeout=t, post=post_test))
-            if args.nextest and nextest_ok():
-                S.append(Step("3-tests", f"nextest__{c}",
-                              cargo + ["nextest", "run", "-p", c, "--locked", "--no-fail-fast", "--retries", "0"], timeout=t,
-                              note="je Test eigener Prozess: deckt Test-Interferenz auf"))
         flake_n = args.flake if args.flake is not None else prof["flake"]
         if flake_n > 0:
             for c in crates:
@@ -1164,17 +1187,20 @@ def build_plan(ctx: Ctx, args, outdir: Path) -> list[Step]:
                     loom_set.update(p.stem for p in (cdir / "tests").glob("loom*.rs"))
                 loom_tgts = sorted(loom_set)
                 args_loom = [x for name in loom_tgts for x in ("--test", name)] if loom_tgts else ["--lib", "--", "loom"]
-                S.append(Step("5-tief", f"loom__{short(c)}", cargo + ["test", "-p", c, "--release", "--locked"] + args_loom,
-                              env={"RUSTFLAGS": "--cfg loom", "LOOM_MAX_PREEMPTIONS": "3",
+                S.append(Step("5-tief", f"loom__{short(c)}", cargo + ["test", "-p", c, "--release", "--locked"]
+                              + crate_features(cdir) + args_loom,
+                              env={"RUSTFLAGS": f"--cfg {testparse.loom_cfg(cdir)}", "LOOM_MAX_PREEMPTIONS": "3",
                                    "CARGO_TARGET_DIR": str(ctx.root / "target" / "loom")}, timeout=3600))
         islands = [c for c in crates if (ctx.caps.get(c) or {}).get("unsafe_island")]
         for c in islands:
-            S.append(Step("5-tief", f"miri__{short(c)}", ["cargo", "+nightly", "miri", "test", "-p", c, "--locked", "--lib"],
-                          env={"MIRIFLAGS": "-Zmiri-strict-provenance",
+            S.append(Step("5-tief", f"miri__{short(c)}", ["cargo", "+nightly", "miri", "test", "-p", c, "--locked", "--no-fail-fast", "--lib"]
+                          + crate_features(ws.members[c]),
+                          env={"MIRIFLAGS": "-Zmiri-strict-provenance -Zmiri-disable-isolation",
                                "CARGO_TARGET_DIR": str(ctx.root / "target" / "miri")},
                           requires=["cargo-miri"], timeout=7200))
             S.append(Step("5-tief", f"asan__{short(c)}", ["cargo", "+nightly", "test", "-p", c, "--locked", "--target",
-                                                          "x86_64-unknown-linux-gnu", "-Zbuild-std"],
+                                                          "x86_64-unknown-linux-gnu", "-Zbuild-std"]
+                          + crate_features(ws.members[c]),
                           env={"RUSTFLAGS": "-Zsanitizer=address",
                                "CARGO_TARGET_DIR": str(ctx.root / "target" / "asan")}, timeout=3600))
         S.append(Step("5-tief", "test_release_workspace", cargo + ["test"] + pk + ["--release", "--locked", "--no-fail-fast"],
@@ -1299,6 +1325,10 @@ def run_step(step: Step, idx: int, logdir: Path, ctx: Ctx, outdir: Path, tfactor
     text = Path(step.log).read_text(errors="replace").split("\n\n", 1)[-1]
     if step.name.startswith("nextest__"):
         step.detail = (step.detail + " " + parse_nextest_summary(text)).strip()
+    elif step.name.startswith("test__") and testparse.is_nextest(text):
+        step.detail = (step.detail + " " + parse_nextest_summary(text)).strip()
+        if "UNVOLLSTAENDIG" in step.detail:
+            step.status = "FAIL"
     elif step.name.startswith("test"):
         step.detail = (step.detail + " " + parse_cargo_test_summary(text)).strip()
         if "could not compile" in text:
@@ -1553,6 +1583,17 @@ def write_reports(ctx: Ctx, steps: list[Step], outdir: Path, meta: dict, final: 
                     if r["urteil"] != "ok" or int(r["unsafe_zeilen"]) > 0:
                         L.append(f"- `{r['crate']}`: {r['unsafe_zeilen']} Zeilen, island={r['unsafe_island']}, {r['urteil']}")
         L += maturity_table(ctx, steps)
+    rec_rows = sorted(([st, r["label"], r["k"], r["recall"]] for st, rr in get_data(outdir, "recall") for r in rr),
+                      key=lambda r: r[3])
+    if rec_rows:
+        write_csv(outdir / "recall.csv", ["schritt", "fall", "k", "recall"], rec_rows)
+        L += ["", "## Gemessener Recall (schlechteste zuerst)", ""] + table(["Schritt", "Fall", "k", "Recall"], rec_rows[:40])
+    failed = [[st, b, t, (next((s.metrics.get("fehlermeldungen", {}).get(t, "") for s in steps if s.name == st), ""))[:200]]
+              for st, d in get_data(outdir, "tests") for b, t, res, _ in d["rows"] if res == "FAILED"]
+    if failed:
+        write_csv(outdir / "failed_tests.csv", ["schritt", "binary", "test", "meldung"], failed)
+        L += ["", f"## Rote Tests ({len(failed)})", ""] + table(["Schritt", "Binary", "Test", "Meldung"],
+                                                          [[x.replace("|", "/") for x in r] for r in failed[:200]])
     L += ["", "## Alle Schritte", "", "| Gruppe | Schritt | Status | Sek | CPU s | RSS MiB | Detail |", "|---|---|---|---:|---:|---:|---|"]
     for s in steps:
         L.append(f"| {s.group} | `{s.name}` | {s.status} | {s.seconds} | {round(s.cpu_user + s.cpu_sys, 1)} | {s.rss_mb} | {md_cell(s.detail)} |")
@@ -1672,7 +1713,7 @@ def main() -> int:
     ap.add_argument("--list", action="store_true", help="Plan anzeigen, nichts ausfuehren")
     ap.add_argument("--repeat", type=int, help="Wiederholungen je Criterion-Bench (Standard je Profil)")
     ap.add_argument("--flake", type=int, help="Testwiederholungen je Crate fuer den Flake-Scan (Standard je Profil, 0 = aus)")
-    ap.add_argument("--nextest", action="store_true", help="zusaetzlich cargo-nextest je Crate (je Test eigener Prozess)")
+    ap.add_argument("--nextest", action="store_true", help="ohne Wirkung: nextest ist Standard, wenn installiert")
     ap.add_argument("--test-json", action="store_true",
                     help="Einzeltest-Laufzeiten ueber libtest-JSON (RUSTC_BOOTSTRAP=1, eigenes Target-Verzeichnis -> voller Neubau)")
     ap.add_argument("--native", action="store_true", help="Bench-/Harness-Builds mit -C target-cpu=native")
@@ -1731,6 +1772,13 @@ def main() -> int:
 
     print(f"{len(steps)} Schritte -> {outdir}\n")
     cargo_ok: Optional[bool] = None
+
+    def _abort(signum, _frame):
+        raise KeyboardInterrupt(f"Signal {signum}")
+
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, _abort)
+    stop_reason = ""
     try:
         for i, s in enumerate(steps):
             prev = previous.get(s.name)
@@ -1752,12 +1800,16 @@ def main() -> int:
             if args.fail_fast and s.status in ("FAIL", "TIMEOUT"):
                 print("Abbruch wegen --fail-fast")
                 break
-    except KeyboardInterrupt:
+    except KeyboardInterrupt as e:
+        stop_reason = str(e) or "Ctrl-C"
         print("\nAbgebrochen. Zwischenergebnisse sind gespeichert. Fortsetzen mit --resume", outdir)
 
+    for s in steps:
+        if s.status == "PENDING":
+            s.status, s.detail = "ABGEBROCHEN", f"nicht ausgefuehrt ({stop_reason or '--fail-fast'})"
     meta["duration_min"] = round((time.time() - t_start) / 60, 1)
     write_reports(ctx, steps, outdir, meta, final=True)
-    red = [s for s in steps if s.status in ("FAIL", "TIMEOUT")]
+    red = [s for s in steps if s.status in ("FAIL", "TIMEOUT", "ABGEBROCHEN")]
     print(f"\nFertig in {meta['duration_min']} min. FAIL/TIMEOUT: {len(red)}  -> {outdir}/summary.md")
     return 1 if red else 0
 

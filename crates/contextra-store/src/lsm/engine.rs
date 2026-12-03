@@ -258,10 +258,10 @@ impl LsmStorage {
         self.wait_shutdown().await;
         let poison = self.wal.read().await.poison_cause();
         if let Some(cause) = poison {
-            return Err(ContextraError::Storage(format!(
-                "close() fail-closed: WAL vergiftet ({cause:?}); MemTable wird nicht geflusht, \
-                 Wiederherstellung per WAL-Replay beim nächsten open() (R-4)"
-            )));
+            // Fail-closed: die MemTable wird nicht geflusht; das nächste `open()` stellt
+            // per WAL-Replay wieder her (`R-4`).
+            tracing::error!(?cause, "close() fail-closed: WAL vergiftet");
+            return Err(crate::wal::error::poisoned(cause));
         }
         {
             // Auch bei leerer MemTable (Flush kehrt dann früh zurück) keinen Rest hinterlassen.
@@ -307,7 +307,7 @@ impl LsmStorage {
     ///
     /// Der Guard zählt als zusätzlicher laufender Commit; so bilden Tests Batches ohne
     /// Zeitannahmen. `close()` wartet, solange er lebt.
-    #[cfg(any(feature = "fault-injection", feature = "test-hooks"))]
+    #[cfg(any(test, feature = "fault-injection", feature = "test-hooks"))]
     pub fn hold_group_commit_linger(&self) -> LingerHold<'_> {
         self.in_flight_commits
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -315,7 +315,7 @@ impl LsmStorage {
     }
 
     /// Anzahl der Follower in der aktuell offenen Group-Commit-Queue.
-    #[cfg(any(feature = "fault-injection", feature = "test-hooks"))]
+    #[cfg(any(test, feature = "fault-injection", feature = "test-hooks"))]
     pub fn queued_followers(&self) -> usize {
         self.pending_commit_queue
             .lock()
@@ -667,11 +667,11 @@ async fn list_wal_files(
 }
 
 /// Guard aus [`LsmStorage::hold_group_commit_linger`].
-#[cfg(any(feature = "fault-injection", feature = "test-hooks"))]
+#[cfg(any(test, feature = "fault-injection", feature = "test-hooks"))]
 #[must_use = "der Linger wird beim Drop sofort wieder freigegeben"]
 pub struct LingerHold<'a>(&'a LsmStorage);
 
-#[cfg(any(feature = "fault-injection", feature = "test-hooks"))]
+#[cfg(any(test, feature = "fault-injection", feature = "test-hooks"))]
 impl Drop for LingerHold<'_> {
     fn drop(&mut self) {
         self.0

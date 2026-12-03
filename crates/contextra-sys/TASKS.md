@@ -21,6 +21,7 @@
 ## §2 Offene Arbeitspakete
 
 - [ ] **`WP-02` (`F1.3`) — Durability-Primitiven, `DirLock`, Miri-Isolation**
+  - **Stand 2026-12-03:** nur Punkt 1 (`DirLock`, `src/dirlock.rs`, ohne SIGKILL-Test). Offen: 2–6.
   - **Findings:** `D-07`, `D-09` · **Depends on:** `contextra-types` `WP-03` (`DirSyncUnavailable`, Lock-Fehler) · **Scope:** `src/{durability,posix,acl_win32,error,lib}.rs`, `tests/`
   - **Spezifikation:**
     1. **`DirLock`**: `File::try_lock()` (std ≥ 1.89, fallback `flock`/`LockFileEx` im `unsafe`-Insel-Code mit `// SAFETY:`) auf **dauerhaft belassener** Datei `.dirlock` im Datenverzeichnis; **kein** Unlink beim Drop (Race: A löscht Datei, B hält Lock auf altem Inode, C lockt neuen). Fehler `AlreadyLocked{path}` typisiert (nicht `String`). Test: 2 Prozesse/Threads, zweiter erhält `AlreadyLocked`; Lock wird bei Prozess-Kill (SIGKILL-Test via `contextra-testkit`) freigegeben.

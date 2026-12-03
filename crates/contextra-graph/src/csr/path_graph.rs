@@ -24,18 +24,13 @@ impl crate::path_rag::PathGraph for CsrGraph {
         let mut result = Vec::new();
         let mut seen = std::collections::HashSet::new();
 
-        if node_idx < inner.offsets.len() - 1 {
-            let start_edge = inner.offsets[node_idx];
-            let end_edge = inner.offsets[node_idx + 1];
-            for edge_idx in start_edge..end_edge {
-                let neighbor_idx = inner.targets[edge_idx];
-                if !inner.tombstoned_edges.contains(&(node_idx, neighbor_idx))
-                    && inner.entity_at(neighbor_idx).is_some()
-                {
-                    if let Some(&id) = inner.reverse_map.get(neighbor_idx) {
-                        if seen.insert(id) {
-                            result.push((id, inner.weights[edge_idx]));
-                        }
+        for (_, neighbor_idx, weight) in inner.csr_edges(node_idx) {
+            if !inner.tombstoned_edges.contains(&(node_idx, neighbor_idx))
+                && inner.entity_at(neighbor_idx).is_some()
+            {
+                if let Some(&id) = inner.reverse_map.get(neighbor_idx) {
+                    if seen.insert(id) {
+                        result.push((id, weight));
                     }
                 }
             }
@@ -82,16 +77,12 @@ impl crate::path_rag::PathGraph for CsrGraph {
                 None => continue,
             };
 
-            if u_idx < inner.offsets.len() - 1 {
-                let start_edge = inner.offsets[u_idx];
-                let end_edge = inner.offsets[u_idx + 1];
-                for edge_idx in start_edge..end_edge {
-                    if inner.targets[edge_idx] == target_idx
-                        && !inner.tombstoned_edges.contains(&(u_idx, target_idx))
-                        && seen.insert(u_id)
-                    {
-                        result.push((u_id, inner.weights[edge_idx]));
-                    }
+            for (_, neighbor_idx, weight) in inner.csr_edges(u_idx) {
+                if neighbor_idx == target_idx
+                    && !inner.tombstoned_edges.contains(&(u_idx, target_idx))
+                    && seen.insert(u_id)
+                {
+                    result.push((u_id, weight));
                 }
             }
 

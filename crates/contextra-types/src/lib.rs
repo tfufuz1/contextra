@@ -27,6 +27,8 @@
 #![warn(missing_docs)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+/// Kanonischer Durability-Modus.
+pub mod durability;
 // ANCHOR[contextra-types:MOD-ERR]
 /// Fehlertypen und Fehler-Hierarchie für Contextra.
 pub mod error;
@@ -69,7 +71,9 @@ pub use ids::{ErasureId, FileId, GateId, Seq, StoreId, Timestamp};
 pub use refs::{CollectionRef, DocKey, OperatorRef, SubjectRef, TenantRef, MAX_REF_LEN};
 
 #[allow(deprecated)]
-pub use error::{ContextraError, HnswDeletionError, Result};
+pub use durability::DurabilityMode;
+#[allow(deprecated)]
+pub use error::{ContextraError, HnswDeletionError, PoisonCauseKind, Result};
 pub use error_dto::ContextraErrorDto;
 pub use model_fingerprint::ModelFingerprint;
 pub use retrieval_strategy::RetrievalStrategy;

@@ -29,10 +29,9 @@ fn check_writable_state(
     let current_cause = poison_state.load(std::sync::atomic::Ordering::SeqCst);
     let torn_ok = allow_when_torn && current_cause == PoisonCause::TornWrite.to_u8();
     if current_cause != 0 && !torn_ok {
-        let cause_enum = PoisonCause::from_u8(current_cause);
-        return Err(ContextraError::Storage(format!(
-            "WAL handle poisoned ({cause_enum:?}); requires explicit recovery or reload before further writes (E-FSYNC-1, INV-FSYNC-1)"
-        )));
+        // Unbekannter Code: fail-closed als divergierte Kette behandeln.
+        let cause = PoisonCause::from_u8(current_cause).unwrap_or(PoisonCause::HmacChainDiverged);
+        return Err(super::error::poisoned(cause));
     }
     Ok(if torn_ok { current_cause } else { 0 })
 }
@@ -55,9 +54,11 @@ async fn sync_file_or_poison(
             std::sync::atomic::Ordering::SeqCst,
             std::sync::atomic::Ordering::SeqCst,
         );
-        return Err(ContextraError::Storage(format!(
-            "WAL fsync failed, outcome unknown ({site:?}): simulated fsync failure (errno {errno})"
-        )));
+        return Err(super::error::outcome_unknown(
+            PoisonCause::FsyncFailed,
+            format!("WAL fsync failed, outcome unknown ({site:?}): simulated fsync failure (errno {errno})"
+        ),
+        ));
     }
 
     if let Err(e) = file.sync_all().await {
@@ -67,11 +68,14 @@ async fn sync_file_or_poison(
             std::sync::atomic::Ordering::SeqCst,
             std::sync::atomic::Ordering::SeqCst,
         );
-        return Err(ContextraError::Storage(format!(
-            "WAL fsync failed, outcome unknown ({site:?}) for {}: {}",
-            path.display(),
-            e
-        )));
+        return Err(super::error::outcome_unknown(
+            PoisonCause::FsyncFailed,
+            format!(
+                "WAL fsync failed, outcome unknown ({site:?}) for {}: {}",
+                path.display(),
+                e
+            ),
+        ));
     }
 
     Ok(())
@@ -93,10 +97,12 @@ async fn sync_dir_or_poison(
             std::sync::atomic::Ordering::SeqCst,
             std::sync::atomic::Ordering::SeqCst,
         );
-        return Err(ContextraError::Storage(format!(
-            "WAL fsync failed, outcome unknown ({:?}): simulated dir fsync failure (errno {errno})",
+        return Err(super::error::outcome_unknown(
+            PoisonCause::FsyncFailed,
+            format!("WAL fsync failed, outcome unknown ({:?}): simulated dir fsync failure (errno {errno})",
             SyncSite::SealDir
-        )));
+        ),
+        ));
     }
 
     if let Err(e) = io.sync_parent_dir(target).await {
@@ -106,7 +112,10 @@ async fn sync_dir_or_poison(
             std::sync::atomic::Ordering::SeqCst,
             std::sync::atomic::Ordering::SeqCst,
         );
-        return Err(e);
+        return Err(super::error::outcome_unknown(
+            PoisonCause::FsyncFailed,
+            format!("WAL dir fsync failed (SealDir): {e}"),
+        ));
     }
 
     Ok(())
@@ -557,8 +566,15 @@ impl Wal {
                             );
 
                             for ack in acks {
-                                let _ =
-                                    ack.send(Err(ContextraError::Storage(write_err.to_string())));
+                                let err = match cause {
+                                    // Ein Teil-Frame wird beim Replay verworfen und ist
+                                    // per Recovery behebbar.
+                                    PoisonCause::TornWrite => super::error::forward("", &write_err),
+                                    _ => {
+                                        super::error::outcome_unknown(cause, write_err.to_string())
+                                    }
+                                };
+                                let _ = ack.send(Err(err));
                             }
                             continue;
                         }
@@ -584,8 +600,7 @@ impl Wal {
 
                         if let Err(sync_err) = sync_res {
                             for ack in acks {
-                                let _ =
-                                    ack.send(Err(ContextraError::Storage(sync_err.to_string())));
+                                let _ = ack.send(Err(super::error::forward("", &sync_err)));
                             }
                             continue;
                         }
@@ -631,8 +646,9 @@ impl Wal {
                                     std::sync::atomic::Ordering::SeqCst,
                                     std::sync::atomic::Ordering::SeqCst,
                                 );
-                                return Err(ContextraError::Storage(
-                                    "Simulated WAL truncate I/O failure (fault injection)".into(),
+                                return Err(super::error::outcome_unknown(
+                                    PoisonCause::TruncateFailed,
+                                    "Simulated WAL truncate I/O failure (fault injection)",
                                 ));
                             }
 
@@ -646,11 +662,10 @@ impl Wal {
                                     std::sync::atomic::Ordering::SeqCst,
                                     std::sync::atomic::Ordering::SeqCst,
                                 );
-                                return Err(ContextraError::Storage(format!(
-                                    "WAL truncate failed for {}: {}",
-                                    path.display(),
-                                    e
-                                )));
+                                return Err(super::error::outcome_unknown(
+                                    PoisonCause::TruncateFailed,
+                                    format!("WAL truncate failed for {}: {}", path.display(), e),
+                                ));
                             }
 
                             sync_file_or_poison(
@@ -671,11 +686,14 @@ impl Wal {
                                     std::sync::atomic::Ordering::SeqCst,
                                     std::sync::atomic::Ordering::SeqCst,
                                 );
-                                return Err(ContextraError::Storage(format!(
-                                    "WAL seek after truncate failed for {}: {}",
-                                    path.display(),
-                                    e
-                                )));
+                                return Err(super::error::outcome_unknown(
+                                    PoisonCause::TruncateFailed,
+                                    format!(
+                                        "WAL seek after truncate failed for {}: {}",
+                                        path.display(),
+                                        e
+                                    ),
+                                ));
                             }
                             if offset < 4 {
                                 header_written.store(false, std::sync::atomic::Ordering::Release);
@@ -814,11 +832,14 @@ impl Wal {
                                         std::sync::atomic::Ordering::SeqCst,
                                         std::sync::atomic::Ordering::SeqCst,
                                     );
-                                    ContextraError::Storage(format!(
-                                        "WAL seek failed during migration for {}: {}",
-                                        path.display(),
-                                        e
-                                    ))
+                                    super::error::outcome_unknown(
+                                        PoisonCause::TruncateFailed,
+                                        format!(
+                                            "WAL seek failed during migration for {}: {}",
+                                            path.display(),
+                                            e
+                                        ),
+                                    )
                                 })?;
                                 file.set_len(0).await.map_err(|e| {
                                     let _ = poison_state.compare_exchange(
@@ -827,11 +848,14 @@ impl Wal {
                                         std::sync::atomic::Ordering::SeqCst,
                                         std::sync::atomic::Ordering::SeqCst,
                                     );
-                                    ContextraError::Storage(format!(
-                                        "WAL truncate failed during migration for {}: {}",
-                                        path.display(),
-                                        e
-                                    ))
+                                    super::error::outcome_unknown(
+                                        PoisonCause::TruncateFailed,
+                                        format!(
+                                            "WAL truncate failed during migration for {}: {}",
+                                            path.display(),
+                                            e
+                                        ),
+                                    )
                                 })?;
 
                                 file.write_all(&total_bytes).await.map_err(|e| {
@@ -841,11 +865,14 @@ impl Wal {
                                         std::sync::atomic::Ordering::SeqCst,
                                         std::sync::atomic::Ordering::SeqCst,
                                     );
-                                    ContextraError::Storage(format!(
-                                        "WAL migration write failed for {}: {}",
-                                        path.display(),
-                                        e
-                                    ))
+                                    super::error::outcome_unknown(
+                                        PoisonCause::WriteFailed,
+                                        format!(
+                                            "WAL migration write failed for {}: {}",
+                                            path.display(),
+                                            e
+                                        ),
+                                    )
                                 })?;
                                 file.flush().await.map_err(|e| {
                                     let _ = poison_state.compare_exchange(
@@ -854,11 +881,14 @@ impl Wal {
                                         std::sync::atomic::Ordering::SeqCst,
                                         std::sync::atomic::Ordering::SeqCst,
                                     );
-                                    ContextraError::Storage(format!(
-                                        "WAL migration flush failed for {}: {}",
-                                        path.display(),
-                                        e
-                                    ))
+                                    super::error::outcome_unknown(
+                                        PoisonCause::WriteFailed,
+                                        format!(
+                                            "WAL migration flush failed for {}: {}",
+                                            path.display(),
+                                            e
+                                        ),
+                                    )
                                 })?;
 
                                 sync_file_or_poison(

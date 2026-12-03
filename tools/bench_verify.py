@@ -402,7 +402,7 @@ def main() -> int:
                 _record(st)
 
         # 2. FSYNC SUITE
-        if "fsync" in suites and "contextra-durable-fs" in pkgs:
+        if "fsync" in suites and "contextra-store" in pkgs:
             print("=== Suite: fsync ===")
             step_idx += 1
             log_rel = f"logs/{step_idx:03d}_fsync_syscall_check.log"
@@ -412,7 +412,7 @@ def main() -> int:
                 _record({"schritt": "fsync_syscall_check", "gruppe": "fsync", "status": "SKIPPED", "rc": None, "sekunden": 0.0, "rss_mb": 0.0, "detail": "strace fehlt", "log": ""})
             else:
                 p_build = subprocess.run(
-                    ["cargo", "bench", "-p", "contextra-durable-fs", "--bench", "fs_bench", "--no-run", "--locked", "--message-format=json"],
+                    ["cargo", "bench", "-p", "contextra-store", "--bench", "lsm_commit_probe_bench", "--no-run", "--locked", "--message-format=json"],
                     cwd=root,
                     env=run_env,
                     capture_output=True,
@@ -425,16 +425,16 @@ def main() -> int:
                         m = json.loads(line)
                     except ValueError:
                         continue
-                    if m.get("reason") == "compiler-artifact" and m.get("executable") and m.get("target", {}).get("name") == "fs_bench":
+                    if m.get("reason") == "compiler-artifact" and m.get("executable") and m.get("target", {}).get("name") == "lsm_commit_probe_bench":
                         exe = m["executable"]
                 if p_build.returncode != 0 or not exe:
                     write_atomic(log_path, p_build.stdout + "\n" + p_build.stderr)
-                    _record({"schritt": "fsync_syscall_check", "gruppe": "fsync", "status": "FAIL", "rc": p_build.returncode, "sekunden": round(time.time() - t0, 1), "rss_mb": 0.0, "detail": "fs_bench Build fehlgeschlagen", "log": log_rel})
+                    _record({"schritt": "fsync_syscall_check", "gruppe": "fsync", "status": "FAIL", "rc": p_build.returncode, "sekunden": round(time.time() - t0, 1), "rss_mb": 0.0, "detail": "lsm_commit_probe_bench Build fehlgeschlagen", "log": log_rel})
                 else:
                     trace_file = outdir / "logs" / "strace_fsync.txt"
                     trace_file.unlink(missing_ok=True)
                     st_env = dict(run_env, LC_ALL="C")
-                    cmd = ["strace", "-f", "-T", "-o", str(trace_file), "-e", "trace=fsync,fdatasync,sync_file_range", exe, "--bench", "append_always_sync", "--warm-up-time", "0.3", "--measurement-time", "1", "--sample-size", "10", "--noplot"]
+                    cmd = ["strace", "-f", "-T", "-o", str(trace_file), "-e", "trace=fsync,fdatasync,sync_file_range", exe, "--bench", "single_writer_1put_per_commit", "--warm-up-time", "0.3", "--measurement-time", "1", "--sample-size", "10", "--noplot"]
                     p_run = subprocess.run(cmd, cwd=root, env=st_env, capture_output=True, text=True, timeout=600)
                     txt = read_text(trace_file)
                     write_atomic(log_path, f"$ {' '.join(cmd)}\nrc={p_run.returncode}\n{p_run.stdout[-1500:]}\n{p_run.stderr[-1500:]}\n\n{txt}")

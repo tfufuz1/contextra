@@ -2,169 +2,71 @@
 
 use contextra_store::wal::{Wal, WalConfig, WalFlusherConfig, WalOp};
 use contextra_types::TxId;
-use std::sync::mpsc;
+#[cfg(feature = "fault-injection")]
 use std::sync::Arc;
 use tempfile::TempDir;
 use tokio::fs;
+#[cfg(feature = "fault-injection")]
 use tokio::time::{timeout, Duration};
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[cfg(feature = "fault-injection")]
+#[tokio::test]
 async fn test_wal_try_append_backpressure_when_queue_full() {
     let tmp = TempDir::new().expect("temp dir");
-    let wal_path = tmp.path().join("wal_backpressure.log");
-
     let mut config = WalConfig::default();
     config.flusher_config = WalFlusherConfig {
         batch_window_micros: 0,
-        queue_capacity: 1, // Bounded channel capacity = 1
+        queue_capacity: 1,
+    };
+    let wal = Wal::open_with_config(tmp.path().join("wal_backpressure.log"), config)
+        .await
+        .expect("open wal");
+
+    let mut batches = Vec::new();
+    for seq in 1..=3u64 {
+        let op = WalOp::Put {
+            tx_id: TxId::new(seq),
+            key: format!("k{seq}").into_bytes(),
+            value: b"v".to_vec(),
+        };
+        let (batch, _) = wal.prepare_batch(vec![(op, seq)]).await.expect("prepare");
+        batches.push(batch);
+    }
+    let mut batches = batches.into_iter();
+    let (Some(b1), Some(b2), Some(b3)) = (batches.next(), batches.next(), batches.next()) else {
+        panic!("three batches");
     };
 
-    let wal = Arc::new(
-        Wal::open_with_config(&wal_path, config)
+    // Flusher mit batch1 vor dem `fsync` anhalten; batch2 füllt den Kanal (Kapazität 1).
+    let latch = contextra_store::wal::Latch::new();
+    let _hold = wal.faults().block_next_sync(latch.clone());
+    let (ack1, ack2) = {
+        let guard = wal.lock_truncate().await;
+        let ack1 = wal
+            .enqueue_append_batch_locked(b1, &guard)
             .await
-            .expect("open wal"),
-    );
+            .expect("enqueue 1");
+        latch.entered().await;
+        let ack2 = wal
+            .enqueue_append_batch_locked(b2, &guard)
+            .await
+            .expect("enqueue 2");
+        (ack1, ack2)
+    };
 
-    // 1. Write an initial confirmed batch so WAL file has a valid header + entry
-    let (batch_init, _) = wal
-        .prepare_batch(vec![(
-            WalOp::Put {
-                tx_id: TxId::new(100),
-                key: b"init_key".to_vec(),
-                value: b"init_val".to_vec(),
-            },
-            1,
-        )])
+    let err = wal
+        .try_append_batch(b3)
         .await
-        .expect("prepare batch init");
-
-    wal.append_batch(batch_init).await.expect("init append");
-
-    let file_size = fs::metadata(&wal_path).await.expect("metadata").len();
+        .expect_err("full queue must reject")
+        .to_string();
     assert!(
-        file_size > 0,
-        "WAL file must contain data for scan callback"
+        err.contains("WAL queue full (backpressure)"),
+        "Error message must indicate backpressure, got: {err}"
     );
 
-    let (batch1, _) = wal
-        .prepare_batch(vec![(
-            WalOp::Put {
-                tx_id: TxId::new(1),
-                key: b"k1".to_vec(),
-                value: b"v1".to_vec(),
-            },
-            2,
-        )])
-        .await
-        .expect("prepare batch 1");
-
-    let (batch2, _) = wal
-        .prepare_batch(vec![(
-            WalOp::Put {
-                tx_id: TxId::new(2),
-                key: b"k2".to_vec(),
-                value: b"v2".to_vec(),
-            },
-            3,
-        )])
-        .await
-        .expect("prepare batch 2");
-
-    let (batch3, _) = wal
-        .prepare_batch(vec![(
-            WalOp::Put {
-                tx_id: TxId::new(3),
-                key: b"k3".to_vec(),
-                value: b"v3".to_vec(),
-            },
-            4,
-        )])
-        .await
-        .expect("prepare batch 3");
-
-    let (in_scan_tx, in_scan_rx) = mpsc::channel();
-    let (resume_scan_tx, resume_scan_rx) = mpsc::channel();
-    let resume_scan_rx = Arc::new(std::sync::Mutex::new(resume_scan_rx));
-
-    let wal_scan = Arc::clone(&wal);
-
-    let scan_handle = std::thread::spawn(move || {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        rt.block_on(async move {
-            wal_scan
-                .scan_entries_with_callback(file_size, move |_seq, _entry, _pos| {
-                    let _ = in_scan_tx.send(());
-                    if let Ok(rx) = resume_scan_rx.lock() {
-                        let _ = rx.recv();
-                    }
-                    true
-                })
-                .await
-        })
-    });
-
-    in_scan_rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("flusher enters scan callback");
-
-    // Flusher is currently busy in Scan callback.
-    // 2. Task 1 calls enqueue_append_batch_locked(batch1): holds truncate_lock, sends batch1 to mpsc queue (occupies flusher buffer)
-    let wal_c1 = Arc::clone(&wal);
-    let (tx_in_enqueue1, rx_in_enqueue1) = mpsc::channel();
-    let (tx_resume_enqueue1, rx_resume_enqueue1) = mpsc::channel();
-    let rx_resume_enqueue1 = Arc::new(std::sync::Mutex::new(rx_resume_enqueue1));
-
-    let task_enqueue1 = tokio::spawn(async move {
-        let guard = wal_c1.lock_truncate().await;
-        let _ = tx_in_enqueue1.send(());
-        if let Ok(rx) = rx_resume_enqueue1.lock() {
-            let _ = rx.recv();
-        }
-        wal_c1.enqueue_append_batch_locked(batch1, &guard).await
-    });
-
-    rx_in_enqueue1
-        .recv_timeout(Duration::from_secs(5))
-        .expect("task_enqueue1 locked");
-
-    // 3. Task 2 calls enqueue_append_batch_locked(batch2): waits for truncate_lock
-    let wal_c2 = Arc::clone(&wal);
-    let task_enqueue2 = tokio::spawn(async move {
-        let guard = wal_c2.lock_truncate().await;
-        wal_c2.enqueue_append_batch_locked(batch2, &guard).await
-    });
-
-    tokio::time::sleep(Duration::from_millis(20)).await;
-
-    // Release task 1 so it sends batch1 into mpsc queue (fills 1/1 capacity) and drops truncate_lock
-    let _ = tx_resume_enqueue1.send(());
-
-    let enqueue1_res = task_enqueue1.await.expect("task_enqueue1 join");
-    assert!(enqueue1_res.is_ok(), "enqueue batch1 must succeed");
-
-    // Task 2 now acquires truncate_lock and sends batch2 into mpsc queue (now full)
-    let enqueue2_res = task_enqueue2.await.expect("task_enqueue2 join");
-    assert!(enqueue2_res.is_ok(), "enqueue batch2 must succeed");
-
-    // 4. Call try_append_batch(batch3) on full queue: must fail immediately with Backpressure
-    let res = wal.try_append_batch(batch3).await;
-    assert!(
-        res.is_err(),
-        "try_append_batch on full WAL queue must return Err(Backpressure)"
-    );
-
-    let err_msg = res.unwrap_err().to_string();
-    assert!(
-        err_msg.contains("WAL queue full (backpressure)"),
-        "Error message must indicate backpressure, got: {}",
-        err_msg
-    );
-
-    let _ = resume_scan_tx.send(());
-    let _ = scan_handle.join().unwrap();
+    latch.release();
+    ack1.await.expect("ack 1").expect("append 1");
+    ack2.await.expect("ack 2").expect("append 2");
 }
 
 #[cfg(feature = "fault-injection")]

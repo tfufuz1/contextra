@@ -106,6 +106,22 @@ impl Default for CacheDirective {
     }
 }
 
+/// Ursache eines vergifteten Persistenz-Handles (`R-4`, `INV-FSYNC-1`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
+pub enum PoisonCauseKind {
+    /// `fsync` von Datei oder Verzeichnis ist fehlgeschlagen. Irreversibel.
+    FsyncFailed,
+    /// Ein Schreib- oder Flush-Aufruf ist fehlgeschlagen. Irreversibel.
+    WriteFailed,
+    /// Eine Dateikürzung ist fehlgeschlagen. Irreversibel.
+    TruncateFailed,
+    /// Die HMAC-Kette ist divergiert. Irreversibel.
+    HmacChainDiverged,
+    /// Unvollständiger Frame am Dateiende. Durch Recovery behebbar.
+    TornWrite,
+}
+
 /// Convenience alias for `Result<T, ContextraError>`.
 // ANCHOR[contextra-types:ERR-004]
 pub type Result<T> = std::result::Result<T, ContextraError>;
@@ -380,6 +396,41 @@ pub enum ContextraError {
     /// Zugriff auf Daten, die einem Erase-Auftrag unterliegen. Absichtlich ohne Details.
     #[error("Operation rejected: target is subject to erasure")]
     Erased,
+
+    /// The persistence handle is poisoned and rejects further writes (`R-4`).
+    ///
+    /// Nothing was written by the rejected operation.
+    #[error("WAL handle poisoned ({cause:?}); requires explicit recovery or reload before further writes (E-FSYNC-1, INV-FSYNC-1)")]
+    Poisoned {
+        /// Why the handle was poisoned.
+        cause: PoisonCauseKind,
+    },
+
+    /// A write or sync failed after data may already have reached the medium.
+    ///
+    /// The operation may or may not be visible after reopening; callers must not
+    /// assume either outcome.
+    #[error("Durability outcome unknown ({cause:?}): {detail}")]
+    DurabilityOutcomeUnknown {
+        /// Failure class that left the outcome open.
+        cause: PoisonCauseKind,
+        /// Operating system or call site context.
+        detail: String,
+    },
+
+    /// Another holder owns the exclusive lock on the data directory.
+    #[error("Datenverzeichnis bereits in Benutzung: {path}")]
+    AlreadyLocked {
+        /// Locked path.
+        path: String,
+    },
+
+    /// The platform cannot synchronise directory entries.
+    #[error("Directory sync is unavailable on this platform: {path}")]
+    DirSyncUnavailable {
+        /// Directory that could not be synchronised.
+        path: String,
+    },
 }
 
 impl ContextraError {

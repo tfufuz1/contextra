@@ -92,10 +92,7 @@ async fn test_hyperedge_cascade_crash_recovery() {
             .unwrap();
 
         // Inject simulated I/O crash
-        vfs.set_config(FaultConfig {
-            fail_all: true,
-            ..Default::default()
-        });
+        vfs.set_config(FaultConfig { fail_all: true });
         vfs.trigger_crash();
 
         assert!(vfs.read_file(dummy_path).is_err());

@@ -7,6 +7,12 @@ async fn test_empty_key_file_returns_error() {
     let dir = tempdir().unwrap();
     let key_path = dir.path().join(".wal_integrity_key");
     tokio::fs::write(&key_path, b"").await.unwrap(); // Simulate crash: 0-byte file
+    #[cfg(unix)]
+    std::fs::set_permissions(
+        &key_path,
+        std::os::unix::fs::PermissionsExt::from_mode(0o600),
+    )
+    .expect("chmod key");
     let result = Wal::open(&dir.path().join("wal.log")).await;
     assert!(
         result.is_err(),
