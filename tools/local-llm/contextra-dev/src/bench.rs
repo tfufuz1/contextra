@@ -10,10 +10,8 @@
 use crate::engine::{ContextraDevEngine, StoredChunk};
 use crate::ollama::{known_embedding_dim, LocalOllamaClient, LocalOllamaEmbedder};
 use crate::thermal::ThermalGuard;
-use ahash::AHashSet;
 use anyhow::{Context, Result};
 use contextra_ports::{Clock, EmbeddingProvider, SystemClock};
-use contextra_rank::{mean_reciprocal_rank, recall_at_k};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
@@ -572,26 +570,21 @@ fn compute_retrieval_metrics(
     let mut r3_sum = 0.0f64;
     let mut r5_sum = 0.0f64;
     let mut latencies_us = Vec::with_capacity(runs.len());
-    let mut rel_sets: Vec<AHashSet<&str>> = Vec::with_capacity(runs.len());
+    let mut rr_sum = 0.0f64;
 
     for (retrieved, expected, us) in runs {
         latencies_us.push(*us);
-        let mut rel = AHashSet::new();
-        rel.insert(*expected);
-        r1_sum += f64::from(recall_at_k(retrieved, &rel, 1));
-        r3_sum += f64::from(recall_at_k(retrieved, &rel, 3));
-        r5_sum += f64::from(recall_at_k(retrieved, &rel, 5));
-        rel_sets.push(rel);
+        // Genau ein relevantes Dokument je Frage: Recall@k = Treffer in Top-k, RR = 1/Rang.
+        if let Some(pos) = retrieved.iter().position(|id| id == expected) {
+            r1_sum += f64::from(u8::from(pos < 1));
+            r3_sum += f64::from(u8::from(pos < 3));
+            r5_sum += f64::from(u8::from(pos < 5));
+            rr_sum += 1.0 / (pos as f64 + 1.0);
+        }
     }
 
-    let mrr_inputs: Vec<(&[String], &AHashSet<&str>)> = runs
-        .iter()
-        .zip(rel_sets.iter())
-        .map(|((ret, _, _), rel)| (ret.as_slice(), rel))
-        .collect();
-    let mrr = f64::from(mean_reciprocal_rank(&mrr_inputs));
-
     let n = runs.len().max(1) as f64;
+    let mrr = rr_sum / n;
     latencies_us.sort_by(|a, b| a.total_cmp(b));
     let p50_idx = latencies_us.len() / 2;
     let p95_idx = (latencies_us.len().saturating_mul(95) / 100)
