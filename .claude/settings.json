@@ -29,9 +29,6 @@
       "Bash(python3 tools/check_no_global_faults.py:*)",
       "Bash(bash tools/check_release_without_fault_code.sh:*)",
       "Bash(bash tools/check_git_hygiene.sh:*)",
-      "Bash(bash .agents/skills/contextra-crate-architecture/scripts/check_crate_deps.sh:*)",
-      "Bash(python3 .agents/skills/contextra-skill-engineering/scripts/audit_skills.py:*)",
-      "Bash(python3 .agents/skills/contextra-skill-engineering/scripts/sync_claude_bridge.py:*)",
       "mcp__contextra-local-dev__contextra_dev_status",
       "mcp__contextra-local-dev__contextra_dev_search",
       "mcp__contextra-local-dev__contextra_dev_ask"
@@ -46,8 +43,7 @@
       "Edit(/capabilities.toml)",
       "Edit(/rust-toolchain.toml)",
       "Edit(/benchmarks/contextra-bench/baseline_metrics.json)",
-      "Edit(/benchmarks/contextra-bench/baseline_recall.json)",
-      "Edit(/.claude/agents/**)"
+      "Edit(/benchmarks/contextra-bench/baseline_recall.json)"
     ],
     "deny": [
       "Read(**/.wal_integrity_key)",
