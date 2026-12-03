@@ -5,6 +5,7 @@
 //! bei alten Snapshots und Shard-übergreifendes Wasserstand-Tracking.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(deprecated)] // Vertrag von validate_and_record bleibt geprüft
 
 use contextra_mvcc::error::ContextraError;
 use contextra_mvcc::ssi::{ReadSet, SequenceLogSsiValidator, SsiValidator};

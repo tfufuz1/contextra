@@ -22,6 +22,8 @@ mod ssi_coarsening_proptest;
 mod ssi_determinism_proptest;
 #[path = "ssi_forget_and_bounds.rs"]
 mod ssi_forget_and_bounds;
+#[path = "ssi_forget_oracle.rs"]
+mod ssi_forget_oracle;
 #[path = "ssi_hardening.rs"]
 mod ssi_hardening;
 #[path = "ssi_metrics_observability.rs"]

@@ -5,6 +5,8 @@
 //! - Unter `--cfg contextra_loom` (E-44): Exhaustive Permutation aller Thread-Interleavings.
 //! - Unter Standard-Cargo: Paralleler Multi-Thread-Stresstest über 16 Worker-Threads.
 
+#![allow(deprecated)] // Vertrag von validate_and_record bleibt geprüft
+
 #[cfg(contextra_loom)]
 mod loom_tests {
     use contextra_mvcc::tx_buffer::TxBufferConfig;
@@ -311,6 +313,61 @@ mod loom_tests {
             buffer.discard_kv(tx);
             assert_eq!(buffer.staged_status(b"k"), None);
             assert_eq!(buffer.staged_bytes(), 0);
+        });
+    }
+
+    fn read_of(key: &[u8], snapshot: u64) -> ReadSet {
+        let mut set = ReadSet::new();
+        set.record_read(key, snapshot);
+        set
+    }
+
+    // Rücknahme einer Registrierung lässt den älteren Commit desselben Schlüssels nie verschwinden.
+    #[test]
+    fn test_loom_registration_drop_vs_validate_keeps_older_conflict() {
+        model(|| {
+            let ssi = SequenceLogSsiValidator::new();
+            ssi.record_commit_keys_with_seq([(b"k".as_slice(), 7)]);
+            let registration = ssi
+                .validate_and_register(
+                    TxId::new(1),
+                    &ReadSet::new(),
+                    [(bytes::Bytes::from_static(b"k"), 12)],
+                )
+                .unwrap();
+            let reader = ssi.clone();
+            let t1 = thread::spawn(move || drop(registration));
+            let t2 = thread::spawn(move || {
+                assert!(reader.validate(TxId::new(2), &read_of(b"k", 6)).is_err());
+            });
+            t1.join().unwrap();
+            t2.join().unwrap();
+            assert!(ssi.validate(TxId::new(3), &read_of(b"k", 6)).is_err());
+            assert!(ssi.validate(TxId::new(3), &read_of(b"k", 7)).is_ok());
+        });
+    }
+
+    // Ein Prune parallel zu validate_and_register darf keinen veralteten Snapshot durchlassen.
+    #[test]
+    fn test_loom_validate_and_register_vs_prune_is_fail_closed() {
+        model(|| {
+            let ssi = SequenceLogSsiValidator::new();
+            ssi.record_commit_keys_with_seq([(b"k".as_slice(), 11)]);
+            let committer = ssi.clone();
+            let pruner = ssi.clone();
+            let t1 = thread::spawn(move || {
+                let result = committer.validate_and_register(
+                    TxId::new(1),
+                    &read_of(b"k", 10),
+                    [(bytes::Bytes::from_static(b"w"), 13)],
+                );
+                assert!(result.is_err());
+            });
+            let t2 = thread::spawn(move || {
+                pruner.prune_through(12);
+            });
+            t1.join().unwrap();
+            t2.join().unwrap();
         });
     }
 }

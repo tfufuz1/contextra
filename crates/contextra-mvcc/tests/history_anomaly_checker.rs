@@ -10,6 +10,7 @@
 //! - Brute-Force-Serialisierbarkeitsprüfung: Jede von SSI zugelassene Historie ist serialisierbar.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(deprecated)] // Vertrag von validate_and_record bleibt geprüft
 
 use contextra_mvcc::ssi::{ReadSet, SequenceLogSsiValidator, SsiValidator};
 use contextra_mvcc::types::TOMBSTONE_BIT;
