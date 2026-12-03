@@ -820,8 +820,33 @@ async fn run_concurrent_differential(tasks_ops: Vec<Vec<SimpleOp>>) -> Result<()
     Ok(())
 }
 
+/// Fallzahl: `PROPTEST_CASES` (Nightly: 500), sonst der kleine PR-Default.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Opt-in-Schalter für den Nightly-Tiefenlauf"
+)]
+fn cases(default: u32) -> u32 {
+    std::env::var("PROPTEST_CASES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
+}
+
+/// Operationen je Large-Value-Fall; der Zustandsvergleich wächst quadratisch.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Opt-in-Schalter für den Nightly-Tiefenlauf"
+)]
+fn large_op_count() -> std::ops::Range<usize> {
+    if std::env::var_os("CONTEXTRA_DEEP_TESTS").is_some() {
+        200..250
+    } else {
+        40..50
+    }
+}
+
 proptest! {
-    #![proptest_config(ProptestConfig { max_shrink_iters: 256, ..ProptestConfig::with_cases(500) })]
+    #![proptest_config(ProptestConfig { max_shrink_iters: 256, ..ProptestConfig::with_cases(cases(12)) })]
     #[test]
     fn differential_lsm_vs_redb(
         ops in prop::collection::vec(op_strategy(), 1..200).prop_map(Ops)
@@ -837,7 +862,7 @@ proptest! {
     #![proptest_config(ProptestConfig { max_shrink_iters: 8, ..ProptestConfig::with_cases(2) })]
     #[test]
     fn differential_redb_under_memory_pressure_large_values(
-        ops in prop::collection::vec(op_strategy_large(), 200..250).prop_map(Ops)
+        ops in prop::collection::vec(op_strategy_large(), large_op_count()).prop_map(Ops)
     ) {
         let rt = tokio::runtime::Runtime::new().map_err(|e| TestCaseError::fail(e.to_string()))?;
         rt.block_on(async {

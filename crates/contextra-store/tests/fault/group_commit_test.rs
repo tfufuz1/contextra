@@ -80,9 +80,8 @@ async fn test_group_commit_200_parallel_tasks_durability_and_replay_parity() {
     }
 }
 
-#[cfg(feature = "fault-injection")]
+#[cfg(feature = "test-hooks")]
 #[tokio::test]
-#[cfg(feature = "fault-injection")]
 async fn test_group_commit_mid_batch_fsync_failure_atomicity() {
     use contextra_store::wal::{Action, TxMatch};
     use contextra_types::ContextraError;
@@ -90,7 +89,7 @@ async fn test_group_commit_mid_batch_fsync_failure_atomicity() {
     let tmp = TempDir::new().expect("temp dir");
     let config = LsmConfig {
         path: tmp.path().to_path_buf(),
-        group_commit_window_micros: 2_000, // 2ms window to reliably collect multiple tasks into a single batch
+        group_commit_window_micros: 60_000_000, // Batch bildet sich unter dem Linger-Hold
         ..Default::default()
     };
 
@@ -109,6 +108,7 @@ async fn test_group_commit_mid_batch_fsync_failure_atomicity() {
         .faults()
         .arm(TxMatch::Tx(10), Action::Fail(std::io::ErrorKind::Other));
 
+    let hold = storage.hold_group_commit_linger();
     let barrier = Arc::new(tokio::sync::Barrier::new(10));
     let mut set = tokio::task::JoinSet::new();
 
@@ -126,6 +126,11 @@ async fn test_group_commit_mid_batch_fsync_failure_atomicity() {
             storage_clone.commit(tx).await
         });
     }
+
+    while storage.queued_followers() < 9 {
+        tokio::task::yield_now().await;
+    }
+    drop(hold);
 
     let mut err_count = 0;
     while let Some(res) = set.join_next().await {

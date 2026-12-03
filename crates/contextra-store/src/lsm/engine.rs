@@ -303,6 +303,26 @@ impl LsmStorage {
         &self.wal_faults
     }
 
+    /// Hält Group-Commit-Leader im Linger, bis der Guard fällt (oder das Fenster abläuft).
+    ///
+    /// Der Guard zählt als zusätzlicher laufender Commit; so bilden Tests Batches ohne
+    /// Zeitannahmen. `close()` wartet, solange er lebt.
+    #[cfg(any(feature = "fault-injection", feature = "test-hooks"))]
+    pub fn hold_group_commit_linger(&self) -> LingerHold<'_> {
+        self.in_flight_commits
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        LingerHold(self)
+    }
+
+    /// Anzahl der Follower in der aktuell offenen Group-Commit-Queue.
+    #[cfg(any(feature = "fault-injection", feature = "test-hooks"))]
+    pub fn queued_followers(&self) -> usize {
+        self.pending_commit_queue
+            .lock()
+            .as_ref()
+            .map_or(0, |q| q.requests.len())
+    }
+
     /// Returns the accumulated total memory budget tracking drift in bytes caused by
     /// unbudgeted memtable puts during commit when memory limit was exceeded.
     pub fn budget_tracking_drift_bytes(&self) -> u64 {
@@ -644,4 +664,19 @@ async fn list_wal_files(
         .collect();
     wal_files.sort();
     Ok(Some(wal_files))
+}
+
+/// Guard aus [`LsmStorage::hold_group_commit_linger`].
+#[cfg(any(feature = "fault-injection", feature = "test-hooks"))]
+#[must_use = "der Linger wird beim Drop sofort wieder freigegeben"]
+pub struct LingerHold<'a>(&'a LsmStorage);
+
+#[cfg(any(feature = "fault-injection", feature = "test-hooks"))]
+impl Drop for LingerHold<'_> {
+    fn drop(&mut self) {
+        self.0
+            .in_flight_commits
+            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        self.0.commit_join_notify.notify_waiters();
+    }
 }

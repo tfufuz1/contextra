@@ -16,7 +16,7 @@ async fn test_follower_timeout_chain_integrity() {
 
     let config = LsmConfig {
         path: path.clone(),
-        group_commit_window_micros: 200_000, // 200ms window
+        group_commit_window_micros: 60_000_000, // nur der Hold beendet den Linger
         tx_timeout: std::time::Duration::from_millis(10), // Short 10ms follower timeout
         ..Default::default()
     };
@@ -38,24 +38,26 @@ async fn test_follower_timeout_chain_integrity() {
         .await
         .unwrap();
 
+    // Der Hold hält den Leader deterministisch im Linger.
+    let hold = storage.hold_group_commit_linger();
     let st1 = Arc::clone(&storage);
     let leader_handle = tokio::spawn(async move { st1.commit(tx1).await });
+    // Current-Thread-Runtime: der Leader läuft bis zum Linger, bevor der Follower startet.
+    tokio::task::yield_now().await;
 
-    // Small delay to ensure Leader sets up queue and enters window wait
-    tokio::time::sleep(std::time::Duration::from_millis(2)).await;
-
-    // Follower Tx 2 enters queue while Leader is sleeping in 200ms window
-    let st2 = Arc::clone(&storage);
-    let follower_handle = tokio::spawn(async move { st2.commit(tx2).await });
-
-    let res2 = follower_handle.await.unwrap();
+    let res2 = storage.commit(tx2).await;
     assert!(
-        res2.is_err(),
-        "Follower with 10ms tx_timeout should time out while Leader waits in 200ms window"
+        matches!(
+            res2,
+            Err(contextra_types::ContextraError::CommitTimeout { .. })
+        ),
+        "Follower must time out while the leader lingers: {res2:?}"
     );
+    assert_eq!(storage.queued_followers(), 0, "follower must be withdrawn");
+    drop(hold);
 
     let res1 = leader_handle.await.unwrap();
-    assert!(res1.is_ok(), "Leader commit must succeed");
+    assert!(res1.is_ok(), "Leader commit must succeed: {res1:?}");
 
     // Subsequent Tx 3 commits
     let tx3 = TxId::new(3);
@@ -63,6 +65,7 @@ async fn test_follower_timeout_chain_integrity() {
     storage.commit(tx3).await.unwrap();
 
     // Reopen store to verify WAL replay has NO HMAC chain breakage!
+    storage.close().await.unwrap();
     drop(storage);
 
     let config_reopen = LsmConfig {

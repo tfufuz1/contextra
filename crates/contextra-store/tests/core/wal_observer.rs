@@ -166,6 +166,8 @@ async fn test_observer_group_commit_path() {
     let obs = Arc::new(TestObserver::new(1, Arc::clone(&invocations)));
 
     storage.register_observer(obs);
+    // Kein Fail-Open durch Maschinenlast: geprüft wird die Zustellung, nicht die Latenz.
+    storage.set_max_observer_latency(std::time::Duration::from_secs(30));
 
     let storage_clone = Arc::clone(&storage);
     let h1 = tokio::spawn(async move {

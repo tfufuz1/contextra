@@ -1,6 +1,6 @@
 // FILE-CONTEXT
 // ZWECK: Runtime stall test for WAL recovery replay to detect non-linear (O(n²)) complexity regressions.
-// INVARIANTEN: Replay throughput across subsequent windows MUST NOT drop below 50% of the baseline throughput (first 10%).
+// INVARIANTEN: Replay throughput across subsequent windows (median) MUST NOT drop below 50% of the baseline throughput (first 10%).
 // STAND: TS:2026-09-26T00:00:00Z
 
 #![allow(
@@ -111,34 +111,20 @@ async fn test_wal_recovery_linear_throughput_no_runtime_stall() {
 
     let min_allowed_throughput = baseline_throughput * 0.50;
 
-    let mut prev_instant = timestamps[0].1;
-    for (idx, (count, instant)) in timestamps.iter().enumerate().skip(1) {
-        let window_duration = instant.duration_since(prev_instant);
-        let window_secs = window_duration.as_secs_f64();
-        let window_throughput = (WINDOW_SIZE as f64) / window_secs.max(1e-6);
-
-        // Print debug window performance
-        println!(
-            "Window {} (up to entry {}): {:.2?} ({:.0} entries/s vs baseline {:.0} entries/s)",
-            idx + 1,
-            count,
-            window_duration,
-            window_throughput,
-            baseline_throughput
-        );
-
-        // Allow microsecond-level timing noise if window completed in under 2ms
-        if window_duration.as_millis() > 2 {
-            assert!(
-                window_throughput >= min_allowed_throughput,
-                "WAL replay runtime stall detected in window {} (up to entry {}): throughput {:.0} entries/s dropped below 50% of baseline throughput {:.0} entries/s",
-                idx + 1,
-                count,
-                window_throughput,
-                baseline_throughput
-            );
-        }
-
-        prev_instant = *instant;
-    }
+    // Median statt Einzelfenster: ein Scheduling-/Swap-Ausreißer ist kein Befund, eine
+    // superlineare Komplexität drückt dagegen mehr als die Hälfte aller Fenster.
+    let mut throughputs: Vec<f64> = timestamps
+        .windows(2)
+        .map(|pair| {
+            let secs = pair[1].1.duration_since(pair[0].1).as_secs_f64();
+            (WINDOW_SIZE as f64) / secs.max(1e-6)
+        })
+        .collect();
+    println!("window throughputs: {throughputs:.0?}, baseline {baseline_throughput:.0}");
+    throughputs.sort_by(f64::total_cmp);
+    let median = throughputs[throughputs.len() / 2];
+    assert!(
+        median >= min_allowed_throughput,
+        "WAL replay runtime stall: median throughput {median:.0} entries/s dropped below 50% of baseline {baseline_throughput:.0} entries/s"
+    );
 }

@@ -20,10 +20,13 @@ mod commit_rollback_batch_scoped;
 mod disk_full_during_write;
 mod failed_commit_seq_gap_restart;
 mod fault_instance_isolation;
+mod flusher_poison_drain;
 mod fsync_timeout_rollback;
 #[cfg(feature = "test-hooks")]
 mod group_commit_fault_injection;
 mod group_commit_flush_race;
+#[cfg(feature = "test-hooks")]
+mod group_commit_follower_timeout_chain;
 mod group_commit_overlapping_batch_rollback;
 mod group_commit_test;
 mod group_commit_timeout;

@@ -345,50 +345,56 @@ mod tests {
         let _ = handle.await;
     }
 
-    #[tokio::test]
-    async fn test_blocking_pool_load_triggers_pressure() {
-        let monitor = SystemPressureMonitor::new(Duration::from_millis(20));
-        let _clock = monitor.clock.clone();
-        let mut rx = monitor.pressure_rx.clone();
-        let cancellation = CancellationToken::new();
-        let cancel_token = cancellation.clone();
+    #[test]
+    fn test_blocking_pool_load_triggers_pressure() {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .max_blocking_threads(1)
+            .build()
+            .expect("runtime")
+            .block_on(async {
+                let monitor = SystemPressureMonitor::new(Duration::from_millis(20));
+                let _clock = monitor.clock.clone();
+                let mut rx = monitor.pressure_rx.clone();
+                let cancellation = CancellationToken::new();
+                let cancel_token = cancellation.clone();
 
-        let handle = tokio::spawn(async move {
-            monitor.run(cancel_token, || 0, || 10, 10).await;
-        });
+                let handle = tokio::spawn(async move {
+                    monitor.run(cancel_token, || 0, || 10, 10).await;
+                });
 
-        // Spawn blocking tasks to saturate default 512 max blocking pool threads
-        let mut handles = Vec::new();
-        for _ in 0..512 {
-            handles.push(tokio::task::spawn_blocking(|| {
-                std::thread::sleep(Duration::from_millis(150));
-            }));
-        }
+                // Den einzigen Blocking-Thread belegen, bis der Test ihn freigibt.
+                let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+                let handles = vec![tokio::task::spawn_blocking(move || {
+                    let _ = release_rx.recv();
+                })];
 
-        // Wait for SystemPressureMonitor to detect blocking queue delay/saturation
-        let mut reacted = false;
-        let start_nanos = _clock.monotonic_nanos();
-        while _clock.monotonic_nanos().saturating_sub(start_nanos) < 2_000_000_000 {
-            if rx.changed().await.is_ok() {
-                let p = rx.borrow().clone();
-                if p.blocking_util > BLOCKING_UTIL_ELEVATED
-                    || p.pressure_level != PressureLevel::Normal
-                {
-                    reacted = true;
-                    break;
+                // Wait for SystemPressureMonitor to detect blocking queue delay/saturation
+                let mut reacted = false;
+                let start_nanos = _clock.monotonic_nanos();
+                while _clock.monotonic_nanos().saturating_sub(start_nanos) < 2_000_000_000 {
+                    if rx.changed().await.is_ok() {
+                        let p = rx.borrow().clone();
+                        if p.blocking_util > BLOCKING_UTIL_ELEVATED
+                            || p.pressure_level != PressureLevel::Normal
+                        {
+                            reacted = true;
+                            break;
+                        }
+                    }
                 }
-            }
-        }
 
-        assert!(
-            reacted,
-            "SystemPressureMonitor should react to simulated blocking pool saturation"
-        );
+                assert!(
+                    reacted,
+                    "SystemPressureMonitor should react to simulated blocking pool saturation"
+                );
 
-        cancellation.cancel();
-        let _ = handle.await;
-        for h in handles {
-            let _ = h.await;
-        }
+                cancellation.cancel();
+                let _ = handle.await;
+                drop(release_tx);
+                for h in handles {
+                    let _ = h.await;
+                }
+            });
     }
 }

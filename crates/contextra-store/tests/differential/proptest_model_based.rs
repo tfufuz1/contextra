@@ -132,7 +132,7 @@ proptest! {
         cases: std::env::var("PROPTEST_CASES")
             .ok()
             .and_then(|v| v.parse().ok())
-            .unwrap_or(200),
+            .unwrap_or(12),
         ..ProptestConfig::default()
     })]
     #[test]

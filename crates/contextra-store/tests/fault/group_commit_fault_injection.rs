@@ -14,7 +14,7 @@ async fn test_group_commit_fault_injection_all_participants_fail() {
         path: tmp.path().to_path_buf(),
         memtable_size_limit: 64 * 1024 * 1024,
         max_ram_mb: 512,
-        group_commit_window_micros: 10_000, // 10ms window to gather all tasks in a single batch
+        group_commit_window_micros: 60_000_000, // Batch bildet sich unter dem Linger-Hold
         ..Default::default()
     };
 
@@ -31,6 +31,7 @@ async fn test_group_commit_fault_injection_all_participants_fail() {
         .await
         .expect("put base");
     storage.commit(tx1).await.expect("commit base");
+    let hold = storage.hold_group_commit_linger();
 
     // Replace WAL file handle with read-only handle to force append_batch failure
     #[cfg(feature = "fault-injection")]
@@ -54,6 +55,11 @@ async fn test_group_commit_fault_injection_all_participants_fail() {
             (i, commit_res)
         });
     }
+
+    while storage.queued_followers() < num_tasks as usize - 1 {
+        tokio::task::yield_now().await;
+    }
+    drop(hold);
 
     let mut fail_count = 0;
     while let Some(res) = set.join_next().await {
