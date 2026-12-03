@@ -9,6 +9,10 @@ description = "Contextra — Binary `contextra` (Grundgerüst, D-48/D-65)"
 [package.metadata.contextra]
 ring = "4"
 
+[lib]
+# Der Paketname `contextra` gehört der Fassade; die Bibliothek heißt `contextra_cli`.
+name = "contextra_cli"
+
 [[bin]]
 name = "contextra"
 path = "src/main.rs"
