@@ -41,6 +41,9 @@ lib.rs (Re-Exports & Crate-Doku)
   - `CommittedWrites { keys: AHashMap<Vec<u8>, u64>, seq_index: BTreeMap<u64, SeqBucket> }` + `pruned_through: AtomicU64`.
   - **Zustandsübergang bei `validate_and_record`:** Unter **einem** Write-Lock auf `committed_writes`: (1) Prüfe `read_set.min_snapshot_seq() >= pruned_through`, (2) Prüfe exakte Keys & `SeqBucket::Exact`/`Coarsened` ab `snapshot_seq + 1`, (3) Registriere `write_keys` bei `commit_seq`, (4) Falls `tracked_count() > max_tracked_keys`, vergröbere älteste `Exact`-Buckets (`coarsen_keys_to_prefixes`).
 
+- **Vergröberte Buckets (`WP-03` A):** `Coarsened` führt `seq_lo..=seq_hi`. `forget_from(first)` entfernt ihn nur bei `seq_lo >= first`, sonst bleibt er konservativ. Ein Insert in einen vergröberten Bucket geht vollständig in dessen Präfixe ein. `keys` hält je Schlüssel die größte registrierte Sequenz.
+- **Prune-Grenze (M-1):** Aufrufer übergeben `min(tx_buffer.min_read_snapshot(), snapshot_registry.min_for_compaction(visible_seq))`, nie `min_active_seqno()` (Sentinel `u64::MAX` wird abgewiesen).
+
 ## 4. Concurrency-, Lock- & Durability-Modell
 - **Totale Lock-Hierarchie (`INV-LOCK-ORDER-1`, `src/lib.rs`):**
   1. Externe Dokument-/Key-Locks (außerhalb `contextra-mvcc`)
