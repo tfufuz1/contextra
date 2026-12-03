@@ -19,7 +19,7 @@
 
 ## 1. Baseline & Evidenz (`HEAD b792f7f32`, Basis-Analyse `7c4f50b80`)
 
-*(Hinweis zum Fortschritt seit `7c4f50b80`: Commit `faa991a9d` hat `Cargo.toml:8` auf `autotests = false` umgestellt und `tests/integration.rs` sowie `tests/isolation_tests.rs` gebündelt (`[[test]] = 2`); `lib.rs:70` und `WP-02`–`WP-05` bleiben offen.)*
+*(Fortschritt: Die Binary-Konsolidierung kam mit `faa991a9d` (`autotests = false`, `[[test]] = 2`); Doctest-`?` und Doku-Korrekturen am 2026-12-03 auf Basis `abd2b820e`. `WP-01` ist abgeschlossen, `WP-02`–`WP-05` sind offen. Die Baseline unten beschreibt den älteren Stand `7c4f50b80`.)*
 
 Quelle: `evidence/bench-20261201T030735Z-868a64362/` (`summary.md`, `results.csv`, `logs/{002,012,037,038,045}*`) und Quelltextprüfung am `HEAD 7c4f50b80`:
 
@@ -131,7 +131,7 @@ WP-01 (R0.1: autotests = false ≤ 6 Binaries, Doctest-Fix)
 
 ## 5. Detail-Arbeitspakete (`WP-xx`)
 
-### `WP-01` — Test-Binary-Konsolidierung (`R0.1`, `R-9`, `G-04`)
+### `WP-01` — Test-Binary-Konsolidierung (`R0.1`, `R-9`, `G-04`) — **ERLEDIGT 2026-12-03** (2 statt ≤ 6 Binaries; Dateiliste unten ist historisch)
 - **Ziel:** Reduktion der Integrations-Test-Binaries von 17 auf **≤ 6** Binaries (`002_workspace_metadata.log`: `20` → `≤ 9` Ziele) und Beseitigung des Doctest-`.unwrap()` (`src/lib.rs:70`).
 - **Datei-Scope:**
   - **Modify:** `Cargo.toml` (`autotests = false`, `[[test]]`-Deklarationen), `src/lib.rs:70` (`buffer.stage(...)?.` in `no_run`-/`Result`-Doctest), `tests/` (Konsolidierung in `tests/ssi_suite.rs`, `tests/tx_buffer_suite.rs`, `tests/snapshot_suite.rs`, `tests/isolation_and_anomaly_suite.rs`, `tests/proptests_suite.rs`, `tests/loom_suite.rs` — Beibehaltung von `history_anomaly_checker`, `ssi_write_skew`, `isolation_tests`, `loom_snapshot_registry` als Module/Entrypoints).
