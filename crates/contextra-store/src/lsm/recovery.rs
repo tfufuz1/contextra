@@ -720,6 +720,7 @@ impl LsmStorage {
             flush_counter: Arc::clone(&flush_counter),
             segment_counter: Arc::clone(&segment_counter),
             keep_alive: lifetime.keep_alive(),
+            spawner: lifetime.spawner(),
         });
 
         let storage = Self {

@@ -141,6 +141,22 @@ impl StoreSpawner {
         self.cancel.clone()
     }
 
+    /// Führt `future` losgelöst vom Aufrufer zu Ende (WP-T2): Wird der Aufrufer verworfen,
+    /// läuft der Task weiter; `close()` wartet auf ihn. Für Abschnitte, die Platte und
+    /// Speicher gemeinsam ändern und deshalb nicht halb ausgeführt werden dürfen.
+    pub(crate) fn run_to_completion<F>(&self, future: F) -> tokio::task::JoinHandle<F::Output>
+    where
+        F: Future + Send + 'static,
+        F::Output: Send + 'static,
+    {
+        let lock_share = Arc::clone(&self.dir_lock);
+        self.tracker.spawn(async move {
+            let output = future.await;
+            drop(lock_share);
+            output
+        })
+    }
+
     /// Spawnt `future` im Tracker; der Task hält die Verzeichnissperre bis zu seinem Ende.
     pub(crate) fn spawn<F>(&self, future: F)
     where

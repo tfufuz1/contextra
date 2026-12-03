@@ -10,6 +10,7 @@ use std::time::Instant;
 
 // ANCHOR[contextra-graph:TESTS-HUB-NODE-BENCHMARK-001]
 #[tokio::test]
+#[ignore = "measurement only, no assertions; run: cargo test --release -p contextra-graph --test integration hub_node -- --ignored --nocapture"]
 async fn test_hub_node_bfs_scaling_benchmark() {
     println!("\n=== HUB-NODE BFS TRAVERSAL SCALING BENCHMARK ===");
     println!("Evaluating peak queue/visited size, memory overhead, and CPU latency across hub out-degrees\n");

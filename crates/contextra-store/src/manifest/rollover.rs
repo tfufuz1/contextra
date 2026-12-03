@@ -107,6 +107,10 @@ impl Manifest {
 
         let mut renamed = false;
         let mut rename_attempted = false;
+        let mut swap_guard = PoisonOnDrop {
+            flag: &self.is_poisoned,
+            armed: false,
+        };
         let rollover_res: Result<()> = async {
             let mut header = Vec::with_capacity(5);
             header.extend_from_slice(super::core::MANIFEST_HEADER_MAGIC);
@@ -116,6 +120,9 @@ impl Manifest {
             write_durable_temp(&self.io, &tmp_path, header).await?;
 
             rename_attempted = true;
+            // Abbruchsicherheit (WP-T2): Ab hier zeigt `self.file` womöglich auf die ersetzte
+            // Datei. Wird das Future vor dem Handle-Tausch verworfen, vergiftet der Guard.
+            swap_guard.armed = true;
             self.io.rename(&tmp_path, &self.path).await.map_err(|e| {
                 ContextraError::Storage(format!(
                     "Failed to rename temporary MANIFEST from {:?} to {:?}: {e}",
@@ -144,6 +151,7 @@ impl Manifest {
             })??;
 
             self.file.lock().replace_file(reopened_file, len);
+            swap_guard.armed = false;
             Ok(())
         }
         .await;
@@ -180,5 +188,125 @@ impl Manifest {
         );
 
         Ok(true)
+    }
+}
+
+/// Vergiftet das Manifest beim Drop, solange `armed` (Fehler oder Abbruch beim Handle-Tausch).
+struct PoisonOnDrop<'a> {
+    flag: &'a std::sync::atomic::AtomicBool,
+    armed: bool,
+}
+
+impl Drop for PoisonOnDrop<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            self.flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+}
+
+#[cfg(test)]
+mod cancel_tests {
+    use super::*;
+    use crate::io_seam::RealFs;
+    use crate::manifest::ManifestEntry;
+    use contextra_ports::vfs::{Vfs, VfsFile};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    /// Hält `sync_dir` an, solange scharf geschaltet: nach dem `rename` des Rollovers.
+    #[derive(Default)]
+    struct HoldingFs {
+        armed: AtomicBool,
+        reached: AtomicBool,
+    }
+
+    impl Vfs for HoldingFs {
+        fn open(&self, p: &Path, o: &VfsOpenOptions) -> Result<Box<dyn VfsFile>> {
+            RealFs.open(p, o)
+        }
+        fn read(&self, p: &Path) -> Result<Vec<u8>> {
+            RealFs.read(p)
+        }
+        fn write_atomic(&self, p: &Path, d: &[u8]) -> Result<()> {
+            RealFs.write_atomic(p, d)
+        }
+        fn create_dir_all(&self, p: &Path) -> Result<()> {
+            RealFs.create_dir_all(p)
+        }
+        fn remove_file(&self, p: &Path) -> Result<()> {
+            RealFs.remove_file(p)
+        }
+        fn rename(&self, f: &Path, t: &Path) -> Result<()> {
+            RealFs.rename(f, t)
+        }
+        fn read_dir(&self, p: &Path) -> Result<Vec<std::path::PathBuf>> {
+            RealFs.read_dir(p)
+        }
+        fn exists(&self, p: &Path) -> Result<bool> {
+            RealFs.exists(p)
+        }
+        fn len(&self, p: &Path) -> Result<u64> {
+            RealFs.len(p)
+        }
+        fn set_readonly(&self, p: &Path) -> Result<()> {
+            RealFs.set_readonly(p)
+        }
+        fn list_dir(&self, p: &Path) -> Result<Vec<String>> {
+            RealFs.list_dir(p)
+        }
+        fn sync_dir(&self, p: &Path) -> Result<()> {
+            if self.armed.load(Ordering::SeqCst) {
+                self.reached.store(true, Ordering::SeqCst);
+                while self.armed.load(Ordering::SeqCst) {
+                    std::thread::yield_now();
+                }
+            }
+            RealFs.sync_dir(p)
+        }
+    }
+
+    fn add(name: &str) -> ManifestEntry {
+        ManifestEntry::Add {
+            path: name.into(),
+            max_tx: 1,
+        }
+    }
+
+    /// Nach einem zwischen `rename` und Handle-Tausch abgebrochenen Rollover darf kein
+    /// Append mehr als erfolgreich gelten, der beim nächsten Laden fehlt.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn cancelled_rollover_never_loses_acknowledged_appends() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("MANIFEST");
+        let fs = Arc::new(HoldingFs::default());
+        let manifest = Arc::new(
+            Manifest::open_with_io(&path, StoreIo::new(Arc::clone(&fs) as Arc<dyn Vfs>))
+                .await
+                .expect("open"),
+        );
+        manifest.append(&add("sst-a.sst")).await.expect("append");
+
+        fs.armed.store(true, Ordering::SeqCst);
+        let task = tokio::spawn({
+            let manifest = Arc::clone(&manifest);
+            async move { manifest.maybe_rollover(0).await }
+        });
+        while !fs.reached.load(Ordering::SeqCst) {
+            tokio::task::yield_now().await;
+        }
+        task.abort();
+        assert!(task.await.expect_err("aborted").is_cancelled());
+        fs.armed.store(false, Ordering::SeqCst);
+
+        let acknowledged = manifest.append(&add("sst-b.sst")).await.is_ok();
+        let live = Manifest::load(&path).await.expect("load");
+        let has_b = Manifest::reconstruct_valid_sstables(&live)
+            .iter()
+            .any(|(p, _)| p.ends_with("sst-b.sst"));
+        assert!(
+            !acknowledged || has_b,
+            "bestätigter Append nach abgebrochenem Rollover verloren"
+        );
     }
 }

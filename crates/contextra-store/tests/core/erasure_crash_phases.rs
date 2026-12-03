@@ -681,6 +681,8 @@ async fn cancelled_purge_in_wal_cut_finishes_on_its_own() {
     let entries = Manifest::load(&manifest).await.expect("load manifest");
     let mut copies = Vec::new();
     for (path, _) in Manifest::reconstruct_valid_sstables(&entries) {
+        // Manifest-Pfade sind relativ zum Datenverzeichnis.
+        let path = fx.dir.path().join(path);
         let reader = SstableReader::open(&path, Arc::new(BlockCache::new(10)))
             .await
             .expect("open sst");

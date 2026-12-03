@@ -60,8 +60,6 @@ mod leiden_reference_validation;
 mod path_rag_at_snapshot;
 #[path = "persistence_test.rs"]
 mod persistence_test;
-#[path = "ppr_alloc_test.rs"]
-mod ppr_alloc_test;
 #[path = "ppr_cost_model_selection.rs"]
 mod ppr_cost_model_selection;
 #[path = "ppr_reference_validation.rs"]

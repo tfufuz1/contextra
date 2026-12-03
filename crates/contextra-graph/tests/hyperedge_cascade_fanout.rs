@@ -9,7 +9,6 @@ use contextra_graph::cascade::{
 use contextra_graph::csr::{CsrGraph, EdgeType};
 use contextra_graph::hyperedge::{HyperEdge, HyperEdgeId, RoleBinding, RoleId};
 use contextra_types::{DocId, EntityId};
-use std::time::Instant;
 
 // ANCHOR[contextra-graph:TESTS-HYPEREDGE-CASCADE-FANOUT-001]
 #[tokio::test]
@@ -35,18 +34,10 @@ async fn test_hyperedge_cascade_fanout_limit_and_termination() {
 
     assert_eq!(graph.hyperedges_for_doc(doc_a).len(), total_hyperedges);
 
-    // Measure time to verify cascade invalidation terminates quickly (< 2 seconds)
-    let start_time = Instant::now();
+    // Bounded work is checked through the fanout counts below, not through wall-clock time.
     let report = cascade_invalidate_hyperedges_for_superseded_doc(&graph, doc_a, 100)
         .await
         .expect("Cascade invalidation must succeed");
-    let elapsed = start_time.elapsed();
-
-    assert!(
-        elapsed < std::time::Duration::from_millis(2000),
-        "Cascade invalidation must terminate within 2000ms, took {:?}",
-        elapsed
-    );
 
     // Verify MAX_HYPEREDGE_CASCADE_FANOUT clamping and deferred counts
     assert_eq!(

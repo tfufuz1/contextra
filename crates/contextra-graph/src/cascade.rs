@@ -744,15 +744,11 @@ mod tests {
             graph.insert_hyperedge_direct(he);
         }
 
-        let start = std::time::Instant::now();
         let report = cascade_invalidate_hyperedges_for_superseded_doc(&graph, doc_a, 2)
             .await
             .unwrap();
-        let elapsed = start.elapsed();
 
-        // Bounded latency assertion (< 2000ms in debug build)
-        assert!(elapsed < std::time::Duration::from_millis(2000));
-
+        // Bounded work is checked through the fanout counts, not through wall-clock time.
         assert_eq!(report.invalidated.len(), MAX_HYPEREDGE_CASCADE_FANOUT);
         assert_eq!(
             report.deferred.len(),

@@ -60,3 +60,9 @@ harness = false
 [[test]]
 name = "integration"
 path = "tests/integration.rs"
+
+# Eigenes Binary: der Test zählt Allokationen prozessweit über einen `#[global_allocator]`.
+# Parallel laufende Tests im selben Prozess würden mitgezählt. Hier keine weiteren Tests ergänzen.
+[[test]]
+name = "ppr_alloc"
+path = "tests/ppr_alloc_test.rs"

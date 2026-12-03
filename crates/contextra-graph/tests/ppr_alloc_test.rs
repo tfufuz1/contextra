@@ -1,6 +1,17 @@
+#![cfg(not(loom))]
 #![allow(unsafe_code)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
 //! PPR Allocation Profiling and Correctness Benchmark Test for contextra-graph
 //! Verifies allocation reduction in Personalized PageRank (PPR) before and after optimization.
+//!
+//! Runs as its own test binary and must stay its only test: the counters are process-wide.
 
 use contextra_graph::{CsrGraph, PprContext};
 use contextra_types::{Entity, EntityId, PprConfig};
