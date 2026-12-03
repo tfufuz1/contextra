@@ -42,7 +42,6 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
-use tokio::sync::Mutex;
 
 const DEFAULT_RESERVE_BYTES: u64 = 64 * 1024;
 const DEFAULT_MAX_OPEN_JOBS: u32 = 64;
@@ -285,7 +284,7 @@ pub struct StoreErasureKernel {
     deps: OnceLock<StoreDeps>,
     gate: Arc<StoreGate>,
     pending: Arc<PendingDelete>,
-    state: Arc<Mutex<KernelState>>,
+    state: Arc<crate::lsm::lock_order::OrderedMutex<KernelState>>,
     /// Synchroner Snapshot für `open_jobs()` und `status()` ohne `.await` auf Rang 150.
     status_cache: Arc<parking_lot::RwLock<BTreeMap<ErasureId, ErasureStatus>>>,
     open_views_cache: Arc<parking_lot::RwLock<Vec<JobView>>>,
@@ -429,7 +428,10 @@ impl StoreErasureKernel {
                 deps: OnceLock::new(),
                 gate,
                 pending,
-                state: Arc::new(Mutex::new(ks)),
+                state: Arc::new(crate::lsm::lock_order::OrderedMutex::new(
+                    crate::lsm::lock_order::RANK_ERASURE_KERNEL,
+                    ks,
+                )),
                 status_cache: Arc::new(parking_lot::RwLock::new(BTreeMap::new())),
                 open_views_cache: Arc::new(parking_lot::RwLock::new(Vec::new())),
                 sealed_flags_cache: Arc::new(parking_lot::RwLock::new(BTreeMap::new())),
@@ -496,7 +498,10 @@ impl StoreErasureKernel {
             deps: OnceLock::new(),
             gate,
             pending,
-            state: Arc::new(Mutex::new(ks)),
+            state: Arc::new(crate::lsm::lock_order::OrderedMutex::new(
+                crate::lsm::lock_order::RANK_ERASURE_KERNEL,
+                ks,
+            )),
             status_cache: Arc::new(parking_lot::RwLock::new(status_map)),
             open_views_cache: Arc::new(parking_lot::RwLock::new(open_views)),
             sealed_flags_cache: Arc::new(parking_lot::RwLock::new(sealed_flags)),

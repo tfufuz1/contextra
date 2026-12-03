@@ -787,6 +787,7 @@ dependencies = [
  "contextra-crypto",
  "contextra-mvcc",
  "contextra-ports",
+ "contextra-sync",
  "contextra-sys",
  "contextra-testkit",
  "contextra-types",

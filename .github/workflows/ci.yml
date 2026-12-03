@@ -99,7 +99,7 @@ jobs:
           cargo test -p contextra-mvcc --locked --release --test loom_snapshot_registry
       - name: Loom (contextra-store)
         env:
-          RUSTFLAGS: --cfg loom
+          RUSTFLAGS: --cfg contextra_loom
         run: cargo test -p contextra-store --locked --release --test loom_gate
       - name: Install nightly + Miri
         run: |

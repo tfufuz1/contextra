@@ -116,7 +116,7 @@ async fn rollback_contention_poisons_handle() -> contextra_types::Result<()> {
 
     // Hold last_hmac lock to simulate contention
     let hmac_lock = wal.last_hmac_lock_for_test();
-    let lock_guard = hmac_lock.lock().await;
+    let lock_guard = hmac_lock.lock();
 
     // rollback_hmac_sync cannot acquire lock -> returns false
     let rollback_ok = wal.rollback_hmac_sync(prev_hmac);

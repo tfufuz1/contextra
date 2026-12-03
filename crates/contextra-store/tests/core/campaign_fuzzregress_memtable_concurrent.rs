@@ -89,7 +89,7 @@ fn test_concurrent_memtable_out_of_order_writes_deterministic() {
     assert_eq!(latest_entries.len(), 5);
 }
 
-#[cfg(loom)]
+#[cfg(contextra_loom)]
 mod loom_tests {
     use bytes::Bytes;
     use contextra_store::memtable::MemTable;

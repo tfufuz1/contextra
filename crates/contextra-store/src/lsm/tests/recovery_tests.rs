@@ -180,6 +180,7 @@ async fn test_rollback_with_sstables() {
     } else {
         "NO SSTABLES".into()
     };
+    drop(ssts);
     assert_eq!(
         val2,
         Some(bytes::Bytes::from_static(b"v2")),

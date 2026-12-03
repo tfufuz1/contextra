@@ -79,12 +79,12 @@ impl PoisonCause {
 /// Echtes Dateisystem **ausschließlich** für Schlüssel-, UUID- und Migrationsmarker-Dateien
 /// (`hmac.rs`). Diese brauchen `hard_link` (race-freie Erzeugung), Modus `0600` und ACLs, was
 /// der `Vfs`-Port nicht abbildet. Die WAL-Datendatei läuft vollständig über `StoreIo`.
-#[cfg(not(loom))]
+#[cfg(not(contextra_loom))]
 pub(crate) mod secure_fs {
     pub use tokio::fs::*;
 }
 
-#[cfg(loom)]
+#[cfg(contextra_loom)]
 #[allow(dead_code)] // allow: Loom-Mock von secure_fs, nur Teilmenge wird genutzt
 pub(crate) mod secure_fs {
     use std::path::Path;
@@ -493,7 +493,7 @@ pub struct Wal {
     pub(crate) allow_legacy_integrity_key_fallback: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) legacy_key_used: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) was_legacy_rekeyed: Arc<std::sync::atomic::AtomicBool>,
-    pub(crate) last_hmac: Arc<tokio::sync::Mutex<[u8; 32]>>,
+    pub(crate) last_hmac: Arc<parking_lot::Mutex<[u8; 32]>>,
     /// `true`: dieses Segment ist `MFW4` (ohne HMAC-Kette).
     pub(crate) v4: Arc<std::sync::atomic::AtomicBool>,
     /// `false`: Appends ohne `fsync` (`Buffered`).
@@ -501,7 +501,7 @@ pub struct Wal {
     pub(crate) flusher_tx: std::sync::RwLock<Option<tokio::sync::mpsc::Sender<WalCommand>>>,
     pub(crate) flusher_task: std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
     pub(crate) sealed: Arc<std::sync::atomic::AtomicBool>,
-    pub truncate_lock: Arc<tokio::sync::Mutex<()>>,
+    pub truncate_lock: Arc<crate::lsm::lock_order::OrderedMutex<()>>,
     pub(crate) poison_state: Arc<std::sync::atomic::AtomicU8>,
     /// Anzahl aktiver `Append`-Aufrufe (D-04: ermoeglicht sofortiges Sync bei Einzel-Writer).
     pub(crate) in_flight_appends: Arc<std::sync::atomic::AtomicUsize>,
@@ -727,14 +727,17 @@ impl Wal {
             )),
             legacy_key_used: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             was_legacy_rekeyed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            last_hmac: Arc::new(tokio::sync::Mutex::new([0u8; 32])),
+            last_hmac: Arc::new(parking_lot::Mutex::new([0u8; 32])),
             v4: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             sync_appends: true,
             flusher_tx: std::sync::RwLock::new(None),
             flusher_task: std::sync::Mutex::new(None),
             keep_alive: None,
             sealed: Arc::new(std::sync::atomic::AtomicBool::new(true)),
-            truncate_lock: Arc::new(tokio::sync::Mutex::new(())),
+            truncate_lock: Arc::new(crate::lsm::lock_order::OrderedMutex::new(
+                crate::lsm::lock_order::RANK_WAL_TRUNCATE,
+                (),
+            )),
             poison_state: Arc::new(std::sync::atomic::AtomicU8::new(0)),
             in_flight_appends: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             telemetry: telemetry::new_cell(),
@@ -878,14 +881,17 @@ impl Wal {
             )),
             legacy_key_used: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             was_legacy_rekeyed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            last_hmac: Arc::new(tokio::sync::Mutex::new([0u8; 32])),
+            last_hmac: Arc::new(parking_lot::Mutex::new([0u8; 32])),
             v4: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             sync_appends: config.sync_appends,
             flusher_tx: std::sync::RwLock::new(None),
             flusher_task: std::sync::Mutex::new(None),
             keep_alive: config.keep_alive.clone(),
             sealed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            truncate_lock: Arc::new(tokio::sync::Mutex::new(())),
+            truncate_lock: Arc::new(crate::lsm::lock_order::OrderedMutex::new(
+                crate::lsm::lock_order::RANK_WAL_TRUNCATE,
+                (),
+            )),
             poison_state: Arc::new(std::sync::atomic::AtomicU8::new(0)),
             in_flight_appends: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             telemetry: telemetry::new_cell(),
@@ -969,7 +975,7 @@ impl Wal {
                     );
                     wal.truncate(verified_end, last_hmac).await?;
                 } else {
-                    let mut guard = wal.last_hmac.lock().await;
+                    let mut guard = wal.last_hmac.lock();
                     *guard = last_hmac;
                 }
             }
@@ -1212,14 +1218,14 @@ impl Wal {
             .unwrap_or(1);
         self.next_wal_seq
             .store(verified_next_seq, std::sync::atomic::Ordering::SeqCst);
-        let mut hmac_guard = self.last_hmac.lock().await;
+        let mut hmac_guard = self.last_hmac.lock();
         *hmac_guard = verified_hmac;
 
         Ok(())
     }
 }
 
-#[cfg(loom)]
+#[cfg(contextra_loom)]
 impl Wal {
     pub fn open_loom() -> Self {
         let wal = Self {
@@ -1234,14 +1240,17 @@ impl Wal {
             )),
             legacy_key_used: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             was_legacy_rekeyed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            last_hmac: Arc::new(tokio::sync::Mutex::new([0u8; 32])),
+            last_hmac: Arc::new(parking_lot::Mutex::new([0u8; 32])),
             v4: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             sync_appends: true,
             flusher_tx: std::sync::RwLock::new(None),
             flusher_task: std::sync::Mutex::new(None),
             keep_alive: None,
             sealed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            truncate_lock: Arc::new(tokio::sync::Mutex::new(())),
+            truncate_lock: Arc::new(crate::lsm::lock_order::OrderedMutex::new(
+                crate::lsm::lock_order::RANK_WAL_TRUNCATE,
+                (),
+            )),
             poison_state: Arc::new(std::sync::atomic::AtomicU8::new(0)),
             in_flight_appends: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             telemetry: telemetry::new_cell(),

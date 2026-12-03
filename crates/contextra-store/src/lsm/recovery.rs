@@ -16,7 +16,6 @@ use contextra_ports::{ResourceBudget, ResourceTracker};
 use contextra_types::{ContextraError, Result, TxId, TOMBSTONE_BIT};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use tokio::sync::RwLock;
 
 // Temp-Dateizaehler liegt in `crate::util` (ungegatet, von `wal` mitbenutzt).
 pub(crate) use crate::util::next_temp_file_counter;
@@ -618,7 +617,10 @@ impl LsmStorage {
         }
 
         sstables.sort_by_key(|sst| sst.metadata().max_seq & !TOMBSTONE_BIT);
-        let sstables = Arc::new(RwLock::new(sstables));
+        let sstables = Arc::new(crate::lsm::lock_order::OrderedRwLock::new(
+            crate::lsm::lock_order::RANK_SSTABLES_RWLOCK,
+            sstables,
+        ));
 
         if !manifest_exists {
             let ssts_read = sstables.read().await;
@@ -629,7 +631,7 @@ impl LsmStorage {
                     max_tx: sst.metadata().max_tx_id,
                 });
             }
-            let initial_wal_hmac = *wal.last_hmac.lock().await;
+            let initial_wal_hmac = *wal.last_hmac.lock();
             add_entries.push(crate::manifest::ManifestEntry::WalCheckpoint {
                 hmac: initial_wal_hmac,
             });
@@ -674,7 +676,10 @@ impl LsmStorage {
                 .await;
         });
 
-        let catalog_mutex = Arc::new(tokio::sync::Mutex::new(()));
+        let catalog_mutex = Arc::new(crate::lsm::lock_order::OrderedMutex::new(
+            crate::lsm::lock_order::RANK_CATALOG_MUTEX,
+            (),
+        ));
         let mut compaction_engine_builder = CompactionEngine::new(
             config.compaction.clone(),
             Arc::clone(&snapshot_registry),
@@ -719,16 +724,28 @@ impl LsmStorage {
                 .with_metrics_sink(Arc::clone(&metrics_sink_container)),
         );
 
-        let state = Arc::new(RwLock::new(LsmState {
-            memtable: Arc::new(memtable),
-            immutable_memtables: Vec::new(),
-        }));
-        let wal_lock = Arc::new(RwLock::new(Arc::new(wal)));
+        let state = Arc::new(crate::lsm::lock_order::OrderedRwLock::new(
+            crate::lsm::lock_order::RANK_STATE_RWLOCK,
+            LsmState {
+                memtable: Arc::new(memtable),
+                immutable_memtables: Vec::new(),
+            },
+        ));
+        let wal_lock = Arc::new(crate::lsm::lock_order::OrderedRwLock::new(
+            crate::lsm::lock_order::RANK_WAL_PTR_RWLOCK,
+            Arc::new(wal),
+        ));
         let next_seq_no = Arc::new(AtomicU64::new(max_seq.saturating_add(1)));
         let last_committed_tx = Arc::new(AtomicU64::new(max_tx));
         let last_applied_seq = Arc::new(AtomicU64::new(max_seq));
-        let commit_mutex = Arc::new(tokio::sync::Mutex::new(()));
-        let flush_mutex = Arc::new(tokio::sync::Mutex::new(()));
+        let commit_mutex = Arc::new(crate::lsm::lock_order::OrderedMutex::new(
+            crate::lsm::lock_order::RANK_COMMIT_MUTEX,
+            (),
+        ));
+        let flush_mutex = Arc::new(crate::lsm::lock_order::OrderedMutex::new(
+            crate::lsm::lock_order::RANK_FLUSH_MUTEX,
+            (),
+        ));
         let pending_sealed_wals = Arc::new(tokio::sync::Mutex::new(Vec::new()));
         let flush_counter = Arc::new(AtomicU64::new(
             max_wal_id.map(|m| m.saturating_add(1)).unwrap_or(0),
@@ -799,7 +816,7 @@ impl LsmStorage {
             commit_join_notify: tokio::sync::Notify::new(),
             wal_queue_depth,
             pressure_rx,
-            intent_locks: std::sync::Mutex::new(std::collections::BTreeMap::new()),
+            intent_locks: parking_lot::Mutex::new(std::collections::BTreeMap::new()),
             observer_registry: super::observer::ObserverRegistry::new(),
             clock: clock_lock,
             ssi_validator: Arc::clone(&default_ssi_val)
@@ -1082,7 +1099,10 @@ impl LsmStorage {
             .store(target_tx.inner(), Ordering::SeqCst);
 
         {
-            let mut locks = self.intent_locks.lock().unwrap_or_else(|e| e.into_inner());
+            let mut locks = crate::lsm::lock_order::ranked(
+                crate::lsm::lock_order::RANK_DOCUMENT_INTENT,
+                || self.intent_locks.lock(),
+            );
             locks.retain(|_, v| v.inner() <= target_tx.inner());
         }
 

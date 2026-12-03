@@ -163,7 +163,11 @@ impl MemTable {
         if !is_valid_range_bounds(start, end) {
             return;
         }
-        let guards: [_; SHARD_COUNT] = std::array::from_fn(|i| self.shard_at(i).entries.read());
+        let guards: [_; SHARD_COUNT] = std::array::from_fn(|i| {
+            crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_MEMTABLE_SHARDS, || {
+                self.shard_at(i).entries.read()
+            })
+        });
         let mut heap = BinaryHeap::with_capacity(SHARD_COUNT);
         for guard in &guards {
             let mut rest = guard.range::<[u8], _>((start, end));
@@ -233,7 +237,10 @@ impl MemTable {
     pub fn put(&self, key: Bytes, value: Bytes, seq_no: u64, tx_id: u64) {
         let additional_size = key.len() + value.len() + STAGING_ENTRY_OVERHEAD_BYTES;
         let shard_idx = Self::shard_for(&key);
-        let mut entries = self.shard_at(shard_idx).entries.write();
+        let mut entries =
+            crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_MEMTABLE_SHARDS, || {
+                self.shard_at(shard_idx).entries.write()
+            });
 
         let versions = entries.entry(key).or_insert_with(|| Vec::with_capacity(2));
         let raw_seq = seq_no & !TOMBSTONE_BIT;
@@ -307,7 +314,10 @@ impl MemTable {
         let mut has_entries = false;
 
         for shard in &self.shards {
-            let mut entries = shard.entries.write();
+            let mut entries = crate::lsm::lock_order::ranked(
+                crate::lsm::lock_order::RANK_MEMTABLE_SHARDS,
+                || shard.entries.write(),
+            );
             entries.retain(|key, versions| {
                 versions.retain(|(_seq, val, tx)| {
                     if *tx == tx_id {
@@ -360,7 +370,10 @@ impl MemTable {
         let mut has_entries = false;
 
         for shard in &self.shards {
-            let mut entries = shard.entries.write();
+            let mut entries = crate::lsm::lock_order::ranked(
+                crate::lsm::lock_order::RANK_MEMTABLE_SHARDS,
+                || shard.entries.write(),
+            );
             entries.retain(|key, versions| {
                 versions.retain(|(seq, val, tx)| {
                     let raw_seq = *seq & !TOMBSTONE_BIT;
@@ -399,7 +412,10 @@ impl MemTable {
     /// Retrieves the latest value and sequence number by key.
     pub fn get(&self, key: &[u8]) -> Option<(Bytes, u64)> {
         let shard_idx = Self::shard_for(key);
-        let entries = self.shard_at(shard_idx).entries.read();
+        let entries =
+            crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_MEMTABLE_SHARDS, || {
+                self.shard_at(shard_idx).entries.read()
+            });
         entries
             .get(key)
             .and_then(|versions| versions.last().map(|(seq, val, _tx)| (val.clone(), *seq)))
@@ -409,7 +425,10 @@ impl MemTable {
     /// and bounded by maximum transaction ID for Snapshot Isolation.
     pub fn get_at_seq(&self, key: &[u8], seq_no: u64, max_tx: u64) -> Option<(Bytes, u64, u64)> {
         let shard_idx = Self::shard_for(key);
-        let entries = self.shard_at(shard_idx).entries.read();
+        let entries =
+            crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_MEMTABLE_SHARDS, || {
+                self.shard_at(shard_idx).entries.read()
+            });
         let versions = entries.get(key)?;
 
         use contextra_types::{TxId, TOMBSTONE_BIT};
@@ -467,7 +486,12 @@ impl MemTable {
     /// atomic snapshot, but this method is only called on the flush guard
     /// path which is a rare, single-threaded check.
     pub fn is_empty(&self) -> bool {
-        self.shards.iter().all(|s| s.entries.read().is_empty())
+        self.shards.iter().all(|s| {
+            crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_MEMTABLE_SHARDS, || {
+                s.entries.read()
+            })
+            .is_empty()
+        })
     }
 
     /// Iterates over all entries (all versions) in sorted key order.
@@ -532,7 +556,10 @@ impl MemTable {
         let max_seq = seq_no & !TOMBSTONE_BIT;
 
         for shard in &self.shards {
-            let entries = shard.entries.read();
+            let entries = crate::lsm::lock_order::ranked(
+                crate::lsm::lock_order::RANK_MEMTABLE_SHARDS,
+                || shard.entries.read(),
+            );
             for (k, versions) in
                 entries.range::<[u8], _>((Bound::Included(prefix), Bound::Unbounded))
             {
@@ -605,7 +632,10 @@ impl MemTable {
         let max_seq = seq_no & !TOMBSTONE_BIT;
 
         for shard in &self.shards {
-            let entries = shard.entries.read();
+            let entries = crate::lsm::lock_order::ranked(
+                crate::lsm::lock_order::RANK_MEMTABLE_SHARDS,
+                || shard.entries.read(),
+            );
             for (k, versions) in entries.range::<[u8], _>((start, end)) {
                 let mut best_version: Option<(&Bytes, u64)> = None;
                 for (seq, val, tx) in versions {
@@ -642,14 +672,28 @@ impl MemTable {
     /// Iterates over only the latest version of each key in sorted key order.
     /// Returns (Key, Value, SeqNo, TxId).
     pub fn iter_latest(&self) -> Vec<(Bytes, Bytes, u64, u64)> {
-        let estimated_entries: usize = self.shards.iter().map(|s| s.entries.read().len()).sum();
+        let estimated_entries: usize = self
+            .shards
+            .iter()
+            .map(|s| {
+                crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_MEMTABLE_SHARDS, || {
+                    s.entries.read()
+                })
+                .len()
+            })
+            .sum();
         self.collect_sorted(true, estimated_entries)
     }
 
     /// Returns entry count for each shard (used for testing shard distribution).
     #[doc(hidden)]
     pub fn shard_entry_counts(&self) -> [usize; SHARD_COUNT] {
-        std::array::from_fn(|i| self.shard_at(i).entries.read().len())
+        std::array::from_fn(|i| {
+            crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_MEMTABLE_SHARDS, || {
+                self.shard_at(i).entries.read()
+            })
+            .len()
+        })
     }
 
     /// Panikfreier Shard-Zugriff. `shard_for` liefert stets `< SHARD_COUNT`;

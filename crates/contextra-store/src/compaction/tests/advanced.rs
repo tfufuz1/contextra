@@ -198,11 +198,10 @@ async fn test_compaction_swap_maintains_shadowing_order_without_restart() {
     .await;
 
     // SSTable list in memory in max_seq ascending order: [A (10), C (15), B (20)]
-    let sstables = Arc::new(RwLock::new(vec![
-        Arc::clone(&sst_a),
-        Arc::clone(&sst_c),
-        Arc::clone(&sst_b),
-    ]));
+    let sstables = Arc::new(crate::lsm::lock_order::OrderedRwLock::new(
+        crate::lsm::lock_order::RANK_SSTABLES_RWLOCK,
+        vec![Arc::clone(&sst_a), Arc::clone(&sst_c), Arc::clone(&sst_b)],
+    ));
 
     // Select candidates to compact A and B (e.g. tier/fallback selection or explicit input list)
     // Here we compact input_ssts = [sst_a, sst_b] into M (max_seq = 20)
@@ -321,11 +320,10 @@ async fn test_phantom_data_after_partial_compaction() {
     )
     .await;
 
-    let _sstables = Arc::new(tokio::sync::RwLock::new(vec![
-        Arc::clone(&sst1),
-        Arc::clone(&sst2),
-        Arc::clone(&sst3),
-    ]));
+    let _sstables = Arc::new(crate::lsm::lock_order::OrderedRwLock::new(
+        crate::lsm::lock_order::RANK_SSTABLES_RWLOCK,
+        vec![Arc::clone(&sst1), Arc::clone(&sst2), Arc::clone(&sst3)],
+    ));
 
     // min_snapshot_seq is 100 (high enough that 20 would normally be GC'd)
     let engine = Arc::new(engine);
@@ -543,7 +541,10 @@ async fn test_compaction_cancellation() {
         )),
         None,
     ));
-    let sstables = Arc::new(tokio::sync::RwLock::new(Vec::new()));
+    let sstables = Arc::new(crate::lsm::lock_order::OrderedRwLock::new(
+        crate::lsm::lock_order::RANK_SSTABLES_RWLOCK,
+        Vec::new(),
+    ));
     let tmp = tempfile::TempDir::new().unwrap(); // unwrap
 
     let cancel_token = tokio_util::sync::CancellationToken::new();
@@ -690,7 +691,10 @@ async fn test_compaction_single_lock_candidate_selection_concurrency() {
         None,
     );
 
-    let sstables = Arc::new(RwLock::new(Vec::new()));
+    let sstables = Arc::new(crate::lsm::lock_order::OrderedRwLock::new(
+        crate::lsm::lock_order::RANK_SSTABLES_RWLOCK,
+        Vec::new(),
+    ));
     for i in 0..3u8 {
         let sst = create_test_sstable(
             tmp.path(),
@@ -902,7 +906,10 @@ async fn test_compaction_concurrent_rollback_flush_no_panic() {
         None,
     ));
 
-    let sstables = Arc::new(RwLock::new(Vec::new()));
+    let sstables = Arc::new(crate::lsm::lock_order::OrderedRwLock::new(
+        crate::lsm::lock_order::RANK_SSTABLES_RWLOCK,
+        Vec::new(),
+    ));
     // Populate initial SSTables
     for i in 0..5u8 {
         let sst = create_test_sstable(

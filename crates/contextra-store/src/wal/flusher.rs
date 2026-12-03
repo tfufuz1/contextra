@@ -624,7 +624,7 @@ impl Wal {
                         let written_len_u64 = u64::try_from(written_len).unwrap_or(u64::MAX);
 
                         size.fetch_add(written_len_u64, std::sync::atomic::Ordering::SeqCst);
-                        let mut last_hmac_guard = last_hmac.lock().await;
+                        let mut last_hmac_guard = last_hmac.lock();
                         *last_hmac_guard = final_last_hmac_val;
 
                         for ack in acks {
@@ -711,7 +711,7 @@ impl Wal {
                                 header_written.store(true, std::sync::atomic::Ordering::Release);
                             }
 
-                            let mut last_hmac_guard = last_hmac.lock().await;
+                            let mut last_hmac_guard = last_hmac.lock();
                             *last_hmac_guard = new_last_hmac;
 
                             Ok(())
@@ -923,7 +923,7 @@ impl Wal {
                             size.store(total_len_u64, std::sync::atomic::Ordering::SeqCst);
                             header_written.store(true, std::sync::atomic::Ordering::Release);
                             v4.store(false, std::sync::atomic::Ordering::Release);
-                            let mut last_hmac_guard = last_hmac.lock().await;
+                            let mut last_hmac_guard = last_hmac.lock();
                             *last_hmac_guard = last_hmac_val;
 
                             Ok(())

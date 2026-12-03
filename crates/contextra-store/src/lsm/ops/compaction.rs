@@ -16,7 +16,7 @@ use contextra_types::{ContextraError, Result, TxId, TOMBSTONE_BIT};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use tokio::sync::{Mutex, OwnedMutexGuard, RwLock};
+use tokio::sync::{Mutex, OwnedMutexGuard};
 
 /// Flushes the active MemTable to an SSTable.
 ///
@@ -78,7 +78,7 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
             // `flush` darf die alte MemTable nie ausgehängt zurücklassen.
             let mut sealed = storage.pending_sealed_wals.lock().await;
             let mut wal_guard = storage.wal.write().await;
-            let hmac = *wal_guard.last_hmac.lock().await;
+            let hmac = *wal_guard.last_hmac.lock();
 
             let old_memtable = std::mem::replace(&mut state.memtable, Arc::new(MemTable::new()));
             let old_wal = std::mem::replace(&mut *wal_guard, Arc::new(new_wal));
@@ -172,9 +172,20 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
         // === SSTABLE MANIFEST INTEGRATION START ===
         let latest_hmac_opt = {
             let pending = storage.pending_sealed_wals.lock().await;
-            // Auch ein Null-Anker (MFW4-Segment) wird festgehalten: sonst bliebe ein alter
-            // MFW3-Anker stehen, dessen Segment es nicht mehr gibt.
-            pending.last().map(|(_, hmac)| *hmac)
+            // Leere Segmente tragen Null und dürfen keinen echten Anker verdrängen. Ohne
+            // Schlüssel (MFW4) wird Null festgehalten: sonst bliebe ein alter MFW3-Anker
+            // stehen, dessen Segment es nicht mehr gibt.
+            pending
+                .iter()
+                .rev()
+                .map(|(_, hmac)| *hmac)
+                .find(|hmac| *hmac != [0u8; 32])
+                .or_else(|| {
+                    pending
+                        .last()
+                        .filter(|_| storage.key_manager.is_none())
+                        .map(|(_, hmac)| *hmac)
+                })
         };
 
         let mut manifest_entries = vec![crate::manifest::ManifestEntry::Add {
@@ -241,17 +252,17 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
 
 /// Besitz aller Teile, die der Commit-Abschnitt eines Flushs gemeinsam ändert (WP-T2).
 struct FlushCommit {
-    _flush_lock: OwnedMutexGuard<()>,
-    catalog_lock: OwnedMutexGuard<()>,
+    _flush_lock: crate::lsm::lock_order::Ranked<OwnedMutexGuard<()>>,
+    catalog_lock: crate::lsm::lock_order::Ranked<OwnedMutexGuard<()>>,
     manifest: Arc<crate::manifest::Manifest>,
     manifest_entries: Vec<crate::manifest::ManifestEntry>,
     output_guard: OutputGuard,
-    state: Arc<RwLock<LsmState>>,
-    sstables: Arc<RwLock<Vec<Arc<SstableReader>>>>,
+    state: Arc<crate::lsm::lock_order::OrderedRwLock<LsmState>>,
+    sstables: Arc<crate::lsm::lock_order::OrderedRwLock<Vec<Arc<SstableReader>>>>,
     reader: Arc<SstableReader>,
     last_committed_tx: Arc<AtomicU64>,
     pending_sealed_wals: Arc<Mutex<Vec<SealedWal>>>,
-    wal: Arc<RwLock<Arc<Wal>>>,
+    wal: Arc<crate::lsm::lock_order::OrderedRwLock<Arc<Wal>>>,
     old_wal: Option<Arc<Wal>>,
     pending_delete: Arc<PendingDelete>,
     budget: Arc<ResourceTracker>,

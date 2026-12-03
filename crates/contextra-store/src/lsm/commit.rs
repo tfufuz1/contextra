@@ -60,7 +60,10 @@ impl LsmStorage {
     where
         F: FnMut(TxId) -> bool,
     {
-        let mut locks = self.intent_locks.lock().unwrap_or_else(|e| e.into_inner());
+        let mut locks =
+            crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_DOCUMENT_INTENT, || {
+                self.intent_locks.lock()
+            });
         locks.retain(|_, locked_tx| !predicate(*locked_tx));
     }
 

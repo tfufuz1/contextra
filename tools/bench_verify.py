@@ -534,7 +534,7 @@ def main() -> int:
                     continue
                 step_idx += 1
                 l_env = dict(run_env)
-                l_env["RUSTFLAGS"] = (l_env.get("RUSTFLAGS", "") + " --cfg loom").strip()
+                l_env["RUSTFLAGS"] = (l_env.get("RUSTFLAGS", "") + " --cfg loom --cfg contextra_loom").strip()
                 l_env["CARGO_TARGET_DIR"] = str(target_dir / "loom")
                 l_env["LOOM_MAX_PREEMPTIONS"] = str(preempt)
                 t_args = [x for tname in loom_tests for x in ("--test", tname)]

@@ -271,9 +271,18 @@ async fn test_cancelled_flush_during_rotation_keeps_data_visible() {
     storage.commit(tx).await.unwrap();
 
     // Eine Leserin des WAL-Slots hält `flush` genau am Tausch an; der Timeout verwirft es dort.
+    // `flush` läuft in eigenem Task: unter der WAL-Sperre darf dieser Task ihn nicht aufrufen.
+    let storage = std::sync::Arc::new(storage);
     let reader = storage.wal.read().await;
-    let cancelled = tokio::time::timeout(Duration::from_millis(500), storage.flush()).await;
-    assert!(cancelled.is_err(), "flush muss am WAL-Tausch warten");
+    let flusher = std::sync::Arc::clone(&storage);
+    let cancelled = tokio::spawn(async move {
+        tokio::time::timeout(Duration::from_millis(500), flusher.flush())
+            .await
+            .is_err()
+    })
+    .await
+    .unwrap();
+    assert!(cancelled, "flush muss am WAL-Tausch warten");
     drop(reader);
 
     assert_eq!(
