@@ -83,3 +83,6 @@ evidence/bench-*/logs/
 evidence/**/*.tar.gz
 evidence/**/*.tar
 evidence/**/*.zst
+
+# Lokales LLM-Dogfooding: Build, Index, Messergebnisse (bleibt bei cargo clean erhalten)
+.ctxlab/
