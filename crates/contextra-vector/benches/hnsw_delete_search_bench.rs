@@ -40,7 +40,7 @@ fn build_index(rt: &Runtime, vectors: &[Vec<f32>], deleted_pct: usize) -> HnswIn
         let insert_tx = TxId::new(1);
         for (idx, vector) in vectors.iter().enumerate() {
             index
-                .insert(insert_tx, DocId::new((idx + 1) as u64), vector)
+                .insert(insert_tx, DocId::from((idx + 1) as u64), vector)
                 .await
                 .expect("insert");
         }
@@ -51,7 +51,7 @@ fn build_index(rt: &Runtime, vectors: &[Vec<f32>], deleted_pct: usize) -> HnswIn
             let delete_tx = TxId::new(2);
             for id in 1..=deleted_count {
                 index
-                    .delete(delete_tx, DocId::new(id as u64))
+                    .delete(delete_tx, DocId::from(id as u64))
                     .await
                     .expect("delete");
             }
@@ -69,7 +69,7 @@ fn exact_top_k(vectors: &[Vec<f32>], query: &[f32], deleted_pct: usize) -> HashS
         .filter(|(idx, _)| *idx + 1 > deleted_count)
         .map(|(idx, vector)| {
             let dot = query.iter().zip(vector).map(|(a, b)| a * b).sum::<f32>();
-            (DocId::new((idx + 1) as u64), 1.0 - dot)
+            (DocId::from((idx + 1) as u64), 1.0 - dot)
         })
         .collect();
     scores.sort_by(|left, right| left.1.total_cmp(&right.1));

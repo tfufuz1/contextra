@@ -120,7 +120,16 @@ async fn test_filtered_search_selectivity_recall() {
     println!("(Hinweis: Messung beinhaltet nur Index-/Speicherlatenz, ohne Embedding-Inferenz)");
 
     for (label, modulus, target_rem) in selectivities {
-        let predicate = Arc::new(move |id: LocalDocId| (id.inner() as u64) % modulus == target_rem);
+        let predicate = Arc::new(move |id: LocalDocId| {
+            #[cfg(feature = "docid-128")]
+            {
+                id.inner() % u128::from(modulus) == u128::from(target_rem)
+            }
+            #[cfg(not(feature = "docid-128"))]
+            {
+                id.inner() % modulus == target_rem
+            }
+        });
 
         let mut query_rng = SimpleRng::new(54321);
         let mut std_hits = 0;

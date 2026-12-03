@@ -2,9 +2,10 @@
 
 use arbitrary::Arbitrary;
 use libfuzzer_sys::fuzz_target;
-use contextra_types::{DistanceMetric, DocId, TxId};
+use contextra_types::{DocId, TxId};
 use contextra_ports::VectorIndex;
 use contextra_vector::hnsw::{HnswConfig, HnswIndex};
+use contextra_vector::DistanceMetric;
 
 #[derive(Arbitrary, Debug)]
 pub enum HnswFuzzOp {
@@ -56,6 +57,7 @@ fuzz_target!(|input: HnswFuzzInput| {
             quantizer_recalibration_sample_size: 100,
             quantizer_drift_threshold: 0.10,
             compute_pool: None,
+            ..Default::default()
         };
 
         let index = match HnswIndex::try_new(config) {

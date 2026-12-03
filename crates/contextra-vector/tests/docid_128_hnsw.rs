@@ -20,7 +20,7 @@ async fn test_docid_128_hnsw_basic_roundtrip() -> contextra_types::Result<()> {
     let index = HnswIndex::try_new(config.clone())?;
     let tx = TxId::new(1);
 
-    let doc_id = DocId::from_key("test_key_128_bit").expect("valid key");
+    let doc_id = DocId::from_key("test_key_128_bit")?;
     let vec = vec![1.0, 2.0, 3.0, 4.0];
 
     index.insert(tx, doc_id, &vec).await?;
@@ -32,14 +32,14 @@ async fn test_docid_128_hnsw_basic_roundtrip() -> contextra_types::Result<()> {
     assert_eq!(mmap_index.header().node_count(), 1);
 
     let record = mmap_index.get_node_record(0)?;
-    assert_eq!(record.doc_id, u128::from(doc_id.inner()));
+    assert_eq!(record.doc_id, doc_id.inner());
 
     let loaded_index = HnswIndex::try_new(config)?;
     loaded_index.load_mmap(&path)?;
 
     let search_results = loaded_index.search(&vec, 1).await?;
     assert_eq!(search_results.len(), 1);
-    assert_eq!(search_results[0].doc_id, doc_id);
+    assert_eq!(search_results.first().map(|r| r.doc_id), Some(doc_id));
 
     Ok(())
 }
@@ -70,7 +70,9 @@ async fn test_docid_format_mismatch_detection() -> contextra_types::Result<()> {
     // doc_id is 0..8 or 0..16, max_layer is at 8 or 16, vector_offset is at 9..17 or 17..25)
     let vec_offset_start = 80 + std::mem::size_of::<DocId>() + 1;
     let bad_vector_offset = 9999u64;
-    bytes[vec_offset_start..vec_offset_start + 8].copy_from_slice(&bad_vector_offset.to_le_bytes());
+    if let Some(slice) = bytes.get_mut(vec_offset_start..vec_offset_start + 8) {
+        slice.copy_from_slice(&bad_vector_offset.to_le_bytes());
+    }
 
     std::fs::write(&path, &bytes).map_err(|e| ContextraError::Storage(e.to_string()))?;
 

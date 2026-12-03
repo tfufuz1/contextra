@@ -43,7 +43,7 @@ ports-compat = [
     "dep:contextra-ports",
     "dep:contextra-types",
 ]
-docid-128 = []
+docid-128 = ["contextra-types?/docid-128"]
 experimental-predicate-augmented-search = []
 graph = []
 # ACHTUNG: partial-index-rebuild aktiviert den lokalen Partial-Rebuild-Pfad (F-02).

@@ -18,10 +18,10 @@ fn test_naive_reference_top_k_with_equality_predicate() {
     }
 
     let query = [2.1f32, 0.0f32];
-    let target_ids = [2u64, 3u64, 4u64, 10u64];
+    let target_ids = [2u64, 3u64, 4u64, 10u64].map(LocalDocId::from);
 
     // Predicate matching only target_ids
-    let predicate = move |id: LocalDocId| target_ids.contains(&(id.inner() as u64));
+    let predicate = move |id: LocalDocId| target_ids.contains(&id);
 
     // Search k=3 nearest neighbors among matching predicate points
     let k = 3;

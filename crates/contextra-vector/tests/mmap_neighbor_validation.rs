@@ -27,7 +27,7 @@ async fn corrupt_neighbor_id_is_skipped() {
         let tx = TxId::new(i);
         let f = i as f32;
         index
-            .insert(tx, DocId::new(i), &[f, 1.0, 0.5, 0.25])
+            .insert(tx, DocId::from(i), &[f, 1.0, 0.5, 0.25])
             .await
             .unwrap();
         index.commit(tx).await.unwrap();
