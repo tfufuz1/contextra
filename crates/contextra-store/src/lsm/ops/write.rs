@@ -14,6 +14,7 @@ use super::super::validate::{derive_doc_id, validate_key, validate_value};
 use super::super::{WalOp, MAX_BATCH_SIZE, MAX_GROUP_COMMIT_BATCH_SIZE};
 use crate::wal::error::forward;
 use crate::wal::PoisonCause;
+use crate::wal::PreparedBatch;
 use contextra_mvcc::IndexOp;
 use contextra_ports::gate::ReadGate;
 use contextra_ports::StorageEngine;
@@ -552,17 +553,27 @@ fn assign_commit_sequences(
     (wal_ops, mem_updates, first_seq)
 }
 
-/// Fehler eines gescheiterten Commit-Appends. Typisierte Persistenzzustände bleiben erhalten;
-/// nur ein behebbarer Abbruch meldet den ausgeführten Anker-Rollback.
+/// Fehler eines gescheiterten Commit-Appends. Typisierte Persistenzzustände bleiben erhalten.
 fn append_failure(e: &ContextraError) -> ContextraError {
     match e {
         ContextraError::Poisoned { .. } | ContextraError::DurabilityOutcomeUnknown { .. } => {
             forward("Commit failed (at WAL append)", e)
         }
-        other => ContextraError::Storage(format!(
-            "Commit failed (at WAL append), WAL anchor rollback executed: WAL append failed: {other}"
-        )),
+        other => ContextraError::Storage(format!("Commit failed (at WAL append): {other}")),
     }
+}
+
+/// `MemoryOnly` berührt das WAL nicht: keine Kette, keine Reparatur, nur die Einträge
+/// für Observer und MemTable.
+async fn prepare_commit_batch(
+    wal: &super::super::Wal,
+    durability_mode: DurabilityMode,
+    ops: Vec<(WalOp, u64)>,
+) -> Result<(PreparedBatch, [u8; 32])> {
+    if durability_mode == DurabilityMode::MemoryOnly {
+        return Ok((PreparedBatch::unchained(ops), [0u8; 32]));
+    }
+    wal.prepare_batch(ops).await
 }
 
 async fn single_commit_path(
@@ -575,7 +586,8 @@ async fn single_commit_path(
     let mut cursor_seq = storage.next_seq_no.load(Ordering::Acquire);
     let (wal_ops, mem_updates, _first_seq) =
         assign_commit_sequences(tx_id, &staged_ops, &mut cursor_seq);
-    let (wal_entries, prev_hmac) = wal.prepare_batch(wal_ops).await?;
+    let (wal_entries, prev_hmac) =
+        prepare_commit_batch(&wal, storage.config.durability_mode, wal_ops).await?;
     stages.lap(Stage::Prepare);
     let entries_for_observer = if storage.has_observers() {
         wal_entries.entries().to_vec()
@@ -620,7 +632,8 @@ async fn single_commit_path(
     // kein abbrechbares `.await` liegen.
     let state = storage.state.read().await;
     let single_append_res = match durability_mode {
-        DurabilityMode::Full | DurabilityMode::WalNoHmac => {
+        DurabilityMode::MemoryOnly => Ok(()),
+        _ => {
             let truncate_guard = wal.lock_truncate().await;
             let start_offset = wal.size();
             guard.append_start = Some(start_offset);
@@ -640,10 +653,6 @@ async fn single_commit_path(
             }
             guard.append_start = None;
             append_res
-        }
-        DurabilityMode::MemoryOnly => {
-            let _ = wal.rollback_hmac(prev_hmac).await;
-            Ok(())
         }
     };
 
@@ -1020,7 +1029,13 @@ async fn leader_commit_path(
             .unwrap_or_else(|| ContextraError::Internal("Empty group commit batch".into())));
     }
 
-    let (all_wal_entries, prev_hmac) = match active_wal.prepare_batch(all_wal_ops).await {
+    let (all_wal_entries, prev_hmac) = match prepare_commit_batch(
+        &active_wal,
+        storage.config.durability_mode,
+        all_wal_ops,
+    )
+    .await
+    {
         Ok(res) => res,
         Err(e) => {
             return Err(e);
@@ -1040,7 +1055,12 @@ async fn leader_commit_path(
     };
 
     let durability_mode = storage.config.durability_mode;
-    let batch_for_append = all_wal_entries.clone();
+    // Kopie nur, wenn nach dem Append noch jemand die Einträge liest (`S-04`).
+    let (batch_for_append, entries_for_followers) = if storage.has_observers() {
+        (all_wal_entries.clone(), Some(all_wal_entries))
+    } else {
+        (all_wal_entries, None)
+    };
     // Siehe `single_commit_path`: nach bestätigtem Append kein abbrechbares `.await` mehr.
     let state = storage.state.read().await;
     let truncate_guard = active_wal.lock_truncate().await;
@@ -1058,9 +1078,6 @@ async fn leader_commit_path(
     .await;
     leader_guard.append_start = None;
 
-    if durability_mode == DurabilityMode::MemoryOnly {
-        let _ = active_wal.rollback_hmac(prev_hmac).await;
-    }
     stages.lap(Stage::WalAck);
 
     if let Err(e) = append_res {
@@ -1088,18 +1105,11 @@ async fn leader_commit_path(
 
     let mut current_idx = leader_wal_entry_count;
     for f in &accepted_followers {
-        if storage.has_observers() {
-            if let Some(entries) = all_wal_entries
-                .entries()
+        if let Some(entries) = entries_for_followers.as_ref().and_then(|all| {
+            all.entries()
                 .get(current_idx..current_idx + f.wal_entry_count)
-            {
-                storage.notify_commit_observers(
-                    entries,
-                    f.tx_id,
-                    WriteOrigin::UserWrite,
-                    is_durable,
-                );
-            }
+        }) {
+            storage.notify_commit_observers(entries, f.tx_id, WriteOrigin::UserWrite, is_durable);
         }
         current_idx += f.wal_entry_count;
     }

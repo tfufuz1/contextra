@@ -56,10 +56,11 @@ async fn leader_with_cancelled_follower(
         tokio::task::yield_now().await;
     }
     assert_eq!(storage.queued_followers(), 1, "follower not queued");
+    // Vor dem Abbruch scharf schalten: Mit dem Abbruch sinkt `in_flight_commits`, während der
+    // Auftrag in der Queue bleibt; der Leader kann den Linger dann trotz Hold beenden.
+    let _fault = fail_sync.then(|| storage.faults().fail_next_syncs(1, 5));
     follower.abort();
     assert!(follower.await.expect_err("aborted").is_cancelled());
-
-    let _fault = fail_sync.then(|| storage.faults().fail_next_syncs(1, 5));
     drop(hold);
     leader.await.expect("leader task")
 }

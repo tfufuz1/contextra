@@ -94,8 +94,9 @@ pub mod scan;
 mod tests;
 
 pub mod ops;
+pub(crate) mod pins;
 
-pub use config::{DurabilityConfigError, DurabilityMode, LsmConfig, RecoveryPolicy};
+pub use config::{DurabilityMode, LsmConfig, RecoveryPolicy};
 #[cfg(any(test, feature = "fault-injection", feature = "test-hooks"))]
 pub use engine::LingerHold;
 pub use engine::{LsmStorage, StorageHealth, STORE_CLOSED_MSG};

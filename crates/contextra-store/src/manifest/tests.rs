@@ -800,6 +800,20 @@ async fn test_manifest_rollover_crash_injection_preserves_old_manifest() {
     assert_eq!(loaded[0], entry1);
     assert_eq!(loaded[1], entry2);
 
+    // Die beiden SSTables existieren nicht als Dateien: austragen, sonst verweigert Open.
+    let manifest = Manifest::open(&manifest_path)
+        .await
+        .expect("reopen manifest");
+    for path in ["sst-1.sst", "sst-2.sst"] {
+        manifest
+            .append(&ManifestEntry::Remove {
+                path: PathBuf::from(path),
+            })
+            .await
+            .expect("remove fixture entry");
+    }
+    drop(manifest);
+
     // Verify startup recovery removes leftover MANIFEST.new.* file
     let config = LsmConfig {
         path: dir.path().to_path_buf(),

@@ -21,6 +21,21 @@ pub(super) fn publish_visibility(target: &std::sync::atomic::AtomicU64, new_tx: 
     }
 }
 
+/// Advances the MVCC visible transaction horizon (`last_committed_tx`) atomically.
+/// Internal transactions (`>= TxId::INTERNAL_BASE`) are ignored as they are never MVCC-visible.
+/// `tx_id == 0` is ignored with a warning to prevent MVCC blackout.
+pub(super) fn advance_visibility(horizon: &std::sync::atomic::AtomicU64, tx_id: TxId) {
+    if tx_id.inner() == 0 {
+        tracing::debug!(
+            "LsmStorage::commit tx=0 called — ignoring visibility update to prevent blackout"
+        );
+        return;
+    }
+    if tx_id.inner() < TxId::INTERNAL_BASE {
+        publish_visibility(horizon, tx_id.inner());
+    }
+}
+
 impl LsmStorage {
     /// Notifies registered observers of committed WAL entries for a transaction.
     pub(super) fn notify_commit_observers(
@@ -77,20 +92,10 @@ impl LsmStorage {
         }
     }
 
-    /// Advances the MVCC visible transaction horizon (`last_committed_tx`) atomically.
-    /// Internal transactions (`>= TxId::INTERNAL_BASE`) are ignored as they are never MVCC-visible.
-    /// `tx_id == 0` is ignored with a warning to prevent MVCC blackout.
+    /// Wie [`advance_visibility`] für den eigenen Horizont.
     #[inline]
     pub(super) fn advance_visibility(&self, tx_id: TxId) {
-        if tx_id.inner() == 0 {
-            tracing::debug!(
-                "LsmStorage::commit tx=0 called — ignoring visibility update to prevent blackout"
-            );
-            return;
-        }
-        if tx_id.inner() < TxId::INTERNAL_BASE {
-            publish_visibility(&self.last_committed_tx, tx_id.inner());
-        }
+        advance_visibility(&self.last_committed_tx, tx_id);
     }
 
     /// Applies memory updates to the provided `MemTable` and updates budget tracking.

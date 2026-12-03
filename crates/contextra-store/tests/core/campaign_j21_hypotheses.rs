@@ -265,7 +265,7 @@ async fn test_h5_lsm_storage_reopen_and_stale_lock() {
     // 1. Open first LsmStorage
     let config1 = LsmConfig {
         path: db_path.clone(),
-        durability_mode: DurabilityMode::Full,
+        durability_mode: DurabilityMode::Synced,
         ..Default::default()
     };
     let lsm1 = LsmStorage::new(config1).await.unwrap();
@@ -273,7 +273,7 @@ async fn test_h5_lsm_storage_reopen_and_stale_lock() {
     // 2. Second LsmStorage open on same path in same process MUST fail
     let config2 = LsmConfig {
         path: db_path.clone(),
-        durability_mode: DurabilityMode::Full,
+        durability_mode: DurabilityMode::Synced,
         ..Default::default()
     };
     let lsm2_res = LsmStorage::new(config2).await;
@@ -286,7 +286,7 @@ async fn test_h5_lsm_storage_reopen_and_stale_lock() {
     drop(lsm1);
     let config3 = LsmConfig {
         path: db_path.clone(),
-        durability_mode: DurabilityMode::Full,
+        durability_mode: DurabilityMode::Synced,
         ..Default::default()
     };
     let lsm3 = LsmStorage::new(config3).await;
@@ -302,7 +302,7 @@ async fn test_h5_lsm_storage_reopen_and_stale_lock() {
 
     let config_stale = LsmConfig {
         path: db_path.clone(),
-        durability_mode: DurabilityMode::Full,
+        durability_mode: DurabilityMode::Synced,
         ..Default::default()
     };
     let lsm_stale = LsmStorage::new(config_stale).await;

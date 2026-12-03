@@ -4,8 +4,9 @@
 
 use super::super::engine::LsmStorage;
 use contextra_ports::StorageStats;
-use contextra_types::{Result, TxId};
+use contextra_types::{ContextraError, Result, TxId};
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 
 pub(super) async fn rollback(storage: &LsmStorage, tx_id: TxId) -> Result<()> {
     storage.tx_buffer.discard_kv(tx_id);
@@ -18,13 +19,26 @@ pub(super) async fn rollback_to_tx(storage: &LsmStorage, tx_id: TxId) -> Result<
 }
 
 pub(super) async fn pin_checkpoint(storage: &LsmStorage, seq_no: u64) -> Result<()> {
-    storage.snapshot_registry.pin(seq_no);
-    Ok(())
+    storage.ensure_open()?;
+    let pins = Arc::clone(&storage.pins);
+    // Datei und Registry ändern sich gemeinsam, auch wenn der Aufrufer abbricht.
+    storage
+        .lifetime
+        .spawner()
+        .run_to_completion(async move { pins.pin(seq_no).await })
+        .await
+        .map_err(|e| ContextraError::Storage(format!("pin task failed: {e}")))?
 }
 
 pub(super) async fn unpin_checkpoint(storage: &LsmStorage, seq_no: u64) -> Result<()> {
-    storage.snapshot_registry.unpin(seq_no);
-    Ok(())
+    storage.ensure_open()?;
+    let pins = Arc::clone(&storage.pins);
+    storage
+        .lifetime
+        .spawner()
+        .run_to_completion(async move { pins.unpin(seq_no).await })
+        .await
+        .map_err(|e| ContextraError::Storage(format!("unpin task failed: {e}")))?
 }
 
 pub(super) async fn stats(storage: &LsmStorage) -> Result<StorageStats> {

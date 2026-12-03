@@ -855,7 +855,7 @@ async fn test_wal_discovery_mixed_filenames() {
 }
 
 #[tokio::test]
-async fn test_rollback_spanning_sstable_below_min_entries_threshold() {
+async fn test_rollback_spanning_sstable_rewrites_few_survivors() {
     let tmp = TempDir::new().expect("temp dir");
     let config = LsmConfig {
         path: tmp.path().to_path_buf(),
@@ -893,8 +893,8 @@ async fn test_rollback_spanning_sstable_below_min_entries_threshold() {
         let ssts = storage.sstables.read().await;
         assert_eq!(
             ssts.len(),
-            0,
-            "No new SSTable should be created when surviving entries < 8"
+            1,
+            "Auch wenige überlebende Einträge gehören in eine neue SSTable"
         );
     }
 

@@ -96,7 +96,7 @@ impl StoreDirLock {
     ///
     /// # Errors
     /// I/O-Fehler beim Anlegen der Sperrdateien; fehlende Sperrunterstützung bei
-    /// `DurabilityMode::Full`.
+    /// jedem persistierenden `DurabilityMode`.
     pub(crate) fn try_acquire(dir: &Path, durability_mode: DurabilityMode) -> Result<Option<Self>> {
         let both = contextra_sys::DirLock::try_acquire(dir).and_then(|current| {
             let legacy = contextra_sys::DirLock::try_acquire_file(dir.join("LOCK"))?;
@@ -108,7 +108,7 @@ impl StoreDirLock {
             })),
             Err(contextra_sys::Error::AlreadyLocked { .. }) => Ok(None),
             Err(contextra_sys::Error::Unsupported(what))
-                if durability_mode != DurabilityMode::Full =>
+                if durability_mode == DurabilityMode::MemoryOnly =>
             {
                 tracing::warn!(
                     "Dateisperre auf diesem Dateisystem nicht unterstützt ({}); fahre ohne Sperre fort: {what}",

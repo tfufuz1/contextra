@@ -7,64 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::time::Duration;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub enum DurabilityMode {
-    Full,
-    WalNoHmac,
-    MemoryOnly,
-}
-
-impl Default for DurabilityMode {
-    fn default() -> Self {
-        Self::Full
-    }
-}
-
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
-pub enum DurabilityConfigError {
-    #[error("DurabilityMode::{mode:?} is incompatible with feature '{feature}': {reason}")]
-    IncompatibleCombination {
-        mode: DurabilityMode,
-        feature: &'static str,
-        reason: &'static str,
-    },
-}
-
-impl From<DurabilityConfigError> for contextra_types::ContextraError {
-    fn from(err: DurabilityConfigError) -> Self {
-        contextra_types::ContextraError::DurabilityConfig(err.to_string())
-    }
-}
-
-impl DurabilityMode {
-    /// Validates the durability mode against required integrity guarantees and persistence constraints.
-    pub fn validate_durability(
-        self,
-        integrity_chain_required: bool,
-        require_persistence: bool,
-    ) -> Result<(), DurabilityConfigError> {
-        use DurabilityMode::*;
-        match self {
-            Full => Ok(()),
-            WalNoHmac if integrity_chain_required => {
-                Err(DurabilityConfigError::IncompatibleCombination {
-                    mode: self,
-                    feature: "integrity-chain",
-                    reason: "no HMAC integrity chain to anchor the proof or audit trail",
-                })
-            }
-            MemoryOnly if integrity_chain_required || require_persistence => {
-                Err(DurabilityConfigError::IncompatibleCombination {
-                    mode: self,
-                    feature: "persistence-required",
-                    reason: "no persistence layer exists to prove integrity or durability from",
-                })
-            }
-            _ => Ok(()),
-        }
-    }
-}
+pub use contextra_types::DurabilityMode;
 
 /// LSM storage configuration.
 // SEC-001 — Erweitere LsmConfig um `encryption_passphrase` und AES-256.
@@ -84,6 +27,8 @@ pub struct LsmConfig {
     pub tx_timeout: Duration,
     /// Configuration for background compaction.
     pub compaction: CompactionConfig,
+    /// Wird nie serialisiert (`DEC-14`).
+    #[serde(skip_serializing)]
     pub encryption_passphrase: Option<String>,
     /// Obere Schranke (Mikrosekunden), die ein Group-Commit-Leader auf zusteigende
     /// Commits wartet (WP-S10, INV-W1). Der Leader wartet nur, solange weitere Commits
@@ -99,7 +44,13 @@ pub struct LsmConfig {
     /// Number of shards for the block cache.
     /// Default is 64 (increased from 16 to reduce lock contention during concurrent BM25 range scans).
     pub block_cache_shards: usize,
-    /// Durability mode for WAL persistence and integrity checks.
+    /// Wann ein bestätigter Commit dauerhaft ist.
+    ///
+    /// - `Synced` (Default): `fsync` je Batch.
+    /// - `Buffered`: kein `fsync` je Commit; erst `flush()`/`close()` machen Daten
+    ///   stromausfallsicher. Nach einem Stromausfall kann die Gap-Regel (`D-56`) ein
+    ///   unvollständig geschriebenes Segment als Korruption melden.
+    /// - `MemoryOnly`: keine Persistenz von Commits.
     pub durability_mode: DurabilityMode,
     /// Maximum capacity of committed write keys tracked in SSI validator before pruning or rejecting.
     /// Default is 1,000,000 keys.

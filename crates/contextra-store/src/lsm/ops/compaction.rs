@@ -2,15 +2,21 @@
 //!
 //! Integriert die CompactionEngine in den Lebenszyklus des LSM-Speichers.
 
+use super::super::commit::advance_visibility;
 use super::super::engine::LsmStorage;
+use super::super::guard::LsmState;
 use super::super::{MemTable, SstableBuilder, SstableReader, Wal};
-use crate::compaction::retain_key_versions;
+use crate::compaction::{retain_key_versions, OutputGuard};
+use crate::erasure::pending::PendingDelete;
+use crate::erasure::purge_lsm::SealedWal;
 use bytes::Bytes;
 use contextra_ports::gate::ReadGate;
-use contextra_types::{ContextraError, Result, TOMBSTONE_BIT};
+use contextra_ports::ResourceTracker;
+use contextra_types::{ContextraError, Result, TxId, TOMBSTONE_BIT};
 use std::collections::BTreeMap;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use tokio::sync::{Mutex, OwnedMutexGuard, RwLock};
 
 /// Flushes the active MemTable to an SSTable.
 ///
@@ -18,7 +24,9 @@ use std::sync::Arc;
 /// Rotation (WAL swap and MemTable swap) is performed under `commit_mutex` to prevent
 /// concurrent sequence allocation races during rotation.
 pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
-    let _flush_lock = storage.flush_mutex.lock().await;
+    // Owned, weil der Commit-Abschnitt (WP-T2) die Sperre in seinen Task mitnimmt.
+    let flush_lock = Arc::clone(&storage.flush_mutex).lock_owned().await;
+    storage.ensure_rollback_complete()?;
 
     // ── Phase 0: Schnellcheck (Read-Lock, kein I/O) ──────────────────────
     let has_active_memtable = {
@@ -66,18 +74,16 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
                 }
             };
 
+            // WP-T2: erst alle Sperren, dann ohne `.await` tauschen. Ein verworfenes
+            // `flush` darf die alte MemTable nie ausgehängt zurücklassen.
+            let mut sealed = storage.pending_sealed_wals.lock().await;
+            let mut wal_guard = storage.wal.write().await;
+            let hmac = *wal_guard.last_hmac.lock().await;
+
             let old_memtable = std::mem::replace(&mut state.memtable, Arc::new(MemTable::new()));
-            let old_wal = {
-                let mut wal_guard = storage.wal.write().await;
-                std::mem::replace(&mut *wal_guard, Arc::new(new_wal))
-            };
+            let old_wal = std::mem::replace(&mut *wal_guard, Arc::new(new_wal));
             old_wal.sealed.store(true, Ordering::SeqCst);
-            let hmac = *old_wal.last_hmac.lock().await;
-            storage
-                .pending_sealed_wals
-                .lock()
-                .await
-                .push((old_wal.path().to_path_buf(), hmac));
+            sealed.push((old_wal.path().to_path_buf(), hmac));
             state.immutable_memtables.push(old_memtable);
             Some(old_wal)
         } else {
@@ -107,6 +113,10 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
                 key_map.entry(k).or_default().push((v, seq, tx));
             }
         }
+
+        // Räumt die Datei bei Fehler oder Abbruch vor dem Manifest-Commit weg.
+        let output_guard =
+            OutputGuard::new(Arc::clone(&storage.compaction_engine.vfs), sst_path.clone());
 
         let mut builder = SstableBuilder::create_with_vfs(
             &sst_path,
@@ -162,11 +172,9 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
         // === SSTABLE MANIFEST INTEGRATION START ===
         let latest_hmac_opt = {
             let pending = storage.pending_sealed_wals.lock().await;
-            pending
-                .iter()
-                .rev()
-                .find(|(_, hmac)| *hmac != [0u8; 32])
-                .map(|(_, hmac)| *hmac)
+            // Auch ein Null-Anker (MFW4-Segment) wird festgehalten: sonst bliebe ein alter
+            // MFW3-Anker stehen, dessen Segment es nicht mehr gibt.
+            pending.last().map(|(_, hmac)| *hmac)
         };
 
         let mut manifest_entries = vec![crate::manifest::ManifestEntry::Add {
@@ -178,77 +186,31 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
             manifest_entries.push(crate::manifest::ManifestEntry::WalCheckpoint { hmac });
         }
 
-        let _catalog_lock = storage.catalog_mutex.lock().await;
-        storage.manifest.append_batch(&manifest_entries).await?;
-        // === SSTABLE MANIFEST INTEGRATION END ===
-
-        // Atomic transition: remove successfully flushed memtables from immutable memtables and add to SSTables
-        let mut state = storage.state.write().await;
-        let mut sstables = storage.sstables.write().await;
-
-        state
-            .immutable_memtables
-            .retain(|mt| !to_flush.iter().any(|tf| Arc::ptr_eq(mt, tf)));
-
-        // last_committed_tx MUSS vor sstables.push() aktualisiert werden — sonst Race-Fenster für parallele Reader, siehe DECISIONS.md ADR-043.
-        let sst_max_tx = reader.metadata().max_tx_id;
-        storage.advance_visibility(contextra_types::TxId::new(sst_max_tx));
-
-        sstables.push(Arc::new(reader));
-        sstables.sort_by_key(|sst| sst.metadata().max_seq & !TOMBSTONE_BIT);
-
-        debug_assert!(
-            sstables.windows(2).all(|w| match w {
-                [a, b] =>
-                    (a.metadata().max_seq & !TOMBSTONE_BIT)
-                        <= (b.metadata().max_seq & !TOMBSTONE_BIT),
-                _ => true,
-            }),
-            "SSTable list must be sorted by max_seq in ascending order after flush"
-        );
-
-        drop(sstables);
-        drop(state);
-        drop(_catalog_lock);
-
-        // Delete ALL sealed WAL files whose data was flushed into SSTable (H4b, WP-4.1 PendingDelete)
-        {
-            let mut pending_guard = storage.pending_sealed_wals.lock().await;
-            let active_wal_path = {
-                let wal_read = storage.wal.read().await;
-                wal_read.path().to_path_buf()
-            };
-
-            let mut to_remove = Vec::new();
-            let mut trunc_guards = Vec::new();
-            for (wal_path, _) in pending_guard.drain(..) {
-                if wal_path != active_wal_path {
-                    if let Some(ref old_wal) = old_wal_opt {
-                        if old_wal.path() == wal_path.as_path() {
-                            trunc_guards.push(old_wal.truncate_lock.lock().await);
-                        }
-                    }
-                    let uuid_sidecar =
-                        std::path::PathBuf::from(format!("{}.uuid", wal_path.display()));
-                    to_remove.push(wal_path);
-                    to_remove.push(uuid_sidecar);
-                }
-            }
-            if !to_remove.is_empty() {
-                if let Err(e) = storage
-                    .erasure
-                    .pending_ref()
-                    .remove_after_commit(&to_remove)
-                    .await
-                {
-                    tracing::warn!("Pending-delete for sealed WALs deferred: {}", e);
-                }
-            }
-            drop(trunc_guards);
-        }
-
-        let bytes_freed: u64 = to_flush.iter().map(|mt| mt.size() as u64).sum();
-        storage.budget.release_memory(bytes_freed);
+        let commit = FlushCommit {
+            _flush_lock: flush_lock,
+            catalog_lock: Arc::clone(&storage.catalog_mutex).lock_owned().await,
+            manifest: Arc::clone(&storage.manifest),
+            manifest_entries,
+            output_guard,
+            state: Arc::clone(&storage.state),
+            sstables: Arc::clone(&storage.sstables),
+            reader: Arc::new(reader),
+            last_committed_tx: Arc::clone(&storage.last_committed_tx),
+            pending_sealed_wals: Arc::clone(&storage.pending_sealed_wals),
+            wal: Arc::clone(&storage.wal),
+            old_wal: old_wal_opt,
+            pending_delete: Arc::clone(storage.erasure.pending_ref()),
+            budget: Arc::clone(&storage.budget),
+            to_flush,
+        };
+        // WP-T2: Manifest, Reader-Liste und alte WALs wechseln gemeinsam, auch wenn der
+        // Aufrufer verworfen wird; `close()` wartet auf den Task.
+        let bytes_freed = storage
+            .lifetime
+            .spawner()
+            .run_to_completion(commit.run())
+            .await
+            .map_err(|e| ContextraError::Storage(format!("Flush commit task failed: {e}")))??;
 
         storage
             .budget_tracking_drift_bytes
@@ -269,15 +231,6 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
     .await;
 
     if let Err(ref e) = phase3_res {
-        if sst_path.exists() {
-            if let Err(rm_err) = storage.compaction_engine.vfs.remove_file(&sst_path) {
-                tracing::warn!(
-                    path = ?sst_path,
-                    "Failed to remove partial SSTable after flush failure: {rm_err}"
-                );
-            }
-        }
-
         tracing::warn!(
             "Flush Phase 3 failed; old memtable retained in immutable list for continued read availability. WAL on disk is intact. Error: {e}"
         );
@@ -286,13 +239,106 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
     phase3_res
 }
 
+/// Besitz aller Teile, die der Commit-Abschnitt eines Flushs gemeinsam ändert (WP-T2).
+struct FlushCommit {
+    _flush_lock: OwnedMutexGuard<()>,
+    catalog_lock: OwnedMutexGuard<()>,
+    manifest: Arc<crate::manifest::Manifest>,
+    manifest_entries: Vec<crate::manifest::ManifestEntry>,
+    output_guard: OutputGuard,
+    state: Arc<RwLock<LsmState>>,
+    sstables: Arc<RwLock<Vec<Arc<SstableReader>>>>,
+    reader: Arc<SstableReader>,
+    last_committed_tx: Arc<AtomicU64>,
+    pending_sealed_wals: Arc<Mutex<Vec<SealedWal>>>,
+    wal: Arc<RwLock<Arc<Wal>>>,
+    old_wal: Option<Arc<Wal>>,
+    pending_delete: Arc<PendingDelete>,
+    budget: Arc<ResourceTracker>,
+    to_flush: Vec<Arc<MemTable>>,
+}
+
+impl FlushCommit {
+    /// Liefert die freigegebenen MemTable-Bytes.
+    async fn run(mut self) -> Result<u64> {
+        self.output_guard
+            .commit_via(&self.manifest, &self.manifest_entries)
+            .await?;
+
+        // Atomic transition: remove successfully flushed memtables from immutable memtables and add to SSTables
+        let mut state = self.state.write().await;
+        let mut sstables = self.sstables.write().await;
+
+        state
+            .immutable_memtables
+            .retain(|mt| !self.to_flush.iter().any(|tf| Arc::ptr_eq(mt, tf)));
+
+        // last_committed_tx MUSS vor sstables.push() aktualisiert werden — sonst Race-Fenster für parallele Reader, siehe DECISIONS.md ADR-043.
+        let sst_max_tx = self.reader.metadata().max_tx_id;
+        advance_visibility(&self.last_committed_tx, TxId::new(sst_max_tx));
+
+        sstables.push(Arc::clone(&self.reader));
+        sstables.sort_by_key(|sst| sst.metadata().max_seq & !TOMBSTONE_BIT);
+
+        debug_assert!(
+            sstables.windows(2).all(|w| match w {
+                [a, b] =>
+                    (a.metadata().max_seq & !TOMBSTONE_BIT)
+                        <= (b.metadata().max_seq & !TOMBSTONE_BIT),
+                _ => true,
+            }),
+            "SSTable list must be sorted by max_seq in ascending order after flush"
+        );
+
+        drop(sstables);
+        drop(state);
+        drop(self.catalog_lock);
+
+        // Delete ALL sealed WAL files whose data was flushed into SSTable (H4b, WP-4.1 PendingDelete)
+        {
+            let mut pending_guard = self.pending_sealed_wals.lock().await;
+            let active_wal_path = {
+                let wal_read = self.wal.read().await;
+                wal_read.path().to_path_buf()
+            };
+
+            let mut to_remove = Vec::new();
+            let mut trunc_guards = Vec::new();
+            for (wal_path, _) in pending_guard.drain(..) {
+                if wal_path != active_wal_path {
+                    if let Some(ref old_wal) = self.old_wal {
+                        if old_wal.path() == wal_path.as_path() {
+                            trunc_guards.push(old_wal.truncate_lock.lock().await);
+                        }
+                    }
+                    let uuid_sidecar =
+                        std::path::PathBuf::from(format!("{}.uuid", wal_path.display()));
+                    to_remove.push(wal_path);
+                    to_remove.push(uuid_sidecar);
+                }
+            }
+            if !to_remove.is_empty() {
+                if let Err(e) = self.pending_delete.remove_after_commit(&to_remove).await {
+                    tracing::warn!("Pending-delete for sealed WALs deferred: {}", e);
+                }
+            }
+            drop(trunc_guards);
+        }
+
+        let bytes_freed: u64 = self.to_flush.iter().map(|mt| mt.size() as u64).sum();
+        self.budget.release_memory(bytes_freed);
+        Ok(bytes_freed)
+    }
+}
+
 /// Öffnet ein neues Segment mit den Einstellungen (und Fault-Regeln) dieses Stores.
 async fn open_store_wal(storage: &LsmStorage, wal_path: std::path::PathBuf) -> Result<Wal> {
     let wal_config = crate::wal::WalConfig::for_lsm(
         storage.key_manager.clone(),
         storage.config.wal_flusher_window_micros,
     )
-    .with_keep_alive(storage.lifetime.keep_alive());
+    .with_keep_alive(storage.lifetime.keep_alive())
+    .with_durability(storage.config.durability_mode);
     #[cfg(feature = "fault-injection")]
     let wal_config = wal_config.with_faults(storage.wal_faults.clone());
     Wal::open_for_lsm_with_config(wal_path, wal_config, Some(storage.wal_telemetry())).await

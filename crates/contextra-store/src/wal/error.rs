@@ -53,3 +53,39 @@ pub(crate) fn forward(context: &str, err: &ContextraError) -> ContextraError {
         other => ContextraError::Storage(format!("{context}: {other}")),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `WP-L1`: Jede Ursache bleibt über Abweisung, offenes Ergebnis und Weitergabe an
+    /// Follower per `matches!` unterscheidbar.
+    #[test]
+    fn every_poison_cause_stays_typed() {
+        let table = [
+            (PoisonCause::FsyncFailed, PoisonCauseKind::FsyncFailed),
+            (PoisonCause::WriteFailed, PoisonCauseKind::WriteFailed),
+            (PoisonCause::TruncateFailed, PoisonCauseKind::TruncateFailed),
+            (
+                PoisonCause::HmacChainDiverged,
+                PoisonCauseKind::HmacChainDiverged,
+            ),
+            (PoisonCause::TornWrite, PoisonCauseKind::TornWrite),
+        ];
+        for (cause, kind) in table {
+            for error in [poisoned(cause), forward("follower", &poisoned(cause))] {
+                assert!(
+                    matches!(error, ContextraError::Poisoned { cause } if cause == kind),
+                    "{error:?}"
+                );
+            }
+            let unknown = outcome_unknown(cause, "io");
+            for error in [forward("follower", &unknown), forward("", &unknown)] {
+                assert!(
+                    matches!(error, ContextraError::DurabilityOutcomeUnknown { cause, .. } if cause == kind),
+                    "{error:?}"
+                );
+            }
+        }
+    }
+}

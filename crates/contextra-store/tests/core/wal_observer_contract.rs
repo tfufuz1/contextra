@@ -154,6 +154,8 @@ async fn test_panicking_observer_deregistered_without_failing_commit() {
         calls: Arc::clone(&calls),
     });
 
+    // Großzügige Grenze: unter Last darf `commit` nicht vor dem Worker zurückkehren.
+    storage.set_max_observer_latency(Duration::from_secs(5));
     storage.register_observer(panicking_observer);
 
     let tx1 = TxId::new(2001);

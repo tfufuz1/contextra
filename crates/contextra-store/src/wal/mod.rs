@@ -9,6 +9,18 @@ pub mod flusher;
 pub mod hmac;
 pub mod io;
 pub mod replay;
+mod v4;
+
+/// Ein `MFW4`-Header in einem verschlüsselten WAL wäre ein Downgrade auf unauthentisierten Klartext.
+fn v4_downgrade_error(path: &std::path::Path) -> contextra_types::ContextraError {
+    contextra_types::ContextraError::wal_corruption(
+        0,
+        format!(
+            "{}: unencrypted MFW4 segment while encryption is active — refusing downgrade",
+            path.display()
+        ),
+    )
+}
 pub mod telemetry;
 
 #[cfg(test)]
@@ -358,7 +370,12 @@ pub struct WalConfig {
     pub key_manager: Option<Arc<KeyManager>>,
     pub(crate) allow_legacy_integrity_key_fallback: bool,
     pub min_wal_version: WalVersion,
+    /// Format neuer, unverschlüsselter Segmente: `V4` oder `V3` (Default).
+    /// Bestehende Segmente behalten ihr Format; mit `key_manager` ist es immer `V3`.
+    pub(crate) write_format: WalVersion,
     pub flusher_config: WalFlusherConfig,
+    /// `false` (`DurabilityMode::Buffered`): Appends ohne `fsync`.
+    pub(crate) sync_appends: bool,
     pub id_gen: Option<Arc<dyn contextra_ports::IdGen>>,
     /// I/O-Port für die WAL-Datendatei (Default: echtes Dateisystem).
     pub io: crate::io_seam::StoreIo,
@@ -392,6 +409,8 @@ impl Default for WalConfig {
             key_manager: None,
             allow_legacy_integrity_key_fallback: false,
             min_wal_version: WalVersion::V3,
+            write_format: WalVersion::V3,
+            sync_appends: true,
             flusher_config: WalFlusherConfig::default(),
             id_gen: None,
             io: crate::io_seam::StoreIo::default(),
@@ -419,11 +438,23 @@ impl WalConfig {
         if let Some(w) = flusher_window_micros {
             flusher_config.batch_window_micros = w;
         }
+        let write_format = if key_manager.is_some() {
+            WalVersion::V3
+        } else {
+            WalVersion::V4
+        };
         Self {
             key_manager,
+            write_format,
             flusher_config,
             ..Default::default()
         }
+    }
+
+    /// Übernimmt die Sync-Politik des Stores.
+    pub(crate) fn with_durability(mut self, mode: contextra_types::DurabilityMode) -> Self {
+        self.sync_appends = mode != contextra_types::DurabilityMode::Buffered;
+        self
     }
 
     /// Teilt dem WAL die Fault-Regeln seines Besitzers zu.
@@ -463,6 +494,10 @@ pub struct Wal {
     pub(crate) legacy_key_used: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) was_legacy_rekeyed: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) last_hmac: Arc<tokio::sync::Mutex<[u8; 32]>>,
+    /// `true`: dieses Segment ist `MFW4` (ohne HMAC-Kette).
+    pub(crate) v4: Arc<std::sync::atomic::AtomicBool>,
+    /// `false`: Appends ohne `fsync` (`Buffered`).
+    sync_appends: bool,
     pub(crate) flusher_tx: std::sync::RwLock<Option<tokio::sync::mpsc::Sender<WalCommand>>>,
     pub(crate) flusher_task: std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
     pub(crate) sealed: Arc<std::sync::atomic::AtomicBool>,
@@ -693,6 +728,8 @@ impl Wal {
             legacy_key_used: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             was_legacy_rekeyed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             last_hmac: Arc::new(tokio::sync::Mutex::new([0u8; 32])),
+            v4: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            sync_appends: true,
             flusher_tx: std::sync::RwLock::new(None),
             flusher_task: std::sync::Mutex::new(None),
             keep_alive: None,
@@ -842,6 +879,8 @@ impl Wal {
             legacy_key_used: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             was_legacy_rekeyed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             last_hmac: Arc::new(tokio::sync::Mutex::new([0u8; 32])),
+            v4: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            sync_appends: config.sync_appends,
             flusher_tx: std::sync::RwLock::new(None),
             flusher_task: std::sync::Mutex::new(None),
             keep_alive: config.keep_alive.clone(),
@@ -856,12 +895,25 @@ impl Wal {
             faults: config.faults,
         };
 
+        // Neue (leere) Segmente nehmen das konfigurierte Format an; verschlüsselt nie V4.
+        if file_len == 0 && wal.key_manager.is_none() && config.write_format == WalVersion::V4 {
+            wal.v4.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+
         wal.enable_flusher_with_config(file, config.flusher_config)?;
 
         // If file is not empty, find the last valid HMAC to continue the chain
         if file_len > 0 {
             let (entries, version) = wal.replay_with_size_and_version(file_len).await?;
-            if version < config.min_wal_version || version != WalVersion::V3 {
+            let want_v4 = wal.key_manager.is_none() && config.write_format == WalVersion::V4;
+            if version == WalVersion::V4 {
+                wal.v4.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            if entries.is_empty() && file_len < 4 && want_v4 {
+                // Abgerissener Header-Schreibvorgang: leeres Segment neu beginnen.
+                wal.truncate(0, [0u8; 32]).await?;
+                wal.v4.store(true, std::sync::atomic::Ordering::SeqCst);
+            } else if version < config.min_wal_version || version < WalVersion::V3 {
                 tracing::info!(
                     "WAL {:?} format detected at {:?}. Will be rewritten as V3 after successful replay.",
                     version,
@@ -870,7 +922,7 @@ impl Wal {
                 let bak_suffix = match version {
                     WalVersion::V1 => "v1.bak",
                     WalVersion::V2 => "v2.bak",
-                    WalVersion::V3 => "v3.bak",
+                    WalVersion::V3 | WalVersion::V4 => "v3.bak",
                 };
                 let bak_path = PathBuf::from(format!("{}.{}", wal.path.display(), bak_suffix));
                 // copy_durable: tmp + fsync + rename + Verzeichnis-fsync VOR der Truncation der Original-WAL.
@@ -1183,6 +1235,8 @@ impl Wal {
             legacy_key_used: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             was_legacy_rekeyed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             last_hmac: Arc::new(tokio::sync::Mutex::new([0u8; 32])),
+            v4: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            sync_appends: true,
             flusher_tx: std::sync::RwLock::new(None),
             flusher_task: std::sync::Mutex::new(None),
             keep_alive: None,

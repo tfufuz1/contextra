@@ -421,7 +421,8 @@ impl LsmStorage {
         };
         let wal_config =
             crate::wal::WalConfig::for_lsm(key_manager.clone(), config.wal_flusher_window_micros)
-                .with_keep_alive(lifetime.keep_alive());
+                .with_keep_alive(lifetime.keep_alive())
+                .with_durability(config.durability_mode);
         #[cfg(feature = "fault-injection")]
         let wal_faults = crate::wal::WalFaults::default();
         #[cfg(feature = "fault-injection")]
@@ -551,6 +552,35 @@ impl LsmStorage {
             }
         }
         erasure_boot_report.orphans = reported_orphans;
+        // Fail-closed: Eine lebende, aber fehlende SSTable bedeutet verlorene Daten. Nur ein
+        // offener Rollback-Intent erklärt das Fehlen; dann wird die Datei ausgetragen, sonst
+        // führte das Manifest sie auch nach dem fortgesetzten Rollback weiter.
+        if let Some(ref valid_set) = valid_manifest_sstables {
+            let present: std::collections::BTreeSet<&std::ffi::OsStr> = sst_files
+                .iter()
+                .filter_map(|path| path.file_name())
+                .collect();
+            let missing: Vec<&PathBuf> = valid_set
+                .iter()
+                .filter(|name| !present.contains(name.as_os_str()))
+                .collect();
+            if !missing.is_empty() {
+                if pending_rollbacks.is_empty() {
+                    return Err(ContextraError::Storage(format!(
+                        "MissingSstable: MANIFEST lists {missing:?} but the files do not exist"
+                    )));
+                }
+                tracing::warn!(
+                    ?missing,
+                    "Removing SSTables lost to an unfinished rollback from MANIFEST"
+                );
+                let removals: Vec<_> = missing
+                    .into_iter()
+                    .map(|name| crate::manifest::ManifestEntry::Remove { path: name.clone() })
+                    .collect();
+                manifest.append_batch(&removals).await?;
+            }
+        }
         pending_rollbacks.sort_unstable();
         sst_files.sort();
 
@@ -609,6 +639,15 @@ impl LsmStorage {
         }
 
         let snapshot_registry = Arc::new(SnapshotRegistry::new());
+        // Vor jedem Flush und jeder Kompaktierung: sonst ginge gepinnte Historie verloren.
+        let pins = Arc::new(
+            super::pins::DurablePins::load(
+                config.path.clone(),
+                store_io.clone(),
+                Arc::clone(&snapshot_registry),
+            )
+            .await?,
+        );
 
         let spawner = lifetime.spawner();
 
@@ -645,6 +684,7 @@ impl LsmStorage {
             Some(Arc::clone(&manifest)),
         )
         .with_catalog_mutex(Arc::clone(&catalog_mutex))
+        .with_spawner(lifetime.spawner())
         .with_pressure_rx(pressure_rx.clone())
         .with_vfs(Arc::clone(&vfs))
         .with_erase_filter(
@@ -735,6 +775,7 @@ impl LsmStorage {
             block_cache,
             wal: wal_lock,
             snapshot_registry,
+            pins,
             compaction_engine,
             manifest,
             next_seq_no,
@@ -748,6 +789,7 @@ impl LsmStorage {
             pending_sealed_wals,
             lifetime,
             closed: std::sync::atomic::AtomicBool::new(false),
+            rollback_incomplete: std::sync::atomic::AtomicBool::new(false),
             close_outcome: tokio::sync::OnceCell::new(),
             flush_counter,
             segment_counter,
@@ -850,6 +892,12 @@ impl LsmStorage {
         target_tx: TxId,
         _guard: &CommitGuard<'_>,
     ) -> Result<()> {
+        self.ensure_rollback_complete()?;
+        // Scharf vor dem Intent: Abbruch oder Fehler ab hier sperrt die Instanz.
+        let mut incomplete = RollbackGuard {
+            flag: &self.rollback_incomplete,
+            done: false,
+        };
         self.clear_intent_locks_above_tx(target_tx);
 
         let intent_path = self
@@ -880,6 +928,11 @@ impl LsmStorage {
 
         let (target_offset, target_hmac, wal_last_seq) =
             wal.find_tx_offset_and_seq(target_tx).await?;
+        // Neuer WAL-Stand VOR dem Kürzen ins Manifest: `target_hmac` (bzw. Null bei leerem
+        // Rest) liegt vorher und nachher in der Kette, jeder Crash dazwischen bleibt öffenbar.
+        self.manifest
+            .append(&crate::manifest::ManifestEntry::WalCheckpoint { hmac: target_hmac })
+            .await?;
         let truncate_guard = wal.lock_truncate().await;
         wal.truncate_locked(&truncate_guard, target_offset, target_hmac)
             .await?;
@@ -920,6 +973,8 @@ impl LsmStorage {
             }
         });
 
+        let store_io = self.config.vfs.clone().unwrap_or_default();
+        let mut manifest_batch = Vec::new();
         for spanning in spanning_sstables {
             let mut surviving_entries = Vec::new();
             let mut stream = spanning.stream().await?;
@@ -929,8 +984,9 @@ impl LsmStorage {
                 }
             }
 
-            const MIN_ENTRIES_FOR_SSTABLE_REBUILD: usize = 8;
-            if surviving_entries.len() >= MIN_ENTRIES_FOR_SSTABLE_REBUILD {
+            // Überlebende gehören in eine neue SSTable: Ihr WAL ist seit dem Flush entsorgt,
+            // die MemTable allein überlebte keinen Neustart.
+            if !surviving_entries.is_empty() {
                 let count = self.segment_counter.fetch_add(1, Ordering::Relaxed);
                 let seq = self.next_seq_no.load(Ordering::Relaxed);
                 let new_sst_path =
@@ -938,9 +994,10 @@ impl LsmStorage {
                         .path
                         .join(format!("sst-{:020}-{:06}.sst", seq, count % 1_000_000));
 
-                let mut builder = SstableBuilder::create_with_key_manager(
+                let mut builder = SstableBuilder::create_with_vfs(
                     &new_sst_path,
                     self.key_manager.clone(),
+                    Arc::clone(store_io.vfs()),
                 )
                 .await?;
 
@@ -949,25 +1006,19 @@ impl LsmStorage {
                 }
                 builder.finish().await?;
 
-                let new_reader = SstableReader::open_with_key_manager(
+                let new_reader = SstableReader::open_with_vfs(
                     &new_sst_path,
                     Arc::clone(&self.block_cache),
                     self.key_manager.clone(),
+                    Arc::clone(store_io.vfs()),
                 )
                 .await?;
 
-                self.manifest
-                    .append(&crate::manifest::ManifestEntry::Add {
-                        path: new_sst_path.clone(),
-                        max_tx: new_reader.metadata().max_tx_id,
-                    })
-                    .await?;
-
+                manifest_batch.push(crate::manifest::ManifestEntry::Add {
+                    path: new_sst_path,
+                    max_tx: new_reader.metadata().max_tx_id,
+                });
                 sstables_lock.push(Arc::new(new_reader));
-            } else if !surviving_entries.is_empty() {
-                for (k, v, seq, tx) in surviving_entries {
-                    state.memtable.put(k, v, seq, tx);
-                }
             }
 
             sst_to_remove.push(spanning.file_path().to_path_buf());
@@ -989,11 +1040,19 @@ impl LsmStorage {
         }
         drop(sstables_lock);
 
-        let store_io = self.config.vfs.clone().unwrap_or_default();
-        let mut manifest_batch = Vec::new();
+        // Manifest zuerst, in einem Batch: Neue und ersetzte Dateien wechseln atomar.
+        manifest_batch.extend(
+            sst_to_remove
+                .iter()
+                .map(|path| crate::manifest::ManifestEntry::Remove { path: path.clone() }),
+        );
+        manifest_batch.push(crate::manifest::ManifestEntry::RollbackComplete {
+            target_tx: target_tx.inner(),
+        });
+        self.manifest.append_batch(&manifest_batch).await?;
+
         for path in sst_to_remove {
             tracing::info!("Removing SSTable during rollback: {:?}", path);
-            manifest_batch.push(crate::manifest::ManifestEntry::Remove { path: path.clone() });
             if let Err(e) = store_io.remove_file(&path).await {
                 if !matches!(e, ContextraError::NotFound(_)) {
                     tracing::error!(
@@ -1004,11 +1063,6 @@ impl LsmStorage {
             }
         }
 
-        manifest_batch.push(crate::manifest::ManifestEntry::RollbackComplete {
-            target_tx: target_tx.inner(),
-        });
-
-        self.manifest.append_batch(&manifest_batch).await?;
         drop(_catalog_guard);
 
         if let Err(e) = store_io.remove_file(&intent_path).await {
@@ -1039,6 +1093,21 @@ impl LsmStorage {
             target_offset
         );
 
+        incomplete.done = true;
         Ok(())
+    }
+}
+
+/// Setzt `flag`, wenn der Rollback nicht bis zum Ende lief (Fehler oder Abbruch).
+struct RollbackGuard<'a> {
+    flag: &'a std::sync::atomic::AtomicBool,
+    done: bool,
+}
+
+impl Drop for RollbackGuard<'_> {
+    fn drop(&mut self) {
+        if !self.done {
+            self.flag.store(true, Ordering::SeqCst);
+        }
     }
 }

@@ -37,14 +37,15 @@ fn stream_at(
     })
 }
 
-struct OutputGuard {
+/// Löscht eine noch nicht ins Manifest übernommene Ausgabedatei beim `drop`.
+pub(crate) struct OutputGuard {
     vfs: Arc<dyn Vfs>,
     path: PathBuf,
     armed: bool,
 }
 
 impl OutputGuard {
-    fn new(vfs: Arc<dyn Vfs>, path: PathBuf) -> Self {
+    pub(crate) fn new(vfs: Arc<dyn Vfs>, path: PathBuf) -> Self {
         Self {
             vfs,
             path,
@@ -52,18 +53,131 @@ impl OutputGuard {
         }
     }
 
-    fn commit(&mut self) {
+    pub(crate) fn commit(&mut self) {
         self.armed = false;
+    }
+
+    /// Trägt die Ausgabedatei per `entries` ins Manifest ein.
+    ///
+    /// Gelöscht wird die Datei danach nur, wenn der Eintrag sicher nicht geschrieben wurde.
+    /// Vergiftet der Aufruf das Manifest (`fsync`-Fehler, Task-Abbruch, Fehler im Rollover
+    /// nach durablem Append), kann der Eintrag auf der Platte stehen und die Eingaben für tot
+    /// erklären. Die Datei bleibt dann liegen; ohne Eintrag behandelt sie die Recovery als
+    /// verwaist (`RecoveryPolicy`).
+    pub(crate) async fn commit_via(
+        &mut self,
+        manifest: &crate::manifest::Manifest,
+        entries: &[crate::manifest::ManifestEntry],
+    ) -> Result<()> {
+        let was_poisoned = manifest.is_poisoned();
+        // Vor dem `await` entschärft: Auch ein verworfenes Future darf nicht löschen.
+        self.armed = false;
+        let appended = manifest.append_batch(entries).await;
+        if appended.is_err() && (was_poisoned || !manifest.is_poisoned()) {
+            self.armed = true;
+        }
+        appended
     }
 }
 
 impl Drop for OutputGuard {
     fn drop(&mut self) {
-        if self.armed {
+        if self.armed && !matches!(self.vfs.exists(&self.path), Ok(false)) {
             if let Err(error) = self.vfs.remove_file(&self.path) {
                 tracing::warn!(path = ?self.path, error = %error, "Failed to clean up uncommitted compaction output");
             }
         }
+    }
+}
+
+/// Besitz aller Teile, die der Commit-Abschnitt einer Kompaktierung gemeinsam ändert.
+struct CompactionCommit {
+    catalog_guard: tokio::sync::OwnedMutexGuard<()>,
+    manifest: Option<Arc<crate::manifest::Manifest>>,
+    output_guard: OutputGuard,
+    sstables: Arc<RwLock<Vec<Arc<SstableReader>>>>,
+    new_reader: Arc<SstableReader>,
+    input_ssts: Vec<Arc<SstableReader>>,
+    old_paths: Vec<PathBuf>,
+    insertion_point: usize,
+    output_path: PathBuf,
+    block_cache: Arc<BlockCache>,
+    pending_delete: Option<Arc<crate::erasure::pending::PendingDelete>>,
+    vfs: Arc<dyn Vfs>,
+}
+
+impl CompactionCommit {
+    async fn run(mut self) -> Result<()> {
+        if let Some(ref manifest) = self.manifest {
+            let entry = crate::manifest::ManifestEntry::Replace {
+                removed: self.old_paths.clone(),
+                added: self.output_path.clone(),
+                added_max_tx: self.new_reader.metadata().max_tx_id,
+            };
+            self.output_guard
+                .commit_via(manifest, std::slice::from_ref(&entry))
+                .await?;
+        } else {
+            self.output_guard.commit();
+        }
+
+        let input_ssts = &self.input_ssts;
+        let mut ssts = self.sstables.write().await;
+        debug_assert!(
+            input_ssts.iter().enumerate().all(|(idx, input)| {
+                ssts.get(self.insertion_point + idx)
+                    .is_some_and(|current| Arc::ptr_eq(input, current))
+            }),
+            "catalog changed without catalog_mutex"
+        );
+        ssts.retain(|sst| !input_ssts.iter().any(|input| Arc::ptr_eq(input, sst)));
+        let insert_idx = self.insertion_point.min(ssts.len());
+        ssts.insert(insert_idx, Arc::clone(&self.new_reader));
+        ssts.sort_by_key(|sst| sst.metadata().max_seq & !TOMBSTONE_BIT);
+        debug_assert!(
+            ssts.windows(2).all(|w| match w {
+                [a, b] =>
+                    (a.metadata().max_seq & !TOMBSTONE_BIT)
+                        <= (b.metadata().max_seq & !TOMBSTONE_BIT),
+                _ => true,
+            }),
+            "SSTable list must be sorted by max_seq in ascending order after compaction swap"
+        );
+        drop(ssts);
+        drop(self.catalog_guard);
+
+        for old_sst in input_ssts {
+            self.block_cache.evict_file(old_sst.file_id());
+        }
+
+        // Delete old SSTable files (WP-4.1 PendingDelete wenn konfiguriert)
+        if let Some(ref pending) = self.pending_delete {
+            let mut to_remove = Vec::with_capacity(self.old_paths.len() * 2);
+            for path in &self.old_paths {
+                to_remove.push(path.clone());
+                to_remove.push(PathBuf::from(format!("{}.uuid", path.display())));
+            }
+            if let Err(e) = pending.remove_after_commit(&to_remove).await {
+                tracing::warn!("Pending-delete for compacted SSTables deferred: {}", e);
+            }
+        } else {
+            for path in &self.old_paths {
+                if let Err(e) = self.vfs.remove_file(path) {
+                    tracing::warn!("Failed to delete compacted SSTable {:?}: {}", path, e);
+                }
+                let uuid_sidecar = PathBuf::from(format!("{}.uuid", path.display()));
+                if matches!(self.vfs.exists(&uuid_sidecar), Ok(true)) {
+                    if let Err(e) = self.vfs.remove_file(&uuid_sidecar) {
+                        tracing::debug!(
+                            "Could not remove SSTable UUID sidecar {:?}: {} (non-critical)",
+                            uuid_sidecar,
+                            e
+                        );
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -86,6 +200,8 @@ pub struct CompactionEngine {
     erase_filter: Option<EraseFilter>,
     pending_delete: Option<Arc<crate::erasure::pending::PendingDelete>>,
     catalog_mutex: Arc<tokio::sync::Mutex<()>>,
+    /// Gesetzt für die Engine eines Stores: trägt den Commit-Abschnitt (WP-T2).
+    spawner: Option<crate::lsm::lifetime::StoreSpawner>,
 }
 
 impl CompactionEngine {
@@ -126,12 +242,19 @@ impl CompactionEngine {
             erase_filter: None,
             pending_delete: None,
             catalog_mutex: Arc::new(tokio::sync::Mutex::new(())),
+            spawner: None,
         }
     }
 
     /// Shares the store's serialized catalog-publication lock.
     pub(crate) fn with_catalog_mutex(mut self, mutex: Arc<tokio::sync::Mutex<()>>) -> Self {
         self.catalog_mutex = mutex;
+        self
+    }
+
+    /// Binds the commit section of a compaction to the store's task tracker.
+    pub(crate) fn with_spawner(mut self, spawner: crate::lsm::lifetime::StoreSpawner) -> Self {
+        self.spawner = Some(spawner);
         self
     }
 
@@ -206,7 +329,7 @@ impl CompactionEngine {
     // AI-TAG[SMELL][RESOLVED] audit-H-3: LsmStorage hält eine persistente CompactionEngine-Instanz (LsmStorage.compaction_engine), wodurch Compaction-State & Zähler erhalten bleiben.
     pub async fn maybe_compact(
         &self,
-        sstables: &RwLock<Vec<Arc<SstableReader>>>,
+        sstables: &Arc<RwLock<Vec<Arc<SstableReader>>>>,
         data_path: &std::path::Path,
     ) -> Result<bool> {
         self.maybe_compact_with_cancel(sstables, data_path, None)
@@ -216,7 +339,7 @@ impl CompactionEngine {
     /// Evaluates whether compaction should run and performs it with an optional cancellation token.
     pub async fn maybe_compact_with_cancel(
         &self,
-        sstables: &RwLock<Vec<Arc<SstableReader>>>,
+        sstables: &Arc<RwLock<Vec<Arc<SstableReader>>>>,
         data_path: &std::path::Path,
         cancel_token: Option<&tokio_util::sync::CancellationToken>,
     ) -> Result<bool> {
@@ -298,7 +421,7 @@ impl CompactionEngine {
     /// consolidated SSTable, evaluating tombstones against the active snapshot watermark.
     pub async fn compact_all(
         &self,
-        sstables: &RwLock<Vec<Arc<SstableReader>>>,
+        sstables: &Arc<RwLock<Vec<Arc<SstableReader>>>>,
         data_path: &std::path::Path,
     ) -> Result<bool> {
         let (mut input_ssts, is_full) = {
@@ -321,7 +444,7 @@ impl CompactionEngine {
     pub async fn compact_range(
         &self,
         range: std::ops::RangeInclusive<&[u8]>,
-        sstables: &RwLock<Vec<Arc<SstableReader>>>,
+        sstables: &Arc<RwLock<Vec<Arc<SstableReader>>>>,
         data_path: &std::path::Path,
     ) -> Result<bool> {
         let (start_key, end_key) = range.into_inner();
@@ -362,7 +485,7 @@ impl CompactionEngine {
         &self,
         input_ssts: Vec<Arc<SstableReader>>,
         is_full_compaction: bool,
-        sstables: &RwLock<Vec<Arc<SstableReader>>>,
+        sstables: &Arc<RwLock<Vec<Arc<SstableReader>>>>,
         data_path: &std::path::Path,
         cancel_token: Option<&tokio_util::sync::CancellationToken>,
     ) -> Result<bool> {
@@ -399,6 +522,8 @@ impl CompactionEngine {
                 "compaction output path collides with an input SSTable",
             ));
         }
+        // Vor dem Merge: auch ein verworfener Merge lässt keine Teildatei zurück.
+        let output_guard = OutputGuard::new(Arc::clone(&self.vfs), output_path.clone());
         self.merge_sstables_with_cancel(
             &input_ssts,
             &output_path,
@@ -407,7 +532,6 @@ impl CompactionEngine {
             cancel_token,
         )
         .await?;
-        let mut output_guard = OutputGuard::new(Arc::clone(&self.vfs), output_path.clone());
 
         // Explicit fsync of output file and parent directory
         if let Some(parent) = output_path.parent() {
@@ -426,7 +550,7 @@ impl CompactionEngine {
         );
 
         // Catalog mutations serialize publication, while the SSTables write lock covers only RAM work.
-        let _catalog_guard = self.catalog_mutex.lock().await;
+        let catalog_guard = Arc::clone(&self.catalog_mutex).lock_owned().await;
         let start_opt = match input_ssts.first() {
             Some(first_input) => {
                 let ssts = sstables.read().await;
@@ -454,76 +578,38 @@ impl CompactionEngine {
             .map(|sst| sst.file_path().to_path_buf())
             .collect();
 
-        if let Some(ref manifest) = self.manifest {
-            manifest
-                .append(&crate::manifest::ManifestEntry::Replace {
-                    removed: old_paths.clone(),
-                    added: output_path.clone(),
-                    added_max_tx: new_reader.metadata().max_tx_id,
-                })
-                .await?;
-        }
-        output_guard.commit();
-
-        let mut ssts = sstables.write().await;
-        debug_assert!(
-            input_ssts.iter().enumerate().all(|(idx, input)| {
-                ssts.get(insertion_point + idx)
-                    .is_some_and(|current| Arc::ptr_eq(input, current))
-            }),
-            "catalog changed without catalog_mutex"
-        );
-        ssts.retain(|sst| !input_ssts.iter().any(|input| Arc::ptr_eq(input, sst)));
-        let insert_idx = insertion_point.min(ssts.len());
-        ssts.insert(insert_idx, new_reader);
-        ssts.sort_by_key(|sst| sst.metadata().max_seq & !TOMBSTONE_BIT);
-        debug_assert!(
-            ssts.windows(2).all(|w| match w {
-                [a, b] =>
-                    (a.metadata().max_seq & !TOMBSTONE_BIT)
-                        <= (b.metadata().max_seq & !TOMBSTONE_BIT),
-                _ => true,
-            }),
-            "SSTable list must be sorted by max_seq in ascending order after compaction swap"
-        );
-        drop(ssts);
-        drop(_catalog_guard);
-
-        for old_sst in &input_ssts {
-            self.block_cache.evict_file(old_sst.file_id());
-        }
-
-        // Delete old SSTable files (WP-4.1 PendingDelete wenn konfiguriert)
-        if let Some(ref pending) = self.pending_delete {
-            let mut to_remove = Vec::with_capacity(old_paths.len() * 2);
-            for path in &old_paths {
-                to_remove.push(path.clone());
-                to_remove.push(PathBuf::from(format!("{}.uuid", path.display())));
-            }
-            if let Err(e) = pending.remove_after_commit(&to_remove).await {
-                tracing::warn!("Pending-delete for compacted SSTables deferred: {}", e);
-            }
-        } else {
-            for path in &old_paths {
-                if let Err(e) = self.vfs.remove_file(path) {
-                    tracing::warn!("Failed to delete compacted SSTable {:?}: {}", path, e);
-                }
-                let uuid_sidecar = PathBuf::from(format!("{}.uuid", path.display()));
-                if matches!(self.vfs.exists(&uuid_sidecar), Ok(true)) {
-                    if let Err(e) = self.vfs.remove_file(&uuid_sidecar) {
-                        tracing::debug!(
-                            "Could not remove SSTable UUID sidecar {:?}: {} (non-critical)",
-                            uuid_sidecar,
-                            e
-                        );
-                    }
-                }
-            }
+        let input_count = input_ssts.len();
+        let commit = CompactionCommit {
+            catalog_guard,
+            manifest: self.manifest.clone(),
+            output_guard,
+            sstables: Arc::clone(sstables),
+            new_reader,
+            input_ssts,
+            old_paths,
+            insertion_point,
+            output_path: output_path.clone(),
+            block_cache: Arc::clone(&self.block_cache),
+            pending_delete: self.pending_delete.clone(),
+            vfs: Arc::clone(&self.vfs),
+        };
+        // WP-T2: Manifest und Reader-Liste wechseln gemeinsam, auch wenn der Aufrufer
+        // verworfen wird. Ohne Store (kein Spawner) läuft der Abschnitt inline.
+        match &self.spawner {
+            Some(spawner) => spawner
+                .run_to_completion(commit.run())
+                .await
+                .map_err(|e| {
+                    contextra_types::ContextraError::Storage(format!(
+                        "Compaction commit task failed: {e}"
+                    ))
+                })??,
+            None => commit.run().await?,
         }
 
         tracing::info!(
             "Compaction complete: merged {} SSTables into {:?}",
-            input_ssts.len(),
+            input_count,
             output_path
         );
 

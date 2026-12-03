@@ -171,7 +171,7 @@ F3.2 & Abschluss:
 ## §5 Ausführbare Arbeitspakete (`WP-xx`)
 
 ### `WP-G1` — I/O-Seam-Härtung, `SieveCacheBackend`-Alleinstand & Deps-Cleanup (`TASKS.md`: `F1.1`)
-> **Status 2026-12-02:** umgesetzt inkl. `WP-G1b` (Gate grün, Review ausstehend; Restpunkte → `TASKS.md`).
+> **Status 2026-12-02:** umgesetzt inkl. `WP-G1b` (Gate grün; Restpunkte → `TASKS.md`).
 - **Ziel & Ref:** `docs/SPEC.md` §3.2 Nr. 4–5, §4 `R-4`, `R-7`, `D-33`, `DEC-02`, `DEC-26`.
 - **Scope:**
   - *Create:* `src/io_seam/real_fs.rs`, `tests/core/io_seam_temp_names.rs`.
@@ -184,7 +184,7 @@ F3.2 & Abschluss:
 - **Pflicht-Tests & Gate:** `io_seam_temp_names` (Temp-Muster `.{ziel}.{pid}.{c}.tmp`), Fault-Crash zwischen `write_all` und `rename` (`FaultVfs`), `no_direct_fs_in_production` mit gesenktem Ratchet, `cargo clippy -p contextra-store --no-deps --all-targets -- -D warnings`, `cargo test -p contextra-store --locked`.
 
 ### `WP-E0` — Erasure-Entschlackung & Härtung `StoreErasureKernel` (`TASKS.md`: `F1.2`)
-> **Status 2026-12-02:** umgesetzt (Gate grün, Review ausstehend; `DEC-46`, Folgebefunde → `TASKS.md`).
+> **Status 2026-12-02:** umgesetzt (Gate grün; `DEC-46`, Folgebefunde → `TASKS.md`).
 - **Ziel & Ref:** `docs/SPEC.md` §3.2 Nr. 2, §5, `D-34` Rev. 6, Erratum `E-34`, `DEC-41`.
 - **Scope:**
   - *Delete:* `src/erasure/ledger.rs` (`StoreLedger`), `src/lsm/fence.rs` (`FlushPurgeFence` — `publish_visibility` wandert nach `src/lsm/commit.rs`), `src/scanner/**` (gesamtes Modul).
@@ -212,7 +212,7 @@ F3.2 & Abschluss:
 - **Pflicht-Tests & Gate:** `lsm_lifecycle` (Idempotentes `close()`, Write-Rejection nach `close()`), `no_untracked_spawn` (Static-Guard auf `src/`), 50× paralleles `DirLock`-Open/Drop, `proc_resource_leaks` (inkl. `test_file_descriptor_leak_on_repeated_open_close` grün!).
 
 ### `WP-M2` — `MemTable` 64-Bit-Hash-Sharding & 16-Wege-`BinaryHeap`-Merge (`TASKS.md`: `F1.4`, `S-01`)
-> **Status 2026-12-02:** umgesetzt (`DEC-48`, Review ausstehend; Restpunkte → `TASKS.md`).
+> **Status 2026-12-02:** umgesetzt (`DEC-48`; Restpunkte → `TASKS.md`).
 - **Ziel & Ref:** `docs/SPEC.md` §6.2 (`S-01`), `D-35`, `D-37` (löst Zwei-Band-Zustand `WP-M1` / `DEC-24` ab!).
 - **Scope:**
   - *Modify:* `src/memtable.rs`, `tests/core/memtable_shard_distribution.rs`, `tests/core/memtable_shard_prefix_distribution.rs`.
@@ -342,3 +342,7 @@ F3.2 & Abschluss:
    - `range_scan` ≤ **1,5×** `redb` (Ist: `3,15×` → Ziel nach `WP-R2`)
    - `MemTable`-Hash-Verteilung über alle 16 Shards gleichmäßig für `t:*`-Keys (`WP-M2`).
 5. **Dokumentations-Sync:** `API.md`, `SPEC.md`, `PLAN.md`, `STATUS.md` und `AGENTS.md` sind 1:1 synchronisiert; `PROGRESS.log` und `TASKS.md` gemäß `AGENTS.md` §5 fortgeschrieben.
+
+### Testergebnisse 2026-12-03 (Nachtrag)
+
+- Lauf 2026-12-03 (Zwischenstand, Umbau läuft): 1 rot (`wal_hmac_chain_ordering::test_group_commit_hmac_chain_no_bifurcation`), 1 Timeout (`chaos_power_cut_sigkill_recovery`, 180 s). Abdeckung Zeilen 72,5 %. Ergebnis gilt nur für diesen Zwischenstand.

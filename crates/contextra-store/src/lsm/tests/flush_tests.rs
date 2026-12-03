@@ -255,3 +255,29 @@ async fn test_flush_phase3_failure_retains_immutable_memtable_and_data() {
         "Key must remain readable from retained immutable memtable after flush failure"
     );
 }
+
+/// WP-T2: Wird `flush` beim WAL-Tausch verworfen, bleibt die alte MemTable sichtbar.
+#[tokio::test]
+async fn test_cancelled_flush_during_rotation_keeps_data_visible() {
+    let tmp = TempDir::new().expect("temp dir");
+    let storage = LsmStorage::new(LsmConfig {
+        path: tmp.path().to_path_buf(),
+        ..Default::default()
+    })
+    .await
+    .expect("create storage");
+    let tx = TxId::new(1);
+    storage.put(tx, b"key", b"val").await.unwrap();
+    storage.commit(tx).await.unwrap();
+
+    // Eine Leserin des WAL-Slots hält `flush` genau am Tausch an; der Timeout verwirft es dort.
+    let reader = storage.wal.read().await;
+    let cancelled = tokio::time::timeout(Duration::from_millis(500), storage.flush()).await;
+    assert!(cancelled.is_err(), "flush muss am WAL-Tausch warten");
+    drop(reader);
+
+    assert_eq!(
+        storage.get(b"key").await.unwrap().as_deref(),
+        Some(&b"val"[..])
+    );
+}

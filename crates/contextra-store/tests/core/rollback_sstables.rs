@@ -71,3 +71,53 @@ async fn test_rollback_after_flush() {
         "Data from TX 3 should be gone after rollback to TX 2"
     );
 }
+
+/// Überlebende Einträge einer geschnittenen SSTable müssen durabel bleiben: Ihr WAL ist
+/// seit dem Flush entsorgt, die MemTable allein überlebt keinen Neustart.
+#[tokio::test]
+async fn rollback_across_sstable_keeps_survivors_after_reopen() {
+    let dir = tempdir().unwrap();
+    let config = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..Default::default()
+    };
+    let storage = LsmStorage::new(config.clone()).await.unwrap();
+    for (tx, key) in [(1, b"key1"), (2, b"key2"), (3, b"key3")] {
+        storage.put(TxId::new(tx), key, b"val").await.unwrap();
+        storage.commit(TxId::new(tx)).await.unwrap();
+    }
+    storage.force_flush().await.unwrap();
+
+    storage.rollback_to_tx(TxId::new(2)).await.unwrap();
+    drop(storage);
+
+    let storage = LsmStorage::new(config).await.unwrap();
+    for key in [b"key1", b"key2"] {
+        assert_eq!(
+            storage.get(key).await.unwrap().as_deref(),
+            Some(b"val".as_slice()),
+            "bestätigter Schlüssel {key:?} nach Rollback + Neustart verloren"
+        );
+    }
+    assert_eq!(storage.get(b"key3").await.unwrap(), None);
+}
+
+/// Bleibt keine SSTable übrig, darf der alte WAL-Stand im Manifest das Öffnen nicht sperren.
+#[tokio::test]
+async fn rollback_below_all_sstables_keeps_store_openable() {
+    let dir = tempdir().unwrap();
+    let config = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..Default::default()
+    };
+    let storage = LsmStorage::new(config.clone()).await.unwrap();
+    storage.put(TxId::new(2), b"key2", b"val").await.unwrap();
+    storage.commit(TxId::new(2)).await.unwrap();
+    storage.force_flush().await.unwrap();
+
+    storage.rollback_to_tx(TxId::new(1)).await.unwrap();
+    drop(storage);
+
+    let storage = LsmStorage::new(config).await.unwrap();
+    assert_eq!(storage.get(b"key2").await.unwrap(), None);
+}

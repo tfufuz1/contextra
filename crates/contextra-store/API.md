@@ -49,17 +49,20 @@ Thread-Safety: `Send + Sync + 'static` (`Arc<LsmStorage>`). `Drop` ruft aktuell 
 - Limits: Key `1..=MAX_KEY_SIZE` (65 535 B), Value `<= MAX_VALUE_SIZE` (128 MiB), `delete_many <= MAX_BATCH_SIZE` (10 000).
 - `put_if_absent`: nicht-blockierend, `Ok(false)` bei gestagetem Key oder fremdem Intent-Lock.
 - Backpressure: ≥ 95 % Speicherbudget → `ContextraError::MemoryBudgetExceeded` / `Storage`.
-- **Durability (`DurabilityMode`, `S-04`, `D-31`):**
-  - `Full` (Default): WAL mit **CRC-32 IEEE** (Default) bzw. **HMAC-SHA256** nur bei aktivierter Verschlüsselung (`KeyManager`) + `fsync`-Gruppen-Commit (`D-26` Option B: `commit_mutex` über `fsync`).
-  - `WalNoHmac`: WAL ohne HMAC (**SOLL `S-04`:** kein HMAC-SHA256 im Hot-Path).
-  - `MemoryOnly`: Keine Persistenzzusage (**SOLL `S-04`:** umgeht WAL komplett).
-  - `validate_durability(integrity_chain_required, require_persistence)` ersetzt `#[deprecated] validate_against_features` (**SOLL `D-31`:** `LicenseGate`/`FeatureRing` entfernen).
-- **Crash- & Fehler-Garantie:** Nach `Ok` von `commit` (`Full`) ist der Commit nach Neustart sichtbar; Torn-Tail wird beim Öffnen abgeschnitten (Open-Heal). Nach fehlgeschlagenem `fsync` ist der Handle irreversibel vergiftet (`Poisoned`, `R-4`). **SOLL (`R-6`, `WP-W1`):** `Poisoned` und `DurabilityOutcomeUnknown` typsicher über `ContextraError` (≤ 24 B) statt `Storage(String)`.
+- **Durability (`contextra_types::DurabilityMode`, re-exportiert als `lsm::DurabilityMode`; `D-31`):**
+  - `Synced` (Default): `fsync` je Batch vor der Bestätigung.
+  - `Buffered`: kein `fsync` je Commit; stromausfallsicher erst nach `flush()`/`close()`. Nach Stromausfall kann die Gap-Regel ein unvollständiges Segment als Korruption melden (Open schlägt fehl).
+  - `MemoryOnly`: Commits berühren das WAL nicht (die leere Datei wird weiterhin angelegt).
+  - Die früheren Varianten `Full`/`WalNoHmac` und `validate_durability` sind entfallen (Breaking Change).
+- **WAL-Format:** ohne Verschlüsselung `MFW4` (CRC-32, **keine** Manipulationserkennung, Kürzung an Frame-Grenzen unerkennbar), mit Verschlüsselung `MFW3`. Bestehende Segmente behalten ihr Format bis zur Rotation; `MFW4` in einem verschlüsselten Store wird abgelehnt. Ältere Binaries können `MFW4` nicht lesen.
+- **Gap-Regel (`D-56`, `MFW4`):** ungültiger Frame ohne gültigen Nachfolger = abgerissenes Ende (gekürzt), sonst `WalCorruption`.
+- **Rollback:** Scheitert `rollback_to_tx` oder wird er abgebrochen, lehnt die Instanz Schreiben, `flush` und `close` ab, bis neu geöffnet wurde (der Neustart holt ihn nach).
+- **Crash- & Fehler-Garantie:** Nach `Ok` von `commit` (`Synced`) ist der Commit nach Neustart sichtbar. Nach fehlgeschlagenem `fsync` ist der Handle irreversibel vergiftet (`Poisoned`, `R-4`).
 - **SOLL (`S-05`, `F3.5`):** `StorageEngine::scan` / `scan_prefix` auf `(Bytes, Bytes)` umstellen + Limit-Pushdown + aktiver `check_accumulator`-Guard.
 
 ### 3.2 `LsmConfig`, `DurabilityMode`, `RecoveryPolicy` — `src/lsm/config.rs` (Tier A/B)
-`LsmConfig` (`Clone, Serialize, Deserialize`, `#[serde(default)]`; **SOLL `DEC-14`:** `#[serde(skip_serializing)]` auf `encryption_passphrase` + redigiertes `Debug`):
-- `path: PathBuf` (`"contextra_data"`), `memtable_size_limit: usize` (64 MiB), `max_ram_mb: u64` (2048), `tx_timeout: Duration` (60 s), `compaction: CompactionConfig`, `encryption_passphrase: Option<String>`, `group_commit_window_micros: u64` (500), `wal_flusher_window_micros: Option<u64>` (`Some(0)`), `block_cache_shards: usize` (64), `durability_mode: DurabilityMode` (`Full`), `ssi_max_tracked_keys: usize` (1 000 000), `vfs: Option<StoreIo>` (`#[serde(skip)]`), `dir_lock_wait: Duration` (2 s; gebundenes Warten auf die Verzeichnissperre, `ZERO` = ein Versuch).
+`LsmConfig` (`Clone, Serialize, Deserialize`, `#[serde(default)]`; `encryption_passphrase` wird nie serialisiert):
+- `path: PathBuf` (`"contextra_data"`), `memtable_size_limit: usize` (64 MiB), `max_ram_mb: u64` (2048), `tx_timeout: Duration` (60 s), `compaction: CompactionConfig`, `encryption_passphrase: Option<String>`, `group_commit_window_micros: u64` (500), `wal_flusher_window_micros: Option<u64>` (`Some(0)`), `block_cache_shards: usize` (64), `durability_mode: DurabilityMode` (`Synced`), `ssi_max_tracked_keys: usize` (1 000 000), `vfs: Option<StoreIo>` (`#[serde(skip)]`), `dir_lock_wait: Duration` (2 s; gebundenes Warten auf die Verzeichnissperre, `ZERO` = ein Versuch).
 
 ### 3.3 Weitere Tier-A-Exporte
 | Pfad | Signatur / Inhalt | Vertrag |
@@ -91,6 +94,10 @@ Thread-Safety: `Send + Sync + 'static` (`Arc<LsmStorage>`). `Drop` ruft aktuell 
 | `docid-128` | `contextra-types/docid-128` |
 | `encryption-at-rest` | Optionale Verschlüsselung / WAL-HMAC (`KeyManager`) |
 | `legacy-wal-key` | Legacy-Integritätsschlüssel + Migration |
+
+### Durable Checkpoint-Pins
+
+`pin_checkpoint` / `unpin_checkpoint` sind ab `Ok` durabel (`PINS`, atomar geschrieben) und gelten über Neustarts. Jeder `pin` braucht genau ein `unpin`; Aufrufer pinnen nach dem Öffnen **nicht** erneut. Nach `close()` liefern beide einen Fehler. Eine beschädigte `PINS` verhindert das Öffnen. Mandantenlose Pins führen bei `erase` zu `OverlappingSnapshotPinned`, solange sie bestehen. Ältere Binärstände ignorieren die Datei und schützen die Historie nicht.
 
 ## 4. Importe (Externe Abhängigkeiten & Annahmen)
 | Quelle | Importierte Symbole & Nutzung | Annahmen des Crates |

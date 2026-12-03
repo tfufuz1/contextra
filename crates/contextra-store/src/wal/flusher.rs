@@ -6,7 +6,7 @@ use contextra_types::{ContextraError, Result};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use super::{PoisonCause, Wal, WalEntry, WalVersion, WAL_V3_HEADER};
+use super::{PoisonCause, Wal, WalEntry, WalVersion, WAL_V3_HEADER, WAL_V4_HEADER};
 
 static WAL_SEAL_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
@@ -370,6 +370,8 @@ impl Wal {
         let header_written = Arc::clone(&self.header_written);
         let size = Arc::clone(&self.size);
         let last_hmac = Arc::clone(&self.last_hmac);
+        let v4 = Arc::clone(&self.v4);
+        let sync_appends = self.sync_appends;
         let poison_state = Arc::clone(&self.poison_state);
         let key_manager = self.key_manager.clone();
         let fallback_integrity_key = self.fallback_integrity_key;
@@ -404,7 +406,6 @@ impl Wal {
                         in_flight,
                     } => {
                         if let Err(err) = check_writable_state(&poison_state, false) {
-                            let err_msg = err.to_string();
                             let _ = ack.send(Err(err));
                             drop(in_flight);
                             // Nur Appends ablehnen. Der erste andere Befehl wird geparkt und
@@ -412,8 +413,11 @@ impl Wal {
                             while let Ok(next_cmd) = rx.try_recv() {
                                 match next_cmd {
                                     WalCommand::Append { ack, .. } => {
-                                        let _ =
-                                            ack.send(Err(ContextraError::Storage(err_msg.clone())));
+                                        let cause = PoisonCause::from_u8(
+                                            poison_state.load(std::sync::atomic::Ordering::SeqCst),
+                                        )
+                                        .unwrap_or(PoisonCause::HmacChainDiverged);
+                                        let _ = ack.send(Err(super::error::poisoned(cause)));
                                     }
                                     other => {
                                         pending_cmd = Some(other);
@@ -430,14 +434,11 @@ impl Wal {
 
                         let tel = telemetry_cell.read().clone();
                         let window_start = tel.as_ref().map(|t| t.now());
-                        // D-04: Bei Einzel-Writer (`in_flight_appends <= guards`) das Fenster
-                        // überspringen. `guards == 0` ist der Low-Level-Pfad (`Append` ohne
-                        // Zähler, z. B. direkt über `flusher_tx`): dort ist nicht erkennbar, ob
-                        // weitere folgen, also gilt bewusst das volle Fenster.
+                        // D-04: Gewartet wird nur, solange mehr Appends angekündigt sind
+                        // (`in_flight_appends`) als bereits im Batch liegen.
                         let has_more_in_flight = |guards_len: usize| {
-                            guards_len == 0
-                                || in_flight_appends.load(std::sync::atomic::Ordering::Acquire)
-                                    > guards_len
+                            in_flight_appends.load(std::sync::atomic::Ordering::Acquire)
+                                > guards_len
                         };
                         if pending_cmd.is_none()
                             && config.batch_window_micros > 0
@@ -495,10 +496,15 @@ impl Wal {
                             .load(std::sync::atomic::Ordering::Acquire)
                             && size_before == 0;
 
+                        let header = if v4.load(std::sync::atomic::Ordering::Acquire) {
+                            WAL_V4_HEADER
+                        } else {
+                            WAL_V3_HEADER
+                        };
                         let write_start = tel.as_ref().map(|t| t.now());
                         let write_res: std::result::Result<(), AppendFailure> = async {
                             if write_header {
-                                file.write_all(&WAL_V3_HEADER).await.map_err(|e| {
+                                file.write_all(&header).await.map_err(|e| {
                                     AppendFailure::Failed(ContextraError::Storage(format!(
                                         "WAL flusher header write failed for {}: {}",
                                         path.display(),
@@ -583,16 +589,20 @@ impl Wal {
                         faults.on_append_sync().await;
 
                         let fsync_start = tel.as_ref().map(|t| t.now());
-                        let sync_res = sync_file_or_poison(
-                            &mut file,
-                            &poison_state,
-                            0,
-                            &path,
-                            SyncSite::Append,
-                            #[cfg(feature = "fault-injection")]
-                            &faults,
-                        )
-                        .await;
+                        let sync_res = if sync_appends {
+                            sync_file_or_poison(
+                                &mut file,
+                                &poison_state,
+                                0,
+                                &path,
+                                SyncSite::Append,
+                                #[cfg(feature = "fault-injection")]
+                                &faults,
+                            )
+                            .await
+                        } else {
+                            Ok(())
+                        };
 
                         if let (Some(t), Some(start)) = (tel.as_ref(), fsync_start) {
                             t.lap(super::telemetry::STAGE_FSYNC, start);
@@ -609,8 +619,8 @@ impl Wal {
                             header_written.store(true, std::sync::atomic::Ordering::Release);
                         }
 
-                        let written_len = (if write_header { WAL_V3_HEADER.len() } else { 0 })
-                            + batch_payload.len();
+                        let written_len =
+                            (if write_header { header.len() } else { 0 }) + batch_payload.len();
                         let written_len_u64 = u64::try_from(written_len).unwrap_or(u64::MAX);
 
                         size.fetch_add(written_len_u64, std::sync::atomic::Ordering::SeqCst);
@@ -912,6 +922,7 @@ impl Wal {
                                 .map_err(|e| ContextraError::Storage(e.to_string()))?;
                             size.store(total_len_u64, std::sync::atomic::Ordering::SeqCst);
                             header_written.store(true, std::sync::atomic::Ordering::Release);
+                            v4.store(false, std::sync::atomic::Ordering::Release);
                             let mut last_hmac_guard = last_hmac.lock().await;
                             *last_hmac_guard = last_hmac_val;
 
@@ -953,5 +964,67 @@ impl Wal {
             *guard = Some(handle);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod window_and_drain_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::*;
+    use crate::wal::WalConfig;
+
+    fn append(wal: &Wal) -> tokio::sync::oneshot::Receiver<Result<()>> {
+        let tx = wal
+            .flusher_tx
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .expect("flusher");
+        let (ack, rx) = tokio::sync::oneshot::channel();
+        tx.try_send(WalCommand::Append {
+            payload: Vec::new(),
+            last_hmac_val: [0u8; 32],
+            ack,
+            in_flight: None,
+        })
+        .expect("enqueue");
+        rx
+    }
+
+    async fn open(dir: &tempfile::TempDir, window_micros: u64) -> Wal {
+        let mut config = WalConfig::default();
+        config.flusher_config.batch_window_micros = window_micros;
+        Wal::open_with_config(dir.path().join("wal.log"), config)
+            .await
+            .expect("open")
+    }
+
+    /// Ohne angekündigte Appends wird das Sammelfenster nicht abgewartet.
+    #[tokio::test]
+    async fn unguarded_append_does_not_wait_for_the_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let wal = open(&dir, 60_000_000).await;
+        tokio::time::timeout(std::time::Duration::from_secs(10), append(&wal))
+            .await
+            .expect("waited for the batch window")
+            .expect("ack")
+            .expect("append");
+    }
+
+    #[tokio::test]
+    async fn poison_drain_rejects_every_queued_append_with_a_typed_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let wal = open(&dir, 0).await;
+        wal.poison_with_cause(PoisonCause::FsyncFailed);
+        // Beide liegen in der Queue, bevor der Flusher-Task läuft.
+        let (first, second) = (append(&wal), append(&wal));
+        for rx in [first, second] {
+            let err = rx.await.expect("ack").expect_err("poisoned");
+            assert!(
+                matches!(err, contextra_types::ContextraError::Poisoned { .. }),
+                "{err:?}"
+            );
+        }
     }
 }

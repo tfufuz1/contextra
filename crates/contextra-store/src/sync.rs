@@ -29,10 +29,10 @@ impl<T> RwLock<T> {
     }
 
     pub(crate) fn read(&self) -> loom::sync::RwLockReadGuard<'_, T> {
-        self.0.read().expect("loom RwLock poisoned")
+        self.0.read().unwrap_or_else(|e| e.into_inner())
     }
 
     pub(crate) fn write(&self) -> loom::sync::RwLockWriteGuard<'_, T> {
-        self.0.write().expect("loom RwLock poisoned")
+        self.0.write().unwrap_or_else(|e| e.into_inner())
     }
 }
