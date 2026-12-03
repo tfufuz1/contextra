@@ -1,5 +1,5 @@
-//! Modell der Fassade selbst: nur unter `RUSTFLAGS="--cfg loom"`.
-#![cfg(loom)]
+//! Modell der Fassade selbst: nur unter `RUSTFLAGS="--cfg contextra_loom"`.
+#![cfg(contextra_loom)]
 
 use contextra_sync::{thread, Arc, Mutex};
 

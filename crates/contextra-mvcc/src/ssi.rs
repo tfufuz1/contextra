@@ -33,11 +33,12 @@ use crate::snapshot::SnapshotRegistry;
 use crate::types::{DocId, TxId};
 use ahash::AHashMap;
 use contextra_ports::{Clock, SystemClock};
-use parking_lot::RwLock;
+use contextra_sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc, RwLock, StdArc, StdRwLock,
+};
 use std::collections::BTreeMap;
 use std::hash::Hasher;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
 use std::time::Duration;
 
 /// Standard-Höchstgrenze für im Speicher gehaltene bestätigte Schreib-Schlüssel (1.000.000 Schlüssel).
@@ -504,13 +505,13 @@ impl CommittedWrites {
 #[derive(Clone)]
 pub struct SequenceLogSsiValidator {
     committed_writes: Arc<RwLock<CommittedWrites>>,
-    sequence_log: Option<Arc<RwLock<SequenceLog>>>,
-    snapshot_registry: Option<Arc<SnapshotRegistry>>,
+    sequence_log: Option<StdArc<RwLock<SequenceLog>>>,
+    snapshot_registry: Option<StdArc<SnapshotRegistry>>,
     pruned_through: Arc<AtomicU64>,
     max_tracked_keys: usize,
     max_pin_duration: Duration,
-    metrics_sink: Option<Arc<parking_lot::RwLock<Arc<dyn contextra_ports::MetricsSink>>>>,
-    clock: Arc<dyn Clock>,
+    metrics_sink: Option<StdArc<StdRwLock<StdArc<dyn contextra_ports::MetricsSink>>>>,
+    clock: StdArc<dyn Clock>,
 }
 
 impl std::fmt::Debug for SequenceLogSsiValidator {
@@ -542,11 +543,11 @@ impl SequenceLogSsiValidator {
 
     /// Erstellt einen neuen Validator mit benutzerdefinierter Kapazitätsgrenze für Schlüssel.
     pub fn new_with_bounds(max_tracked_keys: usize) -> Self {
-        Self::new_with_clock_and_bounds(Arc::new(SystemClock::new()), max_tracked_keys)
+        Self::new_with_clock_and_bounds(StdArc::new(SystemClock::new()), max_tracked_keys)
     }
 
     /// Erstellt einen neuen Validator mit benutzerdefiniertem [`Clock`]-Port und Kapazitätsgrenze.
-    pub fn new_with_clock_and_bounds(clock: Arc<dyn Clock>, max_tracked_keys: usize) -> Self {
+    pub fn new_with_clock_and_bounds(clock: StdArc<dyn Clock>, max_tracked_keys: usize) -> Self {
         Self {
             committed_writes: Arc::new(RwLock::new(CommittedWrites::default())),
             sequence_log: None,
@@ -573,11 +574,11 @@ impl SequenceLogSsiValidator {
                 (self.0)()
             }
         }
-        Self::new_with_clock_and_bounds(Arc::new(ClosureClock(time_fn)), max_tracked_keys)
+        Self::new_with_clock_and_bounds(StdArc::new(ClosureClock(time_fn)), max_tracked_keys)
     }
 
     /// Bindet eine benutzerdefinierte Implementierung des [`Clock`]-Ports an den Validator.
-    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+    pub fn with_clock(mut self, clock: StdArc<dyn Clock>) -> Self {
         self.clock = clock;
         self
     }
@@ -596,21 +597,21 @@ impl SequenceLogSsiValidator {
                 (self.0)()
             }
         }
-        self.with_clock(Arc::new(ClosureClock(time_fn)))
+        self.with_clock(StdArc::new(ClosureClock(time_fn)))
     }
 
     /// Ersetzt die aktive [`Clock`]-Instanz.
-    pub fn set_clock(&mut self, clock: Arc<dyn Clock>) {
+    pub fn set_clock(&mut self, clock: StdArc<dyn Clock>) {
         self.clock = clock;
     }
 
     /// Liefert eine Referenz auf den aktiven [`Clock`]-Port.
-    pub fn clock(&self) -> &Arc<dyn Clock> {
+    pub fn clock(&self) -> &StdArc<dyn Clock> {
         &self.clock
     }
 
     /// Erstellt einen Validator, der an ein bestehendes [`SequenceLog`] angebunden ist.
-    pub fn with_sequence_log(seq_log: Arc<RwLock<SequenceLog>>) -> Self {
+    pub fn with_sequence_log(seq_log: StdArc<RwLock<SequenceLog>>) -> Self {
         Self {
             committed_writes: Arc::new(RwLock::new(CommittedWrites::default())),
             sequence_log: Some(seq_log),
@@ -619,25 +620,25 @@ impl SequenceLogSsiValidator {
             max_tracked_keys: DEFAULT_MAX_TRACKED_COMMIT_KEYS,
             max_pin_duration: DEFAULT_MAX_PIN_DURATION,
             metrics_sink: None,
-            clock: Arc::new(SystemClock::new()),
+            clock: StdArc::new(SystemClock::new()),
         }
     }
 
     /// Verknüpft eine [`SnapshotRegistry`] zur Überwachung aktiver Snapshot-Pins.
-    pub fn with_snapshot_registry(mut self, registry: Arc<SnapshotRegistry>) -> Self {
+    pub fn with_snapshot_registry(mut self, registry: StdArc<SnapshotRegistry>) -> Self {
         self.snapshot_registry = Some(registry);
         self
     }
 
     /// Setzt die verknüpfte [`SnapshotRegistry`].
-    pub fn set_snapshot_registry(&mut self, registry: Arc<SnapshotRegistry>) {
+    pub fn set_snapshot_registry(&mut self, registry: StdArc<SnapshotRegistry>) {
         self.snapshot_registry = Some(registry);
     }
 
     /// Bindet einen Metrik-Empfänger ([`contextra_ports::MetricsSink`]) für Monitoring an.
     pub fn with_metrics_sink(
         mut self,
-        sink: Arc<parking_lot::RwLock<Arc<dyn contextra_ports::MetricsSink>>>,
+        sink: StdArc<StdRwLock<StdArc<dyn contextra_ports::MetricsSink>>>,
     ) -> Self {
         self.metrics_sink = Some(sink);
         self
@@ -646,7 +647,7 @@ impl SequenceLogSsiValidator {
     /// Aktualisiert den Metrik-Empfänger.
     pub fn set_metrics_sink(
         &mut self,
-        sink: Arc<parking_lot::RwLock<Arc<dyn contextra_ports::MetricsSink>>>,
+        sink: StdArc<StdRwLock<StdArc<dyn contextra_ports::MetricsSink>>>,
     ) {
         self.metrics_sink = Some(sink);
     }
@@ -1104,7 +1105,7 @@ fn derive_doc_id_for_key(key: &[u8]) -> DocId {
     DocId::from(hasher.finish())
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(contextra_loom)))]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;

@@ -39,10 +39,11 @@ use crate::ssi::ReadSet;
 use crate::types::{DocId, TxId};
 use ahash::AHashMap;
 use contextra_ports::{Clock, SystemClock};
-use parking_lot::RwLock;
+use contextra_sync::{
+    atomic::{AtomicUsize, Ordering},
+    thread, RwLock, StdArc,
+};
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
 use std::time::Duration;
 
 /// Fester Speicher-Overhead pro gepufferter Operation (32 Bytes).
@@ -214,7 +215,7 @@ impl KeyShard {
 /// Verwaltet gepufferte Transaktionen, deren Staging-Operationen und ReadSets.
 ///
 /// ### Synchronisations- und Sperrstrategie:
-/// Jeder Shard besitzt ein eigenes `parking_lot::RwLock`. Leseoperationen erfordern ein Read-Lock,
+/// Jeder Shard besitzt ein eigenes `contextra_sync::RwLock`. Leseoperationen erfordern ein Read-Lock,
 /// Mutationen ein Write-Lock. Es wird niemals mehr als ein Shard-Lock gleichzeitig gehalten.
 /// Multi-Shard-Scans durchlaufen die Shards strikt aufsteigend (0 bis $N-1$).
 pub struct TxBuffer<T: Clone> {
@@ -223,7 +224,7 @@ pub struct TxBuffer<T: Clone> {
     tx_timeout: Duration,
     config: TxBufferConfig,
     global_staged_bytes: AtomicUsize,
-    clock: Arc<dyn Clock>,
+    clock: StdArc<dyn Clock>,
 }
 
 impl<T: Clone> std::fmt::Debug for TxBuffer<T> {
@@ -258,12 +259,12 @@ impl<T: Clone> TxBuffer<T> {
         _tx_timeout: Duration,
         config: TxBufferConfig,
     ) -> Self {
-        Self::new_with_clock_and_config(Arc::new(SystemClock::new()), shard_count, config)
+        Self::new_with_clock_and_config(StdArc::new(SystemClock::new()), shard_count, config)
     }
 
     /// Erstellt einen Puffer mit benutzerdefinierter [`Clock`], Shard-Anzahl und Konfiguration.
     pub fn new_with_clock_and_config(
-        clock: Arc<dyn Clock>,
+        clock: StdArc<dyn Clock>,
         shard_count: usize,
         config: TxBufferConfig,
     ) -> Self {
@@ -302,11 +303,11 @@ impl<T: Clone> TxBuffer<T> {
                 (self.0)()
             }
         }
-        Self::new_with_clock_and_config(Arc::new(ClosureClock(time_fn)), shard_count, config)
+        Self::new_with_clock_and_config(StdArc::new(ClosureClock(time_fn)), shard_count, config)
     }
 
     /// Bindet eine benutzerdefinierte [`Clock`]-Instanz an diesen Puffer an.
-    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+    pub fn with_clock(mut self, clock: StdArc<dyn Clock>) -> Self {
         self.clock = clock;
         self
     }
@@ -325,11 +326,11 @@ impl<T: Clone> TxBuffer<T> {
                 (self.0)()
             }
         }
-        self.with_clock(Arc::new(ClosureClock(time_fn)))
+        self.with_clock(StdArc::new(ClosureClock(time_fn)))
     }
 
     /// Liefert eine Referenz auf den aktiven [`Clock`]-Port.
-    pub fn clock(&self) -> &Arc<dyn Clock> {
+    pub fn clock(&self) -> &StdArc<dyn Clock> {
         &self.clock
     }
 
@@ -712,7 +713,7 @@ impl<T: Clone> TxBuffer<T> {
                 }
                 expired.extend(shard_expired);
             }
-            std::thread::yield_now();
+            thread::yield_now();
         }
         expired
     }
@@ -875,12 +876,13 @@ impl<T: Clone> Default for TxBuffer<T> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(contextra_loom)))]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
     use contextra_testkit::ManualClock;
     use proptest::{prop_assert, prop_assert_eq};
+    use std::sync::Arc;
 
     // Prüft das Registrieren und Verfolgen von Lesezugriffen im ReadSet einer Transaktion sowie die Freigabe beim Drain.
     #[test]

@@ -1,5 +1,5 @@
 // Consolidated integration test binary for contextra-mvcc (R0.1).
-#![cfg(not(loom))]
+#![cfg(not(contextra_loom))]
 #![allow(dead_code, unused_imports)]
 
 #[path = "audit_regression_tests.rs"]

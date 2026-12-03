@@ -1,4 +1,4 @@
 [crates.contextra-mvcc]
 klasse = "B"
-may_depend_on = ["contextra-types", "contextra-ports"]
+may_depend_on = ["contextra-types", "contextra-ports", "contextra-sync"]
 transitional = []

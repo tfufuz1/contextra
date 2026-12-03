@@ -2,15 +2,22 @@
 //! # Loom-Modell- und Nebenläufigkeitstests für `SnapshotRegistry`
 //!
 //! Verifiziert die atomare Mindestwert-Berechnung und Lock-Freiheit der SnapshotRegistry:
-//! - Unter Loom: Exhaustive Permutation aller Thread-Interleavings.
+//! - Unter `--cfg contextra_loom` (E-44): Exhaustive Permutation aller Thread-Interleavings.
 //! - Unter Standard-Cargo: Paralleler Multi-Thread-Stresstest über 16 Worker-Threads.
 
-#![allow(unexpected_cfgs)]
-
-#[cfg(loom)]
+#[cfg(contextra_loom)]
 mod loom_tests {
     use contextra_mvcc::SnapshotRegistry;
     use contextra_sync::{thread, Arc};
+
+    // Preemption-Bound explizit; `LOOM_MAX_PREEMPTIONS` übersteuert ihn.
+    fn model(f: impl Fn() + Sync + Send + 'static) {
+        let mut builder = loom::model::Builder::new();
+        if builder.preemption_bound.is_none() {
+            builder.preemption_bound = Some(3);
+        }
+        builder.check(f);
+    }
 
     // APM-LOOM-STATE-EXPLOSION: Limit to 2-3 threads per loom::model execution.
     fn registry() -> Arc<SnapshotRegistry> {
@@ -20,7 +27,7 @@ mod loom_tests {
     // Checks the production registry's atomic minimum while real RAII guards overlap.
     #[test]
     fn test_loom_snapshot_registry_concurrent_register_release() {
-        loom::model(|| {
+        model(|| {
             let registry = registry();
             let r1 = Arc::clone(&registry);
             let r2 = Arc::clone(&registry);
@@ -49,7 +56,7 @@ mod loom_tests {
     // Dropping one of two equal-sequence guards must not release the other registration.
     #[test]
     fn test_loom_snapshot_registry_duplicate_sequence_lifetime() {
-        loom::model(|| {
+        model(|| {
             let registry = registry();
             let retained = registry.register_at(150, 0);
             let r1 = Arc::clone(&registry);
@@ -77,7 +84,7 @@ mod loom_tests {
     }
 }
 
-#[cfg(not(loom))]
+#[cfg(not(contextra_loom))]
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod normal_tests {

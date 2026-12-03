@@ -1,7 +1,7 @@
 //! Einheitliche Sync-Primitive (D-02, Plan WP-A).
 //!
 //! Im Normalbau Re-Exports aus `parking_lot` und `std` ohne Laufzeitkosten.
-//! Unter `cfg(loom)` die Loom-Typen hinter derselben, an `parking_lot`
+//! Unter `cfg(contextra_loom)` die Loom-Typen hinter derselben, an `parking_lot`
 //! angelehnten Schnittstelle (kein Poisoning).
 //!
 //! Bewusst nicht enthalten:
@@ -11,14 +11,14 @@
 //! - `UnsafeCell`: noch kein Verbraucher.
 #![forbid(unsafe_code)]
 
-#[cfg(not(loom))]
+#[cfg(not(contextra_loom))]
 mod imp {
     pub use parking_lot::{Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
     pub use std::sync::{atomic, Arc};
     pub use std::thread;
 }
 
-#[cfg(loom)]
+#[cfg(contextra_loom)]
 mod imp {
     pub use loom::sync::{atomic, Arc, MutexGuard, RwLockReadGuard, RwLockWriteGuard};
     pub use loom::thread;
@@ -70,6 +70,16 @@ mod imp {
         pub fn write(&self) -> RwLockWriteGuard<'_, T> {
             self.0.write().unwrap_or_else(PoisonError::into_inner)
         }
+
+        /// Lesesperre ohne Blockieren.
+        pub fn try_read(&self) -> Option<RwLockReadGuard<'_, T>> {
+            self.0.try_read().ok()
+        }
+
+        /// Schreibsperre ohne Blockieren.
+        pub fn try_write(&self) -> Option<RwLockWriteGuard<'_, T>> {
+            self.0.try_write().ok()
+        }
     }
 
     impl<T: Default> Default for RwLock<T> {
@@ -80,3 +90,14 @@ mod imp {
 }
 
 pub use imp::*;
+
+/// `std::sync::Arc`, auch unter `cfg(contextra_loom)`.
+///
+/// Für Werte, die Crate-Grenzen überqueren (von nicht-instrumentierten Crates
+/// gebaut) oder `?Sized` sind (`Arc<dyn Port>`): Looms `Arc` kann beides nicht.
+/// Intern geteilter Zustand nutzt dagegen [`Arc`].
+pub use std::sync::Arc as StdArc;
+
+/// `parking_lot::RwLock`, auch unter `cfg(contextra_loom)`: für Zellen, die
+/// eine nicht-instrumentierte Crate erzeugt und hereinreicht (Grenztyp wie [`StdArc`]).
+pub use parking_lot::RwLock as StdRwLock;

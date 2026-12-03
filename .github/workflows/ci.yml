@@ -90,12 +90,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Loom (contextra-mvcc, contextra-store)
+      - name: Loom (contextra-mvcc, contextra-sync)
+        env:
+          RUSTFLAGS: --cfg contextra_loom
+          LOOM_MAX_PREEMPTIONS: "3"
+        run: |
+          cargo test -p contextra-sync --locked --release --test loom_facade
+          cargo test -p contextra-mvcc --locked --release --test loom_snapshot_registry
+      - name: Loom (contextra-store)
         env:
           RUSTFLAGS: --cfg loom
-        run: |
-          cargo test -p contextra-mvcc --locked --release --test loom_snapshot_registry
-          cargo test -p contextra-store --locked --release --test loom_gate
+        run: cargo test -p contextra-store --locked --release --test loom_gate
       - name: Install nightly + Miri
         run: |
           rustup toolchain install nightly --component miri

@@ -1482,7 +1482,10 @@ def make_loom(crate: str) -> Callable:
             if re.search(r"\bstruct\s+(Mock\w+|\w*Model\w*)", src):
                 fakes.append(f"{t['name']}: definiert Mock-/Model-Struktur statt echter Typen")
         env = dict(ctx.env)
-        env["RUSTFLAGS"] = (env.get("RUSTFLAGS", "") + " --cfg loom").strip()
+        # E-44: mvcc/sync schalten auf contextra_loom (--cfg loom kippt tokio, E0432);
+        # alle anderen Crates haben noch eigene cfg(loom)-Pfade.
+        loom_cfg = "contextra_loom" if crate in ("contextra-mvcc", "contextra-sync") else "loom"
+        env["RUSTFLAGS"] = (env.get("RUSTFLAGS", "") + f" --cfg {loom_cfg}").strip()
         env["CARGO_TARGET_DIR"] = str(ctx.target_dir / "loom")
         env["LOOM_MAX_PREEMPTIONS"] = str(ctx.args.loom_preemptions or ctx.prof["loom_preempt"])
         feats = sorted(required_features(pkg, ("test",)))

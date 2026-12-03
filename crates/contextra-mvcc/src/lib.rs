@@ -21,9 +21,8 @@
 //! ### Wovon hängt diese Crate ab? (Ausgehende Abhängigkeiten)
 //! - `contextra-types`: Domänentypen wie `TxId`, `DocId`, `ContextraError`.
 //! - `contextra-ports`: Abstrakte Schnittstellen wie `Clock` (Zeitport zur deterministischen Testbarkeit).
-//! - `contextra-sync`: Sync-Fassade (D-02); `Mutex` und Atomics der [`SnapshotRegistry`] laufen darüber.
-//! - Bibliotheken dritter Parteien: `parking_lot` (`RwLock` in `ssi` und `tx_buffer`, dort noch ohne
-//!   Fassade), `ahash` (schnelle Hashing-Algorithmen).
+//! - `contextra-sync`: Sync-Fassade (D-02, E-44) für alle Locks und Atomics dieser Crate.
+//! - Bibliotheken dritter Parteien: `ahash` (schnelle Hashing-Algorithmen).
 //!
 //! ### Kernkomponenten
 //! - [`SequenceLog`]: Monotone Versionsverfolgung von Dokument-Änderungen für Snapshot-Suchen.
@@ -45,8 +44,8 @@
 //! 3. **SnapshotRegistry**: Zentraler `contextra_sync::Mutex` für die aktive Snapshot-Map. Sperre wird nur für
 //!    minimale O(1)-Operationen gehalten (Eintrag einfügen/entfernen, atomares Minimum aktualisieren)
 //!    und ruft keinen externen Code auf.
-//! 4. **SequenceLog / SSI (CommittedWrites)**: Feingranularer `RwLock` (derzeit direkt `parking_lot`,
-//!    noch nicht über `contextra_sync`) zur Verfolgung bestätigter Schreibvorgänge und Phantom-Präfixe.
+//! 4. **SequenceLog / SSI (CommittedWrites)**: Feingranularer `contextra_sync::RwLock` zur Verfolgung
+//!    bestätigter Schreibvorgänge und Phantom-Präfixe.
 //!
 //! **Regel (INV-LOCK-ORDER-1):** Kein Sperr-Guard wird über `.await`-Punkte hinweg gehalten
 //! (`contextra-mvcc` ist vollkommen synchron und frei von Async-Runtimes wie Tokio).

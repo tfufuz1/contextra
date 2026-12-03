@@ -1,5 +1,5 @@
 //! API-Vertrag der Fassade im Normalbau.
-#![cfg(not(loom))]
+#![cfg(not(contextra_loom))]
 
 use contextra_sync::{thread, Arc, Mutex, RwLock};
 
