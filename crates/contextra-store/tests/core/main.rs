@@ -114,7 +114,7 @@ mod wal_frame_limits;
 mod wal_fuzzing;
 mod wal_hmac_binding_attack_tests;
 mod wal_hmac_chain_ordering;
-mod wal_integrity_key_permissions;
+mod wal_key_file_permissions;
 #[cfg(feature = "test-hooks")]
 mod wal_key_lifecycle;
 #[cfg(all(feature = "test-hooks", feature = "legacy-wal-key"))]

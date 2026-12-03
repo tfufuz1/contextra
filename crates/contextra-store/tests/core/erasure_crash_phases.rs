@@ -18,6 +18,8 @@ use contextra_ports::erasure::{
 use contextra_ports::scanner::ScanTechnique;
 use contextra_ports::vfs::{Vfs, VfsFile, VfsOpenOptions};
 use contextra_ports::{BoxFuture, StorageEngine};
+use contextra_store::manifest::Manifest;
+use contextra_store::sstable::{BlockCache, SstableReader};
 use contextra_store::tenant_codec::TenantKeyCodec;
 use contextra_store::{LsmConfig, LsmStorage, RealFs, StoreIo};
 use contextra_types::{
@@ -85,6 +87,64 @@ struct PhaseFaultVfs {
     inner: RealFs,
     fail_erase_rename: AtomicBool,
     fail_erase_open: AtomicBool,
+    /// Abbruch-Tests: Haltepunkte beim `write_atomic` der Pending-Delete-Liste bzw.
+    /// beim `sync` des MANIFEST.
+    pending_list: Arc<Hold>,
+    manifest_sync: Arc<Hold>,
+}
+
+#[derive(Default)]
+struct Hold {
+    armed: AtomicBool,
+    reached: AtomicBool,
+    /// So viele Aufrufe laufen noch durch, bevor angehalten wird.
+    skip: std::sync::atomic::AtomicUsize,
+}
+
+impl Hold {
+    fn pause(&self) {
+        if self.armed.load(Ordering::SeqCst) {
+            if self
+                .skip
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                .is_ok()
+            {
+                return;
+            }
+            self.reached.store(true, Ordering::SeqCst);
+            while self.armed.load(Ordering::SeqCst) {
+                std::thread::yield_now();
+            }
+        }
+    }
+}
+
+struct HoldingManifest {
+    inner: Box<dyn VfsFile>,
+    hold: Arc<Hold>,
+}
+
+impl VfsFile for HoldingManifest {
+    fn read_at(&self, buf: &mut [u8], offset: u64) -> std::io::Result<usize> {
+        self.inner.read_at(buf, offset)
+    }
+    fn write_at(&self, buf: &[u8], offset: u64) -> std::io::Result<usize> {
+        self.inner.write_at(buf, offset)
+    }
+    fn set_len(&self, len: u64) -> std::io::Result<()> {
+        self.inner.set_len(len)
+    }
+    fn len(&self) -> std::io::Result<u64> {
+        self.inner.len()
+    }
+    fn sync_data(&self) -> std::io::Result<()> {
+        self.hold.pause();
+        self.inner.sync_data()
+    }
+    fn sync_all(&self) -> std::io::Result<()> {
+        self.hold.pause();
+        self.inner.sync_all()
+    }
 }
 
 impl PhaseFaultVfs {
@@ -93,6 +153,8 @@ impl PhaseFaultVfs {
             inner: RealFs,
             fail_erase_rename: AtomicBool::new(false),
             fail_erase_open: AtomicBool::new(false),
+            pending_list: Arc::default(),
+            manifest_sync: Arc::default(),
         }
     }
 
@@ -126,12 +188,22 @@ impl Vfs for PhaseFaultVfs {
         if !opts.write && Self::is_erase_sst(path) && self.fail_erase_open.load(Ordering::SeqCst) {
             return Err(Self::injected("open erase sst"));
         }
-        self.inner.open(path, opts)
+        let file = self.inner.open(path, opts)?;
+        if path.ends_with("MANIFEST") {
+            return Ok(Box::new(HoldingManifest {
+                inner: file,
+                hold: Arc::clone(&self.manifest_sync),
+            }));
+        }
+        Ok(file)
     }
     fn read(&self, path: &Path) -> Result<Vec<u8>> {
         self.inner.read(path)
     }
     fn write_atomic(&self, path: &Path, data: &[u8]) -> Result<()> {
+        if path.ends_with("pending-delete.list") {
+            self.pending_list.pause();
+        }
         self.inner.write_atomic(path, data)
     }
     fn create_dir_all(&self, path: &Path) -> Result<()> {
@@ -499,4 +571,128 @@ async fn crash_after_purge_before_seal_resumes_erase() {
 #[tokio::test]
 async fn crash_after_seal_completes_erase() {
     run_crash_case(CrashPoint::AfterSeal).await;
+}
+
+/// WP-T2: Wird das Purge-Future während des Tauschs verworfen, darf die alte SSTable mit
+/// Opferdaten nicht liegen bleiben. Kein Neustart: derselbe Prozess setzt die Kette fort.
+async fn run_cancel_case(units_before: usize, pick: fn(&PhaseFaultVfs) -> &Arc<Hold>) {
+    let (fx, storage) = setup().await;
+    let storage = Arc::new(storage);
+    let id = fx.id();
+    let kernel = storage.erasure_kernel();
+    kernel.accept(&fx.req, &fx.plan).await.expect("accept");
+    kernel.publish_gate(id).await.expect("publish_gate");
+
+    let mut cursor = None;
+    for _ in 0..units_before {
+        cursor = purge_tick(&storage, id, cursor, 1).await.expect("tick");
+        assert!(cursor.is_some());
+    }
+    let hold = Arc::clone(pick(&fx.vfs));
+    hold.armed.store(true, Ordering::SeqCst);
+    let task = tokio::spawn({
+        let storage = Arc::clone(&storage);
+        async move { purge_tick(&storage, id, cursor, 1).await }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while !hold.reached.load(Ordering::SeqCst) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("Abbruchstelle nicht erreicht");
+    task.abort();
+    assert!(task.await.expect_err("abgebrochen").is_cancelled());
+    hold.armed.store(false, Ordering::SeqCst);
+
+    resume_to_completion(&fx, &storage).await;
+    assert_never_half_visible(&fx, &storage, CrashPoint::AfterPurge).await;
+    let hits = canary_hits(fx.dir.path());
+    assert!(hits.is_empty(), "Canary nach Completed gefunden: {hits:#?}");
+    storage.close().await.expect("close");
+    drop(kernel);
+    drop(storage);
+    let reopened = fx.open().await;
+    assert_never_half_visible(&fx, &reopened, CrashPoint::AfterPurge).await;
+    reopened.close().await.expect("close");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelled_purge_in_manifest_commit_of_first_unit() {
+    run_cancel_case(0, |v| &v.manifest_sync).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelled_purge_in_manifest_commit_of_last_unit() {
+    run_cancel_case(1, |v| &v.manifest_sync).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelled_purge_in_pending_list_of_first_unit() {
+    run_cancel_case(0, |v| &v.pending_list).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelled_purge_in_pending_list_of_last_unit() {
+    run_cancel_case(1, |v| &v.pending_list).await;
+}
+
+/// WP-T2: Der WAL-Schnitt (neues Segment, Flush, Manifest-`Add`, Entsorgung der alten
+/// WALs) läuft nach Abbruch des Aufrufers selbstständig zu Ende.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelled_purge_in_wal_cut_finishes_on_its_own() {
+    let (fx, storage) = setup().await;
+    // Nachbardaten in der MemTable, damit der WAL-Schnitt eine SSTable schreibt.
+    storage
+        .put(TxId(4), b"t:70:late", NEIGHBOR_VALUE)
+        .await
+        .unwrap();
+    storage.commit(TxId(4)).await.unwrap();
+    let storage = Arc::new(storage);
+    let id = fx.id();
+    let kernel = storage.erasure_kernel();
+    kernel.accept(&fx.req, &fx.plan).await.expect("accept");
+    kernel.publish_gate(id).await.expect("publish_gate");
+
+    // Die ersten beiden Manifest-Syncs gehören zu den beiden SSTable-Einheiten.
+    let hold = Arc::clone(&fx.vfs.manifest_sync);
+    hold.skip.store(2, Ordering::SeqCst);
+    hold.armed.store(true, Ordering::SeqCst);
+    let task = tokio::spawn({
+        let storage = Arc::clone(&storage);
+        async move { purge_tick(&storage, id, None, 4).await }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while !hold.reached.load(Ordering::SeqCst) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("Abbruchstelle nicht erreicht");
+    task.abort();
+    assert!(task.await.expect_err("abgebrochen").is_cancelled());
+    hold.armed.store(false, Ordering::SeqCst);
+
+    // Derselbe Prozess setzt fort. Danach darf das Manifest keine SSTable führen, die der
+    // laufende Store nicht kennt: sie wäre für jede Kompaktierung unerreichbar und könnte
+    // alte Werte nach einem Neustart wiederbeleben.
+    resume_to_completion(&fx, &storage).await;
+    let manifest = fx.dir.path().join("MANIFEST");
+    let entries = Manifest::load(&manifest).await.expect("load manifest");
+    let mut copies = Vec::new();
+    for (path, _) in Manifest::reconstruct_valid_sstables(&entries) {
+        let reader = SstableReader::open(&path, Arc::new(BlockCache::new(10)))
+            .await
+            .expect("open sst");
+        if reader.get(b"t:70:late").await.expect("get").is_some() {
+            copies.push(path);
+        }
+    }
+    assert_eq!(copies.len(), 1, "verwaiste Kopie im Manifest: {copies:#?}");
+    storage.close().await.expect("close");
+    let hits = canary_hits(fx.dir.path());
+    assert!(
+        hits.is_empty(),
+        "Canary nach abgebrochenem Schnitt: {hits:#?}"
+    );
 }

@@ -205,9 +205,9 @@ pub struct Manifest {
     pub(super) path: PathBuf,
     pub(super) io: StoreIo,
     pub(super) file: Arc<parking_lot::Mutex<AppendFile>>,
-    pub(super) operation_lock: tokio::sync::Mutex<()>,
-    pub(super) state: tokio::sync::Mutex<ManifestState>,
-    pub(super) is_poisoned: AtomicBool,
+    pub(super) operation_lock: Arc<tokio::sync::Mutex<()>>,
+    pub(super) state: Arc<tokio::sync::Mutex<ManifestState>>,
+    pub(super) is_poisoned: Arc<AtomicBool>,
 }
 
 impl std::fmt::Debug for Manifest {
@@ -326,9 +326,9 @@ impl Manifest {
             path,
             io,
             file,
-            operation_lock: tokio::sync::Mutex::new(()),
-            state: tokio::sync::Mutex::new(state),
-            is_poisoned: AtomicBool::new(false),
+            operation_lock: Arc::new(tokio::sync::Mutex::new(())),
+            state: Arc::new(tokio::sync::Mutex::new(state)),
+            is_poisoned: Arc::new(AtomicBool::new(false)),
         };
         if version == 1 {
             let backup_path = manifest.path.with_file_name("MANIFEST.v1.bak");
@@ -366,35 +366,51 @@ impl Manifest {
         }
         let batch_bytes = super::entry::encode_batch_frame(entries)?;
 
-        let _operation = self.operation_lock.lock().await;
+        let operation = Arc::clone(&self.operation_lock).lock_owned().await;
         if self.is_poisoned() {
             return Err(ContextraError::Storage(format!(
                 "Manifest handle for {} is poisoned due to a previous I/O failure",
                 self.path.display()
             )));
         }
-        let mut state = self.state.lock().await;
+        let mut state = Arc::clone(&self.state).lock_owned().await;
         let mut next_state = state.clone();
         for entry in entries {
             next_state.apply_checked(entry)?;
         }
-        append_durable(Arc::clone(&self.file), batch_bytes)
-            .await
-            .map_err(|error| {
-                if matches!(&error, IoFault::SyncFailed(_) | IoFault::Poisoned) {
-                    self.is_poisoned.store(true, Ordering::SeqCst);
+        // Abbruchsicherheit (WP-T2): Der blockierende Task läuft auch dann zu Ende, wenn der
+        // Aufrufer verworfen wird. Er besitzt deshalb beide Guards und führt den Zustand im
+        // Speicher selbst nach; Platte und Speicher können so nicht auseinanderlaufen.
+        let file = Arc::clone(&self.file);
+        let is_poisoned = Arc::clone(&self.is_poisoned);
+        let (operation, appended) = tokio::task::spawn_blocking(move || {
+            let appended = file.lock().append_durable(&batch_bytes);
+            match &appended {
+                Ok(()) => *state = next_state,
+                Err(IoFault::SyncFailed(_) | IoFault::Poisoned) => {
+                    is_poisoned.store(true, Ordering::SeqCst);
                 }
-                ContextraError::Storage(format!(
-                    "MANIFEST append failed for {}: {}",
-                    self.path.display(),
-                    error
-                ))
-            })?;
-        *state = next_state;
-        drop(state);
+                Err(_) => {}
+            }
+            drop(state);
+            (operation, appended)
+        })
+        .await
+        .map_err(|error| {
+            // Ob geschrieben wurde, ist unbekannt: fail-closed.
+            self.is_poisoned.store(true, Ordering::SeqCst);
+            ContextraError::Storage(format!("MANIFEST append task failed: {error}"))
+        })?;
+        appended.map_err(|error| {
+            ContextraError::Storage(format!(
+                "MANIFEST append failed for {}: {}",
+                self.path.display(),
+                error
+            ))
+        })?;
         let should_rollover =
             self.file.lock().committed_len() >= super::DEFAULT_ROLLOVER_THRESHOLD_BYTES;
-        drop(_operation);
+        drop(operation);
         if should_rollover {
             if let Err(error) = self
                 .maybe_rollover(super::DEFAULT_ROLLOVER_THRESHOLD_BYTES)
