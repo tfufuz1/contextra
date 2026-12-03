@@ -35,9 +35,9 @@ ALLOWED_INDEX_TERMS = {
 def is_test_or_mock_path(filepath: str) -> bool:
     norm = filepath.replace("\\", "/")
     parts = norm.split("/")
-    if "tests" in parts or "benches" in parts or "examples" in parts:
+    if "tests" in parts or "benches" in parts or "examples" in parts or "fuzz" in parts:
         return True
-    if norm.endswith("_test.rs") or norm.endswith("_tests.rs") or norm.endswith("test_util.rs") or norm.endswith("mock.rs"):
+    if parts[-1] == "tests.rs" or norm.endswith("_test.rs") or norm.endswith("_tests.rs") or norm.endswith("test_util.rs") or norm.endswith("mock.rs"):
         return True
     return False
 
@@ -73,6 +73,9 @@ def scan_rust_file(filepath: Path):
             else:
                 line = re.sub(r'/\*.*?\*/', '', line).strip()
         if line.startswith("//"):
+            continue
+        # `const _: () = assert!(..)` wird zur Compilezeit ausgewertet und kann nie paniken.
+        if line.startswith("const _: () = assert!("):
             continue
 
         # Check for test module gate
@@ -150,6 +153,32 @@ def analyze_crate(crate_dir: Path):
 
     return results
 
+def prod_count(report):
+    return sum(v for k, v in report["summary"].items() if k.startswith("prod_"))
+
+
+def check_baseline(path, reports, write):
+    """Panic-Ratchet: je Crate darf die Zahl der Produktivtreffer nur sinken."""
+    baseline = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    if write:
+        for rep in reports:
+            baseline[rep["crate"]] = prod_count(rep)
+        path.write_text(json.dumps(baseline, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        return 0
+    failed = 0
+    for rep in reports:
+        allowed = baseline.get(rep["crate"], 0)
+        actual = prod_count(rep)
+        if actual > allowed:
+            failed = 1
+            print(f"[FAIL] Panic-Ratchet {rep['crate']}: {actual} > {allowed}")
+            for f in rep["findings_prod"]:
+                print(f"  {f['file']}:{f['line']} {f['kind']}")
+        else:
+            print(f"ok: Panic-Ratchet {rep['crate']}: {actual} <= {allowed}")
+    return failed
+
+
 def main():
     parser = argparse.ArgumentParser(description="Zero-Panic Analyzer for Rust Codebase")
     parser.add_argument("--workspace", default=".", help="Workspace root")
@@ -157,12 +186,13 @@ def main():
     parser.add_argument("--json", action="store_true", help="Output JSON directly to stdout")
     parser.add_argument("--output-dir", default="docs/diagnostics", help="Output directory for reports")
     parser.add_argument("--fail-on-prod", action="store_true", help="Exit code 1 if production panics found")
+    parser.add_argument("--baseline", default=None, help="Ratchet: fail if a crate exceeds its recorded count")
+    parser.add_argument("--write-baseline", action="store_true", help="Record current counts in --baseline")
     args = parser.parse_args()
 
     workspace_root = Path(args.workspace).resolve()
     crates_dir = workspace_root / "crates"
     output_dir = workspace_root / args.output_dir
-    output_dir.mkdir(parents=True, exist_ok=True)
 
     target_crates = []
     if args.crate:
@@ -179,7 +209,11 @@ def main():
             all_reports.append(res)
             total_prod_violations += sum(res["summary"][k] for k in res["summary"] if k.startswith("prod_"))
 
+    if args.baseline:
+        sys.exit(check_baseline(workspace_root / args.baseline, all_reports, args.write_baseline))
+
     # Write Markdown Document
+    output_dir.mkdir(parents=True, exist_ok=True)
     md_path = output_dir / "ZERO_PANIC_AUDIT.md"
     json_path = output_dir / "zero_panic_audit.json"
 
