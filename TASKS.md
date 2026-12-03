@@ -80,7 +80,7 @@
 - **[ ] `F1.0` MVCC `WP-03` abschließen (`D-40`, Erratum `E-45`) — *laufend auf diesem Branch***
   - **Scope:** `crates/contextra-mvcc/`
   - **Depends on:** –
-  - **Inhalt:** Restteil von `WP-03` (A und B committet: `5e6017a09`, `64753b794`) laut `crates/contextra-mvcc/TASKS.md`; Review in zweiter Sitzung (kritischer Pfad, `CLAUDE.md`).
+  - **Inhalt:** Restteil von `WP-03` (A und B committet: `5e6017a09`, `64753b794`) laut `crates/contextra-mvcc/TASKS.md`.
   - **Gate:** `./scripts/verify.sh -p contextra-mvcc`; `loom__mvcc` grün.
 
 - **[ ] `F1.1` Clippy-Nullstand (`G-01`)**
