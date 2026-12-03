@@ -67,11 +67,10 @@ Das autarke Rust-Werkzeug unter `tools/local-llm/contextra-dev` (isoliertes Carg
 - **`contextra-rank` (`rrf_fuse`):** Kommutative Reciprocal Rank Fusion + IR-Metriken (`recall_at_k`, `mean_reciprocal_rank`).
 - **`contextra-ports`:** Implementiert `EmbeddingProvider`, `LlmTextGenerator` und `QueryRewriter` über einen strikt auf `127.0.0.1` begrenzten Loopback-HTTP/1.1-Client.
 
-### 3.1 Antigravity MCP- & Skill-Integration
+### 3.1 Antigravity MCP-Integration
 
 - **MCP-Server:** Registriert in `~/.gemini/config/mcp_config.json` unter `contextra-local-dev` (reiner stdio JSON-RPC 2.0 Transport gemäß ADR-010).
 - **MCP-Werkzeuge:** `contextra_dev_search`, `contextra_dev_ask`, `contextra_dev_reindex`, `contextra_dev_status`.
-- **Workspace-Skill:** `.agents/skills/contextra-local-llm/SKILL.md`.
 
 ### 3.2 CLI-Verwendung (`./tools/local-llm/ctx-llm`)
 

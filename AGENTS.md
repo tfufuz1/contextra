@@ -1,6 +1,6 @@
 # AGENTS.md — Contextra
 
-Kanonische, tool-neutrale Single Source of Truth für alle Coding-Agenten (Claude Code, Gemini / Antigravity, Subagenten). Crate-spezifische Verträge liegen in `crates/<crate>/AGENTS.md` sowie `benchmarks/contextra-bench/AGENTS.md` und `tests/arch/AGENTS.md`; **jede Crate-`AGENTS.md` verweist verbindlich auf ihre Crate-spezifische `PLAN.md` als disjunkte Implementierungsspezifikation** (ergänzt durch `TASKS.md`, `SPEC.md`, `API.md`).
+Kanonische, tool-neutrale Single Source of Truth für alle Coding-Agenten (Claude Code, Gemini / Antigravity). Crate-spezifische Verträge liegen in `crates/<crate>/AGENTS.md` sowie `benchmarks/contextra-bench/AGENTS.md` und `tests/arch/AGENTS.md`; **jede Crate-`AGENTS.md` verweist verbindlich auf ihre Crate-spezifische `PLAN.md` als disjunkte Implementierungsspezifikation** (ergänzt durch `TASKS.md`, `SPEC.md`, `API.md`).
 
 ## 1. Auftrag & Erfolgsmaßstab
 
@@ -20,7 +20,7 @@ Bei Widerspruch gewinnt die niedrigere Rangzahl (`docs/SPEC.md` §2):
 4. Grüner Code am `HEAD`
 5. Crate-Doku (`crates/<crate>/{AGENTS,TASKS,PLAN,SPEC,API}.md`, `benchmarks/contextra-bench/{AGENTS,PLAN}.md`, `tests/arch/{AGENTS,PLAN}.md` — `PLAN.md` ist jeweils die verbindliche, aus `docs/SPEC.md`, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` und `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` abgeleitete Crate-Sub-Spezifikation)
 
-**Kontext-Disziplin (< 60 % Auslastung):** Gezielt per `rg` / `sed -n` lesen; generierte Großdateien (`docs/CONTEXTRA_INTERFACE_SPECIFICATION_*.md`, `docs/crate-coupling-report.md`) niemals vollständig laden. Exakte Symbole per `rg` prüfen; konzeptionelle Fragen bedarfsgesteuert über hybrides Retrieval (`contextra-local-llm`).
+**Kontext-Disziplin (< 60 % Auslastung):** Gezielt per `rg` / `sed -n` lesen; generierte Großdateien (`docs/CONTEXTRA_INTERFACE_SPECIFICATION_*.md`, `docs/crate-coupling-report.md`) niemals vollständig laden. Exakte Symbole per `rg` prüfen; konzeptionelle Fragen bedarfsgesteuert über die MCP-Tools `contextra_dev_*` (`docs/local/lokales-llm-setup.md`).
 
 ## 3. Verbindliche Regeln (1–10)
 
@@ -42,7 +42,7 @@ Bei Widerspruch gewinnt die niedrigere Rangzahl (`docs/SPEC.md` §2):
 - **Lokaler RAG-Index (`DirLock`):** Wenn der MCP-Server `contextra-local-dev` läuft, hält er den exklusiven `DirLock` auf `target/local-llm/contextra-repo-db` — dann die MCP-Tools `contextra_dev_*` statt paralleler `./tools/local-llm/ctx-llm`-Aufrufe verwenden.
 - **Human-in-the-Loop-Pflicht:** Irreversible oder sicherheitskritische Eingriffe (`git push --force`, Verwerfen fremder Working-Tree-Änderungen, Spezifikations-/Baseline-Overrides, `sudo`/Systemeingriffe) erfordern explizite Nutzerfreigabe.
 
-## 5. Agentischer Loop, Zustandsdateien & Progressive Disclosure
+## 5. Agentischer Loop & Zustandsdateien
 
 - **Zustandsübergabe über Dateien (Fresh Context):**
   - `docs/SPEC.md` — Eingefrorene Master-Spezifikation (Rang 1).
@@ -50,8 +50,3 @@ Bei Widerspruch gewinnt die niedrigere Rangzahl (`docs/SPEC.md` §2):
   - `PROGRESS.log` — Append-only Protokoll abgeschlossener Zyklen und Gate-Nachweise.
   - `KNOWLEDGE.md` — Kuratierter Anti-Recurrence-Speicher für verifizierte Wurzelursachen und verworfene Sackgassen.
 - **Loop & Verifikation:** Zyklus `Research → Plan → Implement → Verify`. Nach max. 12 nicht-konvergierenden Aktionen abbrechen, Ursache sichern und neu planen (Circuit Breaker). Jeder Implementierungszyklus schließt zwingend über `./scripts/verify.sh -p <crate>` (bzw. `--workspace` bei Änderungen an `contextra-types`/`contextra-ports`) ab; `<promise>COMPLETE</promise>` gilt nur nach Exit-Code `0`.
-- **On-Demand Skills (`.agents/skills/`, nur bei Bedarf lesen):**
-  - `contextra-loop-protocol` — Dreiphasen-Loop, Task-Packets, Verifikationsleiter & Progression Testing.
-  - `contextra-rust-guardrails` — Atomare Rust-, Concurrency-, I/O-Durability- & Test-Regeln.
-  - `contextra-adversarial-review` — Maker-Checker-Gegenprüfung mit frischem Subagent-Kontext.
-  - `contextra-local-llm` — Hybrides Dogfooding-RAG, Health-Gate & lokale Vulkan-Modelle.
