@@ -24,13 +24,10 @@ pub(crate) fn collect_entity_incident_edges(
     let mut outgoing = Vec::new();
     let mut incoming = Vec::new();
 
-    if idx < inner.offsets.len() - 1 {
-        for j in inner.offsets[idx]..inner.offsets[idx + 1] {
-            let t_idx = inner.targets[j];
-            if !inner.tombstoned_edges.contains(&(idx, t_idx)) {
-                if let Some(&t_id) = inner.reverse_map.get(t_idx) {
-                    outgoing.push(t_id);
-                }
+    for (_, t_idx, _) in inner.csr_edges(idx) {
+        if !inner.tombstoned_edges.contains(&(idx, t_idx)) {
+            if let Some(&t_id) = inner.reverse_map.get(t_idx) {
+                outgoing.push(t_id);
             }
         }
     }
@@ -51,11 +48,9 @@ pub(crate) fn collect_entity_incident_edges(
             None => continue,
         };
 
-        if node_idx < inner.offsets.len() - 1 {
-            for j in inner.offsets[node_idx]..inner.offsets[node_idx + 1] {
-                if inner.targets[j] == idx && !inner.tombstoned_edges.contains(&(node_idx, idx)) {
-                    incoming.push(source_id);
-                }
+        for (_, t_idx, _) in inner.csr_edges(node_idx) {
+            if t_idx == idx && !inner.tombstoned_edges.contains(&(node_idx, idx)) {
+                incoming.push(source_id);
             }
         }
         if let Some(pending) = inner.pending_edges.get(&node_idx) {

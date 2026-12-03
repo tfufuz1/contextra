@@ -98,6 +98,9 @@ async fn test_chaos_dropped_write_error_propagation_and_recovery() {
                 io_err
             );
         }
+        Err(ContextraError::DurabilityOutcomeUnknown { cause, .. }) => {
+            assert_eq!(*cause, contextra_types::PoisonCauseKind::WriteFailed);
+        }
         Err(other) => {
             panic!(
                 "Expected ContextraError::Storage or ContextraError::Io on write failure, got: {:?}",

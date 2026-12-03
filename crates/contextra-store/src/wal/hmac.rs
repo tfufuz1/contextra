@@ -246,6 +246,21 @@ impl Wal {
         };
 
         async fn read_key_file(path: &Path) -> Result<[u8; 32]> {
+            // Fail-closed: der Schlüssel darf nur dem Eigentümer zugänglich sein.
+            #[cfg(all(unix, not(loom)))]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let meta = super::secure_fs::metadata(path).await.map_err(|e| {
+                    ContextraError::Storage(format!("Failed to stat WAL integrity key: {}", e))
+                })?;
+                let mode = meta.permissions().mode() & 0o777;
+                if mode & 0o077 != 0 {
+                    return Err(ContextraError::Storage(format!(
+                        "WAL integrity key {} has insecure permissions {mode:o} (expected 600)",
+                        path.display()
+                    )));
+                }
+            }
             let bytes = super::secure_fs::read(path).await.map_err(|e| {
                 ContextraError::Storage(format!("Failed to read WAL integrity key: {}", e))
             })?;

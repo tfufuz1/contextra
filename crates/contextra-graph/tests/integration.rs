@@ -1,6 +1,14 @@
 // Consolidated integration test binary for contextra-graph (R0.1).
 #![cfg(not(loom))]
 #![allow(dead_code, unused_imports)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
 
 #[path = "algorithm_test_doubles.rs"]
 mod algorithm_test_doubles;

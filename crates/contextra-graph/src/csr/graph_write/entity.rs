@@ -15,7 +15,9 @@ impl CsrGraph {
         if idx >= inner.entities.len() {
             inner.entities.resize(idx + 1, sentinel_entity());
         }
-        inner.entities[idx] = entity;
+        if let Some(slot) = inner.entities.get_mut(idx) {
+            *slot = entity;
+        }
         Ok(())
     }
 
@@ -26,7 +28,9 @@ impl CsrGraph {
         while inner.entities.len() <= idx {
             inner.entities.push(sentinel_entity());
         }
-        inner.entities[idx] = entity;
+        if let Some(slot) = inner.entities.get_mut(idx) {
+            *slot = entity;
+        }
         Ok(())
     }
 }

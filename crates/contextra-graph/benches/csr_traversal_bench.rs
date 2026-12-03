@@ -4,6 +4,13 @@
 //! Evaluiert Latenzen und Speichereffizienz bei BFS-Nachbarschaftsabfragen (1-Hop, 2-Hop)
 //! und Pfadprüfungen auf synthetischen und dichten Graphen.
 
+// Benchmark: unwrap/cast erlaubt
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::cast_possible_truncation
+)]
+
 use contextra_graph::csr::CsrGraph;
 use contextra_ports::GraphIndex;
 use contextra_types::{DocId, Entity, EntityId, TxId};
@@ -48,7 +55,7 @@ impl CsrGraphBenchExt for CsrGraph {
         >,
     > {
         #[allow(clippy::cast_possible_truncation)]
-        Box::pin(self.traverse(EntityId::new(doc_id.inner() as u64), max_hops))
+        Box::pin(self.traverse(EntityId::new(doc_id.inner()), max_hops))
     }
 
     fn get_neighbors(
@@ -58,7 +65,7 @@ impl CsrGraphBenchExt for CsrGraph {
         Box<dyn std::future::Future<Output = contextra_types::Result<Vec<EntityId>>> + Send + '_>,
     > {
         #[allow(clippy::cast_possible_truncation)]
-        Box::pin(self.neighbors(EntityId::new(doc_id.inner() as u64)))
+        Box::pin(self.neighbors(EntityId::new(doc_id.inner())))
     }
 }
 

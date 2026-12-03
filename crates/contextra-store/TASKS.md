@@ -46,6 +46,7 @@
   - **Gate:** `./scripts/verify.sh -p contextra-store --fault --nextest`; `stress__store` Lauf 2 ohne RSS > 2 GiB.
   - **Stand 2026-12-02:** Lebensdauer-Teil umgesetzt (`DEC-47`: Lock-Anteile inkl. WAL-Rotation, `dir_lock_wait`, idempotentes fail-closed `close()`, Schreibsperre, Proptest-`Debug`/Shrink-Grenzen). **Blockiert/offen:** Spezifikation 1 (typisierte `Poisoned`/`DurabilityOutcomeUnknown`/`AlreadyLocked`, `contextra_sys::DirLock`) bis types `WP-03` + sys `WP-02`; `stress__store` Lauf 2 (RSS) nicht gemessen; Maker-Checker-Review ausstehend.
   - **Folgebefund (`WP-T2`):** `differential_lsm_vs_redb` (500 Fälle, ~2,4 s/Fall), `prop_model_based_lsm_simulation`, `differential_redb_under_memory_pressure_large_values` überschreiten das 180-s-Timeout; mit 10 Fällen besteht der erste.
+  - **Stand 2026-12-03 (Review ausstehend):** Spezifikation 1+2 umgesetzt: `contextra_sys::DirLock` (`.dirlock`, zusätzlich Alt-Datei `LOCK`), `ContextraError::{Poisoned, DurabilityOutcomeUnknown, AlreadyLocked}` bis zu den Followern (`src/wal/error.rs`, Tests `tests/fault/durability_outcome_typed.rs`). **Offen:** Je-Cause-Test nur für `FsyncFailed`/`WriteFailed`; `stress__store` Lauf 2 (RSS) nicht gemessen.
 
 - [ ] **`WP-W1` (`F1.4`) — WAL v4 (`MFW4`), `DurabilityMode`, Flusher-Drain, `Bytes`-Write-Pfad**
   - **Findings:** `D-03`, `D-06`, `D-05` (Teil), `G-02` · **Depends on:** `WP-L1`, `contextra-types` `WP-04`
@@ -76,6 +77,8 @@
   - **Selbst-Review 2026-12-03** (auf Nutzeranweisung statt frischer Sitzung; **keine unabhängige Gegenzeichnung**): zwei Befunde behoben (`rollback_to_tx` und `close()` bei leerer MemTable ignorierten die Vormerkung; 6/6 Abbruch-Tests grün). Weiter offen: Abbruch-Tests für Erasure-Tausch und Follower.
   - **Gate:** `stress__store` **3× Nextest**, 0 FAIL, 0 TIMEOUT.
   - **Stand 2026-12-02 (`DEC-49`, Teilumfang, Review ausstehend):** Punkt 1 umgesetzt (`parking_lot`, `forget_from` jetzt unter `commit_mutex`; `forget_range` damit für diesen Pfad nicht nötig). Behoben: WAL nach abgebrochenem Commit nicht mehr abspielbar (`tests/fault/commit_cancel_after_handoff.rs`); `crash_kill_durability` und `compaction_sst_name_restart` prüften nichts (`--exact`-Filter ohne Treffer). **Offen rot** (alle auch ohne die Änderung): `follower_timeout_chain`, `wal_backpressure::…blocks_until…`, `observer_fail_open…`, `chaos_dropped_write`, `orphan_transaction_isolation`, `wal_legacy_key_migration_store` (2), `wal_hmac_chain_ordering`, `wal_hmac_rollback_race`, `group_commit_fault_injection`, `mid_batch_fsync`, `group_commit_timeout` (2); 6 TIMEOUTs. Lastabhängig: `blocking_util`, `blocking_pool_load`, `observer_determinism`. **Offen:** Abbruch-Test für den Erasure-Tausch und für Follower; `MemoryOnly`-`.await` nach Commit-Flag (`WP-W1`); Commit-Latenz nach Lock-Verschiebung nicht gemessen.
+  - **Stand 2026-12-03 (`WP-T2`, Review ausstehend):** `verify.sh -p contextra-store --fault --nextest` Exit 0; `--features fault-injection,test-hooks` 3× 604/604, mit `legacy-wal-key` 628/628, 0 TIMEOUT. Neuer Hook `hold_group_commit_linger`/`queued_followers`. Fallzahlen: `PROPTEST_CASES`, Tiefenlauf `CONTEXTRA_DEEP_TESTS=1` (noch in keinem Nightly-Job verdrahtet). **Offen:** Abbruch-Tests für Erasure-Tausch und Follower; `D-26` Zweitfreigabe; Befund: Abbruch der Leader-Task lässt alle Follower des Batches mit `Leader cancelled group commit` scheitern (Design `S-03`, kein Retry).
+  - **`WP-W1` begonnen (2026-12-03):** erledigt sind 4(a) dokumentiert, 4(b) Drain-Helfer, 4(c) Poison-Drain, Rechteprüfung `.wal_integrity_key` (Teil von 3). Offen: 1 (`MFW4`, Golden-Fixtures), 2 (`DurabilityMode` aus `types`, fehlt dort), 3 (`Zeroizing`), gezielter Test für 4(a), 5.
 
 - [ ] **`WP-X1` (`F1.4`) — Loom, Sanitizer & Miri**
   - **Findings:** `B-05`, `B-06` (store-Teil), `D-09`, `G-04` · **Depends on:** `contextra-mvcc` `WP-02`
@@ -86,7 +89,7 @@
     3. `D-09`: `compaction::tests::advanced::test_chain_linkage_tier_grouping` unter Miri mit `#[cfg_attr(miri, ignore = "requires OS fsync")]` **oder** In-Memory-VFS (`contextra-testkit`); alle übrigen Tests laufen unter Miri `sb`+`tb`.
   - **Gate:** `san__asan__store`, `san__tsan__store`, `miri__store__{sb,tb}`, `loom__store` = 0 failed.
 
-- [ ] **`WP-P0` (`F1.4`) — Panic-Ratchet (`G-02`)**
+- [ ] **`WP-P0` (`F1.4`) — Panic-Ratchet (`G-02`)** *(2026-12-03: unter `src/` nur noch `const`-Asserts und `cfg(loom)`-`expect`; die 14 Analyzer-Treffer zu trennen und die Baseline anzulegen ist offen)*
   - **Findings:** `G-02` · **Depends on:** `WP-G1`
   - **Spezifikation:** Produktionscode (`#[cfg(not(test))]`) auf 0 `unwrap`/`expect`/`panic!`/`[]`; `.panic-baseline.json`-Ratchet **neu anlegen** (existiert noch nicht; Erzeugung aus `tools/zero_panic_analyzer.py --json`, Vergleich in `verify.sh`/CI) — Zahl darf nur sinken; Test-only-Hilfen über `cfg(test)`/`test-hooks` isolieren.
   - **Gate:** `python3 tools/zero_panic_analyzer.py --crate contextra-store --fail-on-prod` Exit 0.

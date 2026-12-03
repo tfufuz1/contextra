@@ -285,13 +285,14 @@ impl GraphErasure {
                 if let Some(edges) = inner.pending_edges.get_mut_list(from_idx) {
                     let before = edges.len();
                     edges.retain(|e| !e.source_doc_id.is_some_and(matches));
-                    let removed = before.saturating_sub(edges.len()) as u64;
+                    let removed_edges = before.saturating_sub(edges.len());
+                    let removed = removed_edges as u64;
                     if removed > 0 {
                         units_committed = units_committed.saturating_add(removed);
                         bytes_freed =
                             bytes_freed.saturating_add(removed.saturating_mul(edge_bytes));
                         inner.pending_edge_count =
-                            inner.pending_edge_count.saturating_sub(removed as usize);
+                            inner.pending_edge_count.saturating_sub(removed_edges);
                         inner.is_dirty = true;
                     }
                 }

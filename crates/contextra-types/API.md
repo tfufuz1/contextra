@@ -21,6 +21,7 @@
 
 ### 1.2 Fehler-Enums & DTOs
 - `pub type Result<T> = std::result::Result<T, ContextraError>;` (`src/error.rs`)
+- Seit 2026-12-03: `ContextraError::{Poisoned, DurabilityOutcomeUnknown, AlreadyLocked, DirSyncUnavailable}`, `PoisonCauseKind` (`src/error.rs`) und `DurabilityMode::{Synced, Buffered, MemoryOnly}` (`src/durability.rs`).
 - `#[non_exhaustive] pub enum ContextraError` (`src/error.rs`): Einziger kanonischer Fehlertyp im Workspace (`Send + Sync + 'static`, `std::error::Error`, `#[from] std::io::Error`).
   - **IST:** Hält `String`-Payloads (24 B) und Alt-Varianten (`Bincode`, `HnswConnectivityDegraded`, `GraphRepairFailed`, `Cluster`, `ModelLoad`, `Plugin`, `KvDeleteModeConfig`, `KvQuantization`).
   - **SOLL (`R-6` / `DEC-01`, Umsetzung in `F1.3`):**

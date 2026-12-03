@@ -45,30 +45,25 @@ impl<'a> PathGraph for SnapshotPathGraph<'a> {
         let mut seen = HashSet::new();
 
         // 1. Compacted CSR edges
-        if node_idx < self.inner.offsets.len() - 1 {
-            let start_edge = self.inner.offsets[node_idx];
-            let end_edge = self.inner.offsets[node_idx + 1];
-            for edge_idx in start_edge..end_edge {
-                let neighbor_idx = self.inner.targets[edge_idx];
-                if self
-                    .inner
-                    .tombstoned_edges
-                    .contains(&(node_idx, neighbor_idx))
-                    || self.inner.entity_at(neighbor_idx).is_none()
-                {
-                    continue;
-                }
+        for (edge_idx, neighbor_idx, weight) in self.inner.csr_edges(node_idx) {
+            if self
+                .inner
+                .tombstoned_edges
+                .contains(&(node_idx, neighbor_idx))
+                || self.inner.entity_at(neighbor_idx).is_none()
+            {
+                continue;
+            }
 
-                let tx_vf = self.inner.tx_valid_from_at(edge_idx);
-                let tx_vt = self.inner.tx_valid_to_at(edge_idx);
-                let biz_vf = self.inner.business_valid_from_at(edge_idx);
-                let biz_vt = self.inner.business_valid_to_at(edge_idx);
+            let tx_vf = self.inner.tx_valid_from_at(edge_idx);
+            let tx_vt = self.inner.tx_valid_to_at(edge_idx);
+            let biz_vf = self.inner.business_valid_from_at(edge_idx);
+            let biz_vt = self.inner.business_valid_to_at(edge_idx);
 
-                if is_edge_visible_bitemporal(tx_vf, tx_vt, self.as_of_tx, biz_vf, biz_vt, None) {
-                    if let Some(&id) = self.inner.reverse_map.get(neighbor_idx) {
-                        if seen.insert(id) {
-                            result.push((id, self.inner.weights[edge_idx]));
-                        }
+            if is_edge_visible_bitemporal(tx_vf, tx_vt, self.as_of_tx, biz_vf, biz_vt, None) {
+                if let Some(&id) = self.inner.reverse_map.get(neighbor_idx) {
+                    if seen.insert(id) {
+                        result.push((id, weight));
                     }
                 }
             }
@@ -130,29 +125,19 @@ impl<'a> PathGraph for SnapshotPathGraph<'a> {
             };
 
             // 1. Compacted CSR edges
-            if u_idx < self.inner.offsets.len() - 1 {
-                let start_edge = self.inner.offsets[u_idx];
-                let end_edge = self.inner.offsets[u_idx + 1];
-                for edge_idx in start_edge..end_edge {
-                    if self.inner.targets[edge_idx] == target_idx
-                        && !self.inner.tombstoned_edges.contains(&(u_idx, target_idx))
-                    {
-                        let tx_vf = self.inner.tx_valid_from_at(edge_idx);
-                        let tx_vt = self.inner.tx_valid_to_at(edge_idx);
-                        let biz_vf = self.inner.business_valid_from_at(edge_idx);
-                        let biz_vt = self.inner.business_valid_to_at(edge_idx);
+            for (edge_idx, neighbor_idx, weight) in self.inner.csr_edges(u_idx) {
+                if neighbor_idx == target_idx
+                    && !self.inner.tombstoned_edges.contains(&(u_idx, target_idx))
+                {
+                    let tx_vf = self.inner.tx_valid_from_at(edge_idx);
+                    let tx_vt = self.inner.tx_valid_to_at(edge_idx);
+                    let biz_vf = self.inner.business_valid_from_at(edge_idx);
+                    let biz_vt = self.inner.business_valid_to_at(edge_idx);
 
-                        if is_edge_visible_bitemporal(
-                            tx_vf,
-                            tx_vt,
-                            self.as_of_tx,
-                            biz_vf,
-                            biz_vt,
-                            None,
-                        ) && seen.insert(u_id)
-                        {
-                            result.push((u_id, self.inner.weights[edge_idx]));
-                        }
+                    if is_edge_visible_bitemporal(tx_vf, tx_vt, self.as_of_tx, biz_vf, biz_vt, None)
+                        && seen.insert(u_id)
+                    {
+                        result.push((u_id, weight));
                     }
                 }
             }

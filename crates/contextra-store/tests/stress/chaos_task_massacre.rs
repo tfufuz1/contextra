@@ -53,12 +53,16 @@ async fn test_chaos_task_massacre() {
 
     let confirmed_commits: Arc<Mutex<BTreeSet<Vec<u8>>>> = Arc::new(Mutex::new(BTreeSet::new()));
 
+    // Keys, deren Commit scheiterte, weil der Leader ihres Batches abgebrochen wurde (S-03).
+    let leader_cancelled: Arc<Mutex<BTreeSet<Vec<u8>>>> = Arc::new(Mutex::new(BTreeSet::new()));
+
     let mut handles = Vec::with_capacity(num_tasks);
 
     for plan in ground_truth_plan {
         let storage = Arc::clone(&storage);
         let confirmed_commits = Arc::clone(&confirmed_commits);
         let task_id = plan.task_id;
+        let leader_cancelled = Arc::clone(&leader_cancelled);
 
         let handle = tokio::spawn(async move {
             for (step, (key, value)) in plan.items.into_iter().enumerate() {
@@ -67,8 +71,17 @@ async fn test_chaos_task_massacre() {
                 if storage.put(tx_id, &key, &value).await.is_err() {
                     continue;
                 }
-                if storage.commit(tx_id).await.is_ok() {
-                    confirmed_commits.lock().insert(key);
+                match storage.commit(tx_id).await {
+                    Ok(()) => {
+                        confirmed_commits.lock().insert(key);
+                    }
+                    Err(e) => {
+                        assert!(
+                            e.to_string().contains("Leader cancelled group commit"),
+                            "unexpected commit error: {e}"
+                        );
+                        leader_cancelled.lock().insert(key);
+                    }
                 }
 
                 // Small delay between commits to spread task execution over time and allow aborts to hit mid-flight
@@ -132,7 +145,13 @@ async fn test_chaos_task_massacre() {
         let is_aborted_task = aborted_task_ids.contains(task_id);
         let commit_confirmed = confirmed.contains(key);
 
-        if !is_aborted_task {
+        if !is_aborted_task && leader_cancelled.lock().contains(key) {
+            // Als Fehler gemeldet => darf nicht sichtbar sein.
+            assert_eq!(
+                actual_val, None,
+                "rejected follower key must stay invisible"
+            );
+        } else if !is_aborted_task {
             // 5a. Non-aborted task: key MUST have been confirmed committed AND be correctly readable
             assert!(
                 commit_confirmed,

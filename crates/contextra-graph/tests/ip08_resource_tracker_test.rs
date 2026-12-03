@@ -11,10 +11,7 @@ use std::sync::Arc;
 #[tokio::test]
 async fn test_compact_async_resource_tracker_budget_exhaustion() {
     // 1. Create a ResourceTracker with 100 bytes memory limit
-    let budget = ResourceBudget {
-        memory_limit: 100,
-        ..Default::default()
-    };
+    let budget = ResourceBudget { memory_limit: 100 };
     let tracker = Arc::new(ResourceTracker::new(budget));
 
     // Consume 95 bytes to reach 95% capacity limit

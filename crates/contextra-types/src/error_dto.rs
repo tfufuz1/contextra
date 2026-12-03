@@ -376,6 +376,35 @@ impl From<&ContextraError> for ContextraErrorDto {
                 message: err.to_string(),
                 details: None,
             },
+            ContextraError::Poisoned { cause } => Self {
+                kind: "Poisoned".to_string(),
+                message: err.to_string(),
+                details: Some(serde_json::json!({
+                    "cause": cause,
+                })),
+            },
+            ContextraError::DurabilityOutcomeUnknown { cause, detail } => Self {
+                kind: "DurabilityOutcomeUnknown".to_string(),
+                message: err.to_string(),
+                details: Some(serde_json::json!({
+                    "cause": cause,
+                    "detail": detail,
+                })),
+            },
+            ContextraError::AlreadyLocked { path } => Self {
+                kind: "AlreadyLocked".to_string(),
+                message: err.to_string(),
+                details: Some(serde_json::json!({
+                    "path": path,
+                })),
+            },
+            ContextraError::DirSyncUnavailable { path } => Self {
+                kind: "DirSyncUnavailable".to_string(),
+                message: err.to_string(),
+                details: Some(serde_json::json!({
+                    "path": path,
+                })),
+            },
         }
     }
 }
@@ -388,6 +417,27 @@ mod tests {
     #[test]
     fn test_dto_exhaustive_match_coverage() {
         let variants = vec![
+            (
+                ContextraError::Poisoned {
+                    cause: crate::error::PoisonCauseKind::FsyncFailed,
+                },
+                "Poisoned",
+            ),
+            (
+                ContextraError::DurabilityOutcomeUnknown {
+                    cause: crate::error::PoisonCauseKind::WriteFailed,
+                    detail: "test".into(),
+                },
+                "DurabilityOutcomeUnknown",
+            ),
+            (
+                ContextraError::AlreadyLocked { path: "d".into() },
+                "AlreadyLocked",
+            ),
+            (
+                ContextraError::DirSyncUnavailable { path: "d".into() },
+                "DirSyncUnavailable",
+            ),
             (ContextraError::Internal("test".into()), "Internal"),
             (ContextraError::InvalidInput("test".into()), "InvalidInput"),
             (ContextraError::NotFound("test".into()), "NotFound"),

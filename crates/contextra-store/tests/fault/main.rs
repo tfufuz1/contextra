@@ -18,6 +18,7 @@ mod commit_cancel_after_handoff;
 mod commit_core_batch_rollback;
 mod commit_rollback_batch_scoped;
 mod disk_full_during_write;
+mod durability_outcome_typed;
 mod failed_commit_seq_gap_restart;
 mod fault_instance_isolation;
 mod flusher_poison_drain;

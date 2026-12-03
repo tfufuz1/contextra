@@ -1,6 +1,7 @@
 //! Write-Ahead Log (WAL) for durability and crash recovery with HMAC chaining.
 
 pub mod encode;
+pub(crate) mod error;
 #[cfg(feature = "fault-injection")]
 pub mod fault;
 mod file;
@@ -1054,9 +1055,7 @@ impl Wal {
         }
         if let Some(cause) = self.poison_cause() {
             if !(allow_when_torn && cause == PoisonCause::TornWrite) {
-                return Err(ContextraError::Storage(format!(
-                    "WAL handle poisoned ({cause:?}); requires explicit recovery or reload before further writes (E-FSYNC-1, INV-FSYNC-1)"
-                )));
+                return Err(error::poisoned(cause));
             }
         }
         Ok(())

@@ -12,6 +12,7 @@
 //! - `CowPendingEdges::clone`: O(1) (32 `Arc`-Clones)
 //! - `CowPendingEdges::get` / `push_edge`: O(1) (klont maximal 1 Shard + 1 Knoten-Kantenliste)
 
+#[cfg(test)]
 use std::ops::{Index, IndexMut};
 use std::sync::Arc;
 
@@ -95,12 +96,17 @@ impl<T: Clone> CowVec<T> {
         if top == self.root.len() {
             self.root.push(Arc::new(Vec::with_capacity(4)));
         }
-        let mid_vec = Arc::make_mut(&mut self.root[top]);
+        let Some(top_arc) = self.root.get_mut(top) else {
+            return;
+        };
+        let mid_vec = Arc::make_mut(top_arc);
         if mid == mid_vec.len() {
             mid_vec.push(Arc::new(Vec::with_capacity(LEAF_SIZE.min(8))));
         }
-        let leaf_vec = Arc::make_mut(&mut mid_vec[mid]);
-        leaf_vec.push(val);
+        let Some(leaf_arc) = mid_vec.get_mut(mid) else {
+            return;
+        };
+        Arc::make_mut(leaf_arc).push(val);
         self.len += 1;
     }
 
@@ -168,6 +174,7 @@ impl<T: Clone + PartialEq> PartialEq for CowVec<T> {
     }
 }
 
+#[cfg(test)]
 impl<T: Clone> Index<usize> for CowVec<T> {
     type Output = T;
 
@@ -177,6 +184,7 @@ impl<T: Clone> Index<usize> for CowVec<T> {
     }
 }
 
+#[cfg(test)]
 impl<T: Clone> IndexMut<usize> for CowVec<T> {
     #[inline]
     fn index_mut(&mut self, idx: usize) -> &mut Self::Output {
@@ -186,6 +194,9 @@ impl<T: Clone> IndexMut<usize> for CowVec<T> {
 
 const SHARD_TOP: usize = 32;
 const SHARD_SUB: usize = 32;
+
+/// Zweistufiger Copy-on-Write-Baum mit `SHARD_TOP * SHARD_SUB` Blaettern.
+type ShardTree<M> = [Option<Arc<[Option<Arc<M>>; SHARD_SUB]>>; SHARD_TOP];
 
 #[inline]
 fn shard_coords(raw_key: u64) -> (usize, usize) {
@@ -199,8 +210,7 @@ fn shard_coords(raw_key: u64) -> (usize, usize) {
 /// Zweistufig geshardete Copy-on-Write-Map für `EntityId -> InternalIndex` (1024 Shards).
 #[derive(Clone, Debug)]
 pub struct CowIdMap {
-    root: [Option<Arc<[Option<Arc<ahash::AHashMap<EntityId, InternalIndex>>>; SHARD_SUB]>>;
-        SHARD_TOP],
+    root: ShardTree<ahash::AHashMap<EntityId, InternalIndex>>,
     len: usize,
 }
 
@@ -226,16 +236,20 @@ impl CowIdMap {
     #[inline]
     pub fn get(&self, key: &EntityId) -> Option<&InternalIndex> {
         let (top, sub) = shard_coords(key.inner());
-        self.root[top].as_ref()?.get(sub)?.as_ref()?.get(key)
+        self.root.get(top)?.as_ref()?.get(sub)?.as_ref()?.get(key)
     }
 
     pub fn insert(&mut self, key: EntityId, value: InternalIndex) -> Option<InternalIndex> {
         let (top, sub) = shard_coords(key.inner());
-        let sub_arc = self.root[top].get_or_insert_with(|| Arc::new(std::array::from_fn(|_| None)));
-        let sub_arr = Arc::make_mut(sub_arc);
-        let shard_arc = sub_arr[sub].get_or_insert_with(|| Arc::new(ahash::AHashMap::new()));
-        let shard = Arc::make_mut(shard_arc);
-        let prev = shard.insert(key, value);
+        // `shard_coords` liefert nur Werte < 32: die `None`-Zweige sind unerreichbar.
+        let sub_arc = self
+            .root
+            .get_mut(top)?
+            .get_or_insert_with(|| Arc::new(std::array::from_fn(|_| None)));
+        let shard_arc = Arc::make_mut(sub_arc)
+            .get_mut(sub)?
+            .get_or_insert_with(|| Arc::new(ahash::AHashMap::new()));
+        let prev = Arc::make_mut(shard_arc).insert(key, value);
         if prev.is_none() {
             self.len += 1;
         }
@@ -244,12 +258,11 @@ impl CowIdMap {
 
     pub fn remove(&mut self, key: &EntityId) -> Option<InternalIndex> {
         let (top, sub) = shard_coords(key.inner());
-        let sub_arc = self.root[top].as_mut()?;
-        if sub_arc[sub].as_ref().map_or(true, |s| !s.contains_key(key)) {
+        let sub_arc = self.root.get_mut(top)?.as_mut()?;
+        if !sub_arc.get(sub)?.as_ref()?.contains_key(key) {
             return None;
         }
-        let sub_arr = Arc::make_mut(sub_arc);
-        let shard_arc = sub_arr[sub].as_mut()?;
+        let shard_arc = Arc::make_mut(sub_arc).get_mut(sub)?.as_mut()?;
         let shard = Arc::make_mut(shard_arc);
         let removed = shard.remove(key);
         if removed.is_some() {
@@ -269,6 +282,7 @@ impl CowIdMap {
     }
 }
 
+#[cfg(test)]
 impl Index<&EntityId> for CowIdMap {
     type Output = InternalIndex;
 
@@ -285,9 +299,7 @@ impl Index<&EntityId> for CowIdMap {
 /// genau einen von 1024 Shards und genau die Kantenliste des betroffenen Quellknotens klont.
 #[derive(Clone, Debug)]
 pub struct CowPendingEdges {
-    root: [Option<
-        Arc<[Option<Arc<ahash::AHashMap<InternalIndex, Arc<Vec<EdgePayload>>>>>; SHARD_SUB]>,
-    >; SHARD_TOP],
+    root: ShardTree<ahash::AHashMap<InternalIndex, Arc<Vec<EdgePayload>>>>,
     node_count: usize,
 }
 
@@ -318,7 +330,8 @@ impl CowPendingEdges {
     #[inline]
     pub fn get(&self, key: &InternalIndex) -> Option<&Vec<EdgePayload>> {
         let (top, sub) = shard_coords(*key as u64);
-        self.root[top]
+        self.root
+            .get(top)?
             .as_ref()?
             .get(sub)?
             .as_ref()?
@@ -328,9 +341,14 @@ impl CowPendingEdges {
 
     pub fn push_edge(&mut self, from: InternalIndex, edge: EdgePayload) {
         let (top, sub) = shard_coords(from as u64);
-        let sub_arc = self.root[top].get_or_insert_with(|| Arc::new(std::array::from_fn(|_| None)));
-        let sub_arr = Arc::make_mut(sub_arc);
-        let shard_arc = sub_arr[sub].get_or_insert_with(|| Arc::new(ahash::AHashMap::new()));
+        let Some(slot) = self.root.get_mut(top) else {
+            return;
+        };
+        let sub_arc = slot.get_or_insert_with(|| Arc::new(std::array::from_fn(|_| None)));
+        let Some(shard_slot) = Arc::make_mut(sub_arc).get_mut(sub) else {
+            return;
+        };
+        let shard_arc = shard_slot.get_or_insert_with(|| Arc::new(ahash::AHashMap::new()));
         let shard = Arc::make_mut(shard_arc);
         let is_new = !shard.contains_key(&from);
         let list_arc = shard
@@ -358,12 +376,9 @@ impl CowPendingEdges {
 
     pub fn get_mut_list(&mut self, from: InternalIndex) -> Option<&mut Vec<EdgePayload>> {
         let (top, sub) = shard_coords(from as u64);
-        if self.get(&from).is_none() {
-            return None;
-        }
-        let sub_arc = self.root[top].as_mut()?;
-        let sub_arr = Arc::make_mut(sub_arc);
-        let shard_arc = sub_arr[sub].as_mut()?;
+        self.get(&from)?;
+        let sub_arc = self.root.get_mut(top)?.as_mut()?;
+        let shard_arc = Arc::make_mut(sub_arc).get_mut(sub)?.as_mut()?;
         let shard = Arc::make_mut(shard_arc);
         let list_arc = shard.get_mut(&from)?;
         Some(Arc::make_mut(list_arc))

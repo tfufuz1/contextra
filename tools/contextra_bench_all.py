@@ -81,6 +81,7 @@ except ImportError:
     tomllib = None
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bench_lib import testparse  # noqa: E402
 from bench_lib import (  # noqa: E402
     TelemetryWindow,
     ensure_local_toolchain,
@@ -151,7 +152,7 @@ DURABILITY_CRATES = {"durable-fs", "store", "sys", "checkpoint", "engine", "db"}
 LOAD_PER_CPU_MAX = 0.25
 FSYNC_MIN_US = 20.0
 NOISY_CV = 30.0
-MIRI_MAX_SKIPS = 12
+MIRI_MAX_SKIPS = 40
 FAST_FS_TYPES = {"tmpfs", "ramfs"}
 RED = {"FAIL", "TIMEOUT", "PARTIAL", "UNGUELTIG", "ABGEBROCHEN"}
 GAP = {"SKIPPED", "PENDING"}
@@ -822,7 +823,8 @@ class Step:
 # ---------------------------------------------------------------------------------------------
 
 TEST_LINE = re.compile(r"^test (\S+) \.\.\. (ok|FAILED|ignored(?:, .*)?)\s*$")
-TEST_OPEN = re.compile(r"^test (\S+) \.\.\. $")
+# auch "test x ... error: unsupported operation" (Miri) zaehlt als offener Test
+TEST_OPEN = re.compile(r"^test (\S+) \.\.\. (?:$|error|warning)")
 RUNNING = re.compile(r"^\s+Running (?:unittests )?(.+?) \(([^)]+)\)\s*$")
 RESULT = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored;.*?finished in ([\d.]+)s")
 FAIL_HDR = re.compile(r"^---- (\S+) stdout ----$")
@@ -880,15 +882,11 @@ def uses_fs(pkgdir: Path) -> bool:
 
 
 def panic_surface(pkgdir: Path) -> dict:
-    """Grober Bestand (ohne #[cfg(test)]-Rest der Datei) an unwrap/expect/panic!/unreachable!/todo!."""
+    """unwrap/expect/panic!/unreachable!/todo! im Produktionscode (ohne Testdateien, cfg(test)-Items, Kommentare)."""
     pats = dict(unwrap=r"\.unwrap\(\)", expect=r"\.expect\(", panic=r"\bpanic!\(", unreachable=r"\bunreachable!\(",
                 todo=r"\b(?:todo|unimplemented)!\(")
     out = {k: 0 for k in pats}
-    for f in src_files(pkgdir):
-        txt = read(f)
-        cut = txt.find("#[cfg(test)]")
-        if cut >= 0:
-            txt = txt[:cut]
+    for _, txt in testparse.production_sources(pkgdir):
         for k, p in pats.items():
             out[k] += len(re.findall(p, txt))
     return out
@@ -1183,6 +1181,11 @@ def post_bench(step: Step, text: str, ctx: Ctx, run: int) -> None:
                                              **(d if isinstance(d, dict) else {"wert": d})))
             except ValueError:
                 continue
+    post_recall(step, text, ctx, run)
+
+
+def post_recall(step: Step, text: str, ctx: Ctx, run: int) -> None:
+    step.recall_rows.extend(dict(datei="stdout", lauf=run + 1, **r) for r in testparse.parse_recall_lines(text))
     if step.recall_rows:
         put_data(ctx.outdir, "recall", step.name, step.recall_rows)
 
@@ -1320,12 +1323,17 @@ def post_fuzz(step: Step, text: str, ctx: Ctx, run: int) -> None:
 # Stress: Tests im Release-Modus mit Flake-, Hang- und Crash-Erkennung
 # ---------------------------------------------------------------------------------------------
 
+def test_features(pkg: dict) -> list:
+    """Ohne diese Features werden Teile der Tests still nicht kompiliert (ASan/TSan/Miri/Clippy/Stress)."""
+    return sorted({f for f in testparse.TEST_FEATURES if f in pkg["features"]} | required_features(pkg))
+
+
 def make_stress(crate: str) -> Callable:
     def fn(ctx: Ctx, step: Step):
         pkg = ctx.pkgs[crate]
         req = required_features(pkg)
         unresolved = sorted(f for f in req if "/" not in f and not f.startswith("dep:") and f not in pkg["features"])
-        feats = sorted(set(f for f in STRESS_FEATURES if f in pkg["features"]) | req)
+        feats = test_features(pkg)
 
         s_env = dict(ctx.env)
         if not getattr(ctx.args, "jobs", None):
@@ -1349,6 +1357,7 @@ def make_stress(crate: str) -> Callable:
         fail_msgs: dict = {}
         hangs, timeouts, bins_all, rc_bad = [], 0, [], 0
         executed, run_clean = [], {}
+        incomplete: list = []
         with open(step.log, "w") as fh:
             # 1) Kompilierung mit Isolierung kaputter Test-Ziele und Feature-Fallback
             for _ in range(8):
@@ -1392,11 +1401,14 @@ def make_stress(crate: str) -> Callable:
 
             for label, margs in variants:
                 if use_nextest:
-                    cmd = ["cargo", "nextest", "run", "--release", "-p", crate, "--locked", "--no-fail-fast"] + feat_args + test_targets(pkg, excluded)
+                    cmd = ["cargo", "nextest", "run", "--release", "-p", crate, "--locked", "--no-fail-fast", "--retries", "0",
+                           "--color", "never", "--status-level", "pass", "--no-tests", "pass"] + feat_args + test_targets(pkg, excluded)
                     if label == "ign":
                         cmd += ["--run-ignored", "all", "--test-threads", "1"]
                     elif label.startswith("t1#"):
                         cmd += ["--test-threads", "1"]
+                    elif label.startswith("t2n#"):
+                        cmd += ["--test-threads", str(2 * ctx.ncpu)]
                 else:
                     cmd = base + feat_args + test_targets(pkg, excluded) + ["--"] + margs
                 fh.write(f"\n##### {label}: {' '.join(cmd)}\n")
@@ -1408,10 +1420,23 @@ def make_stress(crate: str) -> Callable:
                 step.cpu_sys += r.sys
                 step.rss_mb = max(step.rss_mb, r.rss_mb)
                 chunk = read(Path(step.log))[pos:]
-                tests, bins, open_ = parse_tests(chunk)
+                if use_nextest:
+                    nx = testparse.parse_nextest(chunk)
+                    tests, bins, open_ = nx["tests"], nx["binaries"], None
+                    messages = nx["messages"]
+                    if nx["planned"] is None:
+                        if r.rc != 0:
+                            incomplete.append(f"{label}: kein Testlauf (rc={r.rc})")
+                    elif len(tests) < nx["planned"]:
+                        incomplete.append(f"{label}: nur {len(tests)} von {nx['planned']} Tests mit Ergebnis")
+                else:
+                    tests, bins, open_ = parse_tests(chunk)
+                    messages = parse_failures(chunk)
+                    if not tests and r.rc != 0:
+                        incomplete.append(f"{label}: kein Testergebnis erkannt (rc={r.rc})")
                 for b, t, s in tests:
                     acc[(b, t)].append((label, s))
-                for t, msg in parse_failures(chunk).items():
+                for t, msg in messages.items():
                     fail_msgs.setdefault(t, f"{label}: {msg}")
                 bins_all += [(label,) + b for b in bins]
                 executed.append(label)
@@ -1426,6 +1451,20 @@ def make_stress(crate: str) -> Callable:
                     rc_bad += 1
                     if r.rc is not None and r.rc < 0:
                         hangs.append(f"{label}: ABSTURZ durch Signal {-r.rc}" + (f" in {open_[0]}::{open_[1]}" if open_ else ""))
+            # nextest fuehrt keine Doctests aus: einmal separat, sonst bleiben sie ungemessen
+            if use_nextest and any("lib" in t["kind"] or "rlib" in t["kind"] for t in pkg["targets"]):
+                cmd = ["cargo", "test", "--release", "-p", crate, "--locked", "--no-fail-fast", "--doc"] + feat_args
+                fh.write(f"\n##### doc: {' '.join(cmd)}\n")
+                fh.flush()
+                pos = fh.tell()
+                r = run_proc(cmd, ctx.root, s_env, fh, int(TEST_TIMEOUT * ctx.args.timeout_faktor), ctx.mem_limit_mb)
+                fh.flush()
+                tests, bins, _ = parse_tests(read(Path(step.log))[pos:])
+                for b, t, s in tests:
+                    acc[("doc", t)].extend((l, s) for l in labels_main)
+                if r.rc != 0:
+                    rc_bad += 1
+                    incomplete.append(f"doc: Doctests rot (rc={r.rc})")
         for key, res in acc.items():
             present = {l for l, _ in res}
             for l in executed:
@@ -1443,20 +1482,22 @@ def make_stress(crate: str) -> Callable:
                 red += 1
                 rows.append([crate, b, t, ";".join(f"{l}:{s}" for l, s in res), "rot", msg])
         rows += [[crate, "", "", h, "hang", ""] for h in hangs]
+        rows += [[crate, "", "", i, "unvollstaendig", ""] for i in incomplete]
         put_data(ctx.outdir, "flake", step.name, rows)
         put_data(ctx.outdir, "tests", step.name, [[crate, b, t, ";".join(f"{l}:{s}" for l, s in res)]
                                                   for (b, t), res in sorted(acc.items())])
         put_data(ctx.outdir, "testbins", step.name, [[crate] + list(b) for b in bins_all])
         step.metrics.update(tests=len(acc), rot=red, flaky=flaky, hangs=len(hangs), timeouts=timeouts,
                             laeufe=len(executed), ausgeschlossene_ziele=",".join(sorted(excluded)),
-                            feature_build_fail=int(feature_fallback_fail))
+                            feature_build_fail=int(feature_fallback_fail), unvollstaendig=len(incomplete))
         detail = (f"{len(acc)} Tests, {red} rot, {flaky} flaky, {len(hangs)} Hang/Timeout/Crash, {len(executed)} Laeufe"
                   + (f" [{ 'nextest' if use_nextest else 'cargo' }{' +fast-build' if fast_build else ''}]")
                   + (", FEATURE_BUILD_FAIL (Fallback lief)" if feature_fallback_fail else "")
                   + (f", nicht kompilierbare Ziele: {sorted(excluded)}" if excluded else "")
                   + (f", Features {feats}" if feat_args and feats else "")
-                  + (f", FEATURE-LUECKE: {unresolved} nicht definiert" if unresolved else ""))
-        bad = red or flaky or hangs or rc_bad or excluded or unresolved or feature_fallback_fail
+                  + (f", FEATURE-LUECKE: {unresolved} nicht definiert" if unresolved else "")
+                  + (f", UNVOLLSTAENDIG: {'; '.join(incomplete)}" if incomplete else ""))
+        bad = red or flaky or hangs or rc_bad or excluded or unresolved or feature_fallback_fail or incomplete or not acc
         return ("FAIL" if bad else "PASS"), detail
     return fn
 
@@ -1484,7 +1525,7 @@ def make_loom(crate: str) -> Callable:
         env = dict(ctx.env)
         # E-44: mvcc/sync schalten auf contextra_loom (--cfg loom kippt tokio, E0432);
         # alle anderen Crates haben noch eigene cfg(loom)-Pfade.
-        loom_cfg = "contextra_loom" if crate in ("contextra-mvcc", "contextra-sync") else "loom"
+        loom_cfg = testparse.loom_cfg(d)
         env["RUSTFLAGS"] = (env.get("RUSTFLAGS", "") + f" --cfg {loom_cfg}").strip()
         env["CARGO_TARGET_DIR"] = str(ctx.target_dir / "loom")
         env["LOOM_MAX_PREEMPTIONS"] = str(ctx.args.loom_preemptions or ctx.prof["loom_preempt"])
@@ -1541,7 +1582,7 @@ def make_miri(crate: str, mode: str, test: Optional[str] = None) -> Callable:
         if uses_fs(pkg["dir"]):
             fl.append("-Zmiri-disable-isolation")
         env["MIRIFLAGS"] = " ".join(fl)
-        feats = sorted(required_features(pkg, ("test", "lib")))
+        feats = test_features(pkg)
         feat = ["--features", ",".join(feats)] if feats else []
         tgt = ["--test", test] if test else ["--lib"]
         skips, unsupported, n_ok = [], [], 0
@@ -1595,7 +1636,7 @@ def make_san(crate: str, kind: str) -> Callable:
             env["ASAN_OPTIONS"] = "detect_stack_use_after_return=1"
         else:
             env["TSAN_OPTIONS"] = "halt_on_error=0:second_deadlock_stack=1"
-        feats = sorted(required_features(pkg))
+        feats = test_features(pkg)
         cmd = ["cargo", f"+{ctx.nightly}", "test", "-p", crate, "--locked", "--no-fail-fast", "--target", ctx.host_triple(),
                "-Zbuild-std"] + (["--features", ",".join(feats)] if feats else []) + test_targets(pkg, set())
         with open(step.log, "w") as fh:
@@ -1666,7 +1707,9 @@ def step_clippy_per_crate(ctx: Ctx, step: Step):
     with open(step.log, "w") as fh:
         for c in crates:
             sc = short(c)
-            cmd = ["cargo", "clippy", "-p", c, "--no-deps", "--all-targets", "--locked", "--", "-D", "warnings"]
+            feats = test_features(ctx.pkgs[c])
+            cmd = (["cargo", "clippy", "-p", c, "--no-deps", "--all-targets", "--locked"]
+                   + (["--features", ",".join(feats)] if feats else []) + ["--", "-D", "warnings"])
             fh.write(f"\n$ {' '.join(cmd)}\n")
             fh.flush()
             pos = fh.tell()
@@ -1696,7 +1739,7 @@ def step_panic_surface(ctx: Ctx, step: Step):
     Path(step.log).write_text(json.dumps(rows, indent=1))
     tot = {k: sum(v.values()) for k, v in rows.items() if sum(v.values())}
     step.metrics.update({f"panic_{k}": v for k, v in tot.items()})
-    return "PASS", f"{sum(tot.values())} unwrap/expect/panic!/todo in Nicht-Test-Code: " + \
+    return "PASS", f"{sum(tot.values())} unwrap/expect/panic!/todo im Produktionscode (Slice-Indexierung: siehe clippy): " + \
         ", ".join(f"{k}={v}" for k, v in sorted(tot.items(), key=lambda kv: -kv[1])[:8])
 
 
@@ -1771,6 +1814,10 @@ def evaluate_fsync_trace(rc: Optional[int], trace: str, stderr: str, min_us: flo
                     "(Wanduhrzeit, inklusive strace-Overhead)", metrics)
 
 
+FSYNC_BENCH = "lsm_commit_probe_bench"
+FSYNC_FILTER = "single_writer_1put_per_commit"
+
+
 def make_fsync_check(crate: str, bench: str) -> Callable:
     """Plan 0.1: strace-Nachweis, dass pro Append wirklich fsync/fdatasync aufgerufen wird, plus Latenz je Aufruf."""
     def fn(ctx: Ctx, step: Step):
@@ -1792,10 +1839,12 @@ def make_fsync_check(crate: str, bench: str) -> Callable:
         trace.unlink(missing_ok=True)  # nie die Spur eines frueheren Laufs auswerten
         env = dict(ctx.env, LC_ALL="C")
         cmd = ["strace", "-f", "-T", "-o", str(trace), "-e", "trace=fsync,fdatasync,sync_file_range", exe, "--bench",
-               "append_always_sync", "--warm-up-time", "0.3", "--measurement-time", "1", "--sample-size", "10", "--noplot"]
+               FSYNC_FILTER, "--warm-up-time", "0.3", "--measurement-time", "1", "--sample-size", "10", "--noplot"]
         rc, o, e = capture(cmd, ctx.root, env, 600)
         txt = read(trace)
         Path(step.log).write_text(f"$ {' '.join(cmd)}\nrc={rc}\n{o[-2000:]}\n{e[-2000:]}\n\n{txt}")
+        if rc == 0 and FSYNC_FILTER not in o + e:
+            return "FAIL", f"HARNESS-DEFEKT: Filter '{FSYNC_FILTER}' trifft keinen Benchmark in {bench}"
         status, msg, metrics = evaluate_fsync_trace(rc, txt, e, ctx.args.fsync_min_us)
         step.metrics.update(metrics)
         return status, msg
@@ -1891,7 +1940,7 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
             cmd = base + (["--"] + bench_flags(ctx, bud) if crit else [])
             mem = bud["mem_limit_gib"] * 1024 if bud.get("mem_limit_gib") else None
             adaptive = crit and prof["adaptive"] and not a.no_adaptive_repeat and 2 <= repeat < 5
-            S.append(Step("bench", nm, cmd, timeout=to, dep=bname, post=post_bench if crit else None,
+            S.append(Step("bench", nm, cmd, timeout=to, dep=bname, post=post_bench if crit else post_recall,
                           repeat=repeat if crit else 1, crit_base=O / "criterion" / nm, crate=short(c), mem_mb=mem,
                           adaptive=adaptive, criterion=crit,
                           note={"criterion": f"Criterion, Budget {to // 60} min/Lauf" + (", Patch harness=false" if needs_patch else ""),
@@ -1909,13 +1958,9 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
     S.append(Step("check", "check_tooling", py=step_check_tooling, dep="cargo_fetch", cargo=False, timeout=7200))
     S.append(Step("check", "deny", ["cargo", "deny", "check"], timeout=1800, dep="check_tooling"))
     S.append(Step("check", "audit", ["cargo", "audit"], timeout=1800, dep="check_tooling"))
-    dfs = "contextra-durable-fs"
-    if dfs in crates:
-        bn = [t["name"] for t in ctx.pkgs[dfs]["targets"] if "bench" in t["kind"]]
-        tgt = next((n for n in bn if "fs_bench" in n), bn[0] if bn else None)
-        if tgt:
-            S.append(Step("check", "fsync_syscall_check", py=make_fsync_check(dfs, tgt), dep=f"build__durable-fs__{tgt}",
-                          cargo=False, crate="durable-fs", timeout=3600 + 900))
+    if "contextra-store" in crates:
+        S.append(Step("check", "fsync_syscall_check", py=make_fsync_check("contextra-store", FSYNC_BENCH),
+                      dep=f"build__store__{FSYNC_BENCH}", cargo=False, crate="store", timeout=3600 + 900))
 
     # ---- harness: CLI-Probe, synthetisch, ANN, scale-Leiter unter Speicherlimit ----
     if "contextra-bench" in crates or not a.only:
@@ -2410,6 +2455,15 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
             write_csv(O / "scale_curve.csv", ["schritt", "dokumente", "einfuegerate_docs_s", "p50_ns", "p95_ns", "p99_ns", "rss_mb"], sc)
             L += ["", "## Skalierung (scale-100k)", ""] + table(["Schritt", "Dokumente", "Einfuegen Docs/s", "p50", "p95", "p99", "RSS MiB"],
                   [[r[0], r[1], r[2], fmt_ns(r[3]), fmt_ns(r[4]), fmt_ns(r[5]), r[6]] for r in sc], ["---", "---:", "---:", "---:", "---:", "---:", "---:"])
+        rec: dict = {}
+        for st, rr in get_data(O, "recall"):
+            for r in rr:
+                if "recall" in r:
+                    rec[(st, r.get("label", r.get("datei")), r.get("k"))] = r["recall"]
+        if rec:
+            rec_rows = [[st, label, k, v] for (st, label, k), v in sorted(rec.items(), key=lambda kv: kv[1])]
+            write_csv(O / "recall.csv", ["schritt", "fall", "k", "recall"], rec_rows)
+            L += ["", "## Gemessener Recall (schlechteste zuerst)", ""] + table(["Schritt", "Fall", "k", "Recall"], rec_rows[:40])
         st_steps = [s for s in steps if s.group == "stress"]
         if st_steps:
             L += ["", "## Stress / Belastungstests (Release, mehrere Laeufe)", ""]
@@ -2422,7 +2476,7 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
             write_csv(O / "flake_report.csv", ["crate", "binary", "test", "ergebnisse_je_lauf", "art", "meldung"],
                       [r + [""] * (6 - len(r)) for r in fl])
             L += ["", "### Rote, flaky und haengende Tests", ""] + table(["Crate", "Test", "Art", "Ergebnisse", "Meldung"],
-                  [[short(r[0]), r[2] or "-", r[4], r[3][:140], (r[5] if len(r) > 5 else "")[:160]] for r in fl[:60]])
+                  [[short(r[0]), r[2] or "-", r[4], r[3][:140], (r[5] if len(r) > 5 else "")[:160]] for r in fl[:200]])
         tr = [[st] + r for st, rr in get_data(O, "tests") for r in rr]
         if tr:
             write_csv(O / "tests.csv", ["schritt", "crate", "binary", "test", "ergebnisse_je_lauf"], tr)

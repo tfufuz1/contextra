@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 16fa0114e7e707a7b87ddc6fb5ab6933833e3c04d50008b8fba07593310a10e1 # shrinks to script = [Op(Insert { tenant: TenantId(2), collection: "a", doc: DocId(1), record: DocRecord { key: "key1", body: [98, 111, 100, 121, 49, 45, 48], embedding: [101, 109, 98, 48], terms: {"common", "t0"} } }), Op(Checkpoint { name: "cp2" }), Op(Delete { tenant: TenantId(2), collection: "a", doc: DocId(1) }), Op(Checkpoint { name: "cp2" }), Erase(EraseTarget::Collection { tenant: 2, collection: "[REDACTED]" })]

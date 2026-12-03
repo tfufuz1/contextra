@@ -29,8 +29,8 @@ impl GraphInner {
             if self.out_weight_sums.len() < num_nodes {
                 self.out_weight_sums.resize(num_nodes, 0.0);
             }
-            if node_idx < self.out_weight_sums.len() {
-                self.out_weight_sums[node_idx] += weight;
+            if let Some(sum) = self.out_weight_sums.get_mut(node_idx) {
+                *sum += weight;
             }
         }
     }
@@ -44,7 +44,9 @@ impl GraphInner {
             self.out_weight_sums.resize(num_nodes, 0.0);
         }
         if self.entity_at(node_idx).is_none() {
-            self.out_weight_sums[node_idx] = 0.0;
+            if let Some(slot) = self.out_weight_sums.get_mut(node_idx) {
+                *slot = 0.0;
+            }
             return;
         }
 

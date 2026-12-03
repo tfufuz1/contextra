@@ -93,7 +93,11 @@ async fn create_test_storage(dir: &TempDir, group_commit_window_micros: u64) -> 
         memtable_size_limit: 4 * 1024 * 1024,
         ..Default::default()
     };
-    Arc::new(LsmStorage::new(config).await.expect("LsmStorage::new"))
+    let storage = Arc::new(LsmStorage::new(config).await.expect("LsmStorage::new"));
+    // Zustellung wird geprüft, nicht Fail-Open: Maschinenlast darf keine Events verwerfen.
+    // (Latenztests setzen die Schranke selbst.)
+    storage.set_max_observer_latency(Duration::from_secs(30));
+    storage
 }
 
 #[tokio::test]

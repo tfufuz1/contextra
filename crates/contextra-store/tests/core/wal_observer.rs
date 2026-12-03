@@ -56,6 +56,8 @@ async fn test_observer_single_commit_and_properties() {
         ..Default::default()
     };
     let storage = LsmStorage::new(config).await.expect("create storage");
+    // Zustellung wird geprüft: Maschinenlast darf kein Fail-Open auslösen.
+    storage.set_max_observer_latency(std::time::Duration::from_secs(30));
 
     let invocations = Arc::new(parking_lot::Mutex::new(Vec::new()));
     let obs = Arc::new(TestObserver::new(1, Arc::clone(&invocations)));
@@ -85,6 +87,8 @@ async fn test_multiple_observers_order() {
         ..Default::default()
     };
     let storage = LsmStorage::new(config).await.expect("create storage");
+    // Zustellung wird geprüft: Maschinenlast darf kein Fail-Open auslösen.
+    storage.set_max_observer_latency(std::time::Duration::from_secs(30));
 
     let invocations = Arc::new(parking_lot::Mutex::new(Vec::new()));
     let obs1 = Arc::new(TestObserver::new(1, Arc::clone(&invocations)));
@@ -135,7 +139,13 @@ async fn test_observer_fail_open_timeout_deregistration() {
         .expect("commit 1 should succeed (fail-open)");
 
     // Wait for slow observer background execution to finish
-    tokio::time::sleep(Duration::from_millis(20)).await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while invocations.lock().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("slow observer must eventually run");
 
     // The slow observer ran once
     assert_eq!(invocations.lock().len(), 1);

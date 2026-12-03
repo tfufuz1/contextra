@@ -38,6 +38,12 @@ async fn test_wal_no_hmac_multi_batch_replay_and_corruption() {
     fs::write(&key_path, zero_key)
         .await
         .expect("write zero key");
+    #[cfg(unix)]
+    std::fs::set_permissions(
+        &key_path,
+        std::os::unix::fs::PermissionsExt::from_mode(0o600),
+    )
+    .expect("chmod key");
 
     let wal = Wal::open(&wal_path).await.expect("open wal");
     let replayed = wal.replay().await.expect("replay wal");

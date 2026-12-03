@@ -59,8 +59,8 @@ impl GraphIndexExt for CsrGraph {
             {
                 let mut inner = self.inner_write();
                 inner.id_map.remove(&entity);
-                if target_idx < inner.entities.len() {
-                    inner.entities[target_idx] = sentinel_entity();
+                if let Some(slot) = inner.entities.get_mut(target_idx) {
+                    *slot = sentinel_entity();
                 }
                 std::sync::Arc::make_mut(&mut inner.communities).remove(&entity);
                 inner.is_dirty = true;
@@ -214,7 +214,9 @@ fn commit_staged_entities(inner: &mut super::super::inner::GraphInner, tx: TxId)
             if idx >= inner.entities.len() {
                 inner.entities.resize(idx + 1, sentinel_entity());
             }
-            inner.entities[idx] = entity;
+            if let Some(slot) = inner.entities.get_mut(idx) {
+                *slot = entity;
+            }
         }
         inner.is_dirty = true;
     }

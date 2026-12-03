@@ -2,8 +2,6 @@
 //! PPR Allocation Profiling and Correctness Benchmark Test for contextra-graph
 //! Verifies allocation reduction in Personalized PageRank (PPR) before and after optimization.
 
-#![allow(unsafe_code)]
-
 use contextra_graph::{CsrGraph, PprContext};
 use contextra_types::{Entity, EntityId, PprConfig};
 use std::alloc::{GlobalAlloc, Layout, System};

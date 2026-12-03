@@ -60,6 +60,7 @@ mod flush_mvcc_versions;
 #[cfg(feature = "test-hooks")]
 mod flush_recovery_lifecycle;
 mod flush_threshold_boundary;
+mod format_golden_compat;
 mod fsync_syscall_verification;
 mod group_commit_leader_cancel_chain;
 mod group_commit_stress;
@@ -113,6 +114,7 @@ mod wal_frame_limits;
 mod wal_fuzzing;
 mod wal_hmac_binding_attack_tests;
 mod wal_hmac_chain_ordering;
+mod wal_integrity_key_permissions;
 #[cfg(feature = "test-hooks")]
 mod wal_key_lifecycle;
 #[cfg(all(feature = "test-hooks", feature = "legacy-wal-key"))]

@@ -107,7 +107,9 @@ impl<T> ArcSlice<T> {
     #[inline]
     // ANCHOR[contextra-graph:SRC-ARC-SLICE-010]
     pub fn as_slice(&self) -> &[T] {
-        &self.shared[self.offset..self.offset + self.len]
+        self.shared
+            .get(self.offset..self.offset + self.len)
+            .unwrap_or_default()
     }
 }
 

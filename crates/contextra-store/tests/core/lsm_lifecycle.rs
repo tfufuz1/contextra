@@ -343,7 +343,15 @@ async fn close_after_fsync_poison_is_fail_closed() {
         .close()
         .await
         .expect_err("close() muss fail-closed melden");
-    assert!(first.to_string().contains("fail-closed"), "{first}");
+    assert!(
+        matches!(
+            first,
+            contextra_types::ContextraError::Poisoned {
+                cause: contextra_types::PoisonCauseKind::FsyncFailed
+            }
+        ),
+        "{first:?}"
+    );
     let second = storage
         .close()
         .await

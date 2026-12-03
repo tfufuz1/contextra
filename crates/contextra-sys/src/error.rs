@@ -39,6 +39,13 @@ pub enum Error {
     /// Ein Datei-Handle befindet sich in einem vergifteten Zustand nach vorherigem Flush-Fehler (INV-SYS-FSYNC-1).
     #[error("file handle is permanently poisoned due to previous sync failure")]
     HandlePoisoned,
+
+    /// Ein anderer Halter besitzt die exklusive Sperre.
+    #[error("already locked: {path}")]
+    AlreadyLocked {
+        /// Gesperrte Datei.
+        path: std::path::PathBuf,
+    },
 }
 
 /// Spezifischer Result-Typ für `contextra-sys`.
@@ -54,6 +61,10 @@ impl From<Error> for std::io::Error {
             }
             Error::InvalidInput(msg) => std::io::Error::new(std::io::ErrorKind::InvalidInput, msg),
             Error::Unsupported(msg) => std::io::Error::new(std::io::ErrorKind::Unsupported, msg),
+            Error::AlreadyLocked { path } => std::io::Error::new(
+                std::io::ErrorKind::WouldBlock,
+                format!("already locked: {}", path.display()),
+            ),
             Error::HandlePoisoned => std::io::Error::other(
                 "file handle is permanently poisoned due to previous sync failure",
             ),
