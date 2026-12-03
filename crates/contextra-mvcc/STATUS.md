@@ -4,7 +4,7 @@
 > **Normative Basis:** `docs/SPEC.md` (MSA v3.2 – Final, inkl. `E-34`: §3.1, §4 `R-5`/`R-9`, §6.3–§6.4, §7.2, §8.1, §9), `docs/implement/contextra-mvcc-implementierungsspezifikation.md`. Details: [`PLAN.md`](PLAN.md).
 
 ## 1. Gesamtstand
-- **Phase:** `WP-01` abgeschlossen; `WP-02a` (Loom-Build) und `WP-02b` (Loom-Modelle) und `WP-02` (KV-Staging `Bytes`, 10 Loom-Modelle PASS) erledigt; Rest von `WP-02`–`WP-05` offen. Gate am 2026-12-03: `./scripts/verify.sh -p contextra-mvcc --nextest` Exit 0 (129/129 nextest, 1 Doctest), `cargo clippy --all-targets -D warnings` Exit 0.
+- **Phase:** `WP-01` abgeschlossen; `WP-02a` (Loom-Build) und `WP-02b` (Loom-Modelle) und `WP-02` (KV-Staging `Bytes`, 10 Loom-Modelle PASS) erledigt; `WP-03` A (M-1-Vertrag, M-2, M-3) erledigt; M-4/M-5/M-7 als `#[ignore]`-Tests rot bis Phase C; Rest von `WP-02`–`WP-05` offen. Gate am 2026-12-03: `./scripts/verify.sh -p contextra-mvcc --nextest` Exit 0 (129/129 nextest, 1 Doctest), `cargo clippy --all-targets -D warnings` Exit 0.
 - **Hinweis:** Die folgenden Evidenz- und Befundzeilen stammen vom `HEAD 7c4f50b80` und wurden in diesem Zyklus nicht neu verifiziert.
 - **Evidenz (`evidence/bench-20261201T030735Z-868a64362/`):**
   - `stress__mvcc`: **`PASS`** (`summary.md:174`, `results.csv:47`, `045_stress__mvcc.log`) — **129 Tests × 7 Läufe**, `0` rot, `0` flaky, `0` Hang/Timeout/Crash (`203,5 s`).

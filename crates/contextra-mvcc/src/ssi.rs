@@ -200,7 +200,20 @@ enum SeqBucket {
     Coarsened {
         prefixes: Vec<Vec<u8>>,
         original_key_count: usize,
+        /// Kleinste abgedeckte Commit-Sequenz.
+        seq_lo: u64,
+        /// Größte abgedeckte Commit-Sequenz (identisch mit dem Index-Schlüssel).
+        seq_hi: u64,
     },
+}
+
+impl SeqBucket {
+    fn seq_lo(&self, own_seq: u64) -> u64 {
+        match self {
+            SeqBucket::Exact(_) => own_seq,
+            SeqBucket::Coarsened { seq_lo, .. } => *seq_lo,
+        }
+    }
 }
 
 /// Diagnoseinformationen über aktive Snapshots oder Sequenznummern, die das Pruning im Validator blockieren.
@@ -287,9 +300,19 @@ fn coarsen_keys_to_prefixes(keys: &[Vec<u8>], max_prefixes: usize) -> Vec<Vec<u8
 struct CommittedWrites {
     keys: AHashMap<Vec<u8>, u64>,
     seq_index: BTreeMap<u64, SeqBucket>,
+    /// Operationszähler (WP-M0): besuchte Historien-Elemente.
+    #[cfg(all(test, not(contextra_loom)))]
+    visits: std::sync::atomic::AtomicUsize,
 }
 
 impl CommittedWrites {
+    #[inline]
+    fn visit(&self) {
+        #[cfg(all(test, not(contextra_loom)))]
+        self.visits
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
     fn tracked_count(&self) -> usize {
         self.keys.len() + self.coarsened_prefix_count()
     }
@@ -306,25 +329,33 @@ impl CommittedWrites {
 
     fn insert(&mut self, key: Vec<u8>, commit_seq: u64) {
         let commit_seq = commit_seq & !crate::types::TOMBSTONE_BIT;
-        self.keys.insert(key.clone(), commit_seq);
-
         match self.seq_index.entry(commit_seq) {
             std::collections::btree_map::Entry::Vacant(e) => {
-                e.insert(SeqBucket::Exact(vec![key]));
+                e.insert(SeqBucket::Exact(vec![key.clone()]));
             }
             std::collections::btree_map::Entry::Occupied(mut e) => match e.get_mut() {
                 SeqBucket::Exact(keys) => {
                     if !keys.contains(&key) {
-                        keys.push(key);
+                        keys.push(key.clone());
                     }
                 }
                 SeqBucket::Coarsened {
-                    original_key_count, ..
+                    prefixes,
+                    original_key_count,
+                    ..
                 } => {
+                    // Gehört vollständig in den Bucket (M-3): kein Eintrag in `keys`.
+                    if !prefixes.iter().any(|p| key.starts_with(p)) {
+                        prefixes.push(key);
+                    }
                     *original_key_count += 1;
+                    return;
                 }
             },
         }
+        // Die neueste Sequenz gewinnt, auch bei Registrierung außer der Reihe.
+        let latest = self.keys.entry(key).or_insert(commit_seq);
+        *latest = (*latest).max(commit_seq);
     }
 
     fn coarsen_oldest_buckets(&mut self) -> usize {
@@ -347,6 +378,8 @@ impl CommittedWrites {
                     SeqBucket::Coarsened {
                         prefixes,
                         original_key_count: original_keys.len(),
+                        seq_lo: seq,
+                        seq_hi: seq,
                     },
                 );
                 coarsened_count += 1;
@@ -372,6 +405,7 @@ impl CommittedWrites {
                     {
                         let mut prefixes = Vec::new();
                         let mut total_keys = 0;
+                        let seq_lo = b1.seq_lo(s1).min(b2.seq_lo(s2));
 
                         for (b, seq) in [(b1, s1), (b2, s2)] {
                             match b {
@@ -387,6 +421,7 @@ impl CommittedWrites {
                                 SeqBucket::Coarsened {
                                     prefixes: p,
                                     original_key_count,
+                                    ..
                                 } => {
                                     total_keys += original_key_count;
                                     prefixes.extend(p);
@@ -400,6 +435,8 @@ impl CommittedWrites {
                             SeqBucket::Coarsened {
                                 prefixes: coarsened_prefixes,
                                 original_key_count: total_keys,
+                                seq_lo,
+                                seq_hi: s2,
                             },
                         );
                         merged_count += 1;
@@ -417,6 +454,11 @@ impl CommittedWrites {
         let mut seqs_to_remove = Vec::new();
 
         for (&seq, bucket) in self.seq_index.range(first_seq..) {
+            // M-2: Deckt ein vergröberter Bucket auch ältere Commits ab, bleibt er
+            // konservativ erhalten (False Positive statt False Negative).
+            if bucket.seq_lo(seq) < first_seq {
+                continue;
+            }
             seqs_to_remove.push(seq);
             match bucket {
                 SeqBucket::Exact(keys) => {
@@ -424,6 +466,9 @@ impl CommittedWrites {
                         if self.keys.get(key) == Some(&seq) {
                             let mut highest_old_seq = None;
                             for (&old_seq, old_bucket) in self.seq_index.range(..first_seq).rev() {
+                                #[cfg(all(test, not(contextra_loom)))]
+                                self.visits
+                                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                                 if let SeqBucket::Exact(old_keys) = old_bucket {
                                     if old_keys.contains(key) {
                                         highest_old_seq = Some(old_seq);
@@ -911,6 +956,7 @@ impl SequenceLogSsiValidator {
             }
 
             for (&commit_seq, bucket) in &committed_writes.seq_index {
+                committed_writes.visit();
                 if commit_seq > snapshot_seq {
                     if let SeqBucket::Coarsened { prefixes, .. } = bucket {
                         for p in prefixes {
@@ -1215,5 +1261,115 @@ mod tests {
         let res = validator.validate(tx, &rs);
         assert!(res.is_err());
         assert!(matches!(res, Err(ContextraError::Conflict(_))));
+    }
+
+    fn visits(v: &SequenceLogSsiValidator) -> usize {
+        v.committed_writes
+            .read()
+            .visits
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn reads(key: &[u8], snapshot: u64) -> ReadSet {
+        let mut rs = ReadSet::new();
+        rs.record_read(key.to_vec(), snapshot);
+        rs
+    }
+
+    // WP-M0 / M-1: Ohne Leser ist `min_active_seqno` der Sentinel; nur `min_for_compaction` prunt.
+    #[test]
+    fn m1_prune_bound_must_come_from_min_for_compaction() {
+        let registry = SnapshotRegistry::new();
+        let validator = SequenceLogSsiValidator::new();
+        validator.record_commit_key(b"k", 5);
+        assert_eq!(validator.prune_through(registry.min_active_seqno()), 0);
+        assert_eq!(validator.tracked_commit_keys(), 1);
+        assert_eq!(validator.prune_through(registry.min_for_compaction(7)), 1);
+        assert_eq!(validator.pruned_through(), 7);
+    }
+
+    // WP-M0 / M-2: Merge + forget_from darf den älteren Commit nicht verlieren.
+    #[test]
+    fn m2_forget_after_merge_keeps_older_conflict() {
+        let validator = SequenceLogSsiValidator::new();
+        validator.record_commit_key(b"older", 5);
+        validator.record_commit_key(b"newer", 10);
+        validator.committed_writes.write().merge_adjacent_buckets();
+        validator.forget_from(10);
+        assert!(validator
+            .validate(TxId::new(1), &reads(b"older", 3))
+            .is_err());
+    }
+
+    // INV-MVCC-SSI-1: Eine später registrierte kleinere Sequenz verdrängt die größere nicht.
+    #[test]
+    fn out_of_order_record_keeps_newest_commit_seq() {
+        let validator = SequenceLogSsiValidator::new();
+        validator.record_commit_key(b"k", 12);
+        validator.record_commit_key(b"k", 7);
+        assert!(validator.validate(TxId::new(1), &reads(b"k", 10)).is_err());
+    }
+
+    // M-3: Ein Insert in einen vergröberten Bucket darf nach dem Prune nichts zurücklassen.
+    #[test]
+    fn m3_insert_into_coarsened_bucket_is_pruned_with_it() {
+        let validator = SequenceLogSsiValidator::new();
+        validator.record_commit_key(b"a", 5);
+        validator.committed_writes.write().coarsen_oldest_buckets();
+        validator.record_commit_key(b"b", 5);
+        assert!(validator.validate(TxId::new(1), &reads(b"b", 4)).is_err());
+        validator.prune_through(5);
+        assert_eq!(validator.tracked_commit_keys(), 0);
+    }
+
+    // WP-M0 / M-4: Rücknahme des letzten Commits ohne Historien-Scan.
+    #[test]
+    #[ignore = "rot bis WP-03 Phase C (M-4)"]
+    fn m4_forget_does_not_scan_history() {
+        let validator = SequenceLogSsiValidator::new();
+        validator.record_commit_key(b"hot", 1);
+        for seq in 2..=1001u64 {
+            validator.record_commit_key(&seq.to_be_bytes(), seq);
+        }
+        validator.record_commit_key(b"hot", 1002);
+        let before = visits(&validator);
+        validator.forget_from(1002);
+        assert!(visits(&validator) - before <= 4);
+    }
+
+    // WP-M0 / M-5: Punkt-Validierung unabhängig von der Historienlänge.
+    #[test]
+    #[ignore = "rot bis WP-03 Phase C (M-5)"]
+    fn m5_point_validation_does_not_scan_history() {
+        let validator = SequenceLogSsiValidator::new();
+        for seq in 1..=1000u64 {
+            validator.record_commit_key(&seq.to_be_bytes(), seq);
+        }
+        let before = visits(&validator);
+        assert!(validator
+            .validate(TxId::new(1), &reads(b"absent", 0))
+            .is_ok());
+        assert!(visits(&validator) - before <= 4);
+    }
+
+    // WP-M0 / M-7: Volle Kapazität darf disjunkte Transaktionen nicht dauerhaft abweisen.
+    #[test]
+    #[ignore = "rot bis WP-03 Phase C (M-7)"]
+    fn m7_full_register_does_not_reject_disjoint_transactions() {
+        let validator = SequenceLogSsiValidator::new_with_bounds(8);
+        for seq in 1..=32u64 {
+            validator
+                .validate_and_record(
+                    TxId::new(seq),
+                    &ReadSet::new(),
+                    [seq.to_be_bytes().as_slice()],
+                    seq,
+                )
+                .unwrap();
+        }
+        assert!(validator.tracked_commit_keys() <= 8);
+        assert!(validator
+            .validate(TxId::new(99), &reads(b"zzz", 32))
+            .is_ok());
     }
 }
