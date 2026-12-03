@@ -165,7 +165,7 @@ async fn test_orphan_transaction_isolation_and_no_leak_on_reuse() {
                         tx_id: tx1,
                         committed: true,
                     },
-                    1,
+                    2,
                 ),
             ])
             .await
@@ -180,7 +180,7 @@ async fn test_orphan_transaction_isolation_and_no_leak_on_reuse() {
                     key: b"orphan_key".to_vec(),
                     value: b"orphan_val".to_vec(),
                 },
-                2,
+                3,
             )])
             .await
             .expect("batch 2");

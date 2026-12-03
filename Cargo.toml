@@ -20,6 +20,8 @@ members = [
     "crates/contextra-mvcc",
     "crates/contextra-engine",
     "crates/contextra-rank",
+    "crates/contextra-gui",
+    "crates/contextra-cli",
     "tests/arch",
 ]
 default-members = [
@@ -41,6 +43,8 @@ default-members = [
     "crates/contextra",
     "crates/contextra-testkit",
     "crates/contextra-graph",
+    "crates/contextra-gui",
+    "crates/contextra-cli",
     "tests/arch",
 ]
 
@@ -89,7 +93,11 @@ tempfile = "3"
 criterion = { version = "0.5", features = ["async_tokio"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
+# Lokale GUI (D-65); nur hinter Feature `window` von contextra-gui verwendet.
+eframe = { version = "0.33", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"] }
+
 # Workspace crates
+contextra-gui = { path = "crates/contextra-gui" }
 contextra-sync = { path = "crates/contextra-sync" }
 contextra-sys = { path = "crates/contextra-sys" }
 contextra-simd = { path = "crates/contextra-simd" }
@@ -131,6 +139,18 @@ exit = "deny"
 dbg_macro = "deny"
 cast_possible_truncation = "warn"
 cast_sign_loss = "warn"
+
+# Unoptimierte Kryptografie macht große verschlüsselte WAL-Tests > 100 s langsam.
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.aes]
+opt-level = 3
+[profile.dev.package.polyval]
+opt-level = 3
+[profile.dev.package.aes-gcm-siv]
+opt-level = 3
+[profile.dev.package.contextra-crypto]
+opt-level = 3
 
 [profile.release]
 panic = "unwind"

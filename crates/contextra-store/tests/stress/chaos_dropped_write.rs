@@ -31,7 +31,7 @@ async fn test_chaos_dropped_write_error_propagation_and_recovery() {
         ..Default::default()
     };
 
-    let storage = LsmStorage::new(config).await.unwrap();
+    let storage = LsmStorage::new(config.clone()).await.unwrap();
 
     // 1. Commit initial entry successfully
     let tx1 = TxId::new(1);
@@ -134,6 +134,16 @@ async fn test_chaos_dropped_write_error_propagation_and_recovery() {
         last_tx_after_failure, tx1,
         "last_committed_tx must remain unchanged at tx1 after failed commit attempt"
     );
+
+    // R-4: das vergiftete Handle erholt sich nie; erst ein Reopen darf weiterschreiben.
+    storage.put(tx2, b"key2", b"val2").await.unwrap();
+    assert!(
+        storage.commit(tx2).await.is_err(),
+        "poisoned handle must stay poisoned"
+    );
+    let _ = storage.close().await;
+    drop(storage);
+    let storage = LsmStorage::new(config).await.unwrap();
 
     // 5b. Assert: Re-committing the same content after restoring write permissions must succeed
     storage.put(tx2, b"key2", b"val2").await.unwrap();

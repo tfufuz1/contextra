@@ -1,3 +1,4 @@
+#![cfg(feature = "test-hooks")]
 //! Testverifikation für Follower-Timeout während blockiertem Group-Commit Leader.
 //! Nacharbeit zu Commit 694fa8c2 (Catch-Up Verification): Stellt sicher, dass
 //! Follower nach `tx_timeout` verlässlichen `ContextraError::CommitTimeout` erhalten,
@@ -7,7 +8,7 @@
 
 use contextra_ports::StorageEngine;
 use contextra_store::lsm::{LsmConfig, LsmStorage};
-use contextra_store::wal::{Action, Latch, TxMatch};
+use contextra_store::wal::TxMatch;
 use contextra_types::{ContextraError, TxId};
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,189 +16,98 @@ use tempfile::TempDir;
 
 static TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-#[tokio::test]
-async fn test_group_commit_follower_timeout_and_queue_recovery() {
-    let _lock_guard = TEST_LOCK.lock().await;
-    let tmp = TempDir::new().expect("temp dir");
+/// Startet Leader und `followers` unter dem Linger-Hold und wartet auf das Einreihen.
+async fn spawn_batch(
+    storage: &Arc<LsmStorage>,
+    txs: &[TxId],
+) -> Vec<tokio::task::JoinHandle<contextra_types::Result<()>>> {
+    let mut handles = Vec::new();
+    for (idx, tx) in txs.iter().copied().enumerate() {
+        let st = Arc::clone(storage);
+        handles.push(tokio::spawn(async move { st.commit(tx).await }));
+        if idx == 0 {
+            tokio::task::yield_now().await;
+        }
+    }
+    handles
+}
+
+async fn open_with_keys(tmp: &TempDir, txs: &[(TxId, &[u8])]) -> Arc<LsmStorage> {
     let config = LsmConfig {
         path: tmp.path().to_path_buf(),
         tx_timeout: Duration::from_millis(100),
-        group_commit_window_micros: 20_000, // 20ms batching window
+        group_commit_window_micros: 60_000_000,
         ..Default::default()
     };
-
     let storage = Arc::new(LsmStorage::new(config).await.expect("new storage"));
-
-    let tx1 = TxId::new(1);
-    let tx2 = TxId::new(2);
-
-    // 1. Stage KV entries for both transactions
-    storage.put(tx1, b"k_tx1", b"v_tx1").await.expect("put tx1");
-    storage.put(tx2, b"k_tx2", b"v_tx2").await.expect("put tx2");
-
-    // 2. Configure Fault Injection: delay WAL append batch containing tx1 by 1000ms
-    let latch = Latch::new();
-    latch.release_after(Duration::from_millis(1000));
-    let delay_fault = storage
-        .faults()
-        .arm(TxMatch::Tx(tx1.inner()), Action::Block(latch));
-
-    let barrier = Arc::new(tokio::sync::Barrier::new(2));
-
-    let storage_a = Arc::clone(&storage);
-    let barrier_a = Arc::clone(&barrier);
-    let task_a = tokio::spawn(async move {
-        barrier_a.wait().await;
-        storage_a.commit(tx1).await
-    });
-
-    let storage_b = Arc::clone(&storage);
-    let barrier_b = Arc::clone(&barrier);
-    let task_b = tokio::spawn(async move {
-        barrier_b.wait().await;
-        tokio::time::sleep(Duration::from_millis(1)).await;
-        storage_b.commit(tx2).await
-    });
-
-    let (res_a, res_b) = tokio::join!(task_a, task_b);
-    let res_a = res_a.expect("task a join");
-    let res_b = res_b.expect("task b join");
-
-    // Fault-Regel entfernen
-    drop(delay_fault);
-
-    // 3. Verifiziere: Mindestens eine Transaktion schlägt fehl mit CommitTimeout (der Follower)
-    let follower_res = if res_a.is_err() {
-        &res_a
-    } else if res_b.is_err() {
-        &res_b
-    } else {
-        panic!("One transaction must time out and return Err(CommitTimeout)");
-    };
-
-    let err = follower_res.as_ref().expect_err("Expected error");
-    assert!(
-        matches!(err, ContextraError::CommitTimeout { .. }),
-        "Expected CommitTimeout, got {:?}",
-        err
-    );
-
-    // 4. Dritte Transaktion durchführen (neuer Leader) zur Bestätigung,
-    // dass pending_commit_queue geleert ist und Folgetransaktionen problemlos durchlaufen.
-    let tx_subsequent = TxId::new(3);
+    for (tx, key) in txs {
+        storage.put(*tx, key, b"v").await.expect("put");
+    }
     storage
-        .put(tx_subsequent, b"k_subsequent", b"v_subsequent")
-        .await
-        .expect("put subsequent");
-    let subsequent_res = storage.commit(tx_subsequent).await;
-    assert!(
-        subsequent_res.is_ok(),
-        "Subsequent transaction commit must succeed: {:?}",
-        subsequent_res
-    );
-
-    let v_subsequent = storage
-        .get(b"k_subsequent")
-        .await
-        .expect("get subsequent key");
-    assert_eq!(
-        v_subsequent,
-        Some(bytes::Bytes::from_static(b"v_subsequent"))
-    );
 }
 
 #[tokio::test]
-async fn test_group_commit_follower_timeout_preserves_other_followers() {
-    let _lock_guard = TEST_LOCK.lock().await;
+async fn test_group_commit_follower_timeout_and_queue_recovery() {
     let tmp = TempDir::new().expect("temp dir");
-    let config = LsmConfig {
-        path: tmp.path().to_path_buf(),
-        tx_timeout: Duration::from_millis(100),
-        group_commit_window_micros: 20_000, // 20ms batching window
-        ..Default::default()
-    };
+    let (leader, follower) = (TxId::new(1), TxId::new(2));
+    let storage = open_with_keys(&tmp, &[(leader, b"k_l"), (follower, b"k_f")]).await;
 
-    let storage = Arc::new(LsmStorage::new(config).await.expect("new storage"));
-
-    let tx_leader = TxId::new(10);
-    let tx_follower_timeout = TxId::new(11);
-
-    storage
-        .put(tx_leader, b"k_leader", b"v_leader")
+    let hold = storage.hold_group_commit_linger();
+    let mut handles = spawn_batch(&storage, &[leader, follower]).await;
+    let res_f = handles.remove(1).await.expect("join follower");
+    assert!(
+        matches!(res_f, Err(ContextraError::CommitTimeout { .. })),
+        "Expected CommitTimeout, got {res_f:?}"
+    );
+    assert_eq!(storage.queued_followers(), 0);
+    drop(hold);
+    handles
+        .remove(0)
         .await
-        .expect("put leader");
-    storage
-        .put(tx_follower_timeout, b"k_f1", b"v_f1")
-        .await
-        .expect("put f1");
+        .expect("join leader")
+        .expect("leader commit");
 
-    // Configure Fault Injection: delay WAL append batch containing tx_leader by 1000ms
-    let latch = Latch::new();
-    latch.release_after(Duration::from_millis(1000));
-    let delay_fault = storage
-        .faults()
-        .arm(TxMatch::Tx(tx_leader.inner()), Action::Block(latch));
+    let next = TxId::new(3);
+    storage.put(next, b"k_next", b"v").await.expect("put next");
+    storage.commit(next).await.expect("queue must be reusable");
+    assert!(storage.get(b"k_l").await.expect("get").is_some());
+    assert!(storage.get(b"k_f").await.expect("get").is_none());
+}
 
-    let barrier = Arc::new(tokio::sync::Barrier::new(2));
+/// Ein zurückgezogener Follower lässt die übrigen Follower desselben Batches unberührt.
+#[tokio::test(start_paused = true)]
+async fn test_group_commit_follower_timeout_preserves_other_followers() {
+    let tmp = TempDir::new().expect("temp dir");
+    let (leader, early, late) = (TxId::new(10), TxId::new(11), TxId::new(12));
+    let storage = open_with_keys(
+        &tmp,
+        &[(leader, b"k_l"), (early, b"k_early"), (late, b"k_late")],
+    )
+    .await;
 
-    let storage_leader = Arc::clone(&storage);
-    let barrier_leader = Arc::clone(&barrier);
-    let task_leader = tokio::spawn(async move {
-        barrier_leader.wait().await;
-        storage_leader.commit(tx_leader).await
-    });
+    let hold = storage.hold_group_commit_linger();
+    let mut handles = spawn_batch(&storage, &[leader, early]).await;
+    while storage.queued_followers() < 1 {
+        tokio::task::yield_now().await;
+    }
+    // `early` ist 60 ms älter als `late` und läuft als einziger ab.
+    tokio::time::advance(Duration::from_millis(60)).await;
+    handles.extend(spawn_batch(&storage, &[late]).await);
+    while storage.queued_followers() < 2 {
+        tokio::task::yield_now().await;
+    }
+    tokio::time::advance(Duration::from_millis(50)).await;
 
-    let storage_f1 = Arc::clone(&storage);
-    let barrier_f1 = Arc::clone(&barrier);
-    let task_f1 = tokio::spawn(async move {
-        barrier_f1.wait().await;
-        tokio::time::sleep(Duration::from_millis(1)).await;
-        storage_f1.commit(tx_follower_timeout).await
-    });
-
-    let (res_leader, res_f1) = tokio::join!(task_leader, task_f1);
-    let res_leader = res_leader.expect("leader join");
-    let res_f1 = res_f1.expect("f1 join");
-
-    drop(delay_fault);
-
-    let (follower_res, leader_res) = if res_leader.is_err() {
-        (&res_leader, &res_f1)
-    } else {
-        (&res_f1, &res_leader)
-    };
-
+    let res_early = handles.remove(1).await.expect("join early");
     assert!(
-        leader_res.is_ok(),
-        "Leader commit must succeed: {:?}",
-        leader_res
+        matches!(res_early, Err(ContextraError::CommitTimeout { .. })),
+        "Expected CommitTimeout, got {res_early:?}"
     );
-    assert!(
-        follower_res.is_err(),
-        "Follower must time out: leader={:?}, follower={:?}",
-        res_leader,
-        res_f1
-    );
-    let follower_err = follower_res.as_ref().unwrap_err();
-    assert!(
-        matches!(follower_err, ContextraError::CommitTimeout { .. }),
-        "Expected CommitTimeout, got {:?}",
-        follower_err
-    );
-
-    // Verify leader data was written properly and queue is clear for new transaction
-    let tx_next = TxId::new(12);
-    storage
-        .put(tx_next, b"k_next", b"v_next")
-        .await
-        .expect("put next");
-    let res_next = storage.commit(tx_next).await;
-    assert!(
-        res_next.is_ok(),
-        "Subsequent commit must succeed: {:?}",
-        res_next
-    );
-
-    let v_leader = storage.get(b"k_leader").await.expect("get leader");
-    assert_eq!(v_leader, Some(bytes::Bytes::from_static(b"v_leader")));
+    assert_eq!(storage.queued_followers(), 1);
+    drop(hold);
+    for h in handles {
+        h.await.expect("join").expect("remaining commits succeed");
+    }
+    assert!(storage.get(b"k_late").await.expect("get").is_some());
+    assert!(storage.get(b"k_early").await.expect("get").is_none());
 }

@@ -1,0 +1,28 @@
+[package]
+name = "contextra-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Contextra — Binary `contextra` (Grundgerüst, D-48/D-65)"
+
+[package.metadata.contextra]
+ring = "4"
+
+[[bin]]
+name = "contextra"
+path = "src/main.rs"
+doc = false
+
+[features]
+default = []
+# `contextra gui` mit Fenster (D-65). Standard aus: der CLI-Build bleibt ohne eframe.
+gui = ["dep:contextra-gui", "contextra-gui/window"]
+# Zusätzlich `contextra gui --demo` mit erfundenen Daten (Entwicklung).
+gui-demo = ["gui", "contextra-gui/mock"]
+
+[dependencies]
+contextra-gui = { workspace = true, optional = true }
+
+[lints]
+workspace = true

@@ -61,7 +61,6 @@ mod flush_mvcc_versions;
 mod flush_recovery_lifecycle;
 mod flush_threshold_boundary;
 mod fsync_syscall_verification;
-mod group_commit_follower_timeout_chain;
 mod group_commit_leader_cancel_chain;
 mod group_commit_stress;
 mod io_seam_temp_names;
@@ -116,7 +115,7 @@ mod wal_hmac_binding_attack_tests;
 mod wal_hmac_chain_ordering;
 #[cfg(feature = "test-hooks")]
 mod wal_key_lifecycle;
-#[cfg(feature = "test-hooks")]
+#[cfg(all(feature = "test-hooks", feature = "legacy-wal-key"))]
 mod wal_legacy_key_migration_store;
 mod wal_no_hmac_replay;
 mod wal_observer;

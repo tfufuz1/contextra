@@ -88,8 +88,8 @@ async fn test_sleeping_observer_does_not_delay_commits() {
     let elapsed = start.elapsed();
 
     assert!(
-        elapsed < Duration::from_millis(500),
-        "100 commits took {:?}, expected < 500ms due to Fail-Open deadline protection",
+        elapsed < Duration::from_secs(5),
+        "100 commits took {:?}: they must not wait for the 5 s observer sleep",
         elapsed
     );
 

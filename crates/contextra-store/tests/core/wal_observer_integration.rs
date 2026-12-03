@@ -217,6 +217,14 @@ async fn test_observer_fail_open_timeout_and_latency_unaffected() {
     storage.put(tx1, b"key1", b"val1").await.unwrap();
     storage.commit(tx1).await.unwrap();
 
+    // Der Commit wartet nicht auf den langsamen Observer; dessen Eintrag folgt später.
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while records_slow.lock().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("slow observer must eventually run");
     assert_eq!(records_slow.lock().len(), 1);
     assert_eq!(records_fast.lock().len(), 1);
 

@@ -1,0 +1,30 @@
+[package]
+name = "contextra-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Contextra — lokale Oberfläche für Betrieb, Suche und Löschung (D-65)"
+
+[package.metadata.contextra]
+ring = "4"
+
+[features]
+default = []
+# Zieht eframe/egui ein. Ohne dieses Feature ist die gesamte Logik ohne Display testbar.
+window = ["dep:eframe"]
+# Demo-Backend mit erfundenen Daten für die Entwicklung der Ansichten.
+mock = []
+
+[dependencies]
+contextra = { workspace = true }
+contextra-types = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+eframe = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

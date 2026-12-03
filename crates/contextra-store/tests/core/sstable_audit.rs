@@ -117,6 +117,10 @@ async fn test_sstable_btreemap_differential() {
 /// Bitflip mutation test across every single byte offset of a small SSTable file.
 /// Verifies ZERO PANICS and ZERO INCORRECT DATA returned.
 #[tokio::test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Opt-in-Schalter für den Nightly-Tiefenlauf"
+)]
 async fn test_sstable_bitflip_all_byte_positions() {
     let tmp = TempDir::new().expect("temp dir");
     let valid_sst_path = tmp.path().join("valid_bitflip.sst");
@@ -138,7 +142,12 @@ async fn test_sstable_bitflip_all_byte_positions() {
 
     let original_bytes = std::fs::read(&valid_sst_path).expect("read valid sst");
 
-    for byte_offset in 0..original_bytes.len() {
+    // Header- und Footer-Bereich vollständig, dazwischen jede 64. Position.
+    // `CONTEXTRA_DEEP_TESTS=1` prüft jedes Byte (Nightly).
+    let len = original_bytes.len();
+    let deep = std::env::var_os("CONTEXTRA_DEEP_TESTS").is_some();
+    let offsets = (0..len).filter(|&o| deep || o < 256 || o + 512 >= len || o % 64 == 0);
+    for byte_offset in offsets {
         for bit_idx in [0, 7] {
             let mut corrupted_bytes = original_bytes.clone();
             corrupted_bytes[byte_offset] ^= 1 << bit_idx;

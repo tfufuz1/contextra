@@ -167,6 +167,7 @@ async fn test_wal_try_append_backpressure_when_queue_full() {
     let _ = scan_handle.join().unwrap();
 }
 
+#[cfg(feature = "fault-injection")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_wal_append_blocks_until_flusher_frees_capacity() {
     let tmp = TempDir::new().expect("temp dir");
@@ -174,7 +175,7 @@ async fn test_wal_append_blocks_until_flusher_frees_capacity() {
 
     let mut config = WalConfig::default();
     config.flusher_config = WalFlusherConfig {
-        batch_window_micros: 200_000,
+        batch_window_micros: 0,
         queue_capacity: 1,
     };
 
@@ -232,31 +233,27 @@ async fn test_wal_append_blocks_until_flusher_frees_capacity() {
         .await
         .expect("prepare batch 4");
 
-    // Task 1: Flusher receives batch1 and enters batch window sleep
+    // Flusher nach dem Schreiben von batch1 und vor dem `fsync` anhalten.
+    let latch = contextra_store::wal::Latch::new();
+    let _hold = wal.faults().block_next_sync(latch.clone());
     let wal_c1 = Arc::clone(&wal);
     let t1 = tokio::spawn(async move { wal_c1.append_batch(batch1).await });
-    tokio::time::sleep(Duration::from_millis(5)).await;
+    latch.entered().await;
 
-    // Task 2: Flusher pops batch2 into batch_payload during batch window
+    // batch2 füllt den Kanal (Kapazität 1), batch3/4 müssen warten.
     let wal_c2 = Arc::clone(&wal);
     let t2 = tokio::spawn(async move { wal_c2.append_batch(batch2).await });
-    tokio::time::sleep(Duration::from_millis(5)).await;
-
-    // Task 3: Fill channel buffer with batch3
     let wal_c3 = Arc::clone(&wal);
     let t3 = tokio::spawn(async move { wal_c3.append_batch(batch3).await });
-    tokio::time::sleep(Duration::from_millis(5)).await;
-
-    // Task 4: Call append_batch on full queue -> must block waiting for flusher channel capacity
     let wal_c4 = Arc::clone(&wal);
     let mut t4 = tokio::spawn(async move { wal_c4.append_batch(batch4).await });
 
-    // Verify task 4 is blocked while queue is full
-    let is_still_pending = timeout(Duration::from_millis(30), &mut t4).await.is_err();
+    let is_still_pending = timeout(Duration::from_millis(100), &mut t4).await.is_err();
     assert!(
         is_still_pending,
         "append_batch on full queue must block until flusher drains capacity"
     );
+    latch.release();
 
     // Await all tasks to complete successfully after flusher processes batches
     let r1 = t1.await.expect("task 1 join");

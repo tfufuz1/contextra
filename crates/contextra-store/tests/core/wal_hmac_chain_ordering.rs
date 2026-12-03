@@ -194,15 +194,15 @@ async fn test_out_of_order_append_hmac_chain_ordering() {
         );
     }
 
-    // Invariant 2: Unique transaction sequence numbers match the number of committed tasks
+    // Invariant 2: jeder WAL-Eintrag (auch `TxEnd`) trägt eine eigene Sequenznummer
     let seq_nos: Vec<u64> = replayed.iter().map(|(seq, _, _)| *seq).collect();
     let mut sorted_seqs = seq_nos.clone();
     sorted_seqs.sort_unstable();
     sorted_seqs.dedup();
     assert_eq!(
         sorted_seqs.len(),
-        2,
-        "Unique transaction sequence number count mismatch"
+        4,
+        "Unique WAL sequence number count mismatch"
     );
 
     // Invariant 3: Unbroken HMAC chain linkage in physical WAL replay order
