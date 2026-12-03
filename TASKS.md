@@ -65,6 +65,14 @@
 
 ---
 
+## Parallelspur GUI (`D-65`, blockiert F0 nicht)
+
+- **[ ] `G.1` Lesen** — **Scope:** `crates/contextra-gui/`, `crates/contextra-cli/`, `.github/workflows/ci.yml` · **Depends on:** `E7` (Nutzerentscheidung `cargo deny`), `F0.5` · **Details:** `crates/contextra-gui/TASKS.md` · **Gate:** `GUI-A1`, `GUI-A2`.
+- **[ ] `G.2` Löschen** — **Scope:** `crates/contextra-gui/`, `crates/contextra-engine/src/erasure/` (Dokumentzahl) · **Depends on:** `G.1`, `F0.3`, `F1.2` · **Gate:** `GUI-A3`, `GUI-A4`.
+- `G.3` (Agent-Intents) ist gesperrt bis zum Beschluss `E1`/`E2`.
+
+---
+
 ## Phase F1 — Korrektheit
 
 **Phasen-Gate:** Clippy 0; Crash-Matrix `docs/SPEC.md` §10.3 grün; `deletion_e2e` 3× stabil; `cargo deny` ohne Ausnahme.

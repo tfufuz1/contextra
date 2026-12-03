@@ -1,6 +1,6 @@
 # Contextra – Entscheidungsregister Rev. 8 (Synchronisiert mit MSA v4.0 + Erratum `E-46`)
 
-**Stand:** 2026-12-03 · **Basis:** Branch `mvcc/wp-03b-registration`, HEAD `b739c6ab0` (Rev. 8: `D-46`…`D-64`, Erratum `E-46`); Rev. 7 auf `ffd75a6b0`, Rev. 6 auf `7e17f1b58` · **Rolle:** Principal Rust Engineer · **Geltung:** normativ (Rang 2 nach `docs/SPEC.md` MSA v4.0); bei Widerspruch gilt `docs/SPEC.md` v4.0.
+**Stand:** 2026-12-03 · **Basis:** Branch `mvcc/wp-03b-registration`, HEAD `b739c6ab0` (Rev. 8: `D-46`…`D-64`, Erratum `E-46`; Nachtrag `D-65`/`E-47` auf `ce8ccd9e7`); Rev. 7 auf `ffd75a6b0`, Rev. 6 auf `7e17f1b58` · **Rolle:** Principal Rust Engineer · **Geltung:** normativ (Rang 2 nach `docs/SPEC.md` MSA v4.0); bei Widerspruch gilt `docs/SPEC.md` v4.0.
 
 > **Verifikationsgrenze (unverändert ehrlich).** Für die vorherige Basis (`a4dfa1e79`) wurden der Klon statisch gelesen (`grep`, `sed`, Typdefinitionen) und `python3 tools/erasure_gates.py` ausgeführt. Für **Rev. 6 (`D-34` / Erratum `E-34`) am `HEAD 7e17f1b58`** wurden zusätzlich `python3 tools/erasure_gates.py` (605 Dateien, 0 Verstöße, 28 Altlasten) sowie gezielte `cargo test`-Läufe der Löschkette ausgeführt (`contextra-store --lib erasure::` 14/14 PASS, `contextra-store --test core erasure_` 12/12 PASS, `contextra-engine --lib erasure::` 1/1 PASS, `contextra-engine --test tx_recovery_and_erasure` 6/6 PASS, `contextra --test deletion_e2e` 2/3 mit reproduziertem 60s-Timeout `K-51` in `test_tdel_1_canary_bytes_erased_after_erase_purged`). Ein vollständiger `--workspace`-Lauf steht für die R0-Pakete weiterhin aus. Jede Aussage trägt deshalb eine Evidenzklasse:
 > **✔ Code** am Klon gelesen · **✔ Lauf** ausgeführt · **◆ Entscheidung** Festlegung ohne Messbedarf · **▷ Abnahme** Entscheidung steht, ein Lauf bestätigt nur die Abnahmekriterien.
@@ -8,7 +8,7 @@
 
 **Namensraum.** `D-xx` bezeichnet ausschließlich Einträge dieses Registers; es ist **nicht** das `D-06` aus der Konzeptquelle (SPEC ADR A „revidiert D-06“) und nicht `V-D6` des Vectors.
 
-**Leseregel.** §1 = D-01…D-26, §1b = D-27…D-37, §1c = D-38…D-45, §1d = D-46…D-64, §1e = Wortlaut aller Errata. §2 = Prüfaufträge PA-xx mit Ergebnis. §3 = Korrekturen an den Eingangsdokumenten. §4 = Verweis auf den Umsetzungsplan.
+**Leseregel.** §1 = D-01…D-26, §1b = D-27…D-37, §1c = D-38…D-45, §1d = D-46…D-65, §1e = Wortlaut aller Errata. §2 = Prüfaufträge PA-xx mit Ergebnis. §3 = Korrekturen an den Eingangsdokumenten. §4 = Verweis auf den Umsetzungsplan.
 
 ---
 
@@ -455,6 +455,16 @@ Grundlage: Algorithmen-Übersicht des Systems (Stand HEAD und Archiv) vom 03.12.
 | Bench | BEIR + `de_mini`, ANN-Kurven | Kern | Teil von `D-59` |
 | Bench | LoCoMo, LongMemEval, PathRAG-Sweeps | Nein | Agenten-/Graph-Gedächtnis ist kein 1.0-Ziel |
 
+### D-65 Lokale Oberfläche `contextra-gui` ◆ ✔ Code ✔ Lauf
+- **Befund.** Betrieb, Prüfung und Löschung haben keine Oberfläche. Die Vorlage (GUI-Spezifikation vom 2026-12-03) setzt `contextra-cli` voraus; das Crate existierte nicht. `eframe` 0.33.3 (`glow`) kompiliert mit 1.89.0.
+- **Entscheidung.** (E3) egui/`eframe`, **vorläufig**; P12 (Tauri bei Installer-/Auto-Update-Bedarf) bleibt offen. (E4) Bibliothek, gestartet über `contextra gui` hinter Feature `gui`; kein zweites Binary (`D-48`). (E5) UI-freie Schicht zunächst als Modul `api`. (E2) Die GUI hält für `G.1`/`G.2` die Verzeichnissperre selbst. (E6) Plan-Bindung durch erneuten Dry-Run im Worker; Lücke dokumentiert. Kanäle: `tokio::sync::mpsc` statt `std::sync::mpsc`, weil blockierendes `recv` die `current_thread`-Laufzeit samt Hintergrund-Tasks anhielte. Mandant fest `TenantId(1)` (`D-37`).
+- **Offen.** (E1) Steuerung durch Agenten: nicht beschlossen, kein Code; Konflikt: Der MCP-Server kann die Datenbank nicht öffnen, solange die GUI sie hält. (E7) Lizenz- und Advisory-Befunde von `cargo deny --all-features` (siehe `docs/SPEC.md` §8.10). (V11) `ErasePlanSummary::docs` ist bei Collection-Zielen 0; Dialog und Plan-Bindung brauchen eine echte Zahl aus der Engine.
+- **Befund Löschen.** `EraseTarget::Document` löst nur den Basisschlüssel auf (`crates/contextra-engine/src/erasure/api.rs:93-133`). Bis `D-49` (`F0.3`) sind `delete` und `erase` für Einzeldokumente in der GUI gesperrt.
+- **`E7` Optionen (unentschieden).** (a) begründete Ausnahmen in `deny.toml` für `BSL-1.0`, `OFL-1.1`, `Ubuntu-font-1.0`, `RUSTSEC-2026-0192`; widerspricht P5 und braucht ein Erratum. (b) anderes Framework. (c) GUI zurückstellen.
+- **Befristete Ausnahme.** `contextra-gui` und `contextra-cli` sind ohne Benchmark und CI auf drei OS aufgenommen (`docs/SPEC.md` §3.3); nachzuholen mit `G.1`.
+- **Stand.** `G.0`: Grundgerüst mit Platzhaltern. Kein Fenster gestartet, Windows und macOS ungeprüft, kein Workspace-Gesamtlauf.
+- **Gate.** `GUI-A1`…`GUI-A4` (`docs/SPEC.md` §10.4).
+
 ---
 
 ## 1e. Errata (Wortlaut)
@@ -481,6 +491,8 @@ Grundlage: Algorithmen-Übersicht des Systems (Stand HEAD und Archiv) vom 03.12.
 - **Belege am Code:** `crates/contextra-mcp/src/config.rs` (`create_embedding_provider`: nur `mock` unter `test`/`test-utils`; Startversuch des Binaries Exit 1 bei leer, `none`, `ollama`, `onnx`, `mock`); `crates/contextra-mcp/src/server_tools.rs` (Chunks als `{id}:chunk:{i}`, je Chunk ein `insert`) gegen `crates/contextra-mcp/src/tools_crud.rs` (`handle_delete` → `col.delete(id)`) und `crates/contextra-engine/src/collection/crud/delete.rs` (genau ein Schlüssel); `crates/contextra-crypto/src/crypto.rs:99-120` (HKDF direkt aus Passphrase); `.github/workflows/ci.yml` (nur `ubuntu-latest`).
 - **Normänderungen:** Produktdefinition `docs/SPEC.md` §1; neue Crates `contextra-ingest`, `contextra-cli`, Umbenennung `contextra-infer-ollama` → `contextra-infer-http` (§3.1; `capabilities.toml` folgt im jeweiligen WP, Regel 2); neue Fehlervarianten R-6; neue Persistenzformate Dokument-Manifest, Ingest-Fortschritt, Fingerprint, `keys.hdr` (Regel 3); Plan R0–R4 → F0–F4; `D-32` (Ingest-Teil) ersetzt durch `D-50`; `D-29` präzisiert durch `D-63`; `D-10` präzisiert durch `D-57`; `D-45`-Graph-Gates nur für Feature `graph`.
 - **Verifikation:** Build und Start des MCP-Binaries ausgeführt; alles Übrige statisch gelesen. Kein Test- oder Benchmark-Lauf für E-46.
+
+**Erratum `E-47` (2026-12-03, Basis `HEAD ce8ccd9e7`) — Lokale Oberfläche (`D-65`):** Wortlaut und Belege in `docs/SPEC.md` Anhang A. Verifikation: Crate-Tests, Clippy für `gui`/`cli` und `tests/arch` ausgeführt; `cargo deny check` grün, mit `--all-features` rot (`E7`); keine GUI mit Fenster gestartet.
 
 ## 2. Prüfaufträge (PA) – Ergebnisse
 

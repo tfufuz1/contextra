@@ -89,7 +89,8 @@ Ring 0 ist frei von `tokio`. `[dev-dependencies]` dürfen `contextra-testkit` un
 | `contextra-engine` | 3/C | Collections, Dokumentmodell, Hybrid-Suche, Kontext-Packer, Löschkette | `checkpoint`, `graph` (opt.), `mvcc`, `ports`, `rank`, `store`, `text`, `types`, `vector` | nein | vorhanden |
 | `contextra` | 4/C | Öffentliche Fassade und Builder | `engine`, `ports`, `types` | nein | hängt noch an `contextra-db` |
 | `contextra-mcp` | 4/C | MCP-Protokoll und Tools (Bibliothek, Stdio, kein HTTP) | `contextra`, `ports`, `rank`, `types` | nein | vorhanden |
-| `contextra-cli` | 4/C | **neu** (`D-48`): Binary `contextra` mit `mcp`, `ingest`, `search`, `recall`, `delete`, `eval`, `doctor`, `backup`, `restore`, `reembed`, `ingest-worker` | `contextra`, `mcp`, `ingest`, `infer-http` (opt.), `infer-onnx` (opt.), `ports`, `types` | nein | neu |
+| `contextra-gui` | 4/C | **neu** (`D-65`): lokale Oberfläche (Bibliothek, §8.10); `eframe` nur hinter Feature `window` | `contextra`, `types` | nein | Grundgerüst, Alpha |
+| `contextra-cli` | 4/C | **neu** (`D-48`): Binary `contextra` mit `mcp`, `ingest`, `search`, `recall`, `delete`, `eval`, `doctor`, `backup`, `restore`, `reembed`, `ingest-worker` | `contextra`, `mcp`, `ingest`, `infer-http` (opt.), `infer-onnx` (opt.), `gui` (opt.), `ports`, `types` | nein | Grundgerüst: nur `gui` (`D-65`) |
 | `contextra-testkit` | T | Mocks, `CrashVfs`, `FaultVfs`, Referenzmodell | `ports`, `types` | nein | vorhanden |
 | `contextra-bench` | T | Mikro-, `redb`- und End-to-End-Benchmarks | `contextra`, `engine`, `ports`, `rank`, `store`, `text`, `types`, `vector` | nein | vorhanden |
 | `tests/arch` | T | Architektur- und Unsafe-Insel-Gate | – | nein | vorhanden |
@@ -105,6 +106,8 @@ Ring 0 ist frei von `tokio`. `[dev-dependencies]` dürfen `contextra-testkit` un
 ### 3.3 Aufnahmekriterien für neue oder zurückgeholte Crates
 
 Ein Crate wird nur Workspace-Member, wenn im selben PR: (1) `capabilities.toml`, §3.1 und Anhang A synchron sind (`AGENTS.md` Regel 2); (2) jeder Parser fremder Daten ein Fuzz-Target hat, das in CI baut; (3) mindestens ein Benchmark mit Schwelle aus §10 existiert; (4) CI auf Linux, macOS und Windows grün ist; (5) optionale Abhängigkeiten hinter Features liegen; (6) eine Zeilenobergrenze im PR begründet ist.
+
+**Befristete Ausnahme (`E-47`).** `contextra-gui` und das Grundgerüst `contextra-cli` sind Member, obwohl (3) Benchmark und (4) CI auf drei OS noch fehlen. Beides ist Abnahmebedingung für `G.1` (§11); bis dahin sind beide Crates nicht Teil eines Release.
 
 ### 3.4 Archiv (Stand 10.11.2026, Commit `b0ec208dc`)
 
@@ -308,6 +311,32 @@ Tools: `contextra_search`, `contextra_recall` (Kontext-Packer), `contextra_get`,
 
 Die Einordnung aller im System oder im Archiv vorhandenen Verfahren (behalten, hinter Feature, nur Eval-Variante, zurückholen, verwerfen) steht verbindlich in `docs/ENTSCHEIDUNGEN.md` `D-64`. Kein verworfenes Verfahren wird ohne neuen Registereintrag mit Messbeleg zurückgeholt.
 
+### 8.10 Lokale Oberfläche `contextra-gui` (`D-65`)
+
+**Zweck.** Betrieb, Prüfung und Löschung auf einem Arbeitsplatz für den IT-Verantwortlichen im Pilotbetrieb; kein Endnutzerprodukt. Detailspezifikation: `crates/contextra-gui/PLAN.md`.
+
+**Nicht-Ziele.** Installer, Auto-Update, Tray, Netzwerk- oder Web-Zugriff, Mehrbenutzerbetrieb, Ingest, eigene Inferenz, Steuerung durch Agenten (offen als `E1`, ohne Beschluss kein Code).
+
+**Verbindliche Regeln.**
+
+1. Bibliothek, gestartet über `contextra gui` (Feature `gui` in `contextra-cli`, Default aus). Kein zweites Binary (`D-48`).
+2. Interne Abhängigkeiten nur `contextra` und `contextra-types`.
+3. Genau ein Worker-Thread besitzt die Datenbank; die Oberfläche blockiert nie auf ihr. Kanäle sind begrenzt und blockieren die Laufzeit des Workers nicht.
+4. Commands entstehen nur aus Nutzerklicks, nie aus Dokumentdaten. Dokumentdaten werden nur als Klartext dargestellt.
+5. Löschen: Vor `erase` wird der Plan erneut ermittelt und mit dem angezeigten verglichen; bei Abweichung Abbruch. Die verbleibende Lücke bis zum Abschluss von `erase` ist dokumentiert (`E6`).
+6. Einzellöschung (`delete` **und** `erase` auf Dokumentebene) bleibt gesperrt, bis `D-49` (`F0.3`) umgesetzt ist.
+7. Dialogtexte versprechen nur, was `AGENTS.md` Regel 8 erlaubt. Logs enthalten weder Inhalte noch Suchtexte.
+
+**Befunde am Code (2026-12-03).**
+
+- `EraseTarget::Document` löst am HEAD nur den Basisschlüssel auf; die Chunk-Auflösung aus §5.3 ist Soll bis `F0.3` (daher Regel 6).
+- `ErasePlanSummary::docs` ist bei Collection-Zielen 0. Der Planvergleich aus Regel 5 erkennt neue Dokumente deshalb nicht; `GUI-A4` setzt eine echte Zahl aus der Engine voraus (`G.2`).
+- Ein blockierendes `std::sync::mpsc::recv` im Worker hielte die `current_thread`-Laufzeit samt Hintergrund-Tasks (auch Erasure-Worker) an; Kanäle sind `tokio::sync::mpsc`.
+
+**Entscheidungsstand.** `E2`–`E6` nach `D-65` (egui vorläufig, P12 offen). Offen: `E1` (Agentensteuerung) und `E7` (Optionen: begründete `deny.toml`-Ausnahmen, anderes Framework, GUI zurückstellen).
+
+**Offene Freigabebedingung.** `cargo deny --all-features check` ist mit `eframe` 0.33 rot (Lizenzen `BSL-1.0`, `OFL-1.1`, `Ubuntu-font-1.0`; `RUSTSEC-2026-0192`, `ttf-parser`). Der Default-Lauf ist grün, weil `eframe` hinter einem Feature liegt. Ohne Entscheidung (`E7`) wird die GUI nicht ausgeliefert; `deny.toml` erhält dafür keine stillen Ausnahmen (P5).
+
 ---
 
 ## 9. Ressourcen, Plattformen, Betrieb
@@ -386,6 +415,10 @@ Pflicht für jede Änderung an WAL, Flush, Manifest, `write_atomic`, `fsync`, Do
 | `E2E-1` | MCP über Stdio: `initialize` → `insert` (langes Dokument, ≥ 3 Chunks) → `search` (ab `F2.3`: `recall` mit Budget) → `delete` → kein Chunk auffindbar | alle |
 | `E2E-2` | Start ohne Embedder: Server läuft, BM25-only mit `degraded`; Start mit Provider holt `pending` nach | Linux |
 | `E2E-3` | `kill -9` während Bulk-Ingest; Neustart setzt fort, kein halbes Dokument sichtbar | Linux, Windows |
+| `GUI-A1` | Start ohne Embedding-Provider: Modus BM25-only mit Hinweis, kein Fehler | Linux |
+| `GUI-A2` | `Shutdown` endet im Zeitlimit; Sperre frei, zweite Instanz öffnet | Linux |
+| `GUI-A3` | Löschen wirkt: einfügen, finden, `erase` über die GUI-Schicht, Suche leer | Linux |
+| `GUI-A4` | Dry-Run stimmt: angezeigte Dokumentzahl entspricht der tatsächlich gelöschten | Linux |
 
 ### 10.5 Eval-Suite und Freigabe (`D-59`)
 
@@ -428,6 +461,15 @@ Reihenfolge nach Nutzwert. Ein WP endet an seinem Gate.
 | | F4.2 | Installer/Pakete je OS, SBOM, Sicherheits-Meldeweg (CRA), `backup`/`restore` | Release-Checkliste |
 | **Nach 1.0** | – | `contextra-py`, `privacy-lite`, Graph einschalten (`D-58`), `xlsx`/`pptx`/`odf`/`html`, Zoom-Stufen | je §3.3 |
 
+**Parallelspur GUI (`D-65`).** Blockiert weder F0 noch die Freigabe 1.0.
+
+| WP | Inhalt | Vorbedingung | Gate |
+| --- | --- | --- | --- |
+| `G.0` | Grundgerüst: Crates, Schichten, Platzhalter, Mock | – | Crate-Tests, `tests/arch` (erledigt, ausgenommen `E7`) |
+| `G.1` | Lesen: Suche, Dokument, Collections, Diagnose, Lock-Anzeige | `E7`, CI-Matrix (`F0.5`), Benchmark (§3.3) | `GUI-A1`, `GUI-A2` |
+| `G.2` | Löschen: Plan, Ausführung, Status, Collection | `G.1`, `F0.3`, `F1.2`, Dokumentzahl im Löschplan | `GUI-A3`, `GUI-A4` |
+| `G.3` | Agent-Intents | Beschluss `E1` und `E2` | erst nach Erratum |
+
 Ausführliche Pakete (Scope, Abhängigkeiten, Alt-ID-Zuordnung `R0.1`…`R4.1`): `TASKS.md`.
 
 ---
@@ -459,7 +501,10 @@ Volltext: [`docs/ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) Rev. 8.
 | **D-62** | Verwertung des Archivs vom 10.11.2026 |
 | **D-63** | Passphrase über Argon2id-KEK und umhüllten DEK statt HKDF direkt; Migration |
 | **D-64** | Algorithmenkatalog: Einordnung aller Verfahren aus Code und Archiv |
+| **D-65** | Lokale Oberfläche: Bibliothek `contextra-gui` (egui, vorläufig), Start über `contextra gui` hinter Feature, §8.10 |
 
 **Erratum `E-46` (2026-12-03):** MSA v3.2 → v4.0. Änderungen: Produktdefinition (§1 „Soloentwickler-Fokus“ → Unternehmen mit IT-Team); `D-32` ersetzt; neue Crates `contextra-ingest`, `contextra-cli`, Umbenennung `contextra-infer-ollama` → `contextra-infer-http`; neue Fehlervarianten (R-6); neue Persistenzformate (Dokument-Manifest, Ingest-Fortschritt, Fingerprint, `keys.hdr`) mit Migrationspflicht (Regel 3); Arbeitsplan R0–R4 → F0–F4 (Inhalte von R0–R4 bleiben als WPs erhalten); Graph-Default aus. Belege: Startversuch `contextra-mcp-server` Exit 1 bei allen Providern (`crates/contextra-mcp/src/config.rs`, `create_embedding_provider`); Chunk-Löschlücke `crates/contextra-mcp/src/tools_crud.rs` (`handle_delete` → `col.delete(id)`) gegen `server_tools.rs` (`{id}:chunk:{i}`); Messwerte §10.2.
 
 Ältere Errata (`E-34`, `E-43`, `E-44`, `E-45`) gelten unverändert; Wortlaut in `docs/ENTSCHEIDUNGEN.md`.
+
+**Erratum `E-47` (2026-12-03, Basis `HEAD ce8ccd9e7`) — Lokale Oberfläche (`D-65`).** Normänderungen: §3.1 (neues Crate `contextra-gui`; `contextra-cli` als Grundgerüst mit optionaler Kante `gui`), §3.3 (befristete Ausnahme), neuer §8.10, §10.4 (`GUI-A1`…`A4`), §11 (Spur `G.0`…`G.3`); `deny.toml`: `contextra-gui` als `tokio`-Wrapper. Belege: `crates/contextra-gui/Cargo.toml` (interne Kanten), `crates/contextra-engine/src/erasure/api.rs:93-133` (`erase` auf Dokumentebene löst nur Basisschlüssel auf), `crates/contextra-engine/src/erasure/api.rs:212-249` (`docs` zählt nur `DocScope::Set`), `crates/contextra-gui/src/worker.rs` (Plan-Bindung).
