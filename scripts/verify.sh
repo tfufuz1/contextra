@@ -314,6 +314,18 @@ else
   cargo clippy "${PKG_ARGS[@]}" --all-targets --no-deps -- -D warnings
 fi
 
+echo "=== Gate 3b: Panic-Ratchet ==="
+FAILED_GATE="gate3b_panic_ratchet"
+if [[ "${USE_WORKSPACE}" -eq 1 ]]; then
+  python3 tools/zero_panic_analyzer.py --baseline .panic-baseline.json
+else
+  for pkg in "${PACKAGES[@]}"; do
+    if [[ -d "crates/${pkg}" ]]; then
+      python3 tools/zero_panic_analyzer.py --crate "${pkg}" --baseline .panic-baseline.json
+    fi
+  done
+fi
+
 echo "=== Gate 4: Tests ==="
 FAILED_GATE="gate4_test"
 if [[ "${USE_NEXTEST}" -eq 1 ]]; then
