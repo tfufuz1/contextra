@@ -11,9 +11,8 @@
 | --- | --- | --- |
 | `B-06` Loom-Build `E0658` | **OFFEN:** `self: &Arc<Self>`-Receiver (`SnapshotRegistry::{try_register,try_register_at,register,register_for_tenant,register_at,…}`) sind mit `contextra_sync::Arc` (= `loom::sync::Arc` unter `--cfg loom`) nicht stabil (`arbitrary_self_types`); zusätzlich 2× `E0308` ⇒ `loom__engine` & `loom__store` brechen bereits beim Kompilieren von `contextra-mvcc` | `src/snapshot.rs:266-398`, `logs/101..108_loom__*.log` |
 | `B-06` `loom__mvcc` `E0432` | **OFFEN:** `--cfg loom` aktiviert **tokios eigenes** `cfg(loom)` (`unresolved import crate::sync::AtomicWaker`); Workspace setzt `check-cfg = ['cfg(loom)']` (`Cargo.toml:113`) | `Cargo.toml:27-33`, `logs/…loom__mvcc.log` |
-| Clippy | **1 Fehler** `indexing_slicing` in `tests/integration` | `clippy_by_crate.csv` |
+| Clippy | `--all-targets -D warnings` Exit 0 (2026-12-03, Basis `abd2b820e`) | `verify.sh -p contextra-mvcc --nextest` |
 | TSan | **PASS** (129 Tests) | Inventar §1.3 |
-| Panic-Fläche | 1 `unwrap` | `logs/037_panic_flaeche.log` |
 
 ## §2 Offene Arbeitspakete
 
@@ -29,8 +28,8 @@
   - **Depends on:** `WP-02a` · **Spezifikation:** Modelle für (a) `SnapshotRegistry` register/drop vs. `min_active_snapshot`-Lesen (Invariante: Min niemals > aktiver Pin), (b) `CommittedWrites`-Publish vs. SSI-Validate (kein verpasster Konflikt), (c) `SequenceLog` Allokation (lückenlos, monoton). Jedes Modell importiert **Produktionscode** (keine Kopien).
   - **Gate:** `loom__mvcc` ≥ 3 Modelle PASS.
 
-- [ ] **`WP-04` (`R2.1`) — `ReadSet::record_prefix`-Vertrag & Clippy**
-  - **Spezifikation:** `tests/integration` `indexing_slicing` beheben; `record_prefix` (`S-05`) wird von `store::scan_prefix_tracked` genutzt (Phantom-Schutz: Insert in den gelesenen Prefix nach Snapshot ⇒ SSI-Konflikt; Proptest gegen Oracle). Verbleibendes `unwrap` entfernen.
+- [ ] **`WP-04` (`R2.1`) — `ReadSet::record_prefix`-Vertrag**
+  - **Spezifikation:** `record_prefix` (`S-05`) wird von `store::scan_prefix_tracked` genutzt (Phantom-Schutz: Insert in den gelesenen Prefix nach Snapshot ⇒ SSI-Konflikt; Proptest gegen Oracle).
   - **Gate:** `cargo clippy -p contextra-mvcc --all-targets -- -D warnings`; TSan bleibt PASS.
 
 - [ ] **`WP-06` (`R2.1`, `D-40`, `E-43`) — Historie-unabhängige SSI-Validierung (`P-13`)**

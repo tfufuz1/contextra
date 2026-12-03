@@ -168,7 +168,8 @@ struct SnapshotMeta {
 /// Zentrale Registrierung für aktive Lese-Snapshots im System.
 ///
 /// ### Synchronisationsstrategie:
-/// - `active`: Ein sortierter `BTreeMap`, geschützt durch einen `parking_lot::Mutex`.
+/// - `active`: Ein sortierter `BTreeMap`, geschützt durch einen `contextra_sync::Mutex`
+///   (im Normalbau `parking_lot`, kein Poisoning).
 ///   Schlüssel ist die Snapshot-Sequenznummer; Wert ist eine Liste von Metadaten
 ///   aller aktiven Registrierungen (`Guard` und `Pin`), jeweils mit eindeutiger [`RegistrationId`].
 /// - `min_active_seqno`: Atomarer 64-Bit-Ganzzahlwert für lock-freies Auslesen durch Hintergrund-Threads.

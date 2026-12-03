@@ -21,7 +21,9 @@
 //! ### Wovon hängt diese Crate ab? (Ausgehende Abhängigkeiten)
 //! - `contextra-types`: Domänentypen wie `TxId`, `DocId`, `ContextraError`.
 //! - `contextra-ports`: Abstrakte Schnittstellen wie `Clock` (Zeitport zur deterministischen Testbarkeit).
-//! - Bibliotheken dritter Parteien: `parking_lot` (effiziente Mutexe/RwLocks), `ahash` (schnelle Hashing-Algorithmen).
+//! - `contextra-sync`: Sync-Fassade (D-02); `Mutex` und Atomics der [`SnapshotRegistry`] laufen darüber.
+//! - Bibliotheken dritter Parteien: `parking_lot` (`RwLock` in `ssi` und `tx_buffer`, dort noch ohne
+//!   Fassade), `ahash` (schnelle Hashing-Algorithmen).
 //!
 //! ### Kernkomponenten
 //! - [`SequenceLog`]: Monotone Versionsverfolgung von Dokument-Änderungen für Snapshot-Suchen.
@@ -40,11 +42,11 @@
 //!    mehr als ein Shard-Lock gleichzeitig erworben. Operationen, die alle Shards durchlaufen
 //!    (z. B. `reap_orphans`, `min_read_snapshot`), sperren streng sequentiell Shard für Shard
 //!    in aufsteigender Index-Reihenfolge (0 bis $N-1$) unter kurzem Lock und verschachteln niemals Locks.
-//! 3. **SnapshotRegistry**: Zentraler Mutex für die aktive Snapshot-Map. Sperre wird nur für
+//! 3. **SnapshotRegistry**: Zentraler `contextra_sync::Mutex` für die aktive Snapshot-Map. Sperre wird nur für
 //!    minimale O(1)-Operationen gehalten (Eintrag einfügen/entfernen, atomares Minimum aktualisieren)
 //!    und ruft keinen externen Code auf.
-//! 4. **SequenceLog / SSI (CommittedWrites)**: Feingranularer `parking_lot::RwLock` zur Verfolgung
-//!    bestätigter Schreibvorgänge und Phantom-Präfixe.
+//! 4. **SequenceLog / SSI (CommittedWrites)**: Feingranularer `RwLock` (derzeit direkt `parking_lot`,
+//!    noch nicht über `contextra_sync`) zur Verfolgung bestätigter Schreibvorgänge und Phantom-Präfixe.
 //!
 //! **Regel (INV-LOCK-ORDER-1):** Kein Sperr-Guard wird über `.await`-Punkte hinweg gehalten
 //! (`contextra-mvcc` ist vollkommen synchron und frei von Async-Runtimes wie Tokio).
@@ -67,11 +69,12 @@
 //! read_set.record_read(b"account:42", 100);
 //!
 //! buffer.begin(tx);
-//! buffer.stage(tx, IndexOp::Insert { doc_id: DocId::from(1u64), data: "value".into() }).unwrap();
+//! buffer.stage(tx, IndexOp::Insert { doc_id: DocId::from(1u64), data: "value".into() })?;
 //!
 //! // Validierung vor Commit gegen Anti-Dependencies
 //! assert!(ssi.validate(tx, &read_set).is_ok());
 //! drop(guard);
+//! # Ok::<(), contextra_mvcc::ContextraError>(())
 //! ```
 
 #![forbid(unsafe_code)]
