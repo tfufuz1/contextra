@@ -4,6 +4,10 @@
 //! der aktuelle Leser Daten früherer Stände liest. Schlägt ein Test hier fehl, ist der
 //! Leser zu korrigieren, nicht die Fixture. Neue Formate bekommen neue Dateien plus
 //! Zeile in `CHECKSUMS.blake3`. Alle Tests arbeiten auf Kopien.
+//!
+//! `wal_integrity.key` (32 × `0x42`) und die Passphrase unten sind öffentliche
+//! Testwerte, kein Schlüsselmaterial. `sst_mfst_legacy.sst` ist nach dem Layout des
+//! Lesers von Hand gebaut: Es gibt keinen Schreiber für `MFST` mehr.
 
 use contextra_store::manifest::{Manifest, ManifestEntry};
 use contextra_store::sstable::{BlockCache, SstableReader};

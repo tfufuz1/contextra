@@ -48,6 +48,8 @@
   - **Folgebefund (`WP-T2`):** `differential_lsm_vs_redb` (500 Fälle, ~2,4 s/Fall), `prop_model_based_lsm_simulation`, `differential_redb_under_memory_pressure_large_values` überschreiten das 180-s-Timeout; mit 10 Fällen besteht der erste.
   - **Stand 2026-12-03 (Review ausstehend):** Spezifikation 1+2 umgesetzt: `contextra_sys::DirLock` (`.dirlock`, zusätzlich Alt-Datei `LOCK`), `ContextraError::{Poisoned, DurabilityOutcomeUnknown, AlreadyLocked}` bis zu den Followern (`src/wal/error.rs`, Tests `tests/fault/durability_outcome_typed.rs`). **Offen:** Je-Cause-Test nur für `FsyncFailed`/`WriteFailed`; `stress__store` Lauf 2 (RSS) nicht gemessen.
 
+- [x] **`WP-F1` (`F1.4`) — Golden-Fixtures — Gate grün, Maker-Checker-Review ausstehend** *(2026-12-03: `tests/fixtures/golden/`, `tests/core/format_golden_compat.rs` für `MFW2`, `MFW3` (Klartext/verschlüsselt), `MFMN` v1, `CMAN` v2, `MFSX` V4, `MFST` (von Hand gebaut). `MFW4`-Fixture folgt mit `WP-W1`.)*
+
 - [ ] **`WP-W1` (`F1.4`) — WAL v4 (`MFW4`), `DurabilityMode`, Flusher-Drain, `Bytes`-Write-Pfad**
   - **Findings:** `D-03`, `D-06`, `D-05` (Teil), `G-02` · **Depends on:** `WP-L1`, `contextra-types` `WP-04`
   - **Scope:** `src/wal/**`, `src/lsm/ops/write.rs`, `src/lsm/group_commit.rs`, `tests/fixtures/wal_*`
