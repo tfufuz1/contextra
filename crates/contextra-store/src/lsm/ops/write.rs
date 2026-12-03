@@ -70,10 +70,10 @@ pub(super) async fn put_if_absent(
 
     // 2. Intent Lock check and registration
     {
-        let mut locks = storage
-            .intent_locks
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut locks =
+            crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_DOCUMENT_INTENT, || {
+                storage.intent_locks.lock()
+            });
         if let Some(&existing_tx) = locks.get(key) {
             if existing_tx != tx_id {
                 return Ok(false);
@@ -88,10 +88,10 @@ pub(super) async fn put_if_absent(
     let is_present = match storage.get_at_seq(key, current_max_seq).await {
         Ok(opt) => opt.is_some(),
         Err(e) => {
-            let mut locks = storage
-                .intent_locks
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut locks = crate::lsm::lock_order::ranked(
+                crate::lsm::lock_order::RANK_DOCUMENT_INTENT,
+                || storage.intent_locks.lock(),
+            );
             if locks.get(key) == Some(&tx_id) {
                 locks.remove(key);
             }
@@ -100,10 +100,10 @@ pub(super) async fn put_if_absent(
     };
 
     if is_present {
-        let mut locks = storage
-            .intent_locks
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut locks =
+            crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_DOCUMENT_INTENT, || {
+                storage.intent_locks.lock()
+            });
         if locks.get(key) == Some(&tx_id) {
             locks.remove(key);
         }
@@ -120,10 +120,10 @@ pub(super) async fn put_if_absent(
             data: (key.to_vec(), value.to_vec()),
         },
     ) {
-        let mut locks = storage
-            .intent_locks
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut locks =
+            crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_DOCUMENT_INTENT, || {
+                storage.intent_locks.lock()
+            });
         if locks.get(key) == Some(&tx_id) {
             locks.remove(key);
         }
@@ -300,7 +300,10 @@ async fn leader_linger_until<F, Fut>(
             return;
         }
         let joined = {
-            let q = storage.pending_commit_queue.lock();
+            let q = crate::lsm::lock_order::ranked(
+                crate::lsm::lock_order::RANK_PENDING_COMMIT_QUEUE,
+                || storage.pending_commit_queue.lock(),
+            );
             q.as_ref().map_or(0, |q| q.requests.len()) + 1
         };
         if joined >= in_flight {
@@ -378,7 +381,10 @@ async fn commit_internal(
 
     // Einreihen bzw. Leader-Queue anlegen in EINER synchronen kritischen Region (Rang 250).
     let role = {
-        let mut queue_slot = storage.pending_commit_queue.lock();
+        let mut queue_slot = crate::lsm::lock_order::ranked(
+            crate::lsm::lock_order::RANK_PENDING_COMMIT_QUEUE,
+            || storage.pending_commit_queue.lock(),
+        );
         match queue_slot.as_mut() {
             Some(queue) => Role::Follower(enqueue_follower(
                 storage, queue, tx_id, staged_ops, read_set,
@@ -559,7 +565,9 @@ fn append_failure(e: &ContextraError) -> ContextraError {
         ContextraError::Poisoned { .. } | ContextraError::DurabilityOutcomeUnknown { .. } => {
             forward("Commit failed (at WAL append)", e)
         }
-        other => ContextraError::Storage(format!("Commit failed (at WAL append): {other}")),
+        other => ContextraError::Storage(format!(
+            "Commit failed (at WAL append): WAL append failed: {other}"
+        )),
     }
 }
 
@@ -767,7 +775,10 @@ async fn follower_commit_path(
         Err(_) => {
             // Synchron entscheiden; der Guard endet vor dem nächsten `.await`.
             let withdrawn = {
-                let mut queue_slot = storage.pending_commit_queue.lock();
+                let mut queue_slot = crate::lsm::lock_order::ranked(
+                    crate::lsm::lock_order::RANK_PENDING_COMMIT_QUEUE,
+                    || storage.pending_commit_queue.lock(),
+                );
                 match queue_slot.as_mut() {
                     Some(queue) if queue.requests.iter().any(|r| r.tx_id == tx_id) => {
                         queue.requests.retain(|r| r.tx_id != tx_id);
@@ -818,7 +829,7 @@ async fn leader_commit_path(
     params: GroupCommitParams,
     notify_full: Arc<tokio::sync::Notify>,
     committed_flag: Arc<std::sync::atomic::AtomicBool>,
-    commit_lock: tokio::sync::MutexGuard<'_, ()>,
+    commit_lock: crate::lsm::lock_order::Ranked<tokio::sync::MutexGuard<'_, ()>>,
     stages: &mut CommitStages,
 ) -> Result<()> {
     let leader_tx_id = params.tx_id;
@@ -840,7 +851,7 @@ async fn leader_commit_path(
         committed: bool,
         /// Als Feld, damit `commit_mutex` erst NACH dem Aufräumen in `drop` frei wird
         /// (Vormerkung des WAL-Rests, SSI-Rücknahme `S-12`).
-        commit_lock: Option<tokio::sync::MutexGuard<'a, ()>>,
+        commit_lock: Option<crate::lsm::lock_order::Ranked<tokio::sync::MutexGuard<'a, ()>>>,
     }
 
     impl<'a> Drop for LeaderCancelGuard<'a> {
@@ -872,7 +883,11 @@ async fn leader_commit_path(
                         let _ = r.sender.send(Err(cancelled()));
                     }
                 } else if !self.queue_claimed {
-                    let orphaned = self.storage.pending_commit_queue.lock().take();
+                    let orphaned = crate::lsm::lock_order::ranked(
+                        crate::lsm::lock_order::RANK_PENDING_COMMIT_QUEUE,
+                        || self.storage.pending_commit_queue.lock(),
+                    )
+                    .take();
                     if let Some(pending_queue) = orphaned {
                         for r in pending_queue.requests {
                             self.storage.cleanup_intent_locks_for_tx(r.tx_id);
@@ -917,7 +932,11 @@ async fn leader_commit_path(
     leader_guard.commit_lock = Some(storage.commit_mutex.lock().await);
     stages.lap(Stage::Linger);
 
-    let claimed = storage.pending_commit_queue.lock().take();
+    let claimed =
+        crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_PENDING_COMMIT_QUEUE, || {
+            storage.pending_commit_queue.lock()
+        })
+        .take();
     leader_guard.queue_claimed = true;
     let pending_queue = match claimed {
         Some(q) => q,

@@ -60,8 +60,8 @@
 //! To prevent deadlocks, locks across the LSM storage engine must be acquired in the following strict order:
 //! 1. `commit_mutex` (`tokio::sync::Mutex<()>`) - Acquired during sequence/batch preparation, rollback_to_tx, and state mutations.
 //! 2. `pending_commit_queue` (`tokio::sync::Mutex<Option<PendingCommitQueue>>`) - Protects group commit queue coordination.
-//! 3. `state` write lock (`tokio::sync::RwLock<LsmState>`) - Protects active/immutable memtable pointers & active WAL handle.
-//! 4. `wal` (`RwLock<Arc<Wal>>`) - Protects active WAL reference.
+//! 3. `state` write lock (`crate::lsm::lock_order::OrderedRwLock<LsmState>`) - Protects active/immutable memtable pointers & active WAL handle.
+//! 4. `wal` (`crate::lsm::lock_order::OrderedRwLock<Arc<Wal>>`) - Protects active WAL reference.
 //! 5. `wal.truncate_lock` (`tokio::sync::Mutex<()>`) - Innermost WAL I/O truncation/append guard.
 //!
 //! Note: `intent_locks` (`std::Mutex`) and `tx_buffer` shards are leaf locks; no `.await` points are permitted while holding leaf locks.

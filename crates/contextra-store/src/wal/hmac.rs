@@ -146,7 +146,7 @@ impl Wal {
     pub async fn prepare_batch(&self, ops: Vec<(WalOp, u64)>) -> Result<(PreparedBatch, [u8; 32])> {
         // Vor der nächsten Kettenfortschreibung: Rest eines abgebrochenen Commits entfernen.
         self.repair_abandoned_append().await?;
-        let mut last_hmac = self.last_hmac.lock().await;
+        let mut last_hmac = self.last_hmac.lock();
         if self.is_sealed() {
             return Err(ContextraError::Storage(format!(
                 "Cannot prepare batch for sealed WAL segment {}",
@@ -184,14 +184,14 @@ impl Wal {
 
     /// Rolls back the in-memory HMAC state to `prev_hmac` asynchronously.
     pub async fn rollback_hmac(&self, prev_hmac: [u8; 32]) {
-        let mut last_hmac = self.last_hmac.lock().await;
+        let mut last_hmac = self.last_hmac.lock();
         *last_hmac = prev_hmac;
     }
 
     /// Synchronously rolls back the in-memory HMAC state to `prev_hmac` using non-blocking `try_lock`.
     /// Suitable for use within `Drop` implementations.
     pub fn rollback_hmac_sync(&self, prev_hmac: [u8; 32]) -> bool {
-        if let Ok(mut last_hmac) = self.last_hmac.try_lock() {
+        if let Some(mut last_hmac) = self.last_hmac.try_lock() {
             *last_hmac = prev_hmac;
             true
         } else {
@@ -220,7 +220,7 @@ impl Wal {
 
     /// Exposes internal `last_hmac` lock for concurrency testing.
     #[cfg(any(test, feature = "test-hooks"))]
-    pub fn last_hmac_lock_for_test(&self) -> std::sync::Arc<tokio::sync::Mutex<[u8; 32]>> {
+    pub fn last_hmac_lock_for_test(&self) -> std::sync::Arc<parking_lot::Mutex<[u8; 32]>> {
         std::sync::Arc::clone(&self.last_hmac)
     }
 
@@ -259,7 +259,7 @@ impl Wal {
 
         async fn read_key_file(path: &Path) -> Result<[u8; 32]> {
             // Fail-closed: der Schlüssel darf nur dem Eigentümer zugänglich sein.
-            #[cfg(all(unix, not(loom)))]
+            #[cfg(all(unix, not(contextra_loom)))]
             {
                 use std::os::unix::fs::PermissionsExt;
                 let meta = super::secure_fs::metadata(path).await.map_err(|e| {

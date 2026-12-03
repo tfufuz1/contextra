@@ -567,7 +567,10 @@ async fn test_maybe_compact_full_cycle() {
     );
 
     // Create 3 small SSTables of similar size
-    let sstables = Arc::new(RwLock::new(Vec::new()));
+    let sstables = Arc::new(crate::lsm::lock_order::OrderedRwLock::new(
+        crate::lsm::lock_order::RANK_SSTABLES_RWLOCK,
+        Vec::new(),
+    ));
     for i in 0..3u8 {
         let sst = create_test_sstable(
             tmp.path(),
@@ -635,7 +638,10 @@ async fn test_no_compaction_below_threshold() {
         None,
     );
 
-    let sstables = Arc::new(RwLock::new(Vec::new()));
+    let sstables = Arc::new(crate::lsm::lock_order::OrderedRwLock::new(
+        crate::lsm::lock_order::RANK_SSTABLES_RWLOCK,
+        Vec::new(),
+    ));
     for i in 0..2u8 {
         let sst = create_test_sstable(
             tmp.path(),
@@ -678,7 +684,10 @@ async fn test_compaction_aborts_on_concurrent_modification() {
         None,
     );
 
-    let sstables = Arc::new(RwLock::new(Vec::new()));
+    let sstables = Arc::new(crate::lsm::lock_order::OrderedRwLock::new(
+        crate::lsm::lock_order::RANK_SSTABLES_RWLOCK,
+        Vec::new(),
+    ));
     for i in 0..2u8 {
         let sst = create_test_sstable(
             tmp.path(),
@@ -730,7 +739,10 @@ async fn test_compaction_removes_uuid_sidecar_files() {
         None,
     );
 
-    let sstables = Arc::new(RwLock::new(Vec::new()));
+    let sstables = Arc::new(crate::lsm::lock_order::OrderedRwLock::new(
+        crate::lsm::lock_order::RANK_SSTABLES_RWLOCK,
+        Vec::new(),
+    ));
     let mut old_sst_paths = Vec::new();
     let mut uuid_paths = Vec::new();
 
@@ -841,11 +853,10 @@ async fn test_compaction_swap_restores_shadowing_order_without_restart() {
     .await;
 
     // sstables list initially sorted by max_seq: [A (seq 10), C (seq 15), B (seq 20)]
-    let sstables = Arc::new(RwLock::new(vec![
-        Arc::clone(&sst_a),
-        Arc::clone(&sst_c),
-        Arc::clone(&sst_b),
-    ]));
+    let sstables = Arc::new(crate::lsm::lock_order::OrderedRwLock::new(
+        crate::lsm::lock_order::RANK_SSTABLES_RWLOCK,
+        vec![Arc::clone(&sst_a), Arc::clone(&sst_c), Arc::clone(&sst_b)],
+    ));
 
     // Run production maybe_compact directly to trigger candidate selection, merge, and atomic swap
     let compacted = engine
@@ -942,7 +953,10 @@ async fn test_compaction_aborts_when_peak_memory_exceeds_limit() {
         None,
     );
 
-    let sstables = Arc::new(RwLock::new(Vec::new()));
+    let sstables = Arc::new(crate::lsm::lock_order::OrderedRwLock::new(
+        crate::lsm::lock_order::RANK_SSTABLES_RWLOCK,
+        Vec::new(),
+    ));
     for i in 0..2u8 {
         let sst = create_test_sstable(
             tmp.path(),
@@ -1006,7 +1020,10 @@ async fn test_compaction_succeeds_when_peak_memory_within_limit() {
         None,
     );
 
-    let sstables = Arc::new(RwLock::new(Vec::new()));
+    let sstables = Arc::new(crate::lsm::lock_order::OrderedRwLock::new(
+        crate::lsm::lock_order::RANK_SSTABLES_RWLOCK,
+        Vec::new(),
+    ));
     for i in 0..2u8 {
         let sst = create_test_sstable(
             tmp.path(),
@@ -1157,7 +1174,10 @@ async fn test_compact_all_and_compact_range_neutral_maintenance() {
             .expect("open sst3"),
     );
 
-    let sstables = Arc::new(tokio::sync::RwLock::new(vec![r1, r2, r3]));
+    let sstables = Arc::new(crate::lsm::lock_order::OrderedRwLock::new(
+        crate::lsm::lock_order::RANK_SSTABLES_RWLOCK,
+        vec![r1, r2, r3],
+    ));
 
     // Compact range [b"a", b"b"] -> should match 2 tables (sst1 and sst2)
     let compacted_range = engine

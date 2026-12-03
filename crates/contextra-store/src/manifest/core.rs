@@ -205,7 +205,7 @@ pub struct Manifest {
     pub(super) path: PathBuf,
     pub(super) io: StoreIo,
     pub(super) file: Arc<parking_lot::Mutex<AppendFile>>,
-    pub(super) operation_lock: Arc<tokio::sync::Mutex<()>>,
+    pub(super) operation_lock: Arc<crate::lsm::lock_order::OrderedMutex<()>>,
     pub(super) state: Arc<tokio::sync::Mutex<ManifestState>>,
     pub(super) is_poisoned: Arc<AtomicBool>,
 }
@@ -326,7 +326,10 @@ impl Manifest {
             path,
             io,
             file,
-            operation_lock: Arc::new(tokio::sync::Mutex::new(())),
+            operation_lock: Arc::new(crate::lsm::lock_order::OrderedMutex::new(
+                crate::lsm::lock_order::RANK_MANIFEST_MUTEX,
+                (),
+            )),
             state: Arc::new(tokio::sync::Mutex::new(state)),
             is_poisoned: Arc::new(AtomicBool::new(false)),
         };

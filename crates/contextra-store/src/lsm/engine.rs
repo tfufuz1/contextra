@@ -18,7 +18,6 @@ use contextra_types::{ContextraError, Result, TxId};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use tokio::sync::RwLock;
 
 /// Health status of the storage engine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -40,13 +39,13 @@ pub struct LsmStorage {
     pub(super) wal_faults: crate::wal::WalFaults,
     pub(super) config: LsmConfig,
     pub(super) key_manager: Option<Arc<KeyManager>>,
-    pub(super) state: Arc<RwLock<LsmState>>,
+    pub(super) state: Arc<crate::lsm::lock_order::OrderedRwLock<LsmState>>,
     /// SSTables stored separately for shared access with compaction engine.
-    pub(super) sstables: Arc<RwLock<Vec<Arc<SstableReader>>>>,
+    pub(super) sstables: Arc<crate::lsm::lock_order::OrderedRwLock<Vec<Arc<SstableReader>>>>,
     pub(super) tx_buffer: TxBuffer<(Vec<u8>, Vec<u8>)>,
     pub(super) budget: Arc<ResourceTracker>,
     pub(super) block_cache: Arc<BlockCache>,
-    pub(super) wal: Arc<RwLock<Arc<Wal>>>,
+    pub(super) wal: Arc<crate::lsm::lock_order::OrderedRwLock<Arc<Wal>>>,
     pub snapshot_registry: Arc<SnapshotRegistry>,
     /// Durable Checkpoint-Pins hinter `pin_checkpoint`/`unpin_checkpoint`.
     pub(super) pins: Arc<super::pins::DurablePins>,
@@ -60,11 +59,11 @@ pub struct LsmStorage {
     pub(super) flush_notify: Arc<tokio::sync::Notify>,
     pub(super) health: Arc<parking_lot::RwLock<StorageHealth>>,
     /// Mutex to serialize commits and prevent snapshot inversion (parallel seq_no holes).
-    pub(super) commit_mutex: Arc<tokio::sync::Mutex<()>>,
+    pub(super) commit_mutex: Arc<crate::lsm::lock_order::OrderedMutex<()>>,
     /// Mutex to serialize flush executions and prevent duplicate SST / double-release races (H4c).
-    pub(super) flush_mutex: Arc<tokio::sync::Mutex<()>>,
+    pub(super) flush_mutex: Arc<crate::lsm::lock_order::OrderedMutex<()>>,
     /// Serializes durable manifest publication with the in-memory SSTable catalog swap.
-    pub(super) catalog_mutex: Arc<tokio::sync::Mutex<()>>,
+    pub(super) catalog_mutex: Arc<crate::lsm::lock_order::OrderedMutex<()>>,
     /// Pending sealed WAL files awaiting SST flush and cleanup (H4a + H4b).
     pub(super) pending_sealed_wals:
         Arc<tokio::sync::Mutex<Vec<crate::erasure::purge_lsm::SealedWal>>>,
@@ -89,7 +88,7 @@ pub struct LsmStorage {
     pub(super) commit_join_notify: tokio::sync::Notify,
     pub(super) wal_queue_depth: Arc<std::sync::atomic::AtomicUsize>,
     pub(super) pressure_rx: tokio::sync::watch::Receiver<crate::system_pressure::SystemPressure>,
-    pub(super) intent_locks: std::sync::Mutex<BTreeMap<Vec<u8>, TxId>>,
+    pub(super) intent_locks: parking_lot::Mutex<BTreeMap<Vec<u8>, TxId>>,
     pub(super) observer_registry: ObserverRegistry,
     pub(super) clock: Arc<parking_lot::RwLock<Arc<dyn contextra_ports::Clock>>>,
     pub ssi_validator: Arc<dyn contextra_mvcc::SsiValidator + Send + Sync>,
@@ -334,10 +333,11 @@ impl LsmStorage {
     /// Anzahl der Follower in der aktuell offenen Group-Commit-Queue.
     #[cfg(any(test, feature = "fault-injection", feature = "test-hooks"))]
     pub fn queued_followers(&self) -> usize {
-        self.pending_commit_queue
-            .lock()
-            .as_ref()
-            .map_or(0, |q| q.requests.len())
+        crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_PENDING_COMMIT_QUEUE, || {
+            self.pending_commit_queue.lock()
+        })
+        .as_ref()
+        .map_or(0, |q| q.requests.len())
     }
 
     /// Returns the accumulated total memory budget tracking drift in bytes caused by
@@ -505,7 +505,9 @@ impl LsmStorage {
 
     #[doc(hidden)]
     #[cfg(any(test, feature = "test-utils", feature = "test-hooks"))]
-    pub fn sstables_for_test(&self) -> Arc<RwLock<Vec<Arc<SstableReader>>>> {
+    pub fn sstables_for_test(
+        &self,
+    ) -> Arc<crate::lsm::lock_order::OrderedRwLock<Vec<Arc<SstableReader>>>> {
         Arc::clone(&self.sstables)
     }
 

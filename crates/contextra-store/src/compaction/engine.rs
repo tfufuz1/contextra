@@ -18,7 +18,6 @@ use std::sync::atomic::AtomicU64;
 
 static COMPACTION_SST_COUNTER: AtomicU64 = AtomicU64::new(1);
 use std::sync::Arc;
-use tokio::sync::RwLock;
 use tracing;
 
 /// Erase-Filter der Compaction: G1-Gate plus aktuelle Collapse-Map (`D-34`).
@@ -92,10 +91,10 @@ impl Drop for OutputGuard {
 
 /// Besitz aller Teile, die der Commit-Abschnitt einer Kompaktierung gemeinsam ändert.
 struct CompactionCommit {
-    catalog_guard: tokio::sync::OwnedMutexGuard<()>,
+    catalog_guard: crate::lsm::lock_order::Ranked<tokio::sync::OwnedMutexGuard<()>>,
     manifest: Option<Arc<crate::manifest::Manifest>>,
     output_guard: OutputGuard,
-    sstables: Arc<RwLock<Vec<Arc<SstableReader>>>>,
+    sstables: Arc<crate::lsm::lock_order::OrderedRwLock<Vec<Arc<SstableReader>>>>,
     new_reader: Arc<SstableReader>,
     input_ssts: Vec<Arc<SstableReader>>,
     old_paths: Vec<PathBuf>,
@@ -199,7 +198,7 @@ pub struct CompactionEngine {
     pub(crate) vfs: Arc<dyn Vfs>,
     erase_filter: Option<EraseFilter>,
     pending_delete: Option<Arc<crate::erasure::pending::PendingDelete>>,
-    catalog_mutex: Arc<tokio::sync::Mutex<()>>,
+    catalog_mutex: Arc<crate::lsm::lock_order::OrderedMutex<()>>,
     /// Gesetzt für die Engine eines Stores: trägt den Commit-Abschnitt (WP-T2).
     spawner: Option<crate::lsm::lifetime::StoreSpawner>,
 }
@@ -241,13 +240,19 @@ impl CompactionEngine {
             vfs: Arc::new(RealFs),
             erase_filter: None,
             pending_delete: None,
-            catalog_mutex: Arc::new(tokio::sync::Mutex::new(())),
+            catalog_mutex: Arc::new(crate::lsm::lock_order::OrderedMutex::new(
+                crate::lsm::lock_order::RANK_CATALOG_MUTEX,
+                (),
+            )),
             spawner: None,
         }
     }
 
     /// Shares the store's serialized catalog-publication lock.
-    pub(crate) fn with_catalog_mutex(mut self, mutex: Arc<tokio::sync::Mutex<()>>) -> Self {
+    pub(crate) fn with_catalog_mutex(
+        mut self,
+        mutex: Arc<crate::lsm::lock_order::OrderedMutex<()>>,
+    ) -> Self {
         self.catalog_mutex = mutex;
         self
     }
@@ -329,7 +334,7 @@ impl CompactionEngine {
     // AI-TAG[SMELL][RESOLVED] audit-H-3: LsmStorage hält eine persistente CompactionEngine-Instanz (LsmStorage.compaction_engine), wodurch Compaction-State & Zähler erhalten bleiben.
     pub async fn maybe_compact(
         &self,
-        sstables: &Arc<RwLock<Vec<Arc<SstableReader>>>>,
+        sstables: &Arc<crate::lsm::lock_order::OrderedRwLock<Vec<Arc<SstableReader>>>>,
         data_path: &std::path::Path,
     ) -> Result<bool> {
         self.maybe_compact_with_cancel(sstables, data_path, None)
@@ -339,7 +344,7 @@ impl CompactionEngine {
     /// Evaluates whether compaction should run and performs it with an optional cancellation token.
     pub async fn maybe_compact_with_cancel(
         &self,
-        sstables: &Arc<RwLock<Vec<Arc<SstableReader>>>>,
+        sstables: &Arc<crate::lsm::lock_order::OrderedRwLock<Vec<Arc<SstableReader>>>>,
         data_path: &std::path::Path,
         cancel_token: Option<&tokio_util::sync::CancellationToken>,
     ) -> Result<bool> {
@@ -421,7 +426,7 @@ impl CompactionEngine {
     /// consolidated SSTable, evaluating tombstones against the active snapshot watermark.
     pub async fn compact_all(
         &self,
-        sstables: &Arc<RwLock<Vec<Arc<SstableReader>>>>,
+        sstables: &Arc<crate::lsm::lock_order::OrderedRwLock<Vec<Arc<SstableReader>>>>,
         data_path: &std::path::Path,
     ) -> Result<bool> {
         let (mut input_ssts, is_full) = {
@@ -444,7 +449,7 @@ impl CompactionEngine {
     pub async fn compact_range(
         &self,
         range: std::ops::RangeInclusive<&[u8]>,
-        sstables: &Arc<RwLock<Vec<Arc<SstableReader>>>>,
+        sstables: &Arc<crate::lsm::lock_order::OrderedRwLock<Vec<Arc<SstableReader>>>>,
         data_path: &std::path::Path,
     ) -> Result<bool> {
         let (start_key, end_key) = range.into_inner();
@@ -485,7 +490,7 @@ impl CompactionEngine {
         &self,
         input_ssts: Vec<Arc<SstableReader>>,
         is_full_compaction: bool,
-        sstables: &Arc<RwLock<Vec<Arc<SstableReader>>>>,
+        sstables: &Arc<crate::lsm::lock_order::OrderedRwLock<Vec<Arc<SstableReader>>>>,
         data_path: &std::path::Path,
         cancel_token: Option<&tokio_util::sync::CancellationToken>,
     ) -> Result<bool> {
@@ -1061,7 +1066,7 @@ impl CompactionEngine {
     /// Designed to be spawned via `tokio::spawn`.
     pub async fn run_loop(
         self: Arc<Self>,
-        sstables: Arc<RwLock<Vec<Arc<SstableReader>>>>,
+        sstables: Arc<crate::lsm::lock_order::OrderedRwLock<Vec<Arc<SstableReader>>>>,
         data_path: PathBuf,
         shutdown: tokio_util::sync::CancellationToken,
     ) {

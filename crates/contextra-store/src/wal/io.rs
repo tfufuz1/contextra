@@ -1050,7 +1050,7 @@ impl Wal {
 /// Einziger Konstruktor ist `Wal::lock_truncate`. Der Besitz ist ein Typ, keine Konvention.
 pub struct TruncateGuard<'a> {
     owner: usize,
-    _guard: tokio::sync::MutexGuard<'a, ()>,
+    _guard: crate::lsm::lock_order::Ranked<tokio::sync::MutexGuard<'a, ()>>,
 }
 
 impl Wal {
@@ -1126,7 +1126,7 @@ impl Wal {
 
     /// Returns a snapshot of the last HMAC written to the log.
     pub async fn last_hmac_snapshot(&self) -> [u8; 32] {
-        *self.last_hmac.lock().await
+        *self.last_hmac.lock()
     }
 }
 

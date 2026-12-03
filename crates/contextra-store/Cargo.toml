@@ -22,7 +22,7 @@ docid-128 = ["contextra-types/docid-128"]
 encryption-at-rest = []
 legacy-wal-key = []
 
-[target.'cfg(loom)'.dependencies]
+[target.'cfg(contextra_loom)'.dependencies]
 loom = "0.7"
 
 [dependencies]
@@ -30,6 +30,7 @@ contextra-types = { workspace = true }
 contextra-ports = { workspace = true }
 contextra-sys = { workspace = true }
 contextra-mvcc = { workspace = true }
+contextra-sync = { workspace = true }
 ahash = { workspace = true }
 contextra-crypto = { workspace = true }
 bytes = { workspace = true }

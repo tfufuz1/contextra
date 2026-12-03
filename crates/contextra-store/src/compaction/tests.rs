@@ -11,7 +11,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use tempfile::TempDir;
-use tokio::sync::RwLock;
 
 pub(super) async fn create_test_sstable(
     dir: &std::path::Path,

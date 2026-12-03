@@ -39,7 +39,7 @@ impl std::fmt::Debug for WalFile {
 }
 
 /// Führt `op` auf dem Blocking-Pool aus und bildet Join-Fehler auf `io::Error` ab.
-#[cfg(not(loom))]
+#[cfg(not(contextra_loom))]
 async fn blocking<T, F>(inner: &Arc<dyn VfsFile>, op: F) -> Result<T>
 where
     T: Send + 'static,
@@ -52,7 +52,7 @@ where
 }
 
 /// Loom steuert den Scheduler selbst; `spawn_blocking` wäre nicht deterministisch.
-#[cfg(loom)]
+#[cfg(contextra_loom)]
 #[allow(clippy::unused_async)] // allow: Signatur-Parität zur Nicht-Loom-Variante
 async fn blocking<T, F>(inner: &Arc<dyn VfsFile>, op: F) -> Result<T>
 where
@@ -63,12 +63,12 @@ where
 }
 
 /// In-Memory-`VfsFile` für Loom-Modelle (ersetzt den früheren `LoomFile`-Mock).
-#[cfg(loom)]
+#[cfg(contextra_loom)]
 struct LoomMemFile {
     data: std::sync::Mutex<Vec<u8>>,
 }
 
-#[cfg(loom)]
+#[cfg(contextra_loom)]
 impl VfsFile for LoomMemFile {
     fn read_at(&self, buf: &mut [u8], offset: u64) -> Result<usize> {
         let data = self
@@ -123,7 +123,7 @@ impl VfsFile for LoomMemFile {
 }
 
 /// Erzeugt die Loom-Datei für `Wal::open_loom`.
-#[cfg(loom)]
+#[cfg(contextra_loom)]
 pub(crate) fn loom_mem_file() -> Box<dyn VfsFile> {
     Box::new(LoomMemFile {
         data: std::sync::Mutex::new(Vec::new()),

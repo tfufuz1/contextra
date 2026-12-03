@@ -9,7 +9,7 @@
     clippy::cast_sign_loss
 )]
 // Harness binary `core` — consolidated integration tests (WP-B1 / DEC-23).
-#![cfg(not(loom))]
+#![cfg(not(contextra_loom))]
 #![allow(dead_code, unused_imports)]
 
 #[path = "../support/mod.rs"]

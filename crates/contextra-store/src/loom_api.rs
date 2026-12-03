@@ -1,4 +1,4 @@
-//! Loom-Oberflaeche des Stores (nur `cfg(loom)`).
+//! Loom-Oberflaeche des Stores (nur `cfg(contextra_loom)`).
 //!
 //! Die Loom-Tests in `tests/loom_*.rs` treiben ausschliesslich diese Typen. Sie kapseln
 //! echten Produktionscode (`erasure::gate::StoreGate`), damit kein Mock-Modell den Test ersetzt.

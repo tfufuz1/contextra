@@ -61,7 +61,9 @@ impl BlockCacheBackend for SieveCacheBackend {
 
     #[inline]
     fn get(&self, key: &(u64, u64)) -> Option<Bytes> {
-        let s = self.state.read();
+        let s = crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_BLOCK_CACHE, || {
+            self.state.read()
+        });
         if let Some(node) = s.map.get(key) {
             node.visited
                 .store(true, std::sync::atomic::Ordering::Relaxed);
@@ -73,7 +75,10 @@ impl BlockCacheBackend for SieveCacheBackend {
     #[inline]
     fn insert(&self, key: (u64, u64), value: Bytes) {
         let val_len = value.len();
-        let mut s = self.state.write();
+        let mut s =
+            crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_BLOCK_CACHE, || {
+                self.state.write()
+            });
 
         let was_present = if let Some(old_node) = s.map.remove(&key) {
             s.current_bytes = s.current_bytes.saturating_sub(old_node.value.len());
@@ -131,21 +136,34 @@ impl BlockCacheBackend for SieveCacheBackend {
 
     #[inline]
     fn len(&self) -> usize {
-        self.state.read().map.len()
+        crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_BLOCK_CACHE, || {
+            self.state.read()
+        })
+        .map
+        .len()
     }
 
     #[inline]
     fn current_bytes(&self) -> usize {
-        self.state.read().current_bytes
+        crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_BLOCK_CACHE, || {
+            self.state.read()
+        })
+        .current_bytes
     }
 
     #[inline]
     fn capacity_bytes(&self) -> usize {
-        self.state.read().capacity_bytes
+        crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_BLOCK_CACHE, || {
+            self.state.read()
+        })
+        .capacity_bytes
     }
 
     fn evict_file(&self, file_id: u64) {
-        let mut s = self.state.write();
+        let mut s =
+            crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_BLOCK_CACHE, || {
+                self.state.write()
+            });
         let keys_to_remove: Vec<(u64, u64)> = s
             .map
             .keys()

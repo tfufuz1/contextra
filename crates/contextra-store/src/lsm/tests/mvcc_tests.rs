@@ -327,7 +327,12 @@ async fn test_parallel_flush_counter_no_race() {
     let s1 = Arc::clone(&storage1);
     let s2 = Arc::clone(&storage2);
 
-    let (res1, res2) = tokio::join!(s1.force_flush(), s2.force_flush());
+    // Je Store ein eigener Task: ein Task darf nicht die Sperren zweier Stores halten.
+    let (res1, res2) = tokio::join!(
+        tokio::spawn(async move { s1.force_flush().await }),
+        tokio::spawn(async move { s2.force_flush().await })
+    );
+    let (res1, res2) = (res1.unwrap(), res2.unwrap());
     res1.unwrap();
     res2.unwrap();
 

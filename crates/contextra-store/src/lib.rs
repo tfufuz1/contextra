@@ -30,8 +30,8 @@
 #![forbid(unsafe_code)]
 #![deny(dead_code)]
 // Loom-Profil: manifest/lsm/compaction sind ausgeblendet, ihre Nutzer damit toter Code.
-// Nur unter cfg(loom); die Produktionsbuilds bleiben bei deny(dead_code).
-#![cfg_attr(loom, allow(dead_code))]
+// Nur unter cfg(contextra_loom); die Produktionsbuilds bleiben bei deny(dead_code).
+#![cfg_attr(contextra_loom, allow(dead_code))]
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -53,43 +53,49 @@
     )
 )]
 
-#[cfg(not(loom))]
+#[cfg(not(contextra_loom))]
 pub mod compaction;
 pub mod engine;
-#[cfg(not(loom))]
+#[cfg(not(contextra_loom))]
 pub mod erasure;
 pub mod fsync;
-#[cfg(not(loom))]
+#[cfg(not(contextra_loom))]
 pub mod io_budget;
 pub mod key_source;
-#[cfg(not(loom))]
+#[cfg(not(contextra_loom))]
 pub mod lsm;
-#[cfg(not(loom))]
+#[cfg(not(contextra_loom))]
 pub mod manifest;
-#[cfg(not(loom))]
+#[cfg(not(contextra_loom))]
 pub mod memtable;
-#[cfg(not(loom))]
+#[cfg(not(contextra_loom))]
 pub mod sstable;
-pub(crate) mod sync;
-#[cfg(not(loom))]
+#[cfg(not(contextra_loom))]
 pub mod system_pressure;
-#[cfg(not(loom))]
+#[cfg(not(contextra_loom))]
 pub mod tenant_codec;
 pub mod util;
 
+/// Unter Loom gibt es vom LSM nur das Sperrenregister (`wal` braucht es).
+#[cfg(contextra_loom)]
+pub mod lsm {
+    #[path = "lock_order.rs"]
+    pub mod lock_order;
+}
+
 /// Loom-Modell des Erasure-Gates: bindet nur `erasure/gate.rs` ein (ohne Kernel, der tokio braucht).
-#[cfg(loom)]
+#[cfg(contextra_loom)]
 #[path = "erasure/gate.rs"]
 mod gate_model;
 
-/// Oberfläche für die Loom-Tests in `tests/loom_*.rs` (nur `cfg(loom)`, INV-V1).
-#[cfg(loom)]
+/// Oberfläche für die Loom-Tests in `tests/loom_*.rs` (nur `cfg(contextra_loom)`, INV-V1).
+#[cfg(contextra_loom)]
 pub mod loom_api;
 pub mod wal;
 
 pub use util::{RecordAuthenticator, RecordSealer, SealedEnvelope};
 
-#[cfg(not(loom))]
+#[cfg(not(contextra_loom))]
 pub use compaction::{
     adaptive::{
         AdaptiveCompactionPlan, AdaptiveCompactionPlanner, CompactionStrategy,
@@ -97,21 +103,21 @@ pub use compaction::{
     },
     CompactionConfig, CompactionEngine, MergeOperator, TtlMetadata,
 };
-#[cfg(not(loom))]
+#[cfg(not(contextra_loom))]
 pub use key_source::{KeyMaterialSource, OsKeyMaterialSource, StaticKeyMaterialSource};
-#[cfg(not(loom))]
+#[cfg(not(contextra_loom))]
 pub use lsm::{
     CommittedBatch, LsmConfig, LsmStorage, ObserverRegistry, RecoveryPolicy, WalEntryRef,
     WalObserver, WriteOrigin, DEFAULT_MAX_OBSERVER_LATENCY,
 };
-#[cfg(not(loom))]
+#[cfg(not(contextra_loom))]
 pub use manifest::{Manifest, ManifestEntry};
-#[cfg(not(loom))]
+#[cfg(not(contextra_loom))]
 pub use system_pressure::{PressureLevel, SystemPressure, SystemPressureMonitor};
-#[cfg(not(loom))]
+#[cfg(not(contextra_loom))]
 pub use tenant_codec::{TenantKeyCodec, TenantScopedStorage};
 
 pub mod io_seam;
-#[cfg(not(loom))]
+#[cfg(not(contextra_loom))]
 pub use erasure::{BootReport, StoreErasureConfig, StoreErasureKernel};
 pub use io_seam::{RealFs, RealFsFile, StoreIo};

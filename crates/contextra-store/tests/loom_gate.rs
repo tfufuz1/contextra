@@ -2,10 +2,10 @@
 //!
 //! Treibt `contextra_store::loom_api::GateModel`, das den produktiven `StoreGate` kapselt.
 //! Ausfuehren:
-//!   RUSTFLAGS="--cfg loom" CARGO_TARGET_DIR=target/loom \
+//!   RUSTFLAGS="--cfg contextra_loom" CARGO_TARGET_DIR=target/loom \
 //!     cargo test -p contextra-store --release --test loom_gate
 
-#![cfg(loom)]
+#![cfg(contextra_loom)]
 
 use contextra_ports::gate::GateDecision;
 use contextra_store::loom_api::GateModel;

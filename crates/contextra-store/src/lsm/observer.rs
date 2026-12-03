@@ -239,7 +239,10 @@ impl WalObserver for AsyncObserverAdapter {
 impl ObserverRegistry {
     /// Returns true if no observers are registered.
     pub fn is_empty(&self) -> bool {
-        self.observers.read().is_empty()
+        crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_OBSERVER_REGISTRY, || {
+            self.observers.read()
+        })
+        .is_empty()
     }
 
     /// Creates a new, empty `ObserverRegistry`.
@@ -251,12 +254,18 @@ impl ObserverRegistry {
     pub fn register_observer(&self, observer: Arc<dyn WalObserver>) {
         let clock = self.clock.read().clone();
         let worker = Arc::new(BoundedObserverWorker::new(observer, clock));
-        self.observers.write().push(worker);
+        crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_OBSERVER_REGISTRY, || {
+            self.observers.write()
+        })
+        .push(worker);
     }
 
     /// Deregisters an observer matching the provided `Arc` reference via pointer equality.
     pub fn deregister_observer(&self, observer: &Arc<dyn WalObserver>) {
-        let mut guard = self.observers.write();
+        let mut guard =
+            crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_OBSERVER_REGISTRY, || {
+                self.observers.write()
+            });
         guard.retain(|worker| {
             if Arc::ptr_eq(&worker.inner, observer) {
                 self.historical_drops.fetch_add(
@@ -287,7 +296,10 @@ impl ObserverRegistry {
 
     /// Returns the total number of dropped events across all observers (including deregistered ones).
     pub fn dropped_count(&self) -> u64 {
-        let guard = self.observers.read();
+        let guard =
+            crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_OBSERVER_REGISTRY, || {
+                self.observers.read()
+            });
         let active_drops: u64 = guard
             .iter()
             .map(|w| w.dropped_count.load(Ordering::Relaxed))
@@ -297,7 +309,10 @@ impl ObserverRegistry {
 
     /// Returns the number of dropped events for a specific registered observer.
     pub fn dropped_count_for(&self, observer: &Arc<dyn WalObserver>) -> u64 {
-        let guard = self.observers.read();
+        let guard =
+            crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_OBSERVER_REGISTRY, || {
+                self.observers.read()
+            });
         guard
             .iter()
             .find(|w| Arc::ptr_eq(&w.inner, observer))
@@ -309,7 +324,10 @@ impl ObserverRegistry {
     pub fn is_circuit_breaker_open(&self, observer: &Arc<dyn WalObserver>) -> bool {
         let clock = self.clock.read().clone();
         let now_nanos = clock.monotonic_nanos();
-        let guard = self.observers.read();
+        let guard =
+            crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_OBSERVER_REGISTRY, || {
+                self.observers.read()
+            });
         guard
             .iter()
             .find(|w| Arc::ptr_eq(&w.inner, observer))
@@ -321,13 +339,19 @@ impl ObserverRegistry {
     pub fn is_any_circuit_breaker_open(&self) -> bool {
         let clock = self.clock.read().clone();
         let now_nanos = clock.monotonic_nanos();
-        let guard = self.observers.read();
+        let guard =
+            crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_OBSERVER_REGISTRY, || {
+                self.observers.read()
+            });
         guard.iter().any(|w| w.is_circuit_breaker_open(now_nanos))
     }
 
     /// Resets the circuit breaker state for a specific observer.
     pub fn clear_circuit_breaker(&self, observer: &Arc<dyn WalObserver>) {
-        let guard = self.observers.read();
+        let guard =
+            crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_OBSERVER_REGISTRY, || {
+                self.observers.read()
+            });
         if let Some(worker) = guard.iter().find(|w| Arc::ptr_eq(&w.inner, observer)) {
             worker
                 .circuit_breaker_open_until_nanos
@@ -343,7 +367,10 @@ impl ObserverRegistry {
     /// remain non-blocking.
     pub fn notify_with_context(&self, entries: &[WalEntry], seq_no: u64, ctx: CommitContext) {
         let observers_snapshot = {
-            let guard = self.observers.read();
+            let guard = crate::lsm::lock_order::ranked(
+                crate::lsm::lock_order::RANK_OBSERVER_REGISTRY,
+                || self.observers.read(),
+            );
             if guard.is_empty() {
                 return;
             }
@@ -459,7 +486,10 @@ impl ObserverRegistry {
         }
 
         if !panicking.is_empty() {
-            let mut guard = self.observers.write();
+            let mut guard = crate::lsm::lock_order::ranked(
+                crate::lsm::lock_order::RANK_OBSERVER_REGISTRY,
+                || self.observers.write(),
+            );
             guard.retain(|w| !panicking.iter().any(|p| Arc::ptr_eq(&w.inner, p)));
         }
     }

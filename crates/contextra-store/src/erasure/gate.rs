@@ -2,11 +2,23 @@
 //!
 //! Synchron, I/O-frei und allokationsfrei auf dem `Open`-Fast-Path.
 
-use crate::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use crate::sync::RwLock;
 use ahash::{AHashMap, RandomState};
 use contextra_ports::erasure::{DocScope, KeyPattern, KeyScope, Verdict};
 use contextra_ports::gate::{DiscardRule, GateDecision, RangeGate, ReadGate};
+use contextra_sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use contextra_sync::RwLock;
+
+/// Rangprüfung der Gate-Sperre; unter Loom gibt es das Sperrenregister nicht.
+macro_rules! ranked_snap {
+    ($acquire:expr) => {{
+        #[cfg(not(contextra_loom))]
+        let guard =
+            crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_ERASURE_GATE, || $acquire);
+        #[cfg(contextra_loom)]
+        let guard = $acquire;
+        guard
+    }};
+}
 use contextra_types::{DocId, ErasureId, Seq, TenantId};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -373,7 +385,7 @@ impl StoreGate {
     /// der Fail-Closed-Modus bereits gesetzt ist. Leser pruefen `is_active()` als Schnellpfad
     /// und wuerden dann die Gate-Filterung ueberspringen (Loom-Modell `loom_gate_fail_closed_*`).
     pub fn set_fail_closed(&self) {
-        let _guard = self.snap.write();
+        let _guard = ranked_snap!(self.snap.write());
         self.fail_closed.store(true, Ordering::Release);
         self.epoch.fetch_add(1, Ordering::Release);
         self.active.store(true, Ordering::Release);
@@ -384,7 +396,8 @@ impl StoreGate {
     }
 
     pub fn snapshot(&self) -> Arc<GateSnapshot> {
-        Arc::clone(&self.snap.read())
+        let guard = ranked_snap!(self.snap.read());
+        Arc::clone(&guard)
     }
 
     /// Atomarer Snapshot-Tausch unter Rang 960. Liefert die neue Epoche zurück.
@@ -392,7 +405,7 @@ impl StoreGate {
         &self,
         mut build: impl FnMut(&GateSnapshot, u64) -> GateSnapshot,
     ) -> u64 {
-        let mut guard = self.snap.write();
+        let mut guard = ranked_snap!(self.snap.write());
         // Epoche monoton halten: `set_fail_closed` erhoeht den Atomic-Zaehler ohne Snapshot-Tausch.
         let next_epoch = guard
             .epoch

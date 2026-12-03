@@ -26,7 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::Mutex;
 
 /// Versiegeltes WAL-Segment: Pfad und HMAC-Kettenkopf.
 pub(crate) type SealedWal = (PathBuf, [u8; 32]);
@@ -41,9 +41,9 @@ pub(crate) struct StoreDeps {
     pub key_manager: Option<Arc<KeyManager>>,
     pub wal_flusher_window_micros: Option<u64>,
     pub wal_telemetry: crate::wal::telemetry::WalTelemetry,
-    pub state: Arc<RwLock<LsmState>>,
-    pub sstables: Arc<RwLock<Vec<Arc<SstableReader>>>>,
-    pub wal: Arc<RwLock<Arc<Wal>>>,
+    pub state: Arc<crate::lsm::lock_order::OrderedRwLock<LsmState>>,
+    pub sstables: Arc<crate::lsm::lock_order::OrderedRwLock<Vec<Arc<SstableReader>>>>,
+    pub wal: Arc<crate::lsm::lock_order::OrderedRwLock<Arc<Wal>>>,
     pub snapshot_registry: Arc<SnapshotRegistry>,
     pub manifest: Arc<Manifest>,
     pub block_cache: Arc<BlockCache>,
@@ -51,9 +51,9 @@ pub(crate) struct StoreDeps {
     pub next_seq_no: Arc<AtomicU64>,
     pub last_committed_tx: Arc<AtomicU64>,
     pub last_applied_seq: Arc<AtomicU64>,
-    pub commit_mutex: Arc<Mutex<()>>,
-    pub flush_mutex: Arc<Mutex<()>>,
-    pub catalog_mutex: Arc<Mutex<()>>,
+    pub commit_mutex: Arc<crate::lsm::lock_order::OrderedMutex<()>>,
+    pub flush_mutex: Arc<crate::lsm::lock_order::OrderedMutex<()>>,
+    pub catalog_mutex: Arc<crate::lsm::lock_order::OrderedMutex<()>>,
     pub pending_sealed_wals: Arc<Mutex<Vec<SealedWal>>>,
     pub flush_counter: Arc<AtomicU64>,
     pub segment_counter: Arc<AtomicU64>,
@@ -201,7 +201,7 @@ pub(crate) async fn erase_compact_tick(
     job: CompactTickJob<'_>,
     cx: &PurgeCx<'_>,
     pending: &Arc<PendingDelete>,
-    journal: &tokio::sync::Mutex<crate::erasure::KernelState>,
+    journal: &crate::lsm::lock_order::OrderedMutex<crate::erasure::KernelState>,
 ) -> Result<(Option<Cursor>, u64, u64), ErasureError> {
     let CompactTickJob {
         id,
@@ -483,7 +483,7 @@ async fn erase_wal_cut_inner(
             std::mem::replace(&mut *wal_guard, Arc::new(new_wal))
         };
         old_wal.sealed.store(true, Ordering::SeqCst);
-        let hmac = *old_wal.last_hmac.lock().await;
+        let hmac = *old_wal.last_hmac.lock();
         deps.pending_sealed_wals
             .lock()
             .await

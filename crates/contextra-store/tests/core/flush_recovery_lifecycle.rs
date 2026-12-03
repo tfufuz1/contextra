@@ -14,7 +14,8 @@ async fn test_flush_retry_after_phase3_failure_deletes_sealed_wal_and_no_null_ch
         max_ram_mb: 64,
         tx_timeout: std::time::Duration::from_secs(60),
         compaction: CompactionConfig::default(),
-        encryption_passphrase: None,
+        // Anker gibt es nur mit HMAC-Kette (MFW3, verschlüsselt).
+        encryption_passphrase: Some("anchor-test".to_string()),
         ..Default::default()
     };
 

@@ -10,7 +10,7 @@ use contextra_types::{ContextraError, Result};
 use std::fmt;
 use std::path::Path;
 
-#[cfg(not(loom))]
+#[cfg(not(contextra_loom))]
 use crate::lsm::config::DurabilityMode;
 
 pub(crate) use crate::fsync::fsync_parent_dir;
@@ -80,14 +80,14 @@ pub(crate) type KeepAlive = std::sync::Arc<dyn std::any::Any + Send + Sync>;
 /// Hält `.dirlock` ([`contextra_sys::DirLock`]) und zusätzlich die bisherige Sperrdatei
 /// `LOCK`, damit eine ältere Version nicht parallel auf dasselbe Verzeichnis zugreift.
 /// Beide Dateien bleiben beim `Drop` liegen (`R-4`).
-#[cfg(not(loom))]
+#[cfg(not(contextra_loom))]
 #[derive(Debug)]
 // ANCHOR[contextra-store:ROOT-UTIL-001]
 pub(crate) struct StoreDirLock {
     _locks: Option<(contextra_sys::DirLock, contextra_sys::DirLock)>,
 }
 
-#[cfg(not(loom))]
+#[cfg(not(contextra_loom))]
 impl StoreDirLock {
     /// Versucht genau einmal, das Verzeichnis exklusiv zu sperren.
     ///
@@ -126,7 +126,7 @@ impl StoreDirLock {
 
 /// Prozessweiter Zaehler fuer eindeutige Temp-Dateinamen (`MANIFEST.new.*`, `.wal_integrity_key.tmp.*`).
 ///
-/// Liegt bewusst in `util` und nicht hinter einem `cfg(not(loom))`-Modul, weil produktiver Code
+/// Liegt bewusst in `util` und nicht hinter einem `cfg(not(contextra_loom))`-Modul, weil produktiver Code
 /// in `wal` darauf zugreift. Ein `std`-Atomic ist hier beabsichtigt: der Zaehler ist kein
 /// Synchronisationsprotokoll, und Loom-Atomics sind nicht `const`-initialisierbar.
 static TEMP_FILE_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -140,13 +140,13 @@ pub(crate) fn next_temp_file_counter() -> u64 {
 // Persistierte Formate (SSTable, WAL, Manifest, Journal) werden ausschließlich
 // über diese Helfer dekodiert: Ein zu kurzer Puffer oder eine nicht darstellbare
 // Länge ist Korruption und liefert `ContextraError::Storage`, nie einen Panic.
-// Unter `cfg(loom)` sind nicht alle Verbraucher eingebunden.
+// Unter `cfg(contextra_loom)` sind nicht alle Verbraucher eingebunden.
 
 /// Liefert `buf[start..end]` oder einen `Storage`-Korruptionsfehler.
 ///
 /// # Errors
 /// `ContextraError::Storage`, wenn der Bereich ungültig ist oder über `buf` hinausreicht.
-#[cfg_attr(loom, allow(dead_code))]
+#[cfg_attr(contextra_loom, allow(dead_code))]
 pub(crate) fn slice_at<'a>(
     buf: &'a [u8],
     start: usize,
@@ -165,7 +165,7 @@ pub(crate) fn slice_at<'a>(
 ///
 /// # Errors
 /// `ContextraError::Storage`, wenn `start + N` überläuft oder über `buf` hinausreicht.
-#[cfg_attr(loom, allow(dead_code))]
+#[cfg_attr(contextra_loom, allow(dead_code))]
 pub(crate) fn array_at<const N: usize>(buf: &[u8], start: usize, what: &str) -> Result<[u8; N]> {
     let end = start
         .checked_add(N)
@@ -178,7 +178,7 @@ pub(crate) fn array_at<const N: usize>(buf: &[u8], start: usize, what: &str) -> 
 ///
 /// # Errors
 /// `ContextraError::Storage` bei zu kurzem Puffer.
-#[cfg_attr(loom, allow(dead_code))]
+#[cfg_attr(contextra_loom, allow(dead_code))]
 pub(crate) fn le_u16_at(buf: &[u8], start: usize, what: &str) -> Result<u16> {
     array_at::<2>(buf, start, what).map(u16::from_le_bytes)
 }
@@ -187,7 +187,7 @@ pub(crate) fn le_u16_at(buf: &[u8], start: usize, what: &str) -> Result<u16> {
 ///
 /// # Errors
 /// `ContextraError::Storage` bei zu kurzem Puffer.
-#[cfg_attr(loom, allow(dead_code))]
+#[cfg_attr(contextra_loom, allow(dead_code))]
 pub(crate) fn le_u32_at(buf: &[u8], start: usize, what: &str) -> Result<u32> {
     array_at::<4>(buf, start, what).map(u32::from_le_bytes)
 }
@@ -196,7 +196,7 @@ pub(crate) fn le_u32_at(buf: &[u8], start: usize, what: &str) -> Result<u32> {
 ///
 /// # Errors
 /// `ContextraError::Storage` bei zu kurzem Puffer.
-#[cfg_attr(loom, allow(dead_code))]
+#[cfg_attr(contextra_loom, allow(dead_code))]
 pub(crate) fn le_u64_at(buf: &[u8], start: usize, what: &str) -> Result<u64> {
     array_at::<8>(buf, start, what).map(u64::from_le_bytes)
 }
@@ -206,7 +206,7 @@ pub(crate) fn le_u64_at(buf: &[u8], start: usize, what: &str) -> Result<u64> {
 /// # Errors
 /// `ContextraError::Storage`, wenn der Wert auf dieser Plattform nicht darstellbar ist
 /// (z. B. > 4 GiB auf 32-Bit-Zielen) — das ist für persistierte Längen Korruption.
-#[cfg_attr(loom, allow(dead_code))]
+#[cfg_attr(contextra_loom, allow(dead_code))]
 pub(crate) fn usize_from_u64(v: u64, what: &str) -> Result<usize> {
     usize::try_from(v)
         .map_err(|_| ContextraError::Storage(format!("{what} {v} exceeds platform usize")))
@@ -216,7 +216,7 @@ pub(crate) fn usize_from_u64(v: u64, what: &str) -> Result<usize> {
 ///
 /// Das Modulo wird in `u64` gerechnet; auf 64-Bit-Zielen ist das bit-identisch zu
 /// `(h as usize) % m` (persistierte Bloom-Bitpositionen bleiben kompatibel).
-#[cfg_attr(loom, allow(dead_code))]
+#[cfg_attr(contextra_loom, allow(dead_code))]
 #[inline]
 #[must_use]
 pub(crate) fn hash_index(h: u64, m: usize) -> usize {
@@ -232,7 +232,7 @@ pub(crate) fn hash_index(h: u64, m: usize) -> usize {
 ///
 /// Dokumentierte Sättigung: `NaN` und negative Werte → `0`, Werte ≥ `u64::MAX` → `u64::MAX`,
 /// Nachkommastellen werden abgeschnitten. **Nicht** für persistierte Formate verwenden.
-#[cfg_attr(loom, allow(dead_code))]
+#[cfg_attr(contextra_loom, allow(dead_code))]
 #[inline]
 #[must_use]
 #[expect(
@@ -245,7 +245,7 @@ pub(crate) fn saturating_f64_to_u64(x: f64) -> u64 {
 }
 
 /// Sättigende Konvertierung `f64 → usize` (Semantik wie [`saturating_f64_to_u64`]).
-#[cfg_attr(loom, allow(dead_code))]
+#[cfg_attr(contextra_loom, allow(dead_code))]
 #[inline]
 #[must_use]
 pub(crate) fn saturating_f64_to_usize(x: f64) -> usize {
@@ -253,7 +253,7 @@ pub(crate) fn saturating_f64_to_usize(x: f64) -> usize {
 }
 
 /// Sättigende Konvertierung `u128 → u64` für Dauer-Metriken (z. B. `as_nanos()`).
-#[cfg_attr(loom, allow(dead_code))]
+#[cfg_attr(contextra_loom, allow(dead_code))]
 #[inline]
 #[must_use]
 pub(crate) fn saturating_u128_to_u64(x: u128) -> u64 {

@@ -8,7 +8,7 @@ use std::sync::Arc;
 /// Proof that `commit_mutex` is currently held by the calling task.
 /// Can only be constructed while holding the mutex guard.
 pub struct CommitGuard<'a> {
-    pub(super) _lock: &'a tokio::sync::MutexGuard<'a, ()>,
+    pub(super) _lock: &'a crate::lsm::lock_order::Ranked<tokio::sync::MutexGuard<'a, ()>>,
 }
 
 pub struct LsmState {

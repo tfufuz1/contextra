@@ -1,84 +1,278 @@
 //! # Sperrenregister & Rangbasierte Lock-Hierarchie (Ring 1)
 //!
-//! Formale Definition der globalen Lock-Akquisitionsreihenfolge im LSM-Speicher gemäß
-//! SPEC §3.5, SPEC §5.4, MV-08 und Invariante `INV-LOCK-ORDER-1`:
+//! Verbindliche Rangordnung nach `docs/SPEC.md` §4 `R-5` (`INV-LOCK-ORDER-1`). Sperren
+//! dürfen nur in **strikt aufsteigendem** Rang erworben werden. Gleicher Rang ist nur für
+//! Shard-Sperren und für mehrere WAL-Segmente erlaubt (siehe [`allows_same_rank`]).
 //!
-//! ```text
-//! Dokument-Lock (Intent)
-//!       ↓
-//! Commit-Barriere / commit_mutex
-//!       ↓
-//! Flush-Barriere / flush_mutex
-//!       ↓
-//! Zustands-RwLock (state)
-//!       ↓
-//! Journal / WAL (truncate_lock)
-//!       ↓
-//! Speicherebene (sstables-RwLock)
-//!       ↓
-//! MemTable-Shards (parking_lot::RwLock)
-//! ```
+//! | Rang | Konstante | Instanz |
+//! |---|---|---|
+//! | 100 | [`RANK_FLUSH_MUTEX`] | `LsmStorage::flush_mutex` |
+//! | 150 | [`RANK_ERASURE_KERNEL`] | `StoreErasureKernel::state` |
+//! | 200 | [`RANK_COMMIT_MUTEX`] | `LsmStorage::commit_mutex` |
+//! | 250 | [`RANK_PENDING_COMMIT_QUEUE`] | `LsmStorage::pending_commit_queue` |
+//! | 350 | [`RANK_CATALOG_MUTEX`] | `LsmStorage::catalog_mutex` |
+//! | 400 | [`RANK_STATE_RWLOCK`] | `LsmStorage::state` |
+//! | 450 | [`RANK_WAL_PTR_RWLOCK`] | `LsmStorage::wal` |
+//! | 500 | [`RANK_WAL_TRUNCATE`] | `Wal::truncate_lock` |
+//! | 550 | [`RANK_WAL_HMAC`] | `Wal::last_hmac` |
+//! | 600 | [`RANK_SSTABLES_RWLOCK`] | `LsmStorage::sstables` |
+//! | 700 | [`RANK_MEMTABLE_SHARDS`] | `MemTable::shards` |
+//! | 800 | [`RANK_MANIFEST_MUTEX`] | `Manifest::operation_lock` |
+//! | 850 | [`RANK_DOCUMENT_INTENT`] | `LsmStorage::intent_locks` |
+//! | 900 | [`RANK_OBSERVER_REGISTRY`] | `ObserverRegistry::observers` |
+//! | 950 | [`RANK_BLOCK_CACHE`] | `SieveCacheBackend::state` |
+//! | 960 | [`RANK_ERASURE_GATE`] | `StoreGate::snap` |
 //!
-//! Jede Verletzung dieser Reihenfolge führt zu deterministischen Verklemmungen (Deadlocks).
-//!
-//! # Sperren-Register
-//!
-//! | Rang | Konstante | Primitiv | Feld / Instanz | Haltedauer-Schranke | Begründung |
-//! |---|---|---|---|---|---|
-//! | 100 | [`RANK_DOCUMENT_INTENT`] | `std::sync::Mutex` | `LsmStorage::intent_locks` | < 10 µs (RAM) | Exklusive Reservierung von Schlüsseln vor Commit |
-//! | 200 | [`RANK_COMMIT_MUTEX`] | `tokio::sync::Mutex` | `LsmStorage::commit_mutex` | Dauer des WAL-Appends inkl. fsync (keine feste Schranke, D-26) | Serialisiert Validierung und Transaktions-Commit; beim Group-Commit auch Append, Apply und Sichtbarkeit |
-//! | 300 | [`RANK_FLUSH_MUTEX`] | `tokio::sync::Mutex` | `LsmStorage::flush_mutex` | < 500 ms (I/O Flush) | Verhindert parallele Memtable-Flushes |
-//! | 350 | [`RANK_CATALOG_MUTEX`] | `tokio::sync::Mutex` | `LsmStorage::catalog_mutex` | Katalog-Publish | Serialisiert Manifest- und SSTable-Katalog-Mutationen |
-//! | 400 | [`RANK_STATE_RWLOCK`] | `tokio::sync::RwLock` | `LsmStorage::state` | < 50 µs (Write), < 5 µs (Read) | Schützt aktive/unveränderliche Memtables |
-//! | 500 | [`RANK_WAL_TRUNCATE`] | `tokio::sync::Mutex` | `Wal::truncate_lock` | < 10 ms (I/O Truncate) | Schützt WAL-Größe und Segment-Abschneiden |
-//! | 600 | [`RANK_SSTABLES_RWLOCK`] | `tokio::sync::RwLock` | `LsmStorage::sstables` | < 100 µs (Write), < 10 µs (Read) | Schützt aktive SSTable-Reader-Liste |
-//! | 700 | [`RANK_MEMTABLE_SHARDS`] | `parking_lot::RwLock` | `MemTable::shards` | < 5 µs (RAM) | Schützt BTreeMap-Shards im RAM (nie über `.await`) |
-//! | 800 | [`RANK_MANIFEST_MUTEX`] | `tokio::sync::Mutex` | `Manifest::file` | < 20 ms (I/O Append) | Schützt Manifest-Datei-Appends |
-//! | 900 | [`RANK_OBSERVER_REGISTRY`] | `parking_lot::RwLock` | `ObserverRegistry::observers` | < 5 µs (RAM) | Registrierung von WAL-Beobachtern |
-//! | 950 | [`RANK_BLOCK_CACHE`] | `parking_lot::RwLock` | `SieveCacheBackend::state` | < 2 µs (RAM) | Sharded LRU/SIEVE Cache-Hits und Evictions |
-//!
-//! # Regeln für Sperren
-//! 1. **Kein synchroner Guard über `.await` (`clippy::await_holding_lock`):**
-//!    Guards von `parking_lot` und `std::sync` dürfen niemals über ein `.await` gehalten werden.
-//! 2. **Tokio-Guards mit Zeitschranke:**
-//!    Asynchrone `tokio::sync`-Guards dürfen nur gehalten werden, solange strikte Deadlock-Freiheit
-//!    durch Einhaltung obiger Rangordnung garantiert ist.
+//! Mit `debug_assertions` prüfen [`OrderedMutex`], [`OrderedRwLock`] und [`enter`] die
+//! Ordnung je Task (ohne Task: je Thread). **Grenze:** Ein Guard, der in einen anderen
+//! Task wandert, zählt weiter beim erwerbenden Task; dort entgeht eine Verletzung der
+//! Prüfung. Synchrone Guards dürfen nie über `.await` gehalten werden.
 
-/// Rang 100: Transaktionale Absichtssperren auf Dokument-/Schlüsselebene (`intent_locks`).
-pub const RANK_DOCUMENT_INTENT: u32 = 100;
+use std::ops::{Deref, DerefMut};
+use std::sync::Arc;
 
-/// Rang 150: Erasure-Kernel-Zustandsmutex (`StoreErasureKernel::state`).
+pub const RANK_FLUSH_MUTEX: u32 = 100;
 pub const RANK_ERASURE_KERNEL: u32 = 150;
-
-/// Rang 200: Globaler Commit-Mutex des Stores (`commit_mutex`), entspricht Commit-Barriere.
 pub const RANK_COMMIT_MUTEX: u32 = 200;
-
-/// Rang 300: Flush-Mutex des Stores (`flush_mutex`), serialisiert Flush-Vorgänge.
-pub const RANK_FLUSH_MUTEX: u32 = 300;
-
-/// Rang 350: Katalog-Mutation (`catalog_mutex`), serialisiert Manifest- und RAM-Katalog-Publikation.
+pub const RANK_PENDING_COMMIT_QUEUE: u32 = 250;
 pub const RANK_CATALOG_MUTEX: u32 = 350;
-
-/// Rang 400: LSM-Zustand (`state`), schützt MemTable-Zeiger und unveränderliche MemTables.
 pub const RANK_STATE_RWLOCK: u32 = 400;
-
-/// Rang 500: WAL-Truncate-Sperre (`wal.truncate_lock`), serialisiert Append/Truncate im WAL.
+pub const RANK_WAL_PTR_RWLOCK: u32 = 450;
 pub const RANK_WAL_TRUNCATE: u32 = 500;
-
-/// Rang 600: SSTable-Katalog (`sstables`), schützt die Liste aktiver L0..Ln SSTables.
+pub const RANK_WAL_HMAC: u32 = 550;
 pub const RANK_SSTABLES_RWLOCK: u32 = 600;
-
-/// Rang 700: MemTable-Shards (`MemTable::shards`), atomare RAM-Modifikationen.
 pub const RANK_MEMTABLE_SHARDS: u32 = 700;
-
-/// Rang 800: Manifest-Append-Sperre (`Manifest::file`).
 pub const RANK_MANIFEST_MUTEX: u32 = 800;
-
-/// Rang 900: Observer-Registry-Sperre (`ObserverRegistry::observers`).
+pub const RANK_DOCUMENT_INTENT: u32 = 850;
 pub const RANK_OBSERVER_REGISTRY: u32 = 900;
-
-/// Rang 950: SSTable-Block-Cache-Sperre (`SieveCacheBackend::state`).
 pub const RANK_BLOCK_CACHE: u32 = 950;
-
-/// Rang 960: Erasure-Gate-Snapshot-Sperre (`StoreGate::snap`).
 pub const RANK_ERASURE_GATE: u32 = 960;
+
+/// Alle Ränge in aufsteigender Reihenfolge.
+pub const ALL_RANKS: [u32; 16] = [
+    RANK_FLUSH_MUTEX,
+    RANK_ERASURE_KERNEL,
+    RANK_COMMIT_MUTEX,
+    RANK_PENDING_COMMIT_QUEUE,
+    RANK_CATALOG_MUTEX,
+    RANK_STATE_RWLOCK,
+    RANK_WAL_PTR_RWLOCK,
+    RANK_WAL_TRUNCATE,
+    RANK_WAL_HMAC,
+    RANK_SSTABLES_RWLOCK,
+    RANK_MEMTABLE_SHARDS,
+    RANK_MANIFEST_MUTEX,
+    RANK_DOCUMENT_INTENT,
+    RANK_OBSERVER_REGISTRY,
+    RANK_BLOCK_CACHE,
+    RANK_ERASURE_GATE,
+];
+
+/// Ränge, unter denen mehrere Instanzen gleichzeitig gehalten werden dürfen.
+pub const fn allows_same_rank(rank: u32) -> bool {
+    matches!(
+        rank,
+        RANK_WAL_TRUNCATE | RANK_MEMTABLE_SHARDS | RANK_BLOCK_CACHE
+    )
+}
+
+#[cfg(debug_assertions)]
+mod checker {
+    use std::sync::{Mutex, PoisonError};
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Owner {
+        Task(tokio::task::Id),
+        Thread(std::thread::ThreadId),
+    }
+
+    static HELD: Mutex<Vec<(u64, Owner, u32)>> = Mutex::new(Vec::new());
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+    /// Zeuge einer registrierten Sperre.
+    #[derive(Debug)]
+    pub struct Held(u64);
+
+    pub fn enter(rank: u32) -> Held {
+        let owner = tokio::task::try_id()
+            .map_or_else(|| Owner::Thread(std::thread::current().id()), Owner::Task);
+        let token = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let highest = {
+            let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+            let highest = held
+                .iter()
+                .filter(|(_, o, _)| *o == owner)
+                .map(|(_, _, r)| *r)
+                .max();
+            held.push((token, owner, rank));
+            highest
+        };
+        let witness = Held(token);
+        let ordered =
+            highest.is_none_or(|h| h < rank || (h == rank && super::allows_same_rank(rank)));
+        debug_assert!(
+            ordered,
+            "Lock-Rangverletzung: {rank} angefordert, während {highest:?} gehalten wird"
+        );
+        witness
+    }
+
+    impl Drop for Held {
+        fn drop(&mut self) {
+            HELD.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .retain(|(token, _, _)| *token != self.0);
+        }
+    }
+}
+
+#[cfg(not(debug_assertions))]
+mod checker {
+    /// Zeuge ohne Inhalt im Release-Build.
+    #[derive(Debug)]
+    pub struct Held;
+
+    #[inline(always)]
+    pub fn enter(_rank: u32) -> Held {
+        Held
+    }
+}
+
+pub use checker::{enter, Held};
+
+/// Guard samt Rang-Zeuge. Der Zeuge wird nach dem Guard freigegeben.
+#[derive(Debug)]
+pub struct Ranked<G> {
+    guard: G,
+    _held: Held,
+}
+
+impl<G: Deref> Deref for Ranked<G> {
+    type Target = G::Target;
+    fn deref(&self) -> &Self::Target {
+        &self.guard
+    }
+}
+
+impl<G: DerefMut> DerefMut for Ranked<G> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.guard
+    }
+}
+
+/// Erwirbt eine synchrone Sperre unter Rangprüfung; Zeuge und Guard leben gemeinsam.
+pub fn ranked<G>(rank: u32, acquire: impl FnOnce() -> G) -> Ranked<G> {
+    let held = enter(rank);
+    Ranked {
+        guard: acquire(),
+        _held: held,
+    }
+}
+
+/// `tokio::sync::Mutex` mit festem Rang.
+#[derive(Debug)]
+pub struct OrderedMutex<T> {
+    rank: u32,
+    inner: Arc<tokio::sync::Mutex<T>>,
+}
+
+impl<T> OrderedMutex<T> {
+    pub fn new(rank: u32, value: T) -> Self {
+        Self {
+            rank,
+            inner: Arc::new(tokio::sync::Mutex::new(value)),
+        }
+    }
+
+    pub async fn lock(&self) -> Ranked<tokio::sync::MutexGuard<'_, T>> {
+        let guard = self.inner.lock().await;
+        // Erst nach dem Erwerb prüfen: Futures desselben Tasks (`join!`), die auf dieselbe
+        // Sperre warten, sind keine Verletzung.
+        Ranked {
+            guard,
+            _held: enter(self.rank),
+        }
+    }
+
+    /// Nicht blockierend, kann also nicht verklemmen: keine Rangprüfung.
+    pub fn try_lock(&self) -> Result<tokio::sync::MutexGuard<'_, T>, tokio::sync::TryLockError> {
+        self.inner.try_lock()
+    }
+
+    pub async fn lock_owned(&self) -> Ranked<tokio::sync::OwnedMutexGuard<T>> {
+        let guard = Arc::clone(&self.inner).lock_owned().await;
+        Ranked {
+            guard,
+            _held: enter(self.rank),
+        }
+    }
+}
+
+/// `tokio::sync::RwLock` mit festem Rang.
+#[derive(Debug)]
+pub struct OrderedRwLock<T> {
+    rank: u32,
+    inner: tokio::sync::RwLock<T>,
+}
+
+impl<T> OrderedRwLock<T> {
+    pub fn new(rank: u32, value: T) -> Self {
+        Self {
+            rank,
+            inner: tokio::sync::RwLock::new(value),
+        }
+    }
+
+    pub async fn read(&self) -> Ranked<tokio::sync::RwLockReadGuard<'_, T>> {
+        let guard = self.inner.read().await;
+        Ranked {
+            guard,
+            _held: enter(self.rank),
+        }
+    }
+
+    /// Nicht blockierend, kann also nicht verklemmen: keine Rangprüfung.
+    pub fn try_read(
+        &self,
+    ) -> Result<tokio::sync::RwLockReadGuard<'_, T>, tokio::sync::TryLockError> {
+        self.inner.try_read()
+    }
+
+    pub async fn write(&self) -> Ranked<tokio::sync::RwLockWriteGuard<'_, T>> {
+        let guard = self.inner.write().await;
+        Ranked {
+            guard,
+            _held: enter(self.rank),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ranks_are_strictly_ascending() {
+        assert!(ALL_RANKS.windows(2).all(|w| w[0] < w[1]));
+    }
+
+    #[tokio::test]
+    async fn ascending_acquisition_and_reacquisition_are_accepted() {
+        let low = OrderedMutex::new(RANK_FLUSH_MUTEX, ());
+        let high = OrderedRwLock::new(RANK_STATE_RWLOCK, ());
+        for _ in 0..2 {
+            let _a = low.lock().await;
+            let _b = high.read().await;
+        }
+        let _c = enter(RANK_BLOCK_CACHE);
+        let _d = enter(RANK_BLOCK_CACHE);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "Lock-Rangverletzung")]
+    fn descending_acquisition_is_rejected() {
+        let _high = enter(RANK_STATE_RWLOCK);
+        let _low = enter(RANK_COMMIT_MUTEX);
+    }
+}
