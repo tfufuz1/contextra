@@ -3,6 +3,7 @@
 //! # Zweck
 //! Prüft Serialisierung, Deserialisierung und Integritätsvalidierung nach Wiederanlauf.
 
+use crate::support::at;
 use contextra_graph::test_doubles::InMemoryStorageEngine;
 use contextra_graph::CsrGraph;
 use contextra_ports::{GraphIndex, StorageEngine};
@@ -60,7 +61,7 @@ async fn test_graph_survives_restart() {
             .await
             .unwrap();
         assert_eq!(results.len(), 1);
-        assert_eq!(results[0].0, EntityId::from("produkt_123"));
+        assert_eq!(at(&results, 0).0, EntityId::from("produkt_123"));
     }
 }
 

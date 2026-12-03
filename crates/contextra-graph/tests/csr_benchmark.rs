@@ -3,6 +3,7 @@
 //! # Zweck
 //! Evaluiert Batch-Inserts und Nachbarschaftsabfragen bei ansteigender Knotenzahl.
 
+use crate::support::at;
 use contextra_graph::csr::{CsrGraph, CsrGraphConfig};
 use contextra_ports::GraphIndex;
 use contextra_types::{Edge, Entity, EntityId, TxId};
@@ -168,7 +169,7 @@ async fn test_add_edge_median_latency_10k_nodes_100k_edges() {
     }
 
     latencies_nanos.sort_unstable();
-    let p50_nanos = latencies_nanos[num_edges / 2];
+    let p50_nanos = *at(&latencies_nanos, num_edges / 2);
     let p50_ms = p50_nanos as f64 / 1_000_000.0;
 
     println!(

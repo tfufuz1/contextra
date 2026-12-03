@@ -7,6 +7,7 @@
 
 #![expect(clippy::unwrap_used)]
 
+use crate::support::at;
 use contextra_graph::cascade::{
     cascade_invalidate_edges_for_superseded_doc, cascade_invalidate_hyperedges_for_superseded_doc,
 };
@@ -138,7 +139,7 @@ async fn test_characterize_hyperedge_supersession_cascade() {
         .unwrap();
 
     assert_eq!(report.invalidated.len(), 1);
-    assert_eq!(report.invalidated[0], he_id);
+    assert_eq!(*at(&report.invalidated, 0), he_id);
 
     // Nach Supersession: Hyperkante existiert nicht mehr im aktiven Dokument-Set
     assert!(graph.hyperedges_for_doc(doc_v1).is_empty());

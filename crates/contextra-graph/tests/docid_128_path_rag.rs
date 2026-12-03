@@ -3,6 +3,7 @@
 //! # Zweck
 //! Sichert die fehlerfreie Adressierung und Pfadbildung bei Verwendung breiter Dokumenten-Identifikatoren.
 
+use crate::support::at;
 use contextra_graph::path_rag::{GraphPath, PathGraph, PathRAGEngine};
 use contextra_types::{DocId, EntityId};
 use std::collections::HashMap;
@@ -50,7 +51,7 @@ fn test_path_rag_to_rrf_signal_docid_conversion_and_sorting() {
     // Scores should be sorted descending
     for i in 1..signal.len() {
         assert!(
-            signal[i - 1].1 >= signal[i].1,
+            at(&signal, i - 1).1 >= at(&signal, i).1,
             "RRF signal must be sorted descending by score"
         );
     }

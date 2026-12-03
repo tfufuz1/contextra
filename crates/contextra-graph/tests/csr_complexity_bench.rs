@@ -3,6 +3,7 @@
 //! # Zweck
 //! Bestätigt die theoretischen Komplexitätsgrenzen O(1) und O(deg) experimentell.
 
+use crate::support::at;
 use contextra_graph::csr::{CsrGraph, CsrGraphConfig};
 use contextra_ports::GraphIndex;
 use contextra_types::{Entity, EntityId};
@@ -126,11 +127,11 @@ async fn bench_amortized_1m_edge_inserts() {
     // Sort for percentiles
     latencies_nanos.sort_unstable();
 
-    let p50 = latencies_nanos[total_inserts * 50 / 100];
-    let p95 = latencies_nanos[total_inserts * 95 / 100];
-    let p99 = latencies_nanos[total_inserts * 99 / 100];
-    let p99_9 = latencies_nanos[total_inserts * 999 / 1000];
-    let p99_99 = latencies_nanos[total_inserts * 9999 / 10000];
+    let p50 = *at(&latencies_nanos, total_inserts * 50 / 100);
+    let p95 = *at(&latencies_nanos, total_inserts * 95 / 100);
+    let p99 = *at(&latencies_nanos, total_inserts * 99 / 100);
+    let p99_9 = *at(&latencies_nanos, total_inserts * 999 / 1000);
+    let p99_99 = *at(&latencies_nanos, total_inserts * 9999 / 10000);
     let max = *latencies_nanos.last().unwrap();
 
     println!("Total Edges Inserted: {}", total_inserts);

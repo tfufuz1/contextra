@@ -3,6 +3,7 @@
 //! # Zweck
 //! Verifiziert Zero-Copy-Eigenschaften und Vermeidung redundanter Heap-Allokationen.
 
+use crate::support::at;
 use contextra_graph::csr::EdgeType;
 use contextra_graph::hyperedge::{HyperEdge, HyperEdgeId, RoleBinding, RoleId};
 use contextra_types::EntityId;
@@ -39,5 +40,5 @@ fn test_hyperedge_payload_sharing_arc_ptr_eq() {
 
     assert_eq!(edge1.participants.len(), 3);
     assert_eq!(edge2.participants.len(), 3);
-    assert_eq!(edge1.participants[0], bindings[0]);
+    assert_eq!(at(&edge1.participants, 0), at(&bindings, 0));
 }
