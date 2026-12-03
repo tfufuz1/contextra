@@ -84,7 +84,7 @@ impl HnswScanner {
             .docs
             .iter()
             .any(|d| !matches!(d, DocScope::Set { .. }));
-        let mut target_docs: BTreeSet<u64> = BTreeSet::new();
+        let mut target_docs = BTreeSet::new();
         for doc_scope in &scope.docs {
             if let DocScope::Set { docs, .. } = doc_scope {
                 for d in docs {

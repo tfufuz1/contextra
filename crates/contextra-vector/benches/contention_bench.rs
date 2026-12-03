@@ -55,7 +55,7 @@ fn build_index() -> Arc<HnswIndex> {
         let tx = TxId::new(1);
         for i in 1..=PRELOAD {
             index
-                .insert(tx, DocId::new(i), &vector_for(i))
+                .insert(tx, DocId::from(i), &vector_for(i))
                 .await
                 .expect("preload insert");
         }
@@ -96,7 +96,7 @@ fn run_case(writers: usize) {
                 while !stop.load(Ordering::Relaxed) {
                     let id = base + k;
                     let tx = TxId::new(next_tx.fetch_add(1, Ordering::Relaxed));
-                    idx.insert(tx, DocId::new(id), &vector_for(id))
+                    idx.insert(tx, DocId::from(id), &vector_for(id))
                         .await
                         .expect("writer insert");
                     idx.commit(tx).await.expect("writer commit");
@@ -104,7 +104,7 @@ fn run_case(writers: usize) {
                     if k >= 1 {
                         let old = base + k - 1;
                         let tx2 = TxId::new(next_tx.fetch_add(1, Ordering::Relaxed));
-                        idx.delete(tx2, DocId::new(old))
+                        idx.delete(tx2, DocId::from(old))
                             .await
                             .expect("writer delete");
                         idx.commit(tx2).await.expect("writer delete commit");

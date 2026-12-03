@@ -115,6 +115,7 @@ fn make_doc_id(id: u64) -> DocId {
 #[cfg(feature = "docid-128")]
 #[tokio::test]
 async fn test_h1_docid_u128_hnsw_collision_safety() -> Result<()> {
+    use contextra_vector::ExternalId;
     let config = HnswConfig {
         dimension: 4,
         m: 16,

@@ -65,7 +65,7 @@ async fn test_persistence_section_mutation_matrix() {
     for i in 1..=60u64 {
         let f = i as f32;
         index
-            .insert(tx, DocId::new(i), &[f, f * 0.5, f * 0.25, 1.0])
+            .insert(tx, DocId::from(i), &[f, f * 0.5, f * 0.25, 1.0])
             .await
             .unwrap();
     }

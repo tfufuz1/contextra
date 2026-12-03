@@ -123,7 +123,9 @@ async fn run_recall_test(
         let hnsw_results = index.search(&query, k).await?;
         let hits = hnsw_results
             .iter()
-            .filter(|r| ground_truth_set.contains(&(r.doc_id.inner() as u64)))
+            .filter(|r| {
+                u64::try_from(r.doc_id.inner()).is_ok_and(|raw| ground_truth_set.contains(&raw))
+            })
             .count();
 
         total_recall += hits as f64 / k as f64;

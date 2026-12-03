@@ -6,12 +6,20 @@ impl TryFrom<contextra_types::DocId> for local::DocId {
     type Error = VectorError;
 
     fn try_from(d: contextra_types::DocId) -> Result<Self, Self::Error> {
-        let value = u128::from(d.0);
+        #[cfg(feature = "docid-128")]
+        {
+            Ok(Self(d.0))
+        }
         #[cfg(not(feature = "docid-128"))]
-        let value = u64::try_from(value).map_err(|_| {
-            VectorError::InvalidInput("workspace DocId exceeds vector's configured width".into())
-        })?;
-        Ok(Self(value))
+        {
+            let value = u128::from(d.0);
+            let value = u64::try_from(value).map_err(|_| {
+                VectorError::InvalidInput(
+                    "workspace DocId exceeds vector's configured width".into(),
+                )
+            })?;
+            Ok(Self(value))
+        }
     }
 }
 
@@ -19,11 +27,18 @@ impl TryFrom<local::DocId> for contextra_types::DocId {
     type Error = VectorError;
 
     fn try_from(d: local::DocId) -> Result<Self, Self::Error> {
-        contextra_types::DocId::try_from(u128::from(d.0)).map_err(|error| {
-            VectorError::InvalidInput(format!(
-                "vector DocId cannot be represented by workspace types: {error}"
-            ))
-        })
+        #[cfg(feature = "docid-128")]
+        {
+            Ok(contextra_types::DocId::from(d.0))
+        }
+        #[cfg(not(feature = "docid-128"))]
+        {
+            contextra_types::DocId::try_from(u128::from(d.0)).map_err(|error| {
+                VectorError::InvalidInput(format!(
+                    "vector DocId cannot be represented by workspace types: {error}"
+                ))
+            })
+        }
     }
 }
 

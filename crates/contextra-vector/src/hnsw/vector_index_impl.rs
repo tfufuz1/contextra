@@ -810,10 +810,11 @@ impl Index<ExternalId, [f32]> for HnswIndex {
                 DistanceMetric::DotProduct => -final_dist,
             };
 
-            results.push(ScoredPoint {
-                id: ExternalId(u128::from(doc_id.inner())),
-                score,
-            });
+            #[cfg(feature = "docid-128")]
+            let ext_id = ExternalId(doc_id.inner());
+            #[cfg(not(feature = "docid-128"))]
+            let ext_id = ExternalId(u128::from(doc_id.inner()));
+            results.push(ScoredPoint { id: ext_id, score });
         }
 
         // Deterministisches Tie-Breaking: Höherer Score zuerst, bei Gleichstand ExternalId aufsteigend
