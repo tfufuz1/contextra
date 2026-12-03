@@ -5,7 +5,6 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::indexing_slicing,
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss
 )]
@@ -76,3 +75,4 @@ mod source_doc_ids_populated;
 mod star_expansion_equals_clique;
 #[path = "supersession_characterization_tests.rs"]
 mod supersession_characterization_tests;
+mod support;

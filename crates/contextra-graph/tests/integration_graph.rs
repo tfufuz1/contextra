@@ -3,6 +3,7 @@
 //! # Zweck
 //! Deckt den Ablauf aus Knotenregistrierung, Kantenmutation, PageRank und Persistenz ab.
 
+use crate::support::at;
 use contextra_graph::CsrGraph;
 use contextra_ports::GraphIndex;
 use contextra_types::{Edge, Entity, EntityId, TxId};
@@ -40,12 +41,12 @@ async fn test_graph_integration_pipeline() {
 
     assert_eq!(results.len(), 2);
     // Highest weight should be first (ChildA / 20)
-    assert_eq!(results[0].0, EntityId::new(20));
-    assert_eq!(results[1].0, EntityId::new(30));
+    assert_eq!(at(&results, 0).0, EntityId::new(20));
+    assert_eq!(at(&results, 1).0, EntityId::new(30));
 
     // Decayed weight validation
     assert!(
-        results[0].1 > results[1].1,
+        at(&results, 0).1 > at(&results, 1).1,
         "Scoring must be proportional to weight"
     );
 }
@@ -127,7 +128,7 @@ async fn test_bitemporal_graph_time_travel_integration() {
         .await
         .unwrap();
     assert_eq!(res_2024.len(), 1, "Contract active in 2024");
-    assert_eq!(res_2024[0].0, id_contractor);
+    assert_eq!(at(&res_2024, 0).0, id_contractor);
 
     // 3. System time tx1, Business time in 2026 (after contract) -> NOT visible
     let res_2026 = graph

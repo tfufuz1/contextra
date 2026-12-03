@@ -8,6 +8,7 @@
 //! - Handgerechnete Graphen: Absolute Toleranz `TOL_HAND = 1e-4`
 //! - Zufallsgraphen gegen unabhängige Power-Iteration: Absolute Toleranz `TOL_RANDOM = 1e-3`
 
+use crate::support::{at, at_mut};
 use contextra_graph::CsrGraph;
 use contextra_ports::GraphIndex;
 use contextra_types::{Edge, Entity, EntityId, PprAlgorithm, PprConfig, TxId};
@@ -146,7 +147,7 @@ fn compute_reference_power_iteration(
     }
     let restart_prob = 1.0 / (seeds.len() as f32);
     for &s in seeds {
-        p[s] = restart_prob;
+        *at_mut(&mut p, s) = restart_prob;
     }
 
     for _ in 0..max_iter {
@@ -155,23 +156,23 @@ fn compute_reference_power_iteration(
         // Dangling mass sum (nodes with out_degree == 0 distribute to teleport targets)
         let mut dangling_sum = 0.0f32;
         for u in 0..num_nodes {
-            if adj_list[u].is_empty() {
-                dangling_sum += p[u];
+            if at(adj_list, u).is_empty() {
+                dangling_sum += at(&p, u);
             }
         }
 
         let teleport_factor = (1.0 - alpha) + alpha * dangling_sum;
         for &s in seeds {
-            next_p[s] += teleport_factor * restart_prob;
+            *at_mut(&mut next_p, s) += teleport_factor * restart_prob;
         }
 
         // Kantenübertragung
         for u in 0..num_nodes {
-            let out_deg = adj_list[u].len();
-            if out_deg > 0 && p[u] > 0.0 {
-                let share = (alpha * p[u]) / (out_deg as f32);
-                for &v in &adj_list[u] {
-                    next_p[v] += share;
+            let out_deg = at(adj_list, u).len();
+            if out_deg > 0 && *at(&p, u) > 0.0 {
+                let share = (alpha * at(&p, u)) / (out_deg as f32);
+                for &v in at(adj_list, u) {
+                    *at_mut(&mut next_p, v) += share;
                 }
             }
         }
@@ -245,8 +246,8 @@ async fn test_ppr_differential_against_power_iteration_fixed_seeds() {
         for _ in 0..num_edges {
             let u = rng.next_range(num_nodes);
             let v = rng.next_range(num_nodes);
-            if u != v && !adj[u].contains(&v) {
-                adj[u].push(v);
+            if u != v && !at(&adj, u).contains(&v) {
+                at_mut(&mut adj, u).push(v);
                 graph
                     .add_edge(
                         tx,

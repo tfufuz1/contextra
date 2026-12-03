@@ -5,6 +5,7 @@
 
 #![expect(clippy::unwrap_used)]
 
+use crate::support::at;
 use contextra_graph::csr::{CsrGraph, EdgeType};
 use contextra_graph::hyperedge::{
     ConsolidationNodesGuard, HyperEdge, HyperEdgeId, RoleBinding, RoleId,
@@ -46,9 +47,9 @@ fn test_hyperedge_compact_race() {
                 let guard = ConsolidationNodesGuard::acquire(&[e1, e2, e3]);
 
                 let bindings = vec![
-                    RoleBinding::new(ROLE_1, guard.entities()[0]),
-                    RoleBinding::new(ROLE_2, guard.entities()[1]),
-                    RoleBinding::new(ROLE_3, guard.entities()[2]),
+                    RoleBinding::new(ROLE_1, *at(guard.entities(), 0)),
+                    RoleBinding::new(ROLE_2, *at(guard.entities(), 1)),
+                    RoleBinding::new(ROLE_3, *at(guard.entities(), 2)),
                 ];
 
                 let he = HyperEdge::new(he_id, EdgeType::Default, bindings, 1.0)

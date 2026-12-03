@@ -15,7 +15,7 @@
 | --- | --- | --- |
 | `P-03` Deep-Clone | **OFFEN:** `InnerWriteGuard::drop` klont bei `changed` das gesamte `GraphInner` (`(*self.guard).clone()`), `O(E·(N+E))`. Messung: `hyperedge_2ary_insert` 233,7 ms (1k/3k) → 7,73 s (5k/15k) = **33,1×**; `binary_edge_insert` 6,62 ms → 236,0 ms (20k/60k) = **35,6×**; `binary_edge_regression` PARTIAL (>1800 s) | `src/csr/inner/mod.rs:176-181` |
 | `P-04` `.expect()` | **OFFEN:** 3× in `cow.rs` | `src/csr/inner/cow.rs:176,183,278` |
-| Clippy | **ROT:** `lib` 94, `lib test` 850 Fehler (`indexing_slicing`, `expect`) | `cargo clippy -p contextra-graph --all-targets` |
+| Clippy | **GRÜN** (2026-12-03, `F1.1`): 0 Befunde mit `--all-targets`; Ausnahme für `src`-Testmodule siehe `K-025` | `cargo clippy -p contextra-graph --all-targets` |
 | `stress__graph` | **3 FAIL + 1 TIMEOUT** (Release-Build) | `test_sentinel_txid_zero_debug_assert_panics`, `test_wallclock_txid_debug_assert_panics` (`debug_assert!` fehlt im Release), 1 Wanduhr-Assert (`context_tests.rs:780`), 1 TIMEOUT |
 | `san__tsan__graph` | **TIMEOUT 20 min + 2 FAIL** | `cascade::tests::test_cascade_invalidate_hyperedges_high_fanout` (`cascade.rs:754`), `test_hub_node_1m_neighbors_bfs_capped` (`graph_index_tests.rs:492`) |
 | Panic-Fläche | **587** Stellen (556 `unwrap`, 31 `expect`) im Nicht-Test-Code | `logs/037_panic_flaeche.log` |
@@ -26,7 +26,7 @@
 
 ## §2 Offene Arbeitspakete
 
-- [ ] **`F1.1` — Clippy-Nullstand (94 lib + 850 lib-test)**
+- [x] **`F1.1` — Clippy-Nullstand (94 lib + 850 lib-test)**
   - **Findings:** `G-01`, `P-04` (Teil) · **Depends on:** – · **Scope:** `src/**`, `tests/**` (mechanisch)
   - **Spezifikation:** Slice-Zugriffe über `get(..)`/`get_mut(..)` mit typisiertem `GraphError`-Pfad (nie `unwrap`/`expect`); in Tests statt `[]` → `get(..).ok_or(..)?` mit `-> Result<(), Box<dyn Error>>` oder zentrale Test-Helfer (`tests/support`), **keine** pauschalen `#![allow(clippy::indexing_slicing)]` im Produktionspfad (für `#[cfg(test)]`-Module ist ein modulweites `#![cfg_attr(test, allow(clippy::indexing_slicing))]` zulässig, wenn `clippy.toml` Tests nicht ausnimmt und die Entscheidung in `KNOWLEDGE.md` steht).
   - **Gate:** `cargo clippy -p contextra-graph --all-targets --locked -- -D warnings` = 0.

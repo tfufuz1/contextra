@@ -3,6 +3,7 @@
 //! # Zweck
 //! Garantiert, dass gelöschte Kanten keine inkonsistenten Referenzen auf Knoten im System hinterlassen.
 
+use crate::support::value;
 use contextra_graph::CsrGraph;
 use contextra_ports::GraphIndex;
 use contextra_types::{Edge, Entity, EntityId, PprConfig, TxId};
@@ -93,7 +94,7 @@ async fn test_ppr_graph_1_single_dangling_node() {
 
     // (b) Non-dangling nodes must retain non-zero, differentiated scores
     for i in 1..=9 {
-        let score = score_map[&EntityId::new(i)];
+        let score = *value(&score_map, &EntityId::new(i));
         assert!(
             score > 0.01,
             "Non-dangling Node {i} must retain meaningful score, got {score}"
@@ -102,10 +103,10 @@ async fn test_ppr_graph_1_single_dangling_node() {
 
     // Check score differentiation (max / min among non-dangling nodes)
     let min_core_score = (1..=9)
-        .map(|i| score_map[&EntityId::new(i)])
+        .map(|i| *value(&score_map, &EntityId::new(i)))
         .fold(f32::INFINITY, f32::min);
     let max_core_score = (1..=9)
-        .map(|i| score_map[&EntityId::new(i)])
+        .map(|i| *value(&score_map, &EntityId::new(i)))
         .fold(f32::NEG_INFINITY, f32::max);
 
     println!(
@@ -183,8 +184,8 @@ async fn test_ppr_graph_2_extreme_90_percent_dangling_nodes() {
     );
 
     // (b) Core non-dangling nodes 1 and 2 must retain distinct positive scores (no score collapse)
-    let s1 = score_map[&EntityId::new(1)];
-    let s2 = score_map[&EntityId::new(2)];
+    let s1 = *value(&score_map, &EntityId::new(1));
+    let s2 = *value(&score_map, &EntityId::new(2));
     assert!(
         s1 > 0.05,
         "Seed Node 1 must retain significant score despite 90% dangling graph, got {s1}"
@@ -196,7 +197,7 @@ async fn test_ppr_graph_2_extreme_90_percent_dangling_nodes() {
 
     // Dangling nodes should also have positive scores redistributed from teleportation
     for i in 3..=20 {
-        let score = score_map[&EntityId::new(i)];
+        let score = *value(&score_map, &EntityId::new(i));
         assert!(
             score > 0.0,
             "Dangling Node {i} must receive positive score, got {score}"
@@ -272,7 +273,7 @@ async fn test_ppr_graph_3_group_of_dangling_nodes() {
 
     // (b) Score collapse check
     for i in 1..=9 {
-        let score = score_map[&EntityId::new(i)];
+        let score = *value(&score_map, &EntityId::new(i));
         assert!(
             score > 0.01,
             "Core Node {i} must maintain positive score, got {score}"
@@ -280,7 +281,7 @@ async fn test_ppr_graph_3_group_of_dangling_nodes() {
     }
 
     for i in 10..=12 {
-        let score = score_map[&EntityId::new(i)];
+        let score = *value(&score_map, &EntityId::new(i));
         assert!(
             score > 0.005,
             "Dangling Group Node {i} must receive rank mass, got {score}"

@@ -6,6 +6,7 @@
 //! - Bit flips across valid serialized entity & edge payloads
 //! - Recovery and graceful handling (no panics, fail-closed / skip corrupt records).
 
+use crate::support::at_mut;
 use bytes::Bytes;
 use contextra_graph::csr::{CsrGraph, PersistedEdgePayload};
 use contextra_ports::{BoxFuture, StorageEngine, StorageStats};
@@ -237,7 +238,7 @@ async fn test_bit_flip_fuzz_simulation_on_serialized_payloads() {
     for byte_idx in 0..serialized.len() {
         for bit in 0..8 {
             let mut mutated = serialized.clone();
-            mutated[byte_idx] ^= 1 << bit;
+            *at_mut(&mut mutated, byte_idx) ^= 1 << bit;
 
             // Deserialization must either succeed (yielding an Entity) or return an Err, never panic
             let _ = bincode::deserialize::<Entity>(&mutated);
@@ -257,7 +258,7 @@ async fn test_bit_flip_fuzz_simulation_on_serialized_payloads() {
     for byte_idx in 0..edge_bytes.len() {
         for bit in 0..8 {
             let mut mutated = edge_bytes.clone();
-            mutated[byte_idx] ^= 1 << bit;
+            *at_mut(&mut mutated, byte_idx) ^= 1 << bit;
 
             let _ = bincode::deserialize::<PersistedEdgePayload>(&mutated);
         }

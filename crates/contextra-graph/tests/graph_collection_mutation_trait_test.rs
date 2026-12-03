@@ -3,6 +3,7 @@
 //! # Zweck
 //! Überprüft kollektionsbezogene Graphänderungen, Fehlerrückgaben und Rollback-Verhalten.
 
+use crate::support::at;
 use contextra_graph::CsrGraph;
 use contextra_ports::graph::{
     GraphCollectionMutation, GraphMutationError, HyperEdgeId, RoleBinding, RoleId,
@@ -50,12 +51,12 @@ fn test_csr_graph_collection_mutation_via_dyn_trait() {
     // Verify entity index lookup on the graph
     let entity1_hyperedges = graph.hyperedges_for_entity(entity1);
     assert_eq!(entity1_hyperedges.len(), 1);
-    assert_eq!(entity1_hyperedges[0].inner(), hyperedge_id.inner());
+    assert_eq!(at(&entity1_hyperedges, 0).inner(), hyperedge_id.inner());
 
     // Verify doc_id lookup on the graph
     let doc_hyperedges = graph.hyperedges_for_doc(doc_id);
     assert_eq!(doc_hyperedges.len(), 1);
-    assert_eq!(doc_hyperedges[0].inner(), hyperedge_id.inner());
+    assert_eq!(at(&doc_hyperedges, 0).inner(), hyperedge_id.inner());
 
     // 3. Invalid mutation through trait (< 2 participants) expecting InsufficientParticipants error
     let invalid_bindings = vec![RoleBinding::new(RoleId::new(1), entity1)];

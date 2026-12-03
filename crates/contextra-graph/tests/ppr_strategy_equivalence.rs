@@ -2,6 +2,7 @@
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
+use crate::support::at;
 use contextra_graph::csr::CsrGraph;
 use contextra_ports::graph_index::GraphIndex;
 use contextra_types::{Edge, Entity, EntityId, PprAlgorithm, PprConfig, TxId};
@@ -99,8 +100,8 @@ async fn test_ppr_strategy_top_k_equivalence_and_tie_breaking() {
 
     // Verify tie-breaking: if two elements have identical score, EntityId MUST be strictly ascending
     for window in results_fp.windows(2) {
-        let (e_a, score_a) = window[0];
-        let (e_b, score_b) = window[1];
+        let (e_a, score_a) = *at(window, 0);
+        let (e_b, score_b) = *at(window, 1);
 
         if (score_a - score_b).abs() < f32::EPSILON {
             assert!(
