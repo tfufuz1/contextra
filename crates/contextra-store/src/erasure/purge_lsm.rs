@@ -59,6 +59,74 @@ pub(crate) struct StoreDeps {
     pub segment_counter: Arc<AtomicU64>,
     /// Lebensdauer-Anteil des Stores für Flusher rotierter WAL-Segmente (WP-L1).
     pub keep_alive: crate::util::KeepAlive,
+    /// Spawner für abbruchsichere Commit-Abschnitte (WP-T2).
+    pub spawner: crate::lsm::lifetime::StoreSpawner,
+}
+
+/// Wartet auf einen abbruchsicheren Commit-Abschnitt.
+async fn finish<T>(
+    handle: tokio::task::JoinHandle<Result<T, ErasureError>>,
+) -> Result<T, ErasureError> {
+    handle
+        .await
+        .map_err(|e| ErasureError::Io(format!("erasure commit task failed: {e}")))?
+}
+
+/// Ersetzt (`Some`) bzw. entfernt (`None`) `old` in Manifest und Reader-Liste und entsorgt
+/// die alte Datei. `false`, wenn `old` inzwischen nicht mehr aktiv ist.
+///
+/// `catalog_mutex` wird bis nach der Entsorgung gehalten: Ein nachfolgender Tick sieht den
+/// Tausch damit erst, wenn die alte Datei gelöscht oder in der Pending-Liste vermerkt ist.
+async fn commit_swap(
+    deps: StoreDeps,
+    pending: Arc<PendingDelete>,
+    old: Arc<SstableReader>,
+    replacement: Option<(PathBuf, Arc<SstableReader>)>,
+) -> Result<bool, ErasureError> {
+    let _catalog = deps.catalog_mutex.lock().await;
+    let Some(pos) = deps
+        .sstables
+        .read()
+        .await
+        .iter()
+        .position(|current| Arc::ptr_eq(current, &old))
+    else {
+        return Ok(false);
+    };
+    let old_path = old.file_path().to_path_buf();
+    let entry = match &replacement {
+        Some((added, _)) => ManifestEntry::Replace {
+            removed: vec![old_path.clone()],
+            added: added.clone(),
+            added_max_tx: old.metadata().max_tx_id,
+        },
+        None => ManifestEntry::Remove {
+            path: old_path.clone(),
+        },
+    };
+    deps.manifest
+        .append(&entry)
+        .await
+        .map_err(|e| ErasureError::Io(e.to_string()))?;
+    {
+        let mut ssts = deps.sstables.write().await;
+        match replacement {
+            Some((_, reader)) => {
+                if let Some(slot) = ssts.get_mut(pos) {
+                    *slot = reader;
+                }
+            }
+            None => {
+                ssts.remove(pos);
+            }
+        }
+    }
+    deps.block_cache.evict_file(old.file_id());
+    let uuid_sidecar = PathBuf::from(format!("{}.uuid", old_path.display()));
+    pending
+        .remove_after_commit(&[old_path, uuid_sidecar])
+        .await?;
+    Ok(true)
 }
 
 /// Entfernt alle vom `EraseFilter` verworfenen Versionen aus der aktiven und allen
@@ -132,7 +200,7 @@ pub(crate) async fn erase_compact_tick(
     deps: &StoreDeps,
     job: CompactTickJob<'_>,
     cx: &PurgeCx<'_>,
-    pending: &PendingDelete,
+    pending: &Arc<PendingDelete>,
     journal: &tokio::sync::Mutex<crate::erasure::KernelState>,
 ) -> Result<(Option<Cursor>, u64, u64), ErasureError> {
     let CompactTickJob {
@@ -143,7 +211,11 @@ pub(crate) async fn erase_compact_tick(
         reserve_bytes,
         attempt,
     } = job;
-    let all_ssts = deps.sstables.read().await.clone();
+    // Unter `catalog_mutex`: wartet einen noch laufenden Tausch eines abgebrochenen Ticks ab.
+    let all_ssts = {
+        let _catalog = deps.catalog_mutex.lock().await;
+        deps.sstables.read().await.clone()
+    };
     let mut candidates: Vec<Arc<SstableReader>> = all_ssts
         .into_iter()
         .filter(|sst| sstable_overlaps_filter(sst, scope, collapse))
@@ -273,33 +345,14 @@ pub(crate) async fn erase_compact_tick(
             drop(builder);
             let _rm = deps.io.remove_file(&tmp_path).await;
 
-            let _catalog = deps.catalog_mutex.lock().await;
-            let pos = deps
-                .sstables
-                .read()
-                .await
-                .iter()
-                .position(|current| Arc::ptr_eq(current, sst));
-            let committed = if let Some(pos) = pos {
-                deps.manifest
-                    .append(&ManifestEntry::Remove {
-                        path: old_path.clone(),
-                    })
-                    .await
-                    .map_err(|e| ErasureError::Io(e.to_string()))?;
-                deps.sstables.write().await.remove(pos);
-                true
-            } else {
-                false
-            };
-            drop(_catalog);
-
+            let committed = finish(deps.spawner.run_to_completion(commit_swap(
+                deps.clone(),
+                Arc::clone(pending),
+                Arc::clone(sst),
+                None,
+            )))
+            .await?;
             if committed {
-                deps.block_cache.evict_file(sst.file_id());
-                let uuid_sidecar = PathBuf::from(format!("{}.uuid", old_path.display()));
-                pending
-                    .remove_after_commit(&[old_path, uuid_sidecar])
-                    .await?;
                 units_committed = units_committed.saturating_add(1);
                 bytes_freed = bytes_freed.saturating_add(old_size);
             }
@@ -326,30 +379,13 @@ pub(crate) async fn erase_compact_tick(
             .map_err(|e| ErasureError::Io(e.to_string()))?,
         );
 
-        let _catalog = deps.catalog_mutex.lock().await;
-        let pos = deps
-            .sstables
-            .read()
-            .await
-            .iter()
-            .position(|current| Arc::ptr_eq(current, sst));
-        let committed = if let Some(pos) = pos {
-            deps.manifest
-                .append(&ManifestEntry::Replace {
-                    removed: vec![old_path.clone()],
-                    added: final_path.clone(),
-                    added_max_tx: sst.metadata().max_tx_id,
-                })
-                .await
-                .map_err(|e| ErasureError::Io(e.to_string()))?;
-            if let Some(slot) = deps.sstables.write().await.get_mut(pos) {
-                *slot = new_reader;
-            }
-            true
-        } else {
-            false
-        };
-        drop(_catalog);
+        let committed = finish(deps.spawner.run_to_completion(commit_swap(
+            deps.clone(),
+            Arc::clone(pending),
+            Arc::clone(sst),
+            Some((final_path.clone(), new_reader)),
+        )))
+        .await?;
 
         if !committed {
             // Konkurrenz mit regulärer Compaction (R3): Ausgabe löschen, nächster Durchlauf.
@@ -357,12 +393,6 @@ pub(crate) async fn erase_compact_tick(
             last_cursor_name = Some(old_name);
             continue;
         }
-
-        deps.block_cache.evict_file(sst.file_id());
-        let uuid_sidecar = PathBuf::from(format!("{}.uuid", old_path.display()));
-        pending
-            .remove_after_commit(&[old_path, uuid_sidecar])
-            .await?;
 
         units_committed = units_committed.saturating_add(1);
         bytes_freed = bytes_freed.saturating_add(old_size.saturating_sub(meta.file_size));
@@ -402,6 +432,23 @@ pub(crate) async fn erase_compact_tick(
 /// Führt den WAL-Schnitt aus: Memtable-Retain, erzwungene Rotation / gefilterter Flush,
 /// Entfernen aller versiegelten WAL-Segmente über `PendingDelete` (§7.4).
 pub(crate) async fn erase_wal_cut(
+    deps: &StoreDeps,
+    filter: &EraseFilter,
+    pending: &Arc<PendingDelete>,
+) -> Result<(u64, u64), ErasureError> {
+    // Als Ganzes abbruchsicher: Rotation, Flush, Manifest-`Add` und Entsorgung ändern
+    // Platte und Speicher gemeinsam.
+    let owned = deps.clone();
+    let filter = filter.clone();
+    let pending = Arc::clone(pending);
+    finish(
+        deps.spawner
+            .run_to_completion(async move { erase_wal_cut_inner(&owned, &filter, &pending).await }),
+    )
+    .await
+}
+
+async fn erase_wal_cut_inner(
     deps: &StoreDeps,
     filter: &EraseFilter,
     pending: &PendingDelete,

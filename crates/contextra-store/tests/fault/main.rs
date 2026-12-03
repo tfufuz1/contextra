@@ -27,6 +27,8 @@ mod fsync_timeout_rollback;
 mod group_commit_fault_injection;
 mod group_commit_flush_race;
 #[cfg(feature = "test-hooks")]
+mod group_commit_follower_cancel;
+#[cfg(feature = "test-hooks")]
 mod group_commit_follower_timeout_chain;
 mod group_commit_overlapping_batch_rollback;
 mod group_commit_test;
