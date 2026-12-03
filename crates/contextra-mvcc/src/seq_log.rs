@@ -20,7 +20,7 @@
 // NICHT-OFFENSICHTLICH: Compaction prunt Einträge erst wenn delete_seq < min_active_seqno.
 // SIEHE AUCH: rules/tag_taxonomy.md, DECISIONS.md (ADR-024)
 
-use std::sync::Arc;
+use contextra_sync::StdArc;
 use std::time::Duration;
 
 use contextra_ports::{Clock, SystemClock};
@@ -146,7 +146,7 @@ pub struct SequenceLog {
     /// Konfigurierte Maximaldauer für aktive Snapshot-Pins (Standard: 5 Minuten).
     max_pin_duration: Duration,
     /// Abstrakte Systemuhr zur Ermittlung monoton steigender Nanosekunden.
-    clock: Arc<dyn Clock>,
+    clock: StdArc<dyn Clock>,
 }
 
 impl std::fmt::Debug for SequenceLog {
@@ -171,12 +171,12 @@ impl SequenceLog {
     /// Erstellt ein neues, leeres `SequenceLog` mit der Standard-Systemuhr [`SystemClock`]
     /// und einer maximalen Pin-Dauer von 5 Minuten.
     pub fn new() -> Self {
-        Self::with_clock(Arc::new(SystemClock::new()))
+        Self::with_clock(StdArc::new(SystemClock::new()))
     }
 
     /// Erstellt ein neues, leeres `SequenceLog` mit einer benutzerdefinierten Implementierung
     /// des [`Clock`]-Ports (z. B. `ManualClock` in deterministischen Tests).
-    pub fn with_clock(clock: Arc<dyn Clock>) -> Self {
+    pub fn with_clock(clock: StdArc<dyn Clock>) -> Self {
         Self {
             entries: Vec::new(),
             pinned_snapshots: ahash::AHashMap::default(),
@@ -201,16 +201,16 @@ impl SequenceLog {
                 (self.0)()
             }
         }
-        Self::with_clock(Arc::new(ClosureClock(time_fn)))
+        Self::with_clock(StdArc::new(ClosureClock(time_fn)))
     }
 
     /// Gibt eine Referenz auf den aktiven [`Clock`]-Port zurück.
-    pub fn clock(&self) -> &Arc<dyn Clock> {
+    pub fn clock(&self) -> &StdArc<dyn Clock> {
         &self.clock
     }
 
     /// Ersetzt die aktive [`Clock`]-Instanz für dieses Log.
-    pub fn set_clock(&mut self, clock: Arc<dyn Clock>) {
+    pub fn set_clock(&mut self, clock: StdArc<dyn Clock>) {
         self.clock = clock;
     }
 
@@ -486,11 +486,12 @@ impl SequenceLog {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(contextra_loom)))]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
     use contextra_testkit::ManualClock;
+    use std::sync::Arc;
 
     // Prüft die O(1)-Sichtbarkeitsprüfung eines einzelnen SeqLogEntry-Eintrags an verschiedenen Grenzwerten.
     #[test]

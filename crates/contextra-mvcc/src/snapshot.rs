@@ -35,7 +35,7 @@ use crate::types::{TenantId, TOMBSTONE_BIT};
 use contextra_ports::{Clock, SystemClock};
 use contextra_sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
-    Arc, Mutex,
+    Arc, Mutex, StdArc,
 };
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -176,19 +176,25 @@ struct SnapshotMeta {
 /// - `next_id`: Deterministischer, strikt monotoner Zähler ab `1` für eindeutige [`RegistrationId`]s.
 /// - `clock`: Zeitport zur Erfassung der Haltedauer aktiver Snapshots.
 /// - `config`: Konfigurierte Kapazitäts- und Altersgrenzen.
+#[derive(Clone)]
 pub struct SnapshotRegistry {
+    inner: Arc<Inner>,
+}
+
+/// Geteilter Zustand hinter dem [`SnapshotRegistry`]-Handle.
+struct Inner {
     active: Mutex<BTreeMap<u64, Vec<SnapshotMeta>>>,
     min_active_seqno: AtomicU64,
     next_id: AtomicU64,
-    clock: Arc<dyn Clock>,
-    config: SnapshotRegistryConfig,
+    clock: StdArc<dyn Clock>,
+    config: Mutex<SnapshotRegistryConfig>,
 }
 
 impl std::fmt::Debug for SnapshotRegistry {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SnapshotRegistry")
-            .field("active", &self.active)
-            .field("min_active_seqno", &self.min_active_seqno)
+            .field("active", &self.inner.active)
+            .field("min_active_seqno", &self.inner.min_active_seqno)
             .finish()
     }
 }
@@ -202,22 +208,24 @@ impl Default for SnapshotRegistry {
 impl SnapshotRegistry {
     /// Erstellt eine neue, leere Snapshot-Registry mit Standard-[`SystemClock`] und Standardkonfiguration.
     pub fn new() -> Self {
-        Self::with_clock(Arc::new(SystemClock::new()))
+        Self::with_clock(StdArc::new(SystemClock::new()))
     }
 
     /// Erstellt eine neue Snapshot-Registry mit benutzerdefiniertem [`Clock`]-Port (für Tests).
-    pub fn with_clock(clock: Arc<dyn Clock>) -> Self {
+    pub fn with_clock(clock: StdArc<dyn Clock>) -> Self {
         Self::with_clock_and_config(clock, SnapshotRegistryConfig::default())
     }
 
     /// Erstellt eine neue Snapshot-Registry mit benutzerdefiniertem [`Clock`]-Port und Konfiguration.
-    pub fn with_clock_and_config(clock: Arc<dyn Clock>, config: SnapshotRegistryConfig) -> Self {
+    pub fn with_clock_and_config(clock: StdArc<dyn Clock>, config: SnapshotRegistryConfig) -> Self {
         Self {
-            active: Mutex::new(BTreeMap::new()),
-            min_active_seqno: AtomicU64::new(u64::MAX),
-            next_id: AtomicU64::new(1),
-            clock,
-            config,
+            inner: Arc::new(Inner {
+                active: Mutex::new(BTreeMap::new()),
+                min_active_seqno: AtomicU64::new(u64::MAX),
+                next_id: AtomicU64::new(1),
+                clock,
+                config: Mutex::new(config),
+            }),
         }
     }
 
@@ -235,22 +243,22 @@ impl SnapshotRegistry {
                 (self.0)()
             }
         }
-        Self::with_clock(Arc::new(ClosureClock(time_fn)))
+        Self::with_clock(StdArc::new(ClosureClock(time_fn)))
     }
 
     /// Liefert eine Referenz auf den aktiven Zeitport ([`Clock`]).
-    pub fn clock(&self) -> &Arc<dyn Clock> {
-        &self.clock
+    pub fn clock(&self) -> &StdArc<dyn Clock> {
+        &self.inner.clock
     }
 
     /// Liefert die aktuelle Konfiguration der Registry.
     pub fn config(&self) -> SnapshotRegistryConfig {
-        self.config
+        *self.inner.config.lock()
     }
 
     /// Setzt eine neue Konfiguration für die Registry.
     pub fn set_config(&mut self, config: SnapshotRegistryConfig) {
-        self.config = config;
+        *self.inner.config.lock() = config;
     }
 
     /// Liefert die Untergrenze für Garbage Collection (älteste aktive Snapshot-Sequenz).
@@ -264,23 +272,19 @@ impl SnapshotRegistry {
     ///
     /// Im Gegensatz zu `register` schlägt diese Methode fail-closed mit `ContextraError::LimitExceeded` fehl,
     /// wenn die konfigurierte Maximalanzahl aktiver Snapshots (`max_active_snapshots`) erreicht ist.
-    pub fn try_register(self: &Arc<Self>, seq_no: u64) -> Result<SnapshotGuard> {
-        let now_nanos = self.clock.monotonic_nanos();
+    pub fn try_register(&self, seq_no: u64) -> Result<SnapshotGuard> {
+        let now_nanos = self.inner.clock.monotonic_nanos();
         self.try_register_at(seq_no, now_nanos)
     }
 
     /// Versucht, einen Lese-Snapshot zu einem expliziten Nanosekunden-Zeitstempel zu registrieren.
-    pub fn try_register_at(self: &Arc<Self>, seq_no: u64, at_nanos: u64) -> Result<SnapshotGuard> {
+    pub fn try_register_at(&self, seq_no: u64, at_nanos: u64) -> Result<SnapshotGuard> {
         self.try_register_for_tenant_at(None, seq_no, at_nanos)
     }
 
     /// Versucht, einen Lese-Snapshot für einen bestimmten Mandanten zu registrieren.
-    pub fn try_register_for_tenant(
-        self: &Arc<Self>,
-        tenant: TenantId,
-        seq_no: u64,
-    ) -> Result<SnapshotGuard> {
-        let now_nanos = self.clock.monotonic_nanos();
+    pub fn try_register_for_tenant(&self, tenant: TenantId, seq_no: u64) -> Result<SnapshotGuard> {
+        let now_nanos = self.inner.clock.monotonic_nanos();
         self.try_register_for_tenant_at(Some(tenant), seq_no, now_nanos)
     }
 
@@ -292,7 +296,7 @@ impl SnapshotRegistry {
         seq_no: u64,
         at_nanos: u64,
     ) -> (RegistrationId, Arc<AtomicBool>) {
-        let id = RegistrationId(self.next_id.fetch_add(1, Ordering::Relaxed));
+        let id = RegistrationId(self.inner.next_id.fetch_add(1, Ordering::Relaxed));
         let revoked = Arc::new(AtomicBool::new(false));
         active.entry(seq_no).or_default().push(SnapshotMeta {
             id,
@@ -301,18 +305,18 @@ impl SnapshotRegistry {
             created_at: at_nanos,
             revoked: Arc::clone(&revoked),
         });
-        self.update_min(active);
+        self.inner.update_min(active);
         (id, revoked)
     }
 
     fn register_guard_unbounded(
-        self: &Arc<Self>,
+        &self,
         tenant: Option<TenantId>,
         seq_no: u64,
         at_nanos: u64,
     ) -> SnapshotGuard {
         let seq_no = seq_no & !TOMBSTONE_BIT;
-        let mut active = self.active.lock();
+        let mut active = self.inner.active.lock();
         let (id, revoked) = self.insert_meta_locked(
             &mut active,
             RegistrationKind::Guard,
@@ -321,7 +325,7 @@ impl SnapshotRegistry {
             at_nanos,
         );
         SnapshotGuard {
-            registry: self.clone(),
+            registry: Arc::clone(&self.inner),
             id,
             seq_no,
             tenant,
@@ -331,21 +335,22 @@ impl SnapshotRegistry {
 
     /// Versucht, einen Lese-Snapshot für einen Mandanten zu einem expliziten Zeitstempel zu registrieren.
     pub fn try_register_for_tenant_at(
-        self: &Arc<Self>,
+        &self,
         tenant: Option<TenantId>,
         seq_no: u64,
         at_nanos: u64,
     ) -> Result<SnapshotGuard> {
         let seq_no = seq_no & !TOMBSTONE_BIT;
-        let mut active = self.active.lock();
+        let max_active = self.config().max_active_snapshots;
+        let mut active = self.inner.active.lock();
 
         let total_active: usize = active.values().map(|v| v.len()).sum();
-        if total_active >= self.config.max_active_snapshots {
+        if total_active >= max_active {
             return Err(ContextraError::limit_exceeded(
-                self.config.max_active_snapshots,
+                max_active,
                 format!(
                     "Snapshot registry capacity exceeded ({} active snapshots >= max {})",
-                    total_active, self.config.max_active_snapshots
+                    total_active, max_active
                 ),
             ));
         }
@@ -358,7 +363,7 @@ impl SnapshotRegistry {
             at_nanos,
         );
         Ok(SnapshotGuard {
-            registry: self.clone(),
+            registry: Arc::clone(&self.inner),
             id,
             seq_no,
             tenant,
@@ -374,20 +379,20 @@ impl SnapshotRegistry {
     /// ### Ablauf:
     /// 1. Zeitstempel über die Systemuhr erfassen.
     /// 2. Delegieren an [`SnapshotRegistry::register_at`].
-    pub fn register(self: &Arc<Self>, seq_no: u64) -> SnapshotGuard {
-        let now_nanos = self.clock.monotonic_nanos();
+    pub fn register(&self, seq_no: u64) -> SnapshotGuard {
+        let now_nanos = self.inner.clock.monotonic_nanos();
         self.register_at(seq_no, now_nanos)
     }
 
     /// Registriert einen Lese-Snapshot für einen bestimmten Mandanten.
-    pub fn register_for_tenant(self: &Arc<Self>, tenant: TenantId, seq_no: u64) -> SnapshotGuard {
-        let now_nanos = self.clock.monotonic_nanos();
+    pub fn register_for_tenant(&self, tenant: TenantId, seq_no: u64) -> SnapshotGuard {
+        let now_nanos = self.inner.clock.monotonic_nanos();
         self.register_for_tenant_at(tenant, seq_no, now_nanos)
     }
 
     /// Registriert einen Lese-Snapshot für einen bestimmten Mandanten mit explizitem Zeitstempel.
     pub fn register_for_tenant_at(
-        self: &Arc<Self>,
+        &self,
         tenant: TenantId,
         seq_no: u64,
         at_nanos: u64,
@@ -396,20 +401,20 @@ impl SnapshotRegistry {
     }
 
     /// Registriert einen Lese-Snapshot mit explizitem Zeitstempel ohne Mandantenzuordnung.
-    pub fn register_at(self: &Arc<Self>, seq_no: u64, at_nanos: u64) -> SnapshotGuard {
+    pub fn register_at(&self, seq_no: u64, at_nanos: u64) -> SnapshotGuard {
         self.register_guard_unbounded(None, seq_no, at_nanos)
     }
 
     /// Liefert die kleinste Sequenznummer aller derzeit aktiven Snapshots (`u64::MAX`, falls keine aktiv).
     #[inline]
     pub fn min_active_seqno(&self) -> u64 {
-        self.min_active_seqno.load(Ordering::Acquire)
+        self.inner.min_active_seqno.load(Ordering::Acquire)
     }
 
     /// Liefert die kleinste Snapshot-Sequenznummer als `Option<u64>` (ohne Sentinel).
     #[inline]
     pub fn min_read_snapshot(&self) -> Option<u64> {
-        let val = self.min_active_seqno.load(Ordering::Acquire);
+        let val = self.inner.min_active_seqno.load(Ordering::Acquire);
         if val == u64::MAX {
             None
         } else {
@@ -468,7 +473,7 @@ impl SnapshotRegistry {
         }
 
         let upper = (range.end - 1).min(gated_seq);
-        let mut active = self.active.lock();
+        let mut active = self.inner.active.lock();
         let mut revoked = 0usize;
         let mut retained_tenantless = 0usize;
         let mut retained_min_seq: Option<u64> = None;
@@ -498,7 +503,7 @@ impl SnapshotRegistry {
         }
 
         if revoked > 0 {
-            self.update_min(&active);
+            self.inner.update_min(&active);
         }
 
         RevokeReport {
@@ -520,8 +525,8 @@ impl SnapshotRegistry {
         if limit == 0 {
             return Vec::new();
         }
-        let now_nanos = self.clock.monotonic_nanos();
-        let active = self.active.lock();
+        let now_nanos = self.inner.clock.monotonic_nanos();
+        let active = self.inner.active.lock();
         let mut blockers = Vec::with_capacity(limit.min(active.len()));
 
         'outer: for (&seq, metas) in active.range(..=up_to) {
@@ -546,20 +551,20 @@ impl SnapshotRegistry {
     ///
     /// Muss manuell über [`SnapshotRegistry::unpin`] wieder freigegeben werden.
     pub fn pin(&self, seq_no: u64) {
-        let now_nanos = self.clock.monotonic_nanos();
+        let now_nanos = self.inner.clock.monotonic_nanos();
         self.pin_at(seq_no, now_nanos);
     }
 
     /// Pinnt eine Sequenznummer für einen Mandanten bezogen auf die aktuelle Systemuhr.
     pub fn pin_for_tenant(&self, tenant: TenantId, seq_no: u64) {
-        let now_nanos = self.clock.monotonic_nanos();
+        let now_nanos = self.inner.clock.monotonic_nanos();
         self.pin_for_tenant_at(tenant, seq_no, now_nanos);
     }
 
     /// Pinnt eine Sequenznummer für einen Mandanten zu einem expliziten Zeitstempel.
     pub fn pin_for_tenant_at(&self, tenant: TenantId, seq_no: u64, at_nanos: u64) {
         let seq_no = seq_no & !TOMBSTONE_BIT;
-        let mut active = self.active.lock();
+        let mut active = self.inner.active.lock();
         self.insert_meta_locked(
             &mut active,
             RegistrationKind::Pin,
@@ -572,7 +577,7 @@ impl SnapshotRegistry {
     /// Pinnt eine Sequenznummer zu einem expliziten Zeitstempel.
     pub fn pin_at(&self, seq_no: u64, at_nanos: u64) {
         let seq_no = seq_no & !TOMBSTONE_BIT;
-        let mut active = self.active.lock();
+        let mut active = self.inner.active.lock();
         self.insert_meta_locked(&mut active, RegistrationKind::Pin, None, seq_no, at_nanos);
     }
 
@@ -583,7 +588,7 @@ impl SnapshotRegistry {
     /// Pin für `seq_no`, ist der Aufruf ein No-op.
     pub fn unpin(&self, seq_no: u64) {
         let seq_no = seq_no & !TOMBSTONE_BIT;
-        let mut active = self.active.lock();
+        let mut active = self.inner.active.lock();
         if let Some(metas) = active.get_mut(&seq_no) {
             if let Some((pos, _)) = metas
                 .iter()
@@ -595,23 +600,7 @@ impl SnapshotRegistry {
                 if metas.is_empty() {
                     active.remove(&seq_no);
                 }
-                self.update_min(&active);
-            }
-        }
-    }
-
-    // Interne Freigabe ausschließlich über die eindeutige RegistrationId.
-    // Wird die ID nicht gefunden (bereits entzogen oder gereapt), ist dies ein No-op.
-    pub(crate) fn release_by_id(&self, seq_no: u64, id: RegistrationId) {
-        let seq_no = seq_no & !TOMBSTONE_BIT;
-        let mut active = self.active.lock();
-        if let Some(metas) = active.get_mut(&seq_no) {
-            if let Some(pos) = metas.iter().position(|m| m.id == id) {
-                metas.swap_remove(pos);
-                if metas.is_empty() {
-                    active.remove(&seq_no);
-                }
-                self.update_min(&active);
+                self.inner.update_min(&active);
             }
         }
     }
@@ -621,7 +610,7 @@ impl SnapshotRegistry {
     /// Liefert `Some((seq_no, duration))` oder `None`, falls aktuell keine Snapshots aktiv sind.
     /// Dient der Diagnose von "hängenden" Lese-Transaktionen, die die Garbage Collection blockieren.
     pub fn longest_active_pin_at(&self, now_nanos: u64) -> Option<(u64, Duration)> {
-        let active = self.active.lock();
+        let active = self.inner.active.lock();
         let mut longest: Option<(u64, Duration)> = None;
 
         for (&seq_no, metas) in active.iter() {
@@ -642,7 +631,7 @@ impl SnapshotRegistry {
 
     /// Findet den am längsten aktiven Snapshot bezogen auf die aktuelle Systemuhr.
     pub fn longest_active_pin(&self) -> Option<(u64, Duration)> {
-        self.longest_active_pin_at(self.clock.monotonic_nanos())
+        self.longest_active_pin_at(self.inner.clock.monotonic_nanos())
     }
 
     /// Bereinigt überalterte Registrierungen gemäß [`ReapPolicy`] bezogen auf `now_nanos`.
@@ -663,7 +652,7 @@ impl SnapshotRegistry {
             .map(|d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX));
 
         let mut reaped = Vec::new();
-        let mut active = self.active.lock();
+        let mut active = self.inner.active.lock();
         let mut seqs_to_remove = Vec::new();
 
         for (&seq, metas) in active.iter_mut() {
@@ -698,7 +687,7 @@ impl SnapshotRegistry {
         }
 
         if !reaped.is_empty() {
-            self.update_min(&active);
+            self.inner.update_min(&active);
             reaped.sort_by_key(|r| (r.seq, r.age));
         }
 
@@ -717,7 +706,7 @@ impl SnapshotRegistry {
     pub fn reap_expired_pins_at(&self, max_pin_duration: Duration, now_nanos: u64) -> Vec<u64> {
         let max_nanos = u64::try_from(max_pin_duration.as_nanos()).unwrap_or(u64::MAX);
         let mut expired_seqs = Vec::new();
-        let mut active = self.active.lock();
+        let mut active = self.inner.active.lock();
 
         let mut seqs_to_remove = Vec::new();
         for (&seq_no, metas) in active.iter_mut() {
@@ -739,7 +728,7 @@ impl SnapshotRegistry {
             active.remove(&seq);
         }
 
-        self.update_min(&active);
+        self.inner.update_min(&active);
         expired_seqs.sort_unstable();
         expired_seqs.dedup();
         expired_seqs
@@ -748,8 +737,26 @@ impl SnapshotRegistry {
     /// Bereinigt alle überalterten Snapshot-Pins und Guards bezogen auf die aktuelle Uhrzeit
     /// (ohne Bericht, nur Tests; neue Aufrufer nutzen [`SnapshotRegistry::reap_expired`]).
     pub fn reap_expired_pins(&self, max_pin_duration: Duration) -> Vec<u64> {
-        let now_nanos = self.clock.monotonic_nanos();
+        let now_nanos = self.inner.clock.monotonic_nanos();
         self.reap_expired_pins_at(max_pin_duration, now_nanos)
+    }
+}
+
+impl Inner {
+    // Interne Freigabe ausschließlich über die eindeutige RegistrationId.
+    // Wird die ID nicht gefunden (bereits entzogen oder gereapt), ist dies ein No-op.
+    pub(crate) fn release_by_id(&self, seq_no: u64, id: RegistrationId) {
+        let seq_no = seq_no & !TOMBSTONE_BIT;
+        let mut active = self.active.lock();
+        if let Some(metas) = active.get_mut(&seq_no) {
+            if let Some(pos) = metas.iter().position(|m| m.id == id) {
+                metas.swap_remove(pos);
+                if metas.is_empty() {
+                    active.remove(&seq_no);
+                }
+                self.update_min(&active);
+            }
+        }
     }
 
     // Aktualisiert die atomare minimale Sequenznummer.
@@ -767,7 +774,7 @@ impl SnapshotRegistry {
 /// Hält einen Snapshot in der [`SnapshotRegistry`] gepinnt, solange die Instanz existiert.
 /// Beim Verlassen des Gültigkeitsbereichs (`Drop`) wird der Snapshot automatisch deregistriert.
 pub struct SnapshotGuard {
-    registry: Arc<SnapshotRegistry>,
+    registry: Arc<Inner>,
     id: RegistrationId,
     seq_no: u64,
     tenant: Option<TenantId>,
@@ -802,7 +809,7 @@ impl Drop for SnapshotGuard {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(contextra_loom)))]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
@@ -983,7 +990,7 @@ mod tests {
     fn test_snapshot_panic_free_safety() {
         let registry = Arc::new(SnapshotRegistry::new());
         assert_eq!(registry.min_active_seqno(), u64::MAX);
-        registry.release_by_id(12345, RegistrationId(999_999));
+        registry.inner.release_by_id(12345, RegistrationId(999_999));
         registry.unpin(12345);
         assert_eq!(registry.min_active_seqno(), u64::MAX);
     }
@@ -1609,11 +1616,11 @@ mod tests {
                         let id = match tenant {
                             Some(t) => {
                                 registry.pin_for_tenant(t, seq);
-                                RegistrationId(registry.next_id.load(Ordering::Relaxed) - 1)
+                                RegistrationId(registry.inner.next_id.load(Ordering::Relaxed) - 1)
                             }
                             None => {
                                 registry.pin(seq);
-                                RegistrationId(registry.next_id.load(Ordering::Relaxed) - 1)
+                                RegistrationId(registry.inner.next_id.load(Ordering::Relaxed) - 1)
                             }
                         };
                         ref_map.insert(

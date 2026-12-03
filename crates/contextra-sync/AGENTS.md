@@ -23,8 +23,8 @@
 
 ## 3. Harte Regeln
 - `#![forbid(unsafe_code)]`; keine internen Workspace-Abhängigkeiten.
-- Jeder neue Re-Export braucht ein identisches `cfg(loom)`-Gegenstück ohne Poisoning.
+- Jeder neue Re-Export braucht ein identisches `cfg(contextra_loom)`-Gegenstück ohne Poisoning.
 
 ## 4. Definition of Done (DoD)
-1. `cargo fmt --all --check`, `cargo clippy -p contextra-sync --all-targets -- -D warnings`, `cargo test -p contextra-sync --locked` und `RUSTFLAGS="--cfg loom" cargo check -p contextra-sync --locked` grün.
+1. `cargo fmt --all --check`, `cargo clippy -p contextra-sync --all-targets -- -D warnings`, `cargo test -p contextra-sync --locked` und `RUSTFLAGS="--cfg contextra_loom" cargo check -p contextra-sync --locked` grün.
 2. Alle 5 Markdown-Dateien synchronisiert.

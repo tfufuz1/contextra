@@ -6,7 +6,7 @@
 - **DEC-01 (Synchron & `tokio`-frei, Ring 0/B):** `contextra-mvcc` bleibt vollständig synchron ohne Async-Runtime; alle Locks sind kurzlebig und werden niemals über `.await`-Grenzen gehalten (`capabilities.toml`, `docs/SPEC.md` §3.1).
 - **DEC-02 (Fail-Closed SSI-Coarsening, `INV-MVCC-SSI-1`):** Bei Überschreiten von `DEFAULT_MAX_TRACKED_COMMIT_KEYS` (`1_000_000`) werden älteste `SeqBucket::Exact`-Einträge über sortierte LCP-Extraktion (`coarsen_keys_to_prefixes`) in `SeqBucket::Coarsened` überführt. Garantiert 0 % False Negatives (konservative False Positives zulässig).
 - **DEC-03 (Lock-freies Snapshot-Minimum via `AtomicU64`):** `SnapshotRegistry::min_active_seqno` wird via `Ordering::Acquire`/`Release` gepflegt (`u64::MAX` bei 0 aktiven Snapshots). Query-Pfade dürfen niemals `u64::MAX` als Lese-Snapshot nutzen; Compaction nutzt `min_for_compaction(current_seq)` (`docs/SPEC.md` P3).
-- **DEC-04 (Loom-fähige Snapshot-Primitives):** `snapshot.rs` nutzt `contextra_sync::{Arc, Mutex, atomic::*}`, damit `tests/loom_snapshot_registry.rs` unter `RUSTFLAGS="--cfg loom"` alle Interleavings prüfen kann (`docs/SPEC.md` §8.1).
+- **DEC-04 (Loom-fähige Primitives, E-44):** Alle Module nutzen `contextra_sync`; `RUSTFLAGS="--cfg contextra_loom"` schaltet auf Loom (`docs/SPEC.md` §8.1). `SnapshotRegistry` ist ein `Clone`-Handle auf `Arc<Inner>` (Looms `Arc` erlaubt keine `self: &Arc<Self>`-Receiver). Grenztypen bleiben auch unter Loom nicht instrumentiert: `StdArc` (von außen gereichte `Arc`s, `Arc<dyn Port>`) und `StdRwLock` (Metrik-Sink-Zelle aus `store`). `config` liegt in einem eigenen Blatt-Mutex, der nie unter `active` genommen wird. Std-basierte Unit-Tests sind unter Loom ausgeblendet.
 - **DEC-05 (Prefix-Tracking für Range-Scans, `S-05`):** `ReadSet::record_prefix` ist der verbindliche Mechanismus gegen Phantom-Reads; `LsmStorage::scan_prefix_tracked` (`docs/SPEC.md` §6.4) muss `ReadSet::record_prefix` aufrufen.
 - **DEC-06 (Determinismus über `Clock` & Sortierung):** Timeouts (`tx_timeout`), Pin-Alter (`max_pin_duration`) und Coarsening nutzen injizierbare `Arc<dyn Clock>` bzw. explizite Sortierung, niemals `std::time::Instant::now()` direkt oder nicht-deterministische Hash-Iterationen im Entscheidungs-Output.
 
@@ -15,10 +15,10 @@
 lib.rs (Re-Exports & Crate-Doku)
  ├── seq_log.rs   (imports: contextra_ports::Clock, crate::types)
  ├── snapshot.rs  (imports: contextra_ports::Clock, contextra_sync, crate::{error, types})
- ├── ssi.rs       (imports: seq_log::SequenceLog, snapshot::SnapshotRegistry, contextra_ports::{Clock, MetricsSink}, parking_lot::RwLock, ahash)
- └── tx_buffer.rs (imports: ssi::ReadSet, contextra_ports::Clock, parking_lot::RwLock, ahash, serde)
+ ├── ssi.rs       (imports: seq_log::SequenceLog, snapshot::SnapshotRegistry, contextra_ports::{Clock, MetricsSink}, contextra_sync, ahash)
+ └── tx_buffer.rs (imports: ssi::ReadSet, contextra_ports::Clock, contextra_sync, ahash, serde)
 ```
-- **Interne Exporte:** `snapshot::release_by_id` (`pub(crate)`) für `SnapshotGuard::drop`.
+- **Interne Exporte:** `snapshot::Inner::release_by_id` (`pub(crate)`) für `SnapshotGuard::drop`.
 - **Verbotene Abhängigkeiten:**
   - Keine Zyklus-Abhängigkeiten zwischen `ssi.rs` und `tx_buffer.rs` (`tx_buffer` nutzt nur `ssi::ReadSet`, `ssi` kennt `tx_buffer` nicht).
   - `seq_log.rs` und `snapshot.rs` bleiben unabhängig von `tx_buffer.rs` und `ssi.rs`.
@@ -54,8 +54,8 @@ lib.rs (Re-Exports & Crate-Doku)
 ## 5. Interne Schnittstellen-Tabelle
 | Komponente | Datei | Interne Signatur / Struktur | Invariante | Aufrufer im Crate |
 |---|---|---|---|---|
-| `SnapshotRegistry` | `src/snapshot.rs` | `pub(crate) fn release_by_id(&self, seq_no: u64, id: RegistrationId)` | Idempotent bei bereits reaped/revoked Guard; aktualisiert `min_active_seqno` unter `active`-Mutex | `SnapshotGuard::drop` |
-| `SnapshotRegistry` | `src/snapshot.rs` | `fn recompute_min_active_locked(&self, map: &BTreeMap<u64, Vec<SnapshotMeta>>)` | `min_active_seqno == map.keys().next().copied().unwrap_or(u64::MAX)` | `register*`, `release_by_id`, `unpin`, `reap_expired*`, `revoke_covering*` |
+| `Inner` | `src/snapshot.rs` | `pub(crate) fn release_by_id(&self, seq_no: u64, id: RegistrationId)` | Idempotent bei bereits reaped/revoked Guard; aktualisiert `min_active_seqno` unter `active`-Mutex | `SnapshotGuard::drop` |
+| `Inner` | `src/snapshot.rs` | `fn update_min(&self, active: &BTreeMap<u64, Vec<SnapshotMeta>>)` | `min_active_seqno == erster Schlüssel oder u64::MAX` | alle Mutationen der Registry |
 | `TxBuffer` | `src/tx_buffer.rs` | `fn shard_idx(&self, tx: TxId) -> usize`, `fn key_shard_idx(&self, key: &[u8]) -> usize` | Deterministischer Index `< shards.len()` | Alle `TxBuffer`-Methoden |
 | `TxBuffer` | `src/tx_buffer.rs` | `fn track_key_stage`, `fn untrack_key_ops_kv` | Bereinigt leere Key-Einträge aus `KeyShard::staged` | `stage_kv`, `drain_kv`, `discard_kv` |
 | `CommittedWrites` | `src/ssi.rs` | `fn coarsen_keys_to_prefixes(keys: &[Vec<u8>], max_prefixes: usize) -> Vec<Vec<u8>>` | `INV-MVCC-SSI-1`: Jeder Original-Key startet mit mindestens einem Ergebnis-Präfix | `CommittedWrites::maybe_coarsen` |

@@ -9,23 +9,14 @@
 ## §1 Verifizierter Ist-Stand
 | Befund | Status | Beleg |
 | --- | --- | --- |
-| `B-06` Loom-Build `E0658` | **OFFEN:** `self: &Arc<Self>`-Receiver (`SnapshotRegistry::{try_register,try_register_at,register,register_for_tenant,register_at,…}`) sind mit `contextra_sync::Arc` (= `loom::sync::Arc` unter `--cfg loom`) nicht stabil (`arbitrary_self_types`); zusätzlich 2× `E0308` ⇒ `loom__engine` & `loom__store` brechen bereits beim Kompilieren von `contextra-mvcc` | `src/snapshot.rs:266-398`, `logs/101..108_loom__*.log` |
-| `B-06` `loom__mvcc` `E0432` | **OFFEN:** `--cfg loom` aktiviert **tokios eigenes** `cfg(loom)` (`unresolved import crate::sync::AtomicWaker`); Workspace setzt `check-cfg = ['cfg(loom)']` (`Cargo.toml:113`) | `Cargo.toml:27-33`, `logs/…loom__mvcc.log` |
+| `B-06` Loom-Build | **BEHOBEN** (2026-12-03, `--cfg contextra_loom`, E-44) | `tests/loom_snapshot_registry.rs` |
 | Clippy | `--all-targets -D warnings` Exit 0 (2026-12-03, Basis `abd2b820e`) | `verify.sh -p contextra-mvcc --nextest` |
 | TSan | **PASS** (129 Tests) | Inventar §1.3 |
 
 ## §2 Offene Arbeitspakete
 
-- [ ] **`WP-02a` (`R1.2`) — Loom-Build reparieren (`B-06`)**
-  - **Scope:** `src/snapshot.rs`, `src/**` (Importe `contextra_sync`), `Cargo.toml`, `tests/loom_snapshot_registry.rs`, Workspace-`Cargo.toml` (`check-cfg`), `crates/contextra-sync`, `tools/contextra_bench_all.py` (RUSTFLAGS)
-  - **Spezifikation:**
-    1. **Receiver:** `SnapshotRegistry` wird zu dünnem Handle `struct SnapshotRegistry { inner: Arc<Inner> }` (`Clone`); alle Methoden nehmen `&self`; `SnapshotGuard` hält `Arc<Inner>` (geklont aus `self.inner`). Keine `self: &Arc<Self>`-Receiver mehr. Bestehende Aufrufe auf `Arc<SnapshotRegistry>` kompilieren unverändert (Auto-Deref). Falls Workspace-Konsumenten `Arc<SnapshotRegistry>` brauchen: `Arc::new(registry)` bleibt gültig.
-    2. **Loom-Cfg:** eigenes Cfg `contextra_loom` statt `loom` (`RUSTFLAGS="--cfg contextra_loom"`), damit tokio/andere Fremd-Crates nicht in ihren Loom-Modus kippen. `contextra-sync`: `#[cfg(contextra_loom)]` ↔ `loom::sync`; `[target.'cfg(contextra_loom)'.dependencies] loom`; `check-cfg` im Workspace auf `cfg(contextra_loom)` erweitern; Runner (`loom__*`-Schritte) und CI-Env anpassen. Loom-Tests setzen `LOOM_MAX_PREEMPTIONS` explizit.
-    3. Die 2× `E0308` (Typ-Mismatch `std::sync::Arc` vs. `contextra_sync::Arc`) durch durchgängige `contextra_sync`-Importe beheben (`rg "std::sync::(Arc|atomic)" crates/contextra-mvcc/src` = 0).
-  - **Gate:** `loom__mvcc`, `loom__engine` (mvcc-Anteil kompiliert), `loom__store` (mvcc-Anteil) bauen und laufen; `./scripts/verify.sh -p contextra-mvcc`.
-
 - [ ] **`WP-02b` (`R1.2`) — echte Loom-Modelle**
-  - **Depends on:** `WP-02a` · **Spezifikation:** Modelle für (a) `SnapshotRegistry` register/drop vs. `min_active_snapshot`-Lesen (Invariante: Min niemals > aktiver Pin), (b) `CommittedWrites`-Publish vs. SSI-Validate (kein verpasster Konflikt), (c) `SequenceLog` Allokation (lückenlos, monoton). Jedes Modell importiert **Produktionscode** (keine Kopien).
+  - **Spezifikation:** Modelle für (a) `SnapshotRegistry` register/drop vs. `min_active_snapshot`-Lesen (Invariante: Min niemals > aktiver Pin), (b) `CommittedWrites`-Publish vs. SSI-Validate (kein verpasster Konflikt), (c) `SequenceLog` Allokation (lückenlos, monoton). Jedes Modell importiert **Produktionscode** (keine Kopien).
   - **Gate:** `loom__mvcc` ≥ 3 Modelle PASS.
 
 - [ ] **`WP-04` (`R2.1`) — `ReadSet::record_prefix`-Vertrag**

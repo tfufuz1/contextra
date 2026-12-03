@@ -43,5 +43,5 @@
 ## 4. Definition of Done (DoD)
 Kein Task/PR ist abgeschlossen ohne:
 1. `./scripts/verify.sh -p contextra-mvcc` (Exit-Code `0`, inkl. `clippy` & `fmt`)
-2. Bei Änderungen an `snapshot.rs`-Synchronisation: `RUSTFLAGS="--cfg loom" cargo test -p contextra-mvcc --test loom_snapshot_registry --locked` grün
+2. Bei Änderungen an `snapshot.rs`-Synchronisation: `RUSTFLAGS="--cfg contextra_loom" cargo test -p contextra-mvcc --test loom_snapshot_registry --locked` grün
 3. Synchron aktualisierte `API.md`, `SPEC.md`, `PLAN.md` und `STATUS.md`.

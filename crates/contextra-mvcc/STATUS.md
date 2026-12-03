@@ -4,7 +4,7 @@
 > **Normative Basis:** `docs/SPEC.md` (MSA v3.2 – Final, inkl. `E-34`: §3.1, §4 `R-5`/`R-9`, §6.3–§6.4, §7.2, §8.1, §9), `docs/implement/contextra-mvcc-implementierungsspezifikation.md`. Details: [`PLAN.md`](PLAN.md).
 
 ## 1. Gesamtstand
-- **Phase:** `WP-01` abgeschlossen; `WP-02`–`WP-05` offen (**1/5**). Gate am 2026-12-03: `./scripts/verify.sh -p contextra-mvcc --nextest` Exit 0 (129/129 nextest, 1 Doctest), `cargo clippy --all-targets -D warnings` Exit 0.
+- **Phase:** `WP-01` abgeschlossen; `WP-02a` (Loom-Build) erledigt; Rest von `WP-02`–`WP-05` offen. Gate am 2026-12-03: `./scripts/verify.sh -p contextra-mvcc --nextest` Exit 0 (129/129 nextest, 1 Doctest), `cargo clippy --all-targets -D warnings` Exit 0.
 - **Hinweis:** Die folgenden Evidenz- und Befundzeilen stammen vom `HEAD 7c4f50b80` und wurden in diesem Zyklus nicht neu verifiziert.
 - **Evidenz (`evidence/bench-20261201T030735Z-868a64362/`):**
   - `stress__mvcc`: **`PASS`** (`summary.md:174`, `results.csv:47`, `045_stress__mvcc.log`) — **129 Tests × 7 Läufe**, `0` rot, `0` flaky, `0` Hang/Timeout/Crash (`203,5 s`).
@@ -16,7 +16,7 @@
 - **Offene Verifikations- & Code-Befunde am `HEAD 7c4f50b80`:**
   - `M-1`–`M-12` (`ssi.rs`, `seq_log.rs`, `snapshot.rs`) sowie `B-1`–`B-5` (`benches/mvcc_bench.rs`) aus `docs/implement/contextra-mvcc-implementierungsspezifikation.md` sind am `HEAD 7c4f50b80` weiterhin offen (insbesondere Soundness-Lücke `M-2` in `merge_adjacent_buckets`+`remove_from_seq` und Sentinel-Pruning `M-1`).
   - `tx_buffer.rs`: `StagedOpSize` für `Bytes`/`(Bytes, Bytes)` fehlt, `stage_kv` trägt vor `stage` in `key_shards` ein (`:778-805`), `reap_orphans_kv` fehlt, `tx_buffer.rs:42-45` & `ssi.rs:36-40` nutzen `parking_lot`/`std::sync` direkt statt `contextra-sync`.
-- **Aktive Blocker:** Keine Crate-internen Blocker für den Start von `WP-01`/`WP-02`; `bench__mvcc__mvcc_bench`, `loom__mvcc` und `san__tsan__mvcc` erfordern für `R4.1` einen sauberen Host (`Swap = 0`).
+- **Aktive Blocker:** keine. Loom-Build läuft (`--cfg contextra_loom`, 2 Registry-Modelle PASS, 2026-12-03); `bench`/`tsan` stehen für `R4.1` aus.
 
 ## 2. Work-Package-Board
 | WP-ID | Titel | Status | Owner/Lock | Berührte Dateien (Kurz) | Abhängigkeiten | Nächster Schritt |
