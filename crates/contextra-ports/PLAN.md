@@ -1,10 +1,12 @@
 # PLAN.md — `contextra-ports`: Disjunkte Implementierungs- & Optimierungsspezifikation
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > **Stand:** 2026-12-02 · **HEAD:** `b792f7f32` · **Normative Basis:** `docs/SPEC.md` (MSA v3.2, Erratum `E-34`), `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-01`–`D-37`), `TASKS.md`
 > **Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2):** `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md`, `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`
 > **Ring / Klasse:** `0/B` · **Unsafe-Status:** `#![forbid(unsafe_code)]` (`src/lib.rs:6`, `src/scanner/{mod,layer,session,witness}.rs:6`)
 > **Interne Deps IST:** `['contextra-types']` (`Cargo.toml:23`) · **SOLL:** `['contextra-types']` (`capabilities.toml:131-142`, `docs/SPEC.md` §3.1)
-> **`TASKS.md`-Phasen:** `R0.1`, `R0.2`, `R0.3a`, `R1.1`, `R2.1`
+> **`TASKS.md`-Phasen:** `F0.5`, `F1.1`, `F1.2`, `F1.3`, `F3.2`
 > **Verwandte Crate-Doku:** `SPEC.md` (`DEC-01`–`DEC-05`), `API.md`, `STATUS.md`, `AGENTS.md`
 
 ---
@@ -12,11 +14,11 @@
 ### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
 | Quelle & ID | Befund / Vorgabe für `contextra-ports` | Ziel-WP | `TASKS.md` |
 | --- | --- | --- | --- |
-| Fehlerinventar `G-01` · `SPEC` §4 `R-3`, §8.1 | `cargo fmt` grün; `graph_index.rs` Default-Impls auf deterministische `BTreeMap` umstellen | `WP-01` | `R0.1` |
-| Fehlerinventar `M-07` · Audit `WP-11` · `SPEC` §3.2 #3, `D-31` | Tote `license.rs`, `plugin.rs`, `PerformanceProfile`, `OpenFastGate` entfernen (`VectorDeleteMode` nach `vector_index.rs` verschieben) | `WP-02` | `R0.2` |
-| Fehlerinventar `M-07` · `SPEC` §3.2 #2, §5, `D-34` Rev. 6 (`E-34`) | `ledger.rs`, `SealReceipt.ledger_index`, `Purger`/`PurgeStats`/`ScanTarget` entfernen; `ErasureKernel`, `ErasureLayer`, `ReadGate`, `LayerScanner` (`&ResolvedScope`) fertig verdrahten | `WP-03` | `R0.3a` |
-| Fehlerinventar `D-07` · `SPEC` §4 `R-4`, `D-10` | `Vfs::sync_dir` auf `DirSyncUnavailable` (Windows Tier 2) & `write_atomic` Temp-Schema schärfen | `WP-04` | `R1.1` |
-| Fehlerinventar `D-05` · Audit `D-05` (`H-4`/`H-5`), `WP-2B` · `SPEC` §6.4 `S-05` | `StorageEngine` auf `pub type KvPair = (Bytes, Bytes);` umstellen (`1 000` `to_vec()`-Allokationen & `3,15× redb` abbauen) | `WP-05` | `R2.1` |
+| Fehlerinventar `G-01` · `SPEC` §4 `R-3`, §8.1 | `cargo fmt` grün; `graph_index.rs` Default-Impls auf deterministische `BTreeMap` umstellen | `WP-01` | `F0.5` |
+| Fehlerinventar `M-07` · Audit `WP-11` · `SPEC` §3.2 #3, `D-31` | Tote `license.rs`, `plugin.rs`, `PerformanceProfile`, `OpenFastGate` entfernen (`VectorDeleteMode` nach `vector_index.rs` verschieben) | `WP-02` | `F1.1` |
+| Fehlerinventar `M-07` · `SPEC` §3.2 #2, §5, `D-34` Rev. 6 (`E-34`) | `ledger.rs`, `SealReceipt.ledger_index`, `Purger`/`PurgeStats`/`ScanTarget` entfernen; `ErasureKernel`, `ErasureLayer`, `ReadGate`, `LayerScanner` (`&ResolvedScope`) fertig verdrahten | `WP-03` | `F1.2` |
+| Fehlerinventar `D-07` · `SPEC` §4 `R-4`, `D-10` | `Vfs::sync_dir` auf `DirSyncUnavailable` (Windows Tier 2) & `write_atomic` Temp-Schema schärfen | `WP-04` | `F1.3` |
+| Fehlerinventar `D-05` · Audit `D-05` (`H-4`/`H-5`), `WP-2B` · `SPEC` §6.4 `S-05` | `StorageEngine` auf `pub type KvPair = (Bytes, Bytes);` umstellen (`1 000` `to_vec()`-Allokationen & `3,15× redb` abbauen) | `WP-05` | `F3.2` |
 
 ---
 
@@ -30,7 +32,7 @@
 | **`Vfs::sync_dir` & `write_atomic` (`R-4`)** | `Vfs::sync_dir` dokumentiert nur `ContextraError::Io` ohne `DirSyncUnavailable` für Windows Tier 2; `write_atomic`-Vertrag spezifiziert noch nicht das kanonische Temp-Namensschema `.{ziel}.{pid}.{counter}.tmp`. | `src/vfs.rs:10-20,232-243,353-360`; `docs/SPEC.md` §4 `R-4`; `D-10` | Vertrag & Contract-Tests auf `ContextraError::DirSyncUnavailable` und atomares Temp-Schema ausgerichtet |
 | **`CheckpointCoordinator` Docstring** | `drop_named_checkpoint` dokumentiert `ContextraError::NotFound` bei fehlendem Checkpoint statt idempotentes `Ok(())` (`DEC-15` in `contextra-checkpoint`). | `src/checkpoint.rs:46-52` | Docstring auf idempotentes `Ok(())` bei fehlendem Checkpoint korrigiert |
 | **Panic-Oberfläche & `tokio` (Ring 0)** | **0** produktive Panics in `src/` (alle `.unwrap()`/`.expect()`/`panic!()` liegen in `#[cfg(test)]` bzw. feature-gegatetem `contract_tests.rs`). `tokio` steht nur in `[dev-dependencies]`, nicht in `[dependencies]`. | `Cargo.toml:22-34`; `rg` über `crates/contextra-ports/src/` | 0 produktive Panics & Ring-0-`tokio`-Freiheit strikt erhalten |
-| **Format, Test-Binaries & `R-3`** | `cargo fmt -p contextra-ports -- --check` ist rot (`src/scanner/layer.rs:141`). `tests/` enthält nur **2** Testdateien (`erasure_ports.rs`, `plugin_registry_dependency_cycle.rs` → nach `R0.2` nur 1 Datei, `R-9` erfüllt). `src/graph_index.rs:10,102,127` nutzt `AHashMap` in Default-Impls. | `cargo fmt -p contextra-ports -- --check`; `tests/*.rs`; `src/graph_index.rs:10,102,127` | `cargo fmt` grün; Determinismus in Default-Impls via `BTreeMap` abgesichert |
+| **Format, Test-Binaries & `R-3`** | `cargo fmt -p contextra-ports -- --check` ist rot (`src/scanner/layer.rs:141`). `tests/` enthält nur **2** Testdateien (`erasure_ports.rs`, `plugin_registry_dependency_cycle.rs` → nach `F1.1` nur 1 Datei, `R-9` erfüllt). `src/graph_index.rs:10,102,127` nutzt `AHashMap` in Default-Impls. | `cargo fmt -p contextra-ports -- --check`; `tests/*.rs`; `src/graph_index.rs:10,102,127` | `cargo fmt` grün; Determinismus in Default-Impls via `BTreeMap` abgesichert |
 
 ---
 
@@ -38,12 +40,12 @@
 
 | ID | Komponente (`Datei:Zeile`) | IST-Befund & Evidenz | Zielmaßnahme & Trade-off | Prio | MSA- / DEC- / Inventar-Ref | WP | `TASKS.md` |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **P-01** | `src/scanner/layer.rs:141`, `src/graph_index.rs:10,102,127` | `cargo fmt` rot (`G-01`); Default-Impls in `graph_index.rs` nutzen `AHashMap` statt deterministischer `BTreeMap` (`R-3`). | `cargo fmt --all`; `AHashMap` in `graph_index.rs` auf `BTreeMap` prüfen/umstellen (Trade-off: deterministische Iterationsordnung, O(log N) in Fallback-Pfad). | P1 | `docs/SPEC.md` §4 `R-3`, §8.1; Inventar `G-01` | `WP-01` | `R0.1` |
-| **P-02** | `src/license.rs`, `src/plugin.rs`, `src/policy.rs:3-5,30-34`, `src/lib.rs:55,63,99,103,144,213`, `src/conformance.rs:19,127-131`, `tests/plugin_registry_dependency_cycle.rs` | Tote `LicenseGate`/`FeatureRing`/`OpenFastGate`/`PluginRegistry` blockieren Compliance-Pfade und erzeugen falsche Abhängigkeit in `engine`/`contextra`/`mcp`. | `license.rs`, `plugin.rs` & Test löschen; `VectorDeleteMode` nach `src/vector_index.rs` retten; `policy.rs`, `lib.rs`, `conformance.rs` bereinigen (`DEC-01`). | P0 | `docs/SPEC.md` §3.2 #3; `D-31`; `SPEC.md` `DEC-01` | `WP-02` | `R0.2` |
-| **P-03** | `src/ledger.rs`, `src/erasure.rs:622`, `src/scanner/{layer.rs:97-136, mod.rs:70-80, session.rs:17-89}`, `src/lib.rs`, `src/conformance.rs`, `src/contract_tests.rs:327-367`, `tests/erasure_ports.rs` | `LedgerSink`/`LedgerAnchor`, `SealReceipt.ledger_index` und deprecated `Purger`/`PurgeStats`/`ScanTarget` trotz `D-34` Rev. 6 / `D-19`; `LayerScanner::scan` arbeitet noch mit `ScanTarget` statt `ResolvedScope`. | `ledger.rs`, `SealReceipt.ledger_index` & `Purger`/`PurgeStats`/`ScanTarget` entfernen; `LayerScanner::scan` & `ScanSession` auf `&ResolvedScope` umstellen (`ErasureKernel`, `ErasureLayer`, `ReadGate`, `LayerScanner` bleiben). | P1 | `docs/SPEC.md` §3.2 #2, §5; `D-19`, `D-34` Rev. 6 (`E-34`); `SPEC.md` `DEC-04` | `WP-03` | `R0.3a` |
-| **P-04** | `src/vfs.rs:10-20,232-243,353-360`, `src/contract_tests.rs:85-164` | `Vfs::sync_dir` & `write_atomic` dokumentieren `ContextraError::DirSyncUnavailable` (Windows Tier 2) und das `.{ziel}.{pid}.{counter}.tmp`-Schema nicht; kein Contract-Test für `DirSyncUnavailable`. | Fehlervertrag in `vfs.rs` auf `DirSyncUnavailable` & `R-4` schärfen; Contract-Test-Helper für `DirSyncUnavailable`-Propagation ergänzen (`DEC-03`). | P1 | `docs/SPEC.md` §4 `R-4`; `D-10`; `SPEC.md` `DEC-03` | `WP-04` | `R1.1` |
-| **P-05** | `src/storage.rs:76-82,115-126,145-155,186-264`, `src/conformance.rs:147-166`, `src/contract_tests.rs:177-244` | `StorageEngine`-Scans und `put_batch` allozieren `Vec<(Vec<u8>, Vec<u8>)>` → `1 089,8` DHAT-Blöcke/500er-Scan (`1 000` aus `to_vec()`), `range_scan` `3,15× redb`. | `pub type KvPair = (Bytes, Bytes);` einführen; alle `scan*`- & `put_batch`-Signaturen auf `KvPair` und Cursor `Option<Bytes>` umstellen (`DEC-02`). Trade-off: Breaking Change für alle Implementierer (`store`, `engine`, `testkit`). | P0 | `docs/SPEC.md` §6.4 `S-05`; `D-35`; Inventar `D-05`; `SPEC.md` `DEC-02` | `WP-05` | `R2.1` |
-| **P-06** | `src/checkpoint.rs:46-52` | Docstring von `drop_named_checkpoint` nennt `ContextraError::NotFound` statt idempotentes `Ok(())`. | Docstring auf idempotentes `Ok(())` bei fehlendem Checkpoint angleichen. | P2 | `crates/contextra-checkpoint/SPEC.md` (`DEC-15`) | `WP-05` | `R2.1` |
+| **P-01** | `src/scanner/layer.rs:141`, `src/graph_index.rs:10,102,127` | `cargo fmt` rot (`G-01`); Default-Impls in `graph_index.rs` nutzen `AHashMap` statt deterministischer `BTreeMap` (`R-3`). | `cargo fmt --all`; `AHashMap` in `graph_index.rs` auf `BTreeMap` prüfen/umstellen (Trade-off: deterministische Iterationsordnung, O(log N) in Fallback-Pfad). | P1 | `docs/SPEC.md` §4 `R-3`, §8.1; Inventar `G-01` | `WP-01` | `F0.5` |
+| **P-02** | `src/license.rs`, `src/plugin.rs`, `src/policy.rs:3-5,30-34`, `src/lib.rs:55,63,99,103,144,213`, `src/conformance.rs:19,127-131`, `tests/plugin_registry_dependency_cycle.rs` | Tote `LicenseGate`/`FeatureRing`/`OpenFastGate`/`PluginRegistry` blockieren Compliance-Pfade und erzeugen falsche Abhängigkeit in `engine`/`contextra`/`mcp`. | `license.rs`, `plugin.rs` & Test löschen; `VectorDeleteMode` nach `src/vector_index.rs` retten; `policy.rs`, `lib.rs`, `conformance.rs` bereinigen (`DEC-01`). | P0 | `docs/SPEC.md` §3.2 #3; `D-31`; `SPEC.md` `DEC-01` | `WP-02` | `F1.1` |
+| **P-03** | `src/ledger.rs`, `src/erasure.rs:622`, `src/scanner/{layer.rs:97-136, mod.rs:70-80, session.rs:17-89}`, `src/lib.rs`, `src/conformance.rs`, `src/contract_tests.rs:327-367`, `tests/erasure_ports.rs` | `LedgerSink`/`LedgerAnchor`, `SealReceipt.ledger_index` und deprecated `Purger`/`PurgeStats`/`ScanTarget` trotz `D-34` Rev. 6 / `D-19`; `LayerScanner::scan` arbeitet noch mit `ScanTarget` statt `ResolvedScope`. | `ledger.rs`, `SealReceipt.ledger_index` & `Purger`/`PurgeStats`/`ScanTarget` entfernen; `LayerScanner::scan` & `ScanSession` auf `&ResolvedScope` umstellen (`ErasureKernel`, `ErasureLayer`, `ReadGate`, `LayerScanner` bleiben). | P1 | `docs/SPEC.md` §3.2 #2, §5; `D-19`, `D-34` Rev. 6 (`E-34`); `SPEC.md` `DEC-04` | `WP-03` | `F1.2` |
+| **P-04** | `src/vfs.rs:10-20,232-243,353-360`, `src/contract_tests.rs:85-164` | `Vfs::sync_dir` & `write_atomic` dokumentieren `ContextraError::DirSyncUnavailable` (Windows Tier 2) und das `.{ziel}.{pid}.{counter}.tmp`-Schema nicht; kein Contract-Test für `DirSyncUnavailable`. | Fehlervertrag in `vfs.rs` auf `DirSyncUnavailable` & `R-4` schärfen; Contract-Test-Helper für `DirSyncUnavailable`-Propagation ergänzen (`DEC-03`). | P1 | `docs/SPEC.md` §4 `R-4`; `D-10`; `SPEC.md` `DEC-03` | `WP-04` | `F1.3` |
+| **P-05** | `src/storage.rs:76-82,115-126,145-155,186-264`, `src/conformance.rs:147-166`, `src/contract_tests.rs:177-244` | `StorageEngine`-Scans und `put_batch` allozieren `Vec<(Vec<u8>, Vec<u8>)>` → `1 089,8` DHAT-Blöcke/500er-Scan (`1 000` aus `to_vec()`), `range_scan` `3,15× redb`. | `pub type KvPair = (Bytes, Bytes);` einführen; alle `scan*`- & `put_batch`-Signaturen auf `KvPair` und Cursor `Option<Bytes>` umstellen (`DEC-02`). Trade-off: Breaking Change für alle Implementierer (`store`, `engine`, `testkit`). | P0 | `docs/SPEC.md` §6.5 `S-05`; `D-35`; Inventar `D-05`; `SPEC.md` `DEC-02` | `WP-05` | `F3.2` |
+| **P-06** | `src/checkpoint.rs:46-52` | Docstring von `drop_named_checkpoint` nennt `ContextraError::NotFound` statt idempotentes `Ok(())`. | Docstring auf idempotentes `Ok(())` bei fehlendem Checkpoint angleichen. | P2 | `crates/contextra-checkpoint/SPEC.md` (`DEC-15`) | `WP-05` | `F3.2` |
 
 ---
 
@@ -58,7 +60,7 @@
    - Alle zentralen Port-Traits (`StorageEngine`, `Vfs`, `VfsFile`, `VectorIndex`, `TextIndex`, `GraphIndex`, `GraphCollectionMutation`, `ErasureKernel`, `ErasureLayer`, `ReadGate`, `LayerScanner`, `PrivilegedRead`, `IoBudget`, `ProgressSink`, `Cancel`, `ErasureObserver`, `Clock`, `Rng`, `IdGen`, `MetricsSink`, `EmbeddingProvider`, `TextEmbeddingEngine`, `Reranker`, `QueryRewriter`, `EgressPolicy`) müssen `Send + Sync` und via `BoxFuture`/`BoxStream` **`dyn`-kompatibel** bleiben (ausgenommen `CheckpointCoordinator` mit `type Meta`, wie in `src/checkpoint.rs:19-22` dokumentiert).
    - **`ReadGate` (`src/gate.rs:50-134`):** Fail-closed (`G-6`) — absichtlich **keine Default-Methoden**, jeder Implementierer muss alle 8 Methoden explizit implementieren (abgesichert durch `compile_fail`-Doctest `TST-PORTS-01`); `Open`-Fast-Path allokationsfrei.
    - **`INV-WITNESS-MINT-1` (`src/scanner/{session,witness}.rs`):** `LayerWitness` kann ausschließlich über `ScanSession::finish(clock)` erzeugt werden (`scanned > 0`, `control_matches > 0` außer `FeatureDisabled`/`NotMeasured`).
-   - **Optionaler `stage2`-/`report_signer`-Status:** `src/seal.rs` bleibt hinter `#[cfg(feature = "stage2")]`; `src/report_signer.rs` bleibt bis zur endgültigen Nutzung unberührt (nicht Teil des `R0.3a`-Pflichtrückbaus).
+   - **Optionaler `stage2`-/`report_signer`-Status:** `src/seal.rs` bleibt hinter `#[cfg(feature = "stage2")]`; `src/report_signer.rs` bleibt bis zur endgültigen Nutzung unberührt (nicht Teil des `F1.2`-Pflichtrückbaus).
 
 ---
 
@@ -66,35 +68,35 @@
 
 ### 4.1 Interner WP-DAG
 ```text
-WP-01 (R0.1: fmt + graph_index BTreeMap)
+WP-01 (F0.5: fmt + graph_index BTreeMap)
   │
   ▼
-WP-02 (R0.2: license.rs & plugin.rs raus, VectorDeleteMode -> vector_index.rs)
+WP-02 (F1.1: license.rs & plugin.rs raus, VectorDeleteMode -> vector_index.rs)
   │
   ▼
-WP-03 (R0.3a: ledger.rs & Purger/ScanTarget raus, LayerScanner -> ResolvedScope)
+WP-03 (F1.2: ledger.rs & Purger/ScanTarget raus, LayerScanner -> ResolvedScope)
   │
   ▼
-WP-04 (R1.1: Vfs::sync_dir DirSyncUnavailable-Vertrag & Contract-Test)
+WP-04 (F1.3: Vfs::sync_dir DirSyncUnavailable-Vertrag & Contract-Test)
   │
   ▼
-WP-05 (R2.1: StorageEngine KvPair = (Bytes, Bytes) + checkpoint.rs Docstring)
+WP-05 (F3.2: StorageEngine KvPair = (Bytes, Bytes) + checkpoint.rs Docstring)
 ```
 
 ### 4.2 Datei-Disjunktheit & Cross-Crate-Eskalation (`AGENTS.md` §5)
 - `src/lib.rs`, `src/conformance.rs` und `src/contract_tests.rs` werden strikt sequentiell entlang `WP-02 → WP-03 → WP-04 → WP-05` geändert.
 - **Pflicht-Eskalation (`./scripts/verify.sh --workspace`):** Da `contextra-ports` alle Implementierer- und Konsumenten-Crates (`store`, `vector`, `text`, `graph`, `rank`, `checkpoint`, `engine`, `contextra`, `mcp`, `infer-*`, `testkit`, `bench`) entkoppelt, erfordert jede Trait-/Export-Änderung (`WP-02`, `WP-03`, `WP-05`) einen vollständigen Workspace-Gate-Lauf (`./scripts/verify.sh --workspace`).
 - **Koordinierte Cross-Crate-Übergänge:**
-  - `WP-02` (`R0.2`) ↔ `contextra-engine` (`lifecycle.rs`, `lib.rs`), `contextra` (`performance_profile.rs`, `collection_profile.rs`, `builder.rs`), `contextra-mcp` (`server.rs`), `contextra-store` (`lsm/config.rs`).
-  - `WP-03` (`R0.3a`) ↔ `contextra-types` (`WP-02`), `contextra-store` (`WP-E0`: `erasure/ledger.rs`, `scanner/` raus), `contextra-engine` (`erasure/driver.rs:263` von `ScanTarget` auf `&ResolvedScope`), `contextra-text`/`vector`/`graph` (Alt-Purger raus), `contextra-testkit` (`erasure_mocks.rs`, `conformance/erasure_layer.rs`).
-  - `WP-04` (`R1.1`) ↔ `contextra-sys` (`sync_dir` liefert `DirSyncUnavailable` auf Windows), `contextra-store` (`io_seam`), `contextra-testkit` (`CrashVfs`/`FaultVfs`).
-  - `WP-05` (`R2.1`) ↔ `contextra-store` (`WP-R2`: `LsmStorage` Zero-Copy-Scans mit `limit`-Pushdown & `check_accumulator = true`), `contextra-engine` (Scan-Aufrufer), `contextra-testkit` (Mocks).
+  - `WP-02` (`F1.1`) ↔ `contextra-engine` (`lifecycle.rs`, `lib.rs`), `contextra` (`performance_profile.rs`, `collection_profile.rs`, `builder.rs`), `contextra-mcp` (`server.rs`), `contextra-store` (`lsm/config.rs`).
+  - `WP-03` (`F1.2`) ↔ `contextra-types` (`WP-02`), `contextra-store` (`WP-E0`: `erasure/ledger.rs`, `scanner/` raus), `contextra-engine` (`erasure/driver.rs:263` von `ScanTarget` auf `&ResolvedScope`), `contextra-text`/`vector`/`graph` (Alt-Purger raus), `contextra-testkit` (`erasure_mocks.rs`, `conformance/erasure_layer.rs`).
+  - `WP-04` (`F1.3`) ↔ `contextra-sys` (`sync_dir` liefert `DirSyncUnavailable` auf Windows), `contextra-store` (`io_seam`), `contextra-testkit` (`CrashVfs`/`FaultVfs`).
+  - `WP-05` (`F3.2`) ↔ `contextra-store` (`WP-R2`: `LsmStorage` Zero-Copy-Scans mit `limit`-Pushdown & `check_accumulator = true`), `contextra-engine` (Scan-Aufrufer), `contextra-testkit` (Mocks).
 
 ---
 
 ## §5 Ausführbare Arbeitspakete (`WP-xx`)
 
-### `WP-01` — Formatierung (`G-01`) & Determinismus-Check (`TASKS.md: R0.1`)
+### `WP-01` — Formatierung (`G-01`) & Determinismus-Check (`TASKS.md: F0.5`)
 - **Ziel & Referenz:** `cargo fmt` grün (`G-01`); Fallback-Aggregation in `src/graph_index.rs` deterministisch über `BTreeMap` statt `AHashMap` (`docs/SPEC.md` §4 `R-3`).
 - **Abhängigkeiten:** Depends on: `–` · Unblocks: `WP-02`.
 - **Datei-Scope:**
@@ -103,7 +105,7 @@ WP-05 (R2.1: StorageEngine KvPair = (Bytes, Bytes) + checkpoint.rs Docstring)
 - **Anti-Patterns:** Unnötige `autotests = false`-Änderungen (nur 2 Testdateien in `tests/` → bereits `≤ 5` gemäß `R-9`).
 - **Abnahme-Gate:** `cargo fmt -p contextra-ports -- --check`, `cargo clippy -p contextra-ports --all-targets -- -D warnings`, `cargo test -p contextra-ports --locked`.
 
-### `WP-02` — `license.rs` & `plugin.rs` entfernen (`TASKS.md: R0.2`, `D-31`, `DEC-01`)
+### `WP-02` — `license.rs` & `plugin.rs` entfernen (`TASKS.md: F1.1`, `D-31`, `DEC-01`)
 - **Ziel & Referenz:** Entfernung von `LicenseGate`, `FeatureRing`, `AuthorizedRing`, `OpenFastGate`, `PluginRegistry` und `PluginManifest` (`docs/SPEC.md` §3.2 #3, `D-31`, `SPEC.md` `DEC-01`) bei Erhalt von `VectorDeleteMode`.
 - **Abhängigkeiten:** Depends on: `WP-01` · Unblocks: `WP-03`.
 - **Datei-Scope & exakte Änderungen:**
@@ -115,9 +117,9 @@ WP-05 (R2.1: StorageEngine KvPair = (Bytes, Bytes) + checkpoint.rs Docstring)
     - `src/conformance.rs:19,127-131`: `assert_license_contract` entfernen.
 - **Edge-Cases:** `VectorDeleteMode` wird von `contextra-vector` und `contextra-engine` benötigt — darf beim Löschen von `license.rs` nicht verloren gehen!
 - **Anti-Patterns:** Entfernen von `EgressPolicy` (wird weiter in `policy.rs` gehalten).
-- **Abnahme-Gate:** `./scripts/verify.sh --workspace` (koordiniert mit `R0.2`-Entfernung der Aufrufer in `engine`/`contextra`/`mcp`/`store`), `cargo test -p contextra-ports --features contract-tests --locked`.
+- **Abnahme-Gate:** `./scripts/verify.sh --workspace` (koordiniert mit `F1.1`-Entfernung der Aufrufer in `engine`/`contextra`/`mcp`/`store`), `cargo test -p contextra-ports --features contract-tests --locked`.
 
-### `WP-03` — `ledger.rs` & deprecated `Purger`/`ScanTarget` entfernen (`TASKS.md: R0.3a`, `D-34` Rev. 6 / `E-34`, `D-19`)
+### `WP-03` — `ledger.rs` & deprecated `Purger`/`ScanTarget` entfernen (`TASKS.md: F1.2`, `D-34` Rev. 6 / `E-34`, `D-19`)
 - **Ziel & Referenz:** Entschlackung der Erasure- und Scanner-Ports (`docs/SPEC.md` §3.2 #2, §5; `D-19`, `D-34` Rev. 6; `SPEC.md` `DEC-04`).
 - **Abhängigkeiten:** Depends on: `WP-02` (und `contextra-types` `WP-02`) · Unblocks: `WP-04`.
 - **Datei-Scope & exakte Typ-Signaturen:**
@@ -146,9 +148,9 @@ WP-05 (R2.1: StorageEngine KvPair = (Bytes, Bytes) + checkpoint.rs Docstring)
     - `tests/erasure_ports.rs:14,417,482,648`: `ledger_index`-Felder und `ScanTarget` auf `ResolvedScope` umstellen.
 - **Edge-Cases:** `LayerWitness`-Minting-Invariante (`INV-WITNESS-MINT-1`) und `compile_fail`-Doctests in `src/scanner/mod.rs:27-51` & `src/gate.rs:61-65` müssen intakt bleiben.
 - **Anti-Patterns:** Entfernen von `ErasureKernel`, `ErasureLayer`, `ReadGate`, `LayerScanner` oder `ResolvedScope`; Hinzufügen von Default-Methoden zu `ReadGate` (`G-6`).
-- **Abnahme-Gate:** `./scripts/verify.sh --workspace` (koordiniert im `R0.3a`-PR mit `store`/`engine`/`text`/`vector`/`graph`/`testkit`), `cargo test -p contextra-ports --features contract-tests --locked`.
+- **Abnahme-Gate:** `./scripts/verify.sh --workspace` (koordiniert im `F1.2`-PR mit `store`/`engine`/`text`/`vector`/`graph`/`testkit`), `cargo test -p contextra-ports --features contract-tests --locked`.
 
-### `WP-04` — `Vfs::sync_dir` `DirSyncUnavailable`-Vertrag & Temp-Schema (`TASKS.md: R1.1`, `R-4`, `D-10`)
+### `WP-04` — `Vfs::sync_dir` `DirSyncUnavailable`-Vertrag & Temp-Schema (`TASKS.md: F1.3`, `R-4`, `D-10`)
 - **Ziel & Referenz:** Verbindliche Fehlersemantik für `Vfs::sync_dir` auf Plattformen ohne Verzeichnis-Sync (Windows Tier 2) sowie Festschreibung des atomaren Temp-Namensschemas (`docs/SPEC.md` §4 `R-4`, `D-10`, `SPEC.md` `DEC-03`).
 - **Abhängigkeiten:** Depends on: `WP-03` (und `contextra-types` `WP-03` wegen `ContextraError::DirSyncUnavailable`) · Unblocks: `WP-05`.
 - **Datei-Scope & exakte Änderungen:**
@@ -156,13 +158,13 @@ WP-05 (R2.1: StorageEngine KvPair = (Bytes, Bytes) + checkpoint.rs Docstring)
     - `write_atomic`-Vertrag um kanonisches Temp-Schema `.{zieldatei}.{pid}.{atomic_counter}.tmp` (`create_new`) und `INV-FSYNC-1` (Vergiftung bei Sync-Fehler nach `rename`) präzisieren.
     - `sync_dir`-Docstring: liefert typisiert `Err(ContextraError::DirSyncUnavailable { path })` auf Plattformen ohne Verzeichnis-Sync (Windows Tier 2) — niemals ein stilles `Ok(())`.
   - `src/contract_tests.rs:85-164`: `verify_vfs_contract` um Prüfung ergänzen, dass `sync_dir` auf Tier-1-VFS `Ok(())` und bei fehlendem Dir-Sync deterministisch `DirSyncUnavailable { .. }` liefert (inkl. Unit-Test mit Mock-VFS für den Windows-/Fault-Pfad).
-- **Edge-Cases:** `ContextraError::DirSyncUnavailable { path }` wird erst in `contextra-types` `WP-03` (`R1.1`) ergänzt; daher strikte Abhängigkeit auf `types` `WP-03`.
+- **Edge-Cases:** `ContextraError::DirSyncUnavailable { path }` wird erst in `contextra-types` `WP-03` (`F1.3`) ergänzt; daher strikte Abhängigkeit auf `types` `WP-03`.
 - **Anti-Patterns:** Stilles Verschlucken von `sync_dir`-Fehlern oder Rückfall auf `Ok(())`.
-- **Abnahme-Gate:** `cargo test -p contextra-ports --features contract-tests --locked`, `cargo clippy -p contextra-ports --all-targets -- -D warnings`, koordiniert mit `contextra-sys` in `R1.1`.
+- **Abnahme-Gate:** `cargo test -p contextra-ports --features contract-tests --locked`, `cargo clippy -p contextra-ports --all-targets -- -D warnings`, koordiniert mit `contextra-sys` in `F1.3`.
 
-### `WP-05` — `StorageEngine` Zero-Copy `KvPair = (Bytes, Bytes)` & `checkpoint.rs` (`TASKS.md: R2.1`, `S-05`, `D-05`)
-- **Ziel & Referenz:** Eliminierung der `1 000` `to_vec()`-Allokationen pro 500er-Scan (`1 089,8` Blöcke / `242 623 B`, `3,15× redb`) durch Umstellung von `StorageEngine` auf `KvPair = (Bytes, Bytes)` gemäß `docs/SPEC.md` §6.4 (`S-05`, `SPEC.md` `DEC-02`) sowie Docstring-Fix in `src/checkpoint.rs`.
-- **Abhängigkeiten:** Depends on: `WP-04` (und `R1.2`) · Unblocks: `R2.1` (`contextra-store` `range_scan` ≤ 1,5× `redb`).
+### `WP-05` — `StorageEngine` Zero-Copy `KvPair = (Bytes, Bytes)` & `checkpoint.rs` (`TASKS.md: F3.2`, `S-05`, `D-05`)
+- **Ziel & Referenz:** Eliminierung der `1 000` `to_vec()`-Allokationen pro 500er-Scan (`1 089,8` Blöcke / `242 623 B`, `3,15× redb`) durch Umstellung von `StorageEngine` auf `KvPair = (Bytes, Bytes)` gemäß `docs/SPEC.md` §6.5 (`S-05`, `SPEC.md` `DEC-02`) sowie Docstring-Fix in `src/checkpoint.rs`.
+- **Abhängigkeiten:** Depends on: `WP-04` (und `F1.4`) · Unblocks: `F3.2` (`contextra-store` `range_scan` ≤ 1,5× `redb`).
 - **Datei-Scope & exakte Typ-Signaturen:**
   - `src/storage.rs`:
     ```rust
@@ -184,11 +186,11 @@ WP-05 (R2.1: StorageEngine KvPair = (Bytes, Bytes) + checkpoint.rs Docstring)
   - `src/contract_tests.rs:201-206`: `batch` in `verify_storage_engine_contract` auf `Bytes::from_static(...)`-`KvPair`s umstellen.
 - **Edge-Cases:** Alle `BoxFuture`-Lifetimes (`'a`) bleiben exakt erhalten (`dyn`-Safety in `mod dyn_safety` unverändert). `#[allow(clippy::type_complexity)]` kann für `Vec<KvPair>` entfallen oder sauber beibehalten werden.
 - **Anti-Patterns:** Verstecktes `.to_vec()` in Default-Impls von `scan_prefix_bounded` (`next_cursor` klont `Bytes` per Refcount, nicht via `Vec`).
-- **Abnahme-Gate:** `./scripts/verify.sh --workspace` (koordiniert im selben `R2.1`-PR mit `contextra-store`, `contextra-mvcc`, `contextra-engine`, `contextra-testkit`).
+- **Abnahme-Gate:** `./scripts/verify.sh --workspace` (koordiniert im selben `F3.2`-PR mit `contextra-store`, `contextra-mvcc`, `contextra-engine`, `contextra-testkit`).
 
 ---
 
-### `WP-06` — `StorageEngine::multi_get_at` (additiv) (`R2.1`, `D-42`, `D-44`, Erratum `E-43`)
+### `WP-06` — `StorageEngine::multi_get_at` (additiv) (`F3.2`, `D-42`, `D-44`, Erratum `E-43`)
 - **Zweck:** Genau-1×-Hydration der Top-k in **einem** Storage-Aufruf statt k Async-Hops.
 - **Signatur (additiv, mit Default-Implementierung — kein Bruch für bestehende Implementierer):**
   ```rust

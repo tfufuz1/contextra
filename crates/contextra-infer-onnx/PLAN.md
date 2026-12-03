@@ -1,6 +1,8 @@
 # PLAN.md — `contextra-infer-onnx`
 
-> Stand: 2026-12-02 · Basis-HEAD: `b792f7f32` (Detail-Analyse `7c4f50b80`) · Normative Basis: `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`: §3.1, §3.2 `D-32`, §4 `R-7`, §7.6, §8.3, §9 `R3.1`).
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
+> Stand: 2026-12-02 · Basis-HEAD: `b792f7f32` (Detail-Analyse `7c4f50b80`) · Normative Basis: `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`: §3.1, §3.2 `D-32`, §4 `R-7`, §7.6, §8.3, §9 `F0.2`).
 > Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2): `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` (`B-05`), `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` (`P-07`, `WP-11/12`).
 > Entscheidungsregister: `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-01`..`D-37`) · Interne Entscheidungen `DEC-xx`: `SPEC.md` §1 · Live-Board: `STATUS.md`.
 
@@ -9,8 +11,8 @@
 ### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
 | Quelle & ID | Befund / Vorgabe für `contextra-infer-onnx` | Ziel-WP | `TASKS.md` |
 | --- | --- | --- | --- |
-| Fehlerinventar `B-05` · Audit `P-07`, `WP-11/12` · `SPEC` §3.1, §3.2 `D-32`, §4 `R-7` | Verwaistes Crate in Root-`Cargo.toml` (`members`, exkl. `default-members`) & `capabilities.toml` (Ring 2/A) aufnehmen; `default = []`; `ort` von `download-binaries` auf `load-dynamic` umstellen; tote Features/`reqwest` raus; `ports-compat` (`EmbeddingProvider`) | `WP-01` | `R3.1` |
-| `SPEC` §7.6, `DEC-03`/`DEC-04` | `verify_path_safety` gegen externe absolute Pfade härten; Batch-`seq_len` auf `max` korrigieren + `spawn_blocking`-Vertrag für `contextra-mcp` | `WP-02`, `WP-03` | `R3.1` |
+| Fehlerinventar `B-05` · Audit `P-07`, `WP-11/12` · `SPEC` §3.1, §3.2 `D-32`, §4 `R-7` | Verwaistes Crate in Root-`Cargo.toml` (`members`, exkl. `default-members`) & `capabilities.toml` (Ring 2/A) aufnehmen; `default = []`; `ort` von `download-binaries` auf `load-dynamic` umstellen; tote Features/`reqwest` raus; `ports-compat` (`EmbeddingProvider`) | `WP-01` | `F0.2` |
+| `SPEC` §7.6, `DEC-03`/`DEC-04` | `verify_path_safety` gegen externe absolute Pfade härten; Batch-`seq_len` auf `max` korrigieren + `spawn_blocking`-Vertrag für `contextra-mcp` | `WP-02`, `WP-03` | `F0.2` |
 
 ---
 
@@ -19,9 +21,9 @@
 - **Workspace-Status (`B-05`):** `contextra-infer-onnx` fehlt am HEAD `7c4f50b80` in Root-`Cargo.toml` (`members` Zeilen 3–24, `[workspace.dependencies]` Zeilen 91–110) sowie in `capabilities.toml` (nur lokales `crates/contextra-infer-onnx/capabilities.fragment.toml:1-5` vorhanden). Damit läuft das Crate nicht in der Workspace-CI (`cargo test --workspace --locked`, `tests/arch`).
 - **Dependency- & Feature-Stand (`crates/contextra-infer-onnx/Cargo.toml:16-55`):**
   - `default = []` (`Cargo.toml:17`) kompiliert vollständig Pure-Rust ohne C/C++-Runtime (`FakeEmbedder`/`FakeReranker` lauffähig; `OnnxEmbedder`/`OnnxReranker` liefern `Error::Unsupported`).
-  - `[dependencies.ort]` (`Cargo.toml:42-46`) aktiviert `features = ["std", "download-binaries", "tls-rustls"]` — ein Verstoß gegen `docs/SPEC.md` §3.1, §9 (`R3.1`) und `D-32`, da `download-binaries` im CI-Build Netzwerkzugriffe/Binär-Downloads auslöst statt `load-dynamic`.
+  - `[dependencies.ort]` (`Cargo.toml:42-46`) aktiviert `features = ["std", "download-binaries", "tls-rustls"]` — ein Verstoß gegen `docs/SPEC.md` §3.1, §9 (`F0.2`) und `D-32`, da `download-binaries` im CI-Build Netzwerkzugriffe/Binär-Downloads auslöst statt `load-dynamic`.
   - Tote Features (`Cargo.toml:21-23, 36-40`): `inspect = []`, `experimental = []`, `download = ["dep:reqwest"]` sowie `[dependencies.reqwest]` haben **0** Referenzen in `src/` (`R-7` Supply-Chain-Hygiene).
-  - `ports-compat` (`["dep:contextra-ports", "dep:contextra-types"]`) und `impl EmbeddingProvider for OnnxEmbedder` fehlen für die optionale Anbindung an `contextra-mcp` (`R3.1`).
+  - `ports-compat` (`["dep:contextra-ports", "dep:contextra-types"]`) und `impl EmbeddingProvider for OnnxEmbedder` fehlen für die optionale Anbindung an `contextra-mcp` (`F0.2`).
 - **Code-Audit am HEAD `7c4f50b80`:**
   - `src/config.rs:71-88`: `verify_path_safety(base, user_path)` prüft nur `Component::ParentDir` (`..`, Zeilen 72–79); falls `user_path.is_absolute()` (`Zeilen 81-82`), wird der Pfad ungeprüft zurückgegeben — externe absolute Pfade wie `/etc/passwd` außerhalb `base` werden akzeptiert.
   - `src/embedder.rs:109-112` & `src/reranker/mod.rs:88-91`: Batch-`seq_len` wird jeweils nur aus `encodings.first()` berechnet (`encodings.first().map_or(0, |enc| enc.get_ids().len()).min(...)`) statt `max` über alle Encodings im Batch. Folgt auf einen kurzen ersten Text ein längerer Text, wird dieser still abgeschnitten.
@@ -34,7 +36,7 @@
 
 | ID | Komponente (`Datei:Zeile`) | IST-Schwachstelle (verifiziert am `7c4f50b80`) | Konkrete Maßnahme & Trade-off | Prio | MSA-Ref | WP |
 | --- | --- | --- | --- | --- | --- | --- |
-| **INF-01** | `Cargo.toml` (Crate:17–55 & Root:3–24,91–110), `capabilities.toml` | Crate fehlt in Root-`members` und `capabilities.toml` (`B-05`); `ort` nutzt `download-binaries` (`Cargo.toml:45`) statt `load-dynamic`; `ports-compat` (`EmbeddingProvider`) fehlt | Aufnahme in Root-`members` (**exkl.** `default-members` für Offline-CI) & `capabilities.toml` (Ring 2 / Klasse A); `default = []` halten; `ort` auf `load-dynamic` ohne `download-binaries` umstellen; `ports-compat` mit `impl EmbeddingProvider for OnnxEmbedder` ergänzen | **P0** | §3.1, §3.2 `D-32`, §7.6, §9 `R3.1` | `WP-01` |
+| **INF-01** | `Cargo.toml` (Crate:17–55 & Root:3–24,91–110), `capabilities.toml` | Crate fehlt in Root-`members` und `capabilities.toml` (`B-05`); `ort` nutzt `download-binaries` (`Cargo.toml:45`) statt `load-dynamic`; `ports-compat` (`EmbeddingProvider`) fehlt | Aufnahme in Root-`members` (**exkl.** `default-members` für Offline-CI) & `capabilities.toml` (Ring 2 / Klasse A); `default = []` halten; `ort` auf `load-dynamic` ohne `download-binaries` umstellen; `ports-compat` mit `impl EmbeddingProvider for OnnxEmbedder` ergänzen | **P0** | §3.1, §3.2 `D-32`, §7.6, §9 `F0.2` | `WP-01` |
 | **INF-02** | `Cargo.toml:21-23, 36-40` | Tote Features `inspect`, `experimental`, `download = ["dep:reqwest"]` ohne Nutzung in `src/` | Ungenutzte Features und `[dependencies.reqwest]` vollständig entfernen (minimiert Dependency-/Advisory-Fläche nach `R-7`) | **P1** | §4 `R-7`, `DEC-05` | `WP-01` |
 | **INF-03** | `src/config.rs:71-88`, `tests/model_security.rs:9-23` | `verify_path_safety` prüft nur `..`, akzeptiert beliebige externe absolute Pfade (`/etc/passwd`) | Lexikalische Pfad-Normalisierung + `starts_with(&normalized_base)`-Prüfung (und Abwehr von Präfix-Verwechslungen wie `/tmp/models_evil`); Security-Unit-Tests ergänzen | **P0** | `SPEC.md` `DEC-04` | `WP-02` |
 | **INF-04** | `src/embedder.rs:27, 109-131`, `src/reranker/mod.rs:24, 88-110` | `seq_len` nutzt `encodings.first()` statt `max` über alle Encodings (stille Truncation im Batch); einzelner `Mutex<Session>` blockiert aufrufenden Thread | `seq_len` auf `max` über alle Encodings korrigieren + Padding-/Masken-Tests für heterogene Batch-Längen; synchrones Session-Modell mit `spawn_blocking`-Vertrag für Async-Aufrufer (`contextra-mcp`) absichern | **P1** | §7.6, `DEC-03` | `WP-03` |
@@ -67,14 +69,14 @@ WP-01 (Workspace, capabilities.toml, ort load-dynamic, Cleanup, ports-compat)
    └──► WP-03 (embedder.rs & reranker/mod.rs Batch-seq_len max + Padding-Tests)
            │
            ▼
-   R3.1: contextra-mcp (onnx-Feature mit spawn_blocking) & contextra-dev Dogfooding (§7.6, §8.3)
+   F0.2: contextra-mcp (onnx-Feature mit spawn_blocking) & contextra-dev Dogfooding (§7.6, §8.3)
 ```
 
 - **Strikte Dateidisjunktheit:**
   - `WP-01`: `crates/contextra-infer-onnx/Cargo.toml`, Root-`Cargo.toml`, `capabilities.toml`, `crates/contextra-infer-onnx/capabilities.fragment.toml`, `crates/contextra-infer-onnx/src/lib.rs`, `crates/contextra-infer-onnx/src/ports_compat.rs` (neu).
   - `WP-02`: `crates/contextra-infer-onnx/src/config.rs`, `crates/contextra-infer-onnx/tests/model_security.rs`.
   - `WP-03`: `crates/contextra-infer-onnx/src/embedder.rs`, `crates/contextra-infer-onnx/src/reranker/mod.rs`, `crates/contextra-infer-onnx/tests/batch_equiv.rs`.
-- **Cross-Crate-Schnittstellen (`R3.1`):**
+- **Cross-Crate-Schnittstellen (`F0.2`):**
   - **`contextra-ports` / `contextra-types` (opt. `ports-compat`):** `EmbeddingProvider`, `EmbeddingError`, `BoxFuture`; Mapping `crate::error::Error -> contextra_ports::EmbeddingError` (und `ContextraError`, falls im Adapter benötigt).
   - **`contextra-mcp` (`crates/contextra-mcp/PLAN.md` `WP-03`):** Bindet `contextra-infer-onnx` optional über `feature = "onnx"` ein (`--embedder onnx`, §7.6) und kapselt die synchronen `OnnxEmbedder`/`OnnxReranker`-Aufrufe in `tokio::task::spawn_blocking` (alternativ nutzt `ports-compat` in `src/ports_compat.rs` bewusst keine eigene `tokio`-Dependency, sondern dokumentiert die `spawn_blocking`-Pflicht des Async-Servers).
   - **`contextra-dev` (Dogfooding, §7.6 & §8.3):** Kann alternativ zu Ollama lokale ONNX-Modelle via `contextra-mcp` für die ≥ 60-Query-Retrieval-Eval-Suite über 100 % Repo-Korpus speisen.
@@ -83,13 +85,13 @@ WP-01 (Workspace, capabilities.toml, ort load-dynamic, Cleanup, ports-compat)
 
 ## 5. Disjunkte Arbeitspakete (`WP-xx`)
 
-### `WP-01` — Workspace-, `capabilities.toml`-Integration, `ort` `load-dynamic`, Cleanup & `ports-compat` (`R3.1`)
-1. **Ziel & Referenz:** Aufnahme von `contextra-infer-onnx` in den Workspace ohne CI-Binary-Download und mit optionalem `EmbeddingProvider`-Adapter gemäß `docs/SPEC.md` §3.1, §3.2 (`D-32`), §4 (`R-7`), §7.6, §9 (`R3.1`) sowie `DEC-01`, `DEC-02`, `DEC-05`.
+### `WP-01` — Workspace-, `capabilities.toml`-Integration, `ort` `load-dynamic`, Cleanup & `ports-compat` (`F0.2`)
+1. **Ziel & Referenz:** Aufnahme von `contextra-infer-onnx` in den Workspace ohne CI-Binary-Download und mit optionalem `EmbeddingProvider`-Adapter gemäß `docs/SPEC.md` §3.1, §3.2 (`D-32`), §4 (`R-7`), §7.6, §9 (`F0.2`) sowie `DEC-01`, `DEC-02`, `DEC-05`.
 2. **Scope:**
    - **Modify:** `crates/contextra-infer-onnx/Cargo.toml:16-55`, Root-`Cargo.toml:3-24,91-110`, `capabilities.toml`, `crates/contextra-infer-onnx/capabilities.fragment.toml:1-5`, `crates/contextra-infer-onnx/src/lib.rs:9-25`.
    - **Create:** `crates/contextra-infer-onnx/src/ports_compat.rs`.
    - **Out-of-Scope:** `src/config.rs`, `src/embedder.rs`, `src/reranker/mod.rs`, `crates/contextra-mcp/*`.
-3. **Abhängigkeiten:** Depends on: `R2.4` (bzw. Workspace-Basis) · Unblocks: `WP-02`, `WP-03`, `contextra-mcp` (`R3.1`).
+3. **Abhängigkeiten:** Depends on: `F3.1/F3.3` (bzw. Workspace-Basis) · Unblocks: `WP-02`, `WP-03`, `contextra-mcp` (`F0.2`).
 4. **Implementierungsschritte:**
    - In `crates/contextra-infer-onnx/Cargo.toml`:
      - `default = []` unverändert lassen (`Cargo.toml:17`).
@@ -123,7 +125,7 @@ WP-01 (Workspace, capabilities.toml, ort load-dynamic, Cleanup, ports-compat)
    - `./scripts/verify.sh -p contextra-infer-onnx`
 
 ### `WP-03` — Batch-`seq_len`-Fix (`max` statt `first`) & Padding-Absicherung
-1. **Ziel & Referenz:** Korrekte Batch-Tokenisierung ohne stille Truncation längerer Eingaben in `OnnxEmbedder` und `OnnxReranker` gemäß `SPEC.md` §3 und `docs/SPEC.md` §7.6.
+1. **Ziel & Referenz:** Korrekte Batch-Tokenisierung ohne stille Truncation längerer Eingaben in `OnnxEmbedder` und `OnnxReranker` gemäß `SPEC.md` §3 und `docs/SPEC.md` §8.8.
 2. **Scope:**
    - **Modify:** `crates/contextra-infer-onnx/src/embedder.rs:109-131`, `crates/contextra-infer-onnx/src/reranker/mod.rs:88-110`, `crates/contextra-infer-onnx/tests/batch_equiv.rs`.
    - **Out-of-Scope:** `src/config.rs`, `Cargo.toml`, `src/ports_compat.rs`.
@@ -144,4 +146,4 @@ WP-01 (Workspace, capabilities.toml, ort load-dynamic, Cleanup, ports-compat)
 1. `contextra-infer-onnx` ist in Root-`Cargo.toml` (`members`, `[workspace.dependencies]`; exkl. `default-members`) und `capabilities.toml` (`Ring 2 / Klasse A`, `may_depend_on = ['contextra-ports', 'contextra-types']`, `unsafe_island = false`) registriert; `cargo test -p arch` ist grün.
 2. `default = []` bleibt frei von `ort`/`tokio`; `ort` nutzt `load-dynamic` ohne `download-binaries`; tote Features (`download`, `inspect`, `experimental`, `reqwest`) sind entfernt (`R-7`).
 3. Alle 3 WPs (`WP-01`..`WP-03`) sind abgeschlossen: `ports-compat` (`EmbeddingProvider`), gehärtetes `verify_path_safety` und `seq_len = max(...)` in `embedder.rs`/`reranker/mod.rs` sind mit Tests belegt.
-4. `./scripts/verify.sh -p contextra-infer-onnx` endet mit Exit-Code `0`; Integration in `contextra-mcp` (`--features onnx` mit `spawn_blocking`) ist in `R3.1` verifiziert; `API.md`, `SPEC.md`, `PLAN.md` und `STATUS.md` sind 1:1 synchronisiert.
+4. `./scripts/verify.sh -p contextra-infer-onnx` endet mit Exit-Code `0`; Integration in `contextra-mcp` (`--features onnx` mit `spawn_blocking`) ist in `F0.2` verifiziert; `API.md`, `SPEC.md`, `PLAN.md` und `STATUS.md` sind 1:1 synchronisiert.

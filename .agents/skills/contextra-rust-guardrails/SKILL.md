@@ -8,7 +8,7 @@ description: >-
 
 # Contextra Rust-Guardrails (7 atomare Kategorien)
 
-Abgestimmt auf `Cargo.toml` `[workspace.lints]`, `clippy.toml` und `docs/SPEC.md` §4 (`R-1`–`R-9`).
+Abgestimmt auf `Cargo.toml` `[workspace.lints]`, `clippy.toml` und `docs/SPEC.md` §4 (`R-1`–`R-12`).
 
 ## 1. Soundness & `unsafe`-Inseln (`R-2`)
 - `unsafe` ist ausschließlich in `contextra-sys` und `contextra-simd` erlaubt; alle anderen Crates erzwingen `#![forbid(unsafe_code)]`.

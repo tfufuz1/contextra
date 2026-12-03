@@ -1,5 +1,7 @@
 # TASKS.md — contextra-checkpoint (Ring 1)
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > **Stand:** 2026-12-02 · **Basis-HEAD:** `ffd75a6b0` · **Evidenz:** `evidence/bench-20261202T011303Z-b792f7f32/` · Quelle: `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` · Normen: `docs/SPEC.md` §4/§9, `docs/ENTSCHEIDUNGEN.md` · **Detail-Spezifikation:** [`PLAN.md`](PLAN.md) §5 · Leseweg: `AGENTS.md` → `TASKS.md` → `PLAN.md` → `src/`.
 >
 > **Pflegeregeln:** ein Paket je Zyklus · nach grünem Gate Paket entfernen + `PROGRESS.log` · Rot-vor-Grün · neue Befunde zuerst hier eintragen.
@@ -16,7 +18,7 @@
 
 ## §2 Offene Arbeitspakete
 
-- [ ] **`WP-04` (`R1.3`/`S-07`) — Hardlink-Cloner & Restore-Vertrag**
+- [ ] **`WP-04` (`F1.5`/`S-07`) — Hardlink-Cloner & Restore-Vertrag**
   - **Scope:** `src/hardlink_cloner.rs`, `src/{checkpoint,restore}*.rs`, `tests/` · **Depends on:** `contextra-sys` `WP-02` (`sync_dir`)
   - **Spezifikation:**
     1. **Dateiauswahl:** nur `*.sst` + `MANIFEST` (aktuelle, per Manifest referenzierte Version); `*.tmp`, `.wal`-Teile und verwaiste SSTs werden **nicht** verlinkt (Test mit Fixture-Verzeichnis voller Temp-/Waisen-Dateien).
@@ -27,7 +29,7 @@
     6. `#[cfg(feature = "mvcc")]`: toten/doppelten Block entfernen, `SnapshotPinner` eindeutig (ein Impl, Feature-Gate dokumentiert).
   - **Gate:** `./scripts/verify.sh -p contextra-checkpoint --fault`; Checkpoint-Restore-Crash-Test grün.
 
-- [ ] **`WP-09` (`R0.1`) — Hygiene** · **Spezifikation:** Orphan-Registry-Pfad in Tests immer aus `TempDir` ableiten (kein CWD-Pfad); lokale Altdateien löschen; Test-Binaries ≤ 8. **Gate:** `ls crates/contextra-checkpoint/*.json` nach `cargo test -p contextra-checkpoint` leer.
+- [ ] **`WP-09` (`F0.5`) — Hygiene** · **Spezifikation:** Orphan-Registry-Pfad in Tests immer aus `TempDir` ableiten (kein CWD-Pfad); lokale Altdateien löschen; Test-Binaries ≤ 8. **Gate:** `ls crates/contextra-checkpoint/*.json` nach `cargo test -p contextra-checkpoint` leer.
 - [ ] **`WP-P0` — Panic-Fläche 79 → 0** · **Gate:** `zero_panic_analyzer.py --crate contextra-checkpoint --fail-on-prod` Exit 0.
 
 - [ ] **`WP-11` (`D-38`, `D-45`, `E-43`) — Bench-Validität & Erzeugungslatenz (`P-18`)**

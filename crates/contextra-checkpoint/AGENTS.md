@@ -1,5 +1,7 @@
 # AGENTS.md — `contextra-checkpoint`
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > Crate-spezifische Anweisungen. Ergänzen `/AGENTS.md` und `/CLAUDE.md`. Bei Widerspruch gilt die Rangfolge aus `docs/SPEC.md` §2: Norm → `capabilities.toml` → Code am HEAD → Detaildokumente.
 
 | Merkmal | Wert |
@@ -26,7 +28,7 @@
 Fortgeltend:
 - Rollbacks sind deterministisch. Bei Panic und Drop greift der `CheckpointGuard`. Ein Guard setzt nie stillschweigend nichts zurück. **Präzisierung (`DEC-09`, Änderung):** „greifen“ heißt Orphan-Registrierung, kein Rollback in `Drop`; der IST-Code verletzt die Regel noch (`PLAN.md` F-08, F-09).
 - Kein `unwrap` und kein `expect` im Produktionscode.
-- **Geändert (`DEC-13`, `S-07`):** Die frühere Aussage „Hardlink-Klone prüfen Inodes“ beschreibt den IST-Code nicht. SOLL (`docs/SPEC.md` §6.5): ausschließlich `.sst`- und `MANIFEST`-Dateien (niemals `.tmp`), `sync_all` + `sync_dir`; Inode-Gleichheit wird per Unix-Test geprüft; Quell-/Zielüberlappung wird im Code abgewiesen; Cross-Device-Verhalten bleibt dokumentiert.
+- **Geändert (`DEC-13`, `S-07`):** Die frühere Aussage „Hardlink-Klone prüfen Inodes“ beschreibt den IST-Code nicht. SOLL (`docs/SPEC.md` §6.7): ausschließlich `.sst`- und `MANIFEST`-Dateien (niemals `.tmp`), `sync_all` + `sync_dir`; Inode-Gleichheit wird per Unix-Test geprüft; Quell-/Zielüberlappung wird im Code abgewiesen; Cross-Device-Verhalten bleibt dokumentiert.
 - Txid-Monotonie und Isolation sind getestet (`tests/txid_monotonicity_and_recovery.rs`, `tests/crash_recovery_and_tenant_isolation.rs`). Diese Tests dürfen nicht abgeschwächt werden. Ersetzung destruktiver Erwartungen nur nach `PLAN.md` §3.
 - Manifest-Änderungen brauchen Fault-Injection (`tests/manifest_fault_injection.rs`).
 

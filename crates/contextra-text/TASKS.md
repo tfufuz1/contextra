@@ -1,6 +1,8 @@
 # TASKS.md — contextra-text (Ring 0 / `#![forbid(unsafe_code)]`)
 
-> **Stand:** 2026-12-02 · **Basis-HEAD:** `ffd75a6b0` · **Evidenz:** `evidence/bench-20261202T011303Z-b792f7f32/` (Befunde `P-07`, `G-01`, `G-02`, `B-04`, `R1.3`-Umfeld) · Quelle: `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md`
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
+> **Stand:** 2026-12-02 · **Basis-HEAD:** `ffd75a6b0` · **Evidenz:** `evidence/bench-20261202T011303Z-b792f7f32/` (Befunde `P-07`, `G-01`, `G-02`, `B-04`, `F1.5`-Umfeld) · Quelle: `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md`
 > **Normen:** `docs/SPEC.md` §4 (`R-1`, `R-3`, `R-7`), §7.4, §8.3, §9 · **Detail-Spezifikation:** [`PLAN.md`](PLAN.md) §5 `WP-01`..`WP-09` · Leseweg: `AGENTS.md` → `TASKS.md` → `PLAN.md` → `src/`.
 >
 > **Pflegeregeln:** ein Paket je Zyklus · nach grünem Gate Paket entfernen + `PROGRESS.log` · Rot-vor-Grün · neue Befunde zuerst hier eintragen.
@@ -24,12 +26,12 @@
 
 ## §2 Offene Arbeitspakete
 
-- [ ] **`WP-01` (`R0.1`/`R0.2`) — Clippy-Nullstand + Fuzz-Manifest**
+- [ ] **`WP-01` (`F0.5`/`F1.1`) — Clippy-Nullstand + Fuzz-Manifest**
   - **Findings:** `G-01`, `B-04` · **Scope:** `src/**`, `tests/**`, `fuzz/Cargo.toml`
   - **Spezifikation:** (1) `indexing_slicing` → `get()`/`chunks_exact`/`split_at_checked` mit `TextError`-Pfad; (2) `HashMap`/`HashSet` (25 Stellen) → `BTreeMap`/`BTreeSet` (Determinismus `R-3`); (3) Truncation-Casts (`as u32`/`as usize`) → `try_from` + Fehler; (4) doppeltes Attribut entfernen; (5) **`fuzz/Cargo.toml`:** `[lints] workspace = true` durch explizite `[lints.rust]`/`[lints.clippy]`-Tabellen ersetzen **oder** `[workspace.lints]` im Fuzz-Workspace spiegeln; Verifikation `cargo +nightly fuzz build` für `fuzz_bm25_tokenize`, `fuzz_tokenizer_smoke`.
   - **Gate:** `cargo clippy -p contextra-text --all-targets --locked -- -D warnings` = 0; `cargo fuzz build` parst; `./scripts/verify.sh -p contextra-text`.
 
-- [ ] **`WP-06` (`R2.2`/`R-02a`) — In-RAM `TombstoneSet`, 0-LSM-Scan-WAND, `'0'`-Bug**
+- [ ] **`WP-06` (`F3.5`/`R-02a`) — In-RAM `TombstoneSet`, 0-LSM-Scan-WAND, `'0'`-Bug**
   - **Findings:** `P-07(2)` · **Depends on:** `WP-01` · **Scope:** `src/wand.rs`, `src/inverted/{keys.rs,index_struct.rs}`, `tests/`
   - **Spezifikation:**
     1. **Rot-vor-Grün:** Test mit Tenant-/Collection-Namen, die `'0'` enthalten (`t:10:`, `col0`) und einem **fremden** Collection-Tombstone: heute leakt/zählt der Scan fremde Keys.
@@ -38,22 +40,22 @@
     4. WAND ruft **0** `scan_prefix*`/`get` auf dem Storage für Tombstones (Test mit Zähler-`StorageEngine`-Double).
   - **Gate:** `tests/` grün; Zähler-Test `lsm_scans_in_wand == 0`.
 
-- [ ] **`WP-07`/`WP-08` (`R2.2`/`R-02b,c`) — `DeltaPostingBuffer`, SIEVE-Cache, Staging**
+- [ ] **`WP-07`/`WP-08` (`F3.5`/`R-02b,c`) — `DeltaPostingBuffer`, SIEVE-Cache, Staging**
   - **Findings:** `P-07(3)` · **Depends on:** `WP-06`
   - **Spezifikation:** (1) `DeltaPostingBuffer`: `O(1)`-Insert (Append in Delta-Liste je Term), Flush ab `4_096` Postings oder Commit; Posting-Listen werden **nicht** komplett umgeschrieben, sondern als Delta-Segment `plb:`-Key (Merge beim Lesen/Compact). (2) 64-MiB-SIEVE-Posting-Cache (`max_bytes` hart; `contextra-sync`/`parking_lot`, keine Guards über `.await`). (3) Transaktions-Staging-Overlay: Rollback verwirft Overlay `O(1)`; `resident_index.clear()` (`index_struct.rs:661`) entfällt. (4) Crash-Test (Regel 4): Commit-Abbruch zwischen Delta-Flush und Manifest-Commit → Recovery sieht atomar alt oder neu.
   - **Gate (Criterion, CV < 15 %):** Insert 10k vs. 1k ≤ **12×**; RAM ≤ `max_bytes`; `./scripts/verify.sh -p contextra-text`.
 
-- [ ] **`WP-04` (`R2.2`/`R-02d`) — `docid-128`, Compound-Splitter, `text_bench`**
+- [ ] **`WP-04` (`F3.5`/`R-02d`) — `docid-128`, Compound-Splitter, `text_bench`**
   - **Findings:** `P-07(1,3)` · **Depends on:** `WP-01`
   - **Spezifikation:** (1) `posting_list.rs:219`: unter `docid-128` 128-Bit-Varint (LE16) kodieren/dekodieren — kein `as u64`; Roundtrip-Test mit `DocId > u64::MAX`. (2) `compound_splitter.rs:~234`: `min_component_len` **je Teilkomponente** (Backtracking-DP: jedes Segment `≥ min_component_len`); ≥ 500 Komposita-Golden-Tests (`tests/fixtures/compounds_de.tsv`, Format `Kompositum<TAB>Komponenten`, inkl. Fugen-s/-n/-en, Umlaute, Negativfälle) + 0-Alloc-Nachweis im Hot-Path (`dhat`/Allokationszähler). (3) `benches/text_bench.rs:50-67`: DE-Korpus mit DE-Pipeline, EN mit EN trennen (zwei Bench-Gruppen).
   - **Gate:** Golden-Test 500/500; `cargo test -p contextra-text --features docid-128`.
 
-- [ ] **`WP-03` (`R1.3`) — LE-Codecs `CTM2`/`CTF2`, `bincode` raus**
+- [ ] **`WP-03` (`F1.5`) — LE-Codecs `CTM2`/`CTF2`, `bincode` raus**
   - **Depends on:** `WP-08` · **Scope:** `src/{memory_index,inverted/**}.rs`, `Cargo.toml:36`, `tests/fixtures/`
   - **Spezifikation:** Handgeschriebene LE-Codecs (Magic, Version, CRC), Rebuild des Index aus LSM bei fehlendem/ungültigem Magic; Golden-Fixtures + Korruptionsfixtures (Truncation, Bit-Flip, Overflow-Längen) — Regel 3.
   - **Gate:** `rg bincode crates/contextra-text` = 0; `cargo deny check`.
 
-- [ ] **`WP-02` (`R0.3a`) — `TextErasure`/`TextScanner` & Rückbau `inverted/purge.rs`**
+- [ ] **`WP-02` (`F1.2`) — `TextErasure`/`TextScanner` & Rückbau `inverted/purge.rs`**
   - **Depends on:** `contextra-ports` `WP-03` · **Spezifikation:** nach `PLAN.md` `WP-02` (SPEC §5 Abs. 2: `TextErasure` Layer-Order 1; `tbs:`/`pl:`-Bereinigung bei `compact()`).
   - **Gate:** `cargo test -p contextra-text` + `cargo test -p contextra --test deletion_e2e`.
 
@@ -62,7 +64,7 @@
 
 ---
 
-- [ ] **`WP-09` (`R2.2`, `D-45`, `D-38`, `E-43`) — BM25-Abfragelatenz & allokationsarmer Analyzer**
+- [ ] **`WP-09` (`F3.5`, `D-45`, `D-38`, `E-43`) — BM25-Abfragelatenz & allokationsarmer Analyzer**
   - **Befund:** kein BM25-Abfrage-Bench über Korpusgröße; `analyzer_pipeline_short_de` 3,68 µs (EN 1,34 µs).
   - **Depends on:** `WP-04` (Golden-Tests), `WP-06` (Tombstone-Set).
   - **Gate:** `bm25_query_3terms` p50 ≤ 1 ms @ 100k · 100k/10k ≤ 4× · Analyzer DE kurz ≤ 2,5 µs.

@@ -1,5 +1,7 @@
 # `contextra-testkit` — Implementierungs- & Optimierungsspezifikation (`PLAN.md`)
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > **Stand:** 2026-12-02 · **HEAD:** `b792f7f32` (Detail-Analyse `7c4f50b80`) · **Ring / Klasse:** Tooling / `T` (`#![forbid(unsafe_code)]`)
 > **Normative Rangfolge (`docs/SPEC.md` §2):**
 > 1. [`docs/SPEC.md`](../../docs/SPEC.md) (MSA v3.2 – Final, Basis `7e17f1b58` inkl. Erratum `E-34`: §3.1, §3.2, §4 `R-1`/`R-3`/`R-9`, §5, §6.4 `S-05`, §8.3, §9)
@@ -13,10 +15,10 @@
 ### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
 | Quelle & ID | Befund / Vorgabe für `contextra-testkit` | Ziel-WP | `TASKS.md` |
 | --- | --- | --- | --- |
-| Fehlerinventar `G-02` · Audit `WP-P0-2` · `SPEC` §4 `R-3` | **5 Clippy-Fehler** (`canary.rs:250`, `fault_vfs.rs:253`, `bench_support.rs:18,48,87`) beheben, um Workspace-Clippy für `contextra-store` zu entblocken | `WP-TK-01` | `R0.2` |
-| Fehlerinventar `M-08` · Audit `P-08`, `WP-11` · `SPEC` §0, §5 `E-34` | Toter Verweis `13-contextra-testkit.md` (`tests/invariant_coverage.rs`) entfernen; `CrashVfs` entkoppeln; `erasure_layer`/`erasure_mocks` auf `ResolvedScope` umstellen (Löschkern-Testmodule erhalten) | `WP-TK-02` | `R0.3a` |
-| `SPEC` §6.4 `S-05` | `InMemoryStorageEngine` & `conformance::storage` auf `KvPair = (Bytes, Bytes)` und `(Vec<KvPair>, Option<Bytes>)` umstellen | `WP-TK-03` | `R2.1` |
-| `SPEC` §4 `R-9` | `TestMetricsSink` auf `parking_lot::Mutex`, `--no-default-features`-Build & Binary-Check (`7 ≤ 8`) | `WP-TK-04` | `R0.1`/`R2.1` |
+| Fehlerinventar `G-02` · Audit `WP-P0-2` · `SPEC` §4 `R-3` | **5 Clippy-Fehler** (`canary.rs:250`, `fault_vfs.rs:253`, `bench_support.rs:18,48,87`) beheben, um Workspace-Clippy für `contextra-store` zu entblocken | `WP-TK-01` | `F1.1` |
+| Fehlerinventar `M-08` · Audit `P-08`, `WP-11` · `SPEC` §0, §5 `E-34` | Toter Verweis `13-contextra-testkit.md` (`tests/invariant_coverage.rs`) entfernen; `CrashVfs` entkoppeln; `erasure_layer`/`erasure_mocks` auf `ResolvedScope` umstellen (Löschkern-Testmodule erhalten) | `WP-TK-02` | `F1.2` |
+| `SPEC` §6.4 `S-05` | `InMemoryStorageEngine` & `conformance::storage` auf `KvPair = (Bytes, Bytes)` und `(Vec<KvPair>, Option<Bytes>)` umstellen | `WP-TK-03` | `F3.2` |
+| `SPEC` §4 `R-9` | `TestMetricsSink` auf `parking_lot::Mutex`, `--no-default-features`-Build & Binary-Check (`7 ≤ 8`) | `WP-TK-04` | `F0.5`/`F3.2` |
 
 ---
 
@@ -33,7 +35,7 @@
 | **`StorageEngine`-Port (`S-05`)** | `InMemoryStorageEngine` und `conformance/storage.rs` nutzen noch `Vec<(Vec<u8>, Vec<u8>)>` und erben `scan_bounded` → `CapabilityUnsupported` statt `KvPair = (Bytes, Bytes)` und `(Vec<KvPair>, Option<Bytes>)` | `src/in_memory_store.rs:47,261-336`, `src/conformance/storage.rs:155-212,290-294` |
 | **Lock-Hygiene** | 7 Module nutzen `parking_lot::{Mutex, RwLock}`; einzig `TestMetricsSink` nutzt `std::sync::Mutex` mit `unwrap_or_else(\|e\| e.into_inner())` | `src/mocks.rs:138-218` |
 | **Test-Binary-Anzahl (`R-9`)** | 8 Dateien unter `tests/` (`canary`, `conformance_selftest`, `crash_vfs`, `erasure_model`, `in_memory_doubles`, `invariant_coverage`, `layer_conformance_selftest`, `loom_erasure`); nach Entfernung von `invariant_coverage.rs` verbleiben 7 Dateien (davon 1× `#[cfg(loom)]`, 6 aktive Default-Binaries ≤ Limit 4–8) | `crates/contextra-testkit/tests/` |
-| **Workspace-Konsumenten** | `[dev-dependencies]` in `contextra`, `contextra-checkpoint`, `contextra-crypto` (`R0.2` bereinigt `mint_witness_for_tests`-Altcaller), `contextra-db` (`R2.4` aufgelöst), `contextra-durable-fs` (`R0.2` entfernt), `contextra-engine`, `contextra-mvcc`, `contextra-store`, `contextra-sys` (`benches/sys_bench.rs` nutzt `require_real_fsync`) | Root-`Cargo.toml`, `crates/*/Cargo.toml`, `src/lib.rs:30-31` |
+| **Workspace-Konsumenten** | `[dev-dependencies]` in `contextra`, `contextra-checkpoint`, `contextra-crypto` (`F1.1` bereinigt `mint_witness_for_tests`-Altcaller), `contextra-db` (`F3.1/F3.3` aufgelöst), `contextra-durable-fs` (`F1.1` entfernt), `contextra-engine`, `contextra-mvcc`, `contextra-store`, `contextra-sys` (`benches/sys_bench.rs` nutzt `require_real_fsync`) | Root-`Cargo.toml`, `crates/*/Cargo.toml`, `src/lib.rs:30-31` |
 
 ---
 
@@ -43,8 +45,8 @@
 |---|---|---|---|---|---|---|
 | **TK-F01** | `src/canary.rs:250`, `src/fault_vfs.rs:253`, `src/bench_support.rs:18,48,87` | **5 Clippy-Fehler (`G-02`):** `manual_contains`, `nonminimal_bool`, 3× `disallowed_methods` (`std::env::var`, `std::env::var_os`, `Instant::now` gegen `clippy.toml`). | Idiomatisches `.contains(...)` und `!exists && !options.create && !options.create_new`; in `bench_support.rs` gezieltes `#[allow(clippy::disallowed_methods)]` mit Begründung für Host-Fsync-Hardware-Preflight (`DEC-TK-03`) ohne Abschwächung von `clippy.toml`. | **P0** | `docs/SPEC.md` §4 `R-3`, §8.3; `G-02` | `WP-TK-01` |
 | **TK-F02** | `tests/invariant_coverage.rs:18`, `src/lib.rs:45-46`, `Cargo.toml:16-18` | **Test-Bruch (`E-DOC-04`) & fehlgekoppeltes Feature-Gate:** `invariant_coverage.rs` referenziert fehlende `13-contextra-testkit.md`; `pub mod crash_vfs` ist an `erasure-conformance` gekoppelt. | `tests/invariant_coverage.rs` löschen; `pub mod crash_vfs` dauerhaft ohne `#[cfg(feature = "erasure-conformance")]` exportieren; `lib.rs`-Doc-Kommentar (`contextra-db` raus) bereinigen. | **P0** | `docs/SPEC.md` §3.1, §3.2 Nr. 2 (`D-34` Rev. 6, `E-34`) | `WP-TK-02` |
-| **TK-F03** | `src/conformance/erasure_layer.rs:275-284`, `src/erasure_mocks.rs:554,630`, `src/erasure_model.rs:291`, `src/canary.rs:63,110` | **Compliance-Restkopplung (`E-34`):** `erasure_layer.rs` ruft deprecated `ScanTarget::new` / `scanner().scan(...)` statt `ResolvedScope`; `erasure_mocks.rs` setzt `ledger_index: None`; Doku-Reste (`CheckpointTaintPolicy`, `.ledger`). | Synchron mit `contextra-ports`/`contextra-types` (`R0.3a`) auf `ResolvedScope`-Scanner umstellen, `ledger_index` (sofern im Port entfernt) und veraltete Kommentare bereinigen. Löschkern-Testmodule (`erasure_model`, `erasure_mocks`, `canary`, `erasure_layer`, `loom_erasure`) **erhalten**; `ReferenceModel::erase_key` (`:245`) behalten. | **P0** | `docs/SPEC.md` §5, §9 `R0.3a`, `D-34` Rev. 6 (`E-34`) | `WP-TK-02` |
-| **TK-F04** | `src/in_memory_store.rs:47,261-336`, `src/conformance/storage.rs:155-212,286-362` | **Allokierende Scan-Signaturen (`S-05`):** `InMemoryStorageEngine` & `conformance::storage` liefern `Vec<(Vec<u8>, Vec<u8>)>` und implementieren `scan_prefix_bounded` / `scan_bounded` nicht direkt über `KvPair`. | Synchron mit `R2.1` auf `KvPair = (Bytes, Bytes)` und `(Vec<KvPair>, Option<Bytes>)` umstellen; `StoreDataMap` optional auf `(Bytes, u64)` heben für $O(1)$-Refcount-Clones; Cursor-Pagination-Checks ergänzen. | **P1** | `docs/SPEC.md` §6.4 `S-05`, §9 `R2.1` | `WP-TK-03` |
+| **TK-F03** | `src/conformance/erasure_layer.rs:275-284`, `src/erasure_mocks.rs:554,630`, `src/erasure_model.rs:291`, `src/canary.rs:63,110` | **Compliance-Restkopplung (`E-34`):** `erasure_layer.rs` ruft deprecated `ScanTarget::new` / `scanner().scan(...)` statt `ResolvedScope`; `erasure_mocks.rs` setzt `ledger_index: None`; Doku-Reste (`CheckpointTaintPolicy`, `.ledger`). | Synchron mit `contextra-ports`/`contextra-types` (`F1.2`) auf `ResolvedScope`-Scanner umstellen, `ledger_index` (sofern im Port entfernt) und veraltete Kommentare bereinigen. Löschkern-Testmodule (`erasure_model`, `erasure_mocks`, `canary`, `erasure_layer`, `loom_erasure`) **erhalten**; `ReferenceModel::erase_key` (`:245`) behalten. | **P0** | `docs/SPEC.md` §5, §9 `F1.2`, `D-34` Rev. 6 (`E-34`) | `WP-TK-02` |
+| **TK-F04** | `src/in_memory_store.rs:47,261-336`, `src/conformance/storage.rs:155-212,286-362` | **Allokierende Scan-Signaturen (`S-05`):** `InMemoryStorageEngine` & `conformance::storage` liefern `Vec<(Vec<u8>, Vec<u8>)>` und implementieren `scan_prefix_bounded` / `scan_bounded` nicht direkt über `KvPair`. | Synchron mit `F3.2` auf `KvPair = (Bytes, Bytes)` und `(Vec<KvPair>, Option<Bytes>)` umstellen; `StoreDataMap` optional auf `(Bytes, u64)` heben für $O(1)$-Refcount-Clones; Cursor-Pagination-Checks ergänzen. | **P1** | `docs/SPEC.md` §6.5 `S-05`, §9 `F3.2` | `WP-TK-03` |
 | **TK-F05** | `src/mocks.rs:138-218`, `Cargo.toml`, `tests/` | **Lock-Inkonsistenz & Hygiene:** `TestMetricsSink` nutzt `std::sync::Mutex` + `into_inner()` statt `parking_lot::Mutex`; `--no-default-features`-Kompilierbarkeit der `tests/` nach `CrashVfs`-Entkopplung absichern. | `TestMetricsSink::events` auf `parking_lot::Mutex` vereinheitlichen (API unverändert); Test-Binary-Budget (`R-9`: 7 Dateien ≤ 8) und `--no-default-features`-Build prüfen. | **P2** | `docs/SPEC.md` §4 `R-9`; `SPEC.md` §4 | `WP-TK-04` |
 
 ---
@@ -75,9 +77,9 @@
 ### 4.1 Azyklischer Abhängigkeitsgraph (WP-DAG)
 
 ```text
-WP-TK-01 (R0.2 / G-02: 5 Clippy-Fixes: canary:250, fault_vfs:253, bench_support:18,48,87)
-   ├──► WP-TK-02 (R0.3a / E-34: CrashVfs entkoppeln, -invariant_coverage.rs, ResolvedScope/Ledger-Alignment)
-   │       └──► WP-TK-03 (R2.1 / S-05: InMemoryStorageEngine + conformance/storage auf KvPair = (Bytes, Bytes))
+WP-TK-01 (F1.1 / G-02: 5 Clippy-Fixes: canary:250, fault_vfs:253, bench_support:18,48,87)
+   ├──► WP-TK-02 (F1.2 / E-34: CrashVfs entkoppeln, -invariant_coverage.rs, ResolvedScope/Ledger-Alignment)
+   │       └──► WP-TK-03 (F3.2 / S-05: InMemoryStorageEngine + conformance/storage auf KvPair = (Bytes, Bytes))
    └──► WP-TK-04 (Hygiene / R-9: TestMetricsSink -> parking_lot::Mutex, --no-default-features & Binary-Check)
 ```
 
@@ -85,9 +87,9 @@ WP-TK-01 (R0.2 / G-02: 5 Clippy-Fixes: canary:250, fault_vfs:253, bench_support:
 
 | WP | Globale Phase | Create | Modify | Delete | Depends on |
 |---|---|---|---|---|---|
-| **`WP-TK-01`** | `R0.2` (`G-02`) | – | `src/canary.rs` (`:250`), `src/fault_vfs.rs` (`:253`), `src/bench_support.rs` (`:18,48,87`) | – | – |
-| **`WP-TK-02`** | `R0.3a` (`E-34`) | – | `Cargo.toml`, `src/lib.rs`, `src/conformance/erasure_layer.rs`, `src/erasure_mocks.rs`, `src/erasure_model.rs`, `src/canary.rs` (`:63,110`) | `tests/invariant_coverage.rs` | `WP-TK-01`, `contextra-ports`/`types` (`R0.3a`) |
-| **`WP-TK-03`** | `R2.1` (`S-05`) | – | `src/in_memory_store.rs`, `src/conformance/storage.rs` | – | `WP-TK-02`, `contextra-ports` (`R2.1`) |
+| **`WP-TK-01`** | `F1.1` (`G-02`) | – | `src/canary.rs` (`:250`), `src/fault_vfs.rs` (`:253`), `src/bench_support.rs` (`:18,48,87`) | – | – |
+| **`WP-TK-02`** | `F1.2` (`E-34`) | – | `Cargo.toml`, `src/lib.rs`, `src/conformance/erasure_layer.rs`, `src/erasure_mocks.rs`, `src/erasure_model.rs`, `src/canary.rs` (`:63,110`) | `tests/invariant_coverage.rs` | `WP-TK-01`, `contextra-ports`/`types` (`F1.2`) |
+| **`WP-TK-03`** | `F3.2` (`S-05`) | – | `src/in_memory_store.rs`, `src/conformance/storage.rs` | – | `WP-TK-02`, `contextra-ports` (`F3.2`) |
 | **`WP-TK-04`** | Hygiene (`R-9`) | – | `src/mocks.rs` (`:138-218`), ggf. `Cargo.toml` (`[[test]]` `required-features`, falls `--no-default-features` nötig) | – | `WP-TK-01` (`WP-TK-02` falls `Cargo.toml`) |
 
 *(Hinweis: `WP-TK-01` und `WP-TK-02` bearbeiten `src/canary.rs` strikt sequentiell; `WP-TK-03` berührt ausschließlich Storage-Dateien; `WP-TK-04` berührt `src/mocks.rs` disjunkt zu `WP-TK-03`.)*
@@ -96,29 +98,29 @@ WP-TK-01 (R0.2 / G-02: 5 Clippy-Fixes: canary:250, fault_vfs:253, bench_support:
 
 | Partner-Crate | Kopplungspunkt | Koordination / Phase |
 |---|---|---|
-| **`contextra-ports`** | `StorageEngine` (`KvPair = (Bytes, Bytes)`, `scan_prefix_bounded`, `scan_bounded`, `put_batch`), `LayerScanner` (`ResolvedScope` statt `ScanTarget`), `SealReceipt` (`ledger_index` entfernt), `Clock`, `Rng`, `Vfs`, `VectorIndex`, `TextIndex`, `GraphIndex`, `EmbeddingProvider`, `MetricsSink` | `R0.3a` (`WP-TK-02`), `R2.1` (`WP-TK-03`) |
-| **`contextra-types`** | `ErasureStatus` (`ledger_index` entfernt), `ErasureProfile`/`CheckpointTaintPolicy` entfernt (`D-34` Rev. 6), `ContextraError`, `DocId`, `TxId`, `TenantId`, `Cursor` | `R0.3a` (`WP-TK-02`) |
-| **`contextra-crypto`** | Nutzt `mint_witness_for_tests` noch in 3 Compliance-Tests (`audit_chain_tests.rs:225`, `campaign_j26_hypotheses.rs:826`, `deletion_proof_signature_version_serde.rs:155`), die in `R0.2` (`D-29`) entfallen | `R0.2` (in `contextra-crypto`) |
-| **`contextra-store` / `contextra-checkpoint` / `contextra-engine` / `contextra`** | Konsumieren `CrashVfs`, `FaultVfs`, `ManualClock`, `InMemoryStorageEngine`, `conformance::*`, `canary::*`, `erasure_mocks::*`; `benches/{sys_bench,lsm_commit_probe_bench,redb_comparative_bench}.rs` rufen `bench_support::require_real_fsync()` auf | `R0.3a`, `R1.2`, `R2.1` |
+| **`contextra-ports`** | `StorageEngine` (`KvPair = (Bytes, Bytes)`, `scan_prefix_bounded`, `scan_bounded`, `put_batch`), `LayerScanner` (`ResolvedScope` statt `ScanTarget`), `SealReceipt` (`ledger_index` entfernt), `Clock`, `Rng`, `Vfs`, `VectorIndex`, `TextIndex`, `GraphIndex`, `EmbeddingProvider`, `MetricsSink` | `F1.2` (`WP-TK-02`), `F3.2` (`WP-TK-03`) |
+| **`contextra-types`** | `ErasureStatus` (`ledger_index` entfernt), `ErasureProfile`/`CheckpointTaintPolicy` entfernt (`D-34` Rev. 6), `ContextraError`, `DocId`, `TxId`, `TenantId`, `Cursor` | `F1.2` (`WP-TK-02`) |
+| **`contextra-crypto`** | Nutzt `mint_witness_for_tests` noch in 3 Compliance-Tests (`audit_chain_tests.rs:225`, `campaign_j26_hypotheses.rs:826`, `deletion_proof_signature_version_serde.rs:155`), die in `F1.1` (`D-29`) entfallen | `F1.1` (in `contextra-crypto`) |
+| **`contextra-store` / `contextra-checkpoint` / `contextra-engine` / `contextra`** | Konsumieren `CrashVfs`, `FaultVfs`, `ManualClock`, `InMemoryStorageEngine`, `conformance::*`, `canary::*`, `erasure_mocks::*`; `benches/{sys_bench,lsm_commit_probe_bench,redb_comparative_bench}.rs` rufen `bench_support::require_real_fsync()` auf | `F1.2`, `F1.4`, `F3.2` |
 
 ---
 
 ## 5. Detail-Arbeitspakete (`WP-TK-01` .. `WP-TK-04`)
 
-### `WP-TK-01` — 5 Clippy-Fehler beheben (`R0.2` / `G-02`)
+### `WP-TK-01` — 5 Clippy-Fehler beheben (`F1.1` / `G-02`)
 
-1. **Ziel:** Wiederherstellung einer warnungsfreien `cargo clippy`-Kompilierung von `contextra-testkit`, sodass das workspace-weite Clippy-Gate in `R0.2` nicht mehr vor `contextra-store` abbricht (`G-02`).
+1. **Ziel:** Wiederherstellung einer warnungsfreien `cargo clippy`-Kompilierung von `contextra-testkit`, sodass das workspace-weite Clippy-Gate in `F1.1` nicht mehr vor `contextra-store` abbricht (`G-02`).
 2. **Exakter Scope:**
    - **Modify:**
      - `crates/contextra-testkit/src/canary.rs:250` (`canary_scan`)
      - `crates/contextra-testkit/src/fault_vfs.rs:253` (`impl Vfs for FaultVfs::open`)
      - `crates/contextra-testkit/src/bench_support.rs:18,48,87` (`require_real_fsync`, `probe_directory`, `measure_fsync`)
    - **Out-of-Scope:** Öffentliche API-Signaturen, `clippy.toml`, `CrashVfs`-Feature-Gate (`WP-TK-02`), `InMemoryStorageEngine` (`WP-TK-03`).
-3. **Abhängigkeiten:** `Depends on: –` · `Unblocks: WP-TK-02, WP-TK-04, R0.2 Workspace-Clippy`.
+3. **Abhängigkeiten:** `Depends on: –` · `Unblocks: WP-TK-02, WP-TK-04, F1.1 Workspace-Clippy`.
 4. **Implementierungsschritte (exakte Stellen):**
    1. `src/canary.rs:250`: `.filter(|encoded| !originals.iter().any(|needle| *needle == encoded.as_slice()))` ersetzen durch `.filter(|encoded| !originals.contains(&encoded.as_slice()))` (`clippy::manual_contains`).
    2. `src/fault_vfs.rs:253`: `if !exists && !(options.create || options.create_new)` ersetzen durch `if !exists && !options.create && !options.create_new` (`clippy::nonminimal_bool`).
-   3. `src/bench_support.rs:18,48,87`: Die drei Host-I/O-Preflight-Stellen (`std::env::var("CONTEXTRA_BENCH_ALLOW_FAST_FS")`, `std::env::var_os("BENCH_DATA_DIR")`, `Instant::now()`) lokal mit `#[allow(clippy::disallowed_methods)]` + kurzem `// JUSTIFICATION:`-Kommentar (`DEC-TK-03`, `docs/SPEC.md` §8.3: reale Host-Fsync-Latenz-/Dateisystem-Prüfung vor Durability-Benchmarks) versehen.
+   3. `src/bench_support.rs:18,48,87`: Die drei Host-I/O-Preflight-Stellen (`std::env::var("CONTEXTRA_BENCH_ALLOW_FAST_FS")`, `std::env::var_os("BENCH_DATA_DIR")`, `Instant::now()`) lokal mit `#[allow(clippy::disallowed_methods)]` + kurzem `// JUSTIFICATION:`-Kommentar (`DEC-TK-03`, `docs/SPEC.md` §10.2: reale Host-Fsync-Latenz-/Dateisystem-Prüfung vor Durability-Benchmarks) versehen.
 5. **Tests & Verifikations-Gate:**
    - Bestehende Unit- & Integrationstests: `canary` (`tests/canary.rs`), `fault_vfs` (`src/fault_vfs.rs:429+`), `bench_support::tests` (`src/bench_support.rs:101-117`).
    - Gate:
@@ -128,7 +130,7 @@ WP-TK-01 (R0.2 / G-02: 5 Clippy-Fixes: canary:250, fault_vfs:253, bench_support:
 
 ---
 
-### `WP-TK-02` — `CrashVfs` entkoppeln, `invariant_coverage.rs` entfernen & Löschkern-Doubles angleichen (`R0.3a` / `E-34`)
+### `WP-TK-02` — `CrashVfs` entkoppeln, `invariant_coverage.rs` entfernen & Löschkern-Doubles angleichen (`F1.2` / `E-34`)
 
 1. **Ziel:** Umsetzung von `D-34` Rev. 6 / Erratum `E-34` (`DEC-TK-02`): `CrashVfs` dauerhaft ohne `erasure-conformance`-Feature-Gate bereitstellen, den gebrochenen Compliance-Dummy-Test `tests/invariant_coverage.rs` (`E-DOC-04`) entfernen und die erhaltenen Löschkern-Testmodule (`erasure_model`, `erasure_mocks`, `canary`, `conformance::erasure_layer`, `loom_erasure`) an die entschlackten `ResolvedScope`-Ports anpassen.
 2. **Exakter Scope:**
@@ -138,14 +140,14 @@ WP-TK-01 (R0.2 / G-02: 5 Clippy-Fixes: canary:250, fault_vfs:253, bench_support:
        - `#[cfg(feature = "erasure-conformance")]` über `pub mod crash_vfs;` (`:45-46`) entfernen.
        - Modul-Doc (`:25-31`) aktualisieren (`crash_vfs` aus der `erasure-conformance`-Zeile herausnehmen; gelöschte Crates `contextra-db` / `contextra-durable-fs` nicht mehr als Konsumenten aufführen).
        - `mint_witness_for_tests` (`:151-166`) behalten, solange `tests/layer_conformance_selftest.rs:94,158` ihn verwendet (bzw. an aktualisierte `LayerWitness`-Signatur anpassen).
-     - `crates/contextra-testkit/src/conformance/erasure_layer.rs:275-284`: `Harness::witness` von deprecated `ScanTarget::new` + `scanner().scan(...)` auf die in `contextra-ports` (`R0.3a`) bereinigte `LayerScanner`-Schnittstelle (`ResolvedScope` / `scan_scope`) umstellen; `#[allow(deprecated)]` (`:278`) entfernen.
-     - `crates/contextra-testkit/src/erasure_mocks.rs:554,630`: `ledger_index: None` aus `SealReceipt` (`:554`) und `ErasureStatus` (`:630`) entfernen, sobald `contextra-ports`/`contextra-types` `ledger_index` in `R0.3a` streichen; `LayerScanner`-Impl (`:904-933`) an Port-Signatur anpassen.
+     - `crates/contextra-testkit/src/conformance/erasure_layer.rs:275-284`: `Harness::witness` von deprecated `ScanTarget::new` + `scanner().scan(...)` auf die in `contextra-ports` (`F1.2`) bereinigte `LayerScanner`-Schnittstelle (`ResolvedScope` / `scan_scope`) umstellen; `#[allow(deprecated)]` (`:278`) entfernen.
+     - `crates/contextra-testkit/src/erasure_mocks.rs:554,630`: `ledger_index: None` aus `SealReceipt` (`:554`) und `ErasureStatus` (`:630`) entfernen, sobald `contextra-ports`/`contextra-types` `ledger_index` in `F1.2` streichen; `LayerScanner`-Impl (`:904-933`) an Port-Signatur anpassen.
      - `crates/contextra-testkit/src/erasure_model.rs:291`: Veralteten Doc-Verweis auf `CheckpointTaintPolicy::Drop` bereinigen (Logik bleibt identisch).
-     - `crates/contextra-testkit/src/canary.rs:63,110`: Kommentar `nur externe Ledger-Anker` (`:63`) und `|| name.ends_with(".ledger")` (`:110`) prüfen/bereinigen (`StoreLedger` entfällt in `R0.3a`).
+     - `crates/contextra-testkit/src/canary.rs:63,110`: Kommentar `nur externe Ledger-Anker` (`:63`) und `|| name.ends_with(".ledger")` (`:110`) prüfen/bereinigen (`StoreLedger` entfällt in `F1.2`).
    - **Keep:** `src/erasure_model.rs`, `src/erasure_mocks.rs`, `src/canary.rs`, `src/gates.rs`, `src/conformance/erasure_layer.rs`, `src/reference_model.rs:245` (`erase_key`, aktiv genutzt in `src/erasure_model.rs:326`), `tests/loom_erasure.rs`, `tests/layer_conformance_selftest.rs`.
    - **Delete:** `crates/contextra-testkit/tests/invariant_coverage.rs` (`E-DOC-04` an `:18`).
    - **Out-of-Scope:** `CrashVfs`-Semantik (`src/crash_vfs.rs`), `InMemoryStorageEngine` (`WP-TK-03`), `TestMetricsSink` (`WP-TK-04`).
-3. **Abhängigkeiten:** `Depends on: WP-TK-01`, `contextra-ports`/`contextra-types` (`R0.3a`-Port-Entschlackung) · `Unblocks: WP-TK-03, R0.3a Workspace-Testlauf`.
+3. **Abhängigkeiten:** `Depends on: WP-TK-01`, `contextra-ports`/`contextra-types` (`F1.2`-Port-Entschlackung) · `Unblocks: WP-TK-03, F1.2 Workspace-Testlauf`.
 4. **Implementierungsschritte:**
    1. `tests/invariant_coverage.rs` entfernen (`git rm`).
    2. `#[cfg(feature = "erasure-conformance")]` von `pub mod crash_vfs;` in `src/lib.rs:45` entfernen und Crate-Doc (`:25-31`) aktualisieren.
@@ -160,9 +162,9 @@ WP-TK-01 (R0.2 / G-02: 5 Clippy-Fixes: canary:250, fault_vfs:253, bench_support:
 
 ---
 
-### `WP-TK-03` — `InMemoryStorageEngine` & `conformance::storage` auf `KvPair = (Bytes, Bytes)` migrieren (`R2.1` / `S-05`)
+### `WP-TK-03` — `InMemoryStorageEngine` & `conformance::storage` auf `KvPair = (Bytes, Bytes)` migrieren (`F3.2` / `S-05`)
 
-1. **Ziel:** Synchronisierung des Referenz-Doubles und der Vertragssuite mit der Zero-Copy-`StorageEngine`-Schnittstelle (`docs/SPEC.md` §6.4 `S-05`, `DEC-TK-04`).
+1. **Ziel:** Synchronisierung des Referenz-Doubles und der Vertragssuite mit der Zero-Copy-`StorageEngine`-Schnittstelle (`docs/SPEC.md` §6.5 `S-05`, `DEC-TK-04`).
 2. **Exakter Scope:**
    - **Modify:**
      - `crates/contextra-testkit/src/in_memory_store.rs`:
@@ -175,7 +177,7 @@ WP-TK-01 (R0.2 / G-02: 5 Clippy-Fixes: canary:250, fault_vfs:253, bench_support:
        - `Test 3` (`:172-177`), `Test 4` (`:205-206`), `Test 7` (`:290-294`) auf `KvPair = (Bytes, Bytes)` umstellen (`Bytes::from_static(...)`, `.as_ref()`).
        - **Neuer Testfall (Test 9):** Cursor-Pagination & `limit`-Vertrag für `scan_prefix_bounded` (und dokumentierter Support-/Pagination-Check für `scan_bounded` inkl. `limit == 0` / leerem Rest-Cursor `None`).
    - **Out-of-Scope:** `in_memory_{vector,text,graph}.rs`, `FaultVfs`, `CrashVfs`, `ReferenceModel`.
-3. **Abhängigkeiten:** `Depends on: WP-TK-02`, Port-Signatur-Update in `contextra-ports` (`R2.1`) · `Unblocks: contextra-store` / `contextra-mvcc` `R2.1`-Tests.
+3. **Abhängigkeiten:** `Depends on: WP-TK-02`, Port-Signatur-Update in `contextra-ports` (`F3.2`) · `Unblocks: contextra-store` / `contextra-mvcc` `F3.2`-Tests.
 4. **Implementierungsschritte:**
    1. `contextra_ports::KvPair` in `in_memory_store.rs` und `conformance/storage.rs` importieren.
    2. `scan`, `scan_prefix`, `scan_prefix_at`, `scan_prefix_tracked`, `scan_prefix_bounded`, `scan_bounded`, `put_batch` in `InMemoryStorageEngine` implementieren.

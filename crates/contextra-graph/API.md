@@ -1,5 +1,7 @@
 # API.md — `contextra-graph` (externe Crate-Grenze)
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.0, HEAD `a4dfa1e79`).
 > Legende: **IST** = im Code am HEAD beobachtet · **SOLL** = Zielzustand laut `docs/SPEC.md` (§3.2 `D-33`, §5 `D-34`, §7.4 `R-03a..c`) und `SPEC.md` (`DEC-xx`).
 > Fakten zur externen Schnittstelle leben hier; interne Architektur in `SPEC.md`; Arbeitspakete in `PLAN.md`; Live-Status in `STATUS.md`.
@@ -10,7 +12,7 @@
 - **Non-Goals:** Transaktions-Commit/Durability (Store/Engine), MVCC-Snapshots (`contextra-mvcc`), Behörden-Erasure-Apparat (`D-34`), Vektor-/Textsignale, HTTP/Netzwerk, `unsafe` (`#![forbid(unsafe_code)]`).
 
 ## 2. Exporte (Public Surface)
-Konsumenten-Legende: `E` = `contextra-engine` (prod), `Et` = Engine-Tests. (`contextra-db` entfällt gemäß `D-28` / `R3.1`.)
+Konsumenten-Legende: `E` = `contextra-engine` (prod), `Et` = Engine-Tests. (`contextra-db` entfällt gemäß `D-28` / `F0.2/F0.4`.)
 
 ### 2.1 Kern: `CsrGraph` (`csr/graph_write/mod.rs`, Re-Export `csr::CsrGraph`, Root `CsrGraph`)
 Concurrency: `CsrGraph: Send + Sync`; Reads lock-frei (`ArcSwap`); Writes serialisiert über `parking_lot::Mutex`; keine Guards über `.await` (`clippy::await_holding_lock = deny`).
@@ -34,7 +36,7 @@ Concurrency: `CsrGraph: Send + Sync`; Reads lock-frei (`ArcSwap`); Writes serial
 - `commit(tx)`: Post-durable, idempotent; veröffentlicht Delta im Snapshot (`DEC-03`, `DEC-04`), aktualisiert `last_tx_id` erst nach Publikation.
 - `rollback(tx)` / `rollback_to_tx(tx)`: Verwirft Staging (und bereinigt ab `t` gemäß `DEC-06`).
 - `traverse*`: `MAX_TRAVERSAL_HOPS = 3`, `MAX_VISITED_NODES = 10_000`, `SCORE_DECAY = 0.7`; **SOLL (`DEC-08`):** totale Ordnung `(score desc, EntityId asc)`.
-- `personalized_page_rank(_at)`: **SOLL (`R-03a`, `R2.4`):** Zero-Copy-Snapshot-View ohne `GraphInner::new()` + `compact()` je Query.
+- `personalized_page_rank(_at)`: **SOLL (`R-03a`, `F3.1/F3.3`):** Zero-Copy-Snapshot-View ohne `GraphInner::new()` + `compact()` je Query.
 - `GraphCollectionMutation::relate_n_ary`: Atomare ID-Vergabe (`AtomicU64 next_hyperedge_id`, `DEC-11`).
 
 ### 2.3 Produktive Module vs. Rückbau-Kandidaten (`D-33` / `D-34`)
@@ -43,12 +45,12 @@ Concurrency: `CsrGraph: Send + Sync`; Reads lock-frei (`ArcSwap`); Writes serial
 - `hyperedge`: `HyperEdge`, `HyperEdgeId`, `HyperEdgeView`, `RoleBinding`, `RoleId`, `RoleInterner`, `ConsolidationNodesGuard` (Ordnungs-Token, kein Lock), `HYPEREDGE_PREFIX`, `HYPEREDGE_BY_ENTITY_PREFIX`.
 - `cascade`: `cascade_invalidate_edges_for_superseded_doc`, `cascade_invalidate_hyperedges_for_superseded_doc`, `topological_sort_hyperedge_closure`, `Cascade*Report`, `MAX_HYPEREDGE_CASCADE_FANOUT = 1_000`.
 - `community`: `detect_communities`, `CommunityDetectionConfig`, `CommunityAssignment`, `StarExpansionIterator`, `VirtualHyperedgeNode`.
-- `ppr`: `PprContext`, `DeletedView` (Zero-Copy-Snapshot-PPR in `R2.4`).
+- `ppr`: `PprContext`, `DeletedView` (Zero-Copy-Snapshot-PPR in `F3.1/F3.3`).
 - `path_rag`: `GraphPath`, `PathGraph`, `PathRAGConfig`, `PathRAGEngine`, `KPathConfig`, `KPathDiffusion`, `KPathResult` (`k-path-diffusion`).
 - `percolation`: `compute_percolation_health`, `should_trigger_rebonding`, `find_rebonding_candidates`, `PercolationConfig` (`graph-connectivity-health`).
 - `arc_slice`, `error` (`GraphError`, `GraphMutationError`, `Result`, `impl From<GraphError> for ContextraError`), `GraphIndexExt`.
 
-**Rückbau-Kandidaten in `R2.4` (`docs/SPEC.md` §3.2 Nr. 7 `D-33` & §5 `D-34` — 0 Produktionsaufrufer):**
+**Rückbau-Kandidaten in `F3.1/F3.3` (`docs/SPEC.md` §3.2 Nr. 7 `D-33` & §5 `D-34` — 0 Produktionsaufrufer):**
 - `apprh/` (`apprh-diffusion`), `session_dag.rs` (`experimental-graph`), `tl_hfd/`, `consistency_enforcement.rs`, `edge_reinforcement*.rs` (`edge-reinforcement-learning`), `entity_extraction.rs`, `provider.rs`, `provenance.rs`, `hyperedge_suggest.rs`, `ppr_stream.rs`, `purger.rs` (`GraphPurger` ersetzt durch schlankes `GraphErasure` auf Basis `tombstone` + `compact`, `D-34` Rev. 6).
 
 ### 2.4 Feature-Flags (`Cargo.toml`)
@@ -56,7 +58,7 @@ Concurrency: `CsrGraph: Send + Sync`; Reads lock-frei (`ArcSwap`); Writes serial
 - `types-compat`, `ports-compat`: **SOLL (`DEC-01`):** harte Deps auf `contextra-types`/`contextra-ports`, leere Kompatibilitäts-Aliase.
 - `docid-128`: **SOLL (`DEC-14`):** `["contextra-types/docid-128"]`.
 - `graph-connectivity-health` (Alias `physio-percolation`), `k-path-diffusion`, `ppr-forward-push` (no-op).
-- `edge-reinforcement-learning`, `apprh-diffusion`: entfallen nach `D-33`-Rückbau (`R2.4`).
+- `edge-reinforcement-learning`, `apprh-diffusion`: entfallen nach `D-33`-Rückbau (`F3.1/F3.3`).
 - `test-utils` (SOLL `DEC-13`): gated `test_doubles`.
 
 ## 3. Importe (Externe Abhängigkeiten & Annahmen)
@@ -64,7 +66,7 @@ Concurrency: `CsrGraph: Send + Sync`; Reads lock-frei (`ArcSwap`); Writes serial
 |---|---|---|
 | `contextra-ports` | `GraphIndex`, `GraphCollectionMutation`, `GraphIndexStats`, `BoxFuture`, `StorageEngine`, `StorageStats`, `graph::{HyperEdgeId, RoleBinding, RoleId, GraphMutationError}` (`scanner::Purger`, `LlmTextGenerator` entfallen mit `D-33`/`D-34`) | `StorageEngine::put/delete(tx, ..)` sind tx-gestaged; Atomizität/Durability liegt beim Store |
 | `contextra-types` | `EntityId`, `DocId`, `TxId`, `Entity`, `Edge`, `PprConfig`, `PprAlgorithm`, `TenantId`, `ResourceTracker`, `ContextraError`, `Result` | `EntityId::as_bytes()` liefert Dezimal-String-Bytes (`:`-Split sicher); `ContextraError` ≤ 24 B (`R-6`) |
-| Dritt-Crates | `parking_lot`, `arc-swap`, `scc`, `ahash`, `serde`, `serde_json`, `blake3`, `bytes`, `tracing`, `thiserror`; `bincode` (**SOLL `R-7` / `R0.2`:** durch expliziten Binär-Codec ersetzen, `RUSTSEC-2025-0141`) | `--locked` über `Cargo.lock` |
+| Dritt-Crates | `parking_lot`, `arc-swap`, `scc`, `ahash`, `serde`, `serde_json`, `blake3`, `bytes`, `tracing`, `thiserror`; `bincode` (**SOLL `R-7` / `F1.1`:** durch expliziten Binär-Codec ersetzen, `RUSTSEC-2025-0141`) | `--locked` über `Cargo.lock` |
 
 ## 4. Persistenz-Schlüsselformat (extern bindend)
 - `__graph:entity:{dec(EntityId)}` → `Entity` (Binär-Codec)

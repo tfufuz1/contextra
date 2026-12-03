@@ -1,5 +1,7 @@
 # AGENTS.md — `contextra-text`
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > Crate-spezifische Sync- & Governance-Regeln. Ergänzen `/AGENTS.md` und `/CLAUDE.md`.
 > Norm-Rangfolge (`docs/SPEC.md` §2): `docs/SPEC.md` (MSA v3.2) → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am HEAD → `SPEC.md` (Crate).
 
@@ -29,9 +31,9 @@
 | Neue Architekturentscheidung | Neue `DEC-xx` (fortlaufend) in `SPEC.md` §2 |
 
 ## 3. Harte Regeln
-- **Schlanker Löschkern (`D-34` Rev. 6, `R0.3a`):** `TextErasure` (`src/erasure.rs`) und `TextScanner` (`src/inverted/scanner.rs`) bleiben erhalten und werden in `LayerRegistry` verdrahtet (und bei `R1.3` auf `CTM2`/`CTF2` umgestellt); entfernt wird nur das `#[deprecated]`-Modul `src/inverted/purge.rs` (`TextPurger`). Reguläre Löschung läuft über Tombstones (`tbs:`, In-RAM-Set) + `compact()`.
-- **Kein `bincode` (`R-7`, `R1.3`):** `CTM2` (28 B) und `CTF2` als Little-Endian-Codecs mit V1-Read-Only-Fallback + Fixture-Test.
-- **Skalierung & Korrektheit (`R-02a..d`, `R2.2`):** 0 LSM-Scans in `wand.rs` (In-RAM Tombstone-Set); `DeltaPostingBuffer` ($O(1)$ Insert, Batch-Merge ab 4.096 Postings); SIEVE-Cache mit 64 MiB Default-Budget & Staging-Buffer (kein Dirty-Read, $O(1)$-Rollback); `docid-128` ohne `as u64`-Truncation; `compound_splitter` prüft `min_component_len` je Teilkomponente.
+- **Schlanker Löschkern (`D-34` Rev. 6, `F1.2`):** `TextErasure` (`src/erasure.rs`) und `TextScanner` (`src/inverted/scanner.rs`) bleiben erhalten und werden in `LayerRegistry` verdrahtet (und bei `F1.5` auf `CTM2`/`CTF2` umgestellt); entfernt wird nur das `#[deprecated]`-Modul `src/inverted/purge.rs` (`TextPurger`). Reguläre Löschung läuft über Tombstones (`tbs:`, In-RAM-Set) + `compact()`.
+- **Kein `bincode` (`R-7`, `F1.5`):** `CTM2` (28 B) und `CTF2` als Little-Endian-Codecs mit V1-Read-Only-Fallback + Fixture-Test.
+- **Skalierung & Korrektheit (`R-02a..d`, `F3.5`):** 0 LSM-Scans in `wand.rs` (In-RAM Tombstone-Set); `DeltaPostingBuffer` ($O(1)$ Insert, Batch-Merge ab 4.096 Postings); SIEVE-Cache mit 64 MiB Default-Budget & Staging-Buffer (kein Dirty-Read, $O(1)$-Rollback); `docid-128` ohne `as u64`-Truncation; `compound_splitter` prüft `min_component_len` je Teilkomponente.
 - **Lock-Hierarchie (`SPEC.md` §5):** `L0 CommitGate (tokio::sync::Mutex)` → `L1 staged` → `L2 resident` → `L3 {tombstones, delta_buffer, stats}` (nie L1–L3 über `.await`).
 - **Zero-Panic & Determinismus (`R-1`, `R-3`):** Keine `unwrap`/`expect`/`panic!`/Slice-Indexierung `[]` im Produktionscode; Treffer total geordnet (Score ↓, `DocId` ↑).
 

@@ -1,14 +1,16 @@
 # PLAN.md — `contextra-simd` (Implementierungs- & Härtungsspezifikation)
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > **Stand:** 2026-12-02 · **Basis-HEAD:** `b792f7f32` · **Ring / Klasse / Status:** Ring 0 / Klasse A / `beta` (**Unsafe-Insel**, `capabilities.toml`)
 > **Normative Basis (`docs/SPEC.md` §2):**
-> 1. `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`: §3.1, §4 `R-2`/`R-9`, §7.3, §8.1, §8.3, §9 `R0.1`/`R2.3b`/`R4.1`)
+> 1. `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`: §3.1, §4 `R-2`/`R-9`, §7.3, §8.1, §8.3, §9 `F0.5`/`F3.4`/`F4.1`)
 > 2. `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-01`..`D-37`, insb. `D-05` Miri-Regel und `D-35` Hot-Path-Architektur)
 > 3. `capabilities.toml` (`unsafe_island = true`, `may_depend_on = ['contextra-types']`)
 > 4. Verifizierter Quellcode in `crates/contextra-simd/` am HEAD `b792f7f32` (Basis-Analyse `7c4f50b80`)
 > 5. **Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2):** `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` (`P-06`, `G-01`, `G-05`, `G-06`), `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` (`B-05`, `G-01`, `G-05`, `P-03`, `WP-14`), `evidence/2026-12-01-wp14-distance-validation/README.md`, `evidence/bench-20261201T030735Z-868a64362/summary.md`
 >
-> **Master-Backlog-Zuordnung (`TASKS.md`):** **`R0.1`** (`cargo fmt` + Test-Konsolidierung) · **`R2.3b`** (Unsafe-Insel-Härtung + fusioniertes `all_finite` + Fused-NaN/NEON/VNNI-Tests) · **`R4.1`** (validierte Benchmark- & Miri-Abnahme).
+> **Master-Backlog-Zuordnung (`TASKS.md`):** **`F0.5`** (`cargo fmt` + Test-Konsolidierung) · **`F3.4`** (Unsafe-Insel-Härtung + fusioniertes `all_finite` + Fused-NaN/NEON/VNNI-Tests) · **`F4.1`** (validierte Benchmark- & Miri-Abnahme).
 > **Strikte Regel:** Parallele WPs innerhalb dieses Crates berühren disjunkte Dateimengen; Status-Board → [`STATUS.md`](STATUS.md).
 
 ---
@@ -16,16 +18,16 @@
 ### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
 | Quelle & ID | Befund / Vorgabe für `contextra-simd` | Ziel-WP | `TASKS.md` |
 | --- | --- | --- | --- |
-| Fehlerinventar `G-01` · `SPEC` §4 `R-9`, §8.1 | 4 `fmt`-Hunks bereinigen; 7 Test-Binaries per `autotests = false` auf ≤ 4 konsolidieren | `WP-01` | `R0.1` |
-| Fehlerinventar `G-05`, `P-06` · Audit `G-05`, `P-03` · `SPEC` §4 `R-2`, §7.3 | `#![allow(clippy::missing_safety_doc, unused_unsafe)]` (`src/lib.rs:28-29`) entfernen; `KernelTable` (`dispatch.rs:97`) auf `pub(crate)`; `simd-avx512`-Feature-Gate schließen | `WP-02` | `R2.3b` |
-| Fehlerinventar `P-06` · Audit `P-03`, `WP-14` · `SPEC` §7.3, §8.3, `D-35` | `all_finite` in Distanz-Kernels (Scalar, AVX2, AVX-512, NEON) fusionieren → `compute_distance` (untrusted) von `1,44×–1,59×` auf `≤ 1,2× simd_auto`; `all_finite_neon` + VNNI + Miri/ASan-Nachweis | `WP-03`, `WP-04`, `WP-05` | `R2.3b`, `R4.1` |
+| Fehlerinventar `G-01` · `SPEC` §4 `R-9`, §8.1 | 4 `fmt`-Hunks bereinigen; 7 Test-Binaries per `autotests = false` auf ≤ 4 konsolidieren | `WP-01` | `F0.5` |
+| Fehlerinventar `G-05`, `P-06` · Audit `G-05`, `P-03` · `SPEC` §4 `R-2`, §7.3 | `#![allow(clippy::missing_safety_doc, unused_unsafe)]` (`src/lib.rs:28-29`) entfernen; `KernelTable` (`dispatch.rs:97`) auf `pub(crate)`; `simd-avx512`-Feature-Gate schließen | `WP-02` | `F3.4` |
+| Fehlerinventar `P-06` · Audit `P-03`, `WP-14` · `SPEC` §7.3, §8.3, `D-35` | `all_finite` in Distanz-Kernels (Scalar, AVX2, AVX-512, NEON) fusionieren → `compute_distance` (untrusted) von `1,44×–1,59×` auf `≤ 1,2× simd_auto`; `all_finite_neon` + VNNI + Miri/ASan-Nachweis | `WP-03`, `WP-04`, `WP-05` | `F3.4`, `F4.1` |
 
 ---
 
 ## 1. Baseline & verifizierte Evidenz (`HEAD b792f7f32`, Basis-Analyse `7c4f50b80`)
 
 ### 1.1 Gemessene Ist-Baseline (Evidenz-Stand)
-| Quelle / Lauf | Messgegenstand | Verifiziertes Ergebnis | Bewertung gegen Ziel (`docs/SPEC.md` §8.1 / §8.3) |
+| Quelle / Lauf | Messgegenstand | Verifiziertes Ergebnis | Bewertung gegen Ziel (`docs/SPEC.md` §10.1 / §8.3) |
 |---|---|---|---|
 | `evidence/bench-20261201T030735Z-868a64362/summary.md` | `stress__simd` | **PASS**: 96 Tests × 7 Läufe (0 rot, 0 flaky, 0 Hang/Crash) | Erfüllt (Stabilität) |
 | `evidence/bench-20261201T030735Z-868a64362/summary.md` | `build__simd__simd_bench` | **PASS** (34,5 s) | Kompiliert sauber |
@@ -42,7 +44,7 @@
 - **2-Pass-Bottleneck (`P-06`):** `src/lib.rs:126-130` ruft in `compute_distance` nacheinander `validate_vector(a)?; validate_vector(b)?; compute_distance_trusted(a, b, metric)` auf (zwei zusätzliche Speicher-Passes über `a` und `b`).
 - **Feature-Gate-Drift `simd-avx512`:** `Cargo.toml:21` definiert `simd-avx512 = []`, jedoch tragen weder `src/kernels/avx512.rs` noch `src/dispatch.rs:168,244,267` ein `#[cfg(feature = "simd-avx512")]`.
 - **Test-Binaries (`R-9`):** `Cargo.toml` hat kein `autotests = false`; unter `crates/contextra-simd/tests/` liegen **7** separate Integrations-Testdateien (`all_finite_differential.rs`, `building_block_conformance.rs`, `differential_tests.rs`, `edge_cases_tests.rs`, `kernel_reference_tests.rs`, `quantized_and_mixed_precision_tests.rs`, `simd_cross_validation.rs`) — Schwelle `> 5` aus `SPEC.md` §4 (`R-9`) ist überschritten.
-- **Cross-Crate-Restdefekt (`P-06`):** In `crates/contextra-simd` prüfen alle öffentlichen `u8`-Funktionen in `dispatch.rs:435-477,794-899` bereits `a.len() != b.len()` (`Result<...>`). Die fehlerhaften unfehlbaren Legacy-`u8`-Wrapper mit stillem `.zip()`-Abschneiden liegen in `crates/contextra-vector/src/distance.rs:622-682` (neben `try_*_u8` `:597-617`) und werden in `R2.3b` gemeinsam abgelöst (siehe §4.2).
+- **Cross-Crate-Restdefekt (`P-06`):** In `crates/contextra-simd` prüfen alle öffentlichen `u8`-Funktionen in `dispatch.rs:435-477,794-899` bereits `a.len() != b.len()` (`Result<...>`). Die fehlerhaften unfehlbaren Legacy-`u8`-Wrapper mit stillem `.zip()`-Abschneiden liegen in `crates/contextra-vector/src/distance.rs:622-682` (neben `try_*_u8` `:597-617`) und werden in `F3.4` gemeinsam abgelöst (siehe §4.2).
 
 ---
 
@@ -50,14 +52,14 @@
 
 | ID | Komponente (`Datei:Zeile`) | IST-Schwachstelle (verifiziert) | Konkrete Maßnahme & Trade-off | Prio | Norm-Ref | WP |
 |---|---|---|---|---|---|---|
-| **SIMD-01** | `dispatch.rs:1247,1265,1395`, `kernels/avx512.rs:452` | `cargo fmt --check` schlägt mit 4 Formatierungs-Hunks fehl (`G-01`) | `cargo fmt -p contextra-simd` anwenden; keine Logikänderung | **P0** | §4 `R-9`, §8.1, `R0.1` | `WP-01` |
-| **SIMD-02** | `Cargo.toml`, `tests/*.rs` (7 Dateien) | 7 separate Integrationstest-Binaries (> 5 Schwelle) erhöhen Link-Zeit | `autotests = false` in `Cargo.toml` + Konsolidierung auf **4** `[[test]]`-Binaries (0 Testfälle gestrichen) | **P2** | §4 `R-9`, `R0.1` | `WP-01` |
-| **SIMD-03** | `src/lib.rs:28-29`, `dispatch.rs`, `kernels/{avx2,avx512,neon}.rs` | `#![allow(clippy::missing_safety_doc, unused_unsafe)]` maskiert fehlende/redundante Safety-Markierungen (`G-05`) | Attribute `:28-29` entfernen; fehlende `# Safety`-/`// SAFETY:`-Nachweise ergänzen, redundante `unsafe`-Blöcke entfernen | **P0** | §4 `R-2`, `R2.3b` | `WP-02` |
-| **SIMD-04** | `src/dispatch.rs:97-110` | `pub struct KernelTable` exponiert rohe `unsafe fn`-Felder außerhalb des Crates | `KernelTable` und ihre Funktionszeiger-Felder auf `pub(crate)` einschränken (0 externe Aufrufer) | **P1** | §7.3, `R2.3b` | `WP-02` |
-| **SIMD-05** | `Cargo.toml:21`, `dispatch.rs:168,244,267`, `kernels/avx512.rs` | Feature `simd-avx512` existiert in `Cargo.toml`, ist aber nicht konsequent in `dispatch.rs`/`avx512.rs` verdrahtet | `#[cfg(feature = "simd-avx512")]` konsistent auf `kernels::avx512` und `SimdTarget::Avx512`-Dispatch setzen (`--all-features` aktiviert AVX-512) | **P1** | `SPEC.md` §2/§5, `R2.3b` | `WP-02` |
-| **SIMD-06** | `src/lib.rs:126-130`, `dispatch.rs`, `kernels/{scalar,avx2,avx512,neon}.rs` | `compute_distance` fährt 2-Pass (`validate_vector` ×2 + `compute_distance_trusted`) → `1,44×–1,59× simd_auto` (`P-06`) | Fused `all_finite`-Akkumulation + Overflow-Slow-Path direkt in Cosine/Euclidean/Dot-Kernels auf Scalar, AVX2, AVX-512, NEON → `≤ 1,2× simd_auto` | **P0** | §7.3, §8.3, `D-35`, `R2.3b` | `WP-03` |
-| **SIMD-07** | `tests/`, `kernels/neon.rs:188`, `dispatch.rs:1371` | Keine Fused-NaN/±Inf-Differentialtests (Pos `0`/Mitte/Tail `1..64`, Zero-Norm/Overflow); `all_finite_neon` unkompiliert auf x86_64; VNNI-Lauf auf VNNI-losem Host geskippt | Fused-Differentialmatrix + `aarch64`-Compile/Test für `neon.rs` + AVX-512-VNNI- & `--features simd-avx512`-Matrix | **P1** | §8.1, `R2.3b`, `R4.1` | `WP-04` |
-| **SIMD-08** | `benches/simd_bench.rs`, Miri/ASan-Nachweis | `bench__simd__simd_bench`, `miri__simd__*` und `san__asan__simd` in `bench-20261201T030735Z` abgebrochen; `compute_distance` (untrusted) fehlt in `simd_bench` | `compute_distance` vs. `compute_distance_trusted` vs. `simd_auto` in `simd_bench`; Miri auf `scalar`-Fallback (`D-05`) + gültige Release-Bench-Abnahme `≤ 1,2×` | **P1** | §8.1, §8.2, §8.3, `D-05`, `R4.1` | `WP-05` |
+| **SIMD-01** | `dispatch.rs:1247,1265,1395`, `kernels/avx512.rs:452` | `cargo fmt --check` schlägt mit 4 Formatierungs-Hunks fehl (`G-01`) | `cargo fmt -p contextra-simd` anwenden; keine Logikänderung | **P0** | §4 `R-9`, §8.1, `F0.5` | `WP-01` |
+| **SIMD-02** | `Cargo.toml`, `tests/*.rs` (7 Dateien) | 7 separate Integrationstest-Binaries (> 5 Schwelle) erhöhen Link-Zeit | `autotests = false` in `Cargo.toml` + Konsolidierung auf **4** `[[test]]`-Binaries (0 Testfälle gestrichen) | **P2** | §4 `R-9`, `F0.5` | `WP-01` |
+| **SIMD-03** | `src/lib.rs:28-29`, `dispatch.rs`, `kernels/{avx2,avx512,neon}.rs` | `#![allow(clippy::missing_safety_doc, unused_unsafe)]` maskiert fehlende/redundante Safety-Markierungen (`G-05`) | Attribute `:28-29` entfernen; fehlende `# Safety`-/`// SAFETY:`-Nachweise ergänzen, redundante `unsafe`-Blöcke entfernen | **P0** | §4 `R-2`, `F3.4` | `WP-02` |
+| **SIMD-04** | `src/dispatch.rs:97-110` | `pub struct KernelTable` exponiert rohe `unsafe fn`-Felder außerhalb des Crates | `KernelTable` und ihre Funktionszeiger-Felder auf `pub(crate)` einschränken (0 externe Aufrufer) | **P1** | §7.3, `F3.4` | `WP-02` |
+| **SIMD-05** | `Cargo.toml:21`, `dispatch.rs:168,244,267`, `kernels/avx512.rs` | Feature `simd-avx512` existiert in `Cargo.toml`, ist aber nicht konsequent in `dispatch.rs`/`avx512.rs` verdrahtet | `#[cfg(feature = "simd-avx512")]` konsistent auf `kernels::avx512` und `SimdTarget::Avx512`-Dispatch setzen (`--all-features` aktiviert AVX-512) | **P1** | `SPEC.md` §2/§5, `F3.4` | `WP-02` |
+| **SIMD-06** | `src/lib.rs:126-130`, `dispatch.rs`, `kernels/{scalar,avx2,avx512,neon}.rs` | `compute_distance` fährt 2-Pass (`validate_vector` ×2 + `compute_distance_trusted`) → `1,44×–1,59× simd_auto` (`P-06`) | Fused `all_finite`-Akkumulation + Overflow-Slow-Path direkt in Cosine/Euclidean/Dot-Kernels auf Scalar, AVX2, AVX-512, NEON → `≤ 1,2× simd_auto` | **P0** | §7.3, §8.3, `D-35`, `F3.4` | `WP-03` |
+| **SIMD-07** | `tests/`, `kernels/neon.rs:188`, `dispatch.rs:1371` | Keine Fused-NaN/±Inf-Differentialtests (Pos `0`/Mitte/Tail `1..64`, Zero-Norm/Overflow); `all_finite_neon` unkompiliert auf x86_64; VNNI-Lauf auf VNNI-losem Host geskippt | Fused-Differentialmatrix + `aarch64`-Compile/Test für `neon.rs` + AVX-512-VNNI- & `--features simd-avx512`-Matrix | **P1** | §8.1, `F3.4`, `F4.1` | `WP-04` |
+| **SIMD-08** | `benches/simd_bench.rs`, Miri/ASan-Nachweis | `bench__simd__simd_bench`, `miri__simd__*` und `san__asan__simd` in `bench-20261201T030735Z` abgebrochen; `compute_distance` (untrusted) fehlt in `simd_bench` | `compute_distance` vs. `compute_distance_trusted` vs. `simd_auto` in `simd_bench`; Miri auf `scalar`-Fallback (`D-05`) + gültige Release-Bench-Abnahme `≤ 1,2×` | **P1** | §8.1, §8.2, §8.3, `D-05`, `F4.1` | `WP-05` |
 
 ---
 
@@ -101,23 +103,23 @@ Für `compute_distance(a, b, metric)` (untrusted) gilt ohne zweiten Speicherdurc
 
 ### 4.1 Interner Abhängigkeitsgraph (DAG) & Datei-Ownership
 ```text
-WP-01 (R0.1: cargo fmt + Cargo.toml autotests=false + tests/ Konsolidierung)
+WP-01 (F0.5: cargo fmt + Cargo.toml autotests=false + tests/ Konsolidierung)
   │
   ▼
-WP-02 (R2.3b: R-2 Unsafe-Härtung + KernelTable pub(crate) + simd-avx512 Feature-Gate)
+WP-02 (F3.4: R-2 Unsafe-Härtung + KernelTable pub(crate) + simd-avx512 Feature-Gate)
   │
   ▼
-WP-03 (R2.3b: Fusionierte all_finite-Distanzschleifen in scalar/avx2/avx512/neon + dispatch/lib)
+WP-03 (F3.4: Fusionierte all_finite-Distanzschleifen in scalar/avx2/avx512/neon + dispatch/lib)
   │
   ▼
-WP-04 (R2.3b: Fused-NaN/±Inf-Differentialtests, NEON-Compile/Test, AVX-512-VNNI-Abdeckung)
+WP-04 (F3.4: Fused-NaN/±Inf-Differentialtests, NEON-Compile/Test, AVX-512-VNNI-Abdeckung)
   │
   ▼
-WP-05 (R2.3b / R4.1: simd_bench + Miri-Scalar-Check + contextra-vector Cross-Abnahme + Doku-Sync)
+WP-05 (F3.4 / F4.1: simd_bench + Miri-Scalar-Check + contextra-vector Cross-Abnahme + Doku-Sync)
 ```
 - **Datei-Disjunktheit:** `WP-01` schließt `Cargo.toml` / Formatierung / Test-Layout ab, bevor `WP-02` die `unsafe`-Attribute und Feature-Gates härtet und `WP-03` die fusionierten Kernel-Pfade einzieht. Kein paralleler Schreibzugriff auf dieselbe Datei.
 
-### 4.2 Cross-Crate-Schnittstellen (Vertrag mit `contextra-vector` innerhalb `R2.3b`)
+### 4.2 Cross-Crate-Schnittstellen (Vertrag mit `contextra-vector` innerhalb `F3.4`)
 Verifiziert über `rg` in `crates/contextra-vector/`:
 1. **Unveränderte Hot-Path-Signaturen für `contextra-vector`:**
    - `validate_vector(&[f32]) -> Result<()>` (`src/lib.rs:87`) — unverändert für Ingest-Validierung (`distance.rs:validate_vector`).
@@ -125,17 +127,17 @@ Verifiziert über `rg` in `crates/contextra-vector/`:
    - `compute_distance_trusted(&[f32], &[f32], DistanceMetric) -> Result<f32>` (`src/lib.rs:149`) und `compute_distance_f32_bytes_trusted(&[f32], &[u8], DistanceMetric) -> Result<f32>` (`src/lib.rs:176`) — bleiben unberührt ohne Finitheitsprüfung für vorvalidierte Speicher-Vektoren.
    - `dispatch::{dot_product_u8, euclidean_distance_sq_u8, cosine_similarity_parts_u8}` — behalten fail-closed `Result<...>`-Signaturen bei Längenungleichheit.
 2. **Sichtbarkeits-Änderung:** `KernelTable` (`dispatch.rs:97`) wird `pub(crate)`. `rg KernelTable crates/` bestätigt **0** Aufrufer außerhalb von `contextra-simd`.
-3. **Koordiniertes `R2.3b`-Gegenstück in `contextra-vector` (außerhalb `contextra-simd`-Datei-Scope!):**
+3. **Koordiniertes `F3.4`-Gegenstück in `contextra-vector` (außerhalb `contextra-simd`-Datei-Scope!):**
    - `crates/contextra-vector/src/distance.rs:622-682` enthält noch drei unfehlbare Legacy-`u8`-Wrapper (`euclidean_distance_sq_u8`, `dot_product_u8`, `cosine_similarity_parts_u8`), die bei ungleichen Längen still auf `ScalarKernel` (`.zip()`-Abschneiden) zurückfallen (`P-06`).
-   - Diese Legacy-Wrapper werden im `contextra-vector`-Teil von `R2.3b` entfernt; es bleiben ausschließlich `try_euclidean_distance_sq_u8`, `try_dot_product_u8` und `try_cosine_similarity_parts_u8` (`distance.rs:597-617`, die an `contextra_simd::*` delegieren).
+   - Diese Legacy-Wrapper werden im `contextra-vector`-Teil von `F3.4` entfernt; es bleiben ausschließlich `try_euclidean_distance_sq_u8`, `try_dot_product_u8` und `try_cosine_similarity_parts_u8` (`distance.rs:597-617`, die an `contextra_simd::*` delegieren).
    - `crates/contextra-vector/benches/distance_bench.rs` dient im `WP-05`-Gate als End-to-End-Messbeleg für `vector_public/cosine` (`compute_distance`) vs. `simd_auto/cosine` (`≤ 1,2×`).
 
 ---
 
 ## 5. Detail-Arbeitspakete (`WP-01` bis `WP-05`)
 
-### `WP-01` — Formatierung (`G-01`) & Test-Konsolidierung (`R-9`) [`R0.1`]
-1. **Ziel & Norm-Ref:** `docs/SPEC.md` §4 (`R-9`), §8.1 (`cargo fmt`), §9 (`R0.1`), `G-01`.
+### `WP-01` — Formatierung (`G-01`) & Test-Konsolidierung (`R-9`) [`F0.5`]
+1. **Ziel & Norm-Ref:** `docs/SPEC.md` §4 (`R-9`), §8.1 (`cargo fmt`), §9 (`F0.5`), `G-01`.
 2. **Scope:**
    - **Modify:** `crates/contextra-simd/Cargo.toml` (`autotests = false` + explizite `[[test]]`-Einträge), `crates/contextra-simd/src/dispatch.rs:1247,1265,1395`, `crates/contextra-simd/src/kernels/avx512.rs:452`.
    - **Consolidate (`crates/contextra-simd/tests/`):** Aktuell 7 Dateien → konsolidiert auf **4** Test-Binaries (`≤ 5` Schwelle nach `R-9`):
@@ -154,8 +156,8 @@ Verifiziert über `rg` in `crates/contextra-vector/`:
 
 ---
 
-### `WP-02` — Unsafe-Insel-Härtung (`R-2`), `KernelTable` `pub(crate)` & `simd-avx512`-Feature-Gate [`R2.3b`]
-1. **Ziel & Norm-Ref:** `docs/SPEC.md` §4 (`R-2`), §7.3, §9 (`R2.3b`), `G-05`.
+### `WP-02` — Unsafe-Insel-Härtung (`R-2`), `KernelTable` `pub(crate)` & `simd-avx512`-Feature-Gate [`F3.4`]
+1. **Ziel & Norm-Ref:** `docs/SPEC.md` §4 (`R-2`), §7.3, §9 (`F3.4`), `G-05`.
 2. **Scope:**
    - **Modify:** `src/lib.rs:28-29`, `src/dispatch.rs:97-110,168,244,267`, `src/kernels/mod.rs:33`, `src/kernels/avx2.rs`, `src/kernels/avx512.rs`, `src/kernels/neon.rs`.
    - **Out-of-Scope:** Fusionierte Distanzschleifen (`WP-03`).
@@ -176,8 +178,8 @@ Verifiziert über `rg` in `crates/contextra-vector/`:
 
 ---
 
-### `WP-03` — Fusionierte `all_finite`-Distanzschleife (`§7.3`, `§8.3`, `P-06`) [`R2.3b`]
-1. **Ziel & Norm-Ref:** `docs/SPEC.md` §7.3, §8.3, `D-35`, §9 (`R2.3b`), `P-06`. Ziel: `compute_distance` (untrusted, 1536 d) von `1,44×–1,59×` auf **≤ `1,2× simd_auto`** senken.
+### `WP-03` — Fusionierte `all_finite`-Distanzschleife (`§7.3`, `§8.3`, `P-06`) [`F3.4`]
+1. **Ziel & Norm-Ref:** `docs/SPEC.md` §8.3, §8.3, `D-35`, §9 (`F3.4`), `P-06`. Ziel: `compute_distance` (untrusted, 1536 d) von `1,44×–1,59×` auf **≤ `1,2× simd_auto`** senken.
 2. **Scope:**
    - **Modify:** `src/kernels/scalar.rs`, `src/kernels/avx2.rs`, `src/kernels/avx512.rs`, `src/kernels/neon.rs`, `src/dispatch.rs`, `src/lib.rs:126-130`.
    - **Out-of-Scope:** `compute_distance_trusted` (`lib.rs:149`), `compute_distance_f32_bytes_trusted` (`lib.rs:176`), `u8`-Kernels.
@@ -233,8 +235,8 @@ Verifiziert über `rg` in `crates/contextra-vector/`:
 
 ---
 
-### `WP-04` — Fused-NaN/±Inf-Differentialtests, `all_finite_neon` & AVX-512-VNNI-Abdeckung [`R2.3b`, `R4.1`]
-1. **Ziel & Norm-Ref:** `docs/SPEC.md` §4 `DEC-04`, §8.1, §9 (`R2.3b`, `R4.1`), `P-06`.
+### `WP-04` — Fused-NaN/±Inf-Differentialtests, `all_finite_neon` & AVX-512-VNNI-Abdeckung [`F3.4`, `F4.1`]
+1. **Ziel & Norm-Ref:** `docs/SPEC.md` §4 `DEC-04`, §8.1, §9 (`F3.4`, `F4.1`), `P-06`.
 2. **Scope:**
    - **Modify:** Konsolidierte Tests unter `crates/contextra-simd/tests/` (`differential_and_finite.rs`, `edge_cases_and_conformance.rs`, `kernel_and_cross_validation.rs`), `src/dispatch.rs` (`#[cfg(test)]`).
 3. **Abhängigkeiten:** Depends on: `WP-03` | Unblocks: `WP-05`.
@@ -256,12 +258,12 @@ Verifiziert über `rg` in `crates/contextra-vector/`:
 
 ---
 
-### `WP-05` — Benchmark-Gate (`≤ 1,2× simd_auto`), Miri-Scalar-Check & Doku-Sync [`R2.3b`, `R4.1`]
-1. **Ziel & Norm-Ref:** `docs/SPEC.md` §8.1, §8.2, §8.3, §9 (`R2.3b`, `R4.1`), `D-05`.
+### `WP-05` — Benchmark-Gate (`≤ 1,2× simd_auto`), Miri-Scalar-Check & Doku-Sync [`F3.4`, `F4.1`]
+1. **Ziel & Norm-Ref:** `docs/SPEC.md` §10.1, §8.2, §8.3, §9 (`F3.4`, `F4.1`), `D-05`.
 2. **Scope:**
    - **Modify:** `crates/contextra-simd/benches/simd_bench.rs` (`compute_distance` untrusted vs. `compute_distance_trusted` vs. `simd_auto` für Dimensionen `384`, `768`, `1536`), `crates/contextra-simd/{API.md, SPEC.md, PLAN.md, STATUS.md}`.
    - **Verify (Cross-Crate):** `crates/contextra-vector` Tests & `distance_bench` (nach Entfernung der Legacy-`u8`-Wrapper in `contextra-vector/src/distance.rs:622-682`).
-3. **Abhängigkeiten:** Depends on: `WP-04` | Unblocks: `R2.4` / `R4.1`.
+3. **Abhängigkeiten:** Depends on: `WP-04` | Unblocks: `F3.1/F3.3` / `F4.1`.
 4. **Implementierungsschritte:**
    - `simd_bench.rs` um Vergleichsgruppe `untrusted_vs_trusted` (1536 d Cosine, Euclidean, DotProduct) ergänzen.
    - Release-Messung auf validiertem Host (Swap = 0, CV < 15 %, §8.3):
@@ -270,7 +272,7 @@ Verifiziert über `rg` in `crates/contextra-vector/`:
      - Nachweis: `compute_distance (untrusted) / simd_auto <= 1,2×` und `compute_distance_trusted / simd_auto <= 1,2×`.
    - Miri-Check (`D-05`, §8.1):
      - `cargo +nightly miri test -p contextra-simd --lib` und skalarer Referenzpfad (`Dispatcher::scalar()` / `kernels::scalar`) mit `0` UB-Funden.
-   - Markdown-Suite (`API.md`, `SPEC.md`, `PLAN.md`, `STATUS.md`) gemäß `AGENTS.md` §2 synchronisieren (u. a. `DEC-01..05` auf MSA v3.2 / `R2.3b` und Ist-Werte aus dem finalen Lauf).
+   - Markdown-Suite (`API.md`, `SPEC.md`, `PLAN.md`, `STATUS.md`) gemäß `AGENTS.md` §2 synchronisieren (u. a. `DEC-01..05` auf MSA v3.2 / `F3.4` und Ist-Werte aus dem finalen Lauf).
 5. **Pflicht-Tests & Gate:**
    - `./scripts/verify.sh -p contextra-simd` (`fmt`, `clippy`, `test`, `doc`)
    - `cargo test -p contextra-simd --all-features --locked`
@@ -289,5 +291,5 @@ Verifiziert über `rg` in `crates/contextra-vector/`:
 1. **Architektur & Unsafe-Insel (`R-2`, `capabilities.toml`):** `#![allow(clippy::missing_safety_doc, unused_unsafe)]` aus `src/lib.rs:28-29` entfernt; `KernelTable` in `src/dispatch.rs:97` ist `pub(crate)`; alle `unsafe fn` und `unsafe`-Blöcke tragen vollständige `# Safety`-/`// SAFETY:`-Dokumentation; `#[cfg(feature = "simd-avx512")]` konsistent verdrahtet.
 2. **Performance & Korrektheit (`§7.3`, `§8.3`, `P-06`):** `compute_distance` nutzt die fusionierte `all_finite`-Schleife über Scalar, AVX2, AVX-512 und NEON ohne separaten Pass und erreicht **`≤ 1,2× simd_auto`** bei 1536 d (neben `compute_distance_trusted ≤ 1,2×`).
 3. **Hygiene & Test-Suite (`R-9`, `G-01`):** `cargo fmt --all --check` grün (0 Diffs); `autotests = false` mit ≤ 4 Test-Binaries unter `tests/`; Fused-NaN/±Inf-Differentialtests (Pos 0/Mitte/Tail `1..64`, Zero-Norm, Overflow), `all_finite_neon` (aarch64-kompilierbar/getestet) und AVX-512-VNNI-Matrix grün.
-4. **Miri & CI-Gates (`§8.1`, `R4.1`):** `./scripts/verify.sh -p contextra-simd`, `cargo test -p contextra-simd --all-features --locked`, `cargo test -p contextra-vector --locked` und `cargo +nightly miri test -p contextra-simd --lib` grün; `contextra-adversarial-reviewer` für Ring-0-Unsafe-Insel-Änderungen eingeholt.
+4. **Miri & CI-Gates (`§8.1`, `F4.1`):** `./scripts/verify.sh -p contextra-simd`, `cargo test -p contextra-simd --all-features --locked`, `cargo test -p contextra-vector --locked` und `cargo +nightly miri test -p contextra-simd --lib` grün; `contextra-adversarial-reviewer` für Ring-0-Unsafe-Insel-Änderungen eingeholt.
 5. **Dokumentations-Sync (`AGENTS.md` §2):** `API.md`, `SPEC.md`, `PLAN.md` und `STATUS.md` enthalten ausschließlich verifizierte `Datei:Zeile`-Belege, ehrliche ausgeführte vs. nicht-ausgeführte Checks und sind 1:1 synchron.

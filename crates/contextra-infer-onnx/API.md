@@ -1,6 +1,8 @@
 # API.md — `contextra-infer-onnx` (externe Crate-Grenze)
 
-> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.1, §3.1, §7.6, §9 `R3.1`, `D-32`, HEAD `a4dfa1e79`).
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
+> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.1, §3.1, §7.6, §9 `F0.2`, `D-32`, HEAD `a4dfa1e79`).
 > Legende: **IST** = im Code am HEAD beobachtet · **SOLL** = Zielzustand laut `docs/SPEC.md` und `SPEC.md` (`DEC-xx`).
 > Interne Architektur: `SPEC.md` · Arbeitspakete: `PLAN.md` · Live-Status: `STATUS.md` · Governance: `AGENTS.md`.
 
@@ -12,7 +14,7 @@
 | Crate | Dep-Art | Genutzte Symbole (Pfad) |
 |---|---|---|
 | *(IST: keine)* | – | **IST:** Noch nicht in Root-`Cargo.toml` `members` oder `capabilities.toml` aufgenommen. |
-| `contextra-mcp` | `[dependencies]` (optional, **SOLL `R3.1`**) | Feature `onnx` in `contextra-mcp` bindet `OnnxEmbedder` (`EmbeddingProvider` via `ports-compat`) und `OnnxReranker`/`CrossEncoderReranker` ein (`docs/SPEC.md` §3.1, §7.6). |
+| `contextra-mcp` | `[dependencies]` (optional, **SOLL `F0.2`**) | Feature `onnx` in `contextra-mcp` bindet `OnnxEmbedder` (`EmbeddingProvider` via `ports-compat`) und `OnnxReranker`/`CrossEncoderReranker` ein (`docs/SPEC.md` §3.1, §7.6). |
 
 ## 3. Exporte (Public Surface)
 Alle öffentlichen Typen sind synchron und `Send + Sync`. Im `onnx`-Pfad blockieren `embed`, `embed_batch` und `score` den aufrufenden Thread (inkl. `parking_lot::Mutex<Session>`); asynchrone Aufrufer müssen sie über `spawn_blocking` / einen begrenzten Compute-Pool ausführen. Keine eigene Persistenz/Durability.
@@ -48,7 +50,7 @@ Alle öffentlichen Typen sind synchron und `Send + Sync`. Im `onnx`-Pfad blockie
 ## 4. Importe (Externe Abhängigkeiten)
 | Quelle | Importierte Symbole | Zweck & Annahmen |
 |---|---|---|
-| *(IST: keine Workspace-Crates)* | – | **SOLL (`R3.1`):** Optional `contextra-ports` & `contextra-types` hinter `ports-compat` (`docs/SPEC.md` §3.1). |
+| *(IST: keine Workspace-Crates)* | – | **SOLL (`F0.2`):** Optional `contextra-ports` & `contextra-types` hinter `ports-compat` (`docs/SPEC.md` §3.1). |
 | `ort` (opt., `onnx`) | `Session`, `Value`, `inputs!` | In-Process ONNX Runtime (`2.0.0-rc.12`, `download-binaries`, `tls-rustls`). |
 | `tokenizers` (opt., `onnx`) | `Tokenizer` | HuggingFace `tokenizer.json` Batch-Encoding. |
 | `ndarray` (opt., `onnx`) | `Array2` | Tensor-Erstellung `[batch_size, seq_len]`. |

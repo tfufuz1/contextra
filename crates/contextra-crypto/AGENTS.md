@@ -1,5 +1,7 @@
 # AGENTS.md — `contextra-crypto`
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > Crate-spezifische Sync- & Governance-Regeln. Ergänzen `/AGENTS.md` und `/CLAUDE.md`.
 > Norm-Rangfolge (`docs/SPEC.md` §2): `docs/SPEC.md` (MSA v3.2) → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am HEAD → `SPEC.md` (Crate).
 
@@ -8,7 +10,7 @@
 | Pfad / Ring / Klasse / Reife | `crates/contextra-crypto` / Ring 0 / A / beta |
 | Unsafe | verboten (`#![forbid(unsafe_code)]`) |
 | Interne Abhängigkeiten (`docs/SPEC.md` §3.1) | `contextra-ports`, `contextra-types` |
-| Features (`Cargo.toml`, SOLL) | `default = []` (nach `R0.2` Rückbau von `legacy-erasure`, `test-utils`, `cloud-egress-guard`) |
+| Features (`Cargo.toml`, SOLL) | `default = []` (nach `F1.1` Rückbau von `legacy-erasure`, `test-utils`, `cloud-egress-guard`) |
 | Implementierungsspezifikation (verbindlich, disjunktiv) | [PLAN.md](PLAN.md) *(Sub-Spezifikation aus `docs/SPEC.md` MSA v3.2, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` & `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`)* |
 | Testbefehl | `cargo test -p contextra-crypto --locked` (Fallback: `RUSTUP_TOOLCHAIN=stable`) |
 
@@ -29,7 +31,7 @@
 | Neue Architekturentscheidung | Neue `DEC-xx` (fortlaufend) in `SPEC.md` §1 |
 
 ## 3. Harte Regeln
-- **Rückbau-Disziplin (`D-29`, `R0.2`):** Reduktion auf ~800 LOC (`KeyManager` + `WalHmac`/`IntegrityVerifier`/`verify_wal_chain_completeness`). Keine `ed25519-dalek` (`RUSTSEC-2026-0620`), `lru` (`RUSTSEC-2026-0253`) oder `bincode` (`RUSTSEC-2025-0141`).
+- **Rückbau-Disziplin (`D-29`, `F1.1`):** Reduktion auf ~800 LOC (`KeyManager` + `WalHmac`/`IntegrityVerifier`/`verify_wal_chain_completeness`). Keine `ed25519-dalek` (`RUSTSEC-2026-0620`), `lru` (`RUSTSEC-2026-0253`) oder `bincode` (`RUSTSEC-2025-0141`).
 - **`INV-CRYPTO-CONSTANT-TIME-1`:** Jeder Tag-/HMAC-Vergleich läuft über `subtle::ConstantTimeEq`. Kein `==` auf Geheimnisse oder MACs.
 - **`INV-CRYPTO-ZEROIZE-1`:** Alle Schlüsselpuffer nutzen `Zeroizing<[u8; 32]>` / `ZeroizeOnDrop`; `Debug` zeigt `***REDACTED***`.
 - **Keine eigene Krypto & keine Secrets in Errors:** Nur geprüfte Primitive (`aes-gcm-siv`, `hkdf`, `hmac`, `sha2`); Fehlermeldungen enthalten niemals Schlüssel- oder Klartextdaten.

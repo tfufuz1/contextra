@@ -1,6 +1,8 @@
 # API.md — `contextra-infer-ollama` (externe Crate-Grenze)
 
-> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.1, §3.1, §7.6, §9 `R3.1`, `D-32`, HEAD `a4dfa1e79`).
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
+> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.1, §3.1, §7.6, §9 `F0.2`, `D-32`, HEAD `a4dfa1e79`).
 > Legende: **IST** = im Code am HEAD beobachtet · **SOLL** = Zielzustand laut `docs/SPEC.md` und `SPEC.md` (`DEC-xx`).
 > Interne Architektur: `SPEC.md` · Arbeitspakete: `PLAN.md` · Live-Status: `STATUS.md` · Governance: `AGENTS.md`.
 
@@ -12,7 +14,7 @@
 | Crate | Dep-Art | Genutzte Symbole (Pfad) |
 |---|---|---|
 | *(IST: keine)* | – | **IST:** Noch nicht in Root-`Cargo.toml` `members` oder `capabilities.toml` aufgenommen. |
-| `contextra-mcp` | `[dependencies]` (optional, **SOLL `R3.1`**) | Feature `ollama` in `contextra-mcp` bindet `OllamaEmbedder` / `EmbeddingProvider` als wählbaren Embedder (`--embedder ollama`) ein (`docs/SPEC.md` §3.1, §7.6). |
+| `contextra-mcp` | `[dependencies]` (optional, **SOLL `F0.2`**) | Feature `ollama` in `contextra-mcp` bindet `OllamaEmbedder` / `EmbeddingProvider` als wählbaren Embedder (`--embedder ollama`) ein (`docs/SPEC.md` §3.1, §7.6). |
 
 ## 3. Exporte (Public Surface)
 Alle öffentlichen Typen sind `Send + Sync` (sofern nicht anders vermerkt), zustandslos oder hinter `Arc`/`parking_lot::Mutex` ohne Lock-Haltung über `.await`. Keine eigene Persistenz/Durability.

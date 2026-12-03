@@ -1,12 +1,14 @@
 # API.md — `contextra-engine` (extern)
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > Stand: 2026-12-01 · Normbasis: `docs/SPEC.md` (MSA v3.1) · Ring 3 / Klasse C / Reife beta · `#![forbid(unsafe_code)]`.
 > Zweck: Nutzung ohne Lektüre der Implementierung. Intern: `SPEC.md` · Pläne: `PLAN.md` · Live: `STATUS.md`.
 > Legende: `IST` = aktueller Code am HEAD · `SOLL` = Zielzustand laut `docs/SPEC.md` (MSA v3.1) & `SPEC.md` (`DEC-xx`).
 
 ## 1. Crate-Verantwortung & Non-Goals
 - **Verantwortung:** Orchestrierung von Dokument-KV (LSM), Vektor- (HNSW), Text- (BM25/WAND) und Graph-Index (CSR) zu `Collection`-Handles mit ein-phasigem Transaktions-Commit, fail-closed Recovery beim Open, einheitlichem `TenantId(0)`-Keyspace, `FilterIndex` (`RoaringBitmap`), paralleler Hybrid-Suche (`Vector ∥ Text`, gewichtetes RRF, 1× Hydration), synchronem `drop_collection`/`compact()` (`D-34`) und abbrechbaren Hintergrund-Workern.
-- **Non-Goals:** Keine eigene WAL/SSTable/`fsync`-Logik (`contextra-store`), keine Index-Algorithmen (`vector`/`text`/`graph`), keine Embedding-Inferenz (`infer-ollama`/`infer-onnx`), kein MCP/HTTP (`contextra-mcp`), keine Erasure-Saga/Löschzertifikate/Lizenzprüfung (`D-31`, `D-34` — im Rückbau `R0.2`/`R0.3`), kein Compute-Pool (`capabilities.toml`-Drift, `DEC-13`).
+- **Non-Goals:** Keine eigene WAL/SSTable/`fsync`-Logik (`contextra-store`), keine Index-Algorithmen (`vector`/`text`/`graph`), keine Embedding-Inferenz (`infer-ollama`/`infer-onnx`), kein MCP/HTTP (`contextra-mcp`), keine Erasure-Saga/Löschzertifikate/Lizenzprüfung (`D-31`, `D-34` — im Rückbau `F1.1`/`R0.3`), kein Compute-Pool (`capabilities.toml`-Drift, `DEC-13`).
 
 ## 2. Exporte (Public Surface)
 
@@ -34,13 +36,13 @@
 
 **Feature-Flags (`Cargo.toml`):**
 - Aktiv (SOLL): `default = []`, `reranking`, `background-maintenance`, `entity-extraction`, `auto-extraction-opt-out` (leitet an `contextra-types/auto-extraction-opt-out` weiter, `§7.2.6`), `graph-connectivity-health` (`contextra-graph/graph-connectivity-health`), temporär `commit-v2` (`DEC-01`).
-- **Entfernt (Rückbau `R0.2`/`R0.3`):** `experimental-diskann` (`D-33`), `edge-reinforcement-learning` (`DEC-13`).
+- **Entfernt (Rückbau `F1.1`/`R0.3`):** `experimental-diskann` (`D-33`), `edge-reinforcement-learning` (`DEC-13`).
 
 ### 2.2 Zentrale Signaturen & Lebenszyklus-Methoden
 - **Öffnen / Schließen / Checkpoint:**
   - `Contextra::open(path: impl AsRef<Path>) -> Result<Self>`
   - `Contextra::open_with_config(path: impl AsRef<Path>, config: ContextraConfig) -> Result<Self>`
-  - *(Rückbau `R0.2`: `open_authorized` und `license_gate()` entfallen mit `D-31`)*
+  - *(Rückbau `F1.1`: `open_authorized` und `license_gate()` entfallen mit `D-31`)*
   - `Contextra::restore_checkpoint(&self, id: CheckpointId) -> Result<()>` *(SOLL `§6.5`: setzt `LsmStorage` auf `meta.tx_id` zurück und baut HNSW-, Text- und Graph-Indizes deterministisch neu auf)*
   - `Contextra::repair_on_open(&self) -> Result<()>` *(delegiert an `reconcile_intents`, `DEC-02`)*
   - `Contextra::shutdown(&self)`, `wait_shutdown(&self)`, `close(self) -> Result<()>`, `flush(&self) -> Result<()>`
@@ -78,15 +80,15 @@
 ### 2.4 Tatsächliche Workspace-Konsumenten
 | Konsument | Status | Genutzt |
 |---|---|---|
-| `crates/contextra-db` | **Wird in `R2.4` aufgelöst (`D-28`)** | Aktuell Re-Export-Shim (`prelude`, `advanced`, `engine`) |
-| `crates/contextra` | **SOLL-Direktkonsument ab `R2.4` (`D-28`)** | `Contextra`, `ContextraConfig`, `Collection`, `HybridQueryBuilder`, `Document`, `SearchResult`, `ProvenanceRecord`, `DurabilityMode`, `EmbeddingBackend`, `TextEmbeddingEngine` |
-| `crates/contextra-bench` | **SOLL-Direktkonsument ab `R2.4` (`D-28`)** | Engine- und End-to-End-RAG-Benchmarks |
+| `crates/contextra-db` | **Wird in `F3.1/F3.3` aufgelöst (`D-28`)** | Aktuell Re-Export-Shim (`prelude`, `advanced`, `engine`) |
+| `crates/contextra` | **SOLL-Direktkonsument ab `F3.1/F3.3` (`D-28`)** | `Contextra`, `ContextraConfig`, `Collection`, `HybridQueryBuilder`, `Document`, `SearchResult`, `ProvenanceRecord`, `DurabilityMode`, `EmbeddingBackend`, `TextEmbeddingEngine` |
+| `crates/contextra-bench` | **SOLL-Direktkonsument ab `F3.1/F3.3` (`D-28`)** | Engine- und End-to-End-RAG-Benchmarks |
 | Eigene Tests (`crates/contextra-engine/tests/`) | Aktiv (`autotests = false`, max 4–8 Binaries, `R-9`) | Gesamte `pub`-Fläche |
 
 ## 3. Importe (Externe Abhängigkeiten)
 Gemäß `docs/SPEC.md` §3.1 darf `contextra-engine` (Ring 3) ausschließlich abhängen von:
 `contextra-checkpoint`, `contextra-graph`, `contextra-mvcc`, `contextra-ports`, `contextra-rank`, `contextra-store`, `contextra-text`, `contextra-types`, `contextra-vector`.
-*(Keine Abhängigkeit auf `contextra-crypto`, `contextra-sys`, `bincode` (`R-7`); `blake3`, `hmac`, `sha2`, `zeroize`, `thiserror` werden im Zuge `DEC-13` / `R0.2` bereinigt.)*
+*(Keine Abhängigkeit auf `contextra-crypto`, `contextra-sys`, `bincode` (`R-7`); `blake3`, `hmac`, `sha2`, `zeroize`, `thiserror` werden im Zuge `DEC-13` / `F1.1` bereinigt.)*
 
 | Import | Wozu | Annahme dieses Crates |
 |---|---|---|
@@ -103,4 +105,4 @@ Gemäß `docs/SPEC.md` §3.1 darf `contextra-engine` (Ring 3) ausschließlich ab
 - **Bricht Upstream (`contextra`, `contextra-mcp`, `contextra-bench`):**
   - Änderungen an T1-Signaturen (`Contextra`, `Collection`, `HybridQueryBuilder`, `SearchResult`, `ContextraConfig`-Felder).
   - Änderungen an Persistenzformaten (`CommitIntent` JSON, Intent-Keys, `__meta:dimension`, `__col_idx:`, Export-Schema `1.0`) erfordern Migration + Fixture + Test (`AGENTS.md` Regel 3).
-  - Entfernte Alt-APIs (`erasure/*`, `LicenseGate`, `open_authorized`, `experimental-diskann`) erfolgen gezielt in `R0.2`/`R0.3` gemäß `docs/SPEC.md` §9.
+  - Entfernte Alt-APIs (`erasure/*`, `LicenseGate`, `open_authorized`, `experimental-diskann`) erfolgen gezielt in `F1.1`/`R0.3` gemäß `docs/SPEC.md` §11.

@@ -1,19 +1,21 @@
 # PLAN.md — `contextra` (Implementierungs- & Stabilisierungsplan)
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > Stand: 2026-12-02 · Basis-HEAD: `b792f7f32` (Detail-Analyse `7c4f50b80`) · Normbasis: `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`), `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-01`…`D-37`), `capabilities.toml` · Details: `SPEC.md`, `API.md` · Live: `STATUS.md`.
 > Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2): `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` (`P-08`, `M-07`), `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` (`P-06`, `WP-11/12`).
-> Regel: Strikte Umsetzung entlang `TASKS.md` (`R0.1`–`R2.4`); ein `WP` = ein PR; bei Bugs zuerst roter Reproduktionstest; disjunkter Dateibesitz (§4).
+> Regel: Strikte Umsetzung entlang `TASKS.md` (`F0.5`–`F3.1`); ein `WP` = ein PR; bei Bugs zuerst roter Reproduktionstest; disjunkter Dateibesitz (§4).
 
 ---
 
 ### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
 | Quelle & ID | Befund / Vorgabe für `contextra` | Ziel-WP | `TASKS.md` |
 | --- | --- | --- | --- |
-| `SPEC` §4 `R-9` | `autotests = false` (`Cargo.toml:5`, `[[test]] = 1` `integration.rs` ab `faa991a9d` umgesetzt); `common/mod.rs` & Profil-Test-Cleanup | `WP-01` | `R0.1` |
-| Fehlerinventar `P-08`, `M-07` · Audit `P-06`, `WP-11/12` · `SPEC` §3.2 `D-31` | `PerformanceProfile`, `CollectionProfile`, `DeploymentTier`, `OpenFastGate`, `with_license_gate`, `uuid` entfernen; `DurabilityMode` aus `contextra_types`; `open_compliance_profile_succeeds_without_license` bereinigen | `WP-02` | `R0.2` |
-| Fehlerinventar `P-08`, `M-07` · Audit `P-06` · `SPEC` §5, `D-34` Rev. 6 (`E-34`) | `ErasureProfile`/`CheckpointTaintPolicy` & `BLOCKED`-Scheintest `test_tdel_3` entfernen (`Erase*`-Kern bleibt); `test_tdel_1` (60s-Timeout `K-51`) grün machen | `WP-03` | `R0.3a` |
-| Fehlerinventar `M-07` · `SPEC` §3.1, §3.2 `D-32` | Schlanker interner UTF-8/Markdown/Code-Chunker `src/chunker.rs` (`≤ 300 LOC`) nach Löschung von `contextra-ingest` | `WP-04` | `R0.3b`, `R2.4` |
-| Fehlerinventar `P-08`, `M-07` · `SPEC` §3.1, §3.2 `D-28`, §7.1 `D-37` | `contextra-db` auflösen (direkt auf `contextra-engine`), `HashSet` → `BTreeSet` (`query_rewriter.rs`), Tests aus `contextra-db/tests/` migrieren | `WP-05` | `R2.4` |
+| `SPEC` §4 `R-9` | `autotests = false` (`Cargo.toml:5`, `[[test]] = 1` `integration.rs` ab `faa991a9d` umgesetzt); `common/mod.rs` & Profil-Test-Cleanup | `WP-01` | `F0.5` |
+| Fehlerinventar `P-08`, `M-07` · Audit `P-06`, `WP-11/12` · `SPEC` §3.2 `D-31` | `PerformanceProfile`, `CollectionProfile`, `DeploymentTier`, `OpenFastGate`, `with_license_gate`, `uuid` entfernen; `DurabilityMode` aus `contextra_types`; `open_compliance_profile_succeeds_without_license` bereinigen | `WP-02` | `F1.1` |
+| Fehlerinventar `P-08`, `M-07` · Audit `P-06` · `SPEC` §5, `D-34` Rev. 6 (`E-34`) | `ErasureProfile`/`CheckpointTaintPolicy` & `BLOCKED`-Scheintest `test_tdel_3` entfernen (`Erase*`-Kern bleibt); `test_tdel_1` (60s-Timeout `K-51`) grün machen | `WP-03` | `F1.2` |
+| Fehlerinventar `M-07` · `SPEC` §3.1, §3.2 `D-32` | Schlanker interner UTF-8/Markdown/Code-Chunker `src/chunker.rs` (`≤ 300 LOC`) nach Löschung von `contextra-ingest` | `WP-04` | `F1.7`, `F3.1` |
+| Fehlerinventar `P-08`, `M-07` · `SPEC` §3.1, §3.2 `D-28`, §7.1 `D-37` | `contextra-db` auflösen (direkt auf `contextra-engine`), `HashSet` → `BTreeSet` (`query_rewriter.rs`), Tests aus `contextra-db/tests/` migrieren | `WP-05` | `F3.1` |
 
 ---
 
@@ -24,13 +26,13 @@
 | Bereich | Verifizierter IST-Zustand (`HEAD 7c4f50b80`) | Normative Soll-Abweichung |
 |---|---|---|
 | **Public Surface (`D-17`)** | `src/lib.rs` (206 LOC) exportiert **3** Top-Level-`pub fn` (`builder` `:90`, `open` `:132`, `open_with_config` `:164`). `#![forbid(unsafe_code)]` (`:37`) aktiv. | Invariante `<= 20 pub fn` eingehalten und dauerhaft geschützt (`D-17`). |
-| **Crate-Abhängigkeiten (`D-28`)** | `Cargo.toml:15, 18` hängt an `contextra-db` und führt ungenutztes `uuid = { version = "1", features = ["v4"] }` (0 Treffer in `src/`). `capabilities.toml:21` listet `['contextra-db', 'contextra-ports', 'contextra-types']`. | `docs/SPEC.md` §3.1 Soll: `['engine', 'ports', 'types']` nach Auflösung von `crates/contextra-db/` (`R2.4`, `D-28`); `uuid` entfernen. |
-| **Profile & Lizenz-Altlasten (`D-31`)** | `src/collection_profile.rs` (205 LOC) und `src/performance_profile.rs` (326 LOC) existieren mit `PerformanceProfile`, `CollectionProfile`, `DeploymentTier`, `KvDeleteMode`, `LsmTuning`, eigenem `DurabilityMode` und `LicenseGate`/`FeatureRing::Sovereign`. `src/builder.rs:33-35, 102, 271-287, 350-393` nutzt `OpenFastGate`, `with_license_gate`, `with_performance_profile`, `deletion_proof_active` und `Contextra::open_authorized`. | Alles Genannte entfällt in `R0.2`/`R0.3a` (`D-31`); `DurabilityMode` (`{Synced, Buffered, MemoryOnly}`) kommt ausschließlich aus `contextra_types::DurabilityMode`; `Builder::build` ruft direkt `Contextra::open_with_config`. |
-| **Erasure-Fassade & Tests (`E-34` / `D-34` Rev. 6)** | `src/lib.rs:58-62` re-exportiert neben dem schlanken Löschkern (`EraseHandle`, `EraseOptions`, `ErasePlanSummary`, `ErasureConfig`, `AwaitLevel`, `EraseTarget`, `ErasureId`, `ErasureState`, `Guarantee`, `ReinsertPolicy`) auch `ErasureProfile` & `CheckpointTaintPolicy`; `src/builder.rs:177` bietet `erasure_profile(...)`. In `tests/deletion_e2e.rs` läuft `test_tdel_1_canary_bytes_erased_after_erase_purged` (`:62-105`) in einen **60s-Timeout** (`K-51`, `docs/SPEC.md` §0: 2/3 PASS), und `test_tdel_3_proof_verification_fails_with_invalid_key` (`:138-164`) ist ein `BLOCKED`-Scheintest. | `Erase*`-Kern-APIs (`erase`, `erase_status`, `erase_dry_run`, `drop_collection`, `compact`, `erasure_config`) **bleiben** (`E-34`); nur `ErasureProfile`, `CheckpointTaintPolicy`, `builder.rs::erasure_profile` und `test_tdel_3` entfallen (`R0.3a`). `test_tdel_1` (inkl. Zweitdokument im selben Tenant) und `contextra-engine::test_tenant_drop_collection_invalidates_cache_and_clears_data` (`D-06`) müssen grün werden. |
-| **Test-Altlasten (`P-08`, `R-9`)** | **13** Integrations-Testdateien in `crates/contextra/tests/` (`> 5`-Schwelle nach `R-9`), kein `autotests = false` in `Cargo.toml`. Darunter: `collection_profile_matrix.rs`, `deployment_tier_presets_valid.rs`, `regulated_auto_extraction_default.rs` sowie `wiring_matrix.rs:77-114` (`open_compliance_profile_succeeds_without_license`, `profile_durability_reaches_lsm_config`) und `tests/common/mod.rs:13,28`. | Test-Binaries via `autotests = false` auf ≤ 6 konsolidieren (`R0.1`, `R-9`); tote Profil-/Lizenztests bereinigen (`R0.2`). |
-| **Chunker (`D-32`)** | `crates/contextra-ingest/` (21.039 LOC, kompiliert nicht) wird in `R0.3b` gelöscht. Aktuell re-exportiert `src/lib.rs:50` `contextra_db::chunker` (→ `contextra-engine/src/chunker/`, 8 Dateien / 1.533 LOC), genutzt von `contextra-mcp/src/server_tools.rs:238`. | Schlanker interner UTF-8/Markdown/Code-Chunker in `src/chunker.rs` (≤ 300 LOC, 0 Panics/Slicing) direkt in `contextra` (`D-32`). |
+| **Crate-Abhängigkeiten (`D-28`)** | `Cargo.toml:15, 18` hängt an `contextra-db` und führt ungenutztes `uuid = { version = "1", features = ["v4"] }` (0 Treffer in `src/`). `capabilities.toml:21` listet `['contextra-db', 'contextra-ports', 'contextra-types']`. | `docs/SPEC.md` §3.1 Soll: `['engine', 'ports', 'types']` nach Auflösung von `crates/contextra-db/` (`F3.1`, `D-28`); `uuid` entfernen. |
+| **Profile & Lizenz-Altlasten (`D-31`)** | `src/collection_profile.rs` (205 LOC) und `src/performance_profile.rs` (326 LOC) existieren mit `PerformanceProfile`, `CollectionProfile`, `DeploymentTier`, `KvDeleteMode`, `LsmTuning`, eigenem `DurabilityMode` und `LicenseGate`/`FeatureRing::Sovereign`. `src/builder.rs:33-35, 102, 271-287, 350-393` nutzt `OpenFastGate`, `with_license_gate`, `with_performance_profile`, `deletion_proof_active` und `Contextra::open_authorized`. | Alles Genannte entfällt in `F1.1`/`F1.2` (`D-31`); `DurabilityMode` (`{Synced, Buffered, MemoryOnly}`) kommt ausschließlich aus `contextra_types::DurabilityMode`; `Builder::build` ruft direkt `Contextra::open_with_config`. |
+| **Erasure-Fassade & Tests (`E-34` / `D-34` Rev. 6)** | `src/lib.rs:58-62` re-exportiert neben dem schlanken Löschkern (`EraseHandle`, `EraseOptions`, `ErasePlanSummary`, `ErasureConfig`, `AwaitLevel`, `EraseTarget`, `ErasureId`, `ErasureState`, `Guarantee`, `ReinsertPolicy`) auch `ErasureProfile` & `CheckpointTaintPolicy`; `src/builder.rs:177` bietet `erasure_profile(...)`. In `tests/deletion_e2e.rs` läuft `test_tdel_1_canary_bytes_erased_after_erase_purged` (`:62-105`) in einen **60s-Timeout** (`K-51`, `docs/SPEC.md` §0: 2/3 PASS), und `test_tdel_3_proof_verification_fails_with_invalid_key` (`:138-164`) ist ein `BLOCKED`-Scheintest. | `Erase*`-Kern-APIs (`erase`, `erase_status`, `erase_dry_run`, `drop_collection`, `compact`, `erasure_config`) **bleiben** (`E-34`); nur `ErasureProfile`, `CheckpointTaintPolicy`, `builder.rs::erasure_profile` und `test_tdel_3` entfallen (`F1.2`). `test_tdel_1` (inkl. Zweitdokument im selben Tenant) und `contextra-engine::test_tenant_drop_collection_invalidates_cache_and_clears_data` (`D-06`) müssen grün werden. |
+| **Test-Altlasten (`P-08`, `R-9`)** | **13** Integrations-Testdateien in `crates/contextra/tests/` (`> 5`-Schwelle nach `R-9`), kein `autotests = false` in `Cargo.toml`. Darunter: `collection_profile_matrix.rs`, `deployment_tier_presets_valid.rs`, `regulated_auto_extraction_default.rs` sowie `wiring_matrix.rs:77-114` (`open_compliance_profile_succeeds_without_license`, `profile_durability_reaches_lsm_config`) und `tests/common/mod.rs:13,28`. | Test-Binaries via `autotests = false` auf ≤ 6 konsolidieren (`F0.5`, `R-9`); tote Profil-/Lizenztests bereinigen (`F1.1`). |
+| **Chunker (`D-32`)** | `crates/contextra-ingest/` (21.039 LOC, kompiliert nicht) wird in `F1.7` gelöscht. Aktuell re-exportiert `src/lib.rs:50` `contextra_db::chunker` (→ `contextra-engine/src/chunker/`, 8 Dateien / 1.533 LOC), genutzt von `contextra-mcp/src/server_tools.rs:238`. | Schlanker interner UTF-8/Markdown/Code-Chunker in `src/chunker.rs` (≤ 300 LOC, 0 Panics/Slicing) direkt in `contextra` (`D-32`). |
 | **Determinismus & Hygiene (`R-3`)** | `src/query_rewriter.rs:31-32, 234, 248` umgeht `clippy::disallowed_types` per `#[allow]` für `std::collections::HashSet` und importiert `contextra_db::QueryRewriter` (`:27`, Trait liegt bereits in `contextra_ports::QueryRewriter`). `src/boot.rs:16, 31, 33, 100` erwähnt noch Tier/Profil/Saga/Lizenz. | `BTreeSet` ohne `#[allow]` (`R-3`), `use contextra_ports::QueryRewriter`, `boot.rs`-Phasen auf `D-31`/`D-34` Rev. 6 bereinigen. |
-| **Migration aus `contextra-db/tests/`** | `crates/contextra-db/tests/` enthält **44** Testdateien (inkl. obsoletem `diskann_collection_fallback.rs`, `pid_pool_production_caller.rs` sowie 22 Tests mit direkten Ring-0/1-Imports). | Bei Auflösung von `contextra-db` (`R2.4`, `D-28`) erhaltenswerte Fassaden-Integrationstests konsolidiert nach `crates/contextra/tests/` migrieren (Ring-0/1-Tests nach `contextra-engine/tests/`). |
+| **Migration aus `contextra-db/tests/`** | `crates/contextra-db/tests/` enthält **44** Testdateien (inkl. obsoletem `diskann_collection_fallback.rs`, `pid_pool_production_caller.rs` sowie 22 Tests mit direkten Ring-0/1-Imports). | Bei Auflösung von `contextra-db` (`F3.1`, `D-28`) erhaltenswerte Fassaden-Integrationstests konsolidiert nach `crates/contextra/tests/` migrieren (Ring-0/1-Tests nach `contextra-engine/tests/`). |
 
 ---
 
@@ -38,11 +40,11 @@
 
 | ID | Komponente (`Datei:Zeile`) | IST-Schwachstelle (verifiziert) | SOLL-Maßnahme & Trade-off | Prio | Norm-Ref | WP |
 |---|---|---|---|---|---|---|
-| **S-01** | `Cargo.toml`, `tests/*.rs` (13 Dateien) | 13 einzelne Integrations-Testbinäre (`> 5`), fehlendes `autotests = false` | Test-Konsolidierung per `autotests = false` auf ≤ 6 Binaries (`R-9`) | **P1** | §4 `R-9` (`R0.1`) | `WP-01` |
-| **S-02** | `src/{collection_profile,performance_profile}.rs`, `src/builder.rs:33-35,102,271-287,350-393`, `src/lib.rs:42-43,48,56`, `src/boot.rs:16,31,33,100`, `tests/{wiring_matrix,collection_profile_matrix,deployment_tier_presets_valid,regulated_auto_extraction_default,common/mod}.rs` | `PerformanceProfile`, `CollectionProfile`, `DeploymentTier`, `with_license_gate`, `OpenFastGate`, `deletion_proof_active`, doppelter `DurabilityMode` und `open_compliance_profile_succeeds_without_license`-Altlast (`P-08`) | Module & Compliance-/Lizenz-Methoden vollständig entfernen; `DurabilityMode` aus `contextra_types`; `Builder::build` direkt auf `open_with_config`; Profil-Tests bereinigen & `wiring_matrix` auf `contextra_types::DurabilityMode` umstellen | **P0** | §3.2, §4 `R-6`, `D-31` (`R0.2`) | `WP-02` |
-| **S-03** | `src/lib.rs:59-62`, `src/builder.rs:177-180`, `tests/deletion_e2e.rs:62-164` | `ErasureProfile`, `CheckpointTaintPolicy` & `BLOCKED`-Scheintest `test_tdel_3`; `test_tdel_1` scheitert am 60s-Timeout (`K-51`) | `ErasureProfile`, `CheckpointTaintPolicy`, `builder.rs::erasure_profile` und `test_tdel_3` entfernen (`Erase*`-Kern-APIs bleiben); `test_tdel_1` (inkl. Zweitdokument im selben Tenant) nach Store-/Engine-Fix (`K-51`, `LayerRegistry`) grün machen | **P0** | §5, `D-34` Rev. 6, `E-34` (`R0.3a`) | `WP-03` |
-| **S-04** | `src/lib.rs:50`, `crates/contextra-ingest/` | `contextra-ingest` wird gelöscht (`R0.3b`); `src/lib.rs` re-exportiert 1.533-LOC-Chunker aus `contextra-db`/`contextra-engine` | Schlanker interner UTF-8/Markdown/Code-Chunker in `src/chunker.rs` (≤ 300 LOC, API-kompatibel für `MarkdownChunker`/`ChunkerConfig`/`chunk_text`) | **P1** | §3.1, §3.2, `D-32` (`R0.3b`/`R2.4`) | `WP-04` |
-| **S-05** | `Cargo.toml:15,18`, `src/lib.rs:49-58`, `src/builder.rs:32,68-86,171`, `src/agent_memory.rs:31`, `src/query_rewriter.rs:27,31-32,234,248`, `ext:crates/contextra-db/tests/` | Indirektion über `contextra-db` (`D-28`); ungenutztes `uuid`; `#[allow(clippy::disallowed_types)] HashSet` in `query_rewriter.rs`; 44 Tests in `contextra-db/tests/` | Direkte Abhängigkeit `contextra → contextra-engine` (`D-28`), `uuid` raus, `HashSet` → `BTreeSet` (`R-3`), `QueryRewriter` aus `contextra_ports`, erhaltenswerte Fassaden-Tests konsolidiert migrieren | **P1** | §3.1, §3.2, §4 `R-3`/`R-9`, `D-28` (`R2.4`) | `WP-05` |
+| **S-01** | `Cargo.toml`, `tests/*.rs` (13 Dateien) | 13 einzelne Integrations-Testbinäre (`> 5`), fehlendes `autotests = false` | Test-Konsolidierung per `autotests = false` auf ≤ 6 Binaries (`R-9`) | **P1** | §4 `R-9` (`F0.5`) | `WP-01` |
+| **S-02** | `src/{collection_profile,performance_profile}.rs`, `src/builder.rs:33-35,102,271-287,350-393`, `src/lib.rs:42-43,48,56`, `src/boot.rs:16,31,33,100`, `tests/{wiring_matrix,collection_profile_matrix,deployment_tier_presets_valid,regulated_auto_extraction_default,common/mod}.rs` | `PerformanceProfile`, `CollectionProfile`, `DeploymentTier`, `with_license_gate`, `OpenFastGate`, `deletion_proof_active`, doppelter `DurabilityMode` und `open_compliance_profile_succeeds_without_license`-Altlast (`P-08`) | Module & Compliance-/Lizenz-Methoden vollständig entfernen; `DurabilityMode` aus `contextra_types`; `Builder::build` direkt auf `open_with_config`; Profil-Tests bereinigen & `wiring_matrix` auf `contextra_types::DurabilityMode` umstellen | **P0** | §3.2, §4 `R-6`, `D-31` (`F1.1`) | `WP-02` |
+| **S-03** | `src/lib.rs:59-62`, `src/builder.rs:177-180`, `tests/deletion_e2e.rs:62-164` | `ErasureProfile`, `CheckpointTaintPolicy` & `BLOCKED`-Scheintest `test_tdel_3`; `test_tdel_1` scheitert am 60s-Timeout (`K-51`) | `ErasureProfile`, `CheckpointTaintPolicy`, `builder.rs::erasure_profile` und `test_tdel_3` entfernen (`Erase*`-Kern-APIs bleiben); `test_tdel_1` (inkl. Zweitdokument im selben Tenant) nach Store-/Engine-Fix (`K-51`, `LayerRegistry`) grün machen | **P0** | §5, `D-34` Rev. 6, `E-34` (`F1.2`) | `WP-03` |
+| **S-04** | `src/lib.rs:50`, `crates/contextra-ingest/` | `contextra-ingest` wird gelöscht (`F1.7`); `src/lib.rs` re-exportiert 1.533-LOC-Chunker aus `contextra-db`/`contextra-engine` | Schlanker interner UTF-8/Markdown/Code-Chunker in `src/chunker.rs` (≤ 300 LOC, API-kompatibel für `MarkdownChunker`/`ChunkerConfig`/`chunk_text`) | **P1** | §3.1, §3.2, `D-32` (`F1.7`/`F3.1`) | `WP-04` |
+| **S-05** | `Cargo.toml:15,18`, `src/lib.rs:49-58`, `src/builder.rs:32,68-86,171`, `src/agent_memory.rs:31`, `src/query_rewriter.rs:27,31-32,234,248`, `ext:crates/contextra-db/tests/` | Indirektion über `contextra-db` (`D-28`); ungenutztes `uuid`; `#[allow(clippy::disallowed_types)] HashSet` in `query_rewriter.rs`; 44 Tests in `contextra-db/tests/` | Direkte Abhängigkeit `contextra → contextra-engine` (`D-28`), `uuid` raus, `HashSet` → `BTreeSet` (`R-3`), `QueryRewriter` aus `contextra_ports`, erhaltenswerte Fassaden-Tests konsolidiert migrieren | **P1** | §3.1, §3.2, §4 `R-3`/`R-9`, `D-28` (`F3.1`) | `WP-05` |
 
 ---
 
@@ -74,50 +76,50 @@ Pfade relativ zu `crates/contextra/`, außer `ext:`.
 
 | WP | Globale Phase (`TASKS.md`) | Create | Modify | Delete | Out-of-Scope | Depends on |
 |---|---|---|---|---|---|---|
-| **WP-01** | `R0.1` (`R-9`) | konsolidierte Test-Binaries unter `tests/` (≤ 6) | `Cargo.toml` (`autotests = false`, `[[test]]`) | überzählige Einzel-Testdateien nach Bündelung | `src/*`, `deletion_e2e.rs` | – |
-| **WP-02** | `R0.2` (`D-31`, `P-08`) | – | `Cargo.toml` (`uuid` raus), `src/lib.rs`, `src/builder.rs`, `src/boot.rs`, `tests/wiring_matrix.rs` (bzw. konsolidiertes Binary), `tests/common/mod.rs` | `src/collection_profile.rs`, `src/performance_profile.rs`, `tests/collection_profile_matrix.rs`, `tests/deployment_tier_presets_valid.rs`, `tests/regulated_auto_extraction_default.rs` | `src/query_rewriter.rs`, `tests/deletion_e2e.rs`, `src/chunker.rs` | `WP-01`, `contextra-types`/`ports` `R0.2` |
-| **WP-03** | `R0.3a` (`D-34` Rev. 6) | – | `src/lib.rs` (`ErasureProfile`/`CheckpointTaintPolicy` raus), `src/builder.rs` (`erasure_profile` raus), `tests/deletion_e2e.rs` (`test_tdel_3` raus, `test_tdel_1` härten) | – | `src/query_rewriter.rs`, `src/agent_memory.rs`, `src/chunker.rs` | `WP-02`, `store`/`engine`/`types` `R0.3a` (`K-51`, `LayerRegistry`) |
-| **WP-04** | `R0.3b` / `R2.4` (`D-32`) | `src/chunker.rs` (≤ 300 LOC) | `src/lib.rs` (`pub mod chunker;`) | – | `Cargo.toml` (`contextra-db`→`engine`), `tests/` | `WP-03`, `R0.3b` (`contextra-ingest` löschen) |
-| **WP-05** | `R2.4` (`D-28`, `R-3`) | – | `Cargo.toml` (`contextra-db` → `contextra-engine`), `src/lib.rs`, `src/builder.rs`, `src/agent_memory.rs`, `src/query_rewriter.rs` (`BTreeSet`, `contextra_ports::QueryRewriter`), `tests/*` (Migration aus `ext:crates/contextra-db/tests/`), `ext:capabilities.toml` | `ext:crates/contextra-db/` (koordiniert) | `src/boot.rs`, `src/chunker.rs` | `WP-04`, `R2.1`–`R2.4` (`engine`, `types` `TenantId::DEFAULT = 1`) |
+| **WP-01** | `F0.5` (`R-9`) | konsolidierte Test-Binaries unter `tests/` (≤ 6) | `Cargo.toml` (`autotests = false`, `[[test]]`) | überzählige Einzel-Testdateien nach Bündelung | `src/*`, `deletion_e2e.rs` | – |
+| **WP-02** | `F1.1` (`D-31`, `P-08`) | – | `Cargo.toml` (`uuid` raus), `src/lib.rs`, `src/builder.rs`, `src/boot.rs`, `tests/wiring_matrix.rs` (bzw. konsolidiertes Binary), `tests/common/mod.rs` | `src/collection_profile.rs`, `src/performance_profile.rs`, `tests/collection_profile_matrix.rs`, `tests/deployment_tier_presets_valid.rs`, `tests/regulated_auto_extraction_default.rs` | `src/query_rewriter.rs`, `tests/deletion_e2e.rs`, `src/chunker.rs` | `WP-01`, `contextra-types`/`ports` `F1.1` |
+| **WP-03** | `F1.2` (`D-34` Rev. 6) | – | `src/lib.rs` (`ErasureProfile`/`CheckpointTaintPolicy` raus), `src/builder.rs` (`erasure_profile` raus), `tests/deletion_e2e.rs` (`test_tdel_3` raus, `test_tdel_1` härten) | – | `src/query_rewriter.rs`, `src/agent_memory.rs`, `src/chunker.rs` | `WP-02`, `store`/`engine`/`types` `F1.2` (`K-51`, `LayerRegistry`) |
+| **WP-04** | `F1.7` / `F3.1` (`D-32`) | `src/chunker.rs` (≤ 300 LOC) | `src/lib.rs` (`pub mod chunker;`) | – | `Cargo.toml` (`contextra-db`→`engine`), `tests/` | `WP-03`, `F1.7` (`contextra-ingest` löschen) |
+| **WP-05** | `F3.1` (`D-28`, `R-3`) | – | `Cargo.toml` (`contextra-db` → `contextra-engine`), `src/lib.rs`, `src/builder.rs`, `src/agent_memory.rs`, `src/query_rewriter.rs` (`BTreeSet`, `contextra_ports::QueryRewriter`), `tests/*` (Migration aus `ext:crates/contextra-db/tests/`), `ext:capabilities.toml` | `ext:crates/contextra-db/` (koordiniert) | `src/boot.rs`, `src/chunker.rs` | `WP-04`, `F3.2`–`F3.1` (`engine`, `types` `TenantId::DEFAULT = 1`) |
 
 ### 4.2 DAG
 ```
-WP-01 (R0.1: autotests = false, ≤ 6 Test-Binaries)
+WP-01 (F0.5: autotests = false, ≤ 6 Test-Binaries)
   │
-  ▼ (benötigt R0.2: types/ports/engine Profile & License raus)
-WP-02 (R0.2: Profile/License/uuid raus, DurabilityMode aus types, P-08 fix)
+  ▼ (benötigt F1.1: types/ports/engine Profile & License raus)
+WP-02 (F1.1: Profile/License/uuid raus, DurabilityMode aus types, P-08 fix)
   │
-  ▼ (benötigt R0.3a: store K-51, engine LayerRegistry, test_tenant_drop_collection)
-WP-03 (R0.3a: ErasureProfile/CheckpointTaintPolicy/test_tdel_3 raus, test_tdel_1 grün)
+  ▼ (benötigt F1.2: store K-51, engine LayerRegistry, test_tenant_drop_collection)
+WP-03 (F1.2: ErasureProfile/CheckpointTaintPolicy/test_tdel_3 raus, test_tdel_1 grün)
   │
-  ▼ (koordiniert mit R0.3b: contextra-ingest löschen)
-WP-04 (R0.3b/R2.4: interner Chunker src/chunker.rs ≤ 300 LOC)
+  ▼ (koordiniert mit F1.7: contextra-ingest löschen)
+WP-04 (F1.7/F3.1: interner Chunker src/chunker.rs ≤ 300 LOC)
   │
-  ▼ (benötigt R2.4: engine + TenantId::DEFAULT = 1 + contextra-db-Auflösung)
-WP-05 (R2.4: contextra → contextra-engine, HashSet→BTreeSet, Tests aus contextra-db migrieren)
+  ▼ (benötigt F3.1: engine + TenantId::DEFAULT = 1 + contextra-db-Auflösung)
+WP-05 (F3.1: contextra → contextra-engine, HashSet→BTreeSet, Tests aus contextra-db migrieren)
 ```
 
 ### 4.3 Cross-Crate-Schnittstellen & Blocker
-- **Zu `contextra-engine` (`R0.2`, `R0.3a`, `R2.4`):**
+- **Zu `contextra-engine` (`F1.1`, `F1.2`, `F3.1`):**
   - `WP-02`: `Contextra::open_with_config(&path, config)` ersetzt `Contextra::open_authorized(..., &token, gate)` (`builder.rs:387`).
   - `WP-03`: `store` (`K-51`, `Journal::open`) + `engine` (`LayerRegistry` mit `Text`/`Hnsw`/`GraphErasure`, `test_tenant_drop_collection_invalidates_cache_and_clears_data` in `crates/contextra-engine/tests/tenant_index_persistence_reload.rs:82`) entsperren `deletion_e2e::test_tdel_1`.
   - `WP-05`: Auflösung von `contextra-db` (`D-28`) erfordert, dass alle von `contextra/src/lib.rs:49-58` benötigten Typen direkt von `contextra-engine` (`Contextra`, `ContextraConfig`, `Collection`, `CollectionConfig`, `ContextraStats`, `Document`, `EmbeddingBackend`, `SearchResult`, `ProvenanceRecord`, `EraseHandle`, `EraseOptions`, `ErasePlanSummary`, `ErasureConfig`) sowie `contextra-ports` (`DriftStatusProvider`, `TextEmbeddingEngine`, `QueryRewriter`) exportiert werden.
-- **Zu `contextra-types` (`R0.2`, `R0.3a`, `R1.1`, `R2.4`):** `DurabilityMode::{Synced, Buffered, MemoryOnly}` (`WP-02`), bereinigtes `erasure.rs` (`WP-03`), `ContextraError` ≤ 24 B (`R1.1`, `builder.rs:325, 357` auf `invalid_input` / `PolicyViolation(Box<str>)` prüfen), `TenantId::DEFAULT = TenantId(1)` (`WP-05`, `D-37`).
-- **Zu `contextra-mcp` (`WP-02`, `WP-04`):** `contextra-mcp/src/tools_crud.rs:35` konsumiert `contextra::collection_profile::DeploymentTier` (muss in `R0.2` synchron abgebaut werden). `contextra-mcp/src/server_tools.rs:238` konsumiert `contextra::chunker::{MarkdownChunker, ChunkerConfig}` (Signatur in `WP-04` wahren oder mit `mcp` `WP-03` abstimmen).
-- **Zu `contextra-dev` (Dogfooding, `R3.1`):** Nutzt nach `R2.4`/`R3.1` ausschließlich `contextra::*` inkl. `contextra::chunker` (`docs/SPEC.md` §7.6).
+- **Zu `contextra-types` (`F1.1`, `F1.2`, `F1.3`, `F3.1`):** `DurabilityMode::{Synced, Buffered, MemoryOnly}` (`WP-02`), bereinigtes `erasure.rs` (`WP-03`), `ContextraError` ≤ 24 B (`F1.3`, `builder.rs:325, 357` auf `invalid_input` / `PolicyViolation(Box<str>)` prüfen), `TenantId::DEFAULT = TenantId(1)` (`WP-05`, `D-37`).
+- **Zu `contextra-mcp` (`WP-02`, `WP-04`):** `contextra-mcp/src/tools_crud.rs:35` konsumiert `contextra::collection_profile::DeploymentTier` (muss in `F1.1` synchron abgebaut werden). `contextra-mcp/src/server_tools.rs:238` konsumiert `contextra::chunker::{MarkdownChunker, ChunkerConfig}` (Signatur in `WP-04` wahren oder mit `mcp` `WP-03` abstimmen).
+- **Zu `contextra-dev` (Dogfooding, `F0.2/F0.4`):** Nutzt nach `F3.1`/`F0.2/F0.4` ausschließlich `contextra::*` inkl. `contextra::chunker` (`docs/SPEC.md` §8.8).
 
 ---
 
 ## 5. Detail-Arbeitspakete (`WP-xx`)
 
-### `WP-01` — Test-Binary-Konsolidierung (`R0.1`, `R-9`)
+### `WP-01` — Test-Binary-Konsolidierung (`F0.5`, `R-9`)
 - **Ziel & Norm-Ref:** Senkt die 13 Integrations-Testbinäre in `crates/contextra/tests/` auf ≤ 6 Binaries (`docs/SPEC.md` §4 `R-9`).
 - **Betroffene Stellen (`Datei:Zeile`):**
   - `Cargo.toml`: `autotests = false` im `[package]`-Abschnitt, explizite `[[test]]`-Einträge für `deletion_e2e`, `facade_wiring_suite`, `agent_memory_suite`, `tenant_isolation_suite`.
   - `tests/*.rs`: Zusammenführung von `agent_memory_{facade,hyperedges,idgen_test}.rs`, `encryption_builder_test.rs`, `llm_query_rewriter.rs`, `type_identity_test.rs`, `vertical_path_ssi_under_write_load.rs`, `wiring_matrix.rs` und `tenant_isolation_facade.rs` unter Beibehaltung von `tests/common/mod.rs` und `tests/deletion_e2e.rs`.
 - **Gate:** `./scripts/verify.sh -p contextra --nextest`.
 
-### `WP-02` — Rückbau `PerformanceProfile`, `CollectionProfile`, `DeploymentTier`, `LicenseGate` & `P-08` (`R0.2`)
+### `WP-02` — Rückbau `PerformanceProfile`, `CollectionProfile`, `DeploymentTier`, `LicenseGate` & `P-08` (`F1.1`)
 - **Ziel & Norm-Ref:** Entfernt alle Lizenz-, Profil- und Tier-Relikte (`D-31`) sowie die ungenutzte `uuid`-Dependency und stellt auf `contextra_types::DurabilityMode` um.
 - **Betroffene Stellen (`Datei:Zeile`):**
   - `Cargo.toml:18` (`uuid` entfernen)
@@ -132,20 +134,20 @@ WP-05 (R2.4: contextra → contextra-engine, HashSet→BTreeSet, Tests aus conte
   3. `rg 'PerformanceProfile|CollectionProfile|DeploymentTier|with_license_gate|OpenFastGate|deletion_proof_active' crates/contextra/` = 0 Treffer.
 - **Gate:** `./scripts/verify.sh -p contextra --nextest` + `cargo clippy -p contextra --all-targets -- -D warnings`.
 
-### `WP-03` — Erasure-Entschlackung & `test_tdel_1` / `drop_collection` grün (`R0.3a`, `E-34`)
+### `WP-03` — Erasure-Entschlackung & `test_tdel_1` / `drop_collection` grün (`F1.2`, `E-34`)
 - **Ziel & Norm-Ref:** Setzt `D-34` Rev. 6 / `E-34` in der Fassade um: `Erase*`-Kern bleibt, Compliance-Reste & `test_tdel_3` entfallen, `test_tdel_1` läuft deterministisch ohne 60s-Timeout grün.
 - **Betroffene Stellen (`Datei:Zeile`):**
   - `src/lib.rs:58-62` (`CheckpointTaintPolicy`, `ErasureProfile` aus `pub use contextra_types::...` entfernen; `EraseHandle`, `EraseOptions`, `ErasePlanSummary`, `ErasureConfig`, `AwaitLevel`, `EraseTarget`, `ErasureId`, `ErasureState`, `ErasureStatus`, `Guarantee`, `ReinsertPolicy` behalten)
   - `src/builder.rs:177-180` (`erasure_profile` entfernen; `erasure_config` `:171` & `ContextraConfigExt` `:64-87` behalten)
-  - `tests/deletion_e2e.rs:138-164` (`test_tdel_3_proof_verification_fails_with_invalid_key` entfernen) und `:62-105` (`test_tdel_1_canary_bytes_erased_after_erase_purged` um Gegenprobe mit einem zweiten Dokument im selben Tenant erweitern — siehe `TASKS.md` `R0.3a`: `K-51`-Verifikation).
+  - `tests/deletion_e2e.rs:138-164` (`test_tdel_3_proof_verification_fails_with_invalid_key` entfernen) und `:62-105` (`test_tdel_1_canary_bytes_erased_after_erase_purged` um Gegenprobe mit einem zweiten Dokument im selben Tenant erweitern — siehe `TASKS.md` `F1.2`: `K-51`-Verifikation).
 - **Tests (Test-first):**
   1. `test_tdel_1_canary_bytes_erased_after_erase_purged`: zweites Dokument `doc_keep_2` mit eigenem Canary im selben Tenant & derselben Collection anlegen; nach `erase(Document("doc_canary_1"), Purged)` müssen `doc_canary_1`-Canary-Bytes vollständig entfernt (`hits.is_empty()`), `doc_keep_2` aber weiterhin lesbar sein (`K-51`-Nachweis).
   2. `test_delete_is_retire_not_purge` (`tests/deletion_e2e.rs:112-136`) bleibt grün.
   3. Cross-Check in `contextra-engine`: `test_tenant_drop_collection_invalidates_cache_and_clears_data` (`D-06`) grün.
 - **Gate:** `./scripts/verify.sh -p contextra --nextest` (insb. `cargo test -p contextra --test deletion_e2e --locked`) und `python3 tools/erasure_gates.py`.
 
-### `WP-04` — Interner UTF-8/Markdown/Code-Chunker (`R0.3b` / `R2.4`, `D-32`)
-- **Ziel & Norm-Ref:** Ersetzt nach Löschung von `crates/contextra-ingest/` (`R0.3b`) den Re-Export des 1.533-LOC-Engine-Chunkers durch einen schlanken, deterministischen Chunker direkt in `crates/contextra/src/chunker.rs` (`≤ 300 LOC`, `D-32`).
+### `WP-04` — Interner UTF-8/Markdown/Code-Chunker (`F1.7` / `F3.1`, `D-32`)
+- **Ziel & Norm-Ref:** Ersetzt nach Löschung von `crates/contextra-ingest/` (`F1.7`) den Re-Export des 1.533-LOC-Engine-Chunkers durch einen schlanken, deterministischen Chunker direkt in `crates/contextra/src/chunker.rs` (`≤ 300 LOC`, `D-32`).
 - **Betroffene Stellen (`Datei:Zeile`):**
   - Create: `src/chunker.rs` (`≤ 300 LOC`, 0 Panics/Slice-Indexierung `R-1`; stellt `ChunkerConfig`, `MarkdownChunker`, `chunk_text`, `chunk_text_with_overlap`, `estimate_tokens` bereit)
   - `src/lib.rs:50` (`pub mod chunker;` statt `pub use contextra_db::chunker;`; prüfen, dass Top-Level-`pub fn`-Anzahl in `src/lib.rs` ≤ 20 bleibt).
@@ -155,7 +157,7 @@ WP-05 (R2.4: contextra → contextra-engine, HashSet→BTreeSet, Tests aus conte
   3. Zeilenbudget-Check: `wc -l crates/contextra/src/chunker.rs <= 300`.
 - **Gate:** `./scripts/verify.sh -p contextra` und `cargo check -p contextra-mcp --locked`.
 
-### `WP-05` — Auflösung `contextra-db`, `BTreeSet`-Fix & Test-Migration (`R2.4`, `D-28`)
+### `WP-05` — Auflösung `contextra-db`, `BTreeSet`-Fix & Test-Migration (`F3.1`, `D-28`)
 - **Ziel & Norm-Ref:** Stellt `contextra` direkt auf `contextra-engine` um (`D-28`), beseitigt das letzte `HashSet` (`R-3`) und übernimmt erhaltenswerte Tests aus `crates/contextra-db/tests/` konsolidiert nach `crates/contextra/tests/`.
 - **Betroffene Stellen (`Datei:Zeile`):**
   - `Cargo.toml:15` (`contextra-db` → `contextra-engine = { workspace = true }`)

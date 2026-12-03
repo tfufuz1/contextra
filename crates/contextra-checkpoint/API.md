@@ -1,6 +1,8 @@
 # API.md — `contextra-checkpoint`: externe Crate-Grenze
 
-> Stand: 2026-12-01 (abgeglichen mit `docs/SPEC.md` MSA v3.1, Basis `a46206512` / `a4dfa1e79`). **IST** = im Code oder per Lauf belegt. **SOLL** = Zielzustand laut `DEC-xx` (kanonisch in `SPEC.md` §1) und `docs/SPEC.md` §6.5 (`S-07`). Belege `EV-xx`: `SPEC.md` §2.
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
+> Stand: 2026-12-01 (abgeglichen mit `docs/SPEC.md` MSA v3.1, Basis `a46206512` / `a4dfa1e79`). **IST** = im Code oder per Lauf belegt. **SOLL** = Zielzustand laut `DEC-xx` (kanonisch in `SPEC.md` §1) und `docs/SPEC.md` §6.7 (`S-07`). Belege `EV-xx`: `SPEC.md` §2.
 > Ersetzt die frühere generierte Signaturliste. Korrektur: die dort als öffentlich geführten `create_dir_all`, `read_dir`, `metadata`, `remove_file`, `hard_link`, `copy`, `Loom*` liegen im privaten `cfg(loom)`-Modul `fs` und sind **nicht exportiert**.
 
 ## 0. Verantwortung / Non-Goals
@@ -94,7 +96,7 @@ SOLL neu (`DEC-03`, `WP-06`): `pub struct CheckpointTxAllocator` und `pub async 
 |---|---|
 | `pub trait SnapshotPinner: Send + Sync { fn pin_seq_no(&self, seq_no: u64) -> Box<dyn Any + Send + Sync>; }` | Drop des Rückgabewerts gibt frei. Impls: passende Closures, `()` (**kein Schutz**) |
 | `pub trait CheckpointHardlinkCloner: Send + Sync { fn clone_sstable_hardlinks<'a>(&'a self, seq_no, source_dir: &'a Path, target_dir: &'a Path, snapshot_pinner) -> BoxFuture<'a, Result<HardlinkCloneResult>>; }` | siehe unten |
-| `pub struct DefaultHardlinkCloner`, `new()`, `Default`, `Copy` | **IST P0:** `source_dir == target_dir` **löscht die Quelldatei** (EV-05). Kopiert auch `*.tmp` und Namen mit `.sst` (EV-06). Kein Filter nach `seq_no`, kein fsync, nicht atomar. SOLL (`DEC-13`, `S-07` in `docs/SPEC.md` §6.5): klont ausschließlich `.sst`- und `MANIFEST`-Dateien (niemals `.tmp`), führt `sync_all` auf kopierten Dateien und `sync_dir` auf dem Zielverzeichnis aus; toter `#[cfg(feature = "mvcc")]`-Block entfällt |
+| `pub struct DefaultHardlinkCloner`, `new()`, `Default`, `Copy` | **IST P0:** `source_dir == target_dir` **löscht die Quelldatei** (EV-05). Kopiert auch `*.tmp` und Namen mit `.sst` (EV-06). Kein Filter nach `seq_no`, kein fsync, nicht atomar. SOLL (`DEC-13`, `S-07` in `docs/SPEC.md` §6.7): klont ausschließlich `.sst`- und `MANIFEST`-Dateien (niemals `.tmp`), führt `sync_all` auf kopierten Dateien und `sync_dir` auf dem Zielverzeichnis aus; toter `#[cfg(feature = "mvcc")]`-Block entfällt |
 | `pub struct HardlinkCloneResult { pub source_seq_no: u64, pub linked_files: Vec<PathBuf>, pub wal_tail_offset: Option<u64> }` | `linked_files` sortiert (auch Kopien); `wal_tail_offset` immer `None` |
 
 ## 6. Datentypen (`src/meta.rs`, `src/manifest.rs`)
@@ -130,7 +132,7 @@ SOLL neu (`DEC-03`, `WP-06`): `pub struct CheckpointTxAllocator` und `pub async 
 | `crates/contextra-engine/src/contextra_impl/diagnostics.rs`, `src/lib.rs` (Feld) | `Arc<InstanceOrphanRegistry>` als Accessor `orphan_registry()` |
 | `crates/contextra-engine/src/lib.rs` | `pub use contextra_checkpoint;` ⇒ gesamte Oberfläche ist transitiv öffentlich (kein Pfad-Nutzer im Workspace gefunden) |
 | `crates/contextra-db/tests/instance_orphan_registry_test.rs` | Registry, `StateCheckpoint`, `PinnedSeqNoOrphan`, **deprecated Globals** |
-| `crates/contextra-db/tests/{checkpoint_layer_bounds,checkpoint_stress}.rs` | `PersistentCheckpointStore::new` (wandern nach `crates/contextra/tests/` gemäß `D-28` in `R3.1`) |
+| `crates/contextra-db/tests/{checkpoint_layer_bounds,checkpoint_stress}.rs` | `PersistentCheckpointStore::new` (wandern nach `crates/contextra/tests/` gemäß `D-28` in `F0.2/F0.4`) |
 | `benchmarks/migration_benchmarks.rs` | `PersistentCheckpointStore::new` |
 | `crates/contextra-db/Cargo.toml` | Dependency; keine Nutzung in `contextra-db/src` (entfällt mit `D-28`) |
 

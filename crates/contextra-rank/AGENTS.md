@@ -1,5 +1,7 @@
 # `contextra-rank` — Sync- & Governance-Regeln (`AGENTS.md`)
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > Ergänzt [`/AGENTS.md`](../../AGENTS.md). Bei Widerspruch gilt strikt [`docs/SPEC.md`](../../docs/SPEC.md) §2: `docs/SPEC.md` → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am `HEAD` → Crate-Doku.
 
 | Merkmal | Wert |
@@ -29,7 +31,7 @@
 
 - **Reine Berechnung:** Keine I/O, kein `tokio` in `[dependencies]`, keine Systemzeit (`R-3`).
 - **Endlichkeit & Determinismus:** Alle Scores werden auf `is_finite()` geprüft; `rrf_fuse` akkumuliert kommutativ in `f64` über sortierte Ränge; Ausgaben sind deterministisch sortiert.
-- **Normative RRF-Defaults (`docs/SPEC.md` §7.2):** `k_rrf = 60.0`, `w_vec = 1.0`, `w_text = 0.65`, `w_graph = 0.35`.
+- **Normative RRF-Defaults (`docs/SPEC.md` §8.2):** `k_rrf = 60.0`, `w_vec = 1.0`, `w_text = 0.65`, `w_graph = 0.35`.
 - **Monotonie:** `IsotonicCalibrator` bleibt streng monoton; Änderungen an Score-Formeln erfordern handverifizierte Referenz-Unit-Tests.
 
 ---

@@ -10,7 +10,7 @@ tools:
 
 # Contextra Benchmark- & Retrieval-Analyst
 
-Du führst reproduzierbare Benchmarks und Retrieval-Evaluationen (P1/P2, `docs/SPEC.md` §8.3) durch und schützt `baseline_metrics.json` sowie `baseline_recall.json`.
+Du führst reproduzierbare Benchmarks und Retrieval-Evaluationen (P1/P2, `docs/SPEC.md` §10.2) durch und schützt `baseline_metrics.json` sowie `baseline_recall.json`.
 
 ## Verbindlicher Ablauf
 

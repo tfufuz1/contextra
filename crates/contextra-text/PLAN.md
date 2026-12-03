@@ -1,5 +1,7 @@
 # PLAN.md — `contextra-text` (Implementierungs- & Optimierungsspezifikation)
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > **Stand:** 2026-12-02 · **Basis:** `HEAD b792f7f32` (Detail-Analyse `7c4f50b80`)
 > **Normative Rangfolge (`docs/SPEC.md` §2):**
 > 1. `docs/SPEC.md` (MSA v3.2 – Final, inkl. Erratum `E-34`, §1 P2, §3.1, §3.2, §4 `R-1`..`R-9`, §5, §7.4, §8.3, §9)
@@ -7,7 +9,7 @@
 > 3. `capabilities.toml` (`crates.contextra-text`: Ring 0 / Klasse A, `unsafe_island = false`, `may_depend_on = ['contextra-ports', 'contextra-types']`)
 > 4. Verifizierter Codebestand in `crates/contextra-text/` am `HEAD b792f7f32`
 > 5. **Zerlegte Befund- & Stabilisierungsquellen (Rang 5, bei Widerspruch gewinnt `docs/SPEC.md` MSA v3.2):** `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` (`P-07`, `G-01`, `G-03`, `G-04`, `M-07`), `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` (`P-05`, `WP-15`)
-> **Zugeordnete Workspace-Phasen (`TASKS.md`):** `R0.1` · `R0.3a` · `R1.3` · `R2.2` (`R-02a/b/c/d`)
+> **Zugeordnete Workspace-Phasen (`TASKS.md`):** `F0.5` · `F1.2` · `F1.5` · `F3.5` (`R-02a/b/c/d`)
 > **Begleitdokumente:** [`SPEC.md`](SPEC.md) · [`API.md`](API.md) · [`AGENTS.md`](AGENTS.md) · [`STATUS.md`](STATUS.md)
 
 ---
@@ -15,10 +17,10 @@
 ### Quellen- & Befund-Traceability (`SPEC.md` · `Fehlerinventar` · `Audit-Plan`)
 | Quelle & ID | Befund / Vorgabe für `contextra-text` | Ziel-WP | `TASKS.md` |
 | --- | --- | --- | --- |
-| Fehlerinventar `G-01` · `SPEC` §4 `R-9` | `autotests = false` (`Cargo.toml:8`, `[[test]] = 1` `integration.rs` ab `faa991a9d` umgesetzt); `cargo fmt`, tote Features & `docid-128`-Forwarding bereinigen | `WP-01` | `R0.1` |
-| Fehlerinventar `M-07` · `SPEC` §3.2 #2, §5, `D-34` Rev. 6 (`E-34`) | `inverted/purge.rs` (`TextPurger`) entfernen; `erasure.rs` (`TextErasure`) & `inverted/scanner.rs` (`TextScanner`) härten & für `LayerRegistry` verdrahten | `WP-02` | `R0.3a` |
-| Fehlerinventar `G-03` · `SPEC` §4 `R-7` | `bincode` komplett entfernen (`CTM2` 28 B & `CTF2` LE-Codecs + 0.1.0-Format-Cut-Rebuild) | `WP-03` | `R1.3` |
-| Fehlerinventar `P-07`, `G-04` · Audit `P-05`, `WP-15` · `SPEC` §7.4, §8.3 | `docid-128` (`posting_list.rs:219`); `compound_splitter.rs:234` + ≥ 500-Komposita-Golden-Test + 0-Alloc + `text_bench` EN/DE; In-RAM Tombstone-Set (`0` LSM-Scans & Fix `'0'`-Bug in `wand.rs`); `DeltaPostingBuffer` ($O(1)$ Insert); 64-MiB-SIEVE-Cache & `TxOverlay`-Staging; `0` Prod-Panics | `WP-04`–`WP-09` | `R2.2` |
+| Fehlerinventar `G-01` · `SPEC` §4 `R-9` | `autotests = false` (`Cargo.toml:8`, `[[test]] = 1` `integration.rs` ab `faa991a9d` umgesetzt); `cargo fmt`, tote Features & `docid-128`-Forwarding bereinigen | `WP-01` | `F0.5` |
+| Fehlerinventar `M-07` · `SPEC` §3.2 #2, §5, `D-34` Rev. 6 (`E-34`) | `inverted/purge.rs` (`TextPurger`) entfernen; `erasure.rs` (`TextErasure`) & `inverted/scanner.rs` (`TextScanner`) härten & für `LayerRegistry` verdrahten | `WP-02` | `F1.2` |
+| Fehlerinventar `G-03` · `SPEC` §4 `R-7` | `bincode` komplett entfernen (`CTM2` 28 B & `CTF2` LE-Codecs + 0.1.0-Format-Cut-Rebuild) | `WP-03` | `F1.5` |
+| Fehlerinventar `P-07`, `G-04` · Audit `P-05`, `WP-15` · `SPEC` §7.4, §8.3 | `docid-128` (`posting_list.rs:219`); `compound_splitter.rs:234` + ≥ 500-Komposita-Golden-Test + 0-Alloc + `text_bench` EN/DE; In-RAM Tombstone-Set (`0` LSM-Scans & Fix `'0'`-Bug in `wand.rs`); `DeltaPostingBuffer` ($O(1)$ Insert); 64-MiB-SIEVE-Cache & `TxOverlay`-Staging; `0` Prod-Panics | `WP-04`–`WP-09` | `F3.5` |
 
 ---
 
@@ -28,20 +30,20 @@
 
 Alle Befunde wurden statisch am `HEAD 7c4f50b80` über `rg`, `read_file` und `cargo fmt -p contextra-text -- --check` verifiziert:
 
-1. **Workspace-Hygiene, Build- & Test-Struktur (`R0.1`, `R-9`, `G-01`):**
+1. **Workspace-Hygiene, Build- & Test-Struktur (`F0.5`, `R-9`, `G-01`):**
    - `crates/contextra-text/tests/` enthält **28** separate Integrationstest-Dateien (`alloc_profiler.rs`, `audit_inspection.rs`, `bm25_*.rs`, `concurrent_metadata.rs`, `docid_128_tombstone_resolution.rs`, `domain_*.rs`, `fault_injection_limits_test.rs`, `index_purge_proptests.rs`, `pipeline_*.rs`, `posting_roundtrip_tests.rs`, `proptest_bm25_invariants.rs`, `purge_error_injection_tests.rs`, `rca_investigation.rs`, `snapshot_*.rs`, `text_erasure_conformance.rs`, `text_scanner_purger_tests.rs`, `text_search_at_wrappers.rs`, `tombstone_*.rs`, `wand_*.rs`, `write_amplification.rs`) ohne `autotests = false` in `Cargo.toml`.
    - `cargo fmt -p contextra-text -- --check` schlägt fehl (Format-Drift u. a. in `src/erasure.rs:3`, `src/inverted/scanner.rs`, `src/inverted.rs:37`, `src/lib.rs:67-75`, `src/morphology/compound_splitter.rs:386`, `src/inverted/tests/search_tests.rs:90`, `tests/wand_tie_break_threshold.rs:184,262`).
    - `Cargo.toml:19-26`: Tote Features `serde = []`, `tracing = []`, `experimental = []` ohne `#[cfg]`-Wirkung; `docid-128 = []` leitet nicht an `contextra-types?/docid-128` weiter; `BM25F`/`FieldWeight`/`FieldId`/`score_term_bm25f` (`src/bm25.rs:137-222`) sind nicht durch `#[cfg(feature = "bm25f")]` gegated.
-2. **Löschkette (`E-34`, `D-34` Rev. 6, `R0.3a`):**
+2. **Löschkette (`E-34`, `D-34` Rev. 6, `F1.2`):**
    - `src/inverted/purge.rs:1-497` (`TextPurger`, `PurgeReport`, `text_purger`, `#[deprecated]`, `futures::executor::block_on`, `bincode`) ist ein überflüssiger Alt-Purger und wird in `src/inverted.rs:29,38` sowie `src/lib.rs:71-72` re-exportiert.
    - `src/erasure.rs:36-294` (`TextErasure`) und `src/inverted/scanner.rs:87-348` (`TextScanner`) sind vorhanden, werden in `contextra-engine/src/contextra_impl/lifecycle.rs:131` (`LayerRegistry::default()`) aber noch nicht registriert. `tests/text_erasure_conformance.rs:1-16` prüft nur `TextErasureConfig::default()` und `!contains("block_on")`. Zudem überschreibt `erasure.rs:95` bei `on_gate` den `scanner.set_erasure_scope(...)` nur mit `self.docs_for(scope)` statt der akkumulierten `next`-Menge (`erasure.rs:89-94`), und `erasure.rs`/`scanner.rs` verwenden Slice-Indexierung (`&key[prefix.len()..]`) sowie `std::sync::RwLock`.
-3. **Supply Chain & `bincode`-Persistenz (`R-7`, `R1.3`):**
+3. **Supply Chain & `bincode`-Persistenz (`R-7`, `F1.5`):**
    - `Cargo.toml:35` bindet `bincode = { workspace = true }` (`RUSTSEC-2025-0141`) ein.
    - Produktive `bincode`-Nutzung an exakt vier Modulbereichen:
      - `src/inverted/index_struct.rs:144,633,784` (`meta:stats` / `TextIndexMetadata`) und `:348,368,477,535` (`fw:{doc_id}` Forward-Index),
      - `src/erasure.rs:129,260,270` (`fw:{doc_id}` und `meta:stats`),
      - `src/posting_list.rs:300-303` (`PostingList::decode_compact` Legacy-V1-`bincode`-Fallback),
-     - `src/inverted/purge.rs:187,392` (entfällt bereits mit `R0.3a`) sowie Tests (`src/posting_list.rs:571-582`, `src/inverted/tests/tx_tests.rs:318-329`, `src/inverted/tests/search_tests.rs:183,199,214`).
+     - `src/inverted/purge.rs:187,392` (entfällt bereits mit `F1.2`) sowie Tests (`src/posting_list.rs:571-582`, `src/inverted/tests/tx_tests.rs:318-329`, `src/inverted/tests/search_tests.rs:183,199,214`).
    - `TextIndexMetadata` (`src/inverted/types.rs:38-46`) speichert noch `{ total_docs, total_tokens, avg_doc_len_x1000 }` per `bincode` statt `CTM2` (28 B mit exaktem `sum_doc_lens`).
 4. **WAND & Tombstones (`R-02a`):**
    - `src/wand.rs:295-302`: `tombstone_key_helper(DocId::new(0), "").into_iter().take_while(|&b| b != b'0')` schneidet jede Collection/Namespace mit Zeichen `'0'` (z. B. `col_0`, `tenant_10`) ab und führt pro Query einen globalen LSM-Scan `storage.scan_prefix_at(&tbs_global_prefix, seq)` (`wand.rs:299`) aus.
@@ -66,9 +68,9 @@ Alle Befunde wurden statisch am `HEAD 7c4f50b80` über `rg`, `read_file` und `ca
 
 | ID | Komponente / Ort | IST-Schwachstelle (verifiziert) | Konkrete Maßnahme & Trade-off | Prio | MSA v3.2 / DEC | WP |
 | --- | --- | --- | --- | --- | --- | --- |
-| **T-01** | `Cargo.toml`, `tests/` (28 Dateien), `bm25.rs` | Keine Format-Konformität (`cargo fmt` rot); 28 Test-Binaries; tote Features `serde`/`tracing`/`experimental`; `docid-128` nicht geforwarded; `BM25F` un-gegated | `cargo fmt`; `autotests = false` (≤ 7 Binaries, `alloc_profiler` separat); tote Features raus; `docid-128 = ["contextra-types?/docid-128"]`; `#[cfg(feature = "bm25f")]` | **P0** | §4 `R-9`, `R0.1`, `DEC-01/02` | `WP-01` |
-| **T-02** | `inverted/purge.rs`, `erasure.rs`, `inverted/scanner.rs` | `TextPurger` (`purge.rs`, `#[deprecated]`, `block_on`, `bincode`) widerspricht `E-34`; `TextErasure`/`TextScanner` unverdrahtet; `on_gate` überschreibt `scanner`-Scope; Slice-`[]` | `inverted/purge.rs` & Purger-Tests entfernen; `TextErasure`/`TextScanner` härten (`next`-Scope an Scanner, `.get(..)` statt `[]`, `parking_lot::RwLock`) & Konformanztests für `LayerRegistry` ergänzen | **P0** | §3.2 #2, §5, `D-34` Rev. 6, `E-34`, `R0.3a`, `DEC-10` | `WP-02` |
-| **T-03** | `Cargo.toml:35`, `inverted/index_struct.rs`, `erasure.rs`, `posting_list.rs:300` | `bincode` (`RUSTSEC-2025-0141`) für `meta:stats`, `fw:{doc_id}` und `PostingList`-Fallback | Handgeschriebene LE-Codecs `CTM2` (28 B) & `CTF2` in `inverted/codecs.rs`; `FormatIncompatible`/`Serialization` bei fehlendem Magic-Header (0.1.0-Format-Cut-Rebuild); `bincode` komplett entfernen | **P0** | §4 `R-7`, `R1.3`, `DEC-14` | `WP-03` |
+| **T-01** | `Cargo.toml`, `tests/` (28 Dateien), `bm25.rs` | Keine Format-Konformität (`cargo fmt` rot); 28 Test-Binaries; tote Features `serde`/`tracing`/`experimental`; `docid-128` nicht geforwarded; `BM25F` un-gegated | `cargo fmt`; `autotests = false` (≤ 7 Binaries, `alloc_profiler` separat); tote Features raus; `docid-128 = ["contextra-types?/docid-128"]`; `#[cfg(feature = "bm25f")]` | **P0** | §4 `R-9`, `F0.5`, `DEC-01/02` | `WP-01` |
+| **T-02** | `inverted/purge.rs`, `erasure.rs`, `inverted/scanner.rs` | `TextPurger` (`purge.rs`, `#[deprecated]`, `block_on`, `bincode`) widerspricht `E-34`; `TextErasure`/`TextScanner` unverdrahtet; `on_gate` überschreibt `scanner`-Scope; Slice-`[]` | `inverted/purge.rs` & Purger-Tests entfernen; `TextErasure`/`TextScanner` härten (`next`-Scope an Scanner, `.get(..)` statt `[]`, `parking_lot::RwLock`) & Konformanztests für `LayerRegistry` ergänzen | **P0** | §3.2 #2, §5, `D-34` Rev. 6, `E-34`, `F1.2`, `DEC-10` | `WP-02` |
+| **T-03** | `Cargo.toml:35`, `inverted/index_struct.rs`, `erasure.rs`, `posting_list.rs:300` | `bincode` (`RUSTSEC-2025-0141`) für `meta:stats`, `fw:{doc_id}` und `PostingList`-Fallback | Handgeschriebene LE-Codecs `CTM2` (28 B) & `CTF2` in `inverted/codecs.rs`; `FormatIncompatible`/`Serialization` bei fehlendem Magic-Header (0.1.0-Format-Cut-Rebuild); `bincode` komplett entfernen | **P0** | §4 `R-7`, `F1.5`, `DEC-14` | `WP-03` |
 | **T-04** | `posting_list.rs:219`, `types.rs:70-98` | `p.doc_id as u64` trunkiert 128-Bit-`DocId`; `From`-Casts mit `as _` | 128-Bit-Varint/LE16-Pfad unter `docid-128` ohne `as u64`; `raw_from_key` + `try_from` fail-closed | **P1** | §7.4 `R-02d`, `DEC-03` | `WP-04` |
 | **T-05** | `domain/mod.rs:17`, `compound_splitter.rs:234`, `text_bench.rs:50-67` | `domain ⇄ morphology`-Zyklus; `min_component_len` nur gegen Gesamtlänge geprüft; keine ≥ 500-Komposita/0-Alloc-Tests; `p_en` misst DE-Text | `src/normalize.rs` extrahieren; `min_component_len` je Teilkomponente prüfen; `#[cfg(test)]` + ≥ 500-Komposita-Golden-Test + 0-Alloc-Nachweis; `text_bench` EN/DE trennen | **P1** | §7.4 `R-02d`, `R-02` P1/P2, `DEC-15/18` | `WP-04` |
 | **T-06** | `memory_index.rs:56-69,260,264,274` | Update hinterlässt alte Terme; voller `BTreeMap`-Clone pro Insert; `IndexSnapshot`-Felder `pub`; `list[pos]` | `forward: BTreeMap<DocKey, Arc<[String]>>`; strukturelles Teilen (`Arc<Vec<Posting>>`); private Felder + Accessoren; `.get_mut(..)` | **P1** | `DEC-04/05`, `R-1` | `WP-05` |
@@ -88,8 +90,8 @@ Alle Befunde wurden statisch am `HEAD 7c4f50b80` über `rg`, `read_file` und `ca
 - **Verbotene Abhängigkeiten:**
   1. `domain` → `morphology` (Zyklus über `normalize.rs` aufgelöst).
   2. `wand` → `inverted::index_struct` (erhält Storage, Cache, `TombstoneSet`, Key-Builder und Gate-Prädikat als Parameter/Traits).
-  3. `bincode` im gesamten Crate (ab `WP-03` / `R1.3`).
-  4. `inverted/purge.rs` (`TextPurger`, ab `WP-02` / `R0.3a`).
+  3. `bincode` im gesamten Crate (ab `WP-03` / `F1.5`).
+  4. `inverted/purge.rs` (`TextPurger`, ab `WP-02` / `F1.2`).
 
 ### 3.2 Lock-Hierarchie (`R-5`, `SPEC.md` §4)
 Streng aufsteigende Akquisitionsreihenfolge; **kein `parking_lot`-Guard über ein `.await`**:
@@ -140,26 +142,26 @@ Staged(tx) | Failed ──rollback(tx)──▶ Idle [TxOverlay drop in O(1); ke
 
 ### 4.1 Abhängigkeitsgraph (`WP-01`..`WP-09` ↔ Workspace-Phasen)
 ```text
-WP-01 [R0.1: cargo fmt, autotests=false, Feature-Hygiene]
+WP-01 [F0.5: cargo fmt, autotests=false, Feature-Hygiene]
   │
   ▼
-WP-02 [R0.3a: purge.rs raus, TextErasure/TextScanner-Härtung & Tests]
+WP-02 [F1.2: purge.rs raus, TextErasure/TextScanner-Härtung & Tests]
   │
   ▼
-WP-03 [R1.3: CTM2/CTF2 + FormatIncompatible + 0× bincode + Fixtures]
+WP-03 [F1.5: CTM2/CTF2 + FormatIncompatible + 0× bincode + Fixtures]
   ├──────────────────────────────────┬──────────────────────────────────┐
   ▼                                  ▼                                  │
-WP-04 [R2.2/R-02d: normalize.rs,   WP-06 [R2.2/R-02a: inverted/keys.rs, │
+WP-04 [F3.5/R-02d: normalize.rs,   WP-06 [F3.5/R-02a: inverted/keys.rs, │
        compound_splitter,                 TombstoneSet, wand.rs         │
        text_bench, docid-128]             0 LSM-Scans & 0 '0'-Bug]      │
   ├──────────────┐                   │                                  │
   ▼              ▼                   │                                  │
-WP-05          WP-07 [R2.2/R-02b+c:  │                                  │
+WP-05          WP-07 [F3.5/R-02b+c:  │                                  │
 [MemoryText     SIEVE-Cache 64 MiB   │                                  │
  Index CoW]     + DeltaPostingBuffer]│                                  │
   │              └─────────┬─────────┘                                  │
   │                        ▼                                            │
-  │              WP-08 [R2.2/R-02b+c: InvertedIndex TxOverlay,          │
+  │              WP-08 [F3.5/R-02b+c: InvertedIndex TxOverlay,          │
   │                     CommitGate, ensure_loaded, flush/compact]       │
   └────────────────────────┴─────────┬──────────────────────────────────┘
                                      ▼
@@ -178,34 +180,34 @@ Sequenzielle Pfade für gemeinsam berührte Dateien:
 
 | WP | Phase | Create | Modify | Delete | Out-of-Scope |
 | --- | --- | --- | --- | --- | --- |
-| `WP-01` | `R0.1` | konsolidierte `tests/*.rs`-Einstiege | `Cargo.toml`, `src/bm25.rs`, Formatierung crate-weit | redundante Einzel-Test-Harness-Einträge | `purge.rs`, `bincode`, `wand.rs`, `index_struct.rs` |
-| `WP-02` | `R0.3a` | – | `src/lib.rs`, `src/inverted.rs`, `src/erasure.rs`, `src/inverted/scanner.rs`, `tests/text_erasure_conformance.rs`, `tests/*` | `src/inverted/purge.rs`, `tests/purge_error_injection_tests.rs` | `bincode`, `wand.rs` |
-| `WP-03` | `R1.3` | `src/inverted/codecs.rs`, `tests/fixtures/text/*` | `Cargo.toml`, `src/lib.rs`, `src/inverted.rs`, `src/inverted/types.rs`, `src/inverted/index_struct.rs` (nur Codecs), `src/erasure.rs` (nur Codecs), `src/posting_list.rs` (`:300-303`), Tests | `bincode`-Dep & Legacy-Bincode-Tests | `DeltaPostingBuffer`, SIEVE-Eviction, `wand.rs` |
-| `WP-04` | `R2.2` (`R-02d`) | `src/normalize.rs` | `src/types.rs`, `src/posting_list.rs` (`docid-128` `:219`), `src/domain/mod.rs`, `src/morphology.rs`, `src/morphology/compound_splitter.rs`, `src/morphology/stopwords.rs`, `benches/text_bench.rs` | – | `memory_index.rs`, `wand.rs`, `index_struct.rs` |
-| `WP-05` | `R2.2` | – | `src/memory_index.rs`, `src/error.rs` | – | `inverted/*`, `posting_list.rs` |
-| `WP-06` | `R2.2` (`R-02a`) | `src/inverted/keys.rs`, `src/inverted/tombstones.rs` | `src/inverted.rs`, `src/wand.rs` | – | `posting_list.rs`, `index_struct.rs`, `delta_buffer.rs` |
-| `WP-07` | `R2.2` (`R-02b/c`) | `src/inverted/delta_buffer.rs` | `src/posting_list.rs` (SIEVE + `max_bytes`), `src/inverted.rs` | – | `wand.rs`, `index_struct.rs` |
-| `WP-08` | `R2.2` (`R-02b/c`) | – | `src/inverted/index_struct.rs`, `src/tokenizer.rs`, `src/stream.rs`, `src/erasure.rs` (`CorpusStats`-Anbindung) | – | `memory_index.rs`, `morphology/*` |
-| `WP-09` | `R2.2` | – | `src/lib.rs`, `src/inverted/morph_index.rs`, `crates/contextra-text/*.md` | – | Produktionslogik |
+| `WP-01` | `F0.5` | konsolidierte `tests/*.rs`-Einstiege | `Cargo.toml`, `src/bm25.rs`, Formatierung crate-weit | redundante Einzel-Test-Harness-Einträge | `purge.rs`, `bincode`, `wand.rs`, `index_struct.rs` |
+| `WP-02` | `F1.2` | – | `src/lib.rs`, `src/inverted.rs`, `src/erasure.rs`, `src/inverted/scanner.rs`, `tests/text_erasure_conformance.rs`, `tests/*` | `src/inverted/purge.rs`, `tests/purge_error_injection_tests.rs` | `bincode`, `wand.rs` |
+| `WP-03` | `F1.5` | `src/inverted/codecs.rs`, `tests/fixtures/text/*` | `Cargo.toml`, `src/lib.rs`, `src/inverted.rs`, `src/inverted/types.rs`, `src/inverted/index_struct.rs` (nur Codecs), `src/erasure.rs` (nur Codecs), `src/posting_list.rs` (`:300-303`), Tests | `bincode`-Dep & Legacy-Bincode-Tests | `DeltaPostingBuffer`, SIEVE-Eviction, `wand.rs` |
+| `WP-04` | `F3.5` (`R-02d`) | `src/normalize.rs` | `src/types.rs`, `src/posting_list.rs` (`docid-128` `:219`), `src/domain/mod.rs`, `src/morphology.rs`, `src/morphology/compound_splitter.rs`, `src/morphology/stopwords.rs`, `benches/text_bench.rs` | – | `memory_index.rs`, `wand.rs`, `index_struct.rs` |
+| `WP-05` | `F3.5` | – | `src/memory_index.rs`, `src/error.rs` | – | `inverted/*`, `posting_list.rs` |
+| `WP-06` | `F3.5` (`R-02a`) | `src/inverted/keys.rs`, `src/inverted/tombstones.rs` | `src/inverted.rs`, `src/wand.rs` | – | `posting_list.rs`, `index_struct.rs`, `delta_buffer.rs` |
+| `WP-07` | `F3.5` (`R-02b/c`) | `src/inverted/delta_buffer.rs` | `src/posting_list.rs` (SIEVE + `max_bytes`), `src/inverted.rs` | – | `wand.rs`, `index_struct.rs` |
+| `WP-08` | `F3.5` (`R-02b/c`) | – | `src/inverted/index_struct.rs`, `src/tokenizer.rs`, `src/stream.rs`, `src/erasure.rs` (`CorpusStats`-Anbindung) | – | `memory_index.rs`, `morphology/*` |
+| `WP-09` | `F3.5` | – | `src/lib.rs`, `src/inverted/morph_index.rs`, `crates/contextra-text/*.md` | – | Produktionslogik |
 
 ### 4.3 Cross-Crate-Schnittstellen
-- **`contextra-engine` (`R0.3a`, `R1.3`, `R2.2`, `R2.4`):**
-  - `crates/contextra-engine/src/collection/mod.rs:280,382,660`: hält `text_index: InvertedIndex<S>`, ruft `load_stats().await` (ab `WP-08` `ensure_loaded().await`) beim Öffnen auf. Bei Rückgabe eines Formatfehlers (`ContextraError::Serialization("FormatIncompatible: ...")` in `R1.3`) löst `Collection::open` den einmaligen deterministischen Index-Rebuild aus dem LSM aus (`docs/SPEC.md` §4 `R-7`).
-  - `crates/contextra-engine/src/contextra_impl/lifecycle.rs:131` & `collection/mod.rs`: registrieren `TextErasure` (`LayerOrder::Text = 10`) in `LayerRegistry` (`R0.3a`). `contextra-engine` implementiert `TextTxSource` (`src/erasure.rs:15-20`).
+- **`contextra-engine` (`F1.2`, `F1.5`, `F3.5`, `F3.1/F3.3`):**
+  - `crates/contextra-engine/src/collection/mod.rs:280,382,660`: hält `text_index: InvertedIndex<S>`, ruft `load_stats().await` (ab `WP-08` `ensure_loaded().await`) beim Öffnen auf. Bei Rückgabe eines Formatfehlers (`ContextraError::Serialization("FormatIncompatible: ...")` in `F1.5`) löst `Collection::open` den einmaligen deterministischen Index-Rebuild aus dem LSM aus (`docs/SPEC.md` §4 `R-7`).
+  - `crates/contextra-engine/src/contextra_impl/lifecycle.rs:131` & `collection/mod.rs`: registrieren `TextErasure` (`LayerOrder::Text = 10`) in `LayerRegistry` (`F1.2`). `contextra-engine` implementiert `TextTxSource` (`src/erasure.rs:15-20`).
   - `crates/contextra-engine/src/collection/maintenance.rs`: ruft `flush()`/`compact_terms()` synchron mit `compact()` auf (`DeltaPostingBuffer`-Flush).
   - `crates/contextra-engine/src/adapters/text.rs`: delegiert an `InvertedIndex<S>`.
-- **`contextra-ports` (`R2.1`, `R-02a..c`):**
-  - `StorageEngine`: `R2.1` stellt `scan*` auf `KvPair = (Bytes, Bytes)` um (`docs/SPEC.md` §6.4). `InvertedIndex` und `wand.rs` arbeiten kompatibel mit `(Bytes, Bytes)` und nutzen `TextIndexStats::memory_usage_bytes` für den SIEVE-Cache (`WP-08`).
-- **`contextra-types` (`R1.1`, `R-6`, `R-02d`):**
-  - `ContextraError` ≤ 24 B (`R1.1`): Fehler-Konstruktionen in `contextra-text` verwenden keine entfernten Varianten (`Bincode`) und funktionieren unverändert mit `Box<str>` (`From<TextError> for ContextraError`).
+- **`contextra-ports` (`F3.2`, `R-02a..c`):**
+  - `StorageEngine`: `F3.2` stellt `scan*` auf `KvPair = (Bytes, Bytes)` um (`docs/SPEC.md` §6.5). `InvertedIndex` und `wand.rs` arbeiten kompatibel mit `(Bytes, Bytes)` und nutzen `TextIndexStats::memory_usage_bytes` für den SIEVE-Cache (`WP-08`).
+- **`contextra-types` (`F1.3`, `R-6`, `R-02d`):**
+  - `ContextraError` ≤ 24 B (`F1.3`): Fehler-Konstruktionen in `contextra-text` verwenden keine entfernten Varianten (`Bincode`) und funktionieren unverändert mit `Box<str>` (`From<TextError> for ContextraError`).
   - `docid-128`: `Cargo.toml` propagiert `docid-128 = ["contextra-types?/docid-128"]`.
 
 ---
 
 ## §5 Detail-Spezifikation der Arbeitspakete (`WP-01` .. `WP-09`)
 
-### `WP-01` — Workspace-Formatierung, Test-Binary-Konsolidierung & Feature-Hygiene (`R0.1`)
-1. **Ziel & Referenz:** `docs/SPEC.md` §4 `R-9` (Test-Konsolidierung), §8.1 `G-01` (`cargo fmt`), §9 `R0.1`, `DEC-01/02/19`.
+### `WP-01` — Workspace-Formatierung, Test-Binary-Konsolidierung & Feature-Hygiene (`F0.5`)
+1. **Ziel & Referenz:** `docs/SPEC.md` §4 `R-9` (Test-Konsolidierung), §8.1 `G-01` (`cargo fmt`), §9 `F0.5`, `DEC-01/02/19`.
 2. **Scope:** `Cargo.toml`, `src/bm25.rs`, konsolidierte `tests/*.rs`, crate-weite Formatierung.
 3. **Konkrete Änderungen:**
    - `cargo fmt -p contextra-text` über `src/`, `tests/` und `benches/` anwenden (behebt die unter §1.1 gemessenen Diffs).
@@ -219,8 +221,8 @@ Sequenzielle Pfade für gemeinsam berührte Dateien:
    - `cargo test -p contextra-text --all-features --locked`
    - `cargo test -p contextra-text --no-default-features --features std --locked`
 
-### `WP-02` — Rückbau `inverted/purge.rs` & `TextErasure`/`TextScanner`-Härtung (`R0.3a` / `D-34` Rev. 6)
-1. **Ziel & Referenz:** `docs/SPEC.md` §3.2 #2, §5, §9 `R0.3a`, Anhang A Erratum `E-34`, `D-34` Rev. 6, `DEC-10`.
+### `WP-02` — Rückbau `inverted/purge.rs` & `TextErasure`/`TextScanner`-Härtung (`F1.2` / `D-34` Rev. 6)
+1. **Ziel & Referenz:** `docs/SPEC.md` §3.2 #2, §5, §9 `F1.2`, Anhang A Erratum `E-34`, `D-34` Rev. 6, `DEC-10`.
 2. **Scope:** Delete `src/inverted/purge.rs`, `tests/purge_error_injection_tests.rs`; Modify `src/lib.rs`, `src/inverted.rs`, `src/erasure.rs`, `src/inverted/scanner.rs`, `tests/text_erasure_conformance.rs`, `tests/text_scanner_purger_tests.rs`, `tests/index_purge_proptests.rs`.
 3. **Konkrete Änderungen:**
    - `src/inverted/purge.rs` (497 LOC: `TextPurger`, `PurgeReport`, `text_purger`, `block_on_async`) vollständig löschen (`git rm`).
@@ -237,8 +239,8 @@ Sequenzielle Pfade für gemeinsam berührte Dateien:
    - `cargo test -p contextra-text --locked` (inkl. `text_erasure_conformance` & `TextScanner`-Tests).
    - `python3 tools/erasure_gates.py` (0 Verstöße für `contextra-text`).
 
-### `WP-03` — Handgeschriebene LE-Binär-Codecs (`CTM2`/`CTF2`) & vollständige `bincode`-Ablösung (`R1.3`)
-1. **Ziel & Referenz:** `docs/SPEC.md` §4 `R-7` (`RUSTSEC-2025-0141`, 0.1.0-Format-Cut-Rebuild), §9 `R1.3`.
+### `WP-03` — Handgeschriebene LE-Binär-Codecs (`CTM2`/`CTF2`) & vollständige `bincode`-Ablösung (`F1.5`)
+1. **Ziel & Referenz:** `docs/SPEC.md` §4 `R-7` (`RUSTSEC-2025-0141`, 0.1.0-Format-Cut-Rebuild), §9 `F1.5`.
 2. **Scope:** Create `src/inverted/codecs.rs`, `tests/fixtures/text/*.bin`; Modify `Cargo.toml`, `src/lib.rs:21`, `src/inverted.rs`, `src/inverted/types.rs:38-46`, `src/inverted/index_struct.rs` (nur `bincode`-Stellen), `src/erasure.rs` (nur `bincode`-Stellen), `src/posting_list.rs:300-303,571-582`, `src/inverted/tests/{tx_tests,search_tests}.rs`.
 3. **Verbindliche Byte-Layouts:**
    - **`TextIndexMetadata` (`meta:stats`, `CTM2`, exakt 28 Bytes):**
@@ -265,8 +267,8 @@ Sequenzielle Pfade für gemeinsam berührte Dateien:
    - Goldene Roundtrip- und Korruptions-Fixtures (`tests/fixtures/text/meta_ctm2.bin`, `fw_ctf2.bin`, `plb_v2.bin`): Bytegenauer Roundtrip, Truncation an jedem Byte-Index `0..len`, Trailing-Bytes, Overflow-`count`/`len`, ungültiges UTF-8, Legacy-Blob ohne Magic-Header → `FormatIncompatible`-Fehler.
    - `rg -n "bincode" crates/contextra-text` = `0` Treffer; `./scripts/verify.sh -p contextra-text --nextest`.
 
-### `WP-04` — `docid-128`-Codec, `normalize.rs`, `compound_splitter`-Fix & `text_bench` (`R2.2` / `R-02d`)
-1. **Ziel & Referenz:** `docs/SPEC.md` §7.4 `R-02d`, §9 `R2.2`, `DEC-03/15/18`.
+### `WP-04` — `docid-128`-Codec, `normalize.rs`, `compound_splitter`-Fix & `text_bench` (`F3.5` / `R-02d`)
+1. **Ziel & Referenz:** `docs/SPEC.md` §8.4 `R-02d`, §9 `F3.5`, `DEC-03/15/18`.
 2. **Scope:** Create `src/normalize.rs`; Modify `src/types.rs`, `src/posting_list.rs:212-353`, `src/domain/mod.rs`, `src/morphology.rs`, `src/morphology/stopwords.rs`, `src/morphology/compound_splitter.rs`, `benches/text_bench.rs`.
 3. **Konkrete Änderungen:**
    - **`posting_list.rs:212-353` (`docid-128` ohne `as u64`-Truncation):**
@@ -299,8 +301,8 @@ Sequenzielle Pfade für gemeinsam berührte Dateien:
 4. **Tests & Gate:**
    - `cargo test -p contextra-text --no-default-features --features std --locked` (Update-Semantik: alter Term nicht mehr auffindbar; Epoche + Zähler invariant).
 
-### `WP-06` — `inverted/keys.rs`, In-RAM `TombstoneSet` & 0-LSM-Scan-WAND (`R2.2` / `R-02a`)
-1. **Ziel & Referenz:** `docs/SPEC.md` §7.4 `R-02a`, §8.3, `DEC-09`, `DEC-11`.
+### `WP-06` — `inverted/keys.rs`, In-RAM `TombstoneSet` & 0-LSM-Scan-WAND (`F3.5` / `R-02a`)
+1. **Ziel & Referenz:** `docs/SPEC.md` §8.4 `R-02a`, §8.3, `DEC-09`, `DEC-11`.
 2. **Scope:** Create `src/inverted/keys.rs`, `src/inverted/tombstones.rs`; Modify `src/inverted.rs`, `src/wand.rs`.
 3. **Konkrete Änderungen:**
    - **`src/inverted/keys.rs`:** Zentralisiert alle Schlüssel-Builder und -Parser unter `__txt:{esc(ns)}:` (`%` → `%25`, `:` → `%3A`):
@@ -344,8 +346,8 @@ Sequenzielle Pfade für gemeinsam berührte Dateien:
    - SIEVE-RAM-Budget-Test: Befüllung über `max_bytes` (z. B. `max_bytes = 64 KiB`) → `assert!(cache.memory_usage_bytes() <= 64 * 1024)` + SIEVE-Hand-Eviction prüft, dass `visited = true`-Einträge überleben.
    - `DeltaPostingBuffer`-Unit-Tests: `should_flush()` erst bei `>= 4_096`, deterministischer `drain_for_flush`.
 
-### `WP-08` — `InvertedIndex` Staging-Overlay, `CommitGate`, Lazy-Load & $O(1)$-Insert (`R2.2` / `R-02a..c`)
-1. **Ziel & Referenz:** `docs/SPEC.md` §7.4 `R-02a..c`, §8.3, `DEC-06/07/08/11/12/13/15`, `R-1`, `R-3`.
+### `WP-08` — `InvertedIndex` Staging-Overlay, `CommitGate`, Lazy-Load & $O(1)$-Insert (`F3.5` / `R-02a..c`)
+1. **Ziel & Referenz:** `docs/SPEC.md` §8.4 `R-02a..c`, §8.3, `DEC-06/07/08/11/12/13/15`, `R-1`, `R-3`.
 2. **Scope:** `src/inverted/index_struct.rs`, `src/tokenizer.rs`, `src/stream.rs`, `src/erasure.rs` (Stats-Synchronisation auf `CTM2`/`CorpusStats`).
 3. **Konkrete Änderungen:**
    - **`InvertedIndex`-Struktur & Initialisierung:**
@@ -372,7 +374,7 @@ Sequenzielle Pfade für gemeinsam berührte Dateien:
      - `stats()` gibt `memory_usage_bytes: self.resident_index.memory_usage_bytes()` (statt `0` in `:793`) zurück.
      - Alle `[]`-Indexierungen in `index_struct.rs`, `tokenizer.rs`, `stream.rs` durch `.get(..)` ersetzen; `HashMap` in `index_struct.rs:328` durch `BTreeMap` ersetzen.
 4. **Tests & Gate:**
-   - Insert-Skalierungstest (`10k` Docs vs `1k` Docs): Laufzeitverhältnis **≤ 12×** (`docs/SPEC.md` §8.3).
+   - Insert-Skalierungstest (`10k` Docs vs `1k` Docs): Laufzeitverhältnis **≤ 12×** (`docs/SPEC.md` §10.2).
    - Dirty-Read- & $O(1)$-Rollback-Test: Uncommitted `upsert`/`delete` in `search_bm25` unsichtbar; `rollback(tx)` hält unberührte Cache-Einträge im `ResidentPostingIndex`.
    - Historischer Snapshot-Test (`search_bm25_at(seq_old)`): liefert exakten Alt-Stand trotz neuerer Commits im `ResidentPostingIndex`.
    - `cargo test -p contextra-text --locked` & `cargo test -p contextra-engine --locked`.
@@ -388,15 +390,15 @@ Sequenzielle Pfade für gemeinsam berührte Dateien:
 
 ---
 
-### `WP-09` — BM25-Abfragelatenz über Korpusgröße & allokationsarmer Analyzer (`R2.2`, `D-45`, `D-38`, Erratum `E-43`)
+### `WP-09` — BM25-Abfragelatenz über Korpusgröße & allokationsarmer Analyzer (`F3.5`, `D-45`, `D-38`, Erratum `E-43`)
 - **Blinder Fleck:** `text_bench` misst Tokenizer und Einzelterm-Scoring (`bm25_score_term` 11,6 ns), aber **keine** BM25/WAND-Abfrage über wachsende Korpora — der für P1 relevante Pfad ist ungemessen. Analyzer (R1): `analyzer_pipeline_short_de` **3,68 µs** vs. EN 1,34 µs; `german_morph_tokenizer_sample` 5,55 µs.
 - **Scope:** `benches/text_bench.rs` (neue Gruppe `bm25_query`), `src/tokenizer.rs`, `src/morphology/{compound_splitter,trie}.rs` (nur Allokationsabbau, Semantik unverändert — Golden-Tests aus `WP-04` sind Vorbedingung).
 - **Maßnahmen:** (1) Bench `bm25_query_{1,3,8}terms` über 1k/10k/100k Docs (deterministischer DE/EN-Korpus, warmer Posting-Cache) inkl. `0`-LSM-Scan-Zähler (`WAND` nutzt In-RAM-`TombstoneSet`, `WP-06`). (2) Analyzer: Tokens als `Cow<'_, str>`/Spannen in den Eingabetext, wiederverwendbarer `AnalyzerScratch` (Lowercase-/Normalisierungspuffer), Trie-Lookups auf `&str` ohne Zwischen-`String`.
 - **Gate (R1):** `bm25_query_3terms` p50 ≤ **1 ms** bei 100k Docs, Skalierung 100k/10k ≤ **4×** (sublinear dank WAND); `analyzer_pipeline_short_de` ≤ **2,5 µs**; `german_morph_tokenizer_sample` ≤ **4 µs**; Golden-Tests (500/500) unverändert grün.
 
-## §6 Definition of Done (DoD) & Quantitative Abnahme (`docs/SPEC.md` §8.3)
+## §6 Definition of Done (DoD) & Quantitative Abnahme (`docs/SPEC.md` §10.2)
 
-Ein Arbeitspaket bzw. der Abschluss von `R2.2` in `contextra-text` gilt erst als **DONE**, wenn sämtliche folgenden Prüfungen mit Exit-Code `0` nachgewiesen sind:
+Ein Arbeitspaket bzw. der Abschluss von `F3.5` in `contextra-text` gilt erst als **DONE**, wenn sämtliche folgenden Prüfungen mit Exit-Code `0` nachgewiesen sind:
 
 1. **Format, Lints & Architektur:**
    - `cargo fmt --all --check`
@@ -408,7 +410,7 @@ Ein Arbeitspaket bzw. der Abschluss von `R2.2` in `contextra-text` gilt erst als
    - `cargo test -p contextra-text --features docid-128 --locked`
    - `cargo test -p contextra-text --all-features --locked`
    - `cargo test -p contextra-engine --locked` (Verifikation von `LayerRegistry` / `TextErasure` / `Collection::open`-Rebuild)
-3. **Quantitative Abnahmeschwellen (`docs/SPEC.md` §8.3):**
+3. **Quantitative Abnahmeschwellen (`docs/SPEC.md` §10.2):**
    - **Insert-Skalierung:** `10_000` Docs vs. `1_000` Docs ≤ **12×** (linear durch `DeltaPostingBuffer`, kein $O(N^2)$).
    - **Query-Scans:** **0** LSM-Scans in `wand.rs` während `search_bm25` / `search_bm25_at`; **0** `BTreeSet`-Clones des Tombstone-Sets im Query-Pfad.
    - **RAM-Budget:** `ResidentPostingIndex::memory_usage_bytes() <= max_bytes` (Default **64 MiB** je Collection).

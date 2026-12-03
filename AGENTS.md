@@ -14,8 +14,8 @@ Contextra ist eine eingebettete, durable hybride Speicher- und Abrufmaschine fü
 ## 2. Normative Rangfolge & Minimal Context Principle
 
 Bei Widerspruch gewinnt die niedrigere Rangzahl (`docs/SPEC.md` §2):
-1. `docs/SPEC.md` (MSA v3.2 — eingefrorene Master-Spezifikation)
-2. `docs/ENTSCHEIDUNGEN.md` (Rev. 7, Entscheidungsregister `D-01`..`D-45`; Performance-Härtung `D-38`..`D-45` via Erratum `E-43`)
+1. `docs/SPEC.md` (MSA v4.0 — eingefrorene Master-Spezifikation)
+2. `docs/ENTSCHEIDUNGEN.md` (Rev. 8, Entscheidungsregister `D-01`..`D-64`; Produktzuschnitt und Ressourcenökonomie `D-46`..`D-64` via Erratum `E-46`)
 3. `capabilities.toml` (Ring-Hierarchie 0→1→2→3→4, erlaubte interne Abhängigkeiten, Unsafe-Inseln)
 4. Grüner Code am `HEAD`
 5. Crate-Doku (`crates/<crate>/{AGENTS,TASKS,PLAN,SPEC,API}.md`, `benchmarks/contextra-bench/{AGENTS,PLAN}.md`, `tests/arch/{AGENTS,PLAN}.md` — `PLAN.md` ist jeweils die verbindliche, aus `docs/SPEC.md`, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` und `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` abgeleitete Crate-Sub-Spezifikation)
@@ -29,11 +29,11 @@ Bei Widerspruch gewinnt die niedrigere Rangzahl (`docs/SPEC.md` §2):
 3. **Persistenzformate erfordern Migrationsnachweise:** Änderungen an WAL, SSTable (V4), Manifest (v2), HNSW-Header oder Schlüsselformaten liefern Migration, Fixture und Abwärtskompatibilitätstest mit.
 4. **Schreib- und Durability-Pfade erfordern Crash-Tests:** Jede Änderung an WAL, Flush, Manifest-Commit, `write_atomic`/`rename` oder `fsync`/`sync_dir` enthält einen deterministischen Crash- oder Fault-Injection-Test (`CrashVfs`/`FaultVfs` bzw. `--features fault-injection`).
 5. **`unsafe` bleibt auf die Inseln `contextra-sys` und `contextra-simd` beschränkt:** Alle anderen Crates erzwingen `#![forbid(unsafe_code)]`; jeder `unsafe`-Block dokumentiert vorab seine Invariante mit `// SAFETY:`.
-6. **Benchmark- & Recall-Baselines sind geschützt:** Baselines werden nur mit reproduzierbarem Messbeleg auf validiertem Medium (`docs/SPEC.md` §8.3) angepasst; Recall-Regressionen sind Blocker.
+6. **Benchmark- & Recall-Baselines sind geschützt:** Baselines werden nur mit reproduzierbarem Messbeleg auf validiertem Medium (`docs/SPEC.md` §10.2) angepasst; Recall-Regressionen sind Blocker.
 7. **Stdio-exklusiver MCP-Transport (ADR-010):** `contextra-mcp` kommuniziert ausschließlich über lokales Stdio (kein Netzwerk-/HTTP-Listener).
 8. **Ehrliche Lösch- und Garantiegrenzen (`docs/SPEC.md` §5, `D-34` Rev. 6):** Versprich ausschließlich Anwendungs- und Dateisystem-Garantien (logische Unsichtbarkeit ab `delete` bzw. G1-ReadGate, physische Bereinigung aktiver Contextra-Dateien bei `erase()`/`compact()`/`drop_collection`); mache keine Aussagen über SSD-Wear-Leveling, OS-Swap, CoW-Snapshots, externe Backups/Checkpoints oder rechtliche Compliance.
 9. **Verifizierte Befunde statt Annahmen:** Berichte transparent, welche Gates tatsächlich liefen und mit welchem Ergebnis; fehlschlagende Tests bleiben sichtbar benannt, bis die Ursache behoben ist.
-10. **Ein isoliertes Arbeitspaket pro Loop-Zyklus / PR:** Arbeite disjunktiv im Datei-Scope eines einzelnen Pakets aus `TASKS.md` (`docs/SPEC.md` §9) und nenne den geprüften `HEAD`-Commit.
+10. **Ein isoliertes Arbeitspaket pro Loop-Zyklus / PR:** Arbeite disjunktiv im Datei-Scope eines einzelnen Pakets aus `TASKS.md` (`docs/SPEC.md` §11) und nenne den geprüften `HEAD`-Commit.
 
 ## 4. Nicht-ableitbare Fallstricke & Invarianten
 
@@ -46,7 +46,7 @@ Bei Widerspruch gewinnt die niedrigere Rangzahl (`docs/SPEC.md` §2):
 
 - **Zustandsübergabe über Dateien (Fresh Context):**
   - `docs/SPEC.md` — Eingefrorene Master-Spezifikation (Rang 1).
-  - `TASKS.md` — Schrumpfendes Backlog der offenen Pakete (`R0`–`R4`).
+  - `TASKS.md` — Schrumpfendes Backlog der offenen Pakete (Phasen `F0`–`F4`, `docs/SPEC.md` §11).
   - `PROGRESS.log` — Append-only Protokoll abgeschlossener Zyklen und Gate-Nachweise.
   - `KNOWLEDGE.md` — Kuratierter Anti-Recurrence-Speicher für verifizierte Wurzelursachen und verworfene Sackgassen.
 - **Loop & Verifikation:** Zyklus `Research → Plan → Implement → Verify`. Nach max. 12 nicht-konvergierenden Aktionen abbrechen, Ursache sichern und neu planen (Circuit Breaker). Jeder Implementierungszyklus schließt zwingend über `./scripts/verify.sh -p <crate>` (bzw. `--workspace` bei Änderungen an `contextra-types`/`contextra-ports`) ab; `<promise>COMPLETE</promise>` gilt nur nach Exit-Code `0`.

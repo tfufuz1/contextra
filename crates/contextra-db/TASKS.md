@@ -1,5 +1,7 @@
 # TASKS.md — contextra-db (Shim, wird aufgelöst — `D-28`)
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > **Stand:** 2026-12-02 · **Basis-HEAD:** `ffd75a6b0` · **Evidenz:** `evidence/bench-20261202T011303Z-b792f7f32/` · Quelle: `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` · Normen: `docs/SPEC.md` §3/§4/§7.6/§9, `docs/ENTSCHEIDUNGEN.md` · **Detail-Spezifikation:** [`PLAN.md`](PLAN.md) §4/§5 · Leseweg: `AGENTS.md` → `TASKS.md` → `PLAN.md` → `src/`.
 >
 > **Pflegeregeln:** ein Paket je Zyklus · nach grünem Gate Paket entfernen + `PROGRESS.log` · Rot-vor-Grün · neue Befunde zuerst hier eintragen.
@@ -14,14 +16,14 @@
 
 ## §2 Offene Arbeitspakete
 
-- [ ] **`WP-DB-01` (`R2.4`) — Test-Triage, Migration, Rotfälle**
+- [ ] **`WP-DB-01` (`F3.1`) — Test-Triage, Migration, Rotfälle**
   - **Depends on:** `engine` `WP-00b`/`WP-13` · **Scope:** `tests/**` → `crates/contextra/tests/` (≤ 6 Binaries)
   - **Spezifikation:** Jeder Test wird in genau eine Kategorie eingeordnet und im PR-Text tabelliert: (a) **migrieren** (gegen `contextra`/`engine`-API), (b) **löschen** (testet entfernte Shim-/Vault-/PID-Funktion; Löschung nur mit Begründung, Abdeckung bleibt in anderem Test), (c) **Bug** (rot wegen Produktfehler ⇒ Fix im Besitzer-Crate). Zuordnung der roten Tests: `test_drop_*` → `engine` `WP-00b`; `supersedes_cascading_tombstone_*` + `truncation_filter_recall_test` + `graph_hybrid_search` → `engine` `WP-13` (Snapshot-treues supersedes, `FilterIndex`, Anchors); `test_open_dimension_mismatch_fails` → Dimension beim Open gegen Manifest prüfen (`Err(DimensionMismatch)`); `test_vector_deleted_process_killed_before_document_tombstone` → Reconcile beim Open (SPEC §5 Abs. 1); `test_txid_boundary_hardening` → `TxId`-Grenzen (0, `u64::MAX`) typisierte Fehler; `prop_e2e_search_bounded_by_k` → Laufzeit durch kleinere Case-Zahl/Datenmenge bändigen **und** Eigenschaft `|results| ≤ k` erhalten.
   - **Gate:** alle migrierten Tests grün unter `contextra`.
 
-- [ ] **`WP-DB-02` (`R2.4`) — Konsumenten umhängen** · **Spezifikation:** `contextra`, `contextra-bench`, `contextra-mcp` auf `contextra-engine`/`contextra`; `QueryRewriter` direkt. **Gate:** `cargo check --workspace --all-targets`.
+- [ ] **`WP-DB-02` (`F3.1`) — Konsumenten umhängen** · **Spezifikation:** `contextra`, `contextra-bench`, `contextra-mcp` auf `contextra-engine`/`contextra`; `QueryRewriter` direkt. **Gate:** `cargo check --workspace --all-targets`.
 
-- [ ] **`WP-DB-03` (`R2.4`) — Crate entfernen** · **Spezifikation:** `crates/contextra-db/` löschen, Workspace-`members`, `capabilities.toml:270`, `docs/SPEC.md` §3.1 + Anhang A (Regel 2, drei synchrone Änderungen), `tests/arch` `RING_TABLE`. Tote Module (`volatile_vault`, `homeostat`, `multistep*`, `pid_*`): vor Löschung `rg`-Nutzungsnachweis; genutzte Logik (`multistep`/Query-Rewriter) nach `engine` verschieben. **Gate:** `./scripts/verify.sh --workspace`; `tests/arch` grün.
+- [ ] **`WP-DB-03` (`F3.1`) — Crate entfernen** · **Spezifikation:** `crates/contextra-db/` löschen, Workspace-`members`, `capabilities.toml:270`, `docs/SPEC.md` §3.1 + Anhang A (Regel 2, drei synchrone Änderungen), `tests/arch` `RING_TABLE`. Tote Module (`volatile_vault`, `homeostat`, `multistep*`, `pid_*`): vor Löschung `rg`-Nutzungsnachweis; genutzte Logik (`multistep`/Query-Rewriter) nach `engine` verschieben. **Gate:** `./scripts/verify.sh --workspace`; `tests/arch` grün.
 
 ## §3 Handoffs
 - **Wartet auf:** `engine` `WP-13`/`WP-00b`. **Liefert an:** `contextra`.

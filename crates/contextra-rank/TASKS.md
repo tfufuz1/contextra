@@ -1,5 +1,7 @@
 # TASKS.md — contextra-rank (Ring 0)
 
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+
 > **Stand:** 2026-12-02 · **Basis-HEAD:** `ffd75a6b0` · **Evidenz:** `evidence/bench-20261202T011303Z-b792f7f32/` · Quelle: `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` · Normen: `docs/SPEC.md` §4/§9, `docs/ENTSCHEIDUNGEN.md` · **Detail-Spezifikation:** [`PLAN.md`](PLAN.md) §5 · Leseweg: `AGENTS.md` → `TASKS.md` → `PLAN.md` → `src/`.
 >
 > **Pflegeregeln:** ein Paket je Zyklus · nach grünem Gate Paket entfernen + `PROGRESS.log` · Rot-vor-Grün · neue Befunde zuerst hier eintragen.
@@ -16,7 +18,7 @@
 
 ## §2 Offene Arbeitspakete
 
-- [ ] **`WP-RK-04` (`R2.4`) — Gewichtete RRF-Defaults & Qualitätsgate (`P-01`)**
+- [ ] **`WP-RK-04` (`F3.3`) — Gewichtete RRF-Defaults & Qualitätsgate (`P-01`)**
   - **Scope:** `src/fusion/{rrf,types}.rs`, `tests/`, `benches/rank_bench.rs`; Koordination `engine` `WP-13`, `types` (`FusionWeights`)
   - **Spezifikation:**
     1. **Defaults:** `RrfConfig::default() = { k_rrf: 60.0, w_vec: 1.0, w_text: 0.65, w_graph: 0.35 }` (Gewichte **nicht** normalisieren; Score `Σ w_s / (k + rank_s)`, 1-basierter Rang); `FusionWeights::default()` und `weights_to_signal_factors(None)` liefern dieselben Werte (**eine** Quelle der Wahrheit, `const DEFAULT_*`); `hydrate.rs:44` liest `k_rrf` aus der Config.
@@ -26,10 +28,10 @@
     5. Szenario-A-Regression (Kontext-Präfix 100 → 75 % R@1, 63,9 s/4 Chunks): separater Befund `NEU-RK-1` — A/B mit/ohne Präfix im Eval; Präfix nur aktiv, wenn R@1 nicht sinkt.
   - **Gate:** `./scripts/verify.sh -p contextra-rank`; Eval-Bericht unter `evidence/` (Hybrid ≥ bester Einzel-Retriever).
 
-- [ ] **`WP-RK-03` (`R0.3b`) — Rückbau** · **Spezifikation:** ungenutzte Module (~2 275 LOC laut `M-07`) nach `rg`-Nutzungsnachweis löschen (`resonance`, `calibration`, … nur wenn 0 externe Nutzer); `SystemClock` → `Clock`-Port. **Gate:** `cargo check --workspace --all-targets`.
-- [ ] **`WP-RK-01/02` (`R0.1`/`R0.2`)** — Test-Binary-Konsolidierung; Clippy bleibt 0. **Gate:** `clippy -p contextra-rank -- -D warnings`.
+- [ ] **`WP-RK-03` (`F1.7`) — Rückbau** · **Spezifikation:** ungenutzte Module (~2 275 LOC laut `M-07`) nach `rg`-Nutzungsnachweis löschen (`resonance`, `calibration`, … nur wenn 0 externe Nutzer); `SystemClock` → `Clock`-Port. **Gate:** `cargo check --workspace --all-targets`.
+- [ ] **`WP-RK-01/02` (`F0.5`/`F1.1`)** — Test-Binary-Konsolidierung; Clippy bleibt 0. **Gate:** `clippy -p contextra-rank -- -D warnings`.
 
-- [ ] **`WP-RK-05` (`R2.4`, `D-39`, `E-43`) — Fusionskern über `DocId` & Top-k (`P-12`)**
+- [ ] **`WP-RK-05` (`F3.3`, `D-39`, `E-43`) — Fusionskern über `DocId` & Top-k (`P-12`)**
   - **Befund:** `rrf.rs:41-107` (3× `AHashMap<String,_>`, `String`-Klone, Vollsortierung): 2×100 = 50,9 µs, 2×10k = 11,46 ms, 8×10k = 22,6 ms (`evidence/bench-20261202T011303Z-b792f7f32/bench_results.csv`).
   - **Spezifikation:** [`PLAN.md`](PLAN.md) `WP-RK-05` (`fuse_weighted` + `FusionScratch`, Sort-Merge, feste Signalreihenfolge, `select_nth_unstable`; `rrf_fuse` als Adapter).
   - **Gate:** 2×100 ≤ 3 µs · 2×10k ≤ 600 µs · 8×10k ≤ 3 ms · 0 Allokationen Steady State · Proptest gegen Orakel grün.

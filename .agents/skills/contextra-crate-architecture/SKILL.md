@@ -2,7 +2,7 @@
 name: contextra-crate-architecture
 description: >-
   Use this skill when adding or removing internal crate dependencies, modifying
-  capabilities.toml or Cargo.toml workspace edges, consolidating crates (e.g., R2.4/R3.1),
+  capabilities.toml or Cargo.toml workspace edges, consolidating crates (e.g., F3.1, F0.2),
   or verifying Ring 0-4 architectural boundaries and cycle freedom.
 ---
 
