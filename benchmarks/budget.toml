@@ -2,14 +2,14 @@
 timeout_min = 20
 
 [competitive_kv]
-timeout_min = 30
+timeout_min = 90
 args = ["--sample-size", "10", "--measurement-time", "2", "--warm-up-time", "1"]
 
 [lsm_concurrency_bench]
 timeout_min = 25
 
 [binary_edge_regression]
-timeout_min = 30
+timeout_min = 90
 
 [partial_rebuild_recall_bench]
 timeout_min = 120

@@ -29,6 +29,15 @@ pub struct AnnBenchResult {
     pub max_recall_at_10: f64,
     pub p50_latency_ms: f64,
     pub p99_latency_ms: f64,
+    /// Recall und QPS je ef_search
+    pub per_ef: Vec<EfPoint>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EfPoint {
+    pub ef_search: usize,
+    pub recall_at_10: f64,
+    pub qps: f64,
 }
 
 /// Synthetische Vektoren (SIFT-ähnlich, uniform-random in [0..127]^dim für CI ohne HDF5)
@@ -147,6 +156,7 @@ pub async fn run_ann_benchmark(
     let k = 10;
 
     let mut qps_recalls: Vec<(f64, f64)> = Vec::new();
+    let mut per_ef: Vec<EfPoint> = Vec::new();
     let mut max_recall = 0.0f64;
     let mut overall_hist = Histogram::<u64>::new_with_bounds(1, 60_000_000, 3)?;
 
@@ -211,6 +221,11 @@ pub async fn run_ann_benchmark(
         }
 
         qps_recalls.push((qps, mean_recall));
+        per_ef.push(EfPoint {
+            ef_search: ef,
+            recall_at_10: mean_recall,
+            qps,
+        });
     }
 
     let find_qps_for_recall = |target_recall: f64| -> f64 {
@@ -238,6 +253,7 @@ pub async fn run_ann_benchmark(
         max_recall_at_10: max_recall,
         p50_latency_ms: (overall_hist.value_at_quantile(0.50) as f64) / 1000.0,
         p99_latency_ms: (overall_hist.value_at_quantile(0.99) as f64) / 1000.0,
+        per_ef,
     };
 
     // Save to benchmarks/results/ann_results.json per APM-5
@@ -264,6 +280,23 @@ pub async fn run_ann_benchmark_synthetic_ci() -> Result<AnnBenchResult> {
         16,
         100,
         &[10, 50, 100, 200],
+    )
+    .await
+}
+
+/// Messlauf des Harness: 20k Vektoren, 200 Abfragen. Zufallsdaten sind Diagnose, kein Qualitaetsgate.
+pub async fn run_ann_benchmark_synthetic() -> Result<AnnBenchResult> {
+    let base = generate_synthetic_vectors(20_000, 128, 42);
+    let queries = generate_synthetic_vectors(200, 128, 99);
+    let gt = compute_ground_truth(&base, &queries, 10, DistanceMetric::Euclidean);
+    run_ann_benchmark(
+        base,
+        queries,
+        gt,
+        "synthetic-20k-128d",
+        16,
+        100,
+        &[10, 50, 100, 200, 400],
     )
     .await
 }

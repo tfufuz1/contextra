@@ -102,8 +102,8 @@ _LAPTOP_PROFILE = dict(
     crit=["--warm-up-time", "0.5", "--measurement-time", "1.5", "--sample-size", "25"],
     repeat=3,
     ladder=[(2_000, 1_000, 128), (10_000, 2_000, 128), (25_000, 5_000, 128)],
-    stress_runs=2,
-    core_stress_runs=2,
+    stress_runs=3,
+    core_stress_runs=6,
     stress_fast_build=True,
     ignored=False,
     fuzz=45,
@@ -139,9 +139,9 @@ TEST_TIMEOUT = 3600
 # Zeitbudgets je Bench-Ziel (Plan C3). timeout_min gilt je Lauf; args ersetzen Criterion-Flags (nicht im Profil smoke).
 BUDGET_DEFAULT_MIN = 20
 BUDGETS = {
-    "competitive_kv": dict(timeout_min=30, args=["--warm-up-time", "1", "--measurement-time", "2", "--sample-size", "10"]),
+    "competitive_kv": dict(timeout_min=90, args=["--warm-up-time", "1", "--measurement-time", "2", "--sample-size", "10"]),
     "lsm_concurrency_bench": dict(timeout_min=25),
-    "binary_edge_regression": dict(timeout_min=30),
+    "binary_edge_regression": dict(timeout_min=90),
     "harness_scale": dict(timeout_min=120, mem_limit_gib=6),
 }
 STRESS_PRIORITY = ["mvcc", "store", "vector", "simd", "graph", "sys", "db", "engine"]  # zuerst, da bisher PENDING
@@ -756,6 +756,7 @@ class Ctx:
         self.meta: dict = {}
         self.manifest_orig: dict = {}
         self.telemetry_rows: list = []
+        self.source_fp = ""
         self.clippy_rows: list = []
         self.host = ""
         self.nightly = self._nightly()
@@ -1002,6 +1003,11 @@ def step_messumgebung(ctx: Ctx, step: Step):
     sw = swap_used_mb()
     if sw > 1:
         sw_act = probe_swap_activity(0.5 if not ctx.smoke else 0.0)
+        t_end = time.time() + (0 if ctx.smoke else a.quiet_wait_min * 60)
+        while sw_act["active_thrashing"] and time.time() < t_end:
+            time.sleep(10)
+            sw_act = probe_swap_activity(2.0)
+        sw = swap_used_mb()
         if sw_act["active_thrashing"] or strict_gate:
             block.append(f"Swap in Benutzung ({sw:.0f} MiB, I/O={sw_act['swap_io_pages']} Seiten; --tune versucht swapoff, sonst `sudo swapoff -a`)")
         else:
@@ -1124,6 +1130,28 @@ def write_env(ctx: Ctx) -> None:
          f"durability_valid: {ctx.durability_valid}", f"env_verstoesse: {ctx.env_invalid}",
          f"native: {ctx.args.native}", f"argv: {m.get('argv')}"]
     write_atomic(O / "env.txt", sanitize_paths("\n".join(L) + "\n", ctx.root))
+
+
+def source_fingerprint(root: Path) -> str:
+    """Hash ueber alle build-relevanten Aenderungen gegenueber HEAD (Quellen, Manifeste, Lockfile)."""
+    spec = "-- '*.rs' '*.toml' Cargo.lock ':(exclude)evidence'"
+    parts = [sh("git rev-parse HEAD", root), sh(f"git diff HEAD {spec}", root, timeout=120)]
+    for name in sh(f"git ls-files --others --exclude-standard {spec}", root).splitlines():
+        parts.append(name + "\n" + read(root / name))
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()
+
+
+def check_source_drift(step: Step, ctx: Ctx) -> None:
+    """Wurde waehrend des Laufs editiert, gehoert das Ergebnis nicht zum protokollierten Stand."""
+    if not ctx.source_fp or step.group == "setup" or step.status in GAP | {"ABGEBROCHEN"}:
+        return
+    if source_fingerprint(ctx.root) == ctx.source_fp:
+        return
+    why = "Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar)"
+    if step.status in ("PASS", "INFO"):
+        step.status = "UNGUELTIG"
+    step.validity = "; ".join(x for x in (step.validity, why) if x)
+    step.detail = f"{step.detail} | {why}".strip(" |")
 
 
 def save_worktree(ctx: Ctx) -> None:
@@ -1278,12 +1306,25 @@ def post_synthetic(step: Step, text: str, ctx: Ctx, run: int) -> None:
                     except (OSError, ValueError):
                         pass
     probs = validate_retrieval(step, ctx, docs)
-    step.detail = f"{n} Ergebnisdateien, {len(step.metrics)} Kennzahlen"
+    step.detail = f"DIAGNOSE, keine Qualitaetsaussage (Abfragen aus Zieldokumenten abgeleitet); {n} Ergebnisdateien"
     if probs:
         hard = [p for p in probs if "kein total_queries" not in p]
         if hard:
             step.validity = "; ".join(hard)
         step.detail += " | " + "; ".join(probs)[:300]
+
+
+def post_de_mini(step: Step, text: str, ctx: Ctx, run: int) -> None:
+    f = step.cwd / "benchmarks" / "results" / "beir_results.json"
+    try:
+        d = json.loads(f.read_text())
+    except (OSError, ValueError):
+        step.force_fail = True
+        step.detail = "keine Ausgabedatei"
+        return
+    step.metrics.update(flatten(d))
+    step.detail = (f"nur BM25 (keine Embeddings), synthetischer Korpus: NDCG@10={d['ndcg_at_10']:.3f} "
+                   f"Recall@10={d['recall_at_10']:.3f} n={d['num_queries']}")
 
 
 def post_scale(step: Step, text: str, ctx: Ctx, run: int) -> None:
@@ -1390,12 +1431,12 @@ def make_stress(crate: str) -> Callable:
 
             runs = ctx.prof["stress_runs"]
             if crate.removeprefix("contextra-") in CORE_STRESS and not ctx.smoke:
-                runs = max(runs, ctx.prof.get("core_stress_runs", ctx.args.core_stress_runs))
+                runs = max(runs, ctx.args.core_stress_runs or ctx.prof["core_stress_runs"])
             if ctx.args.stress_runs:
                 runs = ctx.args.stress_runs
             modes = [("par", []), ("t1", ["--test-threads=1"]), ("t2n", [f"--test-threads={2 * ctx.ncpu}"])]
             variants = [(f"{modes[i % 3][0]}#{i + 1}", modes[i % 3][1]) for i in range(runs)]
-            if ctx.prof["ignored"]:
+            if ctx.prof["ignored"] or ctx.args.include_ignored:
                 variants.append(("ign", ["--include-ignored", "--test-threads=1"]))
             labels_main = [v[0] for v in variants if v[0] != "ign"]
 
@@ -1853,7 +1894,7 @@ def make_fsync_check(crate: str, bench: str) -> Callable:
 
 def step_harness_probe(ctx: Ctx, step: Step):
     rel = ctx.target_dir / "release"
-    need = {"scale-100k": ["--docs", "--step", "--dim", "--seed", "--out"], "contextra-bench": ["--ann"]}
+    need = {"scale-100k": ["--docs", "--step", "--dim", "--seed", "--out"], "contextra-bench": ["--ann", "--de-mini"]}
     miss, log = [], []
     for b, flags in need.items():
         rc, o, e = capture([str(rel / b), "--help"], ctx.root, ctx.env, 60)
@@ -1972,9 +2013,13 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
         S.append(Step("harness", "harness_synthetisch", [str(rel / "contextra-bench")], cwd=hroot / "work_syn",
                       timeout=3600, dep="harness_cli_probe", cargo=False, post=post_synthetic, crate="bench",
                       note="Szenario A/B; validiert Fixture/n/Reranking (schreibt benchmarks/results im Arbeitsverzeichnis)"))
+        S.append(Step("harness", "harness_bm25_de_mini",
+                      [str(rel / "contextra-bench"), "--de-mini", str(ctx.root / "benchmarks" / "data" / "de_mini")],
+                      cwd=hroot / "work_de_mini", timeout=1800, dep="harness_cli_probe", cargo=False, post=post_de_mini,
+                      crate="bench", note="BM25 auf de_mini; kein Hybrid-Vergleich"))
         S.append(Step("harness", "harness_ann_synthetisch", [str(rel / "contextra-bench"), "--ann"],
                       cwd=hroot / "work_ann", timeout=1800, dep="harness_cli_probe", cargo=False, post=post_ann,
-                      crate="bench", note="Recall@10, QPS bei Recall 0.90/0.95/0.99, p50/p99"))
+                      crate="bench", note="Zufallsvektoren (Diagnose): Recall@10 und QPS je ef_search"))
         hb = budgets.get("harness_scale", {})
         for docs, stp, dim in prof["ladder"]:
             nm = f"harness_scale__{docs}" + ("" if dim == 128 else f"x{dim}")
@@ -2074,6 +2119,13 @@ def apply_validity(step: Step, ctx: Ctx) -> None:
     if step.status in ("PASS", "INFO"):
         step.status = "UNGUELTIG"
     step.detail = (step.detail + " | UNGUELTIG: " + step.validity).strip()
+
+
+def apply_quality(step: Step, reasons: list) -> None:
+    """INVALID-Telemetrie macht einen gruenen Schritt UNGUELTIG; DEGRADED bleibt im Bericht sichtbar."""
+    if step.quality == "INVALID" and step.status in ("PASS", "INFO"):
+        step.status = "UNGUELTIG"
+        step.detail = f"{step.detail} | UNGUELTIG: {'; '.join(reasons)}".strip(" |")
 
 
 def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
@@ -2208,6 +2260,8 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
         )
         step.quality = qual
         step.telemetry = tel
+        if not ctx.smoke:
+            apply_quality(step, q_reasons)
         ctx.telemetry_rows.append([
             step.name, step.status, qual,
             tel.get("temp_before_c"), tel.get("temp_peak_c"), tel.get("temp_after_c"),
@@ -2273,7 +2327,25 @@ def plausibility(agg: list, recall_steps: set) -> None:
                                   f"Fixanteil ~{share:.0%}: Bench misst Oeffnen/Schliessen, nicht die Last")
 
 
-def aggregate_bench(outdir: Path) -> list:
+def apply_step_quality(agg: list, steps: list) -> None:
+    """Uebertraegt Schritt-Qualitaet und -Validitaet auf jede Benchmark-Zeile."""
+    by = {s.name: s for s in steps}
+    for x in agg:
+        s = by.get(x["step"])
+        x["qualitaet"] = (s.quality if s else "") or "UNBEKANNT"
+        if s and (s.status == "UNGUELTIG" or s.validity or s.quality == "INVALID"):
+            x["flags"].insert(0, "UNGUELTIG: Messbedingungen")
+        elif x["qualitaet"] == "DEGRADED":
+            x["flags"].append("DEGRADED: Drosselung/Swap/Last waehrend der Messung")
+
+
+def belastbar(x: dict) -> str:
+    if any(f.startswith(("NICHT", "EINZEL", "UNGUELTIG", "SYNC", "SETUP", "PAARUNG")) for f in x["flags"]):
+        return "nein"
+    return "eingeschraenkt" if x.get("qualitaet") != "CLEAN" else "ja"
+
+
+def aggregate_bench(outdir: Path, steps: list = ()) -> list:
     raw = [r for _, rows in get_data(outdir, "bench") for r in rows]
     if not raw:
         return []
@@ -2299,16 +2371,16 @@ def aggregate_bench(outdir: Path) -> list:
                         tp_bytes_s=(last["tp_bytes"] / (med * 1e-9)) if last["tp_bytes"] and med > 0 else None))
     recall_steps = {st for st, rows in get_data(outdir, "recall") if rows}
     plausibility(agg, recall_steps)
+    apply_step_quality(agg, steps)
     write_csv(outdir / "bench_results.csv",
               ["crate", "step", "benchmark", "laeufe", "median_ns", "min_ns", "max_ns", "mad_ns", "cv_pct", "mean_zu_median",
-               "durchsatz_elem_s", "durchsatz_byte_s", "belastbar", "hinweise"],
+               "durchsatz_elem_s", "durchsatz_byte_s", "belastbar", "hinweise", "qualitaet"],
               [[x["crate"], x["step"], x["benchmark"], x["runs"], f"{x['median_ns']:.3f}", f"{x['min_ns']:.3f}",
                 f"{x['max_ns']:.3f}", f"{x['mad_ns']:.3f}", "" if x["cv_pct"] is None else f"{x['cv_pct']:.2f}",
                 "" if x["skew"] is None else f"{x['skew']:.2f}",
                 "" if x["tp_elems_s"] is None else f"{x['tp_elems_s']:.1f}",
                 "" if x["tp_bytes_s"] is None else f"{x['tp_bytes_s']:.1f}",
-                "nein" if any(f.startswith(("NICHT", "EINZEL")) for f in x["flags"]) else "ja",
-                " | ".join(x["flags"])] for x in agg])
+                belastbar(x), " | ".join(x["flags"]), x["qualitaet"]] for x in agg])
     return agg
 
 
@@ -2390,6 +2462,13 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
             L += ["- Gate blockiert: bench/harness wurden uebersprungen"]
         if not ctx.durability_valid:
             L += ["- fsync im Messverzeichnis wirkungslos: alle Sync-/WAL-/LSM-/redb-Zahlen sind nur Obergrenzen"]
+    qual = defaultdict(list)
+    for s in steps:
+        if s.quality:
+            qual[s.quality].append(s.name)
+    if qual:
+        L += ["", "## Messqualitaet (bench/harness)", ""]
+        L += [f"- **{k}** ({len(v)}): " + ", ".join(f"`{n}`" for n in v) for k, v in sorted(qual.items())]
     hyg = get_data(O, "hygiene")
     if hyg and hyg[0][1].get("warnungen"):
         L += ["", "**Warnungen zur Messumgebung:**"] + [f"- {w}" for w in hyg[0][1]["warnungen"]]
@@ -2412,7 +2491,7 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
         if ex:
             L += ["", "### Miri-Ausnahmen (Tests, die Miri nicht ausfuehren kann; Gegenmassnahme: ASan + Stress)", ""] + \
                  [f"- `{st}`: {e}" for st, e in ex[:40]]
-        agg = aggregate_bench(O)
+        agg = aggregate_bench(O, steps)
         if agg:
             noisy = [x for x in agg if x["cv_pct"] is not None and x["cv_pct"] > 10]
             unrel = [x for x in agg if any(f.startswith(("NICHT", "EINZEL")) for f in x["flags"])]
@@ -2497,6 +2576,10 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
         L += table(["Gruppe", "geplant", "PASS/INFO", "rot (FAIL/TIMEOUT/PARTIAL/UNGUELTIG/ABGEBROCHEN)", "Luecke (SKIPPED)"],
                    [[g, sum(v.values()), v.get("PASS", 0) + v.get("INFO", 0), sum(v.get(k, 0) for k in RED),
                      sum(v.get(k, 0) for k in GAP)] for g, v in ((g, bg[g]) for g in GROUPS if g in bg)])
+    L += ["", "## Nicht gemessen (aus diesem Lauf nicht ableitbar)", "",
+          "- Hybrid-Retrieval gegen bestes Einzelsignal (P1): kein Korpus mit echten Embeddings",
+          "- Recall in der Skalierungsleiter (scale-100k misst nur Vektorsuche: Latenz, Einfuegerate, RSS)",
+          "- Reranking (keine ONNX-Inferenz)"]
     L += ["", "## Alle Schritte", ""] + table(["Gruppe", "Schritt", "Status", "Sek", "CPU s", "RSS MiB", "Detail"],
           [[s.group, f"`{s.name}`", s.status, s.seconds, round(s.cpu_user + s.cpu_sys, 1), s.rss_mb, s.detail[:140]] for s in steps])
     write_atomic(O / "summary.md", sanitize_paths("\n".join(L) + "\n", ctx.root))
@@ -2530,7 +2613,7 @@ def compare_runs(a: Path, b: Path) -> int:
             return {}
         with open(f) as fh:
             return {f"{r['crate']}/{r['benchmark']}": (float(r["median_ns"]), float(r["cv_pct"]) if r["cv_pct"] else 0.0,
-                                                       float(r.get("mad_ns") or 0.0), r.get("belastbar", "ja") == "ja")
+                                                       float(r.get("mad_ns") or 0.0), r.get("belastbar", "ja") != "nein")
                     for r in csv.DictReader(fh)}
     ba, bb = load(a), load(b)
     out = ["# Vergleich", "", f"A: `{a}`", f"B: `{b}`", "",
@@ -2597,7 +2680,8 @@ def main() -> int:
     ap.add_argument("--budget-file", help="Zeitbudgets je Bench-Ziel (TOML ab Python 3.11, sonst JSON)")
     ap.add_argument("--no-fix-manifests", action="store_true", help="fehlendes `harness = false` NICHT voruebergehend ergaenzen")
     ap.add_argument("--min-queries", type=int, default=200, help="Mindestzahl Abfragen im Retrieval-Harness")
-    ap.add_argument("--core-stress-runs", type=int, default=6, help="Mindest-Stresslaeufe fuer mvcc/store/vector/simd/graph/sys/db/engine")
+    ap.add_argument("--core-stress-runs", type=int, help="Mindest-Stresslaeufe fuer mvcc/store/vector/simd/graph/sys/db/engine (Standard je Profil)")
+    ap.add_argument("--include-ignored", action="store_true", help="ignorierte Tests auch in laptop/eco/smoke ausfuehren")
     ap.add_argument("--stress-runs", type=int, help="Stresslaeufe je Crate ueberschreiben (z. B. 20)")
     ap.add_argument("--loom-preemptions", type=int, help="LOOM_MAX_PREEMPTIONS (Standard je Profil)")
     ap.add_argument("--fuzz-sekunden", type=int, help="Fuzzzeit je Target (Standard je Profil)")
@@ -2695,10 +2779,12 @@ def main() -> int:
                 s.status, s.seconds, s.detail = prev["status"], prev["sekunden"], (prev["detail"] + " (uebernommen)").strip()
                 s.log = str(outdir / prev["log"]) if prev["log"] else ""
                 s.metrics = prev.get("metrics") or {}
+                s.quality, s.validity = prev.get("quality", ""), prev.get("validitaet", "")
                 print(f"[{i + 1:03d}] {s.group:8s} {s.name} ... uebernommen")
             else:
                 print(f"[{i + 1:03d}/{len(steps)}] {s.group:8s} {s.name} ...", end=" ", flush=True)
                 run_step(s, i, ctx, by_name)
+                check_source_drift(s, ctx)
                 if s.name == "rust_toolchain":
                     ctx.cargo_ok = s.status == "PASS"
                 print(f"{s.status} ({s.seconds}s) {s.detail[:110]}")
@@ -2706,6 +2792,7 @@ def main() -> int:
                 expanded = True
                 if ctx.pkgs:
                     expand()
+                    ctx.source_fp = source_fingerprint(ctx.root)
                 else:
                     print("Hinweis: ohne Workspace-Metadaten gibt es keine Bench-/Stress-Schritte.")
             meta["duration_min"] = round((time.time() - t_start) / 60, 1)

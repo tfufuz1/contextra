@@ -138,7 +138,21 @@ def production_sources(crate_dir: Path) -> list:
 def parse_recall_lines(text: str) -> list:
     """Zeilen wie '[label] Recall@10: 0.32 ...' oder 'recall@10 = 0.9' -> [{label, k, recall}]."""
     rows = []
+    column = None  # (k, Spaltenindex, Name der ersten Spalte) einer Tabelle mit Kopfspalte "Recall@k"
     for line in _ANSI.sub("", text).splitlines():
+        cells = line.split()
+        header = [i for i, c in enumerate(re.split(r"\t+", line.strip())) if re.fullmatch(r"Recall@\d+", c.strip())]
+        if header:
+            names = re.split(r"\t+", line.strip())
+            column = (int(names[header[0]].split("@")[1]), header[0], names[0].strip())
+            continue
+        if column:
+            fields = re.split(r"\t+", line.strip())
+            k, idx, key = column
+            if len(fields) > idx and re.fullmatch(r"[01]\.\d+", fields[idx].strip()) and cells[0].isdigit():
+                rows.append(dict(label=f"{key}={fields[0].strip()}", k=k, recall=float(fields[idx])))
+                continue
+            column = None
         m = re.search(r"recall@(\d+)(?!\s*loss)\s*[:=]\s*([01](?:\.\d+)?)\b", line, re.I)
         if m:
             label = re.match(r"\s*\[([^\]]+)\]", line)

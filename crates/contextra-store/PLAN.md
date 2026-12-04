@@ -208,7 +208,7 @@ Jedes Paket hat: **Ziel**, **Scope** (Create/Modify/Out-of-Scope), **Schritte**,
 
 ### `WP-S1` — SSI-Abbruch-Bereich (`S-12`, `S-24`) · P2 (Härtung, Status: Teil umgesetzt)
 
-> **Stand 2026-12-04:** `S-12` umgesetzt (`LeaderCancelGuard::ssi_recorded_range` + `note_ssi_range`, `forget_range` im Drop). `clippy -D warnings` grün. Gate `--fault --nextest`: Exit 100 durch vorbestehende Befunde (`wal_recovery_runtime_stall` FAIL nur unter Last, isoliert 17 s grün; `differential_lsm_vs_redb` und `differential_redb_under_memory_pressure_large_values` TIMEOUT 180 s, in `TASKS.md` geführt). Abbruch-/SSI-Tests (9/9) grün. `S-24` (`BoxFuture`) offen.
+> **Stand 2026-12-04:** `S-12` umgesetzt (`LeaderCancelGuard::ssi_recorded_range` + `note_ssi_range`, `forget_range` im Drop). `clippy -D warnings` grün. Gate `--fault --nextest`: Exit 0 (581/581, HEAD `694efdd27`). Vorher Exit 100; Ursachen behoben: Differential-Tests starteten bei jedem `Restart` auch das Orakel `redb` neu (`drop` 45–215 ms) und liefen in den 180-s-Timeout; der Wanduhr-Test `wal_recovery_runtime_stall` läuft in nextest exklusiv. Abbruch-/SSI-Tests (9/9) grün. `S-24` (`BoxFuture`) offen.
 
 - **Ziel:** Ein abgebrochener Batch entfernt ausschließlich seine eigenen SSI-Einträge.
 - **Scope:** Modify `src/lsm/ops/write.rs` (`LeaderCancelGuard::drop`, Zeilen 860–910; `ssi_recorded_from` → `ssi_recorded_range: Option<(u64, u64)>`, erledigt). Kein neuer Test (siehe Schritt 1). Out-of-Scope: `contextra-mvcc` (`forget_range` existiert bereits).
