@@ -373,7 +373,13 @@ impl HnswIndexCore {
         })
     }
 
-    pub fn apply_insert(&self, prepared: PreparedInsert, tx_id: u64) {
+    /// Publishes a prepared insert: arena first, then the node and its mappings.
+    ///
+    /// # Errors
+    /// Returns [`VectorError::Index`] if the arena is out of step with the RAM nodes or a
+    /// backlink targets a missing node; nothing is modified in that case. Arena allocation
+    /// errors are propagated and the node is not appended.
+    pub fn apply_insert(&self, prepared: PreparedInsert, tx_id: u64) -> Result<()> {
         let node = HnswNode {
             doc_id: prepared.doc_id,
             vector: prepared.vector_data,
@@ -382,24 +388,41 @@ impl HnswIndexCore {
         };
 
         let m = self.cold.config.m;
-        self.hot
-            .arena
-            .allocate_node(prepared.new_layer, m, &prepared.final_connections)
-            .ok();
+        {
+            // Lock order: nodes before arena. Readers see node and edges together.
+            let mut nodes = self.hot.nodes.write();
+            let ram_idx = nodes.len();
+            if !self.hot.arena.next_slot_is(ram_idx) {
+                return Err(VectorError::Index(format!(
+                    "HNSW arena out of step with RAM node index {ram_idx}"
+                )));
+            }
+            if let Some(bad) = prepared
+                .neighbor_backlinks
+                .iter()
+                .find(|b| b.neighbor_ram_idx >= ram_idx)
+            {
+                return Err(VectorError::Index(format!(
+                    "HNSW backlink targets missing RAM node {}",
+                    bad.neighbor_ram_idx
+                )));
+            }
 
-        for backlink in prepared.neighbor_backlinks {
             self.hot
                 .arena
-                .update_backlink(
+                .allocate_node(prepared.new_layer, m, &prepared.final_connections)?;
+
+            for backlink in prepared.neighbor_backlinks {
+                self.hot.arena.update_backlink(
                     backlink.neighbor_ram_idx,
                     backlink.layer,
                     m,
                     &backlink.updated_connections,
-                )
-                .ok();
-        }
+                )?;
+            }
 
-        self.hot.nodes.write().push(node);
+            nodes.push(node);
+        }
         self.hot
             .doc_to_node
             .write()
@@ -420,12 +443,12 @@ impl HnswIndexCore {
         if prepared.should_update_ram_entry_point || self.hot.get_ram_entry_point().is_none() {
             self.hot.set_ram_entry_point(Some(prepared.new_idx));
         }
+        Ok(())
     }
 
     pub(super) fn do_insert(&self, id: DocId, vector: &[f32], tx_id: u64) -> Result<()> {
         let prepared = self.compute_insert(id, vector)?;
-        self.apply_insert(prepared, tx_id);
-        Ok(())
+        self.apply_insert(prepared, tx_id)
     }
 
     pub fn connectivity_score(&self) -> f64 {

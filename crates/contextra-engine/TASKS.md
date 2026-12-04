@@ -72,3 +72,7 @@
 
 ## §3 Handoffs
 - **Wartet auf:** `store`, `vector`, `text`, `graph`, `rank`, `mvcc`, `checkpoint`, `types`. **Liefert an:** `contextra` (Fassade), `mcp`.
+
+## Nachtrag 2026-12-03: neue Befunde (Details: `PLAN.md`, Nachtrag Rev. 9)
+- [ ] **`N9-ENGINE-1`** (P1) `EmbeddingBackend::Onnx` wird still ignoriert
+- [ ] **`N9-ENGINE-2`** (P2) Reparatur-Fehlermarkierung geht verloren

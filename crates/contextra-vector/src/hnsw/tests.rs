@@ -434,3 +434,140 @@ fn test_hnsw_klasse_a_index_and_maintain_trait() {
     let stats = Maintain::compact(&mut index).unwrap();
     assert_eq!(stats.purged_docs, 1);
 }
+
+#[test]
+fn test_config_rejects_m_beyond_u8_layer_counts() {
+    let config = HnswConfig {
+        m: 128,
+        ef_construction: 200,
+        ..test_config(4)
+    };
+    let err = HnswIndex::try_new(config).err();
+    assert!(
+        matches!(err, Some(VectorError::InvalidInput(_))),
+        "m = 128 overflows the u8 neighbor counts, got {err:?}"
+    );
+
+    let max = HnswConfig {
+        m: 127,
+        ef_construction: 200,
+        ..test_config(4)
+    };
+    assert!(max.validate().is_ok());
+    let built = HnswConfigBuilder::new(4)
+        .m(256)
+        .ef_construction(300)
+        .build()
+        .expect("builder clamps m");
+    assert_eq!(built.m, 127);
+}
+
+#[tokio::test]
+async fn test_insert_surfaces_arena_slot_mismatch_without_appending() {
+    let index = HnswIndex::try_new(test_config(4)).expect("index");
+    let tx = TxId::new(1);
+    index
+        .insert_core(tx, DocId::from(1u64), &[1.0, 0.0, 0.0, 0.0])
+        .await
+        .expect("insert");
+    index.commit_core(tx).await.expect("commit");
+
+    // A released slot would be handed out again, so arena slot and RAM index diverge.
+    index.inner.hot.arena.free_node(0);
+
+    let tx = TxId::new(2);
+    index
+        .insert_core(tx, DocId::from(2u64), &[0.0, 1.0, 0.0, 0.0])
+        .await
+        .expect("stage");
+    let result = index.commit_core(tx).await;
+
+    assert!(
+        matches!(result, Err(VectorError::Index(_))),
+        "arena failure must reach the caller, got {result:?}"
+    );
+    assert_eq!(index.inner.hot.nodes.read().len(), 1);
+    assert!(!index.inner.hot.doc_to_node.read().contains_key(&2u64));
+}
+
+#[tokio::test]
+async fn test_delete_then_insert_keeps_ram_idx_and_doc_id_consistent() {
+    let index = HnswIndex::try_new(test_config(4)).expect("index");
+    let tx = TxId::new(1);
+    for i in 1..=8u64 {
+        index
+            .insert_core(tx, DocId::from(i), &[i as f32, 1.0, 0.0, 0.0])
+            .await
+            .expect("insert");
+    }
+    index.commit_core(tx).await.expect("commit");
+
+    let tx = TxId::new(2);
+    index
+        .delete_core(tx, DocId::from(3u64))
+        .await
+        .expect("delete");
+    index.commit_core(tx).await.expect("commit delete");
+
+    let tx = TxId::new(3);
+    index
+        .insert_core(tx, DocId::from(9u64), &[9.0, 1.0, 0.0, 0.0])
+        .await
+        .expect("insert");
+    index.commit_core(tx).await.expect("commit insert");
+
+    let nodes = index.inner.hot.nodes.read();
+    for (doc, &idx) in index.inner.hot.doc_to_node.read().iter() {
+        let node = nodes.get(idx).expect("mapped node exists");
+        assert_eq!(node.doc_id.inner(), *doc);
+    }
+    assert_eq!(index.inner.hot.arena.offsets.read().len(), nodes.len());
+}
+
+/// N9-VECTOR-2: a rebuild must not renumber nodes while a search still holds node indices.
+#[tokio::test]
+async fn test_rebuild_cannot_renumber_nodes_during_search() {
+    let mut config = test_config(4);
+    config.quantize = false;
+    config.rebuild_threshold = 0.0; // no automatic background rebuild
+    let index = std::sync::Arc::new(HnswIndex::try_new(config).expect("index"));
+    for i in 0..64u64 {
+        let tx = TxId::new(i + 1);
+        let v = [i as f32, 1.0, 0.0, 0.0];
+        index
+            .insert_core(tx, DocId::from(i), &v)
+            .await
+            .expect("insert");
+        index.commit_core(tx).await.expect("commit");
+    }
+    for i in 0..48u64 {
+        let tx = TxId::new(100 + i);
+        index.delete_core(tx, DocId::from(i)).await.expect("delete");
+        index.commit_core(tx).await.expect("commit delete");
+    }
+
+    let (rebuild_tx, rebuild_rx) = std::sync::mpsc::channel();
+    let (handle_tx, handle_rx) = std::sync::mpsc::channel();
+    let rebuilding = std::sync::Arc::clone(&index);
+    *index.inner.hot.after_traversal_hook.lock() = Some(Box::new(move || {
+        let handle = std::thread::spawn(move || {
+            let result = rebuilding.rebuild();
+            let _ = rebuild_tx.send(());
+            result
+        });
+        // Returns early if the rebuild can swap underneath the search; times out if it waits.
+        let _ = rebuild_rx.recv_timeout(std::time::Duration::from_secs(2));
+        let _ = handle_tx.send(handle);
+    }));
+
+    let hits = index
+        .search_filtered_internal(&[60.0, 1.0, 0.0, 0.0], 3, None, None)
+        .await;
+    let handle = handle_rx.recv().expect("hook ran");
+    handle.join().expect("rebuild thread").expect("rebuild");
+
+    let hits = hits.expect("search overlapping a rebuild");
+    assert_eq!(hits.len(), 3);
+    assert!(hits.iter().all(|h| h.doc_id >= DocId::from(48u64)));
+    assert_eq!(index.inner.hot.nodes.read().len(), 16, "rebuild did swap");
+}

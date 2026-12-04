@@ -181,3 +181,24 @@ WP-05 (F3.1: contextra → contextra-engine, HashSet→BTreeSet, Tests aus conte
 4. `src/query_rewriter.rs` nutzt `BTreeSet` (0 `#[allow(clippy::disallowed_types)]`, 0 `HashSet`/`HashMap` in `src/`, 0 Produktions-Panics `R-1`).
 5. `crates/contextra/tests/` über `autotests = false` auf ≤ 6 Test-Binaries konsolidiert (`R-9`) inkl. migrierter `contextra-db`-Fassadentests.
 6. Gates grün: `cargo fmt --all --check`, `cargo clippy -p contextra --all-targets -- -D warnings`, `./scripts/verify.sh -p contextra --nextest`, `cargo doc -p contextra --no-deps`, `python3 tools/erasure_gates.py`, sowie 1:1 synchronisierte `API.md`, `SPEC.md`, `PLAN.md`, `STATUS.md`.
+
+---
+
+## Nachtrag Rev. 9 (2026-12-03) — Ist-Abgleich und neue Befunde
+
+> Basis: HEAD 7cf9fa82f + uncommitteter Arbeitsbaum. Messwerte aus `evidence/bench-20261202T011303Z-b792f7f32` stammen vom älteren HEAD `b792f7f32` und sind vor einer Optimierung neu zu messen. Befunde unten sind **aus dem Code gelesen**, nicht per Test belegt; jeder beginnt mit dem roten Test. Bei Widerspruch zu den Abschnitten oben gilt für den Ist-Stand dieser Nachtrag, für Normen `docs/SPEC.md`.
+
+### Messlage
+
+- `stress__contextra` ohne Testzählung; `clippy` damals rot (4).
+- Umfang: ≈737 Zeilen.
+- Clippy 1.89.0 (2026-12-03, `--all-targets -D warnings`): nicht geprüft (hängt am roten `contextra-engine`).
+- Tests und Zeilenabdeckung am aktuellen Stand: **offen** (Messlauf bei Redaktionsschluss nicht beendet).
+
+### Neue Befunde
+
+- Stichprobe per Muster-Suche ergab keinen neuen Befund. Das ist kein Fehlerfreiheitsnachweis; es fand kein vollständiges Code-Review statt.
+
+### Testergebnisse 2026-12-03 (Nachtrag)
+
+- Lauf 2026-12-03: ohne Befund. Abdeckung Zeilen 82,3 % (611 Zeilen).

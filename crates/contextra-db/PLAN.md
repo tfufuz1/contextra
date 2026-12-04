@@ -153,3 +153,32 @@ Verifiziert über `ls -1 crates/contextra-db/tests/` und `rg` am HEAD `7c4f50b80
 3. Alle erhaltenswerten Tests (27 Unit-Tests aus `src/lib.rs`, 40 Dateien aus `crates/contextra-db/tests/` sowie `checkpoint_lsm_restore.rs`) laufen konsolidiert (`<= 4–8` Binaries gemäß `R-9`) grün in `crates/contextra/tests/`.
 4. `capabilities.toml`, Root-`Cargo.toml`, `deny.toml` und `tests/arch` sind synchron zu `docs/SPEC.md` §3.1.
 5. `./scripts/verify.sh --workspace --nextest` (und `cargo deny check`) schließt mit Exit-Code `0` ab.
+
+---
+
+## Nachtrag Rev. 9 (2026-12-03) — Ist-Abgleich und neue Befunde
+
+> Basis: HEAD 7cf9fa82f + uncommitteter Arbeitsbaum. Messwerte aus `evidence/bench-20261202T011303Z-b792f7f32` stammen vom älteren HEAD `b792f7f32` und sind vor einer Optimierung neu zu messen. Befunde unten sind **aus dem Code gelesen**, nicht per Test belegt; jeder beginnt mit dem roten Test. Bei Widerspruch zu den Abschnitten oben gilt für den Ist-Stand dieser Nachtrag, für Normen `docs/SPEC.md`.
+
+### Messlage
+
+- `stress__db`: `diskann_collection_fallback` nicht kompilierbar (Feature).
+- Umfang: ≈864 Zeilen; Crate wird nach `D-28` aufgelöst.
+- Clippy 1.89.0 (2026-12-03, `--all-targets -D warnings`): nicht geprüft (hängt am roten `contextra-engine`).
+- Tests und Zeilenabdeckung am aktuellen Stand: **offen** (Messlauf bei Redaktionsschluss nicht beendet).
+
+### Neue Befunde
+
+- Stichprobe per Muster-Suche ergab keinen neuen Befund. Das ist kein Fehlerfreiheitsnachweis; es fand kein vollständiges Code-Review statt.
+
+### Testabdeckung
+
+- Vor Auflösung: 45 Testdateien triagieren (`WP-DB-01`).
+
+### Struktur und Altlasten
+
+- Keine Optimierung mehr in diesem Crate.
+
+### Testergebnisse 2026-12-03 (Nachtrag)
+
+- Lauf 2026-12-03 (`cargo llvm-cov nextest --workspace`, HEAD `7cf9fa82f` + Arbeitsbaum): 27 von 169+ Tests rot (`integration`: Multistep-Retrieval, Supersedes-Kaskade, Truncation-Recall, Split-Brain, `drop_collection`; Unit: `test_drop_removes_all_data`, `test_stats_live_data…`). Abdeckung Zeilen 73,8 %.

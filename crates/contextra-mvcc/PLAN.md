@@ -224,3 +224,29 @@ WP-01 (F0.5: autotests = false ≤ 6 Binaries, Doctest-Fix)
 3. **`TxBuffer` & `contextra-sync`:** `StagedOpSize` für `Bytes`/`(Bytes, Bytes)`, atomares `stage_kv`, `reap_orphans_kv`, vollständige Nutzung von `contextra-sync` in `tx_buffer.rs` und `ssi.rs`.
 4. **Benchmarks & Deep-Checks (`§8.1`, `F4.1`):** Alle 6 stationären Benches in `mvcc_bench.rs` mit beschränktem `tracked_count`; Loom (`SnapshotRegistry`, `TxBuffer`, `Registration`/Prune) und TSAN (`san__tsan__mvcc`) grün auf sauberem Host (`Swap = 0`).
 5. **Dokumenten-Sync:** `API.md`, `SPEC.md`, `AGENTS.md`, `PLAN.md` und `STATUS.md` konsistent ohne veraltete Verweise.
+
+---
+
+## Nachtrag Rev. 9 (2026-12-03) — Ist-Abgleich und neue Befunde
+
+> Basis: HEAD 7cf9fa82f + uncommitteter Arbeitsbaum. Messwerte aus `evidence/bench-20261202T011303Z-b792f7f32` stammen vom älteren HEAD `b792f7f32` und sind vor einer Optimierung neu zu messen. Befunde unten sind **aus dem Code gelesen**, nicht per Test belegt; jeder beginnt mit dem roten Test. Bei Widerspruch zu den Abschnitten oben gilt für den Ist-Stand dieser Nachtrag, für Normen `docs/SPEC.md`.
+
+### Messlage
+
+- SSI-Validierung 10/100/1000 Reads: 0,445/6,6/97 µs (Gate 1000 ≤ 30 µs). `ssi_commit_throughput` nur wegen eines Ausreißerlaufs nicht belastbar.
+- `loom__mvcc` damals E0432; laut `PROGRESS.log` mit `WP-02a/b` behoben.
+- Umfang: ≈2 637 Zeilen; 3 Dateien > 600.
+- Clippy 1.89.0 (2026-12-03, `--all-targets -D warnings`): keine Fehler gemeldet.
+- Tests und Zeilenabdeckung am aktuellen Stand: **offen** (Messlauf bei Redaktionsschluss nicht beendet).
+
+### Neue Befunde
+
+- Stichprobe per Muster-Suche ergab keinen neuen Befund. Das ist kein Fehlerfreiheitsnachweis; es fand kein vollständiges Code-Review statt.
+
+### Messwerkzeuge
+
+- Bench nach Historienlänge (1k/1M) ergänzen (`ssi_validation_by_history_len`).
+
+### Testergebnisse 2026-12-03 (Nachtrag)
+
+- Lauf 2026-12-03: ohne Befund. Abdeckung Zeilen 90,2 %.

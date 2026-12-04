@@ -293,3 +293,28 @@ Verifiziert über `rg` in `crates/contextra-vector/`:
 3. **Hygiene & Test-Suite (`R-9`, `G-01`):** `cargo fmt --all --check` grün (0 Diffs); `autotests = false` mit ≤ 4 Test-Binaries unter `tests/`; Fused-NaN/±Inf-Differentialtests (Pos 0/Mitte/Tail `1..64`, Zero-Norm, Overflow), `all_finite_neon` (aarch64-kompilierbar/getestet) und AVX-512-VNNI-Matrix grün.
 4. **Miri & CI-Gates (`§8.1`, `F4.1`):** `./scripts/verify.sh -p contextra-simd`, `cargo test -p contextra-simd --all-features --locked`, `cargo test -p contextra-vector --locked` und `cargo +nightly miri test -p contextra-simd --lib` grün; `contextra-adversarial-reviewer` für Ring-0-Unsafe-Insel-Änderungen eingeholt.
 5. **Dokumentations-Sync (`AGENTS.md` §2):** `API.md`, `SPEC.md`, `PLAN.md` und `STATUS.md` enthalten ausschließlich verifizierte `Datei:Zeile`-Belege, ehrliche ausgeführte vs. nicht-ausgeführte Checks und sind 1:1 synchron.
+
+---
+
+## Nachtrag Rev. 9 (2026-12-03) — Ist-Abgleich und neue Befunde
+
+> Basis: HEAD 7cf9fa82f + uncommitteter Arbeitsbaum. Messwerte aus `evidence/bench-20261202T011303Z-b792f7f32` stammen vom älteren HEAD `b792f7f32` und sind vor einer Optimierung neu zu messen. Befunde unten sind **aus dem Code gelesen**, nicht per Test belegt; jeder beginnt mit dem roten Test. Bei Widerspruch zu den Abschnitten oben gilt für den Ist-Stand dieser Nachtrag, für Normen `docs/SPEC.md`.
+
+### Messlage
+
+- `own_simd` schlägt `simsimd` bei den belastbaren Werten (z. B. dot 384 d 39 ns vs. 69 ns). Mehrere Werte nur wegen Ausreißern nicht belastbar (siehe `bench`-Nachtrag).
+- Umfang: ≈2 404 Zeilen, `avx2.rs` 661; 9× verengende Casts.
+- Clippy 1.89.0 (2026-12-03, `--all-targets -D warnings`): keine Fehler gemeldet.
+- Tests und Zeilenabdeckung am aktuellen Stand: **offen** (Messlauf bei Redaktionsschluss nicht beendet).
+
+### Neue Befunde
+
+- Stichprobe per Muster-Suche ergab keinen neuen Befund. Das ist kein Fehlerfreiheitsnachweis; es fand kein vollständiges Code-Review statt.
+
+### Testabdeckung
+
+- Differentialtest je Kernel gegen Skalar über Längen 0..=129 und unausgerichtete Eingaben, auf Abdeckung prüfen.
+
+### Testergebnisse 2026-12-03 (Nachtrag)
+
+- Lauf 2026-12-03: ohne Befund. Abdeckung Zeilen 71,0 %. Niedrige Abdeckung; Differentialtests je Kernel fehlen (siehe Nachtrag).

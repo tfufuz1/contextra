@@ -50,3 +50,6 @@
 
 ## §3 Handoffs
 - **Liefert an:** alle Crates (ehrliche Statusauswertung `WP-B-02a`). **Wartet auf:** `store`, `graph`, `text`, `vector`, `engine`, `mcp`, `infer-*`.
+
+## Nachtrag 2026-12-03: neue Befunde (Details: `PLAN.md`, Nachtrag Rev. 9)
+- [ ] **`N9-BENCH-1`** (P0) Thermische Ausreißer entwerten Messungen, Streumaß ist nicht robust

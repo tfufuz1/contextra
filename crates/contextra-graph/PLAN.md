@@ -415,3 +415,43 @@ Ein WP gilt erst als abgeschlossen, wenn alle folgenden Punkte nachweislich mit 
 4. `./scripts/verify.sh -p contextra-graph` (inkl. `--release` ab `F3.7`, `--features docid-128` und `--no-default-features`) grün; ab `F3.7`: `rg -n "bincode" crates/contextra-graph` = 0 Treffer; ab `F1.1`: `rg -n "scc" crates/contextra-graph` = 0 Treffer.
 5. Bei `pub`-API-/Port-/Format-Änderung: `cargo check --workspace --locked` und `cargo test -p contextra-engine --locked` grün; ab `F3.7`: alle quantitativen Abnahmeschwellen aus `docs/SPEC.md` §10.2 erfüllt und mit Messprotokoll belegt.
 6. `PLAN.md`, `STATUS.md` (und bei Schnittstellen-/Architekturänderung `API.md`/`SPEC.md`) 1:1 synchron aktualisiert; `PROGRESS.log` auf Workspace-Ebene nachgetragen.
+
+---
+
+## Nachtrag Rev. 9 (2026-12-03) — Ist-Abgleich und neue Befunde
+
+> Basis: HEAD 7cf9fa82f + uncommitteter Arbeitsbaum. Messwerte aus `evidence/bench-20261202T011303Z-b792f7f32` stammen vom älteren HEAD `b792f7f32` und sind vor einer Optimierung neu zu messen. Befunde unten sind **aus dem Code gelesen**, nicht per Test belegt; jeder beginnt mit dem roten Test. Bei Widerspruch zu den Abschnitten oben gilt für den Ist-Stand dieser Nachtrag, für Normen `docs/SPEC.md`.
+
+### Messlage
+
+- `san__tsan__graph` TIMEOUT (20 min); keine Loom-Modelle (SKIPPED); `stress__graph` ohne Testzählung.
+- `binary_edge_regression` PARTIAL, Einzellauf: Hyperedge-Insert 5k/15k 7,73 s ≈ 515 µs/Kante (Gate ≤ 5 µs); binär 48,9 ms ≈ 3,3 µs/Kante (Gate ≤ 1,5 µs).
+- Umfang: ≈8 695 Zeilen; 50× `HashMap`, 10× `bincode`.
+- Clippy 1.89.0 (2026-12-03, `--all-targets -D warnings`): keine Fehler gemeldet.
+- Tests und Zeilenabdeckung am aktuellen Stand: **offen** (Messlauf bei Redaktionsschluss nicht beendet).
+
+### Neue Befunde und Pakete
+
+#### `N9-GRAPH-1` (P1) Laden des Graphen scannt die gesamte Storage-Sicht
+
+- **Ort:** `src/csr/graph_persist.rs:212`, Aufrufer `contextra-engine/src/contextra_impl/collections.rs:131,246`
+- **Defekt:** `scan_prefix(b"")` materialisiert alle Schlüssel und Werte und parst jeden Wert als JSON, um `SUPERSEDES`-Links zu finden; an `:246` ist das `self.storage`. Verletzt P2, wächst mit der Datenbank, auch ohne Graph-Nutzung.
+- **Korrektur:** Kein Dokument-Scan: Supersedes-Tombstones beim Schreiben persistieren (eigener Prefix) und beim Laden nur diesen lesen; ohne Feature `graph` gar nicht laden (`D-58`). Migration für Bestand ohne den Prefix (Regel 3).
+- **Roter Test zuerst:** Zählende Storage-Attrappe: Laden mit 10 000 Dokumenten ohne Links ruft keinen leeren Prefix-Scan auf.
+- **Gate:** `./scripts/verify.sh -p contextra-graph -p contextra-engine`
+
+#### `N9-GRAPH-2` (P1) Fehler beim Tombstonen und Löschen verschluckt
+
+- **Ort:** `src/csr/graph_persist.rs:229-230`, `src/csr/graph_write/hyperedge.rs:98`, `src/csr/graph_write/mod.rs:210`
+- **Defekt:** `let _ =` auf `tombstone_edges_direct` (ersetzte Kanten bleiben sichtbar) und auf `storage.delete` der Kaskaden-Queue (Eintrag bleibt liegen). `mod.rs:210` vor Änderung einzeln bewerten.
+- **Korrektur:** Fehler propagieren; `load_from_storage` scheitert fail-closed.
+- **Roter Test zuerst:** Fault-Storage: `delete` schlägt fehl → Kaskade liefert `Err`.
+- **Gate:** `./scripts/verify.sh -p contextra-graph`
+
+### Testabdeckung
+
+- Loom-Modell für die COW-Publikation ergänzen oder die Lücke im Harness als FAIL führen.
+
+### Testergebnisse 2026-12-03 (Nachtrag)
+
+- Lauf 2026-12-03: 3 Timeouts (180 s) bei `csr_benchmark` und `csr_complexity_bench` (Laufzeit-Benchmarks laufen als Tests mit; Ursache nicht geprüft). Abdeckung Zeilen 83,6 %.

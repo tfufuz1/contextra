@@ -410,3 +410,42 @@ WP-05 ──► WP-10 (F3.1/F3.3: Store-Commit-Count & Benchmarks)
 3. **Korrektheit & Durability:** 1 Store-Commit pro User-Tx (`commit-v2`), 1 fail-closed `reconcile_intents`, `restore_checkpoint` mit deterministischem Index-Rebuild (`S-07`), `TextErasure`/`HnswErasure`/`GraphErasure` in `LayerRegistry` verdrahtet (`E-34`), `drop_collection_with_erasure` (`D-06`), einheitlicher `TenantId::DEFAULT = TenantId(1)`-Keyspace (`t:1:`, `D-37`), `contextra-db` aufgelöst (`D-28`).
 4. **Hybrid-Search & Qualität:** `CheckpointPinGuard`, RAM-`FilterIndex` (`RoaringBitmap`), `Vector ∥ Text`, alle Graph-Anchors, gewichtetes RRF (`60.0 / 1.0 / 0.65 / 0.35`, `P-01` behoben), exakt **1× Hydration nach RRF**, Snapshot-treues `supersedes` unter `seq`.
 5. **Verifikation:** `cargo fmt --all --check`, `cargo clippy -p contextra-engine --all-targets -- -D warnings`, `./scripts/verify.sh -p contextra-engine --nextest` (und `--workspace` nach `WP-06`/`WP-09`) mit Exit-Code `0`; `API.md`, `SPEC.md`, `PLAN.md`, `STATUS.md`, `AGENTS.md` und `capabilities.toml` 1:1 synchronisiert.
+
+---
+
+## Nachtrag Rev. 9 (2026-12-03) — Ist-Abgleich und neue Befunde
+
+> Basis: HEAD 7cf9fa82f + uncommitteter Arbeitsbaum. Messwerte aus `evidence/bench-20261202T011303Z-b792f7f32` stammen vom älteren HEAD `b792f7f32` und sind vor einer Optimierung neu zu messen. Befunde unten sind **aus dem Code gelesen**, nicht per Test belegt; jeder beginnt mit dem roten Test. Bei Widerspruch zu den Abschnitten oben gilt für den Ist-Stand dieser Nachtrag, für Normen `docs/SPEC.md`.
+
+### Messlage
+
+- `loom__engine` kompilierte im Evidenzlauf nicht (inzwischen laut `PROGRESS.log` `WP-02a` behoben, hier nicht nachgemessen); `san__tsan__engine`: 1 Testziel rot (244 ok).
+- Umfang: ≈13 637 Zeilen; 18× `u64::MAX`, 17× `let _ =`, 11 `tokio::spawn`-Stellen in Engine/Tests.
+- Clippy 1.89.0 (2026-12-03, `--all-targets -D warnings`): **rot**: 45 Fehler in lib, 61 inkl. lib-Tests (v. a. `cast_possible_truncation` 27, `cast_sign_loss` 8).
+- Tests und Zeilenabdeckung am aktuellen Stand: **offen** (Messlauf bei Redaktionsschluss nicht beendet).
+
+### Neue Befunde und Pakete
+
+#### `N9-ENGINE-1` (P1) `EmbeddingBackend::Onnx` wird still ignoriert
+
+- **Ort:** `src/contextra_impl/lifecycle.rs:161-176`
+- **Defekt:** Wer ONNX konfiguriert, bekommt nur eine `debug`-Meldung; die Datenbank öffnet ohne Embedding.
+- **Korrektur:** Variante entfernen oder `capability_unsupported` zurückgeben; mit `F0.2` (Provider-Fabrik) abstimmen.
+- **Roter Test zuerst:** Öffnen mit `Onnx` liefert typisierten Fehler.
+- **Gate:** `./scripts/verify.sh -p contextra-engine`
+
+#### `N9-ENGINE-2` (P2) Reparatur-Fehlermarkierung geht verloren
+
+- **Ort:** `src/contextra_impl/lifecycle.rs:262-285`
+- **Defekt:** `serde_json::to_vec(..).unwrap_or_default()` schreibt bei Fehler leere Bytes; `put`/`commit` werden mit `let _` verworfen. Der `CommitIntent::Failed`-Zustand kann fehlen, ohne Meldung.
+- **Korrektur:** In die fail-closed `reconcile_intents` aus `WP-03` aufnehmen; Fehler in `repair_errors` anhängen.
+- **Roter Test zuerst:** Fault-Storage: `commit` schlägt fehl → Fehler erscheint im Reparaturbericht.
+- **Gate:** `./scripts/verify.sh -p contextra-engine`
+
+### Struktur und Altlasten
+
+- Lint-Fixes `F1.1` zuerst (siehe Clippy-Stand); `collection/maintenance.rs` (930 Zeilen) entlang `WP-03` aufteilen.
+
+### Testergebnisse 2026-12-03 (Nachtrag)
+
+- Lauf 2026-12-03: 5 rot, alle Crash-Fenster-Tests (`commit_crash_consistency`, `engine_recovery_crash_windows`). Abdeckung Zeilen 74,9 %. Diese Tests sind genau die Commit-Pfad-Tests aus `WP-03`/`WP-05`.

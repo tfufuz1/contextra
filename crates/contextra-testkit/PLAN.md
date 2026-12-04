@@ -222,3 +222,32 @@ Ein Arbeitspaket an `crates/contextra-testkit` gilt erst als abgeschlossen, wenn
 4. `cargo test -p contextra-testkit --no-default-features --lib --locked` belegt, dass `CrashVfs` unabhängig von `erasure-conformance` kompiliert und funktioniert.
 5. `#![forbid(unsafe_code)]` und `INV-EMBED-1` (`contextra-testkit` nur in `[dev-dependencies]`, keine neuen Dependencies in `Cargo.toml`) bleiben gewahrt.
 6. Bei Abschluss eines WP sind `crates/contextra-testkit/STATUS.md` (1:1 synchron), ggf. `API.md`/`SPEC.md` (Trigger-Matrix in `AGENTS.md` §3) sowie `TASKS.md` / `PROGRESS.log` aktualisiert.
+
+---
+
+## Nachtrag Rev. 9 (2026-12-03) — Ist-Abgleich und neue Befunde
+
+> Basis: HEAD 7cf9fa82f + uncommitteter Arbeitsbaum. Messwerte aus `evidence/bench-20261202T011303Z-b792f7f32` stammen vom älteren HEAD `b792f7f32` und sind vor einer Optimierung neu zu messen. Befunde unten sind **aus dem Code gelesen**, nicht per Test belegt; jeder beginnt mit dem roten Test. Bei Widerspruch zu den Abschnitten oben gilt für den Ist-Stand dieser Nachtrag, für Normen `docs/SPEC.md`.
+
+### Messlage
+
+- `stress__testkit` ohne Testzählung; `loom__testkit` ist eine **Attrappe** (8 grüne Modelle ohne Produktionscode).
+- Umfang: ≈6 447 Zeilen; `crash_vfs.rs` 1139, `erasure_mocks.rs` 1062; 62× `let _ =`.
+- Clippy 1.89.0 (2026-12-03, `--all-targets -D warnings`): keine Fehler gemeldet.
+- Tests und Zeilenabdeckung am aktuellen Stand: **offen** (Messlauf bei Redaktionsschluss nicht beendet).
+
+### Neue Befunde
+
+- Stichprobe per Muster-Suche ergab keinen neuen Befund. Das ist kein Fehlerfreiheitsnachweis; es fand kein vollständiges Code-Review statt.
+
+### Testabdeckung
+
+- Attrappen-Loom-Tests löschen oder an Produktionscode binden.
+
+### Struktur und Altlasten
+
+- `erasure_mocks.rs` mit `F1.2` verkleinern.
+
+### Testergebnisse 2026-12-03 (Nachtrag)
+
+- Lauf 2026-12-03: 1 rot (`erasure_model::system_matches_model`). Abdeckung Zeilen 78,0 %. Das rote Modell ist die Vergleichsbasis für den Löschkern; es ist daher vorrangig.

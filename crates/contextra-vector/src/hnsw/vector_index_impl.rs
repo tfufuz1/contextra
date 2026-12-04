@@ -71,6 +71,7 @@ impl HnswIndex {
             }
         }
 
+        let _layout = self.inner.hot.layout_lock.read();
         let query_quantized: Option<Vec<u8>> = None;
 
         let mmap_guard = self.inner.cold.mmap_index.read();
@@ -321,7 +322,7 @@ impl HnswIndex {
         let mut inserted_doc_ids = Vec::with_capacity(prepared_inserts.len());
         for prepared in prepared_inserts {
             inserted_doc_ids.push(prepared.doc_id);
-            self.inner.apply_insert(prepared, seq);
+            self.inner.apply_insert(prepared, seq)?;
         }
 
         let mut seq_log = self.inner.cold.seq_log.write();
@@ -710,6 +711,7 @@ impl Index<ExternalId, [f32]> for HnswIndex {
             }
         }
 
+        let _layout = self.inner.hot.layout_lock.read();
         let mut ep = Vec::new();
         if let Some(global_ep) = self.inner.hot.get_entry_point() {
             ep.push(global_ep);

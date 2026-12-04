@@ -78,3 +78,9 @@
 ## §3 Handoffs
 - **Wartet auf:** `contextra-simd` `WP-03` (→ `WP-05c`), `contextra-ports` `WP-03` (→ `WP-02`), `contextra-types` (`docid-128`-Feature).
 - **Liefert an:** `contextra-engine` (`HnswErasure`, read-only Suche), `contextra-bench` (`partial_rebuild`/`distance`-Gates).
+
+## Nachtrag 2026-12-03: neue Befunde (Details: `PLAN.md`, Nachtrag Rev. 9)
+- [ ] **`N9-VECTOR-1`** (P0) HNSW-Insert verschluckt Arena-Fehler
+  - Stand 2026-12-04: umgesetzt, nicht abgenommen (`verify.sh` Exit 101, Gate 4; Details in `PLAN.md`).
+- [ ] **`N9-VECTOR-2`** (P0, neu) Suche gegen gleichzeitigen Rebuild: `candidate node missing` (auch auf HEAD `218a3f80f`, siehe `PLAN.md` §9). Behoben im Arbeitsverzeichnis, nicht abgenommen (`verify.sh` Exit 101).
+- [ ] **`N9-VECTOR-3`** (P0, neu) `search_filtered_internal`: globaler Index auf RAM-`nodes` bei geladenem mmap (`PLAN.md` V-26).

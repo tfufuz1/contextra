@@ -145,6 +145,7 @@ impl Drop for MutationGuard<'_> {
 ///
 /// `L1` `cold.save_mutex`
 /// -> `L2` `hot.write_mutex`
+/// -> `L2a` `hot.layout_lock`
 /// -> `L3` `hot.nodes`
 /// -> `L4` `hot.doc_to_node`
 /// -> `L5` `cold.deleted_nodes`
@@ -172,6 +173,13 @@ pub struct HnswHotCore {
     pub rebuild_mutex: Mutex<()>,
     /// Wird bei einer abgebrochenen mehrstufigen Graphmutation gesetzt.
     pub needs_repair: AtomicBool,
+    /// Guards the meaning of node indices (N9-VECTOR-2). Searches hold it shared from entry point
+    /// selection to result assembly; whatever renumbers nodes (rebuild swap, mmap load or removal)
+    /// holds it exclusively. Rank: after `write_mutex`, before `nodes`. Never acquired recursively.
+    pub(crate) layout_lock: RwLock<()>,
+    /// Test seam: runs once between graph traversal and result assembly of a filtered search.
+    #[cfg(test)]
+    pub(crate) after_traversal_hook: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     pub arena: HnswArena,
 }
 
@@ -334,6 +342,9 @@ impl HnswIndex {
                     rebuilding: AtomicBool::new(false),
                     rebuild_condvar: parking_lot::Condvar::new(),
                     rebuild_mutex: Mutex::new(()),
+                    layout_lock: RwLock::new(()),
+                    #[cfg(test)]
+                    after_traversal_hook: Mutex::new(None),
                     needs_repair: AtomicBool::new(false),
                     arena: HnswArena::new(),
                 },
@@ -428,6 +439,9 @@ impl HnswIndex {
                     rebuilding: AtomicBool::new(false),
                     rebuild_condvar: parking_lot::Condvar::new(),
                     rebuild_mutex: Mutex::new(()),
+                    layout_lock: RwLock::new(()),
+                    #[cfg(test)]
+                    after_traversal_hook: Mutex::new(None),
                     needs_repair: AtomicBool::new(false),
                     arena: HnswArena::new(),
                 },
@@ -791,6 +805,7 @@ impl HnswIndex {
             0
         };
 
+        let _layout = self.inner.hot.layout_lock.write();
         {
             self.inner.hot.set_entry_point(ep);
             self.inner.hot.set_ram_entry_point(None);
@@ -1190,7 +1205,10 @@ impl HnswIndex {
             let after_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
             Ok(before_bytes.saturating_sub(after_bytes))
         } else {
-            *self.inner.cold.mmap_index.write() = None;
+            {
+                let _layout = self.inner.hot.layout_lock.write();
+                *self.inner.cold.mmap_index.write() = None;
+            }
             std::fs::remove_file(path)?;
             if let Some(parent) = path.parent() {
                 if !parent.as_os_str().is_empty() {

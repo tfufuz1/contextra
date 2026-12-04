@@ -67,6 +67,9 @@ pub(super) fn validate_vector(vec: &[f32]) -> Result<()> {
     crate::distance::validate_vector(vec)
 }
 
+/// Largest supported `m`: layer 0 holds `2 * m` neighbors and its length is stored as `u8`.
+const MAX_M: usize = (u8::MAX / 2) as usize;
+
 impl HnswConfig {
     /// Validates that the configuration parameters are within acceptable bounds.
     pub fn validate(&self) -> Result<()> {
@@ -77,6 +80,12 @@ impl HnswConfig {
         }
         if self.m == 0 {
             return Err(VectorError::InvalidInput("m must be greater than 0".into()));
+        }
+        if self.m > MAX_M {
+            return Err(VectorError::InvalidInput(format!(
+                "m ({}) must be <= {MAX_M}: layer 0 neighbor counts (2 * m) are stored as u8",
+                self.m
+            )));
         }
         if self.ef_search == 0 {
             return Err(VectorError::InvalidInput(
@@ -130,7 +139,7 @@ impl HnswConfigBuilder {
 
     /// Set the number of connections per element (M).
     pub fn m(mut self, m: usize) -> Self {
-        self.config.m = m.clamp(4, 256);
+        self.config.m = m.clamp(4, MAX_M);
         self
     }
 

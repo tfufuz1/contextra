@@ -187,3 +187,32 @@ Pfade relativ zu `crates/contextra-mcp/`, außer `ext:`.
 4. Optionale Features `ollama` und `onnx` bauen mit `default = []` fehlerfrei; `mock` ist nicht im Produktionspfad aktiviert.
 5. `crates/contextra-mcp/tests/` ist auf ≤ 4 Test-Binaries konsolidiert (`R-9`); `src/` hält `0` Produktions-Panics (`R-1`) und nutzt `BTreeMap`/`BTreeSet` (`R-3`).
 6. Gates grün: `./scripts/verify.sh -p contextra-mcp --nextest`, Feature-Matrix (`--no-default-features`, `ollama`, `onnx`, `ollama,onnx`), `cargo deny check` (`0` Advisories), Python-Launcher-Tests (`python3 -m pytest crates/contextra-mcp/python/tests/`), sowie 1:1 synchronisierte `API.md`, `SPEC.md`, `PLAN.md`, `STATUS.md`.
+
+---
+
+## Nachtrag Rev. 9 (2026-12-03) — Ist-Abgleich und neue Befunde
+
+> Basis: HEAD 7cf9fa82f + uncommitteter Arbeitsbaum. Messwerte aus `evidence/bench-20261202T011303Z-b792f7f32` stammen vom älteren HEAD `b792f7f32` und sind vor einer Optimierung neu zu messen. Befunde unten sind **aus dem Code gelesen**, nicht per Test belegt; jeder beginnt mit dem roten Test. Bei Widerspruch zu den Abschnitten oben gilt für den Ist-Stand dieser Nachtrag, für Normen `docs/SPEC.md`.
+
+### Messlage
+
+- `clippy` damals rot (23); zwei Fuzz-Manifeste nicht parsebar; `stress__mcp` ohne Testzählung.
+- Umfang: ≈3 108 Zeilen.
+- Clippy 1.89.0 (2026-12-03, `--all-targets -D warnings`): nicht geprüft (hängt am roten `contextra-engine`).
+- Tests und Zeilenabdeckung am aktuellen Stand: **offen** (Messlauf bei Redaktionsschluss nicht beendet).
+
+### Neue Befunde
+
+- Stichprobe per Muster-Suche ergab keinen neuen Befund. Das ist kein Fehlerfreiheitsnachweis; es fand kein vollständiges Code-Review statt.
+
+### Messwerkzeuge
+
+- Stdio-Overhead-Bench gegen das Release-Binary (`WP-05`, p50 ≤ 0,5 ms).
+
+### Testabdeckung
+
+- E2E gegen das Binary (`F0.1`); B1/B2 aus `TASKS.md` §0 zuerst rot.
+
+### Testergebnisse 2026-12-03 (Nachtrag)
+
+- Lauf 2026-12-03: 4 rot (`mcp_test`: E2E-Demo, Max-RPC-Bytes, Slowloris, Stdio-Stabilität). Abdeckung Zeilen 73,8 %. Das Stdio-Verhalten ist damit ungeprüft, bevor `F0.4` greift.

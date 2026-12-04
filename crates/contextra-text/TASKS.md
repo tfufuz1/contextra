@@ -72,3 +72,6 @@
 ## §3 Handoffs
 - **Liefert an:** `contextra-engine` (Tombstone-treue Text-Suche, `TextErasure`), `contextra-bench` (`text_bench` DE/EN).
 - **Wartet auf:** `contextra-types` `WP-03`, `contextra-ports` `WP-03`.
+
+## Nachtrag 2026-12-03: neue Befunde (Details: `PLAN.md`, Nachtrag Rev. 9)
+- [ ] **`N9-TEXT-1`** (P1) Dekodierfehler werden zu fehlenden Treffern

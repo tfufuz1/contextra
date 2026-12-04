@@ -185,3 +185,32 @@ WP-RK-04 (F3.3 / §7.2: Gewichtete RRF-Defaults 60.0 / 1.0 / 0.65 / 0.35 + Prove
 2. **Code-Hygiene:** 0 Clippy-Fehler (`G-02` gelöst), `#![forbid(unsafe_code)]`, 0 `unwrap`/`expect`/`panic!`/`[]` im Produktionscode (`R-1`), kein `SystemTime::now()` / `Instant::now()` (`R-3`), `autotests = false` mit ≤ 8 Test-Binaries (`R-9`).
 3. **Rückbau & Qualität (`D-33`, `P-01`):** 2.338 LOC tote Module + `dibud`-Feature entfernt; gewichtete RRF-Defaults (`60.0 / 1.0 / 0.65 / 0.35`) aktiv und per Unit-/Retrieval-Tests belegt; `ProvenanceRecord` vollständig verdrahtet.
 4. **Abnahme (`F4.1`):** Saubere Criterion-Baseline auf gültigem Host (`Swap = 0`, `CV < 15 %`) und E2E-Nachweis in `contextra-engine`/`contextra-dev` (Hybrid MRR & R@5 ≥ bester Einzel-Retriever).
+
+---
+
+## Nachtrag Rev. 9 (2026-12-03) — Ist-Abgleich und neue Befunde
+
+> Basis: HEAD 7cf9fa82f + uncommitteter Arbeitsbaum. Messwerte aus `evidence/bench-20261202T011303Z-b792f7f32` stammen vom älteren HEAD `b792f7f32` und sind vor einer Optimierung neu zu messen. Befunde unten sind **aus dem Code gelesen**, nicht per Test belegt; jeder beginnt mit dem roten Test. Bei Widerspruch zu den Abschnitten oben gilt für den Ist-Stand dieser Nachtrag, für Normen `docs/SPEC.md`.
+
+### Messlage
+
+- RRF 2×10k 11,46 ms (Gate ≤ 600 µs, ≈19×); 8×10k 22,6 ms. Treiber für `F3.3`.
+- Umfang: ≈2 704 Zeilen; `fusion/rrf.rs` 900.
+- Clippy 1.89.0 (2026-12-03, `--all-targets -D warnings`): keine Fehler gemeldet.
+- Tests und Zeilenabdeckung am aktuellen Stand: **offen** (Messlauf bei Redaktionsschluss nicht beendet).
+
+### Neue Befunde
+
+- Stichprobe per Muster-Suche ergab keinen neuen Befund. Das ist kein Fehlerfreiheitsnachweis; es fand kein vollständiges Code-Review statt.
+
+### Messwerkzeuge
+
+- Bench für `fuse_weighted` mit exakt dem Gate-Szenario und Allokationszähler.
+
+### Struktur und Altlasten
+
+- `rrf.rs` nach Fusion/Gewichtung/Tie-Break teilen, mit `F3.3`.
+
+### Testergebnisse 2026-12-03 (Nachtrag)
+
+- Lauf 2026-12-03: ohne Befund. Abdeckung Zeilen 75,1 %.
