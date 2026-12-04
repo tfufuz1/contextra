@@ -1,0 +1,3 @@
+schritt,status,qualitaet,temp_vor_c,temp_peak_c,temp_nach_c,swap_io_seiten,major_faults,governor,rss_mb,gruende
+harness_synthetisch,PASS,DEGRADED,80.4,87.9,78.5,100,103,performance,15.8,leichtes Swap-Paging waehrend Messung (100 Seiten); CPU-Boost aktiv
+harness_ann_synthetisch,PASS,INVALID,78.5,100.5,95.0,1188,1449,performance,57.1,aktives Swap-Thrashing waehrend Messung (1188 Seiten); Thermik-Spitze 100.5 C >= 88.0 C; CPU-Boost aktiv

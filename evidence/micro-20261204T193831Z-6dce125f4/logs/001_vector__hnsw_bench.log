@@ -1,0 +1,428 @@
+$ cargo bench -p contextra-vector --bench hnsw_bench --locked --no-run
+   Compiling contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+    Finished `bench` profile [optimized] target(s) in 49.86s
+  Executable benches/hnsw_bench.rs (target/release/deps/hnsw_bench-34ec582cd42ba9f9)
+
+# Cooldown: {"sensor_available": true, "start_c": 92.1, "end_c": 79.1, "waited_sec": 9.1, "cooled_down": true}
+
+##### Lauf 1/3: cargo bench -p contextra-vector --bench hnsw_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot
+    Finished `bench` profile [optimized] target(s) in 0.21s
+     Running benches/hnsw_bench.rs (target/release/deps/hnsw_bench-34ec582cd42ba9f9)
+Gnuplot not found, using plotters backend
+Benchmarking HNSW_Insertion/insert_100_docs
+Benchmarking HNSW_Insertion/insert_100_docs: Warming up for 500.00 ms
+Benchmarking HNSW_Insertion/insert_100_docs: Collecting 25 samples in estimated 2.7036 s (650 iterations)
+Benchmarking HNSW_Insertion/insert_100_docs: Analyzing
+HNSW_Insertion/insert_100_docs
+                        time:   [4.2007 ms 4.3155 ms 4.4262 ms]
+                        thrpt:  [22.593 Kelem/s 23.172 Kelem/s 23.805 Kelem/s]
+Found 2 outliers among 25 measurements (8.00%)
+  1 (4.00%) low mild
+  1 (4.00%) high mild
+
+Benchmarking HNSW_Search/search_k10
+Benchmarking HNSW_Search/search_k10: Warming up for 500.00 ms
+Benchmarking HNSW_Search/search_k10: Collecting 25 samples in estimated 1.5114 s (41k iterations)
+Benchmarking HNSW_Search/search_k10: Analyzing
+HNSW_Search/search_k10  time:   [36.601 µs 101.28 µs 153.71 µs]
+Found 4 outliers among 25 measurements (16.00%)
+  4 (16.00%) high severe
+Benchmarking HNSW_Search/search_k50
+Benchmarking HNSW_Search/search_k50: Warming up for 500.00 ms
+Benchmarking HNSW_Search/search_k50: Collecting 25 samples in estimated 1.5172 s (6175 iterations)
+Benchmarking HNSW_Search/search_k50: Analyzing
+HNSW_Search/search_k50  time:   [36.683 µs 37.464 µs 38.738 µs]
+Found 4 outliers among 25 measurements (16.00%)
+  4 (16.00%) high severe
+
+Benchmarking hnsw_search_concurrent/threads_1
+Benchmarking hnsw_search_concurrent/threads_1: Warming up for 500.00 ms
+Benchmarking hnsw_search_concurrent/threads_1: Collecting 25 samples in estimated 1.5107 s (21k iterations)
+Benchmarking hnsw_search_concurrent/threads_1: Analyzing
+hnsw_search_concurrent/threads_1
+                        time:   [69.859 µs 70.729 µs 71.684 µs]
+                        thrpt:  [13.950 Kelem/s 14.139 Kelem/s 14.315 Kelem/s]
+Found 1 outliers among 25 measurements (4.00%)
+  1 (4.00%) high severe
+Benchmarking hnsw_search_concurrent/threads_2
+Benchmarking hnsw_search_concurrent/threads_2: Warming up for 500.00 ms
+Benchmarking hnsw_search_concurrent/threads_2: Collecting 25 samples in estimated 1.5215 s (16k iterations)
+Benchmarking hnsw_search_concurrent/threads_2: Analyzing
+hnsw_search_concurrent/threads_2
+                        time:   [80.185 µs 83.927 µs 88.839 µs]
+                        thrpt:  [22.513 Kelem/s 23.830 Kelem/s 24.942 Kelem/s]
+Found 6 outliers among 25 measurements (24.00%)
+  4 (16.00%) low mild
+  1 (4.00%) high mild
+  1 (4.00%) high severe
+Benchmarking hnsw_search_concurrent/threads_4
+Benchmarking hnsw_search_concurrent/threads_4: Warming up for 500.00 ms
+Benchmarking hnsw_search_concurrent/threads_4: Collecting 25 samples in estimated 1.5132 s (7800 iterations)
+Benchmarking hnsw_search_concurrent/threads_4: Analyzing
+hnsw_search_concurrent/threads_4
+                        time:   [323.20 µs 440.14 µs 571.57 µs]
+                        thrpt:  [6.9982 Kelem/s 9.0880 Kelem/s 12.376 Kelem/s]
+Found 3 outliers among 25 measurements (12.00%)
+  3 (12.00%) low severe
+Benchmarking hnsw_search_concurrent/threads_8
+Benchmarking hnsw_search_concurrent/threads_8: Warming up for 500.00 ms
+Benchmarking hnsw_search_concurrent/threads_8: Collecting 25 samples in estimated 1.5591 s (8450 iterations)
+Benchmarking hnsw_search_concurrent/threads_8: Analyzing
+hnsw_search_concurrent/threads_8
+                        time:   [181.32 µs 196.67 µs 211.52 µs]
+                        thrpt:  [37.821 Kelem/s 40.678 Kelem/s 44.121 Kelem/s]
+Found 5 outliers among 25 measurements (20.00%)
+  1 (4.00%) low severe
+  1 (4.00%) low mild
+  1 (4.00%) high mild
+  2 (8.00%) high severe
+
+Benchmarking mmap_open/open_100k_fast
+Benchmarking mmap_open/open_100k_fast: Warming up for 500.00 ms
+Benchmarking mmap_open/open_100k_fast: Collecting 25 samples in estimated 1.5388 s (12k iterations)
+Benchmarking mmap_open/open_100k_fast: Analyzing
+mmap_open/open_100k_fast
+                        time:   [154.29 µs 155.92 µs 157.36 µs]
+                        thrpt:  [320.78 GiB/s 323.75 GiB/s 327.16 GiB/s]
+Found 1 outliers among 25 measurements (4.00%)
+  1 (4.00%) high mild
+Benchmarking mmap_open/open_100k_full
+Benchmarking mmap_open/open_100k_full: Warming up for 500.00 ms
+Benchmarking mmap_open/open_100k_full: Collecting 25 samples in estimated 1.7892 s (50 iterations)
+Benchmarking mmap_open/open_100k_full: Analyzing
+mmap_open/open_100k_full
+                        time:   [34.792 ms 36.863 ms 39.080 ms]
+                        thrpt:  [1.2916 GiB/s 1.3693 GiB/s 1.4508 GiB/s]
+
+
+##### Lauf 2/3: cargo bench -p contextra-vector --bench hnsw_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot
+    Finished `bench` profile [optimized] target(s) in 0.21s
+     Running benches/hnsw_bench.rs (target/release/deps/hnsw_bench-34ec582cd42ba9f9)
+Gnuplot not found, using plotters backend
+Benchmarking HNSW_Insertion/insert_100_docs
+Benchmarking HNSW_Insertion/insert_100_docs: Warming up for 500.00 ms
+Benchmarking HNSW_Insertion/insert_100_docs: Collecting 25 samples in estimated 2.6901 s (650 iterations)
+Benchmarking HNSW_Insertion/insert_100_docs: Analyzing
+HNSW_Insertion/insert_100_docs
+                        time:   [4.5846 ms 4.7627 ms 4.9376 ms]
+                        thrpt:  [20.253 Kelem/s 20.996 Kelem/s 21.812 Kelem/s]
+Found 7 outliers among 25 measurements (28.00%)
+  3 (12.00%) low mild
+  4 (16.00%) high mild
+
+Benchmarking HNSW_Search/search_k10
+Benchmarking HNSW_Search/search_k10: Warming up for 500.00 ms
+Benchmarking HNSW_Search/search_k10: Collecting 25 samples in estimated 1.5078 s (43k iterations)
+Benchmarking HNSW_Search/search_k10: Analyzing
+HNSW_Search/search_k10  time:   [37.764 µs 40.083 µs 42.356 µs]
+Found 1 outliers among 25 measurements (4.00%)
+  1 (4.00%) high mild
+Benchmarking HNSW_Search/search_k50
+Benchmarking HNSW_Search/search_k50: Warming up for 500.00 ms
+Benchmarking HNSW_Search/search_k50: Collecting 25 samples in estimated 1.5085 s (42k iterations)
+Benchmarking HNSW_Search/search_k50: Analyzing
+HNSW_Search/search_k50  time:   [36.051 µs 36.679 µs 37.316 µs]
+
+Benchmarking hnsw_search_concurrent/threads_1
+Benchmarking hnsw_search_concurrent/threads_1: Warming up for 500.00 ms
+Benchmarking hnsw_search_concurrent/threads_1: Collecting 25 samples in estimated 1.5192 s (12k iterations)
+Benchmarking hnsw_search_concurrent/threads_1: Analyzing
+hnsw_search_concurrent/threads_1
+                        time:   [78.915 µs 82.659 µs 88.334 µs]
+                        thrpt:  [11.321 Kelem/s 12.098 Kelem/s 12.672 Kelem/s]
+Benchmarking hnsw_search_concurrent/threads_2
+Benchmarking hnsw_search_concurrent/threads_2: Warming up for 500.00 ms
+Benchmarking hnsw_search_concurrent/threads_2: Collecting 25 samples in estimated 1.5193 s (18k iterations)
+Benchmarking hnsw_search_concurrent/threads_2: Analyzing
+hnsw_search_concurrent/threads_2
+                        time:   [137.89 µs 211.65 µs 318.84 µs]
+                        thrpt:  [6.2728 Kelem/s 9.4495 Kelem/s 14.504 Kelem/s]
+Benchmarking hnsw_search_concurrent/threads_4
+Benchmarking hnsw_search_concurrent/threads_4: Warming up for 500.00 ms
+Benchmarking hnsw_search_concurrent/threads_4: Collecting 25 samples in estimated 1.5164 s (12k iterations)
+Benchmarking hnsw_search_concurrent/threads_4: Analyzing
+hnsw_search_concurrent/threads_4
+                        time:   [125.14 µs 132.18 µs 138.12 µs]
+                        thrpt:  [28.960 Kelem/s 30.263 Kelem/s 31.963 Kelem/s]
+Found 6 outliers among 25 measurements (24.00%)
+  1 (4.00%) low severe
+  3 (12.00%) high mild
+  2 (8.00%) high severe
+Benchmarking hnsw_search_concurrent/threads_8
+Benchmarking hnsw_search_concurrent/threads_8: Warming up for 500.00 ms
+Benchmarking hnsw_search_concurrent/threads_8: Collecting 25 samples in estimated 1.5517 s (7150 iterations)
+Benchmarking hnsw_search_concurrent/threads_8: Analyzing
+hnsw_search_concurrent/threads_8
+                        time:   [303.47 µs 421.64 µs 615.36 µs]
+                        thrpt:  [13.001 Kelem/s 18.974 Kelem/s 26.362 Kelem/s]
+
+Benchmarking mmap_open/open_100k_fast
+Benchmarking mmap_open/open_100k_fast: Warming up for 500.00 ms
+Benchmarking mmap_open/open_100k_fast: Collecting 25 samples in estimated 1.5023 s (77k iterations)
+Benchmarking mmap_open/open_100k_fast: Analyzing
+mmap_open/open_100k_fast
+                        time:   [19.721 µs 20.297 µs 21.011 µs]
+                        thrpt:  [2402.5 GiB/s 2486.9 GiB/s 2559.7 GiB/s]
+Found 7 outliers among 25 measurements (28.00%)
+  2 (8.00%) low mild
+  2 (8.00%) high mild
+  3 (12.00%) high severe
+Benchmarking mmap_open/open_100k_full
+Benchmarking mmap_open/open_100k_full: Warming up for 500.00 ms
+Benchmarking mmap_open/open_100k_full: Collecting 25 samples in estimated 1.7338 s (50 iterations)
+Benchmarking mmap_open/open_100k_full: Analyzing
+mmap_open/open_100k_full
+                        time:   [55.146 ms 85.293 ms 119.00 ms]
+                        thrpt:  [434.36 MiB/s 606.02 MiB/s 937.33 MiB/s]
+
+
+##### Lauf 3/3: cargo bench -p contextra-vector --bench hnsw_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot
+    Finished `bench` profile [optimized] target(s) in 0.30s
+     Running benches/hnsw_bench.rs (target/release/deps/hnsw_bench-34ec582cd42ba9f9)
+Gnuplot not found, using plotters backend
+Benchmarking HNSW_Insertion/insert_100_docs
+Benchmarking HNSW_Insertion/insert_100_docs: Warming up for 500.00 ms
+
+Warning: Unable to complete 25 samples in 1.5s. You may wish to increase target time to 1.6s, enable flat sampling, or reduce sample count to 10.
+Benchmarking HNSW_Insertion/insert_100_docs: Collecting 25 samples in estimated 1.6445 s (325 iterations)
+Benchmarking HNSW_Insertion/insert_100_docs: Analyzing
+HNSW_Insertion/insert_100_docs
+                        time:   [4.0332 ms 4.2113 ms 4.4166 ms]
+                        thrpt:  [22.642 Kelem/s 23.745 Kelem/s 24.794 Kelem/s]
+
+Benchmarking HNSW_Search/search_k10
+Benchmarking HNSW_Search/search_k10: Warming up for 500.00 ms
+Benchmarking HNSW_Search/search_k10: Collecting 25 samples in estimated 1.5036 s (40k iterations)
+Benchmarking HNSW_Search/search_k10: Analyzing
+HNSW_Search/search_k10  time:   [38.466 µs 41.553 µs 44.685 µs]
+Found 2 outliers among 25 measurements (8.00%)
+  2 (8.00%) high severe
+Benchmarking HNSW_Search/search_k50
+Benchmarking HNSW_Search/search_k50: Warming up for 500.00 ms
+Benchmarking HNSW_Search/search_k50: Collecting 25 samples in estimated 1.5044 s (40k iterations)
+Benchmarking HNSW_Search/search_k50: Analyzing
+HNSW_Search/search_k50  time:   [35.616 µs 35.915 µs 36.150 µs]
+Found 3 outliers among 25 measurements (12.00%)
+  1 (4.00%) low severe
+  1 (4.00%) low mild
+  1 (4.00%) high mild
+
+Benchmarking hnsw_search_concurrent/threads_1
+Benchmarking hnsw_search_concurrent/threads_1: Warming up for 500.00 ms
+Benchmarking hnsw_search_concurrent/threads_1: Collecting 25 samples in estimated 1.5083 s (19k iterations)
+Benchmarking hnsw_search_concurrent/threads_1: Analyzing
+hnsw_search_concurrent/threads_1
+                        time:   [78.005 µs 83.244 µs 90.291 µs]
+                        thrpt:  [11.075 Kelem/s 12.013 Kelem/s 12.820 Kelem/s]
+Benchmarking hnsw_search_concurrent/threads_2
+Benchmarking hnsw_search_concurrent/threads_2: Warming up for 500.00 ms
+Benchmarking hnsw_search_concurrent/threads_2: Collecting 25 samples in estimated 1.5035 s (19k iterations)
+Benchmarking hnsw_search_concurrent/threads_2: Analyzing
+hnsw_search_concurrent/threads_2
+                        time:   [83.227 µs 86.725 µs 90.224 µs]
+                        thrpt:  [22.167 Kelem/s 23.061 Kelem/s 24.031 Kelem/s]
+Found 1 outliers among 25 measurements (4.00%)
+  1 (4.00%) high mild
+Benchmarking hnsw_search_concurrent/threads_4
+Benchmarking hnsw_search_concurrent/threads_4: Warming up for 500.00 ms
+Benchmarking hnsw_search_concurrent/threads_4: Collecting 25 samples in estimated 1.5427 s (11k iterations)
+Benchmarking hnsw_search_concurrent/threads_4: Analyzing
+hnsw_search_concurrent/threads_4
+                        time:   [142.95 µs 145.36 µs 149.11 µs]
+                        thrpt:  [26.825 Kelem/s 27.518 Kelem/s 27.981 Kelem/s]
+Found 1 outliers among 25 measurements (4.00%)
+  1 (4.00%) high mild
+Benchmarking hnsw_search_concurrent/threads_8
+Benchmarking hnsw_search_concurrent/threads_8: Warming up for 500.00 ms
+Benchmarking hnsw_search_concurrent/threads_8: Collecting 25 samples in estimated 1.5039 s (5200 iterations)
+Benchmarking hnsw_search_concurrent/threads_8: Analyzing
+hnsw_search_concurrent/threads_8
+                        time:   [218.01 µs 238.25 µs 263.22 µs]
+                        thrpt:  [30.393 Kelem/s 33.578 Kelem/s 36.696 Kelem/s]
+
+Benchmarking mmap_open/open_100k_fast
+Benchmarking mmap_open/open_100k_fast: Warming up for 500.00 ms
+Benchmarking mmap_open/open_100k_fast: Collecting 25 samples in estimated 1.5165 s (11k iterations)
+Benchmarking mmap_open/open_100k_fast: Analyzing
+mmap_open/open_100k_fast
+                        time:   [140.05 µs 140.54 µs 141.05 µs]
+                        thrpt:  [357.87 GiB/s 359.18 GiB/s 360.44 GiB/s]
+Found 3 outliers among 25 measurements (12.00%)
+  1 (4.00%) low mild
+  1 (4.00%) high mild
+  1 (4.00%) high severe
+Benchmarking mmap_open/open_100k_full
+Benchmarking mmap_open/open_100k_full: Warming up for 500.00 ms
+Benchmarking mmap_open/open_100k_full: Collecting 25 samples in estimated 1.9250 s (50 iterations)
+Benchmarking mmap_open/open_100k_full: Analyzing
+mmap_open/open_100k_full
+                        time:   [35.307 ms 57.904 ms 84.593 ms]
+                        thrpt:  [611.03 MiB/s 892.67 MiB/s 1.4297 GiB/s]
+Found 5 outliers among 25 measurements (20.00%)
+  2 (8.00%) high mild
+  3 (12.00%) high severe
+
+
+##### Lauf 4/5: cargo bench -p contextra-vector --bench hnsw_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot
+    Finished `bench` profile [optimized] target(s) in 1.74s
+     Running benches/hnsw_bench.rs (target/release/deps/hnsw_bench-34ec582cd42ba9f9)
+Gnuplot not found, using plotters backend
+Benchmarking HNSW_Insertion/insert_100_docs
+Benchmarking HNSW_Insertion/insert_100_docs: Warming up for 500.00 ms
+Benchmarking HNSW_Insertion/insert_100_docs: Collecting 25 samples in estimated 1.5255 s (50 iterations)
+Benchmarking HNSW_Insertion/insert_100_docs: Analyzing
+HNSW_Insertion/insert_100_docs
+                        time:   [15.013 ms 19.935 ms 24.636 ms]
+                        thrpt:  [4.0591 Kelem/s 5.0162 Kelem/s 6.6608 Kelem/s]
+
+Benchmarking HNSW_Search/search_k10
+Benchmarking HNSW_Search/search_k10: Warming up for 500.00 ms
+Benchmarking HNSW_Search/search_k10: Collecting 25 samples in estimated 1.5040 s (41k iterations)
+Benchmarking HNSW_Search/search_k10: Analyzing
+HNSW_Search/search_k10  time:   [35.524 µs 38.390 µs 41.924 µs]
+Found 2 outliers among 25 measurements (8.00%)
+  1 (4.00%) high mild
+  1 (4.00%) high severe
+Benchmarking HNSW_Search/search_k50
+Benchmarking HNSW_Search/search_k50: Warming up for 500.00 ms
+Benchmarking HNSW_Search/search_k50: Collecting 25 samples in estimated 1.5090 s (41k iterations)
+Benchmarking HNSW_Search/search_k50: Analyzing
+HNSW_Search/search_k50  time:   [35.298 µs 36.071 µs 36.818 µs]
+Found 5 outliers among 25 measurements (20.00%)
+  2 (8.00%) low mild
+  2 (8.00%) high mild
+  1 (4.00%) high severe
+
+Benchmarking hnsw_search_concurrent/threads_1
+Benchmarking hnsw_search_concurrent/threads_1: Warming up for 500.00 ms
+Benchmarking hnsw_search_concurrent/threads_1: Collecting 25 samples in estimated 1.5010 s (19k iterations)
+Benchmarking hnsw_search_concurrent/threads_1: Analyzing
+hnsw_search_concurrent/threads_1
+                        time:   [72.626 µs 75.464 µs 79.773 µs]
+                        thrpt:  [12.536 Kelem/s 13.251 Kelem/s 13.769 Kelem/s]
+Benchmarking hnsw_search_concurrent/threads_2
+Benchmarking hnsw_search_concurrent/threads_2: Warming up for 500.00 ms
+Benchmarking hnsw_search_concurrent/threads_2: Collecting 25 samples in estimated 1.5646 s (5525 iterations)
+Benchmarking hnsw_search_concurrent/threads_2: Analyzing
+hnsw_search_concurrent/threads_2
+                        time:   [247.97 µs 344.72 µs 464.77 µs]
+                        thrpt:  [4.3032 Kelem/s 5.8018 Kelem/s 8.0654 Kelem/s]
+Found 6 outliers among 25 measurements (24.00%)
+  4 (16.00%) low severe
+  2 (8.00%) high mild
+Benchmarking hnsw_search_concurrent/threads_4
+Benchmarking hnsw_search_concurrent/threads_4: Warming up for 500.00 ms
+Benchmarking hnsw_search_concurrent/threads_4: Collecting 25 samples in estimated 1.5224 s (15k iterations)
+Benchmarking hnsw_search_concurrent/threads_4: Analyzing
+hnsw_search_concurrent/threads_4
+                        time:   [105.57 µs 107.21 µs 109.12 µs]
+                        thrpt:  [36.658 Kelem/s 37.311 Kelem/s 37.890 Kelem/s]
+Found 1 outliers among 25 measurements (4.00%)
+  1 (4.00%) high mild
+Benchmarking hnsw_search_concurrent/threads_8
+Benchmarking hnsw_search_concurrent/threads_8: Warming up for 500.00 ms
+Benchmarking hnsw_search_concurrent/threads_8: Collecting 25 samples in estimated 1.5549 s (6825 iterations)
+Benchmarking hnsw_search_concurrent/threads_8: Analyzing
+hnsw_search_concurrent/threads_8
+                        time:   [194.92 µs 210.96 µs 225.98 µs]
+                        thrpt:  [35.402 Kelem/s 37.922 Kelem/s 41.041 Kelem/s]
+
+Benchmarking mmap_open/open_100k_fast
+Benchmarking mmap_open/open_100k_fast: Warming up for 500.00 ms
+Benchmarking mmap_open/open_100k_fast: Collecting 25 samples in estimated 1.5416 s (10k iterations)
+Benchmarking mmap_open/open_100k_fast: Analyzing
+mmap_open/open_100k_fast
+                        time:   [74.428 µs 106.34 µs 145.60 µs]
+                        thrpt:  [346.69 GiB/s 474.67 GiB/s 678.21 GiB/s]
+Found 4 outliers among 25 measurements (16.00%)
+  4 (16.00%) low severe
+Benchmarking mmap_open/open_100k_full
+Benchmarking mmap_open/open_100k_full: Warming up for 500.00 ms
+Benchmarking mmap_open/open_100k_full: Collecting 25 samples in estimated 1.6575 s (50 iterations)
+Benchmarking mmap_open/open_100k_full: Analyzing
+mmap_open/open_100k_full
+                        time:   [32.036 ms 33.072 ms 34.285 ms]
+                        thrpt:  [1.4723 GiB/s 1.5263 GiB/s 1.5756 GiB/s]
+Found 2 outliers among 25 measurements (8.00%)
+  2 (8.00%) high mild
+
+
+##### Lauf 5/5: cargo bench -p contextra-vector --bench hnsw_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot
+    Finished `bench` profile [optimized] target(s) in 0.28s
+     Running benches/hnsw_bench.rs (target/release/deps/hnsw_bench-34ec582cd42ba9f9)
+Gnuplot not found, using plotters backend
+Benchmarking HNSW_Insertion/insert_100_docs
+Benchmarking HNSW_Insertion/insert_100_docs: Warming up for 500.00 ms
+
+Warning: Unable to complete 25 samples in 1.5s. You may wish to increase target time to 1.6s, enable flat sampling, or reduce sample count to 10.
+Benchmarking HNSW_Insertion/insert_100_docs: Collecting 25 samples in estimated 1.6020 s (325 iterations)
+Benchmarking HNSW_Insertion/insert_100_docs: Analyzing
+HNSW_Insertion/insert_100_docs
+                        time:   [4.8962 ms 5.1892 ms 5.5830 ms]
+                        thrpt:  [17.912 Kelem/s 19.271 Kelem/s 20.424 Kelem/s]
+
+Benchmarking HNSW_Search/search_k10
+Benchmarking HNSW_Search/search_k10: Warming up for 500.00 ms
+Benchmarking HNSW_Search/search_k10: Collecting 25 samples in estimated 1.5032 s (20k iterations)
+Benchmarking HNSW_Search/search_k10: Analyzing
+HNSW_Search/search_k10  time:   [78.324 µs 119.63 µs 181.49 µs]
+Benchmarking HNSW_Search/search_k50
+Benchmarking HNSW_Search/search_k50: Warming up for 500.00 ms
+Benchmarking HNSW_Search/search_k50: Collecting 25 samples in estimated 1.5112 s (37k iterations)
+Benchmarking HNSW_Search/search_k50: Analyzing
+HNSW_Search/search_k50  time:   [36.563 µs 37.122 µs 38.004 µs]
+Found 1 outliers among 25 measurements (4.00%)
+  1 (4.00%) high mild
+
+Benchmarking hnsw_search_concurrent/threads_1
+Benchmarking hnsw_search_concurrent/threads_1: Warming up for 500.00 ms
+Benchmarking hnsw_search_concurrent/threads_1: Collecting 25 samples in estimated 1.5144 s (19k iterations)
+Benchmarking hnsw_search_concurrent/threads_1: Analyzing
+hnsw_search_concurrent/threads_1
+                        time:   [73.239 µs 76.740 µs 82.147 µs]
+                        thrpt:  [12.173 Kelem/s 13.031 Kelem/s 13.654 Kelem/s]
+Benchmarking hnsw_search_concurrent/threads_2
+Benchmarking hnsw_search_concurrent/threads_2: Warming up for 500.00 ms
+Benchmarking hnsw_search_concurrent/threads_2: Collecting 25 samples in estimated 1.5049 s (16k iterations)
+Benchmarking hnsw_search_concurrent/threads_2: Analyzing
+hnsw_search_concurrent/threads_2
+                        time:   [91.641 µs 142.57 µs 227.10 µs]
+                        thrpt:  [8.8067 Kelem/s 14.028 Kelem/s 21.824 Kelem/s]
+Found 2 outliers among 25 measurements (8.00%)
+  1 (4.00%) high mild
+  1 (4.00%) high severe
+Benchmarking hnsw_search_concurrent/threads_4
+Benchmarking hnsw_search_concurrent/threads_4: Warming up for 500.00 ms
+Benchmarking hnsw_search_concurrent/threads_4: Collecting 25 samples in estimated 1.6981 s (2600 iterations)
+Benchmarking hnsw_search_concurrent/threads_4: Analyzing
+hnsw_search_concurrent/threads_4
+                        time:   [356.14 µs 489.72 µs 650.90 µs]
+                        thrpt:  [6.1453 Kelem/s 8.1679 Kelem/s 11.232 Kelem/s]
+Found 5 outliers among 25 measurements (20.00%)
+  3 (12.00%) low severe
+  2 (8.00%) high mild
+Benchmarking hnsw_search_concurrent/threads_8
+Benchmarking hnsw_search_concurrent/threads_8: Warming up for 500.00 ms
+Benchmarking hnsw_search_concurrent/threads_8: Collecting 25 samples in estimated 1.5233 s (7800 iterations)
+Benchmarking hnsw_search_concurrent/threads_8: Analyzing
+hnsw_search_concurrent/threads_8
+                        time:   [207.45 µs 214.57 µs 223.31 µs]
+                        thrpt:  [35.825 Kelem/s 37.284 Kelem/s 38.563 Kelem/s]
+
+Benchmarking mmap_open/open_100k_fast
+Benchmarking mmap_open/open_100k_fast: Warming up for 500.00 ms
+Benchmarking mmap_open/open_100k_fast: Collecting 25 samples in estimated 1.5023 s (77k iterations)
+Benchmarking mmap_open/open_100k_fast: Analyzing
+mmap_open/open_100k_fast
+                        time:   [19.142 µs 19.837 µs 20.689 µs]
+                        thrpt:  [2439.9 GiB/s 2544.6 GiB/s 2637.1 GiB/s]
+Found 1 outliers among 25 measurements (4.00%)
+  1 (4.00%) high mild
+Benchmarking mmap_open/open_100k_full
+Benchmarking mmap_open/open_100k_full: Warming up for 500.00 ms
+Benchmarking mmap_open/open_100k_full: Collecting 25 samples in estimated 2.5997 s (50 iterations)
+Benchmarking mmap_open/open_100k_full: Analyzing
+mmap_open/open_100k_full
+                        time:   [79.263 ms 115.55 ms 153.62 ms]
+                        thrpt:  [336.47 MiB/s 447.32 MiB/s 652.13 MiB/s]
+

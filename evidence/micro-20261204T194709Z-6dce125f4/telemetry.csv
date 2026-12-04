@@ -1,0 +1,2 @@
+schritt,status,qualitaet,temp_vor_c,temp_peak_c,temp_nach_c,swap_io_seiten,major_faults,governor,rss_mb,gruende
+bench__text__text_bench,PASS,INVALID,77.5,102.2,94.5,19489,19576,performance,568.4,aktives Swap-Thrashing waehrend Messung (19489 Seiten); Thermik-Spitze 102.2 C >= 88.0 C; hohe Streuung CV=130.1% > 30%; CPU-Boost aktiv

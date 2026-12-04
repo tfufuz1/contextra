@@ -1,0 +1,27 @@
+# Cooldown: {"sensor_available": true, "start_c": 78.5, "end_c": 78.5, "waited_sec": 0.0, "cooled_down": true}
+$ /home/freddy/Projekte/contextra/target/release/contextra-bench --ann
+=== Running ANN-Benchmark (Synthetic CI Version) ===
+
+ANN Synthetic Benchmark Summary:
+  Dataset          : synthetic-20k-128d
+  Vectors          : 20000 (128d)
+  Max Recall@10    : 0.9470
+  QPS at Recall 0.90: 392.2
+  Recall 0.95 nicht erreicht
+  Recall 0.99 nicht erreicht
+  Recall at 10 ef 10 : 0.2200
+  QPS ef 10 : 8090.0
+  Recall at 10 ef 50 : 0.5345
+  QPS ef 50 : 1879.6
+  Recall at 10 ef 100 : 0.7170
+  QPS ef 100 : 236.6
+  Recall at 10 ef 200 : 0.8635
+  QPS ef 200 : 691.4
+  Recall at 10 ef 400 : 0.9470
+  QPS ef 400 : 392.2
+  P50 Latency      : 1.380 ms
+  P99 Latency      : 5.551 ms
+
+Expected Baseline Thresholds:
+  - BEIR NFCorpus : NDCG@10 >= 0.25 (BM25 Baseline: ~0.32)
+  - ANN synthetic : Recall@10 >= 0.95, QPS >= 500

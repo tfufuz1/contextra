@@ -1,0 +1,8 @@
+crate,step,benchmark,laeufe,median_ns,min_ns,max_ns,mad_ns,cv_pct,mean_zu_median,durchsatz_elem_s,durchsatz_byte_s,belastbar,hinweise
+text,bench__text__text_bench,analyzer_pipeline_long_de,5,615715.111,566691.556,4779576.818,24208.091,130.12,2.34,,,nein,NICHT BELASTBAR (CV 130 %)
+text,bench__text__text_bench,analyzer_pipeline_long_en,5,345191.576,314212.635,348833.130,3641.554,4.27,1.34,,,ja,
+text,bench__text__text_bench,analyzer_pipeline_short_de,5,4297.277,4035.492,4341.721,44.445,2.96,1.00,,,ja,
+text,bench__text__text_bench,analyzer_pipeline_short_en,5,2042.159,1936.721,2078.960,36.802,2.89,1.00,,,ja,
+text,bench__text__text_bench,bm25_score_term,5,12.956,12.138,96.862,0.457,127.25,1.75,,,nein,NICHT BELASTBAR (CV 127 %)
+text,bench__text__text_bench,default_tokenizer_sample,5,3445.427,3092.949,26397.855,201.380,130.00,2.32,,,nein,NICHT BELASTBAR (CV 130 %)
+text,bench__text__text_bench,german_morph_tokenizer_sample,5,6500.514,5990.591,48820.573,432.880,128.55,1.84,,,nein,NICHT BELASTBAR (CV 129 %)

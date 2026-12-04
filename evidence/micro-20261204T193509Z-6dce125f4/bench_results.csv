@@ -1,0 +1,5 @@
+crate,step,benchmark,laeufe,median_ns,min_ns,max_ns,mad_ns,cv_pct,mean_zu_median,durchsatz_elem_s,durchsatz_byte_s,belastbar,hinweise
+vector,bench__vector__hnsw_delete_search_bench,HNSW_Delete_Search/search_k10/0pct_deleted,3,217909.206,199936.066,244206.338,17973.139,10.09,1.00,,,ja,
+vector,bench__vector__hnsw_delete_search_bench,HNSW_Delete_Search/search_k10/10pct_deleted,3,183368.292,171144.796,196478.880,12223.495,6.90,1.04,,,ja,
+vector,bench__vector__hnsw_delete_search_bench,HNSW_Delete_Search/search_k10/30pct_deleted,3,127204.477,121259.571,134994.136,5944.905,5.39,1.03,,,ja,
+vector,bench__vector__hnsw_delete_search_bench,HNSW_Delete_Search/search_k10/50pct_deleted,3,88255.869,82177.701,107970.550,6078.168,14.53,1.28,,,ja,
