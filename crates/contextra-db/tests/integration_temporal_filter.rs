@@ -146,7 +146,7 @@ async fn test_integration_temporal_filter_as_of_superseded_chunk() {
     let historical_30 = col
         .query()
         .embedding([1.0, 0.0, 0.0, 0.0])
-        .as_of(30)
+        .valid_as_of(30)
         .k(10)
         .execute()
         .await
@@ -162,7 +162,7 @@ async fn test_integration_temporal_filter_as_of_superseded_chunk() {
     let current_60 = col
         .query()
         .embedding([1.0, 0.0, 0.0, 0.0])
-        .as_of(60)
+        .valid_as_of(60)
         .k(10)
         .execute()
         .await

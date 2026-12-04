@@ -234,7 +234,7 @@ impl Contextra {
             .map(|(_, l)| l.layer().as_str().to_owned())
             .collect();
         Ok(ErasePlanSummary {
-            rules: plan.keys.rules().len() as u32,
+            rules: u32::try_from(plan.keys.rules().len()).unwrap_or(u32::MAX),
             docs,
             unprovenanced: plan.unprovenanced,
             layers,

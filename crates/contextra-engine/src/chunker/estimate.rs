@@ -88,5 +88,7 @@ pub fn estimate_tokens(text: &str) -> usize {
         tokens += 0.1;
     }
 
-    (tokens.ceil() as usize).max(1)
+    contextra_vector::casting::f64_to_usize(tokens.ceil())
+        .unwrap_or(usize::MAX)
+        .max(1)
 }

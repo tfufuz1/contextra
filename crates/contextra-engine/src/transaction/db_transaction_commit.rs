@@ -362,7 +362,7 @@ impl<S: StorageEngine, V: VectorIndex> DbTransaction<S, V> {
         };
 
         let mut committed_marker_written = false;
-        let max_retries = 3;
+        let max_retries: u32 = 3;
         for attempt in 1..=max_retries {
             let put_res = self
                 .collection
@@ -376,7 +376,7 @@ impl<S: StorageEngine, V: VectorIndex> DbTransaction<S, V> {
                 }
             }
             if attempt < max_retries {
-                tokio::time::sleep(std::time::Duration::from_millis(50 * attempt as u64)).await;
+                tokio::time::sleep(std::time::Duration::from_millis(50 * u64::from(attempt))).await;
             }
         }
 

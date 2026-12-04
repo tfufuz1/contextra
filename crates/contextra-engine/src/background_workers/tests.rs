@@ -48,7 +48,6 @@ fn test_calculate_rebuild_cooldown_exponential() {
 struct MockDegradedHnswIndex {
     connectivity_ok: std::sync::atomic::AtomicBool,
     rebuild_calls: Arc<AtomicU32>,
-    rebuild_should_restore: std::sync::atomic::AtomicBool,
 }
 
 impl OrphanCleanupIndex for MockDegradedHnswIndex {
@@ -56,9 +55,9 @@ impl OrphanCleanupIndex for MockDegradedHnswIndex {
         if self.connectivity_ok.load(Ordering::SeqCst) {
             Ok(())
         } else {
-            Err(contextra_types::ContextraError::HnswConnectivityDegraded {
-                deleted_ratio: 50.0,
-            })
+            Err(contextra_types::ContextraError::Internal(
+                "mock: connectivity degraded".into(),
+            ))
         }
     }
 
@@ -67,10 +66,8 @@ impl OrphanCleanupIndex for MockDegradedHnswIndex {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = contextra_types::Result<()>> + Send + '_>>
     {
         let calls = self.rebuild_calls.clone();
-        let should_restore = self.rebuild_should_restore.load(Ordering::SeqCst);
         Box::pin(async move {
             calls.fetch_add(1, Ordering::SeqCst);
-            if should_restore {}
             Ok(())
         })
     }
@@ -314,7 +311,6 @@ async fn test_orphan_cleanup_rebuild_backoff_and_alert() {
     let mock_index = Arc::new(MockDegradedHnswIndex {
         connectivity_ok: std::sync::atomic::AtomicBool::new(false),
         rebuild_calls: rebuild_calls.clone(),
-        rebuild_should_restore: std::sync::atomic::AtomicBool::new(false),
     });
 
     let backoff_config = OrphanCleanupBackoffConfig {
@@ -374,9 +370,6 @@ async fn test_orphan_cleanup_rebuild_backoff_and_alert() {
         "Failure counter should reach alert threshold 3"
     );
 
-    mock_index
-        .rebuild_should_restore
-        .store(true, Ordering::SeqCst);
     mock_index.connectivity_ok.store(true, Ordering::SeqCst);
 
     sleep(Duration::from_millis(50)).await;
@@ -535,10 +528,8 @@ async fn test_trigger_expiry_cleanup_deletes_expired_documents() {
     );
 
     let vec = vec![1.0, 0.0, 0.0, 0.0];
-    let now_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as u64;
+    let clock = contextra_ports::SystemClock::new();
+    let now_ms = contextra_ports::Clock::now_unix_nanos(&clock) / 1_000_000;
 
     col.insert(
         "doc1",

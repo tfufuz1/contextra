@@ -83,7 +83,7 @@ pub fn start_orphan_cleanup_worker_with_config<
                         let current_nanos = clock.monotonic_nanos();
                         let is_on_cooldown = if let Some(last_nanos) = last_rebuild_attempt_nanos {
                             let elapsed_nanos = current_nanos.saturating_sub(last_nanos);
-                            elapsed_nanos < cooldown.as_nanos() as u64
+                            u128::from(elapsed_nanos) < cooldown.as_nanos()
                         } else {
                             false
                         };

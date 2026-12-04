@@ -129,7 +129,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         for &(doc_id_str, role_str) in participants {
             let entity_id = contextra_types::EntityId::from_key(doc_id_str)?;
             let role_doc_id = contextra_types::DocId::from_key(role_str)?;
-            let role_id = contextra_graph::hyperedge::RoleId::new(role_doc_id.inner() as u32);
+            let role_id = role_id_from_doc_id(role_doc_id);
             resolved_participants.push((doc_id_str, role_id, entity_id));
         }
 
@@ -287,5 +287,29 @@ mod tests {
         assert!(
             matches!(err, contextra_types::ContextraError::InvalidInput(ref msg) if msg.contains("at least 2 participants"))
         );
+    }
+}
+
+/// `RoleId` einer Rolle: die unteren 32 Bit ihres Schlüssel-Hashes.
+///
+/// Dieses Format ist in Hyperkanten persistiert. Ein `u32::try_from` würde fast jede Rolle
+/// ablehnen; eine andere Vergabe braucht eine Migration (`WP-14`).
+fn role_id_from_doc_id(role: DocId) -> contextra_graph::hyperedge::RoleId {
+    let bytes = role.inner().to_le_bytes();
+    let mut low = [0u8; 4];
+    for (dst, src) in low.iter_mut().zip(bytes.iter()) {
+        *dst = *src;
+    }
+    contextra_graph::hyperedge::RoleId::new(u32::from_le_bytes(low))
+}
+
+#[cfg(test)]
+mod role_id_tests {
+    use super::{role_id_from_doc_id, DocId};
+
+    #[test]
+    fn role_id_keeps_the_persisted_low_32_bits() {
+        let role = DocId::from(0x1122_3344_5566_7788_u64);
+        assert_eq!(role_id_from_doc_id(role).0, 0x5566_7788);
     }
 }

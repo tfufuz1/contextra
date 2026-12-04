@@ -20,7 +20,7 @@ use contextra_types::{ContextraError, DocId, Entity, EntityId, Result, TxId};
 use contextra_vector::HnswIndex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
-use tempfile::tempdir;
+use tempfile::{tempdir, TempDir};
 
 struct FaultyStorage<S: StorageEngine> {
     inner: Arc<S>,
@@ -197,6 +197,8 @@ impl<S: StorageEngine> StorageEngine for FaultyStorage<S> {
 async fn create_faulty_collection() -> (
     Collection<FaultyStorage<LsmStorage>, HnswIndex>,
     Arc<FaultyStorage<LsmStorage>>,
+    // Hält das Datenverzeichnis bis zum Testende am Leben.
+    TempDir,
 ) {
     let dir = tempdir().unwrap();
     let lsm_config = LsmConfig {
@@ -224,7 +226,7 @@ async fn create_faulty_collection() -> (
         4,
         contextra_text::Language::English,
     );
-    (col, storage)
+    (col, storage, dir)
 }
 
 // ANCHOR[contextra-engine:TST08-001]
@@ -233,7 +235,7 @@ async fn create_faulty_collection() -> (
 /// leaving zero orphaned index entries.
 #[tokio::test]
 async fn test_storage_commit_failure_leaves_no_orphaned_index_entries() -> Result<()> {
-    let (col, storage) = create_faulty_collection().await;
+    let (col, storage, _dir) = create_faulty_collection().await;
     let tx_id = col.allocate_tx()?;
     let tx = DbTransaction::new(col.clone(), tx_id);
 
@@ -286,7 +288,7 @@ async fn test_storage_commit_failure_leaves_no_orphaned_index_entries() -> Resul
 /// recovery (`repair()`) forward-populates the index entries from storage, ensuring consistency.
 #[tokio::test]
 async fn test_crash_after_storage_commit_recovers_indices_from_storage() -> Result<()> {
-    let (col, storage) = create_faulty_collection().await;
+    let (col, storage, _dir) = create_faulty_collection().await;
 
     let doc_id = DocId::new(602);
     let tx_id = col.allocate_tx()?;
