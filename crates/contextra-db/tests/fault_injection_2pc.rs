@@ -646,7 +646,7 @@ async fn test_2d4_graph_commit_failure_post_all_three_commits() {
     );
 
     // Verify 0 phantom hits across all 4 signals!
-    // This proves that compensating transactions (compensate_text, compensate_hnsw, compensate_lsm)
+    // This proves that compensating transactions (CompensateTextAction, CompensateHnswAction, CompensateLsmAction)
     // cleanly reverted all 3 previously committed sub-engines!
     assert_4_signal_consistency(&col, "doc_2d4", false).await;
 }

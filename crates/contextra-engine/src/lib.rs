@@ -118,29 +118,6 @@ pub type ConsolidationLauncher = Arc<
         + Sync,
 >;
 
-// ANCHOR[contextra-engine:LCH-002]
-/// Registriert eine Konsolidierungs-Launcher-Funktion (deprecated: via `ContextraConfig` setzen).
-#[cfg(not(loom))]
-#[deprecated(
-    note = "Instanzgebundenen Launcher via ContextraConfig::with_consolidation_launcher setzen (P29)"
-)]
-pub fn register_consolidation_launcher<F>(_f: F)
-where
-    F: Fn(
-            Arc<Collection<LsmStorage>>,
-            std::time::Duration,
-            usize,
-            tokio_util::sync::CancellationToken,
-        ) -> tokio::task::JoinHandle<()>
-        + Send
-        + Sync
-        + 'static,
-{
-    tracing::warn!(
-        "register_consolidation_launcher is deprecated and has no effect. Set consolidation_launcher on ContextraConfig instead."
-    );
-}
-
 #[cfg(not(loom))]
 pub use fusion::{ProvenanceRecord, SearchResult, SignalContribution};
 
@@ -170,9 +147,6 @@ pub struct ContextraStats {
 }
 
 pub use contextra_ports::DriftStatusProvider;
-// ANCHOR[contextra-engine:STA-002]
-/// Alias für `ContextraStats` zur Abwärtskompatibilität.
-pub type DbStats = ContextraStats;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 // ANCHOR[contextra-engine:CMD-001]

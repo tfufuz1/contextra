@@ -90,16 +90,6 @@ impl Wal {
         Ok(entries)
     }
 
-    /// Replays the WAL and returns all entries with seq_no > since_seq_no.
-    pub async fn replay_from(&self, since_seq_no: u64) -> Result<Vec<WalEntry>> {
-        let all = self.replay().await?;
-        Ok(all
-            .into_iter()
-            .filter(|(seq, _, _)| *seq > since_seq_no)
-            .map(|(_, entry, _)| entry)
-            .collect())
-    }
-
     #[allow(clippy::type_complexity)]
     pub(crate) async fn replay_with_size_and_version(
         &self,
@@ -269,7 +259,6 @@ impl Wal {
         }
     }
 
-    #[allow(deprecated)]
     fn verify_entry_snapshot(
         &self,
         snapshot: &WalEntrySnapshot,
@@ -280,6 +269,8 @@ impl Wal {
     ) -> Result<()> {
         let verify_res = match version {
             WalVersion::V3 => verifier.verify_and_update_v3(snapshot, chunk_start_pos),
+            // Bestandsformat V2 (SPEC §3.2) bleibt lesbar.
+            #[allow(deprecated)]
             WalVersion::V2 => verifier.verify_and_update_v2(snapshot, chunk_start_pos),
             WalVersion::V4 => Ok(()), // eigener Pfad (v4::scan)
             WalVersion::V1 => {
@@ -301,6 +292,8 @@ impl Wal {
                     WalVersion::V3 => {
                         legacy_verifier.verify_and_update_v3(snapshot, chunk_start_pos)
                     }
+                    // Bestandsformat V2 (SPEC §3.2) bleibt lesbar.
+                    #[allow(deprecated)]
                     WalVersion::V2 => {
                         legacy_verifier.verify_and_update_v2(snapshot, chunk_start_pos)
                     }

@@ -30,7 +30,7 @@ Jede Zeile wurde gegen den Code geprüft. „Beleg“ nennt die geprüfte Stelle
 | `WP-R2` `StorageEngine` `(Bytes, Bytes)` | **TEIL** | `contextra-ports` `KvPair`; fauler k-Way-Merge mit `limit`-Pushdown; `register_prefix` (Phantomschutz); `tests/core/lazy_scan_merge.rs`; 13 Allokationen je 500er-Scan (vorher 1092) | **`range_scan` 1,64× `redb` (Ziel ≤ 1,5×)**; **`sstable_scan` (Stream) rund 50 % langsamer als HEAD `451136156`** |
 | `WP-P2` Zero-Copy-Lesepfad | **TEIL** | `SealedMap`-Blöcke, kein `spawn_blocking`, `multi_get_at`; `tests/core/sealed_read_path.rs`; ungecacht 1,2 µs | **`multi_get_at` k=10: 6,6 µs (Ziel ≤ 6 µs offen)** |
 | `WP-P3` Open-/Build-Latenz | **OFFEN** | Messwerte in §1 veraltet | → `WP-P3` |
-| `WP-A1` Schichtung & API | **OFFEN** | `src/kv/mod.rs` vorhanden; `src/limits.rs`, `src/health.rs` fehlen | → `WP-A1` |
+| `WP-A1` Schichtung & API | **OFFEN (teilweise)** | `src/kv/mod.rs` und Sealer-Typen entfernt; `src/limits.rs`, `src/health.rs`, `layering_guard`, Demotionen fehlen | → `WP-A1` |
 | `WP-D1` ENOSPC | **OFFEN (P2)** | `src/reserve.rs` fehlt | → `WP-D1` |
 | `N9-STORE-1` verworfene Ergebnisse | **OFFEN** | `rg 'let _ ='` in `src/` (ohne `tests/`-Verzeichnisse): ≈ 80 Stellen (Grobzählung, inkl. Inline-Tests) | → `WP-N9` |
 
@@ -337,6 +337,7 @@ Jedes Paket hat: **Ziel**, **Scope** (Create/Modify/Out-of-Scope), **Schritte**,
 
 ### `WP-A1` — Schichtung, Limits, `kv/mod.rs` · P2
 
+- **Stand 2026-12-05:** Löschung von `src/kv/mod.rs` und `RecordSealer`/`RecordAuthenticator`/`SealedEnvelope` erledigt; Rest offen.
 - **Ziel:** `S-10` schließen.
 - **Scope:** Create `src/limits.rs`, `src/health.rs`, `tests/core/layering_guard.rs`. Delete `src/kv/mod.rs`, `RecordSealer`/`RecordAuthenticator`/`SealedEnvelope` (`src/util.rs:20-74`, `src/lib.rs:90`). Modify `src/lib.rs`, `src/lsm/{engine,scan,commit}.rs`.
 - **Schritte:** Zyklen `sstable → lsm` und `util → lsm::config` über `limits`/`health` brechen; `snapshot_registry(&self) -> &Arc<SnapshotRegistry>` ergänzen; Feld `snapshot_registry`/`ssi_validator` und Tier-C-Methoden auf `pub(crate)` demoten.

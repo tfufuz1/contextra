@@ -56,28 +56,11 @@ impl TenantKeyCodec {
         .into_bytes()
     }
 
-    /// Encodes a graph entity key: `t:{tenant}:{collection}:graph:{entity}`.
-    #[inline]
-    pub fn encode_graph_key(&self, collection: &CollectionId, entity_id: u64) -> Vec<u8> {
-        format!(
-            "t:{}:{}:graph:{}",
-            self.tenant_id.inner(),
-            collection.0,
-            entity_id
-        )
-        .into_bytes()
-    }
-
     /// Globales Scan-Präfix für diesen Tenant (alle Collections): `t:{tenant}:`
     /// Cached — keine Allokation im Hot-Path.
     #[inline]
     pub fn scan_prefix(&self) -> &[u8] {
         &self.scan_prefix_cache
-    }
-
-    /// Collection-spezifisches Scan-Präfix: `t:{tenant}:{col}:`
-    pub fn collection_prefix(&self, collection: &CollectionId) -> Vec<u8> {
-        format!("t:{}:{}:", self.tenant_id.inner(), collection.0).into_bytes()
     }
 
     /// Dekodiert TenantId aus encoded Key. None bei ungültigem Format.

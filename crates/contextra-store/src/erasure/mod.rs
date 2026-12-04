@@ -845,16 +845,6 @@ impl StoreErasureKernel {
         self.pending.notify_handle()
     }
 
-    /// Liefert die aktuelle Anzahl ausstehender Pending-Delete-Pfade (§8).
-    ///
-    /// # Fehler
-    /// Keine; atomarer Lesezugriff (`Acquire`).
-    /// # Crash
-    /// Keine Seiteneffekte.
-    pub fn pending_delete_remaining(&self) -> u64 {
-        self.pending.remaining()
-    }
-
     /// Registriert Version-Collapse-Einträge (A-1) durabel im Journal und RAM (§7.2).
     ///
     /// # Fehler

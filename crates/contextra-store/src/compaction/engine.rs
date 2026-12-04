@@ -309,12 +309,6 @@ impl CompactionEngine {
         self
     }
 
-    /// Attaches a custom adaptive compaction planner.
-    pub fn with_adaptive_planner(mut self, planner: Arc<dyn AdaptiveCompactionPlanner>) -> Self {
-        self.adaptive_planner = Some(planner);
-        self
-    }
-
     /// Records a read operation for workload tracking.
     #[inline]
     pub fn record_read_op(&self) {

@@ -93,8 +93,6 @@ mod gate_model;
 pub mod loom_api;
 pub mod wal;
 
-pub use util::{RecordAuthenticator, RecordSealer, SealedEnvelope};
-
 #[cfg(not(contextra_loom))]
 pub use compaction::{
     adaptive::{

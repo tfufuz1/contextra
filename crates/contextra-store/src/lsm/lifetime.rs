@@ -104,15 +104,6 @@ impl StoreLifetime {
         Arc::clone(&self.dir_lock) as crate::util::KeepAlive
     }
 
-    /// Spawnt einen vom Nutzer gelieferten Task im Tracker (ohne Sperranteil: ein
-    /// `'static`-Future ohne `Arc<LsmStorage>` kann den Store nicht mehr berühren).
-    pub(crate) fn spawn_untethered<F>(&self, future: F)
-    where
-        F: Future<Output = ()> + Send + 'static,
-    {
-        self.tracker.spawn(future);
-    }
-
     /// Signalisiert allen Tasks das Beenden (idempotent, synchron; auch aus `Drop`).
     pub(crate) fn cancel(&self) {
         self.cancel.cancel();

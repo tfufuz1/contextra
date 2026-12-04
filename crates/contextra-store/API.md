@@ -67,12 +67,12 @@ Thread-Safety: `Send + Sync + 'static` (`Arc<LsmStorage>`). `Drop` ruft aktuell 
 ### 3.3 Weitere Tier-A-Exporte
 | Pfad | Signatur / Inhalt | Vertrag |
 |---|---|---|
-| `src/system_pressure.rs` | `PressureLevel::{Normal, Elevated, Critical}`, `SystemPressure`, `SystemPressureMonitor`, `SystemPressureSignal`, Schwellenwerte (`WAL_QUEUE_*`, `SCHEDULER_QUEUE_*`, `BLOCKING_UTIL_*`) | `watch`-Publikation; `f32 ∈ [0, 1]` |
+| `src/system_pressure.rs` | `PressureLevel::{Normal, Elevated, Critical}`, `SystemPressure`, `SystemPressureMonitor`, Schwellenwerte (`WAL_QUEUE_*`, `SCHEDULER_QUEUE_*`, `BLOCKING_UTIL_*`) | `watch`-Publikation; `f32 ∈ [0, 1]` |
 | `src/tenant_codec.rs` | `TenantKeyCodec` (`t:<tenant>:…`), `StorageEngineHandle`, `TenantScopedStorage<S>` (`impl StorageEngine`) | Strikte Tenant-Präfix-Isolation für alle Zugriffe über den Wrapper |
 | `src/compaction/**` | `CompactionConfig`, `CompactionEngine`, `MergeOperator`, `AdaptiveCompactionPlanner`, `CostBasedAdaptivePlanner`, `WorkloadMetrics*`, `CompactionStrategy`, `TtlMetadata` | `MergeOperator: Send + Sync` (fail-safe) |
 
 ### 3.4 Tier B/C-Module (Auszug)
-- `wal/**`: `Wal`, `WalConfig`, `WalEntry`, `WalOp`, `WalFaults` (nur `fault-injection`), `KeyManager`-Re-Export, `MAX_WAL_SIZE = 128 MiB`, `MAX_WAL_ENTRY_SIZE = 64 MiB`, `WAL_V3_HEADER = b"MFW3"`, `WAL_V2_HEADER = b"MFW2"`.
+- `wal/**`: `Wal`, `WalConfig`, `WalEntry`, `WalOp`, `WalFaults` (nur `fault-injection`), `KeyManager`-Re-Export, `MAX_WAL_ENTRY_SIZE = 64 MiB`, `WAL_V3_HEADER = b"MFW3"`, `WAL_V2_HEADER = b"MFW2"`.
 - `fault-injection` zusätzlich: `WalFaults::block_next_sync(Latch)` (Haltepunkt zwischen `write` und `fsync`).
 - `memtable.rs`: `MemTable`, `is_tombstone`, `is_valid_range_bounds`, `MEMTABLE_SCAN_BATCH = 256`, `MemTableVersion = (u64, Bytes, u64)`, `MemTable::{shard_for, next_batch}`, `TOMBSTONE_BIT = 1 << 63`. Entfernt mit `WP-M2` (DEC-48): `RESERVED_PREFIXES`, `is_in_hash_band`.
 - `sstable/**`: `SstableReader`, `SstableBuilder`, `BlockBuilder`, `SstableMetadata`, `SstableStream`, `BloomFilter`, `BlockCache`, `SSTABLE_MAGIC_MFSX = 0x5853_464D`, `SSTABLE_MAGIC_LEGACY = 0x4D46_5354`.

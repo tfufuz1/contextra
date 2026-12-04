@@ -99,27 +99,6 @@ impl From<&StoredDocument> for StoredDocumentMeta {
     }
 }
 
-/// Parses an LLM response string into an f32 importance score in `[0.0, 1.0]`.
-#[deprecated(note = "Parsing LLM responses should happen outside contextra-db")]
-pub fn parse_importance_score(response: &str) -> f32 {
-    for token in response.split_whitespace() {
-        if let Ok(val) = token.parse::<f32>() {
-            if val.is_finite() {
-                return val.clamp(0.0, 1.0);
-            }
-        }
-        let trimmed = token.trim_matches(|c: char| !c.is_ascii_digit() && c != '.');
-        if !trimmed.is_empty() {
-            if let Ok(val) = trimmed.parse::<f32>() {
-                if val.is_finite() {
-                    return val.clamp(0.0, 1.0);
-                }
-            }
-        }
-    }
-    0.5
-}
-
 /// Computes a non-LLM heuristic baseline importance score based on text length and character entropy.
 pub fn compute_default_importance(text_opt: Option<&str>) -> contextra_types::ImportanceScore {
     let text = match text_opt {

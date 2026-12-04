@@ -70,16 +70,6 @@ pub fn start_expiry_cleanup_worker<S: StorageEngine>(
     })
 }
 
-/// Deprecated legacy alias for `start_expiry_cleanup_worker`.
-#[deprecated(note = "use start_expiry_cleanup_worker instead")]
-pub fn start_expiry_reaper<S: StorageEngine>(
-    collection: Arc<Collection<S>>,
-    interval: Duration,
-    cancel_token: tokio_util::sync::CancellationToken,
-) -> tokio::task::JoinHandle<()> {
-    start_expiry_cleanup_worker(collection, interval, cancel_token)
-}
-
 /// Starts a background task for decay-controller-driven importance-score eviction.
 /// Nur aktiv wenn `background-maintenance` Feature-Flag gesetzt.
 #[cfg(feature = "background-maintenance")]
@@ -106,16 +96,4 @@ pub fn start_decay_cleanup_worker<S: StorageEngine, V: VectorIndex>(
             }
         }
     })
-}
-
-/// Deprecated legacy alias for `start_decay_cleanup_worker`.
-#[cfg(feature = "background-maintenance")]
-#[deprecated(note = "use start_decay_cleanup_worker instead")]
-pub fn start_thermostat_reaper<S: StorageEngine, V: VectorIndex>(
-    collection: Arc<Collection<S, V>>,
-    decay_config: DecayControllerConfig,
-    interval: Duration,
-    cancel_token: tokio_util::sync::CancellationToken,
-) -> tokio::task::JoinHandle<()> {
-    start_decay_cleanup_worker(collection, decay_config, interval, cancel_token)
 }

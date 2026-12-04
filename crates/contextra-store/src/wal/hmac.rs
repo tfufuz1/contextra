@@ -354,7 +354,7 @@ impl Wal {
 
             match link_res {
                 Ok(()) => {
-                    crate::util::fsync_parent_dir(&key_path).await?;
+                    crate::util::sync_parent_dir(&key_path).await?;
                     Ok(key)
                 }
                 Err(_) => read_key_file(&key_path).await,
@@ -463,7 +463,7 @@ impl Wal {
             )));
         }
 
-        crate::util::fsync_parent_dir(&marker_path).await?;
+        crate::util::sync_parent_dir(&marker_path).await?;
         Ok(())
     }
 
@@ -583,7 +583,7 @@ impl Wal {
 
             match link_res {
                 Ok(()) => {
-                    crate::util::fsync_parent_dir(&uuid_path).await?;
+                    crate::util::sync_parent_dir(&uuid_path).await?;
                     Ok(bytes)
                 }
                 Err(_) => read_uuid_file(&uuid_path).await,

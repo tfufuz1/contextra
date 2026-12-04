@@ -118,13 +118,5 @@ pub const MAX_VALUE_SIZE: usize = 134_217_728;
 /// Maximum batch size for `delete_many` operations (10,000 items).
 pub const MAX_BATCH_SIZE: usize = 10_000;
 
-/// Maximum factor for internal merge set size relative to limit in bounded scans.
-pub const MAX_INTERNAL_MERGE_ENTRIES_FACTOR: usize = 8;
-
 /// Maximum batch size for group commits (1,000 transactions).
 pub const MAX_GROUP_COMMIT_BATCH_SIZE: usize = 1_000;
-
-/// Minimum surviving entry threshold required to rebuild a new SSTable during rollback.
-/// Below this threshold (1..7 entries), surviving entries from a spanning SSTable are inserted
-/// directly into the MemTable instead of allocating a full new SSTable/manifest pipeline.
-pub const MIN_ENTRIES_FOR_SSTABLE_REBUILD: usize = 8;

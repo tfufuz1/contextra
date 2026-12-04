@@ -8,7 +8,6 @@ use crate::io_seam::StoreIo;
 use contextra_types::ErasureError;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use tokio::sync::{Mutex, Notify};
 
@@ -23,7 +22,6 @@ pub(crate) struct PendingDelete {
     state: Mutex<PendingState>,
     notify: Arc<Notify>,
     retry_limit: u32,
-    remaining_count: AtomicU64,
 }
 
 struct PendingState {
@@ -65,7 +63,6 @@ impl PendingDelete {
         } else {
             BTreeSet::new()
         };
-        let rem = entries.len() as u64;
         Ok(Self {
             io,
             data_dir,
@@ -76,12 +73,7 @@ impl PendingDelete {
             }),
             notify: Arc::new(Notify::new()),
             retry_limit,
-            remaining_count: AtomicU64::new(rem),
         })
-    }
-
-    pub fn remaining(&self) -> u64 {
-        self.remaining_count.load(Ordering::Acquire)
     }
 
     pub fn notify_handle(&self) -> Arc<Notify> {
@@ -191,8 +183,6 @@ impl PendingDelete {
                 .write_atomic(&self.list_path, encoded)
                 .await
                 .map_err(|e| ErasureError::Io(e.to_string()))?;
-            self.remaining_count
-                .store(st.entries.len() as u64, Ordering::Release);
         }
 
         self.drain_pending().await
@@ -202,7 +192,6 @@ impl PendingDelete {
     pub async fn drain_pending(&self) -> Result<u32, ErasureError> {
         let mut st = self.state.lock().await;
         if st.entries.is_empty() {
-            self.remaining_count.store(0, Ordering::Release);
             return Ok(0);
         }
 
@@ -261,8 +250,6 @@ impl PendingDelete {
             .write_atomic(&self.list_path, encoded)
             .await
             .map_err(|e| ErasureError::Io(e.to_string()))?;
-        self.remaining_count
-            .store(st.entries.len() as u64, Ordering::Release);
 
         Ok(removed_count)
     }
@@ -296,6 +283,6 @@ mod tests {
         let removed = pdl.remove_after_commit(&[f1.clone(), f2]).await.unwrap();
         assert_eq!(removed, 2);
         assert!(!f1.exists());
-        assert_eq!(pdl.remaining(), 0);
+        assert!(pdl.state.lock().await.entries.is_empty());
     }
 }

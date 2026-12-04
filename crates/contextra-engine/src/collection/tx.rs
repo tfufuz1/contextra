@@ -11,15 +11,6 @@ use contextra_types::{Result, TxId};
 use std::sync::atomic::Ordering;
 
 impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
-    /// Generates and returns the next sequential transaction ID for this collection.
-    #[deprecated(
-        since = "0.1.0",
-        note = "Use `allocate_tx()` instead — both methods are functionally identical, `allocate_tx()` is the canonical public API."
-    )]
-    pub fn next_tx(&self) -> Result<TxId> {
-        self.allocate_tx()
-    }
-
     /// Allokiert eine eindeutige, atomar inkrementierte Transaction-ID.
     /// Externe Crates verwenden diese Methode statt eigener TxId-Generierung.
     /// Verhindert TxId-Kollisionen bei paralleler Ingestion (EMBED_CONCURRENCY > 1).
