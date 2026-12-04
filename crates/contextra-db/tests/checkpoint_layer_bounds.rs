@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::indexing_slicing, clippy::unwrap_used)] // Testcode
 //! # Checkpoint-Schichtgrenzen-Tests
 //!
 //! Überprüft Schichtgrenzen und Snapshot-Konsistenz bei Checkpoint-Erstellung.

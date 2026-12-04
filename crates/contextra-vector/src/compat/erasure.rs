@@ -266,8 +266,8 @@ impl ErasureLayer for HnswErasure {
         Box::pin(async move {
             let docs = self.scoped_docs(scope)?;
             let pending_docs: Vec<crate::types::DocId> = {
-                let doc_map = self.index.inner.hot.doc_to_node.read();
                 let nodes = self.index.inner.hot.nodes.read();
+                let doc_map = self.index.inner.hot.doc_to_node.read();
                 docs.iter()
                     .copied()
                     .filter(|d| {

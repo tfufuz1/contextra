@@ -34,6 +34,7 @@ pub(crate) mod seq_log;
 pub mod staging;
 pub(crate) mod types;
 mod vector_index_impl;
+mod view;
 
 #[cfg(test)]
 mod tests;

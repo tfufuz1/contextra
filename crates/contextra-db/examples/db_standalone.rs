@@ -9,7 +9,7 @@ use tempfile::TempDir;
 
 #[tokio::main]
 async fn main() -> contextra_types::Result<()> {
-    let tmp_dir = TempDir::new().map_err(|e| contextra_types::ContextraError::Io(e))?;
+    let tmp_dir = TempDir::new().map_err(contextra_types::ContextraError::Io)?;
     let config = ContextraConfig {
         dimension: 4,
         max_elements: 1_000,

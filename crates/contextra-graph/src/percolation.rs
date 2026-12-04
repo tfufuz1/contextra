@@ -5,7 +5,7 @@
 //! Re-Bonding ist eine seltene, asynchrone Background-Operation.
 
 use contextra_types::EntityId;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Konfiguration für den Perkolations-Gesundheitsmonitor.
 ///
@@ -74,60 +74,44 @@ fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
     dot / (norm_a.sqrt() * norm_b.sqrt())
 }
 
+/// Prüft über den Nachbarschafts-Cache, ob die Kante `from -> to` existiert.
+/// Ein Fehler beim Lesen der Nachbarn zählt wie bisher als leere Nachbarschaft.
+async fn has_direct_edge<G: contextra_ports::GraphIndex>(
+    graph: &G,
+    cache: &mut BTreeMap<EntityId, BTreeSet<EntityId>>,
+    from: EntityId,
+    to: EntityId,
+) -> bool {
+    if let std::collections::btree_map::Entry::Vacant(e) = cache.entry(from) {
+        let neighbors = graph.neighbors(from).await.unwrap_or_default();
+        e.insert(neighbors.into_iter().collect());
+    }
+    cache.get(&from).is_some_and(|n| n.contains(&to))
+}
+
 /// Findet Kandidaten-Paare für Re-Bonding.
 /// Gibt `(EntityId, EntityId, similarity)`-Tupel zurück, sortiert absteigend nach Similarity.
 pub async fn find_rebonding_candidates<G: contextra_ports::GraphIndex>(
     graph: &G,
-    embeddings: &HashMap<EntityId, Vec<f32>>,
+    embeddings: &BTreeMap<EntityId, Vec<f32>>,
     config: &PercolationConfig,
 ) -> Vec<(EntityId, EntityId, f32)> {
     let mut candidates = Vec::new();
-    let nodes: Vec<EntityId> = embeddings.keys().copied().collect();
-    let n = nodes.len();
-
-    if n < 2 {
-        return candidates;
-    }
 
     // Cache neighbors for visited nodes to avoid repeated async calls
-    let mut neighbors_cache: HashMap<EntityId, std::collections::HashSet<EntityId>> =
-        HashMap::new();
+    let mut neighbors_cache: BTreeMap<EntityId, BTreeSet<EntityId>> = BTreeMap::new();
 
-    for i in 0..n {
-        for j in (i + 1)..n {
-            let id1 = nodes[i];
-            let id2 = nodes[j];
-
-            let emb1 = &embeddings[&id1];
-            let emb2 = &embeddings[&id2];
-
+    for (i, (&id1, emb1)) in embeddings.iter().enumerate() {
+        for (&id2, emb2) in embeddings.iter().skip(i + 1) {
             let sim = cosine_similarity(emb1, emb2);
             if sim <= config.rebonding_similarity {
                 continue;
             }
 
             // Check if a direct edge already exists in either direction
-            if let std::collections::hash_map::Entry::Vacant(e) = neighbors_cache.entry(id1) {
-                if let Ok(nbrs) = graph.neighbors(id1).await {
-                    e.insert(nbrs.into_iter().collect());
-                } else {
-                    e.insert(std::collections::HashSet::new());
-                }
-            }
-
-            if neighbors_cache[&id1].contains(&id2) {
-                continue;
-            }
-
-            if let std::collections::hash_map::Entry::Vacant(e) = neighbors_cache.entry(id2) {
-                if let Ok(nbrs) = graph.neighbors(id2).await {
-                    e.insert(nbrs.into_iter().collect());
-                } else {
-                    e.insert(std::collections::HashSet::new());
-                }
-            }
-
-            if neighbors_cache[&id2].contains(&id1) {
+            if has_direct_edge(graph, &mut neighbors_cache, id1, id2).await
+                || has_direct_edge(graph, &mut neighbors_cache, id2, id1).await
+            {
                 continue;
             }
 
@@ -228,7 +212,7 @@ mod tests {
         graph.insert_edge_direct(id1, id2, 1.0).await.unwrap();
         graph.commit(tx).await.unwrap();
 
-        let mut embeddings = HashMap::new();
+        let mut embeddings = BTreeMap::new();
         // 1 & 2: sim 0.8 (> 0.75), but connected via edge
         embeddings.insert(id1, vec![1.0, 0.0, 0.0]);
         embeddings.insert(id2, vec![0.8, 0.6, 0.0]);
@@ -272,12 +256,12 @@ mod tests {
         let graph = Arc::new(CsrGraph::new());
         let config = PercolationConfig::default();
 
-        let empty_embeddings = HashMap::new();
+        let empty_embeddings = BTreeMap::new();
         let candidates =
             find_rebonding_candidates(graph.as_ref(), &empty_embeddings, &config).await;
         assert!(candidates.is_empty());
 
-        let mut single_embedding = HashMap::new();
+        let mut single_embedding = BTreeMap::new();
         single_embedding.insert(EntityId::new(1), vec![1.0, 0.0]);
         let candidates_single =
             find_rebonding_candidates(graph.as_ref(), &single_embedding, &config).await;
@@ -289,7 +273,7 @@ mod tests {
     async fn test_find_rebonding_candidates_max_new_edges_truncation() {
         let graph = Arc::new(CsrGraph::new());
 
-        let mut embeddings = HashMap::new();
+        let mut embeddings = BTreeMap::new();
         embeddings.insert(EntityId::new(1), vec![1.0, 0.0]);
         embeddings.insert(EntityId::new(2), vec![0.9, 0.1]);
         embeddings.insert(EntityId::new(3), vec![0.95, 0.05]);

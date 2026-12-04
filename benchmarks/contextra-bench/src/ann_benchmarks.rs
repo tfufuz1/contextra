@@ -1,6 +1,13 @@
 // FILE-CONTEXT
 // STAND: 2026-09-15
 // ZWECK: ANN-Benchmarks kompatible Evaluation für Contextra HNSW-Index.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    clippy::indexing_slicing,
+    clippy::unnecessary_cast
+)] // Mess-/Eval-Werkzeug, kein Produktionspfad
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -177,9 +184,7 @@ pub async fn run_ann_benchmark(
             let tx = TxId(chunk_no as u64 + 1);
             for (offset, vec) in chunk.iter().enumerate() {
                 let idx = chunk_no * 5_000 + offset;
-                index
-                    .insert(tx, DocId::new(idx as u64), vec)
-                    .await?;
+                index.insert(tx, DocId::new(idx as u64), vec).await?;
             }
             index.commit(tx).await?;
         }

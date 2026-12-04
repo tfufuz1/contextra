@@ -119,6 +119,7 @@ pub fn run_regression_gate(
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)] // Testcode
 mod tests {
     use super::*;
 

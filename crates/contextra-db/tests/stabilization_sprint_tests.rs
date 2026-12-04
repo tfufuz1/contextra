@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::unwrap_used)] // Testcode
 //! # Stabilisierungs-Sprint-Tests
 //!
 //! Umfassende Regressionstests für stabilisierte Systemkomponenten.

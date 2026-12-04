@@ -65,11 +65,18 @@ pub struct ComparisonMatrixReport {
     pub rows: Vec<StrategyMatrixRow>,
 }
 
+/// Verengt `f64` auf `f32` ohne `as`-Cast (gleiche Rundung wie serde).
+fn f64_to_f32(v: f64) -> f32 {
+    use serde::de::{value::F64Deserializer, IntoDeserializer};
+    let de: F64Deserializer<serde::de::value::Error> = v.into_deserializer();
+    f32::deserialize(de).unwrap_or_default()
+}
+
 /// Konvertiert interne `RankedResult` in `contextra_rank::ScoredItem`
 pub fn to_rank_items(results: &[RankedResult]) -> Vec<ScoredItem> {
     results
         .iter()
-        .map(|r| ScoredItem::new(r.doc_id.clone(), r.score as f32))
+        .map(|r| ScoredItem::new(r.doc_id.clone(), f64_to_f32(r.score)))
         .collect()
 }
 
@@ -90,7 +97,7 @@ pub fn to_search_results(results: &[RankedResult]) -> Vec<SearchResult> {
         .iter()
         .map(|r| SearchResult {
             id: r.doc_id.clone(),
-            score: r.score as f32,
+            score: f64_to_f32(r.score),
             metadata: None,
             matched_signals: Vec::new(),
             provenance: None,
@@ -129,6 +136,7 @@ pub fn fuse_via_rank_score_normalized(
 }
 
 #[cfg(test)]
+#[allow(clippy::expect_used, clippy::indexing_slicing)] // Testcode
 mod tests {
     use super::*;
 

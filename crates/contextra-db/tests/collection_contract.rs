@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::indexing_slicing, clippy::unwrap_used)] // Testcode
 //! Higher-level contract tests for Collection API (Batch operations & Scanning).
 //!
 //! AUDIT:2026-05-23 STATUS:VERIFIED (Phase 2 Remediation)

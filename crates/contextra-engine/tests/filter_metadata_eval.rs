@@ -61,7 +61,7 @@ async fn test_filter_metadata_expression_evaluation_and_error_paths() -> context
     };
     let res_eq = col
         .query()
-        .vector(&query_vec)
+        .vector(query_vec)
         .filter(expr_eq)
         .execute()
         .await?;
@@ -82,7 +82,7 @@ async fn test_filter_metadata_expression_evaluation_and_error_paths() -> context
     );
     let res_and = col
         .query()
-        .vector(&query_vec)
+        .vector(query_vec)
         .filter(expr_and)
         .execute()
         .await?;
@@ -97,7 +97,7 @@ async fn test_filter_metadata_expression_evaluation_and_error_paths() -> context
     };
     let res_in = col
         .query()
-        .vector(&query_vec)
+        .vector(query_vec)
         .filter(expr_in)
         .execute()
         .await?;
@@ -114,7 +114,7 @@ async fn test_filter_metadata_expression_evaluation_and_error_paths() -> context
     }));
     let res_not = col
         .query()
-        .vector(&query_vec)
+        .vector(query_vec)
         .filter(expr_not_hobby)
         .execute()
         .await?;

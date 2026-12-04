@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::indexing_slicing)] // Testcode
 //! # Multi-Step Rewriter mit verschiedenen Modalitäten
 //!
 //! Testet die Generierung multimodaler Sub-Queries (Text, Vektor, Graph) im Multi-Step-Zyklus.

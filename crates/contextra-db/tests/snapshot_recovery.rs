@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::unwrap_used)] // Testcode
 //! BL-01-DB-001 — Snapshot Recovery Integration Tests.
 //!
 //! Verifies the full snapshot lifecycle: create → insert → snapshot →

@@ -165,7 +165,7 @@ proptest! {
             // Tx1 reads
             let v1_k1 = init1;
             let v1_k2 = init2;
-            if read1_k1 || (!read1_k1 && !read1_k2) {
+            if read1_k1 || !read1_k2 {
                 col.get_tracked(tx1.tx_id, "k1").await.unwrap();
             }
             if read1_k2 {
@@ -176,7 +176,7 @@ proptest! {
             if read2_k1 {
                 col.get_tracked(tx2.tx_id, "k1").await.unwrap();
             }
-            if read2_k2 || (!read2_k1 && !read2_k2) {
+            if read2_k2 || !read2_k1 {
                 col.get_tracked(tx2.tx_id, "k2").await.unwrap();
             }
 

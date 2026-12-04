@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods, clippy::expect_used)] // Testcode
 //! # Backpressure- und Überlastschutz-Tests
 //!
 //! Testet das Verhalten der Datenbank unter hoher Last und die Aktivierung von Gegendruck-Mechanismen.

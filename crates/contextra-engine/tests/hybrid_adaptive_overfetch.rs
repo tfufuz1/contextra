@@ -57,7 +57,7 @@ async fn test_adaptive_overfetch_1_percent_selectivity() {
     let (col, _dir) = create_test_collection("overfetch_col").await;
 
     // Populate 300 documents, where exactly 3 documents (1% selectivity) match target=true
-    let mut matching_doc_ids = std::collections::HashSet::new();
+    let mut matching_doc_ids = std::collections::BTreeSet::new();
     for i in 1..=300 {
         let id = format!("doc-{:03}", i);
         let is_target = i % 100 == 0; // 3 target docs: doc-100, doc-200, doc-300 (~1% selectivity)

@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::indexing_slicing)] // Testcode
 //! Stress tests for Contextra database orchestrator.
 
 use contextra_db::{Contextra, ContextraConfig, DistanceMetric};

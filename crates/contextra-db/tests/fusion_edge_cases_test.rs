@@ -1,3 +1,9 @@
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::unreachable,
+    clippy::unwrap_used
+)] // Testcode
 //! # Randfälle bei Multi-Signal-Fusion
 //!
 //! Testet extreme Eingaben, leere Teillisten und Score-Grenzwerte in der RRF-Fusion.
@@ -38,7 +44,7 @@ use proptest::prelude::*;
 /// - doc1: 0.9 * 1.3 = 1.17
 /// - doc4: 0.7 * 1.3 = 0.91
 /// - doc2: 0.5 * 1.3 = 0.65
-/// Non-finite scores:
+///   Non-finite scores:
 /// - doc3: NaN * 1.3 = NaN
 /// - doc5: NaN * 1.3 = NaN
 ///
@@ -228,7 +234,7 @@ fn test_infinity_score_handling() {
 /// Extended with doc_c:
 /// - Set 3 (Graph, weight 1.0): doc_c at rank 0
 /// - Set 4 (Text, weight 1.0): doc_c at rank 0
-/// Score for doc_c: 1/61 + 1/61 = 2/61 ≈ 0.032786885
+///   Score for doc_c: 1/61 + 1/61 = 2/61 ≈ 0.032786885
 ///
 /// Score Tie-Break: doc_b score (2/61) == doc_c score (2/61).
 /// Secondary tie-break rule: id.cmp().
@@ -515,20 +521,20 @@ fn test_k_parameter_very_large_score_convergence() {
 /// - doc_v0 (rank 0 in vector): 0.5 / (60 + 0 + 1) = 0.5 / 61 ≈ 0.008196721
 /// - doc_t0 (rank 0 in text): 0.3 / (60 + 0 + 1) = 0.3 / 61 ≈ 0.004918033
 /// - doc_g0 (rank 0 in graph): 0.2 / (60 + 0 + 1) = 0.2 / 61 ≈ 0.003278689
-/// Expected order: ["doc_v0", "doc_t0", "doc_g0"]
+///   Expected order: ["doc_v0", "doc_t0", "doc_g0"]
 ///
 /// Hand-calculated Config B: [0.2, 0.7, 0.1]
 /// - doc_v0: 0.2 / 61 ≈ 0.003278689
 /// - doc_t0: 0.7 / 61 ≈ 0.011475410
 /// - doc_g0: 0.1 / 61 ≈ 0.001639344
-/// Expected order: ["doc_t0", "doc_v0", "doc_g0"]
+///   Expected order: ["doc_t0", "doc_v0", "doc_g0"]
 ///
 /// Hand-calculated Config C: [0.1, 0.1, 0.8]
 /// - doc_v0: 0.1 / 61 ≈ 0.001639344
 /// - doc_t0: 0.1 / 61 ≈ 0.001639344
 /// - doc_g0: 0.8 / 61 ≈ 0.013114754
-/// Equal score between doc_v0 and doc_t0 (0.1/61). Tie-break ID: "doc_t0" < "doc_v0".
-/// Expected order: ["doc_g0", "doc_t0", "doc_v0"]
+///   Equal score between doc_v0 and doc_t0 (0.1/61). Tie-break ID: "doc_t0" < "doc_v0".
+///   Expected order: ["doc_g0", "doc_t0", "doc_v0"]
 #[test]
 fn test_replicator_weight_sum_invariant_concrete_configs() {
     let make_set = |id: &str| {

@@ -7,6 +7,7 @@ use crate::types::MetricsSink;
 use crate::types::Rng;
 use crate::types::TxId;
 use parking_lot::Mutex;
+use std::sync::Arc;
 
 fn test_config(dim: usize) -> HnswConfig {
     HnswConfig {
@@ -342,6 +343,13 @@ async fn test_hnsw_rebuild_exponential_backoff_and_alarm() {
         "rebuild must be required due to high deletion ratio"
     );
 
+    // Commit 2 already started a background rebuild. While it runs, an explicit
+    // `rebuild()` is a silent no-op, so wait for it and then leave its cooldown.
+    while index.rebuild_count() == 0 || index.rebuild_status() == RebuildStatus::Running {
+        std::thread::yield_now();
+    }
+    clock.advance_nanos(1_000_000_000);
+
     // First rebuild attempt -> succeeds
     index.rebuild().expect("first rebuild must succeed");
 
@@ -619,4 +627,155 @@ async fn test_filtered_search_resolves_mmap_and_ram_candidates() {
         hits.iter().map(|h| h.doc_id).collect::<Vec<_>>(),
         vec![DocId::from(101u64)]
     );
+}
+
+// ── V-04: no read lock may be acquired twice by one search ────────────────────
+// parking_lot blocks new readers while a writer is queued, so a recursive read
+// deadlocks as soon as a writer arrives between the two acquisitions.
+
+/// Spawns a writer and returns once it is queued behind the caller's read guard.
+fn queue_writer<T: 'static + Send + Sync>(
+    index: &Arc<HnswIndex>,
+    lock: fn(&HnswIndex) -> &parking_lot::RwLock<T>,
+) -> std::thread::JoinHandle<()> {
+    let owner = Arc::clone(index);
+    let writer = std::thread::spawn(move || {
+        let _guard = lock(&owner).write();
+    });
+    while !writer.is_finished() && lock(index).try_read().is_some() {
+        std::thread::yield_now();
+    }
+    writer
+}
+
+async fn lock_test_index(dir: &std::path::Path) -> Arc<HnswIndex> {
+    let path = dir.join("v04.hnsw");
+    let saved = HnswIndex::try_new(test_config(4)).expect("index");
+    for i in 0..32u64 {
+        let tx = TxId::new(i + 1);
+        saved
+            .insert_core(tx, DocId::from(i), &[i as f32, 1.0, 0.0, 0.0])
+            .await
+            .expect("insert");
+        saved.commit_core(tx).await.expect("commit");
+    }
+    saved.save(&path).expect("save");
+    let index = Arc::new(HnswIndex::try_new(test_config(4)).expect("index"));
+    index.load_mmap(&path).expect("load mmap");
+    index
+}
+
+/// Fails instead of hanging when the search deadlocks.
+fn within_deadline(name: &str, search: impl FnOnce() + Send + 'static) {
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        search();
+        let _ = done_tx.send(());
+    });
+    done_rx
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .unwrap_or_else(|_| panic!("{name}: deadlock or panic with a queued writer"));
+}
+
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("runtime")
+        .block_on(future)
+}
+
+#[tokio::test]
+async fn test_search_does_not_relock_mmap_while_writer_waits() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let index = lock_test_index(dir.path()).await;
+    within_deadline("search", move || {
+        let probe = Arc::clone(&index);
+        let (tx, rx) = std::sync::mpsc::channel();
+        *index.inner.hot.before_traversal_hook.lock() = Some(Box::new(move || {
+            tx.send(queue_writer(&probe, |i| &i.inner.cold.mmap_index))
+                .expect("send");
+        }));
+        let hits = block_on(index.search_core(&[3.0, 1.0, 0.0, 0.0], 3)).expect("search");
+        assert_eq!(hits.len(), 3);
+        rx.recv().expect("hook ran").join().expect("writer");
+    });
+}
+
+#[tokio::test]
+async fn test_adaptive_search_does_not_relock_nodes_while_writer_waits() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let index = lock_test_index(dir.path()).await;
+    within_deadline("search_adaptive_with_stats", move || {
+        let probe = Arc::clone(&index);
+        let writer = Mutex::new(None);
+        let queued = std::sync::atomic::AtomicBool::new(false);
+        let slot = Arc::new(writer);
+        let slot_in_filter = Arc::clone(&slot);
+        // The filter first runs while the search already holds `nodes`.
+        let filter = move |_: DocId| {
+            if !queued.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                *slot_in_filter.lock() = Some(queue_writer(&probe, |i| &i.inner.hot.nodes));
+            }
+            true
+        };
+        let policy = AdaptiveEfPolicy::default();
+        let hits = block_on(index.search_adaptive_filtered(
+            &[3.0, 1.0, 0.0, 0.0],
+            3,
+            &policy,
+            Some(&filter),
+        ))
+        .expect("search");
+        assert_eq!(hits.len(), 3);
+        let handle = slot.lock().take().expect("writer queued");
+        handle.join().expect("writer");
+    });
+}
+
+#[tokio::test]
+async fn test_acorn_search_does_not_relock_while_writer_waits() {
+    use crate::acorn::FilteredIndex;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let index = lock_test_index(dir.path()).await;
+    within_deadline("search_knn_acorn", move || {
+        // The descent over upper layers only exists with `max_layer > 0`.
+        assert!(
+            index
+                .inner
+                .hot
+                .max_layer
+                .load(std::sync::atomic::Ordering::SeqCst)
+                > 0
+        );
+        let probe = Arc::clone(&index);
+        let (tx, rx) = std::sync::mpsc::channel();
+        *index.inner.hot.before_traversal_hook.lock() = Some(Box::new(move || {
+            tx.send(queue_writer(&probe, |i| &i.inner.hot.nodes))
+                .expect("send");
+        }));
+        let hits = index
+            .search_knn_acorn(&[3.0, 1.0, 0.0, 0.0], 3, &|_| true, 2)
+            .expect("search");
+        assert_eq!(hits.len(), 3);
+        rx.recv().expect("hook ran").join().expect("writer");
+    });
+}
+
+#[tokio::test]
+async fn test_insert_traversal_does_not_relock_while_writer_waits() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let index = lock_test_index(dir.path()).await;
+    within_deadline("compute_insert", move || {
+        let probe = Arc::clone(&index);
+        let (tx, rx) = std::sync::mpsc::channel();
+        *index.inner.hot.before_traversal_hook.lock() = Some(Box::new(move || {
+            tx.send(queue_writer(&probe, |i| &i.inner.hot.nodes))
+                .expect("send");
+        }));
+        let tx_id = TxId::new(100);
+        block_on(index.insert_core(tx_id, DocId::from(100u64), &[100.0, 1.0, 0.0, 0.0]))
+            .expect("stage");
+        block_on(index.commit_core(tx_id)).expect("commit");
+        rx.recv().expect("hook ran").join().expect("writer");
+    });
 }

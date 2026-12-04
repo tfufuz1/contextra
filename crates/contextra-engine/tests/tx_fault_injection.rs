@@ -98,7 +98,7 @@ async fn test_tx_fault_after_lsm_write() -> contextra_types::Result<()> {
     let search_res = col
         .query()
         .text("test")
-        .embedding(&[0.1, 0.2, 0.3, 0.4])
+        .embedding([0.1, 0.2, 0.3, 0.4])
         .k(5)
         .execute()
         .await?;
@@ -146,7 +146,7 @@ async fn test_tx_fault_after_hnsw_insert() -> contextra_types::Result<()> {
     // Vector query returns 0 ghost hits
     let search_res = col
         .query()
-        .embedding(&[0.5, 0.6, 0.7, 0.8])
+        .embedding([0.5, 0.6, 0.7, 0.8])
         .k(5)
         .execute()
         .await?;
@@ -326,7 +326,7 @@ async fn test_tx_ghost_hit_prevention_after_rollback() -> contextra_types::Resul
     let results = col
         .query()
         .text("ghost")
-        .embedding(&[1.0, 0.0, 0.0, 0.0])
+        .embedding([1.0, 0.0, 0.0, 0.0])
         .k(10)
         .execute()
         .await?;

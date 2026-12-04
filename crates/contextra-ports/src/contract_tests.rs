@@ -199,8 +199,14 @@ pub async fn verify_storage_engine_contract<S: StorageEngine>(storage: &S) {
     // 4. Batch put and scan prefix
     let tx2 = TxId(102);
     let batch = vec![
-        (b"contract:storage:p_a".to_vec(), b"v_a".to_vec()),
-        (b"contract:storage:p_b".to_vec(), b"v_b".to_vec()),
+        (
+            bytes::Bytes::from_static(b"contract:storage:p_a"),
+            bytes::Bytes::from_static(b"v_a"),
+        ),
+        (
+            bytes::Bytes::from_static(b"contract:storage:p_b"),
+            bytes::Bytes::from_static(b"v_b"),
+        ),
     ];
     storage
         .put_batch(tx2, &batch)

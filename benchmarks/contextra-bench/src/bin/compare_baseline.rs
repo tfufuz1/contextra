@@ -6,7 +6,7 @@
 use contextra_bench::compare::compare_metrics_files;
 use std::env;
 use std::path::PathBuf;
-use std::process::exit;
+use std::process::ExitCode;
 
 fn print_usage() {
     println!("Usage: compare-baseline [OPTIONS]");
@@ -17,7 +17,7 @@ fn print_usage() {
     println!("  --help              Display this help message");
 }
 
-fn main() {
+fn main() -> ExitCode {
     let args: Vec<String> = env::args().collect();
 
     let mut current_path = PathBuf::from("benchmarks/results/current_metrics.json");
@@ -26,33 +26,33 @@ fn main() {
 
     let mut i = 1;
     while i < args.len() {
-        match args[i].as_str() {
+        match args.get(i).map(String::as_str).unwrap_or_default() {
             "--current" => {
-                if i + 1 < args.len() {
-                    current_path = PathBuf::from(&args[i + 1]);
+                if let Some(value) = args.get(i + 1) {
+                    current_path = PathBuf::from(value);
                     i += 1;
                 }
             }
             "--baseline" => {
-                if i + 1 < args.len() {
-                    baseline_path = PathBuf::from(&args[i + 1]);
+                if let Some(value) = args.get(i + 1) {
+                    baseline_path = PathBuf::from(value);
                     i += 1;
                 }
             }
             "--threshold" => {
-                if i + 1 < args.len() {
-                    if let Ok(t) = args[i + 1].parse::<f64>() {
+                if let Some(value) = args.get(i + 1) {
+                    if let Ok(t) = value.parse::<f64>() {
                         threshold = t;
                     } else {
-                        eprintln!("[ERROR] Invalid threshold parameter: {}", args[i + 1]);
-                        exit(1);
+                        eprintln!("[ERROR] Invalid threshold parameter: {}", value);
+                        return ExitCode::FAILURE;
                     }
                     i += 1;
                 }
             }
             "--help" | "-h" => {
                 print_usage();
-                exit(0);
+                return ExitCode::SUCCESS;
             }
             _ => {}
         }
@@ -78,15 +78,15 @@ fn main() {
                 for err in &res.errors {
                     eprintln!("{}", err);
                 }
-                exit(1);
+                ExitCode::FAILURE
             } else {
                 println!("\n✅ REGRESSION GATE PASSED! All metrics within acceptable threshold.");
-                exit(0);
+                ExitCode::SUCCESS
             }
         }
         Err(e) => {
             eprintln!("[ERROR] Comparison failed: {}", e);
-            exit(1);
+            ExitCode::FAILURE
         }
     }
 }

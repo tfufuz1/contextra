@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::indexing_slicing, clippy::unwrap_used)] // Testcode
 //! End-to-End integration tests for the full Contextra stack.
 // ANCHOR[INTEGRATION:E2E-001] STATUS:DONE (TS:2026-05-18T00:00:00Z)
 

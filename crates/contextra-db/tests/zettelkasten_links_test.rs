@@ -1,3 +1,4 @@
+#![allow(clippy::indexing_slicing, clippy::unwrap_used)] // Testcode
 //! # Zettelkasten-Verlinkungstests
 //!
 //! Validiert das bidirektionale Verlinken und Navigieren im agentischen Zettelkasten-Netzwerk.

@@ -50,8 +50,8 @@ static FALLBACK_ID_COUNTER: AtomicU64 = AtomicU64::new(1);
 /// - (c) For production deployments requiring strict replay determinism across process restarts, an `IdGen`
 ///   must be explicitly injected via `AgentMemory::with_id_gen` or `AgentMemory::new_with_id_gen`.
 // ANCHOR[contextra:MEM-002]
-/// Generiert eine deterministische Fallback-ID (`"fallback-1"`, `"fallback-2"` etc.), wenn kein expliziter
-/// [`IdGen`]-Port in `AgentMemory` injiziert wurde.
+///   Generiert eine deterministische Fallback-ID (`"fallback-1"`, `"fallback-2"` etc.), wenn kein expliziter
+///   [`IdGen`]-Port in `AgentMemory` injiziert wurde.
 ///
 /// # Governance & Determinismus
 /// - (a) `Uuid::new_v4()` ist strikt verboten, um Contextras Determinismus- und Revisionsversprechen einzuhalten.
@@ -298,7 +298,7 @@ impl AgentMemory {
     /// - `participants` must contain at least 2 entries.
     /// - Role strings in `participants` must not be empty.
     // ANCHOR[contextra:MEM-016]
-    /// Erstellt eine n-äre Beziehung (Hyperedge) zwischen zwei oder mehr Erinnerungen.
+    ///   Erstellt eine n-äre Beziehung (Hyperedge) zwischen zwei oder mehr Erinnerungen.
     ///
     /// # Parameter
     /// - `predicate`: Semantische Bezeichnung der Beziehung (darf nicht leer sein).

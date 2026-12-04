@@ -1,3 +1,4 @@
+#![allow(clippy::unreachable)] // Testcode
 //! Compile-time and runtime type identity verification for contextra facade re-exports.
 //! Ensures no breaking type-identity changes were introduced.
 

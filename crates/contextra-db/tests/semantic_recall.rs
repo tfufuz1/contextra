@@ -1,3 +1,4 @@
+#![allow(clippy::indexing_slicing, clippy::unwrap_used)] // Testcode
 //! # Evaluierung des semantischen Recalls
 //!
 //! Messung der Treffergenauigkeit semantischer Einbettungen im Vergleich zu Ground-Truth-Daten.
@@ -9,7 +10,7 @@
 // AGENT:09 DATE:2026-08-29 STATUS:DONE
 
 use contextra_db::Contextra;
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use tempfile::TempDir;
 
 const NUM_CLUSTERS: usize = 20;
@@ -294,7 +295,7 @@ async fn test_semantic_recall_evaluation() {
     assert_eq!(topics.len(), NUM_CLUSTERS);
 
     // Track doc IDs by cluster for ground truth validation
-    let mut cluster_doc_ids: Vec<HashSet<String>> = vec![HashSet::new(); NUM_CLUSTERS];
+    let mut cluster_doc_ids: Vec<BTreeSet<String>> = vec![BTreeSet::new(); NUM_CLUSTERS];
 
     // Populate index: 20 clusters x 50 docs = 1000 docs
     for topic in &topics {
@@ -348,7 +349,7 @@ async fn test_semantic_recall_evaluation() {
             total_queries += 1;
 
             let evaluate_recall_at_k = |k: usize| -> f64 {
-                let retrieved_at_k: HashSet<String> =
+                let retrieved_at_k: BTreeSet<String> =
                     results.iter().take(k).map(|r| r.id.clone()).collect();
                 let relevant_and_retrieved = retrieved_at_k.intersection(ground_truth).count();
                 // Recall@k = (relevant documents retrieved in top k) / min(k, total relevant documents)

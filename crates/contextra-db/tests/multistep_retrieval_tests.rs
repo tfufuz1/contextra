@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::unwrap_used)] // Testcode
 use contextra_db::multistep::{MultiStepConfig, MultiStepEngine};
 use contextra_db::{Collection, QueryRewriter};
 use contextra_graph::CsrGraph;

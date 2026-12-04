@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::indexing_slicing, clippy::unwrap_used)] // Testcode
 //! # Fehlerinjektion im Two-Phase-Commit
 //!
 //! Simuliert Ausfälle während der Prepare- und Commit-Phasen des zweiphasigen Commits.
@@ -13,7 +14,7 @@ use contextra_store::{LsmConfig, LsmStorage};
 use contextra_types::{ContextraError, DocId, EntityId, Result, ScoredDocument, TxId};
 use contextra_vector::{HnswConfig, HnswIndex};
 use serde_json::json;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -26,7 +27,7 @@ use tempfile::tempdir;
 /// Fault-Injecting StorageEngine Proxy wrapping LsmStorage.
 pub struct FaultyStorage {
     pub inner: Arc<LsmStorage>,
-    pub commit_count: Arc<parking_lot::Mutex<HashMap<TxId, usize>>>,
+    pub commit_count: Arc<parking_lot::Mutex<BTreeMap<TxId, usize>>>,
     pub fail_on_commit_index: Arc<parking_lot::Mutex<Option<usize>>>,
     pub fail_put_text: AtomicBool,
     pub fail_put_graph: AtomicBool,
@@ -39,7 +40,7 @@ impl FaultyStorage {
     pub fn new(inner: Arc<LsmStorage>) -> Self {
         Self {
             inner,
-            commit_count: Arc::new(parking_lot::Mutex::new(HashMap::new())),
+            commit_count: Arc::new(parking_lot::Mutex::new(BTreeMap::new())),
             fail_on_commit_index: Arc::new(parking_lot::Mutex::new(None)),
             fail_put_text: AtomicBool::new(false),
             fail_put_graph: AtomicBool::new(false),

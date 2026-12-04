@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::sync::atomic::Ordering;
 
 use crate::error::Result;
@@ -74,40 +73,12 @@ impl HnswIndex {
         let _layout = self.inner.hot.layout_lock.read();
         let query_quantized: Option<Vec<u8>> = None;
 
-        let mmap_guard = self.inner.cold.mmap_index.read();
-        let mmap_node_count = mmap_guard
-            .as_ref()
-            .and_then(|m| usize::try_from(m.header().node_count()).ok())
-            .unwrap_or(0);
+        // Locks `nodes` and `deleted_nodes` itself, so it runs before the view.
+        let score = self.inner.connectivity_score();
+        let view = self.inner.read_view()?;
+        let ctx = view.ctx();
 
-        let mut ep = Vec::new();
-        if let Some(global_ep) = self.inner.hot.get_entry_point() {
-            ep.push(global_ep);
-        }
-        if let Some(ram_ep) = self.inner.hot.get_ram_entry_point() {
-            if !ep.contains(&ram_ep) {
-                ep.push(ram_ep);
-            }
-        }
-
-        if ep.is_empty() {
-            let nodes = self.inner.hot.nodes.read();
-            let deleted = self.inner.cold.deleted_nodes.read();
-            let mmap_guard = self.inner.cold.mmap_index.read();
-            let mmap_node_count = mmap_guard
-                .as_ref()
-                .and_then(|m| usize::try_from(m.header().node_count()).ok())
-                .unwrap_or(0);
-            let total = mmap_node_count + nodes.len();
-            for i in 0..total {
-                if !deleted.contains(i as u64) {
-                    ep.push(i);
-                    self.inner.hot.set_entry_point(Some(i));
-                    break;
-                }
-            }
-        }
-
+        let mut ep = view.entry_points();
         if ep.is_empty() {
             return Ok(Vec::new());
         }
@@ -115,11 +86,20 @@ impl HnswIndex {
         let max_layer =
             usize::try_from(self.inner.hot.max_layer.load(Ordering::SeqCst)).unwrap_or(usize::MAX);
 
+        #[cfg(test)]
+        self.inner.hot.run_before_traversal_hook();
+
         for layer in (1..=max_layer).rev() {
             let layer_ef = 1;
-            let best =
-                self.inner
-                    .search_layer(query, query_quantized.as_deref(), &ep, layer_ef, layer)?;
+            let best = self.inner.traverse(
+                &ctx,
+                view.deleted(),
+                query,
+                query_quantized.as_deref(),
+                &ep,
+                layer_ef,
+                layer,
+            )?;
             if let Some(closest) = best.first() {
                 ep = vec![closest.index];
             }
@@ -136,11 +116,16 @@ impl HnswIndex {
         } else {
             self.inner.cold.config.ef_search.max(k)
         };
-        let candidates = self
-            .inner
-            .search_layer(query, query_quantized.as_deref(), &ep, ef, 0)?;
+        let candidates = self.inner.traverse(
+            &ctx,
+            view.deleted(),
+            query,
+            query_quantized.as_deref(),
+            &ep,
+            ef,
+            0,
+        )?;
 
-        let score = self.inner.connectivity_score();
         if score < self.inner.cold.config.rebuild_threshold {
             let deleted_ratio = (1.0 - score) * 100.0;
             let err = crate::error::VectorError::ConnectivityDegraded { deleted_ratio };
@@ -152,26 +137,10 @@ impl HnswIndex {
             );
         }
 
-        let nodes = self.inner.hot.nodes.read();
-        let deleted = self.inner.cold.deleted_nodes.read();
+        let nodes = view.nodes();
+        let deleted = view.deleted();
+        let mmap_node_count = view.mmap_node_count();
         let mut results = Vec::with_capacity(k);
-
-        let q_guard = if self.inner.cold.config.quantize {
-            Some(self.inner.cold.quantizer.read())
-        } else {
-            None
-        };
-        let q_ref = q_guard.as_ref().and_then(|g| g.as_ref());
-
-        let ctx = SearchContext {
-            nodes: &nodes,
-            mmap: mmap_guard.as_ref(),
-            mmap_node_count,
-            prior_prepared: &[],
-            backlink_map: None,
-            quantizer: q_ref.map(Cow::Borrowed),
-            arena: &self.inner.hot.arena,
-        };
 
         for c in candidates.iter() {
             if deleted.contains(c.index as u64) {
@@ -472,12 +441,12 @@ impl HnswIndex {
             return Ok(Vec::new());
         }
         let nodes = self.inner.hot.nodes.read();
+        let deleted = self.inner.cold.deleted_nodes.read();
         let mmap_guard = self.inner.cold.mmap_index.read();
         let mmap_node_count = mmap_guard
             .as_ref()
             .and_then(|m| usize::try_from(m.header().node_count()).ok())
             .unwrap_or(0);
-        let deleted = self.inner.cold.deleted_nodes.read();
 
         let ctx = SearchContext {
             nodes: &nodes,
@@ -712,34 +681,12 @@ impl Index<ExternalId, [f32]> for HnswIndex {
         }
 
         let _layout = self.inner.hot.layout_lock.read();
-        let mut ep = Vec::new();
-        if let Some(global_ep) = self.inner.hot.get_entry_point() {
-            ep.push(global_ep);
-        }
-        if let Some(ram_ep) = self.inner.hot.get_ram_entry_point() {
-            if !ep.contains(&ram_ep) {
-                ep.push(ram_ep);
-            }
-        }
-
-        if ep.is_empty() {
-            let nodes = self.inner.hot.nodes.read();
-            let deleted = self.inner.cold.deleted_nodes.read();
-            let mmap_guard = self.inner.cold.mmap_index.read();
-            let mmap_node_count = mmap_guard
-                .as_ref()
-                .and_then(|m| usize::try_from(m.header().node_count()).ok())
-                .unwrap_or(0);
-            let total = mmap_node_count + nodes.len();
-            for i in 0..total {
-                if !deleted.contains(i as u64) {
-                    ep.push(i);
-                    self.inner.hot.set_entry_point(Some(i));
-                    break;
-                }
-            }
-        }
-
+        let view = self
+            .inner
+            .read_view()
+            .map_err(|_| ContractError::Corrupt("Failed to read index state"))?;
+        let ctx = view.ctx();
+        let mut ep = view.entry_points();
         if ep.is_empty() {
             return Ok(Vec::new());
         }
@@ -750,7 +697,7 @@ impl Index<ExternalId, [f32]> for HnswIndex {
         for layer in (1..=max_layer).rev() {
             let best = self
                 .inner
-                .search_layer(query, None, &ep, 1, layer)
+                .traverse(&ctx, view.deleted(), query, None, &ep, 1, layer)
                 .map_err(|_| ContractError::StateConflict("search_layer descent failed"))?;
             if let Some(closest) = best.first() {
                 ep = vec![closest.index];
@@ -766,26 +713,12 @@ impl Index<ExternalId, [f32]> for HnswIndex {
         let ef = self.inner.cold.config.ef_search.max(limit);
         let candidates = self
             .inner
-            .search_layer(query, None, &ep, ef, 0)
+            .traverse(&ctx, view.deleted(), query, None, &ep, ef, 0)
             .map_err(|_| ContractError::StateConflict("search_layer bottom layer failed"))?;
 
-        let nodes = self.inner.hot.nodes.read();
-        let deleted = self.inner.cold.deleted_nodes.read();
-        let mmap_guard = self.inner.cold.mmap_index.read();
-        let mmap_node_count = mmap_guard
-            .as_ref()
-            .and_then(|m| usize::try_from(m.header().node_count()).ok())
-            .unwrap_or(0);
-
-        let ctx = SearchContext {
-            nodes: &nodes,
-            mmap: mmap_guard.as_ref(),
-            mmap_node_count,
-            prior_prepared: &[],
-            backlink_map: None,
-            quantizer: None,
-            arena: &self.inner.hot.arena,
-        };
+        let nodes = view.nodes();
+        let deleted = view.deleted();
+        let mmap_node_count = view.mmap_node_count();
 
         let mut results = Vec::with_capacity(limit);
 

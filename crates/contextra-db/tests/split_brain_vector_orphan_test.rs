@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::indexing_slicing, clippy::unwrap_used)] // Testcode
 //! Split-Brain & Idempotency Integration Testsuite for Vector-ID ↔ Document Consistency.
 // ANCHOR[TEST:SPLIT_BRAIN_CONSISTENCY] STATUS:IN_PROGRESS (TS:2026-09-09T22:00:00Z) (SESSION: 504d02fc)
 
@@ -7,16 +8,19 @@ use contextra_ports::{StorageEngine, VectorIndex};
 use contextra_types::DocId;
 use proptest::prelude::*;
 use serde_json::json;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tempfile::TempDir;
+
+/// Dokument-ID → (Embedding, aktiv).
+type DocStates = BTreeMap<String, (Vec<f32>, bool)>;
 
 /// Independent Ground Truth state map for document consistency tracking.
 /// Maps document ID string to (embedding_vector, is_active).
 #[derive(Debug, Default, Clone)]
 pub struct GroundTruth {
-    docs: Arc<Mutex<HashMap<String, (Vec<f32>, bool)>>>,
+    docs: Arc<Mutex<DocStates>>,
 }
 
 impl GroundTruth {
@@ -24,7 +28,7 @@ impl GroundTruth {
     // Testet die Funktionalität von `new`.
     pub fn new() -> Self {
         Self {
-            docs: Arc::new(Mutex::new(HashMap::new())),
+            docs: Arc::new(Mutex::new(BTreeMap::new())),
         }
     }
 
@@ -381,7 +385,7 @@ proptest! {
 
             let ops_arc = Arc::new(ops);
             let num_writers = 4;
-            let chunk_size = (ops_arc.len() + num_writers - 1) / num_writers;
+            let chunk_size = ops_arc.len().div_ceil(num_writers);
 
             for w in 0..num_writers {
                 let col = col.clone();
@@ -445,7 +449,7 @@ proptest! {
             }
 
             // Final sanity check on post-sequence search
-            let final_results = col.query().embedding(&[0.5, 0.5, 0.0, 0.0]).k(20).execute().await.expect("final search");
+            let final_results = col.query().embedding([0.5, 0.5, 0.0, 0.0]).k(20).execute().await.expect("final search");
             for res in final_results {
                 assert!(
                     ground_truth.is_active(&res.id),
@@ -560,7 +564,7 @@ async fn test_concurrent_partial_rebuild_and_context_compaction_no_lock_starvati
 
     let search_res = col
         .query()
-        .embedding(&[1.0, 1.0, 0.0, 0.0])
+        .embedding([1.0, 1.0, 0.0, 0.0])
         .k(5)
         .execute()
         .await

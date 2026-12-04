@@ -101,8 +101,7 @@ async fn test_export_import_collection_roundtrip_and_schema_validation(
             );
         }
         other => {
-            assert!(
-                false,
+            panic!(
                 "Expected ContextraError::InvalidInput on schema version mismatch, got: {:?}",
                 other
             );

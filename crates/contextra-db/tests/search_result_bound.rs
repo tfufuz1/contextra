@@ -1,3 +1,9 @@
+#![allow(
+    clippy::disallowed_methods,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used
+)] // Testcode
 //! # Schranken für Suchergebnisse
 //!
 //! Verifiziert die strikte Einhaltung des Parameters k und oberer Limits bei Suchanfragen.

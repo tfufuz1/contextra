@@ -78,7 +78,7 @@ async fn test_hybrid_query_fusion_signals_ranking_and_k_zero_boundary(
     let results = col
         .query()
         .text("Quantum Computing")
-        .vector(&[1.0, 0.0, 0.0, 0.0])
+        .vector([1.0, 0.0, 0.0, 0.0])
         .anchors(vec![anchor_id])
         .fusion_weights(custom_weights)
         .strategy(GraphTraversalStrategy::Hops { max_hops: 2 })

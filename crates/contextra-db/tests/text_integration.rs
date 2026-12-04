@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::indexing_slicing)] // Testcode
 //! # Textindex-Integrationstests
 //!
 //! Testet die Integration des BM25-Volltextindexes mit Speicherung und Tokenisierung.

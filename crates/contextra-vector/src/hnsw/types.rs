@@ -180,6 +180,9 @@ pub struct HnswHotCore {
     /// Test seam: runs once between graph traversal and result assembly of a filtered search.
     #[cfg(test)]
     pub(crate) after_traversal_hook: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// Test seam: runs once while a search holds its read guards, before graph traversal.
+    #[cfg(test)]
+    pub(crate) before_traversal_hook: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     pub arena: HnswArena,
 }
 
@@ -240,6 +243,14 @@ impl HnswHotCore {
             None
         } else {
             Some(ep as usize)
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn run_before_traversal_hook(&self) {
+        let hook = self.before_traversal_hook.lock().take();
+        if let Some(hook) = hook {
+            hook();
         }
     }
 
@@ -345,6 +356,8 @@ impl HnswIndex {
                     layout_lock: RwLock::new(()),
                     #[cfg(test)]
                     after_traversal_hook: Mutex::new(None),
+                    #[cfg(test)]
+                    before_traversal_hook: Mutex::new(None),
                     needs_repair: AtomicBool::new(false),
                     arena: HnswArena::new(),
                 },
@@ -442,6 +455,8 @@ impl HnswIndex {
                     layout_lock: RwLock::new(()),
                     #[cfg(test)]
                     after_traversal_hook: Mutex::new(None),
+                    #[cfg(test)]
+                    before_traversal_hook: Mutex::new(None),
                     needs_repair: AtomicBool::new(false),
                     arena: HnswArena::new(),
                 },
@@ -621,6 +636,7 @@ impl HnswIndex {
         let Some(ref tracker_lock) = self.inner.cold.traversal_tracker else {
             return;
         };
+        #[allow(clippy::cast_possible_truncation)] // Verhältnis in [0,1]; f32-Präzision genügt
         let global_tombstone_ratio = self.deleted_ratio() as f32;
         let tracker = tracker_lock.read();
 
@@ -716,8 +732,8 @@ impl HnswIndex {
 
     /// Returns all non-deleted document IDs and their assigned HNSW max layers.
     pub fn all_doc_ids_and_layers(&self) -> Vec<(DocId, usize)> {
-        let map = self.inner.hot.doc_to_node.read();
         let nodes = self.inner.hot.nodes.read();
+        let map = self.inner.hot.doc_to_node.read();
         let deleted = self.inner.cold.deleted_nodes.read();
         let mut list: Vec<(DocId, usize)> = map
             .iter()

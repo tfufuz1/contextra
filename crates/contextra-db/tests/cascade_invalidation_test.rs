@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used)] // Testcode
 //! # Kaskadierende Invalidierung im Wissensgraphen
 //!
 //! Validiert die konsistente Entfernung von Kanten und Knoten bei Kaskadeninvalidierung.

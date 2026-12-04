@@ -207,10 +207,11 @@ impl MemoryTextIndex {
         let snap = self.snapshot.read();
         let in_doc_lengths = snap.doc_lengths.contains_key(key);
         let is_tombstone = snap.tombstones.contains(key);
-        let target_raw = key.0 as DocIdRaw;
+        // Schlüssel außerhalb des DocId-Bereichs kann in keinem Posting stehen.
+        let target_raw = DocIdRaw::try_from(key.0).ok();
         let mut occurrences = 0;
         for list in snap.postings.values() {
-            if list.iter().any(|p| p.doc_id == target_raw) {
+            if list.iter().any(|p| Some(p.doc_id) == target_raw) {
                 occurrences += 1;
             }
         }

@@ -58,7 +58,7 @@ async fn test_rule_based_extraction_100_runs_determinism() {
         for i in 2..=100 {
             let current_run = extract_triples_for_config(text, None, &config)
                 .await
-                .expect(&format!("run {i}"));
+                .unwrap_or_else(|e| panic!("run {i}: {e:?}"));
 
             assert_eq!(
                 first_run, current_run,

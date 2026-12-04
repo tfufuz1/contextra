@@ -1,3 +1,8 @@
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::disallowed_methods
+)] // Bench-Harness: misst Wandzeit, bricht bei Fehlern ab
 use std::ops::Bound;
 use std::path::Path;
 use std::time::{Duration, Instant};
