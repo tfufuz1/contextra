@@ -16,11 +16,6 @@ fn not_found_or_io(path: &Path, e: std::io::Error) -> ContextraError {
     }
 }
 
-/// Öffnet `path` als rohe `std::fs::File` für Memory-Mapping (nur Real-FS).
-pub(crate) fn open_mmap_source(path: &Path) -> Result<std::fs::File> {
-    std::fs::File::open(path).map_err(|e| not_found_or_io(path, e))
-}
-
 /// Entzieht alle Schreibrechte und verifiziert das Ergebnis (WAL-Segmente versiegeln).
 pub(crate) fn set_readonly_verified(path: &Path) -> Result<()> {
     let mut perms = std::fs::metadata(path)
@@ -55,6 +50,12 @@ pub(crate) fn set_readonly_verified(path: &Path) -> Result<()> {
 pub struct RealFs;
 
 impl Vfs for RealFs {
+    fn open_sealed_source(&self, path: &Path) -> Result<Option<std::fs::File>> {
+        std::fs::File::open(path)
+            .map(Some)
+            .map_err(|e| not_found_or_io(path, e))
+    }
+
     fn open(&self, path: &Path, opts: &VfsOpenOptions) -> Result<Box<dyn VfsFile>> {
         let mut std_opts = std::fs::OpenOptions::new();
         std_opts

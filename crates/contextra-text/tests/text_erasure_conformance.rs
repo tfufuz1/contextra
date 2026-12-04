@@ -86,20 +86,25 @@ impl StorageEngine for MemStore {
         _start: std::ops::Bound<&'a [u8]>,
         _end: std::ops::Bound<&'a [u8]>,
         _: Option<usize>,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         Box::pin(async move { Ok(Vec::new()) })
     }
     fn scan_prefix<'a>(
         &'a self,
         prefix: &'a [u8],
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         Box::pin(async move {
             Ok(self
                 .0
                 .read()
                 .iter()
                 .filter(|(k, _)| k.starts_with(prefix))
-                .map(|(k, v)| (k.clone(), v.clone()))
+                .map(|(k, v)| {
+                    (
+                        bytes::Bytes::copy_from_slice(k),
+                        bytes::Bytes::copy_from_slice(v),
+                    )
+                })
                 .collect())
         })
     }
@@ -107,7 +112,7 @@ impl StorageEngine for MemStore {
         &'a self,
         prefix: &'a [u8],
         _seq_no: u64,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         Box::pin(async move { self.scan_prefix(prefix).await })
     }
 }

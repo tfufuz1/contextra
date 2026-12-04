@@ -2,15 +2,20 @@
 //!
 //! Merged Iteratoren ueber MemTable und SSTables mit Snapshot-Sichtbarkeit.
 
+use super::merge::{KeyRange, MergeScan, Visibility, MEMTABLE_BATCH};
 use super::*;
 use crate::memtable::is_valid_range_bounds;
 use contextra_ports::gate::ReadGate;
 use contextra_types::{Result, TOMBSTONE_BIT};
+use std::ops::Bound;
 
-pub(super) enum SstableScanMode<'a> {
+pub(super) enum ScanMode<'a> {
     Prefix(&'a [u8]),
-    Range(std::ops::Bound<&'a [u8]>, std::ops::Bound<&'a [u8]>),
+    Range(Bound<&'a [u8]>, Bound<&'a [u8]>),
 }
+
+/// So viele Schlüssel, dann kooperativ abgeben.
+const KEYS_PER_BUDGET: usize = 128;
 
 #[inline]
 fn upper_bound_for_prefix(prefix: &[u8]) -> Option<Vec<u8>> {
@@ -24,22 +29,45 @@ fn upper_bound_for_prefix(prefix: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
-#[inline]
-pub(super) fn check_in_range(
-    k: &[u8],
-    start: std::ops::Bound<&[u8]>,
-    end: std::ops::Bound<&[u8]>,
-) -> bool {
-    use std::ops::Bound;
-    (match start {
-        Bound::Included(s) => k >= s,
-        Bound::Excluded(s) => k > s,
-        Bound::Unbounded => true,
-    }) && (match end {
-        Bound::Included(e) => k <= e,
-        Bound::Excluded(e) => k < e,
-        Bound::Unbounded => true,
-    })
+/// `false`, wenn die Tabelle laut Schlüsselbereich nichts zum Scan beitragen kann.
+fn overlaps(sst: &SstableReader, start: Bound<&[u8]>, end: Bound<&[u8]>) -> bool {
+    let first = sst.first_key();
+    let last = sst.last_key();
+    if first.is_empty() || last.is_empty() {
+        return true;
+    }
+    let before_sst = match end {
+        Bound::Included(e) => e < first.as_ref(),
+        Bound::Excluded(e) => e <= first.as_ref(),
+        Bound::Unbounded => false,
+    };
+    let after_sst = match start {
+        Bound::Included(s) => s > last.as_ref(),
+        Bound::Excluded(s) => s >= last.as_ref(),
+        Bound::Unbounded => false,
+    };
+    !(before_sst || after_sst)
+}
+
+/// Ergebnis eines Scans.
+pub(super) struct ScanPage {
+    pub(super) entries: Vec<(Bytes, Bytes)>,
+    /// `true`, wenn nach `limit` Treffern noch ein sichtbarer Schlüssel folgt.
+    pub(super) has_more: bool,
+}
+
+/// Parameter eines sichtbarkeitsgefilterten Scans.
+pub(super) struct ScanRequest<'a> {
+    pub(super) mode: ScanMode<'a>,
+    /// Exklusiver Fortsetzungsschlüssel.
+    pub(super) cursor: Option<&'a [u8]>,
+    /// Obergrenze der Sichtbarkeit; wird auf `last_applied_seq` gekappt (P3).
+    pub(super) max_seq: u64,
+    /// `None` oder `Some(0)`: ohne Begrenzung.
+    pub(super) limit: Option<usize>,
+    /// Prüfen, ob hinter dem Limit noch etwas folgt (Paginierung).
+    pub(super) probe_more: bool,
+    pub(super) context: &'static str,
 }
 
 impl LsmStorage {
@@ -80,172 +108,119 @@ impl LsmStorage {
         )
     }
 
-    /// Internal helper that collects visible entries across SSTables, immutable MemTables,
-    /// and active MemTable according to MVCC visibility, tombstone masking, and optional accumulator limits.
-    pub(super) async fn collect_visible_entries<F>(
-        &self,
-        mode: SstableScanMode<'_>,
-        entry_filter: F,
-        check_accumulator: bool,
-        _per_source_limit: Option<usize>,
-        context_name: &str,
-    ) -> Result<std::collections::BTreeMap<Bytes, (Bytes, u64)>>
-    where
-        F: Fn(&[u8], u64, u64) -> bool,
-    {
+    /// Sichtbare, nicht gelöschte Einträge in Schlüsselreihenfolge (fauler k-Way-Merge).
+    ///
+    /// Gesammelt werden höchstens [`contextra_ports::MAX_SCAN_MERGE_ACCUMULATOR`]
+    /// Treffer, danach `LimitExceeded`.
+    pub(super) async fn merge_visible(&self, request: ScanRequest<'_>) -> Result<ScanPage> {
         self.compaction_engine.record_read_op();
-        let mut map: std::collections::BTreeMap<Bytes, (Bytes, u64)> =
-            std::collections::BTreeMap::new();
+        let limit = request.limit.filter(|l| *l > 0);
+        let mut page = ScanPage {
+            entries: Vec::new(),
+            has_more: false,
+        };
         let gate = self.erasure.gate_ref();
         let gate_active = gate.is_active();
-        if gate_active {
-            if let SstableScanMode::Prefix(prefix) = mode {
-                if gate.check_prefix(prefix) == contextra_ports::gate::RangeGate::EntirelyBlocked {
-                    return Ok(map);
+
+        let prefix_end;
+        let (mut start, end) = match request.mode {
+            ScanMode::Prefix(prefix) => {
+                if gate_active
+                    && gate.check_prefix(prefix)
+                        == contextra_ports::gate::RangeGate::EntirelyBlocked
+                {
+                    return Ok(page);
                 }
+                prefix_end = upper_bound_for_prefix(prefix);
+                let end = prefix_end
+                    .as_deref()
+                    .map_or(Bound::Unbounded, Bound::Excluded);
+                (Bound::Included(prefix), end)
+            }
+            ScanMode::Range(start, end) => (start, end),
+        };
+        if let Some(cursor) = request.cursor {
+            let narrows = match start {
+                Bound::Included(s) => cursor >= s,
+                Bound::Excluded(s) => cursor > s,
+                Bound::Unbounded => true,
+            };
+            // Der Cursor engt nur ein: ein Wert vor `start` öffnet den Bereich nicht.
+            if narrows {
+                start = Bound::Excluded(cursor);
             }
         }
-        if let SstableScanMode::Range(s, e) = mode {
-            if !is_valid_range_bounds(s, e) {
-                return Ok(map);
-            }
+        if !is_valid_range_bounds(start, end) {
+            return Ok(page);
         }
 
         // Snapshot Arc handles under short read locks and release BOTH locks BEFORE any SST I/O (N-1 / DEC-35).
-        // Holding `state.read()` or `sstables.read()` across `.await` on disk reads blocks flush rotation.
-        let (active_memtable, immutable_memtables, sstables_snap, last_tx) = {
+        let (active_memtable, immutable_memtables, sstables, vis) = {
             let state = self.state.read().await;
             let sstables = self.sstables.read().await;
-            let last_tx = self.last_committed_tx.load(Ordering::Acquire);
+            let vis = Visibility {
+                snapshot_seq: (request.max_seq & !TOMBSTONE_BIT)
+                    .min(self.last_applied_seq.load(Ordering::Acquire)),
+                last_tx: self.last_committed_tx.load(Ordering::Acquire),
+            };
             (
                 std::sync::Arc::clone(&state.memtable),
                 state.immutable_memtables.clone(),
-                sstables.clone(),
-                last_tx,
+                sstables
+                    .iter()
+                    .filter(|sst| overlaps(sst, start, end))
+                    .cloned()
+                    .collect::<Vec<_>>(),
+                vis,
             )
         };
 
-        // 1. SSTables (with file-level key-range pruning for both Prefix and Range scans)
-        for sst in sstables_snap.iter() {
-            let entries = match mode {
-                SstableScanMode::Prefix(prefix) => {
-                    let first = sst.first_key();
-                    let last = sst.last_key();
-                    if !first.is_empty() && !last.is_empty() {
-                        if prefix > last.as_ref() {
-                            continue;
-                        }
-                        if let Some(prefix_end) = upper_bound_for_prefix(prefix) {
-                            if first.as_ref() >= prefix_end.as_slice() {
-                                continue;
-                            }
-                        }
-                    }
-                    sst.scan_prefix(prefix).await?
-                }
-                SstableScanMode::Range(start, end) => {
-                    let first = sst.first_key();
-                    let last = sst.last_key();
-                    if !first.is_empty() && !last.is_empty() {
-                        let before_sst = match end {
-                            std::ops::Bound::Included(e) => e < first.as_ref(),
-                            std::ops::Bound::Excluded(e) => e <= first.as_ref(),
-                            std::ops::Bound::Unbounded => false,
-                        };
-                        let after_sst = match start {
-                            std::ops::Bound::Included(s) => s > last.as_ref(),
-                            std::ops::Bound::Excluded(s) => s >= last.as_ref(),
-                            std::ops::Bound::Unbounded => false,
-                        };
-                        if before_sst || after_sst {
-                            continue;
-                        }
-                    }
-                    sst.scan_range(start, end).await?
-                }
-            };
-
-            let mut source_count = 0usize;
-            for (k, v, seq, tx) in entries {
-                let raw_seq = seq & !TOMBSTONE_BIT;
-                if (tx <= last_tx || tx >= TxId::INTERNAL_BASE)
-                    && entry_filter(k.as_ref(), raw_seq, tx)
-                {
-                    let entry = map.entry(k).or_insert_with(|| (v.clone(), seq));
-                    if (seq & !TOMBSTONE_BIT) > (entry.1 & !TOMBSTONE_BIT) {
-                        *entry = (v, seq);
-                    }
-                    if check_accumulator && map.len() > contextra_ports::MAX_SCAN_MERGE_ACCUMULATOR
-                    {
-                        return Err(ContextraError::LimitExceeded {
-                            limit: contextra_ports::MAX_SCAN_MERGE_ACCUMULATOR,
-                            context: format!(
-                                "{context_name}: internal merge accumulator exceeded — range too wide, narrow the scan range"
-                            ),
-                        });
-                    }
-                    source_count += 1;
-                    let _ = source_count;
-                }
-            }
+        let mut merge = MergeScan::new(
+            KeyRange { start, end },
+            vis,
+            sstables,
+            immutable_memtables
+                .into_iter()
+                .chain(std::iter::once(active_memtable)),
+            limit,
+        )?;
+        if let Some(limit) = limit {
+            page.entries.reserve(limit.min(MEMTABLE_BATCH * 4));
         }
 
-        let scan_memtable =
-            |mt: &MemTable, target: &mut std::collections::BTreeMap<Bytes, (Bytes, u64)>| match mode
+        let mut visited = 0usize;
+        while let Some(version) = merge.next_version()? {
+            visited += 1;
+            if visited % KEYS_PER_BUDGET == 0 {
+                tokio::task::consume_budget().await;
+            }
+            if (version.seq & TOMBSTONE_BIT) != 0
+                || (gate_active
+                    && gate
+                        .check_version(&version.key, contextra_types::Seq(version.seq))
+                        .is_blocked())
             {
-                SstableScanMode::Prefix(prefix) => {
-                    mt.scan_prefix_into_matching(
-                        prefix,
-                        u64::MAX,
-                        TxId(last_tx),
-                        target,
-                        &entry_filter,
-                    );
-                }
-                SstableScanMode::Range(start, end) => {
-                    mt.scan_range_into_matching(
-                        start,
-                        end,
-                        u64::MAX,
-                        TxId(last_tx),
-                        target,
-                        &entry_filter,
-                    );
-                }
-            };
-
-        // 2. Immutable memtables (older -> newer)
-        for mt in &immutable_memtables {
-            scan_memtable(mt, &mut map);
-            if check_accumulator && map.len() > contextra_ports::MAX_SCAN_MERGE_ACCUMULATOR {
+                continue;
+            }
+            if limit.is_some_and(|l| page.entries.len() >= l) {
+                page.has_more = true;
+                break;
+            }
+            if page.entries.len() >= contextra_ports::MAX_SCAN_MERGE_ACCUMULATOR {
                 return Err(ContextraError::LimitExceeded {
                     limit: contextra_ports::MAX_SCAN_MERGE_ACCUMULATOR,
                     context: format!(
-                        "{context_name}: internal merge accumulator exceeded — range too wide, narrow the scan range"
+                        "{}: scan result exceeds the accumulator limit — narrow the range or paginate",
+                        request.context
                     ),
                 });
             }
+            page.entries.push((version.key, version.value));
+            if !request.probe_more && limit.is_some_and(|l| page.entries.len() >= l) {
+                break;
+            }
         }
 
-        // 3. Active memtable
-        scan_memtable(&active_memtable, &mut map);
-        if check_accumulator && map.len() > contextra_ports::MAX_SCAN_MERGE_ACCUMULATOR {
-            return Err(ContextraError::LimitExceeded {
-                limit: contextra_ports::MAX_SCAN_MERGE_ACCUMULATOR,
-                context: format!(
-                    "{context_name}: internal merge accumulator exceeded — range too wide, narrow the scan range"
-                ),
-            });
-        }
-
-        if gate_active {
-            map.retain(|k, (_v, seq)| {
-                !gate
-                    .check_version(k.as_ref(), contextra_types::Seq(*seq & !TOMBSTONE_BIT))
-                    .is_blocked()
-            });
-        }
-
-        Ok(map)
+        Ok(page)
     }
 }

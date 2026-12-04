@@ -127,7 +127,7 @@ async fn test_relate_rollback_semantics_on_storage_commit_failure() {
         fn scan_prefix<'a>(
             &'a self,
             _: &'a [u8],
-        ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+        ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
             Box::pin(async move { Ok(vec![]) })
         }
         fn scan<'a>(
@@ -135,7 +135,7 @@ async fn test_relate_rollback_semantics_on_storage_commit_failure() {
             _: std::ops::Bound<&'a [u8]>,
             _: std::ops::Bound<&'a [u8]>,
             _: Option<usize>,
-        ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+        ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
             Box::pin(async move { Ok(vec![]) })
         }
     }
@@ -246,7 +246,7 @@ async fn test_relate_rollback_semantics_on_graph_commit_failure() {
         fn scan_prefix<'a>(
             &'a self,
             _: &'a [u8],
-        ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+        ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
             Box::pin(async move { Ok(vec![]) })
         }
         fn scan<'a>(
@@ -254,7 +254,7 @@ async fn test_relate_rollback_semantics_on_graph_commit_failure() {
             _: std::ops::Bound<&'a [u8]>,
             _: std::ops::Bound<&'a [u8]>,
             _: Option<usize>,
-        ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+        ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
             Box::pin(async move { Ok(vec![]) })
         }
     }

@@ -302,20 +302,23 @@ mod tests {
             _start: std::ops::Bound<&'a [u8]>,
             _end: std::ops::Bound<&'a [u8]>,
             _: Option<usize>,
-        ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+        ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
             Box::pin(async move { Ok(Vec::new()) })
         }
 
         fn scan_prefix<'a>(
             &'a self,
             prefix: &'a [u8],
-        ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+        ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
             Box::pin(async move {
                 let data = self.data.lock().unwrap(); // unwrap allowed
                 let mut res = Vec::new();
                 for (k, v) in data.iter() {
                     if k.starts_with(prefix) {
-                        res.push((k.clone(), v.clone()));
+                        res.push((
+                            bytes::Bytes::copy_from_slice(k),
+                            bytes::Bytes::copy_from_slice(v),
+                        ));
                     }
                 }
                 Ok(res)
@@ -326,7 +329,7 @@ mod tests {
             &'a self,
             prefix: &'a [u8],
             _seq_no: u64,
-        ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+        ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
             Box::pin(async move { self.scan_prefix(prefix).await })
         }
     }

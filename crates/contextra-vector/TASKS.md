@@ -83,4 +83,4 @@
 - [x] **`N9-VECTOR-1`** (P0) HNSW-Insert verschluckt Arena-Fehler — erledigt 2026-12-04 (`verify.sh -p contextra-vector` Exit 0; offen bleibt §3.10 in `WP-V03`).
 - [x] **`N9-VECTOR-2`** (P0) Suche gegen gleichzeitigen Rebuild: `candidate node missing` — erledigt 2026-12-04 (`layout_lock`, `PLAN.md` §9).
 - [x] **`N9-VECTOR-3`** (P0) `search_filtered_internal`: globaler Index auf RAM-`nodes` bei geladenem mmap (`PLAN.md` V-26) — erledigt 2026-12-04.
-- [ ] **`WP-V02`** teilweise erledigt (2026-12-04): Schritt 1+2 (`unlink_durable`, Fehlerinjektion) und 4 (Fixtures der Mmap-Tests); offen: Schritt 3 (`OpenMode`, Versionsfeld statt Größen-Fallback) und Messung `open_100k_fast`.
+- [x] **`WP-V02`** erledigt (2026-12-04): Schritt 1+2 (`unlink_durable`, Fehlerinjektion), 3 (`OpenMode::{Fast, Full}`, Headerlänge aus Versionsfeld, typisierte Layoutfehler; `tests/mmap_open_mode_test.rs`) und 4 (Fixtures der Mmap-Tests); Messung `open_100k_fast` protokolliert (PLAN §9.1b). Offen außerhalb des WP: Erratum E-V2 (Standardmodus in `load_mmap`/Engine) braucht Beschluss.

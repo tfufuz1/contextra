@@ -17,6 +17,10 @@ pub struct StorageStats {
     pub memtable_size_bytes: u64,
 }
 
+/// Schlüssel-Wert-Paar der Scan- und Batch-Schnittstellen (`WP-R2`): referenzgezählte
+/// Ausschnitte, damit Engines ohne Kopie liefern können.
+pub type KvPair = (Bytes, Bytes);
+
 // INVARIANT: Implementor: LsmStorage (contextra-store/src/lsm.rs)
 // Lifecycle: put/delete → commit/rollback → flush(background).
 
@@ -39,6 +43,23 @@ pub trait StorageEngine: Send + Sync + 'static {
 
     /// Retrieves a value by key at a specific sequence number (MVCC).
     fn get_at_seq<'a>(&'a self, key: &'a [u8], seq: u64) -> BoxFuture<'a, Result<Option<Bytes>>>;
+
+    /// Liest mehrere Schlüssel am selben Snapshot `seq`; Ergebnis in Eingabereihenfolge
+    /// (`D-42`, additiv). Die Default-Implementierung ruft je Schlüssel
+    /// [`StorageEngine::get_at_seq`]; Engines dürfen die Zugriffe bündeln.
+    fn multi_get_at<'a>(
+        &'a self,
+        keys: &'a [&'a [u8]],
+        seq: u64,
+    ) -> BoxFuture<'a, Result<Vec<Option<Bytes>>>> {
+        Box::pin(async move {
+            let mut values = Vec::with_capacity(keys.len());
+            for key in keys {
+                values.push(self.get_at_seq(key, seq).await?);
+            }
+            Ok(values)
+        })
+    }
 
     /// Retrieves a value by key tracked within transaction `tx_id` for SSI read-set validation.
     ///
@@ -77,7 +98,7 @@ pub trait StorageEngine: Send + Sync + 'static {
         &'a self,
         _tx_id: TxId,
         prefix: &'a [u8],
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<KvPair>>> {
         self.scan_prefix(prefix)
     }
 
@@ -112,11 +133,7 @@ pub trait StorageEngine: Send + Sync + 'static {
     }
 
     /// Stores multiple key-value pairs as part of a transaction.
-    fn put_batch<'a>(
-        &'a self,
-        tx_id: TxId,
-        entries: &'a [(Vec<u8>, Vec<u8>)],
-    ) -> BoxFuture<'a, Result<()>> {
+    fn put_batch<'a>(&'a self, tx_id: TxId, entries: &'a [KvPair]) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             for (key, value) in entries {
                 self.put(tx_id, key, value).await?;
@@ -148,7 +165,7 @@ pub trait StorageEngine: Send + Sync + 'static {
                 .scan_prefix(prefix)
                 .await?
                 .into_iter()
-                .map(|(key, _)| key)
+                .map(|(key, _)| key.to_vec())
                 .collect();
             self.delete_many(tx_id, matching_keys).await
         })
@@ -183,10 +200,7 @@ pub trait StorageEngine: Send + Sync + 'static {
 
     /// Scans a range of keys with given prefix.
     #[allow(clippy::type_complexity)]
-    fn scan_prefix<'a>(
-        &'a self,
-        prefix: &'a [u8],
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>>;
+    fn scan_prefix<'a>(&'a self, prefix: &'a [u8]) -> BoxFuture<'a, Result<Vec<KvPair>>>;
 
     /// Scans prefix bounded.
     #[allow(clippy::type_complexity)]
@@ -195,14 +209,14 @@ pub trait StorageEngine: Send + Sync + 'static {
         prefix: &'a [u8],
         limit: usize,
         cursor: Option<&'a [u8]>,
-    ) -> BoxFuture<'a, Result<(Vec<(Vec<u8>, Vec<u8>)>, Option<Vec<u8>>)>> {
+    ) -> BoxFuture<'a, Result<(Vec<KvPair>, Option<Bytes>)>> {
         Box::pin(async move {
             let all = self.scan_prefix(prefix).await?;
             let mut results = Vec::new();
 
             for (k, v) in all {
                 if let Some(cur_bytes) = cursor {
-                    if k.as_slice() <= cur_bytes {
+                    if k.as_ref() <= cur_bytes {
                         continue;
                     }
                 }
@@ -228,7 +242,7 @@ pub trait StorageEngine: Send + Sync + 'static {
         &'a self,
         _prefix: &'a [u8],
         _seq_no: u64,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<KvPair>>> {
         Box::pin(async move {
             Err(crate::error::ContextraError::capability_unsupported(
                 "snapshot_read_at",
@@ -244,7 +258,7 @@ pub trait StorageEngine: Send + Sync + 'static {
         start: std::ops::Bound<&'a [u8]>,
         end: std::ops::Bound<&'a [u8]>,
         limit: Option<usize>,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>>;
+    ) -> BoxFuture<'a, Result<Vec<KvPair>>>;
 
     /// Scans range bounded.
     #[allow(clippy::type_complexity)]
@@ -254,7 +268,7 @@ pub trait StorageEngine: Send + Sync + 'static {
         _end: std::ops::Bound<&'a [u8]>,
         _limit: usize,
         _cursor: Option<&'a [u8]>,
-    ) -> BoxFuture<'a, Result<(Vec<(Vec<u8>, Vec<u8>)>, Option<Vec<u8>>)>> {
+    ) -> BoxFuture<'a, Result<(Vec<KvPair>, Option<Bytes>)>> {
         Box::pin(async move {
             Err(crate::error::ContextraError::capability_unsupported(
                 "scan_bounded",
@@ -266,7 +280,7 @@ pub trait StorageEngine: Send + Sync + 'static {
 
 /// Prelude for storage engine ports.
 pub mod prelude {
-    pub use super::{StorageEngine, StorageStats};
+    pub use super::{KvPair, StorageEngine, StorageStats};
 }
 
 #[cfg(test)]

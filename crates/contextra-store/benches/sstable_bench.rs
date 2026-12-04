@@ -51,6 +51,21 @@ fn bench_sstable(c: &mut Criterion) {
         group.finish();
     }
 
+    // Bloom-Probe je 24-B-Schlüssel (WP-P1r, Ziel ≤ 15 ns).
+    {
+        let mut bloom = contextra_store::sstable::BloomFilter::new(100_000, 0.01);
+        let key = |i: usize| format!("bloom_probe_key_{i:08}").into_bytes();
+        for i in 0..100_000 {
+            bloom.insert(&key(i));
+        }
+        let hit = key(500);
+        let miss = key(5_000_000);
+        let mut group = c.benchmark_group("bloom_probe");
+        group.bench_function("hit", |b| b.iter(|| bloom.may_contain(black_box(&hit))));
+        group.bench_function("miss", |b| b.iter(|| bloom.may_contain(black_box(&miss))));
+        group.finish();
+    }
+
     // Prepare an SSTable for lookup & scan benchmarks
     let bench_sst_path = tmp.path().join("bench_data.sst");
     rt.block_on(async {
@@ -126,6 +141,48 @@ fn bench_sstable(c: &mut Criterion) {
                     black_box(entry);
                 }
                 black_box(read_entries);
+            });
+        });
+        group.finish();
+    }
+
+    // multi_get_at (k = 10, ausschließlich SST-resident; WP-P2, Ziel ≤ 6 µs).
+    // Letzte Gruppe: der Store samt Hintergrund-Tasks darf andere Messungen nicht stören.
+    {
+        use contextra_ports::StorageEngine;
+        let lsm_dir = tmp.path().join("multi_get");
+        let storage = rt.block_on(async {
+            let storage = contextra_store::LsmStorage::new(contextra_store::LsmConfig {
+                path: lsm_dir,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+            let tx = contextra_types::TxId::new(1);
+            for i in 0..count {
+                let key = format!("key_{:07}", i);
+                storage.put(tx, key.as_bytes(), &[1u8; 100]).await.unwrap();
+            }
+            storage.commit(tx).await.unwrap();
+            storage.force_flush().await.unwrap();
+            storage
+        });
+        let owned: Vec<Vec<u8>> = (0..10)
+            .map(|i| format!("key_{:07}", i * 487).into_bytes())
+            .collect();
+        let keys: Vec<&[u8]> = owned.iter().map(Vec::as_slice).collect();
+        let mut group = c.benchmark_group("lsm_point");
+        group.bench_function("multi_get_at_k10", |b| {
+            b.to_async(&rt).iter(|| async {
+                let seq = u64::MAX >> 1;
+                black_box(storage.multi_get_at(black_box(&keys), seq).await.unwrap());
+            });
+        });
+        group.bench_function("get_x10", |b| {
+            b.to_async(&rt).iter(|| async {
+                for key in &keys {
+                    black_box(storage.get(black_box(key)).await.unwrap());
+                }
             });
         });
         group.finish();

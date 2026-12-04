@@ -218,7 +218,7 @@ async fn test_storage_engine_scan_prefix_at_seq() {
     let scanned_seq1 = store.scan_prefix_at(b"pfx:", seq1).await.unwrap();
     assert_eq!(scanned_seq1.len(), 1);
     assert_eq!(
-        scanned_seq1.first().map(|(k, _)| k.as_slice()),
+        scanned_seq1.first().map(|(k, _)| k.as_ref()),
         Some(b"pfx:1".as_slice())
     );
 

@@ -47,8 +47,8 @@ async fn test_adaptive_compaction_tombstone_protection() {
     // Verify key "k1" at seq 1 is STILL readable via scan_prefix_at
     let scanned = storage.scan_prefix_at(b"k1", last_seq).await.unwrap();
     assert_eq!(scanned.len(), 1);
-    assert_eq!(scanned[0].0, b"k1");
-    assert_eq!(scanned[0].1, b"val1");
+    assert_eq!(scanned[0].0, b"k1".as_slice());
+    assert_eq!(scanned[0].1, b"val1".as_slice());
 
     storage.close().await.unwrap();
 }

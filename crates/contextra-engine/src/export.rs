@@ -98,7 +98,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
             p
         };
 
-        let mut cursor: Option<Vec<u8>> = None;
+        let mut cursor: Option<bytes::Bytes> = None;
         const BATCH_SIZE: usize = 1000;
 
         loop {
@@ -188,7 +188,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         };
 
         let mut relations = Vec::new();
-        let mut rel_cursor: Option<Vec<u8>> = None;
+        let mut rel_cursor: Option<bytes::Bytes> = None;
 
         loop {
             let (batch, next_cursor) = self

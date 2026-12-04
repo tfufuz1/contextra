@@ -25,10 +25,10 @@ Jede Zeile wurde gegen den Code geprüft. „Beleg“ nennt die geprüfte Stelle
 | `WP-F1` Golden-Fixtures | **laut `TASKS.md` ERLEDIGT** | `tests/core/format_golden_compat.rs` (per `TASKS.md`) | Verzeichnis `tests/fixtures/golden/` im Snapshot nicht bestätigt → `WP-Q1` prüft |
 | `WP-P0` Panic-Ratchet | **ERLEDIGT** | `.panic-baseline.json` im Repo-Root; `tools/zero_panic_analyzer.py --crate contextra-store --json` → `findings_prod: []` | Analyzer zählt kein Slice-Indexing (deckt Clippy `indexing_slicing = deny`) |
 | `WP-B1` Bench-Validität | **TEIL** | Setup außerhalb der Messung (`TASKS.md`) | 3 Läufe mit CV < 15 % offen → `WP-Q1` |
-| `WP-P1` Hash-Umstellung | **TEIL** | MemTable XXH3 erledigt (siehe `WP-M2`) | Bloom hasht noch mit BLAKE3 (`sstable/bloom.rs:102` `blake3::hash(key)`); SSTable V5 fehlt → `WP-P1r` |
-| `WP-R1` Scan-Bausteine | **TEIL** | `sstable/reader_ext.rs` `seek_start_block`; `lsm/scan.rs` Lock-Freigabe vor I/O | `collect_visible_entries` noch `BTreeMap` |
-| `WP-R2` `StorageEngine` `(Bytes, Bytes)` | **OFFEN** | `contextra-ports/src/storage.rs:80,189,198,231,247` `Vec<(Vec<u8>, Vec<u8>)>` | → `WP-R2` |
-| `WP-P2` Zero-Copy-Lesepfad | **OFFEN** | `sstable/reader.rs:308,326,493,557,771` `spawn_blocking` | → `WP-P2` |
+| `WP-P1` Hash-Umstellung | **TEIL** (Code erledigt) | MemTable XXH3; Bloom XXH3-128 mit `bloom_hash_id`, SSTable V5 (`sstable/bloom.rs` `BloomHash`), Golden `sst_mfsx_v5.sst` | `bloom_probe`: Fehltreffer 12 ns, **Treffer 81 ns (Ziel ≤ 15 ns offen)** |
+| `WP-R1` Scan-Bausteine | **ERLEDIGT** | `sstable/cursor.rs` (ein Decoder), `lsm/merge.rs`; `collect_visible_entries` entfernt | — |
+| `WP-R2` `StorageEngine` `(Bytes, Bytes)` | **TEIL** | `contextra-ports` `KvPair`; fauler k-Way-Merge mit `limit`-Pushdown; `register_prefix` (Phantomschutz); `tests/core/lazy_scan_merge.rs`; 13 Allokationen je 500er-Scan (vorher 1092) | **`range_scan` 1,64× `redb` (Ziel ≤ 1,5×)**; **`sstable_scan` (Stream) rund 50 % langsamer als HEAD `451136156`** |
+| `WP-P2` Zero-Copy-Lesepfad | **TEIL** | `SealedMap`-Blöcke, kein `spawn_blocking`, `multi_get_at`; `tests/core/sealed_read_path.rs`; ungecacht 1,2 µs | **`multi_get_at` k=10: 6,6 µs (Ziel ≤ 6 µs offen)** |
 | `WP-P3` Open-/Build-Latenz | **OFFEN** | Messwerte in §1 veraltet | → `WP-P3` |
 | `WP-A1` Schichtung & API | **OFFEN** | `src/kv/mod.rs` vorhanden; `src/limits.rs`, `src/health.rs` fehlen | → `WP-A1` |
 | `WP-D1` ENOSPC | **OFFEN (P2)** | `src/reserve.rs` fehlt | → `WP-D1` |

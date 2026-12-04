@@ -604,13 +604,18 @@ mod tests {
         fn scan_prefix<'a>(
             &'a self,
             prefix: &'a [u8],
-        ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+        ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
             Box::pin(async move {
                 let data = self.data.lock();
                 Ok(data
                     .iter()
                     .filter(|(k, _)| k.starts_with(prefix))
-                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .map(|(k, v)| {
+                        (
+                            bytes::Bytes::copy_from_slice(k),
+                            bytes::Bytes::copy_from_slice(v),
+                        )
+                    })
                     .collect())
             })
         }
@@ -619,7 +624,7 @@ mod tests {
             _s: std::ops::Bound<&'a [u8]>,
             _e: std::ops::Bound<&'a [u8]>,
             _: Option<usize>,
-        ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+        ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
             Box::pin(async move { Ok(Vec::new()) })
         }
     }

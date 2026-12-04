@@ -284,7 +284,11 @@ proptest! {
                         }
                     }
                     CampaignOp::PutBatch { tx, items } => {
-                        let res = storage.put_batch(TxId::new(tx), &items).await;
+                        let batch: Vec<contextra_ports::KvPair> = items
+                            .iter()
+                            .map(|(k, v)| (k.clone().into(), v.clone().into()))
+                            .collect();
+                        let res = storage.put_batch(TxId::new(tx), &batch).await;
                         let has_invalid = items.iter().any(|(k, _)| k.is_empty() || k.len() > 2048);
                         if has_invalid {
                             prop_assert!(res.is_err(), "PutBatch with invalid key should fail validation");
@@ -339,8 +343,8 @@ proptest! {
                             let model_scan = model.scan_prefix(&prefix);
                             prop_assert_eq!(lsm_scan.len(), model_scan.len(), "ScanPrefix len mismatch for prefix {:?}", prefix);
                             for ((lk, lv), (mk, mv)) in lsm_scan.iter().zip(model_scan.iter()) {
-                                prop_assert_eq!(lk.as_slice(), mk.as_slice());
-                                prop_assert_eq!(lv.as_slice(), mv.as_slice());
+                                prop_assert_eq!(lk.as_ref(), mk.as_slice());
+                                prop_assert_eq!(lv.as_ref(), mv.as_slice());
                             }
                         }
                     }
@@ -352,8 +356,8 @@ proptest! {
                             let model_scan = model.scan_range(&start, &end);
                             prop_assert_eq!(lsm_scan.len(), model_scan.len(), "ScanRange len mismatch for start {:?} end {:?}", start, end);
                             for ((lk, lv), (mk, mv)) in lsm_scan.iter().zip(model_scan.iter()) {
-                                prop_assert_eq!(lk.as_slice(), mk.as_slice());
-                                prop_assert_eq!(lv.as_slice(), mv.as_slice());
+                                prop_assert_eq!(lk.as_ref(), mk.as_slice());
+                                prop_assert_eq!(lv.as_ref(), mv.as_slice());
                             }
                         }
                     }

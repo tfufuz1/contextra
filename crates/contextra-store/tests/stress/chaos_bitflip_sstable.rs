@@ -49,19 +49,19 @@ impl SstableLayout {
 fn parse_sstable_layout(path: &Path) -> std::io::Result<SstableLayout> {
     let mut file = std::fs::File::open(path)?;
     let file_size = file.metadata()?.len();
-    if file_size < 54 {
+    if file_size < 55 {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
-            "SSTable file too small for v1 trailer",
+            "SSTable file too small for v5 trailer",
         ));
     }
 
-    // Read 54-byte trailer
-    let mut trailer = [0u8; 54];
-    file.seek(SeekFrom::Start(file_size - 54))?;
+    // Read 55-byte V5 trailer (V4 layout + bloom_hash_id before the version)
+    let mut trailer = [0u8; 55];
+    file.seek(SeekFrom::Start(file_size - 55))?;
     file.read_exact(&mut trailer)?;
 
-    let magic = u32::from_le_bytes(trailer[50..54].try_into().unwrap());
+    let magic = u32::from_le_bytes(trailer[51..55].try_into().unwrap());
     if magic != SSTABLE_MAGIC_MFSX {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
@@ -400,11 +400,11 @@ proptest! {
     }
 
     /// Requirement 2d: Footer / Trailer corruption via proptest
-    /// Corrupting a bit inside the 54-byte trailer section MUST fail open with an error
+    /// Corrupting a bit inside the 55-byte trailer section MUST fail open with an error
     /// (Storage / ChecksumMismatch / ParseError). It MUST NEVER panic.
     #[test]
     fn prop_chaos_sstable_trailer_bitflip(
-        trailer_byte_offset in 0usize..54usize,
+        trailer_byte_offset in 0usize..55usize,
         bit_idx in 0u8..8u8,
     ) {
         let rt = tokio::runtime::Runtime::new().unwrap();
@@ -413,8 +413,8 @@ proptest! {
             storage.wait_shutdown().await;
             drop(storage);
 
-            if layout.file_size >= 54 {
-                let flip_offset = layout.file_size - 54 + (trailer_byte_offset as u64);
+            if layout.file_size >= 55 {
+                let flip_offset = layout.file_size - 55 + (trailer_byte_offset as u64);
                 layout.inject_bit_flip(flip_offset, bit_idx).expect("bitflip");
 
                 let config = LsmConfig {

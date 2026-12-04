@@ -234,7 +234,10 @@ async fn test_chaos_memory_pressure_sequential_and_concurrent() {
         let mut expected_sorted = gt_keys.clone();
         expected_sorted.sort_by(|a, b| a.0.cmp(&b.0));
 
-        let mut actual_sorted = scanned_entries;
+        let mut actual_sorted: Vec<(Vec<u8>, Vec<u8>)> = scanned_entries
+            .into_iter()
+            .map(|(k, v)| (k.to_vec(), v.to_vec()))
+            .collect();
         actual_sorted.sort_by(|a, b| a.0.cmp(&b.0));
 
         assert_eq!(

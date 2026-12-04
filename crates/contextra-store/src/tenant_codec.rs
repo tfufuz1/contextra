@@ -20,6 +20,7 @@
 
 use crate::lsm::LsmStorage;
 use bytes::Bytes;
+use contextra_ports::KvPair;
 use contextra_ports::StorageStats;
 use contextra_ports::{BoxFuture, Result, StorageEngine};
 use contextra_types::{CollectionId, DocId, TenantId, TxId};
@@ -135,7 +136,7 @@ pub trait StorageEngineHandle: Send + Sync + 'static {
         &'a self,
         tx_id: TxId,
         prefix: &'a [u8],
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>>;
+    ) -> BoxFuture<'a, Result<Vec<KvPair>>>;
     fn supports_ssi_tracking_handle(&self) -> bool;
     fn put_handle<'a>(
         &'a self,
@@ -152,7 +153,7 @@ pub trait StorageEngineHandle: Send + Sync + 'static {
     fn put_batch_handle<'a>(
         &'a self,
         tx_id: TxId,
-        entries: &'a [(Vec<u8>, Vec<u8>)],
+        entries: &'a [KvPair],
     ) -> BoxFuture<'a, Result<()>>;
     fn delete_handle<'a>(&'a self, tx_id: TxId, key: &'a [u8]) -> BoxFuture<'a, Result<()>>;
     fn delete_many_handle<'a>(
@@ -175,30 +176,27 @@ pub trait StorageEngineHandle: Send + Sync + 'static {
     fn pin_checkpoint_handle<'a>(&'a self, seq_no: u64) -> BoxFuture<'a, Result<()>>;
     fn unpin_checkpoint_handle<'a>(&'a self, seq_no: u64) -> BoxFuture<'a, Result<()>>;
     #[allow(clippy::type_complexity)]
-    fn scan_prefix_handle<'a>(
-        &'a self,
-        prefix: &'a [u8],
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>>;
+    fn scan_prefix_handle<'a>(&'a self, prefix: &'a [u8]) -> BoxFuture<'a, Result<Vec<KvPair>>>;
     #[allow(clippy::type_complexity)]
     fn scan_prefix_bounded_handle<'a>(
         &'a self,
         prefix: &'a [u8],
         limit: usize,
         cursor: Option<&'a [u8]>,
-    ) -> BoxFuture<'a, Result<(Vec<(Vec<u8>, Vec<u8>)>, Option<Vec<u8>>)>>;
+    ) -> BoxFuture<'a, Result<(Vec<KvPair>, Option<Bytes>)>>;
     #[allow(clippy::type_complexity)]
     fn scan_prefix_at_handle<'a>(
         &'a self,
         prefix: &'a [u8],
         seq_no: u64,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>>;
+    ) -> BoxFuture<'a, Result<Vec<KvPair>>>;
     #[allow(clippy::type_complexity)]
     fn scan_handle<'a>(
         &'a self,
         start: Bound<&'a [u8]>,
         end: Bound<&'a [u8]>,
         limit: Option<usize>,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>>;
+    ) -> BoxFuture<'a, Result<Vec<KvPair>>>;
     #[allow(clippy::type_complexity)]
     fn scan_bounded_handle<'a>(
         &'a self,
@@ -206,7 +204,7 @@ pub trait StorageEngineHandle: Send + Sync + 'static {
         end: Bound<&'a [u8]>,
         limit: usize,
         cursor: Option<&'a [u8]>,
-    ) -> BoxFuture<'a, Result<(Vec<(Vec<u8>, Vec<u8>)>, Option<Vec<u8>>)>>;
+    ) -> BoxFuture<'a, Result<(Vec<KvPair>, Option<Bytes>)>>;
 }
 
 impl StorageEngineHandle for LsmStorage {
@@ -239,7 +237,7 @@ impl StorageEngineHandle for LsmStorage {
         &'a self,
         tx_id: TxId,
         prefix: &'a [u8],
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<KvPair>>> {
         Box::pin(self.scan_prefix_tracked(tx_id, prefix))
     }
     fn supports_ssi_tracking_handle(&self) -> bool {
@@ -264,7 +262,7 @@ impl StorageEngineHandle for LsmStorage {
     fn put_batch_handle<'a>(
         &'a self,
         tx_id: TxId,
-        entries: &'a [(Vec<u8>, Vec<u8>)],
+        entries: &'a [KvPair],
     ) -> BoxFuture<'a, Result<()>> {
         self.put_batch(tx_id, entries)
     }
@@ -312,10 +310,7 @@ impl StorageEngineHandle for LsmStorage {
     fn unpin_checkpoint_handle<'a>(&'a self, seq_no: u64) -> BoxFuture<'a, Result<()>> {
         self.unpin_checkpoint(seq_no)
     }
-    fn scan_prefix_handle<'a>(
-        &'a self,
-        prefix: &'a [u8],
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    fn scan_prefix_handle<'a>(&'a self, prefix: &'a [u8]) -> BoxFuture<'a, Result<Vec<KvPair>>> {
         self.scan_prefix(prefix)
     }
     fn scan_prefix_bounded_handle<'a>(
@@ -323,14 +318,14 @@ impl StorageEngineHandle for LsmStorage {
         prefix: &'a [u8],
         limit: usize,
         cursor: Option<&'a [u8]>,
-    ) -> BoxFuture<'a, Result<(Vec<(Vec<u8>, Vec<u8>)>, Option<Vec<u8>>)>> {
+    ) -> BoxFuture<'a, Result<(Vec<KvPair>, Option<Bytes>)>> {
         self.scan_prefix_bounded(prefix, limit, cursor)
     }
     fn scan_prefix_at_handle<'a>(
         &'a self,
         prefix: &'a [u8],
         seq_no: u64,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<KvPair>>> {
         self.scan_prefix_at(prefix, seq_no)
     }
     fn scan_handle<'a>(
@@ -338,7 +333,7 @@ impl StorageEngineHandle for LsmStorage {
         start: Bound<&'a [u8]>,
         end: Bound<&'a [u8]>,
         limit: Option<usize>,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<KvPair>>> {
         self.scan(start, end, limit)
     }
     fn scan_bounded_handle<'a>(
@@ -347,7 +342,7 @@ impl StorageEngineHandle for LsmStorage {
         end: Bound<&'a [u8]>,
         limit: usize,
         cursor: Option<&'a [u8]>,
-    ) -> BoxFuture<'a, Result<(Vec<(Vec<u8>, Vec<u8>)>, Option<Vec<u8>>)>> {
+    ) -> BoxFuture<'a, Result<(Vec<KvPair>, Option<Bytes>)>> {
         self.scan_bounded(start, end, limit, cursor)
     }
 }
@@ -382,7 +377,7 @@ impl<S: StorageEngine> StorageEngineHandle for Arc<S> {
         &'a self,
         tx_id: TxId,
         prefix: &'a [u8],
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<KvPair>>> {
         (**self).scan_prefix_tracked(tx_id, prefix)
     }
     fn supports_ssi_tracking_handle(&self) -> bool {
@@ -407,7 +402,7 @@ impl<S: StorageEngine> StorageEngineHandle for Arc<S> {
     fn put_batch_handle<'a>(
         &'a self,
         tx_id: TxId,
-        entries: &'a [(Vec<u8>, Vec<u8>)],
+        entries: &'a [KvPair],
     ) -> BoxFuture<'a, Result<()>> {
         (**self).put_batch(tx_id, entries)
     }
@@ -455,10 +450,7 @@ impl<S: StorageEngine> StorageEngineHandle for Arc<S> {
     fn unpin_checkpoint_handle<'a>(&'a self, seq_no: u64) -> BoxFuture<'a, Result<()>> {
         (**self).unpin_checkpoint(seq_no)
     }
-    fn scan_prefix_handle<'a>(
-        &'a self,
-        prefix: &'a [u8],
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    fn scan_prefix_handle<'a>(&'a self, prefix: &'a [u8]) -> BoxFuture<'a, Result<Vec<KvPair>>> {
         (**self).scan_prefix(prefix)
     }
     fn scan_prefix_bounded_handle<'a>(
@@ -466,14 +458,14 @@ impl<S: StorageEngine> StorageEngineHandle for Arc<S> {
         prefix: &'a [u8],
         limit: usize,
         cursor: Option<&'a [u8]>,
-    ) -> BoxFuture<'a, Result<(Vec<(Vec<u8>, Vec<u8>)>, Option<Vec<u8>>)>> {
+    ) -> BoxFuture<'a, Result<(Vec<KvPair>, Option<Bytes>)>> {
         (**self).scan_prefix_bounded(prefix, limit, cursor)
     }
     fn scan_prefix_at_handle<'a>(
         &'a self,
         prefix: &'a [u8],
         seq_no: u64,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<KvPair>>> {
         (**self).scan_prefix_at(prefix, seq_no)
     }
     fn scan_handle<'a>(
@@ -481,7 +473,7 @@ impl<S: StorageEngine> StorageEngineHandle for Arc<S> {
         start: Bound<&'a [u8]>,
         end: Bound<&'a [u8]>,
         limit: Option<usize>,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<KvPair>>> {
         (**self).scan(start, end, limit)
     }
     fn scan_bounded_handle<'a>(
@@ -490,7 +482,7 @@ impl<S: StorageEngine> StorageEngineHandle for Arc<S> {
         end: Bound<&'a [u8]>,
         limit: usize,
         cursor: Option<&'a [u8]>,
-    ) -> BoxFuture<'a, Result<(Vec<(Vec<u8>, Vec<u8>)>, Option<Vec<u8>>)>> {
+    ) -> BoxFuture<'a, Result<(Vec<KvPair>, Option<Bytes>)>> {
         (**self).scan_bounded(start, end, limit, cursor)
     }
 }
@@ -525,16 +517,16 @@ impl<S> TenantScopedStorage<S> {
     }
 
     #[inline]
-    fn strip_key(&self, key: Vec<u8>) -> Option<Vec<u8>> {
+    fn strip_key(&self, key: &Bytes) -> Option<Bytes> {
         let prefix = self.codec.scan_prefix();
-        key.strip_prefix(prefix).map(<[u8]>::to_vec)
+        key.starts_with(prefix).then(|| key.slice(prefix.len()..))
     }
 
-    fn filter_strip_batch(&self, batch: Vec<(Vec<u8>, Vec<u8>)>) -> Vec<(Vec<u8>, Vec<u8>)> {
+    fn filter_strip_batch(&self, batch: Vec<KvPair>) -> Vec<KvPair> {
         let prefix = self.codec.scan_prefix();
         batch
             .into_iter()
-            .filter_map(|(k, v)| k.strip_prefix(prefix).map(|rest| (rest.to_vec(), v)))
+            .filter_map(|(k, v)| k.starts_with(prefix).then(|| (k.slice(prefix.len()..), v)))
             .collect()
     }
 }
@@ -606,7 +598,7 @@ impl<S: StorageEngineHandle> StorageEngine for TenantScopedStorage<S> {
         &'a self,
         tx_id: TxId,
         prefix: &'a [u8],
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<KvPair>>> {
         Box::pin(async move {
             let physical_prefix = self.make_key(prefix);
             let raw_res = self
@@ -642,15 +634,11 @@ impl<S: StorageEngineHandle> StorageEngine for TenantScopedStorage<S> {
         })
     }
 
-    fn put_batch<'a>(
-        &'a self,
-        tx_id: TxId,
-        entries: &'a [(Vec<u8>, Vec<u8>)],
-    ) -> BoxFuture<'a, Result<()>> {
+    fn put_batch<'a>(&'a self, tx_id: TxId, entries: &'a [KvPair]) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            let physical_entries: Vec<(Vec<u8>, Vec<u8>)> = entries
+            let physical_entries: Vec<KvPair> = entries
                 .iter()
-                .map(|(k, v)| (self.make_key(k), v.clone()))
+                .map(|(k, v)| (Bytes::from(self.make_key(k)), v.clone()))
                 .collect();
             self.inner.put_batch_handle(tx_id, &physical_entries).await
         })
@@ -715,10 +703,7 @@ impl<S: StorageEngineHandle> StorageEngine for TenantScopedStorage<S> {
         self.inner.unpin_checkpoint_handle(seq_no)
     }
 
-    fn scan_prefix<'a>(
-        &'a self,
-        prefix: &'a [u8],
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    fn scan_prefix<'a>(&'a self, prefix: &'a [u8]) -> BoxFuture<'a, Result<Vec<KvPair>>> {
         Box::pin(async move {
             let physical_prefix = self.make_key(prefix);
             let raw_res = self.inner.scan_prefix_handle(&physical_prefix).await?;
@@ -731,7 +716,7 @@ impl<S: StorageEngineHandle> StorageEngine for TenantScopedStorage<S> {
         prefix: &'a [u8],
         limit: usize,
         cursor: Option<&'a [u8]>,
-    ) -> BoxFuture<'a, Result<(Vec<(Vec<u8>, Vec<u8>)>, Option<Vec<u8>>)>> {
+    ) -> BoxFuture<'a, Result<(Vec<KvPair>, Option<Bytes>)>> {
         Box::pin(async move {
             let physical_prefix = self.make_key(prefix);
             let physical_cursor = cursor.map(|c| self.make_key(c));
@@ -740,7 +725,7 @@ impl<S: StorageEngineHandle> StorageEngine for TenantScopedStorage<S> {
                 .scan_prefix_bounded_handle(&physical_prefix, limit, physical_cursor.as_deref())
                 .await?;
             let stripped_batch = self.filter_strip_batch(raw_batch);
-            let stripped_cursor = next_cursor.and_then(|c| self.strip_key(c));
+            let stripped_cursor = next_cursor.and_then(|c| self.strip_key(&c));
             Ok((stripped_batch, stripped_cursor))
         })
     }
@@ -749,7 +734,7 @@ impl<S: StorageEngineHandle> StorageEngine for TenantScopedStorage<S> {
         &'a self,
         prefix: &'a [u8],
         seq_no: u64,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<KvPair>>> {
         Box::pin(async move {
             let physical_prefix = self.make_key(prefix);
             let raw_res = self
@@ -765,7 +750,7 @@ impl<S: StorageEngineHandle> StorageEngine for TenantScopedStorage<S> {
         start: Bound<&'a [u8]>,
         end: Bound<&'a [u8]>,
         limit: Option<usize>,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<KvPair>>> {
         Box::pin(async move {
             let prefix = self.codec.scan_prefix();
             let upper_bound_bytes = upper_bound_for_prefix(prefix);
@@ -804,7 +789,7 @@ impl<S: StorageEngineHandle> StorageEngine for TenantScopedStorage<S> {
         end: Bound<&'a [u8]>,
         limit: usize,
         cursor: Option<&'a [u8]>,
-    ) -> BoxFuture<'a, Result<(Vec<(Vec<u8>, Vec<u8>)>, Option<Vec<u8>>)>> {
+    ) -> BoxFuture<'a, Result<(Vec<KvPair>, Option<Bytes>)>> {
         Box::pin(async move {
             let prefix = self.codec.scan_prefix();
             let upper_bound_bytes = upper_bound_for_prefix(prefix);
@@ -837,7 +822,7 @@ impl<S: StorageEngineHandle> StorageEngine for TenantScopedStorage<S> {
                 .await?;
 
             let stripped_batch = self.filter_strip_batch(raw_batch);
-            let stripped_cursor = next_cursor.and_then(|c| self.strip_key(c));
+            let stripped_cursor = next_cursor.and_then(|c| self.strip_key(&c));
             Ok((stripped_batch, stripped_cursor))
         })
     }

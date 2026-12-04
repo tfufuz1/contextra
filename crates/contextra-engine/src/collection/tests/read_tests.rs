@@ -74,7 +74,7 @@ async fn test_collection_scan_prefix_batches_via_mock_storage() {
         fn scan_prefix<'a>(
             &'a self,
             _: &'a [u8],
-        ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+        ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
             Box::pin(async move {
                 panic!("scan_prefix should not be called directly when batching!");
             })
@@ -84,7 +84,8 @@ async fn test_collection_scan_prefix_batches_via_mock_storage() {
             _prefix: &'a [u8],
             limit: usize,
             cursor: Option<&'a [u8]>,
-        ) -> BoxFuture<'a, Result<(Vec<(Vec<u8>, Vec<u8>)>, Option<Vec<u8>>)>> {
+        ) -> BoxFuture<'a, Result<(Vec<(bytes::Bytes, bytes::Bytes)>, Option<bytes::Bytes>)>>
+        {
             Box::pin(async move {
                 self.bounded_call_count.fetch_add(1, Ordering::SeqCst);
                 let start = if let Some(cur) = cursor {
@@ -101,8 +102,8 @@ async fn test_collection_scan_prefix_batches_via_mock_storage() {
                 let val_bytes = serde_json::to_vec(&serde_json::json!({"test": "data"})).unwrap();
                 let mut batch = Vec::new();
                 for i in start..end {
-                    let k = format!("item_{:05}", i).into_bytes();
-                    batch.push((k, val_bytes.clone()));
+                    let k = bytes::Bytes::from(format!("item_{:05}", i));
+                    batch.push((k, bytes::Bytes::from(val_bytes.clone())));
                 }
 
                 let next_cursor = if end < total_items {
@@ -119,7 +120,7 @@ async fn test_collection_scan_prefix_batches_via_mock_storage() {
             _: std::ops::Bound<&'a [u8]>,
             _: std::ops::Bound<&'a [u8]>,
             _: Option<usize>,
-        ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+        ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
             Box::pin(async move { Ok(vec![]) })
         }
     }

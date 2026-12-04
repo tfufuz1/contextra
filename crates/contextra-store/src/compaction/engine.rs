@@ -786,7 +786,15 @@ impl CompactionEngine {
             self.key_manager.clone(),
             Arc::clone(&self.vfs),
         )
-        .await?;
+        .await?
+        // Seq-Obergrenze der Eingaben erhalten, auch wenn deren Einträge wegfallen.
+        .with_max_seq_override(
+            inputs
+                .iter()
+                .map(|sst| sst.metadata().max_seq & !TOMBSTONE_BIT)
+                .max()
+                .unwrap_or(0),
+        );
         let mut last_key: Option<bytes::Bytes> = None;
         let mut floor_emitted = false;
         let mut processed_count = 0;

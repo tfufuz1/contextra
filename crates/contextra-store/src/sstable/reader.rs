@@ -7,16 +7,19 @@ use super::block_cache::{BlockCache, SSTABLE_MAGIC_LEGACY, SSTABLE_MAGIC_MFSX};
 use super::block_search::{
     binary_search_entry_in_block, binary_search_first_index_in_block, get_entry_at_index,
 };
-use super::bloom::BloomFilter;
-use super::builder::SstableMetadata;
+use super::bloom::{BloomFilter, BloomHash};
+use super::builder::{SstableMetadata, TRAILER_LEN_V4, TRAILER_LEN_V5};
+use super::cursor::SstableCursor;
 use super::io::pread_exact;
 use super::stream::SstableStream;
 use crate::io_seam::RealFs;
 use crate::wal::KeyManager;
 use bytes::Bytes;
 use contextra_ports::{Vfs, VfsFile, VfsOpenOptions};
+use contextra_sys::{SealedFile, SealedMap};
 use contextra_types::{ContextraError, Result};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 /// Helper function to parse block trailer across format versions v0..v4.
@@ -143,13 +146,14 @@ pub(super) fn may_contain_key_in_block_bloom(
     bloom_bytes: &[u8],
     key: &[u8],
     format_version: u16,
+    hash: BloomHash,
 ) -> bool {
     if format_version >= 4 {
         let m = bloom_bytes.len().saturating_mul(8);
         if m == 0 {
             return true;
         }
-        let (h1, h2) = BloomFilter::hash_pair(key);
+        let (h1, h2) = hash.pair(key);
         for i in 0..7u64 {
             let bit_idx = crate::util::hash_index(h1.wrapping_add(i.wrapping_mul(h2)), m);
             let byte_idx = bit_idx / 8;
@@ -222,11 +226,79 @@ pub(super) fn may_contain_key_in_block_bloom(
     }
 }
 
+/// Eigentümer-Hülle, damit [`Bytes`] die Abbildung am Leben hält.
+struct MapOwner(Arc<SealedMap>);
+
+impl AsRef<[u8]> for MapOwner {
+    fn as_ref(&self) -> &[u8] {
+        self.0.as_slice()
+    }
+}
+
+/// Byte-Quelle einer versiegelten SSTable (`INV-SEAL-1`: nach dem `rename` nie in-place
+/// verändert oder gekürzt, Entfernen nur per `unlink`).
+pub(super) enum BlockSource {
+    /// Echtes Dateisystem: ganze Datei gemappt, Ausschnitte ohne Kopie.
+    Mapped { bytes: Bytes, map: Arc<SealedMap> },
+    /// Test-/Fault-VFS (und Fallback): synchrones `read_at`.
+    File(Arc<dyn VfsFile>),
+}
+
+impl BlockSource {
+    fn open(vfs: &dyn Vfs, path: &Path) -> Result<(Self, u64)> {
+        let file = vfs.open(path, &VfsOpenOptions::read_only())?;
+        let file_size = file.len().map_err(ContextraError::Io)?;
+        // Miri kennt kein mmap; dort bleibt der `read_at`-Pfad.
+        if !cfg!(miri) && file_size > 0 {
+            if let Some(raw) = vfs.open_sealed_source(path)? {
+                match SealedFile::new_verified(raw, file_size).and_then(|f| f.map_readonly()) {
+                    Ok(map) => {
+                        if let Err(e) = map.advise_random() {
+                            tracing::debug!("madvise(random) failed: {e}");
+                        }
+                        let map = Arc::new(map);
+                        let bytes = Bytes::from_owner(MapOwner(Arc::clone(&map)));
+                        return Ok((Self::Mapped { bytes, map }, file_size));
+                    }
+                    Err(e) => {
+                        tracing::warn!(path = %path.display(), "mmap failed, using read_at: {e}");
+                    }
+                }
+            }
+        }
+        Ok((Self::File(Arc::from(file)), file_size))
+    }
+
+    /// Liest exakt `len` Bytes ab `offset` (gemappt: ohne Kopie).
+    fn read(&self, offset: u64, len: usize) -> std::io::Result<Bytes> {
+        match self {
+            Self::Mapped { bytes, .. } => {
+                let range = usize::try_from(offset)
+                    .ok()
+                    .and_then(|start| Some(start..start.checked_add(len)?))
+                    .filter(|r| r.end <= bytes.len())
+                    .ok_or_else(|| {
+                        std::io::Error::new(
+                            std::io::ErrorKind::UnexpectedEof,
+                            "read beyond end of SSTable",
+                        )
+                    })?;
+                Ok(bytes.slice(range))
+            }
+            Self::File(file) => {
+                let mut buf = vec![0u8; len];
+                pread_exact(file.as_ref(), &mut buf, offset)?;
+                Ok(Bytes::from(buf))
+            }
+        }
+    }
+}
+
 /// A reader for existing SSTables.
 // ANCHOR[contextra-store:SST-RDR-001]
 /// Liest SSTable-Dateien mit Block-Cache und Bloom-Filter-Unterstuetzung.
 pub struct SstableReader {
-    pub(super) file: Arc<dyn VfsFile>,
+    pub(super) source: BlockSource,
     pub(super) index: Vec<(Bytes, u64)>,
     pub(super) metadata: SstableMetadata,
     /// Byte offset where the index data begins (= end of last block).
@@ -240,10 +312,24 @@ pub struct SstableReader {
     pub(super) key_manager: Option<Arc<KeyManager>>,
     /// Optional whole-SSTable bloom filter for cross-block pre-checks.
     pub(super) bloom_filter: Option<BloomFilter>,
+    /// Hash-Funktion der Bloom-Bits (V5: Footer-Byte, davor implizit BLAKE3).
+    pub(super) bloom_hash: BloomHash,
+    /// `madvise(willneed)` läuft höchstens einmal je Reader.
+    read_ahead_advised: AtomicBool,
     /// Whether blocks have CRC32 checksums.
     pub(super) has_crc: bool,
-    /// Format version of the SSTable file (0, 1, 2, 3, or 4).
+    /// Format version of the SSTable file (0 bis 5).
     pub format_version: u16,
+}
+
+impl Drop for SstableReader {
+    /// Gecachte Ausschnitte halten die Abbildung am Leben; mit dem letzten Reader-`Arc`
+    /// fallen sie weg, damit eine entfernte Datei auch wirklich freigegeben wird.
+    fn drop(&mut self) {
+        if self.is_memory_mapped() {
+            self.block_cache.evict_file(self.file_id);
+        }
+    }
 }
 
 impl SstableReader {
@@ -302,37 +388,33 @@ impl SstableReader {
             None
         };
 
-        let path_for_open = path_buf.clone();
-        let vfs_clone = Arc::clone(&vfs);
-        let (file, file_size) =
-            tokio::task::spawn_blocking(move || -> Result<(Arc<dyn VfsFile>, u64)> {
-                let file = vfs_clone.open(&path_for_open, &VfsOpenOptions::read_only())?;
-                let file_size = file.len().map_err(ContextraError::Io)?;
-                let file: Arc<dyn VfsFile> = Arc::from(file);
-                Ok((file, file_size))
-            })
-            .await
-            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e)))??;
+        let (source, file_size) = BlockSource::open(vfs.as_ref(), &path_buf)?;
 
         if file_size < 12 {
             return Err(ContextraError::Storage("SSTable file too small".into()));
         }
 
-        // Read trailer: last 54 bytes (v1..v4) or 52 bytes (v0)
-        let trailer_data = {
-            let f = Arc::clone(&file);
-            let read_len = usize::try_from(54u64.min(file_size))
+        // Read trailer: last 55 bytes (v5), 54 bytes (v1..v4) or 52 bytes (v0)
+        let mut trailer_data = {
+            let read_len = usize::try_from(TRAILER_LEN_V5.min(file_size))
                 .map_err(|_| ContextraError::Storage("File size conversion failed".into()))?;
-            tokio::task::spawn_blocking(move || -> std::io::Result<Vec<u8>> {
-                let mut buf = vec![0u8; read_len];
-                let offset = file_size.saturating_sub(54);
-                pread_exact(f.as_ref(), &mut buf, offset)?;
-                Ok(buf)
-            })
-            .await
-            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e)))?
-            .map_err(|e| ContextraError::Storage(format!("Trailer read failed: {}", e)))?
+            source
+                .read(file_size.saturating_sub(read_len as u64), read_len)
+                .map_err(|e| ContextraError::Storage(format!("Trailer read failed: {}", e)))?
+                .to_vec()
         };
+
+        // V5 erkennen (Magic + Version am Dateiende), `bloom_hash_id` herauslösen und den
+        // Rest auf das 54-Byte-Layout normalisieren, das V1–V4 teilen.
+        let mut bloom_hash = BloomHash::Blake3Legacy;
+        let is_v5_trailer = trailer_data.len() == 55
+            && crate::util::le_u32_at(&trailer_data, 51, "v5 magic")? == SSTABLE_MAGIC_MFSX
+            && crate::util::le_u16_at(&trailer_data, 49, "v5 version")? == 5;
+        if is_v5_trailer {
+            bloom_hash = BloomHash::from_id(trailer_data.remove(48))?;
+        } else if trailer_data.len() == 55 {
+            trailer_data.remove(0);
+        }
 
         let trailer_len = trailer_data.len();
         if trailer_len < 12 {
@@ -376,8 +458,8 @@ impl SstableReader {
             }
         }
 
-        // Unknown format version error check (supports versions up to v4)
-        if is_mfsx && format_version > 4 {
+        // Unknown format version error check (supports versions up to v5)
+        if is_mfsx && (format_version > 5 || (format_version == 5) != is_v5_trailer) {
             return Err(ContextraError::Storage(format!(
                 "Unsupported SSTable format version: {}",
                 format_version
@@ -458,15 +540,17 @@ impl SstableReader {
             ));
         };
 
-        let trailer_offset = file_size.saturating_sub(if is_mfsx {
-            if format_version >= 1 {
-                54
-            } else {
-                52
-            }
-        } else {
+        // Länge des Footers in der Datei (Ende des Bloom- bzw. Index-Abschnitts).
+        let trailer_disk_len = if !is_mfsx {
             12
-        });
+        } else if format_version >= 5 {
+            TRAILER_LEN_V5
+        } else if format_version >= 1 {
+            TRAILER_LEN_V4
+        } else {
+            52
+        };
+        let trailer_offset = file_size.saturating_sub(trailer_disk_len);
 
         if index_offset > trailer_offset
             || (has_bloom && (bloom_offset < index_offset || bloom_offset > trailer_offset))
@@ -478,7 +562,7 @@ impl SstableReader {
 
         let bloom_filter = if has_bloom {
             let bloom_end = if is_mfsx {
-                file_size.saturating_sub(if format_version >= 1 { 54 } else { 52 })
+                trailer_offset
             } else {
                 file_size.saturating_sub(20)
             };
@@ -488,17 +572,9 @@ impl SstableReader {
                     ContextraError::Storage("Bloom filter read length conversion failed".into())
                 })?;
 
-            let bloom_data_raw = {
-                let f = Arc::clone(&file);
-                tokio::task::spawn_blocking(move || -> std::io::Result<Vec<u8>> {
-                    let mut buf = vec![0u8; bloom_read_len];
-                    pread_exact(f.as_ref(), &mut buf, bloom_offset)?;
-                    Ok(buf)
-                })
-                .await
-                .map_err(|e| ContextraError::Storage(format!("Join error: {}", e)))?
-                .map_err(|e| ContextraError::Storage(format!("Bloom read failed: {}", e)))?
-            };
+            let bloom_data_raw = source
+                .read(bloom_offset, bloom_read_len)
+                .map_err(|e| ContextraError::Storage(format!("Bloom read failed: {}", e)))?;
 
             let bloom_data = if has_crc {
                 if bloom_data_raw.len() < 4 {
@@ -519,9 +595,9 @@ impl SstableReader {
                 &bloom_data_raw
             };
 
-            let parsed_bloom = BloomFilter::from_bytes(bloom_data)?;
+            let parsed_bloom = BloomFilter::from_bytes(bloom_data)?.with_hash(bloom_hash);
             // SSTable format v1 used a legacy probe-based bloom hash incompatible with
-            // BloomFilter::may_contain (Blake3 double-hashing); skip filtering for v1 so
+            // BloomFilter::may_contain (double hashing); skip filtering for v1 so
             // legacy fixtures never suffer false negatives while still validating bytes.
             if format_version >= 2 {
                 Some(parsed_bloom)
@@ -533,38 +609,20 @@ impl SstableReader {
         };
 
         // Read index
-        let index_data_raw = {
-            let f = Arc::clone(&file);
+        let index_bytes_raw = {
             let index_end = if has_bloom {
                 bloom_offset
             } else {
-                file_size.saturating_sub(if is_mfsx {
-                    if format_version >= 1 {
-                        54
-                    } else {
-                        52
-                    }
-                } else {
-                    12
-                })
+                trailer_offset
             };
-
             let index_read_len =
                 usize::try_from(index_end.saturating_sub(index_offset)).map_err(|_| {
                     ContextraError::Storage("Index read length conversion failed".into())
                 })?;
-
-            tokio::task::spawn_blocking(move || -> std::io::Result<Vec<u8>> {
-                let mut buf = vec![0u8; index_read_len];
-                pread_exact(f.as_ref(), &mut buf, index_offset)?;
-                Ok(buf)
-            })
-            .await
-            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e)))?
-            .map_err(|e| ContextraError::Storage(format!("Index read failed: {}", e)))?
+            source
+                .read(index_offset, index_read_len)
+                .map_err(|e| ContextraError::Storage(format!("Index read failed: {}", e)))?
         };
-
-        let index_bytes_raw = Bytes::from(index_data_raw);
         let index_bytes = if has_crc {
             if index_bytes_raw.len() < 4 {
                 return Err(ContextraError::Storage(
@@ -598,7 +656,13 @@ impl SstableReader {
                 ));
             }
 
-            let key = index_bytes.slice(pos..pos + key_len);
+            // Eigene Kopie: Schlüssel wandern in Metadaten und dürfen die Abbildung
+            // nicht über die Lebensdauer des Readers hinaus festhalten.
+            let key = Bytes::copy_from_slice(
+                index_bytes
+                    .get(pos..pos + key_len)
+                    .ok_or_else(|| ContextraError::ParseError("corrupted index: key".into()))?,
+            );
             pos += key_len;
 
             let offset = crate::util::le_u64_at(&index_bytes, pos, "index offset")?;
@@ -634,15 +698,14 @@ impl SstableReader {
 
         let first_key = if let Some(&(_, offset)) = index.first() {
             let next_offset = index.get(1).map_or(index_offset, |(_, o)| *o);
-            let block = Self::read_block_at_file(
-                Arc::clone(&file),
+            let block = Self::read_block_from(
+                &source,
                 offset,
                 next_offset,
                 &derived_km,
                 has_crc,
                 &path_buf,
-            )
-            .await?;
+            )?;
             if block.len() < 2 {
                 return Err(ContextraError::ParseError(
                     "corrupted block: header too short".into(),
@@ -657,13 +720,29 @@ impl SstableReader {
                     "corrupted block: key truncated".into(),
                 ));
             }
-            block.slice(2..end_k)
+            Bytes::copy_from_slice(
+                block
+                    .get(2..end_k)
+                    .ok_or_else(|| ContextraError::ParseError("corrupted block: key".into()))?,
+            )
         } else {
             Bytes::new()
         };
 
+        // Der Footer ist nicht CRC-geschützt: ein verfälschtes `bloom_hash_id` (0 ↔ 1)
+        // würde vorhandene Schlüssel still verstecken. Erster und letzter Schlüssel müssen
+        // passieren (Restrisiko einer unerkannten Verwechslung ≈ FPR²).
+        if let (Some(bloom), Some((last_key, _))) = (&bloom_filter, index.last()) {
+            if is_v5_trailer && !(bloom.may_contain(&first_key) && bloom.may_contain(last_key)) {
+                return Err(ContextraError::Storage(format!(
+                    "corrupted SSTable: bloom_hash_id does not match bloom bits: {}",
+                    path_buf.display()
+                )));
+            }
+        }
+
         Ok(Self {
-            file,
+            source,
             metadata: SstableMetadata {
                 first_key,
                 last_key: index.last().map(|(k, _)| k.clone()).unwrap_or_default(),
@@ -679,18 +758,20 @@ impl SstableReader {
             file_id: {
                 static NEXT_FILE_ID: std::sync::atomic::AtomicU64 =
                     std::sync::atomic::AtomicU64::new(1);
-                NEXT_FILE_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                NEXT_FILE_ID.fetch_add(1, Ordering::Relaxed)
             },
             block_cache,
             key_manager: derived_km,
             bloom_filter,
+            bloom_hash,
+            read_ahead_advised: AtomicBool::new(false),
             has_crc,
             format_version,
         })
     }
 
-    fn read_block_at_file_sync(
-        file: &dyn VfsFile,
+    fn read_block_from(
+        source: &BlockSource,
         offset: u64,
         next_offset: u64,
         key_manager: &Option<Arc<KeyManager>>,
@@ -713,8 +794,8 @@ impl SstableReader {
             ));
         }
 
-        let mut buf = vec![0u8; len];
-        pread_exact(file, &mut buf, offset)
+        let buf = source
+            .read(offset, len)
             .map_err(|e| ContextraError::Storage(format!("Block read failed: {e}")))?;
 
         let block_data = if let Some(km) = key_manager {
@@ -729,7 +810,7 @@ impl SstableReader {
             let decrypted = km.decrypt_auto_nonce(cipher, &nonce)?;
             Bytes::from(decrypted)
         } else {
-            Bytes::from(buf)
+            buf
         };
 
         if has_crc {
@@ -758,36 +839,12 @@ impl SstableReader {
         }
     }
 
-    async fn read_block_at_file(
-        file: Arc<dyn VfsFile>,
-        offset: u64,
-        next_offset: u64,
-        key_manager: &Option<Arc<KeyManager>>,
-        has_crc: bool,
-        path: &Path,
-    ) -> Result<Bytes> {
-        let km = key_manager.clone();
-        let path_owned = path.to_path_buf();
-        tokio::task::spawn_blocking(move || {
-            Self::read_block_at_file_sync(
-                file.as_ref(),
-                offset,
-                next_offset,
-                &km,
-                has_crc,
-                &path_owned,
-            )
-        })
-        .await
-        .map_err(|e| ContextraError::Storage(format!("Join error: {e}")))?
-    }
-
     pub(super) fn get_block_sync(&self, offset: u64, next_offset: u64) -> Result<Bytes> {
         if let Some(cached) = self.block_cache.get(self.file_id, offset) {
             return Ok(cached);
         }
-        let block = Self::read_block_at_file_sync(
-            self.file.as_ref(),
+        let block = Self::read_block_from(
+            &self.source,
             offset,
             next_offset,
             &self.key_manager,
@@ -850,26 +907,37 @@ impl SstableReader {
         Ok(())
     }
 
-    pub(super) async fn get_block(&self, offset: u64, next_offset: u64) -> Result<Bytes> {
-        if let Some(cached) = self.block_cache.get(self.file_id, offset) {
-            return Ok(cached);
+    /// Hinweis an den Kernel, dass die ganze Tabelle sequenziell gelesen wird.
+    pub(super) fn advise_sequential_read(&self) {
+        if let BlockSource::Mapped { map, .. } = &self.source {
+            if self.read_ahead_advised.swap(true, Ordering::Relaxed) {
+                return;
+            }
+            if let Err(e) = map.advise_will_need() {
+                tracing::debug!("madvise(willneed) failed: {e}");
+            }
         }
-        let block = Self::read_block_at_file(
-            Arc::clone(&self.file),
-            offset,
-            next_offset,
-            &self.key_manager,
-            self.has_crc,
-            &self.file_path,
-        )
-        .await?;
-        self.block_cache.insert(self.file_id, offset, block.clone());
-        Ok(block)
+    }
+
+    /// `true`, wenn die Datei gemappt ist (Zero-Copy-Lesepfad).
+    pub fn is_memory_mapped(&self) -> bool {
+        matches!(self.source, BlockSource::Mapped { .. })
     }
 
     /// Retrieves a value, sequence number, and transaction ID from the SSTable by key
     /// bounded by maximum sequence number (`max_seq`) and maximum transaction ID (`max_tx`).
+    #[allow(clippy::unused_async)] // öffentliche Signatur bleibt asynchron
     pub async fn get_at(
+        &self,
+        key: &[u8],
+        max_seq: u64,
+        max_tx: u64,
+    ) -> Result<Option<(Bytes, u64, u64)>> {
+        self.get_at_sync(key, max_seq, max_tx)
+    }
+
+    /// Synchroner Punktzugriff: versiegelte Dateien brauchen keinen Thread-Hop (`INV-SEAL-1`).
+    pub(crate) fn get_at_sync(
         &self,
         key: &[u8],
         max_seq: u64,
@@ -908,12 +976,17 @@ impl SstableReader {
                 .get(idx + 1)
                 .map_or(self.index_offset, |(_, o)| *o);
 
-            let block_data = self.get_block(*offset, next_offset).await?;
+            let block_data = self.get_block_sync(*offset, next_offset)?;
 
             let (num_offsets, offsets_start, bloom_bytes) =
                 parse_block_trailer(&block_data, self.format_version)?;
 
-            let may_contain = may_contain_key_in_block_bloom(bloom_bytes, key, self.format_version);
+            let may_contain = may_contain_key_in_block_bloom(
+                bloom_bytes,
+                key,
+                self.format_version,
+                self.bloom_hash,
+            );
 
             if may_contain {
                 if let Some(first_entry_idx) = binary_search_first_index_in_block(
@@ -1019,6 +1092,7 @@ impl SstableReader {
     }
 
     /// Metrics result for point lookup instrumentation.
+    #[allow(clippy::unused_async)]
     pub async fn lookup_metrics(&self, key: &[u8]) -> (bool, bool, bool, bool) {
         let whole_bloom_passed = match &self.bloom_filter {
             Some(bloom) => bloom.may_contain(key),
@@ -1051,7 +1125,7 @@ impl SstableReader {
             self.index_offset
         };
 
-        let block_data = match self.get_block(offset, next_offset).await {
+        let block_data = match self.get_block_sync(offset, next_offset) {
             Ok(b) => b,
             Err(_) => return (whole_bloom_passed, true, false, false),
         };
@@ -1063,7 +1137,8 @@ impl SstableReader {
                 Err(_) => return (whole_bloom_passed, true, false, false),
             };
 
-        let may_contain = may_contain_key_in_block_bloom(bloom_bytes, key, self.format_version);
+        let may_contain =
+            may_contain_key_in_block_bloom(bloom_bytes, key, self.format_version, self.bloom_hash);
         if !may_contain {
             return (whole_bloom_passed, true, false, false);
         }
@@ -1080,18 +1155,16 @@ impl SstableReader {
 
     #[allow(clippy::unused_async)]
     pub async fn stream(self: &Arc<Self>) -> Result<SstableStream> {
+        self.advise_sequential_read();
         Ok(SstableStream {
-            reader: Arc::clone(self),
-            block_idx: 0,
-            entry_idx: 0,
-            current_block: None,
-            num_offsets: 0,
-            offsets_start: 0,
+            cursor: SstableCursor::new(Arc::clone(self), std::ops::Bound::Unbounded),
+            since_budget: 0,
         })
     }
 
     /// Iterates over all entries in sorted key order (allocates memory for all entries).
     pub async fn iter(&self) -> Result<Vec<(Bytes, Bytes, u64)>> {
+        self.advise_sequential_read();
         let mut results = Vec::new();
         if self.index.is_empty() {
             return Ok(results);
@@ -1114,7 +1187,9 @@ impl SstableReader {
                 self.index_offset
             };
 
-            let block_data = self.get_block(offset, next_offset).await?;
+            // Kein Thread-Hop mehr, der implizit Fairness lieferte.
+            tokio::task::consume_budget().await;
+            let block_data = self.get_block_sync(offset, next_offset)?;
 
             let (num_offsets, offsets_start, _) =
                 parse_block_trailer(&block_data, self.format_version)?;

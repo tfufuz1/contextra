@@ -128,6 +128,21 @@ impl SealedMap {
         &self.inner[..]
     }
 
+    /// Hinweis an den Kernel: wahlfreie Zugriffe (kein Readahead). Auf Nicht-Unix wirkungslos.
+    pub fn advise_random(&self) -> io::Result<()> {
+        #[cfg(unix)]
+        self.inner.advise(memmap2::Advice::Random)?;
+        Ok(())
+    }
+
+    /// Hinweis an den Kernel: die ganze Abbildung wird gleich gelesen (Scan, Compaction).
+    /// Auf Nicht-Unix wirkungslos.
+    pub fn advise_will_need(&self) -> io::Result<()> {
+        #[cfg(unix)]
+        self.inner.advise(memmap2::Advice::WillNeed)?;
+        Ok(())
+    }
+
     /// Gibt die Länge der Speicherabbildung in Bytes zurück.
     pub fn len(&self) -> usize {
         self.inner.len()
@@ -257,6 +272,9 @@ mod tests {
 
         let sub = sealed_map.get_subslice(7, 7)?;
         assert_eq!(sub, b"payload");
+
+        sealed_map.advise_random()?;
+        sealed_map.advise_will_need()?;
 
         let err_overflow = sealed_map.get_subslice(usize::MAX, 1);
         assert!(err_overflow.is_err());

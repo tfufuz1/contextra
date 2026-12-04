@@ -189,7 +189,7 @@ async fn test_flush_during_active_snapshot_isolation_stress() {
                 .await
                 .unwrap();
             assert!(!scan_res.is_empty());
-            let val_str = String::from_utf8(scan_res[0].1.clone()).unwrap();
+            let val_str = String::from_utf8(scan_res[0].1.to_vec()).unwrap();
             let tx_num: u64 = val_str.strip_prefix("v_").unwrap().parse().unwrap();
             assert!(
                 tx_num <= snapshot_tx,

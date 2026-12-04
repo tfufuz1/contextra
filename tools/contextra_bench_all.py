@@ -1325,6 +1325,8 @@ def post_de_mini(step: Step, text: str, ctx: Ctx, run: int) -> None:
     step.metrics.update(flatten(d))
     step.detail = (f"nur BM25 (keine Embeddings), synthetischer Korpus: NDCG@10={d['ndcg_at_10']:.3f} "
                    f"Recall@10={d['recall_at_10']:.3f} n={d['num_queries']}")
+    if d["ndcg_at_10"] >= 0.999:
+        step.detail = "GESAETTIGT (Korpus trennt nicht, keine Qualitaetsaussage): " + step.detail
 
 
 def post_scale(step: Step, text: str, ctx: Ctx, run: int) -> None:

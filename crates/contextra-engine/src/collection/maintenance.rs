@@ -47,7 +47,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         let current_tx = self.next_tx.load(Ordering::SeqCst);
         let user_prefix = self.namespaced_key(b"", 0);
         let mut evicted_ids = Vec::new();
-        let mut cursor: Option<Vec<u8>> = None;
+        let mut cursor: Option<bytes::Bytes> = None;
         const BATCH_SIZE: usize = 1000;
 
         'outer: loop {
@@ -389,7 +389,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     /// Performs fallback scan across collection storage prefix for missing text index entries.
     async fn fallback_scan_missing_text_index_documents(
         &self,
-        docs: Vec<(Vec<u8>, Vec<u8>)>,
+        docs: Vec<(bytes::Bytes, bytes::Bytes)>,
     ) -> Result<()> {
         let fallback_tx = self.allocate_tx()?;
         let fallback_any = false;
@@ -454,7 +454,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         // AI-TAG[SMELL][MAJOR] RESOLVED: AGT-DB-f18d79a2 — reap_expired_documents uses cursor-based batch pagination to avoid 10k silent truncation limit (TS: 2026-09-12T18:43:13Z)
         let user_prefix = self.namespaced_key(b"", 0);
         let mut expired_ids = Vec::new();
-        let mut cursor: Option<Vec<u8>> = None;
+        let mut cursor: Option<bytes::Bytes> = None;
         const BATCH_SIZE: usize = 1000;
 
         'outer: loop {
@@ -558,7 +558,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         let now_tx = self.next_tx.load(Ordering::SeqCst);
         let user_prefix = self.namespaced_key(b"", 0);
         let mut expired_ids = Vec::new();
-        let mut cursor: Option<Vec<u8>> = None;
+        let mut cursor: Option<bytes::Bytes> = None;
         const BATCH_SIZE: usize = 1000;
 
         loop {
@@ -879,7 +879,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         for (k, _) in self.storage.scan_prefix(&rel_prefix).await? {
             let body = k.strip_prefix(rel_prefix.as_slice()).unwrap_or(&[]);
             if body.starts_with(from_pat.as_bytes()) || body.ends_with(to_pat.as_bytes()) {
-                out.push(k);
+                out.push(k.to_vec());
             }
         }
         Ok(out)
@@ -926,7 +926,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
             let user_prefix = self.namespaced_key(b"", 0);
             let mut embeddings = std::collections::BTreeMap::new();
             let mut id_map = std::collections::BTreeMap::new();
-            let mut cursor: Option<Vec<u8>> = None;
+            let mut cursor: Option<bytes::Bytes> = None;
             const BATCH_SIZE: usize = 1000;
 
             loop {

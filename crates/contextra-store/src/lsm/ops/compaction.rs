@@ -52,7 +52,7 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
     };
 
     // ── Phase 2: Atomarer Swap unter commit_mutex und state.write() ──────
-    let (to_flush, old_wal_opt) = {
+    let (to_flush, old_wal_opt, high_water_seq) = {
         let _commit_lock = storage.commit_mutex.lock().await;
         let active_wal = storage.wal.read().await.clone();
         active_wal.repair_abandoned_append().await?;
@@ -92,7 +92,10 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
         };
 
         let to_flush = state.immutable_memtables.clone();
-        (to_flush, old_wal_opt)
+        // Unter `commit_mutex`: alle bisher vergebenen Seqs (auch `TxEnd`-Records, die
+        // keinen SSTable-Eintrag erzeugen) liegen in den rotierten WAL-Segmenten.
+        let high_water_seq = storage.next_seq_no.load(Ordering::SeqCst).saturating_sub(1);
+        (to_flush, old_wal_opt, high_water_seq)
     }; // commit_mutex, state.write, and storage.wal released!
 
     let count = storage.segment_counter.fetch_add(1, Ordering::Relaxed);
@@ -124,7 +127,9 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
             storage.key_manager.clone(),
             Arc::clone(&storage.compaction_engine.vfs),
         )
-        .await?;
+        .await?
+        // Sonst vergäbe ein Neustart nach dem Verwerfen der WAL Seqs erneut (P3).
+        .with_max_seq_override(high_water_seq);
 
         let gate = storage.erasure.gate_ref();
         let filter_opt = if gate.is_active() {

@@ -183,21 +183,24 @@ impl StorageEngine for VersionedMockStorage {
         _start: std::ops::Bound<&'a [u8]>,
         _end: std::ops::Bound<&'a [u8]>,
         _limit: Option<usize>,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         Box::pin(async move { Ok(Vec::new()) })
     }
 
     fn scan_prefix<'a>(
         &'a self,
         prefix: &'a [u8],
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         Box::pin(async move {
             let store = self.store.lock();
             let mut res = Vec::new();
             for (k, versions) in store.iter() {
                 if k.starts_with(prefix) {
                     if let Some((_, Some(v))) = versions.iter().next_back() {
-                        res.push((k.clone(), v.clone()));
+                        res.push((
+                            bytes::Bytes::copy_from_slice(k),
+                            bytes::Bytes::copy_from_slice(v),
+                        ));
                     }
                 }
             }
@@ -209,7 +212,7 @@ impl StorageEngine for VersionedMockStorage {
         &'a self,
         prefix: &'a [u8],
         _seq_no: u64,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         Box::pin(async move { self.scan_prefix(prefix).await })
     }
 }
@@ -305,20 +308,20 @@ impl StorageEngine for NamespaceStorageEngine {
         start: std::ops::Bound<&'a [u8]>,
         end: std::ops::Bound<&'a [u8]>,
         limit: Option<usize>,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         Box::pin(async move { self.inner.scan(start, end, limit).await })
     }
 
     fn scan_prefix<'a>(
         &'a self,
         prefix: &'a [u8],
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         Box::pin(async move {
             let full_prefix = self.prefixed_key(prefix);
             let raw = self.inner.scan_prefix(&full_prefix).await?;
             Ok(raw
                 .into_iter()
-                .map(|(k, v)| (k[self.prefix.len()..].to_vec(), v))
+                .map(|(k, v)| (k.slice(self.prefix.len()..), v))
                 .collect())
         })
     }
@@ -327,13 +330,13 @@ impl StorageEngine for NamespaceStorageEngine {
         &'a self,
         prefix: &'a [u8],
         seq_no: u64,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         Box::pin(async move {
             let full_prefix = self.prefixed_key(prefix);
             let raw = self.inner.scan_prefix_at(&full_prefix, seq_no).await?;
             Ok(raw
                 .into_iter()
-                .map(|(k, v)| (k[self.prefix.len()..].to_vec(), v))
+                .map(|(k, v)| (k.slice(self.prefix.len()..), v))
                 .collect())
         })
     }

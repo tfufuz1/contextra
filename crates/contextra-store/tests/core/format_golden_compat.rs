@@ -282,7 +282,14 @@ fn install_sst(bytes: &[u8]) -> (TempDir, PathBuf) {
 }
 
 /// (Dateiname, Version, Anzahl, Schlüssel eines Eintrags, Wert dazu)
-const SSTS: [(&str, u16, usize, &str, &str); 2] = [
+const SSTS: [(&str, u16, usize, &str, &str); 3] = [
+    (
+        "sst_mfsx_v5.sst",
+        5,
+        200,
+        "golden-key-0123",
+        "golden-value-0123",
+    ),
     (
         "sst_mfsx_v4.sst",
         4,

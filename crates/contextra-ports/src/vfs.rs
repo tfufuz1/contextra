@@ -358,9 +358,29 @@ pub trait Vfs: Send + Sync + 'static {
     /// # Crash
     /// Schreibt Verzeichnis-Metadaten dauerhaft auf Festplatte; schützt vor Datenverlust bei Stromausfall.
     fn sync_dir(&self, path: &Path) -> Result<()>;
+
+    /// Öffnet eine **versiegelte** (nie mehr veränderte) Datei als rohe Datei zum
+    /// Memory-Mapping.
+    ///
+    /// `Ok(None)` (Default) bedeutet: kein Mapping möglich, Aufrufer lesen über
+    /// [`VfsFile::read_at`]. Nur Adapter auf dem echten Dateisystem liefern `Some`.
+    ///
+    /// # Fehler
+    /// Liefert [`ContextraError::Io`](crate::error::ContextraError::Io), wenn die Datei nicht
+    /// geöffnet werden kann.
+    ///
+    /// # Crash
+    /// Reiner Lesezugriff ohne persistente Mutation.
+    fn open_sealed_source(&self, _path: &Path) -> Result<Option<std::fs::File>> {
+        Ok(None)
+    }
 }
 
 impl<T: Vfs + ?Sized> Vfs for Arc<T> {
+    fn open_sealed_source(&self, path: &Path) -> Result<Option<std::fs::File>> {
+        (**self).open_sealed_source(path)
+    }
+
     fn open(&self, path: &Path, opts: &VfsOpenOptions) -> Result<Box<dyn VfsFile>> {
         (**self).open(path, opts)
     }

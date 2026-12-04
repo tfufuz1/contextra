@@ -144,14 +144,11 @@ impl<S: StorageEngine> TextErasure<S> {
                     .await
                     .map_err(|e| ErasureError::Io(e.to_string()))?;
                 if let Some(after_key) = after {
-                    rows.retain(|(k, _)| k.as_slice() > after_key);
+                    rows.retain(|(k, _)| k.as_ref() > after_key);
                 }
                 rows.sort_by(|a, b| a.0.cmp(&b.0));
                 rows.truncate(limit);
-                Ok(rows
-                    .into_iter()
-                    .map(|(k, v)| (Bytes::from(k), Bytes::from(v)))
-                    .collect())
+                Ok(rows)
             }
             Err(e) => Err(e),
         }

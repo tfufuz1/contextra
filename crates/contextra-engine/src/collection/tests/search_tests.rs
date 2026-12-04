@@ -127,14 +127,14 @@ async fn test_checkpoint_unpin_on_search_error_path() {
         fn scan_prefix<'a>(
             &'a self,
             _: &'a [u8],
-        ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+        ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
             Box::pin(async move { Ok(vec![]) })
         }
         fn scan_prefix_at<'a>(
             &'a self,
             _: &'a [u8],
             _: u64,
-        ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+        ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
             Box::pin(async move {
                 Err(contextra_types::ContextraError::Storage(
                     "Simulated storage failure during scan_prefix_at".into(),
@@ -146,7 +146,7 @@ async fn test_checkpoint_unpin_on_search_error_path() {
             _: std::ops::Bound<&'a [u8]>,
             _: std::ops::Bound<&'a [u8]>,
             _: Option<usize>,
-        ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+        ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
             Box::pin(async move { Ok(vec![]) })
         }
     }

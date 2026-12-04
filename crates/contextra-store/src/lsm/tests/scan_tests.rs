@@ -48,8 +48,8 @@ async fn test_scan_range() {
         .unwrap();
 
     assert_eq!(results.len(), 2);
-    assert_eq!(results[0], (b"b".to_vec(), b"2".to_vec()));
-    assert_eq!(results[1], (b"c".to_vec(), b"3".to_vec()));
+    assert_eq!(results[0], ("b".into(), "2".into()));
+    assert_eq!(results[1], ("c".into(), "3".into()));
 }
 
 #[tokio::test]
@@ -72,15 +72,15 @@ async fn test_bounded_scan_and_prefix_bounded_limits_candidate_evaluation() {
         .await
         .unwrap();
     assert_eq!(res_range.len(), 10);
-    assert_eq!(res_range[0].0, b"k:000");
-    assert_eq!(res_range[9].0, b"k:009");
-    assert_eq!(cur_range, Some(b"k:009".to_vec()));
+    assert_eq!(res_range[0].0, b"k:000".as_slice());
+    assert_eq!(res_range[9].0, b"k:009".as_slice());
+    assert_eq!(cur_range, Some("k:009".into()));
 
     let (res_prefix, cur_prefix) = storage.scan_prefix_bounded(b"k:", 10, None).await.unwrap();
     assert_eq!(res_prefix.len(), 10);
-    assert_eq!(res_prefix[0].0, b"k:000");
-    assert_eq!(res_prefix[9].0, b"k:009");
-    assert_eq!(cur_prefix, Some(b"k:009".to_vec()));
+    assert_eq!(res_prefix[0].0, b"k:000".as_slice());
+    assert_eq!(res_prefix[9].0, b"k:009".as_slice());
+    assert_eq!(cur_prefix, Some("k:009".into()));
 }
 
 #[tokio::test]
@@ -117,7 +117,7 @@ async fn test_scan_prefix_at_uncommitted_isolation() {
 
     let res = storage.scan_prefix_at(b"doc:", seq1).await.unwrap();
     assert_eq!(res.len(), 1);
-    assert_eq!(res[0].0, b"doc:1");
+    assert_eq!(res[0].0, b"doc:1".as_slice());
 }
 
 #[tokio::test]
@@ -171,9 +171,9 @@ async fn test_scan_bounded_respects_accumulator_ceiling_with_wide_range() {
         .unwrap();
 
     assert_eq!(batch.len(), 5);
-    assert_eq!(batch[0].0, b"k:000");
-    assert_eq!(batch[4].0, b"k:004");
-    assert_eq!(next_cur, Some(b"k:004".to_vec()));
+    assert_eq!(batch[0].0, b"k:000".as_slice());
+    assert_eq!(batch[4].0, b"k:004".as_slice());
+    assert_eq!(next_cur, Some("k:004".into()));
 }
 
 #[tokio::test]
@@ -196,30 +196,30 @@ async fn test_scan_bounded_pagination_matches_full_scan() {
         .await
         .unwrap();
     assert_eq!(p1.len(), 10);
-    assert_eq!(p1[0].0, b"k:00");
-    assert_eq!(p1[9].0, b"k:09");
+    assert_eq!(p1[0].0, b"k:00".as_slice());
+    assert_eq!(p1[9].0, b"k:09".as_slice());
     assert!(cur1.is_some());
     let cur1_val = cur1.unwrap();
-    assert_eq!(cur1_val, b"k:09");
+    assert_eq!(cur1_val, b"k:09".as_slice());
 
     let (p2, cur2) = storage
         .scan_bounded(Bound::Unbounded, Bound::Unbounded, 10, Some(&cur1_val))
         .await
         .unwrap();
     assert_eq!(p2.len(), 10);
-    assert_eq!(p2[0].0, b"k:10");
-    assert_eq!(p2[9].0, b"k:19");
+    assert_eq!(p2[0].0, b"k:10".as_slice());
+    assert_eq!(p2[9].0, b"k:19".as_slice());
     assert!(cur2.is_some());
     let cur2_val = cur2.unwrap();
-    assert_eq!(cur2_val, b"k:19");
+    assert_eq!(cur2_val, b"k:19".as_slice());
 
     let (p3, cur3) = storage
         .scan_bounded(Bound::Unbounded, Bound::Unbounded, 10, Some(&cur2_val))
         .await
         .unwrap();
     assert_eq!(p3.len(), 5);
-    assert_eq!(p3[0].0, b"k:20");
-    assert_eq!(p3[4].0, b"k:24");
+    assert_eq!(p3[0].0, b"k:20".as_slice());
+    assert_eq!(p3[4].0, b"k:24".as_slice());
     assert!(cur3.is_none());
 }
 
@@ -240,30 +240,30 @@ async fn test_scan_prefix_bounded_pagination() {
 
     let (p1, cur1) = storage.scan_prefix_bounded(b"k:", 10, None).await.unwrap();
     assert_eq!(p1.len(), 10);
-    assert_eq!(p1[0].0, b"k:00");
-    assert_eq!(p1[9].0, b"k:09");
+    assert_eq!(p1[0].0, b"k:00".as_slice());
+    assert_eq!(p1[9].0, b"k:09".as_slice());
     assert!(cur1.is_some());
     let cur1_val = cur1.unwrap();
-    assert_eq!(cur1_val, b"k:09");
+    assert_eq!(cur1_val, b"k:09".as_slice());
 
     let (p2, cur2) = storage
         .scan_prefix_bounded(b"k:", 10, Some(&cur1_val))
         .await
         .unwrap();
     assert_eq!(p2.len(), 10);
-    assert_eq!(p2[0].0, b"k:10");
-    assert_eq!(p2[9].0, b"k:19");
+    assert_eq!(p2[0].0, b"k:10".as_slice());
+    assert_eq!(p2[9].0, b"k:19".as_slice());
     assert!(cur2.is_some());
     let cur2_val = cur2.unwrap();
-    assert_eq!(cur2_val, b"k:19");
+    assert_eq!(cur2_val, b"k:19".as_slice());
 
     let (p3, cur3) = storage
         .scan_prefix_bounded(b"k:", 10, Some(&cur2_val))
         .await
         .unwrap();
     assert_eq!(p3.len(), 5);
-    assert_eq!(p3[0].0, b"k:20");
-    assert_eq!(p3[4].0, b"k:24");
+    assert_eq!(p3[0].0, b"k:20".as_slice());
+    assert_eq!(p3[4].0, b"k:24".as_slice());
     assert!(cur3.is_none());
 }
 
@@ -287,30 +287,30 @@ async fn test_scan_bounded_respects_limit_and_cursor() {
         .await
         .unwrap();
     assert_eq!(p1.len(), 10);
-    assert_eq!(p1[0].0, b"k:00");
-    assert_eq!(p1[9].0, b"k:09");
+    assert_eq!(p1[0].0, b"k:00".as_slice());
+    assert_eq!(p1[9].0, b"k:09".as_slice());
     assert!(cur1.is_some());
     let cur1_val = cur1.unwrap();
-    assert_eq!(cur1_val, b"k:09");
+    assert_eq!(cur1_val, b"k:09".as_slice());
 
     let (p2, cur2) = storage
         .scan_bounded(Bound::Unbounded, Bound::Unbounded, 10, Some(&cur1_val))
         .await
         .unwrap();
     assert_eq!(p2.len(), 10);
-    assert_eq!(p2[0].0, b"k:10");
-    assert_eq!(p2[9].0, b"k:19");
+    assert_eq!(p2[0].0, b"k:10".as_slice());
+    assert_eq!(p2[9].0, b"k:19".as_slice());
     assert!(cur2.is_some());
     let cur2_val = cur2.unwrap();
-    assert_eq!(cur2_val, b"k:19");
+    assert_eq!(cur2_val, b"k:19".as_slice());
 
     let (p3, cur3) = storage
         .scan_bounded(Bound::Unbounded, Bound::Unbounded, 10, Some(&cur2_val))
         .await
         .unwrap();
     assert_eq!(p3.len(), 5);
-    assert_eq!(p3[0].0, b"k:20");
-    assert_eq!(p3[4].0, b"k:24");
+    assert_eq!(p3[0].0, b"k:20".as_slice());
+    assert_eq!(p3[4].0, b"k:24".as_slice());
     assert!(cur3.is_none());
 }
 
@@ -355,8 +355,8 @@ async fn test_scan_prefix_memtable_shadows_sstable() {
 
     let results = storage.scan_prefix(b"pfx:").await.unwrap();
     assert_eq!(results.len(), 1);
-    assert_eq!(results[0].0, b"pfx:a");
-    assert_eq!(results[0].1, b"new");
+    assert_eq!(results[0].0, b"pfx:a".as_slice());
+    assert_eq!(results[0].1, b"new".as_slice());
 }
 
 #[tokio::test]
@@ -376,7 +376,7 @@ async fn test_scan_prefix_at_snapshot_isolation() {
         .await
         .unwrap();
     assert_eq!(results.len(), 1);
-    assert_eq!(results[0].0, b"col:doc1");
+    assert_eq!(results[0].0, b"col:doc1".as_slice());
 }
 
 #[tokio::test]
@@ -402,13 +402,13 @@ async fn test_scan_prefix_at_mvcc_sequence_filtering() {
     let res_seq1 = storage.scan_prefix_at(b"pfx:", seq1).await.unwrap();
     assert_eq!(res_seq1.len(), 2);
     let map1: std::collections::BTreeMap<_, _> = res_seq1.into_iter().collect();
-    assert_eq!(map1.get(&b"pfx:1"[..]), Some(&b"v1"[..].to_vec()));
-    assert_eq!(map1.get(&b"pfx:2"[..]), Some(&b"v2"[..].to_vec()));
+    assert_eq!(map1.get(&b"pfx:1"[..]), Some(&"v1".into()));
+    assert_eq!(map1.get(&b"pfx:2"[..]), Some(&"v2".into()));
 
     let res_seq2 = storage.scan_prefix_at(b"pfx:", seq2).await.unwrap();
     assert_eq!(res_seq2.len(), 1);
-    assert_eq!(res_seq2[0].0, b"pfx:1");
-    assert_eq!(res_seq2[0].1, b"v1_new");
+    assert_eq!(res_seq2[0].0, b"pfx:1".as_slice());
+    assert_eq!(res_seq2[0].1, b"v1_new".as_slice());
 }
 
 #[tokio::test]
@@ -429,8 +429,8 @@ async fn test_scan_prefix_at_tombstone_isolation() {
 
     let res_seq1 = storage.scan_prefix_at(b"pfx:", seq1).await.unwrap();
     assert_eq!(res_seq1.len(), 1);
-    assert_eq!(res_seq1[0].0, b"pfx:a");
-    assert_eq!(res_seq1[0].1, b"val_a");
+    assert_eq!(res_seq1[0].0, b"pfx:a".as_slice());
+    assert_eq!(res_seq1[0].1, b"val_a".as_slice());
 
     let res_seq2 = storage.scan_prefix_at(b"pfx:", seq2).await.unwrap();
     assert!(res_seq2.is_empty());
@@ -498,7 +498,10 @@ fn test_prop_lsm_scan_prefix_at_consistency() {
 
             for &(_tx_num, target_seq) in &tx_checkpoints {
                 let scanned = storage.scan_prefix_at(b"pfx:", target_seq).await.unwrap();
-                let actual_map: std::collections::BTreeMap<_, _> = scanned.into_iter().collect();
+                let actual_map: std::collections::BTreeMap<_, _> = scanned
+                    .into_iter()
+                    .map(|(k, v)| (k.to_vec(), v.to_vec()))
+                    .collect();
 
                 let mut ref_map = std::collections::BTreeMap::new();
                 let state = storage.state.read().await;

@@ -56,8 +56,8 @@ async fn test_scan_bytes_and_block_index_seek_correctness() {
     // 1098..1110 has 12 keys minus 1 tombstoned (1105) = 11 keys
     assert_eq!(bytes_res.len(), 11);
     for ((bk, bv), (pk, pv)) in bytes_res.iter().zip(port_res.iter()) {
-        assert_eq!(bk.as_ref(), pk.as_slice());
-        assert_eq!(bv.as_ref(), pv.as_slice());
+        assert_eq!(bk.as_ref(), pk.as_ref());
+        assert_eq!(bv.as_ref(), pv.as_ref());
     }
     assert_eq!(bytes_res[0].0.as_ref(), b"k:001098");
     assert_eq!(bytes_res[2].0.as_ref(), b"k:001100");

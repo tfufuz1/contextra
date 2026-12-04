@@ -77,17 +77,20 @@ async fn test_block_bloom_filter_v4() {
     assert!(reader::may_contain_key_in_block_bloom(
         bloom_bytes,
         b"apple",
-        4
+        5,
+        BloomHash::Xxh3_128
     ));
     assert!(reader::may_contain_key_in_block_bloom(
         bloom_bytes,
         b"banana",
-        4
+        5,
+        BloomHash::Xxh3_128
     ));
     assert!(!reader::may_contain_key_in_block_bloom(
         bloom_bytes,
         b"cherry_unseen_xyz",
-        4
+        5,
+        BloomHash::Xxh3_128
     ));
 }
 
@@ -425,6 +428,7 @@ async fn test_bloom_filter_integration() {
         let mut builder = SstableBuilder::create(&old_sst_path)
             .await
             .expect("create old sub"); // #[cfg(test)]
+        builder.set_format_version(4); // feste V4-Footer-Offsets unten
         builder
             .add(b"old-key", b"old-value", 10, 0)
             .await

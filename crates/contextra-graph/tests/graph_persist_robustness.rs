@@ -128,13 +128,16 @@ impl StorageEngine for MockStorage {
     fn scan_prefix<'a>(
         &'a self,
         prefix: &'a [u8],
-    ) -> BoxFuture<'a, ContextraResult<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, ContextraResult<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         Box::pin(async move {
             let guard = self.data.read();
             let mut results = Vec::new();
             for (key, val) in guard.range(prefix.to_vec()..) {
                 if key.starts_with(prefix) {
-                    results.push((key.clone(), val.clone()));
+                    results.push((
+                        bytes::Bytes::copy_from_slice(key),
+                        bytes::Bytes::copy_from_slice(val),
+                    ));
                 } else {
                     break;
                 }
@@ -147,7 +150,7 @@ impl StorageEngine for MockStorage {
         &'a self,
         prefix: &'a [u8],
         _seq_no: u64,
-    ) -> BoxFuture<'a, ContextraResult<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, ContextraResult<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         self.scan_prefix(prefix)
     }
 
@@ -156,7 +159,7 @@ impl StorageEngine for MockStorage {
         _start: Bound<&'a [u8]>,
         _end: Bound<&'a [u8]>,
         _limit: Option<usize>,
-    ) -> BoxFuture<'a, ContextraResult<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, ContextraResult<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         Box::pin(async move { Ok(Vec::new()) })
     }
 }

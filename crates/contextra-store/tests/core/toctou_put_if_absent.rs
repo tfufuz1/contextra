@@ -58,7 +58,10 @@ impl StorageEngine for DummyStorageEngine {
     fn unpin_checkpoint<'a>(&'a self, _: u64) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move { Ok(()) })
     }
-    fn scan_prefix<'a>(&'a self, _: &'a [u8]) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    fn scan_prefix<'a>(
+        &'a self,
+        _: &'a [u8],
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         Box::pin(async move { Ok(vec![]) })
     }
     fn scan<'a>(
@@ -66,7 +69,7 @@ impl StorageEngine for DummyStorageEngine {
         _: std::ops::Bound<&'a [u8]>,
         _: std::ops::Bound<&'a [u8]>,
         _: Option<usize>,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         Box::pin(async move { Ok(vec![]) })
     }
 }

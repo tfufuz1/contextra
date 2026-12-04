@@ -376,16 +376,16 @@ impl Contextra {
     async fn scan_pending_intents(&self) -> Result<Vec<Vec<u8>>> {
         let mut pending = Vec::new();
 
-        let mut process_intent = |key: Vec<u8>, value: Vec<u8>| {
-            if value == b"pending" {
-                pending.push(key);
+        let mut process_intent = |key: bytes::Bytes, value: bytes::Bytes| {
+            if value.as_ref() == b"pending" {
+                pending.push(key.to_vec());
                 return;
             }
             if let Ok(intent) = serde_json::from_slice::<crate::transaction::CommitIntent>(&value) {
                 match intent {
-                    crate::transaction::CommitIntent::Pending { .. } => pending.push(key),
+                    crate::transaction::CommitIntent::Pending { .. } => pending.push(key.to_vec()),
                     crate::transaction::CommitIntent::Consolidation { .. } => {
-                        pending.push(key);
+                        pending.push(key.to_vec());
                     }
                     _ => {}
                 }

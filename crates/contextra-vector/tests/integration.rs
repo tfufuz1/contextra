@@ -66,6 +66,8 @@ mod k02_snapshot_rebuild_determinism;
 mod mmap_malformed_data_test;
 #[path = "mmap_neighbor_validation.rs"]
 mod mmap_neighbor_validation;
+#[path = "mmap_open_mode_test.rs"]
+mod mmap_open_mode_test;
 #[path = "nan_validation_policy.rs"]
 mod nan_validation_policy;
 #[path = "nan_validation_test.rs"]

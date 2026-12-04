@@ -95,6 +95,14 @@ Thread-Safety: `Send + Sync + 'static` (`Arc<LsmStorage>`). `Drop` ruft aktuell 
 | `encryption-at-rest` | Optionale Verschlüsselung / WAL-HMAC (`KeyManager`) |
 | `legacy-wal-key` | Legacy-Integritätsschlüssel + Migration |
 
+### Scan-, Lese- und Formatvertrag (`WP-P1r`, `WP-P2`, `WP-R2`)
+
+- `StorageEngine::scan*` liefert `Vec<KvPair>` (`KvPair = (Bytes, Bytes)`), die `*_bounded`-Varianten zusätzlich `Option<Bytes>` als Cursor; `put_batch` nimmt `&[KvPair]`. Schlüssel und Werte können Ausschnitte eines SSTable-Blocks sein: Wer sie lange hält, kopiert sie (`Bytes::copy_from_slice`), sonst bleibt der Block bzw. die Abbildung belegt.
+- Scans lesen faul; `limit` bricht den Merge ab. Mehr als `MAX_SCAN_MERGE_ACCUMULATOR` Treffer liefern `LimitExceeded` (gezählt werden Ergebnisse, nicht mehr Kandidaten samt Tombstones). Ein Scan-Cursor engt den Bereich nur ein.
+- `scan_prefix_tracked` registriert zusätzlich den Präfix (`TxBuffer::register_prefix`): ein später eingefügter Schlüssel darunter ist ein SSI-Konflikt.
+- `StorageEngine::multi_get_at`, `Vfs::open_sealed_source`, `SealedMap::{advise_random, advise_will_need}`, `SstableReader::is_memory_mapped`.
+- SSTable V5 (`SSTABLE_FORMAT_CURRENT = 5`): V4-Footer plus `bloom_hash_id` (`BloomHash`: 0 = BLAKE3-Legacy, 1 = XXH3-128). V3/V4 bleiben lesbar; ältere Binärstände lesen V5 nicht. `bloom::hash_pair` ist entfallen (`BloomHash::pair`).
+
 ### Durable Checkpoint-Pins
 
 `pin_checkpoint` / `unpin_checkpoint` sind ab `Ok` durabel (`PINS`, atomar geschrieben) und gelten über Neustarts. Jeder `pin` braucht genau ein `unpin`; Aufrufer pinnen nach dem Öffnen **nicht** erneut. Nach `close()` liefern beide einen Fehler. Eine beschädigte `PINS` verhindert das Öffnen. Mandantenlose Pins führen bei `erase` zu `OverlappingSnapshotPinned`, solange sie bestehen. Ältere Binärstände ignorieren die Datei und schützen die Historie nicht.
@@ -103,7 +111,7 @@ Thread-Safety: `Send + Sync + 'static` (`Arc<LsmStorage>`). `Drop` ruft aktuell 
 | Quelle | Importierte Symbole & Nutzung | Annahmen des Crates |
 |---|---|---|
 | `contextra-types` | `ContextraError`, `Result`, `TxId`, `Seq`, `TenantId`, `CollectionId`, `DocId`, `Timestamp`, `TOMBSTONE_BIT` | `TOMBSTONE_BIT == 1 << 63` (Compile-Assertion); `DocId` 64 Bit (128 Bit mit `docid-128`); **SOLL (`R-6`):** `ContextraError` ≤ 24 B mit typsicherem `Poisoned`/`DurabilityOutcomeUnknown` |
-| `contextra-ports` | `StorageEngine`, `StorageStats`, `BoxFuture`, `Vfs`, `VfsFile`, `VfsOpenOptions`, `Clock`, `MetricsSink`, `IdGen`, `ResourceTracker`, `ResourceBudget` (`erasure::*`/`license::FeatureRing` entfallen mit `D-31`/`D-34`) | `Vfs` liefert atomare Rename-/Fsync-Semantik; `Clock` monoton; **SOLL (`S-05`):** `StorageEngine::scan*` auf `(Bytes, Bytes)` |
+| `contextra-ports` | `StorageEngine`, `StorageStats`, `BoxFuture`, `Vfs`, `VfsFile`, `VfsOpenOptions`, `Clock`, `MetricsSink`, `IdGen`, `ResourceTracker`, `ResourceBudget` (`erasure::*`/`license::FeatureRing` entfallen mit `D-31`/`D-34`) | `Vfs` liefert atomare Rename-/Fsync-Semantik; `Clock` monoton; `StorageEngine::scan*` auf `(Bytes, Bytes)` (`KvPair`) |
 | `contextra-mvcc` | `SnapshotRegistry`, `TxBuffer<(Vec<u8>, Vec<u8>)>`, `IndexOp`, `SsiValidator`, `SequenceLogSsiValidator`, `ReadSet` | `SnapshotRegistry` liefert aktive Floors für Compaction; `SsiValidator::validate` ist synchron, kurz und lock-frei gegenüber Store-Locks |
 | `contextra-crypto` | `wal_crypto::{WalHmac, IntegrityVerifier, WalEntrySnapshot}`, `crypto::KeyManager` (`D-29`: verschlankte Crypto-Oberfläche) | `KeyManager` thread-safe (`Arc`); HMAC-SHA256 nur bei aktivierter Verschlüsselung (`S-04`) |
 | `contextra-sys` | `available_space`, `set_restrictive_file_acl`, `mmap_readonly`; **SOLL (`D-27`, `F1.3`):** `DirLock` (`File::try_lock`), `write_atomic`, `sync_dir`, `PlatformCaps` | `mmap_readonly` unveränderlich während Replay; `DirLock` hält exklusiven OS-Lock bis Drop |

@@ -128,14 +128,14 @@ impl StorageEngine for TestRamStorage {
         _: std::ops::Bound<&'a [u8]>,
         _: std::ops::Bound<&'a [u8]>,
         _: Option<usize>,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         Box::pin(async move { Ok(Vec::new()) })
     }
 
     fn scan_prefix<'a>(
         &'a self,
         prefix: &'a [u8],
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         self.scan_prefix_at(prefix, u64::MAX)
     }
 
@@ -143,7 +143,7 @@ impl StorageEngine for TestRamStorage {
         &'a self,
         prefix: &'a [u8],
         seq: u64,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         Box::pin(async move {
             let store = self.store.read();
             let mut res = Vec::new();
@@ -153,7 +153,10 @@ impl StorageEngine for TestRamStorage {
                         let raw_seq = v_seq & !contextra_types::TOMBSTONE_BIT;
                         if raw_seq <= seq {
                             if (v_seq & contextra_types::TOMBSTONE_BIT) == 0 {
-                                res.push((k.clone(), val.clone()));
+                                res.push((
+                                    bytes::Bytes::copy_from_slice(k),
+                                    bytes::Bytes::copy_from_slice(val),
+                                ));
                             }
                             break;
                         }

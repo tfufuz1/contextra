@@ -3,6 +3,7 @@
 //! Provides transactional KV operations with staging and zero disk/WAL/mmap I/O.
 
 use bytes::Bytes;
+use contextra_ports::KvPair;
 use parking_lot::RwLock;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -207,10 +208,7 @@ impl StorageEngine for InMemoryStorageEngine {
         Box::pin(async move { Ok(()) })
     }
 
-    fn scan_prefix<'a>(
-        &'a self,
-        prefix: &'a [u8],
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    fn scan_prefix<'a>(&'a self, prefix: &'a [u8]) -> BoxFuture<'a, Result<Vec<KvPair>>> {
         Box::pin(async move {
             let data = self.data.read();
             let mut results = Vec::new();
@@ -218,7 +216,8 @@ impl StorageEngine for InMemoryStorageEngine {
                 if key.starts_with(prefix) {
                     if let Some(latest) = versions.last() {
                         if let Some(val) = &latest.val {
-                            results.push((key.clone(), val.clone()));
+                            results
+                                .push((Bytes::copy_from_slice(key), Bytes::copy_from_slice(val)));
                         }
                     }
                 } else {
@@ -234,7 +233,7 @@ impl StorageEngine for InMemoryStorageEngine {
         start: std::ops::Bound<&'a [u8]>,
         end: std::ops::Bound<&'a [u8]>,
         limit: Option<usize>,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<KvPair>>> {
         Box::pin(async move {
             let data = self.data.read();
             let start_bound = match start {
@@ -252,7 +251,7 @@ impl StorageEngine for InMemoryStorageEngine {
             for (key, versions) in data.range((start_bound, end_bound)) {
                 if let Some(latest) = versions.last() {
                     if let Some(val) = &latest.val {
-                        results.push((key.clone(), val.clone()));
+                        results.push((Bytes::copy_from_slice(key), Bytes::copy_from_slice(val)));
                         if let Some(lim) = limit {
                             if results.len() >= lim {
                                 break;
