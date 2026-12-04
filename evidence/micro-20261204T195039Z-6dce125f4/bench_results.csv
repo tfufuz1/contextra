@@ -1,0 +1,14 @@
+crate,step,benchmark,laeufe,median_ns,min_ns,max_ns,mad_ns,cv_pct,mean_zu_median,durchsatz_elem_s,durchsatz_byte_s,belastbar,hinweise
+rank,bench__rank__rank_bench,rank_calibration/calibrate_score_isotonic,5,131.566,115.801,882.470,5.769,121.38,2.36,,,nein,NICHT BELASTBAR (CV 121 %)
+rank,bench__rank__rank_bench,rank_calibration/isotonic_lookup,5,4.329,3.835,5.676,0.287,16.02,1.25,,,ja,
+rank,bench__rank__rank_bench,rank_fusion/reciprocal_rank_fusion_2x100,5,59717.962,52212.669,399815.167,7100.353,121.79,1.84,,,nein,NICHT BELASTBAR (CV 122 %)
+rank,bench__rank__rank_bench,rank_fusion/rrf_fuse/2lists_10000docs,5,14991834.500,13826242.800,86902469.000,1165591.700,105.62,2.05,,,nein,NICHT BELASTBAR (CV 106 %)
+rank,bench__rank__rank_bench,rank_fusion/rrf_fuse/2lists_1000docs,5,588281.917,561265.071,861416.486,27016.846,20.14,1.94,,,ja,
+rank,bench__rank__rank_bench,rank_fusion/rrf_fuse/2lists_100docs,5,62034.932,54226.205,66365.308,4330.376,8.62,1.48,,,ja,
+rank,bench__rank__rank_bench,rank_fusion/rrf_fuse/4lists_10000docs,5,16380785.667,16078093.500,17540272.500,302692.167,3.51,1.05,,,ja,
+rank,bench__rank__rank_bench,rank_fusion/rrf_fuse/4lists_1000docs,5,837078.889,763095.893,1067342.537,66631.028,13.19,1.08,,,ja,
+rank,bench__rank__rank_bench,rank_fusion/rrf_fuse/4lists_100docs,5,81177.348,75614.454,139986.000,5562.894,27.91,2.09,,,ja,
+rank,bench__rank__rank_bench,rank_fusion/rrf_fuse/8lists_10000docs,5,26507656.333,24355146.667,53199787.000,1469996.333,39.47,1.74,,,nein,NICHT BELASTBAR (CV 39 %)
+rank,bench__rank__rank_bench,rank_fusion/rrf_fuse/8lists_1000docs,5,1428919.477,1206024.393,3578278.429,79559.245,54.65,1.57,,,nein,NICHT BELASTBAR (CV 55 %)
+rank,bench__rank__rank_bench,rank_fusion/rrf_fuse/8lists_100docs,5,140117.900,127934.147,1068886.311,12183.753,99.57,3.10,,,nein,NICHT BELASTBAR (CV 100 %)
+rank,bench__rank__rank_bench,rank_fusion/weighted_reciprocal_rank_fusion_2x100,5,109531.148,84814.233,682338.500,24716.916,97.31,2.71,,,nein,NICHT BELASTBAR (CV 97 %)

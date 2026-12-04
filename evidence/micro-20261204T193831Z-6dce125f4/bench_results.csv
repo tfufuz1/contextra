@@ -1,0 +1,10 @@
+crate,step,benchmark,laeufe,median_ns,min_ns,max_ns,mad_ns,cv_pct,mean_zu_median,durchsatz_elem_s,durchsatz_byte_s,belastbar,hinweise
+vector,bench__vector__hnsw_bench,HNSW_Insertion/insert_100_docs,5,4639785.545,4214997.625,29829111.000,424787.920,114.97,1.68,21552.7,,nein,NICHT BELASTBAR (CV 115 %)
+vector,bench__vector__hnsw_bench,HNSW_Search/search_k10,5,36848.689,34698.095,245538.263,669.998,119.64,1.99,,,nein,NICHT BELASTBAR (CV 120 %)
+vector,bench__vector__hnsw_bench,HNSW_Search/search_k50,5,36034.314,35952.984,36876.355,81.329,1.12,1.14,,,ja,
+vector,bench__vector__hnsw_bench,hnsw_search_concurrent/threads_1,5,81840.039,70802.269,92332.636,6251.268,10.16,1.02,12219.0,,ja,
+vector,bench__vector__hnsw_bench,hnsw_search_concurrent/threads_2,5,94229.444,87685.902,474974.647,4774.392,101.59,2.00,21224.8,,nein,NICHT BELASTBAR (CV 102 %)
+vector,bench__vector__hnsw_bench,hnsw_search_concurrent/threads_4,5,148675.271,106130.978,649465.833,42544.293,82.60,2.04,26904.3,,nein,NICHT BELASTBAR (CV 83 %)
+vector,bench__vector__hnsw_bench,hnsw_search_concurrent/threads_8,5,233303.749,191969.088,1004115.045,37659.035,91.51,1.41,34290.1,,nein,NICHT BELASTBAR (CV 92 %)
+vector,bench__vector__hnsw_bench,mmap_open/open_100k_fast,5,140677.900,19398.234,153805.926,13128.026,73.06,0.67,,385278233704.2,nein,NICHT BELASTBAR (CV 73 %)
+vector,bench__vector__hnsw_bench,mmap_open/open_100k_full,5,33539115.500,32003025.500,38056275.000,1536090.000,7.14,1.96,,1616027500.8,ja,

@@ -1,0 +1,2 @@
+schritt,status,qualitaet,temp_vor_c,temp_peak_c,temp_nach_c,swap_io_seiten,major_faults,governor,rss_mb,gruende
+bench__vector__hnsw_delete_search_bench,PASS,INVALID,78.9,103.0,97.4,109763,110407,performance,456.6,aktives Swap-Thrashing waehrend Messung (109763 Seiten); Thermik-Spitze 103.0 C >= 88.0 C; CPU-Boost aktiv

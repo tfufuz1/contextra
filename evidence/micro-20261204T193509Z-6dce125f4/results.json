@@ -1,0 +1,26 @@
+{
+  "meta": {
+    "commit": "6dce125f4",
+    "profil": "laptop",
+    "host": "Linux-7.3.3-1-liquorix-amd64-x86_64-with-glibc2.41 | 8 CPUs | 9.7 GiB RAM",
+    "rustc": "cargo 1.89.0 (c24e10642 2025-06-23) | Pin 1.89.0",
+    "start": "2026-12-04T19:35:09+00:00",
+    "duration_min": 3.34,
+    "durability_valid": true,
+    "fsync_reason": "",
+    "data_dir": "<REPO>/target/bench-data/micro-35603"
+  },
+  "steps": [
+    {
+      "schritt": "bench__vector__hnsw_delete_search_bench",
+      "status": "PASS",
+      "quality": "INVALID",
+      "sekunden": 200.5,
+      "rss_mb": 456.6,
+      "temp_peak_c": 103.0,
+      "swap_io_pages": 109763,
+      "detail": "4 Benches x 3 Laeufe | Qualitaet: aktives Swap-Thrashing waehrend Messung (109763 Seiten); Thermik-Spitze 103.0 C >= 88.0 C",
+      "log": "logs/001_vector__hnsw_delete_search_bench.log"
+    }
+  ]
+}

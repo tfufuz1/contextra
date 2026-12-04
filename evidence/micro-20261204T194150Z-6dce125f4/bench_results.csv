@@ -1,0 +1,16 @@
+crate,step,benchmark,laeufe,median_ns,min_ns,max_ns,mad_ns,cv_pct,mean_zu_median,durchsatz_elem_s,durchsatz_byte_s,belastbar,hinweise
+store,bench__store__wal_bench,WAL_Encryption/batch_preparation/128,5,91333.735,60992.836,462220.217,30340.898,92.07,2.43,,,nein,NICHT BELASTBAR (CV 92 %)
+store,bench__store__wal_bench,WAL_Encryption/batch_preparation/32,5,16167.690,16056.605,19260.845,111.085,8.16,1.14,,,ja,
+store,bench__store__wal_bench,WAL_Encryption/batch_preparation/8,5,5658.339,5552.084,51966.291,106.255,136.86,2.90,,,nein,NICHT BELASTBAR (CV 137 %)
+store,bench__store__wal_bench,WAL_GroupCommit_Throughput/append_batch_concurrency/window_0us_producers_1,5,5444618.000,4888576.000,6719337.500,556042.000,12.71,1.11,183.7,,ja,
+store,bench__store__wal_bench,WAL_GroupCommit_Throughput/append_batch_concurrency/window_0us_producers_128,5,13647896.250,10713981.833,16899683.333,2696668.250,19.97,1.03,9378.7,,ja,
+store,bench__store__wal_bench,WAL_GroupCommit_Throughput/append_batch_concurrency/window_0us_producers_32,5,11592913.800,10592018.200,15942462.333,606091.050,17.66,1.13,2760.3,,ja,
+store,bench__store__wal_bench,WAL_GroupCommit_Throughput/append_batch_concurrency/window_0us_producers_8,5,10595887.800,10046611.667,11853204.250,549276.133,7.30,1.08,755.0,,ja,
+store,bench__store__wal_bench,WAL_GroupCommit_Throughput/append_batch_concurrency/window_100us_producers_1,5,5152495.667,4788572.864,6423338.333,152382.061,11.70,1.08,194.1,,ja,
+store,bench__store__wal_bench,WAL_GroupCommit_Throughput/append_batch_concurrency/window_100us_producers_128,5,10981844.800,9619158.800,15933021.667,340894.700,20.60,1.11,11655.6,,ja,
+store,bench__store__wal_bench,WAL_GroupCommit_Throughput/append_batch_concurrency/window_100us_producers_32,5,10134950.800,9582236.833,11332950.600,229952.467,6.47,1.04,3157.4,,ja,
+store,bench__store__wal_bench,WAL_GroupCommit_Throughput/append_batch_concurrency/window_100us_producers_8,5,10916962.200,9589837.833,11637793.750,250976.300,7.06,1.02,732.8,,ja,
+store,bench__store__wal_bench,WAL_GroupCommit_Throughput/append_batch_concurrency/window_500us_producers_1,5,5183885.500,4833283.600,5737411.857,81670.500,6.28,1.03,192.9,,ja,
+store,bench__store__wal_bench,WAL_GroupCommit_Throughput/append_batch_concurrency/window_500us_producers_128,5,11025453.600,10424764.200,16204031.600,600689.400,21.57,1.18,11609.5,,ja,
+store,bench__store__wal_bench,WAL_GroupCommit_Throughput/append_batch_concurrency/window_500us_producers_32,5,10578720.600,10211427.000,10908895.000,224666.267,2.72,1.06,3024.9,,ja,
+store,bench__store__wal_bench,WAL_GroupCommit_Throughput/append_batch_concurrency/window_500us_producers_8,5,9939777.500,9818453.500,11299929.600,121324.000,6.52,1.08,804.8,,ja,

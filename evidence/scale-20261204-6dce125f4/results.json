@@ -1,0 +1,46 @@
+{
+  "meta": {
+    "commit": "6dce125f4",
+    "preset": "tiny",
+    "host": "Linux-7.3.3-1-liquorix-amd64-x86_64-with-glibc2.41 | 8 CPUs | 9.7 GiB RAM",
+    "rustc": "cargo 1.89.0 (c24e10642 2025-06-23) | Pin 1.89.0",
+    "start": "2026-12-04T19:55:32+00:00",
+    "duration_min": 8.92,
+    "mem_limit_gib": 4.5,
+    "durability_valid": true,
+    "fsync_reason": ""
+  },
+  "steps": [
+    {
+      "schritt": "harness_build",
+      "status": "PASS",
+      "quality": "CLEAN",
+      "sekunden": 384.6,
+      "rss_mb": 887.5,
+      "detail": "rc=0",
+      "log": "logs/001_harness_build.log"
+    },
+    {
+      "schritt": "harness_synthetisch",
+      "status": "PASS",
+      "quality": "DEGRADED",
+      "sekunden": 26.5,
+      "rss_mb": 15.8,
+      "temp_peak_c": 87.9,
+      "swap_io_pages": 100,
+      "detail": "10 Metriken | leichtes Swap-Paging waehrend Messung (100 Seiten)",
+      "log": "logs/002_harness_synthetisch.log"
+    },
+    {
+      "schritt": "harness_ann_synthetisch",
+      "status": "PASS",
+      "quality": "INVALID",
+      "sekunden": 123.9,
+      "rss_mb": 57.1,
+      "temp_peak_c": 100.5,
+      "swap_io_pages": 1188,
+      "detail": "max_recall_at_10=0.947 qps_at_recall_0_90=392.2 recall_at_10_ef_10=0.22 qps_ef_10=8090.0 recall_at_10_ef_50=0.5345 | aktives Swap-Thrashing waehrend Messung (1188 Seiten); Thermik-Spitze 100.5 C >= 88.0 C",
+      "log": "logs/003_harness_ann_synthetisch.log"
+    }
+  ]
+}

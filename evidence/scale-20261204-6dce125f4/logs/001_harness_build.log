@@ -1,0 +1,6 @@
+$ cargo build --release -p contextra-bench --bins --features external-benchmarks --locked
+   Compiling contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store)
+   Compiling contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine)
+   Compiling contextra-db v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-db)
+   Compiling contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+    Finished `release` profile [optimized] target(s) in 6m 24s
