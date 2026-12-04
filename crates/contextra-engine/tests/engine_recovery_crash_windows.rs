@@ -19,7 +19,7 @@ use contextra_types::{ContextraError, DocId, Entity, EntityId, Result, TxId};
 use contextra_vector::HnswIndex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
-use tempfile::tempdir;
+use tempfile::{tempdir, TempDir};
 
 struct FaultyStorage<S: StorageEngine> {
     inner: Arc<S>,
@@ -193,6 +193,8 @@ impl<S: StorageEngine> StorageEngine for FaultyStorage<S> {
 async fn create_faulty_collection() -> (
     Collection<FaultyStorage<LsmStorage>, HnswIndex>,
     Arc<FaultyStorage<LsmStorage>>,
+    // Hält das Datenverzeichnis bis zum Testende am Leben.
+    TempDir,
 ) {
     let dir = tempdir().unwrap();
     let lsm_config = LsmConfig {
@@ -220,7 +222,7 @@ async fn create_faulty_collection() -> (
         4,
         contextra_text::Language::English,
     );
-    (col, storage)
+    (col, storage, dir)
 }
 
 // ANCHOR[contextra-engine:TST12-001]
@@ -230,7 +232,7 @@ async fn create_faulty_collection() -> (
 /// Nach Wiederanlauf / repair() dürfen keine phantomen Text-Index-Einträge existieren.
 #[tokio::test]
 async fn test_crash_after_text_staging_before_intent_write() -> Result<()> {
-    let (col, storage) = create_faulty_collection().await;
+    let (col, storage, _dir) = create_faulty_collection().await;
     let tx_id = col.allocate_tx()?;
     let tx = DbTransaction::new(col.clone(), tx_id);
 
@@ -262,7 +264,7 @@ async fn test_crash_after_text_staging_before_intent_write() -> Result<()> {
 /// aber vor dem Storage-Commit (Phase c).
 #[tokio::test]
 async fn test_crash_after_graph_staging_before_storage_commit() -> Result<()> {
-    let (col, storage) = create_faulty_collection().await;
+    let (col, storage, _dir) = create_faulty_collection().await;
 
     // Manually write a Pending intent for doc_id 202
     let doc_id = DocId::new(202);
@@ -331,7 +333,7 @@ async fn test_crash_after_graph_staging_before_storage_commit() -> Result<()> {
 /// Nach Recovery: Daten bleiben in Storage und Indizes, KEINE Kompensation, Intent wird bereinigt.
 #[tokio::test]
 async fn test_storage_commit_success_committed_marker_failure_recovery() -> Result<()> {
-    let (col, storage) = create_faulty_collection().await;
+    let (col, storage, _dir) = create_faulty_collection().await;
 
     // Inject failure for the Committed marker write in Phase (d)
     storage.fail_committed_put.store(true, Ordering::SeqCst);
@@ -387,7 +389,7 @@ async fn test_storage_commit_success_committed_marker_failure_recovery() -> Resu
 /// Recovery entfernt Index-Einträge ohne Storage-Datensatz (Vektor, Text, Graph) und bereinigt den Intent.
 #[tokio::test]
 async fn test_pending_intent_without_storage_commit_cleans_indices() -> Result<()> {
-    let (col, storage) = create_faulty_collection().await;
+    let (col, storage, _dir) = create_faulty_collection().await;
 
     let doc_id = DocId::new(404);
     let intent_tx = col.allocate_tx()?;

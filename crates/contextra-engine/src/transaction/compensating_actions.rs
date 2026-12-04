@@ -221,7 +221,7 @@ impl<S: StorageEngine, V: VectorIndex> CompensatingAction for CompensateGraphAct
             );
             for &doc_id in self.doc_ids.iter() {
                 #[allow(irrefutable_let_patterns)]
-                if let Ok(raw) = u64::try_from(doc_id.inner()) {
+                if let Ok(raw) = u64::try_from(u128::from(doc_id.inner())) {
                     let eid = EntityId::new(raw);
                     let _ = self
                         .collection
@@ -297,26 +297,6 @@ impl<S: StorageEngine, V: VectorIndex> CompensatingAction for CompensateHnswActi
             }
             Ok(())
         })
-    }
-}
-
-#[cfg(test)]
-#[allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::indexing_slicing
-)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_docid_u64_overflow_handling() {
-        let max_u64_doc = DocId::new(u64::MAX as _);
-        assert_eq!(u128::from(max_u64_doc.inner()), u128::from(u64::MAX));
-
-        let overflow_raw: u128 = (u64::MAX as u128) + 1;
-        assert!(u64::try_from(overflow_raw).is_err());
     }
 }
 
@@ -401,5 +381,25 @@ impl<S: StorageEngine, V: VectorIndex> CompensatingAction for RollbackStagedActi
             }
             Ok(())
         })
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_docid_u64_overflow_handling() {
+        let max_u64_doc = DocId::new(u64::MAX as _);
+        assert_eq!(u128::from(max_u64_doc.inner()), u128::from(u64::MAX));
+
+        let overflow_raw: u128 = (u64::MAX as u128) + 1;
+        assert!(u64::try_from(overflow_raw).is_err());
     }
 }

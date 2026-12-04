@@ -42,8 +42,8 @@ pub fn calculate_rebuild_cooldown(
         Duration::ZERO
     } else {
         let shift = consecutive_failures.saturating_sub(1).min(30);
-        let multiplier = 1u64.checked_shl(shift).unwrap_or(u64::MAX);
-        let calculated = base_delay.saturating_mul(multiplier as u32);
+        let multiplier = 1u32.checked_shl(shift).unwrap_or(u32::MAX);
+        let calculated = base_delay.saturating_mul(multiplier);
         calculated.min(max_delay)
     }
 }

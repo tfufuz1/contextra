@@ -60,7 +60,7 @@ fn test_chunker_respects_max_chunk_size() {
         ..Default::default()
     };
     let chunks = MarkdownChunker::new(config).chunk(DocId::new(1), &text);
-    let limit = (100.0 * 1.2) as usize;
+    let limit: usize = 120;
     for chunk in &chunks {
         assert!(
             chunk.token_count <= limit,
@@ -146,7 +146,7 @@ fn test_real_document() {
         }
     }
 
-    let limit = (chunker.config.max_tokens as f64 * 1.2) as usize;
+    let limit = chunker.config.max_tokens * 6 / 5;
 
     let chunks = chunker.chunk(doc_id, &markdown);
     assert!(!chunks.is_empty());
@@ -232,7 +232,7 @@ fn test_oversized_paragraph_sliding_window_fallback() {
         "Oversized paragraph must be split into multiple chunks"
     );
 
-    let limit = (20.0 * 1.2) as usize;
+    let limit: usize = 24;
     for chunk in &chunks {
         assert!(
             chunk.token_count <= limit || chunk.content.len() <= limit * CHARS_PER_TOKEN,
@@ -337,7 +337,7 @@ fn test_chunker_handles_headingless_single_paragraph_document() {
     assert!(!text.contains("\n\n"));
 
     let chunker = MarkdownChunker::with_defaults();
-    let hard_limit = (chunker.config.max_tokens as f64 * 1.2) as usize;
+    let hard_limit = chunker.config.max_tokens * 6 / 5;
     let chunks = chunker.chunk(DocId::new(100), &text);
 
     assert!(

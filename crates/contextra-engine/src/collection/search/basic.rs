@@ -80,7 +80,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         with_pinned_checkpoint_at_latest(self.storage.as_ref(), |seq| async move {
             let filter = match filter {
                 Some(f) => f,
-                None => return self.search_filtered_at(query, k, None, seq).await,
+                None => return self.vector_search_filtered_at(query, k, None, seq).await,
             };
 
             let matched_ids = self.get_matching_doc_ids_at(&filter, seq).await?;
@@ -91,7 +91,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
             }
 
             let filter_fn = move |id: DocId| matched_ids.contains(&id);
-            self.search_filtered_at(query, k, Some(&filter_fn), seq)
+            self.vector_search_filtered_at(query, k, Some(&filter_fn), seq)
                 .await
         })
         .await

@@ -229,7 +229,7 @@ impl<'a, S: StorageEngine, V: VectorIndex> HybridQueryBuilder<'a, S, V> {
     }
 
     /// Sets historical point-in-time "as-of" timestamp for temporal validity filtering (Post-RRF, Pre-Reranking).
-    pub fn as_of(mut self, timestamp: u64) -> Self {
+    pub fn valid_as_of(mut self, timestamp: u64) -> Self {
         self.as_of_timestamp = Some(timestamp);
         self
     }

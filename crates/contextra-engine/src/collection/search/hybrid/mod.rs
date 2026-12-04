@@ -127,7 +127,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
             let vector_results = if is_vector_zero {
                 Vec::new()
             } else {
-                self.search_filtered_at(
+                self.vector_search_filtered_at(
                     vector,
                     k.saturating_mul(Self::OVERFETCH_FACTOR),
                     None,
@@ -275,7 +275,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         };
         let doc_tuples = tuples
             .into_iter()
-            .map(|(eid, score)| (contextra_types::DocId::new(eid.inner().into()), score))
+            .map(|(eid, score)| (contextra_types::DocId::from(eid.inner()), score))
             .collect();
         self.hydrate_from_tuples_at(doc_tuples, seq).await
     }

@@ -80,8 +80,9 @@ pub struct ErasureRuntime {
 impl ErasureRuntime {
     /// Builds and starts the runtime (Spezifikation §11).
     ///
-    /// 1. Kernel from the store. 2. Observers are registered by the caller via
-    /// [`Self::inner`]. 3. Open jobs get `on_gate` on all registered layers **before** traffic.
+    /// 1. Kernel from the store.
+    /// 2. Observers are registered by the caller via [`Self::inner`].
+    /// 3. Open jobs get `on_gate` on all registered layers **before** traffic.
     /// 4. The worker starts and is woken if jobs are open.
     pub async fn start(
         storage: &Arc<LsmStorage>,

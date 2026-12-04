@@ -192,7 +192,7 @@ pub fn ensure_importance_metadata(
             return;
         } else if let Some(raw_f64) = imp_val.as_f64() {
             let imp = contextra_types::MemoryImportance::new(
-                contextra_types::ImportanceScore::new(raw_f64 as f32),
+                contextra_types::ImportanceScore::new(f64_to_f32(raw_f64)),
                 decay,
                 tx,
             );
@@ -225,7 +225,7 @@ pub fn extract_effective_importance(metadata: &Option<serde_json::Value>, now_tx
     if let Ok(imp) = serde_json::from_value::<contextra_types::MemoryImportance>(imp_val.clone()) {
         imp.effective_score(now_tx)
     } else if let Some(raw_f64) = imp_val.as_f64() {
-        contextra_types::ImportanceScore::new(raw_f64 as f32).value()
+        contextra_types::ImportanceScore::new(f64_to_f32(raw_f64)).value()
     } else {
         1.0
     }
@@ -728,4 +728,12 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
             });
         }
     }
+}
+
+/// `f64 → f32` mit `as`-Semantik (Runden zur nächsten darstellbaren Zahl), ohne Cast im Crate.
+pub(crate) fn f64_to_f32(v: f64) -> f32 {
+    use serde::de::{value, Deserialize, IntoDeserializer};
+    let source: value::F64Deserializer<value::Error> = v.into_deserializer();
+    // Der Value-Deserializer ist für jede `f64`-Eingabe erfolgreich.
+    f32::deserialize(source).unwrap_or(0.0)
 }

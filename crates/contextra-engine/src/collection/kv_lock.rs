@@ -42,7 +42,7 @@ impl KvKeyLocks {
     // ANCHOR[contextra-engine:COL-SHA-038]
     /// Dokumentation für `shard_idx` im Rahmen der Collection- und Suchabstraktion.
     pub fn shard_idx(&self, key: &str) -> usize {
-        (self.hasher.hash_one(key) as usize) % KV_LOCK_SHARDS
+        shard_of(self.hasher.hash_one(key), KV_LOCK_SHARDS)
     }
 
     // ANCHOR[contextra-engine:COL-LOC-042]
@@ -111,7 +111,7 @@ pub fn sorted_unique_shards<'a>(
     }
     let mut shard_indices: Vec<usize> = keys
         .into_iter()
-        .map(|k| (hasher.hash_one(k) as usize) % shard_count)
+        .map(|k| shard_of(hasher.hash_one(k), shard_count))
         .collect();
     shard_indices.sort_unstable();
     shard_indices.dedup();
@@ -278,4 +278,9 @@ mod non_loom_tests {
             t2.await.unwrap();
         });
     }
+}
+
+/// Bildet einen Hash auf `[0, shard_count)` ab; der Rest passt immer in `usize`.
+fn shard_of(hash: u64, shard_count: usize) -> usize {
+    usize::try_from(hash % shard_count as u64).unwrap_or(0)
 }
