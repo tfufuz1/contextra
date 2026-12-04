@@ -120,7 +120,7 @@ contextra-rank = { path = "crates/contextra-rank" }
 [workspace.lints.rust]
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
-unexpected_cfgs = { level = "deny", check-cfg = ['cfg(loom)', 'cfg(contextra_loom)', 'cfg(feature, values("test-utils", "encryption-at-rest"))'] }
+unexpected_cfgs = { level = "deny", check-cfg = ['cfg(loom)', 'cfg(contextra_loom)', 'cfg(contextra_engine_loom)', 'cfg(feature, values("test-utils", "encryption-at-rest"))'] }
 
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "deny"

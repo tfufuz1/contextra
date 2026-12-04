@@ -313,6 +313,16 @@ def put_data(outdir: Path, kind: str, step: str, payload) -> None:
     (d / f"{kind}__{re.sub(r'[^A-Za-z0-9_.-]', '_', step)}.json").write_text(json.dumps(payload))
 
 
+def read_from(p: Path, pos: int) -> str:
+    """Logausschnitt ab Byte-Position `pos` (aus fh.tell()). Nie den dekodierten Text mit Byte-Offsets schneiden."""
+    try:
+        with open(p, "rb") as f:
+            f.seek(pos)
+            return f.read().decode("utf-8", errors="replace").replace("\r\n", "\n")
+    except OSError:
+        return ""
+
+
 def read(p: Path) -> str:
     try:
         return p.read_text(errors="replace")
@@ -1418,7 +1428,7 @@ def make_stress(crate: str) -> Callable:
                 if r.rc == 0:
                     break
                 fh.flush()
-                chunk = read(Path(step.log))[pos:]
+                chunk = read_from(Path(step.log), pos)
                 bad = set(re.findall(r'could not compile `[^`]+` \(test "([^"]+)"\)', chunk))
                 if not bad and feat_args and "could not compile" in chunk:
                     feature_fallback_fail = True
@@ -1462,7 +1472,7 @@ def make_stress(crate: str) -> Callable:
                 step.cpu_user += r.user
                 step.cpu_sys += r.sys
                 step.rss_mb = max(step.rss_mb, r.rss_mb)
-                chunk = read(Path(step.log))[pos:]
+                chunk = read_from(Path(step.log), pos)
                 if use_nextest:
                     nx = testparse.parse_nextest(chunk)
                     tests, bins, open_ = nx["tests"], nx["binaries"], None
@@ -1502,7 +1512,7 @@ def make_stress(crate: str) -> Callable:
                 pos = fh.tell()
                 r = run_proc(cmd, ctx.root, s_env, fh, int(TEST_TIMEOUT * ctx.args.timeout_faktor), ctx.mem_limit_mb)
                 fh.flush()
-                tests, bins, _ = parse_tests(read(Path(step.log))[pos:])
+                tests, bins, _ = parse_tests(read_from(Path(step.log), pos))
                 for b, t, s in tests:
                     acc[("doc", t)].extend((l, s) for l in labels_main)
                 if r.rc != 0:
@@ -1554,13 +1564,22 @@ def make_loom(crate: str) -> Callable:
         pkg = ctx.pkgs[crate]
         d = pkg["dir"]
         loom_tests = [t for t in pkg["targets"] if "test" in t["kind"] and t["name"].startswith("loom")]
-        lib_has = any(re.search(r"\bloom\b", read(p)) for p in src_files(d))
+        lib_models, lib_copies = testparse.loom_models({str(p.relative_to(d)): read(p) for p in src_files(d)})
+        lib_has = bool(lib_models)
+        # Modelle in Testdateien ausserhalb eines loom*-Ziels laufen nie (z. B. cfg(not(..)) im Sammelziel).
+        loom_srcs = {Path(t["src"]).resolve() for t in loom_tests}
+        stray, _ = testparse.loom_models({str(p.relative_to(d)): read(p) for p in sorted((d / "tests").rglob("*.rs"))
+                                          if p.resolve() not in loom_srcs})
+        if not loom_tests and not lib_has and stray:
+            return "FAIL", f"Loom-Modelle werden nie ausgefuehrt (kein loom*-Testziel): {stray}"
         if not loom_tests and not lib_has:
-            return "SKIPPED", "LUECKE: keine Loom-Modelle (kein tests/loom_*.rs, kein `loom` in src); Concurrency nur per Stress/TSan"
+            return "SKIPPED", "LUECKE: keine Loom-Modelle (kein tests/loom_*.rs, kein `loom::model` in src); Concurrency nur per Stress/TSan"
         mod = crate.replace("-", "_")
-        fakes = []
+        fakes = [f"{f}: modelliert nachgebaute Typen statt der produktiven" for f in lib_copies]
         for t in loom_tests:
             src = read(Path(t["src"]))
+            if not testparse.loom_models({t["name"]: src})[0]:
+                fakes.append(f"{t['name']}: heisst Loom-Test, enthaelt aber kein loom::model")
             if not re.search(rf"\b{mod}::|\bcrate::", src):
                 fakes.append(f"{t['name']}: importiert keinen Produktionscode ({mod})")
             if re.search(r"\bstruct\s+(Mock\w+|\w*Model\w*)", src):
@@ -1577,9 +1596,8 @@ def make_loom(crate: str) -> Callable:
         runs = []
         if lib_has:
             runs.append(("lib", ["--lib", "--", "loom"]))
-        if loom_tests:
-            runs.append(("tests", [x for t in loom_tests for x in ("--test", t["name"])]))
-        n_ok = 0
+        runs += [(t["name"], ["--test", t["name"]]) for t in loom_tests]  # einzeln: jedes Ziel muss laufen
+        n_ok, empty = 0, []
         with open(step.log, "w") as fh:
             for label, args in runs:
                 cmd = ["cargo", "test", "--release", "-p", crate, "--locked", "--no-fail-fast"] + feat + args
@@ -1591,17 +1609,23 @@ def make_loom(crate: str) -> Callable:
                 step.cpu_user += r.user
                 step.cpu_sys += r.sys
                 step.rss_mb = max(step.rss_mb, r.rss_mb)
-                chunk = read(Path(step.log))[pos:]
+                chunk = read_from(Path(step.log), pos)
                 tests, bins, _ = parse_tests(chunk)
-                n_ok += sum(b[1] for b in bins)
+                ran = sum(b[1] for b in bins)
+                n_ok += ran
+                if ran == 0:
+                    empty.append(label)
                 if r.timeout:
                     return "TIMEOUT", f"Zeitlimit {ctx.prof['loom_to']} min ({label}); Modell zu gross/Preemption-Bound senken"
                 if r.rc != 0:
                     return "FAIL", (first_errors(chunk) or f"rc={r.rc}") + f" ({n_ok} ok, {label})"
         step.metrics.update(loom_tests=n_ok, attrappen=len(fakes))
+        gaps = ([f"nie ausgefuehrte Modelle: {stray}"] if stray else []) + ([f"0 Tests in: {empty}"] if empty else [])
+        if gaps:
+            return "FAIL", f"LOOM-LUECKE ({n_ok} ok): " + "; ".join(gaps) + (f"; ATTRAPPE: {' | '.join(fakes)}" if fakes else "")
         if fakes:
             return "FAIL", f"ATTRAPPE: {n_ok} Loom-Tests gruen, pruefen aber nicht den Produktionscode: " + " | ".join(fakes)
-        return ("INFO", "keine Loom-Tests ausgefuehrt") if n_ok == 0 else ("PASS", f"{n_ok} Loom-Tests ok")
+        return ("FAIL", "Loom-Modelle vorhanden, aber 0 Tests ausgefuehrt (cfg-Name/Filter pruefen)") if n_ok == 0 else ("PASS", f"{n_ok} Loom-Tests ok")
     return fn
 
 
@@ -1642,7 +1666,7 @@ def make_miri(crate: str, mode: str, test: Optional[str] = None) -> Callable:
                 step.cpu_user += r.user
                 step.cpu_sys += r.sys
                 step.rss_mb = max(step.rss_mb, r.rss_mb)
-                chunk = read(Path(step.log))[pos:]
+                chunk = read_from(Path(step.log), pos)
                 tests, bins, open_ = parse_tests(chunk)
                 n_ok = sum(b[1] for b in bins)
                 if r.timeout:
@@ -1761,7 +1785,7 @@ def step_clippy_per_crate(ctx: Ctx, step: Step):
             step.cpu_user += r.user
             step.cpu_sys += r.sys
             step.rss_mb = max(step.rss_mb, r.rss_mb)
-            chunk = read(Path(step.log))[pos:]
+            chunk = read_from(Path(step.log), pos)
             errs = len(re.findall(r"^error(?:\[\w+\])?:", chunk, re.M))
             st = "PASS" if r.rc == 0 else "FAIL"
             if r.rc == 0:
@@ -2212,7 +2236,7 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
             if r.mem_avail_min_mb is not None:
                 mem_min = r.mem_avail_min_mb if mem_min is None else min(mem_min, r.mem_avail_min_mb)
             rc, timed_out, mem_hit = r.rc, r.timeout, r.mem_exceeded
-            last_text = read(Path(step.log))[pos:]
+            last_text = read_from(Path(step.log), pos)
             if step.post:
                 try:
                     step.post(step, last_text, ctx, run)

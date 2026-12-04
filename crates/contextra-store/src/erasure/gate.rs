@@ -554,7 +554,8 @@ impl ReadGate for StoreGate {
     }
 }
 
-#[cfg(test)]
+// Nicht im Loom-Build: dort fehlt `tenant_codec` (gate.rs ist dann nur `gate_model`).
+#[cfg(all(test, not(contextra_loom)))]
 mod tests {
     use super::*;
     use crate::tenant_codec::TenantKeyCodec;

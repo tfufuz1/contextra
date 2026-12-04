@@ -33,9 +33,6 @@ parking_lot = { workspace = true }
 tokio-util = { version = "0.7.18", features = ["rt"] }
 bincode = { workspace = true }
 
-[target.'cfg(loom)'.dependencies]
-loom = "0.7"
-
 [dev-dependencies]
 contextra-testkit = { workspace = true }
 tokio = { workspace = true, features = ["full", "test-util"] }

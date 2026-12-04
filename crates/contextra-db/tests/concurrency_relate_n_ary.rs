@@ -1,15 +1,11 @@
 #![allow(clippy::expect_used)] // Testcode
-//! Loom / Concurrent Deadlock-Free Proof for Collection::relate_n_ary
+//! Nebenläufigkeitstest für `Collection::relate_n_ary` (tokio, kein Loom-Modell).
 //!
-//! Verifies that concurrent `relate_n_ary` calls with overlapping participant sets in
-//! different orderings (e.g. {doc-1, doc-2, doc-3} vs {doc-3, doc-2, doc-1}) terminate
-//! cleanly without deadlocks thanks to canonical participant EntityId sorting before lock acquisition.
+//! Gleichzeitige Aufrufe mit überlappenden Teilnehmern in verschiedener Reihenfolge müssen
+//! ohne Deadlock enden. Es wird nur eine zufällige Verschränkung geprüft, kein vollständiger
+//! Zustandsraum.
 //!
-//! Execution:
-//! - Standard test: cargo test -p contextra-db --test loom_relate_n_ary
-//! - Loom execution: RUSTFLAGS="--cfg loom" cargo test -p contextra-db --test loom_relate_n_ary
-
-#![allow(unexpected_cfgs)]
+//! Ausführung: `cargo test -p contextra-db --test concurrency_relate_n_ary`
 
 use contextra_db::{Contextra, ContextraConfig};
 use std::sync::Arc;

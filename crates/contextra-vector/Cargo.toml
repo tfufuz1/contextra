@@ -120,7 +120,9 @@ path = "tests/integration.rs"
 [[test]]
 name = "loom_quantizer_race_test"
 path = "tests/loom_quantizer_race_test.rs"
+required-features = ["ports-compat"]
 
 [[test]]
-name = "loom_quantizer_test"
-path = "tests/loom_quantizer_test.rs"
+name = "concurrency_quantizer_test"
+path = "tests/concurrency_quantizer_test.rs"
+required-features = ["ports-compat"]
