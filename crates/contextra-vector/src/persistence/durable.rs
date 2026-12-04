@@ -34,6 +34,8 @@ pub enum DurableStep {
     DirOpen,
     /// `fsync` des Elternverzeichnisses.
     DirSync,
+    /// Entfernen der Zieldatei (`unlink_durable`).
+    Remove,
 }
 
 impl DurableStep {
@@ -43,7 +45,7 @@ impl DurableStep {
     pub fn poisons(self) -> bool {
         matches!(
             self,
-            Self::SyncFile | Self::Rename | Self::DirOpen | Self::DirSync
+            Self::SyncFile | Self::Rename | Self::DirOpen | Self::DirSync | Self::Remove
         )
     }
 }
@@ -109,6 +111,8 @@ pub trait FsOps {
     fn open_dir(&self, dir: &Path) -> io::Result<File>;
     /// `fsync` eines Verzeichnisses.
     fn sync_dir(&self, dir: &File) -> io::Result<()>;
+    /// Entfernt eine Datei.
+    fn remove_file(&self, path: &Path) -> io::Result<()>;
 }
 
 /// Echte Dateisystem-Operationen.
@@ -133,6 +137,9 @@ impl FsOps for RealFs {
     }
     fn sync_dir(&self, dir: &File) -> io::Result<()> {
         dir.sync_all()
+    }
+    fn remove_file(&self, path: &Path) -> io::Result<()> {
+        std::fs::remove_file(path)
     }
 }
 
@@ -197,6 +204,18 @@ pub fn publish_with<F: FsOps>(fs: &F, tmp: &Path, dest: &Path) -> Result<(), Dur
 /// [`publish_with`] auf dem echten Dateisystem.
 pub fn publish(tmp: &Path, dest: &Path) -> Result<(), DurableError> {
     publish_with(&RealFs, tmp, dest)
+}
+
+/// Entfernt `path` durable: `unlink -> fsync(dir)`. Jeder Fehler wird propagiert
+/// (INV-VEC-FSYNC-1); der Aufrufer vergiftet seinen `DurabilityState` per `observe`.
+pub fn unlink_with<F: FsOps>(fs: &F, path: &Path) -> Result<(), DurableError> {
+    fs.remove_file(path).map_err(err(DurableStep::Remove))?;
+    sync_parent(fs, path)
+}
+
+/// [`unlink_with`] auf dem echten Dateisystem.
+pub fn unlink_durable(path: &Path) -> Result<(), DurableError> {
+    unlink_with(&RealFs, path)
 }
 
 /// Synchronisiert `tmp` (fsync) und veröffentlicht sie anschließend.
@@ -435,6 +454,52 @@ mod tests {
             self.trip(DurableStep::DirSync)?;
             RealFs.sync_dir(d)
         }
+        fn remove_file(&self, p: &Path) -> io::Result<()> {
+            self.trip(DurableStep::Remove)?;
+            RealFs.remove_file(p)
+        }
+    }
+
+    #[test]
+    fn unlink_fault_at_every_step_surfaces_and_poisons() {
+        for step in [
+            DurableStep::Remove,
+            DurableStep::DirOpen,
+            DurableStep::DirSync,
+        ] {
+            let d = tempfile::tempdir().unwrap();
+            let dest = d.path().join("u.hnsw");
+            std::fs::write(&dest, b"OLD").unwrap();
+            let e = unlink_with(&Fault::new(step), &dest).expect_err("fault must surface");
+            #[cfg(windows)]
+            if step == DurableStep::DirOpen {
+                assert_eq!(e.step, DurableStep::DirSync);
+                continue;
+            }
+            assert_eq!(e.step, step);
+            assert!(e.step.poisons(), "{step:?} must poison");
+            if step == DurableStep::Remove {
+                assert_eq!(
+                    std::fs::read(&dest).unwrap(),
+                    b"OLD",
+                    "old file must stay readable"
+                );
+            } else {
+                assert!(!dest.exists(), "unlink happened before {step:?}");
+            }
+            let state = DurabilityState::new();
+            state.observe(&e);
+            assert!(state.is_poisoned());
+        }
+    }
+
+    #[test]
+    fn unlink_success_removes_file() {
+        let d = tempfile::tempdir().unwrap();
+        let dest = d.path().join("ok.hnsw");
+        std::fs::write(&dest, b"X").unwrap();
+        unlink_durable(&dest).unwrap();
+        assert!(!dest.exists());
     }
 
     fn tmp_files(dir: &Path) -> usize {
@@ -587,6 +652,9 @@ mod tests {
                     ));
                 }
                 RealFs.sync_dir(d)
+            }
+            fn remove_file(&self, p: &Path) -> io::Result<()> {
+                RealFs.remove_file(p)
             }
         }
 

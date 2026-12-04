@@ -157,8 +157,15 @@ async fn run_snapshot_rebuild_determinism_for_seed(seed: u64) {
         concurrent_runs
     });
 
-    // Trigger rebuild
-    index.rebuild().expect("rebuild must succeed");
+    // Trigger rebuild. Der Commit von tx2 hat bereits einen Hintergrund-Rebuild ausgelöst
+    // (`rebuild_threshold` überschritten). Ist dieser schon fertig, unterdrückt die Abkühlzeit den
+    // expliziten Aufruf; dann hat trotzdem genau der zu prüfende Rebuild stattgefunden.
+    if let Err(e) = index.rebuild() {
+        assert!(
+            e.to_string().contains("rate limited") && index.rebuild_count() > 0,
+            "rebuild must succeed or be suppressed after a completed rebuild (seed {seed}): {e}"
+        );
+    }
 
     // Wait for concurrent task to finish
     let concurrent_runs = concurrent_search_task

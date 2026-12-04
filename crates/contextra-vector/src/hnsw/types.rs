@@ -1205,20 +1205,18 @@ impl HnswIndex {
             let after_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
             Ok(before_bytes.saturating_sub(after_bytes))
         } else {
+            let cold = &self.inner.cold;
+            if cold.durability.is_poisoned() {
+                return Err(VectorError::DurabilityPoisoned);
+            }
             {
                 let _layout = self.inner.hot.layout_lock.write();
-                *self.inner.cold.mmap_index.write() = None;
+                *cold.mmap_index.write() = None;
             }
-            std::fs::remove_file(path)?;
-            if let Some(parent) = path.parent() {
-                if !parent.as_os_str().is_empty() {
-                    if let Ok(dir_handle) = std::fs::File::open(parent) {
-                        if let Err(sync_err) = dir_handle.sync_all() {
-                            tracing::debug!(error = %sync_err, "parent dir sync failed after HNSW unlink");
-                        }
-                    }
-                }
-            }
+            crate::persistence::durable::unlink_durable(path).map_err(|e| {
+                cold.durability.observe(&e);
+                VectorError::from(e)
+            })?;
             Ok(before_bytes)
         }
     }

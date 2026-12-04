@@ -380,6 +380,28 @@ impl HnswIndex {
 
         let nodes = self.inner.hot.nodes.read();
         let deleted = self.inner.cold.deleted_nodes.read();
+        // Candidate indices are global: `[0, mmap_node_count)` lives in the mmap
+        // tier, everything above is `nodes[index - mmap_node_count]` (N9-VECTOR-3).
+        let mmap_guard = self.inner.cold.mmap_index.read();
+        let mmap_node_count = mmap_guard
+            .as_ref()
+            .map(|m| crate::casting::u64_to_usize(m.header().node_count()))
+            .transpose()?
+            .unwrap_or(0);
+        let q_guard = if self.inner.cold.config.quantize {
+            Some(self.inner.cold.quantizer.read())
+        } else {
+            None
+        };
+        let ctx = SearchContext {
+            nodes: &nodes,
+            mmap: mmap_guard.as_ref(),
+            mmap_node_count,
+            prior_prepared: &[],
+            backlink_map: None,
+            quantizer: q_guard.as_ref().and_then(|g| g.as_ref()).map(Cow::Borrowed),
+            arena: &self.inner.hot.arena,
+        };
 
         let seq_log_guard = if snapshot_seq.is_some() {
             Some(self.inner.cold.seq_log.read())
@@ -388,13 +410,19 @@ impl HnswIndex {
         };
 
         for c in candidates.iter() {
-            let node = nodes.get(c.index).ok_or_else(|| {
-                VectorError::Index(format!("HNSW candidate node missing at index {}", c.index))
-            })?;
-            if node.committed_tx == 0 {
+            let ram_node = match c.index.checked_sub(mmap_node_count) {
+                Some(ram_idx) => Some(nodes.get(ram_idx).ok_or_else(|| {
+                    VectorError::Index(format!("HNSW candidate node missing at index {}", c.index))
+                })?),
+                None => None,
+            };
+            if ram_node.is_some_and(|node| node.committed_tx == 0) {
                 continue;
             }
-            let doc_id = node.doc_id;
+            let doc_id = match ram_node {
+                Some(node) => node.doc_id,
+                None => self.inner.resolve_doc_id(c.index, &ctx)?,
+            };
 
             if let Some(snap_seq) = snapshot_seq {
                 if let Some(ref seq_log) = seq_log_guard {
@@ -413,14 +441,15 @@ impl HnswIndex {
             }
 
             let final_dist = if self.inner.cold.config.quantize {
-                if let VectorData::U8(v) = &node.vector {
-                    let guard = self.inner.cold.quantizer.read();
-                    let q = guard.as_ref().ok_or_else(|| {
-                        crate::error::VectorError::Index("Quantizer not trained".into())
-                    })?;
-                    q.asymmetric_dist(query, v, self.inner.cold.config.distance_metric)?
-                } else {
-                    c.distance
+                match ram_node.map(|node| &node.vector) {
+                    Some(VectorData::U8(v)) => {
+                        let q = ctx.quantizer.as_deref().ok_or_else(|| {
+                            crate::error::VectorError::Index("Quantizer not trained".into())
+                        })?;
+                        q.asymmetric_dist(query, v, self.inner.cold.config.distance_metric)?
+                    }
+                    Some(_) => c.distance,
+                    None => self.inner.resolve_dist(c.index, query, None, &ctx)?,
                 }
             } else {
                 c.distance
