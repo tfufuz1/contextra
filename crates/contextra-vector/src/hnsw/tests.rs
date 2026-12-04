@@ -571,3 +571,52 @@ async fn test_rebuild_cannot_renumber_nodes_during_search() {
     assert!(hits.iter().all(|h| h.doc_id >= DocId::from(48u64)));
     assert_eq!(index.inner.hot.nodes.read().len(), 16, "rebuild did swap");
 }
+
+/// N9-VECTOR-3: with a loaded mmap tier, the filtered search must map candidate
+/// indices `>= mmap_node_count` to RAM nodes and resolve mmap candidates from the file.
+#[tokio::test]
+async fn test_filtered_search_resolves_mmap_and_ram_candidates() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("n9v3.hnsw");
+    let saved = HnswIndex::try_new(test_config(4)).expect("index");
+    for i in 0..20u64 {
+        let tx = TxId::new(i + 1);
+        saved
+            .insert_core(tx, DocId::from(i), &[i as f32, 1.0, 0.0, 0.0])
+            .await
+            .expect("insert");
+        saved.commit_core(tx).await.expect("commit");
+    }
+    saved.save(&path).expect("save");
+
+    let index = HnswIndex::try_new(test_config(4)).expect("index");
+    index.load_mmap(&path).expect("load mmap");
+    for i in 100..103u64 {
+        let tx = TxId::new(i);
+        index
+            .insert_core(tx, DocId::from(i), &[i as f32, 1.0, 0.0, 0.0])
+            .await
+            .expect("insert ram");
+        index.commit_core(tx).await.expect("commit ram");
+    }
+
+    let only_mmap_doc = |d: DocId| d == DocId::from(5u64);
+    let hits = index
+        .search_filtered_internal(&[5.0, 1.0, 0.0, 0.0], 3, Some(&only_mmap_doc), None)
+        .await
+        .expect("filtered search over mmap doc");
+    assert_eq!(
+        hits.iter().map(|h| h.doc_id).collect::<Vec<_>>(),
+        vec![DocId::from(5u64)]
+    );
+
+    let only_ram_doc = |d: DocId| d == DocId::from(101u64);
+    let hits = index
+        .search_filtered_internal(&[101.0, 1.0, 0.0, 0.0], 3, Some(&only_ram_doc), None)
+        .await
+        .expect("filtered search over ram doc");
+    assert_eq!(
+        hits.iter().map(|h| h.doc_id).collect::<Vec<_>>(),
+        vec![DocId::from(101u64)]
+    );
+}

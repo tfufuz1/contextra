@@ -44,6 +44,7 @@ async fn corrupt_neighbor_id_is_skipped() {
     let mut bytes = std::fs::read(&path).unwrap();
     let pos = rec.connections_offset as usize + 1 + 4;
     bytes[pos..pos + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+    rewrite_trailer_checksum(&mut bytes);
     let bad = dir.path().join("bad.hnsw");
     std::fs::write(&bad, &bytes).unwrap();
 
@@ -55,4 +56,14 @@ async fn corrupt_neighbor_id_is_skipped() {
         "corrupt neighbor must be skipped"
     );
     assert!(got.iter().all(|n| u64::from(*n) < node_count));
+}
+
+/// Simuliert eine Beschädigung, die die Prüfsumme übersteht (z. B. ein Schreibfehler vor dem
+/// Hashen): der V3/V4-Trailer `magic(8) | len(8) | blake3(32)` wird über die mutierten Bytes neu
+/// berechnet, damit der Reader selbst die ungültige Nachbar-ID abweisen muss.
+fn rewrite_trailer_checksum(bytes: &mut [u8]) {
+    let payload_len = bytes.len() - 32 - 16;
+    let hash = blake3::hash(&bytes[..payload_len]);
+    let at = bytes.len() - 32;
+    bytes[at..].copy_from_slice(hash.as_bytes());
 }

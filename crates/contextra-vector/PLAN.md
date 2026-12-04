@@ -86,7 +86,7 @@ Prio: **P0** = Korrektheit/Sicherheit/Deadlock, **P1** = Performance-Gate oder W
 | **V-23** | `tests/loom_*`, Struktur | Loom-Tests modellieren nur den Quantizer; das Graph-Lock-Protokoll ist nicht unter Loom; kein Test erzwingt die Lock-Reihenfolge | C | P1 | V01 |
 | **V-24** | `fuzz/Cargo.toml` | Laut `TASKS.md` Rev. 8 `[lints] workspace = true` ohne `[workspace.lints]` ⇒ Fuzz-Targets bauen nicht; **an diesem Commit nicht geprüft** | – | P2 | V13 |
 | **V-25** | `core_search.rs`, `core_rebuild.rs` (= `N9-VECTOR-2`) | Rebuild-Tausch nummeriert Knoten neu, während eine Suche Indizes hält (`candidate node missing`). Im Arbeitsverzeichnis behoben (`hot.layout_lock`), Gate noch rot; siehe §9 | G | P0 | V04 (in `ReadView` übernehmen) |
-| **V-26** | `core_search.rs` `search_filtered_internal` (= `N9-VECTOR-3`) | `nodes.get(c.index)` mit globalem Index; andere Suchpfade rechnen `c.index - mmap_node_count`. Mit geladenem mmap Fehler oder falsche Dokumente zu erwarten, auch in `search_at` | C | P0 | vor V04 |
+| **V-26** | `core_search.rs` `search_filtered_internal` (= `N9-VECTOR-3`) | `nodes.get(c.index)` mit globalem Index; andere Suchpfade rechnen `c.index - mmap_node_count`. Mit geladenem mmap Fehler oder falsche Dokumente zu erwarten, auch in `search_at` | G | P0 | erledigt (§9.1a) |
 
 ---
 
@@ -422,6 +422,16 @@ Gate je Paket: `./scripts/verify.sh -p contextra-vector` (+ `--nextest`), zusät
 - `N9-VECTOR-2` (V-25): `layout_lock`, Rang nach `write_mutex`, vor `nodes`. Suchen halten sie lesend, Rebuild-Tausch und mmap-Laden/-Entfernen schreibend. Nicht rekursiv: ein Suchfilter darf nicht erneut in denselben Index suchen. §3.2 muss diesen Rang aufnehmen oder `ReadView` muss dieselbe Garantie geben.
 - Test `hnsw::tests::test_rebuild_cannot_renumber_nodes_during_search` rot → grün; Lasttest `k02` 160 Läufe ohne `candidate node missing` (unveränderter HEAD: 87/160 rot). Die mmap-Pfade haben keinen eigenen Test.
 - `verify.sh -p contextra-vector` Exit 101: Lib 83/83, Integration 150 grün, 5 rot (`durable_gate`, zwei Mmap-Tests, `proof_no_deadlock_concurrent_delete_search`, `k02`). Gates danach nicht gelaufen. `k02` scheitert jetzt an `Rebuild rate limited by backoff cooldown`; der Contention-Test ist einzeln 5/5 grün.
+
+### 9.1a Nachtrag (HEAD `694efdd27` + Arbeitsverzeichnis): Gate grün
+
+- `N9-VECTOR-3` (V-26) behoben: `search_filtered_internal` (auch `search_at`) bildet Kandidaten `< mmap_node_count` über `resolve_doc_id`/`resolve_dist` ab, RAM-Kandidaten über `index - mmap_node_count`. Test `test_filtered_search_resolves_mmap_and_ram_candidates` rot (`candidate node missing at index 5`) → grün.
+- V-06 behoben (WP-V02 Schritt 1+2): `durable::unlink_durable`/`unlink_with` (`remove_file` → `sync_dir`, neuer Schritt `DurableStep::Remove`, vergiftet); `compact_or_unlink_disk_sync` prüft `is_poisoned` und ruft `observe`. Fehlerinjektion je Schritt (`unlink_fault_at_every_step_surfaces_and_poisons`). `durable_gate` grün ohne Ausnahme.
+- WP-V02 Schritt 4: Mmap-Fixtures nutzen `HnswHeader::SIZE` (85 B); `corrupt_neighbor_id_is_skipped` berechnet die Trailer-Prüfsumme nach der Mutation neu, damit der Reader selbst prüft.
+- `k02`: Der Commit mit 160 Löschungen startet bereits einen Hintergrund-Rebuild; der explizite Aufruf darf an der Abkühlzeit scheitern, wenn `rebuild_count() > 0`. Die eigentliche API-Frage (`RebuildOutcome::Suppressed` statt `Err`) bleibt in WP-V11.
+- Contention-Test: kein Deadlock (12 parallele Instanzen unter Last liefen alle durch, 20–38 s). Zeitlimit umschließt jetzt nur die parallele Phase (60 s); das Setup mit 500 Debug-Inserts liegt außerhalb.
+- Neuer Bench `hnsw_bench` Gruppe `hnsw_search_concurrent` (1/2/4/8 Threads, 10k×128 geclustert); Vorher/Nachher über `--save-baseline`/`--baseline`.
+- `verify.sh -p contextra-vector` **Exit 0**: Lib 86/86, Integration 155/155, übrige Binaries grün. Nicht gelaufen: `--all-features`, `--features docid-128`, Loom, Miri, Fuzz.
 
 ### 9.2 Korrekturbedarf an Rev. 10 (nur Stichproben geprüft)
 

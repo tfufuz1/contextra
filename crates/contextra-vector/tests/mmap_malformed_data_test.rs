@@ -159,23 +159,24 @@ fn test_mmap_connection_len_overflow_returns_err() {
         16, // m
         1,  // metric
         0,  // quantized
-        0.0, 1.0, // q_min, q_max
-        1,   // node_count
-        0,   // entry_point
-        84,  // nodes_offset
-        128, // connections_offset
-        1,   // last_tx_id
+        0.0,
+        1.0,                     // q_min, q_max
+        1,                       // node_count
+        0,                       // entry_point
+        HnswHeader::SIZE as u64, // nodes_offset (Header ist 85 Bytes, nicht 84)
+        128,                     // connections_offset
+        1,                       // last_tx_id
     );
 
     let mut data = Vec::new();
-    data.extend_from_slice(&header.to_bytes()); // 0..84
+    data.extend_from_slice(&header.to_bytes()); // 0..HnswHeader::SIZE
     let record = NodeRecord {
         doc_id: 1,
         max_layer: 1,
-        vector_offset: 84 + NodeRecord::SIZE as u64,
+        vector_offset: (HnswHeader::SIZE + NodeRecord::SIZE) as u64,
         connections_offset: 128,
     };
-    data.extend_from_slice(&record.to_bytes()); // 84..109
+    data.extend_from_slice(&record.to_bytes()); // HnswHeader::SIZE..+NodeRecord::SIZE
     data.resize(128, 0); // Padding bis connections_offset (128)
 
     // num_layers = 1

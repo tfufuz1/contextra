@@ -16,28 +16,31 @@ use std::time::{Duration, Instant};
 // BEWEIST: [Invariante] 64 parallele Writer-Tasks (Delete & Commit) und 64 Search-Tasks laufen über 5 Sekunden ohne Deadlocks, Race-Conditions oder Task-Panics.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn proof_no_deadlock_concurrent_delete_search() {
-    let res = tokio::time::timeout(Duration::from_secs(15), async {
-        let config = HnswConfig {
-            dimension: 16,
-            m: 16,
-            ef_construction: 64,
-            ef_search: 64,
-            rebuild_threshold: 0.0, // Disable auto rebuild for isolated testing
-            ..Default::default()
-        };
-        let index = Arc::new(HnswIndex::try_new(config).expect("failed to create hnsw index"));
+    // Setup (500 Inserts im Debug-Build) liegt bewusst außerhalb des Zeitlimits: unter Host-Last
+    // dauerte es allein > 15 s und machte den Test zu einem Laufzeit- statt Deadlock-Test.
+    let config = HnswConfig {
+        dimension: 16,
+        m: 16,
+        ef_construction: 64,
+        ef_search: 64,
+        rebuild_threshold: 0.0, // Disable auto rebuild for isolated testing
+        ..Default::default()
+    };
+    let index = Arc::new(HnswIndex::try_new(config).expect("failed to create hnsw index"));
 
-        // Insert 500 documents
-        let tx1 = TxId::new(1);
-        for i in 1..=500u64 {
-            let vec = vec![(i % 10) as f32; 16];
-            index
-                .insert(tx1, DocId::new(i.into()), &vec)
-                .await
-                .expect("insert failed");
-        }
-        index.commit(tx1).await.expect("commit failed");
+    // Insert 500 documents
+    let tx1 = TxId::new(1);
+    for i in 1..=500u64 {
+        let vec = vec![(i % 10) as f32; 16];
+        index
+            .insert(tx1, DocId::new(i.into()), &vec)
+            .await
+            .expect("insert failed");
+    }
+    index.commit(tx1).await.expect("commit failed");
 
+    // Ein Deadlock blockiert unbegrenzt; 60 s für 1 s Last trennt ihn sicher von Host-Last.
+    let res = tokio::time::timeout(Duration::from_secs(60), async {
         let stop_flag = Arc::new(AtomicBool::new(false));
         let mut handles = Vec::new();
 
