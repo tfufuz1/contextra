@@ -2,17 +2,121 @@
 
 | Feld | Inhalt |
 | --- | --- |
-| **Erstellt / Konsolidiert am** | 2026-12-02 |
-| **Aktueller Repo-HEAD** | `b792f7f32` (`main`, inkl. laufendem R0.2-Dirty-Worktree mit `contextra-durable-fs`- und `contextra-crypto`-Rückbau) |
+| **Erstellt / Konsolidiert am** | 2026-12-02; Code-Verifikation aller 46 IDs am 2026-12-04 (Abschnitt V) |
+| **Aktueller Repo-HEAD** | `444fdb848` (`main`); die Abschnitte 0–4 beschreiben den historischen Stand `b792f7f32` |
 | **Rolle** | Principal Rust Engineer (Systemprogrammierung, Durability, Concurrency, RAG-Speicherkerne) |
 | **Konsolidiert & ersetzt** | `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` (Stand `5bc0253b6`) und die Vorversion von `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` (Stand `9c751bad8`, vgl. auch früheres `stabilisierung-v3.md` / `be046583d`) |
-| **Normrahmen (verbindlich)** | 1. `docs/SPEC.md` (MSA v3.2) · 2. `docs/ENTSCHEIDUNGEN.md` (Rev. 6, `D-01`…`D-37`) · 3. `capabilities.toml` · 4. Grüner Code am `HEAD` |
+| **Normrahmen (verbindlich)** | 1. `docs/SPEC.md` (MSA v4.0) · 2. `docs/ENTSCHEIDUNGEN.md` (Rev. 8, `D-01`…`D-64`) · 3. `capabilities.toml` · 4. Grüner Code am `HEAD` |
 | **Ausgewertete Evidenz (`evidence/`)** | `audit-20261128T031011Z-ff2c2a41c`, `bench-20261128T032417Z-ff2c2a41c`, `bench-20261129T200542Z-bca05eadf`, `2026-11-30-baseline-store`, `2026-11-30-hd-store-nextest`, `bench-20261201T030735Z-868a64362`, `2026-12-01-store-commit-durchsatz`, `2026-12-01-wp14-distance-validation`, `2026-12-01-wp14b-contention-baseline`, `audit-20261202T011258Z-b792f7f32`, `audit-20261202T072829Z-b792f7f32`, `audit-20261202T072840Z-b792f7f32`, `bench-20261202T011303Z-b792f7f32` |
 | **Ausgewertete Evidenz (`target/` & `benchmarks/`)** | `target/evidence/verify-audit/`, `target/evidence/verify-micro/`, `target/evidence/verify-overnight/`, `target/vector-baseline/`, `target/vector-recall/`, `target/criterion/`, `target/agent-metrics.jsonl`, `benchmarks/results/local_llm_contextra_bench.{md,json}` *(Hinweis: Im Repository heißt das Build-/Output-Verzeichnis `target/`, nicht `targets/`; alle dort abgelegten Evidenz- und Messordner wurden vollständig ausgewertet.)* |
 
 > **Normhinweis (Erratum, 2026-12-02).** Dieses Dokument ist Rang 5 (`docs/SPEC.md` §2). Eine frühere Fassung von `R0.3a` forderte den Rückbau des *kompletten* Erasure-Apparats; das widerspricht `D-34` Rev. 6 / `E-34` (Rang 1–2), die den schlanken G1/G3-Löschkern ausdrücklich erhalten. `R0.3a` und `M-07`/`M-08` sind entsprechend korrigiert; bei jedem Restwiderspruch gilt `docs/SPEC.md`.
 
-> **Methodik & Verifikationsgrenze:** Alle Befunde, Zahlen, Datei-/Zeilenverweise und Fehlermeldungen in diesem Dokument stammen direkt aus den protokollierten Log-, CSV-, JSON- und Markdown-Artefakten unter `evidence/`, `target/` und `benchmarks/results/` sowie den zugehörigen Quelldateien. In dieser Konsolidierung wurden keine neuen Cargo-Läufe gestartet.
+> **Methodik & Verifikationsgrenze:** Alle Befunde, Zahlen, Datei-/Zeilenverweise und Fehlermeldungen in diesem Dokument stammen direkt aus den protokollierten Log-, CSV-, JSON- und Markdown-Artefakten unter `evidence/`, `target/` und `benchmarks/results/` sowie den zugehörigen Quelldateien. In der Konsolidierung vom 02.12. wurden keine neuen Cargo-Läufe gestartet; die Läufe vom 04.12. stehen in Abschnitt V.
+
+---
+
+## V. Verifikationsstand 2026-12-04 (maßgeblich vor Abschnitten 0–4)
+
+Wo dieser Abschnitt den Abschnitten 0–4 widerspricht, gilt dieser Abschnitt. Die Abschnitte 0–4 bleiben als Befundbeschreibung und Spezifikation erhalten; ihre Phasen `R0`–`R4` heißen seit `E-46` `F0`–`F4`. Geprüft wurde ein extern erstellter Verifikationsbericht (v2, `abe152c`) gegen den Code.
+
+### V.1 Prüfstände
+
+| Kürzel | Baumstand | Inhalt |
+| --- | --- | --- |
+| **S** | sauberer Export von `444fdb848` (ohne uncommittete Änderungen) | `fmt`, `clippy --workspace --all-targets --keep-going -D warnings`; Tests `contextra-engine`, `-db`, `-testkit`, `-mcp`; zwei Flusher-Fault-Injection-Tests; P-02-Bench |
+| **L** | Live-Baum: `abe152c` plus wechselnde fremde, uncommittete Änderungen (währenddessen als `444fdb848` committet) | `cargo check --workspace --all-targets --locked` (Exit 0), Metadaten der 7 Fuzz-Manifeste, Panic-Ratchet, übrige Crate-Tests, Loom, Python-Tool-Tests (40 OK) |
+
+Nicht ausgeführt: `./scripts/verify.sh` als Ganzes, Miri, ASan, TSan, Fuzz-Läufe, Legacy-WAL-Suite, `cargo deny`/`audit`, Benchmarks außer P-02. Der Live-Baum enthält weiterhin fremde uncommittete Änderungen; für ihn gilt keine Aussage aus **S**.
+
+### V.2 Gate-Ergebnisse
+
+| Prüfung | Stand | Ergebnis |
+| --- | --- | --- |
+| `cargo fmt --check` | S | **rot**: ein Diff, `benchmarks/contextra-bench/src/ann_benchmarks.rs:177` |
+| `cargo clippy` (wie oben) | S | **rot** (Exit 101): `contextra-db` lib 5 Fehler, lib-Test 142, `contextra-engine` Test `integration` 33; abhängige Ziele ggf. ungeprüft |
+| `contextra-engine` | S | 246/246 grün |
+| `contextra-db` | S | **rot**: 156 gelaufen, 128 grün, 27 Fehler, 1 Timeout, 2 übersprungen |
+| `contextra-mcp` | S | **rot**: 165 gelaufen, 160 grün, 5 Fehler |
+| `contextra-testkit` | S | **rot**: 110/111, `erasure_model::system_matches_model` |
+| `contextra` 40/40, `mvcc` 141 (1 skip), `sys` 31, `types` 198, `ports` 49, `text` 226 (1 skip), `rank` 53, `checkpoint` 124, `crypto` 93, `simd` 101, `sync` 3, `arch-tests` 8, `cli` 1, `gui` 11, `bench` 31 | L | grün |
+| Loom `mvcc` 12, `store` 2, `testkit` 8 | L | grün |
+| Loom `engine` (`--cfg contextra_loom`) | L | **rot**: Lib-Test kompiliert nicht (131 Fehler) |
+| `contextra-graph` | L | **rot**: 244 gelaufen, 2 Timeouts (`csr_complexity_bench`) |
+| `contextra-vector` | L | **rot**: 258 gelaufen, 2 Timeouts; mit `mmap` 261 gelaufen, 1 Fehler, 6 Timeouts |
+| `contextra-store` | L | **rot**: 594 gelaufen, 2 Fehler (Latenzschwellen), 12 übersprungen |
+
+Timeouts und Latenzfehler in **L** können last- oder swapbedingt sein (nicht belegt).
+
+### V.3 Status je Befund
+
+Legende: **behoben** · **statisch** (Code korrigiert, Laufzeitnachweis fehlt) · **teilweise** · **offen** · **entfällt** · **Umgebung**.
+
+| ID | Status | Beleg / Rest |
+| --- | --- | --- |
+| B-01 | behoben | |
+| B-02 | behoben | `cargo check --workspace --all-targets --locked` Exit 0 (L) |
+| B-03 | behoben | |
+| B-04 | statisch | 7 Fuzz-Manifeste parsen; Fuzz-Build nicht gelaufen |
+| B-05 | teilweise | Feature-Gating korrekt (`store/src/wal/hmac.rs:227-228`); Legacy-Suite und Sanitizer nicht gelaufen |
+| B-06 | teilweise | CI fährt Loom für `facade`, `mvcc`, `store`; `testkit/loom_erasure.rs` ist nur Protokollmodell; keine Modelle für `crypto`/`graph`; siehe V-06 |
+| B-07 | teilweise | `docid_128_hnsw` hat `required-features`. `infer-ollama`/`-onnx` außerhalb des Workspace ist geplant (F0.2, `D-48`), kein neuer Befund |
+| D-01 | teilweise | XXH3-64 über den ganzen Schlüssel (`memtable.rs:148`); Stressnachweis offen |
+| D-02 | behoben | `LeaderCancelGuard` (`store/src/lsm/ops/write.rs`) |
+| D-03 | behoben | `flusher.rs` parkt Nicht-Append in `pending_cmd`; beide Fault-Injection-Tests grün (S) |
+| D-04 | behoben | Restlücke: keine Größen-Assertion `ContextraError` ≤ 24 B |
+| D-05 | teilweise | `KvPair=(Bytes,Bytes)`; `range_scan` nicht neu gemessen |
+| D-06 | teilweise | MFW4 und `0o600` vorhanden; kein `zeroize` für `integrity_key` in `store`/`sys` |
+| D-07 | behoben | verbleibende `DirLock`-Datei ist beabsichtigt |
+| D-08 | offen | `hardlink_cloner.rs`: `wal_tail_offset: None`, kopiert `.tmp`, kein `sync_all`/`sync_dir`, `remove_file`-Fehler verworfen |
+| D-09 | teilweise | Miri-Ausschlüsse in `store` und `sys` uneinheitlich; Miri nicht gelaufen |
+| P-01 | offen | Fusionsgewichte unverändert (`types/saos.rs:160-168`, `engine/fusion.rs:16-23`, `rank/normalized.rs:188-204`); Recall nicht neu gemessen |
+| P-02 | offen | neu gemessen (S): Recall@10 = 0,604 / 0,588 / 0,498 / 0,436 bei 0/10/30/50 % gelöscht (n=10000, dim=128, seed 42), identisch zur Evidenz vom 02.12. |
+| P-03 | offen | Deep-Clone in `Drop` (`graph/src/csr/inner/mod.rs:189-195`) |
+| P-04 | behoben | |
+| P-05 | behoben | die beiden benannten mmap-Tests; `vector` insgesamt nicht grün (V-07) |
+| P-06 | offen | separater `all_finite`-Durchlauf (`simd/src/lib.rs:88`) |
+| P-07 | offen | globaler Tombstone-Präfix mit `take_while(b != b'0')` (`wand.rs:294-302`), `token.len()` in Bytes (`compound_splitter.rs:316`), kein Golden-Test |
+| P-08 | teilweise | `engine` grün (S), `db` rot (V-03). Offen: `NoopLlmGenerator`, statisches `AUTO_EXTRACTION_REGISTRY`, `TenantId::DEFAULT=0` (gegen `D-37`), `u64::MAX`/Dummy-DocId in `collection/relate.rs:38,61`, `u64::MAX`-Fallback `builder_exec.rs:172` |
+| P-09 | offen | 4 Stdio-Tests rot (S), siehe V-04; `insert`/`upsert` weiter gemeinsam behandelt |
+| P-10 | entfällt | Entfernung dokumentiert (`testkit/API.md`) |
+| P-11 | offen | `types_bench` Stub; Szenario B `CapabilityUnsupported` |
+| P-12 | offen | `rank/rrf.rs` weiter `AHashMap<String, …>` |
+| P-13 | offen | `changes_since` je Read (`mvcc/ssi.rs:673`), Vollscan (`seq_log.rs:463`) |
+| P-14 | behoben | `bloom.rs`: Format ≥ 5 XXH3-128, sonst BLAKE3 für Altformate |
+| P-15 | teilweise | kein `spawn_blocking` mehr in `sstable/reader.rs`; `to_vec` bleibt; nicht gemessen |
+| P-16 | offen | Schreib-Lock im Suchpfad (`core_search.rs:174-175`) |
+| P-17 | offen | sequenzielle `await`s (`collection/search/hybrid/query.rs`) |
+| P-18 | offen | wachsender Zustand (`checkpoint_bench.rs:162`) |
+| G-01 | offen | `fmt` und `clippy` rot (V-01, V-02) |
+| G-02 | behoben | 0 Produktions-Panic-Treffer; Ratchet in `scripts/verify.sh` (`gate3b_panic_ratchet`) verdrahtet |
+| G-03 | teilweise | `allow`s in `simd/lib.rs`; `KernelTable` weiter `pub` |
+| G-04 | offen | Miri/ASan/TSan/Fuzz ohne Nachweis |
+| M-01 | behoben | `testparse.parse_nextest`; 40 Tool-Tests grün |
+| M-02 | statisch | Setup außerhalb der Zeitmessung; nicht neu gebencht |
+| M-03 | offen | `tools/bench_micro.py` (PASS trotz `INVALID`) |
+| M-04 | offen | `bench_overnight.py` verweist bedingungslos auf Teilberichte; `bench_verify.py` ruft `deny`/`audit` ohne Offline-/Cache-Behandlung |
+| M-05 | Umgebung | |
+| M-06 | behoben | |
+| M-07 | teilweise | `contextra-db` besteht (u. a. `volatile_vault`, gegen `D-30`); `D-28` offen. `contextra-crypto` bleibt planmäßig (`D-29`/`D-63`) |
+| M-08 | teilweise | `INV-FSYNC-1` in SPEC; Verweise auf `docs/erasure/13` bleiben |
+
+### V.4 Zusätzliche Befunde (Ursachen nicht analysiert, soweit nicht genannt)
+
+| ID | Befund | Bezug |
+| --- | --- | --- |
+| V-01 | Clippy rot in `contextra-db` und `contextra-engine/tests` (vor allem `expect()` und Indexierung in Testcode, dazu `Instant::now`, `HashSet`) | G-01 |
+| V-02 | Format-Diff `ann_benchmarks.rs:177` | G-01 |
+| V-03 | `contextra-db` (S), Gruppen: `multistep_*`/`pid_pool_production_caller` (`search: Io NotFound`); `split_brain_vector_orphan`; `supersedes_cascading_tombstone`; `truncation_filter_recall` (Staging-Limit 10000 Ops); `sprint2_acid` `drop_collection`; `test_drop_removes_all_data` (`re-create: Erased`); `test_stats_live_data_and_weak_reference_lifecycle`; `test_txid_boundary_hardening`; `test_open_dimension_mismatch_fails`; `test_hybrid_search_with_pathrag_strategy`; Timeout `prop_e2e_search_bounded_by_k` | P-08, P3/P4 |
+| V-04 | `contextra-mcp`: 4 Stdio-Tests ohne Antwortzeile. Der Server beendet sich ohne Embedding-Provider mit `InvalidInput`; die Tests setzen `CONTEXTRA_EMBEDDING_PROVIDER` nicht. Sehr wahrscheinliche Ursache, nicht durch Gegenprobe belegt. Fünfter Fehler: Zeitschwelle in `prompt_injection` (1,5 s) | P-09 |
+| V-05 | `erasure_model::system_matches_model`: Checkpoint `cp2` fehlt im System gegenüber dem Modell (`erasure_model.rs:389`) | P3/P4 |
+| V-06 | Engine-Loom-Build bricht: Importe aus `contextra_store` fehlen unter `contextra_loom` (nur L, damals mit fremden Engine-Änderungen; auf S nachzuprüfen) | B-06 |
+| V-07 | Nur L: Timeouts in `graph`/`vector`, Latenzfehler in `store`, Quelltext-Prüftest `proof_deleted_nodes_lock_hoisted_before_loop` rot; auf sauberem Stand und ohne Last nachzuprüfen | P-16, G-01 |
+| V-08 | `AGENTS.md` §2 verweist auf das nicht vorhandene `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` (laut Kopf durch dieses Dokument ersetzt) | M-08 |
+
+### V.5 Korrekturen am geprüften Bericht (v2)
+
+D-03, D-07 und P-14 sind behoben (nicht teilweise bzw. offen). M-02 ist statisch behoben. `contextra-crypto` als Workspace-Mitglied (dort N-02) ist kein Fehler. Die fehlende Workspace-Mitgliedschaft der Infer-Crates (N-01) ist ein bekannter Planpunkt; N-03 gehört zu M-07, N-07 dupliziert M-03.
 
 ---
 
