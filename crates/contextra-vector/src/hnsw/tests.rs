@@ -495,7 +495,12 @@ async fn test_insert_surfaces_arena_slot_mismatch_without_appending() {
         "arena failure must reach the caller, got {result:?}"
     );
     assert_eq!(index.inner.hot.nodes.read().len(), 1);
-    assert!(!index.inner.hot.doc_to_node.read().contains_key(&2u64));
+    assert!(!index
+        .inner
+        .hot
+        .doc_to_node
+        .read()
+        .contains_key(&DocId::from(2u64).0));
 }
 
 #[tokio::test]

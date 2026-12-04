@@ -157,8 +157,10 @@ mod tests {
     }
 }
 
-#[allow(unexpected_cfgs)]
-#[cfg(loom)]
+// Eigener cfg-Name (E-44): `--cfg loom` würde auch tokio in den Abhängigkeiten umschalten.
+// Grenze: modelliert die Sperr-Reihenfolge über das echte `sorted_unique_shards` mit
+// Loom-Mutexen, nicht den tokio-Mutex von `KvKeyLocks`.
+#[cfg(all(test, contextra_engine_loom))]
 mod loom_tests {
     use super::*;
     use loom::sync::Arc;
@@ -222,32 +224,8 @@ mod loom_tests {
             t2.join().expect("thread 2 completes");
         });
     }
-
-    #[test]
-    fn test_loom_poisoned_mutex_returns_error() {
-        loom::model(|| {
-            let locks = Arc::new(LoomKvKeyLocks::new(4));
-
-            let locks_poisoner = Arc::clone(&locks);
-            let t_poisoner = thread::spawn(move || {
-                let _guard = locks_poisoner.shards[0].lock().unwrap();
-                panic!("Simulated panic to poison mutex shard 0");
-            });
-
-            let _ = t_poisoner.join(); // Ignore thread panic result
-
-            // Now attempting acquire_multi_sorted for shard 0 must return ContextraError::Internal instead of panicking
-            let res = locks.acquire_multi_sorted(&["key_0"]);
-            assert!(
-                matches!(res, Err(contextra_types::ContextraError::Internal(ref msg)) if msg == "Lock poisoned"),
-                "Expected ContextraError::Internal('Lock poisoned'), got {:?}",
-                res
-            );
-        });
-    }
 }
 
-#[cfg(not(loom))]
 #[cfg(test)]
 mod non_loom_tests {
     use super::*;

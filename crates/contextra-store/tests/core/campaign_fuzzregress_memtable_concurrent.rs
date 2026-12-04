@@ -89,44 +89,29 @@ fn test_concurrent_memtable_out_of_order_writes_deterministic() {
     assert_eq!(latest_entries.len(), 5);
 }
 
-#[cfg(contextra_loom)]
-mod loom_tests {
-    use bytes::Bytes;
-    use contextra_store::memtable::MemTable;
-    use loom::sync::Arc;
-    use loom::thread;
+/// Out-of-order `put` desselben Schluessels aus zwei echten Threads: die hoechste Sequenz bleibt
+/// neuester Stand, die aeltere Version bleibt fuer Snapshots sichtbar. Kein Loom-Modell:
+/// `MemTable` nutzt `parking_lot`/`std`-Atomics, die Loom nicht instrumentiert (Pruefung per TSan).
+#[test]
+fn test_memtable_out_of_order_put_across_threads() {
+    for _ in 0..2_000 {
+        let mt = MemTable::new();
+        let key = Bytes::from("race_key");
+        let start = std::sync::Barrier::new(2);
 
-    #[test]
-    fn test_loom_memtable_out_of_order_put() {
-        let mut builder = loom::model::Builder::new();
-        builder.preemption_bound = Some(2);
-
-        builder.check(|| {
-            let mt = Arc::new(MemTable::new());
-            let key = Bytes::from("loom_key");
-
-            let mt1 = Arc::clone(&mt);
-            let k1 = key.clone();
-            let t1 = thread::spawn(move || {
-                mt1.put(k1, Bytes::from("v100"), 100, 1);
-            });
-
-            let mt2 = Arc::clone(&mt);
-            let k2 = key.clone();
-            let t2 = thread::spawn(move || {
-                mt2.put(k2, Bytes::from("v50"), 50, 1);
-            });
-
-            t1.join().unwrap();
-            t2.join().unwrap();
-
-            let (val, seq) = mt.get(&key).expect("key present");
-            assert_eq!(val.as_ref(), b"v100");
-            assert_eq!(seq, 100);
-
-            let (v_low, seq_low, _) = mt.get_at_seq(&key, 60, u64::MAX).expect("seq 50 visible");
-            assert_eq!(v_low.as_ref(), b"v50");
-            assert_eq!(seq_low, 50);
+        std::thread::scope(|s| {
+            for (value, seq) in [("v100", 100), ("v50", 50)] {
+                let (mt, key, start) = (&mt, key.clone(), &start);
+                s.spawn(move || {
+                    start.wait();
+                    mt.put(key, Bytes::from(value), seq, 1);
+                });
+            }
         });
+
+        let (val, seq) = mt.get(&key).expect("key present");
+        assert_eq!((val.as_ref(), seq), (b"v100".as_slice(), 100));
+        let (old, old_seq, _) = mt.get_at_seq(&key, 60, u64::MAX).expect("seq 50 visible");
+        assert_eq!((old.as_ref(), old_seq), (b"v50".as_slice(), 50));
     }
 }

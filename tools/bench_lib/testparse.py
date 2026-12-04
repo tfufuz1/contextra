@@ -77,12 +77,28 @@ def features_for(manifest: dict, defined=None, required=()) -> list:
 
 
 def loom_cfg(crate_dir: Path) -> str:
-    """`contextra_loom`, wenn das Crate diesen cfg-Namen nutzt (E-44), sonst `loom`."""
+    """Eigener cfg-Name des Crates (`contextra_loom`, `contextra_engine_loom`; E-44), sonst `loom`."""
     for sub in ("src", "tests"):
         for f in (crate_dir / sub).rglob("*.rs"):
-            if re.search(r"cfg[^\n]*\bcontextra_loom\b", f.read_text(errors="replace")):
-                return "contextra_loom"
+            m = re.search(r"cfg[^\n]*\b(contextra(?:_[a-z]+)?_loom)\b", f.read_text(errors="replace"))
+            if m:
+                return m.group(1)
     return "loom"
+
+
+def loom_models(files: dict) -> tuple:
+    """Aus {Name: Quelltext}: (Dateien mit `loom::model`, davon mit nachgebauten Typen).
+
+    Kommentare zaehlen nicht; ein Dateiname oder das Wort `loom` allein ist kein Modell."""
+    models, copies = [], []
+    for name, text in files.items():
+        code = re.sub(r"//.*$", "", text, flags=re.M)
+        if not re.search(r"\bloom::model\b", code):
+            continue
+        models.append(name)
+        if re.search(r"\bstruct\s+(Mock\w+|Loom\w+|\w*Model\w*)", code):
+            copies.append(name)
+    return models, copies
 
 
 def _strip_cfg_test_blocks(text: str) -> str:

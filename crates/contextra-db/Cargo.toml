@@ -63,8 +63,8 @@ name = "integration"
 path = "tests/integration.rs"
 
 [[test]]
-name = "loom_relate_n_ary"
-path = "tests/loom_relate_n_ary.rs"
+name = "concurrency_relate_n_ary"
+path = "tests/concurrency_relate_n_ary.rs"
 
 [[example]]
 name = "collections"

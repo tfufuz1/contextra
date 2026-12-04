@@ -89,43 +89,31 @@ async fn proof_no_deadlock_concurrent_delete_search() {
     );
 }
 
-// BEWEIST: [Invariante] deleted_nodes.read() wird in search_layer_with_context() einmalig VOR der candidates.pop() Traversal-Schleife gehoistet und nicht pro Kandidat neu akquiriert.
+// BEWEIST: [Invariante] Die Traversal-Schleife akquiriert deleted_nodes nicht selbst: traverse()
+// bekommt die Menge als fertige Referenz (einmal je ReadView gesperrt), nie pro Kandidat.
 #[test]
 fn proof_deleted_nodes_lock_hoisted_before_loop() {
     let source = include_str!("../src/hnsw/core_search.rs");
 
-    // Locate search_layer_with_context implementation
-    let fn_marker = "fn search_layer_with_context";
     let fn_start = source
-        .find(fn_marker)
-        .expect("search_layer_with_context function definition must exist in hnsw/core_search.rs");
-
+        .find("fn traverse(")
+        .expect("traverse() must exist in hnsw/core_search.rs");
     let fn_body = &source[fn_start..];
+    // Ende der Methode: erste schließende Klammer auf Methoden-Einrückung.
+    let fn_end = fn_body.find("\n    }\n").expect("end of traverse()");
+    let fn_body = &fn_body[..fn_end];
 
-    // Find end of function (approximate or next pub fn / fn boundary)
-    let loop_marker = "while let Some(Reverse(current)) = candidates.pop()";
-    let loop_pos = fn_body
-        .find(loop_marker)
-        .expect("traversal loop must exist in search_layer_with_context");
-
-    let before_loop = &fn_body[..loop_pos];
-
-    // 1. deleted_nodes.read() MUST occur before the loop
     assert!(
-        before_loop.contains("deleted_nodes.read()"),
-        "deleted_nodes.read() must be hoisted before the candidates.pop() while loop"
+        fn_body.contains("deleted: &RoaringTreemap"),
+        "traverse() must receive the deleted set by reference"
     );
-
-    // 2. deleted_nodes.read() MUST NOT occur inside the loop body
-    // Find loop block body
-    let loop_body_start = loop_pos;
-    // Find next function or 3000 chars down fn_body
-    let loop_body_end = (loop_pos + 2500).min(fn_body.len());
-    let loop_body = &fn_body[loop_body_start..loop_body_end];
-
     assert!(
-        !loop_body.contains("deleted_nodes.read()"),
-        "deleted_nodes.read() re-acquisition found inside candidates.pop() loop! Fix regression detected."
+        fn_body.contains("while let Some(Reverse(current)) = candidates.pop()"),
+        "traversal loop must exist in traverse()"
+    );
+    assert!(
+        !fn_body.contains("deleted_nodes"),
+        "traverse() must not lock deleted_nodes itself"
     );
 }
 

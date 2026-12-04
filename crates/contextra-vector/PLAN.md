@@ -395,7 +395,7 @@ Absolute Werte gelten nur auf R1 (SPEC §10.2); auf anderen Hosts nur Verhältni
 | Fuzz | `cargo fuzz` | Header, Mmap-Bytes, Insert/Search |
 | Bench | `criterion` | §WP-V13, Gates §5.2 |
 
-Test-Binaries: `integration`, `mmap_toctou_test`, `docid_128_hnsw`, `loom_quantizer_race_test`, `loom_quantizer_test`, `loom_graph`, `alloc_gate`, `concurrency_stress` = **8** (R-9-Grenze erreicht; neue Tests wandern in `integration`).
+Test-Binaries: `integration`, `mmap_toctou_test`, `docid_128_hnsw`, `loom_quantizer_race_test`, `concurrency_quantizer_test`, `loom_graph`, `alloc_gate`, `concurrency_stress` = **8** (R-9-Grenze erreicht; neue Tests wandern in `integration`).
 
 Gate je Paket: `./scripts/verify.sh -p contextra-vector` (+ `--nextest`), zusätzlich `cargo test --all-features`, `--no-default-features --features std`, `--features docid-128` mit Exit-Code 0.
 
