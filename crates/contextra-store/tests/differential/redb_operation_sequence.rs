@@ -201,8 +201,7 @@ async fn run_differential_with_config(
     let mut last_compact_rss: Option<u64> = get_process_rss_bytes();
 
     for (idx, op) in ops.into_iter().enumerate() {
-        let __kind = format!("{:?}", Ops(vec![op.clone()])); let __t = std::time::Instant::now();
-        let __r: Result<(), TestCaseError> = async { match op {
+        match op {
             Op::Put(k, v) => {
                 cumulative_payload_bytes += (k.len() + v.len()) as u64;
                 let tx = TxId::new(tx_counter);
@@ -415,7 +414,7 @@ async fn run_differential_with_config(
                 )
                 .await?;
             }
-        } Ok(()) }.await; eprintln!("TIMING {} {:?}", __kind, __t.elapsed()); __r?;
+        }
     }
 
     assert_full_state_match(&storage, &redb_db, "End of sequence").await?;
