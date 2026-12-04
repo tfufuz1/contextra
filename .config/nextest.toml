@@ -28,3 +28,13 @@ slow-timeout = { period = "30s", terminate-after = 4 }
 filter = 'test(test_blocking_pool_load_triggers_pressure) | test(test_system_pressure_wal_queue_backpressure_transition)'
 test-group = 'heavy'
 slow-timeout = { period = "30s", terminate-after = 4 }
+
+# Wanduhr-Durchsatzmessung (Fenstervergleich im WAL-Replay): neben anderen Tests misst sie die
+# Maschinenlast mit. Sie läuft deshalb exklusiv; die Schwelle im Test bleibt unverändert.
+[[profile.default.overrides]]
+filter = 'test(test_wal_recovery_linear_throughput_no_runtime_stall)'
+threads-required = "num-cpus"
+
+[[profile.ci.overrides]]
+filter = 'test(test_wal_recovery_linear_throughput_no_runtime_stall)'
+threads-required = "num-cpus"
