@@ -219,3 +219,32 @@ WP-01 (Basis-Schnittstellen, verhaltensneutral)                           │
    - 0 Panics im Produktionscode (`R-1`, `G-04` sauber durch `WP-09` + Scanner-Fix in `F1.4`), `#![forbid(unsafe_code)]`, `#![deny(dead_code)]`.
    - `Cargo.toml` ohne doppeltes `serde_json`, `autotests = false` mit ≤ 8 Test-Binaries (`R-9`).
 3. **Durability & Vertrag (`S-07`, `D-34` Rev. 6):** Cloner kopiert/linkt ausschließlich `.sst` + `MANIFEST` (nie `*.tmp`) mit `sync_all` + `sync_dir` und verdrahtetem `wal_tail_offset`; `Contextra::restore_checkpoint` baut HNSW/Text/Graph deterministisch neu; Dokumentation nennt Checkpoints/Klone ehrlich als `OutOfScopeExternalCopies`.
+
+---
+
+## Nachtrag Rev. 9 (2026-12-03) — Ist-Abgleich und neue Befunde
+
+> Basis: HEAD 7cf9fa82f + uncommitteter Arbeitsbaum. Messwerte aus `evidence/bench-20261202T011303Z-b792f7f32` stammen vom älteren HEAD `b792f7f32` und sind vor einer Optimierung neu zu messen. Befunde unten sind **aus dem Code gelesen**, nicht per Test belegt; jeder beginnt mit dem roten Test. Bei Widerspruch zu den Abschnitten oben gilt für den Ist-Stand dieser Nachtrag, für Normen `docs/SPEC.md`.
+
+### Messlage
+
+- `create_checkpoint` 1/10/100 KB: 7,8/26/195 µs; `restore` 2,3 µs. Wegen wachsendem Bench-Zustand (`K-015`) nicht als Nachweis verwendbar.
+- Umfang: ≈2 042 Zeilen; `store.rs` 843.
+- Clippy 1.89.0 (2026-12-03, `--all-targets -D warnings`): keine Fehler gemeldet.
+- Tests und Zeilenabdeckung am aktuellen Stand: **offen** (Messlauf bei Redaktionsschluss nicht beendet).
+
+### Neue Befunde
+
+- Stichprobe per Muster-Suche ergab keinen neuen Befund. Das ist kein Fehlerfreiheitsnachweis; es fand kein vollständiges Code-Review statt.
+
+### Messwerkzeuge
+
+- Bench mit konstantem Zustand je Iteration (`WP-11`).
+
+### Testabdeckung
+
+- Torn-Write-Test für die Orphan-Datei: `load_sync` liefert heute bei kaputtem JSON einen leeren Zustand (`orphan.rs:266-278`); im bestehenden Plan (Quarantäne) abgedeckt, Test zuerst rot sehen.
+
+### Testergebnisse 2026-12-03 (Nachtrag)
+
+- Lauf 2026-12-03: ohne Befund. Abdeckung Zeilen 76,4 %.

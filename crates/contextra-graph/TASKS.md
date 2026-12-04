@@ -75,3 +75,7 @@
 ## §3 Handoffs
 - **Liefert an:** `contextra-engine` (Snapshot-Sicht ohne Clone; `GraphErasure` schlank: `CsrGraph::tombstone` + `compact`), `contextra-bench` (`csr_complexity_bench`-Ratio-Gate).
 - **Wartet auf:** `contextra-types` `WP-03` (Fehlertypen), `contextra-ports` `WP-03` (`Purger`-Rückbau).
+
+## Nachtrag 2026-12-03: neue Befunde (Details: `PLAN.md`, Nachtrag Rev. 9)
+- [ ] **`N9-GRAPH-1`** (P1) Laden des Graphen scannt die gesamte Storage-Sicht
+- [ ] **`N9-GRAPH-2`** (P1) Fehler beim Tombstonen und Löschen verschluckt

@@ -951,6 +951,8 @@ impl HnswIndexCore {
         }
 
         {
+            // Waits for running searches: the swap renumbers every RAM node.
+            let _layout = self.hot.layout_lock.write();
             let mut nodes = self.hot.nodes.write();
             let mut doc_to_node = self.hot.doc_to_node.write();
             let mut deleted_nodes = self.cold.deleted_nodes.write();

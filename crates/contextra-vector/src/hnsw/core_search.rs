@@ -224,6 +224,7 @@ impl HnswIndex {
             }
         }
 
+        let _layout = self.inner.hot.layout_lock.read();
         let query_quantized = if self.inner.cold.config.quantize {
             self.inner
                 .cold
@@ -354,6 +355,14 @@ impl HnswIndex {
         let candidates = self
             .inner
             .search_layer(query, query_quantized.as_deref(), &ep, ef, 0)?;
+
+        #[cfg(test)]
+        {
+            let hook = self.inner.hot.after_traversal_hook.lock().take();
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
 
         let score = self.inner.connectivity_score();
         if score < self.inner.cold.config.rebuild_threshold {
@@ -515,6 +524,7 @@ impl HnswIndex {
             }
         }
 
+        let _layout = self.inner.hot.layout_lock.read();
         let query_quantized = if self.inner.cold.config.quantize {
             self.inner
                 .cold

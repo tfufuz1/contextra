@@ -70,6 +70,7 @@ impl FilteredIndex for HnswIndex {
             }
         }
 
+        let _layout = self.inner.hot.layout_lock.read();
         let nodes_guard = self.inner.hot.nodes.read();
         let mmap_guard = self.inner.cold.mmap_index.read();
         let mmap_node_count = mmap_guard

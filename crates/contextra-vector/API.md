@@ -15,6 +15,7 @@ Konsumenten: `contextra-engine` (prod), `contextra-bench` (benches).
 
 - **Kern (`hnsw`, `persistence`, `quantize`, `acorn`, `distance`, `error`):**
   - `HnswIndex`, `HnswConfig` (impl `VectorIndex` unter `ports-compat`, `Send + Sync`; `D-35`: RCU-Umbau nur nach ≥ 8-Kern-Contention-Nachweis).
+  - `N9-VECTOR-1`: `HnswConfig::validate()` lehnt `m > 127` mit `InvalidInput` ab (Nachbarzähler der Arena sind `u8`), der Builder klemmt `m` auf `4..=127`; `apply_insert` liefert `Result<()>` und hängt bei Fehlern keinen Knoten an.
   - `MmapIndex`, `HnswHeader` (versioniertes Snapshot-Format; durable Schreiben via `tmp → fsync → rename → sync_dir`).
   - `ScalarQuantizer` (SQ8), `acorn` (Prädikat-gefilterte Suche via `RoaringBitmap`).
   - `VectorError`, `FormatError`, `CorruptKind`, `Section`, `VecError`, `VectorResult`.

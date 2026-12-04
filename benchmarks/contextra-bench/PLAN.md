@@ -96,3 +96,40 @@
 - **Pflicht-Benches (existieren heute nicht):** `engine/hybrid_query_bench`, `mvcc` `ssi_validation_by_history_len`, `store` `bloom_probe` + `lsm_open_existing`/`lsm_create_new`, `vector` `hnsw_search_concurrent` + geclusterte Recall-Datensätze, `text` `bm25_query_*`, `mcp_search_roundtrip`; `types_bench` real (`types` `P-11`).
 - **`competitive_kv`:** 1M-Write und 100k-Read als eigene Bench-Gruppen mit `sample_size(10)` und `measurement_time` so, dass ≥ 3 Läufe < 1800 s passen (heute `PARTIAL`).
 - **Gate:** Re-Parse von `bench-20261202…` markiert die heute als `PASS` geführten `SETUP_DOMINIERT`-/Einzellauf-Messungen als `FAIL`; `python3 -m pytest tools/tests -q` grün.
+
+---
+
+## Nachtrag Rev. 9 (2026-12-03) — Ist-Abgleich und neue Befunde
+
+> Basis: HEAD 7cf9fa82f + uncommitteter Arbeitsbaum. Messwerte aus `evidence/bench-20261202T011303Z-b792f7f32` stammen vom älteren HEAD `b792f7f32` und sind vor einer Optimierung neu zu messen. Befunde unten sind **aus dem Code gelesen**, nicht per Test belegt; jeder beginnt mit dem roten Test. Bei Widerspruch zu den Abschnitten oben gilt für den Ist-Stand dieser Nachtrag, für Normen `docs/SPEC.md`.
+
+### Messlage
+
+- Lauf evidence/bench-20261202T011303Z-b792f7f32: 101 PASS, 31 FAIL, 1 TIMEOUT, 2 PARTIAL, 8 SKIPPED, nicht reproduzierbar (dirty).
+- `harness_build` FAIL (E0308) → alle Harness-Schritte SKIPPED, damit **keine** Recall-/Skalenmessung.
+- `bench__types__types_bench` ohne Criterion-Daten; `competitive_kv` nur Einzelläufe; `LSM_Concurrent_Commits` SETUP_DOMINIERT.
+- Messhygiene: von den Bench-Schritten sind fast alle `DEGRADED` oder `INVALID` (CPU bis 104 °C, Swap).
+- Umfang: ≈2 776 Zeilen; `main.rs` 977 Zeilen.
+- Clippy 1.89.0 (2026-12-03, `--all-targets -D warnings`): nicht geprüft (hängt am roten `contextra-engine`).
+- Tests und Zeilenabdeckung am aktuellen Stand: **offen** (Messlauf bei Redaktionsschluss nicht beendet).
+
+### Neue Befunde und Pakete
+
+#### `N9-BENCH-1` (P0) Thermische Ausreißer entwerten Messungen, Streumaß ist nicht robust
+
+- **Ort:** `tools/contextra_bench_all.py:2291-2296,154` (`NOISY_CV = 30`)
+- **Defekt:** Von 1032 Einzelläufen (248 Benchmarks) liegen 35 über dem 3-Fachen des Medians (Median-Faktor 7,4), 31 Benchmarks betroffen. 30 der 32 Benchmarks mit CV > 30 % hätten MAD/Median < 5 %. Ursache Drosselung ist eine Hypothese (Temperaturen > 100 °C), je Lauf wird keine Taktfrequenz erfasst.
+- **Korrektur:** Je Lauf effektive Frequenz und Temperatur protokollieren (`bench_lib/hardware.py`); Läufe mit Drosselung verwerfen und wiederholen (begrenzt, Zahl der verworfenen Läufe ausweisen); Belastbarkeit über MAD/Median; CV nur informativ. Ausreißer nie still entfernen.
+- **Roter Test zuerst:** Pytest mit den Rohwerten von `isotonic_lookup` (3,69/3,65/3,72/3,76/28,08 ns): Ergebnis `belastbar`, `verworfen=1` sichtbar.
+- **Gate:** `python3 -m pytest tools/tests -q`
+
+### Messwerkzeuge
+
+- `INVALID`/`DEGRADED` dürfen kein Gate bestehen; Release-Abnahme nur auf R1 (`F4.1`).
+- Zeilenabdeckung als Pflichtschritt: `cargo +nightly llvm-cov nextest --workspace` plus `report --json`; je Crate Untergrenze als Ratchet.
+- Stress-Parser fail-closed (`0 Tests` ⇒ `PARSE_ERROR`), bereits `WP-B-02`.
+- `types_bench` liefert keine Daten: Target reparieren oder aus dem Inventar entfernen (`F3.1`).
+
+### Testergebnisse 2026-12-03 (Nachtrag)
+
+- Lauf 2026-12-03: ohne Befund. Abdeckung Zeilen 84,1 %.

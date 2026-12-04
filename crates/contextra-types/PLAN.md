@@ -213,3 +213,28 @@ WP-05 (F3.1: TenantId::DEFAULT = TenantId(1))
 - [ ] `DurabilityMode` (`Synced`, `Buffered`, `MemoryOnly`) und `TenantId::DEFAULT = TenantId(1)` aktiv; Compliance-Reste aus `erasure.rs`/`ids.rs`/`refs.rs`/`witness.rs` entfernt (`D-31`, `D-34` Rev. 6, `D-37`).
 - [ ] `./scripts/verify.sh --workspace` nach jedem Cross-Crate-Breaking-WP (`WP-02`–`WP-05`) grün (`AGENTS.md` §5).
 - [ ] `API.md`, `SPEC.md`, `PLAN.md`, `STATUS.md` synchron (`crates/contextra-types/AGENTS.md` §3).
+
+---
+
+## Nachtrag Rev. 9 (2026-12-03) — Ist-Abgleich und neue Befunde
+
+> Basis: HEAD 7cf9fa82f + uncommitteter Arbeitsbaum. Messwerte aus `evidence/bench-20261202T011303Z-b792f7f32` stammen vom älteren HEAD `b792f7f32` und sind vor einer Optimierung neu zu messen. Befunde unten sind **aus dem Code gelesen**, nicht per Test belegt; jeder beginnt mit dem roten Test. Bei Widerspruch zu den Abschnitten oben gilt für den Ist-Stand dieser Nachtrag, für Normen `docs/SPEC.md`.
+
+### Messlage
+
+- `types_bench` liefert keine Criterion-Daten.
+- Umfang: ≈3 955 Zeilen; 19 `allow`.
+- Clippy 1.89.0 (2026-12-03, `--all-targets -D warnings`): keine Fehler gemeldet.
+- Tests und Zeilenabdeckung am aktuellen Stand: **offen** (Messlauf bei Redaktionsschluss nicht beendet).
+
+### Neue Befunde
+
+- Stichprobe per Muster-Suche ergab keinen neuen Befund. Das ist kein Fehlerfreiheitsnachweis; es fand kein vollständiges Code-Review statt.
+
+### Messwerkzeuge
+
+- `types_bench` reparieren (`F3.1`).
+
+### Testergebnisse 2026-12-03 (Nachtrag)
+
+- Lauf 2026-12-03: ohne Befund. Abdeckung Zeilen 90,2 %.

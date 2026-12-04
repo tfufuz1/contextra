@@ -215,6 +215,16 @@ impl HnswArena {
         Ok(ram_idx)
     }
 
+    /// True if the next `allocate_node` call is guaranteed to return slot `ram_idx`.
+    ///
+    /// Slots and RAM node indices must stay in lockstep: no released slot is pending
+    /// and exactly `ram_idx` slots exist.
+    pub(crate) fn next_slot_is(&self, ram_idx: usize) -> bool {
+        let offsets = self.offsets.read();
+        let free_list = self.free_list.read();
+        free_list.is_empty() && offsets.len() == ram_idx
+    }
+
     /// Gets connection list for a node at a specific layer without panicking.
     pub fn get_ram_node_connections(&self, ram_idx: usize, layer: usize, m: usize) -> Vec<u32> {
         let offsets = self.offsets.read();

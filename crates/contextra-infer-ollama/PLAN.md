@@ -157,3 +157,28 @@ WP-01 (Workspace, capabilities.toml, futures-util, tokio min.) ──┬──�
 2. Alle 4 WPs (`WP-01`..`WP-04`) sind umgesetzt; `--no-default-features`, `--features client`, `--features ports-compat` und `--all-features` kompilieren und bestehen sämtliche Tests deterministisch offline.
 3. `./scripts/verify.sh -p contextra-infer-ollama` endet mit Exit-Code `0` (`fmt`, `clippy --all-targets --all-features -- -D warnings`, Tests, `cargo deny` ohne neue Ausnahmen).
 4. Integration in `contextra-mcp` (`--features ollama`) und Dogfooding-Eval (`docs/SPEC.md` §8.8, §8.3) sind über `F0.2` verifiziert; `API.md`, `SPEC.md`, `PLAN.md` und `STATUS.md` sind 1:1 synchronisiert.
+
+---
+
+## Nachtrag Rev. 9 (2026-12-03) — Ist-Abgleich und neue Befunde
+
+> Basis: HEAD 7cf9fa82f + uncommitteter Arbeitsbaum. Messwerte aus `evidence/bench-20261202T011303Z-b792f7f32` stammen vom älteren HEAD `b792f7f32` und sind vor einer Optimierung neu zu messen. Befunde unten sind **aus dem Code gelesen**, nicht per Test belegt; jeder beginnt mit dem roten Test. Bei Widerspruch zu den Abschnitten oben gilt für den Ist-Stand dieser Nachtrag, für Normen `docs/SPEC.md`.
+
+### Messlage
+
+- Kein Workspace-Member: **keine** Messung, kein Gate.
+- Umfang: ≈3 033 Zeilen; `client/core.rs` 1111.
+- Clippy 1.89.0 (2026-12-03, `--all-targets -D warnings`): nicht geprüft (kein Member).
+- Tests und Zeilenabdeckung am aktuellen Stand: **offen** (Messlauf bei Redaktionsschluss nicht beendet).
+
+### Neue Befunde
+
+- Stichprobe per Muster-Suche ergab keinen neuen Befund. Das ist kein Fehlerfreiheitsnachweis; es fand kein vollständiges Code-Review statt.
+
+### Messwerkzeuge
+
+- Mit `F0.2` Member werden, erst dann messbar.
+
+### Struktur und Altlasten
+
+- `client/core.rs` beim Umzug zu `contextra-infer-http` teilen.
