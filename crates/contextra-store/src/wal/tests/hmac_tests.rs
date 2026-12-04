@@ -324,7 +324,7 @@ async fn test_hmac_chain_intact_after_append_failure() {
 
     let hmac_before = wal.last_hmac_snapshot().await;
 
-    // 2. Prepare a second batch (without mutating last_hmac before append)
+    // 2. `prepare_batch` schreibt die Kette fort und liefert den Stand zum Zurücksetzen.
     let op2 = WalOp::Put {
         tx_id: TxId::new(2),
         key: b"k2".to_vec(),
@@ -334,11 +334,7 @@ async fn test_hmac_chain_intact_after_append_failure() {
         .prepare_batch(vec![(op2, 2)])
         .await
         .expect("prepare batch 2");
-    assert_eq!(
-        wal.last_hmac_snapshot().await,
-        hmac_before,
-        "prepare_batch must not advance last_hmac before append"
-    );
+    assert_ne!(wal.last_hmac_snapshot().await, hmac_before);
     assert_eq!(prev_hmac, hmac_before);
 
     // 3. Simulate append failure via fault injection
@@ -353,11 +349,12 @@ async fn test_hmac_chain_intact_after_append_failure() {
         "append_batch must fail on fault-injected append failure"
     );
 
-    // 4. Verify last_hmac_snapshot remains unchanged after failed append
+    // 4. Der Aufrufer setzt die Kette nach dem fehlgeschlagenen Append zurück (wie der Commit-Pfad).
+    wal.rollback_hmac(prev_hmac).await;
     let hmac_after = wal.last_hmac_snapshot().await;
     assert_eq!(
         hmac_after, hmac_before,
-        "last_hmac_snapshot must match value before failed append"
+        "rollback must restore the chain state from before the failed batch"
     );
 }
 

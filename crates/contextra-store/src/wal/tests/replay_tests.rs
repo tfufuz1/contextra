@@ -867,6 +867,12 @@ async fn test_split_brain_legacy_fallback_chain_continuity() {
     // Pre-create integrity key file with normal_key
     let key_file_path = dir.path().join(".wal_integrity_key");
     tokio::fs::write(&key_file_path, normal_key).await.unwrap();
+    // Der Store lehnt Schlüsseldateien ab, die nicht 600 sind (sonst hängt der Test an der umask).
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&key_file_path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
 
     // Opening / replaying with legacy fallback enabled MUST fail during replay/open due to HMAC mismatch
     let open_res = Wal::open_for_legacy_migration(&wal_path, None).await;

@@ -229,26 +229,29 @@ pub(super) async fn delete_prefix(storage: &LsmStorage, tx_id: TxId, prefix: &[u
 /// only during final SST registration. The Leader holding `commit_mutex` never blocks or waits on Flush completion,
 /// avoiding circular lock dependencies.
 pub(super) async fn commit(storage: &LsmStorage, tx_id: TxId) -> Result<()> {
-    storage.ensure_open()?;
-    let clock = storage.clock();
-    let start_nanos = clock.monotonic_nanos();
-    let mut stages = CommitStages::start(Arc::clone(&clock));
-    let res = commit_internal(storage, tx_id, &mut stages).await;
-    let end_nanos = clock.monotonic_nanos();
-    let elapsed_secs = (end_nanos.saturating_sub(start_nanos)) as f64 / 1_000_000_000.0;
-    let status_label = if res.is_ok() { "success" } else { "failure" };
+    crate::lsm::lock_order::operation(async move {
+        storage.ensure_open()?;
+        let clock = storage.clock();
+        let start_nanos = clock.monotonic_nanos();
+        let mut stages = CommitStages::start(Arc::clone(&clock));
+        let res = commit_internal(storage, tx_id, &mut stages).await;
+        let end_nanos = clock.monotonic_nanos();
+        let elapsed_secs = (end_nanos.saturating_sub(start_nanos)) as f64 / 1_000_000_000.0;
+        let status_label = if res.is_ok() { "success" } else { "failure" };
 
-    let sink = storage.metrics_sink();
-    sink.record_histogram(
-        "lsm_commit_duration_seconds",
-        elapsed_secs,
-        &[("status", status_label)],
-    );
-    sink.record_counter("lsm_commit_total", 1, &[("status", status_label)]);
-    // WP-S9: je betretene Stufe eine Beobachtung (auch bei Fehlern, die Stufe ist gelaufen).
-    stages.emit(sink.as_ref());
+        let sink = storage.metrics_sink();
+        sink.record_histogram(
+            "lsm_commit_duration_seconds",
+            elapsed_secs,
+            &[("status", status_label)],
+        );
+        sink.record_counter("lsm_commit_total", 1, &[("status", status_label)]);
+        // WP-S9: je betretene Stufe eine Beobachtung (auch bei Fehlern, die Stufe ist gelaufen).
+        stages.emit(sink.as_ref());
 
-    res
+        res
+    })
+    .await
 }
 
 /// RAII-Zaehler fuer gleichzeitig laufende Commits (WP-S10, INV-W1).
@@ -842,7 +845,8 @@ async fn leader_commit_path(
         leader_tx_id: TxId,
         pending_queue: Option<PendingCommitQueue>,
         accepted_followers: Vec<AcceptedFollower>,
-        ssi_recorded_from: Option<u64>,
+        /// Bereich `[first, last]` der SSI-Commit-Seqs, die dieser Batch registriert hat.
+        ssi_recorded_range: Option<(u64, u64)>,
         prev_hmac: Option<[u8; 32]>,
         /// `Some` solange ein übergebener Append unbestätigt ist.
         append_start: Option<u64>,
@@ -852,6 +856,20 @@ async fn leader_commit_path(
         /// Als Feld, damit `commit_mutex` erst NACH dem Aufräumen in `drop` frei wird
         /// (Vormerkung des WAL-Rests, SSI-Rücknahme `S-12`).
         commit_lock: Option<crate::lsm::lock_order::Ranked<tokio::sync::MutexGuard<'a, ()>>>,
+    }
+
+    impl LeaderCancelGuard<'_> {
+        /// Erweitert den SSI-Bereich um die Seqs eines soeben registrierten Batches.
+        fn note_ssi_range(&mut self, m_updates: &[(Vec<u8>, Vec<u8>, u64)]) {
+            let seqs = m_updates.iter().map(|(_, _, s)| *s & !TOMBSTONE_BIT);
+            let (Some(lo), Some(hi)) = (seqs.clone().min(), seqs.max()) else {
+                return;
+            };
+            self.ssi_recorded_range = Some(match self.ssi_recorded_range {
+                Some((a, b)) => (a.min(lo), b.max(hi)),
+                None => (lo, hi),
+            });
+        }
     }
 
     impl<'a> Drop for LeaderCancelGuard<'a> {
@@ -895,9 +913,11 @@ async fn leader_commit_path(
                         }
                     }
                 }
-                if let Some(first_seq) = self.ssi_recorded_from {
+                // Nur die eigenen Registrierungen zurücknehmen (`forget_from` räumte
+                // alles ab dem ersten Seq auf, also auch spätere fremde Einträge).
+                if let Some((first_seq, last_seq)) = self.ssi_recorded_range {
                     if let Some(ref seq_val) = self.storage.sequence_log_ssi_validator {
-                        seq_val.forget_from(first_seq);
+                        seq_val.forget_range(first_seq, last_seq);
                     }
                 }
                 self.storage.cleanup_intent_locks_for_tx(self.leader_tx_id);
@@ -911,7 +931,7 @@ async fn leader_commit_path(
         leader_tx_id,
         pending_queue: None,
         accepted_followers: Vec::new(),
-        ssi_recorded_from: None,
+        ssi_recorded_range: None,
         prev_hmac: None,
         append_start: None,
         queue_claimed: false,
@@ -980,7 +1000,7 @@ async fn leader_commit_path(
                 assign_commit_sequences(leader_tx_id, &leader_staged_ops, &mut cursor_seq);
             if let Some(ref seq_val) = storage.sequence_log_ssi_validator {
                 if first_seq > 0 {
-                    leader_guard.ssi_recorded_from.get_or_insert(first_seq);
+                    leader_guard.note_ssi_range(&m_updates);
                 }
                 seq_val.record_commit_keys_with_seq(
                     m_updates
@@ -1016,7 +1036,7 @@ async fn leader_commit_path(
                         assign_commit_sequences(r.tx_id, &r.staged_ops, &mut cursor_seq);
                     if let Some(ref seq_val) = storage.sequence_log_ssi_validator {
                         if first_seq > 0 {
-                            leader_guard.ssi_recorded_from.get_or_insert(first_seq);
+                            leader_guard.note_ssi_range(&m_updates);
                         }
                         seq_val.record_commit_keys_with_seq(
                             m_updates

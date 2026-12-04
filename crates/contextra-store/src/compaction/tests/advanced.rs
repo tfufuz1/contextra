@@ -817,6 +817,7 @@ async fn test_mvcc_floor_version_retained_for_active_snapshot() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_chain_linkage_tier_grouping() {
     let tmp = TempDir::new().expect("temp dir");
     let registry = Arc::new(SnapshotRegistry::new());

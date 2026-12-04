@@ -946,7 +946,7 @@ impl ErasureKernel for StoreErasureKernel {
         req: &'a EraseRequest,
         plan: &'a ResolvedScope,
     ) -> BoxFuture<'a, Result<AcceptReceipt, ErasureError>> {
-        Box::pin(async move {
+        Box::pin(crate::lsm::lock_order::operation(async move {
             req.target.validate()?;
 
             let mut ks = self.state.lock().await;
@@ -1060,14 +1060,14 @@ impl ErasureKernel for StoreErasureKernel {
                 id: req.id,
                 existing: false,
             })
-        })
+        }))
     }
 
     fn publish_gate<'a>(
         &'a self,
         id: ErasureId,
     ) -> BoxFuture<'a, Result<GateReceipt, ErasureError>> {
-        Box::pin(async move {
+        Box::pin(crate::lsm::lock_order::operation(async move {
             let mut ks = self.state.lock().await;
             if ks.journal.is_poisoned() {
                 return Err(ErasureError::JournalPoisoned);
@@ -1169,11 +1169,13 @@ impl ErasureKernel for StoreErasureKernel {
                 gated_seq: Seq(gated_seq),
                 epoch,
             })
-        })
+        }))
     }
 
     fn begin_purge<'a>(&'a self, id: ErasureId) -> BoxFuture<'a, Result<(), ErasureError>> {
-        Box::pin(async move { self.begin_purge_inner(id).await.map(|_| ()) })
+        Box::pin(crate::lsm::lock_order::operation(async move {
+            self.begin_purge_inner(id).await.map(|_| ())
+        }))
     }
 
     fn purge_store<'a>(
@@ -1181,7 +1183,7 @@ impl ErasureKernel for StoreErasureKernel {
         id: ErasureId,
         cx: &'a PurgeCx<'a>,
     ) -> BoxFuture<'a, Result<PurgeOutcome, ErasureError>> {
-        Box::pin(async move {
+        Box::pin(crate::lsm::lock_order::operation(async move {
             if cx.cancel.is_cancelled() {
                 return Err(ErasureError::Cancelled);
             }
@@ -1235,7 +1237,7 @@ impl ErasureKernel for StoreErasureKernel {
                 units_committed: total_units,
                 bytes_freed: total_freed,
             })
-        })
+        }))
     }
 
     fn record_layer<'a>(
@@ -1244,7 +1246,7 @@ impl ErasureKernel for StoreErasureKernel {
         layer: &'a WitnessLayer,
         p: &'a LayerProgress,
     ) -> BoxFuture<'a, Result<(), ErasureError>> {
-        Box::pin(async move {
+        Box::pin(crate::lsm::lock_order::operation(async move {
             let mut ks = self.state.lock().await;
             if ks.journal.is_poisoned() {
                 return Err(ErasureError::JournalPoisoned);
@@ -1280,7 +1282,7 @@ impl ErasureKernel for StoreErasureKernel {
             }
             self.refresh_caches(&ks);
             Ok(())
-        })
+        }))
     }
 
     fn seal<'a>(
@@ -1288,7 +1290,7 @@ impl ErasureKernel for StoreErasureKernel {
         id: ErasureId,
         w: &'a [LayerWitness],
     ) -> BoxFuture<'a, Result<SealReceipt, ErasureError>> {
-        Box::pin(async move {
+        Box::pin(crate::lsm::lock_order::operation(async move {
             let (
                 expected_layers,
                 unprovenanced,
@@ -1462,11 +1464,11 @@ impl ErasureKernel for StoreErasureKernel {
                 guarantee,
                 exceptions,
             })
-        })
+        }))
     }
 
     fn complete<'a>(&'a self, id: ErasureId) -> BoxFuture<'a, Result<(), ErasureError>> {
-        Box::pin(async move {
+        Box::pin(crate::lsm::lock_order::operation(async move {
             let deps = self.deps_ref()?;
             let mut ks = self.state.lock().await;
             if ks.journal.is_poisoned() {
@@ -1581,7 +1583,7 @@ impl ErasureKernel for StoreErasureKernel {
             *self.global_collapse.write() = new_collapse;
             self.refresh_caches(&ks);
             Ok(())
-        })
+        }))
     }
 
     fn fail<'a>(
@@ -1590,7 +1592,7 @@ impl ErasureKernel for StoreErasureKernel {
         layer: Option<&'a WitnessLayer>,
         kind: LayerErrorKind,
     ) -> BoxFuture<'a, Result<ErasureState, ErasureError>> {
-        Box::pin(async move {
+        Box::pin(crate::lsm::lock_order::operation(async move {
             let mut ks = self.state.lock().await;
             if ks.journal.is_poisoned() {
                 return Err(ErasureError::JournalPoisoned);
@@ -1666,7 +1668,7 @@ impl ErasureKernel for StoreErasureKernel {
             }
             self.refresh_caches(&ks);
             Ok(new_state)
-        })
+        }))
     }
 
     fn open_jobs(&self) -> Vec<JobView> {

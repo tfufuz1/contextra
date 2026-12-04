@@ -24,8 +24,10 @@
 //! | 960 | [`RANK_ERASURE_GATE`] | `StoreGate::snap` |
 //!
 //! Mit `debug_assertions` prüfen [`OrderedMutex`], [`OrderedRwLock`] und [`enter`] die
-//! Ordnung je Task (ohne Task: je Thread). **Grenze:** Ein Guard, der in einen anderen
-//! Task wandert, zählt weiter beim erwerbenden Task; dort entgeht eine Verletzung der
+//! Ordnung je Speicheroperation ([`operation`]), außerhalb davon je Task (ohne Task: je
+//! Thread). Damit zählen nebenläufige Operationen desselben Tasks (`join!`) getrennt.
+//! **Grenze:** Ein Guard, der in einen anderen Task wandert, zählt weiter beim
+//! erwerbenden Eigentümer; dort entgeht eine Verletzung der
 //! Prüfung. Synchrone Guards dürfen nie über `.await` gehalten werden.
 
 use std::ops::{Deref, DerefMut};
@@ -82,6 +84,7 @@ mod checker {
 
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Owner {
+        Operation(u64),
         Task(tokio::task::Id),
         Thread(std::thread::ThreadId),
     }
@@ -93,9 +96,44 @@ mod checker {
     #[derive(Debug)]
     pub struct Held(u64);
 
+    thread_local! {
+        static OPERATION: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+    }
+
+    /// Setzt für die Dauer eines `poll` die Operation und stellt danach den alten Wert her.
+    struct Scope(Option<u64>);
+
+    impl Scope {
+        fn set(id: u64) -> Self {
+            // Verschachtelte Operationen erben die äußere Identität.
+            Self(OPERATION.with(|o| o.replace(o.get().or(Some(id)))))
+        }
+    }
+
+    impl Drop for Scope {
+        fn drop(&mut self) {
+            OPERATION.with(|o| o.set(self.0));
+        }
+    }
+
+    pub async fn operation<T>(fut: impl std::future::Future<Output = T>) -> T {
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut fut = Box::pin(fut);
+        std::future::poll_fn(move |cx| {
+            let _scope = Scope::set(id);
+            fut.as_mut().poll(cx)
+        })
+        .await
+    }
+
     pub fn enter(rank: u32) -> Held {
-        let owner = tokio::task::try_id()
-            .map_or_else(|| Owner::Thread(std::thread::current().id()), Owner::Task);
+        let owner = OPERATION.with(std::cell::Cell::get).map_or_else(
+            || {
+                tokio::task::try_id()
+                    .map_or_else(|| Owner::Thread(std::thread::current().id()), Owner::Task)
+            },
+            Owner::Operation,
+        );
         let token = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let highest = {
             let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
@@ -136,8 +174,15 @@ mod checker {
     pub fn enter(_rank: u32) -> Held {
         Held
     }
+
+    #[inline(always)]
+    pub async fn operation<T>(fut: impl std::future::Future<Output = T>) -> T {
+        fut.await
+    }
 }
 
+/// Führt `fut` als eigene Speicheroperation mit eigener Rangprüfung aus.
+pub use checker::operation;
 pub use checker::{enter, Held};
 
 /// Guard samt Rang-Zeuge. Der Zeuge wird nach dem Guard freigegeben.
@@ -274,5 +319,41 @@ mod tests {
     fn descending_acquisition_is_rejected() {
         let _high = enter(RANK_STATE_RWLOCK);
         let _low = enter(RANK_COMMIT_MUTEX);
+    }
+}
+
+#[cfg(all(test, debug_assertions))]
+mod operation_tests {
+    use super::*;
+
+    /// `join!` läuft in einem Task: jede Operation prüft nur die eigenen Sperren.
+    #[tokio::test]
+    async fn joined_operations_are_checked_separately() {
+        let high = OrderedMutex::new(RANK_CATALOG_MUTEX, ());
+        let low = OrderedMutex::new(RANK_COMMIT_MUTEX, ());
+        tokio::join!(
+            operation(async {
+                let _high = high.lock().await;
+                tokio::task::yield_now().await;
+            }),
+            operation(async {
+                let _low = low.lock().await;
+            }),
+        );
+    }
+
+    #[tokio::test]
+    #[should_panic(expected = "Lock-Rangverletzung")]
+    async fn nested_operation_inherits_the_outer_locks() {
+        let high = OrderedMutex::new(RANK_CATALOG_MUTEX, ());
+        let low = OrderedMutex::new(RANK_COMMIT_MUTEX, ());
+        operation(async {
+            let _high = high.lock().await;
+            operation(async {
+                let _low = low.lock().await;
+            })
+            .await;
+        })
+        .await;
     }
 }

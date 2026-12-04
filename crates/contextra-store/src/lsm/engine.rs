@@ -267,25 +267,28 @@ impl LsmStorage {
     }
 
     async fn close_once(&self) -> Result<()> {
-        self.closed.store(true, Ordering::SeqCst);
-        self.wait_in_flight_commits().await;
-        self.wait_shutdown().await;
-        // Fail-closed wie bei vergiftetem WAL: kein Flush eines halben Zustands.
-        self.ensure_rollback_complete()?;
-        let poison = self.wal.read().await.poison_cause();
-        if let Some(cause) = poison {
-            // Fail-closed: die MemTable wird nicht geflusht; das nächste `open()` stellt
-            // per WAL-Replay wieder her (`R-4`).
-            tracing::error!(?cause, "close() fail-closed: WAL vergiftet");
-            return Err(crate::wal::error::poisoned(cause));
-        }
-        {
-            // Auch bei leerer MemTable (Flush kehrt dann früh zurück) keinen Rest hinterlassen.
-            let _commit_lock = self.commit_mutex.lock().await;
-            let wal = self.wal.read().await.clone();
-            wal.repair_abandoned_append().await?;
-        }
-        self.flush().await
+        crate::lsm::lock_order::operation(async move {
+            self.closed.store(true, Ordering::SeqCst);
+            self.wait_in_flight_commits().await;
+            self.wait_shutdown().await;
+            // Fail-closed wie bei vergiftetem WAL: kein Flush eines halben Zustands.
+            self.ensure_rollback_complete()?;
+            let poison = self.wal.read().await.poison_cause();
+            if let Some(cause) = poison {
+                // Fail-closed: die MemTable wird nicht geflusht; das nächste `open()` stellt
+                // per WAL-Replay wieder her (`R-4`).
+                tracing::error!(?cause, "close() fail-closed: WAL vergiftet");
+                return Err(crate::wal::error::poisoned(cause));
+            }
+            {
+                // Auch bei leerer MemTable (Flush kehrt dann früh zurück) keinen Rest hinterlassen.
+                let _commit_lock = self.commit_mutex.lock().await;
+                let wal = self.wal.read().await.clone();
+                wal.repair_abandoned_append().await?;
+            }
+            self.flush().await
+        })
+        .await
     }
 
     /// Wartet, bis kein Commit mehr in `commit_internal` läuft.

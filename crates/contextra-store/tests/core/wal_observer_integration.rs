@@ -239,6 +239,14 @@ async fn test_observer_fail_open_timeout_and_latency_unaffected() {
     storage.commit(tx2).await.unwrap();
     let commit2_duration = start2.elapsed();
 
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while records_fast.lock().len() < 2 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("fast observer must see the second commit");
+
     // Slow observer count remains 1 (deregistered), fast observer count is 2
     assert_eq!(records_slow.lock().len(), 1);
     assert_eq!(records_fast.lock().len(), 2);
