@@ -70,7 +70,7 @@ required-features = ["fault-injection"]
 [[test]]
 name = "legacy"
 path = "tests/legacy/main.rs"
-required-features = ["legacy-wal-key"]
+required-features = ["legacy-wal-key", "test-hooks"]
 
 [[test]]
 name = "differential"

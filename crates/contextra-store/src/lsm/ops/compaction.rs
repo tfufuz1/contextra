@@ -24,6 +24,7 @@ use tokio::sync::{Mutex, OwnedMutexGuard};
 /// Rotation (WAL swap and MemTable swap) is performed under `commit_mutex` to prevent
 /// concurrent sequence allocation races during rotation.
 pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
+    crate::lsm::lock_order::operation(async move {
     // Owned, weil der Commit-Abschnitt (WP-T2) die Sperre in seinen Task mitnimmt.
     let flush_lock = Arc::clone(&storage.flush_mutex).lock_owned().await;
     storage.ensure_rollback_complete()?;
@@ -248,6 +249,8 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
     }
 
     phase3_res
+})
+    .await
 }
 
 /// Besitz aller Teile, die der Commit-Abschnitt eines Flushs gemeinsam ändert (WP-T2).

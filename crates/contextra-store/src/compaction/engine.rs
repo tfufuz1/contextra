@@ -494,6 +494,7 @@ impl CompactionEngine {
         data_path: &std::path::Path,
         cancel_token: Option<&tokio_util::sync::CancellationToken>,
     ) -> Result<bool> {
+        crate::lsm::lock_order::operation(async move {
         // Peak Memory Estimation Check
         if let Some(limit_bytes) = self.config.max_peak_memory_bytes {
             let estimated_peak = self.estimate_compaction_peak_bytes(&input_ssts);
@@ -619,6 +620,8 @@ impl CompactionEngine {
         );
 
         Ok(true)
+    })
+    .await
     }
 
     /// Selects SSTables to compact using Size-Tiered strategy.

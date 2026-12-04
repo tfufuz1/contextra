@@ -203,230 +203,234 @@ pub(crate) async fn erase_compact_tick(
     pending: &Arc<PendingDelete>,
     journal: &crate::lsm::lock_order::OrderedMutex<crate::erasure::KernelState>,
 ) -> Result<(Option<Cursor>, u64, u64), ErasureError> {
-    let CompactTickJob {
-        id,
-        scope,
-        filter,
-        collapse,
-        reserve_bytes,
-        attempt,
-    } = job;
-    // Unter `catalog_mutex`: wartet einen noch laufenden Tausch eines abgebrochenen Ticks ab.
-    let all_ssts = {
-        let _catalog = deps.catalog_mutex.lock().await;
-        deps.sstables.read().await.clone()
-    };
-    let mut candidates: Vec<Arc<SstableReader>> = all_ssts
-        .into_iter()
-        .filter(|sst| sstable_overlaps_filter(sst, scope, collapse))
-        .collect();
+    crate::lsm::lock_order::operation(async move {
+        let CompactTickJob {
+            id,
+            scope,
+            filter,
+            collapse,
+            reserve_bytes,
+            attempt,
+        } = job;
+        // Unter `catalog_mutex`: wartet einen noch laufenden Tausch eines abgebrochenen Ticks ab.
+        let all_ssts = {
+            let _catalog = deps.catalog_mutex.lock().await;
+            deps.sstables.read().await.clone()
+        };
+        let mut candidates: Vec<Arc<SstableReader>> = all_ssts
+            .into_iter()
+            .filter(|sst| sstable_overlaps_filter(sst, scope, collapse))
+            .collect();
 
-    // Deterministische Sortierung nach Dateipfad (bzw. .uuid-Name) für Cursor-Wiederaufnahme (§7.3.2).
-    candidates.sort_by(|a, b| a.file_path().cmp(b.file_path()));
+        // Deterministische Sortierung nach Dateipfad (bzw. .uuid-Name) für Cursor-Wiederaufnahme (§7.3.2).
+        candidates.sort_by(|a, b| a.file_path().cmp(b.file_path()));
 
-    let resume_after = cx
-        .cursor
-        .as_ref()
-        .and_then(|c| std::str::from_utf8(c.as_bytes()).ok())
-        .map(str::to_string);
+        let resume_after = cx
+            .cursor
+            .as_ref()
+            .and_then(|c| std::str::from_utf8(c.as_bytes()).ok())
+            .map(str::to_string);
 
-    if let Some(ref after_name) = resume_after {
-        candidates.retain(|sst| {
-            let name = sst
-                .file_path()
-                .file_name()
-                .map_or(std::borrow::Cow::Borrowed(""), |n| n.to_string_lossy());
-            name.as_ref() > after_name.as_str()
-        });
-    }
+        if let Some(ref after_name) = resume_after {
+            candidates.retain(|sst| {
+                let name = sst
+                    .file_path()
+                    .file_name()
+                    .map_or(std::borrow::Cow::Borrowed(""), |n| n.to_string_lossy());
+                name.as_ref() > after_name.as_str()
+            });
+        }
 
-    if candidates.is_empty() {
-        return Ok((None, 0, 0));
-    }
+        if candidates.is_empty() {
+            return Ok((None, 0, 0));
+        }
 
-    // Platz-Preflight vor dem ersten Tick (§7.3.6).
-    if cx.cursor.is_none() {
-        let total_candidate_bytes: u64 = candidates.iter().map(|s| s.metadata().file_size).sum();
-        let required = total_candidate_bytes.saturating_add(reserve_bytes);
-        if let Ok(avail) = contextra_sys::available_space(&deps.data_dir) {
-            if avail < required {
-                return Err(ErasureError::InsufficientSpace {
-                    needed: required,
-                    available: avail,
-                });
+        // Platz-Preflight vor dem ersten Tick (§7.3.6).
+        if cx.cursor.is_none() {
+            let total_candidate_bytes: u64 =
+                candidates.iter().map(|s| s.metadata().file_size).sum();
+            let required = total_candidate_bytes.saturating_add(reserve_bytes);
+            if let Ok(avail) = contextra_sys::available_space(&deps.data_dir) {
+                if avail < required {
+                    return Err(ErasureError::InsufficientSpace {
+                        needed: required,
+                        available: avail,
+                    });
+                }
             }
         }
-    }
 
-    let max_units = cx.max_units.max(1);
-    let mut units_committed = 0u64;
-    let mut bytes_freed = 0u64;
-    let mut last_cursor_name: Option<String> = None;
+        let max_units = cx.max_units.max(1);
+        let mut units_committed = 0u64;
+        let mut bytes_freed = 0u64;
+        let mut last_cursor_name: Option<String> = None;
 
-    for (idx, sst) in candidates.iter().enumerate() {
-        if idx >= max_units {
-            break;
-        }
-        if cx.cancel.is_cancelled() {
-            return Err(ErasureError::Cancelled);
-        }
+        for (idx, sst) in candidates.iter().enumerate() {
+            if idx >= max_units {
+                break;
+            }
+            if cx.cancel.is_cancelled() {
+                return Err(ErasureError::Cancelled);
+            }
 
-        let old_path = sst.file_path().to_path_buf();
-        let old_size = sst.metadata().file_size;
-        let old_name = old_path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "sst".to_string());
+            let old_path = sst.file_path().to_path_buf();
+            let old_size = sst.metadata().file_size;
+            let old_name = old_path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "sst".to_string());
 
-        cx.budget.acquire(IoClass::Erase, old_size).await?;
+            cx.budget.acquire(IoClass::Erase, old_size).await?;
 
-        let count = deps.segment_counter.fetch_add(1, Ordering::Relaxed);
-        let final_name = format!("{}.erase.{:06}.sst", old_name, count % 1_000_000);
-        let final_path = deps.data_dir.join(&final_name);
-        let tmp_name = format!("{}.erase.tmp", old_name);
-        let tmp_path = deps.data_dir.join(&tmp_name);
+            let count = deps.segment_counter.fetch_add(1, Ordering::Relaxed);
+            let final_name = format!("{}.erase.{:06}.sst", old_name, count % 1_000_000);
+            let final_path = deps.data_dir.join(&final_name);
+            let tmp_name = format!("{}.erase.tmp", old_name);
+            let tmp_path = deps.data_dir.join(&tmp_name);
 
-        // Journal: TempFile vor Erstellung (§7.3.3.2)
-        {
-            let mut ks = journal.lock().await;
-            ks.journal
-                .append_batch(&[JournalRecord::TempFile {
-                    id,
-                    path: tmp_name.clone(),
-                }])
-                .await?;
-        }
+            // Journal: TempFile vor Erstellung (§7.3.3.2)
+            {
+                let mut ks = journal.lock().await;
+                ks.journal
+                    .append_batch(&[JournalRecord::TempFile {
+                        id,
+                        path: tmp_name.clone(),
+                    }])
+                    .await?;
+            }
 
-        let mut builder = SstableBuilder::create_with_vfs(
-            &final_path,
-            deps.key_manager.clone(),
-            Arc::clone(deps.io.vfs()),
-        )
-        .await
-        .map_err(|e| ErasureError::Io(e.to_string()))?
-        .with_max_seq_override(sst.metadata().max_seq)
-        .with_max_tx_override(sst.metadata().max_tx_id);
-
-        let mut stream = sst
-            .stream()
-            .await
-            .map_err(|e| ErasureError::Io(e.to_string()))?;
-        let mut kept_count = 0u64;
-        let mut dropped_count = 0u64;
-
-        while let Some((k, v, seq, tx)) = stream
-            .next_entry()
+            let mut builder = SstableBuilder::create_with_vfs(
+                &final_path,
+                deps.key_manager.clone(),
+                Arc::clone(deps.io.vfs()),
+            )
             .await
             .map_err(|e| ErasureError::Io(e.to_string()))?
-        {
-            let raw_seq = seq & !TOMBSTONE_BIT;
-            let tomb = (seq & TOMBSTONE_BIT) != 0;
-            if filter.decide(k.as_ref(), raw_seq, tomb) == Decision::Drop {
-                dropped_count = dropped_count.saturating_add(1);
-            } else {
-                builder
-                    .add(k.as_ref(), v.as_ref(), seq, tx)
-                    .await
-                    .map_err(|e| ErasureError::Io(e.to_string()))?;
-                kept_count = kept_count.saturating_add(1);
+            .with_max_seq_override(sst.metadata().max_seq)
+            .with_max_tx_override(sst.metadata().max_tx_id);
+
+            let mut stream = sst
+                .stream()
+                .await
+                .map_err(|e| ErasureError::Io(e.to_string()))?;
+            let mut kept_count = 0u64;
+            let mut dropped_count = 0u64;
+
+            while let Some((k, v, seq, tx)) = stream
+                .next_entry()
+                .await
+                .map_err(|e| ErasureError::Io(e.to_string()))?
+            {
+                let raw_seq = seq & !TOMBSTONE_BIT;
+                let tomb = (seq & TOMBSTONE_BIT) != 0;
+                if filter.decide(k.as_ref(), raw_seq, tomb) == Decision::Drop {
+                    dropped_count = dropped_count.saturating_add(1);
+                } else {
+                    builder
+                        .add(k.as_ref(), v.as_ref(), seq, tx)
+                        .await
+                        .map_err(|e| ErasureError::Io(e.to_string()))?;
+                    kept_count = kept_count.saturating_add(1);
+                }
             }
-        }
 
-        if dropped_count == 0 {
-            // Keine Änderung: Ausgabe verwerfen, F gilt als sauber (§7.3.3.4).
-            drop(builder);
-            let _rm = deps.io.remove_file(&tmp_path).await;
-            last_cursor_name = Some(old_name);
-            continue;
-        }
+            if dropped_count == 0 {
+                // Keine Änderung: Ausgabe verwerfen, F gilt als sauber (§7.3.3.4).
+                drop(builder);
+                let _rm = deps.io.remove_file(&tmp_path).await;
+                last_cursor_name = Some(old_name);
+                continue;
+            }
 
-        if kept_count == 0 {
-            // Leeres Ergebnis: Ausgabe verwerfen, Manifest Remove{F} (§7.3.3.5).
-            drop(builder);
-            let _rm = deps.io.remove_file(&tmp_path).await;
+            if kept_count == 0 {
+                // Leeres Ergebnis: Ausgabe verwerfen, Manifest Remove{F} (§7.3.3.5).
+                drop(builder);
+                let _rm = deps.io.remove_file(&tmp_path).await;
+
+                let committed = finish(deps.spawner.run_to_completion(commit_swap(
+                    deps.clone(),
+                    Arc::clone(pending),
+                    Arc::clone(sst),
+                    None,
+                )))
+                .await?;
+                if committed {
+                    units_committed = units_committed.saturating_add(1);
+                    bytes_freed = bytes_freed.saturating_add(old_size);
+                }
+                last_cursor_name = Some(old_name);
+                continue;
+            }
+
+            // Regulärer 1:1-Ersatz (§7.3.3.6 - 3.7).
+            // `SstableBuilder::finish()` benennt atomar nach `final_path` um (inkl. File-Key-Bindung).
+            let meta = builder
+                .finish()
+                .await
+                .map_err(|e| ErasureError::Io(e.to_string()))?;
+            let _rm_tmp = deps.io.remove_file(&tmp_path).await;
+
+            let new_reader = Arc::new(
+                SstableReader::open_with_vfs(
+                    &final_path,
+                    Arc::clone(&deps.block_cache),
+                    deps.key_manager.clone(),
+                    Arc::clone(deps.io.vfs()),
+                )
+                .await
+                .map_err(|e| ErasureError::Io(e.to_string()))?,
+            );
 
             let committed = finish(deps.spawner.run_to_completion(commit_swap(
                 deps.clone(),
                 Arc::clone(pending),
                 Arc::clone(sst),
-                None,
+                Some((final_path.clone(), new_reader)),
             )))
             .await?;
-            if committed {
-                units_committed = units_committed.saturating_add(1);
-                bytes_freed = bytes_freed.saturating_add(old_size);
+
+            if !committed {
+                // Konkurrenz mit regulärer Compaction (R3): Ausgabe löschen, nächster Durchlauf.
+                let _rm = deps.io.remove_file(&final_path).await;
+                last_cursor_name = Some(old_name);
+                continue;
             }
+
+            units_committed = units_committed.saturating_add(1);
+            bytes_freed = bytes_freed.saturating_add(old_size.saturating_sub(meta.file_size));
+
+            // StoreProgress nur nach erfolgreichem Manifest-Commit (§7.3.3.9).
+            let cursor_bytes = old_name.as_bytes().to_vec();
+            if cursor_bytes.len() <= Cursor::MAX_LEN {
+                let mut ks = journal.lock().await;
+                ks.journal
+                    .append_batch(&[JournalRecord::StoreProgress {
+                        id,
+                        phase: 2,
+                        cursor: cursor_bytes,
+                        units_done: units_committed,
+                        bytes_freed,
+                        attempt,
+                    }])
+                    .await?;
+            }
+
             last_cursor_name = Some(old_name);
-            continue;
         }
 
-        // Regulärer 1:1-Ersatz (§7.3.3.6 - 3.7).
-        // `SstableBuilder::finish()` benennt atomar nach `final_path` um (inkl. File-Key-Bindung).
-        let meta = builder
-            .finish()
-            .await
-            .map_err(|e| ErasureError::Io(e.to_string()))?;
-        let _rm_tmp = deps.io.remove_file(&tmp_path).await;
+        let more_remaining = candidates.len() > max_units;
+        let next_cursor = if more_remaining {
+            match last_cursor_name {
+                Some(name) => Some(Cursor::new(name.into_bytes())?),
+                None => None,
+            }
+        } else {
+            None
+        };
 
-        let new_reader = Arc::new(
-            SstableReader::open_with_vfs(
-                &final_path,
-                Arc::clone(&deps.block_cache),
-                deps.key_manager.clone(),
-                Arc::clone(deps.io.vfs()),
-            )
-            .await
-            .map_err(|e| ErasureError::Io(e.to_string()))?,
-        );
-
-        let committed = finish(deps.spawner.run_to_completion(commit_swap(
-            deps.clone(),
-            Arc::clone(pending),
-            Arc::clone(sst),
-            Some((final_path.clone(), new_reader)),
-        )))
-        .await?;
-
-        if !committed {
-            // Konkurrenz mit regulärer Compaction (R3): Ausgabe löschen, nächster Durchlauf.
-            let _rm = deps.io.remove_file(&final_path).await;
-            last_cursor_name = Some(old_name);
-            continue;
-        }
-
-        units_committed = units_committed.saturating_add(1);
-        bytes_freed = bytes_freed.saturating_add(old_size.saturating_sub(meta.file_size));
-
-        // StoreProgress nur nach erfolgreichem Manifest-Commit (§7.3.3.9).
-        let cursor_bytes = old_name.as_bytes().to_vec();
-        if cursor_bytes.len() <= Cursor::MAX_LEN {
-            let mut ks = journal.lock().await;
-            ks.journal
-                .append_batch(&[JournalRecord::StoreProgress {
-                    id,
-                    phase: 2,
-                    cursor: cursor_bytes,
-                    units_done: units_committed,
-                    bytes_freed,
-                    attempt,
-                }])
-                .await?;
-        }
-
-        last_cursor_name = Some(old_name);
-    }
-
-    let more_remaining = candidates.len() > max_units;
-    let next_cursor = if more_remaining {
-        match last_cursor_name {
-            Some(name) => Some(Cursor::new(name.into_bytes())?),
-            None => None,
-        }
-    } else {
-        None
-    };
-
-    Ok((next_cursor, units_committed, bytes_freed))
+        Ok((next_cursor, units_committed, bytes_freed))
+    })
+    .await
 }
 
 /// Führt den WAL-Schnitt aus: Memtable-Retain, erzwungene Rotation / gefilterter Flush,
@@ -453,146 +457,154 @@ async fn erase_wal_cut_inner(
     filter: &EraseFilter,
     pending: &PendingDelete,
 ) -> Result<(u64, u64), ErasureError> {
-    let (dropped, freed) = purge_memtables(deps, filter).await;
+    crate::lsm::lock_order::operation(async move {
+        let (dropped, freed) = purge_memtables(deps, filter).await;
 
-    let _flush_lock = deps.flush_mutex.lock().await;
-    let flush_id = deps.flush_counter.fetch_add(1, Ordering::SeqCst);
-    let new_wal_path = deps.data_dir.join(format!("wal-{:020}.log", flush_id));
-    let wal_config =
-        crate::wal::WalConfig::for_lsm(deps.key_manager.clone(), deps.wal_flusher_window_micros)
-            .with_keep_alive(Arc::clone(&deps.keep_alive));
-    #[cfg(feature = "fault-injection")]
-    let wal_config = wal_config.with_faults(deps.wal_faults.clone());
-    let new_wal =
-        Wal::open_for_lsm_with_config(new_wal_path, wal_config, Some(deps.wal_telemetry.clone()))
-            .await
-            .map_err(|e| ErasureError::Io(e.to_string()))?;
+        let _flush_lock = deps.flush_mutex.lock().await;
+        let flush_id = deps.flush_counter.fetch_add(1, Ordering::SeqCst);
+        let new_wal_path = deps.data_dir.join(format!("wal-{:020}.log", flush_id));
+        let wal_config = crate::wal::WalConfig::for_lsm(
+            deps.key_manager.clone(),
+            deps.wal_flusher_window_micros,
+        )
+        .with_keep_alive(Arc::clone(&deps.keep_alive));
+        #[cfg(feature = "fault-injection")]
+        let wal_config = wal_config.with_faults(deps.wal_faults.clone());
+        let new_wal = Wal::open_for_lsm_with_config(
+            new_wal_path,
+            wal_config,
+            Some(deps.wal_telemetry.clone()),
+        )
+        .await
+        .map_err(|e| ErasureError::Io(e.to_string()))?;
 
-    let (to_flush, old_wal) = {
-        let _commit_lock = deps.commit_mutex.lock().await;
-        let active_wal = deps.wal.read().await.clone();
-        active_wal
-            .repair_abandoned_append()
-            .await
-            .map_err(|e| ErasureError::Io(e.to_string()))?;
-        let mut st = deps.state.write().await;
+        let (to_flush, old_wal) = {
+            let _commit_lock = deps.commit_mutex.lock().await;
+            let active_wal = deps.wal.read().await.clone();
+            active_wal
+                .repair_abandoned_append()
+                .await
+                .map_err(|e| ErasureError::Io(e.to_string()))?;
+            let mut st = deps.state.write().await;
 
-        let old_memtable = std::mem::replace(&mut st.memtable, Arc::new(MemTable::new()));
-        let old_wal = {
-            let mut wal_guard = deps.wal.write().await;
-            std::mem::replace(&mut *wal_guard, Arc::new(new_wal))
+            let old_memtable = std::mem::replace(&mut st.memtable, Arc::new(MemTable::new()));
+            let old_wal = {
+                let mut wal_guard = deps.wal.write().await;
+                std::mem::replace(&mut *wal_guard, Arc::new(new_wal))
+            };
+            old_wal.sealed.store(true, Ordering::SeqCst);
+            let hmac = *old_wal.last_hmac.lock();
+            deps.pending_sealed_wals
+                .lock()
+                .await
+                .push((old_wal.path().to_path_buf(), hmac));
+
+            if !old_memtable.is_empty() {
+                st.immutable_memtables.push(old_memtable);
+            }
+            (st.immutable_memtables.clone(), old_wal)
         };
-        old_wal.sealed.store(true, Ordering::SeqCst);
-        let hmac = *old_wal.last_hmac.lock();
-        deps.pending_sealed_wals
-            .lock()
-            .await
-            .push((old_wal.path().to_path_buf(), hmac));
 
-        if !old_memtable.is_empty() {
-            st.immutable_memtables.push(old_memtable);
-        }
-        (st.immutable_memtables.clone(), old_wal)
-    };
-
-    if !to_flush.is_empty() {
-        let floor_seq = deps.snapshot_registry.min_active_seqno();
-        let mut key_map: BTreeMap<Bytes, Vec<(Bytes, u64, u64)>> = BTreeMap::new();
-        for mt in &to_flush {
-            for (k, v, seq, tx) in mt.iter() {
-                let raw_seq = seq & !TOMBSTONE_BIT;
-                let tomb = (seq & TOMBSTONE_BIT) != 0;
-                if filter.decide(k.as_ref(), raw_seq, tomb) == Decision::Keep {
-                    key_map.entry(k).or_default().push((v, seq, tx));
-                }
-            }
-        }
-
-        if !key_map.is_empty() {
-            let count = deps.segment_counter.fetch_add(1, Ordering::Relaxed);
-            let seq = deps.next_seq_no.load(Ordering::Relaxed);
-            let sst_path =
-                deps.data_dir
-                    .join(format!("sst-{:020}-{:06}.sst", seq, count % 1_000_000));
-
-            let mut builder = SstableBuilder::create_with_vfs(
-                &sst_path,
-                deps.key_manager.clone(),
-                Arc::clone(deps.io.vfs()),
-            )
-            .await
-            .map_err(|e| ErasureError::Io(e.to_string()))?;
-
-            for (k, mut versions) in key_map {
-                versions.sort_by(|a, b| (b.1 & !TOMBSTONE_BIT).cmp(&(a.1 & !TOMBSTONE_BIT)));
-                let retained = retain_key_versions(versions, |(_, s, _)| *s, floor_seq);
-                for (v, s, tx) in retained {
-                    builder
-                        .add(&k, &v, s, tx)
-                        .await
-                        .map_err(|e| ErasureError::Io(e.to_string()))?;
+        if !to_flush.is_empty() {
+            let floor_seq = deps.snapshot_registry.min_active_seqno();
+            let mut key_map: BTreeMap<Bytes, Vec<(Bytes, u64, u64)>> = BTreeMap::new();
+            for mt in &to_flush {
+                for (k, v, seq, tx) in mt.iter() {
+                    let raw_seq = seq & !TOMBSTONE_BIT;
+                    let tomb = (seq & TOMBSTONE_BIT) != 0;
+                    if filter.decide(k.as_ref(), raw_seq, tomb) == Decision::Keep {
+                        key_map.entry(k).or_default().push((v, seq, tx));
+                    }
                 }
             }
 
-            builder
-                .finish()
+            if !key_map.is_empty() {
+                let count = deps.segment_counter.fetch_add(1, Ordering::Relaxed);
+                let seq = deps.next_seq_no.load(Ordering::Relaxed);
+                let sst_path =
+                    deps.data_dir
+                        .join(format!("sst-{:020}-{:06}.sst", seq, count % 1_000_000));
+
+                let mut builder = SstableBuilder::create_with_vfs(
+                    &sst_path,
+                    deps.key_manager.clone(),
+                    Arc::clone(deps.io.vfs()),
+                )
                 .await
                 .map_err(|e| ErasureError::Io(e.to_string()))?;
 
-            let reader = SstableReader::open_with_vfs(
-                &sst_path,
-                Arc::clone(&deps.block_cache),
-                deps.key_manager.clone(),
-                Arc::clone(deps.io.vfs()),
-            )
-            .await
-            .map_err(|e| ErasureError::Io(e.to_string()))?;
+                for (k, mut versions) in key_map {
+                    versions.sort_by(|a, b| (b.1 & !TOMBSTONE_BIT).cmp(&(a.1 & !TOMBSTONE_BIT)));
+                    let retained = retain_key_versions(versions, |(_, s, _)| *s, floor_seq);
+                    for (v, s, tx) in retained {
+                        builder
+                            .add(&k, &v, s, tx)
+                            .await
+                            .map_err(|e| ErasureError::Io(e.to_string()))?;
+                    }
+                }
 
-            let _catalog = deps.catalog_mutex.lock().await;
-            deps.manifest
-                .append(&ManifestEntry::Add {
-                    path: sst_path,
-                    max_tx: reader.metadata().max_tx_id,
-                })
+                builder
+                    .finish()
+                    .await
+                    .map_err(|e| ErasureError::Io(e.to_string()))?;
+
+                let reader = SstableReader::open_with_vfs(
+                    &sst_path,
+                    Arc::clone(&deps.block_cache),
+                    deps.key_manager.clone(),
+                    Arc::clone(deps.io.vfs()),
+                )
                 .await
                 .map_err(|e| ErasureError::Io(e.to_string()))?;
 
-            let mut st = deps.state.write().await;
-            let mut ssts = deps.sstables.write().await;
-            st.immutable_memtables
-                .retain(|mt| !to_flush.iter().any(|tf| Arc::ptr_eq(mt, tf)));
-            ssts.push(Arc::new(reader));
-            ssts.sort_by_key(|s| s.metadata().max_seq & !TOMBSTONE_BIT);
-            drop(ssts);
-            drop(st);
-            drop(_catalog);
-        } else {
-            let mut st = deps.state.write().await;
-            st.immutable_memtables
-                .retain(|mt| !to_flush.iter().any(|tf| Arc::ptr_eq(mt, tf)));
-        }
-    }
+                let _catalog = deps.catalog_mutex.lock().await;
+                deps.manifest
+                    .append(&ManifestEntry::Add {
+                        path: sst_path,
+                        max_tx: reader.metadata().max_tx_id,
+                    })
+                    .await
+                    .map_err(|e| ErasureError::Io(e.to_string()))?;
 
-    // Alle versiegelten WAL-Dateien (inkl. der soeben rotierten) über Pending-Delete entsorgen.
-    let active_wal_path = deps.wal.read().await.path().to_path_buf();
-    let mut paths_to_delete = Vec::new();
-    {
-        let mut psw = deps.pending_sealed_wals.lock().await;
-        for (wal_path, _) in psw.drain(..) {
-            if wal_path != active_wal_path {
-                let uuid_sidecar = PathBuf::from(format!("{}.uuid", wal_path.display()));
-                paths_to_delete.push(wal_path);
-                paths_to_delete.push(uuid_sidecar);
+                let mut st = deps.state.write().await;
+                let mut ssts = deps.sstables.write().await;
+                st.immutable_memtables
+                    .retain(|mt| !to_flush.iter().any(|tf| Arc::ptr_eq(mt, tf)));
+                ssts.push(Arc::new(reader));
+                ssts.sort_by_key(|s| s.metadata().max_seq & !TOMBSTONE_BIT);
+                drop(ssts);
+                drop(st);
+                drop(_catalog);
+            } else {
+                let mut st = deps.state.write().await;
+                st.immutable_memtables
+                    .retain(|mt| !to_flush.iter().any(|tf| Arc::ptr_eq(mt, tf)));
             }
         }
-    }
-    let _trunc = old_wal.truncate_lock.lock().await;
-    if !paths_to_delete.is_empty() {
-        pending.remove_after_commit(&paths_to_delete).await?;
-    }
-    drop(_trunc);
 
-    Ok((dropped, freed))
+        // Alle versiegelten WAL-Dateien (inkl. der soeben rotierten) über Pending-Delete entsorgen.
+        let active_wal_path = deps.wal.read().await.path().to_path_buf();
+        let mut paths_to_delete = Vec::new();
+        {
+            let mut psw = deps.pending_sealed_wals.lock().await;
+            for (wal_path, _) in psw.drain(..) {
+                if wal_path != active_wal_path {
+                    let uuid_sidecar = PathBuf::from(format!("{}.uuid", wal_path.display()));
+                    paths_to_delete.push(wal_path);
+                    paths_to_delete.push(uuid_sidecar);
+                }
+            }
+        }
+        let _trunc = old_wal.truncate_lock.lock().await;
+        if !paths_to_delete.is_empty() {
+            pending.remove_after_commit(&paths_to_delete).await?;
+        }
+        drop(_trunc);
+
+        Ok((dropped, freed))
+    })
+    .await
 }
 
 /// Gate-umgehender Leser für aktive Layer-Purger, strikt auf den Scope beschränkt (§7.7).

@@ -897,11 +897,14 @@ impl LsmStorage {
     }
 
     pub async fn rollback_to_tx(&self, target_tx: TxId) -> Result<()> {
-        let _commit_lock = self.commit_mutex.lock().await;
-        let commit_guard = CommitGuard {
-            _lock: &_commit_lock,
-        };
-        self.rollback_to_tx_locked(target_tx, &commit_guard).await
+        crate::lsm::lock_order::operation(async move {
+            let _commit_lock = self.commit_mutex.lock().await;
+            let commit_guard = CommitGuard {
+                _lock: &_commit_lock,
+            };
+            self.rollback_to_tx_locked(target_tx, &commit_guard).await
+        })
+        .await
     }
 
     pub(super) async fn rollback_to_tx_locked(

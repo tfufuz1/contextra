@@ -34,22 +34,17 @@ impl ReferenceModel {
         Self::default()
     }
 
+    // Ohne Zusammenfassen je Schlüssel: der Store vergibt jeder gepufferten Operation eine
+    // eigene Sequenznummer (`assign_commit_sequences`).
     fn put_uncommitted(&mut self, tx_id: u64, key: Vec<u8>, val: Vec<u8>) {
-        let entry = self.active_txs.entry(tx_id).or_default();
-        if let Some(pos) = entry.iter().position(|(k, _)| k == &key) {
-            entry[pos] = (key, Some(val));
-        } else {
-            entry.push((key, Some(val)));
-        }
+        self.active_txs
+            .entry(tx_id)
+            .or_default()
+            .push((key, Some(val)));
     }
 
     fn delete_uncommitted(&mut self, tx_id: u64, key: Vec<u8>) {
-        let entry = self.active_txs.entry(tx_id).or_default();
-        if let Some(pos) = entry.iter().position(|(k, _)| k == &key) {
-            entry[pos] = (key, None);
-        } else {
-            entry.push((key, None));
-        }
+        self.active_txs.entry(tx_id).or_default().push((key, None));
     }
 
     fn delete_prefix_uncommitted(
@@ -58,13 +53,8 @@ impl ReferenceModel {
         _prefix: &[u8],
         matching_committed_keys: &[Vec<u8>],
     ) {
-        let entry = self.active_txs.entry(tx_id).or_default();
         for k in matching_committed_keys {
-            if let Some(pos) = entry.iter().position(|(staged_k, _)| staged_k == k) {
-                entry[pos] = (k.clone(), None);
-            } else {
-                entry.push((k.clone(), None));
-            }
+            self.delete_uncommitted(tx_id, k.clone());
         }
     }
 
