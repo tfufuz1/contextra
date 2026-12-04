@@ -110,7 +110,7 @@ async fn test_mixed_v3_and_v4_sstables_in_same_store() {
         let mut builder_v4 = SstableBuilder::create(&v4_path)
             .await
             .expect("create v4 builder");
-        // Default format_version is 4
+        builder_v4.set_format_version(4);
         for i in 50..150 {
             let k = format!("shared_key_{:04}", i);
             let v = format!("v4_val_{:04}", i);
@@ -161,7 +161,7 @@ async fn test_compaction_simulation_mixed_v3_v4_merges_to_v4() {
     let reader_v3 = SstableReader::open(&v3_path, bc.clone()).await.unwrap();
     assert_eq!(reader_v3.format_version, 3);
 
-    // Merge v3 entries into a new v4 SSTable
+    // Merge v3 entries into a new SSTable of the current format
     let entries_v3 = reader_v3.iter().await.unwrap();
     let mut builder_v4 = SstableBuilder::create(&output_v4_path).await.unwrap();
     for (k, v, seq) in entries_v3 {
@@ -169,9 +169,9 @@ async fn test_compaction_simulation_mixed_v3_v4_merges_to_v4() {
     }
     builder_v4.finish().await.unwrap();
 
-    // Verify compacted SSTable is format v4 and contains identical data
+    // Verify compacted SSTable is the current format and contains identical data
     let reader_compacted = SstableReader::open(&output_v4_path, bc).await.unwrap();
-    assert_eq!(reader_compacted.format_version, 4);
+    assert_eq!(reader_compacted.format_version, 5);
 
     let k1 = reader_compacted.get(b"k1").await.unwrap().unwrap();
     assert_eq!(k1.0.as_ref(), b"v3_val1");

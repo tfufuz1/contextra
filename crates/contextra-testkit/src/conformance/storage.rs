@@ -169,9 +169,9 @@ where
                 format!("expected 3 items, got {}", res.len()),
             ));
         }
-        let k0 = res.first().map(|(k, _)| k.as_slice());
-        let k1 = res.get(1).map(|(k, _)| k.as_slice());
-        let k2 = res.get(2).map(|(k, _)| k.as_slice());
+        let k0 = res.first().map(|(k, _)| k.as_ref());
+        let k1 = res.get(1).map(|(k, _)| k.as_ref());
+        let k2 = res.get(2).map(|(k, _)| k.as_ref());
         if k0 != Some(b"prefix:a".as_slice())
             || k1 != Some(b"prefix:b".as_slice())
             || k2 != Some(b"prefix:c".as_slice())
@@ -202,7 +202,7 @@ where
                 ))
             }
         };
-        let first_k = res_t1.first().map(|(k, _)| k.as_slice());
+        let first_k = res_t1.first().map(|(k, _)| k.as_ref());
         if res_t1.len() != 1 || first_k != Some(b"t1:k1".as_slice()) {
             return Err(ConformanceFailure::new(
                 suite,
@@ -287,10 +287,7 @@ where
     {
         let engine = factory().await;
         let tx1 = TxId::new(60);
-        let batch = vec![
-            (b"b:1".to_vec(), b"v1".to_vec()),
-            (b"b:2".to_vec(), b"v2".to_vec()),
-        ];
+        let batch = vec![("b:1".into(), "v1".into()), ("b:2".into(), "v2".into())];
         if let Err(e) = engine.put_batch(tx1, &batch).await {
             return Err(ConformanceFailure::new(
                 suite,

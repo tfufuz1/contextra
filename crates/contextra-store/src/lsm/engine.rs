@@ -13,6 +13,7 @@ use crate::wal::KeyManager;
 use crate::wal::Wal;
 use bytes::Bytes;
 use contextra_mvcc::{SnapshotRegistry, TxBuffer};
+use contextra_ports::KvPair;
 use contextra_ports::{ResourceTracker, StorageEngine};
 use contextra_types::{ContextraError, Result, TxId};
 use std::collections::BTreeMap;
@@ -470,11 +471,7 @@ impl LsmStorage {
     ///
     /// Evaluates `snapshot_seq = last_applied_seq` ONCE, scans all matching entries, and registers
     /// each scanned key in transaction `tx_id`'s `ReadSet`.
-    pub async fn scan_prefix_tracked(
-        &self,
-        tx_id: TxId,
-        prefix: &[u8],
-    ) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
+    pub async fn scan_prefix_tracked(&self, tx_id: TxId, prefix: &[u8]) -> Result<Vec<KvPair>> {
         read::scan_prefix_tracked(self, tx_id, prefix).await
     }
 

@@ -298,7 +298,7 @@ pub async fn block_max_wand_search<S: StorageEngine>(
         .collect::<Vec<u8>>();
     let active_tbs_entries = storage.scan_prefix_at(&tbs_global_prefix, seq).await?;
     for (tbs_key, _) in &active_tbs_entries {
-        tbs_cache.insert(tbs_key.clone(), true);
+        tbs_cache.insert(tbs_key.to_vec(), true);
     }
 
     // Retrieve posting lists for all query terms
@@ -789,20 +789,20 @@ mod tests {
             _start: std::ops::Bound<&'a [u8]>,
             _end: std::ops::Bound<&'a [u8]>,
             _: Option<usize>,
-        ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+        ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
             Box::pin(async move { Ok(Vec::new()) })
         }
         fn scan_prefix<'a>(
             &'a self,
             prefix: &'a [u8],
-        ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+        ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
             Box::pin(async move { self.scan_prefix_at(prefix, u64::MAX).await })
         }
         fn scan_prefix_at<'a>(
             &'a self,
             prefix: &'a [u8],
             seq_no: u64,
-        ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+        ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
             Box::pin(async move {
                 let store = self.store.read();
                 let mut results = Vec::new();
@@ -812,7 +812,10 @@ mod tests {
                             let raw_seq = v_seq & !contextra_types::TOMBSTONE_BIT;
                             if raw_seq <= seq_no {
                                 if (v_seq & contextra_types::TOMBSTONE_BIT) == 0 {
-                                    results.push((k.clone(), val.clone()));
+                                    results.push((
+                                        bytes::Bytes::copy_from_slice(k),
+                                        bytes::Bytes::copy_from_slice(val),
+                                    ));
                                 }
                                 break;
                             }

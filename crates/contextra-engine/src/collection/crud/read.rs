@@ -110,7 +110,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         };
 
         let mut results = Vec::new();
-        let mut cursor: Option<Vec<u8>> = None;
+        let mut cursor: Option<bytes::Bytes> = None;
         const BATCH_SIZE: usize = 1000;
 
         loop {
@@ -201,7 +201,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         };
 
         let mut results = Vec::new();
-        let mut cursor: Option<Vec<u8>> = None;
+        let mut cursor: Option<bytes::Bytes> = None;
         const BATCH_SIZE: usize = 1000;
 
         loop {

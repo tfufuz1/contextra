@@ -433,6 +433,14 @@ Gate je Paket: `./scripts/verify.sh -p contextra-vector` (+ `--nextest`), zusät
 - Neuer Bench `hnsw_bench` Gruppe `hnsw_search_concurrent` (1/2/4/8 Threads, 10k×128 geclustert); Vorher/Nachher über `--save-baseline`/`--baseline`.
 - `verify.sh -p contextra-vector` **Exit 0**: Lib 86/86, Integration 155/155, übrige Binaries grün. Nicht gelaufen: `--all-features`, `--features docid-128`, Loom, Miri, Fuzz.
 
+### 9.1b Nachtrag: WP-V02 Schritt 3 (`OpenMode`, Headerlänge aus Versionsfeld)
+
+- Rot zuerst: `tests/mmap_open_mode_test.rs` (9 Tests); 7 rot gegen die API-Hülle mit altem Verhalten. Befunde: V4-Datei mit `nodes_offset` innerhalb des Headers öffnete **erfolgreich**; historisches V2-Layout (76 B Felder + 4 B Füllung, Knoten ab 80) las NodeRecord-Bytes als `sq8_bias_variance`; Layoutfehler kamen als `Io`-Text.
+- `HnswHeader::encoded_len`: V1 = 64, V2 = 84 bei `nodes_offset ≥ 84` sonst 76, V3 = 84, V4 = 85. Die Fallback-Kette `SIZE/84/76/64` ist entfernt; kürzere Datei ⇒ `Corrupt{Header, Truncated}`.
+- `OpenMode::Fast` = Trailer-Rahmen (`verify_v3_trailer_frame`, O(1)); `Full` = zusätzlich BLAKE3. `open()` bleibt `Full`, `load_mmap` unverändert `Full`. Header-CRC aus §3 existiert im Format nicht; sie einzuführen wäre eine Formatänderung (Regel 3) und ist nicht Teil dieses Schritts.
+- `validate_layout` vor jedem Slice: `HeaderSize` (Knoten im Header), `OffsetOrder` (`connections` vor Knotenende; V2/V3 weiterhin `DocIdWidth`), `SectionBounds` (Knoten, `connections`, Kalibrierung über Nutzdatenende).
+- Messung `hnsw_bench` Gruppe `mmap_open` (synthetische V4-Datei 100k × 128 f32, 54 MB, Seitencache warm, Host-Last ≈ 5): `open_100k_fast` 49 µs (Gate ≤ 5 ms erfüllt), `open_100k_full` 65 ms ≈ 800 MiB/s. Linearität nur aus der Durchsatzzahl abgeleitet, nicht über mehrere Größen gemessen.
+
 ### 9.2 Korrekturbedarf an Rev. 10 (nur Stichproben geprüft)
 
 - Bestätigt: V-04 (`search_adaptive_with_stats`), V-05 (Suche liest die Maske nicht), V-06 (rohes `sync_all`).

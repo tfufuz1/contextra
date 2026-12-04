@@ -204,7 +204,7 @@ pub(super) async fn delete_prefix(storage: &LsmStorage, tx_id: TxId, prefix: &[u
         .scan_prefix(prefix)
         .await?
         .into_iter()
-        .map(|(key, _)| key)
+        .map(|(key, _)| key.to_vec())
         .filter(|key| !gate_active || !gate.check(key).is_blocked())
         .collect();
     storage.delete_many(tx_id, matching_keys).await

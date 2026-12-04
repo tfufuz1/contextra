@@ -95,7 +95,7 @@ impl StorageEngine for BuggyDeleteStorageEngine {
     fn scan_prefix<'a>(
         &'a self,
         prefix: &'a [u8],
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         self.0.scan_prefix(prefix)
     }
 
@@ -104,7 +104,7 @@ impl StorageEngine for BuggyDeleteStorageEngine {
         start: std::ops::Bound<&'a [u8]>,
         end: std::ops::Bound<&'a [u8]>,
         limit: Option<usize>,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         self.0.scan(start, end, limit)
     }
 }

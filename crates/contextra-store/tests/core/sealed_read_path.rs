@@ -1,0 +1,156 @@
+//! Lesepfad versiegelter SSTables (`WP-P2`, `INV-SEAL-1`): kein Blocking-Pool, Zero-Copy-Map,
+//! Freigabe der Abbildung, `multi_get_at` gleich Einzelzugriffen.
+
+use contextra_ports::StorageEngine;
+use contextra_store::lsm::{LsmConfig, LsmStorage};
+use contextra_store::sstable::{BlockCache, SstableBuilder, SstableReader};
+use contextra_types::TxId;
+use std::path::Path;
+use std::sync::mpsc;
+use std::sync::Arc;
+use std::time::Duration;
+use tempfile::TempDir;
+
+fn key(i: usize) -> Vec<u8> {
+    format!("sealed-key-{i:05}").into_bytes()
+}
+
+async fn build(path: &Path, n: usize) {
+    let mut builder = SstableBuilder::create(path).await.expect("create");
+    for i in 0..n {
+        builder
+            .add(&key(i), &[7u8; 128], i as u64 + 1, 1)
+            .await
+            .expect("add");
+    }
+    builder.finish().await.expect("finish");
+}
+
+#[test]
+fn read_path_sources_never_use_the_blocking_pool() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/sstable");
+    for file in ["reader.rs", "reader_ext.rs", "stream.rs"] {
+        let text = std::fs::read_to_string(src.join(file)).expect("source");
+        let hits = text
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//") && l.contains("spawn_blocking"))
+            .count();
+        assert_eq!(hits, 0, "{file} uses spawn_blocking");
+    }
+}
+
+/// Laufzeitnachweis: Der einzige Blocking-Thread ist belegt; Öffnen, Punktzugriff,
+/// Scan und Stream müssen trotzdem fertig werden.
+#[test]
+fn reads_complete_while_the_blocking_pool_is_saturated() {
+    let dir = TempDir::new().expect("tmp");
+    let path = dir.path().join("t.sst");
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()
+        .expect("runtime");
+    rt.block_on(async {
+        build(&path, 2_000).await;
+        let (release, parked) = mpsc::channel::<()>();
+        let blocker = tokio::task::spawn_blocking(move || parked.recv());
+
+        let reads = async {
+            let cache = Arc::new(BlockCache::new(1));
+            let reader = Arc::new(SstableReader::open(&path, cache).await.expect("open"));
+            assert!(reader.is_memory_mapped());
+            assert!(reader.get(&key(1_234)).await.expect("get").is_some());
+            let all = reader
+                .scan_range(std::ops::Bound::Unbounded, std::ops::Bound::Unbounded)
+                .await
+                .expect("scan");
+            assert_eq!(all.len(), 2_000);
+            let mut stream = reader.stream().await.expect("stream");
+            let mut streamed = Vec::new();
+            while let Some((k, v, ..)) = stream.next().await.expect("next") {
+                streamed.push((k, v));
+            }
+            let scanned: Vec<_> = all.into_iter().map(|(k, v, ..)| (k, v)).collect();
+            assert_eq!(streamed, scanned);
+        };
+        let finished = tokio::time::timeout(Duration::from_secs(30), reads).await;
+        release.send(()).expect("release");
+        blocker.await.expect("join").expect("recv");
+        finished.expect("read path waited for the blocking pool");
+    });
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn dropping_the_last_reader_releases_the_mapping() {
+    let dir = TempDir::new().expect("tmp");
+    let path = dir.path().join("released-after-drop.sst");
+    build(&path, 500).await;
+    let mapped = || {
+        std::fs::read_to_string("/proc/self/maps")
+            .expect("maps")
+            .contains("released-after-drop.sst")
+    };
+    let cache = Arc::new(BlockCache::new(1 << 20));
+    let reader = SstableReader::open(&path, Arc::clone(&cache))
+        .await
+        .expect("open");
+    let value = reader.get(&key(3)).await.expect("get").expect("hit");
+    drop(value);
+    assert!(!cache.is_empty() && mapped());
+    drop(reader);
+    assert_eq!(cache.len(), 0, "cached slices must go with the reader");
+    assert!(!mapped(), "mapping still alive after the last reader");
+}
+
+#[tokio::test]
+async fn multi_get_at_matches_individual_reads() {
+    let dir = TempDir::new().expect("tmp");
+    let store = LsmStorage::new(LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..Default::default()
+    })
+    .await
+    .expect("open");
+    let mut tx = 1u64;
+    let mut commit = |ids: Vec<usize>, delete: bool| {
+        let tx_id = TxId::new(tx);
+        tx += 1;
+        let store = &store;
+        async move {
+            for i in ids {
+                if delete {
+                    store.delete(tx_id, &key(i)).await.expect("delete");
+                } else {
+                    let value = format!("v{i}-{}", tx_id.0);
+                    store
+                        .put(tx_id, &key(i), value.as_bytes())
+                        .await
+                        .expect("put");
+                }
+            }
+            store.commit(tx_id).await.expect("commit");
+        }
+    };
+    commit((0..100).collect(), false).await;
+    store.force_flush().await.expect("flush 1");
+    commit((0..100).step_by(3).collect(), false).await;
+    commit((0..100).step_by(7).collect(), true).await;
+    store.force_flush().await.expect("flush 2");
+    let old_seq = store.last_seq_no().await.expect("seq");
+    commit((0..100).step_by(5).collect(), false).await; // bleibt in der MemTable
+
+    // Unsortiert, mit Duplikaten und fehlenden Schlüsseln.
+    let owned: Vec<Vec<u8>> = [99, 0, 7, 7, 15, 3, 500, 42, 35, 1]
+        .into_iter()
+        .map(key)
+        .collect();
+    let keys: Vec<&[u8]> = owned.iter().map(Vec::as_slice).collect();
+    for seq in [old_seq, store.last_seq_no().await.expect("seq")] {
+        let batch = store.multi_get_at(&keys, seq).await.expect("multi_get_at");
+        assert_eq!(batch.len(), keys.len());
+        for (k, got) in keys.iter().zip(batch) {
+            assert_eq!(got, store.get_at_seq(k, seq).await.expect("get"));
+        }
+    }
+}

@@ -197,5 +197,84 @@ fn bench_hnsw_search_concurrent(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_hnsw_hot_paths, bench_hnsw_search_concurrent);
+/// Synthetische, gültige V4-Datei: `nodes` Knoten mit `dim`-dimensionalen f32-Vektoren und je einer
+/// leeren Layer-0-Liste. Der Inhalt spielt für die Öffnungskosten keine Rolle, nur die Dateigröße.
+fn write_synthetic_v4(path: &std::path::Path, nodes: u64, dim: u32) {
+    use contextra_vector::persistence::{HnswHeader, NodeRecord};
+    let header_len = HnswHeader::SIZE as u64;
+    let rec = NodeRecord::SIZE as u64;
+    let vec_bytes = u64::from(dim) * 4;
+    let conn_bytes = 5u64;
+    let vectors_offset = header_len + nodes * rec;
+    let connections_offset = vectors_offset + nodes * vec_bytes;
+    let header = HnswHeader::new_v4_with_bias(
+        dim,
+        16,
+        0,
+        0,
+        0.0,
+        0.0,
+        nodes,
+        0,
+        header_len,
+        connections_offset,
+        1,
+        0,
+        0,
+        0.0,
+        0.0,
+    );
+    let total = connections_offset + nodes * conn_bytes;
+    let mut bytes = Vec::with_capacity(usize::try_from(total).unwrap() + 48);
+    bytes.extend_from_slice(&header.to_bytes());
+    for i in 0..nodes {
+        let record = NodeRecord {
+            doc_id: i.into(),
+            max_layer: 0,
+            vector_offset: vectors_offset + i * vec_bytes,
+            connections_offset: connections_offset + i * conn_bytes,
+        };
+        bytes.extend_from_slice(&record.to_bytes());
+    }
+    for i in 0..nodes * u64::from(dim) {
+        bytes.extend_from_slice(&((i % 97) as f32).to_le_bytes());
+    }
+    for _ in 0..nodes {
+        bytes.push(1);
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+    }
+    let len = bytes.len() as u64;
+    let hash = blake3::hash(&bytes);
+    bytes.extend_from_slice(&0x5633_6D48_534E_5357u64.to_le_bytes());
+    bytes.extend_from_slice(&len.to_le_bytes());
+    bytes.extend_from_slice(hash.as_bytes());
+    std::fs::write(path, bytes).unwrap();
+}
+
+/// WP-V02 Messung `open_100k_fast`: `Fast` liest nur Header und Trailer (Ziel ≤ 5 ms),
+/// `Full` hasht die ganze Datei (linear in der Dateigröße). 100k × 128 f32 ≈ 54 MB.
+fn bench_mmap_open(c: &mut Criterion) {
+    use contextra_vector::persistence::{MmapIndex, OpenMode};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("open_100k.hnsw");
+    write_synthetic_v4(&path, 100_000, 128);
+    let file_len = std::fs::metadata(&path).unwrap().len();
+
+    let mut group = c.benchmark_group("mmap_open");
+    group.throughput(Throughput::Bytes(file_len));
+    group.bench_function("open_100k_fast", |b| {
+        b.iter(|| black_box(MmapIndex::open_with(&path, OpenMode::Fast).unwrap()));
+    });
+    group.bench_function("open_100k_full", |b| {
+        b.iter(|| black_box(MmapIndex::open_with(&path, OpenMode::Full).unwrap()));
+    });
+    group.finish();
+}
+
+criterion_group!(
+    benches,
+    bench_hnsw_hot_paths,
+    bench_hnsw_search_concurrent,
+    bench_mmap_open
+);
 criterion_main!(benches);

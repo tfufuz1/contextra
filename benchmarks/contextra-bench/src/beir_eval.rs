@@ -273,7 +273,17 @@ pub async fn run_beir_eval(
     let db = Contextra::open_with_config(db_path, db_cfg).await?;
     let col = db.collection(&format!("beir_{}", dataset_name)).await?;
 
-    let dummy_vec = vec![0.0f32; 768];
+    // Die Collection verlangt einen Nicht-Null-Vektor. Er ist fuer alle Dokumente gleich und wird
+    // bei der reinen Textsuche nicht abgefragt.
+    let mut dummy_vec = vec![0.0f32; 768];
+    if let Some(first) = dummy_vec.first_mut() {
+        *first = 1.0;
+    }
+    if use_hybrid {
+        anyhow::bail!(
+            "Hybrid-Evaluation braucht echte Embeddings; Platzhaltervektoren messen nichts"
+        );
+    }
     let mut batch = Vec::new();
 
     for doc in corpus {
@@ -306,16 +316,7 @@ pub async fn run_beir_eval(
         let relevant_set: HashSet<String> = q.relevant_docs.iter().cloned().collect();
         let start = Instant::now();
 
-        let search_res = if use_hybrid {
-            col.query()
-                .text(&q.query)
-                .embedding(&dummy_vec)
-                .k(100)
-                .execute()
-                .await?
-        } else {
-            col.query().text(&q.query).k(100).execute().await?
-        };
+        let search_res = col.query().text(&q.query).k(100).execute().await?;
 
         let elapsed_us = start.elapsed().as_micros() as u64;
         let _ = hist.record(elapsed_us.max(1));

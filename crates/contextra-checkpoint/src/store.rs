@@ -713,7 +713,8 @@ impl<S: contextra_ports::StorageEngine> PersistentCheckpointStore<S> {
     /// 5. Aufsteigend nach Sequenznummer sortiert zurückgeben.
     pub async fn list_checkpoints(&self) -> Result<Vec<CheckpointMeta>> {
         let prefix = format!("{}:checkpoint:", self.namespace);
-        let entries: Vec<(Vec<u8>, Vec<u8>)> = self.storage.scan_prefix(prefix.as_bytes()).await?;
+        let entries: Vec<contextra_ports::KvPair> =
+            self.storage.scan_prefix(prefix.as_bytes()).await?;
 
         let mut result = Vec::with_capacity(entries.len());
         for (key_bytes, value_bytes) in entries {

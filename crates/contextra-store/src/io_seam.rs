@@ -175,7 +175,7 @@ impl StoreIo {
         if !self.real_fs {
             return Ok(None);
         }
-        real_fs::open_mmap_source(path).map(Some)
+        RealFs.open_sealed_source(path)
     }
 
     /// Returns a reference to the inner `Vfs`.

@@ -85,7 +85,7 @@ async fn test_noncontiguous_compaction_shadowing_overwrite() -> Result<()> {
 
     let prefix_res = storage.scan_prefix(b"a_target_key").await?;
     assert_eq!(prefix_res.len(), 1);
-    assert_eq!(prefix_res[0].1, val_v2);
+    assert_eq!(prefix_res[0].1.as_ref(), val_v2);
 
     Ok(())
 }

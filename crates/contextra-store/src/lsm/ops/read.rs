@@ -3,11 +3,11 @@
 //! Sucht Schluessel hierarchisch: Aktive MemTable -> Immutable MemTables -> L0..LN SSTables.
 
 use super::super::engine::LsmStorage;
-use super::super::scan::{check_in_range, SstableScanMode};
+use super::super::scan::{ScanMode, ScanPage, ScanRequest};
 use super::super::validate_key;
 use bytes::Bytes;
 use contextra_ports::gate::ReadGate;
-use contextra_ports::StorageEngine;
+use contextra_ports::{KvPair, StorageEngine};
 use contextra_types::{Result, TOMBSTONE_BIT};
 use std::sync::atomic::Ordering;
 
@@ -31,10 +31,6 @@ pub(crate) async fn get_tracked(
 /// `min(snapshot_seq, storage.last_applied_seq.load(Ordering::Acquire))`, captured *before* reading.
 /// Registrieren eines Werts, der nicht größer ist als der tatsächlich gelesene, ist konservativ (im Zweifel ein Konflikt, nie ein übersehener).
 /// Reading semantics remain unchanged and continue to query `storage.get_at_seq(key, snapshot_seq)`.
-///
-/// # Hinweis zu Phantomschutz
-/// Note: `scan_prefix_tracked` currently does not offer phantom protection; phantom protection is
-/// handled in a separate task.
 pub(crate) async fn get_at_seq_tracked(
     storage: &LsmStorage,
     tx_id: contextra_types::TxId,
@@ -54,13 +50,18 @@ pub(crate) async fn scan_prefix_tracked(
     storage: &LsmStorage,
     tx_id: contextra_types::TxId,
     prefix: &[u8],
-) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
+) -> Result<Vec<KvPair>> {
     let snapshot_seq = storage.last_applied_seq.load(Ordering::Acquire);
+    // Vor dem Lesen: ein später eingefügter Schlüssel unter `prefix` ist ein Konflikt
+    // (Phantomschutz), auch wenn der Scan nichts liefert.
+    storage
+        .tx_buffer
+        .register_prefix(tx_id, prefix.to_vec(), snapshot_seq);
     let results = storage.scan_prefix_at(prefix, snapshot_seq).await?;
     for (k, _) in &results {
         storage
             .tx_buffer
-            .register_read(tx_id, k.clone(), snapshot_seq);
+            .register_read(tx_id, k.to_vec(), snapshot_seq);
     }
     Ok(results)
 }
@@ -165,18 +166,109 @@ pub(super) async fn get_at_seq(
                 return Ok(None);
             }
             tracing::debug!("LsmStorage::get_at_seq MATCH found in SSTable");
-            return Ok(Some(val));
+            // Eine Kopie je Treffer: Aufrufer, die den Wert behalten, dürfen keine
+            // (womöglich schon gelöschte) SSTable gemappt halten.
+            return Ok(Some(Bytes::copy_from_slice(&val)));
         }
     }
 
     Ok(None)
 }
 
-pub(super) async fn scan_prefix(
+/// Bündel-Punktzugriff (`D-42`): ein MemTable-Pass, danach je SSTable ein Pass über die
+/// noch offenen Schlüssel in Sortierreihenfolge (Bloom → Index → Block). Ergebnis je
+/// Schlüssel identisch zu [`get_at_seq`] am selben Snapshot.
+pub(super) async fn multi_get_at(
     storage: &LsmStorage,
-    prefix: &[u8],
-) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
+    keys: &[&[u8]],
+    seq_no: u64,
+) -> Result<Vec<Option<Bytes>>> {
+    for key in keys {
+        validate_key(key)?;
+    }
+    storage.compaction_engine.record_read_op();
+    let snapshot_tx = storage.last_committed_tx.load(Ordering::Acquire);
+    let (memtable, immutable_memtables) = {
+        let state = storage.state.read().await;
+        (
+            std::sync::Arc::clone(&state.memtable),
+            state.immutable_memtables.clone(),
+        )
+    };
+    let gate = storage.erasure.gate_ref();
+    let gate_active = gate.is_active();
+    // Tombstone oder Löschsperre ⇒ `None`; beides beendet die Suche für den Schlüssel.
+    let visible = |key: &[u8], val: &[u8], seq: u64| {
+        let blocked = gate_active
+            && gate
+                .check_version(key, contextra_types::Seq(seq & !TOMBSTONE_BIT))
+                .is_blocked();
+        ((seq & TOMBSTONE_BIT) == 0 && !blocked).then(|| Bytes::copy_from_slice(val))
+    };
+
+    let mut results: Vec<Option<Bytes>> = vec![None; keys.len()];
+    let mut pending: Vec<(usize, &[u8])> = keys.iter().copied().enumerate().collect();
+    pending.sort_by(|a, b| a.1.cmp(b.1));
+
+    let mut set = |idx: usize, value: Option<Bytes>| {
+        if let Some(slot) = results.get_mut(idx) {
+            *slot = value;
+        }
+    };
+
+    pending.retain(|&(idx, key)| {
+        let hit = memtable.get_at_seq(key, seq_no, snapshot_tx).or_else(|| {
+            immutable_memtables
+                .iter()
+                .rev()
+                .find_map(|mt| mt.get_at_seq(key, seq_no, snapshot_tx))
+        });
+        match hit {
+            Some((val, seq, _tx)) => {
+                set(idx, visible(key, &val, seq));
+                false
+            }
+            None => true,
+        }
+    });
+
+    if !pending.is_empty() {
+        let sstables = storage.sstables.read().await.clone();
+        for sst in sstables.iter().rev() {
+            if pending.is_empty() {
+                break;
+            }
+            if (sst.metadata().min_tx_id < contextra_types::TxId::INTERNAL_BASE
+                && snapshot_tx < sst.metadata().min_tx_id)
+                || seq_no < sst.metadata().min_seq
+            {
+                continue;
+            }
+            let mut still_open = Vec::with_capacity(pending.len());
+            for &(idx, key) in &pending {
+                match sst.get_at_sync(key, seq_no, snapshot_tx)? {
+                    Some((val, seq, _tx)) => set(idx, visible(key, &val, seq)),
+                    None => still_open.push((idx, key)),
+                }
+            }
+            pending = still_open;
+        }
+    }
+
+    Ok(results)
+}
+
+pub(super) async fn scan_prefix(storage: &LsmStorage, prefix: &[u8]) -> Result<Vec<KvPair>> {
     storage.scan_prefix_at(prefix, u64::MAX).await
+}
+
+pub(super) async fn scan(
+    storage: &LsmStorage,
+    start: std::ops::Bound<&[u8]>,
+    end: std::ops::Bound<&[u8]>,
+    limit: Option<usize>,
+) -> Result<Vec<KvPair>> {
+    scan_bytes(storage, start, end, limit).await
 }
 
 pub(super) async fn scan_prefix_bounded(
@@ -184,87 +276,44 @@ pub(super) async fn scan_prefix_bounded(
     prefix: &[u8],
     limit: usize,
     cursor: Option<&[u8]>,
-) -> Result<(Vec<(Vec<u8>, Vec<u8>)>, Option<Vec<u8>>)> {
-    let cur_bytes = cursor.map(Bytes::copy_from_slice);
-
-    let map = storage
-        .collect_visible_entries(
-            SstableScanMode::Prefix(prefix),
-            |k, _raw_seq, _tx| {
-                if let Some(cb) = cursor {
-                    if k <= cb {
-                        return false;
-                    }
-                }
-                k.starts_with(prefix)
-            },
-            true,
-            None,
-            "scan_prefix_bounded()",
-        )
+) -> Result<(Vec<KvPair>, Option<Bytes>)> {
+    let page = storage
+        .merge_visible(ScanRequest {
+            mode: ScanMode::Prefix(prefix),
+            cursor,
+            max_seq: u64::MAX,
+            limit: Some(limit),
+            probe_more: true,
+            context: "scan_prefix_bounded()",
+        })
         .await?;
+    Ok(with_next_cursor(page))
+}
 
-    // Cursor-Bound ableiten für den Paginierungs-Iterator
-    let range_bound = match &cur_bytes {
-        Some(cb) => std::ops::Bound::Excluded(cb.clone()),
-        None => std::ops::Bound::Unbounded,
-    };
-
-    let mut results = Vec::new();
-    let mut iter = map.range((range_bound, std::ops::Bound::Unbounded));
-
-    for (k, (v, seq)) in iter.by_ref() {
-        if (seq & TOMBSTONE_BIT) == 0 {
-            results.push((k.to_vec(), v.to_vec()));
-            if results.len() == limit {
-                break;
-            }
-        }
-    }
-
-    let next_cursor = if results.len() == limit {
-        let mut has_more = false;
-        for (_k, (_v, seq)) in iter {
-            if (seq & TOMBSTONE_BIT) == 0 {
-                has_more = true;
-                break;
-            }
-        }
-        if has_more {
-            results.last().map(|(k, _)| k.clone())
-        } else {
-            None
-        }
-    } else {
-        None
-    };
-
-    Ok((results, next_cursor))
+fn with_next_cursor(page: ScanPage) -> (Vec<KvPair>, Option<Bytes>) {
+    let next = page
+        .has_more
+        .then(|| page.entries.last().map(|(k, _)| k.clone()))
+        .flatten();
+    (page.entries, next)
 }
 
 pub(super) async fn scan_prefix_at(
     storage: &LsmStorage,
     prefix: &[u8],
     seq_no: u64,
-) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
-    let map = storage
-        .collect_visible_entries(
-            SstableScanMode::Prefix(prefix),
-            |k, raw_seq, _tx| raw_seq <= seq_no && k.starts_with(prefix),
-            false,
-            None,
-            "scan_prefix_at()",
-        )
+) -> Result<Vec<KvPair>> {
+    let page = storage
+        .merge_visible(ScanRequest {
+            mode: ScanMode::Prefix(prefix),
+            cursor: None,
+            max_seq: seq_no,
+            limit: None,
+            probe_more: false,
+            context: "scan_prefix_at()",
+        })
         .await?;
-
-    let mut results = Vec::with_capacity(map.len());
-    for (k, (v, seq)) in map {
-        if (seq & TOMBSTONE_BIT) == 0 {
-            results.push((k.to_vec(), v.to_vec()));
-        }
-    }
-
-    Ok(results)
+    Ok(page.entries)
 }
 
 pub(super) async fn scan_bounded(
@@ -273,56 +322,18 @@ pub(super) async fn scan_bounded(
     end: std::ops::Bound<&[u8]>,
     limit: usize,
     cursor: Option<&[u8]>,
-) -> Result<(Vec<(Vec<u8>, Vec<u8>)>, Option<Vec<u8>>)> {
-    use std::ops::Bound;
-
-    let effective_start = match cursor {
-        Some(c) => Bound::Excluded(c),
-        None => start,
-    };
-
-    let map = storage
-        .collect_visible_entries(
-            SstableScanMode::Range(effective_start, end),
-            |k, _raw_seq, _tx| check_in_range(k, effective_start, end),
-            true,
-            None,
-            "scan_bounded()",
-        )
+) -> Result<(Vec<KvPair>, Option<Bytes>)> {
+    let page = storage
+        .merge_visible(ScanRequest {
+            mode: ScanMode::Range(start, end),
+            cursor,
+            max_seq: u64::MAX,
+            limit: Some(limit),
+            probe_more: true,
+            context: "scan_bounded()",
+        })
         .await?;
-
-    // 4. Apply limit (cursor is already handled via effective_start).
-    // Vorreservierung wie in `scan`: höchstens `limit` Ergebnisse, höchstens `map.len()` Kandidaten.
-    let mut results = Vec::with_capacity(limit.min(map.len()));
-    let mut iter = map.into_iter();
-
-    for (k, (v, seq)) in iter.by_ref() {
-        if (seq & TOMBSTONE_BIT) == 0 {
-            results.push((k.to_vec(), v.to_vec()));
-            if results.len() == limit {
-                break;
-            }
-        }
-    }
-
-    let next_cursor = if results.len() == limit {
-        let mut has_more = false;
-        for (_k, (_v, seq)) in iter {
-            if (seq & TOMBSTONE_BIT) == 0 {
-                has_more = true;
-                break;
-            }
-        }
-        if has_more {
-            results.last().map(|(k, _)| k.clone())
-        } else {
-            None
-        }
-    } else {
-        None
-    };
-
-    Ok((results, next_cursor))
+    Ok(with_next_cursor(page))
 }
 
 pub(in crate::lsm) async fn scan_bytes(
@@ -330,42 +341,16 @@ pub(in crate::lsm) async fn scan_bytes(
     start: std::ops::Bound<&[u8]>,
     end: std::ops::Bound<&[u8]>,
     limit: Option<usize>,
-) -> Result<Vec<(Bytes, Bytes)>> {
-    let map = storage
-        .collect_visible_entries(
-            SstableScanMode::Range(start, end),
-            |k, _raw_seq, _tx| check_in_range(k, start, end),
-            false,
+) -> Result<Vec<KvPair>> {
+    let page = storage
+        .merge_visible(ScanRequest {
+            mode: ScanMode::Range(start, end),
+            cursor: None,
+            max_seq: u64::MAX,
             limit,
-            "scan_bytes()",
-        )
+            probe_more: false,
+            context: "scan()",
+        })
         .await?;
-
-    let mut results = Vec::with_capacity(limit.map_or(map.len(), |l| l.min(map.len())));
-    for (k, (v, seq)) in map {
-        if (seq & TOMBSTONE_BIT) == 0 {
-            results.push((k, v));
-            if let Some(lim) = limit {
-                if results.len() == lim {
-                    break;
-                }
-            }
-        }
-    }
-
-    Ok(results)
-}
-
-pub(super) async fn scan(
-    storage: &LsmStorage,
-    start: std::ops::Bound<&[u8]>,
-    end: std::ops::Bound<&[u8]>,
-    limit: Option<usize>,
-) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
-    let entries = scan_bytes(storage, start, end, limit).await?;
-    let mut results = Vec::with_capacity(entries.len());
-    for (k, v) in entries {
-        results.push((k.to_vec(), v.to_vec()));
-    }
-    Ok(results)
+    Ok(page.entries)
 }

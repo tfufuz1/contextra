@@ -691,20 +691,20 @@ impl StorageEngine for CountingStorage {
         start: std::ops::Bound<&'a [u8]>,
         end: std::ops::Bound<&'a [u8]>,
         limit: Option<usize>,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         self.inner.scan(start, end, limit)
     }
     fn scan_prefix<'a>(
         &'a self,
         prefix: &'a [u8],
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         self.inner.scan_prefix(prefix)
     }
     fn scan_prefix_at<'a>(
         &'a self,
         prefix: &'a [u8],
         seq_no: u64,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         self.inner.scan_prefix_at(prefix, seq_no)
     }
 }

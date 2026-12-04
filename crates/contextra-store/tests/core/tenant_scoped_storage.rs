@@ -57,8 +57,8 @@ async fn test_tenant_a_cannot_read_tenant_b() {
     // Scan prefix test
     let scan_a = store_a.scan_prefix(b"key").await.expect("scan_a");
     let scan_b = store_b.scan_prefix(b"key").await.expect("scan_b");
-    assert_eq!(scan_a, vec![(b"key1".to_vec(), b"val_a".to_vec())]);
-    assert_eq!(scan_b, vec![(b"key1".to_vec(), b"val_b".to_vec())]);
+    assert_eq!(scan_a, vec![("key1".into(), "val_a".into())]);
+    assert_eq!(scan_b, vec![("key1".into(), "val_b".into())]);
 
     // Delete prefix under Tenant A
     let tx3 = TxId(3);
@@ -97,7 +97,7 @@ async fn test_snapshot_reads() {
     assert_eq!(val_at_seq1.as_deref(), Some(&b"v1"[..]));
 
     let scan_at_seq1 = store.scan_prefix_at(b"snap", seq1).await.unwrap();
-    assert_eq!(scan_at_seq1, vec![(b"snap_key".to_vec(), b"v1".to_vec())]);
+    assert_eq!(scan_at_seq1, vec![("snap_key".into(), "v1".into())]);
 }
 
 #[tokio::test]

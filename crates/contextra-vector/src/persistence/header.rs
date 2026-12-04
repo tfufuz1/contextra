@@ -332,6 +332,49 @@ impl HnswHeader {
         (self.q_min, self.q_max)
     }
 
+    /// Länge des Headers laut Versionsfeld (WP-V02 Schritt 3, ersetzt den Größen-Fallback).
+    ///
+    /// `prefix` sind die ersten 64 Bytes (gemeinsam für alle Versionen). V1 = 64, V3 = 84,
+    /// V4 = [`Self::SIZE`]. V2 hat zwei historische Layouts: ohne SQ8-Bias (76 Byte Felder, Knoten
+    /// ab ≥ 76, z. B. 80) und mit Bias (84 Byte). Die Bias-Felder existieren nur, wenn der
+    /// Knotenbereich nicht vor Byte 84 beginnt; sonst gehören 76..84 zu Füllung oder Knoten.
+    pub fn encoded_len(prefix: &[u8]) -> Result<usize> {
+        let field = |range: std::ops::Range<usize>| {
+            prefix
+                .get(range)
+                .ok_or_else(|| VectorError::Io("HNSW file too small for header".into()))
+        };
+        let magic_bytes: [u8; 4] = field(0..4)?
+            .try_into()
+            .map_err(|_| VectorError::Io("Invalid magic bytes".into()))?;
+        if u32::from_le_bytes(magic_bytes) != HNSW_MAGIC {
+            return Err(VectorError::Format(crate::error::FormatError::BadMagic));
+        }
+        let version_bytes: [u8; 2] = field(4..6)?
+            .try_into()
+            .map_err(|_| VectorError::Io("Invalid version bytes".into()))?;
+        let nodes_offset_bytes: [u8; 8] = field(40..48)?
+            .try_into()
+            .map_err(|_| VectorError::Io("Invalid nodes_offset bytes".into()))?;
+        // Mindestlänge des gemeinsamen Präfixes erzwingen.
+        field(0..64)?;
+        match u16::from_le_bytes(version_bytes) {
+            HNSW_VERSION_V1 => Ok(64),
+            HNSW_VERSION_V2 => {
+                if u64::from_le_bytes(nodes_offset_bytes) >= 84 {
+                    Ok(84)
+                } else {
+                    Ok(76)
+                }
+            }
+            HNSW_VERSION_V3 => Ok(84),
+            HNSW_VERSION_V4 => Ok(Self::SIZE),
+            _ => Err(VectorError::Format(
+                crate::error::FormatError::UnsupportedVersion,
+            )),
+        }
+    }
+
     pub fn try_from_bytes(bytes: &[u8]) -> Result<Self> {
         if bytes.len() < 64 {
             return Err(VectorError::Corrupt {
@@ -566,6 +609,35 @@ pub(crate) fn append_v3_trailer(mut bytes: Vec<u8>) -> Vec<u8> {
 
 /// Verifies the v3 commit trailer and full-file Blake3 checksum.
 pub(crate) fn verify_v3_trailer(bytes: &[u8]) -> Result<()> {
+    let trailer_offset = verify_v3_trailer_frame(bytes)?;
+    let trailer_offset_u64 = crate::casting::to_u64(trailer_offset);
+    let payload = bytes.get(..trailer_offset).ok_or(VectorError::Corrupt {
+        section: crate::error::Section::Trailer,
+        offset: trailer_offset_u64,
+        kind: crate::error::CorruptKind::OutOfBounds,
+    })?;
+    let expected = blake3::hash(payload);
+    let checksum_slice =
+        bytes
+            .get(trailer_offset.saturating_add(16)..)
+            .ok_or(VectorError::Corrupt {
+                section: crate::error::Section::Trailer,
+                offset: trailer_offset_u64.saturating_add(16),
+                kind: crate::error::CorruptKind::OutOfBounds,
+            })?;
+    if checksum_slice != expected.as_bytes() {
+        return Err(VectorError::Corrupt {
+            section: crate::error::Section::Trailer,
+            offset: trailer_offset_u64.saturating_add(16),
+            kind: crate::error::CorruptKind::Checksum,
+        });
+    }
+    Ok(())
+}
+
+/// O(1)-Prüfung des V3/V4-Trailers ohne Hash: Commit-Magic und gespeicherte Länge.
+/// Liefert das Ende der Nutzdaten (= Beginn des Trailers).
+pub(crate) fn verify_v3_trailer_frame(bytes: &[u8]) -> Result<usize> {
     if bytes.len() < HNSW_V3_TRAILER_SIZE {
         return Err(VectorError::Corrupt {
             section: crate::error::Section::Trailer,
@@ -622,24 +694,5 @@ pub(crate) fn verify_v3_trailer(bytes: &[u8]) -> Result<()> {
             kind: crate::error::CorruptKind::OutOfBounds,
         });
     }
-
-    let payload = bytes.get(..trailer_offset).ok_or(VectorError::Corrupt {
-        section: crate::error::Section::Trailer,
-        offset: trailer_offset_u64,
-        kind: crate::error::CorruptKind::OutOfBounds,
-    })?;
-    let expected = blake3::hash(payload);
-    let checksum_slice = trailer.get(16..48).ok_or(VectorError::Corrupt {
-        section: crate::error::Section::Trailer,
-        offset: trailer_offset_u64.saturating_add(16),
-        kind: crate::error::CorruptKind::OutOfBounds,
-    })?;
-    if checksum_slice != expected.as_bytes() {
-        return Err(VectorError::Corrupt {
-            section: crate::error::Section::Trailer,
-            offset: trailer_offset_u64.saturating_add(16),
-            kind: crate::error::CorruptKind::Checksum,
-        });
-    }
-    Ok(())
+    Ok(trailer_offset)
 }

@@ -443,6 +443,20 @@ impl<T: Clone> TxBuffer<T> {
         }
     }
 
+    /// Registriert einen gelesenen Präfix-Bereich im ReadSet der Transaktion `tx`
+    /// (Phantomschutz: auch neu eingefügte Schlüssel darunter sind ein Konflikt).
+    pub fn register_prefix(&self, tx: TxId, prefix: impl Into<Vec<u8>>, snapshot_seq: u64) {
+        let shard_idx = self.shard_idx(tx);
+        if let Some(shard_lock) = self.shards.get(shard_idx) {
+            let mut shard = shard_lock.write();
+            shard
+                .read_sets
+                .entry(tx)
+                .or_default()
+                .record_prefix(prefix, snapshot_seq);
+        }
+    }
+
     /// Registriert einen gelesenen Schlüssel für Transaktion `tx` mit Obergrenzen-Prüfung (`max_keys`).
     ///
     /// Verhindert unbegrenztes Speicherwachstum bei massiven Lese-Scans.

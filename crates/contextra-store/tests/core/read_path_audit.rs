@@ -59,8 +59,8 @@ async fn test_prefix_scan_ff_bytes_and_empty_prefix() {
         2,
         "0xFF 0xFF prefix scan should return 2 entries"
     );
-    assert_eq!(res_ff[0].0, b"\xFF\xFFkey1");
-    assert_eq!(res_ff[1].0, b"\xFF\xFFkey2");
+    assert_eq!(res_ff[0].0, b"\xFF\xFFkey1".as_slice());
+    assert_eq!(res_ff[1].0, b"\xFF\xFFkey2".as_slice());
 
     // Scan with prefix ending in 0xFF
     let res_abc_ff = storage.scan_prefix(b"abc\xFF").await.unwrap();
@@ -69,7 +69,7 @@ async fn test_prefix_scan_ff_bytes_and_empty_prefix() {
         1,
         "abc\\xFF prefix scan should return 1 entry"
     );
-    assert_eq!(res_abc_ff[0].0, b"abc\xFFkey");
+    assert_eq!(res_abc_ff[0].0, b"abc\xFFkey".as_slice());
 }
 
 #[tokio::test]
@@ -164,8 +164,8 @@ async fn test_model_btreemap_reference_comparison() {
         );
         for (k, v) in expected_map {
             assert_eq!(
-                actual_scanned_map.get(k),
-                Some(v),
+                actual_scanned_map.get(k.as_slice()).map(|b| b.as_ref()),
+                Some(v.as_slice()),
                 "Scan mismatch for key {:?} at seq {}",
                 String::from_utf8_lossy(k),
                 seq

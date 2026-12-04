@@ -276,7 +276,7 @@ impl<S: StorageEngine> InvertedIndex<S> {
                     if val_bytes.len() == 4 {
                         let doc_id = DocId::new(doc_id_raw);
                         let tf =
-                            u32::from_le_bytes(<[u8; 4]>::try_from(val_bytes.as_slice()).map_err(
+                            u32::from_le_bytes(<[u8; 4]>::try_from(val_bytes.as_ref()).map_err(
                                 |_| ContextraError::Storage("Invalid posting tf length".into()),
                             )?);
                         let dl_key = self.key_with_id("dl:", doc_id.inner());

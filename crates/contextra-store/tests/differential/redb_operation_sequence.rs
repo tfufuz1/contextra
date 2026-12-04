@@ -148,7 +148,10 @@ async fn assert_full_state_match(
     let mut redb_all = Vec::new();
     for item in iter {
         let (k, v) = item.map_err(|e| TestCaseError::fail(e.to_string()))?;
-        redb_all.push((k.value().to_vec(), v.value().to_vec()));
+        redb_all.push((
+            bytes::Bytes::copy_from_slice(k.value()),
+            bytes::Bytes::copy_from_slice(v.value()),
+        ));
     }
 
     prop_assert_eq!(lsm_all, redb_all, "Full state mismatch at {}", context_msg);
@@ -317,7 +320,10 @@ async fn run_differential_with_config(
                 let mut redb_items = Vec::new();
                 for item in range {
                     let (k, v) = item.map_err(|e| TestCaseError::fail(e.to_string()))?;
-                    redb_items.push((k.value().to_vec(), v.value().to_vec()));
+                    redb_items.push((
+                        bytes::Bytes::copy_from_slice(k.value()),
+                        bytes::Bytes::copy_from_slice(v.value()),
+                    ));
                 }
 
                 prop_assert_eq!(
@@ -573,7 +579,10 @@ async fn run_differential_large(ops: Vec<Op>) -> Result<(), TestCaseError> {
                 let mut redb_items = Vec::new();
                 for item in range {
                     let (k, v) = item.map_err(|e| TestCaseError::fail(e.to_string()))?;
-                    redb_items.push((k.value().to_vec(), v.value().to_vec()));
+                    redb_items.push((
+                        bytes::Bytes::copy_from_slice(k.value()),
+                        bytes::Bytes::copy_from_slice(v.value()),
+                    ));
                 }
 
                 prop_assert_eq!(

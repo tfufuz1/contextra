@@ -147,7 +147,7 @@ pub mod check {
         drop(t.scan_prefix_tracked(tx, key));
         let _ = t.supports_ssi_tracking();
         drop(t.put_if_absent(tx, key, val));
-        drop(t.put_batch(tx, &[(key.to_vec(), val.to_vec())]));
+        drop(t.put_batch(tx, &[(key.to_vec().into(), val.to_vec().into())]));
         drop(t.delete_prefix(tx, key));
         drop(t.last_seq_no());
         drop(t.pin_checkpoint(0));

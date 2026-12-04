@@ -39,7 +39,7 @@ async fn test_scan_prefix_excludes_tombstones() {
     storage.commit(tx2).await.unwrap();
 
     let results = storage.scan_prefix(b"ns:").await.unwrap();
-    let keys: Vec<&[u8]> = results.iter().map(|(k, _)| k.as_slice()).collect();
+    let keys: Vec<&[u8]> = results.iter().map(|(k, _)| k.as_ref()).collect();
 
     assert!(
         keys.contains(&b"ns:alive".as_slice()),
@@ -55,7 +55,8 @@ async fn test_scan_prefix_excludes_tombstones() {
         "Genau ein Eintrag muss zurückgegeben werden"
     );
     assert_eq!(
-        results[0].1, b"alive_value",
+        results[0].1,
+        b"alive_value".as_slice(),
         "Der Wert des verbleibenden Eintrags muss korrekt sein"
     );
 }
@@ -100,7 +101,8 @@ async fn test_scan_prefix_excludes_tombstones_after_flush() {
         "Genau ein Eintrag muss zurückgegeben werden (Tombstone muss den SSTable-Eintrag überdecken)"
     );
     assert_eq!(
-        results[0].0, b"ns:alive",
+        results[0].0,
+        b"ns:alive".as_slice(),
         "Der verbleibende Key muss ns:alive sein"
     );
 }

@@ -87,6 +87,7 @@ pub(crate) mod commit_stage;
 pub mod flush;
 pub mod group_commit;
 pub mod lock_order;
+mod merge;
 pub mod recovery;
 pub mod scan;
 

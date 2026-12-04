@@ -6,6 +6,71 @@
 use bytes::BufMut;
 use contextra_types::{ContextraError, Result};
 
+/// Hash-Funktion der Bloom-Bits. Persistent als `bloom_hash_id` im SSTable-V5-Footer
+/// codiert (`WP-P1r`, `D-41`); V2–V4 verwenden implizit [`BloomHash::Blake3Legacy`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BloomHash {
+    /// ID 0: BLAKE3-Präfix (nur Lesepfad und explizit geschriebene Altformate).
+    Blake3Legacy,
+    /// ID 1: XXH3-128 (Standard ab V5).
+    #[default]
+    Xxh3_128,
+}
+
+impl BloomHash {
+    /// Persistente Kennung im Footer.
+    pub fn id(self) -> u8 {
+        match self {
+            Self::Blake3Legacy => 0,
+            Self::Xxh3_128 => 1,
+        }
+    }
+
+    /// Hash-Wahl einer Footer-Kennung; unbekannte Werte sind ein Formatfehler.
+    pub fn from_id(id: u8) -> Result<Self> {
+        match id {
+            0 => Ok(Self::Blake3Legacy),
+            1 => Ok(Self::Xxh3_128),
+            other => Err(ContextraError::Storage(format!(
+                "Unsupported SSTable bloom_hash_id: {other}"
+            ))),
+        }
+    }
+
+    /// Hash-Wahl, mit der die jeweilige Format-Version geschrieben wird.
+    pub(super) fn for_format(format_version: u16) -> Self {
+        if format_version >= 5 {
+            Self::Xxh3_128
+        } else {
+            Self::Blake3Legacy
+        }
+    }
+
+    /// Zwei unabhängige 64-Bit-Hashes für Double Hashing; `h2` ist ungerade
+    /// (verhindert Zyklen).
+    #[inline]
+    pub fn pair(self, key: &[u8]) -> (u64, u64) {
+        match self {
+            Self::Xxh3_128 => {
+                let hash = twox_hash::XxHash3_128::oneshot(key);
+                #[allow(clippy::cast_possible_truncation)] // bewusste Halbierung in lo/hi
+                let (lo, hi) = (hash as u64, (hash >> 64) as u64);
+                (lo, hi | 1)
+            }
+            Self::Blake3Legacy => {
+                let hash = blake3::hash(key);
+                let mut halves = hash
+                    .as_bytes()
+                    .chunks_exact(8)
+                    .map(|c| u64::from_le_bytes(c.try_into().unwrap_or([0u8; 8])));
+                let h1 = halves.next().unwrap_or(0);
+                let h2 = halves.next().unwrap_or(0);
+                (h1, h2 | 1)
+            }
+        }
+    }
+}
+
 /// SPECCED: Speichereffizienter Bloom-Filter für SSTable-Pre-Checks.
 /// Ziel: False-Positive-Rate p ≤ 0.01.
 /// Formel: m = -n * ln(p) / (ln(2)^2) ≈ 9.6 * n
@@ -15,6 +80,7 @@ pub struct BloomFilter {
     pub(super) bits: Vec<u64>,
     pub(super) num_hashes: usize,
     pub(super) num_bits: usize,
+    pub(super) hash: BloomHash,
 }
 
 impl BloomFilter {
@@ -51,7 +117,20 @@ impl BloomFilter {
             bits: vec![0u64; num_bits / 64],
             num_hashes,
             num_bits,
+            hash: BloomHash::default(),
         }
+    }
+
+    /// Wählt die Hash-Funktion (nur vor dem ersten `insert` sinnvoll bzw. passend zur Datei).
+    #[must_use]
+    pub fn with_hash(mut self, hash: BloomHash) -> Self {
+        self.hash = hash;
+        self
+    }
+
+    /// Hash-Funktion dieses Filters.
+    pub fn hash(&self) -> BloomHash {
+        self.hash
     }
 
     /// Inserts a key into the filter.
@@ -59,7 +138,7 @@ impl BloomFilter {
         if self.num_bits == 0 {
             return;
         }
-        let (h1, h2) = Self::hash_pair(key);
+        let (h1, h2) = self.hash.pair(key);
         for i in 0..self.num_hashes {
             // Double Hashing: bit_idx = (h1 + i * h2) % num_bits
             // Garantiert gleichmäßige Verteilung ohne Wiederholungen für i < num_bits
@@ -78,7 +157,7 @@ impl BloomFilter {
         if self.num_bits == 0 {
             return true;
         }
-        let (h1, h2) = Self::hash_pair(key);
+        let (h1, h2) = self.hash.pair(key);
         for i in 0..self.num_hashes {
             let bit_idx = crate::util::hash_index(
                 h1.wrapping_add((i as u64).wrapping_mul(h2)),
@@ -94,21 +173,6 @@ impl BloomFilter {
             }
         }
         true
-    }
-
-    /// Erzeugt zwei unabhängige 64-bit Hashes aus dem Blake3-Digest.
-    /// h1 = erste 8 Bytes, h2 = Bytes 8-15 (oder fallback zu h1 ^ const)
-    pub fn hash_pair(key: &[u8]) -> (u64, u64) {
-        let hash = blake3::hash(key);
-        let bytes = hash.as_bytes();
-
-        let h1 = u64::from_le_bytes(bytes[0..8].try_into().unwrap_or([0u8; 8]));
-        let mut h2 = u64::from_le_bytes(bytes[8..16].try_into().unwrap_or([0u8; 8]));
-
-        // h2 muss ungerade sein für double hashing (verhindert Zyklen)
-        h2 |= 1;
-
-        (h1, h2)
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
@@ -181,6 +245,7 @@ impl BloomFilter {
             bits,
             num_hashes,
             num_bits,
+            hash: BloomHash::default(),
         })
     }
 }

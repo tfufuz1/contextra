@@ -308,13 +308,13 @@ async fn test_put_kv_if_absent_rollback_failure_returns_conflict_error() {
             _: std::ops::Bound<&'a [u8]>,
             _: std::ops::Bound<&'a [u8]>,
             _: Option<usize>,
-        ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+        ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
             Box::pin(async move { Ok(vec![]) })
         }
         fn scan_prefix<'a>(
             &'a self,
             _: &'a [u8],
-        ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+        ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
             Box::pin(async move { Ok(vec![]) })
         }
         fn scan_prefix_bounded<'a>(
@@ -322,7 +322,8 @@ async fn test_put_kv_if_absent_rollback_failure_returns_conflict_error() {
             _: &'a [u8],
             _: usize,
             _: Option<&'a [u8]>,
-        ) -> BoxFuture<'a, Result<(Vec<(Vec<u8>, Vec<u8>)>, Option<Vec<u8>>)>> {
+        ) -> BoxFuture<'a, Result<(Vec<(bytes::Bytes, bytes::Bytes)>, Option<bytes::Bytes>)>>
+        {
             Box::pin(async move { Ok((vec![], None)) })
         }
     }

@@ -18,6 +18,15 @@ pub enum FormatError {
     DocIdWidth,
     #[error("bad magic")]
     BadMagic,
+    /// Der Knotenbereich beginnt innerhalb des Headers, den das Versionsfeld verlangt.
+    #[error("header size does not match format version")]
+    HeaderSize,
+    /// Abschnitte überlappen oder liegen in falscher Reihenfolge (`nodes` vor `connections`).
+    #[error("section offsets out of order")]
+    OffsetOrder,
+    /// Ein Abschnitt reicht über das Dateiende (bzw. den Trailer) hinaus.
+    #[error("section exceeds file bounds")]
+    SectionBounds,
 }
 
 /// Art einer nachgewiesenen Persistenzkorruption.

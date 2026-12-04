@@ -130,14 +130,14 @@ impl StorageEngine for MockStorage {
         _start: std::ops::Bound<&'a [u8]>,
         _end: std::ops::Bound<&'a [u8]>,
         _: Option<usize>,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         Box::pin(async move { Ok(Vec::new()) })
     }
 
     fn scan_prefix<'a>(
         &'a self,
         prefix: &'a [u8],
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         Box::pin(async move { self.scan_prefix_at(prefix, u64::MAX).await })
     }
 
@@ -145,7 +145,7 @@ impl StorageEngine for MockStorage {
         &'a self,
         prefix: &'a [u8],
         seq_no: u64,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         Box::pin(async move {
             self.scan_prefix_calls.fetch_add(1, Ordering::Relaxed);
             let store = self.store.read();
@@ -155,7 +155,10 @@ impl StorageEngine for MockStorage {
                     for (v_seq, val) in versions.iter().rev() {
                         if *v_seq <= seq_no {
                             if let Some(v) = val {
-                                results.push((k.clone(), v.clone()));
+                                results.push((
+                                    bytes::Bytes::copy_from_slice(k),
+                                    bytes::Bytes::copy_from_slice(v),
+                                ));
                             }
                             break;
                         }

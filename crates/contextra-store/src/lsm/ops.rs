@@ -8,6 +8,7 @@ pub(super) mod read;
 mod write;
 
 use super::*;
+use contextra_ports::KvPair;
 
 impl StorageEngine for LsmStorage {
     fn get<'a>(&'a self, key: &'a [u8]) -> BoxFuture<'a, Result<Option<Bytes>>> {
@@ -20,6 +21,14 @@ impl StorageEngine for LsmStorage {
         seq_no: u64,
     ) -> BoxFuture<'a, Result<Option<Bytes>>> {
         Box::pin(read::get_at_seq(self, key, seq_no))
+    }
+
+    fn multi_get_at<'a>(
+        &'a self,
+        keys: &'a [&'a [u8]],
+        seq_no: u64,
+    ) -> BoxFuture<'a, Result<Vec<Option<Bytes>>>> {
+        Box::pin(read::multi_get_at(self, keys, seq_no))
     }
 
     fn get_tracked<'a>(
@@ -39,10 +48,7 @@ impl StorageEngine for LsmStorage {
         Box::pin(read::get_at_seq_tracked(self, tx_id, key, seq))
     }
 
-    fn scan_prefix<'a>(
-        &'a self,
-        prefix: &'a [u8],
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    fn scan_prefix<'a>(&'a self, prefix: &'a [u8]) -> BoxFuture<'a, Result<Vec<KvPair>>> {
         Box::pin(read::scan_prefix(self, prefix))
     }
 
@@ -50,7 +56,7 @@ impl StorageEngine for LsmStorage {
         &'a self,
         tx_id: TxId,
         prefix: &'a [u8],
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<KvPair>>> {
         Box::pin(read::scan_prefix_tracked(self, tx_id, prefix))
     }
 
@@ -63,7 +69,7 @@ impl StorageEngine for LsmStorage {
         prefix: &'a [u8],
         limit: usize,
         cursor: Option<&'a [u8]>,
-    ) -> BoxFuture<'a, Result<(Vec<(Vec<u8>, Vec<u8>)>, Option<Vec<u8>>)>> {
+    ) -> BoxFuture<'a, Result<(Vec<KvPair>, Option<Bytes>)>> {
         Box::pin(read::scan_prefix_bounded(self, prefix, limit, cursor))
     }
 
@@ -71,7 +77,7 @@ impl StorageEngine for LsmStorage {
         &'a self,
         prefix: &'a [u8],
         seq_no: u64,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<KvPair>>> {
         Box::pin(read::scan_prefix_at(self, prefix, seq_no))
     }
 
@@ -81,7 +87,7 @@ impl StorageEngine for LsmStorage {
         end: std::ops::Bound<&'a [u8]>,
         limit: usize,
         cursor: Option<&'a [u8]>,
-    ) -> BoxFuture<'a, Result<(Vec<(Vec<u8>, Vec<u8>)>, Option<Vec<u8>>)>> {
+    ) -> BoxFuture<'a, Result<(Vec<KvPair>, Option<Bytes>)>> {
         Box::pin(read::scan_bounded(self, start, end, limit, cursor))
     }
 
@@ -90,7 +96,7 @@ impl StorageEngine for LsmStorage {
         start: std::ops::Bound<&'a [u8]>,
         end: std::ops::Bound<&'a [u8]>,
         limit: Option<usize>,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<KvPair>>> {
         Box::pin(read::scan(self, start, end, limit))
     }
 

@@ -6,7 +6,7 @@
 
 use super::{HnswHeader, NodeRecord};
 use crate::error::Result;
-use crate::error::VectorError;
+use crate::error::{FormatError, VectorError};
 
 /// Abbildung einer Indexdatei. Mit Feature `mmap`: schreibgeschützte Speicherabbildung
 /// (über `contextra-sys`, das den `unsafe`-Aufruf kapselt). Ohne Feature: vollständig in den Heap
@@ -31,6 +31,80 @@ pub(crate) fn map_file(file: &std::fs::File) -> std::io::Result<MappedBytes> {
         reader.read_to_end(&mut buf)?;
         Ok(buf)
     }
+}
+
+/// Prüftiefe beim Öffnen einer Indexdatei (WP-V02 Schritt 3, V-14).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenMode {
+    /// O(1): Header, Trailer-Magic, gespeicherte Länge und Abschnittsgrenzen. Kein Volltext-Hash;
+    /// eine Bitkippung in den Nutzdaten fällt erst bei [`MmapIndex::verify_integrity`] auf.
+    Fast,
+    /// Wie `Fast`, zusätzlich BLAKE3 über die ganze Datei (liest sie vollständig).
+    Full,
+}
+
+fn trailer_checksum_error(file_len: usize) -> VectorError {
+    VectorError::Corrupt {
+        section: crate::error::Section::Trailer,
+        offset: crate::casting::to_u64(file_len.saturating_sub(super::HNSW_V3_TRAILER_SIZE)),
+        kind: crate::error::CorruptKind::Checksum,
+    }
+}
+
+/// Ende des Knotenbereichs: `nodes_offset + node_count * NodeRecord::SIZE`.
+fn nodes_end(header: &HnswHeader) -> Result<u64> {
+    header
+        .node_count()
+        .checked_mul(crate::casting::to_u64(NodeRecord::SIZE))
+        .and_then(|bytes| header.nodes_offset().checked_add(bytes))
+        .ok_or(VectorError::Format(FormatError::SectionBounds))
+}
+
+/// Prüft das Abschnittslayout gegen Headerlänge und Nutzdatenende (vor jedem Slice-Zugriff).
+fn validate_layout(header: &HnswHeader, header_len: usize, payload_end: usize) -> Result<()> {
+    let payload_end = crate::casting::to_u64(payload_end);
+    if header.node_count() > 0 {
+        let nodes_offset = header.nodes_offset();
+        if nodes_offset < crate::casting::to_u64(header_len) {
+            return Err(VectorError::Format(FormatError::HeaderSize));
+        }
+        let nodes_end = nodes_end(header)?;
+        if nodes_end > payload_end {
+            return Err(VectorError::Format(FormatError::SectionBounds));
+        }
+        let connections_offset = header.connections_offset();
+        if connections_offset < nodes_offset {
+            return Err(VectorError::Format(FormatError::OffsetOrder));
+        }
+        if connections_offset < nodes_end {
+            // V2/V3 tragen die DocId-Breite nicht im Header: ein zu kleiner Knotenbereich heißt dort
+            // „mit anderer Breite geschrieben“. Ab V4 prüft der Header die Breite selbst.
+            return Err(VectorError::Format(
+                if matches!(
+                    header.version(),
+                    super::HNSW_VERSION_V2 | super::HNSW_VERSION_V3
+                ) {
+                    FormatError::DocIdWidth
+                } else {
+                    FormatError::OffsetOrder
+                },
+            ));
+        }
+        if connections_offset > payload_end {
+            return Err(VectorError::Format(FormatError::SectionBounds));
+        }
+    }
+    let calibration_len = u64::from(header.quant_calibration_len());
+    if calibration_len > 0 {
+        let calibration_end = header
+            .quant_calibration_offset()
+            .checked_add(calibration_len)
+            .ok_or(VectorError::Format(FormatError::SectionBounds))?;
+        if calibration_end > payload_end {
+            return Err(VectorError::Format(FormatError::SectionBounds));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Clone)]
@@ -70,7 +144,17 @@ impl MmapIndex {
         self.mmap.len()
     }
 
+    /// Öffnet eine Indexdatei im Modus [`OpenMode::Full`] (volle Prüfsumme, bisheriges Verhalten).
     pub fn open(path: impl AsRef<std::path::Path>) -> Result<Self> {
+        Self::open_with(path, OpenMode::Full)
+    }
+
+    /// Öffnet eine Indexdatei im gewählten Prüfmodus.
+    ///
+    /// Die Headerlänge folgt aus dem Versionsfeld ([`HnswHeader::encoded_len`]), nie aus der
+    /// Dateigröße. Anschließend wird das Abschnittslayout gegen das Nutzdatenende geprüft
+    /// (typisierte [`FormatError`](crate::error::FormatError)-Varianten), bevor ein Slice entsteht.
+    pub fn open_with(path: impl AsRef<std::path::Path>, mode: OpenMode) -> Result<Self> {
         let path_buf = path.as_ref().to_path_buf();
         let file = std::fs::File::open(&path_buf)
             .map_err(|e| VectorError::Io(format!("Failed to open HNSW file: {}", e)))?;
@@ -78,22 +162,25 @@ impl MmapIndex {
         let mmap =
             map_file(&file).map_err(|e| VectorError::Io(format!("Failed to mmap HNSW: {}", e)))?;
 
-        let header_slice = mmap
-            .get(0..HnswHeader::SIZE)
-            .or_else(|| mmap.get(0..84))
-            .or_else(|| mmap.get(0..76))
-            .or_else(|| mmap.get(0..64))
-            .ok_or_else(|| VectorError::Io("HNSW file too small for header".into()))?;
-        let provisional_header = HnswHeader::try_from_bytes(header_slice)?;
-        if provisional_header.version() >= super::HNSW_VERSION_V3 {
-            super::verify_v3_trailer(&mmap).map_err(|_| VectorError::Corrupt {
-                section: crate::error::Section::Trailer,
-                offset: mmap.len().saturating_sub(super::HNSW_V3_TRAILER_SIZE) as u64,
-                kind: crate::error::CorruptKind::Checksum,
-            })?;
-        }
-
+        let header_len = HnswHeader::encoded_len(&mmap)?;
+        let header_slice = mmap.get(0..header_len).ok_or(VectorError::Corrupt {
+            section: crate::error::Section::Header,
+            offset: crate::casting::to_u64(mmap.len()),
+            kind: crate::error::CorruptKind::Truncated,
+        })?;
         let header = HnswHeader::try_from_bytes(header_slice)?;
+
+        let payload_end = if header.version() >= super::HNSW_VERSION_V3 {
+            match mode {
+                OpenMode::Fast => super::verify_v3_trailer_frame(&mmap),
+                OpenMode::Full => super::verify_v3_trailer(&mmap)
+                    .map(|()| mmap.len().saturating_sub(super::HNSW_V3_TRAILER_SIZE)),
+            }
+            .map_err(|_| trailer_checksum_error(mmap.len()))?
+        } else {
+            mmap.len()
+        };
+        validate_layout(&header, header_len, payload_end)?;
 
         let index_obj = Self {
             mmap: std::sync::Arc::new(mmap),
@@ -101,57 +188,34 @@ impl MmapIndex {
             path: Some(path_buf),
         };
 
-        if index_obj.header.node_count() > 0 {
-            let node_count = crate::casting::u64_to_usize(index_obj.header.node_count())?;
-            let expected_nodes_bytes = node_count
-                .checked_mul(NodeRecord::SIZE)
-                .ok_or_else(|| VectorError::Io("Node records total size overflow".into()))?;
-            let connections_offset =
-                crate::casting::u64_to_usize(index_obj.header.connections_offset())?;
-            let nodes_offset = crate::casting::u64_to_usize(index_obj.header.nodes_offset())?;
-            let actual_nodes_bytes =
-                connections_offset
-                    .checked_sub(nodes_offset)
-                    .ok_or_else(|| {
-                        VectorError::Io(
-                            "Invalid nodes_offset / connections_offset relative position".into(),
-                        )
-                    })?;
-            if actual_nodes_bytes < expected_nodes_bytes {
-                return Err(VectorError::Io(format!(
-                    "NodeRecord size mismatch / DocId bit-width mismatch: expected at least {} bytes for {} nodes ({} bytes per record), found {} bytes between nodes_offset and connections_offset",
-                    expected_nodes_bytes,
-                    index_obj.header.node_count(),
-                    NodeRecord::SIZE,
-                    actual_nodes_bytes
-                )));
-            }
-
-            if matches!(
+        if index_obj.header.node_count() > 0
+            && matches!(
                 index_obj.header.version(),
                 super::HNSW_VERSION_V2 | super::HNSW_VERSION_V3
-            ) {
-                let rec0 = index_obj.get_node_record(0)?;
-                let expected_vector_offset = index_obj
-                    .header
-                    .nodes_offset()
-                    .checked_add(
-                        index_obj
-                            .header
-                            .node_count()
-                            .checked_mul(NodeRecord::SIZE as u64)
-                            .ok_or_else(|| {
-                                VectorError::Io("Node records total size overflow".into())
-                            })?,
-                    )
-                    .ok_or_else(|| VectorError::Io("Vector offset overflow".into()))?;
-                if rec0.vector_offset != expected_vector_offset {
-                    return Err(VectorError::Format(crate::error::FormatError::DocIdWidth));
-                }
+            )
+        {
+            // V2/V3 kennen die DocId-Breite nicht im Header: der erste Vektor muss direkt hinter
+            // dem Knotenbereich beginnen, sonst wurde die Datei mit anderer Breite geschrieben.
+            let rec0 = index_obj.get_node_record(0)?;
+            let expected_vector_offset = nodes_end(&index_obj.header)?;
+            if rec0.vector_offset != expected_vector_offset {
+                return Err(VectorError::Format(FormatError::DocIdWidth));
             }
         }
 
         Ok(index_obj)
+    }
+
+    /// Volle Integritätsprüfung (BLAKE3 über die Nutzdaten, O(Dateigröße)).
+    ///
+    /// Für Dateien, die mit [`OpenMode::Fast`] geöffnet wurden. V1/V2 tragen keine Prüfsumme;
+    /// für sie ist der Aufruf ein No-op.
+    pub fn verify_integrity(&self) -> Result<()> {
+        if self.header.version() >= super::HNSW_VERSION_V3 {
+            super::verify_v3_trailer(&self.mmap)
+                .map_err(|_| trailer_checksum_error(self.mmap.len()))?;
+        }
+        Ok(())
     }
 
     /// Opens an HNSW file.

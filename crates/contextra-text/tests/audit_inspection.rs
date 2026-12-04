@@ -228,23 +228,29 @@ async fn test_b3_avgdl_consistency_100_insert_50_delete() -> contextra_types::Re
             _: std::ops::Bound<&'a [u8]>,
             _: std::ops::Bound<&'a [u8]>,
             _: Option<usize>,
-        ) -> contextra_ports::BoxFuture<'a, contextra_types::Result<Vec<(Vec<u8>, Vec<u8>)>>>
-        {
+        ) -> contextra_ports::BoxFuture<
+            'a,
+            contextra_types::Result<Vec<(bytes::Bytes, bytes::Bytes)>>,
+        > {
             Box::pin(async move { Ok(Vec::new()) })
         }
         fn scan_prefix<'a>(
             &'a self,
             prefix: &'a [u8],
-        ) -> contextra_ports::BoxFuture<'a, contextra_types::Result<Vec<(Vec<u8>, Vec<u8>)>>>
-        {
+        ) -> contextra_ports::BoxFuture<
+            'a,
+            contextra_types::Result<Vec<(bytes::Bytes, bytes::Bytes)>>,
+        > {
             self.scan_prefix_at(prefix, u64::MAX)
         }
         fn scan_prefix_at<'a>(
             &'a self,
             prefix: &'a [u8],
             seq: u64,
-        ) -> contextra_ports::BoxFuture<'a, contextra_types::Result<Vec<(Vec<u8>, Vec<u8>)>>>
-        {
+        ) -> contextra_ports::BoxFuture<
+            'a,
+            contextra_types::Result<Vec<(bytes::Bytes, bytes::Bytes)>>,
+        > {
             Box::pin(async move {
                 let store = self.store.read();
                 let mut res = Vec::new();
@@ -254,7 +260,10 @@ async fn test_b3_avgdl_consistency_100_insert_50_delete() -> contextra_types::Re
                             let raw_seq = v_seq & !contextra_types::TOMBSTONE_BIT;
                             if raw_seq <= seq {
                                 if (v_seq & contextra_types::TOMBSTONE_BIT) == 0 {
-                                    res.push((k.clone(), val.clone()));
+                                    res.push((
+                                        bytes::Bytes::copy_from_slice(k),
+                                        bytes::Bytes::copy_from_slice(val),
+                                    ));
                                 }
                                 break;
                             }
@@ -482,23 +491,29 @@ async fn test_b5_wand_vs_bruteforce_1000_docs_3_terms() -> contextra_types::Resu
             _: std::ops::Bound<&'a [u8]>,
             _: std::ops::Bound<&'a [u8]>,
             _: Option<usize>,
-        ) -> contextra_ports::BoxFuture<'a, contextra_types::Result<Vec<(Vec<u8>, Vec<u8>)>>>
-        {
+        ) -> contextra_ports::BoxFuture<
+            'a,
+            contextra_types::Result<Vec<(bytes::Bytes, bytes::Bytes)>>,
+        > {
             Box::pin(async move { Ok(Vec::new()) })
         }
         fn scan_prefix<'a>(
             &'a self,
             prefix: &'a [u8],
-        ) -> contextra_ports::BoxFuture<'a, contextra_types::Result<Vec<(Vec<u8>, Vec<u8>)>>>
-        {
+        ) -> contextra_ports::BoxFuture<
+            'a,
+            contextra_types::Result<Vec<(bytes::Bytes, bytes::Bytes)>>,
+        > {
             self.scan_prefix_at(prefix, u64::MAX)
         }
         fn scan_prefix_at<'a>(
             &'a self,
             prefix: &'a [u8],
             seq: u64,
-        ) -> contextra_ports::BoxFuture<'a, contextra_types::Result<Vec<(Vec<u8>, Vec<u8>)>>>
-        {
+        ) -> contextra_ports::BoxFuture<
+            'a,
+            contextra_types::Result<Vec<(bytes::Bytes, bytes::Bytes)>>,
+        > {
             Box::pin(async move {
                 let store = self.store.read();
                 let mut res = Vec::new();
@@ -508,7 +523,10 @@ async fn test_b5_wand_vs_bruteforce_1000_docs_3_terms() -> contextra_types::Resu
                             let raw_seq = v_seq & !contextra_types::TOMBSTONE_BIT;
                             if raw_seq <= seq {
                                 if (v_seq & contextra_types::TOMBSTONE_BIT) == 0 {
-                                    res.push((k.clone(), val.clone()));
+                                    res.push((
+                                        bytes::Bytes::copy_from_slice(k),
+                                        bytes::Bytes::copy_from_slice(val),
+                                    ));
                                 }
                                 break;
                             }

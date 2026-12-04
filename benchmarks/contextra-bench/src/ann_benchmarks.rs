@@ -167,19 +167,22 @@ pub async fn run_ann_benchmark(
             m,
             ef_construction,
             ef_search: ef,
-            distance_metric: DistanceMetric::Euclidean,
+            distance_metric: contextra_vector::DistanceMetric::Euclidean,
             ..Default::default()
         };
 
         let index = HnswIndex::try_new(config)?;
-        let tx = TxId(1);
-
-        for (idx, vec) in base_vectors.iter().enumerate() {
-            index
-                .insert(tx, DocId::new((idx as u64).into()), vec)
-                .await?;
+        // Eine Transaktion fasst hoechstens 10 000 vorgemerkte Operationen.
+        for (chunk_no, chunk) in base_vectors.chunks(5_000).enumerate() {
+            let tx = TxId(chunk_no as u64 + 1);
+            for (offset, vec) in chunk.iter().enumerate() {
+                let idx = chunk_no * 5_000 + offset;
+                index
+                    .insert(tx, DocId::new(idx as u64), vec)
+                    .await?;
+            }
+            index.commit(tx).await?;
         }
-        index.commit(tx).await?;
 
         let mut ef_hist = Histogram::<u64>::new_with_bounds(1, 60_000_000, 3)?;
         let mut total_recall = 0.0f64;

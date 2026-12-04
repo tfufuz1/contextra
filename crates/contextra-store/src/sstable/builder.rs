@@ -4,7 +4,7 @@
 //! generiert Datenbloecke, Block-Indizes und Bloom-Filter.
 
 use super::block_cache::{BLOCK_SIZE, SSTABLE_MAGIC_MFSX};
-use super::bloom::BloomFilter;
+use super::bloom::{BloomFilter, BloomHash};
 use crate::io_seam::RealFs;
 use crate::wal::KeyManager;
 use bytes::{BufMut, Bytes, BytesMut};
@@ -13,7 +13,15 @@ use contextra_types::{ContextraError, Result, TOMBSTONE_BIT};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// A builder for SSTable data blocks (Format v4 default, supports v3).
+/// Aktuell geschriebene SSTable-Format-Version (V5 = V4-Layout + `bloom_hash_id` im Footer).
+pub const SSTABLE_FORMAT_CURRENT: u16 = 5;
+
+/// Länge des Footers der Formate V1–V4.
+pub(super) const TRAILER_LEN_V4: u64 = 54;
+/// Länge des V5-Footers (zusätzliches Byte `bloom_hash_id`).
+pub(super) const TRAILER_LEN_V5: u64 = 55;
+
+/// A builder for SSTable data blocks (Format v5 default, supports v3/v4).
 pub struct BlockBuilder {
     data: BytesMut,
     offsets: Vec<u32>,
@@ -25,7 +33,7 @@ pub struct BlockBuilder {
 
 impl BlockBuilder {
     pub fn new(block_size: usize) -> Self {
-        Self::new_with_version(block_size, 4)
+        Self::new_with_version(block_size, SSTABLE_FORMAT_CURRENT)
     }
 
     pub fn new_with_version(block_size: usize, format_version: u16) -> Self {
@@ -41,7 +49,8 @@ impl BlockBuilder {
 
     fn update_bloom(&mut self, key: &[u8]) {
         if self.format_version >= 4 {
-            self.key_hashes.push(BloomFilter::hash_pair(key));
+            self.key_hashes
+                .push(BloomHash::for_format(self.format_version).pair(key));
         } else {
             let hash = blake3::hash(key);
             let bytes = hash.as_bytes();
@@ -285,7 +294,7 @@ impl SstableBuilder {
             tmp_path,
             file,
             vfs,
-            block_builder: BlockBuilder::new_with_version(BLOCK_SIZE, 4),
+            block_builder: BlockBuilder::new_with_version(BLOCK_SIZE, SSTABLE_FORMAT_CURRENT),
             block_size: BLOCK_SIZE,
             index: Vec::new(),
             first_key: None,
@@ -301,7 +310,7 @@ impl SstableBuilder {
             max_seq: 0,
             max_seq_override: None,
             max_tx_override: None,
-            format_version: 4,
+            format_version: SSTABLE_FORMAT_CURRENT,
             poisoned: false,
             finished: false,
         })
@@ -342,7 +351,8 @@ impl SstableBuilder {
 
     /// Configures the whole-SSTable bloom filter parameters.
     pub fn set_bloom_filter(&mut self, expected_keys: usize, fpr: f64) {
-        self.bloom_filter = BloomFilter::new(expected_keys, fpr);
+        self.bloom_filter = BloomFilter::new(expected_keys, fpr)
+            .with_hash(BloomHash::for_format(self.format_version));
     }
 
     fn write_to_file(&mut self, buf: &[u8], offset: u64) -> Result<()> {
@@ -375,9 +385,16 @@ impl SstableBuilder {
         Ok(())
     }
 
-    /// Explicitly configures the SSTable format version to write (default: 4).
+    /// Explicitly configures the SSTable format version to write (default: 5).
+    ///
+    /// Nur vor dem ersten [`Self::add`] wirksam: ein späterer Wechsel würde Bloom-Bits
+    /// verschiedener Hash-Funktionen mischen und wird deshalb ignoriert.
     pub fn set_format_version(&mut self, version: u16) {
+        if self.key_count > 0 {
+            return;
+        }
         self.format_version = version;
+        self.bloom_filter.hash = BloomHash::for_format(version);
         self.block_builder = BlockBuilder::new_with_version(self.block_size, version);
     }
 
@@ -564,15 +581,18 @@ impl SstableBuilder {
             self.max_tx_id = self.max_tx_id.max(ov_tx);
         }
 
-        // Write trailer: [min_tx][max_tx][min_seq][max_seq][bloom_offset][index_offset][version=4][magic]
-        // This is 54 bytes.
-        let mut trailer = BytesMut::with_capacity(54);
+        // Trailer V4: [min_tx][max_tx][min_seq][max_seq][bloom_offset][index_offset][version][magic]
+        // (54 B). V5 schiebt `bloom_hash_id: u8` vor die Version (55 B).
+        let mut trailer = BytesMut::with_capacity(55);
         trailer.put_u64_le(self.min_tx_id);
         trailer.put_u64_le(self.max_tx_id);
         trailer.put_u64_le(self.min_seq);
         trailer.put_u64_le(self.max_seq);
         trailer.put_u64_le(bloom_offset);
         trailer.put_u64_le(index_offset);
+        if self.format_version >= 5 {
+            trailer.put_u8(self.bloom_filter.hash().id());
+        }
         trailer.put_u16_le(self.format_version);
         trailer.put_u32_le(SSTABLE_MAGIC_MFSX);
 
@@ -581,7 +601,11 @@ impl SstableBuilder {
             let _ = self.vfs.remove_file(&self.tmp_path);
             return Err(e);
         }
-        self.offset += 54;
+        self.offset += if self.format_version >= 5 {
+            TRAILER_LEN_V5
+        } else {
+            TRAILER_LEN_V4
+        };
 
         // 1. sync_all on written handle
         let file = self.file.as_mut().ok_or_else(|| {

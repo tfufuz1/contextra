@@ -258,16 +258,13 @@ impl StorageEngine for InMemoryStorageEngine {
     }
 
     /// Führt einen Präfix-Scan über die aktuellsten Daten durch.
-    fn scan_prefix<'a>(
-        &'a self,
-        prefix: &'a [u8],
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    fn scan_prefix<'a>(&'a self, prefix: &'a [u8]) -> BoxFuture<'a, Result<Vec<(Bytes, Bytes)>>> {
         Box::pin(async move {
             let data = self.data.read();
             let mut results = Vec::new();
             for (key, (val, _)) in data.range(prefix.to_vec()..) {
                 if key.starts_with(prefix) {
-                    results.push((key.clone(), val.clone()));
+                    results.push((Bytes::copy_from_slice(key), Bytes::copy_from_slice(val)));
                 } else {
                     break;
                 }
@@ -281,14 +278,14 @@ impl StorageEngine for InMemoryStorageEngine {
         &'a self,
         prefix: &'a [u8],
         seq_no: u64,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(Bytes, Bytes)>>> {
         Box::pin(async move {
             let data = self.data.read();
             let mut results = Vec::new();
             for (key, (val, item_seq)) in data.range(prefix.to_vec()..) {
                 if key.starts_with(prefix) {
                     if *item_seq <= seq_no {
-                        results.push((key.clone(), val.clone()));
+                        results.push((Bytes::copy_from_slice(key), Bytes::copy_from_slice(val)));
                     }
                 } else {
                     break;
@@ -304,7 +301,7 @@ impl StorageEngine for InMemoryStorageEngine {
         start: std::ops::Bound<&'a [u8]>,
         end: std::ops::Bound<&'a [u8]>,
         limit: Option<usize>,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(Bytes, Bytes)>>> {
         Box::pin(async move {
             let data = self.data.read();
             let start_bound = match start {
@@ -324,7 +321,7 @@ impl StorageEngine for InMemoryStorageEngine {
 
             let mut results = Vec::new();
             for (key, (val, _)) in data.range((start_bound, end_bound)) {
-                results.push((key.clone(), val.clone()));
+                results.push((Bytes::copy_from_slice(key), Bytes::copy_from_slice(val)));
                 if let Some(lim) = limit {
                     if results.len() >= lim {
                         break;

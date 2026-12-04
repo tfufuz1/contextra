@@ -330,7 +330,7 @@ async fn test_gate_enforcement_hooks_h1_to_h10() {
     // Nachbar-Tenant bleibt voll lesbar
     let other_scan = storage.scan_prefix(c_other.scan_prefix()).await.unwrap();
     assert_eq!(other_scan.len(), 1);
-    assert_eq!(other_scan[0].1, b"other_v1");
+    assert_eq!(other_scan[0].1, b"other_v1".as_slice());
 
     // H-5: Replay nach Restart behält Gate und Datenisolation
     storage.wait_shutdown().await;
@@ -436,6 +436,18 @@ async fn test_e2e_erasure_lifecycle_and_canary_t_del_1() {
     assert!(matches!(scope_err, ErasureError::Layer { .. }));
 
     drive_purge_to_end(&storage, req.id).await;
+
+    // WP-P2: kein Mapping darf eine vom Purge entfernte Datei weiter festhalten.
+    #[cfg(target_os = "linux")]
+    {
+        let root = dir.path().canonicalize().unwrap();
+        let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
+        let stale: Vec<&str> = maps
+            .lines()
+            .filter(|l| l.contains(root.to_str().unwrap()) && l.ends_with("(deleted)"))
+            .collect();
+        assert!(stale.is_empty(), "mapping outlives purge: {stale:?}");
+    }
 
     // Scanner-Zeugen einsammeln
     let clock = SystemClock::new();

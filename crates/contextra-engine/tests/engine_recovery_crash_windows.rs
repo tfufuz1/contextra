@@ -64,7 +64,7 @@ impl<S: StorageEngine> StorageEngine for FaultyStorage<S> {
         &'a self,
         tx_id: TxId,
         prefix: &'a [u8],
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         self.inner.scan_prefix_tracked(tx_id, prefix)
     }
 
@@ -72,7 +72,7 @@ impl<S: StorageEngine> StorageEngine for FaultyStorage<S> {
         &'a self,
         prefix: &'a [u8],
         seq_no: u64,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         self.inner.scan_prefix_at(prefix, seq_no)
     }
 
@@ -167,7 +167,7 @@ impl<S: StorageEngine> StorageEngine for FaultyStorage<S> {
     fn scan_prefix<'a>(
         &'a self,
         prefix: &'a [u8],
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         self.inner.scan_prefix(prefix)
     }
 
@@ -176,7 +176,7 @@ impl<S: StorageEngine> StorageEngine for FaultyStorage<S> {
         prefix: &'a [u8],
         limit: usize,
         cursor: Option<&'a [u8]>,
-    ) -> BoxFuture<'a, Result<(Vec<(Vec<u8>, Vec<u8>)>, Option<Vec<u8>>)>> {
+    ) -> BoxFuture<'a, Result<(Vec<(bytes::Bytes, bytes::Bytes)>, Option<bytes::Bytes>)>> {
         self.inner.scan_prefix_bounded(prefix, limit, cursor)
     }
 
@@ -185,7 +185,7 @@ impl<S: StorageEngine> StorageEngine for FaultyStorage<S> {
         start: std::ops::Bound<&'a [u8]>,
         end: std::ops::Bound<&'a [u8]>,
         limit: Option<usize>,
-    ) -> BoxFuture<'a, Result<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
         self.inner.scan(start, end, limit)
     }
 }

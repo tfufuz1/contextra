@@ -230,16 +230,16 @@ async fn test_h3_tenant_scoped_storage_isolation() {
     // Verify scan_prefix isolation
     let res1 = store1.scan_prefix(b"user").await.unwrap();
     assert_eq!(res1.len(), 1);
-    assert_eq!(res1[0].1, b"v1");
+    assert_eq!(res1[0].1, b"v1".as_slice());
 
     let res10 = store10.scan_prefix(b"user").await.unwrap();
     assert_eq!(res10.len(), 1);
-    assert_eq!(res10[0].1, b"v10");
+    assert_eq!(res10[0].1, b"v10".as_slice());
 
     // Test upper_bound_for_prefix edge case (0xFF prefix)
     let res_ff = store1.scan_prefix(&[0xFF, 0xFF]).await.unwrap();
     assert_eq!(res_ff.len(), 1);
-    assert_eq!(res_ff[0].1, b"v1_ff");
+    assert_eq!(res_ff[0].1, b"v1_ff".as_slice());
 
     // delete_prefix isolation
     let tx_del = TxId::new(1002);
