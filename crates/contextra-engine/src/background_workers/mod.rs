@@ -23,16 +23,12 @@ mod tests;
 pub use config::{calculate_rebuild_cooldown, OrphanCleanupBackoffConfig, OrphanCleanupIndex};
 pub use erasure_worker::{erasure_worker_loop, start_erasure_worker};
 #[cfg(feature = "background-maintenance")]
-#[allow(deprecated)]
-pub use expiry_workers::{start_decay_cleanup_worker, start_thermostat_reaper};
-#[allow(deprecated)]
-pub use expiry_workers::{start_expiry_cleanup_worker, start_expiry_reaper, MAX_EXPIRED_PER_TICK};
+pub use expiry_workers::start_decay_cleanup_worker;
+pub use expiry_workers::{start_expiry_cleanup_worker, MAX_EXPIRED_PER_TICK};
 pub use hyperedge_worker::{
     start_hyperedge_cascade_deferred_worker, DeferredHyperedgeQueue,
     MAX_DEFERRED_HYPEREDGES_PER_TICK,
 };
-#[allow(deprecated)]
 pub use orphan_workers::{
-    start_orphan_cleanup_worker, start_orphan_cleanup_worker_with_config, start_orphan_reaper,
-    MAX_ORPHANS_PER_TICK,
+    start_orphan_cleanup_worker, start_orphan_cleanup_worker_with_config, MAX_ORPHANS_PER_TICK,
 };

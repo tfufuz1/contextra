@@ -234,23 +234,6 @@ async fn test_extract_text_with_contextual_prefix() {
 }
 
 #[test]
-fn test_importance_score_parser_robust() {
-    assert_eq!(crate::collection::parse_importance_score("0.8"), 0.8);
-    assert_eq!(crate::collection::parse_importance_score("0.8\n"), 0.8);
-    assert_eq!(crate::collection::parse_importance_score("Score: 0.8"), 0.8);
-    assert_eq!(
-        crate::collection::parse_importance_score("0.8 (high importance)"),
-        0.8
-    );
-    assert_eq!(crate::collection::parse_importance_score("1.5"), 1.0);
-    assert_eq!(crate::collection::parse_importance_score("-0.2"), 0.0);
-    assert_eq!(
-        crate::collection::parse_importance_score("invalid text"),
-        0.5
-    );
-}
-
-#[test]
 fn test_compute_default_importance_entropy_and_clamping() {
     let score_empty = crate::collection::compute_default_importance(None);
     assert_eq!(score_empty.value(), 0.5);

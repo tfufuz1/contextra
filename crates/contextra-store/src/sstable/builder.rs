@@ -316,12 +316,6 @@ impl SstableBuilder {
         })
     }
 
-    /// Sets the target block size for data blocks.
-    pub fn with_block_size(mut self, size: usize) -> Self {
-        self.set_block_size(size);
-        self
-    }
-
     /// Überschreibt `max_seq` im Trailer (Positionstreue bei Erase-Compaction, §7.3.4).
     pub fn with_max_seq_override(mut self, max_seq: u64) -> Self {
         self.max_seq_override = Some(max_seq & !TOMBSTONE_BIT);
@@ -332,27 +326,6 @@ impl SstableBuilder {
     pub fn with_max_tx_override(mut self, max_tx: u64) -> Self {
         self.max_tx_override = Some(max_tx);
         self
-    }
-
-    /// Configures the target block size for data blocks.
-    pub fn set_block_size(&mut self, size: usize) {
-        self.block_size = size.clamp(512, 64 * 1024);
-        if self.block_builder.is_empty() {
-            self.block_builder =
-                BlockBuilder::new_with_version(self.block_size, self.format_version);
-        }
-    }
-
-    /// Sets the whole-SSTable bloom filter parameters.
-    pub fn with_bloom_fpr(mut self, expected_keys: usize, fpr: f64) -> Self {
-        self.set_bloom_filter(expected_keys, fpr);
-        self
-    }
-
-    /// Configures the whole-SSTable bloom filter parameters.
-    pub fn set_bloom_filter(&mut self, expected_keys: usize, fpr: f64) {
-        self.bloom_filter = BloomFilter::new(expected_keys, fpr)
-            .with_hash(BloomHash::for_format(self.format_version));
     }
 
     fn write_to_file(&mut self, buf: &[u8], offset: u64) -> Result<()> {

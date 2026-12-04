@@ -183,14 +183,3 @@ pub fn start_orphan_cleanup_worker<T: Clone + Send + Sync + 'static>(
     );
     handle
 }
-
-/// Deprecated legacy alias for `start_orphan_cleanup_worker`.
-#[deprecated(note = "use start_orphan_cleanup_worker instead")]
-pub fn start_orphan_reaper<T: Clone + Send + Sync + 'static>(
-    buffer: Arc<TxBuffer<T>>,
-    hnsw_index: Arc<contextra_vector::hnsw::HnswIndex>,
-    interval: Duration,
-    cancel_token: tokio_util::sync::CancellationToken,
-) -> tokio::task::JoinHandle<()> {
-    start_orphan_cleanup_worker(buffer, hnsw_index, interval, cancel_token)
-}

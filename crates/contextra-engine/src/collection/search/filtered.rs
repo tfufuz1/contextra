@@ -192,18 +192,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         .await
     }
 
-    /// Performs filtered semantic vector search at a specific MVCC sequence number.
-    #[deprecated(since = "0.1.0", note = "use Collection::query() instead")]
-    pub async fn search_filtered_at(
-        &self,
-        query: &[f32],
-        k: usize,
-        filter: Option<&(dyn Fn(DocId) -> bool + Send + Sync)>,
-        seq: u64,
-    ) -> Result<Vec<crate::SearchResult>> {
-        self.vector_search_filtered_at(query, k, filter, seq).await
-    }
-
     /// Interne Implementierung der gefilterten Vektorsuche unter `seq`.
     pub(crate) async fn vector_search_filtered_at(
         &self,

@@ -309,14 +309,6 @@ impl LsmStorage {
         }
     }
 
-    /// Spawns a background task tracked by this storage instance.
-    pub fn spawn_tracked<F>(&self, future: F)
-    where
-        F: std::future::Future<Output = ()> + Send + 'static,
-    {
-        self.lifetime.spawn_untethered(future);
-    }
-
     /// Fault-Regeln dieses Stores; sie gelten für jedes WAL-Segment, auch nach Rotation.
     #[cfg(feature = "fault-injection")]
     pub fn faults(&self) -> &crate::wal::WalFaults {
@@ -350,10 +342,6 @@ impl LsmStorage {
         self.budget_tracking_drift_bytes
             .load(std::sync::atomic::Ordering::Relaxed)
     }
-
-    /// Maximum threshold for surviving entries during rollback below which entries are retained in memtable
-    /// instead of creating a new SSTable (M-4 optimization).
-    pub const ROLLBACK_INLINE_THRESHOLD_ENTRIES: usize = 1;
 
     /// Registers a new WAL observer.
     pub fn register_observer(&self, observer: Arc<dyn WalObserver>) {

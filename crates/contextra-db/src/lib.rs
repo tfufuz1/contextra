@@ -43,9 +43,9 @@
 pub mod prelude {
     pub use contextra_engine::collection::{self, Collection, CollectionConfig};
     pub use contextra_engine::{
-        Contextra, ContextraConfig, ContextraStats, DbStats, Document, EmbeddingBackend,
-        HybridQueryBuilder, Language, ProvenanceRecord, SearchResult, SearchStrategy,
-        SignalContribution, SignalWeights,
+        Contextra, ContextraConfig, ContextraStats, Document, EmbeddingBackend, HybridQueryBuilder,
+        Language, ProvenanceRecord, SearchResult, SearchStrategy, SignalContribution,
+        SignalWeights,
     };
     pub use contextra_types::{DistanceMetric, DocId, RequestContext, TenantId, TxId};
 

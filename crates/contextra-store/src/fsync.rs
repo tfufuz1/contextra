@@ -25,11 +25,6 @@ pub async fn sync_parent_dir(path: &Path) -> Result<()> {
     StoreIo::default().sync_parent_dir(path).await
 }
 
-/// Alias for `sync_parent_dir` for backward compatibility across storage modules.
-pub async fn fsync_parent_dir(path: &Path) -> Result<()> {
-    sync_parent_dir(path).await
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -48,9 +43,6 @@ mod tests {
         sync_parent_dir(&file_path)
             .await
             .expect("sync_parent_dir failed");
-        fsync_parent_dir(&file_path)
-            .await
-            .expect("fsync_parent_dir failed");
     }
 
     #[tokio::test]

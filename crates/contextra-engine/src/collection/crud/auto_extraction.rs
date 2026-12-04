@@ -72,25 +72,6 @@ impl LlmTextGenerator for NoopLlmGenerator {
     }
 }
 
-/// Liefert den empfohlenen `AutoExtractionMode` fuer das gegebene "regulated"-Flag.
-///
-/// Gemäss v17 Teil 10.5 soll in EnterpriseRegulated / Regulierungs-Kontexten
-/// die automatische Extraktion standardmäßig deaktiviert werden (`Disabled`), um Datenminimierung
-/// sicherzustellen.
-///
-/// **Hinweis:** Diese Funktion ändert NICHT den globalen Standardwert von `AutoExtractionMode::default()`.
-/// Die Entscheidung über eine globale Anpassung obliegt der Produktverantwortung und bleibt als offener
-/// Punkt im PR-Text dokumentiert.
-#[inline]
-#[allow(dead_code)]
-pub fn recommended_mode_for_regulated(is_regulated: bool) -> AutoExtractionMode {
-    if is_regulated {
-        AutoExtractionMode::Disabled
-    } else {
-        AutoExtractionMode::Enabled
-    }
-}
-
 /// Konfiguration fuer die automatische Entitaetsextraktion beim Einfuegen von Dokumenten.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AutoExtractionConfig {

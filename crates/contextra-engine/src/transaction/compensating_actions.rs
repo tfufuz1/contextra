@@ -199,18 +199,6 @@ pub struct CompensateGraphAction<S: StorageEngine, V: VectorIndex> {
     pub(super) doc_ids: Arc<Vec<DocId>>,
 }
 
-impl<S: StorageEngine, V: VectorIndex> CompensateGraphAction<S, V> {
-    // ANCHOR[contextra-engine:NEW-194]
-    /// Dokumentation für `new` im Rahmen der Transaktions- und Facade-Orchestrierung.
-    #[allow(dead_code)]
-    pub fn new(collection: Collection<S, V>, doc_ids: Arc<Vec<DocId>>) -> Self {
-        Self {
-            collection,
-            doc_ids,
-        }
-    }
-}
-
 impl<S: StorageEngine, V: VectorIndex> CompensatingAction for CompensateGraphAction<S, V> {
     fn execute<'a>(&'a self) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {

@@ -270,7 +270,6 @@ where
                         prev_hmac: entry.prev_hmac,
                     };
 
-                    #[allow(deprecated)]
                     let verify_res = match version {
                         WalVersion::V3 => verifier.verify_and_update_v3(&snapshot, chunk_start_pos),
                         WalVersion::V2 => verifier.verify_and_update_v2(&snapshot, chunk_start_pos),
@@ -743,17 +742,6 @@ impl Wal {
         Ok(())
     }
 
-    pub async fn try_enqueue_append_batch_locked(
-        &self,
-        batch: PreparedBatch,
-        guard: &TruncateGuard<'_>,
-    ) -> Result<tokio::sync::oneshot::Receiver<Result<()>>> {
-        let in_flight =
-            super::flusher::InFlightAppendGuard::new(Arc::clone(&self.in_flight_appends));
-        self.try_enqueue_append_batch_inner(batch, guard, in_flight)
-            .await
-    }
-
     async fn try_enqueue_append_batch_inner(
         &self,
         batch: PreparedBatch,
@@ -796,23 +784,6 @@ impl Wal {
         })?;
 
         Ok(ack_rx)
-    }
-
-    pub async fn try_append_batch_locked(
-        &self,
-        batch: PreparedBatch,
-        guard: &TruncateGuard<'_>,
-    ) -> Result<()> {
-        let next_seq_after = batch.0.last().map(|e| e.seq_no.saturating_add(1));
-        let ack_rx = self.try_enqueue_append_batch_locked(batch, guard).await?;
-        ack_rx
-            .await
-            .map_err(|_| ContextraError::Storage("WAL flusher dropped".into()))??;
-        if let Some(next_seq) = next_seq_after {
-            self.next_wal_seq
-                .store(next_seq, std::sync::atomic::Ordering::SeqCst);
-        }
-        Ok(())
     }
 
     /// Scans the WAL entry by entry, executing full HMAC chain validation, CRC checks, and key manager decryption.

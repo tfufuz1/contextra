@@ -351,9 +351,6 @@ use contextra_types::{ContextraError, Result};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// Maximum WAL size before triggering a flush (128MB).
-pub const MAX_WAL_SIZE: u64 = 128 * 1024 * 1024;
-
 /// Maximum size for a single WAL entry payload (64MB).
 pub const MAX_WAL_ENTRY_SIZE: u32 = 64 * 1024 * 1024;
 
@@ -471,12 +468,6 @@ impl WalConfig {
 
     pub fn with_id_gen(mut self, id_gen: Arc<dyn contextra_ports::IdGen>) -> Self {
         self.id_gen = Some(id_gen);
-        self
-    }
-
-    /// Setzt den I/O-Port (z. B. `CrashVfs`/`FaultVfs` in Tests).
-    pub fn with_io(mut self, io: crate::io_seam::StoreIo) -> Self {
-        self.io = io;
         self
     }
 }
@@ -763,23 +754,8 @@ impl Wal {
         .await
     }
 
-    /// Oeffnet ein WAL fuer den LSM-Schreibpfad (WP-S10, INV-W1).
-    ///
-    /// Identisch zu [`Wal::open_with_key_manager`], setzt aber das Flusher-Sammelfenster
-    /// explizit. Der Flusher drainiert wartende Kommandos bereits per `try_recv`; ein
-    /// zusaetzliches Warten auf einen leeren Kanal kostet nur Latenz (mind. 1 ms
-    /// Timer-Aufloesung). `None` behaelt den Default von [`WalFlusherConfig`].
-    pub async fn open_for_lsm(
-        path: impl AsRef<Path>,
-        key_manager: Option<Arc<KeyManager>>,
-        flusher_window_micros: Option<u64>,
-        telemetry: Option<telemetry::WalTelemetry>,
-    ) -> Result<Self> {
-        let config = WalConfig::for_lsm(key_manager, flusher_window_micros);
-        Self::open_for_lsm_with_config(path, config, telemetry).await
-    }
-
-    /// Wie [`Wal::open_for_lsm`], mit vom Aufrufer ergänzter [`WalConfig::for_lsm`].
+    /// Oeffnet ein WAL fuer den LSM-Schreibpfad (WP-S10, INV-W1) mit vom Aufrufer
+    /// ergänzter [`WalConfig::for_lsm`]; die Telemetrie wird optional angehängt.
     pub(crate) async fn open_for_lsm_with_config(
         path: impl AsRef<Path>,
         config: WalConfig,
@@ -1222,52 +1198,5 @@ impl Wal {
         *hmac_guard = verified_hmac;
 
         Ok(())
-    }
-}
-
-#[cfg(contextra_loom)]
-impl Wal {
-    pub fn open_loom() -> Self {
-        let wal = Self {
-            path: PathBuf::from("loom.wal"),
-            io: crate::io_seam::StoreIo::default(),
-            size: Arc::new(std::sync::atomic::AtomicU64::new(0)),
-            header_written: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            key_manager: None,
-            fallback_integrity_key: Some([1u8; 32]),
-            allow_legacy_integrity_key_fallback: Arc::new(std::sync::atomic::AtomicBool::new(
-                false,
-            )),
-            legacy_key_used: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            was_legacy_rekeyed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            last_hmac: Arc::new(parking_lot::Mutex::new([0u8; 32])),
-            v4: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            sync_appends: true,
-            flusher_tx: std::sync::RwLock::new(None),
-            flusher_task: std::sync::Mutex::new(None),
-            keep_alive: None,
-            sealed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            truncate_lock: Arc::new(crate::lsm::lock_order::OrderedMutex::new(
-                crate::lsm::lock_order::RANK_WAL_TRUNCATE,
-                (),
-            )),
-            poison_state: Arc::new(std::sync::atomic::AtomicU8::new(0)),
-            in_flight_appends: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-            telemetry: telemetry::new_cell(),
-            next_wal_seq: Arc::new(std::sync::atomic::AtomicU64::new(1)),
-            abandoned_append: parking_lot::Mutex::new(None),
-            #[cfg(feature = "fault-injection")]
-            faults: WalFaults::default(),
-        };
-        if let Err(e) = wal.enable_flusher_with_config(
-            WalFile::new(file::loom_mem_file()),
-            WalFlusherConfig {
-                batch_window_micros: 0,
-                queue_capacity: DEFAULT_WAL_QUEUE_CAPACITY,
-            },
-        ) {
-            tracing::error!("Failed to enable flusher in loom: {e}");
-        }
-        wal
     }
 }

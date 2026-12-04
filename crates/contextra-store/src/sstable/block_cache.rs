@@ -322,31 +322,9 @@ impl BlockCache {
         self.misses.load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    /// Returns the cache hit ratio (0.0 .. 1.0).
-    pub fn hit_ratio(&self) -> f64 {
-        let hits = self.hits() as f64;
-        let total = hits + self.misses() as f64;
-        if total == 0.0 {
-            0.0
-        } else {
-            hits / total
-        }
-    }
-
-    /// Resets hit and miss metrics counters.
-    pub fn reset_metrics(&self) {
-        self.hits.store(0, std::sync::atomic::Ordering::Relaxed);
-        self.misses.store(0, std::sync::atomic::Ordering::Relaxed);
-    }
-
     /// Returns current memory usage in bytes across all shards.
     pub fn current_bytes(&self) -> usize {
         self.shards.iter().map(|s| s.current_bytes()).sum()
-    }
-
-    /// Returns total configured byte capacity across all shards.
-    pub fn total_capacity_bytes(&self) -> usize {
-        self.shards.iter().map(|s| s.capacity_bytes()).sum()
     }
 
     /// Evicts all cached blocks belonging to `file_id` across all shards.
