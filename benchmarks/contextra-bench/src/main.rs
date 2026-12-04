@@ -835,6 +835,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
              OPTIONEN:\n  \
              --ann              Synthetischer ANN-Benchmark (Recall@10, QPS, p50/p99)\n  \
              --synthetic-only   Alias fuer --ann\n  \
+             --de-mini <DIR>    BM25-Evaluation auf dem de_mini-Korpus\n  \
              --beir             BEIR-Evaluation (nfcorpus, benoetigt external-benchmarks)\n  \
              --help, -h         Diese Hilfe anzeigen"
         );
@@ -848,17 +849,29 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             .any(|a| a == "--synthetic-only" || a == "synthetic-only" || a == "--ann")
         {
             println!("=== Running ANN-Benchmark (Synthetic CI Version) ===");
-            let res = contextra_bench::ann_benchmarks::run_ann_benchmark_synthetic_ci().await?;
-            println!("\nANN Synthetic CI Benchmark Summary:");
+            let res = contextra_bench::ann_benchmarks::run_ann_benchmark_synthetic().await?;
+            println!("\nANN Synthetic Benchmark Summary:");
             println!("  Dataset          : {}", res.dataset_name);
             println!(
                 "  Vectors          : {} ({}d)",
                 res.n_vectors, res.dimension
             );
             println!("  Max Recall@10    : {:.4}", res.max_recall_at_10);
-            println!("  QPS @ Recall 0.90: {:.1}", res.qps_at_recall_90);
-            println!("  QPS @ Recall 0.95: {:.1}", res.qps_at_recall_95);
-            println!("  QPS @ Recall 0.99: {:.1}", res.qps_at_recall_99);
+            for (target, qps) in [
+                ("0.90", res.qps_at_recall_90),
+                ("0.95", res.qps_at_recall_95),
+                ("0.99", res.qps_at_recall_99),
+            ] {
+                if qps > 0.0 {
+                    println!("  QPS at Recall {target}: {qps:.1}");
+                } else {
+                    println!("  Recall {target} nicht erreicht");
+                }
+            }
+            for p in &res.per_ef {
+                println!("  Recall at 10 ef {} : {:.4}", p.ef_search, p.recall_at_10);
+                println!("  QPS ef {} : {:.1}", p.ef_search, p.qps);
+            }
             println!("  P50 Latency      : {:.3} ms", res.p50_latency_ms);
             println!("  P99 Latency      : {:.3} ms", res.p99_latency_ms);
 
@@ -866,6 +879,30 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             println!("  - BEIR NFCorpus : NDCG@10 >= 0.25 (BM25 Baseline: ~0.32)");
             println!("  - ANN synthetic : Recall@10 >= 0.95, QPS >= 500");
 
+            return Ok(());
+        } else if let Some(pos) = args.iter().position(|a| a == "--de-mini") {
+            let dir = std::path::PathBuf::from(args.get(pos + 1).ok_or("--de-mini braucht <DIR>")?);
+            let corpus = contextra_bench::beir_eval::load_beir_corpus(&dir.join("corpus.jsonl"))?;
+            let queries = contextra_bench::beir_eval::load_beir_queries(
+                &dir.join("queries.jsonl"),
+                &dir.join("qrels.tsv"),
+            )?;
+            if corpus.is_empty() || queries.is_empty() {
+                return Err("de_mini: Korpus oder Abfragen leer".into());
+            }
+            let temp_dir = TempDir::new()?;
+            let res = contextra_bench::beir_eval::run_beir_eval(
+                temp_dir.path(),
+                &corpus,
+                &queries,
+                "de_mini",
+                false,
+            )
+            .await?;
+            println!(
+                "de_mini BM25: NDCG@10 {:.4}, Recall@10 {:.4}, n={}",
+                res.ndcg_at_10, res.recall_at_10, res.num_queries
+            );
             return Ok(());
         } else if args.iter().any(|a| a == "--beir" || a == "beir") {
             println!("=== Running BEIR Evaluation Benchmark ===");
@@ -875,11 +912,10 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             let qrels_file = dataset_dir.join("qrels/test.tsv");
 
             if !corpus_file.exists() || !queries_file.exists() || !qrels_file.exists() {
-                println!("[WARN] BEIR dataset files not found in benchmarks/data/nfcorpus. Run benchmarks/bin/download_beir.sh first.");
-                println!("Fallback: running synthetic ANN benchmark instead.");
-                let res = contextra_bench::ann_benchmarks::run_ann_benchmark_synthetic_ci().await?;
-                println!("Max Recall@10: {:.4}", res.max_recall_at_10);
-                return Ok(());
+                return Err(
+                    "BEIR-Daten fehlen in benchmarks/data/nfcorpus (benchmarks/data/fetch_beir.sh)"
+                        .into(),
+                );
             }
 
             let corpus = contextra_bench::beir_eval::load_beir_corpus(&corpus_file)?;
