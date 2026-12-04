@@ -92,8 +92,7 @@ async fn test_tenant_isolation_cross_tenant_document_and_collection_operations(
             );
         }
         other => {
-            assert!(
-                false,
+            panic!(
                 "Expected ContextraError::InvalidInput when dropping default collection, got: {:?}",
                 other
             );

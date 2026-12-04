@@ -234,6 +234,7 @@ pub fn compare_metrics_files(
 }
 
 #[cfg(test)]
+#[allow(clippy::indexing_slicing)] // Testcode
 mod tests {
     use super::*;
 

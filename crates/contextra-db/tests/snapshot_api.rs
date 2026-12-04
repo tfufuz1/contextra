@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::unwrap_used)] // Testcode
 //! BL-01-DB-001 — Snapshot-Recovery API integration tests.
 
 use contextra_db::{Contextra, ContextraConfig};

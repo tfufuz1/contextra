@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)] // Testcode
 //! # Umschalten von Einbettungsdimensionen
 //!
 //! Testet die Fehlerbehandlung beim Versuch, Kollektionen mit geänderten Dimensionen zu öffnen.

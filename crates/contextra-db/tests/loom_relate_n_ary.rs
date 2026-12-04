@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used)] // Testcode
 //! Loom / Concurrent Deadlock-Free Proof for Collection::relate_n_ary
 //!
 //! Verifies that concurrent `relate_n_ary` calls with overlapping participant sets in

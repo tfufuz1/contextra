@@ -1,3 +1,4 @@
+#![allow(clippy::indexing_slicing, clippy::unwrap_used)] // Testcode
 //! # Atomare Rollback- und Commit-Prüfung
 //!
 //! Verifiziert atomare Rollbacks bei Transaktions- und Commit-Fehlern über alle Schichten.

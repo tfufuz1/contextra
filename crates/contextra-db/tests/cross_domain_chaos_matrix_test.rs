@@ -1,3 +1,10 @@
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::disallowed_methods,
+    clippy::expect_used,
+    clippy::indexing_slicing
+)]
+// Testcode
 // FILE-CONTEXT: Cross-domain chaos matrix integration tests combining Candle ML inference and storage fault injection.
 //! Cross-Domain Chaos Matrix Integration Tests.
 //!
@@ -13,7 +20,7 @@ use contextra_text::Language;
 use contextra_types::DocId;
 use contextra_vector::{HnswConfig, HnswIndex};
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
@@ -167,8 +174,8 @@ impl EmbeddingProvider for MockCandleEmbedder {
 /// Independent ground truth tracker recording insert attempts vs completed commits.
 #[derive(Clone, Default)]
 struct GroundTruth {
-    attempted: Arc<parking_lot::Mutex<HashSet<String>>>,
-    committed: Arc<parking_lot::Mutex<HashSet<String>>>,
+    attempted: Arc<parking_lot::Mutex<BTreeSet<String>>>,
+    committed: Arc<parking_lot::Mutex<BTreeSet<String>>>,
 }
 
 impl GroundTruth {
@@ -176,8 +183,8 @@ impl GroundTruth {
     // Testet die Funktionalität von `new`.
     fn new() -> Self {
         Self {
-            attempted: Arc::new(parking_lot::Mutex::new(HashSet::new())),
-            committed: Arc::new(parking_lot::Mutex::new(HashSet::new())),
+            attempted: Arc::new(parking_lot::Mutex::new(BTreeSet::new())),
+            committed: Arc::new(parking_lot::Mutex::new(BTreeSet::new())),
         }
     }
 

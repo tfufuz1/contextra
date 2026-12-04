@@ -231,7 +231,7 @@ async fn test_f20_pending_intent_written_first() -> Result<()> {
     tx.record_keys(vec![10, 20], vec![20, 10], doc_id);
     tx.stage_text_insert(doc_id, "F20 intent test".to_string());
 
-    let _ = tx.commit().await?;
+    tx.commit().await?;
 
     let intent_count = storage.intent_put_count.load(Ordering::SeqCst);
     assert!(

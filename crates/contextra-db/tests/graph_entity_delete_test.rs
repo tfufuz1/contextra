@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used)] // Testcode
 //! # Löschung von Graph-Entitäten
 //!
 //! Prüft das saubere Entfernen von Entitätsknoten und inzidenten Kanten im CSR-Graph.

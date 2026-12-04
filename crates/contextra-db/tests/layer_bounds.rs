@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::indexing_slicing)] // Testcode
 //! # Schichtgrenzen-Prüfungen
 //!
 //! Validiert Architektur- und Ringgrenzen zwischen den Subsystemen.

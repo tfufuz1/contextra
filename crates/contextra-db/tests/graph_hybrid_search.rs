@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)] // Testcode
 //! # Graph-unterstützte Hybrid-Suche
 //!
 //! Testet die Integration von Graph-Anchor-Signalen in die hybride RRF-Suche.

@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used)] // Testcode
 //! # HNSW-Löschung und Reparatur
 //!
 //! Testet Graph-Reparatur und Backfill nach Entfernung von Vektoren im HNSW-Index.

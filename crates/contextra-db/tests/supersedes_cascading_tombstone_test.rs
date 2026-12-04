@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used)] // Testcode
 //! # Kaskadierende Grabsteine bei Dokument-Ersetzung
 //!
 //! Prüft das Setzen von MVCC-Tombstones bei Dokument-Updates mit Supersedes-Relation.

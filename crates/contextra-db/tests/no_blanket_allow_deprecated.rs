@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods, clippy::panic)] // Testcode
 //! # Lint-Prüfung gegen pauschale Deprecated-Allows
 //!
 //! Stellt sicher, dass veraltete Schnittstellen nicht durch pauschale Lint-Ausnahmen verborgen werden.

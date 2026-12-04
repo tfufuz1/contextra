@@ -1,3 +1,4 @@
+#![allow(clippy::indexing_slicing, clippy::unwrap_used)] // Testcode
 //! # Temporale Filter-Integration
 //!
 //! Testet zeitbasierte Filterung von Dokumenten und Kontexten entlang von Zeitstempeln.

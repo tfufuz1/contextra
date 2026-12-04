@@ -3,14 +3,12 @@
 // INVARIANTEN: Zero Panic; Traversal über Brücken-Knoten gestattet; Zero Cross-Contamination im Ergebnis;
 //              Hot-Path Kandidatenspeicher & Visited-Tracking über Vec.
 
-use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::sync::atomic::Ordering;
 
 use crate::types::DocId;
 
-use super::batch::SearchContext;
 use super::types::{Candidate, HnswIndex};
 use crate::acorn::{AcornError, FilteredIndex};
 
@@ -71,57 +69,19 @@ impl FilteredIndex for HnswIndex {
         }
 
         let _layout = self.inner.hot.layout_lock.read();
-        let nodes_guard = self.inner.hot.nodes.read();
-        let mmap_guard = self.inner.cold.mmap_index.read();
-        let mmap_node_count = mmap_guard
-            .as_ref()
-            .and_then(|m| usize::try_from(m.header().node_count()).ok())
-            .unwrap_or(0);
+        let view = self
+            .inner
+            .read_view()
+            .map_err(|e| AcornError::Internal(e.to_string()))?;
+        let ctx = view.ctx();
+        let deleted = view.deleted();
 
-        let q_guard = if self.inner.cold.config.quantize {
-            Some(self.inner.cold.quantizer.read())
-        } else {
-            None
-        };
-        let q_ref = q_guard.as_ref().and_then(|g| g.as_ref());
-
-        let ctx = SearchContext {
-            nodes: &nodes_guard,
-            mmap: mmap_guard.as_ref(),
-            mmap_node_count,
-            prior_prepared: &[],
-            backlink_map: None,
-            quantizer: q_ref.map(Cow::Borrowed),
-            arena: &self.inner.hot.arena,
-        };
-
-        let total_nodes = mmap_node_count.saturating_add(nodes_guard.len());
+        let total_nodes = view.total_nodes();
         if total_nodes == 0 {
             return Ok(Vec::new());
         }
 
-        let mut ep = Vec::new();
-        if let Some(global_ep) = self.inner.hot.get_entry_point() {
-            ep.push(global_ep);
-        }
-        if let Some(ram_ep) = self.inner.hot.get_ram_entry_point() {
-            if !ep.contains(&ram_ep) {
-                ep.push(ram_ep);
-            }
-        }
-
-        let deleted = self.inner.cold.deleted_nodes.read();
-
-        if ep.is_empty() {
-            for i in 0..total_nodes {
-                if !deleted.contains(i as u64) {
-                    ep.push(i);
-                    self.inner.hot.set_entry_point(Some(i));
-                    break;
-                }
-            }
-        }
-
+        let mut ep = view.entry_points();
         if ep.is_empty() {
             return Ok(Vec::new());
         }
@@ -129,10 +89,13 @@ impl FilteredIndex for HnswIndex {
         let max_layer =
             usize::try_from(self.inner.hot.max_layer.load(Ordering::SeqCst)).unwrap_or(usize::MAX);
 
+        #[cfg(test)]
+        self.inner.hot.run_before_traversal_hook();
+
         for layer in (1..=max_layer).rev() {
             let best = self
                 .inner
-                .search_layer(query, None, &ep, 1, layer)
+                .traverse(&ctx, deleted, query, None, &ep, 1, layer)
                 .map_err(|e| AcornError::Internal(e.to_string()))?;
             if let Some(closest) = best.first() {
                 ep = vec![closest.index];

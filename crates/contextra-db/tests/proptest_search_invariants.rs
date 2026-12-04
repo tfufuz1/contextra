@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::indexing_slicing)] // Testcode
 //! # Eigenschaftsbasierte Tests für Suchinvarianten
 //!
 //! Generiert zufällige Daten via Proptest zur Verifikation fundamentaler Suchinvarianten.

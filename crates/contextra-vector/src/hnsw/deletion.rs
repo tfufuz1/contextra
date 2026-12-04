@@ -99,6 +99,7 @@ impl GhostFreeVectorIndex for HnswIndex {
         // Perform neighborhood repairs across layers
         {
             let nodes_read = self.inner.hot.nodes.read();
+            let deleted = self.inner.cold.deleted_nodes.read();
             let mmap_guard = self.inner.cold.mmap_index.read();
             let total_nodes = mmap_node_count + nodes_read.len();
 
@@ -177,7 +178,7 @@ impl GhostFreeVectorIndex for HnswIndex {
                             for &c_u32 in &rem_conns {
                                 if c_u32 != target_u32
                                     && c_u32 != neighbor_u32
-                                    && !self.inner.cold.deleted_nodes.read().contains(c_u32 as u64)
+                                    && !deleted.contains(c_u32 as u64)
                                 {
                                     candidate_set.insert(c_u32);
                                 }
@@ -328,8 +329,8 @@ impl HnswIndex {
             .unwrap_or(0);
 
         let nodes_read = self.inner.hot.nodes.read();
-        let mmap_guard = self.inner.cold.mmap_index.read();
         let deleted = self.inner.cold.deleted_nodes.read();
+        let mmap_guard = self.inner.cold.mmap_index.read();
         let m = self.inner.cold.config.m;
 
         let total_nodes = mmap_node_count + nodes_read.len();

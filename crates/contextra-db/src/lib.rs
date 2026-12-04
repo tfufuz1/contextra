@@ -103,6 +103,7 @@ pub mod pid_latency_controller;
 #[cfg(feature = "volatile-vault")]
 pub mod volatile_vault;
 #[cfg(feature = "volatile-vault")]
+#[allow(unused_imports)] // öffentlicher Reexport an der Crate-Wurzel
 pub use volatile_vault::*;
 
 pub use decay_controller::{AdaptiveDecayController, DecayControllerConfig, DecaySignalInputs};
@@ -122,7 +123,12 @@ pub use contextra_types::DistanceMetric;
 pub use serde_json::json;
 
 #[cfg(test)]
-#[allow(deprecated)]
+#[allow(
+    deprecated,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic
+)]
 mod tests {
     use super::*;
     use contextra_types::TenantId;

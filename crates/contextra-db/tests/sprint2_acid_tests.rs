@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::unwrap_used)] // Testcode
 //! Sprint 2 — ACID Compliance & Data Integrity Tests
 //!
 //! Diese Datei enthält die in der Sprint-2-Spezifikation geforderten

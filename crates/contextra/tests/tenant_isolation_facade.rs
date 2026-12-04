@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::indexing_slicing)] // Testcode
 //! # Integrationstest: `tenant_isolation_facade`
 //!
 //! Prüft die strikte Mandantentrennung (Multi-Tenancy Isolation) über die Fassadenschnittstelle:
@@ -71,7 +72,7 @@ async fn tenant_a_cannot_read_tenant_b() -> Result<(), ContextraError> {
     // 5. Verify search returns isolated results
     let search_a = col_a
         .query()
-        .embedding(&[0.1, 0.2, 0.3, 0.4])
+        .embedding([0.1, 0.2, 0.3, 0.4])
         .k(10)
         .execute()
         .await?;
@@ -84,7 +85,7 @@ async fn tenant_a_cannot_read_tenant_b() -> Result<(), ContextraError> {
 
     let search_b = col_b
         .query()
-        .embedding(&[0.5, 0.6, 0.7, 0.8])
+        .embedding([0.5, 0.6, 0.7, 0.8])
         .k(10)
         .execute()
         .await?;

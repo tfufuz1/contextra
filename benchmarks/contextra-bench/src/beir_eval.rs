@@ -1,6 +1,13 @@
 // FILE-CONTEXT
 // STAND: 2026-09-15
 // ZWECK: BEIR (Benchmarking Information Retrieval) Evaluation für Contextra BM25 + Hybrid Search.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    clippy::indexing_slicing,
+    clippy::needless_range_loop
+)] // Mess-/Eval-Werkzeug, kein Produktionspfad
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;

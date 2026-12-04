@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used)] // Testcode
 //! # Transaktions-Isolations-Tests
 //!
 //! Überprüft Snapshot-Isolation und Verhindern von Dirty Reads / Phantom Reads.

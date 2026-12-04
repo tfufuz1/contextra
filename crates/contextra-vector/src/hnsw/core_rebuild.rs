@@ -430,12 +430,12 @@ impl HnswIndexCore {
 
             if ep_val == Some(idx) || ram_ep_val == Some(idx) {
                 let nodes = self.hot.nodes.read();
+                let deleted = self.cold.deleted_nodes.read();
                 let mmap_guard = self.cold.mmap_index.read();
                 let mmap_node_count = mmap_guard
                     .as_ref()
                     .and_then(|m| usize::try_from(m.header().node_count()).ok())
                     .unwrap_or(0);
-                let deleted = self.cold.deleted_nodes.read();
 
                 let mut best_node = None;
                 let mut best_ram_node = None;
@@ -684,6 +684,7 @@ impl HnswIndexCore {
             .unwrap_or(0);
 
         let nodes = self.hot.nodes.read();
+        let mut doc_map = self.hot.doc_to_node.write();
         let mut deleted_nodes = self.cold.deleted_nodes.write();
 
         let mut tombstoned_in_region = Vec::new();
@@ -745,7 +746,6 @@ impl HnswIndexCore {
             }
         }
 
-        let mut doc_map = self.hot.doc_to_node.write();
         for &ts_id in &tombstoned_in_region {
             let ts_usize = crate::casting::u64_to_usize(ts_id)?;
             if ts_usize >= mmap_count {
@@ -905,6 +905,7 @@ impl HnswIndexCore {
             match change {
                 crate::hnsw::seq_log::SeqLogChange::Insert { doc_id, seq } => {
                     let vector_opt = {
+                        let nodes = self.hot.nodes.read();
                         let doc_map = self.hot.doc_to_node.read();
                         let mmap_count = self
                             .cold
@@ -916,7 +917,6 @@ impl HnswIndexCore {
                         if let Some(&global_idx) = doc_map.get(&doc_id.inner()) {
                             if global_idx >= mmap_count {
                                 let ram_idx = global_idx - mmap_count;
-                                let nodes = self.hot.nodes.read();
                                 nodes.get(ram_idx).map(|n| n.vector.clone())
                             } else {
                                 None
@@ -1028,13 +1028,13 @@ impl HnswIndex {
     /// Verifiziert, dass jeder lebende Knoten im Index vom Einstiegspunkt über
     /// Graphkanten erreichbar ist.
     pub fn verify_full_connectivity(&self) -> bool {
+        let nodes = self.inner.hot.nodes.read();
+        let deleted = self.inner.cold.deleted_nodes.read();
         let mmap_guard = self.inner.cold.mmap_index.read();
         let mmap_node_count = mmap_guard
             .as_ref()
             .and_then(|m| usize::try_from(m.header().node_count()).ok())
             .unwrap_or(0);
-        let nodes = self.inner.hot.nodes.read();
-        let deleted = self.inner.cold.deleted_nodes.read();
         let total = mmap_node_count + nodes.len();
 
         let mut alive_nodes = ahash::AHashSet::new();

@@ -48,6 +48,7 @@ impl SimplePrng {
         z ^ (z >> 31)
     }
 
+    #[allow(clippy::cast_possible_truncation)] // u liegt in [0, 1), Rundung auf f32 gewollt
     fn next_f32(&mut self) -> f32 {
         let u = (self.next_u64() >> 11) as f64;
         (u / (1u64 << 53) as f64) as f32
@@ -71,10 +72,8 @@ fn read_rss_bytes() -> u64 {
         for line in status.lines() {
             if line.starts_with("VmRSS:") {
                 let parts: Vec<&str> = line.split_whitespace().collect();
-                if parts.len() >= 2 {
-                    if let Ok(kb) = parts[1].parse::<u64>() {
-                        return kb * 1024;
-                    }
+                if let Some(Ok(kb)) = parts.get(1).map(|p| p.parse::<u64>()) {
+                    return kb * 1024;
                 }
             }
         }
@@ -156,6 +155,7 @@ fn parse_cli_args() -> Option<(u64, u64, usize, u64, usize, PathBuf)> {
     Some((docs, step, dim, seed, queries, out_path))
 }
 
+#[allow(clippy::disallowed_methods)] // CLI-Rand: Datenverzeichnis kommt aus der Umgebung
 fn create_bench_tempdir() -> std::io::Result<TempDir> {
     if let Ok(dir) = std::env::var("BENCH_DATA_DIR") {
         let base = PathBuf::from(dir);
@@ -239,6 +239,7 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
         let target_docs = (current_docs + step_size).min(total_docs);
         let docs_to_insert = target_docs - current_docs;
 
+        #[allow(clippy::disallowed_methods)] // Benchmark misst Wandzeit
         let insert_start = Instant::now();
         let mut insert_err = None;
 
@@ -280,13 +281,14 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
         let mut search_err = None;
         for _ in 0..num_queries {
             let q_vec = query_prng.next_vector(dim);
+            #[allow(clippy::disallowed_methods)] // Benchmark misst Wandzeit
             let q_start = Instant::now();
             let res = col.query().embedding(&q_vec).k(10).execute().await;
             let q_duration = q_start.elapsed();
 
             match res {
                 Ok(_) => {
-                    let ns = q_duration.as_nanos().max(1) as u64;
+                    let ns = u64::try_from(q_duration.as_nanos().max(1)).unwrap_or(u64::MAX);
                     query_latencies_ns.push(ns);
                 }
                 Err(e) => {

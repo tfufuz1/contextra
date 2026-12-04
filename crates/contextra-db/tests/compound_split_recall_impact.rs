@@ -1,3 +1,8 @@
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::expect_used,
+    clippy::unwrap_used
+)] // Testcode
 //! Empirical recall and rank impact analysis for German compound splitting failures in 4-Signal Fusion.
 //! Evaluates actual vs. expected retrieval performance across BM25-only and Hybrid (Vector + Text) search.
 

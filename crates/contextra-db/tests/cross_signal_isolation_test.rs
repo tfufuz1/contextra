@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::indexing_slicing, clippy::unwrap_used)] // Testcode
 //! # Signal-Isolations-Tests
 //!
 //! Stellt sicher, dass Teilsignale (Vektor, Text, Graph) keine unerwünschten Querbeeinflussungen zeigen.

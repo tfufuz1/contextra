@@ -277,11 +277,12 @@ impl ResidualReport {
 impl HnswIndex {
     /// Lesende Inspektionssicht: Prüft, ob `doc_id` noch in Slots, Kanten oder Puffern vorkommt.
     pub fn inspect_residual(&self, doc_id: DocId) -> ResidualReport {
+        let nodes = self.inner.hot.nodes.read();
         let doc_map = self.inner.hot.doc_to_node.read();
         let target_idx_opt = doc_map.get(&doc_id.inner()).copied();
         let in_id_map = target_idx_opt.is_some();
+        let deleted = self.inner.cold.deleted_nodes.read();
 
-        let nodes = self.inner.hot.nodes.read();
         let mmap_guard = self.inner.cold.mmap_index.read();
         let mmap_node_count = mmap_guard
             .as_ref()
@@ -323,7 +324,6 @@ impl HnswIndex {
         let mut incoming_edge_count = 0;
         if let Some(target_idx) = target_global_idx {
             let m = self.inner.cold.config.m;
-            let deleted = self.inner.cold.deleted_nodes.read();
 
             for (ram_idx, node) in nodes.iter().enumerate() {
                 let global_idx = mmap_node_count + ram_idx;

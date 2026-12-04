@@ -146,7 +146,7 @@ async fn test_tx_erasure_across_all_indices() -> contextra_types::Result<()> {
     let results = col
         .query()
         .text("erasure")
-        .embedding(&[0.2, 0.4, 0.6, 0.8])
+        .embedding([0.2, 0.4, 0.6, 0.8])
         .k(5)
         .execute()
         .await?;

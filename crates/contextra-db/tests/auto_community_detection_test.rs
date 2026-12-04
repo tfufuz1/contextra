@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::indexing_slicing)] // Testcode
 //! # Automatische Community-Erkennung im Wissensgraphen
 //!
 //! Testet automatische Erkennung zusammenhängender Cluster und Entitäts-Communities im Graphen.

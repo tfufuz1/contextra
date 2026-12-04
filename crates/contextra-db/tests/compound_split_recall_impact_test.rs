@@ -1,3 +1,4 @@
+#![allow(clippy::cast_possible_truncation, clippy::unwrap_used)] // Testcode
 //! # Komposita-Zerlegung und BM25-Recall
 //!
 //! Testet die Auswirkungen strukturierter Wortzerlegung auf den BM25-Recall.

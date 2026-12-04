@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::panic)] // Testcode
 //! # Erkennung verwaister Instanzen
 //!
 //! Überprüft die Registrierung und Bereinigung verwaister Collection-Ressourcen.

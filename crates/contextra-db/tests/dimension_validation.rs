@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used)] // Testcode
 //! # Validierung von Vektordimensionen
 //!
 //! Prüft das strikte Abweisen von Vektoren abweichender Dimension zur Laufzeit.

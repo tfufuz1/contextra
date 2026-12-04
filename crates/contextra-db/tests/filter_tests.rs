@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::indexing_slicing, clippy::unwrap_used)] // Testcode
 //! # Filter- und Prädikat-Tests
 //!
 //! Überprüft Metadaten- und Attributfilter bei Vektor- und Hybridsuchen.

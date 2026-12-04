@@ -47,15 +47,14 @@ async fn test_crud_error_path_robustness_returns_typed_errors() -> contextra_typ
                 msg
             );
         }
-        other => assert!(
-            false,
+        other => panic!(
             "Expected ContextraError::InvalidInput on dimension mismatch insert, got: {:?}",
             other
         ),
     }
 
     // 2. Vector dimension mismatch on search
-    let search_mismatch_res = col.query().embedding(&[1.0, 2.0]).execute().await;
+    let search_mismatch_res = col.query().embedding([1.0, 2.0]).execute().await;
 
     match search_mismatch_res {
         Err(ContextraError::EmbeddingDimensionMismatch { expected, got }) => {
@@ -65,8 +64,7 @@ async fn test_crud_error_path_robustness_returns_typed_errors() -> contextra_typ
         Err(ContextraError::InvalidInput(msg)) => {
             assert!(msg.contains("Dimension mismatch"));
         }
-        other => assert!(
-            false,
+        other => panic!(
             "Expected dimension mismatch error on search, got: {:?}",
             other
         ),
@@ -81,8 +79,7 @@ async fn test_crud_error_path_robustness_returns_typed_errors() -> contextra_typ
                 "Expected document ID error message"
             );
         }
-        other => assert!(
-            false,
+        other => panic!(
             "Expected ContextraError::InvalidInput on empty doc ID get, got: {:?}",
             other
         ),
@@ -99,8 +96,7 @@ async fn test_crud_error_path_robustness_returns_typed_errors() -> contextra_typ
                 "Expected invalid doc ID error message"
             );
         }
-        other => assert!(
-            false,
+        other => panic!(
             "Expected ContextraError::InvalidInput on doc ID with null byte, got: {:?}",
             other
         ),
@@ -117,8 +113,7 @@ async fn test_crud_error_path_robustness_returns_typed_errors() -> contextra_typ
                 "Expected scan limit error message"
             );
         }
-        other => assert!(
-            false,
+        other => panic!(
             "Expected ContextraError::InvalidInput on excessive scan_prefix limit, got: {:?}",
             other
         ),

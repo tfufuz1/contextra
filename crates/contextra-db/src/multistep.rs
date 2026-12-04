@@ -112,7 +112,7 @@ impl<S: StorageEngine> MultiStepEngine<S> {
     /// # Nebenwirkungen & Ports
     /// Initialisiert den PID-Controller und bindet standardmäßig die Systemuhr ([`SystemClock`]) ein.
     pub fn new(collection: Arc<Collection<S>>, config: MultiStepConfig) -> Self {
-        let pid = PidController::new(config.latency_budget_ms as f32, 50, 200, Some(100));
+        let pid = PidController::new(f64_to_f32(config.latency_budget_ms), 50, 200, Some(100));
         Self {
             collection,
             config,
@@ -428,10 +428,17 @@ impl<S: StorageEngine> MultiStepEngine<S> {
     }
 }
 
+/// Rundet `f64` auf die nächste `f32`-Darstellung (ohne `as`-Cast).
+fn f64_to_f32(v: f64) -> f32 {
+    use serde::de::IntoDeserializer;
+    let de: serde::de::value::F64Deserializer<serde::de::value::Error> = v.into_deserializer();
+    <f32 as serde::Deserialize>::deserialize(de).unwrap_or(0.0)
+}
+
 // ANCHOR[contextra-db:MULTISTEP-011]
 /// Dedupliziert Suchergebnisse nach Dokumenten-ID unter Beibehaltung der Reihenfolge.
 fn deduplicate_search_results(results: Vec<SearchResult>) -> Vec<SearchResult> {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = std::collections::BTreeSet::new();
     let mut deduped = Vec::with_capacity(results.len());
     for res in results {
         if seen.insert(res.id.clone()) {

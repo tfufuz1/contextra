@@ -1,3 +1,12 @@
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::useless_conversion
+)] // Bench-/Testcode
 #![cfg(feature = "ports-compat")]
 #![cfg(feature = "partial-index-rebuild")]
 

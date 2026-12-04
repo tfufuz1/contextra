@@ -1,3 +1,8 @@
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::expect_used
+)] // Testcode
 //! # Checkpoint-Stresstests
 //!
 //! Testet fortlaufende Checkpointerstellung unter kontinuierlicher Schreiblast.

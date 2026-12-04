@@ -11,7 +11,7 @@
 //! mit unabhängig handberechneten Testvektoren abgesichert.
 
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::time::Duration;
 
@@ -55,7 +55,7 @@ pub struct AggregateMetrics {
 /// Wenn es keine relevanten Dokumente gibt, wird 0.0 zurückgegeben.
 pub fn calculate_recall_at_k(
     retrieved: &[RankedResult],
-    ground_truth: &HashMap<String, f64>,
+    ground_truth: &BTreeMap<String, f64>,
     k: usize,
     relevance_threshold: f64,
 ) -> f64 {
@@ -70,7 +70,7 @@ pub fn calculate_recall_at_k(
 
     let top_k = retrieved.iter().take(k);
     let mut relevant_retrieved = 0usize;
-    let mut seen = HashSet::new();
+    let mut seen = BTreeSet::new();
 
     for item in top_k {
         if seen.insert(&item.doc_id) {
@@ -91,7 +91,7 @@ pub fn calculate_recall_at_k(
 /// Falls kein relevantes Dokument in Top-k ist: 0.0.
 pub fn calculate_mrr_at_k(
     retrieved: &[RankedResult],
-    ground_truth: &HashMap<String, f64>,
+    ground_truth: &BTreeMap<String, f64>,
     k: usize,
     relevance_threshold: f64,
 ) -> f64 {
@@ -111,7 +111,7 @@ pub fn calculate_mrr_at_k(
 /// nDCG@k = DCG@k / IDCG@k
 pub fn calculate_ndcg_at_k(
     retrieved: &[RankedResult],
-    ground_truth: &HashMap<String, f64>,
+    ground_truth: &BTreeMap<String, f64>,
     k: usize,
 ) -> f64 {
     let top_k = retrieved.iter().take(k);
@@ -157,21 +157,19 @@ pub fn calculate_latency_percentiles(mut latencies: Vec<Duration>) -> (u64, u64,
     latencies.sort();
     let n = latencies.len();
 
-    let p50_idx = ((n as f64 * 0.50).ceil() as usize)
-        .saturating_sub(1)
-        .min(n - 1);
-    let p95_idx = ((n as f64 * 0.95).ceil() as usize)
-        .saturating_sub(1)
-        .min(n - 1);
-    let p99_idx = ((n as f64 * 0.99).ceil() as usize)
-        .saturating_sub(1)
-        .min(n - 1);
+    // Nearest-Rank: ceil(n * p / 100) - 1, rein ganzzahlig.
+    let percentile = |p: usize| {
+        let idx = n
+            .saturating_mul(p)
+            .div_ceil(100)
+            .saturating_sub(1)
+            .min(n.saturating_sub(1));
+        latencies
+            .get(idx)
+            .map_or(0, |d| u64::try_from(d.as_micros()).unwrap_or(u64::MAX))
+    };
 
-    (
-        latencies[p50_idx].as_micros() as u64,
-        latencies[p95_idx].as_micros() as u64,
-        latencies[p99_idx].as_micros() as u64,
-    )
+    (percentile(50), percentile(95), percentile(99))
 }
 
 /// Liest den aktuellen VmRSS (Resident Set Size) in Bytes aus /proc/self/status (Linux)
@@ -180,10 +178,8 @@ pub fn read_process_rss_bytes() -> u64 {
         for line in status.lines() {
             if line.starts_with("VmRSS:") {
                 let parts: Vec<&str> = line.split_whitespace().collect();
-                if parts.len() >= 2 {
-                    if let Ok(kb) = parts[1].parse::<u64>() {
-                        return kb * 1024;
-                    }
+                if let Some(Ok(kb)) = parts.get(1).map(|v| v.parse::<u64>()) {
+                    return kb * 1024;
                 }
             }
         }
@@ -197,7 +193,7 @@ mod tests {
 
     #[test]
     fn test_recall_at_k_hand_calculated() {
-        let mut gt = HashMap::new();
+        let mut gt = BTreeMap::new();
         gt.insert("doc1".to_string(), 1.0);
         gt.insert("doc2".to_string(), 1.0);
         gt.insert("doc3".to_string(), 1.0);
@@ -231,13 +227,13 @@ mod tests {
         assert!((calculate_recall_at_k(&retrieved, &gt, 3, 1.0) - 0.50).abs() < 1e-9);
         assert!((calculate_recall_at_k(&retrieved, &gt, 10, 1.0) - 0.50).abs() < 1e-9);
 
-        let empty_gt = HashMap::new();
+        let empty_gt = BTreeMap::new();
         assert_eq!(calculate_recall_at_k(&retrieved, &empty_gt, 5, 1.0), 0.0);
     }
 
     #[test]
     fn test_mrr_at_k_hand_calculated() {
-        let mut gt = HashMap::new();
+        let mut gt = BTreeMap::new();
         gt.insert("doc3".to_string(), 1.0);
         gt.insert("doc1".to_string(), 1.0);
 
@@ -279,7 +275,7 @@ mod tests {
 
     #[test]
     fn test_ndcg_at_k_hand_calculated() {
-        let mut gt = HashMap::new();
+        let mut gt = BTreeMap::new();
         gt.insert("docA".to_string(), 3.0);
         gt.insert("docB".to_string(), 2.0);
         gt.insert("docC".to_string(), 1.0);
@@ -337,7 +333,7 @@ mod tests {
 
     #[test]
     fn test_latency_percentiles_hand_calculated() {
-        let latencies: Vec<Duration> = (1..=100).map(|i| Duration::from_micros(i)).collect();
+        let latencies: Vec<Duration> = (1..=100).map(Duration::from_micros).collect();
         let (p50, p95, p99) = calculate_latency_percentiles(latencies);
 
         assert_eq!(p50, 50);

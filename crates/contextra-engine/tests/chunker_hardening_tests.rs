@@ -97,8 +97,14 @@ fn test_crlf_document_span_accuracy() {
     assert_eq!(chunks.len(), 2);
 
     let m0 = chunks[0].metadata.as_ref().unwrap();
-    let start0 = m0["source_span"]["start"].as_u64().unwrap() as usize;
-    let end0 = m0["source_span"]["end"].as_u64().unwrap() as usize;
+    let start0 = m0["source_span"]["start"]
+        .as_u64()
+        .and_then(|v| usize::try_from(v).ok())
+        .unwrap();
+    let end0 = m0["source_span"]["end"]
+        .as_u64()
+        .and_then(|v| usize::try_from(v).ok())
+        .unwrap();
     assert_eq!(start0, 0);
     // Line content ends at "Line 2"
     let slice0 = &markdown[start0..end0];
@@ -106,8 +112,14 @@ fn test_crlf_document_span_accuracy() {
     assert!(slice0.contains("Line 2"));
 
     let m1 = chunks[1].metadata.as_ref().unwrap();
-    let start1 = m1["source_span"]["start"].as_u64().unwrap() as usize;
-    let end1 = m1["source_span"]["end"].as_u64().unwrap() as usize;
+    let start1 = m1["source_span"]["start"]
+        .as_u64()
+        .and_then(|v| usize::try_from(v).ok())
+        .unwrap();
+    let end1 = m1["source_span"]["end"]
+        .as_u64()
+        .and_then(|v| usize::try_from(v).ok())
+        .unwrap();
     let slice1 = &markdown[start1..end1];
     assert!(slice1.contains("Header 2"));
     assert!(slice1.contains("Line 3"));
@@ -149,8 +161,8 @@ proptest! {
                     meta["source_span"]["start"].as_u64(),
                     meta["source_span"]["end"].as_u64()
                 ) {
-                    let start = start as usize;
-                    let end = end as usize;
+                    let start = usize::try_from(start).unwrap();
+                    let end = usize::try_from(end).unwrap();
                     if start <= end && end <= markdown.len() {
                         let original_slice = &markdown[start..end];
                         // For LF-only documents without synthesized table headers or split code fences,

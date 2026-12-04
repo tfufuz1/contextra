@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used)] // Testcode
 //! # PID-Kandidatenpool-Regulierung im Produktivpfad
 //!
 //! Testet das dynamische Einschwingen der Kandidatenpoolgröße über den PID-Regler.

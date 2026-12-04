@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used)] // Testcode
 //! High-concurrency stress tests for a single Contextra collection.
 // ANCHOR[INTEGRATION:STRESS-001] STATUS:DONE (TS:2026-05-18T00:00:00Z)
 

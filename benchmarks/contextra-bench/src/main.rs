@@ -8,7 +8,7 @@ use contextra_types::Result;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 use tempfile::TempDir;
@@ -69,8 +69,8 @@ pub struct BenchmarkReport {
 
 fn pad_vector(v: &[f32], target_dim: usize) -> Vec<f32> {
     let mut padded = vec![0.0f32; target_dim];
-    for (i, &val) in v.iter().enumerate().take(target_dim) {
-        padded[i] = val;
+    for (slot, &val) in padded.iter_mut().zip(v) {
+        *slot = val;
     }
     padded
 }
@@ -562,7 +562,7 @@ fn calculate_metrics(
     let mut mrr_sum = 0.0;
 
     for (q, retrieved) in queries.iter().zip(retrieved_results.iter()) {
-        let targets: HashSet<&str> = q.relevant_doc_ids.iter().map(|s| s.as_str()).collect();
+        let targets: BTreeSet<&str> = q.relevant_doc_ids.iter().map(|s| s.as_str()).collect();
 
         let mut hit_rank: Option<usize> = None;
         for (idx, doc_id) in retrieved.iter().enumerate() {
@@ -1004,6 +1004,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+#[allow(clippy::disallowed_methods)] // CLI-Rand: Zeitstempel des Berichts
 fn current_utc_timestamp() -> String {
     let seconds = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1029,6 +1030,7 @@ fn current_utc_timestamp() -> String {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)] // Testcode
 mod tests {
     use super::*;
 
@@ -1041,7 +1043,7 @@ mod tests {
         assert!(q_a.len() >= 200);
         assert!(q_b.len() >= 200);
 
-        let doc_ids: HashSet<&str> = docs.iter().map(|d| d.id.as_str()).collect();
+        let doc_ids: BTreeSet<&str> = docs.iter().map(|d| d.id.as_str()).collect();
         for q in q_a.iter().chain(q_b.iter()) {
             for rel in &q.relevant_doc_ids {
                 assert!(

@@ -4,26 +4,34 @@
 
 //! Homeostat-Modul für Rerank-Kandidatenpool-Regulierung und Deadline-Steuerung.
 
-use std::time::{Duration, Instant};
+use contextra_ports::{Clock, SystemClock};
+use std::time::Duration;
 
 #[derive(Debug, Clone)]
 pub struct RerankDeadline {
-    deadline: Instant,
+    clock: SystemClock,
+    deadline_nanos: u64,
 }
 
 impl RerankDeadline {
     pub fn new(timeout: Duration) -> Self {
+        let clock = SystemClock::new();
+        let timeout_nanos = u64::try_from(timeout.as_nanos()).unwrap_or(u64::MAX);
         Self {
-            deadline: Instant::now() + timeout,
+            deadline_nanos: clock.monotonic_nanos().saturating_add(timeout_nanos),
+            clock,
         }
     }
 
     pub fn is_expired(&self) -> bool {
-        Instant::now() >= self.deadline
+        self.clock.monotonic_nanos() >= self.deadline_nanos
     }
 
     pub fn remaining(&self) -> Duration {
-        self.deadline.saturating_duration_since(Instant::now())
+        Duration::from_nanos(
+            self.deadline_nanos
+                .saturating_sub(self.clock.monotonic_nanos()),
+        )
     }
 }
 

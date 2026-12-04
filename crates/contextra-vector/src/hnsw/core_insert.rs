@@ -125,13 +125,12 @@ impl HnswIndexCore {
             .transpose()?
             .unwrap_or(0);
 
-        let nodes_read = self.hot.nodes.read();
-        let ram_nodes_count = nodes_read.len();
+        // No graph guard may be held across `search_layer_with_context`, which
+        // locks the same tiers itself (V-04).
+        let ram_nodes_count = self.hot.nodes.read().len();
         let new_idx = mmap_node_count + ram_nodes_count + offset;
 
         let query_quantized: Option<Vec<u8>> = None;
-
-        let mmap_guard = self.cold.mmap_index.read();
 
         let mut ep = Vec::new();
         let mut batch_global_ep = None;
@@ -188,6 +187,9 @@ impl HnswIndexCore {
             });
         }
 
+        #[cfg(test)]
+        self.hot.run_before_traversal_hook();
+
         let current_max_layer = batch_ctx.running_max_layer;
 
         let batch_ref = super::core_search::LayerSearchBatch {
@@ -226,6 +228,8 @@ impl HnswIndexCore {
                 layer,
                 batch_ref,
             )?;
+            let nodes_read = self.hot.nodes.read();
+            let mmap_guard = self.cold.mmap_index.read();
             let ctx = SearchContext {
                 nodes: &nodes_read,
                 mmap: mmap_guard.as_ref(),
@@ -252,6 +256,9 @@ impl HnswIndexCore {
         let base_batch_idx = mmap_node_count + ram_nodes_count;
         let mut neighbor_backlinks = Vec::new();
         let new_idx_u32 = crate::casting::to_u32(new_idx)?;
+        // No traversal below this line, so one pair of guards covers the backlinks.
+        let nodes_read = self.hot.nodes.read();
+        let mmap_guard = self.cold.mmap_index.read();
 
         for layer in (0..=new_layer.min(current_max_layer)).rev() {
             let Some(layer_conns) = final_connections.get(layer) else {
@@ -476,8 +483,8 @@ impl HnswIndexCore {
     /// mit Fehlermeldung `"connectivity"` zurück, falls der Graph isolierte aktive Knoten
     /// aufweist oder kein Einstiegspunkt für vorhandene Knoten existiert.
     pub fn check_connectivity(&self) -> crate::error::Result<()> {
-        let deleted = self.cold.deleted_nodes.read();
         let doc_map = self.hot.doc_to_node.read();
+        let deleted = self.cold.deleted_nodes.read();
 
         let active_nodes: ahash::AHashSet<usize> = doc_map
             .values()

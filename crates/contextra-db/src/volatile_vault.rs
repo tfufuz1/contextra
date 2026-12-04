@@ -286,6 +286,7 @@ impl VolatileContextVault {
         VolatileDrainReceipt {
             chunks_purged,
             bytes_zeroed,
+            #[allow(clippy::disallowed_methods)] // Beleg-Zeitstempel (std::time::Instant im öffentlichen Typ)
             purged_at: Instant::now(),
         }
     }
@@ -417,6 +418,11 @@ impl Drop for VolatileContextVault {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::useless_conversion
+)] // Testcode; into() nötig für docid-128
 mod tests {
     use super::*;
     use contextra_types::{DocId, TxId};

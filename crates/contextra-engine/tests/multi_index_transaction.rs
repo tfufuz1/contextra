@@ -32,10 +32,10 @@ async fn test_db_transaction_multi_index_staging_commit_and_rollback() -> contex
     let col = db.collection("tx_multi_index_col").await?;
 
     // 1. Commit Scenario: Staging document insert, graph entity, and graph edge, then committing
-    let mut tx_commit = col.begin_transaction()?;
+    let tx_commit = col.begin_transaction()?;
 
     col.insert_op(
-        &mut tx_commit,
+        &tx_commit,
         "tx_doc_commit",
         &[0.1, 0.2, 0.3, 0.4],
         Some(json!({ "text": "Transaktions-Text für Commit-Test" })),
@@ -80,10 +80,10 @@ async fn test_db_transaction_multi_index_staging_commit_and_rollback() -> contex
     );
 
     // 2. Rollback Scenario: Staging text and graph entities, then rolling back
-    let mut tx_rollback = col.begin_transaction()?;
+    let tx_rollback = col.begin_transaction()?;
 
     col.insert_op(
-        &mut tx_rollback,
+        &tx_rollback,
         "tx_doc_rollback",
         &[0.5, 0.6, 0.7, 0.8],
         Some(json!({ "text": "Transaktions-Text für Rollback-Test" })),
