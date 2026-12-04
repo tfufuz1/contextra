@@ -178,7 +178,7 @@ async fn run_differential_with_config(
         .map_err(|e| TestCaseError::fail(e.to_string()))?;
 
     let redb_path = redb_dir.path().join("redb.db");
-    let mut redb_db =
+    let redb_db =
         redb::Database::create(&redb_path).map_err(|e| TestCaseError::fail(e.to_string()))?;
 
     // Ensure table exists for reads
@@ -397,14 +397,12 @@ async fn run_differential_with_config(
                 )
                 .await?;
             }
+            // Nur der Prüfling startet neu: `redb` ist das Referenzmodell, sein Neustart prüft
+            // nichts am Store und kostete im Debug-Build 45–215 ms je Restart (180-s-Timeout).
             Op::Restart => {
                 drop(storage);
                 storage = LsmStorage::new(lsm_config.clone())
                     .await
-                    .map_err(|e| TestCaseError::fail(e.to_string()))?;
-
-                drop(redb_db);
-                redb_db = redb::Database::open(&redb_path)
                     .map_err(|e| TestCaseError::fail(e.to_string()))?;
 
                 assert_full_state_match(
@@ -437,7 +435,7 @@ async fn run_differential_large(ops: Vec<Op>) -> Result<(), TestCaseError> {
         .map_err(|e| TestCaseError::fail(e.to_string()))?;
 
     let redb_path = redb_dir.path().join("redb.db");
-    let mut redb_db =
+    let redb_db =
         redb::Database::create(&redb_path).map_err(|e| TestCaseError::fail(e.to_string()))?;
 
     {
@@ -652,14 +650,12 @@ async fn run_differential_large(ops: Vec<Op>) -> Result<(), TestCaseError> {
                 )
                 .await?;
             }
+            // Nur der Prüfling startet neu: `redb` ist das Referenzmodell, sein Neustart prüft
+            // nichts am Store und kostete im Debug-Build 45–215 ms je Restart (180-s-Timeout).
             Op::Restart => {
                 drop(storage);
                 storage = LsmStorage::new(lsm_config.clone())
                     .await
-                    .map_err(|e| TestCaseError::fail(e.to_string()))?;
-
-                drop(redb_db);
-                redb_db = redb::Database::open(&redb_path)
                     .map_err(|e| TestCaseError::fail(e.to_string()))?;
 
                 assert_full_state_match(
