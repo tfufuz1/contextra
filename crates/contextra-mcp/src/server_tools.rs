@@ -223,6 +223,11 @@ impl McpServer {
                             obj.entry(k.clone()).or_insert_with(|| v.clone());
                         }
                     }
+                    if let Some(fingerprint) = &self.fingerprint {
+                        col.bind_fingerprint(fingerprint)
+                            .await
+                            .map_err(McpError::from)?;
+                    }
                     col.insert(id, &vector, Some(meta))
                         .await
                         .map_err(McpError::from)?;
@@ -292,10 +297,16 @@ impl McpServer {
                     }
 
                     match self.try_embed(&chunk.content).await {
-                        Some(embedding) => col
-                            .insert(&chunk_id, &embedding, Some(chunk_meta))
-                            .await
-                            .map_err(McpError::from)?,
+                        Some(embedding) => {
+                            if let Some(fingerprint) = &self.fingerprint {
+                                col.bind_fingerprint(fingerprint)
+                                    .await
+                                    .map_err(McpError::from)?;
+                            }
+                            col.insert(&chunk_id, &embedding, Some(chunk_meta))
+                                .await
+                                .map_err(McpError::from)?;
+                        }
                         None => {
                             let meta = match chunk_meta {
                                 Value::Object(map) => map,

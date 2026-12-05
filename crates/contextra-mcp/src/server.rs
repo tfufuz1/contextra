@@ -26,6 +26,7 @@ pub struct McpServer {
     pub tenant_id: Option<TenantId>,
     /// Erase tools are opt-in and default to disabled.
     pub allow_erase: bool,
+    pub(crate) fingerprint: Option<contextra::EmbeddingFingerprint>,
 }
 
 impl McpServer {
@@ -65,6 +66,7 @@ impl McpServer {
             sandbox,
             injection_guard: Arc::new(PromptInjectionGuard::from_env()),
             tenant_id,
+            fingerprint: None,
             allow_erase: false,
         }
     }

@@ -122,6 +122,17 @@ pub enum PoisonCauseKind {
     TornWrite,
 }
 
+/// Details of [`ContextraError::ModelMismatch`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelMismatchDetail {
+    /// Affected collection.
+    pub collection: String,
+    /// Fingerprint bound to the collection.
+    pub stored: String,
+    /// Fingerprint of the configured embedder.
+    pub offered: String,
+}
+
 /// Convenience alias for `Result<T, ContextraError>`.
 // ANCHOR[contextra-types:ERR-004]
 pub type Result<T> = std::result::Result<T, ContextraError>;
@@ -431,6 +442,10 @@ pub enum ContextraError {
         /// Directory that could not be synchronised.
         path: String,
     },
+
+    /// Embedding fingerprint differs from the one bound to the collection (`D-48`).
+    #[error("Model mismatch in collection '{}': stored {}, offered {}", .0.collection, .0.stored, .0.offered)]
+    ModelMismatch(Box<ModelMismatchDetail>),
 }
 
 impl ContextraError {

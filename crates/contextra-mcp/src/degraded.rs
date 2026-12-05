@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use contextra::EmbeddingFingerprint;
 use contextra_ports::{BoxFuture, EmbeddingError, EmbeddingProvider};
 use contextra_types::ContextraError;
 use serde_json::Value;
@@ -37,6 +38,28 @@ impl EmbeddingProvider for NoEmbedder {
 }
 
 impl McpServer {
+    /// Fingerprint des Embedders; wird je Collection bei der ersten Einfügung festgeschrieben.
+    #[must_use]
+    pub fn with_embedding_fingerprint(mut self, fingerprint: EmbeddingFingerprint) -> Self {
+        self.fingerprint = Some(fingerprint);
+        self
+    }
+
+    /// Prüft alle vorhandenen Collections, ohne zu schreiben.
+    ///
+    /// # Errors
+    /// [`ContextraError::ModelMismatch`] bei Abweichung.
+    pub async fn check_fingerprints(&self) -> Result<(), ContextraError> {
+        let Some(fingerprint) = &self.fingerprint else {
+            return Ok(());
+        };
+        for name in self.db.list_collections().await? {
+            let col = self.db.collection(&name).await?;
+            col.check_fingerprint(fingerprint).await?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn has_embedder(&self) -> bool {
         self.embedder.provider_name() != NO_EMBEDDER
     }
@@ -63,6 +86,9 @@ impl McpServer {
         }
         for name in self.db.list_collections().await? {
             let col = self.db.collection(&name).await?;
+            if let Some(fingerprint) = &self.fingerprint {
+                col.check_fingerprint(fingerprint).await?;
+            }
             loop {
                 let pending = col.pending_documents(EMBED_BATCH).await?;
                 if pending.is_empty() {
@@ -81,6 +107,9 @@ impl McpServer {
                     return Err(ContextraError::Internal(
                         "Nachholen: falsche Anzahl Embeddings".into(),
                     ));
+                }
+                if let Some(fingerprint) = &self.fingerprint {
+                    col.bind_fingerprint(fingerprint).await?;
                 }
                 for ((id, meta), vector) in pending.iter().zip(vectors) {
                     // Zwischenzeitlich gelöschte oder geänderte Dokumente bleiben unberührt.

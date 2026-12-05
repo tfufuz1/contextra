@@ -43,6 +43,7 @@ pub mod query_rewriter;
 
 pub use agent_memory::{AgentMemory, Memory, MemoryId};
 pub use builder::{ContextraBuilder, ContextraConfigExt, EncryptionMode};
+pub use contextra_db::collection::EmbeddingFingerprint;
 pub use contextra_db::{
     chunker, Collection, CollectionConfig, Contextra, ContextraConfig, ContextraStats, Document,
     DriftStatusProvider, DurabilityMode, EmbeddingBackend, SearchResult, TextEmbeddingEngine,

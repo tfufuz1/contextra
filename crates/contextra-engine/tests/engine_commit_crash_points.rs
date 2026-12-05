@@ -86,6 +86,15 @@ impl<S: StorageEngine> StorageEngine for FaultyStorage<S> {
         self.inner.put(tx_id, key, value)
     }
 
+    fn put_if_absent<'a>(
+        &'a self,
+        tx_id: TxId,
+        key: &'a [u8],
+        value: &'a [u8],
+    ) -> BoxFuture<'a, Result<bool>> {
+        self.inner.put_if_absent(tx_id, key, value)
+    }
+
     fn delete<'a>(&'a self, tx_id: TxId, key: &'a [u8]) -> BoxFuture<'a, Result<()>> {
         self.inner.delete(tx_id, key)
     }
@@ -146,6 +155,7 @@ impl<S: StorageEngine> StorageEngine for FaultyStorage<S> {
 async fn create_faulty_collection() -> (
     Collection<FaultyStorage<LsmStorage>, HnswIndex>,
     Arc<FaultyStorage<LsmStorage>>,
+    tempfile::TempDir,
 ) {
     let dir = tempdir().unwrap();
     let lsm_config = LsmConfig {
@@ -173,14 +183,14 @@ async fn create_faulty_collection() -> (
         4,
         contextra_text::Language::English,
     );
-    (col, storage)
+    (col, storage, dir)
 }
 
 // ANCHOR[contextra-engine:TST11-001]
 /// Testblock zur Überprüfung von `test_f19_intent_put_failure_triggers_rollback`.
 #[tokio::test]
 async fn test_f19_intent_put_failure_triggers_rollback() -> Result<()> {
-    let (col, storage) = create_faulty_collection().await;
+    let (col, storage, _dir) = create_faulty_collection().await;
     let tx_id = col.allocate_tx().unwrap();
     let tx = DbTransaction::new(col.clone(), tx_id);
 
@@ -223,7 +233,7 @@ async fn test_f19_intent_put_failure_triggers_rollback() -> Result<()> {
 /// Testblock zur Überprüfung von `test_f20_pending_intent_written_first`.
 #[tokio::test]
 async fn test_f20_pending_intent_written_first() -> Result<()> {
-    let (col, storage) = create_faulty_collection().await;
+    let (col, storage, _dir) = create_faulty_collection().await;
     let tx_id = col.allocate_tx().unwrap();
     let tx = DbTransaction::new(col.clone(), tx_id);
 
@@ -246,7 +256,7 @@ async fn test_f20_pending_intent_written_first() -> Result<()> {
 /// Testblock zur Überprüfung von `test_t06_committed_marker_write_failure_retries`.
 #[tokio::test]
 async fn test_t06_committed_marker_write_failure_retries() -> Result<()> {
-    let (col, storage) = create_faulty_collection().await;
+    let (col, storage, _dir) = create_faulty_collection().await;
     let tx_id = col.allocate_tx().unwrap();
     let tx = DbTransaction::new(col.clone(), tx_id);
 
@@ -271,7 +281,7 @@ async fn test_t06_committed_marker_write_failure_retries() -> Result<()> {
 /// `D-48`: Bricht der Commit von `insert_pending` ab, bleiben altes Dokument und Vektor erhalten.
 #[tokio::test]
 async fn test_insert_pending_commit_failure_keeps_old_document_and_vector() -> Result<()> {
-    let (col, storage) = create_faulty_collection().await;
+    let (col, storage, _dir) = create_faulty_collection().await;
     let mut vector = vec![0.0f32; col.dimension()];
     vector[0] = 1.0;
     let meta = serde_json::json!({ "text": "alt" });
@@ -290,5 +300,25 @@ async fn test_insert_pending_commit_failure_keeps_old_document_and_vector() -> R
         "alter Vektor muss nach Rollback auffindbar sein"
     );
     assert_eq!(hits[0].metadata.as_ref().unwrap()["text"], "alt");
+    Ok(())
+}
+
+/// `D-48`: Scheitert der Commit, wird kein Fingerprint festgeschrieben.
+#[tokio::test]
+async fn test_fingerprint_commit_failure_binds_nothing() -> Result<()> {
+    let (col, storage, _dir) = create_faulty_collection().await;
+    let fingerprint = contextra_engine::collection::EmbeddingFingerprint {
+        provider: "ollama".into(),
+        model: "m".into(),
+        dim: col.dimension(),
+        normalize: false,
+        model_digest: None,
+    };
+    storage.fail_intent_put.store(true, Ordering::SeqCst);
+    assert!(col.bind_fingerprint(&fingerprint).await.is_err());
+    storage.fail_intent_put.store(false, Ordering::SeqCst);
+    assert_eq!(col.fingerprint().await?, None);
+    col.bind_fingerprint(&fingerprint).await?;
+    assert_eq!(col.fingerprint().await?, Some(fingerprint));
     Ok(())
 }

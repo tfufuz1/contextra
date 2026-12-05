@@ -73,7 +73,7 @@ pub use refs::{CollectionRef, DocKey, OperatorRef, SubjectRef, TenantRef, MAX_RE
 #[allow(deprecated)]
 pub use durability::DurabilityMode;
 #[allow(deprecated)]
-pub use error::{ContextraError, HnswDeletionError, PoisonCauseKind, Result};
+pub use error::{ContextraError, HnswDeletionError, ModelMismatchDetail, PoisonCauseKind, Result};
 pub use error_dto::ContextraErrorDto;
 pub use model_fingerprint::ModelFingerprint;
 pub use retrieval_strategy::RetrievalStrategy;

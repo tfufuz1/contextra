@@ -1,0 +1,1 @@
+[["contextra-mvcc", "contextra-mvcc", "ssi::tests::m7_full_register_does_not_reject_disjoint_transactions", "ign:FAILED", "rot", "ign: crates/contextra-mvcc/src/ssi.rs:1068:9: assertion failed: validator.tracked_commit_keys() <= 8 | stack backtrace:"]]
