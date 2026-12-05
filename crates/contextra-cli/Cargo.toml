@@ -26,6 +26,13 @@ gui = ["dep:contextra-gui", "contextra-gui/window"]
 gui-demo = ["gui", "contextra-gui/mock"]
 
 [dependencies]
+contextra = { workspace = true }
+contextra-infer-http = { workspace = true }
+contextra-mcp = { workspace = true }
+contextra-ports = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
 contextra-gui = { workspace = true, optional = true }
 
 [lints]

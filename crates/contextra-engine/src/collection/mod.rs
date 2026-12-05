@@ -595,6 +595,10 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                 Ok(d) => d,
                 Err(_) => continue,
             };
+            // `pending`-Dokumente haben noch keinen Vektor (D-48).
+            if stored.embedding.is_empty() {
+                continue;
+            }
             let doc_id = DocId::from_key(&stored.id)?;
             if let Err(e) = self.index.insert(tx, doc_id, &stored.embedding).await {
                 tracing::warn!(doc_id = ?doc_id, error = %e, "Konnte Dokument bei load_index nicht in Index einfügen");

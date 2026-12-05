@@ -7,7 +7,7 @@
   "contextra-engine": 0,
   "contextra-graph": 0,
   "contextra-gui": 0,
-  "contextra-infer-ollama": 0,
+  "contextra-infer-http": 0,
   "contextra-infer-onnx": 0,
   "contextra-mcp": 0,
   "contextra-mvcc": 0,

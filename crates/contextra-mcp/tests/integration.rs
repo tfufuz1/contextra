@@ -16,6 +16,8 @@ mod campaign_j27_mcp_test;
 mod campaign_j42_mcp;
 #[path = "confirm_required_semantics.rs"]
 mod confirm_required_semantics;
+#[path = "degraded_mode.rs"]
+mod degraded_mode;
 #[path = "dispatch_direct_tests.rs"]
 mod dispatch_direct_tests;
 #[path = "mcp_test.rs"]

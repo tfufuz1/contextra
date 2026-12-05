@@ -39,7 +39,7 @@ pub const RING_TABLE: &[(&str, Ring)] = &[
     ("contextra-rank", Ring::Ring0),
     ("contextra-store", Ring::Ring1),
     ("contextra-checkpoint", Ring::Ring1),
-    ("contextra-infer-ollama", Ring::Ring2),
+    ("contextra-infer-http", Ring::Ring2),
     ("contextra-infer-onnx", Ring::Ring2),
     ("contextra-engine", Ring::Ring3),
     ("contextra-db", Ring::Ring3),

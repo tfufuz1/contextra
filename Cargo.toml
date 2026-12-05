@@ -22,7 +22,9 @@ members = [
     "crates/contextra-rank",
     "crates/contextra-gui",
     "crates/contextra-cli",
+    "crates/contextra-infer-http",
     "tests/arch",
+    "tests/e2e",
 ]
 default-members = [
     "crates/contextra-sync",
@@ -108,6 +110,7 @@ contextra-text = { path = "crates/contextra-text" }
 contextra-checkpoint = { path = "crates/contextra-checkpoint" }
 contextra-crypto = { path = "crates/contextra-crypto" }
 contextra-graph = { path = "crates/contextra-graph" }
+contextra-infer-http = { path = "crates/contextra-infer-http" }
 contextra-mcp   = { path = "crates/contextra-mcp" }
 contextra-testkit = { path = "crates/contextra-testkit" }
 contextra = { path = "crates/contextra" }

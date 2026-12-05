@@ -22,6 +22,21 @@ impl Contextra {
     /// Opens or creates a `Contextra` instance at `path` with explicit `config`.
     #[tracing::instrument(level = "trace", skip(path, config))]
     pub async fn open_with_config(path: impl AsRef<Path>, config: ContextraConfig) -> Result<Self> {
+        Self::open_inner(path, config, false).await
+    }
+
+    /// Öffnet ohne Embedder (`D-48`, degradierter Betrieb): Eine gespeicherte Dimension wird
+    /// übernommen; fehlt sie, wird keine festgeschrieben. In diesem Modus nur
+    /// `Collection::insert_pending` verwenden.
+    pub async fn open_text_only(path: impl AsRef<Path>, config: ContextraConfig) -> Result<Self> {
+        Self::open_inner(path, config, true).await
+    }
+
+    async fn open_inner(
+        path: impl AsRef<Path>,
+        mut config: ContextraConfig,
+        provisional_dimension: bool,
+    ) -> Result<Self> {
         if config.dimension == 0 {
             return Err(contextra_types::ContextraError::invalid_input(
                 "dimension must be > 0",
@@ -57,6 +72,9 @@ impl Contextra {
         if let Some(stored_dim_bytes) = storage.get(dim_key).await? {
             if let Ok(s) = std::str::from_utf8(&stored_dim_bytes) {
                 if let Ok(stored_dim) = s.parse::<usize>() {
+                    if provisional_dimension {
+                        config.dimension = stored_dim;
+                    }
                     if stored_dim != config.dimension {
                         return Err(contextra_types::ContextraError::invalid_input(format!(
                             "Dimension mismatch: DB wurde mit dim={} erstellt, \
@@ -67,7 +85,7 @@ impl Contextra {
                     }
                 }
             }
-        } else {
+        } else if !provisional_dimension {
             let tx = TxId::new(0);
             storage
                 .put(tx, dim_key, config.dimension.to_string().as_bytes())

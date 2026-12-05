@@ -71,19 +71,12 @@ impl McpServer {
                 }
 
                 let col = self.db.collection(col_name).await.map_err(McpError::from)?;
-                let vec = self
-                    .embedder
-                    .embed(query)
-                    .await
-                    .map_err(|e| McpError::internal_error(e.to_string()))?;
-                let results = col
-                    .query()
-                    .text(query)
-                    .vector(&vec)
-                    .k(k)
-                    .execute()
-                    .await
-                    .map_err(McpError::from)?;
+                let vector = self.try_embed(query).await;
+                let mut builder = col.query().text(query);
+                if let Some(v) = &vector {
+                    builder = builder.vector(v);
+                }
+                let results = builder.k(k).execute().await.map_err(McpError::from)?;
 
                 let mut enriched_results = Vec::with_capacity(results.len());
                 for res in results {
@@ -100,7 +93,10 @@ impl McpServer {
                     enriched_results.push(val);
                 }
 
-                Ok(json!(enriched_results))
+                Ok(match vector {
+                    Some(_) => json!(enriched_results),
+                    None => json!({ "results": enriched_results, "degraded": ["vector"] }),
+                })
             }
 
             "contextra_insert" | "contextra_upsert" => {
@@ -211,6 +207,11 @@ impl McpServer {
                 let col = self.db.collection(col_name).await.map_err(McpError::from)?;
 
                 if let Some(vector) = vector_opt {
+                    if !self.has_embedder() {
+                        return Err(McpError::invalid_params(
+                            "'vector' ist ohne konfigurierten Embedder nicht zulässig",
+                        ));
+                    }
                     let mut meta = json!({
                         "source_id": id,
                     });
@@ -261,6 +262,7 @@ impl McpServer {
 
                 let total = chunks.len();
                 let mut inserted_chunk_ids = Vec::new();
+                let mut pending_chunks = 0usize;
 
                 for (i, chunk) in chunks.iter().enumerate() {
                     let chunk_id = if total == 1 {
@@ -268,12 +270,6 @@ impl McpServer {
                     } else {
                         format!("{id}:chunk:{i}")
                     };
-
-                    let embedding = self
-                        .embedder
-                        .embed(&chunk.content)
-                        .await
-                        .map_err(|e| McpError::internal_error(e.to_string()))?;
 
                     let mut chunk_meta = json!({
                         "text": &chunk.content,
@@ -295,20 +291,40 @@ impl McpServer {
                         }
                     }
 
-                    col.insert(&chunk_id, &embedding, Some(chunk_meta))
-                        .await
-                        .map_err(McpError::from)?;
+                    match self.try_embed(&chunk.content).await {
+                        Some(embedding) => col
+                            .insert(&chunk_id, &embedding, Some(chunk_meta))
+                            .await
+                            .map_err(McpError::from)?,
+                        None => {
+                            let meta = match chunk_meta {
+                                Value::Object(map) => map,
+                                _ => serde_json::Map::new(),
+                            };
+                            col.insert_pending(&chunk_id, meta)
+                                .await
+                                .map_err(McpError::from)?;
+                            pending_chunks += 1;
+                        }
+                    }
 
                     inserted_chunk_ids.push(chunk_id);
                 }
 
-                Ok(json!({
+                let mut reply = json!({
                     "ok": true,
                     "id": id,
                     "chunks_inserted": inserted_chunk_ids.len(),
                     "chunk_ids": inserted_chunk_ids,
                     "collection": col_name
-                }))
+                });
+                if pending_chunks > 0 {
+                    if let Some(obj) = reply.as_object_mut() {
+                        obj.insert("degraded".to_string(), json!(["vector"]));
+                        obj.insert("pending_chunks".to_string(), json!(pending_chunks));
+                    }
+                }
+                Ok(reply)
             }
 
             "contextra_get" => {

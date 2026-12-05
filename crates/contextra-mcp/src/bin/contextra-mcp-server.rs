@@ -5,8 +5,8 @@
 // HOTSPOTS:    main()
 // SIEHE AUCH:  ADR-010, crates/contextra-mcp/src/lib.rs
 
-use contextra::Contextra;
-use contextra_mcp::{EmbeddingConfig, McpServer};
+use contextra::{Contextra, ContextraConfig};
+use contextra_mcp::{EmbeddingConfig, McpServer, NoEmbedder};
 use std::sync::Arc;
 
 #[tokio::main]
@@ -40,8 +40,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         contextra_mcp::is_write_allowed_by_env()
     };
 
-    let db = Arc::new(Contextra::open(&db_path).await?);
-    let embedder = config.build_provider()?;
+    // D-48: ohne Provider degradiert starten; ein unbekannter Name bleibt ein Fehler.
+    let (db, embedder) = if config.provider_opt().is_some() {
+        let db = Contextra::open(&db_path).await?;
+        (db, config.build_provider()?)
+    } else {
+        tracing::warn!("Kein Embedding-Provider konfiguriert, degradierter Modus (BM25)");
+        let db = Contextra::open_text_only(&db_path, ContextraConfig::default()).await?;
+        (db, NoEmbedder::shared())
+    };
+    let db = Arc::new(db);
     let server = Arc::new(McpServer::with_write_permission(db, embedder, allow_write)?);
 
     tracing::info!(

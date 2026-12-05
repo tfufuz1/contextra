@@ -288,7 +288,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                             }
 
                             if let Some(stored) = stored_doc {
-                                if !indexed_ids.contains(&doc_id) {
+                                if !stored.embedding.is_empty() && !indexed_ids.contains(&doc_id) {
                                     self.index
                                         .insert(recovery_tx, doc_id, &stored.embedding)
                                         .await?;
@@ -943,7 +943,9 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                     if let Ok(stored) = serde_json::from_slice::<StoredDocument>(&v) {
                         if let Ok(eid) = EntityId::from_key(&stored.id) {
                             id_map.insert(eid, stored.id.clone());
-                            embeddings.insert(eid, stored.embedding);
+                            if !stored.embedding.is_empty() {
+                                embeddings.insert(eid, stored.embedding);
+                            }
                         }
                     }
                 }

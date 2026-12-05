@@ -58,6 +58,8 @@ mod metrics_instrumentation;
 mod multi_index_transaction;
 #[path = "openie_determinism_and_provenance.rs"]
 mod openie_determinism_and_provenance;
+#[path = "pending_embeddings.rs"]
+mod pending_embeddings;
 #[path = "query_builder_scope_acorn.rs"]
 mod query_builder_scope_acorn;
 #[path = "query_builder_time_travel.rs"]
