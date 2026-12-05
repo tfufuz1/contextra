@@ -309,8 +309,19 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         embedding: &[f32],
         metadata: Option<serde_json::Value>,
     ) -> Result<()> {
-        validate_doc_id(id)?;
         validate_embedding(embedding)?;
+        self.insert_doc_op(db_tx, id, embedding, metadata).await
+    }
+
+    /// Wie `insert_op`; ein leeres `embedding` bedeutet `pending` (kein Vektorindex-Eintrag).
+    async fn insert_doc_op(
+        &self,
+        db_tx: &crate::transaction::DbTransaction<S, V>,
+        id: &str,
+        embedding: &[f32],
+        metadata: Option<serde_json::Value>,
+    ) -> Result<()> {
+        validate_doc_id(id)?;
         let tx = db_tx.tx_id;
         let doc_id = DocId::from_key(id)?;
 
@@ -353,7 +364,9 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
 
         db_tx.record_keys_with_old_values(user_key, old_user_val, doc_key, old_doc_val, doc_id);
 
-        self.index.insert(tx, doc_id, embedding).await?;
+        if !embedding.is_empty() {
+            self.index.insert(tx, doc_id, embedding).await?;
+        }
 
         if let Some(text) = extract_text(&metadata) {
             db_tx.stage_text_insert(doc_id, text);
@@ -365,6 +378,122 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         }
 
         Ok(())
+    }
+
+    /// Speichert und textindexiert ein Dokument ohne Vektor (`D-48`); die Metadaten
+    /// erhalten `"embedding": "pending"`. Ein vorhandener Vektor wird aus dem Index entfernt.
+    #[tracing::instrument(level = "trace", skip(self, metadata))]
+    pub async fn insert_pending(
+        &self,
+        id: &str,
+        metadata: serde_json::Map<String, serde_json::Value>,
+    ) -> Result<()> {
+        if id.is_empty() || id.len() > 1024 {
+            return Err(contextra_types::ContextraError::invalid_input(
+                "Document ID must be 1..=1024 bytes",
+            ));
+        }
+        let mut metadata = metadata;
+        metadata.insert("embedding".to_string(), serde_json::json!("pending"));
+
+        self.apply_insert_backpressure().await;
+        let _guard = self.kv_locks.lock_for(id).await;
+        let had_vector = self
+            .storage
+            .get(&self.namespaced_key(id.as_bytes(), 0))
+            .await?
+            .and_then(|v| serde_json::from_slice::<StoredDocument>(&v).ok())
+            .is_some_and(|d| !d.embedding.is_empty());
+        let db_tx = self.begin_transaction()?;
+        let result = async {
+            if had_vector {
+                self.index.delete(db_tx.tx_id, DocId::from_key(id)?).await?;
+            }
+            self.insert_doc_op(&db_tx, id, &[], Some(serde_json::Value::Object(metadata)))
+                .await
+        }
+        .await;
+        match result {
+            Ok(()) => db_tx.commit().await,
+            Err(e) => {
+                if let Err(rollback_err) = db_tx.rollback().await {
+                    tracing::error!("[INV-DB-3] Failed to rollback insert_pending: {rollback_err}");
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// Trägt den Vektor eines `pending`-Dokuments nach, aber nur, wenn es noch genau den
+    /// Stand `expected` hat. `false`: inzwischen gelöscht oder überschrieben, nichts geschrieben.
+    pub async fn complete_pending(
+        &self,
+        id: &str,
+        expected: &serde_json::Map<String, serde_json::Value>,
+        embedding: &[f32],
+    ) -> Result<bool> {
+        if embedding.len() != self.dimension {
+            return Err(contextra_types::ContextraError::invalid_input(format!(
+                "Dimension mismatch: expected {}, got {}",
+                self.dimension,
+                embedding.len()
+            )));
+        }
+        self.apply_insert_backpressure().await;
+        let _guard = self.kv_locks.lock_for(id).await;
+        let unchanged = self
+            .storage
+            .get(&self.namespaced_key(id.as_bytes(), 0))
+            .await?
+            .and_then(|v| serde_json::from_slice::<StoredDocument>(&v).ok())
+            .is_some_and(|d| {
+                d.embedding.is_empty()
+                    && matches!(&d.metadata, Some(serde_json::Value::Object(m)) if m == expected)
+            });
+        if !unchanged {
+            return Ok(false);
+        }
+        let mut metadata = expected.clone();
+        metadata.remove("embedding");
+        self.insert_inner_unlocked(id, embedding, Some(serde_json::Value::Object(metadata)))
+            .await?;
+        Ok(true)
+    }
+
+    /// Bis zu `limit` Dokumente ohne Vektor, als `(id, metadata)`.
+    pub async fn pending_documents(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<(String, serde_json::Map<String, serde_json::Value>)>> {
+        const BATCH_SIZE: usize = 1000;
+        let prefix = self.namespaced_key(b"", 0);
+        let mut found = Vec::new();
+        let mut cursor: Option<bytes::Bytes> = None;
+        loop {
+            let (batch, next) = self
+                .storage
+                .scan_prefix_bounded(&prefix, BATCH_SIZE, cursor.as_deref())
+                .await?;
+            for (_, value) in &batch {
+                if found.len() >= limit {
+                    return Ok(found);
+                }
+                let Ok(doc) = serde_json::from_slice::<StoredDocument>(value) else {
+                    continue;
+                };
+                if let (true, Some(serde_json::Value::Object(meta))) =
+                    (doc.embedding.is_empty(), doc.metadata)
+                {
+                    if meta.get("embedding").is_some_and(|v| v == "pending") {
+                        found.push((doc.id, meta));
+                    }
+                }
+            }
+            match next {
+                Some(n) if !batch.is_empty() => cursor = Some(n),
+                _ => return Ok(found),
+            }
+        }
     }
 
     /// Inserts multiple documents in a single atomic transaction under key-granular locks.

@@ -38,6 +38,8 @@ futures-util = "0.3"
 
 [dev-dependencies]
 tempfile = "3"
+# Nur für Testbuilds: der Stdio-Demo-Test braucht den Mock-Provider im Server-Binary.
+contextra-mcp = { path = ".", features = ["test-utils"] }
 tokio = { workspace = true, features = ["process"] }
 
 [[test]]

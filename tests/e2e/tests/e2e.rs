@@ -1,0 +1,262 @@
+//! `E2E-0`..`E2E-3` nach `docs/SPEC.md` §10.4. Siehe `tests/e2e/README.md`.
+
+use std::ffi::OsString;
+use std::path::Path;
+use std::process::Stdio;
+use std::thread;
+use std::time::Duration;
+
+use contextra_e2e::{
+    cli, cli_command, cli_search, containing, ensure, fixtures, hits, is_degraded, FakeOllama, Mcp,
+    Res,
+};
+use serde_json::{json, Value};
+
+fn tmp() -> Res<tempfile::TempDir> {
+    tempfile::tempdir().map_err(|e| e.to_string())
+}
+
+fn source_of(hit: &Value) -> Res<String> {
+    hit.get("source")
+        .or_else(|| hit.pointer("/metadata/source"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .ok_or_else(|| format!("Treffer ohne Quelle: {hit}"))
+}
+
+/// ingest → search mit Quelle → delete → leer → Neustart → leer.
+fn ingest_search_delete(folder: &Path, expected: &[(&str, &str)]) -> Res {
+    let data = tmp()?;
+    cli(data.path(), &["ingest".into(), folder.into()])?;
+    for (canary, file) in expected {
+        let found = cli_search(data.path(), canary)?;
+        let hit = *containing(&found, canary)
+            .first()
+            .ok_or_else(|| format!("{canary} nicht gefunden: {found:?}"))?;
+        let source = source_of(hit)?;
+        ensure(
+            source.ends_with(file),
+            format!("{canary}: Quelle {source} statt {file}"),
+        )?;
+        cli(data.path(), &["delete".into(), source.into()])?;
+        // Jeder Aufruf ist ein neuer Prozess; die zweite Runde belegt den Neustart.
+        for phase in ["nach delete", "nach Neustart"] {
+            let rest = cli_search(data.path(), canary)?;
+            ensure(
+                containing(&rest, canary).is_empty(),
+                format!("{canary} {phase} noch auffindbar: {rest:?}"),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn e2e_0_ingest_search_delete_restart() -> Res {
+    ingest_search_delete(
+        &fixtures().join("text"),
+        &[
+            ("zaunkoenigmarkdown", "kanarie.md"),
+            ("rohrdommeltext", "notiz.txt"),
+        ],
+    )
+}
+
+#[test]
+#[ignore = "F2.1"]
+fn e2e_0_pdf_docx() -> Res {
+    // Fixtures `binary/kanarie.{pdf,docx}` liefert WP F2.1.
+    ingest_search_delete(
+        &fixtures().join("binary"),
+        &[
+            ("wiedehopfpdf", "kanarie.pdf"),
+            ("neuntoeterdocx", "kanarie.docx"),
+        ],
+    )
+}
+
+const SECTIONS: [&str; 4] = ["kiebitzeins", "kiebitzzwei", "kiebitzdrei", "kiebitzvier"];
+
+fn long_document() -> String {
+    SECTIONS
+        .iter()
+        .map(|canary| {
+            let filler = "Die Wartung der Anlage folgt dem Pruefplan. ".repeat(60);
+            format!("## Abschnitt {canary}\n\n{canary} {filler}\n\n")
+        })
+        .collect()
+}
+
+fn mcp_search(mcp: &mut Mcp, query: &str) -> Res<Value> {
+    mcp.call("contextra_search", json!({"query": query, "k": 20}))
+}
+
+#[test]
+fn e2e_1_mcp_delete_removes_all_chunks() -> Res {
+    let data = tmp()?;
+    let ollama = FakeOllama::start()?;
+    // `CONTEXTRA_E2E_PROVIDER=mock` nur für die Diagnose gegen den Alt-Server.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Testharness: Diagnose-Schalter für den Alt-Server"
+    )]
+    let provider = std::env::var("CONTEXTRA_E2E_PROVIDER").unwrap_or_else(|_| "ollama".into());
+    let env = [
+        ("CONTEXTRA_EMBEDDING_PROVIDER", provider.as_str()),
+        ("CONTEXTRA_EMBEDDING_BASE_URL", ollama.url.as_str()),
+    ];
+    let mut mcp = Mcp::start(data.path(), &env)?;
+
+    mcp.call(
+        "contextra_insert",
+        json!({"id": "beifang", "text": "Ein unbeteiligtes Dokument ueber Lagerhaltung."}),
+    )?;
+    let inserted = mcp.call(
+        "contextra_insert",
+        json!({"id": "handbuch", "text": long_document()}),
+    )?;
+    let chunks = inserted
+        .get("chunks_inserted")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    ensure(chunks >= 3, format!("weniger als 3 Chunks: {inserted}"))?;
+    for canary in SECTIONS {
+        let found = hits(&mcp_search(&mut mcp, canary)?)?;
+        ensure(
+            !containing(&found, canary).is_empty(),
+            format!("{canary} vor delete nicht auffindbar"),
+        )?;
+    }
+
+    mcp.call("contextra_delete", json!({"id": "handbuch"}))?;
+    drop(mcp);
+
+    let mut mcp = Mcp::start(data.path(), &env)?;
+    let mut leftovers = Vec::new();
+    for canary in SECTIONS {
+        let found = hits(&mcp_search(&mut mcp, canary)?)?;
+        leftovers.extend(
+            containing(&found, canary)
+                .iter()
+                .filter_map(|hit| hit.get("id").map(Value::to_string)),
+        );
+    }
+    ensure(
+        leftovers.is_empty(),
+        format!("Rest-Chunks nach delete: {leftovers:?}"),
+    )
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "SPEC §10.4: nur Linux")]
+fn e2e_2_degraded_then_backfill() -> Res {
+    let data = tmp()?;
+    let canary = "bekassinepending";
+    let query = json!({"query": canary});
+    {
+        let mut mcp = Mcp::start(data.path(), &[])?;
+        mcp.call(
+            "contextra_insert",
+            json!({"id": "ohne-vektor", "text": format!("Vermerk {canary} ohne Embedder.")}),
+        )?;
+        let reply = mcp.call("contextra_search", query.clone())?;
+        ensure(
+            !containing(&hits(&reply)?, canary).is_empty(),
+            format!("BM25 findet {canary} nicht: {reply}"),
+        )?;
+        ensure(
+            is_degraded(&reply),
+            format!("degraded: [\"vector\"] fehlt: {reply}"),
+        )?;
+    }
+
+    let ollama = FakeOllama::start()?;
+    let mut mcp = Mcp::start(
+        data.path(),
+        &[
+            ("CONTEXTRA_EMBEDDING_PROVIDER", "ollama"),
+            ("CONTEXTRA_EMBEDDING_BASE_URL", ollama.url.as_str()),
+        ],
+    )?;
+    for _ in 0..100 {
+        if ollama.embedded(canary) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    ensure(ollama.embedded(canary), "pending wurde nicht nachgeholt")?;
+    let reply = mcp.call("contextra_search", query)?;
+    ensure(
+        !containing(&hits(&reply)?, canary).is_empty() && !is_degraded(&reply),
+        format!("nach Nachholen weiter degraded oder leer: {reply}"),
+    )
+}
+
+const BULK_DOCS: usize = 2000;
+const SAMPLE_STEP: usize = 97;
+
+fn bulk_canaries(i: usize) -> (String, String) {
+    // Nur Buchstaben, damit der Tokenizer das Kanarienwort nicht zerlegt.
+    let tag: String = format!("{i:04}")
+        .bytes()
+        .map(|d| char::from(b'a' + (d - b'0')))
+        .collect();
+    (format!("kopf{tag}"), format!("ende{tag}"))
+}
+
+#[test]
+#[cfg_attr(
+    not(any(target_os = "linux", target_os = "windows")),
+    ignore = "SPEC §10.4: Linux und Windows"
+)]
+fn e2e_3_kill_during_bulk_ingest() -> Res {
+    let corpus = tmp()?;
+    let data = tmp()?;
+    let filler = "Messwert protokolliert und abgezeichnet. ".repeat(120);
+    for i in 0..BULK_DOCS {
+        let (head, tail) = bulk_canaries(i);
+        std::fs::write(
+            corpus.path().join(format!("doc{i:04}.md")),
+            format!("# Protokoll\n\n{head}\n\n{filler}\n\n## Schluss\n\n{filler}\n\n{tail}\n"),
+        )
+        .map_err(|e| e.to_string())?;
+    }
+
+    let ingest: [OsString; 2] = ["ingest".into(), corpus.path().into()];
+    let mut child = cli_command(data.path(), &ingest)?
+        .stdout(Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    thread::sleep(Duration::from_millis(400));
+    if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+        return Err(if status.success() {
+            "ingest endete vor dem Kill: Korpus zu klein oder Kill zu spät".into()
+        } else {
+            format!("ingest scheitert vor dem Kill: {status}")
+        });
+    }
+    // `kill` ist unter Unix SIGKILL, unter Windows TerminateProcess.
+    child.kill().map_err(|e| e.to_string())?;
+    child.wait().map_err(|e| e.to_string())?;
+
+    let present = |canary: &str| -> Res<bool> {
+        Ok(!containing(&cli_search(data.path(), canary)?, canary).is_empty())
+    };
+    for i in (0..BULK_DOCS).step_by(SAMPLE_STEP) {
+        let (head, tail) = bulk_canaries(i);
+        ensure(
+            present(&head)? == present(&tail)?,
+            format!("halbes Dokument sichtbar: doc{i:04}.md"),
+        )?;
+    }
+
+    cli(data.path(), &ingest)?;
+    for i in (0..BULK_DOCS).step_by(SAMPLE_STEP) {
+        let (head, tail) = bulk_canaries(i);
+        ensure(
+            present(&head)? && present(&tail)?,
+            format!("nach Wiederaufnahme unvollständig: doc{i:04}.md"),
+        )?;
+    }
+    Ok(())
+}

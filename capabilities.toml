@@ -40,11 +40,11 @@ test = "cargo test -p contextra-checkpoint --locked"
 klasse = 'C'
 ring = 'Ring 4'
 maturity = 'alpha'
-description = 'Binary `contextra` (Grundgeruest: Unterbefehl gui; weitere Unterbefehle in WP F0.4)'
+description = 'Binary `contextra` (Unterbefehle gui, mcp; weitere in WP F0.4)'
 capabilities = ['cli']
 path = "crates/contextra-cli"
 unsafe_island = false
-may_depend_on = ['contextra-gui']
+may_depend_on = ['contextra', 'contextra-gui', 'contextra-infer-http', 'contextra-mcp', 'contextra-ports']
 ci_class = 'pr'
 spec = ['A2', '0', '3', '8', '11']
 test = "cargo test -p contextra-cli --locked"
@@ -74,6 +74,19 @@ may_depend_on = ['contextra-checkpoint', 'contextra-crypto', 'contextra-engine',
 ci_class = 'pr'
 spec = ['A2', 'A3', '0', '2', '3', '4', '13', '15', '20']
 test = "cargo test -p contextra-db --locked"
+
+[crates.contextra-e2e]
+klasse = 'T'
+ring = 'Tooling'
+maturity = 'alpha'
+description = 'Produkt-Abnahmetests E2E-0..E2E-3 gegen das Release-Binary'
+capabilities = ['acceptance-tests']
+path = "tests/e2e"
+unsafe_island = false
+may_depend_on = []
+ci_class = 'pr'
+spec = ['10', '11']
+test = "cargo test -p contextra-e2e --features acceptance --locked"
 
 [crates.contextra-engine]
 klasse = 'C'
@@ -113,6 +126,17 @@ may_depend_on = ['contextra', 'contextra-types']
 ci_class = 'pr'
 spec = ['0', '3', '5', '8', '11']
 test = "cargo test -p contextra-gui --locked"
+
+[crates.contextra-infer-http]
+klasse = 'A'
+ring = 'Ring 2'
+maturity = 'alpha'
+description = 'HTTP-Adapter für Embedding-Endpunkte (Ollama- und OpenAI-kompatibel)'
+capabilities = ['embedding-http']
+path = "crates/contextra-infer-http"
+unsafe_island = false
+may_depend_on = ['contextra-ports', 'contextra-types']
+test = "cargo test -p contextra-infer-http --locked"
 
 [crates.contextra-mcp]
 klasse = 'C'

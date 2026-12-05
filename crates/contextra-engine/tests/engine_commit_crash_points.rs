@@ -267,3 +267,28 @@ async fn test_t06_committed_marker_write_failure_retries() -> Result<()> {
 
     Ok(())
 }
+
+/// `D-48`: Bricht der Commit von `insert_pending` ab, bleiben altes Dokument und Vektor erhalten.
+#[tokio::test]
+async fn test_insert_pending_commit_failure_keeps_old_document_and_vector() -> Result<()> {
+    let (col, storage) = create_faulty_collection().await;
+    let mut vector = vec![0.0f32; col.dimension()];
+    vector[0] = 1.0;
+    let meta = serde_json::json!({ "text": "alt" });
+    col.insert("a", &vector, Some(meta)).await?;
+
+    storage.fail_intent_put.store(true, Ordering::SeqCst);
+    let new_meta = serde_json::Map::from_iter([("text".to_string(), serde_json::json!("neu"))]);
+    assert!(col.insert_pending("a", new_meta).await.is_err());
+    storage.fail_intent_put.store(false, Ordering::SeqCst);
+
+    assert!(col.pending_documents(10).await?.is_empty());
+    let hits = col.query().vector(vector).k(5).execute().await?;
+    assert_eq!(
+        hits.len(),
+        1,
+        "alter Vektor muss nach Rollback auffindbar sein"
+    );
+    assert_eq!(hits[0].metadata.as_ref().unwrap()["text"], "alt");
+    Ok(())
+}

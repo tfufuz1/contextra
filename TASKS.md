@@ -33,14 +33,14 @@
 
 **Phasen-Gate:** `E2E-0` (ohne PDF/DOCX) auf Linux, macOS, Windows grün; `E2E-1` (mit `search`) und `E2E-2` grün; CI-Matrix grün.
 
-- **[ ] `F0.1` Produkt-Abnahmetests als rote Tests (`D-47`, R-11)**
-  - **Scope:** `tests/e2e/` (neu, eigenes Test-Crate oder `crates/contextra/tests/e2e_*.rs`), `tests/fixtures/e2e/` (MD, TXT; PDF/DOCX als Platzhalter `#[ignore = "F2.1"]`)
-  - **Depends on:** –
-  - **Inhalt:** `E2E-0`, `E2E-1`, `E2E-2`, `E2E-3` nach `docs/SPEC.md` §10.4 als Tests gegen das gebaute Binary (`env!("CARGO_BIN_EXE_contextra")` bzw. Pfad aus `CONTEXTRA_BIN`), Kanarienwort je Fixture, Neustart-Schritt. `E2E-1` ruft bis `F2.3` `contextra_search`, danach `contextra_recall`.
-  - **Gate:** Alle vier Tests laufen und sind **rot aus dem richtigen Grund** (Startfehler B1, Rest-Chunks B2) — Ausgabe im PR.
+> **Teilung `F0.2` (2026-12-05):** Am HEAD kompiliert `infer-ollama` nicht (13 Fehler lib, 55 Tests) und `infer-onnx` löst `ort` rc.15 auf (rustc 1.92 > 1.89). Reihenfolge, je ein Zyklus; das Gate von `F0.2` gilt nach `F0.2d`:
+> - `F0.2b` Provider-Fabrik in `mcp`, degradierter Modus, minimaler Unterbefehl `contextra mcp`. Gate: `E2E-2`.
+>   - Befund (2026-12-05) `F0.2b-E`, vor `F0.2b`: (1) `Collection::insert_op` verlangt einen Vektor exakter Dimension ungleich null (`crates/contextra-engine/src/collection/crud/insert.rs`, `crud/internal.rs:35-52`) – `pending`-Chunks sind nicht speicherbar. (2) `__meta:dimension` wird beim ersten Öffnen festgeschrieben (`contextra_impl/lifecycle.rs:55-75`) – Start ohne Embedder legt 768 fest, `E2E-2` öffnet danach mit Dimension 8. Scope-Erweiterung: `crates/contextra-engine/` (Textdokument ohne Vektor, Dimension erst beim ersten Vektor festschreiben), `crates/contextra/` (Builder), `crates/contextra-mcp/src/server_tools.rs`. Persistenzänderung ⇒ Fixture, Kompatibilitäts- und Crash-Test (Regel 3/4).
+> - `F0.2c` Fingerprint je Collection, `ModelMismatch`. Gate: „Abweichung ⇒ `ModelMismatch`, nichts geschrieben“.
+> - `F0.2d` `infer-onnx`: `ort = "=2.0.0-rc.12"`, `load-dynamic`, Member. Gate: `verify.sh -p contextra-infer-onnx`.
 
 - **[ ] `F0.2` Inferenz-Anbindung `contextra-infer-http`, Provider-Fabrik, Fingerprint, degradierter Modus (`D-48`)**
-  - **Scope:** `crates/contextra-infer-ollama/` → umbenannt `crates/contextra-infer-http/`, `crates/contextra-infer-onnx/`, `crates/contextra-mcp/src/config.rs`, `crates/contextra-mcp/Cargo.toml`, `Cargo.toml` (Member), `capabilities.toml`, `docs/SPEC.md` §3.1 + Anhang A (Regel 2)
+  - **Scope:** `crates/contextra-infer-ollama/` → umbenannt `crates/contextra-infer-http/`, `crates/contextra-infer-onnx/`, `crates/contextra-mcp/src/config.rs`, `crates/contextra-mcp/Cargo.toml`, `crates/contextra-cli/` (nur minimaler Unterbefehl `mcp`, vorgezogen aus `F0.4`, weil `E2E-2` ihn aufruft; Beschluss 2026-12-05), `Cargo.toml` (Member), `capabilities.toml`, `docs/SPEC.md` §3.1 + Anhang A (Regel 2)
   - **Depends on:** `F0.1`
   - **Inhalt:** Umbenennung, Dialekte `ollama` und `openai` (llama.cpp, vLLM, LM Studio, LocalAI); `embed_batch` (Default 32) aus `embedding.rs:133`; Circuit-Breaker bleibt. `futures-util`-Fix; `ort` mit `load-dynamic` statt `download-binaries`. Provider-Fabrik nach Archiv-Muster `contextra-mcp/src/config.rs:17-60` (`available_compiled_providers`, klare Fehlertexte). Fingerprint je Collection über vorhandenes `ModelFingerprint` (`{provider, model, dim, normalize, model_digest?}`); Abweichung ⇒ `ModelMismatch`. Ohne Provider: Start, BM25-only, `degraded: ["vector"]`, Chunks `embedding: pending`, Nachholen beim nächsten Start mit Provider. **Details:** `infer-ollama` `WP-01..04`, `infer-onnx` `WP-01..03`, `tests/arch` `WP-ARCH-02`.
   - **Gate:** `E2E-2` grün; Test „Fingerprint-Abweichung ⇒ `ModelMismatch`, nichts geschrieben“; `./scripts/verify.sh -p contextra-infer-http -p contextra-infer-onnx -p contextra-mcp`; `cargo tree` zyklenfrei.

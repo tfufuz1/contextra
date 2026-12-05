@@ -1,0 +1,24 @@
+[package]
+name = "contextra-e2e"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Produkt-Abnahmetests E2E-0..E2E-3 gegen das Release-Binary (SPEC §10.4, R-11)"
+
+[features]
+default = []
+# Die Abnahme braucht ein vorab gebautes Release-Binary und läuft daher nur auf Anforderung.
+acceptance = []
+
+[dependencies]
+serde_json = { workspace = true }
+tempfile = "3"
+
+[[test]]
+name = "e2e"
+path = "tests/e2e.rs"
+required-features = ["acceptance"]
+
+[lints]
+workspace = true

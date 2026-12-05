@@ -17,6 +17,7 @@
 //! | `contextra_drop_collection` | `DatabaseWrite` | Delete entire collection |
 
 pub mod config;
+pub mod degraded;
 pub mod explain;
 pub mod io;
 pub mod prompt_injection;
@@ -35,6 +36,7 @@ mod env_source;
 mod tests;
 
 pub use config::*;
+pub use degraded::NoEmbedder;
 
 pub use explain::{ExplainRequest, ExplainResponse};
 
