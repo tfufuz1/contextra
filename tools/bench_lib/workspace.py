@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -10,6 +11,15 @@ from pathlib import Path
 from typing import Optional
 
 from .hardware import read_text
+
+
+E2E_CRATE = "contextra-e2e"
+E2E_BIN_CMD = ["cargo", "build", "--release", "-p", "contextra-cli", "--bin", "contextra", "--locked"]
+
+
+def e2e_bin_path(target_dir: Path) -> Path:
+    """Von E2E_BIN_CMD erzeugtes Binary; die e2e-Tests erhalten den Pfad ueber CONTEXTRA_BIN."""
+    return Path(target_dir) / "release" / ("contextra.exe" if os.name == "nt" else "contextra")
 
 
 def short_crate_name(name: str) -> str:

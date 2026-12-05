@@ -29,9 +29,12 @@ from typing import Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bench_lib import (  # noqa: E402
+    E2E_BIN_CMD,
+    E2E_CRATE,
     FSYNC_MIN_US,
     SignalAbort,
     compute_safe_build_jobs,
+    e2e_bin_path,
     ensure_local_toolchain,
     install_signal_handlers,
     load_workspace_metadata,
@@ -444,12 +447,6 @@ def main() -> int:
         # 3. STRESS SUITE
         if "stress" in suites:
             print("=== Suite: stress ===")
-            # Release-Binary fuer contextra-e2e (target/release/contextra) vorab bauen
-            bin_cmd = ["cargo", "build", "--release", "-p", "contextra-cli", "--bin", "contextra", "--locked"]
-            bin_log = "logs/stress_build_contextra_bin.log"
-            with open(outdir / bin_log, "w", encoding="utf-8") as fh:
-                rb_bin = run_proc_monitored(bin_cmd, root, env, fh, 3600, sample_sensors=False)
-            _record({"schritt": "build__contextra_bin", "gruppe": "build", "status": "PASS" if rb_bin.rc == 0 and not rb_bin.timeout else ("TIMEOUT" if rb_bin.timeout else "FAIL"), "rc": rb_bin.rc, "sekunden": 0.0, "rss_mb": round(rb_bin.rss_mb, 1), "detail": "Release-Binary contextra fuer e2e", "log": bin_log})
             stress_runs = args.stress_runs if args.stress_runs is not None else (1 if args.profil == "smoke" else (2 if args.profil == "laptop" else 3))
             for c in sel_crates:
                 sc = short_crate_name(c)
@@ -479,6 +476,16 @@ def main() -> int:
                 feature_failed = False
 
                 with open(log_path, "w", encoding="utf-8") as fh:
+                    # e2e braucht das Release-Binary des aktuellen Stands; ohne frischen Build kein Testlauf
+                    if c == E2E_CRATE:
+                        fh.write(f"$ {' '.join(E2E_BIN_CMD)}\n")
+                        fh.flush()
+                        rb = run_proc_monitored(E2E_BIN_CMD, root, s_env, fh, 3600, sample_sensors=False)
+                        if rb.rc != 0 or rb.timeout:
+                            _record({"schritt": sname, "gruppe": "stress", "status": "TIMEOUT" if rb.timeout else "FAIL", "rc": rb.rc, "sekunden": round(time.time() - t0, 1), "rss_mb": round(rb.rss_mb, 1), "detail": "Build des Binaries contextra fehlgeschlagen; e2e nicht ausgefuehrt", "log": log_rel})
+                            continue
+                        s_env["CONTEXTRA_BIN"] = str(e2e_bin_path(target_dir))
+
                     # Build-Check mit Feature-Fallback
                     b_cmd = ["cargo", "test", "--release", "-p", c, "--locked", "--no-run"] + feat_args
                     fh.write(f"$ {' '.join(b_cmd)}\n")
