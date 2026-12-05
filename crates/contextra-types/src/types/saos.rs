@@ -157,12 +157,17 @@ pub struct FusionWeights {
     metadata: f32,
 }
 
+/// Default-RRF-Gewichte (Vektor, Text, Graph): `1.0 : 0.65 : 0.35` (`docs/SPEC.md` §8.2),
+/// auf Summe 1 normiert. Die RRF-Reihenfolge hängt nur vom Verhältnis ab.
+pub const DEFAULT_RRF_WEIGHTS: (f32, f32, f32) = (0.5, 0.325, 0.175);
+
 impl Default for FusionWeights {
     fn default() -> Self {
+        let (vector, text, graph) = DEFAULT_RRF_WEIGHTS;
         Self {
-            vector: 1.0 / 3.0,
-            text: 1.0 / 3.0,
-            graph: 1.0 / 3.0,
+            vector,
+            text,
+            graph,
             metadata: 0.0,
         }
     }
@@ -267,7 +272,7 @@ impl ContextChunk {
     }
 
     /// Kombinierter Token-Count (Heuristik: chars/4 ≈ Tokens).
-    /// Verwendet für Budget-Management in `contextra-db/src/context.rs`.
+    /// Verwendet für Budget-Management in `contextra-engine/src/context.rs`.
     pub fn combined_token_count(&self) -> usize {
         match &self.contextual_prefix {
             Some(p) if !p.is_empty() => self.token_count + p.len() / 4,
@@ -656,34 +661,22 @@ mod tests {
     }
 
     #[test]
-    fn test_fusion_weights_default_is_balanced() {
+    fn test_fusion_weights_default_matches_spec_ratio() {
         let w = FusionWeights::default();
-        let eps = 1e-5f32;
-        assert!(
-            (w.vector() - 1.0 / 3.0).abs() < eps,
-            "Default vector weight must be 1/3"
-        );
-        assert!(
-            (w.text() - 1.0 / 3.0).abs() < eps,
-            "Default text weight must be 1/3"
-        );
-        assert!(
-            (w.graph() - 1.0 / 3.0).abs() < eps,
-            "Default graph weight must be 1/3"
-        );
+        let eps = 1e-6f32;
+        assert!((w.text() / w.vector() - 0.65).abs() < eps);
+        assert!((w.graph() / w.vector() - 0.35).abs() < eps);
+        assert!((w.vector() + w.text() + w.graph() - 1.0).abs() < eps);
     }
 
     #[test]
-    fn test_hybrid_query_builder_default_uses_balanced_weights() {
+    fn test_hybrid_query_builder_default_uses_spec_weights() {
         let query = HybridQueryBuilder::new()
             .with_text_query("test query")
             .with_k(10)
             .build()
             .unwrap();
-        let eps = 1e-5f32;
-        assert!((query.fusion_weights.vector() - 1.0 / 3.0).abs() < eps);
-        assert!((query.fusion_weights.text() - 1.0 / 3.0).abs() < eps);
-        assert!((query.fusion_weights.graph() - 1.0 / 3.0).abs() < eps);
+        assert_eq!(query.fusion_weights, FusionWeights::default());
     }
 
     #[test]
@@ -698,11 +691,7 @@ mod tests {
         assert_eq!(query.text_query.unwrap(), "test query"); // unwrap
         assert_eq!(query.vector_query.unwrap(), vec![0.1, 0.2]); // unwrap
         assert_eq!(query.k, 5);
-        // Default weights: balanced 1/3 each
-        let eps = 1e-5f32;
-        assert!((query.fusion_weights.vector() - 1.0 / 3.0).abs() < eps);
-        assert!((query.fusion_weights.text() - 1.0 / 3.0).abs() < eps);
-        assert!((query.fusion_weights.graph() - 1.0 / 3.0).abs() < eps);
+        assert_eq!(query.fusion_weights, FusionWeights::default());
     }
 
     #[test]
@@ -720,10 +709,7 @@ mod tests {
     fn test_hybrid_query_builder_defaults() {
         let query = HybridQuery::builder().build().unwrap(); // unwrap
         assert_eq!(query.k, 10);
-        let eps = 1e-5f32;
-        assert!((query.fusion_weights.vector() - 1.0 / 3.0).abs() < eps);
-        assert!((query.fusion_weights.text() - 1.0 / 3.0).abs() < eps);
-        assert!((query.fusion_weights.graph() - 1.0 / 3.0).abs() < eps);
+        assert_eq!(query.fusion_weights, FusionWeights::default());
         assert!(query.text_query.is_none());
         assert!(query.vector_query.is_none());
     }

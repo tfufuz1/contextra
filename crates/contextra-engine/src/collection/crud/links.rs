@@ -219,23 +219,17 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     ) -> Result<Vec<contextra_types::domain::MemoryLink>> {
         let doc_key = self.namespaced_key(&doc_id.inner().to_le_bytes(), 1);
         // SSI: nicht tx-gebunden — reiner Lesezugriff für Link-Abfrage
-        if let Some(bytes) = self.storage.get_at_seq(&doc_key, u64::MAX).await? {
-            if let Ok(meta) = serde_json::from_slice::<StoredDocumentMeta>(&bytes) {
-                if let Some(obj) = meta.metadata.as_ref().and_then(|m| m.as_object()) {
-                    return Ok(obj
-                        .get("links")
-                        .and_then(|v| serde_json::from_value(v.clone()).ok())
-                        .unwrap_or_default());
-                }
-            } else if let Ok(full) = serde_json::from_slice::<StoredDocument>(&bytes) {
-                if let Some(obj) = full.metadata.as_ref().and_then(|m| m.as_object()) {
-                    return Ok(obj
-                        .get("links")
-                        .and_then(|v| serde_json::from_value(v.clone()).ok())
-                        .unwrap_or_default());
-                }
-            }
+        let seq = self.snapshot_seq().await?;
+        let Some(bytes) = self.storage.get_at_seq(&doc_key, seq).await? else {
+            return Ok(Vec::new());
+        };
+        let metadata = match serde_json::from_slice::<StoredDocumentMeta>(&bytes) {
+            Ok(meta) => meta.metadata,
+            Err(_) => serde_json::from_slice::<StoredDocument>(&bytes)?.metadata,
+        };
+        match metadata.as_ref().and_then(|m| m.get("links")) {
+            Some(links) => Ok(serde_json::from_value(links.clone())?),
+            None => Ok(Vec::new()),
         }
-        Ok(Vec::new())
     }
 }

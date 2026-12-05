@@ -1,5 +1,7 @@
 # AGENTS.md — `contextra-sync`
 
+> **Rev. 9 / `D-77`: Dieses Crate wird aufgelöst und geht in `contextra-store` auf.** Verbindlicher Plan: `crates/contextra-store/PLAN.md`. Bis zum Umzug gilt hier nur Fehlerbehebung mit rotem Test.
+
 > Crate-spezifische Sync- & Governance-Regeln. Ergänzen `/AGENTS.md` und `/CLAUDE.md`.
 > Norm-Rangfolge (`docs/SPEC.md` §2): `docs/SPEC.md` (MSA v3.2) → `capabilities.toml` → Code am HEAD → `SPEC.md` (Crate).
 

@@ -6,7 +6,6 @@ members = [
     "crates/contextra-simd",
     "crates/contextra-store",
     "crates/contextra-vector",
-    "crates/contextra-db",
     "crates/contextra-text",
     "crates/contextra-checkpoint",
     "crates/contextra-crypto",
@@ -40,7 +39,6 @@ default-members = [
     "crates/contextra-store",
     "crates/contextra-checkpoint",
     "crates/contextra-engine",
-    "crates/contextra-db",
     "crates/contextra-mcp",
     "crates/contextra",
     "crates/contextra-testkit",
@@ -105,7 +103,6 @@ contextra-sys = { path = "crates/contextra-sys" }
 contextra-simd = { path = "crates/contextra-simd" }
 contextra-store = { path = "crates/contextra-store" }
 contextra-vector = { path = "crates/contextra-vector" }
-contextra-db = { path = "crates/contextra-db" }
 contextra-text = { path = "crates/contextra-text" }
 contextra-checkpoint = { path = "crates/contextra-checkpoint" }
 contextra-crypto = { path = "crates/contextra-crypto" }

@@ -146,12 +146,12 @@ impl McpServer {
 
         let col = self.db.collection(col_name).await.map_err(McpError::from)?;
 
-        // Perform actual document deletion
-        col.delete(id).await.map_err(McpError::from)?;
+        let removed = col.delete_document(id).await.map_err(McpError::from)?;
 
         Ok(json!({
             "ok": true,
             "deleted": true,
+            "chunks_deleted": removed,
             "collection": col_name,
             "id": id,
         }))

@@ -81,7 +81,7 @@ fn get_stats() -> (u64, u64, u64) {
 }
 
 #[path = "support/fast_ram_storage.rs"]
-mod fast_ram_storage;
+pub(crate) mod fast_ram_storage;
 use fast_ram_storage::FastRamStorage;
 
 /// Generates a realistic German text document with ~500 words.

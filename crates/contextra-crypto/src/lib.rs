@@ -17,7 +17,7 @@
 //! ## Ring-Zugehörigkeit und Einbindung
 //! - **Ring:** Ring 0 (Kern / Foundation)
 //! - **Abhängigkeiten (ausgehend):** `contextra-ports`, `contextra-types`
-//! - **Wird eingebunden von:** `contextra`, `contextra-db`, `contextra-engine`,
+//! - **Wird eingebunden von:** `contextra`, `contextra-engine`,
 //!   `contextra-mcp`, `contextra-store`, `contextra-vector`.
 //!
 //! ## Hauptaufgaben

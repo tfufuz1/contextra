@@ -291,6 +291,9 @@ pub async fn block_max_wand_search<S: StorageEngine>(
         storage.last_seq_no().await?
     };
 
+    // Nur Listen eines aktuellen Snapshots dürfen in den gemeinsamen Cache.
+    let cacheable = seq >= storage.last_seq_no().await?;
+
     let is_latest = max_seq.is_none() || max_seq == Some(u64::MAX);
     let total_docs_u32 = u32::try_from(total_docs).unwrap_or(u32::MAX).max(1);
 
@@ -298,10 +301,15 @@ pub async fn block_max_wand_search<S: StorageEngine>(
     let mut tbs_cache: BTreeMap<Vec<u8>, bool> = BTreeMap::new();
 
     // Prefetch active tombstones globally at snapshot `seq` in a single prefix scan
-    let tbs_global_prefix = tombstone_key_helper(DocId::new(0), "")
-        .into_iter()
-        .take_while(|&b| b != b'0')
-        .collect::<Vec<u8>>();
+    // Der Schlüssel für Doc 0 mit leerem Term endet auf "tbs:0:"; nur dieses Suffix wird
+    // abgeschnitten, Ziffern im Namespace bleiben erhalten (K-003).
+    let mut tbs_global_prefix = tombstone_key_helper(DocId::new(0), "");
+    if !tbs_global_prefix.ends_with(b"0:") {
+        return Err(ContextraError::Storage(
+            "Unerwartetes Tombstone-Schlüsselformat".into(),
+        ));
+    }
+    tbs_global_prefix.truncate(tbs_global_prefix.len().saturating_sub(2));
     let active_tbs_entries = storage.scan_prefix_at(&tbs_global_prefix, seq).await?;
     for (tbs_key, _) in &active_tbs_entries {
         tbs_cache.insert(tbs_key.to_vec(), true);
@@ -335,7 +343,7 @@ pub async fn block_max_wand_search<S: StorageEngine>(
                 }
 
                 let loaded_list = if let Some(bytes) = storage.get_at_seq(&batch_key, seq).await? {
-                    PostingList::decode_compact(&bytes).ok()
+                    Some(PostingList::decode_compact(&bytes)?)
                 } else {
                     None
                 };
@@ -343,7 +351,7 @@ pub async fn block_max_wand_search<S: StorageEngine>(
                 let plist = match loaded_list {
                     Some(l) => l,
                     None => {
-                        let raw_entries = storage.scan_prefix_at(&prefix, u64::MAX).await?;
+                        let raw_entries = storage.scan_prefix_at(&prefix, seq).await?;
                         let mut postings = Vec::with_capacity(raw_entries.len());
                         for (key, val_bytes) in raw_entries {
                             let suffix_bytes = key.get(prefix.len()..).unwrap_or(&[]);
@@ -369,7 +377,8 @@ pub async fn block_max_wand_search<S: StorageEngine>(
                                             },
                                         )?);
                                         let dl_key = doc_len_key_helper(widen(doc_id.inner()));
-                                        let doc_len = match storage.get(&dl_key).await? {
+                                        let doc_len = match storage.get_at_seq(&dl_key, seq).await?
+                                        {
                                             Some(dl_bytes) if dl_bytes.len() == 4 => {
                                                 u32::from_le_bytes(
                                                     (&dl_bytes[..]).try_into().map_err(|_| {
@@ -390,10 +399,14 @@ pub async fn block_max_wand_search<S: StorageEngine>(
                     }
                 };
 
-                resident_index.insert_list(term.clone(), plist);
-                match resident_index.get(term) {
-                    Some(l) => l,
-                    None => Arc::new(PostingList::empty()),
+                if cacheable {
+                    resident_index.insert_list(term.clone(), plist);
+                    match resident_index.get(term) {
+                        Some(l) => l,
+                        None => Arc::new(PostingList::empty()),
+                    }
+                } else {
+                    Arc::new(plist)
                 }
             }
         };
@@ -401,33 +414,29 @@ pub async fn block_max_wand_search<S: StorageEngine>(
         if !list.is_empty() {
             // Count active tombstones for `term` at snapshot `seq` from pre-cached global tombstones
             let mut term_tbs_count = 0u32;
-            let term_suffix = format!(":{}", term);
             for (tbs_key, _) in &active_tbs_entries {
-                if let Ok(key_str) = std::str::from_utf8(tbs_key) {
-                    if key_str.ends_with(&term_suffix) {
-                        // Extract doc_id from tombstone key: {prefix}tbs:{doc_id}:{term}
-                        let suffix = tbs_key.get(tbs_global_prefix.len()..).unwrap_or(&[]);
-                        if let Some(colon_pos) = suffix.iter().position(|&b| b == b':') {
-                            if let Some(doc_bytes) = suffix.get(..colon_pos) {
-                                if let Ok(doc_id_str) = std::str::from_utf8(doc_bytes) {
-                                    #[cfg(not(feature = "docid-128"))]
-                                    let parsed_doc_id = doc_id_str.parse::<u64>().ok();
-                                    #[cfg(feature = "docid-128")]
-                                    let parsed_doc_id = doc_id_str.parse::<u128>().ok();
+                // {prefix}tbs:{doc_id}:{term}
+                let suffix = tbs_key.get(tbs_global_prefix.len()..).unwrap_or(&[]);
+                let Some(colon_pos) = suffix.iter().position(|&b| b == b':') else {
+                    continue;
+                };
+                if suffix.get(colon_pos.saturating_add(1)..) != Some(term.as_bytes()) {
+                    continue;
+                }
+                let Some(Ok(doc_id_str)) = suffix.get(..colon_pos).map(std::str::from_utf8) else {
+                    continue;
+                };
+                #[cfg(not(feature = "docid-128"))]
+                let parsed_doc_id = doc_id_str.parse::<u64>().ok();
+                #[cfg(feature = "docid-128")]
+                let parsed_doc_id = doc_id_str.parse::<u128>().ok();
 
-                                    if let Some(doc_id_raw) = parsed_doc_id {
-                                        if list
-                                            .as_slice()
-                                            .binary_search_by_key(&doc_id_raw, |p| p.doc_id)
-                                            .is_ok()
-                                        {
-                                            term_tbs_count += 1;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                if parsed_doc_id.is_some_and(|id| {
+                    list.as_slice()
+                        .binary_search_by_key(&id, |p| p.doc_id)
+                        .is_ok()
+                }) {
+                    term_tbs_count = term_tbs_count.saturating_add(1);
                 }
             }
 

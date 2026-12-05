@@ -50,3 +50,7 @@ auto-extraction-opt-out = []
 [[test]]
 name = "integration"
 path = "tests/integration.rs"
+
+[[test]]
+name = "document_lifecycle"
+path = "tests/document_lifecycle.rs"

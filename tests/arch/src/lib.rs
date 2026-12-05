@@ -40,9 +40,7 @@ pub const RING_TABLE: &[(&str, Ring)] = &[
     ("contextra-store", Ring::Ring1),
     ("contextra-checkpoint", Ring::Ring1),
     ("contextra-infer-http", Ring::Ring2),
-    ("contextra-infer-onnx", Ring::Ring2),
     ("contextra-engine", Ring::Ring3),
-    ("contextra-db", Ring::Ring3),
     ("contextra", Ring::Ring4),
     ("contextra-mcp", Ring::Ring4),
     ("contextra-gui", Ring::Ring4),
@@ -538,10 +536,7 @@ mod tests {
 
     #[test]
     fn erlaubt_abwaerts_abhaengigkeit() {
-        let v = check_layering(&[krate(
-            "contextra-db",
-            &["contextra-engine", "contextra-types"],
-        )]);
+        let v = check_layering(&[krate("contextra", &["contextra-engine", "contextra-types"])]);
         assert!(v.is_empty(), "{v:?}");
     }
 

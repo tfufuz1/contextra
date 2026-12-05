@@ -1,6 +1,6 @@
 # AGENTS.md — `contextra-mcp`
 
-> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`/TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
 
 > Crate-spezifische Governance. Ergänzt `/AGENTS.md`. Bei Widerspruch gilt `docs/SPEC.md` §2: `docs/SPEC.md` → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am `HEAD` → Crate-Doku.
 
@@ -9,7 +9,7 @@
 | Pfad | `crates/contextra-mcp` |
 | Ring / Klasse / Status | Ring 4 / C / **beta** |
 | Unsafe | verboten (`#![forbid(unsafe_code)]`) |
-| Erlaubte interne Abhängigkeiten | `contextra`, `contextra-crypto`, `contextra-ports`, `contextra-rank`, `contextra-types` (ab `F0.4` opt. `contextra-infer-ollama`, `contextra-infer-onnx`) |
+| Erlaubte interne Abhängigkeiten | `contextra`, `contextra-crypto`, `contextra-ports`, `contextra-rank`, `contextra-types` (ab `F0.4` opt. `contextra-infer-http`; `contextra-infer-onnx` entfernt, `E-52`) |
 | Implementierungsspezifikation (verbindlich, disjunktiv) | [PLAN.md](PLAN.md) *(Sub-Spezifikation aus `docs/SPEC.md` MSA v3.2, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` & `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`)* |
 | Testbefehl | `cargo test -p contextra-mcp --locked` |
 

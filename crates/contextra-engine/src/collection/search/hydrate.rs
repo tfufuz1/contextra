@@ -36,9 +36,10 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                     } else if let Ok(full) = serde_json::from_slice::<StoredDocument>(&bytes) {
                         (full.id, full.metadata)
                     } else {
-                        tracing::warn!(doc_id = ?sd.doc_id, "Could not deserialize doc_key");
-                        skipped_tombstones += 1;
-                        continue;
+                        // Korruption ist kein Tombstone (F-11).
+                        return Err(contextra_types::ContextraError::Storage(
+                            "Korrupte Dokument-Metadaten bei der Hydration".to_string(),
+                        ));
                     };
                 let rank = u32::try_from(results.len() + 1).unwrap_or(u32::MAX);
                 let rrf_contrib = 1.0 / (60.0 + rank as f32);
@@ -85,9 +86,10 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                     } else if let Ok(full) = serde_json::from_slice::<StoredDocument>(&bytes) {
                         (full.id, full.metadata)
                     } else {
-                        tracing::warn!(doc_id = ?doc_id, "Could not deserialize doc_key");
-                        skipped_tombstones += 1;
-                        continue;
+                        // Korruption ist kein Tombstone (F-11).
+                        return Err(contextra_types::ContextraError::Storage(
+                            "Korrupte Dokument-Metadaten bei der Hydration".to_string(),
+                        ));
                     };
                 let prov = crate::ProvenanceRecord {
                     source_collection: Some(self.name.clone()),

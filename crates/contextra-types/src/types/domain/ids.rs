@@ -214,7 +214,7 @@ impl DocId {
     /// Durch die Trunkierung auf 64 Bit besteht bei sehr großen Dokumentenmengen (ca. 2^32 bzw. ~4 Milliarden Keys)
     /// eine theoretische Kollisionswahrscheinlichkeit von ~50% (Geburtstagsparadoxon).
     ///
-    /// Um stille Datenkorruption zu verhindern, führt die Orchestrierungsschicht (`contextra-db::Collection`)
+    /// Um stille Datenkorruption zu verhindern, führt die Orchestrierungsschicht (`contextra-engine::Collection`)
     /// bei Einfügeoperationen (`insert_op` / `update_op`) eine Kollisionsprüfung durch (Reverse-Lookup des `doc_key`).
     /// Sollte eine Kollision mit einem abweichenden Originalschlüssel erkannt werden, wird die Operation
     /// mit `ContextraError::Internal` abgelehnt (Fail-Safe statt Fail-Silent).

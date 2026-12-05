@@ -1,6 +1,8 @@
-# Contextra – Master-Spezifikation (MSA v4.0)
+# Contextra – Master-Spezifikation (MSA v4.1)
 
-*Stand 03.12.2026 · Basis: Branch `mvcc/wp-03b-registration`, HEAD `b739c6ab0` · Ersetzt MSA v3.2 · Status: normativ · Register: `docs/ENTSCHEIDUNGEN.md` Rev. 8 (`D-01`…`D-64`, Erratum `E-46`)*
+*Stand 05.12.2026 · v4.1 = v4.0 + Erratum `E-50` (vertikale Verschmelzung, `D-66`…`D-77`, HEAD `ad9f3cd99`) · v4.0: Basis Branch `mvcc/wp-03b-registration`, HEAD `b739c6ab0` · Status: normativ · Register: `docs/ENTSCHEIDUNGEN.md` Rev. 9 (`D-01`…`D-77`)*
+
+> **v4.1 (Rev. 9).** Contextra ist ein Prozess mit **einer** Wahrheit: ein Commit-Batch je Transaktion mit einem `fsync`, eine Sequenzdomäne `CommitSeq`, ein dichter Slot-Raum je Collection mit einer Sichtbarkeitstabelle, Indizes als abgeleitete Sichten, die mit demselben Flush persistiert werden. Herleitung und Befunde `A-01`…`A-20`: `docs/architektur-neuentscheidung-2026-12-05.md`. Wo ältere Abschnitte widersprechen, gilt §6.9.
 
 > **Verifikationsgrenze.** Grundlage dieser Fassung sind: (1) Code-Lesung am HEAD; (2) Build und Start des Release-Pfads `contextra-mcp-server` (Debug-Profil) mit fünf Provider-Werten, alle Exit 1 (`B-08`); (3) Auswertung von `evidence/bench-20261202T011303Z-b792f7f32/` (248 Criterion-Benchmarks, 45 davon nicht belastbar), `evidence/2026-12-01-*`, `evidence/2026-11-30-*`, `target/criterion/` und `benchmarks/results/local_llm_contextra_bench.md`; (4) gezielte Lektüre von `docs/concepts/*` und des Archivstands vom 10.11.2026 (Commit `b0ec208dc`, damals `crates/archive/`; nur gelesen, **nicht gebaut**). Für diese Fassung lief **keine** Testsuite und **kein** Benchmark neu. Jede Zielzahl ist ein Gate, kein Messwert; Messwerte sind als solche markiert.
 
@@ -17,12 +19,13 @@ Ein Coding-Agent liest vor jeder Änderung **§1–§4 und §11** sowie genau de
 | Crate-Karte, Ringe, Rückbau, Archiv | §3 | `D-27`…`D-33`, `D-50`, `D-58`, `D-62` |
 | Engineering-Regeln | §4 | `D-36`, `D-55`, `D-56`, `D-57` |
 | Dokumentmodell, Löschung, Collections | §5 | `D-01`, `D-06`, `D-34`, `D-49` |
-| Store, WAL, MVCC, Ports, Checkpoint | §6 | `D-26`, `D-31`, `D-35`, `D-40`…`D-42`, `D-56`, `D-60` |
+| Store, WAL, MVCC, Ports, Checkpoint | §6 | `D-26`, `D-31`, `D-35`, `D-40`…`D-42`, `D-56`, `D-67`, `D-69` |
+| **Commit- und Sichtbarkeitsmodell (Kern der Verschmelzung)** | **§6.9** | **`D-66`…`D-70`** |
 | Ingest, Inferenz, Embedding-Ökonomie | §7 | `D-48`, `D-50`, `D-51` |
-| Abruf: Hybrid-Suche, Vektor, Text, Graph, Kontext-Packer, MCP | §8 | `D-37`, `D-39`, `D-43`, `D-44`, `D-52`…`D-54`, `D-58`, `D-59` |
+| Abruf: Hybrid-Suche, Vektor, Text, Graph, Kontext-Packer, MCP | §8 | `D-37`, `D-39`, `D-43`, `D-44`, `D-52`…`D-54`, `D-58`, `D-59`, `D-70`…`D-73`, `D-75` |
 | Ressourcen, Plattformen, Betrieb | §9 | `D-55`, `D-57` |
 | CI, Benchmarks, Abnahme | §10 | `D-38`, `D-45`, `D-59` |
-| Arbeitsplan | §11 | `D-47` |
+| Arbeitsplan | §11 | `D-47`, `D-76` |
 | Verschlüsselung at rest | §6.8 | `D-63` |
 | Algorithmenkatalog (behalten, zurückholen, verwerfen) | §8.9 | `D-64` |
 
@@ -77,7 +80,7 @@ Ring 0 ist frei von `tokio`. `[dev-dependencies]` dürfen `contextra-testkit` un
 | `contextra-sys` | 0/A | OS-Schicht: `mmap`, `DirLock`, `write_atomic`, `sync_dir`, `FsClass`, `PlatformCaps` | – | **Insel** | vorhanden |
 | `contextra-simd` | 0/A | Distanz-Kernels (AVX2, AVX-512, NEON) mit NaN/Inf-Prüfung | `types` (opt.) | **Insel** | vorhanden |
 | `contextra-crypto` | 0/A | `KeyManager`, `WalHmac` (MFW3), `hkdf_expand`/`ledger_mac` | `ports`, `types` | nein | vorhanden |
-| `contextra-vector` | 0/A | Flat-Scan + HNSW, SQ8, `mmap`, ACORN | `mvcc`, `ports`, `simd`, `sys`, `types` | nein | vorhanden |
+| `contextra-vector` | 0/A | Flat-Scan (Grundpfad) + HNSW (Beschleuniger), SQ8, Vektorsegmente per `mmap`, ACORN (`D-70`) | `mvcc`, `ports`, `simd`, `sys`, `types` | nein | vorhanden; Flat-Pfad fehlt, Persistenz unverdrahtet (`A-14`, `A-16`) |
 | `contextra-text` | 0/A | BM25/WAND, deutscher Analyzer, Delta-Postings, SIEVE-Cache | `ports`, `types` | nein | vorhanden |
 | `contextra-graph` | 0/A | CSR-Graph, PPR, Hyperedges — **Feature `graph`, Default aus** (`D-58`) | `ports`, `types` | nein | vorhanden |
 | `contextra-rank` | 0/A | Gewichtetes RRF, Top-k, `ProvenanceRecord` | `ports`, `types` | nein | vorhanden |
@@ -85,9 +88,9 @@ Ring 0 ist frei von `tokio`. `[dev-dependencies]` dürfen `contextra-testkit` un
 | `contextra-checkpoint` | 1/B | Backup und Restore mit Index-Rebuild-Vertrag | `ports`, `types` | nein | vorhanden |
 | `contextra-ingest` | 2/A | **neu** (`D-50`): Format-Extraktion, Normalisierung, strukturbewusster Chunker | `types` | nein | im Archiv, nicht gebaut |
 | `contextra-infer-http` | 2/A | **umbenannt aus `contextra-infer-ollama`** (`D-48`): Ollama- und OpenAI-kompatible Embedding-/Rerank-Endpunkte | `ports`, `types` | nein | vorhanden (OpenAI-Dialekt nur Embedding) |
-| `contextra-infer-onnx` | 2/A | Optional: In-Process-Embedding und Cross-Encoder (`ort`, `load-dynamic`) | `ports`, `types` | nein | außerhalb Workspace |
-| `contextra-engine` | 3/C | Collections, Dokumentmodell, Hybrid-Suche, Kontext-Packer, Löschkette | `checkpoint`, `graph` (opt.), `mvcc`, `ports`, `rank`, `store`, `text`, `types`, `vector` | nein | vorhanden |
-| `contextra` | 4/C | Öffentliche Fassade und Builder | `engine`, `ports`, `types` | nein | hängt noch an `contextra-db` |
+| `contextra-infer-onnx` | 2/A | ~~Optional: In-Process-Embedding und Cross-Encoder~~ | – | – | **entfernt** (`E-52`) |
+| `contextra-engine` | 3/C | Collections, Dokumentmodell, Batch-Commit, Sichtbarkeitstabelle, Hybrid-Suche, Kontext-Packer, Löschkette | `checkpoint`, `graph` (opt.), `mvcc`, `ports`, `rank`, `store`, `text`, `types`, `vector` | nein | vorhanden; `graph` am HEAD Pflicht (`A-17`, `D-73`) |
+| `contextra` | 4/C | Öffentliche Fassade und Builder | `engine`, `ports`, `types` | nein | vorhanden; keine Kante mehr zu `contextra-db` (`E-51`) |
 | `contextra-mcp` | 4/C | MCP-Protokoll und Tools (Bibliothek, Stdio, kein HTTP) | `contextra`, `ports`, `rank`, `types` | nein | vorhanden |
 | `contextra-gui` | 4/C | **neu** (`D-65`): lokale Oberfläche (Bibliothek, §8.10); `eframe` nur hinter Feature `window` | `contextra`, `types` | nein | Grundgerüst, Alpha |
 | `contextra-cli` | 4/C | **neu** (`D-48`): Binary `contextra` mit `mcp`, `ingest`, `search`, `recall`, `delete`, `eval`, `doctor`, `backup`, `restore`, `reembed`, `ingest-worker` | `contextra`, `mcp`, `ingest`, `infer-http` (opt.), `infer-onnx` (opt.), `gui` (opt.), `ports`, `types` | nein | Grundgerüst: `gui` (`D-65`), `mcp` |
@@ -99,7 +102,8 @@ Ring 0 ist frei von `tokio`. `[dev-dependencies]` dürfen `contextra-testkit` un
 
 ### 3.2 Rückbau (unverändert gegenüber v3.2, sofern nicht erledigt)
 
-1. `crates/contextra-db/` auflösen; `contextra` und `contextra-bench` binden `contextra-engine` (`D-28`).
+1. `crates/contextra-db/` aufgelöst (`E-52`); `contextra` und `contextra-bench` binden `contextra-engine` (`D-28`, `E-51`).
+1a. `D-77`: `contextra-rank` → `engine/src/search/fusion/` (`V1`); `contextra-mvcc` → `store/src/txn/`, `contextra-sync` → `store/src/sync.rs` (`V3`); `contextra-checkpoint` → `store/src/checkpoint/` (`V4`).
 2. Toter Code nach `D-29`…`D-31`, `D-33`, `D-34` (Compliance-Mantel, Alt-Purger, `vault`/`mlock`, Lizenz-Gate, `diskann`, `quantize_rabitq`, tote `graph`-/`rank`-Module, `bincode`, `flatbuffers`).
 3. `contextra-mcp`: das Mock-only-Provider-Gerüst in `config.rs` entfällt zugunsten der Provider-Fabrik aus `D-48`.
 
@@ -149,14 +153,15 @@ Das frühere Verzeichnis `crates/archive/` war bitgleich mit `crates/` in Commit
 - Ein **Dokument** (`DocKey`, vom Aufrufer vergeben, ≤ 256 Byte UTF-8) besteht aus 1…n **Chunks**. Das Dokument-Manifest `t:{tenant}:c:{col}:dm:{doc_key}` hält: `content_hash` (BLAKE3 über normalisierten Volltext), `chunk_count: u32`, `chunk_ids: [DocId]`, `source` (Pfad/URI, MIME, Seiten), `acl_labels`, `embedding_fingerprint`, `ingested_at`, `version: u64`.
 - **Einfügen, Ersetzen und Löschen eines Dokuments sind genau eine Transaktion.** Ersetzen schreibt die neuen Chunks und tombstoned alle Chunks der Vorversion, die nicht wiederverwendet werden. Ein Abbruch hinterlässt entweder die alte oder die neue Version, nie eine Mischung.
 - **Idempotenz.** `upsert` mit unverändertem `content_hash` und gleichem `embedding_fingerprint` ist ein No-op und liefert die bestehende `version`.
-- Chunk-IDs sind stabil: `DocId = xxh3_64(tenant ‖ col ‖ doc_key ‖ chunk_index)` mit Kollisionsprüfung beim Schreiben; Chunk-Index ist deterministisch aus dem Chunker (§7.3).
+- **Chunk-Identität (`D-68`).** Extern stabil ist `(doc_key, chunk_index)`; der Chunk-Index ist deterministisch aus dem Chunker (§7.3). Intern trägt jeder geschriebene Chunk einen dichten `ChunkSlot(u32)` je Collection; das Manifest hält `chunk_slots: [ChunkSlot]` statt `chunk_ids`. Slots sind append-only: Ein Ersetzen vergibt neue Slots und setzt die alten auf `Retire`. Hash-IDs mit Kollisionsprüfung entfallen.
+- **Datensatz (`D-69`).** Je Slot `r:{slot}` binär: Header (Formatversion, `doc_key`, `chunk_index`, `section_id`, Flags), Metadaten kompakt kodiert, Chunk-Text genau einmal. Kein JSON, kein Vektor im Datensatz.
 - **Migration (Regel 3).** Bestände mit Alt-Schema `{id}:chunk:{i}` und Metadatum `source_id` werden beim ersten Öffnen einmalig in Dokument-Manifeste überführt (crash-sicher, idempotent, Fixture + Test).
 
 ### 5.2 `delete(doc_key)` — Retire
 
-Liest das Manifest unter dem Snapshot der Transaktion, tombstoned alle Chunks (LSM, Text-Tombstones, `FilterIndex`, Graph-Kanten), löscht das Manifest, committet. Nach dem Commit markiert der Vektorindex die Slots als gelöscht und überschreibt die Vektor-Slots im RAM mit Nullen. Ab `seq > commit_seq` ist das Dokument in allen Lesepfaden unsichtbar (`D-01`). Ohne `erase()` oder `compact()` gibt es keine Zusage physischer Entfernung.
+Liest das Manifest unter dem Snapshot der Transaktion und schreibt **einen** Batch: `Retire{slot}` für jeden Chunk und `KvDelete` des Manifests (`D-67`). Die Anwendung setzt `ret_seq[slot] = CommitSeq` in der Sichtbarkeitstabelle (§6.9); damit ist das Dokument ab diesem `CommitSeq` in **allen** Signalen unsichtbar, ohne Text-Tombstone-Keys und ohne Index-Mutation (`D-01`, `D-68`). Vektor- und Textdaten der Slots bleiben bis `erase()`/`compact()` physisch vorhanden; ohne diese gibt es keine Zusage physischer Entfernung.
 
-**Crash-Konsistenz LSM ↔ Vektor-Snapshot:** Beim Öffnen werden alle LSM-Änderungen seit `vector.last_tx_id()` deterministisch nachgezogen; die Hydration überspringt Treffer, die zum Snapshot nicht mehr existieren.
+**Crash-Konsistenz:** Es gibt keinen Zustand zwischen Signalen. Nach einem Absturz ist der Batch vollständig im WAL (Replay wendet ihn an) oder gar nicht.
 
 ### 5.3 `erase(target, opts)` — schlanke Löschkette (`D-34`)
 
@@ -172,7 +177,7 @@ Unverändert: `drop_collection` über `drop_collection_with_erasure`, Namenswied
 
 ### 6.1 Leitlinie (`D-60`)
 
-Der eigene LSM-Store bleibt (Verschlüsselung und Löschkern hängen daran), erhält aber bis 1.0 **nur** die in diesem Abschnitt entschiedenen Änderungen. Austauschkriterium: Ist die Crash-Matrix (§10.3) nach Abschluss von `R1` nicht stabil grün, wird ein `redb`-Adapter hinter `StorageEngine` evaluiert; der Löschkern wird dann als Schicht über dem Adapter neu bewertet.
+Der eigene LSM-Store bleibt und wird zum **Rückgrat der Verschmelzung** (`D-67`, `D-69`; ersetzt `D-60`): Er vergibt `CommitSeq`, schreibt den typisierten Batch-Frame und führt den verschmolzenen Flush aus, der SST und Index-Segmente in einem Manifest-Eintrag festschreibt. Ein `redb`-Adapter ist kein Austauschkriterium mehr; die Kernbefunde liegen in `engine` und `vector`.
 
 ### 6.2 MemTable (`S-01`, `D-41`) — umgesetzt
 
@@ -184,6 +189,7 @@ XXH3-64 über den gesamten Key, 16 Shards, 16-Wege-Merge mit synchronen Batches 
 - **Gap-Regel (`D-56`).** Beim Replay gilt der erste ungültige Frame an Offset *o* als **Torn Tail** (abschneiden), wenn danach kein gültiger Frame mit größerer, lückenlos anschließender `seq_no` folgt; existiert ein solcher, ist es **Korruption** (fail-stop, `WalCorruption { segment, offset }`). Batches werden strikt seriell geschrieben und gesynct. Test: Fault-Injection „Bitflip mitten im Segment“ vs. „abgeschnittenes Ende“.
 - **Group-Commit.** Leader-basiert ohne Leerlauf-Timer (`D-04`); `commit_mutex` über `fsync` (`D-26` Option B). Ein adaptives Fenster wird nicht eingeführt (`D-61`; Messung `WAL_GroupCommit_Throughput`: Fenster 0/100/500 µs ohne belastbaren Unterschied).
 - `LeaderCancelGuard` auf `parking_lot::Mutex`; Poison-Drain quittiert nur `Append`; Write-Pfad durchgängig `bytes::Bytes`.
+- **Batch-Frame (`D-67`).** `MFW4` wird direkt als typisierter Batch-Frame entworfen: Kopf (`CommitSeq`, Op-Anzahl, Länge, CRC-32), danach Ops `PutRecord{slot}`, `PutVector{slot, dim, f32le[]}`, `Retire{slot}`, `PutManifest{doc_key}`, `KvPut`, `KvDelete`. **Eine** `CommitSeq` je Frame (heute je Operation, `crates/contextra-store/src/lsm/ops/write.rs:597-598`). Replay wendet Frames vollständig oder gar nicht an.
 
 ### 6.4 Lesepfad (`D-42`)
 
@@ -199,13 +205,35 @@ SSI-Validierung `O(R · log K)` unabhängig von der Historie; `exact: BTreeMap<B
 
 ### 6.7 Checkpoint (`S-07`)
 
-Klont nur `.sst` und `MANIFEST` (nie `.tmp`), `sync_all` + `sync_dir`. Restore setzt den LSM auf `meta.tx_id` und baut Vektor-, Text- und (falls aktiv) Graph-Index vor Freigabe der Lesepfade neu auf. CLI: `contextra backup`/`restore` (§9.4).
+Klont `.sst`, Vektor- und Text-Segmente, Sichtbarkeitstabelle, optionalen HNSW-Snapshot und `MANIFEST` (nie `.tmp`) per Hardlink bzw. Kopie, `sync_all` + `sync_dir`. Checkpoints sind Schicht der Löschkette und werden bei `erase` mitgelöscht; `LegalHold` hält sie zurück und blockiert die Löschung sichtbar. Ein Checkpoint belegt daher nie zugleich Inhalt und erfolgte Löschung (`D-75`, `A-22`). Restore öffnet wie ein Start (§6.9): kein Index-Neuaufbau; fehlt der HNSW-Snapshot, antwortet die Suche flach, bis der Hintergrundaufbau fertig ist. CLI: `contextra backup`/`restore` (§9.4).
 
 ### 6.8 Verschlüsselung at rest (`D-63`)
 
 - **Befund:** `KeyManager::try_new` leitet den Schlüssel per HKDF-SHA256 direkt aus der Passphrase ab (`crates/contextra-crypto/src/crypto.rs:99-120`). HKDF ist nicht speicherhart; eine schwache Passphrase ist offline schnell zu raten.
 - **Entscheidung:** Zufälliger 256-Bit-Datenschlüssel (DEK), umhüllt mit einem KEK = Argon2id(Passphrase, Salt 16 B). Defaults: `m = 64 MiB`, `t = 3`, `p = 1` (Gate: Ableitung ≤ 1 s auf R1). Datei `keys.hdr`: `magic b"CKH1" | kdf_id:u8 | m_kib:u32le | t:u32le | p:u8 | salt[16] | nonce[12] | wrapped_dek[48] | crc32:u32le`, geschrieben über `write_atomic`. Passphrasenwechsel = nur neu umhüllen, keine Daten neu verschlüsseln. HKDF bleibt für Teilschlüssel je Datei.
 - **Migration (Regel 3):** Bestand ohne `keys.hdr` ⇒ alten Schlüssel per HKDF ableiten, als DEK übernehmen und mit Argon2id-KEK umhüllen; Daten bleiben unverändert. Fixture alt/neu + Crash-Test zwischen Header-Schreiben und `sync_dir`.
+
+### 6.9 Commit- und Sichtbarkeitsmodell (`D-66`…`D-70`, Erratum `E-50`)
+
+**Eine Uhr.** `CommitSeq(u64)` (`contextra-types`) wird vom Store je Commit-Batch vergeben. `TxId` ist nur die Identität eines offenen Puffers und nicht in `CommitSeq` umwandelbar. Jede Sichtbarkeitsprüfung in Store, Vektor, Text, Graph, Filter, TTL und `as_of` nimmt `CommitSeq`; Zeitbezüge werden über den Zeit→Sequenz-Index des Stores übersetzt. Lese-APIs ohne Sequenz gibt es nicht.
+
+**Ein Commit.**
+1. *Vorbereiten* (außerhalb jeder Sperre): Embedding, Validierung (Dimension, NaN/Inf, Textgröße, Fingerprint), Tokenisierung, SQ8-Kodierung, Slot-Vergabe aus dem Collection-Zähler.
+2. *Anhängen:* ein Batch-Frame (§6.3), ein `fsync` (Group-Commit).
+3. *Anwenden* unter `CommitSeq`: MemTable, Sichtbarkeitstabelle, Vektor-Tail, Text-RAM-Segment, `FilterIndex`, ACL- und Taint-Bitmaps. Die Anwendung ist rein, ohne I/O und ohne fachlichen Fehlerpfad.
+4. *Publizieren:* `visible_seq = CommitSeq`. Leser pinnen nur publizierte Sequenzen.
+
+Kompensation, Intent-Marker und Stage-Marker gibt es nicht. Scheitert Schritt 2, ist nichts geschehen. Nach Schritt 2 ist der Commit durabel, und Schritt 3 ist deterministisch aus dem Frame wiederholbar (Replay).
+
+**Ein Slot-Raum.** `ChunkSlot(u32)` je Collection, dicht, append-only; beim Ersetzen behalten inhaltsgleiche Chunks (gleicher Inhalts-Hash und Fingerprint) ihren Slot. Die **Sichtbarkeitstabelle** `ins_seq[slot]`, `ret_seq[slot]` ist die einzige Sichtbarkeitsquelle aller Signale: `visible(slot, s) ⇔ ins_seq ≤ s < ret_seq`. Kein Index führt eigene Tombstones oder Versionsprotokolle. `compact()` erzeugt eine neue Generation mit dichter Renummerierung und tauscht sie atomar im Manifest.
+
+**Eine Persistenzeinheit.** Ein Flush bis `S` schreibt SST, Vektorsegment (f32 + SQ8, slot-geordnet), Text-Segment (Lexikon + Postings über Slots + Längen), Sichtbarkeitstabelle und optional den HNSW-Snapshot (mit `covered`) und referenziert sie in **einem** Manifest-Eintrag mit `applied_seq = S` (Temp → `sync_all` → `rename` → `sync_dir`). Vektorsegmente liegen außerhalb der LSM-Compaction.
+
+**Start.** Manifest lesen → Segmente `mmap`en (Prüfsumme je Block bei erstem Zugriff) → WAL-Frames `> S` anwenden → Lesefreigabe. Kein `scan_prefix` über Collection-Inhalte, kein JSON-Parse, kein HNSW-Aufbau vor der ersten Antwort. Ein defekter Datensatz oder ein defektes Segment ergibt einen typisierten Fehler oder eine Quarantäne mit Zähler, nie ein stilles Auslassen.
+
+**Vektor (`D-70`).** Suche = `HNSW([0, covered)) ∪ Flat([covered, next_slot))`, beide gegen `QueryScope`. Unter `flat_threshold` gibt es keinen Graphen. Der HNSW wird im Hintergrund parallel nachgeführt; ein Commit wartet nie auf ihn. Tail-Grenze Default 8 192 Slots, darüber Backpressure (§9.1).
+
+**Rückbau am HEAD:** `crates/contextra-engine/src/transaction/` bis auf einen Batch-Builder, `crates/contextra-vector/src/hnsw/seq_log.rs`, Text-Keys `pl:`/`plb:`/`dl:`/`fw:`/`tbs:`, `StoredDocument`/`StoredDocumentMeta` (JSON), `Collection::load_index`, Intent-Recovery in `lifecycle.rs`/`maintenance.rs`. Migration (Regel 3): Altbestand wird einmalig in Slots, Datensätze und Segmente überführt; Intent-Keys werden gelöscht; Fixture + Crash-Test.
 
 ---
 
@@ -255,17 +283,18 @@ Reine Funktion `(Text, ChunkConfig) → Vec<Chunk>`, deterministisch, Golden-Tes
 
 ### 8.2 Hybrid-Pipeline (`D-44`, `D-39`, `D-54`)
 
-1. **Snapshot-Pin** (`PinGuard`) vor jedem Signal.
-2. **Erlaubte Menge:** `allowed = FilterIndex(Metadaten) ∩ AccessFilter(Principal)` als `RoaringBitmap` über die kompakten `u32`-Slots der Collection (ein `SlotMap` je Collection, gemeinsam für Vektor, Filter und Text-Nachfilter).
-3. **Parallele Signale:** `tokio::join!(vector(seq, allowed), text(seq, allowed))`; Graph nur mit Feature `graph` und gesetzten Ankern. Kandidatenpool je Signal `max(4·k, 50)`.
-4. **Fusion** über `fuse_weighted` (`DocId`, sort-merge, Top-k per `select_nth_unstable`). Defaults `k_rrf = 60`, `w_vec = 1.0`, `w_text = 0.65`, `w_graph = 0.35`, **kalibrierbar je Collection** über `contextra eval --calibrate` (`D-59`). mRRF und Resonanz-Bonus (`fusion/resonance.rs`) bleiben Eval-Varianten und werden nur Default, wenn sie auf beiden Goldsets ≥ 0,02 nDCG@10 gewinnen. Teilausfälle folgen `BestEffortDegrade` (Default, mit `degraded`-Feld); `FailFast` und `RequirePrimarySignal` sind je Query wählbar.
+1. **Snapshot-Pin** (`PinGuard`) auf eine publizierte `CommitSeq` vor jedem Signal (§6.9).
+2. **`QueryScope` (`D-71`):** `QueryScope { seq, tenant, allowed, exclude_tainted }` mit `allowed = FilterIndex(Metadaten) ∩ AccessFilter(Principal) ∖ OffeneLöschjobs(G1) ∖ Taint` als `RoaringBitmap` über `ChunkSlot`; `exclude_tainted` je Anfrage (MCP-Modus `privileged`). Jedes Signal und die Hydration nehmen ausschließlich `&QueryScope`; Sichtbarkeit prüft jedes Signal in `O(1)` gegen die Sichtbarkeitstabelle. Varianten ohne Scope existieren nicht.
+3. **Parallele Signale:** `rayon::join(vector(&scope), text(&scope))` auf dem Rechen-Pool (synchrone Index-Traits, `D-72`); Graph nur mit Feature `graph` und gesetzten Ankern. Kandidatenpool je Signal `max(4·k, 50)`.
+4. **Fusion** über `fuse_weighted` (`ChunkSlot`, sort-merge, Top-k per `select_nth_unstable`). Defaults `k_rrf = 60`, `w_vec = 1.0`, `w_text = 0.65`, `w_graph = 0.35`, **kalibrierbar je Collection** über `contextra eval --calibrate` (`D-59`). mRRF und Resonanz-Bonus (`fusion/resonance.rs`) bleiben Eval-Varianten und werden nur Default, wenn sie auf beiden Goldsets ≥ 0,02 nDCG@10 gewinnen. Teilausfälle folgen `BestEffortDegrade` (Default, mit `degraded`-Feld); `FailFast` und `RequirePrimarySignal` sind je Query wählbar.
 5. **Optionales Reranking** (Cross-Encoder, `onnx` oder `http`) über `max(rerank_k, 4·k)` Kandidaten.
-6. **Genau 1× Hydration** via `multi_get_at` unter `seq`; `supersedes` unter demselben `seq`.
+6. **Genau 1× Hydration** der Top-k-Slots via `multi_get_at` über `r:{slot}` unter `seq` (binär, ohne JSON); `supersedes` unter demselben `seq`. Unsichtbare Kandidaten erreichen die Hydration nie.
 
-**Status:** Am HEAD laufen die Signale sequenziell; `FilterIndex`, `fuse_weighted`, `multi_get_at` fehlen (`P-17`).
+**Status:** Am HEAD laufen die Signale sequenziell; `FilterIndex`, `fuse_weighted`, `multi_get_at` fehlen (`P-17`). Das Vektorsignal ignoriert den Snapshot (`search_filtered` ohne `seq`) und verwirft Unsichtbares erst bei der Hydration (`A-01`).
 
 ### 8.3 Vektorindex: adaptiv flach oder HNSW (`D-53`, `D-43`)
 
+- **Flat als Grundpfad (`D-70`):** Der Flat-Scan durchsucht immer den Tail `[covered, next_slot)`, den der HNSW noch nicht abdeckt; Suche = `HNSW([0, covered)) ∪ Flat(tail)`. Ein Commit wartet nie auf den HNSW-Einbau; Tail-Grenze Default 8 192 Slots. SQ8 ist Default. Daten liegen in Vektorsegmenten (§6.9), gelesen per `mmap`.
 - **Flat-Modus:** Bis `flat_threshold` Vektoren je Collection (Default 20 000) gibt es keinen HNSW-Graphen. Suche = exakter SIMD-Scan über SQ8-Codes mit f32-Rescoring der Top `max(2·k, 64)`. Recall@k = 1,0 (bis auf SQ8-Rescoring-Grenze), keine Graph-Bauzeit beim Ingest, kein Graph-RAM.
 - **Übergang:** Überschreitet die Collection den Schwellwert, baut ein Hintergrundjob den HNSW-Graphen; bis zur Veröffentlichung bleibt Flat aktiv. Unterhalb von `0,5 · flat_threshold` (nach Löschungen) wird der Graph bei `compact()` verworfen.
 - **HNSW-Suchpfad (`D-43`):** strikt lesend, Telemetrie gesampelt per `try_write`, thread-lokaler `SearchScratch` mit Epoch-`VisitedSet`, SQ8-Rescoring, `ef_search ≥ 2·k`.
@@ -274,7 +303,7 @@ Reine Funktion `(Text, ChunkConfig) → Vec<Chunk>`, deterministisch, Golden-Tes
 
 ### 8.4 Volltext (`R-02`)
 
-In-RAM-Tombstone-Set (0 LSM-Scans je Query, Fix `'0'`-Präfix `K-003`), `DeltaPostingBuffer` (Flush ab 4096), SIEVE-Posting-Cache mit Byte-Budget aus dem Ressourcenbudget (`D-55`), Staging bis `commit()`, `compound_splitter` je Teilkomponente mit ≥ 500 Komposita-Golden-Test. **BM25-Statistik** (`idf`, `avgdl`) wird je Collection global berechnet, nicht je Zugriffsklasse (Grenze siehe §8.5).
+**Segmentmodell (`D-69`):** Postings über `ChunkSlot` in unveränderlichen Segmenten (Lexikon, delta-kodierte Slots, TF, Längen) plus ein RAM-Tail-Segment, das mit dem Flush (§6.9) zum Segment wird; Hintergrund-Merge. Löschung ausschließlich über die Sichtbarkeitstabelle; die Keys `pl:`/`plb:`/`dl:`/`fw:`/`tbs:` entfallen und damit `O(df)`-Rewrite, Cross-Tx-Leak und Lost Update (`crates/contextra-text/PLAN.md` N-02/N-03/N-07). 0 LSM-Zugriffe je Query (Fix `'0'`-Präfix `K-003` entfällt mit den Keys), SIEVE-Cache für Segmentblöcke mit Byte-Budget (`D-55`), `compound_splitter` je Teilkomponente mit ≥ 500 Komposita-Golden-Test. **BM25-Statistik** (`idf`, `avgdl`) wird je Collection global berechnet, nicht je Zugriffsklasse (Grenze siehe §8.5).
 
 ### 8.5 Zugriffsfilter (`D-54`)
 
@@ -402,10 +431,15 @@ Je PR blockierend auf `ubuntu-latest`, `macos-latest`, `windows-latest`: `fmt --
 | **Kaltstart bis erste Antwort (100k Chunks)** | – | ≤ 1 s ohne Modell-Laden (`D-42`, `D-53`) |
 | Recall@10 nach 50 % Löschung | 0,436 (`partial_rebuild`, Zufallsdaten) | ≥ 0,93 geclustert, ohne Neuaufbau (`D-43`, `D-64`) |
 | **Argon2id-Ableitung** | – | ≤ 1 s mit Defaults (`D-63`) |
+| **`fsync` je Commit (B-1)** | 4–5 je Dokument (`A-05`, Code) | ≤ 1 je Commit-Batch, `strace -c` (`D-67`) |
+| **Bytes je Chunk 384 d (B-4)** | ≈ 4 KB Vektor-JSON + Text 2× (`A-15`, Schätzung) | Text 1×, Vektor nur im Segment (`D-69`) |
+| **Snapshot-Suche vs. Suche (B-2)** | `O(Kandidaten × Protokoll)` (`A-03`) | ≤ 1,2× bei 10⁶ Retires (`D-68`) |
+| **Insert-p99 10k vs. 100k** | HNSW synchron im Commit | ≤ 1,5× (`D-70`) |
+| **Allokationen je Query (B-3)** | Kopie des Versionsprotokolls je Suche | keine proportional zur Indexgröße (`D-72`) |
 
 ### 10.3 Crash- und Fault-Matrix
 
-Pflicht für jede Änderung an WAL, Flush, Manifest, `write_atomic`, `fsync`, Dokument-Transaktion und Ingest-Fortschritt: deterministische Tests mit `CrashVfs`/`FaultVfs` je Absturzpunkt; Gap-Regel-Test (`D-56`); Kill-Test des Ingest-Workers; ENOSPC-Test (`ReadOnlyDegraded`).
+Pflicht für jede Änderung an WAL, Flush, Manifest, `write_atomic`, `fsync`, Dokument-Transaktion und Ingest-Fortschritt: deterministische Tests mit `CrashVfs`/`FaultVfs` je Absturzpunkt; Gap-Regel-Test (`D-56`); Kill-Test des Ingest-Workers; ENOSPC-Test (`ReadOnlyDegraded`). **Rev. 9:** Crash vor/nach Batch-Append (Dokument in allen Signalen oder in keinem, T-6); Crash an jedem Schritt des verschmolzenen Flushs (Manifest zeigt alt oder neu, nie gemischt); Neustart-Äquivalenz nach `kill -9` (T-13); korrupter Datensatz/Segment ⇒ typisierter Fehler oder Quarantäne (T-14).
 
 ### 10.4 Produkt-Abnahmetests (R-11)
 
@@ -432,9 +466,16 @@ Reihenfolge nach Nutzwert. Ein WP endet an seinem Gate.
 
 | Phase | WP | Inhalt | Gate |
 | --- | --- | --- | --- |
+| **V Verschmelzung (`D-76`)** | V0 | Rot-Tests der Hypothesen `A-01`, `A-02`, `A-07`, `A-13` (T-1, T-3, T-7a, T-13 u. a.) | Tests rot aus dem richtigen Grund |
+| | V1 | `CommitSeq`, `QueryScope`-Typen, Flat-Scan + HNSW als Hintergrund-Beschleuniger, RRF-Gewichte als eine Konstante (`D-66`, `D-70`, `D-71`, `A-21`) | B-8, T-18 |
+| | V2 | `ChunkSlot`, Sichtbarkeitstabelle, `seq_log` entfernen (`D-68`) | T-1, T-4, T-11 |
+| | V3 | Ein-Commit-Batch, Rückbau Saga, Dokument-Manifest, binärer Datensatz, Ingest-Bündel (`D-67`, `D-74`; übernimmt F0.3) | B-1, T-6, T-7a, `E2E-1` |
+| | *Pilot* | nach `V3` + `F0.4` + `F2.3` + `F2.4` (`D-76`) | Pilot mit echten Daten |
+| | V4 | Verschmolzener Flush, Vektor-/Text-Segmente, Start ohne Neuaufbau (`D-69`, `D-70`) — nach dem Pilot | B-7, T-13, T-14 |
+| | V5 | Synchrone Index-Traits, Graph-Feature (`D-72`, `D-73`) — nach dem Pilot | Arch-Gate, Build mit/ohne `graph` |
 | **F0 Durchstich** | F0.1 | `E2E-0`…`E2E-3` als rote Tests anlegen | Tests rot aus dem richtigen Grund |
 | | F0.2 | `contextra-infer-ollama` → `contextra-infer-http` (+ OpenAI-Dialekt), Workspace, `capabilities.toml`; Provider-Fabrik, Fingerprint, degradierter Modus (`D-48`) | `E2E-2` grün |
-| | F0.3 | Dokumentmodell + Migration (`D-49`) | `E2E-1` (mit `search`) grün, Migrationsfixture |
+| | F0.3 | Dokumentmodell + Migration (`D-49`) — **in V3 aufgegangen** | `E2E-1` (mit `search`) grün, Migrationsfixture |
 | | F0.4 | `contextra-cli` mit `mcp`, `ingest` (Text-Formate, Chunker v1 aus dem Archiv), `search`, `delete`, `doctor` | `E2E-0` (ohne PDF/DOCX) grün auf drei OS |
 | | F0.5 | CI-Matrix drei OS (`D-57`), Fuzz-Manifeste, Runner fail-closed | CI grün |
 | **F1 Korrektheit** | F1.0 | MVCC `WP-03` abschließen (`D-40`, `E-45`), laufend | `loom__mvcc` grün |
@@ -476,7 +517,7 @@ Ausführliche Pakete (Scope, Abhängigkeiten, Alt-ID-Zuordnung `R0.1`…`R4.1`):
 
 ## Anhang A – Entscheidungsregister (Kurzfassung)
 
-Volltext: [`docs/ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) Rev. 8.
+Volltext: [`docs/ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) Rev. 9.
 
 | ID | Entscheidung |
 | --- | --- |
@@ -496,12 +537,24 @@ Volltext: [`docs/ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) Rev. 8.
 | **D-57** | Tier-1 Linux/macOS/Windows, `FsClass`, Ablehnung von Netz- und Cloud-Sync-Ordnern, Map-sichere Löschung, CI-Matrix |
 | **D-58** | Graph hinter Feature, Default aus, Einschaltkriterium |
 | **D-59** | Eval-Suite als Freigabekriterium, RRF-Kalibrierung je Collection |
-| **D-60** | Store-Feature-Stopp bis 1.0, Austauschkriterium `redb` |
+| ~~D-60~~ | Store-Feature-Stopp bis 1.0, Austauschkriterium `redb` — **ersetzt durch `D-67`/`D-69`** |
 | **D-61** | Verworfene Konzeptideen mit Begründung |
 | **D-62** | Verwertung des Archivs vom 10.11.2026 |
 | **D-63** | Passphrase über Argon2id-KEK und umhüllten DEK statt HKDF direkt; Migration |
 | **D-64** | Algorithmenkatalog: Einordnung aller Verfahren aus Code und Archiv |
 | **D-65** | Lokale Oberfläche: Bibliothek `contextra-gui` (egui, vorläufig), Start über `contextra gui` hinter Feature, §8.10 |
+| **D-66** | Eine Sequenzdomäne `CommitSeq` je Commit-Batch; `TxId` nur Puffer-Identität |
+| **D-67** | Ein Commit = ein WAL-Batch-Frame = ein `fsync`; Indizes als abgeleitete Sichten; Rückbau von Intent, Saga und Kompensation |
+| **D-68** | Dichte, append-only `ChunkSlot(u32)`; eine Sichtbarkeitstabelle für alle Signale (ersetzt Chunk-ID-Regel aus `D-49`) |
+| **D-69** | Spaltenlayout (binärer Datensatz, Vektor- und Text-Segmente) und verschmolzener Flush mit einem Manifest-Eintrag; Start ohne Neuaufbau |
+| **D-70** | Flat-Scan als Grundpfad (klein + Tail), HNSW als Hintergrund-Beschleuniger, SQ8 Default (präzisiert `D-53`) |
+| **D-71** | `QueryScope` als einziger Lese-Eingang; Taint-Bitmap vor dem Ranking |
+| **D-72** | Synchrone Index-Traits, Rechen-Pool, `async` nur an I/O-Rändern |
+| **D-73** | `contextra-graph` als optionale Abhängigkeit (präzisiert `D-58`) |
+| **D-74** | Ingest in Bündeln: Dokument = 1 Tx, bis 64 Dokumente/4 MiB = 1 Commit (präzisiert `D-51`) |
+| **D-75** | Kontext-Quittung: Reproduzierbarkeit und Konsistenz, kein Fälschungsversprechen |
+| **D-76** | Pilotpfad: `V0`–`V3`, Ingest, Packer, ACL+Taint → Pilot; `V4`/`V5`/`F3.x` danach; LSM bis zum Pilot eingefroren außer Batch-Frame (präzisiert `D-47`) |
+| **D-77** | Crate-Zuschnitt: `mvcc`, `sync`, `checkpoint` → `store` (`V3`/`V4`); `rank` → `engine` (`V1`); `db` → `contextra`/`engine` (`F3.1`); Pläne in der Ziel-Crate |
 
 **Erratum `E-46` (2026-12-03):** MSA v3.2 → v4.0. Änderungen: Produktdefinition (§1 „Soloentwickler-Fokus“ → Unternehmen mit IT-Team); `D-32` ersetzt; neue Crates `contextra-ingest`, `contextra-cli`, Umbenennung `contextra-infer-ollama` → `contextra-infer-http`; neue Fehlervarianten (R-6); neue Persistenzformate (Dokument-Manifest, Ingest-Fortschritt, Fingerprint, `keys.hdr`) mit Migrationspflicht (Regel 3); Arbeitsplan R0–R4 → F0–F4 (Inhalte von R0–R4 bleiben als WPs erhalten); Graph-Default aus. Belege: Startversuch `contextra-mcp-server` Exit 1 bei allen Providern (`crates/contextra-mcp/src/config.rs`, `create_embedding_provider`); Chunk-Löschlücke `crates/contextra-mcp/src/tools_crud.rs` (`handle_delete` → `col.delete(id)`) gegen `server_tools.rs` (`{id}:chunk:{i}`); Messwerte §10.2.
 
@@ -512,3 +565,10 @@ Volltext: [`docs/ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) Rev. 8.
 **Erratum `E-48` (2026-12-05, Basis `HEAD 420a6e176`) — `contextra-infer-http` im Workspace (`D-48`, WP `F0.2a`).** Normänderung: §3.1 Status. Neue Kanten in `capabilities.toml`: `contextra-infer-http` → `ports`, `types` (entspricht §3.1). Belege: `Cargo.toml` (`members`), `crates/contextra-infer-http/Cargo.toml` (`default = ["client", "ports-compat"]`), `crates/contextra-infer-http/src/client/config.rs` (`Dialect`), `crates/contextra-infer-http/tests/openai_dialect.rs`.
 
 **Erratum `E-49` (2026-12-05, Basis `HEAD 420a6e176`) — `contextra mcp` und degradierter Betrieb (`D-48`, WP `F0.2b`).** Normänderungen: §3.1 Status `contextra-cli`; Kanten `contextra-cli` → `contextra`, `mcp`, `infer-http`, `ports` (laut §3.1 vorgesehen; `infer-http` vorerst nicht optional). `deny.toml`: `contextra-cli`, `contextra-infer-http` als `tokio`-Wrapper. Neue Persistenzform: Dokument mit leerem `embedding` und Metadatum `embedding: "pending"`; `__meta:dimension` wird bei Start ohne Embedder nicht geschrieben. Ältere Builds finden `pending`-Dokumente nicht korrekt (kein Downgrade). Belege: `crates/contextra-engine/src/collection/crud/insert.rs` (`insert_pending`), `crates/contextra-engine/src/contextra_impl/lifecycle.rs` (`open_text_only`), `crates/contextra-engine/tests/pending_embeddings.rs`, `crates/contextra-cli/src/mcp.rs`.
+
+**Erratum `E-50` (2026-12-05, Basis `HEAD ad9f3cd99`) — MSA v4.1, vertikale Verschmelzung (`D-66`…`D-77`).** Normänderungen: Kopf, §0, §3.1 (Status `vector`, `engine`), §5.1 (Chunk-Identität, Datensatz), §5.2 (Löschen über `Retire`), §6.1 (ersetzt `D-60`), §6.3 (Batch-Frame), §6.7 (Checkpoint ohne Neuaufbau), neuer §6.9, §8.2–§8.4, §10.2, §10.3, §11 (Phase V). Neue Persistenzformate mit Migrationspflicht: Batch-Frame, `r:{slot}`, Vektor-/Text-Segmente, Sichtbarkeitstabelle, Manifest-Eintrag mit `applied_seq`. Belege: `crates/contextra-engine/src/transaction/db_transaction_commit.rs:224-385`, `crates/contextra-engine/src/transaction/compensating_actions.rs:255-330`, `crates/contextra-vector/src/hnsw/vector_index_impl.rs:289-307,346-351`, `crates/contextra-vector/src/hnsw/seq_log.rs:194-211`, `crates/contextra-store/src/lsm/ops/write.rs:597-598`, `crates/contextra-engine/src/collection/mod.rs:81-101,579-609`, `crates/contextra-vector/src/hnsw/types.rs:600-604,795-801,1190-1212`, `crates/contextra-mcp/src/server_tools.rs:306`. Herleitung: `docs/architektur-neuentscheidung-2026-12-05.md`. Verifikation: statisch, kein Lauf.
+
+
+**Erratum `E-51` (2026-12-05, Basis `HEAD ad9f3cd99`) — Konsumenten von `contextra-db` entkoppelt (`D-28`, Vorlauf `F3.1`):** Die Fassade `contextra` und `contextra-bench` binden `contextra-engine` (bzw. `contextra-ports` für `QueryRewriter`, `TextEmbeddingEngine`, `DriftStatusProvider`) direkt ein. Belege am Code: `crates/contextra/Cargo.toml` (Abhängigkeit `contextra-engine`), `crates/contextra/src/lib.rs:46-52` (Re-Exports), `crates/contextra/src/query_rewriter.rs:27`, `crates/contextra/src/builder.rs:32-81,160`, `crates/contextra/src/agent_memory.rs:31`, `benchmarks/contextra-bench/Cargo.toml` (`contextra-engine`), `benchmarks/contextra-bench/src/{main.rs,beir_eval.rs,bin/scale_100k.rs}`. Entfernt: die fünf nicht eingebundenen Quelldateien `benchmarks/{competitive_bench,migration_benchmarks,relate_bench,rrf_scale_bench,scale_bench}.rs` (in keinem `Cargo.toml`, `context_compaction` existiert nicht). `contextra-db` bleibt bis zur Testtriage (`F3.1`) Workspace-Mitglied, hat aber keinen Konsumenten mehr außer seinen eigenen Tests und Examples. Verifikation: siehe Bericht; kein Lauf in diesem Erratum-Eintrag selbst.
+
+**Erratum `E-52` (2026-12-05, Basis `HEAD ad9f3cd99`) — Entfernung von `contextra-db` und `contextra-infer-onnx` (`D-28`, `D-48`):** Beide Crates sind ohne Konsumenten. `contextra-db` war die Fassade vor `contextra`; alle Re-Exports stammen aus `contextra-engine` und `contextra-ports`, nur die Tests und Examples waren eigen (47 Testdateien, 4 Examples, `fuzz/`). Die Tests bleiben über `git show ad9f3cd99:crates/contextra-db/tests/<datei>` erreichbar; eine Übernahme nach `crates/contextra/tests/` ist nicht erfolgt. `contextra-infer-onnx` war außerhalb des Workspace und ohne Nutzer. Belege: `Cargo.toml` (Mitglieder und `[workspace.dependencies]` ohne beide Einträge), `capabilities.toml` (Block `[crates.contextra-db]` entfernt), `deny.toml` (Wrapper-Liste), `tests/arch/src/lib.rs` (`RING_TABLE` ohne beide Einträge; Fixture des Abwärts-Tests auf `contextra`), `Cargo.lock`. Verifikation: `cargo tree` ohne Kante auf `contextra-db`; siehe Bericht.

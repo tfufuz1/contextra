@@ -1,5 +1,7 @@
 # AGENTS.md — `contextra-mvcc`
 
+> **Rev. 9 / `D-77`: Dieses Crate wird aufgelöst und geht in `contextra-store` auf.** Verbindlicher Plan: `crates/contextra-store/PLAN.md`. Bis zum Umzug gilt hier nur Fehlerbehebung mit rotem Test.
+
 > Crate-spezifische Governance. Ergänzt `/AGENTS.md`. Bei Widerspruch gilt `docs/SPEC.md` §2: `docs/SPEC.md` → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am `HEAD` → Crate-Doku.
 
 | Merkmal | Wert |

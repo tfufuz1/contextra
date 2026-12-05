@@ -34,7 +34,8 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     /// Retrieves a document by its user-provided string ID.
     #[tracing::instrument(level = "trace", skip(self))]
     pub async fn get(&self, id: &str) -> Result<Option<crate::Document>> {
-        self.get_at_snapshot(id, u64::MAX).await
+        let seq = self.snapshot_seq().await?;
+        self.get_at_snapshot(id, seq).await
     }
 
     /// Retrieves a document at a specific snapshot point.
@@ -48,12 +49,13 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                     id: stored.id,
                     metadata: stored.metadata,
                 }));
-            } else if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&data) {
-                return Ok(Some(crate::Document {
-                    id: id.to_string(),
-                    metadata: Some(val),
-                }));
             }
+            // Alt-Format: reines Metadaten-JSON. Alles andere ist Korruption (F-11).
+            let val = serde_json::from_slice::<serde_json::Value>(&data)?;
+            return Ok(Some(crate::Document {
+                id: id.to_string(),
+                metadata: Some(val),
+            }));
         }
         Ok(None)
     }

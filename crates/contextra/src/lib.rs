@@ -14,7 +14,7 @@
 //! ergonomische Programmierschnittstelle (API = Application Programming Interface) bereit.
 //!
 //! ## Ring-Zugehörigkeit & Abhängigkeiten
-//! - **Ring 4 (Fassade)**: Greift als Composition Root auf Teilsysteme wie `contextra-db` (Ring 3),
+//! - **Ring 4 (Fassade)**: Greift als Composition Root auf Teilsysteme wie `contextra-engine` (Ring 3),
 //!   `contextra-types` und `contextra-ports` zu.
 //! - **Keine zyklischen Abhängigkeiten**: Höhere Ringe hängen von niederen Ringen ab, nie umgekehrt.
 //! - **Eingebunden von**: `contextra-mcp` (Model Context Protocol Adapter für LLM-Agenten).
@@ -43,12 +43,13 @@ pub mod query_rewriter;
 
 pub use agent_memory::{AgentMemory, Memory, MemoryId};
 pub use builder::{ContextraBuilder, ContextraConfigExt, EncryptionMode};
-pub use contextra_db::collection::EmbeddingFingerprint;
-pub use contextra_db::{
-    chunker, Collection, CollectionConfig, Contextra, ContextraConfig, ContextraStats, Document,
-    DriftStatusProvider, DurabilityMode, EmbeddingBackend, SearchResult, TextEmbeddingEngine,
+pub use contextra_engine::collection::EmbeddingFingerprint;
+pub use contextra_engine::erasure::{EraseHandle, EraseOptions, ErasePlanSummary, ErasureConfig};
+pub use contextra_engine::{
+    chunker, ChunkWrite, Collection, CollectionConfig, Contextra, ContextraConfig, ContextraStats,
+    Document, DurabilityMode, EmbeddingBackend, SearchResult,
 };
-pub use contextra_db::{EraseHandle, EraseOptions, ErasePlanSummary, ErasureConfig};
+pub use contextra_ports::{DriftStatusProvider, TextEmbeddingEngine};
 pub use contextra_types::error::ContextraError;
 pub use contextra_types::types::domain::{DocId, ScoredDocument};
 pub use contextra_types::DistanceMetric;

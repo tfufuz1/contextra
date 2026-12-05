@@ -23,7 +23,7 @@ use ahash::AHashMap;
 /// kanonischen Quellen stammen:**
 ///
 /// 1. **Collection-eigene Sequenz**: Der `next_tx: Arc<AtomicU64>` Zähler in
-///    `contextra-db/src/collection.rs`, der kollisionsfrei aufsteigend inkrementiert
+///    `contextra-engine/src/collection.rs`, der kollisionsfrei aufsteigend inkrementiert
 ///    wird. Solche TxIds liegen typischerweise im Bereich `[1, ~10^12]`.
 ///
 /// 2. **Interner Systembereich**: `TxId::INTERNAL_BASE` (`u64::MAX - 1_000_000`)

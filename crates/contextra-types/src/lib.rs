@@ -19,7 +19,7 @@
 //! - Keine Abhängigkeiten zu anderen Contextra-Crates.
 //!
 //! **Wird eingebunden von (eingehend):**
-//! - `contextra`, `contextra-checkpoint`, `contextra-crypto`, `contextra-db`, `contextra-engine`,
+//! - `contextra`, `contextra-checkpoint`, `contextra-crypto`, `contextra-engine`,
 //!   `contextra-graph`, `contextra-mcp`, `contextra-mvcc`, `contextra-ports`, `contextra-rank`,
 //!   `contextra-simd`, `contextra-store`, `contextra-testkit`, `contextra-text`, `contextra-vector`.
 

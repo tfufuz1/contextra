@@ -1,6 +1,6 @@
 # AGENTS.md — `contextra-engine`
 
-> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
+> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`/TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
 
 > Crate-spezifische Governance. Ergänzt `/AGENTS.md`. Bei Widerspruch gilt `docs/SPEC.md` §2: `docs/SPEC.md` (MSA v3.2) → `docs/ENTSCHEIDUNGEN.md` → `capabilities.toml` → Code am `HEAD` → Crate-Doku.
 
@@ -11,7 +11,7 @@
 | Unsafe | verboten (`#![forbid(unsafe_code)]`) |
 | Interne Abhängigkeiten (`docs/SPEC.md` §3.1) | `contextra-checkpoint`, `contextra-graph`, `contextra-mvcc`, `contextra-ports`, `contextra-rank`, `contextra-store`, `contextra-text`, `contextra-types`, `contextra-vector` |
 | Features (SOLL) | `default = []`, `reranking`, `background-maintenance`, `entity-extraction`, `auto-extraction-opt-out`, `graph-connectivity-health`, temporär `commit-v2` |
-| Konsumenten | Übergangsweise `contextra-db` (Entfernung `F3.1/F3.3`, `D-28`), danach direkt `contextra`, `contextra-bench` |
+| Konsumenten | `contextra`, `contextra-bench` (`E-51`; `contextra-db` entfernt, `E-52`) |
 | Implementierungsspezifikation (verbindlich, disjunktiv) | [PLAN.md](PLAN.md) *(Sub-Spezifikation aus `docs/SPEC.md` MSA v3.2, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` & `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`)* |
 | Testbefehl | `cargo test -p contextra-engine --locked` |
 

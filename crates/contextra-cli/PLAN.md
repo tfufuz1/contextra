@@ -1,30 +1,24 @@
-# PLAN.md — `contextra-cli`
+# PLAN — `contextra-cli`
 
-Grundgerüst aus `G.0` (`D-65`): nur `gui [--data-dir <PFAD>] [--demo]`, ohne Argument-Parser-Abhängigkeit.
-WP `F0.4` (`TASKS.md`) ergänzt `mcp`, `ingest`, `search`, `delete`, `doctor` und die weiteren Kanten aus `docs/SPEC.md` §3.1.
-Das Feature `gui` bleibt Default aus.
+> Rev. 9 · Stand 2026-12-05 · HEAD `ad9f3cd99` · Ring 4/C
+> Norm: `docs/SPEC.md` §3.1, §9; `D-48`, `D-50`, `D-65`, `D-73`, `D-74`.
 
----
+## Auftrag
 
-## Nachtrag Rev. 9 (2026-12-03) — Ist-Abgleich und neue Befunde
+Ein Binary `contextra` mit den Befehlen `mcp`, `ingest`, `search`, `recall`, `delete`, `eval`, `doctor`, `backup`, `restore`, `reembed`, `ingest-worker`, `gui`. Heute gibt es nur `gui [--data-dir] [--demo]`, ohne Argument-Parser-Abhängigkeit.
 
-> Basis: HEAD 7cf9fa82f + uncommitteter Arbeitsbaum. Messwerte aus `evidence/bench-20261202T011303Z-b792f7f32` stammen vom älteren HEAD `b792f7f32` und sind vor einer Optimierung neu zu messen. Befunde unten sind **aus dem Code gelesen**, nicht per Test belegt; jeder beginnt mit dem roten Test. Bei Widerspruch zu den Abschnitten oben gilt für den Ist-Stand dieser Nachtrag, für Normen `docs/SPEC.md`.
+## Invarianten
 
-### Messlage
+- **CL-1** Optionale Teile hinter Features, alle Default aus: `gui`, `http`, `onnx`, `graph` (`D-73`).
+- **CL-2** `ingest` bündelt wie MCP (64 Dokumente / 4 MiB je Commit, `D-74`) und schreibt nur über die Dokument-API.
+- **CL-3** `ingest-worker` läuft als eigener Prozess für fremde Formate (PDF/DOCX); sein Absturz beendet die Datenbank nicht.
 
-- Nicht in der Evidenz (Crate neuer als der Lauf).
-- Umfang: ≈77 Zeilen.
-- Clippy 1.89.0 (2026-12-03, `--all-targets -D warnings`): nicht belegt (Abhängigkeit zur Engine).
-- Tests und Zeilenabdeckung am aktuellen Stand: **offen** (Messlauf bei Redaktionsschluss nicht beendet).
+## Arbeit
 
-### Neue Befunde
-
-- Stichprobe per Muster-Suche ergab keinen neuen Befund. Das ist kein Fehlerfreiheitsnachweis; es fand kein vollständiges Code-Review statt.
-
-### Testabdeckung
-
-- `E2E-0`…`E2E-3` sind die Abnahme (`F0.1`, `F0.4`).
-
-### Testergebnisse 2026-12-03 (Nachtrag)
-
-- Lauf 2026-12-03: ohne Befund. Abdeckung Zeilen 69,0 % (42 Zeilen, Aussagekraft gering).
+| ID | Inhalt | Gate |
+| --- | --- | --- |
+| `F0.4` | `mcp`, `ingest` (Text/Markdown), `search`, `delete`, `doctor`; minimaler PDF/DOCX-Worker (`D-76`) | E2E je Befehl; Kill-Test des Workers |
+| `F2.3` | `recall` | T-19 |
+| `F2.x` | `eval`, `backup`/`restore` (Checkpoint aus `store`, `D-77`), `reembed` | je Befehl ein Test |
+| `G.1` | CI auf drei OS, Bench mit Schwelle (Ausnahme `E-47` endet) | CI grün |
+| `V5-CL` | Feature `graph` | Build mit/ohne |

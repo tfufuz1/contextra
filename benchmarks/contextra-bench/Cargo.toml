@@ -36,7 +36,7 @@ contextra-rank = { workspace = true }
 contextra-store = { workspace = true }
 contextra-vector = { workspace = true }
 contextra-text = { workspace = true }
-contextra-db = { workspace = true }
+contextra-engine = { workspace = true }
 tokio = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

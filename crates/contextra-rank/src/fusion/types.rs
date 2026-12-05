@@ -252,12 +252,17 @@ pub struct FusionWeights {
     pub metadata: f32,
 }
 
+/// Default-RRF-Gewichte (Vektor, Text, Graph): `1.0 : 0.65 : 0.35` (`docs/SPEC.md` §8.2),
+/// auf Summe 1 normiert. Muss `contextra_types::DEFAULT_RRF_WEIGHTS` entsprechen.
+pub(crate) const DEFAULT_RRF_WEIGHTS: (f32, f32, f32) = (0.5, 0.325, 0.175);
+
 impl Default for FusionWeights {
     fn default() -> Self {
+        let (vector, text, graph) = DEFAULT_RRF_WEIGHTS;
         Self {
-            vector: 1.0 / 3.0,
-            text: 1.0 / 3.0,
-            graph: 1.0 / 3.0,
+            vector,
+            text,
+            graph,
             metadata: 0.0,
         }
     }
@@ -519,4 +524,15 @@ pub struct SearchReport {
     pub warnings: Vec<String>,
     /// Number of adaptive candidate overfetch stages executed (1, 2, or 3).
     pub overfetch_stages: u8,
+}
+
+#[cfg(all(test, feature = "types-compat"))]
+mod default_weight_tests {
+    #[test]
+    fn rank_and_types_defaults_agree() {
+        assert_eq!(
+            super::DEFAULT_RRF_WEIGHTS,
+            contextra_types::DEFAULT_RRF_WEIGHTS
+        );
+    }
 }

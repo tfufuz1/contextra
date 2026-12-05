@@ -23,7 +23,7 @@
 
 // INVARIANT: Einzige Error-Enum für den gesamten Workspace.
 // Neue Varianten nur ANHÄNGEN (niemals umsortieren) → binäre Kompatibilität.
-// DOWNSTREAM: contextra-store, contextra-index, contextra-db konvertieren via `?` und `From`.
+// DOWNSTREAM: contextra-store, contextra-index, contextra-engine konvertieren via `?` und `From`.
 
 use crate::DocId;
 use thiserror::Error;

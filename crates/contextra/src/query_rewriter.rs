@@ -10,7 +10,7 @@
 //!
 //! ## Ring-Zugehörigkeit
 //! - **Ring 4 (Fassade)**: Greift auf den Port `LlmTextGenerator` aus `contextra-ports` zu und
-//!   erweitert den Suchfluss von `contextra-db` um semantische Abfrageerweiterung.
+//!   erweitert den Suchfluss von `contextra-engine` um semantische Abfrageerweiterung.
 //!
 //! ## Wichtigste Typen
 //! - [`LlmQueryRewriter`]: Der zentrale Rewriter mit konfigurierbaren Limits für Subqueries und Snippetlängen.
@@ -24,8 +24,7 @@
 //!   synchron ab, bevor der asynchrone Port-Aufruf erfolgt.
 //! - **Robustes Parsing**: Bereinigt Code-Fences, Nummerierungen, Aufzählungszeichen und JSON-Formatierungen.
 
-use contextra_db::QueryRewriter;
-use contextra_ports::{BoxFuture, LlmTextGenerator};
+use contextra_ports::{BoxFuture, LlmTextGenerator, QueryRewriter};
 use contextra_types::error::Result;
 use contextra_types::ScoredEntry;
 #[allow(clippy::disallowed_types)]
