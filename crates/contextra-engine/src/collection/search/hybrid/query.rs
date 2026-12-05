@@ -128,6 +128,13 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
             let fallback_sink = self.metrics_sink();
             let active_sink: &dyn MetricsSink = metrics.unwrap_or_else(|| fallback_sink.as_ref());
 
+            // `E-53`: Verdrängte Dokumente sind in keinem Signal Kandidat. Nicht degradierbar.
+            let superseded = if query.include_superseded {
+                std::collections::BTreeSet::new()
+            } else {
+                self.superseded_at(seq).await?
+            };
+
             let vector_results = self
                 .evaluate_vector_signal_for_query(
                     query,
@@ -139,6 +146,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                     &filter_pre_rrf,
                     &mut report,
                     active_sink,
+                    &superseded,
                 )
                 .await?;
 
@@ -154,6 +162,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                     &filter_pre_rrf,
                     &mut report,
                     active_sink,
+                    &superseded,
                 )
                 .await?;
 
@@ -167,6 +176,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                     &filter_pre_rrf,
                     &mut report,
                     active_sink,
+                    &superseded,
                 )
                 .await?;
 
@@ -175,13 +185,12 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
             }
 
             let fused_results = self
-                .fuse_and_filter_superseded_results(
+                .fuse_signal_results(
                     query,
                     (k, candidate_k),
                     vector_results,
                     text_results,
                     graph_results,
-                    seq,
                 )
                 .await?;
 
@@ -203,6 +212,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         filter_pre_rrf: &impl Fn(Vec<crate::SearchResult>) -> Vec<crate::SearchResult>,
         report: &mut SearchReport,
         active_sink: &dyn MetricsSink,
+        superseded: &std::collections::BTreeSet<DocId>,
     ) -> Result<Vec<crate::SearchResult>> {
         let is_vector_zero = vector.is_empty() || vector.iter().all(|&v| v == 0.0);
         let vec_start_nanos = self.clock().monotonic_nanos();
@@ -212,10 +222,15 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         } else if is_filtered {
             let matched_ids_opt = self.get_matching_doc_ids_for_query_at(query, seq).await?;
             if let Some(ref matched_ids) = matched_ids_opt {
+                let matched_ids: std::collections::BTreeSet<DocId> = matched_ids
+                    .iter()
+                    .filter(|id| !superseded.contains(id))
+                    .copied()
+                    .collect();
                 if matched_ids.is_empty() {
                     Ok(Vec::new())
                 } else {
-                    let matched_ids_cloned = matched_ids.clone();
+                    let matched_ids_cloned = matched_ids;
                     let filter_fn = move |id: DocId| matched_ids_cloned.contains(&id);
                     let max_cap = total_docs.min(MAX_OVERFETCH_SCAN).max(candidate_k);
                     let mut final_filtered = Vec::new();
@@ -256,7 +271,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                         .max(u8::try_from(stage_idx + 1).unwrap_or(u8::MAX));
                     let oversample = (candidate_k * stage_mult).min(max_cap);
                     let raw_vec_results = self
-                        .vector_search_filtered_at(vector, oversample, None, seq)
+                        .vector_search_live_at(vector, oversample, superseded, seq)
                         .await?;
                     let raw_len = raw_vec_results.len();
                     final_filtered = filter_pre_rrf(raw_vec_results);
@@ -278,7 +293,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
             }
         } else {
             report.overfetch_stages = report.overfetch_stages.max(1);
-            self.vector_search_filtered_at(vector, candidate_k, None, seq)
+            self.vector_search_live_at(vector, candidate_k, superseded, seq)
                 .await
         };
 
@@ -319,6 +334,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         filter_pre_rrf: &impl Fn(Vec<crate::SearchResult>) -> Vec<crate::SearchResult>,
         report: &mut SearchReport,
         active_sink: &dyn MetricsSink,
+        superseded: &std::collections::BTreeSet<DocId>,
     ) -> Result<Vec<crate::SearchResult>> {
         let text_start_nanos = self.clock().monotonic_nanos();
         let text_res: Result<Vec<crate::SearchResult>> = if is_text_empty {
@@ -343,7 +359,9 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                     .overfetch_stages
                     .max(u8::try_from(stage_idx + 1).unwrap_or(u8::MAX));
                 let oversample = (calculated_initial * stage_mult / 3).clamp(candidate_k, max_cap);
-                let bm25_results = self.text_index.search_at(text, oversample, seq).await?;
+                let bm25_results = self
+                    .text_search_live_at(text, oversample, superseded, seq)
+                    .await?;
                 let bm25_len = bm25_results.len();
                 let hydrated = self
                     .hydrate_from_tuples_at(
@@ -372,7 +390,9 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
             Ok(final_filtered)
         } else {
             report.overfetch_stages = report.overfetch_stages.max(1);
-            let bm25_results = self.text_index.search_at(text, candidate_k, seq).await?;
+            let bm25_results = self
+                .text_search_live_at(text, candidate_k, superseded, seq)
+                .await?;
             self.hydrate_from_tuples_at(
                 bm25_results
                     .into_iter()
@@ -418,6 +438,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         filter_pre_rrf: &impl Fn(Vec<crate::SearchResult>) -> Vec<crate::SearchResult>,
         report: &mut SearchReport,
         active_sink: &dyn MetricsSink,
+        superseded: &std::collections::BTreeSet<DocId>,
     ) -> Result<Vec<crate::SearchResult>> {
         let implicit_anchors: Vec<contextra_types::EntityId>;
         let anchors_ref: Option<&[contextra_types::EntityId]> =
@@ -471,6 +492,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
 
             match tuples_res {
                 Ok(mut raw_tuples) => {
+                    raw_tuples.retain(|(eid, _)| !superseded.contains(&DocId::new(eid.inner())));
                     raw_tuples.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
                     raw_tuples.truncate(candidate_k);
                     let doc_tuples = raw_tuples
@@ -522,15 +544,14 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         Ok(graph_results)
     }
 
-    /// Fuses vector, text, and graph signal sets and applies post-fusion community boosting and supersedes filtering.
-    async fn fuse_and_filter_superseded_results(
+    /// Fuses vector, text, and graph signal sets and applies post-fusion community boosting.
+    async fn fuse_signal_results(
         &self,
         query: &contextra_types::HybridQuery,
         (k, candidate_k): (usize, usize),
         vector_results: Vec<crate::SearchResult>,
         text_results: Vec<crate::SearchResult>,
         graph_results: Vec<crate::SearchResult>,
-        seq: u64,
     ) -> Result<Vec<crate::SearchResult>> {
         let (vw, tw, gw) = crate::fusion::weights_to_signal_factors(Some(&query.fusion_weights));
 
@@ -565,35 +586,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
             query.fusion_strategy,
         );
 
-        if !query.include_superseded {
-            // Seitenweise prüfen und nachziehen, bis k nicht verdrängte Treffer vorliegen.
-            let page_size = k.saturating_mul(3).max(1);
-            let mut superseded_targets = std::collections::BTreeSet::new();
-            let mut remaining = fused_results.into_iter();
-            let mut kept: Vec<crate::SearchResult> = Vec::new();
-            while kept.len() < k {
-                let page: Vec<_> = remaining.by_ref().take(page_size).collect();
-                if page.is_empty() {
-                    break;
-                }
-                for res in &page {
-                    if let Ok(doc_id) = DocId::from_key(&res.id) {
-                        for link in self.get_links_at(doc_id, seq).await? {
-                            if link.relation == contextra_types::domain::LinkRelation::Supersedes {
-                                superseded_targets.insert(link.target);
-                            }
-                        }
-                    }
-                }
-                kept.extend(page);
-                kept.retain(|res| {
-                    DocId::from_key(&res.id)
-                        .map_or(true, |doc_id| !superseded_targets.contains(&doc_id))
-                });
-            }
-            fused_results = kept;
-        }
-
         fused_results.truncate(k);
 
         self.apply_community_boost_post_fusion(
@@ -602,5 +594,43 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
             Self::DEFAULT_COMMUNITY_BOOST,
         )
         .await
+    }
+}
+
+impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
+    /// Vektorsuche ohne verdrängte Dokumente.
+    pub(super) async fn vector_search_live_at(
+        &self,
+        vector: &[f32],
+        k: usize,
+        superseded: &std::collections::BTreeSet<DocId>,
+        seq: u64,
+    ) -> Result<Vec<crate::SearchResult>> {
+        if superseded.is_empty() {
+            return self.vector_search_filtered_at(vector, k, None, seq).await;
+        }
+        let excluded = superseded.clone();
+        let live = move |id: DocId| !excluded.contains(&id);
+        self.vector_search_filtered_at(vector, k, Some(&live), seq)
+            .await
+    }
+
+    /// Die besten `k` nicht verdrängten Texttreffer. Höchstens `superseded.len()` Treffer
+    /// können wegfallen, daher genügt eine um diese Zahl größere Anfrage.
+    /// Grenze: Der Textindex kappt bei 10 000 Treffern.
+    pub(super) async fn text_search_live_at(
+        &self,
+        text: &str,
+        k: usize,
+        superseded: &std::collections::BTreeSet<DocId>,
+        seq: u64,
+    ) -> Result<Vec<contextra_types::ScoredDocument>> {
+        let mut hits = self
+            .text_index
+            .search_at(text, k.saturating_add(superseded.len()), seq)
+            .await?;
+        hits.retain(|hit| !superseded.contains(&hit.doc_id));
+        hits.truncate(k);
+        Ok(hits)
     }
 }

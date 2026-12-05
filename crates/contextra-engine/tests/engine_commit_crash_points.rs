@@ -135,6 +135,14 @@ impl<S: StorageEngine> StorageEngine for FaultyStorage<S> {
         self.inner.unpin_checkpoint(seq_no)
     }
 
+    fn scan_prefix_at<'a>(
+        &'a self,
+        prefix: &'a [u8],
+        seq: u64,
+    ) -> BoxFuture<'a, Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
+        self.inner.scan_prefix_at(prefix, seq)
+    }
+
     fn scan_prefix<'a>(
         &'a self,
         prefix: &'a [u8],

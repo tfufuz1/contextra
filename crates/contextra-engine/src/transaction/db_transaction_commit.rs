@@ -36,7 +36,13 @@ impl<S: StorageEngine, V: VectorIndex> DbTransaction<S, V> {
             std::mem::take(&mut *guard)
         };
 
+        // Ein im selben Commit neu geschriebenes Dokument wird nicht vorab gelöscht: Der
+        // Textindex sieht nur den committeten Stand, `upsert_document` ersetzt selbst.
+        let rewritten: std::collections::BTreeSet<_> = text_ops.iter().map(|(id, _)| *id).collect();
         for doc_id in text_deletes {
+            if rewritten.contains(&doc_id) {
+                continue;
+            }
             self.collection
                 .text_index
                 .delete_document(self.tx_id, doc_id)

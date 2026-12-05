@@ -355,6 +355,8 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
 
         let data = serde_json::to_vec(&stored)?;
         self.storage.put(tx, &user_key, &data).await?;
+        self.stage_superseded_from_metadata(tx, doc_id, stored.metadata.as_ref())
+            .await?;
 
         let meta_data = serde_json::to_vec(&meta_only)?;
         let written = self.storage.put_if_absent(tx, &doc_key, &meta_data).await?;

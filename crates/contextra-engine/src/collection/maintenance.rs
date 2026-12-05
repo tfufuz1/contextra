@@ -873,6 +873,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         doc_id: DocId,
     ) -> Result<Vec<Vec<u8>>> {
         let mut out = self.text_index.scope_keys_for(doc_id);
+        out.extend(self.superseded_keys_of(doc_id).await?);
         let rel_prefix = self.namespaced_key(b"", 2);
         let from_pat = format!("{key}:");
         let to_pat = format!(":{key}");
