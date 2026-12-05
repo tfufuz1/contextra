@@ -387,26 +387,31 @@ async fn test_run_percolation_check_rebonding() -> contextra_types::Result<()> {
 
     let col = db.collection("percolation_test").await?;
 
-    // Insert documents with high similarity between doc_0 and doc_1 (at index > 10,000), but no edge
-    // To ensure doc_1 is beyond the DEFAULT_SCAN_LIMIT (10,000) boundary, insert filler items
-    for i in 0..10_010 {
-        let id = if i == 0 {
-            "doc_0".to_string()
-        } else if i == 10_005 {
-            "doc_1".to_string()
-        } else {
-            format!("doc_{i}")
-        };
-        let emb = if id == "doc_0" {
-            vec![1.0, 0.0, 0.0, 0.0]
-        } else if id == "doc_1" {
-            vec![0.98, 0.02, 0.0, 0.0]
-        } else {
-            let val = ((i % 100) as f32) / 100.0;
-            vec![0.0, 0.0, val, 1.0 - val]
-        };
-        col.insert(&id, &emb, None).await?;
+    // "zz_target" sortiert hinter alle 10.008 "filler_*"-Schlüssel und liegt damit jenseits
+    // der 10.000er-Scan-Grenze. Die Füller sind reine KV-Einträge: Sie belegen Plätze im
+    // Präfix-Scan, liefern aber keine Embeddings, sodass nur das Zielpaar Kandidat ist.
+    col.insert("doc_0", &[1.0, 0.0, 0.0, 0.0], None).await?;
+    for i in 0..10_008 {
+        col.put_kv(&format!("filler_{i}"), &serde_json::json!({ "n": i }))
+            .await?;
     }
+    // Die Health-Metrik braucht mindestens 10 Graph-Entitäten. Diese 8 Vektoren liegen
+    // untereinander und zu beiden Zieldokumenten unter der Rebonding-Schwelle.
+    let distinct: [[f32; 4]; 8] = [
+        [-1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, -1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, -1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+        [0.0, 0.0, 0.0, -1.0],
+        [0.0, 1.0, 1.0, 0.0],
+    ];
+    for (i, embedding) in distinct.iter().enumerate() {
+        col.insert(&format!("orth_{i}"), embedding, None).await?;
+    }
+    col.insert("zz_target", &[0.98, 0.02, 0.0, 0.0], None)
+        .await?;
 
     let config = contextra_graph::percolation::PercolationConfig {
         critical_threshold: 0.9,
@@ -417,14 +422,14 @@ async fn test_run_percolation_check_rebonding() -> contextra_types::Result<()> {
     let result = col.run_percolation_check(&config).await?;
     assert!(result.health.is_some());
     assert!(result.rebonding_triggered);
-    assert!(result.new_edges_added > 0);
+    assert_eq!(result.new_edges_added, 2);
 
     // Verify rebonded relationship now exists in graph
     let neighbors = col
         .graph_index
         .neighbors(EntityId::from_key("doc_0")?)
         .await?;
-    assert!(neighbors.contains(&EntityId::from_key("doc_1")?));
+    assert!(neighbors.contains(&EntityId::from_key("zz_target")?));
 
     Ok(())
 }
