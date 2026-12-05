@@ -32,7 +32,9 @@ from bench_lib import (  # noqa: E402
     fmt_ns,
     fsync_is_effective,
     fsync_probe,
+    RED_STATUSES,
     grade_quality,
+    resolve_step_status,
     install_signal_handlers,
     load_workspace_metadata,
     md_cell,
@@ -183,7 +185,7 @@ def _write_outputs(
 
     fails = ["# Fehlerauszuege (`bench_scale.py`)", ""]
     for s in steps:
-        if s["status"] in ("FAIL", "TIMEOUT", "PARTIAL", "ABGEBROCHEN"):
+        if s["status"] in ("FAIL", "TIMEOUT", "PARTIAL", "ABGEBROCHEN", "INVALID"):
             fails += [f"## `{s['schritt']}` ({s['status']})", "", s["detail"], ""]
             lp = outdir / s["log"] if s.get("log") else None
             if lp and lp.is_file():
@@ -432,6 +434,7 @@ def main() -> int:
             if q_reasons:
                 detail = (detail + " | " if detail else "") + "; ".join(q_reasons)
 
+            status = resolve_step_status(status, quality)
             dt_s = round(time.time() - t_step, 1)
             steps.append(
                 {
@@ -474,7 +477,7 @@ def main() -> int:
 
     meta["duration_min"] = round((time.time() - t_start) / 60.0, 2)
     _write_outputs(outdir, root, meta, steps, scale_rows, telemetry_rows)
-    bad = [s for s in steps if s["status"] in ("FAIL", "TIMEOUT", "ABGEBROCHEN")]
+    bad = [s for s in steps if s["status"] in RED_STATUSES]
     print(f"\nFertig in {meta['duration_min']} min. Schritte={len(steps)}, rot={len(bad)} -> {outdir}/summary.md")
     return 1 if bad else 0
 
