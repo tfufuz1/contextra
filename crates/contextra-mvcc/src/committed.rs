@@ -210,12 +210,56 @@ impl CommittedWrites {
     }
 
     /// Verdichtet, älteste zuerst, bis höchstens `target` Einträge belegt sind.
+    ///
+    /// Soundness (INV-MVCC-SSI-1, keine False Negatives):
+    /// - Jeder Schritt ersetzt Einträge `(k, s)` durch ein Präfix von `k` in einem Bucket mit
+    ///   Schlüssel `>= s` ([`coarsen_keys_to_prefixes`], [`Self::put_coarse`]).
+    /// - Ein Punkt-Read auf `k` und ein Range-Read `r` mit `k.starts_with(r)` treffen dieses
+    ///   Präfix `p`: `k.starts_with(p)`, und `p`, `r` sind beide Präfixe von `k`.
+    /// - Leser mit Snapshot `< s` sehen den Bucket, weil sein Schlüssel `>= s` ist.
+    /// - Leser mit Snapshot `>=` größtem Bucket-Schlüssel (Vergröberungsgrenze) sehen keinen
+    ///   groben Eintrag.
+    ///
+    /// Zuerst werden vorhandene grobe Buckets zusammengefasst, erst dann der nächste exakte
+    /// Bucket verdichtet: Die Grenze wandert so nur, wenn ältere Einträge nicht mehr reichen.
+    ///
+    /// Nur `target == 0` bleibt unerreichbar, solange Einträge existieren (ein Präfix bleibt).
     pub(crate) fn coarsen_to(&mut self, target: usize) {
         while self.len() > target {
-            if !self.coarsen_oldest_exact() && !self.merge_oldest_coarse() {
+            if !self.merge_oldest_coarse() && !self.coarsen_oldest_exact() {
                 break;
             }
         }
+        if self.len() > target {
+            self.collapse_last_coarse();
+        }
+    }
+
+    /// Verdichtet den verbliebenen groben Bucket auf ein einziges gemeinsames Präfix.
+    fn collapse_last_coarse(&mut self) {
+        let Some((seq, bucket)) = self.coarse_by_seq.pop_first() else {
+            return;
+        };
+        self.coarse_count = self.coarse_count.saturating_sub(bucket.prefixes.len());
+        let prefixes = coarsen_keys_to_prefixes(bucket.prefixes, 1);
+        self.coarse_count += prefixes.len();
+        self.coarse_by_seq.insert(
+            seq,
+            CoarseBucket {
+                seq_lo: bucket.seq_lo,
+                prefixes,
+            },
+        );
+    }
+
+    /// Größte Sequenz, die ein grober Bucket abdeckt (Vergröberungsgrenze).
+    pub(crate) fn coarse_boundary(&self) -> Option<u64> {
+        self.coarse_by_seq.keys().next_back().copied()
+    }
+
+    pub(crate) fn newest_seq(&self) -> Option<u64> {
+        let exact = self.by_seq.keys().next_back().copied();
+        exact.into_iter().chain(self.coarse_boundary()).max()
     }
 
     fn coarse_after(&self, snapshot: u64) -> impl Iterator<Item = (u64, &CoarseBucket)> {

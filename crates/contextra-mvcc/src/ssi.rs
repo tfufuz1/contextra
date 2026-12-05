@@ -472,6 +472,7 @@ impl SequenceLogSsiValidator {
             range = Some(range.map_or((seq, seq), |(lo, hi)| (lo.min(seq), hi.max(seq))));
             committed.insert(key, seq);
         }
+        self.check_and_coarsen_if_needed(&mut committed);
         Ok(Registration {
             committed_writes: Arc::clone(&self.committed_writes),
             range,
@@ -495,12 +496,20 @@ impl SequenceLogSsiValidator {
 
     /// Checks register capacity utilization and triggers coarsening or diagnostic warnings if threshold is reached.
     fn check_and_coarsen_if_needed(&self, writes: &mut CommittedWrites) {
-        let threshold = (self.max_tracked_keys * 80) / 100;
+        let threshold = self.max_tracked_keys.saturating_mul(80) / 100;
         let initial_len = writes.len();
         let reached_threshold = initial_len >= threshold;
 
         if reached_threshold {
-            writes.coarsen_to((self.max_tracked_keys * 60) / 100);
+            writes.coarsen_to(self.max_tracked_keys.saturating_mul(60) / 100);
+        }
+        // Nur bei `max_tracked_keys == 0` passt nicht einmal ein Präfix: dann prunen. Leser
+        // unterhalb des Wasserstands scheitern fail-closed.
+        if writes.len() > self.max_tracked_keys {
+            if let Some(newest) = writes.newest_seq() {
+                writes.prune_through(newest);
+                self.pruned_through.fetch_max(newest, Ordering::SeqCst);
+            }
         }
 
         let now_nanos = self.clock.monotonic_nanos();
@@ -651,7 +660,8 @@ impl SequenceLogSsiValidator {
             }
 
             if let Some(hit) = committed_writes.point_conflict(key, snapshot_seq) {
-                return Err(conflict(tx_id, "key", key, snapshot_seq, &hit));
+                let boundary = committed_writes.coarse_boundary();
+                return Err(conflict(tx_id, "key", key, snapshot_seq, &hit, boundary));
             }
 
             self.validate_sequence_log_for_key(tx_id, key, snapshot_seq)?;
@@ -706,7 +716,15 @@ impl SequenceLogSsiValidator {
             }
 
             if let Some(hit) = committed_writes.range_conflict(prefix, snapshot_seq) {
-                return Err(conflict(tx_id, "range prefix", prefix, snapshot_seq, &hit));
+                let boundary = committed_writes.coarse_boundary();
+                return Err(conflict(
+                    tx_id,
+                    "range prefix",
+                    prefix,
+                    snapshot_seq,
+                    &hit,
+                    boundary,
+                ));
             }
         }
         Ok(())
@@ -721,15 +739,6 @@ impl SequenceLogSsiValidator {
     ) -> Result<()> {
         if read_set.is_empty() {
             return Ok(());
-        }
-
-        if committed_writes.len() >= self.max_tracked_keys {
-            return Err(ContextraError::Conflict(format!(
-                "Serializable isolation validation failed for TxId({}): commit key capacity limit reached ({} >= {})",
-                tx_id.inner(),
-                committed_writes.len(),
-                self.max_tracked_keys
-            )));
         }
 
         let pruned_through = self.pruned_through.load(Ordering::SeqCst);
@@ -774,6 +783,7 @@ impl SequenceLogSsiValidator {
         for key in write_keys {
             writes.insert(Bytes::copy_from_slice(key), commit_seq);
         }
+        self.check_and_coarsen_if_needed(&mut writes);
 
         Ok(())
     }
@@ -792,14 +802,21 @@ fn conflict(
     read: &[u8],
     snapshot_seq: u64,
     hit: &Hit<'_>,
+    coarse_boundary: Option<u64>,
 ) -> ContextraError {
     let kind = if hit.coarse {
         "coarsened commit prefix"
     } else {
         "commit key"
     };
+    let hint = match coarse_boundary {
+        Some(boundary) if hit.coarse => {
+            format!(" (snapshot below coarsening boundary {boundary}; retry with a fresh snapshot)")
+        }
+        _ => String::new(),
+    };
     ContextraError::Conflict(format!(
-        "Serializable isolation violation for TxId({}): {what} '{}' overlaps {kind} '{}' at commit_seq {} > snapshot_seq {snapshot_seq}",
+        "Serializable isolation violation for TxId({}): {what} '{}' overlaps {kind} '{}' at commit_seq {} > snapshot_seq {snapshot_seq}{hint}",
         tx_id.inner(),
         String::from_utf8_lossy(read),
         String::from_utf8_lossy(hit.matched),
@@ -1051,7 +1068,6 @@ mod tests {
 
     // WP-M0 / M-7: Volle Kapazität darf disjunkte Transaktionen nicht dauerhaft abweisen.
     #[test]
-    #[ignore = "rot bis WP-03 Phase C (M-7)"]
     #[allow(deprecated)]
     fn m7_full_register_does_not_reject_disjoint_transactions() {
         let validator = SequenceLogSsiValidator::new_with_bounds(8);

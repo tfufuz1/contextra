@@ -61,8 +61,13 @@ fn committed_writes_bounded() {
     let mut rs = ReadSet::new();
     rs.record_read(b"non_existent_key", 100);
 
-    // Because tracked_commit_keys >= max_keys (2 >= 2), validate must fail closed
-    let res = bounded_val.validate(tx, &rs);
+    // M-7: Die Grenze wird durch Vergröberung gehalten. Ein frischer Leser wird nicht abgewiesen,
+    // ein Leser unterhalb der Vergröberungsgrenze scheitert weiterhin an echten Konflikten.
+    assert!(bounded_val.tracked_commit_keys() <= 2);
+    assert!(bounded_val.validate(tx, &rs).is_ok());
+    let mut stale = ReadSet::new();
+    stale.record_read(b"k1", 9);
+    let res = bounded_val.validate(tx, &stale);
     assert!(matches!(res, Err(ContextraError::Conflict(_))));
 }
 

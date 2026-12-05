@@ -16,6 +16,8 @@ mod campaign_j42_ssi;
 mod history_anomaly_checker;
 #[path = "isolation_tests.rs"]
 mod isolation_tests;
+#[path = "ssi_capacity_proptest.rs"]
+mod ssi_capacity_proptest;
 #[path = "ssi_coarsening_proptest.rs"]
 mod ssi_coarsening_proptest;
 #[path = "ssi_determinism_proptest.rs"]

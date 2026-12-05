@@ -8,3 +8,9 @@ Dieses Crate geht in `contextra-store` auf (Paket `V3`). Der verbindliche Plan s
 - **Bis zum Umzug:** nur Fehlerbehebungen mit rotem Test; keine neuen Funktionen, keine Optimierung.
 - **Beim Umzug (ein PR):** Code und Tests verhaltensgleich verschieben, Workspace-Member, `capabilities.toml`, `docs/SPEC.md` §3.1 und diesen Ordner entfernen.
 - **Alte Fassung (Befunde, Messhistorie):** `git show ad9f3cd99:crates/contextra-mvcc/PLAN.md`
+
+## Arbeit
+
+| ID | Inhalt | Gate |
+| --- | --- | --- |
+| `M-7` | SSI-Register: Kapazität durch Vergröberung (älteste Buckets zuerst zusammenfassen) statt Abweisung; auch `validate_and_register`/`validate_and_record` halten die Grenze | `verify.sh -p contextra-mvcc`, `tests/ssi_capacity_proptest.rs` |
