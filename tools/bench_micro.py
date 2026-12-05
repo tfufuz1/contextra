@@ -47,7 +47,9 @@ from bench_lib import (  # noqa: E402
     fmt_ns,
     fsync_is_effective,
     fsync_probe,
+    RED_STATUSES,
     grade_quality,
+    resolve_step_status,
     install_signal_handlers,
     load_workspace_metadata,
     md_cell,
@@ -187,6 +189,7 @@ def _write_outputs(
         )
 
     agg = aggregate_criterion_rows(raw_runs)
+    invalid_steps = {s["schritt"] for s in steps if s.get("quality") == "INVALID"}
     if agg:
         write_csv_atomic(
             outdir / "bench_results.csv",
@@ -220,7 +223,9 @@ def _write_outputs(
                     "" if x["skew"] is None else f"{x['skew']:.2f}",
                     "" if x["tp_elems_s"] is None else f"{x['tp_elems_s']:.1f}",
                     "" if x["tp_bytes_s"] is None else f"{x['tp_bytes_s']:.1f}",
-                    "nein" if any(f.startswith(("NICHT", "EINZEL")) for f in x["flags"]) else "ja",
+                    "nein"
+                    if x["step"] in invalid_steps or any(f.startswith(("NICHT", "EINZEL")) for f in x["flags"])
+                    else "ja",
                     " | ".join(x["flags"]),
                 ]
                 for x in agg
@@ -282,7 +287,7 @@ def _write_outputs(
 
     fail_lines = ["# Fehlerauszuege (`bench_micro.py`)", ""]
     for s in steps:
-        if s["status"] in ("FAIL", "TIMEOUT", "PARTIAL", "ABGEBROCHEN"):
+        if s["status"] in ("FAIL", "TIMEOUT", "PARTIAL", "ABGEBROCHEN", "INVALID"):
             fail_lines += [f"## `{s['schritt']}` ({s['status']})", "", s["detail"], ""]
             lp = outdir / s["log"] if s.get("log") else None
             if lp and lp.is_file():
@@ -426,7 +431,7 @@ def main() -> int:
         for idx, tgt in enumerate(targets):
             step_name = f"bench__{tgt['short']}__{tgt['bench']}"
             prev = previous_steps.get(step_name)
-            if prev and prev.get("status") == "PASS":
+            if prev and prev.get("status") == "PASS" and prev.get("quality") != "INVALID":
                 steps.append(prev)
                 print(f"[{idx + 1}/{len(targets)}] {step_name} ... uebernommen (PASS)")
                 continue
@@ -566,6 +571,7 @@ def main() -> int:
                 cv_pct=max_cv,
             )
 
+            status = resolve_step_status(status, quality)
             dt_s = round(time.time() - t0, 1)
             detail_parts = []
             if step_rows:
@@ -628,7 +634,7 @@ def main() -> int:
             out_md=outdir / "vergleich.md",
         )
 
-    bad = [s for s in steps if s["status"] in ("FAIL", "TIMEOUT", "ABGEBROCHEN")]
+    bad = [s for s in steps if s["status"] in RED_STATUSES]
     print(f"\nFertig in {meta['duration_min']} min. Schritte={len(steps)}, rot={len(bad)} -> {outdir}/summary.md")
     return 1 if (bad or rc_cmp != 0) else 0
 

@@ -11,6 +11,7 @@ PACKAGES=()
 USE_WORKSPACE=0
 USE_NEXTEST=0
 RUN_FAULT=0
+DURABILITY_CHECK_ONLY=0
 RUN_MIRI=0
 RUN_DENY=0
 CONTEXT_ONLY=0
@@ -36,6 +37,7 @@ Modi (mindestens eine Auswahl erforderlich):
 Optionale Gate-Flags:
   --nextest               Nutzt cargo nextest run + cargo test --doc statt cargo test
   --fault                 Führt zusätzlich Tests mit --features fault-injection aus
+  --durability-check      Prüft nur, ob Durability-Pfade ohne --fault geändert wurden (Exit 1)
   --miri                  Führt zusätzlich cargo +nightly miri test aus
   --deny                  Führt zusätzlich cargo deny check aus
   -h, --help              Zeigt diese Hilfe an
@@ -62,6 +64,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --fault)
       RUN_FAULT=1
+      shift
+      ;;
+    --durability-check)
+      DURABILITY_CHECK_ONLY=1
       shift
       ;;
     --miri)
@@ -149,6 +155,42 @@ if [[ "${SHOW_METRICS}" -eq 1 ]]; then
   exit 0
 fi
 
+# Pfade mit Schreib- und Durability-Verhalten (AGENTS.md Regel 4). Die Erkennung
+# ist bewusst grob: lieber ein Fehlalarm als ein ungeprueftes Durability-Risiko.
+DURABILITY_PATH_RE='(wal|flush|manifest|atomic|fsync|checkpoint)'
+
+durability_touched_files() {
+  local base="${VERIFY_BASE:-main}"
+  {
+    if git rev-parse --verify -q "${base}^{commit}" >/dev/null 2>&1; then
+      git diff --name-only "${base}...HEAD" 2>/dev/null || true
+    fi
+    git diff --name-only HEAD 2>/dev/null || true
+    git ls-files --others --exclude-standard 2>/dev/null || true
+  } | sort -u | grep -E "${DURABILITY_PATH_RE}" || true
+}
+
+# Gibt Fehler (Rueckgabe 1) aus, wenn Durability-Pfade beruehrt sind und --fault fehlt.
+durability_gate() {
+  local touched
+  touched="$(durability_touched_files)"
+  if [[ -n "${touched}" && "${RUN_FAULT}" -eq 0 ]]; then
+    echo "[FAIL] Durability-relevante Pfade geaendert, aber --fault wurde nicht ausgefuehrt (AGENTS.md Regel 4):" >&2
+    while IFS= read -r f; do
+      echo "  ${f}" >&2
+    done <<< "${touched}"
+    echo "       Bitte mit --fault erneut ausfuehren. Kein COMPLETE." >&2
+    return 1
+  fi
+  return 0
+}
+
+if [[ "${DURABILITY_CHECK_ONLY}" -eq 1 ]]; then
+  durability_gate
+  echo "ok: Durability-Scope geprueft (--fault=${RUN_FAULT})"
+  exit 0
+fi
+
 if [[ "${CONTEXT_ONLY}" -eq 0 && "${USE_WORKSPACE}" -eq 0 && "${#PACKAGES[@]}" -eq 0 ]]; then
   echo "[FAIL] Bitte -p <crate>, --workspace, --context-only oder --metrics angeben." >&2
   usage >&2
@@ -230,6 +272,7 @@ AGENTS_LINES="$(wc -l < AGENTS.md | tr -d ' ')"
 CLAUDE_LINES="$(wc -l < CLAUDE.md | tr -d ' ')"
 CLAUDE_BYTES="$(wc -c < CLAUDE.md | tr -d ' ')"
 KNOWLEDGE_LINES="$(wc -l < KNOWLEDGE.md | tr -d ' ')"
+KNOWLEDGE_BYTES="$(wc -c < KNOWLEDGE.md | tr -d ' ')"
 
 if [[ "${AGENTS_LINES}" -gt 150 ]]; then
   echo "[FAIL] AGENTS.md überschreitet Budget: ${AGENTS_LINES} > 150 Zeilen." >&2
@@ -251,8 +294,13 @@ if [[ "${KNOWLEDGE_LINES}" -gt 200 ]]; then
   echo "[FAIL] KNOWLEDGE.md überschreitet Budget: ${KNOWLEDGE_LINES} > 200 Zeilen." >&2
   exit 1
 fi
+# F4-09: Zeilenbudget allein reicht nicht; lange Zeilen umgehen es.
+if [[ "${KNOWLEDGE_BYTES}" -gt 20000 ]]; then
+  echo "[FAIL] KNOWLEDGE.md überschreitet Byte-Budget: ${KNOWLEDGE_BYTES} > 20000 Bytes." >&2
+  exit 1
+fi
 
-echo "ok: Budgets eingehalten (AGENTS.md=${AGENTS_LINES} Z., CLAUDE.md=${CLAUDE_LINES} Z./${CLAUDE_BYTES} B, KNOWLEDGE.md=${KNOWLEDGE_LINES} Z.)"
+echo "ok: Budgets eingehalten (AGENTS.md=${AGENTS_LINES} Z., CLAUDE.md=${CLAUDE_LINES} Z./${CLAUDE_BYTES} B, KNOWLEDGE.md=${KNOWLEDGE_LINES} Z./${KNOWLEDGE_BYTES} B)"
 
 FAILED_GATE="gate0_git_hygiene"
 ./tools/check_git_hygiene.sh
@@ -362,5 +410,7 @@ if [[ "${RUN_FAULT}" -eq 0 ]]; then
   echo "[INFO] Nicht gelaufen: fault-injection-Suiten (--fault). Bei Durability-Änderungen Pflicht."
 fi
 
+FAILED_GATE="gate6_durability_scope"
+durability_gate
 FAILED_GATE=""
 echo "<promise>COMPLETE</promise>"
