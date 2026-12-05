@@ -339,7 +339,8 @@ def _write_consolidated_report(
         "|---|---|---:|---:|---|---|",
     ]
     for pr in phase_results:
-        rep = pr.get("report") or "-"
+        # Nur Berichte nennen, die tatsaechlich existieren (kein Verweis ins Leere).
+        rep = pr["report"] if pr.get("report") and (outdir / pr["report"]).is_file() else "-"
         rep_cell = f"`{rep}`" if rep != "-" else "-"
         lines.append(
             f"| `{md_cell(pr['phase'])}` | {md_cell(pr['status'])} | {pr['sekunden']} | "
@@ -355,14 +356,19 @@ def _write_consolidated_report(
     if highlights:
         lines += ["", "## Kernergebnisse auf einen Blick", ""] + highlights
 
-    lines += [
-        "",
-        "## Naechste Schritte am Morgen",
-        "",
-        "1. Oeffne `01_static/summary.md` fuer `fmt`, `clippy_by_crate.csv` und den `strace`-`fsync`-Nachweis.",
-        "2. Oeffne `02_micro/summary.md` und `02_micro/telemetry.csv` (achte auf `CLEAN` vs. `DEGRADED`/`INVALID`).",
-        "3. Oeffne `03_scale/summary.md` und `04_stress/summary.md` fuer Skalierung und Release-Tests.",
+    # Nur tatsaechlich vorhandene Berichte als naechste Schritte nennen.
+    next_items = [
+        f"Oeffne `{pr['report']}` ({pr['phase']}, Status {pr['status']})"
+        for pr in phase_results
+        if pr.get("report") and (outdir / pr["report"]).is_file()
     ]
+    if (outdir / "02_micro" / "telemetry.csv").is_file():
+        next_items.append("Pruefe `02_micro/telemetry.csv` (achte auf `CLEAN` vs. `DEGRADED`/`INVALID`).")
+    lines += ["", "## Naechste Schritte am Morgen", ""]
+    if next_items:
+        lines += [f"{i}. {item}" for i, item in enumerate(next_items, start=1)]
+    else:
+        lines.append("- Keine Unterberichte vorhanden; Ursache anhand von `status.json` und `logs/` pruefen.")
     write_atomic(outdir / "REPORT.md", sanitize_paths("\n".join(lines) + "\n", root))
 
 
