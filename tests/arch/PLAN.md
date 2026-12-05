@@ -25,4 +25,5 @@ Statische Gates über den Workspace: Ringe, erlaubte Kanten, Unsafe-Inseln und d
 | --- | --- | --- |
 | `WP-ARCH-01` | Veralteten Kopfkommentar ersetzen; AR-1 prüft Kanten, nicht nur Ringzahlen; AR-2 prüft echte Header; `tests/arch` fest in CI und `verify.sh` | `cargo test -p contextra-arch-tests --locked` |
 | `WP-ARCH-02` | `RING_TABLE`/`ALLOWLIST` je Rückbau-PR synchron (u. a. `("contextra-text", "tokio")` raus); Ring 2: `contextra-ingest`, `contextra-infer-http` aufnehmen (`contextra-infer-onnx` entfernt, `E-52`) | 0 Verstöße |
+| `F4-07` | Loader erfasst alle Abhängigkeitsarten (dev/build/target) und `benchmarks/*`; Selbstbezüge keine Kante; Ausnahmeliste mit Begründung und Ablauf (`2027-04-30`), abgelaufene Ausnahmen rot. Befunde: 12 Ring-Kanten, 7 Capability-Kanten, siehe `ALLOWLIST` | `cargo test -p contextra-arch-tests --locked`; Rot-Proben: Dev-Kante in `contextra-types` und entfernte Dev-Tabelle im Loader |
 | `V1-AR`, `V5-AR` | AR-3…AR-7 einführen, jedes Gate einmal absichtlich brechen (`R-12`) | roter Lauf im PR-Bericht |
