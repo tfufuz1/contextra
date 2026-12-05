@@ -44,109 +44,109 @@ nr,gruppe,schritt,status,rc,sekunden,cpu_user_s,cpu_sys_s,rss_mb,quality,detail,
 42,check,fsync_syscall_check,PASS,,84.3,0.0,0.0,0.0,,"11332 Sync-Syscalls, fsync/fdatasync-Median 4702.0 us (Wanduhrzeit, inklusive strace-Overhead)",,logs/042_fsync_syscall_check.log,,
 43,stress,stress__mvcc,FAIL,,219.0,340.9,89.6,977.1,,"142 Tests, 1 rot, 0 flaky, 0 Hang/Timeout/Crash, 7 Laeufe [nextest]",,logs/043_stress__mvcc.log,,"par/threads=1/2xCPU + --include-ignored, Release"
 44,stress,stress__store,FAIL,,4369.6,2666.4,745.6,2184.4,,"709 Tests, 1 rot, 9 flaky, 0 Hang/Timeout/Crash, 7 Laeufe [nextest], Features ['fault-injection', 'legacy-wal-key', 'test-hooks'] | Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar)",Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar),logs/044_stress__store.log,,"par/threads=1/2xCPU + --include-ignored, Release"
-45,stress,stress__vector,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
-46,stress,stress__simd,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
-47,stress,stress__graph,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
-48,stress,stress__sys,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
-49,stress,stress__db,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
-50,stress,stress__engine,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
-51,stress,stress__arch-tests,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
-52,stress,stress__bench,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
-53,stress,stress__checkpoint,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
-54,stress,stress__cli,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
-55,stress,stress__contextra,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
-56,stress,stress__crypto,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
-57,stress,stress__e2e,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
-58,stress,stress__gui,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
-59,stress,stress__infer-http,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
-60,stress,stress__mcp,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
-61,stress,stress__ports,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
-62,stress,stress__rank,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
-63,stress,stress__sync,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
-64,stress,stress__testkit,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
-65,stress,stress__text,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
-66,stress,stress__types,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
-67,bench,bench__bench__competitive_kv,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-bench --bench competitive_kv --locked -- --sample-size 10 --measurement-time 2 --warm-up-time 1 --noplot,"Criterion, Budget 90 min/Lauf"
-68,bench,bench__checkpoint__checkpoint_bench,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-checkpoint --bench checkpoint_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
-69,bench,bench__crypto__crypto_benchmarks,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-crypto --bench crypto_benchmarks --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
-70,bench,bench__graph__binary_edge_regression,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-graph --bench binary_edge_regression --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 90 min/Lauf"
-71,bench,bench__graph__csr_traversal_bench,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-graph --bench csr_traversal_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
-72,bench,bench__infer-http__ollama_bench,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-infer-http --bench ollama_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
-73,bench,bench__mvcc__mvcc_bench,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-mvcc --bench mvcc_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
-74,bench,bench__rank__rank_bench,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-rank --bench rank_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
-75,bench,bench__simd__simd_bench,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-simd --bench simd_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
-76,bench,bench__store__block_cache_bench,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-store --bench block_cache_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
-77,bench,bench__store__lsm_commit_probe_bench,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-store --bench lsm_commit_probe_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
-78,bench,bench__store__lsm_concurrency_bench,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-store --bench lsm_concurrency_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 25 min/Lauf"
-79,bench,bench__store__memtable_bench,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-store --bench memtable_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
-80,bench,bench__store__redb_comparative_bench,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-store --bench redb_comparative_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
-81,bench,bench__store__sstable_bench,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-store --bench sstable_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
-82,bench,bench__store__wal_bench,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-store --bench wal_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
-83,bench,bench__sys__sys_bench,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-sys --bench sys_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
-84,bench,bench__testkit__testkit_bench,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-testkit --bench testkit_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
-85,bench,bench__text__text_bench,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-text --bench text_bench --locked --features types-compat -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
-86,bench,bench__types__types_bench,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-types --bench types_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
-87,bench,bench__vector__acorn_vs_post_filter,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-vector --bench acorn_vs_post_filter --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
-88,bench,bench__vector__audit_benchmarks,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-vector --bench audit_benchmarks --locked,eigenes main: Ausgabe nur im Log
-89,bench,bench__vector__contention_bench,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-vector --bench contention_bench --locked,eigenes main: Ausgabe nur im Log
-90,bench,bench__vector__distance_bench,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-vector --bench distance_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
-91,bench,bench__vector__distance_nan_impact_bench,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-vector --bench distance_nan_impact_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
-92,bench,bench__vector__hnsw_bench,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-vector --bench hnsw_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
-93,bench,bench__vector__hnsw_delete_search_bench,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-vector --bench hnsw_delete_search_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 60 min/Lauf"
-94,bench,bench__vector__overfetch_selectivity,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-vector --bench overfetch_selectivity --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
-95,bench,bench__vector__partial_rebuild_recall_bench,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-vector --bench partial_rebuild_recall_bench --locked --features partial-index-rebuild -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 120 min/Lauf"
-96,bench,bench__vector__sq8_bench,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo bench -p contextra-vector --bench sq8_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
-97,harness,harness_build,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo build --release -p contextra-bench --bins --features external-benchmarks --locked,
-98,harness,harness_cli_probe,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-99,harness,harness_synthetisch,PENDING,,0.0,0.0,0.0,0.0,,,,,<REPO>/target/release/contextra-bench,Szenario A/B; validiert Fixture/n/Reranking (schreibt benchmarks/results im Arbeitsverzeichnis)
-100,harness,harness_bm25_de_mini,PENDING,,0.0,0.0,0.0,0.0,,,,,<REPO>/target/release/contextra-bench --de-mini <REPO>/benchmarks/data/de_mini,BM25 auf de_mini; kein Hybrid-Vergleich
-101,harness,harness_ann_synthetisch,PENDING,,0.0,0.0,0.0,0.0,,,,,<REPO>/target/release/contextra-bench --ann,Zufallsvektoren (Diagnose): Recall@10 und QPS je ef_search
-102,harness,harness_scale__10000,PENDING,,0.0,0.0,0.0,0.0,,,,,<REPO>/target/release/scale-100k --docs 10000 --step 2000 --dim 128 --seed 42 --out <REPO>/evidence/bench-20261205T071236Z-dbfc0e6d8/harness/scale__10000.json,"Einfuegerate, Such-Perzentile und RSS bis 10000 Dok., dim 128, Speicherlimit"
-103,harness,harness_scale__20000x768,PENDING,,0.0,0.0,0.0,0.0,,,,,<REPO>/target/release/scale-100k --docs 20000 --step 5000 --dim 768 --seed 42 --out <REPO>/evidence/bench-20261205T071236Z-dbfc0e6d8/harness/scale__20000x768.json,"Einfuegerate, Such-Perzentile und RSS bis 20000 Dok., dim 768, Speicherlimit"
-104,harness,harness_scale__100000,PENDING,,0.0,0.0,0.0,0.0,,,,,<REPO>/target/release/scale-100k --docs 100000 --step 10000 --dim 128 --seed 42 --out <REPO>/evidence/bench-20261205T071236Z-dbfc0e6d8/harness/scale__100000.json,"Einfuegerate, Such-Perzentile und RSS bis 100000 Dok., dim 128, Speicherlimit"
-105,deep,loom__crypto,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-106,deep,loom__engine,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-107,deep,loom__graph,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-108,deep,loom__mvcc,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-109,deep,loom__store,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-110,deep,loom__sync,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-111,deep,loom__testkit,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-112,deep,loom__vector,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-113,deep,nightly_tooling,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-114,deep,miri__arch-tests__sb,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-115,deep,miri__arch-tests__tb,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-116,deep,san__asan__arch-tests,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-117,deep,miri__simd__sb,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-118,deep,miri__simd__tb,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-119,deep,san__asan__simd,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-120,deep,miri__store__sb,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-121,deep,miri__store__tb,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-122,deep,san__asan__store,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-123,deep,miri__sys__sb,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-124,deep,miri__sys__tb,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-125,deep,san__asan__sys,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-126,deep,san__tsan__engine,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-127,deep,san__tsan__graph,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-128,deep,san__tsan__mvcc,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-129,deep,san__tsan__store,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-130,deep,san__tsan__vector,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-131,deep,fuzz_tooling,PENDING,,0.0,0.0,0.0,0.0,,,,,,
-132,deep,fuzz__crypto__wal_hmac_chain_verify_fuzz,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo +nightly fuzz run wal_hmac_chain_verify_fuzz -- -max_total_time=300,
-133,deep,fuzz__db__rrf_fusion,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo +nightly fuzz run rrf_fusion -- -max_total_time=300,
-134,deep,fuzz__graph__fuzz_graph_persist,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo +nightly fuzz run fuzz_graph_persist -- -max_total_time=300,
-135,deep,fuzz__mcp__fuzz_jsonrpc_parsing,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo +nightly fuzz run fuzz_jsonrpc_parsing -- -max_total_time=300,
-136,deep,fuzz__mcp__fuzz_prompt_injection_guard,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo +nightly fuzz run fuzz_prompt_injection_guard -- -max_total_time=300,
-137,deep,fuzz__store__fuzz_compaction_interleave,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo +nightly fuzz run fuzz_compaction_interleave -- -max_total_time=300,
-138,deep,fuzz__store__fuzz_manifest_load,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo +nightly fuzz run fuzz_manifest_load -- -max_total_time=300,
-139,deep,fuzz__store__fuzz_memtable_concurrent,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo +nightly fuzz run fuzz_memtable_concurrent -- -max_total_time=300,
-140,deep,fuzz__store__fuzz_recovery_arbitrary_state,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo +nightly fuzz run fuzz_recovery_arbitrary_state -- -max_total_time=300,
-141,deep,fuzz__store__fuzz_sstable_binary_search,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo +nightly fuzz run fuzz_sstable_binary_search -- -max_total_time=300,
-142,deep,fuzz__store__fuzz_sstable_block_footer,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo +nightly fuzz run fuzz_sstable_block_footer -- -max_total_time=300,
-143,deep,fuzz__store__fuzz_tenant_codec,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo +nightly fuzz run fuzz_tenant_codec -- -max_total_time=300,
-144,deep,fuzz__store__fuzz_wal_replay,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo +nightly fuzz run fuzz_wal_replay -- -max_total_time=300,
-145,deep,fuzz__store__wal_mutation_chaos,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo +nightly fuzz run wal_mutation_chaos -- -max_total_time=300,
-146,deep,fuzz__store__wal_roundtrip,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo +nightly fuzz run wal_roundtrip -- -max_total_time=300,
-147,deep,fuzz__text__fuzz_bm25_tokenize,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo +nightly fuzz run fuzz_bm25_tokenize -- -max_total_time=300,
-148,deep,fuzz__text__fuzz_tokenizer_smoke,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo +nightly fuzz run fuzz_tokenizer_smoke -- -max_total_time=300,
-149,deep,fuzz__vector__fuzz_hnsw_persistence,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo +nightly fuzz run fuzz_hnsw_persistence -- -max_total_time=300,
-150,deep,fuzz__vector__hnsw_insert_search,PENDING,,0.0,0.0,0.0,0.0,,,,,cargo +nightly fuzz run hnsw_insert_search -- -max_total_time=300,
+45,stress,stress__vector,UNGUELTIG,,725.7,1058.5,60.5,661.7,,"256 Tests, 0 rot, 0 flaky, 0 Hang/Timeout/Crash, 7 Laeufe [nextest], Features ['docid-128', 'mmap', 'ports-compat'] | Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar)",Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar),logs/045_stress__vector.log,,"par/threads=1/2xCPU + --include-ignored, Release"
+46,stress,stress__simd,UNGUELTIG,,240.2,219.1,26.3,555.0,,"101 Tests, 0 rot, 0 flaky, 0 Hang/Timeout/Crash, 7 Laeufe [nextest] | Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar)",Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar),logs/046_stress__simd.log,,"par/threads=1/2xCPU + --include-ignored, Release"
+47,stress,stress__graph,UNGUELTIG,,264.5,267.5,40.4,799.7,,"236 Tests, 0 rot, 0 flaky, 0 Hang/Timeout/Crash, 7 Laeufe [nextest] | Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar)",Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar),logs/047_stress__graph.log,,"par/threads=1/2xCPU + --include-ignored, Release"
+48,stress,stress__sys,UNGUELTIG,,99.9,92.3,7.8,564.2,,"31 Tests, 0 rot, 0 flaky, 0 Hang/Timeout/Crash, 7 Laeufe [nextest] | Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar)",Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar),logs/048_stress__sys.log,,"par/threads=1/2xCPU + --include-ignored, Release"
+49,stress,stress__db,FAIL,,2575.8,905.2,149.2,1312.3,,"158 Tests, 29 rot, 0 flaky, 0 Hang/Timeout/Crash, 7 Laeufe [nextest] | Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar)",Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar),logs/049_stress__db.log,,"par/threads=1/2xCPU + --include-ignored, Release"
+50,stress,stress__engine,UNGUELTIG,,1496.5,526.5,78.0,1452.8,,"249 Tests, 0 rot, 0 flaky, 0 Hang/Timeout/Crash, 7 Laeufe [nextest] | Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar)",Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar),logs/050_stress__engine.log,,"par/threads=1/2xCPU + --include-ignored, Release"
+51,stress,stress__arch-tests,UNGUELTIG,,54.8,50.3,3.9,372.2,,"8 Tests, 0 rot, 0 flaky, 0 Hang/Timeout/Crash, 4 Laeufe [nextest] | Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar)",Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar),logs/051_stress__arch-tests.log,,"par/threads=1/2xCPU + --include-ignored, Release"
+52,stress,stress__bench,UNGUELTIG,,816.4,564.1,27.5,905.2,,"31 Tests, 0 rot, 0 flaky, 0 Hang/Timeout/Crash, 4 Laeufe [nextest] | Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar)",Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar),logs/052_stress__bench.log,,"par/threads=1/2xCPU + --include-ignored, Release"
+53,stress,stress__checkpoint,UNGUELTIG,,138.9,128.2,12.9,596.0,,"124 Tests, 0 rot, 0 flaky, 0 Hang/Timeout/Crash, 4 Laeufe [nextest] | Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar)",Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar),logs/053_stress__checkpoint.log,,"par/threads=1/2xCPU + --include-ignored, Release"
+54,stress,stress__cli,UNGUELTIG,,244.4,222.4,19.7,901.1,,"2 Tests, 0 rot, 0 flaky, 0 Hang/Timeout/Crash, 4 Laeufe [nextest] | Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar)",Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar),logs/054_stress__cli.log,,"par/threads=1/2xCPU + --include-ignored, Release"
+55,stress,stress__contextra,UNGUELTIG,,370.8,342.8,12.4,976.5,,"40 Tests, 0 rot, 0 flaky, 0 Hang/Timeout/Crash, 4 Laeufe [nextest] | Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar)",Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar),logs/055_stress__contextra.log,,"par/threads=1/2xCPU + --include-ignored, Release"
+56,stress,stress__crypto,UNGUELTIG,,119.4,117.7,11.2,566.9,,"93 Tests, 0 rot, 0 flaky, 0 Hang/Timeout/Crash, 4 Laeufe [nextest] | Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar)",Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar),logs/056_stress__crypto.log,,"par/threads=1/2xCPU + --include-ignored, Release"
+57,stress,stress__e2e,FAIL,,42.9,38.2,3.9,320.3,,"5 Tests, 4 rot, 0 flaky, 0 Hang/Timeout/Crash, 4 Laeufe [nextest], Features ['acceptance'] | Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar)",Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar),logs/057_stress__e2e.log,,"par/threads=1/2xCPU + --include-ignored, Release"
+58,stress,stress__gui,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,logs/058_stress__gui.log,,"par/threads=1/2xCPU + --include-ignored, Release"
+59,stress,stress__infer-http,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"par/threads=1/2xCPU + --include-ignored, Release"
+60,stress,stress__mcp,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"par/threads=1/2xCPU + --include-ignored, Release"
+61,stress,stress__ports,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"par/threads=1/2xCPU + --include-ignored, Release"
+62,stress,stress__rank,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"par/threads=1/2xCPU + --include-ignored, Release"
+63,stress,stress__sync,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"par/threads=1/2xCPU + --include-ignored, Release"
+64,stress,stress__testkit,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"par/threads=1/2xCPU + --include-ignored, Release"
+65,stress,stress__text,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"par/threads=1/2xCPU + --include-ignored, Release"
+66,stress,stress__types,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"par/threads=1/2xCPU + --include-ignored, Release"
+67,bench,bench__bench__competitive_kv,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-bench --bench competitive_kv --locked -- --sample-size 10 --measurement-time 2 --warm-up-time 1 --noplot,"Criterion, Budget 90 min/Lauf"
+68,bench,bench__checkpoint__checkpoint_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-checkpoint --bench checkpoint_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
+69,bench,bench__crypto__crypto_benchmarks,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-crypto --bench crypto_benchmarks --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
+70,bench,bench__graph__binary_edge_regression,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-graph --bench binary_edge_regression --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 90 min/Lauf"
+71,bench,bench__graph__csr_traversal_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-graph --bench csr_traversal_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
+72,bench,bench__infer-http__ollama_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-infer-http --bench ollama_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
+73,bench,bench__mvcc__mvcc_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-mvcc --bench mvcc_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
+74,bench,bench__rank__rank_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-rank --bench rank_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
+75,bench,bench__simd__simd_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-simd --bench simd_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
+76,bench,bench__store__block_cache_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-store --bench block_cache_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
+77,bench,bench__store__lsm_commit_probe_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-store --bench lsm_commit_probe_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
+78,bench,bench__store__lsm_concurrency_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-store --bench lsm_concurrency_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 25 min/Lauf"
+79,bench,bench__store__memtable_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-store --bench memtable_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
+80,bench,bench__store__redb_comparative_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-store --bench redb_comparative_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
+81,bench,bench__store__sstable_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-store --bench sstable_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
+82,bench,bench__store__wal_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-store --bench wal_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
+83,bench,bench__sys__sys_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-sys --bench sys_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
+84,bench,bench__testkit__testkit_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-testkit --bench testkit_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
+85,bench,bench__text__text_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-text --bench text_bench --locked --features types-compat -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
+86,bench,bench__types__types_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-types --bench types_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
+87,bench,bench__vector__acorn_vs_post_filter,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench acorn_vs_post_filter --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
+88,bench,bench__vector__audit_benchmarks,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench audit_benchmarks --locked,eigenes main: Ausgabe nur im Log
+89,bench,bench__vector__contention_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench contention_bench --locked,eigenes main: Ausgabe nur im Log
+90,bench,bench__vector__distance_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench distance_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
+91,bench,bench__vector__distance_nan_impact_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench distance_nan_impact_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
+92,bench,bench__vector__hnsw_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench hnsw_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
+93,bench,bench__vector__hnsw_delete_search_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench hnsw_delete_search_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 60 min/Lauf"
+94,bench,bench__vector__overfetch_selectivity,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench overfetch_selectivity --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
+95,bench,bench__vector__partial_rebuild_recall_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench partial_rebuild_recall_bench --locked --features partial-index-rebuild -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 120 min/Lauf"
+96,bench,bench__vector__sq8_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench sq8_bench --locked -- --warm-up-time 1 --measurement-time 3 --sample-size 50 --noplot,"Criterion, Budget 20 min/Lauf"
+97,harness,harness_build,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo build --release -p contextra-bench --bins --features external-benchmarks --locked,
+98,harness,harness_cli_probe,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+99,harness,harness_synthetisch,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,<REPO>/target/release/contextra-bench,Szenario A/B; validiert Fixture/n/Reranking (schreibt benchmarks/results im Arbeitsverzeichnis)
+100,harness,harness_bm25_de_mini,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,<REPO>/target/release/contextra-bench --de-mini <REPO>/benchmarks/data/de_mini,BM25 auf de_mini; kein Hybrid-Vergleich
+101,harness,harness_ann_synthetisch,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,<REPO>/target/release/contextra-bench --ann,Zufallsvektoren (Diagnose): Recall@10 und QPS je ef_search
+102,harness,harness_scale__10000,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,<REPO>/target/release/scale-100k --docs 10000 --step 2000 --dim 128 --seed 42 --out <REPO>/evidence/bench-20261205T071236Z-dbfc0e6d8/harness/scale__10000.json,"Einfuegerate, Such-Perzentile und RSS bis 10000 Dok., dim 128, Speicherlimit"
+103,harness,harness_scale__20000x768,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,<REPO>/target/release/scale-100k --docs 20000 --step 5000 --dim 768 --seed 42 --out <REPO>/evidence/bench-20261205T071236Z-dbfc0e6d8/harness/scale__20000x768.json,"Einfuegerate, Such-Perzentile und RSS bis 20000 Dok., dim 768, Speicherlimit"
+104,harness,harness_scale__100000,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,<REPO>/target/release/scale-100k --docs 100000 --step 10000 --dim 128 --seed 42 --out <REPO>/evidence/bench-20261205T071236Z-dbfc0e6d8/harness/scale__100000.json,"Einfuegerate, Such-Perzentile und RSS bis 100000 Dok., dim 128, Speicherlimit"
+105,deep,loom__crypto,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+106,deep,loom__engine,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+107,deep,loom__graph,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+108,deep,loom__mvcc,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+109,deep,loom__store,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+110,deep,loom__sync,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+111,deep,loom__testkit,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+112,deep,loom__vector,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+113,deep,nightly_tooling,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+114,deep,miri__arch-tests__sb,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+115,deep,miri__arch-tests__tb,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+116,deep,san__asan__arch-tests,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+117,deep,miri__simd__sb,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+118,deep,miri__simd__tb,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+119,deep,san__asan__simd,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+120,deep,miri__store__sb,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+121,deep,miri__store__tb,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+122,deep,san__asan__store,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+123,deep,miri__sys__sb,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+124,deep,miri__sys__tb,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+125,deep,san__asan__sys,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+126,deep,san__tsan__engine,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+127,deep,san__tsan__graph,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+128,deep,san__tsan__mvcc,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+129,deep,san__tsan__store,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+130,deep,san__tsan__vector,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+131,deep,fuzz_tooling,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+132,deep,fuzz__crypto__wal_hmac_chain_verify_fuzz,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run wal_hmac_chain_verify_fuzz -- -max_total_time=300,
+133,deep,fuzz__db__rrf_fusion,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run rrf_fusion -- -max_total_time=300,
+134,deep,fuzz__graph__fuzz_graph_persist,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_graph_persist -- -max_total_time=300,
+135,deep,fuzz__mcp__fuzz_jsonrpc_parsing,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_jsonrpc_parsing -- -max_total_time=300,
+136,deep,fuzz__mcp__fuzz_prompt_injection_guard,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_prompt_injection_guard -- -max_total_time=300,
+137,deep,fuzz__store__fuzz_compaction_interleave,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_compaction_interleave -- -max_total_time=300,
+138,deep,fuzz__store__fuzz_manifest_load,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_manifest_load -- -max_total_time=300,
+139,deep,fuzz__store__fuzz_memtable_concurrent,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_memtable_concurrent -- -max_total_time=300,
+140,deep,fuzz__store__fuzz_recovery_arbitrary_state,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_recovery_arbitrary_state -- -max_total_time=300,
+141,deep,fuzz__store__fuzz_sstable_binary_search,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_sstable_binary_search -- -max_total_time=300,
+142,deep,fuzz__store__fuzz_sstable_block_footer,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_sstable_block_footer -- -max_total_time=300,
+143,deep,fuzz__store__fuzz_tenant_codec,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_tenant_codec -- -max_total_time=300,
+144,deep,fuzz__store__fuzz_wal_replay,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_wal_replay -- -max_total_time=300,
+145,deep,fuzz__store__wal_mutation_chaos,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run wal_mutation_chaos -- -max_total_time=300,
+146,deep,fuzz__store__wal_roundtrip,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run wal_roundtrip -- -max_total_time=300,
+147,deep,fuzz__text__fuzz_bm25_tokenize,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_bm25_tokenize -- -max_total_time=300,
+148,deep,fuzz__text__fuzz_tokenizer_smoke,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_tokenizer_smoke -- -max_total_time=300,
+149,deep,fuzz__vector__fuzz_hnsw_persistence,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_hnsw_persistence -- -max_total_time=300,
+150,deep,fuzz__vector__hnsw_insert_search,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run hnsw_insert_search -- -max_total_time=300,

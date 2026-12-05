@@ -188,7 +188,7 @@ pub fn score_normalized_fusion_with_options(
 pub fn weights_to_signal_factors(weights: Option<&super::types::FusionWeights>) -> (f32, f32, f32) {
     match weights {
         Some(w) => (w.vector, w.text, w.graph),
-        None => (1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0),
+        None => super::types::DEFAULT_RRF_WEIGHTS,
     }
 }
 
@@ -199,6 +199,6 @@ pub fn weights_to_signal_factors_types_compat(
 ) -> (f32, f32, f32) {
     match weights {
         Some(w) => (w.vector(), w.text(), w.graph()),
-        None => (1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0),
+        None => super::types::DEFAULT_RRF_WEIGHTS,
     }
 }

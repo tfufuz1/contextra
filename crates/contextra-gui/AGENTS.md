@@ -7,7 +7,7 @@
 | Pfad / Ring / Klasse / Reife | `crates/contextra-gui` / 4 / C / alpha |
 | Unsafe | nein (`forbid`) |
 | Interne Abhängigkeiten | `contextra`, `contextra-types` |
-| Implementierungsspezifikation (verbindlich) | [PLAN.md](PLAN.md), Pakete in [TASKS.md](TASKS.md) |
+| Implementierungsspezifikation (verbindlich) | [PLAN.md](PLAN.md), Pakete in [TASKS.md](/TASKS.md) |
 
 ## Harte Regeln
 - `api`, `state`, `actions`, `worker`, `backend`, `text` importieren kein egui.

@@ -77,10 +77,10 @@ pub const EXPIRY_METADATA_KEY: &str = "__expires_at_seq";
 
 /// Maximum number of search results that any hybrid/vector/text search may return.
 ///
-/// Callers in contextra-mcp and contextra-db both enforce this limit before forwarding k to index sub-searches.
+/// Callers in contextra-mcp and contextra-engine both enforce this limit before forwarding k to index sub-searches.
 /// Duplicating the literal 1000 anywhere else in the workspace is prohibited — always import this constant.
 ///
-/// This cap is applied at the orchestration layer (contextra-db) before forwarding `k`
+/// This cap is applied at the orchestration layer (contextra-engine) before forwarding `k`
 /// to vector and lexical sub-searches. All upstream layers (contextra-mcp)
 /// MUST reference this constant — never duplicate the literal `1000`.
 ///

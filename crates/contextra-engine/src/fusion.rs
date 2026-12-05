@@ -18,7 +18,7 @@ pub fn weights_to_signal_factors(
 ) -> (f32, f32, f32) {
     match weights {
         Some(w) => (w.vector(), w.text(), w.graph()),
-        None => (1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0),
+        None => contextra_types::DEFAULT_RRF_WEIGHTS,
     }
 }
 

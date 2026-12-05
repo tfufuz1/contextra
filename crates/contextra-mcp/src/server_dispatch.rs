@@ -114,7 +114,7 @@ impl McpServer {
 
     // AI-TAG[SMELL][RESOLVED] audit-APM-38-mcp: Replay-Schutz für stdio-JSON-RPC
     // explizit geprüft am 2026-09-11. Alle zustandsverändernden Handler (contextra_insert)
-    // delegieren an contextra-db (col.insert), die über deterministische DocId/Key-Ableitung
+    // delegieren an contextra-engine (col.insert), die über deterministische DocId/Key-Ableitung
     // zustandslos-idempotent ist und in contextra-store (wal.rs) tx_id/seq_no-gebunden
     // HMAC-verifiziert wird (siehe audit-APM-38). MCP selbst hält keinen Session- oder
     // Verbindungszustand, der diese Bindung umgehen könnte.

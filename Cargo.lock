@@ -511,7 +511,7 @@ checksum = "3d52eff69cd5e647efe296129160853a42795992097e8af39800e1060caeea9b"
 name = "contextra"
 version = "0.1.0"
 dependencies = [
- "contextra-db",
+ "contextra-engine",
  "contextra-ports",
  "contextra-types",
  "serde",
@@ -536,7 +536,7 @@ name = "contextra-bench"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "contextra-db",
+ "contextra-engine",
  "contextra-ports",
  "contextra-rank",
  "contextra-store",
@@ -609,36 +609,6 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.20",
  "tokio",
- "zeroize",
-]
-
-[[package]]
-name = "contextra-db"
-version = "0.1.0"
-dependencies = [
- "ahash",
- "blake3",
- "bytes",
- "contextra-checkpoint",
- "contextra-engine",
- "contextra-graph",
- "contextra-ports",
- "contextra-rank",
- "contextra-store",
- "contextra-testkit",
- "contextra-text",
- "contextra-types",
- "contextra-vector",
- "criterion",
- "parking_lot",
- "proptest",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.20",
- "tokio",
- "tokio-util",
- "tracing",
  "zeroize",
 ]
 

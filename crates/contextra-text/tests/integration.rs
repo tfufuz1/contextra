@@ -17,6 +17,8 @@ mod bm25_reference_values;
 mod bm25f_field_weighting;
 #[path = "concurrent_metadata.rs"]
 mod concurrent_metadata;
+#[path = "corrupt_blobs.rs"]
+mod corrupt_blobs;
 #[path = "docid_128_tombstone_resolution.rs"]
 mod docid_128_tombstone_resolution;
 #[path = "domain_compound_integration.rs"]

@@ -13,6 +13,7 @@
 
 mod auto_extraction;
 mod delete;
+mod document;
 mod insert;
 mod internal;
 mod kv;
@@ -24,5 +25,6 @@ mod update;
 mod tests;
 
 pub use auto_extraction::{AutoExtractionConfig, AutoExtractionMode, EntityExtractionConfig};
+pub use document::ChunkWrite;
 pub(super) use internal::validate_doc_id;
 pub use read::{DEFAULT_SCAN_LIMIT, HARD_SCAN_CEILING, MAX_SCAN_RESULTS};

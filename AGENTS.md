@@ -1,21 +1,22 @@
 # AGENTS.md — Contextra
 
-Kanonische, tool-neutrale Single Source of Truth für alle Coding-Agenten (Claude Code, Gemini / Antigravity). Crate-spezifische Verträge liegen in `crates/<crate>/AGENTS.md` sowie `benchmarks/contextra-bench/AGENTS.md` und `tests/arch/AGENTS.md`; **jede Crate-`AGENTS.md` verweist verbindlich auf ihre Crate-spezifische `PLAN.md` als disjunkte Implementierungsspezifikation** (ergänzt durch `TASKS.md`, `SPEC.md`, `API.md`).
+Kanonische, tool-neutrale Single Source of Truth für alle Coding-Agenten (Claude Code, Gemini / Antigravity). Crate-spezifische Verträge liegen in `crates/<crate>/AGENTS.md` sowie `benchmarks/contextra-bench/AGENTS.md` und `tests/arch/AGENTS.md`; **jede Crate-`AGENTS.md` verweist verbindlich auf ihre Crate-spezifische `PLAN.md` als disjunkte Implementierungsspezifikation** (ergänzt durch `SPEC.md`, `API.md`; Backlog ausschließlich in der Wurzel-`TASKS.md`). Seit Rev. 9 ist jede `PLAN.md` kompakt (Auftrag, Soll, Invarianten, Arbeit). Abschnittsverweise `PLAN.md §n` aus älteren Dateien zeigen auf `git show ad9f3cd99:<pfad>/PLAN.md`; Crate-`TASKS.md` gibt es nicht mehr (`git show ad9f3cd99:<pfad>/TASKS.md`). Die Pläne aufgelöster Crates (`D-77`) stehen in der Ziel-Crate.
 
 ## 1. Auftrag & Erfolgsmaßstab
 
 Contextra ist eine eingebettete, durable hybride Speicher- und Abrufmaschine für LLM-RAG (LSM/WAL + MVCC + HNSW/SQ8 + BM25/WAND + CSR-Graph + RRF + Stdio-MCP). Maßstab für „fertig“ sind die Produktziele P1–P5 in `docs/SPEC.md` §1:
 - **P1:** Retrieval-Qualität ≥ bestes Einzelsignal, parallele Signale, exakt 1× Hydration nach RRF.
 - **P2:** Begrenztes RAM-Budget (eviction-fähige Posting-Caches, `mmap`, keine `O(N+E)`-Deep-Clones).
-- **P3:** Crash-Sicherheit & Snapshot-Isolation über `last_applied_seq` (nie `u64::MAX` im Query-Pfad).
+- **P3:** Crash-Sicherheit & Snapshot-Isolation über **eine** Sequenzdomäne `CommitSeq` je Commit-Batch (nie `u64::MAX` im Query-Pfad, nie `TxId` als Sichtbarkeit; `docs/SPEC.md` §6.9).
+- **Vertikale Verschmelzung (Rev. 9, `D-66`…`D-77`):** Ein Commit = ein WAL-Batch = ein `fsync`; Indizes sind abgeleitete Sichten ohne eigenen Commit und ohne Kompensation; ein dichter `ChunkSlot`-Raum mit einer Sichtbarkeitstabelle für alle Signale; ein Flush persistiert LSM und Index-Segmente in einem Manifest-Eintrag. Crate-Zuschnitt `D-77`: `mvcc`, `sync`, `checkpoint` → `store`; `rank` → `engine`; `db` → `contextra`. Phase V in `TASKS.md` hat Vorrang.
 - **P4:** Ehrliche Löschsemantik (`D-34` Rev. 6: `delete` Retire/Tombstone + schlanke Löschkette `erase` mit G1-ReadGate & G3-Dateisystem-Purge + `drop_collection` nach `D-06` + `compact()`).
 - **P5:** 0 Panics im Produktionspfad, `unsafe` strikt auf Inseln isoliert, grüne deterministische Gates.
 
 ## 2. Normative Rangfolge & Minimal Context Principle
 
 Bei Widerspruch gewinnt die niedrigere Rangzahl (`docs/SPEC.md` §2):
-1. `docs/SPEC.md` (MSA v4.0 — eingefrorene Master-Spezifikation)
-2. `docs/ENTSCHEIDUNGEN.md` (Rev. 8, Entscheidungsregister `D-01`..`D-64`; Produktzuschnitt und Ressourcenökonomie `D-46`..`D-64` via Erratum `E-46`)
+1. `docs/SPEC.md` (MSA v4.1 — Master-Spezifikation; v4.1 = v4.0 + `E-50`)
+2. `docs/ENTSCHEIDUNGEN.md` (Rev. 9, Entscheidungsregister `D-01`..`D-77`; Produktzuschnitt `D-46`..`D-65` via `E-46`/`E-47`; vertikale Verschmelzung `D-66`..`D-77` via `E-50`)
 3. `capabilities.toml` (Ring-Hierarchie 0→1→2→3→4, erlaubte interne Abhängigkeiten, Unsafe-Inseln)
 4. Grüner Code am `HEAD`
 5. Crate-Doku (`crates/<crate>/{AGENTS,TASKS,PLAN,SPEC,API}.md`, `benchmarks/contextra-bench/{AGENTS,PLAN}.md`, `tests/arch/{AGENTS,PLAN}.md` — `PLAN.md` ist jeweils die verbindliche, aus `docs/SPEC.md`, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` und `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md` abgeleitete Crate-Sub-Spezifikation)

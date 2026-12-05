@@ -314,7 +314,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     }
 
     /// Wie `insert_op`; ein leeres `embedding` bedeutet `pending` (kein Vektorindex-Eintrag).
-    async fn insert_doc_op(
+    pub(super) async fn insert_doc_op(
         &self,
         db_tx: &crate::transaction::DbTransaction<S, V>,
         id: &str,

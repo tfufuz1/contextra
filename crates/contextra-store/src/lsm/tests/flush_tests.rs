@@ -290,3 +290,28 @@ async fn test_cancelled_flush_during_rotation_keeps_data_visible() {
         Some(&b"val"[..])
     );
 }
+
+/// F4: ohne offene Snapshots muss der Flush die SSI-Historie bereinigen.
+#[tokio::test]
+async fn flush_without_snapshots_prunes_ssi_history() {
+    let (storage, _tmp) = super::test_storage().await;
+    for i in 1..=8u64 {
+        let tx = contextra_types::TxId::new(i);
+        let key = format!("k{i}");
+        storage.put(tx, key.as_bytes(), b"v").await.expect("put");
+        storage.commit(tx).await.expect("commit");
+    }
+    let validator = storage
+        .sequence_log_ssi_validator
+        .clone()
+        .expect("SSI-Validator");
+    assert!(validator.tracked_commit_keys() >= 8);
+    storage.flush().await.expect("flush");
+    assert_eq!(validator.tracked_commit_keys(), 0);
+
+    // Eine frische Transaktion darf danach nicht als veraltet abgewiesen werden.
+    let tx = contextra_types::TxId::new(100);
+    storage.get_tracked(tx, b"k1").await.expect("read");
+    storage.put(tx, b"k1", b"w").await.expect("put");
+    storage.commit(tx).await.expect("commit after flush");
+}

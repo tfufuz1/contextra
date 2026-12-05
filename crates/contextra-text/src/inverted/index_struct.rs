@@ -250,11 +250,10 @@ impl<S: StorageEngine> InvertedIndex<S> {
 
         let plb_key = self.key_batch_posting_list(term);
         if let Some(bytes) = self.storage.get(&plb_key).await? {
-            if let Ok(plist) = crate::posting_list::PostingList::decode_compact(&bytes) {
-                self.resident_index.insert_list(term.to_string(), plist);
-                if let Some(l) = self.resident_index.get(term) {
-                    return Ok(l);
-                }
+            let plist = crate::posting_list::PostingList::decode_compact(&bytes)?;
+            self.resident_index.insert_list(term.to_string(), plist);
+            if let Some(l) = self.resident_index.get(term) {
+                return Ok(l);
             }
         }
 
@@ -516,29 +515,33 @@ impl<S: StorageEngine> InvertedIndex<S> {
             return Ok(());
         }
 
+        // Erst parsen, dann löschen: ein korrupter Vorwärtsindex darf keine Waisen-Postings
+        // ohne Tombstone hinterlassen (P4).
+        let old_terms: Vec<String> = match self.storage.get(&fw_key).await? {
+            Some(fw_bytes) => bincode::deserialize(&fw_bytes)
+                .map_err(|e| ContextraError::Storage(format!("bincode: {}", e)))?,
+            None => Vec::new(),
+        };
+
         self.storage.delete(tx, &dl_key).await?;
 
         // Remove from posting lists using forward index and write tombstone markers
-        if let Some(fw_bytes) = self.storage.get(&fw_key).await? {
-            if let Ok(old_terms) = bincode::deserialize::<Vec<String>>(&fw_bytes) {
-                for term in &old_terms {
-                    self.ensure_term_loaded(term).await?;
-                    let pl_doc_key = self.key_with_term_doc(term, doc_id);
-                    self.storage.delete(tx, &pl_doc_key).await?;
-                    let tbs_key = self.key_tombstone(doc_id, term);
-                    self.storage.put(tx, &tbs_key, &[]).await?;
+        for term in &old_terms {
+            self.ensure_term_loaded(term).await?;
+            let pl_doc_key = self.key_with_term_doc(term, doc_id);
+            self.storage.delete(tx, &pl_doc_key).await?;
+            let tbs_key = self.key_tombstone(doc_id, term);
+            self.storage.put(tx, &tbs_key, &[]).await?;
 
-                    self.resident_index
-                        .remove_posting_from_terms(std::slice::from_ref(term), doc_id);
+            self.resident_index
+                .remove_posting_from_terms(std::slice::from_ref(term), doc_id);
 
-                    let plb_key = self.key_batch_posting_list(term);
-                    if let Some(plist) = self.resident_index.get(term) {
-                        let batch_bytes = plist.encode_compact()?;
-                        self.storage.put(tx, &plb_key, &batch_bytes).await?;
-                    } else {
-                        self.storage.delete(tx, &plb_key).await?;
-                    }
-                }
+            let plb_key = self.key_batch_posting_list(term);
+            if let Some(plist) = self.resident_index.get(term) {
+                let batch_bytes = plist.encode_compact()?;
+                self.storage.put(tx, &plb_key, &batch_bytes).await?;
+            } else {
+                self.storage.delete(tx, &plb_key).await?;
             }
         }
         self.storage.delete(tx, &fw_key).await?;

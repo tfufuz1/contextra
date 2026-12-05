@@ -12,14 +12,14 @@
 | Testbefehl | `RUSTUP_TOOLCHAIN=stable cargo test -p contextra-vector --locked` |
 
 ## 1. Kontextschonende Lesereihenfolge
-1. `AGENTS.md` → 2. `TASKS.md` → 3. `API.md` → 4. `SPEC.md` → 5. [PLAN.md](PLAN.md) (verbindliche, disjunkte Implementierungsspezifikation) → 6. gezielt `src/`-Dateien.
+1. `AGENTS.md` → 2. `/TASKS.md` → 3. `API.md` → 4. `SPEC.md` → 5. [PLAN.md](PLAN.md) (verbindliche, disjunkte Implementierungsspezifikation) → 6. gezielt `src/`-Dateien.
 
 ## 2. Synchronisations-Trigger-Matrix
 | Änderung | Pflicht-Update (im selben PR) |
 | --- | --- |
 | `pub`-API, Features, `HnswHeader`-Format, `Cargo.toml` | `API.md` |
 | Interne Module, Locks, Invarianten, `DEC-xx` | `SPEC.md` |
-| WP-Status, neue Schwachstelle | `PLAN.md` **und** `TASKS.md` |
+| WP-Status, neue Schwachstelle | `PLAN.md` **und** `/TASKS.md` |
 
 ## 3. Harte Regeln
 - **INV-HNSW-SLOT-1 & INV-VEC-ZEROIZE-1:** Slots werden erst nach Rebuild wiederverwendet; gelöschte Vektoren werden sofort genullt.

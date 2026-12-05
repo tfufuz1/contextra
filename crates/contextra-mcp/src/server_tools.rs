@@ -228,7 +228,12 @@ impl McpServer {
                             .await
                             .map_err(McpError::from)?;
                     }
-                    col.insert(id, &vector, Some(meta))
+                    let chunk = contextra::ChunkWrite {
+                        id: id.to_string(),
+                        embedding: Some(vector),
+                        metadata: meta.as_object().cloned().unwrap_or_default(),
+                    };
+                    col.replace_document(id, std::slice::from_ref(&chunk))
                         .await
                         .map_err(McpError::from)?;
 
@@ -267,6 +272,7 @@ impl McpServer {
 
                 let total = chunks.len();
                 let mut inserted_chunk_ids = Vec::new();
+                let mut writes = Vec::with_capacity(total);
                 let mut pending_chunks = 0usize;
 
                 for (i, chunk) in chunks.iter().enumerate() {
@@ -296,31 +302,29 @@ impl McpServer {
                         }
                     }
 
-                    match self.try_embed(&chunk.content).await {
-                        Some(embedding) => {
-                            if let Some(fingerprint) = &self.fingerprint {
-                                col.bind_fingerprint(fingerprint)
-                                    .await
-                                    .map_err(McpError::from)?;
-                            }
-                            col.insert(&chunk_id, &embedding, Some(chunk_meta))
-                                .await
-                                .map_err(McpError::from)?;
-                        }
-                        None => {
-                            let meta = match chunk_meta {
-                                Value::Object(map) => map,
-                                _ => serde_json::Map::new(),
-                            };
-                            col.insert_pending(&chunk_id, meta)
-                                .await
-                                .map_err(McpError::from)?;
-                            pending_chunks += 1;
-                        }
+                    let embedding = self.try_embed(&chunk.content).await;
+                    if embedding.is_none() {
+                        pending_chunks += 1;
                     }
-
-                    inserted_chunk_ids.push(chunk_id);
+                    inserted_chunk_ids.push(chunk_id.clone());
+                    writes.push(contextra::ChunkWrite {
+                        id: chunk_id,
+                        embedding,
+                        metadata: chunk_meta.as_object().cloned().unwrap_or_default(),
+                    });
                 }
+
+                // Erst alles einbetten, dann das Dokument in einer Transaktion ersetzen.
+                if pending_chunks < writes.len() {
+                    if let Some(fingerprint) = &self.fingerprint {
+                        col.bind_fingerprint(fingerprint)
+                            .await
+                            .map_err(McpError::from)?;
+                    }
+                }
+                col.replace_document(id, &writes)
+                    .await
+                    .map_err(McpError::from)?;
 
                 let mut reply = json!({
                     "ok": true,

@@ -2,7 +2,7 @@
 // STAND: 2026-09-30
 // ZWECK: Skalierungs-Benchmark fuer 100.000 Dokumente zur Messung von Einfügerat, Suchlatenz und RSS-Speicher
 
-use contextra_db::{Contextra, ContextraConfig};
+use contextra_engine::{Contextra, ContextraConfig};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;

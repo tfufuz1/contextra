@@ -46,11 +46,11 @@
 
 ## 3. Importe (Externe Abhängigkeiten)
 Gemäß `docs/SPEC.md` §3.1 darf `contextra` (Ring 4) ab `F3.1` (`D-28`) ausschließlich abhängen von:
-`contextra-engine` *(IST noch `contextra-db`)*, `contextra-ports`, `contextra-types`.
+`contextra-engine`, `contextra-ports`, `contextra-types`.
 
 | Import | Wozu | Annahme dieses Crates |
 |---|---|---|
-| `contextra_engine` *(IST `contextra_db`)* | `Contextra`, `ContextraConfig`, `Collection`, `Document`, `SearchResult`, `ProvenanceRecord`, `EmbeddingBackend` | `Contextra::open_with_config` validiert Path/Lock/Recovery; `delete`/`drop_collection`/`compact` folgen `docs/SPEC.md` §5 |
+| `contextra_engine` | `Contextra`, `ContextraConfig`, `Collection`, `Document`, `SearchResult`, `ProvenanceRecord`, `EmbeddingBackend` | `Contextra::open_with_config` validiert Path/Lock/Recovery; `delete`/`drop_collection`/`compact` folgen `docs/SPEC.md` §5 |
 | `contextra_ports` | `IdGen`, `LlmTextGenerator`, `TextEmbeddingEngine`, `DriftStatusProvider`, `BoxFuture` | `Send + Sync`, deterministische IDs über `IdGen` |
 | `contextra_types` | `ContextraError`, `Result`, `DistanceMetric`, `DocId`, `ScoredDocument`, `ScoredEntry`, `DurabilityMode` | `size_of::<ContextraError>() <= 24`; `DurabilityMode::{Synced, Buffered, MemoryOnly}` |
 | `zeroize::Zeroizing` | Sicheres Nullen von Passphrasen im RAM | Zeroize-on-Drop |

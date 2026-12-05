@@ -15,7 +15,7 @@
 //! - **Abhängigkeiten (ausgehend):** Keine internen Workspace-Abhängigkeiten. Externe Crates: `libc` (POSIX),
 //!   `windows-sys` (Win32), `memmap2`, `thiserror`, `tracing`.
 //! - **Eingehende Abhängigkeiten (wer nutzt contextra-sys):**
-//!   - `contextra-db` (Transaktions- und Datenbankverwaltung)
+//!   - `contextra-engine` (Transaktions- und Datenbankverwaltung)
 //!   - `contextra-engine` (Such- und Indexierungs-Engine)
 //!   - `contextra-store` (LSM-Speicher und WAL = Write-Ahead-Log)
 //!   - `contextra-vector` (Vektorindex)

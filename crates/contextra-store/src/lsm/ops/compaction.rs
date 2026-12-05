@@ -233,11 +233,19 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
             .budget_tracking_drift_bytes
             .store(0, std::sync::atomic::Ordering::Relaxed);
 
+        // Ohne offene Leser begrenzt der Stand, den neue Leser registrieren; der Sentinel
+        // `u64::MAX` würde nichts bereinigen (F4). `high_water_seq` kann durch TxEnd-Records
+        // vor `last_applied_seq` liegen und frische Leser fälschlich als veraltet abweisen.
+        let readable_seq = storage
+            .last_applied_seq
+            .load(std::sync::atomic::Ordering::Acquire)
+            .min(high_water_seq);
         let prune_bound = storage
             .tx_buffer
             .min_read_snapshot()
-            .unwrap_or(u64::MAX)
-            .min(storage.snapshot_registry.min_active_seqno());
+            .unwrap_or(readable_seq)
+            .min(storage.snapshot_registry.min_active_seqno())
+            .min(readable_seq);
         if let Some(ref seq_val) = storage.sequence_log_ssi_validator {
             seq_val.prune_through(prune_bound);
         }

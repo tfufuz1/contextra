@@ -10,7 +10,7 @@
 //!
 //! ## Ring-Zugehörigkeit
 //! - **Ring 4 (Fassade)**: Enthält selbst **keine Geschäftslogik**, sondern orchestriert
-//!   ausschließlich die Konfiguration und Übergabe von Parametern an `contextra-db` (Ring 3).
+//!   ausschließlich die Konfiguration und Übergabe von Parametern an `contextra-engine` (Ring 3).
 //!
 //! ## Wichtigste Typen
 //! - [`EncryptionMode`]: Steuert, ob und wie Daten im Ruhezustand (Data-at-Rest) verschlüsselt werden.
@@ -29,7 +29,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use contextra_db::{Contextra, ContextraConfig, EmbeddingBackend, TextEmbeddingEngine};
+use contextra_engine::{Contextra, ContextraConfig, EmbeddingBackend};
+use contextra_ports::TextEmbeddingEngine;
 use contextra_types::error::ContextraError;
 use contextra_types::DistanceMetric;
 use zeroize::Zeroizing;
@@ -62,9 +63,9 @@ pub trait ContextraConfigExt {
     /// Returns `true` if storage encryption is configured with a non-empty passphrase.
     fn is_encrypted(&self) -> bool;
     /// Returns the durable erasure configuration.
-    fn erasure_config(&self) -> &contextra_db::ErasureConfig;
+    fn erasure_config(&self) -> &contextra_engine::erasure::ErasureConfig;
     /// Replaces the durable erasure configuration.
-    fn set_erasure_config(&mut self, config: contextra_db::ErasureConfig);
+    fn set_erasure_config(&mut self, config: contextra_engine::erasure::ErasureConfig);
 }
 
 impl ContextraConfigExt for ContextraConfig {
@@ -74,11 +75,11 @@ impl ContextraConfigExt for ContextraConfig {
             .is_some_and(|pass| !pass.is_empty())
     }
 
-    fn erasure_config(&self) -> &contextra_db::ErasureConfig {
+    fn erasure_config(&self) -> &contextra_engine::erasure::ErasureConfig {
         &self.erasure
     }
 
-    fn set_erasure_config(&mut self, config: contextra_db::ErasureConfig) {
+    fn set_erasure_config(&mut self, config: contextra_engine::erasure::ErasureConfig) {
         self.erasure = config;
     }
 }
@@ -157,7 +158,7 @@ impl ContextraBuilder {
     }
 
     /// Configures durable erasure scheduling.
-    pub fn erasure_config(mut self, config: contextra_db::ErasureConfig) -> Self {
+    pub fn erasure_config(mut self, config: contextra_engine::erasure::ErasureConfig) -> Self {
         self.config.erasure = config;
         self
     }

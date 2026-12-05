@@ -13,7 +13,7 @@ ring = "4"
 [dependencies]
 contextra-types = { workspace = true }
 contextra-ports = { workspace = true }
-contextra-db = { workspace = true }
+contextra-engine = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }

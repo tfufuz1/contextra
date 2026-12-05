@@ -1,12 +1,14 @@
 # TASKS.md — Schrumpfendes Arbeitspaket-Backlog (Contextra)
 
+> **Rev. 9 (2026-12-05, HEAD `ad9f3cd99`):** Neue **Phase V** (vertikale Verschmelzung, `D-66`…`D-76`) vor `F0.3`; `F0.3` geht in `V3` auf. Norm `docs/SPEC.md` §6.9, Herleitung `docs/architektur-neuentscheidung-2026-12-05.md`.
+>
 > **Stand:** 2026-12-03 · **Basis-HEAD:** `b739c6ab0` (Branch `mvcc/wp-03b-registration`) · **Normative Quelle:** `docs/SPEC.md` §11 (MSA v4.0, Phasen `F0`–`F4`, `D-47`), Entscheidungen `docs/ENTSCHEIDUNGEN.md` Rev. 8 (`D-01`…`D-64`) · **Befundquellen:** `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md`, `docs/beratung-produktstrategie-2026-12-03.md` · **Archiv-Übernahmen:** `docs/archiv-extrakt-2026-11-10.md` (Commit `b0ec208dc`)
 >
 > **Pflegeregeln (Anti-Bloat):**
 > 1. Immer **genau ein** Paket bearbeiten; Dateigrenzen des Pakets strikt einhalten (`AGENTS.md` Regel 10).
-> 2. Nach Grün-Lauf von `./scripts/verify.sh` und grünem Paket-Gate das Paket **aus dieser Datei und der Crate-`TASKS.md` entfernen** und als Einzeiler in `PROGRESS.log` protokollieren.
-> 3. Neue Blocker oder entdeckte Bugs zuerst hier bzw. in der Crate-`TASKS.md` als eigenes Paket eintragen, dann Code ändern.
-> 4. **Detail-Spezifikation je Crate:** `crates/<crate>/TASKS.md` (Pakete, Gates) → `crates/<crate>/PLAN.md` (Hintergrund). Diese Datei hält Reihenfolge, Abhängigkeiten und Phasen-Gates.
+> 2. Nach Grün-Lauf von `./scripts/verify.sh` und grünem Paket-Gate das Paket **aus dieser Datei entfernen** (Zeile in der Crate-`PLAN.md` streichen) und als Einzeiler in `PROGRESS.log` protokollieren.
+> 3. Neue Blocker oder entdeckte Bugs zuerst hier als eigenes Paket eintragen (Details als Zeile im Abschnitt „Arbeit“ der Crate-`PLAN.md`), dann Code ändern.
+> 4. **Einziges Backlog.** Es gibt keine Crate-`TASKS.md` mehr. Diese Datei hält Pakete, Reihenfolge, Abhängigkeiten und Phasen-Gates; die Crate-`PLAN.md` hält je Crate die Teilaufgaben mit ID und Gate (Abschnitt „Arbeit“). „**Details:** `crate` `ID`“ verweist dorthin. Frühere Crate-Backlogs: `git show ad9f3cd99:crates/<crate>/TASKS.md`.
 > 5. **Abnahme gegen das Produkt (R-11):** Ein Paket mit Nutzerwirkung gilt erst als fertig, wenn die betroffenen `E2E-*`-Tests (`docs/SPEC.md` §10.4) gegen das Release-Binary **ohne** Testfeatures laufen. **Rot-Probe (R-12):** Jedes neue Gate wird einmal mit absichtlich falschem Code rot gesehen.
 > 6. **Alt-IDs:** `R0.1`…`R4.1` (MSA v3.2) leben als Inhalt der F-Pakete weiter; die Zuordnung steht am Ende dieser Datei.
 >
@@ -19,13 +21,59 @@
 | Bereich | Stand |
 | --- | --- |
 | **Produkt** | **Nicht benutzbar.** `contextra-mcp-server` beendet sich mit jedem Wert von `CONTEXTRA_EMBEDDING_PROVIDER` mit Exit 1 (B1, `crates/contextra-mcp/src/config.rs`). `contextra_delete` löscht nur den Basisschlüssel; Chunks `{id}:chunk:{i}` bleiben auffindbar (B2). Kein Format-Import (kein `contextra-ingest`). |
-| Build | `cargo check --workspace --all-targets --locked` grün (Stand Rev. 7). `contextra-infer-ollama`, `contextra-infer-onnx` sind keine Workspace-Member. |
+| Build | `cargo check --workspace --all-targets --locked` grün (Stand Rev. 7). `contextra-infer-ollama` ist kein Workspace-Member; `contextra-infer-onnx` entfernt (`E-52`). |
 | CI | nur `ubuntu-latest` (`.github/workflows/ci.yml`). |
 | Clippy (`-D warnings`) | rot in `store`, `graph`, `text`, `engine`, `mcp`, `bench`, `db`, `contextra` (Zählung Rev. 7). |
 | Umgesetzt aus Rev. 7 | XXH3-MemTable-Sharding (`769521cd0`; Concurrent Puts 17,8 → 2,89 ms); MVCC `WP-03` A/B (`5e6017a09`, `64753b794`). |
 | Offen aus Rev. 7 | `MFW4`, `bloom_hash_id`, `SealedMap` im Store, `multi_get_at`, `fuse_weighted`, `tokio::join!` im Hybrid-Pfad, `FilterIndex` in der Engine, `DeltaPostingBuffer`, `CsrBase`, `SearchScratch`; `bincode` an 37 Stellen. |
+| **Rev. 9 (HEAD `ad9f3cd99`)** | 4–5 durable Commits je Insert (`A-05`), löschende Kompensation (`A-07`), zwei Sichtbarkeitsuhren (`A-01`), HNSW-Neuaufbau aus JSON bei jedem Öffnen (`A-13`), Vektor-Persistenz unverdrahtet (`A-14`), kein Flat-Pfad (`A-16`); Abhilfe Phase V. |
 | Vorhandene Bausteine | `ModelFingerprint` (`crates/contextra-types/src/model_fingerprint.rs:33`), `ResourceBudget`/`TokenBudget` (`crates/contextra-types/src/types/budget.rs`, Default 2 GiB), `embed_batch` (`crates/contextra-infer-ollama/src/embedding.rs:133`). |
 | Bekannte Messwerte (R1) | `evidence/bench-20261202T011303Z-b792f7f32/`: RRF 2×10k 11,46 ms · SSI 1000 Reads 97 µs · `range_scan` 3,83× `redb` · `mixed` 1,83× · `lsm_open_close` 50,5 ms · SST ungecacht 9,4 µs · Filtered 1 % 809 µs · Hyperedge 515 µs/Kante · `journal_append/append_always_sync` 5,77 ms. |
+
+---
+
+## Phase V — Vertikale Verschmelzung (`D-66`…`D-76`, Erratum `E-50`)
+
+**Warum zuerst:** Ein Insert kostet heute 4–5 `fsync` (`A-05`), der Vektorindex wird bei jedem Öffnen aus JSON neu gebaut (`A-13`), Sichtbarkeit vergleicht zwei verschiedene Uhren (`A-01`), und die Kompensation löscht Daten (`A-07`). Jedes spätere Paket (Dokumentmodell, Löschkern, Filter, ACL, Packer) baut auf Commit, Sequenz und Slot auf. Herleitung: `docs/architektur-neuentscheidung-2026-12-05.md`; Norm: `docs/SPEC.md` §6.9.
+**Pilotpfad (`D-76`, Prüfung Strategiepapier: `docs/architektur-neuentscheidung-2026-12-05.md` §4):** `V0` → `V1` → `V2` → `V3` → `F0.4` (Text/Markdown + minimaler PDF/DOCX-Worker aus `F2.1`) → `F2.3` Packer → `F2.4` ACL + Taint → **Pilot**. `V4`, `V5`, `F3.x` erst danach. LSM bis zum Pilot eingefroren außer Batch-Frame und `CommitSeq` je Batch.
+**Phasen-Gate (bis Pilot, `V0`–`V3`):** B-1 (≤ 1 `fsync` je Commit), T-1/T-6/T-7a grün, `./scripts/verify.sh --workspace --nextest`. **Nach Pilot (`V4`/`V5`):** B-7 (Kaltstart 100k ≤ 1 s), T-13/T-14.
+
+- **[ ] `V0` Rot-Tests der Hypothesen (nur Tests, kein Produktcode)**
+  - **Scope:** `crates/contextra-engine/tests/`, `crates/contextra/tests/`, `crates/contextra-testkit/` (Modell)
+  - **Depends on:** –
+  - **Inhalt:** T-1 Property „jedes Signal liefert zu jedem `s = snapshot_seq()` exakt die Modellmenge; ein nach `s` eingefügtes Dokument belegt keinen Top-k-Platz“ (`A-01`); T-3 Snapshot über Neustart (`A-02`); T-7a gescheitertes Update (Fehler im Graph- oder Text-Commit injiziert) ⇒ alter Zustand in **allen** Signalen (`A-07`); T-7b Committed-Marker scheitert 3× ⇒ nie stilles `Ok` (`A-09`); T-8 zwei Mandanten, Rollback im zweiten (`A-10`); T-13 Neustart-Äquivalenz 200 Anfragen nach `kill -9` (`A-13`); T-14 korruptes Dokument ⇒ kein stilles Auslassen; T-15 `as_of`/TTL gegen Uhrmodell; T-17 gleiche Anfrage 1000× am selben `seq` unter Schreiblast byte-gleich. Messung (kein Gate): `fsync`-Zahl je Insert (`strace -c`), Open-Zeit und RSS-Spitze bei 10k/100k, Anzahl Intent-Keys nach N Inserts.
+  - **Zusatz `PA-24`:** Test, der ohne SSI eine Anomalie auf Dokumentebene zeigt (zwei konkurrierende Upserts/Deletes desselben Dokuments). Bis zum Ergebnis ruht `F1.0`.
+  - **Gate:** Jeder Test rot aus dem benannten Grund **oder** begründet widerlegt; Ergebnis je Hypothese in `KNOWLEDGE.md` (`K-033`…).
+
+- **[ ] `V1` `CommitSeq`, `QueryScope`, Flat-Scan (`D-66`, `D-70`, `D-71`)**
+  - **Scope:** `crates/contextra-types/` (`CommitSeq`, `ChunkSlot`, `QueryScope`), `crates/contextra-ports/src/vector_index.rs` (`search_at`-Default und `search` ohne Sequenz entfernen), `crates/contextra-vector/src/flat/` (neu), `crates/contextra-simd/` (SQ8-Scan-Kernel), Aufrufer in `crates/contextra-engine/`
+  - **Depends on:** `V0`
+  - **Inhalt:** `CommitSeq` und `TxId` ohne Umwandlung; Store gibt `CommitSeq` je Batch aus; alle Lese-APIs nehmen `&QueryScope`; exakter SIMD-Scan über SQ8 + f32-Rescoring `max(2k, 64)`, prüft `allowed` direkt; HNSW als Hintergrund-Beschleuniger: Suche = `HNSW(covered) ∪ Flat(tail)`, Start antwortet flach, bevor der Graph fertig ist; `contextra-rank` geht in `engine/src/search/fusion/` auf (`D-77`), `ProvenanceRecord` nach `types`; RRF-Default `1.0 / 0.65 / 0.35` als **eine** Konstante statt vier Stellen `1/3` (`A-21`: `crates/contextra-engine/src/fusion.rs:21`, `crates/contextra-rank/src/fusion/types.rs:258-260`, `crates/contextra-rank/src/fusion/normalized.rs:191,202`); Arch-Gate „kein `u64::MAX` im Query-Pfad“.
+  - **Gate:** `./scripts/verify.sh --workspace`; B-8 Flat 20k×384 p50 ≤ 1 ms, 1 %-Filter ≤ 150 µs; T-18 Flat gegen Brute Force Recall 1,0.
+
+- **[ ] `V2` `ChunkSlot` und Sichtbarkeitstabelle (`D-68`)**
+  - **Scope:** `crates/contextra-engine/src/collection/` (Slot-Zähler, Sichtbarkeitstabelle), `crates/contextra-vector/src/hnsw/{seq_log,vector_index_impl,types,deletion}.rs`, `crates/contextra-text/src/inverted/`
+  - **Depends on:** `V1`
+  - **Inhalt:** dichte append-only Slots; inhaltsgleiche Chunks behalten beim Ersetzen ihren Slot; `ins_seq`/`ret_seq` je Slot als einzige Sichtbarkeit; HNSW, Flat und Text indizieren über Slots; `seq_log.rs`, `deleted_nodes`, `tbs:` entfernen; Update = neuer Slot + `Retire`.
+  - **Gate:** T-1 grün; T-11 Differenzialtest; T-4 Churn 10⁵: RSS beschränkt, Suche bei 10⁶ Retires ≤ 1,2× frisch (B-2).
+
+- **[ ] `V3` Ein Commit, Dokument-Manifest, binärer Datensatz, Ingest-Bündel (`D-67`, `D-74`, `D-49`; übernimmt `F0.3`)**
+  - **Scope:** `crates/contextra-store/src/{wal,lsm/ops}/` (Batch-Frame = `MFW4`, eine `CommitSeq` je Frame), `crates/contextra-engine/src/{transaction,collection}/`, `crates/contextra-mcp/src/{server_tools,tools_crud}.rs`, `crates/contextra-types/` (Datensatzformat), Fixtures unter `crates/contextra-engine/tests/fixtures/`
+  - **Depends on:** `V2`
+  - **Inhalt:** Vorbereiten → Anhängen (ein `fsync`) → Anwenden → Publizieren (`docs/SPEC.md` §6.9); Rückbau `transaction/{intent,compensating_actions,cleanup,db_transaction_commit,db_transaction_rollback}.rs` und Intent-Recovery; Datensatz `r:{slot}` binär, Text einmal, kein Vektor; Dokument-Manifest mit `chunk_slots`, idempotentes `upsert`; MCP/CLI bündeln bis 64 Dokumente/4 MiB; Migration Alt-Schema (`{id}:chunk:{i}`, JSON-Dokumente, Intent-Keys) einmalig; `contextra-mvcc` → `store/src/txn/`, `contextra-sync` → `store/src/sync.rs` (`D-77`, SSI nur nach `PA-24`).
+  - **Gate:** B-1 ≤ 1 `fsync` je Commit; T-6 Crash je Absturzpunkt; T-7a grün; `E2E-1` grün; Migrationsfixture alt → neu; Ingest ohne Embedding ≥ 2000 Chunks/s (R1).
+
+- **[ ] `V4` Verschmolzener Flush, Segmente, Start ohne Neuaufbau (`D-69`, `D-70`) — nach dem Pilot (`D-76`)**
+  - **Scope:** `crates/contextra-store/src/{manifest,lsm}/` (Manifest-Eintrag mit Segmenten und `applied_seq`), `crates/contextra-vector/src/{persistence,segment}/` (Vektorsegment, HNSW-Snapshot mit `covered`; ungenutzte Persistenzteile löschen), `crates/contextra-text/src/` (Posting-Segmente, Merge), `crates/contextra-engine/src/collection/mod.rs` (`load_index` entfernen), `crates/contextra-checkpoint/` → `crates/contextra-store/src/checkpoint/` (Segmente klonen, `D-77`)
+  - **Depends on:** `V3`
+  - **Inhalt:** ein Flush schreibt SST, Vektor-, Text-Segment, Sichtbarkeitstabelle und optional den HNSW-Snapshot unter einem Manifest-Eintrag; Start = Manifest + `mmap` + WAL-Tail; HNSW-Hintergrundaufbau parallel, Suche bis dahin flach; Prüfsumme je Block lazy (`V-14`); SQ8 Default.
+  - **Gate:** B-7 Kaltstart 100k ≤ 1 s bis erste Antwort; T-13, T-14; Crash-Test je Flush-Schritt; Golden-Fixtures je Segmentformat; Insert-p99 10k vs. 100k ≤ 1,5×.
+
+- **[ ] `V5` Synchrone Index-Traits, Graph-Feature (`D-72`, `D-73`) — nach dem Pilot (`D-76`)**
+  - **Scope:** `crates/contextra-ports/` (Index-Traits), `crates/contextra-{vector,text,graph,engine}/`, `crates/contextra/`, `crates/contextra-cli/`, `Cargo.toml`, `capabilities.toml`
+  - **Depends on:** `V4`
+  - **Inhalt:** `VectorIndex`/`TextIndex`/`GraphIndex` synchron; Rechen-Pool; `rayon::join` für Signale; `block_on` entfernen (`A-18`); `contextra-graph` optional hinter `graph`.
+  - **Gate:** Build und Tests mit/ohne `graph`; Arch-Gate „kein `block_on`/`tokio` in Ring 0“; B-3 zählender Allocator.
 
 ---
 
@@ -37,15 +85,15 @@
 > - `F0.2b-R` Rest aus `F0.2b` (Regel 3): Kompatibilitäts-Fixture mit Datenverzeichnis des Stands `420a6e176`, das der neue Code mit und ohne Embedder öffnet. Offen außerdem: Nachholen läuft nur einmal beim Start; ein während der Sitzung zurückkehrender Provider wird nicht erneut versucht. Scope: `crates/contextra-engine/tests/`, `crates/contextra-mcp/src/degraded.rs`.
 > - `F0.2c` Fingerprint je Collection, `ModelMismatch`. Gate: „Abweichung ⇒ `ModelMismatch`, nichts geschrieben“.
 >   - Befund (2026-12-05): `ContextraError::ModelMismatch` (SPEC R-6) fehlt am HEAD. Scope-Erweiterung `F0.2c`: `crates/contextra-types/src/error{,_dto}.rs`, `crates/contextra-engine/src/collection/`, `crates/contextra-mcp/src/`, `crates/contextra-cli/src/mcp.rs`. Gate zusätzlich: `verify.sh --workspace` (types).
-> - `F0.2d` `infer-onnx`: `ort = "=2.0.0-rc.12"`, `load-dynamic`, Member. Gate: `verify.sh -p contextra-infer-onnx`.
+> - `F0.2d` `infer-onnx`: entfällt, `contextra-infer-onnx` ist entfernt (`E-52`).
 
 - **[ ] `F0.2` Inferenz-Anbindung `contextra-infer-http`, Provider-Fabrik, Fingerprint, degradierter Modus (`D-48`)**
   - **Scope:** `crates/contextra-infer-ollama/` → umbenannt `crates/contextra-infer-http/`, `crates/contextra-infer-onnx/`, `crates/contextra-mcp/src/config.rs`, `crates/contextra-mcp/Cargo.toml`, `crates/contextra-cli/` (nur minimaler Unterbefehl `mcp`, vorgezogen aus `F0.4`, weil `E2E-2` ihn aufruft; Beschluss 2026-12-05), `Cargo.toml` (Member), `capabilities.toml`, `docs/SPEC.md` §3.1 + Anhang A (Regel 2)
   - **Depends on:** `F0.1`
   - **Inhalt:** Umbenennung, Dialekte `ollama` und `openai` (llama.cpp, vLLM, LM Studio, LocalAI); `embed_batch` (Default 32) aus `embedding.rs:133`; Circuit-Breaker bleibt. `futures-util`-Fix; `ort` mit `load-dynamic` statt `download-binaries`. Provider-Fabrik nach Archiv-Muster `contextra-mcp/src/config.rs:17-60` (`available_compiled_providers`, klare Fehlertexte). Fingerprint je Collection über vorhandenes `ModelFingerprint` (`{provider, model, dim, normalize, model_digest?}`); Abweichung ⇒ `ModelMismatch`. Ohne Provider: Start, BM25-only, `degraded: ["vector"]`, Chunks `embedding: pending`, Nachholen beim nächsten Start mit Provider. **Details:** `infer-ollama` `WP-01..04`, `infer-onnx` `WP-01..03`, `tests/arch` `WP-ARCH-02`.
-  - **Gate:** `E2E-2` grün; Test „Fingerprint-Abweichung ⇒ `ModelMismatch`, nichts geschrieben“; `./scripts/verify.sh -p contextra-infer-http -p contextra-infer-onnx -p contextra-mcp`; `cargo tree` zyklenfrei.
+  - **Gate:** `E2E-2` grün; Test „Fingerprint-Abweichung ⇒ `ModelMismatch`, nichts geschrieben“; `./scripts/verify.sh -p contextra-infer-http -p contextra-mcp`; `cargo tree` zyklenfrei.
 
-- **[ ] `F0.3` Dokumentmodell mit atomaren Chunks + Migration (`D-49`)**
+- **[ ] `F0.3` Dokumentmodell mit atomaren Chunks + Migration (`D-49`) — in `V3` aufgegangen (Rev. 9); Inhalt gilt dort mit `ChunkSlot` statt `xxh3`-Chunk-ID**
   - **Scope:** `crates/contextra-engine/src/collection/` (Dokument-API, Manifest), `crates/contextra-mcp/src/{server_tools,tools_crud}.rs`, `crates/contextra-types/` (Schlüsselformat `dm:`), Migrationsfixture unter `crates/contextra-engine/tests/fixtures/`
   - **Depends on:** `F0.1`
   - **Inhalt:** Manifest `t:{tenant}:c:{col}:dm:{doc_key}` (`content_hash`, Chunk-Liste, Quelle, ACL-Labels, Fingerprint, `version`); `insert`/`upsert`/`delete` je Dokument **eine** Transaktion; `upsert` mit gleichem `content_hash` = No-op; Chunk-IDs `xxh3_64(tenant ‖ col ‖ doc_key ‖ chunk_index)` mit Kollisionsprüfung; `contextra_upsert` → `col.upsert()`; einmalige Migration des Alt-Schemas `{id}:chunk:{i}` über `source_id`. **Details:** `engine` (neues WP), `mcp` `WP-02a/03`.
@@ -67,7 +115,7 @@
 
 ## Parallelspur GUI (`D-65`, blockiert F0 nicht)
 
-- **[ ] `G.1` Lesen** — **Scope:** `crates/contextra-gui/`, `crates/contextra-cli/`, `.github/workflows/ci.yml` · **Depends on:** `E7` (Nutzerentscheidung `cargo deny`), `F0.5` · **Details:** `crates/contextra-gui/TASKS.md` · **Gate:** `GUI-A1`, `GUI-A2`.
+- **[ ] `G.1` Lesen** — **Scope:** `crates/contextra-gui/`, `crates/contextra-cli/`, `.github/workflows/ci.yml` · **Depends on:** `E7` (Nutzerentscheidung `cargo deny`), `F0.5` · **Details:** `crates/contextra-gui/PLAN.md` · **Gate:** `GUI-A1`, `GUI-A2`.
 - **[ ] `G.2` Löschen** — **Scope:** `crates/contextra-gui/`, `crates/contextra-engine/src/erasure/` (Dokumentzahl) · **Depends on:** `G.1`, `F0.3`, `F1.2` · **Gate:** `GUI-A3`, `GUI-A4`.
 - `G.3` (Agent-Intents) ist gesperrt bis zum Beschluss `E1`/`E2`.
 
@@ -77,10 +125,10 @@
 
 **Phasen-Gate:** Clippy 0; Crash-Matrix `docs/SPEC.md` §10.3 grün; `deletion_e2e` 3× stabil; `cargo deny` ohne Ausnahme.
 
-- **[ ] `F1.0` MVCC `WP-03` abschließen (`D-40`, Erratum `E-45`) — *laufend auf diesem Branch***
+- **[ ] `F1.0` MVCC `WP-03` abschließen (`D-40`, Erratum `E-45`) — *ruht bis `PA-24` (`V0`); entfällt, wenn SSI gelöscht wird (`D-77`)***
   - **Scope:** `crates/contextra-mvcc/`
   - **Depends on:** –
-  - **Inhalt:** Restteil von `WP-03` (A und B committet: `5e6017a09`, `64753b794`) laut `crates/contextra-mvcc/TASKS.md`.
+  - **Inhalt:** Restteil von `WP-03` (A und B committet: `5e6017a09`, `64753b794`) laut `git show ad9f3cd99:crates/contextra-mvcc/TASKS.md`.
   - **Gate:** `./scripts/verify.sh -p contextra-mvcc`; `loom__mvcc` grün.
 
 - **[ ] `F1.1` Clippy-Nullstand (`G-01`)**
@@ -92,7 +140,7 @@
 - **[ ] `F1.2` Löschkern fertig, `EraseTarget::Document` (`docs/SPEC.md` §5, `D-34`, `P-08`, `M-08`)**
   - **Scope:** `store`, `engine`, `ports`, `types`, `text`, `vector`, `graph`, `contextra`, `testkit`, `mcp/tools_erase.rs`
   - **Depends on:** `F1.1`, `F0.3`
-  - **Inhalt:** `KernelStoreScanner` (`K-51`/`ResolvedScope`), lazy `Journal::open` (≤ 64 KiB), dynamische `expected_layers`; `TextErasure`/`HnswErasure` (Leak-Fix + on-disk Compact-Save/Unlink)/`GraphErasure` in `LayerRegistry`; `drop_collection` crash-resumierbar; `EraseTarget::Document` löst die Chunk-Liste über das Dokument-Manifest auf; Ursache von `test_tdel_1` (60-s-Hang) und `test_tenant_drop_collection_…` per Repro beheben; `INV-FSYNC-1` + `docs/erasure/13-contextra-testkit.md` (oder Verweise entfernen). **Details:** `store` `WP-E0`, `vector` `WP-02`, `text` `WP-02`, `engine` `WP-00b`, `contextra` `WP-03`, `testkit` `WP-TK-02`.
+  - **Inhalt:** `KernelStoreScanner` (`K-51`/`ResolvedScope`), lazy `Journal::open` (≤ 64 KiB), dynamische `expected_layers`; `TextErasure`/`HnswErasure` (Leak-Fix + on-disk Compact-Save/Unlink)/`GraphErasure` in `LayerRegistry` (**Rev. 9:** nach `V4` = Segmente ohne retirierte Slots neu schreiben, Sichtbarkeit über die gemeinsame Tabelle); `drop_collection` crash-resumierbar; `EraseTarget::Document` löst die Chunk-Liste über das Dokument-Manifest auf; Ursache von `test_tdel_1` (60-s-Hang) und `test_tenant_drop_collection_…` per Repro beheben; `INV-FSYNC-1` + `docs/erasure/13-contextra-testkit.md` (oder Verweise entfernen). **Details:** `store` `WP-E0`, `vector` `WP-02`, `text` `WP-02`, `engine` `WP-00b`, `contextra` `WP-03`, `testkit` `WP-TK-02`.
   - **Gate:** `./scripts/verify.sh --workspace --nextest`; `deletion_e2e` 3× stabil.
 
 - **[ ] `F1.3` Fundament `sys`/`types`/`ports`: Fehlervarianten, `FsClass`, Windows (`R-4`, `R-6`, `D-04`, `D-07`, `D-09`, `D-57`)**
@@ -104,7 +152,7 @@
 - **[ ] `F1.4` Store/WAL: `MFW4`, Gap-Regel, ENOSPC, Loom (`B-05`, `B-06`, `D-01`–`D-06`, `D-41`, `D-56`, `D-55`)**
   - **Scope:** `crates/contextra-{store,sync,testkit}/`, `crates/contextra-checkpoint/` (nur Folgeanpassungen)
   - **Depends on:** `F1.3`, `F0.5`
-  - **Inhalt:** Loom-Cfg `contextra_loom` + `SnapshotRegistry`-Handle statt `self: &Arc<Self>`; `MFW4` + Golden-Fixtures + Crash-Tests; Gap-Regel (gültiger Folge-Frame mit lückenloser `seq_no` ⇒ `WalCorruption { segment, offset }`, sonst Torn Tail kürzen); ENOSPC ⇒ `ReadOnlyDegraded` (Reads und `erase` laufen weiter); Flusher-Drain/Poison typisiert; `LeaderCancelGuard` ohne `try_lock`; 19 FAIL + 6 TIMEOUT triagieren. Rev. 7 `store` `WP-P1`: SSTable **V5** mit `bloom_hash_id` (XXH3), Golden-Fixtures V4/V5, Crash-Test. **Details:** `store` `WP-M2`/`WP-P1`, `sync`, `testkit`.
+  - **Inhalt:** Loom-Cfg `contextra_loom` + `SnapshotRegistry`-Handle statt `self: &Arc<Self>`; `MFW4` + Golden-Fixtures + Crash-Tests; Gap-Regel (gültiger Folge-Frame mit lückenloser `seq_no` ⇒ `WalCorruption { segment, offset }`, sonst Torn Tail kürzen); ENOSPC ⇒ `ReadOnlyDegraded` (Reads und `erase` laufen weiter); Flusher-Drain/Poison typisiert; `LeaderCancelGuard` ohne `try_lock`; 19 FAIL + 6 TIMEOUT triagieren. Rev. 7 `store` `WP-P1`: SSTable **V5** mit `bloom_hash_id` (XXH3), Golden-Fixtures V4/V5, Crash-Test. **Rev. 9:** `MFW4` wird in `V3` als typisierter Batch-Frame mit einer `CommitSeq` je Frame gebaut, nicht als reine CRC-Variante von `MFW3`. **Details:** `store` `WP-M2`/`WP-P1`, `sync`, `testkit`.
   - **Gate:** `./scripts/verify.sh -p contextra-store -p contextra-sync --fault --nextest` (Store 3×); Fault-Tests „Bitflip mitten im Segment“ (fail-stop) und „abgeschnittenes Ende“; ENOSPC-Test; `bloom_probe` ≤ 15 ns; `MemTable Concurrent Puts` ≤ 1,8 ms; `loom__{engine,mvcc,store}`, `san__{asan,tsan}__store`, `miri__store__{sb,tb}` 0 failed.
 
 - **[ ] `F1.5` Persistenz-Codecs ohne `bincode`, Checkpoint (`R-7`, `D-08`, `D-38`, `D-45`)**
@@ -152,7 +200,7 @@
 - **[ ] `F2.4` Zugriffsfilter über ACL-Labels (`D-54`)**
   - **Scope:** `crates/contextra-engine/src/{collection,query}/`, `crates/contextra-types/` (`Principal`), `crates/contextra-mcp/src/config.rs` (Principal aus Startkonfiguration)
   - **Depends on:** `F0.3`
-  - **Inhalt:** `acl_labels` (≤ 32) im Dokument-Manifest, `Principal { labels }` je Anfrage, Bitmap je Label (`RoaringBitmap`), Filter vor dem Ranking und erneut bei der Hydration; dokumentierte Grenze BM25-Statistik je Collection.
+  - **Inhalt:** `acl_labels` (≤ 32) im Dokument-Manifest, `Principal { labels }` je Anfrage, Bitmap je Label (`RoaringBitmap`), Filter vor dem Ranking und erneut bei der Hydration; dokumentierte Grenze BM25-Statistik je Collection. **Rev. 9 (`D-71`):** Bitmaps über `ChunkSlot` in `QueryScope`; zusätzlich Taint-Bitmap: der vorhandene Injection-Wächter (`crates/contextra-mcp/src/prompt_injection/`) läuft **beim Ingest** und setzt das Taint-Bit, MCP-Modus `privileged` schließt markierte Chunks vor dem Ranking aus (Test T-20); G1-Löschjobs als Bitmap.
   - **Gate:** Property-Test: kein Treffer, Packer-Block oder `get` ohne passendes Label.
 
 - **[ ] `F2.5` Eval-Suite, Goldsets, RRF-Kalibrierung, Dogfooding (`D-59`, `P-09`, `M-06`)**
@@ -167,10 +215,10 @@
 
 **Phasen-Gate:** Benchmark-Gates `docs/SPEC.md` §10.2 auf R1 (Criterion, CV < 15 %), RSS-Gate, Eval-Grenzen gehalten.
 
-- **[ ] `F3.1` `contextra-db` auflösen, Keyspace (`D-28`, `D-37`, `G-02`)**
+- **[ ] `F3.1` Keyspace (`D-37`, `G-02`); `contextra-db` ist entfernt (`E-52`)**
   - **Scope:** `crates/contextra-{db,engine,types}/`, `crates/contextra/`, `Cargo.toml`, `capabilities.toml`, `docs/SPEC.md` §3.1 + Anhang A
   - **Depends on:** `F1.2`
-  - **Inhalt:** `contextra-db` auflösen (45 Tests triagieren, 13–14 rote beheben); `TenantId::DEFAULT = TenantId(1)` + crash-sichere Keyspace-Migration `t:0:`→`t:1:`; `AutoExtractionState` je Collection, Default `Off` (`D-64`); atomares `relate_*` (Feature `graph`); `types_bench` real; `.panic-baseline.json`-Ratchet. **Details:** `db` `WP-DB-01..03`, `types` `WP-05`, `contextra` `WP-05`, `engine` `WP-06/08`.
+  - **Inhalt:** `contextra-db` entfernt (`E-52`; Tests nur in Git-Historie `ad9f3cd99`); `TenantId::DEFAULT = TenantId(1)` + crash-sichere Keyspace-Migration `t:0:`→`t:1:`; `AutoExtractionState` je Collection, Default `Off` (`D-64`); atomares `relate_*` (Feature `graph`); `types_bench` real; `.panic-baseline.json`-Ratchet. **Details:** `db` `WP-DB-01..03`, `types` `WP-05`, `contextra` `WP-05`, `engine` `WP-06/08`.
   - **Gate:** `./scripts/verify.sh --workspace --nextest`; `tests/arch` grün; Migrationsfixture + Crash-Test.
 
 - **[ ] `F3.2` Store-Lesepfad und Scans (`D-05`, `D-40`, `D-42`, `S-05`, `P-11`, `P-13`, `P-15`)**
@@ -185,13 +233,13 @@
   - **Inhalt:** `fuse_weighted` über `DocId` (sort-merge, `select_nth_unstable`), Defaults `60 / 1.0 / 0.65 / 0.35` als eine Konstante, kalibrierbar; `tokio::join!(vector, text)`; Kandidatenpool `max(4·k, 50)`; RAM-`FilterIndex` (`RoaringBitmap`, nutzt die ACL-Bitmaps aus `F2.4`); `PinGuard`; genau 1× Hydration via `multi_get_at`; `supersedes` snapshot-treu unter demselben `seq`; `BestEffortDegrade` (Default, `degraded`-Feld), `FailFast`, `RequirePrimarySignal`; `AtomicU64`-Zähler. **Details:** `rank` `WP-RK-04`/`WP-RK-05`, `engine` `WP-11/12/13/14/15`.
   - **Gate:** RRF 2×10k ≤ 600 µs; `hybrid_query_bench` p50 ≤ 2 ms, p99 ≤ 8 ms, ≤ 256 KiB/Query @ 100k × 384; Stdio-Overhead `contextra_search` p50 ≤ 0,5 ms, p99 ≤ 2 ms (`mcp` `WP-05`); Eval-Grenzen gehalten; `stress__{contextra,engine}`, `san__tsan__engine` 0 rot.
 
-- **[ ] `F3.4` Vektor: Flat/HNSW adaptiv, lesender Suchpfad, Delete-and-Backfill, gefilterte Ausführung (`D-53`, `D-43`, `D-64`, `P-02`, `P-05`, `P-06`, `P-16`)**
+- **[ ] `F3.4` Vektor: Flat/HNSW adaptiv, lesender Suchpfad, Delete-and-Backfill, gefilterte Ausführung (`D-53`, `D-43`, `D-64`, `P-02`, `P-05`, `P-06`, `P-16`)** — *Rev. 9: Flat-Scan in `V1`, Segmente und Kaltstart in `V4`; hier verbleiben ACORN-Ausführungsarten, Delete-and-Backfill, `SearchScratch`, Recall-Gates.*
   - **Scope:** `crates/contextra-{vector,simd}/`
   - **Depends on:** `F1.3`
   - **Inhalt:** Flat-Scan über SQ8 + f32-Rescoring unter `flat_threshold = 20 000`, Hintergrundaufbau beim Übergang, Rückfall bei `compact()` < 50 %; Ausführungsarten A/B/C mit Laufzeit-Fallback B → A; Delete-and-Backfill (2-Hop-Kandidaten, Diversitäts-Heuristik, deterministische Entry-Point-Nachfolge) als Standard statt `partial_rebuild`; Telemetrie gesampelt/`try_write`, Epoch-`VisitedSet`, `SearchScratch`; fusioniertes `all_finite` (Scalar/AVX2/AVX-512/NEON); 2 Mmap-Tests (Ursache klären); `KernelTable` `pub(crate)`; geclusterte Recall-Datensätze. **Details:** `vector` `WP-06`, `simd` `WP-02/03/04`, `INV-SIMD-FUSED-2`.
   - **Gate:** Flat 20k×384 p50 ≤ 1 ms; Filtered 1 % ≤ 150 µs; Recall@10 ≥ 0,95 geclustert (`ef = 64`), ≥ 0,93 nach 50 % Löschung **ohne** Neuaufbau; `search_k10` p50 ≤ 150 µs, 8 Threads ≥ 5,5×; `compute_distance` ≤ 1,2× `simd_auto`; Kaltstart ≤ 1 s bei 100k Chunks.
 
-- **[ ] `F3.5` Text: Skalierung, Korrektheit, `heading_path`-Feld (`P-07`, `R-02`, `D-45`, `D-64`)**
+- **[ ] `F3.5` Text: Skalierung, Korrektheit, `heading_path`-Feld (`P-07`, `R-02`, `D-45`, `D-64`)** — *Rev. 9: `DeltaPostingBuffer`/`TombstoneSet`/`plb:`-Fixes entfallen durch Segmentmodell (`V2`/`V4`); hier verbleiben Analyzer, Compound-Splitter, Feldgewichte, Segment-Merge-Tuning.*
   - **Scope:** `crates/contextra-text/`
   - **Depends on:** `F1.5`
   - **Inhalt:** `'0'`-Prefix-Bug (Repro zuerst), In-RAM-`TombstoneSet`, `DeltaPostingBuffer`, SIEVE-Cache, `docid-128`, Compound-Splitter je Komponente + ≥ 500-Golden; BM25-Feldgewichte Body 1,0 / `heading_path` 2,0 / Titel 2,0. **Details:** `text` `WP-04/06/07/08/09`.
@@ -206,7 +254,7 @@
 - **[ ] `F3.7` Graph hinter Feature (`D-58`, `P-03`, `P-04`, `D-45`) — *blockiert 1.0 nicht***
   - **Scope:** `crates/contextra-graph/`, Feature-Verdrahtung in `crates/contextra/` und `crates/contextra-cli/`
   - **Depends on:** `F1.1`
-  - **Inhalt:** Feature `graph`, Default aus; `SUPERSEDES` bleibt Dokument-Metadatum. Für das Einschalten: `CsrBase` + `GraphDelta` + `GraphWriterState`, Zero-Copy-`SnapshotGraphView`, 0 `.expect()` in `cow.rs`, 3 Release-FAILs + 1 TIMEOUT, TSan-Races; Codecs `CGE3`/`CGP3`/`CGH3` ohne `bincode`. **Details:** `graph` `R2.3a-1..4` (in `crates/contextra-graph/TASKS.md` als `F3.7-1..4`).
+  - **Inhalt:** Feature `graph`, Default aus; `SUPERSEDES` bleibt Dokument-Metadatum. Für das Einschalten: `CsrBase` + `GraphDelta` + `GraphWriterState`, Zero-Copy-`SnapshotGraphView`, 0 `.expect()` in `cow.rs`, 3 Release-FAILs + 1 TIMEOUT, TSan-Races; Codecs `CGE3`/`CGP3`/`CGH3` ohne `bincode`. **Details:** `graph` `R2.3a-1..4` (in `crates/contextra-graph/PLAN.md` als `F3.7-1..4`).
   - **Gate:** Build und Tests mit und ohne Feature. Einschalten nur bei: binär ≤ 1,5 µs/Kante, Hyperedge ≤ 5 µs/Kante, `5k/15k` vs. `1k/3k` ≤ 6×, `scale_100k` ≤ 4 GiB RSS, `stress__graph`/`san__tsan__graph` 0 rot **und** +0,02 nDCG@10.
 
 ---
@@ -241,4 +289,4 @@
 
 **Entscheidung → Paket:** `D-48` → F0.2/F0.4 · `D-49` → F0.3 · `D-50` → F0.4/F2.1 · `D-51` → F2.2 · `D-52` → F2.3 · `D-53` → F3.4 · `D-54` → F2.4 · `D-55` → F1.4/F3.6 · `D-56` → F1.4 · `D-57` → F0.5/F1.3 · `D-58` → F3.7 · `D-59` → F2.5 · `D-63` → F1.6 · `D-64` → F1.7/F3.4/F3.5. *Erledigt:* `B-01`, `B-02`, `B-03`, `D-02`, `P-10`, `D-41` (MemTable-Teil).
 
-> **Befund (2026-12-05) `DB-TEST-1`:** `verify.sh --workspace` ist schon auf `420a6e176` rot: `contextra-db --lib` `tests::test_drop_removes_all_data` (`lib.rs:631`, `Erased` beim Neuanlegen nach `drop_collection`) und `tests::test_stats_live_data_and_weak_reference_lifecycle` (`lib.rs:403`). Scope: `crates/contextra-db/`, `crates/contextra-engine/src/contextra_impl/collections.rs`.
+> **Befund (2026-12-05) `DB-TEST-1` — gegenstandslos, `contextra-db` entfernt (`E-52`):** `verify.sh --workspace` ist schon auf `420a6e176` rot: `contextra-db --lib` `tests::test_drop_removes_all_data` (`lib.rs:631`, `Erased` beim Neuanlegen nach `drop_collection`) und `tests::test_stats_live_data_and_weak_reference_lifecycle` (`lib.rs:403`). Scope: `crates/contextra-db/`, `crates/contextra-engine/src/contextra_impl/collections.rs`.

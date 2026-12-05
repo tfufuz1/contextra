@@ -96,7 +96,7 @@ pub use collection::maintenance::PercolationConfig;
 pub use collection::maintenance::PercolationResult;
 #[cfg(not(loom))]
 pub use collection::query_builder::{HybridQueryBuilder, SearchStrategy, SignalWeights};
-pub use collection::{Collection, CollectionConfig};
+pub use collection::{ChunkWrite, Collection, CollectionConfig};
 pub use contextra_checkpoint;
 pub use contextra_text::Language;
 #[cfg(not(loom))]
