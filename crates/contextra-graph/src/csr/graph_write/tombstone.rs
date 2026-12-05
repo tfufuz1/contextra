@@ -75,41 +75,8 @@ impl CsrGraph {
         updated.tx_valid_to = Some(wal_tx);
         let updated_arc = std::sync::Arc::new(updated);
 
-        if let Some(doc_id) = updated_arc.source_doc_id {
-            let d2h = std::sync::Arc::make_mut(&mut inner_ptr.doc_to_hyperedges);
-            if let Some(set) = d2h.get_mut(&doc_id) {
-                set.remove(&id);
-                if set.is_empty() {
-                    d2h.remove(&doc_id);
-                }
-            }
-        }
-
-        {
-            let hidx = std::sync::Arc::make_mut(&mut inner_ptr.hyperedge_index);
-            for participant in updated_arc.participants.iter() {
-                if let Some(set) = hidx.get_mut(&participant.entity) {
-                    set.remove(&id);
-                    if set.is_empty() {
-                        hidx.remove(&participant.entity);
-                    }
-                }
-            }
-        }
-
-        if !updated_arc.child_edge_ids.is_empty() {
-            let c2p = std::sync::Arc::make_mut(&mut inner_ptr.child_to_parents);
-            for &child_id in updated_arc.child_edge_ids.iter() {
-                if let Some(set) = c2p.get_mut(&child_id) {
-                    set.remove(&id);
-                    if set.is_empty() {
-                        c2p.remove(&child_id);
-                    }
-                }
-            }
-        }
-
-        std::sync::Arc::make_mut(&mut inner_ptr.hyperedges).insert(id, updated_arc);
+        inner_ptr.unindex_hyperedge(&updated_arc);
+        inner_ptr.hyperedges.insert(id, updated_arc);
 
         true
     }

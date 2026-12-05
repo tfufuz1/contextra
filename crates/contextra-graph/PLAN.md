@@ -31,6 +31,7 @@ CSR-Graph, PPR und Hyperedges als optionale RAM-Sicht. Ohne Feature `graph` exis
 | `F3.7-1` | Zero-Panic `cow.rs`, Rest von (2) | `rg '\.expect\('` = 0 |
 | `F3.7-2` | `CsrBase` + `GraphDelta` + `GraphWriterState`; direktes `add_edge` nicht O(deg²) | `hyperedge_2ary_insert` ≤ 6× (Ist 33,1×) |
 | `F3.7-4` | binär ≤ 1,5 µs/Kante, Hyperedge ≤ 5 µs, Lookup ≤ 100 ns | Criterion, CV < 15 % |
+| `N9-GRAPH-3` | Hyperkanten-Mutation ohne Map-Kopie: `hyperedges`, `doc_to_hyperedges`, `hyperedge_index`, `child_to_parents` als `CowShardMap`/`CowSetMap` (`csr/inner/cow_map.rs`), 64×64 Shard-Arcs mit `BTreeMap`-Shards im Stil von `cow.rs`; Satz-Werte als `Arc<BTreeSet>`. Entwurf: `InnerWriteGuard::drop` veröffentlicht je Mutation einen `GraphInner`-Klon, der die Maps per `Arc` teilt, daher kopierte jedes `Arc::make_mut` die ganze Map (O(E+N)); mit Shard-Arcs kopiert `make_mut` nur zwei 64er-Pointer-Arrays und einen Shard (O(E/4096)), Snapshot-Klon bleibt 2×64 `Arc`-Klone. `BTreeMap`/`BTreeSet` machen die Iterationsreihenfolge deterministisch (`clippy.toml`). Persistenzformat unverändert. | `benches/hyperedge_insert_scaling.rs`: (5k,15k) ≤ 2× (1k,3k); Binär ≤ +10 %; Differenz-, Isolations-, Allokationstest |
 | `F3.7-3` | TSan-Befunde `cascade.rs`, `graph_index_tests` | `san__tsan__graph` 0 FAIL |
 | `F3.7` | LE-Codecs als Manifest-Segment (`V4`) | Roundtrip, Korruption, Rebuild |
 | `P0-G` | Panic-Fläche 587 → 0, Loom Writer↔Snapshot | `zero_panic_analyzer`, `loom__graph` |
