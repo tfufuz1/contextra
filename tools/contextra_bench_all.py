@@ -2059,6 +2059,11 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
                           env={"_SCALE_OUT": str(sj)}, dep="harness_cli_probe", cargo=False, post=post_scale, crate="bench",
                           mem_mb=mem, note=f"Einfuegerate, Such-Perzentile und RSS bis {docs} Dok., dim {dim}, Speicherlimit"))
 
+    # ---- stress: Release-Binary fuer e2e (target/release/contextra) vorab bauen ----
+    S.append(Step("build", "build__contextra_bin",
+                  ["cargo", "build", "--release", "-p", "contextra-cli", "--bin", "contextra", "--locked"],
+                  timeout=7200, dep="cargo_fetch"))
+
     # ---- stress: Kern-Crates zuerst ----
     def prio(c: str) -> tuple:
         s = short(c)

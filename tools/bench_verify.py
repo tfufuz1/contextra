@@ -444,6 +444,12 @@ def main() -> int:
         # 3. STRESS SUITE
         if "stress" in suites:
             print("=== Suite: stress ===")
+            # Release-Binary fuer contextra-e2e (target/release/contextra) vorab bauen
+            bin_cmd = ["cargo", "build", "--release", "-p", "contextra-cli", "--bin", "contextra", "--locked"]
+            bin_log = "logs/stress_build_contextra_bin.log"
+            with open(outdir / bin_log, "w", encoding="utf-8") as fh:
+                rb_bin = run_proc_monitored(bin_cmd, root, env, fh, 3600, sample_sensors=False)
+            _record({"schritt": "build__contextra_bin", "gruppe": "build", "status": "PASS" if rb_bin.rc == 0 and not rb_bin.timeout else ("TIMEOUT" if rb_bin.timeout else "FAIL"), "rc": rb_bin.rc, "sekunden": 0.0, "rss_mb": round(rb_bin.rss_mb, 1), "detail": "Release-Binary contextra fuer e2e", "log": bin_log})
             stress_runs = args.stress_runs if args.stress_runs is not None else (1 if args.profil == "smoke" else (2 if args.profil == "laptop" else 3))
             for c in sel_crates:
                 sc = short_crate_name(c)
