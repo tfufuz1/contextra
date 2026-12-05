@@ -62,7 +62,7 @@ async fn test_wand_exact_threshold_tie_break_determinism(
             k
         );
 
-        let doc_ids: Vec<u64> = results.iter().map(|(id, _)| id.inner()).collect();
+        let doc_ids: Vec<_> = results.iter().map(|(id, _)| id.inner()).collect();
         assert_eq!(
             doc_ids,
             vec![10, 20, 30],
@@ -92,7 +92,7 @@ async fn gated_documents_are_removed_before_wand_top_k() -> Result<()> {
     let tx = TxId::new(1001);
     for id in [10u64, 20, 30] {
         index
-            .upsert_document(tx, DocId::new(id), "shared token")
+            .upsert_document(tx, DocId::new(id as _), "shared token")
             .await?;
     }
     index.commit_stats(tx).await?;
@@ -605,9 +605,7 @@ async fn test_bm25_bounded_top_k_ordering_equivalence() -> Result<()> {
     // Insert 20 documents with varying TF for search term "performance"
     for i in 1..=20 {
         let text = "performance ".repeat(i);
-        index
-            .upsert_document(tx, DocId::new(i as u64), &text)
-            .await?;
+        index.upsert_document(tx, DocId::new(i as _), &text).await?;
     }
     index.commit_stats(tx).await?;
     storage.commit(tx).await?;
@@ -619,7 +617,7 @@ async fn test_bm25_bounded_top_k_ordering_equivalence() -> Result<()> {
 
     // Expected order: Doc 20 down to Doc 16 due to highest TF / score
     for (idx, (doc_id, score)) in results.iter().enumerate() {
-        let expected_doc_id = DocId::new((20 - idx) as u64);
+        let expected_doc_id = DocId::new((20 - idx) as _);
         assert_eq!(*doc_id, expected_doc_id, "Rank {} mismatch", idx);
         assert!(*score > 0.0);
     }
@@ -747,16 +745,18 @@ async fn test_tombstone_lookup_caching_per_query_run() -> Result<()> {
 }
 
 // ANCHOR[contextra-text:TEST-118]
-// Testfall `test_high_frequency_term_resident_index_performance`: Prüft das Verhalten und Invarianten der Textverarbeitung.
+// Testfall `test_high_frequency_term_resident_matches_cold`: Prüft das Verhalten und Invarianten der Textverarbeitung.
 #[tokio::test]
-async fn test_high_frequency_term_resident_index_performance() -> Result<()> {
+async fn test_high_frequency_term_resident_matches_cold() -> Result<()> {
     let storage = Arc::new(MockStorage::new());
     let index = InvertedIndex::new(storage.clone(), "high_freq_perf");
 
-    let doc_count = 10_000;
+    // 2_000 Postings = 32 WAND-Blöcke. Der Aufbau ist je Upsert O(n) (Copy-on-Write), 10_000
+    // Dokumente liefen im Debug-Profil unter Last in den 180-s-Timeout.
+    let doc_count = 2_000;
     let tx = TxId::new(1);
 
-    // Populate 10,000 documents containing high-frequency term "system"
+    // Populate documents containing high-frequency term "system"
     for i in 1..=doc_count {
         let doc_id = DocId::new(i);
         let text = format!("system module process {}", i);

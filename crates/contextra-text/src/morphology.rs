@@ -15,11 +15,9 @@
 //! - Normalisierung von Umlauten (`ä -> ae`, `ö -> oe`, `ü -> ue`, `ß -> ss`).
 //! - Zerlegung deutscher Mehrwortzusammensetzungen (Komposita) wie *Bundesverfassungsgericht*
 //!   mittels Präfixbaum (Trie) und dynamischer Programmierung (DP).
-//! - Verwaltung deutscher Stoppwortlisten und Messung von Token-Expansionsraten.
+//! - Verwaltung deutscher Stoppwortlisten.
 
 mod compound_splitter;
-mod metrics;
-mod passthrough;
 mod stopwords;
 mod trie;
 
@@ -27,7 +25,5 @@ mod trie;
 mod tests;
 
 pub use compound_splitter::{GermanCompoundSplitter, MorphologicalTokenizer};
-pub use metrics::TokenReductionMetrics;
-pub use passthrough::PassthroughTokenizer;
-pub use stopwords::{get_german_stopwords, is_german_stopword, normalize_umlauts};
-pub use trie::{FlatTrie, Trie, TrieNode};
+pub use stopwords::{get_german_stopwords, normalize_umlauts};
+pub use trie::FlatTrie;

@@ -26,6 +26,8 @@
 
 ## §2 Offene Arbeitspakete
 
+> 2026-12-05: Clippy ist in allen vier Feature-Sätzen grün, `docid-128` kompiliert und testet grün, die Fuzz-Targets bauen (`cargo check` in `fuzz/`). Die §1-Zeilen zu Clippy, `docid-128` und Fuzz sind damit überholt. Die übrigen Befunde wurden nicht erneut geprüft.
+
 - [ ] **`WP-01` (`F0.5`/`F1.1`) — Clippy-Nullstand + Fuzz-Manifest**
   - **Findings:** `G-01`, `B-04` · **Scope:** `src/**`, `tests/**`, `fuzz/Cargo.toml`
   - **Spezifikation:** (1) `indexing_slicing` → `get()`/`chunks_exact`/`split_at_checked` mit `TextError`-Pfad; (2) `HashMap`/`HashSet` (25 Stellen) → `BTreeMap`/`BTreeSet` (Determinismus `R-3`); (3) Truncation-Casts (`as u32`/`as usize`) → `try_from` + Fehler; (4) doppeltes Attribut entfernen; (5) **`fuzz/Cargo.toml`:** `[lints] workspace = true` durch explizite `[lints.rust]`/`[lints.clippy]`-Tabellen ersetzen **oder** `[workspace.lints]` im Fuzz-Workspace spiegeln; Verifikation `cargo +nightly fuzz build` für `fuzz_bm25_tokenize`, `fuzz_tokenizer_smoke`.

@@ -7,8 +7,7 @@ pub mod communities;
 pub mod pagerank;
 pub mod path_rag;
 
-use crate::GraphIndexExt;
-use contextra_types::{EntityId, Result, TxId};
+use contextra_types::{EntityId, Result};
 
 use super::graph_write::CsrGraph;
 
@@ -158,9 +157,5 @@ impl CsrGraph {
         inner.targets.len()
             + inner.pending_edge_count
             + inner.staged_edges.values().map(|v| v.len()).sum::<usize>()
-    }
-
-    pub async fn remove_entity(&self, tx: TxId, entity: EntityId) -> Result<()> {
-        GraphIndexExt::remove_entity(self, tx, entity).await
     }
 }

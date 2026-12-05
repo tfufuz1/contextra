@@ -1,4 +1,3 @@
 [crates.contextra-graph]
 klasse = "A"
-may_depend_on = []          # Soll nach Abschluss dieses Auftrags (interne Crates, nur Namen)
-transitional = ["types-compat", "ports-compat"]  # Features/Kanten mit internen Deps, Entfernung in Welle 6
+may_depend_on = ["contextra-ports", "contextra-types"]

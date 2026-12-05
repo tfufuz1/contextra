@@ -151,22 +151,11 @@ impl DefaultTokenizer {
         let _ = get_protected_regex()?;
         Ok(Self)
     }
-
-    // ANCHOR[contextra-text:TOK-006]
-    /// Konstruiert einen `DefaultTokenizer`.
-    #[deprecated(
-        since = "0.1.0",
-        note = "Use DefaultTokenizer::try_new() instead for fallible initialization"
-    )]
-    pub fn new() -> Self {
-        Self::try_new().unwrap_or(Self)
-    }
 }
 
 impl Default for DefaultTokenizer {
     fn default() -> Self {
-        #[allow(deprecated)]
-        Self::new()
+        Self
     }
 }
 
@@ -215,24 +204,13 @@ impl GermanMorphTokenizer {
             splitter: get_shared_splitter(),
         })
     }
-
-    // ANCHOR[contextra-text:TOK-010]
-    /// Erzeugt einen deutschen Tokenizer mit geteiltem Standard-Splitter.
-    #[deprecated(
-        since = "0.1.0",
-        note = "Use GermanMorphTokenizer::try_new() instead for fallible initialization"
-    )]
-    pub fn new() -> Self {
-        Self::try_new().unwrap_or_else(|_| Self {
-            splitter: get_shared_splitter(),
-        })
-    }
 }
 
 impl Default for GermanMorphTokenizer {
     fn default() -> Self {
-        #[allow(deprecated)]
-        Self::new()
+        Self {
+            splitter: get_shared_splitter(),
+        }
     }
 }
 

@@ -581,6 +581,7 @@ async fn test_suspicious_txid_does_not_silently_overwrite() {
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-BASIC-TESTS-015]
+#[cfg(debug_assertions)]
 #[tokio::test]
 #[should_panic(expected = "AGT-GRAPH-001")]
 async fn test_wallclock_txid_debug_assert_panics() {
@@ -600,6 +601,7 @@ async fn test_wallclock_txid_debug_assert_panics() {
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-BASIC-TESTS-016]
+#[cfg(debug_assertions)]
 #[tokio::test]
 #[should_panic(expected = "AGT-GRAPH-001")]
 async fn test_sentinel_txid_zero_debug_assert_panics() {
@@ -614,6 +616,23 @@ async fn test_sentinel_txid_zero_debug_assert_panics() {
             Entity::new(EntityId::new(101), "SentinelEntity", "Type"),
         )
         .await;
+}
+
+/// Gegenstück zu den beiden Panic-Tests: Ohne `debug_assertions` wird nur gewarnt.
+#[cfg(not(debug_assertions))]
+#[tokio::test]
+async fn test_suspicious_txid_is_accepted_in_release() {
+    let graph = CsrGraph::new();
+    for (tx, id) in [
+        (TxId::new(1_700_000_000_000_000_000), 100),
+        (TxId::INVALID, 101),
+    ] {
+        assert!(is_suspicious_tx_id(tx));
+        graph
+            .add_entity(tx, Entity::new(EntityId::new(id), "E", "Type"))
+            .await
+            .unwrap();
+    }
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-BASIC-TESTS-017]

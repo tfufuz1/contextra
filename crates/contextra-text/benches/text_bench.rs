@@ -1,7 +1,54 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+use contextra_ports::TextIndex;
 use contextra_text::bm25::BM25;
+use contextra_text::inverted::{InvertedIndex, Language};
 use contextra_text::tokenizer::{DefaultTokenizer, GermanMorphTokenizer, Tokenizer};
-use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use contextra_types::{DocId, TxId};
+use criterion::{black_box, criterion_group, criterion_main, BatchSize, Criterion};
+use std::sync::Arc;
+
+#[path = "../tests/support/fast_ram_storage.rs"]
+mod fast_ram_storage;
+use fast_ram_storage::FastRamStorage;
+
+const CORPUS: u64 = 200;
+
+/// Baut den produktiven Indexpfad über einem In-RAM-Speicher (keine Persistenzkosten).
+fn build_index() -> InvertedIndex<FastRamStorage> {
+    let index = InvertedIndex::new_with_language(
+        Arc::new(FastRamStorage::new()),
+        "bench",
+        Language::German,
+    );
+    futures::executor::block_on(async {
+        for i in 1..=CORPUS {
+            let text = format!(
+                "Dokument {i}: Der Arbeitsvertrag regelt Gehalt und Datenschutzrichtlinie."
+            );
+            let tx = TxId::new(i);
+            index
+                .insert(tx, DocId::new(i as _), &text)
+                .await
+                .expect("insert");
+            index.commit(tx).await.expect("commit");
+        }
+    });
+    index
+}
+
+fn bench_inverted_index(c: &mut Criterion) {
+    c.bench_function("inverted_index_insert_commit_200_docs", |b| {
+        b.iter_batched(|| (), |()| build_index(), BatchSize::PerIteration);
+    });
+
+    let index = build_index();
+    let query = "Arbeitsvertrag Datenschutzrichtlinie";
+    let hits = futures::executor::block_on(index.search(query, 10)).expect("search");
+    assert_eq!(hits.len(), 10, "Benchmark-Query muss Treffer liefern");
+    c.bench_function("inverted_index_search_top10_200_docs", |b| {
+        b.iter(|| futures::executor::block_on(index.search(black_box(query), 10)));
+    });
+}
 
 fn bench_tokenizer(c: &mut Criterion) {
     let default_tok = DefaultTokenizer;
@@ -38,7 +85,8 @@ criterion_group!(
     benches,
     bench_tokenizer,
     bench_bm25_scoring,
-    bench_analyzer_pipeline
+    bench_analyzer_pipeline,
+    bench_inverted_index
 );
 criterion_main!(benches);
 

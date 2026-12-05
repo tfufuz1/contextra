@@ -30,7 +30,7 @@ fn test_posting_single_and_multiblock_roundtrip() {
         curr_doc_id += u64::try_from(i % 7 + 1).expect("fits u64");
         let tf = u32::try_from((i % 15) + 1).expect("fits u32");
         let doc_len = u32::try_from(20 + (i % 80)).expect("fits u32");
-        postings.push(Posting::new(DocId::new(curr_doc_id), tf, doc_len));
+        postings.push(Posting::new(DocId::new(curr_doc_id as _), tf, doc_len));
     }
 
     let list = PostingList::new(postings);
@@ -124,6 +124,8 @@ fn test_posting_defensive_declared_count_exceeds_buffer() {
     );
 }
 
+// 64-Bit-Grenze; das 128-Bit-Pendant steht in `test_v2_roundtrip_beyond_u64`.
+#[cfg(not(feature = "docid-128"))]
 #[test]
 fn test_posting_defensive_doc_id_overflow() {
     // First doc_id u64::MAX, second doc_id delta 1 -> overflow
@@ -144,4 +146,49 @@ fn test_posting_defensive_doc_id_overflow() {
 
     let res = PostingList::decode_compact(&buf);
     assert!(res.is_err(), "DocId overflow must fail closed");
+}
+
+/// Golden-Bytes des V2-Formats: gelten unverändert mit und ohne `docid-128`.
+#[test]
+fn test_v2_golden_bytes_are_feature_independent() {
+    let list = PostingList::empty()
+        .upsert(Posting::new(DocId::new(5), 2, 10))
+        .upsert(Posting::new(DocId::new(300), 1, 7));
+    let golden: &[u8] = &[b'P', b'L', 2, 0, 2, 5, 2, 10, 0xa7, 0x02, 1, 7];
+    assert_eq!(list.encode_compact().expect("encode"), golden);
+    assert_eq!(
+        PostingList::decode_compact(golden)
+            .expect("decode")
+            .as_slice(),
+        list.as_slice()
+    );
+}
+
+#[cfg(feature = "docid-128")]
+#[test]
+fn test_v2_roundtrip_beyond_u64() {
+    let list = [7u128, (1 << 100) + 7, u128::MAX - 1, u128::MAX]
+        .into_iter()
+        .fold(PostingList::empty(), |l, id| {
+            l.upsert(Posting::new(DocId::new(id), 3, 9))
+        });
+    let bytes = list.encode_compact().expect("encode");
+    assert_eq!(
+        PostingList::decode_compact(&bytes)
+            .expect("decode")
+            .as_slice(),
+        list.as_slice()
+    );
+
+    // u128::MAX gefolgt von Delta 1 -> Additionsüberlauf.
+    let mut sum_overflow = vec![b'P', b'L', 2, 0, 2];
+    sum_overflow.extend([0xff; 18]);
+    sum_overflow.extend([0x03, 1, 1, 1, 1, 1]);
+    assert!(PostingList::decode_compact(&sum_overflow).is_err());
+
+    // 19 Bytes mit Überlaufbit müssen abgewiesen werden.
+    let mut overflow = vec![b'P', b'L', 2, 0, 1];
+    overflow.extend([0xff; 18]);
+    overflow.extend([0x04, 1, 1]);
+    assert!(PostingList::decode_compact(&overflow).is_err());
 }

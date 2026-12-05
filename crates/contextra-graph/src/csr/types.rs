@@ -5,6 +5,7 @@
 
 use contextra_types::{DocId, EntityId, ResourceTracker, TxId};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 pub(crate) const GRAPH_ENTITY_PREFIX: &[u8] = b"__graph:entity:";
 pub(crate) const GRAPH_EDGE_PREFIX: &[u8] = b"__graph:edge:";
@@ -39,7 +40,6 @@ impl CsrEdge {
         }
     }
 }
-use std::sync::Arc;
 
 /// Persisted edge payload format for storage.
 #[derive(Debug, Clone, Serialize, Deserialize)]

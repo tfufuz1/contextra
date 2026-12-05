@@ -19,7 +19,6 @@ contextra-simd = { workspace = true }
 contextra-types = { workspace = true, optional = true }
 contextra-ports = { workspace = true, optional = true }
 contextra-sys = { workspace = true, optional = true }
-subtle = "2.6"
 ahash = { workspace = true }
 parking_lot = { workspace = true }
 rand = { workspace = true }
@@ -32,20 +31,13 @@ thiserror = { workspace = true }
 blake3 = { workspace = true }
 
 [features]
-default = ["std", "mmap", "simd", "ports-compat"]
-std = []
-serde = []
-tracing = []
-inspect = []
-simd = []
+default = ["mmap", "ports-compat"]
 mmap = ["dep:memmap2", "dep:contextra-sys"]
 ports-compat = [
     "dep:contextra-ports",
     "dep:contextra-types",
 ]
 docid-128 = ["contextra-types?/docid-128"]
-experimental-predicate-augmented-search = []
-graph = []
 # ACHTUNG: partial-index-rebuild aktiviert den lokalen Partial-Rebuild-Pfad (F-02).
 # Gemäß VETOES.md (VETO-F02, bestätigt 2026-11-08) und SPEC §11.4 sind Tombstone-Pruning,
 # sofortige Slot-Nullung (INV-VEC-ZEROIZE-1) und inkrementeller Neuaufbau unter Erhalt
@@ -60,7 +52,6 @@ tokio = { workspace = true, features = ["full", "test-util"] }
 criterion = "0.5"
 tempfile = "3"
 proptest = "1.4"
-bincode = { workspace = true }
 loom = "0.7"
 serde_json = { workspace = true }
 

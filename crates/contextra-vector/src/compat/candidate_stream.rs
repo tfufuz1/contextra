@@ -22,7 +22,7 @@ pub const DEFAULT_VECTOR_STREAM_BATCH_SIZE: usize = 16;
 /// ensure safe and deterministic ordering even with special floating point values.
 ///
 /// # Non-Prefix-Stability (Known Limitation)
-/// Approximate Nearest Neighbor (ANN) search algorithms (such as HNSW or DiskANN) are
+/// Approximate Nearest Neighbor (ANN) search algorithms (such as HNSW) are
 /// **not prefix-stable**: `search(q, 32)` is not guaranteed to return the exact top-16
 /// of `search(q, 16)` in identical positions or order.
 ///

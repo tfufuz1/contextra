@@ -1,4 +1,4 @@
-//! Hyperkanten-Kerndatenmodell (`HyperEdge`, `RoleBinding`, `RoleId`, `HyperEdgeId`, `RoleInterner`).
+//! Hyperkanten-Kerndatenmodell (`HyperEdge`, `RoleBinding`, `RoleId`, `HyperEdgeId`).
 //!
 //! Implementiert n-äre Hyperkanten für komplexe Wissensrepräsentation (IP-20 / ADR-064).
 //! Persistenz erfolgt serde/bincode-kompatibel analog zu `PersistedEdgePayload`.
@@ -7,9 +7,7 @@ use crate::arc_slice::ArcSlice;
 use crate::csr::EdgeType;
 use crate::error::GraphMutationError;
 use contextra_types::{ContextraError, DocId, EntityId, Result, TxId};
-use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 use std::ops::Deref;
 use std::sync::Arc;
 
@@ -242,15 +240,6 @@ impl<'a> HyperEdgeView<'a> {
             participants: ArcSlice::new(Arc::clone(&edge.participants)),
         }
     }
-
-    /// Creates a sub-view of participants without copying.
-    // ANCHOR[contextra-graph:SRC-HYPEREDGE-016]
-    pub fn slice_participants(
-        &self,
-        range: impl std::ops::RangeBounds<usize>,
-    ) -> ArcSlice<RoleBinding> {
-        self.participants.slice(range)
-    }
 }
 
 impl<'a> Deref for HyperEdgeView<'a> {
@@ -259,26 +248,6 @@ impl<'a> Deref for HyperEdgeView<'a> {
     #[inline]
     fn deref(&self) -> &Self::Target {
         self.edge
-    }
-}
-
-struct RoleInternerTable {
-    forward: BTreeMap<String, RoleId>,
-    backward: Vec<String>,
-}
-
-/// Concurrent string interner for hyperedge participant roles ([`RoleId`]).
-///
-/// Maps role names (`&str`) to numeric [`RoleId`]s and vice versa
-/// using a `parking_lot::RwLock`-guarded deterministic `BTreeMap` + `Vec`.
-// ANCHOR[contextra-graph:SRC-HYPEREDGE-017]
-pub struct RoleInterner {
-    inner: RwLock<RoleInternerTable>,
-}
-
-impl Default for RoleInterner {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -348,87 +317,6 @@ impl ConsolidationNodesGuard {
         F: FnOnce(&[EntityId]) -> R,
     {
         f(&self.entities)
-    }
-}
-
-impl RoleInterner {
-    /// Erstellt einen neuen, leeren [`RoleInterner`].
-    // ANCHOR[contextra-graph:SRC-HYPEREDGE-024]
-    pub fn new() -> Self {
-        Self {
-            inner: RwLock::new(RoleInternerTable {
-                forward: BTreeMap::new(),
-                backward: Vec::new(),
-            }),
-        }
-    }
-
-    /// Interniert einen Rollennamen und gibt die zugehörige [`RoleId`] zurück.
-    ///
-    /// Falls der Rollenname bereits interniert wurde, wird die bestehende [`RoleId`] zurückgegeben.
-    /// Neue Allokationen finden nur beim Einfügen von zuvor ungesehenen Strings statt.
-    // ANCHOR[contextra-graph:SRC-HYPEREDGE-025]
-    pub fn get_or_intern(&self, name: &str) -> RoleId {
-        if let Some(&id) = self.inner.read().forward.get(name) {
-            return id;
-        }
-
-        let mut guard = self.inner.write();
-        if let Some(&id) = guard.forward.get(name) {
-            return id;
-        }
-
-        let id_raw = u32::try_from(guard.backward.len() + 1).unwrap_or(u32::MAX);
-        let new_id = RoleId(id_raw);
-        let owned = name.to_string();
-        guard.forward.insert(owned.clone(), new_id);
-        guard.backward.push(owned);
-        new_id
-    }
-
-    /// Löst eine [`RoleId`] im Lesepfad zero-copy über eine Closure auf.
-    ///
-    /// Es entsteht keine neue String-Allokation pro Aufruf im Lesepfad.
-    // ANCHOR[contextra-graph:SRC-HYPEREDGE-026]
-    pub fn resolve<F, R>(&self, id: RoleId, f: F) -> Option<R>
-    where
-        F: FnOnce(&str) -> R,
-    {
-        let idx = usize::try_from(id.0.checked_sub(1)?).ok()?;
-        let guard = self.inner.read();
-        guard.backward.get(idx).map(|name| f(name.as_str()))
-    }
-
-    /// Löst eine [`RoleId`] in ein owned `String` auf.
-    // ANCHOR[contextra-graph:SRC-HYPEREDGE-027]
-    pub fn resolve_string(&self, id: RoleId) -> Option<String> {
-        self.resolve(id, str::to_owned)
-    }
-
-    /// Prüft, ob ein Rollenname im Interner vorhanden ist.
-    // ANCHOR[contextra-graph:SRC-HYPEREDGE-028]
-    pub fn contains_role(&self, name: &str) -> bool {
-        self.inner.read().forward.contains_key(name)
-    }
-
-    /// Prüft, ob eine [`RoleId`] im Interner vorhanden ist.
-    // ANCHOR[contextra-graph:SRC-HYPEREDGE-029]
-    pub fn contains_id(&self, id: RoleId) -> bool {
-        id.0.checked_sub(1)
-            .and_then(|i| usize::try_from(i).ok())
-            .is_some_and(|idx| idx < self.inner.read().backward.len())
-    }
-
-    /// Gibt die Anzahl der internierten Rollen zurück.
-    // ANCHOR[contextra-graph:SRC-HYPEREDGE-030]
-    pub fn len(&self) -> usize {
-        self.inner.read().backward.len()
-    }
-
-    /// Gibt `true` zurück, falls der Interner leer ist.
-    // ANCHOR[contextra-graph:SRC-HYPEREDGE-031]
-    pub fn is_empty(&self) -> bool {
-        self.inner.read().backward.is_empty()
     }
 }
 
@@ -659,69 +547,6 @@ mod tests {
     fn test_hyperedge_prefix_constants() {
         assert_eq!(HYPEREDGE_PREFIX, "__graph:hyperedge:");
         assert_eq!(HYPEREDGE_BY_ENTITY_PREFIX, "__graph:hyperedge_by_entity:");
-    }
-
-    // ANCHOR[contextra-graph:SRC-HYPEREDGE-041]
-    #[test]
-    fn test_role_interner_basic_operations() {
-        let interner = RoleInterner::new();
-        assert!(interner.is_empty());
-        assert_eq!(interner.len(), 0);
-
-        let id_subject = interner.get_or_intern("subject");
-        let id_object = interner.get_or_intern("object");
-        let id_subject_again = interner.get_or_intern("subject");
-
-        assert_eq!(id_subject, id_subject_again);
-        assert_ne!(id_subject, id_object);
-        assert_eq!(interner.len(), 2);
-        assert!(!interner.is_empty());
-
-        assert!(interner.contains_role("subject"));
-        assert!(interner.contains_role("object"));
-        assert!(!interner.contains_role("predicate"));
-
-        assert!(interner.contains_id(id_subject));
-        assert!(interner.contains_id(id_object));
-        assert!(!interner.contains_id(RoleId::new(999)));
-
-        // Zero-copy read path via closure
-        let resolved_len = interner.resolve(id_subject, |s| {
-            assert_eq!(s, "subject");
-            s.len()
-        });
-        assert_eq!(resolved_len, Some(7));
-
-        assert_eq!(
-            interner.resolve_string(id_object),
-            Some("object".to_string())
-        );
-        assert_eq!(interner.resolve_string(RoleId::new(999)), None);
-    }
-
-    // ANCHOR[contextra-graph:SRC-HYPEREDGE-042]
-    #[test]
-    fn test_role_interner_concurrent_access() {
-        use std::sync::Arc;
-
-        let interner = Arc::new(RoleInterner::new());
-        let mut handles = vec![];
-
-        for i in 0..10 {
-            let interner_clone = Arc::clone(&interner);
-            handles.push(std::thread::spawn(move || {
-                let role_name = format!("role_{}", i % 3);
-                let id = interner_clone.get_or_intern(&role_name);
-                let resolved = interner_clone.resolve(id, |s| s.to_string());
-                assert_eq!(resolved, Some(role_name));
-            }));
-        }
-
-        for h in handles {
-            h.join().unwrap();
-        }
-
-        assert_eq!(interner.len(), 3);
     }
 
     // ANCHOR[contextra-graph:SRC-HYPEREDGE-043]

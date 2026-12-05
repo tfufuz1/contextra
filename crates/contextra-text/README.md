@@ -21,14 +21,10 @@ Der Baustein besitzt im autarken Standalone-Betrieb null interne Abhängigkeiten
 
 ## Features
 - `std` (Default): Standardbibliotheksunterstützung.
-- `serde`: Serialisierung und Deserialisierung für Kernstrukturen.
-- `tracing`: Diagnostische Telemetrie.
 - `inspect`: Öffnet Rohsicht auf interne Posting-Listen, Segmentdaten und Schlüsselinspektion.
-- `experimental`: Experimentelle Such- und Indexierungsfeatures.
 - `bm25f`: Feldgewichtete BM25-Berechnung ([`BM25F`]).
 - `docid-128`: Aktiviert 128-Bit `DocId`-Unterstützung.
 - `types-compat`: Transitionale Konvertierungen zu `contextra-types` und `contextra-ports`.
-- `ports-compat`: Transitionale Anbindung an `contextra-ports`.
 
 ## Export & Standalone-Verifikation
 Der Crate kann mit dem Exporter-Tool vollständig isoliert exportiert und gebaut werden:

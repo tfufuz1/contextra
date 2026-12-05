@@ -2,11 +2,11 @@
 // Integration test: unwrap and oracle precision constants permitted
 #![allow(clippy::unwrap_used, clippy::excessive_precision)]
 // FILE-CONTEXT
-// ZWECK: Golden Values Testtabelle und Differentialtests für DistanceKernel / ScalarKernel (WP-VEC-3, INV-SIMD-DETERMINISM-1).
+// ZWECK: Golden Values Testtabelle und Differentialtests für die öffentliche Distanz-API (WP-VEC-3, INV-SIMD-DETERMINISM-1).
 
 use contextra_vector::distance::{
     compute_distance, compute_distance_f32_bytes_trusted, compute_distance_trusted,
-    validate_vector, DistanceKernel, ScalarKernel,
+    cosine_distance, dot_product_distance, euclidean_distance, validate_vector,
 };
 use contextra_vector::DistanceMetric;
 
@@ -69,16 +69,14 @@ const GOLDEN_TABLE: &[GoldenMetricEntry] = &[
 ];
 
 #[test]
-fn test_scalar_kernel_golden_table_values() {
-    let kernel = ScalarKernel;
-
+fn test_golden_table_values() {
     for entry in GOLDEN_TABLE {
         let dim = entry.dim;
         let a: Vec<f32> = (0..dim).map(|i| ((i + 1) as f32 * 0.17).sin()).collect();
         let b: Vec<f32> = (0..dim).map(|i| ((i + 5) as f32 * 0.23).cos()).collect();
 
         // Cosine
-        let cos = kernel.cosine_distance(&a, &b).unwrap();
+        let cos = cosine_distance(&a, &b).unwrap();
         assert!(
             (cos - entry.cosine).abs() < 1e-5,
             "Golden cosine mismatch at dim {dim}: got {cos}, expected {}",
@@ -86,7 +84,7 @@ fn test_scalar_kernel_golden_table_values() {
         );
 
         // Euclidean
-        let euc = kernel.euclidean_distance(&a, &b).unwrap();
+        let euc = euclidean_distance(&a, &b).unwrap();
         assert!(
             (euc - entry.euclidean).abs() < 1e-5,
             "Golden euclidean mismatch at dim {dim}: got {euc}, expected {}",
@@ -94,7 +92,7 @@ fn test_scalar_kernel_golden_table_values() {
         );
 
         // Dot product
-        let dot = kernel.dot_product_distance(&a, &b).unwrap();
+        let dot = dot_product_distance(&a, &b).unwrap();
         assert!(
             (dot - entry.dot_product).abs() < 1e-5,
             "Golden dot_product mismatch at dim {dim}: got {dot}, expected {}",
@@ -105,8 +103,6 @@ fn test_scalar_kernel_golden_table_values() {
 
 #[test]
 fn test_bytes_kernel_equivalence_golden_table() {
-    let kernel = ScalarKernel;
-
     for entry in GOLDEN_TABLE {
         let dim = entry.dim;
         let a: Vec<f32> = (0..dim).map(|i| ((i + 1) as f32 * 0.17).sin()).collect();
@@ -117,28 +113,25 @@ fn test_bytes_kernel_equivalence_golden_table() {
             b_bytes.extend_from_slice(&val.to_le_bytes());
         }
 
-        let cos_slice = kernel.cosine_distance(&a, &b).unwrap();
-        let cos_bytes = kernel
-            .distance_f32_bytes(DistanceMetric::Cosine, &a, &b_bytes)
-            .unwrap();
+        let cos_slice = cosine_distance(&a, &b).unwrap();
+        let cos_bytes =
+            compute_distance_f32_bytes_trusted(&a, &b_bytes, DistanceMetric::Cosine).unwrap();
         assert!(
             (cos_slice - cos_bytes).abs() < 1e-6,
             "Byte path cosine mismatch at dim {dim}"
         );
 
-        let euc_slice = kernel.euclidean_distance(&a, &b).unwrap();
-        let euc_bytes = kernel
-            .distance_f32_bytes(DistanceMetric::Euclidean, &a, &b_bytes)
-            .unwrap();
+        let euc_slice = euclidean_distance(&a, &b).unwrap();
+        let euc_bytes =
+            compute_distance_f32_bytes_trusted(&a, &b_bytes, DistanceMetric::Euclidean).unwrap();
         assert!(
             (euc_slice - euc_bytes).abs() < 1e-6,
             "Byte path euclidean mismatch at dim {dim}"
         );
 
-        let dot_slice = kernel.dot_product_distance(&a, &b).unwrap();
-        let dot_bytes = kernel
-            .distance_f32_bytes(DistanceMetric::DotProduct, &a, &b_bytes)
-            .unwrap();
+        let dot_slice = dot_product_distance(&a, &b).unwrap();
+        let dot_bytes =
+            compute_distance_f32_bytes_trusted(&a, &b_bytes, DistanceMetric::DotProduct).unwrap();
         assert!(
             (dot_slice - dot_bytes).abs() < 1e-6,
             "Byte path dot product mismatch at dim {dim}"

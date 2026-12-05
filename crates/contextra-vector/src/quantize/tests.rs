@@ -42,8 +42,8 @@ fn test_serde_roundtrip() {
     let v2 = vec![10.0, 11.0, 12.0];
     let original = ScalarQuantizer::train(&[v1.as_slice(), v2.as_slice()], 3);
 
-    let serialized = bincode::serialize(&original).expect("serialize"); // expect
-    let deserialized: ScalarQuantizer = bincode::deserialize(&serialized).expect("deserialize"); // expect
+    let serialized = serde_json::to_vec(&original).expect("serialize"); // expect
+    let deserialized: ScalarQuantizer = serde_json::from_slice(&serialized).expect("deserialize"); // expect
 
     assert_eq!(original.mins, deserialized.mins);
     assert_eq!(original.maxes, deserialized.maxes);

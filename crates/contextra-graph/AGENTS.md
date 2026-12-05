@@ -31,8 +31,8 @@
 - **Lock-Hierarchie (`SPEC.md` §4.1):** L1 `write_state` → L2 `cascade_queue` (nie verschachteln; keine Guards über `.await`).
 - **Determinismus (`DEC-08`):** Hash-Container nur für Lookups; alle ausgegebenen Reihenfolgen und Tie-Breaks total geordnet (`total_cmp` desc, `EntityId` asc).
 - **Snapshot-Invariante (`DEC-03`):** Reader-Snapshot enthält nur committeten Zustand; Zero-Copy-Snapshot-PPR (`R-03a`).
-- **Pragmatisches Löschmodell (`D-34`):** Tombstone/Cascade + `compact()`; kein `GraphErasure`-Apparat; echte Zähler (`AGENTS.md` Regel 8).
-- **Zero-Panic & kein `unsafe`:** `#![forbid(unsafe_code)]`, `unwrap_used`/`expect_used`/`panic`/`indexing_slicing = deny` (3 Rest-`.expect()` in `cow.rs` in `WP-04` entfernen).
+- **Pragmatisches Löschmodell (`D-34`):** Tombstone/Cascade + `compact()`; schlankes `GraphErasure` (`src/erasure.rs`); echte Zähler (`AGENTS.md` Regel 8).
+- **Zero-Panic & kein `unsafe`:** `#![forbid(unsafe_code)]`, `unwrap_used`/`expect_used`/`panic`/`indexing_slicing = deny` (die `.expect()` in `cow.rs` stehen nur in `#[cfg(test)]`-Impls).
 
 ## 3a. Performance-Regeln (Rev. 7, Erratum `E-43`, `D-45`)
 

@@ -14,7 +14,7 @@
 | Befund | Status | Beleg |
 | --- | --- | --- |
 | `P-03` Deep-Clone | **OFFEN:** `InnerWriteGuard::drop` klont bei `changed` das gesamte `GraphInner` (`(*self.guard).clone()`), `O(E·(N+E))`. Messung: `hyperedge_2ary_insert` 233,7 ms (1k/3k) → 7,73 s (5k/15k) = **33,1×**; `binary_edge_insert` 6,62 ms → 236,0 ms (20k/60k) = **35,6×**; `binary_edge_regression` PARTIAL (>1800 s) | `src/csr/inner/mod.rs:176-181` |
-| `P-04` `.expect()` | **OFFEN:** 3× in `cow.rs` | `src/csr/inner/cow.rs:176,183,278` |
+| `P-04` `.expect()` | **Nur Testcode** (2026-12-05): die 3 Stellen in `cow.rs` stehen in `#[cfg(test)]`-Impls | `src/csr/inner/cow.rs` |
 | Clippy | **GRÜN** (2026-12-03, `F1.1`): 0 Befunde mit `--all-targets`; Ausnahme für `src`-Testmodule siehe `K-025` | `cargo clippy -p contextra-graph --all-targets` |
 | `stress__graph` | **3 FAIL + 1 TIMEOUT** (Release-Build) | `test_sentinel_txid_zero_debug_assert_panics`, `test_wallclock_txid_debug_assert_panics` (`debug_assert!` fehlt im Release), 1 Wanduhr-Assert (`context_tests.rs:780`), 1 TIMEOUT |
 | `san__tsan__graph` | **TIMEOUT 20 min + 2 FAIL** | `cascade::tests::test_cascade_invalidate_hyperedges_high_fanout` (`cascade.rs:754`), `test_hub_node_1m_neighbors_bfs_capped` (`graph_index_tests.rs:492`) |
@@ -35,6 +35,7 @@
   - **Findings:** `P-04`, `P-03` (stress) · **Depends on:** `F1.1`
   - **Scope:** `src/csr/inner/cow.rs`, `src/csr/tests/{context_tests.rs,…}`
   - **Spezifikation:** (1) `CowVec::index`/`index_mut` (`:176,183`) und `CowIdMap::index` (`:278`): `Index`-Trait nicht für Produktionspfad nutzen → `get()`→`Option`/`Result`; verbleibende Trait-Impls liefern definierten Fallback via Sentinel **oder** werden entfernt (Aufrufer migrieren). (2) `test_sentinel_txid_zero_debug_assert_panics`/`test_wallclock_txid_debug_assert_panics` mit `#[cfg(debug_assertions)]` versehen **und** Release-Verhalten testen (`Err(InvalidTxId)` statt Panic). (3) Wanduhr-Assertion (`context_tests.rs:780`, „≥ 50×") aus Unit-Test entfernen → Criterion-Bench `csr_complexity_bench` mit Ratio-Gate. (4) TIMEOUT-Test per `cargo nextest` identifizieren (`--no-fail-fast`) und Ursache klären (Endlosschleife vs. Last) — nicht per Timeout-Erhöhung.
+  - **Stand 2026-12-05:** (3) erledigt (Messung in `csr_traversal_bench`, ohne Ratio-Gate). (2) teilweise: `cfg(debug_assertions)` gesetzt, Release-Test hält das Ist-Verhalten fest (Annahme mit Warnung); `Err(InvalidTxId)` ist nicht umgesetzt. (4) Hub-Test-Ursache: O(deg²) beim direkten Einzel-Insert.
   - **Gate:** `./scripts/verify.sh -p contextra-graph`; `rg -n "\.expect\(" crates/contextra-graph/src --glob '!**/tests/**'` = 0.
 
 - [ ] **`F3.7-2` — `CsrBase` + `GraphDelta` + `GraphWriterState` (Beseitigung des Deep-Clones)**
@@ -51,7 +52,7 @@
 - [ ] **`F3.7-3` — TSan-Races & Laufzeit**
   - **Findings:** `P-03` (TSan) · **Depends on:** `F3.7-2`
   - **Scope:** `src/cascade.rs:~754`, `tests/…graph_index_tests` (`:492`)
-  - **Spezifikation:** Beide Tests unter `RUSTFLAGS=-Zsanitizer=thread` reproduzieren; ob Data-Race (echter Befund) oder Test-Timing — Ursache in `KNOWLEDGE.md`. `test_hub_node_1m_neighbors_bfs_capped`: Größe unter `cfg(sanitize)`/Env skalieren (z. B. 1M → 20k), Produktions-Cap bleibt getestet über Unit-Test mit kleiner Cap. Gesamtlaufzeit TSan < 20 min.
+  - **Spezifikation:** Beide Tests unter `RUSTFLAGS=-Zsanitizer=thread` reproduzieren; ob Data-Race (echter Befund) oder Test-Timing — Ursache in `KNOWLEDGE.md`. `test_hub_node_bfs_capped_at_max_visited_nodes` (vormals `…1m_neighbors…`): Größe unter `cfg(sanitize)`/Env skalieren (z. B. 1M → 20k), Produktions-Cap bleibt getestet über Unit-Test mit kleiner Cap. Gesamtlaufzeit TSan < 20 min.
   - **Gate:** `san__tsan__graph` 0 FAIL, < 20 min.
 
 - [ ] **`F3.7` — LE-Codecs `CGE3`/`CGP3`/`CGH3`, `bincode` raus (`R-7`)**
@@ -73,7 +74,7 @@
   - **Gate:** binär ≤ 1,5 µs/Kante · Hyperedge ≤ 5 µs/Kante · Hyperedge-Lookup ≤ 100 ns · `binary_edge_regression` ohne `PARTIAL`.
 
 ## §3 Handoffs
-- **Liefert an:** `contextra-engine` (Snapshot-Sicht ohne Clone; `GraphErasure` schlank: `CsrGraph::tombstone` + `compact`), `contextra-bench` (`csr_complexity_bench`-Ratio-Gate).
+- **Liefert an:** `contextra-engine` (Snapshot-Sicht ohne Clone; `GraphErasure` schlank: `CsrGraph::tombstone` + `compact`), `contextra-bench` (Ratio-Gate für CSR-Skalierung, noch offen).
 - **Wartet auf:** `contextra-types` `WP-03` (Fehlertypen), `contextra-ports` `WP-03` (`Purger`-Rückbau).
 
 ## Nachtrag 2026-12-03: neue Befunde (Details: `PLAN.md`, Nachtrag Rev. 9)

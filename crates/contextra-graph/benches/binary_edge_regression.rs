@@ -3,7 +3,8 @@
 //!
 //! # Zweck
 //! Misst Latenzen und Durchsatz bei Graph-Mutationen unter Verwendung von n-ären Hyperkanten
-//! und Standard-Adjazenzkanten zur Erkennung von Laufzeitregressionen.
+//! und Standard-Adjazenzkanten. Reine Messung: es gibt keine Baseline und kein Gate,
+//! Regressionen müssen über den Criterion-Vergleich (`--baseline`) bewertet werden.
 
 // Benchmark: unwrap/cast erlaubt
 #![allow(
@@ -220,7 +221,7 @@ fn bench_binary_edge_regression(c: &mut Criterion) {
                         binary_graph
                             .neighbors(black_box(EntityId::new(0)))
                             .await
-                            .unwrap_or_default(),
+                            .expect("neighbors"),
                     )
                 });
             },

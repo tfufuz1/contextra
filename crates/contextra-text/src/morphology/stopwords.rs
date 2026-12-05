@@ -23,12 +23,6 @@ pub fn get_german_stopwords() -> &'static BTreeSet<String> {
     })
 }
 
-// ANCHOR[contextra-text:MORPH-008]
-/// Prüft, ob ein kleingeschriebenes, normalisiertes Wort ein deutsches Stoppwort ist.
-pub fn is_german_stopword(word: &str) -> bool {
-    get_german_stopwords().contains(word)
-}
-
 // ANCHOR[contextra-text:MORPH-009]
 /// Normalisiert deutsche Umlaute und Sonderzeichen für robusten Volltextabgleich.
 ///

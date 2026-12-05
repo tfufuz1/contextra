@@ -147,9 +147,6 @@ pub enum VectorError {
 /// Standard-Ergebnistyp von `contextra-vector`.
 pub type Result<T> = std::result::Result<T, VectorError>;
 
-/// Eigenständiger Kurzname des Vector-Fehlertyps.
-pub type VecError = VectorError;
-
 impl VectorError {
     /// Ob der Fehler einen Neuaufbau oder einen Fallback erlaubt.
     #[must_use]

@@ -246,7 +246,10 @@ async fn test_docid_128_tombstone_resolution_exceeding_u64_max() -> contextra_ty
     // Verify document is searchable
     let results_before = index.search("tombstone", 10).await?;
     assert_eq!(results_before.len(), 1);
-    assert_eq!(results_before[0].doc_id, large_doc_id);
+    assert_eq!(
+        results_before.first().expect("one hit").doc_id,
+        large_doc_id
+    );
 
     // 2. Delete document -> writes tombstone entries
     let tx2 = TxId::new(2);

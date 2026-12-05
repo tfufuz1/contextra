@@ -1,8 +1,6 @@
-//! PPR Cost Model, Strategy Selection, and ShadowMode Calibration.
+//! PPR Cost Model, and Strategy Selection.
 
 use contextra_types::{PprAlgorithm, PprConfig};
-use parking_lot::Mutex;
-use std::sync::Arc;
 
 /// CSR Graph structural statistics used for PPR cost estimation.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -54,82 +52,6 @@ impl PprCostEstimate {
         } else {
             PprAlgorithm::DensePowerIteration
         }
-    }
-}
-
-/// A sample recording estimated cost vs measured edge access counters (operations count, no wall-clock time).
-#[derive(Debug, Clone, Copy, PartialEq)]
-// ANCHOR[contextra-graph:SRC-PPR-COST-005]
-pub struct PprCostSample {
-    /// Algorithm evaluated.
-    pub algorithm: PprAlgorithm,
-    /// Estimated cost in edge access units.
-    pub estimated_cost: f64,
-    /// Measured edge accesses (counted operations, not wall-clock).
-    pub measured_edge_accesses: u64,
-}
-
-/// ShadowMode calibrator that collects `PprCostSample` observations and derives
-/// a recommended cost threshold multiplier without automatically applying it.
-#[derive(Debug, Clone, Default)]
-// ANCHOR[contextra-graph:SRC-PPR-COST-006]
-pub struct PprCostCalibrator {
-    samples: Arc<Mutex<Vec<PprCostSample>>>,
-}
-
-impl PprCostCalibrator {
-    /// Creates a new empty `PprCostCalibrator`.
-    // ANCHOR[contextra-graph:SRC-PPR-COST-007]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Records a new calibration sample comparing estimated cost vs measured edge accesses.
-    // ANCHOR[contextra-graph:SRC-PPR-COST-008]
-    pub fn record(&self, sample: PprCostSample) {
-        let mut guard = self.samples.lock();
-        guard.push(sample);
-    }
-
-    /// Returns the total number of recorded calibration samples.
-    // ANCHOR[contextra-graph:SRC-PPR-COST-009]
-    pub fn sample_count(&self) -> usize {
-        self.samples.lock().len()
-    }
-
-    /// Derives a recommended cost multiplier (ratio of measured edge accesses to estimated cost).
-    ///
-    /// Returns `None` if no samples have been recorded.
-    /// DOES NOT automatically apply the recommended factor.
-    // ANCHOR[contextra-graph:SRC-PPR-COST-010]
-    pub fn recommended_multiplier(&self) -> Option<f64> {
-        let guard = self.samples.lock();
-        if guard.is_empty() {
-            return None;
-        }
-
-        let mut total_ratio = 0.0f64;
-        let mut valid_samples = 0usize;
-
-        for sample in guard.iter() {
-            if sample.estimated_cost > 0.0 {
-                let ratio = sample.measured_edge_accesses as f64 / sample.estimated_cost;
-                total_ratio += ratio;
-                valid_samples += 1;
-            }
-        }
-
-        if valid_samples == 0 {
-            None
-        } else {
-            Some(total_ratio / valid_samples as f64)
-        }
-    }
-
-    /// Clears all recorded samples.
-    // ANCHOR[contextra-graph:SRC-PPR-COST-011]
-    pub fn clear(&self) {
-        self.samples.lock().clear();
     }
 }
 
@@ -233,30 +155,5 @@ mod tests {
         let large_stats = GraphStats::new(10_000, 100_000);
         let (_, choice_large) = estimate_ppr_cost(Some(&large_stats), 1, &config);
         assert_eq!(choice_large, PprAlgorithm::ForwardPush);
-    }
-
-    // ANCHOR[contextra-graph:SRC-PPR-COST-016]
-    #[test]
-    fn test_ppr_cost_calibrator() {
-        let calibrator = PprCostCalibrator::new();
-        assert_eq!(calibrator.recommended_multiplier(), None);
-
-        calibrator.record(PprCostSample {
-            algorithm: PprAlgorithm::ForwardPush,
-            estimated_cost: 1000.0,
-            measured_edge_accesses: 1500,
-        });
-
-        calibrator.record(PprCostSample {
-            algorithm: PprAlgorithm::ForwardPush,
-            estimated_cost: 2000.0,
-            measured_edge_accesses: 1000,
-        });
-
-        // sample 1 ratio: 1500 / 1000 = 1.5
-        // sample 2 ratio: 1000 / 2000 = 0.5
-        // mean ratio = (1.5 + 0.5) / 2 = 1.0
-        let mult = calibrator.recommended_multiplier().unwrap();
-        assert!((mult - 1.0).abs() < 1e-6);
     }
 }

@@ -10,12 +10,6 @@
 //! INTEGRATION: PathRAG liefert ein RRF-Signal neben Vektor- und BM25-Signal.
 //! Resultat von to_rrf_signal() wird in FusionEngine als drittes Signal eingespeist.
 
-#[cfg(feature = "k-path-diffusion")]
-pub mod k_path;
-
-#[cfg(feature = "k-path-diffusion")]
-pub use k_path::{KPathConfig, KPathDiffusion, KPathResult};
-
 pub mod snapshot;
 pub use snapshot::SnapshotPathGraph;
 

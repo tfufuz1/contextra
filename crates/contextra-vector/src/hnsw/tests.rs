@@ -392,58 +392,6 @@ async fn test_hnsw_rebuild_exponential_backoff_and_alarm() {
 }
 
 #[test]
-fn test_hnsw_klasse_a_index_and_maintain_trait() {
-    use crate::contract::ExternalId;
-    use crate::hnsw::{Index, Maintain};
-
-    let config = HnswConfig {
-        dimension: 4,
-        max_elements: 100,
-        m: 8,
-        ef_construction: 16,
-        ef_search: 16,
-        distance_metric: DistanceMetric::Euclidean,
-        ..Default::default()
-    };
-    let mut index = HnswIndex::try_new(config).unwrap();
-
-    let id1 = ExternalId(1);
-    let id2 = ExternalId(2);
-
-    let v1 = [1.0f32, 0.0, 0.0, 0.0];
-    let v2 = [0.0f32, 1.0, 0.0, 0.0];
-
-    let mut p1 = Vec::new();
-    for &x in &v1 {
-        p1.extend_from_slice(&x.to_le_bytes());
-    }
-    let mut p2 = Vec::new();
-    for &x in &v2 {
-        p2.extend_from_slice(&x.to_le_bytes());
-    }
-
-    Index::insert(&mut index, id1, &p1).unwrap();
-    Index::insert(&mut index, id2, &p2).unwrap();
-
-    let q = [1.0f32, 0.0, 0.0, 0.0];
-    let hits = Index::search(&index, &q, 2).unwrap();
-    assert_eq!(hits.len(), 2);
-    assert_eq!(hits[0].id, id1);
-
-    // Remove
-    let removed = Index::remove(&mut index, &id1).unwrap();
-    assert!(removed);
-
-    let hits_after = Index::search(&index, &q, 2).unwrap();
-    assert_eq!(hits_after.len(), 1);
-    assert_eq!(hits_after[0].id, id2);
-
-    // Maintain compact
-    let stats = Maintain::compact(&mut index).unwrap();
-    assert_eq!(stats.purged_docs, 1);
-}
-
-#[test]
 fn test_config_rejects_m_beyond_u8_layer_counts() {
     let config = HnswConfig {
         m: 128,
@@ -480,8 +428,13 @@ async fn test_insert_surfaces_arena_slot_mismatch_without_appending() {
         .expect("insert");
     index.commit_core(tx).await.expect("commit");
 
-    // A released slot would be handed out again, so arena slot and RAM index diverge.
-    index.inner.hot.arena.free_node(0);
+    // An extra arena slot without a RAM node lets arena slot and RAM index diverge.
+    index
+        .inner
+        .hot
+        .arena
+        .allocate_node(0, index.inner.cold.config.m, &[Vec::new()])
+        .expect("extra slot");
 
     let tx = TxId::new(2);
     index

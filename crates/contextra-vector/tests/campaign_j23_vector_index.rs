@@ -1,6 +1,6 @@
 #![cfg(feature = "ports-compat")]
 //! Campaign J-23: Comprehensive Audit and Verification Test Suite for `contextra-vector`.
-//! Tests cover HNSW, DiskANN, ACORN, Adaptive ef, Rebuild/Swap, Arena Node Reuse, Partial Rebuild, Recall Suite, Limits & MVCC.
+//! Tests cover HNSW, ACORN, Adaptive ef, Rebuild/Swap, Arena Node Reuse, Partial Rebuild, Recall Suite, Limits & MVCC.
 // Integration test: unwrap/expect/indexing/hashset/panic permitted
 #![allow(
     clippy::unwrap_used,
@@ -115,7 +115,6 @@ fn make_doc_id(id: u64) -> DocId {
 #[cfg(feature = "docid-128")]
 #[tokio::test]
 async fn test_h1_docid_u128_hnsw_collision_safety() -> Result<()> {
-    use contextra_vector::ExternalId;
     let config = HnswConfig {
         dimension: 4,
         m: 16,
@@ -124,7 +123,7 @@ async fn test_h1_docid_u128_hnsw_collision_safety() -> Result<()> {
         distance_metric: DistanceMetric::Euclidean,
         ..Default::default()
     };
-    let mut index = HnswIndex::try_new(config)?;
+    let index = HnswIndex::try_new(config)?;
     let points: [(u128, Vec<f32>); 3] = [
         (1u128, vec![1.0, 0.0, 0.0, 0.0]),
         ((1u128 << 64) | 1, vec![0.0, 1.0, 0.0, 0.0]),
@@ -132,26 +131,15 @@ async fn test_h1_docid_u128_hnsw_collision_safety() -> Result<()> {
     ];
 
     for (id, vector) in &points {
-        let payload = vector
-            .iter()
-            .flat_map(|value| value.to_le_bytes())
-            .collect::<Vec<_>>();
-        <HnswIndex as contextra_vector::hnsw::Index<ExternalId, [f32]>>::insert(
-            &mut index,
-            ExternalId(*id),
-            &payload,
-        )
-        .expect("insert through the native 128-bit contract");
+        index.insert(TxId(1), DocId::from(*id), vector).await?;
     }
+    index.commit(TxId(1)).await?;
 
     for (id, vector) in &points {
-        let hits = <HnswIndex as contextra_vector::hnsw::Index<ExternalId, [f32]>>::search(
-            &index, vector, 1,
-        )
-        .expect("search through the native 128-bit contract");
+        let hits = index.search(vector, 1).await?;
         assert_eq!(
-            hits.first().expect("each vector returns one hit").id,
-            ExternalId(*id),
+            hits.first().expect("each vector returns one hit").doc_id,
+            DocId::from(*id),
             "H1 FAIL: high bits must remain part of the document ID"
         );
     }

@@ -22,8 +22,9 @@ fn test_sq8_bias_calibration_and_persistence() {
     assert!(bias.variance_bias >= 0.0);
 
     // Test serialization / header reconstruction
-    let serialized = bincode::serialize(&bias).expect("Serialization failed");
-    let deserialized: Sq8Bias = bincode::deserialize(&serialized).expect("Deserialization failed");
+    let serialized = serde_json::to_vec(&bias).expect("Serialization failed");
+    let deserialized: Sq8Bias =
+        serde_json::from_slice(&serialized).expect("Deserialization failed");
 
     assert_eq!(bias, deserialized);
 }

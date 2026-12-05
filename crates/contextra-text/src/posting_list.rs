@@ -214,13 +214,13 @@ impl PostingList {
         buf.extend_from_slice(POSTING_LIST_V2_MAGIC);
         encode_varint(self.postings.len() as u64, &mut buf);
 
-        let mut prev_doc_id = 0u64;
+        let mut prev_doc_id: DocIdRaw = 0;
         for p in &self.postings {
             let p_doc_raw = p.doc_id;
             let delta = p_doc_raw.checked_sub(prev_doc_id).ok_or_else(|| {
                 ContextraError::Storage("Unsorted or overflow doc_id in posting list".to_string())
             })?;
-            encode_varint(delta, &mut buf);
+            encode_docid_delta(delta, &mut buf);
             encode_varint(p.tf as u64, &mut buf);
             encode_varint(p.doc_len as u64, &mut buf);
             prev_doc_id = p_doc_raw;
@@ -255,11 +255,11 @@ impl PostingList {
             }
 
             let mut postings = Vec::with_capacity(count);
-            let mut prev_doc_id = 0u64;
+            let mut prev_doc_id: DocIdRaw = 0;
             let mut is_first = true;
 
             for _ in 0..count {
-                let delta = decode_varint(bytes, &mut offset)?;
+                let delta = decode_docid_delta(bytes, &mut offset)?;
                 let tf_u64 = decode_varint(bytes, &mut offset)?;
                 let doc_len_u64 = decode_varint(bytes, &mut offset)?;
 
@@ -279,7 +279,7 @@ impl PostingList {
                 })?;
 
                 postings.push(Posting {
-                    doc_id: doc_id as DocIdRaw,
+                    doc_id,
                     tf,
                     doc_len,
                 });
@@ -302,6 +302,41 @@ impl PostingList {
                 .map_err(|e| ContextraError::Storage(format!("bincode legacy decode error: {}", e)))
         }
     }
+}
+
+#[cfg(not(feature = "docid-128"))]
+use {decode_varint as decode_docid_delta, encode_varint as encode_docid_delta};
+
+/// LEB128-Kodierung für 128-Bit-DocId-Deltas; für Werte ≤ `u64::MAX` bytegleich zu `encode_varint`.
+#[cfg(feature = "docid-128")]
+fn encode_docid_delta(mut val: u128, buf: &mut Vec<u8>) {
+    while val >= 0x80 {
+        buf.push((val & 0x7f) as u8 | 0x80);
+        val >>= 7;
+    }
+    buf.push((val & 0x7f) as u8);
+}
+
+#[cfg(feature = "docid-128")]
+fn decode_docid_delta(bytes: &[u8], offset: &mut usize) -> Result<u128, ContextraError> {
+    let mut result = 0u128;
+    let mut shift = 0u32;
+    while let Some(&byte) = bytes.get(*offset) {
+        *offset = offset.saturating_add(1);
+        let payload = u128::from(byte & 0x7f);
+        // Das 19. Byte (shift 126) darf nur noch 2 Bit tragen.
+        if shift > 126 || (shift == 126 && payload > 3) {
+            return Err(ContextraError::Storage(
+                "Varint overflow beyond 128-bit".to_string(),
+            ));
+        }
+        result |= payload << shift;
+        if (byte & 0x80) == 0 {
+            return Ok(result);
+        }
+        shift = shift.saturating_add(7);
+    }
+    Err(ContextraError::Storage("Truncated varint".to_string()))
 }
 
 fn encode_varint(mut val: u64, buf: &mut Vec<u8>) {
@@ -543,7 +578,7 @@ mod tests {
             curr_doc_id += delta;
             let tf = u32::try_from((i % 20) + 1).expect("tf fits u32");
             let doc_len = u32::try_from(50 + (i % 100)).expect("doc_len fits u32");
-            postings.push(Posting::new(DocId::new(curr_doc_id), tf, doc_len));
+            postings.push(Posting::new(DocId::new(curr_doc_id as _), tf, doc_len));
         }
 
         let multi_list = PostingList::new(postings);

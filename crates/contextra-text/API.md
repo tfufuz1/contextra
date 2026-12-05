@@ -14,12 +14,10 @@
 | --- | --- | --- |
 | `default` | `["std", "types-compat"]` | unverändert |
 | `types-compat` | `["dep:contextra-types", "dep:contextra-ports"]` | kanonisches Gate für die Port-Welt (`inverted`, `wand`, `stream`, `Bm25Scorer`) |
-| `ports-compat` | `["types-compat"]` | Alias für `types-compat` |
-| `docid-128` | `[]` | `["contextra-types?/docid-128"]` (`R-02d`: 128-Bit-Varint/LE16 in `posting_list.rs`) |
+| `docid-128` | `["contextra-types?/docid-128"]` (128-Bit-Delta-Varint in `posting_list.rs`; Bytes für IDs ≤ `u64::MAX` identisch) | umgesetzt |
 | `inspect` | `[]` | Gate für `KeyInspection` / `MemoryTextIndex::inspect_*` |
 | `bm25f` | `[]` (ohne `cfg`-Wirkung) | echtes Gate für `BM25F`, `FieldWeight`, `FieldId`, `score_term_bm25f` |
 | `std` | `[]` | dokumentiertes No-op |
-| `serde`, `tracing`, `experimental` | `[]` (ohne `cfg`-Wirkung) | **entfallen** (0 Workspace-Nutzer; `serde`/`tracing` sind Pflicht-Deps) |
 
 ## 3. Exporte (Public Surface)
 Workspace-Konsumenten (verifiziert per `rg`): **ENG** = `crates/contextra-engine/src/{collection/mod.rs, adapters/text.rs, lib.rs}` (`InvertedIndex`, `Language`), **RANK** = nur Kommentarverweis in `crates/contextra-rank/src/fusion/topk.rs:21`, **BENCH** = `crates/contextra-bench` (via `text_bench` / `Cargo.toml`). `contextra-db` entfällt nach `D-28`.
@@ -39,19 +37,19 @@ Workspace-Konsumenten (verifiziert per `rg`): **ENG** = `crates/contextra-engine
 | `bm25::{BM25, BM25_K1, BM25_B, score_term, score_term_with_params}` | `BM25::new(k1, b) -> Result<Self>`; `score_term(&self, tf, doc_len, avg_doc_len, df, n) -> f32` | `k1 ≥ 0`, `b ∈ [0, 1]`, ¬NaN, sonst `InvalidInput` | `Copy`, rein | deterministisch (`f32`) | – |
 | `bm25::{BM25F, FieldWeight, FieldId, score_term_bm25f}` | `BM25F::new(k1, Vec<FieldWeight>) -> Result<Self>`; `type FieldId = u32` | **SOLL (`DEC-02`):** hinter `#[cfg(feature = "bm25f")]` | rein | deterministisch | – |
 | `tokenizer::{Tokenizer, DefaultTokenizer, GermanMorphTokenizer, tokenize, Analyzer, AnalyzerPipeline, Token, OverflowPolicy, PipelineLimits, NormalizationPolicy, TokenFilter, compile_protected_regex, get_protected_regex}` | `Tokenizer: Send + Sync { fn tokenize(&self, &str) -> Vec<String>; /* SOLL: fn id(&self) -> &str */ }`; `try_new() -> Result<Self>` | deterministische Kleinschreibung + Stoppwortfilter; `try_new` prüft Regex/Wörterbuch | `Send + Sync` | deterministisch | **ENG** indirekt über `Language` |
-| `morphology::{GermanCompoundSplitter, MorphologicalTokenizer, PassthroughTokenizer, TokenReductionMetrics, Trie, TrieNode, normalize_umlauts, get_german_stopwords, is_german_stopword}` | `decompose<'a>(&self, &'a str) -> Vec<&'a str>`; `GermanCompoundSplitter::{new, with_min_length, with_dictionary, with_domains, new_with_all_domains, extend_vocabulary, with_max_depth}` | **SOLL (`R-02d`):** `compound_splitter.rs` prüft `min_component_len` für **jede** Teilkomponente | `Send + Sync` | deterministisch (DP, FlatTrie) | – |
+| `morphology::{GermanCompoundSplitter, MorphologicalTokenizer, normalize_umlauts, get_german_stopwords}` | `decompose<'a>(&self, &'a str) -> Vec<&'a str>`; `GermanCompoundSplitter::{new, with_min_length, with_dictionary, with_domains, new_with_all_domains, extend_vocabulary, with_max_depth}` | **SOLL (`R-02d`):** `compound_splitter.rs` prüft `min_component_len` für **jede** Teilkomponente | `Send + Sync` | deterministisch (DP, FlatTrie) | – |
 | `domain::{DomainVocabulary, LegalDomainVocabulary, MedicalDomainVocabulary}` | `trait DomainVocabulary: Send + Sync` | statische `include_str!`-Daten | `Send + Sync` | – | – |
 | `posting_list::{Posting, PostingList, PostingBlockInfo, ResidentPostingIndex, BLOCK_SIZE, POSTING_LIST_V2_MAGIC, DocIdRaw}` | `PostingList::{encode_compact, decode_compact, upsert, remove, blocks, as_slice}`; `BLOCK_SIZE = 64`; `Magic = b"PL\x02\x00"`; `ResidentPostingIndex` | `decode_compact` fail-closed; **SOLL (`R-02d`):** 128-Bit-Varint/LE16 unter `docid-128`; **SOLL (`R-02c`):** SIEVE-Eviction mit `max_bytes` (Default 64 MiB/Collection) + exaktes `memory_usage_bytes` | `Send + Sync`, `Clone` | **Persistenzformat** `plb:` | – |
 
 ### 3.2 Port-Welt (`#[cfg(feature = "types-compat")]`, Default aktiv)
 | Pfad | Signatur | Vor-/Nachbedingung · Fehler | Concurrency | Durability/Determinismus | Konsument |
 | --- | --- | --- | --- | --- | --- |
-| `inverted::InvertedIndex<S: StorageEngine>` | `new(Arc<S>, &str)`, `new_with_language(Arc<S>, &str, Language)`, `try_new_with_language(...) -> Result<Self>` (SOLL), `with_tokenizer(self, Arc<dyn Tokenizer>)`, `load_stats(&self)`, `upsert_document(&self, TxId, DocId, &str)`, `delete_document(&self, TxId, DocId)`, `search_bm25(&self, &str, usize, Option<u64>)`, `scope_keys_for(&self, DocId)`, `rewrite_posting_lists`, `compact_terms`, `resolve_tombstones`, `impl TextIndex` | `text/query.len() ≤ MAX_TEXT_BYTES` (10 MiB); `k` auf `MAX_SEARCH_K` (1000) geklemmt; **SOLL (`R-02a`):** In-RAM Tombstone-Set (`0` LSM-Scans in `wand.rs`); **SOLL (`R-02b`):** `DeltaPostingBuffer` ($O(1)$ Insert, Batch-Merge zu `plb:` ab `≥ 4_096` Postings / `flush` / `compact`); **SOLL (`R-02c`):** Staging-Buffer bis `commit(tx)` | `Clone` teilt Zustand per `Arc`; `Send + Sync + 'static`; Lock-Hierarchie `SPEC.md §5` (nie über `.await` außer `CommitGate`) | Dauerhaft erst nach `StorageEngine::commit(tx)`; deterministisch (Score ↓, `DocId` ↑) | **ENG** (`collection/mod.rs`, `transaction/*`, `maintenance.rs`) |
+| `inverted::InvertedIndex<S: StorageEngine>` | `new(Arc<S>, &str)`, `new_with_language(Arc<S>, &str, Language)`, `try_new_with_language(...) -> Result<Self>` (SOLL), `with_tokenizer(self, Arc<dyn Tokenizer>)`, `load_stats(&self)`, `upsert_document(&self, TxId, DocId, &str)`, `delete_document(&self, TxId, DocId)`, `search_bm25(&self, &str, usize, Option<u64>)`, `scope_keys_for(&self, DocId)`, `resolve_tombstones`, `impl TextIndex` | `text/query.len() ≤ MAX_TEXT_BYTES` (10 MiB); `k` auf `MAX_SEARCH_K` (1000) geklemmt; **SOLL (`R-02a`):** In-RAM Tombstone-Set (`0` LSM-Scans in `wand.rs`); **SOLL (`R-02b`):** `DeltaPostingBuffer` ($O(1)$ Insert, Batch-Merge zu `plb:` ab `≥ 4_096` Postings / `flush` / `compact`); **SOLL (`R-02c`):** Staging-Buffer bis `commit(tx)` | `Clone` teilt Zustand per `Arc`; `Send + Sync + 'static`; Lock-Hierarchie `SPEC.md §5` (nie über `.await` außer `CommitGate`) | Dauerhaft erst nach `StorageEngine::commit(tx)`; deterministisch (Score ↓, `DocId` ↑) | **ENG** (`collection/mod.rs`, `transaction/*`, `maintenance.rs`) |
 | `inverted::Language` | `enum { English, German, Custom }`; `from_iso(&str) -> Self` | **SOLL (`DEC-14`):** `meta:analyzer` bei erster Tx persistiert | `Send + Sync` | – | **ENG** (`lib.rs` Re-Export!) |
 | `inverted::TextIndexMetadata` | `struct { pub total_docs: u64, pub total_terms: u64, pub sum_doc_lens: u64 }` (SOLL `CTM2`, 28 B) | **SOLL (`R-7`):** binärer LE-Codec `CTM2` statt `bincode` (+ V1-Read-Only-Fallback) | `Send + Sync` | **Persistenzformat** `meta:stats` | – |
 | `wand::{block_max_wand_search, WandSearchResult, BoundedTopK}` | `block_max_wand_search(...) -> Result<WandSearchResult>`; `BoundedTopK` | **SOLL (`R-02a`):** prüft In-RAM Tombstone-Set ohne LSM-Scan; **SOLL:** Sichtbarkeit auf `pub(crate)` (nur Tests/`inspect`) | `Send` Future | deterministisch | – |
 | `stream::{Bm25CandidateStream<'a, S>, DEFAULT_STREAM_BATCH_SIZE}` | `new(&InvertedIndex, impl Into<String>, Option<u64>)`, `next_batch()`, `next_doc()` | geometrische Nachladung bis `MAX_SEARCH_K` (1000); `max_seq` fixiert Snapshot | `&mut self` | deterministisch | – |
-| `Bm25Scorer<S>`, `inverted::BM25MorphIndex<S>` | `#[deprecated]` Delegationen an `InvertedIndex` | Rückbau-Kandidaten (`DEC-16`) | wie `InvertedIndex` | – | – |
+| `Bm25Scorer<S>` | `#[deprecated]` Delegation an `InvertedIndex` | genutzt von `tools/local-llm/contextra-dev`; Rückbau-Kandidat (`DEC-16`) | wie `InvertedIndex` | – | – |
 | `erasure::TextErasure*`, `inverted::TextScanner*` | **SOLL (`D-34` Rev. 6, `F1.2`):** bleiben erhalten & werden in `LayerRegistry` verdrahtet (Umstellung auf `CTM2`/`CTF2` in `F1.5`); nur `inverted::{TextPurger*, PurgeReport}` entfallen | `ErasureLayer` + `LayerScanner` | `Send + Sync` | – | **ENG** |
 
 ## 4. Importe (Externe Abhängigkeiten) & getroffene Annahmen
@@ -63,7 +61,7 @@ Workspace-Konsumenten (verifiziert per `rg`): **ENG** = `crates/contextra-engine
 | `contextra_types::{ContextraError, DocId, Result, ScoredDocument, TxId, Seq, MAX_SEARCH_K}` | Port-/Fehler-/ID-Typen | `ContextraError` ≤ 24 B (`R-6`); `DocId` 64 Bit (128 Bit mit `docid-128`); `MAX_SEARCH_K = 1_000`. |
 
 ### 4.2 Dritt-Crates
-- `bytes`, `itoa`, `regex`, `unicode-segmentation`, `serde`/`serde_json`, `thiserror`, `parking_lot`, `tracing`, `tokio`, `blake3`, `futures`.
+- `bytes`, `itoa`, `regex`, `unicode-segmentation`, `serde`, `thiserror`, `parking_lot`, `tracing`, `blake3`, `futures`.
 - **`bincode` (`RUSTSEC-2025-0141`):** **Wird in `F1.5` (`R-7`) vollständig entfernt** und durch handgeschriebene Little-Endian-Codecs (`CTM2` 28 B, `CTF2`) + V1-Read-Only-Decoder ersetzt.
 
 ## 5. Stabilitäts- & Breaking-Change-Regeln

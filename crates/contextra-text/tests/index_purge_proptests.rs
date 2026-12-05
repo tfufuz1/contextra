@@ -508,19 +508,17 @@ fn test_compound_splitter_edge_case_german_umlauts_and_sz() {
 // ANCHOR[contextra-text:TEST-177]
 // Testfall `test_tokenizer_try_new_fallible_and_deprecated_new`: Prüft das Verhalten und Invarianten der Textverarbeitung.
 #[test]
-fn test_tokenizer_try_new_fallible_and_deprecated_new() {
+fn test_tokenizer_try_new_and_default() {
     let default_tok_res = DefaultTokenizer::try_new();
     assert!(default_tok_res.is_ok());
 
-    #[allow(deprecated)]
-    let default_tok = DefaultTokenizer::new();
+    let default_tok = DefaultTokenizer;
     assert!(!default_tok.tokenize("hello world").is_empty());
 
     let german_tok_res = GermanMorphTokenizer::try_new();
     assert!(german_tok_res.is_ok());
 
-    #[allow(deprecated)]
-    let german_tok = GermanMorphTokenizer::try_new().expect("try_new succeeds");
+    let german_tok = GermanMorphTokenizer::default();
     assert!(!german_tok.tokenize("datenschutzrichtlinie").is_empty());
 }
 

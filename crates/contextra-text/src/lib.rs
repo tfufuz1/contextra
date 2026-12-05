@@ -1,16 +1,7 @@
-#![allow(deprecated)]
 #![deny(dead_code)]
-// FILE-CONTEXT: Layer 1 text search integration facade (contextra-text).
-// ZWECK: Exportiert Bm25Scorer, InvertedIndex, Morphologie-Tools und BM25-Modelle für DB-Hybrid-Suche.
-// INVARIANTEN: #![forbid(unsafe_code)], TextIndex-Trait Implementierung ist fully async & transaction-aware.
-// NICHT-OFFENSICHTLICH: Scorer delegiert direkt an InvertedIndex; MVCC & Lock-Free Storage durch StorageEngine.
-// HOTSPOTS: Bm25Scorer::search, Bm25Scorer::insert
-// STAND: TS:2026-09-09T13:22:45Z (SESSION: dc71d70)
-
 //! Hybrid Search Engine & BM25 Scoring (WP-2.1)
 //!
-//! Evaluates Inverse Document Frequencies integrating natively into the
-//! `fusion.rs` layer in `contextra-db`.
+//! BM25/WAND-Volltextindex mit deutschem Analyzer über dem Storage-Port.
 //!
 //! # Einordnung in die Gesamtarchitektur (Ring-Modell)
 //! Dieses Modul gehört zu **Ring 0 (Kern)** von Contextra. Es enthält grundlegende
@@ -18,11 +9,8 @@
 //! für Deutsch, invertierte Indizes und Posting-Listen).
 //!
 //! # Abhängigkeiten
-//! - **Normal**: `contextra-ports`, `contextra-types`, sowie Hilfs-Bibliotheken (`bincode`, `blake3`,
-//!   `bytes`, `futures`, `itoa`, `parking_lot`, `regex`, `serde`, `serde_json`, `thiserror`, `tracing`,
-//!   `unicode-segmentation`).
-//! - **Wird genutzt von**: `contextra-engine`, `contextra-db`
-//!   sowie Benchmarks (`contextra-bench`).
+//! - **Interne Crates**: `contextra-ports`, `contextra-types` (Feature `types-compat`).
+//! - **Wird genutzt von**: `contextra-engine`, `contextra-db`, `tools/local-llm/contextra-dev`.
 //!
 //! # Haupttypen
 //! - [`Bm25Scorer`]: Öffentliche Fassade zur Anbindung an den Port [`TextIndex`].
@@ -69,7 +57,7 @@ pub use domain::{DomainVocabulary, LegalDomainVocabulary, MedicalDomainVocabular
 #[cfg(feature = "types-compat")]
 pub use erasure::{TextErasure, TextErasureConfig, TextTxSource};
 #[cfg(feature = "types-compat")]
-pub use inverted::{text_scanner, BM25MorphIndex, InvertedIndex, Language, TextScanner};
+pub use inverted::{text_scanner, InvertedIndex, Language, TextScanner};
 pub use morphology::{normalize_umlauts, GermanCompoundSplitter, MorphologicalTokenizer};
 pub use posting_list::{Posting, PostingList, ResidentPostingIndex};
 #[cfg(feature = "types-compat")]

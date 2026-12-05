@@ -3,10 +3,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::compound_splitter::{GermanCompoundSplitter, MorphologicalTokenizer};
-use super::metrics::TokenReductionMetrics;
-use super::passthrough::PassthroughTokenizer;
-use super::stopwords::{is_german_stopword, normalize_umlauts};
-use super::trie::Trie;
+use super::stopwords::{get_german_stopwords, normalize_umlauts};
+use super::trie::FlatTrie;
 use std::collections::BTreeSet;
 
 // ANCHOR[contextra-text:TEST-MORPH-001]
@@ -176,13 +174,6 @@ fn test_umlaut_normalization_kmu_terms() {
 }
 
 #[test]
-fn test_passthrough_tokenizer() {
-    let tok = PassthroughTokenizer::new("en");
-    assert_eq!(tok.decompose("hello"), vec!["hello"]);
-    assert_eq!(tok.language(), "en");
-}
-
-#[test]
 fn test_german_stopwords_extension_bug_txt_004() {
     let required_stopwords = [
         "nicht", "auch", "noch", "sehr", "mehr", "dann", "beim", "nach", "wenn", "aber", "durch",
@@ -193,7 +184,7 @@ fn test_german_stopwords_extension_bug_txt_004() {
 
     for &word in &required_stopwords {
         assert!(
-            is_german_stopword(word),
+            get_german_stopwords().contains(word),
             "Stopword '{}' should be recognized in german stopwords set",
             word
         );
@@ -204,7 +195,7 @@ fn test_german_stopwords_extension_bug_txt_004() {
         "das system muss auch nach dem update sehr schnell und sicher funktionieren";
     let filtered_words: Vec<&str> = sample_sentence
         .split_whitespace()
-        .filter(|w| !is_german_stopword(w))
+        .filter(|w| !get_german_stopwords().contains(*w))
         .collect();
 
     assert_eq!(
@@ -232,13 +223,8 @@ fn test_german_expansion_ratio() {
         decomposed_count += components.len();
     }
 
-    let metrics = TokenReductionMetrics {
-        original_tokens: original_count,
-        decomposed_tokens: decomposed_count,
-    };
-
-    println!("Expansion Ratio: {}", metrics.expansion_ratio());
-    assert!(metrics.expansion_ratio() > 1.2, "Expansion should be > 20%");
+    let ratio = decomposed_count as f64 / original_count as f64;
+    assert!(ratio > 1.2, "Expansion should be > 20%, got {ratio}");
 }
 
 struct KmuTestCase {
@@ -611,16 +597,14 @@ fn test_decompose_oversized_token_early_exit() {
 
 #[test]
 fn test_trie_case_empty_single_and_multibyte() {
-    let mut trie = Trie::new();
-    assert!(!trie.contains("a"));
-    assert!(!trie.starts_with("a"));
-    assert!(trie.starts_with("")); // empty string is prefix of empty trie root
+    let empty = FlatTrie::empty();
+    assert!(!empty.contains("a"));
+    assert!(!empty.starts_with("a"));
+    assert!(empty.starts_with("")); // empty string is prefix of empty trie root
 
-    trie.insert("a");
+    let trie = FlatTrie::from_words(["a", "über"]);
     assert!(trie.contains("a"));
     assert!(trie.starts_with("a"));
-
-    trie.insert("über");
     assert!(trie.contains("über"));
     assert!(trie.starts_with("üb"));
     assert!(!trie.contains("üb"));
@@ -642,14 +626,6 @@ fn test_german_compound_splitter_case_constructors() {
     assert_eq!(dict_splitter.min_component_len(), 3);
     let parts = dict_splitter.decompose("superkauf");
     assert_eq!(parts, vec!["super", "kauf"]);
-}
-
-#[test]
-fn test_passthrough_tokenizer_case_methods() {
-    let tok = PassthroughTokenizer::new("en");
-    assert_eq!(tok.language(), "en");
-    let decl = tok.decompose("hello");
-    assert_eq!(decl, vec!["hello"]);
 }
 
 #[test]

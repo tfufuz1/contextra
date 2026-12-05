@@ -29,7 +29,8 @@ impl GraphScanner {
 
     fn scan_positive_control(&self, session: &mut ScanSession) -> Result<()> {
         let canary = CsrGraph::new();
-        let canary_doc = DocId::new(u64::MAX - 1);
+        // Literal passt zu beiden `DocId`-Breiten (u64 und `docid-128`).
+        let canary_doc = DocId::new(0xFFFF_FFFE);
         {
             let mut inner = canary.inner_write();
             let idx_a = inner.get_or_create_index(EntityId::new(1));
@@ -185,7 +186,8 @@ impl GraphErasure {
     }
 
     /// Prüft, ob ein Dokument aktuell über G1 im RAM als gelöscht markiert ist.
-    pub fn is_doc_gated(&self, doc_id: DocId) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_doc_gated(&self, doc_id: DocId) -> bool {
         self.gated_all.load(Ordering::Acquire) || self.gated_docs.read().contains(&doc_id)
     }
 

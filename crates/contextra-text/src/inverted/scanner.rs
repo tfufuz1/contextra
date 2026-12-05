@@ -1,4 +1,3 @@
-#![allow(deprecated)]
 // FILE-CONTEXT: TextIndex Storage & Memory Layer Scanner (§12.7.4, INV-WITNESS-MINT-1).
 // ZWECK: Stellt den LayerScanner für WitnessLayer::TextIndex bereit.
 // INVARIANTEN: Scan-Messungen laufen unabhängig vom Löschcode; Positivkontrolle vorab zwingend.

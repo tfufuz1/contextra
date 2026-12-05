@@ -17,14 +17,10 @@ klasse = "A"
 [features]
 default = ["std", "types-compat"]
 std = []
-serde = []
-tracing = []
 inspect = []
-experimental = []
 types-compat = ["dep:contextra-types", "dep:contextra-ports"]
-ports-compat = ["types-compat"]
 bm25f = []
-docid-128 = []
+docid-128 = ["contextra-types?/docid-128"]
 
 [dependencies]
 contextra-types = { workspace = true, optional = true }
@@ -35,23 +31,21 @@ regex = "1.10"
 unicode-segmentation = "1.11.0"
 bincode = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
 thiserror = { workspace = true }
 parking_lot = { workspace = true }
 tracing = { workspace = true }
 blake3 = { workspace = true }
 futures = "0.3"
-tokio = { workspace = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["test-util", "macros"] }
-tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util", "macros", "rt"] }
 proptest = "1.4"
 criterion = { workspace = true }
 
 [[bench]]
 name = "text_bench"
 harness = false
+required-features = ["types-compat"]
 
 [[test]]
 name = "integration"

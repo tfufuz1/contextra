@@ -13,6 +13,29 @@
 use contextra_vector::distance::*;
 use contextra_vector::DistanceMetric;
 
+/// Unabhängige skalare `f32`-Referenz (Testorakel, kein Produktionspfad).
+fn cosine_distance_scalar(a: &[f32], b: &[f32]) -> f32 {
+    let (mut dot, mut na, mut nb) = (0.0f32, 0.0f32, 0.0f32);
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        dot += x * y;
+        na += x * x;
+        nb += y * y;
+    }
+    if na == 0.0 || nb == 0.0 {
+        return 1.0;
+    }
+    1.0 - (dot / (na.sqrt() * nb.sqrt())).clamp(-1.0, 1.0)
+}
+
+fn euclidean_distance_scalar(a: &[f32], b: &[f32]) -> f32 {
+    let sum: f32 = a.iter().zip(b.iter()).map(|(x, y)| (x - y) * (x - y)).sum();
+    sum.sqrt()
+}
+
+fn dot_product_scalar(a: &[f32], b: &[f32]) -> f32 {
+    -a.iter().zip(b.iter()).map(|(x, y)| x * y).sum::<f32>()
+}
+
 /// Independent f64 reference implementation for Cosine Distance
 fn cosine_distance_f64_ref(a: &[f32], b: &[f32]) -> f64 {
     let mut dot = 0.0f64;
