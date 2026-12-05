@@ -71,6 +71,17 @@ jobs:
           RUSTFLAGS: --cfg loom
         run: cargo test -p contextra-testkit --locked --release --test loom_erasure
 
+  # F-17: ignorierte Tests bleiben sichtbar, blockieren aber nicht.
+  ignored-tests:
+    name: Ignorierte Tests (nicht blockierend)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@nextest
+      - name: Ignorierte Tests ausfuehren
+        run: cargo nextest run --workspace --locked --run-ignored only --no-fail-fast
+
   supply-chain:
     name: Supply Chain (cargo-deny & cargo-audit)
     runs-on: ubuntu-latest
