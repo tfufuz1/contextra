@@ -7,7 +7,7 @@
 )]
 
 //! Loom-basierter Nebenläufigkeitsbeweis für AGT-INDEX-b2c3d4e5.
-//! Ausführung: RUSTFLAGS="--cfg loom" cargo test -p contextra-index -- loom
+//! Ausführung: RUSTFLAGS="--cfg loom" cargo test -p contextra-vector -- loom
 //!
 //! Testziel: Kein Datenverlust und keine Panik bei 4 parallelen insert()-Aufrufen
 //! auf demselben HnswIndex mit aktiviertem SQ8-Quantizer.

@@ -1,6 +1,6 @@
 #![cfg(feature = "ports-compat")]
 // FILE-CONTEXT
-// ZWECK: Empirische TOCTOU-Testreihen für Mmap Truncation & Unlink/Deletion Szenarien in DiskANN & HNSW.
+// ZWECK: Empirische TOCTOU-Testreihen für Mmap Truncation & Unlink/Deletion Szenarien im HNSW-Index.
 // INVARIANTEN: Nutzt Subprozess-Isolierung (`std::process::Command`) zur sicheren Erfassung von SIGBUS (Signal 7 / Exit-Code 135).
 // STAND: TS:2026-08-30T22:30:00Z (SESSION: 37b1d991)
 // Integration test: unwrap/expect/panic/indexing/cast permitted

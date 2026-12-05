@@ -5,7 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::mock::MockStorage;
-use crate::inverted::{BM25MorphIndex, InvertedIndex, Language, TextIndexMetadata};
+use crate::inverted::{InvertedIndex, Language, TextIndexMetadata};
 use crate::tokenizer::{DefaultTokenizer, Tokenizer};
 use contextra_ports::{StorageEngine, TextIndex};
 use contextra_types::{ContextraError, DocId, Result, TxId};
@@ -132,7 +132,7 @@ async fn test_avgdl_accuracy_incremental_updates() -> Result<()> {
     let mut current_doc_lengths = BTreeMap::new();
 
     for (i, text) in docs.iter().enumerate() {
-        let doc_id = DocId::new(u64::try_from(i + 1).expect("fits u64"));
+        let doc_id = DocId::new((i + 1) as _);
         let tx = TxId::new(u64::try_from(i + 1).expect("fits u64"));
         let tokens = DefaultTokenizer.tokenize(text);
         current_doc_lengths.insert(doc_id, tokens.len() as u64);
@@ -146,7 +146,7 @@ async fn test_avgdl_accuracy_incremental_updates() -> Result<()> {
 
     // Step 2: Delete 5 documents (DocId 1..=5)
     for i in 1..=5u64 {
-        let doc_id = DocId::new(i);
+        let doc_id = DocId::new(i as _);
         let tx = TxId::new(100 + i);
         current_doc_lengths.remove(&doc_id);
 
@@ -167,7 +167,7 @@ async fn test_avgdl_accuracy_incremental_updates() -> Result<()> {
     ];
 
     for (i, text) in new_docs.iter().enumerate() {
-        let doc_id = DocId::new((11 + i) as u64);
+        let doc_id = DocId::new((11 + i) as _);
         let tx = TxId::new(200 + u64::try_from(i).expect("fits u64"));
         let tokens = DefaultTokenizer.tokenize(text);
         current_doc_lengths.insert(doc_id, tokens.len() as u64);
@@ -349,40 +349,34 @@ fn test_language_from_iso_case_iso_codes_and_fallback() {
 }
 
 // ANCHOR[contextra-text:TEST-129]
-// Testfall `test_bm25_morph_index_case_full_lifecycle`: Prüft das Verhalten und Invarianten der Textverarbeitung.
+// Testfall `test_german_index_case_full_lifecycle`: Prüft das Verhalten und Invarianten der Textverarbeitung.
 #[tokio::test]
-async fn test_bm25_morph_index_case_full_lifecycle() -> Result<()> {
+async fn test_german_index_case_full_lifecycle() -> Result<()> {
     let storage = Arc::new(MockStorage::new());
-    let morph_index = BM25MorphIndex::new(
-        storage,
-        "morph_ns",
-        Arc::new(crate::morphology::PassthroughTokenizer::new("de")),
-    );
-
-    assert_eq!(morph_index.tokenizer().language(), "de");
+    let german_index = InvertedIndex::new_with_language(storage, "morph_ns", Language::German);
 
     let tx = TxId::new(1);
     let doc_id = DocId::new(10);
-    morph_index
+    german_index
         .insert(tx, doc_id, "test morphological index")
         .await?;
-    morph_index.commit(tx).await?;
+    german_index.commit(tx).await?;
 
-    assert_eq!(morph_index.len().await, 1);
-    let results = morph_index.search("morphological", 5).await?;
+    assert_eq!(german_index.len().await, 1);
+    let results = german_index.search("morphological", 5).await?;
     assert_eq!(results.len(), 1);
     assert_eq!(results.first().expect("index in range").doc_id, doc_id);
 
-    let stats = morph_index.stats().await?;
+    let stats = german_index.stats().await?;
     assert_eq!(stats.num_documents, 1);
 
-    morph_index.delete(tx, doc_id).await?;
-    morph_index.commit(tx).await?;
-    assert_eq!(morph_index.len().await, 0);
+    german_index.delete(tx, doc_id).await?;
+    german_index.commit(tx).await?;
+    assert_eq!(german_index.len().await, 0);
 
-    morph_index.rollback(tx).await?;
-    morph_index.rollback_to_tx(tx).await?;
-    assert_eq!(morph_index.last_tx_id().await?, TxId(0));
+    german_index.rollback(tx).await?;
+    german_index.rollback_to_tx(tx).await?;
+    assert_eq!(german_index.last_tx_id().await?, TxId(0));
 
     Ok(())
 }
@@ -442,7 +436,7 @@ async fn test_staged_stats_limit_exceeded() -> Result<()> {
     // Fill staged_stats up to MAX_STAGED_TRANSACTIONS
     for i in 1..=InvertedIndex::<MockStorage>::MAX_STAGED_TRANSACTIONS {
         let tx = TxId::new(i as u64);
-        let doc_id = DocId::new(i as u64);
+        let doc_id = DocId::new(i as _);
         index.upsert_document(tx, doc_id, "test document").await?;
     }
 

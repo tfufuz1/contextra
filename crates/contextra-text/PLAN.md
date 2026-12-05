@@ -7,6 +7,8 @@
 
 ---
 
+> **Stand 2026-12-05 (Reduktion, Basis `da0d3a48f`):** `WP-01` Schritte 1–3 umgesetzt (kein `tokio` in `[dependencies]`; Features `serde`/`tracing`/`experimental`/`ports-compat` entfernt; `docid-128` weitergeleitet). Entfernt: `BM25MorphIndex`, `PassthroughTokenizer`, `TokenReductionMetrics`, `Trie`/`TrieNode`, `is_german_stopword`, `compact_terms`, `rewrite_posting_lists`, die `new()` der Tokenizer. Damit erledigt: `A-09`, `N-18` (Anteil `spawn_blocking`), `A-08` (Anteil `BM25MorphIndex`). Die Ist-Tabellen unten beschreiben den Stand davor.
+
 ## 1. Verifizierte Messlage (selbst gemessen, nicht übernommen)
 
 | Prüfung | Ergebnis |

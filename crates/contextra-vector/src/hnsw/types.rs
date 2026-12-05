@@ -10,7 +10,6 @@ use parking_lot::{Mutex, RwLock};
 use super::arena::HnswArena;
 use super::config::HnswConfig;
 use super::sq8_bias::Sq8Bias;
-use crate::distance::{DistanceKernel, ScalarKernel};
 
 /// Sentinel-Wert für ungültigen / nicht gesetzten Entry-Point in HNSW.
 pub const SENTINEL_NO_ENTRY_POINT: u32 = u32::MAX;
@@ -89,14 +88,10 @@ impl<'a> Drop for SnapshotPinGuard<'a> {
     }
 }
 
-/// Generic HNSW (Hierarchical Navigable Small World) vector index parameterized by distance kernel.
-pub struct GenericHnswIndex<K: DistanceKernel = ScalarKernel> {
+/// HNSW (Hierarchical Navigable Small World) vector index.
+pub struct HnswIndex {
     pub(crate) inner: std::sync::Arc<HnswIndexCore>,
-    pub(super) _kernel: std::marker::PhantomData<K>,
 }
-
-/// The default HNSW vector index using the scalar reference distance kernel.
-pub type HnswIndex = GenericHnswIndex<ScalarKernel>;
 
 /// Marks a multi-step graph mutation as requiring repair if dropped before `finish`.
 pub struct MutationGuard<'a> {
@@ -337,7 +332,6 @@ impl HnswIndex {
         let partial_rebuild_config = config.partial_rebuild_config.clone();
 
         Ok(Self {
-            _kernel: std::marker::PhantomData,
             inner: std::sync::Arc::new(HnswIndexCore {
                 hot: HnswHotCore {
                     nodes: RwLock::new(Vec::new()),
@@ -436,7 +430,6 @@ impl HnswIndex {
         let partial_rebuild_config = config.partial_rebuild_config.clone();
 
         Self {
-            _kernel: std::marker::PhantomData,
             inner: std::sync::Arc::new(HnswIndexCore {
                 hot: HnswHotCore {
                     nodes: RwLock::new(Vec::new()),

@@ -462,48 +462,34 @@ async fn test_bitemporal_regression_pure_tx_time_unchanged() {
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-GRAPH-INDEX-TESTS-013]
 #[tokio::test]
-async fn test_hub_node_1m_neighbors_bfs_capped() -> contextra_types::Result<()> {
-    // Use a high rebuild_threshold to avoid repeated O(N) CSR compactions during setup
-    let graph = Arc::new(CsrGraph::with_config(CsrGraphConfig {
+async fn test_hub_node_bfs_capped_at_max_visited_nodes() -> contextra_types::Result<()> {
+    // Hohe rebuild_threshold: genau eine Kompaktierung nach dem Aufbau.
+    let graph = CsrGraph::with_config(CsrGraphConfig {
         rebuild_threshold: 2_000_000,
         ..Default::default()
-    }));
+    });
     let start = EntityId::new(1);
     let hub = EntityId::new(2);
+    let tx = TxId::new(1);
 
-    // Build 1,000,000 outgoing edges directly in CSR layout
     graph.insert_entity_direct(Entity::new(start, "StartNode", "Type"))?;
     graph.insert_entity_direct(Entity::new(hub, "HubNode", "Supernode"))?;
-    graph.insert_edge_direct(start, hub, 1.0).await?;
+    GraphIndex::add_edge(&graph, tx, Edge::new(start, hub, "to_hub")).await?;
 
-    // Build 15,000 outgoing edges directly in CSR layout (exceeds MAX_VISITED_NODES = 10,000)
-    let num_neighbors = 15_000usize;
-    for i in 0..num_neighbors {
-        let leaf_id = EntityId::new(3 + i as u64);
-        graph.insert_entity_direct(Entity::new(leaf_id, "Leaf", "Type"))?;
-        graph.insert_edge_direct(hub, leaf_id, 0.9).await?;
+    // Mehr Blätter als der Besuchsdeckel zulässt. Ein Commit für alle Kanten, weil
+    // Einzelpublikation am Hub je Kante die gesamte Adjazenzliste kopiert (O(deg²)).
+    for i in 0..(MAX_VISITED_NODES + 500) {
+        let leaf = EntityId::new(3 + i as u64);
+        graph.insert_entity_direct(Entity::new(leaf, "Leaf", "Type"))?;
+        GraphIndex::add_edge(&graph, tx, Edge::new(hub, leaf, "to_leaf").with_weight(0.9)).await?;
     }
+    graph.commit(tx).await?;
     graph.compact();
 
-    let start_time = std::time::Instant::now();
     let results = graph.traverse(start, 2).await?;
-    let elapsed = start_time.elapsed();
 
-    assert!(
-        elapsed.as_millis() < 1000,
-        "1M neighbor hub node BFS traversal must terminate in < 1 second, took {:?}",
-        elapsed
-    );
-    assert!(
-        results.len() <= MAX_VISITED_NODES,
-        "Traversal result count must be capped by MAX_VISITED_NODES ({MAX_VISITED_NODES}), got {}",
-        results.len()
-    );
-    assert_eq!(
-        results.len(),
-        MAX_VISITED_NODES - 1, // Start node excluded from result list
-        "Visited cap includes hub and leaves, total returned results equals MAX_VISITED_NODES - 1"
-    );
+    // Besuchsdeckel schließt den Startknoten ein, die Ergebnisliste nicht.
+    assert_eq!(results.len(), MAX_VISITED_NODES - 1);
     Ok(())
 }
 

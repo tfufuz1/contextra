@@ -1,10 +1,9 @@
 #![cfg(feature = "types-compat")]
-//! Integration tests for Bm25Scorer and BM25MorphIndex search_at delegation (ADR-024 Snapshot Isolation).
+//! Integration tests for Bm25Scorer and German InvertedIndex search_at delegation (ADR-024 Snapshot Isolation).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use contextra_ports::{BoxFuture, StorageEngine, TextIndex};
-use contextra_text::morphology::GermanCompoundSplitter;
-use contextra_text::{BM25MorphIndex, Bm25Scorer};
+use contextra_text::{Bm25Scorer, InvertedIndex, Language};
 use contextra_types::{DocId, Result, TxId};
 use parking_lot::RwLock;
 use std::collections::BTreeMap;
@@ -252,33 +251,33 @@ async fn test_bm25_scorer_search_at_snapshot_isolation() -> Result<()> {
 }
 
 // ANCHOR[contextra-text:TEST-190]
-// Testfall `test_bm25_morph_index_search_at_snapshot_isolation`: Prüft das Verhalten und Invarianten der Textverarbeitung.
+// Testfall `test_german_index_search_at_snapshot_isolation`: Prüft das Verhalten und Invarianten der Textverarbeitung.
 #[tokio::test]
-async fn test_bm25_morph_index_search_at_snapshot_isolation() -> Result<()> {
+async fn test_german_index_search_at_snapshot_isolation() -> Result<()> {
     let storage = Arc::new(MVCCMockStorage::new());
-    let splitter = Arc::new(GermanCompoundSplitter::new());
-    let morph_index = BM25MorphIndex::new(storage.clone(), "morph_ns", splitter);
+    let german_index =
+        InvertedIndex::new_with_language(storage.clone(), "morph_ns", Language::German);
 
     let doc_a = DocId::new(10);
     let doc_b = DocId::new(20);
 
     // 1. Commit Document A
     let tx1 = TxId::new(1);
-    morph_index
+    german_index
         .insert(tx1, doc_a, "bundesverfassungsgericht urteil")
         .await?;
-    morph_index.commit(tx1).await?;
+    german_index.commit(tx1).await?;
     let seq_a = storage.last_seq_no().await?;
 
     // 2. Commit Document B
     let tx2 = TxId::new(2);
-    morph_index
+    german_index
         .insert(tx2, doc_b, "bundesverfassungsgericht beschluss")
         .await?;
-    morph_index.commit(tx2).await?;
+    german_index.commit(tx2).await?;
 
     // 3. Explicit check that search_at does NOT return CapabilityUnsupported
-    let res_at_a_raw = morph_index
+    let res_at_a_raw = german_index
         .search_at("bundesverfassungsgericht", 10, seq_a)
         .await;
     assert!(
@@ -286,7 +285,7 @@ async fn test_bm25_morph_index_search_at_snapshot_isolation() -> Result<()> {
             res_at_a_raw,
             Err(contextra_types::ContextraError::CapabilityUnsupported { .. })
         ),
-        "search_at must not return CapabilityUnsupported on BM25MorphIndex"
+        "search_at must not return CapabilityUnsupported on German InvertedIndex"
     );
 
     // 4. search_at seq_a must return Document A, but NOT Document B
@@ -299,7 +298,7 @@ async fn test_bm25_morph_index_search_at_snapshot_isolation() -> Result<()> {
     );
 
     // 5. search without snapshot returns both documents
-    let res_latest = morph_index.search("bundesverfassungsgericht", 10).await?;
+    let res_latest = german_index.search("bundesverfassungsgericht", 10).await?;
     assert_eq!(res_latest.len(), 2, "search() should return 2 docs");
 
     Ok(())
@@ -311,8 +310,8 @@ async fn test_bm25_morph_index_search_at_snapshot_isolation() -> Result<()> {
 async fn test_wrappers_search_at_edge_cases() -> Result<()> {
     let storage = Arc::new(MVCCMockStorage::new());
     let scorer = Bm25Scorer::new(storage.clone(), "edge_scorer");
-    let splitter = Arc::new(GermanCompoundSplitter::new());
-    let morph_index = BM25MorphIndex::new(storage.clone(), "edge_morph", splitter);
+    let german_index =
+        InvertedIndex::new_with_language(storage.clone(), "edge_morph", Language::German);
 
     let tx = TxId::new(1);
     let doc_id = DocId::new(100);
@@ -321,63 +320,63 @@ async fn test_wrappers_search_at_edge_cases() -> Result<()> {
     scorer.commit(tx).await?;
     let seq = storage.last_seq_no().await?;
 
-    morph_index
+    german_index
         .insert(tx, doc_id, "test data processing")
         .await?;
-    morph_index.commit(tx).await?;
+    german_index.commit(tx).await?;
 
     // Empty query -> Ok(vec![])
     let empty_scorer = scorer.search_at("", 10, seq).await?;
     assert!(empty_scorer.is_empty());
 
-    let empty_morph = morph_index.search_at("", 10, seq).await?;
+    let empty_morph = german_index.search_at("", 10, seq).await?;
     assert!(empty_morph.is_empty());
 
     // k == 0 -> Ok(vec![])
     let k0_scorer = scorer.search_at("test", 0, seq).await?;
     assert!(k0_scorer.is_empty());
 
-    let k0_morph = morph_index.search_at("test", 0, seq).await?;
+    let k0_morph = german_index.search_at("test", 0, seq).await?;
     assert!(k0_morph.is_empty());
 
     Ok(())
 }
 
 // ANCHOR[contextra-text:TEST-192]
-// Testfall `test_bm25_morph_index_compound_term_search_at`: Prüft das Verhalten und Invarianten der Textverarbeitung.
+// Testfall `test_german_index_compound_term_search_at`: Prüft das Verhalten und Invarianten der Textverarbeitung.
 #[tokio::test]
-async fn test_bm25_morph_index_compound_term_search_at() -> Result<()> {
+async fn test_german_index_compound_term_search_at() -> Result<()> {
     let storage = Arc::new(MVCCMockStorage::new());
-    let splitter = Arc::new(GermanCompoundSplitter::new());
-    let morph_index = BM25MorphIndex::new(storage.clone(), "compound_ns", splitter);
+    let german_index =
+        InvertedIndex::new_with_language(storage.clone(), "compound_ns", Language::German);
 
     let doc_a = DocId::new(100);
     let doc_b = DocId::new(200);
 
     // 1. Commit Document A with compound term "bundesverfassungsgericht"
     let tx1 = TxId::new(1);
-    morph_index
+    german_index
         .insert(tx1, doc_a, "das bundesverfassungsgericht hat entschieden")
         .await?;
-    morph_index.commit(tx1).await?;
+    german_index.commit(tx1).await?;
     let seq_a = storage.last_seq_no().await?;
 
     // 2. Commit Document B with another compound term "datenbankverbindung"
     let tx2 = TxId::new(2);
-    morph_index
+    german_index
         .insert(tx2, doc_b, "die datenbankverbindung wurde unterbrochen")
         .await?;
-    morph_index.commit(tx2).await?;
+    german_index.commit(tx2).await?;
 
     // 3. search_at seq_a for "bundesverfassungsgericht" finds Document A
-    let res_a = morph_index
+    let res_a = german_index
         .search_at("bundesverfassungsgericht", 10, seq_a)
         .await?;
     assert_eq!(res_a.len(), 1);
     assert_eq!(res_a.first().expect("index in range").doc_id, doc_a);
 
     // 4. search_at seq_a for "datenbankverbindung" returns empty (Doc B came later)
-    let res_b_at_seq_a = morph_index
+    let res_b_at_seq_a = german_index
         .search_at("datenbankverbindung", 10, seq_a)
         .await?;
     assert!(

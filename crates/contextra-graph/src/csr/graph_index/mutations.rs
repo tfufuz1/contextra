@@ -6,7 +6,6 @@
 
 use std::sync::atomic::Ordering;
 
-use crate::GraphIndexExt;
 use contextra_ports::{BoxFuture, GraphIndex};
 use contextra_types::{ContextraError, Entity, EntityId, Result, TxId};
 
@@ -36,50 +35,49 @@ fn validate_tx_id_heuristic(tx: TxId, op_name: &str) {
     }
 }
 
-impl GraphIndexExt for CsrGraph {
-    fn remove_entity<'a>(&'a self, tx: TxId, entity: EntityId) -> BoxFuture<'a, Result<()>> {
-        Box::pin(async move {
-            let (target_idx, outgoing_targets, incoming_sources) = {
-                let inner = self.inner_read();
-                let idx = match inner.id_map.get(&entity) {
-                    Some(&i) => i,
-                    None => return Ok(()),
-                };
-                let (outgoing, incoming) = collect_entity_incident_edges(&inner, idx);
-                (idx, outgoing, incoming)
+impl CsrGraph {
+    /// Entfernt eine Entität samt aller ein- und ausgehenden Kanten und schreibt
+    /// bei angebundenem Storage den Löschmarker. Unbekannte Entitäten sind ein No-op.
+    pub async fn remove_entity(&self, tx: TxId, entity: EntityId) -> Result<()> {
+        let (target_idx, outgoing_targets, incoming_sources) = {
+            let inner = self.inner_read();
+            let idx = match inner.id_map.get(&entity) {
+                Some(&i) => i,
+                None => return Ok(()),
             };
+            let (outgoing, incoming) = collect_entity_incident_edges(&inner, idx);
+            (idx, outgoing, incoming)
+        };
 
-            for to_id in outgoing_targets {
-                GraphIndex::remove_edge(self, tx, entity, to_id).await?;
+        for to_id in outgoing_targets {
+            GraphIndex::remove_edge(self, tx, entity, to_id).await?;
+        }
+        for from_id in incoming_sources {
+            GraphIndex::remove_edge(self, tx, from_id, entity).await?;
+        }
+
+        {
+            let mut inner = self.inner_write();
+            inner.id_map.remove(&entity);
+            if let Some(slot) = inner.entities.get_mut(target_idx) {
+                *slot = sentinel_entity();
             }
-            for from_id in incoming_sources {
-                GraphIndex::remove_edge(self, tx, from_id, entity).await?;
-            }
+            std::sync::Arc::make_mut(&mut inner.communities).remove(&entity);
+            inner.is_dirty = true;
+        }
 
-            {
-                let mut inner = self.inner_write();
-                inner.id_map.remove(&entity);
-                if let Some(slot) = inner.entities.get_mut(target_idx) {
-                    *slot = sentinel_entity();
-                }
-                std::sync::Arc::make_mut(&mut inner.communities).remove(&entity);
-                inner.is_dirty = true;
-            }
+        if let Some(ref storage) = self.storage {
+            let entity_key = [GRAPH_ENTITY_PREFIX, entity.as_bytes().as_slice()].concat();
+            storage.delete(tx, &entity_key).await?;
 
-            if let Some(ref storage) = self.storage {
-                let entity_key = [GRAPH_ENTITY_PREFIX, entity.as_bytes().as_slice()].concat();
-                storage.delete(tx, &entity_key).await?;
+            let deleted_key = [GRAPH_ENTITY_DELETED_PREFIX, entity.as_bytes().as_slice()].concat();
+            storage
+                .put(tx, &deleted_key, &tx.inner().to_le_bytes())
+                .await?;
+        }
 
-                let deleted_key =
-                    [GRAPH_ENTITY_DELETED_PREFIX, entity.as_bytes().as_slice()].concat();
-                storage
-                    .put(tx, &deleted_key, &tx.inner().to_le_bytes())
-                    .await?;
-            }
-
-            GraphIndex::commit(self, tx).await?;
-            Ok(())
-        })
+        GraphIndex::commit(self, tx).await?;
+        Ok(())
     }
 }
 

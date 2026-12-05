@@ -1,6 +1,6 @@
 // FILE-CONTEXT
 // ZWECK: Fail-closed LayerScanner für WitnessLayer::HnswIndex (Vertrag V1, Welle 2/3).
-// INVARIANTEN: Scanner vertraut Tombstones nie — prüft tatsächliche Vektorbytes (f32/u8), Arena-Nachbarlisten, Freelisten & mmap.
+// INVARIANTEN: Scanner vertraut Tombstones nie — prüft tatsächliche Vektorbytes (f32/u8), Arena-Nachbarlisten & mmap.
 // NICHT-OFFENSICHTLICH: Positivkontrolle validiert, dass scan_index_content die Canary-Einheiten in der Session aufzeichnet.
 
 use std::collections::BTreeSet;
@@ -74,7 +74,7 @@ impl HnswScanner {
         Ok(())
     }
 
-    /// Scanned den HNSW-Index gezielt auf Restdaten in Knoten, Arena-Nachbarlisten, Freelisten und mmap-Dateien.
+    /// Scanned den HNSW-Index gezielt auf Restdaten in Knoten, Arena-Nachbarlisten und mmap-Dateien.
     fn scan_index_content(
         index: &HnswIndex,
         scope: &ResolvedScope,
@@ -130,33 +130,10 @@ impl HnswScanner {
             session.record_unit(unit_hash, residual);
         }
 
-        // 2. Arena-Nachbarlisten & Freelisten (hot.arena) scannen
+        // 2. Arena-Nachbarlisten (hot.arena) scannen
         let m = index.inner.cold.config.m;
-        let free_list = index.inner.hot.arena.free_list.read();
-        let arena_data = index.inner.hot.arena.arena.read();
-        let offsets = index.inner.hot.arena.offsets.read();
-        let capacities = index.inner.hot.arena.capacities.read();
 
-        // 2a. Inspektion der Arena Freeliste auf verbliebene Nicht-Null-Bytes
-        for &freed_ram_idx in free_list.iter() {
-            if let (Some(&start_off), Some(&cap)) =
-                (offsets.get(freed_ram_idx), capacities.get(freed_ram_idx))
-            {
-                if let Some(slice) = arena_data.get(start_off..start_off + cap) {
-                    let has_dirty_bytes = slice.iter().any(|&val| val != 0);
-                    let freed_hash =
-                        *blake3::hash(format!("freed_arena_slot:{freed_ram_idx}").as_bytes())
-                            .as_bytes();
-                    if has_dirty_bytes {
-                        session.record_unit(freed_hash, true);
-                    } else {
-                        session.record_unit(freed_hash, false);
-                    }
-                }
-            }
-        }
-
-        // 2b. Inspektion aller Kantenverweise in aktiven Nachbarlisten
+        // Inspektion aller Kantenverweise in aktiven Nachbarlisten
         for (ram_idx, node) in nodes.iter().enumerate() {
             let global_idx = mmap_node_count + ram_idx;
             if deleted.contains(global_idx as u64) {
@@ -181,11 +158,6 @@ impl HnswScanner {
                 }
             }
         }
-
-        drop(free_list);
-        drop(arena_data);
-        drop(offsets);
-        drop(capacities);
 
         // 3. Persistierte Datei (mmap / RawFileScan) scannen
         if let Some(mmap_idx) = mmap_guard.as_ref() {

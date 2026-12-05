@@ -75,13 +75,6 @@ impl<T> ArcSlice<T> {
         })
     }
 
-    /// Returns a reference to the underlying `Arc<[T]>` slice.
-    #[inline]
-    // ANCHOR[contextra-graph:SRC-ARC-SLICE-006]
-    pub fn as_arc(&self) -> &Arc<[T]> {
-        &self.shared
-    }
-
     /// Returns the offset within the backing `Arc<[T]>`.
     #[inline]
     // ANCHOR[contextra-graph:SRC-ARC-SLICE-007]

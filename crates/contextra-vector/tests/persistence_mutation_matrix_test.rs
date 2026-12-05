@@ -12,7 +12,8 @@
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};
 use contextra_vector::hnsw::{HnswConfig, HnswIndex};
-use contextra_vector::persistence::{write_atomic, HnswHeader, MmapIndex};
+use contextra_vector::persistence::durable::write_atomic_bytes;
+use contextra_vector::persistence::{HnswHeader, MmapIndex};
 use tempfile::tempdir;
 
 #[test]
@@ -40,8 +41,8 @@ fn test_persistence_header_mutation_matrix() {
     // 3. Truncated Header (< 64 Bytes) -> Rejection
     assert!(HnswHeader::try_from_bytes(&bytes[0..30]).is_err());
 
-    // 4. write_atomic Roundtrip
-    write_atomic(&file_path, &bytes).unwrap();
+    // 4. write_atomic_bytes Roundtrip
+    write_atomic_bytes(&file_path, &bytes).unwrap();
     let loaded = std::fs::read(&file_path).unwrap();
     assert_eq!(loaded, bytes);
 

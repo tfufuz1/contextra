@@ -17,7 +17,7 @@ fn write_backend_report(target: SimdTarget) {
         .unwrap_or_else(|| PathBuf::from("target/criterion"));
     fs::create_dir_all(&output_dir).expect("create Criterion output directory");
     let report = json!({
-        "vector_public_backend": "ScalarKernel",
+        "vector_public_backend": "contextra-simd",
         "simd_auto_backend": format!("{target:?}"),
         "rustflags": std::env::var("RUSTFLAGS").unwrap_or_default(),
         "dimensions": [128, 384, 768, 1536],

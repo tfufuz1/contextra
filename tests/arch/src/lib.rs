@@ -56,7 +56,6 @@ pub const UNSAFE_ISLANDS: &[&str] = &["contextra-sys", "contextra-simd"];
 
 /// Temporäre Ausnahmen von der Ring-Regel (bis jeweiliges Rückbau-WP abgeschlossen).
 pub const ALLOWLIST: &[(&str, &str)] = &[
-    ("contextra-text", "tokio"), // Übergangs-Altlast in erasure.rs, Abbau in R0.3a
 ];
 
 #[derive(Debug, Clone)]

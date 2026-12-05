@@ -398,35 +398,25 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                         .map_err(|e| Self::layer_error(e.kind(), "posting_read_failed"))?
                     {
                         io_bytes = io_bytes.saturating_add(raw.len() as u64);
-                        let source = raw.to_vec();
-                        let target_docs: Vec<DocId> = docs.iter().copied().collect();
-                        let transformed = tokio::task::spawn_blocking(
-                            move || -> std::result::Result<(Option<Vec<u8>>, u64), ()> {
-                                let mut list =
-                                    PostingList::decode_compact(&source).map_err(|_| ())?;
-                                if remove_all {
-                                    list = PostingList::empty();
-                                } else {
-                                    for doc in target_docs {
-                                        list = list.remove(doc);
-                                    }
-                                }
-                                if list.is_empty() {
-                                    Ok((None, source.len() as u64))
-                                } else {
-                                    let encoded = list.encode_compact().map_err(|_| ())?;
-                                    let freed = source.len().saturating_sub(encoded.len()) as u64;
-                                    Ok((Some(encoded), freed))
-                                }
-                            },
-                        )
-                        .await
-                        .map_err(|_| {
-                            Self::layer_error(LayerErrorKind::Retryable, "posting_worker_failed")
-                        })?
-                        .map_err(|_| {
-                            Self::layer_error(LayerErrorKind::Permanent, "posting_corrupt")
-                        })?;
+                        // Inline statt Worker-Thread: Ring 0 ist runtime-frei (PLAN AD-1).
+                        // Abbruchprüfung erfolgt je Term am Schleifenanfang.
+                        let corrupt =
+                            |_| Self::layer_error(LayerErrorKind::Permanent, "posting_corrupt");
+                        let mut list = PostingList::decode_compact(&raw).map_err(corrupt)?;
+                        if remove_all {
+                            list = PostingList::empty();
+                        } else {
+                            for doc in &docs {
+                                list = list.remove(*doc);
+                            }
+                        }
+                        let transformed = if list.is_empty() {
+                            (None, raw.len() as u64)
+                        } else {
+                            let encoded = list.encode_compact().map_err(corrupt)?;
+                            let freed = raw.len().saturating_sub(encoded.len()) as u64;
+                            (Some(encoded), freed)
+                        };
                         io_bytes = io_bytes
                             .saturating_add(transformed.0.as_ref().map_or(0, |v| v.len() as u64));
                         bytes_freed = bytes_freed.saturating_add(transformed.1).saturating_add(

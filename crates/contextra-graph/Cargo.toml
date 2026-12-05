@@ -15,21 +15,18 @@ ring = "0"
 klasse = "A"
 
 [features]
-default = ["types-compat", "ports-compat"]
-types-compat = ["dep:contextra-types", "dep:contextra-ports"]
-ports-compat = ["types-compat"]
-docid-128 = []
+default = []
+# Leere Aliase: `contextra-types`/`contextra-ports` sind Pflicht-Abhängigkeiten (F0.5).
+types-compat = []
+ports-compat = []
+docid-128 = ["contextra-types/docid-128"]
 graph-connectivity-health = []
-# Retained for CI compatibility (.github/workflows/rust-ci.yml); PPR forward-push is baseline in ppr.rs
-ppr-forward-push = []
-k-path-diffusion = []
-
-# Deprecated alias features for backward compatibility with contextra-db
-physio-percolation = ["graph-connectivity-health"]
+# Exportiert die In-Memory-Test-Doubles (`test_doubles`); nicht für den Produktionspfad.
+test-utils = []
 
 [dependencies]
-contextra-types = { workspace = true, optional = true }
-contextra-ports = { workspace = true, optional = true }
+contextra-types = { workspace = true }
+contextra-ports = { workspace = true }
 bytes = { workspace = true }
 parking_lot = { workspace = true }
 tracing = { workspace = true }
@@ -42,11 +39,11 @@ arc-swap = "1.7"
 thiserror = { workspace = true }
 
 [dev-dependencies]
+# Selbstreferenz: aktiviert `test-utils` nur für Tests, Benches und Beispiele dieser Crate.
+contextra-graph = { path = ".", features = ["test-utils"] }
 tokio = { workspace = true, features = ["full", "test-util"] }
-tempfile = { workspace = true }
 proptest = "1.4"
 tracing-subscriber = { workspace = true }
-futures = "0.3"
 criterion = { workspace = true }
 
 [[bench]]

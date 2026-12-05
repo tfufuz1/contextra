@@ -1,4 +1,4 @@
-// Consolidated integration test binary for contextra-graph (R0.1).
+// Consolidated integration test binary for contextra-graph.
 #![cfg(not(loom))]
 #![allow(dead_code, unused_imports)]
 #![allow(
@@ -11,16 +11,12 @@
 
 #[path = "algorithm_test_doubles.rs"]
 mod algorithm_test_doubles;
-#[path = "budgeted_k_path_hub_entity.rs"]
-mod budgeted_k_path_hub_entity;
 #[path = "community_hyperedges_included_flag.rs"]
 mod community_hyperedges_included_flag;
-#[path = "csr_benchmark.rs"]
-mod csr_benchmark;
-#[path = "csr_complexity_bench.rs"]
-mod csr_complexity_bench;
 #[path = "dangling_nodes_audit_test.rs"]
 mod dangling_nodes_audit_test;
+#[path = "delta_equivalence.rs"]
+mod delta_equivalence;
 #[path = "docid_128_path_rag.rs"]
 mod docid_128_path_rag;
 #[path = "golden_ports_type_compatibility.rs"]
@@ -29,8 +25,6 @@ mod golden_ports_type_compatibility;
 mod graph_collection_mutation_trait_test;
 #[path = "graph_persist_robustness.rs"]
 mod graph_persist_robustness;
-#[path = "hub_node_benchmark.rs"]
-mod hub_node_benchmark;
 #[path = "hyperedge_cascade_crash_recovery.rs"]
 mod hyperedge_cascade_crash_recovery;
 #[path = "hyperedge_cascade_fanout.rs"]
@@ -55,6 +49,8 @@ mod leanrag_cascade_through_superedge;
 mod leanrag_graph_sink_batch_commit;
 #[path = "leiden_reference_validation.rs"]
 mod leiden_reference_validation;
+#[path = "module_reachability.rs"]
+mod module_reachability;
 #[path = "path_rag_at_snapshot.rs"]
 mod path_rag_at_snapshot;
 #[path = "persistence_test.rs"]

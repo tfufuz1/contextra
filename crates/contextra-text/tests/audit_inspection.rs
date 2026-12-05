@@ -283,7 +283,7 @@ async fn test_b3_avgdl_consistency_100_insert_50_delete() -> contextra_types::Re
     assert_eq!(DefaultTokenizer.tokenize(text).len(), 10);
 
     for i in 1..=100u64 {
-        let doc_id = DocId::new(i);
+        let doc_id = DocId::new(i as _);
         let tx = TxId::new(i);
         index.insert(tx, doc_id, text).await?;
         index.commit(tx).await?;
@@ -302,7 +302,7 @@ async fn test_b3_avgdl_consistency_100_insert_50_delete() -> contextra_types::Re
 
     // Delete 50 documents
     for i in 1..=50u64 {
-        let doc_id = DocId::new(i);
+        let doc_id = DocId::new(i as _);
         let tx = TxId::new(100 + i);
         index.delete(tx, doc_id).await?;
         index.commit(tx).await?;

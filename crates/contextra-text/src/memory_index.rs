@@ -30,6 +30,12 @@ pub const MAX_DOC_TERMS: usize = 1_000_000;
 /// Maximale Anzahl von Postings pro Term (fail-closed).
 pub const MAX_POSTINGS_PER_TERM: usize = 10_000_000;
 
+/// Verlustfreie Abbildung einer rohen Posting-DocId auf den neutralen Schlüssel.
+#[allow(clippy::useless_conversion)]
+fn raw_key(raw: DocIdRaw) -> DocKey {
+    DocKey(raw.into())
+}
+
 /// Statistiken über den Kompaktierungsvorgang.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct CompactStats {
@@ -96,7 +102,7 @@ impl IndexSnapshot {
                 // Berechne df (nur über aktive Dokumente)
                 let df = posting_list
                     .iter()
-                    .filter(|p| !self.tombstones.contains(&DocKey(u128::from(p.doc_id))))
+                    .filter(|p| !self.tombstones.contains(&raw_key(p.doc_id)))
                     .count();
 
                 if df == 0 {
@@ -104,7 +110,7 @@ impl IndexSnapshot {
                 }
 
                 for p in posting_list {
-                    let key = DocKey(u128::from(p.doc_id));
+                    let key = raw_key(p.doc_id);
                     if self.tombstones.contains(&key) {
                         continue;
                     }
@@ -399,11 +405,11 @@ impl Index<DocId, str> for MemoryTextIndex {
     type Hit = TextHit;
 
     fn insert(&mut self, id: DocId, payload: &[u8]) -> Result<()> {
-        Index::<DocKey, str>::insert(self, DocKey(u128::from(id.inner())), payload)
+        Index::<DocKey, str>::insert(self, raw_key(id.inner()), payload)
     }
 
     fn remove(&mut self, id: &DocId) -> Result<bool> {
-        Index::<DocKey, str>::remove(self, &DocKey(u128::from(id.inner())))
+        Index::<DocKey, str>::remove(self, &raw_key(id.inner()))
     }
 
     fn search(&self, query: &str, limit: usize) -> Result<Vec<Self::Hit>> {
@@ -431,7 +437,7 @@ impl Maintain for MemoryTextIndex {
 
         let mut new_postings = current.postings.clone();
         for list in new_postings.values_mut() {
-            list.retain(|p| !current.tombstones.contains(&DocKey(u128::from(p.doc_id))));
+            list.retain(|p| !current.tombstones.contains(&raw_key(p.doc_id)));
         }
         new_postings.retain(|_, list| !list.is_empty());
 

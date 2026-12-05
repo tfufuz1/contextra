@@ -17,10 +17,6 @@ use contextra_types::{DocId, EntityId, Result, TxId};
 // ANCHOR[contextra-graph:SRC-CASCADE-001]
 pub const MAX_HYPEREDGE_CASCADE_FANOUT: usize = 1_000;
 
-/// Default fan-out limit for hyperedge cascade invalidation per document (§6.8).
-// ANCHOR[contextra-graph:SRC-CASCADE-002]
-pub const DEFAULT_HYPEREDGE_CASCADE_FANOUT_LIMIT: usize = MAX_HYPEREDGE_CASCADE_FANOUT;
-
 /// Report summarizing the cascade invalidation of graph edges derived from a superseded document.
 #[derive(Debug, Clone, PartialEq, Eq)]
 // ANCHOR[contextra-graph:SRC-CASCADE-003]
@@ -76,80 +72,6 @@ pub async fn cascade_invalidate_edges_for_superseded_doc(
 // ANCHOR[contextra-graph:SRC-CASCADE-004]
 pub const CASCADE_QUEUE_PREFIX: &str = "__graph:cascade_queue:";
 
-/// Status tracking for a cascade invalidation ticket (§6.8).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-// ANCHOR[contextra-graph:SRC-CASCADE-005]
-pub enum CascadeStatus {
-    /// Invalidation task is queued and pending.
-    Pending,
-    /// Invalidation task is currently processing.
-    InFlight,
-    /// Invalidation completed successfully with a deletion proof.
-    Completed,
-    /// Invalidation failed.
-    Failed,
-}
-
-/// Record of edge / hyperedge deletion during cascade invalidation (§6.8).
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-// ANCHOR[contextra-graph:SRC-CASCADE-006]
-pub struct CascadeDeletionRecord {
-    pub doc_id: DocId,
-    pub tombstoned_count: usize,
-    pub wal_seq: u64,
-}
-
-/// Ticket tracking persistent cascade invalidation status (§6.8).
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-// ANCHOR[contextra-graph:SRC-CASCADE-008]
-pub struct CascadeTicket {
-    pub id: u64,
-    pub doc_id: DocId,
-    pub status: CascadeStatus,
-    pub proof: Option<CascadeDeletionRecord>,
-}
-
-/// Garbage collection trait for sweeping orphaned hyperedge references (Anhang B §B.5.1.7).
-// ANCHOR[contextra-graph:SRC-CASCADE-009]
-pub trait GraphGarbageCollection {
-    /// Sweeps orphaned hyperedges whose participants no longer exist or are fully tombstoned.
-    fn sweep_orphans(&self, wal_tx: TxId) -> Result<usize>;
-}
-
-impl GraphGarbageCollection for CsrGraph {
-    fn sweep_orphans(&self, wal_tx: TxId) -> Result<usize> {
-        let candidate_ids = {
-            let inner = self.inner_read();
-            let mut orphaned = Vec::new();
-            for (id, hedge) in inner.hyperedges.iter() {
-                if hedge.tx_valid_to.is_none() {
-                    let mut active_participant_count = 0usize;
-                    for p in hedge.participants.iter() {
-                        if let Some(&idx) = inner.id_map.get(&p.entity) {
-                            if inner.entity_at(idx).is_some() {
-                                active_participant_count += 1;
-                            }
-                        }
-                    }
-                    if active_participant_count < 2 {
-                        orphaned.push(*id);
-                    }
-                }
-            }
-            orphaned
-        };
-
-        let mut swept_count = 0usize;
-        for hid in candidate_ids {
-            if self.tombstone_hyperedge(hid, wal_tx) {
-                swept_count += 1;
-            }
-        }
-
-        Ok(swept_count)
-    }
-}
-
 /// Report summarizing the cascade invalidation of hyperedges derived from a superseded document.
 #[derive(Debug, Clone, PartialEq, Eq)]
 // ANCHOR[contextra-graph:SRC-CASCADE-010]
@@ -162,18 +84,6 @@ pub struct HyperedgeCascadeReport {
     pub queued_for_background: usize,
 }
 
-/// Alias for [`HyperedgeCascadeReport`] (§6.8 specification alignment).
-// ANCHOR[contextra-graph:SRC-CASCADE-011]
-pub type CascadeReport = HyperedgeCascadeReport;
-
-/// Cascade invalidates hyperedges derived from `superseded_doc_id` with fan-out protection.
-///
-/// Up to `MAX_HYPEREDGE_CASCADE_FANOUT` hyperedges are tombstoned synchronously.
-/// Any excess hyperedges are persisted to LSM storage under `__graph:cascade_queue:...`
-/// and queued in `CsrGraph`'s cascade queue for deferred background processing.
-///
-/// INVARIANTE: Jede hier tombstonierte Hyperkante erhält einen Provenienz-Eintrag
-/// mit der WAL-Sequenznummer dieses Aufrufs (INV-GRAPH-PROV-1).
 /// Topologically sorts a set of hyperedge IDs in the parent-to-child DAG closure.
 ///
 /// Every parent edge comes BEFORE its children.
@@ -440,7 +350,7 @@ mod tests {
     use crate::hyperedge::{HyperEdge, HyperEdgeId, RoleBinding, RoleId};
     use crate::path_rag::PathRAGEngine;
     use contextra_ports::GraphIndex;
-    use contextra_types::{Edge, Entity};
+    use contextra_types::Edge;
 
     // ANCHOR[contextra-graph:SRC-CASCADE-014]
     #[tokio::test]
@@ -900,70 +810,6 @@ mod tests {
         // Doc B's hyperedge remains unaffected
         assert!(graph.get_hyperedge(id_b1).is_some());
         assert_eq!(graph.hyperedges_for_doc(doc_b), vec![id_b1]);
-    }
-
-    // ANCHOR[contextra-graph:SRC-CASCADE-026]
-    #[tokio::test]
-    async fn test_sweep_orphans_sweeps_degenerated_hyperedges() {
-        let graph = CsrGraph::new();
-        let tx = TxId::new(1);
-
-        let e1 = EntityId::new(10);
-        let e2 = EntityId::new(20);
-        let e3 = EntityId::new(30);
-
-        graph
-            .add_entity(tx, Entity::new(e1, "E1", "Node"))
-            .await
-            .unwrap();
-        graph
-            .add_entity(tx, Entity::new(e2, "E2", "Node"))
-            .await
-            .unwrap();
-        graph.commit(tx).await.unwrap();
-
-        const ROLE: RoleId = RoleId::new(1);
-
-        // Hyperedge 1: e1, e2 (both active -> valid)
-        let h1 = HyperEdge::new(
-            HyperEdgeId::new(1),
-            EdgeType::Default,
-            vec![RoleBinding::new(ROLE, e1), RoleBinding::new(ROLE, e2)],
-            1.0,
-        );
-
-        // Hyperedge 2: e1, e3 (e3 non-existent -> active count = 1 < 2 -> orphan)
-        let h2 = HyperEdge::new(
-            HyperEdgeId::new(2),
-            EdgeType::Default,
-            vec![RoleBinding::new(ROLE, e1), RoleBinding::new(ROLE, e3)],
-            1.0,
-        );
-
-        // Hyperedge 3: e3, e4 (both non-existent -> active count = 0 < 2 -> orphan)
-        let h3 = HyperEdge::new(
-            HyperEdgeId::new(3),
-            EdgeType::Default,
-            vec![
-                RoleBinding::new(ROLE, e3),
-                RoleBinding::new(ROLE, EntityId::new(40)),
-            ],
-            1.0,
-        );
-
-        graph.insert_hyperedge_direct(h1);
-        graph.insert_hyperedge_direct(h2);
-        graph.insert_hyperedge_direct(h3);
-
-        let swept = graph.sweep_orphans(TxId::new(10)).unwrap();
-        assert_eq!(
-            swept, 2,
-            "Must sweep exactly 2 orphaned hyperedges (h2 and h3)"
-        );
-
-        assert!(graph.get_hyperedge(HyperEdgeId::new(1)).is_some());
-        assert!(graph.get_hyperedge(HyperEdgeId::new(2)).is_none());
-        assert!(graph.get_hyperedge(HyperEdgeId::new(3)).is_none());
     }
 
     // ANCHOR[contextra-graph:SRC-CASCADE-027]

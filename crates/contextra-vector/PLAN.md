@@ -88,6 +88,8 @@ Prio: **P0** = Korrektheit/Sicherheit/Deadlock, **P1** = Performance-Gate oder W
 | **V-25** | `core_search.rs`, `core_rebuild.rs` (= `N9-VECTOR-2`) | Rebuild-Tausch nummeriert Knoten neu, während eine Suche Indizes hält (`candidate node missing`). Im Arbeitsverzeichnis behoben (`hot.layout_lock`), Gate noch rot; siehe §9 | G | P0 | V04 (in `ReadView` übernehmen) |
 | **V-26** | `core_search.rs` `search_filtered_internal` (= `N9-VECTOR-3`) | `nodes.get(c.index)` mit globalem Index; andere Suchpfade rechnen `c.index - mmap_node_count`. Mit geladenem mmap Fehler oder falsche Dokumente zu erwarten, auch in `search_at` | G | P0 | erledigt (§9.1a) |
 
+> **Rückbau-Stand (Basis `da0d3a48f`):** V-16 Free-List-Pfad entfernt (die Zusammenlegung der Arena-Locks bleibt offen). V-21 `contract.rs`, `GenericHnswIndex`, Distanz-Kernel-Schicht, `VecError` und Klasse-A-Impl entfernt (`compat/error.rs` bleibt). V-22 leere Features, `subtle` und `bincode` entfernt (Umstellung auf `[workspace.dependencies]` und `tokio`-Features offen).
+
 ---
 
 ## 3. Zielarchitektur [S]

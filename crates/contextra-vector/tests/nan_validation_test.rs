@@ -2,8 +2,8 @@
 // FILE-CONTEXT
 // ZWECK: Strikte Validierung der NaN/Infinity-Abweisung an der Distanz-API-Grenze.
 
-use contextra_vector::contract::{DistanceFn, Metric};
-use contextra_vector::distance::ScalarDistance;
+use contextra_vector::distance::compute_distance;
+use contextra_vector::DistanceMetric as Metric;
 
 #[test]
 fn test_nan_infinity_strict_rejection() {
@@ -15,17 +15,11 @@ fn test_nan_infinity_strict_rejection() {
     let neg_inf_vec = [f32::NEG_INFINITY, 2.0, 3.0, 4.0];
 
     for &metric in &metrics {
-        let sd = ScalarDistance::new(metric);
-
-        assert!(sd.compute(&valid, &nan_vec).is_err());
-        assert!(sd.compute(&nan_vec, &valid).is_err());
-        assert!(sd.compute(&valid, &inf_vec).is_err());
-        assert!(sd.compute(&inf_vec, &valid).is_err());
-        assert!(sd.compute(&valid, &neg_inf_vec).is_err());
-        assert!(sd.compute(&neg_inf_vec, &valid).is_err());
-
-        // DistanceFn contract returns NaN on invalid input
-        assert!(sd.distance(&valid, &nan_vec).is_nan());
-        assert!(sd.distance(&valid, &inf_vec).is_nan());
+        assert!(compute_distance(&valid, &nan_vec, metric).is_err());
+        assert!(compute_distance(&nan_vec, &valid, metric).is_err());
+        assert!(compute_distance(&valid, &inf_vec, metric).is_err());
+        assert!(compute_distance(&inf_vec, &valid, metric).is_err());
+        assert!(compute_distance(&valid, &neg_inf_vec, metric).is_err());
+        assert!(compute_distance(&neg_inf_vec, &valid, metric).is_err());
     }
 }

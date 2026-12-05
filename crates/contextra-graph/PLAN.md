@@ -455,3 +455,12 @@ Ein WP gilt erst als abgeschlossen, wenn alle folgenden Punkte nachweislich mit 
 ### Testergebnisse 2026-12-03 (Nachtrag)
 
 - Lauf 2026-12-03: 3 Timeouts (180 s) bei `csr_benchmark` und `csr_complexity_bench` (Laufzeit-Benchmarks laufen als Tests mit; Ursache nicht geprüft). Abdeckung Zeilen 83,6 %.
+
+## Nachtrag 2026-12-05 — Altlasten-Reduktion (Basis HEAD da0d3a48f)
+
+Gilt für den Ist-Stand vor allen Abschnitten oben.
+
+- Entfernt: `path_rag::k_path` (Feature `k-path-diffusion`), `GraphIndexExt`, `RoleInterner` (damit ist der in `F1.1` beschriebene Umbau gegenstandslos), ungenutzte Cascade-Report-/GC-Typen, `PprCostCalibrator`, `insert_edges_batch`, `tombstone_edge`, Orphans `contract.rs`/`storage.rs`/`types.rs`, Features `ppr-forward-push`/`physio-percolation`.
+- `F0.5`: Features und Abhängigkeiten wie beschrieben; zwei Test-Binaries (`integration`, `ppr_alloc`) statt der genannten Suite-Dateien.
+- Laufzeitmessungen liegen in `benches/csr_traversal_bench.rs`; Unit- und Integrationstests enthalten die früheren Wanduhr-Schwellen aus `csr_benchmark`, `csr_complexity_bench`, RCU-, Hub- und PPR-Tests nicht mehr.
+- Offen (beobachtet): Direktes `add_edge` (ohne Transaktion) publiziert je Kante und kopiert dabei die Adjazenzliste der Quelle; ein Hub-Aufbau ist damit O(deg²).

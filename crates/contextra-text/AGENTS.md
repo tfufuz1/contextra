@@ -10,7 +10,7 @@
 | Pfad / Ring / Klasse / Reife | `crates/contextra-text` / Ring 0 / A / beta |
 | Unsafe | verboten (`#![forbid(unsafe_code)]`) |
 | Interne Abhängigkeiten (`docs/SPEC.md` §3.1) | `contextra-ports`, `contextra-types` (optional über `types-compat`) |
-| Features (`Cargo.toml`) | `default = ["std", "types-compat"]`, `types-compat`, `ports-compat`, `docid-128`, `bm25f`, `inspect`, `std` |
+| Features (`Cargo.toml`) | `default = ["std", "types-compat"]`, `types-compat`, `docid-128`, `bm25f`, `inspect`, `std` |
 | Implementierungsspezifikation (verbindlich, disjunktiv) | [PLAN.md](PLAN.md) *(Sub-Spezifikation aus `docs/SPEC.md` MSA v3.2, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` & `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`)* |
 | Testbefehl | `cargo test -p contextra-text --locked` (Fallback: `RUSTUP_TOOLCHAIN=stable`) |
 

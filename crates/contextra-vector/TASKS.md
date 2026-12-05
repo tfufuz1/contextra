@@ -15,9 +15,9 @@
 | Befund | Status | Beleg |
 | --- | --- | --- |
 | `B-01`/`B-03` DiskANN-Build-Bruch | **ERLEDIGT:** `src/diskann/`, `quantize_rabitq.rs`, DiskANN-Features/-Tests entfernt; `cargo check --workspace --all-targets` grün | `Cargo.toml` `[features]`, `ls src/` |
-| `D-33` Default-Features | **ERLEDIGT:** `default = ["std", "mmap", "simd", "ports-compat"]`; `autotests = false` | `Cargo.toml:8,34-46` |
-| `docid-128`-Forwarding | **OFFEN:** `docid-128 = []` leitet nicht an `contextra-types?/docid-128` weiter; Test `docid_128_hnsw` hat `required-features` | `Cargo.toml:46,110` |
-| `R-7` `bincode` | **OFFEN:** `[dev-dependencies]` + `src/quantize/tests.rs`, `tests/sq8_bias_calibration.rs` | `Cargo.toml:63` |
+| `D-33` Default-Features | **ERLEDIGT:** `default = ["mmap", "ports-compat"]`; `autotests = false`; leere Features entfernt | `Cargo.toml` |
+| `docid-128`-Forwarding | **ERLEDIGT:** leitet an `contextra-types?/docid-128` weiter | `Cargo.toml` `[features]` |
+| `R-7` `bincode` | **ERLEDIGT:** Dev-Dependency entfernt, Roundtrip-Tests nutzen `serde_json` | `rg bincode Cargo.toml src tests` = 0 |
 | `B-04` Fuzz-Manifest | **DEFEKT:** `fuzz/Cargo.toml` `[lints] workspace = true` ohne `[workspace.lints]` → `fuzz_hnsw_persistence`, `hnsw_insert_search` bauen nicht | `fuzz/Cargo.toml:1-10` |
 | `P-05` 2 rote Mmap-Tests | **OFFEN (zu re-verifizieren):** `mmap_malformed_data_test::test_mmap_connection_len_overflow_returns_err` (Header-Offset 84 vs. `HnswHeader::SIZE` 85 ⇒ `Format(DocIdWidth)`), `mmap_neighbor_validation::corrupt_neighbor_id_is_skipped` (V4-Blake3-Trailer nicht neu berechnet ⇒ `Corrupt{Trailer,Checksum}`) | `tests/mmap_*`, `src/hnsw/types.rs:940` |
 | `P-02` Recall `partial_rebuild` | **OFFEN:** Recall@10 (n=10 000, d=128): 0 %→**0,604**, 10 %→0,588, 30 %→0,498, 50 %→**0,436**; `HNSW_Delete_Search` ohne Rebuild 0,596→0,522 | `bench-…/criterion/…/recall_*.json`, `src/hnsw/core_rebuild.rs:668` |
@@ -41,7 +41,7 @@
   - **Spezifikation:** (1) `HnswPurger` ist bereits entfernt — nur Regressionsschutz (`rg HnswPurger crates/` = 0). (2) **Leak:** `HnswErasure::erased_docs` wird nach `purge`/`compact()`/`rebuild_sync()` um physisch getilgte `DocId`s bereinigt (Test: 10 000 erase-Zyklen, `erased_docs.len()` beschränkt). (3) `purge` für aktive `mmap_index`-Pfade: Compact-Save (neuer Snapshot ohne `deleted_nodes`) → atomar `write_atomic` + `sync_dir` → `MmapIndex::open` → `load_mmap_from_instance` → altes File `remove_file`; `bytes_freed` = Differenz > 0 (Test mit Canary-Vektor: Bytes nach `erase` **nicht** mehr in Datei, per `memmem` über die `.hnsw`-Datei). (4) Crash-Test (`CrashVfs`): Abbruch zwischen Save und Unlink ⇒ Recovery liefert konsistenten Index, Canary nicht sichtbar (logisch) und nach Resume physisch weg.
   - **Gate:** `./scripts/verify.sh -p contextra-vector` + `cargo test -p contextra-engine --test tx_recovery_and_erasure --locked`.
 
-- [ ] **`WP-04` (`F1.3`) — `bincode` aus `dev-dependencies` (`R-7`)**
+- [x] **`WP-04` (`F1.3`) — `bincode` aus `dev-dependencies` (`R-7`)**
   - **Scope:** `Cargo.toml:63`, `src/quantize/tests.rs:45-46`, `tests/sq8_bias_calibration.rs:25-26`
   - **Spezifikation:** Roundtrip-Tests auf handgeschriebenen LE-Codec (`to_le_bytes`) oder `serde_json` umstellen; **keine** Format-Änderung produktiver Persistenz (HNSW-Header/Trailer unverändert, Regel 3).
   - **Gate:** `rg -n bincode crates/contextra-vector/` = 0; `cargo deny check`.

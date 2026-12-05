@@ -1,11 +1,32 @@
 #![cfg(feature = "ports-compat")]
 // Integration test: unwrap/slicing permitted
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
-use contextra_vector::distance::{
-    compute_distance, cosine_distance_scalar, dot_product_scalar, euclidean_distance_scalar,
-};
+use contextra_vector::distance::compute_distance;
 use contextra_vector::DistanceMetric;
 use proptest::prelude::*;
+
+/// Unabhängige skalare `f32`-Referenz (Testorakel, kein Produktionspfad).
+fn cosine_distance_scalar(a: &[f32], b: &[f32]) -> f32 {
+    let (mut dot, mut na, mut nb) = (0.0f32, 0.0f32, 0.0f32);
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        dot += x * y;
+        na += x * x;
+        nb += y * y;
+    }
+    if na == 0.0 || nb == 0.0 {
+        return 1.0;
+    }
+    1.0 - (dot / (na.sqrt() * nb.sqrt())).clamp(-1.0, 1.0)
+}
+
+fn euclidean_distance_scalar(a: &[f32], b: &[f32]) -> f32 {
+    let sum: f32 = a.iter().zip(b.iter()).map(|(x, y)| (x - y) * (x - y)).sum();
+    sum.sqrt()
+}
+
+fn dot_product_scalar(a: &[f32], b: &[f32]) -> f32 {
+    -a.iter().zip(b.iter()).map(|(x, y)| x * y).sum::<f32>()
+}
 
 proptest! {
     /// Test that SIMD and Scalar implementations yield the same result for Dot Product

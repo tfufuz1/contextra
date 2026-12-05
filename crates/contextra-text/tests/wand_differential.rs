@@ -350,8 +350,8 @@ async fn test_wand_edge_cases_deterministic() -> Result<()> {
         let ids = [100u64, 42, 10, 88, 5, 23, 77, 12];
         for &id in &ids {
             let text = "common term across identical documents";
-            docs.insert(DocId::new(id), DefaultTokenizer.tokenize(text));
-            index.insert(tx, DocId::new(id), text).await?;
+            docs.insert(DocId::new(id as _), DefaultTokenizer.tokenize(text));
+            index.insert(tx, DocId::new(id as _), text).await?;
         }
         index.commit(tx).await?;
 
@@ -456,7 +456,7 @@ proptest! {
         let mut doc_texts: Vec<(DocId, String)> = Vec::with_capacity(num_docs);
 
         for i in 1..=num_docs {
-            let doc_id = DocId::new(i as u64);
+            let doc_id = DocId::new(i as _);
             let doc_words_count = (next_u32() % 25) as usize + 2;
             let mut words = Vec::with_capacity(doc_words_count);
             for _ in 0..doc_words_count {

@@ -276,7 +276,7 @@ impl GhostFreeVectorIndex for HnswIndex {
             }
             drop(nodes_write);
 
-            // Zeroize arena connection slots without releasing to free_list (INV-HNSW-SLOT-1)
+            // Zeroize arena connection slots (slot stays reserved, INV-HNSW-SLOT-1)
             self.inner
                 .hot
                 .arena

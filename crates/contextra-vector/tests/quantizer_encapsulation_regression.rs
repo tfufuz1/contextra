@@ -38,7 +38,7 @@ async fn test_quantizer_encapsulation_prevents_field_mutation() {
         assert_eq!(q.dimension(), 4);
 
         // Even mutating our cloned local `q` does NOT affect `index`:
-        // Note: Direct field mutation like `q.mins.truncate(1)` is impossible from outside contextra-index
+        // Note: Direct field mutation like `q.mins.truncate(1)` is impossible from outside contextra-vector
         // because `mins` is pub(crate). But even if a cloned `ScalarQuantizer` were modified locally,
         // the index's internal state remains untouched.
     }

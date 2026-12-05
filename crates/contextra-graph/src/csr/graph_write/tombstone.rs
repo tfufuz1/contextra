@@ -4,18 +4,10 @@
 //! Markiert gelöschte Elemente mit Transaktionszeitstempeln zur Wahrung von MVCC-Sichtbarkeiten.
 
 use super::CsrGraph;
-use contextra_ports::GraphIndex;
 use contextra_types::{EntityId, Result, TxId};
 use std::collections::HashSet;
 
 impl CsrGraph {
-    pub async fn tombstone_edge(&self, edge_id: (EntityId, EntityId), tx: TxId) -> Result<()> {
-        let (from, to) = edge_id;
-        GraphIndex::remove_edge(self, tx, from, to).await?;
-        GraphIndex::commit(self, tx).await?;
-        Ok(())
-    }
-
     #[allow(clippy::type_complexity)]
     pub(crate) fn tombstone_edges_direct(
         &self,

@@ -6,9 +6,9 @@
 > Fakten zur externen Schnittstelle leben hier; interne Architektur in `SPEC.md`; Arbeitspakete in `PLAN.md`; Live-Status in `TASKS.md`.
 
 ## 1. Verantwortung & Non-Goals
-- **Verantwortung:** Ring 0 / Klasse A. HNSW-Vektorindex mit SQ8-Quantisierung, echtem `mmap` (`contextra-sys`), ACORN-Pre-Filtering (`roaring`) und pluggable Distanzkernen (`contextra-simd`); Implementierung von `contextra_ports::VectorIndex` (hinter `ports-compat`).
+- **Verantwortung:** Ring 0 / Klasse A. HNSW-Vektorindex mit SQ8-Quantisierung, echtem `mmap` (`contextra-sys`), ACORN-Pre-Filtering (`roaring`) und Distanzkernen aus `contextra-simd`; Implementierung von `contextra_ports::VectorIndex` (hinter `ports-compat`).
 - **Löschmodell (`D-34` Rev. 6, §5):** `delete` nutzt `deleted_nodes` + Nullen des Vektor-Slots (`INV-VEC-ZEROIZE-1`) + `compact()`. `HnswErasure` (`compat/erasure.rs`) und `HnswScanner` (`compat/scanner.rs`) bleiben für die Löschkette erhalten und werden in `F1.2` gehärtet (Leak-Fix + on-disk Compact-Save/Unlink); `HnswPurger` (`compat/purge.rs`) entfällt.
-- **Non-Goals:** Produktives Out-of-Core-DiskANN (`experimental-diskann` bleibt experimentell), `RaBitQ` (`quantize_rabitq` wird per `D-33` entfernt), eigenes WAL/Manifest, `unsafe` (`#![forbid(unsafe_code)]`).
+- **Non-Goals:** Out-of-Core-DiskANN und RaBitQ (entfernt), eigenes WAL/Manifest, `unsafe` (`#![forbid(unsafe_code)]`).
 
 ## 2. Exporte (Public Surface)
 Konsumenten: `contextra-engine` (prod), `contextra-bench` (benches).
@@ -19,29 +19,24 @@ Konsumenten: `contextra-engine` (prod), `contextra-bench` (benches).
   - `MmapIndex`, `HnswHeader` (versioniertes Snapshot-Format; durable Schreiben via `tmp → fsync → rename → sync_dir`).
   - `MmapIndex::open_with(path, OpenMode)`: `Fast` prüft Header, Trailer-Magic, gespeicherte Länge und Abschnittsgrenzen in O(1); `Full` zusätzlich BLAKE3 über die Datei. `open(path)` = `Full`; `verify_integrity()` holt die volle Prüfung nach. `load_mmap` nutzt weiterhin `Full`, bis Erratum E-V2 (Engine wählt `Fast`, `Full` nach unsauberem Ende und in `doctor`) beschlossen ist. Layoutfehler: `FormatError::{HeaderSize, OffsetOrder, SectionBounds, DocIdWidth}`.
   - `ScalarQuantizer` (SQ8), `acorn` (Prädikat-gefilterte Suche via `RoaringBitmap`).
-  - `VectorError`, `FormatError`, `CorruptKind`, `Section`, `VecError`, `VectorResult`.
-  - `ComputePool`, `contract::{Index, Maintain, DistanceFn, ExternalId, ScoredPoint, …}`.
-- **Experimentell / Rückbau-Kandidaten:**
-  - `diskann::{DiskAnnIndex, DiskAnnConfig, DiskAnnFallbackPolicy}` (`experimental-diskann` — bleibt experimentell, `mmap`-Feature muss gekoppelt sein).
-  - `quantize_rabitq::RaBitQQuantizer` (`experimental-rabitq` — **SOLL (`D-33`, `R2.5`):** entfernen, 0 Produktionsaufrufer).
-  - `compat::erasure::HnswErasure`, `compat::scanner::HnswScanner` (**SOLL (`F1.2`, `D-34` Rev. 6):** bleiben erhalten, Leak-Fix + on-disk Persist/Unlink); `compat::purge::HnswPurger` (**SOLL (`F1.2`):** entfernen).
-  - `compat::candidate_stream::VectorCandidateStream` (`ports-compat`).
+  - `VectorError`, `FormatError`, `CorruptKind`, `Section`, `VectorResult`.
+  - `ComputePool`.
+- **Entfernt (Breaking):** Modul `contract` samt Root-Re-Exports, `hnsw::{Index, Maintain, HnswCompactStats}`, `distance::{DistanceKernel, ScalarKernel, ScalarDistance, InjectedDistanceKernel}`, die unfehlbaren Wrapper `{euclidean_distance_sq_u8, dot_product_u8, dot_product_f32_u8, cosine_similarity_parts_u8, normalize_inplace, *_scalar}`, `GenericHnswIndex` (jetzt `struct HnswIndex`), `VecError`, `persistence::write_atomic`, Arena-Freiliste (`free_node`, `zeroize_and_free_node`, Felder `free_list`/`alive`/`total_allocated`).
+- **Löschkette / Streaming (`ports-compat`):** `compat::erasure::HnswErasure`, `compat::scanner::HnswScanner`, `compat::candidate_stream::VectorCandidateStream`.
 
 ## 3. Feature-Flags (`Cargo.toml`)
-- `default = ["std", "ports-compat"]`
+- `default = ["mmap", "ports-compat"]`
 - `ports-compat = ["dep:contextra-ports", "dep:contextra-types"]`
 - `mmap = ["dep:memmap2", "dep:contextra-sys"]`
-- `experimental-diskann = ["dep:memmap2"]` (**SOLL (`F0.5`, §7.2):** muss `"mmap"` aktivieren, sonst Heap-Load als `Vec<u8>`!)
-- `docid-128 = []` (**SOLL:** `["contextra-types?/docid-128"]`)
+- `docid-128 = ["contextra-types?/docid-128"]`
 - `partial-index-rebuild = []` (VETO-F02: nicht als Default aktivieren bis Recall-Regression > 30 Tage grün)
-- `experimental-rabitq`, `quantize-rabitq` (**SOLL (`D-33`):** entfernen)
 
 ## 4. Importe (Externe Abhängigkeiten & Annahmen)
 - `contextra-simd`: Distanzkerne (`validate_vector`, `compute_distance_trusted`, `compute_distance_f32_bytes_trusted`).
 - `contextra-ports`, `contextra-types` (`ports-compat`): `VectorIndex`, `StorageEngine`, `DocId`, `TxId`, `ContextraError`.
 - `contextra-sys` (`mmap`): `mmap_readonly`, `SealedMap`, `write_atomic`/`sync_dir`.
 - `contextra-mvcc` (**SOLL** gemäß `docs/SPEC.md` §3.1 für Snapshot-Isolation).
-- Dritt-Crates: `parking_lot`, `roaring`, `ahash`, `rand`, `zeroize`, `subtle`, `blake3`, `serde`, `thiserror`, `tracing`, `memmap2` (`mmap`). (`dev-dependencies`: `bincode` per `R-7` bereinigen.)
+- Dritt-Crates: `parking_lot`, `roaring`, `ahash`, `rand`, `zeroize`, `blake3`, `serde`, `thiserror`, `tracing`, `memmap2` (`mmap`).
 
 ## 5. Stabilitäts- & Breaking-Change-Regeln
 - **Breaking für `contextra-engine`:** `HnswIndex`/`HnswConfig`, `impl VectorIndex`, `HnswHeader`-Format (Änderung erfordert Migration + Fixture + Recall-Test).

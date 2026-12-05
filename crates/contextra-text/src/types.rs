@@ -71,14 +71,7 @@ impl From<u128> for DocId {
 impl From<contextra_types::DocId> for DocId {
     #[inline]
     fn from(id: contextra_types::DocId) -> Self {
-        #[cfg(not(feature = "docid-128"))]
-        {
-            Self(id.inner())
-        }
-        #[cfg(feature = "docid-128")]
-        {
-            Self(id.inner() as u128)
-        }
+        Self(id.inner())
     }
 }
 
@@ -86,14 +79,7 @@ impl From<contextra_types::DocId> for DocId {
 impl From<DocId> for contextra_types::DocId {
     #[inline]
     fn from(id: DocId) -> Self {
-        #[cfg(not(feature = "docid-128"))]
-        {
-            contextra_types::DocId::new(id.inner() as _)
-        }
-        #[cfg(feature = "docid-128")]
-        {
-            contextra_types::DocId::new(id.inner() as _)
-        }
+        contextra_types::DocId::new(id.inner())
     }
 }
 

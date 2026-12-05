@@ -6,25 +6,36 @@
 // Profiling-Harness: misst reale Wanduhrzeit ausschließlich für die Ausgabe (keine Assertion darauf).
 #![allow(clippy::disallowed_methods)]
 
-use contextra_ports::{BoxFuture, StorageEngine, TextIndex};
+use contextra_ports::TextIndex;
 use contextra_text::inverted::{InvertedIndex, Language};
 use contextra_text::tokenizer::{DefaultTokenizer, GermanMorphTokenizer, Tokenizer};
 use contextra_types::{DocId, TxId};
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::cell::Cell;
 use std::sync::Arc;
 use std::time::Instant;
 use unicode_segmentation::UnicodeSegmentation;
 
 struct CountingAllocator;
 
-static ALLOC_COUNT: AtomicU64 = AtomicU64::new(0);
-static DEALLOC_COUNT: AtomicU64 = AtomicU64::new(0);
-static ALLOC_BYTES: AtomicU64 = AtomicU64::new(0);
+// Zähler je Thread: Der Allokator gilt für das gesamte Integrations-Binary, parallel laufende
+// Tests dürfen die Budgets nicht verfälschen. `#[tokio::test]` nutzt eine Current-Thread-Runtime,
+// die gemessene Arbeit läuft also vollständig auf dem Test-Thread. `const`-Initialisierung ohne
+// Destruktor: der Zugriff aus dem Allokator allokiert selbst nicht.
+thread_local! {
+    static ALLOC_COUNT: Cell<u64> = const { Cell::new(0) };
+    static DEALLOC_COUNT: Cell<u64> = const { Cell::new(0) };
+    static ALLOC_BYTES: Cell<u64> = const { Cell::new(0) };
+}
+
+fn add(counter: &'static std::thread::LocalKey<Cell<u64>>, n: u64) {
+    // `try_with`: Allokationen während des Thread-Abbaus werden nicht gezählt.
+    let _ = counter.try_with(|c| c.set(c.get().wrapping_add(n)));
+}
 
 // SAFETY: `CountingAllocator` implements `GlobalAlloc` by delegating directly to `std::alloc::System`.
 // Invariants & Safety Proof:
-// 1. Thread Safety: Atomic counter increments (`ALLOC_COUNT`, `DEALLOC_COUNT`, `ALLOC_BYTES`) use relaxed atomic operations, preserving `Sync` safety.
+// 1. Thread Safety: Counters are thread-local `Cell`s; no state is shared between threads.
 // 2. Memory Safety: All heap allocations and deallocations are forwarded unchanged to `std::alloc::System`.
 // 3. Trait Contract: `alloc` and `dealloc` obey all layout and pointer invariants required by the `GlobalAlloc` contract.
 #[allow(unsafe_code)]
@@ -35,8 +46,8 @@ unsafe impl GlobalAlloc for CountingAllocator {
     #[allow(unsafe_code)]
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         // SAFETY: Layout verified by GlobalAlloc caller.
-        ALLOC_COUNT.fetch_add(1, Ordering::Relaxed);
-        ALLOC_BYTES.fetch_add(layout.size() as u64, Ordering::Relaxed);
+        add(&ALLOC_COUNT, 1);
+        add(&ALLOC_BYTES, layout.size() as u64);
         // SAFETY: `layout` is guaranteed valid by caller of `GlobalAlloc::alloc`, forwarded directly to `System.alloc`.
         #[allow(unsafe_code)]
         let ptr = unsafe { System.alloc(layout) }; // SAFETY: Forward layout to System allocator.
@@ -47,7 +58,7 @@ unsafe impl GlobalAlloc for CountingAllocator {
     #[allow(unsafe_code)]
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         // SAFETY: Pointer and layout verified by GlobalAlloc caller.
-        DEALLOC_COUNT.fetch_add(1, Ordering::Relaxed);
+        add(&DEALLOC_COUNT, 1);
         // SAFETY: `ptr` and `layout` are guaranteed valid by caller of `GlobalAlloc::dealloc`, forwarded directly to `System.dealloc`.
         #[allow(unsafe_code)]
         unsafe {
@@ -60,138 +71,18 @@ unsafe impl GlobalAlloc for CountingAllocator {
 static A: CountingAllocator = CountingAllocator;
 
 fn reset_stats() {
-    ALLOC_COUNT.store(0, Ordering::Relaxed);
-    DEALLOC_COUNT.store(0, Ordering::Relaxed);
-    ALLOC_BYTES.store(0, Ordering::Relaxed);
+    ALLOC_COUNT.set(0);
+    DEALLOC_COUNT.set(0);
+    ALLOC_BYTES.set(0);
 }
 
 fn get_stats() -> (u64, u64, u64) {
-    (
-        ALLOC_COUNT.load(Ordering::Relaxed),
-        DEALLOC_COUNT.load(Ordering::Relaxed),
-        ALLOC_BYTES.load(Ordering::Relaxed),
-    )
+    (ALLOC_COUNT.get(), DEALLOC_COUNT.get(), ALLOC_BYTES.get())
 }
 
-use std::collections::BTreeMap;
-
-struct FastRamStorage {
-    store: parking_lot::RwLock<BTreeMap<Vec<u8>, Vec<u8>>>,
-}
-
-impl FastRamStorage {
-    fn new() -> Self {
-        Self {
-            store: parking_lot::RwLock::new(BTreeMap::new()),
-        }
-    }
-}
-
-impl StorageEngine for FastRamStorage {
-    fn get<'a>(
-        &'a self,
-        key: &'a [u8],
-    ) -> BoxFuture<'a, contextra_types::Result<Option<bytes::Bytes>>> {
-        Box::pin(async move { Ok(self.store.read().get(key).cloned().map(bytes::Bytes::from)) })
-    }
-    fn put<'a>(
-        &'a self,
-        _tx_id: TxId,
-        key: &'a [u8],
-        value: &'a [u8],
-    ) -> BoxFuture<'a, contextra_types::Result<()>> {
-        Box::pin(async move {
-            self.store.write().insert(key.to_vec(), value.to_vec());
-            Ok(())
-        })
-    }
-    fn delete<'a>(
-        &'a self,
-        _tx_id: TxId,
-        key: &'a [u8],
-    ) -> BoxFuture<'a, contextra_types::Result<()>> {
-        Box::pin(async move {
-            self.store.write().remove(key);
-            Ok(())
-        })
-    }
-    fn commit<'a>(&'a self, _tx_id: TxId) -> BoxFuture<'a, contextra_types::Result<()>> {
-        Box::pin(async move { Ok(()) })
-    }
-    fn rollback<'a>(&'a self, _tx_id: TxId) -> BoxFuture<'a, contextra_types::Result<()>> {
-        Box::pin(async move { Ok(()) })
-    }
-    fn rollback_to_tx<'a>(&'a self, _tx_id: TxId) -> BoxFuture<'a, contextra_types::Result<()>> {
-        Box::pin(async move { Ok(()) })
-    }
-    fn get_at_seq<'a>(
-        &'a self,
-        key: &'a [u8],
-        _seq: u64,
-    ) -> BoxFuture<'a, contextra_types::Result<Option<bytes::Bytes>>> {
-        Box::pin(async move { Ok(self.store.read().get(key).cloned().map(bytes::Bytes::from)) })
-    }
-    fn last_seq_no<'a>(&'a self) -> BoxFuture<'a, contextra_types::Result<u64>> {
-        Box::pin(async move { Ok(1) })
-    }
-    fn last_tx_id<'a>(&'a self) -> BoxFuture<'a, contextra_types::Result<TxId>> {
-        Box::pin(async move { Ok(TxId::new(1)) })
-    }
-    fn flush<'a>(&'a self) -> BoxFuture<'a, contextra_types::Result<()>> {
-        Box::pin(async move { Ok(()) })
-    }
-    fn stats<'a>(
-        &'a self,
-    ) -> BoxFuture<'a, contextra_types::Result<contextra_ports::StorageStats>> {
-        Box::pin(async move {
-            Ok(contextra_ports::StorageStats {
-                num_segments: 1,
-                total_size_bytes: 0,
-                memtable_size_bytes: 0,
-            })
-        })
-    }
-    fn pin_checkpoint<'a>(&'a self, _id: u64) -> BoxFuture<'a, contextra_types::Result<()>> {
-        Box::pin(async move { Ok(()) })
-    }
-    fn unpin_checkpoint<'a>(&'a self, _id: u64) -> BoxFuture<'a, contextra_types::Result<()>> {
-        Box::pin(async move { Ok(()) })
-    }
-    fn scan<'a>(
-        &'a self,
-        _start: std::ops::Bound<&'a [u8]>,
-        _end: std::ops::Bound<&'a [u8]>,
-        _: Option<usize>,
-    ) -> BoxFuture<'a, contextra_types::Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
-        Box::pin(async move { Ok(Vec::new()) })
-    }
-    fn scan_prefix<'a>(
-        &'a self,
-        prefix: &'a [u8],
-    ) -> BoxFuture<'a, contextra_types::Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
-        Box::pin(async move {
-            let guard = self.store.read();
-            let res = guard
-                .range(prefix.to_vec()..)
-                .take_while(|(k, _)| k.starts_with(prefix))
-                .map(|(k, v)| {
-                    (
-                        bytes::Bytes::copy_from_slice(k),
-                        bytes::Bytes::copy_from_slice(v),
-                    )
-                })
-                .collect();
-            Ok(res)
-        })
-    }
-    fn scan_prefix_at<'a>(
-        &'a self,
-        prefix: &'a [u8],
-        _seq_no: u64,
-    ) -> BoxFuture<'a, contextra_types::Result<Vec<(bytes::Bytes, bytes::Bytes)>>> {
-        Box::pin(async move { self.scan_prefix(prefix).await })
-    }
-}
+#[path = "support/fast_ram_storage.rs"]
+mod fast_ram_storage;
+use fast_ram_storage::FastRamStorage;
 
 /// Generates a realistic German text document with ~500 words.
 fn generate_german_doc(doc_idx: usize) -> String {
@@ -375,7 +266,7 @@ async fn run_profile_10k_documents() {
     let start_de_idx = Instant::now();
     for (i, doc) in german_docs.iter().enumerate() {
         let tx = TxId::new((i + 1) as u64);
-        let doc_id = DocId::new(u64::try_from(i + 1).expect("fits u64"));
+        let doc_id = DocId::new((i + 1) as _);
         index_de
             .insert(tx, doc_id, doc)
             .await
@@ -420,7 +311,7 @@ async fn run_profile_10k_documents() {
     let start_en_idx = Instant::now();
     for (i, doc) in english_docs.iter().enumerate() {
         let tx = TxId::new((i + 1) as u64);
-        let doc_id = DocId::new(u64::try_from(i + 1).expect("fits u64"));
+        let doc_id = DocId::new((i + 1) as _);
         index_en
             .insert(tx, doc_id, doc)
             .await
@@ -522,6 +413,15 @@ async fn run_profile_10k_documents() {
 async fn alloc_budget_gate() {
     const NUM_DOCS: usize = 500;
 
+    // Selbsttest des Zählers: eigene Allokationen müssen ankommen, sonst wären alle Budgets trivial erfüllt.
+    reset_stats();
+    let probe = std::hint::black_box(Vec::<u8>::with_capacity(4096));
+    assert!(
+        get_stats().2 >= 4096,
+        "Zähler erfasst den eigenen Thread nicht"
+    );
+    drop(probe);
+
     let german_tok = GermanMorphTokenizer::try_new().expect("tokenizer init");
     let german_docs: Vec<String> = (0..NUM_DOCS).map(generate_german_doc).collect();
     let english_tok = DefaultTokenizer;
@@ -563,7 +463,7 @@ async fn alloc_budget_gate() {
     reset_stats();
     for (i, doc) in german_docs.iter().enumerate() {
         let tx = TxId::new((i + 1) as u64);
-        let doc_id = DocId::new(u64::try_from(i + 1).expect("fits u64"));
+        let doc_id = DocId::new((i + 1) as _);
         index_de
             .insert(tx, doc_id, doc)
             .await
@@ -572,7 +472,7 @@ async fn alloc_budget_gate() {
     }
     for (i, doc) in english_docs.iter().enumerate() {
         let tx = TxId::new((i + 1) as u64);
-        let doc_id = DocId::new(u64::try_from(i + 1).expect("fits u64"));
+        let doc_id = DocId::new((i + 1) as _);
         index_en
             .insert(tx, doc_id, doc)
             .await
@@ -582,7 +482,12 @@ async fn alloc_budget_gate() {
     let (allocs_idx, _, bytes_idx) = get_stats();
 
     const MAX_INDEX_ALLOCS: u64 = 24_000_000;
-    const MAX_INDEX_BYTES: u64 = 2_900_000_000;
+    // `docid-128` verbreitert jedes Posting; gemessen 3_650_338_210 B (Debug, 2026-12-05).
+    const MAX_INDEX_BYTES: u64 = if cfg!(feature = "docid-128") {
+        4_600_000_000
+    } else {
+        2_900_000_000
+    };
     assert!(
         allocs_idx <= MAX_INDEX_ALLOCS,
         "Index pipeline allocations ({}) exceeded budget limit ({})",

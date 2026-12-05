@@ -99,7 +99,7 @@ proptest! {
             for id in 1u64..30 {
                 if !oracle.contains_active(id) {
                     let res = Index::<DocKey, str>::search(&index, "apple", 50).unwrap();
-                    prop_assert!(!res.iter().any(|hit| (hit.doc_id.inner()) == id));
+                    prop_assert!(!res.iter().any(|hit| hit.doc_id == contextra_text::types::DocId::new(id as _)));
                 }
             }
         }

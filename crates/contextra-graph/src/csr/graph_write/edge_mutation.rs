@@ -168,48 +168,4 @@ impl CsrGraph {
         inner.add_to_out_weight_sum(from_idx, weight);
         Ok(())
     }
-
-    /// Fügt einen Batch von Kanten unter einem einzigen `InnerWriteGuard` ein (WP-13: genau 1 Publish).
-    pub async fn insert_edges_batch(
-        self: &Arc<Self>,
-        edges: &[(EntityId, EntityId, f32)],
-    ) -> Result<()> {
-        for &(_, _, weight) in edges {
-            if !weight.is_finite() || weight < 0.0 {
-                return Err(ContextraError::InvalidInput(format!(
-                    "Invalid edge weight {weight}: weight must be finite and non-negative"
-                )));
-            }
-        }
-        if edges.is_empty() {
-            return Ok(());
-        }
-        let needs_compact = {
-            let mut inner = self.inner_write();
-            for &(from, to, weight) in edges {
-                let from_idx = inner.get_or_create_index(from);
-                let to_idx = inner.get_or_create_index(to);
-                inner.pending_edges.push_edge(
-                    from_idx,
-                    EdgePayload {
-                        target: to_idx,
-                        weight,
-                        tx_valid_from: None,
-                        tx_valid_to: None,
-                        business_valid_from: None,
-                        business_valid_to: None,
-                        source_doc_id: None,
-                    },
-                );
-                inner.pending_edge_count += 1;
-                inner.add_to_out_weight_sum(from_idx, weight);
-            }
-            inner.is_dirty = true;
-            inner.pending_edge_count >= self.config.rebuild_threshold
-        };
-        if needs_compact {
-            self.compact_async().await?;
-        }
-        Ok(())
-    }
 }

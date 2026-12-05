@@ -52,6 +52,12 @@ impl PartialOrd for Bm25Candidate {
     }
 }
 
+/// Verlustfreie Verbreiterung auf den Schlüssel-Typ (`u64` bzw. `u128` unter `docid-128`).
+#[allow(clippy::useless_conversion)]
+fn widen(raw: crate::posting_list::DocIdRaw) -> u128 {
+    raw.into()
+}
+
 // ANCHOR[contextra-text:WAND-002]
 /// Begrenzter Min-Heap zur effizienten Verwaltung der K besten Treffer.
 pub struct BoundedTopK {
@@ -362,7 +368,7 @@ pub async fn block_max_wand_search<S: StorageEngine>(
                                                 )
                                             },
                                         )?);
-                                        let dl_key = doc_len_key_helper(doc_id.inner().into());
+                                        let dl_key = doc_len_key_helper(widen(doc_id.inner()));
                                         let doc_len = match storage.get(&dl_key).await? {
                                             Some(dl_bytes) if dl_bytes.len() == 4 => {
                                                 u32::from_le_bytes(
@@ -532,7 +538,7 @@ pub async fn block_max_wand_search<S: StorageEngine>(
 
             // MVCC snapshot check for historical queries
             if !is_latest {
-                let dl_key = doc_len_key_helper(doc_id.inner().into());
+                let dl_key = doc_len_key_helper(widen(doc_id.inner()));
                 let is_active = match doc_len_cache.get(&doc_id) {
                     Some(opt_len) => opt_len.is_some(),
                     None => match storage.get_at_seq(&dl_key, seq).await? {
@@ -839,7 +845,7 @@ mod tests {
         // "common" occurs in all 500 documents.
         // "rare" occurs in only 5 documents (DocId 100, 200, 300, 400, 500) with high frequency.
         for i in 1u64..=500u64 {
-            let doc_id = DocId::new(i);
+            let doc_id = DocId::new(i as _);
             let text = if i % 100 == 0 {
                 format!("common rare rare rare rare rare doc {i}")
             } else {
@@ -856,7 +862,7 @@ mod tests {
         assert_eq!(query_results.len(), k);
 
         // The top 5 documents should be doc_ids 100, 200, 300, 400, 500 because they match "rare" 5x
-        let top_doc_ids: Vec<u64> = query_results.iter().map(|(id, _)| id.inner()).collect();
+        let top_doc_ids: Vec<_> = query_results.iter().map(|(id, _)| id.inner()).collect();
         assert!(top_doc_ids.contains(&100));
         assert!(top_doc_ids.contains(&200));
         assert!(top_doc_ids.contains(&300));

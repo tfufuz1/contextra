@@ -53,23 +53,6 @@ fn execute_shadow_mode(
     let dense_results = compute_ppr_dense(inner, seed_nodes, config, deleted_nodes, ctx);
     let fp_results = forward_push_ppr(inner, seed_nodes, config, deleted_nodes, ctx);
 
-    let node_count = inner.reverse_map.len();
-    let edge_count = inner.targets.len() + inner.pending_edge_count;
-    let stats = GraphStats::new(node_count, edge_count);
-    let (est, _) = estimate_ppr_cost(Some(&stats), seed_nodes.len(), config);
-
-    let cal = cost::PprCostCalibrator::new();
-    cal.record(cost::PprCostSample {
-        algorithm: PprAlgorithm::ForwardPush,
-        estimated_cost: est.forward_push,
-        measured_edge_accesses: (edge_count + node_count) as u64,
-    });
-    cal.record(cost::PprCostSample {
-        algorithm: PprAlgorithm::DensePowerIteration,
-        estimated_cost: est.power_iteration,
-        measured_edge_accesses: (config.max_iterations as usize * (edge_count + node_count)) as u64,
-    });
-
     let max_diff = dense_results
         .iter()
         .zip(fp_results.iter())
@@ -113,12 +96,7 @@ pub(crate) fn compute_ppr_with_context(
         PprAlgorithm::ShadowMode => {
             execute_shadow_mode(inner, seed_nodes, config, deleted_nodes, ctx)
         }
-        PprAlgorithm::Auto => match select_auto_ppr_algorithm(inner, seed_nodes.len(), config) {
-            PprAlgorithm::ForwardPush => {
-                forward_push_ppr(inner, seed_nodes, config, deleted_nodes, ctx)
-            }
-            _ => compute_ppr_dense(inner, seed_nodes, config, deleted_nodes, ctx),
-        },
+        // `Auto` ist oben aufgelöst; TL-HFD-Varianten fallen auf Forward-Push zurück.
         _ => forward_push_ppr(inner, seed_nodes, config, deleted_nodes, ctx),
     }
 }
