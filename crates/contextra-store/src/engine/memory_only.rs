@@ -112,8 +112,10 @@ impl StorageEngine for InMemoryStorageEngine {
             };
 
             if let Some(ops) = ops {
-                let new_seq = self.seq.fetch_add(1, Ordering::SeqCst) + 1;
+                // Sperre vor der Sequenzvergabe: Wer `last_seq_no` sieht, liest erst, wenn
+                // alle Versionen dieses Commits eingetragen sind.
                 let mut data = self.data.write();
+                let new_seq = self.seq.fetch_add(1, Ordering::SeqCst) + 1;
                 for (key, op) in ops {
                     let version = match op {
                         StagedOp::Put(val) => KeyVersion {
@@ -228,6 +230,25 @@ impl StorageEngine for InMemoryStorageEngine {
         })
     }
 
+    fn scan_prefix_at<'a>(
+        &'a self,
+        prefix: &'a [u8],
+        seq_no: u64,
+    ) -> BoxFuture<'a, Result<Vec<KvPair>>> {
+        Box::pin(async move {
+            let data = self.data.read();
+            Ok(data
+                .range(prefix.to_vec()..)
+                .take_while(|(key, _)| key.starts_with(prefix))
+                .filter_map(|(key, versions)| {
+                    let visible = versions.iter().rev().find(|v| v.seq <= seq_no)?;
+                    let val = visible.val.as_ref()?;
+                    Some((Bytes::copy_from_slice(key), Bytes::copy_from_slice(val)))
+                })
+                .collect())
+        })
+    }
+
     fn scan<'a>(
         &'a self,
         start: std::ops::Bound<&'a [u8]>,
@@ -320,6 +341,39 @@ mod tests {
 
         let val_at_2 = store.get_at_seq(b"key_mvcc", 2).await.unwrap();
         assert_eq!(val_at_2, Some(Bytes::from_static(b"v2")));
+    }
+
+    #[tokio::test]
+    async fn test_in_memory_store_scan_prefix_at() {
+        let store = InMemoryStorageEngine::new();
+        let tx1 = TxId::new(1);
+        store.put(tx1, b"p:a", b"v1").await.unwrap();
+        store.put(tx1, b"p:b", b"v1").await.unwrap();
+        store.put(tx1, b"q:z", b"v1").await.unwrap();
+        store.commit(tx1).await.unwrap();
+
+        let tx2 = TxId::new(2);
+        store.put(tx2, b"p:a", b"v2").await.unwrap();
+        store.delete(tx2, b"p:b").await.unwrap();
+        store.put(tx2, b"p:c", b"v2").await.unwrap();
+        store.commit(tx2).await.unwrap();
+
+        let at = |seq| {
+            let store = store.clone();
+            async move {
+                store
+                    .scan_prefix_at(b"p:", seq)
+                    .await
+                    .unwrap()
+                    .into_iter()
+                    .map(|(k, v)| (k.to_vec(), v.to_vec()))
+                    .collect::<Vec<_>>()
+            }
+        };
+        let pair = |k: &str, v: &str| (k.as_bytes().to_vec(), v.as_bytes().to_vec());
+        assert!(at(0).await.is_empty());
+        assert_eq!(at(1).await, vec![pair("p:a", "v1"), pair("p:b", "v1")]);
+        assert_eq!(at(2).await, vec![pair("p:a", "v2"), pair("p:c", "v2")]);
     }
 
     #[tokio::test]
