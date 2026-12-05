@@ -43,7 +43,7 @@ nr,gruppe,schritt,status,rc,sekunden,cpu_user_s,cpu_sys_s,rss_mb,quality,detail,
 41,check,audit,PASS,0,3.1,1.6,2.1,115.2,,,,logs/041_audit.log,cargo audit,
 42,check,fsync_syscall_check,PASS,,84.3,0.0,0.0,0.0,,"11332 Sync-Syscalls, fsync/fdatasync-Median 4702.0 us (Wanduhrzeit, inklusive strace-Overhead)",,logs/042_fsync_syscall_check.log,,
 43,stress,stress__mvcc,FAIL,,219.0,340.9,89.6,977.1,,"142 Tests, 1 rot, 0 flaky, 0 Hang/Timeout/Crash, 7 Laeufe [nextest]",,logs/043_stress__mvcc.log,,"par/threads=1/2xCPU + --include-ignored, Release"
-44,stress,stress__store,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
+44,stress,stress__store,FAIL,,4369.6,2666.4,745.6,2184.4,,"709 Tests, 1 rot, 9 flaky, 0 Hang/Timeout/Crash, 7 Laeufe [nextest], Features ['fault-injection', 'legacy-wal-key', 'test-hooks'] | Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar)",Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar),logs/044_stress__store.log,,"par/threads=1/2xCPU + --include-ignored, Release"
 45,stress,stress__vector,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
 46,stress,stress__simd,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
 47,stress,stress__graph,PENDING,,0.0,0.0,0.0,0.0,,,,,,"par/threads=1/2xCPU + --include-ignored, Release"
