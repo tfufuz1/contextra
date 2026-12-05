@@ -32,15 +32,30 @@ fn get_chaos_writer_bin() -> PathBuf {
         }
     }
 
+    // Das Beispiel muss im selben Profil gebaut werden, in dem der Test läuft
+    // (target/release vs. target/debug), sonst findet der Lookup unten es nicht.
+    let release_profile = std::env::current_exe()
+        .ok()
+        .and_then(|p| {
+            p.parent()
+                .and_then(|d| d.parent())
+                .and_then(|t| t.file_name())
+                .map(|n| n == "release")
+        })
+        .unwrap_or(false);
+    let mut build_args = vec![
+        "build",
+        "--example",
+        "chaos_writer",
+        "-p",
+        "contextra-store",
+        "--quiet",
+    ];
+    if release_profile {
+        build_args.push("--release");
+    }
     let status = Command::new("cargo")
-        .args([
-            "build",
-            "--example",
-            "chaos_writer",
-            "-p",
-            "contextra-store",
-            "--quiet",
-        ])
+        .args(&build_args)
         .status()
         .expect("Failed to build chaos_writer example via cargo");
     assert!(status.success(), "Building chaos_writer example failed");
