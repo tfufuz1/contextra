@@ -15,6 +15,8 @@
 // INVARIANT: Logische Isolation (Namespaces).
 // PREFIXING: Jeder Key im LSM bekommt das Prefix `__col:{name}:\x00`.
 
+pub mod fingerprint;
+pub use fingerprint::EmbeddingFingerprint;
 pub mod kv_lock;
 
 #[cfg(not(loom))]

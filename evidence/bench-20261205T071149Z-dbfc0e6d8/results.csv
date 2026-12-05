@@ -1,0 +1,6 @@
+nr,gruppe,schritt,status,rc,sekunden,cpu_user_s,cpu_sys_s,rss_mb,quality,detail,validitaet,log,befehl,hinweis
+0,setup,system_deps,PASS,,0.0,0.0,0.0,0.0,,"cc, git, curl, make vorhanden",,logs/000_system_deps.log,,
+1,setup,rust_toolchain,PASS,,0.1,0.0,0.0,0.0,,cargo 1.89.0 (c24e10642 2025-06-23) | Pin 1.89.0,,logs/001_rust_toolchain.log,,
+2,setup,workspace_metadata,PASS,,0.1,0.0,0.0,0.0,,"24 Workspace-Crates, 24 ausgewaehlt, target=<REPO>/target",,logs/002_workspace_metadata.log,,
+3,setup,cargo_fetch,PASS,,0.1,0.0,0.0,0.0,,Abhaengigkeiten offline im Cache vorhanden,,logs/003_cargo_fetch.log,,
+4,setup,messumgebung,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,logs/004_messumgebung.log,,

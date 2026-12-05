@@ -2,9 +2,10 @@
 
 use std::collections::BTreeMap;
 use std::error::Error;
+use std::path::Path;
 use std::sync::Arc;
 
-use contextra::{Contextra, ContextraConfig};
+use contextra::{Contextra, ContextraConfig, EmbeddingFingerprint};
 use contextra_infer_http::{Dialect, OllamaClient, OllamaConfig, OllamaEmbedder};
 use contextra_mcp::{McpServer, NoEmbedder};
 use contextra_ports::EmbeddingProvider;
@@ -54,7 +55,9 @@ fn resolve(
 }
 
 /// Baut den Embedder und ermittelt die Dimension per Probe-Aufruf.
-async fn connect(setting: EmbedderSetting) -> Result<(Arc<dyn EmbeddingProvider>, usize), String> {
+async fn connect(
+    setting: EmbedderSetting,
+) -> Result<(Arc<dyn EmbeddingProvider>, EmbeddingFingerprint), String> {
     let mut config = OllamaConfig {
         dialect: setting.dialect,
         // D-48: 10 s je Batch, höchstens eine Wiederholung.
@@ -76,8 +79,39 @@ async fn connect(setting: EmbedderSetting) -> Result<(Arc<dyn EmbeddingProvider>
     if !probe.iter().any(|x| *x != 0.0) || !probe.iter().all(|x| x.is_finite()) {
         return Err("Probe-Vektor ist leer, null oder nicht endlich".into());
     }
+    let fingerprint = EmbeddingFingerprint {
+        provider: match config.dialect {
+            Dialect::Ollama => "ollama",
+            Dialect::OpenAi => "openai",
+        }
+        .to_string(),
+        model: config.model.clone(),
+        dim,
+        normalize: false,
+        model_digest: None,
+    };
     let embedder = OllamaEmbedder::with_config(config).with_expected_dimension(dim);
-    Ok((Arc::new(embedder), dim))
+    Ok((Arc::new(embedder), fingerprint))
+}
+
+/// Öffnet ohne Dimensionsvorgabe, prüft jede Collection und schließt wieder.
+async fn verify_stored(
+    data_dir: &Path,
+    fingerprint: &EmbeddingFingerprint,
+) -> Result<(), Box<dyn Error>> {
+    let config = ContextraConfig {
+        dimension: fingerprint.dim,
+        ..ContextraConfig::default()
+    };
+    let db = Contextra::open_text_only(data_dir, config).await?;
+    for name in db.list_collections().await? {
+        db.collection(&name)
+            .await?
+            .check_fingerprint(fingerprint)
+            .await?;
+    }
+    db.close().await?;
+    Ok(())
 }
 
 /// Startet den Server und blockiert bis zum Ende von stdin.
@@ -96,28 +130,24 @@ pub async fn serve(args: McpArgs, env: BTreeMap<String, String>) -> Result<(), B
         None => None,
     };
 
-    let (db, embedder) = match connected {
-        Some((embedder, dimension)) => {
+    let server = match connected {
+        Some((embedder, fingerprint)) => {
+            // Erst gegen den Bestand prüfen: Abweichung ⇒ ModelMismatch statt Dimensionsfehler.
+            verify_stored(&args.data_dir, &fingerprint).await?;
             let config = ContextraConfig {
-                dimension,
+                dimension: fingerprint.dim,
                 ..ContextraConfig::default()
             };
-            (
-                Contextra::open_with_config(&args.data_dir, config).await?,
-                embedder,
-            )
+            let db = Contextra::open_with_config(&args.data_dir, config).await?;
+            McpServer::with_write_permission(Arc::new(db), embedder, args.allow_write)?
+                .with_embedding_fingerprint(fingerprint)
         }
-        None => (
-            Contextra::open_text_only(&args.data_dir, ContextraConfig::default()).await?,
-            NoEmbedder::shared(),
-        ),
+        None => {
+            let db = Contextra::open_text_only(&args.data_dir, ContextraConfig::default()).await?;
+            McpServer::with_write_permission(Arc::new(db), NoEmbedder::shared(), args.allow_write)?
+        }
     };
-
-    let server = Arc::new(McpServer::with_write_permission(
-        Arc::new(db),
-        embedder,
-        args.allow_write,
-    )?);
+    let server = Arc::new(server);
 
     if args.allow_write {
         let worker = Arc::clone(&server);

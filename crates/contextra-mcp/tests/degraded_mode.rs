@@ -80,3 +80,87 @@ async fn degraded_insert_is_searchable_and_backfilled() {
     assert!(found.contains("Regal"), "{found}");
     assert!(!found.contains("degraded"), "{found}");
 }
+
+fn fingerprint(model: &str) -> contextra::EmbeddingFingerprint {
+    contextra::EmbeddingFingerprint {
+        provider: "fixed".into(),
+        model: model.into(),
+        dim: 4,
+        normalize: false,
+        model_digest: None,
+    }
+}
+
+/// Gate `F0.2c`: Fingerprint-Abweichung ⇒ `ModelMismatch`, nichts geschrieben.
+#[tokio::test]
+async fn fingerprint_mismatch_is_rejected_and_writes_nothing() {
+    let tmp = TempDir::new().expect("temp dir");
+    let config = ContextraConfig {
+        dimension: 4,
+        ..ContextraConfig::default()
+    };
+    let server_for = |db: &Arc<Contextra>, model: &str| {
+        McpServer::with_write_permission(Arc::clone(db), Arc::new(FixedEmbedder), true)
+            .expect("server")
+            .with_embedding_fingerprint(fingerprint(model))
+    };
+    {
+        let db = Arc::new(
+            Contextra::open_with_config(tmp.path(), config.clone())
+                .await
+                .expect("open"),
+        );
+        let server = server_for(&db, "modell-a");
+        call(
+            &server,
+            "contextra_insert",
+            json!({ "id": "a", "text": "erste Notiz" }),
+        )
+        .await;
+        drop(server);
+        Arc::into_inner(db)
+            .expect("owner")
+            .close()
+            .await
+            .expect("close");
+    }
+
+    // Neustart: der Fingerprint ist persistiert.
+    let db = Arc::new(
+        Contextra::open_with_config(tmp.path(), config)
+            .await
+            .expect("reopen"),
+    );
+    let other = server_for(&db, "modell-b");
+    assert!(matches!(
+        other.check_fingerprints().await,
+        Err(contextra_types::ContextraError::ModelMismatch(_))
+    ));
+    let request = JsonRpcRequest {
+        jsonrpc: "2.0".into(),
+        id: Some(json!(2)),
+        method: "tools/call".into(),
+        params: json!({ "name": "contextra_insert", "arguments": { "id": "b", "text": "zweite Notiz" } }),
+    };
+    let response = serde_json::to_value(other.handle(request).await).expect("serialize");
+    assert!(
+        response.to_string().contains("Model mismatch"),
+        "{response}"
+    );
+
+    let col = db.collection("default").await.expect("collection");
+    assert_eq!(
+        col.fingerprint().await.expect("read"),
+        Some(fingerprint("modell-a"))
+    );
+    let found = call(
+        &server_for(&db, "modell-a"),
+        "contextra_search",
+        json!({ "query": "Notiz" }),
+    )
+    .await;
+    assert!(
+        found.contains("erste") && !found.contains("zweite"),
+        "{found}"
+    );
+}

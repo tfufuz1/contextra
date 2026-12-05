@@ -55,8 +55,7 @@ pub const RING_TABLE: &[(&str, Ring)] = &[
 pub const UNSAFE_ISLANDS: &[&str] = &["contextra-sys", "contextra-simd"];
 
 /// Temporäre Ausnahmen von der Ring-Regel (bis jeweiliges Rückbau-WP abgeschlossen).
-pub const ALLOWLIST: &[(&str, &str)] = &[
-];
+pub const ALLOWLIST: &[(&str, &str)] = &[];
 
 #[derive(Debug, Clone)]
 pub struct Krate {

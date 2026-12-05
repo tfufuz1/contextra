@@ -398,6 +398,15 @@ impl From<&ContextraError> for ContextraErrorDto {
                     "path": path,
                 })),
             },
+            ContextraError::ModelMismatch(detail) => Self {
+                kind: "ModelMismatch".to_string(),
+                message: err.to_string(),
+                details: Some(serde_json::json!({
+                    "collection": detail.collection,
+                    "stored": detail.stored,
+                    "offered": detail.offered,
+                })),
+            },
             ContextraError::DirSyncUnavailable { path } => Self {
                 kind: "DirSyncUnavailable".to_string(),
                 message: err.to_string(),
