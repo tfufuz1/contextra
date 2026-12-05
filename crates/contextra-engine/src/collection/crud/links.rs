@@ -217,9 +217,18 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         &self,
         doc_id: DocId,
     ) -> Result<Vec<contextra_types::domain::MemoryLink>> {
+        let seq = self.snapshot_seq().await?;
+        self.get_links_at(doc_id, seq).await
+    }
+
+    /// Links eines Dokuments zum Stand `seq`.
+    pub(crate) async fn get_links_at(
+        &self,
+        doc_id: DocId,
+        seq: u64,
+    ) -> Result<Vec<contextra_types::domain::MemoryLink>> {
         let doc_key = self.namespaced_key(&doc_id.inner().to_le_bytes(), 1);
         // SSI: nicht tx-gebunden — reiner Lesezugriff für Link-Abfrage
-        let seq = self.snapshot_seq().await?;
         let Some(bytes) = self.storage.get_at_seq(&doc_key, seq).await? else {
             return Ok(Vec::new());
         };

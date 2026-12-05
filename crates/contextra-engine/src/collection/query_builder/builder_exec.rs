@@ -48,12 +48,6 @@ impl<'a, S: StorageEngine, V: VectorIndex> HybridQueryBuilder<'a, S, V> {
 
         let hybrid_query = self.build_hybrid_query_config(k);
 
-        let seq_no = if let Some(s) = self.seq {
-            s
-        } else {
-            self.collection.snapshot_seq().await?
-        };
-
         if self.hard_scope.is_some() {
             return Err(contextra_types::ContextraError::capability_unsupported(
                 "acorn_hard_boundary",
@@ -61,16 +55,27 @@ impl<'a, S: StorageEngine, V: VectorIndex> HybridQueryBuilder<'a, S, V> {
             ));
         }
 
-        #[allow(deprecated)]
-        let (results, report) = self
-            .collection
-            .hybrid_search_with_query_and_report_at(
-                &hybrid_query,
-                seq_no,
-                self.on_signal_failure,
-                self.metrics.as_deref(),
-            )
-            .await?;
+        let collection = self.collection;
+        let policy = self.on_signal_failure;
+        let metrics = self.metrics.as_deref();
+        let query = &hybrid_query;
+        let run = |seq_no| async move {
+            #[allow(deprecated)]
+            collection
+                .hybrid_search_with_query_and_report_at(query, seq_no, policy, metrics)
+                .await
+        };
+        // Ohne vorgegebene Sequenz: erst pinnen, dann lesen (kein Fenster dazwischen).
+        let (results, report) = match self.seq {
+            Some(seq_no) => run(seq_no).await?,
+            None => {
+                crate::collection::search::with_pinned_checkpoint_at_latest(
+                    collection.storage.as_ref(),
+                    run,
+                )
+                .await?
+            }
+        };
 
         let results = self.apply_post_rrf_filters(results);
 

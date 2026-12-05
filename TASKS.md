@@ -290,3 +290,14 @@
 **Entscheidung → Paket:** `D-48` → F0.2/F0.4 · `D-49` → F0.3 · `D-50` → F0.4/F2.1 · `D-51` → F2.2 · `D-52` → F2.3 · `D-53` → F3.4 · `D-54` → F2.4 · `D-55` → F1.4/F3.6 · `D-56` → F1.4 · `D-57` → F0.5/F1.3 · `D-58` → F3.7 · `D-59` → F2.5 · `D-63` → F1.6 · `D-64` → F1.7/F3.4/F3.5. *Erledigt:* `B-01`, `B-02`, `B-03`, `D-02`, `P-10`, `D-41` (MemTable-Teil).
 
 > **Befund (2026-12-05) `DB-TEST-1` — gegenstandslos, `contextra-db` entfernt (`E-52`):** `verify.sh --workspace` ist schon auf `420a6e176` rot: `contextra-db --lib` `tests::test_drop_removes_all_data` (`lib.rs:631`, `Erased` beim Neuanlegen nach `drop_collection`) und `tests::test_stats_live_data_and_weak_reference_lifecycle` (`lib.rs:403`). Scope: `crates/contextra-db/`, `crates/contextra-engine/src/contextra_impl/collections.rs`.
+
+## Audit-Restposten (Berichte vom 2026-12-05, Basis `ad9f3cd99`)
+
+Erledigt (uncommitted): F1/F2, F4, F7/A-21, F-04, F-05, F-06, F-08, F-03 (`verify.sh --fault`; Miri/Deny bleiben optional), F-09 (Pool-Kappung), F-10, F-11 (get/Hydration/Links). Offen:
+
+- [ ] F-09-Rest: `candidate_k = 3k` je Signal begrenzt weiterhin die Treffer nach dem Supersedes-Filter (kein adaptives Nachladen).
+- [ ] F5/M-7, F6: SSI-Kapazität und `validate_and_record` (`F1.0`).
+- [ ] F3: Mandanten-Scope in `delete` (`F3.1`). F-07: 1× Hydration (`F3.3`).
+- [ ] F-01, F-02, F-13, F-14, F-17, F-20…F-30, M1…M6, M-04, M-08, N-01, N-02, P-02, P-16, D-08: noch nicht bearbeitet.
+- [ ] Rot im Workspace-Lauf: 6 Recall-/RAM-Tests in `contextra-vector` laufen im Debug-Profil in den 180-s-Timeout.
+- [ ] Neue RRF-Defaults: Retrieval-Qualität noch nicht per Eval nachgemessen (`docs/SPEC.md` §10.2).
