@@ -83,7 +83,10 @@ except ImportError:
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bench_lib import testparse  # noqa: E402
 from bench_lib import (  # noqa: E402
+    E2E_BIN_CMD,
+    E2E_CRATE,
     TelemetryWindow,
+    e2e_bin_path,
     ensure_local_toolchain,
     grade_quality,
     probe_swap_activity,
@@ -1412,6 +1415,14 @@ def make_stress(crate: str) -> Callable:
         executed, run_clean = [], {}
         incomplete: list = []
         with open(step.log, "w") as fh:
+            # 0) e2e braucht das Release-Binary des aktuellen Stands; ohne frischen Build kein Testlauf
+            if crate == E2E_CRATE:
+                fh.write(f"\n$ {' '.join(E2E_BIN_CMD)}\n")
+                fh.flush()
+                rb = run_proc(E2E_BIN_CMD, ctx.root, s_env, fh, int(TEST_TIMEOUT * ctx.args.timeout_faktor))
+                if rb.timeout or rb.rc != 0:
+                    return ("TIMEOUT" if rb.timeout else "FAIL"), f"Build des Binaries contextra fehlgeschlagen (rc={rb.rc}); e2e nicht ausgefuehrt"
+                s_env["CONTEXTRA_BIN"] = str(e2e_bin_path(ctx.target_dir))
             # 1) Kompilierung mit Isolierung kaputter Test-Ziele und Feature-Fallback
             for _ in range(8):
                 sel = test_targets(pkg, excluded)
@@ -2058,11 +2069,6 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
                           timeout=max(int(hb.get("timeout_min", 120)) * 60, docs // 100_000 * 7200),
                           env={"_SCALE_OUT": str(sj)}, dep="harness_cli_probe", cargo=False, post=post_scale, crate="bench",
                           mem_mb=mem, note=f"Einfuegerate, Such-Perzentile und RSS bis {docs} Dok., dim {dim}, Speicherlimit"))
-
-    # ---- stress: Release-Binary fuer e2e (target/release/contextra) vorab bauen ----
-    S.append(Step("build", "build__contextra_bin",
-                  ["cargo", "build", "--release", "-p", "contextra-cli", "--bin", "contextra", "--locked"],
-                  timeout=7200, dep="cargo_fetch"))
 
     # ---- stress: Kern-Crates zuerst ----
     def prio(c: str) -> tuple:

@@ -44,8 +44,11 @@ from .stats import (
     wilson,
 )
 from .workspace import (
+    E2E_BIN_CMD,
+    E2E_CRATE,
     add_cargo_to_path,
     classify_bench,
+    e2e_bin_path,
     ensure_local_toolchain,
     load_workspace_metadata,
     panic_surface,
@@ -59,6 +62,9 @@ from .workspace import (
 )
 
 __all__ = [
+    "E2E_BIN_CMD",
+    "E2E_CRATE",
+    "e2e_bin_path",
     "FAST_FS_TYPES",
     "FSYNC_MIN_US",
     "NOISY_CV",

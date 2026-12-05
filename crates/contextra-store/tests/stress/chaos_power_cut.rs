@@ -11,68 +11,49 @@ use rand::{Rng, SeedableRng};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 use tempfile::TempDir;
 
+/// Baut `chaos_writer` immer neu (No-op, wenn aktuell), damit nie ein Writer eines
+/// älteren Stands getötet wird, und liefert den von cargo gemeldeten Pfad.
 fn get_chaos_writer_bin() -> PathBuf {
-    if let Ok(curr) = std::env::current_exe() {
-        if let Some(parent) = curr.parent() {
-            if let Some(target_dir) = parent.parent() {
-                let bin_name = format!("chaos_writer{}", std::env::consts::EXE_SUFFIX);
-                let example_bin = target_dir.join("examples").join(&bin_name);
-                if example_bin.exists() {
-                    return example_bin;
-                }
-                let direct_bin = target_dir.join(&bin_name);
-                if direct_bin.exists() {
-                    return direct_bin;
-                }
-            }
-        }
-    }
-
-    // Das Beispiel muss im selben Profil gebaut werden, in dem der Test läuft
-    // (target/release vs. target/debug), sonst findet der Lookup unten es nicht.
-    let release_profile = std::env::current_exe()
+    // `target/[<triple>/]<profil>/deps/<test>`: Das Beispiel nutzt dasselbe Profil.
+    let profile = std::env::current_exe()
         .ok()
         .and_then(|p| {
             p.parent()
-                .and_then(|d| d.parent())
-                .and_then(|t| t.file_name())
-                .map(|n| n == "release")
+                .and_then(|deps| deps.parent())
+                .and_then(|dir| dir.file_name())
+                .map(|n| n.to_string_lossy().into_owned())
         })
-        .unwrap_or(false);
-    let mut build_args = vec![
-        "build",
-        "--example",
-        "chaos_writer",
-        "-p",
-        "contextra-store",
-        "--quiet",
-    ];
-    if release_profile {
-        build_args.push("--release");
-    }
-    let status = Command::new("cargo")
-        .args(&build_args)
-        .status()
+        .map(|dir| if dir == "debug" { "dev".into() } else { dir })
+        .expect("Failed to derive cargo profile from test executable path");
+
+    let output = Command::new("cargo")
+        .args([
+            "build",
+            "--example",
+            "chaos_writer",
+            "-p",
+            "contextra-store",
+        ])
+        .args(["--locked", "--profile", &profile])
+        .arg("--message-format=json-render-diagnostics")
+        .stderr(Stdio::inherit())
+        .output()
         .expect("Failed to build chaos_writer example via cargo");
-    assert!(status.success(), "Building chaos_writer example failed");
+    assert!(
+        output.status.success(),
+        "Building chaos_writer example failed"
+    );
 
-    if let Ok(curr) = std::env::current_exe() {
-        if let Some(parent) = curr.parent() {
-            if let Some(target_dir) = parent.parent() {
-                let bin_name = format!("chaos_writer{}", std::env::consts::EXE_SUFFIX);
-                let example_bin = target_dir.join("examples").join(&bin_name);
-                if example_bin.exists() {
-                    return example_bin;
-                }
-            }
-        }
-    }
-
-    panic!("Could not locate chaos_writer binary");
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .filter(|msg| msg["target"]["name"] == "chaos_writer")
+        .find_map(|msg| msg["executable"].as_str().map(PathBuf::from))
+        .expect("cargo reported no chaos_writer executable")
 }
 
 #[tokio::test]
