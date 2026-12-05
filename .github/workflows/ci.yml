@@ -35,22 +35,38 @@ jobs:
       - name: Gate Git-Hygiene
         run: tools/check_git_hygiene.sh --self-test && tools/check_git_hygiene.sh
 
+  # SPEC §10.1 / D-57: clippy und test laufen auf allen Tier-1-Plattformen.
+  # macOS und Windows sind zunaechst nicht blockierend (continue-on-error),
+  # weil sie bisher nie gebaut wurden. Der Auftraggeber schaltet sie scharf,
+  # indem er den Ausdruck unten entfernt (siehe Bericht zu F4-04).
   clippy:
-    name: Clippy Workspace
-    runs-on: ubuntu-latest
+    name: Clippy Workspace (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - name: Run clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   test:
-    name: Workspace Tests & Architecture
-    runs-on: ubuntu-latest
+    name: Workspace Tests & Architecture (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - name: Run workspace tests (incl. tests/arch)
         run: cargo test --workspace --locked
+      # Loom ist laut SPEC §10.1 ein Nightly-Check; nur unter Linux.
       - name: Run testkit Loom erasure model
+        if: matrix.os == 'ubuntu-latest'
         env:
           RUSTFLAGS: --cfg loom
         run: cargo test -p contextra-testkit --locked --release --test loom_erasure
