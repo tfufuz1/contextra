@@ -401,6 +401,13 @@ impl<S: StorageEngine> InvertedIndex<S> {
 
         for (term, tf) in &tfs_vec {
             self.ensure_term_loaded(term).await?;
+            // Ein früherer Tombstone darf das neu geschriebene Posting nicht verdecken.
+            // Gelesen wird der committete Stand: Aufrufer dürfen dasselbe Dokument nicht in
+            // einer Transaktion löschen und neu schreiben.
+            let tbs_key = self.key_tombstone(doc_id, term);
+            if self.storage.get(&tbs_key).await?.is_some() {
+                self.storage.delete(tx, &tbs_key).await?;
+            }
             let pl_doc_key = self.key_with_term_doc(term, doc_id);
             self.storage.put(tx, &pl_doc_key, &tf.to_le_bytes()).await?;
             self.resident_index

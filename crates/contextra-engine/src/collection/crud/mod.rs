@@ -19,6 +19,7 @@ mod internal;
 mod kv;
 mod links;
 mod read;
+mod supersedes;
 mod update;
 
 #[cfg(test)]

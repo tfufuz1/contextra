@@ -12,7 +12,7 @@ mod query;
 
 use super::checkpoint::with_pinned_checkpoint_at_latest;
 use super::{extract_effective_importance, Collection};
-use contextra_ports::{GraphIndex, Reranker, StorageEngine, TextIndex, VectorIndex};
+use contextra_ports::{GraphIndex, Reranker, StorageEngine, VectorIndex};
 use contextra_types::{DocId, EntityId, Result, TxId};
 
 impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
@@ -123,14 +123,16 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
             let default_strategy = contextra_types::GraphTraversalStrategy::default();
             let graph_strat = strategy.unwrap_or(&default_strategy);
 
+            let superseded = self.superseded_at(seq).await?;
+
             // 1. Vector Signal (Candidate overfetching for RRF fusion)
             let vector_results = if is_vector_zero {
                 Vec::new()
             } else {
-                self.vector_search_filtered_at(
+                self.vector_search_live_at(
                     vector,
                     k.saturating_mul(Self::OVERFETCH_FACTOR),
-                    None,
+                    &superseded,
                     seq,
                 )
                 .await?
@@ -141,8 +143,12 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                 Vec::new()
             } else {
                 let bm25_results = self
-                    .text_index
-                    .search_at(text, k.saturating_mul(Self::OVERFETCH_FACTOR), seq)
+                    .text_search_live_at(
+                        text,
+                        k.saturating_mul(Self::OVERFETCH_FACTOR),
+                        &superseded,
+                        seq,
+                    )
                     .await?;
                 self.hydrate_from_tuples_at(
                     bm25_results
@@ -176,8 +182,18 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
             };
 
             let graph_results = if let Some(anchors) = anchors_ref {
-                self.evaluate_graph_signal_tuples_at(anchors, graph_strat, k, seq)
-                    .await?
+                let mut hits = self
+                    .evaluate_graph_signal_tuples_at(
+                        anchors,
+                        graph_strat,
+                        k.saturating_add(superseded.len()),
+                        seq,
+                    )
+                    .await?;
+                hits.retain(|hit| {
+                    DocId::from_key(&hit.id).map_or(true, |id| !superseded.contains(&id))
+                });
+                hits
             } else {
                 Vec::new()
             };

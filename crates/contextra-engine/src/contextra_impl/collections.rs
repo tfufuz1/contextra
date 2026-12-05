@@ -158,6 +158,7 @@ impl Contextra {
         col.load_index().await?;
         col.load_text_stats().await?;
         col.migrate_doc_keys_v1().await?;
+        col.backfill_superseded_index().await?;
 
         let col_arc = Arc::new(col);
 
@@ -273,6 +274,7 @@ impl Contextra {
         col.load_index().await?;
         col.load_text_stats().await?;
         col.migrate_doc_keys_v1().await?;
+        col.backfill_superseded_index().await?;
 
         let col_arc = Arc::new(col);
         self.register_collection_erasure_layers(TenantId::SYSTEM, name, false, &col_arc);

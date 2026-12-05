@@ -64,6 +64,8 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
 
         self.storage.delete(tx, &user_key).await?;
         self.storage.delete(tx, &doc_key).await?;
+        // `E-53`: Einträge mit diesem Dokument als Ziel entfallen; als Quelle bleiben sie.
+        self.delete_superseded_entries_of(tx, doc_id).await?;
 
         db_tx.record_keys_with_old_values(user_key, old_user_val, doc_key, old_doc_val, doc_id);
 

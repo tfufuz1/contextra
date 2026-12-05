@@ -44,7 +44,19 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                 .update_metadata_links(tx, &doc_key, &bytes, to, relation)
                 .await?;
 
-            if updated_links {
+            // Der Eintrag kann fehlen, obwohl die Quelle den Link schon trägt: Das Löschen
+            // des Ziels entfernt ihn. Erneutes Verknüpfen legt ihn wieder an.
+            let missing_entry = relation == contextra_types::domain::LinkRelation::Supersedes
+                && self
+                    .storage
+                    .get_at_seq_tracked(tx, &self.superseded_key(to, from), u64::MAX)
+                    .await?
+                    .is_none();
+
+            if updated_links || missing_entry {
+                if relation == contextra_types::domain::LinkRelation::Supersedes {
+                    self.put_superseded_entry(tx, to, from).await?;
+                }
                 if let Some(ref id_str) = doc_id_str {
                     let user_key = self.namespaced_key(id_str.as_bytes(), 0);
                     if let Some(user_bytes) = self
@@ -100,6 +112,57 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         }
 
         Ok(())
+    }
+
+    /// Entfernt den Link `from -> to`. Nur dies hebt eine Verdrängung auf (`E-53`); beim
+    /// Verdrängen tombstonete Graph-Kanten werden dadurch nicht wiederhergestellt.
+    /// Wirkt auch, wenn `from` bereits gelöscht ist.
+    #[tracing::instrument(level = "trace", skip(self))]
+    pub async fn unlink_memories(
+        &self,
+        from: DocId,
+        to: DocId,
+        relation: contextra_types::domain::LinkRelation,
+    ) -> Result<()> {
+        let from_str = from.inner().to_string();
+        let to_str = to.inner().to_string();
+        let _guards = self
+            .lock_keys_sorted([from_str.as_str(), to_str.as_str()])
+            .await;
+        let tx = self.allocate_tx()?;
+        let doc_key = self.namespaced_key(&from.inner().to_le_bytes(), 1);
+
+        if let Some(bytes) = self
+            .storage
+            .get_at_seq_tracked(tx, &doc_key, u64::MAX)
+            .await?
+        {
+            let mut meta: StoredDocumentMeta = serde_json::from_slice(&bytes)?;
+            if remove_link(&mut meta.metadata, to, relation)? {
+                self.storage
+                    .put(tx, &doc_key, &serde_json::to_vec(&meta)?)
+                    .await?;
+            }
+            let user_key = self.namespaced_key(meta.id.as_bytes(), 0);
+            if let Some(user_bytes) = self
+                .storage
+                .get_at_seq_tracked(tx, &user_key, u64::MAX)
+                .await?
+            {
+                let mut full: StoredDocument = serde_json::from_slice(&user_bytes)?;
+                if remove_link(&mut full.metadata, to, relation)? {
+                    self.storage
+                        .put(tx, &user_key, &serde_json::to_vec(&full)?)
+                        .await?;
+                }
+            }
+        }
+        if relation == contextra_types::domain::LinkRelation::Supersedes {
+            self.storage
+                .delete(tx, &self.superseded_key(to, from))
+                .await?;
+        }
+        self.storage.commit(tx).await
     }
 
     /// BFS cycle check to prevent self-referential or transitive cycles along relation links.
@@ -222,7 +285,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     }
 
     /// Links eines Dokuments zum Stand `seq`.
-    pub(crate) async fn get_links_at(
+    async fn get_links_at(
         &self,
         doc_id: DocId,
         seq: u64,
@@ -241,4 +304,27 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
             None => Ok(Vec::new()),
         }
     }
+}
+
+/// Streicht den Link aus den Metadaten; `true`, falls er vorhanden war.
+fn remove_link(
+    metadata: &mut Option<serde_json::Value>,
+    to: DocId,
+    relation: contextra_types::domain::LinkRelation,
+) -> Result<bool> {
+    let Some(obj) = metadata.as_mut().and_then(|m| m.as_object_mut()) else {
+        return Ok(false);
+    };
+    let Some(value) = obj.get("links") else {
+        return Ok(false);
+    };
+    let mut links: Vec<contextra_types::domain::MemoryLink> =
+        serde_json::from_value(value.clone())?;
+    let before = links.len();
+    links.retain(|l| l.target != to || l.relation != relation);
+    if links.len() == before {
+        return Ok(false);
+    }
+    obj.insert("links".to_string(), serde_json::to_value(links)?);
+    Ok(true)
 }

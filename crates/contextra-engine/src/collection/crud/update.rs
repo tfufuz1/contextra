@@ -99,6 +99,8 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
 
         self.storage.put(tx, &user_key, &data).await?;
         self.storage.put(tx, &doc_key, &meta_data).await?;
+        self.stage_superseded_from_metadata(tx, doc_id, stored.metadata.as_ref())
+            .await?;
 
         db_tx.record_keys_with_old_values(user_key, old_user_val, doc_key, old_doc_val, doc_id);
 
