@@ -209,9 +209,14 @@ impl Sut {
             })
             .map(id)
             .collect();
-        let tainted: BTreeSet<String> = lines
+        // Gleicher Name ersetzt: nur der letzte Checkpoint je Name zählt (wie im Modell).
+        let latest: BTreeMap<&str, &Line> = lines
             .iter()
             .filter(|l| l[0] == "C")
+            .map(|l| (l[2].as_str(), l))
+            .collect();
+        let tainted: BTreeSet<String> = latest
+            .values()
             .filter(|c| {
                 let at: u64 = c[1].parse().unwrap();
                 let before: Vec<Line> = lines

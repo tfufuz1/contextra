@@ -339,6 +339,11 @@ if [[ "${RUN_FAULT}" -eq 1 ]]; then
   echo "=== Gate 5a: fault-injection Tests ==="
   FAILED_GATE="gate5_fault_injection"
   cargo test "${PKG_ARGS[@]}" --features fault-injection --locked
+  # Die Suiten `fault` und `legacy` in contextra-store werden ohne diese Features
+  # stillschweigend übersprungen (required-features, K-031).
+  if [[ "${USE_WORKSPACE}" -eq 1 || " ${PACKAGES[*]} " == *" contextra-store "* ]]; then
+    cargo test -p contextra-store --features fault-injection,test-hooks,legacy-wal-key --locked
+  fi
 fi
 
 if [[ "${RUN_MIRI}" -eq 1 ]]; then
@@ -351,6 +356,10 @@ if [[ "${RUN_DENY}" -eq 1 ]]; then
   echo "=== Gate 5c: cargo deny check ==="
   FAILED_GATE="gate5_deny"
   cargo deny check
+fi
+
+if [[ "${RUN_FAULT}" -eq 0 ]]; then
+  echo "[INFO] Nicht gelaufen: fault-injection-Suiten (--fault). Bei Durability-Änderungen Pflicht."
 fi
 
 FAILED_GATE=""

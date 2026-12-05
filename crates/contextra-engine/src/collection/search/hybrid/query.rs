@@ -177,11 +177,11 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
             let fused_results = self
                 .fuse_and_filter_superseded_results(
                     query,
-                    k,
-                    candidate_k,
+                    (k, candidate_k),
                     vector_results,
                     text_results,
                     graph_results,
+                    seq,
                 )
                 .await?;
 
@@ -526,11 +526,11 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     async fn fuse_and_filter_superseded_results(
         &self,
         query: &contextra_types::HybridQuery,
-        k: usize,
-        candidate_k: usize,
+        (k, candidate_k): (usize, usize),
         vector_results: Vec<crate::SearchResult>,
         text_results: Vec<crate::SearchResult>,
         graph_results: Vec<crate::SearchResult>,
+        seq: u64,
     ) -> Result<Vec<crate::SearchResult>> {
         let (vw, tw, gw) = crate::fusion::weights_to_signal_factors(Some(&query.fusion_weights));
 
@@ -565,30 +565,33 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
             query.fusion_strategy,
         );
 
-        let supersedes_pool_size = k.saturating_mul(3).max(k);
-        fused_results.truncate(supersedes_pool_size);
-
         if !query.include_superseded {
+            // Seitenweise prüfen und nachziehen, bis k nicht verdrängte Treffer vorliegen.
+            let page_size = k.saturating_mul(3).max(1);
             let mut superseded_targets = std::collections::BTreeSet::new();
-            for res in &fused_results {
-                if let Ok(doc_id) = DocId::from_key(&res.id) {
-                    let links = self.get_links(doc_id).await?;
-                    for link in links {
-                        if link.relation == contextra_types::domain::LinkRelation::Supersedes {
-                            superseded_targets.insert(link.target);
+            let mut remaining = fused_results.into_iter();
+            let mut kept: Vec<crate::SearchResult> = Vec::new();
+            while kept.len() < k {
+                let page: Vec<_> = remaining.by_ref().take(page_size).collect();
+                if page.is_empty() {
+                    break;
+                }
+                for res in &page {
+                    if let Ok(doc_id) = DocId::from_key(&res.id) {
+                        for link in self.get_links_at(doc_id, seq).await? {
+                            if link.relation == contextra_types::domain::LinkRelation::Supersedes {
+                                superseded_targets.insert(link.target);
+                            }
                         }
                     }
                 }
-            }
-            if !superseded_targets.is_empty() {
-                fused_results.retain(|res| {
-                    if let Ok(doc_id) = DocId::from_key(&res.id) {
-                        !superseded_targets.contains(&doc_id)
-                    } else {
-                        true
-                    }
+                kept.extend(page);
+                kept.retain(|res| {
+                    DocId::from_key(&res.id)
+                        .map_or(true, |doc_id| !superseded_targets.contains(&doc_id))
                 });
             }
+            fused_results = kept;
         }
 
         fused_results.truncate(k);
