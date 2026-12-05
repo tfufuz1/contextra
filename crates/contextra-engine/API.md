@@ -17,7 +17,7 @@
 |---|---|---|---|---|
 | `Contextra` | Facade-Struct | `not(loom)` | T1 | Entfernt `license_gate`, `erasure`; vereint `collections` + `tenant_collections` in **eine** `collections: RwLock<BTreeMap<(TenantId, String), Arc<Collection<...>>>>` (`D-37`) |
 | `ContextraConfig` | Config (alle Felder `pub`) | `not(loom)` | T1 | Entfernt `deletion_proof_active`, `erasure`, `with_erasure`; `durability_mode: DurabilityMode` (`Synced`/`Buffered`/`MemoryOnly`, `D-31`) |
-| `ContextraStats`, `DbStats` (Alias) | Stats | – | T1 | Stabil |
+| `ContextraStats` | Stats | – | T1 | Stabil |
 | `Document { id: String, metadata: Option<Value> }` | Ergebnistyp | `not(loom)` | T1 | Stabil |
 | `TenantPolicy { Optional(default), Required }`, `EmbeddingBackend`, `CommunityDetectionConfig` | Config-Typen | – | T1 | `TenantId::DEFAULT = TenantId(0)` (`D-37`) |
 | `Collection`, `CollectionConfig` | Handle / Config | – | T1 | `Collection` erhält `FilterIndex` (`RoaringBitmap`) + `AutoExtractionState` direkt als Felder (`§7.2`) |
@@ -25,7 +25,7 @@
 | `SearchResult`, `ProvenanceRecord`, `SignalContribution` | Ergebnis (Re-Export `fusion`) | `not(loom)` | T1 | Stabil |
 | `Language`, `DistanceMetric`, `TextEmbeddingEngine`, `VectorDeleteMode`, `DriftStatusProvider`, `DurabilityMode`, `json!`, `contextra_checkpoint` | Re-Exports | `DurabilityMode` `not(loom)` | T1 | `DurabilityMode` aus `contextra_types` (`{Synced, Buffered, MemoryOnly}`) |
 | `Backends` (Trait), `DefaultBackends` | Baukasten | `not(loom)` | T2 | Stabil |
-| `ConsolidationLauncher`, `register_consolidation_launcher` | Launcher | `#[deprecated]` | T2 | `register_consolidation_launcher` No-Op, Entfernung nächster Minor |
+| `ConsolidationLauncher` | Launcher | `#[deprecated]` | T2 | No-Op `register_consolidation_launcher` entfernt (2026-12-05) |
 | `AdaptiveDecayController`, `DecayControllerConfig`, `DecaySignalInputs` | Decay | `not(loom)` | T2 | Stabil |
 | `PercolationConfig`, `PercolationResult` | Percolation | `graph-connectivity-health` | T2 | Stabil |
 | `start_expiry_cleanup_worker`, `start_orphan_cleanup_worker`, `start_decay_cleanup_worker` | Worker | letzterer `background-maintenance` | T2 | Genau 1 Expiry-Worker je `(TenantId, Name)` (`DEC-16`) |
@@ -60,7 +60,7 @@
   - `Collection::{relate, relate_with_provenance, relate_bidirectional, relate_n_ary}` *(SOLL `§7.2.6`: `relate_bidirectional` in **einer** Tx; `relate_n_ary` persistiert `predicate`, ohne `as u32`-Truncation, mit Rollback-Guard)*
   - `Collection::begin_transaction(&self) -> Result<DbTransaction<S, V>>` → `DbTransaction::{record_keys*, stage_*, commit(self), rollback(self)}`
 - **Suche (`§7.2`):**
-  - `Collection::{search, search_with_filter, search_with_filter_expr, search_text, search_filtered, search_filtered_at}`
+  - `Collection::{search, search_with_filter, search_with_filter_expr, search_text, search_filtered}`
   - `Collection::{hybrid_search, hybrid_search_reranked, hybrid_search_with_weights, hybrid_search_with_strategy, hybrid_search_with_query, hybrid_search_with_query_at, hybrid_search_with_query_and_report_at}`
   - `Collection::query(&self) -> HybridQueryBuilder<'_, S, V>`
 
@@ -88,7 +88,7 @@
 ## 3. Importe (Externe Abhängigkeiten)
 Gemäß `docs/SPEC.md` §3.1 darf `contextra-engine` (Ring 3) ausschließlich abhängen von:
 `contextra-checkpoint`, `contextra-graph`, `contextra-mvcc`, `contextra-ports`, `contextra-rank`, `contextra-store`, `contextra-text`, `contextra-types`, `contextra-vector`.
-*(Keine Abhängigkeit auf `contextra-crypto`, `contextra-sys`, `bincode` (`R-7`); `blake3`, `hmac`, `sha2`, `zeroize`, `thiserror` werden im Zuge `DEC-13` / `F1.1` bereinigt.)*
+*(Keine Abhängigkeit auf `contextra-crypto`, `contextra-sys`, `bincode` (`R-7`, entfernt 2026-12-05); `blake3`, `hmac`, `sha2`, `zeroize`, `thiserror` werden im Zuge `DEC-13` / `F1.1` bereinigt.)*
 
 | Import | Wozu | Annahme dieses Crates |
 |---|---|---|

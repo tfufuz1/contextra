@@ -15,7 +15,7 @@ use contextra_engine::collection::crud::{
 };
 #[cfg(feature = "entity-extraction")]
 use contextra_engine::extraction::{
-    extract_triples_for_config, ExtractorMode, RuleBasedExtractor, MAX_EXTRACTION_TEXT_LENGTH,
+    extract_triples_for_mode, ExtractorMode, RuleBasedExtractor, MAX_EXTRACTION_TEXT_LENGTH,
 };
 use contextra_ports::{BoxFuture, TextEmbeddingEngine};
 use contextra_types::Result;
@@ -49,16 +49,17 @@ async fn test_rule_based_extraction_100_runs_determinism() {
             min_confidence: 0.5,
         };
 
-        let first_run = extract_triples_for_config(text, None, &config)
+        let first_run = extract_triples_for_mode(ExtractorMode::RuleBased, text, None, &config)
             .await
             .expect("first run");
 
         assert!(!first_run.is_empty(), "First run should produce triples");
 
         for i in 2..=100 {
-            let current_run = extract_triples_for_config(text, None, &config)
-                .await
-                .unwrap_or_else(|e| panic!("run {i}: {e:?}"));
+            let current_run =
+                extract_triples_for_mode(ExtractorMode::RuleBased, text, None, &config)
+                    .await
+                    .unwrap_or_else(|e| panic!("run {i}: {e:?}"));
 
             assert_eq!(
                 first_run, current_run,
@@ -108,6 +109,8 @@ async fn test_rule_based_extraction_provenance_100_percent() {
 
     #[cfg(feature = "entity-extraction")]
     {
+        // `auto-extraction-opt-out` übersteuert den Laufzeitmodus `Enabled`.
+        let active = !cfg!(feature = "auto-extraction-opt-out");
         col.graph_index().compact();
 
         let expected_doc_id = DocId::from_key(doc_id_str).expect("DocId");
@@ -118,7 +121,7 @@ async fn test_rule_based_extraction_provenance_100_percent() {
         let edge1_doc = col.graph_index().source_doc_id_at(alice_id, acme_id);
         assert_eq!(
             edge1_doc,
-            Some(expected_doc_id),
+            active.then_some(expected_doc_id),
             "100% Provenance assertion failed for Alice -> Acme edge"
         );
 
@@ -128,7 +131,7 @@ async fn test_rule_based_extraction_provenance_100_percent() {
         let edge2_doc = col.graph_index().source_doc_id_at(bob_id, berlin_id);
         assert_eq!(
             edge2_doc,
-            Some(expected_doc_id),
+            active.then_some(expected_doc_id),
             "100% Provenance assertion failed for Bob -> Berlin edge"
         );
 
@@ -138,7 +141,7 @@ async fn test_rule_based_extraction_provenance_100_percent() {
         let edge3_doc = col.graph_index().source_doc_id_at(carol_id, team_id);
         assert_eq!(
             edge3_doc,
-            Some(expected_doc_id),
+            active.then_some(expected_doc_id),
             "100% Provenance assertion failed for Carol -> TeamX edge"
         );
     }

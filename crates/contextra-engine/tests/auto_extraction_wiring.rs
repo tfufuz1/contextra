@@ -147,10 +147,12 @@ async fn test_auto_extraction_enabled_creates_edges() {
 
     #[cfg(feature = "entity-extraction")]
     {
+        // `auto-extraction-opt-out` übersteuert den Laufzeitmodus `Enabled`.
+        let active = !cfg!(feature = "auto-extraction-opt-out");
         assert_eq!(
             mock_llm.call_count.load(Ordering::SeqCst),
-            1,
-            "When auto extraction is enabled, LLM should be called once"
+            usize::from(active),
+            "LLM is called once exactly when extraction is compiled in and enabled"
         );
 
         // Verify created relation in graph index
@@ -161,9 +163,10 @@ async fn test_auto_extraction_enabled_creates_edges() {
             .neighbors(alice_id)
             .await
             .expect("neighbors");
-        assert!(
+        assert_eq!(
             neighbors.contains(&acme_id),
-            "Graph should contain extracted edge from Alice to Acme"
+            active,
+            "Edge from Alice to Acme must exist exactly when extraction is active"
         );
     }
 }
@@ -208,10 +211,12 @@ async fn test_auto_extraction_low_confidence_ignored() {
 
     #[cfg(feature = "entity-extraction")]
     {
+        // `auto-extraction-opt-out` übersteuert den Laufzeitmodus `Enabled`.
+        let active = !cfg!(feature = "auto-extraction-opt-out");
         assert_eq!(
             mock_llm.call_count.load(Ordering::SeqCst),
-            1,
-            "LLM generator was called"
+            usize::from(active),
+            "LLM is called exactly when extraction is active"
         );
 
         let bob_id = contextra_types::EntityId::from_key("Bob").expect("Bob entity id");

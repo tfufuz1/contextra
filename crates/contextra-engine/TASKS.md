@@ -18,11 +18,11 @@
 | `FilterIndex` (`RoaringBitmap`) | **FEHLT** (`rg roaring` = 0) | `Cargo.toml` |
 | Vector ∥ Text | **sequenziell** (`rg "tokio::join!"` in `collection/search` = 0) | `collection/search/hybrid/query.rs:227-259` |
 | Hydration | mehrere Aufrufstellen (`query.rs:341,369,475`) — Soll **genau 1×** nach RRF | `hybrid/query.rs` |
-| `search_filtered_at` | deprecated, noch vorhanden | `collection/search/filtered.rs:178-198` |
+| `search_filtered_at` | **ERLEDIGT** 2026-12-05 (entfernt) | `rg search_filtered_at src tests` = 0 |
 | `AUTO_EXTRACTION_REGISTRY` | **OFFEN:** `static LazyLock` (prozessglobal ⇒ Memory-Leak + Pointer-Reuse über Collection-Lebenszeiten) | `collection/crud/auto_extraction.rs:155,196,212` |
 | `relate.rs` | **OFFEN:** `dummy_doc_id = DocId::from_key(from)?` für `record_keys_with_old_values`; `role_doc_id.inner() as u32` (Truncation); kein Rollback | `collection/relate.rs:61-62,132` |
 | `export.rs` | `TxId::new(u64::MAX)` im Export — prüfen, dass kein Query-/Snapshot-Pfad `u64::MAX` als `seq` nutzt (P3) | `export.rs:151` |
-| `bincode` | **OFFEN** (`Cargo.toml:37`) | `deny.toml:9` |
+| `bincode` | **ERLEDIGT** 2026-12-05 (aus `Cargo.toml` entfernt) | `rg bincode Cargo.toml src` = 0 |
 | Clippy | 47 Fehler laut Inventar (blockiert durch `store`/`graph`/`text`-Fehler, am HEAD nicht isoliert messbar) | – |
 | Panic-Fläche | **445** (428 `unwrap`, 4 `expect`, 11 `panic!`, 2 `unreachable!`) | `logs/037` |
 | Loom | `loom__engine` bricht an `mvcc` (`B-06`) | siehe `mvcc` `WP-02a` |
@@ -39,7 +39,7 @@
   - **Gate:** `stress__engine` 0 rot, `san__tsan__engine` 0 rot; `cargo test -p contextra --test deletion_e2e` (Canary-Test `test_tdel_1`).
 
 - [ ] **`WP-01..05` (`F1.3`/`F1.4`) — `bincode` raus, Commit-Pfad, Recovery**
-  - **Spezifikation:** `bincode` (`Cargo.toml:37`) → handgeschriebene LE-/`serde_json`-Codecs **mit Migrationsnachweis** für persistierte Intent-Formate (`tests/fixtures/intent_v1_pending.json`, Regel 3); `TxAllocator`/`CommitRuntime`/`CommitIntent` v2 (`WP-02`), fail-closed `reconcile_intents`/`restore_checkpoint` inkl. Index-Rebuild (`WP-03`, braucht `checkpoint` `WP-04`), Staging ohne Lock-Poisoning (`parking_lot`, `WP-04`), ein Commitpunkt (`commit-v2`) ohne Kompensationslogik (`WP-05`). Rote Charakterisierungstests zuerst (`recovery_and_commit_suite`).
+  - **Spezifikation:** `bincode`-Dependency entfernt (war ungenutzt); offen: handgeschriebene LE-/`serde_json`-Codecs **mit Migrationsnachweis** für persistierte Intent-Formate (`tests/fixtures/intent_v1_pending.json`, Regel 3); `TxAllocator`/`CommitRuntime`/`CommitIntent` v2 (`WP-02`), fail-closed `reconcile_intents`/`restore_checkpoint` inkl. Index-Rebuild (`WP-03`, braucht `checkpoint` `WP-04`), Staging ohne Lock-Poisoning (`parking_lot`, `WP-04`), ein Commitpunkt (`commit-v2`) ohne Kompensationslogik (`WP-05`). Rote Charakterisierungstests zuerst (`recovery_and_commit_suite`).
   - **Gate:** `./scripts/verify.sh -p contextra-engine --fault --nextest`.
 
 - [ ] **`WP-06` (`F3.1/F3.3`, `D-37`) — Einheitlicher Keyspace `TenantId::DEFAULT = TenantId(1)`**
@@ -54,14 +54,14 @@
     3. RAM-`FilterIndex` mit `RoaringBitmap` je Collection (Aufbau beim Open aus LSM, Pflege in Commit/Delete); Pre-Filter-Selektivität → ACORN/Over-fetch-Entscheidung (Tests `truncation_filter_recall_test` in `crates/contextra/tests/`).
     4. Gewichtetes RRF `k=60, 1.0/0.65/0.35` über **eine** Konstante (`rank`); **genau 1× Hydration nach RRF** (Zähler-Test: ein `get`-Batch je Query; `hydrate.rs:44` ohne eigene `60.0`-Konstante).
     5. Snapshot-treues `supersedes`: Filter unter dem Query-`seq` (nicht „latest“); Tests `supersedes_cascading_tombstone_*` (3×).
-    6. Alle Anchors aus `HybridQuery` verwenden (`builder_exec.rs:111` nutzt heute nur `.first()` ⇒ weitere Anchors ignoriert); `search_filtered_at` entfernen, Aufrufer auf `Collection::query()`.
+    6. Alle Anchors aus `HybridQuery` verwenden (`builder_exec.rs:111` nutzt heute nur `.first()` ⇒ weitere Anchors ignoriert); `search_filtered_at` ist entfernt; verbleibende deprecated Such-Aufrufer auf `Collection::query()`.
   - **Gate:** Eval (≥ 60 Queries, 100 %-Korpus): Hybrid R@1/R@5/MRR ≥ bester Einzel-Retriever, p50 < 10 ms; `./scripts/verify.sh -p contextra-engine --nextest`.
 
 - [ ] **`WP-08`/`WP-14` (`F3.1/F3.3`) — Auto-Extraktion, `relate_*`, Worker**
   - **Spezifikation:** `AutoExtractionState` als Feld von `Collection` (statt `static LazyLock`; Lebensdauer = Collection; kein Pointer-Key); `relate_*` atomar in **einer** Transaktion mit Rollback-Guard (Drop ⇒ Rollback), echte `doc_id` statt `dummy_doc_id`, `RoleId` per `try_from` (Fehler statt Truncation `as u32`); Worker-Lebenszyklus (Start/Stop-Join, kein Task-Leak beim Drop, `DEC-16`).
   - **Gate:** `relate`-Crash-Test (Kill zwischen Kanten ⇒ alles oder nichts); `loom_relate_n_ary` (nach Migration) PASS.
 
-- [ ] **`WP-11` (`F3.1/F3.3`, `R-1`) — Panic-Ratchet & Clippy** · **Spezifikation:** 445 Stellen → 0 im Nicht-Test-Code; Clippy-Nullstand (Truncation, deprecated `search_filtered_at`); `.panic-baseline.json`-Ratchet (siehe `store` `WP-P0`). **Gate:** `clippy -p contextra-engine --all-targets -- -D warnings`; Analyzer Exit 0.
+- [ ] **`WP-11` (`F3.1/F3.3`, `R-1`) — Panic-Ratchet & Clippy** · **Spezifikation:** 445 Stellen → 0 im Nicht-Test-Code; Clippy-Nullstand (Truncation, deprecated Such-API); `.panic-baseline.json`-Ratchet (siehe `store` `WP-P0`). **Gate:** `clippy -p contextra-engine --all-targets -- -D warnings`; Analyzer Exit 0.
 
 - [ ] **`WP-12` (`F3.1/F3.3`) — Concurrency/Loom** · **Depends on:** `mvcc` `WP-02a` · **Spezifikation:** Lock-Hierarchie-Test, `Send+Sync`-Assertions, Loom-Modell Commit ↔ `PinGuard`. **Gate:** `loom__engine` PASS.
 

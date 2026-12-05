@@ -316,6 +316,11 @@ mod auto_extraction_tests {
     fn test_auto_extraction_config_builder_methods() {
         let config = AutoExtractionConfig::new(AutoExtractionMode::Disabled)
             .with_mode(AutoExtractionMode::Enabled);
-        assert!(config.is_enabled());
+        assert_eq!(config.mode, AutoExtractionMode::Enabled);
+        // Das Compile-Time-Opt-out übersteuert den Laufzeitmodus.
+        assert_eq!(
+            config.is_enabled(),
+            !cfg!(feature = "auto-extraction-opt-out")
+        );
     }
 }

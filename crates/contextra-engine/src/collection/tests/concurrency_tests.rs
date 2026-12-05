@@ -193,51 +193,6 @@ fn test_kv_locks_try_lock_blocking() {
 }
 
 #[tokio::test]
-#[allow(deprecated)]
-async fn test_collection_next_tx_sequence() {
-    use contextra_graph::CsrGraph;
-    use contextra_store::LsmStorage;
-    use contextra_vector::HnswIndex;
-    use std::sync::atomic::AtomicU64;
-    use std::sync::Arc;
-    use tempfile::tempdir;
-
-    let dir = tempdir().unwrap(); // unwrap
-    let lsm_config = contextra_store::LsmConfig {
-        path: dir.path().to_path_buf(),
-        ..Default::default()
-    };
-    let storage = Arc::new(LsmStorage::new(lsm_config).await.unwrap()); // unwrap
-    let index = Arc::new(
-        HnswIndex::try_new(contextra_vector::HnswConfig {
-            dimension: 4,
-            ..Default::default()
-        })
-        .unwrap(), // unwrap
-    );
-    let graph = Arc::new(CsrGraph::new());
-    let next_tx = Arc::new(AtomicU64::new(1));
-
-    let col = Collection::new(
-        "default".to_string(),
-        storage,
-        index,
-        graph,
-        next_tx,
-        4,
-        contextra_text::Language::English,
-    );
-
-    let tx1 = col.allocate_tx().unwrap(); // unwrap allowed
-    let tx2 = col.allocate_tx().unwrap(); // unwrap allowed
-    let tx3 = col.allocate_tx().unwrap(); // unwrap allowed
-
-    assert_eq!(tx1.inner(), 1);
-    assert_eq!(tx2.inner(), 2);
-    assert_eq!(tx3.inner(), 3);
-}
-
-#[tokio::test]
 async fn test_collection_allocate_tx_sequence() {
     use contextra_graph::CsrGraph;
     use contextra_store::LsmStorage;
