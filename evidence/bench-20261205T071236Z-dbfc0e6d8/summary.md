@@ -1,9 +1,9 @@
 # Contextra Benchmark und Belastungstest
 
-> **UNVOLLSTAENDIG:** Zwischenstand (Lauf noch aktiv) (ABGEBROCHEN: 0, PENDING: 107)
+> **UNVOLLSTAENDIG:** Zwischenstand (Lauf noch aktiv) (ABGEBROCHEN: 0, PENDING: 106)
 
 - Commit `dbfc0e6d8` (2026-12-05 07:24:52 +0100), Branch `main`, ungespeicherte Aenderungen: True, Cargo.lock `e0d18476e9f4`, reproduzierbar: NEIN
-- Start 2026-12-05T07:12:36+00:00, Dauer 52.3 min, Profil `standard`, Wiederholungen je Bench 3 (adaptiv bis 5 bei CV > 30 %)
+- Start 2026-12-05T07:12:36+00:00, Dauer 125.1 min, Profil `standard`, Wiederholungen je Bench 3 (adaptiv bis 5 bei CV > 30 %)
 - Host: Linux-7.3.3-1-liquorix-amd64-x86_64-with-glibc2.41 | 8 CPUs | 9 GiB RAM
 - CPU: AMD Ryzen 5 3500U with Radeon Vega Mobile Gfx
 - Toolchain: rustc 1.89.0 (29483883e 2025-08-04)
@@ -12,8 +12,8 @@
 
 ## Gesamt
 
-- **FAIL**: 1
-- **PENDING**: 107
+- **FAIL**: 2
+- **PENDING**: 106
 - **INFO**: 1
 - **PASS**: 42
 
@@ -26,6 +26,7 @@
 | Schritt | Status | Sek | Detail | Log |
 |---|---|---|---|---|
 | `stress__mvcc` | FAIL | 219.0 | 142 Tests, 1 rot, 0 flaky, 0 Hang/Timeout/Crash, 7 Laeufe [nextest] | `logs/043_stress__mvcc.log` |
+| `stress__store` | FAIL | 4369.6 | 709 Tests, 1 rot, 9 flaky, 0 Hang/Timeout/Crash, 7 Laeufe [nextest], Features ['fault-injection', 'legacy-wal-key', 'test-hooks'] \| Quellstand seit Laufbeginn geaendert (Ergebnis nicht dem protokollierten Stand zuordenbar) | `logs/044_stress__store.log` |
 
 ## Nicht gemessen (aus diesem Lauf nicht ableitbar)
 
@@ -81,7 +82,7 @@
 | check | `audit` | PASS | 3.1 | 3.7 | 115.2 |  |
 | check | `fsync_syscall_check` | PASS | 84.3 | 0.0 | 0.0 | 11332 Sync-Syscalls, fsync/fdatasync-Median 4702.0 us (Wanduhrzeit, inklusive strace-Overhead) |
 | stress | `stress__mvcc` | FAIL | 219.0 | 430.5 | 977.1 | 142 Tests, 1 rot, 0 flaky, 0 Hang/Timeout/Crash, 7 Laeufe [nextest] |
-| stress | `stress__store` | PENDING | 0.0 | 0.0 | 0.0 |  |
+| stress | `stress__store` | FAIL | 4369.6 | 3412.0 | 2184.4 | 709 Tests, 1 rot, 9 flaky, 0 Hang/Timeout/Crash, 7 Laeufe [nextest], Features ['fault-injection', 'legacy-wal-key', 'test-hooks'] \| Quellsta |
 | stress | `stress__vector` | PENDING | 0.0 | 0.0 | 0.0 |  |
 | stress | `stress__simd` | PENDING | 0.0 | 0.0 | 0.0 |  |
 | stress | `stress__graph` | PENDING | 0.0 | 0.0 | 0.0 |  |
