@@ -75,18 +75,12 @@ fn populate_snapshot_hyperedges(inner: &GraphInner, snapshot: &mut GraphInner, a
             hedge.business_valid_to,
             None,
         ) {
-            std::sync::Arc::make_mut(&mut snapshot.hyperedges).insert(hedge_id, hedge.clone());
-            {
-                let hidx = std::sync::Arc::make_mut(&mut snapshot.hyperedge_index);
-                for p in hedge.participants.iter() {
-                    hidx.entry(p.entity).or_default().insert(hedge_id);
-                }
+            snapshot.hyperedges.insert(hedge_id, hedge.clone());
+            for p in hedge.participants.iter() {
+                snapshot.hyperedge_index.insert_member(p.entity, hedge_id);
             }
-            if !hedge.child_edge_ids.is_empty() {
-                let c2p = std::sync::Arc::make_mut(&mut snapshot.child_to_parents);
-                for &child_id in hedge.child_edge_ids.iter() {
-                    c2p.entry(child_id).or_default().insert(hedge_id);
-                }
+            for &child_id in hedge.child_edge_ids.iter() {
+                snapshot.child_to_parents.insert_member(child_id, hedge_id);
             }
         }
     }

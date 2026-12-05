@@ -186,11 +186,7 @@ impl GraphInner {
         };
         p += table_bytes::<DocId, HashSet<crate::hyperedge::HyperEdgeId>>(cap);
         for set in self.doc_to_hyperedges.values() {
-            p += table_bytes::<crate::hyperedge::HyperEdgeId, ()>(if presized {
-                set.len()
-            } else {
-                set.capacity()
-            });
+            p += table_bytes::<crate::hyperedge::HyperEdgeId, ()>(set.len());
         }
 
         let cap = if presized {
@@ -202,11 +198,7 @@ impl GraphInner {
             cap,
         );
         for set in self.child_to_parents.values() {
-            p += table_bytes::<crate::hyperedge::HyperEdgeId, ()>(if presized {
-                set.len()
-            } else {
-                set.capacity()
-            });
+            p += table_bytes::<crate::hyperedge::HyperEdgeId, ()>(set.len());
         }
 
         let cap = if presized {
@@ -216,11 +208,7 @@ impl GraphInner {
         };
         p += table_bytes::<EntityId, HashSet<crate::hyperedge::HyperEdgeId>>(cap);
         for set in self.hyperedge_index.values() {
-            p += table_bytes::<crate::hyperedge::HyperEdgeId, ()>(if presized {
-                set.len()
-            } else {
-                set.capacity()
-            });
+            p += table_bytes::<crate::hyperedge::HyperEdgeId, ()>(set.len());
         }
 
         p

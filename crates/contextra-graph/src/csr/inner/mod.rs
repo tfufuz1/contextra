@@ -5,6 +5,7 @@
 
 pub mod compaction;
 pub mod cow;
+pub mod cow_map;
 pub mod estimate;
 
 use arc_swap::ArcSwap;
@@ -16,6 +17,7 @@ use contextra_types::{DocId, Entity, EntityId, TxId};
 use super::types::{InternalIndex, StagedEdgePayload};
 
 pub use cow::{CowIdMap, CowPendingEdges, CowVec};
+pub use cow_map::{CowSetMap, CowShardMap};
 pub use estimate::MemoryEstimate;
 
 #[derive(Clone)]
@@ -48,13 +50,11 @@ pub struct GraphInner {
     pub(crate) is_dirty: bool,
 
     pub(crate) hyperedges:
-        Arc<HashMap<crate::hyperedge::HyperEdgeId, Arc<crate::hyperedge::HyperEdge>>>,
-    pub(crate) doc_to_hyperedges:
-        Arc<ahash::AHashMap<DocId, HashSet<crate::hyperedge::HyperEdgeId>>>,
-    pub(crate) hyperedge_index:
-        Arc<ahash::AHashMap<EntityId, HashSet<crate::hyperedge::HyperEdgeId>>>,
+        CowShardMap<crate::hyperedge::HyperEdgeId, Arc<crate::hyperedge::HyperEdge>>,
+    pub(crate) doc_to_hyperedges: CowSetMap<DocId, crate::hyperedge::HyperEdgeId>,
+    pub(crate) hyperedge_index: CowSetMap<EntityId, crate::hyperedge::HyperEdgeId>,
     pub(crate) child_to_parents:
-        Arc<ahash::AHashMap<crate::hyperedge::HyperEdgeId, HashSet<crate::hyperedge::HyperEdgeId>>>,
+        CowSetMap<crate::hyperedge::HyperEdgeId, crate::hyperedge::HyperEdgeId>,
 }
 
 #[inline]
@@ -94,10 +94,39 @@ impl GraphInner {
             tombstoned_edges: Arc::new(HashSet::new()),
             pending_edge_count: 0,
             is_dirty: false,
-            hyperedges: Arc::new(HashMap::new()),
-            doc_to_hyperedges: Arc::new(ahash::AHashMap::new()),
-            hyperedge_index: Arc::new(ahash::AHashMap::new()),
-            child_to_parents: Arc::new(ahash::AHashMap::new()),
+            hyperedges: CowShardMap::new(),
+            doc_to_hyperedges: CowSetMap::new(),
+            hyperedge_index: CowSetMap::new(),
+            child_to_parents: CowSetMap::new(),
+        }
+    }
+
+    /// Nimmt `edge` in `hyperedges` und die drei Sekundärindizes auf (O(Delta)).
+    pub(crate) fn index_hyperedge(&mut self, edge: Arc<crate::hyperedge::HyperEdge>) {
+        let id = edge.id;
+        if let Some(doc_id) = edge.source_doc_id {
+            self.doc_to_hyperedges.insert_member(doc_id, id);
+        }
+        for participant in edge.participants.iter() {
+            self.hyperedge_index.insert_member(participant.entity, id);
+        }
+        for &child_id in edge.child_edge_ids.iter() {
+            self.child_to_parents.insert_member(child_id, id);
+        }
+        self.hyperedges.insert(id, edge);
+    }
+
+    /// Entfernt `edge` aus den drei Sekundärindizes; `hyperedges` bleibt unberührt.
+    pub(crate) fn unindex_hyperedge(&mut self, edge: &crate::hyperedge::HyperEdge) {
+        let id = edge.id;
+        if let Some(doc_id) = edge.source_doc_id {
+            self.doc_to_hyperedges.remove_member(&doc_id, &id);
+        }
+        for participant in edge.participants.iter() {
+            self.hyperedge_index.remove_member(&participant.entity, &id);
+        }
+        for child_id in edge.child_edge_ids.iter() {
+            self.child_to_parents.remove_member(child_id, &id);
         }
     }
 

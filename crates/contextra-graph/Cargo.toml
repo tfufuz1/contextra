@@ -54,6 +54,10 @@ harness = false
 name = "binary_edge_regression"
 harness = false
 
+[[bench]]
+name = "hyperedge_insert_scaling"
+harness = false
+
 [[test]]
 name = "integration"
 path = "tests/integration.rs"
@@ -63,3 +67,9 @@ path = "tests/integration.rs"
 [[test]]
 name = "ppr_alloc"
 path = "tests/ppr_alloc_test.rs"
+
+# Eigener Prozess: der zählende `#[global_allocator]` ist prozessweit.
+# Hier keine weiteren Tests ergänzen.
+[[test]]
+name = "hyperedge_cow_alloc"
+path = "tests/hyperedge_cow_alloc.rs"
