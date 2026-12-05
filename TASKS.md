@@ -296,7 +296,7 @@
 Erledigt (uncommitted): F1/F2, F4, F7/A-21, F-04, F-05, F-06, F-08, F-03 (`verify.sh --fault`; Miri/Deny bleiben optional), F-09 (Pool-Kappung), F-10, F-11 (get/Hydration/Links). Offen:
 
 - [x] F-09 an der Wurzel (`E-53`): Rückwärtsindex `__sup:`, Ausschluss vor Top-k in allen Signalen, `unlink_memories`, einmaliger Backfill (`tests/supersedes_semantics.rs`). Dabei behoben: Tombstones verdeckten neu geschriebene Postings (BM25).
-- [ ] F-09: Hybridabfragen und Collection-Open verlangen jetzt `scan_prefix_at`; Backends ohne Override (`InMemoryStorageEngine` in `contextra-store`, `memory-only-storage`) scheitern damit.
+- [x] F-09: `scan_prefix_at` in `InMemoryStorageEngine` (`memory-only-storage`) nachgerüstet. Offen: kein Test fährt eine Collection auf diesem Backend.
 - [ ] F-09 Restgrenzen: Saga-Kompensation stellt `__sup:`-Einträge nicht wieder her (`K-033`); Textsignal schließt nur bis zum Textindex-Limit 10 000 exakt aus; `__sup:`-Scan je Abfrage ist O(Verdrängungen), Phase V: Slot-Bitmap; kein Fault-Injection-Test für diesen Pfad.
 - [ ] F-09 Nebenbefunde: `link_memories` liest mit `u64::MAX`; Doc-Kommentar `LinkRelation::Supersedes` hat die Richtung vertauscht (types, `--workspace`); Zyklenprüfung erlaubt den Link nach 1000 BFS-Schritten.
 - [ ] Textindex: Delete + Upsert desselben `DocId` in einer Transaktion ist nicht unterstützt (nur committeter Stand sichtbar); die Engine vermeidet es in `commit_text_staged`, andere Aufrufer sind nicht abgesichert.
