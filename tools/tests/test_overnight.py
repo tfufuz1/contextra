@@ -1,6 +1,7 @@
 """Unit and integration tests for tools/bench_overnight.py."""
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -149,3 +150,49 @@ class OvernightResilienceTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OvernightReportReferenceTest(unittest.TestCase):
+    """M-04: Der Konsolidierungsbericht verweist nur auf Dateien, die es gibt."""
+
+    _PATH_RE = re.compile(r"`(\d{2}_[\w-]+/[\w./-]+\.(?:md|csv|json|txt))`")
+
+    def _report_paths(self, text: str) -> set[str]:
+        return set(self._PATH_RE.findall(text))
+
+    def test_failed_phase_without_report_is_not_referenced(self):
+        meta = {
+            "commit": "abc",
+            "profil": "laptop",
+            "duration_min": 1.0,
+            "start": "2026-12-05T00:00:00Z",
+        }
+        phases = [
+            {"phase": "static", "status": "FAIL", "sekunden": 1.0, "rc": 1,
+             "report": "01_static/summary.md", "detail": "rc=1 (kein Unterbericht erzeugt)"},
+            {"phase": "micro", "status": "FAIL", "sekunden": 1.0, "rc": 1,
+             "report": "02_micro/summary.md", "detail": "rc=1 (kein Unterbericht erzeugt)"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            outdir = Path(tmp) / "overnight"
+            outdir.mkdir()
+            overnight._write_consolidated_report(outdir, outdir, meta, phases)
+            text = (outdir / "REPORT.md").read_text(encoding="utf-8")
+            for ref in self._report_paths(text):
+                self.assertTrue((outdir / ref).is_file(), f"REPORT.md verweist ins Leere: {ref}")
+
+    def test_existing_phase_report_is_still_referenced(self):
+        meta = {"commit": "abc", "profil": "laptop", "duration_min": 1.0, "start": "2026-12-05T00:00:00Z"}
+        phases = [
+            {"phase": "static", "status": "PASS", "sekunden": 1.0, "rc": 0,
+             "report": "01_static/summary.md", "detail": "ok"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            outdir = Path(tmp) / "overnight"
+            (outdir / "01_static").mkdir(parents=True)
+            (outdir / "01_static" / "summary.md").write_text("# static\n", encoding="utf-8")
+            overnight._write_consolidated_report(outdir, outdir, meta, phases)
+            text = (outdir / "REPORT.md").read_text(encoding="utf-8")
+            self.assertIn("01_static/summary.md", text)
+            for ref in self._report_paths(text):
+                self.assertTrue((outdir / ref).is_file(), f"REPORT.md verweist ins Leere: {ref}")
