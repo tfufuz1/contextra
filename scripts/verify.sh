@@ -272,6 +272,7 @@ AGENTS_LINES="$(wc -l < AGENTS.md | tr -d ' ')"
 CLAUDE_LINES="$(wc -l < CLAUDE.md | tr -d ' ')"
 CLAUDE_BYTES="$(wc -c < CLAUDE.md | tr -d ' ')"
 KNOWLEDGE_LINES="$(wc -l < KNOWLEDGE.md | tr -d ' ')"
+KNOWLEDGE_BYTES="$(wc -c < KNOWLEDGE.md | tr -d ' ')"
 
 if [[ "${AGENTS_LINES}" -gt 150 ]]; then
   echo "[FAIL] AGENTS.md überschreitet Budget: ${AGENTS_LINES} > 150 Zeilen." >&2
@@ -293,8 +294,13 @@ if [[ "${KNOWLEDGE_LINES}" -gt 200 ]]; then
   echo "[FAIL] KNOWLEDGE.md überschreitet Budget: ${KNOWLEDGE_LINES} > 200 Zeilen." >&2
   exit 1
 fi
+# F4-09: Zeilenbudget allein reicht nicht; lange Zeilen umgehen es.
+if [[ "${KNOWLEDGE_BYTES}" -gt 20000 ]]; then
+  echo "[FAIL] KNOWLEDGE.md überschreitet Byte-Budget: ${KNOWLEDGE_BYTES} > 20000 Bytes." >&2
+  exit 1
+fi
 
-echo "ok: Budgets eingehalten (AGENTS.md=${AGENTS_LINES} Z., CLAUDE.md=${CLAUDE_LINES} Z./${CLAUDE_BYTES} B, KNOWLEDGE.md=${KNOWLEDGE_LINES} Z.)"
+echo "ok: Budgets eingehalten (AGENTS.md=${AGENTS_LINES} Z., CLAUDE.md=${CLAUDE_LINES} Z./${CLAUDE_BYTES} B, KNOWLEDGE.md=${KNOWLEDGE_LINES} Z./${KNOWLEDGE_BYTES} B)"
 
 FAILED_GATE="gate0_git_hygiene"
 ./tools/check_git_hygiene.sh
