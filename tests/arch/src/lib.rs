@@ -52,14 +52,125 @@ pub const RING_TABLE: &[(&str, Ring)] = &[
 /// Crates, in denen `unsafe` erlaubt ist (NFR-2).
 pub const UNSAFE_ISLANDS: &[&str] = &["contextra-sys", "contextra-simd"];
 
-/// Temporäre Ausnahmen von der Ring-Regel (bis jeweiliges Rückbau-WP abgeschlossen).
-pub const ALLOWLIST: &[(&str, &str)] = &[];
+/// Befristete Ausnahme von Ring- und Capability-Regeln (F4-07). Jede Ausnahme braucht eine
+/// Begründung und ein Ablaufdatum; nach `bis` ist sie rot. Entscheidungen über die Kanten trifft
+/// der Auftraggeber (`capabilities.toml` ist für diesen Schritt gesperrt).
+#[derive(Debug, Clone, Copy)]
+pub struct Ausnahme {
+    pub von: &'static str,
+    pub nach: &'static str,
+    pub grund: &'static str,
+    /// Letzter gültiger Tag im Format `YYYY-MM-DD`.
+    pub bis: &'static str,
+}
+
+const AUSNAHME_BIS: &str = "2027-04-30";
+
+const HARNESS_GRUND: &str = "Test-Harness contextra-testkit als Dev-Dependency; in capabilities.toml may_depend_on nicht eingetragen. Auftraggeber entscheidet: Kante zulassen oder Harness auslagern.";
+const TOKIO_DEV_GRUND: &str = "tokio nur als Dev-Dependency fuer async-Tests in einer Ring-0-Crate. Auftraggeber entscheidet: Dev-Kante zulassen oder Tests verschieben.";
+
+/// Offene Ausnahmen (Stand F4-07). Abschluss erst nach Auftraggeber-Entscheidung.
+pub const ALLOWLIST: &[Ausnahme] = &[
+    Ausnahme { von: "contextra-checkpoint", nach: "contextra-testkit", grund: HARNESS_GRUND, bis: AUSNAHME_BIS },
+    Ausnahme { von: "contextra-crypto", nach: "contextra-testkit", grund: HARNESS_GRUND, bis: AUSNAHME_BIS },
+    Ausnahme { von: "contextra-engine", nach: "contextra-testkit", grund: HARNESS_GRUND, bis: AUSNAHME_BIS },
+    Ausnahme { von: "contextra-mvcc", nach: "contextra-testkit", grund: HARNESS_GRUND, bis: AUSNAHME_BIS },
+    Ausnahme { von: "contextra-store", nach: "contextra-testkit", grund: HARNESS_GRUND, bis: AUSNAHME_BIS },
+    Ausnahme { von: "contextra-sys", nach: "contextra-testkit", grund: HARNESS_GRUND, bis: AUSNAHME_BIS },
+    Ausnahme { von: "contextra-crypto", nach: "tokio", grund: TOKIO_DEV_GRUND, bis: AUSNAHME_BIS },
+    Ausnahme { von: "contextra-graph", nach: "tokio", grund: TOKIO_DEV_GRUND, bis: AUSNAHME_BIS },
+    Ausnahme { von: "contextra-ports", nach: "tokio", grund: TOKIO_DEV_GRUND, bis: AUSNAHME_BIS },
+    Ausnahme { von: "contextra-rank", nach: "tokio", grund: TOKIO_DEV_GRUND, bis: AUSNAHME_BIS },
+    Ausnahme { von: "contextra-text", nach: "tokio", grund: TOKIO_DEV_GRUND, bis: AUSNAHME_BIS },
+    Ausnahme { von: "contextra-vector", nach: "tokio", grund: TOKIO_DEV_GRUND, bis: AUSNAHME_BIS },
+    Ausnahme {
+        von: "contextra-bench",
+        nach: "contextra-rank",
+        grund: "Benchmark-Harness nutzt contextra-rank; in capabilities.toml may_depend_on nicht eingetragen. Auftraggeber entscheidet: Eintrag oder Entfernung.",
+        bis: AUSNAHME_BIS,
+    },
+];
+
+/// Tage seit 1970-01-01 für ein gregorianisches Datum (Howard-Hinnant-Algorithmus, ohne Zeitbibliothek).
+fn tage_seit_epoche(jahr: i64, monat: i64, tag: i64) -> i64 {
+    let y = if monat <= 2 { jahr - 1 } else { jahr };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = if monat > 2 { monat - 3 } else { monat + 9 };
+    let doy = (153 * mp + 2) / 5 + tag - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// Parst `YYYY-MM-DD` zu Tagen seit Epoche; `None` bei ungültigem Format.
+pub fn parse_datum(s: &str) -> Option<i64> {
+    let parts: Vec<&str> = s.split('-').collect();
+    match parts.as_slice() {
+        [j, m, t] => {
+            let jahr = j.parse::<i64>().ok()?;
+            let monat = m.parse::<i64>().ok()?;
+            let tag = t.parse::<i64>().ok()?;
+            if (1..=12).contains(&monat) && (1..=31).contains(&tag) {
+                Some(tage_seit_epoche(jahr, monat, tag))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Heutiger Tag seit Epoche. Nur für die Ablaufprüfung der Ausnahmen: der Arch-Crate hat keinen
+/// Clock-Port, und dies ist kein Messzeitpunkt im Produktionspfad.
+#[allow(clippy::disallowed_methods)]
+fn heute_tage() -> i64 {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    i64::try_from(secs / 86_400).unwrap_or(0)
+}
+
+/// Gilt eine nicht abgelaufene Ausnahme für kante `von -> nach`?
+pub fn ausnahme_gilt(von: &str, nach: &str) -> bool {
+    let heute = heute_tage();
+    ALLOWLIST.iter().any(|a| {
+        a.von == von && a.nach == nach && parse_datum(a.bis).is_some_and(|bis| heute <= bis)
+    })
+}
+
+/// Verstöße in der Ausnahmeliste selbst: abgelaufen, ungültiges Datum oder ohne Begründung.
+pub fn ausnahme_verstoesse() -> Vec<String> {
+    verstoesse_mit(ALLOWLIST, heute_tage())
+}
+
+fn verstoesse_mit(liste: &[Ausnahme], heute: i64) -> Vec<String> {
+    let mut out = Vec::new();
+    for a in liste {
+        if a.grund.trim().is_empty() {
+            out.push(format!("Ausnahme {}->{}: Begründung fehlt", a.von, a.nach));
+        }
+        match parse_datum(a.bis) {
+            None => out.push(format!(
+                "Ausnahme {}->{}: Ablaufdatum '{}' ungültig (YYYY-MM-DD)",
+                a.von, a.nach, a.bis
+            )),
+            Some(bis) if heute > bis => out.push(format!(
+                "Ausnahme {}->{} abgelaufen (bis {})",
+                a.von, a.nach, a.bis
+            )),
+            Some(_) => {}
+        }
+    }
+    out
+}
 
 #[derive(Debug, Clone)]
 pub struct Krate {
     pub name: String,
     pub dir: PathBuf,
-    /// Namen der normalen Abhängigkeiten (`[dependencies]`, nicht dev/build).
+    /// Namen aller Abhängigkeiten: `[dependencies]`, `[dev-dependencies]`,
+    /// `[build-dependencies]` und `[target.*.…]` (F4-07: alle Abhängigkeitsarten).
     pub deps: Vec<String>,
 }
 
@@ -67,50 +178,82 @@ pub fn ring_of(name: &str) -> Option<Ring> {
     RING_TABLE.iter().find(|(n, _)| *n == name).map(|(_, r)| *r)
 }
 
-/// Liest `crates/*/Cargo.toml` aus dem Workspace-Root und sammelt Name und normale Abhängigkeiten.
-pub fn load_crates(root: &Path) -> Result<Vec<Krate>, String> {
-    let crates_dir = root.join("crates");
-    let entries = fs::read_dir(&crates_dir).map_err(|e| {
-        format!(
-            "crates-Verzeichnis nicht lesbar ({}): {e}",
-            crates_dir.display()
-        )
-    })?;
+/// Abhängigkeitstabellen, die geprüft werden (F4-07).
+const DEP_TABLES: &[&str] = &["dependencies", "dev-dependencies", "build-dependencies"];
+
+/// Verzeichnisse, in denen Workspace-Crates liegen: `crates/*` und `benchmarks/*`.
+const CRATE_PARENTS: &[&str] = &["crates", "benchmarks"];
+
+/// Sammelt die Paketnamen aller Abhängigkeiten eines Manifests, unabhängig von der Art.
+pub fn collect_dep_names(doc: &toml::Table) -> Vec<String> {
+    fn push_all(out: &mut Vec<String>, table: &toml::Table) {
+        for (key, val) in table {
+            // Umbenannte Abhängigkeiten: `alias = { package = "echter-name" }`
+            let name = val
+                .get("package")
+                .and_then(|p| p.as_str())
+                .unwrap_or(key.as_str());
+            out.push(name.to_string());
+        }
+    }
+    fn push_kinds(out: &mut Vec<String>, spec: &toml::Table) {
+        for table in DEP_TABLES {
+            if let Some(t) = spec.get(*table).and_then(|d| d.as_table()) {
+                push_all(out, t);
+            }
+        }
+    }
+
     let mut out = Vec::new();
-    for entry in entries {
-        let entry = entry.map_err(|e| format!("Verzeichniseintrag: {e}"))?;
-        let dir = entry.path();
-        let manifest = dir.join("Cargo.toml");
-        if !manifest.is_file() {
+    push_kinds(&mut out, doc);
+    if let Some(targets) = doc.get("target").and_then(|t| t.as_table()) {
+        for (_cfg, spec) in targets {
+            if let Some(spec) = spec.as_table() {
+                push_kinds(&mut out, spec);
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Liest `crates/*/Cargo.toml` und `benchmarks/*/Cargo.toml` aus dem Workspace-Root und sammelt
+/// Name und alle Abhängigkeiten. `crates/` ist Pflicht; `benchmarks/` darf fehlen.
+pub fn load_crates(root: &Path) -> Result<Vec<Krate>, String> {
+    let mut out = Vec::new();
+    for parent in CRATE_PARENTS {
+        let dir_root = root.join(parent);
+        if *parent != "crates" && !dir_root.is_dir() {
             continue;
         }
-        let text = fs::read_to_string(&manifest)
-            .map_err(|e| format!("{} nicht lesbar: {e}", manifest.display()))?;
-        let doc: toml::Table = text
-            .parse()
-            .map_err(|e| format!("{} ist kein gültiges TOML: {e}", manifest.display()))?;
-        let name = doc
-            .get("package")
-            .and_then(|p| p.get("name"))
-            .and_then(|n| n.as_str())
-            .ok_or_else(|| format!("{}: [package].name fehlt", manifest.display()))?
-            .to_string();
-        let deps = doc
-            .get("dependencies")
-            .and_then(|d| d.as_table())
-            .map(|t| {
-                t.iter()
-                    .map(|(key, val)| {
-                        // Umbenannte Abhängigkeiten: `alias = { package = "echter-name" }`
-                        val.get("package")
-                            .and_then(|p| p.as_str())
-                            .unwrap_or(key.as_str())
-                            .to_string()
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        out.push(Krate { name, dir, deps });
+        let entries = fs::read_dir(&dir_root).map_err(|e| {
+            format!(
+                "{parent}-Verzeichnis nicht lesbar ({}): {e}",
+                dir_root.display()
+            )
+        })?;
+        for entry in entries {
+            let entry = entry.map_err(|e| format!("Verzeichniseintrag: {e}"))?;
+            let dir = entry.path();
+            let manifest = dir.join("Cargo.toml");
+            if !manifest.is_file() {
+                continue;
+            }
+            let text = fs::read_to_string(&manifest)
+                .map_err(|e| format!("{} nicht lesbar: {e}", manifest.display()))?;
+            let doc: toml::Table = text
+                .parse()
+                .map_err(|e| format!("{} ist kein gültiges TOML: {e}", manifest.display()))?;
+            let name = doc
+                .get("package")
+                .and_then(|p| p.get("name"))
+                .and_then(|n| n.as_str())
+                .ok_or_else(|| format!("{}: [package].name fehlt", manifest.display()))?
+                .to_string();
+            let deps = collect_dep_names(&doc);
+            out.push(Krate { name, dir, deps });
+        }
     }
     out.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(out)
@@ -118,17 +261,17 @@ pub fn load_crates(root: &Path) -> Result<Vec<Krate>, String> {
 
 /// Prüft die Ring-Regeln. Gibt eine Liste von Verstößen zurück, leer bedeutet bestanden.
 pub fn check_layering(crates: &[Krate]) -> Vec<String> {
-    let mut violations = Vec::new();
+    let mut violations = ausnahme_verstoesse();
     for krate in crates {
         let Some(my_ring) = ring_of(&krate.name) else {
             violations.push(format!("{}: nicht in RING_TABLE eingetragen", krate.name));
             continue;
         };
         for dep in &krate.deps {
-            if ALLOWLIST
-                .iter()
-                .any(|(from, to)| *from == krate.name && *to == dep)
-            {
+            if dep == &krate.name {
+                continue; // Selbstbezug (Feature-Test-Konstrukt in Dev-Dependencies)
+            }
+            if ausnahme_gilt(&krate.name, dep) {
                 continue;
             }
             if my_ring == Ring::Ring0 && dep == "tokio" {
@@ -228,6 +371,9 @@ fn check_capabilities_tables(
             .unwrap_or_default();
 
         for dep in &krate.deps {
+            if dep == &krate.name || ausnahme_gilt(&krate.name, dep) {
+                continue;
+            }
             if dep.starts_with("contextra") && !allowed.contains(dep.as_str()) {
                 violations.push(format!(
                     "{}: interne Abhängigkeit '{}' fehlt in capabilities.toml may_depend_on",
@@ -530,8 +676,122 @@ mod tests {
 
     #[test]
     fn erkennt_tokio_in_ring0() {
-        let v = check_layering(&[krate("contextra-ports", &["tokio"])]);
+        // contextra-types steht nicht in der Ausnahmeliste.
+        let v = check_layering(&[krate("contextra-types", &["tokio"])]);
         assert_eq!(v.len(), 1, "{v:?}");
+    }
+
+    #[test]
+    fn erkennt_tooling_dev_dependency_in_produktcrate() {
+        let v = check_layering(&[krate("contextra-types", &["contextra-testkit"])]);
+        assert_eq!(v.len(), 1, "{v:?}");
+    }
+
+    #[test]
+    fn selbstbezug_ist_keine_kante() {
+        let v = check_layering(&[krate("contextra-graph", &["contextra-graph"])]);
+        assert!(v.is_empty(), "{v:?}");
+    }
+
+    #[test]
+    fn ausnahmeliste_ist_gueltig_und_nicht_abgelaufen() {
+        assert!(
+            ausnahme_verstoesse().is_empty(),
+            "{:?}",
+            ausnahme_verstoesse()
+        );
+    }
+
+    #[test]
+    fn abgelaufene_und_fehlerhafte_ausnahmen_sind_rot() {
+        const ABGELAUFEN: Ausnahme = Ausnahme {
+            von: "a",
+            nach: "b",
+            grund: "x",
+            bis: "2020-01-01",
+        };
+        const OHNE_GRUND: Ausnahme = Ausnahme {
+            von: "a",
+            nach: "c",
+            grund: " ",
+            bis: "2099-01-01",
+        };
+        const DATUM_KAPUTT: Ausnahme = Ausnahme {
+            von: "a",
+            nach: "d",
+            grund: "x",
+            bis: "2027-13-01",
+        };
+        let v = verstoesse_mit(
+            &[ABGELAUFEN, OHNE_GRUND, DATUM_KAPUTT],
+            parse_datum("2026-12-05").unwrap_or(0),
+        );
+        assert_eq!(v.len(), 3, "{v:?}");
+    }
+
+    #[test]
+    fn datumsparser_zaehlt_tage_korrekt() {
+        assert_eq!(parse_datum("1970-01-01"), Some(0));
+        assert_eq!(parse_datum("1970-01-02"), Some(1));
+        // 2000 ist Schaltjahr: 28.02. -> 01.03. sind zwei Tage.
+        let a = parse_datum("2000-02-28").unwrap_or(0);
+        let b = parse_datum("2000-03-01").unwrap_or(0);
+        assert_eq!(b - a, 2);
+        assert_eq!(parse_datum("abc"), None);
+        assert_eq!(parse_datum("2027-00-10"), None);
+    }
+
+    #[test]
+    fn dependency_kinds_werden_gesammelt() {
+        let doc: toml::Table = r#"
+            [package]
+            name = "x"
+            [dependencies]
+            a = "1"
+            [dev-dependencies]
+            contextra-testkit = { path = "../t" }
+            [build-dependencies]
+            b = "1"
+            [target.'cfg(unix)'.dependencies]
+            c = "1"
+            [target.'cfg(windows)'.dev-dependencies]
+            renamed = { package = "contextra-engine", path = "../e" }
+        "#
+        .parse()
+        .unwrap_or_default();
+        let deps = collect_dep_names(&doc);
+        for want in ["a", "contextra-testkit", "b", "c", "contextra-engine"] {
+            assert!(deps.iter().any(|d| d == want), "{want} fehlt in {deps:?}");
+        }
+    }
+
+    #[test]
+    fn loader_liest_benchmarks_mit() -> Result<(), String> {
+        let root = std::env::temp_dir().join(format!("arch-loader-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("crates/c1"))
+            .and_then(|_| fs::create_dir_all(root.join("benchmarks/b1")))
+            .map_err(|e| e.to_string())?;
+        fs::write(
+            root.join("crates/c1/Cargo.toml"),
+            "[package]\nname = \"c1\"\n",
+        )
+        .map_err(|e| e.to_string())?;
+        fs::write(
+            root.join("benchmarks/b1/Cargo.toml"),
+            "[package]\nname = \"b1\"\n[dev-dependencies]\nx = \"1\"\n",
+        )
+        .map_err(|e| e.to_string())?;
+        let crates = load_crates(&root)?;
+        let _ = fs::remove_dir_all(&root);
+        let b1 = crates.iter().find(|k| k.name == "b1").ok_or("b1 fehlt")?;
+        if !b1.deps.iter().any(|d| d == "x") {
+            return Err(format!("dev-dep x fehlt: {:?}", b1.deps));
+        }
+        if !crates.iter().any(|k| k.name == "c1") {
+            return Err("c1 fehlt".into());
+        }
+        Ok(())
     }
 
     #[test]
