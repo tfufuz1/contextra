@@ -59,3 +59,4 @@
 2026-12-05 E-53 festgehalten (SPEC §8.7 + Anhang A, ENTSCHEIDUNGEN), F-09 Schritt 0: 3 rote Tests (supersedes_semantics, #[ignore]; mit --ignored 0/3). verify.sh -p contextra-engine Exit 0. HEAD cc648ddad, uncommitted.
 2026-12-05 F-09/E-53 umgesetzt (__sup:-Rueckwaertsindex v1, Ausschluss vor Top-k, unlink_memories, einmaliger Backfill) + BM25-Tombstone-Fehler beim Neuschreiben behoben. supersedes_semantics 11/11, document_lifecycle 5/5. Basis HEAD 580675b67, uncommitted; verify.sh-Ergebnis folgt.
 2026-12-05 F-09 Gates: verify.sh -p contextra-text Exit 0, -p contextra-engine Exit 0 (nach zwei roten Laeufen: Tombstone-I/O-Tests, Clippy im neuen Test, Mandanten-Schluessel, Test-Speicher ohne scan_prefix_at). Kein --workspace-, --fault-Lauf. Basis HEAD 580675b67, uncommitted.
+2026-12-05 F-09: scan_prefix_at im InMemoryStorageEngine, Sequenzvergabe unter Datensperre. cargo test/clippy --features memory-only-storage Exit 0; verify.sh -p contextra-store Exit 0.
