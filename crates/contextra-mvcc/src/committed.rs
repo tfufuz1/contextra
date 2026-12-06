@@ -65,6 +65,9 @@ fn coarsen_keys_to_prefixes(mut keys: Vec<Bytes>, max_prefixes: usize) -> Vec<By
             .take_while(|(a, b)| a == b)
             .count();
         let prefix = first.slice(..common);
+        if prefix.is_empty() {
+            return vec![prefix];
+        }
         if !prefixes.contains(&prefix) {
             prefixes.push(prefix);
         }
@@ -192,7 +195,12 @@ impl CommittedWrites {
     }
 
     /// Fasst die zwei ältesten vergröberten Buckets zusammen. `false`, wenn nicht möglich.
+    #[cfg(all(test, not(contextra_loom)))]
     pub(crate) fn merge_oldest_coarse(&mut self) -> bool {
+        self.merge_oldest_coarse_before(None)
+    }
+
+    fn merge_oldest_coarse_before(&mut self, before_seq: Option<u64>) -> bool {
         if self.coarse_by_seq.len() < 2 {
             return false;
         }
@@ -200,6 +208,11 @@ impl CommittedWrites {
         let (Some(first), Some(second)) = (oldest.next(), oldest.next()) else {
             return false;
         };
+        if let Some(limit) = before_seq {
+            if second >= limit {
+                return false;
+            }
+        }
         let (Some(a), Some(b)) = (self.remove_coarse(first), self.remove_coarse(second)) else {
             return false;
         };
@@ -209,10 +222,34 @@ impl CommittedWrites {
         true
     }
 
+    fn coarsen_oldest_exact_before(&mut self, before_seq: Option<u64>) -> bool {
+        if let Some(limit) = before_seq {
+            match self.by_seq.keys().next().copied() {
+                Some(oldest) if oldest < limit => {}
+                _ => return false,
+            }
+        }
+        self.coarsen_oldest_exact()
+    }
+
     /// Verdichtet, älteste zuerst, bis höchstens `target` Einträge belegt sind.
+    ///
+    /// Bevorzugt das Zusammenführen bereits vergröberter Alt-Buckets gegenüber dem
+    /// Vergröbern junger Exakt-Commits, sodass die jüngsten Commits exakt bleiben
+    /// und der Speicher auch bei einem langlebigen Leser über Millionen Commits
+    /// begrenzt bleibt.
     pub(crate) fn coarsen_to(&mut self, target: usize) {
+        self.coarsen_to_before(target, None);
+    }
+
+    /// Wie [`Self::coarsen_to`], lässt aber Buckets mit `seq >= before_seq` unberührt,
+    /// damit vorläufige Registrierungen exakt zurücknehmbar bleiben.
+    pub(crate) fn coarsen_to_before(&mut self, target: usize, before_seq: Option<u64>) {
         while self.len() > target {
-            if !self.coarsen_oldest_exact() && !self.merge_oldest_coarse() {
+            if self.merge_oldest_coarse_before(before_seq) {
+                continue;
+            }
+            if !self.coarsen_oldest_exact_before(before_seq) {
                 break;
             }
         }
