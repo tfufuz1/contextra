@@ -491,7 +491,7 @@ impl Wal {
             )));
         }
 
-        let entries = &batch.0;
+        let entries = &batch.entries;
         if entries.is_empty() {
             return Ok((Vec::new(), [0u8; 32]));
         }
@@ -637,7 +637,7 @@ impl Wal {
     }
 
     pub async fn append_batch(&self, batch: PreparedBatch) -> Result<()> {
-        let next_seq_after = batch.0.last().map(|e| e.seq_no.saturating_add(1));
+        let next_seq_after = batch.entries.last().map(|e| e.seq_no.saturating_add(1));
         let in_flight =
             super::flusher::InFlightAppendGuard::new(Arc::clone(&self.in_flight_appends));
         let ack_rx = {
@@ -674,7 +674,17 @@ impl Wal {
     ) -> Result<tokio::sync::oneshot::Receiver<Result<()>>> {
         self.check_truncate_guard(guard)?;
         self.ensure_writable(false)?;
-        let entries = &batch.0;
+        if let Some(batch_epoch) = batch.chain_epoch {
+            let current_epoch = self
+                .truncate_epoch
+                .load(std::sync::atomic::Ordering::Acquire);
+            if batch_epoch != current_epoch {
+                return Err(ContextraError::Storage(format!(
+                    "WAL was truncated after prepare_batch (batch epoch {batch_epoch} != current epoch {current_epoch})"
+                )));
+            }
+        }
+        let entries = &batch.entries;
         if entries.is_empty() {
             let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
             let _ = ack_tx.send(Ok(()));
@@ -709,7 +719,7 @@ impl Wal {
         batch: PreparedBatch,
         guard: &TruncateGuard<'_>,
     ) -> Result<()> {
-        let next_seq_after = batch.0.last().map(|e| e.seq_no.saturating_add(1));
+        let next_seq_after = batch.entries.last().map(|e| e.seq_no.saturating_add(1));
         let ack_rx = self.enqueue_append_batch_locked(batch, guard).await?;
         ack_rx
             .await
@@ -724,7 +734,7 @@ impl Wal {
     /// Non-blocking attempt to append a prepared batch. Returns `Err(ContextraError::Storage("WAL queue full (backpressure)"))`
     /// if the flusher channel buffer is full.
     pub async fn try_append_batch(&self, batch: PreparedBatch) -> Result<()> {
-        let next_seq_after = batch.0.last().map(|e| e.seq_no.saturating_add(1));
+        let next_seq_after = batch.entries.last().map(|e| e.seq_no.saturating_add(1));
         let in_flight =
             super::flusher::InFlightAppendGuard::new(Arc::clone(&self.in_flight_appends));
         let ack_rx = {
@@ -750,7 +760,17 @@ impl Wal {
     ) -> Result<tokio::sync::oneshot::Receiver<Result<()>>> {
         self.check_truncate_guard(guard)?;
         self.ensure_writable(false)?;
-        let entries = &batch.0;
+        if let Some(batch_epoch) = batch.chain_epoch {
+            let current_epoch = self
+                .truncate_epoch
+                .load(std::sync::atomic::Ordering::Acquire);
+            if batch_epoch != current_epoch {
+                return Err(ContextraError::Storage(format!(
+                    "WAL was truncated after prepare_batch (batch epoch {batch_epoch} != current epoch {current_epoch})"
+                )));
+            }
+        }
+        let entries = &batch.entries;
         if entries.is_empty() {
             let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
             let _ = ack_tx.send(Ok(()));

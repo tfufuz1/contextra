@@ -485,6 +485,10 @@ pub struct Wal {
     pub(crate) legacy_key_used: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) was_legacy_rekeyed: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) last_hmac: Arc<parking_lot::Mutex<[u8; 32]>>,
+    /// Monotoner Zähler jeder abgeschlossenen `Truncate`-Operation (BX-03).
+    /// Verhindert, dass ein vor `truncate()` vorbereiteter `PreparedBatch` danach mit
+    /// veraltetem `prev_hmac` auf das gekürzte Segment geschrieben wird.
+    pub(crate) truncate_epoch: Arc<std::sync::atomic::AtomicU64>,
     /// `true`: dieses Segment ist `MFW4` (ohne HMAC-Kette).
     pub(crate) v4: Arc<std::sync::atomic::AtomicBool>,
     /// `false`: Appends ohne `fsync` (`Buffered`).
@@ -719,6 +723,7 @@ impl Wal {
             legacy_key_used: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             was_legacy_rekeyed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             last_hmac: Arc::new(parking_lot::Mutex::new([0u8; 32])),
+            truncate_epoch: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             v4: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             sync_appends: true,
             flusher_tx: std::sync::RwLock::new(None),
@@ -858,6 +863,7 @@ impl Wal {
             legacy_key_used: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             was_legacy_rekeyed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             last_hmac: Arc::new(parking_lot::Mutex::new([0u8; 32])),
+            truncate_epoch: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             v4: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             sync_appends: config.sync_appends,
             flusher_tx: std::sync::RwLock::new(None),

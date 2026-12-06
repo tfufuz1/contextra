@@ -151,7 +151,10 @@ async fn test_wal_flusher_actor_no_write_to_sealed() {
         [0u8; 32],
     )
     .expect("dummy entry");
-    let manual_batch = PreparedBatch(vec![dummy_entry]);
+    let manual_batch = PreparedBatch {
+        entries: vec![dummy_entry],
+        chain_epoch: None,
+    };
     let append_res = wal.append_batch(manual_batch).await;
     assert!(
         append_res.is_err(),

@@ -153,6 +153,9 @@ impl Wal {
                 self.path.display()
             )));
         }
+        let chain_epoch = self
+            .truncate_epoch
+            .load(std::sync::atomic::Ordering::Acquire);
         let prev_hmac = *last_hmac;
         let integrity_key = self.get_integrity_key()?;
 
@@ -179,7 +182,13 @@ impl Wal {
 
         *last_hmac = current_chain;
 
-        Ok((PreparedBatch(entries), prev_hmac))
+        Ok((
+            PreparedBatch {
+                entries,
+                chain_epoch: Some(chain_epoch),
+            },
+            prev_hmac,
+        ))
     }
 
     /// Rolls back the in-memory HMAC state to `prev_hmac` asynchronously.

@@ -138,14 +138,48 @@ fn proof_flusher_actor_exclusive_after_single_consumer_refactor() {
 async fn proof_concurrent_flush_and_truncate_no_panic() -> Result<()> {
     use std::time::Duration;
 
-    let res = tokio::time::timeout(Duration::from_secs(3), async {
-        let dir = tempdir()?;
-        let wal_path = dir.path().join("concurrent_no_panic.wal");
+    let dir = tempdir()?;
+    // BX-03: 100 sequenzielle `append_batch`-Aufrufe führen ~105 reale `fsync`s aus.
+    // Unter `-j 8`-ext4-Last stieg die fsync-Latenz empirisch von 5–17 ms (Median) auf
+    // 78 ms (Median) / 163 ms (p95), womit ein starres 3-s-Timeout gerissen wurde.
+    // Timeout wird aus einer fsync-Probe auf demselben Dateisystem abgeleitet:
+    // unit = max(p95, 3*median, 5 ms), Budget = 120 * unit (geklemmt auf [10 s, 90 s]).
+    let probe = crate::support::probe_fsync_latency(dir.path(), 15)?;
+    let unit = probe
+        .p95
+        .max(probe.median.saturating_mul(3))
+        .max(Duration::from_millis(5));
+    let op_timeout = unit
+        .saturating_mul(120)
+        .clamp(Duration::from_secs(10), Duration::from_secs(90));
+    let truncate_delay = probe
+        .median
+        .saturating_mul(2)
+        .clamp(Duration::from_millis(10), Duration::from_millis(50));
+
+    let wal_path = dir.path().join("concurrent_no_panic.wal");
+    let res = tokio::time::timeout(op_timeout, async {
         let wal = Arc::new(Wal::open(&wal_path).await?);
+
+        // deterministisches Präfix (Einträge 1..=5) vor dem nebenläufigen Lauf schreiben
+        let mut prefix_hmac = [0u8; 32];
+        for i in 1..=5u64 {
+            let op = WalOp::Put {
+                tx_id: TxId::new(i),
+                key: format!("prefix_k_{i}").into_bytes(),
+                value: format!("prefix_v_{i}").into_bytes(),
+            };
+            let (batch, _) = wal.prepare_batch(vec![(op, i)]).await?;
+            wal.append_batch(batch).await?;
+            if i == 5 {
+                prefix_hmac = wal.last_hmac_snapshot().await;
+            }
+        }
+        let prefix_offset = wal.size();
 
         let wal_writer = Arc::clone(&wal);
         let writer_handle = tokio::spawn(async move {
-            for i in 1..=100u64 {
+            for i in 6..=105u64 {
                 let op = WalOp::Put {
                     tx_id: TxId::new(i),
                     key: format!("k_{i}").into_bytes(),
@@ -162,15 +196,59 @@ async fn proof_concurrent_flush_and_truncate_no_panic() -> Result<()> {
 
         let wal_truncater = Arc::clone(&wal);
         let truncater_handle = tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            if let Err(e) = wal_truncater.truncate(4, [0u8; 32]).await {
-                tracing::debug!(error = %e, "Truncate during flush returned error as expected under concurrency");
-            }
+            tokio::time::sleep(truncate_delay).await;
+            wal_truncater
+                .truncate(prefix_offset, prefix_hmac)
+                .await
+                .expect("truncate to valid prefix must succeed under concurrency");
         });
 
         let (res_w, res_t) = tokio::join!(writer_handle, truncater_handle);
         res_w.expect("writer task panicked");
         res_t.expect("truncater task panicked");
+
+        // Konsistenzprüfung 1: Nach nebenläufigem Append + Truncate auf das Präfix zurückkürzen
+        // (simuliert geordneten Rollback-Abschluss), WAL schließen und neu öffnen:
+        // Recovery muss exakt das erwartete Präfix 1..=5 mit gültiger HMAC-Kette liefern.
+        wal.truncate(prefix_offset, prefix_hmac).await?;
+        drop(wal);
+
+        let reopened_prefix = Wal::open(&wal_path).await?;
+        let replayed_prefix = reopened_prefix.replay().await?;
+        let entries_prefix: Vec<WalEntry> =
+            replayed_prefix.into_iter().map(|(_, e, _)| e).collect();
+        let seqs_prefix: Vec<u64> = entries_prefix.iter().map(|e| e.seq_no).collect();
+        assert_eq!(
+            seqs_prefix,
+            vec![1, 2, 3, 4, 5],
+            "Recovery nach Flush+Truncate muss exakt das erwartete Präfix 1..=5 liefern"
+        );
+        assert!(
+            verify_hmac_chain(&entries_prefix),
+            "HMAC-Kette des wiederhergestellten Präfixes muss gültig sein"
+        );
+
+        // Konsistenzprüfung 2: Fortsetzen ab Seq 6 auf dem wiedergeöffneten WAL funktioniert
+        // lückenlos und überlebt erneutes Öffnen.
+        let (post_batch, _) = reopened_prefix
+            .prepare_batch(vec![(
+                WalOp::Put {
+                    tx_id: TxId::new(6),
+                    key: b"post_truncate_k_6".to_vec(),
+                    value: b"post_truncate_v_6".to_vec(),
+                },
+                6,
+            )])
+            .await?;
+        reopened_prefix.append_batch(post_batch).await?;
+        drop(reopened_prefix);
+
+        let reopened_after = Wal::open(&wal_path).await?;
+        let replayed_after = reopened_after.replay().await?;
+        let entries_after: Vec<WalEntry> = replayed_after.into_iter().map(|(_, e, _)| e).collect();
+        let seqs_after: Vec<u64> = entries_after.iter().map(|e| e.seq_no).collect();
+        assert_eq!(seqs_after, vec![1, 2, 3, 4, 5, 6]);
+        assert!(verify_hmac_chain(&entries_after));
 
         Ok::<(), contextra_types::ContextraError>(())
     })
@@ -178,7 +256,7 @@ async fn proof_concurrent_flush_and_truncate_no_panic() -> Result<()> {
 
     assert!(
         res.is_ok(),
-        "Concurrent flush and truncate timed out or failed"
+        "Concurrent flush and truncate timed out (budget={op_timeout:?}, probe={probe:?})"
     );
     res.unwrap()?;
     Ok(())
@@ -303,6 +381,136 @@ async fn proof_wal_truncate_ordering_under_concurrent_flush() -> Result<()> {
         1,
         "WAL should replay cleanly to exactly 1 baseline entry after truncate operations"
     );
+    assert_eq!(replayed[0].1.seq_no, 1);
+
+    Ok(())
+}
+
+/// WP-2 (BX-03): Ein vor `truncate()` vorbereiteter Batch darf nach dem Truncate
+/// nicht mit veraltetem `prev_hmac` auf die gekürzte WAL-Datei geschrieben werden.
+#[tokio::test]
+async fn proof_stale_prepared_batch_rejected_after_truncate_preserves_hmac_chain() -> Result<()> {
+    let dir = tempdir()?;
+    let wal_path = dir.path().join("stale_batch_after_truncate.wal");
+    let wal = Wal::open(&wal_path).await?;
+
+    let mut prefix_hmac = [0u8; 32];
+    for i in 1..=5u64 {
+        let op = WalOp::Put {
+            tx_id: TxId::new(i),
+            key: format!("prefix_k_{i}").into_bytes(),
+            value: format!("prefix_v_{i}").into_bytes(),
+        };
+        let (batch, _) = wal.prepare_batch(vec![(op, i)]).await?;
+        wal.append_batch(batch).await?;
+        if i == 5 {
+            prefix_hmac = wal.last_hmac_snapshot().await;
+        }
+    }
+    let prefix_offset = wal.size();
+
+    // Eintrag 6 anfügen, dann Batch 7 vorbereiten (kettet an H_6), aber noch nicht anhängen.
+    let (batch6, _) = wal
+        .prepare_batch(vec![(
+            WalOp::Put {
+                tx_id: TxId::new(6),
+                key: b"k_6".to_vec(),
+                value: b"v_6".to_vec(),
+            },
+            6,
+        )])
+        .await?;
+    wal.append_batch(batch6).await?;
+
+    let (stale_batch7, _) = wal
+        .prepare_batch(vec![(
+            WalOp::Put {
+                tx_id: TxId::new(7),
+                key: b"k_7".to_vec(),
+                value: b"v_7".to_vec(),
+            },
+            7,
+        )])
+        .await?;
+
+    // Nebenläufiges Truncate setzt das WAL auf das Präfix (1..=5) zurück.
+    wal.truncate(prefix_offset, prefix_hmac).await?;
+
+    // Der veraltete Batch 7 muss abgewiesen werden, bevor ein Byte auf Platte landet.
+    let stale_res = wal.append_batch(stale_batch7).await;
+    assert!(
+        stale_res.is_err(),
+        "Veralteter PreparedBatch nach truncate() muss abgewiesen werden, sonst bricht die HMAC-Kette"
+    );
+
+    // Ein nach dem Truncate frisch vorbereiteter Batch ab Seq 6 kettet sauber ans Präfix an.
+    let (fresh_batch6, _) = wal
+        .prepare_batch(vec![(
+            WalOp::Put {
+                tx_id: TxId::new(8),
+                key: b"k_6_rewritten".to_vec(),
+                value: b"v_6_rewritten".to_vec(),
+            },
+            6,
+        )])
+        .await?;
+    wal.append_batch(fresh_batch6).await?;
+
+    drop(wal);
+
+    // Recovery muss das exakte Präfix 1..=5 gefolgt vom neu geschriebenen Eintrag 6 liefern.
+    let reopened = Wal::open(&wal_path).await?;
+    let replayed = reopened.replay().await?;
+    let entries: Vec<WalEntry> = replayed.into_iter().map(|(_, e, _)| e).collect();
+    let seqs: Vec<u64> = entries.iter().map(|e| e.seq_no).collect();
+    assert_eq!(seqs, vec![1, 2, 3, 4, 5, 6]);
+    assert!(
+        matches!(
+            &entries[5].op,
+            WalOp::Put { key, value, .. } if key == b"k_6_rewritten" && value == b"v_6_rewritten"
+        ),
+        "Eintrag 6 muss den nach Truncate neu geschriebenen Wert tragen"
+    );
+    assert!(
+        verify_hmac_chain(&entries),
+        "HMAC-Kette nach Truncate + neuem Batch muss vollständig gültig sein"
+    );
+
+    Ok(())
+}
+
+/// WP-2 (BX-03): `truncate(offset)` jenseits der aktuellen Dateilänge darf die WAL-Datei
+/// nicht mit Null-Bytes erweitern und den Store nicht vergiften.
+#[tokio::test]
+async fn proof_truncate_offset_beyond_size_rejected_without_poison() -> Result<()> {
+    let dir = tempdir()?;
+    let wal_path = dir.path().join("truncate_beyond_size.wal");
+    let wal = Wal::open(&wal_path).await?;
+
+    let err = wal.truncate(4, [0u8; 32]).await;
+    assert!(
+        err.is_err(),
+        "truncate(4) auf leerem WAL (Größe 0) muss abgelehnt werden"
+    );
+    assert_eq!(wal.size(), 0, "WAL-Größe muss 0 bleiben");
+
+    // WAL bleibt nutzbar (nicht vergiftet) und akzeptiert reguläre Appends.
+    let (batch1, _) = wal
+        .prepare_batch(vec![(
+            WalOp::Put {
+                tx_id: TxId::new(1),
+                key: b"ok_k".to_vec(),
+                value: b"ok_v".to_vec(),
+            },
+            1,
+        )])
+        .await?;
+    wal.append_batch(batch1).await?;
+    drop(wal);
+
+    let reopened = Wal::open(&wal_path).await?;
+    let replayed = reopened.replay().await?;
+    assert_eq!(replayed.len(), 1);
     assert_eq!(replayed[0].1.seq_no, 1);
 
     Ok(())

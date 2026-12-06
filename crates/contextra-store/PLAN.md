@@ -41,7 +41,7 @@ Reihenfolge nach `D-76`: bis zum Pilot nur `V1`/`V3`-Anteile und Korrektheit; Le
 | --- | --- | --- |
 | `V1-ST` | `CommitSeq` je Batch ausgeben; `snapshot_seq()`; Zeit→Seq-Index | T-1, T-15 |
 | `V3-ST` | `MFW4` als Batch-Frame (ersetzt `WP-W1`-Rest: `WalOp` mit `Bytes` `S-19`, Observer-Klon nur bei `has_observers()` `S-13`, `secure_fs` über `StoreIo` `S-18`); `mvcc` → `txn/`, `sync` → `sync.rs`; Migration löscht Intent-Keys | B-1, T-6, Golden `MFW4`, Kompatibilität `MFW2`/`MFW3` lesen |
-| `WP-T2` | Cancel-Safety-Rest; `forget_range` statt `forget_from` (`S-12`, Härtung) | `stress__store` 3× grün |
+| `WP-T2` | Cancel-Safety-Rest; `forget_range` statt `forget_from` (`S-12`, Härtung); **erledigt `WP-2` (`BX-03`):** `truncate_epoch` weist veraltete `PreparedBatch` nach `truncate()` ab, `offset > previous_size` abgewiesen, `proof_concurrent_flush_and_truncate_no_panic` mit fsync-Probe-Timeout und Recovery-Präfix-Prüfung | `stress__store` 3× grün |
 | `WP-N9` | ≈ 80 × `let _ =` klassifizieren (`S-16`) | Lint `deny`, 0 unbegründet |
 | `WP-L1r` | Spawn-Ausnahmen 2 → 0 (`S-14`) | `no_untracked_spawn` ohne `ALLOWED` |
 | `WP-X1r` | Loom-Modelle für Commit-Publikation und Pins (jetzt in-crate) | `loom__store` grün |
