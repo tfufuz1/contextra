@@ -370,6 +370,90 @@ mod loom_tests {
             t2.join().unwrap();
         });
     }
+
+    // WP-1 (U-02): Nebenläufiges Coarsening bei kleinem Limit darf keinen Write-Skew durchlassen
+    // und muss das Register streng unter max_tracked_keys halten.
+    #[test]
+    fn test_loom_coarsening_validate_and_register_no_write_skew() {
+        model(|| {
+            let ssi = SequenceLogSsiValidator::new_with_bounds(4);
+            ssi.record_commit_keys_with_seq([(b"old_1".as_slice(), 1), (b"old_2".as_slice(), 2)]);
+
+            let ssi_a = ssi.clone();
+            let ssi_b = ssi.clone();
+
+            let t1 = thread::spawn(move || {
+                let reg = ssi_a.validate_and_register(
+                    TxId::new(11),
+                    &read_of(b"acc_a", 10),
+                    [(bytes::Bytes::from_static(b"acc_b"), 11)],
+                );
+                match reg {
+                    Ok(r) => {
+                        r.confirm();
+                        true
+                    }
+                    Err(_) => false,
+                }
+            });
+            let t2 = thread::spawn(move || {
+                let reg = ssi_b.validate_and_register(
+                    TxId::new(12),
+                    &read_of(b"acc_b", 10),
+                    [(bytes::Bytes::from_static(b"acc_a"), 12)],
+                );
+                match reg {
+                    Ok(r) => {
+                        r.confirm();
+                        true
+                    }
+                    Err(_) => false,
+                }
+            });
+
+            let ok1 = t1.join().unwrap();
+            let ok2 = t2.join().unwrap();
+            assert!(
+                ok1 ^ ok2,
+                "Write-Skew oder Doppelabbruch: ok1={ok1} ok2={ok2}"
+            );
+            assert!(
+                ssi.tracked_commit_keys() < 4,
+                "Register über Grenze: {}",
+                ssi.tracked_commit_keys()
+            );
+        });
+    }
+
+    // WP-1 (U-02): Coarsening älterer Einträge während validate_and_register + Abbruch ohne confirm()
+    // darf ältere Konflikte nicht verlieren und vergisst die abgebrochene Registrierung.
+    #[test]
+    fn test_loom_coarsening_unconfirmed_drop_keeps_older_conflict() {
+        model(|| {
+            let ssi = SequenceLogSsiValidator::new_with_bounds(4);
+            ssi.record_commit_keys_with_seq([(b"k_old".as_slice(), 2), (b"k_mid".as_slice(), 3)]);
+            let reg = ssi
+                .validate_and_register(
+                    TxId::new(10),
+                    &ReadSet::new(),
+                    [(bytes::Bytes::from_static(b"k_new"), 10)],
+                )
+                .unwrap();
+
+            let reader = ssi.clone();
+            let t1 = thread::spawn(move || drop(reg));
+            let t2 = thread::spawn(move || {
+                assert!(reader
+                    .validate(TxId::new(20), &read_of(b"k_old", 1))
+                    .is_err());
+            });
+
+            t1.join().unwrap();
+            t2.join().unwrap();
+            assert!(ssi.validate(TxId::new(21), &read_of(b"k_old", 1)).is_err());
+            assert!(ssi.validate(TxId::new(22), &read_of(b"k_new", 9)).is_ok());
+        });
+    }
 }
 
 #[cfg(not(contextra_loom))]

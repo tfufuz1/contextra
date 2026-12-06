@@ -472,9 +472,21 @@ impl SequenceLogSsiValidator {
             range = Some(range.map_or((seq, seq), |(lo, hi)| (lo.min(seq), hi.max(seq))));
             committed.insert(key, seq);
         }
+        let coarsen_target = if let Some((lo, _)) = range {
+            self.check_and_coarsen_if_needed_before(&mut committed, Some(lo));
+            let threshold = (self.max_tracked_keys * 80) / 100;
+            if committed.len() >= threshold {
+                Some((self.max_tracked_keys * 60) / 100)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         Ok(Registration {
             committed_writes: Arc::clone(&self.committed_writes),
             range,
+            coarsen_target,
         })
     }
 
@@ -495,22 +507,32 @@ impl SequenceLogSsiValidator {
 
     /// Checks register capacity utilization and triggers coarsening or diagnostic warnings if threshold is reached.
     fn check_and_coarsen_if_needed(&self, writes: &mut CommittedWrites) {
+        self.check_and_coarsen_if_needed_before(writes, None);
+    }
+
+    fn check_and_coarsen_if_needed_before(
+        &self,
+        writes: &mut CommittedWrites,
+        before_seq: Option<u64>,
+    ) {
         let threshold = (self.max_tracked_keys * 80) / 100;
         let initial_len = writes.len();
         let reached_threshold = initial_len >= threshold;
 
         if reached_threshold {
-            writes.coarsen_to((self.max_tracked_keys * 60) / 100);
+            writes.coarsen_to_before((self.max_tracked_keys * 60) / 100, before_seq);
         }
 
-        let now_nanos = self.clock.monotonic_nanos();
+        let mut now_nanos_cache: Option<u64> = None;
+        let mut get_now = || *now_nanos_cache.get_or_insert_with(|| self.clock.monotonic_nanos());
 
         if let Some(ref sink_lock) = self.metrics_sink {
             let sink = sink_lock.read().clone();
-            let ratio = initial_len as f64 / self.max_tracked_keys as f64;
+            let ratio = initial_len as f64 / self.max_tracked_keys.max(1) as f64;
             sink.record_gauge("mvcc_ssi_commit_register_utilization_ratio", ratio, &[]);
 
             if reached_threshold {
+                let now_nanos = get_now();
                 if let Some(ref blocker) = self.diagnose_pruning_blocker_internal(writes, now_nanos)
                 {
                     sink.record_gauge(
@@ -530,6 +552,7 @@ impl SequenceLogSsiValidator {
         }
 
         if writes.len() >= threshold {
+            let now_nanos = get_now();
             if let Some(blocker) = self.diagnose_pruning_blocker_internal(writes, now_nanos) {
                 tracing::warn!(
                     min_unpruned_seq = blocker.min_unpruned_seq,
@@ -774,6 +797,7 @@ impl SequenceLogSsiValidator {
         for key in write_keys {
             writes.insert(Bytes::copy_from_slice(key), commit_seq);
         }
+        self.check_and_coarsen_if_needed(&mut writes);
 
         Ok(())
     }
@@ -815,12 +839,16 @@ fn conflict(
 pub struct Registration {
     committed_writes: Arc<RwLock<CommittedWrites>>,
     range: Option<(u64, u64)>,
+    coarsen_target: Option<usize>,
 }
 
 impl Registration {
     /// Macht die Registrierung endgültig.
     pub fn confirm(mut self) {
         self.range = None;
+        if let Some(target) = self.coarsen_target.take() {
+            self.committed_writes.write().coarsen_to(target);
+        }
     }
 }
 
@@ -1051,7 +1079,6 @@ mod tests {
 
     // WP-M0 / M-7: Volle Kapazität darf disjunkte Transaktionen nicht dauerhaft abweisen.
     #[test]
-    #[ignore = "rot bis WP-03 Phase C (M-7)"]
     #[allow(deprecated)]
     fn m7_full_register_does_not_reject_disjoint_transactions() {
         let validator = SequenceLogSsiValidator::new_with_bounds(8);
