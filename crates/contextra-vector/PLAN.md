@@ -46,6 +46,7 @@ src/
 | `V5-VE` | `VectorIndex` synchron, `compute_pool.rs` auf festen Rechen-Pool | Arch-Gate kein `tokio` |
 
 Erledigt (2026-12-04, belegt in der alten Fassung §9): `N9-VECTOR-1`…`3`, `WP-V02` (unlink durable, `OpenMode`, Layout-Validierung), `WP-04` (`bincode`), Rückbau `contract.rs`/`GenericHnswIndex`/Free-List.
+Erledigt (2026-12-06, `WP-3` / Spez. `P-02`): `rebuild_region_sync` repariert betroffene Nachbarschaften über Tombstone-Brücken-BFS, 2-Hop-Nachbarn, Fallback-Suche, HNSW-Alg.-4-Heuristik (`keepPrunedConnections`) und symmetrische Rückkanten inkl. Entry-Point-Nachfolge; `core_search::traverse` entfernt destruktives `try_relink_pruned_neighbors` (`VE-4`). `test_partial_rebuild_node_degree_no_isolation` und Recall-Sonde 10/30/50 % grün.
 
 ## Entfällt durch Rev. 9
 

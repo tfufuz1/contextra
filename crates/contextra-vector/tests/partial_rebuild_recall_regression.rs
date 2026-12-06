@@ -19,20 +19,10 @@ use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use std::collections::{HashMap, HashSet};
 
-/// Toleranzband für den maximal zulässigen Recall@10-Abfall nach `rebuild_region()`:
-/// ±5 Prozentpunkte (0.05).
-///
-/// Exakter gemessener Recall@10-Drop nach `rebuild_region()` ohne Re-Wiring:
-/// Pattern (i)  Random 20% Tombstones:       0.7680 -> 0.7260 (-0.0420 = -4.2 pp)
-/// Pattern (ii) Spatially Clustered 20%:     0.7720 -> 0.7510 (-0.0210 = -2.1 pp)
-///
-/// Herleitung / Begründung:
-/// `rebuild_region()` führt reines Tombstone-Pruning ohne Re-Wiring durch (siehe VETOES.md#VETO-F02).
-/// Durch das Entfernen der gelöschten Nachbarn sinkt der Knotengrad der Randknoten, ohne dass neue
-/// Ersatz-Verbindungen geknüpft werden. Das bewirkt einen reproduzierbaren Recall-Abfall von ca. 4.2 pp.
-/// Die Toleranzschranke wird auf 0.05 (5.0 Prozentpunkte) gesetzt, um diesen Ist-Zustand abzufangen
-/// und künftige Verschlechterungen (Regressionen > 5 pp) abzufangen.
-const RECALL_TOLERANCE_BAND: f64 = 0.05;
+/// Spez. P-02: `rebuild_region()` repariert Nachbarschaften (Brücken über gelöschte Knoten,
+/// 2-Hop-Kandidaten, HNSW-Heuristik mit `keepPrunedConnections`, symmetrische Rückkanten).
+/// Der Recall@10 nach `rebuild_region()` darf nicht unter den Stand ohne Rebuild fallen.
+const RECALL_TOLERANCE_BAND: f64 = 0.0;
 
 fn generate_vectors(count: usize, dim: usize, seed: u64) -> Vec<Vec<f32>> {
     let mut rng = StdRng::seed_from_u64(seed);
@@ -158,23 +148,33 @@ fn select_clustered_tombstones(vectors: &[Vec<f32>], fraction: f64) -> Vec<u64> 
     vec
 }
 
-/// Extrahiert die rohen Layer-0-Nachbarlisten für alle Knoten aus der MmapIndex-Dateistruktur.
+/// Extrahiert die Layer-0-Nachbarlisten (aufgelöst auf echte `doc_id`s) für alle aktiven Knoten
+/// aus der gespeicherten MmapIndex-Dateistruktur (`save()` kompaktiert lebende Indizes).
 async fn extract_raw_layer0_connections(
     index: &HnswIndex,
     save_path: &std::path::Path,
-) -> HashMap<u64, Vec<u32>> {
+) -> HashMap<u64, Vec<u64>> {
     index.save(save_path).expect("save failed");
     let mmap = MmapIndex::open(save_path).expect("MmapIndex open failed");
     let node_count = mmap.header().node_count() as usize;
 
+    let mut slot_to_doc = Vec::with_capacity(node_count);
+    for idx in 0..node_count {
+        let record = mmap.get_node_record(idx).expect("get_node_record failed");
+        slot_to_doc.push(record.doc_id);
+    }
+
     let mut conn_map = HashMap::with_capacity(node_count);
     for idx in 0..node_count {
-        let node_id = idx as u64;
         let record = mmap.get_node_record(idx).expect("get_node_record failed");
         let conns = mmap
             .get_connections(&record, 0)
             .expect("get_connections failed");
-        conn_map.insert(node_id, conns);
+        let doc_conns: Vec<u64> = conns
+            .into_iter()
+            .filter_map(|nbr| slot_to_doc.get(nbr as usize).copied())
+            .collect();
+        conn_map.insert(record.doc_id, doc_conns);
     }
     conn_map
 }
@@ -318,9 +318,10 @@ async fn test_partial_rebuild_node_degree_no_isolation() {
     // Nachbarlisten NACH rebuild_region() sichern
     let conns_after = extract_raw_layer0_connections(&index, &path_after).await;
 
-    let mut total_degree_loss = 0;
-    let mut affected_nodes_count = 0;
+    let mut total_repaired_edges = 0usize;
+    let mut affected_nodes_count = 0usize;
     let mut zero_degree_nodes = Vec::new();
+    let mut regressed_degree_nodes = Vec::new();
 
     for (&node_id, raw_after) in &conns_after {
         if !tombstone_set.contains(&node_id) {
@@ -330,13 +331,26 @@ async fn test_partial_rebuild_node_degree_no_isolation() {
                 .unwrap_or(&[]);
             let active_before = raw_before
                 .iter()
-                .filter(|&&nbr| !tombstone_set.contains(&(nbr as u64)))
+                .filter(|&&nbr| !tombstone_set.contains(&nbr))
                 .count();
-            let active_after = raw_after.len(); // rebuild_region hat alle Tombstones aus raw_after entfernt
+            let active_after = raw_after
+                .iter()
+                .filter(|&&nbr| !tombstone_set.contains(&nbr))
+                .count();
 
-            if raw_before.len() != raw_after.len() {
+            // Keine gelöschten Nachbarn dürfen nach rebuild_region verbleiben.
+            assert_eq!(
+                active_after,
+                raw_after.len(),
+                "Knoten {} enthält nach rebuild_region noch Tombstone-Nachbarn",
+                node_id
+            );
+
+            if active_after > active_before {
                 affected_nodes_count += 1;
-                total_degree_loss += raw_before.len() - raw_after.len();
+                total_repaired_edges += active_after - active_before;
+            } else if active_after < active_before {
+                regressed_degree_nodes.push((node_id, active_before, active_after));
             }
 
             // Kriterien-Assertion 1: Kein aktiver Knoten darf auf Grad 0 fallen!
@@ -344,18 +358,31 @@ async fn test_partial_rebuild_node_degree_no_isolation() {
                 zero_degree_nodes.push(node_id);
             }
 
-            // Invariante: active_after entspricht genau active_before (rebuild_region entfernt Tombstones, knüpft keine neuen Kanten)
-            assert_eq!(
-                active_after, active_before,
-                "Aktivgrad für Knoten {} weicht ab: vor = {}, nach = {}",
-                node_id, active_before, active_after
+            // Obergrenze Layer 0 (2 * m = 32) muss eingehalten bleiben.
+            assert!(
+                active_after <= 32,
+                "Aktivgrad für Knoten {} überschreitet 2*m=32: {}",
+                node_id,
+                active_after
             );
         }
     }
 
     println!(
-        "Grad-Verteilung: {} Knoten von Tombstone-Pruning betroffen, totaler Gradverlust: {} geprunte Kanten.",
-        affected_nodes_count, total_degree_loss
+        "Grad-Verteilung: {} Knoten mit neuen Ersatzkanten (+{} Kanten insgesamt), {} Grad-Regressionen.",
+        affected_nodes_count,
+        total_repaired_edges,
+        regressed_degree_nodes.len()
+    );
+
+    assert!(
+        regressed_degree_nodes.is_empty(),
+        "Aktivgrad fiel nach rebuild_region() für Knoten zurück: {:?}",
+        regressed_degree_nodes
+    );
+    assert!(
+        total_repaired_edges > 0,
+        "rebuild_region() muss verlorene Kanten durch neue lebende Nachbarn ersetzen"
     );
 
     assert!(
