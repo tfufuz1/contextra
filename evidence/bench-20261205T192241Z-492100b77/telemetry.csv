@@ -1,0 +1,4 @@
+schritt,status,qualitaet,temp_vor_c,temp_peak_c,temp_nach_c,swap_io_seiten,major_faults,governor,rss_mb,gruende
+bench__bench__competitive_kv,PARTIAL,INVALID,74.0,100.4,67.8,85226,1300,performance,1108.9,aktives Swap-Thrashing waehrend Messung (85226 Seiten); Thermik-Spitze 100.4 C >= 88.0 C; CPU-Boost aktiv
+bench__checkpoint__checkpoint_bench,PASS,DEGRADED,67.6,104.1,94.4,80,116,performance,427.1,leichtes Swap-Paging waehrend Messung (80 Seiten); Thermik-Spitze 104.1 C >= 88.0 C; CPU-Boost aktiv
+bench__crypto__crypto_benchmarks,PASS,DEGRADED,70.5,98.9,94.4,0,21,performance,133.0,"Thermik-Spitze 98.9 C >= 88.0 C; ruhender Desktop-Swap (366 MiB belegt, 0 Seiten I/O); CPU-Boost aktiv"
