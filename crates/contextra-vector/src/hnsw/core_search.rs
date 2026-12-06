@@ -61,9 +61,6 @@ impl HnswIndexCore {
         ef: usize,
         layer: usize,
     ) -> Result<Vec<Candidate>> {
-        let mmap_node_count = ctx.mmap_node_count;
-        let nodes = ctx.nodes;
-
         let mut visited = new_fixed_hashset(ef.saturating_mul(4));
         let mut candidates = BinaryHeap::new();
         let mut results = BinaryHeap::new();
@@ -94,13 +91,11 @@ impl HnswIndexCore {
             }
 
             let connections = self.resolve_connections(current.index, layer, ctx)?;
-            let mut has_dead_neighbors = false;
 
             for &neighbor_u32 in connections.iter() {
                 let neighbor = neighbor_u32 as usize;
                 if deleted.contains(neighbor as u64) {
                     self.cold.visited_dead_nodes.fetch_add(1, Ordering::Relaxed);
-                    has_dead_neighbors = true;
                 }
                 if visited.insert(neighbor) {
                     #[cfg(feature = "partial-index-rebuild")]
@@ -125,35 +120,9 @@ impl HnswIndexCore {
                     }
                 }
             }
-
-            if has_dead_neighbors && current.index >= mmap_node_count {
-                let ram_idx = current.index - mmap_node_count;
-                let seq_log = self.cold.seq_log.read();
-                let min_retention_seq = seq_log.min_retention_seq();
-                let m = self.cold.config.m;
-                let layer_slice = self.hot.arena.get_ram_node_connections(ram_idx, layer, m);
-                let mut kept = Vec::with_capacity(layer_slice.len());
-                for &neighbor_u32 in &layer_slice {
-                    if !deleted.contains(neighbor_u32 as u64) {
-                        kept.push(neighbor_u32);
-                    } else if let Some(min_ret_seq) = min_retention_seq {
-                        let neighbor_idx = neighbor_u32 as usize;
-                        if neighbor_idx >= mmap_node_count {
-                            let neighbor_ram_idx = neighbor_idx - mmap_node_count;
-                            if let Some(neighbor_node) = nodes.get(neighbor_ram_idx) {
-                                if let Some(del_seq) = seq_log.deletion_seq(neighbor_node.doc_id) {
-                                    if del_seq >= min_ret_seq {
-                                        kept.push(neighbor_u32);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                self.hot
-                    .arena
-                    .try_relink_pruned_neighbors(ram_idx, layer, m, &kept);
-            }
+            // Invariante VE-4 / AGENTS.md §3a: Suchpfad ist strikt lesend — kein
+            // destruktives `try_relink_pruned_neighbors` während `traverse()`. Kantenreparatur
+            // erfolgt ausschließlich in `rebuild_region` / `rebuild` mit Ersatzkanten.
         }
         #[cfg(feature = "partial-index-rebuild")]
         if layer == 0 && !visited_node_ids.is_empty() {
