@@ -370,6 +370,7 @@ impl Wal {
         let header_written = Arc::clone(&self.header_written);
         let size = Arc::clone(&self.size);
         let last_hmac = Arc::clone(&self.last_hmac);
+        let truncate_epoch = Arc::clone(&self.truncate_epoch);
         let v4 = Arc::clone(&self.v4);
         let sync_appends = self.sync_appends;
         let poison_state = Arc::clone(&self.poison_state);
@@ -663,6 +664,11 @@ impl Wal {
                             }
 
                             let previous_size = size.load(std::sync::atomic::Ordering::SeqCst);
+                            if offset > previous_size {
+                                return Err(ContextraError::invalid_input(format!(
+                                    "WAL truncate offset {offset} exceeds current WAL size {previous_size}"
+                                )));
+                            }
                             size.store(offset, std::sync::atomic::Ordering::SeqCst);
                             if let Err(e) = file.set_len(offset).await {
                                 size.store(previous_size, std::sync::atomic::Ordering::SeqCst);
@@ -713,6 +719,7 @@ impl Wal {
 
                             let mut last_hmac_guard = last_hmac.lock();
                             *last_hmac_guard = new_last_hmac;
+                            truncate_epoch.fetch_add(1, std::sync::atomic::Ordering::Release);
 
                             Ok(())
                         }

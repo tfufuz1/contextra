@@ -84,3 +84,50 @@ pub async fn verify_storage_against_reference_model(
     }
     Ok(())
 }
+
+/// Gemessene fsync-Latenzkennzahlen auf dem Test-Dateisystem zur Ableitung
+/// lastangepasster Test-Schwellen (BX-03, BX-04..08).
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy)]
+pub struct FsyncProbe {
+    pub median: std::time::Duration,
+    pub p95: std::time::Duration,
+    pub max: std::time::Duration,
+}
+
+/// Führt `samples` sequenzielle `write_all` + `sync_all`-Aufrufe in `dir` aus
+/// und liefert Median, p95 und Maximum der gemessenen fsync-Latenz.
+#[allow(
+    dead_code,
+    clippy::disallowed_methods,
+    reason = "Test-Probe misst reale Dateisystem-fsync-Latenz auf dem Zielmedium"
+)]
+pub fn probe_fsync_latency(dir: &Path, samples: usize) -> std::io::Result<FsyncProbe> {
+    use std::io::Write;
+    use std::time::{Duration, Instant};
+
+    let n = samples.max(3);
+    let probe_path = dir.join(format!(".fsync_probe_{}.tmp", std::process::id()));
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .open(&probe_path)?;
+
+    let mut latencies = Vec::with_capacity(n);
+    for _ in 0..n {
+        let t0 = Instant::now();
+        file.write_all(&[0x5Au8; 64])?;
+        file.sync_all()?;
+        latencies.push(t0.elapsed());
+    }
+    drop(file);
+    let _ = fs::remove_file(&probe_path);
+
+    latencies.sort();
+    let median = latencies.get(n / 2).copied().unwrap_or(Duration::ZERO);
+    let p95_idx = ((n.saturating_sub(1)) * 95) / 100;
+    let p95 = latencies.get(p95_idx).copied().unwrap_or(Duration::ZERO);
+    let max = latencies.last().copied().unwrap_or(Duration::ZERO);
+    Ok(FsyncProbe { median, p95, max })
+}

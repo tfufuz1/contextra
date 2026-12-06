@@ -90,13 +90,18 @@ pub enum WalVersion {
 /// `PreparedBatch` has a private inner field and cannot be constructed outside `wal.rs`.
 /// It can only be created by calling [`crate::wal::Wal::prepare_batch`].
 #[derive(Debug, Clone)]
-pub struct PreparedBatch(pub(crate) Vec<WalEntry>);
+pub struct PreparedBatch {
+    pub(crate) entries: Vec<WalEntry>,
+    /// `truncate_epoch` zum Zeitpunkt von `prepare_batch`; `None` für unchained Batches.
+    pub(crate) chain_epoch: Option<u64>,
+}
 
 impl PreparedBatch {
     /// Einträge ohne Kette, für Pfade, die nie in ein WAL geschrieben werden.
     pub(crate) fn unchained(ops: Vec<(WalOp, u64)>) -> Self {
-        Self(
-            ops.into_iter()
+        Self {
+            entries: ops
+                .into_iter()
                 .map(|(op, seq_no)| WalEntry {
                     op,
                     seq_no,
@@ -104,32 +109,36 @@ impl PreparedBatch {
                     prev_hmac: [0u8; 32],
                 })
                 .collect(),
-        )
+            chain_epoch: None,
+        }
     }
 
     /// Returns `true` if the batch contains no entries.
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.entries.is_empty()
     }
 
     /// Returns the number of entries in the batch.
     pub fn len(&self) -> usize {
-        self.0.len()
+        self.entries.len()
     }
 
     /// Returns a slice of the inner WAL entries.
     pub fn entries(&self) -> &[WalEntry] {
-        &self.0
+        &self.entries
     }
 
     /// Consumes the `PreparedBatch` and returns the inner vector of entries.
     pub fn into_inner(self) -> Vec<WalEntry> {
-        self.0
+        self.entries
     }
 
     /// Extends this prepared batch with entries from another prepared batch.
     pub fn extend(&mut self, other: PreparedBatch) {
-        self.0.extend(other.0);
+        if self.chain_epoch.is_none() {
+            self.chain_epoch = other.chain_epoch;
+        }
+        self.entries.extend(other.entries);
     }
 }
 
