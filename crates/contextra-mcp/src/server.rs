@@ -49,9 +49,13 @@ impl McpServer {
             allow_cloud_egress: false,
             max_execution_ms: 5_000,
         };
-        let sandbox = McpSandbox::new(policy)
-            .map_err(|e| ContextraError::Internal(format!("Sandbox init: {e}")))?;
-        Ok(Self::with_sandbox(db, embedder, Arc::new(sandbox)))
+        // Die Signatur bleibt `Result` (stabile API für `contextra-cli`); der Aufbau selbst
+        // ist seit dem Rückbau des Volatile-Speichers (`WP-01`) infallibel.
+        Ok(Self::with_sandbox(
+            db,
+            embedder,
+            Arc::new(McpSandbox::new(policy)),
+        ))
     }
 
     pub fn with_sandbox(

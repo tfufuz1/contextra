@@ -12,7 +12,7 @@
 
 ### 2.1 Feature-Flags, Binary & Re-Exports (`Cargo.toml`, `src/lib.rs`)
 - **Cargo-Features (IST):** `default = []`, `test-utils = []`.
-- **Cargo-Features (SOLL `F0.4`, `docs/SPEC.md` §3.1, §7.6):** `ollama = ["dep:contextra-infer-ollama"]`, `onnx = ["dep:contextra-infer-onnx"]`.
+- **Cargo-Features (SOLL `F0.4`, `docs/SPEC.md` §3.1, §7.6):** `http = ["dep:contextra-infer-http"]`, `onnx` (Default aus; `contextra-infer-ollama` ist durch `contextra-infer-http` ersetzt, `contextra-infer-onnx` entfernt, `E-52`).
 - **Binary:** `contextra-mcp-server` (`src/bin/contextra-mcp-server.rs`).
 - **Python-Launcher:** `python/contextra_mcp/` (lädt/startet das Server-Binary).
 - **Root-Re-Exports (`contextra_mcp::*`):** `config::*`, `explain::{ExplainRequest, ExplainResponse}`, `io::{read_line_bounded, MAX_RPC_BYTES, MAX_SEARCH_QUERY_BYTES}`, `prompt_injection::{PromptInjectionConfig, PromptInjectionGuard, QuarantinePolicy, SecurityAuditLogger, SecurityAuditRecord, DEFAULT_REDACTION_PLACEHOLDER}`, `server::McpServer`, `validation::{is_write_allowed_by_env, validate_collection_name}` sowie alle `pub mod` (`config`, `explain`, `io`, `prompt_injection`, `protocol`, `sandbox`, `server`, `server_dispatch`, `server_tools`, `tools_crud`, `tools_erase`, `validation`).
@@ -29,7 +29,7 @@
 | Symbol | Signatur / Definition | Vor-/Nachbedingungen & Fehler | Thread-Safety |
 |---|---|---|---|
 | `ToolDefinition`, `TOOL_REGISTRY`, `ToolCategory` | `DatabaseRead` vs. `DatabaseWrite`; `MAX_VOLATILE_RESULTS = 1_000`, `MAX_VOLATILE_KEY_BYTES = 256`, `MAX_VOLATILE_OUTPUT_BYTES = 16 MiB` | **SOLL (`docs/SPEC.md` §8.8):** `contextra_search`, `contextra_get`, `contextra_collections`, `contextra_explain`, `contextra_insert`, `contextra_upsert`, `contextra_delete`, `contextra_create_collection`, `contextra_drop_collection`, `contextra_compact`, `contextra_erase`, `contextra_erase_status`, `contextra_erase_dry_run` (`allow_erase` + `confirm: true`). Entfernt: `contextra_forget`. | `Sync` (`static`) |
-| `SandboxPolicy`, `McpSandbox`, `VolatileToolResult` | `McpSandbox::new(policy)`, `policy()`, `validate_tool_call(method, params)`, `try_classify_method(method)`, `classify_method(method)`, `store_volatile`, `get_volatile`, `VolatileToolResult::{encrypt, decrypt}`, `encode` | Fail-closed: unbekannte/verbotene Tools werden abgelehnt; Schreib-Tools erfordern `allow_db_writes` (`is_write_allowed_by_env()`); `VolatileToolResult` verschlüsselt mit `contextra_crypto::CryptoKey` | `Send + Sync` (`scc`/atomar) |
+| `SandboxPolicy`, `McpSandbox` | `McpSandbox::new(policy)`, `policy()`, `validate_tool_call(method, params)`, `try_classify_method(method)`, `classify_method(method)`, `execute_with_timeout` | Fail-closed: unbekannte/verbotene Tools werden abgelehnt; Schreib-Tools erfordern `allow_db_writes` (`is_write_allowed_by_env()`) | `Send + Sync` (unveränderliche Policy, keine Locks) |
 | `ExplainRequest`, `ExplainResponse` | `src/explain.rs` | `contextra_explain` liefert den echten `ProvenanceRecord` aus `contextra-rank` (`docs/SPEC.md` §8.8) | `Send + Sync` |
 | `validate_collection_name` | `pub fn validate_collection_name(name: &str) -> Result<(), McpError>` | Verhindert Keyspace-/Prefix-Injection in Collection-Namen | `Sync` |
 
@@ -56,9 +56,8 @@
 | `contextra-types` | `ContextraError`, `TenantId`, `DocId`, `MAX_SEARCH_K`, `ErasureId` *(F1.1 del)* | Domänen-IDs & Fehler; einheitlicher `TenantId::DEFAULT` (`TenantId(1)`) |
 | `contextra-ports` | `EmbeddingProvider`, `LlmTextGenerator`, `Clock`, `SystemClock`, `BoxFuture`, `plugin::PluginRegistry` *(F1.1 del)* | Provider-Traits & deterministische Zeit |
 | `contextra-rank` | `fusion::ProvenanceRecord` | Echte Hybrid-Fusion-Provenienz für `contextra_explain` |
-| `contextra-crypto` | `CryptoKey` | Verschlüsselung von `VolatileToolResult` in `sandbox.rs` |
-| *(Geplant `F0.4`, opt.)* | `contextra-infer-ollama`, `contextra-infer-onnx` | Optionale lokale Embedding-/Inference-Backends (`ollama`, `onnx`) |
-| `tokio`, `tokio-util`, `futures-util`, `serde`, `serde_json`, `unicode-normalization`, `zeroize`, `scc`, `parking_lot` | Async Stdio Codec, JSON-RPC, Unicode-Normalisierung, Zeroizing | **Kein HTTP/Axum (ADR-010)**; Stdio-Framing streng durch `MAX_RPC_BYTES` begrenzt |
+| *(Geplant `F0.4`, opt.)* | `contextra-infer-http` | Optionale lokale Embedding-Backends (Dialekte `ollama`/`openai`) |
+| `tokio`, `serde`, `serde_json`, `thiserror`, `tracing`, `tracing-subscriber`, `unicode-normalization` | Async Stdio, JSON-RPC, Unicode-Normalisierung | **Kein HTTP/Axum (ADR-010)**; Stdio-Framing streng durch `MAX_RPC_BYTES` begrenzt |
 
 ## 4. Stabilitäts- & Breaking-Change-Regeln
 - **Breaking (MCP-Protokoll / Python-Launcher):** Änderungen an JSON-RPC-Tool-Namen, Parametern in `TOOL_REGISTRY`, `MAX_RPC_BYTES` oder CLI/Env-Flags von `contextra-mcp-server` müssen mit `python/contextra_mcp/` und `src/lib.rs`-Tabelle synchronisiert werden.

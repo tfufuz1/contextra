@@ -72,7 +72,7 @@ fn test_h3_prompt_injection_obfuscation_evasion_matrix() {
 #[test]
 fn test_h9_mcp_tool_registry_and_sandbox_classification() {
     let default_policy = SandboxPolicy::default();
-    let sandbox = McpSandbox::new(default_policy).expect("sandbox init");
+    let sandbox = McpSandbox::new(default_policy);
 
     // Verify all 15 tools in TOOL_REGISTRY are classified cleanly
     for tool in TOOL_REGISTRY {
