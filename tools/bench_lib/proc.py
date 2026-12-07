@@ -128,6 +128,8 @@ class RunResult:
         self.rc: Optional[int] = None
         self.timeout = False
         self.mem_exceeded = False
+        self.low_mem_abort = False
+        self.mem_avail_at_abort_mb: Optional[float] = None
         self.wall = 0.0
         self.user = 0.0
         self.sys = 0.0
@@ -209,6 +211,9 @@ def run_proc_monitored(
     mem_limit_mb: float = 0.0,
     hard_mem_limit: bool = False,
     sample_sensors: bool = True,
+    min_mem_avail_mb: float = 0.0,
+    heartbeat_cb=None,
+    heartbeat_interval_sec: float = 10.0,
 ) -> RunResult:
     """Startet cmd in eigener Prozessgruppe, ueberwacht RSS, Timeout und optional Thermik."""
     r = RunResult()
@@ -236,6 +241,7 @@ def run_proc_monitored(
 
     peak_rss = 0.0
     next_watch = 0.0
+    next_heartbeat = t0 + max(0.5, float(heartbeat_interval_sec)) if heartbeat_cb else float("inf")
     try:
         while True:
             pid, status, ru = os.wait4(p.pid, os.WNOHANG)
@@ -260,19 +266,33 @@ def run_proc_monitored(
                     else 0.0,
                 )
                 break
+            if heartbeat_cb is not None and now >= next_heartbeat:
+                next_heartbeat = now + max(0.5, float(heartbeat_interval_sec))
+                try:
+                    heartbeat_cb()
+                except Exception:
+                    pass
             if now >= next_watch:
                 next_watch = now + 1.0
                 cur = group_rss_mb(p.pid)
                 peak_rss = max(peak_rss, cur)
+                m_av = read_meminfo().get("mem_available_mb")
+                if m_av is not None and m_av > 0:
+                    r.mem_avail_min_mb = (
+                        m_av if r.mem_avail_min_mb is None else min(r.mem_avail_min_mb, m_av)
+                    )
                 if sample_sensors:
                     t_c = read_thermal_sensors().get("cpu_temp_c")
                     if t_c is not None:
                         r.temp_peak_c = t_c if r.temp_peak_c is None else max(r.temp_peak_c, t_c)
-                    m_av = read_meminfo().get("mem_available_mb")
-                    if m_av is not None and m_av > 0:
-                        r.mem_avail_min_mb = (
-                            m_av if r.mem_avail_min_mb is None else min(r.mem_avail_min_mb, m_av)
-                        )
+                if min_mem_avail_mb > 0 and m_av is not None and 0 < m_av < min_mem_avail_mb:
+                    ru = kill_group(p)
+                    r.low_mem_abort = True
+                    r.mem_avail_at_abort_mb = m_av
+                    if ru:
+                        r.user, r.sys = ru.ru_utime, ru.ru_stime
+                    r.rss_mb = max(peak_rss, cur)
+                    break
                 if mem_limit_mb and cur > mem_limit_mb:
                     ru = kill_group(p)
                     r.mem_exceeded = True

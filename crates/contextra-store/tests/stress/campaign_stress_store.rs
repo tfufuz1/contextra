@@ -296,8 +296,17 @@ async fn test_campaign_cancel_safety_intent_locks() {
 /// d) Observer Stress & Fail-Open Protection Test
 #[tokio::test]
 async fn test_campaign_observer_blocking_fail_open_stress() {
-    let res = timeout(Duration::from_secs(15), async {
-        let tmp = TempDir::new().expect("tempdir");
+    let tmp = TempDir::new().expect("tempdir");
+    let probe = crate::support::probe_fsync_latency(tmp.path(), 15).expect("fsync probe");
+    let max_elapsed = Duration::from_secs(2)
+        .max(
+            probe.median.saturating_mul(300)
+                + probe.p99.saturating_mul(10)
+                + Duration::from_secs(1),
+        )
+        .min(Duration::from_secs(25));
+
+    let res = timeout(max_elapsed + Duration::from_secs(15), async {
         let config = LsmConfig {
             path: tmp.path().to_path_buf(),
             ..Default::default()
@@ -327,15 +336,20 @@ async fn test_campaign_observer_blocking_fail_open_stress() {
 
         // 100 commits x 500ms would take 50 seconds without fail-open!
         assert!(
-            elapsed < Duration::from_secs(2),
-            "Commit throughput collapsed due to blocking observer! Elapsed: {:?}",
-            elapsed
+            elapsed < max_elapsed,
+            "Commit throughput collapsed due to blocking observer! Elapsed: {:?}, max_elapsed={:?} (probe median={:?}, p99={:?})",
+            elapsed,
+            max_elapsed,
+            probe.median,
+            probe.p99
         );
 
-        // Verify observer received count
+        // Verify observer received count (> 0, and <= 10 proving >= 90% fail-open eviction)
+        let received = received_counter.load(Ordering::Relaxed);
+        assert!(received > 0, "Observer was never notified");
         assert!(
-            received_counter.load(Ordering::Relaxed) > 0,
-            "Observer was never notified"
+            received <= 10,
+            "Slow observer was not sufficiently excluded by circuit breaker: received {received}/100"
         );
     })
     .await;

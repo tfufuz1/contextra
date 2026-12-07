@@ -65,6 +65,31 @@ def read_vmstat() -> dict[str, int]:
     return out
 
 
+def read_memory_pressure(path: Path = Path("/proc/pressure/memory")) -> Optional[dict]:
+    """Liest Linux-PSI-Speicherdruck aus /proc/pressure/memory (some/full)."""
+    raw = read_text(path)
+    if not raw.strip():
+        return None
+    out: dict = {}
+    for line in raw.splitlines():
+        parts = line.strip().split()
+        if not parts or parts[0] not in ("some", "full"):
+            continue
+        kind = parts[0]
+        entry: dict[str, float | int] = {}
+        for tok in parts[1:]:
+            if "=" not in tok:
+                continue
+            k, v = tok.split("=", 1)
+            try:
+                entry[k] = int(v) if k == "total" else float(v)
+            except ValueError:
+                continue
+        if entry:
+            out[kind] = entry
+    return out or None
+
+
 def read_thermal_sensors() -> dict:
     """Liest CPU-, NVMe- und weitere Temperatursensoren unter Linux /sys."""
     sensors: dict[str, float] = {}
@@ -346,6 +371,7 @@ class TelemetryWindow:
             "mem": read_meminfo(),
             "therm": read_thermal_sensors(),
             "cpu": read_cpu_freq_info(),
+            "psi": read_memory_pressure(),
         }
 
     def finish(
@@ -360,11 +386,13 @@ class TelemetryWindow:
         mem_b = self._before["mem"]
         th_b = self._before["therm"]
         cpu_b = self._before["cpu"]
+        psi_b = self._before.get("psi")
 
         vm_a = read_vmstat()
         mem_a = read_meminfo()
         th_a = read_thermal_sensors()
         cpu_a = read_cpu_freq_info()
+        psi_a = read_memory_pressure()
 
         t_before = th_b.get("cpu_temp_c")
         t_after = th_a.get("cpu_temp_c")
@@ -379,6 +407,16 @@ class TelemetryWindow:
         pin = max(0, vm_a["pswpin"] - vm_b["pswpin"])
         pout = max(0, vm_a["pswpout"] - vm_b["pswpout"])
         maj = max(0, vm_a["pgmajfault"] - vm_b["pgmajfault"])
+
+        def _psi_val(snap: Optional[dict], kind: str, key: str) -> Optional[float | int]:
+            if not snap or kind not in snap:
+                return None
+            return snap[kind].get(key)
+
+        some_tot_b = _psi_val(psi_b, "some", "total")
+        some_tot_a = _psi_val(psi_a, "some", "total")
+        full_tot_b = _psi_val(psi_b, "full", "total")
+        full_tot_a = _psi_val(psi_a, "full", "total")
 
         return {
             "swap_in_pages": pin,
@@ -399,6 +437,18 @@ class TelemetryWindow:
             "mem_avail_after_mb": m_after,
             "swap_used_before_mb": mem_b["swap_used_mb"],
             "swap_used_after_mb": mem_a["swap_used_mb"],
+            "psi_mem_some_avg10": _psi_val(psi_a, "some", "avg10"),
+            "psi_mem_full_avg10": _psi_val(psi_a, "full", "avg10"),
+            "psi_mem_some_total_delta": (
+                max(0, int(some_tot_a) - int(some_tot_b))
+                if some_tot_a is not None and some_tot_b is not None
+                else None
+            ),
+            "psi_mem_full_total_delta": (
+                max(0, int(full_tot_a) - int(full_tot_b))
+                if full_tot_a is not None and full_tot_b is not None
+                else None
+            ),
         }
 
 

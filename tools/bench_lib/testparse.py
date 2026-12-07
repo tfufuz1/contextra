@@ -31,6 +31,8 @@ def parse_nextest(text: str) -> dict:
     results: dict = {}
     seconds: dict = {}
     messages: dict = {}
+    timeouts: list[tuple[str, str]] = []
+    aborts: list[tuple[str, str, str]] = []
     current = None
     lines = _ANSI.sub("", text).splitlines()
     for i, line in enumerate(lines):
@@ -44,6 +46,10 @@ def parse_nextest(text: str) -> dict:
             current = None if ok else key
             if not ok and status != "FAIL":
                 messages.setdefault(test, status)
+            if status == "TIMEOUT":
+                timeouts.append((binary, test))
+            elif status == "ABORT" or status.startswith("SIG"):
+                aborts.append((binary, test, status))
             continue
         if current:
             p = _PANIC.match(line)
@@ -63,6 +69,7 @@ def parse_nextest(text: str) -> dict:
         b[0 if st == "ok" else 1] += 1
         b[2] += seconds[(binary, test)]
     return dict(tests=[(b, t, s) for (b, t), s in results.items()], seconds=seconds, messages=messages,
+                timeouts=timeouts, aborts=aborts,
                 planned=planned, summary=summaries[-1] if summaries else "",
                 binaries=[(b, v[0], v[1], 0, round(v[2], 3)) for b, v in per_bin.items()])
 

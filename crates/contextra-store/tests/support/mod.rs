@@ -92,11 +92,12 @@ pub async fn verify_storage_against_reference_model(
 pub struct FsyncProbe {
     pub median: std::time::Duration,
     pub p95: std::time::Duration,
+    pub p99: std::time::Duration,
     pub max: std::time::Duration,
 }
 
 /// Führt `samples` sequenzielle `write_all` + `sync_all`-Aufrufe in `dir` aus
-/// und liefert Median, p95 und Maximum der gemessenen fsync-Latenz.
+/// und liefert Median, p95, p99 und Maximum der gemessenen fsync-Latenz.
 #[allow(
     dead_code,
     clippy::disallowed_methods,
@@ -106,7 +107,7 @@ pub fn probe_fsync_latency(dir: &Path, samples: usize) -> std::io::Result<FsyncP
     use std::io::Write;
     use std::time::{Duration, Instant};
 
-    let n = samples.max(3);
+    let n = samples.max(5);
     let probe_path = dir.join(format!(".fsync_probe_{}.tmp", std::process::id()));
     let mut file = fs::OpenOptions::new()
         .create(true)
@@ -128,6 +129,13 @@ pub fn probe_fsync_latency(dir: &Path, samples: usize) -> std::io::Result<FsyncP
     let median = latencies.get(n / 2).copied().unwrap_or(Duration::ZERO);
     let p95_idx = ((n.saturating_sub(1)) * 95) / 100;
     let p95 = latencies.get(p95_idx).copied().unwrap_or(Duration::ZERO);
+    let p99_idx = ((n.saturating_sub(1)) * 99) / 100;
+    let p99 = latencies.get(p99_idx).copied().unwrap_or(Duration::ZERO);
     let max = latencies.last().copied().unwrap_or(Duration::ZERO);
-    Ok(FsyncProbe { median, p95, max })
+    Ok(FsyncProbe {
+        median,
+        p95,
+        p99,
+        max,
+    })
 }

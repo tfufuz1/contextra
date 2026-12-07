@@ -186,6 +186,10 @@ async fn test_normal_observer_receives_all_events_in_order() {
 #[tokio::test]
 async fn test_shutdown_drop_does_not_block() {
     let dir = TempDir::new().expect("tempdir");
+    let probe = crate::support::probe_fsync_latency(dir.path(), 15).expect("fsync probe");
+    let max_close = Duration::from_millis(500)
+        .max(probe.p99.saturating_mul(10) + Duration::from_millis(200))
+        .min(Duration::from_secs(5));
     let storage = create_test_storage(&dir).await;
 
     let slow_obs = Arc::new(SleepingObserver::new(Duration::from_secs(10)));
@@ -200,8 +204,11 @@ async fn test_shutdown_drop_does_not_block() {
     let drop_elapsed = start_drop.elapsed();
 
     assert!(
-        drop_elapsed < Duration::from_millis(500),
-        "Storage close/drop took {:?}, expected < 500ms without blocking on sleeping observer",
-        drop_elapsed
+        drop_elapsed < max_close,
+        "Storage close/drop took {:?}, expected < {:?} without blocking on 10s sleeping observer (probe median={:?}, p99={:?})",
+        drop_elapsed,
+        max_close,
+        probe.median,
+        probe.p99
     );
 }
