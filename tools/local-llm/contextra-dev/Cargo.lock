@@ -296,20 +296,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "contextra-mvcc"
-version = "0.1.0"
-dependencies = [
- "ahash",
- "bytes",
- "contextra-ports",
- "contextra-sync",
- "contextra-types",
- "serde",
- "thiserror",
- "tracing",
-]
-
-[[package]]
 name = "contextra-ports"
 version = "0.1.0"
 dependencies = [
@@ -352,7 +338,6 @@ dependencies = [
  "blake3",
  "bytes",
  "contextra-crypto",
- "contextra-mvcc",
  "contextra-ports",
  "contextra-sync",
  "contextra-sys",
