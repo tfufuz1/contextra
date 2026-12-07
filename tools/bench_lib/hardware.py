@@ -502,3 +502,15 @@ def grade_quality(
     if degraded_reasons:
         return "DEGRADED", degraded_reasons, notes
     return "CLEAN", [], notes
+
+
+# Status, die einen Messschritt rot macht (Exit != 0). INVALID zaehlt dazu:
+# eine Messung unter ungueltigen Bedingungen ist kein PASS.
+RED_STATUSES = ("FAIL", "TIMEOUT", "ABGEBROCHEN", "INVALID")
+
+
+def resolve_step_status(status: str, quality: str) -> str:
+    """Ein INVALID-Lauf wird nie als PASS/PARTIAL/INFO gefuehrt."""
+    if quality == "INVALID" and status in ("PASS", "PARTIAL", "INFO"):
+        return "INVALID"
+    return status
