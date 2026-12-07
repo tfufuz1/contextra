@@ -1,0 +1,154 @@
+$ cargo bench -p contextra-vector --bench hnsw_delete_search_bench --locked --
+# cwd=/home/freddy/Projekte/contextra
+# env+={'CRITERION_HOME': '/home/freddy/Projekte/contextra/evidence/audit-20261207T025943Z-357fd4207/criterion'}
+# wiederholungen=3
+
+
+##### Lauf 1/3
+   Compiling contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+    Finished `bench` profile [optimized] target(s) in 39.71s
+     Running benches/hnsw_delete_search_bench.rs (target/release/deps/hnsw_delete_search_bench-ffc9eaa7e4c29e40)
+Gnuplot not found, using plotters backend
+Benchmarking HNSW_Delete_Search/search_k10/0pct_deleted
+Benchmarking HNSW_Delete_Search/search_k10/0pct_deleted: Warming up for 3.0000 s
+Benchmarking HNSW_Delete_Search/search_k10/0pct_deleted: Collecting 100 samples in estimated 5.0762 s (30k iterations)
+Benchmarking HNSW_Delete_Search/search_k10/0pct_deleted: Analyzing
+HNSW_Delete_Search/search_k10/0pct_deleted
+                        time:   [169.18 µs 169.32 µs 169.45 µs]
+Found 2 outliers among 100 measurements (2.00%)
+  1 (1.00%) low mild
+  1 (1.00%) high severe
+Benchmarking HNSW_Delete_Search/search_k10/10pct_deleted
+Benchmarking HNSW_Delete_Search/search_k10/10pct_deleted: Warming up for 3.0000 s
+Benchmarking HNSW_Delete_Search/search_k10/10pct_deleted: Collecting 100 samples in estimated 5.4336 s (25k iterations)
+Benchmarking HNSW_Delete_Search/search_k10/10pct_deleted: Analyzing
+HNSW_Delete_Search/search_k10/10pct_deleted
+                        time:   [205.09 µs 206.64 µs 208.66 µs]
+Found 6 outliers among 100 measurements (6.00%)
+  1 (1.00%) low severe
+  4 (4.00%) high mild
+  1 (1.00%) high severe
+Benchmarking HNSW_Delete_Search/search_k10/30pct_deleted
+Benchmarking HNSW_Delete_Search/search_k10/30pct_deleted: Warming up for 3.0000 s
+Benchmarking HNSW_Delete_Search/search_k10/30pct_deleted: Collecting 100 samples in estimated 5.6088 s (25k iterations)
+Benchmarking HNSW_Delete_Search/search_k10/30pct_deleted: Analyzing
+HNSW_Delete_Search/search_k10/30pct_deleted
+                        time:   [222.28 µs 223.38 µs 224.18 µs]
+Found 7 outliers among 100 measurements (7.00%)
+  2 (2.00%) low severe
+  5 (5.00%) high mild
+Benchmarking HNSW_Delete_Search/search_k10/50pct_deleted
+Benchmarking HNSW_Delete_Search/search_k10/50pct_deleted: Warming up for 3.0000 s
+Benchmarking HNSW_Delete_Search/search_k10/50pct_deleted: Collecting 100 samples in estimated 5.3700 s (30k iterations)
+Benchmarking HNSW_Delete_Search/search_k10/50pct_deleted: Analyzing
+HNSW_Delete_Search/search_k10/50pct_deleted
+                        time:   [176.70 µs 177.41 µs 177.94 µs]
+Found 8 outliers among 100 measurements (8.00%)
+  3 (3.00%) low severe
+  2 (2.00%) low mild
+  2 (2.00%) high mild
+  1 (1.00%) high severe
+
+
+##### Lauf 2/3
+    Finished `bench` profile [optimized] target(s) in 0.26s
+     Running benches/hnsw_delete_search_bench.rs (target/release/deps/hnsw_delete_search_bench-ffc9eaa7e4c29e40)
+Gnuplot not found, using plotters backend
+Benchmarking HNSW_Delete_Search/search_k10/0pct_deleted
+Benchmarking HNSW_Delete_Search/search_k10/0pct_deleted: Warming up for 3.0000 s
+Benchmarking HNSW_Delete_Search/search_k10/0pct_deleted: Collecting 100 samples in estimated 5.8302 s (35k iterations)
+Benchmarking HNSW_Delete_Search/search_k10/0pct_deleted: Analyzing
+HNSW_Delete_Search/search_k10/0pct_deleted
+                        time:   [166.70 µs 166.84 µs 166.98 µs]
+                        change: [-1.5793% -1.4209% -1.2476%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Found 3 outliers among 100 measurements (3.00%)
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+  1 (1.00%) high severe
+Benchmarking HNSW_Delete_Search/search_k10/10pct_deleted
+Benchmarking HNSW_Delete_Search/search_k10/10pct_deleted: Warming up for 3.0000 s
+Benchmarking HNSW_Delete_Search/search_k10/10pct_deleted: Collecting 100 samples in estimated 5.1487 s (25k iterations)
+Benchmarking HNSW_Delete_Search/search_k10/10pct_deleted: Analyzing
+HNSW_Delete_Search/search_k10/10pct_deleted
+                        time:   [202.31 µs 204.03 µs 205.18 µs]
+                        change: [-1.1039% -0.6513% -0.2742%] (p = 0.00 < 0.05)
+                        Change within noise threshold.
+Found 4 outliers among 100 measurements (4.00%)
+  2 (2.00%) low severe
+  2 (2.00%) high mild
+Benchmarking HNSW_Delete_Search/search_k10/30pct_deleted
+Benchmarking HNSW_Delete_Search/search_k10/30pct_deleted: Warming up for 3.0000 s
+Benchmarking HNSW_Delete_Search/search_k10/30pct_deleted: Collecting 100 samples in estimated 5.6621 s (25k iterations)
+Benchmarking HNSW_Delete_Search/search_k10/30pct_deleted: Analyzing
+HNSW_Delete_Search/search_k10/30pct_deleted
+                        time:   [224.25 µs 224.40 µs 224.54 µs]
+                        change: [+0.0158% +0.2428% +0.5173%] (p = 0.05 > 0.05)
+                        No change in performance detected.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high severe
+Benchmarking HNSW_Delete_Search/search_k10/50pct_deleted
+Benchmarking HNSW_Delete_Search/search_k10/50pct_deleted: Warming up for 3.0000 s
+Benchmarking HNSW_Delete_Search/search_k10/50pct_deleted: Collecting 100 samples in estimated 5.4398 s (30k iterations)
+Benchmarking HNSW_Delete_Search/search_k10/50pct_deleted: Analyzing
+HNSW_Delete_Search/search_k10/50pct_deleted
+                        time:   [179.45 µs 179.55 µs 179.65 µs]
+                        change: [+0.9115% +1.1988% +1.5446%] (p = 0.00 < 0.05)
+                        Change within noise threshold.
+Found 8 outliers among 100 measurements (8.00%)
+  5 (5.00%) low mild
+  2 (2.00%) high mild
+  1 (1.00%) high severe
+
+
+##### Lauf 3/3
+    Finished `bench` profile [optimized] target(s) in 0.21s
+     Running benches/hnsw_delete_search_bench.rs (target/release/deps/hnsw_delete_search_bench-ffc9eaa7e4c29e40)
+Gnuplot not found, using plotters backend
+Benchmarking HNSW_Delete_Search/search_k10/0pct_deleted
+Benchmarking HNSW_Delete_Search/search_k10/0pct_deleted: Warming up for 3.0000 s
+Benchmarking HNSW_Delete_Search/search_k10/0pct_deleted: Collecting 100 samples in estimated 5.3310 s (30k iterations)
+Benchmarking HNSW_Delete_Search/search_k10/0pct_deleted: Analyzing
+HNSW_Delete_Search/search_k10/0pct_deleted
+                        time:   [165.01 µs 165.13 µs 165.26 µs]
+                        change: [-1.1217% -0.9231% -0.7195%] (p = 0.00 < 0.05)
+                        Change within noise threshold.
+Found 3 outliers among 100 measurements (3.00%)
+  2 (2.00%) high mild
+  1 (1.00%) high severe
+Benchmarking HNSW_Delete_Search/search_k10/10pct_deleted
+Benchmarking HNSW_Delete_Search/search_k10/10pct_deleted: Warming up for 3.0000 s
+Benchmarking HNSW_Delete_Search/search_k10/10pct_deleted: Collecting 100 samples in estimated 5.2718 s (25k iterations)
+Benchmarking HNSW_Delete_Search/search_k10/10pct_deleted: Analyzing
+HNSW_Delete_Search/search_k10/10pct_deleted
+                        time:   [207.77 µs 207.90 µs 208.03 µs]
+                        change: [+1.5145% +1.7700% +2.1064%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 6 outliers among 100 measurements (6.00%)
+  1 (1.00%) low severe
+  2 (2.00%) low mild
+  1 (1.00%) high mild
+  2 (2.00%) high severe
+Benchmarking HNSW_Delete_Search/search_k10/30pct_deleted
+Benchmarking HNSW_Delete_Search/search_k10/30pct_deleted: Warming up for 3.0000 s
+Benchmarking HNSW_Delete_Search/search_k10/30pct_deleted: Collecting 100 samples in estimated 5.8329 s (25k iterations)
+Benchmarking HNSW_Delete_Search/search_k10/30pct_deleted: Analyzing
+HNSW_Delete_Search/search_k10/30pct_deleted
+                        time:   [230.68 µs 230.84 µs 231.01 µs]
+                        change: [+2.8654% +2.9898% +3.1056%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking HNSW_Delete_Search/search_k10/50pct_deleted
+Benchmarking HNSW_Delete_Search/search_k10/50pct_deleted: Warming up for 3.0000 s
+Benchmarking HNSW_Delete_Search/search_k10/50pct_deleted: Collecting 100 samples in estimated 5.4846 s (30k iterations)
+Benchmarking HNSW_Delete_Search/search_k10/50pct_deleted: Analyzing
+HNSW_Delete_Search/search_k10/50pct_deleted
+                        time:   [180.52 µs 180.64 µs 180.77 µs]
+                        change: [+0.5309% +0.6583% +0.7838%] (p = 0.00 < 0.05)
+                        Change within noise threshold.
+Found 5 outliers among 100 measurements (5.00%)
+  1 (1.00%) low mild
+  3 (3.00%) high mild
+  1 (1.00%) high severe
+

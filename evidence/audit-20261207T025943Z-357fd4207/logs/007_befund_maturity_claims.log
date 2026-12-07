@@ -1,0 +1,7 @@
+# befund_maturity_claims
+stable=9 beta=8 Eintraege ohne Crate=0
+
+stable: ['contextra', 'contextra-checkpoint', 'contextra-graph', 'contextra-ports', 'contextra-rank', 'contextra-sys', 'contextra-testkit', 'contextra-types', 'contextra-bench']
+beta: ['contextra-crypto', 'contextra-engine', 'contextra-mcp', 'contextra-simd', 'contextra-store', 'contextra-sync', 'contextra-text', 'contextra-vector']
+in capabilities.toml, aber kein Mitglied: []
+Mitglied ohne Eintrag: ['contextra-arch-tests']

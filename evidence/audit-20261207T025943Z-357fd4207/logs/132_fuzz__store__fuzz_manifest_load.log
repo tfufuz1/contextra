@@ -1,0 +1,225 @@
+$ cargo +nightly fuzz run fuzz_manifest_load -- -max_total_time=120
+# cwd=/home/freddy/Projekte/contextra/crates/contextra-store
+# env+={}
+# wiederholungen=1
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+   --> /home/freddy/Projekte/contextra/crates/contextra-crypto/src/crypto.rs:236:14
+    |
+236 |             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |val| {
+    |              ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+236 -             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |val| {
+236 +             .try_update(Ordering::Relaxed, Ordering::Relaxed, |val| {
+    |
+
+warning: `contextra-crypto` (lib) generated 1 warning (run `cargo fix --lib -p contextra-crypto` to apply 1 suggestion)
+warning: use of deprecated method `contextra_sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency
+   --> /home/freddy/Projekte/contextra/crates/contextra-store/src/memtable.rs:473:14
+    |
+473 |             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |v| {
+    |              ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+473 -             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |v| {
+473 +             .try_update(Ordering::AcqRel, Ordering::Acquire, |v| {
+    |
+
+warning: `contextra-store` (lib) generated 1 warning (run `cargo fix --lib -p contextra-store` to apply 1 suggestion)
+   Compiling contextra-store-fuzz v0.0.0 (/home/freddy/Projekte/contextra/crates/contextra-store/fuzz)
+    Finished `release` profile [optimized + debuginfo] target(s) in 2.32s
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+   --> /home/freddy/Projekte/contextra/crates/contextra-crypto/src/crypto.rs:236:14
+    |
+236 |             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |val| {
+    |              ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+236 -             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |val| {
+236 +             .try_update(Ordering::Relaxed, Ordering::Relaxed, |val| {
+    |
+
+warning: `contextra-crypto` (lib) generated 1 warning (run `cargo fix --lib -p contextra-crypto` to apply 1 suggestion)
+warning: use of deprecated method `contextra_sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency
+   --> /home/freddy/Projekte/contextra/crates/contextra-store/src/memtable.rs:473:14
+    |
+473 |             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |v| {
+    |              ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+473 -             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |v| {
+473 +             .try_update(Ordering::AcqRel, Ordering::Acquire, |v| {
+    |
+
+warning: `contextra-store` (lib) generated 1 warning (run `cargo fix --lib -p contextra-store` to apply 1 suggestion)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.09s
+     Running `fuzz/target/x86_64-unknown-linux-gnu/release/fuzz_manifest_load -artifact_prefix=/home/freddy/Projekte/contextra/crates/contextra-store/fuzz/artifacts/fuzz_manifest_load/ -max_total_time=120 /home/freddy/Projekte/contextra/crates/contextra-store/fuzz/corpus/fuzz_manifest_load`
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 1997578320
+INFO: Loaded 1 modules   (23084 inline 8-bit counters): 23084 [0x55de5e6fa1f0, 0x55de5e6ffc1c), 
+INFO: Loaded 1 PC tables (23084 PCs): 23084 [0x55de5e6ffc20,0x55de5e759ee0), 
+INFO:      120 files found in /home/freddy/Projekte/contextra/crates/contextra-store/fuzz/corpus/fuzz_manifest_load
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: seed corpus: files: 120 min: 1b max: 150b total: 2480b rss: 40Mb
+#122	INITED cov: 1555 ft: 1678 corp: 70/1749b exec/s: 0 rss: 53Mb
+#132	NEW    cov: 1574 ft: 1712 corp: 71/1873b lim: 129 exec/s: 0 rss: 53Mb L: 124/129 MS: 5 CrossOver-InsertByte-InsertRepeatedBytes-InsertRepeatedBytes-InsertByte-
+#305	NEW    cov: 1574 ft: 1716 corp: 72/1902b lim: 129 exec/s: 0 rss: 63Mb L: 29/129 MS: 3 InsertByte-InsertRepeatedBytes-ChangeBit-
+	NEW_FUNC[1/1]: 0x55de5e53e0b0  (/home/freddy/Projekte/contextra/crates/contextra-store/fuzz/target/x86_64-unknown-linux-gnu/release/fuzz_manifest_load+0x3230b0) (BuildId: 36d9cd11126020dd67d65f13bab6f1db3495cf0e)
+#325	NEW    cov: 1579 ft: 1721 corp: 73/1926b lim: 129 exec/s: 0 rss: 64Mb L: 24/129 MS: 5 ChangeBit-CopyPart-ChangeByte-CMP-EraseBytes- DE: "\377\377\377\377\377\377\377\377"-
+#337	NEW    cov: 1579 ft: 1723 corp: 74/1988b lim: 129 exec/s: 0 rss: 65Mb L: 62/129 MS: 2 ChangeBinInt-CopyPart-
+#379	NEW    cov: 1579 ft: 1724 corp: 75/2091b lim: 129 exec/s: 0 rss: 66Mb L: 103/129 MS: 2 InsertByte-InsertRepeatedBytes-
+#398	REDUCE cov: 1579 ft: 1724 corp: 75/2087b lim: 129 exec/s: 0 rss: 67Mb L: 125/125 MS: 4 EraseBytes-CopyPart-CrossOver-InsertRepeatedBytes-
+#405	NEW    cov: 1581 ft: 1726 corp: 76/2177b lim: 129 exec/s: 0 rss: 67Mb L: 90/125 MS: 2 CrossOver-InsertRepeatedBytes-
+#440	NEW    cov: 1583 ft: 1729 corp: 77/2302b lim: 129 exec/s: 0 rss: 69Mb L: 125/125 MS: 5 InsertRepeatedBytes-ShuffleBytes-PersAutoDict-EraseBytes-PersAutoDict- DE: "\377\377\377\377\377\377\377\377"-"\377\377\377\377\377\377\377\377"-
+#441	NEW    cov: 1583 ft: 1730 corp: 78/2423b lim: 129 exec/s: 0 rss: 69Mb L: 121/125 MS: 1 InsertRepeatedBytes-
+#509	NEW    cov: 1583 ft: 1737 corp: 79/2444b lim: 129 exec/s: 0 rss: 72Mb L: 21/125 MS: 3 EraseBytes-ChangeByte-InsertByte-
+	NEW_FUNC[1/1]: 0x55de5e45e090  (/home/freddy/Projekte/contextra/crates/contextra-store/fuzz/target/x86_64-unknown-linux-gnu/release/fuzz_manifest_load+0x243090) (BuildId: 36d9cd11126020dd67d65f13bab6f1db3495cf0e)
+#731	NEW    cov: 1610 ft: 1879 corp: 80/2453b lim: 129 exec/s: 0 rss: 82Mb L: 9/125 MS: 1 ShuffleBytes-
+#752	REDUCE cov: 1610 ft: 1879 corp: 80/2452b lim: 129 exec/s: 0 rss: 83Mb L: 29/125 MS: 1 EraseBytes-
+#770	NEW    cov: 1610 ft: 1881 corp: 81/2464b lim: 129 exec/s: 0 rss: 84Mb L: 12/125 MS: 3 CMP-ChangeByte-ChangeBinInt- DE: "\000\312\232;"-
+#925	NEW    cov: 1611 ft: 1883 corp: 82/2506b lim: 129 exec/s: 0 rss: 91Mb L: 42/125 MS: 5 PersAutoDict-InsertByte-ShuffleBytes-InsertByte-ShuffleBytes- DE: "\377\377\377\377\377\377\377\377"-
+#1096	NEW    cov: 1611 ft: 1885 corp: 83/2515b lim: 129 exec/s: 1096 rss: 98Mb L: 9/125 MS: 1 ChangeBit-
+#1477	NEW    cov: 1613 ft: 1901 corp: 84/2537b lim: 129 exec/s: 1477 rss: 115Mb L: 22/125 MS: 1 ChangeByte-
+#1491	NEW    cov: 1614 ft: 1902 corp: 85/2625b lim: 129 exec/s: 1491 rss: 116Mb L: 88/125 MS: 4 ChangeBinInt-InsertRepeatedBytes-EraseBytes-CrossOver-
+#1521	NEW    cov: 1615 ft: 1903 corp: 86/2652b lim: 129 exec/s: 1521 rss: 117Mb L: 27/125 MS: 5 ChangeByte-CrossOver-InsertByte-ChangeBinInt-EraseBytes-
+#1630	NEW    cov: 1616 ft: 1904 corp: 87/2724b lim: 129 exec/s: 1630 rss: 122Mb L: 72/125 MS: 4 ChangeBinInt-ChangeBit-ChangeByte-EraseBytes-
+#1805	NEW    cov: 1616 ft: 1905 corp: 88/2783b lim: 129 exec/s: 1805 rss: 130Mb L: 59/125 MS: 5 InsertByte-PersAutoDict-InsertRepeatedBytes-ShuffleBytes-ChangeBinInt- DE: "\000\312\232;"-
+#2018	NEW    cov: 1617 ft: 1906 corp: 89/2828b lim: 129 exec/s: 2018 rss: 139Mb L: 45/125 MS: 3 InsertRepeatedBytes-CrossOver-ChangeByte-
+#2738	REDUCE cov: 1617 ft: 1906 corp: 89/2819b lim: 136 exec/s: 1369 rss: 170Mb L: 94/125 MS: 5 PersAutoDict-CopyPart-CMP-ChangeBit-CrossOver- DE: "\377\377\377\377\377\377\377\377"-"\001\000\000\000\000\000\000\002"-
+#2856	REDUCE cov: 1617 ft: 1908 corp: 90/2893b lim: 136 exec/s: 1428 rss: 176Mb L: 74/125 MS: 3 EraseBytes-InsertByte-ChangeBit-
+#3324	NEW    cov: 1617 ft: 1909 corp: 91/2933b lim: 136 exec/s: 1662 rss: 196Mb L: 40/125 MS: 3 ShuffleBytes-ChangeBit-EraseBytes-
+#4096	pulse  cov: 1617 ft: 1909 corp: 91/2933b lim: 143 exec/s: 1365 rss: 230Mb
+	NEW_FUNC[1/1]: 0x55de5e45e020  (/home/freddy/Projekte/contextra/crates/contextra-store/fuzz/target/x86_64-unknown-linux-gnu/release/fuzz_manifest_load+0x243020) (BuildId: 36d9cd11126020dd67d65f13bab6f1db3495cf0e)
+#4521	NEW    cov: 1624 ft: 1929 corp: 92/3039b lim: 143 exec/s: 1507 rss: 231Mb L: 106/125 MS: 2 InsertRepeatedBytes-CrossOver-
+#4860	REDUCE cov: 1624 ft: 1929 corp: 92/3036b lim: 143 exec/s: 1215 rss: 232Mb L: 8/125 MS: 4 ChangeByte-InsertRepeatedBytes-CrossOver-ChangeBit-
+#4911	NEW    cov: 1625 ft: 1930 corp: 93/3060b lim: 143 exec/s: 1227 rss: 232Mb L: 24/125 MS: 1 ChangeBit-
+#5135	REDUCE cov: 1625 ft: 1930 corp: 93/3054b lim: 143 exec/s: 1283 rss: 232Mb L: 103/125 MS: 4 EraseBytes-ShuffleBytes-ChangeBit-InsertRepeatedBytes-
+#5947	REDUCE cov: 1625 ft: 1930 corp: 93/3053b lim: 150 exec/s: 1486 rss: 232Mb L: 68/125 MS: 2 InsertByte-EraseBytes-
+	NEW_FUNC[1/1]: 0x55de5e45dfb0  (/home/freddy/Projekte/contextra/crates/contextra-store/fuzz/target/x86_64-unknown-linux-gnu/release/fuzz_manifest_load+0x242fb0) (BuildId: 36d9cd11126020dd67d65f13bab6f1db3495cf0e)
+#5999	NEW    cov: 1628 ft: 1933 corp: 94/3086b lim: 150 exec/s: 1499 rss: 232Mb L: 33/125 MS: 2 InsertRepeatedBytes-ShuffleBytes-
+#6081	NEW    cov: 1628 ft: 1934 corp: 95/3135b lim: 150 exec/s: 1520 rss: 232Mb L: 49/125 MS: 2 InsertByte-CMP- DE: "\022\203\022\006"-
+#6128	NEW    cov: 1629 ft: 1935 corp: 96/3249b lim: 150 exec/s: 1532 rss: 233Mb L: 114/125 MS: 2 ChangeByte-PersAutoDict- DE: "\001\000\000\000\000\000\000\002"-
+#6752	NEW    cov: 1630 ft: 1936 corp: 97/3330b lim: 150 exec/s: 1350 rss: 233Mb L: 81/125 MS: 4 ChangeBit-ChangeBit-ChangeBit-InsertRepeatedBytes-
+#7234	REDUCE cov: 1630 ft: 1936 corp: 97/3305b lim: 150 exec/s: 1446 rss: 233Mb L: 37/125 MS: 2 ChangeBit-EraseBytes-
+#8192	pulse  cov: 1630 ft: 1936 corp: 97/3305b lim: 157 exec/s: 1365 rss: 233Mb
+#8350	REDUCE cov: 1630 ft: 1936 corp: 97/3304b lim: 157 exec/s: 1391 rss: 233Mb L: 2/125 MS: 1 EraseBytes-
+	NEW_FUNC[1/2]: 0x55de5e4d30f0  (/home/freddy/Projekte/contextra/crates/contextra-store/fuzz/target/x86_64-unknown-linux-gnu/release/fuzz_manifest_load+0x2b80f0) (BuildId: 36d9cd11126020dd67d65f13bab6f1db3495cf0e)
+	NEW_FUNC[2/2]: 0x55de5e4eb130  (/home/freddy/Projekte/contextra/crates/contextra-store/fuzz/target/x86_64-unknown-linux-gnu/release/fuzz_manifest_load+0x2d0130) (BuildId: 36d9cd11126020dd67d65f13bab6f1db3495cf0e)
+#8740	NEW    cov: 1642 ft: 1965 corp: 98/3380b lim: 157 exec/s: 1456 rss: 233Mb L: 76/125 MS: 5 InsertRepeatedBytes-EraseBytes-ChangeByte-CrossOver-ChangeBit-
+#8767	REDUCE cov: 1642 ft: 1965 corp: 98/3379b lim: 157 exec/s: 1461 rss: 233Mb L: 53/125 MS: 2 ChangeBit-EraseBytes-
+#9388	REDUCE cov: 1642 ft: 1965 corp: 98/3362b lim: 157 exec/s: 1341 rss: 233Mb L: 97/125 MS: 1 EraseBytes-
+#9393	NEW    cov: 1644 ft: 1969 corp: 99/3519b lim: 157 exec/s: 1341 rss: 233Mb L: 157/157 MS: 5 CMP-InsertRepeatedBytes-CopyPart-CopyPart-ChangeBit- DE: "\377\377\377\377\377\377\377\377"-
+#9653	NEW    cov: 1645 ft: 1971 corp: 100/3544b lim: 157 exec/s: 1379 rss: 233Mb L: 25/157 MS: 5 ShuffleBytes-PersAutoDict-ChangeBinInt-CrossOver-EraseBytes- DE: "\001\000\000\000\000\000\000\002"-
+#9911	REDUCE cov: 1645 ft: 1971 corp: 100/3543b lim: 157 exec/s: 1415 rss: 233Mb L: 67/157 MS: 3 ChangeBit-EraseBytes-InsertByte-
+#10212	REDUCE cov: 1645 ft: 1971 corp: 100/3542b lim: 157 exec/s: 1458 rss: 233Mb L: 45/157 MS: 1 EraseBytes-
+#10621	REDUCE cov: 1645 ft: 1971 corp: 100/3503b lim: 157 exec/s: 1327 rss: 233Mb L: 58/157 MS: 4 PersAutoDict-ChangeByte-ChangeByte-EraseBytes- DE: "\000\312\232;"-
+#11166	NEW    cov: 1645 ft: 1972 corp: 101/3580b lim: 157 exec/s: 1395 rss: 233Mb L: 77/157 MS: 5 ChangeBinInt-CrossOver-ShuffleBytes-CrossOver-InsertRepeatedBytes-
+#13299	NEW    cov: 1645 ft: 1974 corp: 102/3601b lim: 178 exec/s: 1329 rss: 234Mb L: 21/157 MS: 3 CrossOver-PersAutoDict-EraseBytes- DE: "\000\312\232;"-
+#13629	NEW    cov: 1646 ft: 1975 corp: 103/3655b lim: 178 exec/s: 1362 rss: 234Mb L: 54/157 MS: 5 CopyPart-InsertByte-CrossOver-CopyPart-CopyPart-
+#13880	NEW    cov: 1646 ft: 1977 corp: 104/3715b lim: 178 exec/s: 1388 rss: 234Mb L: 60/157 MS: 1 InsertRepeatedBytes-
+#16146	NEW    cov: 1647 ft: 1978 corp: 105/3725b lim: 199 exec/s: 1345 rss: 235Mb L: 10/157 MS: 1 ChangeByte-
+#16384	pulse  cov: 1647 ft: 1978 corp: 105/3725b lim: 199 exec/s: 1365 rss: 235Mb
+#16802	REDUCE cov: 1647 ft: 1978 corp: 105/3724b lim: 199 exec/s: 1292 rss: 235Mb L: 6/157 MS: 1 EraseBytes-
+	NEW_FUNC[1/1]: 0x55de5e53d790  (/home/freddy/Projekte/contextra/crates/contextra-store/fuzz/target/x86_64-unknown-linux-gnu/release/fuzz_manifest_load+0x322790) (BuildId: 36d9cd11126020dd67d65f13bab6f1db3495cf0e)
+#17032	NEW    cov: 1654 ft: 1985 corp: 106/3923b lim: 199 exec/s: 1310 rss: 235Mb L: 199/199 MS: 5 CopyPart-InsertRepeatedBytes-PersAutoDict-InsertRepeatedBytes-CopyPart- DE: "\000\312\232;"-
+#17278	REDUCE cov: 1654 ft: 1985 corp: 106/3921b lim: 199 exec/s: 1329 rss: 235Mb L: 2/199 MS: 1 EraseBytes-
+#18661	REDUCE cov: 1654 ft: 1985 corp: 106/3920b lim: 206 exec/s: 1332 rss: 236Mb L: 17/199 MS: 3 ShuffleBytes-CrossOver-EraseBytes-
+#19046	REDUCE cov: 1654 ft: 1985 corp: 106/3918b lim: 206 exec/s: 1360 rss: 236Mb L: 123/199 MS: 5 ChangeBit-InsertByte-CrossOver-InsertRepeatedBytes-EraseBytes-
+#19579	NEW    cov: 1656 ft: 1987 corp: 107/3936b lim: 206 exec/s: 1305 rss: 236Mb L: 18/199 MS: 3 CMP-CopyPart-PersAutoDict- DE: "\"\340\"j"-"\001\000\000\000\000\000\000\002"-
+#19905	NEW    cov: 1659 ft: 1990 corp: 108/3981b lim: 206 exec/s: 1327 rss: 236Mb L: 45/199 MS: 1 ChangeASCIIInt-
+#20303	NEW    cov: 1659 ft: 1993 corp: 109/4185b lim: 206 exec/s: 1353 rss: 236Mb L: 204/204 MS: 3 CMP-PersAutoDict-InsertRepeatedBytes- DE: "\027\000\000\000\000\000\000\000"-"\022\203\022\006"-
+#21525	REDUCE cov: 1659 ft: 1993 corp: 109/4182b lim: 213 exec/s: 1345 rss: 236Mb L: 37/204 MS: 2 ShuffleBytes-EraseBytes-
+#26097	REDUCE cov: 1659 ft: 1993 corp: 109/4181b lim: 255 exec/s: 1304 rss: 238Mb L: 16/204 MS: 2 InsertByte-EraseBytes-
+#27473	REDUCE cov: 1660 ft: 1994 corp: 110/4218b lim: 262 exec/s: 1308 rss: 238Mb L: 37/204 MS: 1 ChangeBinInt-
+#32221	NEW    cov: 1660 ft: 2007 corp: 111/4341b lim: 302 exec/s: 1342 rss: 240Mb L: 123/204 MS: 3 InsertRepeatedBytes-ChangeByte-PersAutoDict- DE: "\027\000\000\000\000\000\000\000"-
+#32503	NEW    cov: 1660 ft: 2008 corp: 112/4425b lim: 302 exec/s: 1354 rss: 240Mb L: 84/204 MS: 2 CrossOver-EraseBytes-
+#32768	pulse  cov: 1660 ft: 2008 corp: 112/4425b lim: 302 exec/s: 1310 rss: 240Mb
+#35489	REDUCE cov: 1660 ft: 2008 corp: 112/4424b lim: 326 exec/s: 1314 rss: 241Mb L: 1/204 MS: 1 EraseBytes-
+#38085	REDUCE cov: 1660 ft: 2008 corp: 112/4423b lim: 350 exec/s: 1313 rss: 241Mb L: 1/204 MS: 1 EraseBytes-
+#40516	REDUCE cov: 1660 ft: 2008 corp: 112/4407b lim: 374 exec/s: 1306 rss: 242Mb L: 42/204 MS: 1 EraseBytes-
+#41323	REDUCE cov: 1660 ft: 2008 corp: 112/4405b lim: 382 exec/s: 1333 rss: 242Mb L: 35/204 MS: 2 ChangeBinInt-EraseBytes-
+#41433	NEW    cov: 1663 ft: 2011 corp: 113/4628b lim: 382 exec/s: 1336 rss: 242Mb L: 223/223 MS: 5 ChangeBit-CMP-InsertRepeatedBytes-CrossOver-InsertRepeatedBytes- DE: "\000\000\000\000\000\000\000\001"-
+#42067	NEW    cov: 1665 ft: 2016 corp: 114/4663b lim: 382 exec/s: 1314 rss: 243Mb L: 35/223 MS: 4 ShuffleBytes-CrossOver-ChangeBinInt-CopyPart-
+#43012	REDUCE cov: 1665 ft: 2016 corp: 114/4660b lim: 390 exec/s: 1344 rss: 243Mb L: 201/223 MS: 5 InsertRepeatedBytes-ShuffleBytes-CrossOver-ChangeBinInt-InsertRepeatedBytes-
+#44360	REDUCE cov: 1665 ft: 2016 corp: 114/4652b lim: 398 exec/s: 1344 rss: 244Mb L: 215/215 MS: 3 CopyPart-ChangeBinInt-EraseBytes-
+#46720	REDUCE cov: 1665 ft: 2016 corp: 114/4651b lim: 414 exec/s: 1334 rss: 244Mb L: 214/214 MS: 5 PersAutoDict-PersAutoDict-ChangeBit-EraseBytes-InsertRepeatedBytes- DE: "\022\203\022\006"-"\001\000\000\000\000\000\000\002"-
+#47813	NEW    cov: 1667 ft: 2179 corp: 115/4671b lim: 422 exec/s: 1328 rss: 244Mb L: 20/214 MS: 3 EraseBytes-ShuffleBytes-EraseBytes-
+#48772	REDUCE cov: 1669 ft: 2181 corp: 116/4885b lim: 430 exec/s: 1318 rss: 245Mb L: 214/214 MS: 4 PersAutoDict-CopyPart-ChangeByte-ChangeByte- DE: "\"\340\"j"-
+#48902	REDUCE cov: 1669 ft: 2181 corp: 116/4877b lim: 430 exec/s: 1321 rss: 245Mb L: 206/214 MS: 5 EraseBytes-ChangeBinInt-ChangeByte-InsertRepeatedBytes-EraseBytes-
+#49704	REDUCE cov: 1669 ft: 2181 corp: 116/4874b lim: 430 exec/s: 1308 rss: 245Mb L: 80/214 MS: 2 ChangeBit-EraseBytes-
+#51859	REDUCE cov: 1669 ft: 2184 corp: 117/5053b lim: 446 exec/s: 1329 rss: 246Mb L: 179/214 MS: 5 ChangeBit-ShuffleBytes-ShuffleBytes-ChangeBinInt-EraseBytes-
+#52693	NEW    cov: 1669 ft: 2186 corp: 118/5211b lim: 454 exec/s: 1317 rss: 246Mb L: 158/214 MS: 4 ChangeBinInt-CrossOver-InsertRepeatedBytes-CopyPart-
+#54050	REDUCE cov: 1669 ft: 2186 corp: 118/5210b lim: 462 exec/s: 1318 rss: 246Mb L: 122/214 MS: 2 InsertRepeatedBytes-EraseBytes-
+#54328	REDUCE cov: 1669 ft: 2186 corp: 118/5209b lim: 462 exec/s: 1325 rss: 246Mb L: 1/214 MS: 3 ChangeByte-EraseBytes-CopyPart-
+#58759	NEW    cov: 1670 ft: 2187 corp: 119/5219b lim: 502 exec/s: 1335 rss: 247Mb L: 10/214 MS: 1 InsertByte-
+#58760	REDUCE cov: 1671 ft: 2188 corp: 120/5224b lim: 502 exec/s: 1335 rss: 247Mb L: 5/214 MS: 1 EraseBytes-
+#60284	REDUCE cov: 1671 ft: 2188 corp: 120/5223b lim: 510 exec/s: 1310 rss: 247Mb L: 93/214 MS: 4 InsertByte-EraseBytes-CopyPart-InsertByte-
+#60522	REDUCE cov: 1671 ft: 2188 corp: 120/5210b lim: 510 exec/s: 1315 rss: 247Mb L: 16/214 MS: 3 ShuffleBytes-InsertByte-EraseBytes-
+#60662	NEW    cov: 1675 ft: 2193 corp: 121/5288b lim: 510 exec/s: 1318 rss: 247Mb L: 78/214 MS: 5 CopyPart-InsertRepeatedBytes-CrossOver-CMP-ChangeByte- DE: "\377\377\377\377\377\377\377\003"-
+#62518	REDUCE cov: 1677 ft: 2195 corp: 122/5411b lim: 527 exec/s: 1330 rss: 248Mb L: 123/214 MS: 1 InsertRepeatedBytes-
+#62565	REDUCE cov: 1677 ft: 2195 corp: 122/5410b lim: 527 exec/s: 1331 rss: 248Mb L: 10/214 MS: 2 CrossOver-EraseBytes-
+#63182	REDUCE cov: 1677 ft: 2195 corp: 122/5399b lim: 527 exec/s: 1316 rss: 249Mb L: 195/214 MS: 2 ChangeBit-EraseBytes-
+#63380	REDUCE cov: 1677 ft: 2195 corp: 122/5398b lim: 527 exec/s: 1320 rss: 249Mb L: 9/214 MS: 3 ShuffleBytes-InsertByte-EraseBytes-
+#63474	REDUCE cov: 1677 ft: 2195 corp: 122/5392b lim: 527 exec/s: 1322 rss: 249Mb L: 189/214 MS: 4 InsertByte-ChangeByte-CopyPart-EraseBytes-
+#65136	REDUCE cov: 1677 ft: 2195 corp: 122/5387b lim: 536 exec/s: 1329 rss: 249Mb L: 209/209 MS: 2 ChangeBit-EraseBytes-
+#65227	REDUCE cov: 1677 ft: 2195 corp: 122/5386b lim: 536 exec/s: 1331 rss: 249Mb L: 50/209 MS: 1 EraseBytes-
+#65536	pulse  cov: 1677 ft: 2195 corp: 122/5386b lim: 536 exec/s: 1310 rss: 249Mb
+#66286	REDUCE cov: 1677 ft: 2195 corp: 122/5383b lim: 545 exec/s: 1325 rss: 249Mb L: 13/209 MS: 4 EraseBytes-ChangeByte-ChangeBinInt-CMP- DE: "\003\000\000\000\000\000\000\000"-
+#66659	REDUCE cov: 1677 ft: 2195 corp: 122/5381b lim: 545 exec/s: 1307 rss: 249Mb L: 207/207 MS: 3 EraseBytes-PersAutoDict-InsertRepeatedBytes- DE: "\000\000\000\000\000\000\000\001"-
+#69456	REDUCE cov: 1677 ft: 2195 corp: 122/5379b lim: 572 exec/s: 1310 rss: 250Mb L: 205/205 MS: 2 ShuffleBytes-EraseBytes-
+#71432	REDUCE cov: 1677 ft: 2195 corp: 122/5377b lim: 590 exec/s: 1322 rss: 251Mb L: 43/205 MS: 1 EraseBytes-
+#74120	REDUCE cov: 1677 ft: 2195 corp: 122/5375b lim: 608 exec/s: 1323 rss: 251Mb L: 11/205 MS: 3 InsertByte-EraseBytes-InsertByte-
+#74956	REDUCE cov: 1677 ft: 2195 corp: 122/5372b lim: 608 exec/s: 1315 rss: 251Mb L: 50/205 MS: 1 EraseBytes-
+#81805	REDUCE cov: 1677 ft: 2195 corp: 122/5356b lim: 671 exec/s: 1319 rss: 252Mb L: 65/205 MS: 4 EraseBytes-PersAutoDict-ChangeByte-ChangeBinInt- DE: "\377\377\377\377\377\377\377\003"-
+#84566	REDUCE cov: 1677 ft: 2195 corp: 122/5354b lim: 698 exec/s: 1321 rss: 253Mb L: 199/205 MS: 1 EraseBytes-
+	NEW_FUNC[1/1]: 0x55de5e53cf20  (/home/freddy/Projekte/contextra/crates/contextra-store/fuzz/target/x86_64-unknown-linux-gnu/release/fuzz_manifest_load+0x321f20) (BuildId: 36d9cd11126020dd67d65f13bab6f1db3495cf0e)
+#85553	NEW    cov: 1699 ft: 2217 corp: 123/5388b lim: 707 exec/s: 1316 rss: 253Mb L: 34/205 MS: 2 InsertRepeatedBytes-EraseBytes-
+#86021	REDUCE cov: 1699 ft: 2217 corp: 123/5381b lim: 707 exec/s: 1323 rss: 253Mb L: 182/205 MS: 3 ChangeBinInt-EraseBytes-InsertRepeatedBytes-
+#92270	REDUCE cov: 1699 ft: 2219 corp: 124/5585b lim: 761 exec/s: 1318 rss: 255Mb L: 204/205 MS: 4 ChangeBit-InsertByte-CrossOver-EraseBytes-
+#92470	REDUCE cov: 1699 ft: 2219 corp: 124/5582b lim: 761 exec/s: 1321 rss: 255Mb L: 8/205 MS: 5 ChangeBit-PersAutoDict-CMP-EraseBytes-EraseBytes- DE: "\377\377\377\377\377\377\377\377"-"\001\000\000\000\000\000\000\000"-
+#93526	REDUCE cov: 1699 ft: 2219 corp: 124/5567b lim: 770 exec/s: 1317 rss: 255Mb L: 184/205 MS: 1 CrossOver-
+#99179	NEW    cov: 1700 ft: 2232 corp: 125/5646b lim: 824 exec/s: 1304 rss: 257Mb L: 79/205 MS: 3 CMP-InsertRepeatedBytes-InsertRepeatedBytes- DE: "\004\377\377\377"-
+#100698	REDUCE cov: 1700 ft: 2232 corp: 125/5645b lim: 833 exec/s: 1307 rss: 257Mb L: 49/205 MS: 4 PersAutoDict-ShuffleBytes-EraseBytes-PersAutoDict- DE: "\"\340\"j"-"\000\312\232;"-
+#113274	REDUCE cov: 1700 ft: 2232 corp: 125/5643b lim: 950 exec/s: 1302 rss: 260Mb L: 180/205 MS: 1 CrossOver-
+#113760	REDUCE cov: 1700 ft: 2232 corp: 125/5642b lim: 950 exec/s: 1307 rss: 260Mb L: 7/205 MS: 1 EraseBytes-
+#119469	NEW    cov: 1701 ft: 2233 corp: 126/5754b lim: 1004 exec/s: 1298 rss: 261Mb L: 112/205 MS: 4 InsertRepeatedBytes-ChangeByte-ChangeByte-EraseBytes-
+#119822	REDUCE cov: 1701 ft: 2233 corp: 126/5744b lim: 1004 exec/s: 1302 rss: 261Mb L: 12/205 MS: 3 CMP-EraseBytes-CopyPart- DE: "\000="-
+#124503	REDUCE cov: 1701 ft: 2233 corp: 126/5739b lim: 1041 exec/s: 1310 rss: 262Mb L: 179/205 MS: 1 EraseBytes-
+#127035	NEW    cov: 1706 ft: 2238 corp: 127/5740b lim: 1061 exec/s: 1309 rss: 262Mb L: 1/205 MS: 2 ChangeByte-ShuffleBytes-
+#127090	NEW    cov: 1706 ft: 2239 corp: 128/5863b lim: 1061 exec/s: 1296 rss: 262Mb L: 123/205 MS: 5 InsertRepeatedBytes-ShuffleBytes-InsertByte-ChangeByte-CrossOver-
+#128660	REDUCE cov: 1706 ft: 2239 corp: 128/5862b lim: 1071 exec/s: 1299 rss: 263Mb L: 6/205 MS: 5 ChangeBinInt-ChangeASCIIInt-ChangeByte-EraseBytes-ChangeBit-
+#131072	pulse  cov: 1706 ft: 2239 corp: 128/5862b lim: 1091 exec/s: 1297 rss: 264Mb
+#139313	NEW    cov: 1711 ft: 2244 corp: 129/5958b lim: 1171 exec/s: 1301 rss: 265Mb L: 96/205 MS: 3 InsertRepeatedBytes-ChangeByte-CMP- DE: "\233\257B`"-
+#147990	REDUCE cov: 1711 ft: 2244 corp: 129/5955b lim: 1251 exec/s: 1298 rss: 267Mb L: 39/205 MS: 2 CMP-EraseBytes- DE: "\000\000\000\000\000\000\000\004"-
+	NEW_FUNC[1/1]: 0x55de5e494500  (/home/freddy/Projekte/contextra/crates/contextra-store/fuzz/target/x86_64-unknown-linux-gnu/release/fuzz_manifest_load+0x279500) (BuildId: 36d9cd11126020dd67d65f13bab6f1db3495cf0e)
+#152307	NEW    cov: 1715 ft: 2248 corp: 130/6083b lim: 1291 exec/s: 1301 rss: 268Mb L: 128/205 MS: 2 CrossOver-CMP- DE: "CMAN"-
+#153508	REDUCE cov: 1715 ft: 2248 corp: 130/6062b lim: 1301 exec/s: 1300 rss: 268Mb L: 107/205 MS: 1 EraseBytes-
+#154636	REDUCE cov: 1715 ft: 2248 corp: 130/6045b lim: 1311 exec/s: 1299 rss: 269Mb L: 90/205 MS: 3 ShuffleBytes-PersAutoDict-EraseBytes- DE: "\001\000\000\000\000\000\000\002"-
+#156596	DONE   cov: 1715 ft: 2248 corp: 130/6045b lim: 1321 exec/s: 1294 rss: 269Mb
+###### Recommended dictionary. ######
+"\377\377\377\377\377\377\377\377" # Uses: 1884
+"\000\312\232;" # Uses: 1916
+"\001\000\000\000\000\000\000\002" # Uses: 1787
+"\022\203\022\006" # Uses: 1700
+"\"\340\"j" # Uses: 1442
+"\027\000\000\000\000\000\000\000" # Uses: 1324
+"\000\000\000\000\000\000\000\001" # Uses: 1007
+"\377\377\377\377\377\377\377\003" # Uses: 818
+"\003\000\000\000\000\000\000\000" # Uses: 732
+"\001\000\000\000\000\000\000\000" # Uses: 439
+"\004\377\377\377" # Uses: 423
+"\000=" # Uses: 265
+"\233\257B`" # Uses: 105
+"\000\000\000\000\000\000\000\004" # Uses: 50
+"CMAN" # Uses: 22
+###### End of recommended dictionary. ######
+Done 156596 runs in 121 second(s)

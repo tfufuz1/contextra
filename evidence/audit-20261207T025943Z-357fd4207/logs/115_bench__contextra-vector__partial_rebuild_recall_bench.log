@@ -1,0 +1,162 @@
+$ cargo bench -p contextra-vector --bench partial_rebuild_recall_bench --locked --features partial-index-rebuild --
+# cwd=/home/freddy/Projekte/contextra
+# env+={'CRITERION_HOME': '/home/freddy/Projekte/contextra/evidence/audit-20261207T025943Z-357fd4207/criterion'}
+# wiederholungen=3
+
+
+##### Lauf 1/3
+   Compiling contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+    Finished `bench` profile [optimized] target(s) in 51.51s
+     Running benches/partial_rebuild_recall_bench.rs (target/release/deps/partial_rebuild_recall_bench-939de8411f80e0a3)
+Gnuplot not found, using plotters backend
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/0pct_deleted
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/0pct_deleted: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 52.6s.
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/0pct_deleted: Collecting 10 samples in estimated 52.609 s (10 iterations)
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/0pct_deleted: Analyzing
+Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/0pct_deleted
+                        time:   [22.954 ms 23.855 ms 25.206 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+[partial_rebuild_recall_bench] deleted=0% | without_rebuild=0.6260 | with_rebuild=0.6260 | delta=+0.0000
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/10pct_deleted
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/10pct_deleted: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 62.8s.
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/10pct_deleted: Collecting 10 samples in estimated 62.757 s (10 iterations)
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/10pct_deleted: Analyzing
+Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/10pct_deleted
+                        time:   [763.55 ms 764.45 ms 765.43 ms]
+[partial_rebuild_recall_bench] deleted=10% | without_rebuild=0.6060 | with_rebuild=0.6800 | delta=+0.0740
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/30pct_deleted
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/30pct_deleted: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 62.8s.
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/30pct_deleted: Collecting 10 samples in estimated 62.794 s (10 iterations)
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/30pct_deleted: Analyzing
+Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/30pct_deleted
+                        time:   [643.85 ms 654.03 ms 663.87 ms]
+[partial_rebuild_recall_bench] deleted=30% | without_rebuild=0.5940 | with_rebuild=0.7060 | delta=+0.1120
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/50pct_deleted
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/50pct_deleted: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 60.5s.
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/50pct_deleted: Collecting 10 samples in estimated 60.503 s (10 iterations)
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/50pct_deleted: Analyzing
+Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/50pct_deleted
+                        time:   [421.70 ms 427.19 ms 431.77 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) low mild
+[partial_rebuild_recall_bench] deleted=50% | without_rebuild=0.5480 | with_rebuild=0.7500 | delta=+0.2020
+
+
+##### Lauf 2/3
+    Finished `bench` profile [optimized] target(s) in 0.26s
+     Running benches/partial_rebuild_recall_bench.rs (target/release/deps/partial_rebuild_recall_bench-939de8411f80e0a3)
+Gnuplot not found, using plotters backend
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/0pct_deleted
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/0pct_deleted: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 52.8s.
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/0pct_deleted: Collecting 10 samples in estimated 52.811 s (10 iterations)
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/0pct_deleted: Analyzing
+Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/0pct_deleted
+                        time:   [23.041 ms 23.180 ms 23.347 ms]
+                        change: [-8.0762% -2.8298% +1.1124%] (p = 0.36 > 0.05)
+                        No change in performance detected.
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+[partial_rebuild_recall_bench] deleted=0% | without_rebuild=0.6260 | with_rebuild=0.6260 | delta=+0.0000
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/10pct_deleted
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/10pct_deleted: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 64.1s.
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/10pct_deleted: Collecting 10 samples in estimated 64.122 s (10 iterations)
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/10pct_deleted: Analyzing
+Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/10pct_deleted
+                        time:   [756.24 ms 763.22 ms 768.10 ms]
+                        change: [-1.0408% -0.1615% +0.4772%] (p = 0.78 > 0.05)
+                        No change in performance detected.
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) low severe
+[partial_rebuild_recall_bench] deleted=10% | without_rebuild=0.6060 | with_rebuild=0.6800 | delta=+0.0740
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/30pct_deleted
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/30pct_deleted: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 61.4s.
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/30pct_deleted: Collecting 10 samples in estimated 61.361 s (10 iterations)
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/30pct_deleted: Analyzing
+Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/30pct_deleted
+                        time:   [666.19 ms 674.40 ms 689.82 ms]
+                        change: [+0.8927% +3.1136% +5.9616%] (p = 0.03 < 0.05)
+                        Change within noise threshold.
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+[partial_rebuild_recall_bench] deleted=30% | without_rebuild=0.5940 | with_rebuild=0.7060 | delta=+0.1120
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/50pct_deleted
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/50pct_deleted: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 60.9s.
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/50pct_deleted: Collecting 10 samples in estimated 60.930 s (10 iterations)
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/50pct_deleted: Analyzing
+Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/50pct_deleted
+                        time:   [432.70 ms 433.98 ms 435.10 ms]
+                        change: [+0.4807% +1.5886% +2.9368%] (p = 0.02 < 0.05)
+                        Change within noise threshold.
+[partial_rebuild_recall_bench] deleted=50% | without_rebuild=0.5480 | with_rebuild=0.7500 | delta=+0.2020
+
+
+##### Lauf 3/3
+    Finished `bench` profile [optimized] target(s) in 0.37s
+     Running benches/partial_rebuild_recall_bench.rs (target/release/deps/partial_rebuild_recall_bench-939de8411f80e0a3)
+Gnuplot not found, using plotters backend
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/0pct_deleted
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/0pct_deleted: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 53.1s.
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/0pct_deleted: Collecting 10 samples in estimated 53.142 s (10 iterations)
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/0pct_deleted: Analyzing
+Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/0pct_deleted
+                        time:   [22.692 ms 22.928 ms 23.129 ms]
+                        change: [-2.2809% -1.0869% +0.0055%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+[partial_rebuild_recall_bench] deleted=0% | without_rebuild=0.6260 | with_rebuild=0.6260 | delta=+0.0000
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/10pct_deleted
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/10pct_deleted: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 62.0s.
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/10pct_deleted: Collecting 10 samples in estimated 62.050 s (10 iterations)
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/10pct_deleted: Analyzing
+Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/10pct_deleted
+                        time:   [757.56 ms 760.47 ms 762.43 ms]
+                        change: [-1.1084% -0.3608% +0.6000%] (p = 0.49 > 0.05)
+                        No change in performance detected.
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) low severe
+[partial_rebuild_recall_bench] deleted=10% | without_rebuild=0.6060 | with_rebuild=0.6800 | delta=+0.0740
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/30pct_deleted
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/30pct_deleted: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 60.3s.
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/30pct_deleted: Collecting 10 samples in estimated 60.295 s (10 iterations)
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/30pct_deleted: Analyzing
+Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/30pct_deleted
+                        time:   [660.74 ms 662.59 ms 664.14 ms]
+                        change: [-4.0148% -1.7512% -0.4275%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) low mild
+[partial_rebuild_recall_bench] deleted=30% | without_rebuild=0.5940 | with_rebuild=0.7060 | delta=+0.1120
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/50pct_deleted
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/50pct_deleted: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 60.1s.
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/50pct_deleted: Collecting 10 samples in estimated 60.076 s (10 iterations)
+Benchmarking Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/50pct_deleted: Analyzing
+Partial_Rebuild_Recall_Regression_Curve/rebuild_region_recall_k10/50pct_deleted
+                        time:   [430.27 ms 431.19 ms 432.05 ms]
+                        change: [-0.9586% -0.6428% -0.2900%] (p = 0.00 < 0.05)
+                        Change within noise threshold.
+[partial_rebuild_recall_bench] deleted=50% | without_rebuild=0.5480 | with_rebuild=0.7500 | delta=+0.2020
+

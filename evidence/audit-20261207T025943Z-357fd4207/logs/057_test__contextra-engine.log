@@ -1,0 +1,287 @@
+$ cargo nextest run -p contextra-engine --locked --no-fail-fast --retries 0 --color never --status-level pass --no-tests pass
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+   Compiling contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+   Compiling contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+   Compiling contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto)
+   Compiling contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store)
+   Compiling contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text)
+   Compiling contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph)
+   Compiling contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+   Compiling contextra-checkpoint v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-checkpoint)
+   Compiling contextra-rank v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-rank)
+   Compiling contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit)
+   Compiling contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3m 13s
+────────────
+ Nextest run ID 6f08396e-6322-49b4-a9e7-dcf79419955f with nextest profile: default
+    Starting 265 tests across 4 binaries
+        PASS [   0.013s] (  1/265) contextra-engine background_workers::tests::test_calculate_rebuild_cooldown_exponential
+        PASS [   0.014s] (  2/265) contextra-engine background_workers::tests::test_deferred_hyperedge_queue_fifo_and_limits
+        PASS [   0.019s] (  3/265) contextra-engine background_workers::tests::test_deferred_hyperedge_worker_graceful_shutdown_preserves_queue
+        PASS [   0.030s] (  4/265) contextra-engine background_workers::tests::test_deferred_hyperedge_worker_single_tick_processing
+        PASS [   0.024s] (  5/265) contextra-engine background_workers::tests::test_trigger_expiry_cleanup_deletes_expired_documents
+        PASS [   0.022s] (  6/265) contextra-engine background_workers::tests::test_worker_immediate_cancellation
+        PASS [   0.014s] (  7/265) contextra-engine chunker::unit_tests::test_chunk_by_headings
+        PASS [   0.013s] (  8/265) contextra-engine chunker::unit_tests::test_chunk_text_emoji_multibyte_boundary
+        PASS [   0.011s] (  9/265) contextra-engine chunker::unit_tests::test_chunk_text_empty_string_returns_empty
+        PASS [   0.054s] ( 10/265) contextra-engine background_workers::tests::test_expiry_cleanup_worker_task_cleans_documents
+        PASS [   0.054s] ( 11/265) contextra-engine background_workers::tests::test_deferred_hyperedge_worker_fanout_multitick_processing
+        PASS [   0.012s] ( 12/265) contextra-engine chunker::unit_tests::test_chunk_text_exact_chunk_size_multiple
+        PASS [   0.016s] ( 13/265) contextra-engine chunker::unit_tests::test_chunk_text_unicode_german_umlauts
+        PASS [   0.015s] ( 14/265) contextra-engine chunker::unit_tests::test_chunk_text_with_overlap_produces_overlapping_windows
+        PASS [   0.016s] ( 15/265) contextra-engine chunker::unit_tests::test_chunk_text_with_overlap_respects_utf8_boundaries
+        PASS [   0.016s] ( 16/265) contextra-engine chunker::unit_tests::test_chunk_text_zero_chunk_size
+        PASS [   0.019s] ( 17/265) contextra-engine chunker::unit_tests::test_chunker_determinism
+        PASS [   0.015s] ( 18/265) contextra-engine chunker::unit_tests::test_chunker_empty_input
+        PASS [   0.013s] ( 19/265) contextra-engine chunker::unit_tests::test_chunker_single_chunk_no_split
+        PASS [   0.071s] ( 20/265) contextra-engine background_workers::tests::test_orphan_cleanup_worker_removes_expired
+        PASS [   0.016s] ( 21/265) contextra-engine chunker::unit_tests::test_chunker_respects_max_chunk_size
+        PASS [   0.014s] ( 22/265) contextra-engine chunker::unit_tests::test_chunker_single_line_no_headings
+        PASS [   0.013s] ( 23/265) contextra-engine chunker::unit_tests::test_chunker_zero_max_tokens_handled_safely
+        PASS [   0.029s] ( 24/265) contextra-engine chunker::unit_tests::test_chunker_handles_headingless_single_paragraph_document
+        PASS [   0.016s] ( 25/265) contextra-engine chunker::unit_tests::test_chunker_unsplit_heading_level_ignored
+        PASS [   0.016s] ( 26/265) contextra-engine chunker::unit_tests::test_code_block_within_target_size_preserved_atomically
+        PASS [   0.015s] ( 27/265) contextra-engine chunker::unit_tests::test_merge_small_sections
+        PASS [   0.013s] ( 28/265) contextra-engine chunker::unit_tests::test_no_content_loss
+        PASS [   0.012s] ( 29/265) contextra-engine collection::crud::auto_extraction::auto_extraction_tests::test_auto_extraction_config_builder_methods
+        PASS [   0.015s] ( 30/265) contextra-engine chunker::unit_tests::test_table_header_retention_and_row_splitting
+        PASS [   0.016s] ( 31/265) contextra-engine collection::crud::auto_extraction::auto_extraction_tests::test_noop_llm_generator_behavior_defined_skip
+        PASS [   0.022s] ( 32/265) contextra-engine chunker::unit_tests::test_oversized_paragraph_sliding_window_fallback
+        PASS [   0.027s] ( 33/265) contextra-engine collection::crud::tests::test_concurrent_put_kv_if_absent_race
+        PASS [   0.138s] ( 34/265) contextra-engine background_workers::tests::test_decay_eviction_thresholds
+        PASS [   0.041s] ( 35/265) contextra-engine chunker::unit_tests::test_real_document
+        PASS [   0.036s] ( 36/265) contextra-engine collection::crud::tests::test_independent_collections_kv_lock_isolation
+        PASS [   0.040s] ( 37/265) contextra-engine collection::crud::tests::test_delete_retains_lock_until_commit
+        PASS [   0.034s] ( 38/265) contextra-engine collection::crud::tests::test_insert_rejects_dimension_mismatch_before_lock_acquisition
+        PASS [   0.042s] ( 39/265) contextra-engine collection::crud::tests::test_insert_does_not_block_on_collection_wide_lock
+        PASS [   0.044s] ( 40/265) contextra-engine collection::crud::tests::test_scan_explicit_limit_equal_or_greater
+        PASS [   0.057s] ( 41/265) contextra-engine collection::crud::tests::test_scan_explicit_limit_smaller_than_count_returns_limit_exceeded
+        PASS [   0.050s] ( 42/265) contextra-engine collection::crud::tests::test_scan_prefix_explicit_limit_equal_or_greater
+        PASS [   0.065s] ( 43/265) contextra-engine collection::crud::tests::test_scan_prefix_explicit_limit_smaller_than_count_returns_limit_exceeded
+        PASS [   0.031s] ( 44/265) contextra-engine collection::kv_lock::non_loom_tests::test_multi_key_lock_deadlock_freedom_non_loom
+        PASS [   0.077s] ( 45/265) contextra-engine collection::crud::tests::test_update_retains_lock_until_commit
+        PASS [   0.101s] ( 46/265) contextra-engine collection::crud::tests::test_scan_respects_default_limit
+        PASS [   0.071s] ( 47/265) contextra-engine collection::query_builder::tests::test_builder_filter_expr_equivalence
+        PASS [   0.066s] ( 48/265) contextra-engine collection::query_builder::tests::test_builder_query_config_equivalence
+        PASS [   0.096s] ( 49/265) contextra-engine collection::query_builder::tests::test_builder_hybrid_search_equivalence
+        PASS [   0.062s] ( 50/265) contextra-engine collection::query_builder::tests::test_builder_vector_search_equivalence
+        PASS [   0.020s] ( 51/265) contextra-engine collection::query_builder::tests::test_no_reranker_uses_k_not_10k
+        PASS [   0.062s] ( 52/265) contextra-engine collection::query_builder::tests::test_builder_weights_and_strategy
+        PASS [   0.046s] ( 53/265) contextra-engine collection::query_builder::tests::test_query_builder_reranking_no_text_query_skips_rerank
+        PASS [   0.224s] ( 54/265) contextra-engine collection::query_builder::tests::test_anytime_rerank_partial_results
+        PASS [   0.068s] ( 55/265) contextra-engine collection::query_builder::tests::test_query_builder_reranking_with_text_and_reranker
+        PASS [   0.464s] ( 56/265) contextra-engine background_workers::tests::test_orphan_cleanup_rebuild_backoff_and_alert
+        PASS [   0.033s] ( 57/265) contextra-engine collection::query_builder::tests::test_reranker_expands_to_100_for_k10
+        PASS [   0.019s] ( 58/265) contextra-engine collection::relate::role_id_tests::role_id_keeps_the_persisted_low_32_bits
+        PASS [   0.093s] ( 59/265) contextra-engine collection::query_builder::tests::test_reranker_deadline_falls_back
+        PASS [   0.074s] ( 60/265) contextra-engine collection::relate::tests::test_relate_n_ary_basic
+        PASS [   0.046s] ( 61/265) contextra-engine collection::relate::tests::test_relate_n_ary_insufficient_participants
+        PASS [   0.035s] ( 62/265) contextra-engine collection::tests::concurrency_tests::test_apm3_lock_contention_fallback
+        PASS [   0.055s] ( 63/265) contextra-engine collection::tests::concurrency_tests::test_batch_insert_deterministic_lock_order_no_deadlock
+        PASS [   0.038s] ( 64/265) contextra-engine collection::tests::concurrency_tests::test_begin_transaction_returns_active_db_transaction
+        PASS [   0.032s] ( 65/265) contextra-engine collection::tests::concurrency_tests::test_collection_allocate_tx_sequence
+        PASS [   0.141s] ( 66/265) contextra-engine collection::tests::concurrency_tests::test_concurrent_insert_and_write_ops_lock_safety
+        PASS [   0.048s] ( 67/265) contextra-engine collection::tests::concurrency_tests::test_graph_mapping_invariant_missing_entity_graceful_degradation
+        PASS [   0.038s] ( 68/265) contextra-engine collection::tests::concurrency_tests::test_insert_does_not_block_on_collection_wide_lock
+        PASS [   0.914s] ( 69/265) contextra-engine collection::crud::tests::test_scan_default_limit_bounds_full_range_scan
+        PASS [   0.021s] ( 70/265) contextra-engine collection::tests::concurrency_tests::test_kv_locks_try_lock_blocking
+        PASS [   0.041s] ( 71/265) contextra-engine collection::tests::hybrid_search_tests::test_hybrid_search_caps_k_at_max_search_k
+        PASS [   0.055s] ( 72/265) contextra-engine collection::tests::hybrid_search_tests::test_hybrid_search_community_boost_consistency_across_fusion_strategies
+        PASS [   0.278s] ( 73/265) contextra-engine collection::tests::concurrency_tests::test_kv_locks_guard_release_on_panic_unwind
+        PASS [   0.055s] ( 74/265) contextra-engine collection::tests::hybrid_search_tests::test_hybrid_search_fusion_capping_and_resilient_anchors
+        PASS [   0.064s] ( 75/265) contextra-engine collection::tests::hybrid_search_tests::test_hybrid_search_fusion_strategy_rrf_golden_parity
+        PASS [   0.041s] ( 76/265) contextra-engine collection::tests::hybrid_search_tests::test_hybrid_search_k_clamping_boundaries
+        PASS [   0.060s] ( 77/265) contextra-engine collection::tests::hybrid_search_tests::test_hybrid_search_mixed_signal_fusion_strategies
+        PASS [   0.049s] ( 78/265) contextra-engine collection::tests::hybrid_search_tests::test_hybrid_search_score_normalized_constant_scores_fallback_to_rrf
+        PASS [   0.069s] ( 79/265) contextra-engine collection::tests::hybrid_search_tests::test_hybrid_search_score_normalized_reorders_results
+        PASS [   0.082s] ( 80/265) contextra-engine collection::tests::hybrid_search_tests::test_hybrid_search_single_fusion_strategy_regression_parity
+        PASS [   0.152s] ( 81/265) contextra-engine collection::tests::hybrid_search_tests::test_hybrid_search_snapshot_unsupported_strategies
+        PASS [   0.343s] ( 82/265) contextra-engine collection::tests::hybrid_search_tests::test_hybrid_search_with_query_memory_type_filter
+        PASS [   0.262s] ( 83/265) contextra-engine collection::tests::hybrid_search_tests::test_hybrid_search_with_strategy_score_normalized_ranking
+        PASS [   1.134s] ( 84/265) contextra-engine collection::tests::hybrid_search_tests::test_hybrid_search_score_normalized_determinism_100_runs
+        PASS [   0.299s] ( 85/265) contextra-engine collection::tests::insert_tests::test_insert_backward_compatible_has_semantic_default
+        PASS [   0.296s] ( 86/265) contextra-engine collection::tests::insert_tests::test_insert_typed_episodic_has_decay_metadata
+        PASS [   0.303s] ( 87/265) contextra-engine collection::tests::insert_tests::test_insert_typed_working_has_ttl_metadata
+        PASS [   0.122s] ( 88/265) contextra-engine collection::tests::insert_tests::test_put_kv_if_absent_rollback_failure_returns_conflict_error
+        PASS [   0.334s] ( 89/265) contextra-engine collection::tests::insert_tests::test_insert_with_ttl_and_reap_expired_documents
+        PASS [   0.221s] ( 90/265) contextra-engine collection::tests::link_tests::test_link_memories_cycle_prevention_for_all_relations
+        PASS [   0.156s] ( 91/265) contextra-engine collection::tests::link_tests::test_relate_rollback_semantics_on_graph_commit_failure
+        PASS [   0.109s] ( 92/265) contextra-engine collection::tests::link_tests::test_relate_rollback_semantics_on_storage_commit_failure
+        PASS [   0.192s] ( 93/265) contextra-engine collection::tests::link_tests::test_relate_success_visible_in_storage_and_graph
+        PASS [   0.090s] ( 94/265) contextra-engine collection::tests::misc_tests::test_collection_embedder_async_embed
+        PASS [   0.367s] ( 95/265) contextra-engine collection::tests::misc_tests::test_apm7_utf8_multibyte_boundary_handling
+        PASS [   0.169s] ( 96/265) contextra-engine collection::tests::misc_tests::test_collection_mandatory_matrix_empty_inputs
+        PASS [   0.132s] ( 97/265) contextra-engine collection::tests::misc_tests::test_collection_mandatory_matrix_error_paths
+        PASS [   0.188s] ( 98/265) contextra-engine collection::tests::misc_tests::test_collection_mandatory_matrix_happy_path_hand_calculated
+        PASS [   0.111s] ( 99/265) contextra-engine collection::tests::misc_tests::test_compute_default_importance_entropy_and_clamping
+        PASS [   0.084s] (100/265) contextra-engine collection::tests::misc_tests::test_extract_effective_importance_defaults
+        PASS [   3.598s] (101/265) contextra-engine collection::query_builder::tests::test_rerank_candidate_pool_size_k10_fetches_100_candidates
+        PASS [   0.190s] (102/265) contextra-engine collection::tests::misc_tests::test_doc_id_collision_rejected
+        PASS [   0.090s] (103/265) contextra-engine collection::tests::misc_tests::test_extract_text_with_contextual_prefix
+        PASS [   0.098s] (104/265) contextra-engine collection::tests::misc_tests::test_importance_metadata_integration_and_filtering
+        PASS [   0.152s] (105/265) contextra-engine collection::tests::misc_tests::test_invalid_doc_ids_rejected
+        PASS [   0.198s] (106/265) contextra-engine collection::tests::misc_tests::test_input_guards_boundary_validation
+        PASS [   0.351s] (107/265) contextra-engine collection::tests::read_tests::test_collection_scan_prefix_batches_via_mock_storage
+        PASS [   0.174s] (108/265) contextra-engine collection::tests::read_tests::test_migrate_doc_keys_v1
+        PASS [   4.626s] (109/265) contextra-engine collection::kv_lock::tests::test_prop_sorted_unique_shards_properties
+        PASS [   0.112s] (110/265) contextra-engine collection::tests::search_tests::test_checkpoint_unpin_on_search_error_path
+        PASS [   0.302s] (111/265) contextra-engine collection::tests::search_tests::test_community_boost_post_rrf_preserves_non_community_and_reranks
+        PASS [   0.318s] (112/265) contextra-engine collection::tests::search_tests::test_post_rrf_supersedes_displacement_truncation_preserves_k
+        PASS [   0.138s] (113/265) contextra-engine collection::tests::search_tests::test_search_dimension_mismatch_rejected
+        PASS [   0.278s] (114/265) contextra-engine collection::tests::search_tests::test_query_builder_query_config_include_superseded_displacement
+        PASS [   1.312s] (115/265) contextra-engine collection::tests::misc_tests::test_prop_markdown_chunker_never_panics_on_arbitrary_utf8
+        PASS [   0.136s] (116/265) contextra-engine collection::tests::search_tests::test_search_k_zero_returns_canonical_error_message
+        PASS [   0.101s] (117/265) contextra-engine collection::tests::update_delete_tests::test_expiry_cleanup_deletes_decayed_working_memory
+        PASS [   0.060s] (118/265) contextra-engine collection::tests::update_delete_tests::test_expiry_cleanup_never_deletes_semantic_no_decay
+        PASS [   0.060s] (119/265) contextra-engine collection::tests::update_delete_tests::test_ttl_missing_created_at_does_not_expire
+        PASS [   0.025s] (120/265) contextra-engine collection::tests::update_delete_tests::test_ttl_overflow_does_not_expire
+        PASS [   0.024s] (121/265) contextra-engine collection::tests::update_delete_tests::test_update_document_importance_persists_model_id_provenance
+        PASS [   0.026s] (122/265) contextra-engine collection::tests::update_delete_tests::test_ttl_zero_does_not_expire
+        PASS [   0.037s] (123/265) contextra-engine contextra_impl::lifecycle::consolidation_launcher_tests::test_custom_lsm_configuration_passthrough
+        PASS [   0.035s] (124/265) contextra-engine contextra_impl::lifecycle::consolidation_launcher_tests::test_without_consolidation_launcher_initializes_cleanly
+        PASS [   0.057s] (125/265) contextra-engine contextra_impl::lifecycle::consolidation_launcher_tests::test_instance_bound_consolidation_launchers_isolation
+        PASS [   0.023s] (126/265) contextra-engine export::tests::test_import_schema_version_mismatch_fails
+        PASS [   0.014s] (127/265) contextra-engine filter::tests::test_extract_memory_type_missing_key_returns_semantic
+        PASS [   0.065s] (128/265) contextra-engine erasure::api::tests::await_purged_starts_purge_without_coalescing_delay
+        PASS [   0.014s] (129/265) contextra-engine filter::tests::test_filter_in_nin_exists_operators
+        PASS [   0.015s] (130/265) contextra-engine filter::tests::test_filter_type_mismatch_safety
+        PASS [   0.016s] (131/265) contextra-engine filter::tests::test_try_from_all_filter_ops
+        PASS [   0.016s] (132/265) contextra-engine filter::tests::test_try_from_empty_and_or_returns_invalid_input_error
+        PASS [   0.018s] (133/265) contextra-engine orchestration::tests::test_engine_service_container_wiring
+        PASS [   0.018s] (134/265) contextra-engine orchestration::tests::test_typestate_workflow_failure
+        PASS [   0.114s] (135/265) contextra-engine export::tests::test_export_import_roundtrip
+        PASS [   0.018s] (136/265) contextra-engine orchestration::tests::test_typestate_workflow_success
+        PASS [   0.018s] (137/265) contextra-engine temporal_filter::tests::test_apply_temporal_validity_filter_at_historical_superseded_chunk
+        PASS [   0.019s] (138/265) contextra-engine temporal_filter::tests::test_bitemporal_and_logic_business_valid_tx_invalid
+        PASS [   0.020s] (139/265) contextra-engine temporal_filter::tests::test_temporal_filter_fail_open_without_metadata
+        PASS [   0.020s] (140/265) contextra-engine temporal_filter::tests::test_temporal_filter_valid_until_in_past_filtered_out
+        PASS [   0.020s] (141/265) contextra-engine temporal_filter::tests::test_validity_window_exact_boundary_semantics
+        PASS [   0.020s] (142/265) contextra-engine transaction::compensating_actions::tests::test_docid_u64_overflow_handling
+        PASS [   0.023s] (143/265) contextra-engine transaction::db_transaction_rollback::tests::test_rollback_docid_overflow_handling
+        PASS [   0.021s] (144/265) contextra-engine transaction::tests::test_commit_intent_arc_serde_kompatibel_mit_vec
+        PASS [   0.034s] (145/265) contextra-engine transaction::tests::test_db_transaction_staging_and_rollback
+        PASS [   0.052s] (146/265) contextra-engine transaction::tests::test_db_transaction_staging_and_commit
+        PASS [   0.100s] (147/265) contextra-engine transaction::tests::test_db_transaction_drop_triggers_cleanup
+        PASS [   0.074s] (148/265) contextra-engine::document_lifecycle get_reads_latest_committed_state
+        PASS [   0.087s] (149/265) contextra-engine::document_lifecycle replace_document_drops_stale_chunks_and_is_all_or_nothing
+        PASS [   0.148s] (150/265) contextra-engine::document_lifecycle delete_document_removes_every_chunk_across_restart
+        PASS [   0.030s] (151/265) contextra-engine::integration auto_extraction_default_enabled::test_auto_extraction_config_default_value
+        PASS [   0.076s] (152/265) contextra-engine::document_lifecycle supersedes_filter_uses_query_snapshot
+        PASS [   0.141s] (153/265) contextra-engine::document_lifecycle supersedes_filter_does_not_shrink_result_below_k
+        PASS [   0.083s] (154/265) contextra-engine::integration auto_extraction_runtime_mode::test_auto_extraction_disabled_mode_creates_no_triples_and_provenance_empty
+        PASS [   0.067s] (155/265) contextra-engine::integration auto_extraction_runtime_mode::test_auto_extraction_enabled_mode_creates_triples
+        PASS [   0.078s] (156/265) contextra-engine::integration auto_extraction_runtime_mode::test_auto_extraction_profile_switch_affects_only_new_inserts
+        PASS [   0.068s] (157/265) contextra-engine::integration auto_extraction_wiring::test_auto_extraction_default_config_creates_edges_in_graph_index
+        PASS [   0.066s] (158/265) contextra-engine::integration auto_extraction_wiring::test_auto_extraction_disabled_no_llm_calls
+        PASS [   0.067s] (159/265) contextra-engine::integration auto_extraction_wiring::test_auto_extraction_enabled_creates_edges
+        PASS [   0.067s] (160/265) contextra-engine::integration auto_extraction_wiring::test_auto_extraction_llm_error_best_effort
+        PASS [   0.067s] (161/265) contextra-engine::integration auto_extraction_wiring::test_auto_extraction_low_confidence_ignored
+        PASS [   0.034s] (162/265) contextra-engine::integration chunker_golden_tests::test_golden_cases_01_to_27
+        PASS [   0.025s] (163/265) contextra-engine::integration chunker_hardening_tests::test_crlf_document_span_accuracy
+        PASS [   0.025s] (164/265) contextra-engine::integration chunker_hardening_tests::test_extreme_configs_max_tokens_zero_and_usize_max
+        PASS [   5.582s] (165/265) contextra-engine collection::tests::concurrency_tests::test_concurrent_insert_many_collision_safety
+        PASS [   0.117s] (166/265) contextra-engine::integration auto_triple_extraction::test_auto_triple_extraction_default_config_creates_graph_edges
+        PASS [   0.024s] (167/265) contextra-engine::integration chunker_hardening_tests::test_fence_length_4_nested_backticks
+        PASS [   0.025s] (168/265) contextra-engine::integration chunker_hardening_tests::test_setext_headings_h1_and_h2
+        PASS [   0.024s] (169/265) contextra-engine::integration chunker_hardening_tests::test_tilde_fence_with_ignored_heading
+        PASS [   0.098s] (170/265) contextra-engine::integration chunker_hardening_tests::prop_source_span_matches_unsynthesized_content
+        PASS [   0.023s] (171/265) contextra-engine::integration collection_differential_oracle::test_collection_search_differential_against_oracle
+        PASS [   0.027s] (172/265) contextra-engine::integration chunker_robustness::test_chunker_markdown_utf8_and_boundary_safety
+        PASS [   0.024s] (173/265) contextra-engine::integration collection_differential_oracle::test_tie_breaking_total_order_oracle
+        PASS [   0.026s] (174/265) contextra-engine::integration collection_tenant_isolation_veto_f10::test_veto_f10_doc_id_namespace_isolation
+        PASS [   0.025s] (175/265) contextra-engine::integration collection_tenant_isolation_veto_f10::test_veto_f10_namespace_never_from_search_params
+        PASS [   0.023s] (176/265) contextra-engine::integration decay_and_expiry::test_adaptive_decay_controller_temperature_and_eviction
+        PASS [   0.058s] (177/265) contextra-engine::integration commit_crash_consistency::test_storage_commit_failure_leaves_no_orphaned_index_entries
+        PASS [   0.073s] (178/265) contextra-engine::integration crud_error_robustness::test_crud_error_path_robustness_returns_typed_errors
+        PASS [   0.035s] (179/265) contextra-engine::integration engine_commit_crash_points::test_f19_intent_put_failure_triggers_rollback
+        PASS [   0.081s] (180/265) contextra-engine::integration decay_and_expiry::test_trigger_expiry_cleanup_with_custom_clock
+        PASS [   0.115s] (181/265) contextra-engine::integration decay_and_expiry::test_expiry_reaper_cleans_expired_working_memory
+        PASS [   0.056s] (182/265) contextra-engine::integration engine_commit_crash_points::test_f20_pending_intent_written_first
+        PASS [   0.040s] (183/265) contextra-engine::integration engine_commit_crash_points::test_fingerprint_commit_failure_binds_nothing
+        PASS [   0.063s] (184/265) contextra-engine::integration engine_commit_crash_points::test_insert_pending_commit_failure_keeps_old_document_and_vector
+        PASS [   0.228s] (185/265) contextra-engine::integration commit_crash_consistency::test_crash_after_storage_commit_recovers_indices_from_storage
+        PASS [   0.059s] (186/265) contextra-engine::integration engine_recovery_crash_windows::test_crash_after_graph_staging_before_storage_commit
+        PASS [   0.039s] (187/265) contextra-engine::integration engine_recovery_crash_windows::test_pending_intent_without_storage_commit_cleans_indices
+        PASS [   0.056s] (188/265) contextra-engine::integration engine_recovery_crash_windows::test_crash_after_text_staging_before_intent_write
+        PASS [   0.195s] (189/265) contextra-engine::integration engine_commit_crash_points::test_t06_committed_marker_write_failure_retries
+        PASS [   0.100s] (190/265) contextra-engine::integration filter_metadata_eval::test_filter_metadata_expression_evaluation_and_error_paths
+        PASS [   0.143s] (191/265) contextra-engine::integration export_import_roundtrip::test_export_import_collection_roundtrip_and_schema_validation
+        PASS [   0.221s] (192/265) contextra-engine::integration engine_recovery_crash_windows::test_storage_commit_success_committed_marker_failure_recovery
+        PASS [   0.103s] (193/265) contextra-engine::integration hybrid_pathrag_snapshot::test_pathrag_snapshot_isolation
+        PASS [   0.068s] (194/265) contextra-engine::integration hybrid_signal_failure_semantics::test_signal_failure_degrade_policy_delivers_partial_results_with_report
+        PASS [   0.119s] (195/265) contextra-engine::integration hybrid_query_fusion::test_hybrid_query_fusion_signals_ranking_and_k_zero_boundary
+        PASS [   0.065s] (196/265) contextra-engine::integration hybrid_signal_failure_semantics::test_signal_failure_fail_policy_returns_error
+        PASS [   0.172s] (197/265) contextra-engine::integration invariant_determinism::test_determinism_p28_identical_sequence_produces_bit_identical_output
+        PASS [   0.131s] (198/265) contextra-engine::integration invariant_durability::test_durability_after_wal_commit_and_simulated_crash
+        PASS [   0.083s] (199/265) contextra-engine::integration invariant_isolation::test_mvcc_isolation_uncommitted_writes_invisible
+        PASS [   6.750s] (200/265) contextra-engine collection::query_builder::tests::test_rerank_candidate_pool_max_cap_k100_capped_at_200
+        PASS [   0.117s] (201/265) contextra-engine::integration invariant_tenant_isolation::test_tenant_isolation_cross_tenant_document_and_collection_operations
+        PASS [   0.043s] (202/265) contextra-engine::integration kv_lock_send_and_ordering::test_collection_futures_are_send
+        PASS [   0.102s] (203/265) contextra-engine::integration invariant_tenant_isolation::test_tenant_isolation_via_collection_for_tenant
+        PASS [   0.081s] (204/265) contextra-engine::integration kv_lock_send_and_ordering::test_concurrent_lock_acquisition_deadlock_free
+        PASS [   0.081s] (205/265) contextra-engine::integration metrics_instrumentation::test_default_noop_metrics_sink_runs_without_errors
+        PASS [   0.090s] (206/265) contextra-engine::integration metrics_instrumentation::test_insert_emits_commit_latency_metric
+        PASS [   0.076s] (207/265) contextra-engine::integration metrics_instrumentation::test_repair_emits_rebuild_duration_metric
+        PASS [   0.092s] (208/265) contextra-engine::integration metrics_instrumentation::test_search_emits_signal_latency_metrics_without_pii
+        PASS [   0.092s] (209/265) contextra-engine::integration multi_index_transaction::test_db_transaction_multi_index_staging_commit_and_rollback
+        PASS [   0.066s] (210/265) contextra-engine::integration openie_determinism_and_provenance::test_openie_deletion_orphan_simulation
+        PASS [   0.066s] (211/265) contextra-engine::integration openie_determinism_and_provenance::test_openie_edge_provenance_source_doc_id
+        PASS [   0.025s] (212/265) contextra-engine::integration openie_determinism_and_provenance::test_openie_extraction_determinism
+        PASS [   0.082s] (213/265) contextra-engine::integration pending_embeddings::pending_overwrite_removes_old_vector
+        PASS [   0.113s] (214/265) contextra-engine::integration pending_embeddings::late_vector_never_revives_deleted_or_overwritten_document
+        PASS [   0.066s] (215/265) contextra-engine::integration query_builder_scope_acorn::test_acorn_hard_boundary_scoping_returns_only_allowed_doc_ids
+        PASS [   0.061s] (216/265) contextra-engine::integration query_builder_scope_acorn::test_query_builder_without_scope_preserves_standard_execution
+        PASS [   0.157s] (217/265) contextra-engine::integration pending_embeddings::pending_survives_restart_and_dimension_is_fixed_later
+        PASS [   0.055s] (218/265) contextra-engine::integration query_builder_scope_acorn::test_scope_with_unsupported_index_returns_capability_error
+        PASS [   0.025s] (219/265) contextra-engine::integration rule_based_extraction_determinism::test_rule_based_extraction_100_runs_determinism
+        PASS [   0.024s] (220/265) contextra-engine::integration rule_based_extraction_determinism::test_rule_based_extraction_edge_cases
+        PASS [   0.111s] (221/265) contextra-engine::integration query_builder_time_travel::test_query_builder_as_of_historical_time_travel_filtering
+        PASS [   0.025s] (222/265) contextra-engine::integration ssi_read_path_coverage::test_non_ssi_storage_engine_startup_behavior
+        PASS [   0.070s] (223/265) contextra-engine::integration rule_based_extraction_determinism::test_rule_based_extraction_provenance_100_percent
+        PASS [   0.072s] (224/265) contextra-engine::integration ssi_read_path_coverage::test_ssi_coverage_get_tracked
+        PASS [   0.067s] (225/265) contextra-engine::integration ssi_read_path_coverage::test_ssi_coverage_link_memories
+        PASS [   0.741s] (226/265) contextra-engine::integration metrics_instrumentation::test_panicking_metrics_sink_does_not_fail_commit
+        PASS [   0.054s] (227/265) contextra-engine::integration ssi_read_path_coverage::test_ssi_coverage_update_importance
+        PASS [   0.105s] (228/265) contextra-engine::integration tenant_collection_handle_sharing::test_tenant_handles_are_isolated_for_different_tenants
+        PASS [   0.092s] (229/265) contextra-engine::integration tenant_collection_handle_sharing::test_tenant_handles_are_shared_for_same_tenant_and_collection
+        PASS [   0.060s] (230/265) contextra-engine::integration tenant_policy_required::test_tenant_policy_optional_allows_non_tenant_collections
+        PASS [   0.061s] (231/265) contextra-engine::integration tenant_policy_required::test_tenant_policy_required_denies_non_tenant_collections
+        PASS [   0.151s] (232/265) contextra-engine::integration tenant_index_persistence_reload::test_tenant_index_persistence_and_vector_search_reload
+        PASS [   0.319s] (233/265) contextra-engine::integration tenant_index_persistence_reload::test_tenant_drop_collection_invalidates_cache_and_clears_data
+        PASS [   0.091s] (234/265) contextra-engine::integration tx_fault_injection::test_tx_fault_after_hnsw_insert
+        PASS [   0.166s] (235/265) contextra-engine::integration tenant_wrapper_coverage::test_tenant_scoped_storage_full_coverage
+        PASS [   0.089s] (236/265) contextra-engine::integration tx_fault_injection::test_tx_fault_after_lsm_write
+        PASS [   0.088s] (237/265) contextra-engine::integration tx_fault_injection::test_tx_fault_after_text_index_update
+        PASS [   0.070s] (238/265) contextra-engine::integration tx_fault_injection::test_tx_fault_double_failure_in_compensation
+        PASS [   0.115s] (239/265) contextra-engine::integration tx_fault_injection::test_tx_fault_crash_between_intent_log_and_execution
+        PASS [   0.082s] (240/265) contextra-engine::integration tx_fault_injection::test_tx_ghost_hit_prevention_after_rollback
+        PASS [   0.068s] (241/265) contextra-engine::integration tx_recovery_and_erasure::test_tx_idempotency_of_compensation_and_recovery
+        PASS [   0.106s] (242/265) contextra-engine::integration tx_recovery_and_erasure::test_tx_erasure_across_all_indices
+        PASS [   0.111s] (243/265) contextra-engine::integration tx_recovery_and_erasure::test_tx_erasure_tombstone_consistency
+        PASS [   0.087s] (244/265) contextra-engine::integration tx_recovery_and_erasure::test_tx_multi_document_rollback
+        PASS [   0.091s] (245/265) contextra-engine::integration tx_recovery_and_erasure::test_tx_no_orphaned_intents_after_commit_and_rollback
+        PASS [   0.103s] (246/265) contextra-engine::integration tx_recovery_and_erasure::test_tx_tenant_isolation_during_rollback
+        PASS [   0.042s] (247/265) contextra-engine::integration write_skew_via_engine_api::test_engine_storage_supports_ssi_tracking
+        PASS [   0.078s] (248/265) contextra-engine::integration write_skew_via_engine_api::test_write_skew_prevention_via_engine_api
+        PASS [   0.093s] (249/265) contextra-engine::supersedes_semantics corrupt_entry_fails_the_query
+        PASS [   0.092s] (250/265) contextra-engine::supersedes_semantics deleting_the_successor_does_not_revive_the_old_version
+        PASS [   0.149s] (251/265) contextra-engine::supersedes_semantics deleted_target_entry_stays_gone_after_restart
+        PASS [   0.120s] (252/265) contextra-engine::supersedes_semantics entry_format_survives_restart_and_is_backfilled
+        PASS [   0.111s] (253/265) contextra-engine::supersedes_semantics include_superseded_and_target_delete
+        PASS [   0.116s] (254/265) contextra-engine::supersedes_semantics only_unlink_revives_the_old_version_even_without_the_source
+        PASS [   2.564s] (255/265) contextra-engine::integration hybrid_adaptive_overfetch::test_adaptive_overfetch_stage_progression_reporting
+        PASS [   0.127s] (256/265) contextra-engine::supersedes_semantics rewritten_documents_stay_searchable
+        PASS [   0.083s] (257/265) contextra-engine::supersedes_semantics superseded_doc_is_hidden_when_successor_does_not_match
+        PASS [   0.080s] (258/265) contextra-engine::supersedes_semantics superseded_docs_are_excluded_from_the_vector_signal
+        PASS [   0.198s] (259/265) contextra-engine::supersedes_semantics superseded_docs_do_not_occupy_candidate_slots
+        PASS [   0.963s] (260/265) contextra-engine::integration write_skew_via_engine_api::prop_concurrent_engine_transactions_serializable
+        PASS [   0.725s] (261/265) contextra-engine::supersedes_semantics matches_naive_model_in_a_named_collection
+        PASS [   9.800s] (262/265) contextra-engine collection::query_builder::tests::test_pool_clamping_bounds_extreme_k_and_multipliers
+        PASS [  11.542s] (263/265) contextra-engine collection::crud::tests::test_scan_prefix_exceeds_default_limit_returns_error
+        PASS [   5.915s] (264/265) contextra-engine::integration hybrid_adaptive_overfetch::test_adaptive_overfetch_1_percent_selectivity
+        PASS [   8.408s] (265/265) contextra-engine collection::tests::read_tests::test_maintenance_pagination_over_10k_documents
+────────────
+     Summary [  12.661s] 265 tests run: 265 passed, 0 skipped

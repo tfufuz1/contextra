@@ -1,0 +1,51 @@
+$ cargo nextest run -p contextra-sys --locked --no-fail-fast --retries 0 --color never --status-level pass --no-tests pass
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+   Compiling ahash v0.8.12
+   Compiling regex-syntax v0.8.11
+   Compiling regex-automata v0.4.18
+   Compiling contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+   Compiling contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+   Compiling regex v1.13.1
+   Compiling criterion v0.5.1
+   Compiling contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit)
+   Compiling contextra-sys v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sys)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 32.62s
+────────────
+ Nextest run ID 1f7dfd62-e9f2-4d8c-821b-07299ae58306 with nextest profile: default
+    Starting 31 tests across 3 binaries
+        PASS [   0.011s] ( 1/31) contextra-sys acl_win32::tests::test_verify_file_acl_owner_only_group_executable
+        PASS [   0.011s] ( 2/31) contextra-sys durability::tests::test_durable_flush_dir
+        PASS [   0.011s] ( 3/31) contextra-sys acl_win32::tests::test_verify_file_acl_owner_only_nonexistent_file
+        PASS [   0.011s] ( 4/31) contextra-sys acl_win32::tests::test_set_restrictive_file_acl_nonexistent_file
+        PASS [   0.011s] ( 5/31) contextra-sys acl_win32::tests::test_set_and_verify_file_acl_owner_only
+        PASS [   0.011s] ( 6/31) contextra-sys acl_win32::tests::test_verify_file_acl_owner_only_negative_permissions
+        PASS [   0.011s] ( 7/31) contextra-sys durability::tests::test_durable_flush_dir_nonexistent_path
+        PASS [   0.012s] ( 8/31) contextra-sys acl_win32::tests::test_verify_file_acl_owner_only_other_read
+        PASS [   0.010s] ( 9/31) contextra-sys mmap::tests::test_mmap_readonly_access_boundary
+        PASS [   0.010s] (10/31) contextra-sys durability::tests::test_inv_sys_fsync_1_poisoning
+        PASS [   0.010s] (11/31) contextra-sys durability::tests::test_durable_flush_file_metadata_variations
+        PASS [   0.010s] (12/31) contextra-sys durability::tests::test_write_all_durable_chunked
+        PASS [   0.010s] (13/31) contextra-sys mmap::tests::test_mmap_readonly_empty_file
+        PASS [   0.010s] (14/31) contextra-sys durability::tests::test_write_all_durable_empty_buffer
+        PASS [   0.010s] (15/31) contextra-sys durability::tests::test_write_all_durable_and_flush_file
+        PASS [   0.011s] (16/31) contextra-sys mmap::tests::test_mmap_readonly
+        PASS [   0.010s] (17/31) contextra-sys posix::tests::test_set_fd_limit
+        PASS [   0.010s] (18/31) contextra-sys posix::tests::test_ensure_fd_limit
+        PASS [   0.010s] (19/31) contextra-sys posix::tests::test_ensure_fd_limit_high
+        PASS [   0.010s] (20/31) contextra-sys posix::tests::test_reopen_and_dup2_invalid_path
+        PASS [   0.010s] (21/31) contextra-sys posix::tests::test_reopen_and_dup2
+        PASS [   0.011s] (22/31) contextra-sys mmap::tests::test_sealed_map_and_file
+        PASS [   0.010s] (23/31) contextra-sys::dirlock acquiring_keeps_existing_content
+        PASS [   0.015s] (24/31) contextra-sys mmap::tests::test_mmap_readonly_large_file
+        PASS [   0.010s] (25/31) contextra-sys::integration_tests test_file_acl_restriction_and_verification
+        PASS [   0.010s] (26/31) contextra-sys::integration_tests test_mmap_and_sealed_map_lifecycle
+        PASS [   0.011s] (27/31) contextra-sys::integration_tests test_durability_file_and_directory_lifecycle
+        PASS [   0.011s] (28/31) contextra-sys::integration_tests test_typed_error_conversions
+        PASS [   0.011s] (29/31) contextra-sys::integration_tests test_posix_resource_limits
+        PASS [   0.011s] (30/31) contextra-sys::integration_tests test_durable_file_poisoning_contract
+        PASS [   0.012s] (31/31) contextra-sys::dirlock second_holder_is_rejected_until_first_drops
+────────────
+     Summary [   0.043s] 31 tests run: 31 passed, 0 skipped

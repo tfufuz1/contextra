@@ -1,0 +1,24 @@
+$ cargo test -p contextra-sync --release --locked --test loom_facade
+# cwd=/home/freddy/Projekte/contextra
+# env+={'RUSTFLAGS': '--cfg contextra_loom', 'LOOM_MAX_PREEMPTIONS': '3', 'CARGO_TARGET_DIR': '/home/freddy/Projekte/contextra/target/loom'}
+# wiederholungen=1
+
+   Compiling libc v0.2.189
+   Compiling regex-syntax v0.8.11
+   Compiling regex-automata v0.4.18
+   Compiling tracing v0.1.44
+   Compiling matchers v0.2.0
+   Compiling tracing-subscriber v0.3.23
+   Compiling generator v0.8.9
+   Compiling parking_lot_core v0.9.12
+   Compiling loom v0.7.2
+   Compiling parking_lot v0.12.5
+   Compiling contextra-sync v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sync)
+    Finished `release` profile [optimized] target(s) in 45.58s
+     Running tests/loom_facade.rs (target/loom/release/deps/loom_facade-5eea2c658e278136)
+
+running 1 test
+test loom_mutex_verliert_kein_inkrement ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

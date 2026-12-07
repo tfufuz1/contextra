@@ -1,0 +1,13 @@
+$ cargo test -p contextra-graph --doc --locked --no-fail-fast
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.25s
+   Doc-tests contextra_graph
+
+running 1 test
+test crates/contextra-graph/src/lib.rs - ReadmeDoctests (line 104) ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.16s
+

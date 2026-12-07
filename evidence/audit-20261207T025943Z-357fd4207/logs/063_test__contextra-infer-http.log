@@ -1,0 +1,164 @@
+$ cargo nextest run -p contextra-infer-http --locked --no-fail-fast --retries 0 --color never --status-level pass --no-tests pass
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+   Compiling tokio v1.54.1
+   Compiling serde v1.0.229
+   Compiling rustls-pki-types v1.16.0
+   Compiling getrandom v0.2.17
+   Compiling ring v0.17.14
+   Compiling rustls-webpki v0.103.17
+   Compiling subtle v2.6.1
+   Compiling rustls v0.23.48
+   Compiling hyper v1.13.0
+   Compiling hyper-util v0.1.21
+   Compiling tower v0.5.3
+   Compiling ahash v0.8.12
+   Compiling tokio-rustls v0.26.6
+   Compiling webpki-roots v1.0.12
+   Compiling bincode v1.3.3
+   Compiling serde_urlencoded v0.7.1
+   Compiling contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+   Compiling hyper-rustls v0.27.10
+   Compiling tower-http v0.6.11
+   Compiling tokio-util v0.7.19
+   Compiling tracing-subscriber v0.3.23
+   Compiling reqwest v0.12.28
+   Compiling contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+   Compiling ciborium v0.2.2
+   Compiling tinytemplate v1.2.1
+   Compiling criterion v0.5.1
+   Compiling tracing-test v0.2.6
+   Compiling quick-xml v0.41.0
+   Compiling contextra-infer-http v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-infer-http)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 27s
+────────────
+ Nextest run ID 660c2306-8952-4d46-a027-bd1fb3251396 with nextest profile: default
+    Starting 124 tests across 6 binaries (1 test skipped)
+        PASS [   0.012s] (  1/124) contextra-infer-http client::tests::test_batch_size_consistency
+        PASS [   0.013s] (  2/124) contextra-infer-http client::circuit_breaker::tests::test_circuit_breaker_transitions
+        PASS [   0.013s] (  3/124) contextra-infer-http client::tests::test_build_rag_prompt_instructions_content_and_injection_prevention
+        PASS [   0.013s] (  4/124) contextra-infer-http client::tests::test_build_rag_prompt_structural_isolation
+        PASS [   0.014s] (  5/124) contextra-infer-http client::policy::tests::test_endpoint_policy_table_driven
+        PASS [   0.017s] (  6/124) contextra-infer-http client::tests::test_batch_embed_success
+        PASS [   0.017s] (  7/124) contextra-infer-http client::tests::test_batch_embed_count_mismatch_is_error
+        PASS [   0.015s] (  8/124) contextra-infer-http client::tests::test_chat_with_rag_streaming_offline_returns_io_error
+        PASS [   0.016s] (  9/124) contextra-infer-http client::tests::test_chat_with_rag_streaming_http_error
+        PASS [   0.016s] ( 10/124) contextra-infer-http client::tests::test_chat_with_rag_streaming_invalid_json_returns_error
+        PASS [   0.015s] ( 11/124) contextra-infer-http client::tests::test_client_build_error_fails_closed
+        PASS [   0.017s] ( 12/124) contextra-infer-http client::tests::test_chat_with_rag_streaming_success
+        PASS [   0.017s] ( 13/124) contextra-infer-http client::tests::test_check_availability_offline_returns_io_error
+        PASS [   0.028s] ( 14/124) contextra-infer-http client::tests::test_chat_with_rag_streaming_split_chunks
+        PASS [   0.013s] ( 15/124) contextra-infer-http client::tests::test_client_uses_custom_base_url
+        PASS [   0.016s] ( 16/124) contextra-infer-http client::tests::test_embed_batch_empty
+        PASS [   0.017s] ( 17/124) contextra-infer-http client::tests::test_embed_single_text_success
+        PASS [   0.023s] ( 18/124) contextra-infer-http client::tests::test_embed_batch_fallback_preserves_order
+        PASS [   0.028s] ( 19/124) contextra-infer-http client::tests::test_embed_batch_chunks_oversized_input
+        PASS [   0.016s] ( 20/124) contextra-infer-http client::tests::test_generate_text_empty_prompt_error
+        PASS [   0.018s] ( 21/124) contextra-infer-http client::tests::test_generate_text_mock_success
+        PASS [   0.022s] ( 22/124) contextra-infer-http client::tests::test_ensure_model_available
+        PASS [   0.017s] ( 23/124) contextra-infer-http client::tests::test_is_available
+        PASS [   0.014s] ( 24/124) contextra-infer-http client::tests::test_is_transient_network_error
+        PASS [   0.019s] ( 25/124) contextra-infer-http client::tests::test_list_models_http_error_and_invalid_json
+        PASS [   0.019s] ( 26/124) contextra-infer-http client::tests::test_llm_text_generator_streaming_ollama_mock
+        PASS [   0.014s] ( 27/124) contextra-infer-http client::tests::test_loopback_allowed_with_noop_audit_sink
+        PASS [   0.016s] ( 28/124) contextra-infer-http client::tests::test_mock_server_connection_refused_error_classification
+        PASS [   0.013s] ( 29/124) contextra-infer-http client::tests::test_model_not_found_error_message
+        PASS [   0.013s] ( 30/124) contextra-infer-http client::tests::test_no_retry_on_400
+        PASS [   0.019s] ( 31/124) contextra-infer-http client::tests::test_no_retry_on_4xx_codes
+        PASS [   0.014s] ( 32/124) contextra-infer-http client::tests::test_offline_ollama_connection_refused_message
+        PASS [   0.009s] ( 33/124) contextra-infer-http client::tests::test_ollama_config_defaults
+        PASS [   0.012s] ( 34/124) contextra-infer-http client::tests::test_parse_prompt_template_malformed_xml_returns_error
+        PASS [   0.010s] ( 35/124) contextra-infer-http client::tests::test_parse_prompt_template_nested_tag_error_message
+        PASS [   0.009s] ( 36/124) contextra-infer-http client::tests::test_parse_prompt_template_unexpected_tags_error_message
+        PASS [   0.009s] ( 37/124) contextra-infer-http client::tests::test_prompt_injection_evasion_techniques_vs_denylist
+        PASS [   0.015s] ( 38/124) contextra-infer-http client::tests::test_parse_prompt_template_valid_xml
+        PASS [   0.013s] ( 39/124) contextra-infer-http client::tests::test_retry_jitter_bounds
+        PASS [   0.015s] ( 40/124) contextra-infer-http client::tests::test_retry_jitter_different_seeds_divergence
+        PASS [   0.009s] ( 41/124) contextra-infer-http client::tests::test_retry_jitter_same_seed_reproducibility
+        PASS [   0.186s] ( 42/124) contextra-infer-http client::tests::test_embed_retry_on_transient_error
+        PASS [   0.127s] ( 43/124) contextra-infer-http client::tests::test_prop_xml_escape_order_and_structural_isolation
+        PASS [   0.241s] ( 44/124) contextra-infer-http client::tests::test_chat_with_rag_streaming_arbitrary_chunk_splits
+        PASS [   0.024s] ( 45/124) contextra-infer-http client::tests::test_segment_synthesizer_implementation
+        PASS [   0.027s] ( 46/124) contextra-infer-http client::tests::test_system_instruction_contains_grounding_guard
+        PASS [   0.163s] ( 47/124) contextra-infer-http client::tests::test_prop_xml_escape_adversarial_injection_payloads
+        PASS [   0.024s] ( 48/124) contextra-infer-http client::tests::test_system_instruction_preserves_injection_guard
+        PASS [   0.020s] ( 49/124) contextra-infer-http client::tests::test_try_with_config_constructor
+        PASS [   0.022s] ( 50/124) contextra-infer-http client::tests::test_try_generate_mock_success_and_errors
+        PASS [   0.017s] ( 51/124) contextra-infer-http client::tests::test_validate_model_name
+        PASS [   0.027s] ( 52/124) contextra-infer-http client::tests::test_validate_batch_size_and_text_length
+        PASS [   0.019s] ( 53/124) contextra-infer-http client::tests::test_with_rng_builder
+        PASS [   0.015s] ( 54/124) contextra-infer-http context_prefixer::tests::test_compute_max_prefix_chars
+        PASS [   0.019s] ( 55/124) contextra-infer-http client::tests::test_xml_escape
+        PASS [   0.023s] ( 56/124) contextra-infer-http context_prefixer::tests::test_generate_prefix_batch_mock
+        PASS [   0.018s] ( 57/124) contextra-infer-http context_prefixer::tests::test_generate_prefix_mock
+        PASS [   0.014s] ( 58/124) contextra-infer-http context_prefixer::tests::test_truncate_chars_exact_limit
+        PASS [   0.022s] ( 59/124) contextra-infer-http context_prefixer::tests::test_generate_prefix_max_prefix_tokens_prompt_assertion
+        PASS [   0.011s] ( 60/124) contextra-infer-http context_prefixer::tests::test_truncate_chars_german_umlauts
+        PASS [   0.011s] ( 61/124) contextra-infer-http context_prefixer::tests::test_truncate_chars_short_string
+        PASS [   0.014s] ( 62/124) contextra-infer-http context_prefixer::tests::test_truncate_chars_over_limit
+        PASS [   0.013s] ( 63/124) contextra-infer-http context_prefixer::tests::test_truncate_chars_unicode_boundary
+        PASS [   0.012s] ( 64/124) contextra-infer-http context_prefixer::tests::test_truncate_chars_unicode_no_premature_truncation
+        PASS [   0.012s] ( 65/124) contextra-infer-http context_prefixer::tests::test_truncate_chars_zero_and_boundary
+        PASS [   0.011s] ( 66/124) contextra-infer-http context_prefixer::tests::test_truncate_prefix_char_boundary_off_by_one
+        PASS [   0.012s] ( 67/124) contextra-infer-http context_prefixer::tests::test_truncate_prefix_empty_and_whitespace
+        PASS [   0.011s] ( 68/124) contextra-infer-http context_prefixer::tests::test_truncate_prefix_token_boundary_off_by_one
+        PASS [   0.011s] ( 69/124) contextra-infer-http context_prefixer::tests::test_truncate_prefix_word_boundary
+        PASS [   0.016s] ( 70/124) contextra-infer-http embedding::tests::test_dynamic_dimension_locking_and_subsequent_mismatch_guard
+        PASS [   0.018s] ( 71/124) contextra-infer-http embedding::tests::test_dimension_validation_mismatch_returns_index_error
+        PASS [   0.015s] ( 72/124) contextra-infer-http embedding::tests::test_embed_batch_empty
+        PASS [   0.189s] ( 73/124) contextra-infer-http client::tests::test_retry_on_503
+        PASS [   0.016s] ( 74/124) contextra-infer-http embedding::tests::test_embedding_provider_embed_and_batch_mock_success
+        PASS [   0.012s] ( 75/124) contextra-infer-http importance::tests::test_importance_assessment_serde_backward_compatibility
+        PASS [   0.017s] ( 76/124) contextra-infer-http embedding::tests::test_ollama_embedder_constructors_and_getters
+        PASS [   0.017s] ( 77/124) contextra-infer-http importance::tests::test_parsed_0_5_score_returns_parsed_confidence
+        PASS [   0.010s] ( 78/124) contextra-infer-http importance::tests::test_score_importance_batch_empty_returns_empty
+        PASS [   0.027s] ( 79/124) contextra-infer-http importance::tests::test_score_importance_batch_preserves_order
+        PASS [   0.418s] ( 80/124) contextra-infer-http client::tests::test_mock_server_latency_timeout_resilience
+        PASS [   0.073s] ( 81/124) contextra-infer-http importance::tests::test_prop_score_importance_arbitrary_garbage_never_panics
+        PASS [   0.025s] ( 82/124) contextra-infer-http importance::tests::test_score_importance_batch_single_error_doesnt_kill_batch
+        PASS [   0.012s] ( 83/124) contextra-infer-http importance::tests::test_score_importance_empty_text_error
+        PASS [   0.436s] ( 84/124) contextra-infer-http client::tests::test_max_retries_exhaustion
+        PASS [   0.362s] ( 85/124) contextra-infer-http client::tests::test_retry_on_500_and_503_with_backoff_timing
+        PASS [   0.016s] ( 86/124) contextra-infer-http importance::tests::test_score_importance_regex_get
+        PASS [   0.019s] ( 87/124) contextra-infer-http importance::tests::test_score_importance_mock_success
+        PASS [   0.027s] ( 88/124) contextra-infer-http importance::tests::test_score_importance_regex_parsing_edge_cases
+        PASS [   0.039s] ( 89/124) contextra-infer-http importance::tests::test_score_importance_mock_invalid_response_error
+        PASS [   0.021s] ( 90/124) contextra-infer-http importance::tests::test_unparseable_response_logs_warning_with_raw_text
+        PASS [   0.019s] ( 91/124) contextra-infer-http importance::tests::test_unparseable_response_returns_unparseable_confidence
+        PASS [   0.028s] ( 92/124) contextra-infer-http importance::tests::test_score_importance_with_calibrator_provenance_and_warmup
+        PASS [   0.011s] ( 93/124) contextra-infer-http model_info::tests::test_model_info_deserializes_correctly
+        PASS [   0.017s] ( 94/124) contextra-infer-http model_info::tests::test_known_dimension_nomic
+        PASS [   0.019s] ( 95/124) contextra-infer-http model_info::tests::test_model_info_fetch_offline_returns_io_error
+        PASS [   0.021s] ( 96/124) contextra-infer-http model_info::tests::test_show_model_invalid_json_returns_internal_error
+        PASS [   0.027s] ( 97/124) contextra-infer-http model_info::tests::test_show_model_http_404_and_500_error_mappings
+        PASS [   0.027s] ( 98/124) contextra-infer-http model_info::tests::test_show_model_success_and_error_paths
+        PASS [   0.016s] ( 99/124) contextra-infer-http query_rewriter::tests::test_parse_rewrite_response_garbage_fallback
+        PASS [   0.032s] (100/124) contextra-infer-http model_info::tests::test_validate_model_available
+        PASS [   0.022s] (101/124) contextra-infer-http query_rewriter::tests::test_parse_rewrite_response_json_with_code_fences
+        PASS [   0.475s] (102/124) contextra-infer-http client::tests::test_remote_egress_requires_explicit_audit_sink
+        PASS [   0.025s] (103/124) contextra-infer-http query_rewriter::tests::test_parse_rewrite_response_json
+        PASS [   0.018s] (104/124) contextra-infer-http query_rewriter::tests::test_truncate_chars_unicode
+        PASS [   0.022s] (105/124) contextra-infer-http query_rewriter::tests::test_parse_rewrite_response_plain_text_fallback
+        PASS [   0.028s] (106/124) contextra-infer-http::campaign_stub_ollama campaign_stub_batch_dimension_mismatch
+        PASS [   0.020s] (107/124) contextra-infer-http::campaign_stub_ollama campaign_stub_empty_response
+        PASS [   0.022s] (108/124) contextra-infer-http::campaign_stub_ollama campaign_stub_malformed_json
+        PASS [   0.019s] (109/124) contextra-infer-http::campaign_stub_ollama campaign_stub_success_200
+        PASS [   0.026s] (110/124) contextra-infer-http::fake_server_tests test_fake_server_404_no_retry
+        PASS [   0.021s] (111/124) contextra-infer-http::fake_server_tests test_fake_server_response_exceeds_max_bytes
+        PASS [   0.225s] (112/124) contextra-infer-http importance::tests::test_prop_score_importance_parse_formats
+        PASS [   0.019s] (113/124) contextra-infer-http::openai_dialect batch_uses_v1_embeddings_and_restores_order
+        PASS [   0.022s] (114/124) contextra-infer-http::fake_server_tests test_fake_server_success_embed
+        PASS [   0.015s] (115/124) contextra-infer-http::query_rewriter_tests test_empty_and_whitespace_query
+        PASS [   0.071s] (116/124) contextra-infer-http::campaign_stub_ollama campaign_stub_timeout
+        PASS [   0.024s] (117/124) contextra-infer-http::property_backoff_tests test_exponential_backoff_monotonic_and_bounded
+        PASS [   0.029s] (118/124) contextra-infer-http::openai_dialect single_embed_rejects_gap_in_indices
+        PASS [   0.044s] (119/124) contextra-infer-http::query_rewriter_tests test_overlong_query_and_unicode_safety
+        PASS [   0.193s] (120/124) contextra-infer-http::campaign_stub_ollama campaign_stub_server_500_error
+        PASS [   0.192s] (121/124) contextra-infer-http::fake_server_tests test_fake_server_5xx_transient_retry_exhausted
+        PASS [   0.301s] (122/124) contextra-infer-http::campaign_stub_ollama campaign_stub_huge_response
+        PASS [   0.432s] (123/124) contextra-infer-http::query_rewriter_tests test_fallback_on_network_error
+        PASS [   0.855s] (124/124) contextra-infer-http embedding::tests::test_embedding_provider_error_mapping_and_batch_dimension_mismatch
+────────────
+     Summary [   1.256s] 124 tests run: 124 passed, 1 skipped

@@ -1,0 +1,42 @@
+$ cargo test -p contextra-testkit --release --locked --test loom_erasure
+# cwd=/home/freddy/Projekte/contextra
+# env+={'RUSTFLAGS': '--cfg loom', 'LOOM_MAX_PREEMPTIONS': '3', 'CARGO_TARGET_DIR': '/home/freddy/Projekte/contextra/target/loom'}
+# wiederholungen=1
+
+   Compiling syn v2.0.119
+   Compiling zerocopy-derive v0.8.56
+   Compiling zerocopy v0.8.56
+   Compiling crypto-common v0.1.7
+   Compiling digest v0.10.7
+   Compiling tracing-attributes v0.1.31
+   Compiling sha2 v0.10.9
+   Compiling tracing v0.1.44
+   Compiling ahash v0.8.12
+   Compiling half v2.7.1
+   Compiling ciborium-ll v0.2.2
+   Compiling contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+   Compiling ppv-lite86 v0.2.21
+   Compiling tracing-subscriber v0.3.23
+   Compiling tokio v1.54.1
+   Compiling rand_chacha v0.9.0
+   Compiling contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+   Compiling ciborium v0.2.2
+   Compiling criterion v0.5.1
+   Compiling loom v0.7.2
+   Compiling proptest v1.11.0
+   Compiling contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit)
+    Finished `release` profile [optimized] target(s) in 1m 35s
+     Running tests/loom_erasure.rs (target/loom/release/deps/loom_erasure-017d429f88a1df41)
+
+running 8 tests
+test loom_r1_detects_publish_outside_commit_mutex - should panic ... ok
+test loom_r4_detects_missing_epoch_recheck - should panic ... ok
+test loom_ckpt_detects_missing_epoch_comparison - should panic ... ok
+test loom_r7_detects_relaxed_fence - should panic ... ok
+test loom_r1_commit_vs_gate_publish ... ok
+test loom_ckpt_rollback_only_with_same_epoch ... ok
+test loom_r7_replay_sees_loaded_gate ... ok
+test loom_r4_reader_never_returns_gated_document ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

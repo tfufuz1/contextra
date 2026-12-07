@@ -1,0 +1,1 @@
+{"crate": "contextra-graph", "rows": [["contextra-graph", 169, 0, 0, 55.482], ["contextra-graph::integration", 72, 0, 0, 12.001], ["contextra-graph::hyperedge_cow_alloc", 1, 0, 0, 3.999], ["contextra-graph::ppr_alloc", 1, 0, 0, 28.23]]}

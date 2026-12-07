@@ -1,0 +1,45 @@
+$ cargo check --workspace --no-default-features --locked --keep-going
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+    Checking serde v1.0.229
+    Checking tokio v1.54.1
+    Checking ahash v0.8.12
+    Checking bincode v1.3.3
+    Checking contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+    Checking contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+    Checking tokio-util v0.7.19
+    Checking contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto)
+    Checking contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store)
+    Checking contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text)
+    Checking contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+    Checking contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph)
+    Checking contextra-checkpoint v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-checkpoint)
+    Checking contextra-rank v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-rank)
+    Checking contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine)
+   Compiling crossbeam-utils v0.8.22
+    Checking hyper v1.13.0
+    Checking tower v0.5.3
+    Checking hyper-util v0.1.21
+    Checking crossbeam-channel v0.5.17
+    Checking tokio-rustls v0.26.6
+    Checking contextra v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra)
+    Checking serde_urlencoded v0.7.1
+    Checking hdrhistogram v7.6.0
+    Checking hyper-rustls v0.27.10
+    Checking tower-http v0.6.11
+    Checking reqwest v0.12.28
+    Checking contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+    Checking contextra-mcp v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-mcp)
+    Checking toml_datetime v0.6.11
+    Checking serde_spanned v0.6.9
+    Checking toml_edit v0.22.27
+    Checking contextra-infer-http v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-infer-http)
+    Checking contextra-cli v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-cli)
+    Checking toml v0.8.23
+    Checking contextra-arch-tests v0.1.0 (/home/freddy/Projekte/contextra/tests/arch)
+    Checking contextra-gui v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-gui)
+    Checking contextra-e2e v0.1.0 (/home/freddy/Projekte/contextra/tests/e2e)
+    Checking contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 50.48s

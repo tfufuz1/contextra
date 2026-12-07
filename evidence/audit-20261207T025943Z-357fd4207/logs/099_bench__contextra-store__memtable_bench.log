@@ -1,0 +1,85 @@
+$ cargo bench -p contextra-store --bench memtable_bench --locked --
+# cwd=/home/freddy/Projekte/contextra
+# env+={'CRITERION_HOME': '/home/freddy/Projekte/contextra/evidence/audit-20261207T025943Z-357fd4207/criterion'}
+# wiederholungen=3
+
+
+##### Lauf 1/3
+   Compiling contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store)
+    Finished `bench` profile [optimized] target(s) in 32.51s
+     Running benches/memtable_bench.rs (target/release/deps/memtable_bench-228db760b35d8f71)
+Gnuplot not found, using plotters backend
+Benchmarking MemTable Concurrent Puts/old_first_byte_sharding
+Benchmarking MemTable Concurrent Puts/old_first_byte_sharding: Warming up for 3.0000 s
+Benchmarking MemTable Concurrent Puts/old_first_byte_sharding: Collecting 100 samples in estimated 5.6676 s (400 iterations)
+Benchmarking MemTable Concurrent Puts/old_first_byte_sharding: Analyzing
+MemTable Concurrent Puts/old_first_byte_sharding
+                        time:   [14.545 ms 14.592 ms 14.637 ms]
+Benchmarking MemTable Concurrent Puts/new_full_key_blake3_sharding
+Benchmarking MemTable Concurrent Puts/new_full_key_blake3_sharding: Warming up for 3.0000 s
+Benchmarking MemTable Concurrent Puts/new_full_key_blake3_sharding: Collecting 100 samples in estimated 5.0351 s (2000 iterations)
+Benchmarking MemTable Concurrent Puts/new_full_key_blake3_sharding: Analyzing
+MemTable Concurrent Puts/new_full_key_blake3_sharding
+                        time:   [2.7184 ms 3.2975 ms 3.9269 ms]
+Found 11 outliers among 100 measurements (11.00%)
+  11 (11.00%) high severe
+
+
+##### Lauf 2/3
+    Finished `bench` profile [optimized] target(s) in 0.20s
+     Running benches/memtable_bench.rs (target/release/deps/memtable_bench-228db760b35d8f71)
+Gnuplot not found, using plotters backend
+Benchmarking MemTable Concurrent Puts/old_first_byte_sharding
+Benchmarking MemTable Concurrent Puts/old_first_byte_sharding: Warming up for 3.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 6.7s, or reduce sample count to 70.
+Benchmarking MemTable Concurrent Puts/old_first_byte_sharding: Collecting 100 samples in estimated 6.7401 s (100 iterations)
+Benchmarking MemTable Concurrent Puts/old_first_byte_sharding: Analyzing
+MemTable Concurrent Puts/old_first_byte_sharding
+                        time:   [13.645 ms 13.788 ms 13.924 ms]
+                        change: [-6.5712% -5.5098% -4.5407%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Found 3 outliers among 100 measurements (3.00%)
+  3 (3.00%) low mild
+Benchmarking MemTable Concurrent Puts/new_full_key_blake3_sharding
+Benchmarking MemTable Concurrent Puts/new_full_key_blake3_sharding: Warming up for 3.0000 s
+Benchmarking MemTable Concurrent Puts/new_full_key_blake3_sharding: Collecting 100 samples in estimated 5.1751 s (1500 iterations)
+Benchmarking MemTable Concurrent Puts/new_full_key_blake3_sharding: Analyzing
+MemTable Concurrent Puts/new_full_key_blake3_sharding
+                        time:   [2.1312 ms 2.2648 ms 2.4966 ms]
+                        change: [-43.551% -31.316% -15.996%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Found 15 outliers among 100 measurements (15.00%)
+  10 (10.00%) low severe
+  2 (2.00%) low mild
+  3 (3.00%) high severe
+
+
+##### Lauf 3/3
+    Finished `bench` profile [optimized] target(s) in 0.57s
+     Running benches/memtable_bench.rs (target/release/deps/memtable_bench-228db760b35d8f71)
+Gnuplot not found, using plotters backend
+Benchmarking MemTable Concurrent Puts/old_first_byte_sharding
+Benchmarking MemTable Concurrent Puts/old_first_byte_sharding: Warming up for 3.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 6.1s, or reduce sample count to 80.
+Benchmarking MemTable Concurrent Puts/old_first_byte_sharding: Collecting 100 samples in estimated 6.1201 s (100 iterations)
+Benchmarking MemTable Concurrent Puts/old_first_byte_sharding: Analyzing
+MemTable Concurrent Puts/old_first_byte_sharding
+                        time:   [14.387 ms 14.487 ms 14.583 ms]
+                        change: [+3.8166% +5.0722% +6.4001%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 3 outliers among 100 measurements (3.00%)
+  3 (3.00%) low mild
+Benchmarking MemTable Concurrent Puts/new_full_key_blake3_sharding
+Benchmarking MemTable Concurrent Puts/new_full_key_blake3_sharding: Warming up for 3.0000 s
+Benchmarking MemTable Concurrent Puts/new_full_key_blake3_sharding: Collecting 100 samples in estimated 5.2566 s (1500 iterations)
+Benchmarking MemTable Concurrent Puts/new_full_key_blake3_sharding: Analyzing
+MemTable Concurrent Puts/new_full_key_blake3_sharding
+                        time:   [2.1522 ms 2.1719 ms 2.1887 ms]
+                        change: [-13.168% -4.1039% +2.0054%] (p = 0.50 > 0.05)
+                        No change in performance detected.
+Found 8 outliers among 100 measurements (8.00%)
+  4 (4.00%) low severe
+  4 (4.00%) low mild
+

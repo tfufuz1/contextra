@@ -1,0 +1,11 @@
+# messhygiene
+Systemlast 3.77 bei 8 CPUs (>30 %): Messungen verrauscht; Swap in Benutzung (651 MiB)
+
+CPUs=8 load1=3.77 load5=4.64
+CPU(s):                                  8
+Model name:                              AMD Ryzen 5 3500U with Radeon Vega Mobile Gfx
+CPU(s) scaling MHz:                      55%
+CPU max MHz:                             3700,0000
+Top-Prozesse (CPU %): 7.5 vlc | 5.6 kwin_wayland | 1.6 Xwayland
+Systemlast 3.77 bei 8 CPUs (>30 %): Messungen verrauscht
+Swap in Benutzung (651 MiB)

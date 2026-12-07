@@ -1,0 +1,432 @@
+$ cargo tree --workspace --duplicates
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+base64 v0.22.1
+├── hdrhistogram v7.6.0
+│   └── contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+└── reqwest v0.12.28
+    └── contextra-infer-http v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-infer-http)
+        └── contextra-cli v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-cli)
+
+base64 v0.23.1
+└── hyper-util v0.1.21
+    ├── hyper-rustls v0.27.10
+    │   └── reqwest v0.12.28 (*)
+    └── reqwest v0.12.28 (*)
+
+cpufeatures v0.2.17
+├── aes v0.8.4
+│   └── aes-gcm-siv v0.11.1
+│       └── contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto)
+│           └── contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store)
+│               ├── contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+│               └── contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine)
+│                   ├── contextra v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra)
+│                   │   ├── contextra-cli v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-cli)
+│                   │   ├── contextra-gui v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-gui)
+│                   │   └── contextra-mcp v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-mcp)
+│                   │       └── contextra-cli v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-cli)
+│                   │       [dev-dependencies]
+│                   │       └── contextra-mcp v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-mcp) (*)
+│                   └── contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+├── polyval v0.6.2
+│   └── aes-gcm-siv v0.11.1 (*)
+└── sha2 v0.10.9
+    ├── contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto) (*)
+    └── contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+        ├── contextra v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra) (*)
+        ├── contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+        ├── contextra-checkpoint v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-checkpoint)
+        │   └── contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine) (*)
+        ├── contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto) (*)
+        ├── contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine) (*)
+        ├── contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph)
+        │   └── contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine) (*)
+        │   [dev-dependencies]
+        │   └── contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph) (*)
+        ├── contextra-gui v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-gui)
+        ├── contextra-infer-http v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-infer-http) (*)
+        ├── contextra-mcp v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-mcp) (*)
+        ├── contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+        │   ├── contextra v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra) (*)
+        │   ├── contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+        │   ├── contextra-checkpoint v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-checkpoint) (*)
+        │   ├── contextra-cli v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-cli)
+        │   ├── contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto) (*)
+        │   ├── contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine) (*)
+        │   ├── contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph) (*)
+        │   ├── contextra-infer-http v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-infer-http) (*)
+        │   ├── contextra-mcp v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-mcp) (*)
+        │   ├── contextra-rank v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-rank)
+        │   │   ├── contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+        │   │   ├── contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine) (*)
+        │   │   └── contextra-mcp v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-mcp) (*)
+        │   ├── contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store) (*)
+        │   ├── contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit)
+        │   │   [dev-dependencies]
+        │   │   ├── contextra-checkpoint v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-checkpoint) (*)
+        │   │   ├── contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto) (*)
+        │   │   ├── contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine) (*)
+        │   │   ├── contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store) (*)
+        │   │   └── contextra-sys v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sys)
+        │   │       ├── contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store) (*)
+        │   │       └── contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+        │   │           ├── contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+        │   │           └── contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine) (*)
+        │   │       [dev-dependencies]
+        │   │       └── contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+        │   ├── contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text)
+        │   │   ├── contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+        │   │   └── contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine) (*)
+        │   └── contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector) (*)
+        ├── contextra-rank v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-rank) (*)
+        ├── contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store) (*)
+        ├── contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit) (*)
+        ├── contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text) (*)
+        └── contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector) (*)
+
+cpufeatures v0.3.1
+└── blake3 v1.8.7
+    ├── contextra-checkpoint v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-checkpoint) (*)
+    ├── contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph) (*)
+    ├── contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports) (*)
+    ├── contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store) (*)
+    ├── contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text) (*)
+    ├── contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types) (*)
+    └── contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector) (*)
+
+getrandom v0.2.17
+├── rand_core v0.6.4
+│   ├── crypto-common v0.1.7
+│   │   ├── aead v0.5.2
+│   │   │   └── aes-gcm-siv v0.11.1 (*)
+│   │   ├── cipher v0.4.4
+│   │   │   ├── aes v0.8.4 (*)
+│   │   │   ├── aes-gcm-siv v0.11.1 (*)
+│   │   │   └── ctr v0.9.2
+│   │   │       └── aes-gcm-siv v0.11.1 (*)
+│   │   ├── digest v0.10.7
+│   │   │   ├── hmac v0.12.1
+│   │   │   │   ├── contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto) (*)
+│   │   │   │   └── hkdf v0.12.4
+│   │   │   │       └── contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto) (*)
+│   │   │   └── sha2 v0.10.9 (*)
+│   │   └── universal-hash v0.5.1
+│   │       └── polyval v0.6.2 (*)
+│   ├── rand v0.8.8
+│   │   ├── contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+│   │   ├── contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto) (*)
+│   │   ├── contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store) (*)
+│   │   └── contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector) (*)
+│   └── rand_chacha v0.3.1
+│       └── rand v0.8.8 (*)
+└── ring v0.17.14
+    ├── rustls v0.23.48
+    │   ├── hyper-rustls v0.27.10 (*)
+    │   ├── reqwest v0.12.28 (*)
+    │   └── tokio-rustls v0.26.6
+    │       ├── hyper-rustls v0.27.10 (*)
+    │       └── reqwest v0.12.28 (*)
+    └── rustls-webpki v0.103.17
+        └── rustls v0.23.48 (*)
+
+getrandom v0.3.4
+├── ahash v0.8.12
+│   ├── contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine) (*)
+│   ├── contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph) (*)
+│   ├── contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports) (*)
+│   ├── contextra-rank v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-rank) (*)
+│   ├── contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store) (*)
+│   ├── contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types) (*)
+│   └── contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector) (*)
+└── rand_core v0.9.5
+    ├── rand v0.9.5
+    │   └── proptest v1.11.0
+    │       [dev-dependencies]
+    │       ├── contextra-checkpoint v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-checkpoint) (*)
+    │       ├── contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto) (*)
+    │       ├── contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine) (*)
+    │       ├── contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph) (*)
+    │       ├── contextra-infer-http v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-infer-http) (*)
+    │       ├── contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports) (*)
+    │       ├── contextra-rank v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-rank) (*)
+    │       ├── contextra-simd v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-simd)
+    │       │   └── contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector) (*)
+    │       ├── contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store) (*)
+    │       ├── contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit) (*)
+    │       ├── contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text) (*)
+    │       ├── contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types) (*)
+    │       └── contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector) (*)
+    ├── rand_chacha v0.9.0
+    │   └── proptest v1.11.0 (*)
+    └── rand_xorshift v0.4.0
+        └── proptest v1.11.0 (*)
+
+getrandom v0.4.3
+└── tempfile v3.27.0
+    ├── contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+    ├── contextra-e2e v0.1.0 (/home/freddy/Projekte/contextra/tests/e2e)
+    ├── proptest v1.11.0 (*)
+    └── rusty-fork v0.3.1
+        └── proptest v1.11.0 (*)
+    [dev-dependencies]
+    ├── contextra v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra) (*)
+    ├── contextra-checkpoint v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-checkpoint) (*)
+    ├── contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto) (*)
+    ├── contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine) (*)
+    ├── contextra-gui v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-gui)
+    ├── contextra-mcp v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-mcp) (*)
+    ├── contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store) (*)
+    ├── contextra-sys v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sys) (*)
+    ├── contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit) (*)
+    └── contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector) (*)
+
+rand v0.8.8 (*)
+
+rand v0.9.5 (*)
+
+rand_chacha v0.3.1 (*)
+
+rand_chacha v0.9.0 (*)
+
+rand_core v0.6.4 (*)
+
+rand_core v0.9.5 (*)
+
+syn v2.0.119
+├── tracing-attributes v0.1.31 (proc-macro)
+│   └── tracing v0.1.44
+│       ├── contextra v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra) (*)
+│       ├── contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+│       ├── contextra-checkpoint v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-checkpoint) (*)
+│       ├── contextra-cli v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-cli)
+│       ├── contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine) (*)
+│       ├── contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph) (*)
+│       ├── contextra-infer-http v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-infer-http) (*)
+│       ├── contextra-mcp v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-mcp) (*)
+│       ├── contextra-rank v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-rank) (*)
+│       ├── contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store) (*)
+│       ├── contextra-sys v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sys) (*)
+│       ├── contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit) (*)
+│       ├── contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text) (*)
+│       ├── contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector) (*)
+│       ├── hyper-util v0.1.21 (*)
+│       ├── loom v0.7.2
+│       │   [dev-dependencies]
+│       │   ├── contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto) (*)
+│       │   ├── contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine) (*)
+│       │   └── contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector) (*)
+│       └── tracing-subscriber v0.3.23
+│           ├── contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+│           ├── contextra-cli v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-cli)
+│           ├── contextra-mcp v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-mcp) (*)
+│           ├── loom v0.7.2 (*)
+│           └── tracing-test v0.2.6
+│               [dev-dependencies]
+│               └── contextra-infer-http v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-infer-http) (*)
+│           [dev-dependencies]
+│           ├── contextra v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra) (*)
+│           └── contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph) (*)
+├── tracing-test-macro v0.2.6 (proc-macro)
+│   └── tracing-test v0.2.6 (*)
+├── zerocopy-derive v0.8.56 (proc-macro)
+│   └── zerocopy v0.8.56
+│       ├── ahash v0.8.12 (*)
+│       ├── half v2.7.1
+│       │   └── ciborium-ll v0.2.2
+│       │       └── ciborium v0.2.2
+│       │           └── criterion v0.5.1
+│       │               [dev-dependencies]
+│       │               ├── contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+│       │               ├── contextra-checkpoint v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-checkpoint) (*)
+│       │               ├── contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto) (*)
+│       │               ├── contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph) (*)
+│       │               ├── contextra-infer-http v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-infer-http) (*)
+│       │               ├── contextra-rank v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-rank) (*)
+│       │               ├── contextra-simd v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-simd) (*)
+│       │               ├── contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store) (*)
+│       │               ├── contextra-sys v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sys) (*)
+│       │               ├── contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit) (*)
+│       │               ├── contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text) (*)
+│       │               ├── contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types) (*)
+│       │               └── contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector) (*)
+│       └── ppv-lite86 v0.2.21
+│           ├── rand_chacha v0.3.1 (*)
+│           └── rand_chacha v0.9.0 (*)
+└── zeroize_derive v1.5.0 (proc-macro)
+    └── zeroize v1.9.0
+        ├── aes-gcm-siv v0.11.1 (*)
+        ├── contextra v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra) (*)
+        ├── contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto) (*)
+        ├── contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector) (*)
+        ├── rustls v0.23.48 (*)
+        └── rustls-pki-types v1.16.0
+            ├── reqwest v0.12.28 (*)
+            ├── rustls v0.23.48 (*)
+            ├── rustls-webpki v0.103.17 (*)
+            └── webpki-roots v1.0.12
+                ├── hyper-rustls v0.27.10 (*)
+                └── reqwest v0.12.28 (*)
+
+syn v3.0.4
+├── displaydoc v0.2.7 (proc-macro)
+│   ├── icu_collections v2.4.0
+│   │   ├── icu_normalizer v2.4.0
+│   │   │   └── idna_adapter v1.2.2
+│   │   │       └── idna v1.1.0
+│   │   │           └── url v2.5.9
+│   │   │               ├── reqwest v0.12.28 (*)
+│   │   │               └── tower-http v0.6.11
+│   │   │                   └── reqwest v0.12.28 (*)
+│   │   └── icu_properties v2.4.0
+│   │       └── idna_adapter v1.2.2 (*)
+│   ├── icu_locale_core v2.4.0
+│   │   ├── icu_properties v2.4.0 (*)
+│   │   └── icu_provider v2.4.0
+│   │       ├── icu_normalizer v2.4.0 (*)
+│   │       └── icu_properties v2.4.0 (*)
+│   ├── icu_properties v2.4.0 (*)
+│   ├── icu_provider v2.4.0 (*)
+│   ├── tinystr v0.8.5
+│   │   └── icu_locale_core v2.4.0 (*)
+│   └── zerotrie v0.2.5
+│       ├── icu_properties v2.4.0 (*)
+│       └── icu_provider v2.4.0 (*)
+├── futures-macro v0.3.34 (proc-macro)
+│   └── futures-util v0.3.34
+│       ├── contextra-infer-http v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-infer-http) (*)
+│       ├── contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports) (*)
+│       ├── futures v0.3.34
+│       │   ├── contextra-infer-http v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-infer-http) (*)
+│       │   ├── contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text) (*)
+│       │   └── criterion v0.5.1 (*)
+│       │   [dev-dependencies]
+│       │   └── contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store) (*)
+│       ├── futures-executor v0.3.34
+│       │   └── futures v0.3.34 (*)
+│       ├── hyper-util v0.1.21 (*)
+│       ├── reqwest v0.12.28 (*)
+│       ├── tokio-util v0.7.19
+│       │   ├── contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine) (*)
+│       │   ├── contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store) (*)
+│       │   └── reqwest v0.12.28 (*)
+│       ├── tower v0.5.3
+│       │   ├── reqwest v0.12.28 (*)
+│       │   └── tower-http v0.6.11 (*)
+│       └── tower-http v0.6.11 (*)
+├── serde_derive v1.0.229 (proc-macro)
+│   ├── criterion v0.5.1 (*)
+│   └── serde v1.0.229
+│       ├── ahash v0.8.12 (*)
+│       ├── bincode v1.3.3
+│       │   ├── contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph) (*)
+│       │   ├── contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text) (*)
+│       │   └── contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types) (*)
+│       ├── ciborium v0.2.2 (*)
+│       ├── contextra v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra) (*)
+│       ├── contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+│       ├── contextra-checkpoint v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-checkpoint) (*)
+│       ├── contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine) (*)
+│       ├── contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph) (*)
+│       ├── contextra-infer-http v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-infer-http) (*)
+│       ├── contextra-mcp v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-mcp) (*)
+│       ├── contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports) (*)
+│       ├── contextra-rank v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-rank) (*)
+│       ├── contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store) (*)
+│       ├── contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text) (*)
+│       ├── contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types) (*)
+│       ├── contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector) (*)
+│       ├── criterion v0.5.1 (*)
+│       ├── reqwest v0.12.28 (*)
+│       ├── serde_spanned v0.6.9
+│       │   ├── toml v0.8.23
+│       │   │   └── contextra-arch-tests v0.1.0 (/home/freddy/Projekte/contextra/tests/arch)
+│       │   └── toml_edit v0.22.27
+│       │       └── toml v0.8.23 (*)
+│       ├── serde_urlencoded v0.7.1
+│       │   └── reqwest v0.12.28 (*)
+│       ├── tinytemplate v1.2.1
+│       │   └── criterion v0.5.1 (*)
+│       ├── toml v0.8.23 (*)
+│       ├── toml_datetime v0.6.11
+│       │   ├── toml v0.8.23 (*)
+│       │   └── toml_edit v0.22.27 (*)
+│       └── toml_edit v0.22.27 (*)
+├── synstructure v0.14.0
+│   ├── yoke-derive v0.8.4 (proc-macro)
+│   │   └── yoke v0.8.4
+│   │       ├── icu_collections v2.4.0 (*)
+│   │       ├── icu_provider v2.4.0 (*)
+│   │       ├── zerotrie v0.2.5 (*)
+│   │       └── zerovec v0.11.9
+│   │           ├── icu_collections v2.4.0 (*)
+│   │           ├── icu_locale_core v2.4.0 (*)
+│   │           ├── icu_normalizer v2.4.0 (*)
+│   │           ├── icu_properties v2.4.0 (*)
+│   │           ├── icu_provider v2.4.0 (*)
+│   │           ├── potential_utf v0.1.6
+│   │           │   └── icu_collections v2.4.0 (*)
+│   │           └── tinystr v0.8.5 (*)
+│   └── zerofrom-derive v0.1.8 (proc-macro)
+│       └── zerofrom v0.1.8
+│           ├── icu_collections v2.4.0 (*)
+│           ├── icu_provider v2.4.0 (*)
+│           ├── yoke v0.8.4 (*)
+│           ├── zerotrie v0.2.5 (*)
+│           └── zerovec v0.11.9 (*)
+├── thiserror-impl v2.0.20 (proc-macro)
+│   └── thiserror v2.0.20
+│       ├── contextra v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra) (*)
+│       ├── contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto) (*)
+│       ├── contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph) (*)
+│       ├── contextra-gui v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-gui)
+│       ├── contextra-infer-http v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-infer-http) (*)
+│       ├── contextra-mcp v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-mcp) (*)
+│       ├── contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports) (*)
+│       ├── contextra-rank v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-rank) (*)
+│       ├── contextra-simd v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-simd) (*)
+│       ├── contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store) (*)
+│       ├── contextra-sys v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sys) (*)
+│       ├── contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text) (*)
+│       ├── contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types) (*)
+│       └── contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector) (*)
+├── tokio-macros v2.7.2 (proc-macro)
+│   └── tokio v1.54.1
+│       ├── contextra v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra) (*)
+│       ├── contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+│       ├── contextra-checkpoint v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-checkpoint) (*)
+│       ├── contextra-cli v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-cli)
+│       ├── contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine) (*)
+│       ├── contextra-gui v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-gui)
+│       ├── contextra-infer-http v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-infer-http) (*)
+│       ├── contextra-mcp v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-mcp) (*)
+│       ├── contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store) (*)
+│       ├── criterion v0.5.1 (*)
+│       ├── hyper v1.13.0
+│       │   ├── hyper-rustls v0.27.10 (*)
+│       │   ├── hyper-util v0.1.21 (*)
+│       │   └── reqwest v0.12.28 (*)
+│       ├── hyper-rustls v0.27.10 (*)
+│       ├── hyper-util v0.1.21 (*)
+│       ├── reqwest v0.12.28 (*)
+│       ├── tokio-rustls v0.26.6 (*)
+│       ├── tokio-util v0.7.19 (*)
+│       └── tower v0.5.3 (*)
+│       [dev-dependencies]
+│       ├── contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto) (*)
+│       ├── contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine) (*)
+│       ├── contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph) (*)
+│       ├── contextra-infer-http v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-infer-http) (*)
+│       ├── contextra-mcp v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-mcp) (*)
+│       ├── contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports) (*)
+│       ├── contextra-rank v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-rank) (*)
+│       ├── contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store) (*)
+│       ├── contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit) (*)
+│       ├── contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text) (*)
+│       └── contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector) (*)
+├── yoke-derive v0.8.4 (proc-macro) (*)
+├── zerofrom-derive v0.1.8 (proc-macro) (*)
+└── zerovec-derive v0.11.7 (proc-macro)
+    └── zerovec v0.11.9 (*)

@@ -1,0 +1,203 @@
+schritt,crate,binary,ok,rot,ignoriert,sekunden
+test__contextra-arch-tests,contextra-arch-tests,contextra-arch-tests,12,0,0,0.141
+test__contextra-arch-tests,contextra-arch-tests,contextra-arch-tests::arch,3,0,0,1.133
+test__contextra-bench,contextra-bench,contextra-bench,20,0,0,0.218
+test__contextra-bench,contextra-bench,contextra-bench::compare_baseline_test,7,0,0,0.082
+test__contextra-bench,contextra-bench,contextra-bench::bin/contextra-bench,3,0,0,3.258
+test__contextra-bench,contextra-bench,contextra-bench::scale_100k_smoke,1,0,0,8.71
+test__contextra-checkpoint,contextra-checkpoint,contextra-checkpoint,63,0,0,1.727
+test__contextra-checkpoint,contextra-checkpoint,contextra-checkpoint::integration,68,0,0,2.379
+test__contextra-cli,contextra-cli,contextra-cli,2,0,0,0.018
+test__contextra-crypto,contextra-crypto,contextra-crypto,47,0,0,0.951
+test__contextra-crypto,contextra-crypto,contextra-crypto::integration,46,0,0,12.803
+test__contextra-e2e,contextra-e2e,contextra-e2e::e2e,2,2,0,0.775
+test__contextra-engine,contextra-engine,contextra-engine,152,0,0,65.323
+test__contextra-engine,contextra-engine,contextra-engine::document_lifecycle,5,0,0,0.526
+test__contextra-engine,contextra-engine,contextra-engine::integration,97,0,0,17.687
+test__contextra-engine,contextra-engine,contextra-engine::supersedes_semantics,11,0,0,1.894
+test__contextra-graph,contextra-graph,contextra-graph,169,0,0,55.482
+test__contextra-graph,contextra-graph,contextra-graph::integration,72,0,0,12.001
+test__contextra-graph,contextra-graph,contextra-graph::hyperedge_cow_alloc,1,0,0,3.999
+test__contextra-graph,contextra-graph,contextra-graph::ppr_alloc,1,0,0,28.23
+test__contextra-gui,contextra-gui,contextra-gui,13,0,0,0.163
+test__contextra-gui,contextra-gui,contextra-gui::facade,5,0,0,2.242
+test__contextra-infer-http,contextra-infer-http,contextra-infer-http,107,0,0,5.405
+test__contextra-infer-http,contextra-infer-http,contextra-infer-http::campaign_stub_ollama,7,0,0,0.654
+test__contextra-infer-http,contextra-infer-http,contextra-infer-http::fake_server_tests,4,0,0,0.261
+test__contextra-infer-http,contextra-infer-http,contextra-infer-http::openai_dialect,2,0,0,0.048
+test__contextra-infer-http,contextra-infer-http,contextra-infer-http::query_rewriter_tests,3,0,0,0.491
+test__contextra-infer-http,contextra-infer-http,contextra-infer-http::property_backoff_tests,1,0,0,0.024
+test__contextra-mcp,contextra-mcp,contextra-mcp,102,1,0,4.67
+test__contextra-mcp,contextra-mcp,contextra-mcp::integration,58,0,0,5.59
+test__contextra-ports,contextra-ports,contextra-ports,42,0,0,0.729
+test__contextra-ports,contextra-ports,contextra-ports::erasure_ports,7,0,0,0.2
+test__contextra-rank,contextra-rank,contextra-rank::integration,51,0,0,1.918
+test__contextra-rank,contextra-rank,contextra-rank,3,0,0,0.036
+test__contextra-simd,contextra-simd,contextra-simd,18,0,0,0.244
+test__contextra-simd,contextra-simd,contextra-simd::all_finite_differential,5,0,0,19.697
+test__contextra-simd,contextra-simd,contextra-simd::building_block_conformance,3,0,0,0.034
+test__contextra-simd,contextra-simd,contextra-simd::differential_tests,18,0,0,0.53
+test__contextra-simd,contextra-simd,contextra-simd::edge_cases_tests,24,0,0,0.557
+test__contextra-simd,contextra-simd,contextra-simd::kernel_reference_tests,6,0,0,0.381
+test__contextra-simd,contextra-simd,contextra-simd::quantized_and_mixed_precision_tests,11,0,0,0.375
+test__contextra-simd,contextra-simd,contextra-simd::simd_cross_validation,16,0,0,37.661
+test__contextra-store,contextra-store,contextra-store,318,0,0,115.939
+test__contextra-store,contextra-store,contextra-store::core,359,0,0,215.999
+test__contextra-store,contextra-store,contextra-store::differential,10,0,0,169.506
+test__contextra-store,contextra-store,contextra-store::fault,51,0,0,5.612
+test__contextra-store,contextra-store,contextra-store::legacy,20,0,0,0.647
+test__contextra-store,contextra-store,contextra-store::loom_txn,1,0,0,0.05
+test__contextra-store,contextra-store,contextra-store::stress,13,0,0,47.938
+test__contextra-store,contextra-store,contextra-store::proc_fd_exhaustion,1,0,0,0.917
+test__contextra-store,contextra-store,contextra-store::proc_resource_leaks,2,0,0,55.224
+test__contextra-store,contextra-store,contextra-store::txn,74,0,0,35.589
+test__contextra-sync,contextra-sync,contextra-sync::facade,3,0,0,0.023
+test__contextra-sys,contextra-sys,contextra-sys,23,0,0,0.246
+test__contextra-sys,contextra-sys,contextra-sys::dirlock,2,0,0,0.022
+test__contextra-sys,contextra-sys,contextra-sys::integration_tests,6,0,0,0.064
+test__contextra-testkit,contextra-testkit,contextra-testkit,19,0,0,0.37
+test__contextra-testkit,contextra-testkit,contextra-testkit::canary,4,0,0,0.167
+test__contextra-testkit,contextra-testkit,contextra-testkit::conformance_selftest,16,0,0,0.409
+test__contextra-testkit,contextra-testkit,contextra-testkit::crash_vfs,16,0,0,0.679
+test__contextra-testkit,contextra-testkit,contextra-testkit::erasure_model,4,0,0,1.657
+test__contextra-testkit,contextra-testkit,contextra-testkit::in_memory_doubles,32,0,0,0.638
+test__contextra-testkit,contextra-testkit,contextra-testkit::layer_conformance_selftest,20,0,0,0.494
+test__contextra-text,contextra-text,contextra-text,109,0,0,117.384
+test__contextra-text,contextra-text,contextra-text::integration,120,0,0,88.709
+test__contextra-types,contextra-types,contextra-types,121,0,0,1.812
+test__contextra-types,contextra-types,contextra-types::integration,77,0,0,3.154
+test__contextra-vector,contextra-vector,contextra-vector,82,0,0,4.867
+test__contextra-vector,contextra-vector,contextra-vector::docid_128_hnsw,2,0,0,0.062
+test__contextra-vector,contextra-vector,contextra-vector::concurrency_quantizer_test,1,0,0,0.034
+test__contextra-vector,contextra-vector,contextra-vector::integration,157,8,0,1738.625
+test__contextra-vector,contextra-vector,contextra-vector::loom_quantizer_race_test,4,0,0,0.079
+test__contextra-vector,contextra-vector,contextra-vector::mmap_toctou_test,3,0,0,2.452
+test__contextra,contextra,contextra,9,0,0,0.165
+test__contextra,contextra,contextra::integration,31,0,0,16.285
+test_doc__contextra-arch-tests,contextra-arch-tests,doc-tests contextra_arch_tests,0,0,0,0.0
+test_doc__contextra-bench,contextra-bench,doc-tests contextra_bench,0,0,0,0.0
+test_doc__contextra-checkpoint,contextra-checkpoint,doc-tests contextra_checkpoint,0,0,0,0.0
+test_doc__contextra-cli,contextra-cli,doc-tests contextra_cli,0,0,0,0.0
+test_doc__contextra-crypto,contextra-crypto,doc-tests contextra_crypto,0,0,0,0.0
+test_doc__contextra-e2e,contextra-e2e,doc-tests contextra_e2e,0,0,0,0.0
+test_doc__contextra-engine,contextra-engine,doc-tests contextra_engine,0,0,0,0.0
+test_doc__contextra-graph,contextra-graph,doc-tests contextra_graph,1,0,0,1.16
+test_doc__contextra-gui,contextra-gui,doc-tests contextra_gui,0,0,0,0.0
+test_doc__contextra-infer-http,contextra-infer-http,doc-tests contextra_infer_http,0,0,1,0.0
+test_doc__contextra-mcp,contextra-mcp,doc-tests contextra_mcp,0,0,0,0.0
+test_doc__contextra-ports,contextra-ports,doc-tests contextra_ports,4,0,0,0.13
+test_doc__contextra-rank,contextra-rank,doc-tests contextra_rank,0,0,0,0.0
+test_doc__contextra-simd,contextra-simd,doc-tests contextra_simd,2,0,0,0.25
+test_doc__contextra-store,contextra-store,doc-tests contextra_store,1,0,0,1.67
+test_doc__contextra-sync,contextra-sync,doc-tests contextra_sync,0,0,0,0.0
+test_doc__contextra-sys,contextra-sys,doc-tests contextra_sys,1,0,0,0.31
+test_doc__contextra-testkit,contextra-testkit,doc-tests contextra_testkit,0,0,2,0.0
+test_doc__contextra-text,contextra-text,doc-tests contextra_text,1,0,0,0.77
+test_doc__contextra-types,contextra-types,doc-tests contextra_types,0,0,0,0.0
+test_doc__contextra-vector,contextra-vector,doc-tests contextra_vector,0,0,0,0.0
+test_doc__contextra,contextra,doc-tests contextra,0,0,2,0.0
+test_release_workspace,test_release_workspace,src/lib.rs,9,0,0,0.01
+test_release_workspace,test_release_workspace,tests/integration.rs,31,0,0,2.03
+test_release_workspace,test_release_workspace,src/lib.rs,12,0,0,0.0
+test_release_workspace,test_release_workspace,tests/arch.rs,3,0,0,0.11
+test_release_workspace,test_release_workspace,src/lib.rs,20,0,0,0.0
+test_release_workspace,test_release_workspace,src/bin/compare_baseline.rs,0,0,0,0.0
+test_release_workspace,test_release_workspace,src/main.rs,3,0,0,0.25
+test_release_workspace,test_release_workspace,src/bin/scale_100k.rs,0,0,0,0.0
+test_release_workspace,test_release_workspace,tests/compare_baseline_test.rs,7,0,0,0.0
+test_release_workspace,test_release_workspace,tests/scale_100k_smoke.rs,1,0,0,0.99
+test_release_workspace,test_release_workspace,src/lib.rs,63,0,0,0.21
+test_release_workspace,test_release_workspace,tests/integration.rs,68,0,0,0.04
+test_release_workspace,test_release_workspace,src/lib.rs,2,0,0,0.0
+test_release_workspace,test_release_workspace,src/main.rs,0,0,0,0.0
+test_release_workspace,test_release_workspace,src/lib.rs,47,0,0,0.13
+test_release_workspace,test_release_workspace,tests/integration.rs,46,0,0,0.8
+test_release_workspace,test_release_workspace,src/lib.rs,0,0,0,0.0
+test_release_workspace,test_release_workspace,src/lib.rs,152,0,0,0.71
+test_release_workspace,test_release_workspace,tests/document_lifecycle.rs,5,0,0,0.01
+test_release_workspace,test_release_workspace,tests/integration.rs,97,0,0,0.43
+test_release_workspace,test_release_workspace,tests/supersedes_semantics.rs,11,0,0,0.05
+test_release_workspace,test_release_workspace,src/lib.rs,168,0,0,6.5
+test_release_workspace,test_release_workspace,tests/hyperedge_cow_alloc.rs,1,0,0,0.11
+test_release_workspace,test_release_workspace,tests/integration.rs,72,0,0,0.07
+test_release_workspace,test_release_workspace,tests/ppr_alloc_test.rs,1,0,0,1.91
+test_release_workspace,test_release_workspace,src/lib.rs,13,0,0,0.0
+test_release_workspace,test_release_workspace,tests/facade.rs,5,0,0,2.01
+test_release_workspace,test_release_workspace,src/lib.rs,107,0,1,0.88
+test_release_workspace,test_release_workspace,tests/campaign_stub_ollama.rs,7,0,0,0.17
+test_release_workspace,test_release_workspace,tests/fake_server_tests.rs,4,0,0,0.17
+test_release_workspace,test_release_workspace,tests/openai_dialect.rs,2,0,0,0.0
+test_release_workspace,test_release_workspace,tests/property_backoff_tests.rs,1,0,0,0.0
+test_release_workspace,test_release_workspace,tests/query_rewriter_tests.rs,3,0,0,0.42
+test_release_workspace,test_release_workspace,src/lib.rs,103,0,0,0.05
+test_release_workspace,test_release_workspace,src/bin/contextra-mcp-server.rs,0,0,0,0.0
+test_release_workspace,test_release_workspace,tests/integration.rs,58,0,0,1.58
+test_release_workspace,test_release_workspace,src/lib.rs,42,0,0,0.0
+test_release_workspace,test_release_workspace,tests/erasure_ports.rs,7,0,0,0.0
+test_release_workspace,test_release_workspace,src/lib.rs,3,0,0,0.0
+test_release_workspace,test_release_workspace,tests/integration.rs,51,0,0,0.03
+test_release_workspace,test_release_workspace,src/lib.rs,18,0,0,0.0
+test_release_workspace,test_release_workspace,tests/all_finite_differential.rs,5,0,0,0.02
+test_release_workspace,test_release_workspace,tests/building_block_conformance.rs,3,0,0,0.0
+test_release_workspace,test_release_workspace,tests/differential_tests.rs,18,0,0,0.0
+test_release_workspace,test_release_workspace,tests/edge_cases_tests.rs,24,0,0,0.0
+test_release_workspace,test_release_workspace,tests/kernel_reference_tests.rs,6,0,0,0.0
+test_release_workspace,test_release_workspace,tests/quantized_and_mixed_precision_tests.rs,11,0,0,0.0
+test_release_workspace,test_release_workspace,tests/simd_cross_validation.rs,16,0,0,0.08
+test_release_workspace,test_release_workspace,src/lib.rs,310,0,0,1.96
+test_release_workspace,test_release_workspace,tests/core/main.rs,1,0,0,0.01
+test_release_workspace,test_release_workspace,tests/core/main.rs,1,0,0,0.01
+test_release_workspace,test_release_workspace,tests/core/main.rs,1,0,0,0.01
+test_release_workspace,test_release_workspace,tests/core/main.rs,330,0,8,13.69
+test_release_workspace,test_release_workspace,tests/differential/main.rs,9,1,0,11.27
+test_release_workspace,test_release_workspace,tests/loom_gate.rs,0,0,0,0.0
+test_release_workspace,test_release_workspace,tests/txn/loom_snapshot_registry.rs,1,0,0,0.0
+test_release_workspace,test_release_workspace,tests/proc_fd_exhaustion.rs,1,0,0,0.16
+test_release_workspace,test_release_workspace,tests/proc_resource_leaks.rs,2,0,0,4.46
+test_release_workspace,test_release_workspace,tests/stress/main.rs,13,0,4,47.26
+test_release_workspace,test_release_workspace,tests/txn/main.rs,74,0,0,1.01
+test_release_workspace,test_release_workspace,src/lib.rs,0,0,0,0.0
+test_release_workspace,test_release_workspace,tests/facade.rs,3,0,0,0.0
+test_release_workspace,test_release_workspace,tests/loom_facade.rs,0,0,0,0.0
+test_release_workspace,test_release_workspace,src/lib.rs,23,0,0,0.0
+test_release_workspace,test_release_workspace,tests/dirlock.rs,2,0,0,0.0
+test_release_workspace,test_release_workspace,tests/integration_tests.rs,6,0,0,0.0
+test_release_workspace,test_release_workspace,src/lib.rs,19,0,0,0.0
+test_release_workspace,test_release_workspace,tests/canary.rs,4,0,0,0.0
+test_release_workspace,test_release_workspace,tests/conformance_selftest.rs,16,0,0,0.0
+test_release_workspace,test_release_workspace,tests/crash_vfs.rs,16,0,0,0.0
+test_release_workspace,test_release_workspace,tests/erasure_model.rs,4,0,0,0.14
+test_release_workspace,test_release_workspace,tests/in_memory_doubles.rs,32,0,0,0.0
+test_release_workspace,test_release_workspace,tests/layer_conformance_selftest.rs,20,0,0,0.0
+test_release_workspace,test_release_workspace,tests/loom_erasure.rs,0,0,0,0.0
+test_release_workspace,test_release_workspace,src/lib.rs,109,0,0,1.15
+test_release_workspace,test_release_workspace,tests/integration.rs,119,0,1,5.77
+test_release_workspace,test_release_workspace,src/lib.rs,121,0,0,0.01
+test_release_workspace,test_release_workspace,tests/integration.rs,77,0,0,0.01
+test_release_workspace,test_release_workspace,src/lib.rs,83,0,0,2.01
+test_release_workspace,test_release_workspace,tests/concurrency_quantizer_test.rs,1,0,0,0.0
+test_release_workspace,test_release_workspace,tests/integration.rs,164,1,0,27.81
+test_release_workspace,test_release_workspace,tests/loom_quantizer_race_test.rs,4,0,0,0.0
+test_release_workspace,test_release_workspace,tests/mmap_toctou_test.rs,3,0,0,0.05
+test_release_workspace,test_release_workspace,doc-tests contextra,0,0,2,0.0
+test_release_workspace,test_release_workspace,doc-tests contextra_arch_tests,0,0,0,0.0
+test_release_workspace,test_release_workspace,doc-tests contextra_bench,0,0,0,0.0
+test_release_workspace,test_release_workspace,doc-tests contextra_checkpoint,0,0,0,0.0
+test_release_workspace,test_release_workspace,doc-tests contextra_cli,0,0,0,0.0
+test_release_workspace,test_release_workspace,doc-tests contextra_crypto,0,0,0,0.0
+test_release_workspace,test_release_workspace,doc-tests contextra_e2e,0,0,0,0.0
+test_release_workspace,test_release_workspace,doc-tests contextra_engine,0,0,0,0.0
+test_release_workspace,test_release_workspace,doc-tests contextra_graph,1,0,0,1.66
+test_release_workspace,test_release_workspace,doc-tests contextra_gui,0,0,0,0.0
+test_release_workspace,test_release_workspace,doc-tests contextra_infer_http,0,0,1,0.0
+test_release_workspace,test_release_workspace,doc-tests contextra_mcp,0,0,0,0.0
+test_release_workspace,test_release_workspace,doc-tests contextra_ports,4,0,0,0.12
+test_release_workspace,test_release_workspace,doc-tests contextra_rank,0,0,0,0.0
+test_release_workspace,test_release_workspace,doc-tests contextra_simd,2,0,0,2.97
+test_release_workspace,test_release_workspace,doc-tests contextra_store,1,0,0,1.31
+test_release_workspace,test_release_workspace,doc-tests contextra_sync,0,0,0,0.0
+test_release_workspace,test_release_workspace,doc-tests contextra_sys,1,0,0,0.04
+test_release_workspace,test_release_workspace,doc-tests contextra_testkit,0,0,2,0.0
+test_release_workspace,test_release_workspace,doc-tests contextra_text,1,0,0,1.17
+test_release_workspace,test_release_workspace,doc-tests contextra_types,0,0,0,0.0
+test_release_workspace,test_release_workspace,doc-tests contextra_vector,0,0,0,0.0

@@ -1,0 +1,11 @@
+$ cargo clippy -p contextra-vector --no-deps --all-targets --locked --features docid-128,mmap,ports-compat -- -D warnings
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+    Checking contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+    Checking contextra-sys v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sys)
+    Checking contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+    Checking contextra-simd v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-simd)
+    Checking contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 16.17s

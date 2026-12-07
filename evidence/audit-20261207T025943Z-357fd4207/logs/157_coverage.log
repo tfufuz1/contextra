@@ -1,0 +1,8 @@
+$ cargo llvm-cov --workspace --locked --json --output-path /home/freddy/Projekte/contextra/evidence/audit-20261207T025943Z-357fd4207/coverage.json
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+info: cargo-llvm-cov currently setting cfg(coverage); you can opt-out it by passing --no-cfg-coverage
+I will run `rustup component add llvm-tools-preview --toolchain 1.89.0-x86_64-unknown-linux-gnu` to install the `llvm-tools-preview` component for the selected toolchain.
+Proceed? [Y/n] 

@@ -1,0 +1,1 @@
+{"crate": "contextra-vector", "rows": [["contextra-vector", 82, 0, 0, 4.867], ["contextra-vector::docid_128_hnsw", 2, 0, 0, 0.062], ["contextra-vector::concurrency_quantizer_test", 1, 0, 0, 0.034], ["contextra-vector::integration", 157, 8, 0, 1738.625], ["contextra-vector::loom_quantizer_race_test", 4, 0, 0, 0.079], ["contextra-vector::mmap_toctou_test", 3, 0, 0, 2.452]]}

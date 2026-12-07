@@ -1,0 +1,145 @@
+$ cargo +nightly test -p contextra-sys --locked --target x86_64-unknown-linux-gnu -Zbuild-std
+# cwd=/home/freddy/Projekte/contextra
+# env+={'RUSTFLAGS': '-Zsanitizer=address', 'CARGO_TARGET_DIR': '/home/freddy/Projekte/contextra/target/asan'}
+# wiederholungen=1
+
+warning: unused workspace dependency `itoa`
+  --> Cargo.toml:72:1
+   |
+72 | itoa = "1"
+   | ^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `itoa`
+warning: unused workspace dependency `regex`
+  --> Cargo.toml:77:1
+   |
+77 | regex = "1"
+   | ^^^^^
+   |
+help: consider removing the workspace dependency `regex`
+warning: workspace (manifest) generated 2 warnings
+   Compiling syn v3.0.4
+   Compiling syn v2.0.119
+   Compiling version_check v0.9.5
+   Compiling serde_core v1.0.229
+   Compiling serde v1.0.229
+   Compiling generic-array v0.14.7
+   Compiling zerocopy-derive v0.8.56
+   Compiling serde_derive v1.0.229
+   Compiling zerocopy v0.8.56
+   Compiling typenum v1.20.1
+   Compiling pin-project-lite v0.2.17
+   Compiling futures-core v0.3.34
+   Compiling futures-sink v0.3.34
+   Compiling getrandom v0.3.4
+   Compiling serde_json v1.0.151
+   Compiling blake3 v1.8.7
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling ahash v0.8.12
+   Compiling thiserror-impl v2.0.20
+   Compiling futures-macro v0.3.34
+   Compiling slab v0.4.12
+   Compiling futures-task v0.3.34
+   Compiling futures-util v0.3.34
+   Compiling thiserror v2.0.20
+   Compiling digest v0.10.7
+   Compiling cpufeatures v0.2.17
+   Compiling constant_time_eq v0.4.2
+   Compiling arrayvec v0.7.8
+   Compiling cpufeatures v0.3.1
+   Compiling parking_lot_core v0.9.12
+   Compiling sha2 v0.10.9
+   Compiling half v2.7.1
+   Compiling bincode v1.3.3
+   Compiling tracing-core v0.1.36
+   Compiling tracing-attributes v0.1.31
+   Compiling scopeguard v1.2.0
+   Compiling regex-syntax v0.8.11
+   Compiling smallvec v1.15.2
+   Compiling bytes v1.12.1
+   Compiling contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+   Compiling regex-automata v0.4.18
+   Compiling lock_api v0.4.14
+   Compiling ciborium-ll v0.2.2
+   Compiling tracing v0.1.44
+   Compiling futures-channel v0.3.34
+   Compiling futures-io v0.3.34
+   Compiling futures v0.3.34
+   Compiling ciborium v0.2.2
+   Compiling parking_lot v0.12.5
+   Compiling regex v1.13.1
+   Compiling contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+   Compiling tinytemplate v1.2.1
+   Compiling tokio v1.54.1
+   Compiling memmap2 v0.9.11
+   Compiling criterion v0.5.1
+   Compiling contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit)
+   Compiling contextra-sys v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sys)
+warning: unused dependency `tracing`
+  --> crates/contextra-sys/Cargo.toml:32:1
+   |
+32 | tracing = { workspace = true }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `tracing`
+warning: `contextra-sys` (manifest) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 27s
+     Running unittests src/lib.rs (target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-sys/07fa9aef9e4bbd2a/out/contextra_sys-07fa9aef9e4bbd2a)
+
+running 23 tests
+test acl_win32::tests::test_set_restrictive_file_acl_nonexistent_file ... ok
+test acl_win32::tests::test_verify_file_acl_owner_only_group_executable ... ok
+test acl_win32::tests::test_verify_file_acl_owner_only_negative_permissions ... ok
+test acl_win32::tests::test_set_and_verify_file_acl_owner_only ... ok
+test acl_win32::tests::test_verify_file_acl_owner_only_nonexistent_file ... ok
+test durability::tests::test_durable_flush_dir ... ok
+test acl_win32::tests::test_verify_file_acl_owner_only_other_read ... ok
+test durability::tests::test_durable_flush_dir_nonexistent_path ... ok
+test durability::tests::test_durable_flush_file_metadata_variations ... ok
+test durability::tests::test_inv_sys_fsync_1_poisoning ... ok
+test durability::tests::test_write_all_durable_and_flush_file ... ok
+test durability::tests::test_write_all_durable_empty_buffer ... ok
+test durability::tests::test_write_all_durable_chunked ... ok
+test mmap::tests::test_mmap_readonly ... ok
+test mmap::tests::test_mmap_readonly_access_boundary ... ok
+test mmap::tests::test_mmap_readonly_empty_file ... ok
+test posix::tests::test_ensure_fd_limit ... ok
+test mmap::tests::test_sealed_map_and_file ... ok
+test posix::tests::test_ensure_fd_limit_high ... ok
+test posix::tests::test_reopen_and_dup2 ... ok
+test mmap::tests::test_mmap_readonly_large_file ... ok
+test posix::tests::test_reopen_and_dup2_invalid_path ... ok
+test posix::tests::test_set_fd_limit ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/dirlock.rs (target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-sys/4fd339763ff01bb0/out/dirlock-4fd339763ff01bb0)
+
+running 2 tests
+test acquiring_keeps_existing_content ... ok
+test second_holder_is_rejected_until_first_drops ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/integration_tests.rs (target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-sys/ed987f53e40e3afc/out/integration_tests-ed987f53e40e3afc)
+
+running 6 tests
+test test_posix_resource_limits ... ok
+test test_typed_error_conversions ... ok
+test test_durability_file_and_directory_lifecycle ... ok
+test test_durable_file_poisoning_contract ... ok
+test test_file_acl_restriction_and_verification ... ok
+test test_mmap_and_sealed_map_lifecycle ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests contextra_sys
+
+running 1 test
+test crates/contextra-sys/src/acl_win32.rs - acl_win32::set_restrictive_file_acl (line 50) - compile ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+

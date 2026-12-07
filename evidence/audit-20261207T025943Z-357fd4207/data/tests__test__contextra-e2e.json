@@ -1,0 +1,1 @@
+{"crate": "contextra-e2e", "rows": [["contextra-e2e::e2e", "e2e_0_ingest_search_delete_restart", "FAILED", 0.018], ["contextra-e2e::e2e", "e2e_1_mcp_delete_removes_all_chunks", "ok", 0.111], ["contextra-e2e::e2e", "e2e_2_degraded_then_backfill", "ok", 0.174], ["contextra-e2e::e2e", "e2e_3_kill_during_bulk_ingest", "FAILED", 0.472]]}

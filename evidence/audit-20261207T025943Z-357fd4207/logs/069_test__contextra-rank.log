@@ -1,0 +1,68 @@
+$ cargo nextest run -p contextra-rank --locked --no-fail-fast --retries 0 --color never --status-level pass --no-tests pass
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+   Compiling tokio v1.54.1
+   Compiling criterion v0.5.1
+   Compiling contextra-rank v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-rank)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 22.81s
+────────────
+ Nextest run ID ca7f3724-cfe2-4251-b06f-efb8f3340a03 with nextest profile: default
+    Starting 54 tests across 2 binaries
+        PASS [   0.011s] ( 1/54) contextra-rank::integration calibration_deep_tests::test_isotonic_nan_and_extreme_inputs
+        PASS [   0.011s] ( 2/54) contextra-rank::integration calibration_deep_tests::test_isotonic_invalidation_invariant_inv_cal2
+        PASS [   0.011s] ( 3/54) contextra-rank fusion::provenance::tests::test_provenance_builder_explain_human_readable_deterministic
+        PASS [   0.012s] ( 4/54) contextra-rank::integration calibration_deep_tests::test_isotonic_ece_calculation
+        PASS [   0.012s] ( 5/54) contextra-rank calibration::isotonic::tests::test_isotonic_calibrator_deterministic_clock
+        PASS [   0.013s] ( 6/54) contextra-rank::integration calibration_deep_tests::test_isotonic_duplicate_raw_score_pooling
+        PASS [   0.013s] ( 7/54) contextra-rank fusion::types::default_weight_tests::rank_and_types_defaults_agree
+        PASS [   0.013s] ( 8/54) contextra-rank::integration calibration_deep_tests::test_isotonic_pava_block_merging_fluctuating_sequence
+        PASS [   0.011s] ( 9/54) contextra-rank::integration calibration_migration_snapshot_test::test_isotonic_migration_snapshot
+        PASS [   0.013s] (10/54) contextra-rank::integration calibration_deep_tests::test_isotonic_pava_monotonicity_and_bounds
+        PASS [   0.013s] (11/54) contextra-rank::integration calibration_deep_tests::test_isotonic_warmup_invariant_inv_cal1
+        PASS [   0.013s] (12/54) contextra-rank::integration calibration_stress_and_fault_tests::test_isotonic_fifo_eviction_and_force_rebuild
+        PASS [   0.013s] (13/54) contextra-rank::integration fusion_deep_property_tests::test_hybrid_strategies_rrf_and_score_normalized_mix
+        PASS [   0.013s] (14/54) contextra-rank::integration fusion_deep_property_tests::test_provenance_builder_synthesized_from_records
+        PASS [   0.013s] (15/54) contextra-rank::integration fusion_deep_property_tests::test_resonance_config_boosting_behavior
+        PASS [   0.014s] (16/54) contextra-rank::integration isotonic_mutation_hardening_test::test_ece_bin_boundary_exact_edge_values
+        PASS [   0.014s] (17/54) contextra-rank::integration isotonic_mutation_hardening_test::test_pava_duplicate_raw_score_deterministic_pooling
+        PASS [   0.014s] (18/54) contextra-rank::integration isotonic_mutation_hardening_test::test_pava_empty_calibrator_returns_none_not_panic
+        PASS [   0.012s] (19/54) contextra-rank::integration nan_inf_safety_tests::test_g_function_nan_inf_safety
+        PASS [   0.016s] (20/54) contextra-rank::integration isotonic_mutation_hardening_test::test_pava_single_observation_edge_case
+        PASS [   0.016s] (21/54) contextra-rank::integration nan_inf_safety_tests::test_fusion_nan_doc_scores
+        PASS [   0.045s] (22/54) contextra-rank::integration fusion_deep_property_tests::prop_score_normalized_minmax_clamping
+        PASS [   0.014s] (23/54) contextra-rank::integration nan_inf_safety_tests::test_isotonic_calibrator_nan_inf_safety
+        PASS [   0.015s] (24/54) contextra-rank::integration nan_inf_safety_tests::test_modulate_weights_nan_beta
+        PASS [   0.015s] (25/54) contextra-rank::integration nan_inf_safety_tests::test_provenance_builder_nan_inf_safety
+        PASS [   0.057s] (26/54) contextra-rank::integration fusion_deep_property_tests::prop_mrrf_weights_renormalized
+        PASS [   0.015s] (27/54) contextra-rank::integration nan_inf_safety_tests::test_resonance_config_nan_inf_safety
+        PASS [   0.015s] (28/54) contextra-rank::integration rank_invariants::test_inv_rank_monotonic_1
+        PASS [   0.013s] (29/54) contextra-rank::integration rank_tests::tests::test_bounded_top_k
+        PASS [   0.015s] (30/54) contextra-rank::integration rank_invariants::test_rrf_commutativity
+        PASS [   0.022s] (31/54) contextra-rank::integration rank_invariants::test_inv_rank_determinism_1
+        PASS [   0.013s] (32/54) contextra-rank::integration rank_tests::tests::test_isotonic_calibrator_warmup
+        PASS [   0.015s] (33/54) contextra-rank::integration rank_tests::tests::test_g_function_standalone_properties
+        PASS [   0.017s] (34/54) contextra-rank::integration rank_tests::tests::test_isotonic_p8_invalidation
+        PASS [   0.015s] (35/54) contextra-rank::integration rank_tests::tests::test_mrrf_determinism_baseline
+        PASS [   0.014s] (36/54) contextra-rank::integration rank_tests::tests::test_mrrf_margin_modulation_relative_weight_effect
+        PASS [   0.016s] (37/54) contextra-rank::integration rank_tests::tests::test_rrf_dual_signal_higher_than_single_signal
+        PASS [   0.017s] (38/54) contextra-rank::integration rank_tests::tests::test_rrf_k_zero_boundary
+        PASS [   0.037s] (39/54) contextra-rank::integration rrf_property_tests::prop_rrf_empty_lists_return_empty
+        PASS [   0.140s] (40/54) contextra-rank::integration calibration_stress_and_fault_tests::prop_isotonic_ece_non_negative_and_bounded
+        PASS [   0.052s] (41/54) contextra-rank::integration rrf_property_tests::prop_rrf_duplicate_ids_in_single_list
+        PASS [   0.016s] (42/54) contextra-rank::integration rrf_property_tests::test_prop_rrf_tie_breaker_stability_deterministic
+        PASS [   0.019s] (43/54) contextra-rank::integration rrf_reference::rrf_known_values
+        PASS [   0.016s] (44/54) contextra-rank::integration rrf_reference::rrf_with_disjoint_lists
+        PASS [   0.120s] (45/54) contextra-rank::integration rank_invariants::prop_rrf_commutativity
+        PASS [   0.169s] (46/54) contextra-rank::integration isotonic_mutation_hardening_test::prop_pava_monotonicity_holds_for_arbitrary_unordered_input
+        PASS [   0.019s] (47/54) contextra-rank::integration rrf_reference::rrf_with_three_lists
+        PASS [   0.021s] (48/54) contextra-rank::integration score_normalized_fallback::test_score_normalized_fallback_empty_signal_list
+        PASS [   0.024s] (49/54) contextra-rank::integration score_normalized_fallback::test_score_normalized_fallback_constant_scores
+        PASS [   0.019s] (50/54) contextra-rank::integration score_normalized_fallback::test_score_normalized_fallback_non_finite_scores
+        PASS [   0.161s] (51/54) contextra-rank::integration rank_invariants::prop_inv_rank_monotonic_1
+        PASS [   0.126s] (52/54) contextra-rank::integration rrf_property_tests::prop_rrf_k_boundary_values
+        PASS [   0.131s] (53/54) contextra-rank::integration rrf_property_tests::prop_rrf_monotonicity_single_list
+        PASS [   0.280s] (54/54) contextra-rank::integration rrf_property_tests::prop_rrf_permutation_invariance
+────────────
+     Summary [   0.430s] 54 tests run: 54 passed, 0 skipped

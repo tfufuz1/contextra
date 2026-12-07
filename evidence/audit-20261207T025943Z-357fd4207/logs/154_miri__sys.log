@@ -1,0 +1,120 @@
+$ cargo +nightly miri test -p contextra-sys --locked --no-fail-fast --lib
+# cwd=/home/freddy/Projekte/contextra
+# env+={'MIRIFLAGS': '-Zmiri-strict-provenance -Zmiri-disable-isolation', 'CARGO_TARGET_DIR': '/home/freddy/Projekte/contextra/target/miri'}
+# wiederholungen=1
+
+warning: unused workspace dependency `itoa`
+  --> Cargo.toml:72:1
+   |
+72 | itoa = "1"
+   | ^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `itoa`
+warning: unused workspace dependency `regex`
+  --> Cargo.toml:77:1
+   |
+77 | regex = "1"
+   | ^^^^^
+   |
+help: consider removing the workspace dependency `regex`
+warning: workspace (manifest) generated 2 warnings
+   Compiling syn v3.0.4
+   Compiling version_check v0.9.5
+   Compiling syn v2.0.119
+   Compiling serde_core v1.0.229
+   Compiling serde v1.0.229
+   Compiling zerocopy-derive v0.8.56
+   Compiling generic-array v0.14.7
+   Compiling serde_derive v1.0.229
+   Compiling zerocopy v0.8.56
+   Compiling typenum v1.20.1
+   Compiling pin-project-lite v0.2.17
+   Compiling futures-core v0.3.34
+   Compiling getrandom v0.3.4
+   Compiling futures-sink v0.3.34
+   Compiling serde_json v1.0.151
+   Compiling blake3 v1.8.7
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling ahash v0.8.12
+   Compiling futures-macro v0.3.34
+   Compiling futures-task v0.3.34
+   Compiling slab v0.4.12
+   Compiling futures-util v0.3.34
+   Compiling digest v0.10.7
+   Compiling thiserror-impl v2.0.20
+   Compiling arrayvec v0.7.8
+   Compiling cpufeatures v0.2.17
+   Compiling cpufeatures v0.3.1
+   Compiling constant_time_eq v0.4.2
+   Compiling parking_lot_core v0.9.12
+   Compiling sha2 v0.10.9
+   Compiling thiserror v2.0.20
+   Compiling half v2.7.1
+   Compiling bincode v1.3.3
+   Compiling bytes v1.12.1
+   Compiling regex-syntax v0.8.11
+   Compiling scopeguard v1.2.0
+   Compiling smallvec v1.15.2
+   Compiling lock_api v0.4.14
+   Compiling regex-automata v0.4.18
+   Compiling contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+   Compiling ciborium-ll v0.2.2
+   Compiling futures-channel v0.3.34
+   Compiling tracing-core v0.1.36
+   Compiling tracing-attributes v0.1.31
+   Compiling futures-io v0.3.34
+   Compiling futures v0.3.34
+   Compiling tracing v0.1.44
+   Compiling ciborium v0.2.2
+   Compiling contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+   Compiling regex v1.13.1
+   Compiling parking_lot v0.12.5
+   Compiling tinytemplate v1.2.1
+   Compiling tokio v1.54.1
+   Compiling criterion v0.5.1
+   Compiling contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit)
+   Compiling memmap2 v0.9.11
+   Compiling contextra-sys v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sys)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 50.58s
+     Running unittests src/lib.rs (target/miri/miri/x86_64-unknown-linux-gnu/debug/build/contextra-sys/a4520ed421329115/out/contextra_sys-a4520ed421329115)
+
+running 23 tests
+test acl_win32::tests::test_set_and_verify_file_acl_owner_only ... ok
+test acl_win32::tests::test_set_restrictive_file_acl_nonexistent_file ... ok
+test acl_win32::tests::test_verify_file_acl_owner_only_group_executable ... ok
+test acl_win32::tests::test_verify_file_acl_owner_only_negative_permissions ... ok
+test acl_win32::tests::test_verify_file_acl_owner_only_nonexistent_file ... ok
+test acl_win32::tests::test_verify_file_acl_owner_only_other_read ... ok
+test durability::tests::test_durable_flush_dir ... error: unsupported operation: `fsync` is only supported on file-backed file descriptors
+  --> crates/contextra-sys/src/durability.rs:79:21
+   |
+79 |                     libc::fsync(fd)
+   |                     ^^^^^^^^^^^^^^^ unsupported operation occurred here
+   |
+   = help: this is likely not a bug in the program; it indicates that the program performed an operation that Miri does not support
+   = note: this is on thread `durability::tes`
+   = note: stack backtrace:
+           0: durability::raw_os_sync_file
+               at crates/contextra-sys/src/durability.rs:79:21: 79:36
+           1: durability::durable_flush_file
+               at crates/contextra-sys/src/durability.rs:163:5: 163:45
+           2: durability::durable_flush_dir
+               at crates/contextra-sys/src/durability.rs:172:9: 172:39
+           3: durability::tests::test_durable_flush_dir
+               at crates/contextra-sys/src/durability.rs:360:9: 360:40
+           4: durability::tests::test_durable_flush_dir::{closure#0}
+               at crates/contextra-sys/src/durability.rs:345:36: 345:48
+
+note: some details are omitted, run with `MIRIFLAGS=-Zmiri-backtrace=full` for a verbose backtrace
+
+error: aborting due to 1 previous error
+
+error: test failed, to rerun pass `-p contextra-sys --lib`
+
+Caused by:
+  process didn't exit successfully: `/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/bin/cargo-miri runner /home/freddy/Projekte/contextra/target/miri/miri/x86_64-unknown-linux-gnu/debug/build/contextra-sys/a4520ed421329115/out/contextra_sys-a4520ed421329115` (exit status: 1)
+note: test exited abnormally; to see the full output pass --no-capture to the harness.
+error: 1 target failed:
+    `-p contextra-sys --lib`

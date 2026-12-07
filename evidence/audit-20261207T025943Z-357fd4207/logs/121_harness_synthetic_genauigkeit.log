@@ -1,0 +1,27 @@
+$ /home/freddy/Projekte/contextra/target/release/contextra-bench
+# cwd=/home/freddy/Projekte/contextra/evidence/audit-20261207T025943Z-357fd4207/harness/work_synthetic
+# env+={}
+# wiederholungen=1
+
+=== Running Contextra Retrieval Accuracy Benchmarks ===
+Loaded synthetic corpus with 50 documents.
+Scenario A completed.
+[INFO] Scenario B skipped: Capability unsupported: onnx-reranker - Cross-Encoder Reranking benchmark is unavailable because ONNX inference crates have been removed.
+
+Benchmark results saved to `benchmarks/results/results.json` and `benchmarks/results/summary.md`.
+
+# Contextra — Retrieval Accuracy Benchmark Report
+
+Hinweis: Diese Zahlen messen nur Speicher- und Indexlatenz bzw. Retrieval-Genauigkeit auf dem genannten Testkorpus. Embedding-Inferenz addiert 10 bis 500 ms. Der Testkorpus umfasst 50 Chunks und 410 Abfragen; die Zahlen sind nicht auf größere Bestände extrapolierbar.
+
+**Stand / Zeitstempel**: `2026-12-07T09:27:23Z`
+**Testkorpus**: 50 Dokument-Chunks, 410 Testabfragen
+
+## Zusammenfassung der Messergebnisse
+
+| Szenario | Modus | Recall@1 (95% CI) | Recall@3 (95% CI) | Recall@5 (95% CI) | MRR | Fehlerrate@1 | Delta (Recall@1) | Delta (Fehler) |
+|---|---|---|---|---|---|---|---|---|
+| **Szenario A**: Kontext-Präfix | Baseline (Ohne) | 99.5% [97.3, 99.9] | 99.5% [97.3, 99.9] | 99.5% [97.3, 99.9] | 0.995 | 0.5% | - | - |
+| | Mit Kontext-Präfix | 99.5% [97.3, 99.9] | 99.5% [97.3, 99.9] | 99.5% [97.3, 99.9] | 0.995 | 0.5% | **+0.0%** | **-0.0%** |
+| **Szenario B**: Reranking | SKIPPED: Capability unsupported: onnx-reranker - Cross-Encoder Reranking benchmark is unavailable because ONNX inference crates have been removed. | - | - | - | - | - | - | - |
+

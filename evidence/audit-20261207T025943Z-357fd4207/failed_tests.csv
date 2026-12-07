@@ -1,0 +1,14 @@
+schritt,binary,test,meldung
+test__contextra-e2e,contextra-e2e::e2e,e2e_0_ingest_search_delete_restart,"Error: ""contextra [\""ingest\"", \""/home/freddy/Projekte/contextra/tests/e2e/../fixtures/e2e/text\""]: exit status: 2\nstderr: Nutzung: contextra gui [--data-dir <PFAD>] [--demo]\n        contextra mcp ["
+test__contextra-e2e,contextra-e2e::e2e,e2e_3_kill_during_bulk_ingest,"Error: ""ingest scheitert vor dem Kill: exit status: 2"""
+test__contextra-mcp,contextra-mcp,prompt_injection::tests::test_detect_recursive_precomputed_patterns_performance,crates/contextra-mcp/src/prompt_injection/tests.rs:254:5: 1000 iterations of detection took excessively long (1.474913653s) | stack backtrace:
+test__contextra-vector,contextra-vector::integration,deleted_nodes_lock_contention::proof_search_throughput_not_degraded_by_deletes,crates/contextra-vector/tests/deleted_nodes_lock_contention.rs:198:5: Search throughput degraded excessively by soft-deletes: ratio = 1.68 (expected <= 1.5) | stack backtrace:
+test__contextra-vector,contextra-vector::integration,partial_rebuild_recall::test_partial_rebuild_improves_or_matches_recall_10_30_50_pct,TIMEOUT
+test__contextra-vector,contextra-vector::integration,ram_reduction::test_ram_reduction_4x,TIMEOUT
+test__contextra-vector,contextra-vector::integration,recall_vs_brute_force::recall_at_10_vs_brute_force_cosine,TIMEOUT
+test__contextra-vector,contextra-vector::integration,recall_vs_brute_force::recall_at_10_vs_brute_force_dot_product,TIMEOUT
+test__contextra-vector,contextra-vector::integration,recall_vs_brute_force::recall_at_10_vs_brute_force_euclidean,TIMEOUT
+test__contextra-vector,contextra-vector::integration,recall_vs_brute_force::recall_at_1_vs_brute_force,TIMEOUT
+test__contextra-vector,contextra-vector::integration,sq8_rerank_recall::test_sq8_rerank_recall_measurement,TIMEOUT
+test_release_workspace,tests/differential/main.rs,redb_operation_sequence::differential_redb_under_memory_pressure_large_values,
+test_release_workspace,tests/integration.rs,deleted_nodes_lock_contention::proof_search_throughput_not_degraded_by_deletes,

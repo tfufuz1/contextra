@@ -1,0 +1,14 @@
+$ cargo test -p contextra --doc --locked --no-fail-fast
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.24s
+   Doc-tests contextra
+
+running 2 tests
+test crates/contextra/src/lib.rs - builder (line 83) ... ignored
+test crates/contextra/src/lib.rs - open (line 124) ... ignored
+
+test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

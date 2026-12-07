@@ -1,0 +1,13 @@
+$ cargo test -p contextra-infer-http --doc --locked --no-fail-fast
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.27s
+   Doc-tests contextra_infer_http
+
+running 1 test
+test crates/contextra-infer-http/src/context_prefixer.rs - context_prefixer::ContextPrefixEngine (line 51) ... ignored
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -1,0 +1,83 @@
+$ cargo bench -p contextra-vector --bench distance_nan_impact_bench --locked --
+# cwd=/home/freddy/Projekte/contextra
+# env+={'CRITERION_HOME': '/home/freddy/Projekte/contextra/evidence/audit-20261207T025943Z-357fd4207/criterion'}
+# wiederholungen=3
+
+
+##### Lauf 1/3
+   Compiling contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+    Finished `bench` profile [optimized] target(s) in 32.09s
+     Running benches/distance_nan_impact_bench.rs (target/release/deps/distance_nan_impact_bench-cc994fde936f480e)
+Gnuplot not found, using plotters backend
+Benchmarking distance_nan_impact/compute_distance_validated_nan_scan
+Benchmarking distance_nan_impact/compute_distance_validated_nan_scan: Warming up for 3.0000 s
+Benchmarking distance_nan_impact/compute_distance_validated_nan_scan: Collecting 100 samples in estimated 5.0010 s (13M iterations)
+Benchmarking distance_nan_impact/compute_distance_validated_nan_scan: Analyzing
+distance_nan_impact/compute_distance_validated_nan_scan
+                        time:   [257.22 ns 270.21 ns 288.05 ns]
+Benchmarking distance_nan_impact/compute_distance_trusted_no_nan_scan
+Benchmarking distance_nan_impact/compute_distance_trusted_no_nan_scan: Warming up for 3.0000 s
+Benchmarking distance_nan_impact/compute_distance_trusted_no_nan_scan: Collecting 100 samples in estimated 5.0001 s (32M iterations)
+Benchmarking distance_nan_impact/compute_distance_trusted_no_nan_scan: Analyzing
+distance_nan_impact/compute_distance_trusted_no_nan_scan
+                        time:   [151.60 ns 153.08 ns 154.34 ns]
+Found 13 outliers among 100 measurements (13.00%)
+  3 (3.00%) low severe
+  7 (7.00%) high mild
+  3 (3.00%) high severe
+
+
+##### Lauf 2/3
+    Finished `bench` profile [optimized] target(s) in 0.22s
+     Running benches/distance_nan_impact_bench.rs (target/release/deps/distance_nan_impact_bench-cc994fde936f480e)
+Gnuplot not found, using plotters backend
+Benchmarking distance_nan_impact/compute_distance_validated_nan_scan
+Benchmarking distance_nan_impact/compute_distance_validated_nan_scan: Warming up for 3.0000 s
+Benchmarking distance_nan_impact/compute_distance_validated_nan_scan: Collecting 100 samples in estimated 5.0004 s (20M iterations)
+Benchmarking distance_nan_impact/compute_distance_validated_nan_scan: Analyzing
+distance_nan_impact/compute_distance_validated_nan_scan
+                        time:   [351.50 ns 460.93 ns 591.11 ns]
+                        change: [-47.803% -29.906% -2.8837%] (p = 0.03 < 0.05)
+                        Performance has improved.
+Found 18 outliers among 100 measurements (18.00%)
+  1 (1.00%) low mild
+  17 (17.00%) high severe
+Benchmarking distance_nan_impact/compute_distance_trusted_no_nan_scan
+Benchmarking distance_nan_impact/compute_distance_trusted_no_nan_scan: Warming up for 3.0000 s
+Benchmarking distance_nan_impact/compute_distance_trusted_no_nan_scan: Collecting 100 samples in estimated 5.0002 s (19M iterations)
+Benchmarking distance_nan_impact/compute_distance_trusted_no_nan_scan: Analyzing
+distance_nan_impact/compute_distance_trusted_no_nan_scan
+                        time:   [174.33 ns 194.22 ns 221.23 ns]
+                        change: [+163.13% +218.20% +285.69%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+
+
+##### Lauf 3/3
+    Finished `bench` profile [optimized] target(s) in 0.21s
+     Running benches/distance_nan_impact_bench.rs (target/release/deps/distance_nan_impact_bench-cc994fde936f480e)
+Gnuplot not found, using plotters backend
+Benchmarking distance_nan_impact/compute_distance_validated_nan_scan
+Benchmarking distance_nan_impact/compute_distance_validated_nan_scan: Warming up for 3.0000 s
+Benchmarking distance_nan_impact/compute_distance_validated_nan_scan: Collecting 100 samples in estimated 5.0009 s (21M iterations)
+Benchmarking distance_nan_impact/compute_distance_validated_nan_scan: Analyzing
+distance_nan_impact/compute_distance_validated_nan_scan
+                        time:   [319.75 ns 408.97 ns 519.76 ns]
+                        change: [-33.013% -5.0615% +29.701%] (p = 0.76 > 0.05)
+                        No change in performance detected.
+Found 16 outliers among 100 measurements (16.00%)
+  2 (2.00%) high mild
+  14 (14.00%) high severe
+Benchmarking distance_nan_impact/compute_distance_trusted_no_nan_scan
+Benchmarking distance_nan_impact/compute_distance_trusted_no_nan_scan: Warming up for 3.0000 s
+Benchmarking distance_nan_impact/compute_distance_trusted_no_nan_scan: Collecting 100 samples in estimated 5.0004 s (33M iterations)
+Benchmarking distance_nan_impact/compute_distance_trusted_no_nan_scan: Analyzing
+distance_nan_impact/compute_distance_trusted_no_nan_scan
+                        time:   [145.42 ns 147.36 ns 149.28 ns]
+                        change: [-74.228% -69.495% -62.947%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Found 20 outliers among 100 measurements (20.00%)
+  15 (15.00%) low severe
+  1 (1.00%) low mild
+  3 (3.00%) high mild
+  1 (1.00%) high severe
+

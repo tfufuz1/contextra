@@ -1,0 +1,217 @@
+$ cargo test -p contextra-store --release --locked --features fault-injection,legacy-wal-key,test-hooks --test loom_gate --test loom_txn
+# cwd=/home/freddy/Projekte/contextra
+# env+={'RUSTFLAGS': '--cfg contextra_loom', 'LOOM_MAX_PREEMPTIONS': '3', 'CARGO_TARGET_DIR': '/home/freddy/Projekte/contextra/target/loom'}
+# wiederholungen=1
+
+   Compiling libc v0.2.189
+   Compiling cfg-if v1.0.4
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.24
+   Compiling syn v2.0.119
+   Compiling version_check v0.9.5
+   Compiling syn v3.0.4
+   Compiling generic-array v0.14.7
+   Compiling getrandom v0.2.17
+   Compiling typenum v1.20.1
+   Compiling rand_core v0.6.4
+   Compiling zerocopy v0.8.56
+   Compiling once_cell v1.21.4
+   Compiling crypto-common v0.1.7
+   Compiling zerocopy-derive v0.8.56
+   Compiling pin-project-lite v0.2.17
+   Compiling find-msvc-tools v0.1.11
+   Compiling shlex v2.0.1
+   Compiling serde_core v1.0.229
+   Compiling cc v1.4.4
+   Compiling getrandom v0.3.4
+   Compiling subtle v2.6.1
+   Compiling memchr v2.8.3
+   Compiling serde v1.0.229
+   Compiling serde_derive v1.0.229
+   Compiling smallvec v1.15.2
+   Compiling futures-sink v0.3.34
+   Compiling zmij v1.0.23
+   Compiling futures-core v0.3.34
+   Compiling futures-channel v0.3.34
+   Compiling block-buffer v0.10.4
+   Compiling futures-macro v0.3.34
+   Compiling futures-task v0.3.34
+   Compiling serde_json v1.0.151
+   Compiling futures-io v0.3.34
+   Compiling cpufeatures v0.2.17
+   Compiling slab v0.4.12
+   Compiling parking_lot_core v0.9.12
+   Compiling regex-syntax v0.8.11
+   Compiling futures-util v0.3.34
+   Compiling digest v0.10.7
+   Compiling tracing-core v0.1.36
+   Compiling bytes v1.12.1
+   Compiling thiserror v2.0.20
+   Compiling itoa v1.0.18
+   Compiling rustversion v1.0.23
+   Compiling scopeguard v1.2.0
+   Compiling lock_api v0.4.14
+   Compiling regex-automata v0.4.18
+   Compiling blake3 v1.8.7
+   Compiling thiserror-impl v2.0.20
+   Compiling ahash v0.8.12
+   Compiling tracing-attributes v0.1.31
+   Compiling crossbeam-utils v0.8.22
+   Compiling tracing v0.1.44
+   Compiling parking_lot v0.12.5
+   Compiling ppv-lite86 v0.2.21
+   Compiling inout v0.1.4
+   Compiling arrayvec v0.7.8
+   Compiling constant_time_eq v0.4.2
+   Compiling log v0.4.34
+   Compiling crossbeam-epoch v0.9.20
+   Compiling autocfg v1.5.1
+   Compiling cpufeatures v0.3.1
+   Compiling num-traits v0.2.19
+   Compiling cipher v0.4.4
+   Compiling generator v0.8.9
+   Compiling sha2 v0.10.9
+   Compiling bincode v1.3.3
+   Compiling errno v0.3.14
+   Compiling rustix v1.1.6
+   Compiling crossbeam-deque v0.8.7
+   Compiling lazy_static v1.5.0
+   Compiling getrandom v0.4.3
+   Compiling sharded-slab v0.1.7
+   Compiling signal-hook-registry v1.4.8
+   Compiling contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+   Compiling tracing-log v0.2.0
+   Compiling matchers v0.2.0
+   Compiling rand_core v0.9.5
+   Compiling universal-hash v0.5.1
+   Compiling tokio-macros v2.7.2
+   Compiling zeroize_derive v1.5.0
+   Compiling thread_local v1.1.10
+   Compiling socket2 v0.6.5
+   Compiling mio v1.2.2
+   Compiling nu-ansi-term v0.50.3
+   Compiling either v1.18.0
+   Compiling rayon-core v1.13.0
+   Compiling bitflags v2.13.1
+   Compiling linux-raw-sys v0.12.1
+   Compiling opaque-debug v0.3.1
+   Compiling polyval v0.6.2
+   Compiling tracing-subscriber v0.3.23
+   Compiling tokio v1.54.1
+   Compiling zeroize v1.9.0
+   Compiling contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+   Compiling ctr v0.9.2
+   Compiling aes v0.8.4
+   Compiling rand_chacha v0.3.1
+   Compiling hmac v0.12.1
+   Compiling half v2.7.1
+   Compiling aead v0.5.2
+   Compiling clap_lex v1.1.0
+   Compiling scoped-tls v1.0.1
+   Compiling anstyle v1.0.14
+   Compiling ciborium-io v0.2.2
+   Compiling crc32fast v1.5.1
+   Compiling plotters-backend v0.3.7
+   Compiling fastrand v2.5.0
+   Compiling tempfile v3.27.0
+   Compiling plotters-svg v0.3.7
+   Compiling ciborium-ll v0.2.2
+   Compiling clap_builder v4.6.6
+   Compiling loom v0.7.2
+   Compiling aes-gcm-siv v0.11.1
+   Compiling hkdf v0.12.4
+   Compiling rand v0.8.8
+   Compiling itertools v0.10.5
+   Compiling futures-executor v0.3.34
+   Compiling wait-timeout v0.2.1
+   Compiling memmap2 v0.9.11
+   Compiling bit-vec v0.8.0
+   Compiling redb v2.6.3
+   Compiling cast v0.3.0
+   Compiling same-file v1.0.6
+   Compiling quick-error v1.2.3
+   Compiling fnv v1.0.7
+   Compiling rusty-fork v0.3.1
+   Compiling walkdir v2.5.0
+   Compiling criterion-plot v0.5.0
+   Compiling bit-set v0.8.0
+   Compiling contextra-sys v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sys)
+   Compiling futures v0.3.34
+   Compiling rayon v1.12.0
+   Compiling contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto)
+   Compiling contextra-sync v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sync)
+   Compiling clap v4.6.6
+   Compiling ciborium v0.2.2
+   Compiling plotters v0.3.7
+   Compiling tokio-util v0.7.19
+   Compiling rand v0.9.5
+   Compiling rand_chacha v0.9.0
+   Compiling rand_xorshift v0.4.0
+   Compiling regex v1.13.1
+   Compiling tinytemplate v1.2.1
+   Compiling is-terminal v0.4.17
+   Compiling oorandom v11.1.5
+   Compiling twox-hash v2.1.2
+   Compiling unarray v0.1.4
+   Compiling anes v0.1.6
+   Compiling criterion v0.5.1
+   Compiling proptest v1.11.0
+   Compiling contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store)
+warning: unused import: `std::path::Path`
+  --> crates/contextra-store/src/util.rs:10:5
+   |
+10 | use std::path::Path;
+   |     ^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` on by default
+
+warning: unused import: `tokio::io::AsyncWriteExt`
+   --> crates/contextra-store/src/wal/hmac.rs:307:17
+    |
+307 |             use tokio::io::AsyncWriteExt;
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `tokio::io::AsyncWriteExt`
+   --> crates/contextra-store/src/wal/hmac.rs:421:13
+    |
+421 |         use tokio::io::AsyncWriteExt;
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `tokio::io::AsyncWriteExt`
+   --> crates/contextra-store/src/wal/hmac.rs:512:17
+    |
+512 |             use tokio::io::AsyncWriteExt;
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `contextra-store` (lib) generated 4 warnings (run `cargo fix --lib -p contextra-store` to apply 1 suggestion)
+   Compiling contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit)
+    Finished `release` profile [optimized] target(s) in 3m 50s
+     Running tests/loom_gate.rs (target/loom/release/deps/loom_gate-64decc20b3bcd093)
+
+running 2 tests
+test loom_gate_fail_closed_stays_active_under_concurrent_install ... ok
+test loom_gate_published_restriction_is_visible_to_later_readers ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/txn/loom_snapshot_registry.rs (target/loom/release/deps/loom_txn-ed9ffbe8db6e35d4)
+
+running 14 tests
+test loom_tests::test_loom_rejected_stage_kv_is_never_visible ... ok
+test loom_tests::test_loom_sequence_log_concurrent_records_are_gapless_and_ordered ... ok
+test loom_tests::test_loom_coarsening_unconfirmed_drop_keeps_older_conflict ... ok
+test loom_tests::test_loom_registration_drop_vs_validate_keeps_older_conflict ... ok
+test loom_tests::test_loom_ssi_publish_vs_validate_no_missed_conflict ... ok
+test loom_tests::test_loom_ssi_write_skew_exactly_one_commits ... ok
+test loom_tests::test_loom_min_never_exceeds_retained_pin_during_churn ... ok
+test loom_tests::test_loom_tx_buffer_stage_drain_vs_reap_no_budget_drift ... ok
+test loom_tests::test_loom_stage_kv_vs_reap_kv_leaves_no_tracking ... ok
+test loom_tests::test_loom_coarsening_validate_and_register_no_write_skew ... ok
+test loom_tests::test_loom_validate_and_register_vs_prune_is_fail_closed ... ok
+test loom_tests::test_loom_snapshot_registry_concurrent_register_release ... ok
+test loom_tests::test_loom_snapshot_registry_duplicate_sequence_lifetime ... ok
+test loom_tests::test_loom_revoke_vs_guard_drop_and_manual_pin ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.14s
+

@@ -1,0 +1,26 @@
+$ cargo clippy -p contextra-cli --no-deps --all-targets --locked -- -D warnings
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+    Checking contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+    Checking contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+    Checking contextra-sys v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sys)
+    Checking contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto)
+    Checking contextra-simd v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-simd)
+    Checking contextra-sync v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sync)
+    Checking contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store)
+    Checking contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text)
+    Checking contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+    Checking contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph)
+    Checking contextra-checkpoint v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-checkpoint)
+    Checking contextra-rank v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-rank)
+    Checking bitflags v2.13.1
+    Checking tower-http v0.6.11
+    Checking contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine)
+    Checking reqwest v0.12.28
+    Checking contextra v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra)
+    Checking contextra-mcp v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-mcp)
+    Checking contextra-infer-http v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-infer-http)
+    Checking contextra-cli v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 31.45s

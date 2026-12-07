@@ -1,0 +1,16 @@
+$ cargo test -p contextra-ports --doc --locked --no-fail-fast
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.22s
+   Doc-tests contextra_ports
+
+running 4 tests
+test crates/contextra-ports/src/scanner/mod.rs - scanner::LayerScanner (line 27) - compile fail ... ok
+test crates/contextra-ports/src/scanner/mod.rs - scanner::LayerScanner (line 40) - compile fail ... ok
+test crates/contextra-ports/src/gate.rs - gate::ReadGate (line 61) - compile fail ... ok
+test crates/contextra-ports/src/scanner/mod.rs - scanner::LayerScanner (line 48) - compile fail ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+

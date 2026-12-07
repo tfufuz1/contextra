@@ -1,0 +1,12 @@
+$ cargo test -p contextra-e2e --doc --locked --no-fail-fast --features acceptance
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.16s
+   Doc-tests contextra_e2e
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

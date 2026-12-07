@@ -1,0 +1,13 @@
+$ cargo clippy -p contextra-e2e --no-deps --all-targets --locked --features acceptance -- -D warnings
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+   Compiling libc v0.2.189
+   Compiling serde_core v1.0.229
+    Checking getrandom v0.4.3
+    Checking once_cell v1.21.4
+    Checking tempfile v3.27.0
+    Checking serde_json v1.0.151
+    Checking contextra-e2e v0.1.0 (/home/freddy/Projekte/contextra/tests/e2e)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.51s

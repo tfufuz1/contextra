@@ -1,0 +1,11 @@
+$ cargo bench -p contextra-vector --bench contention_bench --locked
+# cwd=/home/freddy/Projekte/contextra
+# env+={'CRITERION_HOME': '/home/freddy/Projekte/contextra/evidence/audit-20261207T025943Z-357fd4207/criterion'}
+# wiederholungen=1
+
+   Compiling contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+    Finished `bench` profile [optimized] target(s) in 19.10s
+     Running benches/contention_bench.rs (target/release/deps/contention_bench-92d3b9635328f998)
+writers=1 readers=4 searches=30419 p50_ns=383359 p99_ns=696857 write_ops=5841
+writers=4 readers=4 searches=14316 p50_ns=406803 p99_ns=3194309 write_ops=2780
+writers=8 readers=4 searches=29302 p50_ns=405480 p99_ns=744566 write_ops=5554

@@ -1,0 +1,123 @@
+$ cargo nextest run -p contextra-testkit --locked --no-fail-fast --retries 0 --color never --status-level pass --no-tests pass
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+   Compiling contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 23.52s
+────────────
+ Nextest run ID 5696b1b2-7350-4b64-aa98-89c75ba7e814 with nextest profile: default
+    Starting 111 tests across 8 binaries
+        PASS [   0.014s] (  1/111) contextra-testkit conformance::macros::tests::test_assert_conformance_macro_success
+        PASS [   0.014s] (  2/111) contextra-testkit bench_support::tests::gate_threshold_is_compared_in_microseconds
+        PASS [   0.014s] (  3/111) contextra-testkit fault_vfs::tests::test_fault_vfs_crash_matrix_invariants
+        PASS [   0.014s] (  4/111) contextra-testkit bench_support::tests::duration_micros_returns_microseconds
+        PASS [   0.015s] (  5/111) contextra-testkit fault_vfs::tests::test_fault_vfs_sync_failure
+        PASS [   0.015s] (  6/111) contextra-testkit fault_vfs::tests::test_fault_vfs_port_interface
+        PASS [   0.015s] (  7/111) contextra-testkit fault_vfs::tests::test_fault_vfs_write_limit
+        PASS [   0.013s] (  8/111) contextra-testkit manual_clock::tests::test_manual_clock_set
+        PASS [   0.015s] (  9/111) contextra-testkit in_memory_store::tests::test_in_memory_store_put_get_commit
+        PASS [   0.014s] ( 10/111) contextra-testkit in_memory_store::tests::test_in_memory_store_rollback
+        PASS [   0.016s] ( 11/111) contextra-testkit gates::tests::recording_gate_delegates_and_records
+        PASS [   0.015s] ( 12/111) contextra-testkit manual_clock::tests::test_manual_clock_advance
+        PASS [   0.016s] ( 13/111) contextra-testkit in_memory_store::tests::test_in_memory_store_extended_api
+        PASS [   0.016s] ( 14/111) contextra-testkit manual_clock::tests::test_manual_clock_as_dyn_clock
+        PASS [   0.017s] ( 15/111) contextra-testkit mocks::tests::test_embedding_provider_batch_and_blanket_trait
+        PASS [   0.017s] ( 16/111) contextra-testkit mocks::tests::test_test_metrics_sink
+        PASS [   0.017s] ( 17/111) contextra-testkit reference_model::tests::test_reference_model_mvcc_isolation
+        PASS [   0.018s] ( 18/111) contextra-testkit mocks::tests::test_mock_embedder_methods
+        PASS [   0.016s] ( 19/111) contextra-testkit::canary needles_are_deterministic_and_distinct
+        PASS [   0.021s] ( 20/111) contextra-testkit::canary canary_scan_finds_json_escaped_bytes_and_classifies_sealed_wals
+        PASS [   0.017s] ( 21/111) contextra-testkit::canary scan_is_fail_closed
+        PASS [   0.017s] ( 22/111) contextra-testkit::conformance_selftest test_clock_conformance_mutant_red
+        PASS [   0.017s] ( 23/111) contextra-testkit::conformance_selftest test_graph_index_conformance_reference_green
+        PASS [   0.018s] ( 24/111) contextra-testkit::conformance_selftest test_clock_conformance_reference_green
+        PASS [   0.018s] ( 25/111) contextra-testkit::conformance_selftest test_graph_index_conformance_mutant_red
+        PASS [   0.018s] ( 26/111) contextra-testkit::conformance_selftest test_rng_conformance_mutant_red
+        PASS [   0.018s] ( 27/111) contextra-testkit::conformance_selftest test_rng_conformance_reference_green
+        PASS [   0.020s] ( 28/111) contextra-testkit::conformance_selftest test_metrics_sink_conformance_reference_green
+        PASS [   0.018s] ( 29/111) contextra-testkit::conformance_selftest test_storage_engine_conformance_mutant_red
+        PASS [   0.024s] ( 30/111) contextra-testkit::conformance_selftest test_storage_engine_conformance_reference_green
+        PASS [   0.095s] ( 31/111) contextra-testkit conformance::macros::tests::test_assert_conformance_macro_failure
+        PASS [   0.019s] ( 32/111) contextra-testkit::conformance_selftest test_text_index_conformance_mutant_red
+        PASS [   0.019s] ( 33/111) contextra-testkit::conformance_selftest test_text_index_conformance_reference_green
+        PASS [   0.018s] ( 34/111) contextra-testkit::conformance_selftest test_vector_index_conformance_reference_green
+        PASS [   0.019s] ( 35/111) contextra-testkit::conformance_selftest test_vector_index_conformance_mutant_red
+        PASS [   0.018s] ( 36/111) contextra-testkit::conformance_selftest test_vfs_conformance_mutant_red
+        PASS [   0.019s] ( 37/111) contextra-testkit::conformance_selftest test_vfs_conformance_reference_green
+        PASS [   0.018s] ( 38/111) contextra-testkit::crash_vfs bit_flip_changes_exactly_one_bit_under_prefix
+        PASS [   0.019s] ( 39/111) contextra-testkit::crash_vfs crash_after_and_before
+        PASS [   0.021s] ( 40/111) contextra-testkit::crash_vfs crash_loop_passes_correct_and_fails_broken_protocol
+        PASS [   0.019s] ( 41/111) contextra-testkit::crash_vfs cross_directory_rename_needs_both_directories
+        PASS [   0.019s] ( 42/111) contextra-testkit::crash_vfs durable_and_volatile_are_separate
+        PASS [   0.018s] ( 43/111) contextra-testkit::crash_vfs file_sync_without_dir_sync_loses_the_name
+        PASS [   0.019s] ( 44/111) contextra-testkit::crash_vfs hardlink_keeps_content_until_last_name_is_gone
+        PASS [   0.018s] ( 45/111) contextra-testkit::crash_vfs injected_sync_and_write_faults
+        PASS [   0.113s] ( 46/111) contextra-testkit::canary finds_content_across_chunk_boundaries_once_and_in_names
+        PASS [   0.019s] ( 47/111) contextra-testkit::crash_vfs older_pending_rename_never_overrides_newer_atomic_write
+        PASS [   0.023s] ( 48/111) contextra-testkit::crash_vfs rename_without_sync_dir_is_lost_or_kept_by_policy
+        PASS [   0.021s] ( 49/111) contextra-testkit::crash_vfs sync_dir_does_not_persist_its_own_name
+        PASS [   0.021s] ( 50/111) contextra-testkit::crash_vfs unsynced_parent_directory_loses_children
+        PASS [   0.020s] ( 51/111) contextra-testkit::crash_vfs vfs_surface_open_options_listing_and_log
+        PASS [   0.019s] ( 52/111) contextra-testkit::crash_vfs write_atomic_is_all_or_nothing_under_every_policy
+        PASS [   0.020s] ( 53/111) contextra-testkit::erasure_model model_detects_erase_that_keeps_history
+        PASS [   0.129s] ( 54/111) contextra-testkit::conformance_selftest test_metrics_sink_conformance_mutant_red
+        PASS [   0.020s] ( 55/111) contextra-testkit::erasure_model retire_is_not_erase_and_canary_disappears
+        PASS [   0.020s] ( 56/111) contextra-testkit::in_memory_doubles test_graph_index_cycle_and_decay_traversal
+        PASS [   0.035s] ( 57/111) contextra-testkit::erasure_model erase_is_atomic_at_every_crash_point
+        PASS [   0.017s] ( 58/111) contextra-testkit::in_memory_doubles test_graph_index_empty_and_unknown_queries
+        PASS [   0.020s] ( 59/111) contextra-testkit::in_memory_doubles test_graph_index_duplicate_entities_and_edges
+        PASS [   0.019s] ( 60/111) contextra-testkit::in_memory_doubles test_graph_index_remove_nonexistent_edge
+        PASS [   0.020s] ( 61/111) contextra-testkit::in_memory_doubles test_graph_index_rollback
+        PASS [   0.021s] ( 62/111) contextra-testkit::in_memory_doubles test_in_memory_graph_index_conformance
+        PASS [   0.019s] ( 63/111) contextra-testkit::in_memory_doubles test_in_memory_text_index_conformance
+        PASS [   0.019s] ( 64/111) contextra-testkit::in_memory_doubles test_in_memory_vector_index_conformance
+        PASS [   0.025s] ( 65/111) contextra-testkit::in_memory_doubles test_in_memory_storage_engine_conformance
+        PASS [   0.019s] ( 66/111) contextra-testkit::in_memory_doubles test_manual_clock_conformance
+        PASS [   0.019s] ( 67/111) contextra-testkit::in_memory_doubles test_manual_clock_large_advance_and_set
+        PASS [   0.134s] ( 68/111) contextra-testkit::crash_vfs crash_loop_reports_panics_and_samples_deterministically
+        PASS [   0.019s] ( 69/111) contextra-testkit::in_memory_doubles test_manual_clock_never_runs_backward
+        PASS [   0.022s] ( 70/111) contextra-testkit::in_memory_doubles test_reference_model_edge_cases
+        PASS [   0.019s] ( 71/111) contextra-testkit::in_memory_doubles test_seeded_rng_conformance
+        PASS [   0.023s] ( 72/111) contextra-testkit::in_memory_doubles test_reference_model_vs_in_memory_store_equivalence
+        PASS [   0.020s] ( 73/111) contextra-testkit::in_memory_doubles test_storage_engine_delete_nonexistent_key
+        PASS [   0.019s] ( 74/111) contextra-testkit::in_memory_doubles test_storage_engine_empty_scans
+        PASS [   0.020s] ( 75/111) contextra-testkit::in_memory_doubles test_storage_engine_put_if_absent_semantics
+        PASS [   0.020s] ( 76/111) contextra-testkit::in_memory_doubles test_storage_engine_scan_prefix_at_seq
+        PASS [   0.019s] ( 77/111) contextra-testkit::in_memory_doubles test_storage_engine_snapshot_and_seq_visibility
+        PASS [   0.019s] ( 78/111) contextra-testkit::in_memory_doubles test_storage_engine_stats_and_last_tx
+        PASS [   0.019s] ( 79/111) contextra-testkit::in_memory_doubles test_test_metrics_sink_conformance
+        PASS [   0.020s] ( 80/111) contextra-testkit::in_memory_doubles test_text_index_delete_nonexistent
+        PASS [   0.019s] ( 81/111) contextra-testkit::in_memory_doubles test_text_index_empty_and_whitespace_search
+        PASS [   0.020s] ( 82/111) contextra-testkit::in_memory_doubles test_text_index_german_normalization_comprehensive
+        PASS [   0.020s] ( 83/111) contextra-testkit::in_memory_doubles test_text_index_ranking_stability_and_tie_breaking
+        PASS [   0.020s] ( 84/111) contextra-testkit::in_memory_doubles test_text_index_rollback_and_stats
+        PASS [   0.022s] ( 85/111) contextra-testkit::in_memory_doubles test_vector_index_delete_nonexistent
+        PASS [   0.020s] ( 86/111) contextra-testkit::in_memory_doubles test_vector_index_empty_search_and_zero_k
+        PASS [   0.019s] ( 87/111) contextra-testkit::in_memory_doubles test_vector_index_non_finite_and_dimension_validation
+        PASS [   0.020s] ( 88/111) contextra-testkit::in_memory_doubles test_vector_index_tie_breaking_deterministic_order
+        PASS [   0.021s] ( 89/111) contextra-testkit::in_memory_doubles test_vector_index_rollback
+        PASS [   0.022s] ( 90/111) contextra-testkit::layer_conformance_selftest c1_idempotence
+        PASS [   0.021s] ( 91/111) contextra-testkit::layer_conformance_selftest c3_scope_isolation
+        PASS [   0.021s] ( 92/111) contextra-testkit::layer_conformance_selftest c4_witness_honesty
+        PASS [   0.028s] ( 93/111) contextra-testkit::layer_conformance_selftest c2_resumption
+        PASS [   0.022s] ( 94/111) contextra-testkit::layer_conformance_selftest c5_fault_injection
+        PASS [   0.022s] ( 95/111) contextra-testkit::layer_conformance_selftest c7_gate_respect
+        PASS [   0.021s] ( 96/111) contextra-testkit::layer_conformance_selftest k1_gate_idempotent
+        PASS [   0.025s] ( 97/111) contextra-testkit::layer_conformance_selftest k2_determinism
+        PASS [   0.023s] ( 98/111) contextra-testkit::layer_conformance_selftest kernel::mock_kernel_contract_order_gate_lifetime_and_witnesses
+        PASS [   0.023s] ( 99/111) contextra-testkit::layer_conformance_selftest red_c1_recount
+        PASS [   0.023s] (100/111) contextra-testkit::layer_conformance_selftest red_c2_skip
+        PASS [   0.055s] (101/111) contextra-testkit::layer_conformance_selftest c6_cancel_safety
+        PASS [   0.022s] (102/111) contextra-testkit::layer_conformance_selftest red_c3_neighbor
+        PASS [   0.020s] (103/111) contextra-testkit::layer_conformance_selftest red_c5_partial_ok
+        PASS [   0.021s] (104/111) contextra-testkit::layer_conformance_selftest red_c4_blind
+        PASS [   0.022s] (105/111) contextra-testkit::layer_conformance_selftest red_c7_direct
+        PASS [   0.020s] (106/111) contextra-testkit::layer_conformance_selftest red_c7_gate
+        PASS [   0.021s] (107/111) contextra-testkit::layer_conformance_selftest red_k1_gate
+        PASS [   0.022s] (108/111) contextra-testkit::layer_conformance_selftest red_k2_order
+        PASS [   0.040s] (109/111) contextra-testkit::layer_conformance_selftest red_c6_progress
+        PASS [   0.271s] (110/111) contextra-testkit::crash_vfs torn_write_is_a_sector_aligned_prefix
+        PASS [   1.582s] (111/111) contextra-testkit::erasure_model system_matches_model
+────────────
+     Summary [   1.747s] 111 tests run: 111 passed, 0 skipped

@@ -1,0 +1,1787 @@
+$ cargo bench -p contextra-vector --bench distance_bench --locked --
+# cwd=/home/freddy/Projekte/contextra
+# env+={'CRITERION_HOME': '/home/freddy/Projekte/contextra/evidence/audit-20261207T025943Z-357fd4207/criterion'}
+# wiederholungen=3
+
+
+##### Lauf 1/3
+   Compiling ppv-lite86 v0.2.21
+   Compiling futures-util v0.3.34
+   Compiling rand_chacha v0.3.1
+   Compiling contextra-sys v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sys)
+   Compiling rand v0.8.8
+   Compiling contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+   Compiling rand_chacha v0.9.0
+   Compiling criterion v0.5.1
+   Compiling proptest v1.11.0
+   Compiling loom v0.7.2
+   Compiling contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+    Finished `bench` profile [optimized] target(s) in 1m 19s
+     Running benches/distance_bench.rs (target/release/deps/distance_bench-eac24b8a1dd21017)
+Gnuplot not found, using plotters backend
+distance benchmark SIMD auto-dispatch target: Avx2
+Benchmarking Distances/dim_128/vector_public/cosine
+Benchmarking Distances/dim_128/vector_public/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/vector_public/cosine: Collecting 100 samples in estimated 5.0000 s (41M iterations)
+Benchmarking Distances/dim_128/vector_public/cosine: Analyzing
+Distances/dim_128/vector_public/cosine
+                        time:   [66.911 ns 67.563 ns 68.214 ns]
+                        thrpt:  [1.8764 Gelem/s 1.8945 Gelem/s 1.9130 Gelem/s]
+Benchmarking Distances/dim_128/vector_trusted/cosine
+Benchmarking Distances/dim_128/vector_trusted/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/vector_trusted/cosine: Collecting 100 samples in estimated 5.0000 s (108M iterations)
+Benchmarking Distances/dim_128/vector_trusted/cosine: Analyzing
+Distances/dim_128/vector_trusted/cosine
+                        time:   [45.101 ns 45.559 ns 46.003 ns]
+                        thrpt:  [2.7824 Gelem/s 2.8095 Gelem/s 2.8381 Gelem/s]
+Found 14 outliers among 100 measurements (14.00%)
+  12 (12.00%) low severe
+  2 (2.00%) high mild
+Benchmarking Distances/dim_128/simd_auto/cosine
+Benchmarking Distances/dim_128/simd_auto/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/simd_auto/cosine: Collecting 100 samples in estimated 5.0000 s (104M iterations)
+Benchmarking Distances/dim_128/simd_auto/cosine: Analyzing
+Distances/dim_128/simd_auto/cosine
+                        time:   [44.326 ns 44.635 ns 44.879 ns]
+                        thrpt:  [2.8521 Gelem/s 2.8677 Gelem/s 2.8877 Gelem/s]
+Benchmarking Distances/dim_128/simd_scalar/cosine
+Benchmarking Distances/dim_128/simd_scalar/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/simd_scalar/cosine: Collecting 100 samples in estimated 5.0006 s (18M iterations)
+Benchmarking Distances/dim_128/simd_scalar/cosine: Analyzing
+Distances/dim_128/simd_scalar/cosine
+                        time:   [118.08 ns 119.32 ns 120.39 ns]
+                        thrpt:  [1.0632 Gelem/s 1.0727 Gelem/s 1.0840 Gelem/s]
+Found 6 outliers among 100 measurements (6.00%)
+  4 (4.00%) low severe
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+Benchmarking Distances/dim_128/vector_public/euclidean
+Benchmarking Distances/dim_128/vector_public/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/vector_public/euclidean: Collecting 100 samples in estimated 5.0003 s (89M iterations)
+Benchmarking Distances/dim_128/vector_public/euclidean: Analyzing
+Distances/dim_128/vector_public/euclidean
+                        time:   [55.941 ns 55.975 ns 56.011 ns]
+                        thrpt:  [2.2853 Gelem/s 2.2867 Gelem/s 2.2881 Gelem/s]
+Found 5 outliers among 100 measurements (5.00%)
+  1 (1.00%) low severe
+  2 (2.00%) low mild
+  2 (2.00%) high mild
+Benchmarking Distances/dim_128/vector_trusted/euclidean
+Benchmarking Distances/dim_128/vector_trusted/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/vector_trusted/euclidean: Collecting 100 samples in estimated 5.0000 s (98M iterations)
+Benchmarking Distances/dim_128/vector_trusted/euclidean: Analyzing
+Distances/dim_128/vector_trusted/euclidean
+                        time:   [24.553 ns 24.798 ns 25.000 ns]
+                        thrpt:  [5.1200 Gelem/s 5.1617 Gelem/s 5.2131 Gelem/s]
+Found 2 outliers among 100 measurements (2.00%)
+  1 (1.00%) low severe
+  1 (1.00%) low mild
+Benchmarking Distances/dim_128/simd_auto/euclidean
+Benchmarking Distances/dim_128/simd_auto/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/simd_auto/euclidean: Collecting 100 samples in estimated 5.0000 s (24M iterations)
+Benchmarking Distances/dim_128/simd_auto/euclidean: Analyzing
+Distances/dim_128/simd_auto/euclidean
+                        time:   [48.422 ns 59.245 ns 73.396 ns]
+                        thrpt:  [1.7440 Gelem/s 2.1605 Gelem/s 2.6434 Gelem/s]
+Benchmarking Distances/dim_128/simd_scalar/euclidean
+Benchmarking Distances/dim_128/simd_scalar/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/simd_scalar/euclidean: Collecting 100 samples in estimated 5.0002 s (104M iterations)
+Benchmarking Distances/dim_128/simd_scalar/euclidean: Analyzing
+Distances/dim_128/simd_scalar/euclidean
+                        time:   [47.138 ns 47.166 ns 47.195 ns]
+                        thrpt:  [2.7122 Gelem/s 2.7138 Gelem/s 2.7154 Gelem/s]
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) low mild
+Benchmarking Distances/dim_128/vector_public/dot_product
+Benchmarking Distances/dim_128/vector_public/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/vector_public/dot_product: Collecting 100 samples in estimated 5.0003 s (44M iterations)
+Benchmarking Distances/dim_128/vector_public/dot_product: Analyzing
+Distances/dim_128/vector_public/dot_product
+                        time:   [47.182 ns 47.226 ns 47.266 ns]
+                        thrpt:  [2.7081 Gelem/s 2.7104 Gelem/s 2.7129 Gelem/s]
+Benchmarking Distances/dim_128/vector_trusted/dot_product
+Benchmarking Distances/dim_128/vector_trusted/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/vector_trusted/dot_product: Collecting 100 samples in estimated 5.0002 s (47M iterations)
+Benchmarking Distances/dim_128/vector_trusted/dot_product: Analyzing
+Distances/dim_128/vector_trusted/dot_product
+                        time:   [30.204 ns 35.942 ns 43.576 ns]
+                        thrpt:  [2.9374 Gelem/s 3.5613 Gelem/s 4.2379 Gelem/s]
+Benchmarking Distances/dim_128/simd_auto/dot_product
+Benchmarking Distances/dim_128/simd_auto/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/simd_auto/dot_product: Collecting 100 samples in estimated 5.0001 s (203M iterations)
+Benchmarking Distances/dim_128/simd_auto/dot_product: Analyzing
+Distances/dim_128/simd_auto/dot_product
+                        time:   [25.294 ns 25.535 ns 25.768 ns]
+                        thrpt:  [4.9673 Gelem/s 5.0128 Gelem/s 5.0604 Gelem/s]
+Benchmarking Distances/dim_128/simd_scalar/dot_product
+Benchmarking Distances/dim_128/simd_scalar/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/simd_scalar/dot_product: Collecting 100 samples in estimated 5.0001 s (120M iterations)
+Benchmarking Distances/dim_128/simd_scalar/dot_product: Analyzing
+Distances/dim_128/simd_scalar/dot_product
+                        time:   [40.778 ns 41.109 ns 41.382 ns]
+                        thrpt:  [3.0931 Gelem/s 3.1136 Gelem/s 3.1389 Gelem/s]
+Found 23 outliers among 100 measurements (23.00%)
+  22 (22.00%) low severe
+  1 (1.00%) low mild
+
+Benchmarking Distances/dim_384/vector_public/cosine
+Benchmarking Distances/dim_384/vector_public/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/vector_public/cosine: Collecting 100 samples in estimated 5.0001 s (38M iterations)
+Benchmarking Distances/dim_384/vector_public/cosine: Analyzing
+Distances/dim_384/vector_public/cosine
+                        time:   [123.45 ns 125.70 ns 127.85 ns]
+                        thrpt:  [3.0035 Gelem/s 3.0548 Gelem/s 3.1105 Gelem/s]
+Found 19 outliers among 100 measurements (19.00%)
+  17 (17.00%) low severe
+  1 (1.00%) high mild
+  1 (1.00%) high severe
+Benchmarking Distances/dim_384/vector_trusted/cosine
+Benchmarking Distances/dim_384/vector_trusted/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/vector_trusted/cosine: Collecting 100 samples in estimated 5.0004 s (61M iterations)
+Benchmarking Distances/dim_384/vector_trusted/cosine: Analyzing
+Distances/dim_384/vector_trusted/cosine
+                        time:   [82.116 ns 82.371 ns 82.578 ns]
+                        thrpt:  [4.6501 Gelem/s 4.6618 Gelem/s 4.6763 Gelem/s]
+Found 23 outliers among 100 measurements (23.00%)
+  20 (20.00%) low severe
+  3 (3.00%) low mild
+Benchmarking Distances/dim_384/simd_auto/cosine
+Benchmarking Distances/dim_384/simd_auto/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/simd_auto/cosine: Collecting 100 samples in estimated 5.0002 s (59M iterations)
+Benchmarking Distances/dim_384/simd_auto/cosine: Analyzing
+Distances/dim_384/simd_auto/cosine
+                        time:   [82.254 ns 82.836 ns 83.390 ns]
+                        thrpt:  [4.6048 Gelem/s 4.6357 Gelem/s 4.6685 Gelem/s]
+Found 11 outliers among 100 measurements (11.00%)
+  2 (2.00%) low severe
+  5 (5.00%) low mild
+  2 (2.00%) high mild
+  2 (2.00%) high severe
+Benchmarking Distances/dim_384/simd_scalar/cosine
+Benchmarking Distances/dim_384/simd_scalar/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/simd_scalar/cosine: Collecting 100 samples in estimated 5.0020 s (5.0M iterations)
+Benchmarking Distances/dim_384/simd_scalar/cosine: Analyzing
+Distances/dim_384/simd_scalar/cosine
+                        time:   [313.22 ns 320.37 ns 330.08 ns]
+                        thrpt:  [1.1633 Gelem/s 1.1986 Gelem/s 1.2260 Gelem/s]
+Found 28 outliers among 100 measurements (28.00%)
+  3 (3.00%) low severe
+  5 (5.00%) low mild
+  20 (20.00%) high severe
+Benchmarking Distances/dim_384/vector_public/euclidean
+Benchmarking Distances/dim_384/vector_public/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/vector_public/euclidean: Collecting 100 samples in estimated 5.0004 s (48M iterations)
+Benchmarking Distances/dim_384/vector_public/euclidean: Analyzing
+Distances/dim_384/vector_public/euclidean
+                        time:   [102.46 ns 102.82 ns 103.20 ns]
+                        thrpt:  [3.7209 Gelem/s 3.7346 Gelem/s 3.7478 Gelem/s]
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) low mild
+Benchmarking Distances/dim_384/vector_trusted/euclidean
+Benchmarking Distances/dim_384/vector_trusted/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/vector_trusted/euclidean: Collecting 100 samples in estimated 5.0001 s (92M iterations)
+Benchmarking Distances/dim_384/vector_trusted/euclidean: Analyzing
+Distances/dim_384/vector_trusted/euclidean
+                        time:   [53.247 ns 53.799 ns 54.179 ns]
+                        thrpt:  [7.0876 Gelem/s 7.1377 Gelem/s 7.2117 Gelem/s]
+Found 7 outliers among 100 measurements (7.00%)
+  2 (2.00%) low severe
+  3 (3.00%) low mild
+  2 (2.00%) high mild
+Benchmarking Distances/dim_384/simd_auto/euclidean
+Benchmarking Distances/dim_384/simd_auto/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/simd_auto/euclidean: Collecting 100 samples in estimated 5.0002 s (92M iterations)
+Benchmarking Distances/dim_384/simd_auto/euclidean: Analyzing
+Distances/dim_384/simd_auto/euclidean
+                        time:   [54.449 ns 54.480 ns 54.513 ns]
+                        thrpt:  [7.0442 Gelem/s 7.0485 Gelem/s 7.0525 Gelem/s]
+Found 7 outliers among 100 measurements (7.00%)
+  1 (1.00%) low mild
+  6 (6.00%) high mild
+Benchmarking Distances/dim_384/simd_scalar/euclidean
+Benchmarking Distances/dim_384/simd_scalar/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/simd_scalar/euclidean: Collecting 100 samples in estimated 5.0006 s (42M iterations)
+Benchmarking Distances/dim_384/simd_scalar/euclidean: Analyzing
+Distances/dim_384/simd_scalar/euclidean
+                        time:   [118.23 ns 118.37 ns 118.54 ns]
+                        thrpt:  [3.2395 Gelem/s 3.2440 Gelem/s 3.2478 Gelem/s]
+Found 7 outliers among 100 measurements (7.00%)
+  1 (1.00%) low mild
+  3 (3.00%) high mild
+  3 (3.00%) high severe
+Benchmarking Distances/dim_384/vector_public/dot_product
+Benchmarking Distances/dim_384/vector_public/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/vector_public/dot_product: Collecting 100 samples in estimated 5.0004 s (52M iterations)
+Benchmarking Distances/dim_384/vector_public/dot_product: Analyzing
+Distances/dim_384/vector_public/dot_product
+                        time:   [93.672 ns 94.568 ns 95.250 ns]
+                        thrpt:  [4.0315 Gelem/s 4.0606 Gelem/s 4.0994 Gelem/s]
+Found 2 outliers among 100 measurements (2.00%)
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+Benchmarking Distances/dim_384/vector_trusted/dot_product
+Benchmarking Distances/dim_384/vector_trusted/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/vector_trusted/dot_product: Collecting 100 samples in estimated 5.0002 s (114M iterations)
+Benchmarking Distances/dim_384/vector_trusted/dot_product: Analyzing
+Distances/dim_384/vector_trusted/dot_product
+                        time:   [44.576 ns 44.772 ns 44.923 ns]
+                        thrpt:  [8.5479 Gelem/s 8.5768 Gelem/s 8.6145 Gelem/s]
+Found 18 outliers among 100 measurements (18.00%)
+  12 (12.00%) low severe
+  6 (6.00%) low mild
+Benchmarking Distances/dim_384/simd_auto/dot_product
+Benchmarking Distances/dim_384/simd_auto/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/simd_auto/dot_product: Collecting 100 samples in estimated 5.0001 s (106M iterations)
+Benchmarking Distances/dim_384/simd_auto/dot_product: Analyzing
+Distances/dim_384/simd_auto/dot_product
+                        time:   [47.566 ns 47.639 ns 47.716 ns]
+                        thrpt:  [8.0476 Gelem/s 8.0606 Gelem/s 8.0730 Gelem/s]
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking Distances/dim_384/simd_scalar/dot_product
+Benchmarking Distances/dim_384/simd_scalar/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/simd_scalar/dot_product: Collecting 100 samples in estimated 5.0001 s (44M iterations)
+Benchmarking Distances/dim_384/simd_scalar/dot_product: Analyzing
+Distances/dim_384/simd_scalar/dot_product
+                        time:   [115.73 ns 115.84 ns 115.97 ns]
+                        thrpt:  [3.3112 Gelem/s 3.3148 Gelem/s 3.3182 Gelem/s]
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) high mild
+
+Benchmarking Distances/dim_768/vector_public/cosine
+Benchmarking Distances/dim_768/vector_public/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/vector_public/cosine: Collecting 100 samples in estimated 5.0007 s (22M iterations)
+Benchmarking Distances/dim_768/vector_public/cosine: Analyzing
+Distances/dim_768/vector_public/cosine
+                        time:   [369.19 ns 513.38 ns 669.12 ns]
+                        thrpt:  [1.1478 Gelem/s 1.4960 Gelem/s 2.0802 Gelem/s]
+Found 24 outliers among 100 measurements (24.00%)
+  5 (5.00%) low severe
+  6 (6.00%) low mild
+  1 (1.00%) high mild
+  12 (12.00%) high severe
+Benchmarking Distances/dim_768/vector_trusted/cosine
+Benchmarking Distances/dim_768/vector_trusted/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/vector_trusted/cosine: Collecting 100 samples in estimated 5.0002 s (36M iterations)
+Benchmarking Distances/dim_768/vector_trusted/cosine: Analyzing
+Distances/dim_768/vector_trusted/cosine
+                        time:   [133.84 ns 135.32 ns 136.65 ns]
+                        thrpt:  [5.6201 Gelem/s 5.6754 Gelem/s 5.7382 Gelem/s]
+Found 15 outliers among 100 measurements (15.00%)
+  12 (12.00%) low severe
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+  1 (1.00%) high severe
+Benchmarking Distances/dim_768/simd_auto/cosine
+Benchmarking Distances/dim_768/simd_auto/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/simd_auto/cosine: Collecting 100 samples in estimated 5.0000 s (36M iterations)
+Benchmarking Distances/dim_768/simd_auto/cosine: Analyzing
+Distances/dim_768/simd_auto/cosine
+                        time:   [141.32 ns 141.52 ns 141.74 ns]
+                        thrpt:  [5.4186 Gelem/s 5.4268 Gelem/s 5.4345 Gelem/s]
+Found 10 outliers among 100 measurements (10.00%)
+  2 (2.00%) low severe
+  5 (5.00%) low mild
+  2 (2.00%) high mild
+  1 (1.00%) high severe
+Benchmarking Distances/dim_768/simd_scalar/cosine
+Benchmarking Distances/dim_768/simd_scalar/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/simd_scalar/cosine: Collecting 100 samples in estimated 5.0052 s (4.8M iterations)
+Benchmarking Distances/dim_768/simd_scalar/cosine: Analyzing
+Distances/dim_768/simd_scalar/cosine
+                        time:   [724.16 ns 811.63 ns 931.03 ns]
+                        thrpt:  [824.89 Melem/s 946.25 Melem/s 1.0605 Gelem/s]
+Benchmarking Distances/dim_768/vector_public/euclidean
+Benchmarking Distances/dim_768/vector_public/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/vector_public/euclidean: Collecting 100 samples in estimated 5.0009 s (15M iterations)
+Benchmarking Distances/dim_768/vector_public/euclidean: Analyzing
+Distances/dim_768/vector_public/euclidean
+                        time:   [167.27 ns 169.28 ns 171.03 ns]
+                        thrpt:  [4.4904 Gelem/s 4.5369 Gelem/s 4.5913 Gelem/s]
+Found 2 outliers among 100 measurements (2.00%)
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+Benchmarking Distances/dim_768/vector_trusted/euclidean
+Benchmarking Distances/dim_768/vector_trusted/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/vector_trusted/euclidean: Collecting 100 samples in estimated 5.0011 s (9.0M iterations)
+Benchmarking Distances/dim_768/vector_trusted/euclidean: Analyzing
+Distances/dim_768/vector_trusted/euclidean
+                        time:   [127.72 ns 153.53 ns 187.64 ns]
+                        thrpt:  [4.0929 Gelem/s 5.0024 Gelem/s 6.0133 Gelem/s]
+Benchmarking Distances/dim_768/simd_auto/euclidean
+Benchmarking Distances/dim_768/simd_auto/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/simd_auto/euclidean: Collecting 100 samples in estimated 5.0000 s (58M iterations)
+Benchmarking Distances/dim_768/simd_auto/euclidean: Analyzing
+Distances/dim_768/simd_auto/euclidean
+                        time:   [87.512 ns 88.241 ns 88.782 ns]
+                        thrpt:  [8.6504 Gelem/s 8.7034 Gelem/s 8.7759 Gelem/s]
+Benchmarking Distances/dim_768/simd_scalar/euclidean
+Benchmarking Distances/dim_768/simd_scalar/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/simd_scalar/euclidean: Collecting 100 samples in estimated 5.0006 s (22M iterations)
+Benchmarking Distances/dim_768/simd_scalar/euclidean: Analyzing
+Distances/dim_768/simd_scalar/euclidean
+                        time:   [220.83 ns 221.04 ns 221.25 ns]
+                        thrpt:  [3.4711 Gelem/s 3.4745 Gelem/s 3.4777 Gelem/s]
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking Distances/dim_768/vector_public/dot_product
+Benchmarking Distances/dim_768/vector_public/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/vector_public/dot_product: Collecting 100 samples in estimated 5.0004 s (30M iterations)
+Benchmarking Distances/dim_768/vector_public/dot_product: Analyzing
+Distances/dim_768/vector_public/dot_product
+                        time:   [167.44 ns 167.60 ns 167.77 ns]
+                        thrpt:  [4.5776 Gelem/s 4.5822 Gelem/s 4.5867 Gelem/s]
+Found 4 outliers among 100 measurements (4.00%)
+  1 (1.00%) low mild
+  3 (3.00%) high mild
+Benchmarking Distances/dim_768/vector_trusted/dot_product
+Benchmarking Distances/dim_768/vector_trusted/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/vector_trusted/dot_product: Collecting 100 samples in estimated 5.0003 s (64M iterations)
+Benchmarking Distances/dim_768/vector_trusted/dot_product: Analyzing
+Distances/dim_768/vector_trusted/dot_product
+                        time:   [78.417 ns 78.473 ns 78.538 ns]
+                        thrpt:  [9.7787 Gelem/s 9.7868 Gelem/s 9.7938 Gelem/s]
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking Distances/dim_768/simd_auto/dot_product
+Benchmarking Distances/dim_768/simd_auto/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/simd_auto/dot_product: Collecting 100 samples in estimated 5.0001 s (55M iterations)
+Benchmarking Distances/dim_768/simd_auto/dot_product: Analyzing
+Distances/dim_768/simd_auto/dot_product
+                        time:   [78.880 ns 79.728 ns 80.516 ns]
+                        thrpt:  [9.5385 Gelem/s 9.6328 Gelem/s 9.7364 Gelem/s]
+Found 13 outliers among 100 measurements (13.00%)
+  12 (12.00%) low severe
+  1 (1.00%) high mild
+Benchmarking Distances/dim_768/simd_scalar/dot_product
+Benchmarking Distances/dim_768/simd_scalar/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/simd_scalar/dot_product: Collecting 100 samples in estimated 5.0004 s (23M iterations)
+Benchmarking Distances/dim_768/simd_scalar/dot_product: Analyzing
+Distances/dim_768/simd_scalar/dot_product
+                        time:   [209.32 ns 211.63 ns 213.94 ns]
+                        thrpt:  [3.5898 Gelem/s 3.6290 Gelem/s 3.6691 Gelem/s]
+Found 17 outliers among 100 measurements (17.00%)
+  16 (16.00%) low severe
+  1 (1.00%) low mild
+
+Benchmarking Distances/dim_1536/vector_public/cosine
+Benchmarking Distances/dim_1536/vector_public/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/vector_public/cosine: Collecting 100 samples in estimated 5.0008 s (11M iterations)
+Benchmarking Distances/dim_1536/vector_public/cosine: Analyzing
+Distances/dim_1536/vector_public/cosine
+                        time:   [433.47 ns 436.94 ns 439.45 ns]
+                        thrpt:  [3.4953 Gelem/s 3.5154 Gelem/s 3.5435 Gelem/s]
+Found 11 outliers among 100 measurements (11.00%)
+  2 (2.00%) low severe
+  3 (3.00%) low mild
+  2 (2.00%) high mild
+  4 (4.00%) high severe
+Benchmarking Distances/dim_1536/vector_trusted/cosine
+Benchmarking Distances/dim_1536/vector_trusted/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/vector_trusted/cosine: Collecting 100 samples in estimated 5.0016 s (3.5M iterations)
+Benchmarking Distances/dim_1536/vector_trusted/cosine: Analyzing
+Distances/dim_1536/vector_trusted/cosine
+                        time:   [441.99 ns 542.60 ns 671.28 ns]
+                        thrpt:  [2.2881 Gelem/s 2.8308 Gelem/s 3.4752 Gelem/s]
+Benchmarking Distances/dim_1536/simd_auto/cosine
+Benchmarking Distances/dim_1536/simd_auto/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/simd_auto/cosine: Collecting 100 samples in estimated 5.0006 s (20M iterations)
+Benchmarking Distances/dim_1536/simd_auto/cosine: Analyzing
+Distances/dim_1536/simd_auto/cosine
+                        time:   [422.66 ns 553.66 ns 705.00 ns]
+                        thrpt:  [2.1787 Gelem/s 2.7743 Gelem/s 3.6342 Gelem/s]
+Found 18 outliers among 100 measurements (18.00%)
+  1 (1.00%) low mild
+  17 (17.00%) high severe
+Benchmarking Distances/dim_1536/simd_scalar/cosine
+Benchmarking Distances/dim_1536/simd_scalar/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/simd_scalar/cosine: Collecting 100 samples in estimated 5.0050 s (4.0M iterations)
+Benchmarking Distances/dim_1536/simd_scalar/cosine: Analyzing
+Distances/dim_1536/simd_scalar/cosine
+                        time:   [1.2395 µs 1.2402 µs 1.2409 µs]
+                        thrpt:  [1.2378 Gelem/s 1.2385 Gelem/s 1.2392 Gelem/s]
+Found 4 outliers among 100 measurements (4.00%)
+  1 (1.00%) low severe
+  1 (1.00%) low mild
+  2 (2.00%) high mild
+Benchmarking Distances/dim_1536/vector_public/euclidean
+Benchmarking Distances/dim_1536/vector_public/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/vector_public/euclidean: Collecting 100 samples in estimated 5.0016 s (13M iterations)
+Benchmarking Distances/dim_1536/vector_public/euclidean: Analyzing
+Distances/dim_1536/vector_public/euclidean
+                        time:   [396.01 ns 443.91 ns 508.18 ns]
+                        thrpt:  [3.0225 Gelem/s 3.4602 Gelem/s 3.8787 Gelem/s]
+Benchmarking Distances/dim_1536/vector_trusted/euclidean
+Benchmarking Distances/dim_1536/vector_trusted/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/vector_trusted/euclidean: Collecting 100 samples in estimated 5.0006 s (4.8M iterations)
+Benchmarking Distances/dim_1536/vector_trusted/euclidean: Analyzing
+Distances/dim_1536/vector_trusted/euclidean
+                        time:   [174.77 ns 194.34 ns 220.94 ns]
+                        thrpt:  [6.9521 Gelem/s 7.9037 Gelem/s 8.7889 Gelem/s]
+Benchmarking Distances/dim_1536/simd_auto/euclidean
+Benchmarking Distances/dim_1536/simd_auto/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/simd_auto/euclidean: Collecting 100 samples in estimated 5.0006 s (4.5M iterations)
+Benchmarking Distances/dim_1536/simd_auto/euclidean: Analyzing
+Distances/dim_1536/simd_auto/euclidean
+                        time:   [237.11 ns 285.42 ns 349.39 ns]
+                        thrpt:  [4.3962 Gelem/s 5.3815 Gelem/s 6.4779 Gelem/s]
+Benchmarking Distances/dim_1536/simd_scalar/euclidean
+Benchmarking Distances/dim_1536/simd_scalar/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/simd_scalar/euclidean: Collecting 100 samples in estimated 5.0002 s (12M iterations)
+Benchmarking Distances/dim_1536/simd_scalar/euclidean: Analyzing
+Distances/dim_1536/simd_scalar/euclidean
+                        time:   [422.56 ns 423.16 ns 423.75 ns]
+                        thrpt:  [3.6248 Gelem/s 3.6298 Gelem/s 3.6350 Gelem/s]
+Found 5 outliers among 100 measurements (5.00%)
+  4 (4.00%) low mild
+  1 (1.00%) high mild
+Benchmarking Distances/dim_1536/vector_public/dot_product
+Benchmarking Distances/dim_1536/vector_public/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/vector_public/dot_product: Collecting 100 samples in estimated 5.0016 s (15M iterations)
+Benchmarking Distances/dim_1536/vector_public/dot_product: Analyzing
+Distances/dim_1536/vector_public/dot_product
+                        time:   [327.89 ns 328.07 ns 328.25 ns]
+                        thrpt:  [4.6793 Gelem/s 4.6820 Gelem/s 4.6845 Gelem/s]
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) high mild
+Benchmarking Distances/dim_1536/vector_trusted/dot_product
+Benchmarking Distances/dim_1536/vector_trusted/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/vector_trusted/dot_product: Collecting 100 samples in estimated 5.0006 s (33M iterations)
+Benchmarking Distances/dim_1536/vector_trusted/dot_product: Analyzing
+Distances/dim_1536/vector_trusted/dot_product
+                        time:   [149.60 ns 149.68 ns 149.76 ns]
+                        thrpt:  [10.256 Gelem/s 10.262 Gelem/s 10.267 Gelem/s]
+Found 4 outliers among 100 measurements (4.00%)
+  4 (4.00%) high mild
+Benchmarking Distances/dim_1536/simd_auto/dot_product
+Benchmarking Distances/dim_1536/simd_auto/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/simd_auto/dot_product: Collecting 100 samples in estimated 5.0005 s (32M iterations)
+Benchmarking Distances/dim_1536/simd_auto/dot_product: Analyzing
+Distances/dim_1536/simd_auto/dot_product
+                        time:   [154.83 ns 154.91 ns 154.99 ns]
+                        thrpt:  [9.9101 Gelem/s 9.9154 Gelem/s 9.9205 Gelem/s]
+Found 2 outliers among 100 measurements (2.00%)
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+Benchmarking Distances/dim_1536/simd_scalar/dot_product
+Benchmarking Distances/dim_1536/simd_scalar/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/simd_scalar/dot_product: Collecting 100 samples in estimated 5.0006 s (12M iterations)
+Benchmarking Distances/dim_1536/simd_scalar/dot_product: Analyzing
+Distances/dim_1536/simd_scalar/dot_product
+                        time:   [407.16 ns 411.78 ns 416.33 ns]
+                        thrpt:  [3.6894 Gelem/s 3.7302 Gelem/s 3.7725 Gelem/s]
+Found 18 outliers among 100 measurements (18.00%)
+  16 (16.00%) low severe
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+
+
+##### Lauf 2/3
+    Finished `bench` profile [optimized] target(s) in 0.27s
+     Running benches/distance_bench.rs (target/release/deps/distance_bench-eac24b8a1dd21017)
+Gnuplot not found, using plotters backend
+distance benchmark SIMD auto-dispatch target: Avx2
+Benchmarking Distances/dim_128/vector_public/cosine
+Benchmarking Distances/dim_128/vector_public/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/vector_public/cosine: Collecting 100 samples in estimated 5.0002 s (71M iterations)
+Benchmarking Distances/dim_128/vector_public/cosine: Analyzing
+Distances/dim_128/vector_public/cosine
+                        time:   [66.071 ns 66.813 ns 67.636 ns]
+                        thrpt:  [1.8925 Gelem/s 1.9158 Gelem/s 1.9373 Gelem/s]
+                 change:
+                        time:   [-0.6305% +0.1962% +1.0827%] (p = 0.66 > 0.05)
+                        thrpt:  [-1.0711% -0.1958% +0.6345%]
+                        No change in performance detected.
+Found 16 outliers among 100 measurements (16.00%)
+  16 (16.00%) low severe
+Benchmarking Distances/dim_128/vector_trusted/cosine
+Benchmarking Distances/dim_128/vector_trusted/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/vector_trusted/cosine: Collecting 100 samples in estimated 5.0001 s (107M iterations)
+Benchmarking Distances/dim_128/vector_trusted/cosine: Analyzing
+Distances/dim_128/vector_trusted/cosine
+                        time:   [46.097 ns 46.147 ns 46.197 ns]
+                        thrpt:  [2.7707 Gelem/s 2.7738 Gelem/s 2.7767 Gelem/s]
+                 change:
+                        time:   [-1.7322% -0.1588% +1.7714%] (p = 0.89 > 0.05)
+                        thrpt:  [-1.7406% +0.1590% +1.7628%]
+                        No change in performance detected.
+Found 20 outliers among 100 measurements (20.00%)
+  15 (15.00%) low severe
+  5 (5.00%) high severe
+Benchmarking Distances/dim_128/simd_auto/cosine
+Benchmarking Distances/dim_128/simd_auto/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/simd_auto/cosine: Collecting 100 samples in estimated 5.0001 s (109M iterations)
+Benchmarking Distances/dim_128/simd_auto/cosine: Analyzing
+Distances/dim_128/simd_auto/cosine
+                        time:   [45.181 ns 45.296 ns 45.421 ns]
+                        thrpt:  [2.8181 Gelem/s 2.8259 Gelem/s 2.8330 Gelem/s]
+                 change:
+                        time:   [+1.8708% +2.8373% +3.8430%] (p = 0.00 < 0.05)
+                        thrpt:  [-3.7008% -2.7590% -1.8364%]
+                        Performance has regressed.
+Found 20 outliers among 100 measurements (20.00%)
+  14 (14.00%) high mild
+  6 (6.00%) high severe
+Benchmarking Distances/dim_128/simd_scalar/cosine
+Benchmarking Distances/dim_128/simd_scalar/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/simd_scalar/cosine: Collecting 100 samples in estimated 5.0001 s (39M iterations)
+Benchmarking Distances/dim_128/simd_scalar/cosine: Analyzing
+Distances/dim_128/simd_scalar/cosine
+                        time:   [124.98 ns 125.40 ns 125.85 ns]
+                        thrpt:  [1.0171 Gelem/s 1.0207 Gelem/s 1.0241 Gelem/s]
+                 change:
+                        time:   [+4.1032% +4.5580% +5.0680%] (p = 0.00 < 0.05)
+                        thrpt:  [-4.8236% -4.3593% -3.9415%]
+                        Performance has regressed.
+Found 9 outliers among 100 measurements (9.00%)
+  1 (1.00%) low mild
+  8 (8.00%) high mild
+Benchmarking Distances/dim_128/vector_public/euclidean
+Benchmarking Distances/dim_128/vector_public/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/vector_public/euclidean: Collecting 100 samples in estimated 5.0003 s (88M iterations)
+Benchmarking Distances/dim_128/vector_public/euclidean: Analyzing
+Distances/dim_128/vector_public/euclidean
+                        time:   [88.727 ns 124.01 ns 162.73 ns]
+                        thrpt:  [786.58 Melem/s 1.0322 Gelem/s 1.4426 Gelem/s]
+                 change:
+                        time:   [+28.754% +65.079% +100.08%] (p = 0.00 < 0.05)
+                        thrpt:  [-50.020% -39.423% -22.333%]
+                        Performance has regressed.
+Found 11 outliers among 100 measurements (11.00%)
+  11 (11.00%) high severe
+Benchmarking Distances/dim_128/vector_trusted/euclidean
+Benchmarking Distances/dim_128/vector_trusted/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/vector_trusted/euclidean: Collecting 100 samples in estimated 5.0001 s (195M iterations)
+Benchmarking Distances/dim_128/vector_trusted/euclidean: Analyzing
+Distances/dim_128/vector_trusted/euclidean
+                        time:   [25.207 ns 25.254 ns 25.295 ns]
+                        thrpt:  [5.0602 Gelem/s 5.0686 Gelem/s 5.0780 Gelem/s]
+                 change:
+                        time:   [+1.9660% +2.5265% +3.1223%] (p = 0.00 < 0.05)
+                        thrpt:  [-3.0278% -2.4642% -1.9281%]
+                        Performance has regressed.
+Benchmarking Distances/dim_128/simd_auto/euclidean
+Benchmarking Distances/dim_128/simd_auto/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/simd_auto/euclidean: Collecting 100 samples in estimated 5.0000 s (167M iterations)
+Benchmarking Distances/dim_128/simd_auto/euclidean: Analyzing
+Distances/dim_128/simd_auto/euclidean
+                        time:   [29.766 ns 29.780 ns 29.797 ns]
+                        thrpt:  [4.2957 Gelem/s 4.2981 Gelem/s 4.3002 Gelem/s]
+                 change:
+                        time:   [-80.500% -77.701% -73.935%] (p = 0.00 < 0.05)
+                        thrpt:  [+283.66% +348.46% +412.83%]
+                        Performance has improved.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking Distances/dim_128/simd_scalar/euclidean
+Benchmarking Distances/dim_128/simd_scalar/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/simd_scalar/euclidean: Collecting 100 samples in estimated 5.0000 s (109M iterations)
+Benchmarking Distances/dim_128/simd_scalar/euclidean: Analyzing
+Distances/dim_128/simd_scalar/euclidean
+                        time:   [47.699 ns 47.729 ns 47.762 ns]
+                        thrpt:  [2.6800 Gelem/s 2.6818 Gelem/s 2.6835 Gelem/s]
+                 change:
+                        time:   [+0.5865% +0.7757% +0.9914%] (p = 0.00 < 0.05)
+                        thrpt:  [-0.9817% -0.7697% -0.5831%]
+                        Change within noise threshold.
+Found 16 outliers among 100 measurements (16.00%)
+  11 (11.00%) low severe
+  4 (4.00%) low mild
+  1 (1.00%) high mild
+Benchmarking Distances/dim_128/vector_public/dot_product
+Benchmarking Distances/dim_128/vector_public/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/vector_public/dot_product: Collecting 100 samples in estimated 5.0004 s (44M iterations)
+Benchmarking Distances/dim_128/vector_public/dot_product: Analyzing
+Distances/dim_128/vector_public/dot_product
+                        time:   [48.151 ns 48.338 ns 48.531 ns]
+                        thrpt:  [2.6375 Gelem/s 2.6480 Gelem/s 2.6583 Gelem/s]
+                 change:
+                        time:   [+0.6052% +1.0650% +1.5671%] (p = 0.00 < 0.05)
+                        thrpt:  [-1.5430% -1.0538% -0.6016%]
+                        Change within noise threshold.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high severe
+Benchmarking Distances/dim_128/vector_trusted/dot_product
+Benchmarking Distances/dim_128/vector_trusted/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/vector_trusted/dot_product: Collecting 100 samples in estimated 5.0000 s (228M iterations)
+Benchmarking Distances/dim_128/vector_trusted/dot_product: Analyzing
+Distances/dim_128/vector_trusted/dot_product
+                        time:   [21.190 ns 21.448 ns 21.716 ns]
+                        thrpt:  [5.8942 Gelem/s 5.9680 Gelem/s 6.0406 Gelem/s]
+                 change:
+                        time:   [-78.419% -75.026% -70.330%] (p = 0.00 < 0.05)
+                        thrpt:  [+237.04% +300.42% +363.38%]
+                        Performance has improved.
+Found 13 outliers among 100 measurements (13.00%)
+  4 (4.00%) low severe
+  7 (7.00%) low mild
+  2 (2.00%) high mild
+Benchmarking Distances/dim_128/simd_auto/dot_product
+Benchmarking Distances/dim_128/simd_auto/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/simd_auto/dot_product: Collecting 100 samples in estimated 5.0001 s (205M iterations)
+Benchmarking Distances/dim_128/simd_auto/dot_product: Analyzing
+Distances/dim_128/simd_auto/dot_product
+                        time:   [23.158 ns 23.560 ns 23.943 ns]
+                        thrpt:  [5.3461 Gelem/s 5.4329 Gelem/s 5.5274 Gelem/s]
+                 change:
+                        time:   [-5.5674% -4.3213% -3.1152%] (p = 0.00 < 0.05)
+                        thrpt:  [+3.2154% +4.5165% +5.8956%]
+                        Performance has improved.
+Found 25 outliers among 100 measurements (25.00%)
+  16 (16.00%) low severe
+  1 (1.00%) low mild
+  8 (8.00%) high mild
+Benchmarking Distances/dim_128/simd_scalar/dot_product
+Benchmarking Distances/dim_128/simd_scalar/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/simd_scalar/dot_product: Collecting 100 samples in estimated 5.0002 s (108M iterations)
+Benchmarking Distances/dim_128/simd_scalar/dot_product: Analyzing
+Distances/dim_128/simd_scalar/dot_product
+                        time:   [60.373 ns 72.290 ns 87.818 ns]
+                        thrpt:  [1.4576 Gelem/s 1.7707 Gelem/s 2.1201 Gelem/s]
+                 change:
+                        time:   [+141.97% +195.58% +248.99%] (p = 0.00 < 0.05)
+                        thrpt:  [-71.346% -66.168% -58.673%]
+                        Performance has regressed.
+
+Benchmarking Distances/dim_384/vector_public/cosine
+Benchmarking Distances/dim_384/vector_public/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/vector_public/cosine: Collecting 100 samples in estimated 5.0038 s (6.3M iterations)
+Benchmarking Distances/dim_384/vector_public/cosine: Analyzing
+Distances/dim_384/vector_public/cosine
+                        time:   [123.70 ns 124.10 ns 124.44 ns]
+                        thrpt:  [3.0858 Gelem/s 3.0943 Gelem/s 3.1042 Gelem/s]
+                 change:
+                        time:   [-5.9859% -4.9059% -3.7142%] (p = 0.00 < 0.05)
+                        thrpt:  [+3.8575% +5.1590% +6.3670%]
+                        Performance has improved.
+Benchmarking Distances/dim_384/vector_trusted/cosine
+Benchmarking Distances/dim_384/vector_trusted/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/vector_trusted/cosine: Collecting 100 samples in estimated 5.0001 s (61M iterations)
+Benchmarking Distances/dim_384/vector_trusted/cosine: Analyzing
+Distances/dim_384/vector_trusted/cosine
+                        time:   [81.600 ns 81.647 ns 81.697 ns]
+                        thrpt:  [4.7003 Gelem/s 4.7032 Gelem/s 4.7059 Gelem/s]
+                 change:
+                        time:   [-0.0932% +0.6540% +1.4753%] (p = 0.11 > 0.05)
+                        thrpt:  [-1.4538% -0.6498% +0.0933%]
+                        No change in performance detected.
+Found 2 outliers among 100 measurements (2.00%)
+  1 (1.00%) high mild
+  1 (1.00%) high severe
+Benchmarking Distances/dim_384/simd_auto/cosine
+Benchmarking Distances/dim_384/simd_auto/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/simd_auto/cosine: Collecting 100 samples in estimated 5.0008 s (27M iterations)
+Benchmarking Distances/dim_384/simd_auto/cosine: Analyzing
+Distances/dim_384/simd_auto/cosine
+                        time:   [79.615 ns 79.795 ns 79.939 ns]
+                        thrpt:  [4.8037 Gelem/s 4.8124 Gelem/s 4.8232 Gelem/s]
+                 change:
+                        time:   [-5.6397% -5.1755% -4.6737%] (p = 0.00 < 0.05)
+                        thrpt:  [+4.9029% +5.4580% +5.9768%]
+                        Performance has improved.
+Benchmarking Distances/dim_384/simd_scalar/cosine
+Benchmarking Distances/dim_384/simd_scalar/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/simd_scalar/cosine: Collecting 100 samples in estimated 5.0006 s (15M iterations)
+Benchmarking Distances/dim_384/simd_scalar/cosine: Analyzing
+Distances/dim_384/simd_scalar/cosine
+                        time:   [325.97 ns 327.38 ns 328.44 ns]
+                        thrpt:  [1.1692 Gelem/s 1.1730 Gelem/s 1.1780 Gelem/s]
+                 change:
+                        time:   [-60.559% -51.156% -37.639%] (p = 0.00 < 0.05)
+                        thrpt:  [+60.356% +104.73% +153.54%]
+                        Performance has improved.
+Found 4 outliers among 100 measurements (4.00%)
+  4 (4.00%) low severe
+Benchmarking Distances/dim_384/vector_public/euclidean
+Benchmarking Distances/dim_384/vector_public/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/vector_public/euclidean: Collecting 100 samples in estimated 5.0004 s (49M iterations)
+Benchmarking Distances/dim_384/vector_public/euclidean: Analyzing
+Distances/dim_384/vector_public/euclidean
+                        time:   [102.91 ns 103.09 ns 103.28 ns]
+                        thrpt:  [3.7180 Gelem/s 3.7250 Gelem/s 3.7316 Gelem/s]
+                 change:
+                        time:   [+0.2931% +0.7172% +1.2385%] (p = 0.00 < 0.05)
+                        thrpt:  [-1.2233% -0.7121% -0.2922%]
+                        Change within noise threshold.
+Found 7 outliers among 100 measurements (7.00%)
+  6 (6.00%) high mild
+  1 (1.00%) high severe
+Benchmarking Distances/dim_384/vector_trusted/euclidean
+Benchmarking Distances/dim_384/vector_trusted/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/vector_trusted/euclidean: Collecting 100 samples in estimated 5.0001 s (90M iterations)
+Benchmarking Distances/dim_384/vector_trusted/euclidean: Analyzing
+Distances/dim_384/vector_trusted/euclidean
+                        time:   [55.141 ns 55.186 ns 55.230 ns]
+                        thrpt:  [6.9527 Gelem/s 6.9583 Gelem/s 6.9640 Gelem/s]
+                 change:
+                        time:   [+1.8647% +2.2172% +2.7068%] (p = 0.00 < 0.05)
+                        thrpt:  [-2.6355% -2.1691% -1.8306%]
+                        Performance has regressed.
+Found 6 outliers among 100 measurements (6.00%)
+  1 (1.00%) low severe
+  1 (1.00%) low mild
+  2 (2.00%) high mild
+  2 (2.00%) high severe
+Benchmarking Distances/dim_384/simd_auto/euclidean
+Benchmarking Distances/dim_384/simd_auto/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/simd_auto/euclidean: Collecting 100 samples in estimated 5.0001 s (42M iterations)
+Benchmarking Distances/dim_384/simd_auto/euclidean: Analyzing
+Distances/dim_384/simd_auto/euclidean
+                        time:   [48.815 ns 49.749 ns 50.550 ns]
+                        thrpt:  [7.5965 Gelem/s 7.7187 Gelem/s 7.8665 Gelem/s]
+                 change:
+                        time:   [-12.535% -11.030% -9.3568%] (p = 0.00 < 0.05)
+                        thrpt:  [+10.323% +12.397% +14.332%]
+                        Performance has improved.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking Distances/dim_384/simd_scalar/euclidean
+Benchmarking Distances/dim_384/simd_scalar/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/simd_scalar/euclidean: Collecting 100 samples in estimated 5.0005 s (43M iterations)
+Benchmarking Distances/dim_384/simd_scalar/euclidean: Analyzing
+Distances/dim_384/simd_scalar/euclidean
+                        time:   [118.39 ns 118.47 ns 118.56 ns]
+                        thrpt:  [3.2389 Gelem/s 3.2413 Gelem/s 3.2435 Gelem/s]
+                 change:
+                        time:   [-0.1536% +0.0090% +0.1623%] (p = 0.91 > 0.05)
+                        thrpt:  [-0.1621% -0.0090% +0.1539%]
+                        No change in performance detected.
+Found 5 outliers among 100 measurements (5.00%)
+  1 (1.00%) low mild
+  2 (2.00%) high mild
+  2 (2.00%) high severe
+Benchmarking Distances/dim_384/vector_public/dot_product
+Benchmarking Distances/dim_384/vector_public/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/vector_public/dot_product: Collecting 100 samples in estimated 5.0005 s (23M iterations)
+Benchmarking Distances/dim_384/vector_public/dot_product: Analyzing
+Distances/dim_384/vector_public/dot_product
+                        time:   [92.754 ns 92.893 ns 93.018 ns]
+                        thrpt:  [4.1282 Gelem/s 4.1338 Gelem/s 4.1400 Gelem/s]
+                 change:
+                        time:   [-1.1065% +0.0564% +1.2510%] (p = 0.93 > 0.05)
+                        thrpt:  [-1.2355% -0.0564% +1.1189%]
+                        No change in performance detected.
+Benchmarking Distances/dim_384/vector_trusted/dot_product
+Benchmarking Distances/dim_384/vector_trusted/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/vector_trusted/dot_product: Collecting 100 samples in estimated 5.0000 s (111M iterations)
+Benchmarking Distances/dim_384/vector_trusted/dot_product: Analyzing
+Distances/dim_384/vector_trusted/dot_product
+                        time:   [42.376 ns 42.449 ns 42.520 ns]
+                        thrpt:  [9.0310 Gelem/s 9.0461 Gelem/s 9.0618 Gelem/s]
+                 change:
+                        time:   [-5.9913% -5.4105% -4.7973%] (p = 0.00 < 0.05)
+                        thrpt:  [+5.0390% +5.7200% +6.3731%]
+                        Performance has improved.
+Found 5 outliers among 100 measurements (5.00%)
+  5 (5.00%) low mild
+Benchmarking Distances/dim_384/simd_auto/dot_product
+Benchmarking Distances/dim_384/simd_auto/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/simd_auto/dot_product: Collecting 100 samples in estimated 5.0002 s (108M iterations)
+Benchmarking Distances/dim_384/simd_auto/dot_product: Analyzing
+Distances/dim_384/simd_auto/dot_product
+                        time:   [46.740 ns 46.769 ns 46.799 ns]
+                        thrpt:  [8.2054 Gelem/s 8.2106 Gelem/s 8.2157 Gelem/s]
+                 change:
+                        time:   [-1.9912% -1.8529% -1.7184%] (p = 0.00 < 0.05)
+                        thrpt:  [+1.7484% +1.8879% +2.0316%]
+                        Performance has improved.
+Found 6 outliers among 100 measurements (6.00%)
+  5 (5.00%) high mild
+  1 (1.00%) high severe
+Benchmarking Distances/dim_384/simd_scalar/dot_product
+Benchmarking Distances/dim_384/simd_scalar/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/simd_scalar/dot_product: Collecting 100 samples in estimated 5.0002 s (22M iterations)
+Benchmarking Distances/dim_384/simd_scalar/dot_product: Analyzing
+Distances/dim_384/simd_scalar/dot_product
+                        time:   [122.91 ns 133.30 ns 147.78 ns]
+                        thrpt:  [2.5984 Gelem/s 2.8807 Gelem/s 3.1242 Gelem/s]
+                 change:
+                        time:   [+133.42% +187.76% +236.98%] (p = 0.00 < 0.05)
+                        thrpt:  [-70.325% -65.249% -57.159%]
+                        Performance has regressed.
+
+Benchmarking Distances/dim_768/vector_public/cosine
+Benchmarking Distances/dim_768/vector_public/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/vector_public/cosine: Collecting 100 samples in estimated 5.0009 s (22M iterations)
+Benchmarking Distances/dim_768/vector_public/cosine: Analyzing
+Distances/dim_768/vector_public/cosine
+                        time:   [345.43 ns 455.76 ns 585.66 ns]
+                        thrpt:  [1.3113 Gelem/s 1.6851 Gelem/s 2.2233 Gelem/s]
+                 change:
+                        time:   [-20.825% +7.2042% +46.923%] (p = 0.66 > 0.05)
+                        thrpt:  [-31.937% -6.7201% +26.302%]
+                        No change in performance detected.
+Found 18 outliers among 100 measurements (18.00%)
+  4 (4.00%) low mild
+  14 (14.00%) high severe
+Benchmarking Distances/dim_768/vector_trusted/cosine
+Benchmarking Distances/dim_768/vector_trusted/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/vector_trusted/cosine: Collecting 100 samples in estimated 5.0002 s (19M iterations)
+Benchmarking Distances/dim_768/vector_trusted/cosine: Analyzing
+Distances/dim_768/vector_trusted/cosine
+                        time:   [130.95 ns 131.76 ns 132.38 ns]
+                        thrpt:  [5.8013 Gelem/s 5.8288 Gelem/s 5.8650 Gelem/s]
+                 change:
+                        time:   [-8.0602% -6.9098% -5.7928%] (p = 0.00 < 0.05)
+                        thrpt:  [+6.1490% +7.4227% +8.7668%]
+                        Performance has improved.
+Benchmarking Distances/dim_768/simd_auto/cosine
+Benchmarking Distances/dim_768/simd_auto/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/simd_auto/cosine: Collecting 100 samples in estimated 5.0010 s (21M iterations)
+Benchmarking Distances/dim_768/simd_auto/cosine: Analyzing
+Distances/dim_768/simd_auto/cosine
+                        time:   [130.85 ns 132.21 ns 133.33 ns]
+                        thrpt:  [5.7601 Gelem/s 5.8091 Gelem/s 5.8695 Gelem/s]
+                 change:
+                        time:   [-6.7001% -6.2212% -5.7856%] (p = 0.00 < 0.05)
+                        thrpt:  [+6.1408% +6.6339% +7.1812%]
+                        Performance has improved.
+Found 6 outliers among 100 measurements (6.00%)
+  4 (4.00%) low severe
+  2 (2.00%) low mild
+Benchmarking Distances/dim_768/simd_scalar/cosine
+Benchmarking Distances/dim_768/simd_scalar/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/simd_scalar/cosine: Collecting 100 samples in estimated 5.0011 s (7.9M iterations)
+Benchmarking Distances/dim_768/simd_scalar/cosine: Analyzing
+Distances/dim_768/simd_scalar/cosine
+                        time:   [627.64 ns 628.22 ns 628.84 ns]
+                        thrpt:  [1.2213 Gelem/s 1.2225 Gelem/s 1.2236 Gelem/s]
+                 change:
+                        time:   [-74.172% -69.511% -62.823%] (p = 0.00 < 0.05)
+                        thrpt:  [+168.99% +227.99% +287.17%]
+                        Performance has improved.
+Found 5 outliers among 100 measurements (5.00%)
+  2 (2.00%) low mild
+  3 (3.00%) high mild
+Benchmarking Distances/dim_768/vector_public/euclidean
+Benchmarking Distances/dim_768/vector_public/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/vector_public/euclidean: Collecting 100 samples in estimated 5.0004 s (27M iterations)
+Benchmarking Distances/dim_768/vector_public/euclidean: Analyzing
+Distances/dim_768/vector_public/euclidean
+                        time:   [180.86 ns 181.16 ns 181.46 ns]
+                        thrpt:  [4.2323 Gelem/s 4.2394 Gelem/s 4.2463 Gelem/s]
+                 change:
+                        time:   [+6.3212% +7.3119% +8.3533%] (p = 0.00 < 0.05)
+                        thrpt:  [-7.7093% -6.8137% -5.9454%]
+                        Performance has regressed.
+Found 6 outliers among 100 measurements (6.00%)
+  1 (1.00%) low mild
+  2 (2.00%) high mild
+  3 (3.00%) high severe
+Benchmarking Distances/dim_768/vector_trusted/euclidean
+Benchmarking Distances/dim_768/vector_trusted/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/vector_trusted/euclidean: Collecting 100 samples in estimated 5.0005 s (26M iterations)
+Benchmarking Distances/dim_768/vector_trusted/euclidean: Analyzing
+Distances/dim_768/vector_trusted/euclidean
+                        time:   [87.256 ns 87.518 ns 87.808 ns]
+                        thrpt:  [8.7464 Gelem/s 8.7753 Gelem/s 8.8017 Gelem/s]
+                 change:
+                        time:   [-78.610% -75.426% -71.095%] (p = 0.00 < 0.05)
+                        thrpt:  [+245.96% +306.93% +367.50%]
+                        Performance has improved.
+Benchmarking Distances/dim_768/simd_auto/euclidean
+Benchmarking Distances/dim_768/simd_auto/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/simd_auto/euclidean: Collecting 100 samples in estimated 5.0003 s (54M iterations)
+Benchmarking Distances/dim_768/simd_auto/euclidean: Analyzing
+Distances/dim_768/simd_auto/euclidean
+                        time:   [141.40 ns 189.42 ns 244.57 ns]
+                        thrpt:  [3.1402 Gelem/s 4.0545 Gelem/s 5.4313 Gelem/s]
+                 change:
+                        time:   [+52.131% +90.918% +138.71%] (p = 0.00 < 0.05)
+                        thrpt:  [-58.107% -47.621% -34.267%]
+                        Performance has regressed.
+Found 15 outliers among 100 measurements (15.00%)
+  1 (1.00%) low mild
+  14 (14.00%) high severe
+Benchmarking Distances/dim_768/simd_scalar/euclidean
+Benchmarking Distances/dim_768/simd_scalar/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/simd_scalar/euclidean: Collecting 100 samples in estimated 5.0011 s (22M iterations)
+Benchmarking Distances/dim_768/simd_scalar/euclidean: Analyzing
+Distances/dim_768/simd_scalar/euclidean
+                        time:   [218.63 ns 218.92 ns 219.22 ns]
+                        thrpt:  [3.5034 Gelem/s 3.5081 Gelem/s 3.5128 Gelem/s]
+                 change:
+                        time:   [-1.0947% -0.9672% -0.8350%] (p = 0.00 < 0.05)
+                        thrpt:  [+0.8420% +0.9766% +1.1068%]
+                        Change within noise threshold.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) low mild
+Benchmarking Distances/dim_768/vector_public/dot_product
+Benchmarking Distances/dim_768/vector_public/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/vector_public/dot_product: Collecting 100 samples in estimated 5.0004 s (30M iterations)
+Benchmarking Distances/dim_768/vector_public/dot_product: Analyzing
+Distances/dim_768/vector_public/dot_product
+                        time:   [166.45 ns 167.72 ns 168.69 ns]
+                        thrpt:  [4.5529 Gelem/s 4.5790 Gelem/s 4.6139 Gelem/s]
+                 change:
+                        time:   [-0.2222% +0.2421% +0.6209%] (p = 0.29 > 0.05)
+                        thrpt:  [-0.6170% -0.2415% +0.2227%]
+                        No change in performance detected.
+Found 3 outliers among 100 measurements (3.00%)
+  3 (3.00%) low severe
+Benchmarking Distances/dim_768/vector_trusted/dot_product
+Benchmarking Distances/dim_768/vector_trusted/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/vector_trusted/dot_product: Collecting 100 samples in estimated 5.0001 s (39M iterations)
+Benchmarking Distances/dim_768/vector_trusted/dot_product: Analyzing
+Distances/dim_768/vector_trusted/dot_product
+                        time:   [75.533 ns 76.278 ns 76.877 ns]
+                        thrpt:  [9.9899 Gelem/s 10.068 Gelem/s 10.168 Gelem/s]
+                 change:
+                        time:   [-3.2226% -2.7207% -2.2886%] (p = 0.00 < 0.05)
+                        thrpt:  [+2.3423% +2.7968% +3.3300%]
+                        Performance has improved.
+Found 6 outliers among 100 measurements (6.00%)
+  4 (4.00%) low severe
+  1 (1.00%) low mild
+  1 (1.00%) high severe
+Benchmarking Distances/dim_768/simd_auto/dot_product
+Benchmarking Distances/dim_768/simd_auto/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/simd_auto/dot_product: Collecting 100 samples in estimated 5.0000 s (63M iterations)
+Benchmarking Distances/dim_768/simd_auto/dot_product: Analyzing
+Distances/dim_768/simd_auto/dot_product
+                        time:   [80.310 ns 80.794 ns 81.154 ns]
+                        thrpt:  [9.4634 Gelem/s 9.5056 Gelem/s 9.5630 Gelem/s]
+                 change:
+                        time:   [-0.6373% +0.2135% +1.0034%] (p = 0.61 > 0.05)
+                        thrpt:  [-0.9934% -0.2130% +0.6413%]
+                        No change in performance detected.
+Found 9 outliers among 100 measurements (9.00%)
+  4 (4.00%) low severe
+  3 (3.00%) low mild
+  1 (1.00%) high mild
+  1 (1.00%) high severe
+Benchmarking Distances/dim_768/simd_scalar/dot_product
+Benchmarking Distances/dim_768/simd_scalar/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/simd_scalar/dot_product: Collecting 100 samples in estimated 5.0005 s (22M iterations)
+Benchmarking Distances/dim_768/simd_scalar/dot_product: Analyzing
+Distances/dim_768/simd_scalar/dot_product
+                        time:   [213.95 ns 216.24 ns 218.19 ns]
+                        thrpt:  [3.5199 Gelem/s 3.5517 Gelem/s 3.5897 Gelem/s]
+                 change:
+                        time:   [+0.5456% +1.2812% +2.0752%] (p = 0.00 < 0.05)
+                        thrpt:  [-2.0330% -1.2650% -0.5427%]
+                        Change within noise threshold.
+Found 5 outliers among 100 measurements (5.00%)
+  3 (3.00%) low severe
+  2 (2.00%) high mild
+
+Benchmarking Distances/dim_1536/vector_public/cosine
+Benchmarking Distances/dim_1536/vector_public/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/vector_public/cosine: Collecting 100 samples in estimated 5.0005 s (11M iterations)
+Benchmarking Distances/dim_1536/vector_public/cosine: Analyzing
+Distances/dim_1536/vector_public/cosine
+                        time:   [576.82 ns 722.14 ns 901.94 ns]
+                        thrpt:  [1.7030 Gelem/s 2.1270 Gelem/s 2.6629 Gelem/s]
+                 change:
+                        time:   [+38.837% +78.185% +118.38%] (p = 0.00 < 0.05)
+                        thrpt:  [-54.208% -43.878% -27.973%]
+                        Performance has regressed.
+Found 16 outliers among 100 measurements (16.00%)
+  1 (1.00%) low mild
+  15 (15.00%) high severe
+Benchmarking Distances/dim_1536/vector_trusted/cosine
+Benchmarking Distances/dim_1536/vector_trusted/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/vector_trusted/cosine: Collecting 100 samples in estimated 5.0007 s (9.8M iterations)
+Benchmarking Distances/dim_1536/vector_trusted/cosine: Analyzing
+Distances/dim_1536/vector_trusted/cosine
+                        time:   [286.27 ns 320.03 ns 365.68 ns]
+                        thrpt:  [4.2004 Gelem/s 4.7995 Gelem/s 5.3656 Gelem/s]
+                 change:
+                        time:   [-42.738% -27.832% -10.019%] (p = 0.00 < 0.05)
+                        thrpt:  [+11.134% +38.566% +74.636%]
+                        Performance has improved.
+Benchmarking Distances/dim_1536/simd_auto/cosine
+Benchmarking Distances/dim_1536/simd_auto/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/simd_auto/cosine: Collecting 100 samples in estimated 5.0000 s (20M iterations)
+Benchmarking Distances/dim_1536/simd_auto/cosine: Analyzing
+Distances/dim_1536/simd_auto/cosine
+                        time:   [249.97 ns 253.08 ns 255.41 ns]
+                        thrpt:  [6.0138 Gelem/s 6.0692 Gelem/s 6.1447 Gelem/s]
+                 change:
+                        time:   [-56.317% -46.591% -33.044%] (p = 0.00 < 0.05)
+                        thrpt:  [+49.352% +87.233% +128.92%]
+                        Performance has improved.
+Found 15 outliers among 100 measurements (15.00%)
+  4 (4.00%) low severe
+  6 (6.00%) high mild
+  5 (5.00%) high severe
+Benchmarking Distances/dim_1536/simd_scalar/cosine
+Benchmarking Distances/dim_1536/simd_scalar/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/simd_scalar/cosine: Collecting 100 samples in estimated 5.0028 s (4.0M iterations)
+Benchmarking Distances/dim_1536/simd_scalar/cosine: Analyzing
+Distances/dim_1536/simd_scalar/cosine
+                        time:   [2.0214 µs 2.9046 µs 3.8250 µs]
+                        thrpt:  [401.57 Melem/s 528.82 Melem/s 759.88 Melem/s]
+                 change:
+                        time:   [+21.180% +57.683% +92.903%] (p = 0.00 < 0.05)
+                        thrpt:  [-48.161% -36.581% -17.478%]
+                        Performance has regressed.
+Found 21 outliers among 100 measurements (21.00%)
+  11 (11.00%) low severe
+  10 (10.00%) high severe
+Benchmarking Distances/dim_1536/vector_public/euclidean
+Benchmarking Distances/dim_1536/vector_public/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/vector_public/euclidean: Collecting 100 samples in estimated 5.0008 s (12M iterations)
+Benchmarking Distances/dim_1536/vector_public/euclidean: Analyzing
+Distances/dim_1536/vector_public/euclidean
+                        time:   [331.59 ns 331.90 ns 332.18 ns]
+                        thrpt:  [4.6240 Gelem/s 4.6279 Gelem/s 4.6322 Gelem/s]
+                 change:
+                        time:   [-74.798% -70.141% -64.023%] (p = 0.00 < 0.05)
+                        thrpt:  [+177.95% +234.90% +296.79%]
+                        Performance has improved.
+Found 3 outliers among 100 measurements (3.00%)
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+  1 (1.00%) high severe
+Benchmarking Distances/dim_1536/vector_trusted/euclidean
+Benchmarking Distances/dim_1536/vector_trusted/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/vector_trusted/euclidean: Collecting 100 samples in estimated 5.0004 s (31M iterations)
+Benchmarking Distances/dim_1536/vector_trusted/euclidean: Analyzing
+Distances/dim_1536/vector_trusted/euclidean
+                        time:   [162.38 ns 162.66 ns 162.95 ns]
+                        thrpt:  [9.4261 Gelem/s 9.4430 Gelem/s 9.4593 Gelem/s]
+                 change:
+                        time:   [-72.315% -67.138% -59.914%] (p = 0.00 < 0.05)
+                        thrpt:  [+149.47% +204.30% +261.20%]
+                        Performance has improved.
+Found 11 outliers among 100 measurements (11.00%)
+  3 (3.00%) low mild
+  6 (6.00%) high mild
+  2 (2.00%) high severe
+Benchmarking Distances/dim_1536/simd_auto/euclidean
+Benchmarking Distances/dim_1536/simd_auto/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/simd_auto/euclidean: Collecting 100 samples in estimated 5.0008 s (30M iterations)
+Benchmarking Distances/dim_1536/simd_auto/euclidean: Analyzing
+Distances/dim_1536/simd_auto/euclidean
+                        time:   [163.89 ns 165.41 ns 166.67 ns]
+                        thrpt:  [9.2158 Gelem/s 9.2858 Gelem/s 9.3719 Gelem/s]
+                 change:
+                        time:   [-78.474% -75.311% -70.976%] (p = 0.00 < 0.05)
+                        thrpt:  [+244.54% +305.04% +364.55%]
+                        Performance has improved.
+Benchmarking Distances/dim_1536/simd_scalar/euclidean
+Benchmarking Distances/dim_1536/simd_scalar/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/simd_scalar/euclidean: Collecting 100 samples in estimated 5.0010 s (11M iterations)
+Benchmarking Distances/dim_1536/simd_scalar/euclidean: Analyzing
+Distances/dim_1536/simd_scalar/euclidean
+                        time:   [428.21 ns 428.90 ns 429.56 ns]
+                        thrpt:  [3.5757 Gelem/s 3.5813 Gelem/s 3.5870 Gelem/s]
+                 change:
+                        time:   [+1.3572% +1.6033% +1.8516%] (p = 0.00 < 0.05)
+                        thrpt:  [-1.8179% -1.5780% -1.3390%]
+                        Performance has regressed.
+Found 3 outliers among 100 measurements (3.00%)
+  3 (3.00%) low mild
+Benchmarking Distances/dim_1536/vector_public/dot_product
+Benchmarking Distances/dim_1536/vector_public/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/vector_public/dot_product: Collecting 100 samples in estimated 5.0009 s (15M iterations)
+Benchmarking Distances/dim_1536/vector_public/dot_product: Analyzing
+Distances/dim_1536/vector_public/dot_product
+                        time:   [498.79 ns 672.38 ns 871.09 ns]
+                        thrpt:  [1.7633 Gelem/s 2.2844 Gelem/s 3.0795 Gelem/s]
+                 change:
+                        time:   [+39.071% +76.710% +114.51%] (p = 0.00 < 0.05)
+                        thrpt:  [-53.383% -43.410% -28.094%]
+                        Performance has regressed.
+Found 17 outliers among 100 measurements (17.00%)
+  3 (3.00%) low mild
+  14 (14.00%) high severe
+Benchmarking Distances/dim_1536/vector_trusted/dot_product
+Benchmarking Distances/dim_1536/vector_trusted/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/vector_trusted/dot_product: Collecting 100 samples in estimated 5.0030 s (5.4M iterations)
+Benchmarking Distances/dim_1536/vector_trusted/dot_product: Analyzing
+Distances/dim_1536/vector_trusted/dot_product
+                        time:   [140.84 ns 141.28 ns 141.64 ns]
+                        thrpt:  [10.844 Gelem/s 10.872 Gelem/s 10.906 Gelem/s]
+                 change:
+                        time:   [-8.1590% -7.5999% -7.1035%] (p = 0.00 < 0.05)
+                        thrpt:  [+7.6467% +8.2250% +8.8838%]
+                        Performance has improved.
+Benchmarking Distances/dim_1536/simd_auto/dot_product
+Benchmarking Distances/dim_1536/simd_auto/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/simd_auto/dot_product: Collecting 100 samples in estimated 5.0008 s (27M iterations)
+Benchmarking Distances/dim_1536/simd_auto/dot_product: Analyzing
+Distances/dim_1536/simd_auto/dot_product
+                        time:   [149.63 ns 149.74 ns 149.83 ns]
+                        thrpt:  [10.251 Gelem/s 10.258 Gelem/s 10.265 Gelem/s]
+                 change:
+                        time:   [-3.5552% -3.4657% -3.3801%] (p = 0.00 < 0.05)
+                        thrpt:  [+3.4984% +3.5901% +3.6862%]
+                        Performance has improved.
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) high mild
+Benchmarking Distances/dim_1536/simd_scalar/dot_product
+Benchmarking Distances/dim_1536/simd_scalar/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/simd_scalar/dot_product: Collecting 100 samples in estimated 5.0012 s (12M iterations)
+Benchmarking Distances/dim_1536/simd_scalar/dot_product: Analyzing
+Distances/dim_1536/simd_scalar/dot_product
+                        time:   [411.10 ns 413.49 ns 415.43 ns]
+                        thrpt:  [3.6974 Gelem/s 3.7147 Gelem/s 3.7363 Gelem/s]
+                 change:
+                        time:   [-1.9853% -1.1571% -0.3230%] (p = 0.01 < 0.05)
+                        thrpt:  [+0.3241% +1.1707% +2.0256%]
+                        Change within noise threshold.
+Found 10 outliers among 100 measurements (10.00%)
+  8 (8.00%) low severe
+  1 (1.00%) low mild
+  1 (1.00%) high severe
+
+
+##### Lauf 3/3
+    Finished `bench` profile [optimized] target(s) in 0.25s
+     Running benches/distance_bench.rs (target/release/deps/distance_bench-eac24b8a1dd21017)
+Gnuplot not found, using plotters backend
+distance benchmark SIMD auto-dispatch target: Avx2
+Benchmarking Distances/dim_128/vector_public/cosine
+Benchmarking Distances/dim_128/vector_public/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/vector_public/cosine: Collecting 100 samples in estimated 5.0006 s (34M iterations)
+Benchmarking Distances/dim_128/vector_public/cosine: Analyzing
+Distances/dim_128/vector_public/cosine
+                        time:   [66.797 ns 66.966 ns 67.111 ns]
+                        thrpt:  [1.9073 Gelem/s 1.9114 Gelem/s 1.9163 Gelem/s]
+                 change:
+                        time:   [-6.0683% -5.0139% -3.8862%] (p = 0.00 < 0.05)
+                        thrpt:  [+4.0434% +5.2786% +6.4604%]
+                        Performance has improved.
+Found 10 outliers among 100 measurements (10.00%)
+  10 (10.00%) low mild
+Benchmarking Distances/dim_128/vector_trusted/cosine
+Benchmarking Distances/dim_128/vector_trusted/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/vector_trusted/cosine: Collecting 100 samples in estimated 5.0000 s (108M iterations)
+Benchmarking Distances/dim_128/vector_trusted/cosine: Analyzing
+Distances/dim_128/vector_trusted/cosine
+                        time:   [45.363 ns 45.551 ns 45.689 ns]
+                        thrpt:  [2.8015 Gelem/s 2.8100 Gelem/s 2.8217 Gelem/s]
+                 change:
+                        time:   [-2.6599% -0.6595% +0.9526%] (p = 0.53 > 0.05)
+                        thrpt:  [-0.9437% +0.6639% +2.7326%]
+                        No change in performance detected.
+Found 8 outliers among 100 measurements (8.00%)
+  3 (3.00%) low severe
+  1 (1.00%) low mild
+  4 (4.00%) high mild
+Benchmarking Distances/dim_128/simd_auto/cosine
+Benchmarking Distances/dim_128/simd_auto/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/simd_auto/cosine: Collecting 100 samples in estimated 5.0002 s (110M iterations)
+Benchmarking Distances/dim_128/simd_auto/cosine: Analyzing
+Distances/dim_128/simd_auto/cosine
+                        time:   [44.803 ns 44.868 ns 44.951 ns]
+                        thrpt:  [2.8475 Gelem/s 2.8528 Gelem/s 2.8569 Gelem/s]
+                 change:
+                        time:   [-1.4859% -1.2398% -1.0002%] (p = 0.00 < 0.05)
+                        thrpt:  [+1.0103% +1.2553% +1.5083%]
+                        Performance has improved.
+Found 3 outliers among 100 measurements (3.00%)
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+  1 (1.00%) high severe
+Benchmarking Distances/dim_128/simd_scalar/cosine
+Benchmarking Distances/dim_128/simd_scalar/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/simd_scalar/cosine: Collecting 100 samples in estimated 5.0006 s (39M iterations)
+Benchmarking Distances/dim_128/simd_scalar/cosine: Analyzing
+Distances/dim_128/simd_scalar/cosine
+                        time:   [124.08 ns 124.37 ns 124.67 ns]
+                        thrpt:  [1.0267 Gelem/s 1.0292 Gelem/s 1.0316 Gelem/s]
+                 change:
+                        time:   [-1.1778% -0.8596% -0.5386%] (p = 0.00 < 0.05)
+                        thrpt:  [+0.5415% +0.8670% +1.1919%]
+                        Change within noise threshold.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking Distances/dim_128/vector_public/euclidean
+Benchmarking Distances/dim_128/vector_public/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/vector_public/euclidean: Collecting 100 samples in estimated 5.0003 s (89M iterations)
+Benchmarking Distances/dim_128/vector_public/euclidean: Analyzing
+Distances/dim_128/vector_public/euclidean
+                        time:   [55.899 ns 55.937 ns 55.979 ns]
+                        thrpt:  [2.2866 Gelem/s 2.2883 Gelem/s 2.2899 Gelem/s]
+                 change:
+                        time:   [-51.127% -39.402% -22.345%] (p = 0.00 < 0.05)
+                        thrpt:  [+28.775% +65.023% +104.61%]
+                        Performance has improved.
+Found 6 outliers among 100 measurements (6.00%)
+  1 (1.00%) low severe
+  1 (1.00%) low mild
+  4 (4.00%) high mild
+Benchmarking Distances/dim_128/vector_trusted/euclidean
+Benchmarking Distances/dim_128/vector_trusted/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/vector_trusted/euclidean: Collecting 100 samples in estimated 5.0001 s (193M iterations)
+Benchmarking Distances/dim_128/vector_trusted/euclidean: Analyzing
+Distances/dim_128/vector_trusted/euclidean
+                        time:   [24.964 ns 25.223 ns 25.443 ns]
+                        thrpt:  [5.0308 Gelem/s 5.0747 Gelem/s 5.1274 Gelem/s]
+                 change:
+                        time:   [+0.5299% +1.0224% +1.3751%] (p = 0.00 < 0.05)
+                        thrpt:  [-1.3564% -1.0121% -0.5271%]
+                        Change within noise threshold.
+Found 4 outliers among 100 measurements (4.00%)
+  3 (3.00%) low severe
+  1 (1.00%) high mild
+Benchmarking Distances/dim_128/simd_auto/euclidean
+Benchmarking Distances/dim_128/simd_auto/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/simd_auto/euclidean: Collecting 100 samples in estimated 5.0000 s (165M iterations)
+Benchmarking Distances/dim_128/simd_auto/euclidean: Analyzing
+Distances/dim_128/simd_auto/euclidean
+                        time:   [30.078 ns 30.095 ns 30.113 ns]
+                        thrpt:  [4.2506 Gelem/s 4.2532 Gelem/s 4.2556 Gelem/s]
+                 change:
+                        time:   [+0.9188% +1.0198% +1.1199%] (p = 0.00 < 0.05)
+                        thrpt:  [-1.1075% -1.0095% -0.9104%]
+                        Change within noise threshold.
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) high mild
+Benchmarking Distances/dim_128/simd_scalar/euclidean
+Benchmarking Distances/dim_128/simd_scalar/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/simd_scalar/euclidean: Collecting 100 samples in estimated 5.0001 s (102M iterations)
+Benchmarking Distances/dim_128/simd_scalar/euclidean: Analyzing
+Distances/dim_128/simd_scalar/euclidean
+                        time:   [47.923 ns 47.965 ns 48.009 ns]
+                        thrpt:  [2.6661 Gelem/s 2.6686 Gelem/s 2.6709 Gelem/s]
+                 change:
+                        time:   [+0.8802% +1.1026% +1.3387%] (p = 0.00 < 0.05)
+                        thrpt:  [-1.3210% -1.0906% -0.8725%]
+                        Change within noise threshold.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking Distances/dim_128/vector_public/dot_product
+Benchmarking Distances/dim_128/vector_public/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/vector_public/dot_product: Collecting 100 samples in estimated 5.0001 s (44M iterations)
+Benchmarking Distances/dim_128/vector_public/dot_product: Analyzing
+Distances/dim_128/vector_public/dot_product
+                        time:   [103.64 ns 129.71 ns 162.29 ns]
+                        thrpt:  [788.69 Melem/s 986.80 Melem/s 1.2351 Gelem/s]
+                 change:
+                        time:   [+222.54% +290.67% +357.57%] (p = 0.00 < 0.05)
+                        thrpt:  [-78.146% -74.403% -68.996%]
+                        Performance has regressed.
+Benchmarking Distances/dim_128/vector_trusted/dot_product
+Benchmarking Distances/dim_128/vector_trusted/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/vector_trusted/dot_product: Collecting 100 samples in estimated 5.0001 s (211M iterations)
+Benchmarking Distances/dim_128/vector_trusted/dot_product: Analyzing
+Distances/dim_128/vector_trusted/dot_product
+                        time:   [20.932 ns 21.163 ns 21.380 ns]
+                        thrpt:  [5.9868 Gelem/s 6.0482 Gelem/s 6.1151 Gelem/s]
+                 change:
+                        time:   [-2.8557% -1.9332% -0.9826%] (p = 0.00 < 0.05)
+                        thrpt:  [+0.9924% +1.9714% +2.9397%]
+                        Change within noise threshold.
+Found 17 outliers among 100 measurements (17.00%)
+  14 (14.00%) low severe
+  3 (3.00%) low mild
+Benchmarking Distances/dim_128/simd_auto/dot_product
+Benchmarking Distances/dim_128/simd_auto/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/simd_auto/dot_product: Collecting 100 samples in estimated 5.0001 s (217M iterations)
+Benchmarking Distances/dim_128/simd_auto/dot_product: Analyzing
+Distances/dim_128/simd_auto/dot_product
+                        time:   [24.089 ns 24.125 ns 24.164 ns]
+                        thrpt:  [5.2972 Gelem/s 5.3056 Gelem/s 5.3137 Gelem/s]
+                 change:
+                        time:   [-1.0462% -0.0244% +1.1088%] (p = 0.96 > 0.05)
+                        thrpt:  [-1.0966% +0.0244% +1.0572%]
+                        No change in performance detected.
+Found 3 outliers among 100 measurements (3.00%)
+  3 (3.00%) high mild
+Benchmarking Distances/dim_128/simd_scalar/dot_product
+Benchmarking Distances/dim_128/simd_scalar/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_128/simd_scalar/dot_product: Collecting 100 samples in estimated 5.0001 s (119M iterations)
+Benchmarking Distances/dim_128/simd_scalar/dot_product: Analyzing
+Distances/dim_128/simd_scalar/dot_product
+                        time:   [40.058 ns 40.461 ns 40.814 ns]
+                        thrpt:  [3.1362 Gelem/s 3.1635 Gelem/s 3.1954 Gelem/s]
+                 change:
+                        time:   [-72.007% -66.540% -58.767%] (p = 0.00 < 0.05)
+                        thrpt:  [+142.52% +198.86% +257.23%]
+                        Performance has improved.
+
+Benchmarking Distances/dim_384/vector_public/cosine
+Benchmarking Distances/dim_384/vector_public/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/vector_public/cosine: Collecting 100 samples in estimated 5.0009 s (22M iterations)
+Benchmarking Distances/dim_384/vector_public/cosine: Analyzing
+Distances/dim_384/vector_public/cosine
+                        time:   [126.84 ns 127.72 ns 128.39 ns]
+                        thrpt:  [2.9910 Gelem/s 3.0067 Gelem/s 3.0275 Gelem/s]
+                 change:
+                        time:   [+3.6215% +4.5120% +5.2482%] (p = 0.00 < 0.05)
+                        thrpt:  [-4.9865% -4.3172% -3.4950%]
+                        Performance has regressed.
+Found 8 outliers among 100 measurements (8.00%)
+  5 (5.00%) low severe
+  3 (3.00%) low mild
+Benchmarking Distances/dim_384/vector_trusted/cosine
+Benchmarking Distances/dim_384/vector_trusted/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/vector_trusted/cosine: Collecting 100 samples in estimated 5.0016 s (14M iterations)
+Benchmarking Distances/dim_384/vector_trusted/cosine: Analyzing
+Distances/dim_384/vector_trusted/cosine
+                        time:   [78.752 ns 78.909 ns 79.048 ns]
+                        thrpt:  [4.8578 Gelem/s 4.8664 Gelem/s 4.8761 Gelem/s]
+                 change:
+                        time:   [-4.4963% -4.2683% -4.0498%] (p = 0.00 < 0.05)
+                        thrpt:  [+4.2207% +4.4586% +4.7080%]
+                        Performance has improved.
+Benchmarking Distances/dim_384/simd_auto/cosine
+Benchmarking Distances/dim_384/simd_auto/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/simd_auto/cosine: Collecting 100 samples in estimated 5.0003 s (39M iterations)
+Benchmarking Distances/dim_384/simd_auto/cosine: Analyzing
+Distances/dim_384/simd_auto/cosine
+                        time:   [80.139 ns 80.261 ns 80.369 ns]
+                        thrpt:  [4.7780 Gelem/s 4.7844 Gelem/s 4.7917 Gelem/s]
+                 change:
+                        time:   [+1.6192% +2.0503% +2.4818%] (p = 0.00 < 0.05)
+                        thrpt:  [-2.4217% -2.0091% -1.5934%]
+                        Performance has regressed.
+Found 6 outliers among 100 measurements (6.00%)
+  1 (1.00%) low severe
+  5 (5.00%) low mild
+Benchmarking Distances/dim_384/simd_scalar/cosine
+Benchmarking Distances/dim_384/simd_scalar/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/simd_scalar/cosine: Collecting 100 samples in estimated 5.0006 s (15M iterations)
+Benchmarking Distances/dim_384/simd_scalar/cosine: Analyzing
+Distances/dim_384/simd_scalar/cosine
+                        time:   [325.63 ns 325.95 ns 326.30 ns]
+                        thrpt:  [1.1768 Gelem/s 1.1781 Gelem/s 1.1793 Gelem/s]
+                 change:
+                        time:   [-0.6557% -0.3242% +0.0992%] (p = 0.10 > 0.05)
+                        thrpt:  [-0.0991% +0.3253% +0.6601%]
+                        No change in performance detected.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking Distances/dim_384/vector_public/euclidean
+Benchmarking Distances/dim_384/vector_public/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/vector_public/euclidean: Collecting 100 samples in estimated 5.0001 s (47M iterations)
+Benchmarking Distances/dim_384/vector_public/euclidean: Analyzing
+Distances/dim_384/vector_public/euclidean
+                        time:   [101.92 ns 102.09 ns 102.27 ns]
+                        thrpt:  [3.7549 Gelem/s 3.7612 Gelem/s 3.7676 Gelem/s]
+                 change:
+                        time:   [-2.2461% -1.7620% -1.3727%] (p = 0.00 < 0.05)
+                        thrpt:  [+1.3918% +1.7936% +2.2977%]
+                        Performance has improved.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking Distances/dim_384/vector_trusted/euclidean
+Benchmarking Distances/dim_384/vector_trusted/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/vector_trusted/euclidean: Collecting 100 samples in estimated 5.0002 s (92M iterations)
+Benchmarking Distances/dim_384/vector_trusted/euclidean: Analyzing
+Distances/dim_384/vector_trusted/euclidean
+                        time:   [53.681 ns 54.223 ns 54.656 ns]
+                        thrpt:  [7.0258 Gelem/s 7.0819 Gelem/s 7.1534 Gelem/s]
+                 change:
+                        time:   [-1.5390% -1.0780% -0.7263%] (p = 0.00 < 0.05)
+                        thrpt:  [+0.7316% +1.0897% +1.5631%]
+                        Change within noise threshold.
+Found 20 outliers among 100 measurements (20.00%)
+  9 (9.00%) low severe
+  8 (8.00%) low mild
+  3 (3.00%) high mild
+Benchmarking Distances/dim_384/simd_auto/euclidean
+Benchmarking Distances/dim_384/simd_auto/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/simd_auto/euclidean: Collecting 100 samples in estimated 5.0001 s (95M iterations)
+Benchmarking Distances/dim_384/simd_auto/euclidean: Analyzing
+Distances/dim_384/simd_auto/euclidean
+                        time:   [51.990 ns 52.671 ns 53.359 ns]
+                        thrpt:  [7.1966 Gelem/s 7.2905 Gelem/s 7.3860 Gelem/s]
+                 change:
+                        time:   [+8.0628% +9.9729% +11.784%] (p = 0.00 < 0.05)
+                        thrpt:  [-10.542% -9.0685% -7.4613%]
+                        Performance has regressed.
+Found 20 outliers among 100 measurements (20.00%)
+  13 (13.00%) low severe
+  4 (4.00%) high mild
+  3 (3.00%) high severe
+Benchmarking Distances/dim_384/simd_scalar/euclidean
+Benchmarking Distances/dim_384/simd_scalar/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/simd_scalar/euclidean: Collecting 100 samples in estimated 5.0002 s (42M iterations)
+Benchmarking Distances/dim_384/simd_scalar/euclidean: Analyzing
+Distances/dim_384/simd_scalar/euclidean
+                        time:   [116.50 ns 117.36 ns 118.00 ns]
+                        thrpt:  [3.2543 Gelem/s 3.2721 Gelem/s 3.2963 Gelem/s]
+                 change:
+                        time:   [-1.1484% -0.7207% -0.4150%] (p = 0.00 < 0.05)
+                        thrpt:  [+0.4167% +0.7260% +1.1617%]
+                        Change within noise threshold.
+Found 8 outliers among 100 measurements (8.00%)
+  3 (3.00%) low severe
+  2 (2.00%) low mild
+  1 (1.00%) high mild
+  2 (2.00%) high severe
+Benchmarking Distances/dim_384/vector_public/dot_product
+Benchmarking Distances/dim_384/vector_public/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/vector_public/dot_product: Collecting 100 samples in estimated 5.0002 s (29M iterations)
+Benchmarking Distances/dim_384/vector_public/dot_product: Analyzing
+Distances/dim_384/vector_public/dot_product
+                        time:   [95.105 ns 97.964 ns 101.90 ns]
+                        thrpt:  [3.7686 Gelem/s 3.9198 Gelem/s 4.0376 Gelem/s]
+                 change:
+                        time:   [+83.282% +130.89% +192.44%] (p = 0.00 < 0.05)
+                        thrpt:  [-65.805% -56.690% -45.439%]
+                        Performance has regressed.
+Found 30 outliers among 100 measurements (30.00%)
+  4 (4.00%) low severe
+  4 (4.00%) low mild
+  22 (22.00%) high severe
+Benchmarking Distances/dim_384/vector_trusted/dot_product
+Benchmarking Distances/dim_384/vector_trusted/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/vector_trusted/dot_product: Collecting 100 samples in estimated 5.0003 s (90M iterations)
+Benchmarking Distances/dim_384/vector_trusted/dot_product: Analyzing
+Distances/dim_384/vector_trusted/dot_product
+                        time:   [43.203 ns 43.300 ns 43.390 ns]
+                        thrpt:  [8.8500 Gelem/s 8.8684 Gelem/s 8.8883 Gelem/s]
+                 change:
+                        time:   [+1.9989% +2.4243% +2.8630%] (p = 0.00 < 0.05)
+                        thrpt:  [-2.7834% -2.3669% -1.9597%]
+                        Performance has regressed.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) low mild
+Benchmarking Distances/dim_384/simd_auto/dot_product
+Benchmarking Distances/dim_384/simd_auto/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/simd_auto/dot_product: Collecting 100 samples in estimated 5.0000 s (109M iterations)
+Benchmarking Distances/dim_384/simd_auto/dot_product: Analyzing
+Distances/dim_384/simd_auto/dot_product
+                        time:   [46.828 ns 46.890 ns 46.949 ns]
+                        thrpt:  [8.1791 Gelem/s 8.1893 Gelem/s 8.2002 Gelem/s]
+                 change:
+                        time:   [-2.4687% -1.6901% -0.9547%] (p = 0.00 < 0.05)
+                        thrpt:  [+0.9639% +1.7191% +2.5311%]
+                        Change within noise threshold.
+Found 19 outliers among 100 measurements (19.00%)
+  14 (14.00%) low severe
+  5 (5.00%) low mild
+Benchmarking Distances/dim_384/simd_scalar/dot_product
+Benchmarking Distances/dim_384/simd_scalar/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_384/simd_scalar/dot_product: Collecting 100 samples in estimated 5.0004 s (43M iterations)
+Benchmarking Distances/dim_384/simd_scalar/dot_product: Analyzing
+Distances/dim_384/simd_scalar/dot_product
+                        time:   [114.12 ns 114.18 ns 114.26 ns]
+                        thrpt:  [3.3608 Gelem/s 3.3630 Gelem/s 3.3650 Gelem/s]
+                 change:
+                        time:   [-71.343% -65.814% -57.806%] (p = 0.00 < 0.05)
+                        thrpt:  [+137.00% +192.52% +248.95%]
+                        Performance has improved.
+Found 5 outliers among 100 measurements (5.00%)
+  1 (1.00%) low severe
+  3 (3.00%) high mild
+  1 (1.00%) high severe
+
+Benchmarking Distances/dim_768/vector_public/cosine
+Benchmarking Distances/dim_768/vector_public/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/vector_public/cosine: Collecting 100 samples in estimated 5.0010 s (21M iterations)
+Benchmarking Distances/dim_768/vector_public/cosine: Analyzing
+Distances/dim_768/vector_public/cosine
+                        time:   [233.75 ns 234.17 ns 234.63 ns]
+                        thrpt:  [3.2732 Gelem/s 3.2796 Gelem/s 3.2855 Gelem/s]
+                 change:
+                        time:   [-53.401% -42.506% -27.333%] (p = 0.00 < 0.05)
+                        thrpt:  [+37.614% +73.930% +114.59%]
+                        Performance has improved.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking Distances/dim_768/vector_trusted/cosine
+Benchmarking Distances/dim_768/vector_trusted/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/vector_trusted/cosine: Collecting 100 samples in estimated 5.0004 s (35M iterations)
+Benchmarking Distances/dim_768/vector_trusted/cosine: Analyzing
+Distances/dim_768/vector_trusted/cosine
+                        time:   [198.02 ns 254.21 ns 322.73 ns]
+                        thrpt:  [2.3797 Gelem/s 3.0212 Gelem/s 3.8783 Gelem/s]
+                 change:
+                        time:   [+65.196% +109.68% +153.87%] (p = 0.00 < 0.05)
+                        thrpt:  [-60.609% -52.309% -39.466%]
+                        Performance has regressed.
+Found 16 outliers among 100 measurements (16.00%)
+  16 (16.00%) high severe
+Benchmarking Distances/dim_768/simd_auto/cosine
+Benchmarking Distances/dim_768/simd_auto/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/simd_auto/cosine: Collecting 100 samples in estimated 5.0005 s (22M iterations)
+Benchmarking Distances/dim_768/simd_auto/cosine: Analyzing
+Distances/dim_768/simd_auto/cosine
+                        time:   [334.12 ns 450.18 ns 556.11 ns]
+                        thrpt:  [1.3810 Gelem/s 1.7060 Gelem/s 2.2986 Gelem/s]
+                 change:
+                        time:   [+49.232% +96.785% +144.56%] (p = 0.00 < 0.05)
+                        thrpt:  [-59.110% -49.183% -32.990%]
+                        Performance has regressed.
+Found 23 outliers among 100 measurements (23.00%)
+  6 (6.00%) low severe
+  1 (1.00%) high mild
+  16 (16.00%) high severe
+Benchmarking Distances/dim_768/simd_scalar/cosine
+Benchmarking Distances/dim_768/simd_scalar/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/simd_scalar/cosine: Collecting 100 samples in estimated 5.0063 s (1.3M iterations)
+Benchmarking Distances/dim_768/simd_scalar/cosine: Analyzing
+Distances/dim_768/simd_scalar/cosine
+                        time:   [588.00 ns 589.91 ns 591.44 ns]
+                        thrpt:  [1.2985 Gelem/s 1.3019 Gelem/s 1.3061 Gelem/s]
+                 change:
+                        time:   [-8.9244% -8.3907% -7.8375%] (p = 0.00 < 0.05)
+                        thrpt:  [+8.5041% +9.1592% +9.7988%]
+                        Performance has improved.
+Benchmarking Distances/dim_768/vector_public/euclidean
+Benchmarking Distances/dim_768/vector_public/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/vector_public/euclidean: Collecting 100 samples in estimated 5.0003 s (23M iterations)
+Benchmarking Distances/dim_768/vector_public/euclidean: Analyzing
+Distances/dim_768/vector_public/euclidean
+                        time:   [174.91 ns 175.12 ns 175.32 ns]
+                        thrpt:  [4.3806 Gelem/s 4.3856 Gelem/s 4.3909 Gelem/s]
+                 change:
+                        time:   [-4.3099% -3.9544% -3.6662%] (p = 0.00 < 0.05)
+                        thrpt:  [+3.8057% +4.1172% +4.5040%]
+                        Performance has improved.
+Benchmarking Distances/dim_768/vector_trusted/euclidean
+Benchmarking Distances/dim_768/vector_trusted/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/vector_trusted/euclidean: Collecting 100 samples in estimated 5.0003 s (57M iterations)
+Benchmarking Distances/dim_768/vector_trusted/euclidean: Analyzing
+Distances/dim_768/vector_trusted/euclidean
+                        time:   [88.561 ns 88.762 ns 88.974 ns]
+                        thrpt:  [8.6317 Gelem/s 8.6524 Gelem/s 8.6720 Gelem/s]
+                 change:
+                        time:   [+1.4559% +1.7998% +2.1312%] (p = 0.00 < 0.05)
+                        thrpt:  [-2.0867% -1.7680% -1.4350%]
+                        Performance has regressed.
+Benchmarking Distances/dim_768/simd_auto/euclidean
+Benchmarking Distances/dim_768/simd_auto/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/simd_auto/euclidean: Collecting 100 samples in estimated 5.0001 s (29M iterations)
+Benchmarking Distances/dim_768/simd_auto/euclidean: Analyzing
+Distances/dim_768/simd_auto/euclidean
+                        time:   [96.719 ns 97.704 ns 98.574 ns]
+                        thrpt:  [7.7911 Gelem/s 7.8605 Gelem/s 7.9405 Gelem/s]
+                 change:
+                        time:   [-51.444% -40.172% -24.595%] (p = 0.00 < 0.05)
+                        thrpt:  [+32.618% +67.146% +105.95%]
+                        Performance has improved.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) low mild
+Benchmarking Distances/dim_768/simd_scalar/euclidean
+Benchmarking Distances/dim_768/simd_scalar/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/simd_scalar/euclidean: Collecting 100 samples in estimated 5.0007 s (22M iterations)
+Benchmarking Distances/dim_768/simd_scalar/euclidean: Analyzing
+Distances/dim_768/simd_scalar/euclidean
+                        time:   [220.10 ns 220.22 ns 220.35 ns]
+                        thrpt:  [3.4853 Gelem/s 3.4874 Gelem/s 3.4893 Gelem/s]
+                 change:
+                        time:   [+0.4856% +0.6026% +0.7233%] (p = 0.00 < 0.05)
+                        thrpt:  [-0.7181% -0.5990% -0.4833%]
+                        Change within noise threshold.
+Found 4 outliers among 100 measurements (4.00%)
+  2 (2.00%) low mild
+  2 (2.00%) high mild
+Benchmarking Distances/dim_768/vector_public/dot_product
+Benchmarking Distances/dim_768/vector_public/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/vector_public/dot_product: Collecting 100 samples in estimated 5.0001 s (29M iterations)
+Benchmarking Distances/dim_768/vector_public/dot_product: Analyzing
+Distances/dim_768/vector_public/dot_product
+                        time:   [258.59 ns 329.85 ns 416.26 ns]
+                        thrpt:  [1.8450 Gelem/s 2.3284 Gelem/s 2.9700 Gelem/s]
+                 change:
+                        time:   [+66.964% +111.51% +155.39%] (p = 0.00 < 0.05)
+                        thrpt:  [-60.844% -52.720% -40.107%]
+                        Performance has regressed.
+Found 21 outliers among 100 measurements (21.00%)
+  1 (1.00%) low mild
+  20 (20.00%) high severe
+Benchmarking Distances/dim_768/vector_trusted/dot_product
+Benchmarking Distances/dim_768/vector_trusted/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/vector_trusted/dot_product: Collecting 100 samples in estimated 5.0003 s (64M iterations)
+Benchmarking Distances/dim_768/vector_trusted/dot_product: Analyzing
+Distances/dim_768/vector_trusted/dot_product
+                        time:   [77.257 ns 77.306 ns 77.351 ns]
+                        thrpt:  [9.9288 Gelem/s 9.9345 Gelem/s 9.9409 Gelem/s]
+                 change:
+                        time:   [+0.5798% +0.9873% +1.5035%] (p = 0.00 < 0.05)
+                        thrpt:  [-1.4812% -0.9776% -0.5765%]
+                        Change within noise threshold.
+Found 3 outliers among 100 measurements (3.00%)
+  1 (1.00%) low severe
+  2 (2.00%) low mild
+Benchmarking Distances/dim_768/simd_auto/dot_product
+Benchmarking Distances/dim_768/simd_auto/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/simd_auto/dot_product: Collecting 100 samples in estimated 5.0004 s (61M iterations)
+Benchmarking Distances/dim_768/simd_auto/dot_product: Analyzing
+Distances/dim_768/simd_auto/dot_product
+                        time:   [79.935 ns 80.749 ns 81.332 ns]
+                        thrpt:  [9.4428 Gelem/s 9.5110 Gelem/s 9.6078 Gelem/s]
+                 change:
+                        time:   [-0.1316% +0.5134% +1.2321%] (p = 0.14 > 0.05)
+                        thrpt:  [-1.2171% -0.5108% +0.1318%]
+                        No change in performance detected.
+Found 6 outliers among 100 measurements (6.00%)
+  3 (3.00%) low severe
+  2 (2.00%) high mild
+  1 (1.00%) high severe
+Benchmarking Distances/dim_768/simd_scalar/dot_product
+Benchmarking Distances/dim_768/simd_scalar/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_768/simd_scalar/dot_product: Collecting 100 samples in estimated 5.0006 s (23M iterations)
+Benchmarking Distances/dim_768/simd_scalar/dot_product: Analyzing
+Distances/dim_768/simd_scalar/dot_product
+                        time:   [210.80 ns 212.89 ns 214.58 ns]
+                        thrpt:  [3.5790 Gelem/s 3.6074 Gelem/s 3.6433 Gelem/s]
+                 change:
+                        time:   [-3.7504% -2.8707% -2.0435%] (p = 0.00 < 0.05)
+                        thrpt:  [+2.0862% +2.9555% +3.8966%]
+                        Performance has improved.
+
+Benchmarking Distances/dim_1536/vector_public/cosine
+Benchmarking Distances/dim_1536/vector_public/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/vector_public/cosine: Collecting 100 samples in estimated 5.0016 s (11M iterations)
+Benchmarking Distances/dim_1536/vector_public/cosine: Analyzing
+Distances/dim_1536/vector_public/cosine
+                        time:   [438.40 ns 439.03 ns 439.70 ns]
+                        thrpt:  [3.4933 Gelem/s 3.4986 Gelem/s 3.5037 Gelem/s]
+                 change:
+                        time:   [-54.442% -44.089% -30.117%] (p = 0.00 < 0.05)
+                        thrpt:  [+43.096% +78.857% +119.50%]
+                        Performance has improved.
+Found 12 outliers among 100 measurements (12.00%)
+  4 (4.00%) low mild
+  4 (4.00%) high mild
+  4 (4.00%) high severe
+Benchmarking Distances/dim_1536/vector_trusted/cosine
+Benchmarking Distances/dim_1536/vector_trusted/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/vector_trusted/cosine: Collecting 100 samples in estimated 5.0006 s (19M iterations)
+Benchmarking Distances/dim_1536/vector_trusted/cosine: Analyzing
+Distances/dim_1536/vector_trusted/cosine
+                        time:   [255.30 ns 255.73 ns 256.19 ns]
+                        thrpt:  [5.9955 Gelem/s 6.0063 Gelem/s 6.0166 Gelem/s]
+                 change:
+                        time:   [-72.654% -67.699% -61.104%] (p = 0.00 < 0.05)
+                        thrpt:  [+157.10% +209.59% +265.68%]
+                        Performance has improved.
+Found 6 outliers among 100 measurements (6.00%)
+  4 (4.00%) high mild
+  2 (2.00%) high severe
+Benchmarking Distances/dim_1536/simd_auto/cosine
+Benchmarking Distances/dim_1536/simd_auto/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/simd_auto/cosine: Collecting 100 samples in estimated 5.0007 s (20M iterations)
+Benchmarking Distances/dim_1536/simd_auto/cosine: Analyzing
+Distances/dim_1536/simd_auto/cosine
+                        time:   [257.66 ns 258.01 ns 258.38 ns]
+                        thrpt:  [5.9448 Gelem/s 5.9533 Gelem/s 5.9614 Gelem/s]
+                 change:
+                        time:   [+0.8928% +1.5143% +2.2091%] (p = 0.00 < 0.05)
+                        thrpt:  [-2.1613% -1.4917% -0.8849%]
+                        Change within noise threshold.
+Found 6 outliers among 100 measurements (6.00%)
+  2 (2.00%) low mild
+  2 (2.00%) high mild
+  2 (2.00%) high severe
+Benchmarking Distances/dim_1536/simd_scalar/cosine
+Benchmarking Distances/dim_1536/simd_scalar/cosine: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/simd_scalar/cosine: Collecting 100 samples in estimated 5.0032 s (3.9M iterations)
+Benchmarking Distances/dim_1536/simd_scalar/cosine: Analyzing
+Distances/dim_1536/simd_scalar/cosine
+                        time:   [1.2760 µs 1.2790 µs 1.2823 µs]
+                        thrpt:  [1.1979 Gelem/s 1.2009 Gelem/s 1.2038 Gelem/s]
+                 change:
+                        time:   [-46.873% -34.408% -17.267%] (p = 0.00 < 0.05)
+                        thrpt:  [+20.870% +52.458% +88.228%]
+                        Performance has improved.
+Found 3 outliers among 100 measurements (3.00%)
+  2 (2.00%) high mild
+  1 (1.00%) high severe
+Benchmarking Distances/dim_1536/vector_public/euclidean
+Benchmarking Distances/dim_1536/vector_public/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/vector_public/euclidean: Collecting 100 samples in estimated 5.0016 s (14M iterations)
+Benchmarking Distances/dim_1536/vector_public/euclidean: Analyzing
+Distances/dim_1536/vector_public/euclidean
+                        time:   [354.43 ns 355.27 ns 356.23 ns]
+                        thrpt:  [4.3118 Gelem/s 4.3235 Gelem/s 4.3338 Gelem/s]
+                 change:
+                        time:   [+7.6629% +8.2373% +8.8675%] (p = 0.00 < 0.05)
+                        thrpt:  [-8.1452% -7.6104% -7.1175%]
+                        Performance has regressed.
+Found 4 outliers among 100 measurements (4.00%)
+  2 (2.00%) high mild
+  2 (2.00%) high severe
+Benchmarking Distances/dim_1536/vector_trusted/euclidean
+Benchmarking Distances/dim_1536/vector_trusted/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/vector_trusted/euclidean: Collecting 100 samples in estimated 5.0010 s (17M iterations)
+Benchmarking Distances/dim_1536/vector_trusted/euclidean: Analyzing
+Distances/dim_1536/vector_trusted/euclidean
+                        time:   [312.71 ns 409.46 ns 518.21 ns]
+                        thrpt:  [2.9640 Gelem/s 3.7513 Gelem/s 4.9119 Gelem/s]
+                 change:
+                        time:   [+79.161% +119.42% +167.44%] (p = 0.00 < 0.05)
+                        thrpt:  [-62.608% -54.425% -44.184%]
+                        Performance has regressed.
+Found 20 outliers among 100 measurements (20.00%)
+  20 (20.00%) high severe
+Benchmarking Distances/dim_1536/simd_auto/euclidean
+Benchmarking Distances/dim_1536/simd_auto/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/simd_auto/euclidean: Collecting 100 samples in estimated 5.0007 s (30M iterations)
+Benchmarking Distances/dim_1536/simd_auto/euclidean: Analyzing
+Distances/dim_1536/simd_auto/euclidean
+                        time:   [168.90 ns 169.13 ns 169.36 ns]
+                        thrpt:  [9.0692 Gelem/s 9.0820 Gelem/s 9.0942 Gelem/s]
+                 change:
+                        time:   [+2.9571% +4.2369% +5.5866%] (p = 0.00 < 0.05)
+                        thrpt:  [-5.2910% -4.0647% -2.8721%]
+                        Performance has regressed.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high severe
+Benchmarking Distances/dim_1536/simd_scalar/euclidean
+Benchmarking Distances/dim_1536/simd_scalar/euclidean: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/simd_scalar/euclidean: Collecting 100 samples in estimated 5.0011 s (11M iterations)
+Benchmarking Distances/dim_1536/simd_scalar/euclidean: Analyzing
+Distances/dim_1536/simd_scalar/euclidean
+                        time:   [424.65 ns 428.12 ns 430.94 ns]
+                        thrpt:  [3.5643 Gelem/s 3.5878 Gelem/s 3.6171 Gelem/s]
+                 change:
+                        time:   [-0.4717% +0.0046% +0.4252%] (p = 0.98 > 0.05)
+                        thrpt:  [-0.4234% -0.0046% +0.4739%]
+                        No change in performance detected.
+Found 8 outliers among 100 measurements (8.00%)
+  5 (5.00%) low severe
+  1 (1.00%) low mild
+  2 (2.00%) high mild
+Benchmarking Distances/dim_1536/vector_public/dot_product
+Benchmarking Distances/dim_1536/vector_public/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/vector_public/dot_product: Collecting 100 samples in estimated 5.0000 s (15M iterations)
+Benchmarking Distances/dim_1536/vector_public/dot_product: Analyzing
+Distances/dim_1536/vector_public/dot_product
+                        time:   [332.06 ns 332.28 ns 332.50 ns]
+                        thrpt:  [4.6196 Gelem/s 4.6226 Gelem/s 4.6257 Gelem/s]
+                 change:
+                        time:   [-53.687% -42.748% -27.195%] (p = 0.00 < 0.05)
+                        thrpt:  [+37.353% +74.666% +115.92%]
+                        Performance has improved.
+Found 2 outliers among 100 measurements (2.00%)
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+Benchmarking Distances/dim_1536/vector_trusted/dot_product
+Benchmarking Distances/dim_1536/vector_trusted/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/vector_trusted/dot_product: Collecting 100 samples in estimated 5.0003 s (18M iterations)
+Benchmarking Distances/dim_1536/vector_trusted/dot_product: Analyzing
+Distances/dim_1536/vector_trusted/dot_product
+                        time:   [146.79 ns 146.90 ns 147.00 ns]
+                        thrpt:  [10.449 Gelem/s 10.456 Gelem/s 10.464 Gelem/s]
+                 change:
+                        time:   [+5.3953% +5.9543% +6.5318%] (p = 0.00 < 0.05)
+                        thrpt:  [-6.1313% -5.6197% -5.1191%]
+                        Performance has regressed.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking Distances/dim_1536/simd_auto/dot_product
+Benchmarking Distances/dim_1536/simd_auto/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/simd_auto/dot_product: Collecting 100 samples in estimated 5.0020 s (12M iterations)
+Benchmarking Distances/dim_1536/simd_auto/dot_product: Analyzing
+Distances/dim_1536/simd_auto/dot_product
+                        time:   [150.91 ns 151.10 ns 151.27 ns]
+                        thrpt:  [10.154 Gelem/s 10.166 Gelem/s 10.178 Gelem/s]
+                 change:
+                        time:   [+0.4260% +0.5787% +0.7093%] (p = 0.00 < 0.05)
+                        thrpt:  [-0.7043% -0.5753% -0.4242%]
+                        Change within noise threshold.
+Benchmarking Distances/dim_1536/simd_scalar/dot_product
+Benchmarking Distances/dim_1536/simd_scalar/dot_product: Warming up for 3.0000 s
+Benchmarking Distances/dim_1536/simd_scalar/dot_product: Collecting 100 samples in estimated 5.0015 s (9.4M iterations)
+Benchmarking Distances/dim_1536/simd_scalar/dot_product: Analyzing
+Distances/dim_1536/simd_scalar/dot_product
+                        time:   [406.17 ns 409.09 ns 411.36 ns]
+                        thrpt:  [3.7340 Gelem/s 3.7547 Gelem/s 3.7817 Gelem/s]
+                 change:
+                        time:   [-1.7068% -1.1121% -0.4842%] (p = 0.00 < 0.05)
+                        thrpt:  [+0.4866% +1.1246% +1.7364%]
+                        Change within noise threshold.
+Found 7 outliers among 100 measurements (7.00%)
+  3 (3.00%) low severe
+  4 (4.00%) high mild
+

@@ -1,0 +1,60 @@
+$ cargo bench -p contextra-vector --bench audit_benchmarks --locked
+# cwd=/home/freddy/Projekte/contextra
+# env+={'CRITERION_HOME': '/home/freddy/Projekte/contextra/evidence/audit-20261207T025943Z-357fd4207/criterion'}
+# wiederholungen=1
+
+   Compiling contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+    Finished `bench` profile [optimized] target(s) in 19.75s
+     Running benches/audit_benchmarks.rs (target/release/deps/audit_benchmarks-6750debff27f0ccb)
+===============================================================================
+                   CONTEXTRA-INDEX EMPIRICAL AUDIT BENCHMARKS                   
+===============================================================================
+
+--- 1. DISTANCE METRIC THROUGHPUT & SIMD SPEEDUP (1536-dim, 100,000 ops) ---
+Metric       	Scalar (ms)	SIMD (ms)	Throughput (ops/s)	Speedup
+Cosine       	144.35		20.89		4.79e6		6.91x
+Euclidean    	136.08		12.51		7.99e6		10.87x
+DotProduct   	130.35		12.04		8.31e6		10.83x
+
+--- 2. HNSW BUILD TIME VS DATASET SIZE (128-dim, M=16, ef_construction=200) ---
+N       	Build Time (ms)	Throughput (vec/sec)
+100		4.48		22340.0
+1000		149.03		6710.0
+5000		4562.15		1096.0
+
+--- 3. RECALL VS SEARCH LATENCY PARETO FRONT (N=1,000, 128-dim) ---
+ef_search	p50 (µs)	p95 (µs)	p99 (µs)	Recall@10
+8		25.6		29.6		31.7		1.0000
+16		36.2		41.3		43.8		1.0000
+32		62.5		67.9		70.1		1.0000
+64		96.2		103.6		104.9		1.0000
+128		139.7		144.6		155.5		1.0000
+256		212.9		221.3		224.8		1.0000
+
+--- 4. MEMORY FOOTPRINT & SQ8 REDUCTION FACTOR (2,000 vectors) ---
+Dimension	Unquantized (MB)	SQ8 Quantized (MB)	Reduction Factor	Recall@10 Loss
+128		1.34			0.60			2.22x			0.0100
+384		3.29			1.09			3.01x			0.0200
+768		6.22			1.82			3.41x			0.0050
+
+--- 5. HNSW WRITE THROUGHPUT SCALING (50,000 Base Vectors, 1,000 Total Inserts) ---
+Building base index with 50000 vectors...
+Base index of 50000 vectors built in 61.72s
+Threads	Total Inserts	Elapsed (ms)	Throughput (vec/s)	Scaling Factor
+1	1000		630.54		1585.9		1.00x
+2	1000		642.07		1557.5		0.98x
+4	1000		758.57		1318.3		0.83x
+8	1000		769.84		1299.0		0.82x
+16	1000		2788.21		358.7		0.23x
+
+--- 6. HNSW MIXED WORKLOAD BENCHMARK (Concurrent Reads + High Write Load) ---
+Baseline Search Latency (Idle Index, 50k vectors):
+  Mean: 2885.5 µs, P50: 2861.0 µs, P95: 3453.4 µs, P99: 3685.0 µs
+
+Mixed Workload Search Latency (Under 16 Parallel Insert Tasks):
+  Mean: 1877.3 µs, P50: 2564.9 µs, P95: 3457.0 µs, P99: 3728.4 µs
+  Search Latency Degradation Factor: 0.65x (under concurrent write load)
+
+===============================================================================
+                          AUDIT BENCHMARKS COMPLETE                            
+===============================================================================

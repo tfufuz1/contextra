@@ -1,0 +1,221 @@
+$ cargo nextest run -p contextra-types --locked --no-fail-fast --retries 0 --color never --status-level pass --no-tests pass
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+   Compiling serde v1.0.229
+   Compiling futures-core v0.3.34
+   Compiling futures-task v0.3.34
+   Compiling futures-util v0.3.34
+   Compiling futures-channel v0.3.34
+   Compiling futures v0.3.34
+   Compiling ahash v0.8.12
+   Compiling ciborium v0.2.2
+   Compiling tinytemplate v1.2.1
+   Compiling bincode v1.3.3
+   Compiling criterion v0.5.1
+   Compiling contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 31.43s
+────────────
+ Nextest run ID fcd7c705-25a2-4d8a-8471-37430bcb07a9 with nextest profile: default
+    Starting 198 tests across 2 binaries
+        PASS [   0.011s] (  1/198) contextra-types error::tests::test_cross_device_link_display_and_helper
+        PASS [   0.011s] (  2/198) contextra-types error::tests::test_dto_with_details_override
+        PASS [   0.011s] (  3/198) contextra-types durability::tests::only_synced_promises_power_loss_survival
+        PASS [   0.011s] (  4/198) contextra-types error::tests::contextra_error_display_no_panic
+        PASS [   0.011s] (  5/198) contextra-types error::tests::test_capability_unsupported_helper
+        PASS [   0.011s] (  6/198) contextra-types error::tests::test_error_constructor_helpers
+        PASS [   0.011s] (  7/198) contextra-types error::tests::test_checksum_mismatch_fields_not_transposed
+        PASS [   0.011s] (  8/198) contextra-types error::tests::test_error_display_all_variants
+        PASS [   0.011s] (  9/198) contextra-types error::tests::test_memory_budget_exceeded_fields_not_transposed
+        PASS [   0.011s] ( 10/198) contextra-types error::tests::test_hnsw_connectivity_degraded_preserves_ratio
+        PASS [   0.011s] ( 11/198) contextra-types error::tests::test_io_error_message_preserved
+        PASS [   0.011s] ( 12/198) contextra-types error::tests::test_invalid_input_helper
+        PASS [   0.011s] ( 13/198) contextra-types error::tests::test_is_occ_conflict
+        PASS [   0.011s] ( 14/198) contextra-types error::tests::test_from_conversions
+        PASS [   0.011s] ( 15/198) contextra-types error::tests::test_json_error_message_preserved
+        PASS [   0.011s] ( 16/198) contextra-types error::tests::test_from_try_from_slice_error
+        PASS [   0.011s] ( 17/198) contextra-types error::tests::test_transaction_timeout_fields_not_transposed
+        PASS [   0.011s] ( 18/198) contextra-types error::tests::test_model_load_and_orphaned_vector_display
+        PASS [   0.012s] ( 19/198) contextra-types error::tests::test_result_alias
+        PASS [   0.011s] ( 20/198) contextra-types error::tests::test_wal_corruption_fields_not_transposed
+        PASS [   0.011s] ( 21/198) contextra-types error_dto::tests::test_dto_details_serialization
+        PASS [   0.012s] ( 22/198) contextra-types error::tests::test_step_id_and_cache_directive
+        PASS [   0.012s] ( 23/198) contextra-types error_dto::tests::test_dto_constructors_and_display
+        PASS [   0.012s] ( 24/198) contextra-types error_dto::tests::test_dto_exhaustive_match_coverage
+        PASS [   0.010s] ( 25/198) contextra-types schema::tests::test_doc_id_width_bytes_len
+        PASS [   0.010s] ( 26/198) contextra-types tombstone::tests::test_flags_tombstone_detection
+        PASS [   0.011s] ( 27/198) contextra-types retrieval_strategy::tests::test_retrieval_strategy_serde_roundtrip
+        PASS [   0.011s] ( 28/198) contextra-types tombstone::tests::test_edge_case_already_tombstoned_seq
+        PASS [   0.011s] ( 29/198) contextra-types schema::tests::test_manifest_schema_version_roundtrip
+        PASS [   0.011s] ( 30/198) contextra-types retrieval_strategy::tests::test_retrieval_strategy_display
+        PASS [   0.010s] ( 31/198) contextra-types tombstone::tests::test_negative_cases
+        PASS [   0.012s] ( 32/198) contextra-types model_fingerprint::tests::test_model_fingerprint_new_and_serde
+        PASS [   0.010s] ( 33/198) contextra-types types::budget::tests::test_capacity_threshold
+        PASS [   0.010s] ( 34/198) contextra-types types::budget::tests::test_reservation_drop_refund
+        PASS [   0.010s] ( 35/198) contextra-types types::budget::tests::test_consume_memory_overflow_prevention
+        PASS [   0.011s] ( 36/198) contextra-types types::budget::tests::test_budget_exceeded
+        PASS [   0.010s] ( 37/198) contextra-types types::budget::tests::test_release_memory_underflow_safety
+        PASS [   0.011s] ( 38/198) contextra-types tombstone::tests::test_roundtrip_property
+        PASS [   0.011s] ( 39/198) contextra-types types::budget::tests::test_reservation_concurrent_double_spend
+        PASS [   0.011s] ( 40/198) contextra-types types::budget::tests::test_concurrent_consumption
+        PASS [   0.011s] ( 41/198) contextra-types types::budget::tests::test_reservation_successful_settle
+        PASS [   0.010s] ( 42/198) contextra-types types::domain::ids::doc_id_conversion_tests::rejects_values_outside_the_configured_width
+        PASS [   0.010s] ( 43/198) contextra-types types::budget::tests::test_token_budget_strategies
+        PASS [   0.010s] ( 44/198) contextra-types types::domain::tests::doc_tests::test_core_distance_dimension_mismatch
+        PASS [   0.012s] ( 45/198) contextra-types types::budget::tests::test_resource_tracker_basic
+        PASS [   0.012s] ( 46/198) contextra-types types::budget::tests::test_token_budget_edge_cases
+        PASS [   0.013s] ( 47/198) contextra-types types::budget::tests::test_reservation_over_budget_leaves_consumed_unchanged
+        PASS [   0.013s] ( 48/198) contextra-types types::budget::tests::test_token_budget_for_model
+        PASS [   0.011s] ( 49/198) contextra-types types::domain::tests::doc_tests::test_distance_metrics_u8
+        PASS [   0.012s] ( 50/198) contextra-types types::domain::tests::doc_tests::test_distance_metrics_empty_and_single_element
+        PASS [   0.013s] ( 51/198) contextra-types types::domain::tests::doc_tests::test_distance_metric_dimension_mismatch
+        PASS [   0.013s] ( 52/198) contextra-types types::domain::tests::doc_tests::test_distance_metrics_f32
+        PASS [   0.012s] ( 53/198) contextra-types types::domain::tests::doc_tests::test_embedding_norm_and_normalize
+        PASS [   0.012s] ( 54/198) contextra-types types::domain::tests::doc_tests::test_u8_and_f32_distance_metrics_ranking_and_value_parity
+        PASS [   0.012s] ( 55/198) contextra-types types::domain::tests::doc_tests::test_embedding_normalize_edge_cases
+        PASS [   0.012s] ( 56/198) contextra-types types::domain::tests::ids_tests::doc_id_from_empty_returns_err
+        PASS [   0.010s] ( 57/198) contextra-types types::domain::tests::ids_tests::test_doc_id_and_entity_id_unicode_keys
+        PASS [   0.012s] ( 58/198) contextra-types types::domain::tests::ids_tests::doc_id_valid_key_is_ok
+        PASS [   0.011s] ( 59/198) contextra-types types::domain::tests::ids_tests::test_doc_id_determinism
+        PASS [   0.031s] ( 60/198) contextra-types types::domain::tests::doc_tests::test_distance_metrics_u8_overflow
+        PASS [   0.010s] ( 61/198) contextra-types types::domain::tests::ids_tests::test_doc_id_multibyte_unicode_keys
+        PASS [   0.012s] ( 62/198) contextra-types types::domain::tests::ids_tests::test_entity_id_from_key_empty_err
+        PASS [   0.014s] ( 63/198) contextra-types types::domain::tests::ids_tests::test_doc_id_from_key_no_panic
+        PASS [   0.025s] ( 64/198) contextra-types types::domain::tests::ids_tests::prop_tx_id_overflow_isolation
+        PASS [   0.009s] ( 65/198) contextra-types types::domain::tests::ids_tests::test_tenant_id_collections_btreemap
+        PASS [   0.017s] ( 66/198) contextra-types types::domain::tests::ids_tests::test_entity_id_methods
+        PASS [   0.031s] ( 67/198) contextra-types types::domain::tests::ids_tests::prop_tx_id_range_isolation
+        PASS [   0.011s] ( 68/198) contextra-types types::domain::tests::ids_tests::test_tenant_id_defaults_and_constants
+        PASS [   0.013s] ( 69/198) contextra-types types::domain::tests::ids_tests::test_tenant_id_hardening
+        PASS [   0.018s] ( 70/198) contextra-types types::domain::tests::ids_tests::test_tenant_and_collection_id
+        PASS [   0.039s] ( 71/198) contextra-types types::domain::tests::ids_tests::test_doc_id_from_key_collisions_and_distribution
+        PASS [   0.012s] ( 72/198) contextra-types types::domain::tests::ids_tests::test_tenant_id_system_reserved
+        PASS [   0.018s] ( 73/198) contextra-types types::domain::tests::ids_tests::test_tenant_id_serde_roundtrip
+        PASS [   0.012s] ( 74/198) contextra-types types::domain::tests::ids_tests::test_tenant_id_try_from_boundary_and_display
+        PASS [   0.016s] ( 75/198) contextra-types types::domain::tests::ids_tests::test_tenant_id_system_constant
+        PASS [   0.012s] ( 76/198) contextra-types types::domain::tests::ids_tests::test_tx_id_internal
+        PASS [   0.013s] ( 77/198) contextra-types types::domain::tests::ids_tests::test_tx_id_invalid_sentinel_and_conversion_boundary
+        PASS [   0.018s] ( 78/198) contextra-types types::domain::tests::ids_tests::test_tenant_id_valid
+        PASS [   0.010s] ( 79/198) contextra-types types::domain::tests::ids_tests::test_tx_id_ranges_and_internal_boundary_checks
+        PASS [   0.013s] ( 80/198) contextra-types types::domain::tests::ids_tests::test_tx_id_range_boundary_exhaustion_simulation
+        PASS [   0.012s] ( 81/198) contextra-types types::domain::tests::ids_tests::test_tx_id_system_range_wraparound_safety
+        PASS [   0.017s] ( 82/198) contextra-types types::domain::tests::ids_tests::test_tx_id_is_valid_origin
+        PASS [   0.015s] ( 83/198) contextra-types types::domain::tests::ids_tests::tx_id_ordering_is_consistent
+        PASS [   0.010s] ( 84/198) contextra-types types::domain::tests::misc_tests::test_entity_and_edge
+        PASS [   0.010s] ( 85/198) contextra-types types::domain::tests::misc_tests::test_entity_and_edge_try_new_validation
+        PASS [   0.012s] ( 86/198) contextra-types types::domain::tests::misc_tests::test_entity_try_new_invalid_inputs
+        PASS [   0.011s] ( 87/198) contextra-types types::domain::tests::misc_tests::test_expiry_metadata_key_constant
+        PASS [   0.018s] ( 88/198) contextra-types types::domain::tests::misc_tests::test_edge_try_new_invalid_inputs
+        PASS [   0.014s] ( 89/198) contextra-types types::domain::tests::misc_tests::test_serialization_roundtrips
+        PASS [   0.011s] ( 90/198) contextra-types types::filter::tests::test_filter_evaluate_null_and_empty_meta
+        PASS [   0.018s] ( 91/198) contextra-types types::domain::tests::misc_tests::test_memory_type_defaults_and_serde
+        PASS [   0.014s] ( 92/198) contextra-types types::domain::tests::misc_tests::test_workflow_state_hex_serde_roundtrip
+        PASS [   0.018s] ( 93/198) contextra-types types::filter::tests::test_filter_expr_evaluate_all_operators
+        PASS [   0.015s] ( 94/198) contextra-types types::filter::tests::test_filter_variants
+        PASS [   0.016s] ( 95/198) contextra-types types::filter::tests::test_filter_serialization
+        PASS [   0.016s] ( 96/198) contextra-types types::filter::tests::test_nested_filter_expression
+        PASS [   0.016s] ( 97/198) contextra-types types::importance::tests::test_decay_factor_none
+        PASS [   0.018s] ( 98/198) contextra-types types::importance::tests::test_decay_factor_exponential
+        PASS [   0.016s] ( 99/198) contextra-types types::importance::tests::test_decay_factor_out_of_order_tx
+        PASS [   0.016s] (100/198) contextra-types types::importance::tests::test_decay_factor_step_floor
+        PASS [   0.015s] (101/198) contextra-types types::importance::tests::test_decay_factor_wall_clock_exponential
+        PASS [   0.019s] (102/198) contextra-types types::importance::tests::test_importance_score_clamping_and_nan
+        PASS [   0.022s] (103/198) contextra-types types::importance::tests::test_memory_importance_effective_score
+        PASS [   0.015s] (104/198) contextra-types types::saos::tests::test_combined_text_empty_prefix_returns_content
+        PASS [   0.019s] (105/198) contextra-types types::saos::tests::test_combined_text_without_prefix_returns_content
+        PASS [   0.021s] (106/198) contextra-types types::saos::tests::test_combined_token_count_with_prefix
+        PASS [   0.025s] (107/198) contextra-types types::saos::tests::test_combined_text_with_prefix
+        PASS [   0.021s] (108/198) contextra-types types::saos::tests::test_context_window_serialization
+        PASS [   0.016s] (109/198) contextra-types types::saos::tests::test_fusion_weights_negative_or_infinite
+        PASS [   0.026s] (110/198) contextra-types types::saos::tests::test_fusion_weights_default_matches_spec_ratio
+        PASS [   0.023s] (111/198) contextra-types types::saos::tests::test_fusion_weights_invalid_sum
+        PASS [   0.025s] (112/198) contextra-types types::saos::tests::test_fusion_weights_nan
+        PASS [   0.017s] (113/198) contextra-types types::saos::tests::test_hybrid_query_builder_custom_weights
+        PASS [   0.022s] (114/198) contextra-types types::saos::tests::test_fusion_weights_valid
+        PASS [   0.022s] (115/198) contextra-types types::saos::tests::test_hybrid_query_builder_all_options
+        PASS [   0.060s] (116/198) contextra-types types::saos::tests::prop_fusion_weights_never_panics
+        PASS [   0.022s] (117/198) contextra-types types::saos::tests::test_hybrid_query_builder_happy_path
+        PASS [   0.025s] (118/198) contextra-types types::saos::tests::test_hybrid_query_builder_defaults
+        PASS [   0.030s] (119/198) contextra-types types::saos::tests::test_hybrid_query_builder_default_uses_spec_weights
+        PASS [   0.025s] (120/198) contextra-types types::saos::tests::test_token_budget_edge_cases
+        PASS [   0.029s] (121/198) contextra-types::integration campaign_r4_r10_oracle::test_doc_id_canonical_bit_decomposition_oracle
+        PASS [   0.036s] (122/198) contextra-types types::saos::tests::test_serde_backward_compat_no_prefix_field
+        PASS [   0.020s] (123/198) contextra-types::integration distance_metrics_and_embeddings_suite::test_cosine_distance_identical_and_opposite_vectors
+        PASS [   0.041s] (124/198) contextra-types::integration campaign_r4_r10_oracle::test_tenant_id_system_reservation_oracle
+        PASS [   0.020s] (125/198) contextra-types::integration distance_metrics_and_embeddings_suite::test_dot_product_distance_properties
+        PASS [   0.018s] (126/198) contextra-types::integration distance_metrics_and_embeddings_suite::test_embedding_normalization_invariants
+        PASS [   0.026s] (127/198) contextra-types::integration distance_metrics_and_embeddings_suite::test_distance_metrics_non_finite_inputs_rejected
+        PASS [   0.041s] (128/198) contextra-types::integration campaign_r4_r10_oracle::test_tx_id_monotonicity_oracle
+        PASS [   0.024s] (129/198) contextra-types::integration distance_metrics_and_embeddings_suite::test_euclidean_distance_properties
+        PASS [   0.021s] (130/198) contextra-types::integration erasure_types::tst_types_03_golden_bytes_and_json_contract
+        PASS [   0.028s] (131/198) contextra-types::integration erasure_types::tst_types_04_guarantee_invariants_and_lattice
+        PASS [   0.039s] (132/198) contextra-types::integration erasure_types::tst_types_01_validate_rules
+        PASS [   0.039s] (133/198) contextra-types::integration erasure_types::tst_types_02_delimiter_collision_resistance
+        PASS [   0.022s] (134/198) contextra-types::integration erasure_types::tst_types_05_state_transition_matrix
+        PASS [   0.019s] (135/198) contextra-types::integration erasure_types::tst_types_07_debug_redacts_target_content
+        PASS [   0.020s] (136/198) contextra-types::integration erasure_types::tst_types_08_cursor_max_len
+        PASS [   0.018s] (137/198) contextra-types::integration erasure_types::tst_types_09_erasure_error_kind_exhaustive
+        PASS [   0.018s] (138/198) contextra-types::integration erasure_types::tst_types_10_erasure_id_u128_display_debug
+        PASS [   0.039s] (139/198) contextra-types::integration erasure_types::tst_types_06_status_json_no_target_bytes
+        PASS [   0.107s] (140/198) contextra-types::integration distance_metrics_and_embeddings_suite::prop_embedding_normalize_is_idempotent
+        PASS [   0.018s] (141/198) contextra-types::integration error_and_witness_suite::test_saga_record_and_scan_methods
+        PASS [   0.019s] (142/198) contextra-types::integration error_and_witness_suite::test_request_context_creation_and_fields
+        PASS [   0.018s] (143/198) contextra-types::integration error_and_witness_suite::test_tenant_scoped_wrapper_and_checked_extraction
+        PASS [   0.122s] (144/198) contextra-types::integration distance_metrics_and_embeddings_suite::prop_distance_metric_symmetry_and_non_negativity
+        PASS [   0.016s] (145/198) contextra-types::integration error_dto_and_schema_suite::test_error_dto_new_and_with_details
+        PASS [   0.023s] (146/198) contextra-types::integration error_dto_and_schema_suite::test_error_dto_display_and_formatting
+        PASS [   0.022s] (147/198) contextra-types::integration error_dto_and_schema_suite::test_hnsw_deletion_error_variants
+        PASS [   0.029s] (148/198) contextra-types::integration error_and_witness_suite::test_tombstone_bit_manipulations_and_semantics
+        PASS [   0.017s] (149/198) contextra-types::integration error_dto_and_schema_suite::test_manifest_schema_version_and_doc_id_width_properties
+        PASS [   0.017s] (150/198) contextra-types::integration filter_expressions_suite::test_filter_equality_and_inequality_operators
+        PASS [   0.061s] (151/198) contextra-types::integration error_and_witness_suite::prop_tombstone_bit_invariants
+        PASS [   0.016s] (152/198) contextra-types::integration filter_expressions_suite::test_filter_numeric_comparisons
+        PASS [   0.022s] (153/198) contextra-types::integration filter_expressions_suite::test_filter_logical_combinators_and_not
+        PASS [   0.021s] (154/198) contextra-types::integration filter_expressions_suite::test_filter_set_and_contains_operators
+        PASS [   0.025s] (155/198) contextra-types::integration filter_expressions_suite::test_filter_null_and_missing_field_evaluations
+        PASS [   0.019s] (156/198) contextra-types::integration golden_bytes_suite::test_doc_id_wire_golden_bytes
+        PASS [   0.016s] (157/198) contextra-types::integration golden_bytes_suite::test_tenant_id_wire_golden_bytes
+        PASS [   0.015s] (158/198) contextra-types::integration importance_decay_suite::test_decay_function_wallclock_exponential
+        PASS [   0.016s] (159/198) contextra-types::integration importance_decay_suite::test_decay_function_step_floor_variant
+        PASS [   0.025s] (160/198) contextra-types::integration golden_bytes_suite::test_tx_id_wire_golden_bytes
+        PASS [   0.023s] (161/198) contextra-types::integration importance_decay_suite::test_decay_function_none_variant
+        PASS [   0.017s] (162/198) contextra-types::integration importance_decay_suite::test_importance_score_clamping_boundary_cases
+        PASS [   0.033s] (163/198) contextra-types::integration importance_decay_suite::test_decay_function_exponential_variant
+        PASS [   0.015s] (164/198) contextra-types::integration model_fingerprint_and_schema_suite::test_config_fingerprint_builder_and_extractors
+        PASS [   0.021s] (165/198) contextra-types::integration importance_decay_suite::test_memory_importance_effective_score_decay
+        PASS [   0.023s] (166/198) contextra-types::integration model_fingerprint_and_schema_suite::test_cache_directive_variants_and_serde
+        PASS [   0.019s] (167/198) contextra-types::integration model_fingerprint_and_schema_suite::test_model_fingerprint_hash_uniqueness_and_equality
+        PASS [   0.020s] (168/198) contextra-types::integration model_fingerprint_and_schema_suite::test_retrieval_strategy_variants_and_display
+        PASS [   0.022s] (169/198) contextra-types::integration model_fingerprint_and_schema_suite::test_resource_tracker_and_budget_backpressure
+        PASS [   0.047s] (170/198) contextra-types::integration model_fingerprint_and_schema_suite::prop_config_fingerprint_bit_exact_floats
+        PASS [   0.024s] (171/198) contextra-types::integration model_fingerprint_and_schema_suite::test_token_budget_reservations_and_concurrent_drops
+        PASS [   0.048s] (172/198) contextra-types::integration newtype_invariants_suite::prop_collection_id_invariants
+        PASS [   0.044s] (173/198) contextra-types::integration newtype_invariants_suite::prop_importance_score_clamping
+        PASS [   0.196s] (174/198) contextra-types::integration error_and_witness_suite::prop_tenant_scoped_isolation
+        PASS [   0.054s] (175/198) contextra-types::integration newtype_invariants_suite::prop_token_budget_consumption
+        PASS [   0.019s] (176/198) contextra-types::integration newtype_invariants_suite::test_all_error_variant_constructors_and_helpers
+        PASS [   0.017s] (177/198) contextra-types::integration newtype_invariants_suite::test_edge_construction_and_builder_chain
+        PASS [   0.047s] (178/198) contextra-types::integration newtype_invariants_suite::prop_tx_id_ordering_and_display
+        PASS [   0.024s] (179/198) contextra-types::integration newtype_invariants_suite::test_context_chunk_text_and_token_methods
+        PASS [   0.028s] (180/198) contextra-types::integration newtype_invariants_suite::test_entity_construction_and_validation
+        PASS [   0.015s] (181/198) contextra-types::integration newtype_invariants_suite::test_memory_type_helpers
+        PASS [   0.022s] (182/198) contextra-types::integration newtype_invariants_suite::test_retrieval_strategy_and_step_id
+        PASS [   0.026s] (183/198) contextra-types::integration newtype_invariants_suite::test_query_rewrite_output_methods
+        PASS [   0.296s] (184/198) contextra-types::integration erasure_types::tst_types_02_canonical_bytes_injective
+        PASS [   0.014s] (185/198) contextra-types::integration serde_roundtrips_suite::test_bincode_binary_payload_sizes
+        PASS [   0.017s] (186/198) contextra-types::integration serde_roundtrips_suite::test_entity_and_edge_attribute_maps
+        PASS [   0.027s] (187/198) contextra-types::integration newtype_invariants_suite::test_schema_versions_and_doc_id_width
+        PASS [   0.019s] (188/198) contextra-types::integration serde_roundtrips_suite::test_exhaustive_serde_json_strings_and_bytes
+        PASS [   0.022s] (189/198) contextra-types::integration serde_roundtrips_suite::test_serde_invalid_json_payloads_rejected
+        PASS [   0.014s] (190/198) contextra-types::integration serde_roundtrips_suite::test_workflow_state_hex_serialization
+        PASS [   0.029s] (191/198) contextra-types::integration serde_roundtrips_suite::test_serde_complex_nested_structures
+        PASS [   0.014s] (192/198) contextra-types::integration tenant_scope_isolation::test_into_inner_checked_mismatched_tenant_does_not_leak_value
+        PASS [   0.021s] (193/198) contextra-types::integration tenant_scope_isolation::test_into_inner_checked_matching_tenant
+        PASS [   0.012s] (194/198) contextra-types::integration tenant_scope_isolation::test_tenant_scoped_new_and_tenant_id_getter
+        PASS [   0.017s] (195/198) contextra-types::integration tenant_scope_isolation::test_map_preserves_tenant_id
+        PASS [   0.183s] (196/198) contextra-types::integration newtype_invariants_suite::prop_doc_id_from_key_properties
+        PASS [   0.245s] (197/198) contextra-types::integration newtype_invariants_suite::prop_entity_id_from_key_properties
+        PASS [   0.294s] (198/198) contextra-types::integration model_fingerprint_and_schema_suite::prop_model_fingerprint_serde_roundtrip
+────────────
+     Summary [   0.704s] 198 tests run: 198 passed, 0 skipped

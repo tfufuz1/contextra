@@ -1,0 +1,11 @@
+# befund_zufall_zeit
+8 Crates mit Zufalls-/Zeitquellen (inkl. Test-Module)
+
+contextra-arch-tests: SystemTime::now=1
+contextra-bench: SystemTime::now=1, Instant::now=5
+contextra-infer-http: thread_rng=1, Instant::now=3
+contextra-mcp: Instant::now=1
+contextra-ports: from_entropy=6, SystemTime::now=2, Instant::now=2
+contextra-store: Instant::now=10
+contextra-testkit: SystemTime::now=1, Instant::now=2
+contextra-vector: SystemTime::now=1

@@ -1,0 +1,13 @@
+$ cargo clippy -p contextra-arch-tests --no-deps --all-targets --locked -- -D warnings
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+    Checking serde_core v1.0.229
+    Checking serde v1.0.229
+    Checking serde_spanned v0.6.9
+    Checking toml_datetime v0.6.11
+    Checking toml_edit v0.22.27
+    Checking toml v0.8.23
+    Checking contextra-arch-tests v0.1.0 (/home/freddy/Projekte/contextra/tests/arch)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.90s

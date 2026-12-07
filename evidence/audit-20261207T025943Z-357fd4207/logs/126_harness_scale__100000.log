@@ -1,0 +1,6 @@
+$ /home/freddy/Projekte/contextra/target/release/scale-100k --docs 100000 --step 10000 --dim 128 --seed 42 --out /home/freddy/Projekte/contextra/evidence/audit-20261207T025943Z-357fd4207/harness/scale_100000.json
+# cwd=/home/freddy/Projekte/contextra/evidence/audit-20261207T025943Z-357fd4207/harness/work_scale
+# env+={}
+# wiederholungen=1
+
+Error: Storage("Memory budget exceeded (95%)")

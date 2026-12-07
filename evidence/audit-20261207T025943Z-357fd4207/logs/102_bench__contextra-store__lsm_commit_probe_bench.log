@@ -1,0 +1,424 @@
+$ cargo bench -p contextra-store --bench lsm_commit_probe_bench --locked --
+# cwd=/home/freddy/Projekte/contextra
+# env+={'CRITERION_HOME': '/home/freddy/Projekte/contextra/evidence/audit-20261207T025943Z-357fd4207/criterion'}
+# wiederholungen=3
+
+
+##### Lauf 1/3
+   Compiling contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store)
+    Finished `bench` profile [optimized] target(s) in 1m 13s
+     Running benches/lsm_commit_probe_bench.rs (target/release/deps/lsm_commit_probe_bench-6c122894261d9f4a)
+Gnuplot not found, using plotters backend
+[lsm_commit_probe] Dateisystem=ext4 Messgueltigkeit=gueltig (sofern Medium real) verschluesselt=false
+Benchmarking lsm_commit_probe/single_writer_1put_per_commit
+Benchmarking lsm_commit_probe/single_writer_1put_per_commit: Warming up for 3.0000 s
+[lsm_commit_probe] stage=apply         mean=     4.758 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.180 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  5040.493 us  share= 96.1 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.314 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    62.113 us  share=  1.2 %
+[lsm_commit_probe] stage=linger        mean=     1.080 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.734 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=     9.218 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.242 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5220.324 us  share= 99.5 %
+[lsm_commit_probe] total mean=5247.172 us
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 52.9s.
+Benchmarking lsm_commit_probe/single_writer_1put_per_commit: Collecting 10 samples in estimated 52.910 s (10 iterations)
+[lsm_commit_probe] stage=apply         mean=     4.351 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.172 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  5128.582 us  share= 95.4 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.332 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    85.259 us  share=  1.6 %
+[lsm_commit_probe] stage=linger        mean=     1.036 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.719 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=     8.849 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.199 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5347.201 us  share= 99.5 %
+[lsm_commit_probe] total mean=5373.066 us
+[lsm_commit_probe] stage=apply         mean=     4.856 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.189 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  5051.238 us  share= 95.9 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.307 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    66.649 us  share=  1.3 %
+[lsm_commit_probe] stage=linger        mean=     1.114 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.764 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=     9.479 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.241 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5238.829 us  share= 99.5 %
+[lsm_commit_probe] total mean=5267.024 us
+[lsm_commit_probe] stage=apply         mean=     5.264 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.195 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  5063.455 us  share= 96.1 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.300 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    66.540 us  share=  1.3 %
+[lsm_commit_probe] stage=linger        mean=     1.186 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.796 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=    10.185 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.294 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5239.738 us  share= 99.4 %
+[lsm_commit_probe] total mean=5269.938 us
+[lsm_commit_probe] stage=apply         mean=     5.153 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.188 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  5304.360 us  share= 96.1 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.304 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    73.372 us  share=  1.3 %
+[lsm_commit_probe] stage=linger        mean=     1.209 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.791 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=     9.906 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.269 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5490.329 us  share= 99.5 %
+[lsm_commit_probe] total mean=5519.730 us
+[lsm_commit_probe] stage=apply         mean=     5.537 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.191 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  4959.045 us  share= 95.6 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.322 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    65.022 us  share=  1.3 %
+[lsm_commit_probe] stage=linger        mean=     1.246 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.816 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=    10.363 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.334 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5156.004 us  share= 99.4 %
+[lsm_commit_probe] total mean=5187.104 us
+[lsm_commit_probe] stage=apply         mean=     5.139 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.191 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  5033.983 us  share= 96.0 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.295 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    63.519 us  share=  1.2 %
+[lsm_commit_probe] stage=linger        mean=     1.193 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.787 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=     9.958 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.244 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5216.442 us  share= 99.4 %
+[lsm_commit_probe] total mean=5245.929 us
+[lsm_commit_probe] stage=apply         mean=     5.337 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.262 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  4979.034 us  share= 95.9 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.279 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    68.463 us  share=  1.3 %
+[lsm_commit_probe] stage=linger        mean=     1.230 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.832 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=    10.362 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.366 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5161.466 us  share= 99.4 %
+[lsm_commit_probe] total mean=5192.389 us
+[lsm_commit_probe] stage=apply         mean=     5.762 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.263 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  4982.119 us  share= 94.8 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.311 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    79.022 us  share=  1.5 %
+[lsm_commit_probe] stage=linger        mean=     1.281 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.882 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=    11.143 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.489 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5220.156 us  share= 99.4 %
+[lsm_commit_probe] total mean=5253.863 us
+[lsm_commit_probe] stage=apply         mean=     5.372 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.204 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  5026.912 us  share= 95.8 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.304 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    67.310 us  share=  1.3 %
+[lsm_commit_probe] stage=linger        mean=     1.209 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.832 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=    10.524 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.407 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5217.821 us  share= 99.4 %
+[lsm_commit_probe] total mean=5249.013 us
+[lsm_commit_probe] stage=apply         mean=     5.232 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.190 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  4880.408 us  share= 95.8 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.326 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    60.642 us  share=  1.2 %
+[lsm_commit_probe] stage=linger        mean=     1.152 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.777 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=     9.826 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.283 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5062.243 us  share= 99.4 %
+[lsm_commit_probe] total mean=5091.848 us
+Benchmarking lsm_commit_probe/single_writer_1put_per_commit: Analyzing
+lsm_commit_probe/single_writer_1put_per_commit
+                        time:   [5.2113 s 5.2731 s 5.3450 s]
+Found 3 outliers among 10 measurements (30.00%)
+  1 (10.00%) low mild
+  1 (10.00%) high mild
+  1 (10.00%) high severe
+
+
+##### Lauf 2/3
+    Finished `bench` profile [optimized] target(s) in 0.24s
+     Running benches/lsm_commit_probe_bench.rs (target/release/deps/lsm_commit_probe_bench-6c122894261d9f4a)
+Gnuplot not found, using plotters backend
+[lsm_commit_probe] Dateisystem=ext4 Messgueltigkeit=gueltig (sofern Medium real) verschluesselt=false
+Benchmarking lsm_commit_probe/single_writer_1put_per_commit
+Benchmarking lsm_commit_probe/single_writer_1put_per_commit: Warming up for 3.0000 s
+[lsm_commit_probe] stage=apply         mean=     8.224 us  share=  0.2 %
+[lsm_commit_probe] stage=backpressure  mean=     0.459 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  4879.828 us  share= 94.3 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.494 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=   121.223 us  share=  2.3 %
+[lsm_commit_probe] stage=linger        mean=     1.999 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     1.319 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=    17.668 us  share=  0.3 %
+[lsm_commit_probe] stage=validate      mean=     2.308 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5121.600 us  share= 99.0 %
+[lsm_commit_probe] total mean=5173.106 us
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 52.4s.
+Benchmarking lsm_commit_probe/single_writer_1put_per_commit: Collecting 10 samples in estimated 52.394 s (10 iterations)
+[lsm_commit_probe] stage=apply         mean=     4.728 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.204 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  5005.860 us  share= 96.0 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.295 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    62.496 us  share=  1.2 %
+[lsm_commit_probe] stage=linger        mean=     1.104 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.756 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=     9.411 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.210 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5185.274 us  share= 99.5 %
+[lsm_commit_probe] total mean=5213.000 us
+[lsm_commit_probe] stage=apply         mean=     5.575 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.216 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  5018.828 us  share= 95.4 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.312 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    73.903 us  share=  1.4 %
+[lsm_commit_probe] stage=linger        mean=     1.298 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.865 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=    10.918 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.312 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5227.143 us  share= 99.4 %
+[lsm_commit_probe] total mean=5259.304 us
+[lsm_commit_probe] stage=apply         mean=     4.895 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.191 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  4981.015 us  share= 95.9 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.314 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    65.773 us  share=  1.3 %
+[lsm_commit_probe] stage=linger        mean=     1.173 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.787 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=     9.853 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.211 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5165.227 us  share= 99.4 %
+[lsm_commit_probe] total mean=5194.356 us
+[lsm_commit_probe] stage=apply         mean=     4.057 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.158 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  4999.442 us  share= 96.9 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.319 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    60.093 us  share=  1.2 %
+[lsm_commit_probe] stage=linger        mean=     0.930 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.616 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=     7.963 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     0.980 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5135.770 us  share= 99.5 %
+[lsm_commit_probe] total mean=5159.087 us
+[lsm_commit_probe] stage=apply         mean=     5.715 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.186 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  5028.908 us  share= 95.8 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.346 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    70.969 us  share=  1.4 %
+[lsm_commit_probe] stage=linger        mean=     1.391 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.849 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=    11.054 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.366 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5218.785 us  share= 99.4 %
+[lsm_commit_probe] total mean=5252.094 us
+[lsm_commit_probe] stage=apply         mean=     5.353 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.212 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  4972.204 us  share= 95.3 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.328 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    78.216 us  share=  1.5 %
+[lsm_commit_probe] stage=linger        mean=     1.251 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.803 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=    10.340 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.308 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5186.527 us  share= 99.4 %
+[lsm_commit_probe] total mean=5217.657 us
+[lsm_commit_probe] stage=apply         mean=     4.801 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.203 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  4914.894 us  share= 95.4 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.296 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    68.973 us  share=  1.3 %
+[lsm_commit_probe] stage=linger        mean=     1.097 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.759 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=     9.695 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.235 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5120.552 us  share= 99.4 %
+[lsm_commit_probe] total mean=5149.206 us
+[lsm_commit_probe] stage=apply         mean=     5.738 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.202 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  4995.754 us  share= 95.2 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.286 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    70.223 us  share=  1.3 %
+[lsm_commit_probe] stage=linger        mean=     1.333 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.878 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=    11.461 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.432 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5212.229 us  share= 99.4 %
+[lsm_commit_probe] total mean=5245.866 us
+[lsm_commit_probe] stage=apply         mean=     4.943 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.185 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  4960.929 us  share= 95.6 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.345 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    78.062 us  share=  1.5 %
+[lsm_commit_probe] stage=linger        mean=     1.160 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.816 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=     9.934 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.237 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5162.097 us  share= 99.4 %
+[lsm_commit_probe] total mean=5191.746 us
+[lsm_commit_probe] stage=apply         mean=     5.353 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.195 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  5016.468 us  share= 95.8 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.337 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    82.205 us  share=  1.6 %
+[lsm_commit_probe] stage=linger        mean=     1.203 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.779 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=    10.223 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.309 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5205.448 us  share= 99.4 %
+[lsm_commit_probe] total mean=5236.157 us
+Benchmarking lsm_commit_probe/single_writer_1put_per_commit: Analyzing
+lsm_commit_probe/single_writer_1put_per_commit
+                        time:   [5.1968 s 5.2201 s 5.2421 s]
+                        change: [-2.3941% -1.0048% +0.2707%] (p = 0.19 > 0.05)
+                        No change in performance detected.
+
+
+##### Lauf 3/3
+    Finished `bench` profile [optimized] target(s) in 0.20s
+     Running benches/lsm_commit_probe_bench.rs (target/release/deps/lsm_commit_probe_bench-6c122894261d9f4a)
+Gnuplot not found, using plotters backend
+[lsm_commit_probe] Dateisystem=ext4 Messgueltigkeit=gueltig (sofern Medium real) verschluesselt=false
+Benchmarking lsm_commit_probe/single_writer_1put_per_commit
+Benchmarking lsm_commit_probe/single_writer_1put_per_commit: Warming up for 3.0000 s
+[lsm_commit_probe] stage=apply         mean=     7.530 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.364 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  5061.116 us  share= 93.8 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.477 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=   130.743 us  share=  2.4 %
+[lsm_commit_probe] stage=linger        mean=     2.008 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     1.193 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=    17.200 us  share=  0.3 %
+[lsm_commit_probe] stage=validate      mean=     2.244 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5346.371 us  share= 99.1 %
+[lsm_commit_probe] total mean=5395.501 us
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 54.6s.
+Benchmarking lsm_commit_probe/single_writer_1put_per_commit: Collecting 10 samples in estimated 54.585 s (10 iterations)
+[lsm_commit_probe] stage=apply         mean=     4.831 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.193 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  4968.959 us  share= 95.4 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.371 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    70.943 us  share=  1.4 %
+[lsm_commit_probe] stage=linger        mean=     1.105 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.747 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=     9.522 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.291 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5180.534 us  share= 99.5 %
+[lsm_commit_probe] total mean=5208.904 us
+[lsm_commit_probe] stage=apply         mean=     4.770 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.187 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  4965.611 us  share= 95.8 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.310 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    74.303 us  share=  1.4 %
+[lsm_commit_probe] stage=linger        mean=     1.093 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.701 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=     9.416 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.217 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5157.950 us  share= 99.5 %
+[lsm_commit_probe] total mean=5185.731 us
+[lsm_commit_probe] stage=apply         mean=     5.432 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.186 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  5094.727 us  share= 96.4 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.353 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    63.447 us  share=  1.2 %
+[lsm_commit_probe] stage=linger        mean=     1.196 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.757 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=    10.118 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.252 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5256.193 us  share= 99.4 %
+[lsm_commit_probe] total mean=5286.464 us
+[lsm_commit_probe] stage=apply         mean=     4.715 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.164 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  4999.480 us  share= 96.0 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.305 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    69.979 us  share=  1.3 %
+[lsm_commit_probe] stage=linger        mean=     1.050 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.686 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=     9.077 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.181 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5178.638 us  share= 99.5 %
+[lsm_commit_probe] total mean=5205.696 us
+[lsm_commit_probe] stage=apply         mean=     4.542 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.162 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  4890.283 us  share= 96.2 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.262 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    73.566 us  share=  1.4 %
+[lsm_commit_probe] stage=linger        mean=     1.025 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.672 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=     8.692 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.135 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5056.144 us  share= 99.5 %
+[lsm_commit_probe] total mean=5082.103 us
+[lsm_commit_probe] stage=apply         mean=     5.521 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.198 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  5200.729 us  share= 96.0 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.296 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    69.619 us  share=  1.3 %
+[lsm_commit_probe] stage=linger        mean=     1.309 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.797 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=    10.672 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.362 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5384.625 us  share= 99.4 %
+[lsm_commit_probe] total mean=5416.345 us
+[lsm_commit_probe] stage=apply         mean=     4.786 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.190 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  4911.491 us  share= 95.3 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.282 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    58.411 us  share=  1.1 %
+[lsm_commit_probe] stage=linger        mean=     1.126 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.721 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=     9.485 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.279 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5126.085 us  share= 99.5 %
+[lsm_commit_probe] total mean=5154.178 us
+[lsm_commit_probe] stage=apply         mean=     5.711 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.207 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  4984.399 us  share= 95.3 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.320 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    74.521 us  share=  1.4 %
+[lsm_commit_probe] stage=linger        mean=     1.257 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.850 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=    10.741 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.410 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5196.676 us  share= 99.4 %
+[lsm_commit_probe] total mean=5228.795 us
+[lsm_commit_probe] stage=apply         mean=     3.728 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.172 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  4806.252 us  share= 94.9 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.231 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    72.808 us  share=  1.4 %
+[lsm_commit_probe] stage=linger        mean=     0.911 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.616 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=     7.793 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.095 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5042.398 us  share= 99.5 %
+[lsm_commit_probe] total mean=5065.471 us
+[lsm_commit_probe] stage=apply         mean=     5.168 us  share=  0.1 %
+[lsm_commit_probe] stage=backpressure  mean=     0.198 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_fsync mean=  4861.592 us  share= 95.2 %
+[lsm_commit_probe] stage=flusher_window_wait mean=     0.330 us  share=  0.0 %
+[lsm_commit_probe] stage=flusher_write mean=    69.311 us  share=  1.4 %
+[lsm_commit_probe] stage=linger        mean=     1.166 us  share=  0.0 %
+[lsm_commit_probe] stage=mutex_wait    mean=     0.768 us  share=  0.0 %
+[lsm_commit_probe] stage=prepare       mean=    10.023 us  share=  0.2 %
+[lsm_commit_probe] stage=validate      mean=     1.476 us  share=  0.0 %
+[lsm_commit_probe] stage=wal_ack       mean=  5078.407 us  share= 99.4 %
+[lsm_commit_probe] total mean=5108.484 us
+Benchmarking lsm_commit_probe/single_writer_1put_per_commit: Analyzing
+lsm_commit_probe/single_writer_1put_per_commit
+                        time:   [5.1443 s 5.2020 s 5.2677 s]
+                        change: [-1.4944% -0.3463% +0.8674%] (p = 0.62 > 0.05)
+                        No change in performance detected.
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+

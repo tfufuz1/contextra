@@ -1,0 +1,2075 @@
+$ cargo bench -p contextra-simd --bench simd_bench --locked --
+# cwd=/home/freddy/Projekte/contextra
+# env+={'CRITERION_HOME': '/home/freddy/Projekte/contextra/evidence/audit-20261207T025943Z-357fd4207/criterion'}
+# wiederholungen=3
+
+
+##### Lauf 1/3
+   Compiling syn v2.0.119
+   Compiling zerocopy-derive v0.8.56
+   Compiling syn v3.0.4
+   Compiling zerocopy v0.8.56
+   Compiling serde_core v1.0.229
+   Compiling serde v1.0.229
+   Compiling serde_derive v1.0.229
+   Compiling half v2.7.1
+   Compiling serde_json v1.0.151
+   Compiling ciborium-ll v0.2.2
+   Compiling ppv-lite86 v0.2.21
+   Compiling thiserror-impl v2.0.20
+   Compiling thiserror v2.0.20
+   Compiling rand_chacha v0.9.0
+   Compiling ciborium v0.2.2
+   Compiling tinytemplate v1.2.1
+   Compiling contextra-simd v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-simd)
+   Compiling proptest v1.11.0
+   Compiling criterion v0.5.1
+    Finished `bench` profile [optimized] target(s) in 1m 21s
+     Running benches/simd_bench.rs (target/release/deps/simd_bench-ec988e7dd1ca725a)
+Gnuplot not found, using plotters backend
+Benchmarking distance_comparison/euclidean_f32/own_simd/128
+Benchmarking distance_comparison/euclidean_f32/own_simd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/own_simd/128: Collecting 100 samples in estimated 5.0002 s (121M iterations)
+Benchmarking distance_comparison/euclidean_f32/own_simd/128: Analyzing
+distance_comparison/euclidean_f32/own_simd/128
+                        time:   [21.897 ns 22.150 ns 22.351 ns]
+                        thrpt:  [5.7269 Gelem/s 5.7787 Gelem/s 5.8455 Gelem/s]
+Found 4 outliers among 100 measurements (4.00%)
+  2 (2.00%) low severe
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+Benchmarking distance_comparison/euclidean_f32/simsimd/128
+Benchmarking distance_comparison/euclidean_f32/simsimd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/simsimd/128: Collecting 100 samples in estimated 5.0001 s (164M iterations)
+Benchmarking distance_comparison/euclidean_f32/simsimd/128: Analyzing
+distance_comparison/euclidean_f32/simsimd/128
+                        time:   [29.810 ns 30.101 ns 30.343 ns]
+                        thrpt:  [4.2184 Gelem/s 4.2523 Gelem/s 4.2938 Gelem/s]
+Found 14 outliers among 100 measurements (14.00%)
+  11 (11.00%) low severe
+  2 (2.00%) low mild
+  1 (1.00%) high mild
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/128
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/128: Collecting 100 samples in estimated 5.0000 s (71M iterations)
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/128: Analyzing
+distance_comparison/euclidean_f32/scalar_autovec/128
+                        time:   [38.266 ns 38.799 ns 39.482 ns]
+                        thrpt:  [3.2420 Gelem/s 3.2991 Gelem/s 3.3450 Gelem/s]
+Found 16 outliers among 100 measurements (16.00%)
+  16 (16.00%) high severe
+Benchmarking distance_comparison/cosine_f32/own_simd/128
+Benchmarking distance_comparison/cosine_f32/own_simd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/own_simd/128: Collecting 100 samples in estimated 5.0001 s (122M iterations)
+Benchmarking distance_comparison/cosine_f32/own_simd/128: Analyzing
+distance_comparison/cosine_f32/own_simd/128
+                        time:   [39.931 ns 40.377 ns 40.750 ns]
+                        thrpt:  [3.1411 Gelem/s 3.1701 Gelem/s 3.2055 Gelem/s]
+Benchmarking distance_comparison/cosine_f32/simsimd/128
+Benchmarking distance_comparison/cosine_f32/simsimd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/simsimd/128: Collecting 100 samples in estimated 5.0000 s (51M iterations)
+Benchmarking distance_comparison/cosine_f32/simsimd/128: Analyzing
+distance_comparison/cosine_f32/simsimd/128
+                        time:   [45.084 ns 45.134 ns 45.178 ns]
+                        thrpt:  [2.8332 Gelem/s 2.8360 Gelem/s 2.8392 Gelem/s]
+Found 3 outliers among 100 measurements (3.00%)
+  2 (2.00%) low mild
+  1 (1.00%) high mild
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/128
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/128: Collecting 100 samples in estimated 5.0015 s (16M iterations)
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/128: Analyzing
+distance_comparison/cosine_f32/scalar_autovec/128
+                        time:   [123.71 ns 133.33 ns 146.51 ns]
+                        thrpt:  [873.65 Melem/s 960.01 Melem/s 1.0347 Gelem/s]
+Benchmarking distance_comparison/dot_product_f32/own_simd/128
+Benchmarking distance_comparison/dot_product_f32/own_simd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/own_simd/128: Collecting 100 samples in estimated 5.0005 s (38M iterations)
+Benchmarking distance_comparison/dot_product_f32/own_simd/128: Analyzing
+distance_comparison/dot_product_f32/own_simd/128
+                        time:   [17.219 ns 18.266 ns 19.687 ns]
+                        thrpt:  [6.5017 Gelem/s 7.0074 Gelem/s 7.4336 Gelem/s]
+Benchmarking distance_comparison/dot_product_f32/simsimd/128
+Benchmarking distance_comparison/dot_product_f32/simsimd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/simsimd/128: Collecting 100 samples in estimated 5.0001 s (208M iterations)
+Benchmarking distance_comparison/dot_product_f32/simsimd/128: Analyzing
+distance_comparison/dot_product_f32/simsimd/128
+                        time:   [24.749 ns 24.778 ns 24.805 ns]
+                        thrpt:  [5.1602 Gelem/s 5.1658 Gelem/s 5.1719 Gelem/s]
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/128
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/128: Collecting 100 samples in estimated 5.0001 s (75M iterations)
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/128: Analyzing
+distance_comparison/dot_product_f32/scalar_autovec/128
+                        time:   [33.545 ns 33.584 ns 33.618 ns]
+                        thrpt:  [3.8075 Gelem/s 3.8114 Gelem/s 3.8158 Gelem/s]
+Found 11 outliers among 100 measurements (11.00%)
+  3 (3.00%) low severe
+  8 (8.00%) low mild
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/128
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/128: Collecting 100 samples in estimated 5.0001 s (127M iterations)
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/128: Analyzing
+distance_comparison/cosine_f32_bytes/own_simd/128
+                        time:   [40.479 ns 40.498 ns 40.520 ns]
+                        thrpt:  [3.1590 Gelem/s 3.1606 Gelem/s 3.1621 Gelem/s]
+Found 4 outliers among 100 measurements (4.00%)
+  1 (1.00%) low mild
+  3 (3.00%) high mild
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/128
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/128: Collecting 100 samples in estimated 5.0000 s (216M iterations)
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/128: Analyzing
+distance_comparison/euclidean_f32_bytes/own_simd/128
+                        time:   [22.231 ns 22.472 ns 22.689 ns]
+                        thrpt:  [5.6414 Gelem/s 5.6959 Gelem/s 5.7576 Gelem/s]
+Found 21 outliers among 100 measurements (21.00%)
+  16 (16.00%) low severe
+  1 (1.00%) low mild
+  3 (3.00%) high mild
+  1 (1.00%) high severe
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/128
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/128: Collecting 100 samples in estimated 5.0001 s (156M iterations)
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/128: Analyzing
+distance_comparison/dot_product_f32_bytes/own_simd/128
+                        time:   [20.219 ns 21.749 ns 23.847 ns]
+                        thrpt:  [5.3676 Gelem/s 5.8853 Gelem/s 6.3306 Gelem/s]
+Benchmarking distance_comparison/dot_product_u8/own_simd/128
+Benchmarking distance_comparison/dot_product_u8/own_simd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_u8/own_simd/128: Collecting 100 samples in estimated 5.0004 s (50M iterations)
+Benchmarking distance_comparison/dot_product_u8/own_simd/128: Analyzing
+distance_comparison/dot_product_u8/own_simd/128
+                        time:   [35.777 ns 44.699 ns 55.580 ns]
+                        thrpt:  [2.3030 Gelem/s 2.8636 Gelem/s 3.5777 Gelem/s]
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/128
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/128: Collecting 100 samples in estimated 5.0001 s (333M iterations)
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/128: Analyzing
+distance_comparison/euclidean_sq_u8/own_simd/128
+                        time:   [14.851 ns 14.894 ns 14.927 ns]
+                        thrpt:  [8.5753 Gelem/s 8.5938 Gelem/s 8.6190 Gelem/s]
+Found 11 outliers among 100 measurements (11.00%)
+  6 (6.00%) low severe
+  2 (2.00%) low mild
+  3 (3.00%) high mild
+Benchmarking distance_comparison/euclidean_f32/own_simd/384
+Benchmarking distance_comparison/euclidean_f32/own_simd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/own_simd/384: Collecting 100 samples in estimated 5.0002 s (102M iterations)
+Benchmarking distance_comparison/euclidean_f32/own_simd/384: Analyzing
+distance_comparison/euclidean_f32/own_simd/384
+                        time:   [48.136 ns 48.170 ns 48.209 ns]
+                        thrpt:  [7.9654 Gelem/s 7.9717 Gelem/s 7.9773 Gelem/s]
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking distance_comparison/euclidean_f32/simsimd/384
+Benchmarking distance_comparison/euclidean_f32/simsimd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/simsimd/384: Collecting 100 samples in estimated 5.0003 s (61M iterations)
+Benchmarking distance_comparison/euclidean_f32/simsimd/384: Analyzing
+distance_comparison/euclidean_f32/simsimd/384
+                        time:   [77.988 ns 79.321 ns 80.529 ns]
+                        thrpt:  [4.7685 Gelem/s 4.8411 Gelem/s 4.9238 Gelem/s]
+Found 18 outliers among 100 measurements (18.00%)
+  17 (17.00%) low severe
+  1 (1.00%) low mild
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/384
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/384: Collecting 100 samples in estimated 5.0001 s (45M iterations)
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/384: Analyzing
+distance_comparison/euclidean_f32/scalar_autovec/384
+                        time:   [110.06 ns 110.14 ns 110.23 ns]
+                        thrpt:  [3.4838 Gelem/s 3.4864 Gelem/s 3.4891 Gelem/s]
+Found 8 outliers among 100 measurements (8.00%)
+  2 (2.00%) low mild
+  4 (4.00%) high mild
+  2 (2.00%) high severe
+Benchmarking distance_comparison/cosine_f32/own_simd/384
+Benchmarking distance_comparison/cosine_f32/own_simd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/own_simd/384: Collecting 100 samples in estimated 5.0002 s (64M iterations)
+Benchmarking distance_comparison/cosine_f32/own_simd/384: Analyzing
+distance_comparison/cosine_f32/own_simd/384
+                        time:   [75.180 ns 75.996 ns 76.800 ns]
+                        thrpt:  [5.0000 Gelem/s 5.0529 Gelem/s 5.1077 Gelem/s]
+Found 9 outliers among 100 measurements (9.00%)
+  8 (8.00%) low severe
+  1 (1.00%) low mild
+Benchmarking distance_comparison/cosine_f32/simsimd/384
+Benchmarking distance_comparison/cosine_f32/simsimd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/simsimd/384: Collecting 100 samples in estimated 5.0002 s (49M iterations)
+Benchmarking distance_comparison/cosine_f32/simsimd/384: Analyzing
+distance_comparison/cosine_f32/simsimd/384
+                        time:   [96.681 ns 97.726 ns 98.850 ns]
+                        thrpt:  [3.8847 Gelem/s 3.9294 Gelem/s 3.9718 Gelem/s]
+Found 16 outliers among 100 measurements (16.00%)
+  14 (14.00%) low severe
+  2 (2.00%) high mild
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/384
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/384: Collecting 100 samples in estimated 5.0018 s (6.7M iterations)
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/384: Analyzing
+distance_comparison/cosine_f32/scalar_autovec/384
+                        time:   [310.80 ns 311.66 ns 312.41 ns]
+                        thrpt:  [1.2292 Gelem/s 1.2321 Gelem/s 1.2355 Gelem/s]
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) low mild
+Benchmarking distance_comparison/dot_product_f32/own_simd/384
+Benchmarking distance_comparison/dot_product_f32/own_simd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/own_simd/384: Collecting 100 samples in estimated 5.0000 s (122M iterations)
+Benchmarking distance_comparison/dot_product_f32/own_simd/384: Analyzing
+distance_comparison/dot_product_f32/own_simd/384
+                        time:   [41.101 ns 41.179 ns 41.252 ns]
+                        thrpt:  [9.3086 Gelem/s 9.3251 Gelem/s 9.3428 Gelem/s]
+Found 9 outliers among 100 measurements (9.00%)
+  9 (9.00%) low mild
+Benchmarking distance_comparison/dot_product_f32/simsimd/384
+Benchmarking distance_comparison/dot_product_f32/simsimd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/simsimd/384: Collecting 100 samples in estimated 5.0002 s (71M iterations)
+Benchmarking distance_comparison/dot_product_f32/simsimd/384: Analyzing
+distance_comparison/dot_product_f32/simsimd/384
+                        time:   [70.129 ns 70.153 ns 70.177 ns]
+                        thrpt:  [5.4719 Gelem/s 5.4738 Gelem/s 5.4756 Gelem/s]
+Found 4 outliers among 100 measurements (4.00%)
+  2 (2.00%) low severe
+  2 (2.00%) high mild
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/384
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/384: Collecting 100 samples in estimated 5.0007 s (24M iterations)
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/384: Analyzing
+distance_comparison/dot_product_f32/scalar_autovec/384
+                        time:   [97.176 ns 98.225 ns 99.305 ns]
+                        thrpt:  [3.8669 Gelem/s 3.9094 Gelem/s 3.9516 Gelem/s]
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) low mild
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/384
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/384: Collecting 100 samples in estimated 5.0023 s (9.1M iterations)
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/384: Analyzing
+distance_comparison/cosine_f32_bytes/own_simd/384
+                        time:   [72.211 ns 73.691 ns 75.680 ns]
+                        thrpt:  [5.0740 Gelem/s 5.2109 Gelem/s 5.3177 Gelem/s]
+Found 30 outliers among 100 measurements (30.00%)
+  9 (9.00%) low mild
+  21 (21.00%) high severe
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/384
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/384: Collecting 100 samples in estimated 5.0002 s (103M iterations)
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/384: Analyzing
+distance_comparison/euclidean_f32_bytes/own_simd/384
+                        time:   [48.497 ns 48.604 ns 48.688 ns]
+                        thrpt:  [7.8870 Gelem/s 7.9005 Gelem/s 7.9180 Gelem/s]
+Found 9 outliers among 100 measurements (9.00%)
+  2 (2.00%) low severe
+  1 (1.00%) low mild
+  4 (4.00%) high mild
+  2 (2.00%) high severe
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/384
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/384: Collecting 100 samples in estimated 5.0001 s (122M iterations)
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/384: Analyzing
+distance_comparison/dot_product_f32_bytes/own_simd/384
+                        time:   [40.480 ns 40.528 ns 40.586 ns]
+                        thrpt:  [9.4613 Gelem/s 9.4749 Gelem/s 9.4861 Gelem/s]
+Found 4 outliers among 100 measurements (4.00%)
+  4 (4.00%) high mild
+Benchmarking distance_comparison/dot_product_u8/own_simd/384
+Benchmarking distance_comparison/dot_product_u8/own_simd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_u8/own_simd/384: Collecting 100 samples in estimated 5.0001 s (156M iterations)
+Benchmarking distance_comparison/dot_product_u8/own_simd/384: Analyzing
+distance_comparison/dot_product_u8/own_simd/384
+                        time:   [31.716 ns 31.756 ns 31.802 ns]
+                        thrpt:  [12.075 Gelem/s 12.092 Gelem/s 12.107 Gelem/s]
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/384
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/384: Collecting 100 samples in estimated 5.0002 s (141M iterations)
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/384: Analyzing
+distance_comparison/euclidean_sq_u8/own_simd/384
+                        time:   [33.574 ns 33.979 ns 34.423 ns]
+                        thrpt:  [11.155 Gelem/s 11.301 Gelem/s 11.438 Gelem/s]
+Found 14 outliers among 100 measurements (14.00%)
+  13 (13.00%) low severe
+  1 (1.00%) high mild
+Benchmarking distance_comparison/euclidean_f32/own_simd/768
+Benchmarking distance_comparison/euclidean_f32/own_simd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/own_simd/768: Collecting 100 samples in estimated 5.0001 s (60M iterations)
+Benchmarking distance_comparison/euclidean_f32/own_simd/768: Analyzing
+distance_comparison/euclidean_f32/own_simd/768
+                        time:   [84.693 ns 84.819 ns 84.949 ns]
+                        thrpt:  [9.0407 Gelem/s 9.0546 Gelem/s 9.0681 Gelem/s]
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) low mild
+Benchmarking distance_comparison/euclidean_f32/simsimd/768
+Benchmarking distance_comparison/euclidean_f32/simsimd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/simsimd/768: Collecting 100 samples in estimated 5.0006 s (31M iterations)
+Benchmarking distance_comparison/euclidean_f32/simsimd/768: Analyzing
+distance_comparison/euclidean_f32/simsimd/768
+                        time:   [156.81 ns 157.69 ns 158.65 ns]
+                        thrpt:  [4.8408 Gelem/s 4.8704 Gelem/s 4.8975 Gelem/s]
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) low mild
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/768
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/768: Collecting 100 samples in estimated 5.0000 s (23M iterations)
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/768: Analyzing
+distance_comparison/euclidean_f32/scalar_autovec/768
+                        time:   [206.45 ns 209.08 ns 211.61 ns]
+                        thrpt:  [3.6294 Gelem/s 3.6732 Gelem/s 3.7200 Gelem/s]
+Found 11 outliers among 100 measurements (11.00%)
+  11 (11.00%) low severe
+Benchmarking distance_comparison/cosine_f32/own_simd/768
+Benchmarking distance_comparison/cosine_f32/own_simd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/own_simd/768: Collecting 100 samples in estimated 5.0005 s (37M iterations)
+Benchmarking distance_comparison/cosine_f32/own_simd/768: Analyzing
+distance_comparison/cosine_f32/own_simd/768
+                        time:   [134.02 ns 134.88 ns 135.56 ns]
+                        thrpt:  [5.6653 Gelem/s 5.6940 Gelem/s 5.7307 Gelem/s]
+Found 10 outliers among 100 measurements (10.00%)
+  4 (4.00%) low severe
+  1 (1.00%) low mild
+  3 (3.00%) high mild
+  2 (2.00%) high severe
+Benchmarking distance_comparison/cosine_f32/simsimd/768
+Benchmarking distance_comparison/cosine_f32/simsimd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/simsimd/768: Collecting 100 samples in estimated 5.0009 s (27M iterations)
+Benchmarking distance_comparison/cosine_f32/simsimd/768: Analyzing
+distance_comparison/cosine_f32/simsimd/768
+                        time:   [182.56 ns 182.69 ns 182.83 ns]
+                        thrpt:  [4.2005 Gelem/s 4.2039 Gelem/s 4.2067 Gelem/s]
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/768
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/768: Collecting 100 samples in estimated 5.0032 s (7.7M iterations)
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/768: Analyzing
+distance_comparison/cosine_f32/scalar_autovec/768
+                        time:   [615.45 ns 620.07 ns 624.22 ns]
+                        thrpt:  [1.2303 Gelem/s 1.2386 Gelem/s 1.2479 Gelem/s]
+Found 27 outliers among 100 measurements (27.00%)
+  16 (16.00%) low severe
+  5 (5.00%) low mild
+  5 (5.00%) high mild
+  1 (1.00%) high severe
+Benchmarking distance_comparison/dot_product_f32/own_simd/768
+Benchmarking distance_comparison/dot_product_f32/own_simd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/own_simd/768: Collecting 100 samples in estimated 5.0001 s (66M iterations)
+Benchmarking distance_comparison/dot_product_f32/own_simd/768: Analyzing
+distance_comparison/dot_product_f32/own_simd/768
+                        time:   [74.104 ns 74.529 ns 74.856 ns]
+                        thrpt:  [10.260 Gelem/s 10.305 Gelem/s 10.364 Gelem/s]
+Benchmarking distance_comparison/dot_product_f32/simsimd/768
+Benchmarking distance_comparison/dot_product_f32/simsimd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/simsimd/768: Collecting 100 samples in estimated 5.0007 s (35M iterations)
+Benchmarking distance_comparison/dot_product_f32/simsimd/768: Analyzing
+distance_comparison/dot_product_f32/simsimd/768
+                        time:   [144.82 ns 144.91 ns 145.01 ns]
+                        thrpt:  [5.2963 Gelem/s 5.2999 Gelem/s 5.3033 Gelem/s]
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/768
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/768: Collecting 100 samples in estimated 5.0007 s (24M iterations)
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/768: Analyzing
+distance_comparison/dot_product_f32/scalar_autovec/768
+                        time:   [208.14 ns 208.26 ns 208.40 ns]
+                        thrpt:  [3.6853 Gelem/s 3.6876 Gelem/s 3.6897 Gelem/s]
+Found 5 outliers among 100 measurements (5.00%)
+  4 (4.00%) high mild
+  1 (1.00%) high severe
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/768
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/768: Collecting 100 samples in estimated 5.0004 s (37M iterations)
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/768: Analyzing
+distance_comparison/cosine_f32_bytes/own_simd/768
+                        time:   [129.62 ns 131.28 ns 132.92 ns]
+                        thrpt:  [5.7778 Gelem/s 5.8501 Gelem/s 5.9251 Gelem/s]
+Found 14 outliers among 100 measurements (14.00%)
+  8 (8.00%) low severe
+  2 (2.00%) low mild
+  1 (1.00%) high mild
+  3 (3.00%) high severe
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/768
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/768: Collecting 100 samples in estimated 5.0009 s (26M iterations)
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/768: Analyzing
+distance_comparison/euclidean_f32_bytes/own_simd/768
+                        time:   [85.677 ns 89.028 ns 93.666 ns]
+                        thrpt:  [8.1994 Gelem/s 8.6265 Gelem/s 8.9639 Gelem/s]
+Found 33 outliers among 100 measurements (33.00%)
+  8 (8.00%) low severe
+  1 (1.00%) low mild
+  24 (24.00%) high severe
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/768
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/768: Collecting 100 samples in estimated 5.0004 s (68M iterations)
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/768: Analyzing
+distance_comparison/dot_product_f32_bytes/own_simd/768
+                        time:   [70.797 ns 71.912 ns 72.903 ns]
+                        thrpt:  [10.535 Gelem/s 10.680 Gelem/s 10.848 Gelem/s]
+Found 5 outliers among 100 measurements (5.00%)
+  5 (5.00%) low mild
+Benchmarking distance_comparison/dot_product_u8/own_simd/768
+Benchmarking distance_comparison/dot_product_u8/own_simd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_u8/own_simd/768: Collecting 100 samples in estimated 5.0000 s (86M iterations)
+Benchmarking distance_comparison/dot_product_u8/own_simd/768: Analyzing
+distance_comparison/dot_product_u8/own_simd/768
+                        time:   [55.948 ns 56.378 ns 56.729 ns]
+                        thrpt:  [13.538 Gelem/s 13.622 Gelem/s 13.727 Gelem/s]
+Found 5 outliers among 100 measurements (5.00%)
+  5 (5.00%) low severe
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/768
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/768: Collecting 100 samples in estimated 5.0002 s (76M iterations)
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/768: Analyzing
+distance_comparison/euclidean_sq_u8/own_simd/768
+                        time:   [63.631 ns 63.782 ns 63.930 ns]
+                        thrpt:  [12.013 Gelem/s 12.041 Gelem/s 12.070 Gelem/s]
+Found 3 outliers among 100 measurements (3.00%)
+  1 (1.00%) low mild
+  2 (2.00%) high mild
+Benchmarking distance_comparison/euclidean_f32/own_simd/1024
+Benchmarking distance_comparison/euclidean_f32/own_simd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/own_simd/1024: Collecting 100 samples in estimated 5.0003 s (46M iterations)
+Benchmarking distance_comparison/euclidean_f32/own_simd/1024: Analyzing
+distance_comparison/euclidean_f32/own_simd/1024
+                        time:   [159.33 ns 204.78 ns 259.21 ns]
+                        thrpt:  [3.9505 Gelem/s 5.0006 Gelem/s 6.4269 Gelem/s]
+Found 16 outliers among 100 measurements (16.00%)
+  16 (16.00%) high severe
+Benchmarking distance_comparison/euclidean_f32/simsimd/1024
+Benchmarking distance_comparison/euclidean_f32/simsimd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/simsimd/1024: Collecting 100 samples in estimated 5.0007 s (24M iterations)
+Benchmarking distance_comparison/euclidean_f32/simsimd/1024: Analyzing
+distance_comparison/euclidean_f32/simsimd/1024
+                        time:   [202.80 ns 203.64 ns 204.32 ns]
+                        thrpt:  [5.0117 Gelem/s 5.0285 Gelem/s 5.0493 Gelem/s]
+Found 19 outliers among 100 measurements (19.00%)
+  12 (12.00%) low severe
+  4 (4.00%) low mild
+  3 (3.00%) high mild
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/1024
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/1024: Collecting 100 samples in estimated 5.0014 s (18M iterations)
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/1024: Analyzing
+distance_comparison/euclidean_f32/scalar_autovec/1024
+                        time:   [281.55 ns 281.73 ns 281.92 ns]
+                        thrpt:  [3.6322 Gelem/s 3.6347 Gelem/s 3.6371 Gelem/s]
+Found 2 outliers among 100 measurements (2.00%)
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+Benchmarking distance_comparison/cosine_f32/own_simd/1024
+Benchmarking distance_comparison/cosine_f32/own_simd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/own_simd/1024: Collecting 100 samples in estimated 5.0013 s (17M iterations)
+Benchmarking distance_comparison/cosine_f32/own_simd/1024: Analyzing
+distance_comparison/cosine_f32/own_simd/1024
+                        time:   [154.53 ns 157.23 ns 159.93 ns]
+                        thrpt:  [6.4028 Gelem/s 6.5130 Gelem/s 6.6266 Gelem/s]
+Benchmarking distance_comparison/cosine_f32/simsimd/1024
+Benchmarking distance_comparison/cosine_f32/simsimd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/simsimd/1024: Collecting 100 samples in estimated 5.0022 s (11M iterations)
+Benchmarking distance_comparison/cosine_f32/simsimd/1024: Analyzing
+distance_comparison/cosine_f32/simsimd/1024
+                        time:   [228.83 ns 229.02 ns 229.20 ns]
+                        thrpt:  [4.4677 Gelem/s 4.4712 Gelem/s 4.4749 Gelem/s]
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/1024
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/1024: Collecting 100 samples in estimated 5.0018 s (6.1M iterations)
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/1024: Analyzing
+distance_comparison/cosine_f32/scalar_autovec/1024
+                        time:   [817.01 ns 817.63 ns 818.22 ns]
+                        thrpt:  [1.2515 Gelem/s 1.2524 Gelem/s 1.2534 Gelem/s]
+Found 4 outliers among 100 measurements (4.00%)
+  1 (1.00%) low mild
+  2 (2.00%) high mild
+  1 (1.00%) high severe
+Benchmarking distance_comparison/dot_product_f32/own_simd/1024
+Benchmarking distance_comparison/dot_product_f32/own_simd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/own_simd/1024: Collecting 100 samples in estimated 5.0007 s (25M iterations)
+Benchmarking distance_comparison/dot_product_f32/own_simd/1024: Analyzing
+distance_comparison/dot_product_f32/own_simd/1024
+                        time:   [93.115 ns 93.276 ns 93.410 ns]
+                        thrpt:  [10.962 Gelem/s 10.978 Gelem/s 10.997 Gelem/s]
+Benchmarking distance_comparison/dot_product_f32/simsimd/1024
+Benchmarking distance_comparison/dot_product_f32/simsimd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/simsimd/1024: Collecting 100 samples in estimated 5.0007 s (3.2M iterations)
+Benchmarking distance_comparison/dot_product_f32/simsimd/1024: Analyzing
+distance_comparison/dot_product_f32/simsimd/1024
+                        time:   [284.56 ns 344.24 ns 423.07 ns]
+                        thrpt:  [2.4204 Gelem/s 2.9747 Gelem/s 3.5986 Gelem/s]
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/1024
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/1024: Collecting 100 samples in estimated 5.0005 s (19M iterations)
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/1024: Analyzing
+distance_comparison/dot_product_f32/scalar_autovec/1024
+                        time:   [270.79 ns 270.91 ns 271.02 ns]
+                        thrpt:  [3.7783 Gelem/s 3.7799 Gelem/s 3.7815 Gelem/s]
+Found 2 outliers among 100 measurements (2.00%)
+  1 (1.00%) low severe
+  1 (1.00%) low mild
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/1024
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/1024: Collecting 100 samples in estimated 5.0003 s (30M iterations)
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/1024: Analyzing
+distance_comparison/cosine_f32_bytes/own_simd/1024
+                        time:   [168.60 ns 168.79 ns 169.00 ns]
+                        thrpt:  [6.0592 Gelem/s 6.0668 Gelem/s 6.0736 Gelem/s]
+Found 4 outliers among 100 measurements (4.00%)
+  4 (4.00%) high mild
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/1024
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/1024: Collecting 100 samples in estimated 5.0002 s (45M iterations)
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/1024: Analyzing
+distance_comparison/euclidean_f32_bytes/own_simd/1024
+                        time:   [108.54 ns 108.76 ns 108.97 ns]
+                        thrpt:  [9.3975 Gelem/s 9.4153 Gelem/s 9.4340 Gelem/s]
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/1024
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/1024: Collecting 100 samples in estimated 5.0003 s (51M iterations)
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/1024: Analyzing
+distance_comparison/dot_product_f32_bytes/own_simd/1024
+                        time:   [96.424 ns 96.498 ns 96.576 ns]
+                        thrpt:  [10.603 Gelem/s 10.612 Gelem/s 10.620 Gelem/s]
+Benchmarking distance_comparison/dot_product_u8/own_simd/1024
+Benchmarking distance_comparison/dot_product_u8/own_simd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_u8/own_simd/1024: Collecting 100 samples in estimated 5.0001 s (30M iterations)
+Benchmarking distance_comparison/dot_product_u8/own_simd/1024: Analyzing
+distance_comparison/dot_product_u8/own_simd/1024
+                        time:   [71.797 ns 73.031 ns 74.735 ns]
+                        thrpt:  [13.702 Gelem/s 14.021 Gelem/s 14.263 Gelem/s]
+Found 36 outliers among 100 measurements (36.00%)
+  10 (10.00%) low severe
+  8 (8.00%) low mild
+  18 (18.00%) high severe
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/1024
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/1024: Collecting 100 samples in estimated 5.0000 s (60M iterations)
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/1024: Analyzing
+distance_comparison/euclidean_sq_u8/own_simd/1024
+                        time:   [114.36 ns 143.20 ns 179.08 ns]
+                        thrpt:  [5.7180 Gelem/s 7.1510 Gelem/s 8.9541 Gelem/s]
+Found 20 outliers among 100 measurements (20.00%)
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+  18 (18.00%) high severe
+
+
+##### Lauf 2/3
+    Finished `bench` profile [optimized] target(s) in 0.24s
+     Running benches/simd_bench.rs (target/release/deps/simd_bench-ec988e7dd1ca725a)
+Gnuplot not found, using plotters backend
+Benchmarking distance_comparison/euclidean_f32/own_simd/128
+Benchmarking distance_comparison/euclidean_f32/own_simd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/own_simd/128: Collecting 100 samples in estimated 5.0001 s (228M iterations)
+Benchmarking distance_comparison/euclidean_f32/own_simd/128: Analyzing
+distance_comparison/euclidean_f32/own_simd/128
+                        time:   [21.542 ns 21.696 ns 21.815 ns]
+                        thrpt:  [5.8676 Gelem/s 5.8998 Gelem/s 5.9420 Gelem/s]
+                 change:
+                        time:   [-5.7537% -4.8387% -3.7652%] (p = 0.00 < 0.05)
+                        thrpt:  [+3.9125% +5.0848% +6.1049%]
+                        Performance has improved.
+Benchmarking distance_comparison/euclidean_f32/simsimd/128
+Benchmarking distance_comparison/euclidean_f32/simsimd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/simsimd/128: Collecting 100 samples in estimated 5.0001 s (168M iterations)
+Benchmarking distance_comparison/euclidean_f32/simsimd/128: Analyzing
+distance_comparison/euclidean_f32/simsimd/128
+                        time:   [29.441 ns 29.478 ns 29.506 ns]
+                        thrpt:  [4.3381 Gelem/s 4.3422 Gelem/s 4.3476 Gelem/s]
+                 change:
+                        time:   [-5.0646% -4.4094% -3.7574%] (p = 0.00 < 0.05)
+                        thrpt:  [+3.9041% +4.6128% +5.3348%]
+                        Performance has improved.
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/128
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/128: Collecting 100 samples in estimated 5.0002 s (129M iterations)
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/128: Analyzing
+distance_comparison/euclidean_f32/scalar_autovec/128
+                        time:   [39.162 ns 39.183 ns 39.207 ns]
+                        thrpt:  [3.2648 Gelem/s 3.2667 Gelem/s 3.2685 Gelem/s]
+                 change:
+                        time:   [-56.688% -46.312% -30.687%] (p = 0.00 < 0.05)
+                        thrpt:  [+44.274% +86.262% +130.88%]
+                        Performance has improved.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking distance_comparison/cosine_f32/own_simd/128
+Benchmarking distance_comparison/cosine_f32/own_simd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/own_simd/128: Collecting 100 samples in estimated 5.0002 s (121M iterations)
+Benchmarking distance_comparison/cosine_f32/own_simd/128: Analyzing
+distance_comparison/cosine_f32/own_simd/128
+                        time:   [41.008 ns 41.029 ns 41.051 ns]
+                        thrpt:  [3.1181 Gelem/s 3.1197 Gelem/s 3.1214 Gelem/s]
+                 change:
+                        time:   [+2.1070% +3.1226% +4.1912%] (p = 0.00 < 0.05)
+                        thrpt:  [-4.0226% -3.0281% -2.0635%]
+                        Performance has regressed.
+Found 4 outliers among 100 measurements (4.00%)
+  1 (1.00%) low mild
+  2 (2.00%) high mild
+  1 (1.00%) high severe
+Benchmarking distance_comparison/cosine_f32/simsimd/128
+Benchmarking distance_comparison/cosine_f32/simsimd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/simsimd/128: Collecting 100 samples in estimated 5.0004 s (52M iterations)
+Benchmarking distance_comparison/cosine_f32/simsimd/128: Analyzing
+distance_comparison/cosine_f32/simsimd/128
+                        time:   [42.667 ns 43.062 ns 43.436 ns]
+                        thrpt:  [2.9469 Gelem/s 2.9724 Gelem/s 3.0000 Gelem/s]
+                 change:
+                        time:   [-4.0540% -3.3674% -2.6700%] (p = 0.00 < 0.05)
+                        thrpt:  [+2.7432% +3.4847% +4.2253%]
+                        Performance has improved.
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/128
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/128: Collecting 100 samples in estimated 5.0006 s (43M iterations)
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/128: Analyzing
+distance_comparison/cosine_f32/scalar_autovec/128
+                        time:   [147.62 ns 177.75 ns 216.33 ns]
+                        thrpt:  [591.69 Melem/s 720.11 Melem/s 867.12 Melem/s]
+                 change:
+                        time:   [-48.470% -30.490% -7.1520%] (p = 0.02 < 0.05)
+                        thrpt:  [+7.7029% +43.864% +94.063%]
+                        Performance has improved.
+Found 20 outliers among 100 measurements (20.00%)
+  1 (1.00%) low severe
+  2 (2.00%) low mild
+  17 (17.00%) high severe
+Benchmarking distance_comparison/dot_product_f32/own_simd/128
+Benchmarking distance_comparison/dot_product_f32/own_simd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/own_simd/128: Collecting 100 samples in estimated 5.0000 s (276M iterations)
+Benchmarking distance_comparison/dot_product_f32/own_simd/128: Analyzing
+distance_comparison/dot_product_f32/own_simd/128
+                        time:   [17.952 ns 17.984 ns 18.018 ns]
+                        thrpt:  [7.1040 Gelem/s 7.1175 Gelem/s 7.1302 Gelem/s]
+                 change:
+                        time:   [-68.069% -61.119% -50.929%] (p = 0.00 < 0.05)
+                        thrpt:  [+103.78% +157.19% +213.18%]
+                        Performance has improved.
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) high mild
+Benchmarking distance_comparison/dot_product_f32/simsimd/128
+Benchmarking distance_comparison/dot_product_f32/simsimd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/simsimd/128: Collecting 100 samples in estimated 5.0001 s (200M iterations)
+Benchmarking distance_comparison/dot_product_f32/simsimd/128: Analyzing
+distance_comparison/dot_product_f32/simsimd/128
+                        time:   [24.487 ns 24.565 ns 24.630 ns]
+                        thrpt:  [5.1968 Gelem/s 5.2106 Gelem/s 5.2273 Gelem/s]
+                 change:
+                        time:   [-3.4998% -2.7958% -2.1722%] (p = 0.00 < 0.05)
+                        thrpt:  [+2.2205% +2.8762% +3.6267%]
+                        Performance has improved.
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/128
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/128: Collecting 100 samples in estimated 5.0003 s (87M iterations)
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/128: Analyzing
+distance_comparison/dot_product_f32/scalar_autovec/128
+                        time:   [35.190 ns 36.668 ns 38.709 ns]
+                        thrpt:  [3.3067 Gelem/s 3.4908 Gelem/s 3.6374 Gelem/s]
+                 change:
+                        time:   [+100.44% +150.96% +203.46%] (p = 0.00 < 0.05)
+                        thrpt:  [-67.047% -60.153% -50.110%]
+                        Performance has regressed.
+Found 30 outliers among 100 measurements (30.00%)
+  1 (1.00%) low severe
+  4 (4.00%) low mild
+  1 (1.00%) high mild
+  24 (24.00%) high severe
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/128
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/128: Collecting 100 samples in estimated 5.0000 s (124M iterations)
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/128: Analyzing
+distance_comparison/cosine_f32_bytes/own_simd/128
+                        time:   [40.607 ns 40.656 ns 40.699 ns]
+                        thrpt:  [3.1451 Gelem/s 3.1484 Gelem/s 3.1522 Gelem/s]
+                 change:
+                        time:   [-0.7124% -0.1011% +0.3825%] (p = 0.72 > 0.05)
+                        thrpt:  [-0.3810% +0.1012% +0.7175%]
+                        No change in performance detected.
+Found 12 outliers among 100 measurements (12.00%)
+  7 (7.00%) low severe
+  4 (4.00%) low mild
+  1 (1.00%) high severe
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/128
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/128: Collecting 100 samples in estimated 5.0001 s (215M iterations)
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/128: Analyzing
+distance_comparison/euclidean_f32_bytes/own_simd/128
+                        time:   [22.994 ns 23.007 ns 23.021 ns]
+                        thrpt:  [5.5601 Gelem/s 5.5635 Gelem/s 5.5667 Gelem/s]
+                 change:
+                        time:   [+1.0228% +1.6564% +2.3684%] (p = 0.00 < 0.05)
+                        thrpt:  [-2.3136% -1.6294% -1.0125%]
+                        Performance has regressed.
+Found 7 outliers among 100 measurements (7.00%)
+  1 (1.00%) low mild
+  5 (5.00%) high mild
+  1 (1.00%) high severe
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/128
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/128: Collecting 100 samples in estimated 5.0001 s (268M iterations)
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/128: Analyzing
+distance_comparison/dot_product_f32_bytes/own_simd/128
+                        time:   [18.407 ns 18.610 ns 18.761 ns]
+                        thrpt:  [6.8225 Gelem/s 6.8778 Gelem/s 6.9539 Gelem/s]
+                 change:
+                        time:   [-71.622% -65.889% -57.458%] (p = 0.00 < 0.05)
+                        thrpt:  [+135.06% +193.16% +252.39%]
+                        Performance has improved.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) low severe
+Benchmarking distance_comparison/dot_product_u8/own_simd/128
+Benchmarking distance_comparison/dot_product_u8/own_simd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_u8/own_simd/128: Collecting 100 samples in estimated 5.0001 s (317M iterations)
+Benchmarking distance_comparison/dot_product_u8/own_simd/128: Analyzing
+distance_comparison/dot_product_u8/own_simd/128
+                        time:   [13.112 ns 13.244 ns 13.386 ns]
+                        thrpt:  [9.5619 Gelem/s 9.6645 Gelem/s 9.7618 Gelem/s]
+                 change:
+                        time:   [-83.673% -82.035% -79.933%] (p = 0.00 < 0.05)
+                        thrpt:  [+398.33% +456.63% +512.50%]
+                        Performance has improved.
+Found 15 outliers among 100 measurements (15.00%)
+  14 (14.00%) low severe
+  1 (1.00%) high mild
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/128
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/128: Collecting 100 samples in estimated 5.0000 s (332M iterations)
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/128: Analyzing
+distance_comparison/euclidean_sq_u8/own_simd/128
+                        time:   [15.038 ns 15.047 ns 15.056 ns]
+                        thrpt:  [8.5013 Gelem/s 8.5069 Gelem/s 8.5119 Gelem/s]
+                 change:
+                        time:   [+0.9209% +1.2561% +1.6758%] (p = 0.00 < 0.05)
+                        thrpt:  [-1.6482% -1.2405% -0.9125%]
+                        Change within noise threshold.
+Benchmarking distance_comparison/euclidean_f32/own_simd/384
+Benchmarking distance_comparison/euclidean_f32/own_simd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/own_simd/384: Collecting 100 samples in estimated 5.0000 s (102M iterations)
+Benchmarking distance_comparison/euclidean_f32/own_simd/384: Analyzing
+distance_comparison/euclidean_f32/own_simd/384
+                        time:   [47.295 ns 47.868 ns 48.444 ns]
+                        thrpt:  [7.9266 Gelem/s 8.0221 Gelem/s 8.1192 Gelem/s]
+                 change:
+                        time:   [-0.2611% +0.3225% +0.9030%] (p = 0.27 > 0.05)
+                        thrpt:  [-0.8949% -0.3215% +0.2618%]
+                        No change in performance detected.
+Found 22 outliers among 100 measurements (22.00%)
+  14 (14.00%) low severe
+  5 (5.00%) high mild
+  3 (3.00%) high severe
+Benchmarking distance_comparison/euclidean_f32/simsimd/384
+Benchmarking distance_comparison/euclidean_f32/simsimd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/simsimd/384: Collecting 100 samples in estimated 5.0003 s (63M iterations)
+Benchmarking distance_comparison/euclidean_f32/simsimd/384: Analyzing
+distance_comparison/euclidean_f32/simsimd/384
+                        time:   [83.413 ns 83.485 ns 83.566 ns]
+                        thrpt:  [4.5952 Gelem/s 4.5996 Gelem/s 4.6036 Gelem/s]
+                 change:
+                        time:   [+2.8043% +3.9513% +5.1868%] (p = 0.00 < 0.05)
+                        thrpt:  [-4.9310% -3.8011% -2.7278%]
+                        Performance has regressed.
+Found 8 outliers among 100 measurements (8.00%)
+  6 (6.00%) low severe
+  2 (2.00%) high mild
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/384
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/384: Collecting 100 samples in estimated 5.0003 s (44M iterations)
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/384: Analyzing
+distance_comparison/euclidean_f32/scalar_autovec/384
+                        time:   [110.64 ns 110.77 ns 110.92 ns]
+                        thrpt:  [3.4620 Gelem/s 3.4666 Gelem/s 3.4709 Gelem/s]
+                 change:
+                        time:   [+0.6468% +0.7895% +0.9396%] (p = 0.00 < 0.05)
+                        thrpt:  [-0.9308% -0.7833% -0.6426%]
+                        Change within noise threshold.
+Found 3 outliers among 100 measurements (3.00%)
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+  1 (1.00%) high severe
+Benchmarking distance_comparison/cosine_f32/own_simd/384
+Benchmarking distance_comparison/cosine_f32/own_simd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/own_simd/384: Collecting 100 samples in estimated 5.0002 s (64M iterations)
+Benchmarking distance_comparison/cosine_f32/own_simd/384: Analyzing
+distance_comparison/cosine_f32/own_simd/384
+                        time:   [77.603 ns 77.641 ns 77.682 ns]
+                        thrpt:  [4.9432 Gelem/s 4.9458 Gelem/s 4.9483 Gelem/s]
+                 change:
+                        time:   [+0.5787% +1.0388% +1.5716%] (p = 0.00 < 0.05)
+                        thrpt:  [-1.5472% -1.0282% -0.5753%]
+                        Change within noise threshold.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking distance_comparison/cosine_f32/simsimd/384
+Benchmarking distance_comparison/cosine_f32/simsimd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/simsimd/384: Collecting 100 samples in estimated 5.0004 s (49M iterations)
+Benchmarking distance_comparison/cosine_f32/simsimd/384: Analyzing
+distance_comparison/cosine_f32/simsimd/384
+                        time:   [100.51 ns 100.70 ns 100.85 ns]
+                        thrpt:  [3.8075 Gelem/s 3.8132 Gelem/s 3.8204 Gelem/s]
+                 change:
+                        time:   [+0.3222% +1.0935% +1.8146%] (p = 0.00 < 0.05)
+                        thrpt:  [-1.7822% -1.0817% -0.3212%]
+                        Change within noise threshold.
+Found 7 outliers among 100 measurements (7.00%)
+  6 (6.00%) low severe
+  1 (1.00%) high mild
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/384
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/384: Collecting 100 samples in estimated 5.0008 s (8.0M iterations)
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/384: Analyzing
+distance_comparison/cosine_f32/scalar_autovec/384
+                        time:   [315.41 ns 315.95 ns 316.41 ns]
+                        thrpt:  [1.2136 Gelem/s 1.2154 Gelem/s 1.2175 Gelem/s]
+                 change:
+                        time:   [+1.4323% +2.1180% +2.8492%] (p = 0.00 < 0.05)
+                        thrpt:  [-2.7702% -2.0740% -1.4121%]
+                        Performance has regressed.
+Benchmarking distance_comparison/dot_product_f32/own_simd/384
+Benchmarking distance_comparison/dot_product_f32/own_simd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/own_simd/384: Collecting 100 samples in estimated 5.0000 s (92M iterations)
+Benchmarking distance_comparison/dot_product_f32/own_simd/384: Analyzing
+distance_comparison/dot_product_f32/own_simd/384
+                        time:   [40.107 ns 40.289 ns 40.443 ns]
+                        thrpt:  [9.4948 Gelem/s 9.5311 Gelem/s 9.5743 Gelem/s]
+                 change:
+                        time:   [-2.5138% -2.0928% -1.7171%] (p = 0.00 < 0.05)
+                        thrpt:  [+1.7471% +2.1375% +2.5787%]
+                        Performance has improved.
+Found 13 outliers among 100 measurements (13.00%)
+  5 (5.00%) low severe
+  8 (8.00%) low mild
+Benchmarking distance_comparison/dot_product_f32/simsimd/384
+Benchmarking distance_comparison/dot_product_f32/simsimd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/simsimd/384: Collecting 100 samples in estimated 5.0003 s (71M iterations)
+Benchmarking distance_comparison/dot_product_f32/simsimd/384: Analyzing
+distance_comparison/dot_product_f32/simsimd/384
+                        time:   [69.796 ns 69.866 ns 69.953 ns]
+                        thrpt:  [5.4894 Gelem/s 5.4962 Gelem/s 5.5018 Gelem/s]
+                 change:
+                        time:   [-0.4717% -0.3889% -0.2996%] (p = 0.00 < 0.05)
+                        thrpt:  [+0.3005% +0.3904% +0.4739%]
+                        Change within noise threshold.
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) high mild
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/384
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/384: Collecting 100 samples in estimated 5.0004 s (47M iterations)
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/384: Analyzing
+distance_comparison/dot_product_f32/scalar_autovec/384
+                        time:   [97.896 ns 99.212 ns 100.59 ns]
+                        thrpt:  [3.8174 Gelem/s 3.8705 Gelem/s 3.9225 Gelem/s]
+                 change:
+                        time:   [+0.4906% +1.8564% +3.2074%] (p = 0.01 < 0.05)
+                        thrpt:  [-3.1077% -1.8226% -0.4882%]
+                        Change within noise threshold.
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/384
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/384: Collecting 100 samples in estimated 5.0006 s (41M iterations)
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/384: Analyzing
+distance_comparison/cosine_f32_bytes/own_simd/384
+                        time:   [77.240 ns 80.230 ns 84.359 ns]
+                        thrpt:  [4.5520 Gelem/s 4.7863 Gelem/s 4.9715 Gelem/s]
+                 change:
+                        time:   [-12.192% +18.904% +64.689%] (p = 0.29 > 0.05)
+                        thrpt:  [-39.279% -15.899% +13.885%]
+                        No change in performance detected.
+Found 34 outliers among 100 measurements (34.00%)
+  5 (5.00%) low severe
+  5 (5.00%) low mild
+  24 (24.00%) high severe
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/384
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/384: Collecting 100 samples in estimated 5.0001 s (101M iterations)
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/384: Analyzing
+distance_comparison/euclidean_f32_bytes/own_simd/384
+                        time:   [48.708 ns 48.826 ns 48.953 ns]
+                        thrpt:  [7.8442 Gelem/s 7.8646 Gelem/s 7.8837 Gelem/s]
+                 change:
+                        time:   [+0.5484% +0.9146% +1.2775%] (p = 0.00 < 0.05)
+                        thrpt:  [-1.2614% -0.9063% -0.5454%]
+                        Change within noise threshold.
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/384
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/384: Collecting 100 samples in estimated 5.0001 s (121M iterations)
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/384: Analyzing
+distance_comparison/dot_product_f32_bytes/own_simd/384
+                        time:   [39.973 ns 40.332 ns 40.669 ns]
+                        thrpt:  [9.4421 Gelem/s 9.5209 Gelem/s 9.6064 Gelem/s]
+                 change:
+                        time:   [-0.4217% +0.1334% +0.5884%] (p = 0.62 > 0.05)
+                        thrpt:  [-0.5850% -0.1333% +0.4234%]
+                        No change in performance detected.
+Found 11 outliers among 100 measurements (11.00%)
+  10 (10.00%) low severe
+  1 (1.00%) low mild
+Benchmarking distance_comparison/dot_product_u8/own_simd/384
+Benchmarking distance_comparison/dot_product_u8/own_simd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_u8/own_simd/384: Collecting 100 samples in estimated 5.0001 s (158M iterations)
+Benchmarking distance_comparison/dot_product_u8/own_simd/384: Analyzing
+distance_comparison/dot_product_u8/own_simd/384
+                        time:   [31.163 ns 31.441 ns 31.652 ns]
+                        thrpt:  [12.132 Gelem/s 12.213 Gelem/s 12.322 Gelem/s]
+                 change:
+                        time:   [-5.3981% -4.0700% -2.8782%] (p = 0.00 < 0.05)
+                        thrpt:  [+2.9635% +4.2426% +5.7062%]
+                        Performance has improved.
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/384
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/384: Collecting 100 samples in estimated 5.0000 s (139M iterations)
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/384: Analyzing
+distance_comparison/euclidean_sq_u8/own_simd/384
+                        time:   [33.573 ns 34.053 ns 34.470 ns]
+                        thrpt:  [11.140 Gelem/s 11.277 Gelem/s 11.438 Gelem/s]
+                 change:
+                        time:   [-2.3424% -1.1522% +0.0322%] (p = 0.07 > 0.05)
+                        thrpt:  [-0.0322% +1.1656% +2.3986%]
+                        No change in performance detected.
+Found 22 outliers among 100 measurements (22.00%)
+  20 (20.00%) low severe
+  1 (1.00%) low mild
+  1 (1.00%) high severe
+Benchmarking distance_comparison/euclidean_f32/own_simd/768
+Benchmarking distance_comparison/euclidean_f32/own_simd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/own_simd/768: Collecting 100 samples in estimated 5.0003 s (57M iterations)
+Benchmarking distance_comparison/euclidean_f32/own_simd/768: Analyzing
+distance_comparison/euclidean_f32/own_simd/768
+                        time:   [85.524 ns 85.598 ns 85.680 ns]
+                        thrpt:  [8.9636 Gelem/s 8.9722 Gelem/s 8.9800 Gelem/s]
+                 change:
+                        time:   [+0.6212% +0.8469% +1.0819%] (p = 0.00 < 0.05)
+                        thrpt:  [-1.0703% -0.8398% -0.6173%]
+                        Change within noise threshold.
+Found 8 outliers among 100 measurements (8.00%)
+  2 (2.00%) low mild
+  4 (4.00%) high mild
+  2 (2.00%) high severe
+Benchmarking distance_comparison/euclidean_f32/simsimd/768
+Benchmarking distance_comparison/euclidean_f32/simsimd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/simsimd/768: Collecting 100 samples in estimated 5.0003 s (31M iterations)
+Benchmarking distance_comparison/euclidean_f32/simsimd/768: Analyzing
+distance_comparison/euclidean_f32/simsimd/768
+                        time:   [155.85 ns 157.15 ns 158.31 ns]
+                        thrpt:  [4.8512 Gelem/s 4.8870 Gelem/s 4.9277 Gelem/s]
+                 change:
+                        time:   [-2.1961% -1.4422% -0.7024%] (p = 0.00 < 0.05)
+                        thrpt:  [+0.7073% +1.4633% +2.2454%]
+                        Change within noise threshold.
+Found 12 outliers among 100 measurements (12.00%)
+  9 (9.00%) low severe
+  2 (2.00%) high mild
+  1 (1.00%) high severe
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/768
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/768: Collecting 100 samples in estimated 5.0006 s (14M iterations)
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/768: Analyzing
+distance_comparison/euclidean_f32/scalar_autovec/768
+                        time:   [210.02 ns 210.27 ns 210.49 ns]
+                        thrpt:  [3.6487 Gelem/s 3.6525 Gelem/s 3.6568 Gelem/s]
+                 change:
+                        time:   [-1.9789% -1.3998% -0.7493%] (p = 0.00 < 0.05)
+                        thrpt:  [+0.7549% +1.4196% +2.0188%]
+                        Change within noise threshold.
+Benchmarking distance_comparison/cosine_f32/own_simd/768
+Benchmarking distance_comparison/cosine_f32/own_simd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/own_simd/768: Collecting 100 samples in estimated 5.0005 s (23M iterations)
+Benchmarking distance_comparison/cosine_f32/own_simd/768: Analyzing
+distance_comparison/cosine_f32/own_simd/768
+                        time:   [130.62 ns 130.73 ns 130.84 ns]
+                        thrpt:  [5.8699 Gelem/s 5.8747 Gelem/s 5.8798 Gelem/s]
+                 change:
+                        time:   [-3.8614% -3.3013% -2.6102%] (p = 0.00 < 0.05)
+                        thrpt:  [+2.6801% +3.4140% +4.0165%]
+                        Performance has improved.
+Found 2 outliers among 100 measurements (2.00%)
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+Benchmarking distance_comparison/cosine_f32/simsimd/768
+Benchmarking distance_comparison/cosine_f32/simsimd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/simsimd/768: Collecting 100 samples in estimated 5.0001 s (27M iterations)
+Benchmarking distance_comparison/cosine_f32/simsimd/768: Analyzing
+distance_comparison/cosine_f32/simsimd/768
+                        time:   [178.28 ns 178.35 ns 178.43 ns]
+                        thrpt:  [4.3043 Gelem/s 4.3061 Gelem/s 4.3079 Gelem/s]
+                 change:
+                        time:   [-2.8395% -2.7393% -2.6386%] (p = 0.00 < 0.05)
+                        thrpt:  [+2.7102% +2.8165% +2.9225%]
+                        Performance has improved.
+Found 3 outliers among 100 measurements (3.00%)
+  3 (3.00%) low mild
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/768
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/768: Collecting 100 samples in estimated 5.0016 s (3.5M iterations)
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/768: Analyzing
+distance_comparison/cosine_f32/scalar_autovec/768
+                        time:   [599.26 ns 600.46 ns 601.46 ns]
+                        thrpt:  [1.2769 Gelem/s 1.2790 Gelem/s 1.2816 Gelem/s]
+                 change:
+                        time:   [-6.3249% -5.5826% -4.8243%] (p = 0.00 < 0.05)
+                        thrpt:  [+5.0689% +5.9126% +6.7519%]
+                        Performance has improved.
+Benchmarking distance_comparison/dot_product_f32/own_simd/768
+Benchmarking distance_comparison/dot_product_f32/own_simd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/own_simd/768: Collecting 100 samples in estimated 5.0002 s (67M iterations)
+Benchmarking distance_comparison/dot_product_f32/own_simd/768: Analyzing
+distance_comparison/dot_product_f32/own_simd/768
+                        time:   [73.636 ns 74.185 ns 74.657 ns]
+                        thrpt:  [10.287 Gelem/s 10.352 Gelem/s 10.430 Gelem/s]
+                 change:
+                        time:   [-0.2319% +0.6127% +1.5025%] (p = 0.17 > 0.05)
+                        thrpt:  [-1.4803% -0.6090% +0.2325%]
+                        No change in performance detected.
+Found 16 outliers among 100 measurements (16.00%)
+  5 (5.00%) low severe
+  5 (5.00%) low mild
+  3 (3.00%) high mild
+  3 (3.00%) high severe
+Benchmarking distance_comparison/dot_product_f32/simsimd/768
+Benchmarking distance_comparison/dot_product_f32/simsimd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/simsimd/768: Collecting 100 samples in estimated 5.0004 s (36M iterations)
+Benchmarking distance_comparison/dot_product_f32/simsimd/768: Analyzing
+distance_comparison/dot_product_f32/simsimd/768
+                        time:   [142.15 ns 142.61 ns 142.97 ns]
+                        thrpt:  [5.3717 Gelem/s 5.3853 Gelem/s 5.4027 Gelem/s]
+                 change:
+                        time:   [-1.8610% -1.7134% -1.5692%] (p = 0.00 < 0.05)
+                        thrpt:  [+1.5942% +1.7433% +1.8963%]
+                        Performance has improved.
+Found 7 outliers among 100 measurements (7.00%)
+  3 (3.00%) low severe
+  1 (1.00%) low mild
+  3 (3.00%) high mild
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/768
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/768: Collecting 100 samples in estimated 5.0004 s (12M iterations)
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/768: Analyzing
+distance_comparison/dot_product_f32/scalar_autovec/768
+                        time:   [193.52 ns 195.95 ns 197.95 ns]
+                        thrpt:  [3.8798 Gelem/s 3.9193 Gelem/s 3.9687 Gelem/s]
+                 change:
+                        time:   [-9.6850% -8.4596% -7.0700%] (p = 0.00 < 0.05)
+                        thrpt:  [+7.6078% +9.2414% +10.724%]
+                        Performance has improved.
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) high mild
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/768
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/768: Collecting 100 samples in estimated 5.0002 s (22M iterations)
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/768: Analyzing
+distance_comparison/cosine_f32_bytes/own_simd/768
+                        time:   [124.56 ns 126.36 ns 127.74 ns]
+                        thrpt:  [6.0122 Gelem/s 6.0780 Gelem/s 6.1659 Gelem/s]
+                 change:
+                        time:   [-9.0678% -8.0100% -7.0131%] (p = 0.00 < 0.05)
+                        thrpt:  [+7.5420% +8.7074% +9.9720%]
+                        Performance has improved.
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/768
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/768: Collecting 100 samples in estimated 5.0005 s (27M iterations)
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/768: Analyzing
+distance_comparison/euclidean_f32_bytes/own_simd/768
+                        time:   [80.053 ns 80.252 ns 80.409 ns]
+                        thrpt:  [9.5512 Gelem/s 9.5698 Gelem/s 9.5937 Gelem/s]
+                 change:
+                        time:   [-68.300% -61.401% -51.364%] (p = 0.00 < 0.05)
+                        thrpt:  [+105.61% +159.07% +215.46%]
+                        Performance has improved.
+Found 12 outliers among 100 measurements (12.00%)
+  2 (2.00%) low severe
+  10 (10.00%) low mild
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/768
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/768: Collecting 100 samples in estimated 5.0003 s (67M iterations)
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/768: Analyzing
+distance_comparison/dot_product_f32_bytes/own_simd/768
+                        time:   [68.244 ns 69.391 ns 70.558 ns]
+                        thrpt:  [10.885 Gelem/s 11.068 Gelem/s 11.254 Gelem/s]
+                 change:
+                        time:   [-3.7558% -2.1933% -0.6775%] (p = 0.01 < 0.05)
+                        thrpt:  [+0.6821% +2.2424% +3.9024%]
+                        Change within noise threshold.
+Benchmarking distance_comparison/dot_product_u8/own_simd/768
+Benchmarking distance_comparison/dot_product_u8/own_simd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_u8/own_simd/768: Collecting 100 samples in estimated 5.0002 s (89M iterations)
+Benchmarking distance_comparison/dot_product_u8/own_simd/768: Analyzing
+distance_comparison/dot_product_u8/own_simd/768
+                        time:   [55.470 ns 55.842 ns 56.118 ns]
+                        thrpt:  [13.685 Gelem/s 13.753 Gelem/s 13.845 Gelem/s]
+                 change:
+                        time:   [-4.0694% -3.2301% -2.4508%] (p = 0.00 < 0.05)
+                        thrpt:  [+2.5124% +3.3379% +4.2420%]
+                        Performance has improved.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) low mild
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/768
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/768: Collecting 100 samples in estimated 5.0002 s (77M iterations)
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/768: Analyzing
+distance_comparison/euclidean_sq_u8/own_simd/768
+                        time:   [63.852 ns 63.944 ns 64.041 ns]
+                        thrpt:  [11.992 Gelem/s 12.011 Gelem/s 12.028 Gelem/s]
+                 change:
+                        time:   [-0.2640% +0.0028% +0.2666%] (p = 0.99 > 0.05)
+                        thrpt:  [-0.2659% -0.0028% +0.2647%]
+                        No change in performance detected.
+Found 2 outliers among 100 measurements (2.00%)
+  1 (1.00%) high mild
+  1 (1.00%) high severe
+Benchmarking distance_comparison/euclidean_f32/own_simd/1024
+Benchmarking distance_comparison/euclidean_f32/own_simd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/own_simd/1024: Collecting 100 samples in estimated 5.0004 s (46M iterations)
+Benchmarking distance_comparison/euclidean_f32/own_simd/1024: Analyzing
+distance_comparison/euclidean_f32/own_simd/1024
+                        time:   [109.72 ns 109.88 ns 110.04 ns]
+                        thrpt:  [9.3059 Gelem/s 9.3193 Gelem/s 9.3328 Gelem/s]
+                 change:
+                        time:   [-56.675% -46.515% -32.215%] (p = 0.00 < 0.05)
+                        thrpt:  [+47.525% +86.970% +130.82%]
+                        Performance has improved.
+Found 15 outliers among 100 measurements (15.00%)
+  9 (9.00%) low severe
+  1 (1.00%) low mild
+  3 (3.00%) high mild
+  2 (2.00%) high severe
+Benchmarking distance_comparison/euclidean_f32/simsimd/1024
+Benchmarking distance_comparison/euclidean_f32/simsimd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/simsimd/1024: Collecting 100 samples in estimated 5.0005 s (24M iterations)
+Benchmarking distance_comparison/euclidean_f32/simsimd/1024: Analyzing
+distance_comparison/euclidean_f32/simsimd/1024
+                        time:   [204.83 ns 206.20 ns 207.34 ns]
+                        thrpt:  [4.9388 Gelem/s 4.9661 Gelem/s 4.9994 Gelem/s]
+                 change:
+                        time:   [+0.4871% +1.2093% +1.9595%] (p = 0.00 < 0.05)
+                        thrpt:  [-1.9218% -1.1948% -0.4847%]
+                        Change within noise threshold.
+Found 9 outliers among 100 measurements (9.00%)
+  6 (6.00%) low severe
+  1 (1.00%) low mild
+  2 (2.00%) high severe
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/1024
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/1024: Collecting 100 samples in estimated 5.0010 s (18M iterations)
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/1024: Analyzing
+distance_comparison/euclidean_f32/scalar_autovec/1024
+                        time:   [520.97 ns 724.85 ns 936.49 ns]
+                        thrpt:  [1.0934 Gelem/s 1.4127 Gelem/s 1.9655 Gelem/s]
+                 change:
+                        time:   [+37.609% +73.789% +111.70%] (p = 0.00 < 0.05)
+                        thrpt:  [-52.763% -42.459% -27.330%]
+                        Performance has regressed.
+Found 32 outliers among 100 measurements (32.00%)
+  11 (11.00%) low severe
+  4 (4.00%) high mild
+  17 (17.00%) high severe
+Benchmarking distance_comparison/cosine_f32/own_simd/1024
+Benchmarking distance_comparison/cosine_f32/own_simd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/own_simd/1024: Collecting 100 samples in estimated 5.0007 s (29M iterations)
+Benchmarking distance_comparison/cosine_f32/own_simd/1024: Analyzing
+distance_comparison/cosine_f32/own_simd/1024
+                        time:   [168.91 ns 169.20 ns 169.53 ns]
+                        thrpt:  [6.0401 Gelem/s 6.0519 Gelem/s 6.0624 Gelem/s]
+                 change:
+                        time:   [+8.7939% +10.402% +12.044%] (p = 0.00 < 0.05)
+                        thrpt:  [-10.750% -9.4217% -8.0831%]
+                        Performance has regressed.
+Found 4 outliers among 100 measurements (4.00%)
+  3 (3.00%) high mild
+  1 (1.00%) high severe
+Benchmarking distance_comparison/cosine_f32/simsimd/1024
+Benchmarking distance_comparison/cosine_f32/simsimd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/simsimd/1024: Collecting 100 samples in estimated 5.0003 s (21M iterations)
+Benchmarking distance_comparison/cosine_f32/simsimd/1024: Analyzing
+distance_comparison/cosine_f32/simsimd/1024
+                        time:   [235.55 ns 235.64 ns 235.73 ns]
+                        thrpt:  [4.3440 Gelem/s 4.3457 Gelem/s 4.3473 Gelem/s]
+                 change:
+                        time:   [+3.0518% +3.1520% +3.2558%] (p = 0.00 < 0.05)
+                        thrpt:  [-3.1531% -3.0557% -2.9614%]
+                        Performance has regressed.
+Found 3 outliers among 100 measurements (3.00%)
+  1 (1.00%) low severe
+  1 (1.00%) low mild
+  1 (1.00%) high severe
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/1024
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/1024: Collecting 100 samples in estimated 5.0027 s (6.2M iterations)
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/1024: Analyzing
+distance_comparison/cosine_f32/scalar_autovec/1024
+                        time:   [831.48 ns 832.44 ns 833.33 ns]
+                        thrpt:  [1.2288 Gelem/s 1.2301 Gelem/s 1.2315 Gelem/s]
+                 change:
+                        time:   [-0.1125% +0.6712% +1.2512%] (p = 0.06 > 0.05)
+                        thrpt:  [-1.2358% -0.6668% +0.1126%]
+                        No change in performance detected.
+Found 23 outliers among 100 measurements (23.00%)
+  13 (13.00%) low severe
+  9 (9.00%) low mild
+  1 (1.00%) high severe
+Benchmarking distance_comparison/dot_product_f32/own_simd/1024
+Benchmarking distance_comparison/dot_product_f32/own_simd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/own_simd/1024: Collecting 100 samples in estimated 5.0001 s (25M iterations)
+Benchmarking distance_comparison/dot_product_f32/own_simd/1024: Analyzing
+distance_comparison/dot_product_f32/own_simd/1024
+                        time:   [94.015 ns 94.241 ns 94.431 ns]
+                        thrpt:  [10.844 Gelem/s 10.866 Gelem/s 10.892 Gelem/s]
+                 change:
+                        time:   [-0.8267% -0.1609% +0.5177%] (p = 0.64 > 0.05)
+                        thrpt:  [-0.5150% +0.1611% +0.8336%]
+                        No change in performance detected.
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) low mild
+Benchmarking distance_comparison/dot_product_f32/simsimd/1024
+Benchmarking distance_comparison/dot_product_f32/simsimd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/simsimd/1024: Collecting 100 samples in estimated 5.0003 s (18M iterations)
+Benchmarking distance_comparison/dot_product_f32/simsimd/1024: Analyzing
+distance_comparison/dot_product_f32/simsimd/1024
+                        time:   [189.26 ns 189.90 ns 190.37 ns]
+                        thrpt:  [5.3790 Gelem/s 5.3922 Gelem/s 5.4104 Gelem/s]
+                 change:
+                        time:   [-80.964% -77.954% -73.811%] (p = 0.00 < 0.05)
+                        thrpt:  [+281.84% +353.60% +425.31%]
+                        Performance has improved.
+Found 5 outliers among 100 measurements (5.00%)
+  3 (3.00%) low severe
+  2 (2.00%) low mild
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/1024
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/1024: Collecting 100 samples in estimated 5.0004 s (11M iterations)
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/1024: Analyzing
+distance_comparison/dot_product_f32/scalar_autovec/1024
+                        time:   [289.84 ns 314.58 ns 347.85 ns]
+                        thrpt:  [2.9438 Gelem/s 3.2551 Gelem/s 3.5329 Gelem/s]
+                 change:
+                        time:   [+133.65% +195.20% +254.33%] (p = 0.00 < 0.05)
+                        thrpt:  [-71.778% -66.125% -57.202%]
+                        Performance has regressed.
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/1024
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/1024: Collecting 100 samples in estimated 5.0017 s (14M iterations)
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/1024: Analyzing
+distance_comparison/cosine_f32_bytes/own_simd/1024
+                        time:   [163.03 ns 163.27 ns 163.50 ns]
+                        thrpt:  [6.2631 Gelem/s 6.2718 Gelem/s 6.2810 Gelem/s]
+                 change:
+                        time:   [-4.0830% -3.8742% -3.6845%] (p = 0.00 < 0.05)
+                        thrpt:  [+3.8254% +4.0304% +4.2569%]
+                        Performance has improved.
+Found 2 outliers among 100 measurements (2.00%)
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/1024
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/1024: Collecting 100 samples in estimated 5.0009 s (23M iterations)
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/1024: Analyzing
+distance_comparison/euclidean_f32_bytes/own_simd/1024
+                        time:   [315.49 ns 408.48 ns 489.90 ns]
+                        thrpt:  [2.0902 Gelem/s 2.5069 Gelem/s 3.2457 Gelem/s]
+                 change:
+                        time:   [+66.789% +111.15% +160.27%] (p = 0.00 < 0.05)
+                        thrpt:  [-61.579% -52.640% -40.044%]
+                        Performance has regressed.
+Found 20 outliers among 100 measurements (20.00%)
+  20 (20.00%) high severe
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/1024
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/1024: Collecting 100 samples in estimated 5.0012 s (11M iterations)
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/1024: Analyzing
+distance_comparison/dot_product_f32_bytes/own_simd/1024
+                        time:   [91.127 ns 91.300 ns 91.442 ns]
+                        thrpt:  [11.198 Gelem/s 11.216 Gelem/s 11.237 Gelem/s]
+                 change:
+                        time:   [-6.5933% -6.3636% -6.1533%] (p = 0.00 < 0.05)
+                        thrpt:  [+6.5568% +6.7961% +7.0587%]
+                        Performance has improved.
+Benchmarking distance_comparison/dot_product_u8/own_simd/1024
+Benchmarking distance_comparison/dot_product_u8/own_simd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_u8/own_simd/1024: Collecting 100 samples in estimated 5.0000 s (27M iterations)
+Benchmarking distance_comparison/dot_product_u8/own_simd/1024: Analyzing
+distance_comparison/dot_product_u8/own_simd/1024
+                        time:   [65.762 ns 66.485 ns 67.092 ns]
+                        thrpt:  [15.263 Gelem/s 15.402 Gelem/s 15.571 Gelem/s]
+                 change:
+                        time:   [-63.667% -55.127% -42.676%] (p = 0.00 < 0.05)
+                        thrpt:  [+74.446% +122.85% +175.24%]
+                        Performance has improved.
+Found 27 outliers among 100 measurements (27.00%)
+  1 (1.00%) low severe
+  4 (4.00%) low mild
+  1 (1.00%) high mild
+  21 (21.00%) high severe
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/1024
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/1024: Collecting 100 samples in estimated 5.0002 s (40M iterations)
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/1024: Analyzing
+distance_comparison/euclidean_sq_u8/own_simd/1024
+                        time:   [77.496 ns 77.543 ns 77.595 ns]
+                        thrpt:  [13.197 Gelem/s 13.205 Gelem/s 13.214 Gelem/s]
+                 change:
+                        time:   [-62.516% -53.640% -41.066%] (p = 0.00 < 0.05)
+                        thrpt:  [+69.680% +115.70% +166.78%]
+                        Performance has improved.
+Found 12 outliers among 100 measurements (12.00%)
+  3 (3.00%) low severe
+  6 (6.00%) low mild
+  3 (3.00%) high mild
+
+
+##### Lauf 3/3
+    Finished `bench` profile [optimized] target(s) in 0.98s
+     Running benches/simd_bench.rs (target/release/deps/simd_bench-ec988e7dd1ca725a)
+Gnuplot not found, using plotters backend
+Benchmarking distance_comparison/euclidean_f32/own_simd/128
+Benchmarking distance_comparison/euclidean_f32/own_simd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/own_simd/128: Collecting 100 samples in estimated 5.0000 s (234M iterations)
+Benchmarking distance_comparison/euclidean_f32/own_simd/128: Analyzing
+distance_comparison/euclidean_f32/own_simd/128
+                        time:   [21.286 ns 21.387 ns 21.479 ns]
+                        thrpt:  [5.9593 Gelem/s 5.9849 Gelem/s 6.0134 Gelem/s]
+                 change:
+                        time:   [-0.0860% +0.9540% +1.9935%] (p = 0.07 > 0.05)
+                        thrpt:  [-1.9545% -0.9450% +0.0861%]
+                        No change in performance detected.
+Found 3 outliers among 100 measurements (3.00%)
+  2 (2.00%) low severe
+  1 (1.00%) low mild
+Benchmarking distance_comparison/euclidean_f32/simsimd/128
+Benchmarking distance_comparison/euclidean_f32/simsimd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/simsimd/128: Collecting 100 samples in estimated 5.0000 s (170M iterations)
+Benchmarking distance_comparison/euclidean_f32/simsimd/128: Analyzing
+distance_comparison/euclidean_f32/simsimd/128
+                        time:   [28.191 ns 28.431 ns 28.701 ns]
+                        thrpt:  [4.4598 Gelem/s 4.5021 Gelem/s 4.5404 Gelem/s]
+                 change:
+                        time:   [-1.4076% -0.5826% +0.2688%] (p = 0.20 > 0.05)
+                        thrpt:  [-0.2681% +0.5861% +1.4276%]
+                        No change in performance detected.
+Found 6 outliers among 100 measurements (6.00%)
+  5 (5.00%) low mild
+  1 (1.00%) high severe
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/128
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/128: Collecting 100 samples in estimated 5.0001 s (51M iterations)
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/128: Analyzing
+distance_comparison/euclidean_f32/scalar_autovec/128
+                        time:   [42.754 ns 47.128 ns 53.151 ns]
+                        thrpt:  [2.4082 Gelem/s 2.7160 Gelem/s 2.9939 Gelem/s]
+                 change:
+                        time:   [+152.73% +208.54% +267.91%] (p = 0.00 < 0.05)
+                        thrpt:  [-72.819% -67.590% -60.432%]
+                        Performance has regressed.
+Benchmarking distance_comparison/cosine_f32/own_simd/128
+Benchmarking distance_comparison/cosine_f32/own_simd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/own_simd/128: Collecting 100 samples in estimated 5.0002 s (50M iterations)
+Benchmarking distance_comparison/cosine_f32/own_simd/128: Analyzing
+distance_comparison/cosine_f32/own_simd/128
+                        time:   [39.638 ns 39.686 ns 39.728 ns]
+                        thrpt:  [3.2219 Gelem/s 3.2254 Gelem/s 3.2292 Gelem/s]
+                 change:
+                        time:   [-4.1050% -3.9169% -3.7483%] (p = 0.00 < 0.05)
+                        thrpt:  [+3.8943% +4.0766% +4.2807%]
+                        Performance has improved.
+Benchmarking distance_comparison/cosine_f32/simsimd/128
+Benchmarking distance_comparison/cosine_f32/simsimd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/simsimd/128: Collecting 100 samples in estimated 5.0000 s (112M iterations)
+Benchmarking distance_comparison/cosine_f32/simsimd/128: Analyzing
+distance_comparison/cosine_f32/simsimd/128
+                        time:   [44.422 ns 44.684 ns 44.873 ns]
+                        thrpt:  [2.8525 Gelem/s 2.8646 Gelem/s 2.8814 Gelem/s]
+                 change:
+                        time:   [+2.1956% +2.9768% +3.7815%] (p = 0.00 < 0.05)
+                        thrpt:  [-3.6437% -2.8907% -2.1484%]
+                        Performance has regressed.
+Found 22 outliers among 100 measurements (22.00%)
+  3 (3.00%) low severe
+  18 (18.00%) low mild
+  1 (1.00%) high mild
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/128
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/128: Collecting 100 samples in estimated 5.0009 s (26M iterations)
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/128: Analyzing
+distance_comparison/cosine_f32/scalar_autovec/128
+                        time:   [113.08 ns 113.20 ns 113.32 ns]
+                        thrpt:  [1.1295 Gelem/s 1.1307 Gelem/s 1.1320 Gelem/s]
+                 change:
+                        time:   [-60.394% -51.212% -38.054%] (p = 0.00 < 0.05)
+                        thrpt:  [+61.432% +104.97% +152.49%]
+                        Performance has improved.
+Found 2 outliers among 100 measurements (2.00%)
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+Benchmarking distance_comparison/dot_product_f32/own_simd/128
+Benchmarking distance_comparison/dot_product_f32/own_simd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/own_simd/128: Collecting 100 samples in estimated 5.0002 s (98M iterations)
+Benchmarking distance_comparison/dot_product_f32/own_simd/128: Analyzing
+distance_comparison/dot_product_f32/own_simd/128
+                        time:   [17.435 ns 17.459 ns 17.483 ns]
+                        thrpt:  [7.3216 Gelem/s 7.3317 Gelem/s 7.3416 Gelem/s]
+                 change:
+                        time:   [-3.5855% -3.3530% -3.1399%] (p = 0.00 < 0.05)
+                        thrpt:  [+3.2416% +3.4694% +3.7189%]
+                        Performance has improved.
+Found 4 outliers among 100 measurements (4.00%)
+  2 (2.00%) low mild
+  1 (1.00%) high mild
+  1 (1.00%) high severe
+Benchmarking distance_comparison/dot_product_f32/simsimd/128
+Benchmarking distance_comparison/dot_product_f32/simsimd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/simsimd/128: Collecting 100 samples in estimated 5.0002 s (94M iterations)
+Benchmarking distance_comparison/dot_product_f32/simsimd/128: Analyzing
+distance_comparison/dot_product_f32/simsimd/128
+                        time:   [23.908 ns 23.933 ns 23.957 ns]
+                        thrpt:  [5.3429 Gelem/s 5.3484 Gelem/s 5.3539 Gelem/s]
+                 change:
+                        time:   [-1.0387% -0.3814% +0.2940%] (p = 0.27 > 0.05)
+                        thrpt:  [-0.2931% +0.3829% +1.0496%]
+                        No change in performance detected.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/128
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/128: Collecting 100 samples in estimated 5.0001 s (146M iterations)
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/128: Analyzing
+distance_comparison/dot_product_f32/scalar_autovec/128
+                        time:   [33.933 ns 33.956 ns 33.978 ns]
+                        thrpt:  [3.7671 Gelem/s 3.7696 Gelem/s 3.7721 Gelem/s]
+                 change:
+                        time:   [-66.597% -59.420% -49.105%] (p = 0.00 < 0.05)
+                        thrpt:  [+96.482% +146.43% +199.38%]
+                        Performance has improved.
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) high mild
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/128
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/128: Collecting 100 samples in estimated 5.0002 s (126M iterations)
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/128: Analyzing
+distance_comparison/cosine_f32_bytes/own_simd/128
+                        time:   [38.751 ns 39.225 ns 39.684 ns]
+                        thrpt:  [3.2255 Gelem/s 3.2632 Gelem/s 3.3032 Gelem/s]
+                 change:
+                        time:   [-5.0632% -4.1950% -3.2631%] (p = 0.00 < 0.05)
+                        thrpt:  [+3.3732% +4.3786% +5.3333%]
+                        Performance has improved.
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/128
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/128: Collecting 100 samples in estimated 5.0002 s (104M iterations)
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/128: Analyzing
+distance_comparison/euclidean_f32_bytes/own_simd/128
+                        time:   [23.393 ns 24.490 ns 25.996 ns]
+                        thrpt:  [4.9238 Gelem/s 5.2266 Gelem/s 5.4717 Gelem/s]
+                 change:
+                        time:   [+107.93% +153.34% +210.05%] (p = 0.00 < 0.05)
+                        thrpt:  [-67.747% -60.528% -51.906%]
+                        Performance has regressed.
+Found 25 outliers among 100 measurements (25.00%)
+  1 (1.00%) high mild
+  24 (24.00%) high severe
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/128
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/128: Collecting 100 samples in estimated 5.0000 s (263M iterations)
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/128: Analyzing
+distance_comparison/dot_product_f32_bytes/own_simd/128
+                        time:   [18.903 ns 18.979 ns 19.051 ns]
+                        thrpt:  [6.7187 Gelem/s 6.7442 Gelem/s 6.7714 Gelem/s]
+                 change:
+                        time:   [+1.9961% +2.4806% +3.0063%] (p = 0.00 < 0.05)
+                        thrpt:  [-2.9185% -2.4206% -1.9571%]
+                        Performance has regressed.
+Found 4 outliers among 100 measurements (4.00%)
+  3 (3.00%) low mild
+  1 (1.00%) high mild
+Benchmarking distance_comparison/dot_product_u8/own_simd/128
+Benchmarking distance_comparison/dot_product_u8/own_simd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_u8/own_simd/128: Collecting 100 samples in estimated 5.0000 s (358M iterations)
+Benchmarking distance_comparison/dot_product_u8/own_simd/128: Analyzing
+distance_comparison/dot_product_u8/own_simd/128
+                        time:   [13.755 ns 13.768 ns 13.782 ns]
+                        thrpt:  [9.2872 Gelem/s 9.2969 Gelem/s 9.3055 Gelem/s]
+                 change:
+                        time:   [+1.9658% +2.4632% +3.0233%] (p = 0.00 < 0.05)
+                        thrpt:  [-2.9345% -2.4040% -1.9279%]
+                        Performance has regressed.
+Found 2 outliers among 100 measurements (2.00%)
+  1 (1.00%) high mild
+  1 (1.00%) high severe
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/128
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/128: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/128: Collecting 100 samples in estimated 5.0000 s (327M iterations)
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/128: Analyzing
+distance_comparison/euclidean_sq_u8/own_simd/128
+                        time:   [14.417 ns 14.604 ns 14.774 ns]
+                        thrpt:  [8.6637 Gelem/s 8.7646 Gelem/s 8.8785 Gelem/s]
+                 change:
+                        time:   [-4.1718% -3.3229% -2.4533%] (p = 0.00 < 0.05)
+                        thrpt:  [+2.5150% +3.4371% +4.3535%]
+                        Performance has improved.
+Benchmarking distance_comparison/euclidean_f32/own_simd/384
+Benchmarking distance_comparison/euclidean_f32/own_simd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/own_simd/384: Collecting 100 samples in estimated 5.0002 s (106M iterations)
+Benchmarking distance_comparison/euclidean_f32/own_simd/384: Analyzing
+distance_comparison/euclidean_f32/own_simd/384
+                        time:   [47.166 ns 47.682 ns 48.203 ns]
+                        thrpt:  [7.9664 Gelem/s 8.0534 Gelem/s 8.1414 Gelem/s]
+                 change:
+                        time:   [-0.7308% +0.1148% +0.9369%] (p = 0.79 > 0.05)
+                        thrpt:  [-0.9282% -0.1147% +0.7362%]
+                        No change in performance detected.
+Found 15 outliers among 100 measurements (15.00%)
+  14 (14.00%) low severe
+  1 (1.00%) low mild
+Benchmarking distance_comparison/euclidean_f32/simsimd/384
+Benchmarking distance_comparison/euclidean_f32/simsimd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/simsimd/384: Collecting 100 samples in estimated 5.0003 s (64M iterations)
+Benchmarking distance_comparison/euclidean_f32/simsimd/384: Analyzing
+distance_comparison/euclidean_f32/simsimd/384
+                        time:   [79.786 ns 79.838 ns 79.893 ns]
+                        thrpt:  [4.8064 Gelem/s 4.8098 Gelem/s 4.8129 Gelem/s]
+                 change:
+                        time:   [-4.6227% -4.3639% -4.0727%] (p = 0.00 < 0.05)
+                        thrpt:  [+4.2457% +4.5631% +4.8468%]
+                        Performance has improved.
+Found 2 outliers among 100 measurements (2.00%)
+  1 (1.00%) low severe
+  1 (1.00%) low mild
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/384
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/384: Collecting 100 samples in estimated 5.0003 s (44M iterations)
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/384: Analyzing
+distance_comparison/euclidean_f32/scalar_autovec/384
+                        time:   [108.40 ns 109.12 ns 109.68 ns]
+                        thrpt:  [3.5011 Gelem/s 3.5191 Gelem/s 3.5423 Gelem/s]
+                 change:
+                        time:   [-3.9883% -2.9234% -2.0299%] (p = 0.00 < 0.05)
+                        thrpt:  [+2.0719% +3.0114% +4.1540%]
+                        Performance has improved.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) low mild
+Benchmarking distance_comparison/cosine_f32/own_simd/384
+Benchmarking distance_comparison/cosine_f32/own_simd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/own_simd/384: Collecting 100 samples in estimated 5.0003 s (64M iterations)
+Benchmarking distance_comparison/cosine_f32/own_simd/384: Analyzing
+distance_comparison/cosine_f32/own_simd/384
+                        time:   [77.588 ns 77.648 ns 77.716 ns]
+                        thrpt:  [4.9410 Gelem/s 4.9454 Gelem/s 4.9492 Gelem/s]
+                 change:
+                        time:   [+0.0548% +0.1685% +0.2823%] (p = 0.00 < 0.05)
+                        thrpt:  [-0.2815% -0.1682% -0.0548%]
+                        Change within noise threshold.
+Benchmarking distance_comparison/cosine_f32/simsimd/384
+Benchmarking distance_comparison/cosine_f32/simsimd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/simsimd/384: Collecting 100 samples in estimated 5.0004 s (25M iterations)
+Benchmarking distance_comparison/cosine_f32/simsimd/384: Analyzing
+distance_comparison/cosine_f32/simsimd/384
+                        time:   [98.191 ns 98.312 ns 98.417 ns]
+                        thrpt:  [3.9018 Gelem/s 3.9059 Gelem/s 3.9108 Gelem/s]
+                 change:
+                        time:   [-3.1997% -2.7497% -2.1946%] (p = 0.00 < 0.05)
+                        thrpt:  [+2.2438% +2.8274% +3.3055%]
+                        Performance has improved.
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/384
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/384: Collecting 100 samples in estimated 5.0002 s (16M iterations)
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/384: Analyzing
+distance_comparison/cosine_f32/scalar_autovec/384
+                        time:   [313.32 ns 313.68 ns 314.02 ns]
+                        thrpt:  [1.2228 Gelem/s 1.2242 Gelem/s 1.2256 Gelem/s]
+                 change:
+                        time:   [+0.3382% +0.7240% +1.1311%] (p = 0.00 < 0.05)
+                        thrpt:  [-1.1184% -0.7187% -0.3370%]
+                        Change within noise threshold.
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) low mild
+Benchmarking distance_comparison/dot_product_f32/own_simd/384
+Benchmarking distance_comparison/dot_product_f32/own_simd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/own_simd/384: Collecting 100 samples in estimated 5.0002 s (91M iterations)
+Benchmarking distance_comparison/dot_product_f32/own_simd/384: Analyzing
+distance_comparison/dot_product_f32/own_simd/384
+                        time:   [44.564 ns 48.344 ns 53.571 ns]
+                        thrpt:  [7.1681 Gelem/s 7.9431 Gelem/s 8.6169 Gelem/s]
+                 change:
+                        time:   [+141.97% +204.09% +262.45%] (p = 0.00 < 0.05)
+                        thrpt:  [-72.410% -67.115% -58.673%]
+                        Performance has regressed.
+Benchmarking distance_comparison/dot_product_f32/simsimd/384
+Benchmarking distance_comparison/dot_product_f32/simsimd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/simsimd/384: Collecting 100 samples in estimated 5.0010 s (13M iterations)
+Benchmarking distance_comparison/dot_product_f32/simsimd/384: Analyzing
+distance_comparison/dot_product_f32/simsimd/384
+                        time:   [66.260 ns 66.413 ns 66.538 ns]
+                        thrpt:  [5.7711 Gelem/s 5.7820 Gelem/s 5.7953 Gelem/s]
+                 change:
+                        time:   [-6.3779% -6.1109% -5.8268%] (p = 0.00 < 0.05)
+                        thrpt:  [+6.1873% +6.5087% +6.8124%]
+                        Performance has improved.
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/384
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/384: Collecting 100 samples in estimated 5.0000 s (47M iterations)
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/384: Analyzing
+distance_comparison/dot_product_f32/scalar_autovec/384
+                        time:   [104.48 ns 104.53 ns 104.59 ns]
+                        thrpt:  [3.6714 Gelem/s 3.6734 Gelem/s 3.6753 Gelem/s]
+                 change:
+                        time:   [+1.4864% +2.5616% +3.7123%] (p = 0.00 < 0.05)
+                        thrpt:  [-3.5794% -2.4976% -1.4646%]
+                        Performance has regressed.
+Found 7 outliers among 100 measurements (7.00%)
+  1 (1.00%) low mild
+  4 (4.00%) high mild
+  2 (2.00%) high severe
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/384
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/384: Collecting 100 samples in estimated 5.0002 s (67M iterations)
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/384: Analyzing
+distance_comparison/cosine_f32_bytes/own_simd/384
+                        time:   [75.499 ns 75.783 ns 75.991 ns]
+                        thrpt:  [5.0533 Gelem/s 5.0671 Gelem/s 5.0862 Gelem/s]
+                 change:
+                        time:   [-65.910% -58.444% -47.589%] (p = 0.00 < 0.05)
+                        thrpt:  [+90.800% +140.64% +193.34%]
+                        Performance has improved.
+Found 9 outliers among 100 measurements (9.00%)
+  4 (4.00%) low severe
+  2 (2.00%) low mild
+  3 (3.00%) high mild
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/384
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/384: Collecting 100 samples in estimated 5.0001 s (105M iterations)
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/384: Analyzing
+distance_comparison/euclidean_f32_bytes/own_simd/384
+                        time:   [80.007 ns 118.53 ns 157.10 ns]
+                        thrpt:  [2.4443 Gelem/s 3.2396 Gelem/s 4.7996 Gelem/s]
+                 change:
+                        time:   [+20.822% +50.624% +83.642%] (p = 0.00 < 0.05)
+                        thrpt:  [-45.546% -33.609% -17.233%]
+                        Performance has regressed.
+Found 34 outliers among 100 measurements (34.00%)
+  21 (21.00%) low severe
+  2 (2.00%) low mild
+  11 (11.00%) high severe
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/384
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/384: Collecting 100 samples in estimated 5.0001 s (122M iterations)
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/384: Analyzing
+distance_comparison/dot_product_f32_bytes/own_simd/384
+                        time:   [38.970 ns 39.527 ns 39.991 ns]
+                        thrpt:  [9.6022 Gelem/s 9.7149 Gelem/s 9.8537 Gelem/s]
+                 change:
+                        time:   [-4.2917% -3.0684% -1.8699%] (p = 0.00 < 0.05)
+                        thrpt:  [+1.9055% +3.1655% +4.4841%]
+                        Performance has improved.
+Found 25 outliers among 100 measurements (25.00%)
+  22 (22.00%) low severe
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+  1 (1.00%) high severe
+Benchmarking distance_comparison/dot_product_u8/own_simd/384
+Benchmarking distance_comparison/dot_product_u8/own_simd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_u8/own_simd/384: Collecting 100 samples in estimated 5.0001 s (162M iterations)
+Benchmarking distance_comparison/dot_product_u8/own_simd/384: Analyzing
+distance_comparison/dot_product_u8/own_simd/384
+                        time:   [49.472 ns 68.804 ns 89.923 ns]
+                        thrpt:  [4.2703 Gelem/s 5.5811 Gelem/s 7.7619 Gelem/s]
+                 change:
+                        time:   [+34.036% +70.275% +102.98%] (p = 0.00 < 0.05)
+                        thrpt:  [-50.733% -41.272% -25.393%]
+                        Performance has regressed.
+Found 33 outliers among 100 measurements (33.00%)
+  19 (19.00%) low severe
+  1 (1.00%) high mild
+  13 (13.00%) high severe
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/384
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/384: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/384: Collecting 100 samples in estimated 5.0001 s (83M iterations)
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/384: Analyzing
+distance_comparison/euclidean_sq_u8/own_simd/384
+                        time:   [33.874 ns 33.919 ns 33.958 ns]
+                        thrpt:  [11.308 Gelem/s 11.321 Gelem/s 11.336 Gelem/s]
+                 change:
+                        time:   [-2.5584% -1.5140% -0.3747%] (p = 0.01 < 0.05)
+                        thrpt:  [+0.3761% +1.5373% +2.6256%]
+                        Change within noise threshold.
+Found 3 outliers among 100 measurements (3.00%)
+  3 (3.00%) low mild
+Benchmarking distance_comparison/euclidean_f32/own_simd/768
+Benchmarking distance_comparison/euclidean_f32/own_simd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/own_simd/768: Collecting 100 samples in estimated 5.0004 s (44M iterations)
+Benchmarking distance_comparison/euclidean_f32/own_simd/768: Analyzing
+distance_comparison/euclidean_f32/own_simd/768
+                        time:   [81.443 ns 81.561 ns 81.664 ns]
+                        thrpt:  [9.4043 Gelem/s 9.4163 Gelem/s 9.4299 Gelem/s]
+                 change:
+                        time:   [-5.0764% -4.8990% -4.7286%] (p = 0.00 < 0.05)
+                        thrpt:  [+4.9633% +5.1514% +5.3479%]
+                        Performance has improved.
+Found 6 outliers among 100 measurements (6.00%)
+  5 (5.00%) low mild
+  1 (1.00%) high mild
+Benchmarking distance_comparison/euclidean_f32/simsimd/768
+Benchmarking distance_comparison/euclidean_f32/simsimd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/simsimd/768: Collecting 100 samples in estimated 5.0002 s (6.3M iterations)
+Benchmarking distance_comparison/euclidean_f32/simsimd/768: Analyzing
+distance_comparison/euclidean_f32/simsimd/768
+                        time:   [146.37 ns 148.67 ns 151.14 ns]
+                        thrpt:  [5.0815 Gelem/s 5.1657 Gelem/s 5.2471 Gelem/s]
+                 change:
+                        time:   [-8.1875% -7.1845% -5.7430%] (p = 0.00 < 0.05)
+                        thrpt:  [+6.0929% +7.7406% +8.9177%]
+                        Performance has improved.
+Found 10 outliers among 100 measurements (10.00%)
+  3 (3.00%) low mild
+  2 (2.00%) high mild
+  5 (5.00%) high severe
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/768
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/768: Collecting 100 samples in estimated 5.0037 s (3.3M iterations)
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/768: Analyzing
+distance_comparison/euclidean_f32/scalar_autovec/768
+                        time:   [192.51 ns 193.46 ns 194.22 ns]
+                        thrpt:  [3.9543 Gelem/s 3.9698 Gelem/s 3.9893 Gelem/s]
+                 change:
+                        time:   [-9.9859% -8.1657% -6.1360%] (p = 0.00 < 0.05)
+                        thrpt:  [+6.5371% +8.8918% +11.094%]
+                        Performance has improved.
+Found 14 outliers among 100 measurements (14.00%)
+  6 (6.00%) low mild
+  2 (2.00%) high mild
+  6 (6.00%) high severe
+Benchmarking distance_comparison/cosine_f32/own_simd/768
+Benchmarking distance_comparison/cosine_f32/own_simd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/own_simd/768: Collecting 100 samples in estimated 5.0002 s (39M iterations)
+Benchmarking distance_comparison/cosine_f32/own_simd/768: Analyzing
+distance_comparison/cosine_f32/own_simd/768
+                        time:   [178.87 ns 235.06 ns 303.03 ns]
+                        thrpt:  [2.5344 Gelem/s 3.2672 Gelem/s 4.2937 Gelem/s]
+                 change:
+                        time:   [+26.056% +63.681% +103.43%] (p = 0.00 < 0.05)
+                        thrpt:  [-50.843% -38.905% -20.670%]
+                        Performance has regressed.
+Found 15 outliers among 100 measurements (15.00%)
+  2 (2.00%) low mild
+  13 (13.00%) high severe
+Benchmarking distance_comparison/cosine_f32/simsimd/768
+Benchmarking distance_comparison/cosine_f32/simsimd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/simsimd/768: Collecting 100 samples in estimated 5.0004 s (28M iterations)
+Benchmarking distance_comparison/cosine_f32/simsimd/768: Analyzing
+distance_comparison/cosine_f32/simsimd/768
+                        time:   [176.73 ns 178.42 ns 179.58 ns]
+                        thrpt:  [4.2766 Gelem/s 4.3045 Gelem/s 4.3457 Gelem/s]
+                 change:
+                        time:   [+0.0875% +0.4768% +0.7785%] (p = 0.00 < 0.05)
+                        thrpt:  [-0.7725% -0.4746% -0.0874%]
+                        Change within noise threshold.
+Found 4 outliers among 100 measurements (4.00%)
+  2 (2.00%) low severe
+  1 (1.00%) low mild
+  1 (1.00%) high severe
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/768
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/768: Collecting 100 samples in estimated 5.0018 s (8.1M iterations)
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/768: Analyzing
+distance_comparison/cosine_f32/scalar_autovec/768
+                        time:   [620.92 ns 621.62 ns 622.39 ns]
+                        thrpt:  [1.2340 Gelem/s 1.2355 Gelem/s 1.2369 Gelem/s]
+                 change:
+                        time:   [+5.0344% +5.5070% +5.9960%] (p = 0.00 < 0.05)
+                        thrpt:  [-5.6568% -5.2195% -4.7931%]
+                        Performance has regressed.
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) high mild
+Benchmarking distance_comparison/dot_product_f32/own_simd/768
+Benchmarking distance_comparison/dot_product_f32/own_simd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/own_simd/768: Collecting 100 samples in estimated 5.0001 s (69M iterations)
+Benchmarking distance_comparison/dot_product_f32/own_simd/768: Analyzing
+distance_comparison/dot_product_f32/own_simd/768
+                        time:   [90.949 ns 105.96 ns 125.79 ns]
+                        thrpt:  [6.1054 Gelem/s 7.2483 Gelem/s 8.4443 Gelem/s]
+                 change:
+                        time:   [+68.255% +119.42% +165.50%] (p = 0.00 < 0.05)
+                        thrpt:  [-62.335% -54.425% -40.566%]
+                        Performance has regressed.
+Found 22 outliers among 100 measurements (22.00%)
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+  20 (20.00%) high severe
+Benchmarking distance_comparison/dot_product_f32/simsimd/768
+Benchmarking distance_comparison/dot_product_f32/simsimd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/simsimd/768: Collecting 100 samples in estimated 5.0005 s (34M iterations)
+Benchmarking distance_comparison/dot_product_f32/simsimd/768: Analyzing
+distance_comparison/dot_product_f32/simsimd/768
+                        time:   [140.99 ns 141.08 ns 141.17 ns]
+                        thrpt:  [5.4401 Gelem/s 5.4436 Gelem/s 5.4472 Gelem/s]
+                 change:
+                        time:   [-2.6325% -2.0416% -1.4828%] (p = 0.00 < 0.05)
+                        thrpt:  [+1.5051% +2.0841% +2.7036%]
+                        Performance has improved.
+Found 33 outliers among 100 measurements (33.00%)
+  18 (18.00%) low severe
+  11 (11.00%) high mild
+  4 (4.00%) high severe
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/768
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/768: Collecting 100 samples in estimated 5.0015 s (16M iterations)
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/768: Analyzing
+distance_comparison/dot_product_f32/scalar_autovec/768
+                        time:   [224.94 ns 246.53 ns 276.10 ns]
+                        thrpt:  [2.7816 Gelem/s 3.1153 Gelem/s 3.4143 Gelem/s]
+                 change:
+                        time:   [+174.88% +229.34% +297.49%] (p = 0.00 < 0.05)
+                        thrpt:  [-74.842% -69.636% -63.620%]
+                        Performance has regressed.
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/768
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/768: Collecting 100 samples in estimated 5.0007 s (22M iterations)
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/768: Analyzing
+distance_comparison/cosine_f32_bytes/own_simd/768
+                        time:   [125.47 ns 126.98 ns 128.19 ns]
+                        thrpt:  [5.9909 Gelem/s 6.0483 Gelem/s 6.1211 Gelem/s]
+                 change:
+                        time:   [+2.2179% +3.4112% +4.4954%] (p = 0.00 < 0.05)
+                        thrpt:  [-4.3020% -3.2987% -2.1698%]
+                        Performance has regressed.
+Found 8 outliers among 100 measurements (8.00%)
+  5 (5.00%) low severe
+  1 (1.00%) high mild
+  2 (2.00%) high severe
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/768
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/768: Collecting 100 samples in estimated 5.0003 s (26M iterations)
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/768: Analyzing
+distance_comparison/euclidean_f32_bytes/own_simd/768
+                        time:   [81.340 ns 81.441 ns 81.540 ns]
+                        thrpt:  [9.4187 Gelem/s 9.4302 Gelem/s 9.4419 Gelem/s]
+                 change:
+                        time:   [+4.3522% +5.6658% +7.1208%] (p = 0.00 < 0.05)
+                        thrpt:  [-6.6475% -5.3620% -4.1707%]
+                        Performance has regressed.
+Found 5 outliers among 100 measurements (5.00%)
+  1 (1.00%) low mild
+  4 (4.00%) high mild
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/768
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/768: Collecting 100 samples in estimated 5.0018 s (14M iterations)
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/768: Analyzing
+distance_comparison/dot_product_f32_bytes/own_simd/768
+                        time:   [69.856 ns 70.007 ns 70.132 ns]
+                        thrpt:  [10.951 Gelem/s 10.970 Gelem/s 10.994 Gelem/s]
+                 change:
+                        time:   [-2.7590% -1.6979% -0.5766%] (p = 0.00 < 0.05)
+                        thrpt:  [+0.5800% +1.7272% +2.8373%]
+                        Change within noise threshold.
+Benchmarking distance_comparison/dot_product_u8/own_simd/768
+Benchmarking distance_comparison/dot_product_u8/own_simd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_u8/own_simd/768: Collecting 100 samples in estimated 5.0001 s (25M iterations)
+Benchmarking distance_comparison/dot_product_u8/own_simd/768: Analyzing
+distance_comparison/dot_product_u8/own_simd/768
+                        time:   [53.770 ns 53.890 ns 53.989 ns]
+                        thrpt:  [14.225 Gelem/s 14.251 Gelem/s 14.283 Gelem/s]
+                 change:
+                        time:   [-3.4534% -2.6778% -1.8581%] (p = 0.00 < 0.05)
+                        thrpt:  [+1.8932% +2.7514% +3.5770%]
+                        Performance has improved.
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/768
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/768: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/768: Collecting 100 samples in estimated 5.0002 s (80M iterations)
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/768: Analyzing
+distance_comparison/euclidean_sq_u8/own_simd/768
+                        time:   [61.630 ns 61.811 ns 62.009 ns]
+                        thrpt:  [12.385 Gelem/s 12.425 Gelem/s 12.461 Gelem/s]
+                 change:
+                        time:   [-5.1077% -4.3787% -3.7574%] (p = 0.00 < 0.05)
+                        thrpt:  [+3.9041% +4.5792% +5.3826%]
+                        Performance has improved.
+Found 17 outliers among 100 measurements (17.00%)
+  2 (2.00%) low severe
+  15 (15.00%) low mild
+Benchmarking distance_comparison/euclidean_f32/own_simd/1024
+Benchmarking distance_comparison/euclidean_f32/own_simd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/own_simd/1024: Collecting 100 samples in estimated 5.0002 s (46M iterations)
+Benchmarking distance_comparison/euclidean_f32/own_simd/1024: Analyzing
+distance_comparison/euclidean_f32/own_simd/1024
+                        time:   [107.69 ns 107.78 ns 107.85 ns]
+                        thrpt:  [9.4946 Gelem/s 9.5013 Gelem/s 9.5085 Gelem/s]
+                 change:
+                        time:   [-2.1577% -1.3102% -0.3741%] (p = 0.00 < 0.05)
+                        thrpt:  [+0.3755% +1.3276% +2.2053%]
+                        Change within noise threshold.
+Found 8 outliers among 100 measurements (8.00%)
+  1 (1.00%) low severe
+  3 (3.00%) low mild
+  3 (3.00%) high mild
+  1 (1.00%) high severe
+Benchmarking distance_comparison/euclidean_f32/simsimd/1024
+Benchmarking distance_comparison/euclidean_f32/simsimd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/simsimd/1024: Collecting 100 samples in estimated 5.0010 s (24M iterations)
+Benchmarking distance_comparison/euclidean_f32/simsimd/1024: Analyzing
+distance_comparison/euclidean_f32/simsimd/1024
+                        time:   [203.89 ns 204.02 ns 204.15 ns]
+                        thrpt:  [5.0159 Gelem/s 5.0192 Gelem/s 5.0222 Gelem/s]
+                 change:
+                        time:   [-1.4802% -1.1466% -0.7386%] (p = 0.00 < 0.05)
+                        thrpt:  [+0.7441% +1.1599% +1.5025%]
+                        Change within noise threshold.
+Found 7 outliers among 100 measurements (7.00%)
+  6 (6.00%) high mild
+  1 (1.00%) high severe
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/1024
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/1024: Collecting 100 samples in estimated 5.0009 s (18M iterations)
+Benchmarking distance_comparison/euclidean_f32/scalar_autovec/1024: Analyzing
+distance_comparison/euclidean_f32/scalar_autovec/1024
+                        time:   [280.71 ns 280.90 ns 281.09 ns]
+                        thrpt:  [3.6429 Gelem/s 3.6454 Gelem/s 3.6478 Gelem/s]
+                 change:
+                        time:   [-53.426% -42.665% -27.754%] (p = 0.00 < 0.05)
+                        thrpt:  [+38.417% +74.414% +114.71%]
+                        Performance has improved.
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) high mild
+Benchmarking distance_comparison/cosine_f32/own_simd/1024
+Benchmarking distance_comparison/cosine_f32/own_simd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/own_simd/1024: Collecting 100 samples in estimated 5.0004 s (29M iterations)
+Benchmarking distance_comparison/cosine_f32/own_simd/1024: Analyzing
+distance_comparison/cosine_f32/own_simd/1024
+                        time:   [252.04 ns 327.84 ns 418.33 ns]
+                        thrpt:  [2.4479 Gelem/s 3.1235 Gelem/s 4.0628 Gelem/s]
+                 change:
+                        time:   [+42.878% +83.972% +125.36%] (p = 0.00 < 0.05)
+                        thrpt:  [-55.626% -45.644% -30.010%]
+                        Performance has regressed.
+Found 17 outliers among 100 measurements (17.00%)
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+  15 (15.00%) high severe
+Benchmarking distance_comparison/cosine_f32/simsimd/1024
+Benchmarking distance_comparison/cosine_f32/simsimd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/simsimd/1024: Collecting 100 samples in estimated 5.0008 s (21M iterations)
+Benchmarking distance_comparison/cosine_f32/simsimd/1024: Analyzing
+distance_comparison/cosine_f32/simsimd/1024
+                        time:   [228.29 ns 230.12 ns 231.64 ns]
+                        thrpt:  [4.4207 Gelem/s 4.4498 Gelem/s 4.4856 Gelem/s]
+                 change:
+                        time:   [-6.9933% -5.7023% -4.6690%] (p = 0.00 < 0.05)
+                        thrpt:  [+4.8977% +6.0472% +7.5192%]
+                        Performance has improved.
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/1024
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/1024: Collecting 100 samples in estimated 5.0008 s (5.9M iterations)
+Benchmarking distance_comparison/cosine_f32/scalar_autovec/1024: Analyzing
+distance_comparison/cosine_f32/scalar_autovec/1024
+                        time:   [812.59 ns 818.38 ns 823.42 ns]
+                        thrpt:  [1.2436 Gelem/s 1.2513 Gelem/s 1.2602 Gelem/s]
+                 change:
+                        time:   [-0.8504% +0.0200% +0.9144%] (p = 0.97 > 0.05)
+                        thrpt:  [-0.9061% -0.0200% +0.8577%]
+                        No change in performance detected.
+Found 21 outliers among 100 measurements (21.00%)
+  20 (20.00%) low severe
+  1 (1.00%) low mild
+Benchmarking distance_comparison/dot_product_f32/own_simd/1024
+Benchmarking distance_comparison/dot_product_f32/own_simd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/own_simd/1024: Collecting 100 samples in estimated 5.0001 s (51M iterations)
+Benchmarking distance_comparison/dot_product_f32/own_simd/1024: Analyzing
+distance_comparison/dot_product_f32/own_simd/1024
+                        time:   [95.720 ns 96.169 ns 96.505 ns]
+                        thrpt:  [10.611 Gelem/s 10.648 Gelem/s 10.698 Gelem/s]
+                 change:
+                        time:   [-0.0075% +1.3024% +2.6846%] (p = 0.07 > 0.05)
+                        thrpt:  [-2.6144% -1.2856% +0.0075%]
+                        No change in performance detected.
+Found 5 outliers among 100 measurements (5.00%)
+  3 (3.00%) low mild
+  2 (2.00%) high mild
+Benchmarking distance_comparison/dot_product_f32/simsimd/1024
+Benchmarking distance_comparison/dot_product_f32/simsimd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/simsimd/1024: Collecting 100 samples in estimated 5.0006 s (26M iterations)
+Benchmarking distance_comparison/dot_product_f32/simsimd/1024: Analyzing
+distance_comparison/dot_product_f32/simsimd/1024
+                        time:   [189.66 ns 191.42 ns 193.60 ns]
+                        thrpt:  [5.2894 Gelem/s 5.3496 Gelem/s 5.3992 Gelem/s]
+                 change:
+                        time:   [+0.9356% +1.4978% +2.1396%] (p = 0.00 < 0.05)
+                        thrpt:  [-2.0947% -1.4757% -0.9270%]
+                        Change within noise threshold.
+Found 22 outliers among 100 measurements (22.00%)
+  15 (15.00%) low severe
+  2 (2.00%) low mild
+  3 (3.00%) high mild
+  2 (2.00%) high severe
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/1024
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/1024: Collecting 100 samples in estimated 5.0012 s (10M iterations)
+Benchmarking distance_comparison/dot_product_f32/scalar_autovec/1024: Analyzing
+distance_comparison/dot_product_f32/scalar_autovec/1024
+                        time:   [269.37 ns 269.57 ns 269.73 ns]
+                        thrpt:  [3.7964 Gelem/s 3.7987 Gelem/s 3.8014 Gelem/s]
+                 change:
+                        time:   [-71.963% -66.356% -58.458%] (p = 0.00 < 0.05)
+                        thrpt:  [+140.72% +197.23% +256.68%]
+                        Performance has improved.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high severe
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/1024
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/1024: Collecting 100 samples in estimated 5.0004 s (29M iterations)
+Benchmarking distance_comparison/cosine_f32_bytes/own_simd/1024: Analyzing
+distance_comparison/cosine_f32_bytes/own_simd/1024
+                        time:   [170.24 ns 170.47 ns 170.72 ns]
+                        thrpt:  [5.9980 Gelem/s 6.0069 Gelem/s 6.0151 Gelem/s]
+                 change:
+                        time:   [+4.8122% +5.0991% +5.4231%] (p = 0.00 < 0.05)
+                        thrpt:  [-5.1442% -4.8517% -4.5913%]
+                        Performance has regressed.
+Found 6 outliers among 100 measurements (6.00%)
+  2 (2.00%) high mild
+  4 (4.00%) high severe
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/1024
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/1024: Collecting 100 samples in estimated 5.0002 s (45M iterations)
+Benchmarking distance_comparison/euclidean_f32_bytes/own_simd/1024: Analyzing
+distance_comparison/euclidean_f32_bytes/own_simd/1024
+                        time:   [109.36 ns 109.51 ns 109.66 ns]
+                        thrpt:  [9.3382 Gelem/s 9.3511 Gelem/s 9.3640 Gelem/s]
+                 change:
+                        time:   [-61.017% -52.128% -39.564%] (p = 0.00 < 0.05)
+                        thrpt:  [+65.463% +108.89% +156.52%]
+                        Performance has improved.
+Found 7 outliers among 100 measurements (7.00%)
+  3 (3.00%) low mild
+  2 (2.00%) high mild
+  2 (2.00%) high severe
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/1024
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/1024: Collecting 100 samples in estimated 5.0002 s (51M iterations)
+Benchmarking distance_comparison/dot_product_f32_bytes/own_simd/1024: Analyzing
+distance_comparison/dot_product_f32_bytes/own_simd/1024
+                        time:   [97.208 ns 97.299 ns 97.395 ns]
+                        thrpt:  [10.514 Gelem/s 10.524 Gelem/s 10.534 Gelem/s]
+                 change:
+                        time:   [+7.3411% +7.6012% +7.8583%] (p = 0.00 < 0.05)
+                        thrpt:  [-7.2858% -7.0642% -6.8390%]
+                        Performance has regressed.
+Benchmarking distance_comparison/dot_product_u8/own_simd/1024
+Benchmarking distance_comparison/dot_product_u8/own_simd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/dot_product_u8/own_simd/1024: Collecting 100 samples in estimated 5.0003 s (66M iterations)
+Benchmarking distance_comparison/dot_product_u8/own_simd/1024: Analyzing
+distance_comparison/dot_product_u8/own_simd/1024
+                        time:   [73.582 ns 73.762 ns 73.939 ns]
+                        thrpt:  [13.849 Gelem/s 13.883 Gelem/s 13.916 Gelem/s]
+                 change:
+                        time:   [+13.195% +13.980% +14.756%] (p = 0.00 < 0.05)
+                        thrpt:  [-12.859% -12.265% -11.657%]
+                        Performance has regressed.
+Found 3 outliers among 100 measurements (3.00%)
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+  1 (1.00%) high severe
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/1024
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/1024: Warming up for 3.0000 s
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/1024: Collecting 100 samples in estimated 5.0006 s (26M iterations)
+Benchmarking distance_comparison/euclidean_sq_u8/own_simd/1024: Analyzing
+distance_comparison/euclidean_sq_u8/own_simd/1024
+                        time:   [78.403 ns 79.062 ns 79.645 ns]
+                        thrpt:  [12.857 Gelem/s 12.952 Gelem/s 13.061 Gelem/s]
+                 change:
+                        time:   [+2.3569% +2.7079% +3.0305%] (p = 0.00 < 0.05)
+                        thrpt:  [-2.9414% -2.6365% -2.3027%]
+                        Performance has regressed.
+Found 6 outliers among 100 measurements (6.00%)
+  5 (5.00%) low severe
+  1 (1.00%) high mild
+

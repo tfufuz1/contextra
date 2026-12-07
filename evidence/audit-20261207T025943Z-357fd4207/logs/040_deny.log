@@ -1,0 +1,1480 @@
+$ cargo deny check
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+warning[duplicate]: found 2 duplicate entries for crate 'base64'
+   ┌─ /home/freddy/Projekte/contextra/Cargo.lock:14:1
+   │  
+14 │ ╭ base64 0.22.1 registry+https://github.com/rust-lang/crates.io-index
+15 │ │ base64 0.23.1 registry+https://github.com/rust-lang/crates.io-index
+   │ ╰───────────────────────────────────────────────────────────────────┘ lock entries
+   │  
+   ├ base64 v0.22.1
+     ├── hdrhistogram v7.6.0
+     │   └── contextra-bench v0.1.0
+     └── reqwest v0.12.28
+         └── contextra-infer-http v0.1.0
+             └── contextra-cli v0.1.0
+   ├ base64 v0.23.1
+     └── hyper-util v0.1.21
+         ├── hyper-rustls v0.27.10
+         │   └── reqwest v0.12.28
+         │       └── contextra-infer-http v0.1.0
+         │           └── contextra-cli v0.1.0
+         └── reqwest v0.12.28 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'cpufeatures'
+   ┌─ /home/freddy/Projekte/contextra/Cargo.lock:59:1
+   │  
+59 │ ╭ cpufeatures 0.2.17 registry+https://github.com/rust-lang/crates.io-index
+60 │ │ cpufeatures 0.3.1 registry+https://github.com/rust-lang/crates.io-index
+   │ ╰───────────────────────────────────────────────────────────────────────┘ lock entries
+   │  
+   ├ cpufeatures v0.2.17
+     ├── aes v0.8.4
+     │   └── aes-gcm-siv v0.11.1
+     │       └── contextra-crypto v0.1.0
+     │           └── contextra-store v0.1.0
+     │               ├── contextra-bench v0.1.0
+     │               └── contextra-engine v0.1.0
+     │                   ├── contextra v0.1.0
+     │                   │   ├── contextra-cli v0.1.0
+     │                   │   ├── contextra-gui v0.1.0
+     │                   │   └── contextra-mcp v0.1.0
+     │                   │       ├── contextra-cli v0.1.0 (*)
+     │                   │       └── (dev) contextra-mcp v0.1.0 (*)
+     │                   └── contextra-bench v0.1.0 (*)
+     ├── polyval v0.6.2
+     │   └── aes-gcm-siv v0.11.1 (*)
+     └── sha2 v0.10.9
+         ├── contextra-crypto v0.1.0 (*)
+         └── contextra-types v0.1.0
+             ├── contextra v0.1.0 (*)
+             ├── contextra-bench v0.1.0 (*)
+             ├── contextra-checkpoint v0.1.0
+             │   └── contextra-engine v0.1.0 (*)
+             ├── contextra-crypto v0.1.0 (*)
+             ├── contextra-engine v0.1.0 (*)
+             ├── contextra-graph v0.1.0
+             │   ├── contextra-engine v0.1.0 (*)
+             │   └── (dev) contextra-graph v0.1.0 (*)
+             ├── contextra-gui v0.1.0 (*)
+             ├── contextra-infer-http v0.1.0
+             │   └── contextra-cli v0.1.0 (*)
+             ├── contextra-mcp v0.1.0 (*)
+             ├── contextra-ports v0.1.0
+             │   ├── contextra v0.1.0 (*)
+             │   ├── contextra-bench v0.1.0 (*)
+             │   ├── contextra-checkpoint v0.1.0 (*)
+             │   ├── contextra-cli v0.1.0 (*)
+             │   ├── contextra-crypto v0.1.0 (*)
+             │   ├── contextra-engine v0.1.0 (*)
+             │   ├── contextra-graph v0.1.0 (*)
+             │   ├── contextra-infer-http v0.1.0 (*)
+             │   ├── contextra-mcp v0.1.0 (*)
+             │   ├── contextra-rank v0.1.0
+             │   │   ├── contextra-bench v0.1.0 (*)
+             │   │   ├── contextra-engine v0.1.0 (*)
+             │   │   └── contextra-mcp v0.1.0 (*)
+             │   ├── contextra-store v0.1.0 (*)
+             │   ├── contextra-testkit v0.1.0
+             │   │   ├── (dev) contextra-checkpoint v0.1.0 (*)
+             │   │   ├── (dev) contextra-crypto v0.1.0 (*)
+             │   │   ├── (dev) contextra-engine v0.1.0 (*)
+             │   │   ├── (dev) contextra-store v0.1.0 (*)
+             │   │   └── (dev) contextra-sys v0.1.0
+             │   │       ├── (dev) contextra-bench v0.1.0 (*)
+             │   │       ├── contextra-store v0.1.0 (*)
+             │   │       └── contextra-vector v0.1.0
+             │   │           ├── contextra-bench v0.1.0 (*)
+             │   │           └── contextra-engine v0.1.0 (*)
+             │   ├── contextra-text v0.1.0
+             │   │   ├── contextra-bench v0.1.0 (*)
+             │   │   └── contextra-engine v0.1.0 (*)
+             │   └── contextra-vector v0.1.0 (*)
+             ├── contextra-rank v0.1.0 (*)
+             ├── contextra-store v0.1.0 (*)
+             ├── contextra-testkit v0.1.0 (*)
+             ├── contextra-text v0.1.0 (*)
+             └── contextra-vector v0.1.0 (*)
+   ├ cpufeatures v0.3.1
+     └── blake3 v1.8.7
+         ├── contextra-checkpoint v0.1.0
+         │   └── contextra-engine v0.1.0
+         │       ├── contextra v0.1.0
+         │       │   ├── contextra-cli v0.1.0
+         │       │   ├── contextra-gui v0.1.0
+         │       │   └── contextra-mcp v0.1.0
+         │       │       ├── contextra-cli v0.1.0 (*)
+         │       │       └── (dev) contextra-mcp v0.1.0 (*)
+         │       └── contextra-bench v0.1.0
+         ├── contextra-graph v0.1.0
+         │   ├── contextra-engine v0.1.0 (*)
+         │   └── (dev) contextra-graph v0.1.0 (*)
+         ├── contextra-ports v0.1.0
+         │   ├── contextra v0.1.0 (*)
+         │   ├── contextra-bench v0.1.0 (*)
+         │   ├── contextra-checkpoint v0.1.0 (*)
+         │   ├── contextra-cli v0.1.0 (*)
+         │   ├── contextra-crypto v0.1.0
+         │   │   └── contextra-store v0.1.0
+         │   │       ├── contextra-bench v0.1.0 (*)
+         │   │       └── contextra-engine v0.1.0 (*)
+         │   ├── contextra-engine v0.1.0 (*)
+         │   ├── contextra-graph v0.1.0 (*)
+         │   ├── contextra-infer-http v0.1.0
+         │   │   └── contextra-cli v0.1.0 (*)
+         │   ├── contextra-mcp v0.1.0 (*)
+         │   ├── contextra-rank v0.1.0
+         │   │   ├── contextra-bench v0.1.0 (*)
+         │   │   ├── contextra-engine v0.1.0 (*)
+         │   │   └── contextra-mcp v0.1.0 (*)
+         │   ├── contextra-store v0.1.0 (*)
+         │   ├── contextra-testkit v0.1.0
+         │   │   ├── (dev) contextra-checkpoint v0.1.0 (*)
+         │   │   ├── (dev) contextra-crypto v0.1.0 (*)
+         │   │   ├── (dev) contextra-engine v0.1.0 (*)
+         │   │   ├── (dev) contextra-store v0.1.0 (*)
+         │   │   └── (dev) contextra-sys v0.1.0
+         │   │       ├── (dev) contextra-bench v0.1.0 (*)
+         │   │       ├── contextra-store v0.1.0 (*)
+         │   │       └── contextra-vector v0.1.0
+         │   │           ├── contextra-bench v0.1.0 (*)
+         │   │           └── contextra-engine v0.1.0 (*)
+         │   ├── contextra-text v0.1.0
+         │   │   ├── contextra-bench v0.1.0 (*)
+         │   │   └── contextra-engine v0.1.0 (*)
+         │   └── contextra-vector v0.1.0 (*)
+         ├── contextra-store v0.1.0 (*)
+         ├── contextra-text v0.1.0 (*)
+         ├── contextra-types v0.1.0
+         │   ├── contextra v0.1.0 (*)
+         │   ├── contextra-bench v0.1.0 (*)
+         │   ├── contextra-checkpoint v0.1.0 (*)
+         │   ├── contextra-crypto v0.1.0 (*)
+         │   ├── contextra-engine v0.1.0 (*)
+         │   ├── contextra-graph v0.1.0 (*)
+         │   ├── contextra-gui v0.1.0 (*)
+         │   ├── contextra-infer-http v0.1.0 (*)
+         │   ├── contextra-mcp v0.1.0 (*)
+         │   ├── contextra-ports v0.1.0 (*)
+         │   ├── contextra-rank v0.1.0 (*)
+         │   ├── contextra-store v0.1.0 (*)
+         │   ├── contextra-testkit v0.1.0 (*)
+         │   ├── contextra-text v0.1.0 (*)
+         │   └── contextra-vector v0.1.0 (*)
+         └── contextra-vector v0.1.0 (*)
+
+warning[duplicate]: found 3 duplicate entries for crate 'getrandom'
+   ┌─ /home/freddy/Projekte/contextra/Cargo.lock:92:1
+   │  
+92 │ ╭ getrandom 0.2.17 registry+https://github.com/rust-lang/crates.io-index
+93 │ │ getrandom 0.3.4 registry+https://github.com/rust-lang/crates.io-index
+94 │ │ getrandom 0.4.3 registry+https://github.com/rust-lang/crates.io-index
+   │ ╰─────────────────────────────────────────────────────────────────────┘ lock entries
+   │  
+   ├ getrandom v0.2.17
+     ├── rand_core v0.6.4
+     │   ├── crypto-common v0.1.7
+     │   │   ├── aead v0.5.2
+     │   │   │   └── aes-gcm-siv v0.11.1
+     │   │   │       └── contextra-crypto v0.1.0
+     │   │   │           └── contextra-store v0.1.0
+     │   │   │               ├── contextra-bench v0.1.0
+     │   │   │               └── contextra-engine v0.1.0
+     │   │   │                   ├── contextra v0.1.0
+     │   │   │                   │   ├── contextra-cli v0.1.0
+     │   │   │                   │   ├── contextra-gui v0.1.0
+     │   │   │                   │   └── contextra-mcp v0.1.0
+     │   │   │                   │       ├── contextra-cli v0.1.0 (*)
+     │   │   │                   │       └── (dev) contextra-mcp v0.1.0 (*)
+     │   │   │                   └── contextra-bench v0.1.0 (*)
+     │   │   ├── cipher v0.4.4
+     │   │   │   ├── aes v0.8.4
+     │   │   │   │   └── aes-gcm-siv v0.11.1 (*)
+     │   │   │   ├── aes-gcm-siv v0.11.1 (*)
+     │   │   │   └── ctr v0.9.2
+     │   │   │       └── aes-gcm-siv v0.11.1 (*)
+     │   │   ├── digest v0.10.7
+     │   │   │   ├── hmac v0.12.1
+     │   │   │   │   ├── contextra-crypto v0.1.0 (*)
+     │   │   │   │   └── hkdf v0.12.4
+     │   │   │   │       └── contextra-crypto v0.1.0 (*)
+     │   │   │   └── sha2 v0.10.9
+     │   │   │       ├── contextra-crypto v0.1.0 (*)
+     │   │   │       └── contextra-types v0.1.0
+     │   │   │           ├── contextra v0.1.0 (*)
+     │   │   │           ├── contextra-bench v0.1.0 (*)
+     │   │   │           ├── contextra-checkpoint v0.1.0
+     │   │   │           │   └── contextra-engine v0.1.0 (*)
+     │   │   │           ├── contextra-crypto v0.1.0 (*)
+     │   │   │           ├── contextra-engine v0.1.0 (*)
+     │   │   │           ├── contextra-graph v0.1.0
+     │   │   │           │   ├── contextra-engine v0.1.0 (*)
+     │   │   │           │   └── (dev) contextra-graph v0.1.0 (*)
+     │   │   │           ├── contextra-gui v0.1.0 (*)
+     │   │   │           ├── contextra-infer-http v0.1.0
+     │   │   │           │   └── contextra-cli v0.1.0 (*)
+     │   │   │           ├── contextra-mcp v0.1.0 (*)
+     │   │   │           ├── contextra-ports v0.1.0
+     │   │   │           │   ├── contextra v0.1.0 (*)
+     │   │   │           │   ├── contextra-bench v0.1.0 (*)
+     │   │   │           │   ├── contextra-checkpoint v0.1.0 (*)
+     │   │   │           │   ├── contextra-cli v0.1.0 (*)
+     │   │   │           │   ├── contextra-crypto v0.1.0 (*)
+     │   │   │           │   ├── contextra-engine v0.1.0 (*)
+     │   │   │           │   ├── contextra-graph v0.1.0 (*)
+     │   │   │           │   ├── contextra-infer-http v0.1.0 (*)
+     │   │   │           │   ├── contextra-mcp v0.1.0 (*)
+     │   │   │           │   ├── contextra-rank v0.1.0
+     │   │   │           │   │   ├── contextra-bench v0.1.0 (*)
+     │   │   │           │   │   ├── contextra-engine v0.1.0 (*)
+     │   │   │           │   │   └── contextra-mcp v0.1.0 (*)
+     │   │   │           │   ├── contextra-store v0.1.0 (*)
+     │   │   │           │   ├── contextra-testkit v0.1.0
+     │   │   │           │   │   ├── (dev) contextra-checkpoint v0.1.0 (*)
+     │   │   │           │   │   ├── (dev) contextra-crypto v0.1.0 (*)
+     │   │   │           │   │   ├── (dev) contextra-engine v0.1.0 (*)
+     │   │   │           │   │   ├── (dev) contextra-store v0.1.0 (*)
+     │   │   │           │   │   └── (dev) contextra-sys v0.1.0
+     │   │   │           │   │       ├── (dev) contextra-bench v0.1.0 (*)
+     │   │   │           │   │       ├── contextra-store v0.1.0 (*)
+     │   │   │           │   │       └── contextra-vector v0.1.0
+     │   │   │           │   │           ├── contextra-bench v0.1.0 (*)
+     │   │   │           │   │           └── contextra-engine v0.1.0 (*)
+     │   │   │           │   ├── contextra-text v0.1.0
+     │   │   │           │   │   ├── contextra-bench v0.1.0 (*)
+     │   │   │           │   │   └── contextra-engine v0.1.0 (*)
+     │   │   │           │   └── contextra-vector v0.1.0 (*)
+     │   │   │           ├── contextra-rank v0.1.0 (*)
+     │   │   │           ├── contextra-store v0.1.0 (*)
+     │   │   │           ├── contextra-testkit v0.1.0 (*)
+     │   │   │           ├── contextra-text v0.1.0 (*)
+     │   │   │           └── contextra-vector v0.1.0 (*)
+     │   │   └── universal-hash v0.5.1
+     │   │       └── polyval v0.6.2
+     │   │           └── aes-gcm-siv v0.11.1 (*)
+     │   ├── rand v0.8.8
+     │   │   ├── contextra-bench v0.1.0 (*)
+     │   │   ├── contextra-crypto v0.1.0 (*)
+     │   │   ├── contextra-store v0.1.0 (*)
+     │   │   └── contextra-vector v0.1.0 (*)
+     │   └── rand_chacha v0.3.1
+     │       └── rand v0.8.8 (*)
+     └── ring v0.17.14
+         ├── rustls v0.23.48
+         │   ├── hyper-rustls v0.27.10
+         │   │   └── reqwest v0.12.28
+         │   │       └── contextra-infer-http v0.1.0 (*)
+         │   ├── reqwest v0.12.28 (*)
+         │   └── tokio-rustls v0.26.6
+         │       ├── hyper-rustls v0.27.10 (*)
+         │       └── reqwest v0.12.28 (*)
+         └── rustls-webpki v0.103.17
+             └── rustls v0.23.48 (*)
+   ├ getrandom v0.3.4
+     ├── ahash v0.8.12
+     │   ├── contextra-engine v0.1.0
+     │   │   ├── contextra v0.1.0
+     │   │   │   ├── contextra-cli v0.1.0
+     │   │   │   ├── contextra-gui v0.1.0
+     │   │   │   └── contextra-mcp v0.1.0
+     │   │   │       ├── contextra-cli v0.1.0 (*)
+     │   │   │       └── (dev) contextra-mcp v0.1.0 (*)
+     │   │   └── contextra-bench v0.1.0
+     │   ├── contextra-graph v0.1.0
+     │   │   ├── contextra-engine v0.1.0 (*)
+     │   │   └── (dev) contextra-graph v0.1.0 (*)
+     │   ├── contextra-ports v0.1.0
+     │   │   ├── contextra v0.1.0 (*)
+     │   │   ├── contextra-bench v0.1.0 (*)
+     │   │   ├── contextra-checkpoint v0.1.0
+     │   │   │   └── contextra-engine v0.1.0 (*)
+     │   │   ├── contextra-cli v0.1.0 (*)
+     │   │   ├── contextra-crypto v0.1.0
+     │   │   │   └── contextra-store v0.1.0
+     │   │   │       ├── contextra-bench v0.1.0 (*)
+     │   │   │       └── contextra-engine v0.1.0 (*)
+     │   │   ├── contextra-engine v0.1.0 (*)
+     │   │   ├── contextra-graph v0.1.0 (*)
+     │   │   ├── contextra-infer-http v0.1.0
+     │   │   │   └── contextra-cli v0.1.0 (*)
+     │   │   ├── contextra-mcp v0.1.0 (*)
+     │   │   ├── contextra-rank v0.1.0
+     │   │   │   ├── contextra-bench v0.1.0 (*)
+     │   │   │   ├── contextra-engine v0.1.0 (*)
+     │   │   │   └── contextra-mcp v0.1.0 (*)
+     │   │   ├── contextra-store v0.1.0 (*)
+     │   │   ├── contextra-testkit v0.1.0
+     │   │   │   ├── (dev) contextra-checkpoint v0.1.0 (*)
+     │   │   │   ├── (dev) contextra-crypto v0.1.0 (*)
+     │   │   │   ├── (dev) contextra-engine v0.1.0 (*)
+     │   │   │   ├── (dev) contextra-store v0.1.0 (*)
+     │   │   │   └── (dev) contextra-sys v0.1.0
+     │   │   │       ├── (dev) contextra-bench v0.1.0 (*)
+     │   │   │       ├── contextra-store v0.1.0 (*)
+     │   │   │       └── contextra-vector v0.1.0
+     │   │   │           ├── contextra-bench v0.1.0 (*)
+     │   │   │           └── contextra-engine v0.1.0 (*)
+     │   │   ├── contextra-text v0.1.0
+     │   │   │   ├── contextra-bench v0.1.0 (*)
+     │   │   │   └── contextra-engine v0.1.0 (*)
+     │   │   └── contextra-vector v0.1.0 (*)
+     │   ├── contextra-rank v0.1.0 (*)
+     │   ├── contextra-store v0.1.0 (*)
+     │   ├── contextra-types v0.1.0
+     │   │   ├── contextra v0.1.0 (*)
+     │   │   ├── contextra-bench v0.1.0 (*)
+     │   │   ├── contextra-checkpoint v0.1.0 (*)
+     │   │   ├── contextra-crypto v0.1.0 (*)
+     │   │   ├── contextra-engine v0.1.0 (*)
+     │   │   ├── contextra-graph v0.1.0 (*)
+     │   │   ├── contextra-gui v0.1.0 (*)
+     │   │   ├── contextra-infer-http v0.1.0 (*)
+     │   │   ├── contextra-mcp v0.1.0 (*)
+     │   │   ├── contextra-ports v0.1.0 (*)
+     │   │   ├── contextra-rank v0.1.0 (*)
+     │   │   ├── contextra-store v0.1.0 (*)
+     │   │   ├── contextra-testkit v0.1.0 (*)
+     │   │   ├── contextra-text v0.1.0 (*)
+     │   │   └── contextra-vector v0.1.0 (*)
+     │   └── contextra-vector v0.1.0 (*)
+     └── rand_core v0.9.5
+         ├── rand v0.9.5
+         │   └── proptest v1.11.0
+         │       ├── (dev) contextra-checkpoint v0.1.0 (*)
+         │       ├── (dev) contextra-crypto v0.1.0 (*)
+         │       ├── (dev) contextra-engine v0.1.0 (*)
+         │       ├── (dev) contextra-graph v0.1.0 (*)
+         │       ├── (dev) contextra-infer-http v0.1.0 (*)
+         │       ├── (dev) contextra-ports v0.1.0 (*)
+         │       ├── (dev) contextra-rank v0.1.0 (*)
+         │       ├── (dev) contextra-simd v0.1.0
+         │       │   └── contextra-vector v0.1.0 (*)
+         │       ├── (dev) contextra-store v0.1.0 (*)
+         │       ├── (dev) contextra-testkit v0.1.0 (*)
+         │       ├── (dev) contextra-text v0.1.0 (*)
+         │       ├── (dev) contextra-types v0.1.0 (*)
+         │       └── (dev) contextra-vector v0.1.0 (*)
+         ├── rand_chacha v0.9.0
+         │   └── proptest v1.11.0 (*)
+         └── rand_xorshift v0.4.0
+             └── proptest v1.11.0 (*)
+   ├ getrandom v0.4.3
+     └── tempfile v3.27.0
+         ├── (dev) contextra v0.1.0
+         │   ├── contextra-cli v0.1.0
+         │   ├── contextra-gui v0.1.0
+         │   └── contextra-mcp v0.1.0
+         │       ├── contextra-cli v0.1.0 (*)
+         │       └── (dev) contextra-mcp v0.1.0 (*)
+         ├── contextra-bench v0.1.0
+         ├── (dev) contextra-checkpoint v0.1.0
+         │   └── contextra-engine v0.1.0
+         │       ├── contextra v0.1.0 (*)
+         │       └── contextra-bench v0.1.0 (*)
+         ├── (dev) contextra-crypto v0.1.0
+         │   └── contextra-store v0.1.0
+         │       ├── contextra-bench v0.1.0 (*)
+         │       └── contextra-engine v0.1.0 (*)
+         ├── contextra-e2e v0.1.0
+         ├── (dev) contextra-engine v0.1.0 (*)
+         ├── (dev) contextra-gui v0.1.0 (*)
+         ├── (dev) contextra-mcp v0.1.0 (*)
+         ├── (dev) contextra-store v0.1.0 (*)
+         ├── (dev) contextra-sys v0.1.0
+         │   ├── (dev) contextra-bench v0.1.0 (*)
+         │   ├── contextra-store v0.1.0 (*)
+         │   └── contextra-vector v0.1.0
+         │       ├── contextra-bench v0.1.0 (*)
+         │       └── contextra-engine v0.1.0 (*)
+         ├── (dev) contextra-testkit v0.1.0
+         │   ├── (dev) contextra-checkpoint v0.1.0 (*)
+         │   ├── (dev) contextra-crypto v0.1.0 (*)
+         │   ├── (dev) contextra-engine v0.1.0 (*)
+         │   ├── (dev) contextra-store v0.1.0 (*)
+         │   └── (dev) contextra-sys v0.1.0 (*)
+         ├── (dev) contextra-vector v0.1.0 (*)
+         ├── proptest v1.11.0
+         │   ├── (dev) contextra-checkpoint v0.1.0 (*)
+         │   ├── (dev) contextra-crypto v0.1.0 (*)
+         │   ├── (dev) contextra-engine v0.1.0 (*)
+         │   ├── (dev) contextra-graph v0.1.0
+         │   │   ├── contextra-engine v0.1.0 (*)
+         │   │   └── (dev) contextra-graph v0.1.0 (*)
+         │   ├── (dev) contextra-infer-http v0.1.0
+         │   │   └── contextra-cli v0.1.0 (*)
+         │   ├── (dev) contextra-ports v0.1.0
+         │   │   ├── contextra v0.1.0 (*)
+         │   │   ├── contextra-bench v0.1.0 (*)
+         │   │   ├── contextra-checkpoint v0.1.0 (*)
+         │   │   ├── contextra-cli v0.1.0 (*)
+         │   │   ├── contextra-crypto v0.1.0 (*)
+         │   │   ├── contextra-engine v0.1.0 (*)
+         │   │   ├── contextra-graph v0.1.0 (*)
+         │   │   ├── contextra-infer-http v0.1.0 (*)
+         │   │   ├── contextra-mcp v0.1.0 (*)
+         │   │   ├── contextra-rank v0.1.0
+         │   │   │   ├── contextra-bench v0.1.0 (*)
+         │   │   │   ├── contextra-engine v0.1.0 (*)
+         │   │   │   └── contextra-mcp v0.1.0 (*)
+         │   │   ├── contextra-store v0.1.0 (*)
+         │   │   ├── contextra-testkit v0.1.0 (*)
+         │   │   ├── contextra-text v0.1.0
+         │   │   │   ├── contextra-bench v0.1.0 (*)
+         │   │   │   └── contextra-engine v0.1.0 (*)
+         │   │   └── contextra-vector v0.1.0 (*)
+         │   ├── (dev) contextra-rank v0.1.0 (*)
+         │   ├── (dev) contextra-simd v0.1.0
+         │   │   └── contextra-vector v0.1.0 (*)
+         │   ├── (dev) contextra-store v0.1.0 (*)
+         │   ├── (dev) contextra-testkit v0.1.0 (*)
+         │   ├── (dev) contextra-text v0.1.0 (*)
+         │   ├── (dev) contextra-types v0.1.0
+         │   │   ├── contextra v0.1.0 (*)
+         │   │   ├── contextra-bench v0.1.0 (*)
+         │   │   ├── contextra-checkpoint v0.1.0 (*)
+         │   │   ├── contextra-crypto v0.1.0 (*)
+         │   │   ├── contextra-engine v0.1.0 (*)
+         │   │   ├── contextra-graph v0.1.0 (*)
+         │   │   ├── contextra-gui v0.1.0 (*)
+         │   │   ├── contextra-infer-http v0.1.0 (*)
+         │   │   ├── contextra-mcp v0.1.0 (*)
+         │   │   ├── contextra-ports v0.1.0 (*)
+         │   │   ├── contextra-rank v0.1.0 (*)
+         │   │   ├── contextra-store v0.1.0 (*)
+         │   │   ├── contextra-testkit v0.1.0 (*)
+         │   │   ├── contextra-text v0.1.0 (*)
+         │   │   └── contextra-vector v0.1.0 (*)
+         │   └── (dev) contextra-vector v0.1.0 (*)
+         └── rusty-fork v0.3.1
+             └── proptest v1.11.0 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'r-efi'
+    ┌─ /home/freddy/Projekte/contextra/Cargo.lock:157:1
+    │  
+157 │ ╭ r-efi 5.3.0 registry+https://github.com/rust-lang/crates.io-index
+158 │ │ r-efi 6.0.0 registry+https://github.com/rust-lang/crates.io-index
+    │ ╰─────────────────────────────────────────────────────────────────┘ lock entries
+    │  
+    ├ r-efi v5.3.0
+      └── getrandom v0.3.4
+          ├── ahash v0.8.12
+          │   ├── contextra-engine v0.1.0
+          │   │   ├── contextra v0.1.0
+          │   │   │   ├── contextra-cli v0.1.0
+          │   │   │   ├── contextra-gui v0.1.0
+          │   │   │   └── contextra-mcp v0.1.0
+          │   │   │       ├── contextra-cli v0.1.0 (*)
+          │   │   │       └── (dev) contextra-mcp v0.1.0 (*)
+          │   │   └── contextra-bench v0.1.0
+          │   ├── contextra-graph v0.1.0
+          │   │   ├── contextra-engine v0.1.0 (*)
+          │   │   └── (dev) contextra-graph v0.1.0 (*)
+          │   ├── contextra-ports v0.1.0
+          │   │   ├── contextra v0.1.0 (*)
+          │   │   ├── contextra-bench v0.1.0 (*)
+          │   │   ├── contextra-checkpoint v0.1.0
+          │   │   │   └── contextra-engine v0.1.0 (*)
+          │   │   ├── contextra-cli v0.1.0 (*)
+          │   │   ├── contextra-crypto v0.1.0
+          │   │   │   └── contextra-store v0.1.0
+          │   │   │       ├── contextra-bench v0.1.0 (*)
+          │   │   │       └── contextra-engine v0.1.0 (*)
+          │   │   ├── contextra-engine v0.1.0 (*)
+          │   │   ├── contextra-graph v0.1.0 (*)
+          │   │   ├── contextra-infer-http v0.1.0
+          │   │   │   └── contextra-cli v0.1.0 (*)
+          │   │   ├── contextra-mcp v0.1.0 (*)
+          │   │   ├── contextra-rank v0.1.0
+          │   │   │   ├── contextra-bench v0.1.0 (*)
+          │   │   │   ├── contextra-engine v0.1.0 (*)
+          │   │   │   └── contextra-mcp v0.1.0 (*)
+          │   │   ├── contextra-store v0.1.0 (*)
+          │   │   ├── contextra-testkit v0.1.0
+          │   │   │   ├── (dev) contextra-checkpoint v0.1.0 (*)
+          │   │   │   ├── (dev) contextra-crypto v0.1.0 (*)
+          │   │   │   ├── (dev) contextra-engine v0.1.0 (*)
+          │   │   │   ├── (dev) contextra-store v0.1.0 (*)
+          │   │   │   └── (dev) contextra-sys v0.1.0
+          │   │   │       ├── (dev) contextra-bench v0.1.0 (*)
+          │   │   │       ├── contextra-store v0.1.0 (*)
+          │   │   │       └── contextra-vector v0.1.0
+          │   │   │           ├── contextra-bench v0.1.0 (*)
+          │   │   │           └── contextra-engine v0.1.0 (*)
+          │   │   ├── contextra-text v0.1.0
+          │   │   │   ├── contextra-bench v0.1.0 (*)
+          │   │   │   └── contextra-engine v0.1.0 (*)
+          │   │   └── contextra-vector v0.1.0 (*)
+          │   ├── contextra-rank v0.1.0 (*)
+          │   ├── contextra-store v0.1.0 (*)
+          │   ├── contextra-types v0.1.0
+          │   │   ├── contextra v0.1.0 (*)
+          │   │   ├── contextra-bench v0.1.0 (*)
+          │   │   ├── contextra-checkpoint v0.1.0 (*)
+          │   │   ├── contextra-crypto v0.1.0 (*)
+          │   │   ├── contextra-engine v0.1.0 (*)
+          │   │   ├── contextra-graph v0.1.0 (*)
+          │   │   ├── contextra-gui v0.1.0 (*)
+          │   │   ├── contextra-infer-http v0.1.0 (*)
+          │   │   ├── contextra-mcp v0.1.0 (*)
+          │   │   ├── contextra-ports v0.1.0 (*)
+          │   │   ├── contextra-rank v0.1.0 (*)
+          │   │   ├── contextra-store v0.1.0 (*)
+          │   │   ├── contextra-testkit v0.1.0 (*)
+          │   │   ├── contextra-text v0.1.0 (*)
+          │   │   └── contextra-vector v0.1.0 (*)
+          │   └── contextra-vector v0.1.0 (*)
+          └── rand_core v0.9.5
+              ├── rand v0.9.5
+              │   └── proptest v1.11.0
+              │       ├── (dev) contextra-checkpoint v0.1.0 (*)
+              │       ├── (dev) contextra-crypto v0.1.0 (*)
+              │       ├── (dev) contextra-engine v0.1.0 (*)
+              │       ├── (dev) contextra-graph v0.1.0 (*)
+              │       ├── (dev) contextra-infer-http v0.1.0 (*)
+              │       ├── (dev) contextra-ports v0.1.0 (*)
+              │       ├── (dev) contextra-rank v0.1.0 (*)
+              │       ├── (dev) contextra-simd v0.1.0
+              │       │   └── contextra-vector v0.1.0 (*)
+              │       ├── (dev) contextra-store v0.1.0 (*)
+              │       ├── (dev) contextra-testkit v0.1.0 (*)
+              │       ├── (dev) contextra-text v0.1.0 (*)
+              │       ├── (dev) contextra-types v0.1.0 (*)
+              │       └── (dev) contextra-vector v0.1.0 (*)
+              ├── rand_chacha v0.9.0
+              │   └── proptest v1.11.0 (*)
+              └── rand_xorshift v0.4.0
+                  └── proptest v1.11.0 (*)
+    ├ r-efi v6.0.0
+      └── getrandom v0.4.3
+          └── tempfile v3.27.0
+              ├── (dev) contextra v0.1.0
+              │   ├── contextra-cli v0.1.0
+              │   ├── contextra-gui v0.1.0
+              │   └── contextra-mcp v0.1.0
+              │       ├── contextra-cli v0.1.0 (*)
+              │       └── (dev) contextra-mcp v0.1.0 (*)
+              ├── contextra-bench v0.1.0
+              ├── (dev) contextra-checkpoint v0.1.0
+              │   └── contextra-engine v0.1.0
+              │       ├── contextra v0.1.0 (*)
+              │       └── contextra-bench v0.1.0 (*)
+              ├── (dev) contextra-crypto v0.1.0
+              │   └── contextra-store v0.1.0
+              │       ├── contextra-bench v0.1.0 (*)
+              │       └── contextra-engine v0.1.0 (*)
+              ├── contextra-e2e v0.1.0
+              ├── (dev) contextra-engine v0.1.0 (*)
+              ├── (dev) contextra-gui v0.1.0 (*)
+              ├── (dev) contextra-mcp v0.1.0 (*)
+              ├── (dev) contextra-store v0.1.0 (*)
+              ├── (dev) contextra-sys v0.1.0
+              │   ├── (dev) contextra-bench v0.1.0 (*)
+              │   ├── contextra-store v0.1.0 (*)
+              │   └── contextra-vector v0.1.0
+              │       ├── contextra-bench v0.1.0 (*)
+              │       └── contextra-engine v0.1.0 (*)
+              ├── (dev) contextra-testkit v0.1.0
+              │   ├── (dev) contextra-checkpoint v0.1.0 (*)
+              │   ├── (dev) contextra-crypto v0.1.0 (*)
+              │   ├── (dev) contextra-engine v0.1.0 (*)
+              │   ├── (dev) contextra-store v0.1.0 (*)
+              │   └── (dev) contextra-sys v0.1.0 (*)
+              ├── (dev) contextra-vector v0.1.0 (*)
+              ├── proptest v1.11.0
+              │   ├── (dev) contextra-checkpoint v0.1.0 (*)
+              │   ├── (dev) contextra-crypto v0.1.0 (*)
+              │   ├── (dev) contextra-engine v0.1.0 (*)
+              │   ├── (dev) contextra-graph v0.1.0
+              │   │   ├── contextra-engine v0.1.0 (*)
+              │   │   └── (dev) contextra-graph v0.1.0 (*)
+              │   ├── (dev) contextra-infer-http v0.1.0
+              │   │   └── contextra-cli v0.1.0 (*)
+              │   ├── (dev) contextra-ports v0.1.0
+              │   │   ├── contextra v0.1.0 (*)
+              │   │   ├── contextra-bench v0.1.0 (*)
+              │   │   ├── contextra-checkpoint v0.1.0 (*)
+              │   │   ├── contextra-cli v0.1.0 (*)
+              │   │   ├── contextra-crypto v0.1.0 (*)
+              │   │   ├── contextra-engine v0.1.0 (*)
+              │   │   ├── contextra-graph v0.1.0 (*)
+              │   │   ├── contextra-infer-http v0.1.0 (*)
+              │   │   ├── contextra-mcp v0.1.0 (*)
+              │   │   ├── contextra-rank v0.1.0
+              │   │   │   ├── contextra-bench v0.1.0 (*)
+              │   │   │   ├── contextra-engine v0.1.0 (*)
+              │   │   │   └── contextra-mcp v0.1.0 (*)
+              │   │   ├── contextra-store v0.1.0 (*)
+              │   │   ├── contextra-testkit v0.1.0 (*)
+              │   │   ├── contextra-text v0.1.0
+              │   │   │   ├── contextra-bench v0.1.0 (*)
+              │   │   │   └── contextra-engine v0.1.0 (*)
+              │   │   └── contextra-vector v0.1.0 (*)
+              │   ├── (dev) contextra-rank v0.1.0 (*)
+              │   ├── (dev) contextra-simd v0.1.0
+              │   │   └── contextra-vector v0.1.0 (*)
+              │   ├── (dev) contextra-store v0.1.0 (*)
+              │   ├── (dev) contextra-testkit v0.1.0 (*)
+              │   ├── (dev) contextra-text v0.1.0 (*)
+              │   ├── (dev) contextra-types v0.1.0
+              │   │   ├── contextra v0.1.0 (*)
+              │   │   ├── contextra-bench v0.1.0 (*)
+              │   │   ├── contextra-checkpoint v0.1.0 (*)
+              │   │   ├── contextra-crypto v0.1.0 (*)
+              │   │   ├── contextra-engine v0.1.0 (*)
+              │   │   ├── contextra-graph v0.1.0 (*)
+              │   │   ├── contextra-gui v0.1.0 (*)
+              │   │   ├── contextra-infer-http v0.1.0 (*)
+              │   │   ├── contextra-mcp v0.1.0 (*)
+              │   │   ├── contextra-ports v0.1.0 (*)
+              │   │   ├── contextra-rank v0.1.0 (*)
+              │   │   ├── contextra-store v0.1.0 (*)
+              │   │   ├── contextra-testkit v0.1.0 (*)
+              │   │   ├── contextra-text v0.1.0 (*)
+              │   │   └── contextra-vector v0.1.0 (*)
+              │   └── (dev) contextra-vector v0.1.0 (*)
+              └── rusty-fork v0.3.1
+                  └── proptest v1.11.0 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'syn'
+    ┌─ /home/freddy/Projekte/contextra/Cargo.lock:203:1
+    │  
+203 │ ╭ syn 2.0.119 registry+https://github.com/rust-lang/crates.io-index
+204 │ │ syn 3.0.4 registry+https://github.com/rust-lang/crates.io-index
+    │ ╰───────────────────────────────────────────────────────────────┘ lock entries
+    │  
+    ├ syn v2.0.119
+      ├── tracing-attributes v0.1.31
+      │   └── tracing v0.1.44
+      │       ├── contextra v0.1.0
+      │       │   ├── contextra-cli v0.1.0
+      │       │   ├── contextra-gui v0.1.0
+      │       │   └── contextra-mcp v0.1.0
+      │       │       ├── contextra-cli v0.1.0 (*)
+      │       │       └── (dev) contextra-mcp v0.1.0 (*)
+      │       ├── contextra-bench v0.1.0
+      │       ├── contextra-checkpoint v0.1.0
+      │       │   └── contextra-engine v0.1.0
+      │       │       ├── contextra v0.1.0 (*)
+      │       │       └── contextra-bench v0.1.0 (*)
+      │       ├── contextra-cli v0.1.0 (*)
+      │       ├── contextra-engine v0.1.0 (*)
+      │       ├── contextra-graph v0.1.0
+      │       │   ├── contextra-engine v0.1.0 (*)
+      │       │   └── (dev) contextra-graph v0.1.0 (*)
+      │       ├── contextra-infer-http v0.1.0
+      │       │   └── contextra-cli v0.1.0 (*)
+      │       ├── contextra-mcp v0.1.0 (*)
+      │       ├── contextra-rank v0.1.0
+      │       │   ├── contextra-bench v0.1.0 (*)
+      │       │   ├── contextra-engine v0.1.0 (*)
+      │       │   └── contextra-mcp v0.1.0 (*)
+      │       ├── contextra-store v0.1.0
+      │       │   ├── contextra-bench v0.1.0 (*)
+      │       │   └── contextra-engine v0.1.0 (*)
+      │       ├── contextra-sys v0.1.0
+      │       │   ├── (dev) contextra-bench v0.1.0 (*)
+      │       │   ├── contextra-store v0.1.0 (*)
+      │       │   └── contextra-vector v0.1.0
+      │       │       ├── contextra-bench v0.1.0 (*)
+      │       │       └── contextra-engine v0.1.0 (*)
+      │       ├── contextra-testkit v0.1.0
+      │       │   ├── (dev) contextra-checkpoint v0.1.0 (*)
+      │       │   ├── (dev) contextra-crypto v0.1.0
+      │       │   │   └── contextra-store v0.1.0 (*)
+      │       │   ├── (dev) contextra-engine v0.1.0 (*)
+      │       │   ├── (dev) contextra-store v0.1.0 (*)
+      │       │   └── (dev) contextra-sys v0.1.0 (*)
+      │       ├── contextra-text v0.1.0
+      │       │   ├── contextra-bench v0.1.0 (*)
+      │       │   └── contextra-engine v0.1.0 (*)
+      │       ├── contextra-vector v0.1.0 (*)
+      │       ├── hyper-util v0.1.21
+      │       │   ├── hyper-rustls v0.27.10
+      │       │   │   └── reqwest v0.12.28
+      │       │   │       └── contextra-infer-http v0.1.0 (*)
+      │       │   └── reqwest v0.12.28 (*)
+      │       ├── loom v0.7.2
+      │       │   ├── (dev) contextra-crypto v0.1.0 (*)
+      │       │   ├── (dev) contextra-engine v0.1.0 (*)
+      │       │   ├── contextra-store v0.1.0 (*)
+      │       │   ├── contextra-sync v0.1.0
+      │       │   │   └── contextra-store v0.1.0 (*)
+      │       │   ├── (dev) contextra-testkit v0.1.0 (*)
+      │       │   └── (dev) contextra-vector v0.1.0 (*)
+      │       └── tracing-subscriber v0.3.23
+      │           ├── (dev) contextra v0.1.0 (*)
+      │           ├── contextra-bench v0.1.0 (*)
+      │           ├── contextra-cli v0.1.0 (*)
+      │           ├── (dev) contextra-graph v0.1.0 (*)
+      │           ├── contextra-mcp v0.1.0 (*)
+      │           ├── loom v0.7.2 (*)
+      │           └── tracing-test v0.2.6
+      │               └── (dev) contextra-infer-http v0.1.0 (*)
+      ├── tracing-test-macro v0.2.6
+      │   └── tracing-test v0.2.6 (*)
+      ├── wasm-bindgen-macro-support v0.2.127
+      │   └── wasm-bindgen-macro v0.2.127
+      │       └── wasm-bindgen v0.2.127
+      │           ├── js-sys v0.3.104
+      │           │   ├── reqwest v0.12.28 (*)
+      │           │   ├── wasm-bindgen-futures v0.4.77
+      │           │   │   ├── reqwest v0.12.28 (*)
+      │           │   │   └── wasm-streams v0.4.2
+      │           │   │       └── reqwest v0.12.28 (*)
+      │           │   ├── wasm-streams v0.4.2 (*)
+      │           │   └── web-sys v0.3.104
+      │           │       ├── plotters v0.3.7
+      │           │       │   └── criterion v0.5.1
+      │           │       │       ├── (dev) contextra-bench v0.1.0 (*)
+      │           │       │       ├── (dev) contextra-checkpoint v0.1.0 (*)
+      │           │       │       ├── (dev) contextra-crypto v0.1.0 (*)
+      │           │       │       ├── (dev) contextra-graph v0.1.0 (*)
+      │           │       │       ├── (dev) contextra-infer-http v0.1.0 (*)
+      │           │       │       ├── (dev) contextra-rank v0.1.0 (*)
+      │           │       │       ├── (dev) contextra-simd v0.1.0
+      │           │       │       │   └── contextra-vector v0.1.0 (*)
+      │           │       │       ├── (dev) contextra-store v0.1.0 (*)
+      │           │       │       ├── (dev) contextra-sys v0.1.0 (*)
+      │           │       │       ├── (dev) contextra-testkit v0.1.0 (*)
+      │           │       │       ├── (dev) contextra-text v0.1.0 (*)
+      │           │       │       ├── (dev) contextra-types v0.1.0
+      │           │       │       │   ├── contextra v0.1.0 (*)
+      │           │       │       │   ├── contextra-bench v0.1.0 (*)
+      │           │       │       │   ├── contextra-checkpoint v0.1.0 (*)
+      │           │       │       │   ├── contextra-crypto v0.1.0 (*)
+      │           │       │       │   ├── contextra-engine v0.1.0 (*)
+      │           │       │       │   ├── contextra-graph v0.1.0 (*)
+      │           │       │       │   ├── contextra-gui v0.1.0 (*)
+      │           │       │       │   ├── contextra-infer-http v0.1.0 (*)
+      │           │       │       │   ├── contextra-mcp v0.1.0 (*)
+      │           │       │       │   ├── contextra-ports v0.1.0
+      │           │       │       │   │   ├── contextra v0.1.0 (*)
+      │           │       │       │   │   ├── contextra-bench v0.1.0 (*)
+      │           │       │       │   │   ├── contextra-checkpoint v0.1.0 (*)
+      │           │       │       │   │   ├── contextra-cli v0.1.0 (*)
+      │           │       │       │   │   ├── contextra-crypto v0.1.0 (*)
+      │           │       │       │   │   ├── contextra-engine v0.1.0 (*)
+      │           │       │       │   │   ├── contextra-graph v0.1.0 (*)
+      │           │       │       │   │   ├── contextra-infer-http v0.1.0 (*)
+      │           │       │       │   │   ├── contextra-mcp v0.1.0 (*)
+      │           │       │       │   │   ├── contextra-rank v0.1.0 (*)
+      │           │       │       │   │   ├── contextra-store v0.1.0 (*)
+      │           │       │       │   │   ├── contextra-testkit v0.1.0 (*)
+      │           │       │       │   │   ├── contextra-text v0.1.0 (*)
+      │           │       │       │   │   └── contextra-vector v0.1.0 (*)
+      │           │       │       │   ├── contextra-rank v0.1.0 (*)
+      │           │       │       │   ├── contextra-store v0.1.0 (*)
+      │           │       │       │   ├── contextra-testkit v0.1.0 (*)
+      │           │       │       │   ├── contextra-text v0.1.0 (*)
+      │           │       │       │   └── contextra-vector v0.1.0 (*)
+      │           │       │       └── (dev) contextra-vector v0.1.0 (*)
+      │           │       ├── reqwest v0.12.28 (*)
+      │           │       └── wasm-streams v0.4.2 (*)
+      │           ├── plotters v0.3.7 (*)
+      │           ├── reqwest v0.12.28 (*)
+      │           ├── wasm-bindgen-futures v0.4.77 (*)
+      │           ├── wasm-streams v0.4.2 (*)
+      │           └── web-sys v0.3.104 (*)
+      ├── zerocopy-derive v0.8.56
+      │   └── zerocopy v0.8.56
+      │       ├── ahash v0.8.12
+      │       │   ├── contextra-engine v0.1.0 (*)
+      │       │   ├── contextra-graph v0.1.0 (*)
+      │       │   ├── contextra-ports v0.1.0 (*)
+      │       │   ├── contextra-rank v0.1.0 (*)
+      │       │   ├── contextra-store v0.1.0 (*)
+      │       │   ├── contextra-types v0.1.0 (*)
+      │       │   └── contextra-vector v0.1.0 (*)
+      │       ├── half v2.7.1
+      │       │   └── ciborium-ll v0.2.2
+      │       │       └── ciborium v0.2.2
+      │       │           └── criterion v0.5.1 (*)
+      │       └── ppv-lite86 v0.2.21
+      │           ├── rand_chacha v0.3.1
+      │           │   └── rand v0.8.8
+      │           │       ├── contextra-bench v0.1.0 (*)
+      │           │       ├── contextra-crypto v0.1.0 (*)
+      │           │       ├── contextra-store v0.1.0 (*)
+      │           │       └── contextra-vector v0.1.0 (*)
+      │           └── rand_chacha v0.9.0
+      │               └── proptest v1.11.0
+      │                   ├── (dev) contextra-checkpoint v0.1.0 (*)
+      │                   ├── (dev) contextra-crypto v0.1.0 (*)
+      │                   ├── (dev) contextra-engine v0.1.0 (*)
+      │                   ├── (dev) contextra-graph v0.1.0 (*)
+      │                   ├── (dev) contextra-infer-http v0.1.0 (*)
+      │                   ├── (dev) contextra-ports v0.1.0 (*)
+      │                   ├── (dev) contextra-rank v0.1.0 (*)
+      │                   ├── (dev) contextra-simd v0.1.0 (*)
+      │                   ├── (dev) contextra-store v0.1.0 (*)
+      │                   ├── (dev) contextra-testkit v0.1.0 (*)
+      │                   ├── (dev) contextra-text v0.1.0 (*)
+      │                   ├── (dev) contextra-types v0.1.0 (*)
+      │                   └── (dev) contextra-vector v0.1.0 (*)
+      └── zeroize_derive v1.5.0
+          └── zeroize v1.9.0
+              ├── aes-gcm-siv v0.11.1
+              │   └── contextra-crypto v0.1.0 (*)
+              ├── contextra v0.1.0 (*)
+              ├── contextra-crypto v0.1.0 (*)
+              ├── contextra-vector v0.1.0 (*)
+              ├── rustls v0.23.48
+              │   ├── hyper-rustls v0.27.10 (*)
+              │   ├── reqwest v0.12.28 (*)
+              │   └── tokio-rustls v0.26.6
+              │       ├── hyper-rustls v0.27.10 (*)
+              │       └── reqwest v0.12.28 (*)
+              └── rustls-pki-types v1.16.0
+                  ├── reqwest v0.12.28 (*)
+                  ├── rustls v0.23.48 (*)
+                  ├── rustls-webpki v0.103.17
+                  │   └── rustls v0.23.48 (*)
+                  └── webpki-roots v1.0.12
+                      ├── hyper-rustls v0.27.10 (*)
+                      └── reqwest v0.12.28 (*)
+    ├ syn v3.0.4
+      ├── displaydoc v0.2.7
+      │   ├── icu_collections v2.4.0
+      │   │   ├── icu_normalizer v2.4.0
+      │   │   │   └── idna_adapter v1.2.2
+      │   │   │       └── idna v1.1.0
+      │   │   │           └── url v2.5.9
+      │   │   │               ├── reqwest v0.12.28
+      │   │   │               │   └── contextra-infer-http v0.1.0
+      │   │   │               │       └── contextra-cli v0.1.0
+      │   │   │               └── tower-http v0.6.11
+      │   │   │                   └── reqwest v0.12.28 (*)
+      │   │   └── icu_properties v2.4.0
+      │   │       └── idna_adapter v1.2.2 (*)
+      │   ├── icu_locale_core v2.4.0
+      │   │   ├── icu_properties v2.4.0 (*)
+      │   │   └── icu_provider v2.4.0
+      │   │       ├── icu_normalizer v2.4.0 (*)
+      │   │       └── icu_properties v2.4.0 (*)
+      │   ├── icu_properties v2.4.0 (*)
+      │   ├── icu_provider v2.4.0 (*)
+      │   ├── tinystr v0.8.5
+      │   │   └── icu_locale_core v2.4.0 (*)
+      │   └── zerotrie v0.2.5
+      │       ├── icu_properties v2.4.0 (*)
+      │       └── icu_provider v2.4.0 (*)
+      ├── futures-macro v0.3.34
+      │   └── futures-util v0.3.34
+      │       ├── contextra-infer-http v0.1.0 (*)
+      │       ├── contextra-ports v0.1.0
+      │       │   ├── contextra v0.1.0
+      │       │   │   ├── contextra-cli v0.1.0 (*)
+      │       │   │   ├── contextra-gui v0.1.0
+      │       │   │   └── contextra-mcp v0.1.0
+      │       │   │       ├── contextra-cli v0.1.0 (*)
+      │       │   │       └── (dev) contextra-mcp v0.1.0 (*)
+      │       │   ├── contextra-bench v0.1.0
+      │       │   ├── contextra-checkpoint v0.1.0
+      │       │   │   └── contextra-engine v0.1.0
+      │       │   │       ├── contextra v0.1.0 (*)
+      │       │   │       └── contextra-bench v0.1.0 (*)
+      │       │   ├── contextra-cli v0.1.0 (*)
+      │       │   ├── contextra-crypto v0.1.0
+      │       │   │   └── contextra-store v0.1.0
+      │       │   │       ├── contextra-bench v0.1.0 (*)
+      │       │   │       └── contextra-engine v0.1.0 (*)
+      │       │   ├── contextra-engine v0.1.0 (*)
+      │       │   ├── contextra-graph v0.1.0
+      │       │   │   ├── contextra-engine v0.1.0 (*)
+      │       │   │   └── (dev) contextra-graph v0.1.0 (*)
+      │       │   ├── contextra-infer-http v0.1.0 (*)
+      │       │   ├── contextra-mcp v0.1.0 (*)
+      │       │   ├── contextra-rank v0.1.0
+      │       │   │   ├── contextra-bench v0.1.0 (*)
+      │       │   │   ├── contextra-engine v0.1.0 (*)
+      │       │   │   └── contextra-mcp v0.1.0 (*)
+      │       │   ├── contextra-store v0.1.0 (*)
+      │       │   ├── contextra-testkit v0.1.0
+      │       │   │   ├── (dev) contextra-checkpoint v0.1.0 (*)
+      │       │   │   ├── (dev) contextra-crypto v0.1.0 (*)
+      │       │   │   ├── (dev) contextra-engine v0.1.0 (*)
+      │       │   │   ├── (dev) contextra-store v0.1.0 (*)
+      │       │   │   └── (dev) contextra-sys v0.1.0
+      │       │   │       ├── (dev) contextra-bench v0.1.0 (*)
+      │       │   │       ├── contextra-store v0.1.0 (*)
+      │       │   │       └── contextra-vector v0.1.0
+      │       │   │           ├── contextra-bench v0.1.0 (*)
+      │       │   │           └── contextra-engine v0.1.0 (*)
+      │       │   ├── contextra-text v0.1.0
+      │       │   │   ├── contextra-bench v0.1.0 (*)
+      │       │   │   └── contextra-engine v0.1.0 (*)
+      │       │   └── contextra-vector v0.1.0 (*)
+      │       ├── futures v0.3.34
+      │       │   ├── contextra-infer-http v0.1.0 (*)
+      │       │   ├── (dev) contextra-store v0.1.0 (*)
+      │       │   ├── contextra-text v0.1.0 (*)
+      │       │   └── criterion v0.5.1
+      │       │       ├── (dev) contextra-bench v0.1.0 (*)
+      │       │       ├── (dev) contextra-checkpoint v0.1.0 (*)
+      │       │       ├── (dev) contextra-crypto v0.1.0 (*)
+      │       │       ├── (dev) contextra-graph v0.1.0 (*)
+      │       │       ├── (dev) contextra-infer-http v0.1.0 (*)
+      │       │       ├── (dev) contextra-rank v0.1.0 (*)
+      │       │       ├── (dev) contextra-simd v0.1.0
+      │       │       │   └── contextra-vector v0.1.0 (*)
+      │       │       ├── (dev) contextra-store v0.1.0 (*)
+      │       │       ├── (dev) contextra-sys v0.1.0 (*)
+      │       │       ├── (dev) contextra-testkit v0.1.0 (*)
+      │       │       ├── (dev) contextra-text v0.1.0 (*)
+      │       │       ├── (dev) contextra-types v0.1.0
+      │       │       │   ├── contextra v0.1.0 (*)
+      │       │       │   ├── contextra-bench v0.1.0 (*)
+      │       │       │   ├── contextra-checkpoint v0.1.0 (*)
+      │       │       │   ├── contextra-crypto v0.1.0 (*)
+      │       │       │   ├── contextra-engine v0.1.0 (*)
+      │       │       │   ├── contextra-graph v0.1.0 (*)
+      │       │       │   ├── contextra-gui v0.1.0 (*)
+      │       │       │   ├── contextra-infer-http v0.1.0 (*)
+      │       │       │   ├── contextra-mcp v0.1.0 (*)
+      │       │       │   ├── contextra-ports v0.1.0 (*)
+      │       │       │   ├── contextra-rank v0.1.0 (*)
+      │       │       │   ├── contextra-store v0.1.0 (*)
+      │       │       │   ├── contextra-testkit v0.1.0 (*)
+      │       │       │   ├── contextra-text v0.1.0 (*)
+      │       │       │   └── contextra-vector v0.1.0 (*)
+      │       │       └── (dev) contextra-vector v0.1.0 (*)
+      │       ├── futures-executor v0.3.34
+      │       │   └── futures v0.3.34 (*)
+      │       ├── hyper-util v0.1.21
+      │       │   ├── hyper-rustls v0.27.10
+      │       │   │   └── reqwest v0.12.28 (*)
+      │       │   └── reqwest v0.12.28 (*)
+      │       ├── js-sys v0.3.104
+      │       │   ├── reqwest v0.12.28 (*)
+      │       │   ├── wasm-bindgen-futures v0.4.77
+      │       │   │   ├── reqwest v0.12.28 (*)
+      │       │   │   └── wasm-streams v0.4.2
+      │       │   │       └── reqwest v0.12.28 (*)
+      │       │   ├── wasm-streams v0.4.2 (*)
+      │       │   └── web-sys v0.3.104
+      │       │       ├── plotters v0.3.7
+      │       │       │   └── criterion v0.5.1 (*)
+      │       │       ├── reqwest v0.12.28 (*)
+      │       │       └── wasm-streams v0.4.2 (*)
+      │       ├── reqwest v0.12.28 (*)
+      │       ├── tokio-util v0.7.19
+      │       │   ├── contextra-engine v0.1.0 (*)
+      │       │   ├── contextra-store v0.1.0 (*)
+      │       │   └── reqwest v0.12.28 (*)
+      │       ├── tower v0.5.3
+      │       │   ├── reqwest v0.12.28 (*)
+      │       │   └── tower-http v0.6.11 (*)
+      │       ├── tower-http v0.6.11 (*)
+      │       └── wasm-streams v0.4.2 (*)
+      ├── serde_derive v1.0.229
+      │   ├── criterion v0.5.1 (*)
+      │   └── serde v1.0.229
+      │       ├── ahash v0.8.12
+      │       │   ├── contextra-engine v0.1.0 (*)
+      │       │   ├── contextra-graph v0.1.0 (*)
+      │       │   ├── contextra-ports v0.1.0 (*)
+      │       │   ├── contextra-rank v0.1.0 (*)
+      │       │   ├── contextra-store v0.1.0 (*)
+      │       │   ├── contextra-types v0.1.0 (*)
+      │       │   └── contextra-vector v0.1.0 (*)
+      │       ├── bincode v1.3.3
+      │       │   ├── contextra-graph v0.1.0 (*)
+      │       │   ├── contextra-text v0.1.0 (*)
+      │       │   └── contextra-types v0.1.0 (*)
+      │       ├── ciborium v0.2.2
+      │       │   └── criterion v0.5.1 (*)
+      │       ├── contextra v0.1.0 (*)
+      │       ├── contextra-bench v0.1.0 (*)
+      │       ├── contextra-checkpoint v0.1.0 (*)
+      │       ├── contextra-engine v0.1.0 (*)
+      │       ├── contextra-graph v0.1.0 (*)
+      │       ├── contextra-infer-http v0.1.0 (*)
+      │       ├── contextra-mcp v0.1.0 (*)
+      │       ├── contextra-ports v0.1.0 (*)
+      │       ├── contextra-rank v0.1.0 (*)
+      │       ├── contextra-store v0.1.0 (*)
+      │       ├── contextra-text v0.1.0 (*)
+      │       ├── contextra-types v0.1.0 (*)
+      │       ├── contextra-vector v0.1.0 (*)
+      │       ├── criterion v0.5.1 (*)
+      │       ├── reqwest v0.12.28 (*)
+      │       ├── serde_spanned v0.6.9
+      │       │   ├── toml v0.8.23
+      │       │   │   └── contextra-arch-tests v0.1.0
+      │       │   └── toml_edit v0.22.27
+      │       │       └── toml v0.8.23 (*)
+      │       ├── serde_urlencoded v0.7.1
+      │       │   └── reqwest v0.12.28 (*)
+      │       ├── tinytemplate v1.2.1
+      │       │   └── criterion v0.5.1 (*)
+      │       ├── toml v0.8.23 (*)
+      │       ├── toml_datetime v0.6.11
+      │       │   ├── toml v0.8.23 (*)
+      │       │   └── toml_edit v0.22.27 (*)
+      │       └── toml_edit v0.22.27 (*)
+      ├── synstructure v0.14.0
+      │   ├── yoke-derive v0.8.4
+      │   │   └── yoke v0.8.4
+      │   │       ├── icu_collections v2.4.0 (*)
+      │   │       ├── icu_provider v2.4.0 (*)
+      │   │       ├── zerotrie v0.2.5 (*)
+      │   │       └── zerovec v0.11.9
+      │   │           ├── icu_collections v2.4.0 (*)
+      │   │           ├── icu_locale_core v2.4.0 (*)
+      │   │           ├── icu_normalizer v2.4.0 (*)
+      │   │           ├── icu_properties v2.4.0 (*)
+      │   │           ├── icu_provider v2.4.0 (*)
+      │   │           ├── potential_utf v0.1.6
+      │   │           │   └── icu_collections v2.4.0 (*)
+      │   │           └── tinystr v0.8.5 (*)
+      │   └── zerofrom-derive v0.1.8
+      │       └── zerofrom v0.1.8
+      │           ├── icu_collections v2.4.0 (*)
+      │           ├── icu_provider v2.4.0 (*)
+      │           ├── yoke v0.8.4 (*)
+      │           ├── zerotrie v0.2.5 (*)
+      │           └── zerovec v0.11.9 (*)
+      ├── thiserror-impl v2.0.20
+      │   └── thiserror v2.0.20
+      │       ├── contextra v0.1.0 (*)
+      │       ├── contextra-crypto v0.1.0 (*)
+      │       ├── contextra-graph v0.1.0 (*)
+      │       ├── contextra-gui v0.1.0 (*)
+      │       ├── contextra-infer-http v0.1.0 (*)
+      │       ├── contextra-mcp v0.1.0 (*)
+      │       ├── contextra-ports v0.1.0 (*)
+      │       ├── contextra-rank v0.1.0 (*)
+      │       ├── contextra-simd v0.1.0 (*)
+      │       ├── contextra-store v0.1.0 (*)
+      │       ├── contextra-sys v0.1.0 (*)
+      │       ├── contextra-text v0.1.0 (*)
+      │       ├── contextra-types v0.1.0 (*)
+      │       └── contextra-vector v0.1.0 (*)
+      ├── tokio-macros v2.7.2
+      │   └── tokio v1.54.1
+      │       ├── contextra v0.1.0 (*)
+      │       ├── contextra-bench v0.1.0 (*)
+      │       ├── contextra-checkpoint v0.1.0 (*)
+      │       ├── contextra-cli v0.1.0 (*)
+      │       ├── (dev) contextra-crypto v0.1.0 (*)
+      │       ├── (dev) contextra-engine v0.1.0 (*)
+      │       ├── (dev) contextra-graph v0.1.0 (*)
+      │       ├── contextra-gui v0.1.0 (*)
+      │       ├── contextra-infer-http v0.1.0 (*)
+      │       ├── (dev) contextra-mcp v0.1.0 (*)
+      │       ├── (dev) contextra-ports v0.1.0 (*)
+      │       ├── (dev) contextra-rank v0.1.0 (*)
+      │       ├── (dev) contextra-store v0.1.0 (*)
+      │       ├── (dev) contextra-testkit v0.1.0 (*)
+      │       ├── (dev) contextra-text v0.1.0 (*)
+      │       ├── (dev) contextra-vector v0.1.0 (*)
+      │       ├── criterion v0.5.1 (*)
+      │       ├── hyper v1.13.0
+      │       │   ├── hyper-rustls v0.27.10 (*)
+      │       │   ├── hyper-util v0.1.21 (*)
+      │       │   └── reqwest v0.12.28 (*)
+      │       ├── hyper-rustls v0.27.10 (*)
+      │       ├── hyper-util v0.1.21 (*)
+      │       ├── reqwest v0.12.28 (*)
+      │       ├── tokio-rustls v0.26.6
+      │       │   ├── hyper-rustls v0.27.10 (*)
+      │       │   └── reqwest v0.12.28 (*)
+      │       ├── tokio-util v0.7.19 (*)
+      │       └── tower v0.5.3 (*)
+      ├── yoke-derive v0.8.4 (*)
+      ├── zerofrom-derive v0.1.8 (*)
+      └── zerovec-derive v0.11.7
+          └── zerovec v0.11.9 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'windows-sys'
+    ┌─ /home/freddy/Projekte/contextra/Cargo.lock:263:1
+    │  
+263 │ ╭ windows-sys 0.52.0 registry+https://github.com/rust-lang/crates.io-index
+264 │ │ windows-sys 0.61.2 registry+https://github.com/rust-lang/crates.io-index
+    │ ╰────────────────────────────────────────────────────────────────────────┘ lock entries
+    │  
+    ├ windows-sys v0.52.0
+      └── ring v0.17.14
+          ├── rustls v0.23.48
+          │   ├── hyper-rustls v0.27.10
+          │   │   └── reqwest v0.12.28
+          │   │       └── contextra-infer-http v0.1.0
+          │   │           └── contextra-cli v0.1.0
+          │   ├── reqwest v0.12.28 (*)
+          │   └── tokio-rustls v0.26.6
+          │       ├── hyper-rustls v0.27.10 (*)
+          │       └── reqwest v0.12.28 (*)
+          └── rustls-webpki v0.103.17
+              └── rustls v0.23.48 (*)
+    ├ windows-sys v0.61.2
+      ├── contextra-sys v0.1.0
+      │   ├── (dev) contextra-bench v0.1.0
+      │   ├── contextra-store v0.1.0
+      │   │   ├── contextra-bench v0.1.0 (*)
+      │   │   └── contextra-engine v0.1.0
+      │   │       ├── contextra v0.1.0
+      │   │       │   ├── contextra-cli v0.1.0
+      │   │       │   ├── contextra-gui v0.1.0
+      │   │       │   └── contextra-mcp v0.1.0
+      │   │       │       ├── contextra-cli v0.1.0 (*)
+      │   │       │       └── (dev) contextra-mcp v0.1.0 (*)
+      │   │       └── contextra-bench v0.1.0 (*)
+      │   └── contextra-vector v0.1.0
+      │       ├── contextra-bench v0.1.0 (*)
+      │       └── contextra-engine v0.1.0 (*)
+      ├── errno v0.3.14
+      │   ├── rustix v1.1.6
+      │   │   └── tempfile v3.27.0
+      │   │       ├── (dev) contextra v0.1.0 (*)
+      │   │       ├── contextra-bench v0.1.0 (*)
+      │   │       ├── (dev) contextra-checkpoint v0.1.0
+      │   │       │   └── contextra-engine v0.1.0 (*)
+      │   │       ├── (dev) contextra-crypto v0.1.0
+      │   │       │   └── contextra-store v0.1.0 (*)
+      │   │       ├── contextra-e2e v0.1.0
+      │   │       ├── (dev) contextra-engine v0.1.0 (*)
+      │   │       ├── (dev) contextra-gui v0.1.0 (*)
+      │   │       ├── (dev) contextra-mcp v0.1.0 (*)
+      │   │       ├── (dev) contextra-store v0.1.0 (*)
+      │   │       ├── (dev) contextra-sys v0.1.0 (*)
+      │   │       ├── (dev) contextra-testkit v0.1.0
+      │   │       │   ├── (dev) contextra-checkpoint v0.1.0 (*)
+      │   │       │   ├── (dev) contextra-crypto v0.1.0 (*)
+      │   │       │   ├── (dev) contextra-engine v0.1.0 (*)
+      │   │       │   ├── (dev) contextra-store v0.1.0 (*)
+      │   │       │   └── (dev) contextra-sys v0.1.0 (*)
+      │   │       ├── (dev) contextra-vector v0.1.0 (*)
+      │   │       ├── proptest v1.11.0
+      │   │       │   ├── (dev) contextra-checkpoint v0.1.0 (*)
+      │   │       │   ├── (dev) contextra-crypto v0.1.0 (*)
+      │   │       │   ├── (dev) contextra-engine v0.1.0 (*)
+      │   │       │   ├── (dev) contextra-graph v0.1.0
+      │   │       │   │   ├── contextra-engine v0.1.0 (*)
+      │   │       │   │   └── (dev) contextra-graph v0.1.0 (*)
+      │   │       │   ├── (dev) contextra-infer-http v0.1.0
+      │   │       │   │   └── contextra-cli v0.1.0 (*)
+      │   │       │   ├── (dev) contextra-ports v0.1.0
+      │   │       │   │   ├── contextra v0.1.0 (*)
+      │   │       │   │   ├── contextra-bench v0.1.0 (*)
+      │   │       │   │   ├── contextra-checkpoint v0.1.0 (*)
+      │   │       │   │   ├── contextra-cli v0.1.0 (*)
+      │   │       │   │   ├── contextra-crypto v0.1.0 (*)
+      │   │       │   │   ├── contextra-engine v0.1.0 (*)
+      │   │       │   │   ├── contextra-graph v0.1.0 (*)
+      │   │       │   │   ├── contextra-infer-http v0.1.0 (*)
+      │   │       │   │   ├── contextra-mcp v0.1.0 (*)
+      │   │       │   │   ├── contextra-rank v0.1.0
+      │   │       │   │   │   ├── contextra-bench v0.1.0 (*)
+      │   │       │   │   │   ├── contextra-engine v0.1.0 (*)
+      │   │       │   │   │   └── contextra-mcp v0.1.0 (*)
+      │   │       │   │   ├── contextra-store v0.1.0 (*)
+      │   │       │   │   ├── contextra-testkit v0.1.0 (*)
+      │   │       │   │   ├── contextra-text v0.1.0
+      │   │       │   │   │   ├── contextra-bench v0.1.0 (*)
+      │   │       │   │   │   └── contextra-engine v0.1.0 (*)
+      │   │       │   │   └── contextra-vector v0.1.0 (*)
+      │   │       │   ├── (dev) contextra-rank v0.1.0 (*)
+      │   │       │   ├── (dev) contextra-simd v0.1.0
+      │   │       │   │   └── contextra-vector v0.1.0 (*)
+      │   │       │   ├── (dev) contextra-store v0.1.0 (*)
+      │   │       │   ├── (dev) contextra-testkit v0.1.0 (*)
+      │   │       │   ├── (dev) contextra-text v0.1.0 (*)
+      │   │       │   ├── (dev) contextra-types v0.1.0
+      │   │       │   │   ├── contextra v0.1.0 (*)
+      │   │       │   │   ├── contextra-bench v0.1.0 (*)
+      │   │       │   │   ├── contextra-checkpoint v0.1.0 (*)
+      │   │       │   │   ├── contextra-crypto v0.1.0 (*)
+      │   │       │   │   ├── contextra-engine v0.1.0 (*)
+      │   │       │   │   ├── contextra-graph v0.1.0 (*)
+      │   │       │   │   ├── contextra-gui v0.1.0 (*)
+      │   │       │   │   ├── contextra-infer-http v0.1.0 (*)
+      │   │       │   │   ├── contextra-mcp v0.1.0 (*)
+      │   │       │   │   ├── contextra-ports v0.1.0 (*)
+      │   │       │   │   ├── contextra-rank v0.1.0 (*)
+      │   │       │   │   ├── contextra-store v0.1.0 (*)
+      │   │       │   │   ├── contextra-testkit v0.1.0 (*)
+      │   │       │   │   ├── contextra-text v0.1.0 (*)
+      │   │       │   │   └── contextra-vector v0.1.0 (*)
+      │   │       │   └── (dev) contextra-vector v0.1.0 (*)
+      │   │       └── rusty-fork v0.3.1
+      │   │           └── proptest v1.11.0 (*)
+      │   └── signal-hook-registry v1.4.8
+      │       └── tokio v1.54.1
+      │           ├── contextra v0.1.0 (*)
+      │           ├── contextra-bench v0.1.0 (*)
+      │           ├── contextra-checkpoint v0.1.0 (*)
+      │           ├── contextra-cli v0.1.0 (*)
+      │           ├── (dev) contextra-crypto v0.1.0 (*)
+      │           ├── (dev) contextra-engine v0.1.0 (*)
+      │           ├── (dev) contextra-graph v0.1.0 (*)
+      │           ├── contextra-gui v0.1.0 (*)
+      │           ├── contextra-infer-http v0.1.0 (*)
+      │           ├── (dev) contextra-mcp v0.1.0 (*)
+      │           ├── (dev) contextra-ports v0.1.0 (*)
+      │           ├── (dev) contextra-rank v0.1.0 (*)
+      │           ├── (dev) contextra-store v0.1.0 (*)
+      │           ├── (dev) contextra-testkit v0.1.0 (*)
+      │           ├── (dev) contextra-text v0.1.0 (*)
+      │           ├── (dev) contextra-vector v0.1.0 (*)
+      │           ├── criterion v0.5.1
+      │           │   ├── (dev) contextra-bench v0.1.0 (*)
+      │           │   ├── (dev) contextra-checkpoint v0.1.0 (*)
+      │           │   ├── (dev) contextra-crypto v0.1.0 (*)
+      │           │   ├── (dev) contextra-graph v0.1.0 (*)
+      │           │   ├── (dev) contextra-infer-http v0.1.0 (*)
+      │           │   ├── (dev) contextra-rank v0.1.0 (*)
+      │           │   ├── (dev) contextra-simd v0.1.0 (*)
+      │           │   ├── (dev) contextra-store v0.1.0 (*)
+      │           │   ├── (dev) contextra-sys v0.1.0 (*)
+      │           │   ├── (dev) contextra-testkit v0.1.0 (*)
+      │           │   ├── (dev) contextra-text v0.1.0 (*)
+      │           │   ├── (dev) contextra-types v0.1.0 (*)
+      │           │   └── (dev) contextra-vector v0.1.0 (*)
+      │           ├── hyper v1.13.0
+      │           │   ├── hyper-rustls v0.27.10
+      │           │   │   └── reqwest v0.12.28
+      │           │   │       └── contextra-infer-http v0.1.0 (*)
+      │           │   ├── hyper-util v0.1.21
+      │           │   │   ├── hyper-rustls v0.27.10 (*)
+      │           │   │   └── reqwest v0.12.28 (*)
+      │           │   └── reqwest v0.12.28 (*)
+      │           ├── hyper-rustls v0.27.10 (*)
+      │           ├── hyper-util v0.1.21 (*)
+      │           ├── reqwest v0.12.28 (*)
+      │           ├── tokio-rustls v0.26.6
+      │           │   ├── hyper-rustls v0.27.10 (*)
+      │           │   └── reqwest v0.12.28 (*)
+      │           ├── tokio-util v0.7.19
+      │           │   ├── contextra-engine v0.1.0 (*)
+      │           │   ├── contextra-store v0.1.0 (*)
+      │           │   └── reqwest v0.12.28 (*)
+      │           └── tower v0.5.3
+      │               ├── reqwest v0.12.28 (*)
+      │               └── tower-http v0.6.11
+      │                   └── reqwest v0.12.28 (*)
+      ├── is-terminal v0.4.17
+      │   └── criterion v0.5.1 (*)
+      ├── mio v1.2.2
+      │   └── tokio v1.54.1 (*)
+      ├── nu-ansi-term v0.50.3
+      │   └── tracing-subscriber v0.3.23
+      │       ├── (dev) contextra v0.1.0 (*)
+      │       ├── contextra-bench v0.1.0 (*)
+      │       ├── contextra-cli v0.1.0 (*)
+      │       ├── (dev) contextra-graph v0.1.0 (*)
+      │       ├── contextra-mcp v0.1.0 (*)
+      │       ├── loom v0.7.2
+      │       │   ├── (dev) contextra-crypto v0.1.0 (*)
+      │       │   ├── (dev) contextra-engine v0.1.0 (*)
+      │       │   ├── contextra-store v0.1.0 (*)
+      │       │   ├── contextra-sync v0.1.0
+      │       │   │   └── contextra-store v0.1.0 (*)
+      │       │   ├── (dev) contextra-testkit v0.1.0 (*)
+      │       │   └── (dev) contextra-vector v0.1.0 (*)
+      │       └── tracing-test v0.2.6
+      │           └── (dev) contextra-infer-http v0.1.0 (*)
+      ├── rustix v1.1.6 (*)
+      ├── socket2 v0.6.5
+      │   ├── hyper-util v0.1.21 (*)
+      │   └── tokio v1.54.1 (*)
+      ├── tempfile v3.27.0 (*)
+      ├── tokio v1.54.1 (*)
+      └── winapi-util v0.1.11
+          ├── same-file v1.0.6
+          │   └── walkdir v2.5.0
+          │       └── criterion v0.5.1 (*)
+          └── walkdir v2.5.0 (*)
+
+warning[yanked]: detected yanked crate (try `cargo update -p pin-project-lite`)
+    ┌─ /home/freddy/Projekte/contextra/Cargo.lock:145:1
+    │
+145 │ pin-project-lite 0.2.17 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ yanked version
+    │
+    ├ pin-project-lite v0.2.17
+      ├── futures-util v0.3.34
+      │   ├── contextra-infer-http v0.1.0
+      │   │   └── contextra-cli v0.1.0
+      │   ├── contextra-ports v0.1.0
+      │   │   ├── contextra v0.1.0
+      │   │   │   ├── contextra-cli v0.1.0 (*)
+      │   │   │   ├── contextra-gui v0.1.0
+      │   │   │   └── contextra-mcp v0.1.0
+      │   │   │       ├── contextra-cli v0.1.0 (*)
+      │   │   │       └── (dev) contextra-mcp v0.1.0 (*)
+      │   │   ├── contextra-bench v0.1.0
+      │   │   ├── contextra-checkpoint v0.1.0
+      │   │   │   └── contextra-engine v0.1.0
+      │   │   │       ├── contextra v0.1.0 (*)
+      │   │   │       └── contextra-bench v0.1.0 (*)
+      │   │   ├── contextra-cli v0.1.0 (*)
+      │   │   ├── contextra-crypto v0.1.0
+      │   │   │   └── contextra-store v0.1.0
+      │   │   │       ├── contextra-bench v0.1.0 (*)
+      │   │   │       └── contextra-engine v0.1.0 (*)
+      │   │   ├── contextra-engine v0.1.0 (*)
+      │   │   ├── contextra-graph v0.1.0
+      │   │   │   ├── contextra-engine v0.1.0 (*)
+      │   │   │   └── (dev) contextra-graph v0.1.0 (*)
+      │   │   ├── contextra-infer-http v0.1.0 (*)
+      │   │   ├── contextra-mcp v0.1.0 (*)
+      │   │   ├── contextra-rank v0.1.0
+      │   │   │   ├── contextra-bench v0.1.0 (*)
+      │   │   │   ├── contextra-engine v0.1.0 (*)
+      │   │   │   └── contextra-mcp v0.1.0 (*)
+      │   │   ├── contextra-store v0.1.0 (*)
+      │   │   ├── contextra-testkit v0.1.0
+      │   │   │   ├── (dev) contextra-checkpoint v0.1.0 (*)
+      │   │   │   ├── (dev) contextra-crypto v0.1.0 (*)
+      │   │   │   ├── (dev) contextra-engine v0.1.0 (*)
+      │   │   │   ├── (dev) contextra-store v0.1.0 (*)
+      │   │   │   └── (dev) contextra-sys v0.1.0
+      │   │   │       ├── (dev) contextra-bench v0.1.0 (*)
+      │   │   │       ├── contextra-store v0.1.0 (*)
+      │   │   │       └── contextra-vector v0.1.0
+      │   │   │           ├── contextra-bench v0.1.0 (*)
+      │   │   │           └── contextra-engine v0.1.0 (*)
+      │   │   ├── contextra-text v0.1.0
+      │   │   │   ├── contextra-bench v0.1.0 (*)
+      │   │   │   └── contextra-engine v0.1.0 (*)
+      │   │   └── contextra-vector v0.1.0 (*)
+      │   ├── futures v0.3.34
+      │   │   ├── contextra-infer-http v0.1.0 (*)
+      │   │   ├── (dev) contextra-store v0.1.0 (*)
+      │   │   ├── contextra-text v0.1.0 (*)
+      │   │   └── criterion v0.5.1
+      │   │       ├── (dev) contextra-bench v0.1.0 (*)
+      │   │       ├── (dev) contextra-checkpoint v0.1.0 (*)
+      │   │       ├── (dev) contextra-crypto v0.1.0 (*)
+      │   │       ├── (dev) contextra-graph v0.1.0 (*)
+      │   │       ├── (dev) contextra-infer-http v0.1.0 (*)
+      │   │       ├── (dev) contextra-rank v0.1.0 (*)
+      │   │       ├── (dev) contextra-simd v0.1.0
+      │   │       │   └── contextra-vector v0.1.0 (*)
+      │   │       ├── (dev) contextra-store v0.1.0 (*)
+      │   │       ├── (dev) contextra-sys v0.1.0 (*)
+      │   │       ├── (dev) contextra-testkit v0.1.0 (*)
+      │   │       ├── (dev) contextra-text v0.1.0 (*)
+      │   │       ├── (dev) contextra-types v0.1.0
+      │   │       │   ├── contextra v0.1.0 (*)
+      │   │       │   ├── contextra-bench v0.1.0 (*)
+      │   │       │   ├── contextra-checkpoint v0.1.0 (*)
+      │   │       │   ├── contextra-crypto v0.1.0 (*)
+      │   │       │   ├── contextra-engine v0.1.0 (*)
+      │   │       │   ├── contextra-graph v0.1.0 (*)
+      │   │       │   ├── contextra-gui v0.1.0 (*)
+      │   │       │   ├── contextra-infer-http v0.1.0 (*)
+      │   │       │   ├── contextra-mcp v0.1.0 (*)
+      │   │       │   ├── contextra-ports v0.1.0 (*)
+      │   │       │   ├── contextra-rank v0.1.0 (*)
+      │   │       │   ├── contextra-store v0.1.0 (*)
+      │   │       │   ├── contextra-testkit v0.1.0 (*)
+      │   │       │   ├── contextra-text v0.1.0 (*)
+      │   │       │   └── contextra-vector v0.1.0 (*)
+      │   │       └── (dev) contextra-vector v0.1.0 (*)
+      │   ├── futures-executor v0.3.34
+      │   │   └── futures v0.3.34 (*)
+      │   ├── hyper-util v0.1.21
+      │   │   ├── hyper-rustls v0.27.10
+      │   │   │   └── reqwest v0.12.28
+      │   │   │       └── contextra-infer-http v0.1.0 (*)
+      │   │   └── reqwest v0.12.28 (*)
+      │   ├── js-sys v0.3.104
+      │   │   ├── reqwest v0.12.28 (*)
+      │   │   ├── wasm-bindgen-futures v0.4.77
+      │   │   │   ├── reqwest v0.12.28 (*)
+      │   │   │   └── wasm-streams v0.4.2
+      │   │   │       └── reqwest v0.12.28 (*)
+      │   │   ├── wasm-streams v0.4.2 (*)
+      │   │   └── web-sys v0.3.104
+      │   │       ├── plotters v0.3.7
+      │   │       │   └── criterion v0.5.1 (*)
+      │   │       ├── reqwest v0.12.28 (*)
+      │   │       └── wasm-streams v0.4.2 (*)
+      │   ├── reqwest v0.12.28 (*)
+      │   ├── tokio-util v0.7.19
+      │   │   ├── contextra-engine v0.1.0 (*)
+      │   │   ├── contextra-store v0.1.0 (*)
+      │   │   └── reqwest v0.12.28 (*)
+      │   ├── tower v0.5.3
+      │   │   ├── reqwest v0.12.28 (*)
+      │   │   └── tower-http v0.6.11
+      │   │       └── reqwest v0.12.28 (*)
+      │   ├── tower-http v0.6.11 (*)
+      │   └── wasm-streams v0.4.2 (*)
+      ├── http-body-util v0.1.5
+      │   └── reqwest v0.12.28 (*)
+      ├── hyper v1.13.0
+      │   ├── hyper-rustls v0.27.10 (*)
+      │   ├── hyper-util v0.1.21 (*)
+      │   └── reqwest v0.12.28 (*)
+      ├── hyper-util v0.1.21 (*)
+      ├── reqwest v0.12.28 (*)
+      ├── tokio v1.54.1
+      │   ├── contextra v0.1.0 (*)
+      │   ├── contextra-bench v0.1.0 (*)
+      │   ├── contextra-checkpoint v0.1.0 (*)
+      │   ├── contextra-cli v0.1.0 (*)
+      │   ├── (dev) contextra-crypto v0.1.0 (*)
+      │   ├── (dev) contextra-engine v0.1.0 (*)
+      │   ├── (dev) contextra-graph v0.1.0 (*)
+      │   ├── contextra-gui v0.1.0 (*)
+      │   ├── contextra-infer-http v0.1.0 (*)
+      │   ├── (dev) contextra-mcp v0.1.0 (*)
+      │   ├── (dev) contextra-ports v0.1.0 (*)
+      │   ├── (dev) contextra-rank v0.1.0 (*)
+      │   ├── (dev) contextra-store v0.1.0 (*)
+      │   ├── (dev) contextra-testkit v0.1.0 (*)
+      │   ├── (dev) contextra-text v0.1.0 (*)
+      │   ├── (dev) contextra-vector v0.1.0 (*)
+      │   ├── criterion v0.5.1 (*)
+      │   ├── hyper v1.13.0 (*)
+      │   ├── hyper-rustls v0.27.10 (*)
+      │   ├── hyper-util v0.1.21 (*)
+      │   ├── reqwest v0.12.28 (*)
+      │   ├── tokio-rustls v0.26.6
+      │   │   ├── hyper-rustls v0.27.10 (*)
+      │   │   └── reqwest v0.12.28 (*)
+      │   ├── tokio-util v0.7.19 (*)
+      │   └── tower v0.5.3 (*)
+      ├── tokio-util v0.7.19 (*)
+      ├── tower v0.5.3 (*)
+      ├── tower-http v0.6.11 (*)
+      └── tracing v0.1.44
+          ├── contextra v0.1.0 (*)
+          ├── contextra-bench v0.1.0 (*)
+          ├── contextra-checkpoint v0.1.0 (*)
+          ├── contextra-cli v0.1.0 (*)
+          ├── contextra-engine v0.1.0 (*)
+          ├── contextra-graph v0.1.0 (*)
+          ├── contextra-infer-http v0.1.0 (*)
+          ├── contextra-mcp v0.1.0 (*)
+          ├── contextra-rank v0.1.0 (*)
+          ├── contextra-store v0.1.0 (*)
+          ├── contextra-sys v0.1.0 (*)
+          ├── contextra-testkit v0.1.0 (*)
+          ├── contextra-text v0.1.0 (*)
+          ├── contextra-vector v0.1.0 (*)
+          ├── hyper-util v0.1.21 (*)
+          ├── loom v0.7.2
+          │   ├── (dev) contextra-crypto v0.1.0 (*)
+          │   ├── (dev) contextra-engine v0.1.0 (*)
+          │   ├── contextra-store v0.1.0 (*)
+          │   ├── contextra-sync v0.1.0
+          │   │   └── contextra-store v0.1.0 (*)
+          │   ├── (dev) contextra-testkit v0.1.0 (*)
+          │   └── (dev) contextra-vector v0.1.0 (*)
+          └── tracing-subscriber v0.3.23
+              ├── (dev) contextra v0.1.0 (*)
+              ├── contextra-bench v0.1.0 (*)
+              ├── contextra-cli v0.1.0 (*)
+              ├── (dev) contextra-graph v0.1.0 (*)
+              ├── contextra-mcp v0.1.0 (*)
+              ├── loom v0.7.2 (*)
+              └── tracing-test v0.2.6
+                  └── (dev) contextra-infer-http v0.1.0 (*)
+
+advisories ok, bans ok, licenses ok, sources ok

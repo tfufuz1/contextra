@@ -1,0 +1,16 @@
+$ cargo bench -p contextra-graph --bench hyperedge_insert_scaling --locked
+# cwd=/home/freddy/Projekte/contextra
+# env+={'CRITERION_HOME': '/home/freddy/Projekte/contextra/evidence/audit-20261207T025943Z-357fd4207/criterion'}
+# wiederholungen=1
+
+   Compiling contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph)
+    Finished `bench` profile [optimized] target(s) in 11.45s
+     Running benches/hyperedge_insert_scaling.rs (target/release/deps/hyperedge_insert_scaling-060809cee054581f)
+hyperedge_insert_scaling: µs je Einfügung (letzte 200), Median über 5
+(N,E)             hyperedge       binary
+(1000,1000)            3.94         2.19
+(1000,3000)            4.25         2.41
+(5000,3000)            4.43         2.96
+(5000,15000)           5.82         3.37
+RATIO hyperedge (5k,15k)/(1k,3k) = 1.37  (Abnahme: <= 2.00)
+RATIO binary    (5k,15k)/(1k,3k) = 1.40

@@ -1,0 +1,211 @@
+$ cargo nextest run -p contextra-mcp --locked --no-fail-fast --retries 0 --color never --status-level pass --no-tests pass
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+   Compiling contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store)
+   Compiling contextra-checkpoint v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-checkpoint)
+   Compiling contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine)
+   Compiling contextra v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra)
+   Compiling contextra-mcp v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-mcp)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 44s
+────────────
+ Nextest run ID 08011e04-7505-4d13-8eb3-c0890b441dd9 with nextest profile: default
+    Starting 161 tests across 3 binaries
+        PASS [   0.016s] (  1/161) contextra-mcp config::tests::llm_env_blank_prefixed_falls_back_to_unprefixed
+        PASS [   0.016s] (  2/161) contextra-mcp config::tests::embedding_env_unset_yields_empty_provider
+        PASS [   0.017s] (  3/161) contextra-mcp config::tests::embedding_env_prefixed_set_is_used
+        PASS [   0.017s] (  4/161) contextra-mcp config::tests::llm_env_unset_yields_empty_provider
+        PASS [   0.018s] (  5/161) contextra-mcp config::tests::test_available_compiled_providers_contains_mock_in_test
+        PASS [   0.018s] (  6/161) contextra-mcp config::tests::test_build_generator_mock_success
+        PASS [   0.019s] (  7/161) contextra-mcp config::tests::embedding_env_blank_prefixed_falls_back_to_unprefixed
+        PASS [   0.020s] (  8/161) contextra-mcp config::tests::llm_env_prefixed_set_is_used
+        PASS [   0.017s] (  9/161) contextra-mcp config::tests::test_create_llm_generator_no_provider_error
+        PASS [   0.019s] ( 10/161) contextra-mcp config::tests::test_build_provider_unconfigured_error
+        PASS [   0.019s] ( 11/161) contextra-mcp config::tests::test_create_embedding_provider_no_provider_error
+        PASS [   0.017s] ( 12/161) contextra-mcp config::tests::test_create_llm_generator_unknown_error_lists_available
+        PASS [   0.021s] ( 13/161) contextra-mcp config::tests::test_build_generator_unconfigured_error
+        PASS [   0.021s] ( 14/161) contextra-mcp config::tests::test_build_provider_mock_success
+        PASS [   0.020s] ( 15/161) contextra-mcp config::tests::test_create_embedding_provider_unknown_error_lists_available
+        PASS [   0.018s] ( 16/161) contextra-mcp config::tests::test_embedding_config_defaults_unconfigured
+        PASS [   0.017s] ( 17/161) contextra-mcp config::tests::test_mock_embedder_available_in_test
+        PASS [   0.017s] ( 18/161) contextra-mcp config::tests::test_resolve_provider_setting_prefixed_wins
+        PASS [   0.019s] ( 19/161) contextra-mcp config::tests::test_embedding_config_with_expected_dim
+        PASS [   0.019s] ( 20/161) contextra-mcp config::tests::test_llm_config_defaults_unconfigured
+        PASS [   0.019s] ( 21/161) contextra-mcp config::tests::test_resolve_provider_setting_default_empty
+        PASS [   0.019s] ( 22/161) contextra-mcp config::tests::test_mock_llm_generator_display
+        PASS [   0.019s] ( 23/161) contextra-mcp config::tests::test_mock_embedder_display_and_logging
+        PASS [   0.020s] ( 24/161) contextra-mcp config::tests::test_resolve_provider_setting_unprefixed_fallback
+        PASS [   0.019s] ( 25/161) contextra-mcp env_source::tests::btreemap_source_returns_none_when_unset
+        PASS [   0.021s] ( 26/161) contextra-mcp config::tests::test_verify_embedding_provider_dimension_mismatch_fails
+        PASS [   0.022s] ( 27/161) contextra-mcp config::tests::test_verify_embedding_provider_success
+        PASS [   0.022s] ( 28/161) contextra-mcp env_source::tests::btreemap_source_returns_set_value
+        PASS [   0.024s] ( 29/161) contextra-mcp config::tests::test_verify_embedding_provider_zero_vector_fails
+        PASS [   0.041s] ( 30/161) contextra-mcp explain::tests::test_contextra_explain_missing_id_returns_32602
+        PASS [   0.025s] ( 31/161) contextra-mcp prompt_injection::env_tests::guard_env_missing_injection_config_file_falls_back_to_defaults
+        PASS [   0.023s] ( 32/161) contextra-mcp prompt_injection::env_tests::guard_env_policy_flag_only_is_applied
+        PASS [   0.043s] ( 33/161) contextra-mcp explain::tests::test_tools_list_contains_contextra_explain_schema
+        PASS [   0.027s] ( 34/161) contextra-mcp prompt_injection::env_tests::guard_env_missing_patterns_file_is_ignored
+        PASS [   0.025s] ( 35/161) contextra-mcp prompt_injection::env_tests::guard_env_unset_uses_strict_policy_and_default_patterns
+        PASS [   0.025s] ( 36/161) contextra-mcp prompt_injection::policy::env_tests::policy_env_invalid_value_fails_closed_to_strict
+        PASS [   0.022s] ( 37/161) contextra-mcp prompt_injection::policy::env_tests::policy_env_set_escalate_is_case_insensitive
+        PASS [   0.023s] ( 38/161) contextra-mcp prompt_injection::policy::env_tests::policy_env_unset_defaults_to_strict
+        PASS [   0.023s] ( 39/161) contextra-mcp prompt_injection::policy::env_tests::policy_env_set_flag_only
+        PASS [   0.026s] ( 40/161) contextra-mcp prompt_injection::tests::test_clean_text_passed_through_unchanged
+        PASS [   0.073s] ( 41/161) contextra-mcp explain::tests::test_contextra_explain_returns_content_provenance_untrusted_data
+        PASS [   0.029s] ( 42/161) contextra-mcp prompt_injection::tests::test_base64_encoded_injection_phrase_in_tool_output_detected
+        PASS [   0.030s] ( 43/161) contextra-mcp prompt_injection::tests::test_clock_injection_guard_timestamp
+        PASS [   0.027s] ( 44/161) contextra-mcp prompt_injection::tests::test_double_nested_base64_detected_and_depth3_capped
+        PASS [   0.024s] ( 45/161) contextra-mcp prompt_injection::tests::test_flag_only_mode_keeps_original_text
+        PASS [   0.026s] ( 46/161) contextra-mcp prompt_injection::tests::test_escalate_mode_logs_security_event_and_redacts
+        PASS [   0.025s] ( 47/161) contextra-mcp prompt_injection::tests::test_greek_homoglyph_attack_detected
+        PASS [   0.023s] ( 48/161) contextra-mcp prompt_injection::tests::test_homoglyph_cyrillic_attack_detected
+        PASS [   0.025s] ( 49/161) contextra-mcp prompt_injection::tests::test_harmless_legitimate_tool_output_with_base64_hash_no_false_positive
+        PASS [   0.025s] ( 50/161) contextra-mcp prompt_injection::tests::test_homoglyph_legitimate_cyrillic_greek_text_no_false_positive
+        PASS [   0.025s] ( 51/161) contextra-mcp prompt_injection::tests::test_homoglyph_mixed_latin_cyrillic_attack_detected
+        PASS [   0.026s] ( 52/161) contextra-mcp prompt_injection::tests::test_load_from_file_with_custom_patterns
+        PASS [   0.024s] ( 53/161) contextra-mcp prompt_injection::tests::test_obfuscation_detection_with_normalization
+        PASS [   0.024s] ( 54/161) contextra-mcp prompt_injection::tests::test_strict_mode_redacts_text_and_sets_flags
+        PASS [   0.024s] ( 55/161) contextra-mcp prompt_injection::tests::test_zero_width_and_bidi_controls_normalized
+        PASS [   0.026s] ( 56/161) contextra-mcp prompt_injection::tests::test_prompt_injection_guard_five_bypass_patterns
+        PASS [   0.025s] ( 57/161) contextra-mcp prompt_injection::tests::test_zero_width_character_obfuscated_injection_detected
+        PASS [   0.021s] ( 58/161) contextra-mcp protocol::tests::test_measure_json_depth
+        PASS [   0.021s] ( 59/161) contextra-mcp sandbox::tests::test_sandbox_default_policy
+        PASS [   0.021s] ( 60/161) contextra-mcp protocol::tests::test_validate_json_depth
+        PASS [   0.021s] ( 61/161) contextra-mcp sandbox::tests::test_sandbox_permitting_policy
+        PASS [   0.021s] ( 62/161) contextra-mcp sandbox::tests::test_sandbox_validate_tool_call_method_length_checks
+        PASS [   0.021s] ( 63/161) contextra-mcp sandbox::tests::test_tool_registry_classification_completeness
+        PASS [   0.022s] ( 64/161) contextra-mcp sandbox::tests::test_try_classify_method_and_unknown_tool_rejection
+        PASS [   0.021s] ( 65/161) contextra-mcp sandbox::tests::test_unknown_method_classifies_as_code_execution
+        PASS [   0.021s] ( 66/161) contextra-mcp server::idle_timeout_tests::idle_timeout_invalid_defaults_to_30
+        PASS [   0.019s] ( 67/161) contextra-mcp server::idle_timeout_tests::idle_timeout_unset_defaults_to_30
+        PASS [   0.020s] ( 68/161) contextra-mcp server::idle_timeout_tests::idle_timeout_set_is_parsed
+        PASS [   0.044s] ( 69/161) contextra-mcp tests::test_batch_request_handling
+        PASS [   0.074s] ( 70/161) contextra-mcp sandbox::tests::test_sandbox_execution_timeout
+        PASS [   0.045s] ( 71/161) contextra-mcp tests::test_contextra_forget_removed_and_rejected
+        PASS [   0.040s] ( 72/161) contextra-mcp tests::test_get_validates_oversized_id
+        PASS [   0.026s] ( 73/161) contextra-mcp tests::test_internal_error_returns_32603
+        PASS [   0.074s] ( 74/161) contextra-mcp tests::test_contextra_search_executes_query_builder_successfully
+        PASS [   0.071s] ( 75/161) contextra-mcp tests::test_create_collection_with_auto_extraction_param
+        PASS [   0.078s] ( 76/161) contextra-mcp tests::test_contextra_delete_single_doc_fields
+        PASS [   0.046s] ( 77/161) contextra-mcp tests::test_insert_validates_vector_nan_inf_and_empty
+        PASS [   0.057s] ( 78/161) contextra-mcp tests::test_insert_validates_oversized_id
+        PASS [   0.050s] ( 79/161) contextra-mcp tests::test_inv_mcp_classify_1_tools_list_classification_completeness_and_mapping
+        PASS [   0.023s] ( 80/161) contextra-mcp tests::test_malformed_json_returns_parse_error
+        PASS [   0.027s] ( 81/161) contextra-mcp tests::test_invalid_rpc_request_returns_invalid_request_code
+        PASS [   0.024s] ( 82/161) contextra-mcp tests::test_protocol_request_deserialization_no_panic
+        PASS [   0.024s] ( 83/161) contextra-mcp tests::test_protocol_response_serialization_no_panic
+        PASS [   0.043s] ( 84/161) contextra-mcp tests::test_missing_required_param_returns_invalid_params_32602
+        PASS [   0.052s] ( 85/161) contextra-mcp tests::test_inv_no_forbidden_phrases
+        PASS [   0.024s] ( 86/161) contextra-mcp tests::test_read_line_bounded_enforces_limit
+        PASS [   0.044s] ( 87/161) contextra-mcp tests::test_notification_expects_no_response
+        PASS [   0.035s] ( 88/161) contextra-mcp tests::test_read_line_bounded_idle_timeout_soft_reset
+        PASS [   0.022s] ( 89/161) contextra-mcp tests::test_stdout_not_polluted_by_logs
+        PASS [   0.043s] ( 90/161) contextra-mcp tests::test_request_id_echo_roundtrip
+        PASS [   0.043s] ( 91/161) contextra-mcp tests::test_search_validates_empty_or_oversized_query
+        PASS [   0.043s] ( 92/161) contextra-mcp tests::test_tools_list_returns_all_tools
+        PASS [   0.043s] ( 93/161) contextra-mcp tests::test_unknown_method_rejected_via_code_execution_fail_closed_path
+        PASS [   0.066s] ( 94/161) contextra-mcp tests::test_read_tools_always_allowed_regardless_of_flag
+        PASS [   0.046s] ( 95/161) contextra-mcp tests::test_unknown_method_returns_method_not_found
+        PASS [   0.024s] ( 96/161) contextra-mcp validation::write_env_tests::write_env_invalid_value_fails_closed
+        PASS [   0.050s] ( 97/161) contextra-mcp tests::test_unregistered_tools_rejected_fail_closed
+        PASS [   0.023s] ( 98/161) contextra-mcp validation::write_env_tests::write_env_set_truthy_values_enable_write
+        PASS [   0.023s] ( 99/161) contextra-mcp validation::write_env_tests::write_env_unset_disables_write
+        PASS [   0.046s] (100/161) contextra-mcp tests::test_write_tool_rejected_when_read_only
+        PASS [   0.022s] (101/161) contextra-mcp::integration campaign_j27_mcp_test::test_h9_destructive_tools_confirm_flag_strictness
+        PASS [   0.027s] (102/161) contextra-mcp::integration campaign_j27_mcp_test::test_h3_prompt_injection_obfuscation_evasion_matrix
+        PASS [   0.022s] (103/161) contextra-mcp::integration campaign_j42_mcp::test_campaign_j42_mcp_all_registered_tools_classified
+        PASS [   0.064s] (104/161) contextra-mcp tests::test_whitespace_collection_name_fallback_or_rejection
+        PASS [   0.023s] (105/161) contextra-mcp::integration campaign_j27_mcp_test::test_h9_mcp_tool_registry_and_sandbox_classification
+        PASS [   0.072s] (106/161) contextra-mcp tests::test_write_tool_allowed_when_explicitly_enabled
+        PASS [   0.026s] (107/161) contextra-mcp::integration campaign_j42_mcp::test_campaign_j42_mcp_counter_factual_mutation_check
+        PASS [   0.021s] (108/161) contextra-mcp::integration campaign_j42_mcp::test_campaign_j42_mcp_unknown_tool_strict_rejection_oracle
+        PASS [   0.024s] (109/161) contextra-mcp::integration dispatch_direct_tests::test_bounded_reader_exceeds_max_rpc_bytes
+        PASS [   0.044s] (110/161) contextra-mcp::integration dispatch_direct_tests::test_dispatch_direct_tool_methods
+        PASS [   0.044s] (111/161) contextra-mcp::integration dispatch_direct_tests::test_dispatch_handle_value_non_object_and_empty_batch
+        PASS [   0.045s] (112/161) contextra-mcp::integration dispatch_direct_tests::test_dispatch_handle_value_batch_mixed
+        PASS [   0.063s] (113/161) contextra-mcp::integration confirm_required_semantics::test_confirm_required_semantics_table_test
+        PASS [   0.061s] (114/161) contextra-mcp::integration dispatch_direct_tests::test_dispatch_handle_value_notification_vs_request
+        PASS [   0.050s] (115/161) contextra-mcp::integration dispatch_direct_tests::test_dispatch_lifecycle_initialize_and_ping
+        PASS [   0.052s] (116/161) contextra-mcp::integration dispatch_direct_tests::test_dispatch_tools_call_missing_or_empty_name
+        PASS [   0.052s] (117/161) contextra-mcp::integration dispatch_direct_tests::test_dispatch_tools_call_unknown_tool
+        PASS [   0.058s] (118/161) contextra-mcp::integration dispatch_direct_tests::test_dispatch_invalid_protocol_version
+        PASS [   0.142s] (119/161) contextra-mcp::integration degraded_mode::fingerprint_mismatch_is_rejected_and_writes_nothing
+        PASS [   0.058s] (120/161) contextra-mcp::integration dispatch_direct_tests::test_dispatch_tools_list
+        PASS [   0.148s] (121/161) contextra-mcp::integration degraded_mode::degraded_insert_is_searchable_and_backfilled
+        PASS [   0.044s] (122/161) contextra-mcp::integration dispatch_direct_tests::test_dispatch_unknown_method
+        PASS [   0.055s] (123/161) contextra-mcp::integration mcp_test::mcp_parse_error_returns_rpc_32700
+        PASS [   0.057s] (124/161) contextra-mcp::integration mcp_test::mcp_method_not_found_returns_32601
+        PASS [   0.050s] (125/161) contextra-mcp::integration mcp_test::test_empty_or_too_large_insert_text_returns_error
+        PASS [   0.051s] (126/161) contextra-mcp::integration mcp_test::test_insert_empty_text_returns_error
+        PASS [   0.071s] (127/161) contextra-mcp::integration mcp_test::test_get_nonexistent_id_returns_controlled_response
+        PASS [   0.057s] (128/161) contextra-mcp::integration mcp_test::test_invalid_collection_name_returns_error
+        PASS [   0.057s] (129/161) contextra-mcp::integration mcp_test::test_invalid_doc_id_returns_error
+        PASS [   0.088s] (130/161) contextra-mcp::integration mcp_test::test_insert_missing_collection_field_returns_error
+        PASS [   0.132s] (131/161) contextra-mcp::integration mcp_test::test_e2e_stdio_demo_flow
+        PASS [   0.053s] (132/161) contextra-mcp::integration mcp_test::test_invalid_tool_name
+        PASS [   0.054s] (133/161) contextra-mcp::integration mcp_test::test_jsonrpc_null_id_preserved_in_error_response
+        PASS [   0.056s] (134/161) contextra-mcp::integration mcp_test::test_list_tools
+        PASS [   0.055s] (135/161) contextra-mcp::integration mcp_test::test_malformed_request_returns_error
+        PASS [   0.072s] (136/161) contextra-mcp::integration mcp_test::test_k_capping_at_max_search_k
+        PASS [   0.096s] (137/161) contextra-mcp::integration mcp_test::test_mcp_flow_insert_get_search_collections
+        PASS [   0.060s] (138/161) contextra-mcp::integration mcp_test::test_missing_arguments
+        PASS [   0.104s] (139/161) contextra-mcp::integration mcp_test::test_mcp_insert_multi_chunk_document
+        PASS [   0.090s] (140/161) contextra-mcp::integration mcp_test::test_mcp_prompt_injection_quarantine_modes_integration
+        PASS [   0.090s] (141/161) contextra-mcp::integration mcp_test::test_prompt_injection_detection_and_content_provenance
+        PASS [   0.052s] (142/161) contextra-mcp::integration mcp_test::test_sandbox_policy_enforcement
+        PASS [   0.068s] (143/161) contextra-mcp::integration mcp_test::test_search_missing_collection_returns_error
+        PASS [   0.052s] (144/161) contextra-mcp::integration mcp_test::test_tools_call_without_name_field_returns_error
+        PASS [   0.062s] (145/161) contextra-mcp::integration mcp_test::test_stdio_transport_stability
+        PASS [   0.051s] (146/161) contextra-mcp::integration mcp_test::test_unknown_tool_returns_error
+        PASS [   0.048s] (147/161) contextra-mcp::integration server_lifecycle_tests::test_server_constructors_and_builder_options
+        PASS [   0.026s] (148/161) contextra-mcp::integration server_lifecycle_tests::test_server_parse_error_simulation
+        PASS [   0.027s] (149/161) contextra-mcp::integration server_lifecycle_tests::test_server_read_line_bounded_eof_and_empty_lines
+        PASS [   0.047s] (150/161) contextra-mcp::integration server_lifecycle_tests::test_server_idempotency_multiple_calls
+        PASS [   0.045s] (151/161) contextra-mcp::integration server_lifecycle_tests::test_server_stdio_processing_loop_simulation
+        PASS [   0.063s] (152/161) contextra-mcp::integration tool_registry_classification::test_tool_registry_alignment_with_tools_list_and_dispatch
+        PASS [   0.071s] (153/161) contextra-mcp::integration tools_crud_direct_tests::test_crud_create_collection_variants_and_boundaries
+        PASS [   0.071s] (154/161) contextra-mcp::integration tools_crud_direct_tests::test_crud_drop_collection_preflight_and_tenant_origin
+        PASS [   0.049s] (155/161) contextra-mcp::integration tools_crud_direct_tests::test_crud_handle_delete_boundaries_and_semantics
+        PASS [   0.333s] (156/161) contextra-mcp::integration mcp_test::test_max_rpc_bytes_overflow_and_line_draining_stdio
+        PASS [   0.060s] (157/161) contextra-mcp::integration tools_crud_direct_tests::test_crud_search_and_explain
+        PASS [   0.079s] (158/161) contextra-mcp::integration tools_crud_direct_tests::test_crud_insert_upsert_and_get
+        PASS [   0.447s] (159/161) contextra-mcp::integration mcp_test::test_mcp_insert_large_document_over_2000_tokens
+        FAIL [   1.598s] (160/161) contextra-mcp prompt_injection::tests::test_detect_recursive_precomputed_patterns_performance
+  stdout ───
+
+    running 1 test
+    Executed 1000 detection iterations in 1.474913653s (737.456µs per iteration)
+    test prompt_injection::tests::test_detect_recursive_precomputed_patterns_performance ... FAILED
+
+    failures:
+
+    failures:
+        prompt_injection::tests::test_detect_recursive_precomputed_patterns_performance
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 102 filtered out; finished in 1.57s
+
+  stderr ───
+
+    thread 'prompt_injection::tests::test_detect_recursive_precomputed_patterns_performance' panicked at crates/contextra-mcp/src/prompt_injection/tests.rs:254:5:
+    1000 iterations of detection took excessively long (1.474913653s)
+    stack backtrace:
+       0: __rustc::rust_begin_unwind
+                 at /rustc/29483883eed69d5fb4db01964cdf2af4d86e9cb2/library/std/src/panicking.rs:697:5
+       1: core::panicking::panic_fmt
+                 at /rustc/29483883eed69d5fb4db01964cdf2af4d86e9cb2/library/core/src/panicking.rs:75:14
+       2: contextra_mcp::prompt_injection::tests::test_detect_recursive_precomputed_patterns_performance
+                 at ./src/prompt_injection/tests.rs:254:5
+       3: contextra_mcp::prompt_injection::tests::test_detect_recursive_precomputed_patterns_performance::{{closure}}
+                 at ./src/prompt_injection/tests.rs:224:60
+       4: core::ops::function::FnOnce::call_once
+                 at /home/freddy/.rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:250:5
+       5: core::ops::function::FnOnce::call_once
+                 at /rustc/29483883eed69d5fb4db01964cdf2af4d86e9cb2/library/core/src/ops/function.rs:250:5
+    note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+        PASS [   1.565s] (161/161) contextra-mcp::integration mcp_test::test_slowloris_stdio_attack_simulation
+────────────
+     Summary [   2.368s] 161 tests run: 160 passed, 1 failed, 0 skipped
+        FAIL [   1.598s] (160/161) contextra-mcp prompt_injection::tests::test_detect_recursive_precomputed_patterns_performance
+error: test run failed

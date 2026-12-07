@@ -1,0 +1,63 @@
+$ cargo nextest run -p contextra --locked --no-fail-fast --retries 0 --color never --status-level pass --no-tests pass
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+   Compiling blake3 v1.8.7
+   Compiling contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+   Compiling contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+   Compiling contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto)
+   Compiling contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text)
+   Compiling contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store)
+   Compiling contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+   Compiling contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph)
+   Compiling contextra-checkpoint v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-checkpoint)
+   Compiling contextra-rank v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-rank)
+   Compiling contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine)
+   Compiling contextra v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 53s
+────────────
+ Nextest run ID 3fc5ee65-7c63-4056-9b7a-b07384e0e727 with nextest profile: default
+    Starting 40 tests across 2 binaries
+        PASS [   0.013s] ( 1/40) contextra agent_memory::tests::test_fallback_id_reproducibility_from_initial_state
+        PASS [   0.013s] ( 2/40) contextra agent_memory::tests::test_fallback_id_prefix_and_monotonicity
+        PASS [   0.013s] ( 3/40) contextra builder::tests::test_builder_defaults
+        PASS [   0.013s] ( 4/40) contextra builder::tests::test_builder_custom_configuration
+        PASS [   0.013s] ( 5/40) contextra builder::tests::test_encryption_passphrase_redaction
+        PASS [   0.013s] ( 6/40) contextra builder::tests::test_empty_passphrase_rejected
+        PASS [   0.022s] ( 7/40) contextra builder::tests::test_explicit_unencrypted_mode
+        PASS [   0.022s] ( 8/40) contextra builder::tests::test_builder_build_roundtrip
+        PASS [   0.042s] ( 9/40) contextra::integration agent_memory_hyperedges::test_relate_n_ary_insufficient_participants
+        PASS [   0.043s] (10/40) contextra tests::test_facade_open_and_builder_entrypoints
+        PASS [   0.045s] (11/40) contextra::integration agent_memory_hyperedges::test_relate_n_ary_nonexistent_memory_id
+        PASS [   0.047s] (12/40) contextra::integration agent_memory_hyperedges::test_relate_n_ary_empty_predicate_or_role
+        PASS [   0.062s] (13/40) contextra::integration agent_memory_hyperedges::test_relate_n_ary_forget_participant_does_not_panic
+        PASS [   0.020s] (14/40) contextra::integration encryption_builder_test::test_empty_passphrase_rejection
+        PASS [   0.063s] (15/40) contextra::integration agent_memory_hyperedges::test_relate_n_ary_success_and_unique_ids
+        PASS [   0.075s] (16/40) contextra::integration agent_memory_facade::test_agent_memory_facade_lifecycle
+        PASS [   0.016s] (17/40) contextra::integration encryption_builder_test::test_encryption_mode_redaction_and_facade
+        PASS [   0.075s] (18/40) contextra::integration agent_memory_idgen_test::test_agent_memory_deterministic_id_generation
+        PASS [   0.027s] (19/40) contextra::integration encryption_builder_test::test_encrypted_storage_roundtrip
+        PASS [   0.050s] (20/40) contextra::integration agent_memory_idgen_test::test_agent_memory_fallback_id_generation
+        PASS [   0.025s] (21/40) contextra::integration encryption_builder_test::test_explicit_unencrypted_mode_building
+        PASS [   0.016s] (22/40) contextra::integration llm_query_rewriter::test_a_plain_line_list_parsing
+        PASS [   0.015s] (23/40) contextra::integration llm_query_rewriter::test_b_json_list_in_code_fence
+        PASS [   0.017s] (24/40) contextra::integration llm_query_rewriter::test_c_more_lines_than_max_subqueries
+        PASS [   0.033s] (25/40) contextra::integration encryption_builder_test::test_implicit_unencrypted_mode_warning
+        PASS [   0.018s] (26/40) contextra::integration llm_query_rewriter::test_d_duplicates_and_original_query_removed
+        PASS [   0.014s] (27/40) contextra::integration llm_query_rewriter::test_f_generator_error_propagates_as_err
+        PASS [   0.020s] (28/40) contextra::integration llm_query_rewriter::test_e_garbage_and_empty_response_yields_ok_empty_vec
+        PASS [   0.021s] (29/40) contextra::integration llm_query_rewriter::test_g_unicode_multi_byte_snippet_not_split_mid_char
+        PASS [   0.016s] (30/40) contextra::integration llm_query_rewriter::test_h_snippet_with_embedded_instruction_isolated_in_untrusted_context
+        PASS [   0.019s] (31/40) contextra::integration type_identity_test::test_facade_type_identities
+        PASS [   0.097s] (32/40) contextra::integration deletion_e2e::test_delete_is_retire_not_purge
+        PASS [   0.021s] (33/40) contextra::integration wiring_matrix::config_durability_reaches_lsm_config
+        PASS [   0.058s] (34/40) contextra::integration tenant_isolation_facade::startup_ssi_tracking_check
+        PASS [   0.047s] (35/40) contextra::integration wiring_matrix::flush_preserves_pinned_snapshot
+        PASS [   0.083s] (36/40) contextra::integration tenant_isolation_facade::tenant_a_cannot_read_tenant_b
+        PASS [   0.071s] (37/40) contextra::integration wiring_matrix::confirmed_commit_survives_drop_reopen
+        PASS [   0.153s] (38/40) contextra::integration deletion_e2e::test_tdel_1_canary_bytes_erased_after_erase_purged
+        PASS [   2.049s] (39/40) contextra::integration wiring_matrix::second_open_same_directory_rejected
+        PASS [  12.970s] (40/40) contextra::integration vertical_path_ssi_under_write_load::vertical_path_test_3_ssi_under_write_load_b16
+────────────
+     Summary [  13.102s] 40 tests run: 40 passed, 0 skipped
