@@ -96,8 +96,8 @@ SOLL neu (`DEC-03`, `WP-06`): `pub struct CheckpointTxAllocator` und `pub async 
 |---|---|
 | `pub trait SnapshotPinner: Send + Sync { fn pin_seq_no(&self, seq_no: u64) -> Box<dyn Any + Send + Sync>; }` | Drop des Rückgabewerts gibt frei. Impls: passende Closures, `()` (**kein Schutz**) |
 | `pub trait CheckpointHardlinkCloner: Send + Sync { fn clone_sstable_hardlinks<'a>(&'a self, seq_no, source_dir: &'a Path, target_dir: &'a Path, snapshot_pinner) -> BoxFuture<'a, Result<HardlinkCloneResult>>; }` | siehe unten |
-| `pub struct DefaultHardlinkCloner`, `new()`, `Default`, `Copy` | **IST P0:** `source_dir == target_dir` **löscht die Quelldatei** (EV-05). Kopiert auch `*.tmp` und Namen mit `.sst` (EV-06). Kein Filter nach `seq_no`, kein fsync, nicht atomar. SOLL (`DEC-13`, `S-07` in `docs/SPEC.md` §6.7): klont ausschließlich `.sst`- und `MANIFEST`-Dateien (niemals `.tmp`), führt `sync_all` auf kopierten Dateien und `sync_dir` auf dem Zielverzeichnis aus; toter `#[cfg(feature = "mvcc")]`-Block entfällt |
-| `pub struct HardlinkCloneResult { pub source_seq_no: u64, pub linked_files: Vec<PathBuf>, pub wal_tail_offset: Option<u64> }` | `linked_files` sortiert (auch Kopien); `wal_tail_offset` immer `None` |
+| `pub struct DefaultHardlinkCloner`, `new()`, `Default`, `Copy` | Klont nur fertige `*.sst`; `seq_no` pinnt, **filtert nicht** (Verzeichnis-Scan, Manifest erst ab `V4`). Ziel fehlt oder ist leer; Quell-/Zielüberlappung ⇒ `Err`. Staging, `fsync` je Datei, `sync_dir`, `rename`, `sync_dir` Elternverzeichnis; nach `Err` kein Teilstand. `MANIFEST` wird nicht geklont (`docs/SPEC.md` §6.7 offen) |
+| `pub struct HardlinkCloneResult { pub source_seq_no: u64, pub linked_files: Vec<PathBuf> }` | `linked_files` sortiert (auch Kopien); `wal_tail_offset` entfernt (`D-08`) |
 
 ## 6. Datentypen (`src/meta.rs`, `src/manifest.rs`)
 | Symbol | Vertrag |
