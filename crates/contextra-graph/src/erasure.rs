@@ -344,41 +344,12 @@ impl GraphErasure {
                 }
             }
             for he_id in matching_hyperedges {
-                let removed = Arc::make_mut(&mut inner.hyperedges).remove(&he_id);
+                let removed = inner.hyperedges.remove(&he_id);
                 if let Some(he) = removed {
                     units_committed = units_committed.saturating_add(1);
                     let approx = (he.participants.len().saturating_add(1) * 32) as u64;
                     bytes_freed = bytes_freed.saturating_add(approx);
-
-                    if let Some(doc_id) = he.source_doc_id {
-                        let d2h = Arc::make_mut(&mut inner.doc_to_hyperedges);
-                        if let Some(set) = d2h.get_mut(&doc_id) {
-                            set.remove(&he_id);
-                            if set.is_empty() {
-                                d2h.remove(&doc_id);
-                            }
-                        }
-                    }
-                    let hidx = Arc::make_mut(&mut inner.hyperedge_index);
-                    for participant in he.participants.iter() {
-                        if let Some(set) = hidx.get_mut(&participant.entity) {
-                            set.remove(&he_id);
-                            if set.is_empty() {
-                                hidx.remove(&participant.entity);
-                            }
-                        }
-                    }
-                    if !he.child_edge_ids.is_empty() {
-                        let c2p = Arc::make_mut(&mut inner.child_to_parents);
-                        for &child_id in he.child_edge_ids.iter() {
-                            if let Some(set) = c2p.get_mut(&child_id) {
-                                set.remove(&he_id);
-                                if set.is_empty() {
-                                    c2p.remove(&child_id);
-                                }
-                            }
-                        }
-                    }
+                    inner.unindex_hyperedge(&he);
                 }
             }
 
@@ -388,11 +359,8 @@ impl GraphErasure {
                 .copied()
                 .filter(|d| matches(*d))
                 .collect();
-            if !d2h_docs.is_empty() {
-                let d2h = Arc::make_mut(&mut inner.doc_to_hyperedges);
-                for doc_id in d2h_docs {
-                    d2h.remove(&doc_id);
-                }
+            for doc_id in d2h_docs {
+                inner.doc_to_hyperedges.remove_key(&doc_id);
             }
 
             // 6. Kompaktierung entfernt physisch getombstonete Kanten aus den CSR-Arrays
