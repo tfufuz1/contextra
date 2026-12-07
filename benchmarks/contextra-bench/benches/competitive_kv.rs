@@ -22,9 +22,10 @@ const REDB_TABLE: RedbTableDefinition<&[u8], &[u8]> = RedbTableDefinition::new("
 // Matrix dataset sizes
 const WRITE_KEY_COUNT: usize = 1_000_000;
 const READ_KEY_COUNT: usize = 100_000;
-const MIXED_OP_COUNT: usize = 100_000;
+const MIXED_OP_COUNT: usize = 10_000;
+const MIXED_WRITE_BATCH_SIZE: usize = 50;
 const SCAN_RANGE_LIMIT: usize = 10_000;
-const CONTEXTRA_TX_BATCH_SIZE: usize = 5_000;
+const TX_BATCH_SIZE: usize = 5_000;
 
 #[derive(Clone)]
 enum KvOp {
@@ -93,7 +94,7 @@ async fn create_contextra_db(dir: &Path) -> LsmStorage {
 
 async fn populate_contextra(db: &LsmStorage, dataset: &[(Vec<u8>, Vec<u8>)]) {
     let mut tx_counter = 1u64;
-    for chunk in dataset.chunks(CONTEXTRA_TX_BATCH_SIZE) {
+    for chunk in dataset.chunks(TX_BATCH_SIZE) {
         let tx = TxId(tx_counter);
         tx_counter += 1;
         for (key, val) in chunk {
@@ -112,18 +113,20 @@ fn create_redb(dir: &Path) -> RedbDb {
 }
 
 fn populate_redb(db: &RedbDb, dataset: &[(Vec<u8>, Vec<u8>)]) {
-    let write_txn = db.begin_write().expect("redb begin_write failed");
-    {
-        let mut table = write_txn
-            .open_table(REDB_TABLE)
-            .expect("redb open_table failed");
-        for (k, v) in dataset {
-            table
-                .insert(k.as_slice(), v.as_slice())
-                .expect("redb insert failed");
+    for chunk in dataset.chunks(TX_BATCH_SIZE) {
+        let write_txn = db.begin_write().expect("redb begin_write failed");
+        {
+            let mut table = write_txn
+                .open_table(REDB_TABLE)
+                .expect("redb open_table failed");
+            for (k, v) in chunk {
+                table
+                    .insert(k.as_slice(), v.as_slice())
+                    .expect("redb insert failed");
+            }
         }
+        write_txn.commit().expect("redb commit failed");
     }
-    write_txn.commit().expect("redb commit failed");
 }
 
 // ---------------------------------------------------------------------------
@@ -133,7 +136,8 @@ fn bench_sequential_write_1m(c: &mut Criterion) {
     let rt = Runtime::new().expect("Tokio runtime creation failed");
     let mut group = c.benchmark_group("a_sequential_write_1m");
     group.sample_size(10);
-    group.measurement_time(Duration::from_secs(10));
+    group.warm_up_time(Duration::from_secs(1));
+    group.measurement_time(Duration::from_secs(2));
     group.throughput(Throughput::Elements(WRITE_KEY_COUNT as u64));
 
     let dataset = generate_kv_pairs(WRITE_KEY_COUNT, 42);
@@ -149,7 +153,7 @@ fn bench_sequential_write_1m(c: &mut Criterion) {
                     let db = create_contextra_db(tmp.path()).await;
                     let start = Instant::now();
                     let mut tx_counter = i * 1_000_000 + 1;
-                    for chunk in dataset.chunks(CONTEXTRA_TX_BATCH_SIZE) {
+                    for chunk in dataset.chunks(TX_BATCH_SIZE) {
                         let tx = TxId(tx_counter);
                         tx_counter += 1;
                         for (k, v) in chunk {
@@ -158,7 +162,7 @@ fn bench_sequential_write_1m(c: &mut Criterion) {
                         db.commit(tx).await.expect("Contextra commit failed");
                     }
                     total_duration += start.elapsed();
-                    black_box(db);
+                    let _ = db.close().await;
                 }
                 total_duration
             }
@@ -173,18 +177,20 @@ fn bench_sequential_write_1m(c: &mut Criterion) {
                 let tmp = TempDir::new().expect("TempDir failed");
                 let db = create_redb(tmp.path());
                 let start = Instant::now();
-                let write_txn = db.begin_write().expect("redb begin_write failed");
-                {
-                    let mut table = write_txn
-                        .open_table(REDB_TABLE)
-                        .expect("redb open_table failed");
-                    for (k, v) in &dataset {
-                        table
-                            .insert(k.as_slice(), v.as_slice())
-                            .expect("redb insert failed");
+                for chunk in dataset.chunks(TX_BATCH_SIZE) {
+                    let write_txn = db.begin_write().expect("redb begin_write failed");
+                    {
+                        let mut table = write_txn
+                            .open_table(REDB_TABLE)
+                            .expect("redb open_table failed");
+                        for (k, v) in chunk {
+                            table
+                                .insert(k.as_slice(), v.as_slice())
+                                .expect("redb insert failed");
+                        }
                     }
+                    write_txn.commit().expect("redb commit failed");
                 }
-                write_txn.commit().expect("redb commit failed");
                 total_duration += start.elapsed();
                 black_box(db);
             }
@@ -202,7 +208,8 @@ fn bench_random_read_100k(c: &mut Criterion) {
     let rt = Runtime::new().expect("Tokio runtime creation failed");
     let mut group = c.benchmark_group("b_random_read_100k");
     group.sample_size(10);
-    group.measurement_time(Duration::from_secs(10));
+    group.warm_up_time(Duration::from_secs(1));
+    group.measurement_time(Duration::from_secs(2));
     group.throughput(Throughput::Elements(READ_KEY_COUNT as u64));
 
     let dataset = generate_kv_pairs(WRITE_KEY_COUNT, 42);
@@ -248,13 +255,14 @@ fn bench_random_read_100k(c: &mut Criterion) {
 }
 
 // ---------------------------------------------------------------------------
-// 3.c) Mixed 50/50 Read/Write, interleaved
+// 3.c) Mixed 50/50 Read/Write, interleaved (gleichwertige Batch-Commits)
 // ---------------------------------------------------------------------------
 fn bench_mixed_50_50(c: &mut Criterion) {
     let rt = Runtime::new().expect("Tokio runtime creation failed");
-    let mut group = c.benchmark_group("c_mixed_50_50_100k");
+    let mut group = c.benchmark_group("c_mixed_50_50_10k");
     group.sample_size(10);
-    group.measurement_time(Duration::from_secs(10));
+    group.warm_up_time(Duration::from_secs(1));
+    group.measurement_time(Duration::from_secs(2));
     group.throughput(Throughput::Elements(MIXED_OP_COUNT as u64));
 
     let base_dataset = generate_kv_pairs(100_000, 42);
@@ -273,21 +281,35 @@ fn bench_mixed_50_50(c: &mut Criterion) {
                     populate_contextra(&db, base_dataset).await;
 
                     let start = Instant::now();
-                    for (op_idx, op) in ops.iter().enumerate() {
+                    let mut tx_seq = iter * (ops.len() as u64) + 10_000;
+                    let mut pending_tx: Option<TxId> = None;
+                    let mut pending_writes = 0usize;
+                    for op in ops {
                         match op {
                             KvOp::Read(k) => {
                                 let res = db.get(k).await.expect("Contextra get failed");
                                 black_box(res);
                             }
                             KvOp::Write(k, v) => {
-                                let tx = TxId(iter * (ops.len() as u64) + (op_idx as u64) + 10_000);
+                                let tx = *pending_tx.get_or_insert_with(|| {
+                                    tx_seq += 1;
+                                    TxId(tx_seq)
+                                });
                                 db.put(tx, k, v).await.expect("Contextra put failed");
-                                db.commit(tx).await.expect("Contextra commit failed");
+                                pending_writes += 1;
+                                if pending_writes >= MIXED_WRITE_BATCH_SIZE {
+                                    db.commit(tx).await.expect("Contextra commit failed");
+                                    pending_tx = None;
+                                    pending_writes = 0;
+                                }
                             }
                         }
                     }
+                    if let Some(tx) = pending_tx {
+                        db.commit(tx).await.expect("Contextra final commit failed");
+                    }
                     total_duration += start.elapsed();
-                    black_box(db);
+                    let _ = db.close().await;
                 }
                 total_duration
             }
@@ -304,6 +326,8 @@ fn bench_mixed_50_50(c: &mut Criterion) {
                 populate_redb(&db, &base_dataset);
 
                 let start = Instant::now();
+                let mut write_batch: Vec<(&[u8], &[u8])> =
+                    Vec::with_capacity(MIXED_WRITE_BATCH_SIZE);
                 for op in &ops {
                     match op {
                         KvOp::Read(k) => {
@@ -315,18 +339,33 @@ fn bench_mixed_50_50(c: &mut Criterion) {
                             black_box(res);
                         }
                         KvOp::Write(k, v) => {
-                            let write_txn = db.begin_write().expect("redb begin_write failed");
-                            {
-                                let mut table = write_txn
-                                    .open_table(REDB_TABLE)
-                                    .expect("redb open_table failed");
-                                table
-                                    .insert(k.as_slice(), v.as_slice())
-                                    .expect("redb insert failed");
+                            write_batch.push((k.as_slice(), v.as_slice()));
+                            if write_batch.len() >= MIXED_WRITE_BATCH_SIZE {
+                                let write_txn = db.begin_write().expect("redb begin_write failed");
+                                {
+                                    let mut table = write_txn
+                                        .open_table(REDB_TABLE)
+                                        .expect("redb open_table failed");
+                                    for (bk, bv) in write_batch.drain(..) {
+                                        table.insert(bk, bv).expect("redb insert failed");
+                                    }
+                                }
+                                write_txn.commit().expect("redb commit failed");
                             }
-                            write_txn.commit().expect("redb commit failed");
                         }
                     }
+                }
+                if !write_batch.is_empty() {
+                    let write_txn = db.begin_write().expect("redb begin_write failed");
+                    {
+                        let mut table = write_txn
+                            .open_table(REDB_TABLE)
+                            .expect("redb open_table failed");
+                        for (bk, bv) in write_batch.drain(..) {
+                            table.insert(bk, bv).expect("redb insert failed");
+                        }
+                    }
+                    write_txn.commit().expect("redb commit failed");
                 }
                 total_duration += start.elapsed();
                 black_box(db);
@@ -345,7 +384,8 @@ fn bench_scan_10k_range(c: &mut Criterion) {
     let rt = Runtime::new().expect("Tokio runtime creation failed");
     let mut group = c.benchmark_group("d_scan_10k_range");
     group.sample_size(10);
-    group.measurement_time(Duration::from_secs(10));
+    group.warm_up_time(Duration::from_secs(1));
+    group.measurement_time(Duration::from_secs(2));
     group.throughput(Throughput::Elements(SCAN_RANGE_LIMIT as u64));
 
     let dataset = generate_kv_pairs(100_000, 42);
@@ -425,7 +465,8 @@ fn bench_recovery_time_1m(c: &mut Criterion) {
     let rt = Runtime::new().expect("Tokio runtime creation failed");
     let mut group = c.benchmark_group("e_recovery_time_1m");
     group.sample_size(10);
-    group.measurement_time(Duration::from_secs(10));
+    group.warm_up_time(Duration::from_secs(1));
+    group.measurement_time(Duration::from_secs(2));
     group.throughput(Throughput::Elements(WRITE_KEY_COUNT as u64));
 
     let dataset = generate_kv_pairs(WRITE_KEY_COUNT, 42);
@@ -450,39 +491,38 @@ fn bench_recovery_time_1m(c: &mut Criterion) {
 
     // Contextra-LSM Recovery
     group.bench_function(BenchmarkId::new("Contextra-LSM", WRITE_KEY_COUNT), |b| {
-        b.to_async(&rt).iter(|| async {
-            let config = LsmConfig {
-                path: ctx_path.clone(),
-                ..Default::default()
-            };
-            let start = Instant::now();
-            match LsmStorage::new(config).await {
-                Ok(db) => {
-                    let elapsed = start.elapsed();
-                    black_box(db);
-                    black_box(elapsed);
+        b.to_async(&rt).iter_custom(|iters| {
+            let ctx_path = &ctx_path;
+            async move {
+                let mut total_duration = Duration::ZERO;
+                for _ in 0..iters {
+                    let config = LsmConfig {
+                        path: ctx_path.clone(),
+                        ..Default::default()
+                    };
+                    let start = Instant::now();
+                    let db = LsmStorage::new(config)
+                        .await
+                        .expect("Contextra recovery failed");
+                    total_duration += start.elapsed();
+                    let _ = db.close().await;
                 }
-                Err(err) => {
-                    eprintln!("[WARN] Contextra recovery benchmark iteration failed: {err}");
-                }
+                total_duration
             }
         });
     });
 
     // redb Recovery
     group.bench_function(BenchmarkId::new("redb", WRITE_KEY_COUNT), |b| {
-        b.iter(|| {
-            let start = Instant::now();
-            match RedbDb::open(&redb_db_path) {
-                Ok(db) => {
-                    let elapsed = start.elapsed();
-                    black_box(db);
-                    black_box(elapsed);
-                }
-                Err(err) => {
-                    eprintln!("[WARN] redb recovery benchmark iteration failed: {err}");
-                }
+        b.iter_custom(|iters| {
+            let mut total_duration = Duration::ZERO;
+            for _ in 0..iters {
+                let start = Instant::now();
+                let db = RedbDb::open(&redb_db_path).expect("redb recovery failed");
+                total_duration += start.elapsed();
+                drop(db);
             }
+            total_duration
         });
     });
 

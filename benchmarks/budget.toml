@@ -2,7 +2,7 @@
 timeout_min = 20
 
 [competitive_kv]
-timeout_min = 90
+timeout_min = 30
 args = ["--sample-size", "10", "--measurement-time", "2", "--warm-up-time", "1"]
 
 [lsm_concurrency_bench]

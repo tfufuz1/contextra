@@ -380,11 +380,8 @@ impl ObserverRegistry {
         let clock = self.clock.read().clone();
         let max_latency = self.max_observer_latency();
         let max_latency_nanos = crate::util::saturating_u128_to_u64(max_latency.as_nanos());
-        let now_nanos = clock.monotonic_nanos();
 
-        // Circuit breaker cooldown: 1 second
-        let cooldown_nanos = 1_000_000_000u64;
-
+        // Circuit breaker cooldown: exponentieller Backoff ab 1 s (1 s, 2 s, 4 s, ..., max 64 s).
         let mut panicking: Vec<Arc<dyn WalObserver>> = Vec::new();
 
         let mut run_notify = || {
@@ -393,7 +390,8 @@ impl ObserverRegistry {
                     continue;
                 }
 
-                if worker.is_circuit_breaker_open(now_nanos) {
+                let check_now_nanos = clock.monotonic_nanos();
+                if worker.is_circuit_breaker_open(check_now_nanos) {
                     worker.dropped_count.fetch_add(1, Ordering::Relaxed);
                     continue;
                 }
@@ -410,12 +408,16 @@ impl ObserverRegistry {
 
                 if worker.sender.try_send(task).is_err() {
                     worker.dropped_count.fetch_add(1, Ordering::Relaxed);
-                    worker.consecutive_drops.fetch_add(1, Ordering::Relaxed);
-                    worker
-                        .circuit_breaker_open_until_nanos
-                        .store(now_nanos.saturating_add(cooldown_nanos), Ordering::Relaxed);
+                    let drops = worker.consecutive_drops.fetch_add(1, Ordering::Relaxed) + 1;
+                    let trip_now_nanos = clock.monotonic_nanos();
+                    let cooldown_nanos = circuit_breaker_cooldown_nanos(drops);
+                    worker.circuit_breaker_open_until_nanos.store(
+                        trip_now_nanos.saturating_add(cooldown_nanos),
+                        Ordering::Relaxed,
+                    );
                     tracing::warn!(
                         tx_id = ctx.tx_id.inner(),
+                        drops,
                         "WalObserver queue full; dropped event and tripped circuit breaker"
                     );
                     continue;
@@ -425,14 +427,19 @@ impl ObserverRegistry {
                     Ok(WorkResult::Completed { elapsed_nanos }) => {
                         if elapsed_nanos > max_latency_nanos {
                             worker.dropped_count.fetch_add(1, Ordering::Relaxed);
-                            worker.consecutive_drops.fetch_add(1, Ordering::Relaxed);
-                            worker
-                                .circuit_breaker_open_until_nanos
-                                .store(now_nanos.saturating_add(cooldown_nanos), Ordering::Relaxed);
+                            let drops =
+                                worker.consecutive_drops.fetch_add(1, Ordering::Relaxed) + 1;
+                            let trip_now_nanos = clock.monotonic_nanos();
+                            let cooldown_nanos = circuit_breaker_cooldown_nanos(drops);
+                            worker.circuit_breaker_open_until_nanos.store(
+                                trip_now_nanos.saturating_add(cooldown_nanos),
+                                Ordering::Relaxed,
+                            );
                             tracing::warn!(
                                 elapsed_us = elapsed_nanos / 1_000,
                                 max_allowed_us = max_latency_nanos / 1_000,
                                 tx_id = ctx.tx_id.inner(),
+                                drops,
                                 "WalObserver exceeded max_observer_latency; tripped circuit breaker"
                             );
                         } else {
@@ -444,9 +451,13 @@ impl ObserverRegistry {
                     }
                     Ok(WorkResult::Panicked) => {
                         worker.dropped_count.fetch_add(1, Ordering::Relaxed);
-                        worker
-                            .circuit_breaker_open_until_nanos
-                            .store(now_nanos.saturating_add(cooldown_nanos), Ordering::Relaxed);
+                        let drops = worker.consecutive_drops.fetch_add(1, Ordering::Relaxed) + 1;
+                        let trip_now_nanos = clock.monotonic_nanos();
+                        let cooldown_nanos = circuit_breaker_cooldown_nanos(drops);
+                        worker.circuit_breaker_open_until_nanos.store(
+                            trip_now_nanos.saturating_add(cooldown_nanos),
+                            Ordering::Relaxed,
+                        );
                         tracing::error!(
                             tx_id = ctx.tx_id.inner(),
                             "WalObserver panicked during on_commit execution; deregistering observer"
@@ -455,21 +466,29 @@ impl ObserverRegistry {
                     }
                     Err(RecvTimeoutError::Timeout) => {
                         worker.dropped_count.fetch_add(1, Ordering::Relaxed);
-                        worker.consecutive_drops.fetch_add(1, Ordering::Relaxed);
-                        worker
-                            .circuit_breaker_open_until_nanos
-                            .store(now_nanos.saturating_add(cooldown_nanos), Ordering::Relaxed);
+                        let drops = worker.consecutive_drops.fetch_add(1, Ordering::Relaxed) + 1;
+                        let trip_now_nanos = clock.monotonic_nanos();
+                        let cooldown_nanos = circuit_breaker_cooldown_nanos(drops);
+                        worker.circuit_breaker_open_until_nanos.store(
+                            trip_now_nanos.saturating_add(cooldown_nanos),
+                            Ordering::Relaxed,
+                        );
                         tracing::warn!(
                             max_allowed_us = max_latency_nanos / 1_000,
                             tx_id = ctx.tx_id.inner(),
+                            drops,
                             "WalObserver timed out on commit path; tripped circuit breaker and continuing"
                         );
                     }
                     Err(RecvTimeoutError::Disconnected) => {
                         worker.dropped_count.fetch_add(1, Ordering::Relaxed);
-                        worker
-                            .circuit_breaker_open_until_nanos
-                            .store(now_nanos.saturating_add(cooldown_nanos), Ordering::Relaxed);
+                        let drops = worker.consecutive_drops.fetch_add(1, Ordering::Relaxed) + 1;
+                        let trip_now_nanos = clock.monotonic_nanos();
+                        let cooldown_nanos = circuit_breaker_cooldown_nanos(drops);
+                        worker.circuit_breaker_open_until_nanos.store(
+                            trip_now_nanos.saturating_add(cooldown_nanos),
+                            Ordering::Relaxed,
+                        );
                     }
                 }
             }
@@ -508,13 +527,118 @@ impl ObserverRegistry {
     }
 }
 
+fn circuit_breaker_cooldown_nanos(consecutive_drops: u64) -> u64 {
+    let shift = u32::try_from(consecutive_drops.saturating_sub(1).min(6)).unwrap_or(6);
+    1_000_000_000u64.saturating_mul(1u64 << shift)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicU64;
+
+    struct ManualTestClock {
+        nanos: AtomicU64,
+    }
+
+    impl ManualTestClock {
+        fn new(initial_nanos: u64) -> Self {
+            Self {
+                nanos: AtomicU64::new(initial_nanos),
+            }
+        }
+
+        fn advance(&self, delta: Duration) {
+            let delta_nanos = crate::util::saturating_u128_to_u64(delta.as_nanos());
+            self.nanos.fetch_add(delta_nanos, Ordering::SeqCst);
+        }
+    }
+
+    impl Clock for ManualTestClock {
+        fn monotonic_nanos(&self) -> u64 {
+            self.nanos.load(Ordering::SeqCst)
+        }
+
+        fn now_unix_nanos(&self) -> u64 {
+            self.nanos.load(Ordering::SeqCst)
+        }
+    }
+
+    struct AdvancingObserver {
+        clock: Arc<ManualTestClock>,
+        advance_by: Duration,
+        calls: AtomicU64,
+    }
+
+    impl WalObserver for AdvancingObserver {
+        fn on_commit(&self, _batch: &CommittedBatch<'_>, _seq_no: u64, _tx_id: TxId) {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            self.clock.advance(self.advance_by);
+        }
+    }
 
     #[test]
     fn test_write_origin_user_write() {
         let origin = WriteOrigin::UserWrite;
         assert_eq!(origin, WriteOrigin::UserWrite);
+    }
+
+    #[test]
+    fn test_circuit_breaker_uses_post_wait_clock_when_observer_exceeds_cooldown() {
+        let clock = Arc::new(ManualTestClock::new(10_000_000_000));
+        let registry = ObserverRegistry::new();
+        registry.set_clock(clock.clone());
+        registry.set_max_observer_latency(Duration::from_millis(200));
+
+        let obs = Arc::new(AdvancingObserver {
+            clock: Arc::clone(&clock),
+            advance_by: Duration::from_millis(1_500),
+            calls: AtomicU64::new(0),
+        });
+        let obs_dyn: Arc<dyn WalObserver> = obs.clone();
+        registry.register_observer(obs_dyn.clone());
+
+        registry.notify(&[], 1, TxId::new(1), WriteOrigin::UserWrite);
+
+        assert_eq!(obs.calls.load(Ordering::SeqCst), 1);
+        assert!(
+            registry.is_circuit_breaker_open(&obs_dyn),
+            "Circuit breaker must stay open after observer return even when elapsed > 1s cooldown"
+        );
+    }
+
+    #[test]
+    fn test_circuit_breaker_exponential_backoff_on_repeated_trips() {
+        let clock = Arc::new(ManualTestClock::new(10_000_000_000));
+        let registry = ObserverRegistry::new();
+        registry.set_clock(clock.clone());
+        registry.set_max_observer_latency(Duration::from_millis(50));
+
+        let obs = Arc::new(AdvancingObserver {
+            clock: Arc::clone(&clock),
+            advance_by: Duration::from_millis(100),
+            calls: AtomicU64::new(0),
+        });
+        let obs_dyn: Arc<dyn WalObserver> = obs.clone();
+        registry.register_observer(obs_dyn.clone());
+
+        // Trip 1 -> Cooldown 1s
+        registry.notify(&[], 1, TxId::new(1), WriteOrigin::UserWrite);
+        assert!(registry.is_circuit_breaker_open(&obs_dyn));
+        clock.advance(Duration::from_millis(900));
+        assert!(registry.is_circuit_breaker_open(&obs_dyn));
+        clock.advance(Duration::from_millis(200));
+        assert!(!registry.is_circuit_breaker_open(&obs_dyn));
+
+        // Trip 2 -> Cooldown 2s
+        registry.notify(&[], 2, TxId::new(2), WriteOrigin::UserWrite);
+        assert!(registry.is_circuit_breaker_open(&obs_dyn));
+        clock.advance(Duration::from_millis(1_500));
+        assert!(
+            registry.is_circuit_breaker_open(&obs_dyn),
+            "Second trip must use 2s exponential backoff"
+        );
+        clock.advance(Duration::from_millis(600));
+        assert!(!registry.is_circuit_breaker_open(&obs_dyn));
     }
 }

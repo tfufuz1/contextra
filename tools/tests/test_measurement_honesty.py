@@ -25,9 +25,10 @@ class HonestyTest(unittest.TestCase):
         self.assertEqual([(r["label"], r["recall"]) for r in rows], [("ef_search=10", 0.612), ("ef_search=50", 0.91)])
 
     def test_invalid_quality_turns_pass_red(self):
-        s = step(quality="INVALID")
-        runner.apply_quality(s, ["Swap-Thrashing"])
-        self.assertEqual(s.status, "UNGUELTIG")
+        for initial in ("PASS", "INFO", "PARTIAL"):
+            s = step(status=initial, quality="INVALID")
+            runner.apply_quality(s, ["Swap-Thrashing"])
+            self.assertEqual(s.status, "FAIL", f"{initial} + INVALID must become FAIL")
 
     def test_reliability_follows_step_quality(self):
         for quality, want in (("CLEAN", "ja"), ("DEGRADED", "eingeschraenkt"), ("INVALID", "nein")):

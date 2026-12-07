@@ -29,12 +29,23 @@ filter = 'test(test_blocking_pool_load_triggers_pressure) | test(test_system_pre
 test-group = 'heavy'
 slow-timeout = { period = "30s", terminate-after = 4 }
 
-# Wanduhr-Durchsatzmessung (Fenstervergleich im WAL-Replay): neben anderen Tests misst sie die
-# Maschinenlast mit. Sie läuft deshalb exklusiv; die Schwelle im Test bleibt unverändert.
+# Wanduhr-Durchsatz- und Latenzmessungen (BX-04..08, BX-20): laufen exklusiv in `heavy`,
+# damit parallele Tests keine fsync-/CPU-Last beimessen.
 [[profile.default.overrides]]
-filter = 'test(test_wal_recovery_linear_throughput_no_runtime_stall)'
+filter = 'test(test_group_commit_latency_benchmark_zero_wait) | test(test_observer_fail_open_timeout_deregistration) | test(test_shutdown_drop_does_not_block) | test(test_campaign_observer_blocking_fail_open_stress) | test(test_wal_recovery_linear_throughput_no_runtime_stall) | test(proof_concurrent_flush_and_truncate_no_panic)'
+test-group = 'heavy'
 threads-required = "num-cpus"
 
 [[profile.ci.overrides]]
-filter = 'test(test_wal_recovery_linear_throughput_no_runtime_stall)'
+filter = 'test(test_group_commit_latency_benchmark_zero_wait) | test(test_observer_fail_open_timeout_deregistration) | test(test_shutdown_drop_does_not_block) | test(test_campaign_observer_blocking_fail_open_stress) | test(test_wal_recovery_linear_throughput_no_runtime_stall) | test(proof_concurrent_flush_and_truncate_no_panic)'
+test-group = 'heavy'
 threads-required = "num-cpus"
+
+# Schwere Proptest-/Compaction-/Truncation-Laeufe (BX-08): 480s Timeout statt 180s.
+[[profile.default.overrides]]
+filter = 'test(test_compaction_stress_and_gc) | test(test_sstable_truncation_all_byte_positions) | test(test_sstable_bitflip_all_byte_positions) | test(prop_compaction_overlap_scan_and_tombstone) | test(prop_model_based_mvcc_flush_simulation) | test(prop_model_based_lsm_simulation)'
+slow-timeout = { period = "120s", terminate-after = 4 }
+
+[[profile.ci.overrides]]
+filter = 'test(test_compaction_stress_and_gc) | test(test_sstable_truncation_all_byte_positions) | test(test_sstable_bitflip_all_byte_positions) | test(prop_compaction_overlap_scan_and_tombstone) | test(prop_model_based_mvcc_flush_simulation) | test(prop_model_based_lsm_simulation)'
+slow-timeout = { period = "120s", terminate-after = 4 }

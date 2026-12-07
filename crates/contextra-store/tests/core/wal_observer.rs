@@ -151,6 +151,10 @@ async fn test_observer_fail_open_timeout_deregistration() {
     assert_eq!(invocations.lock().len(), 1);
 
     // But now it should be deregistered!
+    let probe = crate::support::probe_fsync_latency(dir.path(), 15).expect("fsync probe");
+    let max_commit2 =
+        Duration::from_millis(50).max(probe.p99.saturating_mul(4) + Duration::from_millis(25));
+
     let tx2 = TxId::new(31);
     let start2 = Instant::now();
     storage.put(tx2, b"k4", b"v4").await.expect("put 2");
@@ -159,7 +163,14 @@ async fn test_observer_fail_open_timeout_deregistration() {
 
     // Invocations should still be 1 because slow observer was evicted on tx1
     assert_eq!(invocations.lock().len(), 1);
-    assert!(commit2_duration < Duration::from_millis(50));
+    assert!(
+        commit2_duration < max_commit2,
+        "commit2 took {:?}, expected < {:?} (probe median={:?}, p99={:?})",
+        commit2_duration,
+        max_commit2,
+        probe.median,
+        probe.p99
+    );
 }
 
 #[tokio::test]

@@ -90,6 +90,8 @@ from bench_lib import (  # noqa: E402
     ensure_local_toolchain,
     grade_quality,
     probe_swap_activity,
+    read_meminfo,
+    read_memory_pressure,
     run_proc_monitored,
     thermal_cooldown,
     wrap_command,
@@ -544,6 +546,13 @@ class _SignalAbort(BaseException):
         super().__init__(self.signame)
 
 
+class _LowMemoryAbort(BaseException):
+    def __init__(self, avail_mb: float, threshold_mb: float):
+        self.avail_mb = avail_mb
+        self.threshold_mb = threshold_mb
+        super().__init__(f"MemAvailable {avail_mb:.0f} MiB < {threshold_mb:.0f} MiB")
+
+
 def install_signal_handlers() -> list:
     """Registriert SIGTERM/SIGHUP-Handler fuer geordnete Finalisierung; gibt alte Handler zurueck."""
     def _handler(signum, _frame):
@@ -730,12 +739,16 @@ def _child_limits(mem_limit_mb: float = 0.0) -> None:
 
 
 def run_proc(cmd: list, cwd: Path, env: dict, fh, timeout: int, mem_limit_mb: float = 0.0,
-             hard_mem_limit: bool = False, sample_sensors: bool = False):
+             hard_mem_limit: bool = False, sample_sensors: bool = False,
+             min_mem_avail_mb: float = 0.0, heartbeat_cb=None, heartbeat_interval_sec: float = 10.0):
     return run_proc_monitored(
         cmd, cwd, env, fh, timeout,
         mem_limit_mb=mem_limit_mb,
         hard_mem_limit=hard_mem_limit,
         sample_sensors=sample_sensors,
+        min_mem_avail_mb=min_mem_avail_mb,
+        heartbeat_cb=heartbeat_cb,
+        heartbeat_interval_sec=heartbeat_interval_sec,
     )
 
 
@@ -759,6 +772,8 @@ class Ctx:
         mem = re.search(r"MemTotal:\s+(\d+)", read(Path("/proc/meminfo")))
         self.mem_total_mb = int(mem.group(1)) / 1024 if mem else 0.0
         self.mem_limit_mb = args.mem_limit_gib * 1024 if args.mem_limit_gib else 0.8 * self.mem_total_mb
+        self.min_mem_avail_mb = float(getattr(args, "min_mem_avail_mb", 512.0) or 0.0)
+        self.heartbeat_cb = None
         base = Path(args.data_dir).resolve() / f"contextra-bench-{os.getpid()}" if args.data_dir else outdir / "tmp"
         self.data_dir = base
         self.own_data_dir = True
@@ -1478,16 +1493,32 @@ def make_stress(crate: str) -> Callable:
                 fh.write(f"\n##### {label}: {' '.join(cmd)}\n")
                 fh.flush()
                 pos = fh.tell()
-                r = run_proc(cmd, ctx.root, s_env, fh, int(TEST_TIMEOUT * ctx.args.timeout_faktor), ctx.mem_limit_mb)
+                r = run_proc(
+                    cmd,
+                    ctx.root,
+                    s_env,
+                    fh,
+                    int(TEST_TIMEOUT * ctx.args.timeout_faktor),
+                    ctx.mem_limit_mb,
+                    min_mem_avail_mb=getattr(ctx, "min_mem_avail_mb", 0.0),
+                    heartbeat_cb=getattr(ctx, "heartbeat_cb", None),
+                )
                 fh.flush()
                 step.cpu_user += r.user
                 step.cpu_sys += r.sys
                 step.rss_mb = max(step.rss_mb, r.rss_mb)
+                if getattr(r, "low_mem_abort", False):
+                    raise _LowMemoryAbort(r.mem_avail_at_abort_mb or 0.0, getattr(ctx, "min_mem_avail_mb", 0.0))
                 chunk = read_from(Path(step.log), pos)
                 if use_nextest:
                     nx = testparse.parse_nextest(chunk)
                     tests, bins, open_ = nx["tests"], nx["binaries"], None
                     messages = nx["messages"]
+                    for b_to, t_to in nx.get("timeouts", []):
+                        timeouts += 1
+                        hangs.append(f"{label}: TIMEOUT {b_to}::{t_to}")
+                    for b_ab, t_ab, st_ab in nx.get("aborts", []):
+                        hangs.append(f"{label}: {st_ab} {b_ab}::{t_ab}")
                     if nx["planned"] is None:
                         if r.rc != 0:
                             incomplete.append(f"{label}: kein Testlauf (rc={r.rc})")
@@ -1521,8 +1552,19 @@ def make_stress(crate: str) -> Callable:
                 fh.write(f"\n##### doc: {' '.join(cmd)}\n")
                 fh.flush()
                 pos = fh.tell()
-                r = run_proc(cmd, ctx.root, s_env, fh, int(TEST_TIMEOUT * ctx.args.timeout_faktor), ctx.mem_limit_mb)
+                r = run_proc(
+                    cmd,
+                    ctx.root,
+                    s_env,
+                    fh,
+                    int(TEST_TIMEOUT * ctx.args.timeout_faktor),
+                    ctx.mem_limit_mb,
+                    min_mem_avail_mb=getattr(ctx, "min_mem_avail_mb", 0.0),
+                    heartbeat_cb=getattr(ctx, "heartbeat_cb", None),
+                )
                 fh.flush()
+                if getattr(r, "low_mem_abort", False):
+                    raise _LowMemoryAbort(r.mem_avail_at_abort_mb or 0.0, getattr(ctx, "min_mem_avail_mb", 0.0))
                 tests, bins, _ = parse_tests(read_from(Path(step.log), pos))
                 for b, t, s in tests:
                     acc[("doc", t)].extend((l, s) for l in labels_main)
@@ -2159,10 +2201,49 @@ def apply_validity(step: Step, ctx: Ctx) -> None:
 
 
 def apply_quality(step: Step, reasons: list) -> None:
-    """INVALID-Telemetrie macht einen gruenen Schritt UNGUELTIG; DEGRADED bleibt im Bericht sichtbar."""
-    if step.quality == "INVALID" and step.status in ("PASS", "INFO"):
-        step.status = "UNGUELTIG"
-        step.detail = f"{step.detail} | UNGUELTIG: {'; '.join(reasons)}".strip(" |")
+    """INVALID-Telemetrie macht den Schritt zu FAIL (TASKS.md:111); DEGRADED bleibt sichtbar."""
+    if step.quality == "INVALID" and step.status not in ("FAIL", "TIMEOUT", "SKIPPED", "ABGEBROCHEN"):
+        step.status = "FAIL"
+        step.detail = f"{step.detail} | INVALID: {'; '.join(reasons)}".strip(" |")
+
+
+def _record_step_telemetry(ctx: Ctx, step: Step, tel: dict, *, apply_bench_quality: bool) -> None:
+    step.telemetry = tel
+    if apply_bench_quality:
+        qual, q_reasons, q_notes = grade_quality(
+            tel,
+            is_durability=(step.crate in DURABILITY_CRATES),
+            durability_valid=ctx.durability_valid,
+        )
+        step.quality = qual
+        if not ctx.smoke:
+            apply_quality(step, q_reasons)
+        reasons_str = "; ".join(q_reasons + q_notes)
+    else:
+        qual = step.quality or "N/A"
+        reasons_str = ""
+    if not hasattr(ctx, "telemetry_rows"):
+        ctx.telemetry_rows = []
+    ctx.telemetry_rows.append([
+        step.name, step.status, qual,
+        tel.get("temp_before_c"), tel.get("temp_peak_c"), tel.get("temp_after_c"),
+        tel.get("swap_io_pages"), tel.get("major_faults"), tel.get("governor"),
+        step.rss_mb, tel.get("mem_avail_min_mb"), tel.get("swap_used_after_mb"),
+        tel.get("psi_mem_some_avg10"), tel.get("psi_mem_full_avg10"),
+        reasons_str,
+    ])
+
+
+def _check_mem_avail_before_step(ctx: Ctx, step: Step) -> None:
+    min_mb = float(getattr(ctx, "min_mem_avail_mb", 0.0) or 0.0)
+    if min_mb <= 0:
+        return
+    avail = read_meminfo().get("mem_available_mb")
+    if avail is not None and 0 < avail < min_mb:
+        step.status = "ABGEBROCHEN"
+        step.detail = f"Speicherschutz: MemAvailable {avail:.0f} MiB < {min_mb:.0f} MiB"
+        Path(step.log).write_text(step.detail + "\n")
+        raise _LowMemoryAbort(avail, min_mb)
 
 
 def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
@@ -2188,6 +2269,7 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
         Path(step.log).write_text(f"SKIPPED: {skip}\n")
         return
     step.t0 = time.time()
+    _check_mem_avail_before_step(ctx, step)
     if step.group in ("bench", "harness") and not ctx.smoke:  # nach Builds/Stress erst beruhigen lassen
         if not getattr(ctx.args, "no_cooldown", False):
             cool_c = getattr(ctx.args, "cool_target_c", 82.0)
@@ -2198,9 +2280,17 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
         if not quiet:
             step.validity = f"Last {lpc:.2f} je CPU vor dem Schritt"
     t0 = time.time()
+    tw = TelemetryWindow()
+    tw.start()
     if step.py:
         try:
             status, detail = step.py(ctx, step)
+        except _LowMemoryAbort:
+            tel = tw.finish()
+            step.seconds = round(time.time() - t0, 1)
+            step.status = "ABGEBROCHEN"
+            _record_step_telemetry(ctx, step, tel, apply_bench_quality=False)
+            raise
         except Exception as e:  # Schritt selbst defekt: sichtbar machen
             status, detail = "FAIL", f"Schritt abgestuerzt: {type(e).__name__}: {e}"
             Path(step.log).write_text(traceback.format_exc())
@@ -2209,8 +2299,11 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
         step.status, step.detail = (("INFO" if step.info and status == "PASS" else status), detail)
         step.seconds = round(time.time() - t0, 1)
         step.cpu_user, step.cpu_sys, step.rss_mb = round(step.cpu_user, 1), round(step.cpu_sys, 1), round(step.rss_mb, 1)
-        if step.group == "harness" or step.group == "bench":
+        is_bh = step.group in ("harness", "bench")
+        if is_bh:
             apply_validity(step, ctx)
+        tel = tw.finish()
+        _record_step_telemetry(ctx, step, tel, apply_bench_quality=is_bh)
         return
     env = dict(ctx.env)
     env.update({k: v for k, v in step.env.items() if not k.startswith("_")})
@@ -2219,12 +2312,10 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
     timeout = int(step.timeout * ctx.args.timeout_faktor)
     mem = mem_for(step, ctx)
     u = s = rss = 0.0
-    timed_out = mem_hit = False
+    timed_out = mem_hit = low_mem_hit = False
+    low_mem_avail = 0.0
     rc = 0
     total, run, last_text = step.repeat, 0, ""
-    tw = TelemetryWindow() if step.group in ("bench", "harness") else None
-    if tw is not None:
-        tw.start()
     temp_peak = None
     mem_min = None
     cmd_exec = wrap_command(step.cmd, cpu_affinity=getattr(ctx.args, "cpu_affinity", None)) if step.group in ("bench", "harness") else step.cmd
@@ -2238,8 +2329,13 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
                 fh.write(f"\n##### Lauf {run + 1}/{total}\n")
             fh.flush()
             pos = fh.tell()
-            r = run_proc(cmd_exec, cwd, env, fh, timeout, mem, hard_mem_limit=step.group == "harness",
-                         sample_sensors=(tw is not None))
+            r = run_proc(
+                cmd_exec, cwd, env, fh, timeout, mem,
+                hard_mem_limit=step.group == "harness",
+                sample_sensors=(step.group in ("bench", "harness")),
+                min_mem_avail_mb=float(getattr(ctx, "min_mem_avail_mb", 0.0) or 0.0),
+                heartbeat_cb=getattr(ctx, "heartbeat_cb", None),
+            )
             fh.flush()
             u, s, rss = u + r.user, s + r.sys, max(rss, r.rss_mb)
             if r.temp_peak_c is not None:
@@ -2247,6 +2343,9 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
             if r.mem_avail_min_mb is not None:
                 mem_min = r.mem_avail_min_mb if mem_min is None else min(mem_min, r.mem_avail_min_mb)
             rc, timed_out, mem_hit = r.rc, r.timeout, r.mem_exceeded
+            low_mem_hit = getattr(r, "low_mem_abort", False)
+            if low_mem_hit:
+                low_mem_avail = getattr(r, "mem_avail_at_abort_mb", None) or 0.0
             last_text = read_from(Path(step.log), pos)
             if step.post:
                 try:
@@ -2254,7 +2353,7 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
                 except Exception as e:
                     step.detail += f" | Auswertung fehlgeschlagen: {type(e).__name__}: {e}"
             run += 1
-            if timed_out or mem_hit or rc != 0:
+            if timed_out or mem_hit or low_mem_hit or rc != 0:
                 break
             if run == total and step.adaptive and total < 5 and step.acc and noisy_fraction(step.acc) > 0:
                 per_run = (time.time() - t0) / run
@@ -2265,6 +2364,13 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
     step.cpu_user, step.cpu_sys, step.rss_mb = round(u, 1), round(s, 1), round(rss, 1)
     text = read(Path(step.log))
     hint = diagnose(last_text or text, rc)
+    if low_mem_hit:
+        min_mb = float(getattr(ctx, "min_mem_avail_mb", 0.0) or 0.0)
+        step.status = "ABGEBROCHEN"
+        step.detail = f"Speicherschutz: MemAvailable {low_mem_avail:.0f} MiB < {min_mb:.0f} MiB. " + step.detail
+        tel = tw.finish(temp_peak_c=temp_peak, mem_avail_min_mb=mem_min)
+        _record_step_telemetry(ctx, step, tel, apply_bench_quality=False)
+        raise _LowMemoryAbort(low_mem_avail, min_mb)
     if timed_out:
         step.status = "PARTIAL" if step.acc else "TIMEOUT"
         step.detail = f">{timeout}s je Lauf" + (" (Teilergebnisse gesichert). " if step.acc else ". ") + step.detail
@@ -2288,23 +2394,8 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
         step.detail += " | " + hint
     step.detail = step.detail.strip()
     apply_validity(step, ctx)
-    if tw is not None:
-        tel = tw.finish(temp_peak_c=temp_peak, mem_avail_min_mb=mem_min)
-        qual, q_reasons, q_notes = grade_quality(
-            tel,
-            is_durability=(step.crate in DURABILITY_CRATES),
-            durability_valid=ctx.durability_valid,
-        )
-        step.quality = qual
-        step.telemetry = tel
-        if not ctx.smoke:
-            apply_quality(step, q_reasons)
-        ctx.telemetry_rows.append([
-            step.name, step.status, qual,
-            tel.get("temp_before_c"), tel.get("temp_peak_c"), tel.get("temp_after_c"),
-            tel.get("swap_io_pages"), tel.get("major_faults"), tel.get("governor"),
-            step.rss_mb, "; ".join(q_reasons + q_notes),
-        ])
+    tel = tw.finish(temp_peak_c=temp_peak, mem_avail_min_mb=mem_min)
+    _record_step_telemetry(ctx, step, tel, apply_bench_quality=(step.group in ("bench", "harness")))
     # verwaiste Temp-Dateien (abgebrochene Laeufe) im Messmedium wegraeumen
     if step.group in ("bench", "harness"):
         try:
@@ -2448,9 +2539,10 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
                  log=os.path.relpath(s.log, O) if s.log else "", befehl=sanitize_paths(" ".join(s.cmd), ctx.root),
                  hinweis=sanitize_paths(s.note, ctx.root), metrics=s.metrics)
             for i, s in enumerate(steps)]
+    meta_out = dict(meta, final=bool(final))
     write_atomic(
         O / "results.json",
-        sanitize_paths(json.dumps({"meta": meta, "steps": rows}, indent=2, ensure_ascii=False, default=str), ctx.root),
+        sanitize_paths(json.dumps({"meta": meta_out, "steps": rows}, indent=2, ensure_ascii=False, default=str), ctx.root),
     )
     if rows:
         import io as _io
@@ -2464,7 +2556,8 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
         write_csv_atomic(
             O / "telemetry.csv",
             ["schritt", "status", "qualitaet", "temp_vor_c", "temp_peak_c", "temp_nach_c",
-             "swap_io_seiten", "major_faults", "governor", "rss_mb", "gruende"],
+             "swap_io_seiten", "major_faults", "governor", "rss_mb",
+             "mem_avail_min_mb", "swap_belegt_mb", "psi_mem_some_avg10", "psi_mem_full_avg10", "gruende"],
             tel_rows,
             root=ctx.root,
         )
@@ -2684,6 +2777,130 @@ def compare_runs(a: Path, b: Path) -> int:
 # main
 # ---------------------------------------------------------------------------------------------
 
+def write_heartbeat(
+    outdir: Path,
+    *,
+    step_idx: int = 0,
+    step_name: str = "",
+    status: str = "RUNNING",
+    final: bool = False,
+    stop_reason: str = "",
+) -> None:
+    """Schreibt atomar einen Lauf-Heartbeat nach `heartbeat.json` (BX-15/19)."""
+    mem = read_meminfo()
+    psi = read_memory_pressure()
+    payload = {
+        "pid": os.getpid(),
+        "updated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+        "epoch": round(time.time(), 3),
+        "step_idx": step_idx,
+        "step_name": step_name,
+        "status": status,
+        "final": bool(final),
+        "stop_reason": stop_reason,
+        "mem_available_mb": mem.get("mem_available_mb"),
+        "swap_used_mb": mem.get("swap_used_mb"),
+        "psi_memory": psi,
+    }
+    write_atomic(outdir / "heartbeat.json", json.dumps(payload, indent=2, ensure_ascii=False))
+
+
+def write_final_marker(outdir: Path, *, stop_reason: str, exit_code: int) -> None:
+    """Schreibt den Abschluss-Marker `final.json` erst nach vollstaendiger Finalisierung."""
+    payload = {
+        "final": True,
+        "pid": os.getpid(),
+        "finished_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+        "stop_reason": stop_reason,
+        "exit_code": int(exit_code),
+    }
+    write_atomic(outdir / "final.json", json.dumps(payload, indent=2, ensure_ascii=False))
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def classify_run_state(
+    outdir: Path,
+    *,
+    max_age_sec: float = 120.0,
+    now_epoch: Optional[float] = None,
+) -> str:
+    """Unterscheidet 'finished', 'running' und 'dead' anhand final.json und heartbeat.json."""
+    if (outdir / "final.json").is_file():
+        return "finished"
+    hb_path = outdir / "heartbeat.json"
+    if not hb_path.is_file():
+        return "dead"
+    try:
+        hb = json.loads(hb_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "dead"
+    if hb.get("final"):
+        return "finished"
+    now_ts = time.time() if now_epoch is None else float(now_epoch)
+    updated_epoch = hb.get("epoch")
+    if updated_epoch is None:
+        return "dead"
+    age = now_ts - float(updated_epoch)
+    if age > max_age_sec:
+        return "dead"
+    pid = int(hb.get("pid") or 0)
+    return "running" if _pid_alive(pid) else "dead"
+
+
+def build_memory_scope_cmd(argv: list[str], memory_max: str, swap_max: str = "0") -> list[str]:
+    """Erzeugt einen systemd-run --user --scope Wrapper mit MemoryMax/MemorySwapMax."""
+    return [
+        "systemd-run",
+        "--user",
+        "--scope",
+        "-p",
+        f"MemoryMax={memory_max}",
+        "-p",
+        f"MemorySwapMax={swap_max}",
+        "--",
+        sys.executable,
+        *argv,
+    ]
+
+
+def maybe_reexec_in_memory_scope(args, argv: list[str]) -> Optional[int]:
+    """Startet den Lauf einmalig in einem systemd-run Memory-Scope neu, falls --memory-scope gesetzt."""
+    scope = getattr(args, "memory_scope", None)
+    if not scope or os.environ.get("CONTEXTRA_IN_MEMORY_SCOPE") == "1":
+        return None
+    if not shutil.which("systemd-run"):
+        print("Fehler: --memory-scope benoetigt `systemd-run` im PATH.", file=sys.stderr)
+        return 2
+    swap_max = getattr(args, "memory_swap_max", "0") or "0"
+    cmd = build_memory_scope_cmd(argv, str(scope), str(swap_max))
+    env = dict(os.environ)
+    env["CONTEXTRA_IN_MEMORY_SCOPE"] = "1"
+    return subprocess.run(cmd, env=env).returncode
+
+
+def check_clean_worktree(dirty: bool, allow_dirty_worktree: bool) -> Optional[str]:
+    """Blockiert Start bei geaendertem Arbeitsbaum ohne explizites --allow-dirty-worktree."""
+    if dirty and not allow_dirty_worktree:
+        return (
+            "Fehler: Arbeitsbaum hat ungespeicherte Aenderungen (git status nicht sauber). "
+            "Bitte committen/stashen oder explizit mit --allow-dirty-worktree starten."
+        )
+    return None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Contextra: autonomes Setup, Benchmarking, Belastungs- und Tiefenpruefung")
     ap.add_argument("--profil", choices=sorted(PROFILES), default="standard")
@@ -2700,6 +2917,8 @@ def main() -> int:
     ap.add_argument("--tune", action="store_true", help="Governor=performance, Turbo aus, swapoff (root/sudo ohne Passwort), danach Reset")
     ap.add_argument("--allow-dirty-env", action="store_true",
                     help="Messumgebungs-Gate nicht abbrechen lassen; alle Messergebnisse werden UNGUELTIG markiert")
+    ap.add_argument("--allow-dirty-worktree", action="store_true",
+                    help="Start auch bei ungespeicherten Aenderungen im Arbeitsbaum erlauben")
     ap.add_argument("--strict-gate", action="store_true", help="Strenges Messumgebungs-Gate (ruhender Swap/Governor blockiert)")
     ap.add_argument("--cool-target-c", type=float, default=82.0, help="Thermisches Cooldown-Ziel in Grad C")
     ap.add_argument("--cool-wait-sec", type=float, default=90.0, help="Max. Wartezeit fuer thermisches Cooldown")
@@ -2713,6 +2932,10 @@ def main() -> int:
     ap.add_argument("--data-dir", help="Messverzeichnis auf einem echten Blockgeraet (wird TMPDIR/BENCH_DATA_DIR)")
     ap.add_argument("--fsync-min-us", type=float, default=FSYNC_MIN_US, help="darunter gilt fsync als wirkungslos")
     ap.add_argument("--mem-limit-gib", type=float, help="Speicherlimit je Mess-/Teststart (Standard 80 %% RAM; Watchdog, kein OOM-Kill)")
+    ap.add_argument("--min-mem-avail-mb", type=float, default=512.0,
+                    help="Sauberer Laufabbruch unterhalb dieser MemAvailable-Schwelle in MiB (0 = aus)")
+    ap.add_argument("--memory-scope", help="Lauf in systemd-run --user --scope mit MemoryMax=<LIMIT> starten (z. B. 6G)")
+    ap.add_argument("--memory-swap-max", default="0", help="MemorySwapMax fuer --memory-scope (Standard: 0)")
     ap.add_argument("--max-minuten", type=int, help="globales Zeitbudget; Rest wird als ABGEBROCHEN protokolliert")
     ap.add_argument("--budget-file", help="Zeitbudgets je Bench-Ziel (TOML ab Python 3.11, sonst JSON)")
     ap.add_argument("--no-fix-manifests", action="store_true", help="fehlendes `harness = false` NICHT voruebergehend ergaenzen")
@@ -2744,6 +2967,10 @@ def main() -> int:
         return compare_runs(Path(args.vergleich[0]), Path(args.vergleich[1]))
     if sys.version_info < (3, 9):
         sys.exit("Python 3.9+ erforderlich")
+    if not args.list:
+        scope_rc = maybe_reexec_in_memory_scope(args, sys.argv)
+        if scope_rc is not None:
+            return scope_rc
 
     if args.gruppen:
         groups = {g.strip() for g in args.gruppen.split(",")}
@@ -2761,6 +2988,12 @@ def main() -> int:
     root = find_root(args)
     start = dt.datetime.now(dt.timezone.utc)
     commit = sh("git rev-parse --short HEAD", root) or "nogit"
+    if not args.list:
+        is_dirty = bool(sh("git status --porcelain -- . ':(exclude)evidence'", root))
+        dirty_err = check_clean_worktree(is_dirty, bool(getattr(args, "allow_dirty_worktree", False)))
+        if dirty_err:
+            print(dirty_err, file=sys.stderr)
+            return 2
     if args.resume_latest and not args.resume:
         cand = sorted((root / "evidence").glob("bench-*"))
         if cand:
@@ -2808,9 +3041,13 @@ def main() -> int:
     stop_reason = ""
     saved_signals = install_signal_handlers()
     i = 0
+    write_heartbeat(outdir, step_idx=0, step_name="init", status="RUNNING", final=False)
     try:
         while i < len(steps):
             s = steps[i]
+            ctx.heartbeat_cb = lambda _idx=i, _name=s.name: write_heartbeat(
+                outdir, step_idx=_idx, step_name=_name, status="RUNNING", final=False
+            )
             prev = previous.get(s.name)
             if prev and prev["status"] in ("PASS", "INFO") and s.name not in ("rust_toolchain", "workspace_metadata", "messumgebung"):
                 s.status, s.seconds, s.detail = prev["status"], prev["sekunden"], (prev["detail"] + " (uebernommen)").strip()
@@ -2820,6 +3057,7 @@ def main() -> int:
                 print(f"[{i + 1:03d}] {s.group:8s} {s.name} ... uebernommen")
             else:
                 print(f"[{i + 1:03d}/{len(steps)}] {s.group:8s} {s.name} ...", end=" ", flush=True)
+                write_heartbeat(outdir, step_idx=i, step_name=s.name, status="RUNNING", final=False)
                 run_step(s, i, ctx, by_name)
                 check_source_drift(s, ctx)
                 if s.name == "rust_toolchain":
@@ -2834,11 +3072,15 @@ def main() -> int:
                     print("Hinweis: ohne Workspace-Metadaten gibt es keine Bench-/Stress-Schritte.")
             meta["duration_min"] = round((time.time() - t_start) / 60, 1)
             write_reports(ctx, steps, meta)
+            write_heartbeat(outdir, step_idx=i, step_name=s.name, status=s.status, final=False)
             if args.fail_fast and s.status in ("FAIL", "TIMEOUT") and s.group != "setup":
                 stop_reason = "Abbruch durch --fail-fast nach " + s.name
                 print(stop_reason)
                 break
             i += 1
+    except _LowMemoryAbort as mem_abort:
+        stop_reason = f"Abbruch wegen Speicherdruck ({mem_abort})"
+        print(f"\n{stop_reason}. Zwischenstand gespeichert. Fortsetzen: --resume {outdir}")
     except _SignalAbort as sig_abort:
         stop_reason = f"Abbruch durch Signal {sig_abort.signame}"
         print(f"\n{stop_reason}. Zwischenstand gespeichert. Fortsetzen: --resume {outdir}")
@@ -2869,8 +3111,11 @@ def main() -> int:
     archive_logs(ctx)
     red = [s for s in steps if s.status in RED]
     gaps = [s for s in steps if s.status in GAP]
+    exit_code = 1 if red or (gaps and not args.gaps_ok) else 0
+    write_heartbeat(outdir, step_idx=len(steps), step_name="final", status="FINISHED", final=True, stop_reason=stop_reason)
+    write_final_marker(outdir, stop_reason=stop_reason, exit_code=exit_code)
     print(f"\nFertig in {meta['duration_min']} min. rot: {len(red)}  Luecken: {len(gaps)}  -> {outdir}/summary.md")
-    return 1 if red or (gaps and not args.gaps_ok) else 0
+    return exit_code
 
 
 if __name__ == "__main__":
