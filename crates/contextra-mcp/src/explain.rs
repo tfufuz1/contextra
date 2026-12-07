@@ -171,7 +171,7 @@ mod tests {
             allow_cloud_egress: false,
             max_execution_ms: 5_000,
         };
-        let sandbox = Arc::new(McpSandbox::new(policy).expect("sandbox new"));
+        let sandbox = Arc::new(McpSandbox::new(policy));
         let server = Arc::new(McpServer::with_sandbox(Arc::new(db), embedder, sandbox));
         (server, tmp)
     }

@@ -1,25 +1,16 @@
 // FILE-CONTEXT
 // STAND:       2026-09-10T19:25:24Z (SESSION: ae8c2fb9)
 // ZWECK:       MCP Sandbox & Zero-Trust Tool Isolation Layer
-// INVARIANTEN: Opt-In Security; volatile_results nutzt Single-Lock (parking_lot::Mutex); keine geschachtelten Locks
-// HOTSPOTS:    validate_tool_call(), store_volatile(), execute_with_timeout()
+// INVARIANTEN: Opt-In Security; Policy ist unveränderlich nach Konstruktion; keine Locks
+// HOTSPOTS:    validate_tool_call(), execute_with_timeout()
 // SIEHE AUCH:  ADR-010, rules/detect_nested_locks.yml
 
 // contextra-mcp/src/sandbox.rs
-// MCP Tool Isolation Layer (Contextra Volatile-Output Isolation)
+// MCP Tool Isolation Layer
 
 use contextra_types::ContextraError;
 type Result<T> = std::result::Result<T, ContextraError>;
-use parking_lot::Mutex;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
-
-/// Maximale Anzahl von volatilen Ergebnissen pro Sandbox-Session.
-pub const MAX_VOLATILE_RESULTS: usize = 1_000;
-/// Maximale Länge eines Volatile-Result-Schlüssels in Bytes.
-pub const MAX_VOLATILE_KEY_BYTES: usize = 256;
-/// Maximale Größe einer volatilen Tool-Ausgabe in Bytes (16 MB).
-pub const MAX_VOLATILE_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 
 /// Definition eines MCP-Tools mit Name, Kategorie, Beschreibung und JSON-Schema.
 #[derive(Debug, Clone)]
@@ -236,73 +227,16 @@ impl Default for SandboxPolicy {
     }
 }
 
-/// Volatiler Tool-Output-Speicher mit Zeroize-Garantie bei Drop.
-///
-/// Tool-Ergebnisse werden verschlüsselt im Arbeitsspeicher gehalten.
-/// Beim Drop wird der Speicher via Zeroize bereinigt.
-pub struct VolatileToolResult {
-    /// Verschlüsselte Ausgabe (AES-256-GCM-SIV via contextra-security).
-    encrypted: zeroize::Zeroizing<Vec<u8>>,
-    /// Klartext-Nonce (nicht sensitiv).
-    nonce: Vec<u8>,
-}
-
-impl VolatileToolResult {
-    /// Speichert einen Tool-Output verschlüsselt.
-    pub fn encrypt(plaintext: &[u8], key: &contextra_crypto::CryptoKey) -> Result<Self> {
-        let (encrypted, nonce) = key
-            .encrypt_auto_nonce(plaintext)
-            .map_err(|e| ContextraError::Internal(format!("Sandbox encrypt: {e}")))?;
-        Ok(Self {
-            encrypted: zeroize::Zeroizing::new(encrypted),
-            nonce: nonce.to_vec(),
-        })
-    }
-
-    /// Entschlüsselt und gibt den Klartext zeroized zurück.
-    pub fn decrypt(
-        &self,
-        key: &contextra_crypto::CryptoKey,
-    ) -> Result<zeroize::Zeroizing<Vec<u8>>> {
-        if self.nonce.len() != 12 {
-            return Err(ContextraError::Internal(
-                "Sandbox decrypt: Invalid nonce length".into(),
-            ));
-        }
-        let mut nonce_bytes = [0u8; 12];
-        nonce_bytes.copy_from_slice(&self.nonce);
-        let decrypted = key
-            .decrypt_auto_nonce(&self.encrypted, &nonce_bytes)
-            .map_err(|e| ContextraError::Internal(format!("Sandbox decrypt: {e}")))?;
-        Ok(zeroize::Zeroizing::new(decrypted))
-    }
-}
-
-/// MCP Sandbox: validiert Tool-Calls und verwaltet volatile Ergebnisse.
+/// MCP Sandbox: validiert Tool-Calls gegen die [`SandboxPolicy`] und begrenzt deren Laufzeit.
 pub struct McpSandbox {
     policy: SandboxPolicy,
-    /// Session-lokale volatile Ergebnisse (werden bei Session-Ende gedropt).
-    volatile_results: Mutex<BTreeMap<String, VolatileToolResult>>,
-    /// Session-Schlüssel (wird bei Drop zeroized).
-    session_key: contextra_crypto::CryptoKey,
 }
 
 impl McpSandbox {
-    /// Erstellt eine neue Sandbox-Instanz mit frischem Sitzungsschlüssel.
-    pub fn new(policy: SandboxPolicy) -> Result<Self> {
-        let (salt, passphrase) = generate_sandbox_crypto_material();
-        let key =
-            contextra_crypto::CryptoKey::try_new(&hex::encode(passphrase), &salt).map_err(|e| {
-                ContextraError::Internal(format!(
-                    "McpSandbox: CryptoKey initialization failed: {e}"
-                ))
-            })?;
-
-        Ok(Self {
-            policy,
-            volatile_results: Mutex::new(BTreeMap::new()),
-            session_key: key,
-        })
+    /// Erstellt eine neue Sandbox-Instanz.
+    #[must_use]
+    pub fn new(policy: SandboxPolicy) -> Self {
+        Self { policy }
     }
 
     /// Gibt die aktuell konfigurierte SandboxPolicy zurück.
@@ -408,72 +342,6 @@ impl McpSandbox {
             )))
         })?
     }
-
-    /// Speichert einen Tool-Output verschlüsselt in der Session.
-    pub fn store_volatile(&self, key: &str, output: &[u8]) -> Result<()> {
-        if key.is_empty() || key.len() > MAX_VOLATILE_KEY_BYTES {
-            return Err(ContextraError::InvalidInput(format!(
-                "Sandbox: Volatile result key length invalid: {} (max {})",
-                key.len(),
-                MAX_VOLATILE_KEY_BYTES
-            )));
-        }
-        if output.len() > MAX_VOLATILE_OUTPUT_BYTES {
-            return Err(ContextraError::InvalidInput(format!(
-                "Sandbox: Volatile result output size exceeded: {} bytes (max {})",
-                output.len(),
-                MAX_VOLATILE_OUTPUT_BYTES
-            )));
-        }
-        let mut results = self.volatile_results.lock();
-        if !results.contains_key(key) && results.len() >= MAX_VOLATILE_RESULTS {
-            return Err(ContextraError::InvalidInput(format!(
-                "Sandbox: Volatile result limit reached ({MAX_VOLATILE_RESULTS})"
-            )));
-        }
-        let volatile_res = VolatileToolResult::encrypt(output, &self.session_key)?;
-        results.insert(key.to_string(), volatile_res);
-        Ok(())
-    }
-
-    /// Ruft einen verschlüsselten Tool-Output ab und entschlüsselt ihn.
-    pub fn get_volatile(&self, key: &str) -> Result<Option<zeroize::Zeroizing<Vec<u8>>>> {
-        let results = self.volatile_results.lock();
-        if let Some(res) = results.get(key) {
-            let plaintext = res.decrypt(&self.session_key)?;
-            Ok(Some(plaintext))
-        } else {
-            Ok(None)
-        }
-    }
-}
-
-impl Drop for McpSandbox {
-    fn drop(&mut self) {
-        // volatile_results wird gedroppt → Zeroizing<Vec<u8>> nullt den Speicher
-        self.session_key.emergency_wipe();
-        tracing::debug!("McpSandbox dropped: volatile tool results zeroized");
-    }
-}
-
-/// Generiert Zufallsmaterial für die Sandbox-Sitzungsverschlüsselung.
-/// P28-Ausnahme (ADR-098): kryptografisches Material. Quelle ist `OsRng` (OS-CSPRNG),
-/// dieselbe Primitive, die `contextra-crypto` für Salt und Nonce verwendet; der
-/// Rng-Port ist bewusst nicht zulässig.
-fn generate_sandbox_crypto_material() -> ([u8; 32], [u8; 32]) {
-    use rand::RngCore;
-    let mut salt = [0u8; 32];
-    rand::rngs::OsRng.fill_bytes(&mut salt);
-    let mut passphrase = [0u8; 32];
-    rand::rngs::OsRng.fill_bytes(&mut passphrase);
-    (salt, passphrase)
-}
-
-// simple hex encoder helper to avoid external crate dependency overhead if needed, or use std formatting
-mod hex {
-    pub fn encode(bytes: [u8; 32]) -> String {
-        bytes.iter().map(|b| format!("{:02x}", b)).collect()
-    }
 }
 
 #[cfg(test)]
@@ -499,7 +367,7 @@ mod tests {
         assert!(!default_policy.allow_cloud_egress);
         assert_eq!(default_policy.max_execution_ms, 5_000);
 
-        let sandbox = McpSandbox::new(default_policy).unwrap(); // unwrap
+        let sandbox = McpSandbox::new(default_policy);
 
         assert!(sandbox
             .validate_tool_call("contextra_search", &Value::Null)
@@ -535,7 +403,7 @@ mod tests {
             allow_cloud_egress: true,
             max_execution_ms: 5_000,
         };
-        let sandbox = McpSandbox::new(policy).unwrap(); // unwrap
+        let sandbox = McpSandbox::new(policy);
 
         assert!(sandbox
             .validate_tool_call("contextra_search", &Value::Null)
@@ -551,50 +419,6 @@ mod tests {
             .is_ok());
     }
 
-    #[test]
-    fn test_volatile_result_encryption_roundtrip() {
-        let sandbox = McpSandbox::new(SandboxPolicy::default()).unwrap(); // unwrap
-        let data = b"Top secret volatile tool result data";
-
-        sandbox.store_volatile("res1", data).expect("store"); // expect
-
-        let retrieved = sandbox.get_volatile("res1").expect("get").expect("exists"); // expect
-        assert_eq!(retrieved.as_slice(), data);
-    }
-
-    #[test]
-    fn test_volatile_tool_result_roundtrip() {
-        let key =
-            contextra_crypto::CryptoKey::try_new("0123456789abcdef0123456789abcdef", b"salt1234")
-                .unwrap(); // unwrap
-        let plaintext = b"tool output data";
-        let result = VolatileToolResult::encrypt(plaintext, &key).unwrap(); // unwrap
-        let decrypted = result.decrypt(&key).unwrap(); // unwrap
-        assert_eq!(decrypted.as_slice(), plaintext);
-    }
-
-    #[test]
-    fn test_volatile_result_error_path_zeroizes_intermediate_data() {
-        let key =
-            contextra_crypto::CryptoKey::try_new("0123456789abcdef0123456789abcdef", b"salt1234")
-                .unwrap(); // unwrap
-        let plaintext = b"sensitive payload that will drop early";
-        let result = VolatileToolResult::encrypt(plaintext, &key).unwrap(); // unwrap
-
-        let simulate_aborted_processing = || -> Result<()> {
-            let decrypted = result.decrypt(&key)?;
-            assert_eq!(decrypted.as_slice(), plaintext);
-            // Simulate early return / error before processing finishes
-            Err(ContextraError::Internal(
-                "Simulated pipeline failure".into(),
-            ))
-        };
-
-        let err = simulate_aborted_processing();
-        assert!(err.is_err());
-        // The decrypted Zeroizing<Vec<u8>> dropped upon early exit, zeroizing memory.
-    }
-
     #[tokio::test]
     async fn test_sandbox_execution_timeout() {
         let policy = SandboxPolicy {
@@ -604,7 +428,7 @@ mod tests {
             allow_cloud_egress: true,
             max_execution_ms: 50,
         };
-        let sandbox = McpSandbox::new(policy).unwrap(); // unwrap
+        let sandbox = McpSandbox::new(policy);
 
         let slow_fut = async {
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
@@ -620,7 +444,7 @@ mod tests {
 
     #[test]
     fn test_sandbox_validate_tool_call_method_length_checks() {
-        let sandbox = McpSandbox::new(SandboxPolicy::default()).unwrap(); // unwrap
+        let sandbox = McpSandbox::new(SandboxPolicy::default());
 
         // Empty method name
         let res_empty = sandbox.validate_tool_call("", &Value::Null);
@@ -638,26 +462,6 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("length invalid"));
-    }
-
-    #[test]
-    fn test_volatile_storage_boundary_guards() {
-        let sandbox = McpSandbox::new(SandboxPolicy::default()).unwrap(); // unwrap
-
-        // Empty key
-        let res_empty_key = sandbox.store_volatile("", b"data");
-        assert!(res_empty_key.is_err());
-
-        // Oversized key (>256 bytes)
-        let long_key = "k".repeat(257);
-        let res_long_key = sandbox.store_volatile(&long_key, b"data");
-        assert!(res_long_key.is_err());
-
-        // Oversized output payload (>16MB)
-        let huge_payload = vec![0u8; MAX_VOLATILE_OUTPUT_BYTES + 1];
-        let res_huge = sandbox.store_volatile("huge", &huge_payload);
-        assert!(res_huge.is_err());
-        assert!(res_huge.unwrap_err().to_string().contains("exceeded"));
     }
 
     /// Test 1 & 2: Iteriert über alle in TOOL_REGISTRY gelisteten Tools und assertet
@@ -708,7 +512,7 @@ mod tests {
             allow_cloud_egress: true,
             max_execution_ms: 5_000,
         };
-        let sandbox = McpSandbox::new(policy).unwrap();
+        let sandbox = McpSandbox::new(policy);
         let err = sandbox.validate_tool_call("unknown_unlisted_method", &Value::Null);
         assert!(err.is_err());
         assert!(err.unwrap_err().to_string().contains("unknown tool"));
@@ -721,7 +525,7 @@ mod tests {
             allow_cloud_egress: false,
             max_execution_ms: 5_000,
         };
-        let permissive_sandbox = McpSandbox::new(permissive_code_exec_policy).unwrap();
+        let permissive_sandbox = McpSandbox::new(permissive_code_exec_policy);
         let code_exec_err =
             permissive_sandbox.validate_tool_call("unlisted_malicious_eval", &Value::Null);
         assert!(
@@ -737,7 +541,7 @@ mod tests {
         );
 
         // 5e. contextra_explain läuft weiterhin unter SandboxPolicy::default()
-        let default_sandbox = McpSandbox::new(SandboxPolicy::default()).unwrap();
+        let default_sandbox = McpSandbox::new(SandboxPolicy::default());
         assert!(default_sandbox
             .validate_tool_call("contextra_explain", &Value::Null)
             .is_ok());
@@ -759,33 +563,5 @@ mod tests {
             McpSandbox::classify_method("some_arbitrary_cmd"),
             ToolCategory::CodeExecution
         );
-    }
-
-    #[test]
-    fn test_volatile_storage_capacity_limit() {
-        let sandbox = McpSandbox::new(SandboxPolicy::default()).unwrap(); // unwrap
-
-        for i in 0..MAX_VOLATILE_RESULTS {
-            let key = format!("item_{i}");
-            sandbox.store_volatile(&key, b"value").unwrap(); // unwrap
-        }
-
-        // Inserting item #1001 should fail
-        let res_overflow = sandbox.store_volatile("overflow_key", b"value");
-        assert!(res_overflow.is_err());
-        assert!(res_overflow
-            .unwrap_err()
-            .to_string()
-            .contains("limit reached"));
-    }
-
-    #[test]
-    fn sandbox_crypto_material_is_32_bytes_and_fresh_per_call() {
-        let (salt_a, pass_a) = generate_sandbox_crypto_material();
-        let (salt_b, pass_b) = generate_sandbox_crypto_material();
-        assert_eq!(salt_a.len(), 32);
-        assert_eq!(pass_a.len(), 32);
-        assert_ne!(salt_a, salt_b);
-        assert_ne!(pass_a, pass_b);
     }
 }
