@@ -1,0 +1,7 @@
+nr,gruppe,schritt,status,rc,sekunden,cpu_user_s,cpu_sys_s,rss_mb,quality,detail,validitaet,log,befehl,hinweis
+0,setup,system_deps,PASS,,0.0,0.0,0.0,0.0,,"cc, git, curl, make vorhanden",,logs/000_system_deps.log,,
+1,setup,rust_toolchain,PASS,,0.1,0.0,0.0,0.0,,cargo 1.89.0 (c24e10642 2025-06-23) | Pin 1.89.0,,logs/001_rust_toolchain.log,,
+2,setup,workspace_metadata,PASS,,0.1,0.0,0.0,0.0,,"23 Workspace-Crates, 23 ausgewaehlt, target=<REPO>/target",,logs/002_workspace_metadata.log,,
+3,setup,cargo_fetch,PASS,,0.1,0.0,0.0,0.0,,Abhaengigkeiten offline im Cache vorhanden,,logs/003_cargo_fetch.log,,
+4,setup,messumgebung,FAIL,,303.3,0.0,0.0,0.0,,"Messumgebung ungueltig, bench/harness werden uebersprungen: Swap in Benutzung (7082 MiB, I/O=46 Seiten; --tune versucht swapoff, sonst `sudo swapoff -a`) | Abhilfe: --tune (root/sudo), Host beruhigen, oder --allow-dirty-env (Ergebnisse UNGUELTIG)",,logs/004_messumgebung.log,,
+5,bench,bench__bench__competitive_kv,SKIPPED,,0.0,0.0,0.0,0.0,,"Messumgebung ungueltig (siehe Schritt `messumgebung`); --tune, Host beruhigen oder --allow-dirty-env",,logs/005_bench__bench__competitive_kv.log,cargo bench -p contextra-bench --bench competitive_kv --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion, Budget 30 min/Lauf"
