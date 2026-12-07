@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use contextra::Contextra;
+use contextra::{Contextra, Document, SearchResult};
 use contextra_types::{ErasureId, TenantId};
 
 use super::Backend;
@@ -39,6 +39,57 @@ impl FacadeBackend {
             data_dir: data_dir.to_path_buf(),
             tenant,
         })
+    }
+    /// Prüft, dass die Collection in der Liste steht. `collection_for_tenant` würde eine
+    /// fehlende Collection anlegen, die Oberfläche darf beim Lesen nichts erzeugen (GU-5).
+    async fn require_known(&self, collection: &str) -> Result<(), GuiError> {
+        let names = self
+            .db
+            .list_collections_for_tenant(self.tenant)
+            .await
+            .map_err(|e| GuiError::from_engine(&e, &self.data_dir))?;
+        if names.iter().any(|name| name == collection) {
+            Ok(())
+        } else {
+            Err(GuiError::NotFound)
+        }
+    }
+}
+
+/// Höchstlänge der angezeigten Metadaten in Zeichen. Schützt die Ansicht vor Riesendokumenten.
+const MAX_METADATA_CHARS: usize = 64 * 1024;
+
+/// Bildet ein Engine-Ergebnis auf einen Treffer ab. Die Quelle kommt aus dem Metadatum
+/// `source`, sofern es ein String ist; alles andere gilt als „keine Quelle gespeichert“.
+fn hit_from(collection: &str, result: SearchResult) -> SearchHit {
+    let source = result
+        .metadata
+        .as_ref()
+        .and_then(|meta| meta.get("source"))
+        .and_then(|value| value.as_str())
+        .map(str::to_owned);
+    SearchHit {
+        collection: collection.to_owned(),
+        id: result.id,
+        score: result.score,
+        signals: result.matched_signals,
+        source,
+    }
+}
+
+/// Bildet ein Dokument auf die Anzeige ab. Metadaten erscheinen als eingerückter JSON-Text
+/// und sind gekürzt; sie bleiben Klartext und werden nie interpretiert.
+fn view_from(collection: &str, document: Document) -> DocumentView {
+    let metadata = document.metadata.map(|value| {
+        format!("{value:#}")
+            .chars()
+            .take(MAX_METADATA_CHARS)
+            .collect()
+    });
+    DocumentView {
+        collection: collection.to_owned(),
+        id: document.id,
+        metadata,
     }
 }
 
@@ -76,22 +127,53 @@ impl Backend for FacadeBackend {
 
     async fn search(
         &mut self,
-        _collection: &str,
-        _query: &str,
-        _limit: SearchLimit,
+        collection: &str,
+        query: &str,
+        limit: SearchLimit,
     ) -> Result<Vec<SearchHit>, GuiError> {
-        // G.1: `Collection::search_text` (nicht `Contextra::search_text`: nur `default`).
-        // `collection_for_tenant` legt fehlende Collections an: vorher Liste prüfen.
-        Err(GuiError::NotImplemented("G.1"))
+        // GU-2: ohne Embedder reine Stichwortsuche über den Query-Builder. Es gibt keinen
+        // stillen Rückfall; ein Fehler der Engine wird angezeigt (GU-4).
+        self.require_known(collection).await?;
+        let col = self
+            .db
+            .collection_for_tenant(collection, self.tenant)
+            .await
+            .map_err(|e| GuiError::from_engine(&e, &self.data_dir))?;
+        let results = col
+            .query()
+            .text(query)
+            .k(limit.get())
+            .execute()
+            .await
+            .map_err(|e| GuiError::from_engine(&e, &self.data_dir))?;
+        Ok(results
+            .into_iter()
+            .map(|result| hit_from(collection, result))
+            .collect())
     }
 
     async fn document(
         &mut self,
-        _collection: &str,
-        _id: &str,
+        collection: &str,
+        id: &str,
     ) -> Result<Option<DocumentView>, GuiError> {
-        // G.1: Snapshot-Lesen, nicht `Collection::get` (liest bei `u64::MAX`, P3).
-        Err(GuiError::NotImplemented("G.1"))
+        // GU-1: Snapshot-Lesen. `snapshot_seq` liefert die letzte committete Sequenz und
+        // propagiert Speicherfehler, statt auf `u64::MAX` zu fallen (P3).
+        self.require_known(collection).await?;
+        let col = self
+            .db
+            .collection_for_tenant(collection, self.tenant)
+            .await
+            .map_err(|e| GuiError::from_engine(&e, &self.data_dir))?;
+        let seq = col
+            .snapshot_seq()
+            .await
+            .map_err(|e| GuiError::from_engine(&e, &self.data_dir))?;
+        let document = col
+            .get_at_snapshot(id, seq)
+            .await
+            .map_err(|e| GuiError::from_engine(&e, &self.data_dir))?;
+        Ok(document.map(|doc| view_from(collection, doc)))
     }
 
     async fn delete_document(&mut self, _collection: &str, _id: &str) -> Result<(), GuiError> {

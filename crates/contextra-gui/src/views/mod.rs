@@ -75,13 +75,16 @@ pub(crate) fn header(ui: &mut egui::Ui, state: &UiState, data_dir: &str) {
 }
 
 pub(crate) fn status(ui: &mut egui::Ui, state: &UiState) {
-    // G.1: letzte Aktion mit Herkunft und Zeit (über Clock-Port) anzeigen.
-    match &state.notice {
-        Some(Notice::Error(e)) => ui.label(e.to_string()),
-        Some(Notice::PlanChanged) => ui.label(text::PLAN_CHANGED),
-        Some(Notice::Deleted) => ui.label("Dokument gelöscht"),
-        None => ui.label(""),
-    };
+    ui.horizontal_wrapped(|ui| {
+        ui.label(state.status_line());
+        ui.separator();
+        match &state.notice {
+            Some(Notice::Error(e)) => ui.label(e.to_string()),
+            Some(Notice::PlanChanged) => ui.label(text::PLAN_CHANGED),
+            Some(Notice::Deleted) => ui.label("Dokument gelöscht"),
+            None => ui.label(""),
+        };
+    });
 }
 
 pub(crate) fn collections(ui: &mut egui::Ui, state: &UiState, actions: &mut Vec<UiAction>) {
