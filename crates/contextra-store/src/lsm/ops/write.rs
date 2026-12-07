@@ -12,10 +12,10 @@ use super::super::group_commit::{
 use super::super::observer::WriteOrigin;
 use super::super::validate::{derive_doc_id, validate_key, validate_value};
 use super::super::{WalOp, MAX_BATCH_SIZE, MAX_GROUP_COMMIT_BATCH_SIZE};
+use crate::txn::IndexOp;
 use crate::wal::error::forward;
 use crate::wal::PoisonCause;
 use crate::wal::PreparedBatch;
-use contextra_mvcc::IndexOp;
 use contextra_ports::gate::ReadGate;
 use contextra_ports::StorageEngine;
 use contextra_types::{ContextraError, Result, TxId, TOMBSTONE_BIT};
@@ -494,13 +494,8 @@ fn validate_commit_ops(
                 if let Some((key, _)) = data {
                     staged_ops.push(StagedCommitOp::Delete { key: key.clone() });
                 }
-            }
-            _ => {
-                storage.cleanup_intent_locks_for_tx(tx_id);
-                return Err(ContextraError::InvalidInput(
-                    "Unsupported operation type staged in LSM commit".to_string(),
-                ));
-            }
+            } // Kein `_`-Arm: `IndexOp` ist `#[non_exhaustive]`, im eigenen Crate aber
+              // vollständig bekannt. Eine neue Variante muss hier bewusst behandelt werden.
         }
     }
     check_erasure_gate_for_staged_ops(storage, tx_id, &staged_ops)?;
@@ -707,7 +702,7 @@ async fn single_commit_path(
 struct GroupCommitParams {
     tx_id: TxId,
     staged_ops: Vec<StagedCommitOp>,
-    read_set: Option<contextra_mvcc::ReadSet>,
+    read_set: Option<crate::txn::ReadSet>,
 }
 
 struct FollowerTicket {
@@ -724,7 +719,7 @@ fn enqueue_follower(
     queue: &mut PendingCommitQueue,
     tx_id: TxId,
     staged_ops: Vec<StagedCommitOp>,
-    read_set: Option<contextra_mvcc::ReadSet>,
+    read_set: Option<crate::txn::ReadSet>,
 ) -> FollowerTicket {
     let (sender, rx) = tokio::sync::oneshot::channel();
     queue.requests.push(GroupCommitRequest {

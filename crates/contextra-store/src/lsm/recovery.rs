@@ -7,9 +7,9 @@ use crate::compaction::{CompactionEngine, MergeOperator};
 use crate::io_seam::RealFs;
 use crate::memtable::MemTable;
 use crate::sstable::{create_block_cache_with_shards, SstableReader};
+use crate::txn::{SnapshotRegistry, TxBuffer};
 use crate::wal::KeyManager;
 use crate::wal::{Wal, WalOp};
-use contextra_mvcc::{SnapshotRegistry, TxBuffer};
 use contextra_ports::gate::ReadGate;
 use contextra_ports::Vfs;
 use contextra_ports::{ResourceBudget, ResourceTracker};
@@ -720,7 +720,7 @@ impl LsmStorage {
         let ssi_max_tracked_keys = config.ssi_max_tracked_keys;
 
         let default_ssi_val = Arc::new(
-            contextra_mvcc::SequenceLogSsiValidator::new_with_bounds(ssi_max_tracked_keys)
+            crate::txn::SequenceLogSsiValidator::new_with_bounds(ssi_max_tracked_keys)
                 .with_metrics_sink(Arc::clone(&metrics_sink_container)),
         );
 
@@ -820,7 +820,7 @@ impl LsmStorage {
             observer_registry: super::observer::ObserverRegistry::new(),
             clock: clock_lock,
             ssi_validator: Arc::clone(&default_ssi_val)
-                as Arc<dyn contextra_mvcc::SsiValidator + Send + Sync>,
+                as Arc<dyn crate::txn::SsiValidator + Send + Sync>,
             sequence_log_ssi_validator: Some(default_ssi_val),
             metrics_sink: metrics_sink_container,
             erasure,

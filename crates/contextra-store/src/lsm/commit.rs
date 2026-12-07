@@ -4,8 +4,8 @@
 
 use super::observer::WriteOrigin;
 use super::*;
+use crate::txn::buffer::STAGING_ENTRY_OVERHEAD_BYTES;
 use crate::wal::WalEntry;
-use contextra_mvcc::tx_buffer::STAGING_ENTRY_OVERHEAD_BYTES;
 use contextra_ports::gate::ReadGate;
 use contextra_types::{TxId, TOMBSTONE_BIT};
 

@@ -64,7 +64,7 @@ Alle `pub`-Items sind über `contextra_types::*` (Root-Re-Export in `src/lib.rs`
 ## 3. Workspace-Konsumenten (IST)
 
 `contextra-types` wird von nahezu allen Workspace-Crates direkt importiert:
-- **Ring 0:** `contextra-ports`, `contextra-mvcc`, `contextra-crypto`, `contextra-vector`, `contextra-text`, `contextra-graph`, `contextra-rank`, `contextra-simd` (optional), `contextra-durable-fs` *(entfällt `D-27`)*
+- **Ring 0:** `contextra-ports`, `contextra-crypto`, `contextra-vector`, `contextra-text`, `contextra-graph`, `contextra-rank`, `contextra-simd` (optional), `contextra-durable-fs` *(entfällt `D-27`)*
 - **Ring 1:** `contextra-store`, `contextra-checkpoint`
 - **Ring 2–4:** `contextra-infer-ollama`, `contextra-infer-onnx`, `contextra-engine`, `contextra`, `contextra-mcp`, `contextra-db` *(entfällt `D-28`)*
 - **Tooling:** `contextra-testkit`, `contextra-bench`

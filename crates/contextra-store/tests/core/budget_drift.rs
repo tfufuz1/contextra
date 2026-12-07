@@ -1,8 +1,8 @@
 //! Proptest / drift test for MemTable budget accounting alignment (WP-16.3).
 
 use bytes::Bytes;
-use contextra_mvcc::tx_buffer::STAGING_ENTRY_OVERHEAD_BYTES;
 use contextra_store::memtable::MemTable;
+use contextra_store::txn::buffer::STAGING_ENTRY_OVERHEAD_BYTES;
 use proptest::prelude::*;
 
 #[test]

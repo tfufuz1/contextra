@@ -57,7 +57,7 @@ pub(super) async fn execute_group_commit_append(
 pub(super) struct GroupCommitRequest {
     pub(super) tx_id: TxId,
     pub(super) staged_ops: Vec<StagedCommitOp>,
-    pub(super) read_set: Option<contextra_mvcc::ReadSet>,
+    pub(super) read_set: Option<crate::txn::ReadSet>,
     pub(super) sender: tokio::sync::oneshot::Sender<Result<()>>,
 }
 

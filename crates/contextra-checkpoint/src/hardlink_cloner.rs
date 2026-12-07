@@ -47,16 +47,8 @@ impl SnapshotPinner for () {
     }
 }
 
-#[cfg(feature = "mvcc")]
-impl SnapshotPinner for Arc<contextra_mvcc::SnapshotRegistry> {
-    fn pin_seq_no(&self, seq_no: u64) -> Box<dyn std::any::Any + Send + Sync> {
-        Box::new(self.register(seq_no))
-    }
-}
 use contextra_types::{ContextraError, Result};
 use std::path::{Path, PathBuf};
-#[cfg(feature = "mvcc")]
-use std::sync::Arc;
 
 #[cfg(not(loom))]
 use tokio::fs;

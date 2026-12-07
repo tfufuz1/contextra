@@ -58,7 +58,7 @@ Reihenfolge nach `D-76`: bis zum Pilot nur `V1`/`V3`-Anteile und Korrektheit; Le
 
 ## Aufgenommen (`D-77`)
 
-- **Aus `contextra-mvcc`:** `PA-24` ist entschieden (`D-83`): SSI (`ssi.rs`, `committed.rs`, `ReadSet`, `WP-04`, `WP-06`) entfällt in `V3` zugunsten von Dokument-Manifest-FCW. `WP-05` (`try_register`-Audit, gelocktes `pin_current`/`PinGuard`, `D-79`) gilt immer und wird Teil von `txn/pins.rs`.
+- **Aus `contextra-mvcc` — Umzug erledigt (`E-55`, 2026-12-07):** `src/txn/{buffer,pins,ssi,seq_log,committed}.rs`, Tests `tests/txn/` (Ziele `txn`, `loom_txn`), Bench `benches/txn_bench.rs`, Beispiel `examples/txn_basic.rs`. `PA-24` ist entschieden (`D-83`): SSI (`ssi.rs`, `committed.rs`, `ReadSet`, `WP-04`, `WP-06`) entfällt in `V3` zugunsten von Dokument-Manifest-FCW. `WP-05` (`try_register`-Audit, gelocktes `pin_current`/`PinGuard`, `D-79`) gilt immer und wird Teil von `txn/pins.rs`.
 - **Aus `contextra-sync`:** `try_read`/`try_write`-Parität; Nightly-Loom-Gate mit `RUSTFLAGS=--cfg contextra_loom` (`E-44`).
 - **Aus `contextra-checkpoint`:** `WP-04` Hardlink-Cloner und Restore-Vertrag, `WP-P0` Panic-Fläche 79 → 0, `WP-11` Bench-Validität, Orphan-Pfad in Tests aus `TempDir`. Entfällt: `WP-06` `CheckpointTxAllocator`, `WP-05` Index-Rebuild.
 

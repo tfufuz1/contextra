@@ -25,7 +25,8 @@
 //! - **Eingehende Abhängigkeiten:** Wird genutzt von `contextra-engine`,
 //!   `contextra-checkpoint` und der übergeordneten Fassade `contextra`.
 //! - **Ausgehende Abhängigkeiten:** Nutzt `contextra-types`, `contextra-ports`, `contextra-crypto`,
-//!   `contextra-sys`, `contextra-mvcc`.
+//!   `contextra-sys`, `contextra-sync`. Die Transaktionsschicht [`txn`] (früher `contextra-mvcc`)
+//!   ist Teil dieses Crates (`D-77`).
 
 #![forbid(unsafe_code)]
 #![deny(dead_code)]
@@ -74,6 +75,7 @@ pub mod sstable;
 pub mod system_pressure;
 #[cfg(not(contextra_loom))]
 pub mod tenant_codec;
+pub mod txn;
 pub mod util;
 
 /// Unter Loom gibt es vom LSM nur das Sperrenregister (`wal` braucht es).
