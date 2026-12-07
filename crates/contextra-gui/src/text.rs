@@ -9,6 +9,10 @@ pub const BM25_ONLY: &str = "Kein Embedding-Provider aktiv, nur Stichwortsuche";
 /// Hinweis am gesperrten Button.
 pub const SINGLE_DELETE_DISABLED: &str = "Einzelne Dokumente können noch nicht vollständig \
      gelöscht werden. Löschen über Collection-Ebene ist verfügbar.";
+/// Statusleiste ohne gewählte Collection.
+pub const NO_COLLECTION_SELECTED: &str = "Keine Collection gewählt";
+/// Suche ohne Treffer.
+pub const NO_HITS: &str = "Keine Treffer";
 /// Hinweis nach geänderter Datenlage.
 pub const PLAN_CHANGED: &str = "Datenlage hat sich geändert, bitte Plan neu prüfen";
 /// Kennzeichnung des Demo-Modus.

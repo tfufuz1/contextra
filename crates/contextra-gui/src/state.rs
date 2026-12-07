@@ -53,6 +53,8 @@ pub struct UiState {
     pub hits: Vec<SearchHit>,
     /// Kennung der neuesten Suche; ältere Antworten werden verworfen.
     pub latest_search: Option<CmdId>,
+    /// Die neueste Suche ist beantwortet. Unterscheidet „keine Treffer“ von „noch nicht gesucht“.
+    pub search_done: bool,
     /// Geöffnetes Dokument.
     pub document: Option<DocumentView>,
     /// Zuletzt angezeigter Löschplan.
@@ -64,6 +66,16 @@ pub struct UiState {
 }
 
 impl UiState {
+    /// Zeile der Statusleiste: Zustand der letzten Suche. Hinweise und Fehler zeigt die
+    /// Ansicht getrennt davon.
+    pub fn status_line(&self) -> String {
+        match (&self.selected, self.search_done) {
+            (None, _) => crate::text::NO_COLLECTION_SELECTED.to_owned(),
+            (Some(name), false) => format!("Collection „{name}“"),
+            (Some(name), true) => format!("Collection „{name}“ · {} Treffer", self.hits.len()),
+        }
+    }
+
     /// Verarbeitet ein Event des Workers.
     pub fn apply(&mut self, event: Event) {
         match event {
@@ -94,6 +106,7 @@ impl UiState {
             Reply::Hits(hits) => {
                 if self.latest_search == Some(id) {
                     self.hits = hits;
+                    self.search_done = true;
                 }
             }
             Reply::Document(Some(document)) => self.document = Some(document),
@@ -156,5 +169,53 @@ mod tests {
             result: Ok(Reply::Hits(vec![hit])),
         });
         assert_eq!(state.hits.len(), 1);
+    }
+
+    fn hit() -> SearchHit {
+        SearchHit {
+            collection: "c".into(),
+            id: "a".into(),
+            score: 1.0,
+            signals: Vec::new(),
+            source: None,
+        }
+    }
+
+    #[test]
+    fn empty_answer_is_distinct_from_not_searched() {
+        let mut state = UiState {
+            selected: Some("c".into()),
+            latest_search: Some(CmdId(1)),
+            ..UiState::default()
+        };
+        assert!(!state.search_done);
+        assert_eq!(state.status_line(), "Collection „c“");
+        state.apply(Event::Done {
+            id: CmdId(1),
+            result: Ok(Reply::Hits(Vec::new())),
+        });
+        assert!(state.search_done && state.hits.is_empty());
+        assert_eq!(state.status_line(), "Collection „c“ · 0 Treffer");
+    }
+
+    #[test]
+    fn stale_reply_does_not_mark_search_done() {
+        let mut state = UiState {
+            latest_search: Some(CmdId(2)),
+            ..UiState::default()
+        };
+        state.apply(Event::Done {
+            id: CmdId(1),
+            result: Ok(Reply::Hits(vec![hit()])),
+        });
+        assert!(!state.search_done);
+    }
+
+    #[test]
+    fn status_line_without_collection_asks_for_one() {
+        assert_eq!(
+            UiState::default().status_line(),
+            crate::text::NO_COLLECTION_SELECTED
+        );
     }
 }

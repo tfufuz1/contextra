@@ -116,7 +116,7 @@
 
 ## Parallelspur GUI (`D-65`, `D-85`, zurückgestellt nach 1.0)
 
-- **[ ] `G.1` Lesen** — **Scope:** `crates/contextra-gui/`, `crates/contextra-cli/`, `.github/workflows/ci.yml` · **Depends on:** Nach 1.0 mit Advisory-freiem `eframe` (`D-85`), `F0.5` · **Details:** `crates/contextra-gui/PLAN.md` · **Gate:** `GUI-A1`, `GUI-A2`.
+- **[ ] `G.1` Lesen** *(Code fertig: Suche, Dokument, Statusleiste, `GUI-A1`/`GUI-A2` grün; offen: CI drei OS über `F0.5`, Bench, `E7`)* — **Scope:** `crates/contextra-gui/`, `crates/contextra-cli/`, `.github/workflows/ci.yml` · **Depends on:** Nach 1.0 mit Advisory-freiem `eframe` (`D-85`), `F0.5` · **Details:** `crates/contextra-gui/PLAN.md` · **Gate:** `GUI-A1`, `GUI-A2`.
 - **[ ] `G.2` Löschen** — **Scope:** `crates/contextra-gui/`, `crates/contextra-engine/src/erasure/` (Dokumentzahl) · **Depends on:** `G.1`, `V3`, `F1.2` · **Gate:** `GUI-A3`, `GUI-A4`.
 - `G.3` (Agent-Intents) ist endgültig verworfen (`D-85`).
 
