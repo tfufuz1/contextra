@@ -256,6 +256,8 @@ def run_proc_monitored(
             now = time.monotonic()
             if now - t0 > timeout:
                 ru = kill_group(p)
+                if p.returncode is None:
+                    p.returncode = -signal.SIGKILL
                 r.timeout = True
                 if ru:
                     r.user, r.sys = ru.ru_utime, ru.ru_stime
@@ -287,6 +289,8 @@ def run_proc_monitored(
                         r.temp_peak_c = t_c if r.temp_peak_c is None else max(r.temp_peak_c, t_c)
                 if min_mem_avail_mb > 0 and m_av is not None and 0 < m_av < min_mem_avail_mb:
                     ru = kill_group(p)
+                    if p.returncode is None:
+                        p.returncode = -signal.SIGKILL
                     r.low_mem_abort = True
                     r.mem_avail_at_abort_mb = m_av
                     if ru:
@@ -295,6 +299,8 @@ def run_proc_monitored(
                     break
                 if mem_limit_mb and cur > mem_limit_mb:
                     ru = kill_group(p)
+                    if p.returncode is None:
+                        p.returncode = -signal.SIGKILL
                     r.mem_exceeded = True
                     if ru:
                         r.user, r.sys = ru.ru_utime, ru.ru_stime
