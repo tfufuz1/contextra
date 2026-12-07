@@ -61,7 +61,7 @@
 - **[ ] `V3` Ein Commit (`MFW5`), WAL-Writer-Aktor → Applier-Task (`CommitApplier`), Dokument-Manifest, explizite Migration (`D-67`, `D-74`, `D-49`, `D-79`…`D-83`, `D-86`, `D-87`; übernimmt `F0.3`)**
   - **Scope:** `crates/contextra-ports/` (`CommitApplier`), `crates/contextra-store/src/{wal,lsm/ops}/` (`MFW5` Klartext+AEAD mit `commit_unix_ms` + `WalCheckpoint.retired_hwm_seq`, Streaming-Replay, 3-Wege-Tail-Klassifikation, WAL-Writer-Aktor + Applier-Task, `TimeIndex`), `crates/contextra-engine/src/{transaction,collection}/`, `crates/contextra-mcp/src/{server_tools,tools_crud}.rs`, `crates/contextra-cli/src/{migrate,wal}.rs`, `crates/contextra-types/` (`CollectionId`, `GenerationId`, Datensatzformat, `NeedsMigration`, `WalTailAmbiguous`), Fixtures unter `crates/contextra-engine/tests/fixtures/`
   - **Depends on:** `V2`
-  - **Inhalt:** Vorbereiten (slot-los) → WAL-Writer-Aktor (FCW auf Dokument-Manifest-`expected_version`, Vergabe `CommitSeq`, `commit_unix_ms` + dichte `ChunkSlot`s je `(TenantId, CollectionId)`, `MFW5`, ein `fsync`) → Applier-Task über `CommitApplier` (rein synchron, inkl. `has_vector`-Bitmap) → Publizieren (`watch<CommitSeq>`); Rückbau `transaction/{intent,compensating_actions,cleanup,db_transaction_commit,db_transaction_rollback}.rs`, Intent-Recovery, `WalObserver`/`ObserverRegistry`, SSI (`ssi.rs`, `committed.rs`, `ReadSet`), `commit_mutex`/`LeaderCancelGuard`/`truncate_epoch`/`prepare_batch`; Datensatz `t:{tenant}:c:{col_id}:r:{slot_be32}` binär, Text einmal, kein Vektor; Dokument-Manifest `t:{tenant}:c:{col_id}:dm:{doc_key}` mit `chunk_slots` + `gen`, idempotentes `upsert`; MCP/CLI bündeln bis 64 Dokumente/4 MiB; explizite Migration `contextra migrate` (Alt-Schema `{id}:chunk:{i}`, JSON-Dokumente, Intent-Keys) mit Checkpoint davor und gestreamter Intent-Auflösung; `contextra-mvcc` (nur `SnapshotRegistry`/FCW) → `store/src/txn/`, `contextra-sync` → `store/src/sync.rs` (`D-77`).
+  - **Inhalt:** Vorbereiten (slot-los) → WAL-Writer-Aktor (FCW auf Dokument-Manifest-`expected_version`, Vergabe `CommitSeq`, `commit_unix_ms` + dichte `ChunkSlot`s je `(TenantId, CollectionId)`, `MFW5`, ein `fsync`) → Applier-Task über `CommitApplier` (rein synchron, inkl. `has_vector`-Bitmap) → Publizieren (`watch<CommitSeq>`); Rückbau `transaction/{intent,compensating_actions,cleanup,db_transaction_commit,db_transaction_rollback}.rs`, Intent-Recovery, `WalObserver`/`ObserverRegistry`, SSI (`ssi.rs`, `committed.rs`, `ReadSet`), `commit_mutex`/`LeaderCancelGuard`/`truncate_epoch`/`prepare_batch`; Datensatz `t:{tenant}:c:{col_id}:r:{slot_be32}` binär, Text einmal, kein Vektor; Dokument-Manifest `t:{tenant}:c:{col_id}:dm:{doc_key}` mit `chunk_slots` + `gen`, idempotentes `upsert`; MCP/CLI bündeln bis 64 Dokumente/4 MiB; explizite Migration `contextra migrate` (Alt-Schema `{id}:chunk:{i}`, JSON-Dokumente, Intent-Keys) mit Checkpoint davor und gestreamter Intent-Auflösung; ~~`contextra-mvcc` → `store/src/txn/`~~ **Umzug erledigt (`E-55`)**, `contextra-sync` → `store/src/sync.rs` (`D-77`).
   - **Gate:** B-1 ≤ 1 `fsync` je Commit; Loom L2/L3 grün; T-6 Crash je Absturzpunkt; T-7a grün; `MFW5`-Klartext/AEAD + Legacy `MFW2`/`3`/`4` + 1-GiB-RSS-Gate (< 64 MiB); `E2E-1` grün; Migrationsfixture alt → neu; Ingest ohne Embedding ≥ 2000 Chunks/s (R1).
 
 - **[ ] `V4` Verschmolzener Flush (`FlushBarrier`), Segmente, Start ohne Neuaufbau (`D-69`, `D-70`, `D-80`, `D-84`) — nach dem Pilot (`D-76`)**
@@ -126,7 +126,15 @@
 
 **Phasen-Gate:** Clippy 0; Crash-Matrix `docs/SPEC.md` §10.3 grün; `deletion_e2e` 3× stabil; `cargo deny` ohne Ausnahme.
 
+<<<<<<< HEAD
 - ~~`F1.0` MVCC `WP-03` abschließen~~ — **entfällt (`D-83`: `U-02` am `HEAD 55e121e26` grün, SSI entfällt in `V3`).**
+=======
+- **[ ] `F1.0` MVCC `WP-03` abschließen (`D-40`, Erratum `E-45`) — *ruht bis `PA-24` (`V0`); entfällt, wenn SSI gelöscht wird (`D-77`)***
+  - **Scope:** `crates/contextra-store/src/txn/` und `crates/contextra-store/tests/txn/` (Crate `contextra-mvcc` aufgelöst, `E-54`)
+  - **Depends on:** –
+  - **Inhalt:** Restteil von `WP-03` (A und B committet: `5e6017a09`, `64753b794`) laut `git show ad9f3cd99:crates/contextra-mvcc/TASKS.md`.
+  - **Gate:** `./scripts/verify.sh -p contextra-store`; `RUSTFLAGS="--cfg contextra_loom" cargo test -p contextra-store --test loom_txn --locked` grün.
+>>>>>>> origin/store/v3-mvcc-to-txn
 
 - **[ ] `F1.1` Clippy-Nullstand (`G-01`, `D-85`)**
   - **Scope:** `crates/contextra-{store,graph,text,mvcc,engine,mcp}/`, `crates/contextra/`, `benchmarks/contextra-bench/` (mechanische Lint-Fixes, je Crate ein PR)

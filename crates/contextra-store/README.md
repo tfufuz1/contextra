@@ -14,7 +14,7 @@ Normativitätsklasse: **Klasse B (Storage Bundle)** (Ring 1, `beta`; SPEC v4.1 �
 
 ## Baukasten-Einordnung (Klasse B: Storage Bundle)
 Im Baukastensystem von Contextra (SPEC §2, §5) ist `contextra-store` nicht als isolierter Einzelbaustein (Klasse A) konzipiert, sondern als Kernkomponente des kohärenten **Storage-Bundles** (Klasse B):
-- **Zugehörige Crate-Familie:** `contextra-types`, `contextra-ports`, `contextra-mvcc`, `contextra-crypto`, `contextra-sys`, `contextra-store`.
+- **Zugehörige Crate-Familie:** `contextra-types`, `contextra-ports`, `contextra-sync`, `contextra-crypto`, `contextra-sys`, `contextra-store` (enthält seit `D-77` die Transaktionsschicht `txn/`, früher `contextra-mvcc`).
 - **Ring:** Ring 1.
 - **Sicherheits-Invariante:** `#![forbid(unsafe_code)]` ohne Ausnahme.
 - **Export-Anleitung für das Bundle:**
@@ -25,7 +25,6 @@ Im Baukastensystem von Contextra (SPEC §2, §5) ist `contextra-store` nicht als
   python3 tools/export_crate.py contextra-ports --out /ziel/vendor/
   python3 tools/export_crate.py contextra-sys --out /ziel/vendor/
   python3 tools/export_crate.py contextra-crypto --out /ziel/vendor/
-  python3 tools/export_crate.py contextra-mvcc --out /ziel/vendor/
   python3 tools/export_crate.py contextra-store --out /ziel/vendor/
   ```
 
@@ -56,7 +55,7 @@ Im Baukastensystem von Contextra (SPEC §2, §5) ist `contextra-store` nicht als
 - **Lokaler HMAC-Schlüssel:** Das Ablegen von `.wal_integrity_key` im Dateisystem schützt vor Bit-Rot, jedoch nicht vor Manipulation durch Angreifer mit Schreibrechten (SECURITY NOTE in `wal/hmac.rs`).
 
 ## Abhängigkeiten & Features
-- **Abhängigkeiten (Produktion):** `contextra-types`, `contextra-ports`, `contextra-mvcc`, `contextra-crypto`, `contextra-sys` (siehe `capabilities.toml` und `API.md`).
+- **Abhängigkeiten (Produktion):** `contextra-types`, `contextra-ports`, `contextra-sync`, `contextra-crypto`, `contextra-sys` (siehe `capabilities.toml` und `API.md`).
 - **Features:**
   - `default`: Minimaler synchroner Build.
   - `inspect`: Öffnet neutrale Inspektions-Sicht (`StoreInspector`, `ResidualInspectionReport`).

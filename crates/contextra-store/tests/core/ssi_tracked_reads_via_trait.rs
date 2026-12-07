@@ -2,8 +2,8 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use contextra_mvcc::{ReadSet, SsiValidator};
 use contextra_ports::StorageEngine;
+use contextra_store::txn::{ReadSet, SsiValidator};
 use contextra_store::{tenant_codec::TenantScopedStorage, LsmConfig, LsmStorage};
 use contextra_types::{ContextraError, Result, TenantId, TxId};
 use std::sync::Arc;

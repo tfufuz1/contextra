@@ -10,8 +10,8 @@
 // INVARIANTEN: Geordnete Abschaltung via CancellationToken; Beschränkung der pro Tick verarbeiteten Waisen.
 
 use super::config::{calculate_rebuild_cooldown, OrphanCleanupBackoffConfig, OrphanCleanupIndex};
-use contextra_mvcc::tx_buffer::TxBuffer;
 use contextra_ports::Clock;
+use contextra_store::txn::buffer::TxBuffer;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::Duration;

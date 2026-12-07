@@ -68,7 +68,7 @@ pub struct ErasureRuntimeInner {
     /// Number of `purge_store` rounds started by the worker (coalescing metric).
     pub purge_rounds: AtomicU64,
     /// Snapshot registry for pin reaping while jobs are open (04 §4).
-    pub snapshots: Option<Arc<contextra_mvcc::SnapshotRegistry>>,
+    pub snapshots: Option<Arc<contextra_store::txn::SnapshotRegistry>>,
 }
 
 /// Owner handle: starts and stops the worker.

@@ -49,7 +49,6 @@ from collections import Counter
 RING_META: dict[str, tuple[int, str, str]] = {
     "contextra-types": (0, "Fertig", "Kanonische Domänenmodelle, IDs, Budgets, Filter-AST und Fehlertypen."),
     "contextra-ports": (0, "Fertig", "dyn-kompatible Trait-Definitionen (Ports) für Storage, Indizes, Embedder und System-Uhren."),
-    "contextra-mvcc": (0, "Fertig", "SeqLog, SnapshotRegistry und transaktionaler TxBuffer (MVCC-Isolation)."),
     "contextra-sys": (0, "Fertig", "System-Abstraktionen für mmap, mlock und Win32-ACLs (Unsafe-Insel)."),
     "contextra-simd": (0, "Fertig", "AVX2/AVX-512/NEON SIMD-Distanzberechnungskerne mit Laufzeit-Dispatch (Unsafe-Insel)."),
     "contextra-crypto": (0, "In Migration", "AES-256-GCM-SIV, WAL-HMAC-Integritätsketten, Zeroize und Deletion-Proofs."),
@@ -78,7 +77,7 @@ RING_NAMES = {
 
 # Reihenfolge der Darstellung im Dokument (Ring-für-Ring, dependency-nah sortiert)
 ORDER = [
-    "contextra-types", "contextra-ports", "contextra-mvcc", "contextra-sys",
+    "contextra-types", "contextra-ports", "contextra-sys",
     "contextra-simd", "contextra-crypto", "contextra-vector", "contextra-text", "contextra-graph",
     "contextra-rank", "contextra-core",
     "contextra-store", "contextra-checkpoint",

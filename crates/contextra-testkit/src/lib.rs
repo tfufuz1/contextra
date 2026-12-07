@@ -28,7 +28,7 @@
 //! ## Abhängigkeiten
 //! - **Normal:** `contextra-ports`, `contextra-types`, `bytes`, `parking_lot`, `tracing`.
 //! - **Wird eingebunden von:** `contextra`, `contextra-checkpoint`, `contextra-crypto`,
-//!   `contextra-engine`, `contextra-graph`, `contextra-mvcc`, `contextra-store`.
+//!   `contextra-engine`, `contextra-graph`, `contextra-store`.
 
 // FILE-CONTEXT
 // STAND: 2026-10-29

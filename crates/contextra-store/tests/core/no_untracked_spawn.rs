@@ -61,8 +61,15 @@ fn production_spawns(source: &str) -> usize {
     let lines: Vec<&str> = source.lines().collect();
     let mut count = 0;
     for (i, line) in lines.iter().enumerate() {
-        if line.trim() == "#[cfg(test)]" {
-            let next = lines[i + 1..].iter().find(|l| !l.trim().is_empty());
+        // Testmodul-Gate: nacktes `#[cfg(test)]` oder `#[cfg(all(test, …))]` (z. B. `txn/`,
+        // dort mit `not(contextra_loom)`); dazwischenliegende Attribute (`#[allow(…)]`)
+        // zählen nicht als Code.
+        let t = line.trim();
+        if t == "#[cfg(test)]" || t.starts_with("#[cfg(all(test") {
+            let next = lines[i + 1..].iter().find(|l| {
+                let l = l.trim();
+                !l.is_empty() && !l.starts_with("#[")
+            });
             if next.is_some_and(|l| {
                 let t = l.trim_start();
                 let t = t.strip_prefix("pub ").unwrap_or(t);

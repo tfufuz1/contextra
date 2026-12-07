@@ -36,7 +36,6 @@ arbitrary = { version = "1.4", features = ["derive"] }
 tokio = { version = "1", features = ["full"] }
 contextra-types = { path = "../../contextra-types" }
 contextra-ports = { path = "../../contextra-ports" }
-contextra-mvcc = { path = "../../contextra-mvcc" }
 contextra-vector = { path = ".." }
 
 [[bin]]

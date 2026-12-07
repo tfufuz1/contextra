@@ -36,8 +36,8 @@
 //! - **INVARIANT 4**: rollback(tx_id) removes ALL entries from that transaction atomically.
 //! - **INVARIANT 5**: Sequence numbers assigned to concurrent writes may arrive out of order at a key's version list. put() maintains version lists strictly sorted by raw sequence number (seq & !TOMBSTONE_BIT) in ascending order so that binary search and MVCC snapshot reads remain valid.
 
+use crate::txn::buffer::STAGING_ENTRY_OVERHEAD_BYTES;
 use bytes::Bytes;
-use contextra_mvcc::tx_buffer::STAGING_ENTRY_OVERHEAD_BYTES;
 use contextra_types::{TxId, TOMBSTONE_BIT};
 use parking_lot::RwLock;
 use std::collections::{btree_map, BTreeMap, BinaryHeap};

@@ -99,7 +99,7 @@ Alle 4 Typen sind `#[derive(Debug, Clone)]`, `Send + Sync`, ohne Disk-I/O, mit t
 - `gates`, `erasure_mocks`, `canary`, `erasure_model`, `conformance::erasure_layer`, `mint_witness_for_tests(...)` — bleiben für die Verifikation von `StoreErasureKernel` und den realen Layern (`TextErasure`, `HnswErasure`, `GraphErasure`) erhalten (`D-34` Rev. 6).
 
 ### 2.4 Workspace-Konsumenten (`[dev-dependencies]`)
-Gemäß `docs/SPEC.md` §3.1 und `src/lib.rs` genutzt in `[dev-dependencies]` von: `contextra`, `contextra-checkpoint`, `contextra-crypto`, `contextra-engine`, `contextra-graph`, `contextra-mvcc`, `contextra-store` (sowie `contextra-bench` / `contextra-durable-fs` bis zu deren Entfernung/Bereinigung).
+Gemäß `docs/SPEC.md` §3.1 und `src/lib.rs` genutzt in `[dev-dependencies]` von: `contextra`, `contextra-checkpoint`, `contextra-crypto`, `contextra-engine`, `contextra-graph`, `contextra-store` (sowie `contextra-bench` / `contextra-durable-fs` bis zu deren Entfernung/Bereinigung).
 
 ---
 

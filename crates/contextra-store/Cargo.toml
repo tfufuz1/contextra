@@ -29,7 +29,6 @@ loom = "0.7"
 contextra-types = { workspace = true }
 contextra-ports = { workspace = true }
 contextra-sys = { workspace = true }
-contextra-mvcc = { workspace = true }
 contextra-sync = { workspace = true }
 ahash = { workspace = true }
 contextra-crypto = { workspace = true }
@@ -118,4 +117,16 @@ harness = false
 
 [[bench]]
 name = "redb_comparative_bench"
+harness = false
+
+[[test]]
+name = "txn"
+path = "tests/txn/main.rs"
+
+[[test]]
+name = "loom_txn"
+path = "tests/txn/loom_snapshot_registry.rs"
+
+[[bench]]
+name = "txn_bench"
 harness = false
