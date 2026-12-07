@@ -51,6 +51,7 @@ import csv
 import datetime as dt
 import difflib
 import hashlib
+import inspect
 import json
 import math
 import os
@@ -86,12 +87,14 @@ from bench_lib import (  # noqa: E402
     E2E_BIN_CMD,
     E2E_CRATE,
     TelemetryWindow,
+    detect_recommended_profile,
     e2e_bin_path,
     ensure_local_toolchain,
     grade_quality,
     probe_swap_activity,
     read_meminfo,
     read_memory_pressure,
+    read_thermal_sensors,
     run_proc_monitored,
     thermal_cooldown,
     wrap_command,
@@ -110,8 +113,10 @@ _LAPTOP_PROFILE = dict(
     stress_runs=3,
     core_stress_runs=6,
     stress_fast_build=True,
+    stress_max_threads=4,
     ignored=False,
     fuzz=45,
+    fuzz_rss_limit_mb=2048,
     bench_to=900,
     loom_preempt=2,
     loom_to=15,
@@ -120,28 +125,40 @@ _LAPTOP_PROFILE = dict(
     seeds=4,
     adaptive=True,
     fine_grained=True,
-    thermal_pause_c=93.0,
-    thermal_resume_c=84.0,
-    thermal_abort_c=100.5,
+    bench_granularity="group",
+    stress_granularity="run",
+    deep_granularity="target",
+    prune_deep_targets=True,
+    swap_thrash_limit=3000,
+    thermal_pause_c=88.0,
+    thermal_resume_c=79.0,
+    thermal_abort_c=98.5,
 )
 PROFILES = {
     "smoke": dict(crit=["--warm-up-time", "0.3", "--measurement-time", "0.5", "--sample-size", "10"], repeat=1,
-                  ladder=[(10_000, 5_000, 128)], stress_runs=1, core_stress_runs=1, stress_fast_build=True,
-                  ignored=False, fuzz=30, bench_to=900, loom_preempt=2, loom_to=20, miri_to=30, san_to=30, seeds=2,
-                  adaptive=False, fine_grained=True, thermal_pause_c=95.0, thermal_resume_c=86.0, thermal_abort_c=101.5),
+                  ladder=[(2_000, 1_000, 128)], stress_runs=1, core_stress_runs=1, stress_fast_build=True,
+                  stress_max_threads=4, ignored=False, fuzz=20, fuzz_rss_limit_mb=2048, bench_to=900,
+                  loom_preempt=2, loom_to=20, miri_to=20, san_to=20, seeds=2,
+                  adaptive=False, fine_grained=True, bench_granularity="group", stress_granularity="run",
+                  deep_granularity="target", prune_deep_targets=True, swap_thrash_limit=3000,
+                  thermal_pause_c=90.0, thermal_resume_c=82.0, thermal_abort_c=99.5),
     "laptop": dict(_LAPTOP_PROFILE),
     "eco": dict(_LAPTOP_PROFILE),
     "standard": dict(crit=["--warm-up-time", "1", "--measurement-time", "3", "--sample-size", "50"], repeat=3,
                      ladder=[(10_000, 2_000, 128), (20_000, 5_000, 768), (100_000, 10_000, 128)], stress_runs=3,
-                     core_stress_runs=6, stress_fast_build=False, ignored=True, fuzz=300, bench_to=3600,
-                     loom_preempt=3, loom_to=90, miri_to=90, san_to=90, seeds=16, adaptive=True,
-                     fine_grained=False, thermal_pause_c=95.0, thermal_resume_c=86.0, thermal_abort_c=101.5),
+                     core_stress_runs=6, stress_fast_build=False, stress_max_threads=None, ignored=True, fuzz=300,
+                     fuzz_rss_limit_mb=0, bench_to=3600, loom_preempt=3, loom_to=90, miri_to=90, san_to=90, seeds=16,
+                     adaptive=True, fine_grained=False, bench_granularity="auto", stress_granularity="run",
+                     deep_granularity="target", prune_deep_targets=False, swap_thrash_limit=0,
+                     thermal_pause_c=95.0, thermal_resume_c=86.0, thermal_abort_c=101.5),
     "max": dict(crit=["--warm-up-time", "3", "--measurement-time", "10", "--sample-size", "100"], repeat=5,
                 ladder=[(10_000, 2_000, 128), (20_000, 5_000, 768), (100_000, 10_000, 128),
                         (1_000_000, 100_000, 128)], stress_runs=6, core_stress_runs=6, stress_fast_build=False,
-                ignored=True, fuzz=600, bench_to=7200, loom_preempt=4, loom_to=180, miri_to=180, san_to=180,
-                seeds=32, adaptive=False, fine_grained=False, thermal_pause_c=96.0, thermal_resume_c=87.0,
-                thermal_abort_c=102.0),
+                stress_max_threads=None, ignored=True, fuzz=600, fuzz_rss_limit_mb=0, bench_to=7200,
+                loom_preempt=4, loom_to=180, miri_to=180, san_to=180, seeds=32, adaptive=False,
+                fine_grained=False, bench_granularity="target", stress_granularity="run",
+                deep_granularity="target", prune_deep_targets=False, swap_thrash_limit=0,
+                thermal_pause_c=96.0, thermal_resume_c=87.0, thermal_abort_c=102.0),
 }
 STRESS_FEATURES = ("fault-injection", "test-hooks", "inspect")  # zusaetzlich zu required-features der Test-Ziele
 MIN_FREE_GB = 8.0
@@ -159,6 +176,9 @@ STRESS_PRIORITY = ["mvcc", "store", "vector", "simd", "graph", "sys", "db", "eng
 CORE_STRESS = set(STRESS_PRIORITY)
 LOOM_CRITICAL = ("mvcc", "store", "engine", "graph")  # ohne Loom-Targets = gemeldete Luecke
 TSAN_CRATES = ("store", "engine", "mvcc", "vector", "graph")
+ASAN_EXTRA_CRATES = ("store", "mvcc", "vector")
+MIRI_EXTRA_CRATES = ("store",)
+UNSAFE_ISLANDS = {"contextra-simd", "contextra-sys"}
 DURABILITY_CRATES = {"durable-fs", "store", "sys", "checkpoint", "engine", "db"}
 LOAD_PER_CPU_MAX = 0.25
 FSYNC_MIN_US = 20.0
@@ -321,7 +341,8 @@ def privileged(cmd: list) -> Optional[list]:
 def put_data(outdir: Path, kind: str, step: str, payload) -> None:
     d = outdir / "data"
     d.mkdir(parents=True, exist_ok=True)
-    (d / f"{kind}__{re.sub(r'[^A-Za-z0-9_.-]', '_', step)}.json").write_text(json.dumps(payload))
+    target = d / f"{kind}__{re.sub(r'[^A-Za-z0-9_.-]', '_', step)}.json"
+    write_atomic(target, json.dumps(payload, ensure_ascii=False))
 
 
 def read_from(p: Path, pos: int) -> str:
@@ -566,6 +587,13 @@ class _ThermalAbort(BaseException):
         super().__init__(f"CPU-Temperatur {temp_c:.1f} C >= {threshold_c:.1f} C")
 
 
+class _SwapThrashAbort(BaseException):
+    def __init__(self, swap_pages: int, avail_mb: Optional[float]):
+        self.swap_pages = swap_pages
+        self.avail_mb = avail_mb
+        super().__init__(f"Swap-Thrashing ({swap_pages} Seiten, MemAvailable={avail_mb} MiB)")
+
+
 def install_signal_handlers() -> list:
     """Registriert SIGTERM/SIGHUP-Handler fuer geordnete Finalisierung; gibt alte Handler zurueck."""
     def _handler(signum, _frame):
@@ -755,7 +783,8 @@ def run_proc(cmd: list, cwd: Path, env: dict, fh, timeout: int, mem_limit_mb: fl
              hard_mem_limit: bool = False, sample_sensors: bool = False,
              min_mem_avail_mb: float = 0.0, heartbeat_cb=None, heartbeat_interval_sec: float = 10.0,
              thermal_pause_c: float = 0.0, thermal_resume_c: float = 0.0, thermal_abort_c: float = 0.0,
-             allow_thermal_pause: bool = True):
+             allow_thermal_pause: bool = True, swap_thrash_limit: int = 0,
+             swap_thrash_mem_mb: float = 1536.0):
     return run_proc_monitored(
         cmd, cwd, env, fh, timeout,
         mem_limit_mb=mem_limit_mb,
@@ -768,16 +797,62 @@ def run_proc(cmd: list, cwd: Path, env: dict, fh, timeout: int, mem_limit_mb: fl
         thermal_resume_c=thermal_resume_c,
         thermal_abort_c=thermal_abort_c,
         allow_thermal_pause=allow_thermal_pause,
+        swap_thrash_limit=swap_thrash_limit,
+        swap_thrash_mem_mb=swap_thrash_mem_mb,
     )
 
 
-def dynamic_cargo_env(ctx: "Ctx", base_env: Optional[dict] = None) -> dict:
+def _invoke_run_proc(ctx: "Ctx", cmd: list, cwd: Path, env: dict, fh, timeout: int,
+                     mem_limit_mb: float = 0.0, hard_mem_limit: bool = False,
+                     sample_sensors: bool = False, allow_thermal_pause: bool = True):
+    """Ruft run_proc kompatibel mit Test-Mocks auf, die weniger Parameter akzeptieren."""
+    fn = run_proc
+    try:
+        sig = inspect.signature(fn)
+        params = sig.parameters
+        has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    except (ValueError, TypeError):
+        params, has_varkw = {}, False
+    kwargs = {}
+    cand = {
+        "mem_limit_mb": mem_limit_mb,
+        "hard_mem_limit": hard_mem_limit,
+        "sample_sensors": sample_sensors,
+        "min_mem_avail_mb": float(getattr(ctx, "min_mem_avail_mb", 0.0) or 0.0),
+        "heartbeat_cb": getattr(ctx, "heartbeat_cb", None),
+        "thermal_pause_c": float(getattr(ctx, "thermal_pause_c", 0.0) or 0.0),
+        "thermal_resume_c": float(getattr(ctx, "thermal_resume_c", 0.0) or 0.0),
+        "thermal_abort_c": float(getattr(ctx, "thermal_abort_c", 0.0) or 0.0),
+        "allow_thermal_pause": allow_thermal_pause,
+        "swap_thrash_limit": int(getattr(ctx, "swap_thrash_limit", 0) or 0),
+        "swap_thrash_mem_mb": float(getattr(ctx, "swap_thrash_mem_mb", 1536.0) or 1536.0),
+    }
+    for k, v in cand.items():
+        if has_varkw or k in params:
+            kwargs[k] = v
+    if not kwargs and len(params) >= 6 and mem_limit_mb:
+        return fn(cmd, cwd, env, fh, timeout, mem_limit_mb)
+    return fn(cmd, cwd, env, fh, timeout, **kwargs)
+
+
+def dynamic_cargo_env(ctx: "Ctx", base_env: Optional[dict] = None, *, max_cap: Optional[int] = None) -> dict:
     """Berechnet CARGO_BUILD_JOBS dynamisch anhand der aktuellen freien RAM-Menge (sofern --jobs nicht fixiert)."""
     env = dict(ctx.env if base_env is None else base_env)
     if not getattr(ctx.args, "jobs", None):
-        cap = 2 if getattr(ctx.args, "profil", "") in ("laptop", "eco") else None
+        prof_name = getattr(ctx, "profile_name", getattr(ctx.args, "profil", ""))
+        cap = max_cap
+        if prof_name in ("laptop", "eco", "smoke"):
+            cap = 2 if cap is None else min(cap, 2)
         env["CARGO_BUILD_JOBS"] = str(compute_safe_build_jobs(ctx.ncpu, mem_available_mb() / 1024.0, max_cap=cap))
     return env
+
+
+def resolve_profile_name(requested: str, mem_total_mb: float, mem_avail_mb: float,
+                         ncpu: int, cpu_temp_c: Optional[float]) -> tuple[str, list[str]]:
+    """Loest --profil auto anhand der Hardware auf ('laptop' vs 'standard')."""
+    if requested != "auto":
+        return requested, []
+    return detect_recommended_profile(mem_total_mb, mem_avail_mb, ncpu, cpu_temp_c)
 
 
 
@@ -788,25 +863,46 @@ def dynamic_cargo_env(ctx: "Ctx", base_env: Optional[dict] = None) -> dict:
 class Ctx:
     def __init__(self, root: Path, outdir: Path, args):
         self.root, self.outdir, self.args = root, outdir, args
-        self.prof = PROFILES[args.profil]
-        self.smoke = args.profil == "smoke"
         self.ncpu = os.cpu_count() or 1
+        mem = re.search(r"MemTotal:\s+(\d+)", read(Path("/proc/meminfo")))
+        self.mem_total_mb = int(mem.group(1)) / 1024 if mem else 0.0
+        mem_avail = mem_available_mb()
+        cpu_temp = read_thermal_sensors().get("cpu_temp_c")
+        self.profile_name, self.profile_reasons = resolve_profile_name(
+            getattr(args, "profil", "auto"), self.mem_total_mb, mem_avail, self.ncpu, cpu_temp
+        )
+        self.prof = PROFILES[self.profile_name]
+        self.smoke = self.profile_name == "smoke"
         self.pkgs: dict = {}      # name -> {dir, features, targets}
         self.target_dir = Path(args.target_dir).resolve() if args.target_dir else root / "target"
         self.cargo_ok: Optional[bool] = None
         self.tuned: list = []
         self.start_ts = time.time()
         self.deadline = self.start_ts + args.max_minuten * 60 if args.max_minuten else None
-        mem = re.search(r"MemTotal:\s+(\d+)", read(Path("/proc/meminfo")))
-        self.mem_total_mb = int(mem.group(1)) / 1024 if mem else 0.0
-        self.mem_limit_mb = args.mem_limit_gib * 1024 if args.mem_limit_gib else 0.8 * self.mem_total_mb
+        if args.mem_limit_gib:
+            self.mem_limit_mb = args.mem_limit_gib * 1024
+        elif self.profile_name in ("laptop", "eco", "smoke") and self.mem_total_mb:
+            self.mem_limit_mb = min(6144.0, 0.65 * self.mem_total_mb)
+        else:
+            self.mem_limit_mb = 0.8 * self.mem_total_mb
         raw_min_mem = getattr(args, "min_mem_avail_mb", None)
         if raw_min_mem is None:
-            self.min_mem_avail_mb = 1024.0 if (self.mem_total_mb and self.mem_total_mb <= 12288) else 512.0
+            self.min_mem_avail_mb = 768.0 if (self.mem_total_mb and self.mem_total_mb <= 12288) else 512.0
         else:
             self.min_mem_avail_mb = float(raw_min_mem)
         fg_arg = getattr(args, "fine_grained", None)
         self.fine_grained = bool(self.prof.get("fine_grained", False)) if fg_arg is None else bool(fg_arg)
+        bg_arg = getattr(args, "bench_granularity", None)
+        self.bench_granularity = bg_arg or str(self.prof.get("bench_granularity", "group" if self.fine_grained else "auto"))
+        sg_arg = getattr(args, "stress_granularity", None)
+        self.stress_granularity = sg_arg or str(self.prof.get("stress_granularity", "run"))
+        dg_arg = getattr(args, "deep_granularity", None)
+        self.deep_granularity = dg_arg or str(self.prof.get("deep_granularity", "target"))
+        sw_arg = getattr(args, "max_swap_thrash_pages", None)
+        self.swap_thrash_limit = int(self.prof.get("swap_thrash_limit", 0)) if sw_arg is None else int(sw_arg)
+        self.swap_thrash_mem_mb = max(1536.0, self.min_mem_avail_mb + 512.0)
+        self.hard_rlimit_as = bool(getattr(args, "hard_rlimit_as", False))
+        self.prune_deep_targets = bool(getattr(args, "prune_deep_targets", self.prof.get("prune_deep_targets", False)))
         tp_arg = getattr(args, "thermal_pause_c", None)
         ta_arg = getattr(args, "thermal_abort_c", None)
         self.thermal_pause_c = float(self.prof.get("thermal_pause_c", 95.0)) if tp_arg is None else float(tp_arg)
@@ -814,6 +910,7 @@ class Ctx:
         self.thermal_abort_c = float(self.prof.get("thermal_abort_c", 101.5)) if ta_arg is None else float(ta_arg)
         self.stress_excluded: dict[str, set] = {}
         self.stress_feat_fail: dict[str, bool] = {}
+        self.bench_bins: dict[str, dict] = {}
         self.heartbeat_cb = None
         base = Path(args.data_dir).resolve() / f"contextra-bench-{os.getpid()}" if args.data_dir else outdir / "tmp"
         self.data_dir = base
@@ -935,15 +1032,67 @@ def src_files(pkgdir: Path) -> list:
     return sorted(d.rglob("*.rs")) if d.is_dir() else []
 
 
+_RUST_NOISE = re.compile(
+    r'//[^\n]*|/\*.*?\*/|r(#*)".*?"\1|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\\n])\'',
+    re.S,
+)
+
+
+def mask_rust_noise(code: str) -> str:
+    """Ersetzt Kommentare, String- und Zeichenliterale durch Leerzeichen (Zeilenzahl bleibt erhalten)."""
+    return _RUST_NOISE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), code)
+
+
 def unsafe_count(pkgdir: Path) -> int:
+    """Zaehlt `unsafe`-Keywords im Produktionscode (ohne Kommentare, Strings, Testdateien und cfg(test))."""
     n = 0
-    for f in src_files(pkgdir):
-        for line in read(f).splitlines():
-            s = line.strip()
-            if s.startswith("//"):
-                continue
-            n += len(re.findall(r"\bunsafe\b", s))
+    for _, txt in testparse.production_sources(pkgdir):
+        clean = mask_rust_noise(txt)
+        n += len(re.findall(r"\bunsafe\b", clean))
     return n
+
+
+def audit_unsafe_crate(pkgdir: Path, crate_name: str) -> dict:
+    """Prueft Produktions- und Test-unsafe, `// SAFETY:`-Nachweise und `#![forbid(unsafe_code)]`."""
+    forbid_pat = re.compile(r"#!\[(?:deny|forbid)\(unsafe_code\)\]")
+    unsafe_pat = re.compile(r"\bunsafe(?:\s*\{|\s+(?:fn|trait|impl)\b)")
+    root_forbid = False
+    for cand in (pkgdir / "src" / "lib.rs", pkgdir / "src" / "main.rs"):
+        if cand.is_file() and forbid_pat.search(read(cand)):
+            root_forbid = True
+            break
+    prod_count = 0
+    prod_missing_safety = []
+    for path, txt in testparse.production_sources(pkgdir):
+        raw_lines = read(path).splitlines()
+        clean_lines = mask_rust_noise(txt).splitlines()
+        for idx, cl in enumerate(clean_lines):
+            hits = unsafe_pat.findall(cl)
+            if not hits:
+                continue
+            prod_count += len(hits)
+            start_back = max(0, idx - 5)
+            window = "\n".join(raw_lines[start_back:idx + 1])
+            if not ("// SAFETY:" in window or "/// # Safety" in window or "/// # Invariant" in window):
+                prod_missing_safety.append(f"{path.name}:{idx + 1}")
+    test_count = 0
+    for sub in ("src", "tests"):
+        d = pkgdir / sub
+        if not d.is_dir():
+            continue
+        for f in sorted(d.rglob("*.rs")):
+            clean = mask_rust_noise(read(f))
+            test_count += len(unsafe_pat.findall(clean))
+    test_only = max(0, test_count - prod_count)
+    return {
+        "crate": crate_name,
+        "short": short(crate_name),
+        "is_allowed_island": crate_name in UNSAFE_ISLANDS,
+        "root_forbid_unsafe": root_forbid,
+        "prod_unsafe": prod_count,
+        "test_unsafe": test_only,
+        "missing_safety": prod_missing_safety,
+    }
 
 
 def uses_fs(pkgdir: Path) -> bool:
@@ -1281,17 +1430,96 @@ def post_bench(step: Step, text: str, ctx: Ctx, run: int) -> None:
     post_recall(step, text, ctx, run)
 
 
+def parse_custom_bench_metrics(step_name: str, text: str) -> tuple[dict, list[dict]]:
+    """Extrahiert strukturierte Messwerte aus Custom-Benchmarks (contention_bench, audit_benchmarks)."""
+    metrics: dict = {}
+    rows: list[dict] = []
+    # contention_bench: writers=1 readers=4 searches=12345 p50_ns=1234 p99_ns=5678 write_ops=999
+    for m in re.finditer(
+        r"writers=(\d+)\s+readers=(\d+)\s+searches=(\d+)\s+p50_ns=(\d+)\s+p99_ns=(\d+)\s+write_ops=(\d+)",
+        text,
+    ):
+        w, r, s, p50, p99, wops = (int(g) for g in m.groups())
+        metrics[f"w{w}_p50_ns"] = p50
+        metrics[f"w{w}_p99_ns"] = p99
+        metrics[f"w{w}_searches"] = s
+        metrics[f"w{w}_write_ops"] = wops
+        rows.append({"step": step_name, "case": f"contention_w{w}_r{r}", "metrik": "p50_ns", "wert": p50, "einheit": "ns"})
+        rows.append({"step": step_name, "case": f"contention_w{w}_r{r}", "metrik": "p99_ns", "wert": p99, "einheit": "ns"})
+        rows.append({"step": step_name, "case": f"contention_w{w}_r{r}", "metrik": "write_ops", "wert": wops, "einheit": "ops"})
+    # audit_benchmarks: SIMD speedup
+    for m in re.finditer(
+        r"^(Cosine|Euclidean|DotProduct)\s+([\d.]+)\s+([\d.]+)\s+([\d.eE+-]+)\s+([\d.]+)x\s*$",
+        text,
+        re.M,
+    ):
+        kind, sc_ms, simd_ms, ops_s, spd = m.groups()
+        lk = kind.lower()
+        metrics[f"simd_{lk}_speedup_x"] = float(spd)
+        metrics[f"simd_{lk}_ops_s"] = float(ops_s)
+        rows.append({"step": step_name, "case": f"simd_{lk}", "metrik": "speedup_x", "wert": float(spd), "einheit": "x"})
+        rows.append({"step": step_name, "case": f"simd_{lk}", "metrik": "simd_ms", "wert": float(simd_ms), "einheit": "ms"})
+        rows.append({"step": step_name, "case": f"simd_{lk}", "metrik": "scalar_ms", "wert": float(sc_ms), "einheit": "ms"})
+    # audit_benchmarks: SQ8 reduction & recall loss
+    in_sq8 = False
+    for line in text.splitlines():
+        if "MEMORY FOOTPRINT & SQ8" in line:
+            in_sq8 = True
+            continue
+        if line.startswith("--- ") and in_sq8:
+            in_sq8 = False
+        if in_sq8:
+            m = re.match(r"^\s*(\d+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)x\s+(-?[\d.]+)\s*$", line)
+            if m:
+                dim, f32_mb, sq8_mb, red_x, r_loss = m.groups()
+                metrics[f"sq8_dim{dim}_reduction_x"] = float(red_x)
+                metrics[f"sq8_dim{dim}_recall_loss"] = float(r_loss)
+                rows.append({"step": step_name, "case": f"sq8_dim{dim}", "metrik": "reduction_x", "wert": float(red_x), "einheit": "x"})
+                rows.append({"step": step_name, "case": f"sq8_dim{dim}", "metrik": "recall_at_10_loss", "wert": float(r_loss), "einheit": "delta"})
+                rows.append({"step": step_name, "case": f"sq8_dim{dim}", "metrik": "sq8_mb", "wert": float(sq8_mb), "einheit": "MiB"})
+                rows.append({"step": step_name, "case": f"sq8_dim{dim}", "metrik": "f32_mb", "wert": float(f32_mb), "einheit": "MiB"})
+    m_deg = re.search(r"Search Latency Degradation Factor:\s*([\d.]+)x", text)
+    if m_deg:
+        metrics["mixed_latency_degradation_x"] = float(m_deg.group(1))
+        rows.append({"step": step_name, "case": "mixed_workload", "metrik": "degradation_x", "wert": float(m_deg.group(1)), "einheit": "x"})
+    return metrics, rows
+
+
 def post_recall(step: Step, text: str, ctx: Ctx, run: int) -> None:
     step.recall_rows.extend(dict(datei="stdout", lauf=run + 1, **r) for r in testparse.parse_recall_lines(text))
     if step.recall_rows:
         put_data(ctx.outdir, "recall", step.name, step.recall_rows)
+    if not step.criterion:
+        cm, crows = parse_custom_bench_metrics(step.name, text)
+        if cm:
+            step.metrics.update(cm)
+        if crows:
+            put_data(ctx.outdir, "custom_bench", step.name, crows)
+            summary_bits = [f"{r['case']}:{r['metrik']}={r['wert']}{r['einheit']}" for r in crows[:4]]
+            step.detail = (step.detail + " " + " ".join(summary_bits)).strip()
 
 
 def post_build_size(step: Step, text: str, ctx: Ctx, run: int) -> None:
-    for b in ("contextra-bench", "scale-100k"):
+    for b in ("contextra-bench", "scale-100k", "compare-baseline"):
         p = ctx.target_dir / "release" / b
         if p.exists():
             step.metrics[f"bin_mb_{b}"] = round(p.stat().st_size / 1048576, 2)
+
+
+def post_beir(step: Step, text: str, ctx: Ctx, run: int) -> None:
+    f = step.cwd / "benchmarks" / "results" / "beir_results.json"
+    try:
+        d = json.loads(f.read_text())
+    except (OSError, ValueError):
+        step.force_fail = True
+        step.detail = "keine beir_results.json erzeugt"
+        return
+    step.metrics.update(flatten(d))
+    step.detail = (
+        f"BEIR nfcorpus (BM25): NDCG@10={d.get('ndcg_at_10', 0):.4f} "
+        f"Recall@10={d.get('recall_at_10', 0):.4f} MAP@100={d.get('map_at_100', 0):.4f} "
+        f"n={d.get('num_queries', 0)}"
+    )
 
 
 def post_ann(step: Step, text: str, ctx: Ctx, run: int) -> None:
@@ -1513,7 +1741,8 @@ def make_stress(crate: str) -> Callable:
                 runs = max(runs, ctx.args.core_stress_runs or ctx.prof["core_stress_runs"])
             if ctx.args.stress_runs:
                 runs = ctx.args.stress_runs
-            modes = [("par", []), ("t1", ["--test-threads=1"]), ("t2n", [f"--test-threads={2 * ctx.ncpu}"])]
+            t2n_threads = ctx.prof.get("stress_max_threads") or (2 * ctx.ncpu)
+            modes = [("par", []), ("t1", ["--test-threads=1"]), ("t2n", [f"--test-threads={t2n_threads}"])]
             variants = [(f"{modes[i % 3][0]}#{i + 1}", modes[i % 3][1]) for i in range(runs)]
             if ctx.prof["ignored"] or ctx.args.include_ignored:
                 variants.append(("ign", ["--include-ignored", "--test-threads=1"]))
@@ -1528,21 +1757,21 @@ def make_stress(crate: str) -> Callable:
                     elif label.startswith("t1#"):
                         cmd += ["--test-threads", "1"]
                     elif label.startswith("t2n#"):
-                        cmd += ["--test-threads", str(2 * ctx.ncpu)]
+                        cmd += ["--test-threads", str(t2n_threads)]
                 else:
                     cmd = base + feat_args + test_targets(pkg, excluded) + ["--"] + margs
                 fh.write(f"\n##### {label}: {' '.join(cmd)}\n")
                 fh.flush()
                 pos = fh.tell()
-                r = run_proc(
+                r = _invoke_run_proc(
+                    ctx,
                     cmd,
                     ctx.root,
                     s_env,
                     fh,
                     int(TEST_TIMEOUT * ctx.args.timeout_faktor),
-                    ctx.mem_limit_mb,
-                    min_mem_avail_mb=getattr(ctx, "min_mem_avail_mb", 0.0),
-                    heartbeat_cb=getattr(ctx, "heartbeat_cb", None),
+                    mem_limit_mb=ctx.mem_limit_mb,
+                    allow_thermal_pause=True,
                 )
                 fh.flush()
                 step.cpu_user += r.user
@@ -1550,6 +1779,10 @@ def make_stress(crate: str) -> Callable:
                 step.rss_mb = max(step.rss_mb, r.rss_mb)
                 if getattr(r, "low_mem_abort", False):
                     raise _LowMemoryAbort(r.mem_avail_at_abort_mb or 0.0, getattr(ctx, "min_mem_avail_mb", 0.0))
+                if getattr(r, "thermal_abort", False):
+                    raise _ThermalAbort(getattr(r, "temp_at_abort_c", 0.0) or 0.0, getattr(ctx, "thermal_abort_c", 0.0))
+                if getattr(r, "swap_thrash_abort", False):
+                    raise _SwapThrashAbort(getattr(r, "swap_io_pages", 0), getattr(r, "mem_avail_at_abort_mb", None))
                 chunk = read_from(Path(step.log), pos)
                 if use_nextest:
                     nx = testparse.parse_nextest(chunk)
@@ -1593,15 +1826,15 @@ def make_stress(crate: str) -> Callable:
                 fh.write(f"\n##### doc: {' '.join(cmd)}\n")
                 fh.flush()
                 pos = fh.tell()
-                r = run_proc(
+                r = _invoke_run_proc(
+                    ctx,
                     cmd,
                     ctx.root,
                     s_env,
                     fh,
                     int(TEST_TIMEOUT * ctx.args.timeout_faktor),
-                    ctx.mem_limit_mb,
-                    min_mem_avail_mb=getattr(ctx, "min_mem_avail_mb", 0.0),
-                    heartbeat_cb=getattr(ctx, "heartbeat_cb", None),
+                    mem_limit_mb=ctx.mem_limit_mb,
+                    allow_thermal_pause=True,
                 )
                 fh.flush()
                 if getattr(r, "low_mem_abort", False):
@@ -1752,6 +1985,72 @@ def make_stress_build(crate: str) -> Callable:
     return fn
 
 
+def rebuild_crate_stress_aggregates(outdir: Path, crate: str) -> dict:
+    """Kombiniert alle feingranularen `stress_run__<crate>__*.json` zu Cross-Run-Flakes, Tests und Slowest."""
+    sc = short(crate)
+    d = outdir / "data"
+    if not d.is_dir():
+        return {}
+    runs_data = []
+    for f in sorted(d.glob(f"stress_run__{re.sub(r'[^A-Za-z0-9_.-]', '_', sc)}__*.json")):
+        try:
+            runs_data.append(json.loads(f.read_text()))
+        except (OSError, ValueError):
+            continue
+    if not runs_data:
+        return {}
+    acc = defaultdict(list)
+    durations: dict = {}
+    fail_msgs: dict = {}
+    hangs, incomplete, bins_all = [], [], []
+    executed, run_clean = [], {}
+    labels_main = []
+    for rd in runs_data:
+        lbl = rd.get("label", "?")
+        executed.append(lbl)
+        if lbl not in ("ign", "doc"):
+            labels_main.append(lbl)
+        run_clean[lbl] = bool(rd.get("clean", False))
+        for b, t, s in rd.get("tests") or []:
+            acc[(b, t)].append((lbl, s))
+        for key_str, sec in (rd.get("durations") or {}).items():
+            durations[key_str] = max(durations.get(key_str, 0.0), float(sec))
+        for t, msg in (rd.get("messages") or {}).items():
+            fail_msgs.setdefault(t, f"{lbl}: {msg}")
+        hangs.extend(rd.get("hangs") or [])
+        incomplete.extend(rd.get("incomplete") or [])
+        bins_all.extend(rd.get("binaries") or [])
+    for _key, res in acc.items():
+        present = {l for l, _ in res}
+        for l in executed:
+            if l not in present and not run_clean.get(l, True):
+                res.append((l, "MISSING"))
+    rows, flaky, red = [], 0, 0
+    for (b, t), res in sorted(acc.items()):
+        main = [s for l, s in res if l in labels_main and s != "ignored"]
+        states = set(main)
+        msg = fail_msgs.get(t.split("::")[-1], "") or fail_msgs.get(t, "")
+        if len(states) > 1 or (main and len(main) < len(labels_main)):
+            flaky += 1
+            rows.append([crate, b, t, ";".join(f"{l}:{s}" for l, s in res), "flaky", msg])
+        elif states == {"FAILED"} or ({s for _, s in res} == {"FAILED"}):
+            red += 1
+            rows.append([crate, b, t, ";".join(f"{l}:{s}" for l, s in res), "rot", msg])
+    rows += [[crate, "", "", h, "hang", ""] for h in hangs]
+    rows += [[crate, "", "", inc, "unvollstaendig", ""] for inc in incomplete]
+    agg_step = f"stress__{sc}"
+    put_data(outdir, "flake", agg_step, rows)
+    put_data(outdir, "tests", agg_step, [[crate, b, t, ";".join(f"{l}:{s}" for l, s in res)]
+                                         for (b, t), res in sorted(acc.items())])
+    if bins_all:
+        put_data(outdir, "testbins", agg_step, [[crate] + list(b) for b in bins_all])
+    if durations:
+        slow_rows = [[crate, k, round(v, 3)] for k, v in sorted(durations.items(), key=lambda kv: -kv[1])[:30]]
+        put_data(outdir, "slowest_tests", agg_step, slow_rows)
+    return {"tests": len(acc), "rot": red, "flaky": flaky, "hangs": len(hangs),
+            "incomplete": len(incomplete), "runs": len(executed)}
+
+
 def make_stress_run(crate: str, label: str, margs: list) -> Callable:
     """Feingranularer einzelner Stress-Lauf fuer ein Crate (par/t1/t2n/ign)."""
     def fn(ctx: Ctx, step: Step):
@@ -1768,6 +2067,7 @@ def make_stress_run(crate: str, label: str, margs: list) -> Callable:
         sel = test_targets(pkg, excluded)
         if not sel:
             return "SKIPPED", "LUECKE: keine Testziele"
+        t2n_threads = ctx.prof.get("stress_max_threads") or (2 * ctx.ncpu)
         if use_nextest:
             cmd = ["cargo", "nextest", "run", "--release", "-p", crate, "--locked", "--no-fail-fast", "--retries", "0",
                    "--color", "never", "--status-level", "pass", "--no-tests", "pass"] + feat_args + sel
@@ -1776,27 +2076,24 @@ def make_stress_run(crate: str, label: str, margs: list) -> Callable:
             elif label.startswith("t1#"):
                 cmd += ["--test-threads", "1"]
             elif label.startswith("t2n#"):
-                threads = min(ctx.ncpu, 4) if ctx.args.profil in ("laptop", "eco") else (2 * ctx.ncpu)
-                cmd += ["--test-threads", str(threads)]
+                cmd += ["--test-threads", str(t2n_threads)]
         else:
             run_margs = list(margs)
-            if label.startswith("t2n#") and ctx.args.profil in ("laptop", "eco"):
-                run_margs = [f"--test-threads={min(ctx.ncpu, 4)}"]
+            if label.startswith("t2n#"):
+                run_margs = [f"--test-threads={t2n_threads}"]
             cmd = ["cargo", "test", "--release", "-p", crate, "--locked", "--no-fail-fast"] + feat_args + sel + ["--"] + run_margs
         acc = defaultdict(list)
         fail_msgs: dict = {}
+        durations: dict = {}
         hangs, timeouts, bins_all, rc_bad = [], 0, [], 0
         incomplete: list = []
         with open(step.log, "w") as fh:
             fh.write(f"\n##### {label}: {' '.join(cmd)}\n")
             fh.flush()
             pos = fh.tell()
-            r = run_proc(
-                cmd, ctx.root, s_env, fh, int(TEST_TIMEOUT * ctx.args.timeout_faktor),
-                ctx.mem_limit_mb, min_mem_avail_mb=ctx.min_mem_avail_mb,
-                heartbeat_cb=getattr(ctx, "heartbeat_cb", None),
-                thermal_pause_c=ctx.thermal_pause_c, thermal_resume_c=ctx.thermal_resume_c,
-                thermal_abort_c=ctx.thermal_abort_c, allow_thermal_pause=True,
+            r = _invoke_run_proc(
+                ctx, cmd, ctx.root, s_env, fh, int(TEST_TIMEOUT * ctx.args.timeout_faktor),
+                mem_limit_mb=ctx.mem_limit_mb, sample_sensors=True, allow_thermal_pause=True,
             )
             fh.flush()
             step.cpu_user += r.user
@@ -1806,11 +2103,14 @@ def make_stress_run(crate: str, label: str, margs: list) -> Callable:
                 raise _LowMemoryAbort(r.mem_avail_at_abort_mb or 0.0, ctx.min_mem_avail_mb)
             if getattr(r, "thermal_abort", False):
                 raise _ThermalAbort(r.temp_at_abort_c or 0.0, ctx.thermal_abort_c)
+            if getattr(r, "swap_thrash_abort", False):
+                raise _SwapThrashAbort(getattr(r, "swap_io_pages", 0), getattr(r, "mem_avail_at_abort_mb", None))
             chunk = read_from(Path(step.log), pos)
             if use_nextest:
                 nx = testparse.parse_nextest(chunk)
                 tests, bins, open_ = nx["tests"], nx["binaries"], None
                 messages = nx["messages"]
+                durations = {f"{b}::{t}": sec for (b, t), sec in (nx.get("seconds") or {}).items()}
                 for b_to, t_to in nx.get("timeouts", []):
                     timeouts += 1
                     hangs.append(f"{label}: TIMEOUT {b_to}::{t_to}")
@@ -1840,22 +2140,29 @@ def make_stress_run(crate: str, label: str, margs: list) -> Callable:
                 rc_bad += 1
                 if r.rc is not None and r.rc < 0:
                     hangs.append(f"{label}: ABSTURZ durch Signal {-r.rc}")
-        rows, red = [], 0
-        for (b, t), res in sorted(acc.items()):
-            states = {s for _, s in res if s != "ignored"}
-            if states == {"FAILED"}:
-                red += 1
-                msg = fail_msgs.get(t.split("::")[-1], "") or fail_msgs.get(t, "")
-                rows.append([crate, b, t, ";".join(f"{l}:{s}" for l, s in res), "rot", msg])
-        rows += [[crate, "", "", h, "hang", ""] for h in hangs]
-        rows += [[crate, "", "", i, "unvollstaendig", ""] for i in incomplete]
-        put_data(ctx.outdir, "flake", step.name, rows)
-        put_data(ctx.outdir, "tests", step.name, [[crate, b, t, ";".join(f"{l}:{s}" for l, s in res)]
-                                                  for (b, t), res in sorted(acc.items())])
-        put_data(ctx.outdir, "testbins", step.name, [[crate] + list(b) for b in bins_all])
-        step.metrics.update(tests=len(acc), rot=red, flaky=0, hangs=len(hangs), timeouts=timeouts,
-                            laeufe=1, unvollstaendig=len(incomplete), thermal_pauses=r.thermal_pauses)
-        detail = (f"{len(acc)} Tests ({label}), {red} rot, {len(hangs)} Hang/Timeout/Crash"
+        clean = r.rc == 0 and not r.timeout and not r.mem_exceeded
+        put_data(
+            ctx.outdir,
+            "stress_run",
+            f"{short(crate)}__{label.replace('#', '_')}",
+            {
+                "crate": crate,
+                "label": label,
+                "clean": clean,
+                "tests": tests,
+                "durations": durations,
+                "messages": messages,
+                "hangs": hangs,
+                "incomplete": incomplete,
+                "binaries": [(label,) + b for b in bins],
+            },
+        )
+        agg_info = rebuild_crate_stress_aggregates(ctx.outdir, crate)
+        red = sum(1 for res in acc.values() if {s for _, s in res if s != "ignored"} == {"FAILED"})
+        flaky_total = agg_info.get("flaky", 0)
+        step.metrics.update(tests=len(acc), rot=red, flaky=flaky_total, hangs=len(hangs), timeouts=timeouts,
+                            laeufe=1, unvollstaendig=len(incomplete), thermal_pauses=getattr(r, "thermal_pauses", 0))
+        detail = (f"{len(acc)} Tests ({label}), {red} rot, {flaky_total} flaky gesamt, {len(hangs)} Hang/Timeout/Crash"
                   + (f" [{'nextest' if use_nextest else 'cargo'}{' +fast-build' if fast_build else ''}]")
                   + (f", UNVOLLSTAENDIG: {'; '.join(incomplete)}" if incomplete else ""))
         bad = red or hangs or rc_bad or unresolved or incomplete or (not acc and label != "ign")
