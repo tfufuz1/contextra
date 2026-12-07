@@ -1,0 +1,5 @@
+$ cargo fetch --locked
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+

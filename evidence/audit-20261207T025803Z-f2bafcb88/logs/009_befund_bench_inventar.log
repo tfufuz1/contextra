@@ -1,0 +1,6 @@
+# befund_bench_inventar
+31 Bench-Ziele, 18 Fuzz-Ziele, 0 fehlende Dateien, 0 fehlende Criterion-Harnesses
+
+contextra-graph/hyperedge_insert_scaling: eigener Harness ohne Criterion (keine Criterion-Argumente)
+contextra-vector/audit_benchmarks: eigener Harness ohne Criterion (keine Criterion-Argumente)
+contextra-vector/contention_bench: eigener Harness ohne Criterion (keine Criterion-Argumente)

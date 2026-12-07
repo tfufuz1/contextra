@@ -1,0 +1,13 @@
+{
+  "pid": 3604,
+  "updated_at": "2026-12-07T02:57:32+00:00",
+  "epoch": 1796612252.23,
+  "step_idx": 248,
+  "step_name": "final",
+  "status": "FINISHED",
+  "final": true,
+  "stop_reason": "Abbruch durch Benutzer (Strg-C)",
+  "mem_available_mb": 7893.2,
+  "swap_used_mb": 0.0,
+  "psi_memory": null
+}

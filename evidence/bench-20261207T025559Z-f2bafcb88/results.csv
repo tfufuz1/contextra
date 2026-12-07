@@ -1,0 +1,249 @@
+nr,gruppe,schritt,status,rc,sekunden,cpu_user_s,cpu_sys_s,rss_mb,quality,detail,validitaet,log,befehl,hinweis
+0,setup,system_deps,PASS,,0.0,0.0,0.0,0.0,,"cc, git, curl, make vorhanden",,logs/000_system_deps.log,,
+1,setup,rust_toolchain,PASS,,0.1,0.0,0.0,0.0,,cargo 1.89.0 (c24e10642 2025-06-23) | Pin 1.89.0,,logs/001_rust_toolchain.log,,
+2,setup,workspace_metadata,PASS,,0.1,0.0,0.0,0.0,,"22 Workspace-Crates, 22 ausgewaehlt, target=<REPO>/target",,logs/002_workspace_metadata.log,,
+3,setup,cargo_fetch,PASS,,0.1,0.0,0.0,0.0,,Abhaengigkeiten offline im Cache vorhanden,,logs/003_cargo_fetch.log,,
+4,setup,messumgebung,INFO,,2.6,0.0,0.0,0.0,,RLIMIT_MEMLOCK hard=8192 KiB: mlock(FailClosed) in sys_bench/Compliance-Profil scheitert wahrscheinlich (limits.conf / `ulimit -Hl unlimited`),,logs/004_messumgebung.log,,
+5,build,build__bench__competitive_kv,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,logs/005_build__bench__competitive_kv.log,cargo bench -p contextra-bench --bench competitive_kv --locked --no-run,
+6,build,build__checkpoint__checkpoint_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-checkpoint --bench checkpoint_bench --locked --no-run,
+7,build,build__crypto__crypto_benchmarks,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-crypto --bench crypto_benchmarks --locked --no-run,
+8,build,build__graph__binary_edge_regression,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-graph --bench binary_edge_regression --locked --no-run,
+9,build,build__graph__csr_traversal_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-graph --bench csr_traversal_bench --locked --no-run,
+10,build,build__graph__hyperedge_insert_scaling,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-graph --bench hyperedge_insert_scaling --locked --no-run,
+11,build,build__infer-http__ollama_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-infer-http --bench ollama_bench --locked --no-run,
+12,build,build__rank__rank_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-rank --bench rank_bench --locked --no-run,
+13,build,build__simd__simd_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-simd --bench simd_bench --locked --no-run,
+14,build,build__store__block_cache_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-store --bench block_cache_bench --locked --no-run,
+15,build,build__store__lsm_commit_probe_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-store --bench lsm_commit_probe_bench --locked --no-run,
+16,build,build__store__lsm_concurrency_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-store --bench lsm_concurrency_bench --locked --no-run,
+17,build,build__store__memtable_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-store --bench memtable_bench --locked --no-run,
+18,build,build__store__redb_comparative_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-store --bench redb_comparative_bench --locked --no-run,
+19,build,build__store__sstable_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-store --bench sstable_bench --locked --no-run,
+20,build,build__store__txn_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-store --bench txn_bench --locked --no-run,
+21,build,build__store__wal_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-store --bench wal_bench --locked --no-run,
+22,build,build__sys__sys_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-sys --bench sys_bench --locked --no-run,
+23,build,build__testkit__testkit_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-testkit --bench testkit_bench --locked --no-run,
+24,build,build__text__text_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-text --bench text_bench --locked --features types-compat --no-run,requires types-compat
+25,build,build__types__types_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-types --bench types_bench --locked --no-run,
+26,build,build__vector__acorn_vs_post_filter,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench acorn_vs_post_filter --locked --no-run,
+27,build,build__vector__audit_benchmarks,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench audit_benchmarks --locked --no-run,
+28,build,build__vector__contention_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench contention_bench --locked --no-run,
+29,build,build__vector__distance_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench distance_bench --locked --no-run,
+30,build,build__vector__distance_nan_impact_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench distance_nan_impact_bench --locked --no-run,
+31,build,build__vector__hnsw_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench hnsw_bench --locked --no-run,
+32,build,build__vector__hnsw_delete_search_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench hnsw_delete_search_bench --locked --no-run,
+33,build,build__vector__overfetch_selectivity,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench overfetch_selectivity --locked --no-run,
+34,build,build__vector__partial_rebuild_recall_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench partial_rebuild_recall_bench --locked --features partial-index-rebuild --no-run,requires partial-index-rebuild
+35,build,build__vector__sq8_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench sq8_bench --locked --no-run,
+36,check,unsafe_inventar,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+37,check,panic_flaeche,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+38,check,fmt,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo fmt --all -- --check,
+39,check,clippy,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+40,check,check_tooling,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+41,check,deny,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo deny check,
+42,check,audit,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo audit,
+43,check,fsync_syscall_check,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+44,stress,stress_build__store,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Test-Build (--no-run, feingranular)"
+45,stress,stress__store__par_1,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#1, Release"
+46,stress,stress__store__t1_2,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#2, Release"
+47,stress,stress__store__t2n_3,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#3, Release"
+48,stress,stress__store__par_4,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#4, Release"
+49,stress,stress__store__t1_5,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#5, Release"
+50,stress,stress__store__t2n_6,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#6, Release"
+51,stress,stress_doc__store,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,Doctests Release
+52,stress,stress_build__vector,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Test-Build (--no-run, feingranular)"
+53,stress,stress__vector__par_1,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#1, Release"
+54,stress,stress__vector__t1_2,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#2, Release"
+55,stress,stress__vector__t2n_3,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#3, Release"
+56,stress,stress__vector__par_4,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#4, Release"
+57,stress,stress__vector__t1_5,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#5, Release"
+58,stress,stress__vector__t2n_6,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#6, Release"
+59,stress,stress_doc__vector,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,Doctests Release
+60,stress,stress_build__simd,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Test-Build (--no-run, feingranular)"
+61,stress,stress__simd__par_1,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#1, Release"
+62,stress,stress__simd__t1_2,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#2, Release"
+63,stress,stress__simd__t2n_3,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#3, Release"
+64,stress,stress__simd__par_4,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#4, Release"
+65,stress,stress__simd__t1_5,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#5, Release"
+66,stress,stress__simd__t2n_6,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#6, Release"
+67,stress,stress_doc__simd,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,Doctests Release
+68,stress,stress_build__graph,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Test-Build (--no-run, feingranular)"
+69,stress,stress__graph__par_1,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#1, Release"
+70,stress,stress__graph__t1_2,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#2, Release"
+71,stress,stress__graph__t2n_3,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#3, Release"
+72,stress,stress__graph__par_4,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#4, Release"
+73,stress,stress__graph__t1_5,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#5, Release"
+74,stress,stress__graph__t2n_6,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#6, Release"
+75,stress,stress_doc__graph,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,Doctests Release
+76,stress,stress_build__sys,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Test-Build (--no-run, feingranular)"
+77,stress,stress__sys__par_1,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#1, Release"
+78,stress,stress__sys__t1_2,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#2, Release"
+79,stress,stress__sys__t2n_3,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#3, Release"
+80,stress,stress__sys__par_4,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#4, Release"
+81,stress,stress__sys__t1_5,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#5, Release"
+82,stress,stress__sys__t2n_6,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#6, Release"
+83,stress,stress_doc__sys,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,Doctests Release
+84,stress,stress_build__engine,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Test-Build (--no-run, feingranular)"
+85,stress,stress__engine__par_1,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#1, Release"
+86,stress,stress__engine__t1_2,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#2, Release"
+87,stress,stress__engine__t2n_3,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#3, Release"
+88,stress,stress__engine__par_4,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#4, Release"
+89,stress,stress__engine__t1_5,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#5, Release"
+90,stress,stress__engine__t2n_6,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#6, Release"
+91,stress,stress_doc__engine,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,Doctests Release
+92,stress,stress_build__arch-tests,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Test-Build (--no-run, feingranular)"
+93,stress,stress__arch-tests__par_1,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#1, Release"
+94,stress,stress__arch-tests__t1_2,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#2, Release"
+95,stress,stress__arch-tests__t2n_3,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#3, Release"
+96,stress,stress_doc__arch-tests,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,Doctests Release
+97,stress,stress_build__bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Test-Build (--no-run, feingranular)"
+98,stress,stress__bench__par_1,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#1, Release"
+99,stress,stress__bench__t1_2,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#2, Release"
+100,stress,stress__bench__t2n_3,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#3, Release"
+101,stress,stress_doc__bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,Doctests Release
+102,stress,stress_build__checkpoint,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Test-Build (--no-run, feingranular)"
+103,stress,stress__checkpoint__par_1,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#1, Release"
+104,stress,stress__checkpoint__t1_2,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#2, Release"
+105,stress,stress__checkpoint__t2n_3,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#3, Release"
+106,stress,stress_doc__checkpoint,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,Doctests Release
+107,stress,stress_build__cli,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Test-Build (--no-run, feingranular)"
+108,stress,stress__cli__par_1,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#1, Release"
+109,stress,stress__cli__t1_2,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#2, Release"
+110,stress,stress__cli__t2n_3,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#3, Release"
+111,stress,stress_doc__cli,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,Doctests Release
+112,stress,stress_build__contextra,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Test-Build (--no-run, feingranular)"
+113,stress,stress__contextra__par_1,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#1, Release"
+114,stress,stress__contextra__t1_2,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#2, Release"
+115,stress,stress__contextra__t2n_3,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#3, Release"
+116,stress,stress_doc__contextra,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,Doctests Release
+117,stress,stress_build__crypto,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Test-Build (--no-run, feingranular)"
+118,stress,stress__crypto__par_1,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#1, Release"
+119,stress,stress__crypto__t1_2,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#2, Release"
+120,stress,stress__crypto__t2n_3,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#3, Release"
+121,stress,stress_doc__crypto,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,Doctests Release
+122,stress,stress_build__e2e,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Test-Build (--no-run, feingranular)"
+123,stress,stress__e2e__par_1,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#1, Release"
+124,stress,stress__e2e__t1_2,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#2, Release"
+125,stress,stress__e2e__t2n_3,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#3, Release"
+126,stress,stress_doc__e2e,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,Doctests Release
+127,stress,stress_build__gui,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Test-Build (--no-run, feingranular)"
+128,stress,stress__gui__par_1,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#1, Release"
+129,stress,stress__gui__t1_2,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#2, Release"
+130,stress,stress__gui__t2n_3,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#3, Release"
+131,stress,stress_doc__gui,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,Doctests Release
+132,stress,stress_build__infer-http,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Test-Build (--no-run, feingranular)"
+133,stress,stress__infer-http__par_1,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#1, Release"
+134,stress,stress__infer-http__t1_2,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#2, Release"
+135,stress,stress__infer-http__t2n_3,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#3, Release"
+136,stress,stress_doc__infer-http,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,Doctests Release
+137,stress,stress_build__mcp,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Test-Build (--no-run, feingranular)"
+138,stress,stress__mcp__par_1,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#1, Release"
+139,stress,stress__mcp__t1_2,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#2, Release"
+140,stress,stress__mcp__t2n_3,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#3, Release"
+141,stress,stress_doc__mcp,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,Doctests Release
+142,stress,stress_build__ports,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Test-Build (--no-run, feingranular)"
+143,stress,stress__ports__par_1,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#1, Release"
+144,stress,stress__ports__t1_2,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#2, Release"
+145,stress,stress__ports__t2n_3,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#3, Release"
+146,stress,stress_doc__ports,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,Doctests Release
+147,stress,stress_build__rank,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Test-Build (--no-run, feingranular)"
+148,stress,stress__rank__par_1,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#1, Release"
+149,stress,stress__rank__t1_2,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#2, Release"
+150,stress,stress__rank__t2n_3,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#3, Release"
+151,stress,stress_doc__rank,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,Doctests Release
+152,stress,stress_build__sync,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Test-Build (--no-run, feingranular)"
+153,stress,stress__sync__par_1,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#1, Release"
+154,stress,stress__sync__t1_2,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#2, Release"
+155,stress,stress__sync__t2n_3,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#3, Release"
+156,stress,stress_doc__sync,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,Doctests Release
+157,stress,stress_build__testkit,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Test-Build (--no-run, feingranular)"
+158,stress,stress__testkit__par_1,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#1, Release"
+159,stress,stress__testkit__t1_2,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#2, Release"
+160,stress,stress__testkit__t2n_3,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#3, Release"
+161,stress,stress_doc__testkit,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,Doctests Release
+162,stress,stress_build__text,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Test-Build (--no-run, feingranular)"
+163,stress,stress__text__par_1,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#1, Release"
+164,stress,stress__text__t1_2,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#2, Release"
+165,stress,stress__text__t2n_3,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#3, Release"
+166,stress,stress_doc__text,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,Doctests Release
+167,stress,stress_build__types,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Test-Build (--no-run, feingranular)"
+168,stress,stress__types__par_1,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf par#1, Release"
+169,stress,stress__types__t1_2,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t1#2, Release"
+170,stress,stress__types__t2n_3,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,"Stress-Einzellauf t2n#3, Release"
+171,stress,stress_doc__types,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,Doctests Release
+172,bench,bench__bench__competitive_kv,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-bench --bench competitive_kv --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 30 min/Gruppe"
+173,bench,bench__checkpoint__checkpoint_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-checkpoint --bench checkpoint_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 20 min/Gruppe"
+174,bench,bench__crypto__crypto_benchmarks,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-crypto --bench crypto_benchmarks --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 20 min/Gruppe"
+175,bench,bench__graph__binary_edge_regression,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-graph --bench binary_edge_regression --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 90 min/Gruppe"
+176,bench,bench__graph__csr_traversal_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-graph --bench csr_traversal_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 20 min/Gruppe"
+177,bench,bench__graph__hyperedge_insert_scaling,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-graph --bench hyperedge_insert_scaling --locked,eigenes main: Ausgabe nur im Log
+178,bench,bench__infer-http__ollama_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-infer-http --bench ollama_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 20 min/Gruppe"
+179,bench,bench__rank__rank_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-rank --bench rank_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 20 min/Gruppe"
+180,bench,bench__simd__simd_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-simd --bench simd_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 20 min/Gruppe"
+181,bench,bench__store__block_cache_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-store --bench block_cache_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 20 min/Gruppe"
+182,bench,bench__store__lsm_commit_probe_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-store --bench lsm_commit_probe_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 20 min/Gruppe"
+183,bench,bench__store__lsm_concurrency_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-store --bench lsm_concurrency_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 25 min/Gruppe"
+184,bench,bench__store__memtable_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-store --bench memtable_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 20 min/Gruppe"
+185,bench,bench__store__redb_comparative_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-store --bench redb_comparative_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 20 min/Gruppe"
+186,bench,bench__store__sstable_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-store --bench sstable_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 20 min/Gruppe"
+187,bench,bench__store__txn_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-store --bench txn_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 20 min/Gruppe"
+188,bench,bench__store__wal_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-store --bench wal_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 20 min/Gruppe"
+189,bench,bench__sys__sys_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-sys --bench sys_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 20 min/Gruppe"
+190,bench,bench__testkit__testkit_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-testkit --bench testkit_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 20 min/Gruppe"
+191,bench,bench__text__text_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-text --bench text_bench --locked --features types-compat -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 20 min/Gruppe"
+192,bench,bench__types__types_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-types --bench types_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 20 min/Gruppe"
+193,bench,bench__vector__acorn_vs_post_filter,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench acorn_vs_post_filter --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 20 min/Gruppe"
+194,bench,bench__vector__audit_benchmarks,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench audit_benchmarks --locked,eigenes main: Ausgabe nur im Log
+195,bench,bench__vector__contention_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench contention_bench --locked,eigenes main: Ausgabe nur im Log
+196,bench,bench__vector__distance_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench distance_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 20 min/Gruppe"
+197,bench,bench__vector__distance_nan_impact_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench distance_nan_impact_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 20 min/Gruppe"
+198,bench,bench__vector__hnsw_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench hnsw_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 20 min/Gruppe"
+199,bench,bench__vector__hnsw_delete_search_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench hnsw_delete_search_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 60 min/Gruppe"
+200,bench,bench__vector__overfetch_selectivity,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench overfetch_selectivity --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 20 min/Gruppe"
+201,bench,bench__vector__partial_rebuild_recall_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench partial_rebuild_recall_bench --locked --features partial-index-rebuild -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 120 min/Gruppe"
+202,bench,bench__vector__sq8_bench,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo bench -p contextra-vector --bench sq8_bench --locked -- --warm-up-time 0.5 --measurement-time 1.5 --sample-size 25 --noplot,"Criterion feingranular, Budget 20 min/Gruppe"
+203,harness,harness_build,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo build --release -p contextra-bench --bins --features external-benchmarks --locked,
+204,harness,harness_cli_probe,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+205,harness,harness_synthetisch,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,<REPO>/target/release/contextra-bench,Szenario A/B; validiert Fixture/n/Reranking (schreibt benchmarks/results im Arbeitsverzeichnis)
+206,harness,harness_bm25_de_mini,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,<REPO>/target/release/contextra-bench --de-mini <REPO>/benchmarks/data/de_mini,BM25 auf de_mini; kein Hybrid-Vergleich
+207,harness,harness_ann_synthetisch,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,<REPO>/target/release/contextra-bench --ann,Zufallsvektoren (Diagnose): Recall@10 und QPS je ef_search
+208,harness,harness_scale__2000,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,<REPO>/target/release/scale-100k --docs 2000 --step 1000 --dim 128 --seed 42 --out <REPO>/evidence/bench-20261207T025559Z-f2bafcb88/harness/scale__2000.json,"Einfuegerate, Such-Perzentile und RSS bis 2000 Dok., dim 128, Speicherlimit"
+209,harness,harness_scale__10000,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,<REPO>/target/release/scale-100k --docs 10000 --step 2000 --dim 128 --seed 42 --out <REPO>/evidence/bench-20261207T025559Z-f2bafcb88/harness/scale__10000.json,"Einfuegerate, Such-Perzentile und RSS bis 10000 Dok., dim 128, Speicherlimit"
+210,harness,harness_scale__25000,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,<REPO>/target/release/scale-100k --docs 25000 --step 5000 --dim 128 --seed 42 --out <REPO>/evidence/bench-20261207T025559Z-f2bafcb88/harness/scale__25000.json,"Einfuegerate, Such-Perzentile und RSS bis 25000 Dok., dim 128, Speicherlimit"
+211,deep,loom__crypto,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+212,deep,loom__engine,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+213,deep,loom__graph,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+214,deep,loom__store,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+215,deep,loom__sync,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+216,deep,loom__testkit,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+217,deep,loom__vector,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+218,deep,nightly_tooling,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+219,deep,miri__simd__sb,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+220,deep,miri__simd__tb,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+221,deep,san__asan__simd,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+222,deep,miri__sys__sb,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+223,deep,miri__sys__tb,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+224,deep,san__asan__sys,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+225,deep,san__tsan__engine,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+226,deep,san__tsan__graph,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+227,deep,san__tsan__store,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+228,deep,san__tsan__vector,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+229,deep,fuzz_tooling,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,,
+230,deep,fuzz__crypto__wal_hmac_chain_verify_fuzz,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run wal_hmac_chain_verify_fuzz -- -max_total_time=45,
+231,deep,fuzz__graph__fuzz_graph_persist,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_graph_persist -- -max_total_time=45,
+232,deep,fuzz__mcp__fuzz_jsonrpc_parsing,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_jsonrpc_parsing -- -max_total_time=45,
+233,deep,fuzz__mcp__fuzz_prompt_injection_guard,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_prompt_injection_guard -- -max_total_time=45,
+234,deep,fuzz__store__fuzz_compaction_interleave,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_compaction_interleave -- -max_total_time=45,
+235,deep,fuzz__store__fuzz_manifest_load,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_manifest_load -- -max_total_time=45,
+236,deep,fuzz__store__fuzz_memtable_concurrent,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_memtable_concurrent -- -max_total_time=45,
+237,deep,fuzz__store__fuzz_recovery_arbitrary_state,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_recovery_arbitrary_state -- -max_total_time=45,
+238,deep,fuzz__store__fuzz_sstable_binary_search,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_sstable_binary_search -- -max_total_time=45,
+239,deep,fuzz__store__fuzz_sstable_block_footer,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_sstable_block_footer -- -max_total_time=45,
+240,deep,fuzz__store__fuzz_tenant_codec,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_tenant_codec -- -max_total_time=45,
+241,deep,fuzz__store__fuzz_wal_replay,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_wal_replay -- -max_total_time=45,
+242,deep,fuzz__store__wal_mutation_chaos,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run wal_mutation_chaos -- -max_total_time=45,
+243,deep,fuzz__store__wal_roundtrip,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run wal_roundtrip -- -max_total_time=45,
+244,deep,fuzz__text__fuzz_bm25_tokenize,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_bm25_tokenize -- -max_total_time=45,
+245,deep,fuzz__text__fuzz_tokenizer_smoke,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_tokenizer_smoke -- -max_total_time=45,
+246,deep,fuzz__vector__fuzz_hnsw_persistence,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run fuzz_hnsw_persistence -- -max_total_time=45,
+247,deep,fuzz__vector__hnsw_insert_search,ABGEBROCHEN,,0.0,0.0,0.0,0.0,,Abbruch durch Benutzer (Strg-C),,,cargo +nightly fuzz run hnsw_insert_search -- -max_total_time=45,
