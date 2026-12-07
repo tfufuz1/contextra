@@ -31,7 +31,6 @@ pub const RING_TABLE: &[(&str, Ring)] = &[
     ("contextra-sync", Ring::Ring0),
     ("contextra-sys", Ring::Ring0),
     ("contextra-simd", Ring::Ring0),
-    ("contextra-mvcc", Ring::Ring0),
     ("contextra-crypto", Ring::Ring0),
     ("contextra-vector", Ring::Ring0),
     ("contextra-text", Ring::Ring0),

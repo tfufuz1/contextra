@@ -60,7 +60,7 @@
 - **[ ] `V3` Ein Commit, Dokument-Manifest, binärer Datensatz, Ingest-Bündel (`D-67`, `D-74`, `D-49`; übernimmt `F0.3`)**
   - **Scope:** `crates/contextra-store/src/{wal,lsm/ops}/` (Batch-Frame = `MFW4`, eine `CommitSeq` je Frame), `crates/contextra-engine/src/{transaction,collection}/`, `crates/contextra-mcp/src/{server_tools,tools_crud}.rs`, `crates/contextra-types/` (Datensatzformat), Fixtures unter `crates/contextra-engine/tests/fixtures/`
   - **Depends on:** `V2`
-  - **Inhalt:** Vorbereiten → Anhängen (ein `fsync`) → Anwenden → Publizieren (`docs/SPEC.md` §6.9); Rückbau `transaction/{intent,compensating_actions,cleanup,db_transaction_commit,db_transaction_rollback}.rs` und Intent-Recovery; Datensatz `r:{slot}` binär, Text einmal, kein Vektor; Dokument-Manifest mit `chunk_slots`, idempotentes `upsert`; MCP/CLI bündeln bis 64 Dokumente/4 MiB; Migration Alt-Schema (`{id}:chunk:{i}`, JSON-Dokumente, Intent-Keys) einmalig; `contextra-mvcc` → `store/src/txn/`, `contextra-sync` → `store/src/sync.rs` (`D-77`, SSI nur nach `PA-24`).
+  - **Inhalt:** Vorbereiten → Anhängen (ein `fsync`) → Anwenden → Publizieren (`docs/SPEC.md` §6.9); Rückbau `transaction/{intent,compensating_actions,cleanup,db_transaction_commit,db_transaction_rollback}.rs` und Intent-Recovery; Datensatz `r:{slot}` binär, Text einmal, kein Vektor; Dokument-Manifest mit `chunk_slots`, idempotentes `upsert`; MCP/CLI bündeln bis 64 Dokumente/4 MiB; Migration Alt-Schema (`{id}:chunk:{i}`, JSON-Dokumente, Intent-Keys) einmalig; ~~`contextra-mvcc` → `store/src/txn/`~~ **erledigt am 2026-12-07 (`E-54`, verhaltensgleich, SSI mitverschoben)**; offen bleibt `contextra-sync` → `store/src/sync.rs` und die Entscheidung SSI behalten/löschen (`PA-24`).
   - **Gate:** B-1 ≤ 1 `fsync` je Commit; T-6 Crash je Absturzpunkt; T-7a grün; `E2E-1` grün; Migrationsfixture alt → neu; Ingest ohne Embedding ≥ 2000 Chunks/s (R1).
 
 - **[ ] `V4` Verschmolzener Flush, Segmente, Start ohne Neuaufbau (`D-69`, `D-70`) — nach dem Pilot (`D-76`)**
@@ -126,10 +126,10 @@
 **Phasen-Gate:** Clippy 0; Crash-Matrix `docs/SPEC.md` §10.3 grün; `deletion_e2e` 3× stabil; `cargo deny` ohne Ausnahme.
 
 - **[ ] `F1.0` MVCC `WP-03` abschließen (`D-40`, Erratum `E-45`) — *ruht bis `PA-24` (`V0`); entfällt, wenn SSI gelöscht wird (`D-77`)***
-  - **Scope:** `crates/contextra-mvcc/`
+  - **Scope:** `crates/contextra-store/src/txn/` und `crates/contextra-store/tests/txn/` (Crate `contextra-mvcc` aufgelöst, `E-54`)
   - **Depends on:** –
   - **Inhalt:** Restteil von `WP-03` (A und B committet: `5e6017a09`, `64753b794`) laut `git show ad9f3cd99:crates/contextra-mvcc/TASKS.md`.
-  - **Gate:** `./scripts/verify.sh -p contextra-mvcc`; `loom__mvcc` grün.
+  - **Gate:** `./scripts/verify.sh -p contextra-store`; `RUSTFLAGS="--cfg contextra_loom" cargo test -p contextra-store --test loom_txn --locked` grün.
 
 - **[ ] `F1.1` Clippy-Nullstand (`G-01`)**
   - **Scope:** `crates/contextra-{store,graph,text,mvcc,engine,mcp,db}/`, `crates/contextra/`, `benchmarks/contextra-bench/` (mechanische Lint-Fixes, je Crate ein PR)

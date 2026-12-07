@@ -35,7 +35,6 @@ Konsumenten: `contextra-engine` (prod), `contextra-bench` (benches).
 - `contextra-simd`: Distanzkerne (`validate_vector`, `compute_distance_trusted`, `compute_distance_f32_bytes_trusted`).
 - `contextra-ports`, `contextra-types` (`ports-compat`): `VectorIndex`, `StorageEngine`, `DocId`, `TxId`, `ContextraError`.
 - `contextra-sys` (`mmap`): `mmap_readonly`, `SealedMap`, `write_atomic`/`sync_dir`.
-- `contextra-mvcc` (**SOLL** gemäß `docs/SPEC.md` §3.1 für Snapshot-Isolation).
 - Dritt-Crates: `parking_lot`, `roaring`, `ahash`, `rand`, `zeroize`, `blake3`, `serde`, `thiserror`, `tracing`, `memmap2` (`mmap`).
 
 ## 5. Stabilitäts- & Breaking-Change-Regeln

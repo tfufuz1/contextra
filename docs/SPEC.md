@@ -76,7 +76,6 @@ Ring 0 ist frei von `tokio`. `[dev-dependencies]` dürfen `contextra-testkit` un
 | `contextra-types` | 0/B | Grundtypen, `ContextraError` ≤ 24 B | – | nein | vorhanden |
 | `contextra-ports` | 0/B | Traits (`Clock`, `Rng`, `Vfs`, `StorageEngine`, `EmbeddingProvider`, `Erasure*`) | `types` | nein | vorhanden |
 | `contextra-sync` | 0/A | Sync-Fassade (`parking_lot` / `cfg(contextra_loom)`) | – | nein | vorhanden |
-| `contextra-mvcc` | 0/B | Snapshot-Isolation, SSI, Pins | `ports`, `sync`, `types` | nein | vorhanden |
 | `contextra-sys` | 0/A | OS-Schicht: `mmap`, `DirLock`, `write_atomic`, `sync_dir`, `FsClass`, `PlatformCaps` | – | **Insel** | vorhanden |
 | `contextra-simd` | 0/A | Distanz-Kernels (AVX2, AVX-512, NEON) mit NaN/Inf-Prüfung | `types` (opt.) | **Insel** | vorhanden |
 | `contextra-crypto` | 0/A | `KeyManager`, `WalHmac` (MFW3), `hkdf_expand`/`ledger_mac` | `ports`, `types` | nein | vorhanden |
@@ -84,7 +83,7 @@ Ring 0 ist frei von `tokio`. `[dev-dependencies]` dürfen `contextra-testkit` un
 | `contextra-text` | 0/A | BM25/WAND, deutscher Analyzer, Delta-Postings, SIEVE-Cache | `ports`, `types` | nein | vorhanden |
 | `contextra-graph` | 0/A | CSR-Graph, PPR, Hyperedges — **Feature `graph`, Default aus** (`D-58`) | `ports`, `types` | nein | vorhanden |
 | `contextra-rank` | 0/A | Gewichtetes RRF, Top-k, `ProvenanceRecord` | `ports`, `types` | nein | vorhanden |
-| `contextra-store` | 1/B | LSM, WAL, Manifest, SIEVE-Block-Cache, Löschkern | `crypto`, `mvcc`, `ports`, `sync`, `sys`, `types` | nein | vorhanden |
+| `contextra-store` | 1/B | LSM, WAL, Manifest, SIEVE-Block-Cache, Löschkern, `txn/` (Pins, Staging-Puffer, SSI; aus `mvcc`) | `crypto`, `ports`, `sync`, `sys`, `types` | nein | vorhanden |
 | `contextra-checkpoint` | 1/B | Backup und Restore mit Index-Rebuild-Vertrag | `ports`, `types` | nein | vorhanden |
 | `contextra-ingest` | 2/A | **neu** (`D-50`): Format-Extraktion, Normalisierung, strukturbewusster Chunker | `types` | nein | im Archiv, nicht gebaut |
 | `contextra-infer-http` | 2/A | **umbenannt aus `contextra-infer-ollama`** (`D-48`): Ollama- und OpenAI-kompatible Embedding-/Rerank-Endpunkte | `ports`, `types` | nein | vorhanden (OpenAI-Dialekt nur Embedding) |
@@ -103,7 +102,7 @@ Ring 0 ist frei von `tokio`. `[dev-dependencies]` dürfen `contextra-testkit` un
 ### 3.2 Rückbau (unverändert gegenüber v3.2, sofern nicht erledigt)
 
 1. `crates/contextra-db/` aufgelöst (`E-52`); `contextra` und `contextra-bench` binden `contextra-engine` (`D-28`, `E-51`).
-1a. `D-77`: `contextra-rank` → `engine/src/search/fusion/` (`V1`); `contextra-mvcc` → `store/src/txn/`, `contextra-sync` → `store/src/sync.rs` (`V3`); `contextra-checkpoint` → `store/src/checkpoint/` (`V4`).
+1a. `D-77`: `contextra-rank` → `engine/src/search/fusion/` (`V1`); `contextra-mvcc` → `store/src/txn/` (**erledigt**, `E-54`), `contextra-sync` → `store/src/sync.rs` (`V3`, offen); `contextra-checkpoint` → `store/src/checkpoint/` (`V4`).
 2. Toter Code nach `D-29`…`D-31`, `D-33`, `D-34` (Compliance-Mantel, Alt-Purger, `vault`/`mlock`, Lizenz-Gate, `diskann`, `quantize_rabitq`, tote `graph`-/`rank`-Module, `bincode`, `flatbuffers`).
 3. `contextra-mcp`: das Mock-only-Provider-Gerüst in `config.rs` entfällt zugunsten der Provider-Fabrik aus `D-48`.
 
@@ -582,3 +581,4 @@ Volltext: [`docs/ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) Rev. 9.
 
 **Erratum `E-53` (2026-12-05, Basis `HEAD cc648ddad`) — Semantik von `SUPERSEDES` (§8.7), vom Auftraggeber bestätigt.** Befund: `crates/contextra-engine/src/collection/search/hybrid/query.rs:568-597` leitet die Menge ersetzter Dokumente nur aus den Links der geprüften Treffer ab; passt die neue Fassung nicht zur Anfrage, wird die alte ausgeliefert. Normänderung: §8.7 Regeln 1–4. Umgesetzt in `crates/contextra-engine/src/collection/crud/supersedes.rs` (Format v1; Grenzen: `TASKS.md`, `F-09`). Grenze zu `erase`: Einträge, in denen das gelöschte Dokument nur Quelle ist, behalten dessen gehashte `DocId`.
 
+**Erratum `E-54` (2026-12-07, Basis `HEAD c1bde28`) — `contextra-mvcc` in `contextra-store` aufgenommen (`D-77`, Teil von `V3`).** Normänderungen: §3.1 (Zeile `contextra-mvcc` entfällt; `contextra-store` führt das Modul `txn/` und streicht `mvcc` aus den Abhängigkeiten). `capabilities.toml`: Abschnitt `crates.contextra-mvcc` entfernt; `contextra-mvcc` aus `may_depend_on` von `engine`, `store`, `vector` gestrichen (`vector` nutzte es nie im Code, `crates/contextra-vector/Cargo.toml`). Der Code ist verhaltensgleich verschoben (`crates/contextra-store/src/txn/{buffer,pins,ssi,seq_log,committed}.rs`; Tests `tests/txn/`). Einzige Verhaltens-Nähe: Der unerreichbare `_`-Arm in `crates/contextra-store/src/lsm/ops/write.rs` (`validate_commit_ops`) entfällt, weil `IndexOp` im eigenen Crate vollständig bekannt ist. Der tote `cfg(feature = "mvcc")`-Block in `crates/contextra-checkpoint/src/hardlink_cloner.rs` ist entfernt (das Feature war nie definiert). **SSI bleibt unverändert erhalten:** `PA-24` ist offen; Löschen oder Behalten ist eine eigene Entscheidung (`D-77`). `contextra-sync` → `store/src/sync.rs` bleibt offen. Neue interne Kanten: keine (`engine` bindet `store` bereits).

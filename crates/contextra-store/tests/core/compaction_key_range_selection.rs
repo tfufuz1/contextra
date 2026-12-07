@@ -64,7 +64,7 @@ async fn test_compaction_candidate_selection_prefers_overlapping_key_ranges() {
     };
     let engine = CompactionEngine::new(
         config,
-        Arc::new(contextra_mvcc::SnapshotRegistry::new()),
+        Arc::new(contextra_store::txn::SnapshotRegistry::new()),
         cache,
         None,
         Arc::new(ResourceTracker::new(contextra_ports::ResourceBudget {

@@ -87,7 +87,7 @@
 
 ## 3. Importe (Externe Abhängigkeiten)
 Gemäß `docs/SPEC.md` §3.1 darf `contextra-engine` (Ring 3) ausschließlich abhängen von:
-`contextra-checkpoint`, `contextra-graph`, `contextra-mvcc`, `contextra-ports`, `contextra-rank`, `contextra-store`, `contextra-text`, `contextra-types`, `contextra-vector`.
+`contextra-checkpoint`, `contextra-graph`, `contextra-ports`, `contextra-rank`, `contextra-store`, `contextra-text`, `contextra-types`, `contextra-vector`.
 *(Keine Abhängigkeit auf `contextra-crypto`, `contextra-sys`, `bincode` (`R-7`, entfernt 2026-12-05); `blake3`, `hmac`, `sha2`, `zeroize`, `thiserror` werden im Zuge `DEC-13` / `F1.1` bereinigt.)*
 
 | Import | Wozu | Annahme dieses Crates |
@@ -97,7 +97,7 @@ Gemäß `docs/SPEC.md` §3.1 darf `contextra-engine` (Ring 3) ausschließlich ab
 | `TextEmbeddingEngine`, `Reranker`, `LlmTextGenerator` | Optionale Inferenz/Reranking/Extraction | `Send + Sync`, Fehler über `Result` |
 | `Clock`, `Rng`, `MetricsSink`, `DriftStatusProvider` | Deterministische Systemports & Observability | `Clock` monoton, `MetricsSink` nicht-blockierend |
 | `contextra_store::{LsmStorage, LsmConfig, SystemPressure, tenant_codec::TenantScopedStorage}` | Konkretes Storage-Backend & `t:{tenant}:`-Prefix-Codec | `TenantScopedStorage` präfixiert alle Keys deterministisch mit `t:{id}:` |
-| `contextra_vector::{HnswIndex, HnswConfig}`, `contextra_text::{InvertedIndex, Language}`, `contextra_graph::{CsrGraph, HyperEdge, percolation}`, `contextra_checkpoint::InstanceOrphanRegistry`, `contextra_rank::IsotonicCalibrator`, `contextra_mvcc::{TxBuffer, SnapshotRegistry}` | Konkrete Indizes, Checkpoints, RRF/Kalibrierung, MVCC | Fallible Konstruktoren; 0 Panics (`R-1`) |
+| `contextra_vector::{HnswIndex, HnswConfig}`, `contextra_text::{InvertedIndex, Language}`, `contextra_graph::{CsrGraph, HyperEdge, percolation}`, `contextra_checkpoint::InstanceOrphanRegistry`, `contextra_rank::IsotonicCalibrator`, `contextra_store::txn::{TxBuffer, SnapshotRegistry}` | Konkrete Indizes, Checkpoints, RRF/Kalibrierung, MVCC | Fallible Konstruktoren; 0 Panics (`R-1`) |
 | `contextra_types::*` | `TxId`, `DocId`, `TenantId`, `EntityId`, `ContextraError`, `DurabilityMode`, `HybridQuery`, `MemoryType`, `FilterExpr` | `TenantId::DEFAULT == TenantId(0)`; `size_of::<ContextraError>() <= 24` |
 
 ## 4. Stabilitäts- & Breaking-Change-Regeln

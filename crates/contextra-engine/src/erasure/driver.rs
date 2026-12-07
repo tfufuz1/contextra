@@ -481,7 +481,7 @@ impl ErasureRuntimeInner {
             .collect();
 
         if let Some(snaps) = &self.snapshots {
-            let policy = contextra_mvcc::ReapPolicy {
+            let policy = contextra_store::txn::ReapPolicy {
                 max_pin_age: self.cfg.max_pin_age,
                 max_guard_age: None,
             };

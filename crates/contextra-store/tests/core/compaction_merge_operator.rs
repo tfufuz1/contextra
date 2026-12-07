@@ -1,9 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use contextra_mvcc::SnapshotRegistry;
 use contextra_ports::{ResourceBudget, ResourceTracker};
 use contextra_store::compaction::{CompactionConfig, CompactionEngine, MergeOperator};
 use contextra_store::sstable::{BlockCache, SstableBuilder, SstableReader};
+use contextra_store::txn::SnapshotRegistry;
 use contextra_testkit::ManualClock;
 use contextra_types::{ContextraError, Result, TOMBSTONE_BIT};
 use std::sync::Arc;

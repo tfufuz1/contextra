@@ -28,7 +28,7 @@
 //! über Piggyback-Flushes (z.B. bei commit/rollback/unpin) sowie explizite Lifecycle-Flushes (`shutdown()`, `close()`).
 //!
 //! ## Einbindung & Abhängigkeiten
-//! - **Abhängigkeiten (normal):** `contextra-types`, `contextra-ports`, `contextra-mvcc`, `bytes`, `tokio`, `tracing`, `serde`, `serde_json`, `parking_lot`, `blake3`, `futures-executor`, `dirs`.
+//! - **Abhängigkeiten (normal):** `contextra-types`, `contextra-ports`, `bytes`, `tokio`, `tracing`, `serde`, `serde_json`, `parking_lot`, `blake3`, `futures-executor`, `dirs`.
 //! - **Abhängigkeiten (dev):** `contextra-testkit`, `contextra-store`, `tempfile`, `proptest`, `criterion`.
 //! - **Wird eingebunden von:** `contextra-engine`.
 
