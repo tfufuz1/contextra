@@ -9,10 +9,10 @@ use super::observer::{ObserverRegistry, WalObserver};
 use super::ops::read;
 use crate::compaction::{CompactionEngine, MergeOperator};
 use crate::sstable::{BlockCache, SstableReader};
+use crate::txn::{SnapshotRegistry, TxBuffer};
 use crate::wal::KeyManager;
 use crate::wal::Wal;
 use bytes::Bytes;
-use contextra_mvcc::{SnapshotRegistry, TxBuffer};
 use contextra_ports::KvPair;
 use contextra_ports::{ResourceTracker, StorageEngine};
 use contextra_types::{ContextraError, Result, TxId};
@@ -92,8 +92,8 @@ pub struct LsmStorage {
     pub(super) intent_locks: parking_lot::Mutex<BTreeMap<Vec<u8>, TxId>>,
     pub(super) observer_registry: ObserverRegistry,
     pub(super) clock: Arc<parking_lot::RwLock<Arc<dyn contextra_ports::Clock>>>,
-    pub ssi_validator: Arc<dyn contextra_mvcc::SsiValidator + Send + Sync>,
-    pub(super) sequence_log_ssi_validator: Option<Arc<contextra_mvcc::SequenceLogSsiValidator>>,
+    pub ssi_validator: Arc<dyn crate::txn::SsiValidator + Send + Sync>,
+    pub(super) sequence_log_ssi_validator: Option<Arc<crate::txn::SequenceLogSsiValidator>>,
     pub(super) metrics_sink: Arc<parking_lot::RwLock<Arc<dyn contextra_ports::MetricsSink>>>,
     pub(super) erasure: Arc<crate::erasure::StoreErasureKernel>,
     pub(super) erasure_boot_report: crate::erasure::BootReport,
@@ -405,19 +405,19 @@ impl LsmStorage {
         self
     }
 
-    /// Sets or replaces the [`contextra_mvcc::SsiValidator`] port for transaction conflict detection.
+    /// Sets or replaces the [`crate::txn::SsiValidator`] port for transaction conflict detection.
     pub fn set_ssi_validator(
         &mut self,
-        validator: Arc<dyn contextra_mvcc::SsiValidator + Send + Sync>,
+        validator: Arc<dyn crate::txn::SsiValidator + Send + Sync>,
     ) {
         self.ssi_validator = validator;
         self.sequence_log_ssi_validator = None;
     }
 
-    /// Configures the [`contextra_mvcc::SsiValidator`] fluently on `self` and returns `self`.
+    /// Configures the [`crate::txn::SsiValidator`] fluently on `self` and returns `self`.
     pub fn with_ssi_validator(
         mut self,
-        validator: Arc<dyn contextra_mvcc::SsiValidator + Send + Sync>,
+        validator: Arc<dyn crate::txn::SsiValidator + Send + Sync>,
     ) -> Self {
         self.set_ssi_validator(validator);
         self

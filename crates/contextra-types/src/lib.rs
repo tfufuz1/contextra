@@ -20,7 +20,7 @@
 //!
 //! **Wird eingebunden von (eingehend):**
 //! - `contextra`, `contextra-checkpoint`, `contextra-crypto`, `contextra-engine`,
-//!   `contextra-graph`, `contextra-mcp`, `contextra-mvcc`, `contextra-ports`, `contextra-rank`,
+//!   `contextra-graph`, `contextra-mcp`, `contextra-ports`, `contextra-rank`,
 //!   `contextra-simd`, `contextra-store`, `contextra-testkit`, `contextra-text`, `contextra-vector`.
 
 #![forbid(unsafe_code)]

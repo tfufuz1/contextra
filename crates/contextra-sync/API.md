@@ -7,7 +7,7 @@
 - **Non-Goals:** Kein `Condvar`, kein `ArcSwap` (ohne eigenen Verbraucher/`arc-swap`-Dep), kein `UnsafeCell`, kein `tokio`, kein `unsafe` (`#![forbid(unsafe_code)]`).
 
 ## 2. Exporte (Public Surface)
-Konsumenten: `contextra-mvcc` (aktiv), `contextra-store` (**SOLL** gemäß `docs/SPEC.md` §3.1).
+Konsumenten: `contextra-store` (aktiv, inkl. `txn/`, früher `contextra-mvcc`).
 - `StdArc<T>`, `StdRwLock<T>`: auch unter Loom `std::sync::Arc` / `parking_lot::RwLock` (Grenztypen).
 - `RwLock::{try_read, try_write}` auch unter Loom.
 - `Mutex<T>`, `MutexGuard<'a, T>` (`lock()`, `try_lock()` — kein Poisoning auch unter `cfg(contextra_loom)`)

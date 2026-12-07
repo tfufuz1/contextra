@@ -9,7 +9,7 @@
 ## 1. Verantwortung & Non-Goals
 - **Verantwortung:** Ring 0 / Klasse A. In-Memory-CSR-Graph (Entity/Edge, bitemporal), Hyperedges, PPR (Forward-Push / Dense / Auto) und PathRAG/Community-Traversal über `contextra_ports::GraphIndex` & `GraphCollectionMutation`.
 - **Persistenz:** Ausschließlich über übergebenen `contextra_ports::StorageEngine` (Schlüsselpräfix `__graph:`); besitzt kein eigenes WAL/`fsync`/Manifest.
-- **Non-Goals:** Transaktions-Commit/Durability (Store/Engine), MVCC-Snapshots (`contextra-mvcc`), Behörden-Erasure-Apparat (`D-34`), Vektor-/Textsignale, HTTP/Netzwerk, `unsafe` (`#![forbid(unsafe_code)]`).
+- **Non-Goals:** Transaktions-Commit/Durability (Store/Engine), MVCC-Snapshots (`contextra_store::txn`), Behörden-Erasure-Apparat (`D-34`), Vektor-/Textsignale, HTTP/Netzwerk, `unsafe` (`#![forbid(unsafe_code)]`).
 
 ## 2. Exporte (Public Surface)
 Konsumenten-Legende: `E` = `contextra-engine` (prod), `Et` = Engine-Tests. (`contextra-db` entfällt gemäß `D-28` / `F0.2/F0.4`.)

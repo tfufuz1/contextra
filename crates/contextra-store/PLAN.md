@@ -58,6 +58,7 @@ Reihenfolge nach `D-76`: bis zum Pilot nur `V1`/`V3`-Anteile und Korrektheit; Le
 
 ## Aufgenommen (`D-77`)
 
+- **Aus `contextra-mvcc` — Umzug erledigt (`E-54`, 2026-12-07):** `src/txn/{buffer,pins,ssi,seq_log,committed}.rs`, Tests `tests/txn/` (Ziele `txn`, `loom_txn`), Bench `benches/txn_bench.rs`, Beispiel `examples/txn_basic.rs`. SSI liegt unverändert hier, bis `PA-24` entschieden ist. Offen: `WP-04`/`WP-06` (nur bei SSI), `WP-05` (`try_register`-Audit, `PinGuard`).
 - **Aus `contextra-mvcc`:** `WP-04` (`ReadSet::record_prefix`) und `WP-06` (SSI `O(R·log K)`) gelten nur, wenn SSI nach `PA-24` bleibt. `WP-05` (`try_register`-Audit, `PinGuard`) gilt immer und wird Teil von `txn/pins.rs`. Erratum `E-45` (Per-Key-Historie) bleibt die Norm für SSI.
 - **Aus `contextra-sync`:** `try_read`/`try_write`-Parität; Nightly-Loom-Gate mit `RUSTFLAGS=--cfg contextra_loom` (`E-44`).
 - **Aus `contextra-checkpoint`:** `WP-04` Hardlink-Cloner und Restore-Vertrag, `WP-P0` Panic-Fläche 79 → 0, `WP-11` Bench-Validität, Orphan-Pfad in Tests aus `TempDir`. Entfällt: `WP-06` `CheckpointTxAllocator`, `WP-05` Index-Rebuild.

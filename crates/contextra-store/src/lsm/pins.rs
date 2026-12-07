@@ -6,7 +6,7 @@
 //! Historie verworfen würde. Geschrieben wird ausschließlich atomar.
 
 use crate::io_seam::StoreIo;
-use contextra_mvcc::SnapshotRegistry;
+use crate::txn::SnapshotRegistry;
 use contextra_types::{ContextraError, Result};
 use std::collections::BTreeMap;
 use std::path::PathBuf;

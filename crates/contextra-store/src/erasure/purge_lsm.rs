@@ -11,9 +11,9 @@ use crate::lsm::guard::LsmState;
 use crate::manifest::{Manifest, ManifestEntry};
 use crate::memtable::MemTable;
 use crate::sstable::{BlockCache, SstableBuilder, SstableReader};
+use crate::txn::SnapshotRegistry;
 use crate::wal::{KeyManager, Wal};
 use bytes::Bytes;
-use contextra_mvcc::SnapshotRegistry;
 use contextra_ports::erasure::{
     IoClass, KeyPattern, PrivilegedRead, PurgeCx, ResolvedScope, Verdict,
 };

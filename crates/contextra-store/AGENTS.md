@@ -9,7 +9,7 @@
 | --- | --- |
 | Pfad / Ring / Klasse / Reife | `crates/contextra-store` / Ring 1 / B / beta |
 | Unsafe | nein (`#![forbid(unsafe_code)]`) |
-| Interne Abhängigkeiten (Soll, `docs/SPEC.md` §3.1) | `contextra-crypto`, `contextra-mvcc`, `contextra-ports`, `contextra-sync`, `contextra-sys`, `contextra-types` |
+| Interne Abhängigkeiten (Soll, `docs/SPEC.md` §3.1) | `contextra-crypto`, `contextra-ports`, `contextra-sync`, `contextra-sys`, `contextra-types` |
 | Implementierungsspezifikation (verbindlich, disjunktiv) | [PLAN.md](PLAN.md) *(Sub-Spezifikation aus `docs/SPEC.md` MSA v3.2, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` & `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`)* |
 | Testbefehl | `RUSTUP_TOOLCHAIN=stable cargo test -p contextra-store --locked` |
 

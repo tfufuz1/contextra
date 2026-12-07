@@ -16,7 +16,6 @@ members = [
     "crates/contextra",
     "crates/contextra-types",
     "crates/contextra-ports",
-    "crates/contextra-mvcc",
     "crates/contextra-engine",
     "crates/contextra-rank",
     "crates/contextra-gui",
@@ -31,7 +30,6 @@ default-members = [
     "crates/contextra-simd",
     "crates/contextra-types",
     "crates/contextra-ports",
-    "crates/contextra-mvcc",
     "crates/contextra-crypto",
     "crates/contextra-vector",
     "crates/contextra-text",
@@ -113,7 +111,6 @@ contextra-testkit = { path = "crates/contextra-testkit" }
 contextra = { path = "crates/contextra" }
 contextra-types = { path = "crates/contextra-types" }
 contextra-ports = { path = "crates/contextra-ports" }
-contextra-mvcc = { path = "crates/contextra-mvcc" }
 contextra-engine = { path = "crates/contextra-engine" }
 contextra-rank = { path = "crates/contextra-rank" }
 

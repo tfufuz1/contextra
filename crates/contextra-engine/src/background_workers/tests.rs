@@ -10,7 +10,7 @@
 
 use super::*;
 use contextra_graph::hyperedge::HyperEdgeId;
-use contextra_mvcc::tx_buffer::IndexOp;
+use contextra_store::txn::buffer::IndexOp;
 use contextra_types::{DocId, TxId};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
@@ -299,7 +299,7 @@ async fn test_deferred_hyperedge_worker_graceful_shutdown_preserves_queue() {
 
 #[tokio::test]
 async fn test_orphan_cleanup_rebuild_backoff_and_alert() {
-    use contextra_mvcc::tx_buffer::TxBuffer;
+    use contextra_store::txn::buffer::TxBuffer;
 
     let buffer = Arc::new(TxBuffer::<String>::new_with_config(
         64,
@@ -449,7 +449,7 @@ async fn test_expiry_cleanup_worker_task_cleans_documents() {
 
 #[tokio::test]
 async fn test_orphan_cleanup_worker_removes_expired() {
-    use contextra_mvcc::tx_buffer::TxBuffer;
+    use contextra_store::txn::buffer::TxBuffer;
 
     let buffer = Arc::new(TxBuffer::<String>::new_with_config(
         64,
