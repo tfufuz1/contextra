@@ -1,0 +1,13 @@
+$ cargo test -p contextra-sys --doc --locked --no-fail-fast
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.33s
+   Doc-tests contextra_sys
+
+running 1 test
+test crates/contextra-sys/src/acl_win32.rs - acl_win32::set_restrictive_file_acl (line 50) - compile ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+

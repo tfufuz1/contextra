@@ -1,0 +1,563 @@
+$ cargo bench -p contextra-graph --bench binary_edge_regression --locked --
+# cwd=/home/freddy/Projekte/contextra
+# env+={'CRITERION_HOME': '/home/freddy/Projekte/contextra/evidence/audit-20261207T025943Z-357fd4207/criterion'}
+# wiederholungen=3
+
+
+##### Lauf 1/3
+   Compiling contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph)
+    Finished `bench` profile [optimized] target(s) in 39.34s
+     Running benches/binary_edge_regression.rs (target/release/deps/binary_edge_regression-eccdb84c64afbbfe)
+Gnuplot not found, using plotters backend
+Benchmarking binary_edge_regression/binary_edge_insert/n=1000_e=3000
+Benchmarking binary_edge_regression/binary_edge_insert/n=1000_e=3000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/binary_edge_insert/n=1000_e=3000: Collecting 10 samples in estimated 5.4920 s (495 iterations)
+Benchmarking binary_edge_regression/binary_edge_insert/n=1000_e=3000: Analyzing
+binary_edge_regression/binary_edge_insert/n=1000_e=3000
+                        time:   [6.9106 ms 6.9459 ms 6.9738 ms]
+                        thrpt:  [430.18 Kelem/s 431.91 Kelem/s 434.12 Kelem/s]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) low severe
+  1 (10.00%) low mild
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=1000_e=3000
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=1000_e=3000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=1000_e=3000: Collecting 10 samples in estimated 5.7443 s (330 iterations)
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=1000_e=3000: Analyzing
+binary_edge_regression/hyperedge_2ary_insert/n=1000_e=3000
+                        time:   [12.853 ms 12.861 ms 12.880 ms]
+                        thrpt:  [232.92 Kelem/s 233.26 Kelem/s 233.42 Kelem/s]
+Benchmarking binary_edge_regression/binary_edge_lookup/n=1000_e=3000
+Benchmarking binary_edge_regression/binary_edge_lookup/n=1000_e=3000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/binary_edge_lookup/n=1000_e=3000: Collecting 10 samples in estimated 5.0000 s (188M iterations)
+Benchmarking binary_edge_regression/binary_edge_lookup/n=1000_e=3000: Analyzing
+binary_edge_regression/binary_edge_lookup/n=1000_e=3000
+                        time:   [26.244 ns 26.374 ns 26.481 ns]
+                        thrpt:  [37.763 Melem/s 37.916 Melem/s 38.105 Melem/s]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) low severe
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=1000_e=3000
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=1000_e=3000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=1000_e=3000: Collecting 10 samples in estimated 5.0000 s (38M iterations)
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=1000_e=3000: Analyzing
+binary_edge_regression/hyperedge_2ary_lookup/n=1000_e=3000
+                        time:   [127.22 ns 127.42 ns 127.74 ns]
+                        thrpt:  [7.8285 Melem/s 7.8478 Melem/s 7.8601 Melem/s]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) low mild
+Benchmarking binary_edge_regression/binary_edge_insert/n=5000_e=15000
+Benchmarking binary_edge_regression/binary_edge_insert/n=5000_e=15000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/binary_edge_insert/n=5000_e=15000: Collecting 10 samples in estimated 8.1654 s (110 iterations)
+Benchmarking binary_edge_regression/binary_edge_insert/n=5000_e=15000: Analyzing
+binary_edge_regression/binary_edge_insert/n=5000_e=15000
+                        time:   [47.986 ms 48.036 ms 48.118 ms]
+                        thrpt:  [311.73 Kelem/s 312.26 Kelem/s 312.59 Kelem/s]
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=5000_e=15000
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=5000_e=15000: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 5.7s or enable flat sampling.
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=5000_e=15000: Collecting 10 samples in estimated 5.6781 s (55 iterations)
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=5000_e=15000: Analyzing
+binary_edge_regression/hyperedge_2ary_insert/n=5000_e=15000
+                        time:   [75.458 ms 75.652 ms 75.812 ms]
+                        thrpt:  [197.86 Kelem/s 198.28 Kelem/s 198.79 Kelem/s]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) low mild
+Benchmarking binary_edge_regression/binary_edge_lookup/n=5000_e=15000
+Benchmarking binary_edge_regression/binary_edge_lookup/n=5000_e=15000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/binary_edge_lookup/n=5000_e=15000: Collecting 10 samples in estimated 5.0000 s (191M iterations)
+Benchmarking binary_edge_regression/binary_edge_lookup/n=5000_e=15000: Analyzing
+binary_edge_regression/binary_edge_lookup/n=5000_e=15000
+                        time:   [25.792 ns 25.853 ns 25.895 ns]
+                        thrpt:  [38.618 Melem/s 38.681 Melem/s 38.772 Melem/s]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) low severe
+  1 (10.00%) low mild
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=5000_e=15000
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=5000_e=15000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=5000_e=15000: Collecting 10 samples in estimated 5.0000 s (36M iterations)
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=5000_e=15000: Analyzing
+binary_edge_regression/hyperedge_2ary_lookup/n=5000_e=15000
+                        time:   [133.57 ns 136.51 ns 139.61 ns]
+                        thrpt:  [7.1626 Melem/s 7.3256 Melem/s 7.4869 Melem/s]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) low severe
+Benchmarking binary_edge_regression/binary_edge_insert/n=20000_e=60000
+Benchmarking binary_edge_regression/binary_edge_insert/n=20000_e=60000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/binary_edge_insert/n=20000_e=60000: Collecting 10 samples in estimated 6.9693 s (20 iterations)
+Benchmarking binary_edge_regression/binary_edge_insert/n=20000_e=60000: Analyzing
+binary_edge_regression/binary_edge_insert/n=20000_e=60000
+                        time:   [234.46 ms 236.03 ms 238.26 ms]
+                        thrpt:  [251.83 Kelem/s 254.21 Kelem/s 255.91 Kelem/s]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=20000_e=60000
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=20000_e=60000: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 6.0s.
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=20000_e=60000: Collecting 10 samples in estimated 6.0485 s (10 iterations)
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=20000_e=60000: Analyzing
+binary_edge_regression/hyperedge_2ary_insert/n=20000_e=60000
+                        time:   [487.18 ms 490.25 ms 492.96 ms]
+                        thrpt:  [121.71 Kelem/s 122.39 Kelem/s 123.16 Kelem/s]
+Benchmarking binary_edge_regression/binary_edge_lookup/n=20000_e=60000
+Benchmarking binary_edge_regression/binary_edge_lookup/n=20000_e=60000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/binary_edge_lookup/n=20000_e=60000: Collecting 10 samples in estimated 5.0000 s (192M iterations)
+Benchmarking binary_edge_regression/binary_edge_lookup/n=20000_e=60000: Analyzing
+binary_edge_regression/binary_edge_lookup/n=20000_e=60000
+                        time:   [25.648 ns 25.676 ns 25.718 ns]
+                        thrpt:  [38.883 Melem/s 38.947 Melem/s 38.990 Melem/s]
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=20000_e=60000
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=20000_e=60000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=20000_e=60000: Collecting 10 samples in estimated 5.0000 s (28M iterations)
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=20000_e=60000: Analyzing
+binary_edge_regression/hyperedge_2ary_lookup/n=20000_e=60000
+                        time:   [167.37 ns 173.84 ns 177.40 ns]
+                        thrpt:  [5.6369 Melem/s 5.7524 Melem/s 5.9746 Melem/s]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) low mild
+Benchmarking binary_edge_regression/binary_edge_insert/n=100000_e=300000
+Benchmarking binary_edge_regression/binary_edge_insert/n=100000_e=300000: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 24.4s.
+Benchmarking binary_edge_regression/binary_edge_insert/n=100000_e=300000: Collecting 10 samples in estimated 24.437 s (10 iterations)
+Benchmarking binary_edge_regression/binary_edge_insert/n=100000_e=300000: Analyzing
+binary_edge_regression/binary_edge_insert/n=100000_e=300000
+                        time:   [1.8241 s 1.8418 s 1.8585 s]
+                        thrpt:  [161.42 Kelem/s 162.88 Kelem/s 164.47 Kelem/s]
+Found 4 outliers among 10 measurements (40.00%)
+  2 (20.00%) low severe
+  1 (10.00%) high mild
+  1 (10.00%) high severe
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=100000_e=300000
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=100000_e=300000: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 68.3s.
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=100000_e=300000: Collecting 10 samples in estimated 68.309 s (10 iterations)
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=100000_e=300000: Analyzing
+binary_edge_regression/hyperedge_2ary_insert/n=100000_e=300000
+                        time:   [6.2482 s 6.2809 s 6.3132 s]
+                        thrpt:  [47.519 Kelem/s 47.764 Kelem/s 48.014 Kelem/s]
+Benchmarking binary_edge_regression/binary_edge_lookup/n=100000_e=300000
+Benchmarking binary_edge_regression/binary_edge_lookup/n=100000_e=300000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/binary_edge_lookup/n=100000_e=300000: Collecting 10 samples in estimated 5.0000 s (192M iterations)
+Benchmarking binary_edge_regression/binary_edge_lookup/n=100000_e=300000: Analyzing
+binary_edge_regression/binary_edge_lookup/n=100000_e=300000
+                        time:   [24.699 ns 25.170 ns 25.702 ns]
+                        thrpt:  [38.908 Melem/s 39.729 Melem/s 40.488 Melem/s]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) low severe
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=100000_e=300000
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=100000_e=300000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=100000_e=300000: Collecting 10 samples in estimated 5.0000 s (66M iterations)
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=100000_e=300000: Analyzing
+binary_edge_regression/hyperedge_2ary_lookup/n=100000_e=300000
+                        time:   [74.639 ns 74.788 ns 75.069 ns]
+                        thrpt:  [13.321 Melem/s 13.371 Melem/s 13.398 Melem/s]
+
+
+##### Lauf 2/3
+    Finished `bench` profile [optimized] target(s) in 0.27s
+     Running benches/binary_edge_regression.rs (target/release/deps/binary_edge_regression-eccdb84c64afbbfe)
+Gnuplot not found, using plotters backend
+Benchmarking binary_edge_regression/binary_edge_insert/n=1000_e=3000
+Benchmarking binary_edge_regression/binary_edge_insert/n=1000_e=3000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/binary_edge_insert/n=1000_e=3000: Collecting 10 samples in estimated 5.5076 s (495 iterations)
+Benchmarking binary_edge_regression/binary_edge_insert/n=1000_e=3000: Analyzing
+binary_edge_regression/binary_edge_insert/n=1000_e=3000
+                        time:   [6.7749 ms 6.7991 ms 6.8305 ms]
+                        thrpt:  [439.21 Kelem/s 441.23 Kelem/s 442.81 Kelem/s]
+                 change:
+                        time:   [-2.7062% -2.2453% -1.6731%] (p = 0.00 < 0.05)
+                        thrpt:  [+1.7016% +2.2969% +2.7814%]
+                        Performance has improved.
+Found 3 outliers among 10 measurements (30.00%)
+  1 (10.00%) low mild
+  2 (20.00%) high severe
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=1000_e=3000
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=1000_e=3000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=1000_e=3000: Collecting 10 samples in estimated 5.6329 s (330 iterations)
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=1000_e=3000: Analyzing
+binary_edge_regression/hyperedge_2ary_insert/n=1000_e=3000
+                        time:   [12.641 ms 12.654 ms 12.666 ms]
+                        thrpt:  [236.86 Kelem/s 237.08 Kelem/s 237.32 Kelem/s]
+                 change:
+                        time:   [-1.8634% -1.7272% -1.5836%] (p = 0.00 < 0.05)
+                        thrpt:  [+1.6091% +1.7576% +1.8988%]
+                        Performance has improved.
+Benchmarking binary_edge_regression/binary_edge_lookup/n=1000_e=3000
+Benchmarking binary_edge_regression/binary_edge_lookup/n=1000_e=3000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/binary_edge_lookup/n=1000_e=3000: Collecting 10 samples in estimated 5.0000 s (194M iterations)
+Benchmarking binary_edge_regression/binary_edge_lookup/n=1000_e=3000: Analyzing
+binary_edge_regression/binary_edge_lookup/n=1000_e=3000
+                        time:   [25.621 ns 25.713 ns 25.806 ns]
+                        thrpt:  [38.750 Melem/s 38.891 Melem/s 39.030 Melem/s]
+                 change:
+                        time:   [-3.1676% -2.2591% -0.7890%] (p = 0.01 < 0.05)
+                        thrpt:  [+0.7952% +2.3113% +3.2712%]
+                        Change within noise threshold.
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=1000_e=3000
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=1000_e=3000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=1000_e=3000: Collecting 10 samples in estimated 5.0000 s (39M iterations)
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=1000_e=3000: Analyzing
+binary_edge_regression/hyperedge_2ary_lookup/n=1000_e=3000
+                        time:   [125.77 ns 128.27 ns 129.46 ns]
+                        thrpt:  [7.7241 Melem/s 7.7963 Melem/s 7.9511 Melem/s]
+                 change:
+                        time:   [-1.2612% -0.3869% +0.6382%] (p = 0.45 > 0.05)
+                        thrpt:  [-0.6342% +0.3884% +1.2773%]
+                        No change in performance detected.
+Benchmarking binary_edge_regression/binary_edge_insert/n=5000_e=15000
+Benchmarking binary_edge_regression/binary_edge_insert/n=5000_e=15000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/binary_edge_insert/n=5000_e=15000: Collecting 10 samples in estimated 8.1024 s (110 iterations)
+Benchmarking binary_edge_regression/binary_edge_insert/n=5000_e=15000: Analyzing
+binary_edge_regression/binary_edge_insert/n=5000_e=15000
+                        time:   [47.719 ms 47.795 ms 47.923 ms]
+                        thrpt:  [313.00 Kelem/s 313.84 Kelem/s 314.34 Kelem/s]
+                 change:
+                        time:   [-0.9967% -0.5769% -0.1591%] (p = 0.02 < 0.05)
+                        thrpt:  [+0.1593% +0.5802% +1.0067%]
+                        Change within noise threshold.
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=5000_e=15000
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=5000_e=15000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=5000_e=15000: Collecting 10 samples in estimated 5.4713 s (20 iterations)
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=5000_e=15000: Analyzing
+binary_edge_regression/hyperedge_2ary_insert/n=5000_e=15000
+                        time:   [72.274 ms 72.704 ms 73.028 ms]
+                        thrpt:  [205.40 Kelem/s 206.32 Kelem/s 207.54 Kelem/s]
+                 change:
+                        time:   [-4.2247% -3.5441% -2.8295%] (p = 0.00 < 0.05)
+                        thrpt:  [+2.9118% +3.6743% +4.4110%]
+                        Performance has improved.
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) low mild
+Benchmarking binary_edge_regression/binary_edge_lookup/n=5000_e=15000
+Benchmarking binary_edge_regression/binary_edge_lookup/n=5000_e=15000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/binary_edge_lookup/n=5000_e=15000: Collecting 10 samples in estimated 5.0000 s (194M iterations)
+Benchmarking binary_edge_regression/binary_edge_lookup/n=5000_e=15000: Analyzing
+binary_edge_regression/binary_edge_lookup/n=5000_e=15000
+                        time:   [23.889 ns 24.810 ns 25.277 ns]
+                        thrpt:  [39.562 Melem/s 40.307 Melem/s 41.860 Melem/s]
+                 change:
+                        time:   [-8.7937% -6.5105% -4.0441%] (p = 0.00 < 0.05)
+                        thrpt:  [+4.2146% +6.9639% +9.6416%]
+                        Performance has improved.
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=5000_e=15000
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=5000_e=15000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=5000_e=15000: Collecting 10 samples in estimated 5.0000 s (37M iterations)
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=5000_e=15000: Analyzing
+binary_edge_regression/hyperedge_2ary_lookup/n=5000_e=15000
+                        time:   [137.02 ns 137.17 ns 137.34 ns]
+                        thrpt:  [7.2813 Melem/s 7.2900 Melem/s 7.2983 Melem/s]
+                 change:
+                        time:   [-1.9663% -0.7115% +0.9586%] (p = 0.39 > 0.05)
+                        thrpt:  [-0.9495% +0.7166% +2.0058%]
+                        No change in performance detected.
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) low severe
+  1 (10.00%) low mild
+Benchmarking binary_edge_regression/binary_edge_insert/n=20000_e=60000
+Benchmarking binary_edge_regression/binary_edge_insert/n=20000_e=60000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/binary_edge_insert/n=20000_e=60000: Collecting 10 samples in estimated 6.8490 s (20 iterations)
+Benchmarking binary_edge_regression/binary_edge_insert/n=20000_e=60000: Analyzing
+binary_edge_regression/binary_edge_insert/n=20000_e=60000
+                        time:   [235.77 ms 244.26 ms 253.27 ms]
+                        thrpt:  [236.90 Kelem/s 245.63 Kelem/s 254.48 Kelem/s]
+                 change:
+                        time:   [+0.3678% +3.4898% +7.2520%] (p = 0.08 > 0.05)
+                        thrpt:  [-6.7617% -3.3721% -0.3664%]
+                        No change in performance detected.
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=20000_e=60000
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=20000_e=60000: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 35.9s.
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=20000_e=60000: Collecting 10 samples in estimated 35.932 s (10 iterations)
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=20000_e=60000: Analyzing
+binary_edge_regression/hyperedge_2ary_insert/n=20000_e=60000
+                        time:   [469.91 ms 476.77 ms 482.85 ms]
+                        thrpt:  [124.26 Kelem/s 125.85 Kelem/s 127.68 Kelem/s]
+                 change:
+                        time:   [-4.1182% -2.7488% -1.4471%] (p = 0.00 < 0.05)
+                        thrpt:  [+1.4684% +2.8265% +4.2951%]
+                        Performance has improved.
+Benchmarking binary_edge_regression/binary_edge_lookup/n=20000_e=60000
+Benchmarking binary_edge_regression/binary_edge_lookup/n=20000_e=60000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/binary_edge_lookup/n=20000_e=60000: Collecting 10 samples in estimated 5.0000 s (203M iterations)
+Benchmarking binary_edge_regression/binary_edge_lookup/n=20000_e=60000: Analyzing
+binary_edge_regression/binary_edge_lookup/n=20000_e=60000
+                        time:   [25.050 ns 25.393 ns 25.749 ns]
+                        thrpt:  [38.837 Melem/s 39.381 Melem/s 39.920 Melem/s]
+                 change:
+                        time:   [-6.4316% -3.6127% -0.7662%] (p = 0.02 < 0.05)
+                        thrpt:  [+0.7721% +3.7481% +6.8736%]
+                        Change within noise threshold.
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=20000_e=60000
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=20000_e=60000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=20000_e=60000: Collecting 10 samples in estimated 5.0000 s (28M iterations)
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=20000_e=60000: Analyzing
+binary_edge_regression/hyperedge_2ary_lookup/n=20000_e=60000
+                        time:   [179.70 ns 181.49 ns 184.55 ns]
+                        thrpt:  [5.4186 Melem/s 5.5098 Melem/s 5.5648 Melem/s]
+                 change:
+                        time:   [+1.7722% +4.1543% +7.2149%] (p = 0.00 < 0.05)
+                        thrpt:  [-6.7294% -3.9886% -1.7414%]
+                        Performance has regressed.
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) low mild
+  1 (10.00%) high severe
+Benchmarking binary_edge_regression/binary_edge_insert/n=100000_e=300000
+Benchmarking binary_edge_regression/binary_edge_insert/n=100000_e=300000: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 24.2s.
+Benchmarking binary_edge_regression/binary_edge_insert/n=100000_e=300000: Collecting 10 samples in estimated 24.179 s (10 iterations)
+Benchmarking binary_edge_regression/binary_edge_insert/n=100000_e=300000: Analyzing
+binary_edge_regression/binary_edge_insert/n=100000_e=300000
+                        time:   [1.8156 s 1.8298 s 1.8442 s]
+                        thrpt:  [162.68 Kelem/s 163.96 Kelem/s 165.23 Kelem/s]
+                 change:
+                        time:   [-1.8406% -0.6537% +0.6365%] (p = 0.33 > 0.05)
+                        thrpt:  [-0.6325% +0.6580% +1.8751%]
+                        No change in performance detected.
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) low mild
+  1 (10.00%) high mild
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=100000_e=300000
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=100000_e=300000: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 95.3s.
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=100000_e=300000: Collecting 10 samples in estimated 95.293 s (10 iterations)
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=100000_e=300000: Analyzing
+binary_edge_regression/hyperedge_2ary_insert/n=100000_e=300000
+                        time:   [6.2161 s 6.2597 s 6.2927 s]
+                        thrpt:  [47.674 Kelem/s 47.926 Kelem/s 48.262 Kelem/s]
+                 change:
+                        time:   [-1.1651% -0.3378% +0.4456%] (p = 0.46 > 0.05)
+                        thrpt:  [-0.4436% +0.3389% +1.1788%]
+                        No change in performance detected.
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) low mild
+Benchmarking binary_edge_regression/binary_edge_lookup/n=100000_e=300000
+Benchmarking binary_edge_regression/binary_edge_lookup/n=100000_e=300000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/binary_edge_lookup/n=100000_e=300000: Collecting 10 samples in estimated 5.0000 s (193M iterations)
+Benchmarking binary_edge_regression/binary_edge_lookup/n=100000_e=300000: Analyzing
+binary_edge_regression/binary_edge_lookup/n=100000_e=300000
+                        time:   [24.654 ns 25.225 ns 25.543 ns]
+                        thrpt:  [39.149 Melem/s 39.643 Melem/s 40.562 Melem/s]
+                 change:
+                        time:   [-3.7478% -1.4279% +0.7188%] (p = 0.25 > 0.05)
+                        thrpt:  [-0.7136% +1.4486% +3.8938%]
+                        No change in performance detected.
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) low mild
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=100000_e=300000
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=100000_e=300000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=100000_e=300000: Collecting 10 samples in estimated 5.0000 s (69M iterations)
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=100000_e=300000: Analyzing
+binary_edge_regression/hyperedge_2ary_lookup/n=100000_e=300000
+                        time:   [69.992 ns 70.207 ns 70.698 ns]
+                        thrpt:  [14.145 Melem/s 14.244 Melem/s 14.287 Melem/s]
+                 change:
+                        time:   [-6.5043% -5.8795% -5.2165%] (p = 0.00 < 0.05)
+                        thrpt:  [+5.5036% +6.2468% +6.9567%]
+                        Performance has improved.
+
+
+##### Lauf 3/3
+    Finished `bench` profile [optimized] target(s) in 0.24s
+     Running benches/binary_edge_regression.rs (target/release/deps/binary_edge_regression-eccdb84c64afbbfe)
+Gnuplot not found, using plotters backend
+Benchmarking binary_edge_regression/binary_edge_insert/n=1000_e=3000
+Benchmarking binary_edge_regression/binary_edge_insert/n=1000_e=3000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/binary_edge_insert/n=1000_e=3000: Collecting 10 samples in estimated 5.4769 s (495 iterations)
+Benchmarking binary_edge_regression/binary_edge_insert/n=1000_e=3000: Analyzing
+binary_edge_regression/binary_edge_insert/n=1000_e=3000
+                        time:   [6.7903 ms 6.8524 ms 6.9069 ms]
+                        thrpt:  [434.35 Kelem/s 437.80 Kelem/s 441.81 Kelem/s]
+                 change:
+                        time:   [+0.0033% +0.5943% +1.1653%] (p = 0.09 > 0.05)
+                        thrpt:  [-1.1518% -0.5908% -0.0033%]
+                        No change in performance detected.
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=1000_e=3000
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=1000_e=3000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=1000_e=3000: Collecting 10 samples in estimated 5.5665 s (330 iterations)
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=1000_e=3000: Analyzing
+binary_edge_regression/hyperedge_2ary_insert/n=1000_e=3000
+                        time:   [12.600 ms 12.636 ms 12.677 ms]
+                        thrpt:  [236.64 Kelem/s 237.42 Kelem/s 238.10 Kelem/s]
+                 change:
+                        time:   [-0.7130% -0.3462% +0.0481%] (p = 0.09 > 0.05)
+                        thrpt:  [-0.0481% +0.3474% +0.7181%]
+                        No change in performance detected.
+Benchmarking binary_edge_regression/binary_edge_lookup/n=1000_e=3000
+Benchmarking binary_edge_regression/binary_edge_lookup/n=1000_e=3000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/binary_edge_lookup/n=1000_e=3000: Collecting 10 samples in estimated 5.0000 s (65M iterations)
+Benchmarking binary_edge_regression/binary_edge_lookup/n=1000_e=3000: Analyzing
+binary_edge_regression/binary_edge_lookup/n=1000_e=3000
+                        time:   [24.612 ns 24.775 ns 24.865 ns]
+                        thrpt:  [40.217 Melem/s 40.364 Melem/s 40.631 Melem/s]
+                 change:
+                        time:   [-5.0818% -4.4651% -3.8626%] (p = 0.00 < 0.05)
+                        thrpt:  [+4.0178% +4.6738% +5.3539%]
+                        Performance has improved.
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=1000_e=3000
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=1000_e=3000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=1000_e=3000: Collecting 10 samples in estimated 5.0000 s (40M iterations)
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=1000_e=3000: Analyzing
+binary_edge_regression/hyperedge_2ary_lookup/n=1000_e=3000
+                        time:   [127.79 ns 129.12 ns 129.65 ns]
+                        thrpt:  [7.7133 Melem/s 7.7448 Melem/s 7.8256 Melem/s]
+                 change:
+                        time:   [-1.0509% +0.4259% +1.8296%] (p = 0.58 > 0.05)
+                        thrpt:  [-1.7967% -0.4241% +1.0620%]
+                        No change in performance detected.
+Benchmarking binary_edge_regression/binary_edge_insert/n=5000_e=15000
+Benchmarking binary_edge_regression/binary_edge_insert/n=5000_e=15000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/binary_edge_insert/n=5000_e=15000: Collecting 10 samples in estimated 8.0055 s (110 iterations)
+Benchmarking binary_edge_regression/binary_edge_insert/n=5000_e=15000: Analyzing
+binary_edge_regression/binary_edge_insert/n=5000_e=15000
+                        time:   [47.753 ms 47.850 ms 48.071 ms]
+                        thrpt:  [312.04 Kelem/s 313.48 Kelem/s 314.12 Kelem/s]
+                 change:
+                        time:   [-0.1974% +0.7052% +2.0086%] (p = 0.29 > 0.05)
+                        thrpt:  [-1.9690% -0.7003% +0.1978%]
+                        No change in performance detected.
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high severe
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=5000_e=15000
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=5000_e=15000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=5000_e=15000: Collecting 10 samples in estimated 5.5127 s (20 iterations)
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=5000_e=15000: Analyzing
+binary_edge_regression/hyperedge_2ary_insert/n=5000_e=15000
+                        time:   [71.552 ms 72.584 ms 73.508 ms]
+                        thrpt:  [204.06 Kelem/s 206.66 Kelem/s 209.64 Kelem/s]
+                 change:
+                        time:   [-1.6703% -0.1639% +1.2690%] (p = 0.84 > 0.05)
+                        thrpt:  [-1.2531% +0.1642% +1.6986%]
+                        No change in performance detected.
+Benchmarking binary_edge_regression/binary_edge_lookup/n=5000_e=15000
+Benchmarking binary_edge_regression/binary_edge_lookup/n=5000_e=15000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/binary_edge_lookup/n=5000_e=15000: Collecting 10 samples in estimated 5.0000 s (199M iterations)
+Benchmarking binary_edge_regression/binary_edge_lookup/n=5000_e=15000: Analyzing
+binary_edge_regression/binary_edge_lookup/n=5000_e=15000
+                        time:   [24.296 ns 24.944 ns 25.432 ns]
+                        thrpt:  [39.320 Melem/s 40.090 Melem/s 41.159 Melem/s]
+                 change:
+                        time:   [+1.5092% +4.4382% +7.2720%] (p = 0.01 < 0.05)
+                        thrpt:  [-6.7790% -4.2496% -1.4868%]
+                        Performance has regressed.
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) low severe
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=5000_e=15000
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=5000_e=15000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=5000_e=15000: Collecting 10 samples in estimated 5.0000 s (17M iterations)
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=5000_e=15000: Analyzing
+binary_edge_regression/hyperedge_2ary_lookup/n=5000_e=15000
+                        time:   [132.74 ns 142.51 ns 172.15 ns]
+                        thrpt:  [5.8088 Melem/s 7.0170 Melem/s 7.5338 Melem/s]
+                 change:
+                        time:   [-4.8672% +111.64% +276.72%] (p = 0.21 > 0.05)
+                        thrpt:  [-73.455% -52.750% +5.1163%]
+                        No change in performance detected.
+Found 3 outliers among 10 measurements (30.00%)
+  1 (10.00%) low severe
+  2 (20.00%) high severe
+Benchmarking binary_edge_regression/binary_edge_insert/n=20000_e=60000
+Benchmarking binary_edge_regression/binary_edge_insert/n=20000_e=60000: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 5.2s.
+Benchmarking binary_edge_regression/binary_edge_insert/n=20000_e=60000: Collecting 10 samples in estimated 5.1740 s (10 iterations)
+Benchmarking binary_edge_regression/binary_edge_insert/n=20000_e=60000: Analyzing
+binary_edge_regression/binary_edge_insert/n=20000_e=60000
+                        time:   [224.53 ms 224.87 ms 225.23 ms]
+                        thrpt:  [266.39 Kelem/s 266.82 Kelem/s 267.23 Kelem/s]
+                 change:
+                        time:   [-11.177% -7.9385% -4.6578%] (p = 0.00 < 0.05)
+                        thrpt:  [+4.8854% +8.6230% +12.584%]
+                        Performance has improved.
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=20000_e=60000
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=20000_e=60000: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 5.9s.
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=20000_e=60000: Collecting 10 samples in estimated 5.9109 s (10 iterations)
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=20000_e=60000: Analyzing
+binary_edge_regression/hyperedge_2ary_insert/n=20000_e=60000
+                        time:   [483.65 ms 485.06 ms 486.39 ms]
+                        thrpt:  [123.36 Kelem/s 123.70 Kelem/s 124.06 Kelem/s]
+                 change:
+                        time:   [+0.4353% +1.7379% +3.2428%] (p = 0.02 < 0.05)
+                        thrpt:  [-3.1410% -1.7082% -0.4334%]
+                        Change within noise threshold.
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) low mild
+Benchmarking binary_edge_regression/binary_edge_lookup/n=20000_e=60000
+Benchmarking binary_edge_regression/binary_edge_lookup/n=20000_e=60000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/binary_edge_lookup/n=20000_e=60000: Collecting 10 samples in estimated 5.0000 s (202M iterations)
+Benchmarking binary_edge_regression/binary_edge_lookup/n=20000_e=60000: Analyzing
+binary_edge_regression/binary_edge_lookup/n=20000_e=60000
+                        time:   [24.680 ns 24.896 ns 25.056 ns]
+                        thrpt:  [39.910 Melem/s 40.167 Melem/s 40.519 Melem/s]
+                 change:
+                        time:   [-2.0742% +0.7865% +4.0382%] (p = 0.65 > 0.05)
+                        thrpt:  [-3.8814% -0.7803% +2.1181%]
+                        No change in performance detected.
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) low severe
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=20000_e=60000
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=20000_e=60000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=20000_e=60000: Collecting 10 samples in estimated 5.0000 s (28M iterations)
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=20000_e=60000: Analyzing
+binary_edge_regression/hyperedge_2ary_lookup/n=20000_e=60000
+                        time:   [173.21 ns 173.37 ns 173.63 ns]
+                        thrpt:  [5.7594 Melem/s 5.7679 Melem/s 5.7734 Melem/s]
+                 change:
+                        time:   [-4.8064% -3.9221% -3.3774%] (p = 0.00 < 0.05)
+                        thrpt:  [+3.4955% +4.0822% +5.0491%]
+                        Performance has improved.
+Benchmarking binary_edge_regression/binary_edge_insert/n=100000_e=300000
+Benchmarking binary_edge_regression/binary_edge_insert/n=100000_e=300000: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 24.3s.
+Benchmarking binary_edge_regression/binary_edge_insert/n=100000_e=300000: Collecting 10 samples in estimated 24.322 s (10 iterations)
+Benchmarking binary_edge_regression/binary_edge_insert/n=100000_e=300000: Analyzing
+binary_edge_regression/binary_edge_insert/n=100000_e=300000
+                        time:   [1.7978 s 1.8183 s 1.8375 s]
+                        thrpt:  [163.27 Kelem/s 164.99 Kelem/s 166.87 Kelem/s]
+                 change:
+                        time:   [-1.9959% -0.6282% +0.7045%] (p = 0.40 > 0.05)
+                        thrpt:  [-0.6996% +0.6322% +2.0365%]
+                        No change in performance detected.
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=100000_e=300000
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=100000_e=300000: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 100.2s.
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=100000_e=300000: Collecting 10 samples in estimated 100.21 s (10 iterations)
+Benchmarking binary_edge_regression/hyperedge_2ary_insert/n=100000_e=300000: Analyzing
+binary_edge_regression/hyperedge_2ary_insert/n=100000_e=300000
+                        time:   [6.2086 s 6.2310 s 6.2541 s]
+                        thrpt:  [47.969 Kelem/s 48.146 Kelem/s 48.320 Kelem/s]
+                 change:
+                        time:   [-1.1369% -0.4573% +0.2981%] (p = 0.26 > 0.05)
+                        thrpt:  [-0.2972% +0.4594% +1.1500%]
+                        No change in performance detected.
+Benchmarking binary_edge_regression/binary_edge_lookup/n=100000_e=300000
+Benchmarking binary_edge_regression/binary_edge_lookup/n=100000_e=300000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/binary_edge_lookup/n=100000_e=300000: Collecting 10 samples in estimated 5.0000 s (196M iterations)
+Benchmarking binary_edge_regression/binary_edge_lookup/n=100000_e=300000: Analyzing
+binary_edge_regression/binary_edge_lookup/n=100000_e=300000
+                        time:   [25.300 ns 25.511 ns 25.592 ns]
+                        thrpt:  [39.075 Melem/s 39.199 Melem/s 39.526 Melem/s]
+                 change:
+                        time:   [-2.6126% -0.2173% +2.2545%] (p = 0.87 > 0.05)
+                        thrpt:  [-2.2048% +0.2178% +2.6827%]
+                        No change in performance detected.
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=100000_e=300000
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=100000_e=300000: Warming up for 3.0000 s
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=100000_e=300000: Collecting 10 samples in estimated 5.0000 s (70M iterations)
+Benchmarking binary_edge_regression/hyperedge_2ary_lookup/n=100000_e=300000: Analyzing
+binary_edge_regression/hyperedge_2ary_lookup/n=100000_e=300000
+                        time:   [70.665 ns 71.160 ns 72.229 ns]
+                        thrpt:  [13.845 Melem/s 14.053 Melem/s 14.151 Melem/s]
+                 change:
+                        time:   [+1.1422% +2.9740% +4.7225%] (p = 0.01 < 0.05)
+                        thrpt:  [-4.5096% -2.8881% -1.1293%]
+                        Performance has regressed.
+

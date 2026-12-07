@@ -1,0 +1,24 @@
+$ cargo doc --workspace --no-deps --locked
+# cwd=/home/freddy/Projekte/contextra
+# env+={'RUSTDOCFLAGS': '-D warnings'}
+# wiederholungen=1
+
+    Checking contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+ Documenting contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+ Documenting contextra-mcp v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-mcp)
+ Documenting contextra-cli v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-cli)
+ Documenting contextra-arch-tests v0.1.0 (/home/freddy/Projekte/contextra/tests/arch)
+ Documenting contextra-infer-http v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-infer-http)
+ Documenting contextra-gui v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-gui)
+ Documenting contextra-e2e v0.1.0 (/home/freddy/Projekte/contextra/tests/e2e)
+ Documenting contextra v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra)
+error: unresolved link to `ContextraError::LockConflict`
+   --> crates/contextra/src/lib.rs:121:9
+    |
+121 | /// - [`ContextraError::LockConflict`]: Ein anderer Prozess hält bereits die Datenbanksperre.
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the enum `ContextraError` has no variant or associated item named `LockConflict`
+    |
+    = note: `-D rustdoc::broken-intra-doc-links` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(rustdoc::broken_intra_doc_links)]`
+
+error: could not document `contextra`

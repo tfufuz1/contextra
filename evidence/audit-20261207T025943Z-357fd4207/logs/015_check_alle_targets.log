@@ -1,0 +1,22 @@
+$ cargo check --workspace --all-targets --locked --keep-going
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+    Checking contextra-simd v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-simd)
+    Checking contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+    Checking contextra-gui v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-gui)
+    Checking contextra v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra)
+    Checking contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+    Checking contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto)
+    Checking contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine)
+    Checking contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store)
+    Checking contextra-rank v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-rank)
+    Checking contextra-checkpoint v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-checkpoint)
+    Checking contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text)
+    Checking contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph)
+    Checking contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit)
+    Checking contextra-sys v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sys)
+    Checking contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+    Checking contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 06s

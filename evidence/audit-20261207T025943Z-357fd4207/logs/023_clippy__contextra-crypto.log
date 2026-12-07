@@ -1,0 +1,13 @@
+$ cargo clippy -p contextra-crypto --no-deps --all-targets --locked -- -D warnings
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+    Checking contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+    Checking contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+    Checking tracing-subscriber v0.3.23
+    Checking criterion v0.5.1
+    Checking loom v0.7.2
+    Checking contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit)
+    Checking contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 10.49s

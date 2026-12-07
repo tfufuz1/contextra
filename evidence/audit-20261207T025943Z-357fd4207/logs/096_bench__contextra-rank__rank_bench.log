@@ -1,0 +1,421 @@
+$ cargo bench -p contextra-rank --bench rank_bench --locked --
+# cwd=/home/freddy/Projekte/contextra
+# env+={'CRITERION_HOME': '/home/freddy/Projekte/contextra/evidence/audit-20261207T025943Z-357fd4207/criterion'}
+# wiederholungen=3
+
+
+##### Lauf 1/3
+   Compiling tokio v1.54.1
+   Compiling criterion v0.5.1
+   Compiling contextra-rank v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-rank)
+    Finished `bench` profile [optimized] target(s) in 58.63s
+     Running benches/rank_bench.rs (target/release/deps/rank_bench-a6d81b92d6490bde)
+Gnuplot not found, using plotters backend
+Benchmarking rank_fusion/rrf_fuse/2lists_100docs
+Benchmarking rank_fusion/rrf_fuse/2lists_100docs: Warming up for 3.0000 s
+Benchmarking rank_fusion/rrf_fuse/2lists_100docs: Collecting 100 samples in estimated 5.2947 s (25k iterations)
+Benchmarking rank_fusion/rrf_fuse/2lists_100docs: Analyzing
+rank_fusion/rrf_fuse/2lists_100docs
+                        time:   [49.527 µs 49.830 µs 50.076 µs]
+Found 17 outliers among 100 measurements (17.00%)
+  9 (9.00%) low severe
+  5 (5.00%) low mild
+  1 (1.00%) high mild
+  2 (2.00%) high severe
+Benchmarking rank_fusion/reciprocal_rank_fusion_2x100
+Benchmarking rank_fusion/reciprocal_rank_fusion_2x100: Warming up for 3.0000 s
+Benchmarking rank_fusion/reciprocal_rank_fusion_2x100: Collecting 100 samples in estimated 5.1392 s (101k iterations)
+Benchmarking rank_fusion/reciprocal_rank_fusion_2x100: Analyzing
+rank_fusion/reciprocal_rank_fusion_2x100
+                        time:   [63.070 µs 75.296 µs 91.168 µs]
+Found 20 outliers among 100 measurements (20.00%)
+  3 (3.00%) low mild
+  17 (17.00%) high severe
+Benchmarking rank_fusion/weighted_reciprocal_rank_fusion_2x100
+Benchmarking rank_fusion/weighted_reciprocal_rank_fusion_2x100: Warming up for 3.0000 s
+Benchmarking rank_fusion/weighted_reciprocal_rank_fusion_2x100: Collecting 100 samples in estimated 5.3488 s (66k iterations)
+Benchmarking rank_fusion/weighted_reciprocal_rank_fusion_2x100: Analyzing
+rank_fusion/weighted_reciprocal_rank_fusion_2x100
+                        time:   [79.098 µs 80.214 µs 81.279 µs]
+Found 13 outliers among 100 measurements (13.00%)
+  9 (9.00%) low severe
+  1 (1.00%) high mild
+  3 (3.00%) high severe
+Benchmarking rank_fusion/rrf_fuse/2lists_1000docs
+Benchmarking rank_fusion/rrf_fuse/2lists_1000docs: Warming up for 3.0000 s
+Benchmarking rank_fusion/rrf_fuse/2lists_1000docs: Collecting 100 samples in estimated 5.4462 s (10k iterations)
+Benchmarking rank_fusion/rrf_fuse/2lists_1000docs: Analyzing
+rank_fusion/rrf_fuse/2lists_1000docs
+                        time:   [536.93 µs 537.31 µs 537.70 µs]
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking rank_fusion/rrf_fuse/2lists_10000docs
+Benchmarking rank_fusion/rrf_fuse/2lists_10000docs: Warming up for 3.0000 s
+Benchmarking rank_fusion/rrf_fuse/2lists_10000docs: Collecting 100 samples in estimated 5.9830 s (500 iterations)
+Benchmarking rank_fusion/rrf_fuse/2lists_10000docs: Analyzing
+rank_fusion/rrf_fuse/2lists_10000docs
+                        time:   [11.847 ms 11.950 ms 12.065 ms]
+Found 16 outliers among 100 measurements (16.00%)
+  5 (5.00%) low severe
+  7 (7.00%) low mild
+  1 (1.00%) high mild
+  3 (3.00%) high severe
+Benchmarking rank_fusion/rrf_fuse/4lists_100docs
+Benchmarking rank_fusion/rrf_fuse/4lists_100docs: Warming up for 3.0000 s
+Benchmarking rank_fusion/rrf_fuse/4lists_100docs: Collecting 100 samples in estimated 6.2033 s (15k iterations)
+Benchmarking rank_fusion/rrf_fuse/4lists_100docs: Analyzing
+rank_fusion/rrf_fuse/4lists_100docs
+                        time:   [77.107 µs 77.304 µs 77.466 µs]
+Benchmarking rank_fusion/rrf_fuse/4lists_1000docs
+Benchmarking rank_fusion/rrf_fuse/4lists_1000docs: Warming up for 3.0000 s
+Benchmarking rank_fusion/rrf_fuse/4lists_1000docs: Collecting 100 samples in estimated 7.6309 s (10k iterations)
+Benchmarking rank_fusion/rrf_fuse/4lists_1000docs: Analyzing
+rank_fusion/rrf_fuse/4lists_1000docs
+                        time:   [743.34 µs 743.86 µs 744.42 µs]
+Found 3 outliers among 100 measurements (3.00%)
+  3 (3.00%) high mild
+Benchmarking rank_fusion/rrf_fuse/4lists_10000docs
+Benchmarking rank_fusion/rrf_fuse/4lists_10000docs: Warming up for 3.0000 s
+Benchmarking rank_fusion/rrf_fuse/4lists_10000docs: Collecting 100 samples in estimated 5.9042 s (400 iterations)
+Benchmarking rank_fusion/rrf_fuse/4lists_10000docs: Analyzing
+rank_fusion/rrf_fuse/4lists_10000docs
+                        time:   [14.485 ms 14.529 ms 14.605 ms]
+Found 4 outliers among 100 measurements (4.00%)
+  1 (1.00%) low severe
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+  1 (1.00%) high severe
+Benchmarking rank_fusion/rrf_fuse/8lists_100docs
+Benchmarking rank_fusion/rrf_fuse/8lists_100docs: Warming up for 3.0000 s
+Benchmarking rank_fusion/rrf_fuse/8lists_100docs: Collecting 100 samples in estimated 5.8904 s (25k iterations)
+Benchmarking rank_fusion/rrf_fuse/8lists_100docs: Analyzing
+rank_fusion/rrf_fuse/8lists_100docs
+                        time:   [123.05 µs 123.21 µs 123.37 µs]
+Benchmarking rank_fusion/rrf_fuse/8lists_1000docs
+Benchmarking rank_fusion/rrf_fuse/8lists_1000docs: Warming up for 3.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 6.1s, enable flat sampling, or reduce sample count to 60.
+Benchmarking rank_fusion/rrf_fuse/8lists_1000docs: Collecting 100 samples in estimated 6.0881 s (5050 iterations)
+Benchmarking rank_fusion/rrf_fuse/8lists_1000docs: Analyzing
+rank_fusion/rrf_fuse/8lists_1000docs
+                        time:   [1.1651 ms 1.1755 ms 1.1862 ms]
+Found 13 outliers among 100 measurements (13.00%)
+  11 (11.00%) low severe
+  2 (2.00%) high mild
+Benchmarking rank_fusion/rrf_fuse/8lists_10000docs
+Benchmarking rank_fusion/rrf_fuse/8lists_10000docs: Warming up for 3.0000 s
+Benchmarking rank_fusion/rrf_fuse/8lists_10000docs: Collecting 100 samples in estimated 6.5499 s (300 iterations)
+Benchmarking rank_fusion/rrf_fuse/8lists_10000docs: Analyzing
+rank_fusion/rrf_fuse/8lists_10000docs
+                        time:   [22.019 ms 22.064 ms 22.110 ms]
+Found 5 outliers among 100 measurements (5.00%)
+  1 (1.00%) low mild
+  4 (4.00%) high mild
+
+Benchmarking rank_calibration/isotonic_lookup
+Benchmarking rank_calibration/isotonic_lookup: Warming up for 3.0000 s
+Benchmarking rank_calibration/isotonic_lookup: Collecting 100 samples in estimated 5.0000 s (1.3B iterations)
+Benchmarking rank_calibration/isotonic_lookup: Analyzing
+rank_calibration/isotonic_lookup
+                        time:   [3.8478 ns 3.8743 ns 3.8966 ns]
+Found 9 outliers among 100 measurements (9.00%)
+  3 (3.00%) low severe
+  1 (1.00%) low mild
+  4 (4.00%) high mild
+  1 (1.00%) high severe
+Benchmarking rank_calibration/calibrate_score_isotonic
+Benchmarking rank_calibration/calibrate_score_isotonic: Warming up for 3.0000 s
+Benchmarking rank_calibration/calibrate_score_isotonic: Collecting 100 samples in estimated 5.0000 s (34M iterations)
+Benchmarking rank_calibration/calibrate_score_isotonic: Analyzing
+rank_calibration/calibrate_score_isotonic
+                        time:   [145.98 ns 146.13 ns 146.30 ns]
+
+
+##### Lauf 2/3
+    Finished `bench` profile [optimized] target(s) in 0.24s
+     Running benches/rank_bench.rs (target/release/deps/rank_bench-a6d81b92d6490bde)
+Gnuplot not found, using plotters backend
+Benchmarking rank_fusion/rrf_fuse/2lists_100docs
+Benchmarking rank_fusion/rrf_fuse/2lists_100docs: Warming up for 3.0000 s
+Benchmarking rank_fusion/rrf_fuse/2lists_100docs: Collecting 100 samples in estimated 5.2247 s (96k iterations)
+Benchmarking rank_fusion/rrf_fuse/2lists_100docs: Analyzing
+rank_fusion/rrf_fuse/2lists_100docs
+                        time:   [52.292 µs 52.324 µs 52.358 µs]
+                        change: [+5.2405% +6.1566% +7.1188%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) high mild
+Benchmarking rank_fusion/reciprocal_rank_fusion_2x100
+Benchmarking rank_fusion/reciprocal_rank_fusion_2x100: Warming up for 3.0000 s
+Benchmarking rank_fusion/reciprocal_rank_fusion_2x100: Collecting 100 samples in estimated 5.1683 s (101k iterations)
+Benchmarking rank_fusion/reciprocal_rank_fusion_2x100: Analyzing
+rank_fusion/reciprocal_rank_fusion_2x100
+                        time:   [50.372 µs 50.411 µs 50.453 µs]
+                        change: [-60.744% -51.288% -37.376%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Found 2 outliers among 100 measurements (2.00%)
+  1 (1.00%) high mild
+  1 (1.00%) high severe
+Benchmarking rank_fusion/weighted_reciprocal_rank_fusion_2x100
+Benchmarking rank_fusion/weighted_reciprocal_rank_fusion_2x100: Warming up for 3.0000 s
+Benchmarking rank_fusion/weighted_reciprocal_rank_fusion_2x100: Collecting 100 samples in estimated 5.0731 s (61k iterations)
+Benchmarking rank_fusion/weighted_reciprocal_rank_fusion_2x100: Analyzing
+rank_fusion/weighted_reciprocal_rank_fusion_2x100
+                        time:   [83.643 µs 83.707 µs 83.782 µs]
+                        change: [+2.7535% +3.3545% +4.0496%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) high severe
+Benchmarking rank_fusion/rrf_fuse/2lists_1000docs
+Benchmarking rank_fusion/rrf_fuse/2lists_1000docs: Warming up for 3.0000 s
+Benchmarking rank_fusion/rrf_fuse/2lists_1000docs: Collecting 100 samples in estimated 5.5330 s (10k iterations)
+Benchmarking rank_fusion/rrf_fuse/2lists_1000docs: Analyzing
+rank_fusion/rrf_fuse/2lists_1000docs
+                        time:   [539.04 µs 540.54 µs 541.49 µs]
+                        change: [+0.6978% +0.8283% +0.9734%] (p = 0.00 < 0.05)
+                        Change within noise threshold.
+Found 3 outliers among 100 measurements (3.00%)
+  1 (1.00%) low severe
+  2 (2.00%) high mild
+Benchmarking rank_fusion/rrf_fuse/2lists_10000docs
+Benchmarking rank_fusion/rrf_fuse/2lists_10000docs: Warming up for 3.0000 s
+Benchmarking rank_fusion/rrf_fuse/2lists_10000docs: Collecting 100 samples in estimated 5.8110 s (500 iterations)
+Benchmarking rank_fusion/rrf_fuse/2lists_10000docs: Analyzing
+rank_fusion/rrf_fuse/2lists_10000docs
+                        time:   [11.851 ms 11.913 ms 11.988 ms]
+                        change: [-1.4012% -0.3106% +0.7453%] (p = 0.58 > 0.05)
+                        No change in performance detected.
+Found 10 outliers among 100 measurements (10.00%)
+  4 (4.00%) low severe
+  5 (5.00%) low mild
+  1 (1.00%) high severe
+Benchmarking rank_fusion/rrf_fuse/4lists_100docs
+Benchmarking rank_fusion/rrf_fuse/4lists_100docs: Warming up for 3.0000 s
+Benchmarking rank_fusion/rrf_fuse/4lists_100docs: Collecting 100 samples in estimated 5.9506 s (25k iterations)
+Benchmarking rank_fusion/rrf_fuse/4lists_100docs: Analyzing
+rank_fusion/rrf_fuse/4lists_100docs
+                        time:   [77.274 µs 77.412 µs 77.534 µs]
+                        change: [+0.3953% +1.0466% +1.6907%] (p = 0.00 < 0.05)
+                        Change within noise threshold.
+Benchmarking rank_fusion/rrf_fuse/4lists_1000docs
+Benchmarking rank_fusion/rrf_fuse/4lists_1000docs: Warming up for 3.0000 s
+Benchmarking rank_fusion/rrf_fuse/4lists_1000docs: Collecting 100 samples in estimated 7.4695 s (10k iterations)
+Benchmarking rank_fusion/rrf_fuse/4lists_1000docs: Analyzing
+rank_fusion/rrf_fuse/4lists_1000docs
+                        time:   [740.22 µs 740.73 µs 741.29 µs]
+                        change: [-0.5487% -0.4295% -0.3024%] (p = 0.00 < 0.05)
+                        Change within noise threshold.
+Found 3 outliers among 100 measurements (3.00%)
+  2 (2.00%) high mild
+  1 (1.00%) high severe
+Benchmarking rank_fusion/rrf_fuse/4lists_10000docs
+Benchmarking rank_fusion/rrf_fuse/4lists_10000docs: Warming up for 3.0000 s
+Benchmarking rank_fusion/rrf_fuse/4lists_10000docs: Collecting 100 samples in estimated 5.7062 s (400 iterations)
+Benchmarking rank_fusion/rrf_fuse/4lists_10000docs: Analyzing
+rank_fusion/rrf_fuse/4lists_10000docs
+                        time:   [14.438 ms 14.485 ms 14.533 ms]
+                        change: [-0.9266% -0.3044% +0.1884%] (p = 0.33 > 0.05)
+                        No change in performance detected.
+Found 5 outliers among 100 measurements (5.00%)
+  1 (1.00%) low severe
+  2 (2.00%) low mild
+  2 (2.00%) high severe
+Benchmarking rank_fusion/rrf_fuse/8lists_100docs
+Benchmarking rank_fusion/rrf_fuse/8lists_100docs: Warming up for 3.0000 s
+Benchmarking rank_fusion/rrf_fuse/8lists_100docs: Collecting 100 samples in estimated 5.8198 s (20k iterations)
+Benchmarking rank_fusion/rrf_fuse/8lists_100docs: Analyzing
+rank_fusion/rrf_fuse/8lists_100docs
+                        time:   [124.38 µs 124.59 µs 124.77 µs]
+                        change: [+0.4634% +0.7332% +1.0100%] (p = 0.00 < 0.05)
+                        Change within noise threshold.
+Benchmarking rank_fusion/rrf_fuse/8lists_1000docs
+Benchmarking rank_fusion/rrf_fuse/8lists_1000docs: Warming up for 3.0000 s
+Benchmarking rank_fusion/rrf_fuse/8lists_1000docs: Collecting 100 samples in estimated 5.0611 s (2500 iterations)
+Benchmarking rank_fusion/rrf_fuse/8lists_1000docs: Analyzing
+rank_fusion/rrf_fuse/8lists_1000docs
+                        time:   [1.1302 ms 1.1426 ms 1.1546 ms]
+                        change: [-5.1295% -3.9505% -2.8635%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Benchmarking rank_fusion/rrf_fuse/8lists_10000docs
+Benchmarking rank_fusion/rrf_fuse/8lists_10000docs: Warming up for 3.0000 s
+Benchmarking rank_fusion/rrf_fuse/8lists_10000docs: Collecting 100 samples in estimated 6.4913 s (300 iterations)
+Benchmarking rank_fusion/rrf_fuse/8lists_10000docs: Analyzing
+rank_fusion/rrf_fuse/8lists_10000docs
+                        time:   [22.157 ms 22.312 ms 22.505 ms]
+                        change: [+0.3942% +1.1245% +2.1154%] (p = 0.00 < 0.05)
+                        Change within noise threshold.
+Found 10 outliers among 100 measurements (10.00%)
+  3 (3.00%) low mild
+  3 (3.00%) high mild
+  4 (4.00%) high severe
+
+Benchmarking rank_calibration/isotonic_lookup
+Benchmarking rank_calibration/isotonic_lookup: Warming up for 3.0000 s
+Benchmarking rank_calibration/isotonic_lookup: Collecting 100 samples in estimated 5.0001 s (379M iterations)
+Benchmarking rank_calibration/isotonic_lookup: Analyzing
+rank_calibration/isotonic_lookup
+                        time:   [3.5436 ns 3.5578 ns 3.5751 ns]
+                        change: [+11.791% +43.384% +74.626%] (p = 0.01 < 0.05)
+                        Performance has regressed.
+Found 20 outliers among 100 measurements (20.00%)
+  6 (6.00%) low severe
+  2 (2.00%) low mild
+  12 (12.00%) high severe
+Benchmarking rank_calibration/calibrate_score_isotonic
+Benchmarking rank_calibration/calibrate_score_isotonic: Warming up for 3.0000 s
+Benchmarking rank_calibration/calibrate_score_isotonic: Collecting 100 samples in estimated 5.0007 s (34M iterations)
+Benchmarking rank_calibration/calibrate_score_isotonic: Analyzing
+rank_calibration/calibrate_score_isotonic
+                        time:   [142.96 ns 144.52 ns 145.93 ns]
+                        change: [-0.7812% -0.2806% +0.1283%] (p = 0.22 > 0.05)
+                        No change in performance detected.
+Found 8 outliers among 100 measurements (8.00%)
+  5 (5.00%) low severe
+  3 (3.00%) high mild
+
+
+##### Lauf 3/3
+    Finished `bench` profile [optimized] target(s) in 0.20s
+     Running benches/rank_bench.rs (target/release/deps/rank_bench-a6d81b92d6490bde)
+Gnuplot not found, using plotters backend
+Benchmarking rank_fusion/rrf_fuse/2lists_100docs
+Benchmarking rank_fusion/rrf_fuse/2lists_100docs: Warming up for 3.0000 s
+Benchmarking rank_fusion/rrf_fuse/2lists_100docs: Collecting 100 samples in estimated 5.0376 s (96k iterations)
+Benchmarking rank_fusion/rrf_fuse/2lists_100docs: Analyzing
+rank_fusion/rrf_fuse/2lists_100docs
+                        time:   [52.038 µs 52.070 µs 52.106 µs]
+                        change: [-0.5785% -0.4787% -0.3757%] (p = 0.00 < 0.05)
+                        Change within noise threshold.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking rank_fusion/reciprocal_rank_fusion_2x100
+Benchmarking rank_fusion/reciprocal_rank_fusion_2x100: Warming up for 3.0000 s
+Benchmarking rank_fusion/reciprocal_rank_fusion_2x100: Collecting 100 samples in estimated 5.0007 s (101k iterations)
+Benchmarking rank_fusion/reciprocal_rank_fusion_2x100: Analyzing
+rank_fusion/reciprocal_rank_fusion_2x100
+                        time:   [50.917 µs 50.960 µs 50.999 µs]
+                        change: [-0.8455% -0.2265% +0.4105%] (p = 0.53 > 0.05)
+                        No change in performance detected.
+Found 19 outliers among 100 measurements (19.00%)
+  15 (15.00%) low severe
+  2 (2.00%) low mild
+  2 (2.00%) high severe
+Benchmarking rank_fusion/weighted_reciprocal_rank_fusion_2x100
+Benchmarking rank_fusion/weighted_reciprocal_rank_fusion_2x100: Warming up for 3.0000 s
+Benchmarking rank_fusion/weighted_reciprocal_rank_fusion_2x100: Collecting 100 samples in estimated 5.2567 s (66k iterations)
+Benchmarking rank_fusion/weighted_reciprocal_rank_fusion_2x100: Analyzing
+rank_fusion/weighted_reciprocal_rank_fusion_2x100
+                        time:   [80.447 µs 81.046 µs 81.648 µs]
+                        change: [-4.5368% -4.2012% -3.7412%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Found 20 outliers among 100 measurements (20.00%)
+  1 (1.00%) low severe
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+  17 (17.00%) high severe
+Benchmarking rank_fusion/rrf_fuse/2lists_1000docs
+Benchmarking rank_fusion/rrf_fuse/2lists_1000docs: Warming up for 3.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 7.0s, enable flat sampling, or reduce sample count to 50.
+Benchmarking rank_fusion/rrf_fuse/2lists_1000docs: Collecting 100 samples in estimated 7.0273 s (5050 iterations)
+Benchmarking rank_fusion/rrf_fuse/2lists_1000docs: Analyzing
+rank_fusion/rrf_fuse/2lists_1000docs
+                        time:   [504.55 µs 510.39 µs 516.11 µs]
+                        change: [-9.7603% -8.8490% -7.8813%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Benchmarking rank_fusion/rrf_fuse/2lists_10000docs
+Benchmarking rank_fusion/rrf_fuse/2lists_10000docs: Warming up for 3.0000 s
+Benchmarking rank_fusion/rrf_fuse/2lists_10000docs: Collecting 100 samples in estimated 6.1422 s (500 iterations)
+Benchmarking rank_fusion/rrf_fuse/2lists_10000docs: Analyzing
+rank_fusion/rrf_fuse/2lists_10000docs
+                        time:   [11.857 ms 11.963 ms 12.082 ms]
+                        change: [-0.6985% +0.4211% +1.4844%] (p = 0.47 > 0.05)
+                        No change in performance detected.
+Found 11 outliers among 100 measurements (11.00%)
+  6 (6.00%) low mild
+  2 (2.00%) high mild
+  3 (3.00%) high severe
+Benchmarking rank_fusion/rrf_fuse/4lists_100docs
+Benchmarking rank_fusion/rrf_fuse/4lists_100docs: Warming up for 3.0000 s
+Benchmarking rank_fusion/rrf_fuse/4lists_100docs: Collecting 100 samples in estimated 5.2219 s (66k iterations)
+Benchmarking rank_fusion/rrf_fuse/4lists_100docs: Analyzing
+rank_fusion/rrf_fuse/4lists_100docs
+                        time:   [77.448 µs 78.201 µs 78.795 µs]
+                        change: [+0.0001% +1.1522% +2.3134%] (p = 0.05 > 0.05)
+                        No change in performance detected.
+Benchmarking rank_fusion/rrf_fuse/4lists_1000docs
+Benchmarking rank_fusion/rrf_fuse/4lists_1000docs: Warming up for 3.0000 s
+Benchmarking rank_fusion/rrf_fuse/4lists_1000docs: Collecting 100 samples in estimated 7.6681 s (10k iterations)
+Benchmarking rank_fusion/rrf_fuse/4lists_1000docs: Analyzing
+rank_fusion/rrf_fuse/4lists_1000docs
+                        time:   [745.99 µs 746.49 µs 747.04 µs]
+                        change: [+0.7360% +0.8633% +0.9827%] (p = 0.00 < 0.05)
+                        Change within noise threshold.
+Found 6 outliers among 100 measurements (6.00%)
+  6 (6.00%) high mild
+Benchmarking rank_fusion/rrf_fuse/4lists_10000docs
+Benchmarking rank_fusion/rrf_fuse/4lists_10000docs: Warming up for 3.0000 s
+Benchmarking rank_fusion/rrf_fuse/4lists_10000docs: Collecting 100 samples in estimated 5.7884 s (400 iterations)
+Benchmarking rank_fusion/rrf_fuse/4lists_10000docs: Analyzing
+rank_fusion/rrf_fuse/4lists_10000docs
+                        time:   [14.691 ms 14.762 ms 14.856 ms]
+                        change: [+1.3161% +1.9119% +2.6268%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 2 outliers among 100 measurements (2.00%)
+  1 (1.00%) low severe
+  1 (1.00%) high severe
+Benchmarking rank_fusion/rrf_fuse/8lists_100docs
+Benchmarking rank_fusion/rrf_fuse/8lists_100docs: Warming up for 3.0000 s
+Benchmarking rank_fusion/rrf_fuse/8lists_100docs: Collecting 100 samples in estimated 5.2467 s (40k iterations)
+Benchmarking rank_fusion/rrf_fuse/8lists_100docs: Analyzing
+rank_fusion/rrf_fuse/8lists_100docs
+                        time:   [127.70 µs 127.80 µs 127.91 µs]
+                        change: [+3.3719% +3.6203% +3.8679%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Benchmarking rank_fusion/rrf_fuse/8lists_1000docs
+Benchmarking rank_fusion/rrf_fuse/8lists_1000docs: Warming up for 3.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 6.2s, enable flat sampling, or reduce sample count to 60.
+Benchmarking rank_fusion/rrf_fuse/8lists_1000docs: Collecting 100 samples in estimated 6.1635 s (5050 iterations)
+Benchmarking rank_fusion/rrf_fuse/8lists_1000docs: Analyzing
+rank_fusion/rrf_fuse/8lists_1000docs
+                        time:   [1.2082 ms 1.2112 ms 1.2135 ms]
+                        change: [+2.7782% +4.0700% +5.3850%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) low mild
+Benchmarking rank_fusion/rrf_fuse/8lists_10000docs
+Benchmarking rank_fusion/rrf_fuse/8lists_10000docs: Warming up for 3.0000 s
+Benchmarking rank_fusion/rrf_fuse/8lists_10000docs: Collecting 100 samples in estimated 5.2720 s (200 iterations)
+Benchmarking rank_fusion/rrf_fuse/8lists_10000docs: Analyzing
+rank_fusion/rrf_fuse/8lists_10000docs
+                        time:   [34.401 ms 42.784 ms 52.166 ms]
+                        change: [+48.978% +91.751% +133.98%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 23 outliers among 100 measurements (23.00%)
+  4 (4.00%) low mild
+  19 (19.00%) high severe
+
+Benchmarking rank_calibration/isotonic_lookup
+Benchmarking rank_calibration/isotonic_lookup: Warming up for 3.0000 s
+Benchmarking rank_calibration/isotonic_lookup: Collecting 100 samples in estimated 5.0000 s (1.3B iterations)
+Benchmarking rank_calibration/isotonic_lookup: Analyzing
+rank_calibration/isotonic_lookup
+                        time:   [3.8035 ns 3.8496 ns 3.8892 ns]
+                        change: [-44.718% -30.804% -11.290%] (p = 0.01 < 0.05)
+                        Performance has improved.
+Found 14 outliers among 100 measurements (14.00%)
+  11 (11.00%) low severe
+  1 (1.00%) high mild
+  2 (2.00%) high severe
+Benchmarking rank_calibration/calibrate_score_isotonic
+Benchmarking rank_calibration/calibrate_score_isotonic: Warming up for 3.0000 s
+Benchmarking rank_calibration/calibrate_score_isotonic: Collecting 100 samples in estimated 5.0005 s (36M iterations)
+Benchmarking rank_calibration/calibrate_score_isotonic: Analyzing
+rank_calibration/calibrate_score_isotonic
+                        time:   [146.26 ns 146.40 ns 146.56 ns]
+                        change: [+0.6382% +1.4065% +2.2319%] (p = 0.00 < 0.05)
+                        Change within noise threshold.
+Found 11 outliers among 100 measurements (11.00%)
+  11 (11.00%) high severe
+

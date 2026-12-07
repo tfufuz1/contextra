@@ -1,0 +1,69 @@
+$ cargo nextest run -p contextra-ports --locked --no-fail-fast --retries 0 --color never --status-level pass --no-tests pass
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+   Compiling serde_json v1.0.151
+   Compiling tempfile v3.27.0
+   Compiling ahash v0.8.12
+   Compiling ppv-lite86 v0.2.21
+   Compiling rusty-fork v0.3.1
+   Compiling rand_chacha v0.9.0
+   Compiling contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+   Compiling proptest v1.11.0
+   Compiling contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 25.06s
+────────────
+ Nextest run ID 1cf0c5f5-d841-40ba-b56a-469e2999550b with nextest profile: default
+    Starting 49 tests across 2 binaries
+        PASS [   0.014s] ( 1/49) contextra-ports embedding::tests::test_context_segment_and_generate_with_context_default
+        PASS [   0.015s] ( 2/49) contextra-ports clock::tests::test_system_clock_now_unix_nanos
+        PASS [   0.015s] ( 3/49) contextra-ports dyn_safety::test_dyn_safety_compiles
+        PASS [   0.015s] ( 4/49) contextra-ports clock::tests::test_arc_dyn_clock
+        PASS [   0.016s] ( 5/49) contextra-ports conformance::tests::test_trait_conformance_compiles
+        PASS [   0.017s] ( 6/49) contextra-ports embedding::tests::test_embedding_error_display
+        PASS [   0.017s] ( 7/49) contextra-ports clock::tests::test_system_clock_monotonic_non_decreasing
+        PASS [   0.019s] ( 8/49) contextra-ports dyn_safety::test_ports_reexport_type_id_equality
+        PASS [   0.015s] ( 9/49) contextra-ports embedding::tests::test_generate_with_context_default_matches_concatenation
+        PASS [   0.016s] (10/49) contextra-ports graph::tests::test_graph_collection_mutation_mock
+        PASS [   0.016s] (11/49) contextra-ports embedding::tests::test_generate_with_context_empty_segments
+        PASS [   0.014s] (12/49) contextra-ports graph_index::tests::test_graph_index_defaults
+        PASS [   0.016s] (13/49) contextra-ports gate::tests::test_gate_decision_is_blocked
+        PASS [   0.016s] (14/49) contextra-ports graph::tests::test_graph_mutation_error_conversion
+        PASS [   0.016s] (15/49) contextra-ports graph_index::tests::test_csr_graph_capability
+        PASS [   0.016s] (16/49) contextra-ports id_gen::tests::test_arc_dyn_id_gen
+        PASS [   0.015s] (17/49) contextra-ports observer::tests::test_dyn_erasure_observer
+        PASS [   0.016s] (18/49) contextra-ports metrics::tests::test_in_memory_metrics_sink_histograms
+        PASS [   0.016s] (19/49) contextra-ports id_gen::tests::test_sequential_id_gen_monotonic
+        PASS [   0.016s] (20/49) contextra-ports metrics::tests::test_in_memory_metrics_sink_counters_and_gauges
+        PASS [   0.017s] (21/49) contextra-ports metrics::tests::test_noop_metrics_sink
+        PASS [   0.014s] (22/49) contextra-ports rng::tests::test_arc_dyn_rng
+        PASS [   0.017s] (23/49) contextra-ports report_signer::tests::test_dyn_report_signer
+        PASS [   0.016s] (24/49) contextra-ports rng::tests::test_seeded_rng_different_seeds
+        PASS [   0.017s] (25/49) contextra-ports rng::tests::test_next_unit_f64_in_bounds
+        PASS [   0.018s] (26/49) contextra-ports rng::tests::test_fill_bytes_lengths
+        PASS [   0.018s] (27/49) contextra-ports rng::tests::test_from_entropy_different_sequences
+        PASS [   0.018s] (28/49) contextra-ports rng::tests::test_seeded_rng_reproducibility
+        PASS [   0.017s] (29/49) contextra-ports scanner::layer::layer_constants_tests::text_and_checkpoint_layers_use_stable_wire_names
+        PASS [   0.018s] (30/49) contextra-ports scanner::tests::test_digest_is_deterministic_and_changes_with_unit
+        PASS [   0.045s] (31/49) contextra-ports id_gen::tests::test_sequential_id_gen_concurrent_no_duplicates
+        PASS [   0.017s] (32/49) contextra-ports scanner::tests::test_scan_session_control_matches_zero_fails
+        PASS [   0.016s] (33/49) contextra-ports scanner::tests::test_scan_session_success
+        PASS [   0.018s] (34/49) contextra-ports scanner::tests::test_scan_session_not_measured_empty_reason_fails
+        PASS [   0.018s] (35/49) contextra-ports scanner::tests::test_scan_session_scanned_zero_fails
+        PASS [   0.017s] (36/49) contextra-ports text_index::tests::test_text_index_defaults
+        PASS [   0.017s] (37/49) contextra-ports text_index::tests::test_text_index_search_at_capability
+        PASS [   0.019s] (38/49) contextra-ports storage::tests::test_storage_stats_serialization
+        PASS [   0.020s] (39/49) contextra-ports text_index::tests::test_text_index_stats_serialization
+        PASS [   0.018s] (40/49) contextra-ports vector_index::tests::test_vector_index_defaults
+        PASS [   0.019s] (41/49) contextra-ports vector_index::tests::test_hnsw_search_at_capability
+        PASS [   0.017s] (42/49) contextra-ports::erasure_ports tst_ports_03_key_scope_longest_match_and_complement
+        PASS [   0.019s] (43/49) contextra-ports vector_index::tests::test_vector_index_stats_serialization
+        PASS [   0.017s] (44/49) contextra-ports::erasure_ports tst_ports_06_plan_hash_golden_and_order_independent
+        PASS [   0.022s] (45/49) contextra-ports::erasure_ports tst_ports_05_key_scope_limits
+        PASS [   0.017s] (46/49) contextra-ports::erasure_ports tst_ports_07_debug_redacts_key_bytes
+        PASS [   0.015s] (47/49) contextra-ports::erasure_ports tst_ports_08_reexports_match_contextra_types
+        PASS [   0.015s] (48/49) contextra-ports::erasure_ports tst_ports_09_mock_erasure_kernel_transitions
+        PASS [   0.097s] (49/49) contextra-ports::erasure_ports tst_ports_04_could_overlap_range_no_false_negatives
+────────────
+     Summary [   0.182s] 49 tests run: 49 passed, 0 skipped

@@ -1,0 +1,31 @@
+$ cargo build --release -p contextra-bench --bins --features external-benchmarks --locked
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+   Compiling serde_core v1.0.229
+   Compiling zerocopy v0.8.56
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.151
+   Compiling ahash v0.8.12
+   Compiling bincode v1.3.3
+   Compiling contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+   Compiling contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+   Compiling ppv-lite86 v0.2.21
+   Compiling rand_chacha v0.3.1
+   Compiling rand v0.8.8
+   Compiling crossbeam-utils v0.8.22
+   Compiling contextra-sys v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sys)
+   Compiling contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto)
+   Compiling contextra-sync v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sync)
+   Compiling contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text)
+   Compiling contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store)
+   Compiling contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+   Compiling crossbeam-channel v0.5.17
+   Compiling contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph)
+   Compiling contextra-checkpoint v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-checkpoint)
+   Compiling contextra-rank v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-rank)
+   Compiling hdrhistogram v7.6.0
+   Compiling contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine)
+   Compiling contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+    Finished `release` profile [optimized] target(s) in 5m 23s

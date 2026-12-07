@@ -1,0 +1,1 @@
+{"crate": "contextra-sync", "rows": [["contextra-sync::facade", "mutex_serialisiert_zwei_schreiber", "ok", 0.007], ["contextra-sync::facade", "try_lock_scheitert_bei_gehaltenem_guard", "ok", 0.008], ["contextra-sync::facade", "rwlock_liest_geschriebenen_wert", "ok", 0.008]]}

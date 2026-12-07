@@ -1,0 +1,866 @@
+$ cargo nextest run -p contextra-store --locked --no-fail-fast --retries 0 --color never --status-level pass --no-tests pass --features fault-injection,legacy-wal-key,test-hooks
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+   Compiling contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+   Compiling contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+   Compiling contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto)
+   Compiling contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit)
+   Compiling contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4m 03s
+────────────
+ Nextest run ID 4da503fd-6fb1-43b0-8bdf-c8a71ffc3e30 with nextest profile: default
+    Starting 849 tests across 11 binaries (12 tests skipped)
+        PASS [   0.016s] (  1/849) contextra-store compaction::retention::tests::test_retain_versions_unpinned_floor_max
+        PASS [   0.017s] (  2/849) contextra-store compaction::retention::tests::test_retain_versions_with_pinned_floor
+        PASS [   0.017s] (  3/849) contextra-store compaction::retention::tests::test_tombstone_bit_masking
+        PASS [   0.049s] (  4/849) contextra-store compaction::tests::advanced::test_chain_linkage_tier_grouping
+        PASS [   0.066s] (  5/849) contextra-store compaction::tests::advanced::test_compaction_single_lock_candidate_selection_concurrency
+        PASS [   0.070s] (  6/849) contextra-store compaction::tests::advanced::test_compaction_cancellation
+        PASS [   0.060s] (  7/849) contextra-store compaction::tests::advanced::test_compaction_swap_maintains_shadowing_order_without_restart
+        PASS [   0.081s] (  8/849) contextra-store compaction::tests::advanced::test_compaction_concurrent_rollback_flush_no_panic
+        PASS [   0.068s] (  9/849) contextra-store compaction::tests::advanced::test_mvcc_floor_version_retained_for_active_snapshot
+        PASS [   0.048s] ( 10/849) contextra-store compaction::tests::advanced::test_tombstone_retention_floor_with_active_snapshot
+        PASS [   0.045s] ( 11/849) contextra-store compaction::tests::basic::test_compaction_aborts_on_concurrent_modification
+        PASS [   0.083s] ( 12/849) contextra-store compaction::tests::basic::test_compact_all_and_compact_range_neutral_maintenance
+        PASS [   0.047s] ( 13/849) contextra-store compaction::tests::basic::test_compaction_aborts_when_peak_memory_exceeds_limit
+        PASS [   0.102s] ( 14/849) contextra-store compaction::tests::advanced::test_phantom_data_after_partial_compaction
+        PASS [   0.061s] ( 15/849) contextra-store compaction::tests::basic::test_compaction_candidate_selection_follows_chronological_order
+        PASS [   0.047s] ( 16/849) contextra-store compaction::tests::basic::test_compaction_swap_debug_assert_detects_unsorted_list
+        PASS [   0.098s] ( 17/849) contextra-store compaction::tests::basic::test_compaction_backpressure_timeout_exceeded
+        PASS [   0.060s] ( 18/849) contextra-store compaction::tests::basic::test_compaction_removes_uuid_sidecar_files
+        PASS [   0.059s] ( 19/849) contextra-store compaction::tests::basic::test_compaction_succeeds_when_peak_memory_within_limit
+        PASS [   0.023s] ( 20/849) contextra-store compaction::tests::basic::test_generate_sst_path_uniqueness
+        PASS [   0.066s] ( 21/849) contextra-store compaction::tests::basic::test_compaction_swap_restores_shadowing_order_without_restart
+        PASS [   0.042s] ( 22/849) contextra-store compaction::tests::basic::test_merge_deduplication
+        PASS [   0.042s] ( 23/849) contextra-store compaction::tests::basic::test_mvcc_retention_floor_version_retained_for_snapshot
+        PASS [   0.050s] ( 24/849) contextra-store compaction::tests::basic::test_maybe_compact_full_cycle
+        PASS [   0.039s] ( 25/849) contextra-store compaction::tests::basic::test_mvcc_retention_older_versions_below_floor_discarded
+        PASS [   0.024s] ( 26/849) contextra-store compaction::tests::basic::test_no_compaction_below_threshold
+        PASS [   0.024s] ( 27/849) contextra-store compaction::tests::basic::test_tombstone_gc
+        PASS [   0.013s] ( 28/849) contextra-store erasure::filter::tests::test_erase_filter_drop_keys_and_collapse
+        PASS [   0.024s] ( 29/849) contextra-store compaction::tests::basic::test_tombstone_gc_stream_advancement_preserves_subsequent_keys
+        PASS [   0.011s] ( 30/849) contextra-store erasure::gate::tests::test_gate_3_fail_closed
+        PASS [   0.012s] ( 31/849) contextra-store erasure::gate::tests::test_gate_2_reinsert_after_sealed_up_to
+        PASS [   0.027s] ( 32/849) contextra-store compaction::tests::basic::test_tombstone_preserved_with_active_snapshot
+        PASS [   0.013s] ( 33/849) contextra-store erasure::gate::tests::test_gate_4_over_64_prefix_lengths_fallback
+        PASS [   0.013s] ( 34/849) contextra-store erasure::gate::tests::test_gate_5_empty_and_monotonic_epoch
+        PASS [   0.012s] ( 35/849) contextra-store erasure::gate::tests::test_iso_1_tenant_prefix_trap
+        PASS [   0.014s] ( 36/849) contextra-store erasure::journal::tests::test_jrn_2_golden_layout
+        PASS [   0.016s] ( 37/849) contextra-store erasure::journal::tests::test_jrn_1_roundtrip_all_16_types
+        PASS [   0.016s] ( 38/849) contextra-store erasure::journal::tests::test_jrn_3_torn_tail_vs_mid_corruption
+        PASS [   0.012s] ( 39/849) contextra-store erasure::pending::tests::pending_paths_must_be_safe_and_store_relative
+        PASS [   0.015s] ( 40/849) contextra-store erasure::journal::tests::test_jrn_5_compaction_removes_target_bytes
+        PASS [   0.015s] ( 41/849) contextra-store erasure::pending::tests::test_pending_delete_roundtrip_and_not_found
+        PASS [   0.061s] ( 42/849) contextra-store erasure::gate::tests::prop_gate_matches_bruteforce
+        PASS [   0.011s] ( 43/849) contextra-store io_budget::tests::test_io_budget_interactive_never_throttled
+        PASS [   0.019s] ( 44/849) contextra-store fsync::tests::test_sync_file_and_parent_dir_unix
+        PASS [   0.016s] ( 45/849) contextra-store io_budget::tests::test_io_budget_unlimited_when_zero
+        PASS [   0.015s] ( 46/849) contextra-store lsm::commit_stage::tests::laps_accumulate_per_stage_and_emit_once
+        PASS [   0.015s] ( 47/849) contextra-store lsm::lock_order::operation_tests::joined_operations_are_checked_separately
+        PASS [   0.015s] ( 48/849) contextra-store lsm::lock_order::tests::ascending_acquisition_and_reacquisition_are_accepted
+        PASS [   0.017s] ( 49/849) contextra-store lsm::lock_order::tests::ranks_are_strictly_ascending
+        PASS [   0.012s] ( 50/849) contextra-store lsm::observer::tests::test_circuit_breaker_exponential_backoff_on_repeated_trips
+        PASS [   0.012s] ( 51/849) contextra-store lsm::observer::tests::test_write_origin_user_write
+        PASS [   0.015s] ( 52/849) contextra-store lsm::observer::tests::test_circuit_breaker_uses_post_wait_clock_when_observer_exceeds_cooldown
+        PASS [   0.022s] ( 53/849) contextra-store lsm::pins::tests::every_truncation_and_bit_flip_is_rejected
+        PASS [   0.024s] ( 54/849) contextra-store lsm::ops::write::linger_tests::lone_commit_does_not_construct_a_timer
+        PASS [   0.022s] ( 55/849) contextra-store lsm::pins::tests::golden_pins_v1_decodes_and_reencodes
+        PASS [   0.462s] ( 56/849) contextra-store compaction::tests::advanced::test_compaction_pressure_awareness
+        PASS [   0.045s] ( 57/849) contextra-store lsm::tests::commit_tests::test_clock_port_integration_with_manual_clock
+        PASS [   0.048s] ( 58/849) contextra-store lsm::tests::commit_tests::test_commit_tracks_budget_drift_on_consume_memory_failure
+        PASS [   0.038s] ( 59/849) contextra-store lsm::tests::commit_tests::test_delete
+        PASS [   0.043s] ( 60/849) contextra-store lsm::tests::commit_tests::test_delete_prefix_removes_all_matching_keys
+        PASS [   0.046s] ( 61/849) contextra-store lsm::tests::commit_tests::test_group_commit_leader_holds_commit_mutex_during_disk_io_d26
+        PASS [   0.072s] ( 62/849) contextra-store lsm::tests::commit_tests::test_delete_memory_capacity_exceeded
+        PASS [   0.211s] ( 63/849) contextra-store lsm::lock_order::tests::descending_acquisition_is_rejected
+        PASS [   0.049s] ( 64/849) contextra-store lsm::tests::commit_tests::test_lsm_commit_append_failure_restores_hmac
+        PASS [   0.240s] ( 65/849) contextra-store lsm::lock_order::operation_tests::nested_operation_inherits_the_outer_locks
+        PASS [   0.063s] ( 66/849) contextra-store lsm::tests::commit_tests::test_lsm_storage_delete_many_uses_single_batch
+        PASS [   0.035s] ( 67/849) contextra-store lsm::tests::commit_tests::test_memory_only_commit_restores_hmac
+        PASS [   0.034s] ( 68/849) contextra-store lsm::tests::commit_tests::test_overwrite
+        PASS [   0.028s] ( 69/849) contextra-store lsm::tests::commit_tests::test_put_get_roundtrip
+        PASS [   0.031s] ( 70/849) contextra-store lsm::tests::commit_tests::test_rollback
+        PASS [   0.047s] ( 71/849) contextra-store lsm::tests::commit_tests::test_sequence_numbers_strictly_monotonic_across_concurrent_commits
+        PASS [   0.045s] ( 72/849) contextra-store lsm::tests::commit_tests::test_system_pressure_monitor_integration
+        PASS [   0.067s] ( 73/849) contextra-store lsm::tests::flush_tests::flush_without_snapshots_prunes_ssi_history
+        PASS [   0.054s] ( 74/849) contextra-store lsm::tests::flush_tests::test_close_durability
+        PASS [   0.061s] ( 75/849) contextra-store lsm::tests::flush_tests::test_compaction_roundtrip
+        PASS [   0.042s] ( 76/849) contextra-store lsm::tests::flush_tests::test_flush_creates_sstable
+        PASS [   0.026s] ( 77/849) contextra-store lsm::tests::flush_tests::test_flush_phase3_failure_retains_immutable_memtable_and_data
+        PASS [   0.173s] ( 78/849) contextra-store lsm::tests::commit_tests::test_system_pressure_wal_queue_backpressure_transition
+        PASS [   0.038s] ( 79/849) contextra-store lsm::tests::flush_tests::test_pin_unpin_checkpoint_prevents_gc
+        PASS [   0.277s] ( 80/849) contextra-store lsm::tests::commit_tests::test_input_boundary_guards
+        PASS [   0.030s] ( 81/849) contextra-store lsm::tests::mvcc_tests::test_commit_mutex_released_before_flusher_await
+        PASS [   0.050s] ( 82/849) contextra-store lsm::tests::mvcc_tests::test_delete_prefix_batch_single_tx_buffer_lock
+        PASS [   0.165s] ( 83/849) contextra-store lsm::tests::flush_tests::test_sstable_ordering_after_consecutive_flushes
+        PASS [   0.955s] ( 84/849) contextra-store compaction::tests::advanced::test_concurrent_flush_and_compact_is_safe
+        PASS [   0.029s] ( 85/849) contextra-store lsm::tests::mvcc_tests::test_lsm_put_if_absent_parallel_two_tasks
+        PASS [   0.053s] ( 86/849) contextra-store lsm::tests::mvcc_tests::test_flush_during_read_transaction_snapshot_isolation
+        PASS [   0.197s] ( 87/849) contextra-store lsm::tests::mvcc_tests::test_concurrent_get_and_flush_latency
+        PASS [   0.033s] ( 88/849) contextra-store lsm::tests::mvcc_tests::test_lsm_put_if_absent_stress_200_tasks
+        PASS [   0.032s] ( 89/849) contextra-store lsm::tests::mvcc_tests::test_put_if_absent_no_commit_mutex_hold
+        PASS [   0.029s] ( 90/849) contextra-store lsm::tests::mvcc_tests::test_put_if_absent_no_deadlock_and_no_commit_mutex_holding
+        PASS [   0.054s] ( 91/849) contextra-store lsm::tests::mvcc_tests::test_parallel_flush_counter_no_race
+        PASS [   0.036s] ( 92/849) contextra-store lsm::tests::mvcc_tests::test_put_if_absent_sees_uncommitted_concurrent_stage
+        PASS [   0.036s] ( 93/849) contextra-store lsm::tests::mvcc_tests::test_snapshot_single_load_invariant
+        PASS [   0.042s] ( 94/849) contextra-store lsm::tests::recovery_tests::recovery_policy_fails_or_quarantines_unmanifested_sstables
+        PASS [   0.068s] ( 95/849) contextra-store lsm::tests::mvcc_tests::test_two_instances_independent_flush_counters
+        PASS [   0.042s] ( 96/849) contextra-store lsm::tests::recovery_tests::test_aborted_transaction_discarded_on_open_recovery
+        PASS [   0.026s] ( 97/849) contextra-store lsm::tests::recovery_tests::test_recovery_scan_ignores_and_removes_tmp_files
+        PASS [   0.066s] ( 98/849) contextra-store lsm::tests::recovery_tests::test_lsm_rollback_persistence
+        PASS [   0.538s] ( 99/849) contextra-store lsm::tests::flush_tests::test_cancelled_flush_during_rotation_keeps_data_visible
+        PASS [   0.045s] (100/849) contextra-store lsm::tests::recovery_tests::test_rollback_drops_sstable_fully_stale_after_recompaction
+        PASS [   0.121s] (101/849) contextra-store lsm::tests::recovery_tests::test_rollback_small_tx_inline_no_sstable
+        PASS [   0.188s] (102/849) contextra-store lsm::tests::recovery_tests::test_rollback_crash_recovery_startup
+        PASS [   0.205s] (103/849) contextra-store lsm::tests::recovery_tests::test_rollback_recompacts_spanning_sstable
+        PASS [   0.197s] (104/849) contextra-store lsm::tests::recovery_tests::test_rollback_spanning_sstable_rewrites_few_survivors
+        PASS [   0.166s] (105/849) contextra-store lsm::tests::recovery_tests::test_rollback_to_tx_edge_cases
+        PASS [   0.142s] (106/849) contextra-store lsm::tests::recovery_tests::test_rollback_tombstone_subsequent_ops
+        PASS [   0.234s] (107/849) contextra-store lsm::tests::recovery_tests::test_rollback_tombstone_sstable
+        PASS [   0.163s] (108/849) contextra-store lsm::tests::recovery_tests::test_rollback_tombstone_wal
+        PASS [   0.280s] (109/849) contextra-store lsm::tests::recovery_tests::test_rollback_with_sstables
+        PASS [   0.210s] (110/849) contextra-store lsm::tests::recovery_tests::test_uncommitted_transaction_discarded_on_open_recovery
+        PASS [   0.223s] (111/849) contextra-store lsm::tests::recovery_tests::test_wal_discovery_mixed_filenames
+        PASS [   0.303s] (112/849) contextra-store lsm::tests::recovery_tests::test_startup_flush_before_wal_cleanup
+        PASS [   0.172s] (113/849) contextra-store lsm::tests::scan_tests::test_bounded_scan_and_prefix_bounded_limits_candidate_evaluation
+        PASS [   0.144s] (114/849) contextra-store lsm::tests::scan_tests::test_get_at_seq_mvcc_sequence_correctness
+        PASS [   0.242s] (115/849) contextra-store lsm::tests::recovery_tests::test_wal_survives_process_restart
+        PASS [   0.325s] (116/849) contextra-store lsm::tests::recovery_tests::test_wal_uuid_sidecar_cleaned_up_on_startup
+        PASS [   0.114s] (117/849) contextra-store lsm::tests::scan_tests::test_get_records_read_op
+        PASS [   0.144s] (118/849) contextra-store lsm::tests::scan_tests::test_get_nonexistent
+        PASS [   0.127s] (119/849) contextra-store lsm::tests::scan_tests::test_mvcc_snapshot_isolation
+        PASS [   0.137s] (120/849) contextra-store lsm::tests::scan_tests::test_scan_bounded_pagination_matches_full_scan
+        PASS [   0.183s] (121/849) contextra-store lsm::tests::scan_tests::test_scan_bounded_rejects_oversized_internal_merge
+        PASS [   0.157s] (122/849) contextra-store lsm::tests::scan_tests::test_scan_bounded_respects_accumulator_ceiling_with_wide_range
+        PASS [   0.129s] (123/849) contextra-store lsm::tests::scan_tests::test_scan_bounded_respects_limit_and_cursor
+        PASS [   0.143s] (124/849) contextra-store lsm::tests::scan_tests::test_scan_prefix_at_snapshot_isolation
+        PASS [   0.147s] (125/849) contextra-store lsm::tests::scan_tests::test_scan_prefix_at_mvcc_sequence_filtering
+        PASS [   0.126s] (126/849) contextra-store lsm::tests::scan_tests::test_scan_prefix_at_uncommitted_isolation
+        PASS [   0.149s] (127/849) contextra-store lsm::tests::scan_tests::test_scan_prefix_bounded_pagination
+        PASS [   0.222s] (128/849) contextra-store lsm::tests::scan_tests::test_scan_prefix_at_tombstone_isolation
+        PASS [   0.132s] (129/849) contextra-store manifest::rollover::cancel_tests::cancelled_rollover_never_loses_acknowledged_appends
+        PASS [   0.139s] (130/849) contextra-store lsm::tests::scan_tests::test_scan_range
+        PASS [   0.198s] (131/849) contextra-store lsm::tests::scan_tests::test_scan_prefix_memtable_shadows_sstable
+        PASS [   0.110s] (132/849) contextra-store manifest::tests::manifest_append_batch_is_one_frame_and_validation_is_atomic
+        PASS [   0.118s] (133/849) contextra-store manifest::tests::manifest_append_enospc_midframe
+        PASS [   0.111s] (134/849) contextra-store manifest::tests::manifest_load_propagates_vfs_read_errors
+        PASS [   0.111s] (135/849) contextra-store manifest::tests::manifest_open_truncates_torn_tail_before_next_append
+        PASS [   0.125s] (136/849) contextra-store manifest::tests::manifest_rejects_complete_malformed_final_frame
+        PASS [   0.173s] (137/849) contextra-store manifest::tests::manifest_rollover_crash_vfs_preserves_previously_committed_state
+        PASS [   0.106s] (138/849) contextra-store manifest::tests::manifest_rollover_keeps_wal_hwm_and_dead_sstables
+        PASS [   0.116s] (139/849) contextra-store manifest::tests::manifest_rollover_post_rename_fault_poisons_handle
+        PASS [   0.091s] (140/849) contextra-store manifest::tests::manifest_v1_is_migrated_with_backup_to_v2_snapshot
+        PASS [   0.098s] (141/849) contextra-store manifest::tests::manifest_rollover_racing_append_keeps_both_catalog_entries
+        PASS [   0.072s] (142/849) contextra-store manifest::tests::manifest_v2_batch_and_snapshot_frames_roundtrip
+        PASS [   0.102s] (143/849) contextra-store manifest::tests::test_manifest_entry_roundtrip
+        PASS [   0.108s] (144/849) contextra-store manifest::tests::test_manifest_crc_corruption_detection
+        PASS [   0.095s] (145/849) contextra-store manifest::tests::test_manifest_explicit_rollover
+        PASS [   0.088s] (146/849) contextra-store manifest::tests::test_manifest_poisoning_on_fsync_failure
+        PASS [   0.103s] (147/849) contextra-store manifest::tests::test_manifest_replace_tail_truncation_discards_incomplete_replace
+        PASS [   0.119s] (148/849) contextra-store manifest::tests::test_manifest_rollover_crash_injection_preserves_old_manifest
+        PASS [   0.119s] (149/849) contextra-store manifest::tests::test_manifest_rollover_restart_recovery
+        PASS [   0.111s] (150/849) contextra-store manifest::tests::test_manifest_truncated_tail_recovery
+        PASS [   0.081s] (151/849) contextra-store manifest::tests::test_reconstruct_valid_sstables
+        PASS [   0.227s] (152/849) contextra-store manifest::tests::test_manifest_rollover_reduces_size_and_preserves_live_sstables
+        PASS [   0.146s] (153/849) contextra-store memtable::tests::test_concurrent_put_no_data_loss
+        PASS [   0.092s] (154/849) contextra-store memtable::tests::test_empty_memtable_edge_cases
+        PASS [   0.103s] (155/849) contextra-store memtable::tests::test_iter_all_versions
+        PASS [   0.088s] (156/849) contextra-store memtable::tests::test_iter_latest
+        PASS [   0.079s] (157/849) contextra-store memtable::tests::test_mvcc_get_at_seq
+        PASS [   0.100s] (158/849) contextra-store memtable::tests::test_iter_ordering_across_shards
+        PASS [   0.084s] (159/849) contextra-store memtable::tests::test_mvcc_tombstone_binary_search
+        PASS [   0.098s] (160/849) contextra-store memtable::tests::test_out_of_order_seq_put
+        PASS [   0.437s] (161/849) contextra-store memtable::tests::test_concurrent_writer_and_range_scanner
+        PASS [   0.100s] (162/849) contextra-store memtable::tests::test_put_get
+        PASS [   0.094s] (163/849) contextra-store memtable::tests::test_saturating_sub_size_underflow_saturates_to_zero
+        PASS [   0.103s] (164/849) contextra-store memtable::tests::test_scan_prefix_into_and_scan_range_into
+        PASS [   0.098s] (165/849) contextra-store memtable::tests::test_scan_prefix_into_bit_identity_with_iter
+        PASS [   0.089s] (166/849) contextra-store memtable::tests::test_size_estimation_accuracy
+        PASS [   0.082s] (167/849) contextra-store memtable::tests::test_transaction_rollback
+        PASS [   0.103s] (168/849) contextra-store sstable::tests::test_block_binary_search_duplicate_keys_returns_first_index
+        PASS [   0.115s] (169/849) contextra-store sstable::tests::test_block_bloom_filter_v4
+        PASS [   0.093s] (170/849) contextra-store sstable::tests::test_block_builder_min_max_clamping
+        PASS [   0.078s] (171/849) contextra-store sstable::tests::test_block_builder_min_size
+        PASS [   0.103s] (172/849) contextra-store sstable::tests::test_block_cache_byte_capacity_eviction_threshold
+        PASS [   0.404s] (173/849) contextra-store sstable::tests::test_binary_search_vs_linear_search_equivalence
+        PASS [   0.098s] (174/849) contextra-store sstable::tests::test_block_cache_eviction_under_load
+        PASS [   0.077s] (175/849) contextra-store sstable::tests::test_block_cache_extreme_values
+        PASS [   0.112s] (176/849) contextra-store sstable::tests::test_block_cache_sequential_scan_sharding_distribution
+        PASS [   0.111s] (177/849) contextra-store sstable::tests::test_block_cache_shards_config_validation
+        PASS [   0.090s] (178/849) contextra-store sstable::tests::test_bloom_filter_boundary_clamping
+        PASS [   0.141s] (179/849) contextra-store sstable::tests::test_bloom_filter_fpr_within_bounds
+        PASS [   0.125s] (180/849) contextra-store sstable::tests::test_bloom_filter_no_probe_repetition
+        PASS [   0.193s] (181/849) contextra-store sstable::tests::test_bloom_filter_integration
+        PASS [   0.087s] (182/849) contextra-store sstable::tests::test_bloom_filter_roundtrip_and_too_short_bytes
+        PASS [   0.146s] (183/849) contextra-store sstable::tests::test_mfsx_bloom_filter_crc_recovery_no_false_rejections
+        PASS [   0.115s] (184/849) contextra-store sstable::tests::test_mmap_read_correct_values
+        PASS [   0.202s] (185/849) contextra-store sstable::tests::test_mmap_concurrent_readers
+        PASS [   0.022s] (186/849) contextra-store sstable::tests::test_sstable_block_crc_corruption
+        PASS [   0.021s] (187/849) contextra-store sstable::tests::test_sstable_bloom_integration
+        PASS [   0.023s] (188/849) contextra-store sstable::tests::test_sstable_builder_duplicate_keys_coexist
+        PASS [   0.208s] (189/849) contextra-store sstable::tests::test_sstable_builder_rejects_empty_and_oversized_inputs
+        PASS [   0.032s] (190/849) contextra-store sstable::tests::test_sstable_scan_prefix
+        PASS [   3.481s] (191/849) contextra-store lsm::tests::scan_tests::test_prop_lsm_scan_prefix_at_consistency
+        PASS [   0.344s] (192/849) contextra-store sstable::tests::test_sharded_block_cache_concurrency_stress
+        PASS [   0.033s] (193/849) contextra-store sstable::tests::test_sstable_scan_range
+        PASS [   0.032s] (194/849) contextra-store sstable::tests::test_sstable_v2_multi_version_get_at
+        PASS [   0.019s] (195/849) contextra-store system_pressure::tests::test_compute_pressure_thresholds
+        PASS [   0.042s] (196/849) contextra-store system_pressure::tests::test_monitor_run_cancellation
+        PASS [   0.019s] (197/849) contextra-store tenant_codec::tests::test_cross_tenant_isolation
+        PASS [   0.072s] (198/849) contextra-store system_pressure::tests::test_watch_receiver_updates
+        PASS [   0.018s] (199/849) contextra-store tenant_codec::tests::test_decode_invalid_key_returns_none
+        PASS [   0.018s] (200/849) contextra-store tenant_codec::tests::test_scan_prefix_cached_no_alloc
+        PASS [   0.019s] (201/849) contextra-store tenant_codec::tests::test_encode_decode_roundtrip
+        PASS [   0.142s] (202/849) contextra-store system_pressure::tests::test_blocking_pool_load_triggers_pressure
+        PASS [   0.019s] (203/849) contextra-store tenant_codec::tests::test_upper_bound_calculation
+        PASS [   0.022s] (204/849) contextra-store txn::buffer::tests::test_has_tx_concurrent
+        PASS [   0.027s] (205/849) contextra-store txn::buffer::tests::test_index_op_helpers
+        PASS [   0.052s] (206/849) contextra-store txn::buffer::tests::test_concurrent_stage_no_data_loss
+        PASS [   0.023s] (207/849) contextra-store txn::buffer::tests::test_is_key_staged_for_tx_semantics
+        PASS [   0.202s] (208/849) contextra-store txn::buffer::tests::test_prop_tx_buffer_partial_discard_isolation
+        PASS [   5.205s] (209/849) contextra-store lsm::tests::mvcc_tests::test_concurrent_flush_and_get_at_seq_isolation
+        PASS [   0.252s] (210/849) contextra-store txn::buffer::tests::test_prop_tx_buffer_reap_is_complete
+        PASS [   0.021s] (211/849) contextra-store txn::buffer::tests::test_tx_buffer_config
+        PASS [   0.275s] (212/849) contextra-store txn::buffer::tests::test_prop_tx_buffer_isolation
+        PASS [   0.024s] (213/849) contextra-store txn::buffer::tests::test_tx_buffer_discard
+        PASS [   0.020s] (214/849) contextra-store txn::buffer::tests::test_tx_buffer_reap_orphans
+        PASS [   0.020s] (215/849) contextra-store txn::buffer::tests::test_tx_buffer_read_set_tracking
+        PASS [   0.021s] (216/849) contextra-store txn::buffer::tests::test_tx_buffer_reap_orphans_bounded_capping
+        PASS [   1.755s] (217/849) contextra-store sstable::tests::test_block_cache_32_concurrent_readers_hotset_latency
+        PASS [   0.022s] (218/849) contextra-store txn::buffer::tests::test_tx_buffer_reap_orphans_deterministic_time_injection
+        PASS [   0.023s] (219/849) contextra-store txn::buffer::tests::test_tx_buffer_stage_many_and_max_ops_constant
+        PASS [   0.022s] (220/849) contextra-store txn::buffer::tests::test_tx_buffer_stage_many_exceeds_capacity
+        PASS [   0.021s] (221/849) contextra-store txn::buffer::tests::test_tx_buffer_zero_shards_defaults_to_one
+        PASS [   0.021s] (222/849) contextra-store txn::buffer::tests::test_tx_buffer_validate_pending_ops
+        PASS [   0.023s] (223/849) contextra-store txn::buffer::tests::test_txbuffer_default_config_allows_normal_workload
+        PASS [   0.022s] (224/849) contextra-store txn::buffer::tests::test_txbuffer_respects_max_ops_limit
+        PASS [   0.146s] (225/849) contextra-store txn::buffer::tests::test_prop_tx_buffer_stage_drain_stage_lifecycle
+        PASS [   0.021s] (226/849) contextra-store txn::pins::tests::test_double_registration_and_sequential_drop
+        PASS [   0.022s] (227/849) contextra-store txn::pins::tests::test_min_read_snapshot_and_min_for_compaction_and_tenant_revoke
+        PASS [   0.022s] (228/849) contextra-store txn::pins::tests::test_multiple_snapshots_min_calc
+        PASS [   0.021s] (229/849) contextra-store txn::pins::tests::test_pin_unpin
+        PASS [   0.020s] (230/849) contextra-store txn::pins::tests::test_ref_counting
+        PASS [   0.021s] (231/849) contextra-store txn::pins::tests::test_seq_no_tombstone_masking
+        PASS [   0.023s] (232/849) contextra-store txn::pins::tests::test_snapshot_panic_free_safety
+        PASS [   0.021s] (233/849) contextra-store txn::pins::tests::test_snapshot_registry_basic
+        PASS [   0.074s] (234/849) contextra-store txn::pins::tests::test_snapshot_registry_reap_expired_pins
+        PASS [   0.182s] (235/849) contextra-store txn::pins::tests::test_prop_snapshot_pin_unpin_interleaving
+        PASS [   0.181s] (236/849) contextra-store txn::pins::tests::test_prop_snapshot_registry_min_active
+        PASS [   0.076s] (237/849) contextra-store txn::pins::tests::test_tenant_isolation_revocation_guarantee
+        PASS [   0.078s] (238/849) contextra-store txn::pins::tests::test_snapshot_registry_try_register_capacity_limit
+        PASS [   0.090s] (239/849) contextra-store txn::pins::tests::test_tst_mvcc_01_b_m1_revoke_then_drop_preserves_other_tenant
+        PASS [   0.095s] (240/849) contextra-store txn::pins::tests::test_tst_mvcc_03_unpin_only_removes_pins_oldest_first
+        PASS [   0.079s] (241/849) contextra-store txn::pins::tests::test_tst_mvcc_05_guard_is_revoked_on_revoke_and_reap
+        PASS [   0.100s] (242/849) contextra-store txn::pins::tests::test_tst_mvcc_04_revoke_covering_report_pins_guards_and_tenantless
+        PASS [   0.077s] (243/849) contextra-store txn::pins::tests::test_tst_mvcc_07_blockers_up_to_limit_and_order
+        PASS [   0.093s] (244/849) contextra-store txn::pins::tests::test_tst_mvcc_06_reap_expired_policy_and_sorting
+        PASS [   0.076s] (245/849) contextra-store txn::pins::tests::test_unpin_unknown_seq_no_does_not_panic
+        PASS [   0.091s] (246/849) contextra-store txn::seq_log::tests::test_seq_log_entry_is_visible_o1
+        PASS [   0.204s] (247/849) contextra-store txn::pins::tests::test_tst_mvcc_09_concurrent_register_drop_revoke_reap
+        PASS [   0.649s] (248/849) contextra-store txn::pins::tests::test_prop_snapshot_register_unregister_stress
+        PASS [   0.072s] (249/849) contextra-store txn::seq_log::tests::test_sequence_log_compact
+        PASS [   0.101s] (250/849) contextra-store txn::seq_log::tests::test_sequence_log_changes_since
+        PASS [   0.085s] (251/849) contextra-store txn::seq_log::tests::test_sequence_log_edge_cases
+        PASS [   0.081s] (252/849) contextra-store txn::seq_log::tests::test_sequence_log_insert_delete_visibility
+        PASS [   0.090s] (253/849) contextra-store txn::seq_log::tests::test_sequence_log_pin_ttl_and_expiration
+        PASS [   0.082s] (254/849) contextra-store txn::seq_log::tests::test_sequence_log_pin_ttl_custom_duration
+        PASS [   0.081s] (255/849) contextra-store txn::seq_log::tests::test_sequence_log_reinsert_after_delete
+        PASS [   0.101s] (256/849) contextra-store txn::seq_log::tests::test_sequence_log_pinning_and_retention
+        PASS [   0.119s] (257/849) contextra-store txn::seq_log::tests::test_sequence_log_tombstones_and_updates_follow_same_law
+        PASS [   0.958s] (258/849) contextra-store txn::pins::tests::test_prop_tst_mvcc_02_double_release_and_state_machine
+        PASS [   0.085s] (259/849) contextra-store txn::seq_log::tests::test_sequence_log_zero_panic_time_arithmetic
+        PASS [   0.085s] (260/849) contextra-store txn::ssi::tests::forget_range_keeps_older_commit_of_same_key
+        PASS [   0.078s] (261/849) contextra-store txn::ssi::tests::m1_prune_bound_must_come_from_min_for_compaction
+        PASS [   0.088s] (262/849) contextra-store txn::ssi::tests::m2_forget_after_merge_keeps_older_conflict
+        PASS [   0.078s] (263/849) contextra-store txn::ssi::tests::m3_insert_into_coarsened_bucket_is_pruned_with_it
+        PASS [   0.152s] (264/849) contextra-store txn::ssi::tests::m4_forget_does_not_scan_history
+        PASS [   0.087s] (265/849) contextra-store txn::ssi::tests::m7_full_register_does_not_reject_disjoint_transactions
+        PASS [   0.090s] (266/849) contextra-store txn::ssi::tests::out_of_order_record_keeps_newest_commit_seq
+        PASS [   0.151s] (267/849) contextra-store txn::ssi::tests::m5_point_validation_does_not_scan_history
+        PASS [   0.077s] (268/849) contextra-store txn::ssi::tests::test_read_set_basic
+        PASS [   0.071s] (269/849) contextra-store txn::ssi::tests::test_validator_conflict_detected
+        PASS [   0.104s] (270/849) contextra-store txn::ssi::tests::test_validator_batch_commit_keys
+        PASS [   0.082s] (271/849) contextra-store txn::ssi::tests::test_validator_no_conflict
+        PASS [   0.097s] (272/849) contextra-store wal::error::tests::every_poison_cause_stays_typed
+        PASS [   0.112s] (273/849) contextra-store txn::ssi::tests::test_validator_with_sequence_log
+        PASS [   0.112s] (274/849) contextra-store wal::flusher::window_and_drain_tests::poison_drain_rejects_every_queued_append_with_a_typed_error
+        PASS [   0.093s] (275/849) contextra-store wal::flusher::window_and_drain_tests::unguarded_append_does_not_wait_for_the_window
+        PASS [   0.093s] (276/849) contextra-store wal::io::tests::test_do_scan_entries_with_callback_v3_without_key_manager
+        PASS [   0.132s] (277/849) contextra-store wal::open_heal_tests::test_fault_injection_recover_from_poison
+        PASS [   0.109s] (278/849) contextra-store wal::open_heal_tests::test_middle_corruption_does_not_truncate
+        PASS [   0.148s] (279/849) contextra-store wal::open_heal_tests::test_open_heal_encrypted_wal
+        PASS [   0.111s] (280/849) contextra-store wal::open_heal_tests::test_open_heal_truncated_tail_plaintext
+        PASS [   0.135s] (281/849) contextra-store wal::open_heal_tests::test_open_heal_huge_len_garbage_tail
+        PASS [   0.115s] (282/849) contextra-store wal::open_heal_tests::test_open_read_only_never_modifies_file
+        PASS [   0.108s] (283/849) contextra-store wal::open_heal_tests::test_truncate_uncommitted_tail_with_and_without_tx_end
+        PASS [   0.119s] (284/849) contextra-store wal::tests::encode_tests::test_batch_plaintext_layout
+        PASS [   0.095s] (285/849) contextra-store wal::tests::encode_tests::test_wal_entry_crc_corruption_detected
+        PASS [   0.076s] (286/849) contextra-store wal::tests::encode_tests::test_wal_entry_crc_roundtrip
+        PASS [   0.074s] (287/849) contextra-store wal::tests::encode_tests::test_wal_entry_header_fuzzing
+        PASS [   0.096s] (288/849) contextra-store wal::tests::encode_tests::test_wal_entry_from_bytes_invalid_cases
+        PASS [   0.079s] (289/849) contextra-store wal::tests::encode_tests::test_wal_entry_serialization_roundtrip
+        PASS [   0.088s] (290/849) contextra-store wal::tests::encode_tests::test_wal_op_from_bytes_oversized_key_val
+        PASS [   0.103s] (291/849) contextra-store wal::tests::flusher_tests::test_flusher_batch_window_coalesces_writes
+        PASS [   0.100s] (292/849) contextra-store wal::tests::flusher_tests::test_single_writer_skips_batch_window_wait
+        PASS [   0.920s] (293/849) contextra-store txn::ssi::tests::registration_rolls_back_on_panic_and_persists_on_confirm
+        PASS [   0.123s] (294/849) contextra-store wal::tests::flusher_tests::test_wal_flusher_actor_coalescing
+        PASS [   0.126s] (295/849) contextra-store wal::tests::flusher_tests::test_wal_flusher_actor_no_write_to_sealed
+        PASS [   0.100s] (296/849) contextra-store wal::tests::flusher_tests::test_wal_fsync_failure_poisons_handle
+        PASS [   0.107s] (297/849) contextra-store wal::tests::flusher_tests::test_wal_queue_capacity_zero_rejected
+        PASS [   0.105s] (298/849) contextra-store wal::tests::flusher_tests::test_wal_rotate_and_seal_collision_avoidance
+        PASS [   0.105s] (299/849) contextra-store wal::tests::flusher_tests::test_wal_try_append_backpressure
+        PASS [   0.111s] (300/849) contextra-store wal::tests::io_tests::test_append_batch_concurrent_double_header_write_race
+        PASS [   0.109s] (301/849) contextra-store wal::tests::io_tests::test_append_batch_partial_write_atomicity
+        PASS [   0.142s] (302/849) contextra-store wal::tests::io_tests::test_concurrent_append_batch_header_atomicity
+        PASS [   0.123s] (303/849) contextra-store wal::tests::io_tests::test_disk_full_mid_append_batch_rollback
+        PASS [   0.119s] (304/849) contextra-store wal::tests::io_tests::test_truncate_at_offset_zero_yields_empty_wal
+        PASS [   0.119s] (305/849) contextra-store wal::tests::io_tests::test_truncate_is_durable_across_simulated_crash
+        PASS [   0.092s] (306/849) contextra-store wal::tests::io_tests::test_wal_direct_append_batch_fsync_discipline
+        PASS [   0.116s] (307/849) contextra-store wal::tests::io_tests::test_wal_crash_consistency_write_without_fsync
+        PASS [   0.119s] (308/849) contextra-store wal::tests::io_tests::test_wal_rotate_and_seal_readonly_guarantee
+        PASS [   0.108s] (309/849) contextra-store wal::tests::io_tests::test_wal_rotate_seal_crash_mid_rename
+        PASS [   0.117s] (310/849) contextra-store wal::v4::tests::bit_flip_before_a_valid_frame_is_corruption_never_silent_loss
+        PASS [   0.102s] (311/849) contextra-store wal::v4::tests::damaged_last_frame_is_a_torn_tail
+        PASS [   0.107s] (312/849) contextra-store wal::v4::tests::every_truncation_yields_a_clean_prefix
+        PASS [   0.087s] (313/849) contextra-store wal::v4::tests::golden_fixture_matches_writer_and_reader
+        PASS [   0.105s] (314/849) contextra-store::core adaptive_compaction_determinism::test_adaptive_compaction_determinism
+        PASS [   0.418s] (315/849) contextra-store wal::tests::io_tests::test_truncate_size_visible_atomically_with_file_state
+        PASS [   0.268s] (316/849) contextra-store::core blocking_util_pool_measurement::test_blocking_util_increases_under_pool_load
+        PASS [   0.343s] (317/849) contextra-store::core adaptive_compaction_tombstone::test_adaptive_compaction_tombstone_protection
+        PASS [   0.307s] (318/849) contextra-store::core budget_drift::prop_memtable_budget_drift_is_zero
+        PASS [   0.085s] (319/849) contextra-store::core budget_drift::test_memtable_size_matches_sum_of_living_entries_after_rollbacks
+        PASS [   0.093s] (320/849) contextra-store::core campaign_fuzzregress_memtable_concurrent::campaign_fuzzregress_memtable_concurrent_out_of_order_seq
+        PASS [   0.556s] (321/849) contextra-store::core adaptive_compaction_regression::test_adaptive_compaction_regression_default_disabled
+        PASS [   0.161s] (322/849) contextra-store::core campaign_fuzzregress_memtable_concurrent::test_concurrent_memtable_out_of_order_writes_deterministic
+        PASS [   0.142s] (323/849) contextra-store::core campaign_j11_h3::test_memory_only_with_deletion_proof_behavior
+        PASS [   0.143s] (324/849) contextra-store::core campaign_j11_memory_deletion::test_campaign_j11_counter_probing_failure
+        PASS [   0.154s] (325/849) contextra-store::core campaign_j11_memory_deletion::test_campaign_j11_memory_only_storage_contract
+        PASS [   0.158s] (326/849) contextra-store::core campaign_j21_hypotheses::test_h3_tenant_scoped_storage_isolation
+        PASS [   0.593s] (327/849) contextra-store::core campaign_j21_hypotheses::test_h2_concurrent_put_if_absent_toctou_safety
+        PASS [   0.092s] (328/849) contextra-store::core campaign_j21_hypotheses::test_h6_observer_circuit_breaker_fail_open
+        PASS [   2.257s] (329/849) contextra-store::core campaign_fuzzregress_memtable_concurrent::test_memtable_out_of_order_put_across_threads
+        PASS [   0.017s] (330/849) contextra-store::core campaign_j21_hypotheses::test_h8_system_pressure_monitor_escalation
+        PASS [   0.016s] (331/849) contextra-store::core campaign_j41_store::test_j41_sequence_number_safe_bounds
+        PASS [   0.016s] (332/849) contextra-store::core campaign_j41_store::test_j41_tenant_id_u64_to_u32_truncation_oracle
+        PASS [   0.057s] (333/849) contextra-store::core commit_cancel_chain_consistency::test_cancel_after_prepare_batch_maintains_hmac_chain_consistency
+        PASS [   2.154s] (334/849) contextra-store::core campaign_j21_hypotheses::test_h5_lsm_storage_reopen_and_stale_lock
+        PASS [  10.955s] (335/849) contextra-store lsm::tests::mvcc_tests::test_flush_during_active_snapshot_isolation_stress
+        PASS [   0.061s] (336/849) contextra-store::core commit_core_cancel_safety::test_commit_cancel_safety_future_dropped_leaves_chain_or_state_corrupt
+        PASS [   0.051s] (337/849) contextra-store::core commit_flusher_window_single_writer::single_writer_commit_does_not_wait_for_flusher_window
+        PASS [   0.063s] (338/849) contextra-store::core commit_linger_wp_s10::concurrent_commits_group_without_exhausting_window_and_are_durable
+        PASS [   0.033s] (339/849) contextra-store::core commit_linger_wp_s10::empty_and_failed_commits_release_waiting_leader
+        PASS [   0.035s] (340/849) contextra-store::core commit_linger_wp_s10::lone_commit_does_not_wait_for_group_window
+        PASS [   0.636s] (341/849) contextra-store::core commit_cancellation_atomicity::test_commit_cancellation_atomicity_group_commit
+        PASS [   0.066s] (342/849) contextra-store::core commit_read_lock_concurrency::test_commit_read_lock_concurrency_group_commit
+        PASS [   0.062s] (343/849) contextra-store::core commit_read_lock_concurrency::test_commit_read_lock_concurrency_single_commit
+        PASS [  12.154s] (344/849) contextra-store compaction::tests::basic::test_prop_compaction_tombstone_masking_latest_operation_wins
+        PASS [   3.090s] (345/849) contextra-store::core campaign_j21_hypotheses::test_h1_put_if_absent_intent_lock_cleanup_on_abort
+        PASS [   0.671s] (346/849) contextra-store::core commit_cancellation_atomicity::test_commit_cancellation_atomicity_single_commit
+        PASS [   0.178s] (347/849) contextra-store::core compaction_contiguous_selection::test_compaction_candidate_selection_is_contiguous
+        PASS [   0.085s] (348/849) contextra-store::core compaction_contiguous_selection::test_tombstone_retained_when_active_snapshot_exists
+        PASS [   0.020s] (349/849) contextra-store::core compaction_io_rate_limit::test_compaction_config_default_is_unlimited
+        PASS [   0.019s] (350/849) contextra-store::core compaction_io_rate_limit::test_compaction_config_has_io_rate_limit_field
+        PASS [   0.091s] (351/849) contextra-store::core compaction_correctness_and_pinning::test_compaction_gc_unpinned_vs_pinned
+        PASS [   0.074s] (352/849) contextra-store::core compaction_correctness_and_pinning::test_multigenerational_overwrites_and_tombstones
+        PASS [   0.081s] (353/849) contextra-store::core compaction_key_range_selection::test_compaction_candidate_selection_prefers_overlapping_key_ranges
+        PASS [   0.051s] (354/849) contextra-store::core compaction_merge_operator::test_active_snapshot_prevents_merge
+        PASS [   0.052s] (355/849) contextra-store::core compaction_merge_operator::test_merge_operator_counter_across_sstables
+        PASS [   0.048s] (356/849) contextra-store::core compaction_merge_operator::test_merge_operator_deterministic_output
+        PASS [   0.054s] (357/849) contextra-store::core compaction_merge_operator::test_merge_operator_fail_safe_retains_both
+        PASS [   0.050s] (358/849) contextra-store::core compaction_merge_operator::test_merge_operator_fuel_exhausted_fail_safe
+        PASS [   0.019s] (359/849) contextra-store::core compaction_merge_operator::test_merge_operator_pure_capabilities_enforcement
+        PASS [   0.622s] (360/849) contextra-store::core commit_paths_equivalence::test_commit_paths_equivalence_single_vs_group
+        PASS [   0.052s] (361/849) contextra-store::core compaction_merge_operator::test_tombstone_keys_are_not_merged
+        PASS [   0.052s] (362/849) contextra-store::core compaction_merge_operator::test_merge_operator_wall_clock_timeout_fail_safe
+        PASS [   0.051s] (363/849) contextra-store::core crash_kill_durability::repro_bug_tx_end_duplicate_seq_no_wal_replay
+        PASS [   0.204s] (364/849) contextra-store::core compaction_noncontiguous_shadowing::test_noncontiguous_compaction_shadowing_overwrite
+        PASS [   0.347s] (365/849) contextra-store::core compaction_sst_name_restart::compaction_output_names_survive_restart
+        PASS [   0.425s] (366/849) contextra-store::core crash_prefix_enumeration::test_wal_prefix_crash_enumeration
+        PASS [   0.237s] (367/849) contextra-store::core crash_recovery::test_compaction_preserves_all_data
+        PASS [   0.020s] (368/849) contextra-store::core crash_recovery::test_partial_write_is_detected
+        PASS [   0.044s] (369/849) contextra-store::core crash_recovery::test_memtable_flush_atomic
+        PASS [   0.031s] (370/849) contextra-store::core determinism_injection_test::test_compaction_rate_limit_with_fake_clock
+        PASS [   0.050s] (371/849) contextra-store::core crash_recovery::test_wal_replay_after_restart
+        PASS [   0.021s] (372/849) contextra-store::core determinism_injection_test::test_deterministic_key_material_source_salt_reproducibility
+        PASS [   0.022s] (373/849) contextra-store::core determinism_injection_test::test_system_pressure_with_fake_clock
+        PASS [   0.052s] (374/849) contextra-store::core determinism_injection_test::test_sstable_scanner_determinism_across_runs
+        PASS [   0.035s] (375/849) contextra-store::core docid_128_kv_engine::test_kv_engine_put_get_default_docid
+        PASS [   0.052s] (376/849) contextra-store::core durability_mode_feature_gate::buffered_commits_survive_drop_without_close
+        PASS [   0.044s] (377/849) contextra-store::core durability_mode_feature_gate::only_synced_commits_issue_an_append_fsync
+        PASS [   0.022s] (378/849) contextra-store::core durability_mode_feature_gate::passphrase_is_never_serialized
+        PASS [   0.031s] (379/849) contextra-store::core durable_pins::pin_after_close_is_rejected
+        PASS [   0.061s] (380/849) contextra-store::core durable_pins::corrupt_pin_file_fails_open
+        PASS [   0.064s] (381/849) contextra-store::core durable_pins::pinned_history_survives_restart_and_startup_flush
+        PASS [   0.090s] (382/849) contextra-store::core durable_pins::pin_count_and_unpin_are_durable
+        PASS [   0.060s] (383/849) contextra-store::core encryption_test::test_encrypted_db_roundtrip
+        PASS [   0.067s] (384/849) contextra-store::core encryption_test::test_encrypted_db_unreadable_as_plaintext
+        PASS [   0.057s] (385/849) contextra-store::core encryption_test::test_wrong_passphrase_fails
+        PASS [   0.087s] (386/849) contextra-store::core erasure_canary_matrix::canary_in_active_wal_only_is_erased
+        PASS [   0.191s] (387/849) contextra-store::core erasure_canary_matrix::canary_across_several_ssts_is_erased
+        PASS [   0.019s] (388/849) contextra-store::core erasure_canary_matrix::hits_in_quarantine_and_tmp_are_classified_separately
+        PASS [   0.117s] (389/849) contextra-store::core erasure_canary_matrix::canary_in_single_sstable_is_erased
+        PASS [   0.063s] (390/849) contextra-store::core erasure_canary_matrix::plain_delete_is_logical_only
+        PASS [   0.171s] (391/849) contextra-store::core erasure_canary_matrix::older_version_of_same_key_in_sstable_is_erased
+        PASS [   0.152s] (392/849) contextra-store::core erasure_canary_matrix::tombstone_does_not_hide_canary_in_older_sstable
+        PASS [   0.189s] (393/849) contextra-store::core erasure_crash_phases::cancelled_compaction_in_manifest_commit_keeps_store_openable
+        PASS [   0.103s] (394/849) contextra-store::core erasure_crash_phases::cancelled_flush_in_manifest_commit_leaves_no_unknown_sstable
+        PASS [   0.130s] (395/849) contextra-store::core erasure_crash_phases::cancelled_purge_in_manifest_commit_of_last_unit
+        PASS [   0.132s] (396/849) contextra-store::core erasure_crash_phases::cancelled_purge_in_manifest_commit_of_first_unit
+        PASS [   0.126s] (397/849) contextra-store::core erasure_crash_phases::cancelled_purge_in_pending_list_of_last_unit
+        PASS [   0.129s] (398/849) contextra-store::core erasure_crash_phases::cancelled_purge_in_pending_list_of_first_unit
+        PASS [   0.155s] (399/849) contextra-store::core erasure_crash_phases::cancelled_purge_in_wal_cut_finishes_on_its_own
+        PASS [   0.174s] (400/849) contextra-store::core erasure_crash_phases::crash_after_accept_resumes_erase
+        PASS [   2.248s] (401/849) contextra-store::core compaction_io_rate_limit::test_token_bucket_rate_limits_io_throughput
+        PASS [   0.157s] (402/849) contextra-store::core erasure_crash_phases::crash_after_first_purge_tick_resumes_erase
+        PASS [   0.182s] (403/849) contextra-store::core erasure_crash_phases::crash_after_erase_sst_rename_before_manifest_resumes_erase
+        PASS [   0.173s] (404/849) contextra-store::core erasure_crash_phases::crash_after_gate_resumes_erase_and_keeps_gate
+        PASS [   0.149s] (405/849) contextra-store::core erasure_crash_phases::crash_after_seal_completes_erase
+        PASS [   0.166s] (406/849) contextra-store::core erasure_crash_phases::crash_after_purge_before_seal_resumes_erase
+        PASS [   0.170s] (407/849) contextra-store::core erasure_crash_phases::crash_before_erase_sst_rename_resumes_erase
+        PASS [   0.164s] (408/849) contextra-store::core erasure_crash_phases::crash_between_swap_commit_and_pending_entry_leaves_no_orphan
+        PASS [   0.192s] (409/849) contextra-store::core erasure_crash_phases::failed_manifest_sync_in_compaction_loses_no_data
+        PASS [   0.134s] (410/849) contextra-store::core erasure_crash_phases::failed_manifest_sync_in_flush_keeps_listed_sstable
+        PASS [   0.167s] (411/849) contextra-store::core erasure_crash_phases::open_fails_when_manifest_listed_sstable_is_missing
+        PASS [   0.064s] (412/849) contextra-store::core erasure_kernel_e2e::test_concurrent_commits_with_gate_and_wal_cut
+        PASS [   0.165s] (413/849) contextra-store::core erasure_crash_phases::rollback_removes_sstables_only_after_manifest_commit
+        PASS [   0.261s] (414/849) contextra-store::core erasure_crash_phases::pending_rollback_intent_repairs_missing_sstable
+        PASS [   0.093s] (415/849) contextra-store::core erasure_kernel_e2e::test_e2e_erasure_lifecycle_and_canary_t_del_1
+        PASS [   0.094s] (416/849) contextra-store::core erasure_kernel_e2e::test_gate_enforcement_hooks_h1_to_h10
+        PASS [   0.039s] (417/849) contextra-store::core erasure_kernel_e2e::test_journal_sync_failure_poisons_kernel_and_keeps_gate_active
+        PASS [   0.022s] (418/849) contextra-store::core erasure_kernel_e2e::test_memtable_retain_invariants
+        PASS [   0.086s] (419/849) contextra-store::core erasure_kernel_e2e::test_k51_store_scanner_distinguishes_two_docs_in_same_tenant
+        PASS [   0.033s] (420/849) contextra-store::core fault_injection_recovery::test_fault_injection_sstable_temp_files_cleaned_up_on_open
+        PASS [   0.038s] (421/849) contextra-store::core fault_injection_recovery::test_fault_injection_wal_middle_bitflip_detected
+        PASS [   0.066s] (422/849) contextra-store::core fault_injection_recovery::test_fault_injection_wal_tail_truncation_recovery
+        PASS [   0.064s] (423/849) contextra-store::core filename_uniqueness_test::test_compaction_sst_filename_uniqueness_rapid_repetition
+        PASS [   0.237s] (424/849) contextra-store::core filename_uniqueness_test::test_wal_seal_filename_uniqueness_rapid_repetition
+        PASS [   0.059s] (425/849) contextra-store::core flush_crash_simulation::test_flush_ordering_wal_deleted_after_sstable
+        PASS [   0.137s] (426/849) contextra-store::core flush_crash_simulation::test_multiple_flush_cycles_preserve_data
+        PASS [   0.093s] (427/849) contextra-store::core flush_crash_simulation::test_recovery_after_flush_via_reopen
+        PASS [   0.076s] (428/849) contextra-store::core flush_crash_simulation::test_wal_replay_recovery_without_flush
+        PASS [   0.051s] (429/849) contextra-store::core flush_durability::test_flush_durability_on_failure
+        PASS [   0.053s] (430/849) contextra-store::core flush_mvcc_versions::test_checkpoint_hmac_matches_wal_checkpoint
+        PASS [   0.108s] (431/849) contextra-store::core flush_mvcc_versions::test_compaction_candidate_selection_contiguity
+        PASS [   0.069s] (432/849) contextra-store::core flush_mvcc_versions::test_concurrent_commit_during_flush_is_durable
+        PASS [   0.061s] (433/849) contextra-store::core flush_mvcc_versions::test_flush_preserves_pinned_snapshot
+        PASS [   0.069s] (434/849) contextra-store::core flush_mvcc_versions::test_flush_preserves_tombstone_floor
+        PASS [   0.071s] (435/849) contextra-store::core flush_mvcc_versions::test_flush_without_pin_keeps_latest_only
+        PASS [   0.044s] (436/849) contextra-store::core flush_mvcc_versions::test_v1_sst_compatibility_fixture
+        PASS [   4.151s] (437/849) contextra-store::core crash_kill_durability::test_crash_kill_durability
+        PASS [   0.078s] (438/849) contextra-store::core flush_recovery_lifecycle::test_flush_retry_after_phase3_failure_deletes_sealed_wal_and_no_null_checkpoint
+        PASS [   0.072s] (439/849) contextra-store::core flush_recovery_lifecycle::test_orphan_transaction_isolation_and_no_leak_on_reuse
+        PASS [   0.062s] (440/849) contextra-store::core flush_threshold_boundary::test_flush_threshold_boundary_exact_and_plus_one
+        PASS [   0.071s] (441/849) contextra-store::core flush_recovery_lifecycle::test_parallel_force_flushes_execute_serially
+        PASS [   0.035s] (442/849) contextra-store::core format_golden_compat::format_golden_checksums_are_unchanged
+        PASS [   0.048s] (443/849) contextra-store::core flush_threshold_boundary::test_flush_threshold_boundary_minus_one
+        PASS [   0.031s] (444/849) contextra-store::core format_golden_compat::format_golden_manifest_torn_tail_and_corruption
+        PASS [   0.030s] (445/849) contextra-store::core format_golden_compat::format_golden_manifest_v1_and_v2_load
+        PASS [   0.031s] (446/849) contextra-store::core format_golden_compat::format_golden_manifest_v1_migrates_to_v2_on_open
+        PASS [   0.039s] (447/849) contextra-store::core format_golden_compat::format_golden_sstable_v4_block_corruption_is_detected
+        PASS [   0.032s] (448/849) contextra-store::core format_golden_compat::format_golden_sstables_truncated_fail_to_open
+        PASS [   0.046s] (449/849) contextra-store::core format_golden_compat::format_golden_sstables_read
+        PASS [   0.036s] (450/849) contextra-store::core format_golden_compat::format_golden_wal_mfw2_migrates_to_v3_on_open
+        PASS [   0.035s] (451/849) contextra-store::core format_golden_compat::format_golden_wal_mid_file_corruption_fails_closed
+        PASS [   0.028s] (452/849) contextra-store::core format_golden_compat::format_golden_wal_torn_tail_keeps_a_prefix
+        PASS [   0.031s] (453/849) contextra-store::core format_golden_compat::format_golden_wal_replays
+        PASS [   0.041s] (454/849) contextra-store::core fsync_syscall_verification::test_verify_wal_append_fsync_syscall_sequence
+        PASS [   0.081s] (455/849) contextra-store::core fsync_syscall_verification::test_measure_fsync_overhead_benchmark
+        PASS [   0.160s] (456/849) contextra-store::core group_commit_leader_cancel_chain::test_leader_cancellation_chain_integrity
+        PASS [   0.173s] (457/849) contextra-store::core group_commit_stress::test_group_commit_concurrency_stress_200_tasks
+        PASS [   5.000s] (458/849) contextra-store::core executor_starvation_test::test_executor_starvation_multi_thread
+        PASS [   5.055s] (459/849) contextra-store::core executor_starvation_test::test_executor_starvation_single_thread
+        PASS [  15.796s] (460/849) contextra-store txn::pins::tests::test_tst_mvcc_08_registration_id_monotonic_and_unique_1m
+        PASS [  15.298s] (461/849) contextra-store::core compaction_overlap_scan_and_tombstone::prop_compaction_overlap_scan_and_tombstone
+        PASS [  23.918s] (462/849) contextra-store::core campaign_j21_hypotheses::test_h7_differential_btree_map_oracle
+        PASS [  34.341s] (463/849) contextra-store compaction::tests::advanced::test_compaction_stress_and_gc
+        PASS [   0.125s] (464/849) contextra-store::core group_commit_stress::test_group_commit_latency_benchmark_zero_wait
+        PASS [   0.014s] (465/849) contextra-store::core io_seam_temp_names::legacy_temp_names_are_recognised_but_data_files_are_not
+        PASS [   0.014s] (466/849) contextra-store::core io_seam_temp_names::real_fs_write_atomic_failure_before_rename_cleans_temp
+        PASS [   0.016s] (467/849) contextra-store::core io_seam_temp_names::copy_durable_missing_source_creates_nothing
+        PASS [   0.016s] (468/849) contextra-store::core io_seam_temp_names::real_fs_write_atomic_leaves_no_temp_file
+        PASS [   0.021s] (469/849) contextra-store::core io_seam_temp_names::copy_durable_fsync_fault_before_rename_keeps_target_and_cleans_temp
+        PASS [   0.025s] (470/849) contextra-store::core io_seam_temp_names::copy_durable_streams_large_file_on_real_fs
+        PASS [   0.025s] (471/849) contextra-store::core io_seam_temp_names::copy_durable_on_fault_vfs_copies_exact_bytes
+        PASS [   0.028s] (472/849) contextra-store::core io_seam_temp_names::copy_durable_mid_copy_write_fault_never_touches_target
+        PASS [   0.014s] (473/849) contextra-store::core io_seam_temp_names::temp_path_for_uses_hidden_pid_counter_tmp_schema
+        PASS [   0.024s] (474/849) contextra-store::core lazy_scan_merge::tracked_prefix_scan_detects_phantom_insert
+        PASS [   0.027s] (475/849) contextra-store::core io_seam_temp_names::recovery_removes_new_and_legacy_temp_leftovers
+        PASS [   0.035s] (476/849) contextra-store::core lsm_lifecycle::concurrent_close_calls_all_succeed
+        PASS [   0.048s] (477/849) contextra-store::core lsm_lifecycle::close_after_fsync_poison_is_fail_closed
+        PASS [   0.048s] (478/849) contextra-store::core lsm_lifecycle::close_is_idempotent_and_persists_data
+        PASS [   0.056s] (479/849) contextra-store::core lsm_lifecycle::close_waits_for_in_flight_commit
+        PASS [   0.024s] (480/849) contextra-store::core lsm_lifecycle::lock_file_survives_drop
+        PASS [   0.028s] (481/849) contextra-store::core lsm_robustness_fixes::test_commit_failure_no_deadlock
+        PASS [   0.082s] (482/849) contextra-store::core lsm_lifecycle::live_holder_blocks_open_until_bounded_wait_expires
+        PASS [   0.055s] (483/849) contextra-store::core lsm_lifecycle::writes_are_rejected_after_close
+        PASS [   0.027s] (484/849) contextra-store::core lsm_robustness_fixes::test_salt_atomic_write_crash_simulation
+        PASS [   0.036s] (485/849) contextra-store::core manifest_compaction_audit::test_compaction_retention_exact_min_snapshot_seq
+        PASS [   0.064s] (486/849) contextra-store::core lsm_storage_merge_operator::test_lsm_storage_with_merge_operator_sums_values_on_compaction
+        PASS [   0.020s] (487/849) contextra-store::core manifest_compaction_audit::test_manifest_entry_trailing_garbage_rejected
+        PASS [   0.076s] (488/849) contextra-store::core lsm_storage_merge_operator::test_lsm_storage_without_merge_operator_replaces_old_value
+        PASS [   0.020s] (489/849) contextra-store::core manifest_compaction_audit::test_manifest_entry_unbounded_removed_count_allocation
+        PASS [   0.027s] (490/849) contextra-store::core manifest_corruption::scenario1_mid_file_corruption_returns_err
+        PASS [   0.024s] (491/849) contextra-store::core manifest_corruption::scenario2_tail_truncation_is_recoverable
+        PASS [   0.025s] (492/849) contextra-store::core manifest_corruption::scenario3_prevent_sstable_resurrection
+        PASS [   0.025s] (493/849) contextra-store::core manifest_corruption::scenario4_crc_header_corruption_returns_err
+        PASS [   0.025s] (494/849) contextra-store::core manifest_corruption::scenario5_replace_mid_file_corruption_returns_err
+        PASS [   0.087s] (495/849) contextra-store::core manifest_crash_no_resurrection::test_manifest_crash_scenario_a_no_resurrection_and_dead_sst_cleanup
+        PASS [   0.081s] (496/849) contextra-store::core manifest_crash_no_resurrection::test_manifest_crash_scenario_b_unmanifested_sstable_skipped_and_preserved
+        PASS [   0.081s] (497/849) contextra-store::core manifest_crash_no_resurrection::test_manifest_crash_scenario_c_truncated_replace_record_ignored
+        PASS [   0.028s] (498/849) contextra-store::core manifest_replace_rank_compat::test_manifest_replace_has_no_persisted_rank_field
+        PASS [   0.270s] (499/849) contextra-store::core lsm_robustness_fixes::test_multi_cycle_crash_recovery_wal_cleanup
+        PASS [   0.037s] (500/849) contextra-store::core memory_only_crash_semantics::test_memory_only_crash_semantics
+        PASS [   0.037s] (501/849) contextra-store::core memtable_shard_distribution::test_next_batch_tolerates_concurrent_mutation_between_batches
+        PASS [   0.021s] (502/849) contextra-store::core memtable_shard_distribution::test_tombstones_and_multiversion_correctness
+        PASS [   0.242s] (503/849) contextra-store::core memtable_shard_distribution::test_system_keys_distribution_across_shards
+        PASS [   0.020s] (504/849) contextra-store::core memtable_shard_prefix_distribution::test_memtable_shard_for_is_stable_across_versions
+        PASS [   0.630s] (505/849) contextra-store::core lazy_scan_merge::merge_matches_reference_model_with_limits_and_pages
+        PASS [   0.039s] (506/849) contextra-store::core metrics_sink_test::test_metrics_sink_records_commit_events
+        PASS [   0.028s] (507/849) contextra-store::core metrics_sink_test::test_metrics_sink_records_commit_events_with_test_metrics_sink
+        PASS [   0.027s] (508/849) contextra-store::core metrics_sink_test::test_metrics_sink_records_commit_failures
+        PASS [   0.206s] (509/849) contextra-store::core metrics_sink_test::test_metrics_sink_backpressure_level_transitions
+        PASS [   0.351s] (510/849) contextra-store::core no_direct_fs_in_production::production_code_does_not_grow_direct_fs_usage
+        PASS [   0.028s] (511/849) contextra-store::core no_encryption_feature::test_no_encryption_or_legacy_features
+        PASS [   0.021s] (512/849) contextra-store::core no_test_hooks_in_release_api::test_fault_module_is_feature_gated
+        PASS [   0.971s] (513/849) contextra-store::core memtable_shard_prefix_distribution::test_memtable_shard_distribution_is_uniform_for_all_key_families
+        PASS [   0.023s] (514/849) contextra-store::core no_untracked_spawn::guard_detects_spawn_patterns
+        PASS [   0.293s] (515/849) contextra-store::core no_test_hooks_in_release_api::test_no_test_hooks_in_release_api
+        PASS [   0.025s] (516/849) contextra-store::core observer_blocking_failopen::test_drop_counter_and_circuit_breaker_status_queryable
+        PASS [   0.079s] (517/849) contextra-store::core observer_blocking_failopen::test_normal_observer_receives_all_events_in_order
+        PASS [   0.481s] (518/849) contextra-store::core no_untracked_spawn::production_code_has_no_untracked_spawn
+        PASS [   9.958s] (519/849) contextra-store::core lazy_scan_merge::unbounded_scan_over_accumulator_limit_fails_but_pages_succeed
+        PASS [  10.404s] (520/849) contextra-store::core lsm_lifecycle::drop_then_immediate_reopen_succeeds_repeatedly
+        PASS [  11.701s] (521/849) contextra-store::core lsm_lifecycle::parallel_open_drop_never_overlaps
+        PASS [  13.203s] (522/849) contextra-store::core memtable_shard_distribution::test_prefix_and_range_scan_equivalence_with_btreemap
+        PASS [  18.019s] (523/849) contextra-store::core model_based_mvcc_flush::prop_model_based_mvcc_flush_simulation
+        PASS [  20.079s] (524/849) contextra-store::core memtable_shard_distribution::test_merge_and_next_batch_equal_reference
+        PASS [   0.026s] (525/849) contextra-store::core observer_blocking_failopen::test_shutdown_drop_does_not_block
+        PASS [   0.019s] (526/849) contextra-store::core read_path_audit::test_memtable_get_at_seq_with_tombstone_bit_in_param
+        PASS [   0.027s] (527/849) contextra-store::core proptest_sstable_zero_copy_block_decode::test_u32_max_v_len_boundary_no_panic
+        PASS [   0.038s] (528/849) contextra-store::core read_path_audit::test_prefix_scan_ff_bytes_and_empty_prefix
+        PASS [   0.039s] (529/849) contextra-store::core read_path_audit::test_model_btreemap_reference_comparison
+        PASS [   0.046s] (530/849) contextra-store::core observer_deadline_no_runtime_block::test_observer_notify_does_not_block_tokio_runtime_thread
+        PASS [   0.093s] (531/849) contextra-store::core observer_blocking_failopen::test_sleeping_observer_does_not_delay_commits
+        PASS [   0.076s] (532/849) contextra-store::core recovery_pending_delete_ordering::crash_after_pending_entry_before_remove_file
+        PASS [   0.075s] (533/849) contextra-store::core recovery_pending_delete_ordering::crash_after_remove_file_before_dir_sync
+        PASS [   0.022s] (534/849) contextra-store::core recovery_salt_dirlock::test_salt_missing_non_pristine_fails_open
+        PASS [   0.082s] (535/849) contextra-store::core recovery_pending_delete_ordering::open_succeeds_when_old_wal_is_in_pending_delete_list
+        PASS [   0.089s] (536/849) contextra-store::core recovery_pending_delete_ordering::crash_after_startup_flush_before_pending_entry
+        PASS [   0.026s] (537/849) contextra-store::core recovery_salt_dirlock::test_salt_missing_pristine_creates_salt
+        PASS [   0.021s] (538/849) contextra-store::core recovery_salt_dirlock::test_salt_unreadable_fails_open
+        PASS [   0.152s] (539/849) contextra-store::core proptest_sstable_zero_copy_block_decode::proptest_sstable_zero_copy_block_decode
+        PASS [   0.017s] (540/849) contextra-store::core scan_limits_and_ranges::test_memtable_scan_range_equal_excluded_bounds_does_not_panic
+        PASS [   0.043s] (541/849) contextra-store::core rollback_sstables::rollback_below_all_sstables_keeps_store_openable
+        PASS [   0.017s] (542/849) contextra-store::core scan_limits_and_ranges::test_memtable_scan_range_inverted_bounds_does_not_panic
+        PASS [   0.015s] (543/849) contextra-store::core scan_limits_and_ranges::test_range_bounds_validation_helper
+        PASS [   0.063s] (544/849) contextra-store::core rollback_sstables::rollback_across_sstable_keeps_survivors_after_reopen
+        PASS [   0.053s] (545/849) contextra-store::core rollback_sstables::test_rollback_after_flush
+        PASS [   0.024s] (546/849) contextra-store::core sealed_read_path::read_path_sources_never_use_the_blocking_pool
+        PASS [   0.038s] (547/849) contextra-store::core sealed_read_path::dropping_the_last_reader_releases_the_mapping
+        PASS [   0.071s] (548/849) contextra-store::core sealed_read_path::multi_get_at_matches_individual_reads
+        PASS [   0.022s] (549/849) contextra-store::core spec_invariants_agents_sec4::test_inv_atomic_write_lifecycle
+        PASS [   0.082s] (550/849) contextra-store::core sealed_read_path::reads_complete_while_the_blocking_pool_is_saturated
+        PASS [   0.025s] (551/849) contextra-store::core spec_invariants_agents_sec4::test_inv_format_1_magic_and_version_headers
+        PASS [   0.050s] (552/849) contextra-store::core spec_invariants_agents_sec4::test_inv_flush_before_visible_ordering
+        PASS [   0.022s] (553/849) contextra-store::core spec_invariants_agents_sec4::test_inv_fsync_1_error_propagation_and_poisoning
+        PASS [   0.016s] (554/849) contextra-store::core spec_invariants_agents_sec4::test_inv_keyspace_1_opaque_keys_and_filenames
+        PASS [   0.359s] (555/849) contextra-store::core read_path_audit::test_concurrent_readers_during_repeated_force_flush
+        PASS [   0.017s] (556/849) contextra-store::core spec_invariants_agents_sec4::test_inv_tenant_1_prefix_enforcement_and_isolation
+        PASS [   0.027s] (557/849) contextra-store::core spec_invariants_agents_sec4::test_inv_single_load_snapshot_isolation
+        PASS [   0.017s] (558/849) contextra-store::core spec_invariants_agents_sec4::test_inv_tombstone_bit_masking_before_comparison
+        PASS [   0.162s] (559/849) contextra-store::core seq_high_water_reopen::reopen_after_flush_and_compaction_never_reuses_sequences
+        PASS [   0.024s] (560/849) contextra-store::core spec_invariants_agents_sec4::test_inv_wal_hmac_key_derivation_not_hardcoded
+        PASS [   0.030s] (561/849) contextra-store::core ssi_tracked_read_seq_clamp::test_scenario_a_get_at_seq_tracked_u64_max_conflict
+        PASS [   0.029s] (562/849) contextra-store::core ssi_tracked_read_seq_clamp::test_scenario_b_get_at_seq_tracked_u64_max_no_conflict
+        PASS [   0.028s] (563/849) contextra-store::core ssi_tracked_read_seq_clamp::test_scenario_c_get_at_seq_tracked_explicit_lower_seq
+        PASS [   0.029s] (564/849) contextra-store::core ssi_tracked_reads_via_trait::test_ssi_conflict_via_storage_engine_trait
+        PASS [   0.027s] (565/849) contextra-store::core ssi_tracked_reads_via_trait::test_ssi_scan_prefix_tracked_via_tenant_scoped_storage
+        PASS [   0.024s] (566/849) contextra-store::core ssi_tracked_reads_via_trait::test_ssi_validator_fake_forces_commit_conflict_failure
+        PASS [   0.027s] (567/849) contextra-store::core ssi_unbounded_snapshot_seq::test_b16_concurrent_reads_with_u64_max_causes_conflict
+        PASS [   0.027s] (568/849) contextra-store::core ssi_unbounded_snapshot_seq::test_b16_concurrent_write_after_read_with_u64_max_causes_conflict
+        PASS [   0.029s] (569/849) contextra-store::core ssi_unbounded_snapshot_seq::test_explicit_older_snapshot_seq_registered_unchanged
+        PASS [   0.029s] (570/849) contextra-store::core ssi_unbounded_snapshot_seq::test_ssi_disjoint_keys_no_conflict
+        PASS [   0.026s] (571/849) contextra-store::core ssi_write_skew_integration::test_ssi_write_skew_group_commit_disabled
+        PASS [   0.026s] (572/849) contextra-store::core ssi_write_skew_integration::test_ssi_write_skew_group_commit_enabled
+        PASS [   0.028s] (573/849) contextra-store::core ssi_write_skew_integration::test_untracked_get_no_conflict_regression
+        PASS [   0.017s] (574/849) contextra-store::core sstable_audit::test_bloom_filter_from_bytes_hardening
+        PASS [   0.062s] (575/849) contextra-store::core ssi_write_skew_integration::test_ssi_conflict_rejection_no_sequence_gap_or_wal_leak
+        PASS [   0.037s] (576/849) contextra-store::core sstable_audit::test_shared_block_cache_file_replacement_no_alias_hits
+        PASS [   0.021s] (577/849) contextra-store::core sstable_audit::test_sstable_builder_rejects_out_of_order_keys
+        PASS [   0.046s] (578/849) contextra-store::core sstable_audit::test_sstable_btreemap_differential
+        PASS [   0.036s] (579/849) contextra-store::core sstable_format_v2_compat::test_block_bloom_fpr_measurement
+        PASS [   0.046s] (580/849) contextra-store::core sstable_format_v2_compat::test_block_size_near_and_exceeding_u16_boundary
+        PASS [   0.028s] (581/849) contextra-store::core sstable_format_v2_compat::test_chaos_bitflip_corruption_returns_error_no_panic
+        PASS [   0.020s] (582/849) contextra-store::core sstable_format_v2_compat::test_sstable_v2_legacy_fixture_reading
+        PASS [   0.027s] (583/849) contextra-store::core sstable_format_v2_compat::test_sstable_v3_multi_version_duplicate_keys_in_same_block
+        PASS [   0.594s] (584/849) contextra-store::core rollback_fail_closed::acknowledged_commits_survive_a_cancelled_rollback
+        PASS [   0.038s] (585/849) contextra-store::core sstable_format_v2_compat::test_sstable_v3_write_and_read
+        PASS [   0.047s] (586/849) contextra-store::core sstable_format_v3_to_v4_compat::test_compaction_simulation_mixed_v3_v4_merges_to_v4
+        PASS [   0.044s] (587/849) contextra-store::core sstable_format_v3_to_v4_compat::test_mixed_v3_and_v4_sstables_in_same_store
+        PASS [   0.026s] (588/849) contextra-store::core sstable_format_v3_to_v4_compat::test_v1_v2_legacy_fixture_readable
+        PASS [   0.017s] (589/849) contextra-store::core sstable_format_v5_bloom_hash::bloom_hash_ids_are_stable
+        PASS [   0.034s] (590/849) contextra-store::core sstable_format_v3_to_v4_compat::test_v3_fixture_multi_block_readable
+        PASS [   0.058s] (591/849) contextra-store::core sstable_format_v5_bloom_hash::default_writer_emits_v5_and_reads_back
+        PASS [   0.056s] (592/849) contextra-store::core sstable_format_v5_bloom_hash::unknown_or_flipped_hash_id_fails_to_open
+        PASS [   0.092s] (593/849) contextra-store::core sstable_format_v5_bloom_hash::v4_input_is_rewritten_as_v5
+        PASS [   0.039s] (594/849) contextra-store::core tenant_codec_properties::prop_tenant_codec_chunk_key_injective
+        PASS [   0.837s] (595/849) contextra-store::core scan_seek_and_lock_release::test_scan_bytes_and_block_index_seek_correctness
+        PASS [   0.028s] (596/849) contextra-store::core tenant_scoped_storage::test_snapshot_reads
+        PASS [   0.030s] (597/849) contextra-store::core tenant_scoped_storage::test_tenant_a_cannot_read_tenant_b
+        PASS [   0.029s] (598/849) contextra-store::core tenant_scoped_storage::test_tenant_deletion_all
+        PASS [   0.039s] (599/849) contextra-store::core test_wp02_flush_mvcc_bug::test_flush_loses_old_mvcc_versions_bug
+        PASS [   0.027s] (600/849) contextra-store::core tmp_file_naming_determinism::test_temp_file_naming_collision_retry
+        PASS [   0.029s] (601/849) contextra-store::core tmp_file_naming_determinism::test_temp_file_naming_pattern_and_determinism
+        PASS [   0.028s] (602/849) contextra-store::core toctou_put_if_absent::proof_put_if_absent_atomicity
+        PASS [   0.029s] (603/849) contextra-store::core toctou_put_if_absent::proof_put_if_absent_atomicity_under_contention
+        PASS [   0.026s] (604/849) contextra-store::core toctou_put_if_absent::proof_put_if_absent_default_trait_removed
+        PASS [   0.028s] (605/849) contextra-store::core toctou_put_if_absent::proof_put_if_absent_sees_uncommitted_staged_write
+        PASS [   0.019s] (606/849) contextra-store::core toctou_put_if_absent::proof_trait_default_removed
+        PASS [   0.488s] (607/849) contextra-store::core sstable_format_v5_bloom_hash::v5_writer_crash_never_exposes_partial_table
+        PASS [   0.029s] (608/849) contextra-store::core tombstone_scan::test_scan_prefix_all_deleted_returns_empty
+        PASS [   0.030s] (609/849) contextra-store::core tombstone_scan::test_scan_prefix_excludes_tombstones
+        PASS [   0.042s] (610/849) contextra-store::core tombstone_scan::test_scan_prefix_excludes_tombstones_after_flush
+        PASS [   0.027s] (611/849) contextra-store::core vfs_sstable_recovery_lifecycle::test_fault_vfs_rename_failure_cleans_up_tmp
+        PASS [   0.031s] (612/849) contextra-store::core vfs_sstable_recovery_lifecycle::test_sstable_lifecycle_on_vfs
+        PASS [   0.023s] (613/849) contextra-store::core wal_backpressure::test_wal_confirmed_and_unconfirmed_entries_after_crash_recovery
+        PASS [   0.023s] (614/849) contextra-store::core wal_backpressure::test_wal_try_append_backpressure_when_queue_full
+        PASS [   0.985s] (615/849) contextra-store::core sstable_block_bloom_fpr::test_block_bloom_fpr_under_2_percent_on_10k_negative_keys
+        PASS [   0.026s] (616/849) contextra-store::core wal_frame_limits::test_authenticated_data_parse_error_is_corruption_not_tail
+        PASS [   0.017s] (617/849) contextra-store::core wal_frame_limits::test_invalid_committed_byte_rejected
+        PASS [   0.126s] (618/849) contextra-store::core wal_backpressure::test_wal_append_blocks_until_flusher_frees_capacity
+        PASS [   0.017s] (619/849) contextra-store::core wal_frame_limits::test_trailing_bytes_in_entry_rejected
+        PASS [   0.036s] (620/849) contextra-store::core wal_hmac_chain_ordering::test_group_commit_hmac_chain_no_bifurcation
+        PASS [   0.224s] (621/849) contextra-store::core wal_frame_limits::test_single_entry_exceeding_64mb_returns_err_before_io
+        PASS [   0.022s] (622/849) contextra-store::core wal_key_file_permissions::test_integrity_key_with_loose_permissions_is_rejected
+        PASS [   0.021s] (623/849) contextra-store::core wal_key_lifecycle::test_concurrent_key_creation_consistent
+        PASS [   0.022s] (624/849) contextra-store::core wal_key_lifecycle::test_crash_between_tmp_write_and_rename
+        PASS [   0.020s] (625/849) contextra-store::core wal_key_lifecycle::test_empty_key_file_returns_error
+        PASS [   0.020s] (626/849) contextra-store::core wal_key_lifecycle::test_key_survives_restart
+        PASS [   0.030s] (627/849) contextra-store::core wal_legacy_key_migration_store::test_explicit_migration_rekeys_and_clears_pending_status
+        PASS [   0.021s] (628/849) contextra-store::core wal_legacy_key_migration_store::test_regular_open_rejects_legacy_wal_without_migration
+        PASS [   0.023s] (629/849) contextra-store::core wal_no_hmac_replay::test_wal_no_hmac_multi_batch_replay_and_corruption
+        PASS [   0.023s] (630/849) contextra-store::core wal_observer::test_multiple_observers_order
+        PASS [   2.028s] (631/849) contextra-store::core recovery_salt_dirlock::test_dirlock_same_process_conflict
+        PASS [   0.536s] (632/849) contextra-store::core wal_hmac_chain_ordering::test_out_of_order_append_hmac_chain_ordering
+        PASS [   2.036s] (633/849) contextra-store::core recovery_salt_dirlock::test_dirlock_subprocess_conflict
+        PASS [   1.465s] (634/849) contextra-store::core tenant_scoped_storage::scan_prefix_never_crosses_tenant_boundary
+        PASS [   5.221s] (635/849) contextra-store::core wal_frame_limits::test_batch_exceeding_64mb_encrypted_succeeds_and_replays
+        PASS [  10.090s] (636/849) contextra-store::core sstable_audit::test_sstable_bitflip_all_byte_positions
+        PASS [  17.065s] (637/849) contextra-store::core sstable_audit::test_sstable_truncation_all_byte_positions
+        PASS [   0.027s] (638/849) contextra-store::core wal_observer::test_observer_fail_open_timeout_deregistration
+        PASS [   0.019s] (639/849) contextra-store::core wal_observer::test_observer_single_commit_and_properties
+        PASS [   0.019s] (640/849) contextra-store::core wal_observer::test_zero_observers_regression
+        PASS [   0.020s] (641/849) contextra-store::core wal_observer::test_observer_group_commit_path
+        PASS [   0.026s] (642/849) contextra-store::core wal_observer_integration::test_observer_determinism_with_manual_clock
+        PASS [   0.026s] (643/849) contextra-store::core wal_observer_integration::test_observer_basic_notification
+        PASS [   0.080s] (644/849) contextra-store::core wal_observer_contract::test_blocking_observer_no_preemptive_timeout_and_eviction_on_return
+        PASS [   0.224s] (645/849) contextra-store::core wal_observer_contract::test_panicking_observer_deregistered_without_failing_commit
+        PASS [   0.121s] (646/849) contextra-store::core wal_observer_integration::test_observer_fail_open_timeout_and_latency_unaffected
+        PASS [   0.023s] (647/849) contextra-store::core wal_open_heal::test_integration_encrypted_wal_open_heal
+        PASS [   0.029s] (648/849) contextra-store::core wal_observer_test::test_multiple_observers_called_in_registration_order
+        PASS [   0.031s] (649/849) contextra-store::core wal_observer_test::test_zero_observers_regression
+        PASS [   0.032s] (650/849) contextra-store::core wal_observer_test::test_observer_single_commit_called_once
+        PASS [   0.018s] (651/849) contextra-store::core wal_open_heal::test_integration_middle_corruption_rejects_open
+        PASS [   0.044s] (652/849) contextra-store::core wal_observer_test::test_observer_single_and_group_commit_paths
+        PASS [   0.048s] (653/849) contextra-store::core wal_observer_integration::test_observer_ordering_single_and_group_commit
+        PASS [   0.021s] (654/849) contextra-store::core wal_open_heal::test_integration_open_heal_huge_length_prefix
+        PASS [   0.020s] (655/849) contextra-store::core wal_open_heal::test_integration_open_read_only_does_not_modify_disk
+        PASS [   0.022s] (656/849) contextra-store::core wal_open_heal::test_integration_open_heal_torn_tail_recovery
+        PASS [   0.023s] (657/849) contextra-store::core wal_replay_parity::test_wal_replay_parity_clean
+        PASS [   0.022s] (658/849) contextra-store::core wal_replay_parity::test_wal_replay_parity_garbage_tail
+        PASS [   0.025s] (659/849) contextra-store::core wal_systematic_crash::crash_exactly_at_fsync_after_commit_marker
+        PASS [   0.125s] (660/849) contextra-store::core wal_observer_integration::test_observer_panic_isolation
+        PASS [   0.284s] (661/849) contextra-store::core wal_observer_test::test_slow_observer_deregistered_fail_open
+        PASS [   0.261s] (662/849) contextra-store::core wal_systematic_crash::systematic_crash_at_every_wal_io_point
+        PASS [   0.467s] (663/849) contextra-store::core wal_replay_parity::test_wal_replay_parity_truncations
+        PASS [   0.546s] (664/849) contextra-store::core wal_replay_parity::test_wal_replay_parity_bitflips
+        PASS [   0.037s] (665/849) contextra-store::core wal_truncate_ordering::proof_concurrent_flush_and_truncate_no_panic
+        PASS [   0.016s] (666/849) contextra-store::core wal_truncate_ordering::proof_flusher_actor_exclusive_after_single_consumer_refactor
+        PASS [   0.018s] (667/849) contextra-store::core wal_truncate_ordering::proof_wal_size_counter_consistent_after_failed_truncate
+        PASS [   0.018s] (668/849) contextra-store::core wal_truncate_ordering::proof_truncate_offset_beyond_size_rejected_without_poison
+        PASS [   0.020s] (669/849) contextra-store::core wal_truncate_ordering::proof_size_counter_consistent_after_truncate
+        PASS [   0.021s] (670/849) contextra-store::core wal_truncate_ordering::proof_stale_prepared_batch_rejected_after_truncate_preserves_hmac_chain
+        PASS [   0.037s] (671/849) contextra-store::core wal_truncate_ordering::proof_hmac_chain_valid_after_truncate_and_rewrite
+        PASS [   0.044s] (672/849) contextra-store::core wal_truncate_ordering::proof_wal_truncate_ordering_under_concurrent_flush
+        PASS [   0.046s] (673/849) contextra-store::core wal_v4_format_and_modes::bit_flip_mid_segment_fails_open_and_torn_end_is_cut
+        PASS [   0.029s] (674/849) contextra-store::core wal_v4_format_and_modes::segment_keeps_its_format_across_configs
+        PASS [   0.052s] (675/849) contextra-store::core wal_v4_format_and_modes::new_store_writes_mfw4_and_replays_it
+        PASS [   0.034s] (676/849) contextra-store::differential campaign_prop_lsm_ops::prop_counter_probe_prefix_bound_overflow
+        PASS [   0.030s] (677/849) contextra-store::differential campaign_prop_lsm_ops::prop_counter_probe_scan_ordering_inversion
+        PASS [   0.029s] (678/849) contextra-store::differential campaign_prop_lsm_ops::prop_counter_probe_uncommitted_rollback_leakage
+        PASS [   0.067s] (679/849) contextra-store::core wal_v4_format_and_modes::rollback_to_empty_after_upgrade_keeps_store_openable
+        PASS [   0.077s] (680/849) contextra-store::core wal_v4_format_and_modes::existing_mfw3_store_upgrades_to_mfw4
+        PASS [   0.062s] (681/849) contextra-store::differential proptest_model_based::test_failing_proptest_sequence
+        PASS [   0.029s] (682/849) contextra-store::fault append_failure_no_deadlock::recover_from_poison_keeps_poison_until_truncate_succeeds
+        PASS [   0.029s] (683/849) contextra-store::fault append_failure_no_deadlock::truncate_locked_rejects_foreign_guard
+        PASS [   0.167s] (684/849) contextra-store::fault commit_cancel_after_handoff::group_commit_cancel_then_commit_keeps_wal_replayable
+        PASS [   0.269s] (685/849) contextra-store::fault append_failure_no_deadlock::append_failure_never_deadlocks_across_matrix
+        PASS [   0.160s] (686/849) contextra-store::fault commit_cancel_after_handoff::single_commit_cancel_then_close_reopens
+        PASS [   0.159s] (687/849) contextra-store::fault commit_cancel_after_handoff::single_commit_cancel_then_close_without_pending_data_does_not_resurrect
+        PASS [   0.158s] (688/849) contextra-store::fault commit_cancel_after_handoff::single_commit_cancel_then_commit_keeps_wal_replayable
+        PASS [   0.166s] (689/849) contextra-store::fault commit_cancel_after_handoff::single_commit_cancel_then_flush_does_not_resurrect
+        PASS [   0.032s] (690/849) contextra-store::fault commit_core_batch_rollback::test_batch_rollback_does_not_truncate_valid_history
+        PASS [   0.064s] (691/849) contextra-store::fault commit_rollback_batch_scoped::test_batch_scoped_rollback_preserves_prior_batch
+        PASS [   0.034s] (692/849) contextra-store::fault commit_rollback_batch_scoped::test_rollback_preserves_immutable_memtables
+        PASS [   0.169s] (693/849) contextra-store::fault commit_cancel_after_handoff::single_commit_cancel_then_rollback_keeps_wal_replayable
+        PASS [   0.041s] (694/849) contextra-store::fault disk_full_during_write::test_disk_full_during_embedding_write_leaves_no_phantom_state
+        PASS [   0.036s] (695/849) contextra-store::fault durability_outcome_typed::failed_fsync_reports_unknown_then_poisoned_and_close_fails_closed
+        PASS [   0.032s] (696/849) contextra-store::fault durability_outcome_typed::second_open_is_a_typed_lock_error
+        PASS [   0.077s] (697/849) contextra-store::fault failed_commit_seq_gap_restart::group_commit_ssi_conflict_rejects_follower_without_creating_seq_gap
+        PASS [   0.136s] (698/849) contextra-store::fault failed_commit_seq_gap_restart::restart_after_failed_commit_keeps_acknowledged_commits
+        PASS [   0.130s] (699/849) contextra-store::fault failed_commit_seq_gap_restart::restart_after_torn_write_rollback_keeps_dense_wal_and_acknowledged_commits
+        PASS [   0.077s] (700/849) contextra-store::fault failed_commit_seq_gap_restart::rollback_to_tx_then_commit_and_restart_has_dense_wal
+        PASS [   0.147s] (701/849) contextra-store::fault fault_instance_isolation::any_match_does_not_leak_across_stores
+        PASS [   0.031s] (702/849) contextra-store::fault fault_instance_isolation::faults_are_instance_local
+        PASS [   0.056s] (703/849) contextra-store::fault fault_instance_isolation::faults_survive_wal_rotation
+        PASS [   0.032s] (704/849) contextra-store::fault flusher_poison_drain::test_scan_queued_behind_rejected_append_is_answered
+        PASS [   0.066s] (705/849) contextra-store::fault fsync_timeout_rollback::test_fsync_failure_poisons_handle_and_reopen_reads_verified_prefix
+        PASS [   0.377s] (706/849) contextra-store::fault fault_instance_isolation::fault_guard_removes_rule_on_panic
+        PASS [   0.035s] (707/849) contextra-store::fault group_commit_fault_injection::test_group_commit_fault_injection_all_participants_fail
+        PASS [   0.111s] (708/849) contextra-store::fault fsync_timeout_rollback::test_fsync_timeout_triggers_clean_rollback
+        PASS [   0.060s] (709/849) contextra-store::fault group_commit_flush_race::test_batch_append_error_recovery
+        PASS [   0.189s] (710/849) contextra-store::fault group_commit_flush_race::test_h5_follower_timeout_after_leader_acquisition
+        PASS [   1.724s] (711/849) contextra-store::differential redb_operation_sequence::differential_redb_concurrent_compaction_under_load
+        PASS [   0.257s] (712/849) contextra-store::fault group_commit_flush_race::test_k2_flush_swap_race_crash_recovery
+        PASS [   0.071s] (713/849) contextra-store::fault group_commit_follower_cancel::cancelled_follower_is_committed_atomically_and_releases_locks
+        PASS [   0.034s] (714/849) contextra-store::fault group_commit_follower_cancel::cancelled_follower_of_failed_batch_leaves_no_trace
+        PASS [   0.148s] (715/849) contextra-store::fault group_commit_flush_race::test_k2_k3_64_parallel_writers_with_repeated_flushes
+        PASS [   0.061s] (716/849) contextra-store::fault group_commit_overlapping_batch_rollback::test_overlapping_batch_rollback_does_not_truncate_durable_batch
+        PASS [   0.083s] (717/849) contextra-store::fault group_commit_follower_timeout_chain::test_follower_timeout_chain_integrity
+        PASS [   0.039s] (718/849) contextra-store::fault group_commit_test::test_group_commit_mid_batch_fsync_failure_atomicity
+        PASS [   0.204s] (719/849) contextra-store::fault group_commit_test::test_group_commit_200_parallel_tasks_durability_and_replay_parity
+        PASS [   0.035s] (720/849) contextra-store::fault group_commit_timeout::test_group_commit_follower_timeout_preserves_other_followers
+        PASS [   0.135s] (721/849) contextra-store::fault group_commit_timeout::test_group_commit_follower_timeout_and_queue_recovery
+        PASS [   0.032s] (722/849) contextra-store::fault wal_flusher_rollback::test_flusher_rollback_after_partial_append_failure
+        PASS [   0.028s] (723/849) contextra-store::fault wal_flusher_rollback::test_flusher_truncate_failure_preserves_state
+        PASS [   0.053s] (724/849) contextra-store::fault wal_hmac_rollback_race::test_concurrent_commit_during_wal_rollback_preserves_hmac_chain
+        PASS [   0.032s] (725/849) contextra-store::fault wal_poison_causes::fsync_fail_poisons_irreversibly
+        PASS [   2.151s] (726/849) contextra-store::differential redb_operation_sequence::ops_debug_output_is_bounded
+        PASS [   0.029s] (727/849) contextra-store::fault wal_poison_causes::recover_from_poison_accepts_torn_write
+        PASS [   0.030s] (728/849) contextra-store::fault wal_poison_causes::recover_from_poison_rejects_fsync_cause
+        PASS [   0.030s] (729/849) contextra-store::fault wal_poison_causes::rollback_contention_poisons_handle
+        PASS [   0.031s] (730/849) contextra-store::fault wal_poison_causes::set_len_fail_poisons
+        PASS [   0.033s] (731/849) contextra-store::fault wal_torn_write_fault_injection::test_wal_recover_from_poison_restores_handle_and_preserves_valid_entries
+        PASS [   0.031s] (732/849) contextra-store::fault wal_torn_write_fault_injection::test_wal_torn_write_causes_poisoning_and_blocks_further_appends
+        PASS [   0.029s] (733/849) contextra-store::legacy hmac_legacy_key_migration::test_legacy_key_status_methods_and_debug_format
+        PASS [   0.025s] (734/849) contextra-store::legacy hmac_legacy_key_migration::test_log_and_debug_output_excludes_key_material
+        PASS [   0.022s] (735/849) contextra-store::legacy hmac_legacy_key_migration::test_migrate_legacy_key_success_and_validations
+        PASS [   0.036s] (736/849) contextra-store::legacy hmac_legacy_key_migration::test_wal_legacy_key_roundtrip_migration_and_tamper_detection
+        PASS [   0.032s] (737/849) contextra-store::legacy wal_legacy_key_forced_migration::test_crash_recovery_step1_interrupted_before_rewrite
+        PASS [   0.031s] (738/849) contextra-store::legacy wal_legacy_key_forced_migration::test_crash_recovery_step2_interrupted_after_rewrite_before_marker
+        PASS [   0.493s] (739/849) contextra-store::fault group_commit_test::test_group_commit_micro_benchmark_throughput_comparison
+        PASS [   0.036s] (740/849) contextra-store::legacy wal_legacy_key_forced_migration::test_forced_legacy_key_migration_creates_secure_key_and_marker
+        PASS [   0.037s] (741/849) contextra-store::legacy wal_legacy_key_forced_migration::test_re_migration_open_does_not_use_legacy_key
+        PASS [   0.035s] (742/849) contextra-store::legacy wal_legacy_key_forced_migration::test_standard_wal_open_succeeds_post_migration
+        PASS [   0.033s] (743/849) contextra-store::legacy wal_legacy_key_retirement_marker::test_crash_window_before_and_after_marker
+        PASS [   0.031s] (744/849) contextra-store::legacy wal_legacy_key_retirement_marker::test_retirement_marker_created_and_contains_blake3_binding
+        PASS [   0.032s] (745/849) contextra-store::legacy wal_legacy_key_retirement_marker::test_post_migration_legacy_fallback_hard_rejected_when_marker_present
+        PASS [   0.033s] (746/849) contextra-store::legacy wal_legacy_key_tests::test_explicit_migrate_legacy_wal_produces_structured_audit_log_and_v3_segment
+        PASS [   0.030s] (747/849) contextra-store::legacy wal_legacy_key_tests::test_fallback_remains_inactive_without_explicit_migration_call
+        PASS [   0.030s] (748/849) contextra-store::legacy wal_legacy_key_tests::test_open_for_legacy_migration_accepts_and_logs_warning
+        PASS [   0.029s] (749/849) contextra-store::legacy wal_legacy_key_tests::test_regular_open_rejects_legacy_integrity_key
+        PASS [   0.034s] (750/849) contextra-store::legacy wal_legacy_migration_crash::test_legacy_migration_crash_recovery_step_by_step
+        PASS [   0.041s] (751/849) contextra-store::legacy wal_truncation_and_legacy_isolation::test_crash_incomplete_tail_write_recovered_without_truncation_error
+        PASS [   0.036s] (752/849) contextra-store::legacy wal_truncation_and_legacy_isolation::test_external_wal_truncation_attack_detected
+        PASS [   0.035s] (753/849) contextra-store::legacy wal_truncation_and_legacy_isolation::test_legacy_key_migration_isolation
+        PASS [   0.050s] (754/849) contextra-store::loom_txn normal_tests::test_concurrent_snapshot_registry_stress
+        PASS [   0.654s] (755/849) contextra-store::fault wal_lifecycle_crash_point_matrix::wal_crash_matrix_full_command_coverage
+        PASS [   0.067s] (756/849) contextra-store::stress campaign_stress_store::test_campaign_cancel_safety_intent_locks
+        PASS [   0.130s] (757/849) contextra-store::stress campaign_stress_store::test_campaign_commit_rollback_flush_interleaving_32_tasks
+        PASS [   0.917s] (758/849) contextra-store::proc_fd_exhaustion test_recovery_fd_exhaustion_regression
+        PASS [   0.731s] (759/849) contextra-store::stress campaign_stress_store::test_campaign_group_commit_stress_200_tasks
+        PASS [  10.704s] (760/849) contextra-store::proc_resource_leaks test_memory_rss_footprint_under_continuous_load
+        PASS [  26.043s] (761/849) contextra-store::differential redb_operation_sequence::differential_lsm_vs_redb
+        PASS [  27.561s] (762/849) contextra-store::differential proptest_model_based::prop_model_based_lsm_simulation
+        PASS [  29.308s] (763/849) contextra-store::differential campaign_prop_lsm_ops::prop_campaign_lsm_differential_simulation
+        PASS [  44.520s] (764/849) contextra-store::proc_resource_leaks test_file_descriptor_leak_on_repeated_open_close
+        SLOW [> 60.000s] (───────) contextra-store::differential redb_operation_sequence::differential_redb_under_memory_pressure_large_values
+        PASS [  82.564s] (765/849) contextra-store::differential redb_operation_sequence::differential_redb_under_memory_pressure_large_values
+        PASS [   0.057s] (766/849) contextra-store::stress campaign_stress_store::test_campaign_observer_blocking_fail_open_stress
+        PASS [   0.035s] (767/849) contextra-store::stress chaos_dropped_write::test_chaos_dropped_write_error_propagation_and_recovery
+        PASS [   0.097s] (768/849) contextra-store::stress chaos_memory_pressure::test_chaos_memory_pressure_sequential_and_concurrent
+        PASS [   0.341s] (769/849) contextra-store::stress chaos_task_massacre::test_chaos_task_massacre
+        PASS [   0.864s] (770/849) contextra-store::stress chaos_bitflip_sstable::prop_chaos_sstable_bloomfilter_bitflip
+        PASS [   0.896s] (771/849) contextra-store::stress chaos_bitflip_sstable::prop_chaos_sstable_trailer_bitflip
+        PASS [   0.913s] (772/849) contextra-store::stress chaos_bitflip_sstable::prop_chaos_sstable_index_bitflip
+        PASS [   1.021s] (773/849) contextra-store::stress chaos_bitflip_sstable::prop_chaos_sstable_datablock_bitflip
+        PASS [  35.044s] (774/849) contextra-store::stress chaos_power_cut::test_chaos_power_cut_sigkill_recovery
+        PASS [   7.742s] (775/849) contextra-store::stress wal_recovery_runtime_stall::test_wal_recovery_linear_throughput_no_runtime_stall
+        PASS [   0.019s] (776/849) contextra-store::txn audit_regression_tests::test_tombstone_bit_masking_in_tx_buffer
+        PASS [   0.020s] (777/849) contextra-store::txn audit_regression_tests::test_tombstone_bit_masking_in_seq_log
+        PASS [   0.020s] (778/849) contextra-store::txn audit_regression_tests::test_tombstone_bit_masking_in_read_set_and_validator
+        PASS [   0.020s] (779/849) contextra-store::txn audit_regression_tests::test_forget_from_restores_earlier_commit_history
+        PASS [   0.020s] (780/849) contextra-store::txn b16_reproduction::test_b16_coarsening_prevents_false_negatives
+        PASS [   0.020s] (781/849) contextra-store::txn b16_reproduction::test_fail_closed_snapshot_pruned_still_enforced_after_coarsening
+        PASS [   0.020s] (782/849) contextra-store::txn b16_reproduction::test_long_lived_snapshot_pin_blocker_alarm
+        PASS [   0.021s] (783/849) contextra-store::txn b16_reproduction::test_b16_reproduction_capacity_total_outage_resolved
+        PASS [   0.012s] (784/849) contextra-store::txn history_anomaly_checker::test_brute_force_serializability_of_ssi_admitted_histories
+        PASS [   0.013s] (785/849) contextra-store::txn campaign_j42_ssi::test_campaign_j42_ssi_counter_factual_mutation_check
+        PASS [   0.014s] (786/849) contextra-store::txn campaign_cov_tx_buffer_reap::test_tx_buffer_reap_orphans_bounded_exact_capping_and_time_injection
+        PASS [   0.015s] (787/849) contextra-store::txn campaign_j42_ssi::test_campaign_j42_ssi_write_skew_oracle_verification
+        PASS [   0.015s] (788/849) contextra-store::txn history_anomaly_checker::test_elle_checker_detects_write_skew_cycle
+        PASS [   0.015s] (789/849) contextra-store::txn history_anomaly_checker::test_sentinel_boundary_values_and_tombstone_bit
+        PASS [   0.015s] (790/849) contextra-store::txn campaign_cov_ssi_coarsening::test_ssi_coarsening_trigger_and_diagnose_pruning_blocker
+        PASS [   0.018s] (791/849) contextra-store::txn history_anomaly_checker::test_ssi_fekete_read_only_anomaly_detection
+        PASS [   0.014s] (792/849) contextra-store::txn isolation_tests::test_isolation_handcrafted_read_your_own_writes_lifecycle
+        PASS [   0.014s] (793/849) contextra-store::txn isolation_tests::test_isolation_handcrafted_write_conflict_detection_and_disjoint_reads
+        PASS [   0.017s] (794/849) contextra-store::txn history_anomaly_checker::test_ssi_prevents_on_call_doctor_write_skew
+        PASS [   0.016s] (795/849) contextra-store::txn isolation_tests::test_isolation_lost_update_atomic_validate_and_record
+        PASS [   0.017s] (796/849) contextra-store::txn isolation_tests::test_isolation_handcrafted_snapshot_never_sees_future_commits
+        PASS [   0.018s] (797/849) contextra-store::txn isolation_tests::test_isolation_longest_active_pin_diagnostics_manual_clock
+        PASS [   0.017s] (798/849) contextra-store::txn isolation_tests::test_isolation_lost_update_concurrent_counter_increment
+        PASS [   0.019s] (799/849) contextra-store::txn isolation_tests::test_isolation_multithreaded_snapshot_registry_concurrency
+        PASS [   0.016s] (800/849) contextra-store::txn isolation_tests::test_isolation_multithreaded_ssi_validator_concurrent_commits
+        PASS [   0.015s] (801/849) contextra-store::txn isolation_tests::test_isolation_phantom_read_multiple_range_prefixes
+        PASS [   0.014s] (802/849) contextra-store::txn isolation_tests::test_isolation_phantom_read_prefix_match_conflicts
+        PASS [   0.017s] (803/849) contextra-store::txn isolation_tests::test_isolation_multithreaded_tx_buffer_sharded_concurrency
+        PASS [   0.016s] (804/849) contextra-store::txn isolation_tests::test_isolation_phantom_read_unrelated_prefix_succeeds
+        PASS [   0.016s] (805/849) contextra-store::txn isolation_tests::test_isolation_pin_expiration_snapshot_registry_manual_clock
+        PASS [   0.016s] (806/849) contextra-store::txn isolation_tests::test_isolation_pin_expiration_sequence_log_manual_clock
+        PASS [   0.017s] (807/849) contextra-store::txn isolation_tests::test_isolation_read_only_snapshot_empty_read_set_always_valid
+        PASS [   0.014s] (808/849) contextra-store::txn isolation_tests::test_isolation_read_set_min_snapshot_seq_tracking
+        PASS [   0.016s] (809/849) contextra-store::txn isolation_tests::test_isolation_read_only_snapshot_never_aborted_by_writes
+        PASS [   0.015s] (810/849) contextra-store::txn isolation_tests::test_isolation_seq_log_compaction_retains_active_versions
+        PASS [   0.017s] (811/849) contextra-store::txn isolation_tests::test_isolation_seq_log_boundary_seq_numbers
+        PASS [   0.014s] (812/849) contextra-store::txn isolation_tests::test_isolation_snapshot_registry_ref_counting_same_seq
+        PASS [   0.016s] (813/849) contextra-store::txn isolation_tests::test_isolation_seq_log_tombstone_bit_masking
+        PASS [   0.016s] (814/849) contextra-store::txn isolation_tests::test_isolation_snapshot_registry_out_of_order_guard_drop
+        PASS [   0.015s] (815/849) contextra-store::txn isolation_tests::test_isolation_tx_buffer_bounded_ops_limit
+        PASS [   0.018s] (816/849) contextra-store::txn isolation_tests::test_isolation_ssi_validator_with_sequence_log_conflict
+        PASS [   0.016s] (817/849) contextra-store::txn isolation_tests::test_isolation_tx_buffer_orphan_reaping_manual_clock
+        PASS [   0.017s] (818/849) contextra-store::txn isolation_tests::test_isolation_tx_buffer_tx_staged_bytes_budget
+        PASS [   0.015s] (819/849) contextra-store::txn isolation_tests::test_isolation_write_skew_overlapping_reads_disjoint_writes
+        PASS [   0.018s] (820/849) contextra-store::txn isolation_tests::test_isolation_write_skew_classic_bank_account
+        PASS [   0.018s] (821/849) contextra-store::txn isolation_tests::test_isolation_write_skew_non_overlapping_read_sets_succeed
+        PASS [   0.015s] (822/849) contextra-store::txn ssi_forget_and_bounds::forget_from_removes_keys_of_failed_batch
+        PASS [   0.017s] (823/849) contextra-store::txn ssi_forget_and_bounds::phantom_prefix_conflict
+        PASS [   0.018s] (824/849) contextra-store::txn ssi_hardening::test_fail_closed_validation
+        PASS [   0.017s] (825/849) contextra-store::txn ssi_hardening::test_min_read_snapshot_across_shards
+        PASS [   0.022s] (826/849) contextra-store::txn ssi_hardening::test_prune_through_mechanics
+        PASS [   0.019s] (827/849) contextra-store::txn ssi_hardening::test_try_register_read_limit_and_updates
+        PASS [   0.218s] (828/849) contextra-store::txn ssi_coarsening_proptest::prop_long_lived_snapshot_bounds_register_and_blocks_write_skew
+        PASS [   0.019s] (829/849) contextra-store::txn ssi_metrics_observability::test_ssi_metrics_observability_hot_swap_consistency
+        PASS [   0.218s] (830/849) contextra-store::txn ssi_hardening::prop_prune_equivalence_above_watermark
+        PASS [   0.020s] (831/849) contextra-store::txn ssi_metrics_observability::test_ssi_metrics_observability_long_pin_duration
+        PASS [   0.021s] (832/849) contextra-store::txn ssi_metrics_observability::test_ssi_metrics_observability_threshold_and_coarsening
+        PASS [   0.021s] (833/849) contextra-store::txn ssi_sentinel_guard_tests::test_ssi_prune_through_rejects_sentinel_and_tombstone
+        PASS [   0.021s] (834/849) contextra-store::txn ssi_write_skew::test_classic_write_skew_conflict_detected
+        PASS [   0.024s] (835/849) contextra-store::txn ssi_write_skew::test_disjoint_read_write_sets_succeed
+        PASS [   0.196s] (836/849) contextra-store::txn ssi_hardening::test_validate_and_record_atomicity
+        PASS [   0.021s] (837/849) contextra-store::txn ssi_write_skew::test_storage_independent_anti_dependency_cycle_detection
+        PASS [   0.021s] (838/849) contextra-store::txn tx_buffer_byte_budget::tx_buffer_byte_budget_exceeded
+        PASS [   0.021s] (839/849) contextra-store::txn tx_buffer_byte_budget::tx_buffer_byte_budget_freed_on_drain_discard_reap
+        PASS [   0.020s] (840/849) contextra-store::txn tx_buffer_kv::budget_rejection_leaves_no_key_tracking
+        PASS [   0.020s] (841/849) contextra-store::txn tx_buffer_kv::reap_removes_key_tracking
+        PASS [   0.451s] (842/849) contextra-store::txn ssi_determinism_proptest::prop_ssi_validation_is_100_percent_deterministic
+        PASS [   0.431s] (843/849) contextra-store::txn tx_buffer_kv::no_budget_or_key_drift
+        PASS [   1.050s] (844/849) contextra-store::txn ssi_coarsening_proptest::prop_ssi_coarsening_zero_false_negatives
+        PASS [   0.945s] (845/849) contextra-store::txn visibility_proptest::prop_mvcc_visibility_explicit_boundary_cases
+        PASS [   1.346s] (846/849) contextra-store::txn visibility_proptest::prop_mvcc_visibility_matches_reference_10k
+        PASS [   1.985s] (847/849) contextra-store::txn ssi_forget_oracle::no_false_negative_after_overwrite_and_forget
+        PASS [  10.975s] (848/849) contextra-store::txn ssi_forget_and_bounds::committed_writes_bounded
+        PASS [  16.676s] (849/849) contextra-store::txn ssi_coarsening_proptest::test_long_lived_snapshot_one_million_commits_bounded_and_no_write_skew
+────────────
+     Summary [ 215.767s] 849 tests run: 849 passed (1 slow), 12 skipped

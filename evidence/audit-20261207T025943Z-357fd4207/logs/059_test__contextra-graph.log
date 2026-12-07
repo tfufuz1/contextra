@@ -1,0 +1,256 @@
+$ cargo nextest run -p contextra-graph --locked --no-fail-fast --retries 0 --color never --status-level pass --no-tests pass
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+   Compiling contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+   Compiling contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.13s
+────────────
+ Nextest run ID e2e30561-ca30-435d-aae4-8ce54df72ca5 with nextest profile: default
+    Starting 243 tests across 4 binaries
+        PASS [   0.012s] (  1/243) contextra-graph arc_slice::tests::test_arc_slice_basic
+        PASS [   0.012s] (  2/243) contextra-graph cascade::tests::test_cascade_invalidate_hyperedges_nonexistent_doc
+        PASS [   0.013s] (  3/243) contextra-graph cascade::tests::test_cascade_invalidation_is_idempotent
+        PASS [   0.013s] (  4/243) contextra-graph cascade::tests::test_cascade_invalidate_hyperedges_idempotency
+        PASS [   0.013s] (  5/243) contextra-graph cascade::tests::test_cascade_invalidate_hyperedges_mixed_docs
+        PASS [   0.013s] (  6/243) contextra-graph cascade::tests::test_cascade_invalidate_hyperedges_atomic_role_bindings
+        PASS [   0.014s] (  7/243) contextra-graph cascade::tests::test_cascade_invalidate_hyperedges_normal
+        PASS [   0.012s] (  8/243) contextra-graph cascade::tests::test_cascade_invalidation_max_wal_seq
+        PASS [   0.011s] (  9/243) contextra-graph cascade::tests::test_cascade_invalidation_nonexistent_doc_returns_zero_count
+        PASS [   0.012s] ( 10/243) contextra-graph cascade::tests::test_cascade_invalidation_multiple_edges_same_doc
+        PASS [   0.012s] ( 11/243) contextra-graph cascade::tests::test_cascade_invalidation_tombstones_edges_of_superseded_doc
+        PASS [   0.012s] ( 12/243) contextra-graph cascade::tests::test_verify_deletion_completeness_cycle_termination
+        PASS [   0.013s] ( 13/243) contextra-graph cascade::tests::test_pathrag_sufficiency_excludes_cascaded_tombstones
+        PASS [   0.016s] ( 14/243) contextra-graph cascade::tests::test_verify_deletion_completeness_multilevel_chain
+        PASS [   0.014s] ( 15/243) contextra-graph community::tests::test_community_detection_determinism
+        PASS [   0.014s] ( 16/243) contextra-graph community::tests::test_community_detection_disconnected_clusters
+        PASS [   0.015s] ( 17/243) contextra-graph community::tests::test_community_detection_non_convergence_logs_warning_and_returns_best_effort
+        PASS [   0.014s] ( 18/243) contextra-graph community::tests::test_detect_communities_CASE_empty_graph
+        PASS [   0.016s] ( 19/243) contextra-graph community::tests::test_community_detection_with_star_expansion_hyperedges
+        PASS [   0.012s] ( 20/243) contextra-graph community::tests::test_hyperedges_included_flag_default_is_false
+        PASS [   0.017s] ( 21/243) contextra-graph community::tests::test_detect_communities_CASE_single_node
+        PASS [   0.012s] ( 22/243) contextra-graph community::tests::test_hyperedges_included_serde_backwards_compatibility
+        PASS [   0.013s] ( 23/243) contextra-graph community::tests::test_hyperedges_included_flag_passthrough_from_config_to_assignment
+        PASS [   0.014s] ( 24/243) contextra-graph community::tests::test_leiden_vs_lpa_well_connected_communities_comparison
+        PASS [   0.012s] ( 25/243) contextra-graph community::tests::test_serialization_roundtrip_CASE_community_config_and_assignment
+        PASS [   0.014s] ( 26/243) contextra-graph community::tests::test_star_expansion_iterator_and_community_detection
+        PASS [   0.012s] ( 27/243) contextra-graph community::tests::test_star_expansion_iterator_iteration
+        PASS [   0.016s] ( 28/243) contextra-graph csr::inner::cow_map::tests::iteration_is_deterministic_and_complete
+        PASS [   0.013s] ( 29/243) contextra-graph csr::inner::cow_map::tests::set_map_removes_empty_keys
+        PASS [   0.014s] ( 30/243) contextra-graph csr::inner::tests::mutable_write_guard_publishes_a_new_snapshot
+        PASS [   0.014s] ( 31/243) contextra-graph csr::inner::tests::read_only_write_guard_does_not_publish_a_snapshot
+        PASS [   0.025s] ( 32/243) contextra-graph csr::inner::cow_map::tests::map_roundtrip_and_clone_isolation
+        PASS [   0.016s] ( 33/243) contextra-graph csr::tests::basic_tests::test_compact_entities_without_edges_syncs_offsets
+        PASS [   0.014s] ( 34/243) contextra-graph csr::tests::basic_tests::test_compaction_excludes_uncommitted_edges
+        PASS [   0.021s] ( 35/243) contextra-graph csr::tests::basic_tests::test_add_edge_rollback_no_index_growth
+        PASS [   0.013s] ( 36/243) contextra-graph csr::tests::basic_tests::test_csr_delta_buffer_uncompacted_traversal
+        PASS [   0.016s] ( 37/243) contextra-graph csr::tests::basic_tests::test_csr_graph_bfs_score_decay
+        PASS [   0.014s] ( 38/243) contextra-graph csr::tests::basic_tests::test_csr_graph_compact_layout
+        PASS [   0.013s] ( 39/243) contextra-graph csr::tests::basic_tests::test_csr_graph_cycle_handling
+        PASS [   0.013s] ( 40/243) contextra-graph csr::tests::basic_tests::test_csr_graph_max_hop_enforcement
+        PASS [   0.017s] ( 41/243) contextra-graph csr::tests::basic_tests::test_csr_graph_stats_accuracy
+        PASS [   0.011s] ( 42/243) contextra-graph csr::tests::basic_tests::test_graph_rollback_isolation
+        PASS [   0.018s] ( 43/243) contextra-graph csr::tests::basic_tests::test_get_communities_batch_api
+        PASS [   0.017s] ( 44/243) contextra-graph csr::tests::basic_tests::test_graph_operation_sequence_txid_determinism
+        PASS [   0.016s] ( 45/243) contextra-graph csr::tests::basic_tests::test_graph_transaction_isolation
+        PASS [   0.011s] ( 46/243) contextra-graph csr::tests::basic_tests::test_neighbors_api
+        PASS [   0.016s] ( 47/243) contextra-graph csr::tests::basic_tests::test_invalid_edge_weights_rejected
+        PASS [   0.011s] ( 48/243) contextra-graph csr::tests::basic_tests::test_sentinel_representation_no_value_cases
+        PASS [   0.012s] ( 49/243) contextra-graph csr::tests::basic_tests::test_suspicious_txid_does_not_silently_overwrite
+        PASS [   0.019s] ( 50/243) contextra-graph csr::tests::bitemporal_tests::test_entity_multiple_hyperedges
+        PASS [   0.040s] ( 51/243) contextra-graph csr::tests::basic_tests::test_neighbors_hub_node_dedup
+        PASS [   0.021s] ( 52/243) contextra-graph csr::tests::bitemporal_tests::test_hyperedge_doc_and_entity_rcu_atomicity
+        PASS [   0.020s] ( 53/243) contextra-graph csr::tests::bitemporal_tests::test_hyperedge_insertion_and_lookup
+        PASS [   0.021s] ( 54/243) contextra-graph csr::tests::bitemporal_tests::test_hyperedge_multiple_participants
+        PASS [   0.024s] ( 55/243) contextra-graph csr::tests::bitemporal_tests::test_hyperedge_memory_estimation
+        PASS [   0.028s] ( 56/243) contextra-graph csr::tests::bitemporal_tests::test_hyperedge_nonexistent_entity
+        PASS [   0.032s] ( 57/243) contextra-graph csr::tests::bitemporal_tests::test_ppr_read_contract_stub
+        PASS [   0.107s] ( 58/243) contextra-graph csr::tests::basic_tests::test_wallclock_txid_debug_assert_panics
+        PASS [   0.068s] ( 59/243) contextra-graph csr::tests::bitemporal_tests::test_hyperedge_rcu_concurrent_compaction_consistency
+        PASS [   0.018s] ( 60/243) contextra-graph csr::tests::graph_index_tests::test_bitemporal_independent_axis_evaluation
+        PASS [   0.062s] ( 61/243) contextra-graph csr::tests::bitemporal_tests::test_source_doc_id_provenance_and_compact_isolation
+        PASS [   0.049s] ( 62/243) contextra-graph csr::tests::graph_index_tests::test_bitemporal_regression_pure_tx_time_unchanged
+        PASS [   0.065s] ( 63/243) contextra-graph csr::tests::graph_index_tests::test_csr_is_entity_deleted_returns_false_for_live_entity
+        PASS [   0.039s] ( 64/243) contextra-graph csr::tests::graph_index_tests::test_insert_entity_direct_and_edge_direct_CASE_and_boundaries
+        PASS [   0.058s] ( 65/243) contextra-graph csr::tests::graph_index_tests::test_load_from_storage_CASE_legacy_f32_weight_and_invalid_key
+        PASS [   0.349s] ( 66/243) contextra-graph csr::tests::basic_tests::test_sentinel_txid_zero_debug_assert_panics
+        PASS [   0.058s] ( 67/243) contextra-graph csr::tests::graph_index_tests::test_pagerank_CASE_empty_graph_and_isolated_node
+        PASS [   0.054s] ( 68/243) contextra-graph csr::tests::graph_index_tests::test_persist_entity_edge_delete_persistence_CASE_direct_calls
+        PASS [   0.035s] ( 69/243) contextra-graph csr::tests::graph_index_tests::test_serialization_roundtrip_CASE_persisted_edge_payload
+        PASS [   0.384s] ( 70/243) contextra-graph csr::tests::bitemporal_tests::test_rcu_snapshot_isolation_no_torn_reads
+        PASS [   0.107s] ( 71/243) contextra-graph csr::tests::graph_index_tests::test_set_storage_and_with_config_and_storage_CASE_initialization
+        PASS [   0.474s] ( 72/243) contextra-graph csr::tests::bitemporal_tests::test_rcu_concurrent_readers_never_block_during_compaction
+        PASS [   0.083s] ( 73/243) contextra-graph csr::tests::graph_index_tests::test_traverse_CASE_exceeds_max_hops_returns_invalid_input
+        PASS [   0.024s] ( 74/243) contextra-graph csr::tests::graph_index_tests::test_traverse_at_time_CASE_saturating_max_hops
+        PASS [   0.030s] ( 75/243) contextra-graph csr::tests::graph_index_tests::test_traverse_max_hops_exceeded_emits_warning
+        PASS [   0.016s] ( 76/243) contextra-graph csr::tests::mutation_sequence_tests::test_csr_mutation_sequence_equivalence
+        PASS [   0.050s] ( 77/243) contextra-graph csr::tests::hyperedge_cow_tests::held_snapshot_is_isolated_from_later_hyperedge_mutations
+        PASS [   0.015s] ( 78/243) contextra-graph csr::tests::persistence_tests::test_add_bidirectional
+        PASS [   0.017s] ( 79/243) contextra-graph csr::tests::persistence_tests::test_concurrent_add_edge
+        PASS [   0.023s] ( 80/243) contextra-graph csr::tests::persistence_tests::test_compact_async_CASE_dirty_and_clean_states
+        PASS [   0.016s] ( 81/243) contextra-graph csr::tests::persistence_tests::test_graph_edges_survive_storage_roundtrip
+        PASS [   0.020s] ( 82/243) contextra-graph csr::tests::persistence_tests::test_csr_graph_traverse_at_filtering
+        PASS [   0.015s] ( 83/243) contextra-graph csr::tests::persistence_tests::test_multi_traverse_keeps_highest_score_per_entity
+        PASS [   0.020s] ( 84/243) contextra-graph csr::tests::persistence_tests::test_last_tx_id_tracking
+        PASS [   0.015s] ( 85/243) contextra-graph csr::tests::persistence_tests::test_pagerank_linear_chain
+        PASS [   0.021s] ( 86/243) contextra-graph csr::tests::persistence_tests::test_node_budgeted_cyclic_traversal_termination
+        PASS [   0.969s] ( 87/243) contextra-graph community::tests::test_prop_community_detection_every_node_assigned
+        PASS [   0.029s] ( 88/243) contextra-graph csr::tests::persistence_tests::test_prop_edge_visible_monotone
+        PASS [   0.457s] ( 89/243) contextra-graph csr::tests::persistence_tests::test_prop_csr_graph_traverse_at_consistency
+        PASS [   0.034s] ( 90/243) contextra-graph csr::tests::persistence_tests::test_remove_edge_uncompacted_and_compacted
+        PASS [   0.021s] ( 91/243) contextra-graph csr::tests::persistence_tests::test_staged_edges_invisible_to_concurrent_readers
+        PASS [   0.021s] ( 92/243) contextra-graph csr::tests::persistence_tests::test_traverse_at_time_exact_boundary_off_by_one
+        PASS [   0.021s] ( 93/243) contextra-graph csr::tests::persistence_tests::test_traverse_at_time_unbounded_validity
+        PASS [   0.023s] ( 94/243) contextra-graph csr::tests::persistence_tests::test_traverse_handles_cycles_without_infinite_loop
+        PASS [   0.080s] ( 95/243) contextra-graph erasure::tests::graph_erasure_removes_edges_hyperedges_and_passes_scanner
+        PASS [   0.106s] ( 96/243) contextra-graph hyperedge::tests::test_concurrent_consolidation_nodes_guard_deadlock_freedom
+        PASS [   0.094s] ( 97/243) contextra-graph hyperedge::tests::test_consolidation_nodes_guard_try_acquire
+        PASS [   0.077s] ( 98/243) contextra-graph hyperedge::tests::test_hyperedge_bincode_serialization_roundtrip
+        PASS [   0.082s] ( 99/243) contextra-graph hyperedge::tests::test_hyperedge_id_methods_and_traits
+        PASS [   0.090s] (100/243) contextra-graph hyperedge::tests::test_hyperedge_legacy_deserialization_fallback
+        PASS [   0.888s] (101/243) contextra-graph csr::tests::persistence_tests::test_prop_traverse_at_time_never_panics
+        PASS [   0.097s] (102/243) contextra-graph hyperedge::tests::test_hyperedge_prefix_constants
+        PASS [   0.090s] (103/243) contextra-graph hyperedge::tests::test_role_id_methods_and_traits
+        PASS [   0.070s] (104/243) contextra-graph hyperedge::tests::test_validation_insufficient_participants
+        PASS [   0.087s] (105/243) contextra-graph hyperedge::tests::test_sort_dedup_entities_canonical_order
+        PASS [   1.346s] (106/243) contextra-graph csr::tests::persistence_tests::test_prop_add_edge_rollback_no_index_growth
+        PASS [   0.081s] (107/243) contextra-graph hyperedge::tests::test_validation_invalid_weights
+        PASS [   0.071s] (108/243) contextra-graph hyperedge::tests::test_validation_valid_participants
+        PASS [   0.087s] (109/243) contextra-graph hyperedge::tests::test_with_child_edge_ids_sorting_dedup_and_self_removal
+        PASS [   0.100s] (110/243) contextra-graph path_rag::tests::test_find_all_paths_multi_hop
+        PASS [   0.128s] (111/243) contextra-graph path_rag::tests::test_default_sufficiency_threshold_meets_minimum_bound
+        PASS [   0.084s] (112/243) contextra-graph path_rag::tests::test_find_path_direct_edge
+        PASS [   0.089s] (113/243) contextra-graph path_rag::tests::test_find_path_multi_hop
+        PASS [   0.073s] (114/243) contextra-graph path_rag::tests::test_find_path_same_node
+        PASS [   0.080s] (115/243) contextra-graph path_rag::tests::test_find_path_unreachable_returns_none
+        PASS [   0.077s] (116/243) contextra-graph path_rag::tests::test_find_path_zero_max_hops
+        PASS [   0.086s] (117/243) contextra-graph path_rag::tests::test_forward_push_ppr_binary_graph
+        PASS [   0.100s] (118/243) contextra-graph path_rag::tests::test_forward_push_ppr_empty_seeds
+        PASS [   0.107s] (119/243) contextra-graph path_rag::tests::test_forward_push_ppr_hyperedge_expansion_and_decay
+        PASS [   0.093s] (120/243) contextra-graph path_rag::tests::test_forward_push_ppr_self_participant_filtered
+        PASS [   0.084s] (121/243) contextra-graph path_rag::tests::test_fusion_and_signalkind_non_modification_contract
+        PASS [   0.071s] (122/243) contextra-graph path_rag::tests::test_hyperedge_expansion_enabled_finds_path_via_hyperedge_only
+        PASS [   0.084s] (123/243) contextra-graph path_rag::tests::test_hyperedge_expansion_disabled_by_default
+        PASS [   0.075s] (124/243) contextra-graph path_rag::tests::test_hyperedge_weight_discount_applied_correctly
+        PASS [   0.106s] (125/243) contextra-graph path_rag::tests::test_path_rag_engine_with_real_csr_graph_hyperedges
+        PASS [   0.076s] (126/243) contextra-graph path_rag::tests::test_rrf_signal_filters_by_sufficiency
+        PASS [   0.103s] (127/243) contextra-graph path_rag::tests::test_ppr_params_defaults
+        PASS [   0.071s] (128/243) contextra-graph path_rag::tests::test_sufficiency_gate_filters_low_confidence
+        PASS [   0.075s] (129/243) contextra-graph path_rag::tests::test_self_referencing_hyperedge_no_infinite_loop
+        PASS [   0.080s] (130/243) contextra-graph path_rag::tests::test_sufficiency_gate_filters_low_confidence_virtual_neighbors
+        PASS [   0.074s] (131/243) contextra-graph path_rag::tests::test_to_rrf_signal_empty_paths
+        PASS [   0.075s] (132/243) contextra-graph ppr::cost::tests::test_estimate_ppr_cost_tie_break_prefers_forward_push
+        PASS [   0.087s] (133/243) contextra-graph ppr::cost::tests::test_cost_estimation_sparse_vs_dense
+        PASS [   0.081s] (134/243) contextra-graph ppr::cost::tests::test_fallback_when_stats_none
+        PASS [   0.145s] (135/243) contextra-graph ppr::tests::algo_tests::test_auto_ppr_cost_model_dense_graph_selects_power_iteration
+        PASS [   0.077s] (136/243) contextra-graph ppr::tests::algo_tests::test_auto_ppr_cost_model_few_seeds_small_graph_selects_forward_push
+        PASS [   0.104s] (137/243) contextra-graph ppr::tests::algo_tests::test_ppr_analytical_5_node_ring
+        PASS [   0.086s] (138/243) contextra-graph ppr::tests::algo_tests::test_ppr_bit_identical_determinism
+        PASS [   0.088s] (139/243) contextra-graph ppr::tests::algo_tests::test_ppr_context_reuse_when_graph_grows
+        PASS [   2.902s] (140/243) contextra-graph csr::tests::graph_index_tests::test_prop_csr_offset_array_structural_consistency
+        PASS [   0.076s] (141/243) contextra-graph ppr::tests::algo_tests::test_ppr_duplicate_multi_edges_deterministic
+        PASS [   0.099s] (142/243) contextra-graph ppr::tests::algo_tests::test_ppr_dangling_node_mass_conservation
+        PASS [   0.084s] (143/243) contextra-graph ppr::tests::algo_tests::test_ppr_exact_score_tie_breaking_by_entity_id
+        PASS [   0.086s] (144/243) contextra-graph ppr::tests::algo_tests::test_ppr_handles_sink_node_correctly
+        PASS [   0.091s] (145/243) contextra-graph ppr::tests::algo_tests::test_ppr_isolated_nodes_handling
+        PASS [   0.097s] (146/243) contextra-graph ppr::tests::algo_tests::test_ppr_hyperedge_expansion_dense_and_forward_push
+        PASS [   0.080s] (147/243) contextra-graph ppr::tests::algo_tests::test_ppr_self_loop_handling
+        PASS [   0.108s] (148/243) contextra-graph ppr::tests::algo_tests::test_ppr_per_iteration_mass_conservation_dangling_and_isolated
+        PASS [   0.087s] (149/243) contextra-graph ppr::tests::algo_tests::test_ppr_single_node_no_edges
+        PASS [   0.109s] (150/243) contextra-graph ppr::tests::context_tests::test_compact_async_numerical_equivalence
+        PASS [   0.079s] (151/243) contextra-graph ppr::tests::context_tests::test_deleted_view_methods
+        PASS [   1.176s] (152/243) contextra-graph ppr::tests::algo_tests::test_auto_ppr_cost_model_crossover_boundary
+        PASS [   0.085s] (153/243) contextra-graph ppr::tests::context_tests::test_deleted_view_tombstone_filtering_all_entry_points
+        PASS [   0.141s] (154/243) contextra-graph ppr::tests::context_tests::test_forward_push_vs_dense_numerical_equivalence_and_shadow_mode
+        PASS [   0.110s] (155/243) contextra-graph ppr::tests::context_tests::test_out_weight_sums_incremental_equivalence
+        PASS [   3.737s] (156/243) contextra-graph csr::tests::hyperedge_cow_tests::prop_hyperedge_cow_matches_reference_model
+        PASS [   0.087s] (157/243) contextra-graph ppr::tests::context_tests::test_ppr_ignores_deleted_entities
+        PASS [   0.117s] (158/243) contextra-graph ppr::tests::context_tests::test_ppr_non_convergence_logs_warning_and_returns_best_effort
+        PASS [   0.082s] (159/243) contextra-graph ppr::tests::context_tests::test_ppr_pathological_max_iterations_ceiling
+        PASS [   0.083s] (160/243) contextra-graph ppr::tests::context_tests::test_ppr_warn_on_non_convergence_suppressible
+        PASS [   0.103s] (161/243) contextra-graph ppr::tests::context_tests::test_ppr_phantom_node_no_rank_mass
+        PASS [   0.088s] (162/243) contextra-graph ppr::tests::golden_tests::test_ppr_edge_cases_handling
+        PASS [   0.173s] (163/243) contextra-graph ppr::tests::golden_tests::test_golden_ppr_chain_star_clusters_sinks
+        PASS [   0.074s] (164/243) contextra-graph::integration algorithm_test_doubles::test_path_rag_engine_with_mock_double
+        PASS [   0.127s] (165/243) contextra-graph::integration community_hyperedges_included_flag::test_community_hyperedges_included_flag_effect
+        PASS [   0.093s] (166/243) contextra-graph::integration dangling_nodes_audit_test::test_ppr_graph_1_single_dangling_node
+        PASS [   5.109s] (167/243) contextra-graph cascade::tests::test_cascade_invalidate_hyperedges_high_fanout
+        PASS [   0.099s] (168/243) contextra-graph::integration dangling_nodes_audit_test::test_ppr_graph_3_group_of_dangling_nodes
+        PASS [   0.140s] (169/243) contextra-graph::integration dangling_nodes_audit_test::test_ppr_graph_2_extreme_90_percent_dangling_nodes
+        PASS [   1.190s] (170/243) contextra-graph ppr::tests::context_tests::test_forward_push_100_runs_bit_identical_determinism
+        PASS [   0.088s] (171/243) contextra-graph::integration docid_128_path_rag::test_path_rag_to_rrf_signal_docid_conversion_and_sorting
+        PASS [   0.069s] (172/243) contextra-graph::integration golden_ports_type_compatibility::test_golden_hyperedge_id_serde_bincode_compatibility
+        PASS [   0.072s] (173/243) contextra-graph::integration golden_ports_type_compatibility::test_golden_role_id_serde_bincode_compatibility
+        PASS [   0.081s] (174/243) contextra-graph::integration golden_ports_type_compatibility::test_golden_role_binding_serde_bincode_compatibility
+        PASS [   0.092s] (175/243) contextra-graph::integration graph_collection_mutation_trait_test::test_csr_graph_collection_mutation_via_dyn_trait
+        PASS [   0.160s] (176/243) contextra-graph::integration graph_persist_robustness::test_bit_flip_fuzz_simulation_on_serialized_payloads
+        PASS [   0.087s] (177/243) contextra-graph::integration graph_persist_robustness::test_load_from_storage_handles_corrupt_edge_key
+        PASS [   0.079s] (178/243) contextra-graph::integration graph_persist_robustness::test_load_from_storage_handles_truncated_and_legacy_edge_payloads
+        PASS [   0.098s] (179/243) contextra-graph::integration graph_persist_robustness::test_load_from_storage_handles_corrupt_entity_bincode
+        PASS [   0.849s] (180/243) contextra-graph::integration delta_equivalence::delta_buffer_matches_full_rebuild_and_survives_compaction
+        PASS [   2.648s] (181/243) contextra-graph ppr::tests::algo_tests::test_prop_ppr_rank_mass_conservation
+        PASS [   0.049s] (182/243) contextra-graph::integration hyperedge_compact_race::test_hyperedge_compact_race
+        PASS [   0.019s] (183/243) contextra-graph::integration hyperedge_memory_budget::test_capacity_based_memory_budgeting
+        PASS [   3.543s] (184/243) contextra-graph ppr::tests::algo_tests::test_auto_ppr_cost_model_few_seeds_large_graph_selects_forward_push
+        PASS [   0.012s] (185/243) contextra-graph::integration hyperedge_memory_budget::test_hyperedge_role_bindings_payload_sharing
+        PASS [   0.011s] (186/243) contextra-graph::integration hyperedge_payload_sharing::test_hyperedge_payload_sharing_arc_ptr_eq
+        PASS [   0.013s] (187/243) contextra-graph::integration hyperedge_persistence_survives_restart::test_hyperedge_persistence_survives_restart
+        PASS [   0.013s] (188/243) contextra-graph::integration integration_graph::test_bitemporal_graph_time_travel_integration
+        PASS [   0.014s] (189/243) contextra-graph::integration integration_graph::test_graph_integration_pipeline
+        PASS [   0.014s] (190/243) contextra-graph::integration integration_graph::test_temporal_graph_time_travel
+        PASS [   0.014s] (191/243) contextra-graph::integration ip08_resource_tracker_test::test_compact_async_resource_tracker_budget_exhaustion
+        PASS [   0.015s] (192/243) contextra-graph::integration leanrag_cascade_through_superedge::test_leanrag_cascade_conservative_multidoc_superedge
+        PASS [   0.016s] (193/243) contextra-graph::integration leanrag_cascade_through_superedge::test_leanrag_cascade_cycle_termination
+        PASS [   0.017s] (194/243) contextra-graph::integration leanrag_cascade_through_superedge::test_leanrag_cascade_recursive_through_superedges
+        PASS [   0.017s] (195/243) contextra-graph::integration leanrag_cascade_through_superedge::test_leanrag_cascade_topological_ancestor_before_child_order
+        PASS [   0.016s] (196/243) contextra-graph::integration leanrag_cascade_through_superedge::test_leanrag_legacy_bincode_deserialization
+        PASS [   0.018s] (197/243) contextra-graph::integration leanrag_graph_sink_batch_commit::test_batch_commit_single_rcu_publish_and_atomic_rollback
+        PASS [   0.108s] (198/243) contextra-graph::integration leiden_reference_validation::leiden_is_deterministic_with_fixed_seed
+        PASS [   0.120s] (199/243) contextra-graph::integration leiden_reference_validation::leiden_on_karate_club_matches_reference
+        PASS [   0.074s] (200/243) contextra-graph::integration module_reachability::every_source_file_is_reachable_from_lib
+        PASS [   0.068s] (201/243) contextra-graph::integration path_rag_at_snapshot::test_path_rag_at_concurrent_mutations_isolation
+        PASS [   0.021s] (202/243) contextra-graph::integration path_rag_at_snapshot::test_path_rag_at_deleted_edge_visibility
+        PASS [   0.026s] (203/243) contextra-graph::integration path_rag_at_snapshot::test_path_rag_at_deterministic_ordering
+        PASS [   0.022s] (204/243) contextra-graph::integration path_rag_at_snapshot::test_path_rag_at_edge_visibility_by_seq
+        PASS [   7.040s] (205/243) contextra-graph community::tests::test_prop_community_detection_never_panics
+        PASS [   0.020s] (206/243) contextra-graph::integration path_rag_at_snapshot::test_path_rag_at_latest_seq_matches_latest_state
+        PASS [   0.020s] (207/243) contextra-graph::integration path_rag_at_snapshot::test_path_rag_at_unknown_anchor_returns_empty
+        PASS [   0.021s] (208/243) contextra-graph::integration path_rag_at_snapshot::test_path_rag_at_via_graph_index_trait_snapshot_isolation
+        PASS [   0.023s] (209/243) contextra-graph::integration persistence_test::edges_survive_restart
+        PASS [   0.028s] (210/243) contextra-graph::integration persistence_test::test_graph_survives_reload
+        PASS [   0.023s] (211/243) contextra-graph::integration persistence_test::test_graph_survives_restart
+        PASS [   0.018s] (212/243) contextra-graph::integration ppr_cost_model_selection::test_ppr_cost_model_fallback_when_stats_missing
+        PASS [   1.194s] (213/243) contextra-graph::integration hyperedge_cascade_queue_persistence::test_hyperedge_cascade_queue_persistence_and_drain
+        PASS [   0.018s] (214/243) contextra-graph::integration ppr_cost_model_selection::test_ppr_cost_model_forward_push_cost_monotonicity
+        PASS [   0.017s] (215/243) contextra-graph::integration ppr_cost_model_selection::test_ppr_cost_model_tie_break
+        PASS [   0.018s] (216/243) contextra-graph::integration ppr_cost_model_selection::test_ppr_cost_model_selection_sparse_vs_dense
+        PASS [   0.021s] (217/243) contextra-graph::integration ppr_reference_validation::test_ppr_hand_calculated_diamond_4_nodes
+        PASS [   0.021s] (218/243) contextra-graph::integration ppr_snapshot_isolation::test_ppr_snapshot_isolation_algorithms_parity
+        PASS [   0.047s] (219/243) contextra-graph::integration ppr_reference_validation::test_ppr_differential_against_power_iteration_fixed_seeds
+        PASS [   0.021s] (220/243) contextra-graph::integration ppr_snapshot_isolation::test_ppr_snapshot_isolation_empty_seeds_and_determinism
+        PASS [   0.021s] (221/243) contextra-graph::integration ppr_snapshot_isolation::test_ppr_snapshot_isolation_hyperedge_visibility
+        PASS [   0.021s] (222/243) contextra-graph::integration ppr_snapshot_isolation::test_ppr_snapshot_isolation_matches_live_at_latest_seq
+        PASS [   0.021s] (223/243) contextra-graph::integration ppr_snapshot_isolation::test_ppr_snapshot_isolation_temporal_visibility
+        PASS [   1.700s] (224/243) contextra-graph::integration hyperedge_cascade_crash_recovery::test_hyperedge_cascade_crash_recovery
+        PASS [   0.021s] (225/243) contextra-graph::integration ppr_snapshot_isolation::test_ppr_snapshot_isolation_tombstone_and_validity_range
+        PASS [   0.022s] (226/243) contextra-graph::integration ppr_strategy_equivalence::test_ppr_strategy_top_k_equivalence_and_tie_breaking
+        PASS [   0.083s] (227/243) contextra-graph::integration proptest_csr_invariants::prop_2_edge_weights_non_negative
+        PASS [   0.118s] (228/243) contextra-graph::integration proptest_csr_invariants::prop_1_adjacency_after_compact_has_no_tombstones
+        PASS [   0.130s] (229/243) contextra-graph::integration proptest_csr_invariants::prop_3_source_doc_ids_not_none_after_compact
+        PASS [   0.036s] (230/243) contextra-graph::integration source_doc_ids_populated::proof_source_doc_ids_consistent_after_multiple_compacts
+        PASS [   0.098s] (231/243) contextra-graph::integration proptest_csr_invariants::prop_4_compact_is_idempotent
+        PASS [   0.076s] (232/243) contextra-graph::integration proptest_csr_invariants::prop_5_node_count_monotonically_non_decreasing
+        PASS [   0.021s] (233/243) contextra-graph::integration source_doc_ids_populated::proof_source_doc_ids_empty_before_first_compact
+        PASS [   0.019s] (234/243) contextra-graph::integration star_expansion_equals_clique::test_star_expansion_equals_clique_schur_complement
+        PASS [   0.023s] (235/243) contextra-graph::integration source_doc_ids_populated::proof_source_doc_ids_set_after_compact
+        PASS [   0.021s] (236/243) contextra-graph::integration supersession_characterization_tests::test_characterize_document_supersession_edge_cascade
+        PASS [   0.020s] (237/243) contextra-graph::integration supersession_characterization_tests::test_characterize_hyperedge_supersession_cascade
+        PASS [   0.848s] (238/243) contextra-graph::integration path_rag_at_snapshot::test_path_rag_at_hub_entity_budget
+        PASS [   2.384s] (239/243) contextra-graph::integration hyperedge_cascade_fanout::test_hyperedge_cascade_fanout_limit_and_termination
+        PASS [   1.903s] (240/243) contextra-graph::integration leanrag_cascade_through_superedge::test_leanrag_cascade_fanout_limit_and_background_queue
+        PASS [   3.999s] (241/243) contextra-graph::hyperedge_cow_alloc hyperedge_insert_bytes_do_not_scale_with_edge_count
+        PASS [  15.307s] (242/243) contextra-graph csr::tests::graph_index_tests::test_hub_node_bfs_capped_at_max_visited_nodes
+        PASS [  28.230s] (243/243) contextra-graph::ppr_alloc test_ppr_alloc_reduction_100k_nodes
+────────────
+     Summary [  35.816s] 243 tests run: 243 passed, 0 skipped

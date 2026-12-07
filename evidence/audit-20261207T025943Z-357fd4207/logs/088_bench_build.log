@@ -1,0 +1,176 @@
+$ cargo bench --no-run --locked -p contextra-bench -p contextra-checkpoint -p contextra-crypto -p contextra-graph -p contextra-infer-http -p contextra-rank -p contextra-simd -p contextra-store -p contextra-sys -p contextra-testkit -p contextra-text -p contextra-types -p contextra-vector
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+   Compiling syn v3.0.4
+   Compiling smallvec v1.15.2
+   Compiling futures-channel v0.3.34
+   Compiling futures-macro v0.3.34
+   Compiling futures-util v0.3.34
+   Compiling parking_lot_core v0.9.12
+   Compiling serde_derive v1.0.229
+   Compiling serde v1.0.229
+   Compiling parking_lot v0.12.5
+   Compiling thiserror-impl v2.0.20
+   Compiling thiserror v2.0.20
+   Compiling tokio-macros v2.7.2
+   Compiling tokio v1.54.1
+   Compiling ahash v0.8.12
+   Compiling bincode v1.3.3
+   Compiling regex-automata v0.4.18
+   Compiling contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+   Compiling contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+   Compiling futures-executor v0.3.34
+   Compiling futures v0.3.34
+   Compiling regex v1.13.1
+   Compiling ciborium v0.2.2
+   Compiling tinytemplate v1.2.1
+   Compiling criterion v0.5.1
+   Compiling rustversion v1.0.23
+   Compiling log v0.4.34
+   Compiling contextra-sys v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sys)
+   Compiling lazy_static v1.5.0
+   Compiling sharded-slab v0.1.7
+   Compiling tracing-log v0.2.0
+   Compiling matchers v0.2.0
+   Compiling thread_local v1.1.10
+   Compiling nu-ansi-term v0.50.3
+   Compiling tracing-subscriber v0.3.23
+   Compiling bytemuck v1.25.2
+   Compiling tokio-util v0.7.19
+   Compiling byteorder v1.5.0
+   Compiling contextra-simd v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-simd)
+   Compiling roaring v0.10.12
+   Compiling contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto)
+   Compiling synstructure v0.14.0
+   Compiling contextra-sync v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sync)
+   Compiling zerofrom-derive v0.1.8
+   Compiling contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+   Compiling zerofrom v0.1.8
+   Compiling contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store)
+   Compiling yoke-derive v0.8.4
+   Compiling stable_deref_trait v1.2.1
+   Compiling yoke v0.8.4
+   Compiling contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit)
+   Compiling zerovec-derive v0.11.7
+   Compiling zerovec v0.11.9
+   Compiling arc-swap v1.9.2
+   Compiling generator v0.8.9
+   Compiling displaydoc v0.2.7
+   Compiling contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph)
+   Compiling base64 v0.22.1
+   Compiling unicode-segmentation v1.13.3
+   Compiling scoped-tls v1.0.1
+   Compiling loom v0.7.2
+   Compiling tinystr v0.8.5
+   Compiling writeable v0.6.4
+   Compiling simd-adler32 v0.3.10
+   Compiling utf_types v1.0.0
+   Compiling adler2 v2.0.1
+   Compiling litemap v0.8.3
+   Compiling icu_locale_core v2.4.0
+   Compiling miniz_oxide v0.9.1
+   Compiling utf8_iter v1.1.0
+   Compiling contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text)
+   Compiling zerotrie v0.2.5
+   Compiling potential_utf v0.1.6
+   Compiling contextra-checkpoint v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-checkpoint)
+   Compiling contextra-rank v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-rank)
+   Compiling ring v0.17.14
+   Compiling anyhow v1.0.104
+   Compiling icu_normalizer_data v2.4.0
+   Compiling icu_properties_data v2.4.0
+   Compiling icu_collections v2.4.0
+   Compiling icu_provider v2.4.0
+   Compiling flate2 v1.1.10
+   Compiling crossbeam-channel v0.5.17
+   Compiling http v1.6.0
+   Compiling nom v8.0.0
+   Compiling percent-encoding v2.3.2
+   Compiling hdrhistogram v7.6.0
+   Compiling http-body v1.1.0
+   Compiling contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine)
+   Compiling rustls-pki-types v1.16.0
+   Compiling httparse v1.10.1
+   Compiling untrusted v0.9.0
+   Compiling icu_properties v2.4.0
+   Compiling icu_normalizer v2.4.0
+   Compiling rustls v0.23.48
+   Compiling tower-service v0.3.3
+   Compiling try-lock v0.2.5
+   Compiling want v0.3.2
+   Compiling idna_adapter v1.2.2
+   Compiling rustls-webpki v0.103.17
+   Compiling contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+   Compiling form_urlencoded v1.2.3
+   Compiling atomic-waker v1.1.2
+   Compiling hyper v1.13.0
+   Compiling idna v1.1.0
+   Compiling sync_wrapper v1.0.2
+   Compiling ipnet v2.12.3
+   Compiling tower-layer v0.3.3
+   Compiling base64 v0.23.1
+   Compiling hyper-util v0.1.21
+   Compiling tower v0.5.3
+   Compiling url v2.5.9
+   Compiling tokio-rustls v0.26.6
+   Compiling webpki-roots v1.0.12
+   Compiling ryu v1.0.23
+   Compiling serde_urlencoded v0.7.1
+   Compiling hyper-rustls v0.27.10
+   Compiling tower-http v0.6.11
+   Compiling http-body-util v0.1.5
+   Compiling simsimd v6.5.16
+   Compiling reqwest v0.12.28
+   Compiling tracing-test-macro v0.2.6
+   Compiling tracing-test v0.2.6
+   Compiling quick-xml v0.41.0
+   Compiling contextra-infer-http v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-infer-http)
+    Finished `bench` profile [optimized] target(s) in 51m 19s
+  Executable benches src/lib.rs (target/release/deps/contextra_bench-c06e1f7d463ee5ca)
+  Executable benches src/bin/compare_baseline.rs (target/release/deps/compare_baseline-265bf35174cbf224)
+  Executable benches src/main.rs (target/release/deps/contextra_bench-372608abb76bdc81)
+  Executable benches src/bin/scale_100k.rs (target/release/deps/scale_100k-78664d09dac15a25)
+  Executable benches/competitive_kv.rs (target/release/deps/competitive_kv-34b6b6973298199b)
+  Executable benches src/lib.rs (target/release/deps/contextra_checkpoint-1d3bcca0bf760333)
+  Executable benches/checkpoint_bench.rs (target/release/deps/checkpoint_bench-64f4725c7494e886)
+  Executable benches src/lib.rs (target/release/deps/contextra_crypto-9fedf93f567c4b3f)
+  Executable benches/crypto_benchmarks.rs (target/release/deps/crypto_benchmarks-c4ad94216daad3b6)
+  Executable benches src/lib.rs (target/release/deps/contextra_graph-6594136f12b07a04)
+  Executable benches/binary_edge_regression.rs (target/release/deps/binary_edge_regression-068ed0d40a46fd1c)
+  Executable benches/csr_traversal_bench.rs (target/release/deps/csr_traversal_bench-691832979eaacd29)
+  Executable benches/hyperedge_insert_scaling.rs (target/release/deps/hyperedge_insert_scaling-82acab54cb4e1964)
+  Executable benches src/lib.rs (target/release/deps/contextra_infer_http-a9fed9c2802732b1)
+  Executable benches/ollama_bench.rs (target/release/deps/ollama_bench-4ac107851f394f1d)
+  Executable benches src/lib.rs (target/release/deps/contextra_rank-a4dccfaca381c2a8)
+  Executable benches/rank_bench.rs (target/release/deps/rank_bench-3d94c919818edcb7)
+  Executable benches src/lib.rs (target/release/deps/contextra_simd-fb5442773d9e367a)
+  Executable benches/simd_bench.rs (target/release/deps/simd_bench-1e3a76265615067d)
+  Executable benches src/lib.rs (target/release/deps/contextra_store-9b9b03f164f8dfa0)
+  Executable benches/block_cache_bench.rs (target/release/deps/block_cache_bench-65a31fa45d0dd656)
+  Executable benches/lsm_commit_probe_bench.rs (target/release/deps/lsm_commit_probe_bench-59cc77d0bbf7f7f8)
+  Executable benches/lsm_concurrency_bench.rs (target/release/deps/lsm_concurrency_bench-ce69695486414639)
+  Executable benches/memtable_bench.rs (target/release/deps/memtable_bench-12751e84ad6b2ed5)
+  Executable benches/redb_comparative_bench.rs (target/release/deps/redb_comparative_bench-08702024ec297659)
+  Executable benches/sstable_bench.rs (target/release/deps/sstable_bench-f90b9ea7449aa2a5)
+  Executable benches/txn_bench.rs (target/release/deps/txn_bench-e35265deca3e5a09)
+  Executable benches/wal_bench.rs (target/release/deps/wal_bench-d2693daecb14a5bd)
+  Executable benches src/lib.rs (target/release/deps/contextra_sys-76d267299e93aa72)
+  Executable benches/sys_bench.rs (target/release/deps/sys_bench-857af849f69872fb)
+  Executable benches src/lib.rs (target/release/deps/contextra_testkit-5b37e0aac837f219)
+  Executable benches/testkit_bench.rs (target/release/deps/testkit_bench-9805e16f67733fbd)
+  Executable benches src/lib.rs (target/release/deps/contextra_text-5c2c743df573f1b3)
+  Executable benches/text_bench.rs (target/release/deps/text_bench-594f3388d2051251)
+  Executable benches src/lib.rs (target/release/deps/contextra_types-71ae75deff55323f)
+  Executable benches/types_bench.rs (target/release/deps/types_bench-5449e689c8dfdb02)
+  Executable benches src/lib.rs (target/release/deps/contextra_vector-5e24aa5fc471f657)
+  Executable benches/acorn_vs_post_filter.rs (target/release/deps/acorn_vs_post_filter-58f01a6531505ae2)
+  Executable benches/audit_benchmarks.rs (target/release/deps/audit_benchmarks-3dfbba300674b8da)
+  Executable benches/contention_bench.rs (target/release/deps/contention_bench-daef646c639ce329)
+  Executable benches/distance_bench.rs (target/release/deps/distance_bench-86aad5533728af59)
+  Executable benches/distance_nan_impact_bench.rs (target/release/deps/distance_nan_impact_bench-eb95725faea1a97b)
+  Executable benches/hnsw_bench.rs (target/release/deps/hnsw_bench-6a876179a5164ffe)
+  Executable benches/hnsw_delete_search_bench.rs (target/release/deps/hnsw_delete_search_bench-1cf52e89864441c4)
+  Executable benches/overfetch_selectivity.rs (target/release/deps/overfetch_selectivity-b02cb53602745ff1)
+  Executable benches/sq8_bench.rs (target/release/deps/sq8_bench-a408fb0138eb99ad)

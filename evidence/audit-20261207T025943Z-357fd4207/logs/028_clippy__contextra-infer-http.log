@@ -1,0 +1,31 @@
+$ cargo clippy -p contextra-infer-http --no-deps --all-targets --locked -- -D warnings
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+    Checking tokio v1.54.1
+    Checking rustls-pki-types v1.16.0
+    Checking getrandom v0.2.17
+    Checking ring v0.17.14
+    Checking rustls-webpki v0.103.17
+    Checking subtle v2.6.1
+    Checking rustls v0.23.48
+    Checking hyper v1.13.0
+    Checking tower v0.5.3
+    Checking hyper-util v0.1.21
+    Checking ahash v0.8.12
+    Checking tokio-rustls v0.26.6
+    Checking webpki-roots v1.0.12
+    Checking contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+    Checking hyper-rustls v0.27.10
+    Checking tower-http v0.6.11
+    Checking tokio-util v0.7.19
+    Checking reqwest v0.12.28
+    Checking tracing-subscriber v0.3.23
+    Checking contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+    Checking ciborium v0.2.2
+   Compiling tracing-test-macro v0.2.6
+    Checking criterion v0.5.1
+    Checking tracing-test v0.2.6
+    Checking contextra-infer-http v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-infer-http)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 25.49s

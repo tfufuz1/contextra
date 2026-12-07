@@ -1,0 +1,7 @@
+schritt,fall,k,recall
+bench__contextra-vector__audit_benchmarks,ef_search=8,10,1.0
+bench__contextra-vector__audit_benchmarks,ef_search=16,10,1.0
+bench__contextra-vector__audit_benchmarks,ef_search=32,10,1.0
+bench__contextra-vector__audit_benchmarks,ef_search=64,10,1.0
+bench__contextra-vector__audit_benchmarks,ef_search=128,10,1.0
+bench__contextra-vector__audit_benchmarks,ef_search=256,10,1.0

@@ -1,0 +1,57 @@
+$ cargo +nightly fuzz run hnsw_insert_search -- -max_total_time=120
+# cwd=/home/freddy/Projekte/contextra/crates/contextra-vector
+# env+={}
+# wiederholungen=1
+
+   Compiling contextra-vector-fuzz v0.0.0 (/home/freddy/Projekte/contextra/crates/contextra-vector/fuzz)
+    Finished `release` profile [optimized + debuginfo] target(s) in 2.49s
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.07s
+     Running `fuzz/target/x86_64-unknown-linux-gnu/release/hnsw_insert_search -artifact_prefix=/home/freddy/Projekte/contextra/crates/contextra-vector/fuzz/artifacts/hnsw_insert_search/ -max_total_time=120 /home/freddy/Projekte/contextra/crates/contextra-vector/fuzz/corpus/hnsw_insert_search`
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 139991011
+INFO: Loaded 1 modules   (28961 inline 8-bit counters): 28961 [0x564e900fcb90, 0x564e90103cb1), 
+INFO: Loaded 1 PC tables (28961 PCs): 28961 [0x564e90103cb8,0x564e90174ec8), 
+INFO:        0 files found in /home/freddy/Projekte/contextra/crates/contextra-vector/fuzz/corpus/hnsw_insert_search
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: A corpus is not provided, starting from an empty corpus
+#2	INITED exec/s: 0 rss: 36Mb
+WARNING: no interesting inputs were found so far. Is the code instrumented for coverage?
+This may also happen if the target rejected all inputs we tried so far
+	NEW_FUNC[1/135]: 0x564e8fdfdf10  (/home/freddy/Projekte/contextra/crates/contextra-vector/fuzz/target/x86_64-unknown-linux-gnu/release/hnsw_insert_search+0x257f10) (BuildId: 03665dc02bb07b9d048a99f7948f9917b5b011c5)
+	NEW_FUNC[2/135]: 0x564e8fe001b0  (/home/freddy/Projekte/contextra/crates/contextra-vector/fuzz/target/x86_64-unknown-linux-gnu/release/hnsw_insert_search+0x25a1b0) (BuildId: 03665dc02bb07b9d048a99f7948f9917b5b011c5)
+#205	NEW    cov: 931 ft: 932 corp: 2/7b lim: 6 exec/s: 0 rss: 41Mb L: 6/6 MS: 2 ChangeBit-InsertRepeatedBytes-
+#209	NEW    cov: 941 ft: 963 corp: 3/12b lim: 6 exec/s: 0 rss: 44Mb L: 5/6 MS: 3 InsertByte-ShuffleBytes-CrossOver-
+	NEW_FUNC[1/2]: 0x564e8ff410b0  (/home/freddy/Projekte/contextra/crates/contextra-vector/fuzz/target/x86_64-unknown-linux-gnu/release/hnsw_insert_search+0x39b0b0) (BuildId: 03665dc02bb07b9d048a99f7948f9917b5b011c5)
+	NEW_FUNC[2/2]: 0x564e8ff41920  (/home/freddy/Projekte/contextra/crates/contextra-vector/fuzz/target/x86_64-unknown-linux-gnu/release/hnsw_insert_search+0x39b920) (BuildId: 03665dc02bb07b9d048a99f7948f9917b5b011c5)
+#223	NEW    cov: 975 ft: 1045 corp: 4/17b lim: 6 exec/s: 0 rss: 49Mb L: 5/6 MS: 2 ChangeByte-ChangeBinInt-
+#227	NEW    cov: 975 ft: 1046 corp: 5/23b lim: 6 exec/s: 0 rss: 54Mb L: 6/6 MS: 2 ChangeBit-ChangeBinInt-
+#229	NEW    cov: 975 ft: 1075 corp: 6/29b lim: 6 exec/s: 0 rss: 57Mb L: 6/6 MS: 1 ShuffleBytes-
+#233	NEW    cov: 975 ft: 1077 corp: 7/34b lim: 6 exec/s: 0 rss: 62Mb L: 5/6 MS: 2 EraseBytes-ChangeBinInt-
+#246	NEW    cov: 975 ft: 1103 corp: 8/40b lim: 6 exec/s: 0 rss: 72Mb L: 6/6 MS: 4 CopyPart-CopyPart-ChangeByte-ChangeBinInt-
+	NEW_FUNC[1/3]: 0x564e8fdff210  (/home/freddy/Projekte/contextra/crates/contextra-vector/fuzz/target/x86_64-unknown-linux-gnu/release/hnsw_insert_search+0x259210) (BuildId: 03665dc02bb07b9d048a99f7948f9917b5b011c5)
+	NEW_FUNC[2/3]: 0x564e8fe031c0  (/home/freddy/Projekte/contextra/crates/contextra-vector/fuzz/target/x86_64-unknown-linux-gnu/release/hnsw_insert_search+0x25d1c0) (BuildId: 03665dc02bb07b9d048a99f7948f9917b5b011c5)
+#267	NEW    cov: 1001 ft: 1175 corp: 9/46b lim: 6 exec/s: 0 rss: 90Mb L: 6/6 MS: 2 CrossOver-CopyPart-
+#274	NEW    cov: 1004 ft: 1178 corp: 10/51b lim: 6 exec/s: 0 rss: 97Mb L: 5/6 MS: 4 ShuffleBytes-CMP-ChangeBinInt-ShuffleBytes- DE: "\376\377\377\377"-
+#297	NEW    cov: 1004 ft: 1187 corp: 11/56b lim: 6 exec/s: 297 rss: 119Mb L: 5/6 MS: 4 ChangeByte-ShuffleBytes-CopyPart-PersAutoDict- DE: "\376\377\377\377"-
+#310	NEW    cov: 1004 ft: 1190 corp: 12/62b lim: 6 exec/s: 310 rss: 135Mb L: 6/6 MS: 2 ChangeByte-CMP- DE: "\307~\\\335"-
+#328	NEW    cov: 1004 ft: 1193 corp: 13/68b lim: 6 exec/s: 328 rss: 149Mb L: 6/6 MS: 2 CopyPart-CrossOver-
+#394	NEW    cov: 1004 ft: 1194 corp: 14/74b lim: 6 exec/s: 78 rss: 225Mb L: 6/6 MS: 4 ChangeBit-CopyPart-ShuffleBytes-ChangeByte-
+#408	NEW    cov: 1004 ft: 1234 corp: 15/80b lim: 6 exec/s: 58 rss: 240Mb L: 6/6 MS: 2 PersAutoDict-CrossOver- DE: "\307~\\\335"-
+#414	NEW    cov: 1004 ft: 1235 corp: 16/85b lim: 6 exec/s: 51 rss: 247Mb L: 5/6 MS: 3 ShuffleBytes-CopyPart-ChangeByte-
+#446	NEW    cov: 1004 ft: 1271 corp: 17/91b lim: 6 exec/s: 40 rss: 270Mb L: 6/6 MS: 1 ChangeByte-
+#452	NEW    cov: 1005 ft: 1281 corp: 18/97b lim: 6 exec/s: 37 rss: 278Mb L: 6/6 MS: 3 CrossOver-PersAutoDict-PersAutoDict- DE: "\307~\\\335"-"\376\377\377\377"-
+#460	NEW    cov: 1005 ft: 1282 corp: 19/103b lim: 6 exec/s: 35 rss: 288Mb L: 6/6 MS: 4 ChangeByte-ChangeBit-ChangeBinInt-CopyPart-
+#490	NEW    cov: 1005 ft: 1286 corp: 20/108b lim: 6 exec/s: 27 rss: 312Mb L: 5/6 MS: 4 InsertByte-CrossOver-CrossOver-CrossOver-
+#512	pulse  cov: 1005 ft: 1286 corp: 20/108b lim: 6 exec/s: 23 rss: 332Mb
+#557	NEW    cov: 1005 ft: 1288 corp: 21/114b lim: 6 exec/s: 15 rss: 383Mb L: 6/6 MS: 5 CopyPart-PersAutoDict-CrossOver-ShuffleBytes-CopyPart- DE: "\376\377\377\377"-
+#575	NEW    cov: 1005 ft: 1294 corp: 22/120b lim: 6 exec/s: 13 rss: 397Mb L: 6/6 MS: 2 ChangeBinInt-ShuffleBytes-
+#610	NEW    cov: 1005 ft: 1295 corp: 23/126b lim: 6 exec/s: 11 rss: 426Mb L: 6/6 MS: 3 CopyPart-ShuffleBytes-CopyPart-
+#682	REDUCE cov: 1005 ft: 1295 corp: 23/125b lim: 6 exec/s: 7 rss: 497Mb L: 5/6 MS: 2 CopyPart-CrossOver-
+#695	REDUCE cov: 1005 ft: 1304 corp: 24/131b lim: 6 exec/s: 7 rss: 512Mb L: 6/6 MS: 2 ShuffleBytes-InsertByte-
+#701	NEW    cov: 1005 ft: 1305 corp: 25/137b lim: 6 exec/s: 6 rss: 519Mb L: 6/6 MS: 3 ChangeBit-ChangeBinInt-PersAutoDict- DE: "\376\377\377\377"-
+#729	DONE   cov: 1005 ft: 1305 corp: 25/137b lim: 6 exec/s: 5 rss: 550Mb
+###### Recommended dictionary. ######
+"\376\377\377\377" # Uses: 15
+"\307~\\\335" # Uses: 11
+###### End of recommended dictionary. ######
+Done 729 runs in 122 second(s)

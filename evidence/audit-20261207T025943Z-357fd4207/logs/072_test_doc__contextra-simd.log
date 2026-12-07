@@ -1,0 +1,14 @@
+$ cargo test -p contextra-simd --doc --locked --no-fail-fast
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.24s
+   Doc-tests contextra_simd
+
+running 2 tests
+test crates/contextra-simd/src/lib.rs - validate_vector (line 77) ... ok
+test crates/contextra-simd/src/lib.rs - compute_distance (line 116) ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+

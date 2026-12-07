@@ -1,0 +1,7 @@
+$ cargo clippy -p contextra-sync --no-deps --all-targets --locked -- -D warnings
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+    Checking contextra-sync v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sync)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.41s

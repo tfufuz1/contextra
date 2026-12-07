@@ -1,0 +1,127 @@
+$ cargo nextest run -p contextra-simd --locked --no-fail-fast --retries 0 --color never --status-level pass --no-tests pass
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+   Compiling zerocopy v0.8.56
+   Compiling serde_core v1.0.229
+   Compiling serde v1.0.229
+   Compiling half v2.7.1
+   Compiling ciborium-ll v0.2.2
+   Compiling serde_json v1.0.151
+   Compiling ppv-lite86 v0.2.21
+   Compiling thiserror v2.0.20
+   Compiling rand_chacha v0.9.0
+   Compiling tinytemplate v1.2.1
+   Compiling ciborium v0.2.2
+   Compiling criterion v0.5.1
+   Compiling proptest v1.11.0
+   Compiling simsimd v6.5.16
+   Compiling contextra-simd v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-simd)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 36.96s
+────────────
+ Nextest run ID fba8579d-78d7-40ff-82fe-7685e8f1c88d with nextest profile: default
+    Starting 101 tests across 8 binaries
+        PASS [   0.010s] (  1/101) contextra-simd dispatch::tests::test_direct_avx512vnni_u8_kernels_vs_scalar
+        PASS [   0.010s] (  2/101) contextra-simd dispatch::tests::test_direct_avx512bw_u8_kernels_vs_scalar
+        PASS [   0.010s] (  3/101) contextra-simd dispatch::tests::test_forced_avx512_if_available
+        PASS [   0.011s] (  4/101) contextra-simd dispatch::tests::test_dispatch_override_toggle_cycle
+        PASS [   0.011s] (  5/101) contextra-simd dispatch::tests::test_dispatch_override_setter_and_getter
+        PASS [   0.012s] (  6/101) contextra-simd dispatch::tests::test_forced_avx2_if_available
+        PASS [   0.013s] (  7/101) contextra-simd dispatch::tests::test_bitwise_reproducibility_fixed_path
+        PASS [   0.010s] (  8/101) contextra-simd dispatch::tests::test_forced_scalar_path_cosine
+        PASS [   0.009s] (  9/101) contextra-simd dispatch::tests::test_forced_scalar_path_f32_bytes
+        PASS [   0.011s] ( 10/101) contextra-simd dispatch::tests::test_forced_neon_if_available
+        PASS [   0.009s] ( 11/101) contextra-simd dispatch::tests::test_forced_scalar_path_high_level_facades
+        PASS [   0.011s] ( 12/101) contextra-simd dispatch::tests::test_forced_scalar_path_euclidean
+        PASS [   0.012s] ( 13/101) contextra-simd dispatch::tests::test_forced_scalar_path_dot_product
+        PASS [   0.010s] ( 14/101) contextra-simd dispatch::tests::test_forced_scalar_path_u8_metrics
+        PASS [   0.027s] ( 15/101) contextra-simd dispatch::tests::test_direct_avx2_u8_kernels_vs_scalar
+        PASS [   0.011s] ( 16/101) contextra-simd dispatch::tests::test_unsupported_forced_path_rejection
+        PASS [   0.011s] ( 17/101) contextra-simd dispatch::tests::test_kernel_table_and_dispatcher_select_identical_kernels
+        PASS [   0.016s] ( 18/101) contextra-simd::all_finite_differential reference_and_bit_predicate_agree_on_all_exponent_classes
+        PASS [   0.009s] ( 19/101) contextra-simd::building_block_conformance test_building_block_byte_slice_and_trusted_fast_path
+        PASS [   0.009s] ( 20/101) contextra-simd::building_block_conformance test_building_block_safe_api_and_validation
+        PASS [   0.016s] ( 21/101) contextra-simd::building_block_conformance test_building_block_injectable_dispatcher_contract
+        PASS [   0.012s] ( 22/101) contextra-simd::differential_tests test_multiple_prng_seeds_f32_metrics
+        PASS [   0.013s] ( 23/101) contextra-simd::differential_tests test_multiple_prng_seeds_u8_metrics
+        PASS [   0.015s] ( 24/101) contextra-simd::differential_tests test_sequential_dimensions_cosine_f32
+        PASS [   0.046s] ( 25/101) contextra-simd dispatch::tests::test_vnni_dpbusd_bias_correction_algebraic_model
+        PASS [   0.031s] ( 26/101) contextra-simd::differential_tests test_sequential_dimensions_cosine_similarity_parts_f32_u8
+        PASS [   0.030s] ( 27/101) contextra-simd::differential_tests test_sequential_dimensions_cosine_similarity_parts_u8
+        PASS [   0.043s] ( 28/101) contextra-simd::differential_tests test_sequential_dimensions_cosine_f32_bytes
+        PASS [   0.030s] ( 29/101) contextra-simd::differential_tests test_sequential_dimensions_dot_product_f32
+        PASS [   0.014s] ( 30/101) contextra-simd::differential_tests test_sequential_dimensions_euclidean_f32
+        PASS [   0.025s] ( 31/101) contextra-simd::differential_tests test_sequential_dimensions_dot_product_f32_u8
+        PASS [   0.026s] ( 32/101) contextra-simd::differential_tests test_sequential_dimensions_dot_product_u8
+        PASS [   0.030s] ( 33/101) contextra-simd::differential_tests test_sequential_dimensions_euclidean_sq_u8
+        PASS [   0.062s] ( 34/101) contextra-simd::differential_tests test_sequential_dimensions_dot_product_f32_bytes
+        PASS [   0.045s] ( 35/101) contextra-simd::differential_tests test_sequential_dimensions_euclidean_sq_f32_u8
+        PASS [   0.020s] ( 36/101) contextra-simd::differential_tests test_sequential_dimensions_normalize_inplace
+        PASS [   0.066s] ( 37/101) contextra-simd::differential_tests test_sequential_dimensions_euclidean_f32_bytes
+        PASS [   0.026s] ( 38/101) contextra-simd::differential_tests test_unaligned_f32_bytes_slice_windows
+        PASS [   0.016s] ( 39/101) contextra-simd::differential_tests test_unaligned_slice_windows_f32
+        PASS [   0.026s] ( 40/101) contextra-simd::differential_tests test_unaligned_slice_windows_u8
+        PASS [   0.023s] ( 41/101) contextra-simd::edge_cases_tests test_compute_distance_f32_bytes_trusted_all_supported_metrics
+        PASS [   0.025s] ( 42/101) contextra-simd::edge_cases_tests test_compute_distance_rejects_nan_and_inf
+        PASS [   0.027s] ( 43/101) contextra-simd::edge_cases_tests test_compute_distance_trusted_all_supported_metrics
+        PASS [   0.024s] ( 44/101) contextra-simd::edge_cases_tests test_denormal_float_handling
+        PASS [   0.021s] ( 45/101) contextra-simd::edge_cases_tests test_dimension_mismatch_error
+        PASS [   0.023s] ( 46/101) contextra-simd::edge_cases_tests test_empty_vectors_handling
+        PASS [   0.026s] ( 47/101) contextra-simd::edge_cases_tests test_identical_vectors_cosine_and_euclidean
+        PASS [   0.024s] ( 48/101) contextra-simd::edge_cases_tests test_infinity_detection_in_vector
+        PASS [   0.029s] ( 49/101) contextra-simd::edge_cases_tests test_inv_simd_align_1
+        PASS [   0.028s] ( 50/101) contextra-simd::edge_cases_tests test_inv_simd_determinism_1
+        PASS [   0.024s] ( 51/101) contextra-simd::edge_cases_tests test_inv_simd_finite_1
+        PASS [   0.024s] ( 52/101) contextra-simd::edge_cases_tests test_large_magnitudes_handling
+        PASS [   0.025s] ( 53/101) contextra-simd::edge_cases_tests test_nan_detection_in_vector
+        PASS [   0.025s] ( 54/101) contextra-simd::edge_cases_tests test_normalize_inplace_edge_cases
+        PASS [   0.025s] ( 55/101) contextra-simd::edge_cases_tests test_opposite_vectors_cosine
+        PASS [   0.013s] ( 56/101) contextra-simd::edge_cases_tests test_scalar_reference_functions_directly
+        PASS [   0.022s] ( 57/101) contextra-simd::edge_cases_tests test_scalar_functions_zero_length_and_single_element_slices
+        PASS [   0.029s] ( 58/101) contextra-simd::edge_cases_tests test_orthogonal_vectors_cosine
+        PASS [   0.011s] ( 59/101) contextra-simd::edge_cases_tests test_struct_debug_and_copy_traits
+        PASS [   0.023s] ( 60/101) contextra-simd::edge_cases_tests test_single_element_vectors
+        PASS [   0.015s] ( 61/101) contextra-simd::edge_cases_tests test_validate_vector_empty_and_large_valid_slices
+        PASS [   0.013s] ( 62/101) contextra-simd::edge_cases_tests test_zero_vector_cosine_distance
+        PASS [   0.028s] ( 63/101) contextra-simd::edge_cases_tests test_u8_max_accumulation_without_overflow
+        PASS [   0.014s] ( 64/101) contextra-simd::kernel_reference_tests test_explicit_lengths_f32_all_kernels
+        PASS [   0.013s] ( 65/101) contextra-simd::kernel_reference_tests test_explicit_lengths_f32_bytes_all_kernels
+        PASS [   0.030s] ( 66/101) contextra-simd::edge_cases_tests test_validate_vector_nan_and_inf_at_boundary_indices
+        PASS [   0.024s] ( 67/101) contextra-simd::kernel_reference_tests test_explicit_lengths_u8_all_kernels
+        PASS [   0.032s] ( 68/101) contextra-simd::kernel_reference_tests test_unaligned_slices_all_lengths
+        PASS [   0.013s] ( 69/101) contextra-simd::quantized_and_mixed_precision_tests test_cosine_similarity_parts_u8_varying_vector_magnitudes
+        PASS [   0.030s] ( 70/101) contextra-simd::quantized_and_mixed_precision_tests test_avx512_vnni_dpbusd_signed_unsigned_wrapping_semantics
+        PASS [   0.033s] ( 71/101) contextra-simd::quantized_and_mixed_precision_tests test_euclidean_distance_sq_f32_u8_per_dimension_alphas_and_mins
+        PASS [   0.142s] ( 72/101) contextra-simd::kernel_reference_tests test_proptest_fixed_seed_f32
+        PASS [   0.058s] ( 73/101) contextra-simd::quantized_and_mixed_precision_tests test_mixed_precision_cosine_similarity_parts_f32_u8
+        PASS [   0.099s] ( 74/101) contextra-simd::quantized_and_mixed_precision_tests test_dequantized_euclidean_distance_f32_u8
+        PASS [   0.156s] ( 75/101) contextra-simd::kernel_reference_tests test_proptest_fixed_seed_u8
+        PASS [   0.011s] ( 76/101) contextra-simd::quantized_and_mixed_precision_tests test_u8_dot_product_large_range_values
+        PASS [   0.030s] ( 77/101) contextra-simd::quantized_and_mixed_precision_tests test_normalized_vector_self_cosine_distance_is_zero
+        PASS [   0.025s] ( 78/101) contextra-simd::quantized_and_mixed_precision_tests test_sq8_quantization_reconstruction_accuracy
+        PASS [   0.011s] ( 79/101) contextra-simd::quantized_and_mixed_precision_tests test_u8_metrics_all_ones_inputs
+        PASS [   0.014s] ( 80/101) contextra-simd::quantized_and_mixed_precision_tests test_u8_metrics_all_zero_inputs
+        PASS [   0.051s] ( 81/101) contextra-simd::quantized_and_mixed_precision_tests test_mixed_precision_dot_product_f32_u8_differential
+        PASS [   2.436s] ( 82/101) contextra-simd::all_finite_differential every_forced_target_matches_reference
+        PASS [   2.267s] ( 83/101) contextra-simd::simd_cross_validation simd_vs_scalar_cosine_similarity_parts_u8
+        PASS [   4.091s] ( 84/101) contextra-simd::simd_cross_validation simd_vs_scalar_cosine_f32
+        PASS [   4.690s] ( 85/101) contextra-simd::all_finite_differential validate_vector_matches_is_finite_reference
+        PASS [   4.495s] ( 86/101) contextra-simd::simd_cross_validation simd_vs_scalar_cosine_f32_bytes
+        PASS [   5.395s] ( 87/101) contextra-simd::all_finite_differential validate_vector_matches_reference_on_random_bits
+        PASS [   2.690s] ( 88/101) contextra-simd::simd_cross_validation simd_vs_scalar_dot_product_u8
+        PASS [   0.088s] ( 89/101) contextra-simd::simd_cross_validation test_s1_zero_vector_and_l2_norm
+        PASS [   0.064s] ( 90/101) contextra-simd::simd_cross_validation test_s2_l2_distance_correctness
+        PASS [   0.126s] ( 91/101) contextra-simd::simd_cross_validation test_s3_overflow_behavior
+        PASS [   6.174s] ( 92/101) contextra-simd::simd_cross_validation simd_vs_scalar_dot_product_f32
+        PASS [   0.128s] ( 93/101) contextra-simd::simd_cross_validation test_simd_remainder_boundary_lengths_f32
+        PASS [   0.067s] ( 94/101) contextra-simd::simd_cross_validation test_simd_remainder_boundary_lengths_u8
+        PASS [   1.961s] ( 95/101) contextra-simd::simd_cross_validation simd_vs_scalar_euclidean_sq_u8
+        PASS [   7.160s] ( 96/101) contextra-simd::all_finite_differential bad_value_at_every_position_for_all_targets
+        PASS [   4.781s] ( 97/101) contextra-simd::simd_cross_validation simd_vs_scalar_dot_product_f32_bytes
+        PASS [   1.878s] ( 98/101) contextra-simd::simd_cross_validation simd_vs_scalar_u8_1_to_4097_unaligned
+        PASS [   2.929s] ( 99/101) contextra-simd::simd_cross_validation simd_vs_scalar_euclidean_f32
+        PASS [   2.886s] (100/101) contextra-simd::simd_cross_validation simd_vs_scalar_euclidean_f32_bytes
+        PASS [   3.036s] (101/101) contextra-simd::simd_cross_validation test_s4_1000_pairs_equivalence_threshold
+────────────
+     Summary [   8.795s] 101 tests run: 101 passed, 0 skipped

@@ -1,0 +1,377 @@
+$ cargo bench -p contextra-checkpoint --bench checkpoint_bench --locked --
+# cwd=/home/freddy/Projekte/contextra
+# env+={'CRITERION_HOME': '/home/freddy/Projekte/contextra/evidence/audit-20261207T025943Z-357fd4207/criterion'}
+# wiederholungen=3
+
+
+##### Lauf 1/3
+   Compiling libc v0.2.189
+   Compiling syn v2.0.119
+   Compiling zerocopy-derive v0.8.56
+   Compiling zerocopy v0.8.56
+   Compiling getrandom v0.3.4
+   Compiling futures-sink v0.3.34
+   Compiling futures-core v0.3.34
+   Compiling memchr v2.8.3
+   Compiling serde_json v1.0.151
+   Compiling crypto-common v0.1.7
+   Compiling futures-util v0.3.34
+   Compiling digest v0.10.7
+   Compiling sha2 v0.10.9
+   Compiling ahash v0.8.12
+   Compiling rand_core v0.9.5
+   Compiling parking_lot_core v0.9.12
+   Compiling contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+   Compiling getrandom v0.4.3
+   Compiling half v2.7.1
+   Compiling tracing-attributes v0.1.31
+   Compiling tempfile v3.27.0
+   Compiling ciborium-ll v0.2.2
+   Compiling tokio v1.54.1
+   Compiling tracing v0.1.44
+   Compiling contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+   Compiling parking_lot v0.12.5
+   Compiling futures-channel v0.3.34
+   Compiling ppv-lite86 v0.2.21
+   Compiling wait-timeout v0.2.1
+   Compiling futures-io v0.3.34
+   Compiling rusty-fork v0.3.1
+   Compiling futures v0.3.34
+   Compiling rand_chacha v0.9.0
+   Compiling ciborium v0.2.2
+   Compiling rand v0.9.5
+   Compiling rand_xorshift v0.4.0
+   Compiling tinytemplate v1.2.1
+   Compiling is-terminal v0.4.17
+   Compiling proptest v1.11.0
+   Compiling criterion v0.5.1
+   Compiling contextra-checkpoint v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-checkpoint)
+   Compiling contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit)
+    Finished `bench` profile [optimized] target(s) in 1m 57s
+     Running benches/checkpoint_bench.rs (target/release/deps/checkpoint_bench-fc2569aefdf9b5cf)
+Gnuplot not found, using plotters backend
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/1
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/1: Warming up for 3.0000 s
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/1: Collecting 100 samples in estimated 5.0290 s (323k iterations)
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/1: Analyzing
+checkpoint_creation_latency/create_checkpoint_size_kb/1
+                        time:   [7.5156 µs 7.5731 µs 7.6269 µs]
+Found 7 outliers among 100 measurements (7.00%)
+  6 (6.00%) low mild
+  1 (1.00%) high mild
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/10
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/10: Warming up for 3.0000 s
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/10: Collecting 100 samples in estimated 5.1448 s (157k iterations)
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/10: Analyzing
+checkpoint_creation_latency/create_checkpoint_size_kb/10
+                        time:   [27.838 µs 28.001 µs 28.119 µs]
+Found 20 outliers among 100 measurements (20.00%)
+  10 (10.00%) low severe
+  3 (3.00%) high mild
+  7 (7.00%) high severe
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/100
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/100: Warming up for 3.0000 s
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/100: Collecting 100 samples in estimated 5.7762 s (25k iterations)
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/100: Analyzing
+checkpoint_creation_latency/create_checkpoint_size_kb/100
+                        time:   [271.84 µs 344.66 µs 435.04 µs]
+Found 13 outliers among 100 measurements (13.00%)
+  13 (13.00%) high severe
+
+Benchmarking checkpoint_cache_latency/cache_hit_read
+Benchmarking checkpoint_cache_latency/cache_hit_read: Warming up for 3.0000 s
+Benchmarking checkpoint_cache_latency/cache_hit_read: Collecting 100 samples in estimated 5.0000 s (35M iterations)
+Benchmarking checkpoint_cache_latency/cache_hit_read: Analyzing
+checkpoint_cache_latency/cache_hit_read
+                        time:   [119.89 ns 121.14 ns 122.24 ns]
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) high mild
+Benchmarking checkpoint_cache_latency/cache_miss_read
+Benchmarking checkpoint_cache_latency/cache_miss_read: Warming up for 3.0000 s
+Benchmarking checkpoint_cache_latency/cache_miss_read: Collecting 100 samples in estimated 5.0188 s (778k iterations)
+Benchmarking checkpoint_cache_latency/cache_miss_read: Analyzing
+checkpoint_cache_latency/cache_miss_read
+                        time:   [6.4009 µs 6.4067 µs 6.4127 µs]
+Found 3 outliers among 100 measurements (3.00%)
+  3 (3.00%) high mild
+
+Benchmarking checkpoint_rollback/restore_checkpoint
+Benchmarking checkpoint_rollback/restore_checkpoint: Warming up for 3.0000 s
+Benchmarking checkpoint_rollback/restore_checkpoint: Collecting 100 samples in estimated 5.0088 s (2.1M iterations)
+Benchmarking checkpoint_rollback/restore_checkpoint: Analyzing
+checkpoint_rollback/restore_checkpoint
+                        time:   [2.2450 µs 2.2664 µs 2.2888 µs]
+Found 16 outliers among 100 measurements (16.00%)
+  16 (16.00%) low severe
+
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/1
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/1: Warming up for 3.0000 s
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/1: Collecting 100 samples in estimated 5.0540 s (369k iterations)
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/1: Analyzing
+concurrent_checkpoint_throughput/concurrent_writers/1
+                        time:   [12.027 µs 12.195 µs 12.364 µs]
+                        thrpt:  [80.883 Kelem/s 82.003 Kelem/s 83.146 Kelem/s]
+Found 6 outliers among 100 measurements (6.00%)
+  2 (2.00%) high mild
+  4 (4.00%) high severe
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/10
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/10: Warming up for 3.0000 s
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/10: Collecting 100 samples in estimated 6.9114 s (15k iterations)
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/10: Analyzing
+concurrent_checkpoint_throughput/concurrent_writers/10
+                        time:   [79.080 µs 80.779 µs 83.117 µs]
+                        thrpt:  [120.31 Kelem/s 123.79 Kelem/s 126.45 Kelem/s]
+Found 22 outliers among 100 measurements (22.00%)
+  1 (1.00%) low severe
+  1 (1.00%) low mild
+  20 (20.00%) high severe
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/100
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/100: Warming up for 3.0000 s
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/100: Collecting 100 samples in estimated 5.1097 s (1600 iterations)
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/100: Analyzing
+concurrent_checkpoint_throughput/concurrent_writers/100
+                        time:   [643.76 µs 650.69 µs 660.27 µs]
+                        thrpt:  [151.45 Kelem/s 153.68 Kelem/s 155.34 Kelem/s]
+Found 3 outliers among 100 measurements (3.00%)
+  2 (2.00%) low mild
+  1 (1.00%) high severe
+
+
+##### Lauf 2/3
+    Finished `bench` profile [optimized] target(s) in 0.20s
+     Running benches/checkpoint_bench.rs (target/release/deps/checkpoint_bench-fc2569aefdf9b5cf)
+Gnuplot not found, using plotters backend
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/1
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/1: Warming up for 3.0000 s
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/1: Collecting 100 samples in estimated 5.2285 s (111k iterations)
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/1: Analyzing
+checkpoint_creation_latency/create_checkpoint_size_kb/1
+                        time:   [7.4512 µs 7.5697 µs 7.7018 µs]
+                        change: [-3.1412% -1.6514% -0.1913%] (p = 0.04 < 0.05)
+                        Change within noise threshold.
+Found 10 outliers among 100 measurements (10.00%)
+  8 (8.00%) low mild
+  2 (2.00%) high mild
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/10
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/10: Warming up for 3.0000 s
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/10: Collecting 100 samples in estimated 5.1594 s (50k iterations)
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/10: Analyzing
+checkpoint_creation_latency/create_checkpoint_size_kb/10
+                        time:   [27.466 µs 27.522 µs 27.572 µs]
+                        change: [-5.1572% -3.7276% -2.3799%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Found 17 outliers among 100 measurements (17.00%)
+  15 (15.00%) low severe
+  2 (2.00%) low mild
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/100
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/100: Warming up for 3.0000 s
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/100: Collecting 100 samples in estimated 5.3088 s (20k iterations)
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/100: Analyzing
+checkpoint_creation_latency/create_checkpoint_size_kb/100
+                        time:   [215.41 µs 217.90 µs 220.56 µs]
+                        change: [-51.702% -0.7459% +88.760%] (p = 0.98 > 0.05)
+                        No change in performance detected.
+Found 12 outliers among 100 measurements (12.00%)
+  1 (1.00%) low severe
+  4 (4.00%) low mild
+  1 (1.00%) high mild
+  6 (6.00%) high severe
+
+Benchmarking checkpoint_cache_latency/cache_hit_read
+Benchmarking checkpoint_cache_latency/cache_hit_read: Warming up for 3.0000 s
+Benchmarking checkpoint_cache_latency/cache_hit_read: Collecting 100 samples in estimated 5.0013 s (18M iterations)
+Benchmarking checkpoint_cache_latency/cache_hit_read: Analyzing
+checkpoint_cache_latency/cache_hit_read
+                        time:   [117.53 ns 118.43 ns 119.31 ns]
+                        change: [-0.9547% +0.4363% +1.8322%] (p = 0.56 > 0.05)
+                        No change in performance detected.
+Found 6 outliers among 100 measurements (6.00%)
+  5 (5.00%) low mild
+  1 (1.00%) high severe
+Benchmarking checkpoint_cache_latency/cache_miss_read
+Benchmarking checkpoint_cache_latency/cache_miss_read: Warming up for 3.0000 s
+Benchmarking checkpoint_cache_latency/cache_miss_read: Collecting 100 samples in estimated 5.0084 s (763k iterations)
+Benchmarking checkpoint_cache_latency/cache_miss_read: Analyzing
+checkpoint_cache_latency/cache_miss_read
+                        time:   [6.3677 µs 6.3832 µs 6.3958 µs]
+                        change: [-0.7655% -0.3788% -0.0990%] (p = 0.01 < 0.05)
+                        Change within noise threshold.
+Found 6 outliers among 100 measurements (6.00%)
+  2 (2.00%) low severe
+  4 (4.00%) high mild
+
+Benchmarking checkpoint_rollback/restore_checkpoint
+Benchmarking checkpoint_rollback/restore_checkpoint: Warming up for 3.0000 s
+Benchmarking checkpoint_rollback/restore_checkpoint: Collecting 100 samples in estimated 5.0230 s (889k iterations)
+Benchmarking checkpoint_rollback/restore_checkpoint: Analyzing
+checkpoint_rollback/restore_checkpoint
+                        time:   [2.2789 µs 2.2885 µs 2.2985 µs]
+                        change: [-1.7750% -1.2154% -0.6077%] (p = 0.00 < 0.05)
+                        Change within noise threshold.
+Found 4 outliers among 100 measurements (4.00%)
+  4 (4.00%) high mild
+
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/1
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/1: Warming up for 3.0000 s
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/1: Collecting 100 samples in estimated 5.0040 s (359k iterations)
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/1: Analyzing
+concurrent_checkpoint_throughput/concurrent_writers/1
+                        time:   [11.848 µs 12.003 µs 12.165 µs]
+                        thrpt:  [82.200 Kelem/s 83.310 Kelem/s 84.403 Kelem/s]
+                 change:
+                        time:   [-34.816% -8.7206% +28.615%] (p = 0.69 > 0.05)
+                        thrpt:  [-22.249% +9.5538% +53.411%]
+                        No change in performance detected.
+Found 4 outliers among 100 measurements (4.00%)
+  1 (1.00%) high mild
+  3 (3.00%) high severe
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/10
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/10: Warming up for 3.0000 s
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/10: Collecting 100 samples in estimated 5.1561 s (15k iterations)
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/10: Analyzing
+concurrent_checkpoint_throughput/concurrent_writers/10
+                        time:   [77.695 µs 78.002 µs 78.284 µs]
+                        thrpt:  [127.74 Kelem/s 128.20 Kelem/s 128.71 Kelem/s]
+                 change:
+                        time:   [-75.397% -60.817% -37.234%] (p = 0.00 < 0.05)
+                        thrpt:  [+59.322% +155.21% +306.45%]
+                        Performance has improved.
+Found 6 outliers among 100 measurements (6.00%)
+  2 (2.00%) low mild
+  1 (1.00%) high mild
+  3 (3.00%) high severe
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/100
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/100: Warming up for 3.0000 s
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/100: Collecting 100 samples in estimated 9.0047 s (10k iterations)
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/100: Analyzing
+concurrent_checkpoint_throughput/concurrent_writers/100
+                        time:   [700.11 µs 703.69 µs 707.20 µs]
+                        thrpt:  [141.40 Kelem/s 142.11 Kelem/s 142.84 Kelem/s]
+                 change:
+                        time:   [+6.2843% +17.061% +33.441%] (p = 0.00 < 0.05)
+                        thrpt:  [-25.061% -14.574% -5.9127%]
+                        Performance has regressed.
+Found 8 outliers among 100 measurements (8.00%)
+  4 (4.00%) low mild
+  4 (4.00%) high severe
+
+
+##### Lauf 3/3
+    Finished `bench` profile [optimized] target(s) in 0.26s
+     Running benches/checkpoint_bench.rs (target/release/deps/checkpoint_bench-fc2569aefdf9b5cf)
+Gnuplot not found, using plotters backend
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/1
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/1: Warming up for 3.0000 s
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/1: Collecting 100 samples in estimated 5.0025 s (237k iterations)
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/1: Analyzing
+checkpoint_creation_latency/create_checkpoint_size_kb/1
+                        time:   [7.6938 µs 7.7985 µs 7.8926 µs]
+                        change: [+0.1399% +2.1549% +4.4955%] (p = 0.05 > 0.05)
+                        No change in performance detected.
+Found 13 outliers among 100 measurements (13.00%)
+  2 (2.00%) low severe
+  9 (9.00%) low mild
+  2 (2.00%) high severe
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/10
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/10: Warming up for 3.0000 s
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/10: Collecting 100 samples in estimated 5.0385 s (152k iterations)
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/10: Analyzing
+checkpoint_creation_latency/create_checkpoint_size_kb/10
+                        time:   [28.196 µs 28.220 µs 28.244 µs]
+                        change: [+3.0108% +4.4224% +5.8900%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 15 outliers among 100 measurements (15.00%)
+  8 (8.00%) low severe
+  7 (7.00%) high severe
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/100
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/100: Warming up for 3.0000 s
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/100: Collecting 100 samples in estimated 6.5794 s (15k iterations)
+Benchmarking checkpoint_creation_latency/create_checkpoint_size_kb/100: Analyzing
+checkpoint_creation_latency/create_checkpoint_size_kb/100
+                        time:   [211.25 µs 213.39 µs 215.11 µs]
+                        change: [-69.926% -35.219% +42.010%] (p = 0.62 > 0.05)
+                        No change in performance detected.
+Found 8 outliers among 100 measurements (8.00%)
+  6 (6.00%) low mild
+  1 (1.00%) high mild
+  1 (1.00%) high severe
+
+Benchmarking checkpoint_cache_latency/cache_hit_read
+Benchmarking checkpoint_cache_latency/cache_hit_read: Warming up for 3.0000 s
+Benchmarking checkpoint_cache_latency/cache_hit_read: Collecting 100 samples in estimated 5.0004 s (41M iterations)
+Benchmarking checkpoint_cache_latency/cache_hit_read: Analyzing
+checkpoint_cache_latency/cache_hit_read
+                        time:   [119.75 ns 121.49 ns 123.34 ns]
+                        change: [+0.4109% +1.7462% +3.0664%] (p = 0.01 < 0.05)
+                        Change within noise threshold.
+Found 3 outliers among 100 measurements (3.00%)
+  1 (1.00%) low mild
+  2 (2.00%) high mild
+Benchmarking checkpoint_cache_latency/cache_miss_read
+Benchmarking checkpoint_cache_latency/cache_miss_read: Warming up for 3.0000 s
+Benchmarking checkpoint_cache_latency/cache_miss_read: Collecting 100 samples in estimated 5.0114 s (788k iterations)
+Benchmarking checkpoint_cache_latency/cache_miss_read: Analyzing
+checkpoint_cache_latency/cache_miss_read
+                        time:   [6.3736 µs 6.3942 µs 6.4103 µs]
+                        change: [-0.6071% -0.1099% +0.3906%] (p = 0.68 > 0.05)
+                        No change in performance detected.
+Found 9 outliers among 100 measurements (9.00%)
+  4 (4.00%) low severe
+  4 (4.00%) high mild
+  1 (1.00%) high severe
+
+Benchmarking checkpoint_rollback/restore_checkpoint
+Benchmarking checkpoint_rollback/restore_checkpoint: Warming up for 3.0000 s
+Benchmarking checkpoint_rollback/restore_checkpoint: Collecting 100 samples in estimated 5.0058 s (2.2M iterations)
+Benchmarking checkpoint_rollback/restore_checkpoint: Analyzing
+checkpoint_rollback/restore_checkpoint
+                        time:   [2.3550 µs 2.3596 µs 2.3645 µs]
+                        change: [+2.7984% +3.1778% +3.5727%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/1
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/1: Warming up for 3.0000 s
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/1: Collecting 100 samples in estimated 5.0266 s (374k iterations)
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/1: Analyzing
+concurrent_checkpoint_throughput/concurrent_writers/1
+                        time:   [11.959 µs 12.115 µs 12.278 µs]
+                        thrpt:  [81.449 Kelem/s 82.539 Kelem/s 83.623 Kelem/s]
+                 change:
+                        time:   [-25.740% +13.936% +84.807%] (p = 0.75 > 0.05)
+                        thrpt:  [-45.889% -12.231% +34.662%]
+                        No change in performance detected.
+Found 4 outliers among 100 measurements (4.00%)
+  3 (3.00%) high mild
+  1 (1.00%) high severe
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/10
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/10: Warming up for 3.0000 s
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/10: Collecting 100 samples in estimated 5.1877 s (15k iterations)
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/10: Analyzing
+concurrent_checkpoint_throughput/concurrent_writers/10
+                        time:   [77.847 µs 78.139 µs 78.420 µs]
+                        thrpt:  [127.52 Kelem/s 127.98 Kelem/s 128.46 Kelem/s]
+                 change:
+                        time:   [-14.102% +14.695% +53.709%] (p = 0.53 > 0.05)
+                        thrpt:  [-34.942% -12.813% +16.417%]
+                        No change in performance detected.
+Found 6 outliers among 100 measurements (6.00%)
+  2 (2.00%) low mild
+  1 (1.00%) high mild
+  3 (3.00%) high severe
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/100
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/100: Warming up for 3.0000 s
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/100: Collecting 100 samples in estimated 8.3710 s (10k iterations)
+Benchmarking concurrent_checkpoint_throughput/concurrent_writers/100: Analyzing
+concurrent_checkpoint_throughput/concurrent_writers/100
+                        time:   [703.18 µs 706.95 µs 710.51 µs]
+                        thrpt:  [140.74 Kelem/s 141.45 Kelem/s 142.21 Kelem/s]
+                 change:
+                        time:   [-13.461% +4.5144% +28.818%] (p = 0.72 > 0.05)
+                        thrpt:  [-22.371% -4.3194% +15.555%]
+                        No change in performance detected.
+Found 7 outliers among 100 measurements (7.00%)
+  1 (1.00%) low severe
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+  4 (4.00%) high severe
+

@@ -1,0 +1,11 @@
+$ cargo clippy -p contextra-rank --no-deps --all-targets --locked -- -D warnings
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+    Checking contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+    Checking tokio v1.54.1
+    Checking contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+    Checking criterion v0.5.1
+    Checking contextra-rank v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-rank)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 7.85s

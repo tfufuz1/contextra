@@ -1,0 +1,5 @@
+$ cargo fmt --all -- --check
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+

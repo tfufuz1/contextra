@@ -1,0 +1,26 @@
+$ cargo nextest run -p contextra-arch-tests --locked --no-fail-fast --retries 0 --color never --status-level pass --no-tests pass
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+────────────
+ Nextest run ID d79418ec-f850-4686-b15e-f0c47eab20cb with nextest profile: default
+    Starting 15 tests across 2 binaries
+        PASS [   0.012s] ( 1/15) contextra-arch-tests tests::erkennt_tokio_in_ring0
+        PASS [   0.012s] ( 2/15) contextra-arch-tests tests::ausnahmeliste_ist_gueltig_und_nicht_abgelaufen
+        PASS [   0.012s] ( 3/15) contextra-arch-tests tests::abgelaufene_und_fehlerhafte_ausnahmen_sind_rot
+        PASS [   0.012s] ( 4/15) contextra-arch-tests tests::erkennt_aufwaerts_abhaengigkeit
+        PASS [   0.012s] ( 5/15) contextra-arch-tests tests::datumsparser_zaehlt_tage_korrekt
+        PASS [   0.012s] ( 6/15) contextra-arch-tests tests::erkennt_tooling_dev_dependency_in_produktcrate
+        PASS [   0.014s] ( 7/15) contextra-arch-tests tests::capabilities_erkennt_verbotene_interne_abhaengigkeit
+        PASS [   0.014s] ( 8/15) contextra-arch-tests tests::dependency_kinds_werden_gesammelt
+        PASS [   0.010s] ( 9/15) contextra-arch-tests tests::erlaubt_abwaerts_abhaengigkeit
+        PASS [   0.010s] (10/15) contextra-arch-tests tests::strip_comments_and_strings_ignoriert_falschpositive_und_erhaelt_zeilen
+        PASS [   0.010s] (11/15) contextra-arch-tests tests::selbstbezug_ist_keine_kante
+        PASS [   0.011s] (12/15) contextra-arch-tests tests::loader_liest_benchmarks_mit
+        PASS [   0.043s] (13/15) contextra-arch-tests::arch ring_regeln_gelten
+        PASS [   0.056s] (14/15) contextra-arch-tests::arch capabilities_kanten_gelten
+        PASS [   1.034s] (15/15) contextra-arch-tests::arch unsafe_nur_in_inseln
+────────────
+     Summary [   1.048s] 15 tests run: 15 passed, 0 skipped

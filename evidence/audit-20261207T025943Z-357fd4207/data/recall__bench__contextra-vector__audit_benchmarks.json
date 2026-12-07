@@ -1,0 +1,1 @@
+[{"label": "ef_search=8", "k": 10, "recall": 1.0}, {"label": "ef_search=16", "k": 10, "recall": 1.0}, {"label": "ef_search=32", "k": 10, "recall": 1.0}, {"label": "ef_search=64", "k": 10, "recall": 1.0}, {"label": "ef_search=128", "k": 10, "recall": 1.0}, {"label": "ef_search=256", "k": 10, "recall": 1.0}]

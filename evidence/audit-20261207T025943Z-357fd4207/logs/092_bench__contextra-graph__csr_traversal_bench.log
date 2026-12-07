@@ -1,0 +1,101 @@
+$ cargo bench -p contextra-graph --bench csr_traversal_bench --locked --
+# cwd=/home/freddy/Projekte/contextra
+# env+={'CRITERION_HOME': '/home/freddy/Projekte/contextra/evidence/audit-20261207T025943Z-357fd4207/criterion'}
+# wiederholungen=3
+
+
+##### Lauf 1/3
+   Compiling tracing v0.1.44
+   Compiling contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+   Compiling criterion v0.5.1
+   Compiling tracing-subscriber v0.3.23
+   Compiling contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph)
+    Finished `bench` profile [optimized] target(s) in 1m 14s
+     Running benches/csr_traversal_bench.rs (target/release/deps/csr_traversal_bench-bda6f5509b9e088a)
+Gnuplot not found, using plotters backend
+Benchmarking CSR_Traversal/bfs_2hop/n=1000_e=3000
+Benchmarking CSR_Traversal/bfs_2hop/n=1000_e=3000: Warming up for 3.0000 s
+Benchmarking CSR_Traversal/bfs_2hop/n=1000_e=3000: Collecting 100 samples in estimated 5.0002 s (44M iterations)
+Benchmarking CSR_Traversal/bfs_2hop/n=1000_e=3000: Analyzing
+CSR_Traversal/bfs_2hop/n=1000_e=3000
+                        time:   [59.378 ns 59.506 ns 59.639 ns]
+Found 7 outliers among 100 measurements (7.00%)
+  7 (7.00%) low mild
+Benchmarking CSR_Traversal/get_neighbors/n=1000_e=3000
+Benchmarking CSR_Traversal/get_neighbors/n=1000_e=3000: Warming up for 3.0000 s
+Benchmarking CSR_Traversal/get_neighbors/n=1000_e=3000: Collecting 100 samples in estimated 5.0001 s (194M iterations)
+Benchmarking CSR_Traversal/get_neighbors/n=1000_e=3000: Analyzing
+CSR_Traversal/get_neighbors/n=1000_e=3000
+                        time:   [25.108 ns 25.275 ns 25.427 ns]
+Found 11 outliers among 100 measurements (11.00%)
+  8 (8.00%) low severe
+  2 (2.00%) high mild
+  1 (1.00%) high severe
+Benchmarking CSR_Traversal/bfs_2hop_with_pending/n=1000_e=3000_p=100
+Benchmarking CSR_Traversal/bfs_2hop_with_pending/n=1000_e=3000_p=100: Warming up for 3.0000 s
+Benchmarking CSR_Traversal/bfs_2hop_with_pending/n=1000_e=3000_p=100: Collecting 100 samples in estimated 5.0003 s (83M iterations)
+Benchmarking CSR_Traversal/bfs_2hop_with_pending/n=1000_e=3000_p=100: Analyzing
+CSR_Traversal/bfs_2hop_with_pending/n=1000_e=3000_p=100
+                        time:   [60.315 ns 60.557 ns 60.753 ns]
+Found 2 outliers among 100 measurements (2.00%)
+  1 (1.00%) low severe
+  1 (1.00%) low mild
+Benchmarking CSR_Traversal/bfs_2hop/n=10000_e=30000
+Benchmarking CSR_Traversal/bfs_2hop/n=10000_e=30000: Warming up for 3.0000 s
+Benchmarking CSR_Traversal/bfs_2hop/n=10000_e=30000: Collecting 100 samples in estimated 5.0002 s (81M iterations)
+Benchmarking CSR_Traversal/bfs_2hop/n=10000_e=30000: Analyzing
+CSR_Traversal/bfs_2hop/n=10000_e=30000
+                        time:   [61.415 ns 61.523 ns 61.620 ns]
+Benchmarking CSR_Traversal/get_neighbors/n=10000_e=30000
+Benchmarking CSR_Traversal/get_neighbors/n=10000_e=30000: Warming up for 3.0000 s
+Benchmarking CSR_Traversal/get_neighbors/n=10000_e=30000: Collecting 100 samples in estimated 5.0001 s (194M iterations)
+Benchmarking CSR_Traversal/get_neighbors/n=10000_e=30000: Analyzing
+CSR_Traversal/get_neighbors/n=10000_e=30000
+                        time:   [25.591 ns 25.633 ns 25.678 ns]
+Found 15 outliers among 100 measurements (15.00%)
+  10 (10.00%) low severe
+  4 (4.00%) low mild
+  1 (1.00%) high severe
+Benchmarking CSR_Traversal/bfs_2hop_with_pending/n=10000_e=30000_p=100
+Benchmarking CSR_Traversal/bfs_2hop_with_pending/n=10000_e=30000_p=100: Warming up for 3.0000 s
+Benchmarking CSR_Traversal/bfs_2hop_with_pending/n=10000_e=30000_p=100: Collecting 100 samples in estimated 5.0001 s (82M iterations)
+Benchmarking CSR_Traversal/bfs_2hop_with_pending/n=10000_e=30000_p=100: Analyzing
+CSR_Traversal/bfs_2hop_with_pending/n=10000_e=30000_p=100
+                        time:   [60.821 ns 61.187 ns 61.559 ns]
+Found 19 outliers among 100 measurements (19.00%)
+  11 (11.00%) low severe
+  4 (4.00%) low mild
+  3 (3.00%) high mild
+  1 (1.00%) high severe
+
+Benchmarking CSR_Mutation/commit_one_edge/delta
+Benchmarking CSR_Mutation/commit_one_edge/delta: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 36.9s.
+Benchmarking CSR_Mutation/commit_one_edge/delta: Collecting 10 samples in estimated 36.888 s (10 iterations)
+Benchmarking CSR_Mutation/commit_one_edge/delta: Analyzing
+CSR_Mutation/commit_one_edge/delta
+                        time:   [202.53 µs 255.51 µs 322.79 µs]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking CSR_Mutation/commit_one_edge/full_rebuild
+Benchmarking CSR_Mutation/commit_one_edge/full_rebuild: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 70.7s.
+Benchmarking CSR_Mutation/commit_one_edge/full_rebuild: Collecting 10 samples in estimated 70.733 s (10 iterations)
+Benchmarking CSR_Mutation/commit_one_edge/full_rebuild: Analyzing
+CSR_Mutation/commit_one_edge/full_rebuild
+                        time:   [1.0450 ms 1.0583 ms 1.0710 ms]
+Benchmarking CSR_Mutation/compact_1000_pending/10000
+Benchmarking CSR_Mutation/compact_1000_pending/10000: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 27.2s.
+Benchmarking CSR_Mutation/compact_1000_pending/10000: Collecting 10 samples in estimated 27.152 s (10 iterations)
+Benchmarking CSR_Mutation/compact_1000_pending/10000: Analyzing
+CSR_Mutation/compact_1000_pending/10000
+                        time:   [1.5957 ms 1.6018 ms 1.6080 ms]
+Benchmarking CSR_Mutation/compact_1000_pending/100000
+Benchmarking CSR_Mutation/compact_1000_pending/100000: Warming up for 3.0000 s
+
+Warning: Unable to complete 10 samples in 5.0s. You may wish to increase target time to 6447.5s.
+Benchmarking CSR_Mutation/compact_1000_pending/100000: Collecting 10 samples in estimated 6447.5 s (10 iterations)

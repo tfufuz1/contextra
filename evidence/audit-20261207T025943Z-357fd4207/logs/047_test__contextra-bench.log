@@ -1,0 +1,64 @@
+$ cargo nextest run -p contextra-bench --locked --no-fail-fast --retries 0 --color never --status-level pass --no-tests pass
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+   Compiling ahash v0.8.12
+   Compiling contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+   Compiling contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+   Compiling simd-adler32 v0.3.10
+   Compiling adler2 v2.0.1
+   Compiling miniz_oxide v0.9.1
+   Compiling contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto)
+   Compiling contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text)
+   Compiling contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store)
+   Compiling contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+   Compiling contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph)
+   Compiling flate2 v1.1.10
+   Compiling contextra-checkpoint v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-checkpoint)
+   Compiling crossbeam-channel v0.5.17
+   Compiling contextra-rank v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-rank)
+   Compiling nom v8.0.0
+   Compiling base64 v0.22.1
+   Compiling hdrhistogram v7.6.0
+   Compiling contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine)
+   Compiling anyhow v1.0.104
+   Compiling contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+   Compiling criterion v0.5.1
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 30s
+────────────
+ Nextest run ID 1a0bcee2-5322-412c-b63a-828f551ca889 with nextest profile: default
+    Starting 31 tests across 6 binaries
+        PASS [   0.010s] ( 1/31) contextra-bench adapters::tests::test_adapter_sketches_basic_contract
+        PASS [   0.011s] ( 2/31) contextra-bench compare::tests::test_compare_metrics_happy_path_equal
+        PASS [   0.010s] ( 3/31) contextra-bench compare::tests::test_compare_metrics_nan_and_inf_detection
+        PASS [   0.010s] ( 4/31) contextra-bench compare::tests::test_compare_metrics_missing_section
+        PASS [   0.011s] ( 5/31) contextra-bench compare::tests::test_compare_metrics_invalid_threshold
+        PASS [   0.010s] ( 6/31) contextra-bench compare::tests::test_compare_metrics_within_threshold_passes
+        PASS [   0.011s] ( 7/31) contextra-bench compare::tests::test_compare_metrics_improvement_emits_info
+        PASS [   0.011s] ( 8/31) contextra-bench compare::tests::test_compare_metrics_regression_exceeds_threshold
+        PASS [   0.010s] ( 9/31) contextra-bench metrics::tests::test_latency_percentiles_hand_calculated
+        PASS [   0.010s] (10/31) contextra-bench matrix::tests::test_rank_api_rrf_integration
+        PASS [   0.011s] (11/31) contextra-bench metrics::tests::test_mrr_at_k_hand_calculated
+        PASS [   0.011s] (12/31) contextra-bench compare::tests::test_compare_metrics_zero_baseline
+        PASS [   0.010s] (13/31) contextra-bench metrics::tests::test_ndcg_at_k_hand_calculated
+        PASS [   0.011s] (14/31) contextra-bench matrix::tests::test_rank_api_score_normalized_integration
+        PASS [   0.011s] (15/31) contextra-bench metrics::tests::test_recall_at_k_hand_calculated
+        PASS [   0.011s] (16/31) contextra-bench matrix::tests::test_rank_api_weighted_rrf_integration
+        PASS [   0.012s] (17/31) contextra-bench regression_gate::tests::test_regression_gate_error_cases
+        PASS [   0.012s] (18/31) contextra-bench::compare_baseline_test test_missing_metric_sections_triggers_regression
+        PASS [   0.012s] (19/31) contextra-bench::compare_baseline_test test_nan_inf_metric_values_trigger_regression
+        PASS [   0.012s] (20/31) contextra-bench regression_gate::tests::test_regression_gate_fails_on_drop
+        PASS [   0.012s] (21/31) contextra-bench regression_gate::tests::test_regression_gate_updates_baseline
+        PASS [   0.012s] (22/31) contextra-bench::compare_baseline_test test_simulated_current_10pp_below_baseline_triggers_regression
+        PASS [   0.013s] (23/31) contextra-bench::compare_baseline_test test_compare_metrics_files_errors
+        PASS [   0.013s] (24/31) contextra-bench regression_gate::tests::test_regression_gate_passes_when_equal
+        PASS [   0.010s] (25/31) contextra-bench::compare_baseline_test test_zero_baseline_cases
+        PASS [   0.011s] (26/31) contextra-bench::compare_baseline_test test_simulated_current_above_baseline_emits_info_no_regression
+        PASS [   0.012s] (27/31) contextra-bench::compare_baseline_test test_simulated_current_within_tolerance_passes
+        PASS [   0.013s] (28/31) contextra-bench::bin/contextra-bench tests::skipped_reranking_is_not_reported_as_zero_recall
+        PASS [   0.063s] (29/31) contextra-bench::bin/contextra-bench tests::test_create_synthetic_corpus_integrity
+        PASS [   3.182s] (30/31) contextra-bench::bin/contextra-bench tests::test_benchmark_scenarios_execution
+        PASS [   8.710s] (31/31) contextra-bench::scale_100k_smoke test_scale_100k_smoke
+────────────
+     Summary [   8.746s] 31 tests run: 31 passed, 0 skipped

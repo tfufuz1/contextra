@@ -1,0 +1,57 @@
+$ cargo nextest run -p contextra-e2e --locked --no-fail-fast --retries 0 --color never --status-level pass --no-tests pass --features acceptance
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+   Compiling libc v0.2.189
+   Compiling getrandom v0.4.3
+   Compiling serde_core v1.0.229
+   Compiling once_cell v1.21.4
+   Compiling serde_json v1.0.151
+   Compiling tempfile v3.27.0
+   Compiling contextra-e2e v0.1.0 (/home/freddy/Projekte/contextra/tests/e2e)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.35s
+────────────
+ Nextest run ID b5c1d062-b218-49c0-b789-a2892a627d8e with nextest profile: default
+    Starting 4 tests across 2 binaries (1 test skipped)
+        FAIL [   0.018s] (1/4) contextra-e2e::e2e e2e_0_ingest_search_delete_restart
+  stdout ───
+
+    running 1 test
+    test e2e_0_ingest_search_delete_restart ... FAILED
+
+    failures:
+
+    failures:
+        e2e_0_ingest_search_delete_restart
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.01s
+
+  stderr ───
+    Error: "contextra [\"ingest\", \"/home/freddy/Projekte/contextra/tests/e2e/../fixtures/e2e/text\"]: exit status: 2\nstderr: Nutzung: contextra gui [--data-dir <PFAD>] [--demo]\n        contextra mcp [--data-dir <PFAD>] [--allow-write] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]"
+
+        PASS [   0.111s] (2/4) contextra-e2e::e2e e2e_1_mcp_delete_removes_all_chunks
+        PASS [   0.174s] (3/4) contextra-e2e::e2e e2e_2_degraded_then_backfill
+        FAIL [   0.472s] (4/4) contextra-e2e::e2e e2e_3_kill_during_bulk_ingest
+  stdout ───
+
+    running 1 test
+    test e2e_3_kill_during_bulk_ingest ... FAILED
+
+    failures:
+
+    failures:
+        e2e_3_kill_during_bulk_ingest
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.46s
+
+  stderr ───
+    Nutzung: contextra gui [--data-dir <PFAD>] [--demo]
+            contextra mcp [--data-dir <PFAD>] [--allow-write] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]
+    Error: "ingest scheitert vor dem Kill: exit status: 2"
+
+────────────
+     Summary [   0.473s] 4 tests run: 2 passed, 2 failed, 1 skipped
+        FAIL [   0.018s] (1/4) contextra-e2e::e2e e2e_0_ingest_search_delete_restart
+        FAIL [   0.472s] (4/4) contextra-e2e::e2e e2e_3_kill_during_bulk_ingest
+error: test run failed

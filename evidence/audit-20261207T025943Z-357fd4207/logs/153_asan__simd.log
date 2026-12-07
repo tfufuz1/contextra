@@ -1,0 +1,670 @@
+$ cargo +nightly test -p contextra-simd --locked --target x86_64-unknown-linux-gnu -Zbuild-std
+# cwd=/home/freddy/Projekte/contextra
+# env+={'RUSTFLAGS': '-Zsanitizer=address', 'CARGO_TARGET_DIR': '/home/freddy/Projekte/contextra/target/asan'}
+# wiederholungen=1
+
+warning: unused workspace dependency `itoa`
+  --> Cargo.toml:72:1
+   |
+72 | itoa = "1"
+   | ^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `itoa`
+warning: unused workspace dependency `regex`
+  --> Cargo.toml:77:1
+   |
+77 | regex = "1"
+   | ^^^^^
+   |
+help: consider removing the workspace dependency `regex`
+warning: workspace (manifest) generated 2 warnings
+   Compiling compiler_builtins v0.1.160 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/compiler-builtins/compiler-builtins)
+   Compiling core v0.0.0 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core)
+   Compiling rustc-std-workspace-core v1.99.0 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/rustc-std-workspace-core)
+   Compiling alloc v0.0.0 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/alloc)
+   Compiling rustc-std-workspace-alloc v1.99.0 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/rustc-std-workspace-alloc)
+   Compiling libc v0.2.189
+   Compiling object v0.39.1
+   Compiling unwind v0.0.0 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/unwind)
+   Compiling gimli v0.34.0
+   Compiling memchr v2.8.3
+   Compiling adler2 v2.0.1
+   Compiling std v0.0.0 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/std)
+   Compiling miniz_oxide v0.9.1
+   Compiling addr2line v0.27.1
+   Compiling panic_unwind v0.0.0 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/panic_unwind)
+   Compiling std_detect v0.1.5 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/std_detect)
+   Compiling hashbrown v0.17.1
+   Compiling panic_abort v0.0.0 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/panic_abort)
+   Compiling rustc-demangle v0.1.28
+   Compiling cfg-if v1.0.4
+   Compiling rustc-std-workspace-std v1.99.0 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/rustc-std-workspace-std)
+   Compiling test v0.0.0 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/test)
+   Compiling getopts v0.2.24
+   Compiling rustc-literal-escaper v0.0.8
+   Compiling proc_macro v0.0.0 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/proc_macro)
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.24
+   Compiling syn v2.0.119
+   Compiling zerocopy v0.8.56
+   Compiling zerocopy-derive v0.8.56
+   Compiling syn v3.0.4
+   Compiling getrandom v0.3.4
+   Compiling crossbeam-utils v0.8.22
+   Compiling serde_core v1.0.229
+   Compiling autocfg v1.5.1
+   Compiling crossbeam-epoch v0.9.20
+   Compiling num-traits v0.2.19
+   Compiling getrandom v0.4.3
+   Compiling serde v1.0.229
+   Compiling crossbeam-deque v0.8.7
+   Compiling zmij v1.0.23
+   Compiling rustix v1.1.6
+   Compiling rand_core v0.9.5
+   Compiling serde_derive v1.0.229
+   Compiling either v1.18.0
+   Compiling linux-raw-sys v0.12.1
+   Compiling once_cell v1.21.4
+   Compiling bitflags v2.13.1
+   Compiling regex-syntax v0.8.11
+   Compiling shlex v2.0.1
+   Compiling rayon-core v1.13.0
+   Compiling serde_json v1.0.151
+   Compiling find-msvc-tools v0.1.11
+   Compiling cc v1.4.4
+   Compiling half v2.7.1
+   Compiling clap_lex v1.1.0
+   Compiling ciborium-io v0.2.2
+   Compiling anstyle v1.0.14
+   Compiling itoa v1.0.18
+   Compiling fastrand v2.5.0
+   Compiling plotters-backend v0.3.7
+   Compiling thiserror v2.0.20
+   Compiling plotters-svg v0.3.7
+   Compiling tempfile v3.27.0
+   Compiling clap_builder v4.6.6
+   Compiling ciborium-ll v0.2.2
+   Compiling simsimd v6.5.16
+   Compiling regex-automata v0.4.18
+   Compiling itertools v0.10.5
+   Compiling ppv-lite86 v0.2.21
+   Compiling thiserror-impl v2.0.20
+   Compiling wait-timeout v0.2.1
+   Compiling bit-vec v0.8.0
+   Compiling cast v0.3.0
+   Compiling quick-error v1.2.3
+   Compiling same-file v1.0.6
+   Compiling fnv v1.0.7
+   Compiling rusty-fork v0.3.1
+   Compiling walkdir v2.5.0
+   Compiling criterion-plot v0.5.0
+   Compiling bit-set v0.8.0
+   Compiling rand_chacha v0.9.0
+   Compiling regex v1.13.1
+   Compiling rayon v1.12.0
+   Compiling ciborium v0.2.2
+   Compiling clap v4.6.6
+   Compiling tinytemplate v1.2.1
+   Compiling plotters v0.3.7
+   Compiling rand v0.9.5
+   Compiling rand_xorshift v0.4.0
+   Compiling is-terminal v0.4.17
+   Compiling oorandom v11.1.5
+   Compiling bytemuck v1.25.2
+   Compiling anes v0.1.6
+   Compiling unarray v0.1.4
+   Compiling proptest v1.11.0
+   Compiling criterion v0.5.1
+   Compiling contextra-simd v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-simd)
+warning: unused dependency `bytemuck`
+  --> crates/contextra-simd/Cargo.toml:25:1
+   |
+25 | bytemuck = "1.25"
+   | ^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `bytemuck`
+warning: `contextra-simd` (manifest) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 35s
+     Running unittests src/lib.rs (target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/291b25d947e40e3a/out/contextra_simd-291b25d947e40e3a)
+
+running 18 tests
+test dispatch::tests::test_direct_avx512vnni_u8_kernels_vs_scalar ... ok
+test dispatch::tests::test_direct_avx512bw_u8_kernels_vs_scalar ... ok
+test dispatch::tests::test_dispatch_override_setter_and_getter ... ok
+test dispatch::tests::test_dispatch_override_toggle_cycle ... ok
+test dispatch::tests::test_forced_avx2_if_available ... ok
+test dispatch::tests::test_forced_avx512_if_available ... ok
+test dispatch::tests::test_forced_neon_if_available ... ok
+test dispatch::tests::test_forced_scalar_path_cosine ... ok
+test dispatch::tests::test_forced_scalar_path_dot_product ... ok
+test dispatch::tests::test_forced_scalar_path_euclidean ... ok
+test dispatch::tests::test_forced_scalar_path_f32_bytes ... ok
+test dispatch::tests::test_forced_scalar_path_high_level_facades ... ok
+test dispatch::tests::test_forced_scalar_path_u8_metrics ... ok
+test dispatch::tests::test_unsupported_forced_path_rejection ... ok
+test dispatch::tests::test_kernel_table_and_dispatcher_select_identical_kernels ... ok
+test dispatch::tests::test_bitwise_reproducibility_fixed_path ... ok
+test dispatch::tests::test_direct_avx2_u8_kernels_vs_scalar ... ok
+test dispatch::tests::test_vnni_dpbusd_bias_correction_algebraic_model ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/all_finite_differential.rs (target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/06d9a41b70a1016f/out/all_finite_differential-06d9a41b70a1016f)
+
+running 5 tests
+test reference_and_bit_predicate_agree_on_all_exponent_classes ... ok
+test every_forced_target_matches_reference ... ok
+test validate_vector_matches_reference_on_random_bits ... ok
+test validate_vector_matches_is_finite_reference ... ok
+test bad_value_at_every_position_for_all_targets ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.87s
+
+     Running tests/building_block_conformance.rs (target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/08ea94c07e36c822/out/building_block_conformance-08ea94c07e36c822)
+
+running 3 tests
+test test_building_block_byte_slice_and_trusted_fast_path ... ok
+test test_building_block_injectable_dispatcher_contract ... ok
+test test_building_block_safe_api_and_validation ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/differential_tests.rs (target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/dde7389e0537772d/out/differential_tests-dde7389e0537772d)
+
+running 18 tests
+test test_multiple_prng_seeds_f32_metrics ... ok
+test test_multiple_prng_seeds_u8_metrics ... ok
+test test_sequential_dimensions_cosine_f32 ... ok
+test test_sequential_dimensions_cosine_similarity_parts_f32_u8 ... ok
+test test_sequential_dimensions_dot_product_f32 ... ok
+test test_sequential_dimensions_dot_product_f32_u8 ... ok
+test test_sequential_dimensions_cosine_similarity_parts_u8 ... ok
+test test_sequential_dimensions_dot_product_u8 ... ok
+test test_unaligned_f32_bytes_slice_windows ... ok
+test test_unaligned_slice_windows_f32 ... ok
+test test_sequential_dimensions_normalize_inplace ... ok
+test test_unaligned_slice_windows_u8 ... ok
+test test_sequential_dimensions_euclidean_f32 ... ok
+test test_sequential_dimensions_euclidean_sq_u8 ... ok
+test test_sequential_dimensions_euclidean_sq_f32_u8 ... ok
+test test_sequential_dimensions_dot_product_f32_bytes ... ok
+test test_sequential_dimensions_euclidean_f32_bytes ... ok
+test test_sequential_dimensions_cosine_f32_bytes ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests/edge_cases_tests.rs (target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/8a4bb5a1ed8ab317/out/edge_cases_tests-8a4bb5a1ed8ab317)
+
+running 24 tests
+test test_compute_distance_rejects_nan_and_inf ... ok
+test test_compute_distance_trusted_all_supported_metrics ... ok
+test test_compute_distance_f32_bytes_trusted_all_supported_metrics ... ok
+test test_denormal_float_handling ... ok
+test test_dimension_mismatch_error ... ok
+test test_empty_vectors_handling ... ok
+test test_infinity_detection_in_vector ... ok
+test test_identical_vectors_cosine_and_euclidean ... ok
+test test_inv_simd_align_1 ... ok
+test test_large_magnitudes_handling ... ok
+test test_inv_simd_finite_1 ... ok
+test test_nan_detection_in_vector ... ok
+test test_normalize_inplace_edge_cases ... ok
+test test_opposite_vectors_cosine ... ok
+test test_orthogonal_vectors_cosine ... ok
+test test_scalar_functions_zero_length_and_single_element_slices ... ok
+test test_scalar_reference_functions_directly ... ok
+test test_single_element_vectors ... ok
+test test_inv_simd_determinism_1 ... ok
+test test_struct_debug_and_copy_traits ... ok
+test test_validate_vector_nan_and_inf_at_boundary_indices ... ok
+test test_zero_vector_cosine_distance ... ok
+test test_validate_vector_empty_and_large_valid_slices ... ok
+test test_u8_max_accumulation_without_overflow ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/kernel_reference_tests.rs (target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/e1651f42e50f1197/out/kernel_reference_tests-e1651f42e50f1197)
+
+running 6 tests
+test test_explicit_lengths_f32_all_kernels ... ok
+test test_explicit_lengths_u8_all_kernels ... ok
+test test_explicit_lengths_f32_bytes_all_kernels ... ok
+test test_unaligned_slices_all_lengths ... ok
+test test_proptest_fixed_seed_u8 ... ok
+test test_proptest_fixed_seed_f32 ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+     Running tests/quantized_and_mixed_precision_tests.rs (target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/2e54c54184ed24e3/out/quantized_and_mixed_precision_tests-2e54c54184ed24e3)
+
+running 11 tests
+test test_avx512_vnni_dpbusd_signed_unsigned_wrapping_semantics ... ok
+test test_cosine_similarity_parts_u8_varying_vector_magnitudes ... ok
+test test_euclidean_distance_sq_f32_u8_per_dimension_alphas_and_mins ... ok
+test test_normalized_vector_self_cosine_distance_is_zero ... ok
+test test_sq8_quantization_reconstruction_accuracy ... ok
+test test_u8_metrics_all_ones_inputs ... ok
+test test_u8_metrics_all_zero_inputs ... ok
+test test_u8_dot_product_large_range_values ... ok
+test test_mixed_precision_dot_product_f32_u8_differential ... ok
+test test_mixed_precision_cosine_similarity_parts_f32_u8 ... ok
+test test_dequantized_euclidean_distance_f32_u8 ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/simd_cross_validation.rs (target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/400620d66ca75469/out/simd_cross_validation-400620d66ca75469)
+
+running 16 tests
+test simd_vs_scalar_dot_product_u8 ... ok
+test simd_vs_scalar_cosine_similarity_parts_u8 ... ok
+test simd_vs_scalar_euclidean_sq_u8 ... ok
+test test_s1_zero_vector_and_l2_norm ... ok
+test test_s2_l2_distance_correctness ... ok
+test test_s3_overflow_behavior ... ok
+test simd_vs_scalar_u8_1_to_4097_unaligned ... ok
+test test_simd_remainder_boundary_lengths_f32 ... ok
+test test_simd_remainder_boundary_lengths_u8 ... ok
+test simd_vs_scalar_cosine_f32 ... ok
+test simd_vs_scalar_dot_product_f32 ... ok
+test simd_vs_scalar_cosine_f32_bytes ... ok
+test simd_vs_scalar_euclidean_f32 ... ok
+test simd_vs_scalar_dot_product_f32_bytes ... ok
+test simd_vs_scalar_euclidean_f32_bytes ... ok
+test test_s4_1000_pairs_equivalence_threshold ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.35s
+
+   Doc-tests contextra_simd
+
+running 2 tests
+test crates/contextra-simd/src/lib.rs - validate_vector (line 77) ... FAILED
+test crates/contextra-simd/src/lib.rs - compute_distance (line 116) ... FAILED
+
+failures:
+
+---- crates/contextra-simd/src/lib.rs - validate_vector (line 77) stdout ----
+error: linking with `cc` failed: exit status: 1
+  |
+  = note:  "cc" "-m64" "/tmp/rustdoctestakYw2W/rustcPbakc8/symbols.o" "<2 object files omitted>" "-Wl,--as-needed" "-Wl,-Bstatic" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/thiserror/80e5a22c2c82ff77/out/libthiserror-80e5a22c2c82ff77.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/std/d6fb63e830167861/out/libstd-d6fb63e830167861.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/panic_unwind/1ed6384ac97e9e0c/out/libpanic_unwind-1ed6384ac97e9e0c.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/object/f846d64053e51d16/out/libobject-f846d64053e51d16.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/memchr/25fbb53c578fba6e/out/libmemchr-25fbb53c578fba6e.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/addr2line/34a30da783faeb51/out/libaddr2line-34a30da783faeb51.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/gimli/f6df33e70251ab15/out/libgimli-f6df33e70251ab15.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/cfg-if/42f16acf4c7bae20/out/libcfg_if-42f16acf4c7bae20.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/rustc-demangle/41d6b9de15881031/out/librustc_demangle-41d6b9de15881031.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/std_detect/b3ead01f0c1027ca/out/libstd_detect-b3ead01f0c1027ca.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/hashbrown/fc5e4894bb056060/out/libhashbrown-fc5e4894bb056060.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/rustc-std-workspace-alloc/9768d61cf074b39b/out/librustc_std_workspace_alloc-9768d61cf074b39b.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/miniz_oxide/0faf78b7c60a31ea/out/libminiz_oxide-0faf78b7c60a31ea.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/adler2/71bba14ca3daf484/out/libadler2-71bba14ca3daf484.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/unwind/c3f7d2ed33cf5944/out/libunwind-c3f7d2ed33cf5944.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/libc/dcc56ec8efe136bd/out/liblibc-dcc56ec8efe136bd.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/rustc-std-workspace-core/44329bc831d84454/out/librustc_std_workspace_core-44329bc831d84454.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/alloc/d2c99bca099b42f1/out/liballoc-d2c99bca099b42f1.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/core/6bbfc3433e6a7e33/out/libcore-6bbfc3433e6a7e33.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/compiler_builtins/41d36e2091a779ad/out/libcompiler_builtins-41d36e2091a779ad.rlib" "-Wl,-Bdynamic" "-lgcc_s" "-lutil" "-lrt" "-lpthread" "-lm" "-ldl" "-lc" "-L" "/tmp/rustdoctestakYw2W/rustcPbakc8/raw-dylibs" "-B<sysroot>/lib/rustlib/x86_64-unknown-linux-gnu/bin/gcc-ld" "-fuse-ld=lld" "-Wl,--eh-frame-hdr" "-Wl,-z,noexecstack" "-L" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/simsimd/bf7c3901b6141381/out" "-L" "<sysroot>/lib/rustlib/x86_64-unknown-linux-gnu/lib" "-o" "/tmp/rustdoctestakYw2W/rust_out" "-Wl,--gc-sections" "-pie" "-Wl,-z,relro,-z,now" "-nodefaultlibs"
+  = note: some arguments are omitted. use `--verbose` to show all linker arguments
+  = note: rust-lld: error: undefined symbol: __asan_option_detect_stack_use_after_return
+          >>> referenced by dispatch.rs:135 (crates/contextra-simd/src/dispatch.rs:135)
+          >>>               contextra_simd-157981a754cc64cf.0ywyeuv6wnpledzbcti3iskeq.0k4ubfw.rcgu.o:(<contextra_simd::dispatch::KernelTable>::for_target) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512.rs:408 (crates/contextra-simd/src/kernels/avx512.rs:408)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::hsum512_ps_avx) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512f.rs:881 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:881)
+          >>>               contextra_simd-157981a754cc64cf.0wk6l6annud163hx93aqb2tpe.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_add_ps) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 1736 more times
+          
+          rust-lld: error: undefined symbol: __asan_handle_no_return
+          >>> referenced by once_lock.rs:574 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/std/src/sync/once_lock.rs:574)
+          >>>               contextra_simd-157981a754cc64cf.5j6m0pj59wzuzswmmr7zqomyx.0k4ubfw.rcgu.o:(<std::sync::once_lock::OnceLock<contextra_simd::dispatch::SimdTarget>>::initialize::<<std::sync::once_lock::OnceLock<contextra_simd::dispatch::SimdTarget>>::get_or_init<contextra_simd::dispatch::detect_best_target::{closure#0}>::{closure#0}, !>::{closure#0}) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by once_lock.rs:574 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/std/src/sync/once_lock.rs:574)
+          >>>               contextra_simd-157981a754cc64cf.5j6m0pj59wzuzswmmr7zqomyx.0k4ubfw.rcgu.o:(<std::sync::once_lock::OnceLock<contextra_simd::dispatch::SimdTarget>>::initialize::<<std::sync::once_lock::OnceLock<contextra_simd::dispatch::SimdTarget>>::get_or_init<contextra_simd::dispatch::detect_best_target::{closure#0}>::{closure#0}, !>::{closure#0}) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by once_lock.rs:611 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/std/src/sync/once_lock.rs:611)
+          >>>               contextra_simd-157981a754cc64cf.5j6m0pj59wzuzswmmr7zqomyx.0k4ubfw.rcgu.o:(<std::sync::once_lock::OnceLock<contextra_simd::dispatch::SimdTarget>>::get_unchecked) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 3910 more times
+          
+          rust-lld: error: undefined symbol: __asan_stack_malloc_2
+          >>> referenced by dispatch.rs:135 (crates/contextra-simd/src/dispatch.rs:135)
+          >>>               contextra_simd-157981a754cc64cf.0ywyeuv6wnpledzbcti3iskeq.0k4ubfw.rcgu.o:(<contextra_simd::dispatch::KernelTable>::for_target) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512f.rs:25882 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:25882)
+          >>>               contextra_simd-157981a754cc64cf.5qh4jygv02xn5f9fxso0jejri.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_extractf64x4_pd::<1>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512f.rs:25825 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:25825)
+          >>>               contextra_simd-157981a754cc64cf.5qh4jygv02xn5f9fxso0jejri.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_extracti64x4_epi64::<1>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 336 more times
+          
+          rust-lld: error: undefined symbol: __asan_report_store1
+          >>> referenced by maybe_uninit.rs:575 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/mem/maybe_uninit.rs:575)
+          >>>               contextra_simd-157981a754cc64cf.5j6m0pj59wzuzswmmr7zqomyx.0k4ubfw.rcgu.o:(<std::sync::once_lock::OnceLock<contextra_simd::dispatch::SimdTarget>>::initialize::<<std::sync::once_lock::OnceLock<contextra_simd::dispatch::SimdTarget>>::get_or_init<contextra_simd::dispatch::detect_best_target::{closure#0}>::{closure#0}, !>::{closure#0}) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by result.rs:837 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/result.rs:837)
+          >>>               contextra_simd-157981a754cc64cf.cyer6gggmrdmtla0sz78ix7za.0k4ubfw.rcgu.o:(<core::result::Result<alloc::string::String, std::env::VarError>>::map::<bool, contextra_simd::dispatch::detect_best_target::{closure#0}::{closure#0}>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by option.rs:1337 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:1337)
+          >>>               std-d6fb63e830167861.std.b0cf9226f5dbcd1f-cgu.01.rcgu.o:(<core::option::Option<gimli::read::UnitOffset>>::ok_or::<gimli::read::Error>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/std/d6fb63e830167861/out/libstd-d6fb63e830167861.rlib
+          >>> referenced 626 more times
+          
+          rust-lld: error: undefined symbol: __asan_memcpy
+          >>> referenced by dispatch.rs:211 (crates/contextra-simd/src/dispatch.rs:211)
+          >>>               contextra_simd-157981a754cc64cf.0ywyeuv6wnpledzbcti3iskeq.0k4ubfw.rcgu.o:(<contextra_simd::dispatch::KernelTable>::for_target) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by dispatch.rs:143 (crates/contextra-simd/src/dispatch.rs:143)
+          >>>               contextra_simd-157981a754cc64cf.0ywyeuv6wnpledzbcti3iskeq.0k4ubfw.rcgu.o:(<contextra_simd::dispatch::KernelTable>::for_target) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by dispatch.rs:143 (crates/contextra-simd/src/dispatch.rs:143)
+          >>>               contextra_simd-157981a754cc64cf.0ywyeuv6wnpledzbcti3iskeq.0k4ubfw.rcgu.o:(<contextra_simd::dispatch::KernelTable>::for_target) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 5034 more times
+          
+          rust-lld: error: undefined symbol: __asan_stack_malloc_5
+          >>> referenced by avx512.rs:408 (crates/contextra-simd/src/kernels/avx512.rs:408)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::hsum512_ps_avx) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512.rs:106 (crates/contextra-simd/src/kernels/avx512.rs:106)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::euclidean_distance_avx512) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by scalar.rs:200 (crates/contextra-simd/src/kernels/scalar.rs:200)
+          >>>               contextra_simd-157981a754cc64cf.eihqfwl0a352mm73a0810k2or.0k4ubfw.rcgu.o:(contextra_simd::kernels::scalar::dot_product_scalar) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 42 more times
+          
+          rust-lld: error: undefined symbol: __asan_report_load_n
+          >>> referenced by avx512.rs:412 (crates/contextra-simd/src/kernels/avx512.rs:412)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::hsum512_ps_avx) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512f.rs:882 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:882)
+          >>>               contextra_simd-157981a754cc64cf.0wk6l6annud163hx93aqb2tpe.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_add_ps) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512f.rs:882 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:882)
+          >>>               contextra_simd-157981a754cc64cf.0wk6l6annud163hx93aqb2tpe.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_add_ps) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 237 more times
+          
+          rust-lld: error: undefined symbol: __asan_stack_malloc_4
+          >>> referenced by avx512f.rs:881 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:881)
+          >>>               contextra_simd-157981a754cc64cf.0wk6l6annud163hx93aqb2tpe.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_add_ps) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512f.rs:31558 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:31558)
+          >>>               contextra_simd-157981a754cc64cf.5qh4jygv02xn5f9fxso0jejri.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_cmp_ps_mask::<0>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512f.rs:1289 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:1289)
+          >>>               contextra_simd-157981a754cc64cf.0wk6l6annud163hx93aqb2tpe.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_sub_ps) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 78 more times
+          
+          rust-lld: error: undefined symbol: __asan_report_store8
+          >>> referenced by dispatch.rs:211 (crates/contextra-simd/src/dispatch.rs:211)
+          >>>               contextra_simd-157981a754cc64cf.0ywyeuv6wnpledzbcti3iskeq.0k4ubfw.rcgu.o:(<contextra_simd::dispatch::KernelTable>::for_target) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by mod.rs:978 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/mem/mod.rs:978)
+          >>>               contextra_simd-157981a754cc64cf.46xi2gia9uwk7rw143lvcvf9g.0k4ubfw.rcgu.o:(core::mem::replace::<core::option::Option<<std::sync::once_lock::OnceLock<contextra_simd::dispatch::SimdTarget>>::initialize<<std::sync::once_lock::OnceLock<contextra_simd::dispatch::SimdTarget>>::get_or_init<contextra_simd::dispatch::detect_best_target::{closure#0}>::{closure#0}, !>::{closure#0}>>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by dispatch.rs:114 (crates/contextra-simd/src/dispatch.rs:114)
+          >>>               contextra_simd-157981a754cc64cf.0ywyeuv6wnpledzbcti3iskeq.0k4ubfw.rcgu.o:(<contextra_simd::dispatch::KernelTable>::scalar) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 3105 more times
+          
+          rust-lld: error: undefined symbol: __asan_report_store_n
+          >>> referenced by simd.rs:59 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/simd.rs:59)
+          >>>               contextra_simd-157981a754cc64cf.42pvihyq7g3oap1laia422rlv.0k4ubfw.rcgu.o:(<core::core_arch::simd::Simd<i8, 64>>::splat) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by simd.rs:59 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/simd.rs:59)
+          >>>               contextra_simd-157981a754cc64cf.42pvihyq7g3oap1laia422rlv.0k4ubfw.rcgu.o:(<core::core_arch::simd::Simd<i8, 64>>::splat) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512f.rs:882 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:882)
+          >>>               contextra_simd-157981a754cc64cf.0wk6l6annud163hx93aqb2tpe.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_add_ps) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 115 more times
+          
+          rust-lld: error: undefined symbol: __asan_set_shadow_f5
+          >>> referenced by avx512f.rs:883 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:883)
+          >>>               contextra_simd-157981a754cc64cf.0wk6l6annud163hx93aqb2tpe.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_add_ps) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512f.rs:31567 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:31567)
+          >>>               contextra_simd-157981a754cc64cf.5qh4jygv02xn5f9fxso0jejri.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_cmp_ps_mask::<0>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512.rs:193 (crates/contextra-simd/src/kernels/avx512.rs:193)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::dot_product_avx512) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 344 more times
+          
+          rust-lld: error: undefined symbol: __asan_set_shadow_00
+          >>> referenced by avx512f.rs:883 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:883)
+          >>>               contextra_simd-157981a754cc64cf.0wk6l6annud163hx93aqb2tpe.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_add_ps) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512f.rs:31567 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:31567)
+          >>>               contextra_simd-157981a754cc64cf.5qh4jygv02xn5f9fxso0jejri.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_cmp_ps_mask::<0>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512.rs:428 (crates/contextra-simd/src/kernels/avx512.rs:428)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::hsum512_ps_avx) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 299 more times
+          
+          rust-lld: error: undefined symbol: __asan_stack_free_5
+          >>> referenced by avx512.rs:428 (crates/contextra-simd/src/kernels/avx512.rs:428)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::hsum512_ps_avx) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512.rs:145 (crates/contextra-simd/src/kernels/avx512.rs:145)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::euclidean_distance_avx512) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by scalar.rs:221 (crates/contextra-simd/src/kernels/scalar.rs:221)
+          >>>               contextra_simd-157981a754cc64cf.eihqfwl0a352mm73a0810k2or.0k4ubfw.rcgu.o:(contextra_simd::kernels::scalar::dot_product_scalar) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 58 more times
+          
+          rust-lld: error: undefined symbol: __asan_stack_malloc_8
+          >>> referenced by avx512.rs:823 (crates/contextra-simd/src/kernels/avx512.rs:823)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::all_finite_avx512) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by elf.rs:342 (src/../../backtrace/src/symbolize/gimli/elf.rs:342)
+          >>>               std-d6fb63e830167861.std.b0cf9226f5dbcd1f-cgu.03.rcgu.o:(std::backtrace_rs::symbolize::gimli::elf::decompress_zlib) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/std/d6fb63e830167861/out/libstd-d6fb63e830167861.rlib
+          >>> referenced by core.rs:308 (src/inflate/core.rs:308)
+          >>>               miniz_oxide-0faf78b7c60a31ea.miniz_oxide.e68372b87957bed1-cgu.0.rcgu.o:(<miniz_oxide::inflate::core::DecompressorOxide>::new) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/miniz_oxide/0faf78b7c60a31ea/out/libminiz_oxide-0faf78b7c60a31ea.rlib
+          
+          rust-lld: error: undefined symbol: __asan_report_load8
+          >>> referenced by mod.rs:977 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/mem/mod.rs:977)
+          >>>               contextra_simd-157981a754cc64cf.46xi2gia9uwk7rw143lvcvf9g.0k4ubfw.rcgu.o:(core::mem::replace::<core::option::Option<<std::sync::once_lock::OnceLock<contextra_simd::dispatch::SimdTarget>>::initialize<<std::sync::once_lock::OnceLock<contextra_simd::dispatch::SimdTarget>>::get_or_init<contextra_simd::dispatch::detect_best_target::{closure#0}>::{closure#0}, !>::{closure#0}>>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by mod.rs:977 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/mem/mod.rs:977)
+          >>>               contextra_simd-157981a754cc64cf.46xi2gia9uwk7rw143lvcvf9g.0k4ubfw.rcgu.o:(core::mem::replace::<core::option::Option<<std::sync::once_lock::OnceLock<contextra_simd::dispatch::SimdTarget>>::initialize<<std::sync::once_lock::OnceLock<contextra_simd::dispatch::SimdTarget>>::get_or_init<contextra_simd::dispatch::detect_best_target::{closure#0}>::{closure#0}, !>::{closure#0}>>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by option.rs:1164 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:1164)
+          >>>               contextra_simd-157981a754cc64cf.941xbbwp6zivacdq4bc4ltku8.0k4ubfw.rcgu.o:(<core::option::Option<(&[f32], &[f32])>>::map::<&[f32], <core::slice::iter::ChunksExact<f32> as core::iter::traits::iterator::Iterator>::next::{closure#0}>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 4147 more times
+          
+          rust-lld: error: undefined symbol: __asan_stack_free_8
+          >>> referenced by avx512.rs:870 (crates/contextra-simd/src/kernels/avx512.rs:870)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::all_finite_avx512) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by elf.rs:361 (src/../../backtrace/src/symbolize/gimli/elf.rs:361)
+          >>>               std-d6fb63e830167861.std.b0cf9226f5dbcd1f-cgu.03.rcgu.o:(std::backtrace_rs::symbolize::gimli::elf::decompress_zlib) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/std/d6fb63e830167861/out/libstd-d6fb63e830167861.rlib
+          >>> referenced by core.rs:310 (src/inflate/core.rs:310)
+          >>>               miniz_oxide-0faf78b7c60a31ea.miniz_oxide.e68372b87957bed1-cgu.0.rcgu.o:(<miniz_oxide::inflate::core::DecompressorOxide>::new) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/miniz_oxide/0faf78b7c60a31ea/out/libminiz_oxide-0faf78b7c60a31ea.rlib
+          
+          rust-lld: error: undefined symbol: __asan_report_load4
+          >>> referenced by avx512.rs:187 (crates/contextra-simd/src/kernels/avx512.rs:187)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::dot_product_avx512) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512.rs:187 (crates/contextra-simd/src/kernels/avx512.rs:187)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::dot_product_avx512) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512.rs:80 (crates/contextra-simd/src/kernels/avx512.rs:80)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::cosine_distance_avx512) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 357 more times
+          
+          rust-lld: error: undefined symbol: __asan_stack_malloc_1
+          >>> referenced by avx.rs:1030 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx.rs:1030)
+          >>>               contextra_simd-157981a754cc64cf.7ibce2cvgmn1junnfcu5h9bvs.0k4ubfw.rcgu.o:(core::core_arch::x86::avx::_mm256_extractf128_ps::<1>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by option.rs:1160 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:1160)
+          >>>               contextra_simd-157981a754cc64cf.941xbbwp6zivacdq4bc4ltku8.0k4ubfw.rcgu.o:(<core::option::Option<(&[f32], &[f32])>>::map::<&[f32], <core::slice::iter::ChunksExact<f32> as core::iter::traits::iterator::Iterator>::next::{closure#0}>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by mod.rs:0 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/mod.rs:0)
+          >>>               contextra_simd-157981a754cc64cf.0wk6l6annud163hx93aqb2tpe.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_loadu_ps) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 555 more times
+          
+          rust-lld: error: undefined symbol: __asan_stack_malloc_6
+          >>> referenced by avx512.rs:36 (crates/contextra-simd/src/kernels/avx512.rs:36)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::cosine_distance_avx512) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512.rs:501 (crates/contextra-simd/src/kernels/avx512.rs:501)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::dot_product_u8_avx512vnni) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512.rs:205 (crates/contextra-simd/src/kernels/avx512.rs:205)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::cosine_distance_f32_bytes_avx512) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 26 more times
+          
+          rust-lld: error: undefined symbol: __asan_stack_free_6
+          >>> referenced by avx512.rs:94 (crates/contextra-simd/src/kernels/avx512.rs:94)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::cosine_distance_avx512) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512.rs:556 (crates/contextra-simd/src/kernels/avx512.rs:556)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::dot_product_u8_avx512vnni) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512.rs:275 (crates/contextra-simd/src/kernels/avx512.rs:275)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::cosine_distance_f32_bytes_avx512) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 34 more times
+          
+          rust-lld: error: too many errors emitted, stopping now (use --error-limit=0 to see all errors)
+          collect2: error: ld returned 1 exit status
+          
+
+error: aborting due to 1 previous error
+
+Couldn't compile the test.
+---- crates/contextra-simd/src/lib.rs - compute_distance (line 116) stdout ----
+error: linking with `cc` failed: exit status: 1
+  |
+  = note:  "cc" "-m64" "/tmp/rustdoctestXiNYau/rustcVw9Mi8/symbols.o" "<2 object files omitted>" "-Wl,--as-needed" "-Wl,-Bstatic" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/thiserror/80e5a22c2c82ff77/out/libthiserror-80e5a22c2c82ff77.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/std/d6fb63e830167861/out/libstd-d6fb63e830167861.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/panic_unwind/1ed6384ac97e9e0c/out/libpanic_unwind-1ed6384ac97e9e0c.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/object/f846d64053e51d16/out/libobject-f846d64053e51d16.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/memchr/25fbb53c578fba6e/out/libmemchr-25fbb53c578fba6e.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/addr2line/34a30da783faeb51/out/libaddr2line-34a30da783faeb51.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/gimli/f6df33e70251ab15/out/libgimli-f6df33e70251ab15.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/cfg-if/42f16acf4c7bae20/out/libcfg_if-42f16acf4c7bae20.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/rustc-demangle/41d6b9de15881031/out/librustc_demangle-41d6b9de15881031.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/std_detect/b3ead01f0c1027ca/out/libstd_detect-b3ead01f0c1027ca.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/hashbrown/fc5e4894bb056060/out/libhashbrown-fc5e4894bb056060.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/rustc-std-workspace-alloc/9768d61cf074b39b/out/librustc_std_workspace_alloc-9768d61cf074b39b.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/miniz_oxide/0faf78b7c60a31ea/out/libminiz_oxide-0faf78b7c60a31ea.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/adler2/71bba14ca3daf484/out/libadler2-71bba14ca3daf484.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/unwind/c3f7d2ed33cf5944/out/libunwind-c3f7d2ed33cf5944.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/libc/dcc56ec8efe136bd/out/liblibc-dcc56ec8efe136bd.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/rustc-std-workspace-core/44329bc831d84454/out/librustc_std_workspace_core-44329bc831d84454.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/alloc/d2c99bca099b42f1/out/liballoc-d2c99bca099b42f1.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/core/6bbfc3433e6a7e33/out/libcore-6bbfc3433e6a7e33.rlib" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/compiler_builtins/41d36e2091a779ad/out/libcompiler_builtins-41d36e2091a779ad.rlib" "-Wl,-Bdynamic" "-lgcc_s" "-lutil" "-lrt" "-lpthread" "-lm" "-ldl" "-lc" "-L" "/tmp/rustdoctestXiNYau/rustcVw9Mi8/raw-dylibs" "-B<sysroot>/lib/rustlib/x86_64-unknown-linux-gnu/bin/gcc-ld" "-fuse-ld=lld" "-Wl,--eh-frame-hdr" "-Wl,-z,noexecstack" "-L" "/home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/simsimd/bf7c3901b6141381/out" "-L" "<sysroot>/lib/rustlib/x86_64-unknown-linux-gnu/lib" "-o" "/tmp/rustdoctestXiNYau/rust_out" "-Wl,--gc-sections" "-pie" "-Wl,-z,relro,-z,now" "-nodefaultlibs"
+  = note: some arguments are omitted. use `--verbose` to show all linker arguments
+  = note: rust-lld: error: undefined symbol: __asan_option_detect_stack_use_after_return
+          >>> referenced by dispatch.rs:135 (crates/contextra-simd/src/dispatch.rs:135)
+          >>>               contextra_simd-157981a754cc64cf.0ywyeuv6wnpledzbcti3iskeq.0k4ubfw.rcgu.o:(<contextra_simd::dispatch::KernelTable>::for_target) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512.rs:408 (crates/contextra-simd/src/kernels/avx512.rs:408)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::hsum512_ps_avx) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512f.rs:881 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:881)
+          >>>               contextra_simd-157981a754cc64cf.0wk6l6annud163hx93aqb2tpe.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_add_ps) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 1737 more times
+          
+          rust-lld: error: undefined symbol: __asan_stack_malloc_2
+          >>> referenced by dispatch.rs:135 (crates/contextra-simd/src/dispatch.rs:135)
+          >>>               contextra_simd-157981a754cc64cf.0ywyeuv6wnpledzbcti3iskeq.0k4ubfw.rcgu.o:(<contextra_simd::dispatch::KernelTable>::for_target) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512f.rs:25882 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:25882)
+          >>>               contextra_simd-157981a754cc64cf.5qh4jygv02xn5f9fxso0jejri.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_extractf64x4_pd::<1>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by ascii.rs:125 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/slice/ascii.rs:125)
+          >>>               contextra_simd-157981a754cc64cf.4gs78e9tt10gb090ijryqwk3z.0k4ubfw.rcgu.o:(<[u8]>::eq_ignore_ascii_case_chunks::<16>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 336 more times
+          
+          rust-lld: error: undefined symbol: __asan_memcpy
+          >>> referenced by dispatch.rs:211 (crates/contextra-simd/src/dispatch.rs:211)
+          >>>               contextra_simd-157981a754cc64cf.0ywyeuv6wnpledzbcti3iskeq.0k4ubfw.rcgu.o:(<contextra_simd::dispatch::KernelTable>::for_target) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by mod.rs:1279 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/mem/mod.rs:1279)
+          >>>               contextra_simd-157981a754cc64cf.46xi2gia9uwk7rw143lvcvf9g.0k4ubfw.rcgu.o:(core::mem::transmute_neo::<core::ptr::Unaligned<core::core_arch::x86::__m512>, core::core_arch::x86::__m512>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by mod.rs:1279 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/mem/mod.rs:1279)
+          >>>               contextra_simd-157981a754cc64cf.46xi2gia9uwk7rw143lvcvf9g.0k4ubfw.rcgu.o:(core::mem::transmute_neo::<core::ptr::Unaligned<core::core_arch::x86::__m512i>, core::core_arch::x86::__m512i>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 5034 more times
+          
+          rust-lld: error: undefined symbol: __asan_handle_no_return
+          >>> referenced by once_lock.rs:574 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/std/src/sync/once_lock.rs:574)
+          >>>               contextra_simd-157981a754cc64cf.5j6m0pj59wzuzswmmr7zqomyx.0k4ubfw.rcgu.o:(<std::sync::once_lock::OnceLock<contextra_simd::dispatch::SimdTarget>>::initialize::<<std::sync::once_lock::OnceLock<contextra_simd::dispatch::SimdTarget>>::get_or_init<contextra_simd::dispatch::detect_best_target::{closure#0}>::{closure#0}, !>::{closure#0}) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by ub_checks.rs:68 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ub_checks.rs:68)
+          >>>               contextra_simd-157981a754cc64cf.2y4biodkno0ialpwsvstm7pno.0k4ubfw.rcgu.o:(core::ptr::copy_nonoverlapping::precondition_check) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by ub_checks.rs:73 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ub_checks.rs:73)
+          >>>               contextra_simd-157981a754cc64cf.2y4biodkno0ialpwsvstm7pno.0k4ubfw.rcgu.o:(core::ptr::copy_nonoverlapping::precondition_check) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 3910 more times
+          
+          rust-lld: error: undefined symbol: __asan_stack_malloc_5
+          >>> referenced by avx512.rs:408 (crates/contextra-simd/src/kernels/avx512.rs:408)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::hsum512_ps_avx) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by scalar.rs:200 (crates/contextra-simd/src/kernels/scalar.rs:200)
+          >>>               contextra_simd-157981a754cc64cf.eihqfwl0a352mm73a0810k2or.0k4ubfw.rcgu.o:(contextra_simd::kernels::scalar::dot_product_scalar) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512.rs:106 (crates/contextra-simd/src/kernels/avx512.rs:106)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::euclidean_distance_avx512) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 42 more times
+          
+          rust-lld: error: undefined symbol: __asan_report_store1
+          >>> referenced by maybe_uninit.rs:575 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/mem/maybe_uninit.rs:575)
+          >>>               contextra_simd-157981a754cc64cf.5j6m0pj59wzuzswmmr7zqomyx.0k4ubfw.rcgu.o:(<std::sync::once_lock::OnceLock<contextra_simd::dispatch::SimdTarget>>::initialize::<<std::sync::once_lock::OnceLock<contextra_simd::dispatch::SimdTarget>>::get_or_init<contextra_simd::dispatch::detect_best_target::{closure#0}>::{closure#0}, !>::{closure#0}) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by result.rs:837 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/result.rs:837)
+          >>>               contextra_simd-157981a754cc64cf.cyer6gggmrdmtla0sz78ix7za.0k4ubfw.rcgu.o:(<core::result::Result<alloc::string::String, std::env::VarError>>::map::<bool, contextra_simd::dispatch::detect_best_target::{closure#0}::{closure#0}>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by option.rs:1337 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:1337)
+          >>>               std-d6fb63e830167861.std.b0cf9226f5dbcd1f-cgu.01.rcgu.o:(<core::option::Option<gimli::read::UnitOffset>>::ok_or::<gimli::read::Error>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/std/d6fb63e830167861/out/libstd-d6fb63e830167861.rlib
+          >>> referenced 626 more times
+          
+          rust-lld: error: undefined symbol: __asan_report_load_n
+          >>> referenced by avx512.rs:412 (crates/contextra-simd/src/kernels/avx512.rs:412)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::hsum512_ps_avx) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512.rs:412 (crates/contextra-simd/src/kernels/avx512.rs:412)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::hsum512_ps_avx) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512.rs:413 (crates/contextra-simd/src/kernels/avx512.rs:413)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::hsum512_ps_avx) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 237 more times
+          
+          rust-lld: error: undefined symbol: __asan_report_load8
+          >>> referenced by mod.rs:977 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/mem/mod.rs:977)
+          >>>               contextra_simd-157981a754cc64cf.46xi2gia9uwk7rw143lvcvf9g.0k4ubfw.rcgu.o:(core::mem::replace::<core::option::Option<<std::sync::once_lock::OnceLock<contextra_simd::dispatch::SimdTarget>>::initialize<<std::sync::once_lock::OnceLock<contextra_simd::dispatch::SimdTarget>>::get_or_init<contextra_simd::dispatch::detect_best_target::{closure#0}>::{closure#0}, !>::{closure#0}>>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by mod.rs:977 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/mem/mod.rs:977)
+          >>>               contextra_simd-157981a754cc64cf.46xi2gia9uwk7rw143lvcvf9g.0k4ubfw.rcgu.o:(core::mem::replace::<core::option::Option<<std::sync::once_lock::OnceLock<contextra_simd::dispatch::SimdTarget>>::initialize<<std::sync::once_lock::OnceLock<contextra_simd::dispatch::SimdTarget>>::get_or_init<contextra_simd::dispatch::detect_best_target::{closure#0}>::{closure#0}, !>::{closure#0}>>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by option.rs:1164 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:1164)
+          >>>               contextra_simd-157981a754cc64cf.941xbbwp6zivacdq4bc4ltku8.0k4ubfw.rcgu.o:(<core::option::Option<(&[f32], &[f32])>>::map::<&[f32], <core::slice::iter::ChunksExact<f32> as core::iter::traits::iterator::Iterator>::next::{closure#0}>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 4148 more times
+          
+          rust-lld: error: undefined symbol: __asan_stack_malloc_4
+          >>> referenced by avx512f.rs:881 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:881)
+          >>>               contextra_simd-157981a754cc64cf.0wk6l6annud163hx93aqb2tpe.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_add_ps) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512f.rs:31558 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:31558)
+          >>>               contextra_simd-157981a754cc64cf.5qh4jygv02xn5f9fxso0jejri.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_cmp_ps_mask::<0>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512bw.rs:842 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512bw.rs:842)
+          >>>               contextra_simd-157981a754cc64cf.34l1l39nofyvc85nuw8nrhfjk.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512bw::_mm512_sub_epi16) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 78 more times
+          
+          rust-lld: error: undefined symbol: __asan_report_store8
+          >>> referenced by dispatch.rs:211 (crates/contextra-simd/src/dispatch.rs:211)
+          >>>               contextra_simd-157981a754cc64cf.0ywyeuv6wnpledzbcti3iskeq.0k4ubfw.rcgu.o:(<contextra_simd::dispatch::KernelTable>::for_target) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by mod.rs:978 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/mem/mod.rs:978)
+          >>>               contextra_simd-157981a754cc64cf.46xi2gia9uwk7rw143lvcvf9g.0k4ubfw.rcgu.o:(core::mem::replace::<core::option::Option<<std::sync::once_lock::OnceLock<contextra_simd::dispatch::SimdTarget>>::initialize<<std::sync::once_lock::OnceLock<contextra_simd::dispatch::SimdTarget>>::get_or_init<contextra_simd::dispatch::detect_best_target::{closure#0}>::{closure#0}, !>::{closure#0}>>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by dispatch.rs:114 (crates/contextra-simd/src/dispatch.rs:114)
+          >>>               contextra_simd-157981a754cc64cf.0ywyeuv6wnpledzbcti3iskeq.0k4ubfw.rcgu.o:(<contextra_simd::dispatch::KernelTable>::scalar) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 3105 more times
+          
+          rust-lld: error: undefined symbol: __asan_stack_free_5
+          >>> referenced by avx512.rs:428 (crates/contextra-simd/src/kernels/avx512.rs:428)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::hsum512_ps_avx) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by scalar.rs:221 (crates/contextra-simd/src/kernels/scalar.rs:221)
+          >>>               contextra_simd-157981a754cc64cf.eihqfwl0a352mm73a0810k2or.0k4ubfw.rcgu.o:(contextra_simd::kernels::scalar::dot_product_scalar) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512.rs:145 (crates/contextra-simd/src/kernels/avx512.rs:145)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::euclidean_distance_avx512) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 58 more times
+          
+          rust-lld: error: undefined symbol: __asan_set_shadow_00
+          >>> referenced by avx512.rs:428 (crates/contextra-simd/src/kernels/avx512.rs:428)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::hsum512_ps_avx) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512f.rs:883 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:883)
+          >>>               contextra_simd-157981a754cc64cf.0wk6l6annud163hx93aqb2tpe.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_add_ps) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512f.rs:31567 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:31567)
+          >>>               contextra_simd-157981a754cc64cf.5qh4jygv02xn5f9fxso0jejri.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_cmp_ps_mask::<0>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 299 more times
+          
+          rust-lld: error: undefined symbol: __asan_report_store_n
+          >>> referenced by simd.rs:59 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/simd.rs:59)
+          >>>               contextra_simd-157981a754cc64cf.42pvihyq7g3oap1laia422rlv.0k4ubfw.rcgu.o:(<core::core_arch::simd::Simd<i8, 64>>::splat) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512f.rs:882 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:882)
+          >>>               contextra_simd-157981a754cc64cf.0wk6l6annud163hx93aqb2tpe.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_add_ps) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512f.rs:882 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:882)
+          >>>               contextra_simd-157981a754cc64cf.0wk6l6annud163hx93aqb2tpe.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_add_ps) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 115 more times
+          
+          rust-lld: error: undefined symbol: __asan_set_shadow_f5
+          >>> referenced by avx512f.rs:883 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:883)
+          >>>               contextra_simd-157981a754cc64cf.0wk6l6annud163hx93aqb2tpe.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_add_ps) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512f.rs:31567 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:31567)
+          >>>               contextra_simd-157981a754cc64cf.5qh4jygv02xn5f9fxso0jejri.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_cmp_ps_mask::<0>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by avx512f.rs:1291 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx512f.rs:1291)
+          >>>               contextra_simd-157981a754cc64cf.0wk6l6annud163hx93aqb2tpe.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_sub_ps) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 344 more times
+          
+          rust-lld: error: undefined symbol: __asan_stack_malloc_8
+          >>> referenced by avx512.rs:823 (crates/contextra-simd/src/kernels/avx512.rs:823)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::all_finite_avx512) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by elf.rs:342 (src/../../backtrace/src/symbolize/gimli/elf.rs:342)
+          >>>               std-d6fb63e830167861.std.b0cf9226f5dbcd1f-cgu.03.rcgu.o:(std::backtrace_rs::symbolize::gimli::elf::decompress_zlib) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/std/d6fb63e830167861/out/libstd-d6fb63e830167861.rlib
+          >>> referenced by core.rs:308 (src/inflate/core.rs:308)
+          >>>               miniz_oxide-0faf78b7c60a31ea.miniz_oxide.e68372b87957bed1-cgu.0.rcgu.o:(<miniz_oxide::inflate::core::DecompressorOxide>::new) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/miniz_oxide/0faf78b7c60a31ea/out/libminiz_oxide-0faf78b7c60a31ea.rlib
+          
+          rust-lld: error: undefined symbol: __asan_stack_free_8
+          >>> referenced by avx512.rs:870 (crates/contextra-simd/src/kernels/avx512.rs:870)
+          >>>               contextra_simd-157981a754cc64cf.7f0dtohhywe0b8acgo3e0603s.0k4ubfw.rcgu.o:(contextra_simd::kernels::avx512::all_finite_avx512) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by elf.rs:361 (src/../../backtrace/src/symbolize/gimli/elf.rs:361)
+          >>>               std-d6fb63e830167861.std.b0cf9226f5dbcd1f-cgu.03.rcgu.o:(std::backtrace_rs::symbolize::gimli::elf::decompress_zlib) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/std/d6fb63e830167861/out/libstd-d6fb63e830167861.rlib
+          >>> referenced by core.rs:310 (src/inflate/core.rs:310)
+          >>>               miniz_oxide-0faf78b7c60a31ea.miniz_oxide.e68372b87957bed1-cgu.0.rcgu.o:(<miniz_oxide::inflate::core::DecompressorOxide>::new) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/miniz_oxide/0faf78b7c60a31ea/out/libminiz_oxide-0faf78b7c60a31ea.rlib
+          
+          rust-lld: error: undefined symbol: __asan_stack_malloc_1
+          >>> referenced by avx.rs:1030 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/../../stdarch/crates/core_arch/src/x86/avx.rs:1030)
+          >>>               contextra_simd-157981a754cc64cf.7ibce2cvgmn1junnfcu5h9bvs.0k4ubfw.rcgu.o:(core::core_arch::x86::avx::_mm256_extractf128_ps::<1>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by mod.rs:0 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/mod.rs:0)
+          >>>               contextra_simd-157981a754cc64cf.0wk6l6annud163hx93aqb2tpe.0k4ubfw.rcgu.o:(core::core_arch::x86::avx512f::_mm512_loadu_ps) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by option.rs:1160 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:1160)
+          >>>               contextra_simd-157981a754cc64cf.941xbbwp6zivacdq4bc4ltku8.0k4ubfw.rcgu.o:(<core::option::Option<(&[f32], &[f32])>>::map::<&[f32], <core::slice::iter::ChunksExact<f32> as core::iter::traits::iterator::Iterator>::next::{closure#0}>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 555 more times
+          
+          rust-lld: error: undefined symbol: __asan_stack_malloc_0
+          >>> referenced by cache.rs:208 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/std_detect/src/detect/cache.rs:208)
+          >>>               contextra_simd-157981a754cc64cf.4ntfek6lc9hbj1jxzigulewwr.0k4ubfw.rcgu.o:(std_detect::detect::cache::test) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by function.rs:250 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:250)
+          >>>               contextra_simd-157981a754cc64cf.euo8cl1s0h66hdb4rnkjo5yni.0k4ubfw.rcgu.o:(<<std::sync::once::Once>::call_once_force<<std::sync::once_lock::OnceLock<contextra_simd::dispatch::SimdTarget>>::initialize<<std::sync::once_lock::OnceLock<contextra_simd::dispatch::SimdTarget>>::get_or_init<contextra_simd::dispatch::detect_best_target::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0} as core::ops::function::FnOnce<(&std::sync::once::OnceState,)>>::call_once) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by dwarf.rs:90 (/home/freddy/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gimli-0.34.0/src/read/dwarf.rs:90)
+          >>>               std-d6fb63e830167861.std.b0cf9226f5dbcd1f-cgu.02.rcgu.o:(<gimli::read::dwarf::DwarfSections<gimli::read::endian_slice::EndianSlice<gimli::endianity::LittleEndian>>>::load::<<std::backtrace_rs::symbolize::gimli::Context>::new::{closure#0}, ()>) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/std/d6fb63e830167861/out/libstd-d6fb63e830167861.rlib
+          >>> referenced 508 more times
+          
+          rust-lld: error: undefined symbol: __asan_report_load1
+          >>> referenced by dispatch.rs:234 (crates/contextra-simd/src/dispatch.rs:234)
+          >>>               contextra_simd-157981a754cc64cf.0ywyeuv6wnpledzbcti3iskeq.0k4ubfw.rcgu.o:(contextra_simd::dispatch::detect_best_target) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by mod.rs:863 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/num/mod.rs:863)
+          >>>               contextra_simd-157981a754cc64cf.avmsbjhvnlfyuek832vuit2cq.0k4ubfw.rcgu.o:(<u8>::is_ascii_uppercase) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced by mod.rs:863 (/home/freddy/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/num/mod.rs:863)
+          >>>               contextra_simd-157981a754cc64cf.avmsbjhvnlfyuek832vuit2cq.0k4ubfw.rcgu.o:(<u8>::is_ascii_uppercase) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          >>> referenced 696 more times
+          
+          rust-lld: error: undefined symbol: __asan_init
+          >>> referenced by 0ywyeuv6wnpledzbcti3iskeq
+          >>>               contextra_simd-157981a754cc64cf.0ywyeuv6wnpledzbcti3iskeq.0k4ubfw.rcgu.o:(asan.module_ctor) in archive /home/freddy/Projekte/contextra/target/asan/x86_64-unknown-linux-gnu/debug/build/contextra-simd/157981a754cc64cf/out/libcontextra_simd-157981a754cc64cf.rlib
+          
+          rust-lld: error: too many errors emitted, stopping now (use --error-limit=0 to see all errors)
+          collect2: error: ld returned 1 exit status
+          
+
+error: aborting due to 1 previous error
+
+Couldn't compile the test.
+
+failures:
+    crates/contextra-simd/src/lib.rs - compute_distance (line 116)
+    crates/contextra-simd/src/lib.rs - validate_vector (line 77)
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+error: doctest failed, to rerun pass `-p contextra-simd --doc`

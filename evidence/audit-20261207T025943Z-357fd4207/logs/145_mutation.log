@@ -1,0 +1,25 @@
+$ cargo mutants --config .cargo/mutants.toml --timeout 120
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+Found 6578 mutants to test
+Error: Failed to copy /home/freddy/Projekte/contextra/crates/contextra-text/fuzz/target/x86_64-unknown-linux-gnu/release/build/zerocopy/1ee26401951976c3/out/libzerocopy-1ee26401951976c3.rmeta to /tmp/cargo-mutants-contextra-HV0QxB.tmp/crates/contextra-text/fuzz/target/x86_64-unknown-linux-gnu/release/build/zerocopy/1ee26401951976c3/out/libzerocopy-1ee26401951976c3.rmeta
+
+Caused by:
+    No space left on device (os error 28)
+
+Stack backtrace:
+   0: <E as anyhow::context::ext::StdError>::ext_context
+   1: cargo_mutants::copy_tree::copy_tree
+   2: cargo_mutants::build_dir::BuildDir::copy_from
+   3: cargo_mutants::build_dir::BuildDir::for_baseline
+   4: cargo_mutants::lab::test_mutants
+   5: cargo_mutants::main
+   6: std::sys::backtrace::__rust_begin_short_backtrace
+   7: std::rt::lang_start::{{closure}}
+   8: std::rt::lang_start_internal
+   9: main
+  10: <unknown>
+  11: __libc_start_main
+  12: _start

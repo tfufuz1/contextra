@@ -1,0 +1,18 @@
+$ cargo clippy -p contextra-types --no-deps --all-targets --locked -- -D warnings
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+    Checking serde v1.0.229
+    Checking futures-core v0.3.34
+    Checking futures-task v0.3.34
+    Checking futures-util v0.3.34
+    Checking futures-channel v0.3.34
+    Checking futures v0.3.34
+    Checking ahash v0.8.12
+    Checking ciborium v0.2.2
+    Checking tinytemplate v1.2.1
+    Checking bincode v1.3.3
+    Checking criterion v0.5.1
+    Checking contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.30s

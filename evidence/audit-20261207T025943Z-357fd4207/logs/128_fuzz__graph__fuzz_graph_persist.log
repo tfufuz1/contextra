@@ -1,0 +1,140 @@
+$ cargo +nightly fuzz run fuzz_graph_persist -- -max_total_time=120
+# cwd=/home/freddy/Projekte/contextra/crates/contextra-graph
+# env+={}
+# wiederholungen=1
+
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling libc v0.2.191
+   Compiling syn v3.0.10
+   Compiling version_check v0.9.5
+   Compiling jobserver v0.1.35
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.16
+   Compiling rustversion v1.0.23
+   Compiling cc v1.12.0
+   Compiling generic-array v0.14.7
+   Compiling cfg-if v1.0.5
+   Compiling serde_core v1.0.229
+   Compiling typenum v1.20.1
+   Compiling serde v1.0.229
+   Compiling constant_time_eq v0.6.2
+   Compiling serde_derive v1.0.229
+   Compiling once_cell v1.21.4
+   Compiling zerocopy v0.8.66
+   Compiling zmij v1.0.23
+   Compiling getrandom v0.4.3
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling blake3 v1.8.9
+   Compiling ahash v0.8.15
+   Compiling thiserror v2.0.21
+   Compiling serde_json v1.0.154
+   Compiling pin-project-lite v0.2.18
+   Compiling digest v0.10.7
+   Compiling thiserror-impl v2.0.21
+   Compiling parking_lot_core v0.9.12
+   Compiling memchr v2.8.3
+   Compiling arrayvec v0.7.9
+   Compiling itoa v1.0.19
+   Compiling cpufeatures v0.3.1
+   Compiling cpufeatures v0.2.17
+   Compiling sha2 v0.10.9
+   Compiling bincode v1.3.3
+   Compiling futures-macro v0.3.34
+   Compiling syn v2.0.119
+   Compiling scopeguard v1.2.0
+   Compiling bytes v1.12.2
+   Compiling smallvec v1.16.6
+   Compiling slab v0.4.12
+   Compiling futures-core v0.3.34
+   Compiling futures-task v0.3.34
+   Compiling futures-util v0.3.34
+   Compiling contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+   Compiling lock_api v0.4.14
+   Compiling tracing-attributes v0.1.31
+   Compiling tracing-core v0.1.36
+   Compiling libfuzzer-sys v0.4.13
+   Compiling derive_arbitrary v1.5.0
+   Compiling arbitrary v1.5.0
+   Compiling tracing v0.1.44
+   Compiling parking_lot v0.12.5
+   Compiling contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+   Compiling arc-swap v1.9.5
+   Compiling tokio-macros v2.7.2
+   Compiling tokio v1.54.1
+   Compiling contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph)
+   Compiling contextra-graph-fuzz v0.0.0 (/home/freddy/Projekte/contextra/crates/contextra-graph/fuzz)
+error[E0053]: method `scan_prefix` has an incompatible type for trait
+   --> fuzz_targets/fuzz_graph_persist.rs:144:10
+    |
+144 |     ) -> BoxFuture<'a, ContextraResult<Vec<(Vec<u8>, Vec<u8>)>>> {
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `bytes::Bytes`, found `Vec<u8>`
+    |
+    = note: expected signature `fn(&'a FuzzStorage, &'a _) -> Pin<Box<(dyn Future<Output = Result<Vec<(bytes::Bytes, bytes::Bytes)>, ContextraError>> + Send + 'a)>>`
+               found signature `fn(&FuzzStorage, &_) -> Pin<Box<dyn Future<Output = Result<Vec<(Vec<u8>, Vec<u8>)>, ContextraError>> + Send>>`
+help: change the output type to match the trait
+    |
+144 -     ) -> BoxFuture<'a, ContextraResult<Vec<(Vec<u8>, Vec<u8>)>>> {
+144 +     ) -> std::pin::Pin<Box<(dyn Future<Output = Result<Vec<(bytes::Bytes, bytes::Bytes)>, ContextraError>> + Send + 'a)>> {
+    |
+
+error[E0053]: method `scan_prefix_at` has an incompatible type for trait
+   --> fuzz_targets/fuzz_graph_persist.rs:163:10
+    |
+163 |     ) -> BoxFuture<'a, ContextraResult<Vec<(Vec<u8>, Vec<u8>)>>> {
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `bytes::Bytes`, found `Vec<u8>`
+    |
+    = note: expected signature `fn(&'a FuzzStorage, &'a _, _) -> Pin<Box<(dyn Future<Output = Result<Vec<(bytes::Bytes, bytes::Bytes)>, ContextraError>> + Send + 'a)>>`
+               found signature `fn(&FuzzStorage, &_, _) -> Pin<Box<dyn Future<Output = Result<Vec<(Vec<u8>, Vec<u8>)>, ContextraError>> + Send>>`
+help: change the output type to match the trait
+    |
+163 -     ) -> BoxFuture<'a, ContextraResult<Vec<(Vec<u8>, Vec<u8>)>>> {
+163 +     ) -> std::pin::Pin<Box<(dyn Future<Output = Result<Vec<(bytes::Bytes, bytes::Bytes)>, ContextraError>> + Send + 'a)>> {
+    |
+
+error[E0053]: method `scan` has an incompatible type for trait
+   --> fuzz_targets/fuzz_graph_persist.rs:172:10
+    |
+172 |     ) -> BoxFuture<'a, ContextraResult<Vec<(Vec<u8>, Vec<u8>)>>> {
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `bytes::Bytes`, found `Vec<u8>`
+    |
+    = note: expected signature `fn(&'a FuzzStorage, Bound<&'a _>, Bound<&'a _>, Option<_>) -> Pin<Box<(dyn Future<Output = Result<Vec<(bytes::Bytes, bytes::Bytes)>, ContextraError>> + Send + 'a)>>`
+               found signature `fn(&FuzzStorage, Bound<&_>, Bound<&_>, Option<_>) -> Pin<Box<dyn Future<Output = Result<Vec<(Vec<u8>, Vec<u8>)>, ContextraError>> + Send>>`
+help: change the output type to match the trait
+    |
+172 -     ) -> BoxFuture<'a, ContextraResult<Vec<(Vec<u8>, Vec<u8>)>>> {
+172 +     ) -> std::pin::Pin<Box<(dyn Future<Output = Result<Vec<(bytes::Bytes, bytes::Bytes)>, ContextraError>> + Send + 'a)>> {
+    |
+
+error[E0308]: mismatched types
+   --> fuzz_targets/fuzz_graph_persist.rs:164:9
+    |
+163 |     ) -> BoxFuture<'a, ContextraResult<Vec<(Vec<u8>, Vec<u8>)>>> {
+    |          ------------------------------------------------------- expected `Pin<Box<dyn Future<Output = Result<Vec<(Vec<u8>, _)>, _>> + Send>>` because of return type
+164 |         self.scan_prefix(prefix)
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^ expected `Vec<u8>`, found `bytes::Bytes`
+    |
+    = note: expected struct `Pin<Box<(dyn Future<Output = Result<Vec<(Vec<u8>, Vec<u8>)>, ContextraError>> + Send + 'a)>>`
+               found struct `Pin<Box<dyn Future<Output = Result<Vec<(bytes::Bytes, bytes::Bytes)>, ContextraError>> + Send>>`
+    = note: the full name for the type has been written to '/home/freddy/Projekte/contextra/crates/contextra-graph/fuzz/target/x86_64-unknown-linux-gnu/release/build/contextra-graph-fuzz/ee1d4a5f346046b0/out/fuzz_graph_persist.long-type-10849985897276037441.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+
+Some errors have detailed explanations: E0053, E0308.
+For more information about an error, try `rustc --explain E0053`.
+error: could not compile `contextra-graph-fuzz` (bin "fuzz_graph_persist") due to 4 previous errors
+Error: failed to build fuzz script: ASAN_OPTIONS="detect_odr_violation=0" RUSTFLAGS=" -Cpasses=sancov-module -Cllvm-args=-sanitizer-coverage-level=4 -Cllvm-args=-sanitizer-coverage-inline-8bit-counters -Cllvm-args=-sanitizer-coverage-pc-table -Cllvm-args=-sanitizer-coverage-trace-compares --cfg fuzzing -Cllvm-args=-simplifycfg-branch-fold-threshold=0 -Zsanitizer=address -Cllvm-args=-sanitizer-coverage-stack-depth -Cdebug-assertions -Ccodegen-units=1" "cargo" "build" "--manifest-path" "/home/freddy/Projekte/contextra/crates/contextra-graph/fuzz/Cargo.toml" "--target" "x86_64-unknown-linux-gnu" "--release" "--config" "profile.release.debug=\"line-tables-only\"" "--bin" "fuzz_graph_persist"
+
+Stack backtrace:
+   0: <anyhow::Error>::msg::<alloc::string::String>
+   1: <cargo_fuzz::project::FuzzProject>::exec_build
+   2: <cargo_fuzz::project::FuzzProject>::exec_fuzz
+   3: cargo_fuzz::main
+   4: std::sys::backtrace::__rust_begin_short_backtrace::<fn() -> core::result::Result<(), anyhow::Error>, core::result::Result<(), anyhow::Error>>
+   5: std::rt::lang_start::<core::result::Result<(), anyhow::Error>>::{closure#0}
+   6: std::rt::lang_start_internal
+   7: main
+   8: <unknown>
+   9: __libc_start_main
+  10: _start

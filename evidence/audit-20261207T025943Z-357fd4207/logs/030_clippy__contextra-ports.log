@@ -1,0 +1,15 @@
+$ cargo clippy -p contextra-ports --no-deps --all-targets --locked -- -D warnings
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+    Checking serde_json v1.0.151
+    Checking tempfile v3.27.0
+    Checking ahash v0.8.12
+    Checking ppv-lite86 v0.2.21
+    Checking rusty-fork v0.3.1
+    Checking rand_chacha v0.9.0
+    Checking contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+    Checking proptest v1.11.0
+    Checking contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 9.65s

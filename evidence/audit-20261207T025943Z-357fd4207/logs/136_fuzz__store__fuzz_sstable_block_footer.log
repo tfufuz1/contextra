@@ -1,0 +1,113 @@
+$ cargo +nightly fuzz run fuzz_sstable_block_footer -- -max_total_time=120
+# cwd=/home/freddy/Projekte/contextra/crates/contextra-store
+# env+={}
+# wiederholungen=1
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+   --> /home/freddy/Projekte/contextra/crates/contextra-crypto/src/crypto.rs:236:14
+    |
+236 |             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |val| {
+    |              ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+236 -             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |val| {
+236 +             .try_update(Ordering::Relaxed, Ordering::Relaxed, |val| {
+    |
+
+warning: `contextra-crypto` (lib) generated 1 warning (run `cargo fix --lib -p contextra-crypto` to apply 1 suggestion)
+warning: use of deprecated method `contextra_sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency
+   --> /home/freddy/Projekte/contextra/crates/contextra-store/src/memtable.rs:473:14
+    |
+473 |             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |v| {
+    |              ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+473 -             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |v| {
+473 +             .try_update(Ordering::AcqRel, Ordering::Acquire, |v| {
+    |
+
+warning: `contextra-store` (lib) generated 1 warning (run `cargo fix --lib -p contextra-store` to apply 1 suggestion)
+   Compiling contextra-store-fuzz v0.0.0 (/home/freddy/Projekte/contextra/crates/contextra-store/fuzz)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.76s
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+   --> /home/freddy/Projekte/contextra/crates/contextra-crypto/src/crypto.rs:236:14
+    |
+236 |             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |val| {
+    |              ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+236 -             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |val| {
+236 +             .try_update(Ordering::Relaxed, Ordering::Relaxed, |val| {
+    |
+
+warning: `contextra-crypto` (lib) generated 1 warning (run `cargo fix --lib -p contextra-crypto` to apply 1 suggestion)
+warning: use of deprecated method `contextra_sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency
+   --> /home/freddy/Projekte/contextra/crates/contextra-store/src/memtable.rs:473:14
+    |
+473 |             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |v| {
+    |              ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+473 -             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |v| {
+473 +             .try_update(Ordering::AcqRel, Ordering::Acquire, |v| {
+    |
+
+warning: `contextra-store` (lib) generated 1 warning (run `cargo fix --lib -p contextra-store` to apply 1 suggestion)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.07s
+     Running `fuzz/target/x86_64-unknown-linux-gnu/release/fuzz_sstable_block_footer -artifact_prefix=/home/freddy/Projekte/contextra/crates/contextra-store/fuzz/artifacts/fuzz_sstable_block_footer/ -max_total_time=120 /home/freddy/Projekte/contextra/crates/contextra-store/fuzz/corpus/fuzz_sstable_block_footer`
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 1744329630
+INFO: Loaded 1 modules   (1006 inline 8-bit counters): 1006 [0x562b3552de90, 0x562b3552e27e), 
+INFO: Loaded 1 PC tables (1006 PCs): 1006 [0x562b3552e280,0x562b35532160), 
+INFO:       26 files found in /home/freddy/Projekte/contextra/crates/contextra-store/fuzz/corpus/fuzz_sstable_block_footer
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: seed corpus: files: 26 min: 8b max: 352b total: 1240b rss: 40Mb
+#27	INITED cov: 98 ft: 145 corp: 25/1200b exec/s: 0 rss: 40Mb
+#92	NEW    cov: 100 ft: 147 corp: 26/1207b lim: 352 exec/s: 0 rss: 40Mb L: 7/352 MS: 5 InsertByte-ChangeBit-ChangeBit-ChangeBinInt-EraseBytes-
+#636	REDUCE cov: 100 ft: 147 corp: 26/1205b lim: 352 exec/s: 0 rss: 40Mb L: 5/352 MS: 4 CMP-ChangeByte-CopyPart-EraseBytes- DE: "\377\377\377\377"-
+#1388	REDUCE cov: 100 ft: 147 corp: 26/1204b lim: 352 exec/s: 0 rss: 41Mb L: 4/352 MS: 2 CopyPart-EraseBytes-
+#2775	REDUCE cov: 100 ft: 147 corp: 26/1203b lim: 360 exec/s: 0 rss: 43Mb L: 3/352 MS: 2 InsertByte-EraseBytes-
+#3129	REDUCE cov: 100 ft: 147 corp: 26/1202b lim: 360 exec/s: 0 rss: 43Mb L: 2/352 MS: 4 CMP-ShuffleBytes-ChangeByte-EraseBytes- DE: "\377\377"-
+#3685	REDUCE cov: 100 ft: 147 corp: 26/1201b lim: 360 exec/s: 0 rss: 43Mb L: 1/352 MS: 1 EraseBytes-
+#39268	REDUCE cov: 100 ft: 147 corp: 26/1177b lim: 710 exec/s: 0 rss: 60Mb L: 104/352 MS: 3 ChangeBit-ChangeByte-EraseBytes-
+#42659	REDUCE cov: 100 ft: 147 corp: 26/1174b lim: 737 exec/s: 0 rss: 62Mb L: 101/352 MS: 1 EraseBytes-
+#51535	REDUCE cov: 100 ft: 147 corp: 26/1170b lim: 818 exec/s: 0 rss: 66Mb L: 97/352 MS: 1 EraseBytes-
+#66490	REDUCE cov: 100 ft: 147 corp: 26/1169b lim: 962 exec/s: 66490 rss: 73Mb L: 96/352 MS: 3 ChangeBit-CrossOver-EraseBytes-
+#131072	pulse  cov: 100 ft: 147 corp: 26/1169b lim: 1595 exec/s: 65536 rss: 103Mb
+#196565	REDUCE cov: 100 ft: 147 corp: 26/1168b lim: 2253 exec/s: 65521 rss: 134Mb L: 95/352 MS: 5 EraseBytes-PersAutoDict-ChangeByte-ChangeBit-ChangeByte- DE: "\377\377"-
+#197368	REDUCE cov: 100 ft: 147 corp: 26/1166b lim: 2253 exec/s: 65789 rss: 134Mb L: 93/352 MS: 3 ChangeBinInt-CopyPart-EraseBytes-
+#198995	REDUCE cov: 100 ft: 147 corp: 26/1164b lim: 2264 exec/s: 66331 rss: 135Mb L: 91/352 MS: 2 ChangeBinInt-EraseBytes-
+#204424	REDUCE cov: 100 ft: 147 corp: 26/1161b lim: 2308 exec/s: 68141 rss: 137Mb L: 88/352 MS: 4 CMP-InsertByte-ChangeBinInt-EraseBytes- DE: "\377\377\377\377\377\377\377\377"-
+#262144	pulse  cov: 100 ft: 147 corp: 26/1161b lim: 2880 exec/s: 65536 rss: 164Mb
+#524288	pulse  cov: 100 ft: 147 corp: 26/1161b lim: 4096 exec/s: 74898 rss: 286Mb
+#593380	REDUCE cov: 100 ft: 147 corp: 26/1156b lim: 4096 exec/s: 74172 rss: 318Mb L: 59/352 MS: 4 ChangeByte-CopyPart-ChangeByte-EraseBytes-
+#595606	REDUCE cov: 100 ft: 147 corp: 26/1154b lim: 4096 exec/s: 74450 rss: 319Mb L: 57/352 MS: 1 EraseBytes-
+#606157	REDUCE cov: 100 ft: 147 corp: 26/1153b lim: 4096 exec/s: 75769 rss: 324Mb L: 56/352 MS: 1 EraseBytes-
+#1048576	pulse  cov: 100 ft: 147 corp: 26/1153b lim: 4096 exec/s: 74898 rss: 472Mb
+#2097152	pulse  cov: 100 ft: 147 corp: 26/1153b lim: 4096 exec/s: 74898 rss: 473Mb
+#4194304	pulse  cov: 100 ft: 147 corp: 26/1153b lim: 4096 exec/s: 77672 rss: 474Mb
+#6867834	REDUCE cov: 100 ft: 147 corp: 26/1145b lim: 4096 exec/s: 77166 rss: 474Mb L: 152/352 MS: 2 EraseBytes-ChangeBit-
+#7575540	REDUCE cov: 100 ft: 147 corp: 26/1110b lim: 4096 exec/s: 77301 rss: 475Mb L: 317/317 MS: 4 InsertRepeatedBytes-ShuffleBytes-ChangeBit-EraseBytes-
+#7577792	REDUCE cov: 100 ft: 147 corp: 26/1090b lim: 4096 exec/s: 77324 rss: 475Mb L: 297/297 MS: 2 EraseBytes-InsertRepeatedBytes-
+#7588728	REDUCE cov: 100 ft: 147 corp: 26/1084b lim: 4096 exec/s: 77436 rss: 475Mb L: 291/291 MS: 1 EraseBytes-
+#7607818	REDUCE cov: 100 ft: 147 corp: 26/1081b lim: 4096 exec/s: 77630 rss: 475Mb L: 288/288 MS: 5 ChangeBinInt-ChangeASCIIInt-EraseBytes-CrossOver-PersAutoDict- DE: "\377\377\377\377"-
+#8375226	REDUCE cov: 100 ft: 147 corp: 26/1080b lim: 4096 exec/s: 77548 rss: 487Mb L: 287/287 MS: 5 ShuffleBytes-ShuffleBytes-ChangeByte-EraseBytes-CrossOver-
+#8377820	REDUCE cov: 100 ft: 147 corp: 26/1079b lim: 4096 exec/s: 77572 rss: 487Mb L: 286/286 MS: 4 ShuffleBytes-ChangeBinInt-ShuffleBytes-EraseBytes-
+#8378095	REDUCE cov: 100 ft: 147 corp: 26/1076b lim: 4096 exec/s: 77574 rss: 487Mb L: 283/283 MS: 5 EraseBytes-ChangeASCIIInt-ChangeBit-EraseBytes-InsertRepeatedBytes-
+#8388608	pulse  cov: 100 ft: 147 corp: 26/1076b lim: 4096 exec/s: 77672 rss: 487Mb
+#8423010	REDUCE cov: 100 ft: 147 corp: 26/1073b lim: 4096 exec/s: 77275 rss: 489Mb L: 280/280 MS: 2 PersAutoDict-EraseBytes- DE: "\377\377"-
+#9357790	DONE   cov: 100 ft: 147 corp: 26/1073b lim: 4096 exec/s: 77337 rss: 489Mb
+###### Recommended dictionary. ######
+"\377\377\377\377" # Uses: 296504
+"\377\377" # Uses: 298060
+"\377\377\377\377\377\377\377\377" # Uses: 283915
+###### End of recommended dictionary. ######
+Done 9357790 runs in 121 second(s)

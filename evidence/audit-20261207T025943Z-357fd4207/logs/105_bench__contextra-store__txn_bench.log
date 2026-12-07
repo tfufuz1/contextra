@@ -1,0 +1,363 @@
+$ cargo bench -p contextra-store --bench txn_bench --locked --
+# cwd=/home/freddy/Projekte/contextra
+# env+={'CRITERION_HOME': '/home/freddy/Projekte/contextra/evidence/audit-20261207T025943Z-357fd4207/criterion'}
+# wiederholungen=3
+
+
+##### Lauf 1/3
+   Compiling contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store)
+    Finished `bench` profile [optimized] target(s) in 37.90s
+     Running benches/txn_bench.rs (target/release/deps/txn_bench-f77564a7ea56b82f)
+Gnuplot not found, using plotters backend
+Benchmarking snapshot_registry_min_active/min_active_seqno/10
+Benchmarking snapshot_registry_min_active/min_active_seqno/10: Warming up for 3.0000 s
+Benchmarking snapshot_registry_min_active/min_active_seqno/10: Collecting 100 samples in estimated 5.0000 s (2.3B iterations)
+Benchmarking snapshot_registry_min_active/min_active_seqno/10: Analyzing
+snapshot_registry_min_active/min_active_seqno/10
+                        time:   [970.42 ps 973.90 ps 977.36 ps]
+Found 10 outliers among 100 measurements (10.00%)
+  10 (10.00%) high mild
+Benchmarking snapshot_registry_min_active/min_active_seqno/1000
+Benchmarking snapshot_registry_min_active/min_active_seqno/1000: Warming up for 3.0000 s
+Benchmarking snapshot_registry_min_active/min_active_seqno/1000: Collecting 100 samples in estimated 5.0000 s (5.0B iterations)
+Benchmarking snapshot_registry_min_active/min_active_seqno/1000: Analyzing
+snapshot_registry_min_active/min_active_seqno/1000
+                        time:   [1.0015 ns 1.0131 ns 1.0263 ns]
+Found 5 outliers among 100 measurements (5.00%)
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+  3 (3.00%) high severe
+Benchmarking snapshot_registry_min_active/min_active_seqno/100000
+Benchmarking snapshot_registry_min_active/min_active_seqno/100000: Warming up for 3.0000 s
+Benchmarking snapshot_registry_min_active/min_active_seqno/100000: Collecting 100 samples in estimated 5.0000 s (5.0B iterations)
+Benchmarking snapshot_registry_min_active/min_active_seqno/100000: Analyzing
+snapshot_registry_min_active/min_active_seqno/100000
+                        time:   [997.47 ps 1.0012 ns 1.0058 ns]
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+
+Benchmarking snapshot_registry_register_drop/register_and_drop/10
+Benchmarking snapshot_registry_register_drop/register_and_drop/10: Warming up for 3.0000 s
+Benchmarking snapshot_registry_register_drop/register_and_drop/10: Collecting 100 samples in estimated 5.0007 s (27M iterations)
+Benchmarking snapshot_registry_register_drop/register_and_drop/10: Analyzing
+snapshot_registry_register_drop/register_and_drop/10
+                        time:   [183.87 ns 184.08 ns 184.28 ns]
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking snapshot_registry_register_drop/register_and_drop/1000
+Benchmarking snapshot_registry_register_drop/register_and_drop/1000: Warming up for 3.0000 s
+Benchmarking snapshot_registry_register_drop/register_and_drop/1000: Collecting 100 samples in estimated 5.0010 s (25M iterations)
+Benchmarking snapshot_registry_register_drop/register_and_drop/1000: Analyzing
+snapshot_registry_register_drop/register_and_drop/1000
+                        time:   [195.14 ns 195.28 ns 195.44 ns]
+Found 2 outliers among 100 measurements (2.00%)
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+Benchmarking snapshot_registry_register_drop/register_and_drop/100000
+Benchmarking snapshot_registry_register_drop/register_and_drop/100000: Warming up for 3.0000 s
+Benchmarking snapshot_registry_register_drop/register_and_drop/100000: Collecting 100 samples in estimated 5.0010 s (24M iterations)
+Benchmarking snapshot_registry_register_drop/register_and_drop/100000: Analyzing
+snapshot_registry_register_drop/register_and_drop/100000
+                        time:   [209.95 ns 210.93 ns 211.63 ns]
+Found 3 outliers among 100 measurements (3.00%)
+  2 (2.00%) low severe
+  1 (1.00%) low mild
+
+Benchmarking seq_log_entry_is_visible_o1
+Benchmarking seq_log_entry_is_visible_o1: Warming up for 3.0000 s
+Benchmarking seq_log_entry_is_visible_o1: Collecting 100 samples in estimated 5.0000 s (3.2B iterations)
+Benchmarking seq_log_entry_is_visible_o1: Analyzing
+seq_log_entry_is_visible_o1
+                        time:   [1.5634 ns 1.5644 ns 1.5656 ns]
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) high mild
+
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/10
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/10: Warming up for 3.0000 s
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/10: Collecting 100 samples in estimated 5.0031 s (7.2M iterations)
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/10: Analyzing
+ssi_validation_by_read_set_size/validate_disjoint/10
+                        time:   [659.77 ns 670.44 ns 681.77 ns]
+Found 25 outliers among 100 measurements (25.00%)
+  21 (21.00%) low severe
+  2 (2.00%) low mild
+  2 (2.00%) high severe
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/100
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/100: Warming up for 3.0000 s
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/100: Collecting 100 samples in estimated 5.0585 s (429k iterations)
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/100: Analyzing
+ssi_validation_by_read_set_size/validate_disjoint/100
+                        time:   [11.726 µs 11.750 µs 11.768 µs]
+Found 7 outliers among 100 measurements (7.00%)
+  5 (5.00%) low severe
+  1 (1.00%) high mild
+  1 (1.00%) high severe
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/1000
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/1000: Warming up for 3.0000 s
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/1000: Collecting 100 samples in estimated 5.3477 s (25k iterations)
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/1000: Analyzing
+ssi_validation_by_read_set_size/validate_disjoint/1000
+                        time:   [209.18 µs 209.31 µs 209.44 µs]
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) high mild
+
+Benchmarking ssi_commit_throughput
+Benchmarking ssi_commit_throughput: Warming up for 3.0000 s
+Benchmarking ssi_commit_throughput: Collecting 100 samples in estimated 5.0018 s (9.3M iterations)
+Benchmarking ssi_commit_throughput: Analyzing
+ssi_commit_throughput   time:   [208.74 ns 208.94 ns 209.13 ns]
+Found 19 outliers among 100 measurements (19.00%)
+  10 (10.00%) low severe
+  2 (2.00%) low mild
+  1 (1.00%) high mild
+  6 (6.00%) high severe
+
+
+##### Lauf 2/3
+    Finished `bench` profile [optimized] target(s) in 0.22s
+     Running benches/txn_bench.rs (target/release/deps/txn_bench-f77564a7ea56b82f)
+Gnuplot not found, using plotters backend
+Benchmarking snapshot_registry_min_active/min_active_seqno/10
+Benchmarking snapshot_registry_min_active/min_active_seqno/10: Warming up for 3.0000 s
+Benchmarking snapshot_registry_min_active/min_active_seqno/10: Collecting 100 samples in estimated 5.0000 s (4.9B iterations)
+Benchmarking snapshot_registry_min_active/min_active_seqno/10: Analyzing
+snapshot_registry_min_active/min_active_seqno/10
+                        time:   [980.96 ps 990.87 ps 1.0008 ns]
+                        change: [+3.0403% +3.5850% +4.0851%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 19 outliers among 100 measurements (19.00%)
+  8 (8.00%) low severe
+  1 (1.00%) low mild
+  10 (10.00%) high severe
+Benchmarking snapshot_registry_min_active/min_active_seqno/1000
+Benchmarking snapshot_registry_min_active/min_active_seqno/1000: Warming up for 3.0000 s
+Benchmarking snapshot_registry_min_active/min_active_seqno/1000: Collecting 100 samples in estimated 5.0000 s (2.2B iterations)
+Benchmarking snapshot_registry_min_active/min_active_seqno/1000: Analyzing
+snapshot_registry_min_active/min_active_seqno/1000
+                        time:   [983.26 ps 996.85 ps 1.0128 ns]
+                        change: [-3.6600% -2.7528% -1.7637%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Found 4 outliers among 100 measurements (4.00%)
+  4 (4.00%) high severe
+Benchmarking snapshot_registry_min_active/min_active_seqno/100000
+Benchmarking snapshot_registry_min_active/min_active_seqno/100000: Warming up for 3.0000 s
+Benchmarking snapshot_registry_min_active/min_active_seqno/100000: Collecting 100 samples in estimated 5.0000 s (5.0B iterations)
+Benchmarking snapshot_registry_min_active/min_active_seqno/100000: Analyzing
+snapshot_registry_min_active/min_active_seqno/100000
+                        time:   [980.86 ps 999.51 ps 1.0205 ns]
+                        change: [-1.4942% -0.5974% +0.3557%] (p = 0.23 > 0.05)
+                        No change in performance detected.
+Found 15 outliers among 100 measurements (15.00%)
+  9 (9.00%) low severe
+  1 (1.00%) high mild
+  5 (5.00%) high severe
+
+Benchmarking snapshot_registry_register_drop/register_and_drop/10
+Benchmarking snapshot_registry_register_drop/register_and_drop/10: Warming up for 3.0000 s
+Benchmarking snapshot_registry_register_drop/register_and_drop/10: Collecting 100 samples in estimated 5.0002 s (15M iterations)
+Benchmarking snapshot_registry_register_drop/register_and_drop/10: Analyzing
+snapshot_registry_register_drop/register_and_drop/10
+                        time:   [181.45 ns 181.71 ns 181.98 ns]
+                        change: [-1.5334% -1.3772% -1.2112%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Found 6 outliers among 100 measurements (6.00%)
+  1 (1.00%) low mild
+  5 (5.00%) high mild
+Benchmarking snapshot_registry_register_drop/register_and_drop/1000
+Benchmarking snapshot_registry_register_drop/register_and_drop/1000: Warming up for 3.0000 s
+Benchmarking snapshot_registry_register_drop/register_and_drop/1000: Collecting 100 samples in estimated 5.0001 s (26M iterations)
+Benchmarking snapshot_registry_register_drop/register_and_drop/1000: Analyzing
+snapshot_registry_register_drop/register_and_drop/1000
+                        time:   [189.53 ns 191.15 ns 192.86 ns]
+                        change: [-1.2534% -0.8191% -0.3913%] (p = 0.00 < 0.05)
+                        Change within noise threshold.
+Found 18 outliers among 100 measurements (18.00%)
+  13 (13.00%) low severe
+  1 (1.00%) low mild
+  3 (3.00%) high mild
+  1 (1.00%) high severe
+Benchmarking snapshot_registry_register_drop/register_and_drop/100000
+Benchmarking snapshot_registry_register_drop/register_and_drop/100000: Warming up for 3.0000 s
+Benchmarking snapshot_registry_register_drop/register_and_drop/100000: Collecting 100 samples in estimated 5.0002 s (23M iterations)
+Benchmarking snapshot_registry_register_drop/register_and_drop/100000: Analyzing
+snapshot_registry_register_drop/register_and_drop/100000
+                        time:   [215.42 ns 215.57 ns 215.73 ns]
+                        change: [+2.0591% +2.3178% +2.6452%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+
+Benchmarking seq_log_entry_is_visible_o1
+Benchmarking seq_log_entry_is_visible_o1: Warming up for 3.0000 s
+Benchmarking seq_log_entry_is_visible_o1: Collecting 100 samples in estimated 5.0000 s (3.1B iterations)
+Benchmarking seq_log_entry_is_visible_o1: Analyzing
+seq_log_entry_is_visible_o1
+                        time:   [1.5656 ns 1.5759 ns 1.5832 ns]
+                        change: [+0.5574% +0.8310% +1.0301%] (p = 0.00 < 0.05)
+                        Change within noise threshold.
+Found 7 outliers among 100 measurements (7.00%)
+  2 (2.00%) low severe
+  1 (1.00%) low mild
+  4 (4.00%) high mild
+
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/10
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/10: Warming up for 3.0000 s
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/10: Collecting 100 samples in estimated 5.0009 s (7.8M iterations)
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/10: Analyzing
+ssi_validation_by_read_set_size/validate_disjoint/10
+                        time:   [634.66 ns 635.72 ns 636.79 ns]
+                        change: [-7.0911% -6.1498% -5.1113%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) high mild
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/100
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/100: Warming up for 3.0000 s
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/100: Collecting 100 samples in estimated 5.0425 s (419k iterations)
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/100: Analyzing
+ssi_validation_by_read_set_size/validate_disjoint/100
+                        time:   [11.825 µs 11.927 µs 12.013 µs]
+                        change: [-0.8737% -0.1724% +0.6606%] (p = 0.69 > 0.05)
+                        No change in performance detected.
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/1000
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/1000: Warming up for 3.0000 s
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/1000: Collecting 100 samples in estimated 5.4116 s (25k iterations)
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/1000: Analyzing
+ssi_validation_by_read_set_size/validate_disjoint/1000
+                        time:   [210.79 µs 211.29 µs 211.86 µs]
+                        change: [+0.4293% +0.9824% +1.4546%] (p = 0.00 < 0.05)
+                        Change within noise threshold.
+Found 12 outliers among 100 measurements (12.00%)
+  4 (4.00%) low severe
+  3 (3.00%) high mild
+  5 (5.00%) high severe
+
+Benchmarking ssi_commit_throughput
+Benchmarking ssi_commit_throughput: Warming up for 3.0000 s
+Benchmarking ssi_commit_throughput: Collecting 100 samples in estimated 5.0007 s (9.2M iterations)
+Benchmarking ssi_commit_throughput: Analyzing
+ssi_commit_throughput   time:   [213.20 ns 213.79 ns 214.36 ns]
+                        change: [+1.1223% +2.2458% +3.4740%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 10 outliers among 100 measurements (10.00%)
+  8 (8.00%) low severe
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+
+
+##### Lauf 3/3
+    Finished `bench` profile [optimized] target(s) in 0.22s
+     Running benches/txn_bench.rs (target/release/deps/txn_bench-f77564a7ea56b82f)
+Gnuplot not found, using plotters backend
+Benchmarking snapshot_registry_min_active/min_active_seqno/10
+Benchmarking snapshot_registry_min_active/min_active_seqno/10: Warming up for 3.0000 s
+Benchmarking snapshot_registry_min_active/min_active_seqno/10: Collecting 100 samples in estimated 5.0000 s (2.3B iterations)
+Benchmarking snapshot_registry_min_active/min_active_seqno/10: Analyzing
+snapshot_registry_min_active/min_active_seqno/10
+                        time:   [1.0294 ns 1.0526 ns 1.0736 ns]
+                        change: [-1.5922% -0.0549% +1.5584%] (p = 0.95 > 0.05)
+                        No change in performance detected.
+Found 19 outliers among 100 measurements (19.00%)
+  1 (1.00%) low mild
+  18 (18.00%) high mild
+Benchmarking snapshot_registry_min_active/min_active_seqno/1000
+Benchmarking snapshot_registry_min_active/min_active_seqno/1000: Warming up for 3.0000 s
+Benchmarking snapshot_registry_min_active/min_active_seqno/1000: Collecting 100 samples in estimated 5.0000 s (4.9B iterations)
+Benchmarking snapshot_registry_min_active/min_active_seqno/1000: Analyzing
+snapshot_registry_min_active/min_active_seqno/1000
+                        time:   [1.0118 ns 1.0491 ns 1.0875 ns]
+                        change: [+0.2354% +2.1832% +4.6502%] (p = 0.04 < 0.05)
+                        Change within noise threshold.
+Found 11 outliers among 100 measurements (11.00%)
+  2 (2.00%) high mild
+  9 (9.00%) high severe
+Benchmarking snapshot_registry_min_active/min_active_seqno/100000
+Benchmarking snapshot_registry_min_active/min_active_seqno/100000: Warming up for 3.0000 s
+Benchmarking snapshot_registry_min_active/min_active_seqno/100000: Collecting 100 samples in estimated 5.0000 s (2.6B iterations)
+Benchmarking snapshot_registry_min_active/min_active_seqno/100000: Analyzing
+snapshot_registry_min_active/min_active_seqno/100000
+                        time:   [993.88 ps 998.32 ps 1.0037 ns]
+                        change: [-0.6484% +0.2665% +1.1464%] (p = 0.57 > 0.05)
+                        No change in performance detected.
+Found 5 outliers among 100 measurements (5.00%)
+  5 (5.00%) high mild
+
+Benchmarking snapshot_registry_register_drop/register_and_drop/10
+Benchmarking snapshot_registry_register_drop/register_and_drop/10: Warming up for 3.0000 s
+Benchmarking snapshot_registry_register_drop/register_and_drop/10: Collecting 100 samples in estimated 5.0005 s (27M iterations)
+Benchmarking snapshot_registry_register_drop/register_and_drop/10: Analyzing
+snapshot_registry_register_drop/register_and_drop/10
+                        time:   [182.48 ns 183.20 ns 183.78 ns]
+                        change: [+1.0842% +1.4020% +1.6806%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 3 outliers among 100 measurements (3.00%)
+  3 (3.00%) low severe
+Benchmarking snapshot_registry_register_drop/register_and_drop/1000
+Benchmarking snapshot_registry_register_drop/register_and_drop/1000: Warming up for 3.0000 s
+Benchmarking snapshot_registry_register_drop/register_and_drop/1000: Collecting 100 samples in estimated 5.0022 s (9.7M iterations)
+Benchmarking snapshot_registry_register_drop/register_and_drop/1000: Analyzing
+snapshot_registry_register_drop/register_and_drop/1000
+                        time:   [188.46 ns 190.09 ns 191.39 ns]
+                        change: [-5.0012% -4.0835% -3.2538%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Benchmarking snapshot_registry_register_drop/register_and_drop/100000
+Benchmarking snapshot_registry_register_drop/register_and_drop/100000: Warming up for 3.0000 s
+Benchmarking snapshot_registry_register_drop/register_and_drop/100000: Collecting 100 samples in estimated 5.0008 s (25M iterations)
+Benchmarking snapshot_registry_register_drop/register_and_drop/100000: Analyzing
+snapshot_registry_register_drop/register_and_drop/100000
+                        time:   [210.78 ns 211.37 ns 212.01 ns]
+                        change: [-2.1056% -1.8528% -1.6017%] (p = 0.00 < 0.05)
+                        Performance has improved.
+
+Benchmarking seq_log_entry_is_visible_o1
+Benchmarking seq_log_entry_is_visible_o1: Warming up for 3.0000 s
+Benchmarking seq_log_entry_is_visible_o1: Collecting 100 samples in estimated 5.0000 s (2.1B iterations)
+Benchmarking seq_log_entry_is_visible_o1: Analyzing
+seq_log_entry_is_visible_o1
+                        time:   [1.5417 ns 1.5433 ns 1.5448 ns]
+                        change: [-3.2296% -2.9788% -2.6914%] (p = 0.00 < 0.05)
+                        Performance has improved.
+
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/10
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/10: Warming up for 3.0000 s
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/10: Collecting 100 samples in estimated 5.0029 s (7.6M iterations)
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/10: Analyzing
+ssi_validation_by_read_set_size/validate_disjoint/10
+                        time:   [649.33 ns 649.92 ns 650.52 ns]
+                        change: [+1.9164% +2.1007% +2.2794%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) low mild
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/100
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/100: Warming up for 3.0000 s
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/100: Collecting 100 samples in estimated 5.0206 s (414k iterations)
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/100: Analyzing
+ssi_validation_by_read_set_size/validate_disjoint/100
+                        time:   [11.779 µs 11.898 µs 12.010 µs]
+                        change: [+1.3559% +2.2204% +3.1556%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 13 outliers among 100 measurements (13.00%)
+  7 (7.00%) low severe
+  3 (3.00%) high mild
+  3 (3.00%) high severe
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/1000
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/1000: Warming up for 3.0000 s
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/1000: Collecting 100 samples in estimated 5.0635 s (25k iterations)
+Benchmarking ssi_validation_by_read_set_size/validate_disjoint/1000: Analyzing
+ssi_validation_by_read_set_size/validate_disjoint/1000
+                        time:   [197.96 µs 198.06 µs 198.17 µs]
+                        change: [-6.6931% -6.2441% -5.7973%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) high mild
+
+Benchmarking ssi_commit_throughput
+Benchmarking ssi_commit_throughput: Warming up for 3.0000 s
+Benchmarking ssi_commit_throughput: Collecting 100 samples in estimated 5.0026 s (9.3M iterations)
+Benchmarking ssi_commit_throughput: Analyzing
+ssi_commit_throughput   time:   [210.39 ns 210.61 ns 210.83 ns]
+                        change: [-2.7322% -1.4876% -0.2806%] (p = 0.01 < 0.05)
+                        Change within noise threshold.
+Found 18 outliers among 100 measurements (18.00%)
+  10 (10.00%) low severe
+  1 (1.00%) low mild
+  3 (3.00%) high mild
+  4 (4.00%) high severe
+

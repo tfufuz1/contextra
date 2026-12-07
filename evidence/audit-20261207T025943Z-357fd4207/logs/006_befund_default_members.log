@@ -1,0 +1,4 @@
+# befund_default_members
+members=22 default-members=19; nicht in default-members: ['contextra-bench', 'contextra-e2e', 'contextra-infer-http']
+
+

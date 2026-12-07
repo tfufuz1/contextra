@@ -1,0 +1,15 @@
+$ cargo clippy -p contextra-sys --no-deps --all-targets --locked -- -D warnings
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+    Checking ahash v0.8.12
+    Checking regex-syntax v0.8.11
+    Checking contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+    Checking regex-automata v0.4.18
+    Checking regex v1.13.1
+    Checking contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+    Checking criterion v0.5.1
+    Checking contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit)
+    Checking contextra-sys v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sys)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 9.84s

@@ -1,0 +1,114 @@
+$ cargo bench -p contextra-vector --bench overfetch_selectivity --locked --
+# cwd=/home/freddy/Projekte/contextra
+# env+={'CRITERION_HOME': '/home/freddy/Projekte/contextra/evidence/audit-20261207T025943Z-357fd4207/criterion'}
+# wiederholungen=3
+
+
+##### Lauf 1/3
+   Compiling contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+    Finished `bench` profile [optimized] target(s) in 39.65s
+     Running benches/overfetch_selectivity.rs (target/release/deps/overfetch_selectivity-1f7e69c0a068847d)
+Gnuplot not found, using plotters backend
+Benchmarking OverfetchSelectivity/selectivity_1pct
+Benchmarking OverfetchSelectivity/selectivity_1pct: Warming up for 3.0000 s
+Benchmarking OverfetchSelectivity/selectivity_1pct: Collecting 100 samples in estimated 6.8577 s (15k iterations)
+Benchmarking OverfetchSelectivity/selectivity_1pct: Analyzing
+OverfetchSelectivity/selectivity_1pct
+                        time:   [134.01 µs 134.23 µs 134.42 µs]
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) low mild
+Benchmarking OverfetchSelectivity/selectivity_5pct
+Benchmarking OverfetchSelectivity/selectivity_5pct: Warming up for 3.0000 s
+Benchmarking OverfetchSelectivity/selectivity_5pct: Collecting 100 samples in estimated 5.7245 s (35k iterations)
+Benchmarking OverfetchSelectivity/selectivity_5pct: Analyzing
+OverfetchSelectivity/selectivity_5pct
+                        time:   [158.77 µs 159.67 µs 160.34 µs]
+Found 4 outliers among 100 measurements (4.00%)
+  3 (3.00%) low severe
+  1 (1.00%) low mild
+Benchmarking OverfetchSelectivity/selectivity_20pct
+Benchmarking OverfetchSelectivity/selectivity_20pct: Warming up for 3.0000 s
+Benchmarking OverfetchSelectivity/selectivity_20pct: Collecting 100 samples in estimated 5.6275 s (30k iterations)
+Benchmarking OverfetchSelectivity/selectivity_20pct: Analyzing
+OverfetchSelectivity/selectivity_20pct
+                        time:   [183.04 µs 183.18 µs 183.32 µs]
+Found 4 outliers among 100 measurements (4.00%)
+  1 (1.00%) low mild
+  3 (3.00%) high mild
+
+
+##### Lauf 2/3
+    Finished `bench` profile [optimized] target(s) in 0.26s
+     Running benches/overfetch_selectivity.rs (target/release/deps/overfetch_selectivity-1f7e69c0a068847d)
+Gnuplot not found, using plotters backend
+Benchmarking OverfetchSelectivity/selectivity_1pct
+Benchmarking OverfetchSelectivity/selectivity_1pct: Warming up for 3.0000 s
+Benchmarking OverfetchSelectivity/selectivity_1pct: Collecting 100 samples in estimated 5.6899 s (40k iterations)
+Benchmarking OverfetchSelectivity/selectivity_1pct: Analyzing
+OverfetchSelectivity/selectivity_1pct
+                        time:   [133.28 µs 134.76 µs 136.12 µs]
+                        change: [+1.7828% +2.3932% +2.9239%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 11 outliers among 100 measurements (11.00%)
+  8 (8.00%) low severe
+  1 (1.00%) high mild
+  2 (2.00%) high severe
+Benchmarking OverfetchSelectivity/selectivity_5pct
+Benchmarking OverfetchSelectivity/selectivity_5pct: Warming up for 3.0000 s
+Benchmarking OverfetchSelectivity/selectivity_5pct: Collecting 100 samples in estimated 6.4266 s (20k iterations)
+Benchmarking OverfetchSelectivity/selectivity_5pct: Analyzing
+OverfetchSelectivity/selectivity_5pct
+                        time:   [156.32 µs 156.55 µs 156.75 µs]
+                        change: [-3.2969% -3.0421% -2.7558%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Benchmarking OverfetchSelectivity/selectivity_20pct
+Benchmarking OverfetchSelectivity/selectivity_20pct: Warming up for 3.0000 s
+Benchmarking OverfetchSelectivity/selectivity_20pct: Collecting 100 samples in estimated 5.5625 s (30k iterations)
+Benchmarking OverfetchSelectivity/selectivity_20pct: Analyzing
+OverfetchSelectivity/selectivity_20pct
+                        time:   [181.87 µs 182.01 µs 182.17 µs]
+                        change: [-0.7364% -0.6061% -0.4827%] (p = 0.00 < 0.05)
+                        Change within noise threshold.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+
+
+##### Lauf 3/3
+    Finished `bench` profile [optimized] target(s) in 0.21s
+     Running benches/overfetch_selectivity.rs (target/release/deps/overfetch_selectivity-1f7e69c0a068847d)
+Gnuplot not found, using plotters backend
+Benchmarking OverfetchSelectivity/selectivity_1pct
+Benchmarking OverfetchSelectivity/selectivity_1pct: Warming up for 3.0000 s
+Benchmarking OverfetchSelectivity/selectivity_1pct: Collecting 100 samples in estimated 5.8943 s (20k iterations)
+Benchmarking OverfetchSelectivity/selectivity_1pct: Analyzing
+OverfetchSelectivity/selectivity_1pct
+                        time:   [134.14 µs 134.33 µs 134.50 µs]
+                        change: [-2.2766% -1.8046% -1.2664%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Benchmarking OverfetchSelectivity/selectivity_5pct
+Benchmarking OverfetchSelectivity/selectivity_5pct: Warming up for 3.0000 s
+Benchmarking OverfetchSelectivity/selectivity_5pct: Collecting 100 samples in estimated 5.6815 s (35k iterations)
+Benchmarking OverfetchSelectivity/selectivity_5pct: Analyzing
+OverfetchSelectivity/selectivity_5pct
+                        time:   [156.76 µs 157.80 µs 158.66 µs]
+                        change: [+0.7629% +1.4300% +2.0668%] (p = 0.00 < 0.05)
+                        Change within noise threshold.
+Found 24 outliers among 100 measurements (24.00%)
+  19 (19.00%) low severe
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+  3 (3.00%) high severe
+Benchmarking OverfetchSelectivity/selectivity_20pct
+Benchmarking OverfetchSelectivity/selectivity_20pct: Warming up for 3.0000 s
+Benchmarking OverfetchSelectivity/selectivity_20pct: Collecting 100 samples in estimated 5.5898 s (30k iterations)
+Benchmarking OverfetchSelectivity/selectivity_20pct: Analyzing
+OverfetchSelectivity/selectivity_20pct
+                        time:   [176.57 µs 178.71 µs 181.22 µs]
+                        change: [-1.5906% -0.9434% -0.3381%] (p = 0.00 < 0.05)
+                        Change within noise threshold.
+Found 23 outliers among 100 measurements (23.00%)
+  14 (14.00%) low severe
+  6 (6.00%) low mild
+  1 (1.00%) high mild
+  2 (2.00%) high severe
+

@@ -1,0 +1,85 @@
+$ cargo +nightly fuzz run fuzz_sstable_binary_search -- -max_total_time=120
+# cwd=/home/freddy/Projekte/contextra/crates/contextra-store
+# env+={}
+# wiederholungen=1
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+   --> /home/freddy/Projekte/contextra/crates/contextra-crypto/src/crypto.rs:236:14
+    |
+236 |             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |val| {
+    |              ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+236 -             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |val| {
+236 +             .try_update(Ordering::Relaxed, Ordering::Relaxed, |val| {
+    |
+
+warning: `contextra-crypto` (lib) generated 1 warning (run `cargo fix --lib -p contextra-crypto` to apply 1 suggestion)
+warning: use of deprecated method `contextra_sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency
+   --> /home/freddy/Projekte/contextra/crates/contextra-store/src/memtable.rs:473:14
+    |
+473 |             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |v| {
+    |              ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+473 -             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |v| {
+473 +             .try_update(Ordering::AcqRel, Ordering::Acquire, |v| {
+    |
+
+warning: `contextra-store` (lib) generated 1 warning (run `cargo fix --lib -p contextra-store` to apply 1 suggestion)
+   Compiling contextra-store-fuzz v0.0.0 (/home/freddy/Projekte/contextra/crates/contextra-store/fuzz)
+    Finished `release` profile [optimized + debuginfo] target(s) in 1.05s
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+   --> /home/freddy/Projekte/contextra/crates/contextra-crypto/src/crypto.rs:236:14
+    |
+236 |             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |val| {
+    |              ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+236 -             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |val| {
+236 +             .try_update(Ordering::Relaxed, Ordering::Relaxed, |val| {
+    |
+
+warning: `contextra-crypto` (lib) generated 1 warning (run `cargo fix --lib -p contextra-crypto` to apply 1 suggestion)
+warning: use of deprecated method `contextra_sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency
+   --> /home/freddy/Projekte/contextra/crates/contextra-store/src/memtable.rs:473:14
+    |
+473 |             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |v| {
+    |              ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+473 -             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |v| {
+473 +             .try_update(Ordering::AcqRel, Ordering::Acquire, |v| {
+    |
+
+warning: `contextra-store` (lib) generated 1 warning (run `cargo fix --lib -p contextra-store` to apply 1 suggestion)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.09s
+     Running `fuzz/target/x86_64-unknown-linux-gnu/release/fuzz_sstable_binary_search -artifact_prefix=/home/freddy/Projekte/contextra/crates/contextra-store/fuzz/artifacts/fuzz_sstable_binary_search/ -max_total_time=120 /home/freddy/Projekte/contextra/crates/contextra-store/fuzz/corpus/fuzz_sstable_binary_search`
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 3926817726
+INFO: Loaded 1 modules   (1109 inline 8-bit counters): 1109 [0x55970685cbe0, 0x55970685d035), 
+INFO: Loaded 1 PC tables (1109 PCs): 1109 [0x55970685d038,0x559706861588), 
+INFO:       31 files found in /home/freddy/Projekte/contextra/crates/contextra-store/fuzz/corpus/fuzz_sstable_binary_search
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: seed corpus: files: 31 min: 16b max: 512b total: 2144b rss: 40Mb
+#32	INITED cov: 143 ft: 264 corp: 29/2112b exec/s: 0 rss: 40Mb
+#65536	pulse  cov: 143 ft: 264 corp: 29/2112b lim: 1155 exec/s: 32768 rss: 72Mb
+#131072	pulse  cov: 143 ft: 264 corp: 29/2112b lim: 1815 exec/s: 32768 rss: 103Mb
+#205727	REDUCE cov: 143 ft: 264 corp: 29/2110b lim: 2550 exec/s: 34287 rss: 139Mb L: 267/512 MS: 5 CrossOver-CrossOver-EraseBytes-ShuffleBytes-EraseBytes-
+#262144	pulse  cov: 143 ft: 264 corp: 29/2110b lim: 3111 exec/s: 37449 rss: 166Mb
+#524288	pulse  cov: 143 ft: 264 corp: 29/2110b lim: 4096 exec/s: 37449 rss: 289Mb
+#963218	REDUCE cov: 143 ft: 264 corp: 29/2109b lim: 4096 exec/s: 40134 rss: 488Mb L: 64/512 MS: 1 EraseBytes-
+#1048576	pulse  cov: 143 ft: 264 corp: 29/2109b lim: 4096 exec/s: 40329 rss: 489Mb
+#1413995	REDUCE cov: 143 ft: 264 corp: 29/2108b lim: 4096 exec/s: 41588 rss: 491Mb L: 65/512 MS: 2 EraseBytes-InsertByte-
+#2097152	pulse  cov: 143 ft: 264 corp: 29/2108b lim: 4096 exec/s: 42799 rss: 492Mb
+#4194304	pulse  cov: 143 ft: 264 corp: 29/2108b lim: 4096 exec/s: 43690 rss: 492Mb
+#5287310	DONE   cov: 143 ft: 264 corp: 29/2108b lim: 4096 exec/s: 43696 rss: 492Mb
+Done 5287310 runs in 121 second(s)

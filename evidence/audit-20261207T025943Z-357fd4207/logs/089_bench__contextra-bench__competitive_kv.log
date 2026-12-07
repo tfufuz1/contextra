@@ -1,0 +1,409 @@
+$ cargo bench -p contextra-bench --bench competitive_kv --locked --
+# cwd=/home/freddy/Projekte/contextra
+# env+={'CRITERION_HOME': '/home/freddy/Projekte/contextra/evidence/audit-20261207T025943Z-357fd4207/criterion'}
+# wiederholungen=3
+
+
+##### Lauf 1/3
+   Compiling tokio v1.54.1
+   Compiling contextra-sys v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sys)
+   Compiling contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto)
+   Compiling contextra-simd v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-simd)
+   Compiling tokio-util v0.7.19
+   Compiling contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store)
+   Compiling contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text)
+   Compiling contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+   Compiling contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph)
+   Compiling contextra-checkpoint v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-checkpoint)
+   Compiling contextra-rank v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-rank)
+   Compiling tracing-subscriber v0.3.23
+   Compiling contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine)
+   Compiling contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+   Compiling criterion v0.5.1
+    Finished `bench` profile [optimized] target(s) in 8m 16s
+     Running benches/competitive_kv.rs (target/release/deps/competitive_kv-916a5b1ea057ca5b)
+Gnuplot not found, using plotters backend
+Benchmarking a_sequential_write_1m/Contextra-LSM/1000000
+Benchmarking a_sequential_write_1m/Contextra-LSM/1000000: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 2.0s. You may wish to increase target time to 130.7s.
+Benchmarking a_sequential_write_1m/Contextra-LSM/1000000: Collecting 10 samples in estimated 130.68 s (10 iterations)
+Benchmarking a_sequential_write_1m/Contextra-LSM/1000000: Analyzing
+a_sequential_write_1m/Contextra-LSM/1000000
+                        time:   [4.4047 s 4.7112 s 5.2168 s]
+                        thrpt:  [191.69 Kelem/s 212.26 Kelem/s 227.03 Kelem/s]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking a_sequential_write_1m/redb/1000000
+Benchmarking a_sequential_write_1m/redb/1000000: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 2.0s. You may wish to increase target time to 64.0s.
+Benchmarking a_sequential_write_1m/redb/1000000: Collecting 10 samples in estimated 64.036 s (10 iterations)
+Benchmarking a_sequential_write_1m/redb/1000000: Analyzing
+a_sequential_write_1m/redb/1000000
+                        time:   [2.9823 s 3.3788 s 4.0699 s]
+                        thrpt:  [245.70 Kelem/s 295.96 Kelem/s 335.31 Kelem/s]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+
+Benchmarking b_random_read_100k/Contextra-LSM/100000
+Benchmarking b_random_read_100k/Contextra-LSM/100000: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 2.0s. You may wish to increase target time to 2.0s.
+Benchmarking b_random_read_100k/Contextra-LSM/100000: Collecting 10 samples in estimated 2.0160 s (10 iterations)
+Benchmarking b_random_read_100k/Contextra-LSM/100000: Analyzing
+b_random_read_100k/Contextra-LSM/100000
+                        time:   [187.12 ms 191.56 ms 196.79 ms]
+                        thrpt:  [508.15 Kelem/s 522.02 Kelem/s 534.42 Kelem/s]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking b_random_read_100k/redb/100000
+Benchmarking b_random_read_100k/redb/100000: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 2.0s. You may wish to increase target time to 4.0s.
+Benchmarking b_random_read_100k/redb/100000: Collecting 10 samples in estimated 4.0383 s (10 iterations)
+Benchmarking b_random_read_100k/redb/100000: Analyzing
+b_random_read_100k/redb/100000
+                        time:   [145.50 ms 324.84 ms 518.90 ms]
+                        thrpt:  [192.72 Kelem/s 307.84 Kelem/s 687.26 Kelem/s]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high mild
+
+Benchmarking c_mixed_50_50_10k/Contextra-LSM/10000
+Benchmarking c_mixed_50_50_10k/Contextra-LSM/10000: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 2.0s. You may wish to increase target time to 6.1s.
+Benchmarking c_mixed_50_50_10k/Contextra-LSM/10000: Collecting 10 samples in estimated 6.1321 s (10 iterations)
+Benchmarking c_mixed_50_50_10k/Contextra-LSM/10000: Analyzing
+c_mixed_50_50_10k/Contextra-LSM/10000
+                        time:   [31.367 ms 32.449 ms 33.512 ms]
+                        thrpt:  [298.40 Kelem/s 308.17 Kelem/s 318.80 Kelem/s]
+Benchmarking c_mixed_50_50_10k/redb/10000
+Benchmarking c_mixed_50_50_10k/redb/10000: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 2.0s. You may wish to increase target time to 22.9s.
+Benchmarking c_mixed_50_50_10k/redb/10000: Collecting 10 samples in estimated 22.904 s (10 iterations)
+Benchmarking c_mixed_50_50_10k/redb/10000: Analyzing
+c_mixed_50_50_10k/redb/10000
+                        time:   [32.306 ms 34.235 ms 36.412 ms]
+                        thrpt:  [274.63 Kelem/s 292.09 Kelem/s 309.54 Kelem/s]
+
+Benchmarking d_scan_10k_range/Contextra-LSM/10000
+Benchmarking d_scan_10k_range/Contextra-LSM/10000: Warming up for 1.0000 s
+Benchmarking d_scan_10k_range/Contextra-LSM/10000: Collecting 10 samples in estimated 2.2024 s (495 iterations)
+Benchmarking d_scan_10k_range/Contextra-LSM/10000: Analyzing
+d_scan_10k_range/Contextra-LSM/10000
+                        time:   [4.4161 ms 4.4210 ms 4.4287 ms]
+                        thrpt:  [2.2580 Melem/s 2.2619 Melem/s 2.2645 Melem/s]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking d_scan_10k_range/redb/10000
+Benchmarking d_scan_10k_range/redb/10000: Warming up for 1.0000 s
+Benchmarking d_scan_10k_range/redb/10000: Collecting 10 samples in estimated 2.0241 s (1925 iterations)
+Benchmarking d_scan_10k_range/redb/10000: Analyzing
+d_scan_10k_range/redb/10000
+                        time:   [1.0288 ms 1.0307 ms 1.0334 ms]
+                        thrpt:  [9.6765 Melem/s 9.7019 Melem/s 9.7201 Melem/s]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+
+Benchmarking e_recovery_time_1m/Contextra-LSM/1000000
+Benchmarking e_recovery_time_1m/Contextra-LSM/1000000: Warming up for 1.0000 s
+Benchmarking e_recovery_time_1m/Contextra-LSM/1000000: Collecting 10 samples in estimated 2.0667 s (495 iterations)
+Benchmarking e_recovery_time_1m/Contextra-LSM/1000000: Analyzing
+e_recovery_time_1m/Contextra-LSM/1000000
+                        time:   [3.3270 ms 3.3455 ms 3.3565 ms]
+                        thrpt:  [297.93 Melem/s 298.91 Melem/s 300.57 Melem/s]
+Benchmarking e_recovery_time_1m/redb/1000000
+Benchmarking e_recovery_time_1m/redb/1000000: Warming up for 1.0000 s
+Benchmarking e_recovery_time_1m/redb/1000000: Collecting 10 samples in estimated 2.1463 s (770 iterations)
+Benchmarking e_recovery_time_1m/redb/1000000: Analyzing
+e_recovery_time_1m/redb/1000000
+                        time:   [190.90 µs 254.02 µs 426.78 µs]
+                        thrpt:  [2.3431 Gelem/s 3.9367 Gelem/s 5.2385 Gelem/s]
+
+
+##### Lauf 2/3
+    Finished `bench` profile [optimized] target(s) in 0.26s
+     Running benches/competitive_kv.rs (target/release/deps/competitive_kv-916a5b1ea057ca5b)
+Gnuplot not found, using plotters backend
+Benchmarking a_sequential_write_1m/Contextra-LSM/1000000
+Benchmarking a_sequential_write_1m/Contextra-LSM/1000000: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 2.0s. You may wish to increase target time to 91.0s.
+Benchmarking a_sequential_write_1m/Contextra-LSM/1000000: Collecting 10 samples in estimated 90.976 s (10 iterations)
+Benchmarking a_sequential_write_1m/Contextra-LSM/1000000: Analyzing
+a_sequential_write_1m/Contextra-LSM/1000000
+                        time:   [3.9311 s 4.3381 s 5.0672 s]
+                        thrpt:  [197.35 Kelem/s 230.52 Kelem/s 254.38 Kelem/s]
+                 change:
+                        time:   [-21.636% -7.9195% +10.208%] (p = 0.44 > 0.05)
+                        thrpt:  [-9.2624% +8.6006% +27.610%]
+                        No change in performance detected.
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking a_sequential_write_1m/redb/1000000
+Benchmarking a_sequential_write_1m/redb/1000000: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 2.0s. You may wish to increase target time to 53.6s.
+Benchmarking a_sequential_write_1m/redb/1000000: Collecting 10 samples in estimated 53.603 s (10 iterations)
+Benchmarking a_sequential_write_1m/redb/1000000: Analyzing
+a_sequential_write_1m/redb/1000000
+                        time:   [2.7227 s 2.7457 s 2.7635 s]
+                        thrpt:  [361.86 Kelem/s 364.21 Kelem/s 367.28 Kelem/s]
+                 change:
+                        time:   [-32.545% -18.738% -7.9166%] (p = 0.04 < 0.05)
+                        thrpt:  [+8.5973% +23.058% +48.246%]
+                        Performance has improved.
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) low severe
+
+Benchmarking b_random_read_100k/Contextra-LSM/100000
+Benchmarking b_random_read_100k/Contextra-LSM/100000: Warming up for 1.0000 s
+Benchmarking b_random_read_100k/Contextra-LSM/100000: Collecting 10 samples in estimated 3.4933 s (20 iterations)
+Benchmarking b_random_read_100k/Contextra-LSM/100000: Analyzing
+b_random_read_100k/Contextra-LSM/100000
+                        time:   [172.91 ms 174.08 ms 175.16 ms]
+                        thrpt:  [570.89 Kelem/s 574.45 Kelem/s 578.34 Kelem/s]
+                 change:
+                        time:   [-11.577% -9.1258% -6.9218%] (p = 0.00 < 0.05)
+                        thrpt:  [+7.4365% +10.042% +13.093%]
+                        Performance has improved.
+Benchmarking b_random_read_100k/redb/100000
+Benchmarking b_random_read_100k/redb/100000: Warming up for 1.0000 s
+Benchmarking b_random_read_100k/redb/100000: Collecting 10 samples in estimated 2.6211 s (20 iterations)
+Benchmarking b_random_read_100k/redb/100000: Analyzing
+b_random_read_100k/redb/100000
+                        time:   [130.35 ms 130.61 ms 130.80 ms]
+                        thrpt:  [764.50 Kelem/s 765.67 Kelem/s 767.15 Kelem/s]
+                 change:
+                        time:   [-74.816% -59.794% -10.299%] (p = 0.04 < 0.05)
+                        thrpt:  [+11.482% +148.72% +297.08%]
+                        Performance has improved.
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) low mild
+
+Benchmarking c_mixed_50_50_10k/Contextra-LSM/10000
+Benchmarking c_mixed_50_50_10k/Contextra-LSM/10000: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 2.0s. You may wish to increase target time to 12.5s.
+Benchmarking c_mixed_50_50_10k/Contextra-LSM/10000: Collecting 10 samples in estimated 12.518 s (10 iterations)
+Benchmarking c_mixed_50_50_10k/Contextra-LSM/10000: Analyzing
+c_mixed_50_50_10k/Contextra-LSM/10000
+                        time:   [25.246 ms 27.573 ms 30.119 ms]
+                        thrpt:  [332.02 Kelem/s 362.67 Kelem/s 396.10 Kelem/s]
+                 change:
+                        time:   [-23.341% -15.026% -7.5155%] (p = 0.00 < 0.05)
+                        thrpt:  [+8.1263% +17.684% +30.448%]
+                        Performance has improved.
+Benchmarking c_mixed_50_50_10k/redb/10000
+Benchmarking c_mixed_50_50_10k/redb/10000: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 2.0s. You may wish to increase target time to 14.5s.
+Benchmarking c_mixed_50_50_10k/redb/10000: Collecting 10 samples in estimated 14.498 s (10 iterations)
+Benchmarking c_mixed_50_50_10k/redb/10000: Analyzing
+c_mixed_50_50_10k/redb/10000
+                        time:   [30.952 ms 31.756 ms 32.286 ms]
+                        thrpt:  [309.74 Kelem/s 314.90 Kelem/s 323.08 Kelem/s]
+                 change:
+                        time:   [-13.007% -7.2415% -1.3547%] (p = 0.04 < 0.05)
+                        thrpt:  [+1.3733% +7.8068% +14.952%]
+                        Performance has improved.
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) low severe
+
+Benchmarking d_scan_10k_range/Contextra-LSM/10000
+Benchmarking d_scan_10k_range/Contextra-LSM/10000: Warming up for 1.0000 s
+Benchmarking d_scan_10k_range/Contextra-LSM/10000: Collecting 10 samples in estimated 2.0702 s (495 iterations)
+Benchmarking d_scan_10k_range/Contextra-LSM/10000: Analyzing
+d_scan_10k_range/Contextra-LSM/10000
+                        time:   [4.0921 ms 4.1097 ms 4.1261 ms]
+                        thrpt:  [2.4236 Melem/s 2.4333 Melem/s 2.4437 Melem/s]
+                 change:
+                        time:   [-7.5371% -6.5515% -5.4087%] (p = 0.00 < 0.05)
+                        thrpt:  [+5.7180% +7.0109% +8.1515%]
+                        Performance has improved.
+Benchmarking d_scan_10k_range/redb/10000
+Benchmarking d_scan_10k_range/redb/10000: Warming up for 1.0000 s
+Benchmarking d_scan_10k_range/redb/10000: Collecting 10 samples in estimated 2.0049 s (1980 iterations)
+Benchmarking d_scan_10k_range/redb/10000: Analyzing
+d_scan_10k_range/redb/10000
+                        time:   [965.16 µs 965.69 µs 966.43 µs]
+                        thrpt:  [10.347 Melem/s 10.355 Melem/s 10.361 Melem/s]
+                 change:
+                        time:   [-6.7900% -6.5187% -6.2680%] (p = 0.00 < 0.05)
+                        thrpt:  [+6.6871% +6.9733% +7.2846%]
+                        Performance has improved.
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) low mild
+  1 (10.00%) high mild
+
+Benchmarking e_recovery_time_1m/Contextra-LSM/1000000
+Benchmarking e_recovery_time_1m/Contextra-LSM/1000000: Warming up for 1.0000 s
+Benchmarking e_recovery_time_1m/Contextra-LSM/1000000: Collecting 10 samples in estimated 2.0380 s (550 iterations)
+Benchmarking e_recovery_time_1m/Contextra-LSM/1000000: Analyzing
+e_recovery_time_1m/Contextra-LSM/1000000
+                        time:   [2.7140 ms 2.7759 ms 2.8229 ms]
+                        thrpt:  [354.25 Melem/s 360.24 Melem/s 368.47 Melem/s]
+                 change:
+                        time:   [-16.959% -15.604% -14.373%] (p = 0.00 < 0.05)
+                        thrpt:  [+16.786% +18.489% +20.422%]
+                        Performance has improved.
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) low mild
+Benchmarking e_recovery_time_1m/redb/1000000
+Benchmarking e_recovery_time_1m/redb/1000000: Warming up for 1.0000 s
+Benchmarking e_recovery_time_1m/redb/1000000: Collecting 10 samples in estimated 2.0520 s (385 iterations)
+Benchmarking e_recovery_time_1m/redb/1000000: Analyzing
+e_recovery_time_1m/redb/1000000
+                        time:   [338.75 µs 661.21 µs 1.4394 ms]
+                        thrpt:  [694.71 Melem/s 1.5124 Gelem/s 2.9520 Gelem/s]
+                 change:
+                        time:   [-4.1959% +73.084% +291.40%] (p = 0.10 > 0.05)
+                        thrpt:  [-74.451% -42.225% +4.3797%]
+                        No change in performance detected.
+
+
+##### Lauf 3/3
+    Finished `bench` profile [optimized] target(s) in 0.21s
+     Running benches/competitive_kv.rs (target/release/deps/competitive_kv-916a5b1ea057ca5b)
+Gnuplot not found, using plotters backend
+Benchmarking a_sequential_write_1m/Contextra-LSM/1000000
+Benchmarking a_sequential_write_1m/Contextra-LSM/1000000: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 2.0s. You may wish to increase target time to 89.8s.
+Benchmarking a_sequential_write_1m/Contextra-LSM/1000000: Collecting 10 samples in estimated 89.773 s (10 iterations)
+Benchmarking a_sequential_write_1m/Contextra-LSM/1000000: Analyzing
+a_sequential_write_1m/Contextra-LSM/1000000
+                        time:   [3.8181 s 4.3789 s 5.1673 s]
+                        thrpt:  [193.53 Kelem/s 228.37 Kelem/s 261.91 Kelem/s]
+                 change:
+                        time:   [-19.479% +0.9419% +23.605%] (p = 0.93 > 0.05)
+                        thrpt:  [-19.097% -0.9331% +24.192%]
+                        No change in performance detected.
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high severe
+Benchmarking a_sequential_write_1m/redb/1000000
+Benchmarking a_sequential_write_1m/redb/1000000: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 2.0s. You may wish to increase target time to 52.3s.
+Benchmarking a_sequential_write_1m/redb/1000000: Collecting 10 samples in estimated 52.311 s (10 iterations)
+Benchmarking a_sequential_write_1m/redb/1000000: Analyzing
+a_sequential_write_1m/redb/1000000
+                        time:   [2.7262 s 2.7319 s 2.7380 s]
+                        thrpt:  [365.23 Kelem/s 366.04 Kelem/s 366.81 Kelem/s]
+                 change:
+                        time:   [-1.1877% -0.5012% +0.3712%] (p = 0.26 > 0.05)
+                        thrpt:  [-0.3698% +0.5037% +1.2019%]
+                        No change in performance detected.
+
+Benchmarking b_random_read_100k/Contextra-LSM/100000
+Benchmarking b_random_read_100k/Contextra-LSM/100000: Warming up for 1.0000 s
+Benchmarking b_random_read_100k/Contextra-LSM/100000: Collecting 10 samples in estimated 3.4580 s (20 iterations)
+Benchmarking b_random_read_100k/Contextra-LSM/100000: Analyzing
+b_random_read_100k/Contextra-LSM/100000
+                        time:   [172.70 ms 173.56 ms 174.17 ms]
+                        thrpt:  [574.16 Kelem/s 576.18 Kelem/s 579.03 Kelem/s]
+                 change:
+                        time:   [-1.0486% -0.3012% +0.4897%] (p = 0.47 > 0.05)
+                        thrpt:  [-0.4873% +0.3021% +1.0597%]
+                        No change in performance detected.
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) low severe
+Benchmarking b_random_read_100k/redb/100000
+Benchmarking b_random_read_100k/redb/100000: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 2.0s. You may wish to increase target time to 11.8s.
+Benchmarking b_random_read_100k/redb/100000: Collecting 10 samples in estimated 11.779 s (10 iterations)
+Benchmarking b_random_read_100k/redb/100000: Analyzing
+b_random_read_100k/redb/100000
+                        time:   [126.17 ms 259.98 ms 458.56 ms]
+                        thrpt:  [218.08 Kelem/s 384.64 Kelem/s 792.57 Kelem/s]
+                 change:
+                        time:   [-3.2431% +99.059% +246.13%] (p = 0.22 > 0.05)
+                        thrpt:  [-71.109% -49.764% +3.3518%]
+                        No change in performance detected.
+Found 3 outliers among 10 measurements (30.00%)
+  1 (10.00%) low mild
+  2 (20.00%) high severe
+
+Benchmarking c_mixed_50_50_10k/Contextra-LSM/10000
+Benchmarking c_mixed_50_50_10k/Contextra-LSM/10000: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 2.0s. You may wish to increase target time to 5.7s.
+Benchmarking c_mixed_50_50_10k/Contextra-LSM/10000: Collecting 10 samples in estimated 5.7165 s (10 iterations)
+Benchmarking c_mixed_50_50_10k/Contextra-LSM/10000: Analyzing
+c_mixed_50_50_10k/Contextra-LSM/10000
+                        time:   [26.474 ms 29.135 ms 32.354 ms]
+                        thrpt:  [309.08 Kelem/s 343.23 Kelem/s 377.73 Kelem/s]
+                 change:
+                        time:   [-7.0530% +5.6639% +21.974%] (p = 0.46 > 0.05)
+                        thrpt:  [-18.015% -5.3603% +7.5882%]
+                        No change in performance detected.
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high mild
+Benchmarking c_mixed_50_50_10k/redb/10000
+Benchmarking c_mixed_50_50_10k/redb/10000: Warming up for 1.0000 s
+
+Warning: Unable to complete 10 samples in 2.0s. You may wish to increase target time to 14.4s.
+Benchmarking c_mixed_50_50_10k/redb/10000: Collecting 10 samples in estimated 14.443 s (10 iterations)
+Benchmarking c_mixed_50_50_10k/redb/10000: Analyzing
+c_mixed_50_50_10k/redb/10000
+                        time:   [30.862 ms 31.396 ms 31.858 ms]
+                        thrpt:  [313.89 Kelem/s 318.51 Kelem/s 324.02 Kelem/s]
+                 change:
+                        time:   [-3.5375% -1.1343% +1.9152%] (p = 0.46 > 0.05)
+                        thrpt:  [-1.8792% +1.1473% +3.6672%]
+                        No change in performance detected.
+
+Benchmarking d_scan_10k_range/Contextra-LSM/10000
+Benchmarking d_scan_10k_range/Contextra-LSM/10000: Warming up for 1.0000 s
+Benchmarking d_scan_10k_range/Contextra-LSM/10000: Collecting 10 samples in estimated 2.0440 s (495 iterations)
+Benchmarking d_scan_10k_range/Contextra-LSM/10000: Analyzing
+d_scan_10k_range/Contextra-LSM/10000
+                        time:   [4.1074 ms 4.1111 ms 4.1132 ms]
+                        thrpt:  [2.4312 Melem/s 2.4324 Melem/s 2.4346 Melem/s]
+                 change:
+                        time:   [-1.9498% -0.7176% +0.4731%] (p = 0.31 > 0.05)
+                        thrpt:  [-0.4709% +0.7228% +1.9886%]
+                        No change in performance detected.
+Benchmarking d_scan_10k_range/redb/10000
+Benchmarking d_scan_10k_range/redb/10000: Warming up for 1.0000 s
+Benchmarking d_scan_10k_range/redb/10000: Collecting 10 samples in estimated 2.0426 s (2145 iterations)
+Benchmarking d_scan_10k_range/redb/10000: Analyzing
+d_scan_10k_range/redb/10000
+                        time:   [982.39 µs 983.17 µs 983.85 µs]
+                        thrpt:  [10.164 Melem/s 10.171 Melem/s 10.179 Melem/s]
+                 change:
+                        time:   [+1.5334% +1.6754% +1.8021%] (p = 0.00 < 0.05)
+                        thrpt:  [-1.7702% -1.6478% -1.5103%]
+                        Performance has regressed.
+
+Benchmarking e_recovery_time_1m/Contextra-LSM/1000000
+Benchmarking e_recovery_time_1m/Contextra-LSM/1000000: Warming up for 1.0000 s
+Benchmarking e_recovery_time_1m/Contextra-LSM/1000000: Collecting 10 samples in estimated 2.0588 s (550 iterations)
+Benchmarking e_recovery_time_1m/Contextra-LSM/1000000: Analyzing
+e_recovery_time_1m/Contextra-LSM/1000000
+                        time:   [2.6446 ms 2.7500 ms 2.8601 ms]
+                        thrpt:  [349.64 Melem/s 363.63 Melem/s 378.13 Melem/s]
+                 change:
+                        time:   [-2.6783% +0.3964% +3.4591%] (p = 0.81 > 0.05)
+                        thrpt:  [-3.3435% -0.3948% +2.7520%]
+                        No change in performance detected.
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) low mild
+  1 (10.00%) high mild
+Benchmarking e_recovery_time_1m/redb/1000000
+Benchmarking e_recovery_time_1m/redb/1000000: Warming up for 1.0000 s
+Benchmarking e_recovery_time_1m/redb/1000000: Collecting 10 samples in estimated 2.0303 s (2640 iterations)
+Benchmarking e_recovery_time_1m/redb/1000000: Analyzing
+e_recovery_time_1m/redb/1000000
+                        time:   [196.79 µs 200.73 µs 202.27 µs]
+                        thrpt:  [4.9439 Gelem/s 4.9818 Gelem/s 5.0815 Gelem/s]
+                 change:
+                        time:   [-86.124% -81.570% -71.900%] (p = 0.00 < 0.05)
+                        thrpt:  [+255.88% +442.59% +620.67%]
+                        Performance has improved.
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) low mild
+

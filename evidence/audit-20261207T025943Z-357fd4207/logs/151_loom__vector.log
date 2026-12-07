@@ -1,0 +1,33 @@
+$ cargo test -p contextra-vector --release --locked --features docid-128,mmap,ports-compat --test loom_quantizer_race_test
+# cwd=/home/freddy/Projekte/contextra
+# env+={'RUSTFLAGS': '--cfg loom', 'LOOM_MAX_PREEMPTIONS': '3', 'CARGO_TARGET_DIR': '/home/freddy/Projekte/contextra/target/loom'}
+# wiederholungen=1
+
+   Compiling ppv-lite86 v0.2.21
+   Compiling bytemuck v1.25.2
+   Compiling futures-util v0.3.34
+   Compiling contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+   Compiling rand_chacha v0.3.1
+   Compiling memmap2 v0.9.11
+   Compiling byteorder v1.5.0
+   Compiling roaring v0.10.12
+   Compiling contextra-sys v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-sys)
+   Compiling rand v0.8.8
+   Compiling contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+   Compiling contextra-simd v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-simd)
+   Compiling rand_chacha v0.9.0
+   Compiling zeroize v1.9.0
+   Compiling criterion v0.5.1
+   Compiling proptest v1.11.0
+   Compiling contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+    Finished `release` profile [optimized] target(s) in 1m 15s
+     Running tests/loom_quantizer_race_test.rs (target/loom/release/deps/loom_quantizer_race_test-92f52b088fe2300a)
+
+running 4 tests
+test loom_tests::test_loom_insert_search_rebuild_swap ... ok
+test loom_tests::test_loom_remove_search_visibility ... ok
+test loom_tests::test_loom_snapshot_pin_compact_seq_log ... ok
+test loom_tests::test_sq8_quantizer_write_lock_no_race ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.41s
+

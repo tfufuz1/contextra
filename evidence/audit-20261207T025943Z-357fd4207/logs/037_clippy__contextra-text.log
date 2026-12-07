@@ -1,0 +1,16 @@
+$ cargo clippy -p contextra-text --no-deps --all-targets --locked --features inspect -- -D warnings
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+    Checking futures-sink v0.3.34
+    Checking futures-channel v0.3.34
+    Checking futures-util v0.3.34
+    Checking futures-executor v0.3.34
+    Checking contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+    Checking futures v0.3.34
+    Checking tokio v1.54.1
+    Checking contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+    Checking criterion v0.5.1
+    Checking contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 19.55s
