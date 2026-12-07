@@ -20,7 +20,6 @@ allow = [
     "ISC",
     "Unicode-3.0",
     "CDLA-Permissive-2.0",
-    "MPL-2.0",
     "CC0-1.0",
     "Zlib",
 ]
@@ -49,7 +48,6 @@ deny = [
         "contextra-gui",
         "contextra-graph", # TRANSITION E29, bis 2027-04-30, REQ-ASYNC-1
         "contextra-mcp",
-        "contextra-mvcc", # TRANSITION E29, bis 2027-04-30, REQ-ASYNC-1
         "contextra-ports", # TRANSITION E29, bis 2027-04-30, REQ-ASYNC-1
         "contextra-rank", # TRANSITION E29, bis 2027-04-30, REQ-ASYNC-1
         "contextra-store", # TRANSITION E29, bis 2027-04-30, REQ-ASYNC-1

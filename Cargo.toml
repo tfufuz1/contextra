@@ -174,4 +174,3 @@ panic = "abort"
 
 [profile.bench]
 inherits = "release"
-overflow-checks = false

@@ -10,18 +10,18 @@
 #     -f "crates/contextra-store/src/lsm/group_commit.rs" \
 #     -o target/mutants-g1
 #
-# G2 (Loeschung/Krypto):
+# G2 (Loeschung/Krypto): Schluesselverwaltung (KeyManager, Unterschluessel je Datei)
+# und WAL-Verschluesselung. Die frueheren Module kv_shredding.rs, kdf.rs,
+# deletion_proof.rs und ed25519_proof.rs existieren in contextra-crypto nicht mehr;
+# der Loeschbeweis liegt bei der Loeschkette (G4, contextra-store/src/erasure).
 #   cargo mutants --config mutants-guarantees.toml -p contextra-crypto \
-#     -f "crates/contextra-crypto/src/kv_shredding.rs" \
-#     -f "crates/contextra-crypto/src/deletion_proof.rs" \
-#     -f "crates/contextra-crypto/src/ed25519_proof.rs" \
-#     -f "crates/contextra-crypto/src/kdf.rs" \
+#     -f "crates/contextra-crypto/src/crypto.rs" \
+#     -f "crates/contextra-crypto/src/wal_crypto.rs" \
 #     -o target/mutants-g2
 #
-# G3 (Audit):
+# G3 (Audit): HMAC-Kettenpruefung des WAL. Das fruehere Modul audit_chain.rs existiert
+# nicht mehr; die Kettenpruefung liegt in wal_completeness.rs.
 #   cargo mutants --config mutants-guarantees.toml -p contextra-crypto \
-#     -f "crates/contextra-crypto/src/audit_chain.rs" \
-#     -f "crates/contextra-crypto/src/wal_crypto.rs" \
 #     -f "crates/contextra-crypto/src/wal_completeness.rs" \
 #     -o target/mutants-g3
 #
