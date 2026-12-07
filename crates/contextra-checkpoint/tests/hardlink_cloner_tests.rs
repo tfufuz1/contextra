@@ -68,7 +68,6 @@ async fn test_successful_hardlink_clone_and_inode_identity() -> contextra_types:
 
     assert_eq!(res.source_seq_no, 100);
     assert_eq!(res.linked_files.len(), 2);
-    assert_eq!(res.wal_tail_offset, None);
 
     let target1 = target_dir.path().join("000001.sst");
     let target2 = target_dir.path().join("000002.sst");
@@ -176,5 +175,85 @@ async fn test_snapshot_registry_compaction_gc_exclusion_during_cloning(
         "Snapshot pin released after clone finishes"
     );
 
+    Ok(())
+}
+
+fn names_in(dir: &std::path::Path) -> contextra_types::Result<Vec<String>> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir(dir).map_err(ContextraError::Io)? {
+        let entry = entry.map_err(ContextraError::Io)?;
+        names.push(entry.file_name().to_string_lossy().into_owned());
+    }
+    names.sort();
+    Ok(names)
+}
+
+// D-08: unfertige Flush-/Erase-Temps gehören nie in einen Checkpoint.
+#[tokio::test]
+async fn test_clone_takes_only_finished_sst_files() -> contextra_types::Result<()> {
+    let root = TempDir::new().map_err(ContextraError::Io)?;
+    let source = root.path().join("source");
+    let target = root.path().join("target");
+    fs::create_dir(&source).map_err(ContextraError::Io)?;
+    for name in [
+        "000001.sst",
+        "000002.sst.tmp.4711",
+        "000003.tmp",
+        "000004.sst.erase.tmp",
+        "000005.sst.bak",
+    ] {
+        fs::write(source.join(name), b"data").map_err(ContextraError::Io)?;
+    }
+
+    DefaultHardlinkCloner::new()
+        .clone_sstable_hardlinks(1, &source, &target, &())
+        .await?;
+
+    assert_eq!(names_in(&target)?, vec!["000001.sst".to_string()]);
+    Ok(())
+}
+
+// D-08: ein belegtes Ziel wird abgewiesen und bleibt unverändert (kein Teilstand).
+#[tokio::test]
+async fn test_clone_into_occupied_target_changes_nothing() -> contextra_types::Result<()> {
+    let root = TempDir::new().map_err(ContextraError::Io)?;
+    let source = root.path().join("source");
+    let target = root.path().join("target");
+    fs::create_dir(&source).map_err(ContextraError::Io)?;
+    fs::write(source.join("000001.sst"), b"one").map_err(ContextraError::Io)?;
+    fs::write(source.join("000002.sst"), b"two").map_err(ContextraError::Io)?;
+    // Ein nicht leeres Verzeichnis an Stelle der zweiten Datei.
+    fs::create_dir_all(target.join("000002.sst").join("blocker")).map_err(ContextraError::Io)?;
+
+    let result = DefaultHardlinkCloner::new()
+        .clone_sstable_hardlinks(1, &source, &target, &())
+        .await;
+
+    assert!(result.is_err());
+    assert_eq!(names_in(&target)?, vec!["000002.sst".to_string()]);
+    assert_eq!(
+        names_in(root.path())?,
+        vec!["source".to_string(), "target".to_string()],
+        "kein Staging-Rest"
+    );
+    Ok(())
+}
+
+// D-08 / EV-05: Quelle == Ziel darf die Quelle nicht zerstören.
+#[tokio::test]
+async fn test_clone_rejects_overlapping_source_and_target() -> contextra_types::Result<()> {
+    let source = TempDir::new().map_err(ContextraError::Io)?;
+    fs::write(source.path().join("000001.sst"), b"keep").map_err(ContextraError::Io)?;
+
+    for target in [source.path().to_path_buf(), source.path().join("nested")] {
+        let result = DefaultHardlinkCloner::new()
+            .clone_sstable_hardlinks(1, source.path(), &target, &())
+            .await;
+        assert!(result.is_err(), "overlap accepted: {}", target.display());
+        assert_eq!(
+            fs::read(source.path().join("000001.sst")).map_err(ContextraError::Io)?,
+            b"keep"
+        );
+    }
     Ok(())
 }

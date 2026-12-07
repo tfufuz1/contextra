@@ -13,7 +13,7 @@
 | Reife (Manifest) | stable (siehe offene P0 in `STATUS.md`) |
 | Unsafe | nein (`#![forbid(unsafe_code)]`) |
 | Interne Abhängigkeiten (Obergrenze, Manifest) | `contextra-ports`, `contextra-types` |
-| Features (`Cargo.toml`) | – |
+| Features (`Cargo.toml`) | `fault-injection` (leer, nur für das `--fault`-Gate) |
 | Implementierungsspezifikation (verbindlich, disjunktiv) | [PLAN.md](PLAN.md) *(Sub-Spezifikation aus `docs/SPEC.md` MSA v3.2, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` & `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`)* |
 | Detailspezifikation | `API.md`, `SPEC.md`, `PLAN.md`, `STATUS.md` in diesem Ordner |
 | Testbefehl | `cargo test -p contextra-checkpoint --locked` (vollständiges Gate: `PLAN.md` §3) |
