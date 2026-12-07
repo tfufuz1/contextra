@@ -1,0 +1,33 @@
+$ cargo check --workspace --all-targets --locked --keep-going
+# cwd=/home/freddy/Projekte/contextra
+# env+={}
+# wiederholungen=1
+
+   Compiling blake3 v1.8.7
+    Checking contextra-types v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-types)
+    Checking contextra-ports v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-ports)
+    Checking tokio-util v0.7.19
+    Checking contextra-crypto v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-crypto)
+    Checking contextra-store v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-store)
+    Checking contextra-testkit v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-testkit)
+    Checking contextra-vector v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-vector)
+    Checking contextra-graph v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-graph)
+    Checking contextra-text v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-text)
+    Checking contextra-rank v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-rank)
+    Checking contextra-checkpoint v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-checkpoint)
+    Checking contextra-engine v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-engine)
+   Compiling ring v0.17.14
+   Compiling rustls v0.23.48
+    Checking rustls-webpki v0.103.17
+    Checking contextra v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra)
+    Checking tokio-rustls v0.26.6
+    Checking hyper-rustls v0.27.10
+    Checking reqwest v0.12.28
+   Compiling simsimd v6.5.16
+    Checking contextra-infer-http v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-infer-http)
+    Checking contextra-mcp v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-mcp)
+    Checking contextra-bench v0.1.0 (/home/freddy/Projekte/contextra/benchmarks/contextra-bench)
+    Checking contextra-cli v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-cli)
+    Checking contextra-arch-tests v0.1.0 (/home/freddy/Projekte/contextra/tests/arch)
+    Checking contextra-gui v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-gui)
+    Checking contextra-simd v0.1.0 (/home/freddy/Projekte/contextra/crates/contextra-simd)
