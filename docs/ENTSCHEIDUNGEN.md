@@ -1,6 +1,6 @@
-# Contextra – Entscheidungsregister Rev. 9 (Synchronisiert mit MSA v4.1 + Erratum `E-50`)
+# Contextra – Entscheidungsregister Rev. 10 (Synchronisiert mit MSA v4.2 + Erratum `E-54`)
 
-**Stand:** 2026-12-05 · **Rev. 9:** `D-66`…`D-77` und Erratum `E-50` auf HEAD `ad9f3cd99` (vertikale Verschmelzung, Herleitung `docs/architektur-neuentscheidung-2026-12-05.md`) · **Basis Rev. 8:** Branch `mvcc/wp-03b-registration`, HEAD `b739c6ab0` (Rev. 8: `D-46`…`D-64`, Erratum `E-46`; Nachtrag `D-65`/`E-47` auf `ce8ccd9e7`); Rev. 7 auf `ffd75a6b0`, Rev. 6 auf `7e17f1b58` · **Rolle:** Principal Rust Engineer · **Geltung:** normativ (Rang 2 nach `docs/SPEC.md` MSA v4.0); bei Widerspruch gilt `docs/SPEC.md` v4.0.
+**Stand:** 2026-12-07 · **Rev. 10:** `D-79`…`D-85` und Erratum `E-54` auf HEAD `55e121e26` (finale Bereinigung offener Fragen, Korrektur von `SPEC` §6.9, `MFW5`, Windows `DirSyncStatus`, Rückbau SSI/Observer) · **Rev. 9:** `D-66`…`D-77` und Erratum `E-50` auf HEAD `ad9f3cd99` (vertikale Verschmelzung, Herleitung `docs/architektur-neuentscheidung-2026-12-05.md`) · **Basis Rev. 8:** Branch `mvcc/wp-03b-registration`, HEAD `b739c6ab0` (Rev. 8: `D-46`…`D-64`, Erratum `E-46`; Nachtrag `D-65`/`E-47` auf `ce8ccd9e7`); Rev. 7 auf `ffd75a6b0`, Rev. 6 auf `7e17f1b58` · **Rolle:** Principal Rust Engineer · **Geltung:** normativ (Rang 2 nach `docs/SPEC.md` MSA v4.2); bei Widerspruch gilt `docs/SPEC.md` v4.2.
 
 > **Verifikationsgrenze (unverändert ehrlich).** Für die vorherige Basis (`a4dfa1e79`) wurden der Klon statisch gelesen (`grep`, `sed`, Typdefinitionen) und `python3 tools/erasure_gates.py` ausgeführt. Für **Rev. 6 (`D-34` / Erratum `E-34`) am `HEAD 7e17f1b58`** wurden zusätzlich `python3 tools/erasure_gates.py` (605 Dateien, 0 Verstöße, 28 Altlasten) sowie gezielte `cargo test`-Läufe der Löschkette ausgeführt (`contextra-store --lib erasure::` 14/14 PASS, `contextra-store --test core erasure_` 12/12 PASS, `contextra-engine --lib erasure::` 1/1 PASS, `contextra-engine --test tx_recovery_and_erasure` 6/6 PASS, `contextra --test deletion_e2e` 2/3 mit reproduziertem 60s-Timeout `K-51` in `test_tdel_1_canary_bytes_erased_after_erase_purged`). Ein vollständiger `--workspace`-Lauf steht für die R0-Pakete weiterhin aus. Jede Aussage trägt deshalb eine Evidenzklasse:
 > **✔ Code** am Klon gelesen · **✔ Lauf** ausgeführt · **◆ Entscheidung** Festlegung ohne Messbedarf · **▷ Abnahme** Entscheidung steht, ein Lauf bestätigt nur die Abnahmekriterien.
@@ -8,7 +8,7 @@
 
 **Namensraum.** `D-xx` bezeichnet ausschließlich Einträge dieses Registers; es ist **nicht** das `D-06` aus der Konzeptquelle (SPEC ADR A „revidiert D-06“) und nicht `V-D6` des Vectors.
 
-**Leseregel.** §1 = D-01…D-26, §1b = D-27…D-37, §1c = D-38…D-45, §1d = D-46…D-65, §1f = D-66…D-77 (Rev. 9), §1e = Wortlaut aller Errata. §2 = Prüfaufträge PA-xx mit Ergebnis. §3 = Korrekturen an den Eingangsdokumenten. §4 = Verweis auf den Umsetzungsplan.
+**Leseregel.** §1 = D-01…D-26, §1b = D-27…D-37, §1c = D-38…D-45, §1d = D-46…D-65, §1f = D-66…D-78 (Rev. 9), §1g = D-79…D-85 (Rev. 10), §1e = Wortlaut aller Errata. §2 = Prüfaufträge PA-xx mit Ergebnis. §3 = Korrekturen an den Eingangsdokumenten. §4 = Verweis auf den Umsetzungsplan.
 
 ---
 
@@ -78,7 +78,7 @@ Für jede Hypothese ist die Folge **unabhängig vom Diagnoseergebnis** festgeleg
 **Entscheidung.** `crc32fast`, **CRC-32 IEEE**, Blake3 für Vollintegrität. Die Store-Spec sprach noch von CRC32C über `crc32c`: Die Crate steht **nicht** in `Cargo.lock` (0 Treffer), der gesamte Store nutzt `crc32fast` (WAL, Manifest, SSTable, Erasure-Journal). Doku wird korrigiert, kein Formatwechsel. Ein Wechsel auf CRC32C wäre ein Formatbruch ohne Nutzen und ist ausgeschlossen.
 
 ### D-10 Windows (E-16, Vector §7.3) ◆ ✔ Code
-**Status (Rev. 8):** **PRÄZISIERT durch `D-57`** — Windows ist Tier 1; `DirSyncUnavailable` und Health `dir_sync: Unproven` bleiben.
+**Status (Rev. 8):** **PRÄZISIERT durch `D-57`** — Windows ist Tier 1; `DirSyncUnavailable` und Health `dir_sync: Unproven` bleiben. **Status (Rev. 10):** **PRÄZISIERT durch `D-84`** (`Result<DirSyncStatus>` statt Self-Poisoning).
 
 
 **Entscheidung.** Windows ist **Tier 2**. Verzeichnis-Sync ist nicht verlässlich verfügbar ⇒ `DurabilityError::DirSyncUnavailable` (**existiert im Code noch nicht**, `grep` 0 Treffer ⇒ Arbeitspaket V2/S1). Der Store läuft im Profil *Standard* mit dokumentiertem Abstrich; *Regulated* **verweigert den Start** (`ErasureProfile::Regulated` + Windows ⇒ `Err`). Vector meldet den Fehler typisiert, statt ihn zu verschlucken.
@@ -152,16 +152,16 @@ Für jede Hypothese ist die Folge **unabhängig vom Diagnoseergebnis** festgeleg
 ### D-24 Stufe 2 für *Regulated* vorziehen (K-61) ◆
 **Status (Rev. 6 / MSA v3.2):** **SUPERSEDED durch D-34** (kein `Regulated`-Profil, keine Stufe-2-Pflicht).
 
-**Entscheidung.** E9 bleibt für *Standard* opt-in, wird für *Regulated* aber Pflicht und liegt vor dessen Auslieferung. Begründung: ohne Krypto-Löschung gibt es für Klartext-Medien keine belastbare Aussage jenseits des Dateisystems. Empfehlung an den Produkt-Owner: *Regulated* ohne verschlüsselte Medien startet nicht. **Freigabe durch den Owner steht aus.**
+**Entscheidung.** E9 bleibt für *Standard* opt-in, wird für *Regulated* aber Pflicht und liegt vor dessen Auslieferung. Begründung: ohne Krypto-Löschung gibt es für Klartext-Medien keine belastbare Aussage jenseits des Dateisystems. Empfehlung an den Produkt-Owner: *Regulated* ohne verschlüsselte Medien startet nicht. **Freigabe durch den Owner steht aus.** *(Gegenstandslos — SUPERSEDED durch `D-34`.)*
 
 ### D-25 Scrub über Port statt Kante `store → durable-fs` (K-61) ◆
 **Status (Rev. 6 / MSA v3.2):** **SUPERSEDED durch D-34** (`MediaScrub`-Port entfällt; `contextra-durable-fs` wird nach `D-27` entfernt).
 
-**Entscheidung (Vorschlag, ändert ADR B nur in der Ausführung).** Neuer Port `MediaScrub` in `ports`; Adapter in `engine`/`contextra` nutzt `durable-fs::scrub`. Reihenfolge je Datei in `PendingDelete`: Eintrag persistieren ⇒ Scrub ⇒ `fsync` ⇒ `remove_file` ⇒ `sync_dir`. Scrub-Fehler ⇒ Eintrag bleibt, Retry; nach `pending_retry_limit` ⇒ `MediaResidue`. Damit entfällt die nach §3.2 Regel 3 eintragspflichtige Kante. **Freigabe durch den Owner steht aus.**
+**Entscheidung (Vorschlag, ändert ADR B nur in der Ausführung).** Neuer Port `MediaScrub` in `ports`; Adapter in `engine`/`contextra` nutzt `durable-fs::scrub`. Reihenfolge je Datei in `PendingDelete`: Eintrag persistieren ⇒ Scrub ⇒ `fsync` ⇒ `remove_file` ⇒ `sync_dir`. Scrub-Fehler ⇒ Eintrag bleibt, Retry; nach `pending_retry_limit` ⇒ `MediaResidue`. Damit entfällt die nach §3.2 Regel 3 eintragspflichtige Kante. **Freigabe durch den Owner steht aus.** *(Gegenstandslos — SUPERSEDED durch `D-34`.)*
 
 ### D-26 Group-Commit hält `commit_mutex` über I/O (WP-2, Option B) ◆ ✔ Lauf
 
-**Status (Rev. 5 / MSA v3.1): ABGESCHLOSSEN.** Option B (`commit_mutex` über `fsync`) wird mit WP-2B Stufe 1 (`Wal::next_wal_seq`) dauerhaft akzeptiert, solange Multi-Writer-Batching auf echtem Blockmedium ≥ 20 Commits/`fsync` liefert (`evidence/2026-12-01-store-commit-durchsatz/` belegt 25,6 Commits/`fsync`). Kein `CommitOrderGate` ohne nachgewiesenen Multi-Writer-Engpass; der Test `commit_tests.rs:391` wird entsprechend seinem realen Verhalten ehrlich umbenannt/bereinigt (`AGENTS.md` Regel 9).
+**Status (Rev. 5 / MSA v3.1): ABGESCHLOSSEN.** Option B (`commit_mutex` über `fsync`) wird mit WP-2B Stufe 1 (`Wal::next_wal_seq`) dauerhaft akzeptiert, solange Multi-Writer-Batching auf echtem Blockmedium ≥ 20 Commits/`fsync` liefert (`evidence/2026-12-01-store-commit-durchsatz/` belegt 25,6 Commits/`fsync`). Kein `CommitOrderGate` ohne nachgewiesenen Multi-Writer-Engpass; der Test `commit_tests.rs:391` wird entsprechend seinem realen Verhalten ehrlich umbenannt/bereinigt (`AGENTS.md` Regel 9). **Status (Rev. 10):** Ab `V3` **SUPERSEDED durch `D-80`** (Einzelschreiber-WAL-Writer-Aktor ohne `commit_mutex`).
 
 **Frage.** Ticket-Gate (Option A) oder Erratum (Option B)?
 **Vorschlag: Option B, befristet** bis INV-SEQ-1 hergestellt ist.
@@ -197,6 +197,7 @@ Rund 4.350 LOC (~67 % von `src/`) ohne Produktionsaufrufer (`deletion_proof/`, `
 `crates/contextra-sys/src/{vault.rs, mlock.rs}` (603 LOC) und `crates/contextra-db/src/volatile_vault.rs` (592 LOC) haben 0 Produktionsaufrufer und werden ersatzlos gelöscht.
 
 ### D-31 Entfernung `LicenseGate` / `FeatureRing` & `WAL_V4_HEADER` (`MFW4`) ◆ ✔ Code
+**Status (Rev. 10):** **PRÄZISIERT durch `D-81`** — neues Format ab `V3` ist `MFW5` (Klartext + verschlüsselt); `MFW4`/`MFW3`/`MFW2` bleiben Read-Only-Legacy.
 `ports/src/license.rs`, `ports/src/plugin.rs`, `PerformanceProfile`, `CollectionProfile`/`DeploymentTier`, `AuthorizedRing` und `OpenFastGate` (`builder.rs:374-377`) werden entfernt. `DurabilityMode` hat exakt drei Varianten:
 1. `Synced` (Default): unverschlüsselt `WAL_V4_HEADER = *b"MFW4"` (`len:u32le | crc32:u32le | seq_no:u64le | op_type:u8 | tx_id:u64le | ...`, spart 64 B/Eintrag, kein `Wal::last_hmac`/SHA-256) mit `fsync` je Batch; verschlüsselt weiterhin `MFW3` (AES-256-GCM-SIV + HMAC-SHA256). Replay liest `MFW2`, `MFW3`, `MFW4`.
 2. `Buffered`: wie `Synced`, ohne `fsync` pro Commit (`flush()`/`close()` erzwingen `fsync`).
@@ -257,6 +258,7 @@ Entfernt werden:
 - **Gate (R1).** `rrf_fuse_docid` 2×100 ≤ **3 µs**, 2×10k ≤ **600 µs**, 8×10k ≤ **3 ms**; 0 Heap-Allokation im Steady State (Puffer wiederverwendet, `dhat`-Test); Property-Test: Ergebnis unabhängig von Listen-Permutation und identisch zum Referenzmodell.
 
 ### D-40 SSI-Validierung unabhängig von der Commit-Historie (`contextra-mvcc`) ◆ ✔ Code ✔ Evidenz
+**Status (Rev. 10):** Ab `V3` **SUPERSEDED durch `D-83`** (SSI entfällt zugunsten von Dokument-Manifest-FCW).
 - **Befund.** `validate_point_reads` iteriert pro gelesenem Key über **alle** `seq_index`-Buckets (`crates/contextra-mvcc/src/ssi.rs:912`) und ruft pro Key `SequenceLog::changes_since` auf, das das **gesamte** Log linear durchläuft und einen `Vec` alloziert (`ssi.rs:947`, `seq_log.rs:463-483`); `validate_range_reads` scannt pro Präfix alle `committed_writes.keys` einer `AHashMap` (`ssi.rs:982`); jede Validierung alloziert und sortiert die Read-Einträge (`ssi.rs:1044`) und lädt `pruned_through` mit `SeqCst` (`ssi.rs:1041`). Messung: 10 → 100 → 1000 Reads = 0,45 → 6,6 → **97 µs** (superlinear); in Produktion skaliert die Kosten zusätzlich mit der Log-Länge, d. h. Commit-Latenz wächst mit der Datenbankgröße.
 - **Entscheidung.** Präzisiert `mvcc` `WP-03`/`WP-04` verbindlich: `CommittedWrites.exact: BTreeMap<Box<[u8]>, u64>` (geordnet ⇒ Präfixprüfung per `range(prefix..)`+`take_while(starts_with)`, `O(log K + m)`), Coarsened-Präfixe in eigener `BTreeMap<u64, Vec<Box<[u8]>>>` und nur über `range(snapshot_seq + 1..)` geprüft; die optionale `SequenceLog`-Kopplung des Validators (`SequenceLogSsiValidator::with_sequence_log`, `ssi.rs:613`) hat **0 Produktionsaufrufer** (einziger Nutzer: `crates/contextra-mvcc/tests/isolation_tests.rs:638`; Store und Engine konstruieren ohne Log) und wird entfernt — der Test wandert auf `record_commit_keys_with_seq`; `SequenceLog::changes_since` erhält unabhängig davon einen `partition_point`-Index (`O(log N + Treffer)`, `M-10`); `ReadSet.keys`/`prefixes` werden `BTreeMap` (bereits sortiert, keine Per-Validierung-Sortierung); `pruned_through` mit `Acquire`/`Release`.
 - **Gate (R1).** `validate_disjoint/1000` ≤ **30 µs**; neuer Bench `ssi_validation_by_history_len` (16 Reads gegen 1k/100k/1M historische Commits): Verhältnis 1M/1k ≤ **2,0×** und absolut ≤ **4 µs**; Oracle-Proptest (`WP-04`) 0 False Negatives.
@@ -345,11 +347,13 @@ Entfernt werden:
 - **Gate.** RSS 100k × 384 d ≤ 512 MiB ohne Modell; Query-p99 unter Compaction ≤ 2× Leerlauf; ENOSPC-Test.
 
 ### D-56 WAL-Gap-Regel: Torn Tail vs. Korruption ◆
+**Status (Rev. 10):** **PRÄZISIERT durch `D-81`** (3-Wege-Tail-Klassifikation `Torn`/`Ambiguous`/`Corrupt` über `RecoveryPolicy`, Gapless-Invariante `I-WAL-1`).
 - **Befund.** Das WAL kürzt einen ungültigen Rest beim Öffnen (`PA-05`); ob ein ungültiger Frame mitten im Log von einem Torn Tail unterschieden wird, ist nicht spezifiziert.
 - **Entscheidung.** Erster ungültiger Frame an Offset *o*: folgt danach ein gültiger Frame mit lückenlos anschließender `seq_no`, ist es Korruption (fail-stop, `WalCorruption { segment, offset }`, keine Kürzung); sonst Torn Tail (abschneiden). Batches werden strikt seriell geschrieben und gesynct (Lethe §4.9).
 - **Gate.** Fault-Tests „Bitflip mitten im Segment“ (fail-stop) und „abgeschnittenes Ende“ (Kürzung, kein Datenverlust bestätigter Commits).
 
 ### D-57 Plattformen Tier 1, Dateisystem-Klassen, CI-Matrix (präzisiert `D-10`) ◆
+**Status (Rev. 10):** **PRÄZISIERT durch `D-84`** (`sync_dir` liefert `Result<DirSyncStatus>` statt Self-Poisoning auf Windows).
 - **Befund.** CI läuft nur auf `ubuntu-latest`; Windows war „Tier 2“; Netz- und Cloud-Sync-Ordner (OneDrive) sind in Unternehmen der Normalfall für Nutzerordner und zerstören Sperr- und Sync-Annahmen; Windows kann gemappte Dateien nicht löschen, `D-42` mappt aber SSTables.
 - **Entscheidung.** Tier 1: Linux, macOS, Windows 10 22H2+/11 (Plattform-Spezifikation PLAT-1). `FsClass` in `contextra-sys`; Netzlaufwerke, FUSE, Cloud-Sync, exFAT/FAT ⇒ `UnsupportedFilesystem`. Windows-Rename über `MoveFileExW(… | MOVEFILE_WRITE_THROUGH)`, `sync_dir` bleibt `DirSyncUnavailable`, Health `dir_sync: Unproven` (PLAT-2/3). Gemappte Dateien werden erst nach Drop des letzten Halters gelöscht; mit lebender Map gilt eine Datei als `Pending` (PLAT-5). Die Bibliothek errät keine Pfade (PLAT-7).
 - **Gate.** CI-Matrix drei OS je PR; `E2E-0` auf drei OS; Test „Löschen unter lebender Map“ auf Windows.
@@ -444,14 +448,14 @@ Grundlage: Algorithmen-Übersicht des Systems (Stand HEAD und Archiv) vom 03.12.
 | Speicher | Durable-FS-Journal, Scrubbing, Health-State-Machine | Nein (Teile in `sys`) | `D-27`; Health als `doctor` (`docs/SPEC.md` §9.4) |
 | Speicher | LSM, MemTable XXH3, Bloom (SST- und Blockebene), WAL, Orphan-Scanner | Kern | `D-41`, `D-42` |
 | Speicher | Merge-Operatoren | Kern | nur soweit von Text-Postings genutzt |
-| MVCC | SSI mit ReadSet, Sequence-Log | Kern | `D-40` |
+| MVCC | SSI mit ReadSet, Sequence-Log | Nein (ab `V3`, `D-83`) | ersetzt durch Snapshot-Isolation + Dokument-Manifest-FCW |
 | MVCC | 2PC/Intent-Log/kompensierende Aktionen über Indizes | **Verwerfen (Rev. 9, `D-67`)** | ersetzt durch einen Batch-Commit mit abgeleiteten Sichten; Kompensation löschte statt wiederherzustellen (`A-07`) |
 | Checkpoint | Hardlink-Cloner, Time-Travel-Restore, Orphan-Bereinigung | Kern | `S-07` |
 | Checkpoint | RAII-`CheckpointGuard` | Nein | Agentenmuster |
 | Sandbox | WASM Fuel-Budgeting | Nein | kein Code-Ausführungsziel |
 | Ingest | Strukturbewusstes Chunking, Export/Import | Kern | `D-50`; Export/Import bleibt Werkzeug für Migration |
 | Inferenz | Candle/GGUF in-process | Nein (nach 1.0) | `D-46` |
-| Inferenz | ONNX mit Session-Pooling, Cross-Encoder | Feature `onnx` | `D-48` |
+| Inferenz | ONNX mit Session-Pooling, Cross-Encoder | Nein (entfernt `E-52`, `D-85`) | `contextra-infer-onnx` entfernt; erst nach 1.0 per §3.3 |
 | Inferenz | Ollama/OpenAI-REST mit Circuit-Breaker | Kern (`contextra-infer-http`) | `D-48` |
 | Schnittstellen | MCP Stdio | Kern | als Unterbefehl `contextra mcp` |
 | Schnittstellen | Python-Bindings | Nach 1.0 | nach API-Freeze, mit Tests und Wheels für drei OS |
@@ -460,12 +464,11 @@ Grundlage: Algorithmen-Übersicht des Systems (Stand HEAD und Archiv) vom 03.12.
 
 ### D-65 Lokale Oberfläche `contextra-gui` ◆ ✔ Code ✔ Lauf
 - **Befund.** Betrieb, Prüfung und Löschung haben keine Oberfläche. Die Vorlage (GUI-Spezifikation vom 2026-12-03) setzt `contextra-cli` voraus; das Crate existierte nicht. `eframe` 0.33.3 (`glow`) kompiliert mit 1.89.0.
-- **Entscheidung.** (E3) egui/`eframe`, **vorläufig**; P12 (Tauri bei Installer-/Auto-Update-Bedarf) bleibt offen. (E4) Bibliothek, gestartet über `contextra gui` hinter Feature `gui`; kein zweites Binary (`D-48`). (E5) UI-freie Schicht zunächst als Modul `api`. (E2) Die GUI hält für `G.1`/`G.2` die Verzeichnissperre selbst. (E6) Plan-Bindung durch erneuten Dry-Run im Worker; Lücke dokumentiert. Kanäle: `tokio::sync::mpsc` statt `std::sync::mpsc`, weil blockierendes `recv` die `current_thread`-Laufzeit samt Hintergrund-Tasks anhielte. Mandant fest `TenantId(1)` (`D-37`).
-- **Offen.** (E1) Steuerung durch Agenten: nicht beschlossen, kein Code; Konflikt: Der MCP-Server kann die Datenbank nicht öffnen, solange die GUI sie hält. (E7) Lizenz- und Advisory-Befunde von `cargo deny --all-features` (siehe `docs/SPEC.md` §8.10). (V11) `ErasePlanSummary::docs` ist bei Collection-Zielen 0; Dialog und Plan-Bindung brauchen eine echte Zahl aus der Engine.
-- **Befund Löschen.** `EraseTarget::Document` löst nur den Basisschlüssel auf (`crates/contextra-engine/src/erasure/api.rs:93-133`). Bis `D-49` (`F0.3`) sind `delete` und `erase` für Einzeldokumente in der GUI gesperrt.
-- **`E7` Optionen (unentschieden).** (a) begründete Ausnahmen in `deny.toml` für `BSL-1.0`, `OFL-1.1`, `Ubuntu-font-1.0`, `RUSTSEC-2026-0192`; widerspricht P5 und braucht ein Erratum. (b) anderes Framework. (c) GUI zurückstellen.
-- **Befristete Ausnahme.** `contextra-gui` und `contextra-cli` sind ohne Benchmark und CI auf drei OS aufgenommen (`docs/SPEC.md` §3.3); nachzuholen mit `G.1`.
-- **Stand.** `G.0`: Grundgerüst mit Platzhaltern. Kein Fenster gestartet, Windows und macOS ungeprüft, kein Workspace-Gesamtlauf.
+- **Entscheidung (finalisiert durch `D-85`).** (E3) `egui`/`eframe` endgültig bestätigt; `P12` (Tauri) verworfen. (E4) Bibliothek, gestartet über `contextra gui` hinter Feature `gui` (Default aus); kein zweites Binary (`D-48`). (E5) UI-freie Schicht zunächst als Modul `api`. (E2) Die GUI hält für `G.1`/`G.2` den exklusiven `DirLock` selbst (kein IPC-Multiplexer in 1.0). (E6) Plan-Bindung durch erneuten Dry-Run im Worker; Lücke dokumentiert. Kanäle: `tokio::sync::mpsc` statt `std::sync::mpsc`, weil blockierendes `recv` die `current_thread`-Laufzeit samt Hintergrund-Tasks anhielte. Mandant fest `TenantId(1)` (`D-37`).
+- **Final gelöst (`D-85`).** (E1 / `G.3`) Steuerung durch Agenten: endgültig verworfen (Agenten nutzen `contextra mcp`, Menschen CLI/GUI). (E7) `cargo deny --all-features` ist mit `eframe` 0.33.3 rot (`RUSTSEC-2026-0192` in `ttf-parser 0.25.1` sowie `BSL-1.0`, `OFL-1.1`, `Ubuntu-font-1.0`). Entscheidung: **0 Advisory-Ausnahmen in `deny.toml` (`P5`/`R-7`)**; `contextra-gui` ist **nicht Teil von 1.0** und wird erst nach 1.0 mit einer Advisory-freien `eframe`/Font-Backend-Version freigegeben. (V11) `ErasePlanSummary::docs` ist bei Collection-Zielen 0 und wird in `G.2` aus der Engine geliefert.
+- **Befund Löschen.** `EraseTarget::Document` löst nur den Basisschlüssel auf (`crates/contextra-engine/src/erasure/api.rs:93-133`). Bis `V3` (`D-67`/`D-49`) sind `delete` und `erase` für Einzeldokumente in der GUI gesperrt.
+- **Befristete Ausnahme.** `contextra-gui` und `contextra-cli` sind ohne Benchmark und CI auf drei OS aufgenommen (`docs/SPEC.md` §3.3); für `contextra-cli` nachzuholen in `F0.4`/`F0.5`, für `contextra-gui` nach 1.0 (`G.1`).
+- **Stand.** `G.0`: Grundgerüst mit Platzhaltern. Kein Fenster gestartet, Windows und macOS ungeprüft.
 - **Gate.** `GUI-A1`…`GUI-A4` (`docs/SPEC.md` §10.4).
 
 ## 1f. Rev. 9 — Vertikale Verschmelzung (`D-66` … `D-77`, Erratum `E-50`)
@@ -473,16 +476,19 @@ Grundlage: Algorithmen-Übersicht des Systems (Stand HEAD und Archiv) vom 03.12.
 **Evidenzbasis.** Statische Code-Lektüre am HEAD `ad9f3cd99` sowie eine unabhängige Zweitanalyse, deren Befunde nur nach eigener Nachprüfung an der Zeile übernommen wurden. **Kein** Build, Test oder Benchmark für Rev. 9. Befund-IDs `A-01`…`A-20` und die Begründung je Entscheidung: `docs/architektur-neuentscheidung-2026-12-05.md`. Rev. 9 ist eine Neuentscheidung im Auftrag des Nutzers ohne Bindung an frühere Festlegungen. Wo sie einer älteren Entscheidung widerspricht, gilt Rev. 9; die alte Entscheidung trägt einen Rev.-9-Vermerk.
 
 ### D-66 Eine Sequenzdomäne `CommitSeq` ◆ ✔ Code
+**Status (Rev. 10):** **PRÄZISIERT durch `D-79`** (`CommitSeq` ohne `From<u64>`/`From<TxId>`, gelocktes `SnapshotRegistry::pin_current`).
 - **Befund.** HNSW stempelt Sichtbarkeit mit der Engine-`TxId` (`crates/contextra-vector/src/hnsw/vector_index_impl.rs:289-307`), der Store vergibt Sequenzen je Operation (`crates/contextra-store/src/lsm/ops/write.rs:597-598`), Abfragen pinnen die Store-Sequenz (`crates/contextra-engine/src/collection/crud/read.rs:30-31`). Nach jedem Neustart tragen alle Vektoren dieselbe Sequenz (`crates/contextra-engine/src/collection/mod.rs:585-609`).
 - **Entscheidung.** Typ `CommitSeq(u64)` in `contextra-types`; der Store vergibt **eine** `CommitSeq` je Commit-Batch. `TxId` ist reine Puffer-Identität ohne Umwandlung in `CommitSeq`. Alle Sichtbarkeitsprüfungen nehmen `CommitSeq`; Lese-APIs ohne Sequenz entfallen; Zeitbezüge (`as_of`, TTL) laufen über einen Zeit→Sequenz-Index des Stores.
 - **Gate.** T-1 (Property: jedes Signal liefert zu jedem `s` exakt die Modellmenge), T-3 (Snapshot über Neustart), T-15 (Zeitreise/TTL); kein `u64::MAX` im Query-Pfad (Arch-Gate).
 
 ### D-67 Ein Commit = ein WAL-Batch = ein `fsync`; Indizes sind abgeleitete Sichten ◆ ✔ Code
+**Status (Rev. 10):** **PRÄZISIERT durch `D-79`…`D-82`** (Slot-Vergabe erst in Schritt 2, Store-eigener WAL-Writer-Aktor → Applier-Task, `MFW5`, Rückbau `WalObserver`).
 - **Befund.** Vier durable Commits je Transaktion, fünf mit Text (`crates/contextra-engine/src/transaction/db_transaction_commit.rs:224-385`, `crates/contextra-text/src/inverted/index_struct.rs:768-771`); Kompensation löscht statt wiederherzustellen (`crates/contextra-engine/src/transaction/compensating_actions.rs:255-330`); `CompensateGraphAction` unerreichbar (`db_transaction_commit.rs:336-348`); verschluckte Marker-Fehler (`:285-296,357-391`); fester Mandant 1 (`:318-323`); committete Intents nie gelöscht.
 - **Entscheidung.** Validierung vor dem Append; typisierter Batch-Frame (`PutRecord`, `PutVector`, `Retire`, `PutManifest`, `KvPut`, `KvDelete`) mit einem `fsync` (Group-Commit bleibt); danach Anwendung auf MemTable und RAM-Sichten unter der Batch-`CommitSeq`, erst dann Publikation von `visible_seq`. Recovery = Replay ab dem kleinsten persistierten `applied_seq`; eine defekte Sicht wird neu aufgebaut, nie durch Löschen „kompensiert“. Rückbau von `CommitIntent`, `CommitLedger`, allen `Compensate*Action`, Intent-Recovery und Altwert-Lesezugriffen; Migration löscht vorhandene Intent-Keys.
 - **Gate.** B-1: höchstens ein `fsync` je Commit (`strace -c`); T-6 Crash an jedem Absturzpunkt vor/nach Append: Dokument in allen Signalen oder in keinem; T-7a: gescheitertes Update lässt alten Zustand in **allen** Signalen.
 
 ### D-68 Dichte Slots, append-only, eine Sichtbarkeitstabelle ◆ ✔ Code
+**Status (Rev. 10):** **PRÄZISIERT durch `D-79`** (`VisTable` als `OnceLock`-Page-Array ohne `arc-swap`, Initialisierung mit `NEVER = u64::MAX`).
 - **Befund.** Interne IDs sind 64-Bit-Hashes (`crates/contextra-types/src/ids.rs`); Sichtbarkeit wird je Index getrennt geführt (HNSW-`seq_log` mit Vollscan je Kandidat und Kopie je Suche, `crates/contextra-vector/src/hnsw/seq_log.rs:194-211`, `vector_index_impl.rs:346-351`; Text-Tombstones je `(doc, term)`); `compact_seq_log` ohne Produktionsaufrufer.
 - **Entscheidung.** `ChunkSlot(u32)` dicht je Collection, append-only (Update = neuer Slot + `Retire` des alten). Eine Sichtbarkeitstabelle `ins_seq[slot]`, `ret_seq[slot]` je Collection ist die einzige Sichtbarkeitsquelle aller Signale (`O(1)`). `seq_log.rs`, `tbs:`-Keys und `deleted_nodes` entfallen. Renummerierung nur in `compact()` als neue Generation. Externe Identität `(doc_key, chunk_index)`. Ersetzt die Chunk-ID-Regel aus `D-49`. **Slot-Stabilität:** Beim Ersetzen eines Dokuments behalten Chunks mit gleichem `blake3(Text ‖ heading_path)` und gleichem Fingerprint ihren Slot; nur geänderte Chunks erhalten neue Slots, entfallene werden `Retire` (byte-gleiche Kontext-Pakete über Re-Ingests, kein unnötiger HNSW-Einbau).
 - **Gate.** T-11 Differenzialtest gegen naives Modell; T-4 Churn 10⁵ Insert+Delete: RSS beschränkt, `search` bei 10⁶ Retires ≤ 1,2× frisch.
@@ -530,12 +536,12 @@ Grundlage: Algorithmen-Übersicht des Systems (Stand HEAD und Archiv) vom 03.12.
 ### D-77 Crate-Zuschnitt: fünf Crates gehen auf ◆ ✔ Code
 - **Befund.** Nach `D-66`…`D-69` hat eine Zeitbasis (`CommitSeq`) einen Eigentümer, den Store; trotzdem liegen Pins und Konfliktprüfung in `contextra-mvcc` (Nutzer: nur `store` und `engine`), die Lock-Fassade `contextra-sync` (103 Zeilen) dient nur `store` und `mvcc`, die RRF-Gewichte stehen an vier Stellen in zwei Crates (`A-21`), Checkpoints kopieren mit eigener `TxAllocator`-Logik Dateien, die nach `D-69` ohnehin ein Manifest-Eintrag vollständig aufzählt, und `contextra-db` ist seit `D-28` zum Abbau bestimmt. Jede Crate-Grenze kostet hier eine öffentliche API, Konvertierungstypen, ein eigenes Test-Binary und eine Doku-Garnitur, ohne einen Kapselungsgewinn.
 - **Entscheidung.** Ziel-Workspace ohne `contextra-db`, `contextra-mvcc`, `contextra-sync`, `contextra-rank`, `contextra-checkpoint`:
-  - `contextra-mvcc` → `contextra-store/src/txn/` (`TxBuffer`, Pin-Register/Watermark, Konfliktprüfung). SSI wandert nur mit, wenn `PA-24` eine Anomalie ohne SSI belegt; sonst First-Committer-Wins auf dem Dokument-Manifest, SSI-Code wird gelöscht. Paket `V3`.
+  - `contextra-mvcc` → `contextra-store/src/txn/` (`TxBuffer`, `SnapshotRegistry`/Watermark, FCW-Prüfung). `PA-24` ist entschieden (`D-83`): SSI wird in `V3` vollständig gelöscht. Paket `V3`.
   - `contextra-sync` → `contextra-store/src/sync.rs` (Loom-Cfg `contextra_loom`, `E-44`). Paket `V3`.
   - `contextra-checkpoint` → `contextra-store/src/checkpoint/` (Checkpoint = Hardlink-Klon der Dateien eines Manifest-Eintrags + Metadaten; Orphan-Register bleibt; eigener `CheckpointTxAllocator` entfällt). Paket `V4`.
   - `contextra-rank` → `contextra-engine/src/search/fusion/` (eine RRF-Konstante, Fusion über `ChunkSlot`); `ProvenanceRecord` → `contextra-types`. Ungenutzte Module (`M-07`) werden nicht mitgenommen. Paket `V1`.
-  - `contextra-db` → Tests nach `crates/contextra/tests/`, `QueryRewriter` nach `contextra-engine` (`D-28`). Paket `F3.1`.
-  - Bleiben: `crypto` (Schlüsselgrenze, Golden-Vektoren), `sys`/`simd` (Unsafe-Inseln), `vector`/`text`/`graph` (reine RAM-Sichten ohne Store-Abhängigkeit, getrennt testbar), `types`, `ports`, `testkit`, `engine`, `contextra`, `mcp`, `cli`, `gui`, `infer-http`, `infer-onnx`, `ingest`.
+  - `contextra-db` → bereits entfernt (`E-52`); Tests in Git-Historie `ad9f3cd99`.
+  - Bleiben: `crypto` (Schlüsselgrenze, Golden-Vektoren), `sys`/`simd` (Unsafe-Inseln), `vector`/`text`/`graph` (reine RAM-Sichten ohne Store-Abhängigkeit, getrennt testbar), `types`, `ports`, `testkit`, `engine`, `contextra`, `mcp`, `cli`, `gui` (nach 1.0, `D-85`), `infer-http`, `ingest`. (`contextra-infer-onnx` ist endgültig entfernt per `E-52`/`D-85`.)
 - **Regel.** Der Umzug ist verhaltensgleich (Tests ziehen mit), entfernt im selben PR die Workspace-Kante, `capabilities.toml`, `docs/SPEC.md` §3.1 und den Crate-Ordner (Regel 2 sinngemäß). Pläne der aufgehenden Crates stehen ab sofort in der `PLAN.md` der Ziel-Crate; die alte `PLAN.md` ist ein Verweis.
 - **Gate.** `./scripts/verify.sh --workspace`; `tests/arch` kennt die Crates nicht mehr; Zahl der Test-Binaries sinkt.
 
@@ -543,7 +549,65 @@ Grundlage: Algorithmen-Übersicht des Systems (Stand HEAD und Archiv) vom 03.12.
 - **Befund.** `validate_and_register` (`crates/contextra-mvcc/src/ssi.rs:461-479`) und `validate_and_record` (`ssi.rs:763-779`) lösten bei vollem Register kein Coarsening aus, sodass ein langlebiger Leser (der `prune_through` festhält) das Register bis `max_tracked_keys` wachsen ließ und nachfolgende Transaktionen fail-closed (`commit key capacity limit reached`) blockierte (`m7_full_register_does_not_reject_disjoint_transactions` war `#[ignore]`). Zudem wandelte `CommittedWrites::coarsen_to` (`committed.rs:213-219`) bei Einzel-Key-Commits zunächst alle exakten Buckets bis hin zum neuesten Commit in grobe Buckets um, bevor alte grobe Buckets zusammengeführt wurden.
 - **Entscheidung.** Alle Schreibpfade (`record_commit_key*`, `validate_and_record`, `validate_and_register` + `Registration::confirm`) begrenzen `CommittedWrites` ab 80 % Auslastung auf das Ziel 60 % (`coarsen_to_before`). Dabei werden bereits vergröberte Alt-Buckets bevorzugt zusammengeführt, bevor die ältesten exakten Buckets vergröbert werden; noch nicht bestätigte vorläufige Registrierungen (`seq >= lo`) bleiben bis `confirm()` exakt rücknehmbar.
 - **Verfügbarkeits-Kompromiss.** Ältere Commits werden konservativ auf höchstens `PREFIXES_PER_BUCKET = 2` gemeinsame LCP-Präfixe (im Extremfall `""`) verdichtet. Das garantiert **0 % False Negatives** (kein Write-Skew rutscht durch), kann jedoch für sehr alte Snapshots (`snapshot_seq < coarsened_seq_hi`) konservative False-Positive-Konflikte erzeugen. Jüngere, disjunkte Schreiber (`snapshot_seq >= coarsened_seq_hi`) behalten exakte Auflösung im jüngsten Fenster und werden bei `max_tracked_keys >= 4` nicht durch das Kapazitätslimit fail-closed abgewiesen. Das harte Fail-Closed-Limit in `validate_internal` bleibt als letzter Schutz bestehen (z. B. `max_tracked_keys <= 2` oder temporär während eines einzelnen übergroßen unbestätigten Batches).
-- **Gate.** `m7_full_register_does_not_reject_disjoint_transactions` aktiv und grün; Proptest + 1-Mio.-Commit-Test mit langlebigem Snapshot (`tests/ssi_coarsening_proptest.rs`); Loom-Modelle (`tests/loom_snapshot_registry.rs`, `--cfg contextra_loom`); `./scripts/verify.sh -p contextra-mvcc --nextest`.
+- **Gate.** `m7_full_register_does_not_reject_disjoint_transactions` aktiv und grün; Proptest + 1-Mio.-Commit-Test mit langlebigem Snapshot (`tests/ssi_coarsening_proptest.rs`); Loom-Modelle (`tests/loom_snapshot_registry.rs`, `--cfg contextra_loom`); `./scripts/verify.sh -p contextra-mvcc --nextest`. *(Verifiziert am `HEAD 55e121e26`: `m7_full_register_does_not_reject_disjoint_transactions` 1/1 grün; ab `V3` entfällt SSI per `D-83`.)*
+
+---
+
+## 1g. Rev. 10 — Finale Architektur-, Durability- und Konsistenz-Entscheidungen (`D-79` … `D-85`, Erratum `E-54`)
+
+**Evidenzbasis.** Statische Prüfung aller relevanten Store-/MVCC-/Vector-/CLI-/E2E-Pfade am `HEAD 55e121e26` sowie gezielter Lauf von `m7_full_register_does_not_reject_disjoint_transactions` (1/1 grün). Wo Rev. 10 älteren Festlegungen in `SPEC` §6.9 oder Rev. 5–9 widerspricht, gilt Rev. 10; alle bisher offenen Punkte (`E-1`…`E-7`, `E1`…`E7`, `PA-24`, Windows `DirSyncUnavailable`, `MFW4`/`MFW5`) sind damit endgültig entschieden.
+
+### D-79 Atomare Schritt-2-Vergabe (`CommitSeq` + `ChunkSlot` + FCW), gelocktes `pin_current` und `OnceLock`-`VisTable` ◆ ✔ Code
+- **Befund (K-ARCH-1 / K-ARCH-2).** (1) `SPEC` §6.9 vergab `ChunkSlot`s in Schritt 1 (lock-frei), während `D-70` `HNSW([0, covered)) ∪ Flat([covered, next_slot))` und `D-69` unveränderliche Segmente bis `applied_seq = S` verlangen: überholende oder abgebrochene Writer würden Slots unter `covered` bzw. hinter `S` nachliefern → unsichtbare Dokumente oder nachträgliche Mutation versiegelter Segmente. (2) Ein lock-freies Dekker-`pin()` (`visible.load` → `register` → `gc_horizon.load`) bzw. das heutige ungelockte Laden in `read.rs:34-47` gegen `snapshot.rs:312-430` hat ein TOCTOU-Fenster, in dem GC unter einem aktiven Snapshot Versionen löscht. (3) `arc-swap` für `VisTable` widerspricht `D-15` / `crates/contextra-sync/API.md:7`.
+- **Entscheidung.**
+  1. Schritt 1 (lock-frei) erzeugt nur einen **slot-losen** `PreparedCommit`. Die atomare Prüfung der Dokument-Manifest-`expected_version` (FCW) sowie die Vergabe von `CommitSeq` und dichten, streng monotonen `ChunkSlot(u32)`s erfolgen gemeinsam in Schritt 2 im WAL-Writer-Aktor in exakter WAL-Reihenfolge.
+  2. `CommitSeq(u64)` hat kein `From<u64>` und kein `From<TxId>` (nur `const fn from_wire(u64)` für WAL/Manifest).
+  3. `SnapshotRegistry::pin_current(&visible)` lädt `visible.load(Acquire)` **innerhalb** von `active.lock()` (`parking_lot::Mutex`); `gc_horizon(&visible)` berechnet `min(visible, active.min())` unter demselben Lock (Loom-Modell **L1**).
+  4. `VisTable` nutzt `Box<[OnceLock<Box<VisPage>>; 1024]>` (4096 Slots/Page, bis 4,19 Mio. Slots lock-frei und ohne `arc-swap`/`unsafe`) + `RwLock<Vec<Arc<VisPage>>>`-Overflow; `ins` und `ret` werden zwingend mit privatem Sentinel `NEVER = u64::MAX` initialisiert (nie `0`).
+- **Gate.** Loom-Modell L1 grün; `V1`/`V2`-Gates (`T-1`, `T-4`, `T-11`, `T-18`).
+
+### D-80 Zweistufige Store-eigene Commit-Pipeline (WAL-Writer-Aktor → Applier-Task) und `FlushBarrier` ◆ ✔ Code
+- **Befund (K-ARCH-3).** Heute koordiniert die Aufrufer-Future den Group-Commit-Leader (`lsm/ops/write.rs:1109-1117`) und der Flusher sendet `ack` zurück an den Aufrufer (`wal/flusher.rs`). Ein Future-Abbruch nach dem `fsync` verhindert Anwendung und Publikation. Zudem erzwingt die Zustandsteilung außerhalb des Flushers (`wal/io.rs:639-760`) `truncate_lock`/`truncate_epoch`/`prepare_batch`.
+- **Entscheidung.** Zwei Store-eigene Hintergrund-Tasks ersetzen den Aufrufer-Leader (`D-26` Option B entfällt ab `V3`):
+  1. **WAL-Writer-Aktor** (besitzt Datei, `next_commit_seq`, Collection-`next_slot`, Manifest-Versionstabelle, `prev_tag`): zieht wartende `CommitRequest`s aus beschränktem Kanal (Group-Commit ohne Leerlauf-Timer, `D-04`), prüft FCW, vergibt `CommitSeq` + `ChunkSlot`s, kodiert `MFW5`-Frames, schreibt + `fsync`t den gesammelten Puffer in **einem** `spawn_blocking`-Aufruf und übergibt `Arc<DurableBatch>` in Sequenzreihenfolge an den Applier-Kanal.
+  2. **Applier-Task** (alleiniger Schreiber auf MemTable, `VisTable`, Vektor-Tail, Text-RAM-Segment, Filter-/ACL-/Taint-Bitmaps): wendet rein und synchron an → `visible_seq.store(seq, Release)` → `watch::Sender<CommitSeq>`.
+  - `FlushBarrier` läuft durch dieselbe Pipeline (`WAL-Rotate(S) → FreezeAt(S)`).
+  - Bei `write`/`fsync`- oder unerwartetem `apply`-Fehler wird das Handle irreversibel vergiftet (kein Weiterpublizieren, kein kompensierendes Löschen).
+  - `commit_mutex`, `pending_commit_queue`, `LeaderCancelGuard`, `SingleCommitGuard`, `truncate_lock`, `truncate_epoch`, `TruncateGuard` und `prepare_batch` entfallen ersatzlos.
+- **Gate.** Loom-Modelle L2/L3 grün; Crash-/Cancel-Tests in `V3` (`T-6`, `T-7a`).
+
+### D-81 Einheitliches WAL-Format `MFW5` (Klartext + AEAD-verkettet), 3-Wege-Tail-Klassifikation, `I-WAL-1`, Streaming-Replay und explizite Migration `contextra migrate` ◆ ✔ Code
+- **Befund (K-ARCH-4, E-1, E-2, E-3, E-5).** (1) `wal/v4.rs:1-120` implementiert bereits `MFW4` als per-Op-CRC-32-Format, während `SPEC` §6.3 `MFW4` als „nicht implementiert“ und als Batch-Frame beschreibt und verschlüsselte WALs auf dem alten per-Op-Format `MFW3` belässt. (2) `wal/v4.rs:103-112` klassifiziert jeden ungültigen Schlussframe pauschal als `Torn tail` (A1), und `wal/replay.rs:102-124` fällt bei Fehlern auf einen zweiten Pfad zurück. (3) `wal_flusher_rollback.rs:61-87` prüft am HEAD bereits dichte Sequenzen `1, 2`. (4) Automatische Migration beim `open()` scheitert am 30-s-Timeout (`E7`) und an fehlendem Collection-Feld in `CommitIntent::Pending` (`E6`).
+- **Entscheidung.**
+  1. **Format `MFW5`:** Datei-Header 24 B (`"MFW5" | ver:u8(1) | flags:u8 | rsv:u16 | first_seq:u64le | hdr_crc:u32le | seg_id:u32le`, `flags & 0x01 = FLAG_ENCRYPTED`). Unverschlüsselt: `sync(0xC7F5_A5C7) | len | crc32 | [commit_seq | op_count | ops..] | end(!len)`. Verschlüsselt: `sync | len | nonce[12] | aes_256_gcm_siv([commit_seq | op_count | ops..], aad=[seg_id | frame_offset | prev_tag]) | tag[16] | end(!len)`. Striktes Downgrade-Verbot bei aktivierter Verschlüsselung. `MFW4`/`MFW3`/`MFW2` bleiben Read-Only-Legacy.
+  2. **Gapless-Invariante `I-WAL-1`:** `commit_seq` aufeinanderfolgender Frames im Segment ist strikt `+1`; nach Fehler Poison.
+  3. **Streaming-Replay:** Einziger Replay-Pfad mit 1-MiB-Puffer (`O(MAX_WAL_ENTRY_SIZE)` RAM), Segment-Rotation ab 64 MiB; kein Fallback bei `WalCorruption`.
+  4. **3-Wege-Tail-Klassifikation (`D-56` präzisiert):** `Torn` (EOF, Null-Rest oder `end != !len`) → still kürzen + Zähler; `Ambiguous` (`sync` + volle Länge + `end == !len`, aber CRC/AEAD defekt, kein gültiger lückenloser Folgeframe) → unter `RecoveryPolicy::Quarantine` (Default) Rohbytes nach `wal.quarantine/`, kürzen, zwingend `OpenReport.wal_tail_loss = Some(...)` + Metrik (nie still), unter `RecoveryPolicy::Fail` fail-stop `WalTailAmbiguous` (`contextra wal repair --accept-tail-loss`); `Corrupt` (gültiger lückenloser Folgeframe `commit_seq == expected + 1`) → immer fail-stop `WalCorruption`. Kein `wal.tip`. Im `Buffered`-Modus liefern `Torn` und `Ambiguous` `RecoveredWithLoss`, `Corrupt` bleibt fail-stop. Reparatur nur als Präfix (`contextra wal repair --to-last-valid`).
+  5. **Explizite Migration:** `open()` liefert bei Altbestand `Err(ContextraError::NeedsMigration { from })`. `contextra migrate` legt zuerst einen Checkpoint an, löst offene `Pending`-Intents gestreamt ohne 30-s-Timeout auf, überführt Dokumente in `ChunkSlot`/`r:{slot}`/Manifeste (`t:1:`) in Batches ≤ 4 096 und löscht Intent-Keys.
+- **Gate.** Fault-Tests für `Torn`/`Ambiguous` (`Quarantine` + `Fail`)/`Corrupt`, `MFW5` Klartext+AEAD & Legacy `MFW2`/`3`/`4`, 1-GiB-RSS-Gate (< 64 MiB), Migrationsfixture + Crash-Tests.
+
+### D-82 Ersatzloser Rückbau der `WalObserver`-Maschinerie; `watch<CommitSeq>` statt spekulativem `CommitFeed` ◆ ✔ Code
+- **Befund.** `register_observer` hat 0 Produktionsnutzer außerhalb von `contextra-store` und Tests. `catch_unwind` in `observer.rs:146` ist unter `panic = "abort"` (`release-dist`, `release-abort`) wirkungslos (B1); synchrones `recv_timeout` im Commit-Pfad widerspricht `D-67`.
+- **Entscheidung.** `WalObserver`, `ObserverRegistry`, `AsyncObserverAdapter`, `BoundedObserverWorker` und reine Observer-Tests werden in `V3` ersatzlos gelöscht. Intern genügt `tokio::sync::watch::Sender<CommitSeq>`. Ein spekulativer `CommitFeed` wird in `V3` nicht gebaut; braucht `G.1` (nach 1.0) Live-Updates, erhält es ein Best-Effort-`broadcast`-Signal mit Snapshot-Reload bei `Lagged(n)` (nie `read_committed_since`).
+- **Gate.** `V3`-Build ohne Observer-Symbole.
+
+### D-83 Finale Entscheidung zu `PA-24`: Dokument-Manifest-FCW ersetzt SSI in `V3`; `F1.0` entfällt ◆ ✔ Code ✔ Lauf
+- **Befund.** `cargo test -p contextra-mvcc --locked m7_full_register_does_not_reject_disjoint_transactions` lief am `HEAD 55e121e26` grün (1/1, 0.00 s; `U-02` behoben). Gleichzeitig fordert `D-46` ein eingebettetes RAG-System ohne Cross-Document-SQL-Transaktionen; Dokument-Atomarität (kein Ghost-Chunk bei konkurrierendem `upsert`/`delete`) erfordert lediglich atomare Versionsprüfung je Dokument.
+- **Entscheidung.** `PA-24` wird in `V0` als Belegtest für die Dokument-Anomalie ohne Konfliktprüfung ausgeführt. Ab `V3` wird der allgemeine SSI-Validator (`ssi.rs`, `committed.rs`, Coarsening, `ReadSet`) durch `O(1)` Dokument-Manifest-`expected_version`-FCW im WAL-Writer-Aktor ersetzt und vollständig gelöscht. `F1.0` entfällt; nur `SnapshotRegistry` und `TxBuffer` wandern nach `store/src/txn/` (`D-77`).
+- **Gate.** `PA-24`-Test in `V0`; FCW-Konflikttest in `V3`.
+
+### D-84 Windows Tier 1 `Result<DirSyncStatus>` statt Self-Poisoning (`D-57`, `R-4`) ◆ ✔ Code
+- **Befund (K-ARCH-5).** `D-57` / `D-10` verlangen `sync_dir ⇒ Err(DirSyncUnavailable)` auf Windows, während `flusher.rs:108-120` (`sync_dir_or_poison`) und `durable.rs:167-202` bei jedem `Err` von `sync_dir` den Store irreversibel mit `PoisonCause::FsyncFailed` vergiften.
+- **Entscheidung.** `contextra_sys::sync_dir(path)` gibt `Result<DirSyncStatus>` (`Synced | UnsupportedOnPlatform`) zurück. Windows liefert `Ok(DirSyncStatus::UnsupportedOnPlatform)` zusammen mit `MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)` beim Rename, setzt `Health.dir_sync = Unproven`, vergiftet den Store aber **nicht**. Echte OS-/I/O-Fehler (`Err`) und Fault-Injection vergiften weiterhin zwingend (`INV-FSYNC-1`). `ContextraError::DirSyncUnavailable` wird nur bei expliziter Strikt-Anforderung (`require_proven_dir_sync = true`) zurückgegeben. `vector/persistence/durable.rs` wird in `V4` auf `contextra-sys` konsolidiert (`D-27`).
+- **Gate.** Windows-Test (kein Poison bei `UnsupportedOnPlatform`, Health `Unproven`) + `CrashVfs`-Fehlerpfadtest in `F1.3`.
+
+### D-85 Finale Bereinigung offener Produkt-, GUI-, Verifikations- und Hygiene-Fragen (`onnx`, `D-65`, `-F`-Clippy-Gate, `encryption-at-rest`, `C1`/`B5`/`F-30`/`F6`/`verify.sh`) ◆ ✔ Code
+- **Entscheidung:**
+  1. **`contextra-infer-onnx`:** endgültig entfernt (`E-52`); alle verbliebenen Verweise (`SPEC` §3.1/§4/§7.1/§8.2/§11, `D-64`, `D-77`) gestrichen.
+  2. **GUI (`D-65`):** `E1`/`G.3` (Agentensteuerung) endgültig verworfen; `E2` (exklusiver `DirLock`) und `E3` (`egui`/`eframe`, kein Tauri) bestätigt; `E7` final entschieden als **0 Advisory-Ausnahmen in `deny.toml` (`P5`/`R-7`)** → `contextra-gui` bleibt hinter Feature `gui` (Default aus) und ist erst nach 1.0 mit Advisory-freier `eframe`-Version freigabefähig.
+  3. **Panic-Gate (`R-1`):** Python-Panic-Scanner und `.panic-baseline.json` entfallen zugunsten von `cargo clippy --workspace --lib --bins --locked -- -F clippy::unwrap_used -F clippy::expect_used -F clippy::panic -F clippy::indexing_slicing -F clippy::todo -F clippy::unimplemented -F clippy::unreachable` (`E0453` bei `#[allow(...)]` außerhalb `#[cfg(test)]`).
+  4. **`encryption-at-rest` (`F5`):** Leeres Feature in `crates/contextra-store/Cargo.toml:22` und `Cargo.toml:123` entfernen, damit alle 8 verschlüsselten WAL-Testmodule immer laufen.
+  5. **Hygiene-Fixes (`E-9`/`E-10`):** `purge_lsm.rs:819-820` auf `next_batch` umstellen (`C1`), `compute_pool.rs:72-90` falschen `// SAFETY:` entfernen und Panic als `Err` über `TaskHandle` zurückgeben (`B5`), `io_seam.rs:122` `n > data.len()` als `Err` behandeln (`Audit F-30`), `wal/mod.rs:144-203` Loom-Mock-`permissions()` bereinigen (`F6`); `verify.sh` gibt `<promise>COMPLETE</promise>` nur aus, wenn alle Pflicht-Gates des Pakets (inkl. `--fault`/`test-hooks` bei Store, `K-031`) grün sind.
 
 ---
 
@@ -581,6 +645,8 @@ Grundlage: Algorithmen-Übersicht des Systems (Stand HEAD und Archiv) vom 03.12.
 
 **Erratum `E-53` (2026-12-05, Basis `HEAD cc648ddad`) — Semantik von `SUPERSEDES`:** Wortlaut in `docs/SPEC.md` §8.7 und Anhang A. Ersetzung ist Korpus-Eigenschaft unter `seq` und wirkt vor dem Top-k; Löschen der Quelle belebt das Ziel nicht; Sichtrechte der Quelle zählen nicht, die Mandantengrenze schon.
 
+**Erratum `E-54` (2026-12-07, Basis `HEAD 55e121e26`) — MSA v4.2 / Rev. 10, finale Architektur-, Durability- und Konsistenz-Entscheidungen (`D-79`…`D-85`):** Wortlaut und vollständige Belegliste in `docs/SPEC.md` Anhang A. Verifikation: `cargo test -p contextra-mvcc --locked m7_full_register_does_not_reject_disjoint_transactions` grün (1/1, 0.00 s); übrige Belege direkt am `HEAD 55e121e26` gelesen.
+
 ## 2. Prüfaufträge (PA) – Ergebnisse
 
 Legende: ✔ Code (gelesen) · ✔ Lauf (ausgeführt) · ▷ Lauf nötig (Konsequenz ist festgelegt).
@@ -591,22 +657,22 @@ Legende: ✔ Code (gelesen) · ✔ Lauf (ausgeführt) · ▷ Lauf nötig (Konseq
 | PA-02 | Test `manifest_rollover_keeps_wal_hwm_and_dead_sstables` (`manifest/tests.rs:134`) und `wal_hwm`-Roundtrip (`:60`) **existieren** | ✔ Code / ▷ grün | F1 erledigt, sobald grün |
 | PA-03 | `store/tests/loom_catalog_publish.rs` modelliert Flush, Compaction **und Rollover**, prüft aber nur ein **Modell** (B6) | ✔ Code | F2 für das Modell erledigt; Echtcode-Nachweis über D-02 |
 | PA-04 | `rollover.rs`: `rename_attempted` ⇒ Poison bei jedem Fehler ab `rename` (inkl. `sync_dir`, Reopen) | ✔ Code | **F4 erledigt** |
-| PA-05 | `wal/mod.rs:850` kürzt Torn-Tail beim Öffnen (`wal.truncate`) | ✔ Code | **F5 erledigt** |
+| PA-05 | `wal/mod.rs:850` kürzt Torn-Tail beim Öffnen (`wal.truncate`) | ✔ Code | **F5 erledigt; in `V3` durch `D-81` (3-Wege-Klassifikation) präzisiert** |
 | PA-06 | `manifest/core.rs:75,94,263`: leere Datei ⇒ leer; < 5 Byte nur Magic-Präfix ⇒ Neu-Init; Nicht-Präfix ⇒ Fehler | ✔ Code | **F6 erledigt**; Test „1–4 Byte“ ergänzen |
 | PA-07 | `compaction.rs:203` `manifest.append_batch` **vor** `sstables.write()` (`:208`) | ✔ Code | **F9 erledigt** (außerhalb) |
 | PA-08 | `VfsFile` hat `read_at`, `write_at`, `append`, `set_len`, `len`, `sync_data`, `sync_all` | ✔ Code | Port unverändert; Fehlendes nur additiv |
-| PA-09 | Produktives `tokio::fs`: `wal/mod.rs:66` (Shim), `lsm/engine.rs:403,468,484`, `scanner/wal.rs:71,92`, `scanner/sstable.rs:80,148` (`fsync.rs:43` Test, `io_seam.rs` Kommentar) | ✔ Code | **WP-S1 offen**, Zeilenliste präzisiert |
+| PA-09 | Produktives `tokio::fs`: `wal/mod.rs:66` (Shim), `lsm/engine.rs:403,468,484`, `scanner/wal.rs:71,92`, `scanner/sstable.rs:80,148` (`fsync.rs:43` Test, `io_seam.rs` Kommentar) | ✔ Code | **mit WAL-Writer-Aktor/`StoreIo` in `V3` erledigt** |
 | PA-10/11/12/13/18 | wie SPEC Anhang C | ✔ Code | unverändert |
 | PA-14 | siehe D-20 | ✔ Code | Pflichttest ergänzen |
 | PA-15 | Nur 2 Dateien der Engine referenzieren `TenantScopedStorage` | ✔ Code (indiz) | **Annahme B:** Pfade nachziehen, Test je Pfad (WP-E) |
 | PA-16 | siehe D-18 | ✔ Code | Feld bleibt |
 | PA-17 | siehe D-19 | ✔ Code | Migration |
-| PA-19 | Build/Test/Clippy/Deny + 3 `#[ignore]` | ▷ | Baseline nicht bestätigt |
+| PA-19 | Build/Test/Clippy/Deny + 3 `#[ignore]` | ▷ | **ersetzt durch `-F`-Clippy-Integritätsgate (`D-85`)** |
 | PA-20 | siehe D-17 | ✔ Code | Regel präzisiert |
 | PA-21 | `python3 tools/erasure_gates.py`: **487 Dateien, 1 Verstoß, 29 Altlasten**; Verstoß: `crates/contextra-crypto/src/dek.rs` hat Baseline-Eintrag `G-2 … 1`, aber 0 Funde | ✔ Lauf | **Baseline senken** (Eintrag streichen, nie erhöhen); bis dahin ist das Gate rot |
 | PA-23 | Re-Verifikation nach Pull auf `b6c2716` (29.11.2026): K-33 (`mod.rs:394`, `recovery.rs:288`), K-45 (`driver.rs:175`), K-46 (`driver.rs:127,335,339`), K-49 (`driver.rs:106–113`) bestätigt; A-4 im Kernel implementiert (`mod.rs:313,1187`); `erasure_gates.py` ⇒ 495 Dateien, 0 Verstöße, 28 Altlasten (PA-21 erledigt) | ✔ Code, ✔ Lauf | SPEC Rev. 4; K-61…K-64; Nichts wurde mit `cargo` gebaut oder getestet |
 | PA-22 | `TST-STORE-SST-3`, `TST-VEC-CB-1`, `TST-MCP-CUR-1`, `TST-STORE-LOCK-1` | ▷ | rot ⇒ WP in §9 ergänzen |
-| PA-24 | Braucht die Engine nach `D-67`/`D-68` noch SSI, oder genügt Snapshot-Isolation mit First-Committer-Wins auf dem Dokument-Manifest? | ◆ offen | Kriterium: Test in `V0`, der ohne SSI eine Anomalie auf Dokumentebene zeigt; sonst SSI löschen. Bis zur Klärung ruht `F1.0` (`D-77`) |
+| PA-24 | Braucht die Engine nach `D-67`/`D-68` noch SSI, oder genügt Snapshot-Isolation mit First-Committer-Wins auf dem Dokument-Manifest? | ◆ entschieden (`D-83`) | `PA-24`-Test in `V0` belegt Ghost-Chunk-Anomalie ohne Konfliktprüfung; in `V3` ersetzt `O(1)` Dokument-Manifest-FCW das SSI-Modul vollständig, SSI wird gelöscht, `F1.0` entfällt |
 
 ---
 
@@ -624,6 +690,16 @@ Legende: ✔ Code (gelesen) · ✔ Lauf (ausgeführt) · ▷ Lauf nötig (Konseq
 | W-8 | SPEC E-16 und E-22 mit `[?]` | D-10, D-11 |
 | W-9 | `DirSyncUnavailable` als Entscheidung geführt, im Code nicht vorhanden | D-10, Arbeitspaket V2 |
 | W-10 | PA-21: Baseline `dek.rs` veraltet, Gate rot | PA-21, E-37 |
+| W-11 | `SPEC` §6.9 Slot-Vergabe in Schritt 1 ↔ `D-70` `HNSW([0, covered)) ∪ Flat(tail)` & `D-69` unveränderliche Segmente | `D-79` (Slot-Vergabe + FCW erst in Schritt 2) |
+| W-12 | Entwurf `pin()` Dekker-Race / `read.rs` ungelocktes `last_applied_seq` ↔ Snapshot-Treue | `D-79` (`visible.load` in `active.lock()`) |
+| W-13 | Aufrufer-Leader-Abbruch nach `fsync` (`write.rs:1109`) ↔ Abbruchsicherheit | `D-80` (WAL-Writer-Aktor → Applier-Task) |
+| W-14 | `SPEC` §6.3 „`MFW4` nicht implementiert“ & verschlüsseltes `MFW3` (per-Op) ↔ `wal/v4.rs` (`MFW4`) & Phase-V-Batch-Frame (`D-63`/`D-67`) | `D-81` (`MFW5` Klartext + AEAD-verkettet) |
+| W-15 | `D-57` Windows Tier 1 (`sync_dir ⇒ Err`) ↔ `flusher.rs:108`/`durable.rs:167` Self-Poisoning | `D-84` (`Result<DirSyncStatus>`) |
+| W-16 | Entwurf `VisTable` mit `arc-swap` ↔ `D-15` / `contextra-sync/API.md` | `D-79` (`OnceLock`-Page-Array, `NEVER`-Init) |
+| W-17 | `E-52` entfernt `contextra-infer-onnx` und `contextra-db` ↔ verbliebene Verweise in `SPEC` §3.1/§4/§7.1/§8.2/§11 & `D-64`/`D-77` | `D-85` |
+| W-18 | `D-65` offene Punkte `E1`/`E2`/`E3`/`P12`/`E7`/`G.3` ↔ `P5`/`R-7` (`deny.toml` 0 Advisory-Ausnahmen) | `D-85` (GUI nach 1.0, `E1`/`G.3` verworfen) |
+| W-19 | `SPEC` §5.1 `chunk_ids` & automatische Migration im `open()` ↔ §6.9 `chunk_slots` & `E6`/`E7` | `D-81` (`chunk_slots`, explizites `contextra migrate`) |
+| W-20 | Leeres Feature `encryption-at-rest` schaltet 8 Krypto-Tests ab; Python-Panic-Scanner Blindfleck ↔ `R-1`/`P5` | `D-85` (Feature entfernen + `-F`-Clippy-Gate) |
 
 ---
 
