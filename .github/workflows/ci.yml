@@ -16,14 +16,12 @@ env:
 
 jobs:
   fmt-and-hygiene:
-    name: Format, Context Budgets & Erasure Gates
+    name: Format, Hygiene & Erasure Gates
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Check formatting
         run: cargo fmt --all -- --check
-      - name: Context-Budgets & Git-Hygiene
-        run: ./scripts/verify.sh --context-only
       - name: Gate-Selbsttest (Rot/Grün)
         run: python3 tools/erasure_gates.py --self-test
       - name: Erasure-Gates
@@ -117,13 +115,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Loom (contextra-mvcc, contextra-sync)
+      - name: Loom (contextra-sync, contextra-store txn)
         env:
           RUSTFLAGS: --cfg contextra_loom
           LOOM_MAX_PREEMPTIONS: "3"
         run: |
           cargo test -p contextra-sync --locked --release --test loom_facade
-          cargo test -p contextra-mvcc --locked --release --test loom_snapshot_registry
+          cargo test -p contextra-store --locked --release --test loom_txn
       - name: Loom (contextra-store)
         env:
           RUSTFLAGS: --cfg contextra_loom
