@@ -1,4 +1,4 @@
-//! Reiter „Dokument“ (Grundgerüst, Ausbau in G.1).
+//! Reiter „Dokument“.
 
 use eframe::egui;
 

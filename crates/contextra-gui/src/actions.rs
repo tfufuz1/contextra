@@ -98,6 +98,7 @@ impl Dispatcher {
                 state.hits.clear();
                 state.document = None;
                 state.latest_search = None;
+                state.search_done = false;
                 Vec::new()
             }
             UiAction::Search { query, k } => {
@@ -108,6 +109,7 @@ impl Dispatcher {
                 let limit = SearchLimit::new(k).ok_or(Rejected::LimitOutOfRange)?;
                 let id = self.next_id();
                 state.latest_search = Some(id);
+                state.search_done = false;
                 vec![Command::Search {
                     id,
                     collection,

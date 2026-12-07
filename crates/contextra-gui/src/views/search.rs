@@ -1,4 +1,4 @@
-//! Reiter „Suche“ (Grundgerüst, Ausbau in G.1).
+//! Reiter „Suche“.
 
 use eframe::egui;
 
@@ -26,6 +26,9 @@ pub(super) fn show(
             });
         }
     });
+    if state.search_done && state.hits.is_empty() {
+        ui.label(text::NO_HITS);
+    }
     for hit in &state.hits {
         ui.group(|ui| {
             ui.label(format!(
