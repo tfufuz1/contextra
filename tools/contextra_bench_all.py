@@ -125,7 +125,7 @@ _LAPTOP_PROFILE = dict(
     seeds=4,
     adaptive=True,
     fine_grained=True,
-    bench_granularity="group",
+    bench_granularity="benchmark",
     stress_granularity="run",
     deep_granularity="target",
     prune_deep_targets=True,
@@ -139,7 +139,7 @@ PROFILES = {
                   ladder=[(2_000, 1_000, 128)], stress_runs=1, core_stress_runs=1, stress_fast_build=True,
                   stress_max_threads=4, ignored=False, fuzz=20, fuzz_rss_limit_mb=2048, bench_to=900,
                   loom_preempt=2, loom_to=20, miri_to=20, san_to=20, seeds=2,
-                  adaptive=False, fine_grained=True, bench_granularity="group", stress_granularity="run",
+                  adaptive=False, fine_grained=True, bench_granularity="benchmark", stress_granularity="run",
                   deep_granularity="target", prune_deep_targets=True, swap_thrash_limit=3000,
                   thermal_pause_c=90.0, thermal_resume_c=82.0, thermal_abort_c=99.5),
     "laptop": dict(_LAPTOP_PROFILE),
@@ -395,7 +395,9 @@ def step_fetch(ctx: Ctx, step: Step):
 
 
 def step_metadata(ctx: Ctx, step: Step):
-    rc, out, err = capture(["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"], ctx.root, ctx.env, 600)
+    rc, out, err = capture(["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked", "--offline"], ctx.root, ctx.env, 600)
+    if rc != 0:
+        rc, out, err = capture(["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"], ctx.root, ctx.env, 600)
     if rc != 0:
         Path(step.log).write_text(err)
         return "FAIL", "cargo metadata fehlgeschlagen: " + (err.strip().splitlines() or [""])[-1][:160]
@@ -533,10 +535,13 @@ def mem_available_mb() -> float:
     return int(m.group(1)) / 1024 if m else 0.0
 
 
-def compute_safe_build_jobs(ncpu: int, mem_avail_gib: float) -> int:
+def compute_safe_build_jobs(ncpu: int, mem_avail_gib: float, max_cap: Optional[int] = None) -> int:
     if mem_avail_gib <= 0:
         return 1
-    return max(1, min(max(1, ncpu), int(mem_avail_gib // 3.5)))
+    jobs = max(1, min(max(1, ncpu), int(mem_avail_gib // 3.5)))
+    if max_cap is not None and max_cap > 0:
+        jobs = min(jobs, max_cap)
+    return max(1, jobs)
 
 
 def sanitize_paths(text: str, root: Path, home: Optional[Path] = None) -> str:
@@ -802,6 +807,25 @@ def run_proc(cmd: list, cwd: Path, env: dict, fh, timeout: int, mem_limit_mb: fl
     )
 
 
+def _check_run_aborts(r, ctx: "Ctx") -> None:
+    """Prueft Abbruch-Flags aus run_proc_monitored einheitlich und loest die passende Abort-Exception aus."""
+    if getattr(r, "low_mem_abort", False):
+        raise _LowMemoryAbort(
+            getattr(r, "mem_avail_at_abort_mb", None) or 0.0,
+            float(getattr(ctx, "min_mem_avail_mb", 0.0) or 0.0),
+        )
+    if getattr(r, "thermal_abort", False):
+        raise _ThermalAbort(
+            getattr(r, "temp_at_abort_c", None) or 0.0,
+            float(getattr(ctx, "thermal_abort_c", 0.0) or 0.0),
+        )
+    if getattr(r, "swap_thrash_abort", False):
+        raise _SwapThrashAbort(
+            int(getattr(r, "swap_io_pages", 0) or 0),
+            getattr(r, "mem_avail_at_abort_mb", None),
+        )
+
+
 def _invoke_run_proc(ctx: "Ctx", cmd: list, cwd: Path, env: dict, fh, timeout: int,
                      mem_limit_mb: float = 0.0, hard_mem_limit: bool = False,
                      sample_sensors: bool = False, allow_thermal_pause: bool = True):
@@ -912,6 +936,7 @@ class Ctx:
         self.stress_feat_fail: dict[str, bool] = {}
         self.bench_bins: dict[str, dict] = {}
         self.heartbeat_cb = None
+        self.save_progress_cb = None
         base = Path(args.data_dir).resolve() / f"contextra-bench-{os.getpid()}" if args.data_dir else outdir / "tmp"
         self.data_dir = base
         self.own_data_dir = True
@@ -1340,6 +1365,9 @@ def write_env(ctx: Ctx) -> None:
     L = [f"commit: {m.get('commit')} ({m.get('commit_date')}) branch {m.get('branch')}",
          f"dirty: {m.get('dirty')}", f"Cargo.lock sha256: {m.get('lock_sha256') or 'FEHLT'}",
          f"host: {m.get('host')}", f"cpu: {m.get('cpu')}", f"rustc: {m.get('rustc')}",
+         f"profil: {ctx.profile_name} (angefordert={getattr(ctx.args, 'profil', '?')}, gruende={ctx.profile_reasons})",
+         f"fine_grained: {ctx.fine_grained} (bench={ctx.bench_granularity}, stress={ctx.stress_granularity}, deep={ctx.deep_granularity})",
+         f"limits: mem_limit_mb={round(ctx.mem_limit_mb, 1)} min_mem_avail_mb={ctx.min_mem_avail_mb} swap_thrash_limit={ctx.swap_thrash_limit} thermal_pause_c={ctx.thermal_pause_c} thermal_abort_c={ctx.thermal_abort_c}",
          f"nightly (deep): {ctx.nightly}", f"governor: {gov}", f"swap_in_benutzung_mib: {swap_used_mb():.0f}",
          f"last1_je_cpu: {os.getloadavg()[0] / ctx.ncpu:.2f}", f"memlock(soft,hard): {ml}",
          f"messverzeichnis: {ctx.data_dir}", f"mount_data_dir: {json.dumps(mount_info(ctx.data_dir))}",
@@ -1397,11 +1425,33 @@ def noisy_fraction(acc: list) -> float:
     return sum(1 for c in cvs if c > NOISY_CV) / len(cvs) if cvs else 0.0
 
 
+def _merge_acc_rows(acc: list, new_rows: list) -> list:
+    """Fuegt Criterion-Messzeilen ohne Duplikate nach (step, run, benchmark) zusammen."""
+    by_key = {(r.get("step"), r.get("run"), r.get("benchmark")): r for r in acc}
+    for r in new_rows:
+        by_key[(r.get("step"), r.get("run"), r.get("benchmark"))] = r
+    return list(by_key.values())
+
+
+def _merge_recall_rows(rows: list, new_rows: list) -> list:
+    """Fuegt Recall-Zeilen ohne Duplikate nach (datei, lauf, label, k) zusammen."""
+    by_key = {}
+    for r in rows:
+        k = (r.get("datei"), r.get("lauf"), r.get("label"), r.get("k"), r.get("recall"), r.get("wert"))
+        by_key[k] = r
+    for r in new_rows:
+        k = (r.get("datei"), r.get("lauf"), r.get("label"), r.get("k"), r.get("recall"), r.get("wert"))
+        by_key[k] = r
+    return list(by_key.values())
+
+
 def post_bench(step: Step, text: str, ctx: Ctx, run: int) -> None:
     home = step.crit_base / f"run{run + 1}"
+    collected = []
     for r in criterion_collect(home, step.name):
         r["run"], r["step"] = run + 1, step.name
-        step.acc.append(r)
+        collected.append(r)
+    step.acc = _merge_acc_rows(step.acc, collected)
     backend_report = home / "backend.json"
     if backend_report.exists():
         report = json.loads(read(backend_report))
@@ -1415,6 +1465,7 @@ def post_bench(step: Step, text: str, ctx: Ctx, run: int) -> None:
         step.metrics["distance_dimensions"] = report.get("dimensions", [])
     put_data(ctx.outdir, "bench", step.name, step.acc)
     # Recall-Export (Plan D5): recall*.json im CRITERION_HOME oder (Rust-Seite ohne CRITERION_HOME) im Standardpfad
+    new_recalls = []
     for base in (home, ctx.target_dir / "criterion"):
         if not base.is_dir():
             continue
@@ -1423,15 +1474,17 @@ def post_bench(step: Step, text: str, ctx: Ctx, run: int) -> None:
                 continue
             try:
                 d = json.loads(read(f))
-                step.recall_rows.append(dict(datei=str(f.relative_to(base)), lauf=run + 1,
-                                             **(d if isinstance(d, dict) else {"wert": d})))
+                new_recalls.append(dict(datei=str(f.relative_to(base)), lauf=run + 1,
+                                        **(d if isinstance(d, dict) else {"wert": d})))
             except ValueError:
                 continue
+    if new_recalls:
+        step.recall_rows = _merge_recall_rows(step.recall_rows, new_recalls)
     post_recall(step, text, ctx, run)
 
 
 def parse_custom_bench_metrics(step_name: str, text: str) -> tuple[dict, list[dict]]:
-    """Extrahiert strukturierte Messwerte aus Custom-Benchmarks (contention_bench, audit_benchmarks)."""
+    """Extrahiert strukturierte Messwerte aus Custom-Benchmarks (contention_bench, audit_benchmarks, hyperedge_insert_scaling)."""
     metrics: dict = {}
     rows: list[dict] = []
     # contention_bench: writers=1 readers=4 searches=12345 p50_ns=1234 p99_ns=5678 write_ops=999
@@ -1482,11 +1535,26 @@ def parse_custom_bench_metrics(step_name: str, text: str) -> tuple[dict, list[di
     if m_deg:
         metrics["mixed_latency_degradation_x"] = float(m_deg.group(1))
         rows.append({"step": step_name, "case": "mixed_workload", "metrik": "degradation_x", "wert": float(m_deg.group(1)), "einheit": "x"})
+    # hyperedge_insert_scaling: "(1000,1000)   12.34   5.67" & "RATIO hyperedge ... = 1.23"
+    for m in re.finditer(r"^\s*\((\d+),(\d+)\)\s+([\d.]+)\s+([\d.]+)\s*$", text, re.M):
+        n_v, e_v, h_us, b_us = m.groups()
+        metrics[f"hyperedge_{n_v}_{e_v}_us"] = float(h_us)
+        metrics[f"binary_{n_v}_{e_v}_us"] = float(b_us)
+        rows.append({"step": step_name, "case": f"graph_{n_v}_{e_v}", "metrik": "hyperedge_us", "wert": float(h_us), "einheit": "us"})
+        rows.append({"step": step_name, "case": f"graph_{n_v}_{e_v}", "metrik": "binary_us", "wert": float(b_us), "einheit": "us"})
+    for kind, key in (("hyperedge", "ratio_hyperedge"), ("binary", "ratio_binary")):
+        mr = re.search(rf"RATIO\s+{kind}\s+\([^)]+\)/\([^)]+\)\s*=\s*([\d.]+)", text)
+        if mr:
+            val = float(mr.group(1))
+            metrics[key] = val
+            rows.append({"step": step_name, "case": "scaling_ratio", "metrik": key, "wert": val, "einheit": "x"})
     return metrics, rows
 
 
 def post_recall(step: Step, text: str, ctx: Ctx, run: int) -> None:
-    step.recall_rows.extend(dict(datei="stdout", lauf=run + 1, **r) for r in testparse.parse_recall_lines(text))
+    new_std = [dict(datei="stdout", lauf=run + 1, **r) for r in testparse.parse_recall_lines(text)]
+    if new_std:
+        step.recall_rows = _merge_recall_rows(step.recall_rows, new_std)
     if step.recall_rows:
         put_data(ctx.outdir, "recall", step.name, step.recall_rows)
     if not step.criterion:
@@ -1889,8 +1957,11 @@ def _stress_env(ctx: Ctx, crate: str) -> tuple[dict, bool]:
     if fast_build:
         s_env["CARGO_PROFILE_RELEASE_LTO"] = "off"
         s_env["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"] = "4"
-    if crate == E2E_CRATE and e2e_bin_path(ctx.target_dir).exists():
-        s_env["CONTEXTRA_BIN"] = str(e2e_bin_path(ctx.target_dir))
+        # Isoliertes Target-Verzeichnis: LTO=off ueberschreibt nicht target/release der Benches/Harnesses
+        s_env["CARGO_TARGET_DIR"] = str(ctx.target_dir / "stress-fast")
+    tdir = Path(s_env.get("CARGO_TARGET_DIR", ctx.target_dir))
+    if crate == E2E_CRATE and e2e_bin_path(tdir).exists():
+        s_env["CONTEXTRA_BIN"] = str(e2e_bin_path(tdir))
     return s_env, fast_build
 
 
@@ -1921,22 +1992,18 @@ def make_stress_build(crate: str) -> Callable:
             if crate == E2E_CRATE:
                 fh.write(f"\n$ {' '.join(E2E_BIN_CMD)}\n")
                 fh.flush()
-                rb = run_proc(
-                    E2E_BIN_CMD, ctx.root, s_env, fh, int(TEST_TIMEOUT * ctx.args.timeout_faktor),
-                    min_mem_avail_mb=ctx.min_mem_avail_mb,
-                    thermal_pause_c=ctx.thermal_pause_c, thermal_resume_c=ctx.thermal_resume_c,
-                    thermal_abort_c=ctx.thermal_abort_c, allow_thermal_pause=True,
+                rb = _invoke_run_proc(
+                    ctx, E2E_BIN_CMD, ctx.root, s_env, fh, int(TEST_TIMEOUT * ctx.args.timeout_faktor),
+                    sample_sensors=True, allow_thermal_pause=True,
                 )
                 step.cpu_user += rb.user
                 step.cpu_sys += rb.sys
                 step.rss_mb = max(step.rss_mb, rb.rss_mb)
-                if getattr(rb, "low_mem_abort", False):
-                    raise _LowMemoryAbort(rb.mem_avail_at_abort_mb or 0.0, ctx.min_mem_avail_mb)
-                if getattr(rb, "thermal_abort", False):
-                    raise _ThermalAbort(rb.temp_at_abort_c or 0.0, ctx.thermal_abort_c)
+                _check_run_aborts(rb, ctx)
                 if rb.timeout or rb.rc != 0:
                     return ("TIMEOUT" if rb.timeout else "FAIL"), f"Build des Binaries contextra fehlgeschlagen (rc={rb.rc}); e2e nicht ausgefuehrt"
-                s_env["CONTEXTRA_BIN"] = str(e2e_bin_path(ctx.target_dir))
+                tdir = Path(s_env.get("CARGO_TARGET_DIR", ctx.target_dir))
+                s_env["CONTEXTRA_BIN"] = str(e2e_bin_path(tdir))
             for _ in range(8):
                 sel = test_targets(pkg, excluded)
                 if not sel:
@@ -1945,19 +2012,14 @@ def make_stress_build(crate: str) -> Callable:
                 fh.write(f"\n$ {' '.join(cmd_build)}\n")
                 fh.flush()
                 pos = fh.tell()
-                r = run_proc(
-                    cmd_build, ctx.root, s_env, fh, int(TEST_TIMEOUT * ctx.args.timeout_faktor),
-                    min_mem_avail_mb=ctx.min_mem_avail_mb,
-                    thermal_pause_c=ctx.thermal_pause_c, thermal_resume_c=ctx.thermal_resume_c,
-                    thermal_abort_c=ctx.thermal_abort_c, allow_thermal_pause=True,
+                r = _invoke_run_proc(
+                    ctx, cmd_build, ctx.root, s_env, fh, int(TEST_TIMEOUT * ctx.args.timeout_faktor),
+                    sample_sensors=True, allow_thermal_pause=True,
                 )
                 step.cpu_user += r.user
                 step.cpu_sys += r.sys
                 step.rss_mb = max(step.rss_mb, r.rss_mb)
-                if getattr(r, "low_mem_abort", False):
-                    raise _LowMemoryAbort(r.mem_avail_at_abort_mb or 0.0, ctx.min_mem_avail_mb)
-                if getattr(r, "thermal_abort", False):
-                    raise _ThermalAbort(r.temp_at_abort_c or 0.0, ctx.thermal_abort_c)
+                _check_run_aborts(r, ctx)
                 if r.rc == 0:
                     break
                 fh.flush()
@@ -2099,12 +2161,7 @@ def make_stress_run(crate: str, label: str, margs: list) -> Callable:
             step.cpu_user += r.user
             step.cpu_sys += r.sys
             step.rss_mb = max(step.rss_mb, r.rss_mb)
-            if getattr(r, "low_mem_abort", False):
-                raise _LowMemoryAbort(r.mem_avail_at_abort_mb or 0.0, ctx.min_mem_avail_mb)
-            if getattr(r, "thermal_abort", False):
-                raise _ThermalAbort(r.temp_at_abort_c or 0.0, ctx.thermal_abort_c)
-            if getattr(r, "swap_thrash_abort", False):
-                raise _SwapThrashAbort(getattr(r, "swap_io_pages", 0), getattr(r, "mem_avail_at_abort_mb", None))
+            _check_run_aborts(r, ctx)
             chunk = read_from(Path(step.log), pos)
             if use_nextest:
                 nx = testparse.parse_nextest(chunk)
@@ -2184,21 +2241,15 @@ def make_stress_doc(crate: str) -> Callable:
             fh.write(f"\n##### doc: {' '.join(cmd)}\n")
             fh.flush()
             pos = fh.tell()
-            r = run_proc(
-                cmd, ctx.root, s_env, fh, int(TEST_TIMEOUT * ctx.args.timeout_faktor),
-                ctx.mem_limit_mb, min_mem_avail_mb=ctx.min_mem_avail_mb,
-                heartbeat_cb=getattr(ctx, "heartbeat_cb", None),
-                thermal_pause_c=ctx.thermal_pause_c, thermal_resume_c=ctx.thermal_resume_c,
-                thermal_abort_c=ctx.thermal_abort_c, allow_thermal_pause=True,
+            r = _invoke_run_proc(
+                ctx, cmd, ctx.root, s_env, fh, int(TEST_TIMEOUT * ctx.args.timeout_faktor),
+                mem_limit_mb=ctx.mem_limit_mb, sample_sensors=True, allow_thermal_pause=True,
             )
             fh.flush()
             step.cpu_user += r.user
             step.cpu_sys += r.sys
             step.rss_mb = max(step.rss_mb, r.rss_mb)
-            if getattr(r, "low_mem_abort", False):
-                raise _LowMemoryAbort(r.mem_avail_at_abort_mb or 0.0, ctx.min_mem_avail_mb)
-            if getattr(r, "thermal_abort", False):
-                raise _ThermalAbort(r.temp_at_abort_c or 0.0, ctx.thermal_abort_c)
+            _check_run_aborts(r, ctx)
             tests, _, _ = parse_tests(read_from(Path(step.log), pos))
             for _, t, s in tests:
                 acc[("doc", t)].append(("doc", s))
@@ -2210,83 +2261,242 @@ def make_stress_doc(crate: str) -> Callable:
     return fn
 
 
-def _discover_criterion_groups(ctx: Ctx, base_cmd: list) -> list[str]:
-    """Ermittelt eindeutige Top-Level-Benchmarkgruppen via `-- --list`."""
-    rc, out, _ = capture(base_cmd + ["--", "--list"], ctx.root, dynamic_cargo_env(ctx), 60)
+def _resolve_bench_executable(ctx: Ctx, crate: str, bench_name: str, req_features: list) -> Optional[str]:
+    """Ermittelt den Pfad des kompilierten Bench-Binaries ohne Neubau-Overhead."""
+    key = f"{crate}::{bench_name}"
+    cached = getattr(ctx, "bench_bins", {}).get(key)
+    if isinstance(cached, str) and Path(cached).is_file():
+        return cached
+    feat = ["--features", ",".join(req_features)] if req_features else []
+    cmd = ["cargo", "bench", "-p", crate, "--bench", bench_name, "--locked"] + feat + ["--no-run", "--message-format=json"]
+    rc, out, _ = capture(cmd, ctx.root, dynamic_cargo_env(ctx), 300)
+    if rc != 0:
+        return None
+    for line in out.splitlines():
+        try:
+            m = json.loads(line)
+        except ValueError:
+            continue
+        if m.get("reason") == "compiler-artifact" and m.get("executable") and m.get("target", {}).get("name") == bench_name:
+            exe = m["executable"]
+            if Path(exe).is_file():
+                if hasattr(ctx, "bench_bins"):
+                    ctx.bench_bins[key] = exe
+                return exe
+    return None
+
+
+def _discover_criterion_units(
+    ctx: Ctx,
+    exec_prefix: list,
+    is_exe: bool,
+    granularity: str,
+    user_filter: Optional[str] = None,
+) -> tuple[list[tuple[str, list[str]]], int, bool]:
+    """Ermittelt feingranulare Benchmark-Einheiten via `--list`.
+
+    Returns: ([(unit_id, criterion_filter_args)], total_discovered_benchmarks, filter_applied_in_python)
+    """
+    list_cmd = exec_prefix + (["--list"] if is_exe else ["--", "--list"])
+    rc, out, _ = capture(list_cmd, ctx.root, dynamic_cargo_env(ctx), 60)
     if rc != 0 or not out:
-        return []
-    groups: list[str] = []
-    seen: set[str] = set()
+        flt = [user_filter] if user_filter else []
+        return [("ALL", flt)], 0, False
+    bids: list[str] = []
     for line in out.splitlines():
         if not line.endswith(": benchmark"):
             continue
         bid = line[:-len(": benchmark")].strip()
-        grp = bid.split("/", 1)[0]
-        if grp and grp not in seen:
-            seen.add(grp)
-            groups.append(grp)
-    return groups
+        if bid:
+            bids.append(bid)
+    total_found = len(bids)
+    if user_filter:
+        try:
+            rx = re.compile(user_filter)
+            bids = [b for b in bids if rx.search(b)]
+        except re.error:
+            bids = [b for b in bids if user_filter in b]
+        if not bids:
+            return [], total_found, True
+    if not bids:
+        return [("ALL", [])], total_found, True
+    if granularity == "benchmark":
+        return [(bid, [f"^{re.escape(bid)}$"]) for bid in bids], total_found, True
+    if granularity == "group":
+        grouped: dict[str, list[str]] = defaultdict(list)
+        order: list[str] = []
+        for bid in bids:
+            grp = bid.split("/", 1)[0]
+            if grp not in grouped:
+                order.append(grp)
+            grouped[grp].append(bid)
+        units: list[tuple[str, list[str]]] = []
+        for grp in order:
+            members = grouped[grp]
+            if any("/" in m for m in members):
+                # Exakt Gruppe mit Slash oder flacher Name ohne Slash
+                pat = f"^{re.escape(grp)}/" if all("/" in m for m in members) else f"^{re.escape(grp)}(?:/|$)"
+            else:
+                pat = f"^{re.escape(grp)}$"
+            units.append((grp, [pat]))
+        return units, total_found, True
+    return [("ALL", [user_filter] if user_filter else [])], total_found, True
+
+
+def make_custom_bench(crate: str, bench_name: str, base_cmd: list, req_features: list,
+                      timeout: int, mem_mb: Optional[float]) -> Callable:
+    """Fuehrt Nicht-Criterion-Bench-Targets (custom/libtest) direkt ueber das gebaute Binary mit Guards aus."""
+    def fn(ctx: Ctx, step: Step):
+        exe = _resolve_bench_executable(ctx, crate, bench_name, req_features)
+        exec_cmd = [exe] if exe else base_cmd
+        cmd = wrap_command(exec_cmd, cpu_affinity=getattr(ctx.args, "cpu_affinity", None))
+        env = dynamic_cargo_env(ctx)
+        for k, v in step.env.items():
+            if not k.startswith("_"):
+                env[k] = v
+        mem = mem_mb if mem_mb is not None else ctx.mem_limit_mb
+        with open(step.log, "w") as fh:
+            fh.write(f"$ {' '.join(cmd)}\n# cwd={ctx.root} timeout={timeout}s speicherlimit={mem / 1024:.1f}GiB TMPDIR={env.get('TMPDIR', '')}\n\n")
+            fh.flush()
+            pos = fh.tell()
+            r = _invoke_run_proc(
+                ctx, cmd, ctx.root, env, fh, timeout, mem_limit_mb=mem,
+                sample_sensors=True, allow_thermal_pause=False,
+            )
+            fh.flush()
+        step.cpu_user += r.user
+        step.cpu_sys += r.sys
+        step.rss_mb = max(step.rss_mb, r.rss_mb)
+        if getattr(r, "temp_peak_c", None) is not None:
+            prev_t = step.metrics.get("temp_peak_c")
+            step.metrics["temp_peak_c"] = r.temp_peak_c if prev_t is None else max(prev_t, r.temp_peak_c)
+        chunk = read_from(Path(step.log), pos)
+        try:
+            post_recall(step, chunk, ctx, 0)
+        except Exception as e:
+            step.detail += f" | Auswertung: {type(e).__name__}: {e}"
+        try:
+            for p in ctx.data_dir.iterdir():
+                shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink()
+        except OSError:
+            pass
+        _check_run_aborts(r, ctx)
+        if r.timeout:
+            return "TIMEOUT", f">{timeout}s"
+        if r.mem_exceeded:
+            return "FAIL", f"Speicherlimit {mem / 1024:.1f} GiB ueberschritten (Peak {r.rss_mb / 1024:.1f} GiB)"
+        if r.rc != 0:
+            return "FAIL", (first_errors(chunk) or f"rc={r.rc}") + (" | " + diagnose(chunk, r.rc) if diagnose(chunk, r.rc) else "")
+        if step.metrics or step.recall_rows:
+            return "PASS", step.detail or f"{len(step.metrics)} Metriken gemessen"
+        return "INFO", "ohne Criterion; Rohausgabe im Log"
+    return fn
 
 
 def make_fine_bench(crate: str, bench_name: str, base_cmd: list, crit_flags: list,
-                    timeout: int, repeat: int, adaptive: bool, mem_mb: Optional[float]) -> Callable:
-    """Fuehrt Criterion-Benchmarks gruppenweise aus, mit Cooldown & sofortiger Speicherung je Gruppe."""
+                    timeout: int, repeat: int, adaptive: bool, mem_mb: Optional[float],
+                    req_features: Optional[list] = None) -> Callable:
+    """Fuehrt Criterion-Benchmarks feingranular (je Benchmark/Gruppe) aus, mit Cooldown, Resume & Sofortsicherung."""
     def fn(ctx: Ctx, step: Step):
-        groups = _discover_criterion_groups(ctx, base_cmd)
-        if len(groups) <= 1:
-            groups = [""]
+        exe = _resolve_bench_executable(ctx, crate, bench_name, req_features or [])
+        is_exe = exe is not None
+        exec_prefix = [exe, "--bench"] if is_exe else base_cmd
+        user_filter = getattr(ctx.args, "filter", None)
+        gran = getattr(ctx, "bench_granularity", "benchmark")
+        if gran == "auto":
+            gran = "group" if getattr(ctx, "fine_grained", False) else "target"
+        units, total_found, py_filtered = _discover_criterion_units(ctx, exec_prefix, is_exe, gran, user_filter)
+        if not units:
+            return "INFO", f"0/{total_found} Benchmarks passen zu --filter {user_filter!r}"
+        base_flags = list(crit_flags)
+        if py_filtered and user_filter and user_filter in base_flags:
+            base_flags = [f for f in base_flags if f != user_filter]
         env = dynamic_cargo_env(ctx)
         for k, v in step.env.items():
             if not k.startswith("_"):
                 env[k] = v
         mem = mem_mb if mem_mb is not None else ctx.mem_limit_mb
         total = max(1, repeat)
-        run = 0
         adaptive_left = adaptive and 2 <= total < 5
+        completed: set[tuple[int, str]] = set()
+        prog_name = re.sub(r"[^A-Za-z0-9_.-]", "_", step.name)
+        prog_file = ctx.outdir / "data" / f"fine_bench_progress__{prog_name}.json"
+        resuming = bool(getattr(ctx.args, "resume", None)) and prog_file.is_file()
+        if resuming:
+            try:
+                pd = json.loads(prog_file.read_text(encoding="utf-8"))
+                completed = {(int(r_i), str(u_i)) for r_i, u_i in (pd.get("completed") or [])}
+                total = max(total, int(pd.get("total", total)))
+                adaptive_left = bool(pd.get("adaptive_left", adaptive_left))
+            except (OSError, ValueError, TypeError):
+                completed = set()
+            bench_file = ctx.outdir / "data" / f"bench__{prog_name}.json"
+            if bench_file.is_file():
+                try:
+                    step.acc = json.loads(bench_file.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    pass
+            recall_file = ctx.outdir / "data" / f"recall__{prog_name}.json"
+            if recall_file.is_file():
+                try:
+                    step.recall_rows = json.loads(recall_file.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    pass
+        run = 0
         rc_last = 0
         timed_out = mem_hit = False
-        with open(step.log, "w") as fh:
+        log_mode = "a" if (resuming and Path(step.log).is_file()) else "w"
+        with open(step.log, log_mode) as fh:
             while run < total:
                 if step.crit_base:
                     env["CRITERION_HOME"] = str(step.crit_base / f"run{run + 1}")
-                for g_idx, grp in enumerate(groups):
+                for u_idx, (uid, flt) in enumerate(units):
+                    if (run, uid) in completed:
+                        continue
                     _check_mem_avail_before_step(ctx, step)
-                    if not ctx.smoke and not getattr(ctx.args, "no_cooldown", False) and (run > 0 or g_idx > 0):
+                    if not ctx.smoke and not getattr(ctx.args, "no_cooldown", False) and (run > 0 or u_idx > 0):
                         thermal_cooldown(getattr(ctx.args, "cool_target_c", 82.0),
-                                         min(30.0, getattr(ctx.args, "cool_wait_sec", 90.0)))
-                    flt = [f"^{re.escape(grp)}/"] if grp else []
-                    cmd = wrap_command(base_cmd + ["--"] + crit_flags + flt,
+                                         min(60.0, getattr(ctx.args, "cool_wait_sec", 90.0)))
+                    cmd = wrap_command(exec_prefix + ([] if is_exe else ["--"]) + base_flags + flt,
                                        cpu_affinity=getattr(ctx.args, "cpu_affinity", None))
-                    fh.write(f"\n##### Lauf {run + 1}/{total} Gruppe={grp or 'ALL'}: {' '.join(cmd)}\n")
+                    fh.write(f"\n##### Lauf {run + 1}/{total} Einheit={uid}: {' '.join(cmd)}\n")
                     fh.flush()
                     pos = fh.tell()
-                    r = run_proc(
-                        cmd, ctx.root, env, fh, timeout, mem,
-                        sample_sensors=True, min_mem_avail_mb=ctx.min_mem_avail_mb,
-                        heartbeat_cb=getattr(ctx, "heartbeat_cb", None),
-                        thermal_abort_c=ctx.thermal_abort_c, allow_thermal_pause=False,
+                    r = _invoke_run_proc(
+                        ctx, cmd, ctx.root, env, fh, timeout, mem_limit_mb=mem,
+                        sample_sensors=True, allow_thermal_pause=False,
                     )
                     fh.flush()
                     step.cpu_user += r.user
                     step.cpu_sys += r.sys
                     step.rss_mb = max(step.rss_mb, r.rss_mb)
-                    if r.temp_peak_c is not None:
+                    if getattr(r, "temp_peak_c", None) is not None:
                         prev_t = step.metrics.get("temp_peak_c")
                         step.metrics["temp_peak_c"] = r.temp_peak_c if prev_t is None else max(prev_t, r.temp_peak_c)
                     chunk = read_from(Path(step.log), pos)
                     try:
                         post_bench(step, chunk, ctx, run)
                     except Exception as e:
-                        step.detail += f" | Auswertung ({grp}): {type(e).__name__}: {e}"
+                        step.detail += f" | Auswertung ({uid}): {type(e).__name__}: {e}"
                     try:
                         for p in ctx.data_dir.iterdir():
                             shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink()
                     except OSError:
                         pass
-                    if getattr(r, "low_mem_abort", False):
-                        raise _LowMemoryAbort(r.mem_avail_at_abort_mb or 0.0, ctx.min_mem_avail_mb)
-                    if getattr(r, "thermal_abort", False):
-                        raise _ThermalAbort(r.temp_at_abort_c or 0.0, ctx.thermal_abort_c)
+                    if r.rc == 0 and not r.timeout and not r.mem_exceeded and not getattr(r, "low_mem_abort", False) and not getattr(r, "thermal_abort", False) and not getattr(r, "swap_thrash_abort", False):
+                        completed.add((run, uid))
+                        put_data(ctx.outdir, "fine_bench_progress", step.name, {
+                            "completed": sorted([r_i, u_i] for r_i, u_i in completed),
+                            "total": total,
+                            "adaptive_left": adaptive_left,
+                        })
+                    cb = getattr(ctx, "save_progress_cb", None)
+                    if cb:
+                        try:
+                            cb()
+                        except Exception:
+                            pass
+                    _check_run_aborts(r, ctx)
                     if r.timeout:
                         timed_out = True
                         break
@@ -2302,17 +2512,23 @@ def make_fine_bench(crate: str, bench_name: str, base_cmd: list, crit_flags: lis
                 if run == total and adaptive_left and step.acc and noisy_fraction(step.acc) > 0:
                     total, adaptive_left = 5, False
                     step.metrics["adaptiv_aufgestockt"] = 1
-        step.metrics["gruppen"] = len(groups)
+                    put_data(ctx.outdir, "fine_bench_progress", step.name, {
+                        "completed": sorted([r_i, u_i] for r_i, u_i in completed),
+                        "total": total,
+                        "adaptive_left": adaptive_left,
+                    })
+        step.metrics["gruppen"] = len(units)
+        step.metrics["granularity"] = gran
         n_b = len({r["benchmark"] for r in step.acc})
         if timed_out:
-            return ("PARTIAL" if step.acc else "TIMEOUT"), f">{timeout}s je Gruppe ({n_b} Benchmarks gesichert)"
+            return ("PARTIAL" if step.acc else "TIMEOUT"), f">{timeout}s je Einheit ({n_b} Benchmarks gesichert)"
         if mem_hit:
             return ("PARTIAL" if step.acc else "FAIL"), f"Speicherlimit {mem / 1024:.1f} GiB ueberschritten ({n_b} Benchmarks gesichert)"
         if rc_last != 0:
             return ("PARTIAL" if step.acc else "FAIL"), f"rc={rc_last} ({n_b} Benchmarks gesichert)"
         if not step.acc:
             return "FAIL", "Criterion lieferte keine Daten"
-        return "PASS", f"{n_b} Benchmarks x {run} Lauf/Laeufe ({len(groups)} Gruppen)"
+        return "PASS", f"{n_b} Benchmarks x {run} Lauf/Laeufe ({len(units)} Einheiten, {gran})"
     return fn
 
 
@@ -2345,7 +2561,7 @@ def make_loom(crate: str) -> Callable:
                 fakes.append(f"{t['name']}: importiert keinen Produktionscode ({mod})")
             if re.search(r"\bstruct\s+(Mock\w+|\w*Model\w*)", src):
                 fakes.append(f"{t['name']}: definiert Mock-/Model-Struktur statt echter Typen")
-        env = dict(ctx.env)
+        env = dynamic_cargo_env(ctx)
         # E-44: mvcc/sync schalten auf contextra_loom (--cfg loom kippt tokio, E0432);
         # alle anderen Crates haben noch eigene cfg(loom)-Pfade.
         loom_cfg = testparse.loom_cfg(d)
@@ -2361,15 +2577,20 @@ def make_loom(crate: str) -> Callable:
         n_ok, empty = 0, []
         with open(step.log, "w") as fh:
             for label, args in runs:
+                _check_mem_avail_before_step(ctx, step)
                 cmd = ["cargo", "test", "--release", "-p", crate, "--locked", "--no-fail-fast"] + feat + args
                 fh.write(f"\n##### {label}: LOOM_MAX_PREEMPTIONS={env['LOOM_MAX_PREEMPTIONS']} {' '.join(cmd)}\n")
                 fh.flush()
                 pos = fh.tell()
-                r = run_proc(cmd, ctx.root, env, fh, ctx.prof["loom_to"] * 60)
+                r = _invoke_run_proc(
+                    ctx, cmd, ctx.root, env, fh, ctx.prof["loom_to"] * 60,
+                    mem_limit_mb=ctx.mem_limit_mb, sample_sensors=True, allow_thermal_pause=True,
+                )
                 fh.flush()
                 step.cpu_user += r.user
                 step.cpu_sys += r.sys
                 step.rss_mb = max(step.rss_mb, r.rss_mb)
+                _check_run_aborts(r, ctx)
                 chunk = read_from(Path(step.log), pos)
                 tests, bins, _ = parse_tests(chunk)
                 ran = sum(b[1] for b in bins)
@@ -2397,7 +2618,7 @@ def make_loom(crate: str) -> Callable:
 def make_miri(crate: str, mode: str, test: Optional[str] = None) -> Callable:
     def fn(ctx: Ctx, step: Step):
         pkg = ctx.pkgs[crate]
-        env = dict(ctx.env)
+        env = dynamic_cargo_env(ctx)
         env["CARGO_TARGET_DIR"] = str(ctx.target_dir / "miri")
         env["PROPTEST_CASES"] = "4"
         fl = ["-Zmiri-strict-provenance"]
@@ -2417,21 +2638,28 @@ def make_miri(crate: str, mode: str, test: Optional[str] = None) -> Callable:
         to = ctx.prof["miri_to"] * 60
         with open(step.log, "w") as fh:
             for _attempt in range(MIRI_MAX_SKIPS + 1):
+                _check_mem_avail_before_step(ctx, step)
                 cmd = ["cargo", f"+{ctx.nightly}", "miri", "test", "-p", crate, "--locked", "--no-fail-fast"] + feat + tgt
                 cmd += ["--", "--test-threads=1"] + [x for s in skips for x in ("--skip", s)]
                 fh.write(f"\n$ MIRIFLAGS='{env['MIRIFLAGS']}' {' '.join(cmd)}\n")
                 fh.flush()
                 pos = fh.tell()
-                r = run_proc(cmd, ctx.root, env, fh, to, ctx.mem_limit_mb)
+                r = _invoke_run_proc(
+                    ctx, cmd, ctx.root, env, fh, to, mem_limit_mb=ctx.mem_limit_mb,
+                    sample_sensors=True, allow_thermal_pause=True,
+                )
                 fh.flush()
                 step.cpu_user += r.user
                 step.cpu_sys += r.sys
                 step.rss_mb = max(step.rss_mb, r.rss_mb)
+                _check_run_aborts(r, ctx)
                 chunk = read_from(Path(step.log), pos)
                 tests, bins, open_ = parse_tests(chunk)
                 n_ok = sum(b[1] for b in bins)
                 if r.timeout:
                     return "TIMEOUT", f"Zeitlimit {ctx.prof['miri_to']} min (Iterationen per cfg!(miri) kuerzen)"
+                if r.mem_exceeded:
+                    return "FAIL", f"Speicherlimit {ctx.mem_limit_mb / 1024:.1f} GiB ueberschritten (Peak {r.rss_mb / 1024:.1f} GiB)"
                 if r.rc == 0:
                     break
                 ub = re.search(r"Undefined Behavior: ([^\n]+)", chunk)
@@ -2457,7 +2685,9 @@ def make_san(crate: str, kind: str) -> Callable:
     def fn(ctx: Ctx, step: Step):
         pkg = ctx.pkgs[crate]
         san = "address" if kind == "asan" else "thread"
-        env = dict(ctx.env)
+        cap = 1 if (ctx.profile_name in ("laptop", "eco", "smoke") and mem_available_mb() < 5120) else 2
+        env = dynamic_cargo_env(ctx, max_cap=cap)
+        env["CARGO_INCREMENTAL"] = "0"
         env["RUSTFLAGS"] = (env.get("RUSTFLAGS", "") + f" -Zsanitizer={san}").strip()
         env["CARGO_TARGET_DIR"] = str(ctx.target_dir / kind)
         if kind == "asan":
@@ -2465,24 +2695,113 @@ def make_san(crate: str, kind: str) -> Callable:
         else:
             env["TSAN_OPTIONS"] = "halt_on_error=0:second_deadlock_stack=1"
         feats = test_features(pkg)
-        cmd = ["cargo", f"+{ctx.nightly}", "test", "-p", crate, "--locked", "--no-fail-fast", "--target", ctx.host_triple(),
-               "-Zbuild-std"] + (["--features", ",".join(feats)] if feats else []) + test_targets(pkg, set())
-        with open(step.log, "w") as fh:
-            fh.write(f"$ RUSTFLAGS='{env['RUSTFLAGS']}' {' '.join(cmd)}\n")
-            fh.flush()
-            r = run_proc(cmd, ctx.root, env, fh, ctx.prof["san_to"] * 60, ctx.mem_limit_mb)
-        step.cpu_user, step.cpu_sys, step.rss_mb = r.user, r.sys, r.rss_mb
-        text = read(Path(step.log))
-        if r.timeout:
-            return "TIMEOUT", f"Zeitlimit {ctx.prof['san_to']} min"
-        hit = re.search(r"(ERROR: AddressSanitizer[^\n]*|WARNING: ThreadSanitizer[^\n]*|SUMMARY: (?:Address|Thread)Sanitizer[^\n]*)", text)
-        tests, bins, _ = parse_tests(text)
-        n = sum(b[1] for b in bins)
-        if hit:
-            return "FAIL", f"Sanitizer-Fund: {hit.group(1)[:200]}"
-        if r.rc != 0:
-            return "FAIL", (first_errors(text) or f"rc={r.rc}") + f" ({n} ok) " + diagnose(text, r.rc)
-        return ("INFO", "keine Tests") if n == 0 else ("PASS", f"{n} Tests ohne {san.capitalize()}Sanitizer-Fund")
+        feat = ["--features", ",".join(feats)] if feats else []
+        targets: list[tuple[str, list[str]]] = []
+        for t in pkg["targets"]:
+            k = t["kind"]
+            if "lib" in k or "rlib" in k or "proc-macro" in k:
+                targets.append(("lib", ["--lib"]))
+            elif "bin" in k:
+                targets.append((f"bin:{t['name']}", ["--bin", t["name"]]))
+            elif "test" in k:
+                targets.append((f"test:{t['name']}", ["--test", t["name"]]))
+        if not targets:
+            return "INFO", "keine Tests"
+        to = ctx.prof["san_to"] * 60
+        t_threads = ["--test-threads=2"] if ctx.profile_name in ("laptop", "eco", "smoke") else []
+        prog_name = re.sub(r"[^A-Za-z0-9_.-]", "_", step.name)
+        prog_file = ctx.outdir / "data" / f"san_progress__{prog_name}.json"
+        completed: dict[str, int] = {}
+        resuming = bool(getattr(ctx.args, "resume", None)) and prog_file.is_file()
+        if resuming:
+            try:
+                completed = {str(k): int(v) for k, v in (json.loads(prog_file.read_text(encoding="utf-8")).get("passed") or {}).items()}
+            except (OSError, ValueError, TypeError):
+                completed = {}
+        n_total = sum(completed.values())
+        hits: list[str] = []
+        fail_msg = ""
+        timed_out = mem_hit = False
+        log_mode = "a" if (resuming and Path(step.log).is_file()) else "w"
+        with open(step.log, log_mode) as fh:
+            if len(completed) < len(targets):
+                _check_mem_avail_before_step(ctx, step)
+                build_cmd = ["cargo", f"+{ctx.nightly}", "test", "-p", crate, "--locked", "--no-fail-fast",
+                             "--target", ctx.host_triple(), "-Zbuild-std", "--no-run"] + feat + test_targets(pkg, set())
+                fh.write(f"\n$ RUSTFLAGS='{env['RUSTFLAGS']}' {' '.join(build_cmd)}\n")
+                fh.flush()
+                pos = fh.tell()
+                rb = _invoke_run_proc(
+                    ctx, build_cmd, ctx.root, env, fh, to, mem_limit_mb=ctx.mem_limit_mb,
+                    sample_sensors=True, allow_thermal_pause=True,
+                )
+                fh.flush()
+                step.cpu_user += rb.user
+                step.cpu_sys += rb.sys
+                step.rss_mb = max(step.rss_mb, rb.rss_mb)
+                _check_run_aborts(rb, ctx)
+                if rb.timeout:
+                    return "TIMEOUT", f"Build-Zeitlimit {ctx.prof['san_to']} min"
+                if rb.mem_exceeded:
+                    return "FAIL", f"Build-Speicherlimit {ctx.mem_limit_mb / 1024:.1f} GiB ueberschritten"
+                if rb.rc != 0:
+                    btxt = read_from(Path(step.log), pos)
+                    return "FAIL", (first_errors(btxt) or f"Build rc={rb.rc}") + " " + diagnose(btxt, rb.rc)
+            for idx_t, (label, targs) in enumerate(targets):
+                if label in completed:
+                    continue
+                _check_mem_avail_before_step(ctx, step)
+                if idx_t > 0 and ctx.fine_grained and not getattr(ctx.args, "no_cooldown", False):
+                    thermal_cooldown(getattr(ctx.args, "cool_target_c", 82.0), 25.0)
+                cmd = ["cargo", f"+{ctx.nightly}", "test", "-p", crate, "--locked", "--no-fail-fast",
+                       "--target", ctx.host_triple(), "-Zbuild-std"] + feat + targs + (["--"] + t_threads if t_threads else [])
+                fh.write(f"\n##### {label}: {' '.join(cmd)}\n")
+                fh.flush()
+                pos = fh.tell()
+                r = _invoke_run_proc(
+                    ctx, cmd, ctx.root, env, fh, to, mem_limit_mb=ctx.mem_limit_mb,
+                    sample_sensors=True, allow_thermal_pause=True,
+                )
+                fh.flush()
+                step.cpu_user += r.user
+                step.cpu_sys += r.sys
+                step.rss_mb = max(step.rss_mb, r.rss_mb)
+                _check_run_aborts(r, ctx)
+                chunk = read_from(Path(step.log), pos)
+                hit = re.search(r"(ERROR: AddressSanitizer[^\n]*|WARNING: ThreadSanitizer[^\n]*|SUMMARY: (?:Address|Thread)Sanitizer[^\n]*)", chunk)
+                _, bins, _ = parse_tests(chunk)
+                n_ran = sum(b[1] for b in bins)
+                if hit:
+                    hits.append(f"{label}: {hit.group(1)[:180]}")
+                    break
+                if r.timeout:
+                    timed_out = True
+                    fail_msg = f"{label}: Zeitlimit {ctx.prof['san_to']} min"
+                    break
+                if r.mem_exceeded:
+                    mem_hit = True
+                    fail_msg = f"{label}: Speicherlimit {ctx.mem_limit_mb / 1024:.1f} GiB ueberschritten"
+                    break
+                if r.rc != 0:
+                    fail_msg = f"{label}: " + (first_errors(chunk) or f"rc={r.rc}") + f" ({n_ran} ok) " + diagnose(chunk, r.rc)
+                    break
+                n_total += n_ran
+                completed[label] = n_ran
+                put_data(ctx.outdir, "san_progress", step.name, {"passed": completed})
+                cb = getattr(ctx, "save_progress_cb", None)
+                if cb:
+                    try:
+                        cb()
+                    except Exception:
+                        pass
+        step.metrics.update(san_tests=n_total, san_targets_done=len(completed), san_targets_total=len(targets))
+        if hits:
+            return "FAIL", f"Sanitizer-Fund: {hits[0]}"
+        if timed_out:
+            return ("PARTIAL" if n_total else "TIMEOUT"), fail_msg
+        if mem_hit or fail_msg:
+            return "FAIL", fail_msg
+        return ("INFO", "keine Tests") if n_total == 0 else ("PASS", f"{n_total} Tests ohne {san.capitalize()}Sanitizer-Fund ({len(targets)} Ziele)")
     return fn
 
 
@@ -2491,6 +2810,9 @@ def step_nightly_tooling(ctx: Ctx, step: Step):
     with open(step.log, "w") as fh:
         check = run_proc(["cargo", f"+{n}", "miri", "--version"], ctx.root, ctx.env, fh, 60)
         if check.rc == 0:
+            sys_chk = run_proc(["cargo", f"+{n}", "miri", "setup", "--print-sysroot"], ctx.root, ctx.env, fh, 120)
+            if sys_chk.rc == 0:
+                return "PASS", f"{n} mit miri + rust-src bereit (Sysroot vorhanden)"
             r1 = check
         else:
             r1 = run_proc(["rustup", "toolchain", "install", n, "--profile", "minimal", "-c", "miri", "-c", "rust-src"],
@@ -2504,14 +2826,17 @@ def step_nightly_tooling(ctx: Ctx, step: Step):
 def step_fuzz_tooling(ctx: Ctx, step: Step):
     n = ctx.nightly
     with open(step.log, "w") as fh:
-        if shutil.which("cargo-fuzz"):
-            r1 = run_proc(["cargo", f"+{n}", "--version"], ctx.root, ctx.env, fh, 60)
-            r2 = r1
-        else:
-            r1 = run_proc(["rustup", "toolchain", "install", n, "--profile", "minimal"], ctx.root, ctx.env, fh, 1800)
+        r_n = run_proc(["cargo", f"+{n}", "--version"], ctx.root, ctx.env, fh, 60)
+        if shutil.which("cargo-fuzz", path=ctx.env.get("PATH")) and r_n.rc == 0:
+            return "PASS", f"{n} + cargo-fuzz bereit"
+        if r_n.rc != 0:
+            r_n = run_proc(["rustup", "toolchain", "install", n, "--profile", "minimal"], ctx.root, ctx.env, fh, 1800)
+        if r_n.rc == 0 and not shutil.which("cargo-fuzz", path=ctx.env.get("PATH")):
             r2 = run_proc(["cargo", f"+{n}", "install", "cargo-fuzz", "--locked"], ctx.root, ctx.env, fh, 3600)
-    ok = r1.rc == 0 and r2.rc == 0
-    return ("PASS", f"{n} + cargo-fuzz bereit") if ok else ("FAIL", f"nightly rc={r1.rc}, cargo-fuzz rc={r2.rc}")
+        else:
+            r2 = r_n
+    ok = r_n.rc == 0 and r2.rc == 0
+    return ("PASS", f"{n} + cargo-fuzz bereit") if ok else ("FAIL", f"nightly rc={r_n.rc}, cargo-fuzz rc={r2.rc}")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -2520,44 +2845,59 @@ def step_fuzz_tooling(ctx: Ctx, step: Step):
 
 def step_unsafe_inventory(ctx: Ctx, step: Step):
     rows = {short(c): unsafe_count(p["dir"]) for c, p in sorted(ctx.pkgs.items())}
+    audits = {short(c): audit_unsafe_crate(p["dir"], c) for c, p in sorted(ctx.pkgs.items())}
     put_data(ctx.outdir, "unsafe", "unsafe_inventar", rows)
+    put_data(ctx.outdir, "unsafe_audit", "unsafe_audit", audits)
     step.metrics.update({f"unsafe_{k}": v for k, v in rows.items() if v})
     tot = {k: v for k, v in rows.items() if v}
-    Path(step.log).write_text(json.dumps(rows, indent=1))
-    return "PASS", f"{sum(tot.values())} unsafe in {len(tot)} Crates (Miri/ASan-Status siehe Abdeckungsmatrix): " + \
-        ", ".join(f"{k}={v}" for k, v in sorted(tot.items(), key=lambda kv: -kv[1]))
+    violations = [a["short"] for a in audits.values() if not a["is_allowed_island"] and a["prod_unsafe"] > 0]
+    Path(step.log).write_text(json.dumps({"counts": rows, "audit": audits, "island_violations": violations}, indent=1))
+    summary = ", ".join(f"{k}={v}" for k, v in sorted(tot.items(), key=lambda kv: -kv[1]))
+    if violations:
+        return "FAIL", f"UNSAFE-INSEL VERLETZT in {violations} (nur {sorted(UNSAFE_ISLANDS)} erlaubt): {summary}"
+    return "PASS", f"{sum(tot.values())} unsafe in {len(tot)} Crates (nur Inseln; Miri/ASan-Status siehe Abdeckungsmatrix): {summary}"
 
 
 def step_clippy_per_crate(ctx: Ctx, step: Step):
-    """Lintet jedes ausgewaehlte Crate isoliert (--no-deps) und speichert nach jedem Crate."""
+    """Lintet jedes ausgewaehlte Crate isoliert (--no-deps), mit Resume & Sofortsicherung."""
     crates = selected_crates(ctx)
+    prog_file = ctx.outdir / "data" / "clippy_progress.json"
+    prev_rows: dict[str, list] = {}
+    if getattr(ctx.args, "resume", None) and prog_file.is_file():
+        try:
+            for r_row in json.loads(prog_file.read_text(encoding="utf-8")).get("rows") or []:
+                if isinstance(r_row, list) and len(r_row) >= 5 and r_row[1] == "PASS":
+                    prev_rows[str(r_row[0])] = r_row
+        except (OSError, ValueError):
+            prev_rows = {}
     bad_crates, ok_crates, clippy_rows = [], [], []
-    with open(step.log, "w") as fh:
+    log_mode = "a" if (prev_rows and Path(step.log).is_file()) else "w"
+    with open(step.log, log_mode) as fh:
         for idx_c, c in enumerate(crates):
+            sc = short(c)
+            if sc in prev_rows:
+                ok_crates.append(sc)
+                clippy_rows.append(prev_rows[sc])
+                ctx.clippy_rows = clippy_rows
+                continue
             _check_mem_avail_before_step(ctx, step)
             if idx_c > 0 and ctx.fine_grained and not getattr(ctx.args, "no_cooldown", False):
                 thermal_cooldown(getattr(ctx.args, "cool_target_c", 82.0), 20.0)
-            sc = short(c)
             feats = test_features(ctx.pkgs[c])
             cmd = (["cargo", "clippy", "-p", c, "--no-deps", "--all-targets", "--locked"]
                    + (["--features", ",".join(feats)] if feats else []) + ["--", "-D", "warnings"])
             fh.write(f"\n$ {' '.join(cmd)}\n")
             fh.flush()
             pos = fh.tell()
-            r = run_proc(
-                cmd, ctx.root, dynamic_cargo_env(ctx), fh, 1800,
-                min_mem_avail_mb=ctx.min_mem_avail_mb,
-                thermal_pause_c=ctx.thermal_pause_c, thermal_resume_c=ctx.thermal_resume_c,
-                thermal_abort_c=ctx.thermal_abort_c, allow_thermal_pause=True,
+            r = _invoke_run_proc(
+                ctx, cmd, ctx.root, dynamic_cargo_env(ctx), fh, 1800,
+                sample_sensors=True, allow_thermal_pause=True,
             )
             fh.flush()
             step.cpu_user += r.user
             step.cpu_sys += r.sys
             step.rss_mb = max(step.rss_mb, r.rss_mb)
-            if getattr(r, "low_mem_abort", False):
-                raise _LowMemoryAbort(r.mem_avail_at_abort_mb or 0.0, ctx.min_mem_avail_mb)
-            if getattr(r, "thermal_abort", False):
-                raise _ThermalAbort(r.temp_at_abort_c or 0.0, ctx.thermal_abort_c)
+            _check_run_aborts(r, ctx)
             chunk = read_from(Path(step.log), pos)
             errs = len(re.findall(r"^error(?:\[\w+\])?:", chunk, re.M))
             st = "PASS" if r.rc == 0 else "FAIL"
@@ -2567,7 +2907,14 @@ def step_clippy_per_crate(ctx: Ctx, step: Step):
                 bad_crates.append(f"{sc}({errs or r.rc})")
             clippy_rows.append([sc, st, errs, round(r.wall, 1), first_errors(chunk) if r.rc != 0 else "ok"])
             ctx.clippy_rows = clippy_rows
+            put_data(ctx.outdir, "clippy_progress", "clippy", {"rows": clippy_rows})
             write_csv_atomic(ctx.outdir / "clippy_by_crate.csv", ["crate", "status", "fehler", "sekunden", "detail"], clippy_rows, root=ctx.root)
+            cb = getattr(ctx, "save_progress_cb", None)
+            if cb:
+                try:
+                    cb()
+                except Exception:
+                    pass
     if bad_crates:
         return "FAIL", f"{len(ok_crates)}/{len(crates)} Crates gruen; rot: {', '.join(bad_crates[:10])}"
     return "PASS", f"alle {len(ok_crates)} Crates ohne Clippy-Fehler (--no-deps)"
@@ -2663,18 +3010,9 @@ def make_fsync_check(crate: str, bench: str) -> Callable:
     def fn(ctx: Ctx, step: Step):
         if not shutil.which("strace"):
             return "SKIPPED", "LUECKE: strace fehlt (apt install strace); fsync-Syscall nicht nachgewiesen"
-        rc, out, err = capture(["cargo", "bench", "-p", crate, "--bench", bench, "--no-run", "--locked",
-                                "--message-format=json"], ctx.root, ctx.env, 3600)
-        exe = None
-        for line in out.splitlines():
-            try:
-                m = json.loads(line)
-            except ValueError:
-                continue
-            if m.get("reason") == "compiler-artifact" and m.get("executable") and m["target"]["name"] == bench:
-                exe = m["executable"]
-        if rc != 0 or not exe:
-            return "FAIL", f"Bench-Binary nicht gefunden (rc={rc}) {err[-160:]}"
+        exe = _resolve_bench_executable(ctx, crate, bench, [])
+        if not exe:
+            return "FAIL", f"Bench-Binary nicht gefunden ({crate}::{bench})"
         trace = ctx.outdir / "logs" / "strace_fsync.txt"
         trace.unlink(missing_ok=True)  # nie die Spur eines frueheren Laufs auswerten
         env = dict(ctx.env, LC_ALL="C")
@@ -2729,7 +3067,7 @@ def build_plan(ctx: Ctx, groups: set) -> list:
 
 def bench_flags(ctx: Ctx, bud: dict) -> list:
     flags = list(ctx.prof["crit"])
-    if bud.get("args") and not ctx.smoke and ctx.args.profil not in ("laptop", "eco"):
+    if bud.get("args") and not ctx.smoke and getattr(ctx, "profile_name", ctx.args.profil) not in ("laptop", "eco", "smoke"):
         flags = list(bud["args"])
     flags.append("--noplot")
     a = ctx.args
