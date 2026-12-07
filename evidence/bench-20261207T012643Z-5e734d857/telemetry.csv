@@ -4,3 +4,4 @@ rust_toolchain,PASS,N/A,97.1,97.1,97.0,0,3,performance,0.0,2074.1,6490.3,,,
 workspace_metadata,PASS,N/A,96.9,96.9,96.8,0,0,performance,0.0,2071.2,6490.3,,,
 cargo_fetch,PASS,N/A,96.6,96.6,96.4,21,24,performance,0.0,2054.8,6490.2,,,
 messumgebung,INFO,N/A,96.2,96.2,75.5,24126,18016,performance,0.0,2054.9,6476.8,,,
+bench__bench__competitive_kv,FAIL,INVALID,74.9,104.5,87.9,466420,111413,performance,1410.4,1330.5,7313.2,,,aktives Swap-Thrashing waehrend Messung (466420 Seiten); Thermik-Spitze 104.5 C >= 88.0 C; CPU-Boost aktiv

@@ -42,7 +42,7 @@ BM25/WAND über `ChunkSlot` in unveränderlichen Posting-Segmenten und einem RAM
 | `V4-TX` | Segmentformat, Merge, SIEVE-Cache, Byte-Budget (`A-01`) | Golden je Format, Crash je Flush-Schritt, T-13 |
 | `WP-09` | BM25-Latenz, allokationsarmer Analyzer, Query- und Skalierungs-Benches (`A-06`) | `text_bench` mit Schwelle (`D-45`) |
 | `WP-01` | Clippy 0, Fuzz-Manifest (`A-10`), tote Features (`A-09`) | `cargo fuzz build` |
-| `WP-P0` | Panic-Fläche 7 → 0 | `zero_panic_analyzer --fail-on-prod` |
+| `WP-P0` | Clippy 0 + `-F`-Clippy-Integritätsgate (`D-85`) | `cargo clippy --lib --bins -- -F ...` |
 | `V5-TX` | `TextIndex` synchron | Arch-Gate |
 
 ## Entfällt durch Rev. 9

@@ -1,0 +1,125 @@
+Nov 19 18:01:06 mx systemd[2110]: ssh-agent.socket: Socket service ssh-agent.service not loaded, refusing.
+Nov 19 18:01:06 mx systemd[2110]: Failed to listen on ssh-agent.socket - OpenSSH Agent socket.
+Nov 19 18:01:10 mx org_kde_powerdevil[2699]: [  2699] Error(s) opening ddc devices
+Nov 19 18:01:10 mx org_kde_powerdevil[2699]: [  2699] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-4
+Nov 19 18:01:10 mx org_kde_powerdevil[2699]: [  2699] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-5
+Nov 19 18:01:10 mx org_kde_powerdevil[2699]: [  2699] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-6
+Nov 19 18:01:10 mx obexd[2799]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Nov 19 18:01:10 mx obexd[2799]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Nov 25 22:12:19 mx systemd[2156]: ssh-agent.socket: Socket service ssh-agent.service not loaded, refusing.
+Nov 25 22:12:19 mx systemd[2156]: Failed to listen on ssh-agent.socket - OpenSSH Agent socket.
+Nov 25 22:12:23 mx org_kde_powerdevil[2619]: [  2619] Error(s) opening ddc devices
+Nov 25 22:12:23 mx org_kde_powerdevil[2619]: [  2619] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-4
+Nov 25 22:12:23 mx org_kde_powerdevil[2619]: [  2619] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-5
+Nov 25 22:12:23 mx org_kde_powerdevil[2619]: [  2619] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-6
+Nov 25 22:12:23 mx obexd[2687]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Nov 25 22:12:23 mx obexd[2687]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Nov 26 00:56:33 mx systemd[2132]: ssh-agent.socket: Socket service ssh-agent.service not loaded, refusing.
+Nov 26 00:56:33 mx systemd[2132]: Failed to listen on ssh-agent.socket - OpenSSH Agent socket.
+Nov 26 00:56:36 mx org_kde_powerdevil[2575]: [  2575] Error(s) opening ddc devices
+Nov 26 00:56:36 mx org_kde_powerdevil[2575]: [  2575] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-4
+Nov 26 00:56:36 mx org_kde_powerdevil[2575]: [  2575] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-5
+Nov 26 00:56:36 mx org_kde_powerdevil[2575]: [  2575] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-6
+Nov 26 00:56:36 mx obexd[2675]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Nov 26 00:56:36 mx obexd[2675]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Nov 26 04:09:28 mx systemd[2089]: ssh-agent.socket: Socket service ssh-agent.service not loaded, refusing.
+Nov 26 04:09:28 mx systemd[2089]: Failed to listen on ssh-agent.socket - OpenSSH Agent socket.
+Nov 26 04:09:32 mx org_kde_powerdevil[2535]: [  2535] Error(s) opening ddc devices
+Nov 26 04:09:32 mx org_kde_powerdevil[2535]: [  2535] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-4
+Nov 26 04:09:32 mx org_kde_powerdevil[2535]: [  2535] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-5
+Nov 26 04:09:32 mx org_kde_powerdevil[2535]: [  2535] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-6
+Nov 26 04:09:33 mx obexd[2629]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Nov 26 04:09:33 mx obexd[2629]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Nov 29 16:12:08 mx systemd[2397]: ssh-agent.socket: Socket service ssh-agent.service not loaded, refusing.
+Nov 29 16:12:08 mx systemd[2397]: Failed to listen on ssh-agent.socket - OpenSSH Agent socket.
+Nov 29 16:12:13 mx org_kde_powerdevil[2873]: [  2873] Error(s) opening ddc devices
+Nov 29 16:12:13 mx org_kde_powerdevil[2873]: [  2873] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-4
+Nov 29 16:12:13 mx org_kde_powerdevil[2873]: [  2873] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-5
+Nov 29 16:12:13 mx org_kde_powerdevil[2873]: [  2873] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-6
+Nov 29 16:12:13 mx obexd[2963]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Nov 29 16:12:13 mx obexd[2963]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Nov 30 10:03:02 mx systemd[2142]: ssh-agent.socket: Socket service ssh-agent.service not loaded, refusing.
+Nov 30 10:03:02 mx systemd[2142]: Failed to listen on ssh-agent.socket - OpenSSH Agent socket.
+Nov 30 10:03:05 mx obexd[2568]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Nov 30 10:03:05 mx obexd[2568]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Nov 30 10:03:05 mx org_kde_powerdevil[2542]: [  2542] Error(s) opening ddc devices
+Nov 30 10:03:05 mx org_kde_powerdevil[2542]: [  2542] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-4
+Nov 30 10:03:05 mx org_kde_powerdevil[2542]: [  2542] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-5
+Nov 30 10:03:05 mx org_kde_powerdevil[2542]: [  2542] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-6
+Nov 30 22:56:26 mx sudo[1236479]:   freddy : a password is required ; TTY=pts/1 ; PWD=/home/freddy/Projekte/contextra ; USER=root ; COMMAND=/usr/bin/true
+Nov 30 23:40:13 mx systemd[2376]: ssh-agent.socket: Socket service ssh-agent.service not loaded, refusing.
+Nov 30 23:40:13 mx systemd[2376]: Failed to listen on ssh-agent.socket - OpenSSH Agent socket.
+Nov 30 23:40:16 mx obexd[2954]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Nov 30 23:40:16 mx obexd[2954]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Nov 30 23:40:16 mx org_kde_powerdevil[2913]: [  2913] Error(s) opening ddc devices
+Nov 30 23:40:16 mx org_kde_powerdevil[2913]: [  2913] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-4
+Nov 30 23:40:16 mx org_kde_powerdevil[2913]: [  2913] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-5
+Nov 30 23:40:16 mx org_kde_powerdevil[2913]: [  2913] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-6
+Dez 02 20:46:12 mx systemd[2122]: ssh-agent.socket: Socket service ssh-agent.service not loaded, refusing.
+Dez 02 20:46:12 mx systemd[2122]: Failed to listen on ssh-agent.socket - OpenSSH Agent socket.
+Dez 02 20:46:16 mx org_kde_powerdevil[2672]: [  2672] Error(s) opening ddc devices
+Dez 02 20:46:16 mx org_kde_powerdevil[2672]: [  2672] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-4
+Dez 02 20:46:16 mx org_kde_powerdevil[2672]: [  2672] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-5
+Dez 02 20:46:16 mx org_kde_powerdevil[2672]: [  2672] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-6
+Dez 02 20:46:17 mx obexd[2781]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Dez 02 20:46:17 mx obexd[2781]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Dez 03 17:46:13 mx signond[855720]: ./src/signond/credentialsaccessmanager.cpp 478 openCredentialsSystem Failed to open secrets DB.
+Dez 03 18:47:22 mx sudo[938431]:   freddy : a password is required ; PWD=/home/freddy ; USER=root ; COMMAND=/usr/bin/true
+Dez 03 20:47:14 mx sudo[1095364]:   freddy : a password is required ; PWD=/home/freddy/Projekte/contextra ; USER=root ; COMMAND=/usr/bin/true
+Dez 04 03:22:19 mx sudo[1859627]:   freddy : a password is required ; PWD=/home/freddy/Projekte/contextra ; USER=root ; COMMAND=/usr/bin/true
+Dez 04 15:48:39 mx systemd[2145]: ssh-agent.socket: Socket service ssh-agent.service not loaded, refusing.
+Dez 04 15:48:39 mx systemd[2145]: Failed to listen on ssh-agent.socket - OpenSSH Agent socket.
+Dez 04 15:48:43 mx org_kde_powerdevil[2734]: [  2734] Error(s) opening ddc devices
+Dez 04 15:48:43 mx org_kde_powerdevil[2734]: [  2734] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-4
+Dez 04 15:48:43 mx org_kde_powerdevil[2734]: [  2734] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-5
+Dez 04 15:48:43 mx org_kde_powerdevil[2734]: [  2734] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-6
+Dez 04 15:48:43 mx obexd[2850]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Dez 04 15:48:43 mx obexd[2850]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Dez 04 20:09:21 mx systemd[2086]: ssh-agent.socket: Socket service ssh-agent.service not loaded, refusing.
+Dez 04 20:09:21 mx systemd[2086]: Failed to listen on ssh-agent.socket - OpenSSH Agent socket.
+Dez 04 20:09:24 mx org_kde_powerdevil[2576]: [  2576] Error(s) opening ddc devices
+Dez 04 20:09:24 mx org_kde_powerdevil[2576]: [  2576] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-4
+Dez 04 20:09:24 mx org_kde_powerdevil[2576]: [  2576] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-5
+Dez 04 20:09:24 mx org_kde_powerdevil[2576]: [  2576] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-6
+Dez 04 20:09:24 mx obexd[2700]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Dez 04 20:09:24 mx obexd[2700]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Dez 05 08:10:42 mx systemd[2147]: ssh-agent.socket: Socket service ssh-agent.service not loaded, refusing.
+Dez 05 08:10:42 mx systemd[2147]: Failed to listen on ssh-agent.socket - OpenSSH Agent socket.
+Dez 05 08:10:49 mx obexd[2933]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Dez 05 08:10:49 mx obexd[2933]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Dez 05 08:10:50 mx org_kde_powerdevil[2850]: [  2850] Error(s) opening ddc devices
+Dez 05 08:10:50 mx org_kde_powerdevil[2850]: [  2850] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-4
+Dez 05 08:10:50 mx org_kde_powerdevil[2850]: [  2850] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-5
+Dez 05 08:10:50 mx org_kde_powerdevil[2850]: [  2850] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-6
+Dez 05 20:00:55 mx systemd[2163]: ssh-agent.socket: Socket service ssh-agent.service not loaded, refusing.
+Dez 05 20:00:55 mx systemd[2163]: Failed to listen on ssh-agent.socket - OpenSSH Agent socket.
+Dez 05 20:01:04 mx org_kde_powerdevil[2673]: [  2673] Error(s) opening ddc devices
+Dez 05 20:01:04 mx org_kde_powerdevil[2673]: [  2673] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-4
+Dez 05 20:01:04 mx org_kde_powerdevil[2673]: [  2673] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-5
+Dez 05 20:01:04 mx org_kde_powerdevil[2673]: [  2673] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-6
+Dez 05 20:01:05 mx obexd[2792]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Dez 05 20:01:05 mx obexd[2792]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Dez 06 08:37:19 mx systemd[2083]: ssh-agent.socket: Socket service ssh-agent.service not loaded, refusing.
+Dez 06 08:37:19 mx systemd[2083]: Failed to listen on ssh-agent.socket - OpenSSH Agent socket.
+Dez 06 08:37:22 mx org_kde_powerdevil[2594]: [  2594] Error(s) opening ddc devices
+Dez 06 08:37:22 mx org_kde_powerdevil[2594]: [  2594] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-4
+Dez 06 08:37:22 mx org_kde_powerdevil[2594]: [  2594] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-5
+Dez 06 08:37:22 mx org_kde_powerdevil[2594]: [  2594] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-6
+Dez 06 08:37:23 mx obexd[2791]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Dez 06 08:37:23 mx obexd[2791]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Dez 06 08:38:13 mx sudo[3258]:   freddy : a password is required ; TTY=pts/0 ; PWD=/home/freddy/Projekte/contextra ; USER=root ; COMMAND=/usr/bin/true
+Dez 06 08:38:13 mx sudo[3260]:   freddy : a password is required ; TTY=pts/0 ; PWD=/home/freddy/Projekte/contextra ; USER=root ; COMMAND=/usr/bin/true
+Dez 06 08:38:13 mx sudo[3262]:   freddy : a password is required ; TTY=pts/0 ; PWD=/home/freddy/Projekte/contextra ; USER=root ; COMMAND=/usr/bin/true
+Dez 06 08:38:13 mx sudo[3264]:   freddy : a password is required ; TTY=pts/0 ; PWD=/home/freddy/Projekte/contextra ; USER=root ; COMMAND=/usr/bin/true
+Dez 06 08:38:13 mx sudo[3266]:   freddy : a password is required ; TTY=pts/0 ; PWD=/home/freddy/Projekte/contextra ; USER=root ; COMMAND=/usr/bin/true
+Dez 06 08:38:13 mx sudo[3268]:   freddy : a password is required ; TTY=pts/0 ; PWD=/home/freddy/Projekte/contextra ; USER=root ; COMMAND=/usr/bin/true
+Dez 06 08:38:13 mx sudo[3270]:   freddy : a password is required ; TTY=pts/0 ; PWD=/home/freddy/Projekte/contextra ; USER=root ; COMMAND=/usr/bin/true
+Dez 06 08:38:13 mx sudo[3272]:   freddy : a password is required ; TTY=pts/0 ; PWD=/home/freddy/Projekte/contextra ; USER=root ; COMMAND=/usr/bin/true
+Dez 06 13:46:19 mx systemd[2110]: ssh-agent.socket: Socket service ssh-agent.service not loaded, refusing.
+Dez 06 13:46:19 mx systemd[2110]: Failed to listen on ssh-agent.socket - OpenSSH Agent socket.
+Dez 06 13:46:22 mx org_kde_powerdevil[2602]: [  2602] Error(s) opening ddc devices
+Dez 06 13:46:22 mx org_kde_powerdevil[2602]: [  2602] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-4
+Dez 06 13:46:22 mx org_kde_powerdevil[2602]: [  2602] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-5
+Dez 06 13:46:22 mx org_kde_powerdevil[2602]: [  2602] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-6
+Dez 06 13:46:22 mx obexd[2718]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Dez 06 13:46:22 mx obexd[2718]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.

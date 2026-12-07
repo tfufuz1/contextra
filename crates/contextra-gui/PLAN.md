@@ -1,7 +1,7 @@
 # PLAN — `contextra-gui`
 
-> Rev. 9 · Stand 2026-12-05 · HEAD `ad9f3cd99` · Ring 4/C · Alpha, nicht Teil eines Releases bis `G.1` (`E-47`)
-> Norm: `docs/SPEC.md` §8.10; `D-65`. Alte Fassung (Vorbedingungen `V1`…`V11`, Stufe 3): `git show ad9f3cd99:crates/contextra-gui/PLAN.md`.
+> Rev. 10 · Stand 2026-12-07 · HEAD `55e121e26` · Ring 4/C · Alpha, zurückgestellt nach 1.0 (`D-85`)
+> Norm: `docs/SPEC.md` §8.10; `D-65`, `D-85`. Alte Fassung (Vorbedingungen `V1`…`V11`, Stufe 3): `git show ad9f3cd99:crates/contextra-gui/PLAN.md`.
 
 ## Auftrag
 
@@ -27,8 +27,8 @@ Lokale Oberfläche als Bibliothek. `eframe` liegt nur hinter dem Feature `window
 
 | ID | Inhalt | Abhängig von | Gate |
 | --- | --- | --- | --- |
-| `E7` | `cargo deny --all-features` rot (`BSL-1.0`, `OFL-1.1`, `RUSTSEC-2026-0192`) | Nutzerentscheidung | – |
-| `G.1` | `FacadeBackend::{search, document}`; Ansichten Suche, Dokument, Statusleiste; CI drei OS; Bench | `E7`, `F0.5` | `GUI-A1`, `GUI-A2` rot → grün |
-| `G.2` | `erase_plan`/`erase`/`erase_status`, `DropCollection` mit Namenseingabe; Status pollen | `V3` (Dokumentmodell), `F1.2`, Engine liefert Dokumentzahl im Löschplan | `GUI-A3`, `GUI-A4`; Test „gechunktes Dokument löschen, Suche leer“ |
+| `E7` | **Entschieden (`D-85`):** 0 Advisory-Ausnahmen in `deny.toml` (`P5`/`R-7`); `contextra-gui` bleibt hinter Feature `gui` (Default aus) zurückgestellt bis eine Advisory-freie `eframe`-Version vorliegt | – | – |
+| `G.1` | Nach 1.0 (`D-85`): `FacadeBackend::{search, document}`; Ansichten Suche, Dokument, Statusleiste; CI drei OS; Bench | Advisory-freies `eframe`, `F0.5` | `GUI-A1`, `GUI-A2` rot → grün |
+| `G.2` | Nach 1.0: `erase_plan`/`erase`/`erase_status`, `DropCollection` mit Namenseingabe; Status pollen | `G.1`, `V3` (Dokumentmodell), `F1.2`, Engine liefert Dokumentzahl im Löschplan | `GUI-A3`, `GUI-A4`; Test „gechunktes Dokument löschen, Suche leer“ |
 
-Stufe 3 (Agent-Intents) bleibt gesperrt bis `E1`/`E2`.
+Stufe 3 (`G.3`, Agent-Intents) ist endgültig verworfen (`D-85`).

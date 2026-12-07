@@ -43,4 +43,4 @@ Reproduzierbare Messung der Gates aus §10.2 auf schwacher Mittelstands-Hardware
 
 ## Entfällt
 
-`mvcc` `ssi_validation_by_history_len` als Pflicht-Bench, sofern SSI nach `PA-24` gelöscht wird.
+`mvcc` `ssi_validation_by_history_len` entfällt endgültig (`PA-24` entschieden, SSI wird in `V3` gelöscht, `D-83`).
