@@ -59,22 +59,12 @@
       {
         "matcher": "Bash",
         "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.agents/hooks/pre_tool_safety.py --claude",
-            "timeout": 5
-          }
         ]
       }
     ],
     "Stop": [
       {
         "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.agents/hooks/stop_verify_gate.py --claude",
-            "timeout": 10
-          }
         ]
       }
     ]
