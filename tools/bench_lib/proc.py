@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from .hardware import read_meminfo, read_thermal_sensors
+from .hardware import read_meminfo, read_thermal_sensors, read_vmstat
 from .workspace import sanitize_paths
 
 try:
@@ -129,7 +129,9 @@ class RunResult:
         self.timeout = False
         self.mem_exceeded = False
         self.low_mem_abort = False
+        self.swap_thrash_abort = False
         self.mem_avail_at_abort_mb: Optional[float] = None
+        self.swap_io_pages = 0
         self.thermal_abort = False
         self.temp_at_abort_c: Optional[float] = None
         self.thermal_pauses = 0
@@ -222,10 +224,15 @@ def run_proc_monitored(
     thermal_abort_c: float = 0.0,
     allow_thermal_pause: bool = True,
     thermal_pause_max_sec: float = 90.0,
+    swap_thrash_limit: int = 0,
+    swap_thrash_mem_mb: float = 1536.0,
 ) -> RunResult:
-    """Startet cmd in eigener Prozessgruppe, ueberwacht RSS, Timeout und optional Thermik."""
+    """Startet cmd in eigener Prozessgruppe, ueberwacht RSS, Timeout, Swap-Thrashing und optional Thermik."""
     r = RunResult()
     t0 = time.monotonic()
+    vm_start = read_vmstat() if swap_thrash_limit > 0 else {"pswpin": 0, "pswpout": 0}
+    prev_vm = vm_start
+    thrash_streak = 0
     try:
         p = subprocess.Popen(
             cmd,
@@ -352,6 +359,35 @@ def run_proc_monitored(
                         fh.flush()
                     except ProcessLookupError:
                         pass
+                if swap_thrash_limit > 0:
+                    cur_vm = read_vmstat()
+                    delta_swap = max(0, cur_vm["pswpin"] - prev_vm["pswpin"]) + max(
+                        0, cur_vm["pswpout"] - prev_vm["pswpout"]
+                    )
+                    r.swap_io_pages = max(
+                        0, cur_vm["pswpin"] - vm_start["pswpin"]
+                    ) + max(0, cur_vm["pswpout"] - vm_start["pswpout"])
+                    prev_vm = cur_vm
+                    if delta_swap >= swap_thrash_limit and (m_av is None or m_av < swap_thrash_mem_mb):
+                        thrash_streak += 1
+                    else:
+                        thrash_streak = 0
+                    if thrash_streak >= 2:
+                        if paused:
+                            try:
+                                os.killpg(p.pid, signal.SIGCONT)
+                            except ProcessLookupError:
+                                pass
+                            paused = False
+                        ru = kill_group(p)
+                        if p.returncode is None:
+                            p.returncode = -signal.SIGKILL
+                        r.swap_thrash_abort = True
+                        r.mem_avail_at_abort_mb = m_av
+                        if ru:
+                            r.user, r.sys = ru.ru_utime, ru.ru_stime
+                        r.rss_mb = max(peak_rss, cur)
+                        break
                 if min_mem_avail_mb > 0 and m_av is not None and 0 < m_av < min_mem_avail_mb:
                     if paused:
                         try:
