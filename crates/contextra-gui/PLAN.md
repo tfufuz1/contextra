@@ -12,13 +12,13 @@ Lokale Oberfläche als Bibliothek. `eframe` liegt nur hinter dem Feature `window
 | Modul | Stand |
 | --- | --- |
 | `api`, `state`, `actions`, `worker`, `backend::mock` | Grundlage fertig |
-| `backend::facade` | echt: `open`, `health`, `collections`, `close`; Rest `NotImplemented` |
-| `app`, `views` | Platzhalter |
+| `backend::facade` | echt: `open`, `health`, `collections`, `search`, `document`, `close`; Löschpfad (`G.2`) `NotImplemented` |
+| `app`, `views` | Suche, Dokument, Diagnose, Statusleiste fertig; Löschansicht Platzhalter (`G.2`) |
 
 ## Regeln
 
 - **GU-1** Dokument lesen nur über einen Snapshot (`CommitSeq`), nie über `Collection::get` mit `u64::MAX`.
-- **GU-2** Suche ohne Embedder nutzt `search_text`; es gibt keinen stillen Rückfall von Hybrid auf Text.
+- **GU-2** Suche ohne Embedder läuft über `Collection::query().text().k().execute()` (nicht über `Collection::search_text`: deprecated und braucht einen Embedder); es gibt keinen stillen Rückfall von Hybrid auf Text.
 - **GU-3** Löschdialog-Text ist per Test gegen verbotene Aussagen geschützt („sicher gelöscht“, „unwiederherstellbar“, „DSGVO“, SSD, Swap, Backups als Zusage).
 - **GU-4** Nach einem Fehler folgt keine automatische Folgeaktion. `InvalidInput` bedeutet nicht „kein Embedder“.
 - **GU-5** Nur Collection-Namen aus der Liste verwenden (`collection_for_tenant` legt sonst an).
@@ -28,7 +28,7 @@ Lokale Oberfläche als Bibliothek. `eframe` liegt nur hinter dem Feature `window
 | ID | Inhalt | Abhängig von | Gate |
 | --- | --- | --- | --- |
 | `E7` | `cargo deny --all-features` rot (`BSL-1.0`, `OFL-1.1`, `RUSTSEC-2026-0192`) | Nutzerentscheidung | – |
-| `G.1` | `FacadeBackend::{search, document}`; Ansichten Suche, Dokument, Statusleiste; CI drei OS; Bench | `E7`, `F0.5` | `GUI-A1`, `GUI-A2` rot → grün |
+| `G.1` | `FacadeBackend::{search, document}`; Ansichten Suche, Dokument, Statusleiste (**Code fertig**, `GUI-A1`/`GUI-A2` grün); offen: CI drei OS, Bench | `E7`, `F0.5` | `GUI-A1`, `GUI-A2` |
 | `G.2` | `erase_plan`/`erase`/`erase_status`, `DropCollection` mit Namenseingabe; Status pollen | `V3` (Dokumentmodell), `F1.2`, Engine liefert Dokumentzahl im Löschplan | `GUI-A3`, `GUI-A4`; Test „gechunktes Dokument löschen, Suche leer“ |
 
 Stufe 3 (Agent-Intents) bleibt gesperrt bis `E1`/`E2`.
