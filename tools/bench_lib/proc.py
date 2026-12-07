@@ -130,6 +130,9 @@ class RunResult:
         self.mem_exceeded = False
         self.low_mem_abort = False
         self.mem_avail_at_abort_mb: Optional[float] = None
+        self.thermal_abort = False
+        self.temp_at_abort_c: Optional[float] = None
+        self.thermal_pauses = 0
         self.wall = 0.0
         self.user = 0.0
         self.sys = 0.0
@@ -214,6 +217,11 @@ def run_proc_monitored(
     min_mem_avail_mb: float = 0.0,
     heartbeat_cb=None,
     heartbeat_interval_sec: float = 10.0,
+    thermal_pause_c: float = 0.0,
+    thermal_resume_c: float = 0.0,
+    thermal_abort_c: float = 0.0,
+    allow_thermal_pause: bool = True,
+    thermal_pause_max_sec: float = 90.0,
 ) -> RunResult:
     """Startet cmd in eigener Prozessgruppe, ueberwacht RSS, Timeout und optional Thermik."""
     r = RunResult()
@@ -242,6 +250,9 @@ def run_proc_monitored(
     peak_rss = 0.0
     next_watch = 0.0
     next_heartbeat = t0 + max(0.5, float(heartbeat_interval_sec)) if heartbeat_cb else float("inf")
+    hot_streak = 0
+    paused = False
+    pause_deadline = 0.0
     try:
         while True:
             pid, status, ru = os.wait4(p.pid, os.WNOHANG)
@@ -255,6 +266,12 @@ def run_proc_monitored(
                 break
             now = time.monotonic()
             if now - t0 > timeout:
+                if paused:
+                    try:
+                        os.killpg(p.pid, signal.SIGCONT)
+                    except ProcessLookupError:
+                        pass
+                    paused = False
                 ru = kill_group(p)
                 if p.returncode is None:
                     p.returncode = -signal.SIGKILL
@@ -283,11 +300,65 @@ def run_proc_monitored(
                     r.mem_avail_min_mb = (
                         m_av if r.mem_avail_min_mb is None else min(r.mem_avail_min_mb, m_av)
                     )
-                if sample_sensors:
+                t_c = None
+                if sample_sensors or thermal_pause_c > 0 or thermal_abort_c > 0:
                     t_c = read_thermal_sensors().get("cpu_temp_c")
                     if t_c is not None:
                         r.temp_peak_c = t_c if r.temp_peak_c is None else max(r.temp_peak_c, t_c)
+                if paused:
+                    resume_target = thermal_resume_c if thermal_resume_c > 0 else max(0.0, thermal_pause_c - 6.0)
+                    if t_c is None or t_c <= resume_target or now >= pause_deadline:
+                        try:
+                            os.killpg(p.pid, signal.SIGCONT)
+                        except ProcessLookupError:
+                            pass
+                        paused = False
+                        fh.write(f"\n# [THERMAL] Fortgesetzt bei {t_c} C\n")
+                        fh.flush()
+                if thermal_abort_c > 0 and t_c is not None and t_c >= thermal_abort_c:
+                    hot_streak += 1
+                    if hot_streak >= 3:
+                        if paused:
+                            try:
+                                os.killpg(p.pid, signal.SIGCONT)
+                            except ProcessLookupError:
+                                pass
+                            paused = False
+                        ru = kill_group(p)
+                        if p.returncode is None:
+                            p.returncode = -signal.SIGKILL
+                        r.thermal_abort = True
+                        r.temp_at_abort_c = t_c
+                        if ru:
+                            r.user, r.sys = ru.ru_utime, ru.ru_stime
+                        r.rss_mb = max(peak_rss, cur)
+                        break
+                else:
+                    hot_streak = 0
+                if (
+                    not paused
+                    and allow_thermal_pause
+                    and thermal_pause_c > 0
+                    and t_c is not None
+                    and t_c >= thermal_pause_c
+                    and hasattr(signal, "SIGSTOP")
+                ):
+                    try:
+                        os.killpg(p.pid, signal.SIGSTOP)
+                        paused = True
+                        r.thermal_pauses += 1
+                        pause_deadline = now + max(5.0, float(thermal_pause_max_sec))
+                        fh.write(f"\n# [THERMAL] Pause bei {t_c:.1f} C >= {thermal_pause_c:.1f} C\n")
+                        fh.flush()
+                    except ProcessLookupError:
+                        pass
                 if min_mem_avail_mb > 0 and m_av is not None and 0 < m_av < min_mem_avail_mb:
+                    if paused:
+                        try:
+                            os.killpg(p.pid, signal.SIGCONT)
+                        except ProcessLookupError:
+                            pass
+                        paused = False
                     ru = kill_group(p)
                     if p.returncode is None:
                         p.returncode = -signal.SIGKILL
@@ -298,6 +369,12 @@ def run_proc_monitored(
                     r.rss_mb = max(peak_rss, cur)
                     break
                 if mem_limit_mb and cur > mem_limit_mb:
+                    if paused:
+                        try:
+                            os.killpg(p.pid, signal.SIGCONT)
+                        except ProcessLookupError:
+                            pass
+                        paused = False
                     ru = kill_group(p)
                     if p.returncode is None:
                         p.returncode = -signal.SIGKILL
@@ -308,6 +385,11 @@ def run_proc_monitored(
                     break
             time.sleep(0.1)
     except (KeyboardInterrupt, SignalAbort):
+        if paused:
+            try:
+                os.killpg(p.pid, signal.SIGCONT)
+            except ProcessLookupError:
+                pass
         kill_group(p)
         raise
     r.wall = time.monotonic() - t0

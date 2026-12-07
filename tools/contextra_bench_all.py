@@ -119,23 +119,29 @@ _LAPTOP_PROFILE = dict(
     san_to=20,
     seeds=4,
     adaptive=True,
+    fine_grained=True,
+    thermal_pause_c=93.0,
+    thermal_resume_c=84.0,
+    thermal_abort_c=100.5,
 )
 PROFILES = {
     "smoke": dict(crit=["--warm-up-time", "0.3", "--measurement-time", "0.5", "--sample-size", "10"], repeat=1,
                   ladder=[(10_000, 5_000, 128)], stress_runs=1, core_stress_runs=1, stress_fast_build=True,
                   ignored=False, fuzz=30, bench_to=900, loom_preempt=2, loom_to=20, miri_to=30, san_to=30, seeds=2,
-                  adaptive=False),
+                  adaptive=False, fine_grained=True, thermal_pause_c=95.0, thermal_resume_c=86.0, thermal_abort_c=101.5),
     "laptop": dict(_LAPTOP_PROFILE),
     "eco": dict(_LAPTOP_PROFILE),
     "standard": dict(crit=["--warm-up-time", "1", "--measurement-time", "3", "--sample-size", "50"], repeat=3,
                      ladder=[(10_000, 2_000, 128), (20_000, 5_000, 768), (100_000, 10_000, 128)], stress_runs=3,
                      core_stress_runs=6, stress_fast_build=False, ignored=True, fuzz=300, bench_to=3600,
-                     loom_preempt=3, loom_to=90, miri_to=90, san_to=90, seeds=16, adaptive=True),
+                     loom_preempt=3, loom_to=90, miri_to=90, san_to=90, seeds=16, adaptive=True,
+                     fine_grained=False, thermal_pause_c=95.0, thermal_resume_c=86.0, thermal_abort_c=101.5),
     "max": dict(crit=["--warm-up-time", "3", "--measurement-time", "10", "--sample-size", "100"], repeat=5,
                 ladder=[(10_000, 2_000, 128), (20_000, 5_000, 768), (100_000, 10_000, 128),
                         (1_000_000, 100_000, 128)], stress_runs=6, core_stress_runs=6, stress_fast_build=False,
                 ignored=True, fuzz=600, bench_to=7200, loom_preempt=4, loom_to=180, miri_to=180, san_to=180,
-                seeds=32, adaptive=False),
+                seeds=32, adaptive=False, fine_grained=False, thermal_pause_c=96.0, thermal_resume_c=87.0,
+                thermal_abort_c=102.0),
 }
 STRESS_FEATURES = ("fault-injection", "test-hooks", "inspect")  # zusaetzlich zu required-features der Test-Ziele
 MIN_FREE_GB = 8.0
@@ -553,6 +559,13 @@ class _LowMemoryAbort(BaseException):
         super().__init__(f"MemAvailable {avail_mb:.0f} MiB < {threshold_mb:.0f} MiB")
 
 
+class _ThermalAbort(BaseException):
+    def __init__(self, temp_c: float, threshold_c: float):
+        self.temp_c = temp_c
+        self.threshold_c = threshold_c
+        super().__init__(f"CPU-Temperatur {temp_c:.1f} C >= {threshold_c:.1f} C")
+
+
 def install_signal_handlers() -> list:
     """Registriert SIGTERM/SIGHUP-Handler fuer geordnete Finalisierung; gibt alte Handler zurueck."""
     def _handler(signum, _frame):
@@ -740,7 +753,9 @@ def _child_limits(mem_limit_mb: float = 0.0) -> None:
 
 def run_proc(cmd: list, cwd: Path, env: dict, fh, timeout: int, mem_limit_mb: float = 0.0,
              hard_mem_limit: bool = False, sample_sensors: bool = False,
-             min_mem_avail_mb: float = 0.0, heartbeat_cb=None, heartbeat_interval_sec: float = 10.0):
+             min_mem_avail_mb: float = 0.0, heartbeat_cb=None, heartbeat_interval_sec: float = 10.0,
+             thermal_pause_c: float = 0.0, thermal_resume_c: float = 0.0, thermal_abort_c: float = 0.0,
+             allow_thermal_pause: bool = True):
     return run_proc_monitored(
         cmd, cwd, env, fh, timeout,
         mem_limit_mb=mem_limit_mb,
@@ -749,7 +764,20 @@ def run_proc(cmd: list, cwd: Path, env: dict, fh, timeout: int, mem_limit_mb: fl
         min_mem_avail_mb=min_mem_avail_mb,
         heartbeat_cb=heartbeat_cb,
         heartbeat_interval_sec=heartbeat_interval_sec,
+        thermal_pause_c=thermal_pause_c,
+        thermal_resume_c=thermal_resume_c,
+        thermal_abort_c=thermal_abort_c,
+        allow_thermal_pause=allow_thermal_pause,
     )
+
+
+def dynamic_cargo_env(ctx: "Ctx", base_env: Optional[dict] = None) -> dict:
+    """Berechnet CARGO_BUILD_JOBS dynamisch anhand der aktuellen freien RAM-Menge (sofern --jobs nicht fixiert)."""
+    env = dict(ctx.env if base_env is None else base_env)
+    if not getattr(ctx.args, "jobs", None):
+        cap = 2 if getattr(ctx.args, "profil", "") in ("laptop", "eco") else None
+        env["CARGO_BUILD_JOBS"] = str(compute_safe_build_jobs(ctx.ncpu, mem_available_mb() / 1024.0, max_cap=cap))
+    return env
 
 
 
@@ -772,7 +800,20 @@ class Ctx:
         mem = re.search(r"MemTotal:\s+(\d+)", read(Path("/proc/meminfo")))
         self.mem_total_mb = int(mem.group(1)) / 1024 if mem else 0.0
         self.mem_limit_mb = args.mem_limit_gib * 1024 if args.mem_limit_gib else 0.8 * self.mem_total_mb
-        self.min_mem_avail_mb = float(getattr(args, "min_mem_avail_mb", 512.0) or 0.0)
+        raw_min_mem = getattr(args, "min_mem_avail_mb", None)
+        if raw_min_mem is None:
+            self.min_mem_avail_mb = 1024.0 if (self.mem_total_mb and self.mem_total_mb <= 12288) else 512.0
+        else:
+            self.min_mem_avail_mb = float(raw_min_mem)
+        fg_arg = getattr(args, "fine_grained", None)
+        self.fine_grained = bool(self.prof.get("fine_grained", False)) if fg_arg is None else bool(fg_arg)
+        tp_arg = getattr(args, "thermal_pause_c", None)
+        ta_arg = getattr(args, "thermal_abort_c", None)
+        self.thermal_pause_c = float(self.prof.get("thermal_pause_c", 95.0)) if tp_arg is None else float(tp_arg)
+        self.thermal_resume_c = float(self.prof.get("thermal_resume_c", max(70.0, self.thermal_pause_c - 9.0)))
+        self.thermal_abort_c = float(self.prof.get("thermal_abort_c", 101.5)) if ta_arg is None else float(ta_arg)
+        self.stress_excluded: dict[str, set] = {}
+        self.stress_feat_fail: dict[str, bool] = {}
         self.heartbeat_cb = None
         base = Path(args.data_dir).resolve() / f"contextra-bench-{os.getpid()}" if args.data_dir else outdir / "tmp"
         self.data_dir = base
@@ -1608,6 +1649,366 @@ def make_stress(crate: str) -> Callable:
     return fn
 
 
+def _stress_env(ctx: Ctx, crate: str) -> tuple[dict, bool]:
+    s_env = dynamic_cargo_env(ctx)
+    fast_build_arg = getattr(ctx.args, "stress_fast_build", None)
+    fast_build = bool(ctx.prof.get("stress_fast_build", False)) if fast_build_arg is None else bool(fast_build_arg)
+    if fast_build:
+        s_env["CARGO_PROFILE_RELEASE_LTO"] = "off"
+        s_env["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"] = "4"
+    if crate == E2E_CRATE and e2e_bin_path(ctx.target_dir).exists():
+        s_env["CONTEXTRA_BIN"] = str(e2e_bin_path(ctx.target_dir))
+    return s_env, fast_build
+
+
+def _load_stress_meta(ctx: Ctx, crate: str) -> tuple[set, bool]:
+    if crate in ctx.stress_excluded:
+        return set(ctx.stress_excluded[crate]), bool(ctx.stress_feat_fail.get(crate, False))
+    meta_file = ctx.outdir / "data" / f"stress_meta__{short(crate)}.json"
+    if meta_file.exists():
+        try:
+            d = json.loads(meta_file.read_text())
+            return set(d.get("excluded") or []), bool(d.get("feature_fallback_fail", False))
+        except (OSError, ValueError):
+            pass
+    return set(), False
+
+
+def make_stress_build(crate: str) -> Callable:
+    """Feingranularer Build-Schritt fuer Stress-Tests eines Crates (--no-run)."""
+    def fn(ctx: Ctx, step: Step):
+        pkg = ctx.pkgs[crate]
+        feats = test_features(pkg)
+        s_env, fast_build = _stress_env(ctx, crate)
+        base = ["cargo", "test", "--release", "-p", crate, "--locked", "--no-fail-fast"]
+        feat_args = ["--features", ",".join(feats)] if feats else []
+        excluded: set = set()
+        feature_fallback_fail = False
+        with open(step.log, "w") as fh:
+            if crate == E2E_CRATE:
+                fh.write(f"\n$ {' '.join(E2E_BIN_CMD)}\n")
+                fh.flush()
+                rb = run_proc(
+                    E2E_BIN_CMD, ctx.root, s_env, fh, int(TEST_TIMEOUT * ctx.args.timeout_faktor),
+                    min_mem_avail_mb=ctx.min_mem_avail_mb,
+                    thermal_pause_c=ctx.thermal_pause_c, thermal_resume_c=ctx.thermal_resume_c,
+                    thermal_abort_c=ctx.thermal_abort_c, allow_thermal_pause=True,
+                )
+                step.cpu_user += rb.user
+                step.cpu_sys += rb.sys
+                step.rss_mb = max(step.rss_mb, rb.rss_mb)
+                if getattr(rb, "low_mem_abort", False):
+                    raise _LowMemoryAbort(rb.mem_avail_at_abort_mb or 0.0, ctx.min_mem_avail_mb)
+                if getattr(rb, "thermal_abort", False):
+                    raise _ThermalAbort(rb.temp_at_abort_c or 0.0, ctx.thermal_abort_c)
+                if rb.timeout or rb.rc != 0:
+                    return ("TIMEOUT" if rb.timeout else "FAIL"), f"Build des Binaries contextra fehlgeschlagen (rc={rb.rc}); e2e nicht ausgefuehrt"
+                s_env["CONTEXTRA_BIN"] = str(e2e_bin_path(ctx.target_dir))
+            for _ in range(8):
+                sel = test_targets(pkg, excluded)
+                if not sel:
+                    return "SKIPPED", "LUECKE: keine Testziele (oder alle nicht kompilierbar)"
+                cmd_build = base + feat_args + ["--no-run"] + sel
+                fh.write(f"\n$ {' '.join(cmd_build)}\n")
+                fh.flush()
+                pos = fh.tell()
+                r = run_proc(
+                    cmd_build, ctx.root, s_env, fh, int(TEST_TIMEOUT * ctx.args.timeout_faktor),
+                    min_mem_avail_mb=ctx.min_mem_avail_mb,
+                    thermal_pause_c=ctx.thermal_pause_c, thermal_resume_c=ctx.thermal_resume_c,
+                    thermal_abort_c=ctx.thermal_abort_c, allow_thermal_pause=True,
+                )
+                step.cpu_user += r.user
+                step.cpu_sys += r.sys
+                step.rss_mb = max(step.rss_mb, r.rss_mb)
+                if getattr(r, "low_mem_abort", False):
+                    raise _LowMemoryAbort(r.mem_avail_at_abort_mb or 0.0, ctx.min_mem_avail_mb)
+                if getattr(r, "thermal_abort", False):
+                    raise _ThermalAbort(r.temp_at_abort_c or 0.0, ctx.thermal_abort_c)
+                if r.rc == 0:
+                    break
+                fh.flush()
+                chunk = read_from(Path(step.log), pos)
+                bad = set(re.findall(r'could not compile `[^`]+` \(test "([^"]+)"\)', chunk))
+                if not bad and feat_args and "could not compile" in chunk:
+                    feature_fallback_fail = True
+                    fh.write("\n# FEATURE_BUILD_FAIL: Fallback auf Default-Features fuer Stresslauf\n")
+                    fh.flush()
+                    feat_args = []
+                    continue
+                if r.timeout or not (bad - excluded):
+                    return "FAIL", "Build der Tests fehlgeschlagen: " + (first_errors(chunk) or "Timeout/unbekannt") + \
+                        (f" | {diagnose(chunk, r.rc)}" if diagnose(chunk, r.rc) else "")
+                excluded |= bad
+        ctx.stress_excluded[crate] = excluded
+        ctx.stress_feat_fail[crate] = feature_fallback_fail
+        put_data(ctx.outdir, "stress_meta", short(crate),
+                 {"excluded": sorted(excluded), "feature_fallback_fail": feature_fallback_fail})
+        detail = ("Test-Build ok" + (" [+fast-build]" if fast_build else "")
+                  + (f", Features {feats}" if feat_args and feats else "")
+                  + (", FEATURE_BUILD_FAIL (Fallback)" if feature_fallback_fail else "")
+                  + (f", nicht kompilierbare Ziele: {sorted(excluded)}" if excluded else ""))
+        return ("FAIL" if (excluded or feature_fallback_fail) else "PASS"), detail
+    return fn
+
+
+def make_stress_run(crate: str, label: str, margs: list) -> Callable:
+    """Feingranularer einzelner Stress-Lauf fuer ein Crate (par/t1/t2n/ign)."""
+    def fn(ctx: Ctx, step: Step):
+        pkg = ctx.pkgs[crate]
+        req = required_features(pkg)
+        unresolved = sorted(f for f in req if "/" not in f and not f.startswith("dep:") and f not in pkg["features"])
+        feats = test_features(pkg)
+        excluded, feature_fallback_fail = _load_stress_meta(ctx, crate)
+        s_env, fast_build = _stress_env(ctx, crate)
+        runner_pref = getattr(ctx.args, "stress_runner", "auto")
+        has_nextest = shutil.which("cargo-nextest", path=s_env.get("PATH")) is not None
+        use_nextest = (runner_pref == "nextest") or (runner_pref == "auto" and has_nextest)
+        feat_args = ["--features", ",".join(feats)] if (feats and not feature_fallback_fail) else []
+        sel = test_targets(pkg, excluded)
+        if not sel:
+            return "SKIPPED", "LUECKE: keine Testziele"
+        if use_nextest:
+            cmd = ["cargo", "nextest", "run", "--release", "-p", crate, "--locked", "--no-fail-fast", "--retries", "0",
+                   "--color", "never", "--status-level", "pass", "--no-tests", "pass"] + feat_args + sel
+            if label == "ign":
+                cmd += ["--run-ignored", "all", "--test-threads", "1"]
+            elif label.startswith("t1#"):
+                cmd += ["--test-threads", "1"]
+            elif label.startswith("t2n#"):
+                threads = min(ctx.ncpu, 4) if ctx.args.profil in ("laptop", "eco") else (2 * ctx.ncpu)
+                cmd += ["--test-threads", str(threads)]
+        else:
+            run_margs = list(margs)
+            if label.startswith("t2n#") and ctx.args.profil in ("laptop", "eco"):
+                run_margs = [f"--test-threads={min(ctx.ncpu, 4)}"]
+            cmd = ["cargo", "test", "--release", "-p", crate, "--locked", "--no-fail-fast"] + feat_args + sel + ["--"] + run_margs
+        acc = defaultdict(list)
+        fail_msgs: dict = {}
+        hangs, timeouts, bins_all, rc_bad = [], 0, [], 0
+        incomplete: list = []
+        with open(step.log, "w") as fh:
+            fh.write(f"\n##### {label}: {' '.join(cmd)}\n")
+            fh.flush()
+            pos = fh.tell()
+            r = run_proc(
+                cmd, ctx.root, s_env, fh, int(TEST_TIMEOUT * ctx.args.timeout_faktor),
+                ctx.mem_limit_mb, min_mem_avail_mb=ctx.min_mem_avail_mb,
+                heartbeat_cb=getattr(ctx, "heartbeat_cb", None),
+                thermal_pause_c=ctx.thermal_pause_c, thermal_resume_c=ctx.thermal_resume_c,
+                thermal_abort_c=ctx.thermal_abort_c, allow_thermal_pause=True,
+            )
+            fh.flush()
+            step.cpu_user += r.user
+            step.cpu_sys += r.sys
+            step.rss_mb = max(step.rss_mb, r.rss_mb)
+            if getattr(r, "low_mem_abort", False):
+                raise _LowMemoryAbort(r.mem_avail_at_abort_mb or 0.0, ctx.min_mem_avail_mb)
+            if getattr(r, "thermal_abort", False):
+                raise _ThermalAbort(r.temp_at_abort_c or 0.0, ctx.thermal_abort_c)
+            chunk = read_from(Path(step.log), pos)
+            if use_nextest:
+                nx = testparse.parse_nextest(chunk)
+                tests, bins, open_ = nx["tests"], nx["binaries"], None
+                messages = nx["messages"]
+                for b_to, t_to in nx.get("timeouts", []):
+                    timeouts += 1
+                    hangs.append(f"{label}: TIMEOUT {b_to}::{t_to}")
+                for b_ab, t_ab, st_ab in nx.get("aborts", []):
+                    hangs.append(f"{label}: {st_ab} {b_ab}::{t_ab}")
+                if nx["planned"] is None:
+                    if r.rc != 0:
+                        incomplete.append(f"{label}: kein Testlauf (rc={r.rc})")
+                elif len(tests) < nx["planned"]:
+                    incomplete.append(f"{label}: nur {len(tests)} von {nx['planned']} Tests mit Ergebnis")
+            else:
+                tests, bins, open_ = parse_tests(chunk)
+                messages = parse_failures(chunk)
+                if not tests and r.rc != 0:
+                    incomplete.append(f"{label}: kein Testergebnis erkannt (rc={r.rc})")
+            for b, t, s in tests:
+                acc[(b, t)].append((label, s))
+            for t, msg in messages.items():
+                fail_msgs.setdefault(t, f"{label}: {msg}")
+            bins_all += [(label,) + b for b in bins]
+            if r.mem_exceeded:
+                hangs.append(f"{label}: Speicherlimit {ctx.mem_limit_mb / 1024:.1f} GiB ueberschritten (Peak {r.rss_mb / 1024:.1f} GiB)")
+            elif r.timeout:
+                timeouts += 1
+                hangs.append(f"{label}: " + (f"{open_[0]}::{open_[1]}" if open_ else "unbekannter Test"))
+            elif r.rc != 0:
+                rc_bad += 1
+                if r.rc is not None and r.rc < 0:
+                    hangs.append(f"{label}: ABSTURZ durch Signal {-r.rc}")
+        rows, red = [], 0
+        for (b, t), res in sorted(acc.items()):
+            states = {s for _, s in res if s != "ignored"}
+            if states == {"FAILED"}:
+                red += 1
+                msg = fail_msgs.get(t.split("::")[-1], "") or fail_msgs.get(t, "")
+                rows.append([crate, b, t, ";".join(f"{l}:{s}" for l, s in res), "rot", msg])
+        rows += [[crate, "", "", h, "hang", ""] for h in hangs]
+        rows += [[crate, "", "", i, "unvollstaendig", ""] for i in incomplete]
+        put_data(ctx.outdir, "flake", step.name, rows)
+        put_data(ctx.outdir, "tests", step.name, [[crate, b, t, ";".join(f"{l}:{s}" for l, s in res)]
+                                                  for (b, t), res in sorted(acc.items())])
+        put_data(ctx.outdir, "testbins", step.name, [[crate] + list(b) for b in bins_all])
+        step.metrics.update(tests=len(acc), rot=red, flaky=0, hangs=len(hangs), timeouts=timeouts,
+                            laeufe=1, unvollstaendig=len(incomplete), thermal_pauses=r.thermal_pauses)
+        detail = (f"{len(acc)} Tests ({label}), {red} rot, {len(hangs)} Hang/Timeout/Crash"
+                  + (f" [{'nextest' if use_nextest else 'cargo'}{' +fast-build' if fast_build else ''}]")
+                  + (f", UNVOLLSTAENDIG: {'; '.join(incomplete)}" if incomplete else ""))
+        bad = red or hangs or rc_bad or unresolved or incomplete or (not acc and label != "ign")
+        return ("FAIL" if bad else "PASS"), detail
+    return fn
+
+
+def make_stress_doc(crate: str) -> Callable:
+    """Feingranularer Doctest-Lauf fuer ein Crate."""
+    def fn(ctx: Ctx, step: Step):
+        pkg = ctx.pkgs[crate]
+        feats = test_features(pkg)
+        _, feature_fallback_fail = _load_stress_meta(ctx, crate)
+        s_env, _ = _stress_env(ctx, crate)
+        feat_args = ["--features", ",".join(feats)] if (feats and not feature_fallback_fail) else []
+        cmd = ["cargo", "test", "--release", "-p", crate, "--locked", "--no-fail-fast", "--doc"] + feat_args
+        acc = defaultdict(list)
+        with open(step.log, "w") as fh:
+            fh.write(f"\n##### doc: {' '.join(cmd)}\n")
+            fh.flush()
+            pos = fh.tell()
+            r = run_proc(
+                cmd, ctx.root, s_env, fh, int(TEST_TIMEOUT * ctx.args.timeout_faktor),
+                ctx.mem_limit_mb, min_mem_avail_mb=ctx.min_mem_avail_mb,
+                heartbeat_cb=getattr(ctx, "heartbeat_cb", None),
+                thermal_pause_c=ctx.thermal_pause_c, thermal_resume_c=ctx.thermal_resume_c,
+                thermal_abort_c=ctx.thermal_abort_c, allow_thermal_pause=True,
+            )
+            fh.flush()
+            step.cpu_user += r.user
+            step.cpu_sys += r.sys
+            step.rss_mb = max(step.rss_mb, r.rss_mb)
+            if getattr(r, "low_mem_abort", False):
+                raise _LowMemoryAbort(r.mem_avail_at_abort_mb or 0.0, ctx.min_mem_avail_mb)
+            if getattr(r, "thermal_abort", False):
+                raise _ThermalAbort(r.temp_at_abort_c or 0.0, ctx.thermal_abort_c)
+            tests, _, _ = parse_tests(read_from(Path(step.log), pos))
+            for _, t, s in tests:
+                acc[("doc", t)].append(("doc", s))
+        red = sum(1 for res in acc.values() if any(s == "FAILED" for _, s in res))
+        put_data(ctx.outdir, "tests", step.name, [[crate, b, t, ";".join(f"{l}:{s}" for l, s in res)]
+                                                  for (b, t), res in sorted(acc.items())])
+        step.metrics.update(tests=len(acc), rot=red, laeufe=1)
+        return ("FAIL" if (r.rc != 0 or r.timeout or red) else "PASS"), f"{len(acc)} Doctests, {red} rot (rc={r.rc})"
+    return fn
+
+
+def _discover_criterion_groups(ctx: Ctx, base_cmd: list) -> list[str]:
+    """Ermittelt eindeutige Top-Level-Benchmarkgruppen via `-- --list`."""
+    rc, out, _ = capture(base_cmd + ["--", "--list"], ctx.root, dynamic_cargo_env(ctx), 60)
+    if rc != 0 or not out:
+        return []
+    groups: list[str] = []
+    seen: set[str] = set()
+    for line in out.splitlines():
+        if not line.endswith(": benchmark"):
+            continue
+        bid = line[:-len(": benchmark")].strip()
+        grp = bid.split("/", 1)[0]
+        if grp and grp not in seen:
+            seen.add(grp)
+            groups.append(grp)
+    return groups
+
+
+def make_fine_bench(crate: str, bench_name: str, base_cmd: list, crit_flags: list,
+                    timeout: int, repeat: int, adaptive: bool, mem_mb: Optional[float]) -> Callable:
+    """Fuehrt Criterion-Benchmarks gruppenweise aus, mit Cooldown & sofortiger Speicherung je Gruppe."""
+    def fn(ctx: Ctx, step: Step):
+        groups = _discover_criterion_groups(ctx, base_cmd)
+        if len(groups) <= 1:
+            groups = [""]
+        env = dynamic_cargo_env(ctx)
+        for k, v in step.env.items():
+            if not k.startswith("_"):
+                env[k] = v
+        mem = mem_mb if mem_mb is not None else ctx.mem_limit_mb
+        total = max(1, repeat)
+        run = 0
+        adaptive_left = adaptive and 2 <= total < 5
+        rc_last = 0
+        timed_out = mem_hit = False
+        with open(step.log, "w") as fh:
+            while run < total:
+                if step.crit_base:
+                    env["CRITERION_HOME"] = str(step.crit_base / f"run{run + 1}")
+                for g_idx, grp in enumerate(groups):
+                    _check_mem_avail_before_step(ctx, step)
+                    if not ctx.smoke and not getattr(ctx.args, "no_cooldown", False) and (run > 0 or g_idx > 0):
+                        thermal_cooldown(getattr(ctx.args, "cool_target_c", 82.0),
+                                         min(30.0, getattr(ctx.args, "cool_wait_sec", 90.0)))
+                    flt = [f"^{re.escape(grp)}/"] if grp else []
+                    cmd = wrap_command(base_cmd + ["--"] + crit_flags + flt,
+                                       cpu_affinity=getattr(ctx.args, "cpu_affinity", None))
+                    fh.write(f"\n##### Lauf {run + 1}/{total} Gruppe={grp or 'ALL'}: {' '.join(cmd)}\n")
+                    fh.flush()
+                    pos = fh.tell()
+                    r = run_proc(
+                        cmd, ctx.root, env, fh, timeout, mem,
+                        sample_sensors=True, min_mem_avail_mb=ctx.min_mem_avail_mb,
+                        heartbeat_cb=getattr(ctx, "heartbeat_cb", None),
+                        thermal_abort_c=ctx.thermal_abort_c, allow_thermal_pause=False,
+                    )
+                    fh.flush()
+                    step.cpu_user += r.user
+                    step.cpu_sys += r.sys
+                    step.rss_mb = max(step.rss_mb, r.rss_mb)
+                    if r.temp_peak_c is not None:
+                        prev_t = step.metrics.get("temp_peak_c")
+                        step.metrics["temp_peak_c"] = r.temp_peak_c if prev_t is None else max(prev_t, r.temp_peak_c)
+                    chunk = read_from(Path(step.log), pos)
+                    try:
+                        post_bench(step, chunk, ctx, run)
+                    except Exception as e:
+                        step.detail += f" | Auswertung ({grp}): {type(e).__name__}: {e}"
+                    try:
+                        for p in ctx.data_dir.iterdir():
+                            shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink()
+                    except OSError:
+                        pass
+                    if getattr(r, "low_mem_abort", False):
+                        raise _LowMemoryAbort(r.mem_avail_at_abort_mb or 0.0, ctx.min_mem_avail_mb)
+                    if getattr(r, "thermal_abort", False):
+                        raise _ThermalAbort(r.temp_at_abort_c or 0.0, ctx.thermal_abort_c)
+                    if r.timeout:
+                        timed_out = True
+                        break
+                    if r.mem_exceeded:
+                        mem_hit = True
+                        break
+                    if r.rc != 0:
+                        rc_last = r.rc or 1
+                        break
+                if timed_out or mem_hit or rc_last != 0:
+                    break
+                run += 1
+                if run == total and adaptive_left and step.acc and noisy_fraction(step.acc) > 0:
+                    total, adaptive_left = 5, False
+                    step.metrics["adaptiv_aufgestockt"] = 1
+        step.metrics["gruppen"] = len(groups)
+        n_b = len({r["benchmark"] for r in step.acc})
+        if timed_out:
+            return ("PARTIAL" if step.acc else "TIMEOUT"), f">{timeout}s je Gruppe ({n_b} Benchmarks gesichert)"
+        if mem_hit:
+            return ("PARTIAL" if step.acc else "FAIL"), f"Speicherlimit {mem / 1024:.1f} GiB ueberschritten ({n_b} Benchmarks gesichert)"
+        if rc_last != 0:
+            return ("PARTIAL" if step.acc else "FAIL"), f"rc={rc_last} ({n_b} Benchmarks gesichert)"
+        if not step.acc:
+            return "FAIL", "Criterion lieferte keine Daten"
+        return "PASS", f"{n_b} Benchmarks x {run} Lauf/Laeufe ({len(groups)} Gruppen)"
+    return fn
+
+
 # ---------------------------------------------------------------------------------------------
 # Loom: nur echte Targets, Attrappen-Erkennung (Plan 2.5/2.6)
 # ---------------------------------------------------------------------------------------------
@@ -1821,11 +2222,14 @@ def step_unsafe_inventory(ctx: Ctx, step: Step):
 
 
 def step_clippy_per_crate(ctx: Ctx, step: Step):
-    """Lintet jedes ausgewaehlte Crate isoliert (--no-deps), damit Fehler in Ring 0 nicht alles abbrechen."""
+    """Lintet jedes ausgewaehlte Crate isoliert (--no-deps) und speichert nach jedem Crate."""
     crates = selected_crates(ctx)
     bad_crates, ok_crates, clippy_rows = [], [], []
     with open(step.log, "w") as fh:
-        for c in crates:
+        for idx_c, c in enumerate(crates):
+            _check_mem_avail_before_step(ctx, step)
+            if idx_c > 0 and ctx.fine_grained and not getattr(ctx.args, "no_cooldown", False):
+                thermal_cooldown(getattr(ctx.args, "cool_target_c", 82.0), 20.0)
             sc = short(c)
             feats = test_features(ctx.pkgs[c])
             cmd = (["cargo", "clippy", "-p", c, "--no-deps", "--all-targets", "--locked"]
@@ -1833,11 +2237,20 @@ def step_clippy_per_crate(ctx: Ctx, step: Step):
             fh.write(f"\n$ {' '.join(cmd)}\n")
             fh.flush()
             pos = fh.tell()
-            r = run_proc(cmd, ctx.root, ctx.env, fh, 1800)
+            r = run_proc(
+                cmd, ctx.root, dynamic_cargo_env(ctx), fh, 1800,
+                min_mem_avail_mb=ctx.min_mem_avail_mb,
+                thermal_pause_c=ctx.thermal_pause_c, thermal_resume_c=ctx.thermal_resume_c,
+                thermal_abort_c=ctx.thermal_abort_c, allow_thermal_pause=True,
+            )
             fh.flush()
             step.cpu_user += r.user
             step.cpu_sys += r.sys
             step.rss_mb = max(step.rss_mb, r.rss_mb)
+            if getattr(r, "low_mem_abort", False):
+                raise _LowMemoryAbort(r.mem_avail_at_abort_mb or 0.0, ctx.min_mem_avail_mb)
+            if getattr(r, "thermal_abort", False):
+                raise _ThermalAbort(r.temp_at_abort_c or 0.0, ctx.thermal_abort_c)
             chunk = read_from(Path(step.log), pos)
             errs = len(re.findall(r"^error(?:\[\w+\])?:", chunk, re.M))
             st = "PASS" if r.rc == 0 else "FAIL"
@@ -1846,8 +2259,8 @@ def step_clippy_per_crate(ctx: Ctx, step: Step):
             else:
                 bad_crates.append(f"{sc}({errs or r.rc})")
             clippy_rows.append([sc, st, errs, round(r.wall, 1), first_errors(chunk) if r.rc != 0 else "ok"])
-    ctx.clippy_rows = clippy_rows
-    write_csv_atomic(ctx.outdir / "clippy_by_crate.csv", ["crate", "status", "fehler", "sekunden", "detail"], clippy_rows, root=ctx.root)
+            ctx.clippy_rows = clippy_rows
+            write_csv_atomic(ctx.outdir / "clippy_by_crate.csv", ["crate", "status", "fehler", "sekunden", "detail"], clippy_rows, root=ctx.root)
     if bad_crates:
         return "FAIL", f"{len(ok_crates)}/{len(crates)} Crates gruen; rot: {', '.join(bad_crates[:10])}"
     return "PASS", f"alle {len(ok_crates)} Crates ohne Clippy-Fehler (--no-deps)"
@@ -2057,15 +2470,22 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
             if ctx.smoke:
                 to = min(to, prof["bench_to"])
             crit = kind == "criterion"
-            cmd = base + (["--"] + bench_flags(ctx, bud) if crit else [])
+            flags = bench_flags(ctx, bud) if crit else []
+            cmd = base + (["--"] + flags if crit else [])
             mem = bud["mem_limit_gib"] * 1024 if bud.get("mem_limit_gib") else None
             adaptive = crit and prof["adaptive"] and not a.no_adaptive_repeat and 2 <= repeat < 5
-            S.append(Step("bench", nm, cmd, timeout=to, dep=bname, post=post_bench if crit else post_recall,
-                          repeat=repeat if crit else 1, crit_base=O / "criterion" / nm, crate=short(c), mem_mb=mem,
-                          adaptive=adaptive, criterion=crit,
-                          note={"criterion": f"Criterion, Budget {to // 60} min/Lauf" + (", Patch harness=false" if needs_patch else ""),
-                                "custom": "eigenes main: Ausgabe nur im Log",
-                                "libtest": "libtest-Harness: Ausgabe nur im Log"}[kind]))
+            if crit and ctx.fine_grained:
+                S.append(Step("bench", nm, cmd, py=make_fine_bench(c, t["name"], base, flags, to, repeat, adaptive, mem),
+                              timeout=to, dep=bname, post=post_bench, repeat=repeat, crit_base=O / "criterion" / nm,
+                              crate=short(c), mem_mb=mem, adaptive=adaptive, criterion=True,
+                              note=f"Criterion feingranular, Budget {to // 60} min/Gruppe" + (", Patch harness=false" if needs_patch else "")))
+            else:
+                S.append(Step("bench", nm, cmd, timeout=to, dep=bname, post=post_bench if crit else post_recall,
+                              repeat=repeat if crit else 1, crit_base=O / "criterion" / nm, crate=short(c), mem_mb=mem,
+                              adaptive=adaptive, criterion=crit,
+                              note={"criterion": f"Criterion, Budget {to // 60} min/Lauf" + (", Patch harness=false" if needs_patch else ""),
+                                    "custom": "eigenes main: Ausgabe nur im Log",
+                                    "libtest": "libtest-Harness: Ausgabe nur im Log"}[kind]))
     if patch_needed and apply:
         apply_manifest_patches(ctx, patch_needed)
 
@@ -2112,14 +2532,40 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
                           env={"_SCALE_OUT": str(sj)}, dep="harness_cli_probe", cargo=False, post=post_scale, crate="bench",
                           mem_mb=mem, note=f"Einfuegerate, Such-Perzentile und RSS bis {docs} Dok., dim {dim}, Speicherlimit"))
 
-    # ---- stress: Kern-Crates zuerst ----
+    # ---- stress: Kern-Crates zuerst (feingranular oder monolithisch) ----
     def prio(c: str) -> tuple:
         s = short(c)
         return (STRESS_PRIORITY.index(s) if s in STRESS_PRIORITY else len(STRESS_PRIORITY), s)
+    runner_pref = getattr(a, "stress_runner", "auto")
+    has_nextest = shutil.which("cargo-nextest", path=ctx.env.get("PATH")) is not None
+    use_nextest = (runner_pref == "nextest") or (runner_pref == "auto" and has_nextest)
     for c in sorted(crates, key=prio):
         if any(("test" in t["kind"] or "lib" in t["kind"] or "bin" in t["kind"]) for t in ctx.pkgs[c]["targets"]):
-            S.append(Step("stress", f"stress__{short(c)}", py=make_stress(c), dep="cargo_fetch", timeout=10**6,
-                          crate=short(c), note="par/threads=1/2xCPU + --include-ignored, Release"))
+            if ctx.fine_grained:
+                sc = short(c)
+                b_step = f"stress_build__{sc}"
+                S.append(Step("stress", b_step, py=make_stress_build(c), dep="cargo_fetch", timeout=10**6,
+                              crate=sc, note="Test-Build (--no-run, feingranular)"))
+                runs = prof["stress_runs"]
+                if sc in CORE_STRESS and not ctx.smoke:
+                    runs = max(runs, a.core_stress_runs or prof["core_stress_runs"])
+                if a.stress_runs:
+                    runs = a.stress_runs
+                modes = [("par", []), ("t1", ["--test-threads=1"]), ("t2n", [f"--test-threads={2 * ctx.ncpu}"])]
+                variants = [(f"{modes[i % 3][0]}#{i + 1}", modes[i % 3][1]) for i in range(runs)]
+                if prof["ignored"] or a.include_ignored:
+                    variants.append(("ign", ["--include-ignored", "--test-threads=1"]))
+                for label, margs in variants:
+                    safe_lbl = label.replace("#", "_")
+                    S.append(Step("stress", f"stress__{sc}__{safe_lbl}", py=make_stress_run(c, label, margs),
+                                  dep=b_step, timeout=10**6, crate=sc,
+                                  note=f"Stress-Einzellauf {label}, Release"))
+                if use_nextest and any("lib" in t["kind"] or "rlib" in t["kind"] for t in ctx.pkgs[c]["targets"]):
+                    S.append(Step("stress", f"stress_doc__{sc}", py=make_stress_doc(c), dep=b_step,
+                                  timeout=10**6, crate=sc, note="Doctests Release"))
+            else:
+                S.append(Step("stress", f"stress__{short(c)}", py=make_stress(c), dep="cargo_fetch", timeout=10**6,
+                              crate=short(c), note="par/threads=1/2xCPU + --include-ignored, Release"))
 
     # ---- deep: Loom, Miri, Sanitizer, Fuzz ----
     unsafe_crates = [c for c in crates if unsafe_count(ctx.pkgs[c]["dir"]) > 0]
@@ -2156,7 +2602,19 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
             S.append(Step("deep", f"fuzz__{short(c)}__{tgt}",
                           ["cargo", f"+{ctx.nightly}", "fuzz", "run", tgt, "--", f"-max_total_time={secs}"],
                           cwd=ctx.pkgs[c]["dir"], timeout=secs + 1800, post=post_fuzz, dep="fuzz_tooling", crate=short(c)))
-    S = [s for s in S if s.group in groups]
+    by_step = {s.name: s for s in S}
+    keep_names = {s.name for s in S if s.group in groups}
+    # Benoetigte Build-Abhaengigkeiten (z. B. build__* fuer --gruppen bench oder fsync_syscall_check) behalten
+    changed = True
+    while changed:
+        changed = False
+        for nm in list(keep_names):
+            st = by_step.get(nm)
+            if st and st.dep and st.dep in by_step and st.dep not in keep_names:
+                if by_step[st.dep].group == "build":
+                    keep_names.add(st.dep)
+                    changed = True
+    S = [s for s in S if s.name in keep_names]
     S.sort(key=lambda s: GROUPS.index(s.group))  # stabil: Reihenfolge innerhalb der Gruppe bleibt (Abhaengigkeiten)
     return S
 
@@ -2270,11 +2728,14 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
         return
     step.t0 = time.time()
     _check_mem_avail_before_step(ctx, step)
+    heavy_cooldown = step.group in ("bench", "harness") or (
+        getattr(ctx, "fine_grained", False) and step.group in ("build", "check", "stress", "deep") and step.cargo
+    )
+    if heavy_cooldown and not ctx.smoke and not getattr(ctx.args, "no_cooldown", False):
+        cool_c = getattr(ctx.args, "cool_target_c", 82.0)
+        cool_w = getattr(ctx.args, "cool_wait_sec", 90.0) if step.group in ("bench", "harness") else min(30.0, getattr(ctx.args, "cool_wait_sec", 90.0))
+        thermal_cooldown(cool_c, cool_w)
     if step.group in ("bench", "harness") and not ctx.smoke:  # nach Builds/Stress erst beruhigen lassen
-        if not getattr(ctx.args, "no_cooldown", False):
-            cool_c = getattr(ctx.args, "cool_target_c", 82.0)
-            cool_w = getattr(ctx.args, "cool_wait_sec", 90.0)
-            thermal_cooldown(cool_c, cool_w)
         quiet, lpc = wait_quiet(ctx, ctx.args.quiet_wait_min)
         step.metrics.update(last_je_cpu_vor=round(lpc, 2), swap_mb_vor=round(swap_used_mb()))
         if not quiet:
@@ -2285,11 +2746,12 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
     if step.py:
         try:
             status, detail = step.py(ctx, step)
-        except _LowMemoryAbort:
-            tel = tw.finish()
+        except (_LowMemoryAbort, _ThermalAbort):
+            tel = tw.finish(temp_peak_c=step.metrics.get("temp_peak_c"))
             step.seconds = round(time.time() - t0, 1)
-            step.status = "ABGEBROCHEN"
-            _record_step_telemetry(ctx, step, tel, apply_bench_quality=False)
+            step.status = "PARTIAL" if step.acc else "ABGEBROCHEN"
+            is_bh = step.group in ("harness", "bench")
+            _record_step_telemetry(ctx, step, tel, apply_bench_quality=is_bh and bool(step.acc))
             raise
         except Exception as e:  # Schritt selbst defekt: sichtbar machen
             status, detail = "FAIL", f"Schritt abgestuerzt: {type(e).__name__}: {e}"
@@ -2302,18 +2764,19 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
         is_bh = step.group in ("harness", "bench")
         if is_bh:
             apply_validity(step, ctx)
-        tel = tw.finish()
+        tel = tw.finish(temp_peak_c=step.metrics.get("temp_peak_c"))
         _record_step_telemetry(ctx, step, tel, apply_bench_quality=is_bh)
         return
-    env = dict(ctx.env)
+    env = dynamic_cargo_env(ctx) if step.cargo else dict(ctx.env)
     env.update({k: v for k, v in step.env.items() if not k.startswith("_")})
     cwd = step.cwd or ctx.root
     cwd.mkdir(parents=True, exist_ok=True)
     timeout = int(step.timeout * ctx.args.timeout_faktor)
     mem = mem_for(step, ctx)
     u = s = rss = 0.0
-    timed_out = mem_hit = low_mem_hit = False
+    timed_out = mem_hit = low_mem_hit = thermal_hit = False
     low_mem_avail = 0.0
+    thermal_temp = 0.0
     rc = 0
     total, run, last_text = step.repeat, 0, ""
     temp_peak = None
@@ -2332,9 +2795,13 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
             r = run_proc(
                 cmd_exec, cwd, env, fh, timeout, mem,
                 hard_mem_limit=step.group == "harness",
-                sample_sensors=(step.group in ("bench", "harness")),
+                sample_sensors=(step.group in ("bench", "harness", "build", "stress", "deep")),
                 min_mem_avail_mb=float(getattr(ctx, "min_mem_avail_mb", 0.0) or 0.0),
                 heartbeat_cb=getattr(ctx, "heartbeat_cb", None),
+                thermal_pause_c=getattr(ctx, "thermal_pause_c", 0.0),
+                thermal_resume_c=getattr(ctx, "thermal_resume_c", 0.0),
+                thermal_abort_c=getattr(ctx, "thermal_abort_c", 0.0),
+                allow_thermal_pause=(step.group not in ("bench", "harness")),
             )
             fh.flush()
             u, s, rss = u + r.user, s + r.sys, max(rss, r.rss_mb)
@@ -2346,6 +2813,9 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
             low_mem_hit = getattr(r, "low_mem_abort", False)
             if low_mem_hit:
                 low_mem_avail = getattr(r, "mem_avail_at_abort_mb", None) or 0.0
+            thermal_hit = getattr(r, "thermal_abort", False)
+            if thermal_hit:
+                thermal_temp = getattr(r, "temp_at_abort_c", None) or 0.0
             last_text = read_from(Path(step.log), pos)
             if step.post:
                 try:
@@ -2353,7 +2823,7 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
                 except Exception as e:
                     step.detail += f" | Auswertung fehlgeschlagen: {type(e).__name__}: {e}"
             run += 1
-            if timed_out or mem_hit or low_mem_hit or rc != 0:
+            if timed_out or mem_hit or low_mem_hit or thermal_hit or rc != 0:
                 break
             if run == total and step.adaptive and total < 5 and step.acc and noisy_fraction(step.acc) > 0:
                 per_run = (time.time() - t0) / run
@@ -2371,6 +2841,13 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
         tel = tw.finish(temp_peak_c=temp_peak, mem_avail_min_mb=mem_min)
         _record_step_telemetry(ctx, step, tel, apply_bench_quality=False)
         raise _LowMemoryAbort(low_mem_avail, min_mb)
+    if thermal_hit:
+        th_c = float(getattr(ctx, "thermal_abort_c", 0.0) or 0.0)
+        step.status = "PARTIAL" if step.acc else "ABGEBROCHEN"
+        step.detail = f"Thermik-Notabbruch: CPU {thermal_temp:.1f} C >= {th_c:.1f} C. " + step.detail
+        tel = tw.finish(temp_peak_c=temp_peak, mem_avail_min_mb=mem_min)
+        _record_step_telemetry(ctx, step, tel, apply_bench_quality=False)
+        raise _ThermalAbort(thermal_temp, th_c)
     if timed_out:
         step.status = "PARTIAL" if step.acc else "TIMEOUT"
         step.detail = f">{timeout}s je Lauf" + (" (Teilergebnisse gesichert). " if step.acc else ". ") + step.detail
@@ -2519,6 +2996,8 @@ def coverage_matrix(steps: list, crates: list) -> list:
         p = s.name.split("__")
         if p[0] in ("stress", "loom", "miri", "fuzz") and len(p) > 1:
             cell[(p[1], p[0])].append(s.status)
+        elif p[0] in ("stress_build", "stress_doc") and len(p) > 1:
+            cell[(p[1], "stress")].append(s.status)
         elif p[0] == "san" and len(p) > 2:
             cell[(p[2], p[1])].append(s.status)
     rows = []
@@ -2606,6 +3085,32 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
     red = [[f"`{s.name}`", s.status, s.seconds, s.detail[:300], f"`{os.path.relpath(s.log, O) if s.log else ''}`"]
            for s in sorted(steps, key=lambda x: STATUS_ORDER.get(x.status, 9)) if s.status in RED | GAP and s.status != "PENDING"]
     L += table(["Schritt", "Status", "Sek", "Detail", "Log"], red) if red else ["Keine."]
+    # Inkrementelle CSV-Sicherung bei jedem Zwischenstand (Schutz vor Datenverlust bei Absturz/Abbruch)
+    agg = aggregate_bench(O, steps)
+    sc = []
+    for st, iv in get_data(O, "scale"):
+        sc += [[st, x["docs_inserted"], round(x["insert_rate_docs_per_sec"], 1), x["search_p50_ns"], x["search_p95_ns"],
+                x["search_p99_ns"], round(x["rss_bytes"] / 1048576, 1)] for x in iv]
+    if sc:
+        write_csv(O / "scale_curve.csv", ["schritt", "dokumente", "einfuegerate_docs_s", "p50_ns", "p95_ns", "p99_ns", "rss_mb"], sc)
+    rec: dict = {}
+    for st, rr in get_data(O, "recall"):
+        for r in rr:
+            if "recall" in r:
+                rec[(st, r.get("label", r.get("datei")), r.get("k"))] = r["recall"]
+    rec_rows = [[st, label, k, v] for (st, label, k), v in sorted(rec.items(), key=lambda kv: kv[1])] if rec else []
+    if rec_rows:
+        write_csv(O / "recall.csv", ["schritt", "fall", "k", "recall"], rec_rows)
+    fl = [r for _, rr in get_data(O, "flake") for r in rr]
+    if fl:
+        write_csv(O / "flake_report.csv", ["crate", "binary", "test", "ergebnisse_je_lauf", "art", "meldung"],
+                  [r + [""] * (6 - len(r)) for r in fl])
+    tr = [[st] + r for st, rr in get_data(O, "tests") for r in rr]
+    if tr:
+        write_csv(O / "tests.csv", ["schritt", "crate", "binary", "test", "ergebnisse_je_lauf"], tr)
+    mrows = [[s.name, k, v] for s in steps for k, v in sorted(s.metrics.items())]
+    if mrows:
+        write_csv(O / "metrics.csv", ["schritt", "schluessel", "wert"], mrows)
     if final:
         crates = sorted({short(c) for c in ctx.pkgs} | set(STRESS_PRIORITY))
         crates = [c for c in crates if any(s.name.split("__")[1:2] == [c] or s.name.split("__")[2:3] == [c] for s in steps)] or crates
@@ -2621,7 +3126,6 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
         if ex:
             L += ["", "### Miri-Ausnahmen (Tests, die Miri nicht ausfuehren kann; Gegenmassnahme: ASan + Stress)", ""] + \
                  [f"- `{st}`: {e}" for st, e in ex[:40]]
-        agg = aggregate_bench(O, steps)
         if agg:
             noisy = [x for x in agg if x["cv_pct"] is not None and x["cv_pct"] > 10]
             unrel = [x for x in agg if any(f.startswith(("NICHT", "EINZEL")) for f in x["flags"])]
@@ -2656,22 +3160,10 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
             L += table(["Schritt", "Szenario", "n", "Metrik", "Wert", "95 %-Intervall", "Notiz"],
                        [[st, r.get("pfad") or r.get("datei"), r.get("n"), r.get("metrik", "-"), r.get("wert", "-"),
                          f"{r['ci_low']}..{r['ci_high']}" if "ci_low" in r else "-", r.get("notiz", "")] for st, r in rv[:40]])
-        sc = []
-        for st, iv in get_data(O, "scale"):
-            sc += [[st, x["docs_inserted"], round(x["insert_rate_docs_per_sec"], 1), x["search_p50_ns"], x["search_p95_ns"],
-                    x["search_p99_ns"], round(x["rss_bytes"] / 1048576, 1)] for x in iv]
         if sc:
-            write_csv(O / "scale_curve.csv", ["schritt", "dokumente", "einfuegerate_docs_s", "p50_ns", "p95_ns", "p99_ns", "rss_mb"], sc)
             L += ["", "## Skalierung (scale-100k)", ""] + table(["Schritt", "Dokumente", "Einfuegen Docs/s", "p50", "p95", "p99", "RSS MiB"],
                   [[r[0], r[1], r[2], fmt_ns(r[3]), fmt_ns(r[4]), fmt_ns(r[5]), r[6]] for r in sc], ["---", "---:", "---:", "---:", "---:", "---:", "---:"])
-        rec: dict = {}
-        for st, rr in get_data(O, "recall"):
-            for r in rr:
-                if "recall" in r:
-                    rec[(st, r.get("label", r.get("datei")), r.get("k"))] = r["recall"]
-        if rec:
-            rec_rows = [[st, label, k, v] for (st, label, k), v in sorted(rec.items(), key=lambda kv: kv[1])]
-            write_csv(O / "recall.csv", ["schritt", "fall", "k", "recall"], rec_rows)
+        if rec_rows:
             L += ["", "## Gemessener Recall (schlechteste zuerst)", ""] + table(["Schritt", "Fall", "k", "Recall"], rec_rows[:40])
         st_steps = [s for s in steps if s.group == "stress"]
         if st_steps:
@@ -2680,18 +3172,9 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
                        [[s.name.split("__", 1)[1], s.status, s.metrics.get("tests", "-"), s.metrics.get("laeufe", "-"),
                          s.metrics.get("rot", "-"), s.metrics.get("flaky", "-"), s.metrics.get("hangs", "-"), s.detail[:160]]
                         for s in st_steps])
-        fl = [r for _, rr in get_data(O, "flake") for r in rr]
         if fl:
-            write_csv(O / "flake_report.csv", ["crate", "binary", "test", "ergebnisse_je_lauf", "art", "meldung"],
-                      [r + [""] * (6 - len(r)) for r in fl])
             L += ["", "### Rote, flaky und haengende Tests", ""] + table(["Crate", "Test", "Art", "Ergebnisse", "Meldung"],
                   [[short(r[0]), r[2] or "-", r[4], r[3][:140], (r[5] if len(r) > 5 else "")[:160]] for r in fl[:200]])
-        tr = [[st] + r for st, rr in get_data(O, "tests") for r in rr]
-        if tr:
-            write_csv(O / "tests.csv", ["schritt", "crate", "binary", "test", "ergebnisse_je_lauf"], tr)
-        mrows = [[s.name, k, v] for s in steps for k, v in sorted(s.metrics.items())]
-        if mrows:
-            write_csv(O / "metrics.csv", ["schritt", "schluessel", "wert"], mrows)
         heavy = sorted([s for s in steps if s.status in ("PASS", "INFO", "FAIL") and (s.cpu_user + s.cpu_sys) > 0],
                        key=lambda x: -(x.cpu_user + x.cpu_sys))[:12]
         if heavy:
@@ -2923,6 +3406,11 @@ def main() -> int:
     ap.add_argument("--cool-target-c", type=float, default=82.0, help="Thermisches Cooldown-Ziel in Grad C")
     ap.add_argument("--cool-wait-sec", type=float, default=90.0, help="Max. Wartezeit fuer thermisches Cooldown")
     ap.add_argument("--no-cooldown", action="store_true", help="Thermisches Cooldown ueberspringen")
+    ap.add_argument("--thermal-pause-c", type=float, default=None, help="SIGSTOP-Abkuehlpause ab dieser CPU-Temp (C)")
+    ap.add_argument("--thermal-abort-c", type=float, default=None, help="Notabbruch ab dieser CPU-Temp (C)")
+    ap.add_argument("--fine-grained", dest="fine_grained", action="store_true", default=None,
+                    help="Feingranulare Zerlegung fuer Stress/Bench (Standard bei laptop/eco)")
+    ap.add_argument("--no-fine-grained", dest="fine_grained", action="store_false")
     ap.add_argument("--stress-runner", choices=["auto", "nextest", "cargo"], default="auto")
     ap.add_argument("--stress-fast-build", dest="stress_fast_build", action="store_true", default=None)
     ap.add_argument("--no-stress-fast-build", dest="stress_fast_build", action="store_false")
@@ -2932,8 +3420,8 @@ def main() -> int:
     ap.add_argument("--data-dir", help="Messverzeichnis auf einem echten Blockgeraet (wird TMPDIR/BENCH_DATA_DIR)")
     ap.add_argument("--fsync-min-us", type=float, default=FSYNC_MIN_US, help="darunter gilt fsync als wirkungslos")
     ap.add_argument("--mem-limit-gib", type=float, help="Speicherlimit je Mess-/Teststart (Standard 80 %% RAM; Watchdog, kein OOM-Kill)")
-    ap.add_argument("--min-mem-avail-mb", type=float, default=512.0,
-                    help="Sauberer Laufabbruch unterhalb dieser MemAvailable-Schwelle in MiB (0 = aus)")
+    ap.add_argument("--min-mem-avail-mb", type=float, default=None,
+                    help="Sauberer Laufabbruch unterhalb dieser MemAvailable-Schwelle in MiB (Standard: 1024 bei <=12GiB RAM, sonst 512; 0=aus)")
     ap.add_argument("--memory-scope", help="Lauf in systemd-run --user --scope mit MemoryMax=<LIMIT> starten (z. B. 6G)")
     ap.add_argument("--memory-swap-max", default="0", help="MemorySwapMax fuer --memory-scope (Standard: 0)")
     ap.add_argument("--max-minuten", type=int, help="globales Zeitbudget; Rest wird als ABGEBROCHEN protokolliert")
@@ -3080,6 +3568,9 @@ def main() -> int:
             i += 1
     except _LowMemoryAbort as mem_abort:
         stop_reason = f"Abbruch wegen Speicherdruck ({mem_abort})"
+        print(f"\n{stop_reason}. Zwischenstand gespeichert. Fortsetzen: --resume {outdir}")
+    except _ThermalAbort as th_abort:
+        stop_reason = f"Abbruch wegen Thermik-Notgrenze ({th_abort})"
         print(f"\n{stop_reason}. Zwischenstand gespeichert. Fortsetzen: --resume {outdir}")
     except _SignalAbort as sig_abort:
         stop_reason = f"Abbruch durch Signal {sig_abort.signame}"
