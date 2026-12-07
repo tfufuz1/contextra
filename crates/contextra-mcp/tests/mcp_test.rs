@@ -76,7 +76,7 @@ async fn test_sandbox_policy_enforcement() {
         allow_cloud_egress: false,
         max_execution_ms: 5000,
     };
-    let sandbox = Arc::new(McpSandbox::new(policy).expect("sandbox new"));
+    let sandbox = Arc::new(McpSandbox::new(policy));
     let server = McpServer::with_sandbox(Arc::new(db), embedder, sandbox);
 
     // Write operation should fail due to Sandbox policy
