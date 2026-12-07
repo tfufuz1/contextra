@@ -199,17 +199,20 @@ async fn test_observer_ordering_single_and_group_commit() {
 #[tokio::test]
 async fn test_observer_fail_open_timeout_and_latency_unaffected() {
     let dir = TempDir::new().unwrap();
+    let probe = crate::support::probe_fsync_latency(dir.path(), 15).expect("fsync probe");
+    let max_commit2 =
+        Duration::from_millis(50).max(probe.p99.saturating_mul(4) + Duration::from_millis(25));
     let storage = create_test_storage(&dir, 0).await;
-    storage.set_max_observer_latency(Duration::from_millis(1));
+    storage.set_max_observer_latency(Duration::from_millis(20));
 
     let records_slow = Arc::new(parking_lot::Mutex::new(Vec::new()));
     let records_fast = Arc::new(parking_lot::Mutex::new(Vec::new()));
 
-    // Slow observer delays 10ms (> 1ms max latency)
+    // Slow observer delays 100ms (> 20ms max latency)
     let slow_obs = Arc::new(RecordingObserver::with_delay(
         100,
         Arc::clone(&records_slow),
-        Duration::from_millis(10),
+        Duration::from_millis(100),
     ));
     let fast_obs = Arc::new(RecordingObserver::new(200, Arc::clone(&records_fast)));
 
@@ -251,11 +254,14 @@ async fn test_observer_fail_open_timeout_and_latency_unaffected() {
     assert_eq!(records_slow.lock().len(), 1);
     assert_eq!(records_fast.lock().len(), 2);
 
-    // Commit latency after eviction must be fast (< 50ms tolerance)
+    // Commit latency after eviction must be fast (fsync-scaled tolerance)
     assert!(
-        commit2_duration < Duration::from_millis(50),
-        "Commit latency must remain unhindered after slow observer eviction: took {:?}",
-        commit2_duration
+        commit2_duration < max_commit2,
+        "Commit latency must remain unhindered after slow observer eviction: took {:?}, max {:?} (probe median={:?}, p99={:?})",
+        commit2_duration,
+        max_commit2,
+        probe.median,
+        probe.p99
     );
 
     storage.close().await.unwrap();
@@ -305,15 +311,15 @@ async fn test_observer_determinism_with_manual_clock() {
 
     let manual_clock = Arc::new(ManualClock::new(1_000_000_000));
     storage.set_clock(manual_clock.clone());
-    storage.set_max_observer_latency(Duration::from_millis(1));
+    storage.set_max_observer_latency(Duration::from_secs(5));
 
     let records = Arc::new(parking_lot::Mutex::new(Vec::new()));
-    // Observer advances the manual clock by 2ms inside on_commit (> 1ms max latency)
+    // Observer advances the manual clock by 6s inside on_commit (> 5s max latency, > 1s cooldown)
     let obs = Arc::new(RecordingObserver::with_clock_advance(
         1,
         Arc::clone(&records),
         manual_clock.clone(),
-        Duration::from_millis(2),
+        Duration::from_secs(6),
     ));
 
     storage.register_observer(obs);
