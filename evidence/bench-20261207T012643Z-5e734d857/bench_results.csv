@@ -1,0 +1,11 @@
+crate,step,benchmark,laeufe,median_ns,min_ns,max_ns,mad_ns,cv_pct,mean_zu_median,durchsatz_elem_s,durchsatz_byte_s,belastbar,hinweise,qualitaet
+bench,bench__bench__competitive_kv,a_sequential_write_1m/Contextra-LSM/1000000,1,5999308260.000,5999308260.000,5999308260.000,0.000,,1.07,166685.9,,nein,UNGUELTIG: Messbedingungen | EINZELLAUF,INVALID
+bench,bench__bench__competitive_kv,a_sequential_write_1m/redb/1000000,1,5582656326.500,5582656326.500,5582656326.500,0.000,,1.07,179126.2,,nein,UNGUELTIG: Messbedingungen | EINZELLAUF,INVALID
+bench,bench__bench__competitive_kv,b_random_read_100k/Contextra-LSM/100000,1,191479466.250,191479466.250,191479466.250,0.000,,1.02,522249.2,,nein,UNGUELTIG: Messbedingungen | EINZELLAUF,INVALID
+bench,bench__bench__competitive_kv,b_random_read_100k/redb/100000,1,125695255.250,125695255.250,125695255.250,0.000,,1.02,795575.0,,nein,UNGUELTIG: Messbedingungen | EINZELLAUF,INVALID
+bench,bench__bench__competitive_kv,c_mixed_50_50_10k/Contextra-LSM/10000,1,519683952.500,519683952.500,519683952.500,0.000,,1.08,19242.5,,nein,UNGUELTIG: Messbedingungen | EINZELLAUF,INVALID
+bench,bench__bench__competitive_kv,c_mixed_50_50_10k/redb/10000,1,744309832.000,744309832.000,744309832.000,0.000,,0.95,13435.3,,nein,UNGUELTIG: Messbedingungen | EINZELLAUF,INVALID
+bench,bench__bench__competitive_kv,d_scan_10k_range/Contextra-LSM/10000,1,5541476.360,5541476.360,5541476.360,0.000,,1.02,1804573.2,,nein,UNGUELTIG: Messbedingungen | EINZELLAUF,INVALID
+bench,bench__bench__competitive_kv,d_scan_10k_range/redb/10000,1,4917664.580,4917664.580,4917664.580,0.000,,1.15,2033485.6,,nein,UNGUELTIG: Messbedingungen | EINZELLAUF,INVALID
+bench,bench__bench__competitive_kv,e_recovery_time_1m/Contextra-LSM/1000000,1,8471951.455,8471951.455,8471951.455,0.000,,1.75,118036559.3,,nein,UNGUELTIG: Messbedingungen | EINZELLAUF,INVALID
+bench,bench__bench__competitive_kv,e_recovery_time_1m/redb/1000000,1,2530821.257,2530821.257,2530821.257,0.000,,1.00,395128655.2,,nein,UNGUELTIG: Messbedingungen | EINZELLAUF,INVALID

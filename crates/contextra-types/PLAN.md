@@ -1,7 +1,7 @@
 # PLAN — `contextra-types`
 
-> Rev. 9 · Stand 2026-12-05 · HEAD `ad9f3cd99` · Ring 0/B · Änderungen ⇒ `./scripts/verify.sh --workspace`
-> Norm: `docs/SPEC.md` §4 (`R-6`, `R-7`), §5.1, §6.9; `D-37`, `D-66`, `D-68`, `D-71`, `D-77`.
+> Rev. 10 · Stand 2026-12-07 · HEAD `55e121e26` · Ring 0/B · Änderungen ⇒ `./scripts/verify.sh --workspace`
+> Norm: `docs/SPEC.md` §4 (`R-6`, `R-7`), §5.1, §6.9; `D-37`, `D-66`, `D-68`, `D-71`, `D-77`, `D-79`, `D-81`, `D-86`, `D-87`.
 > Alte Fassung (`WP-01`…`WP-05`, Baseline): `git show ad9f3cd99:crates/contextra-types/PLAN.md`.
 
 ## Auftrag
@@ -12,12 +12,13 @@ Gemeinsame Werttypen ohne Logik und ohne I/O. Hier liegt jedes Byte-Layout, das 
 
 | Typ | Vertrag | Paket |
 | --- | --- | --- |
-| `CommitSeq(u64)` | einzige Sichtbarkeitszeit; kein `From<TxId>` und kein `Into<TxId>` | `V1` |
-| `ChunkSlot(u32)` | dicht je Collection, append-only; Renummerierung nur in `compact()` (neue Generation) | `V1` |
+| `CommitSeq(u64)` | einzige Sichtbarkeitszeit; kein `From<u64>`/`From<TxId>`/`Into<TxId>`, nur `from_wire` (`D-79`) | `V1` |
+| `ChunkSlot(u32)` | dicht je `(TenantId, CollectionId, GenerationId)`, append-only; Renummerierung nur in `compact()` (`D-86`) | `V1` |
+| `CollectionId(u32)`, `CollectionName`, `GenerationId(u64)` | kanonischer Name (`1..=64` ASCII `[a-zA-Z0-9_-]`), dichte Katalog-ID, Generationszähler (`D-86`, `D-87`) | `V1`/`F1.3` |
 | `QueryScope { seq, tenant, allowed: RoaringBitmap, exclude_tainted }` | einziger Lese-Eingang aller Signale | `V1` |
 | `ProvenanceRecord` | aus `contextra-rank` (`D-77`) | `V1` |
-| Datensatz `r:{slot}` | binär: Header (Version, Flags), kompakte Metadaten, Text einmal; Golden-Fixture + Kompatibilitätstest | `V3` |
-| `ContextraError` | ≤ 24 B (`Box<str>`, `Box<Detail>`), Varianten `Poisoned{cause}`, `DurabilityOutcomeUnknown`, `DirSyncUnavailable`, `AlreadyLocked` | `WP-03` |
+| Datensatz `t:{tenant}:c:{col_id}:r:{slot_be32}` | binär (`D-86`): Header (Version, Flags), kompakte Metadaten, Text einmal; Golden-Fixture + Kompatibilitätstest | `V3` |
+| `ContextraError` | ≤ 24 B (`Box<str>`, `Box<Detail>`), inkl. `Poisoned{cause}`, `DurabilityOutcomeUnknown`, `DirSyncUnavailable`, `AlreadyLocked`, `NeedsMigration`, `WalTailAmbiguous` (`D-81`) | `WP-03`/`F1.3` |
 | `DurabilityMode` | `Synced` (Default, einzige Crash-Garantie), `Buffered`, `MemoryOnly`; der Store hat kein Duplikat | `WP-04` |
 | `TenantId::DEFAULT` | `TenantId(1)` | `WP-05` (`F3.1`) |
 
@@ -38,7 +39,7 @@ Gemeinsame Werttypen ohne Logik und ohne I/O. Hier liegt jedes Byte-Layout, das 
 | `WP-02` | Erasure-Typen: ungenutzte `pub` abbauen | `dead_code`-Ratchet |
 | `WP-05` | `TenantId::DEFAULT = 1` | mit `engine` `WP-06` |
 | `P-11` | echte `types_bench` | Bench mit Schwelle |
-| `WP-P0` | Panic-Fläche 68 → 0 | `zero_panic_analyzer --fail-on-prod` |
+| `WP-P0` | Clippy 0 + `-F`-Clippy-Integritätsgate (`D-85`) | `cargo clippy --lib --bins -- -F ...` |
 
 ## Rückbau
 

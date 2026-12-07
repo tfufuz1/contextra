@@ -1,0 +1,500 @@
+Dez 05 20:41:56 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:41:56 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Init StorageHandler for Interface:org.jdownloader.controlling.hosterrule.HosterRuleConfig|Path:null
+Dez 05 20:41:57 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:41:57 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Load Translation file:/home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/translations/org/jdownloader/translate/JdownloaderTranslation.de.lng/null
+Dez 05 20:41:57 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:41:57 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Load Translation file:/home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/translations/org/jdownloader/translate/JdownloaderTranslation.en.lng/null
+Dez 05 20:41:57 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:41:57 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Read Config(File): /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/jd.controlling.captcha.CaptchaSettings.qualityensurancerules.json
+Dez 05 20:41:57 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:41:57 - INFO [ jd.SecondLevelLaunch$11(edtRun) ] -> GUIDONE->5056
+Dez 05 20:41:57 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:41:57 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Read Config(File): /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.settings.GraphicalUserInterfaceSettings.lastframestatus.json
+Dez 05 20:41:57 mx flatpak[13086]: Set Frame size: 1292x768
+Dez 05 20:41:57 mx kwin_wayland_wrapper[2367]: kf.windowsystem: static bool KX11Extras::mapViewport() may only be used on X11
+Dez 05 20:41:58 mx flatpak[13086]: THREAD: 3
+Dez 05 20:41:58 mx flatpak[13086]: 3|Log.L.log 2026-12-05 20:41:58 - INFO [ jd.SecondLevelLaunch(go) ] -> Initialisation finished
+Dez 05 20:41:58 mx flatpak[13086]: 3|Log.L.log 2026-12-05 20:41:58 - INFO [ jd.SecondLevelLaunch(go) ] -> fileChooserComboBoxFolders 30|1
+Dez 05 20:41:58 mx flatpak[13086]: THREAD: 73
+Dez 05 20:41:58 mx flatpak[13086]: 73|Log.L.log 2026-12-05 20:41:58 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Read Config(File): /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.settings.AccountSettings.accounts.ejs
+Dez 05 20:41:59 mx flatpak[13086]: THREAD: 46
+Dez 05 20:41:59 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:41:59 - FINER [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Read Config: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/ExtTable_LinkGrabberTableModel.json
+Dez 05 20:41:59 mx flatpak[13086]: THREAD: 65
+Dez 05 20:41:59 mx flatpak[13086]: 65|Log.L.log 2026-12-05 20:41:59 - FINER [ org.appwork.utils.logging2.extmanager.ExtLogManager(getLogger) ] -> Ignored: org.bouncycastle.util.io.pem.PemReader
+Dez 05 20:41:59 mx flatpak[13086]: THREAD: 46
+Dez 05 20:41:59 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:41:59 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Read Config(File): /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.settings.GraphicalUserInterfaceSettings.overviewpositions.json
+Dez 05 20:41:59 mx flatpak[13086]: THREAD: 65
+Dez 05 20:41:59 mx flatpak[13086]: 65|Log.L.log 2026-12-05 20:41:59 - FINER [ org.appwork.utils.logging2.extmanager.ExtLogManager(getLogger) ] -> Ignored: org.bouncycastle.crypto.CryptoServicesRegistrar
+Dez 05 20:41:59 mx flatpak[13086]: WARNING: Final field asymKeyParam in class org.jdownloader.api.DeprecatedAPIServer$APICert has been mutated reflectively by class org.jdownloader.container.Config$1 in unnamed module @27d6c5e0 (file:/home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/libs/cons.jar)
+Dez 05 20:41:59 mx flatpak[13086]: WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+Dez 05 20:41:59 mx flatpak[13086]: WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Dez 05 20:41:59 mx flatpak[13086]: THREAD: 46
+Dez 05 20:41:59 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:41:59 - FINER [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Read Config: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/FILECHOOSER.ejs
+Dez 05 20:42:00 mx flatpak[13086]: THREAD: 70
+Dez 05 20:42:00 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:00 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Read Config(File): /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.controlling.packagizer.PackagizerSettings.rulelist.json
+Dez 05 20:42:00 mx flatpak[13086]: THREAD: 46
+Dez 05 20:42:00 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:00 - FINER [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Read Config: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/ExtTable_FilterTableModel.json
+Dez 05 20:42:00 mx flatpak[13086]: THREAD: 86
+Dez 05 20:42:00 mx flatpak[13086]: 86|Log.L.log 2026-12-05 20:42:00 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Read Config(File): /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.settings.GeneralSettings.filenamereplacemap.json
+Dez 05 20:42:00 mx flatpak[13086]: 86|Log.L.log 2026-12-05 20:42:00 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Read Config(File): /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.settings.GeneralSettings.filenametoolongregexreplacemap.json
+Dez 05 20:42:00 mx flatpak[13086]: 86|Log.L.log 2026-12-05 20:42:00 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Read Config(File): /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.settings.GeneralSettings.packagenamereplacemap.json
+Dez 05 20:42:00 mx flatpak[13086]: THREAD: 70
+Dez 05 20:42:00 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:00 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /session = interface org.appwork.utils.net.httpserver.session.LoginAPIInterface
+Dez 05 20:42:00 mx flatpak[13086]: THREAD: 46
+Dez 05 20:42:00 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:00 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Read Config(File): /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.controlling.filter.LinkFilterSettings.filterlist.json
+Dez 05 20:42:00 mx flatpak[13086]: THREAD: 70
+Dez 05 20:42:00 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:00 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /events = interface org.appwork.remoteapi.events.EventsAPIInterface
+Dez 05 20:42:00 mx flatpak[13086]: THREAD: 86
+Dez 05 20:42:00 mx flatpak[13086]: 86|Log.L.log 2026-12-05 20:42:00 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Read Config(File): /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.settings.GeneralSettings.urlorder.json
+Dez 05 20:42:00 mx flatpak[13086]: 86|Log.L.log 2026-12-05 20:42:00 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Read Config(File): /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.settings.GeneralSettings.urldisplayorder.json
+Dez 05 20:42:00 mx flatpak[13086]: THREAD: 70
+Dez 05 20:42:00 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:00 - INFO [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Prefer (merged) JSon Storage from File: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.api.captcha.CaptchaMyJDownloaderRemoteSolverSettings.json
+Dez 05 20:42:00 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:00 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /captcha = interface org.jdownloader.api.captcha.CaptchaAPI
+Dez 05 20:42:00 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:00 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /jd = interface org.jdownloader.api.jd.JDAPI
+Dez 05 20:42:00 mx flatpak[13086]: THREAD: 46
+Dez 05 20:42:00 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:00 - FINER [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Read Config: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/quickfilters.json
+Dez 05 20:42:00 mx flatpak[13086]: THREAD: 70
+Dez 05 20:42:00 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:00 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /downloads = interface org.jdownloader.api.downloads.DownloadsAPI
+Dez 05 20:42:00 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:00 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /downloadsV2 = interface org.jdownloader.api.downloads.v2.DownloadsAPIV2
+Dez 05 20:42:00 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:00 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /downloadcontroller = interface org.jdownloader.api.downloads.v2.DownloadWatchdogAPI
+Dez 05 20:42:00 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:00 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /config = interface org.jdownloader.api.config.AdvancedConfigManagerAPI
+Dez 05 20:42:00 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:00 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /toolbar = interface org.jdownloader.api.toolbar.JDownloaderToolBarAPI
+Dez 05 20:42:00 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:00 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /accounts = interface org.jdownloader.api.accounts.AccountAPI
+Dez 05 20:42:00 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:00 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /accountsV2 = interface org.jdownloader.api.accounts.v2.AccountAPIV2
+Dez 05 20:42:00 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:00 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /system = interface org.jdownloader.api.system.SystemAPI
+Dez 05 20:42:00 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:00 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /linkcollector = interface org.jdownloader.api.linkcollector.LinkCollectorAPI
+Dez 05 20:42:00 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:00 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /linkgrabberv2 = interface org.jdownloader.api.linkcollector.v2.LinkCollectorAPIV2
+Dez 05 20:42:00 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:00 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /content = interface org.jdownloader.api.content.ContentAPI
+Dez 05 20:42:00 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:00 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /contentV2 = interface org.jdownloader.api.content.v2.ContentAPIV2
+Dez 05 20:42:00 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:00 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /ui = interface org.jdownloader.api.ui.UIAPI
+Dez 05 20:42:00 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:00 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /polling = interface org.jdownloader.api.polling.PollingAPI
+Dez 05 20:42:00 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:00 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /extraction = interface org.jdownloader.api.extraction.ExtractionAPI
+Dez 05 20:42:01 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /linkcrawler = interface org.jdownloader.api.linkcrawler.LinkCrawlerAPI
+Dez 05 20:42:01 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /plugins = interface org.jdownloader.api.plugins.PluginsAPI
+Dez 05 20:42:01 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace / = interface org.jdownloader.api.cnl2.Cnl2APIBasics
+Dez 05 20:42:01 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /flash = interface org.jdownloader.api.cnl2.Cnl2APIFlash
+Dez 05 20:42:01 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /downloadevents = interface org.jdownloader.api.downloads.DownloadControllerEventPublisherInterface
+Dez 05 20:42:01 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /extensions = interface org.jdownloader.api.extensions.ExtensionsAPI
+Dez 05 20:42:01 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /update = interface org.jdownloader.api.update.UpdateAPI
+Dez 05 20:42:01 mx flatpak[13086]: THREAD: 46
+Dez 05 20:42:01 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> [Wayland detected:XDG_SESSION_TYPE=wayland, KDE Version 6 detected, linuxFileOpen:[xdg-open, %s], linuxBrowseUrl:[xdg-open, %s]]
+Dez 05 20:42:01 mx flatpak[13086]: THREAD: 70
+Dez 05 20:42:01 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /device = interface org.jdownloader.api.device.DeviceAPI
+Dez 05 20:42:01 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /reconnect = interface org.jdownloader.api.reconnect.ReconnectAPI
+Dez 05 20:42:01 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /log = interface org.jdownloader.api.logs.LogAPI
+Dez 05 20:42:01 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /dialogs = interface org.jdownloader.api.dialog.DialogApiInterface
+Dez 05 20:42:01 mx flatpak[13086]: THREAD: 91
+Dez 05 20:42:01 mx flatpak[13086]: 91|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace / = interface org.jdownloader.api.cnl2.Cnl2APIBasics
+Dez 05 20:42:01 mx flatpak[13086]: 91|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to register API namespace /flash = interface org.jdownloader.api.cnl2.Cnl2APIFlash
+Dez 05 20:42:01 mx flatpak[13086]: 91|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to bind Server to /127.0.0.1:9666
+Dez 05 20:42:01 mx flatpak[13086]: 91|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Try to bind Server to /[0:0:0:0:0:0:0:1%lo]:9666
+Dez 05 20:42:01 mx flatpak[13086]: 91|Log.L.log 2026-12-05 20:42:01 - FINE [ org.appwork.loggingv3.LogV3(fine) ] -> Start HTTP Server. 9666->9666|LocalHost:true
+Dez 05 20:42:01 mx flatpak[13086]: THREAD: 92
+Dez 05 20:42:01 mx flatpak[13086]: 92|Log.L.log 2026-12-05 20:42:01 - INFO [ org.jdownloader.extensions.LazyExtension(_getClassLoader) ] -> Use /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/extensions/Extraction.jar classloader
+Dez 05 20:42:01 mx flatpak[13086]: 92|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Prefer (merged) JSon Storage from File: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.extensions.extraction.ExtractionExtension.json
+Dez 05 20:42:01 mx flatpak[13086]: THREAD: 70
+Dez 05 20:42:01 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:01 - INFO [ jd.controlling.DelayWriteController(init) ] -> DelayWriteMode: AUTO
+Dez 05 20:42:01 mx flatpak[13086]: 70|Log.L.log 2026-12-05 20:42:01 - INFO [ jd.controlling.DelayWriteController(init) ] -> DelayedWrites disabled!
+Dez 05 20:42:01 mx flatpak[13086]: THREAD: 96
+Dez 05 20:42:01 mx flatpak[13086]: 96|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Prefer (merged) JSon Storage from File: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.captcha.v2.solver.jac.JACSolverConfig.json
+Dez 05 20:42:01 mx kded6[2559]: Registering ":1.120/StatusNotifierItem" to system tray
+Dez 05 20:42:01 mx flatpak[13086]: THREAD: 86
+Dez 05 20:42:01 mx flatpak[13086]: 86|Log.L.log 2026-12-05 20:42:01 - INFO [ org.jdownloader.plugins.controller.PluginClassLoader$PluginClassLoaderChild(mapStaticFields) ] -> FIXME!!!! Class jd.plugins.decrypter.KemonoPartyCrawler has customized static field: ID_TO_USERNAME!
+Dez 05 20:42:01 mx flatpak[13086]: THREAD: 96
+Dez 05 20:42:01 mx flatpak[13086]: 96|Log.L.log 2026-12-05 20:42:01 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Read Config(File): /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.captcha.v2.solver.jac.JACSolverConfig.jacthreshold.json
+Dez 05 20:42:01 mx flatpak[13086]: 96|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Prefer (merged) JSon Storage from File: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.captcha.v2.solver.dbc.DeathByCaptchaSettings.json
+Dez 05 20:42:01 mx flatpak[13086]: 96|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Overridden Config Key found public abstract boolean org.jdownloader.captcha.v2.solver.dbc.DeathByCaptchaSettings.isEnabled()<-->public abstract boolean org.jdownloader.captcha.v2.ChallengeSolverConfig.isEnabled()
+Dez 05 20:42:01 mx flatpak[13086]: THREAD: 86
+Dez 05 20:42:01 mx flatpak[13086]: 86|Log.L.log 2026-12-05 20:42:01 - INFO [ org.jdownloader.plugins.controller.PluginClassLoader$PluginClassLoaderChild(mapStaticFields) ] -> FIXME!!!! Class jd.plugins.decrypter.CumStCrawler has customized static field: ID_TO_CREATORNAME!
+Dez 05 20:42:01 mx flatpak[13086]: THREAD: 96
+Dez 05 20:42:01 mx flatpak[13086]: 96|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Prefer (merged) JSon Storage from File: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.captcha.v2.solver.imagetyperz.ImageTyperzConfigInterface.json
+Dez 05 20:42:01 mx flatpak[13086]: 96|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Overridden Config Key found public abstract boolean org.jdownloader.captcha.v2.solver.imagetyperz.ImageTyperzConfigInterface.isEnabled()<-->public abstract boolean org.jdownloader.captcha.v2.ChallengeSolverConfig.isEnabled()
+Dez 05 20:42:01 mx flatpak[13086]: 96|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Prefer (merged) JSon Storage from File: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.captcha.v2.solver.cheapcaptcha.CheapCaptchaConfigInterface.json
+Dez 05 20:42:01 mx flatpak[13086]: 96|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Overridden Config Key found public abstract boolean org.jdownloader.captcha.v2.solver.cheapcaptcha.CheapCaptchaConfigInterface.isEnabled()<-->public abstract boolean org.jdownloader.captcha.v2.ChallengeSolverConfig.isEnabled()
+Dez 05 20:42:01 mx flatpak[13086]: THREAD: 92
+Dez 05 20:42:01 mx flatpak[13086]: 92|Log.L.log 2026-12-05 20:42:01 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Load Translation file:/home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/translations/org/jdownloader/extensions/extraction/translate/ExtractionTranslation.de.lng/null
+Dez 05 20:42:01 mx flatpak[13086]: 92|Log.L.log 2026-12-05 20:42:01 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Load Translation file:/home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/translations/org/jdownloader/extensions/extraction/translate/ExtractionTranslation.en.lng/null
+Dez 05 20:42:01 mx flatpak[13086]: THREAD: 96
+Dez 05 20:42:01 mx flatpak[13086]: 96|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Prefer (merged) JSon Storage from File: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.captcha.v2.solver.twocaptcha.TwoCaptchaConfigInterface.json
+Dez 05 20:42:01 mx flatpak[13086]: 96|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Overridden Config Key found public abstract boolean org.jdownloader.captcha.v2.solver.twocaptcha.TwoCaptchaConfigInterface.isEnabled()<-->public abstract boolean org.jdownloader.captcha.v2.ChallengeSolverConfig.isEnabled()
+Dez 05 20:42:01 mx flatpak[13086]: 96|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Prefer (merged) JSon Storage from File: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.captcha.v2.solver.antiCaptchaCom.AntiCaptchaComConfigInterface.json
+Dez 05 20:42:01 mx flatpak[13086]: 96|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Overridden Config Key found public abstract boolean org.jdownloader.captcha.v2.solver.antiCaptchaCom.AntiCaptchaComConfigInterface.isEnabled()<-->public abstract boolean org.jdownloader.captcha.v2.ChallengeSolverConfig.isEnabled()
+Dez 05 20:42:01 mx flatpak[13086]: 96|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Prefer (merged) JSon Storage from File: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.captcha.v2.solver.endcaptcha.EndCaptchaConfigInterface.json
+Dez 05 20:42:01 mx flatpak[13086]: 96|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Overridden Config Key found public abstract boolean org.jdownloader.captcha.v2.solver.endcaptcha.EndCaptchaConfigInterface.isEnabled()<-->public abstract boolean org.jdownloader.captcha.v2.ChallengeSolverConfig.isEnabled()
+Dez 05 20:42:01 mx flatpak[13086]: 96|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Prefer (merged) JSon Storage from File: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.captcha.v2.solver.solver9kw.Captcha9kwSettings.json
+Dez 05 20:42:01 mx flatpak[13086]: 96|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Overridden Config Key found public abstract boolean org.jdownloader.captcha.v2.solver.solver9kw.Captcha9kwSettings.isEnabled()<-->public abstract boolean org.jdownloader.captcha.v2.ChallengeSolverConfig.isEnabled()
+Dez 05 20:42:01 mx flatpak[13086]: 96|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Prefer (merged) JSon Storage from File: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.captcha.v2.solver.gui.DialogCaptchaSolverConfig.json
+Dez 05 20:42:01 mx flatpak[13086]: WARNING: A restricted method in java.lang.System has been called
+Dez 05 20:42:01 mx flatpak[13086]: WARNING: java.lang.System::load has been called by net.sf.sevenzipjbinding.SevenZip in an unnamed module (file:/home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/libs/sevenzipjbinding.jar)
+Dez 05 20:42:01 mx flatpak[13086]: WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+Dez 05 20:42:01 mx flatpak[13086]: WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+Dez 05 20:42:01 mx flatpak[13086]: 96|Log.L.log 2026-12-05 20:42:01 - INFO [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Prefer (merged) JSon Storage from File: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.captcha.v2.solver.browser.BrowserCaptchaSolverConfig.json
+Dez 05 20:42:01 mx flatpak[13086]: Start Update
+Dez 05 20:42:03 mx flatpak[13086]: THREAD: 46
+Dez 05 20:42:03 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:03 - FINER [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Read Config: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/ExtTable_ExtractionJobTableModel4.json
+Dez 05 20:42:03 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:03 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Read Config(File): /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/menus_v2/MainMenu.menu.json
+Dez 05 20:42:03 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:03 - WARNING [ org.appwork.loggingv3.LogV3(warning) ] -> Default missing for: public abstract java.lang.String org.jdownloader.gui.translate.GuiTranslation.action_help_tooltip()
+Dez 05 20:42:03 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:03 - WARNING [ org.appwork.loggingv3.LogV3(warning) ] -> Default missing for: public abstract java.lang.String org.jdownloader.gui.translate.GuiTranslation.action_changelog_tooltip()
+Dez 05 20:42:03 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:03 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Read Config(File): /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/menus_v2/MainToolbar.menu.json
+Dez 05 20:42:04 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:04 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Read Config(File): /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/menus_v2/DownloadTabBottomBar.menu.json
+Dez 05 20:42:04 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:04 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Read Config(File): /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/menus_v2/DownloadTableContext.menu.json
+Dez 05 20:42:04 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:04 - WARNING [ org.appwork.loggingv3.LogV3(warning) ] -> Default missing for: public abstract java.lang.String org.jdownloader.gui.translate.GuiTranslation.action_addcontainer_tooltip()
+Dez 05 20:42:05 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:05 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Read Config(File): /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/menus_v2/LinkgrabberContext.menu.json
+Dez 05 20:42:05 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:05 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Read Config(File): /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/menus_v2/LinkgrabberTabBottomBar.menu.json
+Dez 05 20:42:05 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:05 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Read Config(File): /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.settings.GraphicalUserInterfaceSettings.linkgrabberlistscrollposition.json
+Dez 05 20:42:06 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:06 - FINER [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Read Config: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/ExtTable_proxyTable3.json
+Dez 05 20:42:06 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:06 - FINER [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Read Config: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/ExtTable_HosterRuleTableModel.json
+Dez 05 20:42:06 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:06 - FINER [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Read Config: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/ExtTable_PremiumAccountTableModel2.json
+Dez 05 20:42:06 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:06 - FINER [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Read Config: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/ExtTable_AuthTableModel.json
+Dez 05 20:42:06 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:06 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Read Config(File): /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/jd.controlling.authentication.AuthenticationControllerSettings.list.ejs
+Dez 05 20:42:06 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:06 - FINER [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Read Config: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/ExtTable_SolverOrderTableModel.json
+Dez 05 20:42:06 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:06 - SEVERE [ org.appwork.loggingv3.LogV3(severe) ] -> Bad Column Implementation: jd.gui.swing.jdgui.views.settings.panels.anticaptcha.SolverOrderTableModel/Timeouts Min: 15 Max: 2147483647 IS:3
+Dez 05 20:42:07 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:07 - FINER [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Read Config: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/ExtTable_UrlOrderTableModel.json
+Dez 05 20:42:07 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:07 - FINER [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Read Config: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/ExtTable_FilterTable2.json
+Dez 05 20:42:07 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:07 - FINER [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Read Config: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/ExtTable_ExceptionsTableModel.json
+Dez 05 20:42:07 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:07 - FINER [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Read Config: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/ExtTable_PackagizerFilterTable.json
+Dez 05 20:42:07 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:07 - FINER [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Read Config: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/ExtTable_AdvancedTable.json
+Dez 05 20:42:08 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:42:08 - FINER [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Read Config: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/ExtTable_optionalsExtensionTable.json
+Dez 05 20:42:13 mx ibus-ui-gtk3[2417]: Create input context failed: Vorgang wurde abgebrochen.
+Dez 05 20:42:27 mx ibus-ui-gtk3[2417]: Create input context failed: Vorgang wurde abgebrochen.
+Dez 05 20:42:27 mx ibus-ui-gtk3[2417]: Create input context failed: Vorgang wurde abgebrochen.
+Dez 05 20:42:39 mx ibus-ui-gtk3[2417]: Create input context failed: Vorgang wurde abgebrochen.
+Dez 05 20:42:48 mx ibus-ui-gtk3[2417]: Create input context failed: Vorgang wurde abgebrochen.
+Dez 05 20:42:48 mx ibus-ui-gtk3[2417]: Create input context failed: Vorgang wurde abgebrochen.
+Dez 05 20:42:51 mx ibus-ui-gtk3[2417]: Create input context failed: Vorgang wurde abgebrochen.
+Dez 05 20:42:51 mx ibus-ui-gtk3[2417]: Create input context failed: Vorgang wurde abgebrochen.
+Dez 05 20:43:03 mx ibus-ui-gtk3[2417]: Create input context failed: Vorgang wurde abgebrochen.
+Dez 05 20:43:03 mx ibus-ui-gtk3[2417]: Create input context failed: Vorgang wurde abgebrochen.
+Dez 05 20:43:10 mx ibus-ui-gtk3[2417]: Create input context failed: Vorgang wurde abgebrochen.
+Dez 05 20:43:10 mx ibus-ui-gtk3[2417]: Create input context failed: Vorgang wurde abgebrochen.
+Dez 05 20:43:13 mx chromium[12708]: [12708:12708:1205/204313.221701:ERROR:mojo/public/cpp/bindings/lib/interface_endpoint_client.cc:652] Message 5 rejected by interface blink.mojom.WidgetHost
+Dez 05 20:43:41 mx ibus-ui-gtk3[2417]: Create input context failed: Vorgang wurde abgebrochen.
+Dez 05 20:43:41 mx ibus-ui-gtk3[2417]: Create input context failed: Vorgang wurde abgebrochen.
+Dez 05 20:44:19 mx flatpak[13086]: 46|Log.L.log 2026-12-05 20:44:19 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Read Config(File): /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/jd.controlling.faviconcontroller.FavIconsConfig.failedhosts.json
+Dez 05 20:44:22 mx flatpak[13086]: THREAD: 127
+Dez 05 20:44:22 mx flatpak[13086]: 127|Log.L.log 2026-12-05 20:44:22 - FINER [ org.appwork.storage.JsonKeyValueStorage(<init>) ] -> Read Config: /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/Dialogs.json
+Dez 05 20:44:22 mx flatpak[13086]: THREAD: 128
+Dez 05 20:44:22 mx flatpak[13086]: 128|Log.L.log 2026-12-05 20:44:22 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Read Config(File): /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.settings.GeneralSettings.crawlerhostpluginblacklist.json
+Dez 05 20:44:22 mx flatpak[13086]: 128|Log.L.log 2026-12-05 20:44:22 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Read Config(File): /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/org.jdownloader.settings.GeneralSettings.crawlercrawlerpluginblacklist.json
+Dez 05 20:44:22 mx flatpak[13086]: THREAD: 132
+Dez 05 20:44:22 mx flatpak[13086]: 132|Log.L.log 2026-12-05 20:44:22 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Read Config(File): /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/cfg/jd.controlling.linkcrawler.LinkCrawlerConfig.linkcrawlerrules.json
+Dez 05 20:44:31 mx flatpak[13086]: THREAD: 66
+Dez 05 20:44:31 mx flatpak[13086]: 66|Log.L.log 2026-12-05 20:44:31 - FINEST [ org.appwork.loggingv3.LogV3(finest) ] -> jd.controlling.downloadcontroller.DownloadWatchDog@32a811c4 State changed IDLE--1(925040762) -> RUNNING--1(722189765)
+Dez 05 20:44:32 mx flatpak[13086]: THREAD: 164
+Dez 05 20:44:32 mx flatpak[13086]: 164|Log.L.log 2026-12-05 20:44:32 - FINER [ org.appwork.utils.logging2.extmanager.ExtLogManager(getLogger) ] -> Ignored: com.sun.jna.Structure
+Dez 05 20:44:32 mx flatpak[13086]: 164|Log.L.log 2026-12-05 20:44:32 - FINER [ org.appwork.utils.logging2.extmanager.ExtLogManager(getLogger) ] -> Ignored: com.sun.jna.Native
+Dez 05 20:44:32 mx flatpak[13086]: Dez. 05, 2026 8:44:32 PM com.sun.jna.Native extractFromResourcePath
+Dez 05 20:44:32 mx flatpak[13086]: INFORMATION: Looking in classpath from org.jdownloader.updatev2.JDClassLoaderLauncher$JDCustomRootClassLoader@61bbe9ba for /com/sun/jna/linux-x86-64/libjnidispatch.so
+Dez 05 20:44:32 mx flatpak[13086]: Dez. 05, 2026 8:44:32 PM com.sun.jna.Native extractFromResourcePath
+Dez 05 20:44:32 mx flatpak[13086]: INFORMATION: Found library resource at jar:file:/home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/libs/jna.jar!/com/sun/jna/linux-x86-64/libjnidispatch.so
+Dez 05 20:44:32 mx flatpak[13086]: Dez. 05, 2026 8:44:32 PM com.sun.jna.Native extractFromResourcePath
+Dez 05 20:44:32 mx flatpak[13086]: INFORMATION: Extracting library to /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/tmp/jna/jna10396261449970733393.tmp
+Dez 05 20:44:32 mx flatpak[13086]: Dez. 05, 2026 8:44:32 PM com.sun.jna.Native loadNativeDispatchLibraryFromClasspath
+Dez 05 20:44:32 mx flatpak[13086]: INFORMATION: Trying /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/tmp/jna/jna10396261449970733393.tmp
+Dez 05 20:44:32 mx flatpak[13086]: Dez. 05, 2026 8:44:32 PM com.sun.jna.Native loadNativeDispatchLibraryFromClasspath
+Dez 05 20:44:32 mx flatpak[13086]: INFORMATION: Found jnidispatch at /home/freddy/.var/app/org.jdownloader.JDownloader/data/jdownloader/tmp/jna/jna10396261449970733393.tmp
+Dez 05 20:44:32 mx flatpak[13086]: 164|Log.L.log 2026-12-05 20:44:32 - FINER [ org.appwork.utils.logging2.extmanager.ExtLogManager(getLogger) ] -> Ignored: com.sun.jna.NativeLibrary
+Dez 05 20:44:32 mx flatpak[13086]: 164|Log.L.log 2026-12-05 20:44:32 - FINER [ org.appwork.utils.logging2.extmanager.ExtLogManager(getLogger) ] -> Ignored (BL): com.sun.jna.internal.Cleaner
+Dez 05 20:44:33 mx flatpak[13086]: 164|Log.L.log 2026-12-05 20:44:33 - FINER [ org.appwork.utils.logging2.extmanager.ExtLogManager(getLogger) ] -> Ignored: com.sun.jna.internal.ReflectionUtils
+Dez 05 20:44:43 mx flatpak[13086]: THREAD: 168
+Dez 05 20:44:43 mx flatpak[13086]: 168|Log.L.log 2026-12-05 20:44:43 - FINEST [ org.appwork.loggingv3.LogV3(finest) ] -> jd.controlling.downloadcontroller.DownloadWatchDog@32a811c4 State changed RUNNING--1(722189765) -> STOPPING--1(164163052)
+Dez 05 20:44:43 mx flatpak[13086]: 168|Log.L.log 2026-12-05 20:44:43 - FINEST [ org.appwork.loggingv3.LogV3(finest) ] -> jd.controlling.downloadcontroller.DownloadWatchDog@32a811c4 State changed STOPPING--1(164163052) -> STOPPED_STATE--1(2001079241)
+Dez 05 20:44:50 mx wireplumber[2207]: wp-event-dispatcher: <WpAsyncEventHook:0x556f90708900> failed: failed to activate item: Object activation aborted: proxy destroyed
+Dez 05 20:44:52 mx wireplumber[2207]: wp-event-dispatcher: <WpAsyncEventHook:0x556f90708900> failed: failed to activate item: Object activation aborted: proxy destroyed
+Dez 05 20:45:09 mx kdeconnectd[2832]: 2026-12-05T20:45:09 kdeconnect.core: Failed to send mDNS query: Die angeforderte Adresse kann nicht zugewiesen werden
+Dez 05 20:46:40 mx chromium[14589]: Fontconfig error: Cannot load default config file: No such file: (null)
+Dez 05 20:47:56 mx kdeconnectd[2832]: 2026-12-05T20:47:56 kdeconnect.core: Failed to send mDNS query: Die angeforderte Adresse kann nicht zugewiesen werden
+Dez 05 20:48:22 mx systemd[2163]: Reached target sound.target - Sound Card.
+Dez 05 20:48:23 mx kdeconnectd[2832]: 2026-12-05T20:48:23 kdeconnect.core: Failed to send mDNS query: Die angeforderte Adresse kann nicht zugewiesen werden
+Dez 05 20:51:03 mx ibus-ui-gtk3[2417]: Create input context failed: Vorgang wurde abgebrochen.
+Dez 05 20:51:03 mx ibus-ui-gtk3[2417]: Create input context failed: Vorgang wurde abgebrochen.
+Dez 05 20:51:50 mx ibus-ui-gtk3[2417]: Create input context failed: Vorgang wurde abgebrochen.
+Dez 05 20:52:02 mx flatpak[13086]: Start Update
+Dez 05 20:52:13 mx ibus-ui-gtk3[2417]: Create input context failed: Vorgang wurde abgebrochen.
+Dez 05 20:52:34 mx chromium[12773]: [12773:12773:1205/205234.533505:ERROR:gpu/command_buffer/service/shared_image/shared_image_manager.cc:260] SharedImageManager::ProduceSkia: Trying to Produce a Skia representation from a non-existent mailbox.
+Dez 05 20:52:34 mx chromium[12773]: [12773:12773:1205/205234.551728:ERROR:gpu/command_buffer/service/shared_image/shared_image_manager.cc:260] SharedImageManager::ProduceSkia: Trying to Produce a Skia representation from a non-existent mailbox.
+Dez 05 20:55:34 mx chromium[12773]: [12773:12773:1205/205534.436824:ERROR:gpu/command_buffer/service/shared_image/shared_image_manager.cc:260] SharedImageManager::ProduceSkia: Trying to Produce a Skia representation from a non-existent mailbox.
+Dez 05 20:55:34 mx chromium[12773]: [12773:12773:1205/205534.452602:ERROR:gpu/command_buffer/service/shared_image/shared_image_manager.cc:260] SharedImageManager::ProduceSkia: Trying to Produce a Skia representation from a non-existent mailbox.
+Dez 05 20:55:34 mx chromium[12773]: [12773:12773:1205/205534.471870:ERROR:gpu/command_buffer/service/shared_image/shared_image_manager.cc:260] SharedImageManager::ProduceSkia: Trying to Produce a Skia representation from a non-existent mailbox.
+Dez 05 20:55:34 mx chromium[12773]: [12773:12773:1205/205534.482504:ERROR:gpu/command_buffer/service/shared_image/shared_image_manager.cc:260] SharedImageManager::ProduceSkia: Trying to Produce a Skia representation from a non-existent mailbox.
+Dez 05 20:59:01 mx chromium[12773]: [12773:12773:1205/205901.452382:ERROR:gpu/command_buffer/service/shared_image/shared_image_manager.cc:260] SharedImageManager::ProduceSkia: Trying to Produce a Skia representation from a non-existent mailbox.
+Dez 05 20:59:40 mx chromium[12773]: [12773:12773:1205/205940.333585:ERROR:gpu/command_buffer/service/shared_image/shared_image_manager.cc:260] SharedImageManager::ProduceSkia: Trying to Produce a Skia representation from a non-existent mailbox.
+Dez 05 21:01:17 mx chromium[12773]: [12773:12773:1205/210117.432849:ERROR:gpu/command_buffer/service/shared_image/shared_image_manager.cc:260] SharedImageManager::ProduceSkia: Trying to Produce a Skia representation from a non-existent mailbox.
+Dez 05 21:01:43 mx chromium[12773]: [12773:12773:1205/210143.163545:ERROR:gpu/command_buffer/service/shared_image/shared_image_manager.cc:260] SharedImageManager::ProduceSkia: Trying to Produce a Skia representation from a non-existent mailbox.
+Dez 05 21:01:43 mx chromium[12773]: [12773:12773:1205/210143.178673:ERROR:gpu/command_buffer/service/shared_image/shared_image_manager.cc:260] SharedImageManager::ProduceSkia: Trying to Produce a Skia representation from a non-existent mailbox.
+Dez 05 21:01:43 mx chromium[12773]: [12773:12773:1205/210143.191632:ERROR:gpu/command_buffer/service/shared_image/shared_image_manager.cc:260] SharedImageManager::ProduceSkia: Trying to Produce a Skia representation from a non-existent mailbox.
+Dez 05 21:02:02 mx flatpak[13086]: Start Update
+Dez 05 21:05:32 mx chromium[12773]: [12773:12773:1205/210532.561019:ERROR:gpu/command_buffer/service/shared_image/shared_image_manager.cc:260] SharedImageManager::ProduceSkia: Trying to Produce a Skia representation from a non-existent mailbox.
+Dez 05 21:08:49 mx ibus-ui-gtk3[2417]: Create input context failed: Vorgang wurde abgebrochen.
+Dez 05 21:11:27 mx chromium[12773]: [12773:12773:1205/211127.032961:ERROR:gpu/command_buffer/service/shared_image/shared_image_manager.cc:260] SharedImageManager::ProduceSkia: Trying to Produce a Skia representation from a non-existent mailbox.
+Dez 05 21:11:59 mx chromium[12773]: [12773:12773:1205/211159.685304:ERROR:gpu/command_buffer/service/shared_image/shared_image_manager.cc:260] SharedImageManager::ProduceSkia: Trying to Produce a Skia representation from a non-existent mailbox.
+Dez 05 21:11:59 mx chromium[12773]: [12773:12773:1205/211159.700779:ERROR:gpu/command_buffer/service/shared_image/shared_image_manager.cc:260] SharedImageManager::ProduceSkia: Trying to Produce a Skia representation from a non-existent mailbox.
+Dez 05 21:12:02 mx flatpak[13086]: Start Update
+Dez 05 21:13:33 mx chromium[12708]: [12708:12745:1205/211333.710610:ERROR:base/nix/mime_util_xdg.cc:139] Invalid mime.cache file does not contain null prior to ALIAS_LIST_OFFSET=44
+Dez 05 21:13:41 mx chromium[12708]: [12708:12708:1205/211341.355561:ERROR:components/dbus/xdg/request.cc:169] Request cancelled by user.
+Dez 05 21:22:02 mx flatpak[13086]: Start Update
+Dez 05 21:23:11 mx systemd[2163]: app-org.chromium.Chromium-12708.scope: Consumed 9min 15.654s CPU time, 240.5M memory peak.
+Dez 05 21:23:11 mx systemd[2163]: app-chromium@745472be936f4713b3551406974b42e0.service: Consumed 28min 19.164s CPU time, 2.1G memory peak.
+Dez 05 21:23:22 mx wireplumber[2207]: wp-event-dispatcher: <WpAsyncEventHook:0x556f906f70e0> failed: <WpSiStandardLink:0x556f909dd2b0> link failed: 1 of 1 PipeWire links failed to activate
+Dez 05 21:23:22 mx wireplumber[2207]: wp-event-dispatcher: <WpAsyncEventHook:0x556f906f70e0> failed: <WpSiStandardLink:0x556f909f80a0> link failed: 1 of 1 PipeWire links failed to activate
+Dez 05 21:32:02 mx flatpak[13086]: Start Update
+Dez 05 21:42:02 mx flatpak[13086]: Start Update
+Dez 05 21:52:02 mx flatpak[13086]: Start Update
+Dez 05 22:02:02 mx flatpak[13086]: Start Update
+Dez 05 22:12:02 mx flatpak[13086]: Start Update
+Dez 05 22:22:02 mx flatpak[13086]: Start Update
+Dez 05 22:28:26 mx vlc[8777]: uint DBusMenuExporterDBus::GetLayout(int, int, const QStringList&, DBusMenuLayoutItem&): Condition failed: menu
+Dez 05 22:28:26 mx vlc[8777]: uint DBusMenuExporterDBus::GetLayout(int, int, const QStringList&, DBusMenuLayoutItem&): Condition failed: menu
+Dez 05 22:32:02 mx flatpak[13086]: Start Update
+Dez 05 22:42:02 mx flatpak[13086]: Start Update
+Dez 05 22:52:03 mx flatpak[13086]: Start Update
+Dez 05 23:02:03 mx flatpak[13086]: Start Update
+Dez 05 23:12:03 mx flatpak[13086]: Start Update
+Dez 05 23:22:03 mx flatpak[13086]: Start Update
+Dez 05 23:32:03 mx flatpak[13086]: Start Update
+Dez 05 23:42:03 mx flatpak[13086]: Start Update
+Dez 05 23:52:03 mx flatpak[13086]: Start Update
+Dez 06 00:01:06 mx ollama[2196]: time=2026-12-06T00:01:06.761+01:00 level=INFO source=model_recommendations.go:177 msg="model recommendations cache sleep scheduled" wait=4h29m17.932091589s consecutive_failures=0
+Dez 06 00:02:03 mx flatpak[13086]: Start Update
+Dez 06 00:12:03 mx flatpak[13086]: Start Update
+Dez 06 00:22:03 mx flatpak[13086]: Start Update
+Dez 06 00:32:03 mx flatpak[13086]: Start Update
+Dez 06 00:42:03 mx flatpak[13086]: Start Update
+Dez 06 00:52:03 mx flatpak[13086]: Start Update
+Dez 06 01:02:04 mx flatpak[13086]: Start Update
+Dez 06 01:10:14 mx systemd[2163]: Activating special unit exit.target...
+Dez 06 01:10:15 mx systemd[2163]: Stopping app-flatpak-com.github.hluk.copyq-3036673044.scope...
+Dez 06 01:10:15 mx systemd[2163]: Stopping app-flatpak-org.jdownloader.JDownloader-2938311676.scope...
+Dez 06 01:10:15 mx systemd[2163]: Stopping app-org.kde.konsole-5485.scope...
+Dez 06 01:10:15 mx systemd[2163]: Stopping tmux-spawn-d28c14f9-bf25-4d8c-b001-86a7a790a52a.scope - tmux child pane 5544 launched by process 5543...
+Dez 06 01:10:15 mx systemd[2163]: Stopped target default.target - Main User Target.
+Dez 06 01:10:15 mx systemd[2163]: Stopped target plasma-workspace-wayland.target.
+Dez 06 01:10:15 mx systemd[2163]: Stopped target sound.target - Sound Card.
+Dez 06 01:10:15 mx flatpak[13086]: THREAD: 1011
+Dez 06 01:10:15 mx flatpak[13086]: 1011|Log.L.log 2026-12-06 01:10:15 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> No Vetos
+Dez 06 01:10:15 mx flatpak[13086]: 1011|Log.L.log 2026-12-06 01:10:15 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Fire onShutDownEvents:3
+Dez 06 01:10:15 mx flatpak[13086]: 1011|Log.L.log 2026-12-06 01:10:15 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Call onShutdown: jd.controlling.downloadcontroller.DownloadWatchDog@32a811c4
+Dez 06 01:10:15 mx flatpak[13086]: 1011|Log.L.log 2026-12-06 01:10:15 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Call onShutdown done: jd.controlling.downloadcontroller.DownloadWatchDog@32a811c4
+Dez 06 01:10:15 mx systemd[2163]: Stopped target xdg-desktop-autostart.target - Startup of XDG autostart applications.
+Dez 06 01:10:15 mx flatpak[13086]: 1011|Log.L.log 2026-12-06 01:10:15 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Call onShutdown: jd.controlling.linkcollector.LinkCollector@42d066a7
+Dez 06 01:10:15 mx flatpak[13086]: 1011|Log.L.log 2026-12-06 01:10:15 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Call onShutdown done: jd.controlling.linkcollector.LinkCollector@42d066a7
+Dez 06 01:10:15 mx flatpak[13086]: 1011|Log.L.log 2026-12-06 01:10:15 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Call onShutdown: org.jdownloader.extensions.extraction.ExtractionExtension$3@1e1ab991
+Dez 06 01:10:15 mx flatpak[13086]: 1011|Log.L.log 2026-12-06 01:10:15 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Call onShutdown done: org.jdownloader.extensions.extraction.ExtractionExtension$3@1e1ab991
+Dez 06 01:10:15 mx flatpak[13086]: 1011|Log.L.log 2026-12-06 01:10:15 - INFO [ org.appwork.loggingv3.LogV3(info) ] -> Create ExitThread
+Dez 06 01:10:15 mx obexd[2792]: Terminating
+Dez 06 01:10:15 mx plasmashell[2601]: org.kde.pulseaudio: context kaput
+Dez 06 01:10:15 mx plasmashell[2601]: org.kde.pulseaudio: No object for name "alsa_output.pci-0000_03_00.6.analog-stereo"
+Dez 06 01:10:15 mx plasmashell[2601]: file:///usr/share/plasma/plasmoids/org.kde.plasma.volume/contents/ui/main.qml:91: TypeError: Cannot read property 'description' of undefined
+Dez 06 01:10:15 mx plasmashell[2601]: org.kde.pulseaudio: No object for name "alsa_output.pci-0000_03_00.6.analog-stereo"
+Dez 06 01:10:15 mx plasmashell[2601]: org.kde.pulseaudio: No object for name "alsa_input.pci-0000_03_00.6.analog-stereo"
+Dez 06 01:10:15 mx plasmashell[2601]: file:///usr/share/plasma/plasmoids/org.kde.plasma.volume/contents/ui/main.qml:91: TypeError: Cannot read property 'description' of undefined
+Dez 06 01:10:15 mx systemd[2163]: Closed drkonqi-coredump-launcher.socket - Socket to launch DrKonqi for a systemd-coredump crash.
+Dez 06 01:10:15 mx systemd[2163]: Stopping app-org.jdownloader.JDownloader@9bf01596ef3144b292069a3ab83e3dd5.service - JDownloader...
+Dez 06 01:10:15 mx systemd[2163]: Stopping app-org.kde.dolphin@905bc0c28ec44551b807607ef952d028.service - Dolphin - Dateiverwaltung...
+Dez 06 01:10:15 mx systemd[2163]: Stopping app-org.kde.kate@a67afc367a39414e954cc8c7ba3edb87.service - Kate - Erweiterter Texteditor...
+Dez 06 01:10:15 mx systemd[2163]: Stopping app-org.kde.kdeconnect.daemon@autostart.service - KDE Connect...
+Dez 06 01:10:15 mx systemd[2163]: Stopping app-org.kde.konsole@db2b11902a924868911df5cfebe0d68f.service - Konsole - Terminal...
+Dez 06 01:10:15 mx systemd[2163]: Stopping app-vlc@b6d5a2b099454728ae7ebc01b1bf0665.service - VLC Media Player - Medienwiedergabe...
+Dez 06 01:10:15 mx systemd[2163]: Stopping at-spi-dbus-bus.service - Accessibility services bus...
+Dez 06 01:10:15 mx systemd[2163]: Stopping dconf.service - User preferences database...
+Dez 06 01:10:15 mx systemd[2163]: Stopping filter-chain.service - PipeWire filter chain daemon...
+Dez 06 01:10:15 mx systemd[2163]: Stopping flatpak-session-helper.service - flatpak session helper...
+Dez 06 01:10:15 mx systemd[2163]: Stopping mpris-proxy.service - Bluetooth mpris proxy...
+Dez 06 01:10:15 mx systemd[2163]: Stopping obex.service - Bluetooth OBEX service...
+Dez 06 01:10:15 mx systemd[2163]: Stopping pipewire-pulse.service - PipeWire PulseAudio...
+Dez 06 01:10:15 mx systemd[2163]: Stopping plasma-xdg-desktop-portal-kde.service - Xdg Desktop Portal For KDE...
+Dez 06 01:10:15 mx systemd[2163]: Stopping xdg-desktop-portal-gtk.service - Portal service (GTK/GNOME implementation)...
+Dez 06 01:10:15 mx systemd[2163]: Stopping xdg-desktop-portal.service - Portal service...
+Dez 06 01:10:15 mx systemd[2163]: Stopping xdg-document-portal.service - flatpak document portal service...
+Dez 06 01:10:15 mx systemd[2163]: Stopping xdg-permission-store.service - sandboxed app permission store...
+Dez 06 01:10:15 mx systemd[2163]: Stopping ollama-vulkan.service - Ollama Local LLM Server (AMD Radeon Vega 8 Vulkan Accelerated & Thermally Tuned for Contextra)...
+Dez 06 01:10:16 mx mpris-proxy[2201]: org.bluez appeared
+Dez 06 01:10:16 mx mpris-proxy[2201]: Bluetooth Adapter /org/bluez/hci0 found
+Dez 06 01:10:16 mx mpris-proxy[2201]: org.bluez.obex appeared
+Dez 06 01:10:16 mx mpris-proxy[2201]: Bluetooth Obex Client /org/bluez/obex found
+Dez 06 01:10:16 mx mpris-proxy[2201]: player org.mpris.MediaPlayer2.vlc at :1.92 found
+Dez 06 01:10:16 mx mpris-proxy[2201]: player org.mpris.MediaPlayer2.vlc at :1.92 disappear
+Dez 06 01:10:16 mx mpris-proxy[2201]: player org.mpris.MediaPlayer2.vlc at :1.97 found
+Dez 06 01:10:16 mx mpris-proxy[2201]: player org.mpris.MediaPlayer2.vlc at :1.97 disappear
+Dez 06 01:10:16 mx mpris-proxy[2201]: player org.mpris.MediaPlayer2.vlc at :1.102 found
+Dez 06 01:10:16 mx mpris-proxy[2201]: player org.mpris.MediaPlayer2.vlc.instance10304 at :1.108 found
+Dez 06 01:10:16 mx mpris-proxy[2201]: player org.mpris.MediaPlayer2.vlc.instance10304 at :1.108 disappear
+Dez 06 01:10:16 mx mpris-proxy[2201]: player org.mpris.MediaPlayer2.chromium.instance12708 at :1.113 found
+Dez 06 01:10:16 mx mpris-proxy[2201]: player org.mpris.MediaPlayer2.chromium.instance12708 at :1.113 disappear
+Dez 06 01:10:16 mx mpris-proxy[2201]: Bluetooth Adapter /org/bluez/hci0 removed
+Dez 06 01:10:16 mx mpris-proxy[2201]: org.bluez disappeared
+Dez 06 01:10:16 mx systemd[2163]: Stopped filter-chain.service - PipeWire filter chain daemon.
+Dez 06 01:10:16 mx systemd[2163]: Stopped ollama-vulkan.service - Ollama Local LLM Server (AMD Radeon Vega 8 Vulkan Accelerated & Thermally Tuned for Contextra).
+Dez 06 01:10:16 mx systemd[2163]: ollama-vulkan.service: Consumed 3.534s CPU time, 34.9M memory peak, 664K memory swap peak.
+Dez 06 01:10:16 mx systemd[2163]: Stopped mpris-proxy.service - Bluetooth mpris proxy.
+Dez 06 01:10:16 mx systemd[2163]: Stopped pipewire-pulse.service - PipeWire PulseAudio.
+Dez 06 01:10:16 mx systemd[2163]: pipewire-pulse.service: Consumed 42.626s CPU time, 25.7M memory peak, 456K memory swap peak.
+Dez 06 01:10:16 mx systemd[2163]: Stopped xdg-permission-store.service - sandboxed app permission store.
+Dez 06 01:10:16 mx systemd[2163]: Stopped xdg-desktop-portal.service - Portal service.
+Dez 06 01:10:16 mx systemd[2163]: xdg-desktop-portal.service: Consumed 2.421s CPU time, 8.3M memory peak.
+Dez 06 01:10:16 mx systemd[2163]: Stopped xdg-document-portal.service - flatpak document portal service.
+Dez 06 01:10:16 mx systemd[2163]: Stopped at-spi-dbus-bus.service - Accessibility services bus.
+Dez 06 01:10:16 mx systemd[2163]: Stopped dconf.service - User preferences database.
+Dez 06 01:10:16 mx systemd[2163]: Stopped obex.service - Bluetooth OBEX service.
+Dez 06 01:10:16 mx systemd[2163]: Stopped app-org.kde.kdeconnect.daemon@autostart.service - KDE Connect.
+Dez 06 01:10:16 mx systemd[2163]: app-org.kde.kdeconnect.daemon@autostart.service: Consumed 2.937s CPU time, 29.1M memory peak, 8.3M memory swap peak.
+Dez 06 01:10:16 mx systemd[2163]: Stopped xdg-desktop-portal-gtk.service - Portal service (GTK/GNOME implementation).
+Dez 06 01:10:16 mx systemd[2163]: Stopped flatpak-session-helper.service - flatpak session helper.
+Dez 06 01:10:16 mx systemd[2163]: Stopped app-org.kde.dolphin@905bc0c28ec44551b807607ef952d028.service - Dolphin - Dateiverwaltung.
+Dez 06 01:10:16 mx systemd[2163]: app-org.kde.dolphin@905bc0c28ec44551b807607ef952d028.service: Consumed 39.416s CPU time, 438.8M memory peak.
+Dez 06 01:10:16 mx systemd[2163]: Stopped app-org.jdownloader.JDownloader@9bf01596ef3144b292069a3ab83e3dd5.service - JDownloader.
+Dez 06 01:10:16 mx flatpak[13086]: Request toFront(use toFront): jd.gui.swing.jdgui.JDownloaderMainFrame[MAINFRAME,48,0,1292x768,invalid,layout=java.awt.BorderLayout,title=JDownloader 2 - Updates verfügbar!,resizable,maximized_vert,defaultCloseOperation=DO_NOTHING_ON_CLOSE,rootPane=javax.swing.JRootPane[,4,29,1284x735,layout=javax.swing.JRootPane$RootLayout,alignmentX=0.0,alignmentY=0.0,border=,flags=16777673,maximumSize=,minimumSize=,preferredSize=],rootPaneCheckingEnabled=true]
+Dez 06 01:10:16 mx systemd[2163]: Stopped app-org.kde.konsole@db2b11902a924868911df5cfebe0d68f.service - Konsole - Terminal.
+Dez 06 01:10:16 mx flatpak[13086]: Request toFront(timer,restore focusable true): jd.gui.swing.jdgui.JDownloaderMainFrame[MAINFRAME,48,0,1292x768,invalid,hidden,layout=java.awt.BorderLayout,title=JDownloader 2 - Updates verfügbar!,resizable,normal,defaultCloseOperation=DO_NOTHING_ON_CLOSE,rootPane=javax.swing.JRootPane[,4,29,1284x735,layout=javax.swing.JRootPane$RootLayout,alignmentX=0.0,alignmentY=0.0,border=,flags=16777673,maximumSize=,minimumSize=,preferredSize=],rootPaneCheckingEnabled=true]
+Dez 06 01:10:16 mx flatpak[13086]: Request toFrontFocused(timer,toFront): jd.gui.swing.jdgui.JDownloaderMainFrame[MAINFRAME,48,0,1292x768,invalid,hidden,layout=java.awt.BorderLayout,title=JDownloader 2 - Updates verfügbar!,resizable,normal,defaultCloseOperation=DO_NOTHING_ON_CLOSE,rootPane=javax.swing.JRootPane[,4,29,1284x735,layout=javax.swing.JRootPane$RootLayout,alignmentX=0.0,alignmentY=0.0,border=,flags=16777673,maximumSize=,minimumSize=,preferredSize=],rootPaneCheckingEnabled=true]
+Dez 06 01:10:16 mx kwin_wayland_wrapper[2367]: Input Method crashed "/usr/libexec/ibus-ui-gtk3" QList("--enable-wayland-im", "--exec-daemon", "--daemon-args", "--xim --panel disable") 11 QProcess::CrashExit
+Dez 06 01:10:16 mx systemd[2163]: Stopped app-org.kde.konsole-5485.scope.
+Dez 06 01:10:16 mx systemd[2163]: app-org.kde.konsole-5485.scope: Consumed 9.682s CPU time, 94.5M memory peak, 2.5M memory swap peak.
+Dez 06 01:10:17 mx systemd[2163]: Stopped plasma-xdg-desktop-portal-kde.service - Xdg Desktop Portal For KDE.
+Dez 06 01:10:17 mx systemd[2163]: plasma-xdg-desktop-portal-kde.service: Consumed 8.948s CPU time, 116.6M memory peak, 7.5M memory swap peak.
+Dez 06 01:10:17 mx systemd[2163]: Stopped tmux-spawn-d28c14f9-bf25-4d8c-b001-86a7a790a52a.scope - tmux child pane 5544 launched by process 5543.
+Dez 06 01:10:17 mx systemd[2163]: tmux-spawn-d28c14f9-bf25-4d8c-b001-86a7a790a52a.scope: Consumed 4h 15min 41.201s CPU time, 4.3G memory peak, 26M memory swap peak.
+Dez 06 01:10:17 mx kate[5391]: kf.notifications: Failed to play sound with canberra: IO error
+Dez 06 01:10:17 mx kded6[2559]: kf.solid.backends.udisks2: Failed enumerating UDisks2 objects: "org.freedesktop.systemd1.ShuttingDown" "\n" "Refusing activation, D-Bus is shutting down."
+Dez 06 01:10:17 mx kded6[2559]: kf.solid.backends.udisks2: Failed enumerating UDisks2 objects: "org.freedesktop.systemd1.ShuttingDown" "\n" "Refusing activation, D-Bus is shutting down."
+Dez 06 01:10:17 mx flatpak[13086]: THREAD: 1037
+Dez 06 01:10:17 mx flatpak[13086]: 1037|Log.L.log 2026-12-06 01:10:17 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> Start Saving Storage
+Dez 06 01:10:17 mx flatpak[13086]: 1037|Log.L.log 2026-12-06 01:10:17 - FINER [ org.appwork.loggingv3.LogV3(finer) ] -> ENDED Saving Storage
+Dez 06 01:10:17 mx kded6[2559]: Service  ":1.62" unregistered
+Dez 06 01:10:17 mx dbus-daemon[2192]: [session uid=1000 pid=2192 pidfd=5] Activating via systemd: service name='org.bluez.obex' unit='obex.service' requested by ':1.32' (uid=1000 pid=2559 comm="/usr/bin/kded6" label="unconfined")
+Dez 06 01:10:17 mx kded6[2559]: Service  ":1.104" unregistered
+Dez 06 01:10:17 mx systemd[2163]: Stopped app-vlc@b6d5a2b099454728ae7ebc01b1bf0665.service - VLC Media Player - Medienwiedergabe.
+Dez 06 01:10:17 mx systemd[2163]: app-vlc@b6d5a2b099454728ae7ebc01b1bf0665.service: Consumed 6min 27.130s CPU time, 557M memory peak, 28.8M memory swap peak.
+Dez 06 01:10:17 mx kded6[2559]: Service  ":1.120" unregistered
+Dez 06 01:10:17 mx kded6[2559]: Service  ":1.20" unregistered
+Dez 06 01:10:17 mx kded6[2559]: kf.bluezqt: PendingCall Error: "Refusing activation, D-Bus is shutting down."
+Dez 06 01:10:17 mx kded6[2559]: org.kde.pulseaudio: context kaput
+Dez 06 01:10:17 mx kded6[2559]: org.kde.pulseaudio: No object for name "alsa_output.pci-0000_03_00.6.analog-stereo"
+Dez 06 01:10:17 mx kded6[2559]: org.kde.pulseaudio: No object for name "alsa_output.pci-0000_03_00.6.analog-stereo"
+Dez 06 01:10:17 mx kded6[2559]: org.kde.pulseaudio: No object for name "alsa_input.pci-0000_03_00.6.analog-stereo"
+Dez 06 01:10:17 mx dbus-daemon[2192]: [session uid=1000 pid=2192 pidfd=5] Activating via systemd: service name='org.a11y.Bus' unit='at-spi-dbus-bus.service' requested by ':1.124' (uid=1000 pid=174519 comm="/usr/libexec/ibus-ui-gtk3 --enable-wayland-im --ex" label="unconfined")
+Dez 06 01:10:18 mx dbus-daemon[2192]: [session uid=1000 pid=2192 pidfd=5] Activation via systemd failed for unit 'obex.service': Refusing activation, D-Bus is shutting down.
+Dez 06 01:10:18 mx dbus-daemon[2192]: [session uid=1000 pid=2192 pidfd=5] Activation via systemd failed for unit 'at-spi-dbus-bus.service': Refusing activation, D-Bus is shutting down.
+Dez 06 01:10:18 mx ibus-ui-gtk3[174519]: AT-SPI: Error retrieving accessibility bus address: org.freedesktop.systemd1.ShuttingDown: Refusing activation, D-Bus is shutting down.
+Dez 06 01:10:18 mx kded6[2559]: kf.bluezqt: PendingCall Error: "Refusing activation, D-Bus is shutting down."
+Dez 06 01:10:18 mx systemd[2163]: Stopped target graphical-session.target - Current graphical user session.
+Dez 06 01:10:18 mx systemd[2163]: Stopped target plasma-workspace.target - KDE Plasma Workspace.
+Dez 06 01:10:18 mx systemd[2163]: Stopping plasma-gmenudbusmenuproxy.service - Proxies GTK DBus menus to a Plasma readable format...
+Dez 06 01:10:18 mx systemd[2163]: Stopping plasma-kaccess.service - KAccess...
+Dez 06 01:10:18 mx systemd[2163]: Stopping plasma-kactivitymanagerd.service - KActivityManager Activity manager Service...
+Dez 06 01:10:18 mx systemd[2163]: Stopping plasma-polkit-agent.service - KDE PolicyKit Authentication Agent...
+Dez 06 01:10:18 mx systemd[2163]: Stopping plasma-powerdevil.service - Powerdevil...
+Dez 06 01:10:18 mx systemd[2163]: Stopping plasma-xembedsniproxy.service - Handle legacy xembed system tray icons...
+Dez 06 01:10:18 mx systemd[2163]: Stopping wireplumber.service - Multimedia Service Session Manager...
+Dez 06 01:10:18 mx systemd[2163]: Stopped plasma-xembedsniproxy.service - Handle legacy xembed system tray icons.
+Dez 06 01:10:18 mx wireplumber[2207]: pw.core: 0x556f907093f0: leaked proxy 0x556f9089a080 id:3
+Dez 06 01:10:18 mx wireplumber[2207]: pw.core: 0x556f907093f0: leaked proxy 0x556f90707ef0 id:4
+Dez 06 01:10:18 mx wireplumber[2207]: pw.core: 0x556f907093f0: leaked proxy 0x556f90868850 id:7
+Dez 06 01:10:18 mx wireplumber[2207]: pw.core: 0x556f907093f0: leaked proxy 0x556f908a8c90 id:8
+Dez 06 01:10:18 mx wireplumber[2207]: pw.core: 0x556f907093f0: leaked proxy 0x556f906f5d60 id:9
+Dez 06 01:10:18 mx systemd[2163]: Stopped plasma-kactivitymanagerd.service - KActivityManager Activity manager Service.
+Dez 06 01:10:18 mx systemd[2163]: plasma-kactivitymanagerd.service: Consumed 36.901s CPU time, 39.1M memory peak, 672K memory swap peak.
+Dez 06 01:10:18 mx systemd[2163]: Stopped plasma-gmenudbusmenuproxy.service - Proxies GTK DBus menus to a Plasma readable format.
+Dez 06 01:10:18 mx systemd[2163]: Stopped plasma-powerdevil.service - Powerdevil.
+Dez 06 01:10:18 mx systemd[2163]: plasma-powerdevil.service: Consumed 14.899s CPU time, 13.2M memory peak, 1.1M memory swap peak.
+Dez 06 01:10:18 mx systemd[2163]: Stopped plasma-kaccess.service - KAccess.
+Dez 06 01:10:18 mx systemd[2163]: Stopped plasma-polkit-agent.service - KDE PolicyKit Authentication Agent.
+Dez 06 01:10:18 mx systemd[2163]: Removed slice background.slice - User Background Tasks Slice.
+Dez 06 01:10:18 mx systemd[2163]: background.slice: Consumed 55.174s CPU time, 141.5M memory peak, 17.4M memory swap peak.
+Dez 06 01:10:18 mx systemd[2163]: Stopped target plasma-core.target - KDE Plasma Workspace Core.
+Dez 06 01:10:18 mx kwin_wayland_wrapper[2367]: kwin_core: Applying output config failed!
+Dez 06 01:10:18 mx systemd[2163]: Stopped target graphical-session-pre.target - Session services which should run early before the graphical session is brought up.
+Dez 06 01:10:18 mx systemd[2163]: Stopping plasma-kded6.service - KDE Daemon 6...
+Dez 06 01:10:18 mx systemd[2163]: Stopping plasma-plasmashell.service - KDE Plasma Workspace...
+Dez 06 01:10:18 mx systemd[2163]: Stopped wireplumber.service - Multimedia Service Session Manager.
+Dez 06 01:10:18 mx systemd[2163]: wireplumber.service: Consumed 18.850s CPU time, 12.2M memory peak, 1M memory swap peak.
+Dez 06 01:10:18 mx systemd[2163]: Stopped app-flatpak-org.jdownloader.JDownloader-2938311676.scope.
+Dez 06 01:10:18 mx systemd[2163]: app-flatpak-org.jdownloader.JDownloader-2938311676.scope: Consumed 4min 1.918s CPU time, 600.4M memory peak, 44.3M memory swap peak.
+Dez 06 01:10:18 mx systemd[2163]: Stopping dbus.service - D-Bus User Message Bus...
+Dez 06 01:10:18 mx kwin_wayland_wrapper[2367]: kwin_screencast: PipeWire remote error:  connection error
+Dez 06 01:10:18 mx systemd[2163]: Stopping pipewire.service - PipeWire Multimedia Service...
+Dez 06 01:10:18 mx systemd[2163]: Stopped pipewire.service - PipeWire Multimedia Service.
+Dez 06 01:10:18 mx systemd[2163]: pipewire.service: Consumed 34.391s CPU time, 10.5M memory peak, 896K memory swap peak.
+Dez 06 01:10:18 mx ibus-ui-gtk3[174519]: Error while sending AddMatch() message: Verbindung ist geschlossen
+Dez 06 01:10:18 mx ibus-ui-gtk3[174519]: Error while sending GetNameOwner() message: Verbindung ist geschlossen
+Dez 06 01:10:18 mx ibus-ui-gtk3[174519]: Error while sending AddMatch() message: Verbindung ist geschlossen
+Dez 06 01:10:18 mx ibus-ui-gtk3[174519]: Error while sending AddMatch() message: Verbindung ist geschlossen
+Dez 06 01:10:18 mx systemd[2163]: Stopped dbus.service - D-Bus User Message Bus.
+Dez 06 01:10:18 mx systemd[2163]: dbus.service: Consumed 6.196s CPU time, 29.3M memory peak, 32K memory swap peak.
+Dez 06 01:10:18 mx kwin_wayland_wrapper[2367]: Input Method crashed "/usr/libexec/ibus-ui-gtk3" QList("--enable-wayland-im", "--exec-daemon", "--daemon-args", "--xim --panel disable") 15 QProcess::CrashExit
+Dez 06 01:10:19 mx kded6[2559]: QThreadStorage: Thread 0x556ab3ae8510 exited after QThreadStorage 8 destroyed
+Dez 06 01:10:19 mx systemd[2163]: Stopped plasma-kded6.service - KDE Daemon 6.
+Dez 06 01:10:19 mx systemd[2163]: plasma-kded6.service: Consumed 12.915s CPU time, 63.4M memory peak, 3.8M memory swap peak.
+Dez 06 01:10:19 mx ibus-ui-gtk3[174611]: ibus_bus_call_sync: org.freedesktop.DBus.Properties.Get: GDBus.Error:org.freedesktop.DBus.Error.Failed: No global engine.
+Dez 06 01:10:19 mx ibus-ui-gtk3[174611]: ibus_bus_call_sync: org.freedesktop.DBus.Properties.Get: GDBus.Error:org.freedesktop.DBus.Error.Failed: No global engine.
+Dez 06 01:10:19 mx ibus-ui-gtk3[174611]: Theme directory 32/emblems of theme Eleven-Dark has no size field
+Dez 06 01:10:19 mx ibus-ui-gtk3[174611]: Theme directory 32@2x/emblems of theme Eleven-Dark has no size field
+Dez 06 01:10:19 mx ibus-ui-gtk3[174611]: Theme directory 48/emblems of theme Eleven-Dark has no size field
+Dez 06 01:10:19 mx ibus-ui-gtk3[174611]: Theme directory 48@2x/emblems of theme Eleven-Dark has no size field
+Dez 06 01:10:20 mx ibus-ui-gtk3[174611]: Theme directory 16@2x/symbolic/up-to-32 of theme Eleven-Dark has no size field
+Dez 06 01:10:20 mx ibus-ui-gtk3[174611]: Theme directory 22@2x/symbolic/actions of theme Eleven-Dark has no size field
+Dez 06 01:10:20 mx ibus-ui-gtk3[174611]: Theme directory 22@2x/symbolic/apps of theme Eleven-Dark has no size field
+Dez 06 01:10:20 mx ibus-ui-gtk3[174611]: Theme directory 22@2x/symbolic/categories of theme Eleven-Dark has no size field
+Dez 06 01:10:20 mx ibus-ui-gtk3[174611]: Theme directory 22@2x/symbolic/devices of theme Eleven-Dark has no size field
+Dez 06 01:10:20 mx ibus-ui-gtk3[174611]: Theme directory 22@2x/symbolic/emblems of theme Eleven-Dark has no size field
+Dez 06 01:10:20 mx ibus-ui-gtk3[174611]: Theme directory 22@2x/symbolic/emotes of theme Eleven-Dark has no size field
+Dez 06 01:10:20 mx ibus-ui-gtk3[174611]: Theme directory 22@2x/symbolic/mimetypes of theme Eleven-Dark has no size field
+Dez 06 01:10:20 mx ibus-ui-gtk3[174611]: Theme directory 22@2x/symbolic/places of theme Eleven-Dark has no size field
+Dez 06 01:10:20 mx ibus-ui-gtk3[174611]: Theme directory 22@2x/symbolic/status of theme Eleven-Dark has no size field
+Dez 06 01:10:20 mx ibus-ui-gtk3[174611]: Theme directory 24@2x/symbolic/actions of theme Eleven-Dark has no size field
+Dez 06 01:10:20 mx ibus-ui-gtk3[174611]: Theme directory 24@2x/symbolic/apps of theme Eleven-Dark has no size field
+Dez 06 01:10:20 mx ibus-ui-gtk3[174611]: Theme directory 24@2x/symbolic/categories of theme Eleven-Dark has no size field
+Dez 06 01:10:20 mx ibus-ui-gtk3[174611]: Theme directory 24@2x/symbolic/devices of theme Eleven-Dark has no size field
+Dez 06 01:10:20 mx ibus-ui-gtk3[174611]: Theme directory 24@2x/symbolic/emblems of theme Eleven-Dark has no size field
+Dez 06 01:10:20 mx ibus-ui-gtk3[174611]: Theme directory 24@2x/symbolic/emotes of theme Eleven-Dark has no size field
+Dez 06 01:10:20 mx ibus-ui-gtk3[174611]: Theme directory 24@2x/symbolic/mimetypes of theme Eleven-Dark has no size field
+Dez 06 01:10:20 mx ibus-ui-gtk3[174611]: Theme directory 24@2x/symbolic/places of theme Eleven-Dark has no size field
+Dez 06 01:10:20 mx ibus-ui-gtk3[174611]: Theme directory 24@2x/symbolic/status of theme Eleven-Dark has no size field
+Dez 06 01:10:20 mx plasmashell[2601]: file:///usr/share/plasma/plasmoids/org.kde.plasma.notifications/contents/ui/global/Globals.qml:130: TypeError: Cannot read property 'screenGeometry' of null
+Dez 06 01:10:20 mx ibus-ui-gtk3[174611]: indicator_name_vanished_handler: assertion 'connection != NULL' failed
+Dez 06 01:10:20 mx ibus-ui-gtk3[174611]: indicator.vala:152: Failed to get the session bus: Fehler beim Senden der Anmeldedaten: Fehler beim Senden der Nachricht: Datenübergabe unterbrochen (broken pipe)
+Dez 06 01:10:20 mx ibus-ui-gtk3[174611]: Unable to get session bus: Fehler beim Senden der Anmeldedaten: Fehler beim Senden der Nachricht: Datenübergabe unterbrochen (broken pipe)
+Dez 06 01:10:20 mx plasmashell[2601]: file:///usr/share/plasma/plasmoids/org.kde.plasma.notifications/contents/ui/global/Globals.qml:260: TypeError: Cannot read property 'plasmoid' of undefined
+Dez 06 01:10:22 mx systemd[2163]: Stopped plasma-plasmashell.service - KDE Plasma Workspace.
+Dez 06 01:10:22 mx systemd[2163]: plasma-plasmashell.service: Consumed 1min 8.430s CPU time, 272.3M memory peak, 51.2M memory swap peak.
+Dez 06 01:10:22 mx systemd[2163]: Stopping plasma-ksmserver.service - KDE Session Management Server...
+Dez 06 01:10:22 mx systemd[2163]: Stopped plasma-ksmserver.service - KDE Session Management Server.
+Dez 06 01:10:22 mx systemd[2163]: Stopping plasma-kwin_wayland.service - KDE Window Manager...
+Dez 06 01:10:22 mx kate[5391]: The Wayland connection broke. Did the Wayland compositor die?
+Dez 06 01:10:22 mx kate[5391]: qt.qpa.wayland: Attempting wayland reconnect
+Dez 06 01:10:22 mx kate[5391]: Failed to write to the pipe: Ungültiger Dateideskriptor.
+Dez 06 01:10:22 mx kate[5391]: qt.qpa.wayland: There are no outputs - creating placeholder screen
+Dez 06 01:10:23 mx systemd[2163]: app-org.kde.kate@a67afc367a39414e954cc8c7ba3edb87.service: Main process exited, code=exited, status=1/FAILURE
+Dez 06 01:10:23 mx systemd[2163]: app-org.kde.kate@a67afc367a39414e954cc8c7ba3edb87.service: Failed with result 'exit-code'.
+Dez 06 01:10:23 mx systemd[2163]: Stopped app-org.kde.kate@a67afc367a39414e954cc8c7ba3edb87.service - Kate - Erweiterter Texteditor.
+Dez 06 01:10:23 mx systemd[2163]: app-org.kde.kate@a67afc367a39414e954cc8c7ba3edb87.service: Consumed 7.143s CPU time, 132.8M memory peak, 22.3M memory swap peak.
+Dez 06 01:10:23 mx kwin_wayland_wrapper[2367]: QThreadStorage: Thread 0x561ec078d4c0 exited after QThreadStorage 8 destroyed
+Dez 06 01:10:23 mx systemd[2163]: Stopped plasma-kwin_wayland.service - KDE Window Manager.
+Dez 06 01:10:23 mx systemd[2163]: plasma-kwin_wayland.service: Consumed 13min 7.658s CPU time, 318.9M memory peak, 49M memory swap peak.
+Dez 06 01:10:23 mx systemd[2163]: Removed slice session.slice - User Core Session Slice.
+Dez 06 01:10:23 mx systemd[2163]: session.slice: Consumed 16min 24.847s CPU time, 827.5M memory peak, 121.6M memory swap peak.
+Dez 06 01:10:23 mx systemd[2163]: Stopped target basic.target - Basic System.
+Dez 06 01:10:23 mx systemd[2163]: Stopped target paths.target - Paths.
+Dez 06 01:10:23 mx systemd[2163]: Stopped drkonqi-sentry-postman.path - Submitting pending crash events (file monitor).
+Dez 06 01:10:23 mx systemd[2163]: Stopped target sockets.target - Sockets.
+Dez 06 01:10:23 mx systemd[2163]: Stopped target timers.target - Timers.
+Dez 06 01:10:23 mx systemd[2163]: Stopped nix-gc.timer - Wöchentlicher Nix GC Timer.
+Dez 06 01:10:23 mx systemd[2163]: Closed dbus.socket - D-Bus User Message Bus Socket.
+Dez 06 01:10:23 mx systemd[2163]: Closed dirmngr.socket - GnuPG network certificate management daemon.
+Dez 06 01:10:23 mx systemd[2163]: Closed gpg-agent-browser.socket - GnuPG cryptographic agent and passphrase cache (access for web browsers).
+Dez 06 01:10:23 mx systemd[2163]: Closed gpg-agent-extra.socket - GnuPG cryptographic agent and passphrase cache (restricted).
+Dez 06 01:10:23 mx systemd[2163]: Stopping gpg-agent-ssh.socket - GnuPG cryptographic agent (ssh-agent emulation)...
+Dez 06 01:10:23 mx systemd[2163]: Stopping gpg-agent.socket - GnuPG cryptographic agent and passphrase cache...
+Dez 06 01:10:23 mx systemd[2163]: Closed keyboxd.socket - GnuPG public key management service.
+Dez 06 01:10:23 mx systemd[2163]: Closed pipewire-pulse.socket - PipeWire PulseAudio.
+Dez 06 01:10:23 mx systemd[2163]: Closed pipewire.socket - PipeWire Multimedia System Sockets.
+Dez 06 01:10:23 mx systemd[2163]: Closed pk-debconf-helper.socket - debconf communication socket.
+Dez 06 01:10:23 mx systemd[2163]: Closed snapd.session-agent.socket - REST API socket for snapd user session agent.
+Dez 06 01:10:23 mx systemd[2163]: Closed speech-dispatcher.socket - Speech Dispatcher Socket.
+Dez 06 01:10:23 mx systemd[2163]: Closed gpg-agent.socket - GnuPG cryptographic agent and passphrase cache.
+Dez 06 01:10:23 mx systemd[2163]: Closed gpg-agent-ssh.socket - GnuPG cryptographic agent (ssh-agent emulation).
+Dez 06 01:10:24 mx flatpak[2947]: Warning: [default] The Wayland connection broke. Did the Wayland compositor die?
+Dez 06 01:10:24 mx flatpak[2947]: Warning: [qt.qpa.wayland] Attempting wayland reconnect
+Dez 06 01:10:24 mx flatpak[2947]: Warning: [default] Failed to write to the pipe: Ungültiger Dateideskriptor.
+Dez 06 01:10:24 mx systemd[2163]: Stopped app-flatpak-com.github.hluk.copyq-3036673044.scope.
+Dez 06 01:10:24 mx systemd[2163]: app-flatpak-com.github.hluk.copyq-3036673044.scope: Consumed 29.578s CPU time, 501.5M memory peak, 61.4M memory swap peak.
+Dez 06 01:10:24 mx systemd[2163]: Removed slice app.slice - User Application Slice.
+Dez 06 01:10:24 mx systemd[2163]: app.slice: Consumed 5h 21min 40.274s CPU time, 7.3G memory peak, 202M memory swap peak.
+Dez 06 01:10:24 mx systemd[2163]: Reached target shutdown.target - Shutdown.
+Dez 06 01:10:24 mx systemd[2163]: Finished systemd-exit.service - Exit the Session.
+Dez 06 01:10:24 mx systemd[2163]: Reached target exit.target - Exit the Session.
+Dez 06 01:10:24 mx (sd-pam)[2168]: pam_unix(systemd-user:session): session closed for user freddy

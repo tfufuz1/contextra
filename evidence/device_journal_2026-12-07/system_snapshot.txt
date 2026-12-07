@@ -1,0 +1,167 @@
+=== DATE ===
+Mo 7. Dez 01:40:23 UTC 2026
+=== UNAME ===
+Linux mx 7.3.3-1-liquorix-amd64 #1 ZEN SMP PREEMPT liquorix 7.3-1mx25ahs (2026-11-09) x86_64 GNU/Linux
+=== LSCPU ===
+Architecture:                            x86_64
+CPU op-mode(s):                          32-bit, 64-bit
+Address sizes:                           43 bits physical, 48 bits virtual
+Byte Order:                              Little Endian
+CPU(s):                                  8
+On-line CPU(s) list:                     0-7
+Vendor ID:                               AuthenticAMD
+Model name:                              AMD Ryzen 5 3500U with Radeon Vega Mobile Gfx
+CPU family:                              23
+Model:                                   24
+Thread(s) per core:                      2
+Core(s) per socket:                      4
+Socket(s):                               1
+Stepping:                                1
+Frequency boost:                         enabled
+CPU(s) scaling MHz:                      64%
+CPU max MHz:                             3700,0000
+CPU min MHz:                             1400,0000
+BogoMIPS:                                4192,15
+Flags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ht syscall nx mmxext fxsr_opt pdpe1gb rdtscp lm constant_tsc rep_good nopl nonstop_tsc cpuid extd_apicid aperfmperf rapl pni pclmulqdq monitor ssse3 fma cx16 sse4_1 sse4_2 movbe popcnt aes xsave avx f16c rdrand lahf_lm cmp_legacy svm extapic cr8_legacy abm sse4a misalignsse 3dnowprefetch osvw skinit wdt tce topoext perfctr_core perfctr_nb bpext perfctr_llc mwaitx cpb hw_pstate ssbd ibpb vmmcall fsgsbase bmi1 avx2 smep bmi2 rdseed adx smap clflushopt sha_ni xsaveopt xsavec xgetbv1 clzero xsaveerptr arat npt lbrv svm_lock nrip_save tsc_scale vmcb_clean flushbyasid decodeassists pausefilter pfthreshold avic v_vmsave_vmload vgif overflow_recov succor smca sev sev_es
+Virtualization:                          AMD-V
+L1d cache:                               128 KiB (4 instances)
+L1i cache:                               256 KiB (4 instances)
+L2 cache:                                2 MiB (4 instances)
+L3 cache:                                4 MiB (1 instance)
+NUMA node(s):                            1
+NUMA node0 CPU(s):                       0-7
+Vulnerability Gather data sampling:      Not affected
+Vulnerability Ghostwrite:                Not affected
+Vulnerability Indirect target selection: Not affected
+Vulnerability Itlb multihit:             Not affected
+Vulnerability L1tf:                      Not affected
+Vulnerability Mds:                       Not affected
+Vulnerability Meltdown:                  Not affected
+Vulnerability Mmio stale data:           Not affected
+Vulnerability Old microcode:             Not affected
+Vulnerability Reg file data sampling:    Not affected
+Vulnerability Retbleed:                  Mitigation; untrained return thunk; SMT vulnerable
+Vulnerability Spec rstack overflow:      Mitigation; Safe RET
+Vulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl
+Vulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization
+Vulnerability Spectre v2:                Mitigation; Retpolines; IBPB conditional; STIBP disabled; RSB filling; PBRSB-eIBRS Not affected; BHI Not affected
+Vulnerability Srbds:                     Not affected
+Vulnerability Tsa:                       Not affected
+Vulnerability Tsx async abort:           Not affected
+Vulnerability Vmscape:                   Mitigation; IBPB before exit to userspace
+=== FREE ===
+              gesamt       benutzt     frei      gemns.  Puffer/Cache verfügbar
+Speicher:      9,7Gi       7,1Gi       1,6Gi        75Mi       1,4Gi       2,6Gi
+Swap:           17Gi       7,2Gi        10Gi
+=== MEMINFO ===
+MemTotal:       10120420 kB
+MemFree:         1638508 kB
+MemAvailable:    2720256 kB
+Buffers:           60576 kB
+Cached:          1085372 kB
+SwapCached:       854080 kB
+Active:          3582352 kB
+Inactive:        2121176 kB
+Active(anon):    2969124 kB
+Inactive(anon):  1665660 kB
+Active(file):     613228 kB
+Inactive(file):   455516 kB
+Unevictable:         136 kB
+Mlocked:             136 kB
+SwapTotal:      18341368 kB
+SwapFree:       10836936 kB
+Zswap:                 0 kB
+Zswapped:              0 kB
+Dirty:              9176 kB
+Writeback:             0 kB
+AnonPages:       4556204 kB
+Mapped:           599892 kB
+Shmem:             77324 kB
+KReclaimable:     332788 kB
+Slab:             595644 kB
+SReclaimable:     332788 kB
+SUnreclaim:       262856 kB
+KernelStack:       30736 kB
+PageTables:       124212 kB
+SecPageTables:      2216 kB
+NFS_Unstable:          0 kB
+Bounce:                0 kB
+WritebackTmp:          0 kB
+CommitLimit:    23401576 kB
+Committed_AS:   29409624 kB
+=== SWAPON ===
+bash: Zeile 7: swapon: Kommando nicht gefunden
+=== ZRAMCTL ===
+bash: Zeile 8: zramctl: Kommando nicht gefunden
+=== CPUFREQ ===
+performance
+1
+=== HWMON ===
+/sys/class/hwmon/hwmon0 (AC0)
+/sys/class/hwmon/hwmon1 (acpitz)
+  temp1_input: 86000
+/sys/class/hwmon/hwmon2 (BAT0)
+/sys/class/hwmon/hwmon3 (nvme)
+  temp1_input: 29850
+  temp2_input: 29850
+/sys/class/hwmon/hwmon4 (amdgpu)
+  temp1_input: 95000
+/sys/class/hwmon/hwmon5 (k10temp)
+  temp1_input: 95250
+/sys/class/hwmon/hwmon6 (asus)
+  fan1_input: 3100
+=== ULIMIT ===
+real-time non-blocking time  (microseconds, -R) unlimited
+core file size              (blocks, -c) 0
+data seg size               (kbytes, -d) unlimited
+scheduling priority                 (-e) 0
+file size                   (blocks, -f) unlimited
+pending signals                     (-i) 38614
+max locked memory           (kbytes, -l) 8192
+max memory size             (kbytes, -m) unlimited
+open files                          (-n) 524288
+pipe size                (512 bytes, -p) 8
+POSIX message queues         (bytes, -q) 819200
+real-time priority                  (-r) 0
+stack size                  (kbytes, -s) 8192
+cpu time                   (seconds, -t) unlimited
+max user processes                  (-u) 38614
+virtual memory              (kbytes, -v) unlimited
+file locks                          (-x) unlimited
+=== DF ===
+Filesystem      Size  Used Avail Use% Mounted on
+udev            4,7G     0  4,7G   0% /dev
+tmpfs           989M  1,8M  987M   1% /run
+efivarfs        128K   21K  103K  17% /sys/firmware/efi/efivars
+/dev/nvme0n1p2   84G   75G  5,0G  94% /
+tmpfs           4,9G  4,0K  4,9G   1% /dev/shm
+tmpfs           5,0M   12K  5,0M   1% /run/lock
+/dev/nvme0n1p1  253M  8,9M  244M   4% /boot/efi
+/dev/loop2      128K  128K     0 100% /snap/bare/5
+/dev/loop1      189M  189M     0 100% /snap/antigravity/89
+/dev/loop0      187M  187M     0 100% /snap/antigravity/86
+/dev/loop5       56M   56M     0 100% /snap/core18/3267
+/dev/loop4      106M  106M     0 100% /snap/core/17292
+/dev/loop3       56M   56M     0 100% /snap/core18/3084
+/dev/loop6       75M   75M     0 100% /snap/core22/3129
+/dev/loop7       67M   67M     0 100% /snap/core24/2124
+/dev/loop8       75M   75M     0 100% /snap/core22/3177
+/dev/loop9       67M   67M     0 100% /snap/core24/2307
+/dev/nvme0n1p3  384G  213G  152G  59% /home
+/dev/loop10      61M   61M     0 100% /snap/core26/848
+/dev/loop11      61M   61M     0 100% /snap/core26/750
+/dev/loop12     165M  165M     0 100% /snap/gnome-3-28-1804/198
+/dev/loop13     617M  617M     0 100% /snap/gnome-46-2404/177
+/dev/loop14     617M  617M     0 100% /snap/gnome-46-2404/184
+/dev/loop15      92M   92M     0 100% /snap/gtk-common-themes/1535
+/dev/loop16     474M  474M     0 100% /snap/gnome-core26/40
+/dev/loop18     402M  402M     0 100% /snap/mesa-2404/1839
+/dev/loop17     474M  474M     0 100% /snap/gnome-core26/35
+/dev/loop19      33M   33M     0 100% /snap/snapd/28332
+/dev/loop20     206M  206M     0 100% /snap/mesa-2604/123
+/dev/loop21      45M   45M     0 100% /snap/snapd/28254
+tmpfs           4,9G  124K  4,9G   1% /tmp
+tmpfs           1,0M     0  1,0M   0% /run/credentials/systemd-networkd.service
+tmpfs           989M  164K  989M   1% /run/user/1000
+/dev/mmcblk0p1  117G   91G   20G  83% /media/freddy/SD
+tmpfs           1,0M     0  1,0M   0% /run/credentials/systemd-journald.service

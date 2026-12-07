@@ -1,0 +1,500 @@
+Dez 06 08:37:19 mx pipewire-pulse[2142]: mod.rt: RTKit error: org.freedesktop.DBus.Error.ServiceUnknown
+Dez 06 08:37:19 mx pipewire-pulse[2142]: mod.rt: RTKit does not give us MaxRealtimePriority, using 1
+Dez 06 08:37:19 mx pipewire-pulse[2142]: mod.rt: RTKit error: org.freedesktop.DBus.Error.ServiceUnknown
+Dez 06 08:37:19 mx pipewire-pulse[2142]: mod.rt: RTKit does not give us MinNiceLevel, using 0
+Dez 06 08:37:19 mx pipewire-pulse[2142]: mod.rt: RTKit error: org.freedesktop.DBus.Error.ServiceUnknown
+Dez 06 08:37:19 mx pipewire-pulse[2142]: mod.rt: RTKit does not give us RTTimeUSecMax, using -1
+Dez 06 08:37:19 mx wireplumber[2141]: mod.rt: RTKit error: org.freedesktop.DBus.Error.ServiceUnknown
+Dez 06 08:37:19 mx wireplumber[2141]: mod.rt: RTKit does not give us MaxRealtimePriority, using 1
+Dez 06 08:37:19 mx ollama[2130]: time=2026-12-06T08:37:19.648+01:00 level=INFO source=images.go:989 msg="total blobs: 54"
+Dez 06 08:37:19 mx wireplumber[2141]: mod.rt: RTKit error: org.freedesktop.DBus.Error.ServiceUnknown
+Dez 06 08:37:19 mx wireplumber[2141]: mod.rt: RTKit does not give us MinNiceLevel, using 0
+Dez 06 08:37:19 mx wireplumber[2141]: mod.rt: RTKit error: org.freedesktop.DBus.Error.ServiceUnknown
+Dez 06 08:37:19 mx wireplumber[2141]: mod.rt: RTKit does not give us RTTimeUSecMax, using -1
+Dez 06 08:37:19 mx ollama[2130]: time=2026-12-06T08:37:19.651+01:00 level=INFO source=images.go:998 msg="total unused blobs removed: 0"
+Dez 06 08:37:19 mx ollama[2130]: time=2026-12-06T08:37:19.652+01:00 level=INFO source=routes.go:2435 msg="Listening on 127.0.0.1:11435 (version 0.40.3)"
+Dez 06 08:37:19 mx ollama[2130]: time=2026-12-06T08:37:19.653+01:00 level=INFO source=runner.go:60 msg="discovering available GPUs..."
+Dez 06 08:37:19 mx ollama[2130]: time=2026-12-06T08:37:19.653+01:00 level=WARN source=runner.go:722 msg="user overrode visible devices" GGML_VK_VISIBLE_DEVICES=0
+Dez 06 08:37:19 mx ollama[2130]: time=2026-12-06T08:37:19.653+01:00 level=WARN source=runner.go:726 msg="if GPUs are not correctly discovered, unset and try again"
+Dez 06 08:37:19 mx ollama[2130]: time=2026-12-06T08:37:19.653+01:00 level=INFO source=model_recommendations.go:177 msg="model recommendations cache sleep scheduled" wait=4h27m35.297449115s consecutive_failures=0
+Dez 06 08:37:19 mx wireplumber[2141]: [0:00:39.841924075] [2141]  WARN IPAManager ipa_manager.cpp:148 No IPA found in '/usr/lib/x86_64-linux-gnu/libcamera'
+Dez 06 08:37:19 mx wireplumber[2141]: [0:00:39.842039211] [2141]  INFO Camera camera_manager.cpp:327 libcamera v0.4.0
+Dez 06 08:37:19 mx systemd[2083]: Reload requested from client PID 2132 ('startplasma-way')...
+Dez 06 08:37:19 mx systemd[2083]: Reloading...
+Dez 06 08:37:20 mx ollama[2130]: time=2026-12-06T08:37:20.284+01:00 level=INFO source=types.go:32 msg="inference compute" id=0 filter_id=0 library=Vulkan compute=0.0 name=Vulkan0 description="AMD Radeon Vega 8 Graphics (RADV RAVEN)" libdirs=ollama,vulkan driver=0.0 pci_id=0000:03:00.0 type=iGPU total="6.8 GiB" available="6.7 GiB"
+Dez 06 08:37:20 mx ollama[2130]: time=2026-12-06T08:37:20.284+01:00 level=INFO source=routes.go:2485 msg="vram-based default context" total_vram="6.8 GiB" default_num_ctx=4096
+Dez 06 08:37:20 mx systemd[2083]: Reloading finished in 291 ms.
+Dez 06 08:37:20 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Activating service name='org.kde.KSplash' requested by ':1.11' (uid=1000 pid=2132 comm="/usr/bin/startplasma-wayland" label="unconfined")
+Dez 06 08:37:20 mx systemd[2083]: Created slice background.slice - User Background Tasks Slice.
+Dez 06 08:37:20 mx systemd[2083]: drkonqi-sentry-postman.timer - Submitting pending crash events skipped, unmet condition check ConditionPathExistsGlob=/home/freddy/.cache/drkonqi/sentry-envelopes/*
+Dez 06 08:37:20 mx systemd[2083]: Starting plasma-kglobalaccel.service - KDE Global Shortcuts Server...
+Dez 06 08:37:20 mx systemd[2083]: Starting plasma-kwin_wayland.service - KDE Window Manager...
+Dez 06 08:37:20 mx systemd[2083]: Starting user-session-migration.service - User Session Migration...
+Dez 06 08:37:20 mx systemd[2083]: Starting xdg-desktop-portal-rewrite-launchers.service - Rewrite dynamic launcher portal entries...
+Dez 06 08:37:20 mx systemd[2083]: Starting kde-baloo.service - Baloo File Indexer Daemon...
+Dez 06 08:37:20 mx systemd[2083]: Finished user-session-migration.service - User Session Migration.
+Dez 06 08:37:20 mx systemd[2083]: Finished xdg-desktop-portal-rewrite-launchers.service - Rewrite dynamic launcher portal entries.
+Dez 06 08:37:20 mx systemd[2083]: Reached target graphical-session-pre.target - Session services which should run early before the graphical session is brought up.
+Dez 06 08:37:20 mx systemd[2083]: Started plasma-kwin_wayland.service - KDE Window Manager.
+Dez 06 08:37:20 mx systemd[2083]: Starting plasma-kcminit.service - KDE Config Module Initialization...
+Dez 06 08:37:20 mx systemd[2083]: Starting plasma-ksplash.service - Splash screen shown during boot...
+Dez 06 08:37:20 mx baloo_file[2277]: Baloo File Indexing has been disabled
+Dez 06 08:37:20 mx systemd[2083]: Started kde-baloo.service - Baloo File Indexer Daemon.
+Dez 06 08:37:20 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Activating via systemd: service name='org.freedesktop.portal.Desktop' unit='xdg-desktop-portal.service' requested by ':1.14' (uid=1000 pid=2283 comm="/usr/bin/kcminit_startup" label="unconfined")
+Dez 06 08:37:20 mx systemd[2083]: Starting xdg-desktop-portal.service - Portal service...
+Dez 06 08:37:20 mx systemd[2083]: Started plasma-kglobalaccel.service - KDE Global Shortcuts Server.
+Dez 06 08:37:20 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Activating via systemd: service name='org.freedesktop.impl.portal.PermissionStore' unit='xdg-permission-store.service' requested by ':1.15' (uid=1000 pid=2286 comm="/usr/libexec/xdg-desktop-portal" label="unconfined")
+Dez 06 08:37:20 mx systemd[2083]: Starting xdg-permission-store.service - sandboxed app permission store...
+Dez 06 08:37:20 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Successfully activated service 'org.freedesktop.impl.portal.PermissionStore'
+Dez 06 08:37:20 mx systemd[2083]: Started xdg-permission-store.service - sandboxed app permission store.
+Dez 06 08:37:20 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Activating via systemd: service name='org.freedesktop.portal.Documents' unit='xdg-document-portal.service' requested by ':1.15' (uid=1000 pid=2286 comm="/usr/libexec/xdg-desktop-portal" label="unconfined")
+Dez 06 08:37:20 mx systemd[2083]: Starting xdg-document-portal.service - flatpak document portal service...
+Dez 06 08:37:20 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Successfully activated service 'org.freedesktop.portal.Documents'
+Dez 06 08:37:20 mx systemd[2083]: Started xdg-document-portal.service - flatpak document portal service.
+Dez 06 08:37:20 mx xdg-desktop-por[2286]: Choosing gtk.portal for org.freedesktop.impl.portal.Lockdown as a last-resort fallback
+Dez 06 08:37:20 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Activating via systemd: service name='org.freedesktop.impl.portal.desktop.gtk' unit='xdg-desktop-portal-gtk.service' requested by ':1.15' (uid=1000 pid=2286 comm="/usr/libexec/xdg-desktop-portal" label="unconfined")
+Dez 06 08:37:20 mx kwin_wayland_wrapper[2279]: No backend specified, automatically choosing drm
+Dez 06 08:37:20 mx kwin_wayland_wrapper[2279]: could not create a component for  "krunner.desktop"
+Dez 06 08:37:21 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Activating via systemd: service name='org.a11y.Bus' unit='at-spi-dbus-bus.service' requested by ':1.21' (uid=1000 pid=2338 comm="/usr/libexec/ibus-ui-gtk3 --enable-wayland-im --ex" label="unconfined")
+Dez 06 08:37:21 mx systemd[2083]: Starting at-spi-dbus-bus.service - Accessibility services bus...
+Dez 06 08:37:21 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Successfully activated service 'org.a11y.Bus'
+Dez 06 08:37:21 mx systemd[2083]: Started at-spi-dbus-bus.service - Accessibility services bus.
+Dez 06 08:37:21 mx kcminit_startup[2283]: Initializing  "/usr/lib/x86_64-linux-gnu/qt6/plugins/plasma/kcms/systemsettings/kcm_fonts.so"
+Dez 06 08:37:21 mx at-spi-bus-launcher[2355]: dbus-daemon[2355]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=1000 pid=2338 comm="/usr/libexec/ibus-ui-gtk3 --enable-wayland-im --ex" label="unconfined")
+Dez 06 08:37:21 mx at-spi-bus-launcher[2355]: dbus-daemon[2355]: Successfully activated service 'org.a11y.atspi.Registry'
+Dez 06 08:37:21 mx at-spi-bus-launcher[2360]: SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+Dez 06 08:37:21 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Successfully activated service 'org.kde.KSplash'
+Dez 06 08:37:21 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Activating service name='org.freedesktop.portal.IBus' requested by ':1.25' (uid=1000 pid=2358 comm="ibus-daemon --xim --panel disable" label="unconfined")
+Dez 06 08:37:21 mx ibus-ui-gtk3[2338]: ibus_bus_call_sync: org.freedesktop.DBus.Properties.Get: GDBus.Error:org.freedesktop.DBus.Error.Failed: No global engine.
+Dez 06 08:37:21 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Successfully activated service 'org.freedesktop.portal.IBus'
+Dez 06 08:37:21 mx kwin_wayland_wrapper[2439]: The XKEYBOARD keymap compiler (xkbcomp) reports:
+Dez 06 08:37:21 mx kwin_wayland_wrapper[2439]: > Warning:          Unsupported maximum keycode 708, clipping.
+Dez 06 08:37:21 mx kwin_wayland_wrapper[2439]: >                   X11 cannot support keycodes above 255.
+Dez 06 08:37:21 mx kwin_wayland_wrapper[2439]: > Warning:          Could not resolve keysym XF86KbdInputAssistPrevgrou
+Dez 06 08:37:21 mx kwin_wayland_wrapper[2439]: > Warning:          Could not resolve keysym XF86KbdInputAssistNextgrou
+Dez 06 08:37:21 mx kwin_wayland_wrapper[2439]: Errors from xkbcomp are not fatal to the X server
+Dez 06 08:37:21 mx kcminit_startup[2283]: Initializing  "/usr/lib/x86_64-linux-gnu/qt6/plugins/plasma/kcms/systemsettings/kcm_mouse.so"
+Dez 06 08:37:21 mx kcminit_startup[2283]: Initializing  "/usr/lib/x86_64-linux-gnu/qt6/plugins/plasma/kcms/systemsettings/kcm_style.so"
+Dez 06 08:37:21 mx ibus-ui-gtk3[2338]: ibus_bus_call_sync: org.freedesktop.DBus.Properties.Get: GDBus.Error:org.freedesktop.DBus.Error.Failed: No global engine.
+Dez 06 08:37:21 mx kwin_wayland_wrapper[2443]: Initializing  "/usr/lib/x86_64-linux-gnu/qt6/plugins/plasma/kcms/systemsettings/kcm_fonts.so"
+Dez 06 08:37:21 mx systemd[2083]: Started plasma-kcminit.service - KDE Config Module Initialization.
+Dez 06 08:37:21 mx kwin_wayland_wrapper[2443]: Initializing  "/usr/lib/x86_64-linux-gnu/qt6/plugins/plasma/kcms/systemsettings/kcm_style.so"
+Dez 06 08:37:21 mx systemd[2083]: Starting plasma-kded6.service - KDE Daemon 6...
+Dez 06 08:37:21 mx systemd[2083]: Starting plasma-ksmserver.service - KDE Session Management Server...
+Dez 06 08:37:21 mx ibus-ui-gtk3[2338]: Theme directory 32/emblems of theme Eleven-Dark has no size field
+Dez 06 08:37:21 mx ibus-ui-gtk3[2338]: Theme directory 32@2x/emblems of theme Eleven-Dark has no size field
+Dez 06 08:37:21 mx ibus-ui-gtk3[2338]: Theme directory 48/emblems of theme Eleven-Dark has no size field
+Dez 06 08:37:21 mx ibus-ui-gtk3[2338]: Theme directory 48@2x/emblems of theme Eleven-Dark has no size field
+Dez 06 08:37:21 mx ibus-ui-gtk3[2338]: Theme directory 16@2x/symbolic/up-to-32 of theme Eleven-Dark has no size field
+Dez 06 08:37:21 mx ibus-ui-gtk3[2338]: Theme directory 22@2x/symbolic/actions of theme Eleven-Dark has no size field
+Dez 06 08:37:21 mx ibus-ui-gtk3[2338]: Theme directory 22@2x/symbolic/apps of theme Eleven-Dark has no size field
+Dez 06 08:37:21 mx ibus-ui-gtk3[2338]: Theme directory 22@2x/symbolic/categories of theme Eleven-Dark has no size field
+Dez 06 08:37:21 mx ibus-ui-gtk3[2338]: Theme directory 22@2x/symbolic/devices of theme Eleven-Dark has no size field
+Dez 06 08:37:21 mx ibus-ui-gtk3[2338]: Theme directory 22@2x/symbolic/emblems of theme Eleven-Dark has no size field
+Dez 06 08:37:21 mx ibus-ui-gtk3[2338]: Theme directory 22@2x/symbolic/emotes of theme Eleven-Dark has no size field
+Dez 06 08:37:21 mx ibus-ui-gtk3[2338]: Theme directory 22@2x/symbolic/mimetypes of theme Eleven-Dark has no size field
+Dez 06 08:37:21 mx ibus-ui-gtk3[2338]: Theme directory 22@2x/symbolic/places of theme Eleven-Dark has no size field
+Dez 06 08:37:21 mx ibus-ui-gtk3[2338]: Theme directory 22@2x/symbolic/status of theme Eleven-Dark has no size field
+Dez 06 08:37:21 mx ibus-ui-gtk3[2338]: Theme directory 24@2x/symbolic/actions of theme Eleven-Dark has no size field
+Dez 06 08:37:21 mx ibus-ui-gtk3[2338]: Theme directory 24@2x/symbolic/apps of theme Eleven-Dark has no size field
+Dez 06 08:37:21 mx ibus-ui-gtk3[2338]: Theme directory 24@2x/symbolic/categories of theme Eleven-Dark has no size field
+Dez 06 08:37:21 mx ibus-ui-gtk3[2338]: Theme directory 24@2x/symbolic/devices of theme Eleven-Dark has no size field
+Dez 06 08:37:21 mx ibus-ui-gtk3[2338]: Theme directory 24@2x/symbolic/emblems of theme Eleven-Dark has no size field
+Dez 06 08:37:21 mx ibus-ui-gtk3[2338]: Theme directory 24@2x/symbolic/emotes of theme Eleven-Dark has no size field
+Dez 06 08:37:21 mx ibus-ui-gtk3[2338]: Theme directory 24@2x/symbolic/mimetypes of theme Eleven-Dark has no size field
+Dez 06 08:37:21 mx ibus-ui-gtk3[2338]: Theme directory 24@2x/symbolic/places of theme Eleven-Dark has no size field
+Dez 06 08:37:21 mx ibus-ui-gtk3[2338]: Theme directory 24@2x/symbolic/status of theme Eleven-Dark has no size field
+Dez 06 08:37:22 mx systemd[2083]: Started plasma-kded6.service - KDE Daemon 6.
+Dez 06 08:37:22 mx systemd[2083]: Starting plasma-kcminit-phase1.service - KDE Configuration Module Initialization (Phase 1)...
+Dez 06 08:37:22 mx kcminit_startup[2283]: Initializing  "/usr/lib/x86_64-linux-gnu/qt6/plugins/plasma/kcms/systemsettings/kcm_touchpad.so"
+Dez 06 08:37:22 mx kcminit_startup[2283]: Initializing  "/usr/lib/x86_64-linux-gnu/qt6/plugins/plasma/kcms/systemsettings_qwidgets/kcm_kgamma.so"
+Dez 06 08:37:22 mx systemd[2083]: Finished plasma-kcminit-phase1.service - KDE Configuration Module Initialization (Phase 1).
+Dez 06 08:37:22 mx systemd[2083]: Started plasma-ksmserver.service - KDE Session Management Server.
+Dez 06 08:37:22 mx systemd[2083]: Starting plasma-plasmashell.service - KDE Plasma Workspace...
+Dez 06 08:37:22 mx kded6[2479]: org.kde.colorcorrectlocationupdater: Geolocator stopped
+Dez 06 08:37:22 mx kded6[2479]: QDBusObjectPath: invalid path "/modules/oom-notifier"
+Dez 06 08:37:22 mx kded6[2479]: kf.dbusaddons: The kded module name "oom-notifier" is invalid!
+Dez 06 08:37:22 mx kded6[2479]: QDBusObjectPath: invalid path "/modules/plasma-session-shortcuts"
+Dez 06 08:37:22 mx kded6[2479]: kf.dbusaddons: The kded module name "plasma-session-shortcuts" is invalid!
+Dez 06 08:37:22 mx kded6[2479]: QDBusObjectPath: invalid path "/modules/wpad-detector"
+Dez 06 08:37:22 mx kded6[2479]: kf.dbusaddons: The kded module name "wpad-detector" is invalid!
+Dez 06 08:37:22 mx kded6[2479]: org.kde.kameleon: found no RGB LED devices
+Dez 06 08:37:22 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Activating service name='org.freedesktop.Notifications' requested by ':1.32' (uid=1000 pid=2479 comm="/usr/bin/kded6" label="unconfined")
+Dez 06 08:37:22 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Activating via systemd: service name='org.kde.ActivityManager' unit='plasma-kactivitymanagerd.service' requested by ':1.35' (uid=1000 pid=2521 comm="/usr/bin/plasmashell --no-respawn" label="plasmashell (complain)")
+Dez 06 08:37:22 mx systemd[2083]: Starting plasma-kactivitymanagerd.service - KActivityManager Activity manager Service...
+Dez 06 08:37:22 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Activating via systemd: service name='ca.desrt.dconf' unit='dconf.service' requested by ':1.36' (uid=1000 pid=2479 comm="/usr/bin/kded6" label="unconfined")
+Dez 06 08:37:22 mx systemd[2083]: Starting dconf.service - User preferences database...
+Dez 06 08:37:22 mx systemd[2083]: Started plasma-plasmashell.service - KDE Plasma Workspace.
+Dez 06 08:37:22 mx systemd[2083]: Reached target plasma-core.target - KDE Plasma Workspace Core.
+Dez 06 08:37:22 mx systemd[2083]: Started drkonqi-coredump-pickup.service - Consume pending crashes using DrKonqi.
+Dez 06 08:37:22 mx systemd[2083]: Started plasma-gmenudbusmenuproxy.service - Proxies GTK DBus menus to a Plasma readable format.
+Dez 06 08:37:22 mx systemd[2083]: Started plasma-kaccess.service - KAccess.
+Dez 06 08:37:22 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Successfully activated service 'ca.desrt.dconf'
+Dez 06 08:37:22 mx systemd[2083]: Starting plasma-polkit-agent.service - KDE PolicyKit Authentication Agent...
+Dez 06 08:37:22 mx systemd[2083]: Starting plasma-powerdevil.service - Powerdevil...
+Dez 06 08:37:22 mx systemd[2083]: Started plasma-xembedsniproxy.service - Handle legacy xembed system tray icons.
+Dez 06 08:37:22 mx systemd[2083]: Started dconf.service - User preferences database.
+Dez 06 08:37:22 mx kactivitymanagerd[2583]: kf.windowsystem: virtual void KX11Extras::connectNotify(const QMetaMethod&) may only be used on X11
+Dez 06 08:37:22 mx kactivitymanagerd[2583]: kf.windowsystem: virtual void KX11Extras::connectNotify(const QMetaMethod&) may only be used on X11
+Dez 06 08:37:22 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Successfully activated service 'org.kde.ActivityManager'
+Dez 06 08:37:22 mx systemd[2083]: Started plasma-kactivitymanagerd.service - KActivityManager Activity manager Service.
+Dez 06 08:37:22 mx kaccess[2591]: Xlib XKB extension major= 1  minor= 0
+Dez 06 08:37:22 mx org_kde_powerdevil[2594]: Starting libddcutil. library built Apr  7 2025 at 18:32:39. stdout_stderr_redirected=true
+Dez 06 08:37:22 mx polkit-kde-authentication-agent-1[2593]: New PolkitAgentListener  0x55b3beb3e830
+Dez 06 08:37:22 mx polkit-kde-authentication-agent-1[2593]: Adding new listener  PolkitQt1::Agent::Listener(0x55b3beb3e560) for  0x55b3beb3e830
+Dez 06 08:37:22 mx systemd[2083]: Started plasma-polkit-agent.service - KDE PolicyKit Authentication Agent.
+Dez 06 08:37:22 mx polkit-kde-authentication-agent-1[2593]: Listener online
+Dez 06 08:37:22 mx polkit-kde-authentication-agent-1[2593]: Authentication agent result: true
+Dez 06 08:37:22 mx kaccess[2591]: X server XKB extension major= 1  minor= 0
+Dez 06 08:37:22 mx org_kde_powerdevil[2594]: Initializing libddcutil.  ddcutil version: 2.2.0-dev, shared library: /usr/lib/x86_64-linux-gnu/libddcutil.so.5.2.0
+Dez 06 08:37:22 mx org_kde_powerdevil[2594]: [  2594] Options passed from client:
+Dez 06 08:37:22 mx org_kde_powerdevil[2594]: [  2594] Applying combined libddcutil options:
+Dez 06 08:37:22 mx org_kde_powerdevil[2594]: [  2594] Device /dev/i2c-4 lacks R/W permissions
+Dez 06 08:37:22 mx org_kde_powerdevil[2594]: [  2594] Device /dev/i2c-5 lacks R/W permissions
+Dez 06 08:37:22 mx org_kde_powerdevil[2594]: [  2594] Device /dev/i2c-6 lacks R/W permissions
+Dez 06 08:37:22 mx org_kde_powerdevil[2594]: Library initialization complete.
+Dez 06 08:37:22 mx org_kde_powerdevil[2594]: [  2594] Watching for display connection changes, resolved watch mode = Watch_Mode_Xevent, poll loop interval = 100 millisec
+Dez 06 08:37:22 mx org_kde_powerdevil[2594]: [  2594]                                          extra_stabilization_millisec: 0,  stabilization_poll_millisec: 100
+Dez 06 08:37:22 mx org_kde_powerdevil[2594]: [  2594] libddcutil recheck thread (nil) started
+Dez 06 08:37:22 mx org_kde_powerdevil[2594]: Error(s) opening ddc devices
+Dez 06 08:37:22 mx org_kde_powerdevil[2594]: Error EACCES(-13): Keine Berechtigung opening /dev/i2c-4
+Dez 06 08:37:22 mx org_kde_powerdevil[2594]: Error EACCES(-13): Keine Berechtigung opening /dev/i2c-5
+Dez 06 08:37:22 mx org_kde_powerdevil[2594]: Error EACCES(-13): Keine Berechtigung opening /dev/i2c-6
+Dez 06 08:37:22 mx org_kde_powerdevil[2594]: [  2594] libddcutil watch thread 0x558c9d6f3d80 started
+Dez 06 08:37:22 mx org_kde_powerdevil[2594]: [  2594] Error(s) opening ddc devices
+Dez 06 08:37:22 mx org_kde_powerdevil[2594]: [  2594] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-4
+Dez 06 08:37:22 mx org_kde_powerdevil[2594]: [  2594] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-5
+Dez 06 08:37:22 mx org_kde_powerdevil[2594]: [  2594] Error EACCES(-13): Keine Berechtigung opening /dev/i2c-6
+Dez 06 08:37:22 mx kded6[2669]: kf.config.kconf_update: /usr/share/kconf_update/ark.upd defined Version=5 but Version=6 was expected
+Dez 06 08:37:22 mx kded6[2669]: kf.config.kconf_update: /usr/share/kconf_update/dolphin_directorysizemode.upd defined Version=5 but Version=6 was expected
+Dez 06 08:37:22 mx kded6[2669]: kf.config.kconf_update: /usr/share/kconf_update/filepicker.upd defined Version=5 but Version=6 was expected
+Dez 06 08:37:22 mx plasmashell[2521]: kf.plasma.quick: Applet preload policy set to 1
+Dez 06 08:37:22 mx org_kde_powerdevil[2594]: [  2667] (dw_recheck_displays_func) Recheck interval: Slept for 200 millisec
+Dez 06 08:37:23 mx systemd[2083]: Started plasma-powerdevil.service - Powerdevil.
+Dez 06 08:37:23 mx systemd[2083]: Reached target plasma-workspace.target - KDE Plasma Workspace.
+Dez 06 08:37:23 mx systemd[2083]: Reached target graphical-session.target - Current graphical user session.
+Dez 06 08:37:23 mx systemd[2083]: Reached target plasma-workspace-wayland.target.
+Dez 06 08:37:23 mx systemd[2083]: Starting app-at\x2dspi\x2ddbus\x2dbus@autostart.service - AT-SPI D-Bus Bus...
+Dez 06 08:37:23 mx systemd[2083]: Starting app-cleanup\x2dnotifier\x2dmx@autostart.service - Cleanup Notifier...
+Dez 06 08:37:23 mx systemd[2083]: Starting app-com.github.hluk.copyq@autostart.service - CopyQ...
+Dez 06 08:37:23 mx systemd[2083]: Starting app-orca\x2dautostart@autostart.service - Orca Screen Reader...
+Dez 06 08:37:23 mx systemd[2083]: Starting app-org.kde.kdeconnect.daemon@autostart.service - KDE Connect...
+Dez 06 08:37:23 mx systemd[2083]: Starting app-org.kde.kgpg@autostart.service - KGpg...
+Dez 06 08:37:23 mx systemd[2083]: Starting app-org.kde.plasma\x2dfallback\x2dsession\x2drestore@autostart.service - Plasma Session Restore...
+Dez 06 08:37:23 mx systemd[2083]: Starting app-pipewire\x2dstart@autostart.service - pipewire (sysVinit)...
+Dez 06 08:37:23 mx systemd[2083]: Starting app-print\x2dapplet@autostart.service - Print Queue Applet...
+Dez 06 08:37:23 mx org_kde_powerdevil[2594]: org.kde.powerdevil: Handle button events action could not check for screen configuration
+Dez 06 08:37:23 mx systemd[2083]: Starting app-snap\x2duserd\x2dautostart@autostart.service - Snap user application autostart helper...
+Dez 06 08:37:23 mx systemd[2083]: Starting app-spice\x2dvdagent@autostart.service - Spice vdagent...
+Dez 06 08:37:23 mx systemd[2083]: Starting app-xdg\x2duser\x2ddirs@autostart.service - User folders update...
+Dez 06 08:37:23 mx pipewire-start[2723]: systemd detected, systemd will start pipewire
+Dez 06 08:37:23 mx systemd[2083]: Starting app-xfce4\x2dnotifyd\x2dstart@autostart.service - xfce4-notifyd-start...
+Dez 06 08:37:23 mx systemd[2083]: Starting app-zrestore\x2dsoftware\x2dbrightness@autostart.service - restore-software-brightness...
+Dez 06 08:37:23 mx systemd[2083]: Starting plasma-ksplash-ready.service - KSplash "ready" Stage...
+Dez 06 08:37:23 mx systemd[2083]: Starting plasma-restoresession.service - KDE Session Restoration...
+Dez 06 08:37:23 mx systemd[2083]: Starting xdg-desktop-portal-gtk.service - Portal service (GTK/GNOME implementation)...
+Dez 06 08:37:23 mx systemd[2083]: Started app-com.github.hluk.copyq@autostart.service - CopyQ.
+Dez 06 08:37:23 mx systemd[2083]: Started app-org.kde.kdeconnect.daemon@autostart.service - KDE Connect.
+Dez 06 08:37:23 mx systemd[2083]: Started app-snap\x2duserd\x2dautostart@autostart.service - Snap user application autostart helper.
+Dez 06 08:37:23 mx systemd[2083]: Started app-pipewire\x2dstart@autostart.service - pipewire (sysVinit).
+Dez 06 08:37:23 mx systemd[2083]: Started app-cleanup\x2dnotifier\x2dmx@autostart.service - Cleanup Notifier.
+Dez 06 08:37:23 mx systemd[2083]: app-orca\x2dautostart@autostart.service: Skipped due to 'exec-condition'.
+Dez 06 08:37:23 mx systemd[2083]: Condition check resulted in app-orca\x2dautostart@autostart.service - Orca Screen Reader being skipped.
+Dez 06 08:37:23 mx systemd[2083]: app-org.kde.kgpg@autostart.service: Skipped due to 'exec-condition'.
+Dez 06 08:37:23 mx systemd[2083]: Condition check resulted in app-org.kde.kgpg@autostart.service - KGpg being skipped.
+Dez 06 08:37:23 mx systemd[2083]: app-print\x2dapplet@autostart.service: Skipped due to 'exec-condition'.
+Dez 06 08:37:23 mx systemd[2083]: Condition check resulted in app-print\x2dapplet@autostart.service - Print Queue Applet being skipped.
+Dez 06 08:37:23 mx systemd[2083]: Started app-at\x2dspi\x2ddbus\x2dbus@autostart.service - AT-SPI D-Bus Bus.
+Dez 06 08:37:23 mx systemd[2083]: app-xfce4\x2dnotifyd\x2dstart@autostart.service: Skipped due to 'exec-condition'.
+Dez 06 08:37:23 mx systemd[2083]: Condition check resulted in app-xfce4\x2dnotifyd\x2dstart@autostart.service - xfce4-notifyd-start being skipped.
+Dez 06 08:37:23 mx systemd[2083]: app-zrestore\x2dsoftware\x2dbrightness@autostart.service: Skipped due to 'exec-condition'.
+Dez 06 08:37:23 mx systemd[2083]: Condition check resulted in app-zrestore\x2dsoftware\x2dbrightness@autostart.service - restore-software-brightness being skipped.
+Dez 06 08:37:23 mx systemd[2083]: Finished plasma-ksplash-ready.service - KSplash "ready" Stage.
+Dez 06 08:37:23 mx systemd[2083]: Finished plasma-restoresession.service - KDE Session Restoration.
+Dez 06 08:37:23 mx systemd[2083]: Started app-org.kde.plasma\x2dfallback\x2dsession\x2drestore@autostart.service - Plasma Session Restore.
+Dez 06 08:37:23 mx systemd[2083]: Started app-xdg\x2duser\x2ddirs@autostart.service - User folders update.
+Dez 06 08:37:23 mx systemd[2083]: Started app-spice\x2dvdagent@autostart.service - Spice vdagent.
+Dez 06 08:37:23 mx systemd[2083]: Reached target xdg-desktop-autostart.target - Startup of XDG autostart applications.
+Dez 06 08:37:23 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Activating via systemd: service name='org.freedesktop.Flatpak' unit='flatpak-session-helper.service' requested by ':1.50' (uid=1000 pid=2715 comm="/usr/bin/flatpak run --branch=stable --arch=x86_64" label="flatpak (unconfined)")
+Dez 06 08:37:23 mx systemd[2083]: Starting flatpak-session-helper.service - flatpak session helper...
+Dez 06 08:37:23 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Activating via systemd: service name='org.bluez.obex' unit='obex.service' requested by ':1.32' (uid=1000 pid=2479 comm="/usr/bin/kded6" label="unconfined")
+Dez 06 08:37:23 mx kded6[2479]: Registering ":1.20/org/ayatana/NotificationItem/ibus_ui_gtk3" to system tray
+Dez 06 08:37:23 mx systemd[2083]: Starting obex.service - Bluetooth OBEX service...
+Dez 06 08:37:23 mx spice-vdagent[2766]: vdagent virtio channel /dev/virtio-ports/com.redhat.spice.0 does not exist, exiting
+Dez 06 08:37:23 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Successfully activated service 'org.freedesktop.Flatpak'
+Dez 06 08:37:23 mx systemd[2083]: Started flatpak-session-helper.service - flatpak session helper.
+Dez 06 08:37:23 mx systemd[2083]: Started app-flatpak-com.github.hluk.copyq-2833777046.scope.
+Dez 06 08:37:23 mx obexd[2791]: OBEX daemon 5.82
+Dez 06 08:37:23 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Successfully activated service 'org.bluez.obex'
+Dez 06 08:37:23 mx systemd[2083]: Started obex.service - Bluetooth OBEX service.
+Dez 06 08:37:23 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Activating via systemd: service name='org.gnome.evolution.dataserver.Sources5' unit='evolution-source-registry.service' requested by ':1.57' (uid=1000 pid=2791 comm="/usr/libexec/bluetooth/obexd" label="unconfined")
+Dez 06 08:37:23 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Activation via systemd failed for unit 'evolution-source-registry.service': Unit evolution-source-registry.service not found.
+Dez 06 08:37:23 mx obexd[2791]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Dez 06 08:37:23 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Activating via systemd: service name='org.gnome.evolution.dataserver.Sources5' unit='evolution-source-registry.service' requested by ':1.57' (uid=1000 pid=2791 comm="/usr/libexec/bluetooth/obexd" label="unconfined")
+Dez 06 08:37:23 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Activation via systemd failed for unit 'evolution-source-registry.service': Unit evolution-source-registry.service not found.
+Dez 06 08:37:23 mx obexd[2791]: Unable to acquire registry: Error calling StartServiceByName for org.gnome.evolution.dataserver.Sources5: Unit evolution-source-registry.service not found.
+Dez 06 08:37:23 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Successfully activated service 'org.freedesktop.impl.portal.desktop.gtk'
+Dez 06 08:37:23 mx systemd[2083]: Started xdg-desktop-portal-gtk.service - Portal service (GTK/GNOME implementation).
+Dez 06 08:37:23 mx xdg-desktop-por[2286]: Failed to load RealtimeKit property: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The name org.freedesktop.RealtimeKit1 was not provided by any .service files
+Dez 06 08:37:23 mx xdg-desktop-por[2286]: Failed to load RealtimeKit property: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The name org.freedesktop.RealtimeKit1 was not provided by any .service files
+Dez 06 08:37:23 mx xdg-desktop-por[2286]: Failed to load RealtimeKit property: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The name org.freedesktop.RealtimeKit1 was not provided by any .service files
+Dez 06 08:37:23 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Activating via systemd: service name='org.freedesktop.impl.portal.desktop.kde' unit='plasma-xdg-desktop-portal-kde.service' requested by ':1.15' (uid=1000 pid=2286 comm="/usr/libexec/xdg-desktop-portal" label="unconfined")
+Dez 06 08:37:23 mx plasmashell[2521]: qrc:/qt/qml/org/kde/plasma/components/ScrollView.qml:45:27: QML ScrollBar: Binding loop detected for property "visible":
+Dez 06 08:37:23 mx plasmashell[2521]: qrc:/qt/qml/org/kde/plasma/components/ScrollBar.qml:24:5
+Dez 06 08:37:23 mx plasmashell[2521]: qrc:/qt/qml/org/kde/plasma/components/ScrollView.qml:45:27: QML ScrollBar: Binding loop detected for property "visible":
+Dez 06 08:37:23 mx plasmashell[2521]: qrc:/qt/qml/org/kde/plasma/components/ScrollBar.qml:24:5
+Dez 06 08:37:23 mx systemd[2083]: Starting plasma-xdg-desktop-portal-kde.service - Xdg Desktop Portal For KDE...
+Dez 06 08:37:23 mx plasmashell[2521]: qrc:/qt/qml/org/kde/plasma/components/ScrollView.qml:45:27: QML ScrollBar: Binding loop detected for property "visible":
+Dez 06 08:37:23 mx plasmashell[2521]: qrc:/qt/qml/org/kde/plasma/components/ScrollBar.qml:24:5
+Dez 06 08:37:23 mx plasmashell[2521]: qrc:/qt/qml/org/kde/plasma/components/ScrollView.qml:45:27: QML ScrollBar: Binding loop detected for property "visible":
+Dez 06 08:37:23 mx plasmashell[2521]: qrc:/qt/qml/org/kde/plasma/components/ScrollBar.qml:24:5
+Dez 06 08:37:23 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Successfully activated service 'org.freedesktop.impl.portal.desktop.kde'
+Dez 06 08:37:23 mx systemd[2083]: Started plasma-xdg-desktop-portal-kde.service - Xdg Desktop Portal For KDE.
+Dez 06 08:37:23 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Successfully activated service 'org.freedesktop.portal.Desktop'
+Dez 06 08:37:23 mx systemd[2083]: Started xdg-desktop-portal.service - Portal service.
+Dez 06 08:37:23 mx plasmashell[2521]: qrc:/qt/qml/org/kde/plasma/components/ScrollView.qml:45:27: QML ScrollBar: Binding loop detected for property "visible":
+Dez 06 08:37:23 mx plasmashell[2521]: qrc:/qt/qml/org/kde/plasma/components/ScrollBar.qml:24:5
+Dez 06 08:37:23 mx plasmashell[2521]: qrc:/qt/qml/org/kde/plasma/components/ScrollView.qml:45:27: QML ScrollBar: Binding loop detected for property "visible":
+Dez 06 08:37:23 mx plasmashell[2521]: qrc:/qt/qml/org/kde/plasma/components/ScrollBar.qml:24:5
+Dez 06 08:37:23 mx flatpak[2878]: Warning: [kf.iconthemes] Icon theme "Cobalt-dark" not found.
+Dez 06 08:37:23 mx plasmashell[2521]: file:///usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml:178:25: QML FolderViewDropArea (parent or ancestor of QQuickLayoutAttached): Binding loop detected for property "minimumWidth":
+Dez 06 08:37:23 mx plasmashell[2521]: file:///usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml:201:9
+Dez 06 08:37:23 mx xdg-desktop-portal-kde[2837]: xdp-kde-settings: Key  "menuFont"  doesn't exist
+Dez 06 08:37:23 mx xdg-desktop-portal-kde[2837]: xdp-kde-settings: Key  "font"  doesn't exist
+Dez 06 08:37:23 mx xdg-desktop-portal-kde[2837]: xdp-kde-settings: Key  "activeFont"  doesn't exist
+Dez 06 08:37:23 mx xdg-desktop-portal-kde[2837]: xdp-kde-settings: Key  "toolBarFont"  doesn't exist
+Dez 06 08:37:23 mx xdg-desktop-portal-kde[2837]: xdp-kde-settings: Key  "smallestReadableFont"  doesn't exist
+Dez 06 08:37:23 mx plasmashell[2521]: Toolbox not loading, toolbox package is either invalid or disabled.
+Dez 06 08:37:23 mx plasmashell[2521]: qml: The backend got an unknown wallpaper provider type. The wallpaper will now fall back to the default. Please check your wallpaper configuration!
+Dez 06 08:37:24 mx xdg-desktop-portal-kde[2837]: xdp-kde-GlobalShortcuts: CreateSession called with parameters:
+Dez 06 08:37:24 mx xdg-desktop-portal-kde[2837]: xdp-kde-GlobalShortcuts:     handle:  "/org/freedesktop/portal/desktop/request/1_59/copyq_3218284868"
+Dez 06 08:37:24 mx xdg-desktop-portal-kde[2837]: xdp-kde-GlobalShortcuts:     session_handle:  "/org/freedesktop/portal/desktop/session/1_59/copyq"
+Dez 06 08:37:24 mx xdg-desktop-portal-kde[2837]: xdp-kde-GlobalShortcuts:     app_id:  "com.github.hluk.copyq"
+Dez 06 08:37:24 mx xdg-desktop-portal-kde[2837]: xdp-kde-GlobalShortcuts:     options:  QMap(("handle_token", QVariant(QString, "copyq_3218284868"))("session_handle_token", QVariant(QString, "copyq")))
+Dez 06 08:37:24 mx plasmashell[2905]: KActivities: Database connection:  "kactivities_db_resources_140271895733824_readonly"
+Dez 06 08:37:24 mx plasmashell[2905]:     query_only:          QVariant(qlonglong, 1)
+Dez 06 08:37:24 mx plasmashell[2905]:     journal_mode:        QVariant(QString, "wal")
+Dez 06 08:37:24 mx plasmashell[2905]:     wal_autocheckpoint:  QVariant(qlonglong, 100)
+Dez 06 08:37:24 mx plasmashell[2905]:     synchronous:         QVariant(qlonglong, 0)
+Dez 06 08:37:24 mx plasmashell[2905]: Closing SQL connection:  "kactivities_db_resources_140271895733824_readonly"
+Dez 06 08:37:24 mx flatpak[2878]: Warning: [qt.dbus.integration] QDBusConnection: name 'org.freedesktop.portal.Desktop' had owner '' but we thought it was ':1.15'
+Dez 06 08:37:24 mx kded6[2479]: Registering ":1.62/StatusNotifierItem" to system tray
+Dez 06 08:37:24 mx xdg-desktop-portal-kde[2837]: xdp-kde-GlobalShortcuts: CreateSession called with parameters:
+Dez 06 08:37:24 mx xdg-desktop-portal-kde[2837]: xdp-kde-GlobalShortcuts:     handle:  "/org/freedesktop/portal/desktop/request/1_59/copyq_2172399944"
+Dez 06 08:37:24 mx xdg-desktop-portal-kde[2837]: xdp-kde-GlobalShortcuts:     session_handle:  "/org/freedesktop/portal/desktop/session/1_59/copyq"
+Dez 06 08:37:24 mx xdg-desktop-portal-kde[2837]: xdp-kde-GlobalShortcuts:     app_id:  "com.github.hluk.copyq"
+Dez 06 08:37:24 mx xdg-desktop-portal-kde[2837]: xdp-kde-GlobalShortcuts:     options:  QMap(("handle_token", QVariant(QString, "copyq_2172399944"))("session_handle_token", QVariant(QString, "copyq")))
+Dez 06 08:37:24 mx xdg-desktop-portal-kde[2837]: xdp-kde-GlobalShortcuts: ListShortcuts called with parameters:
+Dez 06 08:37:24 mx xdg-desktop-portal-kde[2837]: xdp-kde-GlobalShortcuts:     handle:  "/org/freedesktop/portal/desktop/request/1_59/copyq_1261776725"
+Dez 06 08:37:24 mx xdg-desktop-portal-kde[2837]: xdp-kde-GlobalShortcuts:     session_handle:  "/org/freedesktop/portal/desktop/session/1_59/copyq"
+Dez 06 08:37:24 mx flatpak[2878]: Warning: [copyq.globalshortcut] Failed to list portal global shortcuts: 2 QMap()
+Dez 06 08:37:24 mx xdg-desktop-portal-kde[2837]: xdp-kde-settings: Key  "font"  doesn't exist
+Dez 06 08:37:24 mx kwin_wayland_wrapper[2279]: Module 'org.kde.kwin.decoration' does not contain a module identifier directive - it cannot be protected from external registrations.
+Dez 06 08:37:24 mx dbus-daemon[2126]: [session uid=1000 pid=2126 pidfd=5] Successfully activated service 'org.freedesktop.Notifications'
+Dez 06 08:37:25 mx plasmashell[2521]: file:///usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/main.qml:310:13: QML Image: Cannot open: file:///usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/add
+Dez 06 08:37:25 mx systemd[2083]: Finished plasma-ksplash.service - Splash screen shown during boot.
+Dez 06 08:37:26 mx plasmashell[2905]: KActivities: Database connection:  "kactivities_db_resources_140271895733824_readonly"
+Dez 06 08:37:26 mx plasmashell[2905]:     query_only:          QVariant(qlonglong, 1)
+Dez 06 08:37:26 mx plasmashell[2905]:     journal_mode:        QVariant(QString, "wal")
+Dez 06 08:37:26 mx plasmashell[2905]:     wal_autocheckpoint:  QVariant(qlonglong, 100)
+Dez 06 08:37:26 mx plasmashell[2905]:     synchronous:         QVariant(qlonglong, 0)
+Dez 06 08:37:26 mx plasmashell[2905]: Closing SQL connection:  "kactivities_db_resources_140271895733824_readonly"
+Dez 06 08:37:37 mx systemd[2083]: Started app-org.kde.dolphin@6c1ad267bfc84dcdbec9f438625bb9ee.service - Dolphin - Dateiverwaltung.
+Dez 06 08:37:38 mx plasmashell[2521]: error creating screencast "Could not find window id {f5b7b0e4-1bd5-4e1a-a667-efe221ec63ce}"
+Dez 06 08:37:38 mx sh[2714]: Cleanup-notifier: available space at '/boot' 6115 MiB
+Dez 06 08:37:39 mx dolphin[3046]: kf.kio.core.connection: Socket not connected QLocalSocket::PeerClosedError
+Dez 06 08:37:39 mx dolphin[3046]: kf.kio.core: An error occurred during write. The worker terminates now.
+Dez 06 08:37:39 mx dolphin[3046]: QThreadStorage: Thread 0x55fcaa1828d0 exited after QThreadStorage 8 destroyed
+Dez 06 08:37:39 mx dolphin[3046]: QThreadStorage: Thread 0x55fcaa1828d0 exited after QThreadStorage 2 destroyed
+Dez 06 08:37:39 mx dolphin[3046]: QThreadStorage: Thread 0x55fcaa1828d0 exited after QThreadStorage 1 destroyed
+Dez 06 08:37:40 mx dolphin[3066]: [mov,mp4,m4a,3gp,3g2,mj2 @ 0x559a3add8040] moov atom not found
+Dez 06 08:37:40 mx dolphin[3066]: [mov,mp4,m4a,3gp,3g2,mj2 @ 0x559a3add8040] moov atom not found
+Dez 06 08:37:47 mx dolphin[3066]: kf.kio.core.connection: Socket not connected QLocalSocket::PeerClosedError
+Dez 06 08:37:47 mx dolphin[3066]: kf.kio.core: An error occurred during write. The worker terminates now.
+Dez 06 08:37:47 mx dolphin[3066]: QThreadStorage: Thread 0x559a3a73c8d0 exited after QThreadStorage 8 destroyed
+Dez 06 08:37:47 mx dolphin[3066]: QThreadStorage: Thread 0x559a3a73c8d0 exited after QThreadStorage 2 destroyed
+Dez 06 08:37:47 mx dolphin[3066]: QThreadStorage: Thread 0x559a3a73c8d0 exited after QThreadStorage 1 destroyed
+Dez 06 08:37:47 mx dolphin[3090]: kf.kio.core.connection: Socket not connected QLocalSocket::PeerClosedError
+Dez 06 08:37:47 mx dolphin[3090]: kf.kio.core: An error occurred during write. The worker terminates now.
+Dez 06 08:37:47 mx dolphin[3090]: QThreadStorage: Thread 0x55c3442868d0 exited after QThreadStorage 8 destroyed
+Dez 06 08:37:47 mx dolphin[3090]: QThreadStorage: Thread 0x55c3442868d0 exited after QThreadStorage 2 destroyed
+Dez 06 08:37:47 mx dolphin[3090]: QThreadStorage: Thread 0x55c3442868d0 exited after QThreadStorage 1 destroyed
+Dez 06 08:37:53 mx systemd[2083]: Started app-org.kde.konsole@9192e8d0b3b54983ab600af5aeb442b7.service - Konsole - Terminal.
+Dez 06 08:37:53 mx konsole[3128]: QLayout: Cannot add a null widget to QHBoxLayout/
+Dez 06 08:37:53 mx systemd[2083]: Started app-org.kde.konsole-3128.scope.
+Dez 06 08:38:13 mx sudo[3258]:   freddy : a password is required ; TTY=pts/0 ; PWD=/home/freddy/Projekte/contextra ; USER=root ; COMMAND=/usr/bin/true
+Dez 06 08:38:13 mx sudo[3260]:   freddy : a password is required ; TTY=pts/0 ; PWD=/home/freddy/Projekte/contextra ; USER=root ; COMMAND=/usr/bin/true
+Dez 06 08:38:13 mx sudo[3262]:   freddy : a password is required ; TTY=pts/0 ; PWD=/home/freddy/Projekte/contextra ; USER=root ; COMMAND=/usr/bin/true
+Dez 06 08:38:13 mx sudo[3264]:   freddy : a password is required ; TTY=pts/0 ; PWD=/home/freddy/Projekte/contextra ; USER=root ; COMMAND=/usr/bin/true
+Dez 06 08:38:13 mx sudo[3266]:   freddy : a password is required ; TTY=pts/0 ; PWD=/home/freddy/Projekte/contextra ; USER=root ; COMMAND=/usr/bin/true
+Dez 06 08:38:13 mx sudo[3268]:   freddy : a password is required ; TTY=pts/0 ; PWD=/home/freddy/Projekte/contextra ; USER=root ; COMMAND=/usr/bin/true
+Dez 06 08:38:13 mx sudo[3270]:   freddy : a password is required ; TTY=pts/0 ; PWD=/home/freddy/Projekte/contextra ; USER=root ; COMMAND=/usr/bin/true
+Dez 06 08:38:13 mx sudo[3272]:   freddy : a password is required ; TTY=pts/0 ; PWD=/home/freddy/Projekte/contextra ; USER=root ; COMMAND=/usr/bin/true
+Dez 06 09:07:22 mx systemd[2083]: drkonqi-coredump-pickup.service: Service reached runtime time limit. Stopping.
+Dez 06 09:07:22 mx systemd[2083]: drkonqi-coredump-pickup.service: Failed with result 'timeout'.
+Dez 06 09:29:25 mx systemd[2083]: Activating special unit exit.target...
+Dez 06 09:29:26 mx systemd[2083]: Stopping app-flatpak-com.github.hluk.copyq-2833777046.scope...
+Dez 06 09:29:26 mx systemd[2083]: Stopping app-org.kde.konsole-3128.scope...
+Dez 06 09:29:26 mx systemd[2083]: Stopped target default.target - Main User Target.
+Dez 06 09:29:26 mx systemd[2083]: Stopped target plasma-workspace-wayland.target.
+Dez 06 09:29:26 mx systemd[2083]: Stopped target xdg-desktop-autostart.target - Startup of XDG autostart applications.
+Dez 06 09:29:26 mx systemd[2083]: Closed drkonqi-coredump-launcher.socket - Socket to launch DrKonqi for a systemd-coredump crash.
+Dez 06 09:29:26 mx systemd[2083]: Stopping app-org.kde.dolphin@6c1ad267bfc84dcdbec9f438625bb9ee.service - Dolphin - Dateiverwaltung...
+Dez 06 09:29:26 mx systemd[2083]: Stopping app-org.kde.kdeconnect.daemon@autostart.service - KDE Connect...
+Dez 06 09:29:26 mx systemd[2083]: Stopping app-org.kde.konsole@9192e8d0b3b54983ab600af5aeb442b7.service - Konsole - Terminal...
+Dez 06 09:29:26 mx systemd[2083]: Stopping at-spi-dbus-bus.service - Accessibility services bus...
+Dez 06 09:29:26 mx systemd[2083]: Stopping dconf.service - User preferences database...
+Dez 06 09:29:26 mx systemd[2083]: Stopping filter-chain.service - PipeWire filter chain daemon...
+Dez 06 09:29:26 mx obexd[2791]: Terminating
+Dez 06 09:29:26 mx systemd[2083]: Stopping flatpak-session-helper.service - flatpak session helper...
+Dez 06 09:29:26 mx plasmashell[2521]: org.kde.pulseaudio: context kaput
+Dez 06 09:29:26 mx plasmashell[2521]: org.kde.pulseaudio: No object for name "alsa_output.pci-0000_03_00.6.analog-stereo"
+Dez 06 09:29:26 mx systemd[2083]: Stopping mpris-proxy.service - Bluetooth mpris proxy...
+Dez 06 09:29:26 mx plasmashell[2521]: file:///usr/share/plasma/plasmoids/org.kde.plasma.volume/contents/ui/main.qml:91: TypeError: Cannot read property 'description' of undefined
+Dez 06 09:29:26 mx plasmashell[2521]: org.kde.pulseaudio: No object for name "alsa_output.pci-0000_03_00.6.analog-stereo"
+Dez 06 09:29:26 mx plasmashell[2521]: org.kde.pulseaudio: No object for name "alsa_input.pci-0000_03_00.6.analog-stereo"
+Dez 06 09:29:26 mx mpris-proxy[2140]: org.bluez appeared
+Dez 06 09:29:26 mx mpris-proxy[2140]: Bluetooth Adapter /org/bluez/hci0 found
+Dez 06 09:29:26 mx mpris-proxy[2140]: org.bluez.obex appeared
+Dez 06 09:29:26 mx mpris-proxy[2140]: Bluetooth Obex Client /org/bluez/obex found
+Dez 06 09:29:26 mx mpris-proxy[2140]: Bluetooth Adapter /org/bluez/hci0 removed
+Dez 06 09:29:26 mx mpris-proxy[2140]: org.bluez disappeared
+Dez 06 09:29:26 mx systemd[2083]: Stopping obex.service - Bluetooth OBEX service...
+Dez 06 09:29:26 mx plasmashell[2521]: file:///usr/share/plasma/plasmoids/org.kde.plasma.volume/contents/ui/main.qml:91: TypeError: Cannot read property 'description' of undefined
+Dez 06 09:29:26 mx systemd[2083]: Stopping pipewire-pulse.service - PipeWire PulseAudio...
+Dez 06 09:29:26 mx systemd[2083]: Stopping plasma-xdg-desktop-portal-kde.service - Xdg Desktop Portal For KDE...
+Dez 06 09:29:26 mx systemd[2083]: Stopping xdg-desktop-portal-gtk.service - Portal service (GTK/GNOME implementation)...
+Dez 06 09:29:26 mx systemd[2083]: Stopping xdg-desktop-portal.service - Portal service...
+Dez 06 09:29:26 mx systemd[2083]: Stopping xdg-document-portal.service - flatpak document portal service...
+Dez 06 09:29:26 mx systemd[2083]: Stopping xdg-permission-store.service - sandboxed app permission store...
+Dez 06 09:29:26 mx systemd[2083]: Stopping ollama-vulkan.service - Ollama Local LLM Server (AMD Radeon Vega 8 Vulkan Accelerated & Thermally Tuned for Contextra)...
+Dez 06 09:29:26 mx systemd[2083]: Stopped filter-chain.service - PipeWire filter chain daemon.
+Dez 06 09:29:26 mx systemd[2083]: Stopped ollama-vulkan.service - Ollama Local LLM Server (AMD Radeon Vega 8 Vulkan Accelerated & Thermally Tuned for Contextra).
+Dez 06 09:29:26 mx systemd[2083]: Stopped mpris-proxy.service - Bluetooth mpris proxy.
+Dez 06 09:29:26 mx systemd[2083]: Stopped pipewire-pulse.service - PipeWire PulseAudio.
+Dez 06 09:29:26 mx systemd[2083]: Stopped xdg-desktop-portal.service - Portal service.
+Dez 06 09:29:26 mx systemd[2083]: Stopped xdg-permission-store.service - sandboxed app permission store.
+Dez 06 09:29:26 mx systemd[2083]: Stopped xdg-document-portal.service - flatpak document portal service.
+Dez 06 09:29:26 mx systemd[2083]: Stopped at-spi-dbus-bus.service - Accessibility services bus.
+Dez 06 09:29:26 mx systemd[2083]: Stopped dconf.service - User preferences database.
+Dez 06 09:29:26 mx systemd[2083]: Stopped app-org.kde.kdeconnect.daemon@autostart.service - KDE Connect.
+Dez 06 09:29:26 mx systemd[2083]: Stopped xdg-desktop-portal-gtk.service - Portal service (GTK/GNOME implementation).
+Dez 06 09:29:26 mx systemd[2083]: Stopped flatpak-session-helper.service - flatpak session helper.
+Dez 06 09:29:26 mx systemd[2083]: Stopped obex.service - Bluetooth OBEX service.
+Dez 06 09:29:26 mx systemd[2083]: Stopped plasma-xdg-desktop-portal-kde.service - Xdg Desktop Portal For KDE.
+Dez 06 09:29:26 mx systemd[2083]: Stopped app-org.kde.dolphin@6c1ad267bfc84dcdbec9f438625bb9ee.service - Dolphin - Dateiverwaltung.
+Dez 06 09:29:26 mx systemd[2083]: app-org.kde.dolphin@6c1ad267bfc84dcdbec9f438625bb9ee.service: Consumed 6.616s CPU time, 341.9M memory peak.
+Dez 06 09:29:26 mx systemd[2083]: Stopped app-org.kde.konsole@9192e8d0b3b54983ab600af5aeb442b7.service - Konsole - Terminal.
+Dez 06 09:29:26 mx systemd[2083]: Stopped app-org.kde.konsole-3128.scope.
+Dez 06 09:29:26 mx systemd[2083]: app-org.kde.konsole-3128.scope: Consumed 43min 45.297s CPU time, 4.2G memory peak.
+Dez 06 09:29:27 mx kded6[2479]: kf.solid.backends.udisks2: Failed enumerating UDisks2 objects: "org.freedesktop.systemd1.ShuttingDown" "\n" "Refusing activation, D-Bus is shutting down."
+Dez 06 09:29:27 mx systemd[2083]: Stopped target graphical-session.target - Current graphical user session.
+Dez 06 09:29:27 mx systemd[2083]: Stopped target plasma-workspace.target - KDE Plasma Workspace.
+Dez 06 09:29:27 mx systemd[2083]: Stopping plasma-gmenudbusmenuproxy.service - Proxies GTK DBus menus to a Plasma readable format...
+Dez 06 09:29:27 mx systemd[2083]: Stopping plasma-kaccess.service - KAccess...
+Dez 06 09:29:27 mx systemd[2083]: Stopping plasma-kactivitymanagerd.service - KActivityManager Activity manager Service...
+Dez 06 09:29:27 mx systemd[2083]: Stopping plasma-polkit-agent.service - KDE PolicyKit Authentication Agent...
+Dez 06 09:29:27 mx systemd[2083]: Stopping plasma-powerdevil.service - Powerdevil...
+Dez 06 09:29:27 mx systemd[2083]: Stopping plasma-xembedsniproxy.service - Handle legacy xembed system tray icons...
+Dez 06 09:29:27 mx systemd[2083]: Stopping wireplumber.service - Multimedia Service Session Manager...
+Dez 06 09:29:27 mx systemd[2083]: Stopped plasma-gmenudbusmenuproxy.service - Proxies GTK DBus menus to a Plasma readable format.
+Dez 06 09:29:27 mx systemd[2083]: Stopped plasma-powerdevil.service - Powerdevil.
+Dez 06 09:29:27 mx systemd[2083]: plasma-powerdevil.service: Consumed 1.987s CPU time, 13.4M memory peak.
+Dez 06 09:29:27 mx systemd[2083]: Stopped plasma-kactivitymanagerd.service - KActivityManager Activity manager Service.
+Dez 06 09:29:27 mx systemd[2083]: Stopped plasma-xembedsniproxy.service - Handle legacy xembed system tray icons.
+Dez 06 09:29:27 mx wireplumber[2141]: pw.core: 0x556d70fe6b40: leaked proxy 0x556d7102f4d0 id:3
+Dez 06 09:29:27 mx wireplumber[2141]: pw.core: 0x556d70fe6b40: leaked proxy 0x556d7108d310 id:4
+Dez 06 09:29:27 mx wireplumber[2141]: pw.core: 0x556d70fe6b40: leaked proxy 0x556d7128c320 id:7
+Dez 06 09:29:27 mx wireplumber[2141]: pw.core: 0x556d70fe6b40: leaked proxy 0x556d712b1b60 id:8
+Dez 06 09:29:27 mx wireplumber[2141]: pw.core: 0x556d70fe6b40: leaked proxy 0x556d7103b0d0 id:9
+Dez 06 09:29:27 mx systemd[2083]: Stopped wireplumber.service - Multimedia Service Session Manager.
+Dez 06 09:29:27 mx systemd[2083]: Stopped plasma-kaccess.service - KAccess.
+Dez 06 09:29:27 mx systemd[2083]: Stopped plasma-polkit-agent.service - KDE PolicyKit Authentication Agent.
+Dez 06 09:29:27 mx systemd[2083]: Removed slice background.slice - User Background Tasks Slice.
+Dez 06 09:29:27 mx systemd[2083]: background.slice: Consumed 3.502s CPU time, 141.3M memory peak.
+Dez 06 09:29:27 mx systemd[2083]: Stopped target plasma-core.target - KDE Plasma Workspace Core.
+Dez 06 09:29:27 mx systemd[2083]: Stopped target graphical-session-pre.target - Session services which should run early before the graphical session is brought up.
+Dez 06 09:29:27 mx systemd[2083]: Stopping dbus.service - D-Bus User Message Bus...
+Dez 06 09:29:27 mx systemd[2083]: Stopping pipewire.service - PipeWire Multimedia Service...
+Dez 06 09:29:27 mx systemd[2083]: Stopping plasma-kded6.service - KDE Daemon 6...
+Dez 06 09:29:27 mx systemd[2083]: Stopping plasma-plasmashell.service - KDE Plasma Workspace...
+Dez 06 09:29:27 mx systemd[2083]: Stopped pipewire.service - PipeWire Multimedia Service.
+Dez 06 09:29:27 mx kwin_wayland_wrapper[2279]: kwin_screencast: PipeWire remote error:  connection error
+Dez 06 09:29:27 mx kwin_wayland_wrapper[2279]: Input Method crashed "/usr/libexec/ibus-ui-gtk3" QList("--enable-wayland-im", "--exec-daemon", "--daemon-args", "--xim --panel disable") 11 QProcess::CrashExit
+Dez 06 09:29:27 mx systemd[2083]: Stopped dbus.service - D-Bus User Message Bus.
+Dez 06 09:29:27 mx kwin_wayland_wrapper[2279]: kwin_core: Applying output config failed!
+Dez 06 09:29:27 mx kded6[2479]: kf.solid.backends.udisks2: Failed enumerating UDisks2 objects: "org.freedesktop.systemd1.ShuttingDown" "\n" "Refusing activation, D-Bus is shutting down."
+Dez 06 09:29:27 mx plasmashell[2521]: kpipewire_logging: PipeWire remote error:  -32 connection error
+Dez 06 09:29:27 mx systemd[2083]: Stopped plasma-kded6.service - KDE Daemon 6.
+Dez 06 09:29:27 mx systemd[2083]: plasma-kded6.service: Consumed 1.904s CPU time, 63.3M memory peak.
+Dez 06 09:29:28 mx ibus-ui-gtk3[95042]: ibus_bus_call_sync: org.freedesktop.DBus.Properties.Get: GDBus.Error:org.freedesktop.DBus.Error.Failed: No global engine.
+Dez 06 09:29:28 mx ibus-ui-gtk3[95042]: ibus_bus_call_sync: org.freedesktop.DBus.Properties.Get: GDBus.Error:org.freedesktop.DBus.Error.Failed: No global engine.
+Dez 06 09:29:28 mx ibus-ui-gtk3[95042]: Theme directory 32/emblems of theme Eleven-Dark has no size field
+Dez 06 09:29:28 mx ibus-ui-gtk3[95042]: Theme directory 32@2x/emblems of theme Eleven-Dark has no size field
+Dez 06 09:29:28 mx ibus-ui-gtk3[95042]: Theme directory 48/emblems of theme Eleven-Dark has no size field
+Dez 06 09:29:28 mx ibus-ui-gtk3[95042]: Theme directory 48@2x/emblems of theme Eleven-Dark has no size field
+Dez 06 09:29:28 mx ibus-ui-gtk3[95042]: Theme directory 16@2x/symbolic/up-to-32 of theme Eleven-Dark has no size field
+Dez 06 09:29:28 mx ibus-ui-gtk3[95042]: Theme directory 22@2x/symbolic/actions of theme Eleven-Dark has no size field
+Dez 06 09:29:28 mx ibus-ui-gtk3[95042]: Theme directory 22@2x/symbolic/apps of theme Eleven-Dark has no size field
+Dez 06 09:29:28 mx ibus-ui-gtk3[95042]: Theme directory 22@2x/symbolic/categories of theme Eleven-Dark has no size field
+Dez 06 09:29:28 mx ibus-ui-gtk3[95042]: Theme directory 22@2x/symbolic/devices of theme Eleven-Dark has no size field
+Dez 06 09:29:28 mx ibus-ui-gtk3[95042]: Theme directory 22@2x/symbolic/emblems of theme Eleven-Dark has no size field
+Dez 06 09:29:28 mx ibus-ui-gtk3[95042]: Theme directory 22@2x/symbolic/emotes of theme Eleven-Dark has no size field
+Dez 06 09:29:28 mx ibus-ui-gtk3[95042]: Theme directory 22@2x/symbolic/mimetypes of theme Eleven-Dark has no size field
+Dez 06 09:29:28 mx ibus-ui-gtk3[95042]: Theme directory 22@2x/symbolic/places of theme Eleven-Dark has no size field
+Dez 06 09:29:28 mx ibus-ui-gtk3[95042]: Theme directory 22@2x/symbolic/status of theme Eleven-Dark has no size field
+Dez 06 09:29:28 mx ibus-ui-gtk3[95042]: Theme directory 24@2x/symbolic/actions of theme Eleven-Dark has no size field
+Dez 06 09:29:28 mx ibus-ui-gtk3[95042]: Theme directory 24@2x/symbolic/apps of theme Eleven-Dark has no size field
+Dez 06 09:29:28 mx ibus-ui-gtk3[95042]: Theme directory 24@2x/symbolic/categories of theme Eleven-Dark has no size field
+Dez 06 09:29:28 mx ibus-ui-gtk3[95042]: Theme directory 24@2x/symbolic/devices of theme Eleven-Dark has no size field
+Dez 06 09:29:28 mx ibus-ui-gtk3[95042]: Theme directory 24@2x/symbolic/emblems of theme Eleven-Dark has no size field
+Dez 06 09:29:28 mx ibus-ui-gtk3[95042]: Theme directory 24@2x/symbolic/emotes of theme Eleven-Dark has no size field
+Dez 06 09:29:28 mx ibus-ui-gtk3[95042]: Theme directory 24@2x/symbolic/mimetypes of theme Eleven-Dark has no size field
+Dez 06 09:29:28 mx ibus-ui-gtk3[95042]: Theme directory 24@2x/symbolic/places of theme Eleven-Dark has no size field
+Dez 06 09:29:28 mx ibus-ui-gtk3[95042]: Theme directory 24@2x/symbolic/status of theme Eleven-Dark has no size field
+Dez 06 09:29:28 mx plasmashell[2521]: file:///usr/share/plasma/plasmoids/org.kde.plasma.notifications/contents/ui/global/Globals.qml:130: TypeError: Cannot read property 'screenGeometry' of null
+Dez 06 09:29:29 mx plasmashell[2521]: file:///usr/share/plasma/plasmoids/org.kde.plasma.notifications/contents/ui/global/Globals.qml:260: TypeError: Cannot read property 'plasmoid' of undefined
+Dez 06 09:29:29 mx ibus-ui-gtk3[95042]: indicator_name_vanished_handler: assertion 'connection != NULL' failed
+Dez 06 09:29:29 mx ibus-ui-gtk3[95042]: indicator.vala:152: Failed to get the session bus: Fehler beim Erhalt von Daten: Die Verbindung wurde vom Kommunikationspartner zurückgesetzt
+Dez 06 09:29:29 mx ibus-ui-gtk3[95042]: Unable to get session bus: Fehler beim Erhalt von Daten: Die Verbindung wurde vom Kommunikationspartner zurückgesetzt
+Dez 06 09:29:29 mx systemd[2083]: Stopped plasma-plasmashell.service - KDE Plasma Workspace.
+Dez 06 09:29:29 mx systemd[2083]: plasma-plasmashell.service: Consumed 7.442s CPU time, 240.2M memory peak.
+Dez 06 09:29:29 mx systemd[2083]: Stopping plasma-ksmserver.service - KDE Session Management Server...
+Dez 06 09:29:29 mx systemd[2083]: Stopped plasma-ksmserver.service - KDE Session Management Server.
+Dez 06 09:29:29 mx systemd[2083]: Stopping plasma-kwin_wayland.service - KDE Window Manager...
+Dez 06 09:29:30 mx kwin_wayland_wrapper[2279]: QThreadStorage: Thread 0x55da351174c0 exited after QThreadStorage 8 destroyed
+Dez 06 09:29:30 mx systemd[2083]: Stopped plasma-kwin_wayland.service - KDE Window Manager.
+Dez 06 09:29:30 mx systemd[2083]: plasma-kwin_wayland.service: Consumed 13.607s CPU time, 282.4M memory peak.
+Dez 06 09:29:30 mx systemd[2083]: Removed slice session.slice - User Core Session Slice.
+Dez 06 09:29:30 mx systemd[2083]: session.slice: Consumed 25.907s CPU time, 655.7M memory peak.
+Dez 06 09:29:30 mx systemd[2083]: Stopped target basic.target - Basic System.
+Dez 06 09:29:30 mx systemd[2083]: Stopped target paths.target - Paths.
+Dez 06 09:29:30 mx systemd[2083]: Stopped drkonqi-sentry-postman.path - Submitting pending crash events (file monitor).
+Dez 06 09:29:30 mx systemd[2083]: Stopped target sockets.target - Sockets.
+Dez 06 09:29:30 mx systemd[2083]: Stopped target timers.target - Timers.
+Dez 06 09:29:30 mx systemd[2083]: Stopped nix-gc.timer - Wöchentlicher Nix GC Timer.
+Dez 06 09:29:30 mx systemd[2083]: Closed dbus.socket - D-Bus User Message Bus Socket.
+Dez 06 09:29:30 mx systemd[2083]: Closed dirmngr.socket - GnuPG network certificate management daemon.
+Dez 06 09:29:30 mx systemd[2083]: Closed gpg-agent-browser.socket - GnuPG cryptographic agent and passphrase cache (access for web browsers).
+Dez 06 09:29:30 mx systemd[2083]: Closed gpg-agent-extra.socket - GnuPG cryptographic agent and passphrase cache (restricted).
+Dez 06 09:29:30 mx systemd[2083]: Stopping gpg-agent-ssh.socket - GnuPG cryptographic agent (ssh-agent emulation)...
+Dez 06 09:29:30 mx systemd[2083]: Stopping gpg-agent.socket - GnuPG cryptographic agent and passphrase cache...
+Dez 06 09:29:30 mx systemd[2083]: Closed keyboxd.socket - GnuPG public key management service.
+Dez 06 09:29:30 mx systemd[2083]: Closed pipewire-pulse.socket - PipeWire PulseAudio.
+Dez 06 09:29:30 mx systemd[2083]: Closed pipewire.socket - PipeWire Multimedia System Sockets.
+Dez 06 09:29:30 mx systemd[2083]: Closed pk-debconf-helper.socket - debconf communication socket.
+Dez 06 09:29:30 mx systemd[2083]: Closed snapd.session-agent.socket - REST API socket for snapd user session agent.
+Dez 06 09:29:30 mx systemd[2083]: Closed speech-dispatcher.socket - Speech Dispatcher Socket.
+Dez 06 09:29:30 mx systemd[2083]: Closed gpg-agent-ssh.socket - GnuPG cryptographic agent (ssh-agent emulation).
+Dez 06 09:29:30 mx systemd[2083]: Closed gpg-agent.socket - GnuPG cryptographic agent and passphrase cache.
+Dez 06 09:29:40 mx flatpak[2878]: Warning: [default] The Wayland connection broke. Did the Wayland compositor die?
+Dez 06 09:29:40 mx flatpak[2878]: Warning: [qt.qpa.wayland] Attempting wayland reconnect
+Dez 06 09:29:40 mx flatpak[2878]: Warning: [default] Failed to write to the pipe: Ungültiger Dateideskriptor.
+Dez 06 09:29:40 mx systemd[2083]: Stopped app-flatpak-com.github.hluk.copyq-2833777046.scope.
+Dez 06 09:29:40 mx systemd[2083]: app-flatpak-com.github.hluk.copyq-2833777046.scope: Consumed 8.919s CPU time, 463.6M memory peak.
+Dez 06 09:29:40 mx systemd[2083]: Removed slice app.slice - User Application Slice.
+Dez 06 09:29:40 mx systemd[2083]: app.slice: Consumed 44min 4.115s CPU time, 4.7G memory peak.
+Dez 06 09:29:40 mx systemd[2083]: Reached target shutdown.target - Shutdown.
+Dez 06 09:29:40 mx systemd[2083]: Finished systemd-exit.service - Exit the Session.
+Dez 06 09:29:40 mx systemd[2083]: Reached target exit.target - Exit the Session.
+Dez 06 09:29:40 mx (sd-pam)[2102]: pam_unix(systemd-user:session): session closed for user freddy

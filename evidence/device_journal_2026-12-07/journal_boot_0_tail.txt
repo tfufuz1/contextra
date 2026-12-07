@@ -1,0 +1,500 @@
+Dez 07 02:02:32 mx vlc[216631]: [h264 @ 0x7f83d984c500] decode_slice_header error
+Dez 07 02:02:32 mx vlc[216631]: [h264 @ 0x7f83d984c500] no frame!
+Dez 07 02:02:33 mx vlc[216631]: [00007f83d8c14e20] main decoder error: Timestamp conversion failed for 394750001: no reference clock
+Dez 07 02:02:33 mx vlc[216631]: [00007f83d8c14e20] main decoder error: Could not convert timestamp 0 for FFmpeg
+Dez 07 02:02:33 mx vlc[216631]: [h264 @ 0x7f83d9782840] get_buffer() failed
+Dez 07 02:02:33 mx vlc[216631]: [h264 @ 0x7f83d9782840] thread_get_buffer() failed
+Dez 07 02:02:33 mx vlc[216631]: [h264 @ 0x7f83d9782840] decode_slice_header error
+Dez 07 02:02:33 mx vlc[216631]: [h264 @ 0x7f83d9782840] no frame!
+Dez 07 02:02:33 mx vlc[216631]: [h264 @ 0x7f83d9782840] get_buffer() failed
+Dez 07 02:02:33 mx vlc[216631]: [h264 @ 0x7f83d9782840] thread_get_buffer() failed
+Dez 07 02:02:33 mx vlc[216631]: [h264 @ 0x7f83d9782840] decode_slice_header error
+Dez 07 02:02:33 mx vlc[216631]: [h264 @ 0x7f83d9782840] no frame!
+Dez 07 02:02:34 mx vlc[216631]: [00007f83d8c14e20] main decoder error: Timestamp conversion failed for 485933334: no reference clock
+Dez 07 02:02:34 mx vlc[216631]: [00007f83d8c14e20] main decoder error: Could not convert timestamp 0 for FFmpeg
+Dez 07 02:02:34 mx vlc[216631]: [h264 @ 0x7f83d96b8e80] get_buffer() failed
+Dez 07 02:02:34 mx vlc[216631]: [h264 @ 0x7f83d96b8e80] thread_get_buffer() failed
+Dez 07 02:02:34 mx vlc[216631]: [h264 @ 0x7f83d96b8e80] decode_slice_header error
+Dez 07 02:02:34 mx vlc[216631]: [h264 @ 0x7f83d96b8e80] no frame!
+Dez 07 02:02:35 mx vlc[216631]: [h264 @ 0x7f83d99dfe80] get_buffer() failed
+Dez 07 02:02:35 mx vlc[216631]: [h264 @ 0x7f83d99dfe80] thread_get_buffer() failed
+Dez 07 02:02:35 mx vlc[216631]: [h264 @ 0x7f83d99dfe80] decode_slice_header error
+Dez 07 02:02:35 mx vlc[216631]: [h264 @ 0x7f83d99dfe80] no frame!
+Dez 07 02:02:37 mx vlc[216631]: [00007f83d8c14e20] main decoder error: Timestamp conversion failed for 533633334: no reference clock
+Dez 07 02:02:37 mx vlc[216631]: [00007f83d8c14e20] main decoder error: Could not convert timestamp 0 for FFmpeg
+Dez 07 02:02:37 mx vlc[216631]: [h264 @ 0x7f83d99dfe80] get_buffer() failed
+Dez 07 02:02:37 mx vlc[216631]: [h264 @ 0x7f83d99dfe80] thread_get_buffer() failed
+Dez 07 02:02:37 mx vlc[216631]: [h264 @ 0x7f83d99dfe80] decode_slice_header error
+Dez 07 02:02:37 mx vlc[216631]: [h264 @ 0x7f83d99dfe80] no frame!
+Dez 07 02:02:38 mx vlc[216631]: [h264 @ 0x7f83d984c500] get_buffer() failed
+Dez 07 02:02:38 mx vlc[216631]: [h264 @ 0x7f83d984c500] thread_get_buffer() failed
+Dez 07 02:02:38 mx vlc[216631]: [h264 @ 0x7f83d984c500] decode_slice_header error
+Dez 07 02:02:38 mx vlc[216631]: [h264 @ 0x7f83d984c500] no frame!
+Dez 07 02:02:39 mx vlc[216631]: [00007f83d8c14e20] main decoder error: Timestamp conversion failed for 562150001: no reference clock
+Dez 07 02:02:39 mx vlc[216631]: [00007f83d8c14e20] main decoder error: Could not convert timestamp 0 for FFmpeg
+Dez 07 02:02:39 mx vlc[216631]: [h264 @ 0x7f83d9782840] get_buffer() failed
+Dez 07 02:02:39 mx vlc[216631]: [h264 @ 0x7f83d9782840] thread_get_buffer() failed
+Dez 07 02:02:39 mx vlc[216631]: [h264 @ 0x7f83d9782840] decode_slice_header error
+Dez 07 02:02:39 mx vlc[216631]: [h264 @ 0x7f83d9782840] no frame!
+Dez 07 02:02:41 mx vlc[216631]: [h264 @ 0x7f83d95c32c0] get_buffer() failed
+Dez 07 02:02:41 mx vlc[216631]: [h264 @ 0x7f83d95c32c0] thread_get_buffer() failed
+Dez 07 02:02:41 mx vlc[216631]: [h264 @ 0x7f83d95c32c0] decode_slice_header error
+Dez 07 02:02:41 mx vlc[216631]: [h264 @ 0x7f83d95c32c0] no frame!
+Dez 07 02:02:42 mx vlc[216631]: [h264 @ 0x7f83d95c32c0] get_buffer() failed
+Dez 07 02:02:42 mx vlc[216631]: [h264 @ 0x7f83d95c32c0] thread_get_buffer() failed
+Dez 07 02:02:42 mx vlc[216631]: [h264 @ 0x7f83d95c32c0] decode_slice_header error
+Dez 07 02:02:42 mx vlc[216631]: [h264 @ 0x7f83d95c32c0] no frame!
+Dez 07 02:02:42 mx vlc[216631]: [h264 @ 0x7f83d984c500] get_buffer() failed
+Dez 07 02:02:42 mx vlc[216631]: [h264 @ 0x7f83d984c500] thread_get_buffer() failed
+Dez 07 02:02:42 mx vlc[216631]: [h264 @ 0x7f83d984c500] decode_slice_header error
+Dez 07 02:02:42 mx vlc[216631]: [h264 @ 0x7f83d984c500] no frame!
+Dez 07 02:02:44 mx vlc[216631]: [h264 @ 0x7f83d99161c0] get_buffer() failed
+Dez 07 02:02:44 mx vlc[216631]: [h264 @ 0x7f83d99161c0] thread_get_buffer() failed
+Dez 07 02:02:44 mx vlc[216631]: [h264 @ 0x7f83d99161c0] decode_slice_header error
+Dez 07 02:02:44 mx vlc[216631]: [h264 @ 0x7f83d99161c0] no frame!
+Dez 07 02:02:45 mx vlc[216631]: [h264 @ 0x7f83d984c500] get_buffer() failed
+Dez 07 02:02:45 mx vlc[216631]: [h264 @ 0x7f83d984c500] thread_get_buffer() failed
+Dez 07 02:02:45 mx vlc[216631]: [h264 @ 0x7f83d984c500] decode_slice_header error
+Dez 07 02:02:45 mx vlc[216631]: [h264 @ 0x7f83d984c500] no frame!
+Dez 07 02:02:47 mx vlc[216631]: [h264 @ 0x7f83d95c32c0] get_buffer() failed
+Dez 07 02:02:47 mx vlc[216631]: [h264 @ 0x7f83d95c32c0] thread_get_buffer() failed
+Dez 07 02:02:47 mx vlc[216631]: [h264 @ 0x7f83d95c32c0] decode_slice_header error
+Dez 07 02:02:47 mx vlc[216631]: [h264 @ 0x7f83d95c32c0] no frame!
+Dez 07 02:02:49 mx vlc[216631]: [h264 @ 0x7f83d99dfe80] get_buffer() failed
+Dez 07 02:02:49 mx vlc[216631]: [h264 @ 0x7f83d99dfe80] thread_get_buffer() failed
+Dez 07 02:02:49 mx vlc[216631]: [h264 @ 0x7f83d99dfe80] decode_slice_header error
+Dez 07 02:02:49 mx vlc[216631]: [h264 @ 0x7f83d99dfe80] no frame!
+Dez 07 02:02:50 mx vlc[216631]: [h264 @ 0x7f83d96b8e80] get_buffer() failed
+Dez 07 02:02:50 mx vlc[216631]: [h264 @ 0x7f83d96b8e80] thread_get_buffer() failed
+Dez 07 02:02:50 mx vlc[216631]: [h264 @ 0x7f83d96b8e80] decode_slice_header error
+Dez 07 02:02:50 mx vlc[216631]: [h264 @ 0x7f83d96b8e80] no frame!
+Dez 07 02:02:51 mx vlc[216631]: [h264 @ 0x7f83d95c32c0] get_buffer() failed
+Dez 07 02:02:51 mx vlc[216631]: [h264 @ 0x7f83d95c32c0] thread_get_buffer() failed
+Dez 07 02:02:51 mx vlc[216631]: [h264 @ 0x7f83d95c32c0] decode_slice_header error
+Dez 07 02:02:51 mx vlc[216631]: [h264 @ 0x7f83d95c32c0] no frame!
+Dez 07 02:02:58 mx vlc[216631]: [00007f83d8c14e20] main decoder error: Timestamp conversion failed (delay 1000000, buffering 100000, bound 9000000)
+Dez 07 02:02:58 mx vlc[216631]: [00007f83d8c14e20] main decoder error: Could not convert timestamp 44851605936 for FFmpeg
+Dez 07 02:02:58 mx vlc[216631]: [h264 @ 0x7f83d99dfe80] get_buffer() failed
+Dez 07 02:02:58 mx vlc[216631]: [h264 @ 0x7f83d99dfe80] thread_get_buffer() failed
+Dez 07 02:02:58 mx vlc[216631]: [h264 @ 0x7f83d99dfe80] decode_slice_header error
+Dez 07 02:02:58 mx vlc[216631]: [h264 @ 0x7f83d99dfe80] no frame!
+Dez 07 02:02:59 mx vlc[216631]: [00007f83d8c14e20] main decoder error: Timestamp conversion failed (delay 1000000, buffering 0, bound 9000000)
+Dez 07 02:02:59 mx vlc[216631]: [00007f83d8c14e20] main decoder error: Could not convert timestamp 44243223523 for FFmpeg
+Dez 07 02:02:59 mx vlc[216631]: [h264 @ 0x7f83d9782840] get_buffer() failed
+Dez 07 02:02:59 mx vlc[216631]: [h264 @ 0x7f83d9782840] thread_get_buffer() failed
+Dez 07 02:02:59 mx vlc[216631]: [h264 @ 0x7f83d9782840] decode_slice_header error
+Dez 07 02:02:59 mx vlc[216631]: [h264 @ 0x7f83d9782840] no frame!
+Dez 07 02:03:00 mx vlc[216631]: [00007f83d8c14e20] main decoder error: Timestamp conversion failed (delay 1000000, buffering 100000, bound 9000000)
+Dez 07 02:03:00 mx vlc[216631]: [00007f83d8c14e20] main decoder error: Could not convert timestamp 44247042632 for FFmpeg
+Dez 07 02:03:00 mx vlc[216631]: [h264 @ 0x7f83d99dfe80] get_buffer() failed
+Dez 07 02:03:00 mx vlc[216631]: [h264 @ 0x7f83d99dfe80] thread_get_buffer() failed
+Dez 07 02:03:00 mx vlc[216631]: [h264 @ 0x7f83d99dfe80] decode_slice_header error
+Dez 07 02:03:00 mx vlc[216631]: [h264 @ 0x7f83d99dfe80] no frame!
+Dez 07 02:03:01 mx vlc[216631]: [h264 @ 0x7f83d99161c0] get_buffer() failed
+Dez 07 02:03:01 mx vlc[216631]: [h264 @ 0x7f83d99161c0] thread_get_buffer() failed
+Dez 07 02:03:01 mx vlc[216631]: [h264 @ 0x7f83d99161c0] decode_slice_header error
+Dez 07 02:03:01 mx vlc[216631]: [h264 @ 0x7f83d99161c0] no frame!
+Dez 07 02:03:02 mx vlc[216631]: [h264 @ 0x7f83d984c500] get_buffer() failed
+Dez 07 02:03:02 mx vlc[216631]: [h264 @ 0x7f83d984c500] thread_get_buffer() failed
+Dez 07 02:03:02 mx vlc[216631]: [h264 @ 0x7f83d984c500] decode_slice_header error
+Dez 07 02:03:02 mx vlc[216631]: [h264 @ 0x7f83d984c500] no frame!
+Dez 07 02:03:03 mx vlc[216631]: [h264 @ 0x7f83d984c500] get_buffer() failed
+Dez 07 02:03:03 mx vlc[216631]: [h264 @ 0x7f83d984c500] thread_get_buffer() failed
+Dez 07 02:03:03 mx vlc[216631]: [h264 @ 0x7f83d984c500] decode_slice_header error
+Dez 07 02:03:03 mx vlc[216631]: [h264 @ 0x7f83d984c500] no frame!
+Dez 07 02:03:04 mx vlc[216631]: [h264 @ 0x7f83d9782840] get_buffer() failed
+Dez 07 02:03:04 mx vlc[216631]: [h264 @ 0x7f83d9782840] thread_get_buffer() failed
+Dez 07 02:03:04 mx vlc[216631]: [h264 @ 0x7f83d9782840] decode_slice_header error
+Dez 07 02:03:04 mx vlc[216631]: [h264 @ 0x7f83d9782840] no frame!
+Dez 07 02:03:06 mx vlc[216631]: [00007f83d8c14e20] main decoder error: Timestamp conversion failed for 275300001: no reference clock
+Dez 07 02:03:06 mx vlc[216631]: [00007f83d8c14e20] main decoder error: Could not convert timestamp 0 for FFmpeg
+Dez 07 02:03:06 mx vlc[216631]: [h264 @ 0x7f83d96b8e80] get_buffer() failed
+Dez 07 02:03:06 mx vlc[216631]: [h264 @ 0x7f83d96b8e80] thread_get_buffer() failed
+Dez 07 02:03:06 mx vlc[216631]: [h264 @ 0x7f83d96b8e80] decode_slice_header error
+Dez 07 02:03:06 mx vlc[216631]: [h264 @ 0x7f83d96b8e80] no frame!
+Dez 07 02:03:07 mx vlc[216631]: [00007f83d8c14e20] main decoder error: Timestamp conversion failed for 444983334: no reference clock
+Dez 07 02:03:07 mx vlc[216631]: [00007f83d8c14e20] main decoder error: Could not convert timestamp 0 for FFmpeg
+Dez 07 02:03:07 mx vlc[216631]: [h264 @ 0x7f83d99161c0] get_buffer() failed
+Dez 07 02:03:07 mx vlc[216631]: [h264 @ 0x7f83d99161c0] thread_get_buffer() failed
+Dez 07 02:03:07 mx vlc[216631]: [h264 @ 0x7f83d99161c0] decode_slice_header error
+Dez 07 02:03:07 mx vlc[216631]: [h264 @ 0x7f83d99161c0] no frame!
+Dez 07 02:03:09 mx vlc[216631]: [h264 @ 0x7f83d95c32c0] get_buffer() failed
+Dez 07 02:03:09 mx vlc[216631]: [h264 @ 0x7f83d95c32c0] thread_get_buffer() failed
+Dez 07 02:03:09 mx vlc[216631]: [h264 @ 0x7f83d95c32c0] decode_slice_header error
+Dez 07 02:03:09 mx vlc[216631]: [h264 @ 0x7f83d95c32c0] no frame!
+Dez 07 02:03:09 mx vlc[216631]: uint DBusMenuExporterDBus::GetLayout(int, int, const QStringList&, DBusMenuLayoutItem&): Condition failed: menu
+Dez 07 02:03:09 mx kded6[2486]: Service  ":1.780" unregistered
+Dez 07 02:03:09 mx systemd[2110]: app-vlc@a28412b90ac6458aae00af8baa01eaff.service: Consumed 28.523s CPU time, 395.4M memory peak.
+Dez 07 02:03:18 mx dolphin[217470]: kf.kio.core.connection: Socket not connected QLocalSocket::PeerClosedError
+Dez 07 02:03:18 mx dolphin[217470]: kf.kio.core: An error occurred during write. The worker terminates now.
+Dez 07 02:03:18 mx dolphin[217470]: QThreadStorage: Thread 0x564ce825b8d0 exited after QThreadStorage 8 destroyed
+Dez 07 02:03:18 mx dolphin[217470]: QThreadStorage: Thread 0x564ce825b8d0 exited after QThreadStorage 2 destroyed
+Dez 07 02:03:18 mx dolphin[217470]: QThreadStorage: Thread 0x564ce825b8d0 exited after QThreadStorage 1 destroyed
+Dez 07 02:03:21 mx systemd[2110]: Started app-vlc@befb2a85a6e3406e8890ad3bf3897b43.service - VLC Media Player - Medienwiedergabe.
+Dez 07 02:03:21 mx vlc[217833]: [0000558ac8626520] main libvlc: VLC wird mit dem Standard-Interface ausgeführt. Benutzen Sie 'cvlc', um VLC ohne Interface zu verwenden.
+Dez 07 02:03:22 mx kded6[2486]: Registering ":1.788/StatusNotifierItem" to system tray
+Dez 07 02:03:22 mx kwin_wayland_wrapper[2290]: kf.windowsystem: static bool KX11Extras::mapViewport() may only be used on X11
+Dez 07 02:03:22 mx vlc[217833]: libva info: VA-API version 1.22.0
+Dez 07 02:03:22 mx vlc[217833]: libva info: User environment variable requested driver 'radeonsi'
+Dez 07 02:03:22 mx vlc[217833]: libva info: Trying to open /usr/lib/x86_64-linux-gnu/dri/radeonsi_drv_video.so
+Dez 07 02:03:22 mx vlc[217833]: libva info: Found init function __vaDriverInit_1_22
+Dez 07 02:03:22 mx vlc[217833]: libva info: va_openDriver() returns 0
+Dez 07 02:03:22 mx vlc[217833]: [00007fefb8c106e0] avcodec decoder: Using Mesa Gallium driver 26.1.4-1~mx25ahs for AMD Radeon Vega 8 Graphics (radeonsi, raven, ACO, DRM 3.64, 7.3.3-1-liquorix-amd64) for hardware decoding
+Dez 07 02:03:28 mx vlc[217833]: [h264 @ 0x7fefb8d3e480] get_buffer() failed
+Dez 07 02:03:28 mx vlc[217833]: [h264 @ 0x7fefb8d3e480] thread_get_buffer() failed
+Dez 07 02:03:28 mx vlc[217833]: [h264 @ 0x7fefb8d3e480] decode_slice_header error
+Dez 07 02:03:28 mx vlc[217833]: [h264 @ 0x7fefb8d3e480] no frame!
+Dez 07 02:03:29 mx vlc[217833]: [h264 @ 0x7fefb8e340c0] get_buffer() failed
+Dez 07 02:03:29 mx vlc[217833]: [h264 @ 0x7fefb8e340c0] thread_get_buffer() failed
+Dez 07 02:03:29 mx vlc[217833]: [h264 @ 0x7fefb8e340c0] decode_slice_header error
+Dez 07 02:03:29 mx vlc[217833]: [h264 @ 0x7fefb8e340c0] no frame!
+Dez 07 02:03:30 mx vlc[217833]: [h264 @ 0x7fefb8e340c0] get_buffer() failed
+Dez 07 02:03:30 mx vlc[217833]: [h264 @ 0x7fefb8e340c0] thread_get_buffer() failed
+Dez 07 02:03:30 mx vlc[217833]: [h264 @ 0x7fefb8e340c0] decode_slice_header error
+Dez 07 02:03:30 mx vlc[217833]: [h264 @ 0x7fefb8e340c0] no frame!
+Dez 07 02:03:40 mx vlc[217833]: uint DBusMenuExporterDBus::GetLayout(int, int, const QStringList&, DBusMenuLayoutItem&): Condition failed: menu
+Dez 07 02:03:40 mx vlc[217833]: uint DBusMenuExporterDBus::GetLayout(int, int, const QStringList&, DBusMenuLayoutItem&): Condition failed: menu
+Dez 07 02:03:41 mx kded6[2486]: Service  ":1.788" unregistered
+Dez 07 02:03:41 mx systemd[2110]: app-vlc@befb2a85a6e3406e8890ad3bf3897b43.service: Consumed 5.584s CPU time, 75.3M memory peak.
+Dez 07 02:03:44 mx dolphin[217776]: kf.kio.core.connection: Socket not connected QLocalSocket::PeerClosedError
+Dez 07 02:03:44 mx dolphin[217776]: kf.kio.core: An error occurred during write. The worker terminates now.
+Dez 07 02:03:44 mx dolphin[217776]: QThreadStorage: Thread 0x561ffe3ad8d0 exited after QThreadStorage 8 destroyed
+Dez 07 02:03:44 mx dolphin[217776]: QThreadStorage: Thread 0x561ffe3ad8d0 exited after QThreadStorage 2 destroyed
+Dez 07 02:03:44 mx dolphin[217776]: QThreadStorage: Thread 0x561ffe3ad8d0 exited after QThreadStorage 1 destroyed
+Dez 07 02:03:46 mx dolphin[217935]: kf.kio.core.connection: Socket not connected QLocalSocket::PeerClosedError
+Dez 07 02:03:46 mx dolphin[217935]: kf.kio.core: An error occurred during write. The worker terminates now.
+Dez 07 02:03:46 mx dolphin[217935]: QThreadStorage: Thread 0x5558814df8d0 exited after QThreadStorage 8 destroyed
+Dez 07 02:03:46 mx dolphin[217935]: QThreadStorage: Thread 0x5558814df8d0 exited after QThreadStorage 2 destroyed
+Dez 07 02:03:46 mx dolphin[217935]: QThreadStorage: Thread 0x5558814df8d0 exited after QThreadStorage 1 destroyed
+Dez 07 02:03:47 mx systemd[2110]: Started app-vlc@a2ee743527364b8e8b44b9952481e79f.service - VLC Media Player - Medienwiedergabe.
+Dez 07 02:03:47 mx vlc[217966]: [00005619ff2af520] main libvlc: VLC wird mit dem Standard-Interface ausgeführt. Benutzen Sie 'cvlc', um VLC ohne Interface zu verwenden.
+Dez 07 02:03:48 mx kded6[2486]: Registering ":1.794/StatusNotifierItem" to system tray
+Dez 07 02:03:48 mx kwin_wayland_wrapper[2290]: kf.windowsystem: static bool KX11Extras::mapViewport() may only be used on X11
+Dez 07 02:03:48 mx vlc[217966]: libva info: VA-API version 1.22.0
+Dez 07 02:03:48 mx vlc[217966]: libva info: User environment variable requested driver 'radeonsi'
+Dez 07 02:03:48 mx vlc[217966]: libva info: Trying to open /usr/lib/x86_64-linux-gnu/dri/radeonsi_drv_video.so
+Dez 07 02:03:48 mx vlc[217966]: libva info: Found init function __vaDriverInit_1_22
+Dez 07 02:03:48 mx vlc[217966]: libva info: va_openDriver() returns 0
+Dez 07 02:03:48 mx vlc[217966]: [00007f3cdcc10f60] avcodec decoder: Using Mesa Gallium driver 26.1.4-1~mx25ahs for AMD Radeon Vega 8 Graphics (radeonsi, raven, ACO, DRM 3.64, 7.3.3-1-liquorix-amd64) for hardware decoding
+Dez 07 02:03:50 mx vlc[217966]: [h264 @ 0x7f3cdcfce4c0] get_buffer() failed
+Dez 07 02:03:50 mx vlc[217966]: [h264 @ 0x7f3cdcfce4c0] thread_get_buffer() failed
+Dez 07 02:03:50 mx vlc[217966]: [h264 @ 0x7f3cdcfce4c0] decode_slice_header error
+Dez 07 02:03:50 mx vlc[217966]: [h264 @ 0x7f3cdcfce4c0] no frame!
+Dez 07 02:03:50 mx vlc[217966]: [h264 @ 0x7f3cdd161e40] get_buffer() failed
+Dez 07 02:03:50 mx vlc[217966]: [h264 @ 0x7f3cdd161e40] thread_get_buffer() failed
+Dez 07 02:03:50 mx vlc[217966]: [h264 @ 0x7f3cdd161e40] decode_slice_header error
+Dez 07 02:03:50 mx vlc[217966]: [h264 @ 0x7f3cdd161e40] no frame!
+Dez 07 02:03:51 mx vlc[217966]: [h264 @ 0x7f3cdd098180] get_buffer() failed
+Dez 07 02:03:51 mx vlc[217966]: [h264 @ 0x7f3cdd098180] thread_get_buffer() failed
+Dez 07 02:03:51 mx vlc[217966]: [h264 @ 0x7f3cdd098180] decode_slice_header error
+Dez 07 02:03:51 mx vlc[217966]: [h264 @ 0x7f3cdd098180] no frame!
+Dez 07 02:03:51 mx vlc[217966]: [h264 @ 0x7f3cdce3ae40] get_buffer() failed
+Dez 07 02:03:51 mx vlc[217966]: [h264 @ 0x7f3cdce3ae40] thread_get_buffer() failed
+Dez 07 02:03:51 mx vlc[217966]: [h264 @ 0x7f3cdce3ae40] decode_slice_header error
+Dez 07 02:03:51 mx vlc[217966]: [h264 @ 0x7f3cdce3ae40] no frame!
+Dez 07 02:03:52 mx vlc[217966]: [h264 @ 0x7f3cdcfce4c0] get_buffer() failed
+Dez 07 02:03:52 mx vlc[217966]: [h264 @ 0x7f3cdcfce4c0] thread_get_buffer() failed
+Dez 07 02:03:52 mx vlc[217966]: [h264 @ 0x7f3cdcfce4c0] decode_slice_header error
+Dez 07 02:03:52 mx vlc[217966]: [h264 @ 0x7f3cdcfce4c0] no frame!
+Dez 07 02:03:53 mx vlc[217966]: [h264 @ 0x7f3cdcf04800] get_buffer() failed
+Dez 07 02:03:53 mx vlc[217966]: [h264 @ 0x7f3cdcf04800] thread_get_buffer() failed
+Dez 07 02:03:53 mx vlc[217966]: [h264 @ 0x7f3cdcf04800] decode_slice_header error
+Dez 07 02:03:53 mx vlc[217966]: [h264 @ 0x7f3cdcf04800] no frame!
+Dez 07 02:03:54 mx vlc[217966]: [h264 @ 0x7f3cdd161e40] get_buffer() failed
+Dez 07 02:03:54 mx vlc[217966]: [h264 @ 0x7f3cdd161e40] thread_get_buffer() failed
+Dez 07 02:03:54 mx vlc[217966]: [h264 @ 0x7f3cdd161e40] decode_slice_header error
+Dez 07 02:03:54 mx vlc[217966]: [h264 @ 0x7f3cdd161e40] no frame!
+Dez 07 02:03:55 mx vlc[217966]: [h264 @ 0x7f3cdce3ae40] get_buffer() failed
+Dez 07 02:03:55 mx vlc[217966]: [h264 @ 0x7f3cdce3ae40] thread_get_buffer() failed
+Dez 07 02:03:55 mx vlc[217966]: [h264 @ 0x7f3cdce3ae40] decode_slice_header error
+Dez 07 02:03:55 mx vlc[217966]: [h264 @ 0x7f3cdce3ae40] no frame!
+Dez 07 02:03:55 mx vlc[217966]: [h264 @ 0x7f3cdd161e40] get_buffer() failed
+Dez 07 02:03:55 mx vlc[217966]: [h264 @ 0x7f3cdd161e40] thread_get_buffer() failed
+Dez 07 02:03:55 mx vlc[217966]: [h264 @ 0x7f3cdd161e40] decode_slice_header error
+Dez 07 02:03:55 mx vlc[217966]: [h264 @ 0x7f3cdd161e40] no frame!
+Dez 07 02:03:59 mx vlc[217966]: [h264 @ 0x7f3cdd161e40] get_buffer() failed
+Dez 07 02:03:59 mx vlc[217966]: [h264 @ 0x7f3cdd161e40] thread_get_buffer() failed
+Dez 07 02:03:59 mx vlc[217966]: [h264 @ 0x7f3cdd161e40] decode_slice_header error
+Dez 07 02:03:59 mx vlc[217966]: [h264 @ 0x7f3cdd161e40] no frame!
+Dez 07 02:03:59 mx kded6[2486]: Service  ":1.794" unregistered
+Dez 07 02:03:59 mx systemd[2110]: app-vlc@a2ee743527364b8e8b44b9952481e79f.service: Consumed 6.798s CPU time, 62M memory peak.
+Dez 07 02:04:01 mx dolphin[217957]: kf.kio.core.connection: Socket not connected QLocalSocket::PeerClosedError
+Dez 07 02:04:01 mx dolphin[217957]: kf.kio.core: An error occurred during write. The worker terminates now.
+Dez 07 02:04:01 mx dolphin[217957]: QThreadStorage: Thread 0x55fed193f8d0 exited after QThreadStorage 8 destroyed
+Dez 07 02:04:01 mx dolphin[217957]: QThreadStorage: Thread 0x55fed193f8d0 exited after QThreadStorage 2 destroyed
+Dez 07 02:04:01 mx dolphin[217957]: QThreadStorage: Thread 0x55fed193f8d0 exited after QThreadStorage 1 destroyed
+Dez 07 02:04:02 mx dolphin[218081]: kf.kio.core.connection: Socket not connected QLocalSocket::PeerClosedError
+Dez 07 02:04:02 mx dolphin[218081]: kf.kio.core: An error occurred during write. The worker terminates now.
+Dez 07 02:04:02 mx dolphin[218081]: QThreadStorage: Thread 0x55feff7b58d0 exited after QThreadStorage 8 destroyed
+Dez 07 02:04:02 mx dolphin[218081]: QThreadStorage: Thread 0x55feff7b58d0 exited after QThreadStorage 2 destroyed
+Dez 07 02:04:02 mx dolphin[218081]: QThreadStorage: Thread 0x55feff7b58d0 exited after QThreadStorage 1 destroyed
+Dez 07 02:04:05 mx dolphin[218152]: kf.kio.core.connection: Socket not connected QLocalSocket::PeerClosedError
+Dez 07 02:04:05 mx dolphin[218152]: kf.kio.core: An error occurred during write. The worker terminates now.
+Dez 07 02:04:05 mx dolphin[218152]: QThreadStorage: Thread 0x55e26808a8d0 exited after QThreadStorage 8 destroyed
+Dez 07 02:04:05 mx dolphin[218152]: QThreadStorage: Thread 0x55e26808a8d0 exited after QThreadStorage 2 destroyed
+Dez 07 02:04:05 mx dolphin[218152]: QThreadStorage: Thread 0x55e26808a8d0 exited after QThreadStorage 1 destroyed
+Dez 07 02:04:07 mx systemd[2110]: Started app-vlc@864acf8cd7a54eae939f14b3144391c9.service - VLC Media Player - Medienwiedergabe.
+Dez 07 02:04:07 mx vlc[218191]: [000055e9079fe520] main libvlc: VLC wird mit dem Standard-Interface ausgeführt. Benutzen Sie 'cvlc', um VLC ohne Interface zu verwenden.
+Dez 07 02:04:08 mx dolphin[218176]: kf.kio.core.connection: Socket not connected QLocalSocket::PeerClosedError
+Dez 07 02:04:08 mx dolphin[218176]: kf.kio.core: An error occurred during write. The worker terminates now.
+Dez 07 02:04:08 mx dolphin[218176]: QThreadStorage: Thread 0x55d49fb748d0 exited after QThreadStorage 8 destroyed
+Dez 07 02:04:08 mx dolphin[218176]: QThreadStorage: Thread 0x55d49fb748d0 exited after QThreadStorage 2 destroyed
+Dez 07 02:04:08 mx dolphin[218176]: QThreadStorage: Thread 0x55d49fb748d0 exited after QThreadStorage 1 destroyed
+Dez 07 02:04:09 mx kded6[2486]: Registering ":1.801/StatusNotifierItem" to system tray
+Dez 07 02:04:09 mx kwin_wayland_wrapper[2290]: kf.windowsystem: static bool KX11Extras::mapViewport() may only be used on X11
+Dez 07 02:04:11 mx vlc[218191]: libva info: VA-API version 1.22.0
+Dez 07 02:04:11 mx vlc[218191]: libva info: User environment variable requested driver 'radeonsi'
+Dez 07 02:04:11 mx vlc[218191]: libva info: Trying to open /usr/lib/x86_64-linux-gnu/dri/radeonsi_drv_video.so
+Dez 07 02:04:11 mx vlc[218191]: libva info: Found init function __vaDriverInit_1_22
+Dez 07 02:04:11 mx vlc[218191]: libva info: va_openDriver() returns 0
+Dez 07 02:04:11 mx vlc[218191]: [00007f54d4c26690] avcodec decoder: Using Mesa Gallium driver 26.1.4-1~mx25ahs for AMD Radeon Vega 8 Graphics (radeonsi, raven, ACO, DRM 3.64, 7.3.3-1-liquorix-amd64) for hardware decoding
+Dez 07 02:04:12 mx vlc[218191]: [h264 @ 0x7f54d518ab80] get_buffer() failed
+Dez 07 02:04:12 mx vlc[218191]: [h264 @ 0x7f54d518ab80] thread_get_buffer() failed
+Dez 07 02:04:12 mx vlc[218191]: [h264 @ 0x7f54d518ab80] decode_slice_header error
+Dez 07 02:04:12 mx vlc[218191]: [h264 @ 0x7f54d518ab80] no frame!
+Dez 07 02:04:13 mx vlc[218191]: [h264 @ 0x7f54d4e63880] get_buffer() failed
+Dez 07 02:04:13 mx vlc[218191]: [h264 @ 0x7f54d4e63880] thread_get_buffer() failed
+Dez 07 02:04:13 mx vlc[218191]: [h264 @ 0x7f54d4e63880] decode_slice_header error
+Dez 07 02:04:13 mx vlc[218191]: [h264 @ 0x7f54d4e63880] no frame!
+Dez 07 02:04:15 mx vlc[218191]: [h264 @ 0x7f54d4f2d540] get_buffer() failed
+Dez 07 02:04:15 mx vlc[218191]: [h264 @ 0x7f54d4f2d540] thread_get_buffer() failed
+Dez 07 02:04:15 mx vlc[218191]: [h264 @ 0x7f54d4f2d540] decode_slice_header error
+Dez 07 02:04:15 mx vlc[218191]: [h264 @ 0x7f54d4f2d540] no frame!
+Dez 07 02:04:15 mx vlc[218191]: [h264 @ 0x7f54d4e63880] get_buffer() failed
+Dez 07 02:04:15 mx vlc[218191]: [h264 @ 0x7f54d4e63880] thread_get_buffer() failed
+Dez 07 02:04:15 mx vlc[218191]: [h264 @ 0x7f54d4e63880] decode_slice_header error
+Dez 07 02:04:15 mx vlc[218191]: [h264 @ 0x7f54d4e63880] no frame!
+Dez 07 02:04:16 mx vlc[218191]: [h264 @ 0x7f54d4f2d540] get_buffer() failed
+Dez 07 02:04:16 mx vlc[218191]: [h264 @ 0x7f54d4f2d540] thread_get_buffer() failed
+Dez 07 02:04:16 mx vlc[218191]: [h264 @ 0x7f54d4f2d540] decode_slice_header error
+Dez 07 02:04:16 mx vlc[218191]: [h264 @ 0x7f54d4f2d540] no frame!
+Dez 07 02:04:17 mx vlc[218191]: [h264 @ 0x7f54d50c0ec0] get_buffer() failed
+Dez 07 02:04:17 mx vlc[218191]: [h264 @ 0x7f54d50c0ec0] thread_get_buffer() failed
+Dez 07 02:04:17 mx vlc[218191]: [h264 @ 0x7f54d50c0ec0] decode_slice_header error
+Dez 07 02:04:17 mx vlc[218191]: [h264 @ 0x7f54d50c0ec0] no frame!
+Dez 07 02:04:18 mx vlc[218191]: [h264 @ 0x7f54d4d6dcc0] get_buffer() failed
+Dez 07 02:04:18 mx vlc[218191]: [h264 @ 0x7f54d4d6dcc0] thread_get_buffer() failed
+Dez 07 02:04:18 mx vlc[218191]: [h264 @ 0x7f54d4d6dcc0] decode_slice_header error
+Dez 07 02:04:18 mx vlc[218191]: [h264 @ 0x7f54d4d6dcc0] no frame!
+Dez 07 02:04:20 mx vlc[218191]: [h264 @ 0x7f54d50c0ec0] get_buffer() failed
+Dez 07 02:04:20 mx vlc[218191]: [h264 @ 0x7f54d50c0ec0] thread_get_buffer() failed
+Dez 07 02:04:20 mx vlc[218191]: [h264 @ 0x7f54d50c0ec0] decode_slice_header error
+Dez 07 02:04:20 mx vlc[218191]: [h264 @ 0x7f54d50c0ec0] no frame!
+Dez 07 02:04:22 mx vlc[218191]: [h264 @ 0x7f54d50c0ec0] get_buffer() failed
+Dez 07 02:04:22 mx vlc[218191]: [h264 @ 0x7f54d50c0ec0] thread_get_buffer() failed
+Dez 07 02:04:22 mx vlc[218191]: [h264 @ 0x7f54d50c0ec0] decode_slice_header error
+Dez 07 02:04:22 mx vlc[218191]: [h264 @ 0x7f54d50c0ec0] no frame!
+Dez 07 02:04:22 mx vlc[218191]: [h264 @ 0x7f54d518ab80] get_buffer() failed
+Dez 07 02:04:22 mx vlc[218191]: [h264 @ 0x7f54d518ab80] thread_get_buffer() failed
+Dez 07 02:04:22 mx vlc[218191]: [h264 @ 0x7f54d518ab80] decode_slice_header error
+Dez 07 02:04:22 mx vlc[218191]: [h264 @ 0x7f54d518ab80] no frame!
+Dez 07 02:04:22 mx kded6[2486]: Service  ":1.801" unregistered
+Dez 07 02:04:22 mx systemd[2110]: app-vlc@864acf8cd7a54eae939f14b3144391c9.service: Consumed 8.113s CPU time, 127.3M memory peak.
+Dez 07 02:04:26 mx dolphin[218313]: kf.kio.core.connection: Socket not connected QLocalSocket::PeerClosedError
+Dez 07 02:04:26 mx dolphin[218313]: kf.kio.core: An error occurred during write. The worker terminates now.
+Dez 07 02:04:26 mx dolphin[218313]: QThreadStorage: Thread 0x562dc84408d0 exited after QThreadStorage 8 destroyed
+Dez 07 02:04:26 mx dolphin[218313]: QThreadStorage: Thread 0x562dc84408d0 exited after QThreadStorage 2 destroyed
+Dez 07 02:04:26 mx dolphin[218313]: QThreadStorage: Thread 0x562dc84408d0 exited after QThreadStorage 1 destroyed
+Dez 07 02:04:33 mx dolphin[218334]: kf.kio.core.connection: Socket not connected QLocalSocket::PeerClosedError
+Dez 07 02:04:33 mx dolphin[218334]: kf.kio.core: An error occurred during write. The worker terminates now.
+Dez 07 02:04:33 mx dolphin[218334]: QThreadStorage: Thread 0x55d99a4928d0 exited after QThreadStorage 8 destroyed
+Dez 07 02:04:33 mx dolphin[218334]: QThreadStorage: Thread 0x55d99a4928d0 exited after QThreadStorage 2 destroyed
+Dez 07 02:04:33 mx dolphin[218334]: QThreadStorage: Thread 0x55d99a4928d0 exited after QThreadStorage 1 destroyed
+Dez 07 02:04:36 mx dolphin[218360]: kf.kio.core.connection: Socket not connected QLocalSocket::PeerClosedError
+Dez 07 02:04:36 mx dolphin[218360]: kf.kio.core: An error occurred during write. The worker terminates now.
+Dez 07 02:04:36 mx dolphin[218360]: QThreadStorage: Thread 0x56519d4cf8d0 exited after QThreadStorage 8 destroyed
+Dez 07 02:04:36 mx dolphin[218360]: QThreadStorage: Thread 0x56519d4cf8d0 exited after QThreadStorage 2 destroyed
+Dez 07 02:04:36 mx dolphin[218360]: QThreadStorage: Thread 0x56519d4cf8d0 exited after QThreadStorage 1 destroyed
+Dez 07 02:04:42 mx dolphin[218386]: kf.kio.core.connection: Socket not connected QLocalSocket::PeerClosedError
+Dez 07 02:04:42 mx dolphin[218386]: kf.kio.core: An error occurred during write. The worker terminates now.
+Dez 07 02:04:42 mx dolphin[218386]: QThreadStorage: Thread 0x556fbfa9b8d0 exited after QThreadStorage 8 destroyed
+Dez 07 02:04:42 mx dolphin[218386]: QThreadStorage: Thread 0x556fbfa9b8d0 exited after QThreadStorage 2 destroyed
+Dez 07 02:04:42 mx dolphin[218386]: QThreadStorage: Thread 0x556fbfa9b8d0 exited after QThreadStorage 1 destroyed
+Dez 07 02:04:43 mx dolphin[218450]: QThreadStorage: Thread 0x563348c348d0 exited after QThreadStorage 8 destroyed
+Dez 07 02:04:43 mx dolphin[218450]: QThreadStorage: Thread 0x563348c348d0 exited after QThreadStorage 2 destroyed
+Dez 07 02:04:43 mx dolphin[218450]: QThreadStorage: Thread 0x563348c348d0 exited after QThreadStorage 1 destroyed
+Dez 07 02:04:49 mx systemd[2110]: Started app-vlc@7aa148ad019540c3a13c11f0ad36f137.service - VLC Media Player - Medienwiedergabe.
+Dez 07 02:04:49 mx vlc[218590]: [0000558f83a64520] main libvlc: VLC wird mit dem Standard-Interface ausgeführt. Benutzen Sie 'cvlc', um VLC ohne Interface zu verwenden.
+Dez 07 02:04:49 mx kded6[2486]: Registering ":1.812/StatusNotifierItem" to system tray
+Dez 07 02:04:49 mx kwin_wayland_wrapper[2290]: kf.windowsystem: static bool KX11Extras::mapViewport() may only be used on X11
+Dez 07 02:04:50 mx vlc[218590]: libva info: VA-API version 1.22.0
+Dez 07 02:04:50 mx vlc[218590]: libva info: User environment variable requested driver 'radeonsi'
+Dez 07 02:04:50 mx vlc[218590]: libva info: Trying to open /usr/lib/x86_64-linux-gnu/dri/radeonsi_drv_video.so
+Dez 07 02:04:50 mx vlc[218590]: libva info: Found init function __vaDriverInit_1_22
+Dez 07 02:04:50 mx vlc[218590]: libva info: va_openDriver() returns 0
+Dez 07 02:04:50 mx vlc[218590]: [00007f4724c121c0] avcodec decoder: Using Mesa Gallium driver 26.1.4-1~mx25ahs for AMD Radeon Vega 8 Graphics (radeonsi, raven, ACO, DRM 3.64, 7.3.3-1-liquorix-amd64) for hardware decoding
+Dez 07 02:04:55 mx vlc[203392]: uint DBusMenuExporterDBus::GetLayout(int, int, const QStringList&, DBusMenuLayoutItem&): Condition failed: menu
+Dez 07 02:04:55 mx vlc[203392]: uint DBusMenuExporterDBus::GetLayout(int, int, const QStringList&, DBusMenuLayoutItem&): Condition failed: menu
+Dez 07 02:04:55 mx vlc[203392]: libva info: VA-API version 1.22.0
+Dez 07 02:04:55 mx vlc[203392]: libva info: User environment variable requested driver 'radeonsi'
+Dez 07 02:04:55 mx vlc[203392]: libva info: Trying to open /usr/lib/x86_64-linux-gnu/dri/radeonsi_drv_video.so
+Dez 07 02:04:55 mx vlc[203392]: libva info: Found init function __vaDriverInit_1_22
+Dez 07 02:04:55 mx vlc[203392]: libva info: va_openDriver() returns 0
+Dez 07 02:04:56 mx vlc[203392]: [00007f37c0c0b0b0] avcodec decoder: Using Mesa Gallium driver 26.1.4-1~mx25ahs for AMD Radeon Vega 8 Graphics (radeonsi, raven, ACO, DRM 3.64, 7.3.3-1-liquorix-amd64) for hardware decoding
+Dez 07 02:05:01 mx plasmashell[2531]: QQmlVMEMetaObject: Internal error - attempted to evaluate a function in an invalid context
+Dez 07 02:05:01 mx plasmashell[2531]: file:///usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml:241: TypeError: Property 'modelIndex' of object Task_QMLTYPE_240(0x55f14da02c30) is not a function
+Dez 07 02:05:01 mx plasmashell[2531]: QQmlVMEMetaObject: Internal error - attempted to evaluate a function in an invalid context
+Dez 07 02:05:01 mx plasmashell[2531]: file:///usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml:241: TypeError: Property 'modelIndex' of object Task_QMLTYPE_240(0x55f14edc75f0) is not a function
+Dez 07 02:05:03 mx vlc[203392]: [h264 @ 0x7f37c1171d40] get_buffer() failed
+Dez 07 02:05:03 mx vlc[203392]: [h264 @ 0x7f37c1171d40] thread_get_buffer() failed
+Dez 07 02:05:03 mx vlc[203392]: [h264 @ 0x7f37c1171d40] decode_slice_header error
+Dez 07 02:05:03 mx vlc[203392]: [h264 @ 0x7f37c1171d40] no frame!
+Dez 07 02:05:05 mx vlc[203392]: [h264 @ 0x7f37c0c1f700] get_buffer() failed
+Dez 07 02:05:05 mx vlc[203392]: [h264 @ 0x7f37c0c1f700] thread_get_buffer() failed
+Dez 07 02:05:05 mx vlc[203392]: [h264 @ 0x7f37c0c1f700] decode_slice_header error
+Dez 07 02:05:05 mx vlc[203392]: [h264 @ 0x7f37c0c1f700] no frame!
+Dez 07 02:05:06 mx vlc[203392]: [h264 @ 0x7f37c0fdee00] get_buffer() failed
+Dez 07 02:05:06 mx vlc[203392]: [h264 @ 0x7f37c0fdee00] thread_get_buffer() failed
+Dez 07 02:05:06 mx vlc[203392]: [h264 @ 0x7f37c0fdee00] decode_slice_header error
+Dez 07 02:05:06 mx vlc[203392]: [h264 @ 0x7f37c0fdee00] no frame!
+Dez 07 02:05:07 mx vlc[203392]: [h264 @ 0x7f37c0fdee00] get_buffer() failed
+Dez 07 02:05:07 mx vlc[203392]: [h264 @ 0x7f37c0fdee00] thread_get_buffer() failed
+Dez 07 02:05:07 mx vlc[203392]: [h264 @ 0x7f37c0fdee00] decode_slice_header error
+Dez 07 02:05:07 mx vlc[203392]: [h264 @ 0x7f37c0fdee00] no frame!
+Dez 07 02:05:08 mx vlc[203392]: [h264 @ 0x7f37c123ba40] get_buffer() failed
+Dez 07 02:05:08 mx vlc[203392]: [h264 @ 0x7f37c123ba40] thread_get_buffer() failed
+Dez 07 02:05:08 mx vlc[203392]: [h264 @ 0x7f37c123ba40] decode_slice_header error
+Dez 07 02:05:08 mx vlc[203392]: [h264 @ 0x7f37c123ba40] no frame!
+Dez 07 02:05:09 mx vlc[203392]: [h264 @ 0x7f37c0fdee00] get_buffer() failed
+Dez 07 02:05:09 mx vlc[203392]: [h264 @ 0x7f37c0fdee00] thread_get_buffer() failed
+Dez 07 02:05:09 mx vlc[203392]: [h264 @ 0x7f37c0fdee00] decode_slice_header error
+Dez 07 02:05:09 mx vlc[203392]: [h264 @ 0x7f37c0fdee00] no frame!
+Dez 07 02:05:09 mx vlc[203392]: [h264 @ 0x7f37c0c1f700] get_buffer() failed
+Dez 07 02:05:09 mx vlc[203392]: [h264 @ 0x7f37c0c1f700] thread_get_buffer() failed
+Dez 07 02:05:09 mx vlc[203392]: [h264 @ 0x7f37c0c1f700] decode_slice_header error
+Dez 07 02:05:09 mx vlc[203392]: [h264 @ 0x7f37c0c1f700] no frame!
+Dez 07 02:05:12 mx vlc[203392]: [h264 @ 0x7f37c0fdee00] get_buffer() failed
+Dez 07 02:05:12 mx vlc[203392]: [h264 @ 0x7f37c0fdee00] thread_get_buffer() failed
+Dez 07 02:05:12 mx vlc[203392]: [h264 @ 0x7f37c0fdee00] decode_slice_header error
+Dez 07 02:05:12 mx vlc[203392]: [h264 @ 0x7f37c0fdee00] no frame!
+Dez 07 02:05:12 mx vlc[203392]: [h264 @ 0x7f37c10a8380] get_buffer() failed
+Dez 07 02:05:12 mx vlc[203392]: [h264 @ 0x7f37c10a8380] thread_get_buffer() failed
+Dez 07 02:05:12 mx vlc[203392]: [h264 @ 0x7f37c10a8380] decode_slice_header error
+Dez 07 02:05:12 mx vlc[203392]: [h264 @ 0x7f37c10a8380] no frame!
+Dez 07 02:05:12 mx kded6[2486]: Service  ":1.712" unregistered
+Dez 07 02:05:13 mx systemd[2110]: app-vlc@f37a0a4a128741c8bbde5e1a6688672c.service: Consumed 15.459s CPU time, 82.3M memory peak, 41.7M memory swap peak.
+Dez 07 02:05:13 mx vlc[218590]: [h264 @ 0x7f4724d6dcc0] get_buffer() failed
+Dez 07 02:05:13 mx vlc[218590]: [h264 @ 0x7f4724d6dcc0] thread_get_buffer() failed
+Dez 07 02:05:13 mx vlc[218590]: [h264 @ 0x7f4724d6dcc0] decode_slice_header error
+Dez 07 02:05:13 mx vlc[218590]: [h264 @ 0x7f4724d6dcc0] no frame!
+Dez 07 02:05:14 mx vlc[218590]: uint DBusMenuExporterDBus::GetLayout(int, int, const QStringList&, DBusMenuLayoutItem&): Condition failed: menu
+Dez 07 02:05:14 mx vlc[218590]: uint DBusMenuExporterDBus::GetLayout(int, int, const QStringList&, DBusMenuLayoutItem&): Condition failed: menu
+Dez 07 02:05:14 mx kded6[2486]: Service  ":1.812" unregistered
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance60655 at :1.374 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance61018 at :1.379 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance61018 at :1.379 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance66715 at :1.385 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance66715 at :1.385 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance68618 at :1.391 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance68618 at :1.391 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance71021 at :1.397 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance71021 at :1.397 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance72224 at :1.405 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance72224 at :1.405 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance72437 at :1.411 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance72437 at :1.411 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance74209 at :1.427 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance74209 at :1.427 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance85266 at :1.473 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance85266 at :1.473 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc at :1.244 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.firefox.instance_1_68 at :1.68 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.plasma-browser-integration at :1.69 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.chromium.instance110964 at :1.657 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.chromium.instance110964 at :1.657 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.chromium.instance121435 at :1.663 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.chromium.instance121435 at :1.663 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.chromium.instance138115 at :1.671 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.chromium.instance138115 at :1.671 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.plasma-browser-integration at :1.669 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.firefox.instance_1_668 at :1.668 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc at :1.702 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc at :1.702 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc at :1.710 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance203891 at :1.715 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance203891 at :1.715 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance204654 at :1.724 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance204654 at :1.724 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance205591 at :1.730 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance205591 at :1.730 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance210622 at :1.734 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance210622 at :1.734 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance213128 at :1.740 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance213128 at :1.740 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance213249 at :1.746 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance213249 at :1.746 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance213394 at :1.752 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance213394 at :1.752 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance214651 at :1.758 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance214651 at :1.758 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance215688 at :1.765 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance215688 at :1.765 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance216463 at :1.771 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance216463 at :1.771 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance216631 at :1.778 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance216631 at :1.778 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance217833 at :1.786 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance217833 at :1.786 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance217966 at :1.792 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance217966 at :1.792 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance218191 at :1.799 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance218191 at :1.799 disappear
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc.instance218590 at :1.810 found
+Dez 07 02:05:14 mx mpris-proxy[2148]: player org.mpris.MediaPlayer2.vlc at :1.710 disappear
+Dez 07 02:05:14 mx systemd[2110]: app-vlc@7aa148ad019540c3a13c11f0ad36f137.service: Consumed 4.953s CPU time, 107.8M memory peak.
+Dez 07 02:05:16 mx xdg-document-portal[2308]: removing transfer 2918020132535233545 for dead peer :1.66
+Dez 07 02:05:16 mx xdg-document-portal[2308]: removing transfer 5071634953739722803 for dead peer :1.66
+Dez 07 02:05:16 mx xdg-document-portal[2308]: removing transfer 10410499106252703488 for dead peer :1.66
+Dez 07 02:05:16 mx xdg-document-portal[2308]: removing transfer 674352871591060602 for dead peer :1.66
+Dez 07 02:05:16 mx xdg-document-portal[2308]: removing transfer 10356499354518990127 for dead peer :1.66
+Dez 07 02:05:16 mx xdg-document-portal[2308]: removing transfer 12227810976086344014 for dead peer :1.66
+Dez 07 02:05:16 mx xdg-document-portal[2308]: removing transfer 7087778361321818075 for dead peer :1.66
+Dez 07 02:05:16 mx systemd[2110]: app-org.kde.dolphin@abc06daab9f5483b9f9297a1960bdcc6.service: Consumed 27min 16.501s CPU time, 3.8G memory peak, 177.1M memory swap peak.
+Dez 07 02:06:38 mx plasmashell[2531]: QQmlVMEMetaObject: Internal error - attempted to evaluate a function in an invalid context
+Dez 07 02:06:38 mx plasmashell[2531]: file:///usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml:241: TypeError: Property 'modelIndex' of object Task_QMLTYPE_240(0x55f14bd5c690) is not a function
+Dez 07 02:07:50 mx wireplumber[2154]: wp-event-dispatcher: <WpAsyncEventHook:0x55d5012082e0> failed: <WpSiStandardLink:0x55d501555a00> link failed: some node was destroyed before the link was created
+Dez 07 02:07:55 mx systemd[2110]: Started app-org.kde.dolphin@4461ae5850304d01884861d57cb451c6.service - Dolphin - Dateiverwaltung.
+Dez 07 02:08:00 mx ibus-ui-gtk3[2345]: Create input context failed: Vorgang wurde abgebrochen.
+Dez 07 02:08:00 mx dolphin[219459]: [mov,mp4,m4a,3gp,3g2,mj2 @ 0x55a798f62a80] moov atom not found
+Dez 07 02:08:00 mx dolphin[219459]: [mov,mp4,m4a,3gp,3g2,mj2 @ 0x55a798f62a80] moov atom not found
+Dez 07 02:08:00 mx dolphin[219459]: [mov,mp4,m4a,3gp,3g2,mj2 @ 0x55a798f62a80] moov atom not found
+Dez 07 02:08:00 mx dolphin[219459]: [mov,mp4,m4a,3gp,3g2,mj2 @ 0x55a798f62a80] moov atom not found
+Dez 07 02:08:01 mx ibus-ui-gtk3[2345]: Create input context failed: Vorgang wurde abgebrochen.
+Dez 07 02:08:02 mx dolphin[219459]: [mov,mp4,m4a,3gp,3g2,mj2 @ 0x55a798f62a80] moov atom not found
+Dez 07 02:08:02 mx dolphin[219459]: [mov,mp4,m4a,3gp,3g2,mj2 @ 0x55a798f62a80] moov atom not found
+Dez 07 02:08:03 mx wireplumber[2154]: wp-event-dispatcher: <WpAsyncEventHook:0x55d5012082e0> failed: <WpSiStandardLink:0x55d50124fe10> link failed: 1 of 1 PipeWire links failed to activate
+Dez 07 02:08:04 mx dolphin[219459]: kf.kio.core.connection: Socket not connected QLocalSocket::PeerClosedError
+Dez 07 02:08:04 mx dolphin[219459]: kf.kio.core: An error occurred during write. The worker terminates now.
+Dez 07 02:08:04 mx dolphin[219459]: QThreadStorage: Thread 0x55a7988748d0 exited after QThreadStorage 8 destroyed
+Dez 07 02:08:04 mx dolphin[219459]: QThreadStorage: Thread 0x55a7988748d0 exited after QThreadStorage 2 destroyed
+Dez 07 02:08:04 mx dolphin[219459]: QThreadStorage: Thread 0x55a7988748d0 exited after QThreadStorage 1 destroyed
+Dez 07 02:08:09 mx ibus-ui-gtk3[2345]: Create input context failed: Vorgang wurde abgebrochen.
+Dez 07 02:08:11 mx dolphin[219489]: kf.kio.core.connection: Socket not connected QLocalSocket::PeerClosedError
+Dez 07 02:08:11 mx dolphin[219489]: kf.kio.core: An error occurred during write. The worker terminates now.
+Dez 07 02:08:11 mx dolphin[219489]: QThreadStorage: Thread 0x55cceab138d0 exited after QThreadStorage 8 destroyed
+Dez 07 02:08:11 mx dolphin[219489]: QThreadStorage: Thread 0x55cceab138d0 exited after QThreadStorage 2 destroyed
+Dez 07 02:08:11 mx dolphin[219489]: QThreadStorage: Thread 0x55cceab138d0 exited after QThreadStorage 1 destroyed
+Dez 07 02:08:19 mx dolphin[219534]: kf.kio.core.connection: Socket not connected QLocalSocket::PeerClosedError
+Dez 07 02:08:19 mx dolphin[219534]: kf.kio.core: An error occurred during write. The worker terminates now.
+Dez 07 02:08:19 mx dolphin[219534]: QThreadStorage: Thread 0x55fc084bd8d0 exited after QThreadStorage 8 destroyed
+Dez 07 02:08:19 mx dolphin[219534]: QThreadStorage: Thread 0x55fc084bd8d0 exited after QThreadStorage 2 destroyed
+Dez 07 02:08:19 mx dolphin[219534]: QThreadStorage: Thread 0x55fc084bd8d0 exited after QThreadStorage 1 destroyed
+Dez 07 02:08:19 mx dolphin[219562]: kf.kio.core.connection: Socket not connected QLocalSocket::PeerClosedError
+Dez 07 02:08:19 mx dolphin[219562]: kf.kio.core: An error occurred during write. The worker terminates now.
+Dez 07 02:08:19 mx dolphin[219562]: QThreadStorage: Thread 0x5563213058d0 exited after QThreadStorage 8 destroyed
+Dez 07 02:08:19 mx dolphin[219562]: QThreadStorage: Thread 0x5563213058d0 exited after QThreadStorage 2 destroyed
+Dez 07 02:08:19 mx dolphin[219562]: QThreadStorage: Thread 0x5563213058d0 exited after QThreadStorage 1 destroyed
+Dez 07 02:08:25 mx ibus-ui-gtk3[2345]: Create input context failed: Vorgang wurde abgebrochen.
+Dez 07 02:08:28 mx dolphin[219416]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Downloads/contextra-loesungskonzept.md") to QUrl("file:///home/freddy/Projekte/contextra/docs/contextra-loesungskonzept.md") mode= 436
+Dez 07 02:08:28 mx dolphin[219416]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Downloads/Contextra – Schwachstellen-Inventar (verifiziert).md") to QUrl("file:///home/freddy/Projekte/contextra/docs/Contextra – Schwachstellen-Inventar (verifiziert).md") mode= 436
+Dez 07 02:08:34 mx dolphin[219580]: kf.kio.core.connection: Socket not connected QLocalSocket::PeerClosedError
+Dez 07 02:08:34 mx dolphin[219580]: kf.kio.core: An error occurred during write. The worker terminates now.
+Dez 07 02:08:34 mx dolphin[219580]: QThreadStorage: Thread 0x55abc4b598d0 exited after QThreadStorage 8 destroyed
+Dez 07 02:08:34 mx dolphin[219580]: QThreadStorage: Thread 0x55abc4b598d0 exited after QThreadStorage 2 destroyed
+Dez 07 02:08:34 mx dolphin[219580]: QThreadStorage: Thread 0x55abc4b598d0 exited after QThreadStorage 1 destroyed
+Dez 07 02:16:44 mx ollama[2142]: time=2026-12-07T02:16:44.900+01:00 level=INFO source=model_recommendations.go:177 msg="model recommendations cache sleep scheduled" wait=4h1m2.503866094s consecutive_failures=0
+Dez 07 02:21:55 mx xdg-desktop-portal-kde[2825]: xdp-kde-settings: Key  "font"  doesn't exist
+Dez 07 02:21:55 mx xdg-desktop-portal-kde[2825]: xdp-kde-settings: Key  "font"  doesn't exist
+Dez 07 02:23:25 mx xdg-desktop-portal-kde[2825]: xdp-kde-settings: Key  "font"  doesn't exist
+Dez 07 02:23:25 mx xdg-desktop-portal-kde[2825]: xdp-kde-settings: Key  "font"  doesn't exist
+Dez 07 02:37:25 mx kwin_wayland_wrapper[2290]: kwin_libinput: Libinput: event7  - ELECOM ELECOM TrackBall Mouse: client bug: event processing lagging behind by 27ms, your system is too slow

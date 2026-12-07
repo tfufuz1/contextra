@@ -1,7 +1,7 @@
 # PLAN — `contextra-store`
 
-> Rev. 9 · Stand 2026-12-05 · HEAD `ad9f3cd99` · Ring 1/B
-> Norm: `docs/SPEC.md` §6 (§6.9 Commit- und Sichtbarkeitsmodell), `D-66`, `D-67`, `D-69`, `D-76`, `D-77`.
+> Rev. 10 · Stand 2026-12-07 · HEAD `55e121e26` · Ring 1/B
+> Norm: `docs/SPEC.md` §6 (§6.9 Commit- und Sichtbarkeitsmodell), `D-66`, `D-67`, `D-69`, `D-76`, `D-77`, `D-79`…`D-87`.
 > Alte Fassung mit Befund-Details (`S-12`…`S-24`) und Messhistorie: `git show ad9f3cd99:crates/contextra-store/PLAN.md`.
 
 ## Auftrag
@@ -12,11 +12,11 @@ Der Store ist der einzige Eigentümer der Zeit und der Dauerhaftigkeit. Er vergi
 
 | Modul | Verantwortung | Paket |
 | --- | --- | --- |
-| `wal/` | Batch-Frame `MFW4`: Ops `PutRecord`, `PutVector`, `Retire`, `PutManifest`, `KvPut`, `KvDelete`; ein Frame = eine `CommitSeq` = ein `fsync`; Group-Commit bleibt | `V3` |
-| `lsm/ops/write.rs` | `prepare → append → apply → publish`; `assign_commit_sequences` je Batch statt je Op (`write.rs:597-598`) | `V1`/`V3` |
-| `txn/` (aus `mvcc`) | `TxBuffer` (`Bytes`), Pin-Register und Watermark für Compaction-GC, Konfliktprüfung (First-Committer-Wins; SSI nur nach `PA-24`) | `V3` |
-| `sync.rs` (aus `sync`) | `parking_lot` / `cfg(contextra_loom)`-Fassade, Lock-Ränge `100…960` | `V3` |
-| `time_index` | Zeit→`CommitSeq`-Index für `as_of` und TTL (`D-66`) | `V1` |
+| `wal/` | Batch-Frame `MFW5` (Klartext + AEAD-verkettet, `commit_unix_ms`, `(tenant, col_id)` je Op, Streaming-Replay, 3-Wege-Tail-Klassifikation `Torn`/`Ambiguous`/`Corrupt`): ein Frame = eine `CommitSeq` = ein `fsync` im Store-eigenen WAL-Writer-Aktor (`D-80`, `D-81`) | `V3` |
+| `lsm/ops/write.rs` | Zweistufige Pipeline WAL-Writer-Aktor (FCW, `CommitSeq`, `ChunkSlot`) → Applier-Task über Ring-0-Port `CommitApplier` (`D-80`, `D-86`) | `V1`/`V3` |
+| `txn/` (aus `mvcc`) | `TxBuffer` (`Bytes`), gelocktes `SnapshotRegistry::pin_current`/`gc_horizon` (Loom L1, `D-79`), Dokument-Manifest-FCW (SSI entfällt per `D-83`) | `V3` |
+| `sync.rs` (aus `sync`) | `parking_lot` / `cfg(contextra_loom)`-Fassade, Lock-Ränge ohne `COMMIT_MUTEX`/`WAL_TRUNCATE`/`WAL_HMAC`/`DOCUMENT_INTENT`/`OBSERVER_REGISTRY` (`D-80`, `D-82`) | `V3` |
+| `time_index` | Monotones `commit_unix_ms` → `CommitSeq`-Index für `as_of` und TTL (`D-66`, `D-87`) | `V1`/`V3` |
 | `manifest/` | Eintrag = {SSTs, Vektor-, Text-Segmente, Sichtbarkeitstabelle, optional HNSW-Snapshot, `applied_seq`} | `V4` |
 | `checkpoint/` (aus `checkpoint`) | Hardlink-Klon der Dateien eines Manifest-Eintrags, Metadaten, Orphan-Register, Guards; unterliegt `erase`, `LegalHold` blockiert | `V4` |
 | `erasure/` | Löschkern, `StoreGate`, Journal | bestehend |
@@ -40,7 +40,7 @@ Reihenfolge nach `D-76`: bis zum Pilot nur `V1`/`V3`-Anteile und Korrektheit; Le
 | ID | Inhalt | Gate |
 | --- | --- | --- |
 | `V1-ST` | `CommitSeq` je Batch ausgeben; `snapshot_seq()`; Zeit→Seq-Index | T-1, T-15 |
-| `V3-ST` | `MFW4` als Batch-Frame (ersetzt `WP-W1`-Rest: `WalOp` mit `Bytes` `S-19`, Observer-Klon nur bei `has_observers()` `S-13`, `secure_fs` über `StoreIo` `S-18`); `mvcc` → `txn/`, `sync` → `sync.rs`; Migration löscht Intent-Keys | B-1, T-6, Golden `MFW4`, Kompatibilität `MFW2`/`MFW3` lesen |
+| `V3-ST` | `MFW5` als Batch-Frame (Klartext+AEAD, Streaming-Replay, 3-Wege-Tail-Klassifikation, `WalCheckpoint.retired_hwm_seq`); WAL-Writer-Aktor → Applier-Task (`CommitApplier`); Rückbau `WalObserver`, SSI, `commit_mutex`/`LeaderCancelGuard`/`truncate_epoch`/`prepare_batch`; `mvcc` → `txn/`, `sync` → `sync.rs`; `secure_fs` über `StoreIo` | B-1, T-6, Loom L2/L3, Golden `MFW5`, Kompatibilität `MFW2`/`MFW3`/`MFW4` lesen |
 | `WP-T2` | Cancel-Safety-Rest; `forget_range` statt `forget_from` (`S-12`, Härtung); **erledigt `WP-2` (`BX-03`):** `truncate_epoch` weist veraltete `PreparedBatch` nach `truncate()` ab, `offset > previous_size` abgewiesen, `proof_concurrent_flush_and_truncate_no_panic` mit fsync-Probe-Timeout und Recovery-Präfix-Prüfung | `stress__store` 3× grün |
 | `WP-N9` | ≈ 80 × `let _ =` klassifizieren (`S-16`) | Lint `deny`, 0 unbegründet |
 | `WP-L1r` | Spawn-Ausnahmen 2 → 0 (`S-14`) | `no_untracked_spawn` ohne `ALLOWED` |
@@ -58,13 +58,13 @@ Reihenfolge nach `D-76`: bis zum Pilot nur `V1`/`V3`-Anteile und Korrektheit; Le
 
 ## Aufgenommen (`D-77`)
 
-- **Aus `contextra-mvcc`:** `WP-04` (`ReadSet::record_prefix`) und `WP-06` (SSI `O(R·log K)`) gelten nur, wenn SSI nach `PA-24` bleibt. `WP-05` (`try_register`-Audit, `PinGuard`) gilt immer und wird Teil von `txn/pins.rs`. Erratum `E-45` (Per-Key-Historie) bleibt die Norm für SSI.
+- **Aus `contextra-mvcc`:** `PA-24` ist entschieden (`D-83`): SSI (`ssi.rs`, `committed.rs`, `ReadSet`, `WP-04`, `WP-06`) entfällt in `V3` zugunsten von Dokument-Manifest-FCW. `WP-05` (`try_register`-Audit, gelocktes `pin_current`/`PinGuard`, `D-79`) gilt immer und wird Teil von `txn/pins.rs`.
 - **Aus `contextra-sync`:** `try_read`/`try_write`-Parität; Nightly-Loom-Gate mit `RUSTFLAGS=--cfg contextra_loom` (`E-44`).
 - **Aus `contextra-checkpoint`:** `WP-04` Hardlink-Cloner und Restore-Vertrag, `WP-P0` Panic-Fläche 79 → 0, `WP-11` Bench-Validität, Orphan-Pfad in Tests aus `TempDir`. Entfällt: `WP-06` `CheckpointTxAllocator`, `WP-05` Index-Rebuild.
 
 ## Rückbau
 
-`forget_from`, Intent-Keys und ihre Recovery-Pfade, `CheckpointTxAllocator`, Sequenz je Op, `secure_fs`-Re-Export von `tokio::fs`.
+`forget_from`, SSI (`ssi.rs`, `committed.rs`, `ReadSet`), `WalObserver`/`ObserverRegistry`, `commit_mutex`/`LeaderCancelGuard`/`truncate_epoch`/`prepare_batch`, leeres Feature `encryption-at-rest`, Intent-Keys und ihre Recovery-Pfade, `CheckpointTxAllocator`, Sequenz je Op, `secure_fs`-Re-Export von `tokio::fs`.
 
 ## Nicht-Ziele
 

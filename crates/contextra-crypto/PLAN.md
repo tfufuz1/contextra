@@ -1,7 +1,7 @@
 # PLAN — `contextra-crypto`
 
-> Rev. 9 · Stand 2026-12-05 · HEAD `ad9f3cd99` · Ring 0/A · bleibt eigenes Crate (`D-77`: Schlüsselgrenze, Golden-Vektoren)
-> Norm: `docs/SPEC.md` §6.3, §6.8; `D-06`, `D-63`, `D-67`.
+> Rev. 10 · Stand 2026-12-07 · HEAD `55e121e26` · Ring 0/A · bleibt eigenes Crate (`D-77`: Schlüsselgrenze, Golden-Vektoren)
+> Norm: `docs/SPEC.md` §6.3, §6.8; `D-06`, `D-63`, `D-67`, `D-81`.
 > Alte Fassung (Befunde `S-*`/`A-*`/`H-*`, Modul-Soll, Golden-Vektoren §5.3, Schrittfolgen `CR-01`…`CR-09`): `git show ad9f3cd99:crates/contextra-crypto/PLAN.md`. **Golden-Vektoren sind normativ.** Bei Arbeit an `CR-02`, `CR-07` oder `CR-08` §5 dort lesen.
 
 ## Auftrag
@@ -22,11 +22,11 @@ Das Crate besitzt jedes kryptographische Byte-Layout: WAL-MAC, Block-AAD und Sch
 - `DEC-11` Keine Features.
 - `DEC-12` Loom ist nicht anwendbar.
 
-**Rev. 9 (`D-67`):** Der MAC läuft je Batch-Frame (`MFW4`), nicht je Op. Es gibt einen `WalMacKey` je Batch, und die Kette verknüpft Frames.
+**Rev. 10 (`D-81`):** Verschlüsselte `MFW5`-Segmente nutzen AES-256-GCM-SIV je Batch-Frame mit `nonce = boot_random[8 B] ‖ frame_counter_u32le[4 B]` und `aad = seg_id:u32le ‖ frame_offset:u64le ‖ prev_tag:[u8; 16]` (kein doppelter HMAC-SHA256-Pass); `MFW3` bleibt Read-Only-Legacy.
 
 ## Formate (Kurzform)
 
-- **WAL-MAC:** Domain `contextra-wal-v1`. Schlüssel per HKDF-Expand, info `contextra-hmac-sha256-key`.
+- **`MFW5`-Frame-AEAD:** Schlüssel per HKDF-Expand (`contextra-wal-aead-v5`), `nonce[12] ‖ ct ‖ tag[16]`, AAD-Verkettung über `prev_tag` + Manifest-`anchor_tag`/`retired_hwm_seq` (`CR-07`). Legacy-`MFW3`: Domain `contextra-wal-v1`.
 - **Dateischlüssel:** info `contextra-file-key-v1:` ‖ u32le(len) ‖ file_id.
 - **Block-AAD V5:** `ctx-sst-block-v5` ‖ u32le(len) ‖ file_id ‖ u64le(offset). Frame = `nonce[12] ‖ ct ‖ tag[16]`.
 - **`CKH1`** (94 B): Magic, `kdf_id`, Argon2id `m_kib`/`t`/`p`, Salt 16, Nonce 12, `wrapped_dek` 48 (AES-256-GCM-SIV, AAD = Bytes 0..30), CRC-32 über 0..90.

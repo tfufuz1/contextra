@@ -1,13 +1,13 @@
 {
   "pid": 25,
-  "updated_at": "2026-12-07T01:36:20+00:00",
-  "epoch": 1796607380.34,
-  "step_idx": 5,
-  "step_name": "bench__bench__competitive_kv",
-  "status": "RUNNING",
-  "final": false,
+  "updated_at": "2026-12-07T01:39:15+00:00",
+  "epoch": 1796607555.291,
+  "step_idx": 6,
+  "step_name": "final",
+  "status": "FINISHED",
+  "final": true,
   "stop_reason": "",
-  "mem_available_mb": 1581.0,
-  "swap_used_mb": 7041.7,
+  "mem_available_mb": 2787.8,
+  "swap_used_mb": 7310.9,
   "psi_memory": null
 }

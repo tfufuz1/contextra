@@ -1,0 +1,500 @@
+Dez 07 02:05:16 mx systemd[2110]: app-org.kde.dolphin@abc06daab9f5483b9f9297a1960bdcc6.service: Consumed 27min 16.501s CPU time, 3.8G memory peak, 177.1M memory swap peak.
+Dez 07 02:05:14 mx systemd[2110]: app-vlc@7aa148ad019540c3a13c11f0ad36f137.service: Consumed 4.953s CPU time, 107.8M memory peak.
+Dez 07 02:05:13 mx systemd[2110]: app-vlc@f37a0a4a128741c8bbde5e1a6688672c.service: Consumed 15.459s CPU time, 82.3M memory peak, 41.7M memory swap peak.
+Dez 07 02:04:22 mx systemd[2110]: app-vlc@864acf8cd7a54eae939f14b3144391c9.service: Consumed 8.113s CPU time, 127.3M memory peak.
+Dez 07 02:03:59 mx systemd[2110]: app-vlc@a2ee743527364b8e8b44b9952481e79f.service: Consumed 6.798s CPU time, 62M memory peak.
+Dez 07 02:03:41 mx systemd[2110]: app-vlc@befb2a85a6e3406e8890ad3bf3897b43.service: Consumed 5.584s CPU time, 75.3M memory peak.
+Dez 07 02:03:09 mx systemd[2110]: app-vlc@a28412b90ac6458aae00af8baa01eaff.service: Consumed 28.523s CPU time, 395.4M memory peak.
+Dez 07 02:02:16 mx systemd[2110]: app-vlc@bcc64c4d4a0b49998fccce2c148cd526.service: Consumed 3.376s CPU time, 76.5M memory peak.
+Dez 07 02:02:04 mx systemd[2110]: app-vlc@757b3ef623f642019d98aa1c38592d12.service: Consumed 26.147s CPU time, 116.3M memory peak.
+Dez 07 02:00:25 mx systemd[2110]: app-vlc@eb89e1650b7c46dfae0fed4324b18acb.service: Consumed 3.800s CPU time, 106.1M memory peak.
+Dez 07 02:00:10 mx systemd[2110]: app-vlc@b78ac687d65a4c068e6b68a44c70d152.service: Consumed 6.115s CPU time, 138.1M memory peak.
+Dez 07 01:59:46 mx systemd[2110]: app-vlc@5d55ef1ad426444698893a9820951e70.service: Consumed 10.315s CPU time, 120.2M memory peak.
+Dez 07 01:59:21 mx systemd[2110]: app-vlc@c2060ecf2cce4ce0860885949ab60c81.service: Consumed 3.304s CPU time, 64.4M memory peak.
+Dez 07 01:59:05 mx systemd[2110]: app-vlc@c5d2b7947a0a4c659d47d631cfece84c.service: Consumed 34.815s CPU time, 234.9M memory peak.
+Dez 07 01:58:15 mx systemd[2110]: app-vlc@f3fdbf597bd14edcb6cbe4ffdd949e02.service: Consumed 18.858s CPU time, 104.9M memory peak.
+Dez 07 01:57:20 mx systemd[2110]: app-vlc@427df8a4a7c3461b9ce28c46fd5e0a56.service: Consumed 1.669s CPU time, 63.6M memory peak.
+Dez 07 01:57:08 mx systemd[2110]: app-vlc@1322cc45b7604b22be6419ce580a94a4.service: Consumed 11.355s CPU time, 126.3M memory peak.
+Dez 07 01:56:01 mx systemd[2110]: app-vlc@f280cc4d057c439582dedb157a2cc1f7.service: Consumed 7.344s CPU time, 139.5M memory peak.
+Dez 07 01:12:34 mx systemd[2110]: app-flatpak-org.jdownloader.JDownloader-2097393104.scope: Consumed 1min 31.738s CPU time, 405.4M memory peak, 120K memory swap peak.
+Dez 07 01:12:22 mx systemd[2110]: app-chromium@241dabf3ad2f463787e7b7e7aea5bd44.service: Consumed 5min 41.213s CPU time, 909.9M memory peak, 2.4M memory swap peak.
+Dez 07 01:12:22 mx systemd[2110]: app-org.chromium.Chromium-138115.scope: Consumed 1min 6.918s CPU time, 204.5M memory peak.
+Dez 07 00:43:46 mx systemd[2110]: app-flatpak-org.jdownloader.JDownloader-3480708646.scope: Consumed 41min 35.498s CPU time, 3.1G memory peak, 287.2M memory swap peak.
+Dez 07 00:40:21 mx systemd[2110]: app-chromium@f7cfc4e2df444606b73708642af411f1.service: Consumed 1h 28min 4.059s CPU time, 2.8G memory peak, 16.2M memory swap peak.
+Dez 07 00:40:21 mx systemd[2110]: app-org.chromium.Chromium-121435.scope: Consumed 14min 22.996s CPU time, 311.3M memory peak, 3.9M memory swap peak.
+Dez 07 00:10:39 mx systemd[2110]: nix-gc.service: Consumed 2.761s CPU time, 10M memory peak.
+Dez 06 22:57:50 mx systemd[2110]: app-chromium@bfc76a14674147888e4d112b24a0ea5e.service: Consumed 1h 12min 35.856s CPU time, 4.7G memory peak, 863.3M memory swap peak.
+Dez 06 22:57:50 mx systemd[2110]: app-org.chromium.Chromium-110964.scope: Consumed 12min 42.374s CPU time, 393.6M memory peak, 65.6M memory swap peak.
+Dez 06 16:41:12 mx systemd[2110]: app-org.kde.kate@d5adde9050274f5e98ad792d6d744a69.service: Consumed 13.275s CPU time, 156.5M memory peak, 122.4M memory swap peak.
+Dez 06 16:41:12 mx systemd[2110]: app-org.kde.konsole@48ce2778b9714a34bae3839d07b72abd.service: Consumed 1.572s CPU time, 37.3M memory peak.
+Dez 06 16:40:54 mx systemd[2110]: app-firefox@8c372d8fe6e74331a91b22e7298d4651.service: Consumed 45min 5.143s CPU time, 6.6G memory peak, 5.6G memory swap peak.
+Dez 06 16:35:10 mx systemd[2110]: app-fr.handbrake.ghb@2e6b3f71ba62402d93ca84e561befe89.service: Consumed 3min 25.704s CPU time, 492.2M memory peak.
+Dez 06 16:30:40 mx systemd[2110]: app-vlc@2ada0524f32942e4aa7c92dfcbddb202.service: Consumed 33.231s CPU time, 170.6M memory peak, 156.3M memory swap peak.
+Dez 06 16:09:19 mx systemd[2110]: app-fr.handbrake.ghb@851599ad71d2459db93ba6f729ca5d0f.service: Consumed 1h 20min 27.457s CPU time, 581.7M memory peak, 187.7M memory swap peak.
+Dez 06 15:46:53 mx systemd[2110]: app-vlc@336459213cbe4fb0808551156a65ff3a.service: Consumed 4.428s CPU time, 195.5M memory peak.
+Dez 06 15:42:57 mx systemd[2110]: app-vlc@f944dd69d4bf4698ad81e57d7bee3d86.service: Consumed 3.266s CPU time, 150.9M memory peak.
+Dez 06 15:41:28 mx systemd[2110]: app-vlc@d4b9115fa08549af82f769620af0f224.service: Consumed 6.079s CPU time, 131.6M memory peak.
+Dez 06 15:41:06 mx systemd[2110]: app-vlc@3c97cee6546d431abc9a85dee9ec2a09.service: Consumed 1.858s CPU time, 125.9M memory peak.
+Dez 06 15:40:27 mx systemd[2110]: app-vlc@192b7e032679460f8b3bc213eeb75ac0.service: Consumed 16.359s CPU time, 231.9M memory peak.
+Dez 06 15:38:46 mx systemd[2110]: app-vlc@7421113132a9487c8f4dc1623ecc9014.service: Consumed 3.653s CPU time, 161.1M memory peak.
+Dez 06 15:38:18 mx systemd[2110]: app-vlc@e6db43327be44223a42951fafed5a0d3.service: Consumed 8.310s CPU time, 234.8M memory peak.
+Dez 06 15:37:39 mx systemd[2110]: app-vlc@df2226f8af504033b00e9a88e5648e8b.service: Consumed 4.686s CPU time, 149.4M memory peak.
+Dez 06 15:36:55 mx systemd[2110]: app-vlc@aad2c5a24c694929baf615e43e771d9b.service: Consumed 6.242s CPU time, 165.8M memory peak.
+Dez 06 15:36:25 mx systemd[2110]: app-vlc@ab1939fdc16e4b5b8435119ba1abc5ac.service: Consumed 7.299s CPU time, 151.9M memory peak.
+Dez 06 15:35:58 mx systemd[2110]: app-vlc@0159240b26674219a9cf0376da8e8b56.service: Consumed 6.440s CPU time, 147.8M memory peak.
+Dez 06 15:35:27 mx systemd[2110]: app-vlc@1912a00b60dc483a9e5fcc7314135e5b.service: Consumed 13.068s CPU time, 176M memory peak, 28K memory swap peak.
+Dez 06 15:34:49 mx systemd[2110]: app-vlc@e7b062f1a5bd48efa4e90b9daa15820a.service: Consumed 6.738s CPU time, 152.1M memory peak.
+Dez 06 15:34:15 mx systemd[2110]: app-vlc@64e3be990c6849aa878f77598ae771b0.service: Consumed 17.682s CPU time, 208.4M memory peak.
+Dez 06 15:32:38 mx systemd[2110]: app-vlc@7b727bfa7fae4e39a160b4ef5b9cd4a3.service: Consumed 7.727s CPU time, 175.2M memory peak.
+Dez 06 15:32:08 mx systemd[2110]: app-vlc@c77ddf3e84214b8bb39637fcba985277.service: Consumed 24.980s CPU time, 208.2M memory peak.
+Dez 06 15:30:36 mx systemd[2110]: app-vlc@b8ab9a5231a440208286d41fe08643cc.service: Consumed 13.961s CPU time, 163.5M memory peak.
+Dez 06 15:29:44 mx systemd[2110]: app-vlc@ad89b34bd3774c4aadd54a248c346a56.service: Consumed 18.370s CPU time, 236.3M memory peak.
+Dez 06 15:28:41 mx systemd[2110]: app-vlc@25387534a4104a6cbab8388a85e420b9.service: Consumed 8.994s CPU time, 226.4M memory peak.
+Dez 06 15:13:56 mx systemd[2110]: app-vlc@29bde2456efe4b48a4232351797b20c0.service: Consumed 14.696s CPU time, 201M memory peak.
+Dez 06 15:13:15 mx systemd[2110]: app-vlc@ed8dabc4b5be432c94015cf7a7943e8c.service: Consumed 21.046s CPU time, 252.4M memory peak.
+Dez 06 15:12:02 mx systemd[2110]: app-vlc@29834e8f7e3a432db053c9d1785a6ec0.service: Consumed 22.044s CPU time, 171.5M memory peak.
+Dez 06 15:09:26 mx systemd[2110]: app-vlc@71e0c467d6f94de1a04137448abf358f.service: Consumed 12.519s CPU time, 176.5M memory peak.
+Dez 06 15:08:35 mx systemd[2110]: app-vlc@46da0838e2524cea9c2ee8f8c5372a94.service: Consumed 4.214s CPU time, 115.8M memory peak.
+Dez 06 15:08:06 mx systemd[2110]: app-vlc@75ca4a5cddcd4854af56577580d884bb.service: Consumed 5.706s CPU time, 159M memory peak.
+Dez 06 15:07:36 mx systemd[2110]: app-vlc@f4e47e46b69b4414a0b5a3855ebcbe31.service: Consumed 7.075s CPU time, 215.8M memory peak.
+Dez 06 15:03:29 mx systemd[2110]: app-mx\x2dpackageinstaller@874a03e17a0a41fa8b67f5f8b5f0bfe6.service: Consumed 2min 16.418s CPU time, 1.4G memory peak, 113.1M memory swap peak.
+Dez 06 14:57:44 mx flatpak[31413]:  "parentIDList" : ["antishutdown"],
+Dez 06 14:57:44 mx flatpak[31413]:  "parentIDList" : ["shutdown"],
+Dez 06 14:57:43 mx flatpak[31413]:  "parentIDList" : ["antishutdown"],
+Dez 06 14:57:43 mx flatpak[31413]:  "parentIDList" : ["shutdown"],
+Dez 06 14:56:34 mx systemd[2110]: app-org.kde.partitionmanager@32f4be0b67b441afa32802ade16673be.service: Consumed 2.065s CPU time, 59.3M memory peak, 23.4M memory swap peak.
+Dez 06 14:51:19 mx systemd[2110]: app-vlc@b1ac1c613b9946babf571245c0c067a6.service: Consumed 6.343s CPU time, 170.3M memory peak.
+Dez 06 14:50:49 mx systemd[2110]: app-vlc@eae8793298654cc58af291610fa5512c.service: Consumed 8.186s CPU time, 172.3M memory peak.
+Dez 06 14:50:11 mx systemd[2110]: app-vlc@21f0363854b840039a693ea82a471a73.service: Consumed 4.666s CPU time, 166.4M memory peak.
+Dez 06 14:49:46 mx systemd[2110]: app-vlc@382d376f72514028a7b937e26a9abf99.service: Consumed 7.954s CPU time, 187M memory peak.
+Dez 06 14:49:22 mx systemd[2110]: app-vlc@650f37ed01824cfca7eecb1492644b8d.service: Consumed 6.552s CPU time, 155M memory peak.
+Dez 06 14:48:16 mx systemd[2110]: app-vlc@c489d451819b4ee3a1580cea6817e620.service: Consumed 10.843s CPU time, 153.8M memory peak.
+Dez 06 14:47:44 mx systemd[2110]: app-vlc@7359cc889f3644b39eb147f3115a30e5.service: Consumed 11.128s CPU time, 164.3M memory peak.
+Dez 06 14:46:43 mx systemd[2110]: app-vlc@442021087ed4439db2c6fd7e920e8d96.service: Consumed 7.837s CPU time, 150.1M memory peak.
+Dez 06 14:46:30 mx systemd[2110]: app-vlc@2335372cd37948569f06873ada98a15d.service: Consumed 4.827s CPU time, 153.5M memory peak.
+Dez 06 14:46:05 mx systemd[2110]: app-vlc@07eb3fa6337d4d4db9d7b36982fecb50.service: Consumed 6.679s CPU time, 165.7M memory peak.
+Dez 06 14:45:40 mx systemd[2110]: app-vlc@216d1da2920b416980240114ee653500.service: Consumed 6.730s CPU time, 167.9M memory peak.
+Dez 06 14:43:47 mx systemd[2110]: app-vlc@19d01039815d4b39907052d2219f390a.service: Consumed 4.623s CPU time, 159.5M memory peak.
+Dez 06 14:43:28 mx systemd[2110]: app-vlc@1bce5d139fa14ff5923d42cda88539c8.service: Consumed 14.546s CPU time, 215.5M memory peak.
+Dez 06 14:41:47 mx systemd[2110]: app-vlc@78cc59d2f49e4b5d9e23789ae7c44889.service: Consumed 1.022s CPU time, 149M memory peak.
+Dez 06 14:31:18 mx systemd[2110]: app-\x2fusr\x2fbin\x2fpartitionmanager@f7658b07179449a0a59a9143a7921236.service: Consumed 5.215s CPU time, 59.8M memory peak.
+Dez 06 14:16:20 mx systemd[2110]: app-org.kde.partitionmanager@11d9f1845c4044c89f37a15367e4d78b.service: Consumed 2.042s CPU time, 56.4M memory peak.
+Dez 06 14:14:18 mx systemd[2110]: app-gparted@e6a6bad3590942e596443bacf88b4c31.service: Consumed 4.191s CPU time, 28.5M memory peak.
+Dez 06 13:46:24 mx systemd[2110]: app-org.kde.plasma\x2dfallback\x2dsession\x2drestore@autostart.service: Consumed 1.306s CPU time, 23.9M memory peak.
+Dez 06 13:46:22 mx systemd[2110]: Started drkonqi-coredump-pickup.service - Consume pending crashes using DrKonqi.
+Dez 06 13:46:21 mx kded6[2486]: kf.dbusaddons: The kded module name "oom-notifier" is invalid!
+Dez 06 13:46:21 mx kded6[2486]: QDBusObjectPath: invalid path "/modules/oom-notifier"
+Dez 06 13:46:19 mx systemd[2110]: drkonqi-sentry-postman.timer - Submitting pending crash events skipped, unmet condition check ConditionPathExistsGlob=/home/freddy/.cache/drkonqi/sentry-envelopes/*
+Dez 06 13:46:19 mx systemd[2110]: drkonqi-coredump-cleanup.service - Cleanup lingering KCrash metadata skipped, unmet condition check ConditionPathExistsGlob=/home/freddy/.cache/kcrash-metadata/*.ini
+Dez 06 13:46:19 mx systemd[2110]: Listening on drkonqi-coredump-launcher.socket - Socket to launch DrKonqi for a systemd-coredump crash.
+Dez 06 13:46:19 mx systemd[2110]: drkonqi-sentry-postman.timer - Submitting pending crash events skipped, unmet condition check ConditionPathExistsGlob=/home/freddy/.cache/drkonqi/sentry-envelopes/*
+Dez 06 13:46:19 mx systemd[2110]: drkonqi-coredump-cleanup.timer - Cleanup lingering KCrash metadata skipped, unmet condition check ConditionPathExistsGlob=/home/freddy/.cache/kcrash-metadata/*.ini
+Dez 06 13:46:19 mx systemd[2110]: Started drkonqi-sentry-postman.path - Submitting pending crash events (file monitor).
+Dez 06 09:29:40 mx systemd[2083]: Reached target shutdown.target - Shutdown.
+Dez 06 09:29:40 mx systemd[2083]: app.slice: Consumed 44min 4.115s CPU time, 4.7G memory peak.
+Dez 06 09:29:40 mx systemd[2083]: app-flatpak-com.github.hluk.copyq-2833777046.scope: Consumed 8.919s CPU time, 463.6M memory peak.
+Dez 06 09:29:30 mx systemd[2083]: Stopped drkonqi-sentry-postman.path - Submitting pending crash events (file monitor).
+Dez 06 09:29:30 mx systemd[2083]: session.slice: Consumed 25.907s CPU time, 655.7M memory peak.
+Dez 06 09:29:30 mx systemd[2083]: plasma-kwin_wayland.service: Consumed 13.607s CPU time, 282.4M memory peak.
+Dez 06 09:29:29 mx systemd[2083]: plasma-plasmashell.service: Consumed 7.442s CPU time, 240.2M memory peak.
+Dez 06 09:29:27 mx systemd[2083]: plasma-kded6.service: Consumed 1.904s CPU time, 63.3M memory peak.
+Dez 06 09:29:27 mx kwin_wayland_wrapper[2279]: Input Method crashed "/usr/libexec/ibus-ui-gtk3" QList("--enable-wayland-im", "--exec-daemon", "--daemon-args", "--xim --panel disable") 11 QProcess::CrashExit
+Dez 06 09:29:27 mx systemd[2083]: background.slice: Consumed 3.502s CPU time, 141.3M memory peak.
+Dez 06 09:29:27 mx systemd[2083]: plasma-powerdevil.service: Consumed 1.987s CPU time, 13.4M memory peak.
+Dez 06 09:29:26 mx systemd[2083]: app-org.kde.konsole-3128.scope: Consumed 43min 45.297s CPU time, 4.2G memory peak.
+Dez 06 09:29:26 mx systemd[2083]: app-org.kde.dolphin@6c1ad267bfc84dcdbec9f438625bb9ee.service: Consumed 6.616s CPU time, 341.9M memory peak.
+Dez 06 09:29:26 mx systemd[2083]: Closed drkonqi-coredump-launcher.socket - Socket to launch DrKonqi for a systemd-coredump crash.
+Dez 06 08:37:22 mx systemd[2083]: Started drkonqi-coredump-pickup.service - Consume pending crashes using DrKonqi.
+Dez 06 08:37:22 mx kded6[2479]: kf.dbusaddons: The kded module name "oom-notifier" is invalid!
+Dez 06 08:37:22 mx kded6[2479]: QDBusObjectPath: invalid path "/modules/oom-notifier"
+Dez 06 08:37:20 mx systemd[2083]: drkonqi-sentry-postman.timer - Submitting pending crash events skipped, unmet condition check ConditionPathExistsGlob=/home/freddy/.cache/drkonqi/sentry-envelopes/*
+Dez 06 08:37:19 mx systemd[2083]: drkonqi-coredump-cleanup.service - Cleanup lingering KCrash metadata skipped, unmet condition check ConditionPathExistsGlob=/home/freddy/.cache/kcrash-metadata/*.ini
+Dez 06 08:37:19 mx systemd[2083]: Listening on drkonqi-coredump-launcher.socket - Socket to launch DrKonqi for a systemd-coredump crash.
+Dez 06 08:37:19 mx systemd[2083]: drkonqi-sentry-postman.timer - Submitting pending crash events skipped, unmet condition check ConditionPathExistsGlob=/home/freddy/.cache/drkonqi/sentry-envelopes/*
+Dez 06 08:37:19 mx systemd[2083]: drkonqi-coredump-cleanup.timer - Cleanup lingering KCrash metadata skipped, unmet condition check ConditionPathExistsGlob=/home/freddy/.cache/kcrash-metadata/*.ini
+Dez 06 08:37:19 mx systemd[2083]: Started drkonqi-sentry-postman.path - Submitting pending crash events (file monitor).
+Dez 06 01:10:24 mx systemd[2163]: Reached target shutdown.target - Shutdown.
+Dez 06 01:10:24 mx systemd[2163]: app.slice: Consumed 5h 21min 40.274s CPU time, 7.3G memory peak, 202M memory swap peak.
+Dez 06 01:10:24 mx systemd[2163]: app-flatpak-com.github.hluk.copyq-3036673044.scope: Consumed 29.578s CPU time, 501.5M memory peak, 61.4M memory swap peak.
+Dez 06 01:10:23 mx systemd[2163]: Stopped drkonqi-sentry-postman.path - Submitting pending crash events (file monitor).
+Dez 06 01:10:23 mx systemd[2163]: session.slice: Consumed 16min 24.847s CPU time, 827.5M memory peak, 121.6M memory swap peak.
+Dez 06 01:10:23 mx systemd[2163]: plasma-kwin_wayland.service: Consumed 13min 7.658s CPU time, 318.9M memory peak, 49M memory swap peak.
+Dez 06 01:10:23 mx systemd[2163]: app-org.kde.kate@a67afc367a39414e954cc8c7ba3edb87.service: Consumed 7.143s CPU time, 132.8M memory peak, 22.3M memory swap peak.
+Dez 06 01:10:22 mx systemd[2163]: plasma-plasmashell.service: Consumed 1min 8.430s CPU time, 272.3M memory peak, 51.2M memory swap peak.
+Dez 06 01:10:19 mx systemd[2163]: plasma-kded6.service: Consumed 12.915s CPU time, 63.4M memory peak, 3.8M memory swap peak.
+Dez 06 01:10:18 mx kwin_wayland_wrapper[2367]: Input Method crashed "/usr/libexec/ibus-ui-gtk3" QList("--enable-wayland-im", "--exec-daemon", "--daemon-args", "--xim --panel disable") 15 QProcess::CrashExit
+Dez 06 01:10:18 mx systemd[2163]: dbus.service: Consumed 6.196s CPU time, 29.3M memory peak, 32K memory swap peak.
+Dez 06 01:10:18 mx systemd[2163]: pipewire.service: Consumed 34.391s CPU time, 10.5M memory peak, 896K memory swap peak.
+Dez 06 01:10:18 mx systemd[2163]: app-flatpak-org.jdownloader.JDownloader-2938311676.scope: Consumed 4min 1.918s CPU time, 600.4M memory peak, 44.3M memory swap peak.
+Dez 06 01:10:18 mx systemd[2163]: wireplumber.service: Consumed 18.850s CPU time, 12.2M memory peak, 1M memory swap peak.
+Dez 06 01:10:18 mx systemd[2163]: background.slice: Consumed 55.174s CPU time, 141.5M memory peak, 17.4M memory swap peak.
+Dez 06 01:10:18 mx systemd[2163]: plasma-powerdevil.service: Consumed 14.899s CPU time, 13.2M memory peak, 1.1M memory swap peak.
+Dez 06 01:10:18 mx systemd[2163]: plasma-kactivitymanagerd.service: Consumed 36.901s CPU time, 39.1M memory peak, 672K memory swap peak.
+Dez 06 01:10:17 mx systemd[2163]: app-vlc@b6d5a2b099454728ae7ebc01b1bf0665.service: Consumed 6min 27.130s CPU time, 557M memory peak, 28.8M memory swap peak.
+Dez 06 01:10:17 mx systemd[2163]: tmux-spawn-d28c14f9-bf25-4d8c-b001-86a7a790a52a.scope: Consumed 4h 15min 41.201s CPU time, 4.3G memory peak, 26M memory swap peak.
+Dez 06 01:10:17 mx systemd[2163]: plasma-xdg-desktop-portal-kde.service: Consumed 8.948s CPU time, 116.6M memory peak, 7.5M memory swap peak.
+Dez 06 01:10:16 mx systemd[2163]: app-org.kde.konsole-5485.scope: Consumed 9.682s CPU time, 94.5M memory peak, 2.5M memory swap peak.
+Dez 06 01:10:16 mx kwin_wayland_wrapper[2367]: Input Method crashed "/usr/libexec/ibus-ui-gtk3" QList("--enable-wayland-im", "--exec-daemon", "--daemon-args", "--xim --panel disable") 11 QProcess::CrashExit
+Dez 06 01:10:16 mx systemd[2163]: app-org.kde.dolphin@905bc0c28ec44551b807607ef952d028.service: Consumed 39.416s CPU time, 438.8M memory peak.
+Dez 06 01:10:16 mx systemd[2163]: app-org.kde.kdeconnect.daemon@autostart.service: Consumed 2.937s CPU time, 29.1M memory peak, 8.3M memory swap peak.
+Dez 06 01:10:16 mx systemd[2163]: xdg-desktop-portal.service: Consumed 2.421s CPU time, 8.3M memory peak.
+Dez 06 01:10:16 mx systemd[2163]: pipewire-pulse.service: Consumed 42.626s CPU time, 25.7M memory peak, 456K memory swap peak.
+Dez 06 01:10:16 mx systemd[2163]: ollama-vulkan.service: Consumed 3.534s CPU time, 34.9M memory peak, 664K memory swap peak.
+Dez 06 01:10:15 mx systemd[2163]: Closed drkonqi-coredump-launcher.socket - Socket to launch DrKonqi for a systemd-coredump crash.
+Dez 05 21:23:11 mx systemd[2163]: app-chromium@745472be936f4713b3551406974b42e0.service: Consumed 28min 19.164s CPU time, 2.1G memory peak.
+Dez 05 21:23:11 mx systemd[2163]: app-org.chromium.Chromium-12708.scope: Consumed 9min 15.654s CPU time, 240.5M memory peak.
+Dez 05 20:41:51 mx flatpak[13086]:  "parentIDList" : ["antishutdown"],
+Dez 05 20:41:51 mx flatpak[13086]:  "parentIDList" : ["shutdown"],
+Dez 05 20:40:24 mx systemd[2163]: app-vlc@8dcaf2eb83924e11b83675eca29e1625.service: Consumed 54.995s CPU time, 254.8M memory peak.
+Dez 05 20:25:25 mx systemd[2163]: app-vlc@f20cb34dfe104797ac6ee8f1695ade26.service: Consumed 14.571s CPU time, 146M memory peak.
+Dez 05 20:23:48 mx systemd[2163]: app-vlc@7a97374205b747a1b564d4b42afa562f.service: Consumed 4.851s CPU time, 195.2M memory peak.
+Dez 05 20:23:13 mx systemd[2163]: app-org.kde.dolphin@8f1d757c23e74989a904add9c5fc9a90.service: Consumed 5.653s CPU time, 91.7M memory peak.
+Dez 05 20:16:33 mx sudo[5623]:   freddy : TTY=pts/1 ; PWD=/home/freddy/Projekte/contextra ; USER=root ; COMMAND=/usr/sbin/swapoff -a
+Dez 05 20:15:07 mx systemd[2163]: app-firefox@05a9074825bc421ca2a2a1b53734a6fb.service: Consumed 14min 48.939s CPU time, 6.8G memory peak.
+Dez 05 20:01:22 mx systemd[2163]: app-cleanup\x2dnotifier\x2dmx@autostart.service: Consumed 1.000s CPU time, 25.1M memory peak.
+Dez 05 20:01:20 mx systemd[2163]: app-systemsettings@2e2d2ce2bb4f4b74a1b02119d085ba21.service: Consumed 4.639s CPU time, 112.3M memory peak.
+Dez 05 20:01:09 mx systemd[2163]: app-org.kde.plasma\x2dfallback\x2dsession\x2drestore@autostart.service: Consumed 2.224s CPU time, 23.4M memory peak.
+Dez 05 20:01:04 mx systemd[2163]: Started drkonqi-coredump-pickup.service - Consume pending crashes using DrKonqi.
+Dez 05 20:01:03 mx kded6[2559]: kf.dbusaddons: The kded module name "oom-notifier" is invalid!
+Dez 05 20:01:03 mx kded6[2559]: QDBusObjectPath: invalid path "/modules/oom-notifier"
+Dez 05 20:00:59 mx systemd[2163]: drkonqi-sentry-postman.timer - Submitting pending crash events skipped, unmet condition check ConditionPathExistsGlob=/home/freddy/.cache/drkonqi/sentry-envelopes/*
+Dez 05 20:00:55 mx systemd[2163]: drkonqi-coredump-cleanup.service - Cleanup lingering KCrash metadata skipped, unmet condition check ConditionPathExistsGlob=/home/freddy/.cache/kcrash-metadata/*.ini
+Dez 05 20:00:55 mx systemd[2163]: Listening on drkonqi-coredump-launcher.socket - Socket to launch DrKonqi for a systemd-coredump crash.
+Dez 05 20:00:55 mx systemd[2163]: drkonqi-sentry-postman.timer - Submitting pending crash events skipped, unmet condition check ConditionPathExistsGlob=/home/freddy/.cache/drkonqi/sentry-envelopes/*
+Dez 05 20:00:55 mx systemd[2163]: drkonqi-coredump-cleanup.timer - Cleanup lingering KCrash metadata skipped, unmet condition check ConditionPathExistsGlob=/home/freddy/.cache/kcrash-metadata/*.ini
+Dez 05 20:00:55 mx systemd[2163]: Started drkonqi-sentry-postman.path - Submitting pending crash events (file monitor).
+Dez 05 19:59:58 mx systemd[2147]: Reached target shutdown.target - Shutdown.
+Dez 05 19:59:58 mx systemd[2147]: app.slice: Consumed 18h 8min 29.303s CPU time, 7.3G memory peak, 12.1G memory swap peak.
+Dez 05 19:59:58 mx systemd[2147]: Stopped drkonqi-sentry-postman.path - Submitting pending crash events (file monitor).
+Dez 05 19:59:58 mx systemd[2147]: app-org.kde.kate@c5547bf490814b78ac7952b2010a51d2.service: Consumed 2min 35.016s CPU time, 228.7M memory peak, 235.6M memory swap peak.
+Dez 05 19:59:57 mx systemd[2147]: session.slice: Consumed 1h 2min 19.891s CPU time, 863.4M memory peak, 706.1M memory swap peak.
+Dez 05 19:59:57 mx systemd[2147]: plasma-kwin_wayland.service: Consumed 49min 50.330s CPU time, 317.3M memory peak, 275.7M memory swap peak.
+Dez 05 19:59:57 mx systemd[2147]: app-flatpak-com.github.hluk.copyq-1208142278.scope: Consumed 3min 23.784s CPU time, 592.3M memory peak, 96.9M memory swap peak.
+Dez 05 19:59:57 mx systemd[2147]: plasma-ksmserver.service: Consumed 1.248s CPU time, 23.5M memory peak, 19.2M memory swap peak.
+Dez 05 19:59:57 mx systemd[2147]: plasma-plasmashell.service: Consumed 5min 27.309s CPU time, 683.3M memory peak, 294M memory swap peak.
+Dez 05 19:59:57 mx systemd[2147]: app-flatpak-org.jdownloader.JDownloader-3526752130.scope: Consumed 6min 12.829s CPU time, 889.2M memory peak, 948.6M memory swap peak.
+Dez 05 19:59:55 mx kwin_wayland_wrapper[2345]: Input Method crashed "/usr/libexec/ibus-ui-gtk3" QList("--enable-wayland-im", "--exec-daemon", "--daemon-args", "--xim --panel disable") 15 QProcess::CrashExit
+Dez 05 19:59:55 mx systemd[2147]: pipewire.service: Consumed 1min 23.734s CPU time, 12.4M memory peak, 3.6M memory swap peak.
+Dez 05 19:59:55 mx systemd[2147]: dbus.service: Consumed 31.796s CPU time, 45.3M memory peak, 2.5M memory swap peak.
+Dez 05 19:59:55 mx systemd[2147]: wireplumber.service: Consumed 28.395s CPU time, 12.6M memory peak, 6.5M memory swap peak.
+Dez 05 19:59:55 mx systemd[2147]: plasma-kded6.service: Consumed 31.442s CPU time, 56.6M memory peak, 21.5M memory swap peak.
+Dez 05 19:59:55 mx systemd[2147]: pipewire-pulse.service: Consumed 1min 48.992s CPU time, 47.9M memory peak, 2.3M memory swap peak.
+Dez 05 19:59:55 mx systemd[2147]: app-firefox@a2c0e198ccea4bb49fffe2f644edc2f9.service: Consumed 3h 52min 45.725s CPU time, 6.8G memory peak, 7.7G memory swap peak.
+Dez 05 19:59:55 mx systemd[2147]: ollama-vulkan.service: Consumed 2.397s CPU time, 35.2M memory peak, 3.7M memory swap peak.
+Dez 05 19:59:55 mx systemd[2147]: Closed drkonqi-coredump-launcher.socket - Socket to launch DrKonqi for a systemd-coredump crash.
+Dez 05 19:59:55 mx systemd[2147]: background.slice: Consumed 6min 48.017s CPU time, 142M memory peak, 74.4M memory swap peak.
+Dez 05 19:59:55 mx kwin_wayland_wrapper[2345]: Input Method crashed "/usr/libexec/ibus-ui-gtk3" QList("--enable-wayland-im", "--exec-daemon", "--daemon-args", "--xim --panel disable") 11 QProcess::CrashExit
+Dez 05 19:59:54 mx systemd[2147]: plasma-kactivitymanagerd.service: Consumed 5min 59.911s CPU time, 41.1M memory peak, 9.1M memory swap peak.
+Dez 05 19:59:54 mx systemd[2147]: plasma-xdg-desktop-portal-kde.service: Consumed 2min 2.027s CPU time, 171M memory peak, 93.1M memory swap peak.
+Dez 05 19:59:54 mx systemd[2147]: plasma-powerdevil.service: Consumed 39.576s CPU time, 13.4M memory peak, 6M memory swap peak.
+Dez 05 19:59:54 mx systemd[2147]: plasma-polkit-agent.service: Consumed 2.177s CPU time, 24.2M memory peak, 19.3M memory swap peak.
+Dez 05 19:59:54 mx systemd[2147]: plasma-kaccess.service: Consumed 2.972s CPU time, 23.3M memory peak, 18.8M memory swap peak.
+Dez 05 19:59:54 mx systemd[2147]: xdg-permission-store.service: Consumed 1.146s CPU time, 2M memory peak, 420K memory swap peak.
+Dez 05 19:59:54 mx systemd[2147]: xdg-desktop-portal.service: Consumed 12.445s CPU time, 8.5M memory peak, 2.6M memory swap peak.
+Dez 05 19:59:51 mx systemd[2147]: app-kodi@a4e9e09f01264eb3b9a4a3c871e169df.service: Consumed 22min 21.982s CPU time, 354.7M memory peak, 320.7M memory swap peak.
+Dez 05 19:59:50 mx systemd[2147]: app-org.kde.konsole-3620.scope: Consumed 12h 22min 48.993s CPU time, 5.3G memory peak, 3.2G memory swap peak.
+Dez 05 19:59:48 mx systemd[2147]: app-org.kde.dolphin@dfc8f9610e1b4726aa4e35e95db06b11.service: Consumed 5min 11.086s CPU time, 255.2M memory peak, 56.9M memory swap peak.
+Dez 05 19:59:39 mx systemd[2147]: plasma-xembedsniproxy.service: Consumed 1.133s CPU time, 4.2M memory peak, 1.9M memory swap peak.
+Dez 05 19:59:39 mx systemd[2147]: plasma-gmenudbusmenuproxy.service: Consumed 1.077s CPU time, 4.6M memory peak, 2M memory swap peak.
+Dez 05 18:45:17 mx systemd[2147]: app-org.gnumeric.gnumeric@e75541d0375d45978a4592bd4226f78e.service: Consumed 1.312s CPU time, 63.8M memory peak.
+Dez 05 15:42:51 mx systemd[2147]: app-chromium@698f5db5cfef468b8c9919f9287e5d48.service: Consumed 57min 50.836s CPU time, 2.7G memory peak, 1.8G memory swap peak.
+Dez 05 15:42:51 mx systemd[2147]: app-org.chromium.Chromium-325238.scope: Consumed 14min 36.582s CPU time, 295.9M memory peak, 93.5M memory swap peak.
+Dez 05 14:34:00 mx systemd[2147]: app-flatpak-org.jdownloader.JDownloader-1143596814.scope: Consumed 2.193s CPU time, 88.9M memory peak.
+Dez 05 14:34:00 mx flatpak[325150]: 29|org.appwork.shutdown.ShutdownController.log 2026-12-05 14:34:00 - INFO [ org.appwork.shutdown.ShutdownController(log) ] -> Shutdown Hooks Finished
+Dez 05 14:34:00 mx flatpak[325150]: 29|org.appwork.shutdown.ShutdownController.log 2026-12-05 14:34:00 - INFO [ org.appwork.shutdown.ShutdownController(log) ] -> [Done:4/4]
+Dez 05 14:34:00 mx flatpak[325150]: 29|org.appwork.shutdown.ShutdownController.log 2026-12-05 14:34:00 - INFO [ org.appwork.shutdown.ShutdownController(log) ] -> [4/4|Priority: -2147483648]ShutdownController: item ended after->1
+Dez 05 14:34:00 mx flatpak[325150]: 29|org.appwork.shutdown.ShutdownController.log 2026-12-05 14:34:00 - INFO [ org.appwork.shutdown.ShutdownController(log) ] -> [4/4|Priority: -2147483648]ShutdownController: start item->org.jdownloader.updatev2.RestartController$1 Priority: -2147483648
+Dez 05 14:34:00 mx flatpak[325150]: 29|org.appwork.shutdown.ShutdownController.log 2026-12-05 14:34:00 - INFO [ org.appwork.shutdown.ShutdownController(log) ] -> [Done:3/4]
+Dez 05 14:34:00 mx flatpak[325150]: 29|org.appwork.shutdown.ShutdownController.log 2026-12-05 14:34:00 - INFO [ org.appwork.shutdown.ShutdownController(log) ] -> [3/4|Priority: 0]ShutdownController: item ended after->1
+Dez 05 14:34:00 mx flatpak[325150]: 29|org.appwork.shutdown.ShutdownController.log 2026-12-05 14:34:00 - INFO [ org.appwork.shutdown.ShutdownController(log) ] -> [3/4|Priority: 0]ShutdownController: start item->ShutdownEvent: ProcessDelayedWrites num=0
+Dez 05 14:34:00 mx flatpak[325150]: 29|org.appwork.shutdown.ShutdownController.log 2026-12-05 14:34:00 - INFO [ org.appwork.shutdown.ShutdownController(log) ] -> [Done:2/4]
+Dez 05 14:34:00 mx flatpak[325150]: 29|org.appwork.shutdown.ShutdownController.log 2026-12-05 14:34:00 - INFO [ org.appwork.shutdown.ShutdownController(log) ] -> [2/4|Priority: 0]ShutdownController: item ended after->1
+Dez 05 14:34:00 mx flatpak[325150]: 29|org.appwork.shutdown.ShutdownController.log 2026-12-05 14:34:00 - INFO [ org.appwork.shutdown.ShutdownController(log) ] -> [2/4|Priority: 0]ShutdownController: start item->ShutdownEvent: SaveAllStorageHandler
+Dez 05 14:34:00 mx flatpak[325150]: 29|org.appwork.shutdown.ShutdownController.log 2026-12-05 14:34:00 - INFO [ org.appwork.shutdown.ShutdownController(log) ] -> [Done:1/4]
+Dez 05 14:34:00 mx flatpak[325150]: 29|org.appwork.shutdown.ShutdownController.log 2026-12-05 14:34:00 - INFO [ org.appwork.shutdown.ShutdownController(log) ] -> [1/4|Priority: 10000]ShutdownController: item ended after->16
+Dez 05 14:34:00 mx flatpak[325150]: 29|org.appwork.shutdown.ShutdownController.log 2026-12-05 14:34:00 - INFO [ org.appwork.shutdown.ShutdownController(log) ] -> [1/4|Priority: 10000]ShutdownController: start item->flushing logs to disk
+Dez 05 13:42:56 mx systemd[2147]: app-org.kde.konsole@d3482539923b47e992cefcbf4218bc04.service: Consumed 1.818s CPU time, 32.2M memory peak.
+Dez 05 13:42:53 mx systemd[2147]: app-qimgv@0e3a9b8b5ce44beebe33ed1c8dc7d196.service: Consumed 589ms CPU time, 127M memory peak.
+Dez 05 11:17:24 mx systemd[2147]: app-org.kde.dolphin@74360002f7c04b0c92651e8c74e9368e.service: Consumed 8.541s CPU time, 148.2M memory peak.
+Dez 05 11:17:18 mx systemd[2147]: app-qimgv@2bc7c7fbad044a92a1d8319469055787.service: Consumed 586ms CPU time, 69.1M memory peak.
+Dez 05 11:17:07 mx systemd[2147]: app-qimgv@877e50dd97c047cfb1758ed361598716.service: Consumed 3.701s CPU time, 140.1M memory peak.
+Dez 05 09:22:18 mx kate[48835]: Fontconfig error: "/etc/fonts/fonts.conf", line 91: out of memory
+Dez 05 09:22:18 mx kate[48835]: Fontconfig error: "/etc/fonts/fonts.conf", line 86: out of memory
+Dez 05 08:11:16 mx systemd[2147]: app-systemsettings@28d3ea88226f4ca180d4d981e9c8be14.service: Consumed 6.307s CPU time, 111.8M memory peak.
+Dez 05 08:10:47 mx systemd[2147]: Started drkonqi-coredump-pickup.service - Consume pending crashes using DrKonqi.
+Dez 05 08:10:45 mx kded6[2583]: kf.dbusaddons: The kded module name "oom-notifier" is invalid!
+Dez 05 08:10:45 mx kded6[2583]: QDBusObjectPath: invalid path "/modules/oom-notifier"
+Dez 05 08:10:43 mx systemd[2147]: drkonqi-sentry-postman.timer - Submitting pending crash events skipped, unmet condition check ConditionPathExistsGlob=/home/freddy/.cache/drkonqi/sentry-envelopes/*
+Dez 05 08:10:42 mx systemd[2147]: drkonqi-coredump-cleanup.service - Cleanup lingering KCrash metadata skipped, unmet condition check ConditionPathExistsGlob=/home/freddy/.cache/kcrash-metadata/*.ini
+Dez 05 08:10:42 mx systemd[2147]: Listening on drkonqi-coredump-launcher.socket - Socket to launch DrKonqi for a systemd-coredump crash.
+Dez 05 08:10:42 mx systemd[2147]: drkonqi-sentry-postman.timer - Submitting pending crash events skipped, unmet condition check ConditionPathExistsGlob=/home/freddy/.cache/drkonqi/sentry-envelopes/*
+Dez 05 08:10:42 mx systemd[2147]: drkonqi-coredump-cleanup.timer - Cleanup lingering KCrash metadata skipped, unmet condition check ConditionPathExistsGlob=/home/freddy/.cache/kcrash-metadata/*.ini
+Dez 05 08:10:42 mx systemd[2147]: Started drkonqi-sentry-postman.path - Submitting pending crash events (file monitor).
+Dez 05 08:09:33 mx systemd[2086]: Reached target shutdown.target - Shutdown.
+Dez 05 08:09:33 mx systemd[2086]: app.slice: Consumed 1d 2h 10min 45.794s CPU time, 7.9G memory peak, 16.7G memory swap peak.
+Dez 05 08:09:33 mx systemd[2086]: app-flatpak-com.github.hluk.copyq-2831727075.scope: Consumed 3min 32.196s CPU time, 511.3M memory peak, 86M memory swap peak.
+Dez 05 08:09:33 mx systemd[2086]: Stopped drkonqi-sentry-postman.path - Submitting pending crash events (file monitor).
+Dez 05 08:09:33 mx systemd[2086]: session.slice: Consumed 1h 13min 1.639s CPU time, 734.5M memory peak, 626M memory swap peak.
+Dez 05 08:09:33 mx systemd[2086]: plasma-kwin_wayland.service: Consumed 1h 2min 15.519s CPU time, 294.5M memory peak, 259.1M memory swap peak.
+Dez 05 08:09:33 mx systemd[2086]: plasma-ksmserver.service: Consumed 1.415s CPU time, 23.7M memory peak, 19.4M memory swap peak.
+Dez 05 08:09:33 mx systemd[2086]: plasma-plasmashell.service: Consumed 4min 2.366s CPU time, 291.6M memory peak, 262.7M memory swap peak.
+Dez 05 08:09:31 mx systemd[2086]: app-rustidian@dceef7638a7649c796c64d9404c8a8cb.service: Consumed 1min 6.766s CPU time, 112.3M memory peak, 58.4M memory swap peak.
+Dez 05 08:09:31 mx kwin_wayland_wrapper[2263]: Input Method crashed "/usr/libexec/ibus-ui-gtk3" QList("--enable-wayland-im", "--exec-daemon", "--daemon-args", "--xim --panel disable") 15 QProcess::CrashExit
+Dez 05 08:09:31 mx systemd[2086]: pipewire.service: Consumed 1min 16.970s CPU time, 10M memory peak, 4.1M memory swap peak.
+Dez 05 08:09:31 mx systemd[2086]: dbus.service: Consumed 33.113s CPU time, 66.6M memory peak, 1.4M memory swap peak.
+Dez 05 08:09:30 mx systemd[2086]: wireplumber.service: Consumed 56.528s CPU time, 16.2M memory peak, 6.4M memory swap peak.
+Dez 05 08:09:30 mx systemd[2086]: app-org.kde.konsole-403434.scope: Consumed 11h 33min 36.042s CPU time, 7.1G memory peak, 12.2G memory swap peak.
+Dez 05 08:09:30 mx kwin_wayland_wrapper[2263]: Input Method crashed "/usr/libexec/ibus-ui-gtk3" QList("--enable-wayland-im", "--exec-daemon", "--daemon-args", "--xim --panel disable") 11 QProcess::CrashExit
+Dez 05 08:09:29 mx systemd[2086]: plasma-kded6.service: Consumed 35.026s CPU time, 62.9M memory peak, 21.7M memory swap peak.
+Dez 05 08:09:29 mx systemd[2086]: app-org.kde.konsole@9f7e1fbe122e415db613b7023ccaa24a.service: Consumed 2.155s CPU time, 34.7M memory peak.
+Dez 05 08:09:29 mx systemd[2086]: pipewire-pulse.service: Consumed 1min 42.775s CPU time, 34.4M memory peak, 10.7M memory swap peak.
+Dez 05 08:09:29 mx systemd[2086]: ollama-vulkan.service: Consumed 2.437s CPU time, 34.1M memory peak, 3.7M memory swap peak.
+Dez 05 08:09:29 mx systemd[2086]: Closed drkonqi-coredump-launcher.socket - Socket to launch DrKonqi for a systemd-coredump crash.
+Dez 05 08:09:29 mx systemd[2086]: background.slice: Consumed 3min 55.154s CPU time, 140.9M memory peak, 68.1M memory swap peak.
+Dez 05 08:09:28 mx systemd[2086]: plasma-kactivitymanagerd.service: Consumed 3min 6.324s CPU time, 38.9M memory peak, 5.1M memory swap peak.
+Dez 05 08:09:28 mx systemd[2086]: plasma-xdg-desktop-portal-kde.service: Consumed 1min 23.067s CPU time, 177.2M memory peak, 73.4M memory swap peak.
+Dez 05 08:09:28 mx systemd[2086]: plasma-kaccess.service: Consumed 1.369s CPU time, 23.2M memory peak, 19.4M memory swap peak.
+Dez 05 08:09:28 mx systemd[2086]: plasma-powerdevil.service: Consumed 43.711s CPU time, 12.9M memory peak, 6M memory swap peak.
+Dez 05 08:09:28 mx systemd[2086]: xdg-permission-store.service: Consumed 1.072s CPU time, 2.5M memory peak, 396K memory swap peak.
+Dez 05 08:09:28 mx systemd[2086]: xdg-desktop-portal.service: Consumed 12.700s CPU time, 8.5M memory peak, 2.8M memory swap peak.
+Dez 05 08:09:28 mx konsole[403434]: KCrash: Application 'konsole' crashing... crashRecursionCounter = 2
+Dez 05 08:09:23 mx systemd[2086]: app-org.kde.kate@556d10e818594e9a9b6aa901ef36eb8a.service: Consumed 29.960s CPU time, 141.6M memory peak, 119.7M memory swap peak.
+Dez 05 08:09:21 mx systemd[2086]: app-org.kde.dolphin@e0be1a3ecaef44d9bc349df63548845c.service: Consumed 8min 34.085s CPU time, 2.5G memory peak, 52M memory swap peak.
+Dez 05 08:09:21 mx systemd[2086]: app-firefox@b7d82c65df724888a75235a1569b230f.service: Consumed 35min 9.561s CPU time, 6.4G memory peak, 4.8G memory swap peak.
+Dez 05 08:09:15 mx systemd[2086]: plasma-gmenudbusmenuproxy.service: Consumed 1.115s CPU time, 4.7M memory peak, 2M memory swap peak.
+Dez 05 08:09:15 mx systemd[2086]: plasma-xembedsniproxy.service: Consumed 1.212s CPU time, 4.5M memory peak, 2.1M memory swap peak.
+Dez 05 07:00:51 mx systemd[2086]: -.slice: A process of this unit has been killed by the OOM killer.
+Dez 05 07:00:51 mx systemd[2086]: app.slice: A process of this unit has been killed by the OOM killer.
+Dez 05 06:55:15 mx systemd[2086]: app-firefox@5877bab611574e2a863d75a0b5f30084.service: Consumed 4h 49min 57.188s CPU time, 5.9G memory peak, 9G memory swap peak.
+Dez 05 06:55:15 mx systemd[2086]: app-firefox@5877bab611574e2a863d75a0b5f30084.service: Failed with result 'oom-kill'.
+Dez 05 06:55:14 mx systemd[2086]: app-firefox@5877bab611574e2a863d75a0b5f30084.service: A process of this unit has been killed by the OOM killer.
+Dez 05 06:55:13 mx systemd[2086]: app-firefox@5877bab611574e2a863d75a0b5f30084.service: A process of this unit has been killed by the OOM killer.
+Dez 05 03:50:46 mx systemd[2086]: flatpak-portal.service: Consumed 274ms CPU time, 72.3M memory peak, 2.2M memory swap peak.
+Dez 05 03:40:45 mx systemd[2086]: app-flatpak-md.obsidian.Obsidian-4011283816.scope: Consumed 5min 59.461s CPU time, 596.3M memory peak, 261.5M memory swap peak.
+Dez 05 03:39:13 mx systemd[2086]: app-org.kde.konsole-13339.scope: Consumed 3h 18min 57.706s CPU time, 3.8G memory peak, 5.3G memory swap peak.
+Dez 05 03:37:25 mx systemd[2086]: app-com.visualstudio.CodeOSS@cf718e050b134adc9a528e8b662e4130.service: Consumed 24min 35.259s CPU time, 713.7M memory peak, 211.3M memory swap peak.
+Dez 05 03:37:25 mx systemd[2086]: app-com.visualstudio.CodeOSS-4187.scope: Consumed 4h 54min 5.858s CPU time, 4.9G memory peak, 1.1G memory swap peak.
+Dez 05 03:37:21 mx konsole[13339]: KCrash: Application 'konsole' crashing... crashRecursionCounter = 2
+Dez 04 23:20:05 mx systemd[2086]: app-flatpak-org.jdownloader.JDownloader-749580885.scope: Consumed 1min 10.657s CPU time, 404.1M memory peak, 25.4M memory swap peak.
+Dez 04 23:11:16 mx systemd[2086]: app-org.kde.kate@65f88d488e8b4eba819f2dfbcd3c0129.service: Consumed 3.814s CPU time, 146.6M memory peak.
+Dez 04 21:42:04 mx systemd[2086]: app-flatpak-org.jdownloader.JDownloader-4017485799.scope: Consumed 4min 37.302s CPU time, 599.7M memory peak, 456.8M memory swap peak.
+Dez 04 21:41:21 mx systemd[2086]: app-org.jdownloader.JDownloader@720f0ecf98f84e9cb8d102b5dd5934c1.service: Consumed 151ms CPU time, 74.1M memory peak, 4K memory swap peak.
+Dez 04 21:23:47 mx systemd[2086]: app-kodi@991f793e6ae643b0acfb01c206799243.service: Consumed 8min 34.283s CPU time, 346.5M memory peak, 207.7M memory swap peak.
+Dez 04 20:09:30 mx systemd[2086]: app-systemsettings@996f294fa8434864b9136d58eb62b378.service: Consumed 2.462s CPU time, 112.6M memory peak.
+Dez 04 20:09:23 mx systemd[2086]: Started drkonqi-coredump-pickup.service - Consume pending crashes using DrKonqi.
+Dez 04 20:09:23 mx kded6[2464]: kf.dbusaddons: The kded module name "oom-notifier" is invalid!
+Dez 04 20:09:23 mx kded6[2464]: QDBusObjectPath: invalid path "/modules/oom-notifier"
+Dez 04 20:09:21 mx systemd[2086]: drkonqi-sentry-postman.timer - Submitting pending crash events skipped, unmet condition check ConditionPathExistsGlob=/home/freddy/.cache/drkonqi/sentry-envelopes/*
+Dez 04 20:09:21 mx systemd[2086]: drkonqi-coredump-cleanup.service - Cleanup lingering KCrash metadata skipped, unmet condition check ConditionPathExistsGlob=/home/freddy/.cache/kcrash-metadata/*.ini
+Dez 04 20:09:21 mx systemd[2086]: Listening on drkonqi-coredump-launcher.socket - Socket to launch DrKonqi for a systemd-coredump crash.
+Dez 04 20:09:21 mx systemd[2086]: drkonqi-sentry-postman.timer - Submitting pending crash events skipped, unmet condition check ConditionPathExistsGlob=/home/freddy/.cache/drkonqi/sentry-envelopes/*
+Dez 04 20:09:21 mx systemd[2086]: drkonqi-coredump-cleanup.timer - Cleanup lingering KCrash metadata skipped, unmet condition check ConditionPathExistsGlob=/home/freddy/.cache/kcrash-metadata/*.ini
+Dez 04 20:09:21 mx systemd[2086]: Started drkonqi-sentry-postman.path - Submitting pending crash events (file monitor).
+Dez 04 20:08:22 mx systemd[2145]: Reached target shutdown.target - Shutdown.
+Dez 04 20:08:22 mx systemd[2145]: app.slice: Consumed 9h 13min 53.482s CPU time, 7.7G memory peak, 9G memory swap peak.
+Dez 04 20:08:22 mx systemd[2145]: app-flatpak-com.github.hluk.copyq-2413902422.scope: Consumed 51.196s CPU time, 472.7M memory peak, 87.3M memory swap peak.
+Dez 04 20:08:16 mx systemd[2145]: Stopped drkonqi-sentry-postman.path - Submitting pending crash events (file monitor).
+Dez 04 20:08:16 mx systemd[2145]: session.slice: Consumed 8min 814ms CPU time, 697.6M memory peak, 481M memory swap peak.
+Dez 04 20:08:16 mx systemd[2145]: plasma-kwin_wayland.service: Consumed 6min 55.634s CPU time, 292.7M memory peak, 192.2M memory swap peak.
+Dez 04 20:08:15 mx systemd[2145]: plasma-plasmashell.service: Consumed 36.690s CPU time, 275.3M memory peak, 205.6M memory swap peak.
+Dez 04 20:08:14 mx kwin_wayland_wrapper[2388]: Input Method crashed "/usr/libexec/ibus-ui-gtk3" QList("--enable-wayland-im", "--exec-daemon", "--daemon-args", "--xim --panel disable") 15 QProcess::CrashExit
+Dez 04 20:08:14 mx systemd[2145]: pipewire.service: Consumed 1.117s CPU time, 9.9M memory peak, 3.1M memory swap peak.
+Dez 04 20:08:14 mx systemd[2145]: dbus.service: Consumed 4.612s CPU time, 31.2M memory peak, 804K memory swap peak.
+Dez 04 20:08:14 mx systemd[2145]: wireplumber.service: Consumed 1.932s CPU time, 16.2M memory peak, 6.2M memory swap peak.
+Dez 04 20:08:14 mx kwin_wayland_wrapper[2388]: Input Method crashed "/usr/libexec/ibus-ui-gtk3" QList("--enable-wayland-im", "--exec-daemon", "--daemon-args", "--xim --panel disable") 11 QProcess::CrashExit
+Dez 04 20:08:14 mx systemd[2145]: app-flatpak-md.obsidian.Obsidian-2635556200.scope: Consumed 1min 50.256s CPU time, 515.9M memory peak, 236.8M memory swap peak.
+Dez 04 20:08:14 mx systemd[2145]: pipewire-pulse.service: Consumed 1.348s CPU time, 17M memory peak, 1.2M memory swap peak.
+Dez 04 20:08:14 mx systemd[2145]: app-md.obsidian.Obsidian@f29ecd19008d47d0b9f927563dd8e305.service: Consumed 166ms CPU time, 94.6M memory peak, 4K memory swap peak.
+Dez 04 20:08:14 mx systemd[2145]: ollama-vulkan.service: Consumed 1.446s CPU time, 35.1M memory peak, 3.8M memory swap peak.
+Dez 04 20:08:14 mx systemd[2145]: Closed drkonqi-coredump-launcher.socket - Socket to launch DrKonqi for a systemd-coredump crash.
+Dez 04 20:08:14 mx systemd[2145]: background.slice: Consumed 1min 527ms CPU time, 142.6M memory peak, 49.5M memory swap peak.
+Dez 04 20:08:14 mx systemd[2145]: plasma-kded6.service: Consumed 4.280s CPU time, 63.2M memory peak, 22.3M memory swap peak.
+Dez 04 20:08:13 mx systemd[2145]: plasma-kactivitymanagerd.service: Consumed 47.823s CPU time, 39.6M memory peak, 7.3M memory swap peak.
+Dez 04 20:08:13 mx systemd[2145]: plasma-xdg-desktop-portal-kde.service: Consumed 12.508s CPU time, 168.7M memory peak, 25.6M memory swap peak.
+Dez 04 20:08:13 mx systemd[2145]: app-org.kde.kdeconnect.daemon@autostart.service: Consumed 2.348s CPU time, 29.6M memory peak, 21M memory swap peak.
+Dez 04 20:08:13 mx systemd[2145]: plasma-powerdevil.service: Consumed 11.060s CPU time, 13.1M memory peak, 5.4M memory swap peak.
+Dez 04 20:08:13 mx systemd[2145]: xdg-desktop-portal.service: Consumed 1.605s CPU time, 8.4M memory peak, 3M memory swap peak.
+Dez 04 20:08:13 mx systemd[2145]: app-org.kde.dolphin@0bf39a128a9d496ab28ba44051e56b6d.service: Consumed 16.932s CPU time, 490.2M memory peak, 48.1M memory swap peak.
+Dez 04 20:08:13 mx systemd[2145]: app-firefox@dda192f4d98446618223daa7b2b71e6a.service: Consumed 38min 32.553s CPU time, 6.6G memory peak, 5.9G memory swap peak.
+Dez 04 20:08:05 mx systemd[2145]: app-org.kde.konsole-3588.scope: Consumed 8h 32min 5.720s CPU time, 5.7G memory peak, 2.9G memory swap peak.
+Dez 04 15:49:25 mx systemd[2145]: app-systemsettings@870328136ddc43d58faaed541076487c.service: Consumed 5.828s CPU time, 114.7M memory peak.
+Dez 04 15:48:47 mx systemd[2145]: app-com.github.hluk.copyq@autostart.service: Consumed 1.440s CPU time, 134M memory peak.
+Dez 04 15:48:45 mx systemd[2145]: app-org.kde.plasma\x2dfallback\x2dsession\x2drestore@autostart.service: Consumed 1.868s CPU time, 23.9M memory peak.
+Dez 04 15:48:42 mx systemd[2145]: Started drkonqi-coredump-pickup.service - Consume pending crashes using DrKonqi.
+Dez 04 15:48:42 mx kded6[2602]: kf.dbusaddons: The kded module name "oom-notifier" is invalid!
+Dez 04 15:48:42 mx kded6[2602]: QDBusObjectPath: invalid path "/modules/oom-notifier"
+Dez 04 15:48:40 mx systemd[2145]: drkonqi-sentry-postman.timer - Submitting pending crash events skipped, unmet condition check ConditionPathExistsGlob=/home/freddy/.cache/drkonqi/sentry-envelopes/*
+Dez 04 15:48:39 mx systemd[2145]: drkonqi-coredump-cleanup.service - Cleanup lingering KCrash metadata skipped, unmet condition check ConditionPathExistsGlob=/home/freddy/.cache/kcrash-metadata/*.ini
+Dez 04 15:48:39 mx systemd[2145]: Listening on drkonqi-coredump-launcher.socket - Socket to launch DrKonqi for a systemd-coredump crash.
+Dez 04 15:48:39 mx systemd[2145]: drkonqi-sentry-postman.timer - Submitting pending crash events skipped, unmet condition check ConditionPathExistsGlob=/home/freddy/.cache/drkonqi/sentry-envelopes/*
+Dez 04 15:48:39 mx systemd[2145]: drkonqi-coredump-cleanup.timer - Cleanup lingering KCrash metadata skipped, unmet condition check ConditionPathExistsGlob=/home/freddy/.cache/kcrash-metadata/*.ini
+Dez 04 15:48:39 mx systemd[2145]: Started drkonqi-sentry-postman.path - Submitting pending crash events (file monitor).
+Dez 04 15:43:23 mx systemd[2122]: Reached target shutdown.target - Shutdown.
+Dez 04 15:43:23 mx systemd[2122]: app.slice: Consumed 3d 13h 54min 5.032s CPU time, 8.4G memory peak, 15.7G memory swap peak.
+Dez 04 15:43:23 mx systemd[2122]: app-flatpak-com.github.hluk.copyq-3405215381.scope: Consumed 5min 36.358s CPU time, 489.4M memory peak, 91.8M memory swap peak.
+Dez 04 15:43:18 mx systemd[2122]: Stopped drkonqi-sentry-postman.path - Submitting pending crash events (file monitor).
+Dez 04 15:43:18 mx systemd[2122]: session.slice: Consumed 2h 59min 48.979s CPU time, 814M memory peak, 851M memory swap peak.
+Dez 04 15:43:18 mx systemd[2122]: plasma-kwin_wayland.service: Consumed 2h 39min 56.767s CPU time, 290.8M memory peak, 347.2M memory swap peak.
+Dez 04 15:43:16 mx systemd[2122]: plasma-kded6.service: Consumed 1min 23.957s CPU time, 62.3M memory peak, 32.6M memory swap peak.
+Dez 04 15:43:16 mx systemd[2122]: plasma-kded6.service: Main process exited, code=killed, status=9/KILL
+Dez 04 15:43:16 mx systemd[2122]: plasma-ksmserver.service: Consumed 1.500s CPU time, 23.1M memory peak, 19.6M memory swap peak.
+Dez 04 15:43:16 mx systemd[2122]: plasma-plasmashell.service: Consumed 9min 9.652s CPU time, 449.8M memory peak, 434.8M memory swap peak.
+Dez 04 15:43:15 mx systemd[2122]: app-kodi@3dab8c70f8ba437f81afb75376f276ea.service: Consumed 1h 51min 53.410s CPU time, 527.5M memory peak, 229M memory swap peak.
+Dez 04 15:43:12 mx kwin_wayland_wrapper[2356]: Input Method crashed "/usr/libexec/ibus-ui-gtk3" QList("--enable-wayland-im", "--exec-daemon", "--daemon-args", "--xim --panel disable") 15 QProcess::CrashExit
+Dez 04 15:43:12 mx systemd[2122]: pipewire.service: Consumed 3min 35.718s CPU time, 12.4M memory peak, 5.8M memory swap peak.
+Dez 04 15:43:12 mx systemd[2122]: dbus.service: Consumed 52.416s CPU time, 179.5M memory peak, 3.8M memory swap peak.
+Dez 04 15:43:12 mx systemd[2122]: wireplumber.service: Consumed 1min 44.127s CPU time, 13.5M memory peak, 7.9M memory swap peak.
+Dez 04 15:43:12 mx kwin_wayland_wrapper[2356]: Input Method crashed "/usr/libexec/ibus-ui-gtk3" QList("--enable-wayland-im", "--exec-daemon", "--daemon-args", "--xim --panel disable") 11 QProcess::CrashExit
+Dez 04 15:43:12 mx systemd[2122]: pipewire-pulse.service: Consumed 1min 15.194s CPU time, 29M memory peak, 7.7M memory swap peak.
+Dez 04 15:43:12 mx systemd[2122]: ollama-vulkan.service: Consumed 5min 40.337s CPU time, 1.7G memory peak, 239.6M memory swap peak.
+Dez 04 15:43:12 mx systemd[2122]: app-org.kde.konsole-4060.scope: Consumed 3d 2h 7min 17.603s CPU time, 6.3G memory peak, 7.4G memory swap peak.
+Dez 04 15:43:12 mx systemd[2122]: app-mx\x2dtools@7b153ee2af004e5d9f9df3bb48297096.service: Consumed 2min 44.694s CPU time, 1.5G memory peak, 54.3M memory swap peak.
+Dez 04 15:43:12 mx systemd[2122]: Closed drkonqi-coredump-launcher.socket - Socket to launch DrKonqi for a systemd-coredump crash.
+Dez 04 15:43:12 mx systemd[2122]: background.slice: Consumed 9min 16.689s CPU time, 141M memory peak, 140.3M memory swap peak.
+Dez 04 15:43:11 mx systemd[2122]: plasma-kactivitymanagerd.service: Consumed 7min 448ms CPU time, 38.2M memory peak, 8.5M memory swap peak.
+Dez 04 15:43:11 mx systemd[2122]: plasma-polkit-agent.service: Consumed 14.946s CPU time, 82.7M memory peak, 82.6M memory swap peak.
+Dez 04 15:43:11 mx systemd[2122]: xdg-document-portal.service: Consumed 1.017s CPU time, 8M memory peak, 1.1M memory swap peak.
+Dez 04 15:43:11 mx systemd[2122]: plasma-xdg-desktop-portal-kde.service: Consumed 1min 30.837s CPU time, 156.6M memory peak, 70.2M memory swap peak.
+Dez 04 15:43:11 mx systemd[2122]: app-org.kde.kdeconnect.daemon@autostart.service: Consumed 1.357s CPU time, 29.6M memory peak, 22.7M memory swap peak.
+Dez 04 15:43:11 mx systemd[2122]: plasma-powerdevil.service: Consumed 1min 56.292s CPU time, 13M memory peak, 7.7M memory swap peak.
+Dez 04 15:43:11 mx systemd[2122]: plasma-kaccess.service: Consumed 1.693s CPU time, 23.2M memory peak, 19.4M memory swap peak.
+Dez 04 15:43:11 mx systemd[2122]: xdg-desktop-portal.service: Consumed 15.891s CPU time, 8.1M memory peak, 4.3M memory swap peak.
+Dez 04 15:43:11 mx systemd[2122]: xdg-permission-store.service: Consumed 1.311s CPU time, 1.9M memory peak, 520K memory swap peak.
+Dez 04 15:43:06 mx systemd[2122]: app-firefox@28ea3ab1c9844e3e943b3815e9859ead.service: Consumed 6h 56min 4.264s CPU time, 6.4G memory peak, 10.2G memory swap peak.
+Dez 04 15:43:05 mx systemd[2122]: app-org.kde.dolphin@d64e487c7f554ff18f99defb4b8e3b94.service: Consumed 3min 38.617s CPU time, 574.1M memory peak, 66.4M memory swap peak.
+Dez 04 15:43:05 mx systemd[2122]: app-org.kde.dolphin@1e720ad239364886b3ab93f29bc02cb2.service: Consumed 56min 25.274s CPU time, 3.5G memory peak, 100.3M memory swap peak.
+Dez 04 15:43:05 mx systemd[2122]: app-flatpak-md.obsidian.Obsidian-1036403487.scope: Consumed 19min 40.790s CPU time, 608.5M memory peak, 446.4M memory swap peak.
+Dez 04 15:43:04 mx systemd[2122]: app-org.kde.dolphin@94e73ab6a6c5466c800f595f4b8114a0.service: Consumed 7min 20.368s CPU time, 3.1G memory peak, 77.8M memory swap peak.
+Dez 04 15:42:59 mx systemd[2122]: plasma-xembedsniproxy.service: Consumed 1.078s CPU time, 6.4M memory peak, 2M memory swap peak.
+Dez 04 15:42:59 mx systemd[2122]: plasma-gmenudbusmenuproxy.service: Consumed 1.049s CPU time, 5.4M memory peak, 2.1M memory swap peak.
+Dez 04 03:23:56 mx systemd[2122]: app-org.kde.kate@514e31b96d0f4347935b007171f44487.service: Consumed 28.610s CPU time, 120M memory peak, 124.4M memory swap peak.
+Dez 04 03:23:53 mx systemd[2122]: app-org.kde.kate@3c6b8baa1d0f490ba0bca50fb6f9d1a0.service: Consumed 1.083s CPU time, 28.9M memory peak, 20.1M memory swap peak.
+Dez 04 03:23:52 mx systemd[2122]: app-org.kde.kate@b60a3efb5bc543dc8d6b55fa6184877f.service: Consumed 1.028s CPU time, 29.6M memory peak, 20.1M memory swap peak.
+Dez 04 03:23:52 mx systemd[2122]: app-org.kde.kate@9ebb3ec4537247ada821c08ec8dcc1cd.service: Consumed 1.080s CPU time, 29.1M memory peak, 20.1M memory swap peak.
+Dez 04 03:23:52 mx systemd[2122]: app-org.kde.kate@181442048c07437fb047be01f86c1fec.service: Consumed 1.160s CPU time, 31.9M memory peak, 20.1M memory swap peak.
+Dez 04 03:23:44 mx systemd[2122]: app-mx\x2dpackageinstaller@5ace7f168d57418f92193602cb823e10.service: Consumed 29.445s CPU time, 669.8M memory peak, 112M memory swap peak.
+Dez 04 03:23:34 mx systemd[2122]: app-rustidian@a7ad7aa1e46d4c31bc94fb0f7d68b80b.service: Consumed 2min 6.588s CPU time, 240.3M memory peak, 242.5M memory swap peak.
+Dez 04 03:23:25 mx systemd[2122]: app-com.visualstudio.CodeOSS-1549308.scope: Consumed 2min 24.701s CPU time, 810.4M memory peak, 436.5M memory swap peak.
+Dez 04 03:23:24 mx systemd[2122]: app.slice: A process of this unit has been killed by the OOM killer.
+Dez 04 03:23:24 mx systemd[2122]: app-com.visualstudio.CodeOSS@2d4067e7de57474394fe5d2a771fc0a8.service: Consumed 3min 4.776s CPU time, 642.4M memory peak, 301.1M memory swap peak.
+Dez 04 03:23:24 mx systemd[2122]: app-com.visualstudio.CodeOSS@2d4067e7de57474394fe5d2a771fc0a8.service: Failed with result 'oom-kill'.
+Dez 04 03:23:24 mx systemd[2122]: app-com.visualstudio.CodeOSS@2d4067e7de57474394fe5d2a771fc0a8.service: Main process exited, code=killed, status=5/TRAP
+Dez 04 03:23:22 mx systemd[2122]: app-org.kde.konsole-4060.scope: A process of this unit has been killed by the OOM killer.
+Dez 04 03:23:12 mx codium[1549308]: [1549308:1204/032312.610369:ERROR:content/browser/network_service_instance_impl.cc:721] Network service crashed or was terminated, restarting service.
+Dez 04 03:23:11 mx systemd[2122]: app-com.visualstudio.CodeOSS@2d4067e7de57474394fe5d2a771fc0a8.service: A process of this unit has been killed by the OOM killer.
+Dez 04 03:14:55 mx systemd[2122]: app-vlc@74c8c7de8bb04bffa346c7ab339e10aa.service: Consumed 1min 43.799s CPU time, 233M memory peak, 16.1M memory swap peak.
+Dez 03 22:07:18 mx systemd[2122]: app-\x2fhome\x2ffreddy\x2fDownloads\x2fkyde\x2dlinux\x2dx86_64.AppImage@8108323b4ac74486bd3fb1881dc90fd8.service: Consumed 22.597s CPU time, 172.8M memory peak.
+Dez 03 21:37:33 mx ollama[2168]: slot   operator(): id  0 | task 6 | cached n_tokens = 663, memory_seq_rm [663, end)
+Dez 03 21:37:32 mx ollama[2168]: slot   operator(): id  0 | task 6 | cached n_tokens = 155, memory_seq_rm [155, end)
+Dez 03 21:37:31 mx ollama[2168]: slot   operator(): id  0 | task 6 | cached n_tokens = 0, memory_seq_rm [0, end)
+Dez 03 21:37:31 mx ollama[2168]: slot   operator(): id  0 | task 6 | forcing full prompt re-processing due to lack of cache data (likely due to SWA or hybrid/recurrent memory, see https://github.com/ggml-org/llama.cpp/pull/13194#issuecomment-2868343055)
+Dez 03 21:37:09 mx ollama[2168]: slot   operator(): id  0 | task 0 | cached n_tokens = 9, memory_seq_rm [9, end)
+Dez 03 21:37:09 mx ollama[2168]: slot   operator(): id  0 | task 0 | cached n_tokens = 0, memory_seq_rm [0, end)
+Dez 03 21:36:48 mx ollama[2168]: llama_memory_recurrent: size =   19.27 MiB (     1 cells,  24 layers,  1 seqs  0 rs_seq), R (f32):    1.27 MiB, S (f32):   18.00 MiB, P (f32):    0.00 MiB
+Dez 03 21:36:48 mx ollama[2168]: llama_memory_recurrent:    Vulkan0 RS buffer size =    19.27 MiB
+Dez 03 21:36:11 mx ollama[2168]: common_fit_params: fitting params to free memory took 0.91 seconds
+Dez 03 21:36:11 mx ollama[2168]: common_fit_params: successfully fit params to free device memory
+Dez 03 21:36:11 mx ollama[2168]: common_params_fit_impl: will leave 3680 >= 1689 MiB of free device memory, no changes needed
+Dez 03 21:36:11 mx ollama[2168]: common_params_fit_impl: projected to use 2005 MiB of device memory vs. 5685 MiB of free device memory
+Dez 03 21:36:11 mx ollama[2168]: common_memory_breakdown_print: |   - Host                                   |                  527 =   515 +       0 +      12                |
+Dez 03 21:36:11 mx ollama[2168]: common_memory_breakdown_print: |   - Vulkan0 (Vega 8 Graphics (RADV RAVEN)) |  6989 = 5685 + (2005 =  1908 +      44 +      52) +        -701 |
+Dez 03 21:36:11 mx ollama[2168]: common_memory_breakdown_print: | memory breakdown [MiB]                     | total   free    self   model   context   compute    unaccounted |
+Dez 03 21:36:10 mx ollama[2168]: common_params_fit_impl: getting device memory data for initial parameters:
+Dez 03 21:36:10 mx ollama[2168]: cmn  common_init_: fitting params to device memory ...
+Dez 03 21:36:10 mx ollama[2168]: srv    load_model: [mtmd] estimated worst-case memory usage of mmproj is 888.48 MiB (took 123.13 ms)
+Dez 03 21:36:10 mx ollama[2168]: time=2026-12-03T21:36:10.366+01:00 level=INFO source=sched.go:630 msg="gpu memory" id=0 library=Vulkan available="5.1 GiB" free="5.6 GiB" minimum="457.0 MiB" overhead="0 B"
+Dez 03 21:36:10 mx ollama[2168]: time=2026-12-03T21:36:10.366+01:00 level=INFO source=sched.go:623 msg="system memory" total="9.7 GiB" free="2.2 GiB" free_swap="4.7 GiB"
+Dez 03 21:11:16 mx ollama[2168]: slot   operator(): id  0 | task 0 | cached n_tokens = 9, memory_seq_rm [9, end)
+Dez 03 21:11:16 mx ollama[2168]: slot   operator(): id  0 | task 0 | cached n_tokens = 0, memory_seq_rm [0, end)
+Dez 03 21:10:48 mx ollama[2168]: llama_memory_recurrent: size =   19.27 MiB (     1 cells,  24 layers,  1 seqs  0 rs_seq), R (f32):    1.27 MiB, S (f32):   18.00 MiB, P (f32):    0.00 MiB
+Dez 03 21:10:48 mx ollama[2168]: llama_memory_recurrent:    Vulkan0 RS buffer size =    19.27 MiB
+Dez 03 21:10:17 mx ollama[2168]: common_fit_params: fitting params to free memory took 0.87 seconds
+Dez 03 21:10:17 mx ollama[2168]: common_fit_params: successfully fit params to free device memory
+Dez 03 21:10:17 mx ollama[2168]: common_params_fit_impl: will leave 3775 >= 1689 MiB of free device memory, no changes needed
+Dez 03 21:10:17 mx ollama[2168]: common_params_fit_impl: projected to use 2005 MiB of device memory vs. 5780 MiB of free device memory
+Dez 03 21:10:17 mx ollama[2168]: common_memory_breakdown_print: |   - Host                                   |                  527 =   515 +       0 +      12                |
+Dez 03 21:10:17 mx ollama[2168]: common_memory_breakdown_print: |   - Vulkan0 (Vega 8 Graphics (RADV RAVEN)) |  6989 = 5780 + (2005 =  1908 +      44 +      52) +        -796 |
+Dez 03 21:10:17 mx ollama[2168]: common_memory_breakdown_print: | memory breakdown [MiB]                     | total   free    self   model   context   compute    unaccounted |
+Dez 03 21:10:16 mx ollama[2168]: common_params_fit_impl: getting device memory data for initial parameters:
+Dez 03 21:10:16 mx ollama[2168]: cmn  common_init_: fitting params to device memory ...
+Dez 03 21:10:16 mx ollama[2168]: srv    load_model: [mtmd] estimated worst-case memory usage of mmproj is 888.48 MiB (took 130.88 ms)
+Dez 03 21:10:16 mx ollama[2168]: time=2026-12-03T21:10:16.551+01:00 level=INFO source=sched.go:630 msg="gpu memory" id=0 library=Vulkan available="5.2 GiB" free="5.7 GiB" minimum="457.0 MiB" overhead="0 B"
+Dez 03 21:10:16 mx ollama[2168]: time=2026-12-03T21:10:16.551+01:00 level=INFO source=sched.go:623 msg="system memory" total="9.7 GiB" free="1.3 GiB" free_swap="4.4 GiB"
+Dez 03 19:02:44 mx ollama[2168]: slot   operator(): id  0 | task 0 | cached n_tokens = 0, memory_seq_rm [0, end)
+Dez 03 19:02:37 mx ollama[2168]: common_fit_params: fitting params to free memory took 0.80 seconds
+Dez 03 19:02:37 mx ollama[2168]: common_fit_params: successfully fit params to free device memory
+Dez 03 19:02:37 mx ollama[2168]: common_params_fit_impl: will leave 4469 >= 1024 MiB of free device memory, no changes needed
+Dez 03 19:02:37 mx ollama[2168]: common_params_fit_impl: projected to use 1409 MiB of device memory vs. 5879 MiB of free device memory
+Dez 03 19:02:37 mx ollama[2168]: common_memory_breakdown_print: |   - Host                                   |                  179 =   166 +       0 +      12                |
+Dez 03 19:02:37 mx ollama[2168]: common_memory_breakdown_print: |   - Vulkan0 (Vega 8 Graphics (RADV RAVEN)) |  6989 = 5879 + (1409 =  1123 +     238 +      48) +        -299 |
+Dez 03 19:02:37 mx ollama[2168]: common_memory_breakdown_print: | memory breakdown [MiB]                     | total   free    self   model   context   compute    unaccounted |
+Dez 03 19:02:36 mx ollama[2168]: common_params_fit_impl: getting device memory data for initial parameters:
+Dez 03 19:02:36 mx ollama[2168]: cmn  common_init_: fitting params to device memory ...
+Dez 03 19:02:36 mx ollama[2168]: time=2026-12-03T19:02:36.518+01:00 level=INFO source=sched.go:630 msg="gpu memory" id=0 library=Vulkan available="5.3 GiB" free="5.7 GiB" minimum="457.0 MiB" overhead="0 B"
+Dez 03 19:02:36 mx ollama[2168]: time=2026-12-03T19:02:36.518+01:00 level=INFO source=sched.go:623 msg="system memory" total="9.7 GiB" free="4.6 GiB" free_swap="1.2 GiB"
+Dez 03 18:28:54 mx systemd[2122]: app-vlc@9939a2e93b284a2ea49b8b0063f494b7.service: Consumed 32.256s CPU time, 249.6M memory peak.
+Dez 03 18:25:39 mx systemd[2122]: app-mx\x2dpackageinstaller@ca1e69b2ac45473982993e246c5ceae9.service: Consumed 8min 57.359s CPU time, 2.3G memory peak, 166.3M memory swap peak.
+Dez 03 18:20:41 mx systemd[2122]: app-vlc@f1567663078c4fbfa9d23171612f9b59.service: Consumed 20.202s CPU time, 294M memory peak.
+Dez 03 18:18:26 mx systemd[2122]: app-goose@92f9a927b1064b62be2411a6ed87c30f.service: Consumed 21.966s CPU time, 506.2M memory peak, 70.7M memory swap peak.
+Dez 03 18:18:26 mx systemd[2122]: app-Goose-871097.scope: Consumed 9.079s CPU time, 248.9M memory peak, 74.5M memory swap peak.
+Dez 03 18:17:21 mx ollama[2168]: common_fit_params: fitting params to free memory took 1.23 seconds
+Dez 03 18:17:21 mx ollama[2168]: common_fit_params: successfully fit params to free device memory
+Dez 03 18:17:21 mx ollama[2168]: common_params_fit_impl: will leave 2841 >= 1024 MiB of free device memory, no changes needed
+Dez 03 18:17:21 mx ollama[2168]: common_params_fit_impl: projected to use 2760 MiB of device memory vs. 5602 MiB of free device memory
+Dez 03 18:17:21 mx ollama[2168]: common_memory_breakdown_print: |   - Host                                   |                  318 =   304 +       0 +      14                |
+Dez 03 18:17:21 mx ollama[2168]: common_memory_breakdown_print: |   - Vulkan0 (Vega 8 Graphics (RADV RAVEN)) |  6989 = 5602 + (2760 =  2375 +     306 +      79) +       -1374 |
+Dez 03 18:17:21 mx ollama[2168]: common_memory_breakdown_print: | memory breakdown [MiB]                     | total   free    self   model   context   compute    unaccounted |
+Dez 03 18:17:20 mx ollama[2168]: common_params_fit_impl: getting device memory data for initial parameters:
+Dez 03 18:17:20 mx ollama[2168]: cmn  common_init_: fitting params to device memory ...
+Dez 03 18:17:20 mx ollama[2168]: time=2026-12-03T18:17:20.407+01:00 level=INFO source=sched.go:630 msg="gpu memory" id=0 library=Vulkan available="5.0 GiB" free="5.5 GiB" minimum="457.0 MiB" overhead="0 B"
+Dez 03 18:17:20 mx ollama[2168]: time=2026-12-03T18:17:20.407+01:00 level=INFO source=sched.go:623 msg="system memory" total="9.7 GiB" free="3.1 GiB" free_swap="2.1 GiB"
+Dez 03 18:17:09 mx systemd[2122]: app-systemsettings@9ca3ed57e4d24c2d8f798423c2882e0e.service: Consumed 4.321s CPU time, 110.6M memory peak.
+Dez 03 18:05:38 mx ollama[2168]: slot   operator(): id  0 | task 0 | cached n_tokens = 0, memory_seq_rm [0, end)
+Dez 03 18:04:51 mx ollama[2168]: common_fit_params: fitting params to free memory took 0.73 seconds
+Dez 03 18:04:51 mx ollama[2168]: common_fit_params: successfully fit params to free device memory
+Dez 03 18:04:51 mx ollama[2168]: common_params_fit_impl: will leave 2992 >= 1024 MiB of free device memory, no changes needed
+Dez 03 18:04:51 mx ollama[2168]: common_params_fit_impl: projected to use 2760 MiB of device memory vs. 5753 MiB of free device memory
+Dez 03 18:04:51 mx ollama[2168]: common_memory_breakdown_print: |   - Host                                   |                  318 =   304 +       0 +      14                |
+Dez 03 18:04:51 mx ollama[2168]: common_memory_breakdown_print: |   - Vulkan0 (Vega 8 Graphics (RADV RAVEN)) |  6989 = 5753 + (2760 =  2375 +     306 +      79) +       -1524 |
+Dez 03 18:04:51 mx ollama[2168]: common_memory_breakdown_print: | memory breakdown [MiB]                     | total   free    self   model   context   compute    unaccounted |
+Dez 03 18:04:50 mx ollama[2168]: common_params_fit_impl: getting device memory data for initial parameters:
+Dez 03 18:04:50 mx ollama[2168]: cmn  common_init_: fitting params to device memory ...
+Dez 03 18:04:50 mx ollama[2168]: time=2026-12-03T18:04:50.763+01:00 level=INFO source=sched.go:630 msg="gpu memory" id=0 library=Vulkan available="5.2 GiB" free="5.6 GiB" minimum="457.0 MiB" overhead="0 B"
+Dez 03 18:04:50 mx ollama[2168]: time=2026-12-03T18:04:50.762+01:00 level=INFO source=sched.go:623 msg="system memory" total="9.7 GiB" free="3.8 GiB" free_swap="2.5 GiB"
+Dez 03 17:47:39 mx systemd[2122]: app-systemsettings@2d28d7e4572a495ba4f9ad747d483f8b.service: Consumed 32.583s CPU time, 430.8M memory peak.
+Dez 03 17:47:20 mx systemd[2122]: -.slice: A process of this unit has been killed by the OOM killer.
+Dez 03 17:47:20 mx systemd[2122]: app.slice: A process of this unit has been killed by the OOM killer.
+Dez 03 17:45:16 mx systemd[2122]: flatpak-portal.service: Consumed 603ms CPU time, 73M memory peak, 1.6M memory swap peak.
+Dez 03 17:42:40 mx systemd[2122]: app-ai.storyteller.filmcraft@bb59472ec96b409dbafb1e83ec708065.service: Consumed 2min 58.168s CPU time, 1G memory peak.
+Dez 03 16:45:57 mx systemd[2122]: app-mx\x2dpackageinstaller@a646d63493874ad9add80ed2bafd6d74.service: Consumed 1min 7.159s CPU time, 609.2M memory peak, 92.8M memory swap peak.
+Dez 03 13:27:30 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra/tests/agent_memory_idgen_test.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra/tests/agent_memory_idgen_test.rs") mode= 436
+Dez 03 13:27:30 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra/tests/agent_memory_hyperedges.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra/tests/agent_memory_hyperedges.rs") mode= 436
+Dez 03 13:27:30 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra/tests/agent_memory_facade.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra/tests/agent_memory_facade.rs") mode= 436
+Dez 03 13:27:30 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra/src/agent_memory.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra/src/agent_memory.rs") mode= 436
+Dez 03 13:27:30 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-agent/tests/crash_recovery_injection.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-agent/tests/crash_recovery_injection.rs") mode= 436
+Dez 03 13:27:30 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-checkpoint/tests/checkpoint_systematic_crash.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-checkpoint/tests/checkpoint_systematic_crash.rs") mode= 436
+Dez 03 13:27:30 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-checkpoint/tests/crash_recovery_and_tenant_isolation.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-checkpoint/tests/crash_recovery_and_tenant_isolation.rs") mode= 436
+Dez 03 13:27:30 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-cognition/src/memory_consolidation.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-cognition/src/memory_consolidation.rs") mode= 436
+Dez 03 13:27:30 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-crypto/tests/loom_eviction_worker_shutdown_race.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-crypto/tests/loom_eviction_worker_shutdown_race.rs") mode= 436
+Dez 03 13:27:30 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-crypto/tests/loom_kv_deferred_zeroize.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-crypto/tests/loom_kv_deferred_zeroize.rs") mode= 436
+Dez 03 13:27:30 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-db/tests/loom_relate_n_ary.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-db/tests/loom_relate_n_ary.rs") mode= 436
+Dez 03 13:27:30 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-durable-fs/tests/inv_crash_matrix.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-durable-fs/tests/inv_crash_matrix.rs") mode= 436
+Dez 03 13:27:30 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-durable-fs/tests/journal_crash_resume.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-durable-fs/tests/journal_crash_resume.rs") mode= 436
+Dez 03 13:27:30 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-engine/tests/engine_recovery_crash_windows.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-engine/tests/engine_recovery_crash_windows.rs") mode= 436
+Dez 03 13:27:30 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-engine/tests/commit_crash_consistency.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-engine/tests/commit_crash_consistency.rs") mode= 436
+Dez 03 13:27:30 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-engine/tests/engine_commit_crash_points.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-engine/tests/engine_commit_crash_points.rs") mode= 436
+Dez 03 13:27:30 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-erasure/tests/crash_matrix_recovery.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-erasure/tests/crash_matrix_recovery.rs") mode= 436
+Dez 03 13:27:30 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-erasure/tests/loom_gate.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-erasure/tests/loom_gate.rs") mode= 436
+Dez 03 13:27:30 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-graph/tests/hyperedge_memory_budget.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-graph/tests/hyperedge_memory_budget.rs") mode= 436
+Dez 03 13:27:30 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-graph/tests/hyperedge_cascade_crash_recovery.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-graph/tests/hyperedge_cascade_crash_recovery.rs") mode= 436
+Dez 03 13:27:29 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-infer-candle/tests/attention_exporter_bounded_memory.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-infer-candle/tests/attention_exporter_bounded_memory.rs") mode= 436
+Dez 03 13:27:29 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-mvcc/tests/loom_snapshot_registry.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-mvcc/tests/loom_snapshot_registry.rs") mode= 436
+Dez 03 13:27:29 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-py/tests/test_panic_to_pyerr.py") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-py/tests/test_panic_to_pyerr.py") mode= 436
+Dez 03 13:27:29 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-py/tests/test_panic_isolation.py") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-py/tests/test_panic_isolation.py") mode= 436
+Dez 03 13:27:29 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-store/tests/crash_recovery.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-store/tests/crash_recovery.rs") mode= 436
+Dez 03 13:27:29 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-store/tests/wal_legacy_migration_crash.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-store/tests/wal_legacy_migration_crash.rs") mode= 436
+Dez 03 13:27:29 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-store/tests/campaign_j11_memory_deletion.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-store/tests/campaign_j11_memory_deletion.rs") mode= 436
+Dez 03 13:27:29 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-store/tests/wal_lifecycle_crash_point_matrix.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-store/tests/wal_lifecycle_crash_point_matrix.rs") mode= 436
+Dez 03 13:27:29 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-store/tests/sstable_block_bloom_fpr.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-store/tests/sstable_block_bloom_fpr.rs") mode= 436
+Dez 03 13:27:29 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-store/tests/loom_group_commit_handoff.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-store/tests/loom_group_commit_handoff.rs") mode= 436
+Dez 03 13:27:29 mx dolphin[176880]: kf.kio.workers.file: copy() QUrl("file:///home/freddy/Projekte/contextra-stand-10-11/crates/contextra-store/tests/loom_guard_rollback.rs") to QUrl("file:///home/freddy/Projekte/contextra/crates/archive/contextra-store/tests/loom_guard_rollback.rs") mode= 436
