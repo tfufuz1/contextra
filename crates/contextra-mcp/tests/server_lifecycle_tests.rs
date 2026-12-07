@@ -61,7 +61,7 @@ async fn create_test_server() -> (Arc<McpServer>, TempDir) {
         allow_cloud_egress: true,
         max_execution_ms: 5_000,
     };
-    let sandbox = Arc::new(McpSandbox::new(policy).expect("sandbox new"));
+    let sandbox = Arc::new(McpSandbox::new(policy));
     let server = Arc::new(McpServer::with_sandbox(
         Arc::new(db),
         Arc::new(MockEmbedder::new(dim)),

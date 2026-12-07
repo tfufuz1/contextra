@@ -68,7 +68,7 @@ async fn create_mock_server_with_write_and_egress(
         allow_cloud_egress,
         max_execution_ms: 60_000,
     };
-    let sandbox = Arc::new(McpSandbox::new(policy).expect("sandbox new"));
+    let sandbox = Arc::new(McpSandbox::new(policy));
     let mut server = McpServer::with_sandbox(Arc::new(db), embedder, sandbox);
     server.tenant_id = contextra_types::TenantId::try_new(1).ok();
     (Arc::new(server), tmp)
@@ -137,7 +137,7 @@ async fn test_unknown_method_rejected_via_code_execution_fail_closed_path() {
     );
 
     // 2. Under default policy (allow_code_execution = false), validation rejects unknown method
-    let default_sandbox = McpSandbox::new(SandboxPolicy::default()).unwrap();
+    let default_sandbox = McpSandbox::new(SandboxPolicy::default());
     let val_res = default_sandbox.validate_tool_call(unknown_method, &json!({}));
     assert!(val_res.is_err());
     let err_msg = val_res.unwrap_err().to_string();

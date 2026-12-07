@@ -709,24 +709,18 @@ name = "contextra-mcp"
 version = "0.1.0"
 dependencies = [
  "contextra",
- "contextra-crypto",
  "contextra-mcp",
  "contextra-ports",
  "contextra-rank",
  "contextra-types",
- "futures-util",
- "parking_lot",
- "rand 0.8.8",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.20",
  "tokio",
- "tokio-util",
  "tracing",
  "tracing-subscriber",
  "unicode-normalization",
- "zeroize",
 ]
 
 [[package]]
@@ -3856,7 +3850,6 @@ dependencies = [
  "futures-core",
  "futures-sink",
  "futures-util",
- "libc",
  "pin-project-lite",
  "tokio",
 ]

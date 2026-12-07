@@ -9,17 +9,16 @@
 | Pfad | `crates/contextra-mcp` |
 | Ring / Klasse / Status | Ring 4 / C / **beta** |
 | Unsafe | verboten (`#![forbid(unsafe_code)]`) |
-| Erlaubte interne Abhängigkeiten | `contextra`, `contextra-crypto`, `contextra-ports`, `contextra-rank`, `contextra-types` (ab `F0.4` opt. `contextra-infer-http`; `contextra-infer-onnx` entfernt, `E-52`) |
+| Erlaubte interne Abhängigkeiten | `contextra`, `contextra-ports`, `contextra-rank`, `contextra-types` (ab `F0.4` opt. `contextra-infer-http`; `contextra-infer-onnx` entfernt, `E-52`) |
 | Implementierungsspezifikation (verbindlich, disjunktiv) | [PLAN.md](PLAN.md) *(Sub-Spezifikation aus `docs/SPEC.md` MSA v3.2, `docs/contextra-fehlerinventar-und-implementierungsspezifikation.md` & `docs/contextra-audit-und-stabilisierungsplan-2026-12-01.md`)* |
 | Testbefehl | `cargo test -p contextra-mcp --locked` |
 
 ## 1. Kontextschonende Lesereihenfolge
 1. `AGENTS.md` (diese Datei)
-2. `STATUS.md` (aktuelles Board & Blocker)
+2. `PLAN.md` (Invarianten `MC-1`..`MC-5`, Arbeitspakete, Stand & Blocker)
 3. `API.md` (externe Tool-Surface, Features & Importe)
-4. `SPEC.md` (`DEC-01`..`DEC-06`, Transport- & Sicherheitsinvarianten)
-5. `PLAN.md` (`WP-01`..`WP-03` mit exaktem File-Scope)
-6. Erst danach gezielt betroffene `src/`-Dateien per `rg`/`read_file` lesen.
+4. Paket in `/TASKS.md`, Normen in `docs/SPEC.md` §8.8/§8.9
+5. Erst danach gezielt betroffene `src/`-Dateien per `rg`/`read_file` lesen.
 
 ## 2. Harte Regeln
 - **Stdio-exklusiv (ADR-010, `DEC-01`):** Niemals HTTP/Axum/TCP-Listener hinzufügen. Alle Nachrichten durch `MAX_RPC_BYTES` (`4 MiB`), `MAX_JSON_DEPTH` (`32`) und `MAX_BATCH_SIZE` (`100`) begrenzen.
@@ -31,9 +30,9 @@
 ## 3. Synchronisations-Trigger-Matrix
 | Änderung | Pflicht-Update |
 |---|---|
-| Änderung an Tools, `pub`-API, Features (`ollama`/`onnx`) oder `Cargo.toml` | `API.md` (§2, §3) + `src/lib.rs` (Tool-Tabelle) |
-| Änderung an internen Modulen, Sandbox-/Guard-Invarianten oder neue `DEC-xx` | `SPEC.md` (§1–§5) |
-| Start, Abschluss, Split oder Scope-Änderung eines WP / neue Schwachstelle | `PLAN.md` + `STATUS.md` (§2 Board, §3 Handoff) |
+| Änderung an Tools, `pub`-API, Features (`http`/`onnx`) oder `Cargo.toml` | `API.md` (§2, §3) + `src/lib.rs` (Tool-Tabelle) |
+| Änderung an internen Modulen, Sandbox-/Guard-Invarianten oder neue Entscheidung | `PLAN.md` (Invarianten) und `docs/SPEC.md` §8.8/§8.9 bei Normänderung |
+| Start, Abschluss, Split oder Scope-Änderung eines WP / neue Schwachstelle | `PLAN.md` (Arbeit, Stand) und, bei Paketwechsel, `/TASKS.md` |
 
 ## 3a. Performance-Regeln (Rev. 7, Erratum `E-43`)
 
@@ -43,4 +42,4 @@
 Kein Task/PR ist abgeschlossen ohne:
 1. `./scripts/verify.sh -p contextra-mcp` (Exit-Code `0`, inkl. `clippy`, `fmt`, `tool_registry_classification`)
 2. Bei Änderungen am Python-Launcher: `cd crates/contextra-mcp/python && python3 -m pytest tests/`
-3. Synchron aktualisierte `API.md`, `SPEC.md`, `PLAN.md` und `STATUS.md`.
+3. Synchron aktualisierte `API.md` und `PLAN.md` (sowie `docs/SPEC.md`, falls Normen berührt sind).
