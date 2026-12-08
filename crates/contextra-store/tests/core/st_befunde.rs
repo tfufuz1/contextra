@@ -983,7 +983,7 @@ async fn st13_every_collection_hnsw_snapshot_is_referenced() {
 
     let on_disk: std::collections::BTreeSet<String> = std::fs::read_dir(dir.path())
         .unwrap()
-        .filter_map(|e| e.unwrap().file_name().into_string().ok())
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
         .filter(|n| n.starts_with("hnsw-"))
         .collect();
     assert_eq!(on_disk.len(), 2, "{on_disk:?}");
