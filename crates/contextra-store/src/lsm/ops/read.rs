@@ -47,9 +47,7 @@ pub(in crate::lsm) fn ensure_history(
     eff_seq: u64,
 ) -> Result<()> {
     if eff_seq < sst.history_floor() {
-        return Err(contextra_types::ContextraError::SnapshotExpired {
-            seq: eff_seq,
-        });
+        return Err(contextra_types::ContextraError::SnapshotExpired { seq: eff_seq });
     }
     Ok(())
 }
