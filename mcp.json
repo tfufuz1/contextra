@@ -6,9 +6,10 @@
         "run",
         "--release",
         "--bin",
-        "contextra-mcp-server",
+        "contextra",
         "--",
-        "--db-path",
+        "mcp",
+        "--data-dir",
         "./contextra_data"
       ]
     }
