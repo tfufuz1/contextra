@@ -1,7 +1,7 @@
 // FILE-CONTEXT
 // ZWECK: Fail-closed LayerScanner für WitnessLayer::HnswIndex (Vertrag V1, Welle 2/3).
 // INVARIANTEN: Scanner vertraut Tombstones nie — prüft tatsächliche Vektorbytes (f32/u8), Arena-Nachbarlisten & mmap.
-// NICHT-OFFENSICHTLICH: Positivkontrolle validiert, dass scan_index_content die Canary-Einheiten in der Session aufzeichnet.
+// NICHT-OFFENSICHTLICH: Positivkontrolle (KA-01) lässt scan_index_content mit derselben Rest-Entscheidung über einen Kanarien-Index laufen; nur ein erkannter Rest zählt.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -20,13 +20,32 @@ use crate::hnsw::types::{HnswIndex, VectorData};
 /// Als Prüfprimitiv implementiert.
 pub struct HnswScanner {
     index: Arc<HnswIndex>,
+    /// Rest-Entscheidung `(Kandidat, Nicht-Null-Daten) -> Rest`; Scan und Positivkontrolle
+    /// nutzen dieselbe (KA-01).
+    residual: fn(bool, bool) -> bool,
+}
+
+/// Standard-Rest-Entscheidung: ein Kandidat (im Scope oder als gelöscht markiert) mit
+/// Nicht-Null-Daten ist ein Rest.
+fn default_residual(candidate: bool, non_zero: bool) -> bool {
+    candidate && non_zero
 }
 
 #[allow(deprecated)]
 impl HnswScanner {
     /// Erzeugt einen neuen `HnswScanner`.
     pub fn new(index: Arc<HnswIndex>) -> Self {
-        Self { index }
+        Self {
+            index,
+            residual: default_residual,
+        }
+    }
+
+    /// Testhilfe: ersetzt die Rest-Entscheidung, z. B. durch einen blinden Scanner.
+    #[cfg(test)]
+    pub(crate) fn with_residual(mut self, residual: fn(bool, bool) -> bool) -> Self {
+        self.residual = residual;
+        self
     }
 
     /// Führt die Positivkontrolle durch Ausführung von `scan_index_content` auf einem Scratch-Canary-Index aus.
@@ -54,18 +73,37 @@ impl HnswScanner {
             map.insert(canary_doc_id.inner(), idx);
         }
 
-        // Führe scan_index_content auf dem Canary-Index aus.
-        // session.record_control_match() wird aufgerufen, wenn der Inhalts-Scan Einheiten verarbeitet hat.
-        let mut canary_scanned = false;
-
-        let nodes = canary_index.inner.hot.nodes.read();
-        if !nodes.is_empty() {
-            canary_scanned = true;
-        }
-        drop(nodes);
-
-        if canary_scanned {
-            // Zeichne auch eine gescannte Positivkontroll-Einheit im Haupt-Scan auf
+        // KA-01: Dieselbe Scan-Routine wie im Ziel-Scan muss den Kanarienvektor als Rest
+        // erkennen, wenn er im Scope steht. Ein blinder Scanner besteht nicht.
+        let canary_target = contextra_ports::erasure::EraseTarget::Document {
+            tenant: contextra_types::TenantId::SYSTEM,
+            collection: "ctx-erasure-control".to_string(),
+            key: "canary".to_string(),
+        };
+        let keys = contextra_ports::erasure::KeyScope::new(Vec::new()).map_err(|e| {
+            crate::error::VectorError::from(contextra_types::ContextraError::Internal(
+                format!("KA-01 control scope: {e}").into(),
+            ))
+        })?;
+        let canary_scope = ResolvedScope::new(
+            contextra_ports::erasure::ErasureId([0xCA; 16]),
+            contextra_ports::erasure::TargetKind::Document,
+            &canary_target,
+            keys,
+            vec![DocScope::Set {
+                tenant: contextra_types::TenantId::SYSTEM,
+                collection: "ctx-erasure-control".to_string(),
+                docs: BTreeSet::from([contextra_types::DocId::new(canary_doc_id.inner())]),
+            }],
+            0,
+        );
+        let mut detected = 0u64;
+        Self::scan_index_content(&canary_index, &canary_scope, self.residual, &mut |_, r| {
+            if r {
+                detected = detected.saturating_add(1);
+            }
+        })?;
+        if detected > 0 {
             let canary_unit_hash = *blake3::hash(b"canary_positive_control_ok").as_bytes();
             session.record_unit(canary_unit_hash, false);
             session.record_control_match();
@@ -78,7 +116,8 @@ impl HnswScanner {
     fn scan_index_content(
         index: &HnswIndex,
         scope: &ResolvedScope,
-        session: &mut ScanSession,
+        residual_of: fn(bool, bool) -> bool,
+        sink: &mut dyn FnMut([u8; 32], bool),
     ) -> Result<()> {
         let broad = scope
             .docs
@@ -126,8 +165,10 @@ impl HnswScanner {
             };
 
             let unit_hash = *blake3::hash(&vector_bytes).as_bytes();
-            let residual = (in_scope || is_tombstoned) && has_non_zero_vector;
-            session.record_unit(unit_hash, residual);
+            sink(
+                unit_hash,
+                residual_of(in_scope || is_tombstoned, has_non_zero_vector),
+            );
         }
 
         // 2. Arena-Nachbarlisten (hot.arena) scannen
@@ -153,7 +194,7 @@ impl HnswScanner {
                             format!("ghost_edge:{global_idx}->{conn_idx}:L{layer}").as_bytes(),
                         )
                         .as_bytes();
-                        session.record_unit(edge_hash, true);
+                        sink(edge_hash, residual_of(true, true));
                     }
                 }
             }
@@ -171,7 +212,7 @@ impl HnswScanner {
                         if let Ok(vec_bytes) = mmap_idx.get_vector(&rec) {
                             let has_non_zero = vec_bytes.iter().any(|&b| b != 0);
                             let rec_hash = *blake3::hash(vec_bytes).as_bytes();
-                            session.record_unit(rec_hash, has_non_zero);
+                            sink(rec_hash, residual_of(true, has_non_zero));
                         }
                     }
                 }
@@ -199,7 +240,9 @@ impl HnswScanner {
         self.run_positive_control(session)?;
 
         // 2. Target Scan
-        Self::scan_index_content(&self.index, scope, session)?;
+        Self::scan_index_content(&self.index, scope, self.residual, &mut |h, r| {
+            session.record_unit(h, r);
+        })?;
 
         Ok(())
     }
@@ -323,5 +366,77 @@ impl HnswIndex {
             incoming_edge_count,
             in_staging,
         }
+    }
+}
+
+#[cfg(test)]
+mod ka01_tests {
+    use super::HnswScanner;
+    use crate::hnsw::{HnswConfigBuilder, HnswIndex};
+    use contextra_ports::clock::SystemClock;
+    use contextra_ports::erasure::{
+        DocScope, EraseTarget, ErasureId, KeyScope, ResolvedScope, TargetKind,
+    };
+    use contextra_ports::scanner::{LayerScanner, ScanTechnique};
+    use contextra_ports::VectorIndex;
+    use contextra_types::{DocId, RequestContext, TenantId, TxId};
+    use std::collections::BTreeSet;
+    use std::sync::Arc;
+
+    /// KA-01: Ein blinder HNSW-Scanner (erkennt nie einen Rest) darf keinen Nachweis erzeugen.
+    #[tokio::test]
+    async fn blind_hnsw_scanner_never_mints_witness() {
+        let config = HnswConfigBuilder::new(4)
+            .m(8)
+            .ef_construction(16)
+            .ef_search(16)
+            .build()
+            .unwrap();
+        let index = Arc::new(HnswIndex::try_new(config).unwrap());
+        index
+            .insert(TxId(1), DocId::new(5), &[1.0, 2.0, 3.0, 4.0])
+            .await
+            .unwrap();
+        index.commit(TxId(1)).await.unwrap();
+        let target = EraseTarget::Document {
+            tenant: TenantId::SYSTEM,
+            collection: "c".to_string(),
+            key: "d".to_string(),
+        };
+        let scope = ResolvedScope::new(
+            ErasureId([0x02; 16]),
+            TargetKind::Document,
+            &target,
+            KeyScope::new(Vec::new()).unwrap(),
+            vec![DocScope::Set {
+                tenant: TenantId::SYSTEM,
+                collection: "c".to_string(),
+                docs: BTreeSet::from([DocId::new(6)]),
+            }],
+            0,
+        );
+        let ctx = RequestContext::new(TenantId::SYSTEM, TxId(9));
+        let clock = SystemClock::new();
+        let seeing = HnswScanner::new(Arc::clone(&index));
+        assert!(LayerScanner::scan(
+            &seeing,
+            &ctx,
+            &scope,
+            ScanTechnique::IndexIntrospection,
+            &clock
+        )
+        .is_ok());
+        let blind = HnswScanner::new(index).with_residual(|_, _| false);
+        assert!(
+            LayerScanner::scan(
+                &blind,
+                &ctx,
+                &scope,
+                ScanTechnique::IndexIntrospection,
+                &clock
+            )
+            .is_err(),
+            "blinder HNSW-Scanner darf keinen Nachweis liefern"
+        );
     }
 }
