@@ -1,5 +1,7 @@
 # contextra-store
 
+> **Rev. 13:** Disposition: umbauen (`D-136`). Umsetzungsschritte in [`PLAN.md`](PLAN.md); bei Widerspruch gilt der Plan (Rang 4) vor dieser Datei (Rang 6).
+
 LSM-Tree Storage Engine, WAL Durability und Compaction.
 
 Normativitätsklasse: **Klasse B (Storage Bundle)** (Ring 1, `beta`; SPEC v4.1 §2, §5).

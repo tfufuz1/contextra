@@ -1,5 +1,7 @@
 # contextra-types
 
+> **Rev. 13:** Disposition: umbauen (`D-126`). Umsetzungsschritte in [`PLAN.md`](PLAN.md); bei Widerspruch gilt der Plan (Rang 4) vor dieser Datei (Rang 6).
+
 Kanonische Domänenmodelle, Identifikatoren, Budgets, Filter und Fehlerstrukturen.
 
 Normativitätsklasse: **Klasse B (Storage-Bundle-Kerne)** gemäß SPEC v4.0.

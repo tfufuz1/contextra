@@ -1,5 +1,7 @@
 # contextra-sys
 
+> **Rev. 13:** Disposition: behalten und ausbauen (`D-129`). Umsetzungsschritte in [`PLAN.md`](PLAN.md); bei Widerspruch gilt der Plan (Rang 4) vor dieser Datei (Rang 6).
+
 Low-level unsafe Systemabstraktionen, Durability-Flush, Memory-Locking und Memory-Mapping hinter einer sicheren Rust-Fassade.
 
 ## Zweck

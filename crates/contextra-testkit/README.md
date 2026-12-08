@@ -1,5 +1,7 @@
 # contextra-testkit
 
+> **Rev. 13:** Disposition: behalten (`D-145`). Umsetzungsschritte in [`PLAN.md`](PLAN.md); bei Widerspruch gilt der Plan (Rang 4) vor dieser Datei (Rang 6).
+
 Test Fixtures, Mock Engines, In-Memory Referenz-Implementierungen und Port-Konformitätssuiten für Contextra.
 
 ## Zweck

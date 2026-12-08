@@ -4,6 +4,8 @@ Dieser Leitfaden erklärt, wie du auf deinem Gerät (**AMD Ryzen 5 3500U, ~9,7 G
 
 > Alle Werkzeuge sind so gebaut, dass ein roter Check oder ein defektes Einzel-Crate **niemals** die restlichen Messungen abwürgt. Gleichzeitig wird jede Messung ehrlich mit Hardware-Telemetrie (`CLEAN` / `DEGRADED` / `INVALID`) bewertet — es gibt keine geschönten Zahlen.
 
+**Generierte Berichte (`D-119`).** `generate_interface_spec.py`, `generate_function_inventory.py`, `crate_coupling_report.py`, `cargo_dependency_graph.py`, `decouple_inspector.py`, `dead_code_microprobe.py`, `unsafe_boundary_auditor.py`, `unsafe_boundary_tracer.py`, `pattern_diagnostic.py` und `abhaengigkeits_budget.py` erzeugen Momentaufnahmen. Ihre Ausgaben werden nicht eingecheckt, sondern nach `target/reports/` geschrieben; die Umstellung der Standardpfade und das Entfernen von `zero_panic_analyzer.py` (ersetzt durch das `-F`-Clippy-Gate, `D-85`) erfolgen in `F0.5`. Eingecheckte Altberichte sind Rang 7 und werden nicht nachgeführt.
+
 ---
 
 ## 1. Über-Nacht-Komplettlauf (Empfohlen für nachts)
@@ -83,6 +85,7 @@ Alle Ergebnisse landen unter `evidence/overnight-<DATUM>-<COMMIT>/`:
 | [`setup_bench_env.sh`](setup_bench_env.sh) | Shell-Preflight (`source tools/setup_bench_env.sh` setzt `TMPDIR`/`BENCH_DATA_DIR`/`CARGO_BUILD_JOBS`) | Für manuelle `cargo bench`-Befehle |
 | [`bench_inventory_gate.py`](bench_inventory_gate.py) | Prüft, ob alle Criterion-Benches `harness = false` in `Cargo.toml` haben | Bei neuen Benchmarks |
 | [`check_git_hygiene.sh`](check_git_hygiene.sh) | Verhindert Keys, `tmp/` oder `criterion/` im Git-Index | Vor `git commit` |
+| [`docs_consistency.py`](docs_consistency.py) | Doku-Konsistenz K1–K8 (Kennungen, Dateiverweise, `PLAN.md`-Pflichtabschnitte, SPEC §3.1 gegen Manifeste, veraltete Namen, §14-Gegenstücke, offene Formulierungen, Löschversprechen); `--self-test` mit Rot-Probe je Prüfung | Bei jeder Änderung an `docs/`, `PLAN.md`, `README.md` (CI ab `F0.5`) |
 
 ---
 
@@ -122,10 +125,10 @@ python3 tools/bench_scale.py --preset laptop
 python3 tools/bench_verify.py --suites static,fsync
 
 # Nur Stress-Tests für ausgewählte Crates (nutzt cargo-nextest + Fast-Build):
-python3 tools/bench_verify.py --suites stress --crates mvcc,store,vector --profil laptop
+python3 tools/bench_verify.py --suites stress --crates store,vector --profil laptop
 
-# Gezielte Deep-Checks (z. B. nur Loom + Miri für mvcc und simd):
-python3 tools/bench_verify.py --suites loom,miri --crates mvcc,simd --profil laptop
+# Gezielte Deep-Checks (z. B. nur Loom + Miri für store und simd; `mvcc` ist seit dem Umzug nach `store/src/txn/` kein Crate mehr):
+python3 tools/bench_verify.py --suites loom,miri --crates store,simd --profil laptop
 ```
 
 ### Ergebnisse vergleichen & Übersicht anzeigen

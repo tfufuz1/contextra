@@ -1,5 +1,7 @@
 # contextra-infer-http
 
+> **Rev. 13:** Disposition: umbauen (`D-138`). Umsetzungsschritte in [`PLAN.md`](PLAN.md); bei Widerspruch gilt der Plan (Rang 4) vor dieser Datei (Rang 6).
+
 Autarker REST/HTTP-Adapter für Ollama-Inferenzserver.
 
 Normativitätsklasse: **Klasse A** (Ring 2; SPEC v4.0 §5.1, `capabilities.toml`).
