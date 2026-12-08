@@ -29,7 +29,7 @@ pub enum TxMatch {
 /// Wirkung einer Regel.
 #[derive(Clone, Debug)]
 pub enum Action {
-    /// Fehler vor dem Schreiben; das Handle bleibt unvergiftet.
+    /// Schreibfehler vor dem ersten Byte; der Aktor vergiftet mit `WriteFailed` (R-4).
     Fail(ErrorKind),
     /// Torn Write: nur `bytes` Bytes des Batches erreichen die Datei.
     PartialWrite { bytes: usize },

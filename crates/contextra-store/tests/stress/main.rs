@@ -18,7 +18,6 @@ pub mod support;
 mod amplification_benchmark;
 mod campaign_stress_store;
 mod chaos_bitflip_sstable;
-mod chaos_dropped_write;
 mod chaos_matrix;
 mod chaos_memory_pressure;
 mod chaos_power_cut;

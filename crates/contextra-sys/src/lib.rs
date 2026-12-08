@@ -37,6 +37,7 @@ pub mod durability;
 pub mod durable;
 pub mod error;
 pub mod fsclass;
+pub mod memory;
 pub mod mmap;
 pub mod posix;
 
@@ -60,5 +61,6 @@ pub use durability::{
 };
 pub use error::{Error, Result};
 pub use fsclass::{classify_filesystem, SysFsClass};
+pub use memory::physical_memory_bytes;
 pub use mmap::{mmap_readonly, SealedFile, SealedMap, SealedReadOnly, Unsealed};
 pub use posix::{available_space, ensure_fd_limit, reopen_and_dup2, set_fd_limit};

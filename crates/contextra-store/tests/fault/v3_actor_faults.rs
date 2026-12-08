@@ -286,13 +286,16 @@ async fn v4_fused_flush_persists_time_index_for_restart_without_wal_replay() {
     s.flush().await.unwrap();
     let persisted = std::fs::read_dir(dir.path())
         .unwrap()
-        .filter_map(Result::ok)
+        .map(Result::unwrap)
         .any(|e| {
             let n = e.file_name();
             let n = n.to_string_lossy();
             n.starts_with("time_index-") && n.ends_with(".bin")
         });
-    assert!(persisted, "Flush muss den TimeIndex als Artefakt persistieren");
+    assert!(
+        persisted,
+        "Flush muss den TimeIndex als Artefakt persistieren"
+    );
     drop(s);
 
     // Nach Neustart ohne neue WAL-Einträge steht TimeIndex aus `time_index.bin` wieder bereit.
