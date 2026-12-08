@@ -1,6 +1,6 @@
 # Contextra – Fehlerinventar (konsolidiert)
 
-**Stand:** 2026-12-08, HEAD `d73cbe0c87e6cfa14023294341dafaf13a5a291d`. **Rang:** informativ (Befundliste). Entscheidungen stehen nur in `docs/ENTSCHEIDUNGEN.md`, Normtext nur in `docs/SPEC.md`, Diagnoseaufträge nur im Register §2 (`PA-xx`). Dieses Inventar ist die **einzige** Befundliste; neue Befunde werden hier angehängt.
+**Stand:** 2026-12-08 (Zuordnung Rev. 13 in §0), Befundtexte HEAD `d73cbe0c87e6cfa14023294341dafaf13a5a291d`. **Rang:** informativ (Befundliste). Entscheidungen stehen nur in `docs/ENTSCHEIDUNGEN.md`, Normtext nur in `docs/SPEC.md`, Diagnoseaufträge nur im Register §2 (`PA-xx`). Dieses Inventar ist die **einzige** Befundliste; neue Befunde werden hier angehängt.
 
 **Zusammengeführt aus** (die ersten beiden Originale über `git show d73cbe0c8:docs/…`; das vertiefte Inventar war nie eingecheckt und ist vollständig hier aufgegangen):
 
@@ -18,6 +18,176 @@
 **Stand-Spalte:** ✔ Code = am genannten HEAD gelesen · ✔ Lauf = ausgeführt · Evidenz = aus fremdem Lauf, nicht reproduziert · Hypothese = plausibel, ungeprüft. „HEAD“ ohne Hash meint `d73cbe0c8`.
 
 **Lösungs-Spalte:** Register-Eintrag (`D-xx`) und Paket aus `SPEC` §11. Befunde in Modulen, die `V3` löscht, werden nicht geflickt (Register Rev. 11, Regel „Wurzel statt Symptom“).
+
+---
+
+## 0. Zuordnung Register Rev. 13
+
+*Ergänzt 08.12.2026 (`D-116`). Jeder Befund aus §1 hat hier Status, Entscheidung, Arbeitspaket (SPEC §11) und `PLAN.md`-Schritt (`S` = Schritt in §10 der genannten `PLAN.md`). „Geschlossen“ heißt: am HEAD erledigt oder durch eine Entscheidung gegenstandslos; der Befund bleibt in §1 stehen, damit keine Kennung verloren geht. Befunde aus §2 sind bereits geschlossen. Das alte Paket `V2` ist aufgegangen; `V3` ist in `V3E` (Engine) und `V3R` (Store-Reste) geteilt.*
+
+| Abschnitt | ID | Status Rev. 13 | Entscheidung | WP | `PLAN.md` |
+| --- | --- | --- | --- | --- | --- |
+| 1.1 | `A-01` | offen | `D-140` | `V1` | `contextra-engine` S4 |
+| 1.1 | `A-02` | offen | `D-140`, `D-136` | `V1`, `V4` | `contextra-engine` S4; `contextra-store` S10 |
+| 1.1 | `A-03` | offen (`seq_log` am HEAD in 9 Dateien) | `D-132` | `V1` | `contextra-vector` S2 |
+| 1.1 | `A-04` | offen | `D-132` | `V1` | `contextra-vector` S2 |
+| 1.1 | `A-05` | offen | `D-140`, `D-118` | `V3E` | `contextra-engine` S1–3 |
+| 1.1 | `A-06` | offen | `D-140`, `D-118` | `V3E` | `contextra-engine` S1–3 |
+| 1.1 | `A-07` | offen | `D-140`, `D-118` | `V3E` | `contextra-engine` S1–3 |
+| 1.1 | `A-08` | offen, entfällt mit `transaction/` | `D-140` | `V3E` | `contextra-engine` S3 |
+| 1.1 | `A-09` | offen | `D-140`, `D-118` | `V3E` | `contextra-engine` S1–3 |
+| 1.1 | `A-10` | offen | `D-140`, `D-118` | `V3E` | `contextra-engine` S1–3 |
+| 1.1 | `A-11` | offen | `D-140`, `D-118` | `V3E` | `contextra-engine` S1–3 |
+| 1.1 | `E6` | offen | `D-140`, `D-118` | `V3E` | `contextra-engine` S1–3 |
+| 1.1 | `E7` | offen | `D-140`, `D-118` | `V3E` | `contextra-engine` S1–3 |
+| 1.1 | `A-12` | offen | `D-140`, `D-94` | `V1` | `contextra-engine` S4 |
+| 1.1 | `D3` | offen | `D-140` | `V1` | `contextra-engine` S4 |
+| 1.1 | `D4` | offen | `D-94` | `V1` | `contextra-store` S6 |
+| 1.1 | `Audit F-12` | Hypothese | `D-140` | `V1`, `V3E` | `contextra-engine` S1, 4 |
+| 1.1 | `A-22` | entschieden (Produktaussage) | `D-75`, `D-137` | `F4.2` | `contextra-checkpoint` S3 |
+| 1.1 | `R11-05` | offen | `D-88`, `D-140` | `F2.4` | `contextra-engine` S6 |
+| 1.1 | `R11-04` | offen | `D-97` | `V0` | `contextra-store` S1 |
+| 1.2 | `A1` | offen, Nachweis gegen `MFW5` | `D-136` | `V0` → `V3R` | `contextra-store` S1, 4 |
+| 1.2 | `A2` | offen, Nachweis gegen `MFW5` | `D-136` | `V0` → `V3R` | `contextra-store` S1, 4 |
+| 1.2 | `A3` | offen, Nachweis gegen `MFW5` | `D-136` | `V0` → `V3R` | `contextra-store` S1, 4 |
+| 1.2 | `A4` | offen, Nachweis gegen `MFW5` | `D-136` | `V0` → `V3R` | `contextra-store` S1, 4 |
+| 1.2 | `A5` | offen, Nachweis gegen `MFW5` | `D-136` | `V0` → `V3R` | `contextra-store` S1, 4 |
+| 1.2 | `A6` | offen, Nachweis gegen `MFW5` | `D-136` | `V0` → `V3R` | `contextra-store` S1, 4 |
+| 1.2 | `A7` | offen | `D-116` | `V0` + `V3E` | `contextra-store` S1; `tests/e2e` S1 |
+| 1.2 | `A8` | Evidenz (`PA-28`) | `D-116` | `V0` | `contextra-store` S1 |
+| 1.2 | `A9` | offen, Nachweis gegen `MFW5` | `D-136` | `V0` → `V3R` | `contextra-store` S1, 4 |
+| 1.2 | `R11-02` | offen (`T-APPLY-1`) | `D-90` | `V0` | `contextra-store` S1 |
+| 1.2 | `R11-03` | offen (`T-QUAR-1`) | `D-91` | `V0` | `contextra-store` S1 |
+| 1.2 | `R11-06` | Benennung entschieden | `D-91` | `V3R` | `contextra-store` S4 |
+| 1.2 | `Audit F-02` | offen | `D-84`, `D-129` | `F1.3` | `contextra-sys` S2 |
+| 1.2 | `Spez. D-08` | offen | `D-129` | `F1.5`, `V4` | `contextra-store` S10 |
+| 1.2 | `AU-F14` | offen | `D-117` (`PA-39`) | `F3.2` | `contextra-store` S11 |
+| 1.2 | `KA-03` | offen | `D-98` | `F1.4` | `contextra-store` S8 |
+| 1.3 | `AU-N01` | erledigt über `ST-18` | `D-116` | – | – |
+| 1.3 | `AU-N02` | offen | `D-55`, `D-90` | `V3E` | `contextra-store` S2 |
+| 1.3 | `AU-F01` | offen | `D-133` | `F3.5` | `contextra-text` S2 |
+| 1.3 | `AU-N03` | offen | `D-136` | `V4` | `contextra-store` S10 |
+| 1.3 | `A-13` | offen | `D-136` | `V4` | `contextra-store` S10 |
+| 1.3 | `A-14` | offen | `D-136` | `V4` | `contextra-store` S10 |
+| 1.3 | `C1` | offen | `D-85` | `F1.4` | `contextra-store` S8 |
+| 1.4 | `B1` | Store: kein Observer mehr in `store/src` (08.12.); Rest prüfen | `D-82` | `V3R` | `contextra-store` S4 |
+| 1.4 | `B2` | wie `B1` | `D-82` | `V3R` | `contextra-store` S4 |
+| 1.4 | `B3` | wie `B1` | `D-82` | `V3R` | `contextra-store` S4 |
+| 1.4 | `B4` | wie `B1` | `D-82` | `V3R` | `contextra-store` S4 |
+| 1.4 | `B5` | offen | `D-85` | `F1.1` | alle (Clippy-Nullstand) |
+| 1.5 | `BX-03` | offen | `D-136` | `V3R` | `contextra-store` S5 |
+| 1.5 | `C2` | offen | `D-136` | `V3R` | `contextra-store` S5 |
+| 1.5 | `C3` | entfällt mit SSI-Rückbau | `D-83` | `V3E` | `contextra-engine` S3 |
+| 1.5 | `KA-05` | offen | `D-103` | `V1` | `contextra-store` S6 |
+| 1.6 | `Spez. P-02` | offen | `D-122` | `F3.4` | `contextra-vector` S3; `contextra-bench` S4 |
+| 1.6 | `A-16` | offen | `D-132` | `V1` | `contextra-vector` S1–2 |
+| 1.6 | `Audit F-07` | offen | `D-120`, `D-124` | `F3.3` | `contextra-infer-http` S4 |
+| 1.6 | `A-21` | offen | `D-140`, `D-123` | `F2.3` | `contextra-engine` S10 |
+| 1.6 | `Spez. P-12` | offen | `D-120` | `V1` | `contextra-engine` S5 |
+| 1.6 | `A-17` | offen | `D-134` | `V5` | `contextra-graph` S3 |
+| 1.6 | `A-18` | offen | `D-134` | `V5` | `contextra-graph` S3 |
+| 1.6 | `A-19` | offen | `D-139`, `D-140` | `F0.4` | `contextra-engine` S7; `contextra-ingest` S2 |
+| 1.6 | `A-20` | offen | `D-140`, `D-118` | `V3E` | `contextra-engine` S1–3 |
+| 1.6 | `Spez. P-03` | offen | `D-134` | `F3.7` | `contextra-graph` S3 |
+| 1.6 | `AU-N06` | offen | `D-134` | `F3.7` | `contextra-graph` S3 |
+| 1.6 | `AU-N07` | Hypothese | `D-134` | `F3.7` | `contextra-graph` S3 |
+| 1.6 | `AU-F03` | offen | `D-134` | `F3.7` | `contextra-graph` S3 |
+| 1.6 | `AU-F06` | offen | `D-122` | `F3.4` | `contextra-bench` S4 |
+| 1.6 | `AU-F18` | offen | `D-122` | `F3.4` | `contextra-bench` S4 |
+| 1.6 | `BX-13` | offen | `D-136` | `F3.2` | `contextra-store` S11 |
+| 1.6 | `BX-17` | offen | `D-121` | `F2.5` | `contextra-bench` S3 |
+| 1.7 | `AU-S01` | offen | `D-131` | `F1.6` | `contextra-crypto` S4 |
+| 1.7 | `Spez. D-06` | offen (`PA-32`) | `D-131` | `F1.6` | `contextra-crypto` S2 |
+| 1.7 | `AU-S03` | entschieden: Loopback-Default, IP-Pinning beim Verbinden | `D-125`, `D-138` | `F0.2` | `contextra-infer-http` S2 |
+| 1.7 | `AU-S04` | entschieden: Egress-Ereignis in `doctor`, Audit-Sink an bei Fernzugriff | `D-125` | `F0.2` | `contextra-infer-http` S2 |
+| 1.7 | `R11-07` | offen | `D-93` | `F1.1` | `tests/arch` S– |
+| 1.8 | `BX-01` | offen | `D-116`, `D-143` | `F0.4` | `contextra-cli` S2; `tests/e2e` S1 |
+| 1.8 | `BX-02` | offen | `D-148` | `F4.1` | `contextra-bench` S2–5 |
+| 1.8 | `BX-09` | offen | `D-113`, `D-116` | `F0.5` | `tests/arch` S1; CI |
+| 1.8 | `F2` | offen | `D-85` | `F1.1` | alle |
+| 1.8 | `Audit F-01` | offen | `D-113` | `F0.5` | CI |
+| 1.8 | `Audit F-17` | offen | `D-148` | `F4.1` | `contextra-bench` S2 |
+| 1.8 | `Audit F-20` | offen | `D-146` | `F0.5` | `tests/arch` S1 |
+| 1.8 | `Audit F-26` | offen | `D-98` | `F1.4` | `contextra-store` S8 |
+| 1.8 | `Audit F-28` | offen | `D-113` | `F0.5` | CI |
+| 1.8 | `Audit F-29` | offen | `D-134` | `F1.7` | `contextra-graph` S1 |
+| 1.8 | `Audit F-18` | offen | `D-126` | `F1.5` | `contextra-types` S4 |
+| 1.8 | `AU-T01` | bestätigt am HEAD (`W-136`) | `D-117` (`PA-38`) | `F3.4` | `contextra-bench` S4 |
+| 1.8 | `AU-N05` | offen | `D-148` | `F4.1` | `contextra-bench` S2 |
+| 1.8 | `AU-F08` | offen | `D-113` | `F0.5` | CI |
+| 1.8 | `AU-F09` | Hygiene | `D-126` | `F1.3` | `contextra-types` S1 |
+| 1.8 | `AU-F10` | geschlossen: `LICENSE-APACHE`, `LICENSE-MIT` vorhanden (08.12.) | – | – | – |
+| 1.8 | `AU-F11` | Hygiene | `D-136` | `V3R` | `contextra-store` S4 |
+| 1.8 | `AU-F12` | entschieden: Binary nicht anlegen, Verweise entfernen | `D-148` | `F4.1` | `contextra-bench` S2 |
+| 1.8 | `AU-F17` | offen | `D-38` | `F0.5` | `contextra-bench` S2 |
+| 1.8 | `AU-F20` | entschieden: Reifegrad nur in SPEC §3.1 (E/C/T/M) | `D-107`, `D-108` | `F0.5` | `tests/arch` S1 |
+| 1.8 | `AU-F21` | offen | `D-142` | `F1.8` | `contextra-mcp` S1 |
+| 1.8 | `AU-F22` | Hygiene | `D-85` | `F1.1` | alle |
+| 1.8 | `KA-01` | geschlossen (erledigt am HEAD, Eintrag §1.11) | `D-116` | – | – |
+| 1.8 | `KA-02` | offen | `D-102` | `F1.2`, `V4` | `contextra-store` S7 |
+| 1.9 | `BX-15` | teilweise | `D-113` | `F0.5` | CI |
+| 1.9 | `BX-21` | offen | `D-38` | `F0.5` | `contextra-bench` S2 |
+| 1.9 | `BX-12` | offen | `D-38` | `F4.1` | `contextra-bench` S2 |
+| 1.9 | `BX-10` | offen | `D-87` | `F0.5`, `F3.2` | `contextra-store` S11 |
+| 1.9 | `BX-14` | offen | `D-113` | `F0.5` | CI |
+| 1.9 | `BX-22` | offen | `D-113` | `F0.5` | CI |
+| 1.9 | `BX-16` | offen | `D-87` | `F4.1` | `contextra-sys` S4 |
+| 1.9 | `AU-F13` | Hypothese (`PA-37`) | `D-117` | `F4.1` | `contextra-sys` S4 |
+| 1.9 | `AU-F15` | offen | `D-117` (`PA-37`) | `F4.1` | `contextra-bench` S2 |
+| 1.9 | `AU-F19` | teilweise | `D-38` | `F4.1` | `contextra-bench` S2 |
+| 1.9 | `AU-H01` | offen | `D-148` | `F4.1` | `contextra-bench` S2 |
+| 1.9 | `AU-H03` | entschieden: Tempdir-Prüfung | `D-117` (`PA-37`) | `F4.1` | `contextra-bench` S2 |
+| 1.10 | `F5` | offen | `D-85` | `F1.4` | `contextra-store` S8 |
+| 1.10 | `F6` | offen | `D-140`, `D-118` | `V3E` | `contextra-engine` S1–3 |
+| 1.10 | `F7` | offen | `D-87` | `F1.1` | alle |
+| 1.10 | `F8` | offen | `D-87` | `F0.5` | CI |
+| 1.10 | `F10` | entschieden: Zählung durch Arch-Gate `sync_all` ersetzt | `D-109` | `F0.5` | `contextra-sys` S1 |
+| 1.10 | `Audit F-30` | offen | `D-85` | `F1.4` | `contextra-sys` S3 |
+| 1.10 | `Audit F-31` | übernommen | `D-84` | `V4` | `contextra-store` S10 |
+| 1.10 | `Audit F-14` | offen | `D-87` | `F3.1` | `contextra-types` S1 |
+| 1.10 | `Audit F-21` | entschieden: `API.md` ist generiert (Rang 6), Verweise beim Neuerzeugen weg | `D-119` | `F1.8` | `contextra-mcp` S1 |
+| 1.10 | `KA-04` | offen | `D-101` | `F0.5` | CI (`check_wording.py`) |
+| 1.11 | `ST-00a` | geschlossen (erledigt, Test `st00`; `D-116`) | `D-103` | – | – |
+| 1.11 | `ST-00b` | geschlossen (erledigt am HEAD, Eintrag §1.11) | `D-116` | – | – |
+| 1.11 | `ST-01` | geschlossen (erledigt am HEAD, Eintrag §1.11) | `D-116` | – | – |
+| 1.11 | `ST-06` | geschlossen (erledigt am HEAD, Eintrag §1.11) | `D-116` | – | – |
+| 1.11 | `ST-02` | offen | `D-136`, `D-140` | `V3E` | `contextra-store` S2; `contextra-engine` S2 |
+| 1.11 | `ST-03` | teilweise | `D-136` | `V3E` | `contextra-engine` S1 |
+| 1.11 | `ST-04` | geschlossen (erledigt am HEAD, Eintrag §1.11) | `D-116` | – | – |
+| 1.11 | `ST-05` | geschlossen (erledigt am HEAD, Eintrag §1.11) | `D-116` | – | – |
+| 1.11 | `ST-07` | geschlossen (erledigt am HEAD, Eintrag §1.11) | `D-116` | – | – |
+| 1.11 | `ST-08` | geschlossen (erledigt am HEAD, Eintrag §1.11) | `D-116` | – | – |
+| 1.11 | `ST-09` | geschlossen (erledigt am HEAD, Eintrag §1.11) | `D-116` | – | – |
+| 1.11 | `ST-10` | geschlossen (erledigt am HEAD, Eintrag §1.11) | `D-116` | – | – |
+| 1.11 | `ST-11` | geschlossen (erledigt am HEAD, Eintrag §1.11) | `D-116` | – | – |
+| 1.11 | `ST-12` | offen | `D-99` | `F1.2` | `contextra-store` S7 |
+| 1.11 | `ST-13` | offen (Korrektur ohne Rot-Test) | `D-136` | `V3E` | `contextra-store` S2 |
+| 1.11 | `ST-14` | geschlossen (erledigt am HEAD, Eintrag §1.11) | `D-116` | – | – |
+| 1.11 | `ST-15` | geschlossen (erledigt am HEAD, Eintrag §1.11) | `D-116` | – | – |
+| 1.11 | `ST-16` | offen | `D-136` | `F1.4` | `contextra-store` S8 |
+| 1.11 | `ST-17` | geschlossen (erledigt am HEAD, Eintrag §1.11) | `D-116` | – | – |
+| 1.11 | `ST-18` | geschlossen (erledigt am HEAD, Eintrag §1.11) | `D-116` | – | – |
+| 1.11 | `ST-19` | teilweise | `D-136` | `V4` | `contextra-store` S10 |
+| 1.11 | `ST-20` | offen | `D-136` | `F3.2` | `contextra-store` S11 |
+| 1.11 | `ST-21` | geschlossen (erledigt am HEAD, Eintrag §1.11) | `D-116` | – | – |
+| 1.11 | `ST-22` | offen | `D-136` | `V3R` | `contextra-store` S4 |
+| 1.11 | `ST-23` | offen | `D-136` | `V3R` | `contextra-store` S4 |
+| 1.11 | `ST-24` | erledigt im Register (`D-112`); Typname offen | `D-112` | `V3R` | `contextra-store` S4 |
+| 1.11 | `ST-27` | geschlossen (erledigt am HEAD, Eintrag §1.11) | `D-116` | – | – |
+| 1.11 | `ST-25` | geschlossen (erledigt am HEAD, Eintrag §1.11) | `D-116` | – | – |
+| 1.11 | `ST-26` | geschlossen (erledigt am HEAD, Eintrag §1.11) | `D-116` | – | – |
+| 1.11 | `ST-28` | geschlossen (erledigt am HEAD, Eintrag §1.11) | `D-116` | – | – |
+| 1.11 | `ST-29` | geschlossen (erledigt am HEAD, Eintrag §1.11) | `D-116` | – | – |
+| 1.11 | `ST-30` | geschlossen (erledigt am HEAD, Eintrag §1.11) | `D-116` | – | – |
+| 1.11 | `ST-31` | geschlossen (erledigt am HEAD, Eintrag §1.11) | `D-116` | – | – |
+| 1.11 | `ST-32` | geschlossen (erledigt am HEAD, Eintrag §1.11) | `D-116` | – | – |
+| 1.11 | `ST-33` | offen | `D-142` | `F1.8` | `contextra-mcp` S1 |
+| 1.11 | `ST-34` | entschieden: `relate_n_ary` entfällt mit `hyperedge` | `D-134` | `F1.7` | `contextra-graph` S1 |
+| 1.11 | `ST-35` | offen, entfällt mit `transaction/` | `D-140` | `V3E` | `contextra-engine` S3 |
+| 1.11 | `ST-36` | offen | `D-140` | `V3E` | `contextra-engine` S1 |
+| 1.11 | `ST-37` | offen | `D-136` | `V4` | `contextra-store` S10 |
+
+**Summe:** 159 Befunde aus §1; davon 28 geschlossen, 131 mit Paket und Plan-Schritt. Keine Kennung ohne Zuordnung (`docs_consistency.py` prüft die Kennungen, die Vollständigkeit dieser Tabelle prüft `08-rev13-abdeckung-und-bericht.md` §1).
 
 ---
 
