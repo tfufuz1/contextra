@@ -66,8 +66,8 @@ mod query_builder_scope_acorn;
 mod query_builder_time_travel;
 #[path = "rule_based_extraction_determinism.rs"]
 mod rule_based_extraction_determinism;
-#[path = "ssi_read_path_coverage.rs"]
-mod ssi_read_path_coverage;
+#[path = "snapshot_isolation_fcw.rs"]
+mod snapshot_isolation_fcw;
 #[path = "tenant_collection_handle_sharing.rs"]
 mod tenant_collection_handle_sharing;
 #[path = "tenant_index_persistence_reload.rs"]
@@ -82,5 +82,3 @@ mod tx_fault_injection;
 mod tx_recovery_and_erasure;
 #[path = "v0_red_hypotheses.rs"]
 mod v0_red_hypotheses;
-#[path = "write_skew_via_engine_api.rs"]
-mod write_skew_via_engine_api;

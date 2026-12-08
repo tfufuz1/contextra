@@ -245,7 +245,10 @@ async fn test_crash_recovery_reconstructs_when_meta_missing_and_rejects_corrupt_
 
     match PersistentCheckpointStore::open(storage.clone(), "ns_rec").await {
         Err(ContextraError::Serialization(msg)) => {
-            assert!(msg.contains("corrupt checkpoint tx counter"), "Grund: {msg}");
+            assert!(
+                msg.contains("corrupt checkpoint tx counter"),
+                "Grund: {msg}"
+            );
         }
         Err(other) => panic!("erwartet Serialization, erhalten {other:?}"),
         Ok(_) => panic!("korrupter TxId-Zähler darf nicht still rekonstruiert werden"),
