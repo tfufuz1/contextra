@@ -236,7 +236,6 @@ async fn st07_double_retire_rejected() {
 
 /// ST-08: Ohne gebundenen Fingerprint nimmt der Aktor jede Dimension und `NaN` an.
 #[tokio::test]
-#[ignore = "ST-08 offen (Paket S2)"]
 async fn st08_vector_without_fingerprint_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let s = LsmStorage::open(cfg(dir.path())).await.unwrap();

@@ -211,7 +211,7 @@
 | `ST-04` | – | P0 | [L] Zwei `PutManifest` desselben `doc_key` in einem Batch und rohes `KvPut` auf Manifest-, Katalog-, Record-, `:fp`-, `:gen`-Schlüssel werden `Committed` | `lsm/actor.rs` `admit_request` | offen | S3; Tests `st04_two_manifests_same_doc_in_one_batch_rejected`, `st04_raw_kv_put_on_system_keys_rejected` (ignoriert, rot belegt) |
 | `ST-05` | – | P1 | [C] `absorb_recovered_kv` verwirft nicht dekodierbare Systemwerte still; live zählt der Aktor, beim Replay gilt die Version aus den Bytes | `lsm/recovery.rs` | offen | S2 (Zielentwurf B) |
 | `ST-07` | – | P0 | [L] Zweites `Retire` desselben Slots wird `Committed` | `lsm/actor.rs` `admit_request` | offen | S3; Test `st07_double_retire_rejected` (ignoriert, rot belegt) |
-| `ST-08` | – | P0 | [L] Vektor ohne gebundenen Fingerprint wird `Committed`; `NaN`/`Inf` werden nicht geprüft | `lsm/actor.rs` `admit_request` | offen | S2; Test `st08_vector_without_fingerprint_rejected` (ignoriert, rot belegt) |
+| `ST-08` | – | P0 | [L] Vektor ohne gebundenen Fingerprint wird `Committed`; `NaN`/`Inf` werden nicht geprüft | `lsm/actor.rs` `admit_request` | erledigt (S2) | `validate_vector` in der Zulassung: Fingerprint gebunden, Dimension, endliche Werte; Test `st08_vector_without_fingerprint_rejected` |
 | `ST-09` | – | P0 | [L] `new_next_slot` aus `CompactCutover` fehlt im WAL; nach Reopen vergibt die neue Generation wieder Slot 0 | `lsm/actor.rs` | offen | S2; Test `st09_cutover_next_slot_survives_reopen` (ignoriert, rot belegt) |
 | `ST-10` | – | P1 | [C] `record_key` ohne `GenerationId` (auch SPEC §5.1) | `record.rs` | offen | S3 (Zielentwurf G), `store_format` 6 |
 | `ST-11` | – | P0 | [C] `submit_commit` umgeht das Erasure-Gate | `lsm/engine.rs`, `lsm/ops/write.rs` | offen | S3 |
