@@ -4,18 +4,19 @@ Contextra ist eine lokale Wissensschicht für LLMs und Agenten (Rust-Bibliothek 
 
 ## Normative Quellen
 
-Bei Widerspruch gilt die niedrigere Nummer (`docs/SPEC.md` §2):
+Rangfolge bei Widerspruch (SPEC §2, `D-106`); die niedrigere Nummer gilt:
 
-**Aufteilung:** `docs/SPEC.md` und `docs/ENTSCHEIDUNGEN.md` sind nur noch Index-Dateien mit Tabelle „Abschnitt → Datei“. Der Inhalt steht in `docs/spec/01…05-*.md` (nach §) und `docs/entscheidungen/01…05-*.md` (nach `D-`-Bereich, Errata/PA in `05`). Verweise wie „SPEC §6.9“ meinen diese Teile. Nur die nötige Teildatei lesen; `tools/cc/spec.sh <Nr>` und `tools/cc/lookup.sh <ID>` finden die Stelle direkt.
+1. `docs/SPEC.md` (MSA v5.0, Index) mit `docs/spec/01…05-*.md`. Vor jeder Änderung §1–§4 und §11 lesen (`01-auftrag-quellen.md`, `02-architektur-regeln.md`, `05-betrieb-ci-plan.md`), dazu den Abschnitt des Arbeitspakets per `tools/cc/spec.sh <Nr>`. §6.9 geht älteren Abschnitten vor.
+2. `docs/ENTSCHEIDUNGEN.md` (Index) mit `docs/entscheidungen/01…09-*.md`: `D-01`…`D-148`, Errata `E-xx`, Widersprüche `W-xx`. Rev. 13 steht in Teil 6 (Entscheidungen), 7 (Widersprüche), 8 (Abdeckung, Bericht), 9 (`capabilities`-Diff). Ersetzte Einträge tragen „ersetzt durch D-1xx“; Kennungen werden nie neu vergeben.
+3. `capabilities.toml`: Ring und erlaubte Kanten (`may_depend_on`); `tests/arch` prüft das. Soll-Stand in Register Teil 9.
+4. `PLAN.md` im Verzeichnis jedes Crates (auch `tests/arch`, `tests/e2e`, `benchmarks/contextra-bench`): Umsetzungsschritte, Gates, Abhängigkeiten.
+5. Code am HEAD mit grünen Tests.
+6. `API.md`, `README.md` je Crate (generiert bzw. beschreibend).
+7. Informativ: `docs/concepts/*`, `docs/research/*` (Übersicht `docs/research/INDEX.md`), `evidence/`.
 
-1. `docs/SPEC.md` (MSA v4.4, Index): vor jeder Änderung §1–§4 und §11 lesen, also `docs/spec/01-auftrag-quellen.md`, `docs/spec/02-architektur-regeln.md` und `docs/spec/05-betrieb-ci-plan.md`; dazu nur den Abschnitt des Arbeitspakets per `tools/cc/spec.sh <Nr>` (Lesekarte §0 im Index). §6.9 (Commit- und Sichtbarkeitsmodell) geht älteren Abschnitten vor.
-2. `docs/ENTSCHEIDUNGEN.md` (Index, Inhalt in `docs/entscheidungen/`): Entscheidungsregister `D-01`…`D-103`, Errata `E-xx`
-3. `capabilities.toml`: Ring, Klasse und erlaubte interne Kanten (`may_depend_on`) je Crate; `tests/arch` prüft das
-4. Code am HEAD mit grünen Tests
+**PLAN.md-Regel:** Arbeit an einem Crate beginnt mit dem nächsten offenen Schritt in §10 seiner `PLAN.md`. Test zuerst wie dort genannt. Nach dem Schritt §3 (Status E/C/T/M) und §15 (Änderungsprotokoll) aktualisieren; berührt der Schritt eine Kante aus §14, auch die `PLAN.md` des Partners. Widerspricht ein Plan der SPEC oder dem Register, gilt der höhere Rang; den Plan im selben Commit korrigieren.
 
-Die Herleitung der vertikalen Verschmelzung steht im Register (§1f, §1g → `docs/entscheidungen/03-d66-d87.md`), alle Befunde (`A-xx`, `SV-xx`, `BX-xx`, `AU-xx` …) in `docs/fehlerinventar.md`. SPEC Anhang A ist nur ein Verweis; Errata-Wortlaut steht allein im Register §1e (`docs/entscheidungen/05-errata-pa-plan.md`). `docs/concepts/*` ist nur informativ.
-
-**Veraltete Verweise:** SPEC, Register und Code-Kommentare nennen noch `AGENTS.md`, `TASKS.md`, `PLAN.md` und `scripts/verify.sh`. Diese Dateien gibt es nicht mehr. Die Verweise gelten als veraltet. Die alten Inhalte nicht aus der Git-Historie holen. `contextra-mvcc` ist kein Crate mehr; es liegt jetzt unter `crates/contextra-store/src/txn/`, der Loom-Test heißt dort `loom_txn`. Die `API.md` je Crate sind Crate-Doku (Rang 5).
+Alle Befunde (`A-xx`, `ST-xx`, `BX-xx`, `AU-xx` …) stehen in `docs/fehlerinventar.md`, jeder mit Entscheidung und Arbeitspaket. `contextra-mvcc` ist kein Crate mehr (heute `crates/contextra-store/src/txn/`, Loom-Test `loom_txn`). Ältere Texte nennen Steuerdateien, die es nicht mehr gibt; diese Verweise gelten als veraltet, die alten Inhalte nicht aus der Git-Historie holen.
 
 ## Befehle
 
@@ -40,6 +41,7 @@ Weitere CI-Gates (Linux):
 python3 tools/erasure_gates.py --self-test && python3 tools/erasure_gates.py
 python3 tools/check_no_global_faults.py --self-test && python3 tools/check_no_global_faults.py
 python3 tools/bench_inventory_gate.py --self-test
+python3 tools/docs_consistency.py --self-test && python3 tools/docs_consistency.py   # Doku-Konsistenz (Rev. 13)
 tools/check_git_hygiene.sh --self-test && tools/check_git_hygiene.sh
 tools/check_release_without_fault_code.sh
 # Loom
@@ -58,18 +60,27 @@ cargo test -p contextra-e2e --features acceptance --locked
 
 ## Architektur
 
-Die Crates sind in Ringe geschichtet (SPEC §3.1, `capabilities.toml`). Abhängigkeiten zeigen nur nach unten. Ring 0 ist frei von `tokio`.
+Ringe nach SPEC §3.1; Abhängigkeiten zeigen nur nach unten, Ring 0 ist frei von `tokio`, `unsafe` nur in `sys` und `simd`. Zielbild ist SPEC §6.9: ein Commit = ein `MFW5`-WAL-Frame mit atomarer `CommitSeq`, dichter `ChunkSlot`-Raum je Collection-Generation, Indizes als abgeleitete Sichten über `CommitApplier`. Der HEAD ist ein Übergangsstand; die Engine schreibt noch über den Altpfad (`begin_transaction`). Keine neuen Aufrufer dieses Altpfads (`D-118`).
 
-- **Ring 0** (Bausteine): `types` (Grundtypen, `ContextraError` ≤ 24 B per `const assert`), `ports` (Traits: `Clock`, `Rng`, `Vfs`, `StorageEngine`, `CommitApplier`, `EmbeddingProvider`, …), `sync` (parking_lot/Loom-Fassade), `sys` und `simd` (die **einzigen** Crates mit `unsafe`), `crypto`, `vector` (HNSW + SQ8 + ACORN), `text` (BM25/WAND, deutscher Analyzer), `graph` (CSR/PPR), `rank` (RRF-Fusion)
-- **Ring 1**: `store` (LSM, WAL, Manifest, Löschkern, `txn/` für MVCC), `checkpoint`
-- **Ring 2**: `infer-http` (Ollama- und OpenAI-kompatible Embeddings)
-- **Ring 3**: `engine`: Collections, Dokumentmodell, Batch-Commit, Hybrid-Suche (Vektor + Text + Graph → RRF → einmal Hydration), Kontext-Packer, Löschkette
-- **Ring 4**: `contextra` (Fassade und Composition Root), `mcp` (nur Stdio, kein Netzwerk-Listener), `cli` (Binary `contextra`, bisher nur `gui` und `mcp`), `gui` (eframe hinter Feature `window`/`gui`, nicht Teil von 1.0)
-- **T**: `testkit` (Mocks, `CrashVfs`, `FaultVfs`, Referenzmodell), `tests/arch`, `benchmarks/contextra-bench`
+| Crate | Ring | Disposition (Rev. 13) | Erstes WP |
+| --- | --- | --- | --- |
+| `types`, `ports`, `crypto`, `vector`, `text` | 0 | umbauen | `F1.3` / `V3E` / `F1.1` / `V1` / `V1` |
+| `sys`, `simd` | 0 | behalten (einzige `unsafe`-Inseln) | `F0.5` / `F1.1` |
+| `sync` | 0 | verschmelzen in `store` | `V3R` |
+| `rank` | 0 | verschmelzen in `engine` | `V1` |
+| `graph` | 0 | behalten, optional, Default aus | `V5` |
+| `store` | 1 | umbauen (WAL, LSM, Aktor, Löschkern) | `V0` |
+| `checkpoint` | 1 | umbauen (Schreiben nur über `sys`) | `F1.5` |
+| `infer-http` | 2 | umbauen (Provider-Fabrik, ohne LLM-Module) | `F0.2` |
+| `ingest` | 2 | in den Workspace aufnehmen, einziger Chunker | `F0.6` |
+| `engine` | 3 | umbauen (Commit über `submit_commit`, `QueryScope`) | `V3E` |
+| `contextra` | 4 | Fassade und Composition Root | `F0.2` |
+| `mcp` | 4 | umbauen (Stdio, drei Rechte-Stufen) | `F1.8` |
+| `cli` | 4 | ausbauen (Binary `contextra`) | `F0.2` |
+| `gui` | 4 | nach 1.0, aus dem Workspace | `F1.9` |
+| `testkit`, `tests/arch`, `tests/e2e`, `contextra-bench` | T | behalten | `V0` / `F0.5` / `F0.4` / `V1` |
 
-Zielbild der laufenden Umstellung (SPEC §6.9, `D-79`…`D-87`): Ein Commit entspricht genau einem `MFW5`-WAL-Frame mit atomarer `CommitSeq`. Dazu kommen ein dichter `ChunkSlot`-Raum je Collection-Generation, Indizes als abgeleitete Sichten, die mit demselben Flush persistiert werden, sowie ein WAL-Writer-Aktor mit Applier-Task über `CommitApplier`. SSI, Observer und mehrere durable Commits je Transaktion werden zurückgebaut. Der HEAD ist ein Übergangsstand. Die Status-Spalte in SPEC §3.1 zeigt, was schon umgesetzt ist.
-
-Löschsemantik (`D-01`, `D-34`): `delete` ist ein Retire über einen Tombstone. Physisch entfernt wird erst durch `erase(…, AwaitLevel::Purged)`.
+Reihenfolge der Arbeitspakete: SPEC §11 (`D-115`). Löschsemantik (`D-01`, `D-34`): `delete` ist ein Retire über einen Tombstone; physisch entfernt wird erst durch `erase(…, AwaitLevel::Purged)`.
 
 ## Harte Code-Regeln (SPEC §4, erzwungen durch Workspace-Lints und `clippy.toml`)
 
@@ -82,7 +93,7 @@ Löschsemantik (`D-01`, `D-34`): `delete` ist ein Retire über einen Tombstone. 
 - Neue Crates nur nach SPEC §3.3: `capabilities.toml` und SPEC §3.1 im selben Schritt synchron halten
 - Jedes neue Gate einmal absichtlich rot laufen lassen (R-12)
 
-Änderungen an `docs/SPEC.md`, `docs/ENTSCHEIDUNGEN.md`, `capabilities.toml`, `rust-toolchain.toml` und an den Benchmark-Baselines brauchen eine Rückfrage (`.claude/settings.json`).
+Änderungen an `docs/SPEC.md`, `docs/spec/*`, `docs/ENTSCHEIDUNGEN.md`, `docs/entscheidungen/*`, `capabilities.toml`, `rust-toolchain.toml` und an den Benchmark-Baselines brauchen eine Rückfrage (`.claude/settings.json`).
 
 ## Rolle und Anspruch
 
@@ -137,8 +148,8 @@ Suche in jedem berührten Bereich aktiv nach Verbesserungen: doppelter Code, unn
 ## Modell- und Effort-Routing
 
 - **Haiku** (`/mini`, `/gate`, `/wrap`): höchstens 1 Datei und etwa 30 Zeilen, ohne neue Logik (Tippfehler, Umbenennung, Doku-Zeile, Kommentar).
-- **Sonnet mit `low`** (`/st <ID>`): Standard für Befunde und sonstige Aufgaben.
-- **`/deep <ID>`** (Sonnet, `medium`): unbekannte Ursache, Nebenläufigkeit, WAL/MVCC, Loom oder mehr als 3 Dateien. Beginnt mit einem Plan.
+- **Sonnet mit `low`** (`/st <ID>`): Standard für Befunde und für einen `PLAN.md`-Schritt der Größe S oder M.
+- **`/deep <ID>`** (Sonnet, `medium`): unbekannte Ursache, Nebenläufigkeit, WAL/MVCC, Loom, mehr als 3 Dateien oder ein `PLAN.md`-Schritt der Größe L (z. B. `V3E`). Beginnt mit einem Plan.
 - Nach zwei gescheiterten Versuchen anhalten, Ursache in drei Zeilen melden, `/deep` empfehlen.
 - Die Commands liegen in `.claude/commands/`.
 

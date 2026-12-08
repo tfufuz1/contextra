@@ -18,7 +18,7 @@ CONTEXTRA beantwortet diese Fragen in einem einzigen, kompakten System. Es speic
 
 > **Ein Vergleich:** Stellen Sie sich eine Bibliothek mit einem außergewöhnlich guten Bibliothekar vor. Er versteht, was Sie meinen, auch wenn Sie sich ungenau ausdrücken. Er weiß, welche Unterlagen zusammengehören, und verliert auch nach einem Stromausfall kein Blatt. CONTEXTRA ist dieser Bibliothekar für Ihre KI.
 
-> **Projektstand:** CONTEXTRA ist in aktiver Entwicklung. Dieses Dokument beschreibt das verbindliche Zielbild laut Spezifikation ([`docs/SPEC.md`](docs/SPEC.md)). Nicht jede Funktion ist heute schon fertig. Den aktuellen Arbeitsplan zeigt [`TASKS.md`](TASKS.md).
+> **Projektstand:** CONTEXTRA ist in aktiver Entwicklung. Dieses Dokument beschreibt das verbindliche Zielbild laut Spezifikation ([`docs/SPEC.md`](docs/SPEC.md)). Nicht jede Funktion ist heute schon fertig. Den Arbeitsplan zeigt SPEC §11 ([`docs/spec/05-betrieb-ci-plan.md`](docs/spec/05-betrieb-ci-plan.md)); die Schritte je Baustein stehen in der `PLAN.md` des jeweiligen Crates. Was heute schon im Code steckt, zeigen die Statusspalten E/C/T/M in SPEC §3.1.
 
 ### Auf einen Blick
 
@@ -59,14 +59,14 @@ CONTEXTRA nutzt dafür **drei Suchwege gleichzeitig** und führt die Ergebnisse 
 
 ### Zusammenhänge nutzen
 
-* **Verknüpftes Wissen.** Liegt eine Antwort verteilt auf mehrere Dokumente, kann CONTEXTRA optional den Beziehungen zwischen Personen, Verträgen und Themen folgen und das passende Umfeld hinzuholen.
+* **Verknüpftes Wissen.** Liegt eine Antwort verteilt auf mehrere Dokumente, kann CONTEXTRA optional den Beziehungen zwischen Personen, Verträgen und Themen folgen und das passende Umfeld hinzuholen. Diese Graph-Suche ist in Version 1.0 standardmäßig aus und wird erst eingeschaltet, wenn eine Messung den Nutzen belegt (`D-134`).
 * **Ersetzte Fassungen.** Eine neuere Fassung kann eine ältere ablösen. Die Historie bleibt nachvollziehbar.
 
 ### Ergebnisse, denen Sie vertrauen können
 
-* **Faire Gewichtung.** Bedeutung, Wortsuche und Zusammenhänge werden so gewichtet, dass ein zufälliger Stichwort-Treffer keine inhaltlich bessere Antwort verdrängt. Die Gewichtung beruht auf Messungen am eigenen Projekt.
+* **Faire Gewichtung.** Bedeutung, Wortsuche und Zusammenhänge werden so gewichtet, dass ein zufälliger Stichwort-Treffer keine inhaltlich bessere Antwort verdrängt. Die Gewichtung wird an einem eigenen Prüfdatensatz gemessen, bevor sie geändert wird (`D-120`, `D-121`).
 * **Einmal laden.** Die vollständigen Texte werden erst für die endgültigen Treffer geladen. Das spart Zeit und Rechenleistung.
-* **Ziel für die Geschwindigkeit.** Lokale Abfragen sollen im Median unter 10 Millisekunden liegen (ohne die Rechenzeit der KI-Modelle).
+* **Ziel für die Geschwindigkeit.** Eine kombinierte Suche über 100 000 Abschnitte soll auf dem Referenzgerät im Median höchstens 2 Millisekunden dauern (ohne die Rechenzeit der KI-Modelle). Das ist ein Ziel, noch kein Messwert (SPEC §10.2).
 
 ---
 
@@ -97,7 +97,7 @@ CONTEXTRA nutzt dafür **drei Suchwege gleichzeitig** und führt die Ergebnisse 
 
 ### Modelle nach Wahl anbinden
 
-* **Lokal und direkt.** Über optionale Adapter lassen sich lokale Modelle per **Ollama** oder **ONNX** anschließen. Sie übersetzen Texte in durchsuchbare Form und können Treffer neu sortieren.
+* **Lokal und direkt.** Lokale Modelle werden per **Ollama** oder über eine OpenAI-kompatible Schnittstelle angebunden. Sie übersetzen Texte in durchsuchbare Form. Ein Neusortieren der Treffer (Reranker) ist optional und standardmäßig aus (`D-124`). Ohne Embedding-Dienst arbeitet die Suche mit reiner Volltextsuche weiter.
 * **Freie Wahl.** CONTEXTRA ist nicht an einen Anbieter gebunden. Sie entscheiden, welches Modell Sie nutzen.
 * **Ohne Fremdanbieter möglich.** Mit lokalen Modellen verlässt kein Text Ihren Rechner.
 
@@ -165,7 +165,7 @@ CONTEXTRA nutzt dafür **drei Suchwege gleichzeitig** und führt die Ergebnisse 
 
 ### Qualität wird gemessen
 
-* **Messung statt Behauptung.** Suchqualität und Geschwindigkeit werden mit Vergleichstests gemessen. Eine vollständige, belastbare Gesamtmessung steht noch aus und ist im Arbeitsplan (Phase R4) vorgesehen.
+* **Messung statt Behauptung.** Suchqualität und Geschwindigkeit werden mit Vergleichstests gemessen. Eine vollständige, belastbare Gesamtmessung auf dem Referenzgerät gibt es noch nicht. Sie ist im Arbeitsplan als Paket `F4.1` vorgesehen. Bis dahin sind alle Zahlen in SPEC §10.2 Ziele, keine Messwerte (`D-107`).
 
 ---
 
