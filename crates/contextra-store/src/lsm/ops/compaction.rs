@@ -322,6 +322,7 @@ async fn build_and_commit_flush_sstable(
     )
     .await?;
 
+    let keep_artifacts = singleton_artifact_names(&artifacts);
     let manifest_entries = vec![
         crate::manifest::ManifestEntry::Add {
             path: sst_path.clone(),
@@ -336,6 +337,8 @@ async fn build_and_commit_flush_sstable(
     ];
 
     let commit = FlushCommit {
+        io: storage.io.clone(),
+        data_dir: storage.data_dir.clone(),
         _flush_lock: flush_lock,
         catalog_lock: Arc::clone(&storage.catalog_mutex).lock_owned().await,
         manifest: Arc::clone(&storage.manifest),
@@ -351,6 +354,7 @@ async fn build_and_commit_flush_sstable(
         budget: Arc::clone(&storage.budget),
         budget_ledger: Arc::clone(storage.pipeline.budget()),
         to_flush,
+        keep_artifacts,
     };
 
     let bytes_freed = storage
@@ -377,7 +381,62 @@ async fn cleanup_sealed_wals(
     }
 }
 
+/// Präfixe der Einzeldatei-Artefakte, von denen nach einem Flush nur die jüngste gilt (ST-14).
+const SINGLETON_ARTIFACT_PREFIXES: [&str; 3] = ["time_index-", "actor_state-", "vis_table-"];
+
+fn singleton_artifact_names(
+    artifacts: &crate::manifest::FusedFlushArtifacts,
+) -> std::collections::BTreeSet<String> {
+    [
+        &artifacts.time_index_file,
+        &artifacts.actor_state_file,
+        &artifacts.vis_table_file,
+    ]
+    .into_iter()
+    .flatten()
+    .cloned()
+    .collect()
+}
+
+/// Entfernt überholte Einzeldatei-Artefakte (ST-14). Nur nach durablem Manifest aufrufen.
+///
+/// Arbeitet per Verzeichnis-Scan statt über eine Merkliste: Bleibt eine Datei nach einem
+/// Fehler liegen (oder stammt sie aus einem Lauf vor einem Absturz), räumt der nächste
+/// Flush sie mit ab. Gelöscht wird über `PendingDelete` (Liste, `remove`, `sync_dir`).
+async fn cleanup_obsolete_artifacts(
+    io: &crate::io_seam::StoreIo,
+    data_dir: &std::path::Path,
+    keep: &std::collections::BTreeSet<String>,
+    pending_delete: &Arc<PendingDelete>,
+) -> Result<()> {
+    let obsolete: Vec<PathBuf> = io
+        .read_dir(data_dir)
+        .await?
+        .into_iter()
+        .filter(|path| {
+            path.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|name| {
+                    name.ends_with(".bin")
+                        && SINGLETON_ARTIFACT_PREFIXES
+                            .iter()
+                            .any(|p| name.starts_with(p))
+                        && !keep.contains(name)
+                })
+        })
+        .map(|path| data_dir.join(path.file_name().unwrap_or_default()))
+        .collect();
+    pending_delete
+        .remove_after_commit(&obsolete)
+        .await
+        .map_err(|e| ContextraError::Storage(format!("artifact cleanup: {e}").into()))?;
+    Ok(())
+}
+
 struct FlushCommit {
+    io: crate::io_seam::StoreIo,
+    data_dir: PathBuf,
+    keep_artifacts: std::collections::BTreeSet<String>,
     _flush_lock: crate::lsm::lock_order::Ranked<OwnedMutexGuard<()>>,
     catalog_lock: crate::lsm::lock_order::Ranked<OwnedMutexGuard<()>>,
     manifest: Arc<crate::manifest::Manifest>,
@@ -418,6 +477,18 @@ impl FlushCommit {
         drop(self.catalog_lock);
 
         cleanup_sealed_wals(&self.sealed_wal_paths, &self.pending_delete).await;
+        // Der Flush ist bereits durabel; ein Aufräumfehler darf ihn nicht als
+        // fehlgeschlagen melden. Liegengebliebenes räumt der nächste Flush ab.
+        if let Err(e) = cleanup_obsolete_artifacts(
+            &self.io,
+            &self.data_dir,
+            &self.keep_artifacts,
+            &self.pending_delete,
+        )
+        .await
+        {
+            tracing::error!(error = %e, "ST-14: alte Flush-Artefakte nicht entfernt, nächster Flush versucht es erneut");
+        }
 
         let bytes_freed: u64 = self.to_flush.iter().map(|mt| mt.size() as u64).sum();
         self.budget.release_memory(bytes_freed);

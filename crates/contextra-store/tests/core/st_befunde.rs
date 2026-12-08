@@ -372,7 +372,6 @@ fn count_files(dir: &std::path::Path, pred: impl Fn(&str) -> bool) -> usize {
 
 /// ST-14: Jeder Flush legt neue Artefakte an, alte werden nie gelöscht.
 #[tokio::test]
-#[ignore = "ST-14 offen (Paket S4)"]
 async fn st14_old_artifacts_removed_after_flush() {
     let dir = tempfile::tempdir().unwrap();
     let s = LsmStorage::open(cfg(dir.path())).await.unwrap();
@@ -386,6 +385,105 @@ async fn st14_old_artifacts_removed_after_flush() {
     for prefix in ["actor_state", "time_index"] {
         let n = count_files(dir.path(), |n| n.starts_with(prefix));
         assert!(n <= 1, "{prefix}: {n} Dateien nach drei Flushes");
+    }
+}
+
+/// ST-14: Absturz an jeder Stelle eines Flushes (inklusive Aufräumen): Wiederöffnen gelingt,
+/// bestätigte Daten sind da, und der nächste Flush räumt Liegengebliebenes ab.
+#[tokio::test]
+async fn st14_crash_during_flush_cleanup_keeps_data() {
+    use contextra_ports::Vfs;
+    use contextra_store::{StoreEnv, StoreIo};
+    use contextra_testkit::crash_vfs::{CrashPolicy, CrashSeed, CrashVfs};
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+
+    // Die Verzeichnissperre arbeitet auf dem echten Dateisystem; je Lauf ein echtes
+    // Temp-Verzeichnis als Pfad, alle Store-Daten laufen über die CrashVfs.
+    let config = |vfs: &CrashVfs, dir: &Path| LsmConfig {
+        path: dir.to_path_buf(),
+        env: StoreEnv::with_io(StoreIo::new(Arc::new(vfs.clone()))),
+        ..Default::default()
+    };
+    let prepare = || {
+        let real = tempfile::tempdir().unwrap();
+        let vfs = CrashVfs::new(CrashSeed(0x1414));
+        vfs.create_dir_all(real.path()).unwrap();
+        vfs.sync_dir(Path::new("/")).unwrap();
+        (vfs, real)
+    };
+    // Erster Flush + zweiter bestätigter Commit; gibt den Store für den zweiten Flush zurück.
+    let setup = |vfs: CrashVfs, dir: PathBuf| {
+        let cfg = config(&vfs, &dir);
+        async move {
+            let s = LsmStorage::open(cfg).await.unwrap();
+            for i in 1..=2u64 {
+                s.put(TxId::new(i), format!("k{i}").as_bytes(), b"v")
+                    .await
+                    .unwrap();
+                s.commit(TxId::new(i)).await.unwrap();
+                if i == 1 {
+                    s.flush().await.unwrap();
+                }
+            }
+            s
+        }
+    };
+    let artifacts = |vfs: &CrashVfs, dir: &Path| {
+        vfs.list_dir(dir)
+            .unwrap()
+            .into_iter()
+            .filter(|n| n.starts_with("actor_state-"))
+            .count()
+    };
+
+    let (probe, probe_dir) = prepare();
+    let s = setup(probe.clone(), probe_dir.path().to_path_buf()).await;
+    let base = probe.op_count();
+    s.flush().await.unwrap();
+    let total = probe.op_count();
+    s.close().await.unwrap();
+    assert!(
+        artifacts(&probe, probe_dir.path()) <= 1,
+        "Vorbedingung: Aufräumen ohne Absturz"
+    );
+
+    for point in base..=total {
+        for policy in [
+            CrashPolicy::DropUnsynced,
+            CrashPolicy::TornTail { sector: 512 },
+            CrashPolicy::PartialNamespace,
+        ] {
+            let (vfs, real) = prepare();
+            let s = setup(vfs.clone(), real.path().to_path_buf()).await;
+            vfs.crash_after(point);
+            let flushed = s.flush().await;
+            drop(s);
+            let policy_name = format!("{policy:?}");
+            let after = vfs.restart(policy);
+            let s = LsmStorage::open(config(&after, real.path()))
+                .await
+                .unwrap_or_else(|e| {
+                    panic!("Reopen nach Crash bei Op {point} ({policy_name}): {e}")
+                });
+            for i in 1..=2u64 {
+                let got = s.get(format!("k{i}").as_bytes()).await.unwrap();
+                assert_eq!(
+                    got.as_deref(),
+                    Some(&b"v"[..]),
+                    "k{i} verloren bei Op {point}"
+                );
+            }
+            s.put(TxId::new(3), b"k3", b"v").await.unwrap();
+            s.commit(TxId::new(3)).await.unwrap();
+            s.flush().await.unwrap();
+            s.close().await.unwrap();
+            assert!(
+                artifacts(&after, real.path()) <= 1,
+                "Op {point} ({policy_name}, Flush {}): Altartefakte nach Folge-Flush",
+                if flushed.is_ok() { "ok" } else { "abgebrochen" }
+            );
+        }
     }
 }
 
