@@ -2,7 +2,6 @@
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
     "allow": [
-      "Bash(./scripts/verify.sh:*)",
       "Bash(cargo check:*)",
       "Bash(cargo check-ws:*)",
       "Bash(cargo clippy:*)",
@@ -29,19 +28,38 @@
       "Bash(python3 tools/check_no_global_faults.py:*)",
       "Bash(bash tools/check_release_without_fault_code.sh:*)",
       "Bash(bash tools/check_git_hygiene.sh:*)",
+      "Bash(tools/cc/*:*)",
       "mcp__contextra-local-dev__contextra_dev_status",
       "mcp__contextra-local-dev__contextra_dev_search",
       "mcp__contextra-local-dev__contextra_dev_ask"
     ],
+    "ask": [
+      "Edit(./docs/SPEC.md)",
+      "Write(./docs/SPEC.md)",
+      "Edit(./docs/ENTSCHEIDUNGEN.md)",
+      "Write(./docs/ENTSCHEIDUNGEN.md)",
+      "Edit(./capabilities.toml)",
+      "Write(./capabilities.toml)",
+      "Edit(./rust-toolchain.toml)",
+      "Write(./rust-toolchain.toml)",
+      "Edit(./benchmarks/contextra-bench/baseline_recall.json)",
+      "Write(./benchmarks/contextra-bench/baseline_recall.json)",
+      "Edit(./benchmarks/contextra-bench/baseline_metrics.json)",
+      "Write(./benchmarks/contextra-bench/baseline_metrics.json)",
+      "Edit(./benchmarks/results_old/baseline_20260830.txt)",
+      "Write(./benchmarks/results_old/baseline_20260830.txt)",
+      "Bash(git push:*)",
+      "Bash(git reset --hard:*)"
+    ],
     "deny": [
       "Read(**/.wal_integrity_key)",
+      "Read(./target/**)",
+      "Read(./Cargo.lock)",
       "Agent",
       "Task"
     ]
   },
-  "enabledMcpjsonServers": [
-    "contextra-local-dev"
-  ],
+  "enabledMcpjsonServers": [],
   "hooks": {
     "PostToolUse": [
       {
@@ -53,17 +71,6 @@
             "timeout": 120
           }
         ]
-      }
-    ],
-    "PreToolUse": [
-      {
-        "matcher": "Bash",
-        "hooks": []
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": []
       }
     ]
   }

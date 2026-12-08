@@ -18,6 +18,7 @@ Die Herleitung der vertikalen Verschmelzung steht im Register (§1f, §1g), alle
 ## Befehle
 
 Toolchain ist auf Rust 1.89.0 gepinnt (`rust-toolchain.toml`). `--locked` immer mitgeben, wie in der CI.
+Standardaufrufe knapp über `tools/cc/gate.sh fast|lint|test <filter>|arch|ci`, Details in `tools/README.md` (Abschnitt 4).
 
 ```sh
 cargo fmt --all -- --check
@@ -130,3 +131,17 @@ Suche in jedem berührten Bereich aktiv nach Verbesserungen: doppelter Code, unn
 - Cargo kurz halten: `cargo check --workspace --locked --message-format=short`, `cargo clippy … --message-format=short`, Tests mit `-q` oder `cargo nextest run <filter>`, bei Fehlern nur `2>&1 | head -60`.
 - Vor dem Lesen eines Befunds im Code `docs/fehlerinventar.md` nach der ID suchen (`rg "ST-08"`), statt die ganze Datei zu öffnen.
 - Zwischen unabhängigen Aufgaben `/clear` nutzen; vor einem langen Lauf gezielt `/compact <Fokus>` verwenden.
+
+## Modell- und Effort-Routing
+
+- **Haiku** (`/mini`, `/gate`, `/wrap`): höchstens 1 Datei und etwa 30 Zeilen, ohne neue Logik (Tippfehler, Umbenennung, Doku-Zeile, Kommentar).
+- **Sonnet mit `low`** (`/st <ID>`): Standard für Befunde und sonstige Aufgaben.
+- **`/deep <ID>`** (Sonnet, `medium`): unbekannte Ursache, Nebenläufigkeit, WAL/MVCC, Loom oder mehr als 3 Dateien. Beginnt mit einem Plan.
+- Nach zwei gescheiterten Versuchen anhalten, Ursache in drei Zeilen melden, `/deep` empfehlen.
+- Die Commands liegen in `.claude/commands/`.
+
+## Token-Budget
+
+- `tools/cc/lookup.sh <ID>` und `tools/cc/spec.sh <Nr>` statt Volllektüre von `docs/SPEC.md`, `docs/ENTSCHEIDUNGEN.md`, `docs/fehlerinventar.md`.
+- Keine dieser Dateien vollständig laden. Große Dateien nur per `rg -n` und `sed -n a,bp`.
+- `/clear` zwischen Aufgaben. Keine Subagenten.
