@@ -699,6 +699,34 @@ impl WalWriterActorCtx {
             .unwrap_or(GenerationId::INITIAL)
     }
 
+    /// Vektor nur bei gebundenem Fingerprint, mit dessen Dimension und nur endlichen Werten
+    /// (ST-08, Zielentwurf F).
+    fn validate_vector(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+        dim: u32,
+        vals: &[f32],
+    ) -> Result<()> {
+        let Some(&(bound_dim, _)) = self.fingerprints.get(&(tenant, col)) else {
+            return Err(ContextraError::invalid_input(
+                "vector without bound embedding fingerprint",
+            ));
+        };
+        if dim != bound_dim || vals.len() != bound_dim as usize {
+            return Err(ContextraError::EmbeddingDimensionMismatch {
+                expected: bound_dim as usize,
+                got: vals.len(),
+            });
+        }
+        if !vals.iter().all(|v| v.is_finite()) {
+            return Err(ContextraError::invalid_input(
+                "vector contains NaN or infinite values",
+            ));
+        }
+        Ok(())
+    }
+
     fn next_col_id(&mut self, tenant: TenantId) -> Result<CatalogColId> {
         let entry = self.next_col_ids.entry(tenant).or_insert(1);
         let id = CatalogColId(*entry);
@@ -878,21 +906,7 @@ impl WalWriterActorCtx {
                                 ));
                             }
                             if let Some((dim, ref vals)) = vector {
-                                if dim == 0 || vals.len() != dim as usize {
-                                    return Err(ContextraError::EmbeddingDimensionMismatch {
-                                        expected: dim as usize,
-                                        got: vals.len(),
-                                    });
-                                }
-                                if let Some(&(bound_dim, _)) = self.fingerprints.get(&(tenant, col))
-                                {
-                                    if dim != bound_dim {
-                                        return Err(ContextraError::EmbeddingDimensionMismatch {
-                                            expected: bound_dim as usize,
-                                            got: dim as usize,
-                                        });
-                                    }
-                                }
+                                self.validate_vector(tenant, col, dim, vals)?;
                             }
                             let gen = self.active_gen(tenant, col);
                             let key = (tenant, col, gen);
