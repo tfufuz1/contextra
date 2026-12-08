@@ -25,10 +25,9 @@ async fn failed_fsync_reports_unknown_then_poisoned_and_close_fails_closed() {
     assert!(
         matches!(
             first,
-            ContextraError::DurabilityOutcomeUnknown {
-                cause: PoisonCauseKind::FsyncFailed,
-                ..
-            }
+            // SPEC R-6: `DurabilityOutcomeUnknown { reason }`; die typisierte
+            // Ursache trägt erst das folgende `Poisoned`.
+            ContextraError::DurabilityOutcomeUnknown { .. }
         ),
         "{first:?}"
     );

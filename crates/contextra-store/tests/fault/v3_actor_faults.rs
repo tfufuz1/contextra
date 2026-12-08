@@ -37,7 +37,10 @@ impl CommitApplier for RejectOnSeqApplier {
     }
 
     fn freeze_at(&self, seq: CommitSeq) -> CtxResult<FrozenViews> {
-        Ok(FrozenViews { seq })
+        Ok(FrozenViews {
+            seq,
+            collections: Vec::new(),
+        })
     }
 }
 
@@ -281,7 +284,15 @@ async fn v4_fused_flush_persists_time_index_for_restart_without_wal_replay() {
         .await;
     assert!(matches!(o1, CommitOutcome::Committed(_)));
     s.flush().await.unwrap();
-    assert!(dir.path().join("time_index.bin").exists());
+    let persisted = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter_map(Result::ok)
+        .any(|e| {
+            let n = e.file_name();
+            let n = n.to_string_lossy();
+            n.starts_with("time_index-") && n.ends_with(".bin")
+        });
+    assert!(persisted, "Flush muss den TimeIndex als Artefakt persistieren");
     drop(s);
 
     // Nach Neustart ohne neue WAL-Einträge steht TimeIndex aus `time_index.bin` wieder bereit.

@@ -13,7 +13,6 @@ async fn test_batch_rollback_does_not_truncate_valid_history() {
 
     let config = LsmConfig {
         path: path.clone(),
-        group_commit_window_micros: 0,
         ..Default::default()
     };
 
