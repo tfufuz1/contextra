@@ -196,6 +196,15 @@
 
 ---
 
+### 1.11 Store-Produktionsreife V4 (`ST-xx`)
+
+[L] = durch Lauf belegt, [C] = nur aus dem Code abgeleitet.
+
+| ID | Alias | Schw. | Befund | Ort | Stand | Lösung |
+| --- | --- | --- | --- | --- | --- | --- |
+| `ST-00a` | – | P0 | [L] `reap_expired_now` vergleicht Unix-Zeit mit monotonen Registrierungsstempeln; jeder Snapshot verfällt beim ersten Reap. Folgen: `read_path_audit` rot, `flush_preserves_pinned_snapshot` flackert | `txn/pins.rs:724` | ✔ Code (Test `st00_snapshot_lives_until_max_pin_age`, rot vor Fix) | `monotonic_nanos()` |
+| `ST-00b` | – | P0 | [C] Außerhalb von `pins.rs` ruft kein Lesepfad `check_valid()`/`is_revoked()`; ein verfallener Leser erhält `Ok(None)` statt `SnapshotExpired` (`D-103`) | Lesepfade `lsm/` | offen | `history_floor` (S4, Zielentwurf E) |
+
 ## 2. Erledigt, widerlegt, zurückgenommen
 
 | ID | Befund | Ergebnis | Beleg |
