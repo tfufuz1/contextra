@@ -398,7 +398,18 @@ fn singleton_artifact_names(
     .collect()
 }
 
-/// Entfernt überholte Einzeldatei-Artefakte (ST-14). Nur nach durablem Manifest aufrufen.
+/// Segment-Id aus `wal_<id>.wal`, sonst `None`.
+fn wal_segment_id(name: &str) -> Option<u32> {
+    let digits = name.strip_prefix("wal_")?.strip_suffix(".wal")?;
+    // Fremde Namen sind keine Fehler, nur keine WAL-Segmente.
+    match digits.parse::<u32>() {
+        Ok(id) if digits.bytes().all(|b| b.is_ascii_digit()) => Some(id),
+        Ok(_) | Err(_) => None,
+    }
+}
+
+/// Entfernt überholte Einzeldatei-Artefakte (ST-14) und WAL-Segmente unter dem neuen
+/// Checkpoint (ST-17, auch Reste früherer Läufe). Nur nach durablem Manifest aufrufen.
 ///
 /// Arbeitet per Verzeichnis-Scan statt über eine Merkliste: Bleibt eine Datei nach einem
 /// Fehler liegen (oder stammt sie aus einem Lauf vor einem Absturz), räumt der nächste
@@ -407,6 +418,7 @@ async fn cleanup_obsolete_artifacts(
     io: &crate::io_seam::StoreIo,
     data_dir: &std::path::Path,
     keep: &std::collections::BTreeSet<String>,
+    min_replay_seg_id: u32,
     pending_delete: &Arc<PendingDelete>,
 ) -> Result<()> {
     let obsolete: Vec<PathBuf> = io
@@ -417,11 +429,13 @@ async fn cleanup_obsolete_artifacts(
             path.file_name()
                 .and_then(|n| n.to_str())
                 .is_some_and(|name| {
-                    name.ends_with(".bin")
+                    let stale_artifact = name.ends_with(".bin")
                         && SINGLETON_ARTIFACT_PREFIXES
                             .iter()
                             .any(|p| name.starts_with(p))
-                        && !keep.contains(name)
+                        && !keep.contains(name);
+                    let stale_wal = wal_segment_id(name).is_some_and(|id| id < min_replay_seg_id);
+                    stale_artifact || stale_wal
                 })
         })
         .map(|path| data_dir.join(path.file_name().unwrap_or_default()))
@@ -483,11 +497,12 @@ impl FlushCommit {
             &self.io,
             &self.data_dir,
             &self.keep_artifacts,
+            self.wal_anchor_next.0,
             &self.pending_delete,
         )
         .await
         {
-            tracing::error!(error = %e, "ST-14: alte Flush-Artefakte nicht entfernt, nächster Flush versucht es erneut");
+            tracing::error!(error = %e, "ST-14/ST-17: alte Artefakte oder WAL-Segmente nicht entfernt, nächster Flush versucht es erneut");
         }
 
         let bytes_freed: u64 = self.to_flush.iter().map(|mt| mt.size() as u64).sum();
