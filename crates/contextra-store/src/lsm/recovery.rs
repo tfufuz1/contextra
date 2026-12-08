@@ -708,6 +708,15 @@ impl LsmStorage {
                     });
                 }
 
+                if batch.commit_seq > base_checkpoint_seq
+                    && time_index
+                        .entries()
+                        .last()
+                        .is_none_or(|&(_, last_ti_seq)| batch.commit_seq > last_ti_seq)
+                {
+                    time_index.record(batch.commit_unix_ms, batch.commit_seq)?;
+                }
+
                 // ST-01: Frames bis `sst_hwm` liegen schon in SSTables (z. B. aus einem
                 // früheren Replay-Flush). Sie laufen durch Applier und Zustandsaufbau, aber
                 // nicht erneut in die MemTable; sonst entstünden bei jedem Öffnen neue SSTs.
@@ -757,15 +766,6 @@ impl LsmStorage {
                     }
                 } else {
                     apply_batch_to_memtable(&replay_memtable, &batch);
-                }
-
-                if batch.commit_seq > base_checkpoint_seq
-                    && time_index
-                        .entries()
-                        .last()
-                        .is_none_or(|&(_, last_ti_seq)| batch.commit_seq > last_ti_seq)
-                {
-                    time_index.record(batch.commit_unix_ms, batch.commit_seq)?;
                 }
 
                 // T-APPLY-1 (`D-90`): Inkrementeller SSTable-Flush bei Budgetüberschreitung während WAL-Replay.
