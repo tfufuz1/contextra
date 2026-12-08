@@ -3,7 +3,8 @@
 //! Schreibt volle MemTables als neue L0-SSTables asynchron auf Platte.
 
 use super::*;
-use contextra_types::Result;
+use contextra_types::{ContextraError, Result};
+use std::sync::Arc;
 
 impl LsmStorage {
     pub async fn force_flush(&self) -> Result<()> {
@@ -28,5 +29,67 @@ impl LsmStorage {
             }
         }
         res
+    }
+}
+
+/// Untere und obere Grenze des Backoffs nach einem fehlgeschlagenen Auto-Flush (ST-18).
+const FLUSH_BACKOFF_MIN: std::time::Duration = std::time::Duration::from_millis(10);
+const FLUSH_BACKOFF_MAX: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Hintergrund-Flush (ST-18): wartet auf das Signal des Appliers und schreibt die MemTable.
+///
+/// Läuft ausschließlich über den `StoreSpawner` und endet mit dessen `CancellationToken`.
+/// Ein laufender Flush wird nie mitten im Schreiben abgebrochen; nur das Warten ist
+/// abbrechbar. Fehler werden nicht verschluckt:
+/// - `ReadOnlyDegraded` (z. B. ENOSPC) und Poison: der Store nimmt keine Schreiber mehr an,
+///   die Schleife endet; der Zustand bleibt über `health()` sichtbar.
+/// - sonstige Fehler: `health = FlushFailing`, protokollieren, begrenzter verdoppelnder
+///   Backoff, dann neuer Versuch. Erfolg setzt `health` auf `Healthy` zurück.
+pub(crate) async fn run_flush_loop(
+    ctx: crate::lsm::ops::compaction::FlushCtx,
+    notify: Arc<tokio::sync::Notify>,
+    health: Arc<parking_lot::RwLock<StorageHealth>>,
+    cancel: tokio_util::sync::CancellationToken,
+) {
+    let mut backoff = FLUSH_BACKOFF_MIN;
+    let mut retry_pending = false;
+    loop {
+        if !retry_pending {
+            tokio::select! {
+                () = cancel.cancelled() => return,
+                () = notify.notified() => {}
+            }
+        }
+        if cancel.is_cancelled() {
+            return;
+        }
+        match crate::lsm::ops::compaction::flush(&ctx).await {
+            Ok(()) => {
+                *health.write() = StorageHealth::Healthy;
+                backoff = FLUSH_BACKOFF_MIN;
+                retry_pending = false;
+            }
+            Err(ContextraError::ReadOnlyDegraded) => {
+                tracing::error!("Auto-Flush: Store read-only (Platte voll), Schleife endet");
+                return;
+            }
+            Err(err) if ctx.deps.pipeline.is_poisoned() => {
+                tracing::error!(error = %err, "Auto-Flush: Journal vergiftet, Schleife endet");
+                return;
+            }
+            Err(err) => {
+                if cancel.is_cancelled() {
+                    return;
+                }
+                *health.write() = StorageHealth::FlushFailing;
+                tracing::error!(error = %err, ?backoff, "Auto-Flush fehlgeschlagen, neuer Versuch");
+                tokio::select! {
+                    () = cancel.cancelled() => return,
+                    () = tokio::time::sleep(backoff) => {}
+                }
+                backoff = backoff.saturating_mul(2).min(FLUSH_BACKOFF_MAX);
+                retry_pending = true;
+            }
+        }
     }
 }

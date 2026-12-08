@@ -421,9 +421,8 @@ async fn st17_old_wal_segments_removed_after_reopen_flush() {
     );
 }
 
-/// ST-18: Kein automatischer Flush; die MemTable wächst über `memtable_size_limit`.
+/// ST-18: Erreicht die MemTable `memtable_size_limit`, schreibt die Flush-Schleife eine SST.
 #[tokio::test]
-#[ignore = "ST-18 offen (Paket S4)"]
 async fn st18_auto_flush_after_memtable_limit() {
     let dir = tempfile::tempdir().unwrap();
     let small = LsmConfig {
@@ -447,6 +446,39 @@ async fn st18_auto_flush_after_memtable_limit() {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
     assert!(ssts > 0, "keine SST nach ~400 KiB bei Limit 64 KiB");
+}
+
+/// ST-18: Signale fallen zusammen (keine SST je Commit), `close()` beendet die Schleife
+/// ohne Hängen, und alle Daten überstehen Auto-Flush plus Wiederöffnen.
+#[tokio::test]
+async fn st18_auto_flush_coalesces_and_close_cancels_loop() {
+    let dir = tempfile::tempdir().unwrap();
+    let small = LsmConfig {
+        memtable_size_limit: 16 * 1024,
+        ..cfg(dir.path())
+    };
+    let value = vec![0x44u8; 4 * 1024];
+    {
+        let s = LsmStorage::open(small.clone()).await.unwrap();
+        for i in 1..=60u64 {
+            s.put(TxId::new(i), format!("k{i:03}").as_bytes(), &value)
+                .await
+                .unwrap();
+            s.commit(TxId::new(i)).await.unwrap();
+        }
+        tokio::time::timeout(std::time::Duration::from_secs(10), s.close())
+            .await
+            .expect("close hängt: Flush-Schleife nicht beendet")
+            .unwrap();
+    }
+    let ssts = count_files(dir.path(), |n| n.ends_with(".sst"));
+    assert!(ssts >= 1, "kein Auto-Flush");
+    assert!(ssts < 60, "{ssts} SSTs: Signale nicht zusammengefasst");
+    let s = LsmStorage::open(small).await.unwrap();
+    for i in 1..=60u64 {
+        let got = s.get(format!("k{i:03}").as_bytes()).await.unwrap();
+        assert_eq!(got.as_deref(), Some(&value[..]), "k{i:03} verloren");
+    }
 }
 
 // ---------------------------------------------------------------------------

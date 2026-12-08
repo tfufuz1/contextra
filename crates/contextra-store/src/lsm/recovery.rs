@@ -863,6 +863,10 @@ impl LsmStorage {
             spawner: lifetime.spawner(),
             gate: Arc::clone(erasure.gate_ref()),
             io: store_io.clone(),
+            flush_trigger: Some(super::actor::FlushTrigger {
+                notify: Arc::clone(&flush_notify),
+                limit_bytes: config.memtable_size_limit,
+            }),
             #[cfg(feature = "fault-injection")]
             faults: crate::wal::WalFaults::default(),
         })?;
@@ -939,6 +943,15 @@ impl LsmStorage {
                     format!("Failed to finalize erasure boot gates: {e}").into(),
                 )
             })?;
+
+        // ST-18: Auto-Flush erst nach vollständigem Boot starten.
+        let spawner = storage.lifetime.spawner();
+        spawner.spawn(super::flush::run_flush_loop(
+            storage.flush_ctx.clone(),
+            Arc::clone(&storage.flush_notify),
+            Arc::clone(&storage.health),
+            spawner.cancel_token(),
+        ));
 
         Ok(storage)
     }
