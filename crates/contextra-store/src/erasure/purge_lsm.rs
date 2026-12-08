@@ -748,11 +748,53 @@ impl PrivilegedRead for StorePrivilegedReader {
 pub(crate) struct KernelStoreScanner {
     layer: WitnessLayer,
     deps: StoreDeps,
+    /// Treffer-Prädikat; Scan und Positivkontrolle nutzen dasselbe (KA-01).
+    detect: fn(&contextra_ports::erasure::KeyScope, &[u8]) -> bool,
 }
 
 impl KernelStoreScanner {
     pub fn new(layer: WitnessLayer, deps: StoreDeps) -> Self {
-        Self { layer, deps }
+        Self {
+            layer,
+            deps,
+            detect: contextra_ports::erasure::KeyScope::contains,
+        }
+    }
+
+    /// Testhilfe: ersetzt das Treffer-Prädikat, z. B. durch einen blinden Scanner.
+    #[cfg(test)]
+    pub(crate) fn with_detector(
+        mut self,
+        detect: fn(&contextra_ports::erasure::KeyScope, &[u8]) -> bool,
+    ) -> Self {
+        self.detect = detect;
+        self
+    }
+
+    /// Positivkontrolle (KA-01): Dasselbe Treffer-Prädikat wie im Scan muss einen bekannten
+    /// Schlüssel erkennen, wenn er im Scope steht. Bevorzugt ein im Scan wirklich besuchter
+    /// Schlüssel (prüft Iteration und Prädikat); ist die Schicht leer, ein fester Kontrollschlüssel.
+    /// Ein blinder Scanner besteht nicht, also entsteht kein Nachweis (`control_matches == 0`).
+    fn positive_control(
+        &self,
+        session: &mut ScanSession,
+        probe: Option<Vec<u8>>,
+    ) -> contextra_types::Result<()> {
+        let key = probe.unwrap_or_else(|| b"ctx-erasure-control-probe".to_vec());
+        let probe_scope = contextra_ports::erasure::KeyScope::new(vec![(
+            contextra_ports::erasure::KeyPattern::Exact(key.clone()),
+            contextra_ports::erasure::Verdict::In,
+        )])
+        .map_err(|e| ContextraError::Internal(format!("KA-01 control scope: {e}").into()))?;
+        // Die Kontrolle selbst ist eine geprüfte Einheit (leere Schicht: `scanned >= 1`).
+        session.record_unit(
+            *blake3::hash(b"ctx-erasure-control-probe").as_bytes(),
+            false,
+        );
+        if (self.detect)(&probe_scope, &key) {
+            session.record_control_match();
+        }
+        Ok(())
     }
 
     fn is_canary_key(key: &[u8]) -> bool {
@@ -774,12 +816,15 @@ impl LayerScanner for KernelStoreScanner {
         _ctx: &RequestContext,
         scope: &ResolvedScope,
     ) -> contextra_types::Result<()> {
-        // Positivkontrolle (Canary)
-        session.record_control_match();
-        session.record_unit(
-            *blake3::hash(b"ctx-erasure-control-canary").as_bytes(),
-            false,
-        );
+        let detect = self.detect;
+        let residual = |key: &[u8]| !Self::is_canary_key(key) && detect(&scope.keys, key);
+        // Positivkontrolle (KA-01): erster tatsächlich besuchter Schlüssel der Schicht.
+        let mut probe: Option<Vec<u8>> = None;
+        let mut note = |key: &[u8]| {
+            if probe.is_none() {
+                probe = Some(key.to_vec());
+            }
+        };
 
         match self.layer {
             WitnessLayer::LsmMemtable => {
@@ -797,12 +842,10 @@ impl LayerScanner for KernelStoreScanner {
                         hasher.update(k.as_ref());
                         hasher.update(&seq.to_le_bytes());
                         let hash = *hasher.finalize().as_bytes();
-                        let matched =
-                            !Self::is_canary_key(k.as_ref()) && scope.keys.contains(k.as_ref());
-                        session.record_unit(hash, matched);
+                        note(k.as_ref());
+                        session.record_unit(hash, residual(k.as_ref()));
                     }
                 }
-                Ok(())
             }
             WitnessLayer::SsTableAllLevels => {
                 let ssts = match self.deps.sstables.try_read() {
@@ -825,18 +868,18 @@ impl LayerScanner for KernelStoreScanner {
                         session.record_unit(*hasher.finalize().as_bytes(), false);
                         continue;
                     }
-                    let mut residual = false;
+                    let mut found = false;
                     sst.scan_keys_sync(|key_bytes, seq_no| {
                         hasher.update(key_bytes);
                         hasher.update(&seq_no.to_le_bytes());
-                        if !Self::is_canary_key(key_bytes) && scope.keys.contains(key_bytes) {
-                            residual = true;
+                        note(key_bytes);
+                        if residual(key_bytes) {
+                            found = true;
                         }
                         Ok(true)
                     })?;
-                    session.record_unit(*hasher.finalize().as_bytes(), residual);
+                    session.record_unit(*hasher.finalize().as_bytes(), found);
                 }
-                Ok(())
             }
             WitnessLayer::WalAllSegments => {
                 let segments =
@@ -861,17 +904,17 @@ impl LayerScanner for KernelStoreScanner {
                                 let mut hasher = blake3::Hasher::new();
                                 hasher.update(key);
                                 hasher.update(&seq.to_le_bytes());
-                                let matched = !Self::is_canary_key(key) && scope.keys.contains(key);
-                                session.record_unit(*hasher.finalize().as_bytes(), matched);
+                                note(key);
+                                session.record_unit(*hasher.finalize().as_bytes(), residual(key));
                             }
                             Ok(true)
                         },
                     )?;
                 }
-                Ok(())
             }
-            _ => Ok(()),
+            _ => return Ok(()),
         }
+        self.positive_control(session, probe)
     }
 }
 
@@ -898,4 +941,78 @@ pub(crate) fn collect_temp_file_paths(data_dir: &Path, records: &[JournalRecord]
         }
     }
     out
+}
+
+#[cfg(test)]
+mod ka01_tests {
+    use super::KernelStoreScanner;
+    use crate::lsm::{LsmConfig, LsmStorage};
+    use contextra_ports::erasure::{
+        EraseTarget, KeyPattern, KeyScope, ResolvedScope, TargetKind, Verdict,
+    };
+    use contextra_ports::scanner::{LayerScanner, ScanTechnique, WitnessLayer};
+    use contextra_ports::StorageEngine;
+    use contextra_ports::{ErasureId, RequestContext};
+    use contextra_types::{TenantId, TxId};
+
+    /// KA-01: Ein blinder Scanner (Prädikat schlägt nie an) darf keinen Nachweis erzeugen,
+    /// in keiner Schicht und unabhängig davon, ob die Schicht Daten hält.
+    #[tokio::test]
+    async fn blind_store_scanner_never_mints_witness() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = LsmStorage::open(LsmConfig {
+            path: dir.path().to_path_buf(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        let clock = contextra_ports::SystemClock::new();
+        let tenant = TenantId::try_new(1).unwrap();
+        let ctx = RequestContext::new(tenant, TxId(99));
+        let target = EraseTarget::Document {
+            tenant,
+            collection: "c".to_string(),
+            key: "d".to_string(),
+        };
+        let scope = ResolvedScope::new(
+            ErasureId([0x01; 16]),
+            TargetKind::Document,
+            &target,
+            KeyScope::new(vec![(KeyPattern::Exact(b"victim".to_vec()), Verdict::In)]).unwrap(),
+            vec![],
+            0,
+        );
+        let layers = [
+            WitnessLayer::LsmMemtable,
+            WitnessLayer::SsTableAllLevels,
+            WitnessLayer::WalAllSegments,
+        ];
+        let check = |phase: &str| {
+            for layer in &layers {
+                let deps = storage.store_deps_for_test();
+                let seeing = KernelStoreScanner::new(layer.clone(), deps.clone());
+                assert!(
+                    seeing
+                        .scan(&ctx, &scope, ScanTechnique::Structural, &clock)
+                        .is_ok(),
+                    "{phase}: sehender Scanner {layer:?} muss einen Nachweis liefern"
+                );
+                let blind =
+                    KernelStoreScanner::new(layer.clone(), deps).with_detector(|_, _| false);
+                assert!(
+                    blind
+                        .scan(&ctx, &scope, ScanTechnique::Structural, &clock)
+                        .is_err(),
+                    "{phase}: blinder Scanner {layer:?} darf keinen Nachweis liefern"
+                );
+            }
+        };
+        check("leer");
+        storage.put(TxId(1), b"other", b"x").await.unwrap();
+        storage.commit(TxId(1)).await.unwrap();
+        storage.flush().await.unwrap();
+        storage.put(TxId(2), b"other2", b"y").await.unwrap();
+        storage.commit(TxId(2)).await.unwrap();
+        check("befuellt");
+    }
 }

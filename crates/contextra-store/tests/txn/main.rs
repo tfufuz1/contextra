@@ -1,4 +1,4 @@
-// Consolidated integration test binary for `contextra_store::txn` (ehemals contextra-mvcc, R0.1).
+// Consolidated integration test binary for `contextra_store::txn`.
 #![cfg(not(contextra_loom))]
 #![allow(dead_code, unused_imports)]
 
