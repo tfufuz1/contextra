@@ -949,6 +949,12 @@ Regel aus `D-87`/`SPEC` §11: Jeder Test ist am HEAD rot aus dem benannten Grund
 
 **Begründung.** Zwei getrennte Mutationspfade (live `admit_request`, Replay `absorb_recovered_kv`) liefen auseinander (Version aus Bytes gegen Zähler, stilles Verwerfen). Mit einer Funktion ist „Live-Zustand == Replay-Zustand“ eine Konstruktionseigenschaft; der Property-Test `s2_live_state_equals_replay_state` prüft sie.
 
+### D-105 Commit-Zulassung erzwingt Erasure-Gate; Datensatzschlüssel mit Generation (behebt `ST-10`, `ST-11`) ◆ ✔ Code
+
+**Entscheidung.** (1) `admit_request` im WAL-Writer-Aktor prüft jede übersetzte `WalOp` über `record::wal_op_key` gegen das Erasure-Gate (Fail-Closed weist jede Anfrage ab). Damit gilt das Gate für jeden Eingang, auch `submit_commit`; der Check im alten Schreibpfad entfällt. (2) Der Datensatzschlüssel lautet `t:{tenant}:c:{col_id}:g:{gen}:r:{slot_be32}`. `WalOp::PutRecord` und `WalOp::Retire` tragen `gen: GenerationId` (MFW5: `gen_le64` nach `col`); `CatalogTxn::apply` lehnt Slot-Ops einer anderen als der aktuellen Generation ab. Teil von `store_format` 6 (`D-104`, noch nicht ausgeliefert).
+
+**Begründung.** (1) Ein Gate, das nur ein Aufrufer prüft, ist umgehbar; die Zulassung ist der einzige Engpass vor dem WAL. (2) Nach einem Cutover beginnt die neue Generation wieder bei `new_next_slot`; ohne Generation im Schlüssel überschrieb Slot 0 der neuen Generation den Datensatz der alten (Test `st10_record_key_separates_generations`).
+
 ## 1e. Errata (Wortlaut)
 
 **Erratum `E-34` (2026-12-01, Basis `HEAD 7e17f1b58`):**

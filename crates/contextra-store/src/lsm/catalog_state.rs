@@ -75,6 +75,18 @@ pub(crate) fn fingerprint_key(tenant: TenantId, col: CatalogColId) -> Bytes {
     Bytes::from(format!("t:{}:c:{}:fp", tenant.as_u64(), col.as_u32()).into_bytes())
 }
 
+/// Datensätze und Retires gelten nur in der aktuellen Generation (ST-10).
+fn require_current_gen(meta: &ColMeta, gen: GenerationId) -> Result<()> {
+    if gen == meta.generation {
+        return Ok(());
+    }
+    Err(ContextraError::invalid_input(format!(
+        "slot op for generation {} but collection is at {}",
+        gen.as_u64(),
+        meta.generation.as_u64()
+    )))
+}
+
 /// Schlüssel der aktiven Generation; Wert `gen_le64 || next_slot_le32` (ST-09).
 pub(crate) fn generation_key(tenant: TenantId, col: CatalogColId) -> Bytes {
     Bytes::from(format!("t:{}:c:{}:gen", tenant.as_u64(), col.as_u32()).into_bytes())
@@ -238,9 +250,14 @@ impl CatalogTxn<'_> {
             WalOp::KvPut { key, value } => self.apply_kv_put(key, value),
             WalOp::KvDelete { key } => self.apply_kv_delete(key),
             WalOp::PutRecord {
-                tenant, col, slot, ..
+                tenant,
+                col,
+                gen,
+                slot,
+                ..
             } => {
                 let mut meta = self.existing_col(*tenant, *col)?;
+                require_current_gen(&meta, *gen)?;
                 if slot.as_u32() < meta.next_slot {
                     return Err(ContextraError::invalid_input(format!(
                         "PutRecord slot {} below next_slot {}",
@@ -276,8 +293,14 @@ impl CatalogTxn<'_> {
                 }
                 Ok(())
             }
-            WalOp::Retire { tenant, col, slot } => {
+            WalOp::Retire {
+                tenant,
+                col,
+                gen,
+                slot,
+            } => {
                 let meta = self.existing_col(*tenant, *col)?;
+                require_current_gen(&meta, *gen)?;
                 let key = (*tenant, *col, *slot);
                 if slot.as_u32() >= meta.next_slot || self.state.retired.contains(&key) {
                     return Err(ContextraError::invalid_input(format!(
@@ -691,6 +714,36 @@ mod tests {
     }
 
     #[test]
+    fn slot_ops_of_other_generation_rejected() {
+        let mut s = created();
+        for gen in [GenerationId(1), GenerationId(7)] {
+            let put = WalOp::PutRecord {
+                tenant: t(),
+                col: CatalogColId(1),
+                gen,
+                slot: ChunkSlot(0),
+                record_bytes: Bytes::new(),
+            };
+            assert!(s.apply_batch(&[put]).is_err(), "{gen:?}");
+        }
+        let ok = WalOp::PutRecord {
+            tenant: t(),
+            col: CatalogColId(1),
+            gen: GenerationId::INITIAL,
+            slot: ChunkSlot(0),
+            record_bytes: Bytes::new(),
+        };
+        s.apply_batch(&[ok]).unwrap();
+        let stale_retire = WalOp::Retire {
+            tenant: t(),
+            col: CatalogColId(1),
+            gen: GenerationId(1),
+            slot: ChunkSlot(0),
+        };
+        assert!(s.apply_batch(&[stale_retire]).is_err());
+    }
+
+    #[test]
     fn failed_batch_rolls_back_everything() {
         let mut s = created();
         let before = s.clone();
@@ -698,12 +751,14 @@ mod tests {
             WalOp::PutRecord {
                 tenant: t(),
                 col: CatalogColId(1),
+                gen: GenerationId::INITIAL,
                 slot: ChunkSlot(0),
                 record_bytes: Bytes::new(),
             },
             WalOp::Retire {
                 tenant: t(),
                 col: CatalogColId(1),
+                gen: GenerationId::INITIAL,
                 slot: ChunkSlot(5),
             },
         ];
@@ -722,12 +777,14 @@ mod tests {
             WalOp::PutRecord {
                 tenant: t(),
                 col: CatalogColId(1),
+                gen: GenerationId::INITIAL,
                 slot: ChunkSlot(0),
                 record_bytes: Bytes::new(),
             },
             WalOp::Retire {
                 tenant: t(),
                 col: CatalogColId(1),
+                gen: GenerationId::INITIAL,
                 slot: ChunkSlot(0),
             },
             WalOp::PutManifest {
