@@ -487,9 +487,12 @@ async fn st14_crash_during_flush_cleanup_keeps_data() {
     }
 }
 
-/// ST-17: Nach Reopen und Flush bleiben alte WAL-Segmente liegen.
+/// ST-17: WAL-Segmente unter dem Checkpoint, die der laufende Prozess nicht selbst versiegelt
+/// hat (Reste aus einem früheren Lauf oder Absturz), bleiben nach Reopen und Flush liegen.
+///
+/// Seit ST-18 räumt der Auto-Flush die Segmente schon im ersten Lauf ab; der Rest aus einem
+/// abgestürzten Lauf wird deshalb gezielt als altes Segment `wal_000001.wal` angelegt.
 #[tokio::test]
-#[ignore = "ST-17 offen (Paket S4)"]
 async fn st17_old_wal_segments_removed_after_reopen_flush() {
     let dir = tempfile::tempdir().unwrap();
     let small = LsmConfig {
@@ -505,18 +508,22 @@ async fn st17_old_wal_segments_removed_after_reopen_flush() {
                 .unwrap();
             s.commit(TxId::new(i)).await.unwrap();
         }
-        drop(s);
+        s.close().await.unwrap();
     }
-    let is_wal = |n: &str| n.starts_with("wal_") && n.ends_with(".wal");
-    let before = count_files(dir.path(), is_wal);
-    assert!(before >= 3, "Vorbedingung: mehrere Segmente, sind {before}");
     let s = LsmStorage::open(small).await.unwrap();
+    let stale = dir.path().join("wal_000001.wal");
+    assert!(!stale.exists(), "Vorbedingung: Segment 1 schon abgeräumt");
+    std::fs::write(&stale, b"Rest eines abgebrochenen Laufs").unwrap();
+    s.put(TxId::new(41), b"k041", &value).await.unwrap();
+    s.commit(TxId::new(41)).await.unwrap();
     s.flush().await.unwrap();
-    let after = count_files(dir.path(), is_wal);
     assert!(
-        after <= 1,
-        "{after} WAL-Segmente nach Flush (vorher {before})"
+        !stale.exists(),
+        "altes WAL-Segment unter dem Checkpoint liegt noch"
     );
+    let is_wal = |n: &str| n.starts_with("wal_") && n.ends_with(".wal");
+    let after = count_files(dir.path(), is_wal);
+    assert!(after <= 1, "{after} WAL-Segmente nach Flush");
 }
 
 /// ST-18: Erreicht die MemTable `memtable_size_limit`, schreibt die Flush-Schleife eine SST.
