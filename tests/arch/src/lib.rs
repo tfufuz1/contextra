@@ -78,7 +78,6 @@ pub const ALLOWLIST: &[Ausnahme] = &[
     Ausnahme { von: "contextra-checkpoint", nach: "contextra-testkit", grund: HARNESS_GRUND, bis: AUSNAHME_BIS },
     Ausnahme { von: "contextra-crypto", nach: "contextra-testkit", grund: HARNESS_GRUND, bis: AUSNAHME_BIS },
     Ausnahme { von: "contextra-engine", nach: "contextra-testkit", grund: HARNESS_GRUND, bis: AUSNAHME_BIS },
-    Ausnahme { von: "contextra-mvcc", nach: "contextra-testkit", grund: HARNESS_GRUND, bis: AUSNAHME_BIS },
     Ausnahme { von: "contextra-store", nach: "contextra-testkit", grund: HARNESS_GRUND, bis: AUSNAHME_BIS },
     Ausnahme { von: "contextra-sys", nach: "contextra-testkit", grund: HARNESS_GRUND, bis: AUSNAHME_BIS },
     Ausnahme { von: "contextra-crypto", nach: "tokio", grund: TOKIO_DEV_GRUND, bis: AUSNAHME_BIS },

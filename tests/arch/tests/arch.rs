@@ -103,3 +103,41 @@ fn st15_store_umgebung_nur_injiziert() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn wp1_abgeschlossene_entfernungen_bleiben_absent() -> Result<(), String> {
+    let root = workspace_root();
+    let cargo_toml = std::fs::read_to_string(root.join("Cargo.toml"))
+        .map_err(|e| format!("Cargo.toml nicht lesbar: {e}"))?;
+    for deprecated_crate in [
+        "contextra-durable-fs",
+        "contextra-db",
+        "contextra-infer-onnx",
+        "contextra-infer-ollama",
+        "contextra-mvcc",
+    ] {
+        assert!(
+            !cargo_toml.contains(deprecated_crate),
+            "Verworfenes Crate {deprecated_crate} darf nicht in Cargo.toml stehen (WP-1)"
+        );
+        assert!(
+            !root.join("crates").join(deprecated_crate).exists(),
+            "Verworfenes Crate-Verzeichnis crates/{deprecated_crate} darf nicht existieren (WP-1)"
+        );
+    }
+
+    for deprecated_path in [
+        "crates/contextra-vector/src/diskann",
+        "crates/contextra-vector/src/quantize_rabitq.rs",
+        "crates/contextra-sys/src/vault.rs",
+        "crates/contextra-sys/src/mlock.rs",
+        "crates/contextra-ports/src/license.rs",
+        "crates/contextra-ports/src/plugin.rs",
+    ] {
+        assert!(
+            !root.join(deprecated_path).exists(),
+            "Verworfener Pfad {deprecated_path} darf nicht existieren (WP-1)"
+        );
+    }
+    Ok(())
+}

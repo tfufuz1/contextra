@@ -1,7 +1,7 @@
 // FILE-CONTEXT
-// ZWECK: Autarker Transaktions-Staging-Puffer für Vektoroperationen (Klasse A, kein `contextra-mvcc`).
+// ZWECK: Autarker Transaktions-Staging-Puffer für Vektoroperationen (Klasse A).
 // INVARIANTEN: Zero-Panic-Doktrin. Budgets (Operationen je Tx, Bytes je Tx, Bytes global) sind
-//              dieselben Grenzwerte wie der frühere `contextra_mvcc::TxBuffer` mit Defaults.
+//              dieselben Grenzwerte wie der Transaktionspuffer mit Defaults.
 //              Nicht übernommen: Shard-Anzahl und Transaktions-Timeout des früheren Puffers.
 //              Der Index hat beide nie aktiv ausgewertet (kein Reaper-Aufruf).
 

@@ -1,7 +1,7 @@
 //! Kompatibilitätsschicht zu den Workspace-Crates (Feature `ports-compat`).
 //!
-//! Der Kern von `contextra-vector` kennt `contextra-types`, `contextra-ports` und
-//! `contextra-mvcc` nicht (INV-VEC-AUTARK-1). Sämtliche Abbildungen zwischen Kern- und
+//! Der Kern von `contextra-vector` kennt `contextra-types` und `contextra-ports`
+//! nicht (INV-VEC-AUTARK-1). Sämtliche Abbildungen zwischen Kern- und
 //! Workspace-Typen, Fehlern und Port-Traits liegen ausschließlich in diesem Modul.
 //! Ein Grep-Gate prüft, dass außerhalb von `compat/` kein `contextra_` mehr vorkommt.
 

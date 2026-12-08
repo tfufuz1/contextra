@@ -125,7 +125,7 @@ mod tests {
     #[test]
     fn detects_cloud_sync_folder_names() {
         assert_eq!(
-            classify_filesystem(Path::new("/home/user/OneDrive/contextra-db")),
+            classify_filesystem(Path::new("/home/user/OneDrive/contextra")),
             SysFsClass::CloudSync
         );
         assert_eq!(
