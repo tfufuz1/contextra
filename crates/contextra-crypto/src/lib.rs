@@ -41,7 +41,7 @@ pub mod wal_completeness;
 pub mod wal_crypto;
 
 pub use crypto::KeyManager as CryptoKey;
-pub use crypto::{hkdf_expand, ledger_mac, KeyManager};
+pub use crypto::{hkdf_expand, ledger_mac, KdfParams, KeyManager};
 pub use error::{CryptoError, Result};
 pub use wal_completeness::verify_wal_chain_completeness;
 pub use wal_crypto::{IntegrityVerifier, WalEntrySnapshot, WalHmac};
