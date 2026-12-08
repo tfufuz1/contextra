@@ -3,7 +3,7 @@
 #![allow(clippy::disallowed_types)]
 
 use ahash::RandomState;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 const FIXED_SEEDS: (u64, u64, u64, u64) = (
     0x2345_6789_abcd_ef01,
@@ -20,17 +20,9 @@ pub fn fixed_hasher() -> RandomState {
 /// A deterministic `HashSet` using constant seeds.
 pub type FixedHashSet<T> = HashSet<T, RandomState>;
 
-/// A deterministic `HashMap` using constant seeds.
-pub type FixedHashMap<K, V> = HashMap<K, V, RandomState>;
-
 /// Creates a new deterministic `FixedHashSet` with the given capacity.
 pub fn new_fixed_hashset<T>(capacity: usize) -> FixedHashSet<T> {
     HashSet::with_capacity_and_hasher(capacity, fixed_hasher())
-}
-
-/// Creates a new deterministic `FixedHashMap` with the given capacity.
-pub fn new_fixed_hashmap<K, V>(capacity: usize) -> FixedHashMap<K, V> {
-    HashMap::with_capacity_and_hasher(capacity, fixed_hasher())
 }
 
 #[cfg(test)]
@@ -39,16 +31,6 @@ mod tests {
 
     #[test]
     fn test_fixed_hasher_order_stability_across_instances() {
-        let mut m1 = new_fixed_hashmap(32);
-        let mut m2 = new_fixed_hashmap(32);
-        for i in 0..64u64 {
-            m1.insert(i, i * 10);
-            m2.insert(i, i * 10);
-        }
-        let order1: Vec<(u64, u64)> = m1.into_iter().collect();
-        let order2: Vec<(u64, u64)> = m2.into_iter().collect();
-        assert_eq!(order1, order2);
-
         let mut s1 = new_fixed_hashset(32);
         let mut s2 = new_fixed_hashset(32);
         for i in 0..64u64 {
