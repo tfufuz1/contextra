@@ -36,6 +36,8 @@
     "ask": [
       "Edit(./docs/SPEC.md)",
       "Edit(./docs/ENTSCHEIDUNGEN.md)",
+      "Edit(./docs/entscheidungen/**)",
+      "Edit(./docs/spec/**)",
       "Edit(./capabilities.toml)",
       "Edit(./rust-toolchain.toml)",
       "Edit(./benchmarks/contextra-bench/baseline_recall.json)",

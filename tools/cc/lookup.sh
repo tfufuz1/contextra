@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sucht eine Kennung (ST-xx, D-xx, E-xx, PA-xx, SV-xx ...) in den drei Normdokumenten.
+# Sucht eine Kennung (ST-xx, D-xx, E-xx, PA-xx, SV-xx ...) im Inventar, im Register und in der SPEC.
 # Ausgabe: datei:zeile:Trefferzeile, je Datei höchstens 10 Treffer, Zeilen auf 600 Zeichen gekürzt.
 # Aufruf: tools/cc/lookup.sh <ID>
 
@@ -18,7 +18,8 @@ if ! [[ "$ID" =~ ^[A-Za-z]+-[0-9A-Za-z]+$ ]]; then
     exit 2
 fi
 
-DATEIEN=(docs/fehlerinventar.md docs/ENTSCHEIDUNGEN.md docs/SPEC.md)
+# SPEC und Register sind auf Teildateien verteilt (Index: docs/SPEC.md, docs/ENTSCHEIDUNGEN.md).
+DATEIEN=(docs/fehlerinventar.md docs/entscheidungen/*.md docs/spec/*.md)
 gefunden=0
 
 for datei in "${DATEIEN[@]}"; do

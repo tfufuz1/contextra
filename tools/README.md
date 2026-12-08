@@ -174,7 +174,7 @@ Die Skripte in `tools/cc/` schreiben die volle Ausgabe nach `target/cc-logs/` un
 | `tools/cc/gate.sh test <filter>` | `cargo nextest run` (Fallback `cargo test`); `-p <crate>` ist durchreichbar |
 | `tools/cc/gate.sh arch` | Ring-, Unsafe- und Kanten-Gate (`contextra-arch-tests`) |
 | `tools/cc/gate.sh ci [loom] [e2e]` | Alle Pflicht-Gates aus `CLAUDE.md`; stoppt beim ersten `FAIL` |
-| `tools/cc/lookup.sh <ID>` | Sucht `ST-xx`, `D-xx`, `E-xx`, `PA-xx` in den drei Normdokumenten |
-| `tools/cc/spec.sh <Nr> [--head N]` | Gibt einen Abschnitt aus `docs/SPEC.md` aus, z. B. `6.9` |
+| `tools/cc/lookup.sh <ID>` | Sucht `ST-xx`, `D-xx`, `E-xx`, `PA-xx` in Inventar, `docs/entscheidungen/` und `docs/spec/` |
+| `tools/cc/spec.sh <Nr> [--head N]` | Gibt einen Abschnitt aus `docs/spec/*.md` aus (Fundstelle auf stderr), z. B. `6.9` |
 
 Die Skripte laufen nicht in `.github/workflows/ci.yml`. Die CI ruft die Befehle weiterhin direkt auf.

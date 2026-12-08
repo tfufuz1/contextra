@@ -6,6 +6,8 @@ Contextra ist eine lokale Wissensschicht für LLMs und Agenten (Rust-Bibliothek 
 
 Bei Widerspruch gilt die niedrigere Nummer (`docs/SPEC.md` §2):
 
+**Aufteilung:** `docs/SPEC.md` und `docs/ENTSCHEIDUNGEN.md` sind nur noch Index-Dateien mit Tabelle „Abschnitt → Datei“. Der Inhalt steht in `docs/spec/01…05-*.md` (nach §) und `docs/entscheidungen/01…05-*.md` (nach `D-`-Bereich, Errata/PA in `05`). Verweise wie „SPEC §6.9“ meinen diese Teile. Nur die nötige Teildatei lesen; `tools/cc/spec.sh <Nr>` und `tools/cc/lookup.sh <ID>` finden die Stelle direkt.
+
 1. `docs/SPEC.md` (MSA v4.4): vor jeder Änderung §1–§4 und §11 lesen, dazu den Abschnitt des Arbeitspakets (Lesekarte in §0). §6.9 (Commit- und Sichtbarkeitsmodell) geht älteren Abschnitten vor.
 2. `docs/ENTSCHEIDUNGEN.md`: Entscheidungsregister `D-01`…`D-103`, Errata `E-xx`
 3. `capabilities.toml`: Ring, Klasse und erlaubte interne Kanten (`may_depend_on`) je Crate; `tests/arch` prüft das
