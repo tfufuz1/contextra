@@ -754,6 +754,74 @@ pub fn check_d94_seq_rules(root: &Path, crates: &[Krate]) -> (Vec<String>, Vec<S
     (part1_violations, part2_violations)
 }
 
+/// Prüft ST-15 (injizierte Umgebung): Im Produktionscode von `contextra-store` erzeugt nur
+/// `src/io_seam/` echtes Dateisystem, Systemuhr und Entropie. Der Öffnungspfad unter `src/lsm/`
+/// darf zusätzlich keine Bequemlichkeitskonstruktoren nutzen, die intern `StoreEnv::system()`
+/// verwenden; er muss alles aus `LsmConfig::env` ableiten (`config.rs` setzt nur den Default).
+pub fn check_store_env_injection(root: &Path, crates: &[Krate]) -> Vec<String> {
+    const NUR_IO_SEAM: &[&str] = &["SystemClock", "from_entropy", "RealFs", "StoreIo::default"];
+    const NICHT_IM_OEFFNUNGSPFAD: &[&str] = &[
+        "StoreEnv::system",
+        "SnapshotRegistry::new(",
+        "TxBuffer::new(",
+        "new_with_config_ext(",
+        "SystemPressureMonitor::new(",
+        "Manifest::open(",
+        "Manifest::load(",
+        "SstableReader::open(",
+        "SstableBuilder::create(",
+    ];
+    let mut violations = Vec::new();
+    let Some(store) = crates.iter().find(|k| k.name == "contextra-store") else {
+        return vec!["contextra-store nicht gefunden".to_string()];
+    };
+    let mut files = Vec::new();
+    collect_rs_files(&store.dir.join("src"), &mut files);
+    for file in files {
+        let rel = file
+            .strip_prefix(root)
+            .unwrap_or(&file)
+            .display()
+            .to_string();
+        if rel.contains("/tests/")
+            || rel.ends_with("tests.rs")
+            || rel.contains("/io_seam/")
+            || rel.ends_with("/io_seam.rs")
+        {
+            continue;
+        }
+        let Ok(raw) = fs::read_to_string(&file) else {
+            continue;
+        };
+        let stripped = strip_comments_and_strings(production_prefix(&raw));
+        let oeffnungspfad = rel.contains("/src/lsm/") && !rel.ends_with("/lsm/config.rs");
+        for (idx, line) in stripped.lines().enumerate() {
+            if line.trim_start().starts_with("pub use ") {
+                continue; // Re-Export erzeugt nichts.
+            }
+            for pat in NUR_IO_SEAM {
+                if line.contains(pat) {
+                    violations.push(format!(
+                        "{rel}:{}: `{pat}` nur in io_seam/ (ST-15)",
+                        idx + 1
+                    ));
+                }
+            }
+            if oeffnungspfad {
+                for pat in NICHT_IM_OEFFNUNGSPFAD {
+                    if line.contains(pat) {
+                        violations.push(format!(
+                            "{rel}:{}: `{pat}` umgeht LsmConfig::env im Öffnungspfad (ST-15)",
+                            idx + 1
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    violations
+}
+
 /// Prüft `D-93`: Jedes `#[expect(...)]` für die drei D-93-Lints muss eine gültige
 /// Kategorie (`D-93/<kategorie>: <grund>`) tragen.
 pub fn check_d93_expect_reasons(root: &Path, crates: &[Krate]) -> Vec<String> {

@@ -5,7 +5,6 @@
 use super::adaptive::{AdaptiveCompactionPlanner, CostBasedAdaptivePlanner, WorkloadMetrics};
 use super::config::CompactionConfig;
 use super::merge_operator::MergeOperator;
-use crate::io_seam::RealFs;
 use crate::sstable::{BlockCache, SstableBuilder, SstableReader};
 use crate::txn::SnapshotRegistry;
 use crate::wal::KeyManager;
@@ -226,6 +225,7 @@ impl CompactionEngine {
                 None
             };
 
+        let clock = Arc::clone(snapshot_registry.clock());
         Self {
             config,
             snapshot_registry,
@@ -238,8 +238,8 @@ impl CompactionEngine {
             workload_metrics: WorkloadMetrics::new(),
             adaptive_planner,
             merge_operator: None,
-            clock: Arc::new(contextra_ports::SystemClock::new()),
-            vfs: Arc::new(RealFs),
+            clock,
+            vfs: Arc::clone(crate::io_seam::StoreEnv::system().io.vfs()),
             erase_filter: None,
             pending_delete: None,
             catalog_mutex: Arc::new(crate::lsm::lock_order::OrderedMutex::new(

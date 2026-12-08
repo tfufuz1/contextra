@@ -97,7 +97,7 @@ async fn open_succeeds_when_old_wal_is_in_pending_delete_list() {
     {
         let cfg = LsmConfig {
             path: dir.path().to_path_buf(),
-            vfs: Some(StoreIo::new(vfs)),
+            env: contextra_store::StoreEnv::with_io(StoreIo::new(vfs)),
             ..Default::default()
         };
         let storage = LsmStorage::open(cfg).await.expect("initial open");
@@ -293,7 +293,7 @@ async fn run_startup_cleanup_crash_scenario(fault_kind: StartupCleanupFault) {
     {
         let cfg = LsmConfig {
             path: dir.path().to_path_buf(),
-            vfs: Some(StoreIo::new(Arc::clone(&vfs) as Arc<dyn Vfs>)),
+            env: contextra_store::StoreEnv::with_io(StoreIo::new(Arc::clone(&vfs) as Arc<dyn Vfs>)),
             ..Default::default()
         };
         let storage = LsmStorage::open(cfg).await.expect("initial open");
@@ -316,7 +316,7 @@ async fn run_startup_cleanup_crash_scenario(fault_kind: StartupCleanupFault) {
     {
         let cfg = LsmConfig {
             path: dir.path().to_path_buf(),
-            vfs: Some(StoreIo::new(Arc::clone(&vfs) as Arc<dyn Vfs>)),
+            env: contextra_store::StoreEnv::with_io(StoreIo::new(Arc::clone(&vfs) as Arc<dyn Vfs>)),
             ..Default::default()
         };
         let storage = LsmStorage::open(cfg)

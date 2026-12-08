@@ -36,7 +36,7 @@
 
 use ahash::AHashMap;
 use bytes::Bytes;
-use contextra_ports::{Clock, SystemClock};
+use contextra_ports::Clock;
 use contextra_sync::{
     atomic::{AtomicUsize, Ordering},
     thread, RwLock, StdArc,
@@ -267,18 +267,13 @@ impl<T: Clone> std::fmt::Debug for TxBuffer<T> {
 }
 
 impl<T: Clone> TxBuffer<T> {
-    /// Erstellt einen neuen Puffer mit 64 Shards, 30 Sekunden Timeout und [`SystemClock`].
+    /// Erstellt einen neuen Puffer mit 64 Shards, 30 Sekunden Timeout und Systemuhr.
     pub fn new() -> Self {
-        Self::new_with_config(DEFAULT_SHARD_COUNT, Duration::from_secs(30))
-    }
-
-    /// Erstellt einen neuen Puffer mit konfigurierter Shard-Anzahl und Transaktions-Timeout.
-    pub fn new_with_config(shard_count: usize, tx_timeout: Duration) -> Self {
-        let config = TxBufferConfig {
-            tx_timeout,
-            ..Default::default()
-        };
-        Self::new_with_config_ext(shard_count, tx_timeout, config)
+        Self::new_with_config_ext(
+            DEFAULT_SHARD_COUNT,
+            Duration::from_secs(30),
+            TxBufferConfig::default(),
+        )
     }
 
     /// Erstellt einen neuen Puffer mit expliziter Konfiguration ([`TxBufferConfig`]).
@@ -287,7 +282,11 @@ impl<T: Clone> TxBuffer<T> {
         _tx_timeout: Duration,
         config: TxBufferConfig,
     ) -> Self {
-        Self::new_with_clock_and_config(StdArc::new(SystemClock::new()), shard_count, config)
+        Self::new_with_clock_and_config(
+            crate::io_seam::StoreEnv::system().clock,
+            shard_count,
+            config,
+        )
     }
 
     /// Erstellt einen Puffer mit benutzerdefinierter [`Clock`], Shard-Anzahl und Konfiguration.
@@ -1035,7 +1034,14 @@ mod tests {
     // Prüft das Verwerfen (Rollback) gepufferter Operationen einer Transaktion.
     #[test]
     fn test_tx_buffer_discard() {
-        let buffer = TxBuffer::<String>::new_with_config(64, Duration::from_secs(30));
+        let buffer = TxBuffer::<String>::new_with_config_ext(
+            64,
+            Duration::from_secs(30),
+            TxBufferConfig {
+                tx_timeout: Duration::from_secs(30),
+                ..Default::default()
+            },
+        );
         let tx = TxId::new(1);
 
         let _ = buffer.stage(
@@ -1052,9 +1058,13 @@ mod tests {
     // Prüft nebenläufige Schreibzugriffe auf verschiedene Transaktionen und verifiziert Datenintegrität ohne Datenverlust.
     #[test]
     fn test_concurrent_stage_no_data_loss() {
-        let buffer = Arc::new(TxBuffer::<usize>::new_with_config(
+        let buffer = Arc::new(TxBuffer::<usize>::new_with_config_ext(
             64,
             Duration::from_secs(30),
+            TxBufferConfig {
+                tx_timeout: Duration::from_secs(30),
+                ..Default::default()
+            },
         ));
         let num_tx = 100;
         let ops_per_tx = 100;
@@ -1245,7 +1255,14 @@ mod tests {
     #[test]
     fn test_tx_buffer_config() {
         let timeout = Duration::from_secs(100);
-        let buffer = TxBuffer::<u8>::new_with_config(4, timeout);
+        let buffer = TxBuffer::<u8>::new_with_config_ext(
+            4,
+            timeout,
+            TxBufferConfig {
+                tx_timeout: timeout,
+                ..Default::default()
+            },
+        );
         assert_eq!(buffer.tx_timeout(), timeout);
         for i in 0..10 {
             buffer.begin(TxId::new(i));
@@ -1255,7 +1272,14 @@ mod tests {
     // Prüft, dass eine Konfiguration mit 0 Shards sicherheitshalber auf mindestens 1 Shard korrigiert wird.
     #[test]
     fn test_tx_buffer_zero_shards_defaults_to_one() {
-        let buffer = TxBuffer::<u8>::new_with_config(0, Duration::from_secs(1));
+        let buffer = TxBuffer::<u8>::new_with_config_ext(
+            0,
+            Duration::from_secs(1),
+            TxBufferConfig {
+                tx_timeout: Duration::from_secs(1),
+                ..Default::default()
+            },
+        );
         let tx = TxId::new(42);
         buffer.begin(tx);
         let _ = buffer.stage(
@@ -1277,7 +1301,7 @@ mod tests {
             tx_ids in proptest::collection::vec(0..u64::MAX, 1..50),
             shard_count in 1..256usize
         ) {
-            let buffer = TxBuffer::<u64>::new_with_config(shard_count, Duration::from_secs(60));
+            let buffer = TxBuffer::<u64>::new_with_config_ext(shard_count, Duration::from_secs(60), TxBufferConfig { tx_timeout: Duration::from_secs(60), ..Default::default() });
 
             for &id in &tx_ids {
                 let tx = TxId::new(id);

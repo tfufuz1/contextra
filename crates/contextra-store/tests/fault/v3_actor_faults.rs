@@ -208,7 +208,7 @@ async fn f14_enospc_on_flush_enters_read_only_degraded_while_reads_and_erase_wor
     });
     let storage = LsmStorage::open(LsmConfig {
         path: dir.path().to_path_buf(),
-        vfs: Some(StoreIo::new(Arc::clone(&vfs) as Arc<dyn Vfs>)),
+        env: contextra_store::StoreEnv::with_io(StoreIo::new(Arc::clone(&vfs) as Arc<dyn Vfs>)),
         ..Default::default()
     })
     .await

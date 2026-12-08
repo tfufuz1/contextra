@@ -45,9 +45,11 @@ pub struct LsmConfig {
     ///   unvollständig geschriebenes Segment als Korruption melden.
     /// - `MemoryOnly`: keine Persistenz von Commits.
     pub durability_mode: DurabilityMode,
-    /// Optional Vfs instance for file operations.
+    /// Dateisystem, Uhr und Zufall des Stores (ST-15); Default [`StoreEnv::system`].
+    ///
+    /// [`StoreEnv::system`]: crate::io_seam::StoreEnv::system
     #[serde(skip)]
-    pub vfs: Option<crate::io_seam::StoreIo>,
+    pub env: crate::io_seam::StoreEnv,
     /// Obere Schranke, wie lange `open()` auf eine belegte Verzeichnissperre wartet (WP-L1).
     ///
     /// Deckt den Fall „vorherige Instanz gedroppt, Hintergrund-Tasks beenden sich noch“ ab.
@@ -94,7 +96,7 @@ impl Default for LsmConfig {
             wal_flusher_window_micros: Some(0),
             block_cache_shards: 64,
             durability_mode: DurabilityMode::default(),
-            vfs: None,
+            env: crate::io_seam::StoreEnv::system(),
             dir_lock_wait: Duration::from_secs(2),
             wal_tail_policy: crate::wal::mfw5::WalTailPolicy::Quarantine,
             quarantine_retention: Duration::from_secs(7 * 24 * 3600),

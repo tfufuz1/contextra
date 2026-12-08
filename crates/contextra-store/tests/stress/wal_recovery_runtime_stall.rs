@@ -61,6 +61,7 @@ fn test_wal_recovery_linear_throughput_no_runtime_stall() {
     let mut count = 0u64;
     let mut window_timestamps = Vec::new();
     let (_hdr, rep) = replay_segment_streaming(
+        &contextra_store::StoreEnv::system().io,
         &wal_path,
         &quarantine_dir,
         None,

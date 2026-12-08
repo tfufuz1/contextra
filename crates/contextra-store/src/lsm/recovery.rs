@@ -9,7 +9,6 @@ use super::actor::{apply_batch_to_memtable, ActorInit, Mfw5PipelineHandle};
 use super::*;
 use crate::budget::BudgetLedger;
 use crate::compaction::{CompactionEngine, MergeOperator};
-use crate::io_seam::RealFs;
 use crate::manifest::{Manifest, ManifestEntry, StoreOpenKind, STORE_FORMAT};
 use crate::memtable::MemTable;
 use crate::sstable::{create_block_cache_with_shards, SstableReader};
@@ -19,7 +18,7 @@ use crate::wal::mfw5::{list_mfw5_segments, OpenReport};
 use crate::wal::KeyManager;
 use contextra_ports::gate::ReadGate;
 use contextra_ports::{
-    CommitApplier, NoopCommitApplier, ResourceBudget, ResourceTracker, SeededRng, Vfs, WalOp,
+    CommitApplier, NoopCommitApplier, ResourceBudget, ResourceTracker, Vfs, WalOp,
 };
 use contextra_sys::{classify_filesystem, SysFsClass};
 use contextra_types::{CommitSeq, ContextraError, FsClass, Result, TOMBSTONE_BIT};
@@ -177,16 +176,9 @@ impl LsmStorage {
             return Err(ContextraError::UnsupportedFilesystem { class: fs_class });
         }
 
-        let vfs: Arc<dyn Vfs> = config
-            .vfs
-            .clone()
-            .map(|s| s.vfs().clone())
-            .unwrap_or_else(|| Arc::new(RealFs));
-
-        let store_io = config
-            .vfs
-            .clone()
-            .unwrap_or_else(|| crate::io_seam::StoreIo::new(Arc::clone(&vfs)));
+        let env = config.env.clone();
+        let store_io = env.io.clone();
+        let vfs: Arc<dyn Vfs> = Arc::clone(store_io.vfs());
 
         // Prüfpflicht vor jeder Mutation: Falls das Verzeichnis bereits existiert, darf kein
         // Store ohne `SALT` geöffnet werden (auch rein lesend vor D-92 Format-Check).
@@ -218,12 +210,11 @@ impl LsmStorage {
             vfs.sync_dir(parent)?;
         }
 
-        let lock_clock = contextra_ports::SystemClock::new();
         let dir_lock = super::lifetime::acquire_dir_lock(
             &config.path,
             config.durability_mode,
             config.dir_lock_wait,
-            &lock_clock,
+            env.clock.as_ref(),
         )
         .await?;
         let lifetime = super::lifetime::StoreLifetime::new(dir_lock);
@@ -262,8 +253,7 @@ impl LsmStorage {
             .transpose()?;
 
         let health = Arc::new(parking_lot::RwLock::new(StorageHealth::Healthy));
-        let clock_arc: Arc<dyn contextra_ports::Clock> =
-            Arc::new(contextra_ports::SystemClock::new());
+        let clock_arc: Arc<dyn contextra_ports::Clock> = Arc::clone(&env.clock);
         let clock_lock = Arc::new(parking_lot::RwLock::new(Arc::clone(&clock_arc)));
         let metrics_sink_container = Arc::new(parking_lot::RwLock::new(Arc::new(
             contextra_ports::NoopMetricsSink,
@@ -521,7 +511,7 @@ impl LsmStorage {
             time_index = TimeIndex::from_decoded(decoded)?;
         }
 
-        let wal_segments = list_mfw5_segments(&config.path)?;
+        let wal_segments = list_mfw5_segments(&store_io, &config.path)?;
         let min_replay_seg_id = wal_checkpoint_v5.map_or(0, |cp| cp.min_replay_seg_id);
         let mut current_tag = wal_checkpoint_v5.map_or([0u8; 16], |cp| cp.anchor_tag);
         let sst_hwm = crate::manifest::wire_seq_to_commit(max_sst_seq);
@@ -534,7 +524,7 @@ impl LsmStorage {
         let mut open_report = OpenReport::default();
         let mut replay_memtable = MemTable::new();
         let segment_counter = Arc::new(AtomicU64::new(0));
-        let snapshot_registry = Arc::new(SnapshotRegistry::new());
+        let snapshot_registry = Arc::new(SnapshotRegistry::with_clock(Arc::clone(&clock_arc)));
         let replay_quarantine_dir = config.path.join("wal.quarantine");
         let gate = erasure.gate_ref();
         let gate_active = gate.is_active();
@@ -563,6 +553,7 @@ impl LsmStorage {
                 break;
             }
             let mut reader = crate::wal::mfw5::Mfw5SegmentReader::open(
+                &store_io,
                 seg_path,
                 &replay_quarantine_dir,
                 key_manager.as_ref(),
@@ -793,6 +784,7 @@ impl LsmStorage {
         .with_spawner(lifetime.spawner())
         .with_pressure_rx(pressure_rx.clone())
         .with_vfs(Arc::clone(&vfs))
+        .with_clock(Arc::clone(&clock_arc))
         .with_erase_filter(
             Arc::clone(erasure.gate_ref()),
             erasure.global_collapse_handle(),
@@ -855,7 +847,7 @@ impl LsmStorage {
             max_segment_bytes,
             key_manager: key_manager.clone(),
             clock: Arc::clone(&clock_arc),
-            rng: Arc::new(SeededRng::from_entropy()),
+            rng: Arc::clone(&env.rng),
             applier,
             state: Arc::clone(&state),
             snapshots: Arc::clone(&snapshot_registry),
@@ -870,11 +862,19 @@ impl LsmStorage {
             initial_catalog_state: initial_state,
             spawner: lifetime.spawner(),
             gate: Arc::clone(erasure.gate_ref()),
+            io: store_io.clone(),
             #[cfg(feature = "fault-injection")]
             faults: crate::wal::WalFaults::default(),
         })?;
 
-        let tx_buffer = TxBuffer::new_with_config(16, config.tx_timeout);
+        let tx_buffer = TxBuffer::new_with_clock_and_config(
+            Arc::clone(&clock_arc),
+            16,
+            crate::txn::buffer::TxBufferConfig {
+                tx_timeout: config.tx_timeout,
+                ..Default::default()
+            },
+        );
         let wal_anchor = Arc::new(parking_lot::Mutex::new((
             min_replay_seg_id,
             wal_checkpoint_v5.map_or([0u8; 16], |cp| cp.anchor_tag),

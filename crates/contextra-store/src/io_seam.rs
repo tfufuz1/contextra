@@ -5,8 +5,10 @@
 //! Compaction und Recovery unter Vermeidung direkter std::fs / tokio::fs Aufrufe.
 
 pub(crate) mod append_file;
+mod env;
 mod real_fs;
 
+pub use env::StoreEnv;
 pub use real_fs::{RealFs, RealFsFile};
 
 /// Blockgröße der streamenden Kopie in [`StoreIo::copy_durable`].
@@ -151,16 +153,15 @@ impl std::fmt::Debug for StoreIo {
     }
 }
 
-impl Default for StoreIo {
-    fn default() -> Self {
+impl StoreIo {
+    /// Echtes Dateisystem; nur über [`StoreEnv::system`] erreichbar.
+    fn real() -> Self {
         Self {
             vfs: Arc::new(RealFs),
             real_fs: true,
         }
     }
-}
 
-impl StoreIo {
     /// Creates a new `StoreIo` with the specified `Vfs`.
     pub fn new(vfs: Arc<dyn Vfs>) -> Self {
         Self {

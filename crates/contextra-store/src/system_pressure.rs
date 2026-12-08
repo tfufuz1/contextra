@@ -65,10 +65,7 @@ pub struct SystemPressureMonitor {
 
 impl SystemPressureMonitor {
     pub fn new(sampling_interval: Duration) -> Self {
-        Self::new_with_clock(
-            sampling_interval,
-            Arc::new(contextra_ports::SystemClock::new()),
-        )
+        Self::new_with_clock(sampling_interval, crate::io_seam::StoreEnv::system().clock)
     }
 
     pub fn new_with_clock(

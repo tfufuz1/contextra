@@ -30,7 +30,7 @@
 // INVARIANTE: Solange SnapshotGuard lebt → keine Tombstone-GC für seq >= guard.seq_no.
 // RAII-PATTERN: Drop deregistriert automatisch. unwrap_or(u64::MAX) ist KORREKT.
 
-use contextra_ports::{Clock, SystemClock};
+use contextra_ports::Clock;
 use contextra_sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Mutex, StdArc,
@@ -206,9 +206,9 @@ impl Default for SnapshotRegistry {
 }
 
 impl SnapshotRegistry {
-    /// Erstellt eine neue, leere Snapshot-Registry mit Standard-[`SystemClock`] und Standardkonfiguration.
+    /// Erstellt eine neue, leere Snapshot-Registry mit Systemuhr und Standardkonfiguration.
     pub fn new() -> Self {
-        Self::with_clock(StdArc::new(SystemClock::new()))
+        Self::with_clock(crate::io_seam::StoreEnv::system().clock)
     }
 
     /// Erstellt eine neue Snapshot-Registry mit benutzerdefiniertem [`Clock`]-Port (für Tests).

@@ -61,7 +61,6 @@ pub mod compaction;
 pub mod engine;
 #[cfg(not(contextra_loom))]
 pub mod erasure;
-pub mod fsync;
 #[cfg(not(contextra_loom))]
 pub mod io_budget;
 pub mod key_source;
@@ -126,4 +125,4 @@ pub use tenant_codec::{TenantKeyCodec, TenantScopedStorage};
 pub mod io_seam;
 #[cfg(not(contextra_loom))]
 pub use erasure::{BootReport, StoreErasureConfig, StoreErasureKernel};
-pub use io_seam::{RealFs, RealFsFile, StoreIo};
+pub use io_seam::{RealFs, RealFsFile, StoreEnv, StoreIo};

@@ -209,7 +209,7 @@ async fn test_journal_sync_failure_poisons_kernel_and_keeps_gate_active() {
     });
     let cfg = LsmConfig {
         path: dir.path().to_path_buf(),
-        vfs: Some(StoreIo::new(vfs)),
+        env: contextra_store::StoreEnv::with_io(StoreIo::new(vfs)),
         ..Default::default()
     };
     let storage = LsmStorage::open(cfg).await.unwrap();

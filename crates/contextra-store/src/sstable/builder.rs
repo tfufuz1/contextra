@@ -5,7 +5,6 @@
 
 use super::block_cache::{BLOCK_SIZE, SSTABLE_MAGIC_MFSX};
 use super::bloom::{BloomFilter, BloomHash};
-use crate::io_seam::RealFs;
 use crate::wal::KeyManager;
 use bytes::{BufMut, Bytes, BytesMut};
 use contextra_ports::{Vfs, VfsFile, VfsOpenOptions};
@@ -254,7 +253,12 @@ impl SstableBuilder {
         path: impl AsRef<Path>,
         key_manager: Option<Arc<KeyManager>>,
     ) -> Result<Self> {
-        Self::create_with_vfs(path, key_manager, Arc::new(RealFs)).await
+        Self::create_with_vfs(
+            path,
+            key_manager,
+            Arc::clone(crate::io_seam::StoreEnv::system().io.vfs()),
+        )
+        .await
     }
 
     pub async fn create_with_vfs(
