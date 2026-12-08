@@ -43,6 +43,7 @@ pub(crate) struct StoreDeps {
     pub flush_mutex: Arc<crate::lsm::lock_order::OrderedMutex<()>>,
     pub catalog_mutex: Arc<crate::lsm::lock_order::OrderedMutex<()>>,
     pub sealed_wal_paths: Arc<Mutex<Vec<PathBuf>>>,
+    pub wal_anchor: Arc<parking_lot::Mutex<(u32, [u8; 16])>>,
     pub segment_counter: Arc<std::sync::atomic::AtomicU64>,
     pub quarantine_retention: std::time::Duration,
     /// Spawner für abbruchsichere Commit-Abschnitte.
@@ -496,6 +497,7 @@ async fn erase_wal_cut_inner(
                 .with_max_seq_override(barrier.cut_seq.as_u64());
 
                 for (k, mut versions) in key_map {
+                    versions.reverse();
                     versions.sort_by(|a, b| (b.1 & !TOMBSTONE_BIT).cmp(&(a.1 & !TOMBSTONE_BIT)));
                     let retained = retain_key_versions(versions, |(_, s, _)| *s, floor_seq);
                     for (v, s, tx) in retained {
@@ -544,6 +546,11 @@ async fn erase_wal_cut_inner(
                 .append_batch(&manifest_entries)
                 .await
                 .map_err(|e| ErasureError::Io(e.to_string()))?;
+
+            *deps.wal_anchor.lock() = (
+                barrier.wal_checkpoint.min_replay_seg_id,
+                barrier.wal_checkpoint.anchor_tag,
+            );
 
             let mut st = deps.state.write().await;
             let mut ssts = deps.sstables.write().await;
@@ -702,7 +709,7 @@ impl PrivilegedRead for StorePrivilegedReader {
             for mt in immutables.iter().chain(std::iter::once(&active)) {
                 mt.scan_prefix_into(
                     prefix,
-                    u64::MAX,
+                    snapshot_tx,
                     contextra_types::TxId::new(snapshot_tx),
                     &mut merged,
                 );
@@ -827,23 +834,34 @@ impl LayerScanner for KernelStoreScanner {
             }
             WitnessLayer::WalAllSegments => {
                 let segments = crate::wal::mfw5::list_mfw5_segments(&self.deps.data_dir)?;
-                for (_seg_id, wal_path) in segments {
-                    crate::wal::mfw5::scan_segment_readonly(
+                let (anchor_seg_id, mut prev_tag) = *self.deps.wal_anchor.lock();
+                for (seg_id, wal_path) in segments {
+                    if seg_id < anchor_seg_id {
+                        continue;
+                    }
+                    prev_tag = crate::wal::mfw5::scan_segment_readonly(
                         &wal_path,
                         self.deps.key_manager.as_ref(),
-                        [0u8; 16],
+                        prev_tag,
                         |batch| {
                             let seq = batch.commit_seq.as_u64();
                             for op in &batch.ops {
                                 let key_owned: Bytes = match op {
-                                    WalOp::PutRecord { tenant, col, slot, .. }
+                                    WalOp::PutRecord {
+                                        tenant, col, slot, ..
+                                    }
                                     | WalOp::Retire { tenant, col, slot } => {
                                         crate::record::record_key(*tenant, *col, *slot)
                                     }
-                                    WalOp::PutManifest { tenant, col, doc_key, .. } => {
-                                        crate::record::manifest_key(*tenant, *col, doc_key)
+                                    WalOp::PutManifest {
+                                        tenant,
+                                        col,
+                                        doc_key,
+                                        ..
+                                    } => crate::record::manifest_key(*tenant, *col, doc_key),
+                                    WalOp::KvPut { key, .. } | WalOp::KvDelete { key } => {
+                                        key.clone()
                                     }
-                                    WalOp::KvPut { key, .. } | WalOp::KvDelete { key } => key.clone(),
                                     WalOp::PutVector { .. } => continue,
                                 };
                                 let key = key_owned.as_ref();

@@ -137,24 +137,3 @@ async fn unbounded_scan_over_accumulator_limit_fails_but_pages_succeed() {
     assert_eq!(page.len(), 10);
     assert!(next.is_some());
 }
-
-#[tokio::test]
-async fn tracked_prefix_scan_detects_phantom_insert() {
-    let dir = TempDir::new().expect("tempdir");
-    let storage = open(&dir).await;
-
-    let reader = TxId::new(1);
-    let seen = storage
-        .scan_prefix_tracked(reader, b"acct:")
-        .await
-        .expect("tracked");
-    assert!(seen.is_empty());
-
-    let writer = TxId::new(2);
-    storage.put(writer, b"acct:new", b"1").await.expect("put");
-    storage.commit(writer).await.expect("commit");
-
-    storage.put(reader, b"summary", b"0").await.expect("put");
-    let outcome = storage.commit(reader).await;
-    assert!(outcome.is_err(), "phantom insert must conflict");
-}

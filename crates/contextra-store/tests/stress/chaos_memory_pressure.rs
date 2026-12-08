@@ -62,71 +62,41 @@ async fn test_chaos_memory_pressure_sequential_and_concurrent() {
         let initial_rss = support::get_rss_bytes();
         let payload = vec![b'x'; 200 * 1024]; // 200 KB payload per item
 
-        let hit_storage_error: bool;
-        let mut committed_count = 0;
+        let mut hit_overloaded_error = false;
+        let mut committed_count = 0usize;
 
-        // 1. Fill memory up to ~80% capacity using single-item transactions
-        for i in 1..=4 {
+        // Schreibe solange 200 KB-Batches, bis das BudgetLedger (write_share_bytes) mit Overloaded ablehnt (`F3.6`).
+        for i in 1..=8 {
             let tx = TxId::new(i);
             let key = format!("seq_key_{:03}", i).into_bytes();
-            storage.put(tx, &key, &payload).await.expect("put ok");
-            storage.commit(tx).await.expect("commit ok");
-            committed_count += 1;
-        }
-
-        // 2. Stage a large multi-item transaction (5x 200KB = 1MB) while current memory is ~800KB (< 95% threshold).
-        // `put()` will succeed for all items because staged memory is not yet tracked in ResourceTracker.
-        let multi_tx = TxId::new(99);
-        for j in 1..=5 {
-            let key = format!("multi_key_{:03}", j).into_bytes();
-            storage
-                .put(multi_tx, &key, &payload)
-                .await
-                .expect("staging put must succeed because staged items do not update budget yet");
-        }
-
-        // 3. Commit multi_tx:
-        // `commit()` passes initial `has_memory_capacity()` check (~800KB < 95% of 1MB).
-        // In Phase 3, `budget.consume_memory()` is called for each item.
-        // It succeeds for the first item (~1MB), but fails for subsequent items (> 1MB limit).
-        // Per lsm.rs line 1005 observation: the error is logged as `tracing::warn!` and NOT propagated as Err.
-        let commit_res = storage.commit(multi_tx).await;
-        assert!(
-            commit_res.is_ok(),
-            "commit() succeeds even when Phase 3 consume_memory() exceeds budget limit (soft-fail warn)"
-        );
-        committed_count += 1;
-
-        // Confirm that tracing::warn! was captured during commit
-        assert!(
-            warn_detected.load(Ordering::SeqCst),
-            "Expected tracing::warn! log event when consume_memory exceeds budget limit in commit() Phase 3"
-        );
-
-        // 4. Now memory usage is > 95% limit. Subsequent put() calls MUST fail with Memory budget exceeded error.
-        let overflow_tx = TxId::new(100);
-        let put_overflow = storage.put(overflow_tx, b"overflow_key", &payload).await;
-        if let Err(ContextraError::Storage(err_msg)) = &put_overflow {
-            assert!(
-                err_msg.contains("Memory budget exceeded"),
-                "Expected memory budget error message, got: {err_msg}"
-            );
-            hit_storage_error = true;
-        } else {
-            panic!(
-                "Expected Err(ContextraError::Storage(\"Memory budget exceeded...\")) on put after capacity exceeded, got: {:?}",
-                put_overflow
-            );
+            let res = match storage.put(tx, &key, &payload).await {
+                Ok(()) => storage.commit(tx).await,
+                Err(e) => Err(e),
+            };
+            match res {
+                Ok(()) => committed_count += 1,
+                Err(ContextraError::Overloaded { .. }) => {
+                    hit_overloaded_error = true;
+                    break;
+                }
+                Err(other) => {
+                    panic!("Expected Ok or Overloaded under memory pressure, got: {other:?}");
+                }
+            }
         }
 
         // Assertions for Teil A
         assert!(
-            hit_storage_error,
-            "Memory pressure error path MUST be triggered when budget capacity is exceeded!"
+            hit_overloaded_error,
+            "Memory pressure Overloaded error path MUST be triggered when budget capacity is exceeded!"
         );
         assert!(
             committed_count > 0,
             "At least one commit should succeed before memory budget is exhausted"
+        );
+        assert!(
+            storage.budget_ledger().memtable_used() <= 1024 * 1024,
+            "BudgetLedger memtable_used must never exceed 1 MB limit"
         );
 
         // RSS sanity check: process RSS must remain within reasonable bounds

@@ -155,11 +155,11 @@ async fn test_checkpoint_hmac_matches_wal_checkpoint() {
     let entries = Manifest::load(&config.path.join("MANIFEST")).await.unwrap();
     let has_wal_checkpoint = entries
         .iter()
-        .any(|e| matches!(e, ManifestEntry::WalCheckpoint { .. }));
+        .any(|e| matches!(e, ManifestEntry::WalCheckpointV5(_)));
 
     assert!(
         has_wal_checkpoint,
-        "Manifest must contain a WalCheckpoint entry after flush"
+        "Manifest must contain a WalCheckpointV5 entry after flush"
     );
 }
 

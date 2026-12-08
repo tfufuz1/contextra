@@ -356,7 +356,9 @@ async fn v0_t_rmw_1_concurrent_fingerprint_creation_and_supersedes() {
     r_b2.unwrap().expect("create 2 must succeed");
     let cols = db.list_collections().await.expect("list_collections");
     assert_eq!(
-        cols.iter().filter(|c| c.as_str() == "rmw_create_race").count(),
+        cols.iter()
+            .filter(|c| c.as_str() == "rmw_create_race")
+            .count(),
         1,
         "T-RMW-1 (b): collection must appear exactly once: {cols:?}"
     );
@@ -397,20 +399,19 @@ async fn v0_t_rmw_1_concurrent_fingerprint_creation_and_supersedes() {
     match (&res1, &res2) {
         (Ok(()), Err(ContextraError::ModelMismatch(_)))
         | (Err(ContextraError::ModelMismatch(_)), Ok(())) => {}
-        other => panic!(
-            "T-RMW-1 (a): expected exactly one Ok and one ModelMismatch, got {other:?}"
-        ),
+        other => {
+            panic!("T-RMW-1 (a): expected exactly one Ok and one ModelMismatch, got {other:?}")
+        }
     }
 
     // Fall (c): upsert(A, supersedes B) parallel zu upsert(B') und delete(B)
-    let col = db.collection("rmw_supersedes").await.expect("supersedes col");
-    col.upsert(
-        "doc-b",
-        &[1.0, 0.0, 0.0, 0.0],
-        Some(json!({"v": "b0"})),
-    )
-    .await
-    .expect("seed b0");
+    let col = db
+        .collection("rmw_supersedes")
+        .await
+        .expect("supersedes col");
+    col.upsert("doc-b", &[1.0, 0.0, 0.0, 0.0], Some(json!({"v": "b0"})))
+        .await
+        .expect("seed b0");
     let b_id = DocId::from_key("doc-b").expect("doc-b id");
     let links_a = vec![MemoryLink {
         target: b_id,
@@ -439,12 +440,8 @@ async fn v0_t_rmw_1_concurrent_fingerprint_creation_and_supersedes() {
     });
     let tb = tokio::spawn(async move {
         bc2.wait().await;
-        c2.upsert(
-            "doc-b",
-            &[1.0, 0.0, 0.0, 0.0],
-            Some(json!({"v": "b1"})),
-        )
-        .await
+        c2.upsert("doc-b", &[1.0, 0.0, 0.0, 0.0], Some(json!({"v": "b1"})))
+            .await
     });
     let td = tokio::spawn(async move {
         bc3.wait().await;

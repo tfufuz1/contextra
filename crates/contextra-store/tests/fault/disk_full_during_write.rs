@@ -14,7 +14,7 @@ async fn test_disk_full_during_embedding_write_leaves_no_phantom_state() {
         ..Default::default()
     };
 
-    let storage = LsmStorage::new(config)
+    let storage = LsmStorage::new(config.clone())
         .await
         .expect("LsmStorage creation failed");
 
@@ -39,24 +39,19 @@ async fn test_disk_full_during_embedding_write_leaves_no_phantom_state() {
         .await
         .expect("put tx2 failed");
 
-    let _append_fault = storage.faults().arm(
-        TxMatch::Tx(tx2.inner()),
-        Action::Fail(std::io::ErrorKind::Other),
-    );
+    let _append_fault = storage
+        .faults()
+        .arm(TxMatch::Any, Action::Fail(std::io::ErrorKind::StorageFull));
 
-    // Commit tx2 should fail due to simulated WAL append failure ("No space left on device" / fault injection)
+    // Commit tx2 must fail and poison the handle (I-7 / I-8).
     let commit_res = storage.commit(tx2).await;
-
-    // (a) Verify caller receives a clear Err(...)
     assert!(
         commit_res.is_err(),
         "commit() must fail when WAL append fails due to disk full simulation"
     );
-    let err_msg = commit_res.err().unwrap().to_string();
     assert!(
-        err_msg.contains("WAL rollback executed") || err_msg.contains("fault injection"),
-        "Error message should clearly indicate commit/WAL failure: {}",
-        err_msg
+        storage.is_poisoned(),
+        "I-7: WAL write failure must irreversibly poison the live handle"
     );
 
     // (b) Verify MemTable / Storage contains NO phantom entry for the failed transaction
@@ -66,24 +61,33 @@ async fn test_disk_full_during_embedding_write_leaves_no_phantom_state() {
         "MemTable must NOT contain phantom state for failed transaction tx2"
     );
 
-    // (c) Verify a subsequent, successful commit tx3 functions correctly (system recovered)
+    // (c) Poisoned handle rejects subsequent writes; fresh reopen recovers baseline cleanly.
     let tx3 = TxId::new(3);
-    storage
-        .put(tx3, b"key_recovery", b"val_recovery")
-        .await
-        .expect("put tx3 failed");
-    storage
-        .commit(tx3)
-        .await
-        .expect("subsequent commit tx3 must succeed after recovery");
+    let poisoned_res = match storage.put(tx3, b"key_after_poison", b"v").await {
+        Err(e) => Err(e),
+        Ok(()) => storage.commit(tx3).await,
+    };
+    assert!(
+        matches!(
+            poisoned_res,
+            Err(contextra_types::ContextraError::Poisoned { .. })
+        ),
+        "Poisoned store must reject further writes: {poisoned_res:?}"
+    );
+    drop(_append_fault);
+    drop(storage);
 
-    // Verify key_recovery is stored and baseline remains intact
+    let reopened = LsmStorage::new(config).await.expect("reopen recovers");
     assert_eq!(
-        storage.get(b"key_recovery").await.expect("get recovery"),
-        Some(bytes::Bytes::from_static(b"val_recovery"))
+        reopened.get(b"key_baseline").await.expect("get baseline"),
+        Some(bytes::Bytes::from_static(b"val_baseline"))
     );
     assert_eq!(
-        storage.get(b"key_baseline").await.expect("get baseline"),
-        Some(bytes::Bytes::from_static(b"val_baseline"))
+        reopened.get(b"key_failed_tx").await.expect("get failed"),
+        None
+    );
+    assert_eq!(
+        reopened.get(b"key_after_poison").await.expect("get after"),
+        None
     );
 }

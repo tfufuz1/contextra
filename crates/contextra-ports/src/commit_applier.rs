@@ -216,10 +216,8 @@ pub struct FrozenViews {
 /// Aufrufe laufen ausschließlich im einzelnen Applier-Task bzw. Replay ohne I/O.
 pub trait CommitApplier: Send + Sync {
     /// Wendet einen vorvalidierten Batch deterministisch und synchron auf RAM-Sichten an (`D-90`).
-    fn apply_batch(
-        &self,
-        batch: &DurableBatch,
-    ) -> std::result::Result<(), ApplyInvariantViolation>;
+    fn apply_batch(&self, batch: &DurableBatch)
+        -> std::result::Result<(), ApplyInvariantViolation>;
 
     /// Friert Sichten für einen verschmolzenen Flush bei `seq` ein (`V4`).
     fn freeze_at(&self, seq: CommitSeq) -> Result<FrozenViews>;

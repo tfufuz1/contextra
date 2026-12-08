@@ -7,11 +7,7 @@
 //!
 //! Dokumentierte Ausnahmen (Obergrenzen, dürfen nur sinken):
 //! - `lsm/lifetime.rs`: die einzige Stelle, die einen `TaskTracker` anlegt.
-//! - `lsm/observer.rs`: `AsyncObserverAdapter::new` gibt den `JoinHandle` an den Aufrufer
-//!   zurück (nicht fire-and-forget); `BoundedObserverWorker` besitzt seinen Thread-Handle,
-//!   der Thread endet mit dem Schließen des Kanals.
-//! - `wal/flusher.rs`: Flusher-Actor; Handle in `Wal::flusher_task`, endet mit dem Sender,
-//!   hält per `WalConfig::keep_alive` den Sperranteil (Join/Drain folgt in `WP-W1`).
+//! - `lsm/actor.rs`: WAL-Writer-Aktor und Applier-Task (`SPEC §6.9`), enden beim Schließen des Kanals.
 //! - `wal/fault.rs`: `Latch::release_after`, nur unter Feature `fault-injection` (Testhilfe).
 
 use std::collections::BTreeMap;
@@ -29,9 +25,8 @@ const PATTERNS: &[&str] = &[
 
 const ALLOWED: &[(&str, usize)] = &[
     ("lsm/lifetime.rs", 1),
-    ("lsm/observer.rs", 2),
+    ("lsm/actor.rs", 2),
     ("wal/fault.rs", 1),
-    ("wal/flusher.rs", 1),
 ];
 
 fn collect(dir: &Path, out: &mut Vec<PathBuf>) {

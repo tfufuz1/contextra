@@ -8,11 +8,14 @@
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss
 )]
-use contextra_ports::StorageEngine;
+
+use bytes::Bytes;
+use contextra_ports::{DurableBatch, StorageEngine, WalOp};
 use contextra_store::lsm::{LsmConfig, LsmStorage};
+use contextra_store::manifest::{Manifest, ManifestEntry};
 use contextra_store::sstable::SstableBuilder;
-use contextra_store::wal::{Wal, WalOp};
-use contextra_types::TxId;
+use contextra_store::wal::mfw5::{encode_frame, Mfw5Header, MFW5_FORMAT_VERSION};
+use contextra_types::CommitSeq;
 use tempfile::TempDir;
 
 #[tokio::test]
@@ -20,77 +23,90 @@ async fn test_recovery_fd_exhaustion_regression() {
     let temp_dir = TempDir::new().unwrap();
     let db_path = temp_dir.path().to_path_buf();
 
-    // Write SALT so directory is valid for opening pre-populated WAL/SSTable files
     tokio::fs::write(db_path.join("SALT"), &[0u8; 32])
         .await
         .unwrap();
 
-    // Create 100 small WAL segment files with dense, strictly monotonic sequence numbers (INV-SEQ-1).
-    let wal_count = 100u64;
-    let mut next_seq = 1u64;
-    for i in 1..=wal_count {
-        let wal_path = db_path.join(format!("wal-{:020}.log", i));
-        let wal = Wal::open_with_key_manager(&wal_path, None).await.unwrap();
-        let put_seq = next_seq;
-        next_seq += 1;
-        let end_seq = next_seq;
-        next_seq += 1;
-        let (batch, _hmac) = wal
-            .prepare_batch(vec![
-                (
-                    WalOp::Put {
-                        key: format!("wal_key{:05}", i).into_bytes(),
-                        value: format!("wal_value{:05}", i).into_bytes(),
-                        tx_id: TxId::new(i),
-                    },
-                    put_seq,
-                ),
-                (
-                    WalOp::TxEnd {
-                        tx_id: TxId::new(i),
-                        committed: true,
-                    },
-                    end_seq,
-                ),
-            ])
-            .await
-            .unwrap();
-        wal.append_batch(batch).await.unwrap();
-    }
+    let manifest = Manifest::open(&db_path.join("MANIFEST")).await.unwrap();
+    manifest
+        .append(&ManifestEntry::StoreFormat { version: 5 })
+        .await
+        .unwrap();
 
-    // Create 30 SSTable files.
+    // 30 SSTables mit kleineren Sequenzen (`1..=30`) vor den aktiven WAL-Segmenten anlegen.
     let sst_count = 30u64;
     for i in 1..=sst_count {
-        let sst_path = db_path.join(format!("sst-{:020}-{:06}.sst", i, 0));
+        let sst_name = format!("sst-{:020}-{:06}.sst", i, 0);
+        let sst_path = db_path.join(&sst_name);
         let mut builder = SstableBuilder::create_with_key_manager(&sst_path, None)
             .await
             .unwrap();
         let key = format!("sst_key{:05}", i).into_bytes();
         let val = format!("sst_value{:05}", i).into_bytes();
-        let seq = next_seq;
-        next_seq += 1;
-        builder.add(&key, &val, seq, wal_count + i).await.unwrap();
+        builder.add(&key, &val, i, i).await.unwrap();
         builder.finish().await.unwrap();
+        manifest
+            .append(&ManifestEntry::Add {
+                path: sst_name.into(),
+                max_tx: i,
+            })
+            .await
+            .unwrap();
+    }
+    drop(manifest);
+
+    // Erzeuge 100 kleine MFW5-WAL-Segmente mit strikt monotonen CommitSeqs oberhalb der SSTables (`I-WAL-1`).
+    let wal_count = 100u64;
+    for i in 1..=wal_count {
+        let seq = sst_count + i;
+        let wal_path = db_path.join(format!("wal_{:06}.wal", i));
+        let hdr = Mfw5Header {
+            version: MFW5_FORMAT_VERSION,
+            flags: 0,
+            first_seq: CommitSeq::from_wire(seq),
+            seg_id: i as u32,
+        }
+        .encode();
+        let batch = DurableBatch {
+            commit_seq: CommitSeq::from_wire(seq),
+            commit_unix_ms: 1_700_000_000_000 + seq,
+            ops: vec![WalOp::KvPut {
+                key: Bytes::from(format!("wal_key{:05}", i)),
+                value: Bytes::from(format!("wal_value{:05}", i)),
+            }],
+            applied_bytes: 26,
+        };
+        let (frame, _) = encode_frame(
+            &batch,
+            i as u32,
+            hdr.len() as u64,
+            &[0u8; 16],
+            &[0u8; 8],
+            i as u32,
+            None,
+        )
+        .unwrap();
+        let mut content = Vec::with_capacity(hdr.len() + frame.len());
+        content.extend_from_slice(&hdr);
+        content.extend_from_slice(&frame);
+        tokio::fs::write(&wal_path, content).await.unwrap();
     }
 
-    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-
-    // Artificially lower FD limit to 64 to test recovery under tight file descriptor limits.
+    // Dateideskriptor-Limit auf 64 absenken, um EMFILE-Resilienz beim Recovery zu prüfen.
     assert!(
         contextra_sys::set_fd_limit(64),
         "Failed to set RLIMIT_NOFILE"
     );
 
     let config = LsmConfig {
-        path: db_path.clone(),
+        path: db_path,
         ..Default::default()
     };
 
-    let storage = LsmStorage::new(config.clone())
+    let storage = LsmStorage::new(config)
         .await
         .expect("Recovery must succeed without EMFILE (too many open files)");
 
-    // Verify recovery loaded entries correctly from both SSTables and WAL segments
     for i in 1..=wal_count {
         let key = format!("wal_key{:05}", i).into_bytes();
         let val = storage

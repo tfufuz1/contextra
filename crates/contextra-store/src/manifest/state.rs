@@ -16,6 +16,12 @@ pub(crate) struct ManifestState {
     applied_seq: CommitSeq,
 }
 
+/// Konvertiert eine aus persistentem Store-Format gelesene Sequenznummer in [`CommitSeq`].
+#[inline]
+pub(crate) const fn wire_seq_to_commit(raw: u64) -> CommitSeq {
+    CommitSeq::from_wire(raw)
+}
+
 impl Default for ManifestState {
     fn default() -> Self {
         Self {

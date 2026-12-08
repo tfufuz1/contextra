@@ -6,7 +6,6 @@ use contextra_store::lsm::{LsmConfig, LsmStorage};
 use contextra_types::{ContextraError, DurabilityMode, TxId};
 
 #[tokio::test]
-#[ignore = "V3: S-0 Rev.11 T-OUT-1 — wal/io.rs bildet abgerissenen Flusher-Kanal auf Storage statt DurabilityOutcomeUnknown ab (D-89)"]
 async fn v0_red_t_out_1_flusher_drop_after_sync_reports_outcome_unknown() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("db");
@@ -22,7 +21,10 @@ async fn v0_red_t_out_1_flusher_drop_after_sync_reports_outcome_unknown() {
 
         let _fault = storage.faults().drop_flusher_after_next_sync();
 
-        storage.put(TxId::new(1), b"k_out_1", b"val_out_1").await.expect("put");
+        storage
+            .put(TxId::new(1), b"k_out_1", b"val_out_1")
+            .await
+            .expect("put");
         let err = storage
             .commit(TxId::new(1))
             .await

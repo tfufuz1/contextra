@@ -1,38 +1,27 @@
 #![no_main]
 
+use contextra_store::wal::mfw5::{replay_segment_streaming, WalTailPolicy};
+use contextra_types::{CommitSeq, DurabilityMode};
 use libfuzzer_sys::fuzz_target;
-use contextra_store::wal::{Wal, WalConfig, WalVersion};
 use tempfile::tempdir;
 
 fuzz_target!(|data: &[u8]| {
-    let rt = match tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(rt) => rt,
-        Err(_) => return,
+    let Ok(dir) = tempdir() else {
+        return;
     };
-
-    rt.block_on(async {
-        let dir = match tempdir() {
-            Ok(d) => d,
-            Err(_) => return,
-        };
-        let wal_path = dir.path().join("fuzz.wal");
-
-        if tokio::fs::write(&wal_path, data).await.is_err() {
-            return;
-        }
-
-        let mut config = WalConfig::default();
-        config = config.with_legacy_fallback(true);
-        config.min_wal_version = WalVersion::V1;
-
-        match Wal::open_with_config(&wal_path, config).await {
-            Ok(wal) => {
-                let _ = wal.replay().await;
-            }
-            Err(_) => {}
-        }
-    });
+    let wal_path = dir.path().join("wal_000001.wal");
+    if std::fs::write(&wal_path, data).is_err() {
+        return;
+    }
+    let quarantine = dir.path().join("wal.quarantine");
+    let _ = replay_segment_streaming(
+        &wal_path,
+        &quarantine,
+        None,
+        WalTailPolicy::Quarantine,
+        DurabilityMode::Synced,
+        CommitSeq::from_wire(1),
+        [0u8; 16],
+        |_| Ok(()),
+    );
 });

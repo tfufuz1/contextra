@@ -273,15 +273,12 @@ pub fn write_atomic(target: &Path, data: &[u8]) -> IoResult<DirSyncStatus> {
             "write_atomic target must have a parent directory",
         )
     })?;
-    let file_name = target
-        .file_name()
-        .and_then(|n| n.to_str())
-        .ok_or_else(|| {
-            IoError::new(
-                ErrorKind::InvalidInput,
-                "write_atomic target must have a valid UTF-8 file name",
-            )
-        })?;
+    let file_name = target.file_name().and_then(|n| n.to_str()).ok_or_else(|| {
+        IoError::new(
+            ErrorKind::InvalidInput,
+            "write_atomic target must have a valid UTF-8 file name",
+        )
+    })?;
     let cnt = ATOMIC_TMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp_name = format!(".{file_name}.{}.{cnt}.tmp", std::process::id());
     let tmp_path = parent.join(tmp_name);
@@ -591,10 +588,8 @@ mod tests {
 
     #[test]
     fn test_write_atomic_and_sync_dir_roundtrip() -> IoResult<()> {
-        let dir = std::env::temp_dir().join(format!(
-            "contextra_sys_write_atomic_{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("contextra_sys_write_atomic_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir)?;
         let target = dir.join("MANIFEST-TEST");

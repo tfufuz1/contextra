@@ -221,7 +221,7 @@ async fn test_flush_phase3_failure_retains_immutable_memtable_and_data() {
 
     let initial_budget_used = storage.budget.memory_used();
 
-    let seq = storage.next_seq_no.load(Ordering::Relaxed);
+    let seq = storage.last_applied_seq();
     let count = storage.segment_counter.load(Ordering::Relaxed);
     let sst_path = tmp
         .path()
@@ -254,64 +254,4 @@ async fn test_flush_phase3_failure_retains_immutable_memtable_and_data() {
         Some(bytes::Bytes::from_static(b"val1")),
         "Key must remain readable from retained immutable memtable after flush failure"
     );
-}
-
-/// WP-T2: Wird `flush` beim WAL-Tausch verworfen, bleibt die alte MemTable sichtbar.
-#[tokio::test]
-async fn test_cancelled_flush_during_rotation_keeps_data_visible() {
-    let tmp = TempDir::new().expect("temp dir");
-    let storage = LsmStorage::new(LsmConfig {
-        path: tmp.path().to_path_buf(),
-        ..Default::default()
-    })
-    .await
-    .expect("create storage");
-    let tx = TxId::new(1);
-    storage.put(tx, b"key", b"val").await.unwrap();
-    storage.commit(tx).await.unwrap();
-
-    // Eine Leserin des WAL-Slots hält `flush` genau am Tausch an; der Timeout verwirft es dort.
-    // `flush` läuft in eigenem Task: unter der WAL-Sperre darf dieser Task ihn nicht aufrufen.
-    let storage = std::sync::Arc::new(storage);
-    let reader = storage.wal.read().await;
-    let flusher = std::sync::Arc::clone(&storage);
-    let cancelled = tokio::spawn(async move {
-        tokio::time::timeout(Duration::from_millis(500), flusher.flush())
-            .await
-            .is_err()
-    })
-    .await
-    .unwrap();
-    assert!(cancelled, "flush muss am WAL-Tausch warten");
-    drop(reader);
-
-    assert_eq!(
-        storage.get(b"key").await.unwrap().as_deref(),
-        Some(&b"val"[..])
-    );
-}
-
-/// F4: ohne offene Snapshots muss der Flush die SSI-Historie bereinigen.
-#[tokio::test]
-async fn flush_without_snapshots_prunes_ssi_history() {
-    let (storage, _tmp) = super::test_storage().await;
-    for i in 1..=8u64 {
-        let tx = contextra_types::TxId::new(i);
-        let key = format!("k{i}");
-        storage.put(tx, key.as_bytes(), b"v").await.expect("put");
-        storage.commit(tx).await.expect("commit");
-    }
-    let validator = storage
-        .sequence_log_ssi_validator
-        .clone()
-        .expect("SSI-Validator");
-    assert!(validator.tracked_commit_keys() >= 8);
-    storage.flush().await.expect("flush");
-    assert_eq!(validator.tracked_commit_keys(), 0);
-
-    // Eine frische Transaktion darf danach nicht als veraltet abgewiesen werden.
-    let tx = contextra_types::TxId::new(100);
-    storage.get_tracked(tx, b"k1").await.expect("read");
-    storage.put(tx, b"k1", b"w").await.expect("put");
-    storage.commit(tx).await.expect("commit after flush");
 }

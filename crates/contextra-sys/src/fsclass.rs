@@ -65,7 +65,7 @@ fn classify_os_fs(path: &Path) -> SysFsClass {
     }
     // SAFETY: `libc::statfs` hat `0` zurückgegeben und die Struktur vollständig initialisiert.
     let stat = unsafe { stat.assume_init() };
-    let fs_type = stat.f_type as u64;
+    let fs_type = u64::try_from(stat.f_type).unwrap_or(0);
 
     match fs_type {
         // NFS / SMB / CIFS
@@ -133,7 +133,9 @@ mod tests {
             SysFsClass::CloudSync
         );
         assert_eq!(
-            classify_filesystem(Path::new("/Users/u/Library/Mobile Documents/iCloud Drive/db")),
+            classify_filesystem(Path::new(
+                "/Users/u/Library/Mobile Documents/iCloud Drive/db"
+            )),
             SysFsClass::CloudSync
         );
     }
@@ -143,7 +145,10 @@ mod tests {
         let dir = std::env::temp_dir();
         let class = classify_filesystem(&dir);
         assert!(
-            matches!(class, SysFsClass::Local | SysFsClass::CowWithHint | SysFsClass::Unknown),
+            matches!(
+                class,
+                SysFsClass::Local | SysFsClass::CowWithHint | SysFsClass::Unknown
+            ),
             "temp dir classified unexpectedly as {class:?}"
         );
     }

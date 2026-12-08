@@ -15,8 +15,16 @@ impl LsmStorage {
     /// across calls, preventing SSTable filename collisions (audit H-3).
     #[doc(hidden)]
     pub async fn maybe_compact(&self) -> Result<bool> {
-        self.compaction_engine
+        let res = self
+            .compaction_engine
             .maybe_compact(&self.sstables, &self.config.path)
-            .await
+            .await;
+        if let Err(ref err) = res {
+            if crate::lsm::ops::compaction::is_enospc_error(err) {
+                self.pipeline.set_read_only_degraded(true).await;
+                return Err(contextra_types::ContextraError::ReadOnlyDegraded);
+            }
+        }
+        res
     }
 }

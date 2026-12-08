@@ -8,12 +8,12 @@
 )]
 use bytes::Bytes;
 use contextra_ports::StorageEngine;
-use contextra_store::{CommittedBatch, LsmConfig, LsmStorage, WalObserver};
+use contextra_store::{LsmConfig, LsmStorage};
 use contextra_types::TxId;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tempfile::TempDir;
@@ -51,32 +51,6 @@ impl GroundTruthOracle {
     fn snapshot(&self) -> BTreeMap<Vec<u8>, Vec<u8>> {
         let map = self.inner.lock().unwrap();
         map.clone()
-    }
-}
-
-/// Slow observer that blocks for a specified duration inside `on_commit`.
-struct BlockingObserver {
-    block_duration: Duration,
-    received_count: Arc<AtomicUsize>,
-}
-
-impl BlockingObserver {
-    fn new(block_duration: Duration) -> (Self, Arc<AtomicUsize>) {
-        let counter = Arc::new(AtomicUsize::new(0));
-        (
-            Self {
-                block_duration,
-                received_count: Arc::clone(&counter),
-            },
-            counter,
-        )
-    }
-}
-
-impl WalObserver for BlockingObserver {
-    fn on_commit(&self, _batch: &CommittedBatch<'_>, _seq_no: u64, _tx_id: TxId) {
-        self.received_count.fetch_add(1, Ordering::SeqCst);
-        std::thread::sleep(self.block_duration);
     }
 }
 
@@ -291,70 +265,6 @@ async fn test_campaign_cancel_safety_intent_locks() {
     .await;
 
     assert!(res.is_ok(), "Cancel safety test timed out!");
-}
-
-/// d) Observer Stress & Fail-Open Protection Test
-#[tokio::test]
-async fn test_campaign_observer_blocking_fail_open_stress() {
-    let tmp = TempDir::new().expect("tempdir");
-    let probe = crate::support::probe_fsync_latency(tmp.path(), 15).expect("fsync probe");
-    let max_elapsed = Duration::from_secs(2)
-        .max(
-            probe.median.saturating_mul(300)
-                + probe.p99.saturating_mul(10)
-                + Duration::from_secs(1),
-        )
-        .min(Duration::from_secs(25));
-
-    let res = timeout(max_elapsed + Duration::from_secs(15), async {
-        let config = LsmConfig {
-            path: tmp.path().to_path_buf(),
-            ..Default::default()
-        };
-
-        let storage = Arc::new(LsmStorage::new(config).await.expect("LsmStorage::new"));
-        storage.set_max_observer_latency(Duration::from_millis(10));
-
-        // Register a blocking observer that takes 500ms per commit
-        let (blocking_obs, received_counter) = BlockingObserver::new(Duration::from_millis(500));
-        let obs_arc: Arc<dyn WalObserver> = Arc::new(blocking_obs);
-        storage.register_observer(obs_arc);
-
-        let start = std::time::Instant::now();
-        let num_commits = 100;
-
-        for i in 1..=num_commits {
-            let tx = TxId::new(i);
-            let key = format!("obs_k_{}", i).into_bytes();
-            let val = format!("obs_v_{}", i).into_bytes();
-
-            storage.put(tx, &key, &val).await.expect("put");
-            storage.commit(tx).await.expect("commit");
-        }
-
-        let elapsed = start.elapsed();
-
-        // 100 commits x 500ms would take 50 seconds without fail-open!
-        assert!(
-            elapsed < max_elapsed,
-            "Commit throughput collapsed due to blocking observer! Elapsed: {:?}, max_elapsed={:?} (probe median={:?}, p99={:?})",
-            elapsed,
-            max_elapsed,
-            probe.median,
-            probe.p99
-        );
-
-        // Verify observer received count (> 0, and <= 10 proving >= 90% fail-open eviction)
-        let received = received_counter.load(Ordering::Relaxed);
-        assert!(received > 0, "Observer was never notified");
-        assert!(
-            received <= 10,
-            "Slow observer was not sufficiently excluded by circuit breaker: received {received}/100"
-        );
-    })
-    .await;
-
-    assert!(res.is_ok(), "Observer stress test timed out!");
 }
 
 async fn s_clone_get(storage: &LsmStorage, key: &[u8]) -> Option<Bytes> {

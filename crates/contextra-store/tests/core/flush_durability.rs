@@ -103,7 +103,8 @@ async fn test_flush_durability_on_failure() -> Result<()> {
         .find(|e| {
             let name = e.file_name();
             let name_str = name.to_string_lossy();
-            name_str.starts_with("wal") && name_str.ends_with(".log")
+            name_str.starts_with("wal")
+                && (name_str.ends_with(".wal") || name_str.ends_with(".log"))
         })
         .expect("WAL file should exist")
         .path();

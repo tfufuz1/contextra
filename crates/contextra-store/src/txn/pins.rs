@@ -436,8 +436,13 @@ impl SnapshotRegistry {
         let now_nanos = self.inner.clock.monotonic_nanos();
         let mut active = self.inner.active.lock();
         let seq_no = visible.load(Ordering::Acquire) & !TOMBSTONE_BIT;
-        let (id, revoked) =
-            self.insert_meta_locked(&mut active, RegistrationKind::Guard, None, seq_no, now_nanos);
+        let (id, revoked) = self.insert_meta_locked(
+            &mut active,
+            RegistrationKind::Guard,
+            None,
+            seq_no,
+            now_nanos,
+        );
         SnapshotGuard {
             registry: Arc::clone(&self.inner),
             id,

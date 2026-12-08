@@ -504,10 +504,9 @@ impl<'a> Cursor<'a> {
                 "decoded length exceeds MAX_CODED_FIELD_LEN".into(),
             ));
         }
-        let (head, tail) = self
-            .rest
-            .split_at_checked(n)
-            .ok_or_else(|| ContextraError::Serialization("unexpected EOF decoding record".into()))?;
+        let (head, tail) = self.rest.split_at_checked(n).ok_or_else(|| {
+            ContextraError::Serialization("unexpected EOF decoding record".into())
+        })?;
         self.rest = tail;
         Ok(head)
     }

@@ -141,12 +141,12 @@ impl BudgetReservation {
     /// Überträgt reservierte Bytes beim Apply von `in_flight` nach `memtable`.
     pub fn settle_to_memtable(mut self) {
         self.settled = true;
-        let _ = self
-            .ledger
-            .in_flight_used
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
-                Some(cur.saturating_sub(self.bytes))
-            });
+        let _ =
+            self.ledger
+                .in_flight_used
+                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
+                    Some(cur.saturating_sub(self.bytes))
+                });
         self.ledger
             .memtable_used
             .fetch_add(self.bytes, Ordering::AcqRel);
@@ -156,12 +156,11 @@ impl BudgetReservation {
 impl Drop for BudgetReservation {
     fn drop(&mut self) {
         if !self.settled {
-            let _ = self
-                .ledger
-                .in_flight_used
-                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
-                    Some(cur.saturating_sub(self.bytes))
-                });
+            let _ = self.ledger.in_flight_used.fetch_update(
+                Ordering::AcqRel,
+                Ordering::Acquire,
+                |cur| Some(cur.saturating_sub(self.bytes)),
+            );
         }
     }
 }

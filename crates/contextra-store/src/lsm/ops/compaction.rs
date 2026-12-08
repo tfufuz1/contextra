@@ -34,10 +34,7 @@ fn is_enospc_io(io_err: &std::io::Error) -> bool {
     if io_err.kind() == std::io::ErrorKind::StorageFull {
         return true;
     }
-    match io_err.raw_os_error() {
-        Some(28) | Some(112) => true,
-        _ => false,
-    }
+    matches!(io_err.raw_os_error(), Some(28) | Some(112))
 }
 
 /// Führt eine `FlushBarrier` durch WAL-Writer -> Applier aus und schreibt die eingefrorene
@@ -138,10 +135,8 @@ async fn build_and_commit_flush_sstable(
         }
     }
 
-    let output_guard = OutputGuard::new(
-        Arc::clone(&storage.compaction_engine.vfs),
-        sst_path.clone(),
-    );
+    let output_guard =
+        OutputGuard::new(Arc::clone(&storage.compaction_engine.vfs), sst_path.clone());
 
     let mut builder = SstableBuilder::create_with_vfs(
         &sst_path,
@@ -174,6 +169,8 @@ async fn build_and_commit_flush_sstable(
                 continue;
             }
         }
+        // Bei gleicher raw_seq (z. B. Put + Delete im selben Batch) zählt der spätere MemTable-Eintrag zuerst.
+        versions.reverse();
         versions.sort_by(|a, b| (b.1 & !TOMBSTONE_BIT).cmp(&(a.1 & !TOMBSTONE_BIT)));
         let retained = retain_key_versions(versions, |(_, seq, _)| *seq, floor_seq);
         for (v, seq, tx) in retained {
@@ -219,6 +216,8 @@ async fn build_and_commit_flush_sstable(
         sstables: Arc::clone(&storage.sstables),
         reader: Arc::new(reader),
         sealed_wal_paths: Arc::clone(&storage.sealed_wal_paths),
+        wal_anchor: Arc::clone(&storage.wal_anchor),
+        wal_anchor_next: (wal_checkpoint.min_replay_seg_id, wal_checkpoint.anchor_tag),
         pending_delete: Arc::clone(storage.erasure.pending_ref()),
         budget: Arc::clone(&storage.budget),
         budget_ledger: Arc::clone(storage.pipeline.budget()),
@@ -260,6 +259,8 @@ struct FlushCommit {
     sstables: Arc<crate::lsm::lock_order::OrderedRwLock<Vec<Arc<SstableReader>>>>,
     reader: Arc<SstableReader>,
     sealed_wal_paths: Arc<Mutex<Vec<PathBuf>>>,
+    wal_anchor: Arc<parking_lot::Mutex<(u32, [u8; 16])>>,
+    wal_anchor_next: (u32, [u8; 16]),
     pending_delete: Arc<PendingDelete>,
     budget: Arc<ResourceTracker>,
     budget_ledger: Arc<crate::budget::BudgetLedger>,
@@ -271,6 +272,8 @@ impl FlushCommit {
         self.output_guard
             .commit_via(&self.manifest, &self.manifest_entries)
             .await?;
+
+        *self.wal_anchor.lock() = self.wal_anchor_next;
 
         let mut state = self.state.write().await;
         let mut sstables = self.sstables.write().await;

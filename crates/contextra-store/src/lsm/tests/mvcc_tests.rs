@@ -286,11 +286,11 @@ async fn test_two_instances_independent_flush_counters() {
     storage2.commit(tx2).await.unwrap();
     storage2.force_flush().await.unwrap();
 
-    assert_eq!(storage1.flush_counter.load(Ordering::Relaxed), 1);
-    assert_eq!(storage2.flush_counter.load(Ordering::Relaxed), 1);
+    assert_eq!(storage1.sstables.read().await.len(), 1);
+    assert_eq!(storage2.sstables.read().await.len(), 1);
 
-    assert!(tmp1.path().join("wal-00000000000000000000.log").exists());
-    assert!(tmp2.path().join("wal-00000000000000000000.log").exists());
+    assert_eq!(storage1.last_applied_seq(), 1);
+    assert_eq!(storage2.last_applied_seq(), 1);
 }
 
 #[tokio::test]
@@ -336,10 +336,10 @@ async fn test_parallel_flush_counter_no_race() {
     res1.unwrap();
     res2.unwrap();
 
-    assert_eq!(storage1.flush_counter.load(Ordering::Relaxed), 1);
-    assert_eq!(storage2.flush_counter.load(Ordering::Relaxed), 1);
-    assert!(tmp1.path().join("wal-00000000000000000000.log").exists());
-    assert!(tmp2.path().join("wal-00000000000000000000.log").exists());
+    assert_eq!(storage1.sstables.read().await.len(), 1);
+    assert_eq!(storage2.sstables.read().await.len(), 1);
+    assert_eq!(storage1.last_applied_seq(), 1);
+    assert_eq!(storage2.last_applied_seq(), 1);
 }
 
 #[tokio::test]
@@ -385,11 +385,9 @@ async fn test_lsm_put_if_absent_parallel_two_tasks() {
 }
 
 #[tokio::test]
-async fn test_put_if_absent_no_deadlock_and_no_commit_mutex_holding() {
+async fn test_put_if_absent_succeeds_alongside_flush() {
     let (storage, _tmp) = test_storage().await;
     let storage = Arc::new(storage);
-
-    let commit_guard = storage.commit_mutex.lock().await;
 
     let key = b"no_commit_mutex_block_key";
     let tx = TxId::new(100);
@@ -397,10 +395,9 @@ async fn test_put_if_absent_no_deadlock_and_no_commit_mutex_holding() {
     let res = storage.put_if_absent(tx, key, b"val").await;
     assert!(
         res.is_ok() && res.unwrap(),
-        "put_if_absent must proceed without being blocked by commit_mutex"
+        "put_if_absent must proceed cleanly under slotless MFW5 staging"
     );
 
-    drop(commit_guard);
     storage.commit(tx).await.unwrap();
 }
 

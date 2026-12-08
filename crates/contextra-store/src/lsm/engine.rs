@@ -61,6 +61,8 @@ pub struct LsmStorage {
     pub(super) catalog_mutex: Arc<crate::lsm::lock_order::OrderedMutex<()>>,
     /// Versiegelte MFW5-WAL-Segmente, die auf SST-Flush + Manifest-Checkpoint warten.
     pub(super) sealed_wal_paths: Arc<tokio::sync::Mutex<Vec<PathBuf>>>,
+    /// Jüngster im Manifest verankerter `WalCheckpointV5`-Start `(min_replay_seg_id, anchor_tag)`.
+    pub(super) wal_anchor: Arc<parking_lot::Mutex<(u32, [u8; 16])>>,
     /// Verzeichnissperre, Task-Tracker und Abbruch-Token.
     pub(super) lifetime: super::lifetime::StoreLifetime,
     /// Fail-closed-Flag: ab `close()` lehnen alle Schreib-APIs ab.
@@ -104,9 +106,9 @@ impl LsmStorage {
     /// Opens or recovers an LSM storage instance with a `MergeOperator`.
     pub async fn open_with_merge_operator(
         config: LsmConfig,
-        merge_operator: Option<Arc<dyn MergeOperator>>,
+        merge_operator: Arc<dyn MergeOperator>,
     ) -> Result<Self> {
-        Self::new_with_merge_operator(config, merge_operator).await
+        Self::new_with_merge_operator(config, Some(merge_operator)).await
     }
 
     /// Returns a watch receiver for monitoring system pressure levels.

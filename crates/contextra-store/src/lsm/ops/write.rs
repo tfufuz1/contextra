@@ -27,9 +27,7 @@ pub(super) async fn put(storage: &LsmStorage, tx_id: TxId, key: &[u8], value: &[
     validate_value(value)?;
     apply_backpressure(storage).await;
     if !storage.budget.has_memory_capacity() {
-        return Err(ContextraError::Overloaded {
-            retry_after_ms: 25,
-        });
+        return Err(ContextraError::Overloaded { retry_after_ms: 25 });
     }
     let doc_id = derive_doc_id(key);
     storage.tx_buffer.stage_kv(
@@ -40,6 +38,21 @@ pub(super) async fn put(storage: &LsmStorage, tx_id: TxId, key: &[u8], value: &[
         },
     )?;
     Ok(())
+}
+
+struct InsertClaimGuard<'a> {
+    buffer: &'a crate::txn::TxBuffer<(Vec<u8>, Vec<u8>)>,
+    tx_id: TxId,
+    key: &'a [u8],
+    armed: bool,
+}
+
+impl Drop for InsertClaimGuard<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            self.buffer.unclaim_insert(self.tx_id, self.key);
+        }
+    }
 }
 
 pub(super) async fn put_if_absent(
@@ -53,24 +66,34 @@ pub(super) async fn put_if_absent(
     validate_value(value)?;
     apply_backpressure(storage).await;
     if !storage.budget.has_memory_capacity() {
-        return Err(ContextraError::Overloaded {
-            retry_after_ms: 25,
-        });
+        return Err(ContextraError::Overloaded { retry_after_ms: 25 });
     }
+    if !storage
+        .tx_buffer
+        .try_claim_insert(tx_id, Bytes::copy_from_slice(key))
+    {
+        return Ok(false);
+    }
+    let mut claim = InsertClaimGuard {
+        buffer: &storage.tx_buffer,
+        tx_id,
+        key,
+        armed: true,
+    };
     if storage.get(key).await?.is_some() {
         return Ok(false);
     }
-    if let Some(true) = storage.tx_buffer.staged_status(key) {
-        return Ok(false);
-    }
     let doc_id = derive_doc_id(key);
-    storage.tx_buffer.stage_kv(
+    storage.tx_buffer.stage(
         tx_id,
         IndexOp::Insert {
             doc_id,
             data: (key.to_vec(), value.to_vec()),
         },
     )?;
+    if storage.tx_buffer.has_tx(tx_id) {
+        claim.armed = false;
+    }
     Ok(true)
 }
 
@@ -79,9 +102,7 @@ pub(super) async fn delete(storage: &LsmStorage, tx_id: TxId, key: &[u8]) -> Res
     validate_key(key)?;
     apply_backpressure(storage).await;
     if !storage.budget.has_memory_capacity() {
-        return Err(ContextraError::Overloaded {
-            retry_after_ms: 25,
-        });
+        return Err(ContextraError::Overloaded { retry_after_ms: 25 });
     }
     let doc_id = derive_doc_id(key);
     storage.tx_buffer.stage_kv(
@@ -112,9 +133,7 @@ pub(super) async fn delete_many(
     }
     apply_backpressure(storage).await;
     if !storage.budget.has_memory_capacity() {
-        return Err(ContextraError::Overloaded {
-            retry_after_ms: 25,
-        });
+        return Err(ContextraError::Overloaded { retry_after_ms: 25 });
     }
     let count = keys.len() as u64;
     if count == 0 {
@@ -194,42 +213,73 @@ pub(super) async fn commit(storage: &LsmStorage, tx_id: TxId) -> Result<()> {
 async fn commit_internal(storage: &LsmStorage, tx_id: TxId) -> Result<()> {
     apply_backpressure(storage).await;
     if !storage.budget.has_memory_capacity() {
-        return Err(ContextraError::Overloaded {
-            retry_after_ms: 25,
-        });
+        return Err(ContextraError::Overloaded { retry_after_ms: 25 });
     }
 
-    let ops = storage.tx_buffer.drain_kv(tx_id);
+    struct CommitTrackGuard<'a> {
+        buffer: &'a crate::txn::TxBuffer<(Vec<u8>, Vec<u8>)>,
+        tx_id: TxId,
+        ops: Vec<IndexOp<(Vec<u8>, Vec<u8>)>>,
+    }
+
+    impl Drop for CommitTrackGuard<'_> {
+        fn drop(&mut self) {
+            self.buffer.finish_commit_kv(self.tx_id, &self.ops);
+        }
+    }
+
+    let ops = storage.tx_buffer.drain_kv_keep_tracked(tx_id);
     if ops.is_empty() {
         return Ok(());
     }
 
-    let mut staged_ops = Vec::with_capacity(ops.len());
-    for op in ops {
-        match op {
+    let mut staged_ops: Vec<StagedOp> = Vec::with_capacity(ops.len());
+    let mut key_positions: std::collections::BTreeMap<Bytes, usize> =
+        std::collections::BTreeMap::new();
+    for op in &ops {
+        let staged = match op {
             IndexOp::Insert { doc_id: _, data } => {
                 let (key, value) = data;
-                staged_ops.push(StagedOp::KvPut {
-                    key: Bytes::from(key),
-                    value: Bytes::from(value),
-                });
-            }
-            IndexOp::Delete { doc_id: _, data } => {
-                if let Some((key, _)) = data {
-                    staged_ops.push(StagedOp::KvDelete {
-                        key: Bytes::from(key),
-                    });
+                StagedOp::KvPut {
+                    key: Bytes::copy_from_slice(key),
+                    value: Bytes::copy_from_slice(value),
                 }
             }
+            IndexOp::Delete { doc_id: _, data } => {
+                let Some((key, _)) = data else {
+                    continue;
+                };
+                StagedOp::KvDelete {
+                    key: Bytes::copy_from_slice(key),
+                }
+            }
+        };
+        let key_ref = match &staged {
+            StagedOp::KvPut { key, .. } | StagedOp::KvDelete { key } => key.clone(),
+            _ => continue,
+        };
+        if let Some(&idx) = key_positions.get(&key_ref) {
+            if let Some(slot) = staged_ops.get_mut(idx) {
+                *slot = staged;
+            }
+        } else {
+            key_positions.insert(key_ref, staged_ops.len());
+            staged_ops.push(staged);
         }
     }
 
+    let _track_guard = CommitTrackGuard {
+        buffer: &storage.tx_buffer,
+        tx_id,
+        ops,
+    };
     check_erasure_gate(storage, &staged_ops)?;
 
     let outcome = storage
         .pipeline
         .submit(CommitRequest::SubmitBatch { ops: staged_ops })
         .await;
+    drop(_track_guard);
     outcome.into_result()?;
 
     let needs_flush = {
