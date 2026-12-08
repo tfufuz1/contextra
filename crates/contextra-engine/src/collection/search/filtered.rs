@@ -176,7 +176,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     // AI-TAG[SMELL][RESOLVED] audit-5.1: Vector-Suche clampt k stets auf k.min(contextra_types::MAX_SEARCH_K) über alle Einstiegspunkte hinweg.
     // AI-TAG[SMELL][RESOLVED] audit-M-7: CheckpointPinGuard handles unpinning safely across all error return paths.
     #[deprecated(since = "0.1.0", note = "use Collection::query() instead")]
-    #[tracing::instrument(level = "trace", skip(self, query, filter))]
     pub async fn search_filtered(
         &self,
         query: &[f32],

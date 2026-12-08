@@ -19,7 +19,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     /// Performs hybrid search combining BM25, vector search, and graph traversal results via RRF.
     #[deprecated(since = "0.1.0", note = "use Collection::query() instead")]
     #[allow(deprecated)]
-    #[tracing::instrument(level = "trace", skip(self, text, vector))]
     pub async fn hybrid_search(
         &self,
         text: &str,
@@ -41,7 +40,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     /// Dokumentation für `hybrid_search_reranked` im Rahmen der Collection- und Suchabstraktion.
     #[deprecated(since = "0.1.0", note = "use Collection::query() instead")]
     #[allow(deprecated)]
-    #[tracing::instrument(level = "trace", skip(self, text, vector, reranker, anchor_entities))]
     pub async fn hybrid_search_reranked(
         &self,
         text: &str,
@@ -64,7 +62,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     /// and optional community filtering/boosting.
     #[deprecated(since = "0.1.0", note = "use Collection::query() instead")]
     #[allow(deprecated)]
-    #[tracing::instrument(level = "trace", skip(self, text, vector))]
     pub async fn hybrid_search_with_weights(
         &self,
         text: &str,
@@ -89,7 +86,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     /// Performs hybrid search with custom signal fusion weights and graph traversal strategy.
     #[deprecated(since = "0.1.0", note = "use Collection::query() instead")]
     #[allow(deprecated)]
-    #[tracing::instrument(level = "trace", skip(self, text, vector, strategy))]
     #[allow(clippy::too_many_arguments)]
     #[expect(
         clippy::disallowed_methods,

@@ -41,7 +41,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     /// Reciprocal Rank Fusion properties (ADR-024).
     #[deprecated(since = "0.1.0", note = "use Collection::query() instead")]
     #[allow(deprecated)]
-    #[tracing::instrument(level = "trace", skip(self, query))]
     pub async fn hybrid_search_with_query(
         &self,
         query: &contextra_types::HybridQuery,

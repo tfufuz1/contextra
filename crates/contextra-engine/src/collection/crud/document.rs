@@ -69,7 +69,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
 
     /// Löscht ein Quelldokument samt aller Chunks in einer Transaktion.
     /// Liefert die Anzahl entfernter Schlüssel; `0` heißt: nichts vorhanden.
-    #[tracing::instrument(level = "trace", skip(self, source_id))]
     pub async fn delete_document(&self, source_id: &str) -> Result<usize> {
         let candidates = self.document_chunk_ids(source_id).await?;
         let _guards = self
@@ -99,7 +98,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
 
     /// Schreibt alle Chunks eines Quelldokuments und entfernt nicht mehr vorhandene
     /// in einer Transaktion: entweder der neue Stand vollständig oder der alte.
-    #[tracing::instrument(level = "trace", skip(self, source_id, chunks))]
     pub async fn replace_document(&self, source_id: &str, chunks: &[ChunkWrite]) -> Result<()> {
         super::validate_doc_id(source_id)?;
         if chunks.is_empty() || chunks.len() > 10_000 {

@@ -19,7 +19,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     /// Performs semantic k-NN search over stored embeddings.
     #[deprecated(since = "0.1.0", note = "use Collection::query() instead")]
     #[allow(deprecated)]
-    #[tracing::instrument(level = "trace", skip(self, query_embedding))]
     pub async fn search(
         &self,
         query_embedding: &[f32],
@@ -37,7 +36,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     /// Performs semantic search with an advanced metadata filter.
     #[deprecated(since = "0.1.0", note = "use Collection::query() instead")]
     #[allow(deprecated)]
-    #[tracing::instrument(level = "trace", skip(self, query, filter))]
     pub async fn search_with_filter(
         &self,
         query: &[f32],
@@ -54,7 +52,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     /// Performs semantic search with an advanced metadata filter expression (`FilterExpr`).
     #[deprecated(since = "0.1.0", note = "use Collection::query() instead")]
     #[allow(deprecated)]
-    #[tracing::instrument(level = "trace", skip(self, query, filter))]
     pub async fn search_with_filter_expr(
         &self,
         query: &[f32],
@@ -100,7 +97,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     /// Performs semantic search using a raw text query (automatically embedded).
     #[deprecated(since = "0.1.0", note = "use Collection::query() instead")]
     #[allow(deprecated)]
-    #[tracing::instrument(level = "trace", skip(self, query_text))]
     pub async fn search_text(
         &self,
         query_text: &str,

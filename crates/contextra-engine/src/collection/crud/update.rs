@@ -14,7 +14,6 @@ use contextra_types::{DocId, EntityId, Result};
 
 impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     /// Updates an existing document in the collection.
-    #[tracing::instrument(level = "trace", skip(self, embedding, metadata))]
     pub async fn update(
         &self,
         id: &str,

@@ -12,7 +12,6 @@ use contextra_types::Result;
 
 impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     /// Stores a non-vector key-value entry directly in LSM storage without touching vector, text, or graph indices.
-    #[tracing::instrument(level = "trace", skip(self, value))]
     pub async fn put_kv(&self, id: &str, value: &serde_json::Value) -> Result<()> {
         validate_doc_id(id)?;
         let _guard = self.kv_locks.lock_for(id).await;
@@ -27,7 +26,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
 
     /// Stores a non-vector key-value entry directly in LSM storage only if the key does not already exist.
     /// Returns `ContextraError::Conflict` if the key is already present.
-    #[tracing::instrument(level = "trace", skip(self, value))]
     pub async fn put_kv_if_absent(&self, id: &str, value: &serde_json::Value) -> Result<()> {
         validate_doc_id(id)?;
         let _guard = self.kv_locks.lock_for(id).await;
@@ -54,7 +52,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     }
 
     /// Retrieves a key-value entry directly from LSM storage.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub async fn get_kv(&self, id: &str) -> Result<Option<serde_json::Value>> {
         validate_doc_id(id)?;
         let key = self.namespaced_key(id.as_bytes(), 0);
