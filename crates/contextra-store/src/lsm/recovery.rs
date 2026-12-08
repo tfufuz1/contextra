@@ -67,6 +67,41 @@ pub(crate) async fn write_salt_atomically_with_io(
     Ok(())
 }
 
+/// AU-S01: Liest die Argon2id-Parameter aus `KDF` bzw. legt sie bei frischem `SALT` an.
+///
+/// Ohne `KDF` neben einem schon vorhandenen `SALT` stammt der Store aus der Zeit vor AU-S01
+/// (HKDF-Schlüssel). Nach `D-92` gibt es keine Migration: klarer Formatfehler statt eines
+/// Schlüssels, der die Daten nicht entschlüsselt.
+async fn load_or_create_kdf_params(
+    store_io: &crate::io_seam::StoreIo,
+    dir: &std::path::Path,
+    may_create: bool,
+) -> Result<contextra_crypto::KdfParams> {
+    let kdf_path = dir.join("KDF");
+    match store_io.vfs().read(&kdf_path) {
+        Ok(buf) => contextra_crypto::KdfParams::decode(&buf)
+            .map_err(|e| ContextraError::Storage(format!("KDF-Datei ungültig: {e}").into())),
+        Err(ContextraError::NotFound(_)) if may_create => {
+            let params = contextra_crypto::KdfParams::DEFAULT;
+            store_io
+                .write_atomic(&kdf_path, params.encode().to_vec())
+                .await
+                .map_err(|e| {
+                    ContextraError::Storage(format!("Failed to write KDF file: {e}").into())
+                })?;
+            store_io.sync_dir(dir).await?;
+            Ok(params)
+        }
+        Err(ContextraError::NotFound(_)) => Err(ContextraError::Storage(
+            "KDF-Datei fehlt: verschlüsselter Store vor AU-S01 (HKDF), keine Migration (D-92)"
+                .into(),
+        )),
+        Err(e) => Err(ContextraError::Storage(
+            format!("KDF nicht lesbar: {e}").into(),
+        )),
+    }
+}
+
 pub(super) async fn directory_is_pristine(
     store_io: &crate::io_seam::StoreIo,
     path: &std::path::Path,
@@ -220,6 +255,7 @@ impl LsmStorage {
         let lifetime = super::lifetime::StoreLifetime::new(dir_lock);
 
         let salt_path = config.path.join("SALT");
+        let mut salt_is_fresh = false;
         let salt = match vfs.read(&salt_path) {
             Ok(buf) => {
                 if buf.len() != 32 {
@@ -237,6 +273,7 @@ impl LsmStorage {
                 }
                 let buf = generate_crypto_salt()?;
                 write_salt_atomically_with_io(&store_io, &salt_path, &buf).await?;
+                salt_is_fresh = true;
                 buf.to_vec()
             }
             Err(e) => {
@@ -246,11 +283,21 @@ impl LsmStorage {
             }
         };
 
-        let key_manager = config
-            .encryption_passphrase
-            .as_ref()
-            .map(|p| KeyManager::try_new(p, &salt).map(Arc::new))
-            .transpose()?;
+        let key_manager = match config.encryption_passphrase.as_ref() {
+            Some(passphrase) => {
+                let params = load_or_create_kdf_params(
+                    &store_io,
+                    &config.path,
+                    // Absturz zwischen `SALT` und `KDF`: ohne Daten darf `KDF` nachgeholt werden.
+                    salt_is_fresh || directory_is_pristine(&store_io, &config.path).await?,
+                )
+                .await?;
+                Some(Arc::new(KeyManager::try_new_argon2id(
+                    passphrase, &salt, &params,
+                )?))
+            }
+            None => None,
+        };
 
         let health = Arc::new(parking_lot::RwLock::new(StorageHealth::Healthy));
         let clock_arc: Arc<dyn contextra_ports::Clock> = Arc::clone(&env.clock);
