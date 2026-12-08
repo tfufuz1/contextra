@@ -41,7 +41,10 @@ fn is_enospc_io(io_err: &std::io::Error) -> bool {
 /// MemTable atomar als SSTable samt `WalCheckpointV5` und `FusedFlush` (`V4`, `I-12`).
 pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
     crate::lsm::lock_order::operation(async move {
+        storage.pipeline.ensure_unpoisoned()?;
         let flush_lock = Arc::clone(&storage.flush_mutex).lock_owned().await;
+        // Poison kann während des Wartens auf die Sperre eingetreten sein (ST-06).
+        storage.pipeline.ensure_unpoisoned()?;
 
         let is_empty = {
             let state = storage.state.read().await;

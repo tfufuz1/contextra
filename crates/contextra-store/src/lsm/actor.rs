@@ -554,6 +554,11 @@ impl Mfw5PipelineHandle {
         self.time_index.read().resolve_at_or_before(unix_ms)
     }
 
+    /// `Err(Poisoned)`, sobald vergiftet (ST-06).
+    pub fn ensure_unpoisoned(&self) -> Result<()> {
+        ensure_unpoisoned(&self.poisoned_code)
+    }
+
     /// Prüft auf irreversibles Poison (`I-7`).
     pub fn is_poisoned(&self) -> bool {
         self.poisoned_code.load(Ordering::Acquire) != 0
@@ -616,6 +621,17 @@ fn encode_poison_code(cause: PoisonCauseKind) -> u8 {
         PoisonCauseKind::TruncateFailed => 3,
         PoisonCauseKind::HmacChainDiverged => 4,
         _ => 1,
+    }
+}
+
+/// `Err(Poisoned)`, sobald der Store vergiftet ist (ST-06): Flush, Rotation und Löschen
+/// dürfen danach nichts mehr am Verzeichnis ändern, das WAL bleibt die Beweislage.
+pub(crate) fn ensure_unpoisoned(code: &AtomicU8) -> Result<()> {
+    match code.load(Ordering::Acquire) {
+        0 => Ok(()),
+        c => Err(ContextraError::Poisoned {
+            cause: decode_poison_code(c),
+        }),
     }
 }
 
@@ -1179,6 +1195,10 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                 ctx.read_only_degraded.store(degraded, Ordering::Release);
             }
             WriterCmd::FlushBarrier { reply } => {
+                if let Err(e) = ensure_unpoisoned(&ctx.poisoned_code) {
+                    send_reply(reply, Err(e));
+                    continue;
+                }
                 let cut_seq = ctx.next_seq.saturating_sub(1);
                 let actor_state_bytes = match (ActorCatalogSnapshot {
                     catalog: ctx.catalog.clone(),
@@ -1578,6 +1598,10 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCt
                 sealed_wal_path,
                 reply,
             } => {
+                if let Err(e) = ensure_unpoisoned(&ctx.poisoned_code) {
+                    send_reply(reply, Err(e));
+                    continue;
+                }
                 let frozen_mem = {
                     let mut guard = ctx.state.write().await;
                     if guard.memtable.size() > 0 {

@@ -608,8 +608,7 @@ impl LsmStorage {
         let sst_hwm = crate::manifest::wire_seq_to_commit(max_sst_seq);
         let base_checkpoint_seq = wal_checkpoint_v5
             .map_or(CommitSeq::ZERO, |cp| cp.retired_hwm_seq)
-            .max(manifest_applied_seq)
-            .max(sst_hwm);
+            .max(manifest_applied_seq);
         let mut next_expected_seq = base_checkpoint_seq.next().unwrap_or(base_checkpoint_seq);
         let mut highest_seq = manifest_applied_seq.max(sst_hwm);
 
@@ -707,6 +706,13 @@ impl LsmStorage {
                     return Err(ContextraError::WalApplyFailed {
                         seq: violation.seq.as_u64(),
                     });
+                }
+
+                // ST-01: Frames bis `sst_hwm` liegen schon in SSTables (z. B. aus einem
+                // früheren Replay-Flush). Sie laufen durch Applier und Zustandsaufbau, aber
+                // nicht erneut in die MemTable; sonst entstünden bei jedem Öffnen neue SSTs.
+                if batch.commit_seq <= sst_hwm {
+                    continue;
                 }
 
                 // Filter ggf. über aktives Erasure-Gate (`MayDrop`).

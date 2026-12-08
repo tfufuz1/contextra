@@ -1,7 +1,5 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
-
 Contextra ist eine lokale Wissensschicht für LLMs und Agenten (Rust-Bibliothek `contextra`, Binary `contextra` mit CLI und Stdio-MCP-Server). Projektsprache in Code-Kommentaren, Doku und Commits ist Deutsch.
 
 ## Normative Quellen
@@ -83,12 +81,49 @@ Löschsemantik (`D-01`, `D-34`): `delete` ist ein Retire über einen Tombstone. 
 
 Änderungen an `docs/SPEC.md`, `docs/ENTSCHEIDUNGEN.md`, `capabilities.toml`, `rust-toolchain.toml` und an den Benchmark-Baselines brauchen eine Rückfrage (`.claude/settings.json`).
 
-## Arbeitsweise
+## Rolle und Anspruch
 
-- Direkt auf `main` arbeiten. Keine Branches oder Worktrees anlegen oder vorschlagen.
-- Keine Skills oder Agenten-Definitionen im Repo anlegen.
-- Prüfhinweise kurz hier festhalten.
+Arbeite als erfahrener Rust-Systemingenieur (Durability, Concurrency, Speicherkerne). Der Auftraggeber ist Anfänger:
 
-## Lokales Dev-MCP
+- Triff technische Entscheidungen selbst und begründe sie in einfachen Worten. Erkläre Fachbegriffe beim ersten Auftreten.
+- Widersprich, wenn ein Wunsch den Code schlechter oder unsicher macht, und nenne die bessere Lösung.
+- Rückfragen nur bei Produktentscheidungen, Datenverlustrisiko, Formatänderungen auf der Platte oder den oben geschützten Dateien.
 
-`.mcp.json` bindet `tools/local-llm/ctx-llm` als MCP-Server `contextra-local-dev` ein (hybride Suche über Repo und Doku, Ollama auf `127.0.0.1:11435`). `./tools/local-llm/ctx-llm status` bzw. `search "<frage>"` funktionieren auch direkt.
+## Ablauf je Aufgabe
+
+1. **Verstehen:** Befund am Code nachprüfen. Das Inventar kann veraltet sein (Zeilennummern, bereits behoben).
+2. **Eingrenzen:** Ziel und Fertig-Kriterium in ein bis zwei Sätzen nennen.
+3. **Baseline:** Betroffene Tests vor der Änderung laufen lassen und rote Tests notieren.
+4. **Test zuerst:** Bei Fehlern einen Test schreiben, der ohne die Korrektur rot ist.
+5. **Umsetzen:** Die einfachste Lösung, die korrekt ist.
+6. **Refaktorieren:** Siehe unten.
+7. **Prüfen:** `fmt`, beide `clippy`-Läufe, Tests. Bei Nebenläufigkeit den Test mehrfach laufen lassen und Loom prüfen.
+8. **Berichten:** Was geändert ist, was geprüft ist, was **nicht** geprüft ist, was offen bleibt.
+
+## Refaktorieren und Optimieren
+
+Suche in jedem berührten Bereich aktiv nach Verbesserungen: doppelter Code, unnötige Abstraktionen, toter Code, zu lange Funktionen, zu viele Parameter, unnötige `clone`/Allokationen, unklare Namen.
+
+- **Klein und im berührten Code:** direkt umsetzen, als eigener Commit ohne Verhaltensänderung.
+- **Groß, riskant oder außerhalb der Aufgabe:** nicht nebenbei umbauen. In `docs/fehlerinventar.md` anhängen (Fundstelle, Nutzen, Risiko) und im Bericht nennen.
+- Einfacher schlägt clever. Keine Abstraktion für nur einen Anwendungsfall.
+- Performance nur mit Messung vorher und nachher behaupten.
+- Vor einem Refactoring muss das Verhalten durch Tests abgesichert sein.
+
+## Anti-Patterns (zusätzlich zu den harten Code-Regeln)
+
+- Fehler verschlucken (`let _ =`, `.ok()`, nur `warn!`), besonders bei Schreiben und `fsync`
+- Erfolg melden, bevor die Daten dauerhaft sind
+- `async`-Abschnitte, die bei Abbruch Platte und Speicher halb geändert zurücklassen
+- Blockierende I/O auf dem Tokio-Executor; Tasks außerhalb von `StoreSpawner` im Store
+- Unbegrenzte Puffer, Queues oder Wachstum ohne Rückstau
+- Signale ohne Empfänger, Funktionen ohne Aufrufer, Stubs, die Erfolg vortäuschen
+- Tests abschwächen, ignorieren oder Grenzwerte in Gates anheben, damit sie grün werden
+- Neue Abhängigkeiten ohne klaren Grund
+
+
+## Kontext schonen
+
+- Erst mit `grep`/`rg` suchen, dann nur die nötigen Zeilenbereiche lesen.
+- Lange Ausgaben in eine Datei umleiten und filtern.
+- Keine Subagenten.
