@@ -30,17 +30,6 @@ pub struct CsrEdge {
     pub edge_type: EdgeType,
 }
 
-impl CsrEdge {
-    // ANCHOR[contextra-graph:SRC-CSR-TYPES-003]
-    pub fn new(target: EntityId, weight: f32) -> Self {
-        Self {
-            target,
-            weight,
-            edge_type: EdgeType::Default,
-        }
-    }
-}
-
 /// Persisted edge payload format for storage.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 // ANCHOR[contextra-graph:SRC-CSR-TYPES-004]
