@@ -125,6 +125,19 @@ unsafe_island = false
 may_depend_on = ['contextra-ports', 'contextra-types']
 test = "cargo test -p contextra-infer-http --locked"
 
+[crates.contextra-ingest]
+klasse = 'A'
+ring = 'Ring 2'
+maturity = 'alpha'
+description = 'Format-Extraktion, Normalisierung und strukturbewusster Chunker (D-50)'
+capabilities = ['format-extraction', 'chunking']
+path = "crates/contextra-ingest"
+unsafe_island = false
+may_depend_on = ['contextra-types']
+ci_class = 'pr'
+spec = ['3', '7']
+test = "cargo test -p contextra-ingest --locked"
+
 [crates.contextra-mcp]
 klasse = 'C'
 ring = 'Ring 4'

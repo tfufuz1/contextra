@@ -89,7 +89,7 @@ Ring 0 ist frei von `tokio`. `[dev-dependencies]` dürfen `contextra-testkit` un
 | `contextra-rank` | 0/A | Gewichtetes RRF, Top-k, `ProvenanceRecord` | `ports`, `types` | nein | vorhanden |
 | `contextra-store` | 1/B | LSM, WAL, Manifest, SIEVE-Block-Cache, Löschkern, `txn/` (Pins, Staging-Puffer, SSI; aus `mvcc`) | `crypto`, `ports`, `sync`, `sys`, `types` | nein | vorhanden |
 | `contextra-checkpoint` | 1/B | Backup und Restore mit Index-Rebuild-Vertrag | `ports`, `types` | nein | vorhanden |
-| `contextra-ingest` | 2/A | **neu** (`D-50`): Format-Extraktion, Normalisierung, strukturbewusster Chunker | `types` | nein | im Archiv, nicht gebaut |
+| `contextra-ingest` | 2/A | **neu** (`D-50`): Format-Extraktion, Normalisierung, strukturbewusster Chunker | `types` | nein | im Workspace, noch ohne Aufrufer |
 | `contextra-infer-http` | 2/A | **umbenannt aus `contextra-infer-ollama`** (`D-48`): Ollama- und OpenAI-kompatible Embedding-/Rerank-Endpunkte | `ports`, `types` | nein | vorhanden (OpenAI-Dialekt nur Embedding) |
 | `contextra-infer-onnx` | 2/A | ~~Optional: In-Process-Embedding und Cross-Encoder~~ | – | – | **entfernt** (`E-52`) |
 | `contextra-engine` | 3/C | Collections, Dokumentmodell, Batch-Commit, Sichtbarkeitstabelle, Hybrid-Suche, Kontext-Packer, Löschkette | `checkpoint`, `graph` (opt.), `mvcc`, `ports`, `rank`, `store`, `text`, `types`, `vector` | nein | vorhanden; `graph` am HEAD Pflicht (`A-17`, `D-73`) |
