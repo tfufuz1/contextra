@@ -203,16 +203,12 @@ async fn test_input_boundary_guards() {
 
 #[cfg(feature = "fault-injection")]
 #[tokio::test]
-async fn test_lsm_commit_append_failure_restores_hmac() {
+async fn test_lsm_commit_append_failure_poisons_store() {
     let (storage, _tmp) = test_storage().await;
 
     let tx1 = TxId::new(1);
     storage.put(tx1, b"k1", b"v1").await.unwrap();
     storage.commit(tx1).await.unwrap();
-
-    let wal = storage.wal.read().await;
-    let hmac_before = wal.last_hmac_snapshot().await;
-    drop(wal);
 
     let _append_fault = storage.faults().arm(
         crate::wal::TxMatch::Any,
@@ -223,54 +219,19 @@ async fn test_lsm_commit_append_failure_restores_hmac() {
     storage.put(tx2, b"k2", b"v2").await.unwrap();
     let commit_res = storage.commit(tx2).await;
     assert!(commit_res.is_err(), "Commit must fail when WAL write fails");
-
-    let wal = storage.wal.read().await;
-    let hmac_after = wal.last_hmac_snapshot().await;
-    assert_eq!(
-        hmac_after, hmac_before,
-        "last_hmac must be restored to pre-commit state after commit failure"
-    );
-}
-
-#[tokio::test]
-async fn test_commit_tracks_budget_drift_on_consume_memory_failure() {
-    let tmp = TempDir::new().expect("temp dir");
-    let config = LsmConfig {
-        path: tmp.path().to_path_buf(),
-        memtable_size_limit: 1024 * 1024,
-        max_ram_mb: 1,
-        tx_timeout: Duration::from_secs(60),
-        compaction: CompactionConfig::default(),
-        encryption_passphrase: None,
-        ..Default::default()
-    };
-    let storage = LsmStorage::new(config).await.expect("create storage");
-
-    assert_eq!(storage.budget_tracking_drift_bytes(), 0);
-
-    let key = b"drift_key";
-    let value = vec![b'v'; 60000];
-    let expected_entry_size =
-        (key.len() + value.len() + crate::txn::buffer::STAGING_ENTRY_OVERHEAD_BYTES) as u64;
-
-    let tx = TxId::new(1);
-    storage.put(tx, key, &value).await.expect("put succeeds");
-
-    storage
-        .budget
-        .consume_memory(990_000)
-        .expect("fill budget to 990,000");
-
-    let commit_res = storage.commit(tx).await;
     assert!(
-        commit_res.is_ok(),
-        "commit must succeed even when consume_memory fails"
+        storage.is_poisoned(),
+        "I-7: Store must enter poisoned state after WAL write failure"
     );
 
-    assert_eq!(
-        storage.budget_tracking_drift_bytes(),
-        expected_entry_size,
-        "budget drift metric must equal entry_size after consume_memory failure"
+    let tx3 = TxId::new(3);
+    let subsequent = match storage.put(tx3, b"k3", b"v3").await {
+        Err(err) => Err(err),
+        Ok(()) => storage.commit(tx3).await,
+    };
+    assert!(
+        matches!(subsequent, Err(ContextraError::Poisoned { .. })),
+        "Subsequent writes/commits after poison must be rejected: {subsequent:?}"
     );
 }
 
@@ -296,8 +257,8 @@ async fn test_sequence_numbers_strictly_monotonic_across_concurrent_commits() {
 
     let last_seq = storage.last_seq_no().await.unwrap();
     assert_eq!(
-        last_seq, 20,
-        "10 commits must generate 20 sequence numbers (Put + TxEnd per commit) monotonically"
+        last_seq, 10,
+        "10 MFW5 commits must generate 10 strictly monotonic CommitSeqs"
     );
 }
 
@@ -322,106 +283,6 @@ async fn test_system_pressure_monitor_integration() {
 }
 
 #[tokio::test]
-async fn test_system_pressure_wal_queue_backpressure_transition() {
-    let tmp = TempDir::new().expect("temp dir");
-    let config = LsmConfig {
-        path: tmp.path().to_path_buf(),
-        group_commit_window_micros: 60_000_000,
-        ..Default::default()
-    };
-    let storage = Arc::new(LsmStorage::new(config).await.expect("create storage"));
-    let mut pressure_rx = storage.pressure_receiver();
-    // Der Hold hält den Leader im Linger, die Follower-Queue bleibt stabil stehen.
-    let hold = storage.hold_group_commit_linger();
-
-    let num_tasks = 600;
-    let mut handles = Vec::with_capacity(num_tasks);
-    for i in 0..num_tasks {
-        let storage = Arc::clone(&storage);
-        handles.push(tokio::spawn(async move {
-            let tx = TxId::new((i + 1) as u64);
-            let key = format!("k{:05}", i).into_bytes();
-            let val = format!("v{:05}", i).into_bytes();
-            storage.put(tx, &key, &val).await.expect("put");
-            storage.commit(tx).await.expect("commit");
-        }));
-    }
-
-    tokio::time::timeout(
-        Duration::from_secs(30),
-        pressure_rx
-            .wait_for(|p| p.pressure_level == crate::system_pressure::PressureLevel::Critical),
-    )
-    .await
-    .expect("pressure must turn Critical while >500 followers are queued")
-    .expect("monitor alive");
-
-    drop(hold);
-    for h in handles {
-        h.await.expect("task join");
-    }
-    storage.shutdown();
-}
-
-#[cfg(feature = "fault-injection")]
-#[tokio::test]
-async fn test_group_commit_leader_holds_commit_mutex_during_disk_io_d26() {
-    use crate::wal::{Action, Latch, TxMatch};
-
-    let tmp = tempfile::TempDir::new().expect("temp dir");
-    let config = LsmConfig {
-        path: tmp.path().to_path_buf(),
-        group_commit_window_micros: 2_000, // 2ms group commit window
-        ..Default::default()
-    };
-
-    let storage = Arc::new(LsmStorage::new(config).await.expect("new storage"));
-
-    // Prepare tx 10 as group commit leader and tx 11 as follower
-    let tx_leader = TxId::new(10);
-    let tx_follower = TxId::new(11);
-
-    storage.put(tx_leader, b"leader_key", b"val").await.unwrap();
-    storage
-        .put(tx_follower, b"follower_key", b"val")
-        .await
-        .unwrap();
-
-    // Hold tx_leader inside append_batch until the latch is released
-    let latch = Latch::new();
-    let _block = storage
-        .faults()
-        .arm(TxMatch::Tx(10), Action::Block(latch.clone()));
-
-    let storage_leader = Arc::clone(&storage);
-    let leader_handle = tokio::spawn(async move { storage_leader.commit(tx_leader).await });
-
-    // The leader is provably inside wal.append_batch() once the latch is entered
-    latch.entered().await;
-
-    // Follower joins group commit queue
-    let storage_follower = Arc::clone(&storage);
-    let follower_handle = tokio::spawn(async move { storage_follower.commit(tx_follower).await });
-
-    // Verify D-26 / DEC-11 invariant: commit_mutex MUST remain held while leader is inside wal.append_batch().
-    let try_lock_res = storage.commit_mutex.try_lock();
-    assert!(
-        try_lock_res.is_err(),
-        "commit_mutex must be held during group commit leader disk I/O (wal.append_batch), see D-26"
-    );
-    assert!(
-        !leader_handle.is_finished(),
-        "leader must still be inside the delayed append, otherwise the check is vacuous"
-    );
-    drop(try_lock_res);
-
-    // Release the leader and clean up tasks
-    latch.release();
-    leader_handle.await.expect("leader task").unwrap();
-    follower_handle.await.expect("follower task").unwrap();
-}
-
-#[tokio::test]
 async fn test_delete_memory_capacity_exceeded() {
     let tmp = TempDir::new().expect("temp dir");
     let config = LsmConfig {
@@ -440,21 +301,21 @@ async fn test_delete_memory_capacity_exceeded() {
     let tx = TxId::new(1);
     let res = storage.delete(tx, b"key").await;
     assert!(
-        matches!(res, Err(ContextraError::Storage(ref msg)) if msg.contains("Memory budget exceeded")),
-        "delete must fail with Storage error when memory budget is exceeded"
+        matches!(res, Err(ContextraError::Overloaded { .. })),
+        "delete must fail with Overloaded when memory budget is exceeded: {res:?}"
     );
 
     let res_many = storage
         .delete_many(tx, vec![b"key1".to_vec(), b"key2".to_vec()])
         .await;
     assert!(
-        matches!(res_many, Err(ContextraError::Storage(ref msg)) if msg.contains("Memory budget exceeded")),
-        "delete_many must fail with Storage error when memory budget is exceeded"
+        matches!(res_many, Err(ContextraError::Overloaded { .. })),
+        "delete_many must fail with Overloaded when memory budget is exceeded: {res_many:?}"
     );
 }
 
 #[tokio::test]
-async fn test_memory_only_commit_restores_hmac() {
+async fn test_memory_only_commit_succeeds() {
     let tmp = TempDir::new().expect("temp dir");
     let config = LsmConfig {
         path: tmp.path().to_path_buf(),
@@ -464,18 +325,12 @@ async fn test_memory_only_commit_restores_hmac() {
     };
     let storage = LsmStorage::new(config).await.expect("create storage");
 
-    let wal = storage.wal.read().await;
-    let hmac_before = wal.last_hmac_snapshot().await;
-    drop(wal);
-
     let tx = TxId::new(1);
     storage.put(tx, b"key", b"val").await.expect("put");
     storage.commit(tx).await.expect("commit");
 
-    let wal = storage.wal.read().await;
-    let hmac_after = wal.last_hmac_snapshot().await;
     assert_eq!(
-        hmac_after, hmac_before,
-        "last_hmac must be restored to pre-commit state for MemoryOnly durability"
+        storage.get(b"key").await.expect("get"),
+        Some(bytes::Bytes::from_static(b"val"))
     );
 }

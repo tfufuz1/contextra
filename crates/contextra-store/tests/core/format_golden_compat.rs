@@ -11,8 +11,9 @@
 
 use contextra_store::manifest::{Manifest, ManifestEntry};
 use contextra_store::sstable::{BlockCache, SstableReader};
-use contextra_store::wal::{KeyManager, Wal, WalOp, WalVersion};
-use contextra_types::{Result, TxId};
+use contextra_store::wal::mfw5::{replay_segment_streaming, WalTailPolicy};
+use contextra_store::wal::KeyManager;
+use contextra_types::{CommitSeq, ContextraError, DurabilityMode, Result};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tempfile::TempDir;
@@ -49,48 +50,12 @@ fn format_golden_checksums_are_unchanged() {
     assert_eq!(present, listed, "jede Fixture braucht eine Prüfsumme");
 }
 
-// ---------------------------------------------------------------- WAL
+// ---------------------------------------------------------------- WAL (`D-92`: Legacy MFW2/3/4 fail-stop)
 
-fn expected_ops() -> Vec<(u64, WalOp)> {
-    let key = b"golden-k1".to_vec();
-    vec![
-        (
-            1,
-            WalOp::Put {
-                tx_id: TxId::new(1),
-                key: key.clone(),
-                value: b"golden-v1".to_vec(),
-            },
-        ),
-        (
-            2,
-            WalOp::TxEnd {
-                tx_id: TxId::new(1),
-                committed: true,
-            },
-        ),
-        (
-            3,
-            WalOp::Delete {
-                tx_id: TxId::new(2),
-                key,
-            },
-        ),
-        (
-            4,
-            WalOp::TxEnd {
-                tx_id: TxId::new(2),
-                committed: true,
-            },
-        ),
-    ]
-}
-
-/// (Dateiname, erkannte Version, verschlüsselt)
-const WALS: [(&str, WalVersion, bool); 3] = [
-    ("wal_mfw2_plain.wal", WalVersion::V2, false),
-    ("wal_mfw3_plain.wal", WalVersion::V3, false),
-    ("wal_mfw3_encrypted.wal", WalVersion::V3, true),
+const LEGACY_WALS: [(&str, bool); 3] = [
+    ("wal_mfw2_plain.wal", false),
+    ("wal_mfw3_plain.wal", false),
+    ("wal_mfw3_encrypted.wal", true),
 ];
 
 fn install_wal(bytes: &[u8], encrypted: bool) -> (TempDir, PathBuf, Option<Arc<KeyManager>>) {
@@ -98,7 +63,6 @@ fn install_wal(bytes: &[u8], encrypted: bool) -> (TempDir, PathBuf, Option<Arc<K
     let path = dir.path().join("golden.wal");
     std::fs::write(&path, bytes).expect("write wal");
     let key_manager = if encrypted {
-        // Der Dateischlüssel hängt an der persistierten WAL-UUID.
         std::fs::write(
             dir.path().join("golden.wal.uuid"),
             read_golden("wal_mfw3_encrypted.wal.uuid"),
@@ -108,89 +72,31 @@ fn install_wal(bytes: &[u8], encrypted: bool) -> (TempDir, PathBuf, Option<Arc<K
             KeyManager::try_new(PASSPHRASE, &SALT).expect("key manager"),
         ))
     } else {
-        // Git bewahrt 0600 nicht; der Leser verlangt es.
-        let key = dir.path().join(".wal_integrity_key");
-        std::fs::write(&key, read_golden("wal_integrity.key")).expect("write key");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600))
-                .expect("chmod key");
-        }
         None
     };
     (dir, path, key_manager)
 }
 
-async fn replay(
-    path: &Path,
-    km: Option<Arc<KeyManager>>,
-) -> Result<(Vec<(u64, WalOp)>, WalVersion)> {
-    // Nur lesend: `open` würde ältere Formate sofort als V3 umschreiben.
-    let wal = Wal::open_read_only(path, km).await?;
-    let (entries, version) = wal.replay_mmap().await?;
-    let ops: Vec<_> = entries.into_iter().map(|(s, e, _)| (s, e.op)).collect();
-    Ok((ops, version))
-}
-
-#[tokio::test]
-async fn format_golden_wal_replays() {
-    for (name, version, encrypted) in WALS {
-        let (_dir, path, km) = install_wal(&read_golden(name), encrypted);
-        let (ops, found) = replay(&path, km).await.expect(name);
-        assert_eq!(ops, expected_ops(), "{name}");
-        assert_eq!(found, version, "{name}");
-    }
-}
-
-#[tokio::test]
-async fn format_golden_wal_torn_tail_keeps_a_prefix() {
-    for (name, _, encrypted) in WALS {
-        let mut bytes = read_golden(name);
-        bytes.truncate(bytes.len() - 3);
-        let (_dir, path, km) = install_wal(&bytes, encrypted);
-        let (ops, _) = replay(&path, km).await.expect(name);
-        // Mindestens die erste Gruppe bleibt, die abgerissene nie vollständig.
-        assert!((2..4).contains(&ops.len()), "{name}: {}", ops.len());
-        assert_eq!(
-            Some(ops.as_slice()),
-            expected_ops().get(..ops.len()),
-            "{name}"
+#[test]
+fn format_golden_legacy_wal_fixtures_fail_stop_with_unsupported_version() {
+    for (name, encrypted) in LEGACY_WALS {
+        let (dir, path, km) = install_wal(&read_golden(name), encrypted);
+        let quarantine = dir.path().join("wal.quarantine");
+        let res = replay_segment_streaming(
+            &path,
+            &quarantine,
+            km.as_ref(),
+            WalTailPolicy::Quarantine,
+            DurabilityMode::Synced,
+            CommitSeq::from_wire(1),
+            [0u8; 16],
+            |_| Ok(()),
+        );
+        assert!(
+            matches!(res, Err(ContextraError::UnsupportedStoreVersion { .. })),
+            "D-92: legacy fixture {name} must fail-stop with UnsupportedStoreVersion, got {res:?}"
         );
     }
-}
-
-#[tokio::test]
-async fn format_golden_wal_mid_file_corruption_fails_closed() {
-    for (name, _, encrypted) in WALS {
-        let mut bytes = read_golden(name);
-        // Magic (4) + Längenfeld (4) + etwas Nutzlast des ersten Frames.
-        *bytes.get_mut(20).expect("offset") ^= 0xFF;
-        let (_dir, path, km) = install_wal(&bytes, encrypted);
-        assert!(replay(&path, km).await.is_err(), "{name}");
-    }
-}
-
-#[tokio::test]
-async fn format_golden_wal_mfw2_migrates_to_v3_on_open() {
-    let original = read_golden("wal_mfw2_plain.wal");
-    let (dir, path, km) = install_wal(&original, false);
-    drop(
-        Wal::open_with_key_manager(&path, km.clone())
-            .await
-            .expect("open v2"),
-    );
-    assert_eq!(
-        std::fs::read(&path).expect("read").get(..4),
-        Some(b"MFW3".as_slice())
-    );
-    assert_eq!(
-        std::fs::read(dir.path().join("golden.wal.v2.bak")).expect("backup"),
-        original
-    );
-    let (ops, version) = replay(&path, km).await.expect("replay migrated");
-    assert_eq!(ops, expected_ops());
-    assert_eq!(version, WalVersion::V3);
 }
 
 // ---------------------------------------------------------------- Manifest

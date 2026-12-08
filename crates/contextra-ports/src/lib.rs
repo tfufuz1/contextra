@@ -23,12 +23,11 @@ use std::pin::Pin;
 pub use contextra_types::{
     error, ids, model_fingerprint, refs, tenant_scope, types, witness, CatalogColId, ChunkSlot,
     CollectionName, CollectionRef, CommitSeq, ConfigFingerprint, ContextChunk, ContextWindow,
-    ContextraError, DocId, DocKey, EntityId, GenerationId,
-    ErasureId, FileId, FsClass, GateId, ModelFingerprint, OperatorRef, QueryRewriteOutput,
-    RequestContext, WalTailAmbiguousDetail,
-    RerankResult, ResourceBudget, ResourceTracker, Result, RetrievalStrategy, SagaRecord,
-    ScanMethod, ScoredEntry, Seq, StoreId, SubjectRef, TenantId, TenantRef, TenantScopeViolation,
-    TenantScoped, Timestamp, TokenBudget, TxId, WorkflowState, MAX_REF_LEN,
+    ContextraError, DocId, DocKey, EntityId, ErasureId, FileId, FsClass, GateId, GenerationId,
+    ModelFingerprint, OperatorRef, QueryRewriteOutput, RequestContext, RerankResult,
+    ResourceBudget, ResourceTracker, Result, RetrievalStrategy, SagaRecord, ScanMethod,
+    ScoredEntry, Seq, StoreId, SubjectRef, TenantId, TenantRef, TenantScopeViolation, TenantScoped,
+    Timestamp, TokenBudget, TxId, WalTailAmbiguousDetail, WorkflowState, MAX_REF_LEN,
 };
 
 /// Type alias for a pinned, heap-allocated `Future` that is `Send` and dyn-compatible.
@@ -39,10 +38,10 @@ pub type BoxStream<'a, T> = Pin<Box<dyn futures_util::stream::Stream<Item = T> +
 
 /// Checkpoint and snapshot traits.
 pub mod checkpoint;
-/// Synchroner Kernel-Port `CommitApplier` und `MFW5`-Vertragstypen (`V3`).
-pub mod commit_applier;
 /// Clock port trait and system time implementation.
 pub mod clock;
+/// Synchroner Kernel-Port `CommitApplier` und `MFW5`-Vertragstypen (`V3`).
+pub mod commit_applier;
 /// Trait conformance assertions and wiring verification matrix.
 pub mod conformance;
 /// Embedding provider and LLM generation traits.

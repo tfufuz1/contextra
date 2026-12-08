@@ -33,8 +33,10 @@ async fn failed_fsync_reports_unknown_then_poisoned_and_close_fails_closed() {
         "{first:?}"
     );
 
-    storage.put(TxId::new(2), b"b", b"2").await.expect("put");
-    let second = storage.commit(TxId::new(2)).await.expect_err("poisoned");
+    let second = match storage.put(TxId::new(2), b"b", b"2").await {
+        Err(err) => err,
+        Ok(()) => storage.commit(TxId::new(2)).await.expect_err("poisoned"),
+    };
     assert!(
         matches!(
             second,

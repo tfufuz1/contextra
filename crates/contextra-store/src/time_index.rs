@@ -115,9 +115,9 @@ impl TimeIndex {
             .map_err(|_| ContextraError::Serialization("TimeIndex count exceeds usize".into()))?;
         let expected = 5usize
             .checked_add(
-                count
-                    .checked_mul(16)
-                    .ok_or_else(|| ContextraError::Serialization("TimeIndex size overflow".into()))?,
+                count.checked_mul(16).ok_or_else(|| {
+                    ContextraError::Serialization("TimeIndex size overflow".into())
+                })?,
             )
             .ok_or_else(|| ContextraError::Serialization("TimeIndex total size overflow".into()))?;
         if data.len() != expected {

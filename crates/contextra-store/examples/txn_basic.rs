@@ -1,41 +1,30 @@
-//! Eigenständiges Beispiel zur isolierten Verwendung von `contextra_store::txn`.
+//! Eigenständiges Beispiel zur isolierten Verwendung von `contextra_store::txn` (`V3`, ohne SSI).
 //!
-//! Zeigt den vollständigen Transaktionslebenszyklus:
-//! 1. Snapshot-Registrierung (SnapshotRegistry)
-//! 2. Transaktionspufferung (TxBuffer)
-//! 3. ReadSet-Erfassung und SSI-Validierung (SequenceLogSsiValidator)
-//! 4. Commit und Sequenz-Fortschritt
+//! Zeigt:
+//! 1. Atomare Snapshot-Pin-Registrierung (`SnapshotRegistry::pin_current` / `gc_horizon`)
+//! 2. Sharded Transaktionspufferung (`TxBuffer`)
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use contextra_store::txn::{
-    IndexOp, ReadSet, SequenceLogSsiValidator, SnapshotRegistry, SsiValidator, TxBuffer,
-};
+use contextra_store::txn::{IndexOp, SnapshotRegistry, TxBuffer};
 use contextra_types::types::{DocId, TxId};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    println!("=== Contextra MVCC Standalone-Beispiel ===");
+    println!("=== Contextra MVCC V3 Standalone-Beispiel ===");
 
-    // 1. Initialisiere die Registry und den SSI-Validator
     let registry = Arc::new(SnapshotRegistry::new());
-    let ssi_validator = SequenceLogSsiValidator::new();
+    let visible = Arc::new(AtomicU64::new(10));
     let tx_buffer = TxBuffer::<String>::new();
 
-    // 2. Transaktion 1 startet bei Snapshot-Sequenz 10
     let tx1 = TxId::new(101);
-    let guard1 = registry.register(10);
+    let guard1 = registry.pin_current(&visible);
     println!(
-        "Tx1 registriert mit Snapshot seq={}, min_active_seq={:?}",
+        "Tx1 pinned bei visible_seq={}, gc_horizon={}",
         guard1.seq_no(),
-        registry.min_read_snapshot()
+        registry.gc_horizon(&visible)
     );
 
-    // 3. Tx1 liest 'account:A' und 'account:B'
-    let mut read_set_1 = ReadSet::new();
-    read_set_1.record_read(b"account:A", 10);
-    read_set_1.record_read(b"account:B", 10);
-
-    // Tx1 modifiziert 'account:A' im Staging-Puffer
     tx_buffer.begin(tx1);
     tx_buffer.stage(
         tx1,
@@ -45,28 +34,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
 
-    // 4. Parallele Transaktion 2 committet Änderung an 'account:B' bei Sequenz 15
-    let _tx2 = TxId::new(102);
-    ssi_validator.record_commit_key(b"account:B", 15);
-    println!("Tx2 hat Schlüssel 'account:B' bei Sequenz 15 committet.");
+    visible.store(15, Ordering::Release);
+    println!(
+        "Während guard1 aktiv ist bleibt gc_horizon={}",
+        registry.gc_horizon(&visible)
+    );
 
-    // 5. Tx1 versucht zu committen -> SSI-Validierung muss Write-Skew / Konflikt erkennen!
-    match ssi_validator.validate(tx1, &read_set_1) {
-        Ok(()) => {
-            println!("Tx1 Validierung erfolgreich (unerwartet).");
-        }
-        Err(e) => {
-            println!("Tx1 Konflikt erfolgreich erkannt (Serializable Snapshot Isolation): {e}");
-            tx_buffer.discard(tx1);
-            println!("Tx1 verworfen.");
-        }
-    }
+    let ops = tx_buffer.drain(tx1);
+    println!("Tx1 ge-draint: {} op(s)", ops.len());
 
-    // 6. Beende Snapshot von Tx1
     drop(guard1);
     println!(
-        "Guard freigegeben, min_read_snapshot={:?}",
-        registry.min_read_snapshot()
+        "Nach Drop des Guards steigt gc_horizon={}",
+        registry.gc_horizon(&visible)
     );
 
     println!("=== Beispiel erfolgreich beendet ===");

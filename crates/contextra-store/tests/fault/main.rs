@@ -12,31 +12,9 @@
 #![cfg(not(contextra_loom))]
 #![allow(dead_code, unused_imports)]
 
-mod append_failure_no_deadlock;
-#[cfg(feature = "test-hooks")]
-mod commit_cancel_after_handoff;
 mod commit_core_batch_rollback;
-mod commit_rollback_batch_scoped;
 mod disk_full_during_write;
 mod durability_outcome_typed;
-mod failed_commit_seq_gap_restart;
-mod fault_instance_isolation;
-mod flusher_poison_drain;
-mod fsync_timeout_rollback;
-#[cfg(feature = "test-hooks")]
-mod group_commit_fault_injection;
-mod group_commit_flush_race;
-#[cfg(feature = "test-hooks")]
-mod group_commit_follower_cancel;
-#[cfg(feature = "test-hooks")]
-mod group_commit_follower_timeout_chain;
-mod group_commit_overlapping_batch_rollback;
-mod group_commit_test;
-mod group_commit_timeout;
 mod t_apply_1_replay_over_budget;
 mod t_out_1_flusher_drop;
-mod wal_flusher_rollback;
-mod wal_hmac_rollback_race;
-mod wal_lifecycle_crash_point_matrix;
-mod wal_poison_causes;
-mod wal_torn_write_fault_injection;
+mod v3_actor_faults;

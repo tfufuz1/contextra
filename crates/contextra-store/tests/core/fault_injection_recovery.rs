@@ -28,7 +28,7 @@ async fn test_fault_injection_wal_tail_truncation_recovery() {
     }
 
     // 2. Corrupt WAL by truncating partial entry bytes at tail
-    let wal_file = path.join("wal.log");
+    let wal_file = path.join("wal_000001.wal");
     let data = fs::read(&wal_file).await.expect("read wal");
     assert!(data.len() > 20, "WAL file should contain entries");
     let truncated_data = &data[..data.len() - 15];
@@ -77,8 +77,8 @@ async fn test_fault_injection_wal_middle_bitflip_detected() {
         }
     }
 
-    // Flip a bit in the middle of wal.log
-    let wal_file = path.join("wal.log");
+    // Flip a bit in the middle of wal_000001.wal
+    let wal_file = path.join("wal_000001.wal");
     let mut data = fs::read(&wal_file).await.expect("read wal");
     let mid_offset = data.len() / 2;
     data[mid_offset] ^= 0xFF;

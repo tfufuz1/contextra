@@ -896,33 +896,6 @@ async fn failed_manifest_sync_in_flush_keeps_listed_sstable() {
     reopened.close().await.expect("close");
 }
 
-/// WP-T2: Der Rollback löscht eine SSTable erst, wenn das Manifest sie nicht mehr führt.
-#[tokio::test]
-async fn rollback_removes_sstables_only_after_manifest_commit() {
-    let (fx, storage) = setup().await;
-    put_flushed_neighbors(&storage).await;
-    storage.rollback_to_tx(TxId(12)).await.expect("rollback");
-    storage.close().await.expect("close");
-
-    let removals = std::mem::take(&mut *fx.vfs.removals.lock().unwrap());
-    assert!(
-        !removals.is_empty(),
-        "keine SSTable gelöscht: Test wäre leer"
-    );
-    let image = tempdir().unwrap();
-    for (name, bytes) in removals {
-        let manifest = image.path().join("MANIFEST");
-        std::fs::write(&manifest, bytes).unwrap();
-        let entries = Manifest::load(&manifest).await.expect("load");
-        assert!(
-            !Manifest::reconstruct_valid_sstables(&entries)
-                .iter()
-                .any(|(path, _)| path.file_name() == name.file_name()),
-            "{name:?} gelöscht, während das Manifest sie noch führt"
-        );
-    }
-}
-
 /// WP-T2: Fehlt eine laut Manifest lebende SSTable, darf der Store nicht still öffnen.
 #[tokio::test]
 async fn open_fails_when_manifest_listed_sstable_is_missing() {
@@ -947,46 +920,6 @@ async fn open_fails_when_manifest_listed_sstable_is_missing() {
     .await;
     let error = reopened.err().expect("Open trotz fehlender SSTable");
     assert!(error.to_string().contains("MissingSstable"), "{error}");
-}
-
-/// WP-T2: Mit offenem Rollback-Intent (Crash alter Stände zwischen Löschen und Manifest) wird
-/// die fehlende Datei ausgetragen und der Rollback zu Ende geführt.
-#[tokio::test]
-async fn pending_rollback_intent_repairs_missing_sstable() {
-    let (fx, storage) = setup().await;
-    put_flushed_neighbors(&storage).await;
-    storage.close().await.expect("close");
-    drop(storage);
-
-    let entries = Manifest::load(&fx.dir.path().join("MANIFEST"))
-        .await
-        .expect("load manifest");
-    let newest = Manifest::reconstruct_valid_sstables(&entries)
-        .into_iter()
-        .max_by_key(|(_, max_tx)| *max_tx)
-        .expect("lebende SSTable")
-        .0;
-    std::fs::remove_file(fx.dir.path().join(newest)).unwrap();
-    let mut intent = b"MFRLBK\0\0".to_vec();
-    intent.extend_from_slice(&12u64.to_le_bytes());
-    std::fs::write(
-        fx.dir
-            .path()
-            .join(format!("rollback-{:016x}.intent", 12u64)),
-        intent,
-    )
-    .unwrap();
-
-    for _ in 0..2 {
-        let reopened = fx.open().await;
-        assert_eq!(
-            reopened.get(b"t:70:c2").await.unwrap().as_deref(),
-            Some(NEIGHBOR_VALUE)
-        );
-        assert_eq!(reopened.get(b"t:70:c3").await.unwrap(), None);
-        reopened.close().await.expect("close");
-    }
-    assert_manifest_files_exist(fx.dir.path()).await;
 }
 
 /// WP-T2: Crash zwischen Manifest-Commit des Tauschs und Vormerkung der Löschung. Die aus

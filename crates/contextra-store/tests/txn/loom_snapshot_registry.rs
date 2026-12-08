@@ -11,12 +11,9 @@
 mod loom_tests {
     use contextra_store::txn::buffer::TxBufferConfig;
     use contextra_store::txn::types::{DocId, TenantId, TxId};
-    use contextra_store::txn::{
-        IndexOp, ReadSet, SequenceLog, SequenceLogSsiValidator, SnapshotRegistry, SsiValidator,
-        TxBuffer,
-    };
+    use contextra_store::txn::{IndexOp, SnapshotRegistry, TxBuffer};
     use contextra_sync::atomic::{AtomicBool, AtomicU64, Ordering};
-    use contextra_sync::{thread, Arc, RwLock};
+    use contextra_sync::{thread, Arc, Mutex};
 
     // Preemption-Bound explizit; `LOOM_MAX_PREEMPTIONS` übersteuert ihn.
     fn model(f: impl Fn() + Sync + Send + 'static) {
@@ -147,80 +144,6 @@ mod loom_tests {
         });
     }
 
-    // Write-Skew: von zwei überkreuz lesenden/schreibenden Transaktionen committet genau eine.
-    #[test]
-    fn test_loom_ssi_write_skew_exactly_one_commits() {
-        model(|| {
-            let ssi = SequenceLogSsiValidator::new();
-            let commit =
-                |ssi: SequenceLogSsiValidator, read: &'static [u8], write: &'static [u8], seq| {
-                    thread::spawn(move || {
-                        let mut set = ReadSet::new();
-                        set.record_read(read, 10);
-                        ssi.validate_and_record(TxId::new(seq), &set, [write], seq)
-                            .is_ok()
-                    })
-                };
-            let t1 = commit(ssi.clone(), b"a", b"b", 11);
-            let t2 = commit(ssi.clone(), b"b", b"a", 12);
-
-            let ok1 = t1.join().unwrap();
-            let ok2 = t2.join().unwrap();
-            assert!(ok1 ^ ok2, "ok1={ok1} ok2={ok2}");
-        });
-    }
-
-    // Wer die Veröffentlichung gesehen hat, darf den Konflikt nicht verpassen.
-    #[test]
-    fn test_loom_ssi_publish_vs_validate_no_missed_conflict() {
-        model(|| {
-            let ssi = SequenceLogSsiValidator::new();
-            let published = Arc::new(AtomicBool::new(false));
-            let writer = ssi.clone();
-            let flag = Arc::clone(&published);
-
-            let t1 = thread::spawn(move || {
-                writer.record_commit_keys_with_seq([(b"k".as_slice(), 11)]);
-                flag.store(true, Ordering::Release);
-            });
-            let mut set = ReadSet::new();
-            set.record_read(b"k", 10);
-            let seen = published.load(Ordering::Acquire);
-            let result = ssi.validate(TxId::new(1), &set);
-            if seen {
-                assert!(result.is_err());
-            }
-            t1.join().unwrap();
-            assert!(ssi.validate(TxId::new(1), &set).is_err());
-        });
-    }
-
-    // SequenceLog vergibt selbst keine Sequenzen; geprüft wird, dass unter dem
-    // Schreiblock vergebene Nummern vollständig und aufsteigend sichtbar sind.
-    #[test]
-    fn test_loom_sequence_log_concurrent_records_are_gapless_and_ordered() {
-        model(|| {
-            let log = Arc::new(RwLock::new((0u64, SequenceLog::new())));
-            let handles: Vec<_> = (1..=2u64)
-                .map(|doc| {
-                    let log = Arc::clone(&log);
-                    thread::spawn(move || {
-                        let mut guard = log.write();
-                        guard.0 += 1;
-                        let seq = guard.0;
-                        guard.1.record_insert(DocId::from(doc), seq);
-                    })
-                })
-                .collect();
-            for handle in handles {
-                handle.join().unwrap();
-            }
-            let guard = log.read();
-            let seqs: Vec<u64> = guard.1.changes_since(0).iter().map(|c| c.seq()).collect();
-            assert_eq!(seqs, vec![1, 2]);
-        });
-    }
-
     // TxBuffer: begin + stage + drain gegen reap_orphans; kein Deadlock, kein Byte-Drift.
     #[test]
     fn test_loom_tx_buffer_stage_drain_vs_reap_no_budget_drift() {
@@ -316,145 +239,6 @@ mod loom_tests {
         });
     }
 
-    fn read_of(key: &[u8], snapshot: u64) -> ReadSet {
-        let mut set = ReadSet::new();
-        set.record_read(key, snapshot);
-        set
-    }
-
-    // Rücknahme einer Registrierung lässt den älteren Commit desselben Schlüssels nie verschwinden.
-    #[test]
-    fn test_loom_registration_drop_vs_validate_keeps_older_conflict() {
-        model(|| {
-            let ssi = SequenceLogSsiValidator::new();
-            ssi.record_commit_keys_with_seq([(b"k".as_slice(), 7)]);
-            let registration = ssi
-                .validate_and_register(
-                    TxId::new(1),
-                    &ReadSet::new(),
-                    [(bytes::Bytes::from_static(b"k"), 12)],
-                )
-                .unwrap();
-            let reader = ssi.clone();
-            let t1 = thread::spawn(move || drop(registration));
-            let t2 = thread::spawn(move || {
-                assert!(reader.validate(TxId::new(2), &read_of(b"k", 6)).is_err());
-            });
-            t1.join().unwrap();
-            t2.join().unwrap();
-            assert!(ssi.validate(TxId::new(3), &read_of(b"k", 6)).is_err());
-            assert!(ssi.validate(TxId::new(3), &read_of(b"k", 7)).is_ok());
-        });
-    }
-
-    // Ein Prune parallel zu validate_and_register darf keinen veralteten Snapshot durchlassen.
-    #[test]
-    fn test_loom_validate_and_register_vs_prune_is_fail_closed() {
-        model(|| {
-            let ssi = SequenceLogSsiValidator::new();
-            ssi.record_commit_keys_with_seq([(b"k".as_slice(), 11)]);
-            let committer = ssi.clone();
-            let pruner = ssi.clone();
-            let t1 = thread::spawn(move || {
-                let result = committer.validate_and_register(
-                    TxId::new(1),
-                    &read_of(b"k", 10),
-                    [(bytes::Bytes::from_static(b"w"), 13)],
-                );
-                assert!(result.is_err());
-            });
-            let t2 = thread::spawn(move || {
-                pruner.prune_through(12);
-            });
-            t1.join().unwrap();
-            t2.join().unwrap();
-        });
-    }
-
-    // WP-1 (U-02): Nebenläufiges Coarsening bei kleinem Limit darf keinen Write-Skew durchlassen
-    // und muss das Register streng unter max_tracked_keys halten.
-    #[test]
-    fn test_loom_coarsening_validate_and_register_no_write_skew() {
-        model(|| {
-            let ssi = SequenceLogSsiValidator::new_with_bounds(4);
-            ssi.record_commit_keys_with_seq([(b"old_1".as_slice(), 1), (b"old_2".as_slice(), 2)]);
-
-            let ssi_a = ssi.clone();
-            let ssi_b = ssi.clone();
-
-            let t1 = thread::spawn(move || {
-                let reg = ssi_a.validate_and_register(
-                    TxId::new(11),
-                    &read_of(b"acc_a", 10),
-                    [(bytes::Bytes::from_static(b"acc_b"), 11)],
-                );
-                match reg {
-                    Ok(r) => {
-                        r.confirm();
-                        true
-                    }
-                    Err(_) => false,
-                }
-            });
-            let t2 = thread::spawn(move || {
-                let reg = ssi_b.validate_and_register(
-                    TxId::new(12),
-                    &read_of(b"acc_b", 10),
-                    [(bytes::Bytes::from_static(b"acc_a"), 12)],
-                );
-                match reg {
-                    Ok(r) => {
-                        r.confirm();
-                        true
-                    }
-                    Err(_) => false,
-                }
-            });
-
-            let ok1 = t1.join().unwrap();
-            let ok2 = t2.join().unwrap();
-            assert!(
-                ok1 ^ ok2,
-                "Write-Skew oder Doppelabbruch: ok1={ok1} ok2={ok2}"
-            );
-            assert!(
-                ssi.tracked_commit_keys() < 4,
-                "Register über Grenze: {}",
-                ssi.tracked_commit_keys()
-            );
-        });
-    }
-
-    // WP-1 (U-02): Coarsening älterer Einträge während validate_and_register + Abbruch ohne confirm()
-    // darf ältere Konflikte nicht verlieren und vergisst die abgebrochene Registrierung.
-    #[test]
-    fn test_loom_coarsening_unconfirmed_drop_keeps_older_conflict() {
-        model(|| {
-            let ssi = SequenceLogSsiValidator::new_with_bounds(4);
-            ssi.record_commit_keys_with_seq([(b"k_old".as_slice(), 2), (b"k_mid".as_slice(), 3)]);
-            let reg = ssi
-                .validate_and_register(
-                    TxId::new(10),
-                    &ReadSet::new(),
-                    [(bytes::Bytes::from_static(b"k_new"), 10)],
-                )
-                .unwrap();
-
-            let reader = ssi.clone();
-            let t1 = thread::spawn(move || drop(reg));
-            let t2 = thread::spawn(move || {
-                assert!(reader
-                    .validate(TxId::new(20), &read_of(b"k_old", 1))
-                    .is_err());
-            });
-
-            t1.join().unwrap();
-            t2.join().unwrap();
-            assert!(ssi.validate(TxId::new(21), &read_of(b"k_old", 1)).is_err());
-            assert!(ssi.validate(TxId::new(22), &read_of(b"k_new", 9)).is_ok());
-        });
-    }
-
     // L1 (`I-4`, `D-79`): `pin_current(&visible)` lädt `visible.load(Acquire)` innerhalb
     // von `active.lock()`; `gc_horizon(&visible)` berechnet `min(visible, active.min())`
     // unter demselben Lock, sodass `gc_horizon` niemals einen aktiven Pin überholt.
@@ -488,6 +272,85 @@ mod loom_tests {
             );
             drop(guard);
             assert_eq!(registry.gc_horizon(&visible), 2);
+        });
+    }
+
+    // L2 (`I-5`, `D-80`): Applier schreibt zuerst MemTable + externen CommitApplier-Zustand
+    // und veröffentlicht `visible_seq` danach mit Release; Reader mit Acquire darf nie
+    // `visible_seq == 2` beobachten, ohne dass beide Teilansichten schon aktualisiert sind.
+    #[test]
+    fn test_loom_l2_applier_publication_order_and_poison() {
+        model(|| {
+            let memtable_seq = Arc::new(AtomicU64::new(1));
+            let ext_applier_seq = Arc::new(AtomicU64::new(1));
+            let visible_seq = Arc::new(AtomicU64::new(1));
+            let poisoned = Arc::new(AtomicBool::new(false));
+
+            let m1 = Arc::clone(&memtable_seq);
+            let e1 = Arc::clone(&ext_applier_seq);
+            let v1 = Arc::clone(&visible_seq);
+            let p1 = Arc::clone(&poisoned);
+
+            let t_applier = thread::spawn(move || {
+                m1.store(2, Ordering::Release);
+                e1.store(2, Ordering::Release);
+                if !p1.load(Ordering::Acquire) {
+                    v1.store(2, Ordering::Release);
+                }
+            });
+
+            let m2 = Arc::clone(&memtable_seq);
+            let e2 = Arc::clone(&ext_applier_seq);
+            let v2 = Arc::clone(&visible_seq);
+            let t_reader = thread::spawn(move || {
+                let vis = v2.load(Ordering::Acquire);
+                let mem = m2.load(Ordering::Acquire);
+                let ext = e2.load(Ordering::Acquire);
+                assert!(
+                    mem >= vis && ext >= vis,
+                    "L2 (I-5): visible_seq ({vis}) overtook memtable ({mem}) or applier ({ext})"
+                );
+            });
+
+            t_applier.join().unwrap();
+            t_reader.join().unwrap();
+        });
+    }
+
+    // L3 (`I-6`, `D-80`): Abbruch des Aufrufers nach Einreihen bricht Anwendung und
+    // Publikation des Batches im Applier nicht ab.
+    #[test]
+    fn test_loom_l3_caller_cancel_does_not_abort_queued_apply() {
+        model(|| {
+            let queue = Arc::new(Mutex::new(Vec::<(u64, Arc<AtomicBool>)>::new()));
+            let caller_cancelled = Arc::new(AtomicBool::new(false));
+            let applied = Arc::new(AtomicU64::new(0));
+
+            let q1 = Arc::clone(&queue);
+            let c1 = Arc::clone(&caller_cancelled);
+            let t_caller = thread::spawn(move || {
+                {
+                    let mut g = q1.lock();
+                    g.push((7, Arc::clone(&c1)));
+                }
+                c1.store(true, Ordering::Release);
+            });
+
+            let q2 = Arc::clone(&queue);
+            let a2 = Arc::clone(&applied);
+            let t_actor = thread::spawn(move || {
+                let item = q2.lock().pop();
+                if let Some((seq, _cancel_flag)) = item {
+                    a2.store(seq, Ordering::Release);
+                }
+            });
+
+            t_caller.join().unwrap();
+            t_actor.join().unwrap();
+
+            if queue.lock().is_empty() {
+                assert_eq!(applied.load(Ordering::Acquire), 7);
+            }
         });
     }
 }

@@ -53,8 +53,8 @@ async fn test_chaos_dropped_write_error_propagation_and_recovery() {
     );
 
     // 2. Set active WAL file permissions to read-only (0o444)
-    // and replace open file description for `wal.log` with a read-only descriptor.
-    let wal_path = db_path.join("wal.log");
+    // and replace open file description for `wal_000001.wal` with a read-only descriptor.
+    let wal_path = db_path.join("wal_000001.wal");
     std::fs::set_permissions(&wal_path, Permissions::from_mode(0o444)).unwrap();
 
     // Find open file descriptors pointing to wal_path in /proc/self/fd and replace them with O_RDONLY
@@ -99,7 +99,14 @@ async fn test_chaos_dropped_write_error_propagation_and_recovery() {
             );
         }
         Err(ContextraError::DurabilityOutcomeUnknown { cause, .. }) => {
-            assert_eq!(*cause, contextra_types::PoisonCauseKind::WriteFailed);
+            assert!(
+                matches!(
+                    cause,
+                    contextra_types::PoisonCauseKind::WriteFailed
+                        | contextra_types::PoisonCauseKind::FsyncFailed
+                ),
+                "unexpected poison cause: {cause:?}"
+            );
         }
         Err(other) => {
             panic!(
@@ -139,11 +146,11 @@ async fn test_chaos_dropped_write_error_propagation_and_recovery() {
     );
 
     // R-4: das vergiftete Handle erholt sich nie; erst ein Reopen darf weiterschreiben.
-    storage.put(tx2, b"key2", b"val2").await.unwrap();
-    assert!(
-        storage.commit(tx2).await.is_err(),
-        "poisoned handle must stay poisoned"
-    );
+    let poison_res = match storage.put(tx2, b"key2", b"val2").await {
+        Err(e) => Err(e),
+        Ok(()) => storage.commit(tx2).await,
+    };
+    assert!(poison_res.is_err(), "poisoned handle must stay poisoned");
     let _ = storage.close().await;
     drop(storage);
     let storage = LsmStorage::new(config).await.unwrap();

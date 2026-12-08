@@ -126,7 +126,9 @@ fn encode_v2_entry(entry: &ManifestEntry, out: &mut Vec<u8>) -> Result<()> {
         } => {
             out.push(8);
             out.extend_from_slice(&applied_seq.as_u64().to_le_bytes());
-            out.extend_from_slice(&checked_u32_len(sst_files.len(), "fused sst count")?.to_le_bytes());
+            out.extend_from_slice(
+                &checked_u32_len(sst_files.len(), "fused sst count")?.to_le_bytes(),
+            );
             for path in sst_files {
                 encode_name(path, out)?;
             }
@@ -289,16 +291,18 @@ fn decode_v2_entry(data: &[u8], pos: &mut usize) -> Result<ManifestEntry> {
         7 => {
             let min_replay_seg_id = take_u32(data, pos)?;
             let min_replay_offset = take_u64(data, pos)?;
-            let anchor_tag: [u8; 16] = take(data, pos, 16)?
-                .try_into()
-                .map_err(|_| ContextraError::Serialization("Invalid WalCheckpointV5 anchor_tag".into()))?;
+            let anchor_tag: [u8; 16] = take(data, pos, 16)?.try_into().map_err(|_| {
+                ContextraError::Serialization("Invalid WalCheckpointV5 anchor_tag".into())
+            })?;
             let retired_hwm_seq = contextra_types::CommitSeq::from_wire(take_u64(data, pos)?);
-            Ok(ManifestEntry::WalCheckpointV5(crate::wal::mfw5::WalCheckpoint {
-                min_replay_seg_id,
-                min_replay_offset,
-                anchor_tag,
-                retired_hwm_seq,
-            }))
+            Ok(ManifestEntry::WalCheckpointV5(
+                crate::wal::mfw5::WalCheckpoint {
+                    min_replay_seg_id,
+                    min_replay_offset,
+                    anchor_tag,
+                    retired_hwm_seq,
+                },
+            ))
         }
         8 => {
             let applied_seq = contextra_types::CommitSeq::from_wire(take_u64(data, pos)?);

@@ -58,16 +58,16 @@ impl ReferenceModel {
         }
     }
 
+    // V3 (`MFW5`, `I-1`, `I-WAL-1`): Jeder non-empty Commit erhält genau eine gemeinsame `CommitSeq`.
     fn commit(&mut self, tx_id: u64, starting_seq: u64) -> u64 {
         let mut curr_seq = starting_seq;
         if let Some(ops) = self.active_txs.remove(&tx_id) {
             if !ops.is_empty() {
+                curr_seq += 1;
                 for (key, val) in ops {
-                    curr_seq += 1;
                     let versions = self.committed.entry(key).or_default();
                     versions.push((curr_seq, val));
                 }
-                curr_seq += 1;
             }
         }
         curr_seq

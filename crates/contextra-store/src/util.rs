@@ -7,6 +7,7 @@
 //! Utility functions for storage engine operations.
 
 use contextra_types::{ContextraError, Result};
+#[cfg(not(contextra_loom))]
 use std::path::Path;
 
 #[cfg(not(contextra_loom))]

@@ -492,7 +492,10 @@ impl Manifest {
                 | ManifestEntry::WalCheckpointV5(_) => {}
                 ManifestEntry::FusedFlush { sst_files, .. } => {
                     for p in sst_files {
-                        let key = p.file_name().map(PathBuf::from).unwrap_or_else(|| p.clone());
+                        let key = p
+                            .file_name()
+                            .map(PathBuf::from)
+                            .unwrap_or_else(|| p.clone());
                         valid_map.entry(key).or_insert_with(|| {
                             let r = next_rank;
                             next_rank += 1;

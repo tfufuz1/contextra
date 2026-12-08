@@ -42,7 +42,7 @@ async fn test_flush_ordering_wal_deleted_after_sstable() -> Result<()> {
         .filter(|e| {
             let n = e.file_name();
             let s = n.to_string_lossy();
-            s.starts_with("wal") && s.ends_with(".log")
+            s.starts_with("wal") && (s.ends_with(".wal") || s.ends_with(".log"))
         })
         .collect();
     assert!(!wals_before.is_empty(), "WAL must exist before flush");

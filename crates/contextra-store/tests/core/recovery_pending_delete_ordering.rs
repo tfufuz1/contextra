@@ -38,8 +38,11 @@ impl Vfs for BlockWalUnlinkVfs {
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
             let is_wal = name == "wal.log"
                 || name == "wal.log.uuid"
-                || (name.starts_with("wal-")
-                    && (name.ends_with(".log") || name.ends_with(".log.uuid")));
+                || (name.starts_with("wal")
+                    && (name.ends_with(".wal")
+                        || name.ends_with(".wal.uuid")
+                        || name.ends_with(".log")
+                        || name.ends_with(".log.uuid")));
             if is_wal {
                 return Err(ContextraError::Io(std::io::Error::other(
                     "simulated kill before WAL unlink",
@@ -125,7 +128,7 @@ async fn open_succeeds_when_old_wal_is_in_pending_delete_list() {
         .filter(|e| {
             let name = e.file_name();
             let s = name.to_string_lossy();
-            s.starts_with("wal-") && s.ends_with(".log")
+            s.starts_with("wal") && (s.ends_with(".wal") || s.ends_with(".log"))
         })
         .count();
     assert!(
@@ -186,7 +189,11 @@ impl StartupCleanupFaultVfs {
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
         name == "wal.log"
             || name == "wal.log.uuid"
-            || (name.starts_with("wal-") && (name.ends_with(".log") || name.ends_with(".log.uuid")))
+            || (name.starts_with("wal")
+                && (name.ends_with(".wal")
+                    || name.ends_with(".wal.uuid")
+                    || name.ends_with(".log")
+                    || name.ends_with(".log.uuid")))
     }
 }
 

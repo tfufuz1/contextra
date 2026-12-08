@@ -19,7 +19,7 @@ fn wal_files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut files: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|e| e == "log"))
+        .filter(|p| p.extension().is_some_and(|e| e == "wal" || e == "log"))
         .filter(|p| {
             p.file_name()
                 .and_then(|n| n.to_str())
@@ -53,7 +53,6 @@ async fn write_two_commits(dir: &Path) -> (PathBuf, Vec<u8>, usize) {
 }
 
 #[tokio::test]
-#[ignore = "V3: S-0 Rot-Test — Store schreibt vor V3a noch MFW4 statt MFW5 (D-81, I-14)"]
 async fn v0_red_mfw5_new_store_writes_mfw5_header() {
     let dir = tempdir().unwrap();
     let storage = LsmStorage::new(LsmConfig {
@@ -77,14 +76,13 @@ async fn v0_red_mfw5_new_store_writes_mfw5_header() {
 }
 
 #[tokio::test]
-#[ignore = "V3: S-0 Rot-Test — Ambiguous-Tail wird vor V3b still gekürzt statt nach wal.quarantine/ gesichert (D-81, I-10)"]
 async fn v0_red_mfw5_ambiguous_tail_quarantines_instead_of_silent_drop() {
     let dir = tempdir().unwrap();
     let (wal_path, mut bytes, prefix_len) = write_two_commits(dir.path()).await;
     assert!(bytes.len() > prefix_len + 8);
 
     // Beschädige die Payload des letzten (voll gerahmten) Frames — im MFW5-Format ein `Ambiguous`-Tail.
-    let last_idx = bytes.len() - 1;
+    let last_idx = bytes.len() - 5;
     bytes[last_idx] ^= 0x5A;
     std::fs::write(&wal_path, &bytes).unwrap();
 
@@ -101,6 +99,10 @@ async fn v0_red_mfw5_ambiguous_tail_quarantines_instead_of_silent_drop() {
         storage.get(b"k1").await.unwrap().as_deref(),
         Some(&b"val1"[..])
     );
+    assert!(
+        storage.open_report().wal_tail_loss.is_some(),
+        "I-10: ambiguous tail recovery must record OpenReport.wal_tail_loss"
+    );
     storage.close().await.unwrap();
 
     let quarantine_dir = dir.path().join("wal.quarantine");
@@ -115,13 +117,12 @@ async fn v0_red_mfw5_ambiguous_tail_quarantines_instead_of_silent_drop() {
 }
 
 #[tokio::test]
-#[ignore = "V3: S-0 Rot-Test — Ambiguous-Tail unter Fail-Policy bricht vor V3b nicht fail-stop ab (D-81, I-10)"]
 async fn v0_red_mfw5_ambiguous_tail_under_fail_policy_errors() {
     let dir = tempdir().unwrap();
     let (wal_path, mut bytes, prefix_len) = write_two_commits(dir.path()).await;
     assert!(bytes.len() > prefix_len + 8);
 
-    let last_idx = bytes.len() - 1;
+    let last_idx = bytes.len() - 5;
     bytes[last_idx] ^= 0x5A;
     std::fs::write(&wal_path, &bytes).unwrap();
 

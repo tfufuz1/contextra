@@ -1377,6 +1377,7 @@ impl ErasureKernel for StoreErasureKernel {
             let blockers = {
                 let clk = self.clock.read();
                 scan_and_prune_quarantine(
+                    &deps.io,
                     &deps.data_dir,
                     deps.quarantine_retention,
                     clk.as_ref(),
@@ -1743,6 +1744,7 @@ impl StoreErasureKernel {
         let deps = self.deps_ref()?;
         let clk = self.clock.read();
         let blockers = scan_and_prune_quarantine(
+            &deps.io,
             &deps.data_dir,
             deps.quarantine_retention,
             clk.as_ref(),
@@ -1756,27 +1758,33 @@ impl StoreErasureKernel {
         let deps = self.deps_ref()?;
         let mut removed = 0usize;
         let mut seen = self.quarantine_first_seen.lock();
+        let vfs = deps.io.vfs();
         for sub in ["quarantine", "wal.quarantine"] {
             let dir = deps.data_dir.join(sub);
-            let rd = match std::fs::read_dir(&dir) {
-                Ok(rd) => rd,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            let names = match vfs.list_dir(&dir) {
+                Ok(n) => n,
+                Err(contextra_types::ContextraError::NotFound(_)) => continue,
+                Err(contextra_types::ContextraError::Io(e))
+                    if e.kind() == std::io::ErrorKind::NotFound =>
+                {
+                    continue
+                }
                 Err(e) => return Err(ErasureError::Io(e.to_string())),
             };
-            for entry in rd {
-                let entry = entry.map_err(|e| ErasureError::Io(e.to_string()))?;
-                let path = entry.path();
-                if path.is_file() {
-                    if let Err(e) = std::fs::remove_file(&path) {
-                        if e.kind() != std::io::ErrorKind::NotFound {
-                            return Err(ErasureError::Io(e.to_string()));
-                        }
+            for name in names {
+                let path = dir.join(&name);
+                match vfs.remove_file(&path) {
+                    Ok(()) => {
+                        seen.remove(&path);
+                        removed += 1;
                     }
-                    seen.remove(&path);
-                    removed += 1;
+                    Err(contextra_types::ContextraError::NotFound(_)) => {}
+                    Err(contextra_types::ContextraError::Io(e))
+                        if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(ErasureError::Io(e.to_string())),
                 }
             }
-            if let Err(e) = contextra_sys::sync_dir(&dir) {
+            if let Err(e) = vfs.sync_dir(&dir) {
                 tracing::warn!("sync_dir after discard_quarantine failed: {e}");
             }
         }
@@ -1785,6 +1793,7 @@ impl StoreErasureKernel {
 }
 
 fn scan_and_prune_quarantine(
+    io: &crate::io_seam::StoreIo,
     data_dir: &Path,
     retention: std::time::Duration,
     clock: &dyn contextra_ports::Clock,
@@ -1794,35 +1803,29 @@ fn scan_and_prune_quarantine(
     let retention_ns = u64::try_from(retention.as_nanos()).unwrap_or(u64::MAX);
     let mut blockers = Vec::new();
     let mut seen = seen_map.lock();
+    let vfs = io.vfs();
 
     for sub in ["quarantine", "wal.quarantine"] {
         let dir = data_dir.join(sub);
-        let rd = match std::fs::read_dir(&dir) {
-            Ok(rd) => rd,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+        let names = match vfs.list_dir(&dir) {
+            Ok(n) => n,
+            Err(contextra_types::ContextraError::NotFound(_)) => continue,
+            Err(contextra_types::ContextraError::Io(e))
+                if e.kind() == std::io::ErrorKind::NotFound =>
+            {
+                continue
+            }
             Err(e) => return Err(ErasureError::Io(e.to_string())),
         };
-        for entry in rd {
-            let entry = entry.map_err(|e| ErasureError::Io(e.to_string()))?;
-            let path = entry.path();
-            if !path.is_file() {
-                continue;
-            }
-            let mtime_ns = entry
-                .metadata()
-                .ok()
-                .and_then(|m| m.modified().ok())
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .and_then(|d| u64::try_from(d.as_nanos()).ok());
-            let observed_since = match mtime_ns {
-                Some(m) if now_ns >= m => m,
-                _ => *seen.entry(path.clone()).or_insert(now_ns),
-            };
+        for name in names {
+            let path = dir.join(&name);
+            let observed_since = *seen.entry(path.clone()).or_insert(now_ns);
             if now_ns.saturating_sub(observed_since) >= retention_ns {
-                if let Err(e) = std::fs::remove_file(&path) {
-                    if e.kind() != std::io::ErrorKind::NotFound {
-                        return Err(ErasureError::Io(e.to_string()));
-                    }
+                match vfs.remove_file(&path) {
+                    Ok(()) | Err(contextra_types::ContextraError::NotFound(_)) => {}
+                    Err(contextra_types::ContextraError::Io(e))
+                        if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(ErasureError::Io(e.to_string())),
                 }
                 seen.remove(&path);
             } else {

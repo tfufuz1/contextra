@@ -674,7 +674,11 @@ pub fn check_d94_seq_rules(root: &Path, crates: &[Krate]) -> (Vec<String>, Vec<S
         let mut files = Vec::new();
         collect_rs_files(&krate.dir.join("src"), &mut files);
         for file in files {
-            let rel = file.strip_prefix(root).unwrap_or(&file).display().to_string();
+            let rel = file
+                .strip_prefix(root)
+                .unwrap_or(&file)
+                .display()
+                .to_string();
             if rel.contains("/tests/") || rel.ends_with("_tests.rs") || rel.ends_with("/tests.rs") {
                 continue;
             }
@@ -693,7 +697,9 @@ pub fn check_d94_seq_rules(root: &Path, crates: &[Krate]) -> (Vec<String>, Vec<S
             // Teil 1: CommitSeq::from_wire Allowlist
             if !is_wire_decoder {
                 for (idx, line) in stripped.lines().enumerate() {
-                    if line.contains("CommitSeq::from_wire") || line.contains("from_wire(") && line.contains("CommitSeq") {
+                    if line.contains("CommitSeq::from_wire")
+                        || line.contains("from_wire(") && line.contains("CommitSeq")
+                    {
                         part1_violations.push(format!(
                             "{rel}:{}: CommitSeq::from_wire außerhalb WAL/Manifest/vis_table.rs",
                             idx + 1
@@ -758,7 +764,11 @@ pub fn check_d93_expect_reasons(root: &Path, crates: &[Krate]) -> Vec<String> {
             let Ok(raw_text) = fs::read_to_string(&file) else {
                 continue;
             };
-            let rel = file.strip_prefix(root).unwrap_or(&file).display().to_string();
+            let rel = file
+                .strip_prefix(root)
+                .unwrap_or(&file)
+                .display()
+                .to_string();
             for (idx, line) in raw_text.lines().enumerate() {
                 let trimmed = line.trim();
                 if !trimmed.contains("expect(") {
@@ -995,8 +1005,11 @@ may_depend_on = []
         let root = std::env::temp_dir().join(format!("arch-d93-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("crates/c1/src")).map_err(|e| e.to_string())?;
-        fs::write(root.join("crates/c1/Cargo.toml"), "[package]\nname = \"c1\"\n")
-            .map_err(|e| e.to_string())?;
+        fs::write(
+            root.join("crates/c1/Cargo.toml"),
+            "[package]\nname = \"c1\"\n",
+        )
+        .map_err(|e| e.to_string())?;
         fs::write(
             root.join("crates/c1/src/lib.rs"),
             concat!(
@@ -1019,8 +1032,11 @@ may_depend_on = []
         let root = std::env::temp_dir().join(format!("arch-d94-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("crates/c1/src/wal")).map_err(|e| e.to_string())?;
-        fs::write(root.join("crates/c1/Cargo.toml"), "[package]\nname = \"c1\"\n")
-            .map_err(|e| e.to_string())?;
+        fs::write(
+            root.join("crates/c1/Cargo.toml"),
+            "[package]\nname = \"c1\"\n",
+        )
+        .map_err(|e| e.to_string())?;
         fs::write(
             root.join("crates/c1/src/lib.rs"),
             "fn f() -> CommitSeq { let _ = u64::MAX; CommitSeq::from_wire(1) }\n",
@@ -1039,8 +1055,16 @@ may_depend_on = []
         let crates = load_crates(&root)?;
         let (p1, p2) = check_d94_seq_rules(&root, &crates);
         let _ = fs::remove_dir_all(&root);
-        assert_eq!(p1.len(), 1, "expected 1 part1 violation in lib.rs, got {p1:?}");
-        assert_eq!(p2.len(), 1, "expected 1 part2 violation in lib.rs, got {p2:?}");
+        assert_eq!(
+            p1.len(),
+            1,
+            "expected 1 part1 violation in lib.rs, got {p1:?}"
+        );
+        assert_eq!(
+            p2.len(),
+            1,
+            "expected 1 part2 violation in lib.rs, got {p2:?}"
+        );
         Ok(())
     }
 }

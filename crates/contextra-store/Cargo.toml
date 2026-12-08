@@ -19,7 +19,6 @@ test-hooks = []
 memory-only-storage = []
 fault-injection = []
 docid-128 = ["contextra-types/docid-128"]
-encryption-at-rest = []
 legacy-wal-key = []
 
 [target.'cfg(contextra_loom)'.dependencies]
@@ -65,11 +64,6 @@ path = "tests/core/main.rs"
 name = "fault"
 path = "tests/fault/main.rs"
 required-features = ["fault-injection"]
-
-[[test]]
-name = "legacy"
-path = "tests/legacy/main.rs"
-required-features = ["legacy-wal-key", "test-hooks"]
 
 [[test]]
 name = "differential"

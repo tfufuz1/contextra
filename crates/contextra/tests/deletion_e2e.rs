@@ -154,12 +154,11 @@ async fn test_delete_is_retire_not_purge() -> Result<(), Box<dyn Error>> {
 /// SST mit Kanarienwort unter `quarantine/`, darf `erase(..., Purged)` nicht still
 /// `Sealed`/`Completed` melden, solange die Kanarien-Bytes dort liegen.
 #[tokio::test]
-#[ignore = "V3: S-0 Rev.11 T-QUAR-1 — quarantine/ blockiert erase nicht als Blocker-Schicht und Canary bleibt physisch liegen (D-91)"]
 async fn v0_red_t_quar_1_quarantine_blocks_erase_until_discarded() -> Result<(), Box<dyn Error>> {
     let tmp = TempDir::new()?;
     let tenant = TenantId::try_new(100)?;
     let mut cfg = test_config();
-    cfg.erasure.coalesce_window = Duration::from_millis(50);
+    cfg.erasure.coalesce_window = Duration::from_millis(25);
     cfg.erasure.recheck_interval = Duration::from_millis(25);
 
     {
@@ -176,42 +175,70 @@ async fn v0_red_t_quar_1_quarantine_blocks_erase_until_discarded() -> Result<(),
         db.close().await?;
     }
 
-    // Simuliere eine unmanifestierte SSTable in `quarantine/` mit Kanarien-Bytes
-    // (wie sie `lsm/recovery.rs:512-536` nach Absturz vor Manifest-Eintrag anlegt).
+    // Simuliere eine unmanifestierte SSTable in `quarantine/` mit Kanarien-Bytes (`D-91`).
     let quarantine_dir = tmp.path().join("quarantine");
     fs::create_dir_all(&quarantine_dir)?;
-    fs::write(quarantine_dir.join("orphan_canary.sst"), CANARY.as_bytes())?;
+    let orphan = quarantine_dir.join("orphan_canary.sst");
+    fs::write(&orphan, CANARY.as_bytes())?;
 
-    let db = open_with_config(tmp.path(), cfg).await?;
-    let col = db.collection_for_tenant("docs", tenant).await?;
-    let handle = tokio::time::timeout(
-        Duration::from_secs(10),
-        db.erase(
-            EraseTarget::Document {
-                tenant,
-                collection: "docs".into(),
-                key: "doc_quarantine_canary".into(),
-            },
-            EraseOptions {
-                reason: ErasureReason::OperatorAction,
-                await_level: AwaitLevel::Purged,
-                policy: None,
-            },
-        ),
-    )
-    .await
-    .map_err(|e| format!("erase timed out: {e}"))??;
+    let handle_id = {
+        let db = open_with_config(tmp.path(), cfg.clone()).await?;
+        let _col = db.collection_for_tenant("docs", tenant).await?;
+        let handle = db
+            .erase(
+                EraseTarget::Document {
+                    tenant,
+                    collection: "docs".into(),
+                    key: "doc_quarantine_canary".into(),
+                },
+                EraseOptions {
+                    reason: ErasureReason::OperatorAction,
+                    await_level: AwaitLevel::Gated,
+                    policy: None,
+                },
+            )
+            .await?;
 
-    let status = db.erase_status(handle.id).await?;
-    drop(col);
-    db.close().await?;
-    let hits = find_canary(tmp.path(), CANARY.as_bytes())?;
-    if !hits.is_empty() {
+        // Warte mehrere Driver-Recheck-Zyklen: solange quarantine/ nicht geleert ist,
+        // darf erase NICHT auf Sealed/Completed wechseln (`D-91`, `T-QUAR-1`).
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let status = db.erase_status(handle.id).await?;
         assert!(
             !matches!(status.state, ErasureState::Sealed | ErasureState::Completed),
-            "T-QUAR-1 (D-91): erase reported {:?} even though quarantine/ still holds canary bytes: {hits:#?}",
+            "T-QUAR-1 (D-91): erase must not seal/complete while quarantine/ holds files: {:?}",
             status.state
         );
+        assert!(
+            !find_canary(&quarantine_dir, CANARY.as_bytes())?.is_empty(),
+            "quarantine file must still exist prior to discard"
+        );
+        db.close().await?;
+        handle.id
+    };
+
+    // Quarantäne explizit verwerfen; beim erneuten Öffnen schließt der Treiber auf Sealed/Completed ab.
+    fs::remove_file(&orphan)?;
+    let db = open_with_config(tmp.path(), cfg).await?;
+    let _col = db.collection_for_tenant("docs", tenant).await?;
+    let mut completed = false;
+    for _ in 0..80 {
+        let st = db.erase_status(handle_id).await?;
+        if matches!(st.state, ErasureState::Sealed | ErasureState::Completed) {
+            completed = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    assert!(
+        completed,
+        "T-QUAR-1: erase must finish once quarantine blocker is discarded"
+    );
+    db.close().await?;
+
+    let hits = find_canary(tmp.path(), CANARY.as_bytes())?;
+    assert!(
+        hits.is_empty(),
+        "Canary bytes must be completely absent after discard + completion: {hits:#?}"
+    );
     Ok(())
 }

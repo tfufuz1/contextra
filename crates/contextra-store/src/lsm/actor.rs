@@ -28,7 +28,6 @@ use contextra_types::{
     GenerationId, ModelMismatchDetail, PoisonCauseKind, Result, TenantId, TOMBSTONE_BIT,
 };
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
@@ -172,9 +171,10 @@ impl Mfw5PipelineHandle {
         tokio::spawn(run_applier_task(apply_rx, applier_task_ctx));
 
         // Starte WAL-Writer-Aktor (einziger Schreiber für WAL, CommitSeq, ChunkSlot, FCW, Katalog, FP).
-        let next_seq = init.initial_seq.next().ok_or_else(|| {
-            ContextraError::InvalidSequenceNumber(init.initial_seq.as_u64())
-        })?;
+        let next_seq = init
+            .initial_seq
+            .next()
+            .ok_or_else(|| ContextraError::InvalidSequenceNumber(init.initial_seq.as_u64()))?;
         let mut next_col_ids: BTreeMap<TenantId, u32> = BTreeMap::new();
         for (&(tenant, _), &col) in &init.initial_catalog {
             let entry = next_col_ids.entry(tenant).or_insert(1);
@@ -275,13 +275,21 @@ impl Mfw5PipelineHandle {
     /// Setzt/entfernt `ReadOnlyDegraded` (z. B. nach ENOSPC bei Flush/Compaction, `I-8`, `R-10`).
     pub async fn set_read_only_degraded(&self, degraded: bool) {
         self.read_only_degraded.store(degraded, Ordering::Release);
-        let _ = self.tx.send(WriterCmd::SetReadOnlyDegraded { degraded }).await;
+        let _ = self
+            .tx
+            .send(WriterCmd::SetReadOnlyDegraded { degraded })
+            .await;
     }
 
     /// Beendet WAL-Writer und Applier geordnet und wartet deren Drain ab.
     pub async fn shutdown(&self) -> Result<()> {
         let (reply_tx, reply_rx) = oneshot::channel();
-        if self.tx.send(WriterCmd::Shutdown { reply: reply_tx }).await.is_err() {
+        if self
+            .tx
+            .send(WriterCmd::Shutdown { reply: reply_tx })
+            .await
+            .is_err()
+        {
             return Ok(());
         }
         match reply_rx.await {
@@ -416,10 +424,7 @@ impl WalWriterActorCtx {
     /// Validiert & übersetzt einen `CommitRequest` VOR Eintritt in den Schreibpuffer (`D-89`, `D-90`, `D-97`).
     ///
     /// Bei Rückgabe von `Err(e)` darf garantiert nichts geschrieben worden sein (`Rejected(e)`).
-    fn admit_request(
-        &mut self,
-        req: CommitRequest,
-    ) -> Result<(DurableBatch, BudgetReservation)> {
+    fn admit_request(&mut self, req: CommitRequest) -> Result<(DurableBatch, BudgetReservation)> {
         if self.is_poisoned() {
             return Err(ContextraError::Poisoned {
                 cause: decode_poison_code(self.poisoned_code.load(Ordering::Acquire)),
@@ -457,15 +462,19 @@ impl WalWriterActorCtx {
                 fingerprint_bytes,
             } => {
                 if dim == 0 {
-                    return Err(ContextraError::invalid_input("embedding dimension must be > 0"));
+                    return Err(ContextraError::invalid_input(
+                        "embedding dimension must be > 0",
+                    ));
                 }
                 if let Some((stored_dim, stored_fp)) = self.fingerprints.get(&(tenant, col)) {
                     if *stored_dim != dim || *stored_fp != fingerprint_bytes {
-                        return Err(ContextraError::ModelMismatch(Box::new(ModelMismatchDetail {
-                            collection: format!("t:{}:c:{}", tenant.as_u64(), col.as_u32()),
-                            stored: format!("dim={stored_dim},len={}", stored_fp.len()),
-                            offered: format!("dim={dim},len={}", fingerprint_bytes.len()),
-                        })));
+                        return Err(ContextraError::ModelMismatch(Box::new(
+                            ModelMismatchDetail {
+                                collection: format!("t:{}:c:{}", tenant.as_u64(), col.as_u32()),
+                                stored: format!("dim={stored_dim},len={}", stored_fp.len()),
+                                offered: format!("dim={dim},len={}", fingerprint_bytes.len()),
+                            },
+                        )));
                     }
                     // Idempotent identischer Fingerprint: keine erneute Mutation nötig.
                 } else {
@@ -481,8 +490,10 @@ impl WalWriterActorCtx {
                 }
             }
             CommitRequest::SubmitBatch { ops } => {
-                let mut staged_manifest_updates: Vec<((TenantId, CatalogColId, DocKey), Option<u64>)> =
-                    Vec::new();
+                let mut staged_manifest_updates: Vec<(
+                    (TenantId, CatalogColId, DocKey),
+                    Option<u64>,
+                )> = Vec::new();
                 for op in ops {
                     match op {
                         StagedOp::PutChunk {
@@ -560,7 +571,9 @@ impl WalWriterActorCtx {
                             concrete_ops.push(WalOp::KvPut { key, value });
                         }
                         StagedOp::KvDelete { key } => {
-                            if let Some((tenant, col, doc_key)) = crate::record::decode_manifest_key(&key) {
+                            if let Some((tenant, col, doc_key)) =
+                                crate::record::decode_manifest_key(&key)
+                            {
                                 staged_manifest_updates.push(((tenant, col, doc_key), None));
                             }
                             concrete_ops.push(WalOp::KvDelete { key });
@@ -583,9 +596,9 @@ impl WalWriterActorCtx {
         }
 
         let commit_seq = self.next_seq;
-        self.next_seq = commit_seq.next().ok_or_else(|| {
-            ContextraError::InvalidSequenceNumber(commit_seq.as_u64())
-        })?;
+        self.next_seq = commit_seq
+            .next()
+            .ok_or_else(|| ContextraError::InvalidSequenceNumber(commit_seq.as_u64()))?;
         let now_ms = self.clock.now_unix_nanos() / 1_000_000;
         let commit_unix_ms = now_ms.max(self.last_unix_ms);
         self.last_unix_ms = commit_unix_ms;
@@ -654,9 +667,7 @@ fn estimate_request_bytes(req: &CommitRequest) -> u64 {
                         manifest_bytes,
                         ..
                     } => 64 + doc_key.as_bytes().len() as u64 + manifest_bytes.len() as u64,
-                    StagedOp::KvPut { key, value } => {
-                        48 + key.len() as u64 + value.len() as u64
-                    }
+                    StagedOp::KvPut { key, value } => 48 + key.len() as u64 + value.len() as u64,
                     StagedOp::KvDelete { key } => 48 + key.len() as u64,
                 });
             }
@@ -680,7 +691,10 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
         match first {
             WriterCmd::Shutdown { reply } => {
                 let (a_tx, a_rx) = oneshot::channel();
-                let _ = ctx.apply_tx.send(ApplierMsg::Shutdown { reply: a_tx }).await;
+                let _ = ctx
+                    .apply_tx
+                    .send(ApplierMsg::Shutdown { reply: a_tx })
+                    .await;
                 let res = a_rx.await.unwrap_or(Ok(()));
                 let _ = reply.send(res);
                 break;
@@ -739,7 +753,8 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                 if ctx.is_poisoned() {
                     let cause = decode_poison_code(ctx.poisoned_code.load(Ordering::Acquire));
                     for (_, rep) in group {
-                        let _ = rep.send(CommitOutcome::Rejected(ContextraError::Poisoned { cause }));
+                        let _ =
+                            rep.send(CommitOutcome::Rejected(ContextraError::Poisoned { cause }));
                     }
                     continue;
                 }
@@ -762,7 +777,10 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                 // Prüfe Segmentrotation (Größe oder frame_counter == u32::MAX, `I-13`).
                 if ctx.durability_mode != DurabilityMode::MemoryOnly
                     && (ctx.seg_offset >= ctx.max_segment_bytes
-                        || ctx.frame_counter.checked_add(admitted.len() as u32).is_none())
+                        || u32::try_from(admitted.len())
+                            .ok()
+                            .and_then(|n| ctx.frame_counter.checked_add(n))
+                            .is_none())
                 {
                     if let Some(first_batch_seq) = admitted.first().map(|(b, _, _)| b.commit_seq) {
                         let _ = ctx.prepare_segment_rotation(first_batch_seq);
@@ -864,6 +882,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     let injected_sync_errno: Option<i32> = None;
 
                     let seg_path = ctx.seg_path.clone();
+                    let write_offset = ctx.seg_offset;
                     let do_sync = ctx.durability_mode == DurabilityMode::Synced;
 
                     let io_res: std::result::Result<(), (PoisonCauseKind, String)> =
@@ -874,47 +893,60 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                             ))
                         } else {
                             tokio::task::spawn_blocking(move || {
+                                let vfs = crate::io_seam::StoreIo::default();
                                 if let Some(parent) = seg_path.parent() {
-                                    std::fs::create_dir_all(parent).map_err(|e| {
+                                    vfs.vfs().create_dir_all(parent).map_err(|e| {
                                         (
                                             PoisonCauseKind::WriteFailed,
                                             format!("create wal dir failed: {e}"),
                                         )
                                     })?;
                                 }
-                                let mut file = std::fs::OpenOptions::new()
-                                    .create(true)
-                                    .append(true)
-                                    .open(&seg_path)
-                                    .map_err(|e| {
-                                        (
-                                            PoisonCauseKind::WriteFailed,
-                                            format!("open wal failed: {e}"),
-                                        )
-                                    })?;
+                                let opts = contextra_ports::VfsOpenOptions::write_create();
+                                let file = vfs.vfs().open(&seg_path, &opts).map_err(|e| {
+                                    (
+                                        PoisonCauseKind::WriteFailed,
+                                        format!("open wal failed: {e}"),
+                                    )
+                                })?;
+                                let write_chunk = |slice: &[u8]| -> std::result::Result<
+                                    (),
+                                    (PoisonCauseKind, String),
+                                > {
+                                    let mut off = 0usize;
+                                    while off < slice.len() {
+                                        let Some(rem) = slice.get(off..) else {
+                                            break;
+                                        };
+                                        let n = file
+                                            .write_at(rem, write_offset.saturating_add(off as u64))
+                                            .map_err(|e| {
+                                                (
+                                                    PoisonCauseKind::WriteFailed,
+                                                    format!("write wal failed: {e}"),
+                                                )
+                                            })?;
+                                        if n == 0 {
+                                            return Err((
+                                                PoisonCauseKind::WriteFailed,
+                                                "write wal returned 0 bytes".to_string(),
+                                            ));
+                                        }
+                                        off = off.saturating_add(n);
+                                    }
+                                    Ok(())
+                                };
                                 if let Some(limit) = torn_write {
                                     let prefix_len = limit.min(full_write.len());
                                     if let Some(slice) = full_write.get(..prefix_len) {
-                                        let _ = file.write_all(slice);
-                                        let _ = file.flush();
+                                        let _ = write_chunk(slice);
                                     }
                                     return Err((
                                         PoisonCauseKind::WriteFailed,
                                         format!("WAL torn write injected at {prefix_len} bytes"),
                                     ));
                                 }
-                                file.write_all(&full_write).map_err(|e| {
-                                    (
-                                        PoisonCauseKind::WriteFailed,
-                                        format!("write wal failed: {e}"),
-                                    )
-                                })?;
-                                file.flush().map_err(|e| {
-                                    (
-                                        PoisonCauseKind::WriteFailed,
-                                        format!("flush wal failed: {e}"),
-                                    )
-                                })?;
+                                write_chunk(&full_write)?;
                                 if do_sync {
                                     if let Some(errno) = injected_sync_errno {
                                         return Err((
@@ -922,14 +954,22 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                                             format!("WAL fsync failed (injected errno {errno})"),
                                         ));
                                     }
-                                    contextra_sys::durable_flush_file(&file, need_header).map_err(
-                                        |e| {
-                                            (
-                                                PoisonCauseKind::FsyncFailed,
-                                                format!("WAL fsync failed: {e}"),
-                                            )
-                                        },
-                                    )?;
+                                    file.sync_all().map_err(|e| {
+                                        (
+                                            PoisonCauseKind::FsyncFailed,
+                                            format!("WAL fsync failed: {e}"),
+                                        )
+                                    })?;
+                                    if need_header {
+                                        if let Some(parent) = seg_path.parent() {
+                                            vfs.vfs().sync_dir(parent).map_err(|e| {
+                                                (
+                                                    PoisonCauseKind::FsyncFailed,
+                                                    format!("WAL sync_dir failed: {e}"),
+                                                )
+                                            })?;
+                                        }
+                                    }
                                 }
                                 Ok(())
                             })
@@ -952,9 +992,8 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                         }
                         // Alle noch im Eingangskanal liegenden Commits sofort mit Rejected(Poisoned) beantworten.
                         if let Some(WriterCmd::Commit { req: _, reply }) = pending_cmd.take() {
-                            let _ = reply.send(CommitOutcome::Rejected(ContextraError::Poisoned {
-                                cause,
-                            }));
+                            let _ = reply
+                                .send(CommitOutcome::Rejected(ContextraError::Poisoned { cause }));
                         }
                         while let Ok(cmd) = ctx.rx.try_recv() {
                             match cmd {
@@ -1049,16 +1088,17 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCt
                     }
                 };
                 let ti_bytes = ctx.time_index.read().encode().unwrap_or_default();
-                let res = ctx.applier.freeze_at(cut_seq).map(|frozen_views| {
-                    FlushBarrierSnapshot {
+                let res = ctx
+                    .applier
+                    .freeze_at(cut_seq)
+                    .map(|frozen_views| FlushBarrierSnapshot {
                         cut_seq,
                         memtable: frozen_mem,
                         time_index_bytes: ti_bytes,
                         frozen_views,
                         wal_checkpoint,
                         sealed_wal_path,
-                    }
-                });
+                    });
                 let _ = reply.send(res);
             }
             ApplierMsg::Batch {
@@ -1220,7 +1260,10 @@ mod tests {
             }
         }
 
-        let init = test_init(dir.path(), Arc::new(CountingApplier(Arc::clone(&applied_count))));
+        let init = test_init(
+            dir.path(),
+            Arc::new(CountingApplier(Arc::clone(&applied_count))),
+        );
         let handle = Mfw5PipelineHandle::spawn(init).unwrap();
 
         let t = TenantId::try_new(1).unwrap();
@@ -1261,7 +1304,10 @@ mod tests {
             })
             .await;
         assert!(
-            matches!(conflict, CommitOutcome::Rejected(ContextraError::ModelMismatch(_))),
+            matches!(
+                conflict,
+                CommitOutcome::Rejected(ContextraError::ModelMismatch(_))
+            ),
             "{conflict:?}"
         );
 
@@ -1301,29 +1347,39 @@ mod tests {
             })
             .await;
         assert!(
-            matches!(fcw_err, CommitOutcome::Rejected(ContextraError::Conflict(_))),
+            matches!(
+                fcw_err,
+                CommitOutcome::Rejected(ContextraError::Conflict(_))
+            ),
             "{fcw_err:?}"
         );
 
-        // I-6 / T-OUT-4: Abbruch der Aufrufer-Future bricht Commit nicht ab!
+        // I-6 / T-OUT-4: Abbruch der Aufrufer-Future nach Einreihen bricht Commit nicht ab!
         let mut watch = handle.watch_visible();
         let target_before = *watch.borrow();
-        let h_cancel = handle.clone();
-        let cancel_task = tokio::spawn(async move {
-            let _ = h_cancel
-                .submit(CommitRequest::SubmitBatch {
+        let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+        handle
+            .tx
+            .send(WriterCmd::Commit {
+                req: CommitRequest::SubmitBatch {
                     ops: vec![StagedOp::KvPut {
                         key: Bytes::from_static(b"k_cancel"),
                         value: Bytes::from_static(b"v_cancel"),
                     }],
-                })
-                .await;
-        });
-        tokio::task::yield_now().await;
-        cancel_task.abort();
-        let _ = cancel_task.await;
+                },
+                reply: reply_tx,
+            })
+            .await
+            .expect("enqueue commit before caller drops handle");
+        drop(reply_rx);
 
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), watch.changed()).await;
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            watch.wait_for(|seq| *seq > target_before),
+        )
+        .await
+        .expect("watch must observe I-6 commit")
+        .expect("watch channel open");
         assert!(
             *watch.borrow() > target_before,
             "I-6: cancelled caller future must still publish commit via watch"

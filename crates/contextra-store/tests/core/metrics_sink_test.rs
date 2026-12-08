@@ -221,7 +221,7 @@ async fn test_metrics_sink_records_commit_failures() {
         .await
         .expect("stage put");
     let append_fault = storage.faults().arm(
-        contextra_store::wal::TxMatch::Tx(100),
+        contextra_store::wal::TxMatch::Any,
         contextra_store::wal::Action::Fail(std::io::ErrorKind::Other),
     );
 

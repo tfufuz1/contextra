@@ -756,6 +756,47 @@ impl<T: Clone + StagedOpSize + StagedKey> TxBuffer<T> {
         ops
     }
 
+    /// Entnimmt alle gepufferten KV-Operationen einer Transaktion, behält das Key-Staging
+    /// jedoch bis zum Aufruf von [`Self::finish_commit_kv`] bei (eliminert TOCTOU-Lücken bei `put_if_absent`).
+    pub fn drain_kv_keep_tracked(&self, tx: TxId) -> Vec<IndexOp<T>> {
+        self.drain(tx)
+    }
+
+    /// Bereinigt das Key-Staging nach Abschluss von `pipeline.submit` (`commit_internal`).
+    pub fn finish_commit_kv(&self, tx: TxId, ops: &[IndexOp<T>]) {
+        self.untrack_key_ops_kv(tx, ops);
+    }
+
+    /// Reserviert atomar einen Insert-Claim für `key` zugunsten von `tx`, sofern noch kein
+    /// konkurrierender Insert vorgemerkt ist.
+    pub fn try_claim_insert(&self, tx: TxId, key: Bytes) -> bool {
+        let idx = self.key_shard_idx(&key);
+        let Some(shard_lock) = self.key_shards.get(idx) else {
+            return false;
+        };
+        let mut shard = shard_lock.write();
+        if let Some(map) = shard.staged.get(&key) {
+            let mut max_tx: Option<TxId> = None;
+            let mut latest_is_insert: Option<bool> = None;
+            for (&tx_id, &is_insert) in map {
+                if max_tx.is_none_or(|m| tx_id > m) {
+                    max_tx = Some(tx_id);
+                    latest_is_insert = Some(is_insert);
+                }
+            }
+            if latest_is_insert == Some(true) {
+                return false;
+            }
+        }
+        shard.staged.entry(key).or_default().insert(tx, true);
+        true
+    }
+
+    /// Gibt einen zuvor reservierten Insert-Claim wieder frei.
+    pub fn unclaim_insert(&self, tx: TxId, key: &[u8]) {
+        self.untrack_key(tx, key);
+    }
+
     /// Verwirft alle KV-Operationen einer Transaktion und bereinigt das Key-Staging.
     pub fn discard_kv(&self, tx: TxId) {
         drop(self.drain_kv(tx));

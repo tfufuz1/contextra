@@ -18,7 +18,6 @@ use contextra_types::{
     CatalogColId, ChunkSlot, CommitSeq, ContextraError, DocKey, DurabilityMode, Result, TenantId,
     WalTailAmbiguousDetail,
 };
-use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -139,11 +138,15 @@ impl Mfw5Header {
                 });
             }
         }
-        let buf: [u8; MFW5_HEADER_LEN] = bytes.get(..MFW5_HEADER_LEN).and_then(|s| s.try_into().ok()).ok_or_else(|| {
-            ContextraError::wal_corruption(0, "MFW5 WAL header truncated")
-        })?;
+        let buf: [u8; MFW5_HEADER_LEN] = bytes
+            .get(..MFW5_HEADER_LEN)
+            .and_then(|s| s.try_into().ok())
+            .ok_or_else(|| ContextraError::wal_corruption(0, "MFW5 WAL header truncated"))?;
         if &buf[0..4] != MFW5_MAGIC {
-            return Err(ContextraError::wal_corruption(0, "invalid WAL header magic (expected MFW5)"));
+            return Err(ContextraError::wal_corruption(
+                0,
+                "invalid WAL header magic (expected MFW5)",
+            ));
         }
         let ver = buf[4];
         if ver != MFW5_FORMAT_VERSION {
@@ -153,16 +156,25 @@ impl Mfw5Header {
         }
         let flags = buf[5];
         if (flags & !MFW5_FLAG_ENCRYPTED) != 0 {
-            return Err(ContextraError::wal_corruption(5, format!("unknown MFW5 header flags: {flags:#x}")));
+            return Err(ContextraError::wal_corruption(
+                5,
+                format!("unknown MFW5 header flags: {flags:#x}"),
+            ));
         }
         let rsv = u16::from_le_bytes([buf[6], buf[7]]);
         if rsv != 0 {
-            return Err(ContextraError::wal_corruption(6, format!("non-zero reserved field in MFW5 header: {rsv:#x}")));
+            return Err(ContextraError::wal_corruption(
+                6,
+                format!("non-zero reserved field in MFW5 header: {rsv:#x}"),
+            ));
         }
         let stored_crc = u32::from_le_bytes([buf[16], buf[17], buf[18], buf[19]]);
         let expected_crc = header_crc(&buf);
         if stored_crc != expected_crc {
-            return Err(ContextraError::wal_corruption(16, "MFW5 header CRC mismatch"));
+            return Err(ContextraError::wal_corruption(
+                16,
+                "MFW5 header CRC mismatch",
+            ));
         }
         let first_seq = CommitSeq::from_wire(u64::from_le_bytes(
             buf[8..16]
@@ -289,9 +301,8 @@ pub fn decode_batch_payload(data: &[u8], frame_offset: u64) -> Result<DurableBat
     let mut cur = PayloadCursor::new(data, frame_offset);
     let commit_seq = CommitSeq::from_wire(cur.read_u64_le()?);
     let commit_unix_ms = cur.read_u64_le()?;
-    let op_count = usize::try_from(cur.read_u32_le()?).map_err(|_| {
-        ContextraError::wal_corruption(frame_offset, "MFW5 op_count exceeds usize")
-    })?;
+    let op_count = usize::try_from(cur.read_u32_le()?)
+        .map_err(|_| ContextraError::wal_corruption(frame_offset, "MFW5 op_count exceeds usize"))?;
     let mut ops = Vec::with_capacity(op_count.min(4096));
 
     for _ in 0..op_count {
@@ -317,13 +328,15 @@ pub fn decode_batch_payload(data: &[u8], frame_offset: u64) -> Result<DurableBat
                 let count = usize::try_from(cur.read_u32_le()?).map_err(|_| {
                     ContextraError::wal_corruption(frame_offset, "PutVector count exceeds usize")
                 })?;
-                let byte_len = count
-                    .checked_mul(4)
-                    .ok_or_else(|| ContextraError::wal_corruption(frame_offset, "PutVector byte size overflow"))?;
+                let byte_len = count.checked_mul(4).ok_or_else(|| {
+                    ContextraError::wal_corruption(frame_offset, "PutVector byte size overflow")
+                })?;
                 let raw = cur.read_exact(byte_len)?;
                 let mut values = Vec::with_capacity(count);
                 for ch in raw.chunks_exact(4) {
-                    let arr: [u8; 4] = ch.try_into().map_err(|_| ContextraError::wal_corruption(frame_offset, "PutVector alignment"))?;
+                    let arr: [u8; 4] = ch.try_into().map_err(|_| {
+                        ContextraError::wal_corruption(frame_offset, "PutVector alignment")
+                    })?;
                     values.push(f32::from_le_bytes(arr));
                 }
                 WalOp::PutVector {
@@ -349,13 +362,19 @@ pub fn decode_batch_payload(data: &[u8], frame_offset: u64) -> Result<DurableBat
                     0 => None,
                     1 => Some(expected_raw),
                     other => {
-                        return Err(ContextraError::wal_corruption(frame_offset, format!("invalid PutManifest has_expected byte: {other}")));
+                        return Err(ContextraError::wal_corruption(
+                            frame_offset,
+                            format!("invalid PutManifest has_expected byte: {other}"),
+                        ));
                     }
                 };
                 let dk_len = usize::from(cur.read_u16_le()?);
                 let dk_slice = cur.read_exact(dk_len)?;
                 let doc_key = DocKey::try_new(dk_slice.to_vec()).map_err(|e| {
-                    ContextraError::wal_corruption(frame_offset, format!("invalid DocKey in MFW5: {e}"))
+                    ContextraError::wal_corruption(
+                        frame_offset,
+                        format!("invalid DocKey in MFW5: {e}"),
+                    )
                 })?;
                 let manifest_bytes = Bytes::copy_from_slice(cur.read_bytes_u32()?);
                 WalOp::PutManifest {
@@ -376,14 +395,20 @@ pub fn decode_batch_payload(data: &[u8], frame_offset: u64) -> Result<DurableBat
                 WalOp::KvDelete { key }
             }
             other => {
-                return Err(ContextraError::wal_corruption(frame_offset, format!("unknown MFW5 op tag {other:#x}")));
+                return Err(ContextraError::wal_corruption(
+                    frame_offset,
+                    format!("unknown MFW5 op tag {other:#x}"),
+                ));
             }
         };
         ops.push(op);
     }
 
     if !cur.is_eof() {
-        return Err(ContextraError::wal_corruption(frame_offset, "trailing bytes in MFW5 frame payload"));
+        return Err(ContextraError::wal_corruption(
+            frame_offset,
+            "trailing bytes in MFW5 frame payload",
+        ));
     }
 
     let applied_bytes = u64::try_from(data.len()).unwrap_or(u64::MAX);
@@ -471,7 +496,10 @@ pub struct Mfw5ReplayReport {
 enum FrameCheck {
     CleanEof,
     Torn,
-    AmbiguousOrCorrupt { frame_len: usize, reason: String },
+    AmbiguousOrCorrupt {
+        frame_len: usize,
+        reason: String,
+    },
     Valid {
         batch: DurableBatch,
         frame_len: usize,
@@ -509,7 +537,11 @@ fn inspect_frame_slice(
     if len_usize == 0 || len_usize > MAX_MFW5_PAYLOAD_LEN {
         return FrameCheck::Torn;
     }
-    let overhead = if header.is_encrypted() { 40usize } else { 16usize };
+    let overhead = if header.is_encrypted() {
+        40usize
+    } else {
+        16usize
+    };
     let Some(total_len) = len_usize.checked_add(overhead) else {
         return FrameCheck::Torn;
     };
@@ -590,9 +622,42 @@ fn inspect_frame_slice(
     }
 }
 
+fn vfs_read_chunk_at(
+    file: &dyn contextra_ports::VfsFile,
+    offset: u64,
+    buf: &mut [u8],
+) -> Result<usize> {
+    file.read_at(buf, offset).map_err(ContextraError::Io)
+}
+
+fn vfs_read_exact_at(
+    file: &dyn contextra_ports::VfsFile,
+    offset: u64,
+    mut buf: &mut [u8],
+) -> Result<()> {
+    let mut pos = offset;
+    while !buf.is_empty() {
+        let n = file.read_at(buf, pos).map_err(ContextraError::Io)?;
+        if n == 0 {
+            return Err(ContextraError::Io(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "unexpected EOF reading MFW5 file",
+            )));
+        }
+        pos = pos.saturating_add(n as u64);
+        buf = buf.get_mut(n..).ok_or_else(|| {
+            ContextraError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "read_at returned byte count exceeding buffer slice",
+            ))
+        })?;
+    }
+    Ok(())
+}
+
 /// Prüft, ob nach einem defekten Frame im verbleibenden Segment ein gültiger Folgeframe liegt (`Corrupt` vs. `Ambiguous`/`Torn`).
 fn has_subsequent_valid_frame(
-    file: &mut std::fs::File,
+    file: &dyn contextra_ports::VfsFile,
     start_offset: u64,
     file_len: u64,
     header: Mfw5Header,
@@ -601,13 +666,14 @@ fn has_subsequent_valid_frame(
     if start_offset >= file_len {
         return Ok(false);
     }
-    file.seek(SeekFrom::Start(start_offset))?;
+    let mut read_pos = start_offset;
     let mut scan_buf = Vec::new();
     let mut chunk = vec![0u8; STREAM_READ_CHUNK_BYTES];
     let sync_le = MFW5_FRAME_SYNC.to_le_bytes();
 
     loop {
-        let n = file.read(&mut chunk)?;
+        let n = vfs_read_chunk_at(file, read_pos, &mut chunk)?;
+        read_pos = read_pos.saturating_add(n as u64);
         if n == 0 && scan_buf.is_empty() {
             return Ok(false);
         }
@@ -630,7 +696,8 @@ fn has_subsequent_valid_frame(
                     if len_usize > 0 && len_usize <= MAX_MFW5_PAYLOAD_LEN {
                         if let Some(need) = len_usize.checked_add(overhead) {
                             while scan_buf.len() < pos + need {
-                                let more = file.read(&mut chunk)?;
+                                let more = vfs_read_chunk_at(file, read_pos, &mut chunk)?;
+                                read_pos = read_pos.saturating_add(more as u64);
                                 if more == 0 {
                                     break;
                                 }
@@ -653,11 +720,7 @@ fn has_subsequent_valid_frame(
                                 } else {
                                     matches!(
                                         inspect_frame_slice(
-                                            slice,
-                                            header,
-                                            abs_off,
-                                            &[0u8; 16],
-                                            None
+                                            slice, header, abs_off, &[0u8; 16], None
                                         ),
                                         FrameCheck::Valid { .. }
                                     )
@@ -685,6 +748,7 @@ fn has_subsequent_valid_frame(
 ///
 /// Lädt maximal `STREAM_READ_CHUNK_BYTES + ein Frame` in den RAM und klassifiziert
 /// defekte Enden strikt in `Torn`, `Ambiguous` oder `Corrupt`.
+#[allow(clippy::too_many_arguments)]
 pub fn replay_segment_streaming<F>(
     seg_path: &Path,
     quarantine_dir: &Path,
@@ -698,20 +762,28 @@ pub fn replay_segment_streaming<F>(
 where
     F: FnMut(DurableBatch) -> Result<()>,
 {
-    let mut file = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(seg_path)?;
-    let file_len = file.metadata()?.len();
+    let store_io = crate::io_seam::StoreIo::default();
+    let vfs = store_io.vfs();
+    let opts = contextra_ports::VfsOpenOptions {
+        read: true,
+        write: true,
+        ..Default::default()
+    };
+    let file = vfs.open(seg_path, &opts)?;
+    let file_len = file.len()?;
 
     if file_len == 0 {
-        return Err(ContextraError::wal_corruption(0, "empty WAL segment without MFW5 header"));
+        return Err(ContextraError::wal_corruption(
+            0,
+            "empty WAL segment without MFW5 header",
+        ));
     }
 
     // Lese zunächst Header.
-    let hdr_read_len = usize::try_from(file_len.min(MFW5_HEADER_LEN as u64)).unwrap_or(MFW5_HEADER_LEN);
+    let hdr_read_len =
+        usize::try_from(file_len.min(MFW5_HEADER_LEN as u64)).unwrap_or(MFW5_HEADER_LEN);
     let mut hdr_buf = vec![0u8; hdr_read_len];
-    file.read_exact(&mut hdr_buf)?;
+    vfs_read_exact_at(&*file, 0, &mut hdr_buf)?;
     let header = Mfw5Header::decode(&hdr_buf)?;
 
     // Downgrade-Verbot I-11 (`SPEC §6.3`).
@@ -735,12 +807,14 @@ where
     let mut buf = Vec::with_capacity(STREAM_READ_CHUNK_BYTES);
     let mut read_chunk = vec![0u8; STREAM_READ_CHUNK_BYTES];
     let mut offset = MFW5_HEADER_LEN as u64;
+    let mut read_pos = MFW5_HEADER_LEN as u64;
     let mut eof_reached = false;
     let mut expected_seq: Option<CommitSeq> = None;
 
     loop {
         if !eof_reached && buf.len() < STREAM_READ_CHUNK_BYTES {
-            let n = file.read(&mut read_chunk)?;
+            let n = vfs_read_chunk_at(&*file, read_pos, &mut read_chunk)?;
+            read_pos = read_pos.saturating_add(n as u64);
             if n == 0 {
                 eof_reached = true;
             } else if let Some(slice) = read_chunk.get(..n) {
@@ -752,11 +826,16 @@ where
         if buf.len() >= 8 && buf.get(0..4) == Some(MFW5_FRAME_SYNC.to_le_bytes().as_slice()) {
             if let Some(len_slice) = buf.get(4..8).and_then(|s| <[u8; 4]>::try_from(s).ok()) {
                 if let Ok(len_usize) = usize::try_from(u32::from_le_bytes(len_slice)) {
-                    let overhead = if header.is_encrypted() { 40usize } else { 16usize };
+                    let overhead = if header.is_encrypted() {
+                        40usize
+                    } else {
+                        16usize
+                    };
                     if len_usize > 0 && len_usize <= MAX_MFW5_PAYLOAD_LEN {
                         if let Some(need) = len_usize.checked_add(overhead) {
                             while !eof_reached && buf.len() < need {
-                                let n = file.read(&mut read_chunk)?;
+                                let n = vfs_read_chunk_at(&*file, read_pos, &mut read_chunk)?;
+                                read_pos = read_pos.saturating_add(n as u64);
                                 if n == 0 {
                                     eof_reached = true;
                                 } else if let Some(slice) = read_chunk.get(..n) {
@@ -834,7 +913,7 @@ where
             FrameCheck::Torn => {
                 // Prüfe vor stiller Kürzung, ob danach doch noch ein gültiger Folgeframe liegt (`Corrupt`).
                 if has_subsequent_valid_frame(
-                    &mut file,
+                    &*file,
                     offset.saturating_add(1),
                     file_len,
                     header,
@@ -856,7 +935,7 @@ where
             FrameCheck::AmbiguousOrCorrupt { frame_len, reason } => {
                 let next_off = offset.saturating_add(frame_len as u64);
                 if has_subsequent_valid_frame(
-                    &mut file,
+                    &*file,
                     next_off,
                     file_len,
                     header,
@@ -881,13 +960,12 @@ where
                         )));
                     }
                     WalTailPolicy::Quarantine => {
-                        std::fs::create_dir_all(quarantine_dir)?;
+                        vfs.create_dir_all(quarantine_dir)?;
                         let mut raw_frame = vec![0u8; frame_len];
-                        file.seek(SeekFrom::Start(offset))?;
-                        file.read_exact(&mut raw_frame)?;
+                        vfs_read_exact_at(&*file, offset, &mut raw_frame)?;
                         let q_name = format!("{}-{offset}.bin", header.seg_id);
                         let q_path = quarantine_dir.join(q_name);
-                        let _ = contextra_sys::write_atomic(&q_path, &raw_frame)?;
+                        vfs.write_atomic(&q_path, &raw_frame)?;
                         file.set_len(offset)?;
                         file.sync_all()?;
                         report.wal_tail_loss = Some(WalTailLossReport {
@@ -911,21 +989,23 @@ where
 
 /// Listet alle `MFW5`-Segmente (`wal_<seg_id>.wal`) deterministisch sortiert nach `seg_id`.
 pub fn list_mfw5_segments(dir: &Path) -> Result<Vec<(u32, PathBuf)>> {
-    let entries = match std::fs::read_dir(dir) {
-        Ok(e) => e,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(ContextraError::Io(e)),
+    let vfs = crate::io_seam::StoreIo::default();
+    let names = match vfs.vfs().list_dir(dir) {
+        Ok(n) => n,
+        Err(ContextraError::NotFound(_)) => return Ok(Vec::new()),
+        Err(ContextraError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Vec::new())
+        }
+        Err(e) => return Err(e),
     };
     let mut out = Vec::new();
-    for entry in entries {
-        let entry = entry?;
-        let path = entry.path();
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        if let Some(stem) = name.strip_prefix("wal_").and_then(|s| s.strip_suffix(".wal")) {
+    for name in names {
+        if let Some(stem) = name
+            .strip_prefix("wal_")
+            .and_then(|s| s.strip_suffix(".wal"))
+        {
             if let Ok(seg_id) = stem.parse::<u32>() {
-                out.push((seg_id, path));
+                out.push((seg_id, dir.join(name)));
             }
         }
     }
@@ -933,37 +1013,47 @@ pub fn list_mfw5_segments(dir: &Path) -> Result<Vec<(u32, PathBuf)>> {
     Ok(out)
 }
 
-/// Liest gültige `MFW5`-Frames eines Segments **rein lesend** im 1-MiB-Streaming (`I-9`, `K-51`).
+/// Liest gültige `MFW5`-Frames eines Segments **rein lesend** im 1-MiB-Streaming (`I-9`, `K-51`)
+/// und liefert das letzte beobachtete AEAD-Tag (`[0u8; 16]` im Klartext).
 pub fn scan_segment_readonly<F>(
     seg_path: &Path,
     key_manager: Option<&Arc<KeyManager>>,
     initial_prev_tag: [u8; 16],
     mut on_batch: F,
-) -> Result<()>
+) -> Result<[u8; 16]>
 where
     F: FnMut(&DurableBatch) -> Result<bool>,
 {
-    let mut file = match std::fs::File::open(seg_path) {
+    let vfs = crate::io_seam::StoreIo::default();
+    let file = match vfs
+        .vfs()
+        .open(seg_path, &contextra_ports::VfsOpenOptions::read_only())
+    {
         Ok(f) => f,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(ContextraError::Io(e)),
+        Err(ContextraError::NotFound(_)) => return Ok(initial_prev_tag),
+        Err(ContextraError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(initial_prev_tag)
+        }
+        Err(e) => return Err(e),
     };
-    let file_len = file.metadata()?.len();
+    let file_len = file.len()?;
     if file_len < MFW5_HEADER_LEN as u64 {
-        return Ok(());
+        return Ok(initial_prev_tag);
     }
     let mut hdr_buf = [0u8; MFW5_HEADER_LEN];
-    file.read_exact(&mut hdr_buf)?;
+    vfs_read_exact_at(&*file, 0, &mut hdr_buf)?;
     let header = Mfw5Header::decode(&hdr_buf)?;
     let mut prev_tag = initial_prev_tag;
     let mut buf = Vec::with_capacity(STREAM_READ_CHUNK_BYTES);
     let mut read_chunk = vec![0u8; STREAM_READ_CHUNK_BYTES];
     let mut offset = MFW5_HEADER_LEN as u64;
+    let mut read_pos = MFW5_HEADER_LEN as u64;
     let mut eof_reached = false;
 
     loop {
         if !eof_reached && buf.len() < STREAM_READ_CHUNK_BYTES {
-            let n = file.read(&mut read_chunk)?;
+            let n = vfs_read_chunk_at(&*file, read_pos, &mut read_chunk)?;
+            read_pos = read_pos.saturating_add(n as u64);
             if n == 0 {
                 eof_reached = true;
             } else if let Some(slice) = read_chunk.get(..n) {
@@ -973,11 +1063,16 @@ where
         if buf.len() >= 8 && buf.get(0..4) == Some(MFW5_FRAME_SYNC.to_le_bytes().as_slice()) {
             if let Some(len_slice) = buf.get(4..8).and_then(|s| <[u8; 4]>::try_from(s).ok()) {
                 if let Ok(len_usize) = usize::try_from(u32::from_le_bytes(len_slice)) {
-                    let overhead = if header.is_encrypted() { 40usize } else { 16usize };
+                    let overhead = if header.is_encrypted() {
+                        40usize
+                    } else {
+                        16usize
+                    };
                     if len_usize > 0 && len_usize <= MAX_MFW5_PAYLOAD_LEN {
                         if let Some(need) = len_usize.checked_add(overhead) {
                             while !eof_reached && buf.len() < need {
-                                let n = file.read(&mut read_chunk)?;
+                                let n = vfs_read_chunk_at(&*file, read_pos, &mut read_chunk)?;
+                                read_pos = read_pos.saturating_add(n as u64);
                                 if n == 0 {
                                     eof_reached = true;
                                 } else if let Some(slice) = read_chunk.get(..n) {
@@ -1008,10 +1103,13 @@ where
                     break;
                 }
             }
-            FrameCheck::CleanEof | FrameCheck::Torn | FrameCheck::AmbiguousOrCorrupt { .. } => break,
+            FrameCheck::CleanEof | FrameCheck::Torn => break,
+            FrameCheck::AmbiguousOrCorrupt { reason, .. } => {
+                return Err(ContextraError::wal_corruption(offset, reason));
+            }
         }
     }
-    Ok(())
+    Ok(prev_tag)
 }
 
 fn write_bytes_u32(out: &mut Vec<u8>, bytes: &[u8]) -> Result<()> {
@@ -1038,19 +1136,25 @@ impl<'a> PayloadCursor<'a> {
 
     fn read_exact(&mut self, n: usize) -> Result<&'a [u8]> {
         if n > MAX_MFW5_PAYLOAD_LEN {
-            return Err(ContextraError::wal_corruption(self.frame_offset, "MFW5 field exceeds MAX_MFW5_PAYLOAD_LEN"));
+            return Err(ContextraError::wal_corruption(
+                self.frame_offset,
+                "MFW5 field exceeds MAX_MFW5_PAYLOAD_LEN",
+            ));
         }
         let (head, tail) = self.rest.split_at_checked(n).ok_or_else(|| {
-            ContextraError::wal_corruption(self.frame_offset, "unexpected EOF inside MFW5 frame payload")
+            ContextraError::wal_corruption(
+                self.frame_offset,
+                "unexpected EOF inside MFW5 frame payload",
+            )
         })?;
         self.rest = tail;
         Ok(head)
     }
 
     fn read_array<const N: usize>(&mut self) -> Result<[u8; N]> {
-        self.read_exact(N)?
-            .try_into()
-            .map_err(|_| ContextraError::wal_corruption(self.frame_offset, "MFW5 array length mismatch"))
+        self.read_exact(N)?.try_into().map_err(|_| {
+            ContextraError::wal_corruption(self.frame_offset, "MFW5 array length mismatch")
+        })
     }
 
     fn read_u8(&mut self) -> Result<u8> {
@@ -1078,8 +1182,8 @@ impl<'a> PayloadCursor<'a> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
     use super::*;
     use std::io::Write;
 
@@ -1154,9 +1258,16 @@ mod tests {
 
         // Jetzt einen Ambiguous-Frame anhängen (sync + len + !len gültig, CRC defekt).
         let valid_len = std::fs::metadata(&seg).unwrap().len();
-        let (mut bad_last, _) =
-            encode_frame(&sample_batch(3, 1010), 1, valid_len, &[0u8; 16], &[0u8; 8], 2, None)
-                .unwrap();
+        let (mut bad_last, _) = encode_frame(
+            &sample_batch(3, 1010),
+            1,
+            valid_len,
+            &[0u8; 16],
+            &[0u8; 8],
+            2,
+            None,
+        )
+        .unwrap();
         bad_last[12] ^= 0xFF; // Korrupt Payload -> CRC mismatch
         {
             let mut f = std::fs::OpenOptions::new().append(true).open(&seg).unwrap();
@@ -1175,7 +1286,10 @@ mod tests {
             |_| Ok(()),
         )
         .unwrap_err();
-        assert!(matches!(err, ContextraError::WalTailAmbiguous(_)), "{err:?}");
+        assert!(
+            matches!(err, ContextraError::WalTailAmbiguous(_)),
+            "{err:?}"
+        );
 
         // Quarantine policy sichert Rohbytes nach wal.quarantine/ und setzt OpenReport-Feld:
         let (_, rep_q) = replay_segment_streaming(
@@ -1194,14 +1308,29 @@ mod tests {
         assert_eq!(std::fs::metadata(&seg).unwrap().len(), valid_len);
 
         // Corrupt middle frame: defekter Frame gefolgt von gültigem Frame => IMMER fail-stop!
-        let (f3_corrupt, _) =
-            encode_frame(&sample_batch(3, 1010), 1, valid_len, &[0u8; 16], &[0u8; 8], 2, None)
-                .unwrap();
+        let (f3_corrupt, _) = encode_frame(
+            &sample_batch(3, 1010),
+            1,
+            valid_len,
+            &[0u8; 16],
+            &[0u8; 8],
+            2,
+            None,
+        )
+        .unwrap();
         let mut mid_bad = f3_corrupt.clone();
         mid_bad[12] ^= 0xAA;
         let off4 = valid_len + mid_bad.len() as u64;
-        let (f4_valid, _) =
-            encode_frame(&sample_batch(4, 1020), 1, off4, &[0u8; 16], &[0u8; 8], 3, None).unwrap();
+        let (f4_valid, _) = encode_frame(
+            &sample_batch(4, 1020),
+            1,
+            off4,
+            &[0u8; 16],
+            &[0u8; 8],
+            3,
+            None,
+        )
+        .unwrap();
         {
             let mut f = std::fs::OpenOptions::new().append(true).open(&seg).unwrap();
             f.write_all(&mid_bad).unwrap();
@@ -1238,13 +1367,27 @@ mod tests {
             first_seq: CommitSeq::from_wire(1),
             seg_id: 1,
         };
-        let (f1, tag1) =
-            encode_frame(&sample_batch(1, 10), 1, 24, &[0u8; 16], &boot_random, 0, Some(&km))
-                .unwrap();
+        let (f1, tag1) = encode_frame(
+            &sample_batch(1, 10),
+            1,
+            24,
+            &[0u8; 16],
+            &boot_random,
+            0,
+            Some(&km),
+        )
+        .unwrap();
         let off2 = 24 + f1.len() as u64;
-        let (f2, tag2) =
-            encode_frame(&sample_batch(2, 20), 1, off2, &tag1, &boot_random, 1, Some(&km))
-                .unwrap();
+        let (f2, tag2) = encode_frame(
+            &sample_batch(2, 20),
+            1,
+            off2,
+            &tag1,
+            &boot_random,
+            1,
+            Some(&km),
+        )
+        .unwrap();
 
         {
             let mut f = std::fs::File::create(&seg).unwrap();
@@ -1304,7 +1447,9 @@ mod tests {
         for magic in [b"MFW2", b"MFW3", b"MFW4"] {
             let mut bytes = [0u8; 24];
             bytes[0..4].copy_from_slice(magic);
-            let p = dir.path().join(format!("{}.wal", std::str::from_utf8(magic).unwrap()));
+            let p = dir
+                .path()
+                .join(format!("{}.wal", std::str::from_utf8(magic).unwrap()));
             std::fs::write(&p, bytes).unwrap();
             let err = replay_segment_streaming(
                 &p,
@@ -1317,7 +1462,10 @@ mod tests {
                 |_| Ok(()),
             )
             .unwrap_err();
-            assert!(matches!(err, ContextraError::UnsupportedStoreVersion { .. }));
+            assert!(matches!(
+                err,
+                ContextraError::UnsupportedStoreVersion { .. }
+            ));
         }
 
         // Sequenzlücke 1 -> 3 bricht I-WAL-1
@@ -1331,8 +1479,16 @@ mod tests {
         let (f1, _) =
             encode_frame(&sample_batch(1, 10), 1, 24, &[0u8; 16], &[0u8; 8], 0, None).unwrap();
         let off2 = 24 + f1.len() as u64;
-        let (f3, _) =
-            encode_frame(&sample_batch(3, 20), 1, off2, &[0u8; 16], &[0u8; 8], 1, None).unwrap();
+        let (f3, _) = encode_frame(
+            &sample_batch(3, 20),
+            1,
+            off2,
+            &[0u8; 16],
+            &[0u8; 8],
+            1,
+            None,
+        )
+        .unwrap();
         {
             let mut f = std::fs::File::create(&seg).unwrap();
             f.write_all(&hdr.encode()).unwrap();
@@ -1350,6 +1506,9 @@ mod tests {
             |_| Ok(()),
         )
         .unwrap_err();
-        assert!(matches!(err, ContextraError::WalCorruption { .. }), "{err:?}");
+        assert!(
+            matches!(err, ContextraError::WalCorruption { .. }),
+            "{err:?}"
+        );
     }
 }

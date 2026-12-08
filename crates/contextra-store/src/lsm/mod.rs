@@ -91,8 +91,8 @@ mod tests;
 pub mod ops;
 pub(crate) mod pins;
 
-pub use config::{DurabilityMode, LsmConfig, RecoveryPolicy};
 pub use crate::wal::mfw5::{OpenReport, WalTailLossReport, WalTailPolicy};
+pub use config::{DurabilityMode, LsmConfig, RecoveryPolicy};
 pub use engine::{LsmStorage, StorageHealth, STORE_CLOSED_MSG};
 
 pub(super) use guard::LsmState;

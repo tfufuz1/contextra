@@ -58,15 +58,6 @@ pub(crate) fn generate_crypto_salt() -> Result<[u8; 32]> {
     generate_crypto_salt_with_source(&source)
 }
 
-#[cfg(test)]
-pub(crate) async fn write_salt_atomically(
-    salt_path: &std::path::Path,
-    buf: &[u8; 32],
-) -> Result<()> {
-    let io = crate::io_seam::StoreIo::default();
-    write_salt_atomically_with_io(&io, salt_path, buf).await
-}
-
 pub(crate) async fn write_salt_atomically_with_io(
     store_io: &crate::io_seam::StoreIo,
     salt_path: &std::path::Path,
@@ -114,7 +105,10 @@ fn contains_legacy_tx_intent_key(sst: &SstableReader) -> Result<bool> {
     const PREFIX_END: &[u8] = b"__tx_intent;";
     let first = sst.first_key();
     let last = sst.last_key();
-    if !first.is_empty() && !last.is_empty() && (PREFIX_END < first.as_ref() || PREFIX > last.as_ref()) {
+    if !first.is_empty()
+        && !last.is_empty()
+        && (PREFIX_END < first.as_ref() || PREFIX > last.as_ref())
+    {
         return Ok(false);
     }
     let mut found = false;
@@ -198,13 +192,7 @@ impl LsmStorage {
         config: LsmConfig,
         recovery_policy: super::config::RecoveryPolicy,
     ) -> Result<Self> {
-        Self::open_full(
-            config,
-            None,
-            recovery_policy,
-            Arc::new(NoopCommitApplier),
-        )
-        .await
+        Self::open_full(config, None, recovery_policy, Arc::new(NoopCommitApplier)).await
     }
 
     pub async fn open_with_recovery_policy(
@@ -256,6 +244,25 @@ impl LsmStorage {
             .vfs
             .clone()
             .unwrap_or_else(|| crate::io_seam::StoreIo::new(Arc::clone(&vfs)));
+
+        // Prüfpflicht vor jeder Mutation: Falls das Verzeichnis bereits existiert, darf kein
+        // Store ohne `SALT` geöffnet werden (auch rein lesend vor D-92 Format-Check).
+        let salt_path = config.path.join("SALT");
+        match vfs.exists(&salt_path) {
+            Ok(false) => {
+                if vfs.exists(&config.path).unwrap_or(false)
+                    && !directory_is_pristine(&store_io, &config.path).await?
+                {
+                    return Err(ContextraError::Storage(
+                        "SALT file missing in non-pristine database directory".into(),
+                    ));
+                }
+            }
+            Ok(true) => {}
+            Err(e) => {
+                return Err(ContextraError::Storage(format!("SALT nicht lesbar: {e}")));
+            }
+        }
 
         // D-92: Bestehendes Verzeichnis rein lesend auf `store_format = 5` prüfen BEVOR irgendein
         // Schreiben (`SALT`, `MANIFEST`, Lock, Journal) stattfindet!
@@ -342,7 +349,12 @@ impl LsmStorage {
                 .await?;
         }
 
-        let (valid_manifest_sstables, dead_manifest_sstables, wal_checkpoint_v5, manifest_applied_seq) = {
+        let (
+            valid_manifest_sstables,
+            dead_manifest_sstables,
+            wal_checkpoint_v5,
+            manifest_applied_seq,
+        ) = {
             let state = manifest.state_snapshot().await;
             let valid_set: Option<std::collections::BTreeSet<std::path::PathBuf>> =
                 if matches!(open_kind, StoreOpenKind::ExistingV5 { .. }) {
@@ -375,6 +387,7 @@ impl LsmStorage {
         for path in dir_entries {
             let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
             if file_name.ends_with(".tmp")
+                || file_name.ends_with(".uuid")
                 || path.extension().is_some_and(|ext| ext == "tmp")
                 || file_name.starts_with("SALT.tmp.")
                 || file_name.starts_with("MANIFEST.new.")
@@ -389,6 +402,7 @@ impl LsmStorage {
                     } else if dead_manifest_sstables
                         .as_ref()
                         .is_some_and(|dead_set| dead_set.contains(path_key))
+                        || file_name.contains(".erase.")
                     {
                         let _ = store_io.remove_file(&path).await;
                     } else {
@@ -537,7 +551,7 @@ impl LsmStorage {
             if let Ok(pairs) = TimeIndex::decode_raw(&ti_bytes) {
                 let decoded = pairs
                     .into_iter()
-                    .map(|(ts, seq)| (ts, CommitSeq::from_wire(seq)))
+                    .map(|(ts, seq)| (ts, crate::manifest::wire_seq_to_commit(seq)))
                     .collect();
                 if let Ok(idx) = TimeIndex::from_decoded(decoded) {
                     time_index = idx;
@@ -548,14 +562,13 @@ impl LsmStorage {
         let wal_segments = list_mfw5_segments(&config.path)?;
         let min_replay_seg_id = wal_checkpoint_v5.map_or(0, |cp| cp.min_replay_seg_id);
         let mut current_tag = wal_checkpoint_v5.map_or([0u8; 16], |cp| cp.anchor_tag);
+        let sst_hwm = crate::manifest::wire_seq_to_commit(max_sst_seq);
         let base_checkpoint_seq = wal_checkpoint_v5
             .map_or(CommitSeq::ZERO, |cp| cp.retired_hwm_seq)
             .max(manifest_applied_seq)
-            .max(CommitSeq::from_wire(max_sst_seq));
-        let mut next_expected_seq = base_checkpoint_seq
-            .next()
-            .unwrap_or(CommitSeq::from_wire(1));
-        let mut highest_seq = base_checkpoint_seq;
+            .max(sst_hwm);
+        let mut next_expected_seq = base_checkpoint_seq.next().unwrap_or(base_checkpoint_seq);
+        let mut highest_seq = manifest_applied_seq.max(sst_hwm);
 
         let mut open_report = OpenReport::default();
         let mut replay_memtable = MemTable::new();
@@ -567,6 +580,13 @@ impl LsmStorage {
 
         let mut last_seg_info: Option<(u32, std::path::PathBuf, u64, [u8; 16])> = None;
 
+        let effective_tail_policy =
+            if matches!(recovery_policy, super::config::RecoveryPolicy::Fail) {
+                crate::wal::mfw5::WalTailPolicy::Fail
+            } else {
+                config.wal_tail_policy
+            };
+
         for (seg_id, seg_path) in &wal_segments {
             if *seg_id < min_replay_seg_id {
                 continue;
@@ -576,7 +596,7 @@ impl LsmStorage {
                 seg_path,
                 &replay_quarantine_dir,
                 key_manager.as_ref(),
-                config.wal_tail_policy,
+                effective_tail_policy,
                 config.durability_mode,
                 next_expected_seq,
                 current_tag,
@@ -829,13 +849,7 @@ impl LsmStorage {
         let metrics_sink_for_pressure = Arc::clone(&metrics_sink_container);
         spawner.spawn(async move {
             pressure_monitor
-                .run_with_metrics_sink(
-                    ct_pressure,
-                    || 0,
-                    || 0,
-                    0,
-                    Some(metrics_sink_for_pressure),
-                )
+                .run_with_metrics_sink(ct_pressure, || 0, || 0, 0, Some(metrics_sink_for_pressure))
                 .await;
         });
 
@@ -890,17 +904,22 @@ impl LsmStorage {
         ));
         let sealed_wal_paths = Arc::new(tokio::sync::Mutex::new(Vec::new()));
 
-        let (active_seg_id, active_seg_path, active_seg_offset, active_header_written, initial_prev_tag) =
-            match last_seg_info {
-                Some((seg_id, seg_path, valid_end_offset, last_tag)) => {
-                    (seg_id, seg_path, valid_end_offset, true, last_tag)
-                }
-                None => {
-                    let seg_id = min_replay_seg_id.max(1);
-                    let seg_path = config.path.join(format!("wal_{:06}.wal", seg_id));
-                    (seg_id, seg_path, 0, false, current_tag)
-                }
-            };
+        let (
+            active_seg_id,
+            active_seg_path,
+            active_seg_offset,
+            active_header_written,
+            initial_prev_tag,
+        ) = match last_seg_info {
+            Some((seg_id, seg_path, valid_end_offset, last_tag)) => {
+                (seg_id, seg_path, valid_end_offset, true, last_tag)
+            }
+            None => {
+                let seg_id = min_replay_seg_id.max(1);
+                let seg_path = config.path.join(format!("wal_{:06}.wal", seg_id));
+                (seg_id, seg_path, 0, false, current_tag)
+            }
+        };
 
         let max_segment_bytes = u64::try_from(config.memtable_size_limit)
             .unwrap_or(64 * 1024 * 1024)
@@ -933,6 +952,10 @@ impl LsmStorage {
         })?;
 
         let tx_buffer = TxBuffer::new_with_config(16, config.tx_timeout);
+        let wal_anchor = Arc::new(parking_lot::Mutex::new((
+            min_replay_seg_id,
+            wal_checkpoint_v5.map_or([0u8; 16], |cp| cp.anchor_tag),
+        )));
 
         erasure.attach_deps(crate::erasure::purge_lsm::StoreDeps {
             data_dir: config.path.clone(),
@@ -948,6 +971,7 @@ impl LsmStorage {
             flush_mutex: Arc::clone(&flush_mutex),
             catalog_mutex: Arc::clone(&catalog_mutex),
             sealed_wal_paths: Arc::clone(&sealed_wal_paths),
+            wal_anchor: Arc::clone(&wal_anchor),
             segment_counter: Arc::clone(&segment_counter),
             quarantine_retention: config.quarantine_retention,
             spawner: lifetime.spawner(),
@@ -972,6 +996,7 @@ impl LsmStorage {
             flush_mutex,
             catalog_mutex,
             sealed_wal_paths,
+            wal_anchor,
             lifetime,
             closed: std::sync::atomic::AtomicBool::new(false),
             close_outcome: tokio::sync::OnceCell::new(),

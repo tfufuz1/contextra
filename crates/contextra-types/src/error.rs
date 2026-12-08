@@ -514,7 +514,9 @@ pub enum ContextraError {
     },
 
     /// On-disk store format does not match the supported format version (`D-92`, `R-6`).
-    #[error("Unsupported store format version '{found}'; re-ingest from source documents required")]
+    #[error(
+        "Unsupported store format version '{found}'; re-ingest from source documents required"
+    )]
     UnsupportedStoreVersion {
         /// Detected format description or marker.
         found: Box<str>,

@@ -7,7 +7,6 @@ use contextra_store::lsm::{LsmConfig, LsmStorage};
 use contextra_types::{DurabilityMode, TxId};
 
 #[tokio::test]
-#[ignore = "V3: S-0 Rev.11 T-APPLY-1 — Replay laedt gesamten WAL ungebremst in eine MemTable mit warn! statt inkrementellem Flush/Error (D-90)"]
 async fn v0_red_t_apply_1_replay_over_budget_must_not_silently_exceed_ram_limit() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("db");
@@ -32,7 +31,10 @@ async fn v0_red_t_apply_1_replay_over_budget_must_not_silently_exceed_ram_limit(
             for (idx, byte) in payload.iter_mut().enumerate() {
                 *byte = ((idx.wrapping_mul(131) ^ (i as usize)) & 0xFF) as u8;
             }
-            storage.put(tx, key.as_bytes(), &payload).await.expect("put");
+            storage
+                .put(tx, key.as_bytes(), &payload)
+                .await
+                .expect("put");
             storage.commit(tx).await.expect("commit");
         }
         // Drop ohne close(), damit kein finaler Flush stattfindet und alle 1.75 MiB im WAL liegen.

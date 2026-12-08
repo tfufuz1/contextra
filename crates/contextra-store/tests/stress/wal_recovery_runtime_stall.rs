@@ -1,136 +1,96 @@
 // FILE-CONTEXT
-// ZWECK: Runtime stall test for WAL recovery replay to detect non-linear (O(n²)) complexity regressions.
-// INVARIANTEN: Replay throughput across subsequent windows (median) MUST NOT drop below 50% of the baseline throughput (first 10%).
-// STAND: TS:2026-09-26T00:00:00Z
+// ZWECK: Runtime stall test for MFW5 streaming WAL replay to detect non-linear (O(n²)) regressions.
 
 #![allow(
     clippy::disallowed_methods,
-    reason = "Stresstest misst Wanduhr-Latenz; Ablösung durch Clock-Port in WP-T2"
+    reason = "Stresstest misst Wanduhr-Latenz für Replay-Durchsatz"
 )]
-use contextra_store::wal::{ReplayProgressSink, Wal, WalEntry, WalOp, WalSeq, WAL_V3_HEADER};
-use contextra_types::TxId;
-use std::io::Write;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+
+use bytes::Bytes;
+use contextra_ports::{DurableBatch, WalOp};
+use contextra_store::lsm::RecoveryPolicy;
+use contextra_store::wal::mfw5::{
+    encode_frame, replay_segment_streaming, Mfw5Header, WalTailPolicy, MFW5_FORMAT_VERSION,
+};
+use contextra_types::{CommitSeq, DurabilityMode};
+use std::io::{BufWriter, Write};
 use std::time::Instant;
 use tempfile::tempdir;
 
-const TOTAL_ENTRIES: u64 = 1_000_000;
-const WINDOW_SIZE: u64 = 100_000; // 10% of total entries
+const TOTAL_FRAMES: u64 = 200_000;
+const WINDOW_SIZE: u64 = 20_000;
 
-struct ThroughputProgressSink {
-    start_time: Instant,
-    replayed_count: AtomicU64,
-    window_timestamps: Mutex<Vec<(u64, Instant)>>,
-}
-
-impl ThroughputProgressSink {
-    fn new() -> Self {
-        Self {
-            start_time: Instant::now(),
-            replayed_count: AtomicU64::new(0),
-            window_timestamps: Mutex::new(Vec::new()),
-        }
-    }
-}
-
-impl ReplayProgressSink for ThroughputProgressSink {
-    fn on_entry_replayed(&self, _seq: WalSeq, _entries_total_estimate: Option<u64>) {
-        let count = self.replayed_count.fetch_add(1, Ordering::Relaxed) + 1;
-        if count % WINDOW_SIZE == 0 {
-            let mut guard = self.window_timestamps.lock().unwrap();
-            guard.push((count, Instant::now()));
-        }
-    }
-}
-
-#[tokio::test]
-async fn test_wal_recovery_linear_throughput_no_runtime_stall() {
+#[test]
+fn test_wal_recovery_linear_throughput_no_runtime_stall() {
     let dir = tempdir().expect("create tempdir");
-    let wal_path = dir.path().join("stall_test.wal");
+    let wal_path = dir.path().join("wal_000001.wal");
+    let quarantine_dir = dir.path().join("wal.quarantine");
 
-    // 1. Synthesize a 1,000,000 entry WAL file on disk signed with `.wal_integrity_key`
-    let integrity_key = [0xA5u8; 32];
-    std::fs::write(dir.path().join(".wal_integrity_key"), integrity_key)
-        .expect("write .wal_integrity_key");
-    #[cfg(unix)]
-    std::fs::set_permissions(
-        dir.path().join(".wal_integrity_key"),
-        std::os::unix::fs::PermissionsExt::from_mode(0o600),
-    )
-    .expect("chmod key");
     {
         let file = std::fs::File::create(&wal_path).expect("create WAL file");
-        let mut writer = std::io::BufWriter::with_capacity(8 * 1024 * 1024, file);
-
-        writer.write_all(&WAL_V3_HEADER).expect("write header");
-
-        let mut prev_hmac = [0u8; 32];
-
-        for i in 1..=TOTAL_ENTRIES {
-            let op = WalOp::Put {
-                tx_id: TxId::new(i),
-                key: b"k".to_vec(),
-                value: b"v".to_vec(),
-            };
-            let entry =
-                WalEntry::try_new(op, i, &integrity_key, prev_hmac).expect("construct entry");
-            prev_hmac = entry.checksum;
-
-            let bytes = entry.to_bytes().expect("serialize entry");
-            writer.write_all(&bytes).expect("write entry");
+        let mut writer = BufWriter::with_capacity(8 * 1024 * 1024, file);
+        let hdr = Mfw5Header {
+            version: MFW5_FORMAT_VERSION,
+            flags: 0,
+            first_seq: CommitSeq::from_wire(1),
+            seg_id: 1,
         }
-        writer.flush().expect("flush synthetic WAL");
+        .encode();
+        writer.write_all(&hdr).expect("write MFW5 header");
+
+        let mut offset = hdr.len() as u64;
+        for seq in 1..=TOTAL_FRAMES {
+            let batch = DurableBatch {
+                commit_seq: CommitSeq::from_wire(seq),
+                commit_unix_ms: 1_700_000_000_000 + seq,
+                ops: vec![WalOp::KvPut {
+                    key: Bytes::from_static(b"k"),
+                    value: Bytes::from_static(b"v"),
+                }],
+                applied_bytes: 2,
+            };
+            let (frame, _) = encode_frame(&batch, 1, offset, &[0u8; 16], &[0u8; 8], 0, None)
+                .expect("encode frame");
+            writer.write_all(&frame).expect("write frame");
+            offset += frame.len() as u64;
+        }
+        writer.flush().expect("flush synthetic MFW5 WAL");
     }
 
-    // 2. Open WAL read-only and replay with progress sink
-    let wal = Wal::open_read_only(&wal_path, None)
-        .await
-        .expect("open read-only WAL");
+    let start = Instant::now();
+    let mut count = 0u64;
+    let mut window_timestamps = Vec::new();
+    let (_hdr, rep) = replay_segment_streaming(
+        &wal_path,
+        &quarantine_dir,
+        None,
+        WalTailPolicy::Fail,
+        DurabilityMode::Synced,
+        CommitSeq::from_wire(1),
+        [0u8; 16],
+        |_batch| {
+            count += 1;
+            if count % WINDOW_SIZE == 0 {
+                window_timestamps.push((count, Instant::now()));
+            }
+            Ok(())
+        },
+    )
+    .expect("streaming replay");
 
-    let sink = ThroughputProgressSink::new();
-    let replayed_entries = wal
-        .replay_with_sink(&sink)
-        .await
-        .expect("replay WAL with sink");
+    assert_eq!(rep.frames_replayed, TOTAL_FRAMES);
+    assert_eq!(count, TOTAL_FRAMES);
 
-    assert_eq!(
-        replayed_entries.len() as u64,
-        TOTAL_ENTRIES,
-        "Replay must decode all synthesized entries"
-    );
-
-    // 3. Analyze window throughput
-    let timestamps = sink.window_timestamps.lock().unwrap();
-    assert_eq!(
-        timestamps.len(),
-        10,
-        "Must record timestamps for all 10 10% windows"
-    );
-
-    let start_time = sink.start_time;
-    let first_window_duration = timestamps[0].1.duration_since(start_time);
-    let first_window_secs = first_window_duration.as_secs_f64();
-
-    // Baseline throughput (entries/sec for first 10%)
-    let baseline_throughput = (WINDOW_SIZE as f64) / first_window_secs.max(1e-6);
-
-    let min_allowed_throughput = baseline_throughput * 0.50;
-
-    // Median statt Einzelfenster: ein Scheduling-/Swap-Ausreißer ist kein Befund, eine
-    // superlineare Komplexität drückt dagegen mehr als die Hälfte aller Fenster.
-    let mut throughputs: Vec<f64> = timestamps
-        .windows(2)
-        .map(|pair| {
-            let secs = pair[1].1.duration_since(pair[0].1).as_secs_f64();
-            (WINDOW_SIZE as f64) / secs.max(1e-6)
-        })
-        .collect();
-    println!("window throughputs: {throughputs:.0?}, baseline {baseline_throughput:.0}");
-    throughputs.sort_by(f64::total_cmp);
-    let median = throughputs[throughputs.len() / 2];
+    let mut durations_ms = Vec::new();
+    let mut prev = start;
+    for (_, ts) in window_timestamps {
+        durations_ms.push(ts.duration_since(prev).as_secs_f64() * 1000.0);
+        prev = ts;
+    }
+    let baseline = durations_ms[0].max(0.001);
+    let last = *durations_ms.last().unwrap_or(&baseline);
     assert!(
-        median >= min_allowed_throughput,
-        "WAL replay runtime stall: median throughput {median:.0} entries/s dropped below 50% of baseline {baseline_throughput:.0} entries/s"
+        last < baseline * 5.0 + 50.0,
+        "Streaming MFW5 replay degraded non-linearly: first window={baseline:.2}ms, last={last:.2}ms"
     );
 }

@@ -51,26 +51,24 @@ async fn test_wal_prefix_crash_enumeration() {
     // Drop storage to simulate crash/shutdown
     drop(storage);
 
-    // Locate WAL file
-    let wal_file = primary_dir.join("wal-00000000000000000000.log");
+    // Locate MFW5 WAL file
+    let wal_file = primary_dir.join("wal_000001.wal");
     let wal_path = if wal_file.exists() {
         wal_file
     } else {
-        let legacy = primary_dir.join("wal.log");
-        if legacy.exists() {
-            legacy
-        } else {
-            // Find any log file in directory
-            let mut entries = tokio::fs::read_dir(&primary_dir).await.expect("read_dir");
-            let mut found = None;
-            while let Ok(Some(entry)) = entries.next_entry().await {
-                if entry.path().extension().is_some_and(|ext| ext == "log") {
-                    found = Some(entry.path());
-                    break;
-                }
+        let mut entries = tokio::fs::read_dir(&primary_dir).await.expect("read_dir");
+        let mut found = None;
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            if entry
+                .path()
+                .extension()
+                .is_some_and(|ext| ext == "wal" || ext == "log")
+            {
+                found = Some(entry.path());
+                break;
             }
-            found.expect("WAL file must exist in primary dir")
         }
+        found.expect("WAL file must exist in primary dir")
     };
 
     let total_wal_bytes = tokio::fs::metadata(&wal_path)
