@@ -58,7 +58,6 @@ async fn test_commit_paths_equivalence_single_vs_group() {
         path: tmp1.path().to_path_buf(),
         memtable_size_limit: 64 * 1024 * 1024,
         max_ram_mb: 512,
-        group_commit_window_micros: 0,
         ..Default::default()
     };
     let storage1 = Arc::new(LsmStorage::new(config1).await.expect("create storage 1"));
@@ -69,7 +68,6 @@ async fn test_commit_paths_equivalence_single_vs_group() {
         path: tmp2.path().to_path_buf(),
         memtable_size_limit: 64 * 1024 * 1024,
         max_ram_mb: 512,
-        group_commit_window_micros: 200,
         ..Default::default()
     };
     let storage2 = Arc::new(LsmStorage::new(config2).await.expect("create storage 2"));

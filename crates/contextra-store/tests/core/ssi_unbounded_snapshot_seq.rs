@@ -15,7 +15,6 @@ async fn test_b16_concurrent_reads_with_u64_max_causes_conflict() {
     let tmp = TempDir::new().expect("temp dir");
     let config = LsmConfig {
         path: tmp.path().to_path_buf(),
-        group_commit_window_micros: 0,
         ..Default::default()
     };
     let lsm = Arc::new(LsmStorage::new(config).await.expect("lsm init"));
@@ -65,7 +64,6 @@ async fn test_b16_concurrent_write_after_read_with_u64_max_causes_conflict() {
     let tmp = TempDir::new().expect("temp dir");
     let config = LsmConfig {
         path: tmp.path().to_path_buf(),
-        group_commit_window_micros: 0,
         ..Default::default()
     };
     let lsm = Arc::new(LsmStorage::new(config).await.expect("lsm init"));
@@ -105,7 +103,6 @@ async fn test_ssi_disjoint_keys_no_conflict() {
     let tmp = TempDir::new().expect("temp dir");
     let config = LsmConfig {
         path: tmp.path().to_path_buf(),
-        group_commit_window_micros: 0,
         ..Default::default()
     };
     let lsm = Arc::new(LsmStorage::new(config).await.expect("lsm init"));
@@ -149,7 +146,6 @@ async fn test_explicit_older_snapshot_seq_registered_unchanged() {
     let tmp = TempDir::new().expect("temp dir");
     let config = LsmConfig {
         path: tmp.path().to_path_buf(),
-        group_commit_window_micros: 0,
         ..Default::default()
     };
     let lsm = Arc::new(LsmStorage::new(config).await.expect("lsm init"));

@@ -112,27 +112,27 @@ impl From<&ContextraError> for ContextraErrorDto {
         match err {
             ContextraError::Internal(msg) => Self {
                 kind: "Internal".to_string(),
-                message: msg.clone(),
+                message: msg.to_string(),
                 details: None,
             },
             ContextraError::InvalidInput(msg) => Self {
                 kind: "InvalidInput".to_string(),
-                message: msg.clone(),
+                message: msg.to_string(),
                 details: None,
             },
             ContextraError::NotFound(msg) => Self {
                 kind: "NotFound".to_string(),
-                message: msg.clone(),
+                message: msg.to_string(),
                 details: None,
             },
             ContextraError::PolicyViolation(msg) => Self {
                 kind: "PolicyViolation".to_string(),
-                message: msg.clone(),
+                message: msg.to_string(),
                 details: None,
             },
             ContextraError::Storage(msg) => Self {
                 kind: "Storage".to_string(),
-                message: msg.clone(),
+                message: msg.to_string(),
                 details: None,
             },
             ContextraError::Io(io_err) => Self {
@@ -140,25 +140,26 @@ impl From<&ContextraError> for ContextraErrorDto {
                 message: io_err.to_string(),
                 details: None,
             },
-            ContextraError::WalCorruption { offset, reason } => Self {
+            ContextraError::WalCorruption(detail) => Self {
                 kind: "WalCorruption".to_string(),
                 message: err.to_string(),
                 details: Some(serde_json::json!({
-                    "offset": offset,
-                    "reason": reason,
+                    "segment": detail.segment,
+                    "offset": detail.offset,
+                    "reason": detail.reason,
                 })),
             },
-            ContextraError::ChecksumMismatch { path, block_id } => Self {
+            ContextraError::ChecksumMismatch(detail) => Self {
                 kind: "ChecksumMismatch".to_string(),
                 message: err.to_string(),
                 details: Some(serde_json::json!({
-                    "path": path,
-                    "block_id": block_id,
+                    "path": detail.path,
+                    "block_id": detail.block_id,
                 })),
             },
             ContextraError::Transaction(msg) => Self {
                 kind: "Transaction".to_string(),
-                message: msg.clone(),
+                message: msg.to_string(),
                 details: None,
             },
             ContextraError::TransactionTimeout { tx_id, elapsed_ms } => Self {
@@ -171,7 +172,7 @@ impl From<&ContextraError> for ContextraErrorDto {
             },
             ContextraError::Conflict(msg) => Self {
                 kind: "Conflict".to_string(),
-                message: msg.clone(),
+                message: msg.to_string(),
                 details: None,
             },
             ContextraError::InvalidSequenceNumber(seq_no) => Self {
@@ -183,7 +184,7 @@ impl From<&ContextraError> for ContextraErrorDto {
             },
             ContextraError::Index(msg) => Self {
                 kind: "Index".to_string(),
-                message: msg.clone(),
+                message: msg.to_string(),
                 details: None,
             },
             ContextraError::EmbeddingDimensionMismatch { expected, got } => Self {
@@ -203,7 +204,7 @@ impl From<&ContextraError> for ContextraErrorDto {
             },
             ContextraError::Text(msg) => Self {
                 kind: "Text".to_string(),
-                message: msg.clone(),
+                message: msg.to_string(),
                 details: None,
             },
             ContextraError::MemoryBudgetExceeded { used_mb, limit_mb } => Self {
@@ -216,33 +217,30 @@ impl From<&ContextraError> for ContextraErrorDto {
             },
             ContextraError::Sandbox(msg) => Self {
                 kind: "Sandbox".to_string(),
-                message: msg.clone(),
+                message: msg.to_string(),
                 details: None,
             },
             ContextraError::MemoryLimitExceeded(msg) => Self {
                 kind: "MemoryLimitExceeded".to_string(),
-                message: msg.clone(),
+                message: msg.to_string(),
                 details: None,
             },
             ContextraError::SandboxTimeout(msg) => Self {
                 kind: "SandboxTimeout".to_string(),
-                message: msg.clone(),
+                message: msg.to_string(),
                 details: None,
             },
-            ContextraError::Timeout {
-                operation,
-                timeout_ms,
-            } => Self {
+            ContextraError::Timeout(detail) => Self {
                 kind: "Timeout".to_string(),
                 message: err.to_string(),
                 details: Some(serde_json::json!({
-                    "operation": operation,
-                    "timeout_ms": timeout_ms,
+                    "operation": detail.operation,
+                    "timeout_ms": detail.timeout_ms,
                 })),
             },
             ContextraError::Serialization(msg) => Self {
                 kind: "Serialization".to_string(),
-                message: msg.clone(),
+                message: msg.to_string(),
                 details: None,
             },
             ContextraError::Json(json_err) => Self {
@@ -252,7 +250,7 @@ impl From<&ContextraError> for ContextraErrorDto {
             },
             ContextraError::Crypto(msg) => Self {
                 kind: "Crypto".to_string(),
-                message: msg.clone(),
+                message: msg.to_string(),
                 details: None,
             },
             ContextraError::CheckpointNotFound => Self {
@@ -262,12 +260,12 @@ impl From<&ContextraError> for ContextraErrorDto {
             },
             ContextraError::Cluster(msg) => Self {
                 kind: "Cluster".to_string(),
-                message: msg.clone(),
+                message: msg.to_string(),
                 details: None,
             },
             ContextraError::ParseError(msg) => Self {
                 kind: "ParseError".to_string(),
-                message: msg.clone(),
+                message: msg.to_string(),
                 details: None,
             },
             ContextraError::Bincode(bincode_err) => Self {
@@ -275,46 +273,46 @@ impl From<&ContextraError> for ContextraErrorDto {
                 message: bincode_err.to_string(),
                 details: None,
             },
-            ContextraError::CapabilityUnsupported { capability, reason } => Self {
+            ContextraError::CapabilityUnsupported(detail) => Self {
                 kind: "CapabilityUnsupported".to_string(),
                 message: err.to_string(),
                 details: Some(serde_json::json!({
-                    "capability": capability,
-                    "reason": reason,
+                    "capability": detail.capability,
+                    "reason": detail.reason,
                 })),
             },
             ContextraError::StaleRead(msg) => Self {
                 kind: "StaleRead".to_string(),
-                message: msg.clone(),
+                message: msg.to_string(),
                 details: None,
             },
-            ContextraError::LimitExceeded { limit, context } => Self {
+            ContextraError::LimitExceeded(detail) => Self {
                 kind: "LimitExceeded".to_string(),
                 message: err.to_string(),
                 details: Some(serde_json::json!({
-                    "limit": limit,
-                    "context": context,
+                    "limit": detail.limit,
+                    "context": detail.context,
                 })),
             },
-            ContextraError::ModelLoad { path, reason } => Self {
+            ContextraError::ModelLoad(detail) => Self {
                 kind: "ModelLoad".to_string(),
                 message: err.to_string(),
                 details: Some(serde_json::json!({
-                    "path": path,
-                    "reason": reason,
+                    "path": detail.path,
+                    "reason": detail.reason,
                 })),
             },
-            ContextraError::OrphanedVectorReference { doc_id, index_id } => Self {
+            ContextraError::OrphanedVectorReference(detail) => Self {
                 kind: "OrphanedVectorReference".to_string(),
                 message: err.to_string(),
                 details: Some(serde_json::json!({
-                    "doc_id": doc_id,
-                    "index_id": index_id,
+                    "doc_id": detail.doc_id,
+                    "index_id": detail.index_id,
                 })),
             },
             ContextraError::SnapshotUnsupportedForSignal(msg) => Self {
                 kind: "SnapshotUnsupportedForSignal".to_string(),
-                message: msg.clone(),
+                message: msg.to_string(),
                 details: None,
             },
             ContextraError::CommitTimeout { tx_id } => Self {
@@ -331,17 +329,17 @@ impl From<&ContextraError> for ContextraErrorDto {
             },
             ContextraError::KvQuantization(msg) => Self {
                 kind: "KvQuantization".to_string(),
-                message: msg.clone(),
+                message: msg.to_string(),
                 details: None,
             },
             ContextraError::DurabilityConfig(msg) => Self {
                 kind: "DurabilityConfig".to_string(),
-                message: msg.clone(),
+                message: msg.to_string(),
                 details: None,
             },
             ContextraError::Plugin(msg) => Self {
                 kind: "Plugin".to_string(),
-                message: msg.clone(),
+                message: msg.to_string(),
                 details: None,
             },
             ContextraError::GraphRepairFailed(err) => Self {
@@ -349,26 +347,20 @@ impl From<&ContextraError> for ContextraErrorDto {
                 message: err.to_string(),
                 details: None,
             },
-            ContextraError::WalTruncationDetected {
-                expected_hmac,
-                actual_hmac,
-            } => Self {
+            ContextraError::WalTruncationDetected(detail) => Self {
                 kind: "WalTruncationDetected".to_string(),
                 message: err.to_string(),
                 details: Some(serde_json::json!({
-                    "expected_hmac": expected_hmac,
-                    "actual_hmac": actual_hmac,
+                    "expected_hmac": detail.expected_hmac,
+                    "actual_hmac": detail.actual_hmac,
                 })),
             },
-            ContextraError::CrossDeviceLink {
-                source_path,
-                target_path,
-            } => Self {
+            ContextraError::CrossDeviceLink(detail) => Self {
                 kind: "CrossDeviceLink".to_string(),
                 message: err.to_string(),
                 details: Some(serde_json::json!({
-                    "source_path": source_path,
-                    "target_path": target_path,
+                    "source_path": detail.source_path,
+                    "target_path": detail.target_path,
                 })),
             },
             ContextraError::Erased => Self {
@@ -383,12 +375,11 @@ impl From<&ContextraError> for ContextraErrorDto {
                     "cause": cause,
                 })),
             },
-            ContextraError::DurabilityOutcomeUnknown { cause, detail } => Self {
+            ContextraError::DurabilityOutcomeUnknown { reason } => Self {
                 kind: "DurabilityOutcomeUnknown".to_string(),
                 message: err.to_string(),
                 details: Some(serde_json::json!({
-                    "cause": cause,
-                    "detail": detail,
+                    "reason": reason,
                 })),
             },
             ContextraError::AlreadyLocked { path } => Self {
@@ -456,6 +447,13 @@ impl From<&ContextraError> for ContextraErrorDto {
                     "seq": seq,
                 })),
             },
+            ContextraError::SnapshotExpired { seq } => Self {
+                kind: "SnapshotExpired".to_string(),
+                message: err.to_string(),
+                details: Some(serde_json::json!({
+                    "seq": seq,
+                })),
+            },
         }
     }
 }
@@ -476,8 +474,7 @@ mod tests {
             ),
             (
                 ContextraError::DurabilityOutcomeUnknown {
-                    cause: crate::error::PoisonCauseKind::WriteFailed,
-                    detail: "test".into(),
+                    reason: "test".into(),
                 },
                 "DurabilityOutcomeUnknown",
             ),
@@ -505,17 +502,11 @@ mod tests {
                 "Io",
             ),
             (
-                ContextraError::WalCorruption {
-                    offset: 100,
-                    reason: "bad header".into(),
-                },
+                ContextraError::wal_corruption(100, "bad header"),
                 "WalCorruption",
             ),
             (
-                ContextraError::ChecksumMismatch {
-                    path: "/tmp/a".into(),
-                    block_id: 42,
-                },
+                ContextraError::checksum_mismatch("/tmp/a", 42),
                 "ChecksumMismatch",
             ),
             (ContextraError::Transaction("test".into()), "Transaction"),
@@ -561,10 +552,10 @@ mod tests {
                 "SandboxTimeout",
             ),
             (
-                ContextraError::Timeout {
+                ContextraError::Timeout(Box::new(crate::error::TimeoutDetail {
                     operation: "tool:test".into(),
                     timeout_ms: 50,
-                },
+                })),
                 "Timeout",
             ),
             (
@@ -586,25 +577,16 @@ mod tests {
                 "Bincode",
             ),
             (
-                ContextraError::CapabilityUnsupported {
-                    capability: "cap".into(),
-                    reason: "reason".into(),
-                },
+                ContextraError::capability_unsupported("cap", "reason"),
                 "CapabilityUnsupported",
             ),
             (ContextraError::StaleRead("test".into()), "StaleRead"),
             (
-                ContextraError::ModelLoad {
-                    path: "path.gguf".into(),
-                    reason: "corrupt".into(),
-                },
+                ContextraError::model_load("path.gguf", "corrupt"),
                 "ModelLoad",
             ),
             (
-                ContextraError::OrphanedVectorReference {
-                    doc_id: "doc1".into(),
-                    index_id: "idx1".into(),
-                },
+                ContextraError::orphaned_vector_reference("doc1", "idx1"),
                 "OrphanedVectorReference",
             ),
             (
@@ -617,26 +599,24 @@ mod tests {
             ),
             (ContextraError::Plugin("plugin error".into()), "Plugin"),
             (
-                ContextraError::GraphRepairFailed(crate::error::HnswDeletionError::NodeNotFound(
+                ContextraError::from(crate::error::HnswDeletionError::NodeNotFound(
                     crate::DocId::new(1),
                 )),
                 "GraphRepairFailed",
             ),
             (
-                ContextraError::WalTruncationDetected {
-                    expected_hmac: [0x11; 32],
-                    actual_hmac: [0x22; 32],
-                },
+                ContextraError::wal_truncation_detected([0x11; 32], [0x22; 32]),
                 "WalTruncationDetected",
             ),
             (
-                ContextraError::CrossDeviceLink {
-                    source_path: "/a".into(),
-                    target_path: "/b".into(),
-                },
+                ContextraError::cross_device_link("/a", "/b"),
                 "CrossDeviceLink",
             ),
             (ContextraError::Erased, "ERASED"),
+            (
+                ContextraError::SnapshotExpired { seq: 7 },
+                "SnapshotExpired",
+            ),
         ];
 
         for (err, expected_kind) in variants {
@@ -648,10 +628,7 @@ mod tests {
 
     #[test]
     fn test_dto_details_serialization() {
-        let err = ContextraError::WalCorruption {
-            offset: 4096,
-            reason: "corrupted block header".to_string(),
-        };
+        let err = ContextraError::wal_corruption(4096, "corrupted block header");
         let dto = ContextraErrorDto::from(&err);
         assert_eq!(dto.kind, "WalCorruption");
         let details = dto.details.as_ref().expect("details should exist"); // unwrap allowed

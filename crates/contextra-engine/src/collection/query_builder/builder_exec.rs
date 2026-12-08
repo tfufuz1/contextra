@@ -360,7 +360,7 @@ where
             .collection
             .index
             .search_knn_acorn(embedding, k, predicate.as_ref(), scope.gamma)
-            .map_err(|e| contextra_types::ContextraError::Internal(e.to_string()))?;
+            .map_err(|e| contextra_types::ContextraError::Internal(e.to_string().into()))?;
         if invalid_doc_id.load(Ordering::Acquire) {
             return Err(contextra_types::ContextraError::invalid_input(
                 "Vector DocId exceeds the configured workspace DocId width",

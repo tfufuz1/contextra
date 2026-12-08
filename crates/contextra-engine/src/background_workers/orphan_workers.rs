@@ -63,7 +63,10 @@ pub fn start_orphan_cleanup_worker_with_config<
                         reap_orphans_step(&buf, MAX_ORPHANS_PER_TICK)
                     })
                     .await
-                    .unwrap_or_default();
+                    .unwrap_or_else(|e| {
+                        tracing::error!("orphan reaper step abgebrochen: {e}");
+                        Vec::new()
+                    });
 
                     if !expired.is_empty() {
                         tracing::warn!(

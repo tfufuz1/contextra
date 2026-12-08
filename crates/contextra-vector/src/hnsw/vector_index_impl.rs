@@ -408,7 +408,7 @@ impl HnswIndex {
                 .mmap_index
                 .read()
                 .as_ref()
-                .and_then(|m| usize::try_from(m.header().node_count()).ok())
+                .and_then(|m| contextra_types::try_narrow::<_, usize>(m.header().node_count()))
                 .unwrap_or(0);
             let mut deleted = self.inner.cold.deleted_nodes.write();
             for &idx in &indices_to_remove {
@@ -445,7 +445,7 @@ impl HnswIndex {
         let mmap_guard = self.inner.cold.mmap_index.read();
         let mmap_node_count = mmap_guard
             .as_ref()
-            .and_then(|m| usize::try_from(m.header().node_count()).ok())
+            .and_then(|m| contextra_types::try_narrow::<_, usize>(m.header().node_count()))
             .unwrap_or(0);
 
         let ctx = SearchContext {
@@ -481,7 +481,7 @@ impl HnswIndex {
             .mmap_index
             .read()
             .as_ref()
-            .and_then(|m| usize::try_from(m.header().node_count()).ok())
+            .and_then(|m| contextra_types::try_narrow::<_, usize>(m.header().node_count()))
             .unwrap_or(0);
         let total = mmap_count + self.inner.hot.nodes.read().len();
         let deleted = usize::try_from(self.inner.hot.deleted_count.load(Ordering::SeqCst))
@@ -502,7 +502,7 @@ impl HnswIndex {
         let mmap_guard = self.inner.cold.mmap_index.read();
         let mmap_count = mmap_guard
             .as_ref()
-            .and_then(|m| usize::try_from(m.header().node_count()).ok())
+            .and_then(|m| contextra_types::try_narrow::<_, usize>(m.header().node_count()))
             .unwrap_or(0);
 
         let deleted_count = usize::try_from(self.inner.hot.deleted_count.load(Ordering::SeqCst))

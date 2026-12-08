@@ -122,6 +122,89 @@ pub enum PoisonCauseKind {
     TornWrite,
 }
 
+/// Details of [`ContextraError::WalCorruption`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WalCorruptionDetail {
+    /// Betroffene WAL-Segment-ID (`0`, falls nicht segmentbezogen).
+    pub segment: u32,
+    /// Byte offset in WAL file where corruption occurred.
+    pub offset: u64,
+    /// Detail text describing corruption cause.
+    pub reason: Box<str>,
+}
+
+/// Details of [`ContextraError::ChecksumMismatch`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChecksumMismatchDetail {
+    /// File path of corrupted storage block.
+    pub path: String,
+    /// Block identifier.
+    pub block_id: u64,
+}
+
+/// Details of [`ContextraError::Timeout`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TimeoutDetail {
+    /// Identifier of the timed out operation.
+    pub operation: String,
+    /// Configured timeout limit in milliseconds.
+    pub timeout_ms: u64,
+}
+
+/// Details of [`ContextraError::CapabilityUnsupported`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CapabilityUnsupportedDetail {
+    /// Unique capability identifier.
+    pub capability: String,
+    /// Detail text describing why capability is unsupported.
+    pub reason: String,
+}
+
+/// Details of [`ContextraError::LimitExceeded`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LimitExceededDetail {
+    /// Configured or default result limit.
+    pub limit: usize,
+    /// Context description of the scan or operation.
+    pub context: String,
+}
+
+/// Details of [`ContextraError::ModelLoad`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelLoadDetail {
+    /// Path to model file.
+    pub path: String,
+    /// Detailed reason for failure.
+    pub reason: String,
+}
+
+/// Details of [`ContextraError::OrphanedVectorReference`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrphanedVectorReferenceDetail {
+    /// Identifier of document referenced by index.
+    pub doc_id: String,
+    /// Identifier of vector in index.
+    pub index_id: String,
+}
+
+/// Details of [`ContextraError::WalTruncationDetected`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WalTruncationDetectedDetail {
+    /// Expected WAL tail HMAC from manifest high water mark.
+    pub expected_hmac: [u8; 32],
+    /// Actual computed WAL tail HMAC after replay.
+    pub actual_hmac: [u8; 32],
+}
+
+/// Details of [`ContextraError::CrossDeviceLink`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CrossDeviceLinkDetail {
+    /// Path of source file.
+    pub source_path: String,
+    /// Path of target file.
+    pub target_path: String,
+}
+
 /// Details of [`ContextraError::ModelMismatch`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelMismatchDetail {
@@ -201,53 +284,41 @@ pub enum ContextraError {
     // ═══ Core & Logic ═══
     /// Internal engine logic error.
     #[error("Internal error: {0}")]
-    Internal(String),
+    Internal(Box<str>),
 
     /// Invalid user or API argument input.
     #[error("Invalid input: {0}")]
-    InvalidInput(String),
+    InvalidInput(Box<str>),
 
     /// Resource, key, or document not found.
     #[error("Not found: {0}")]
-    NotFound(String),
+    NotFound(Box<str>),
 
     /// Security or execution policy violation.
     #[error("Policy violation: {0}")]
-    PolicyViolation(String),
+    PolicyViolation(Box<str>),
 
     // ═══ Storage Engine ═══
     /// Storage layer failure.
     #[error("Storage error: {0}")]
-    Storage(String),
+    Storage(Box<str>),
 
     /// Standard I/O error wrapper.
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
 
     /// Data integrity corruption detected in Write-Ahead Log.
-    #[error("WAL corruption detected at offset {offset}: {reason}")]
-    #[non_exhaustive]
-    WalCorruption {
-        /// Byte offset in WAL file where corruption occurred.
-        offset: u64,
-        /// Detail text describing corruption cause.
-        reason: String,
-    },
+    #[error("WAL corruption detected in segment {} at offset {}: {}", .0.segment, .0.offset, .0.reason)]
+    WalCorruption(Box<WalCorruptionDetail>),
 
     /// Block checksum validation failure.
-    #[error("Checksum mismatch: file={path}, block={block_id}")]
-    #[non_exhaustive]
-    ChecksumMismatch {
-        /// File path of corrupted storage block.
-        path: String,
-        /// Block identifier.
-        block_id: u64,
-    },
+    #[error("Checksum mismatch: file={}, block={}", .0.path, .0.block_id)]
+    ChecksumMismatch(Box<ChecksumMismatchDetail>),
 
     // ═══ Transactions & Consistency ═══
     /// Transaction lifecycle or execution failure.
     #[error("Transaction error: {0}")]
-    Transaction(String),
+    Transaction(Box<str>),
 
     /// Transaction execution timeout exceeded.
     #[error("Transaction {tx_id} timed out after {elapsed_ms}ms")]
@@ -260,7 +331,7 @@ pub enum ContextraError {
 
     /// Data conflict during commit or mutation.
     #[error("Conflict: {0}")]
-    Conflict(String),
+    Conflict(Box<str>),
 
     /// Out-of-order or invalid sequence number.
     #[error("Invalid sequence number: {0}")]
@@ -269,7 +340,7 @@ pub enum ContextraError {
     // ═══ Index & Search ═══
     /// General index operation failure.
     #[error("Index error: {0}")]
-    Index(String),
+    Index(Box<str>),
 
     /// Vector or embedding dimension mismatch.
     #[error("Embedding dimension mismatch: expected {expected}, got {got}")]
@@ -293,7 +364,7 @@ pub enum ContextraError {
 
     /// Text search engine operation failure.
     #[error("Text engine error: {0}")]
-    Text(String),
+    Text(Box<str>),
 
     // ═══ Resources & Sandbox ═══
     /// Configured memory allocation budget exceeded.
@@ -307,29 +378,24 @@ pub enum ContextraError {
 
     /// Code or query sandbox execution error.
     #[error("Sandbox error: {0}")]
-    Sandbox(String),
+    Sandbox(Box<str>),
 
     /// Sandbox memory limit breach.
     #[error("Memory limit exceeded in sandbox: {0}")]
-    MemoryLimitExceeded(String),
+    MemoryLimitExceeded(Box<str>),
 
     /// Sandbox execution timeout breach.
     #[error("Timeout exceeded in sandbox: {0}")]
-    SandboxTimeout(String),
+    SandboxTimeout(Box<str>),
 
     /// General operation execution timeout breach.
-    #[error("Operation timed out: {operation} (limit: {timeout_ms}ms)")]
-    Timeout {
-        /// Identifier of the timed out operation.
-        operation: String,
-        /// Configured timeout limit in milliseconds.
-        timeout_ms: u64,
-    },
+    #[error("Operation timed out: {} (limit: {}ms)", .0.operation, .0.timeout_ms)]
+    Timeout(Box<TimeoutDetail>),
 
     // ═══ Infrastructure ═══
     /// Data serialization or deserialization error.
     #[error("Serialization error: {0}")]
-    Serialization(String),
+    Serialization(Box<str>),
 
     /// JSON processing error wrapper.
     #[error("JSON error: {0}")]
@@ -337,7 +403,7 @@ pub enum ContextraError {
 
     /// Cryptographic operation error.
     #[error("Crypto error: {0}")]
-    Crypto(String),
+    Crypto(Box<str>),
 
     /// Requested checkpoint missing or deleted.
     #[error("Checkpoint not found")]
@@ -345,63 +411,43 @@ pub enum ContextraError {
 
     /// Distributed cluster operation error.
     #[error("Cluster error: {0}")]
-    Cluster(String),
+    Cluster(Box<str>),
 
     /// Data parsing error.
     #[error("Parse error: {0}")]
-    ParseError(String),
+    ParseError(Box<str>),
 
     /// Bincode serialization or deserialization error wrapper.
     #[error("Bincode error: {0}")]
     Bincode(#[from] bincode::Error),
 
     /// Capability requested is not supported by this engine or implementation.
-    #[error("Capability unsupported: {capability} - {reason}")]
-    CapabilityUnsupported {
-        /// Unique capability identifier.
-        capability: String,
-        /// Detail text describing why capability is unsupported.
-        reason: String,
-    },
+    #[error("Capability unsupported: {} - {}", .0.capability, .0.reason)]
+    CapabilityUnsupported(Box<CapabilityUnsupportedDetail>),
 
     /// Snapshot isolation is unsupported for the requested search signal or graph strategy.
     #[error("Snapshot unsupported for signal/strategy: {0}")]
-    SnapshotUnsupportedForSignal(String),
+    SnapshotUnsupportedForSignal(Box<str>),
 
     /// Optimistic concurrency control stale read or version conflict.
     #[error("Stale read / OCC conflict: {0}")]
-    StaleRead(String),
+    StaleRead(Box<str>),
 
     /// Scan or query result limit exceeded.
-    #[error("Limit exceeded: {context} (limit: {limit})")]
-    LimitExceeded {
-        /// Configured or default result limit.
-        limit: usize,
-        /// Context description of the scan or operation.
-        context: String,
-    },
+    #[error("Limit exceeded: {} (limit: {})", .0.context, .0.limit)]
+    LimitExceeded(Box<LimitExceededDetail>),
 
     /// GGUF-/Modell-Ladefehler (Candle-Backend). Nutzung: korrupte, unvollständige
     /// oder dimensions-inkompatible Modell-Dateien beim Laden über contextra-candle.
-    #[error("Model load error for {path}: {reason}")]
-    ModelLoad {
-        /// Path to model file.
-        path: String,
-        /// Detailed reason for failure.
-        reason: String,
-    },
+    #[error("Model load error for {}: {}", .0.path, .0.reason)]
+    ModelLoad(Box<ModelLoadDetail>),
 
     /// Strukturelle Inkonsistenz zwischen Vektor-Index und Dokumentenspeicher:
     /// eine Vektor-ID im Index verweist auf ein DocId, das im Store nicht (mehr)
     /// existiert (Split-Brain-Zustand). Unterscheidet sich bewusst von `NotFound`,
     /// das für normale, erwartbare Lookup-Misses (z.B. TTL-Expiry) reserviert bleibt.
-    #[error("Orphaned vector reference: index_id={index_id} -> doc_id={doc_id}")]
-    OrphanedVectorReference {
-        /// Identifier of document referenced by index.
-        doc_id: String,
-        /// Identifier of vector in index.
-        index_id: String,
-    },
+    #[error("Orphaned vector reference: index_id={} -> doc_id={}", .0.index_id, .0.doc_id)]
+    OrphanedVectorReference(Box<OrphanedVectorReferenceDetail>),
 
     /// Group commit execution timeout exceeded for a follower transaction.
     #[error("Group commit timed out for transaction {tx_id}")]
@@ -416,15 +462,15 @@ pub enum ContextraError {
 
     /// KV-Quantisierungsfehler.
     #[error("KV quantization error: {0}")]
-    KvQuantization(String),
+    KvQuantization(Box<str>),
 
     /// Durability mode configuration error.
     #[error("Durability configuration error: {0}")]
-    DurabilityConfig(String),
+    DurabilityConfig(Box<str>),
 
     /// Plugin lifecycle or execution error.
     #[error("Plugin error: {0}")]
-    Plugin(String),
+    Plugin(Box<str>),
 
     /// HNSW graph repair failure.
     #[deprecated(
@@ -432,25 +478,15 @@ pub enum ContextraError {
         note = "Indexspezifische Fehler gehören in das Crate contextra-vector"
     )]
     #[error("graph repair failed: {0}")]
-    GraphRepairFailed(#[from] HnswDeletionError),
+    GraphRepairFailed(#[source] Box<HnswDeletionError>),
 
     /// Subsequent external or malicious truncation of an otherwise consistent WAL chain detected.
-    #[error("WAL truncation attack detected: expected tail HMAC {expected_hmac:?}, actual tail HMAC {actual_hmac:?}")]
-    WalTruncationDetected {
-        /// Expected WAL tail HMAC from manifest high water mark.
-        expected_hmac: [u8; 32],
-        /// Actual computed WAL tail HMAC after replay.
-        actual_hmac: [u8; 32],
-    },
+    #[error("WAL truncation attack detected: expected tail HMAC {:?}, actual tail HMAC {:?}", .0.expected_hmac, .0.actual_hmac)]
+    WalTruncationDetected(Box<WalTruncationDetectedDetail>),
 
     /// Hardlink across distinct filesystems or volumes.
-    #[error("Cross-device link failed: cannot hard link '{source_path}' to '{target_path}' across distinct filesystems/mounts")]
-    CrossDeviceLink {
-        /// Path of source file.
-        source_path: String,
-        /// Path of target file.
-        target_path: String,
-    },
+    #[error("Cross-device link failed: cannot hard link '{}' to '{}' across distinct filesystems/mounts", .0.source_path, .0.target_path)]
+    CrossDeviceLink(Box<CrossDeviceLinkDetail>),
 
     /// Zugriff auf Daten, die einem Erase-Auftrag unterliegen. Absichtlich ohne Details.
     #[error("Operation rejected: target is subject to erasure")]
@@ -469,26 +505,24 @@ pub enum ContextraError {
     ///
     /// The operation may or may not be visible after reopening; callers must not
     /// assume either outcome.
-    #[error("Durability outcome unknown ({cause:?}): {detail}")]
+    #[error("Durability outcome unknown: {reason}")]
     DurabilityOutcomeUnknown {
-        /// Failure class that left the outcome open.
-        cause: PoisonCauseKind,
         /// Operating system or call site context.
-        detail: String,
+        reason: Box<str>,
     },
 
     /// Another holder owns the exclusive lock on the data directory.
     #[error("Datenverzeichnis bereits in Benutzung: {path}")]
     AlreadyLocked {
         /// Locked path.
-        path: String,
+        path: Box<str>,
     },
 
     /// The platform cannot synchronise directory entries.
     #[error("Directory sync is unavailable on this platform: {path}")]
     DirSyncUnavailable {
         /// Directory that could not be synchronised.
-        path: String,
+        path: Box<str>,
     },
 
     /// Embedding fingerprint differs from the one bound to the collection (`D-48`).
@@ -532,31 +566,47 @@ pub enum ContextraError {
         /// Commit sequence whose application failed.
         seq: u64,
     },
+
+    /// Pin/Transaction/CollectionView exceeded `max_pin_age` (`D-103`, `R-6`).
+    #[error("Snapshot at CommitSeq({seq}) expired")]
+    SnapshotExpired {
+        /// Commit sequence of the expired snapshot.
+        seq: u64,
+    },
+}
+
+const _: () = assert!(std::mem::size_of::<ContextraError>() <= 24);
+
+#[allow(deprecated)]
+impl From<HnswDeletionError> for ContextraError {
+    fn from(err: HnswDeletionError) -> Self {
+        Self::GraphRepairFailed(Box::new(err))
+    }
 }
 
 impl ContextraError {
     /// Creates a `LimitExceeded` error.
     // ANCHOR[contextra-types:ERR-FN-LIMIT_EXCEEDED]
     pub fn limit_exceeded(limit: usize, context: impl Into<String>) -> Self {
-        Self::LimitExceeded {
+        Self::LimitExceeded(Box::new(LimitExceededDetail {
             limit,
             context: context.into(),
-        }
+        }))
     }
 
     /// Creates a `ModelLoad` error.
     // ANCHOR[contextra-types:ERR-FN-MODEL_LOAD]
     pub fn model_load(path: impl Into<String>, reason: impl Into<String>) -> Self {
-        Self::ModelLoad {
+        Self::ModelLoad(Box::new(ModelLoadDetail {
             path: path.into(),
             reason: reason.into(),
-        }
+        }))
     }
 
     /// Creates a `SnapshotUnsupportedForSignal` error.
     // ANCHOR[contextra-types:ERR-FN-SNAPSHOT_UNSUPPORTED_FOR_SIGNAL]
     pub fn snapshot_unsupported_for_signal(strategy: impl Into<String>) -> Self {
-        Self::SnapshotUnsupportedForSignal(strategy.into())
+        Self::SnapshotUnsupportedForSignal(strategy.into().into_boxed_str())
     }
 
     /// Creates an `OrphanedVectorReference` error.
@@ -565,10 +615,10 @@ impl ContextraError {
         doc_id: impl Into<String>,
         index_id: impl Into<String>,
     ) -> Self {
-        Self::OrphanedVectorReference {
+        Self::OrphanedVectorReference(Box::new(OrphanedVectorReferenceDetail {
             doc_id: doc_id.into(),
             index_id: index_id.into(),
-        }
+        }))
     }
 
     /// Creates a `CapabilityUnsupported` error.
@@ -577,45 +627,55 @@ impl ContextraError {
         capability: impl Into<String>,
         reason: impl Into<String>,
     ) -> Self {
-        Self::CapabilityUnsupported {
+        Self::CapabilityUnsupported(Box::new(CapabilityUnsupportedDetail {
             capability: capability.into(),
             reason: reason.into(),
-        }
+        }))
     }
     /// Creates an `InvalidInput` error from any displayable value.
     // ANCHOR[contextra-types:ERR-FN-INVALID_INPUT]
     pub fn invalid_input(msg: impl Into<String>) -> Self {
-        Self::InvalidInput(msg.into())
+        Self::InvalidInput(msg.into().into_boxed_str())
     }
 
     /// Creates a `WalCorruption` error.
     // ANCHOR[contextra-types:ERR-FN-WAL_CORRUPTION]
     pub fn wal_corruption(offset: u64, reason: impl Into<String>) -> Self {
-        Self::WalCorruption {
+        Self::WalCorruption(Box::new(WalCorruptionDetail {
+            segment: 0,
             offset,
-            reason: reason.into(),
-        }
+            reason: reason.into().into_boxed_str(),
+        }))
+    }
+
+    /// Creates a segment-qualified `WalCorruption` error (`R-10`).
+    pub fn wal_corruption_at(segment: u32, offset: u64, reason: impl Into<String>) -> Self {
+        Self::WalCorruption(Box::new(WalCorruptionDetail {
+            segment,
+            offset,
+            reason: reason.into().into_boxed_str(),
+        }))
     }
 
     /// Creates a `ChecksumMismatch` error.
     // ANCHOR[contextra-types:ERR-FN-CHECKSUM_MISMATCH]
     pub fn checksum_mismatch(path: impl Into<String>, block_id: u64) -> Self {
-        Self::ChecksumMismatch {
+        Self::ChecksumMismatch(Box::new(ChecksumMismatchDetail {
             path: path.into(),
             block_id,
-        }
+        }))
     }
 
     /// Creates a `KvQuantization` error.
     // ANCHOR[contextra-types:ERR-FN-KV_QUANTIZATION]
     pub fn kv_quantization(msg: impl Into<String>) -> Self {
-        Self::KvQuantization(msg.into())
+        Self::KvQuantization(msg.into().into_boxed_str())
     }
 
     /// Creates a `DurabilityConfig` error.
     // ANCHOR[contextra-types:ERR-FN-DURABILITY_CONFIG]
     pub fn durability_config(msg: impl Into<String>) -> Self {
-        Self::DurabilityConfig(msg.into())
+        Self::DurabilityConfig(msg.into().into_boxed_str())
     }
 
     /// Creates a `CrossDeviceLink` error.
@@ -624,19 +684,19 @@ impl ContextraError {
         source_path: impl Into<String>,
         target_path: impl Into<String>,
     ) -> Self {
-        Self::CrossDeviceLink {
+        Self::CrossDeviceLink(Box::new(CrossDeviceLinkDetail {
             source_path: source_path.into(),
             target_path: target_path.into(),
-        }
+        }))
     }
 
     /// Creates a `WalTruncationDetected` error.
     // ANCHOR[contextra-types:ERR-FN-WAL_TRUNCATION_DETECTED]
     pub fn wal_truncation_detected(expected_hmac: [u8; 32], actual_hmac: [u8; 32]) -> Self {
-        Self::WalTruncationDetected {
+        Self::WalTruncationDetected(Box::new(WalTruncationDetectedDetail {
             expected_hmac,
             actual_hmac,
-        }
+        }))
     }
 
     /// Returns `true` if this error represents an optimistic concurrency control (OCC) conflict or stale read.
@@ -648,7 +708,7 @@ impl ContextraError {
 
 impl From<std::array::TryFromSliceError> for ContextraError {
     fn from(e: std::array::TryFromSliceError) -> Self {
-        Self::ParseError(e.to_string())
+        Self::ParseError(e.to_string().into_boxed_str())
     }
 }
 
@@ -665,14 +725,8 @@ mod tests {
             ContextraError::NotFound("test".into()),
             ContextraError::Storage("test".into()),
             ContextraError::PolicyViolation("test".into()),
-            ContextraError::WalCorruption {
-                offset: 10,
-                reason: "test".into(),
-            },
-            ContextraError::ChecksumMismatch {
-                path: "file".into(),
-                block_id: 1,
-            },
+            ContextraError::wal_corruption(10, "test"),
+            ContextraError::checksum_mismatch("file", 1),
             ContextraError::Transaction("test".into()),
             ContextraError::TransactionTimeout {
                 tx_id: 1,
@@ -699,20 +753,11 @@ mod tests {
             ContextraError::CheckpointNotFound,
             ContextraError::Cluster("test".into()),
             ContextraError::ParseError("test".into()),
-            ContextraError::ModelLoad {
-                path: "model.gguf".into(),
-                reason: "corrupt header".into(),
-            },
-            ContextraError::OrphanedVectorReference {
-                doc_id: "doc_123".into(),
-                index_id: "idx_456".into(),
-            },
+            ContextraError::model_load("model.gguf", "corrupt header"),
+            ContextraError::orphaned_vector_reference("doc_123", "idx_456"),
             ContextraError::KvQuantization("test".into()),
             ContextraError::DurabilityConfig("test".into()),
-            ContextraError::CrossDeviceLink {
-                source_path: "/a/file.sst".into(),
-                target_path: "/b/file.sst".into(),
-            },
+            ContextraError::cross_device_link("/a/file.sst", "/b/file.sst"),
         ];
         for v in &variants {
             let _ = format!("{v}");
@@ -724,7 +769,7 @@ mod tests {
     fn test_invalid_input_helper() {
         let err = ContextraError::invalid_input("bad param");
         match err {
-            ContextraError::InvalidInput(msg) => assert_eq!(msg, "bad param"),
+            ContextraError::InvalidInput(msg) => assert_eq!(&*msg, "bad param"),
             _ => panic!("Expected InvalidInput, got {:?}", err),
         }
     }
@@ -737,9 +782,9 @@ mod tests {
             "Capability unsupported: snapshot_read_at - ADR-024"
         );
         match err {
-            ContextraError::CapabilityUnsupported { capability, reason } => {
-                assert_eq!(capability, "snapshot_read_at");
-                assert_eq!(reason, "ADR-024");
+            ContextraError::CapabilityUnsupported(detail) => {
+                assert_eq!(detail.capability, "snapshot_read_at");
+                assert_eq!(detail.reason, "ADR-024");
             }
             _ => panic!("Expected CapabilityUnsupported, got {:?}", err),
         }
@@ -786,19 +831,11 @@ mod tests {
             "Storage error: test"
         );
         assert_eq!(
-            ContextraError::WalCorruption {
-                offset: 1024,
-                reason: "invalid header".into()
-            }
-            .to_string(),
-            "WAL corruption detected at offset 1024: invalid header"
+            ContextraError::wal_corruption(1024, "invalid header").to_string(),
+            "WAL corruption detected in segment 0 at offset 1024: invalid header"
         );
         assert_eq!(
-            ContextraError::ChecksumMismatch {
-                path: "f".into(),
-                block_id: 1
-            }
-            .to_string(),
+            ContextraError::checksum_mismatch("f", 1).to_string(),
             "Checksum mismatch: file=f, block=1"
         );
 
@@ -932,7 +969,7 @@ mod tests {
     #[test]
     fn test_result_alias() {
         fn fail() -> Result<()> {
-            Err(ContextraError::Internal("failed".to_string()))
+            Err(ContextraError::Internal("failed".into()))
         }
         let res = fail();
         assert!(res.is_err());
@@ -1013,10 +1050,7 @@ mod tests {
     /// types to make field-swapping impossible, and distinct values to catch display-level bugs.
     #[test]
     fn test_wal_corruption_fields_not_transposed() {
-        let err = ContextraError::WalCorruption {
-            offset: 98765,
-            reason: "corrupted hmac chain".to_string(),
-        };
+        let err = ContextraError::wal_corruption(98765, "corrupted hmac chain");
         let display = err.to_string();
 
         // The numeric offset must appear in the display — not be silently replaced by the reason
@@ -1034,7 +1068,7 @@ mod tests {
         // The offset must NOT accidentally appear where the reason should be
         // (catches field-transposition bug in format string)
         assert!(
-            !display.starts_with("WAL corruption detected at offset corrupted"),
+            !display.starts_with("WAL corruption detected in segment 0 at offset corrupted"),
             "Offset and reason must not be transposed: {:?}",
             display
         );
@@ -1043,10 +1077,7 @@ mod tests {
     /// Mutation-robustness test: ChecksumMismatch fields must not be transposed.
     #[test]
     fn test_checksum_mismatch_fields_not_transposed() {
-        let err = ContextraError::ChecksumMismatch {
-            path: "data_segment_003.sst".to_string(),
-            block_id: 887766,
-        };
+        let err = ContextraError::checksum_mismatch("data_segment_003.sst", 887766);
         let display = err.to_string();
 
         // Check path and block_id are present
@@ -1170,27 +1201,25 @@ mod tests {
         let err_cap = ContextraError::capability_unsupported("vector_search", "no_gpu");
         assert!(matches!(
             err_cap,
-            ContextraError::CapabilityUnsupported {
-                ref capability,
-                ref reason
-            } if capability == "vector_search" && reason == "no_gpu"
+            ContextraError::CapabilityUnsupported(ref d)
+                if d.capability == "vector_search" && d.reason == "no_gpu"
         ));
 
         let err_inv = ContextraError::invalid_input("key cannot be empty");
         assert!(
-            matches!(err_inv, ContextraError::InvalidInput(ref msg) if msg == "key cannot be empty")
+            matches!(err_inv, ContextraError::InvalidInput(ref msg) if &**msg == "key cannot be empty")
         );
 
         let err_wal = ContextraError::wal_corruption(1024, "bad crc");
         assert!(matches!(
             err_wal,
-            ContextraError::WalCorruption { offset: 1024, ref reason } if reason == "bad crc"
+            ContextraError::WalCorruption(ref d) if d.offset == 1024 && &*d.reason == "bad crc"
         ));
 
         let err_chk = ContextraError::checksum_mismatch("/var/data.sst", 7);
         assert!(matches!(
             err_chk,
-            ContextraError::ChecksumMismatch { ref path, block_id: 7 } if path == "/var/data.sst"
+            ContextraError::ChecksumMismatch(ref d) if d.path == "/var/data.sst" && d.block_id == 7
         ));
     }
 
@@ -1218,9 +1247,9 @@ mod tests {
             "Model load error for /models/llama3.gguf: invalid tensor layout"
         );
         match err_model {
-            ContextraError::ModelLoad { path, reason } => {
-                assert_eq!(path, "/models/llama3.gguf");
-                assert_eq!(reason, "invalid tensor layout");
+            ContextraError::ModelLoad(d) => {
+                assert_eq!(d.path, "/models/llama3.gguf");
+                assert_eq!(d.reason, "invalid tensor layout");
             }
             _ => panic!("Expected ModelLoad, got {:?}", err_model),
         }
@@ -1231,9 +1260,9 @@ mod tests {
             "Orphaned vector reference: index_id=vec_1001 -> doc_id=doc_99"
         );
         match err_orphan {
-            ContextraError::OrphanedVectorReference { doc_id, index_id } => {
-                assert_eq!(doc_id, "doc_99");
-                assert_eq!(index_id, "vec_1001");
+            ContextraError::OrphanedVectorReference(d) => {
+                assert_eq!(d.doc_id, "doc_99");
+                assert_eq!(d.index_id, "vec_1001");
             }
             _ => panic!("Expected OrphanedVectorReference, got {:?}", err_orphan),
         }
@@ -1266,12 +1295,9 @@ mod tests {
             "Cross-device link failed: cannot hard link '/mnt/a/1.sst' to '/mnt/b/1.sst' across distinct filesystems/mounts"
         );
         match err {
-            ContextraError::CrossDeviceLink {
-                source_path,
-                target_path,
-            } => {
-                assert_eq!(source_path, "/mnt/a/1.sst");
-                assert_eq!(target_path, "/mnt/b/1.sst");
+            ContextraError::CrossDeviceLink(d) => {
+                assert_eq!(d.source_path, "/mnt/a/1.sst");
+                assert_eq!(d.target_path, "/mnt/b/1.sst");
             }
             _ => panic!("Expected CrossDeviceLink variant"),
         }

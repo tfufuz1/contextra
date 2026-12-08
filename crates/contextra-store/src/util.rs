@@ -54,10 +54,9 @@ impl StoreDirLock {
                 );
                 Ok(Some(Self { _locks: None }))
             }
-            Err(e) => Err(ContextraError::Storage(format!(
-                "Verzeichnissperre in {} fehlgeschlagen: {e}",
-                dir.display()
-            ))),
+            Err(e) => Err(ContextraError::Storage(
+                format!("Verzeichnissperre in {} fehlgeschlagen: {e}", dir.display()).into(),
+            )),
         }
     }
 }
@@ -92,10 +91,13 @@ pub(crate) fn slice_at<'a>(
     what: &str,
 ) -> Result<&'a [u8]> {
     buf.get(start..end).ok_or_else(|| {
-        ContextraError::Storage(format!(
-            "corrupted {what}: range {start}..{end} out of {}",
-            buf.len()
-        ))
+        ContextraError::Storage(
+            format!(
+                "corrupted {what}: range {start}..{end} out of {}",
+                buf.len()
+            )
+            .into(),
+        )
     })
 }
 
@@ -105,11 +107,12 @@ pub(crate) fn slice_at<'a>(
 /// `ContextraError::Storage`, wenn `start + N` überläuft oder über `buf` hinausreicht.
 #[cfg_attr(contextra_loom, allow(dead_code))]
 pub(crate) fn array_at<const N: usize>(buf: &[u8], start: usize, what: &str) -> Result<[u8; N]> {
-    let end = start
-        .checked_add(N)
-        .ok_or_else(|| ContextraError::Storage(format!("corrupted {what}: offset overflow")))?;
+    let end = start.checked_add(N).ok_or_else(|| {
+        ContextraError::Storage(format!("corrupted {what}: offset overflow").into())
+    })?;
     let s = slice_at(buf, start, end, what)?;
-    <[u8; N]>::try_from(s).map_err(|_| ContextraError::Storage(format!("corrupted {what}: width")))
+    <[u8; N]>::try_from(s)
+        .map_err(|_| ContextraError::Storage(format!("corrupted {what}: width").into()))
 }
 
 /// Liest ein `u16` (Little Endian) an `start`.
@@ -147,7 +150,7 @@ pub(crate) fn le_u64_at(buf: &[u8], start: usize, what: &str) -> Result<u64> {
 #[cfg_attr(contextra_loom, allow(dead_code))]
 pub(crate) fn usize_from_u64(v: u64, what: &str) -> Result<usize> {
     usize::try_from(v)
-        .map_err(|_| ContextraError::Storage(format!("{what} {v} exceeds platform usize")))
+        .map_err(|_| ContextraError::Storage(format!("{what} {v} exceeds platform usize").into()))
 }
 
 /// Bildet einen 64-Bit-Hash auf `0..m` ab (`m > 0` vorausgesetzt, sonst `0`).

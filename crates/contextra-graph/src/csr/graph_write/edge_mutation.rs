@@ -24,9 +24,10 @@ impl CsrGraph {
         _object_repr: Option<Vec<u8>>,
     ) -> Result<()> {
         if !weight.is_finite() || weight < 0.0 {
-            return Err(ContextraError::InvalidInput(format!(
-                "Invalid edge weight {weight}: weight must be finite and non-negative"
-            )));
+            return Err(ContextraError::InvalidInput(
+                format!("Invalid edge weight {weight}: weight must be finite and non-negative")
+                    .into(),
+            ));
         }
 
         let needs_compact = {
@@ -138,9 +139,10 @@ impl CsrGraph {
         source_doc_id: Option<DocId>,
     ) -> Result<()> {
         if !weight.is_finite() || weight < 0.0 {
-            return Err(ContextraError::InvalidInput(format!(
-                "Invalid edge weight {weight}: weight must be finite and non-negative"
-            )));
+            return Err(ContextraError::InvalidInput(
+                format!("Invalid edge weight {weight}: weight must be finite and non-negative")
+                    .into(),
+            ));
         }
         let mut inner = self.inner_write();
         let from_idx = inner.get_or_create_index(from);

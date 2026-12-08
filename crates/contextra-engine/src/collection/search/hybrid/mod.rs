@@ -91,6 +91,10 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     #[allow(deprecated)]
     #[tracing::instrument(level = "trace", skip(self, text, vector, strategy))]
     #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "D-93/none-is-meaning: unparsbarer optionaler Wert gilt als nicht gesetzt"
+    )]
     pub async fn hybrid_search_with_strategy(
         &self,
         text: &str,
@@ -307,6 +311,10 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     ///
     /// Formerly named `apply_community_boost_post_rrf`; renamed to `apply_community_boost_post_fusion`
     /// because community boosting applies post-fusion consistently across both RRF and ScoreNormalized strategies.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "D-93/none-is-meaning: unparsbarer optionaler Wert gilt als nicht gesetzt"
+    )]
     pub(super) async fn apply_community_boost_post_fusion(
         &self,
         mut results: Vec<crate::SearchResult>,

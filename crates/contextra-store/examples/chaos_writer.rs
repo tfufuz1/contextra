@@ -22,10 +22,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let storage_dir = PathBuf::from(storage_dir_arg);
     let n_writes: usize = n_writes_arg.parse().map_err(|e| {
-        ContextraError::InvalidInput(format!(
-            "Invalid n_writes argument '{}': {}",
-            n_writes_arg, e
-        ))
+        ContextraError::InvalidInput(
+            format!("Invalid n_writes argument '{}': {}", n_writes_arg, e).into(),
+        )
     })?;
     let ground_truth_log_path = PathBuf::from(ground_truth_arg);
 

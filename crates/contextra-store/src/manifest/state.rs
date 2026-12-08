@@ -1,4 +1,4 @@
-use super::entry::SstName;
+use super::entry::{FusedFlushArtifacts, SstName};
 use super::ManifestEntry;
 use crate::wal::mfw5::WalCheckpoint;
 use contextra_types::{CommitSeq, ContextraError, Result};
@@ -14,6 +14,7 @@ pub(crate) struct ManifestState {
     store_format: Option<u32>,
     wal_checkpoint_v5: Option<WalCheckpoint>,
     applied_seq: CommitSeq,
+    latest_artifacts: FusedFlushArtifacts,
 }
 
 /// Konvertiert eine aus persistentem Store-Format gelesene Sequenznummer in [`CommitSeq`].
@@ -32,6 +33,7 @@ impl Default for ManifestState {
             store_format: None,
             wal_checkpoint_v5: None,
             applied_seq: CommitSeq::ZERO,
+            latest_artifacts: FusedFlushArtifacts::default(),
         }
     }
 }
@@ -52,9 +54,9 @@ impl ManifestState {
         if let ManifestEntry::Remove { path } = entry {
             let key = SstName::try_from_path(path)?;
             if !self.live.contains_key(&key) && !self.dead.contains(&key) {
-                return Err(ContextraError::Storage(format!(
-                    "Manifest Remove references unknown SSTable {key:?}"
-                )));
+                return Err(ContextraError::Storage(
+                    format!("Manifest Remove references unknown SSTable {key:?}").into(),
+                ));
             }
         }
         self.apply(entry)
@@ -84,10 +86,10 @@ impl ManifestState {
                     .collect::<Result<Vec<_>>>()?;
                 for key in removed_names {
                     if self.live.remove(&key).is_none() {
-                        return Err(ContextraError::Storage(format!(
-                            "Manifest Replace references non-live SSTable {:?}",
-                            key
-                        )));
+                        return Err(ContextraError::Storage(
+                            format!("Manifest Replace references non-live SSTable {:?}", key)
+                                .into(),
+                        ));
                     }
                     self.dead.insert(key);
                 }
@@ -108,10 +110,12 @@ impl ManifestState {
             ManifestEntry::FusedFlush {
                 applied_seq,
                 sst_files,
+                artifacts,
             } => {
                 if *applied_seq > self.applied_seq {
                     self.applied_seq = *applied_seq;
                 }
+                self.latest_artifacts = artifacts.clone();
                 for path in sst_files {
                     let key = SstName::try_from_path(path)?;
                     self.dead.remove(&key);
@@ -145,6 +149,10 @@ impl ManifestState {
 
     pub(crate) fn applied_seq(&self) -> CommitSeq {
         self.applied_seq
+    }
+
+    pub(crate) fn latest_artifacts(&self) -> &FusedFlushArtifacts {
+        &self.latest_artifacts
     }
 
     pub(crate) fn snapshot_frame(&self) -> Result<Vec<u8>> {

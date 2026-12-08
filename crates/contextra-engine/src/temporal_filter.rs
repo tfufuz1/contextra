@@ -87,6 +87,10 @@ impl ValidityWindow {
 }
 
 /// Helper function to parse a numeric or string value as a `u64`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "D-93/none-is-meaning: unparsbarer optionaler Wert gilt als nicht gesetzt"
+)]
 fn parse_u64_val(v: &Value) -> Option<u64> {
     if let Some(n) = v.as_u64() {
         Some(n)
@@ -100,6 +104,10 @@ fn parse_u64_val(v: &Value) -> Option<u64> {
 }
 
 /// Helper function to parse a numeric or string value as an `i64`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "D-93/none-is-meaning: unparsbarer optionaler Wert gilt als nicht gesetzt"
+)]
 fn parse_i64_val(v: &Value) -> Option<i64> {
     if let Some(n) = v.as_i64() {
         Some(n)

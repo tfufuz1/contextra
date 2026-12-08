@@ -2,6 +2,23 @@ use crate::protocol::{response_from_error, JsonRpcRequest, JsonRpcResponse};
 use crate::server::McpServer;
 use serde_json::{json, Value};
 
+/// Serialisiert eine Antwort. Scheitert das, erhält der Client einen festen
+/// `-32603`-Fehler statt keiner Antwort (sonst wartet er unbegrenzt).
+pub(crate) fn response_value(resp: JsonRpcResponse) -> Value {
+    let id = resp.id.clone();
+    match serde_json::to_value(resp) {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::error!("JSON-RPC-Antwort nicht serialisierbar: {e}");
+            json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": {"code": -32603, "message": "Internal error: response serialization failed"}
+            })
+        }
+    }
+}
+
 impl McpServer {
     /// Verarbeitet einen Parsed JSON-RPC 2.0 Request (Einzelanfrage, Notification oder Batch Array).
     /// Gibt `Some(Value)` zurück, falls eine Antwort nach stdout gesendet werden muss,
@@ -11,34 +28,28 @@ impl McpServer {
             crate::protocol::validate_json_depth(&val, crate::protocol::MAX_JSON_DEPTH)
         {
             let resp = JsonRpcResponse::err(None, depth_err.code(), depth_err.to_string());
-            return serde_json::to_value(resp).ok();
+            return Some(response_value(resp));
         }
 
         if let Some(arr) = val.as_array() {
             if arr.is_empty() {
-                return Some(
-                    serde_json::to_value(JsonRpcResponse::err(
-                        None,
-                        -32600,
-                        "Invalid Request: empty batch array",
-                    ))
-                    .unwrap_or_default(),
-                );
+                return Some(response_value(JsonRpcResponse::err(
+                    None,
+                    -32600,
+                    "Invalid Request: empty batch array",
+                )));
             }
 
             if arr.len() > crate::protocol::MAX_BATCH_SIZE {
-                return Some(
-                    serde_json::to_value(JsonRpcResponse::err(
-                        None,
-                        -32600,
-                        format!(
-                            "Invalid Request: batch size {} exceeds maximum allowed limit of {}",
-                            arr.len(),
-                            crate::protocol::MAX_BATCH_SIZE
-                        ),
-                    ))
-                    .unwrap_or_default(),
-                );
+                return Some(response_value(JsonRpcResponse::err(
+                    None,
+                    -32600,
+                    format!(
+                        "Invalid Request: batch size {} exceeds maximum allowed limit of {}",
+                        arr.len(),
+                        crate::protocol::MAX_BATCH_SIZE
+                    ),
+                )));
             }
 
             let mut responses = Vec::new();
@@ -97,18 +108,18 @@ impl McpServer {
                         None
                     } else {
                         let resp = self.handle(req).await;
-                        serde_json::to_value(resp).ok()
+                        Some(response_value(resp))
                     }
                 }
                 Err(e) => {
                     let resp =
                         JsonRpcResponse::err(req_id, -32600, format!("Invalid Request: {e}"));
-                    serde_json::to_value(resp).ok()
+                    Some(response_value(resp))
                 }
             }
         } else {
             let resp = JsonRpcResponse::err(None, -32600, "Invalid Request");
-            serde_json::to_value(resp).ok()
+            Some(response_value(resp))
         }
     }
 

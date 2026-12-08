@@ -121,6 +121,10 @@ impl BudgetLedger {
 
     /// Gibt MemTable-Bytes nach Flush frei (sättigend bei `0`).
     pub fn release_memtable_bytes(&self, bytes: u64) {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "D-93/none-is-meaning: Closure liefert immer Some, fetch_update kann nicht scheitern"
+        )]
         let _ = self
             .memtable_used
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
@@ -141,6 +145,10 @@ impl BudgetReservation {
     /// Überträgt reservierte Bytes beim Apply von `in_flight` nach `memtable`.
     pub fn settle_to_memtable(mut self) {
         self.settled = true;
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "D-93/none-is-meaning: Closure liefert immer Some, fetch_update kann nicht scheitern"
+        )]
         let _ =
             self.ledger
                 .in_flight_used
@@ -156,6 +164,10 @@ impl BudgetReservation {
 impl Drop for BudgetReservation {
     fn drop(&mut self) {
         if !self.settled {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "D-93/none-is-meaning: Closure liefert immer Some, fetch_update kann nicht scheitern"
+            )]
             let _ = self.ledger.in_flight_used.fetch_update(
                 Ordering::AcqRel,
                 Ordering::Acquire,

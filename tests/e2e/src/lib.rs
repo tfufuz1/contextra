@@ -203,7 +203,8 @@ impl Mcp {
 
         let (tx, lines) = mpsc::channel();
         thread::spawn(move || {
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            for line in BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
                 if tx.send(line).is_err() {
                     break;
                 }
@@ -240,8 +241,11 @@ impl Mcp {
 
     fn fail(&mut self, what: &str) -> String {
         thread::sleep(Duration::from_millis(200));
-        let status = self.child.try_wait().ok().flatten();
-        let stderr = self.stderr.lock().map(|s| s.clone()).unwrap_or_default();
+        let status = self.child.try_wait();
+        let stderr = match self.stderr.lock() {
+            Ok(s) => s.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        };
         format!("{what}; Exit: {status:?}\nstderr: {}", stderr.trim())
     }
 
@@ -287,8 +291,8 @@ impl Mcp {
 impl Drop for Mcp {
     fn drop(&mut self) {
         // Aufräumen: der Prozess kann bereits beendet sein.
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        drop(self.child.kill());
+        drop(self.child.wait());
     }
 }
 
@@ -315,9 +319,10 @@ impl FakeOllama {
         let seen = Arc::new(Mutex::new(String::new()));
         let log = Arc::clone(&seen);
         thread::spawn(move || {
-            for stream in listener.incoming().map_while(Result::ok) {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { break };
                 // Abgebrochene Verbindungen sind für den Test ohne Belang.
-                let _ = serve(stream, &log);
+                drop(serve(stream, &log));
             }
         });
         Ok(Self { url, seen })

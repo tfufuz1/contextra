@@ -15,7 +15,6 @@ async fn test_cancel_after_prepare_batch_maintains_hmac_chain_consistency() {
 
     let config = LsmConfig {
         path: path.clone(),
-        group_commit_window_micros: 0,
         ..Default::default()
     };
 

@@ -253,9 +253,13 @@ mod tests {
         let index = MockTextIndex;
         let res = index.search_at("query", 10, 42).await;
         match res {
-            Err(crate::error::ContextraError::CapabilityUnsupported { capability, reason }) => {
-                assert_eq!(capability, "snapshot_read_at");
-                assert!(reason.contains("ADR-024"), "Unexpected reason: {reason}");
+            Err(crate::error::ContextraError::CapabilityUnsupported(d)) => {
+                assert_eq!(d.capability, "snapshot_read_at");
+                assert!(
+                    d.reason.contains("ADR-024"),
+                    "Unexpected reason: {}",
+                    d.reason
+                );
             }
             _ => panic!("Expected CapabilityUnsupported for search_at"),
         }

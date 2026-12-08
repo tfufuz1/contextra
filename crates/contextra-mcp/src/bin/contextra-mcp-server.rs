@@ -9,8 +9,16 @@ use contextra::{Contextra, ContextraConfig};
 use contextra_mcp::{EmbeddingConfig, McpServer, NoEmbedder};
 use std::sync::Arc;
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+// Runtime explizit statt `#[tokio::main]`: das Makro erzeugt `allow(clippy::expect_used)`,
+// das mit dem Zero-Panic-Gate (`-F`) kollidiert.
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(run())
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // MCP-Protokoll: stdout ist für JSON-RPC reserviert — Logs ausschließlich nach stderr.
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)

@@ -97,7 +97,7 @@ impl Vfs for MemFs {
         } else if options.create {
             files.entry(path_buf.clone()).or_default();
         } else if !files.contains_key(&path_buf) {
-            return Err(ContextraError::NotFound(format!("{:?}", path)));
+            return Err(ContextraError::NotFound(format!("{:?}", path).into()));
         }
 
         let data = files.get(&path_buf).unwrap().clone();
@@ -115,7 +115,7 @@ impl Vfs for MemFs {
         files
             .get(path)
             .cloned()
-            .ok_or_else(|| ContextraError::NotFound(format!("{:?}", path)))
+            .ok_or_else(|| ContextraError::NotFound(format!("{:?}", path).into()))
     }
 
     fn write_atomic(&self, path: &Path, data: &[u8]) -> Result<()> {
@@ -129,14 +129,14 @@ impl Vfs for MemFs {
         files
             .remove(path)
             .map(|_| ())
-            .ok_or_else(|| ContextraError::NotFound(format!("{:?}", path)))
+            .ok_or_else(|| ContextraError::NotFound(format!("{:?}", path).into()))
     }
 
     fn rename(&self, from: &Path, to: &Path) -> Result<()> {
         let mut files = self.files.lock().unwrap();
         let data = files
             .remove(from)
-            .ok_or_else(|| ContextraError::NotFound(format!("{:?}", from)))?;
+            .ok_or_else(|| ContextraError::NotFound(format!("{:?}", from).into()))?;
         files.insert(to.to_path_buf(), data);
         Ok(())
     }
@@ -151,7 +151,7 @@ impl Vfs for MemFs {
         files
             .get(path)
             .map(|d| d.len() as u64)
-            .ok_or_else(|| ContextraError::NotFound(format!("{:?}", path)))
+            .ok_or_else(|| ContextraError::NotFound(format!("{:?}", path).into()))
     }
 
     fn sync_dir(&self, _path: &Path) -> Result<()> {

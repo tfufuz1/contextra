@@ -428,6 +428,10 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
 
     /// Evaluates the graph signal for a hybrid query at a given snapshot sequence.
     #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "D-93/none-is-meaning: unparsbarer optionaler Wert gilt als nicht gesetzt"
+    )]
     async fn evaluate_graph_signal_for_query(
         &self,
         query: &contextra_types::HybridQuery,

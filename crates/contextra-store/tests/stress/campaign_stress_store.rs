@@ -61,7 +61,6 @@ async fn test_campaign_group_commit_stress_200_tasks() {
         let tmp = TempDir::new().expect("tempdir");
         let config = LsmConfig {
             path: tmp.path().to_path_buf(),
-            group_commit_window_micros: 200,
             memtable_size_limit: 64 * 1024,
             ..Default::default()
         };

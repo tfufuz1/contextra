@@ -32,16 +32,17 @@ use serde::{Deserialize, Serialize};
 pub(crate) fn validate_identifier(field_name: &str, value: &str) -> Result<()> {
     // NOTE: Whitespace-Prüfung verhindert versehentliche Leerzeichen als Bezeichner
     if value.trim().is_empty() {
-        return Err(ContextraError::InvalidInput(format!(
-            "{field_name} cannot be empty or whitespace-only"
-        )));
+        return Err(ContextraError::InvalidInput(
+            format!("{field_name} cannot be empty or whitespace-only").into(),
+        ));
     }
     let char_count = value.chars().count();
     // NOTE: 256 Zeichen Begrenzung schützt vor DoS und Pufferüberläufen in Speicherformaten
     if char_count > 256 {
-        return Err(ContextraError::InvalidInput(format!(
-            "{field_name} exceeds maximum length of 256 characters (got {char_count})"
-        )));
+        return Err(ContextraError::InvalidInput(
+            format!("{field_name} exceeds maximum length of 256 characters (got {char_count})")
+                .into(),
+        ));
     }
     Ok(())
 }

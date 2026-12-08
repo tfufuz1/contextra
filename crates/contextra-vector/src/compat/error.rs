@@ -13,17 +13,19 @@ impl From<VectorError> for contextra_types::ContextraError {
                 section,
                 offset,
                 kind,
-            } => contextra_types::ContextraError::Index(format!(
-                "corrupt: {section} @{offset}: {kind}"
-            )),
-            VectorError::DurabilityPoisoned => contextra_types::ContextraError::Index(
-                "vector durability poisoned; reload the index before saving".to_string(),
+            } => contextra_types::ContextraError::Index(
+                format!("corrupt: {section} @{offset}: {kind}").into(),
             ),
-            VectorError::Poisoned => {
-                contextra_types::ContextraError::Index("vector index needs repair".to_string())
-            }
+            VectorError::DurabilityPoisoned => contextra_types::ContextraError::Index(
+                "vector durability poisoned; reload the index before saving"
+                    .to_string()
+                    .into(),
+            ),
+            VectorError::Poisoned => contextra_types::ContextraError::Index(
+                "vector index needs repair".to_string().into(),
+            ),
             VectorError::InvalidInput(msg) => contextra_types::ContextraError::invalid_input(msg),
-            VectorError::Index(msg) => contextra_types::ContextraError::Index(msg),
+            VectorError::Index(msg) => contextra_types::ContextraError::Index(msg.into()),
             VectorError::DimensionMismatch { expected, actual } => {
                 contextra_types::ContextraError::invalid_input(format!(
                     "dimension mismatch: expected {expected}, got {actual}"
@@ -33,23 +35,16 @@ impl From<VectorError> for contextra_types::ContextraError {
                 contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio }
             }
             VectorError::GraphRepairFailed(msg) => {
-                let _ = msg;
-                contextra_types::ContextraError::GraphRepairFailed(
-                    contextra_types::HnswDeletionError::VerificationFailed {
-                        remaining_pointers: 1,
-                    },
-                )
+                contextra_types::ContextraError::Index(format!("graph repair failed: {msg}").into())
             }
             VectorError::NodeNotFound(doc) => match contextra_types::DocId::try_from(doc) {
-                Ok(doc) => contextra_types::ContextraError::GraphRepairFailed(
-                    contextra_types::HnswDeletionError::NodeNotFound(doc),
-                ),
+                Ok(doc) => contextra_types::HnswDeletionError::NodeNotFound(doc).into(),
                 Err(error) => contextra_types::ContextraError::invalid_input(error.to_string()),
             },
-            VectorError::Conflict(msg) => contextra_types::ContextraError::Conflict(msg),
-            VectorError::Concurrency(msg) => contextra_types::ContextraError::Index(msg),
+            VectorError::Conflict(msg) => contextra_types::ContextraError::Conflict(msg.into()),
+            VectorError::Concurrency(msg) => contextra_types::ContextraError::Index(msg.into()),
             VectorError::Io(msg) => contextra_types::ContextraError::Io(std::io::Error::other(msg)),
-            VectorError::NotFound(msg) => contextra_types::ContextraError::NotFound(msg),
+            VectorError::NotFound(msg) => contextra_types::ContextraError::NotFound(msg.into()),
             VectorError::Limit(msg) => contextra_types::ContextraError::invalid_input(msg),
             VectorError::Unsupported(msg) => {
                 contextra_types::ContextraError::capability_unsupported("vector", msg)
@@ -64,18 +59,20 @@ impl From<VectorError> for contextra_types::ContextraError {
 impl From<contextra_types::ContextraError> for VectorError {
     fn from(err: contextra_types::ContextraError) -> Self {
         match err {
-            contextra_types::ContextraError::InvalidInput(msg) => VectorError::InvalidInput(msg),
-            contextra_types::ContextraError::Index(msg) => VectorError::Index(msg),
+            contextra_types::ContextraError::InvalidInput(msg) => {
+                VectorError::InvalidInput(msg.into())
+            }
+            contextra_types::ContextraError::Index(msg) => VectorError::Index(msg.into()),
             contextra_types::ContextraError::HnswConnectivityDegraded { deleted_ratio } => {
                 VectorError::ConnectivityDegraded { deleted_ratio }
             }
             contextra_types::ContextraError::GraphRepairFailed(e) => {
                 VectorError::GraphRepairFailed(e.to_string())
             }
-            contextra_types::ContextraError::NotFound(msg) => VectorError::NotFound(msg),
+            contextra_types::ContextraError::NotFound(msg) => VectorError::NotFound(msg.into()),
             contextra_types::ContextraError::Io(e) => VectorError::Io(e.to_string()),
-            contextra_types::ContextraError::CapabilityUnsupported { capability, reason } => {
-                VectorError::Unsupported(format!("{capability}: {reason}"))
+            contextra_types::ContextraError::CapabilityUnsupported(d) => {
+                VectorError::Unsupported(format!("{}: {}", d.capability, d.reason))
             }
             other => VectorError::Index(other.to_string()),
         }

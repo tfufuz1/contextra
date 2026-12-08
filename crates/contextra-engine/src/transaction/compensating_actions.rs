@@ -211,11 +211,14 @@ impl<S: StorageEngine, V: VectorIndex> CompensatingAction for CompensateGraphAct
                 #[allow(irrefutable_let_patterns)]
                 if let Ok(raw) = u64::try_from(u128::from(doc_id.inner())) {
                     let eid = EntityId::new(raw);
-                    let _ = self
+                    if let Err(e) = self
                         .collection
                         .graph_index
                         .remove_entity(comp_tx, eid)
-                        .await;
+                        .await
+                    {
+                        tracing::error!("[INV-DB-3] Compensating graph remove failed: {}", e);
+                    }
                 }
             }
             if let Err(e) = self.collection.graph_index.commit(comp_tx).await {

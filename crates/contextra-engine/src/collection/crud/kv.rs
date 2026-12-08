@@ -45,10 +45,9 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                     "put_kv_if_absent: rollback after failed put_if_absent also failed — transaction may be left in an inconsistent state"
                 );
             }
-            return Err(contextra_types::ContextraError::Conflict(format!(
-                "Key '{}' already exists in collection KV store",
-                id
-            )));
+            return Err(contextra_types::ContextraError::Conflict(
+                format!("Key '{}' already exists in collection KV store", id).into(),
+            ));
         }
         self.storage.commit(tx).await?;
         Ok(())

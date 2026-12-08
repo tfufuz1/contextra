@@ -318,21 +318,28 @@ impl AgentMemory {
     ) -> Result<RelationId, ContextraError> {
         if predicate.trim().is_empty() {
             return Err(ContextraError::InvalidInput(
-                "relate_n_ary predicate must not be empty".to_string(),
+                "relate_n_ary predicate must not be empty"
+                    .to_string()
+                    .into(),
             ));
         }
 
         if participants.len() < 2 {
-            return Err(ContextraError::InvalidInput(format!(
-                "relate_n_ary requires at least 2 participants, found {}",
-                participants.len()
-            )));
+            return Err(ContextraError::InvalidInput(
+                format!(
+                    "relate_n_ary requires at least 2 participants, found {}",
+                    participants.len()
+                )
+                .into(),
+            ));
         }
 
         for (_, role) in participants {
             if role.trim().is_empty() {
                 return Err(ContextraError::InvalidInput(
-                    "relate_n_ary participant role must not be empty".to_string(),
+                    "relate_n_ary participant role must not be empty"
+                        .to_string()
+                        .into(),
                 ));
             }
         }

@@ -392,7 +392,7 @@ impl<S: contextra_ports::StorageEngine> CheckpointGuard<S> {
                     "Serialization barrier violation: Cannot rollback to TxId {} because newer committed transaction TxId {} exists in storage",
                     cp.tx_id.inner(),
                     last_tx.inner()
-                )));
+                ).into()));
             }
             let res = self.storage.rollback_to_tx(cp.tx_id).await;
             if let Err(err) = self.orphan_registry.flush_orphan_registry().await {
@@ -419,7 +419,7 @@ impl<S: contextra_ports::StorageEngine> CheckpointGuard<S> {
         if tokio::runtime::Handle::try_current().is_ok() {
             return Err(ContextraError::Internal(
                 "Cannot call rollback_blocking from within an active async Tokio runtime context; use rollback().await instead"
-                    .to_string(),
+                    .to_string().into(),
             ));
         }
 
@@ -445,9 +445,9 @@ impl<S: contextra_ports::StorageEngine> CheckpointGuard<S> {
             .enable_all()
             .build()
             .map_err(|e| {
-                ContextraError::Internal(format!(
-                    "Failed to create Tokio runtime for rollback_blocking: {e}"
-                ))
+                ContextraError::Internal(
+                    format!("Failed to create Tokio runtime for rollback_blocking: {e}").into(),
+                )
             })?;
 
         rt.block_on(async {
@@ -457,7 +457,7 @@ impl<S: contextra_ports::StorageEngine> CheckpointGuard<S> {
                     "Serialization barrier violation: Cannot rollback to TxId {} because newer committed transaction TxId {} exists in storage",
                     cp.tx_id.inner(),
                     last_tx.inner()
-                )));
+                ).into()));
             }
             self.storage.rollback_to_tx(cp.tx_id).await
         })

@@ -207,6 +207,10 @@ impl FlatTrie {
             }
             None
         } else {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "D-93/none-is-meaning: Err(idx) von binary_search heißt nur: Byte nicht vorhanden"
+            )]
             slice
                 .binary_search_by_key(&byte, |&(b, _)| b)
                 .ok()

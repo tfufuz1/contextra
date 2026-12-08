@@ -343,7 +343,7 @@ mod tests {
         let err_k1 = BM25::new(-0.1, 0.75).unwrap_err();
         assert!(matches!(err_k1, ContextraError::InvalidInput(_)));
         if let ContextraError::InvalidInput(msg) = err_k1 {
-            assert_eq!(msg, "k1 must be >= 0.0");
+            assert_eq!(&*msg, "k1 must be >= 0.0");
         }
 
         // NaN k1
@@ -354,7 +354,7 @@ mod tests {
         let err_b_neg = BM25::new(1.5, -0.01).unwrap_err();
         assert!(matches!(err_b_neg, ContextraError::InvalidInput(_)));
         if let ContextraError::InvalidInput(msg) = err_b_neg {
-            assert_eq!(msg, "b must be in [0.0, 1.0]");
+            assert_eq!(&*msg, "b must be in [0.0, 1.0]");
         }
 
         let err_b_high = BM25::new(1.5, 1.01).unwrap_err();

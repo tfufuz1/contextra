@@ -468,6 +468,10 @@ impl MemTable {
     /// preventing integer underflow wrap-around to `usize::MAX`.
     #[inline]
     fn saturating_sub_size(&self, n: usize) {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "D-93/none-is-meaning: Closure liefert immer Some, fetch_update kann nicht scheitern"
+        )]
         let _ = self
             .size
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |v| {

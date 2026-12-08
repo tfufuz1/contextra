@@ -42,3 +42,12 @@ reason = "P28: HashMap mit RandomState ist nicht-deterministisch in Kernlogik."
 [[disallowed-types]]
 path = "std::collections::HashSet"
 reason = "P28: HashSet mit RandomState ist nicht-deterministisch in Kernlogik."
+
+# ── D-93: Kein stilles Verwerfen ──────────────────────────────────────────────
+[[disallowed-methods]]
+path = "core::result::Result::ok"
+reason = "D-93: Kein stilles Verwerfen von Fehlern mit .ok(); Fehler weiterreichen oder #[expect(..., reason = \"D-93/<kategorie>: ...\")] verwenden."
+
+[[disallowed-methods]]
+path = "core::result::Result::unwrap_or_default"
+reason = "D-93: Kein stilles Verwerfen von Fehlern mit .unwrap_or_default(); Fehler behandeln oder #[expect(..., reason = \"D-93/<kategorie>: ...\")] verwenden."

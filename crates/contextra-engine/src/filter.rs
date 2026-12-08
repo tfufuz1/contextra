@@ -65,6 +65,10 @@ pub fn validate_filter_expr_bounds(expr: &FilterExpr) -> Result<()> {
 }
 
 /// Extrahiert den MemoryType aus Dokument-Metadaten (Rückwärtskompatibel).
+#[expect(
+    clippy::disallowed_methods,
+    reason = "D-93/none-is-meaning: unparsbarer optionaler Wert gilt als nicht gesetzt"
+)]
 pub fn extract_memory_type(metadata: &Option<Value>) -> MemoryType {
     metadata
         .as_ref()

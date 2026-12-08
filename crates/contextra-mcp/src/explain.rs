@@ -37,6 +37,10 @@ pub struct ExplainResponse {
 
 impl McpServer {
     /// Handles the `contextra_explain` tool call.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "D-93/none-is-meaning: Fehler bzw. leerer Kanal bedeutet hier fachlich „kein Wert“"
+    )]
     pub(crate) async fn handle_explain(&self, args: &Value) -> Result<Value, McpError> {
         self.sandbox
             .validate_tool_call("contextra_explain", args)

@@ -29,7 +29,7 @@ impl CsrGraph {
     ) -> Result<()> {
         let key = [GRAPH_ENTITY_PREFIX, entity.id.as_bytes().as_slice()].concat();
         let value = bincode::serialize(entity)
-            .map_err(|e| ContextraError::Internal(format!("graph entity serialize: {e}")))?;
+            .map_err(|e| ContextraError::Internal(format!("graph entity serialize: {e}").into()))?;
         storage.put(tx, &key, &value).await
     }
 
@@ -50,7 +50,7 @@ impl CsrGraph {
         ]
         .concat();
         let value = bincode::serialize(payload)
-            .map_err(|e| ContextraError::Internal(format!("graph edge serialize: {e}")))?;
+            .map_err(|e| ContextraError::Internal(format!("graph edge serialize: {e}").into()))?;
         storage.put(tx, &key, &value).await
     }
 
@@ -91,8 +91,9 @@ impl CsrGraph {
         let entity_entries = storage.scan_prefix(GRAPH_ENTITY_PREFIX).await?;
         let mut entity_count = 0usize;
         for (_, raw_value) in entity_entries {
-            let entity: Entity = bincode::deserialize(&raw_value)
-                .map_err(|e| ContextraError::Internal(format!("graph entity deserialize: {e}")))?;
+            let entity: Entity = bincode::deserialize(&raw_value).map_err(|e| {
+                ContextraError::Internal(format!("graph entity deserialize: {e}").into())
+            })?;
             if deleted_entity_ids.contains(&entity.id) {
                 continue;
             }
@@ -165,7 +166,7 @@ impl CsrGraph {
                     } else {
                         // Backward compatibility fallback for legacy raw f32 weight values
                         let w: f32 = bincode::deserialize(&raw_value).map_err(|e| {
-                            ContextraError::Internal(format!("graph edge deserialize: {e}"))
+                            ContextraError::Internal(format!("graph edge deserialize: {e}").into())
                         })?;
                         (w, None, None, None, None, None)
                     }
@@ -177,8 +178,9 @@ impl CsrGraph {
                 .get(GRAPH_EDGE_PREFIX.len()..)
                 .ok_or_else(|| ContextraError::Internal("graph edge key zu kurz".into()))?;
 
-            let key_str = std::str::from_utf8(key_payload)
-                .map_err(|e| ContextraError::Internal(format!("graph edge key UTF-8: {e}")))?;
+            let key_str = std::str::from_utf8(key_payload).map_err(|e| {
+                ContextraError::Internal(format!("graph edge key UTF-8: {e}").into())
+            })?;
 
             if let Some((from_str, to_str)) = key_str.split_once(':') {
                 let from_id = EntityId::from(from_str);
@@ -227,8 +229,10 @@ impl CsrGraph {
                                     let superseded_doc = link.target;
                                     let edge_ids = graph.edges_for_doc(superseded_doc);
                                     if !edge_ids.is_empty() {
-                                        let _ = graph
-                                            .tombstone_edges_direct(&edge_ids, TxId::new(wal_seq));
+                                        graph.tombstone_edges_direct(
+                                            &edge_ids,
+                                            TxId::new(wal_seq),
+                                        )?;
                                     }
                                 }
                             }

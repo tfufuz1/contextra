@@ -207,13 +207,13 @@ impl LsmStorage {
                 break;
             }
             if page.entries.len() >= contextra_ports::MAX_SCAN_MERGE_ACCUMULATOR {
-                return Err(ContextraError::LimitExceeded {
-                    limit: contextra_ports::MAX_SCAN_MERGE_ACCUMULATOR,
-                    context: format!(
+                return Err(ContextraError::limit_exceeded(
+                    contextra_ports::MAX_SCAN_MERGE_ACCUMULATOR,
+                    format!(
                         "{}: scan result exceeds the accumulator limit — narrow the range or paginate",
                         request.context
                     ),
-                });
+                ));
             }
             page.entries.push((version.key, version.value));
             if !request.probe_more && limit.is_some_and(|l| page.entries.len() >= l) {

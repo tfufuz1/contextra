@@ -10,11 +10,14 @@ pub fn validate_key(key: &[u8]) -> Result<()> {
         return Err(ContextraError::InvalidInput("Key cannot be empty".into()));
     }
     if key.len() > MAX_KEY_SIZE {
-        return Err(ContextraError::InvalidInput(format!(
-            "Key length ({} bytes) exceeds limit of {} bytes",
-            key.len(),
-            MAX_KEY_SIZE
-        )));
+        return Err(ContextraError::InvalidInput(
+            format!(
+                "Key length ({} bytes) exceeds limit of {} bytes",
+                key.len(),
+                MAX_KEY_SIZE
+            )
+            .into(),
+        ));
     }
     Ok(())
 }
@@ -37,11 +40,14 @@ pub fn derive_doc_id(key: &[u8]) -> DocId {
 
 pub fn validate_value(value: &[u8]) -> Result<()> {
     if value.len() > MAX_VALUE_SIZE {
-        return Err(ContextraError::InvalidInput(format!(
-            "Value length ({} bytes) exceeds limit of {} bytes",
-            value.len(),
-            MAX_VALUE_SIZE
-        )));
+        return Err(ContextraError::InvalidInput(
+            format!(
+                "Value length ({} bytes) exceeds limit of {} bytes",
+                value.len(),
+                MAX_VALUE_SIZE
+            )
+            .into(),
+        ));
     }
     Ok(())
 }

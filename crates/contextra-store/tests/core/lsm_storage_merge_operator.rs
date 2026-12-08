@@ -29,7 +29,6 @@ async fn test_lsm_storage_with_merge_operator_sums_values_on_compaction() {
     let tmp = TempDir::new().expect("temp dir");
     let config = LsmConfig {
         path: tmp.path().to_path_buf(),
-        group_commit_window_micros: 0,
         compaction: CompactionConfig {
             min_sstables_per_tier: 2,
             ..Default::default()
@@ -80,7 +79,6 @@ async fn test_lsm_storage_without_merge_operator_replaces_old_value() {
     let tmp = TempDir::new().expect("temp dir");
     let config = LsmConfig {
         path: tmp.path().to_path_buf(),
-        group_commit_window_micros: 0,
         compaction: CompactionConfig {
             min_sstables_per_tier: 2,
             ..Default::default()

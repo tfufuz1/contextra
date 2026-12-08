@@ -14,13 +14,12 @@ use std::time::Duration;
 use tempfile::tempdir;
 use tokio::time::timeout;
 
-async fn run_cancellation_atomicity_suite(group_commit_window_micros: u64) {
+async fn run_cancellation_atomicity_suite() {
     let dir = tempdir().expect("tempdir creation failed");
     let path = dir.path().to_path_buf();
 
     let config = LsmConfig {
         path: path.clone(),
-        group_commit_window_micros,
         ..Default::default()
     };
 
@@ -160,11 +159,6 @@ async fn run_cancellation_atomicity_suite(group_commit_window_micros: u64) {
 }
 
 #[tokio::test]
-async fn test_commit_cancellation_atomicity_single_commit() {
-    run_cancellation_atomicity_suite(0).await;
-}
-
-#[tokio::test]
-async fn test_commit_cancellation_atomicity_group_commit() {
-    run_cancellation_atomicity_suite(500).await;
+async fn test_commit_cancellation_atomicity() {
+    run_cancellation_atomicity_suite().await;
 }

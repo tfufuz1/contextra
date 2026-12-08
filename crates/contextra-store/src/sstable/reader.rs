@@ -273,8 +273,7 @@ impl BlockSource {
     fn read(&self, offset: u64, len: usize) -> std::io::Result<Bytes> {
         match self {
             Self::Mapped { bytes, .. } => {
-                let range = usize::try_from(offset)
-                    .ok()
+                let range = contextra_types::try_narrow::<_, usize>(offset)
                     .and_then(|start| Some(start..start.checked_add(len)?))
                     .filter(|r| r.end <= bytes.len())
                     .ok_or_else(|| {
@@ -400,7 +399,7 @@ impl SstableReader {
                 .map_err(|_| ContextraError::Storage("File size conversion failed".into()))?;
             source
                 .read(file_size.saturating_sub(read_len as u64), read_len)
-                .map_err(|e| ContextraError::Storage(format!("Trailer read failed: {}", e)))?
+                .map_err(|e| ContextraError::Storage(format!("Trailer read failed: {}", e).into()))?
                 .to_vec()
         };
 
@@ -460,10 +459,9 @@ impl SstableReader {
 
         // Unknown format version error check (supports versions up to v5)
         if is_mfsx && (format_version > 5 || (format_version == 5) != is_v5_trailer) {
-            return Err(ContextraError::Storage(format!(
-                "Unsupported SSTable format version: {}",
-                format_version
-            )));
+            return Err(ContextraError::Storage(
+                format!("Unsupported SSTable format version: {}", format_version).into(),
+            ));
         }
 
         let mut has_bloom = false;
@@ -574,7 +572,7 @@ impl SstableReader {
 
             let bloom_data_raw = source
                 .read(bloom_offset, bloom_read_len)
-                .map_err(|e| ContextraError::Storage(format!("Bloom read failed: {}", e)))?;
+                .map_err(|e| ContextraError::Storage(format!("Bloom read failed: {}", e).into()))?;
 
             let bloom_data = if has_crc {
                 if bloom_data_raw.len() < 4 {
@@ -621,7 +619,7 @@ impl SstableReader {
                 })?;
             source
                 .read(index_offset, index_read_len)
-                .map_err(|e| ContextraError::Storage(format!("Index read failed: {}", e)))?
+                .map_err(|e| ContextraError::Storage(format!("Index read failed: {}", e).into()))?
         };
         let index_bytes = if has_crc {
             if index_bytes_raw.len() < 4 {
@@ -734,10 +732,13 @@ impl SstableReader {
         // passieren (Restrisiko einer unerkannten Verwechslung ≈ FPR²).
         if let (Some(bloom), Some((last_key, _))) = (&bloom_filter, index.last()) {
             if is_v5_trailer && !(bloom.may_contain(&first_key) && bloom.may_contain(last_key)) {
-                return Err(ContextraError::Storage(format!(
-                    "corrupted SSTable: bloom_hash_id does not match bloom bits: {}",
-                    path_buf.display()
-                )));
+                return Err(ContextraError::Storage(
+                    format!(
+                        "corrupted SSTable: bloom_hash_id does not match bloom bits: {}",
+                        path_buf.display()
+                    )
+                    .into(),
+                ));
             }
         }
 
@@ -796,7 +797,7 @@ impl SstableReader {
 
         let buf = source
             .read(offset, len)
-            .map_err(|e| ContextraError::Storage(format!("Block read failed: {e}")))?;
+            .map_err(|e| ContextraError::Storage(format!("Block read failed: {e}").into()))?;
 
         let block_data = if let Some(km) = key_manager {
             let nonce_slice = buf

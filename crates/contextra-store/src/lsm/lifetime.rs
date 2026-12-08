@@ -63,7 +63,8 @@ pub(crate) async fn acquire_dir_lock(
                     "{} (Sperre nach {} ms nicht frei)",
                     dir.display(),
                     wait.as_millis()
-                ),
+                )
+                .into(),
             });
         }
         let remaining = Duration::from_nanos(deadline.saturating_sub(now));

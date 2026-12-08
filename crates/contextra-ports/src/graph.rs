@@ -138,7 +138,7 @@ pub enum GraphMutationError {
 
 impl From<GraphMutationError> for ContextraError {
     fn from(err: GraphMutationError) -> Self {
-        ContextraError::InvalidInput(err.to_string())
+        ContextraError::InvalidInput(err.to_string().into())
     }
 }
 

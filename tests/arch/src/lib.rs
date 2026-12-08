@@ -106,9 +106,11 @@ pub fn parse_datum(s: &str) -> Option<i64> {
     let parts: Vec<&str> = s.split('-').collect();
     match parts.as_slice() {
         [j, m, t] => {
-            let jahr = j.parse::<i64>().ok()?;
-            let monat = m.parse::<i64>().ok()?;
-            let tag = t.parse::<i64>().ok()?;
+            let (Ok(jahr), Ok(monat), Ok(tag)) =
+                (j.parse::<i64>(), m.parse::<i64>(), t.parse::<i64>())
+            else {
+                return None;
+            };
             if (1..=12).contains(&monat) && (1..=31).contains(&tag) {
                 Some(tage_seit_epoche(jahr, monat, tag))
             } else {

@@ -42,6 +42,10 @@ impl WorkerHandle {
     }
 
     /// Nächstes Event, falls vorhanden.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "D-93/none-is-meaning: Fehler bzw. leerer Kanal bedeutet hier fachlich „kein Wert“"
+    )]
     pub fn try_event(&mut self) -> Option<Event> {
         self.events.try_recv().ok()
     }

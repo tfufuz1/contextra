@@ -303,11 +303,14 @@ pub fn verify_doc_hyperedge_deletion_completeness(
     for edge in active_hyperedges {
         // Direct reference check
         if edge.source_doc_id == Some(target_doc_id) {
-            return Err(contextra_types::ContextraError::InvalidInput(format!(
-                "Active hyperedge {} directly references deleted DocId {}",
-                edge.id,
-                target_doc_id.inner()
-            )));
+            return Err(contextra_types::ContextraError::InvalidInput(
+                format!(
+                    "Active hyperedge {} directly references deleted DocId {}",
+                    edge.id,
+                    target_doc_id.inner()
+                )
+                .into(),
+            ));
         }
 
         // Transitive child_edge_ids traversal check with visited guard for cycle protection
@@ -328,7 +331,7 @@ pub fn verify_doc_hyperedge_deletion_completeness(
                             edge.id,
                             target_doc_id.inner(),
                             child_id
-                        )));
+                        ).into()));
                     }
                     for &next_child in child_edge.child_edge_ids.iter() {
                         if !visited.contains(&next_child) {

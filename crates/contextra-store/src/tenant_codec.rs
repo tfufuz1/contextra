@@ -65,6 +65,10 @@ impl TenantKeyCodec {
 
     /// Dekodiert TenantId aus encoded Key. None bei ungültigem Format.
     /// Kein Unwrap — robuste Nutzung im Recovery-Pfad.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "D-93/none-is-meaning: None heißt \"kein Schlüssel dieses Typs\", der Parsefehler trägt keine weitere Information"
+    )]
     pub fn decode_tenant_id(key: &[u8]) -> Option<TenantId> {
         let s = std::str::from_utf8(key).ok()?;
         let rest = s.strip_prefix("t:")?;
@@ -76,6 +80,10 @@ impl TenantKeyCodec {
 
     /// Dekodiert einen Chunk-Key vollständig in (TenantId, CollectionId, DocId).
     /// Invariante: decode(encode(x)) == x (Injektivität).
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "D-93/none-is-meaning: None heißt \"kein Schlüssel dieses Typs\", der Parsefehler trägt keine weitere Information"
+    )]
     pub fn decode_chunk_key(key: &[u8]) -> Option<(TenantId, CollectionId, DocId)> {
         let s = std::str::from_utf8(key).ok()?;
         let rest = s.strip_prefix("t:")?;

@@ -160,6 +160,10 @@ fn get_score_regex() -> Result<&'static Regex> {
     }
     let re = Regex::new(r"(?:0(?:\.\d+)?|1(?:\.0+)?|\.\d+)")
         .map_err(|e| OllamaError::Internal(format!("Regex compilation failed: {e}")))?;
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "D-93/none-is-meaning: Rennen verloren: ein anderer Thread hat dieselbe Regex gesetzt"
+    )]
     let _ = SCORE_REGEX.set(re);
     SCORE_REGEX
         .get()

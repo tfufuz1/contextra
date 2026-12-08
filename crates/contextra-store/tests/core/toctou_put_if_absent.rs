@@ -79,8 +79,8 @@ async fn proof_trait_default_removed() {
     let dummy = DummyStorageEngine;
     let res = dummy.put_if_absent(TxId::new(1), b"key", b"val").await;
     match res {
-        Err(ContextraError::CapabilityUnsupported { capability, .. }) => {
-            assert_eq!(capability, "put_if_absent");
+        Err(ContextraError::CapabilityUnsupported(d)) => {
+            assert_eq!(d.capability, "put_if_absent");
         }
         other => panic!(
             "Expected Err(CapabilityUnsupported) for put_if_absent default implementation, got {:?}",

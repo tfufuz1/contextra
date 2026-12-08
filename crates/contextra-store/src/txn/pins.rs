@@ -45,7 +45,7 @@ use std::time::Duration;
 pub struct SnapshotRegistryConfig {
     /// Maximale Anzahl gleichzeitig aktiver Snapshots (Default: 100.000).
     pub max_active_snapshots: usize,
-    /// Maximales Alter eines Snapshots (Default: 300 s / 5 min), bevor er als überaltert gilt.
+    /// Maximales Alter eines Snapshots (Default: 60 s, `D-103`), bevor er widerrufen wird.
     pub max_snapshot_age: Duration,
 }
 
@@ -53,7 +53,7 @@ impl Default for SnapshotRegistryConfig {
     fn default() -> Self {
         Self {
             max_active_snapshots: 100_000,
-            max_snapshot_age: Duration::from_secs(300),
+            max_snapshot_age: Duration::from_secs(60),
         }
     }
 }
@@ -117,8 +117,8 @@ pub struct Blocker {
 
 /// Altersrichtlinie für [`SnapshotRegistry::reap_expired`].
 ///
-/// Standardwerte: `max_pin_age = 7 Tage`, `max_guard_age = None` (lebende Guards werden
-/// standardmäßig nie zwangsweise entfernt).
+/// Standardwerte (`D-103`): `max_pin_age = 60 s`, `max_guard_age = Some(60 s)`
+/// (alle Registrierungen laufen nach 60 s ab).
 ///
 /// # Fehler / # Crash
 /// Reiner Konfigurationstyp ohne fehlbare Operationen.
@@ -133,8 +133,8 @@ pub struct ReapPolicy {
 impl Default for ReapPolicy {
     fn default() -> Self {
         Self {
-            max_pin_age: Duration::from_secs(7 * 24 * 60 * 60),
-            max_guard_age: None,
+            max_pin_age: Duration::from_secs(60),
+            max_guard_age: Some(Duration::from_secs(60)),
         }
     }
 }
@@ -718,6 +718,21 @@ impl SnapshotRegistry {
     ///
     /// # Fehler / # Crash
     /// Fehlt nie und panikt nicht.
+    /// Bereinigt überalterte Registrierungen gemäß der Registry-Konfiguration (`max_snapshot_age` = 60 s, `D-103`).
+    pub fn reap_expired_now(&self) -> Vec<Reaped> {
+        let max_age = self.inner.config.lock().max_snapshot_age;
+        let now_nanos = self.inner.clock.now_unix_nanos();
+        self.reap_expired(
+            ReapPolicy {
+                max_pin_age: max_age,
+                max_guard_age: Some(max_age),
+            },
+            now_nanos,
+        )
+    }
+
+    /// Widerruft alle Registrierungen älter als die Frist aus `policy` (`D-103`)
+    /// und liefert die widerrufenen Einträge zurück.
     pub fn reap_expired(&self, policy: ReapPolicy, now_nanos: u64) -> Vec<Reaped> {
         let max_pin_nanos = u64::try_from(policy.max_pin_age.as_nanos()).unwrap_or(u64::MAX);
         let max_guard_nanos = policy
@@ -872,6 +887,14 @@ impl SnapshotGuard {
     /// Fehlt nie und panikt nicht.
     pub fn is_revoked(&self) -> bool {
         self.revoked.load(Ordering::Acquire)
+    }
+
+    /// Prüft, ob der Snapshot noch gültig ist; liefert `SnapshotExpired { seq }`, falls widerrufen (`D-103`).
+    pub fn check_valid(&self) -> Result<()> {
+        if self.is_revoked() {
+            return Err(ContextraError::SnapshotExpired { seq: self.seq_no });
+        }
+        Ok(())
     }
 }
 
@@ -1349,34 +1372,33 @@ mod tests {
         clock.advance(Duration::from_secs(8 * 24 * 60 * 60 - 150));
         let now = clock.monotonic_nanos();
 
-        // Default-Policy (7 Tage für Pins, None für Guards): Guards bleiben!
+        // Default-Policy (D-103: 60s für Pins und Guards): alle abgelaufenen Registrierungen werden widerrufen!
         let reaped = registry.reap_expired(ReapPolicy::default(), now);
-        assert_eq!(reaped.len(), 3);
-        // Sortiert nach seq, dann age: (100, 8d-150s), (100, 8d-100s), (300, 8d)
-        let r0 = reaped.first().expect("r0");
-        let r1 = reaped.get(1).expect("r1");
-        let r2 = reaped.get(2).expect("r2");
-        assert_eq!(r0.seq, 100);
-        assert_eq!(r1.seq, 100);
-        assert!(r0.age < r1.age);
-        assert_eq!(r2.seq, 300);
-        assert!(reaped.iter().all(|r| r.kind == RegistrationKind::Pin));
-        assert!(!g_old.is_revoked());
-        assert_eq!(registry.min_active_seqno(), 50);
-
-        // Mit max_guard_age = Some wird auch der alte Guard entfernt.
-        let reaped_guards = registry.reap_expired(
-            ReapPolicy {
-                max_pin_age: Duration::from_secs(1),
-                max_guard_age: Some(Duration::from_secs(7 * 24 * 60 * 60)),
-            },
-            now,
-        );
-        assert_eq!(reaped_guards.len(), 1);
-        let rg0 = reaped_guards.first().expect("rg0");
-        assert_eq!(rg0.seq, 50);
-        assert_eq!(rg0.kind, RegistrationKind::Guard);
+        assert_eq!(reaped.len(), 4);
         assert!(g_old.is_revoked());
+        assert!(matches!(
+            g_old.check_valid(),
+            Err(ContextraError::SnapshotExpired { seq: 50 })
+        ));
+        assert_eq!(registry.min_active_seqno(), u64::MAX);
+    }
+
+    #[test]
+    fn test_d103_guard_expires_after_max_pin_age() {
+        let clock = Arc::new(ManualClock::new(1_000_000_000));
+        let registry = Arc::new(SnapshotRegistry::with_clock(clock.clone()));
+        let guard = registry.register(42);
+        assert!(guard.check_valid().is_ok());
+
+        clock.advance(Duration::from_secs(61));
+        let reaped = registry.reap_expired(ReapPolicy::default(), clock.monotonic_nanos());
+        assert_eq!(reaped.len(), 1);
+        assert_eq!(reaped[0].seq, 42);
+        assert!(guard.is_revoked());
+        assert!(matches!(
+            guard.check_valid(),
+            Err(ContextraError::SnapshotExpired { seq: 42 })
+        ));
         assert_eq!(registry.min_active_seqno(), u64::MAX);
     }
 

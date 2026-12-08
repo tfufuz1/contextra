@@ -372,7 +372,7 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                 {
                     return None;
                 }
-                let raw: [u8; 8] = b.get(10..18)?.try_into().ok()?;
+                let raw: [u8; 8] = *b.get(10..18)?.first_chunk::<8>()?;
                 Some((
                     u64::from_le_bytes(raw),
                     b.get(18).copied() == Some(1) && b.get(1).copied() == Some(1),
@@ -667,7 +667,7 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                 let hash8: [u8; 8] = hash
                     .as_bytes()
                     .get(..8)
-                    .and_then(|s| s.try_into().ok())
+                    .and_then(|s| s.first_chunk().copied())
                     .ok_or_else(|| {
                         Self::layer_error(LayerErrorKind::Permanent, "work_hash_invalid")
                     })?;
@@ -690,7 +690,7 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
             let hash8: [u8; 8] = hash
                 .as_bytes()
                 .get(..8)
-                .and_then(|s| s.try_into().ok())
+                .and_then(|s| s.first_chunk().copied())
                 .ok_or_else(|| Self::layer_error(LayerErrorKind::Permanent, "work_hash_invalid"))?;
             let cursor =
                 if complete {

@@ -66,6 +66,10 @@ pub struct ComparisonMatrixReport {
 }
 
 /// Verengt `f64` auf `f32` ohne `as`-Cast (gleiche Rundung wie serde).
+#[expect(
+    clippy::disallowed_methods,
+    reason = "D-93/none-is-meaning: Fehler bzw. leerer Kanal bedeutet hier fachlich „kein Wert“"
+)]
 fn f64_to_f32(v: f64) -> f32 {
     use serde::de::{value::F64Deserializer, IntoDeserializer};
     let de: F64Deserializer<serde::de::value::Error> = v.into_deserializer();

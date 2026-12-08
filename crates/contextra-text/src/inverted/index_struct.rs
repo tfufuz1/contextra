@@ -83,7 +83,7 @@ impl<S: StorageEngine> InvertedIndex<S> {
         };
 
         let tokenizer: Arc<dyn Tokenizer> = match language {
-            Language::German => Arc::new(GermanMorphTokenizer::try_new().unwrap_or_default()),
+            Language::German => Arc::new(GermanMorphTokenizer::default()),
             Language::English | Language::Custom => Arc::new(DefaultTokenizer),
         };
 
@@ -149,7 +149,7 @@ impl<S: StorageEngine> InvertedIndex<S> {
         let meta_key = self.key("meta:stats");
         if let Some(bytes) = self.storage.get(&meta_key).await? {
             let meta: TextIndexMetadata = bincode::deserialize(&bytes)
-                .map_err(|e| ContextraError::Storage(format!("bincode: {}", e)))?;
+                .map_err(|e| ContextraError::Storage(format!("bincode: {}", e).into()))?;
             self.total_docs.store(meta.total_docs, Ordering::SeqCst);
             self.total_tokens.store(meta.total_tokens, Ordering::SeqCst);
             self.avg_doc_len_x1000
@@ -266,8 +266,16 @@ impl<S: StorageEngine> InvertedIndex<S> {
                 continue;
             };
             if let Ok(suffix) = std::str::from_utf8(suffix_bytes) {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "D-93/none-is-meaning: kein Dezimal-Suffix heißt fremder Schlüssel, der übersprungen wird"
+                )]
                 #[cfg(not(feature = "docid-128"))]
                 let parsed_doc_id = suffix.parse::<u64>().ok();
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "D-93/none-is-meaning: kein Dezimal-Suffix heißt fremder Schlüssel, der übersprungen wird"
+                )]
                 #[cfg(feature = "docid-128")]
                 let parsed_doc_id = suffix.parse::<u128>().ok();
 
@@ -330,19 +338,21 @@ impl<S: StorageEngine> InvertedIndex<S> {
     /// 3. Vorherige Dokumentlänge und Terme auslesen; für weggefallene Terme Tombstones schreiben.
     /// 4. Dokumentlänge `dl:{doc_id}` und Vorwärtsindex `fw:{doc_id}` schreiben.
     /// 5. Postings in Storage schreiben und speicherresidenten Index per RCU aktualisieren.
-    #[tracing::instrument(skip(self, text))]
     pub async fn upsert_document(&self, tx: TxId, doc_id: DocId, text: &str) -> Result<()> {
         if text.len() > Self::MAX_TEXT_BYTES {
-            return Err(ContextraError::InvalidInput(format!(
-                "Text length {} exceeds maximum allowed size {}",
-                text.len(),
-                Self::MAX_TEXT_BYTES
-            )));
+            return Err(ContextraError::InvalidInput(
+                format!(
+                    "Text length {} exceeds maximum allowed size {}",
+                    text.len(),
+                    Self::MAX_TEXT_BYTES
+                )
+                .into(),
+            ));
         }
 
         let tokens = self.tokenizer.tokenize(text);
         let new_len = u32::try_from(tokens.len()).map_err(|_| {
-            ContextraError::InvalidInput("token count exceeds u32::MAX".to_string())
+            ContextraError::InvalidInput("token count exceeds u32::MAX".to_string().into())
         })?;
 
         let mut tfs = BTreeMap::new();
@@ -366,7 +376,7 @@ impl<S: StorageEngine> InvertedIndex<S> {
 
                 if let Some(fw_bytes) = self.storage.get(&fw_key).await? {
                     let old_terms: Vec<String> = bincode::deserialize(&fw_bytes)
-                        .map_err(|e| ContextraError::Storage(format!("bincode: {}", e)))?;
+                        .map_err(|e| ContextraError::Storage(format!("bincode: {}", e).into()))?;
                     for term in old_terms {
                         if !tfs.contains_key(&term) {
                             let tbs_key = self.key_tombstone(doc_id, &term);
@@ -386,7 +396,7 @@ impl<S: StorageEngine> InvertedIndex<S> {
 
         let unique_terms: Vec<&str> = tfs_vec.iter().map(|(k, _)| k.as_str()).collect();
         let fw_bytes = bincode::serialize(&unique_terms)
-            .map_err(|e| ContextraError::Storage(format!("bincode: {}", e)))?;
+            .map_err(|e| ContextraError::Storage(format!("bincode: {}", e).into()))?;
         self.storage.put(tx, &fw_key, &fw_bytes).await?;
 
         // Stage stats changes (Option B: Atomics as Source of Truth, no direct read-modify-write)
@@ -446,11 +456,19 @@ impl<S: StorageEngine> InvertedIndex<S> {
                 continue;
             };
 
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "D-93/none-is-meaning: kein Dezimal-Suffix heißt fremder Schlüssel, der übersprungen wird"
+            )]
             #[cfg(not(feature = "docid-128"))]
             let doc_id_raw_opt = std::str::from_utf8(id_part)
                 .ok()
                 .and_then(|s| s.parse::<u64>().ok())
                 .map(DocId::new);
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "D-93/none-is-meaning: kein Dezimal-Suffix heißt fremder Schlüssel, der übersprungen wird"
+            )]
             #[cfg(feature = "docid-128")]
             let doc_id_raw_opt = std::str::from_utf8(id_part)
                 .ok()
@@ -470,11 +488,10 @@ impl<S: StorageEngine> InvertedIndex<S> {
             let is_live = if let Some(fw_bytes) = self.storage.get(&fw_key).await? {
                 let live_terms: Vec<String> = bincode::deserialize::<Vec<String>>(&fw_bytes)
                     .map_err(|e| {
-                        ContextraError::Storage(format!(
-                            "forward-index corrupt for doc {}: {}",
-                            doc_id.inner(),
-                            e
-                        ))
+                        ContextraError::Storage(
+                            format!("forward-index corrupt for doc {}: {}", doc_id.inner(), e)
+                                .into(),
+                        )
                     })?;
                 live_terms.contains(&term)
             } else {
@@ -526,7 +543,7 @@ impl<S: StorageEngine> InvertedIndex<S> {
         // ohne Tombstone hinterlassen (P4).
         let old_terms: Vec<String> = match self.storage.get(&fw_key).await? {
             Some(fw_bytes) => bincode::deserialize(&fw_bytes)
-                .map_err(|e| ContextraError::Storage(format!("bincode: {}", e)))?,
+                .map_err(|e| ContextraError::Storage(format!("bincode: {}", e).into()))?,
             None => Vec::new(),
         };
 
@@ -566,10 +583,13 @@ impl<S: StorageEngine> InvertedIndex<S> {
     fn stage_stats_change(&self, tx: TxId, change: StagedStatsChange) -> Result<()> {
         let mut guard = self.staged_stats.lock();
         if guard.len() >= Self::MAX_STAGED_TRANSACTIONS && !guard.contains_key(&tx) {
-            return Err(ContextraError::InvalidInput(format!(
-                "Staged stats limit ({}) exceeded for uncommitted transactions",
-                Self::MAX_STAGED_TRANSACTIONS
-            )));
+            return Err(ContextraError::InvalidInput(
+                format!(
+                    "Staged stats limit ({}) exceeded for uncommitted transactions",
+                    Self::MAX_STAGED_TRANSACTIONS
+                )
+                .into(),
+            ));
         }
         let entry = guard.entry(tx).or_default();
         entry.docs_delta += change.docs_delta;
@@ -629,7 +649,7 @@ impl<S: StorageEngine> InvertedIndex<S> {
                 avg_doc_len_x1000: avg_len,
             };
             bincode::serialize(&meta)
-                .map_err(|e| ContextraError::Storage(format!("bincode: {}", e)))?
+                .map_err(|e| ContextraError::Storage(format!("bincode: {}", e).into()))?
         };
         let meta_key = self.key("meta:stats");
 
@@ -647,7 +667,6 @@ impl<S: StorageEngine> InvertedIndex<S> {
 
     // ANCHOR[contextra-text:INV-020]
     /// Führt eine Volltextsuche mit BM25 aus.
-    #[tracing::instrument(skip(self, query))]
     pub async fn search_bm25(
         &self,
         query: &str,
@@ -659,7 +678,6 @@ impl<S: StorageEngine> InvertedIndex<S> {
 
     // ANCHOR[contextra-text:INV-021]
     /// Führt eine Volltextsuche mit BM25 zu einer bestimmten MVCC-Snapshot-Sequenznummer aus.
-    #[tracing::instrument(skip(self, query))]
     pub async fn search_bm25_at(
         &self,
         query: &str,
@@ -676,11 +694,14 @@ impl<S: StorageEngine> InvertedIndex<S> {
         let k = k.min(MAX_SEARCH_K);
 
         if query.len() > Self::MAX_TEXT_BYTES {
-            return Err(ContextraError::InvalidInput(format!(
-                "Query length {} exceeds maximum allowed size {}",
-                query.len(),
-                Self::MAX_TEXT_BYTES
-            )));
+            return Err(ContextraError::InvalidInput(
+                format!(
+                    "Query length {} exceeds maximum allowed size {}",
+                    query.len(),
+                    Self::MAX_TEXT_BYTES
+                )
+                .into(),
+            ));
         }
 
         let tokens = self.tokenizer.tokenize(query);
@@ -801,7 +822,7 @@ impl<S: StorageEngine> TextIndex for InvertedIndex<S> {
         let meta_key = self.key("meta:stats");
         let meta = if let Some(bytes) = self.storage.get(&meta_key).await? {
             bincode::deserialize::<TextIndexMetadata>(&bytes)
-                .map_err(|e| ContextraError::Storage(format!("bincode: {}", e)))?
+                .map_err(|e| ContextraError::Storage(format!("bincode: {}", e).into()))?
         } else {
             TextIndexMetadata::default()
         };

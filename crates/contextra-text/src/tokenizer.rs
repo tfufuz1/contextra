@@ -36,7 +36,7 @@ static SHARED_SPLITTER: OnceLock<Arc<crate::morphology::GermanCompoundSplitter>>
 /// Gibt [`ContextraError::Text`] zurück, falls der reguläre Ausdruck syntaktisch ungültig ist.
 pub fn compile_protected_regex(pattern: &str) -> Result<Regex> {
     Regex::new(pattern).map_err(|e| {
-        ContextraError::Text(format!("Invalid protected regex pattern '{pattern}': {e}"))
+        ContextraError::Text(format!("Invalid protected regex pattern '{pattern}': {e}").into())
     })
 }
 
@@ -49,9 +49,9 @@ pub fn get_protected_regex() -> Result<&'static Regex> {
     });
     match res {
         Ok(re) => Ok(re),
-        Err(msg) => Err(ContextraError::Text(format!(
-            "Protected regex initialization failed: {msg}"
-        ))),
+        Err(msg) => Err(ContextraError::Text(
+            format!("Protected regex initialization failed: {msg}").into(),
+        )),
     }
 }
 

@@ -99,7 +99,7 @@ impl HnswScanner {
         let mmap_guard = index.inner.cold.mmap_index.read();
         let mmap_node_count = mmap_guard
             .as_ref()
-            .and_then(|m| usize::try_from(m.header().node_count()).ok())
+            .and_then(|m| contextra_types::try_narrow::<_, usize>(m.header().node_count()))
             .unwrap_or(0);
 
         // 1. In-Memory Knoten (hot.nodes) scannen
@@ -258,7 +258,7 @@ impl HnswIndex {
         let mmap_guard = self.inner.cold.mmap_index.read();
         let mmap_node_count = mmap_guard
             .as_ref()
-            .and_then(|m| usize::try_from(m.header().node_count()).ok())
+            .and_then(|m| contextra_types::try_narrow::<_, usize>(m.header().node_count()))
             .unwrap_or(0);
 
         let mut non_zero_vector_bytes = false;

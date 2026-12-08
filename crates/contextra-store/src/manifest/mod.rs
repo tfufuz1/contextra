@@ -18,7 +18,7 @@ mod tests;
 
 pub use core::Manifest;
 pub(crate) use core::{StoreOpenKind, STORE_FORMAT_V5};
-pub use entry::ManifestEntry;
+pub use entry::{FusedFlushArtifacts, ManifestEntry};
 pub(crate) use state::wire_seq_to_commit;
 
 /// Maximum allowed payload size for a single manifest entry (1 MB).

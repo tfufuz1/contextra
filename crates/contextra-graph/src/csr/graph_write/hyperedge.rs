@@ -95,7 +95,7 @@ impl CsrGraph {
                     doc_id.inner(),
                     hid.inner()
                 );
-                let _ = storage.delete(wal_tx, key.as_bytes()).await;
+                storage.delete(wal_tx, key.as_bytes()).await?;
             }
         }
 

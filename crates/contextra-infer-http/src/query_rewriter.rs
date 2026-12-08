@@ -136,7 +136,7 @@ impl QueryRewriter for OllamaQueryRewriter {
             let outputs = self
                 .rewrite(original_query, &snippet_refs)
                 .await
-                .map_err(|e| contextra_types::ContextraError::Internal(e.to_string()))?;
+                .map_err(|e| contextra_types::ContextraError::Internal(e.to_string().into()))?;
 
             Ok(outputs.into_iter().map(Into::into).collect())
         })

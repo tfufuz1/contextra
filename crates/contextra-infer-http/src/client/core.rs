@@ -384,7 +384,7 @@ impl OllamaClient {
             }
             let body = read_response_text(response, self.config.max_response_bytes)
                 .await
-                .unwrap_or_default();
+                .unwrap_or_else(|e| format!("<response body unreadable: {e}>"));
 
             if status == reqwest::StatusCode::NOT_FOUND || body.to_lowercase().contains("not found")
             {
@@ -558,7 +558,7 @@ impl OllamaClient {
             }
             let body = read_response_text(response, self.config.max_response_bytes)
                 .await
-                .unwrap_or_default();
+                .unwrap_or_else(|e| format!("<response body unreadable: {e}>"));
             let lower = body.to_lowercase();
             if lower.contains("model") && lower.contains("not found")
                 || status == reqwest::StatusCode::NOT_FOUND
@@ -724,7 +724,7 @@ impl OllamaClient {
             }
             let body = read_response_text(response, self.config.max_response_bytes)
                 .await
-                .unwrap_or_default();
+                .unwrap_or_else(|e| format!("<response body unreadable: {e}>"));
             let lower = body.to_lowercase();
             if lower.contains("model") && lower.contains("not found")
                 || status == reqwest::StatusCode::NOT_FOUND
@@ -829,7 +829,7 @@ impl OllamaClient {
             }
             let body = read_response_text(response, self.config.max_response_bytes)
                 .await
-                .unwrap_or_default();
+                .unwrap_or_else(|e| format!("<response body unreadable: {e}>"));
             let lower = body.to_lowercase();
             if lower.contains("model") && lower.contains("not found")
                 || status == reqwest::StatusCode::NOT_FOUND
@@ -944,7 +944,7 @@ impl OllamaClient {
             }
             let body = read_response_text(response, self.config.max_response_bytes)
                 .await
-                .unwrap_or_default();
+                .unwrap_or_else(|e| format!("<response body unreadable: {e}>"));
             let lower = body.to_lowercase();
             if lower.contains("model") && lower.contains("not found")
                 || status == reqwest::StatusCode::NOT_FOUND
@@ -1087,7 +1087,7 @@ impl OllamaClient {
             }
             let body = read_response_text(response, self.config.max_response_bytes)
                 .await
-                .unwrap_or_default();
+                .unwrap_or_else(|e| format!("<response body unreadable: {e}>"));
             let lower = body.to_lowercase();
             if lower.contains("model") && lower.contains("not found")
                 || status == reqwest::StatusCode::NOT_FOUND

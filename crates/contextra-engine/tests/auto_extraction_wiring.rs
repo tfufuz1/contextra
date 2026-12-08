@@ -60,7 +60,7 @@ impl LlmTextGenerator for MockLlmGenerator {
             }
             Err(e) => {
                 let err_msg = e.clone();
-                Box::pin(async move { Err(ContextraError::Internal(err_msg)) })
+                Box::pin(async move { Err(ContextraError::Internal(err_msg.into())) })
             }
         }
     }

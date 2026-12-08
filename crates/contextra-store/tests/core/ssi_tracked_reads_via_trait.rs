@@ -14,7 +14,6 @@ async fn test_ssi_conflict_via_storage_engine_trait() {
     let tmp = TempDir::new().expect("temp dir");
     let config = LsmConfig {
         path: tmp.path().to_path_buf(),
-        group_commit_window_micros: 0,
         ..Default::default()
     };
 
@@ -64,7 +63,6 @@ async fn test_ssi_scan_prefix_tracked_via_tenant_scoped_storage() {
     let tmp = TempDir::new().expect("temp dir");
     let config = LsmConfig {
         path: tmp.path().to_path_buf(),
-        group_commit_window_micros: 0,
         ..Default::default()
     };
 

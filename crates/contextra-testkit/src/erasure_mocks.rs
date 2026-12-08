@@ -693,6 +693,10 @@ fn doc_id(n: u64) -> DocId {
 }
 
 /// Der Cursor ist die Dezimaldarstellung der zuletzt erledigten Mock-ID.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "D-93/none-is-meaning: unlesbarer Cursor heißt Neustart des Mock-Purge"
+)]
 fn parse_cursor(bytes: &[u8]) -> Option<DocId> {
     std::str::from_utf8(bytes).ok()?.parse().ok().map(doc_id)
 }
@@ -943,6 +947,10 @@ static INSTANCES: AtomicU64 = AtomicU64::new(1);
 impl MockLayerFixture {
     /// Fixture mit gewähltem Defekt.
     pub fn with_defect(vfs: CrashVfs, defect: Defect) -> Self {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "D-93/none-is-meaning: konstantes gültiges Ein-Präfix-Muster; KeyScope::new scheitert nur an leeren oder widersprüchlichen Mustern"
+        )]
         let keys = KeyScope::new(vec![(KeyPattern::Prefix(b"doc/".to_vec()), Verdict::In)])
             .unwrap_or_default();
         let target = EraseTarget::Collection {
@@ -1030,11 +1038,16 @@ impl LayerFixture for MockLayerFixture {
         self.layer.0.neighbors.lock().clone()
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "D-93/none-is-meaning: fehlende Nachbardatei ist Zustand und geht als None in den Digest ein"
+    )]
     fn neighbor_digest(&self) -> [u8; 32] {
         let neighbors = self.neighbor_docs();
         digest(
             neighbors
                 .iter()
+                // Fehlende Datei ist Teil des Zustands, der in den Digest eingeht.
                 .map(|d| self.layer.0.vfs.read(&file_of(*d)).ok()),
         )
     }

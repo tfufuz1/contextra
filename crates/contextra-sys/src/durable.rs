@@ -81,18 +81,6 @@ impl From<DurableError> for io::Error {
     }
 }
 
-impl From<DurableError> for crate::error::VectorError {
-    fn from(e: DurableError) -> Self {
-        if matches!(e.step, DurableStep::DirOpen | DurableStep::DirSync)
-            && (cfg!(windows) || e.source.kind() == io::ErrorKind::Unsupported)
-        {
-            Self::DirSyncUnavailable(e.to_string())
-        } else {
-            Self::Io(e.to_string())
-        }
-    }
-}
-
 fn err(step: DurableStep) -> impl FnOnce(io::Error) -> DurableError {
     move |source| DurableError { step, source }
 }
@@ -154,8 +142,7 @@ pub fn unique_tmp_path(dest: &Path) -> PathBuf {
         .file_name()
         .map_or_else(|| "index".to_string(), |s| s.to_string_lossy().into_owned());
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let rnd: u64 = rand::random();
-    let tmp = format!(".{name}.{}.{seq}.{rnd:016x}.tmp", std::process::id());
+    let tmp = format!(".{name}.{}.{seq}.tmp", std::process::id());
     parent.map_or_else(|| PathBuf::from(&tmp), |p| p.join(&tmp))
 }
 
@@ -192,7 +179,11 @@ fn sync_parent<F: FsOps>(fs: &F, dest: &Path) -> Result<(), DurableError> {
 /// `rename -> fsync(dir)`. Bei Rename-Fehler wird die Temp-Datei entfernt.
 pub fn publish_with<F: FsOps>(fs: &F, tmp: &Path, dest: &Path) -> Result<(), DurableError> {
     if let Err(e) = fs.rename(tmp, dest) {
-        let _ = std::fs::remove_file(tmp);
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "D-93/none-is-meaning: Aufräumen nach Fehlschlag; der Primärfehler hat Vorrang, eine verwaiste Temp-Datei wird nie gelesen"
+        )]
+        let _ = fs.remove_file(tmp);
         return Err(DurableError {
             step: DurableStep::Rename,
             source: e,
@@ -665,11 +656,7 @@ mod tests {
             w.write_all(b"DATA").unwrap();
             let err = w.commit().expect_err("dir sync failure must surface");
             assert_eq!(err.step, step);
-            let vec_err = crate::error::VectorError::from(err);
-            assert!(
-                matches!(vec_err, crate::error::VectorError::DirSyncUnavailable(_)),
-                "expected DirSyncUnavailable, got {vec_err:?}"
-            );
+            assert!(err.step.poisons());
         }
     }
 
@@ -680,11 +667,7 @@ mod tests {
         let dest = d.path().join("win.hnsw");
         let err = write_atomic_bytes(&dest, b"WIN").expect_err("Windows dir sync must fail");
         assert_eq!(err.step, DurableStep::DirSync);
-        let vec_err = crate::error::VectorError::from(err);
-        assert!(matches!(
-            vec_err,
-            crate::error::VectorError::DirSyncUnavailable(_)
-        ));
+        assert!(err.step.poisons());
     }
 
     #[test]

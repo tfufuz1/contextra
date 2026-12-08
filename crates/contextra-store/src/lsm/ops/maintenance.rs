@@ -19,7 +19,7 @@ pub(super) async fn rollback_to_tx(storage: &LsmStorage, tx_id: TxId) -> Result<
     }
     Err(ContextraError::Transaction(format!(
         "rollback_to_tx({tx_id}) below current CommitSeq({cur}) is unsupported on append-only MFW5 WAL"
-    )))
+    ).into()))
 }
 
 pub(super) async fn pin_checkpoint(storage: &LsmStorage, seq_no: u64) -> Result<()> {
@@ -30,7 +30,7 @@ pub(super) async fn pin_checkpoint(storage: &LsmStorage, seq_no: u64) -> Result<
         .spawner()
         .run_to_completion(async move { pins.pin(seq_no).await })
         .await
-        .map_err(|e| ContextraError::Storage(format!("pin task failed: {e}")))?
+        .map_err(|e| ContextraError::Storage(format!("pin task failed: {e}").into()))?
 }
 
 pub(super) async fn unpin_checkpoint(storage: &LsmStorage, seq_no: u64) -> Result<()> {
@@ -41,7 +41,7 @@ pub(super) async fn unpin_checkpoint(storage: &LsmStorage, seq_no: u64) -> Resul
         .spawner()
         .run_to_completion(async move { pins.unpin(seq_no).await })
         .await
-        .map_err(|e| ContextraError::Storage(format!("unpin task failed: {e}")))?
+        .map_err(|e| ContextraError::Storage(format!("unpin task failed: {e}").into()))?
 }
 
 pub(super) async fn stats(storage: &LsmStorage) -> Result<StorageStats> {

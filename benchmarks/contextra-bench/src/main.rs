@@ -713,10 +713,10 @@ async fn run_scenario_b(
     _docs: &[SyntheticDocument],
     _queries: &[GroundTruthQuery],
 ) -> Result<ScenarioComparison> {
-    Err(contextra_types::ContextraError::CapabilityUnsupported {
-        capability: "onnx-reranker".to_string(),
-        reason: "Cross-Encoder Reranking benchmark is unavailable because ONNX inference crates have been removed.".to_string(),
-    })
+    Err(contextra_types::ContextraError::capability_unsupported(
+        "onnx-reranker",
+        "Cross-Encoder Reranking benchmark is unavailable because ONNX inference crates have been removed.",
+    ))
 }
 
 fn generate_markdown_summary(report: &BenchmarkReport) -> String {

@@ -72,6 +72,7 @@ pub mod manifest;
 #[cfg(not(contextra_loom))]
 pub mod memtable;
 pub mod record;
+pub mod segments;
 #[cfg(not(contextra_loom))]
 pub mod sstable;
 #[cfg(not(contextra_loom))]

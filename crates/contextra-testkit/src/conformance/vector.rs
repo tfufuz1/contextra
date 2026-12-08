@@ -12,6 +12,7 @@
 //! 6. **Top-k größer als Index:** Liefert alle verfügbaren Elemente ohne Indexgrenzenfehler (Out-of-Bounds).
 //! 7. **Extremwerte für DocId:** Unterstützt den gesamten 64-Bit-Wertebereich (`u64::MAX - 1`).
 
+use super::failure::setup_step;
 use super::failure::{ConformanceFailure, ConformanceResult};
 use contextra_ports::VectorIndex;
 use contextra_types::{DocId, TxId};
@@ -63,7 +64,7 @@ where
                 format!("insert v_close failed: {e:?}"),
             ));
         }
-        let _ = index.commit(tx).await;
+        setup_step(suite, index.commit(tx).await)?;
 
         let results = match index.search(&query, 2).await {
             Ok(r) => r,
@@ -97,9 +98,9 @@ where
     {
         let index = factory().await;
         let tx1 = TxId::new(10);
-        let _ = index.insert(tx1, DocId(1), &[1.0, 0.0, 0.0]).await;
-        let _ = index.insert(tx1, DocId(2), &[0.0, 1.0, 0.0]).await;
-        let _ = index.commit(tx1).await;
+        setup_step(suite, index.insert(tx1, DocId(1), &[1.0, 0.0, 0.0]).await)?;
+        setup_step(suite, index.insert(tx1, DocId(2), &[0.0, 1.0, 0.0]).await)?;
+        setup_step(suite, index.commit(tx1).await)?;
 
         let tx2 = TxId::new(11);
         if let Err(e) = index.delete(tx2, DocId(1)).await {
@@ -109,7 +110,7 @@ where
                 format!("delete failed: {e:?}"),
             ));
         }
-        let _ = index.commit(tx2).await;
+        setup_step(suite, index.commit(tx2).await)?;
 
         let active_ids = match index.all_doc_ids().await {
             Ok(ids) => ids,
@@ -152,12 +153,12 @@ where
     {
         let index = factory().await;
         let tx1 = TxId::new(20);
-        let _ = index.insert(tx1, DocId(100), &[1.0, 0.0, 0.0]).await;
-        let _ = index.commit(tx1).await;
+        setup_step(suite, index.insert(tx1, DocId(100), &[1.0, 0.0, 0.0]).await)?;
+        setup_step(suite, index.commit(tx1).await)?;
 
         let tx2 = TxId::new(21);
-        let _ = index.insert(tx2, DocId(100), &[0.0, 1.0, 0.0]).await;
-        let _ = index.commit(tx2).await;
+        setup_step(suite, index.insert(tx2, DocId(100), &[0.0, 1.0, 0.0]).await)?;
+        setup_step(suite, index.commit(tx2).await)?;
 
         if index.len().await != 1 {
             return Err(ConformanceFailure::new(
@@ -191,8 +192,8 @@ where
     {
         let index = factory().await;
         let tx = TxId::new(30);
-        let _ = index.insert(tx, DocId(1), &[1.0, 0.0, 0.0]).await;
-        let _ = index.commit(tx).await;
+        setup_step(suite, index.insert(tx, DocId(1), &[1.0, 0.0, 0.0]).await)?;
+        setup_step(suite, index.commit(tx).await)?;
 
         let res_insert = index.insert(tx, DocId(2), &[1.0, 0.0]).await;
         if res_insert.is_ok() {
@@ -242,8 +243,8 @@ where
     {
         let index = factory().await;
         let tx = TxId::new(50);
-        let _ = index.insert(tx, DocId(1), &[1.0, 0.0, 0.0]).await;
-        let _ = index.commit(tx).await;
+        setup_step(suite, index.insert(tx, DocId(1), &[1.0, 0.0, 0.0]).await)?;
+        setup_step(suite, index.commit(tx).await)?;
 
         let results = match index.search(&[1.0, 0.0, 0.0], 100).await {
             Ok(r) => r,
@@ -274,8 +275,8 @@ where
         // `.into()` ist nur ohne Feature `docid-128` eine Identität.
         #[allow(clippy::useless_conversion)]
         let high_doc_id = DocId::new((u64::MAX - 1).into());
-        let _ = index.insert(tx, high_doc_id, &[0.5, 0.5, 0.0]).await;
-        let _ = index.commit(tx).await;
+        setup_step(suite, index.insert(tx, high_doc_id, &[0.5, 0.5, 0.0]).await)?;
+        setup_step(suite, index.commit(tx).await)?;
 
         let search_res = match index.search(&[0.5, 0.5, 0.0], 1).await {
             Ok(r) => r,

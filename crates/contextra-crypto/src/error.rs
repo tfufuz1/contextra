@@ -69,8 +69,8 @@ impl From<CryptoError> for contextra_types::ContextraError {
     fn from(e: CryptoError) -> Self {
         match e {
             CryptoError::WalCorruption { offset, reason } => Self::wal_corruption(offset, reason),
-            CryptoError::InvalidInput(msg) => Self::InvalidInput(msg),
-            other => Self::Crypto(other.to_string()),
+            CryptoError::InvalidInput(msg) => Self::InvalidInput(msg.into()),
+            other => Self::Crypto(other.to_string().into()),
         }
     }
 }
@@ -89,18 +89,14 @@ mod tests {
         let mf_err: ContextraError = crypto_err.into();
         assert!(matches!(
             mf_err,
-            ContextraError::WalCorruption {
-                offset: 42,
-                ref reason,
-                ..
-            } if reason == "bad hmac"
+            ContextraError::WalCorruption(ref d) if d.offset == 42 && &*d.reason == "bad hmac"
         ));
 
         let invalid_input = CryptoError::InvalidInput("bad key".to_string());
         let mf_err_inv: ContextraError = invalid_input.into();
         assert!(matches!(
             mf_err_inv,
-            ContextraError::InvalidInput(ref msg) if msg == "bad key"
+            ContextraError::InvalidInput(ref msg) if &**msg == "bad key"
         ));
 
         let gen_crypto = CryptoError::Encryption("failed".to_string());

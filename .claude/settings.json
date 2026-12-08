@@ -33,18 +33,6 @@
       "mcp__contextra-local-dev__contextra_dev_search",
       "mcp__contextra-local-dev__contextra_dev_ask"
     ],
-    "ask": [
-      "Bash(git push:*)",
-      "Bash(git reset --hard:*)",
-      "Bash(git clean:*)",
-      "Bash(sudo:*)",
-      "Edit(/docs/SPEC.md)",
-      "Edit(/docs/ENTSCHEIDUNGEN.md)",
-      "Edit(/capabilities.toml)",
-      "Edit(/rust-toolchain.toml)",
-      "Edit(/benchmarks/contextra-bench/baseline_metrics.json)",
-      "Edit(/benchmarks/contextra-bench/baseline_recall.json)"
-    ],
     "deny": [
       "Read(**/.wal_integrity_key)",
       "Agent",
@@ -58,14 +46,12 @@
     "PreToolUse": [
       {
         "matcher": "Bash",
-        "hooks": [
-        ]
+        "hooks": []
       }
     ],
     "Stop": [
       {
-        "hooks": [
-        ]
+        "hooks": []
       }
     ]
   }

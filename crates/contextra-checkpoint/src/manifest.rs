@@ -59,13 +59,15 @@ impl CheckpointManifest {
         for comp in &components {
             if comp.trim().is_empty() {
                 return Err(ContextraError::InvalidInput(
-                    "Checkpoint component name cannot be empty".to_string(),
+                    "Checkpoint component name cannot be empty"
+                        .to_string()
+                        .into(),
                 ));
             }
         }
         // NOTE: Serialisierung von (&meta, &components) sichert die exakte Bindung beider Felder
         let payload = serde_json::to_vec(&(&meta, &components))
-            .map_err(|e| ContextraError::Serialization(e.to_string()))?;
+            .map_err(|e| ContextraError::Serialization(e.to_string().into()))?;
         let checksum = blake3::hash(&payload).to_hex().to_string();
         Ok(Self {
             meta,
@@ -87,14 +89,17 @@ impl CheckpointManifest {
     /// Gibt [`ContextraError::Serialization`] zurück, falls die Prüfsumme nicht übereinstimmt.
     pub fn verify(&self) -> Result<()> {
         let payload = serde_json::to_vec(&(&self.meta, &self.components))
-            .map_err(|e| ContextraError::Serialization(e.to_string()))?;
+            .map_err(|e| ContextraError::Serialization(e.to_string().into()))?;
         let expected = blake3::hash(&payload).to_hex().to_string();
         // NOTE: Bei Mismatch strikt abbrechen, um manipulierte oder korrumpierte Daten abzuweisen
         if self.checksum != expected {
-            return Err(ContextraError::Serialization(format!(
-                "Checkpoint manifest checksum mismatch for '{}': expected {}, got {}",
-                self.meta.name, expected, self.checksum
-            )));
+            return Err(ContextraError::Serialization(
+                format!(
+                    "Checkpoint manifest checksum mismatch for '{}': expected {}, got {}",
+                    self.meta.name, expected, self.checksum
+                )
+                .into(),
+            ));
         }
         Ok(())
     }

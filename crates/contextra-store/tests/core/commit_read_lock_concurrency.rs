@@ -4,13 +4,12 @@ use contextra_types::TxId;
 use std::sync::Arc;
 use tempfile::TempDir;
 
-async fn test_commit_read_lock_concurrency_mode(window_micros: u64) {
+async fn test_commit_read_lock_concurrency_mode() {
     let tmp = TempDir::new().expect("temp dir");
     let config = LsmConfig {
         path: tmp.path().to_path_buf(),
         memtable_size_limit: 64 * 1024 * 1024,
         max_ram_mb: 512,
-        group_commit_window_micros: window_micros,
         ..Default::default()
     };
 
@@ -61,11 +60,6 @@ async fn test_commit_read_lock_concurrency_mode(window_micros: u64) {
 }
 
 #[tokio::test]
-async fn test_commit_read_lock_concurrency_single_commit() {
-    test_commit_read_lock_concurrency_mode(0).await;
-}
-
-#[tokio::test]
-async fn test_commit_read_lock_concurrency_group_commit() {
-    test_commit_read_lock_concurrency_mode(500).await;
+async fn test_commit_read_lock_concurrency() {
+    test_commit_read_lock_concurrency_mode().await;
 }

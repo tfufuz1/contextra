@@ -150,8 +150,9 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         if let Some(obj) = meta.as_object_mut() {
             obj.insert(
                 "memory_type".to_string(),
-                serde_json::to_value(memory_type)
-                    .map_err(|e| contextra_types::ContextraError::Serialization(e.to_string()))?,
+                serde_json::to_value(memory_type).map_err(|e| {
+                    contextra_types::ContextraError::Serialization(e.to_string().into())
+                })?,
             );
             if !obj.contains_key("decay_function") {
                 if let Ok(decay_val) = serde_json::to_value(memory_type.default_decay()) {
@@ -262,9 +263,12 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
 
             if let Some(existing) = existing_id {
                 if existing != id {
-                    return Err(contextra_types::ContextraError::Internal(format!(
+                    return Err(contextra_types::ContextraError::Internal(
+                        format!(
                         "DocId-Kollision erkannt für Schlüssel '{id}' — bitte Support kontaktieren"
-                    )));
+                    )
+                        .into(),
+                    ));
                 }
             }
         }
@@ -291,9 +295,12 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
 
             if let Some(existing) = existing_id {
                 if existing != id {
-                    return Err(contextra_types::ContextraError::Internal(format!(
+                    return Err(contextra_types::ContextraError::Internal(
+                        format!(
                         "DocId-Kollision erkannt für Schlüssel '{id}' — bitte Support kontaktieren"
-                    )));
+                    )
+                        .into(),
+                    ));
                 }
             }
         }
@@ -385,6 +392,10 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     /// Speichert und textindexiert ein Dokument ohne Vektor (`D-48`); die Metadaten
     /// erhalten `"embedding": "pending"`. Ein vorhandener Vektor wird aus dem Index entfernt.
     #[tracing::instrument(level = "trace", skip(self, metadata))]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "D-93/none-is-meaning: unparsbarer optionaler Wert gilt als nicht gesetzt"
+    )]
     pub async fn insert_pending(
         &self,
         id: &str,
@@ -428,6 +439,10 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
 
     /// Trägt den Vektor eines `pending`-Dokuments nach, aber nur, wenn es noch genau den
     /// Stand `expected` hat. `false`: inzwischen gelöscht oder überschrieben, nichts geschrieben.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "D-93/none-is-meaning: unparsbarer optionaler Wert gilt als nicht gesetzt"
+    )]
     pub async fn complete_pending(
         &self,
         id: &str,

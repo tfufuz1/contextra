@@ -31,9 +31,9 @@ impl BloomHash {
         match id {
             0 => Ok(Self::Blake3Legacy),
             1 => Ok(Self::Xxh3_128),
-            other => Err(ContextraError::Storage(format!(
-                "Unsupported SSTable bloom_hash_id: {other}"
-            ))),
+            other => Err(ContextraError::Storage(
+                format!("Unsupported SSTable bloom_hash_id: {other}").into(),
+            )),
         }
     }
 
@@ -204,18 +204,20 @@ impl BloomFilter {
         )?;
 
         if num_hashes == 0 || num_hashes > 64 {
-            return Err(ContextraError::Storage(format!(
-                "corrupted bloom filter: invalid num_hashes ({})",
-                num_hashes
-            )));
+            return Err(ContextraError::Storage(
+                format!(
+                    "corrupted bloom filter: invalid num_hashes ({})",
+                    num_hashes
+                )
+                .into(),
+            ));
         }
 
         // Safety limit: 128MB for bloom filter bits (approx 1 billion bits)
         if num_bits > 128 * 1024 * 1024 * 8 {
-            return Err(ContextraError::Storage(format!(
-                "corrupted bloom filter: too many bits ({})",
-                num_bits
-            )));
+            return Err(ContextraError::Storage(
+                format!("corrupted bloom filter: too many bits ({})", num_bits).into(),
+            ));
         }
 
         let required_words = num_bits.saturating_add(63) / 64;
@@ -228,11 +230,14 @@ impl BloomFilter {
             })?;
 
         if data.len() < required_bytes {
-            return Err(ContextraError::Storage(format!(
-                "corrupted bloom filter: data length ({}) insufficient for required bits ({})",
-                data.len(),
-                num_bits
-            )));
+            return Err(ContextraError::Storage(
+                format!(
+                    "corrupted bloom filter: data length ({}) insufficient for required bits ({})",
+                    data.len(),
+                    num_bits
+                )
+                .into(),
+            ));
         }
 
         let mut bits = Vec::with_capacity(required_words);

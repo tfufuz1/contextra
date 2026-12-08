@@ -30,6 +30,10 @@ pub const INSERT_LATENCY: &str = "insert.latency";
 pub const REAPER_DOCS_REAPED: &str = "reaper.docs_reaped";
 
 /// Helper to record a histogram metric best-effort without allowing panics to propagate.
+#[expect(
+    clippy::let_underscore_must_use,
+    reason = "D-93/best-effort-telemetry: Panik im Metrik-Sink wird bewusst verworfen"
+)]
 pub fn record_histogram_safe(
     sink: &dyn contextra_ports::MetricsSink,
     name: &str,
@@ -42,6 +46,10 @@ pub fn record_histogram_safe(
 }
 
 /// Helper to record a gauge metric best-effort without allowing panics to propagate.
+#[expect(
+    clippy::let_underscore_must_use,
+    reason = "D-93/best-effort-telemetry: Panik im Metrik-Sink wird bewusst verworfen"
+)]
 pub fn record_gauge_safe(
     sink: &dyn contextra_ports::MetricsSink,
     name: &str,
@@ -54,6 +62,10 @@ pub fn record_gauge_safe(
 }
 
 /// Helper to record a counter metric best-effort without allowing panics to propagate.
+#[expect(
+    clippy::let_underscore_must_use,
+    reason = "D-93/best-effort-telemetry: Panik im Metrik-Sink wird bewusst verworfen"
+)]
 pub fn record_counter_safe(
     sink: &dyn contextra_ports::MetricsSink,
     name: &str,

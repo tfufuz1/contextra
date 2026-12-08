@@ -48,9 +48,9 @@ impl KvKeyLocks {
     // ANCHOR[contextra-engine:COL-LOC-042]
     /// Dokumentation für `lock_shard` im Rahmen der Collection- und Suchabstraktion.
     pub async fn lock_shard<'a>(&'a self, idx: usize) -> KeyGuard<'a> {
-        // allow: Index per Modulo auf KV_LOCK_SHARDS begrenzt, damit beweisbar in-bounds.
-        #[allow(clippy::indexing_slicing)]
-        let shard = &self.shards[idx % KV_LOCK_SHARDS];
+        // Modulo hält den Index in-bounds; `get` statt `[]` wegen Zero-Panic-Gate.
+        let [first, ..] = &self.shards;
+        let shard = self.shards.get(idx % KV_LOCK_SHARDS).unwrap_or(first);
         KeyGuard {
             _guard: shard.lock().await,
         }

@@ -277,11 +277,12 @@ async fn test_scope_with_unsupported_index_returns_capability_error() {
         .unwrap_err();
 
     match err {
-        ContextraError::CapabilityUnsupported { capability, reason } => {
-            assert_eq!(capability, "acorn_hard_boundary");
+        ContextraError::CapabilityUnsupported(d) => {
+            assert_eq!(d.capability, "acorn_hard_boundary");
             assert!(
-                reason.contains("FilteredIndex"),
-                "Error reason must mention FilteredIndex requirement: {reason}"
+                d.reason.contains("FilteredIndex"),
+                "Error reason must mention FilteredIndex requirement: {}",
+                d.reason
             );
         }
         other => panic!("Expected CapabilityUnsupported error, got: {other:?}"),

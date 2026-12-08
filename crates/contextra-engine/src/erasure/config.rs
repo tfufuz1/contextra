@@ -26,7 +26,7 @@ impl Default for ErasureConfig {
             retry_backoff: (Duration::from_secs(1), Duration::from_secs(5 * 60)),
             quarantine_after_attempts: 10,
             checkpoint_grace: Duration::ZERO,
-            max_pin_age: Duration::from_secs(7 * 24 * 60 * 60),
+            max_pin_age: Duration::from_secs(60),
             recheck_interval: Duration::from_secs(5 * 60),
         }
     }

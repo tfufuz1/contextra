@@ -6,7 +6,8 @@
 
 use bytes::Bytes;
 use contextra_types::{
-    CatalogColId, ChunkSlot, CollectionName, CommitSeq, ContextraError, DocKey, Result, TenantId,
+    CatalogColId, ChunkSlot, CollectionName, CommitSeq, ContextraError, DocKey, GenerationId,
+    Result, TenantId,
 };
 
 /// Einzelne Operation innerhalb eines `MFW5`-Batch-Frames (`SPEC §6.3`, `I-15`).
@@ -120,6 +121,19 @@ pub enum StagedOp {
         /// Schlüssel.
         key: Bytes,
     },
+    /// FCW-geprüftes Löschen eines Dokument-Manifests (`SPEC §5.2`, `D-83`, `D-97`).
+    /// Emittiert auf dem Wire ein `WalOp::KvDelete`, prüft im Aktor aber `expected_version`
+    /// und bewahrt die letzte Version zur ABA-Vermeidung.
+    DeleteManifest {
+        /// Mandant.
+        tenant: TenantId,
+        /// Collection.
+        col: CatalogColId,
+        /// Erwartete Vorversion des zu löschenden Manifests.
+        expected_version: u64,
+        /// Dokument-Schlüssel.
+        doc_key: DocKey,
+    },
 }
 
 /// Typisierte Anfrage an den WAL-Writer-Aktor (`SPEC §6.9`, `D-89`, `D-97`).
@@ -148,6 +162,19 @@ pub enum CommitRequest {
         /// Serialisierter Fingerprint.
         fingerprint_bytes: Bytes,
     },
+    /// Phase B eines zweiphasigen `compact()` (`SPEC §5.4`, `D-86`): Atomarer Generationswechsel.
+    CompactCutover {
+        /// Mandant.
+        tenant: TenantId,
+        /// Ziel-Collection.
+        col: CatalogColId,
+        /// Neue Generation (`g + 1`).
+        new_gen: GenerationId,
+        /// Nächster freier Slot in `new_gen` nach Übernahme des Deltas.
+        new_next_slot: u32,
+        /// Umgeschlüsselte lebende Dokument-Manifeste `(doc_key, expected_version, manifest_bytes)`.
+        rewritten_manifests: Vec<(DocKey, Option<u64>, Bytes)>,
+    },
 }
 
 /// Dreiwertiges Ergebnis eines Commits an der Schreibpuffer-Grenze (`D-89`).
@@ -171,10 +198,7 @@ impl CommitOutcome {
             Self::Committed(seq) => Ok(seq),
             Self::Rejected(err) => Err(err),
             Self::DurabilityOutcomeUnknown { reason } => {
-                Err(ContextraError::DurabilityOutcomeUnknown {
-                    cause: contextra_types::PoisonCauseKind::FsyncFailed,
-                    detail: reason.into_string(),
-                })
+                Err(ContextraError::DurabilityOutcomeUnknown { reason })
             }
         }
     }
@@ -204,11 +228,36 @@ pub struct ApplyInvariantViolation {
     pub reason: Box<str>,
 }
 
+/// Eingefrorene Sicht einer einzelnen Collection-Generation für den V4-Flush (`SPEC §6.9`, `D-69`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct FrozenCollectionView {
+    /// Mandant.
+    pub tenant: TenantId,
+    /// Collection-ID.
+    pub col: CatalogColId,
+    /// Aktive Generation.
+    pub gen: GenerationId,
+    /// Nächster Slot in dieser Generation.
+    pub next_slot: u32,
+    /// Slot-geordnete Vektoren `(slot, dim, values)`.
+    pub vectors: Vec<(ChunkSlot, u32, Vec<f32>)>,
+    /// Text-Postings je Term `(term, vec![(slot, tf)])`.
+    pub text_postings: Vec<(String, Vec<(ChunkSlot, u32)>)>,
+    /// Dokument-/Chunk-Längen `(slot, token_len)`.
+    pub doc_lengths: Vec<(ChunkSlot, u32)>,
+    /// Sichtbarkeitseinträge `(slot, ins_seq, ret_seq)`.
+    pub vis_entries: Vec<(ChunkSlot, CommitSeq, Option<CommitSeq>)>,
+    /// Optionaler HNSW-Snapshot `(covered_slots, snapshot_bytes)`.
+    pub hnsw_snapshot: Option<(u32, Bytes)>,
+}
+
 /// Eingefrorener Sichten-Stand eines verschmolzenen Flushs bei `seq` (`SPEC §6.5`, `V4`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct FrozenViews {
     /// Eingefrorene Commit-Sequenz.
     pub seq: CommitSeq,
+    /// Eingefrorene Collection-Sichten für V4-Segmentpersistenz.
+    pub collections: Vec<FrozenCollectionView>,
 }
 
 /// Synchroner Kernel-Port zur Ring-sauberen Entkopplung Store ↔ Engine (`SPEC §6.5`, `D-86`, `D-90`).
@@ -236,6 +285,9 @@ impl CommitApplier for NoopCommitApplier {
     }
 
     fn freeze_at(&self, seq: CommitSeq) -> Result<FrozenViews> {
-        Ok(FrozenViews { seq })
+        Ok(FrozenViews {
+            seq,
+            collections: Vec::new(),
+        })
     }
 }

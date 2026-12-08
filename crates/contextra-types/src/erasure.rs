@@ -683,35 +683,33 @@ impl ErasureError {
 impl From<ErasureError> for ContextraError {
     fn from(err: ErasureError) -> Self {
         match err {
-            ErasureError::Busy { .. } => ContextraError::Storage("erasure worker busy".to_string()),
-            ErasureError::Io(_) => ContextraError::Storage("erasure io error".to_string()),
+            ErasureError::Busy { .. } => ContextraError::Storage("erasure worker busy".into()),
+            ErasureError::Io(_) => ContextraError::Storage("erasure io error".into()),
             ErasureError::InsufficientSpace { .. } => {
-                ContextraError::Storage("erasure insufficient space".to_string())
+                ContextraError::Storage("erasure insufficient space".into())
             }
-            ErasureError::InvalidTarget(reason) => ContextraError::InvalidInput(reason.to_string()),
+            ErasureError::InvalidTarget(reason) => ContextraError::InvalidInput(reason.into()),
             ErasureError::InvalidCursor => {
-                ContextraError::InvalidInput("invalid erasure cursor".to_string())
+                ContextraError::InvalidInput("invalid erasure cursor".into())
             }
             ErasureError::JournalPoisoned => {
-                ContextraError::Storage("erasure journal poisoned".to_string())
+                ContextraError::Storage("erasure journal poisoned".into())
             }
             ErasureError::IdempotencyConflict => {
-                ContextraError::Internal("erasure idempotency conflict".to_string())
+                ContextraError::Internal("erasure idempotency conflict".into())
             }
             ErasureError::ScopeAmbiguous => {
-                ContextraError::Internal("erasure scope ambiguous".to_string())
+                ContextraError::Internal("erasure scope ambiguous".into())
             }
             ErasureError::TenantViolation => {
-                ContextraError::Internal("erasure tenant violation".to_string())
+                ContextraError::Internal("erasure tenant violation".into())
             }
-            ErasureError::NotFound => ContextraError::Internal("erasure not found".to_string()),
+            ErasureError::NotFound => ContextraError::Internal("erasure not found".into()),
             ErasureError::InvalidTransition => {
-                ContextraError::Internal("erasure invalid state transition".to_string())
+                ContextraError::Internal("erasure invalid state transition".into())
             }
-            ErasureError::Layer { .. } => {
-                ContextraError::Internal("erasure layer failed".to_string())
-            }
-            ErasureError::Cancelled => ContextraError::Internal("erasure cancelled".to_string()),
+            ErasureError::Layer { .. } => ContextraError::Internal("erasure layer failed".into()),
+            ErasureError::Cancelled => ContextraError::Internal("erasure cancelled".into()),
         }
     }
 }

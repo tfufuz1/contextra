@@ -204,6 +204,10 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     }
 
     /// Scans and resolves pending 2-phase commit transaction intents during crash recovery.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "D-93/none-is-meaning: unparsbarer optionaler Wert gilt als nicht gesetzt"
+    )]
     async fn recover_pending_transaction_intents(
         &self,
         indexed_ids: &std::collections::BTreeSet<DocId>,
@@ -691,9 +695,9 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         let tx = self.allocate_tx()?;
         let user_key = self.namespaced_key(doc_id.as_bytes(), 0);
         let Some(data) = self.storage.get_tracked(tx, &user_key).await? else {
-            return Err(contextra_types::ContextraError::NotFound(format!(
-                "Document not found: {doc_id}"
-            )));
+            return Err(contextra_types::ContextraError::NotFound(
+                format!("Document not found: {doc_id}").into(),
+            ));
         };
         let mut stored: StoredDocument = serde_json::from_slice(&data)?;
         let doc_id_typed = DocId::from_key(doc_id)?;
@@ -707,7 +711,9 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                     Some(serde_json::Value::Object(ref mut map)) => map,
                     _ => {
                         return Err(ContextraError::Serialization(
-                            "Failed to initialize document metadata map".to_string(),
+                            "Failed to initialize document metadata map"
+                                .to_string()
+                                .into(),
                         ))
                     }
                 }
@@ -800,7 +806,9 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         // SSI: nicht tx-gebunden — reiner Lesezugriff für Community-Abfrage
         if let Some(bytes) = self.storage.get(&key).await? {
             let comm_id: u64 = serde_json::from_slice(&bytes).map_err(|e| {
-                contextra_types::ContextraError::Internal(format!("community deserialize: {e}"))
+                contextra_types::ContextraError::Internal(
+                    format!("community deserialize: {e}").into(),
+                )
             })?;
             Ok(Some(comm_id))
         } else {

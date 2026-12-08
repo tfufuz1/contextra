@@ -123,6 +123,15 @@ impl LsmStorage {
         &self.open_report
     }
 
+    /// Liefert die zuletzt im Manifest festgeschriebenen V4-Flush-Artefakte (`D-69`).
+    pub async fn latest_fused_artifacts(&self) -> crate::manifest::FusedFlushArtifacts {
+        self.manifest
+            .state_snapshot()
+            .await
+            .latest_artifacts()
+            .clone()
+    }
+
     /// Übergibt einen slot-losen [`CommitRequest`] direkt an den WAL-Writer-Aktor (`SPEC §6.9`, `D-89`).
     pub async fn submit_commit(&self, req: CommitRequest) -> CommitOutcome {
         if let Err(err) = self.ensure_open() {
@@ -189,14 +198,14 @@ impl LsmStorage {
     pub fn quarantine_has_blockers(&self) -> Result<bool> {
         self.erasure
             .quarantine_has_blockers()
-            .map_err(|e| ContextraError::Storage(e.to_string()))
+            .map_err(|e| ContextraError::Storage(e.to_string().into()))
     }
 
     /// Verwirft alle Quarantäne-Dateien explizit (`contextra wal repair --discard-quarantine`, `D-91`).
     pub fn discard_quarantine(&self) -> Result<usize> {
         self.erasure
             .discard_quarantine()
-            .map_err(|e| ContextraError::Storage(e.to_string()))
+            .map_err(|e| ContextraError::Storage(e.to_string().into()))
     }
 
     /// Signals background compaction to stop.
@@ -268,6 +277,7 @@ impl LsmStorage {
         crate::lsm::lock_order::operation(async move {
             self.closed.store(true, Ordering::SeqCst);
             if self.pipeline.is_poisoned() {
+                #[expect(clippy::let_underscore_must_use, reason = "D-93/none-is-meaning: Store ist vergiftet; Poisoned wird unten gemeldet und überlagert jeden Shutdown-Fehler")]
                 let _ = self.pipeline.shutdown().await;
                 self.wait_shutdown().await;
                 return Err(ContextraError::Poisoned {

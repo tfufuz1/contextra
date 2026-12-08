@@ -18,7 +18,6 @@ async fn test_scenario_a_get_at_seq_tracked_u64_max_conflict() {
     let tmp = TempDir::new().expect("temp dir");
     let config = LsmConfig {
         path: tmp.path().to_path_buf(),
-        group_commit_window_micros: 0,
         ..Default::default()
     };
 
@@ -60,7 +59,6 @@ async fn test_scenario_b_get_at_seq_tracked_u64_max_no_conflict() {
     let tmp = TempDir::new().expect("temp dir");
     let config = LsmConfig {
         path: tmp.path().to_path_buf(),
-        group_commit_window_micros: 0,
         ..Default::default()
     };
 
@@ -99,7 +97,6 @@ async fn test_scenario_c_get_at_seq_tracked_explicit_lower_seq() {
     let tmp = TempDir::new().expect("temp dir");
     let config = LsmConfig {
         path: tmp.path().to_path_buf(),
-        group_commit_window_micros: 0,
         ..Default::default()
     };
 

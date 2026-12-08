@@ -196,6 +196,10 @@ pub fn decode_manifest_key(key: &[u8]) -> Option<(TenantId, CatalogColId, DocKey
 }
 
 /// Dekodiert einen Katalogschlüssel `t:{tenant}:cat:{collection_name}`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "D-93/none-is-meaning: None heißt \"kein Schlüssel dieses Typs\", der Parsefehler trägt keine weitere Information"
+)]
 pub fn decode_catalog_key(key: &[u8]) -> Option<(TenantId, contextra_types::CollectionName)> {
     let s = std::str::from_utf8(key).ok()?;
     let rest = s.strip_prefix("t:")?;
@@ -269,9 +273,9 @@ impl ChunkRecord {
         let mut cursor = Cursor::new(data);
         let version = cursor.read_u8()?;
         if version != CHUNK_RECORD_VERSION {
-            return Err(ContextraError::Serialization(format!(
-                "unsupported ChunkRecord version {version}"
-            )));
+            return Err(ContextraError::Serialization(
+                format!("unsupported ChunkRecord version {version}").into(),
+            ));
         }
         let flags = RecordFlags::decode(cursor.read_u16_le()?)?;
         let chunk_index = cursor.read_u32_le()?;
@@ -304,9 +308,9 @@ impl ChunkRecord {
                 3 => MetadataScalar::FloatBits(u64::from_le_bytes(cursor.read_array::<8>()?)),
                 4 => MetadataScalar::Str(cursor.read_str_u32()?),
                 tag => {
-                    return Err(ContextraError::Serialization(format!(
-                        "unknown MetadataScalar tag {tag}"
-                    )));
+                    return Err(ContextraError::Serialization(
+                        format!("unknown MetadataScalar tag {tag}").into(),
+                    ));
                 }
             };
             prev_key = Some(k.clone());
@@ -390,9 +394,9 @@ impl DocumentManifest {
         let mut cursor = Cursor::new(data);
         let ver = cursor.read_u8()?;
         if ver != DOC_MANIFEST_VERSION {
-            return Err(ContextraError::Serialization(format!(
-                "unsupported DocumentManifest version {ver}"
-            )));
+            return Err(ContextraError::Serialization(
+                format!("unsupported DocumentManifest version {ver}").into(),
+            ));
         }
         let content_hash = cursor.read_array::<32>()?;
         let chunk_count = cursor.read_u32_le()?;

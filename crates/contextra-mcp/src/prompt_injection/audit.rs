@@ -61,7 +61,7 @@ impl SecurityAuditLogger {
     pub fn get_recorded_events(&self) -> Vec<SecurityAuditRecord> {
         self.in_memory_records
             .lock()
-            .map(|r| r.clone())
-            .unwrap_or_default()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 }

@@ -32,7 +32,6 @@ async fn setup_test_lsm() -> (TempDir, LsmStorage) {
         path: dir.path().to_path_buf(),
         memtable_size_limit: 1024 * 1024,
         tx_timeout: Duration::from_secs(5),
-        group_commit_window_micros: 0,
         ..Default::default()
     };
     let lsm = LsmStorage::new(config)

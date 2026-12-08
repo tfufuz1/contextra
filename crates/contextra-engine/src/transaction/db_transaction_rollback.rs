@@ -48,10 +48,9 @@ impl<S: StorageEngine, V: VectorIndex> DbTransaction<S, V> {
         }
 
         if !errors.is_empty() {
-            return Err(ContextraError::Transaction(format!(
-                "Rollback failed: {}",
-                errors.join(", ")
-            )));
+            return Err(ContextraError::Transaction(
+                format!("Rollback failed: {}", errors.join(", ")).into(),
+            ));
         }
 
         Ok(())

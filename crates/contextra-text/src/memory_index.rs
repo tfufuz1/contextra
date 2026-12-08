@@ -131,7 +131,7 @@ impl IndexSnapshot {
             // Schlüssel jenseits des `DocId`-Wertebereichs können nie eingefügt werden
             // (siehe `insert`) und werden defensiv übersprungen.
             .filter_map(|(key, score)| {
-                let raw = DocIdRaw::try_from(key.0).ok()?;
+                let raw = contextra_types::try_narrow::<_, DocIdRaw>(key.0)?;
                 Some(TextHit {
                     doc_id: DocId::new(raw),
                     score,

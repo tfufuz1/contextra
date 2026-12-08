@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 fn not_found_or_io(path: &Path, e: std::io::Error) -> ContextraError {
     if e.kind() == std::io::ErrorKind::NotFound {
-        ContextraError::NotFound(path.display().to_string())
+        ContextraError::NotFound(path.display().to_string().into())
     } else {
         ContextraError::Io(e)
     }
@@ -73,7 +73,7 @@ impl Vfs for RealFs {
     fn read(&self, path: &Path) -> Result<Vec<u8>> {
         std::fs::read(path).map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
-                ContextraError::NotFound(path.display().to_string())
+                ContextraError::NotFound(path.display().to_string().into())
             } else {
                 ContextraError::Io(e)
             }
@@ -94,10 +94,18 @@ impl Vfs for RealFs {
         })();
         if let Err(e) = write_res {
             // Kein unbereinigtes `.tmp` bei Schreib-/Sync-Fehler (Datei existiert evtl. nicht).
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "D-93/none-is-meaning: Aufräumen nach Fehlschlag; der Primärfehler hat Vorrang, Recovery entfernt verwaiste Temp-Dateien"
+            )]
             let _ = std::fs::remove_file(&tmp_path);
             return Err(ContextraError::Io(e));
         }
         if let Err(e) = std::fs::rename(&tmp_path, path) {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "D-93/none-is-meaning: Aufräumen nach Fehlschlag; der Primärfehler hat Vorrang, Recovery entfernt verwaiste Temp-Dateien"
+            )]
             let _ = std::fs::remove_file(&tmp_path);
             return Err(ContextraError::Io(e));
         }
@@ -111,7 +119,7 @@ impl Vfs for RealFs {
     fn remove_file(&self, path: &Path) -> Result<()> {
         std::fs::remove_file(path).map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
-                ContextraError::NotFound(path.display().to_string())
+                ContextraError::NotFound(path.display().to_string().into())
             } else {
                 ContextraError::Io(e)
             }
@@ -142,7 +150,7 @@ impl Vfs for RealFs {
     fn len(&self, path: &Path) -> Result<u64> {
         std::fs::metadata(path).map(|m| m.len()).map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
-                ContextraError::NotFound(path.display().to_string())
+                ContextraError::NotFound(path.display().to_string().into())
             } else {
                 ContextraError::Io(e)
             }
@@ -153,7 +161,7 @@ impl Vfs for RealFs {
         let mut perms = std::fs::metadata(path)
             .map_err(|e| {
                 if e.kind() == std::io::ErrorKind::NotFound {
-                    ContextraError::NotFound(path.display().to_string())
+                    ContextraError::NotFound(path.display().to_string().into())
                 } else {
                     ContextraError::Io(e)
                 }
@@ -193,7 +201,7 @@ impl Vfs for RealFs {
     fn sync_dir(&self, path: &Path) -> Result<()> {
         let f = std::fs::File::open(path).map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
-                ContextraError::NotFound(path.display().to_string())
+                ContextraError::NotFound(path.display().to_string().into())
             } else {
                 ContextraError::Io(e)
             }

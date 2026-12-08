@@ -121,8 +121,7 @@ impl KeyManager {
 
         let cipher = Aes256GcmSiv::new_from_slice(&*key_raw)
             .map_err(|e| CryptoError::Crypto(format!("Aes256GcmSiv key init failed: {}", e)))?;
-        let cipher_cache = OnceLock::new();
-        let _ = cipher_cache.set(cipher);
+        let cipher_cache = OnceLock::from(cipher);
 
         let mut nonce_prefix = [0u8; 4];
         rand::rngs::OsRng.fill_bytes(&mut nonce_prefix);
@@ -187,8 +186,7 @@ impl KeyManager {
 
         let cipher = Aes256GcmSiv::new_from_slice(&*sub_key)
             .map_err(|e| CryptoError::Crypto(format!("Aes256GcmSiv key init failed: {}", e)))?;
-        let cipher_cache = OnceLock::new();
-        let _ = cipher_cache.set(cipher);
+        let cipher_cache = OnceLock::from(cipher);
 
         let mut nonce_prefix = [0u8; 4];
         rand::rngs::OsRng.fill_bytes(&mut nonce_prefix);
@@ -216,15 +214,11 @@ impl KeyManager {
     /// Internal accessor for instance-bound cached AES-256-GCM-SIV cipher.
     fn cipher(&self) -> Result<&Aes256GcmSiv> {
         self.ensure_not_wiped()?;
-        if let Some(c) = self.cipher_cache.get() {
-            return Ok(c);
-        }
-        let cipher = Aes256GcmSiv::new_from_slice(&*self.key)
-            .map_err(|e| CryptoError::Crypto(format!("Aes256GcmSiv key init failed: {}", e)))?;
-        let _ = self.cipher_cache.set(cipher);
-        self.cipher_cache.get().ok_or_else(|| {
-            CryptoError::Crypto("Failed to retrieve cached Aes256GcmSiv cipher".to_string())
-        })
+        // Der Cipher wird in jedem Konstruktor gesetzt und nur von `wipe` entfernt;
+        // nach `wipe` bricht bereits `ensure_not_wiped` ab.
+        self.cipher_cache
+            .get()
+            .ok_or_else(|| CryptoError::Crypto("Aes256GcmSiv cipher not initialised".to_string()))
     }
 
     /// Encrypts a block of data with a deterministically generated 12-byte nonce.

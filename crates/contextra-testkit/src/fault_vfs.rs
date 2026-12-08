@@ -298,7 +298,7 @@ impl contextra_ports::Vfs for FaultVfs {
             Ok(())
         } else {
             Err(contextra_types::ContextraError::NotFound(
-                path.display().to_string(),
+                path.display().to_string().into(),
             ))
         }
     }
@@ -307,9 +307,9 @@ impl contextra_ports::Vfs for FaultVfs {
         self.check_write_fault()
             .map_err(contextra_types::ContextraError::Io)?;
         let mut files = self.files.write();
-        let contents = files
-            .remove(from)
-            .ok_or_else(|| contextra_types::ContextraError::NotFound(from.display().to_string()))?;
+        let contents = files.remove(from).ok_or_else(|| {
+            contextra_types::ContextraError::NotFound(from.display().to_string().into())
+        })?;
         files.insert(to.to_path_buf(), contents);
         Ok(())
     }
@@ -327,7 +327,9 @@ impl contextra_ports::Vfs for FaultVfs {
             .read()
             .get(path)
             .map(|data| data.len() as u64)
-            .ok_or_else(|| contextra_types::ContextraError::NotFound(path.display().to_string()))
+            .ok_or_else(|| {
+                contextra_types::ContextraError::NotFound(path.display().to_string().into())
+            })
     }
 
     fn list_dir(&self, path: &Path) -> contextra_types::Result<Vec<String>> {

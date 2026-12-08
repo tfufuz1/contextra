@@ -154,12 +154,12 @@ impl Entity {
         let type_str = entity_type.into();
         if name_str.trim().is_empty() {
             return Err(ContextraError::InvalidInput(
-                "Entity name cannot be empty".to_string(),
+                "Entity name cannot be empty".into(),
             ));
         }
         if type_str.trim().is_empty() {
             return Err(ContextraError::InvalidInput(
-                "Entity type cannot be empty".to_string(),
+                "Entity type cannot be empty".into(),
             ));
         }
         Ok(Self {
@@ -242,12 +242,12 @@ impl Edge {
         let label_str = label.into();
         if label_str.trim().is_empty() {
             return Err(ContextraError::InvalidInput(
-                "Edge label cannot be empty".to_string(),
+                "Edge label cannot be empty".into(),
             ));
         }
         if !weight.is_finite() || weight < 0.0 {
             return Err(ContextraError::InvalidInput(
-                "Edge weight must be finite and non-negative".to_string(),
+                "Edge weight must be finite and non-negative".into(),
             ));
         }
         Ok(Self {

@@ -13,6 +13,7 @@
 //! 7. **Atomare Batches:** `put_batch`, `delete_many`, `delete_prefix` verhalten sich atomar.
 //! 8. **Transaktions-Isolation & Rollback:** Nicht bestätigte Mutationen sind unsichtbar; nach `rollback` verworfen.
 
+use super::failure::setup_step;
 use super::failure::{ConformanceFailure, ConformanceResult};
 use contextra_ports::StorageEngine;
 use contextra_types::TxId;
@@ -117,12 +118,12 @@ where
     {
         let engine = factory().await;
         let tx1 = TxId::new(10);
-        let _ = engine.put(tx1, b"k", b"v1").await;
-        let _ = engine.commit(tx1).await;
+        setup_step(suite, engine.put(tx1, b"k", b"v1").await)?;
+        setup_step(suite, engine.commit(tx1).await)?;
 
         let tx2 = TxId::new(11);
-        let _ = engine.put(tx2, b"k", b"v2").await;
-        let _ = engine.commit(tx2).await;
+        setup_step(suite, engine.put(tx2, b"k", b"v2").await)?;
+        setup_step(suite, engine.commit(tx2).await)?;
 
         match engine.get(b"k").await {
             Ok(Some(val)) if val.as_ref() == b"v2" => {}
@@ -147,10 +148,10 @@ where
     {
         let engine = factory().await;
         let tx = TxId::new(20);
-        let _ = engine.put(tx, b"prefix:c", b"val_c").await;
-        let _ = engine.put(tx, b"prefix:a", b"val_a").await;
-        let _ = engine.put(tx, b"prefix:b", b"val_b").await;
-        let _ = engine.commit(tx).await;
+        setup_step(suite, engine.put(tx, b"prefix:c", b"val_c").await)?;
+        setup_step(suite, engine.put(tx, b"prefix:a", b"val_a").await)?;
+        setup_step(suite, engine.put(tx, b"prefix:b", b"val_b").await)?;
+        setup_step(suite, engine.commit(tx).await)?;
 
         let res = match engine.scan_prefix(b"prefix:").await {
             Ok(r) => r,
@@ -188,9 +189,9 @@ where
     {
         let engine = factory().await;
         let tx = TxId::new(30);
-        let _ = engine.put(tx, b"t1:k1", b"v1").await;
-        let _ = engine.put(tx, b"t2:k2", b"v2").await;
-        let _ = engine.commit(tx).await;
+        setup_step(suite, engine.put(tx, b"t1:k1", b"v1").await)?;
+        setup_step(suite, engine.put(tx, b"t2:k2", b"v2").await)?;
+        setup_step(suite, engine.commit(tx).await)?;
 
         let res_t1 = match engine.scan_prefix(b"t1:").await {
             Ok(r) => r,
@@ -217,8 +218,8 @@ where
         let engine = factory().await;
         let tx = TxId::new(40);
         let large_val = vec![0x42u8; 1_000_000];
-        let _ = engine.put(tx, b"large_key", &large_val).await;
-        let _ = engine.commit(tx).await;
+        setup_step(suite, engine.put(tx, b"large_key", &large_val).await)?;
+        setup_step(suite, engine.commit(tx).await)?;
 
         match engine.get(b"large_key").await {
             Ok(Some(val)) if val.as_ref() == large_val.as_slice() => {}
@@ -243,9 +244,9 @@ where
     {
         let engine = factory().await;
         let tx = TxId::new(50);
-        let _ = engine.put(tx, b"", b"empty_key_val").await;
-        let _ = engine.put(tx, b"key_empty_val", b"").await;
-        let _ = engine.commit(tx).await;
+        setup_step(suite, engine.put(tx, b"", b"empty_key_val").await)?;
+        setup_step(suite, engine.put(tx, b"key_empty_val", b"").await)?;
+        setup_step(suite, engine.commit(tx).await)?;
 
         match engine.get(b"").await {
             Ok(Some(val)) if val.as_ref() == b"empty_key_val" => {}
@@ -295,7 +296,7 @@ where
                 format!("put_batch failed: {e:?}"),
             ));
         }
-        let _ = engine.commit(tx1).await;
+        setup_step(suite, engine.commit(tx1).await)?;
 
         let res = match engine.scan_prefix(b"b:").await {
             Ok(r) => r,
@@ -316,8 +317,8 @@ where
         }
 
         let tx2 = TxId::new(61);
-        let _ = engine.delete_many(tx2, vec![b"b:1".to_vec()]).await;
-        let _ = engine.commit(tx2).await;
+        setup_step(suite, engine.delete_many(tx2, vec![b"b:1".to_vec()]).await)?;
+        setup_step(suite, engine.commit(tx2).await)?;
         match engine.get(b"b:1").await {
             Ok(None) => {}
             Ok(other) => {
@@ -337,8 +338,8 @@ where
         }
 
         let tx3 = TxId::new(62);
-        let _ = engine.delete_prefix(tx3, b"b:").await;
-        let _ = engine.commit(tx3).await;
+        setup_step(suite, engine.delete_prefix(tx3, b"b:").await)?;
+        setup_step(suite, engine.commit(tx3).await)?;
         let res_after = match engine.scan_prefix(b"b:").await {
             Ok(r) => r,
             Err(e) => {
@@ -362,7 +363,7 @@ where
     {
         let engine = factory().await;
         let tx1 = TxId::new(70);
-        let _ = engine.put(tx1, b"uncommitted_key", b"val").await;
+        setup_step(suite, engine.put(tx1, b"uncommitted_key", b"val").await)?;
         match engine.get(b"uncommitted_key").await {
             Ok(None) => {}
             Ok(Some(val)) => {
@@ -381,8 +382,9 @@ where
             }
         }
 
-        let _ = engine.rollback(tx1).await;
-        let _ = engine.commit(tx1).await;
+        setup_step(suite, engine.rollback(tx1).await)?;
+        // Commit nach Rollback darf Ok (No-op) oder Err liefern; geprüft wird nur die Sichtbarkeit.
+        let _commit_after_rollback = engine.commit(tx1).await;
         match engine.get(b"uncommitted_key").await {
             Ok(None) => {}
             Ok(Some(val)) => {

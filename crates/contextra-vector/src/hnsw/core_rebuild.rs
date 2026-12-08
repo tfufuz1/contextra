@@ -435,7 +435,7 @@ impl HnswIndexCore {
                 let mmap_guard = self.cold.mmap_index.read();
                 let mmap_node_count = mmap_guard
                     .as_ref()
-                    .and_then(|m| usize::try_from(m.header().node_count()).ok())
+                    .and_then(|m| contextra_types::try_narrow::<_, usize>(m.header().node_count()))
                     .unwrap_or(0);
 
                 let mut best_node = None;
@@ -796,9 +796,7 @@ impl HnswIndexCore {
     ) -> Vec<u32> {
         if global_idx < mmap_count {
             if let Some(m_idx) = mmap {
-                if let Ok(rec) = m_idx.get_node_record(global_idx) {
-                    return m_idx.get_connections(&rec, layer).unwrap_or_default();
-                }
+                return m_idx.connections_lossy(global_idx, layer);
             }
             return Vec::new();
         }
@@ -858,7 +856,7 @@ impl HnswIndexCore {
 
             let tombstoned_set: BTreeSet<u32> = tombstoned_in_region
                 .iter()
-                .filter_map(|&id| u32::try_from(id).ok())
+                .filter_map(|&id| contextra_types::try_narrow::<_, u32>(id))
                 .collect();
 
             let ctx = SearchContext {
@@ -1434,7 +1432,9 @@ impl HnswIndexCore {
                             .mmap_index
                             .read()
                             .as_ref()
-                            .and_then(|m| usize::try_from(m.header().node_count()).ok())
+                            .and_then(|m| {
+                                contextra_types::try_narrow::<_, usize>(m.header().node_count())
+                            })
                             .unwrap_or(0);
                         if let Some(&global_idx) = doc_map.get(&doc_id.inner()) {
                             if global_idx >= mmap_count {
@@ -1555,7 +1555,7 @@ impl HnswIndex {
         let mmap_guard = self.inner.cold.mmap_index.read();
         let mmap_node_count = mmap_guard
             .as_ref()
-            .and_then(|m| usize::try_from(m.header().node_count()).ok())
+            .and_then(|m| contextra_types::try_narrow::<_, usize>(m.header().node_count()))
             .unwrap_or(0);
         let total = mmap_node_count + nodes.len();
 
@@ -1576,7 +1576,7 @@ impl HnswIndex {
             .inner
             .hot
             .get_entry_point()
-            .and_then(|e| u32::try_from(e).ok())
+            .and_then(contextra_types::try_narrow::<_, u32>)
         {
             Some(e) => e,
             None => return false,
@@ -1611,11 +1611,7 @@ impl HnswIndex {
             for layer in 0..=max_layer {
                 let conns = if curr_idx < mmap_node_count {
                     if let Some(mmap) = mmap_guard.as_ref() {
-                        if let Ok(rec) = mmap.get_node_record(curr_idx) {
-                            mmap.get_connections(&rec, layer).unwrap_or_default()
-                        } else {
-                            Vec::new()
-                        }
+                        mmap.connections_lossy(curr_idx, layer)
                     } else {
                         Vec::new()
                     }

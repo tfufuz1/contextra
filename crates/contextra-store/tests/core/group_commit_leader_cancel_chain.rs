@@ -16,7 +16,6 @@ async fn test_leader_cancellation_chain_integrity() {
 
     let config = LsmConfig {
         path: path.clone(),
-        group_commit_window_micros: 200_000, // 200ms group commit window
         ..Default::default()
     };
 
@@ -68,7 +67,6 @@ async fn test_leader_cancellation_chain_integrity() {
 
     let config_reopen = LsmConfig {
         path: path.clone(),
-        group_commit_window_micros: 0,
         ..Default::default()
     };
     let storage_reopen = LsmStorage::new(config_reopen)

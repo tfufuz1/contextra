@@ -20,7 +20,6 @@ async fn test_wal_prefix_crash_enumeration() {
 
     let config = LsmConfig {
         path: primary_dir.clone(),
-        group_commit_window_micros: 0, // immediate commit for deterministic WAL layout
         ..Default::default()
     };
 
@@ -100,7 +99,6 @@ async fn test_wal_prefix_crash_enumeration() {
 
         let crash_config = LsmConfig {
             path: crash_dir.clone(),
-            group_commit_window_micros: 0,
             ..Default::default()
         };
 

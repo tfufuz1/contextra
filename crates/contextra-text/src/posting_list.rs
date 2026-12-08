@@ -218,7 +218,11 @@ impl PostingList {
         for p in &self.postings {
             let p_doc_raw = p.doc_id;
             let delta = p_doc_raw.checked_sub(prev_doc_id).ok_or_else(|| {
-                ContextraError::Storage("Unsorted or overflow doc_id in posting list".to_string())
+                ContextraError::Storage(
+                    "Unsorted or overflow doc_id in posting list"
+                        .to_string()
+                        .into(),
+                )
             })?;
             encode_docid_delta(delta, &mut buf);
             encode_varint(p.tf as u64, &mut buf);
@@ -240,17 +244,23 @@ impl PostingList {
             let mut offset = POSTING_LIST_V2_MAGIC.len();
             let count_u64 = decode_varint(bytes, &mut offset)?;
             let count = usize::try_from(count_u64).map_err(|_| {
-                ContextraError::Storage("Posting list count exceeds usize capacity".to_string())
+                ContextraError::Storage(
+                    "Posting list count exceeds usize capacity"
+                        .to_string()
+                        .into(),
+                )
             })?;
             if count > 100_000_000 {
-                return Err(ContextraError::Storage(format!(
-                    "Oversized posting list count: {count}",
-                )));
+                return Err(ContextraError::Storage(
+                    format!("Oversized posting list count: {count}",).into(),
+                ));
             }
             let remaining_bytes = bytes.len().saturating_sub(offset);
             if count > remaining_bytes {
                 return Err(ContextraError::Storage(
-                    "Declared posting count exceeds available byte buffer".to_string(),
+                    "Declared posting count exceeds available byte buffer"
+                        .to_string()
+                        .into(),
                 ));
             }
 
@@ -265,17 +275,22 @@ impl PostingList {
 
                 if !is_first && delta == 0 {
                     return Err(ContextraError::Storage(
-                        "Non-monotonic delta: subsequent doc_id delta must be > 0".to_string(),
+                        "Non-monotonic delta: subsequent doc_id delta must be > 0"
+                            .to_string()
+                            .into(),
                     ));
                 }
 
                 let doc_id = prev_doc_id.checked_add(delta).ok_or_else(|| {
-                    ContextraError::Storage("DocId overflow during delta decoding".to_string())
+                    ContextraError::Storage(
+                        "DocId overflow during delta decoding".to_string().into(),
+                    )
                 })?;
-                let tf: u32 = u32::try_from(tf_u64)
-                    .map_err(|_| ContextraError::Storage("TF overflow in varint".to_string()))?;
+                let tf: u32 = u32::try_from(tf_u64).map_err(|_| {
+                    ContextraError::Storage("TF overflow in varint".to_string().into())
+                })?;
                 let doc_len: u32 = u32::try_from(doc_len_u64).map_err(|_| {
-                    ContextraError::Storage("DocLen overflow in varint".to_string())
+                    ContextraError::Storage("DocLen overflow in varint".to_string().into())
                 })?;
 
                 postings.push(Posting {
@@ -288,18 +303,22 @@ impl PostingList {
             }
 
             if offset != bytes.len() {
-                return Err(ContextraError::Storage(format!(
-                    "Extra trailing bytes after posting list decoding: {} remaining",
-                    bytes.len().saturating_sub(offset)
-                )));
+                return Err(ContextraError::Storage(
+                    format!(
+                        "Extra trailing bytes after posting list decoding: {} remaining",
+                        bytes.len().saturating_sub(offset)
+                    )
+                    .into(),
+                ));
             }
 
             let blocks = compute_blocks(&postings);
             Ok(Self { postings, blocks })
         } else {
             // Legacy V1 bincode fallback
-            bincode::deserialize::<PostingList>(bytes)
-                .map_err(|e| ContextraError::Storage(format!("bincode legacy decode error: {}", e)))
+            bincode::deserialize::<PostingList>(bytes).map_err(|e| {
+                ContextraError::Storage(format!("bincode legacy decode error: {}", e).into())
+            })
         }
     }
 }
@@ -361,7 +380,7 @@ fn decode_varint(bytes: &[u8], offset: &mut usize) -> Result<u64, ContextraError
         let payload = (byte & 0x7f) as u64;
         if shift > 63 || (shift == 63 && payload > 1) {
             return Err(ContextraError::Storage(
-                "Varint overflow beyond 64-bit".to_string(),
+                "Varint overflow beyond 64-bit".to_string().into(),
             ));
         }
 
@@ -369,7 +388,7 @@ fn decode_varint(bytes: &[u8], offset: &mut usize) -> Result<u64, ContextraError
             Some(res) => res,
             None => {
                 return Err(ContextraError::Storage(
-                    "Varint result integer overflow".to_string(),
+                    "Varint result integer overflow".to_string().into(),
                 ))
             }
         };
@@ -379,11 +398,13 @@ fn decode_varint(bytes: &[u8], offset: &mut usize) -> Result<u64, ContextraError
         }
         shift = shift.saturating_add(7);
         if shift >= 64 {
-            return Err(ContextraError::Storage("Varint overflow".to_string()));
+            return Err(ContextraError::Storage(
+                "Varint overflow".to_string().into(),
+            ));
         }
     }
     Err(ContextraError::Storage(
-        "Unexpected EOF while decoding varint".to_string(),
+        "Unexpected EOF while decoding varint".to_string().into(),
     ))
 }
 

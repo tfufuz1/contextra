@@ -59,10 +59,10 @@ async fn test_export_import_collection_roundtrip_and_schema_validation(
 
     // Serialize to JSON string and deserialize
     let json_str = serde_json::to_string_pretty(&export_doc)
-        .map_err(|e| ContextraError::Serialization(e.to_string()))?;
+        .map_err(|e| ContextraError::Serialization(e.to_string().into()))?;
 
     let deserialized_export: ExportDocumentV1 = serde_json::from_str(&json_str)
-        .map_err(|e| ContextraError::Serialization(e.to_string()))?;
+        .map_err(|e| ContextraError::Serialization(e.to_string().into()))?;
 
     // 3. Import into clean database instance
     let tmp_dest = TempDir::new().expect("Failed to create dest temp directory");

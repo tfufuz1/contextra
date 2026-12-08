@@ -20,7 +20,7 @@ const ENTRY_LEN: usize = 12;
 type Counts = BTreeMap<u64, u32>;
 
 fn corrupt(reason: &str) -> ContextraError {
-    ContextraError::Storage(format!("Corrupt PINS file: {reason}"))
+    ContextraError::Storage(format!("Corrupt PINS file: {reason}").into())
 }
 
 fn encode(counts: &Counts) -> Result<Vec<u8>> {

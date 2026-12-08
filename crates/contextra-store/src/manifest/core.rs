@@ -33,7 +33,7 @@ pub(crate) enum StoreOpenKind {
     /// Leeres Verzeichnis — wird als `store_format = 5` neu angelegt.
     Fresh,
     /// Bestehender Store mit bestätigtem `store_format = 5`.
-    ExistingV5 { state: ManifestState },
+    ExistingV5 { state: Box<ManifestState> },
 }
 
 async fn append_durable(
@@ -49,7 +49,7 @@ async fn truncate_durable(file: Arc<parking_lot::Mutex<AppendFile>>, len: u64) -
     tokio::task::spawn_blocking(move || file.lock().truncate_durable(len))
         .await
         .map_err(|error| {
-            ContextraError::Storage(format!("Manifest truncate task failed: {error}"))
+            ContextraError::Storage(format!("Manifest truncate task failed: {error}").into())
         })?
         .map_err(ContextraError::Io)
 }
@@ -57,15 +57,19 @@ async fn truncate_durable(file: Arc<parking_lot::Mutex<AppendFile>>, len: u64) -
 async fn read_append_file(file: Arc<parking_lot::Mutex<AppendFile>>) -> Result<Vec<u8>> {
     tokio::task::spawn_blocking(move || file.lock().read_all())
         .await
-        .map_err(|error| ContextraError::Storage(format!("Manifest read task failed: {error}")))?
+        .map_err(|error| {
+            ContextraError::Storage(format!("Manifest read task failed: {error}").into())
+        })?
         .map_err(ContextraError::Io)
 }
 
 async fn sync_all_file(file: Arc<parking_lot::Mutex<AppendFile>>) -> Result<()> {
     tokio::task::spawn_blocking(move || file.lock().sync_all())
         .await
-        .map_err(|error| ContextraError::Storage(format!("Manifest sync task failed: {error}")))?
-        .map_err(|error| ContextraError::Storage(error.to_string()))
+        .map_err(|error| {
+            ContextraError::Storage(format!("Manifest sync task failed: {error}").into())
+        })?
+        .map_err(|error| ContextraError::Storage(error.to_string().into()))
 }
 
 fn has_crc_mismatch(raw: &[u8]) -> bool {
@@ -95,10 +99,13 @@ fn parse_manifest_bytes(data: &[u8]) -> Result<(Vec<ManifestEntry>, usize, u8)> 
             .ok_or_else(|| ContextraError::Storage("MANIFEST version missing".into()))?;
         let expected_version = if has_current_header { 2 } else { 1 };
         if version != expected_version {
-            return Err(ContextraError::Storage(format!(
-                "Unsupported MANIFEST format/version pairing: magic version {}",
-                version
-            )));
+            return Err(ContextraError::Storage(
+                format!(
+                    "Unsupported MANIFEST format/version pairing: magic version {}",
+                    version
+                )
+                .into(),
+            ));
         }
         pos = 5;
     } else if data.len() < 5 {
@@ -132,16 +139,19 @@ fn parse_manifest_bytes(data: &[u8]) -> Result<(Vec<ManifestEntry>, usize, u8)> 
         }
         let len_bytes: [u8; 4] = data
             .get(pos..len_end)
-            .and_then(|slice| slice.try_into().ok())
+            .and_then(|slice| slice.first_chunk().copied())
             .ok_or_else(|| ContextraError::Storage("MANIFEST length header invalid".into()))?;
         let len = usize::try_from(u32::from_le_bytes(len_bytes)).map_err(|_| {
             ContextraError::Storage("MANIFEST frame length is not representable".into())
         })?;
         if len < 5 || len > MAX_MANIFEST_ENTRY_SIZE as usize {
-            return Err(ContextraError::Storage(format!(
-                "MANIFEST entry length ({}) invalid or exceeds max size ({}) at offset {}",
-                len, MAX_MANIFEST_ENTRY_SIZE, entry_pos
-            )));
+            return Err(ContextraError::Storage(
+                format!(
+                    "MANIFEST entry length ({}) invalid or exceeds max size ({}) at offset {}",
+                    len, MAX_MANIFEST_ENTRY_SIZE, entry_pos
+                )
+                .into(),
+            ));
         }
         let frame_end = len_end
             .checked_add(len)
@@ -159,10 +169,13 @@ fn parse_manifest_bytes(data: &[u8]) -> Result<(Vec<ManifestEntry>, usize, u8)> 
                 tracing::warn!("MANIFEST tail truncation detected at offset {entry_pos}");
                 break;
             }
-            return Err(ContextraError::Storage(format!(
-                "MANIFEST mid-file corruption at offset {}: invalid frame length {}",
-                entry_pos, len
-            )));
+            return Err(ContextraError::Storage(
+                format!(
+                    "MANIFEST mid-file corruption at offset {}: invalid frame length {}",
+                    entry_pos, len
+                )
+                .into(),
+            ));
         }
         let raw = data
             .get(len_end..frame_end)
@@ -173,10 +186,13 @@ fn parse_manifest_bytes(data: &[u8]) -> Result<(Vec<ManifestEntry>, usize, u8)> 
                 .copied()
                 .ok_or_else(|| ContextraError::Storage("MANIFEST v2 frame tag missing".into()))?;
             if (entry_pos == 5 && frame_tag != 2) || (entry_pos != 5 && frame_tag == 2) {
-                return Err(ContextraError::Storage(format!(
-                    "MANIFEST snapshot must be exactly the first frame (offset {})",
-                    entry_pos
-                )));
+                return Err(ContextraError::Storage(
+                    format!(
+                        "MANIFEST snapshot must be exactly the first frame (offset {})",
+                        entry_pos
+                    )
+                    .into(),
+                ));
             }
         }
         let decoded = if version == 2 {
@@ -197,10 +213,13 @@ fn parse_manifest_bytes(data: &[u8]) -> Result<(Vec<ManifestEntry>, usize, u8)> 
                 break;
             }
             Err(error) => {
-                return Err(ContextraError::Storage(format!(
-                    "MANIFEST entry corruption at offset {}: {}",
-                    entry_pos, error
-                )))
+                return Err(ContextraError::Storage(
+                    format!(
+                        "MANIFEST entry corruption at offset {}: {}",
+                        entry_pos, error
+                    )
+                    .into(),
+                ))
             }
         }
     }
@@ -266,7 +285,7 @@ impl Manifest {
         })
         .await
         .map_err(|error| {
-            ContextraError::Storage(format!("Manifest metadata task failed: {error}"))
+            ContextraError::Storage(format!("Manifest metadata task failed: {error}").into())
         })??;
         let file = Arc::new(parking_lot::Mutex::new(AppendFile::new(file, file_len)));
 
@@ -290,7 +309,7 @@ impl Manifest {
             header.extend_from_slice(&ManifestState::default().snapshot_frame()?);
             append_durable(Arc::clone(&file), header)
                 .await
-                .map_err(|error| ContextraError::Storage(error.to_string()))?;
+                .map_err(|error| ContextraError::Storage(error.to_string().into()))?;
             sync_all_file(Arc::clone(&file)).await?;
         }
 
@@ -301,7 +320,7 @@ impl Manifest {
             header.extend_from_slice(&ManifestState::default().snapshot_frame()?);
             append_durable(Arc::clone(&file), header)
                 .await
-                .map_err(|error| ContextraError::Storage(error.to_string()))?;
+                .map_err(|error| ContextraError::Storage(error.to_string().into()))?;
             sync_all_file(Arc::clone(&file)).await?;
             if let Some(parent) = path.parent() {
                 io.sync_dir(parent).await?;
@@ -330,7 +349,7 @@ impl Manifest {
             let empty_snapshot = ManifestState::default().snapshot_frame()?;
             append_durable(Arc::clone(&file), empty_snapshot)
                 .await
-                .map_err(|error| ContextraError::Storage(error.to_string()))?;
+                .map_err(|error| ContextraError::Storage(error.to_string().into()))?;
             sync_all_file(Arc::clone(&file)).await?;
         }
         let manifest = Self {
@@ -369,10 +388,13 @@ impl Manifest {
     /// Appends multiple entries to the manifest in a single atomic batch with flush + fsync.
     pub async fn append_batch(&self, entries: &[ManifestEntry]) -> Result<()> {
         if self.is_poisoned() {
-            return Err(ContextraError::Storage(format!(
+            return Err(ContextraError::Storage(
+                format!(
                 "Manifest handle for {} is poisoned due to a previous fsync failure (INV-FSYNC-1)",
                 self.path.display()
-            )));
+            )
+                .into(),
+            ));
         }
 
         if entries.is_empty() {
@@ -382,10 +404,13 @@ impl Manifest {
 
         let operation = Arc::clone(&self.operation_lock).lock_owned().await;
         if self.is_poisoned() {
-            return Err(ContextraError::Storage(format!(
-                "Manifest handle for {} is poisoned due to a previous I/O failure",
-                self.path.display()
-            )));
+            return Err(ContextraError::Storage(
+                format!(
+                    "Manifest handle for {} is poisoned due to a previous I/O failure",
+                    self.path.display()
+                )
+                .into(),
+            ));
         }
         let mut state = Arc::clone(&self.state).lock_owned().await;
         let mut next_state = state.clone();
@@ -413,14 +438,17 @@ impl Manifest {
         .map_err(|error| {
             // Ob geschrieben wurde, ist unbekannt: fail-closed.
             self.is_poisoned.store(true, Ordering::SeqCst);
-            ContextraError::Storage(format!("MANIFEST append task failed: {error}"))
+            ContextraError::Storage(format!("MANIFEST append task failed: {error}").into())
         })?;
         appended.map_err(|error| {
-            ContextraError::Storage(format!(
-                "MANIFEST append failed for {}: {}",
-                self.path.display(),
-                error
-            ))
+            ContextraError::Storage(
+                format!(
+                    "MANIFEST append failed for {}: {}",
+                    self.path.display(),
+                    error
+                )
+                .into(),
+            )
         })?;
         let should_rollover =
             self.file.lock().committed_len() >= super::DEFAULT_ROLLOVER_THRESHOLD_BYTES;
@@ -650,7 +678,9 @@ impl Manifest {
                         found: found.into_boxed_str(),
                     });
                 }
-                return Ok(StoreOpenKind::ExistingV5 { state });
+                return Ok(StoreOpenKind::ExistingV5 {
+                    state: Box::new(state),
+                });
             }
         }
 

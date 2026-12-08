@@ -100,7 +100,7 @@ impl TextTxSource for EngineTextTxSource {
                     self.storage
                         .register_erasure_collapse(job.id, entries.clone())
                         .await
-                        .map_err(|err| ContextraError::Storage(err.to_string()))?;
+                        .map_err(|err| ContextraError::Storage(err.to_string().into()))?;
                 }
             }
             Ok(())

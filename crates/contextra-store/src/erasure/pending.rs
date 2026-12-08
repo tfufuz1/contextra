@@ -118,7 +118,7 @@ impl PendingDelete {
             .ok_or_else(|| ErasureError::Io("invalid pending-delete.list".into()))?;
         let crc_bytes: [u8; 4] = bytes
             .get(payload_end..)
-            .and_then(|s| s.try_into().ok())
+            .and_then(|s| s.first_chunk().copied())
             .ok_or_else(|| ErasureError::Io("missing pending-delete.list crc".into()))?;
         let expected_crc = u32::from_le_bytes(crc_bytes);
         if crc32fast::hash(payload) != expected_crc {

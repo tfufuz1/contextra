@@ -109,10 +109,13 @@ pub(crate) fn add_edge_impl<'a>(
     Box::pin(async move {
         validate_tx_id_heuristic(tx, "add_edge");
         if !edge.weight.is_finite() || edge.weight < 0.0 {
-            return Err(ContextraError::InvalidInput(format!(
-                "Invalid edge weight {}: weight must be finite and non-negative",
-                edge.weight
-            )));
+            return Err(ContextraError::InvalidInput(
+                format!(
+                    "Invalid edge weight {}: weight must be finite and non-negative",
+                    edge.weight
+                )
+                .into(),
+            ));
         }
 
         let tx_valid_from = edge.tx_valid_from.or(Some(tx));

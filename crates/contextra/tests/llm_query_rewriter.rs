@@ -152,7 +152,7 @@ async fn test_e_garbage_and_empty_response_yields_ok_empty_vec(
 #[tokio::test]
 async fn test_f_generator_error_propagates_as_err() -> Result<(), Box<dyn std::error::Error>> {
     let gen_err = Arc::new(FakeGenerator::with_error(ContextraError::Internal(
-        "LLM connection timeout".to_string(),
+        "LLM connection timeout".to_string().into(),
     )));
     let rewriter = LlmQueryRewriter::new(gen_err);
 

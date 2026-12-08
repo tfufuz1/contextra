@@ -16,7 +16,7 @@ use crate::record::{decode_catalog_key, decode_manifest_key, decode_record_key, 
 use crate::sstable::{create_block_cache_with_shards, SstableReader};
 use crate::time_index::TimeIndex;
 use crate::txn::{SnapshotRegistry, TxBuffer};
-use crate::wal::mfw5::{list_mfw5_segments, replay_segment_streaming, OpenReport};
+use crate::wal::mfw5::{list_mfw5_segments, OpenReport};
 use crate::wal::KeyManager;
 use contextra_ports::gate::ReadGate;
 use contextra_ports::{
@@ -24,10 +24,8 @@ use contextra_ports::{
 };
 use contextra_sys::{classify_filesystem, SysFsClass};
 use contextra_types::{
-    CatalogColId, CollectionName, CommitSeq, ContextraError, DocKey, FsClass, GenerationId, Result,
-    TenantId, TOMBSTONE_BIT,
+    CatalogColId, CommitSeq, ContextraError, FsClass, GenerationId, Result, TenantId, TOMBSTONE_BIT,
 };
-use std::collections::BTreeMap;
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 
@@ -66,7 +64,7 @@ pub(crate) async fn write_salt_atomically_with_io(
     store_io
         .write_atomic(salt_path, buf.to_vec())
         .await
-        .map_err(|e| ContextraError::Storage(format!("Failed to write SALT file: {e}")))?;
+        .map_err(|e| ContextraError::Storage(format!("Failed to write SALT file: {e}").into()))?;
     if let Some(parent) = salt_path.parent() {
         store_io.sync_dir(parent).await?;
     }
@@ -78,7 +76,7 @@ pub(super) async fn directory_is_pristine(
     path: &std::path::Path,
 ) -> Result<bool> {
     let entries = store_io.read_dir(path).await.map_err(|e| {
-        ContextraError::Storage(format!("Failed to read data dir for pristine check: {e}"))
+        ContextraError::Storage(format!("Failed to read data dir for pristine check: {e}").into())
     })?;
 
     for entry_path in entries {
@@ -126,23 +124,25 @@ fn absorb_recovered_kv(
     key: &[u8],
     val: &[u8],
     is_tombstone: bool,
-    catalog: &mut BTreeMap<(TenantId, CollectionName), CatalogColId>,
-    fingerprints: &mut BTreeMap<(TenantId, CatalogColId), (u32, Vec<u8>)>,
-    manifest_versions: &mut BTreeMap<(TenantId, CatalogColId, DocKey), u64>,
-    next_slots: &mut BTreeMap<(TenantId, CatalogColId, GenerationId), u32>,
+    state: &mut super::actor::ActorCatalogSnapshot,
 ) {
     if let Some((tenant, name)) = decode_catalog_key(key) {
         if is_tombstone {
-            catalog.remove(&(tenant, name));
+            state.catalog.remove(&(tenant, name));
         } else if let Ok(arr) = <[u8; 4]>::try_from(val) {
-            catalog.insert((tenant, name), CatalogColId(u32::from_le_bytes(arr)));
+            state
+                .catalog
+                .insert((tenant, name), CatalogColId(u32::from_le_bytes(arr)));
         }
         return;
     }
     if let Some((tenant, col, slot)) = decode_record_key(key) {
-        let entry = next_slots
-            .entry((tenant, col, GenerationId::INITIAL))
-            .or_insert(0);
+        let gen = state
+            .active_generations
+            .get(&(tenant, col))
+            .copied()
+            .unwrap_or(GenerationId::INITIAL);
+        let entry = state.next_slots.entry((tenant, col, gen)).or_insert(0);
         let next = slot.as_u32().saturating_add(1);
         if next > *entry {
             *entry = next;
@@ -151,9 +151,17 @@ fn absorb_recovered_kv(
     }
     if let Some((tenant, col, doc_key)) = decode_manifest_key(key) {
         if is_tombstone {
-            manifest_versions.remove(&(tenant, col, doc_key));
+            let prev = state
+                .manifest_versions
+                .get(&(tenant, col, doc_key.clone()))
+                .map_or(0, |&(_, v)| v);
+            state
+                .manifest_versions
+                .insert((tenant, col, doc_key), (false, prev));
         } else if let Ok(dm) = DocumentManifest::decode(val) {
-            manifest_versions.insert((tenant, col, doc_key), dm.version);
+            state
+                .manifest_versions
+                .insert((tenant, col, doc_key), (true, dm.version));
         }
         return;
     }
@@ -164,11 +172,24 @@ fn absorb_recovered_kv(
                     if let (Ok(t_id), Ok(c_id)) = (t_str.parse::<u64>(), c_str.parse::<u32>()) {
                         let k = (TenantId(t_id), CatalogColId(c_id));
                         if is_tombstone {
-                            fingerprints.remove(&k);
+                            state.fingerprints.remove(&k);
                         } else if val.len() >= 4 {
-                            // Standard-Default-Dim falls nur rohe Fingerprint-Bytes vorliegen
-                            let dim = u32::try_from(val.len() / 4).unwrap_or(1).max(1);
-                            fingerprints.insert(k, (dim, val.to_vec()));
+                            if let Some(&dim_arr) = val.first_chunk::<4>() {
+                                let dim = u32::from_le_bytes(dim_arr).max(1);
+                                let fp_bytes = val.get(4..).unwrap_or(&[]).to_vec();
+                                state.fingerprints.insert(k, (dim, fp_bytes));
+                            }
+                        }
+                    }
+                } else if let Some(c_str) = rest2.strip_suffix(":gen") {
+                    if let (Ok(t_id), Ok(c_id)) = (t_str.parse::<u64>(), c_str.parse::<u32>()) {
+                        if !is_tombstone {
+                            if let Ok(arr) = <[u8; 8]>::try_from(val) {
+                                state.active_generations.insert(
+                                    (TenantId(t_id), CatalogColId(c_id)),
+                                    GenerationId(u64::from_le_bytes(arr)),
+                                );
+                            }
                         }
                     }
                 }
@@ -222,10 +243,13 @@ impl LsmStorage {
         applier: Arc<dyn CommitApplier>,
     ) -> Result<Self> {
         if config.block_cache_shards == 0 || !config.block_cache_shards.is_power_of_two() {
-            return Err(ContextraError::InvalidInput(format!(
-                "block_cache_shards must be > 0 and a power of two, got {}",
-                config.block_cache_shards
-            )));
+            return Err(ContextraError::InvalidInput(
+                format!(
+                    "block_cache_shards must be > 0 and a power of two, got {}",
+                    config.block_cache_shards
+                )
+                .into(),
+            ));
         }
 
         // F1.3: Dateisystemklasse vor jedem Schreibzugriff prüfen (`SPEC §9.3`, `D-57`).
@@ -260,7 +284,9 @@ impl LsmStorage {
             }
             Ok(true) => {}
             Err(e) => {
-                return Err(ContextraError::Storage(format!("SALT nicht lesbar: {e}")));
+                return Err(ContextraError::Storage(
+                    format!("SALT nicht lesbar: {e}").into(),
+                ));
             }
         }
 
@@ -287,10 +313,9 @@ impl LsmStorage {
         let salt = match vfs.read(&salt_path) {
             Ok(buf) => {
                 if buf.len() != 32 {
-                    return Err(ContextraError::Storage(format!(
-                        "Invalid SALT length: expected 32, got {}",
-                        buf.len()
-                    )));
+                    return Err(ContextraError::Storage(
+                        format!("Invalid SALT length: expected 32, got {}", buf.len()).into(),
+                    ));
                 }
                 buf
             }
@@ -305,7 +330,9 @@ impl LsmStorage {
                 buf.to_vec()
             }
             Err(e) => {
-                return Err(ContextraError::Storage(format!("SALT nicht lesbar: {e}")));
+                return Err(ContextraError::Storage(
+                    format!("SALT nicht lesbar: {e}").into(),
+                ));
             }
         };
 
@@ -336,7 +363,9 @@ impl LsmStorage {
                 &key_source,
             )
             .await
-            .map_err(|e| ContextraError::Storage(format!("Erasure kernel open failed: {e}")))?;
+            .map_err(|e| {
+                ContextraError::Storage(format!("Erasure kernel open failed: {e}").into())
+            })?;
         let erasure = Arc::new(erasure_kernel);
 
         let manifest_path = config.path.join("MANIFEST");
@@ -354,6 +383,7 @@ impl LsmStorage {
             dead_manifest_sstables,
             wal_checkpoint_v5,
             manifest_applied_seq,
+            latest_artifacts,
         ) = {
             let state = manifest.state_snapshot().await;
             let valid_set: Option<std::collections::BTreeSet<std::path::PathBuf>> =
@@ -373,6 +403,7 @@ impl LsmStorage {
                 dead_set,
                 state.wal_checkpoint_v5(),
                 state.applied_seq(),
+                state.latest_artifacts().clone(),
             )
         };
 
@@ -382,7 +413,7 @@ impl LsmStorage {
         let dir_entries = store_io
             .read_dir(&config.path)
             .await
-            .map_err(|e| ContextraError::Storage(format!("Failed to read data dir: {e}")))?;
+            .map_err(|e| ContextraError::Storage(format!("Failed to read data dir: {e}").into()))?;
 
         for path in dir_entries {
             let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
@@ -393,6 +424,10 @@ impl LsmStorage {
                 || file_name.starts_with("MANIFEST.new.")
                 || crate::io_seam::is_legacy_temp_name(file_name)
             {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "D-93/none-is-meaning: Müll aus abgebrochenem Lauf; bleibt er liegen, wird er beim nächsten Öffnen erneut entfernt"
+                )]
                 let _ = store_io.remove_file(&path).await;
             } else if path.extension().is_some_and(|ext| ext == "sst") {
                 if let Some(ref valid_set) = valid_manifest_sstables {
@@ -404,14 +439,17 @@ impl LsmStorage {
                         .is_some_and(|dead_set| dead_set.contains(path_key))
                         || file_name.contains(".erase.")
                     {
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "D-93/none-is-meaning: Müll aus abgebrochenem Lauf; bleibt er liegen, wird er beim nächsten Öffnen erneut entfernt"
+                        )]
                         let _ = store_io.remove_file(&path).await;
                     } else {
                         match recovery_policy {
                             super::config::RecoveryPolicy::Fail => {
-                                return Err(ContextraError::Storage(format!(
-                                    "UnmanifestedSstable: {:?}",
-                                    path
-                                )));
+                                return Err(ContextraError::Storage(
+                                    format!("UnmanifestedSstable: {:?}", path).into(),
+                                ));
                             }
                             super::config::RecoveryPolicy::Adopt => {
                                 adopted_entries.insert(path.clone());
@@ -424,9 +462,12 @@ impl LsmStorage {
                                     .create_dir_all(&quarantine_dir)
                                     .await
                                     .map_err(|e| {
-                                        ContextraError::Storage(format!(
-                                            "Failed to create orphan quarantine directory: {e}"
-                                        ))
+                                        ContextraError::Storage(
+                                            format!(
+                                                "Failed to create orphan quarantine directory: {e}"
+                                            )
+                                            .into(),
+                                        )
                                     })?;
                                 let quarantine_path = quarantine_dir.join(format!(
                                     "{}.{}.{}",
@@ -438,10 +479,13 @@ impl LsmStorage {
                                     .rename(&path, &quarantine_path)
                                     .await
                                     .map_err(|e| {
-                                        ContextraError::Storage(format!(
+                                        ContextraError::Storage(
+                                            format!(
                                             "Failed to quarantine unmanifested SSTable {:?}: {e}",
                                             path
-                                        ))
+                                        )
+                                            .into(),
+                                        )
                                     })?;
                                 store_io.sync_dir(&quarantine_dir).await?;
                                 store_io.sync_dir(&config.path).await?;
@@ -467,9 +511,12 @@ impl LsmStorage {
                 .filter(|name| !present.contains(name.as_os_str()))
                 .collect();
             if !missing.is_empty() {
-                return Err(ContextraError::Storage(format!(
-                    "MissingSstable: MANIFEST lists {missing:?} but the files do not exist"
-                )));
+                return Err(ContextraError::Storage(
+                    format!(
+                        "MissingSstable: MANIFEST lists {missing:?} but the files do not exist"
+                    )
+                    .into(),
+                ));
             }
         }
 
@@ -477,10 +524,7 @@ impl LsmStorage {
         let block_cache = create_block_cache_with_shards(64, config.block_cache_shards);
         let mut sstables_vec = Vec::new();
         let mut max_sst_seq = 0u64;
-        let mut initial_catalog = BTreeMap::new();
-        let mut initial_fingerprints = BTreeMap::new();
-        let mut initial_manifest_versions = BTreeMap::new();
-        let mut initial_next_slots = BTreeMap::new();
+        let mut initial_state = super::actor::ActorCatalogSnapshot::default();
         let mut adopt_batch = Vec::new();
 
         for path in sst_files {
@@ -517,20 +561,11 @@ impl LsmStorage {
             manifest.append_batch(&adopt_batch).await?;
         }
 
-        // Rekonstruiere Katalog-, Fingerprint-, Manifestversion- und Slot-Zähler aus SSTables.
-        for sst in &sstables_vec {
-            let mut stream = sst.stream().await?;
-            while let Some((k, v, seq, _tx)) = stream.next_entry().await? {
-                absorb_recovered_kv(
-                    k.as_ref(),
-                    v.as_ref(),
-                    (seq & TOMBSTONE_BIT) != 0,
-                    &mut initial_catalog,
-                    &mut initial_fingerprints,
-                    &mut initial_manifest_versions,
-                    &mut initial_next_slots,
-                );
-            }
+        // Lade persistierten Aktor-Zustand aus dem Manifest (O(1) ohne SSTable-Volllesung).
+        if let Some(ref actor_file) = latest_artifacts.actor_state_file {
+            let actor_path = config.path.join(actor_file);
+            let bytes = store_io.read(&actor_path).await?;
+            initial_state = super::actor::ActorCatalogSnapshot::decode(&bytes)?;
         }
 
         let max_ram_bytes = config
@@ -544,19 +579,27 @@ impl LsmStorage {
         let resource_tracker = Arc::new(ResourceTracker::new(budget_config));
         let replay_flush_threshold = budget_ledger.write_share_bytes().max(64 * 1024);
 
-        // Lade persistierten TimeIndex (falls vorhanden; V4).
+        // Lade persistierten TimeIndex (aus Manifest-Eintrag oder time_index.bin); Fehler nie still verwerfen.
         let mut time_index = TimeIndex::new();
-        let ti_path = config.path.join("time_index.bin");
-        if let Ok(ti_bytes) = store_io.read(&ti_path).await {
-            if let Ok(pairs) = TimeIndex::decode_raw(&ti_bytes) {
-                let decoded = pairs
-                    .into_iter()
-                    .map(|(ts, seq)| (ts, crate::manifest::wire_seq_to_commit(seq)))
-                    .collect();
-                if let Ok(idx) = TimeIndex::from_decoded(decoded) {
-                    time_index = idx;
+        let ti_path = match latest_artifacts.time_index_file {
+            Some(ref fname) => Some(config.path.join(fname)),
+            None => {
+                let legacy_ti = config.path.join("time_index.bin");
+                if store_io.exists(&legacy_ti).await? {
+                    Some(legacy_ti)
+                } else {
+                    None
                 }
             }
+        };
+        if let Some(path) = ti_path {
+            let ti_bytes = store_io.read(&path).await?;
+            let pairs = TimeIndex::decode_raw(&ti_bytes)?;
+            let decoded = pairs
+                .into_iter()
+                .map(|(ts, seq)| (ts, crate::manifest::wire_seq_to_commit(seq)))
+                .collect();
+            time_index = TimeIndex::from_decoded(decoded)?;
         }
 
         let wal_segments = list_mfw5_segments(&config.path)?;
@@ -591,8 +634,7 @@ impl LsmStorage {
             if *seg_id < min_replay_seg_id {
                 continue;
             }
-            let mut replay_batches = Vec::new();
-            let (_hdr, seg_rep) = replay_segment_streaming(
+            let mut reader = crate::wal::mfw5::Mfw5SegmentReader::open(
                 seg_path,
                 &replay_quarantine_dir,
                 key_manager.as_ref(),
@@ -600,39 +642,9 @@ impl LsmStorage {
                 config.durability_mode,
                 next_expected_seq,
                 current_tag,
-                |batch| {
-                    replay_batches.push(batch);
-                    Ok(())
-                },
             )?;
 
-            open_report.frames_replayed = open_report
-                .frames_replayed
-                .saturating_add(seg_rep.frames_replayed);
-            open_report.wal_torn_tail_total = open_report
-                .wal_torn_tail_total
-                .saturating_add(seg_rep.wal_torn_tail_total);
-            if seg_rep.recovered_with_loss {
-                open_report.recovered_with_loss = true;
-            }
-            if seg_rep.wal_tail_loss.is_some() {
-                open_report.wal_tail_loss = seg_rep.wal_tail_loss;
-            }
-            current_tag = seg_rep.last_tag;
-            if let Some(last_s) = seg_rep.last_seq {
-                if last_s > highest_seq {
-                    highest_seq = last_s;
-                }
-                next_expected_seq = last_s.next().unwrap_or(last_s);
-            }
-            last_seg_info = Some((
-                *seg_id,
-                seg_path.clone(),
-                seg_rep.valid_end_offset,
-                current_tag,
-            ));
-
-            for batch in replay_batches {
+            while let Some(batch) = reader.next_batch()? {
                 // D-92: Alt-Keys im Replay strikt verweigern.
                 for op in &batch.ops {
                     match op {
@@ -646,10 +658,7 @@ impl LsmStorage {
                                 key.as_ref(),
                                 value.as_ref(),
                                 false,
-                                &mut initial_catalog,
-                                &mut initial_fingerprints,
-                                &mut initial_manifest_versions,
-                                &mut initial_next_slots,
+                                &mut initial_state,
                             );
                         }
                         WalOp::KvDelete { key } => {
@@ -658,15 +667,7 @@ impl LsmStorage {
                                     found: "legacy __tx_intent key in WAL".into(),
                                 });
                             }
-                            absorb_recovered_kv(
-                                key.as_ref(),
-                                &[],
-                                true,
-                                &mut initial_catalog,
-                                &mut initial_fingerprints,
-                                &mut initial_manifest_versions,
-                                &mut initial_next_slots,
-                            );
+                            absorb_recovered_kv(key.as_ref(), &[], true, &mut initial_state);
                         }
                         WalOp::PutRecord {
                             tenant,
@@ -679,10 +680,7 @@ impl LsmStorage {
                                 k.as_ref(),
                                 record_bytes.as_ref(),
                                 false,
-                                &mut initial_catalog,
-                                &mut initial_fingerprints,
-                                &mut initial_manifest_versions,
-                                &mut initial_next_slots,
+                                &mut initial_state,
                             );
                         }
                         WalOp::PutManifest {
@@ -697,10 +695,7 @@ impl LsmStorage {
                                 k.as_ref(),
                                 manifest_bytes.as_ref(),
                                 false,
-                                &mut initial_catalog,
-                                &mut initial_fingerprints,
-                                &mut initial_manifest_versions,
-                                &mut initial_next_slots,
+                                &mut initial_state,
                             );
                         }
                         WalOp::PutVector { .. } | WalOp::Retire { .. } => {}
@@ -803,6 +798,33 @@ impl LsmStorage {
                     replay_memtable = MemTable::new();
                 }
             }
+
+            let (_hdr, seg_rep) = reader.finish();
+            open_report.frames_replayed = open_report
+                .frames_replayed
+                .saturating_add(seg_rep.frames_replayed);
+            open_report.wal_torn_tail_total = open_report
+                .wal_torn_tail_total
+                .saturating_add(seg_rep.wal_torn_tail_total);
+            if seg_rep.recovered_with_loss {
+                open_report.recovered_with_loss = true;
+            }
+            if seg_rep.wal_tail_loss.is_some() {
+                open_report.wal_tail_loss = seg_rep.wal_tail_loss;
+            }
+            current_tag = seg_rep.last_tag;
+            if let Some(last_s) = seg_rep.last_seq {
+                if last_s > highest_seq {
+                    highest_seq = last_s;
+                }
+                next_expected_seq = last_s.next().unwrap_or(last_s);
+            }
+            last_seg_info = Some((
+                *seg_id,
+                seg_path.clone(),
+                seg_rep.valid_end_offset,
+                current_tag,
+            ));
         }
 
         // I-12: Replay-Ende unter retired_hwm_seq ist immer fail-stop (`WalTruncationDetected`).
@@ -822,7 +844,11 @@ impl LsmStorage {
         let remaining_mem_bytes = replay_memtable.size() as u64;
         if remaining_mem_bytes > 0 {
             budget_ledger.add_memtable_bytes(remaining_mem_bytes);
-            let _ = resource_tracker.consume_memory(remaining_mem_bytes);
+            // Replay-Daten liegen schon im RAM und dürfen nicht verworfen werden;
+            // eine Budgetüberschreitung wird sichtbar gemacht statt verschluckt.
+            if let Err(e) = resource_tracker.consume_memory(remaining_mem_bytes) {
+                tracing::warn!(error = %e, bytes = remaining_mem_bytes, "Replay-MemTable überschreitet das Speicherbudget");
+            }
         }
 
         let sstables = Arc::new(crate::lsm::lock_order::OrderedRwLock::new(
@@ -943,10 +969,11 @@ impl LsmStorage {
             active_seg_offset,
             active_header_written,
             initial_prev_tag,
-            initial_catalog,
-            initial_fingerprints,
-            initial_manifest_versions,
-            initial_next_slots,
+            initial_catalog: initial_state.catalog,
+            initial_fingerprints: initial_state.fingerprints,
+            initial_manifest_versions: initial_state.manifest_versions,
+            initial_next_slots: initial_state.next_slots,
+            initial_active_generations: initial_state.active_generations,
             #[cfg(feature = "fault-injection")]
             faults: crate::wal::WalFaults::default(),
         })?;
@@ -1013,7 +1040,9 @@ impl LsmStorage {
             .finalize_boot_gates(highest_seq.as_u64())
             .await
             .map_err(|e| {
-                ContextraError::Storage(format!("Failed to finalize erasure boot gates: {e}"))
+                ContextraError::Storage(
+                    format!("Failed to finalize erasure boot gates: {e}").into(),
+                )
             })?;
 
         Ok(storage)

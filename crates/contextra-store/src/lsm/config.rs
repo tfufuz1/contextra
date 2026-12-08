@@ -30,13 +30,6 @@ pub struct LsmConfig {
     /// Wird nie serialisiert (`DEC-14`).
     #[serde(skip_serializing)]
     pub encryption_passphrase: Option<String>,
-    /// Obere Schranke (Mikrosekunden), die ein Group-Commit-Leader auf zusteigende
-    /// Commits wartet (WP-S10, INV-W1). Der Leader wartet nur, solange weitere Commits
-    /// gleichzeitig laufen, und bricht ab, sobald alle zugestiegen sind; ein Commit ohne
-    /// nebenlaeufiges Gegenueber wartet auf **keinen** Timer.
-    /// Effektive Mindestaufloesung des Timers: ca. 1 ms (tokio).
-    /// `0` schaltet Gruppenbildung ab (`single_commit_path`, volle Serialisierung).
-    pub group_commit_window_micros: u64,
     /// Sammelfenster des WAL-Flushers im LSM-Pfad in Mikrosekunden (WP-S10).
     /// `Some(0)` (Default): kein Warten auf leeren Kanal, nur `try_recv`-Drain.
     /// `None`: Default von `WalFlusherConfig` (100 us).
@@ -52,9 +45,6 @@ pub struct LsmConfig {
     ///   unvollständig geschriebenes Segment als Korruption melden.
     /// - `MemoryOnly`: keine Persistenz von Commits.
     pub durability_mode: DurabilityMode,
-    /// Maximum capacity of committed write keys tracked in SSI validator before pruning or rejecting.
-    /// Default is 1,000,000 keys.
-    pub ssi_max_tracked_keys: usize,
     /// Optional Vfs instance for file operations.
     #[serde(skip)]
     pub vfs: Option<crate::io_seam::StoreIo>,
@@ -83,20 +73,37 @@ pub enum RecoveryPolicy {
     Adopt,
 }
 
+impl LsmConfig {
+    /// Ermittelt den Standard-Speicherbudget-Anteil (25 % des physischen RAM, mindestens 256 MiB, `SPEC §9.1`, `D-55`).
+    pub fn default_max_ram_mb() -> u64 {
+        #[cfg(target_os = "linux")]
+        if let Ok(meminfo) = std::fs::read_to_string("/proc/meminfo") {
+            for line in meminfo.lines() {
+                if let Some(rest) = line.strip_prefix("MemTotal:") {
+                    let kb_str = rest.trim().trim_end_matches("kB").trim();
+                    if let Ok(kb) = kb_str.parse::<u64>() {
+                        let mb = kb / 1024;
+                        return (mb / 4).max(256);
+                    }
+                }
+            }
+        }
+        256
+    }
+}
+
 impl Default for LsmConfig {
     fn default() -> Self {
         Self {
             path: PathBuf::from("contextra_data"),
             memtable_size_limit: 64 * 1024 * 1024,
-            max_ram_mb: 2048,
+            max_ram_mb: Self::default_max_ram_mb(),
             tx_timeout: Duration::from_secs(60),
             compaction: CompactionConfig::default(),
             encryption_passphrase: None,
-            group_commit_window_micros: 500,
             wal_flusher_window_micros: Some(0),
             block_cache_shards: 64,
             durability_mode: DurabilityMode::default(),
-            ssi_max_tracked_keys: 1_000_000,
             vfs: None,
             dir_lock_wait: Duration::from_secs(2),
             wal_tail_policy: crate::wal::mfw5::WalTailPolicy::Quarantine,

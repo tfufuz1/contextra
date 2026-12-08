@@ -64,7 +64,6 @@ proptest! {
             let config = LsmConfig {
                 path: path.clone(),
                 memtable_size_limit: 1024,
-                group_commit_window_micros: 0,
                 ..Default::default()
             };
 
