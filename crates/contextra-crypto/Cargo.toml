@@ -19,6 +19,8 @@ sha2 = "0.10"
 hmac = "0.12"
 aes-gcm-siv = "0.11"
 hkdf = "0.12"
+# AU-S01: Passphrase-Stretching (Argon2id, RFC 9106); reines Rust, ohne unsafe-Feature.
+argon2 = { version = "0.5.3", default-features = false, features = ["alloc"] }
 subtle = "2.6"
 contextra-types = { workspace = true }
 contextra-ports = { workspace = true }
