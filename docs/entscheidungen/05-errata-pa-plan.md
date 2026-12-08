@@ -57,6 +57,8 @@
 - **Verifikation.** ✔ Lauf: Clippy-Probelauf für `D-93` (192 Produktionsstellen), `cargo test -p contextra-store --locked --test txn` (74/74, 0 ignoriert). Alles Übrige statisch gelesen. Kein Build des Release-Binaries, kein E2E-, Loom-, Miri- oder Fuzz-Lauf.
 
 **Erratum `E-57` (2026-12-08, Basis `HEAD d73cbe0c87e6cfa14023294341dafaf13a5a291d`) — Rev. 12, Konzeptabgleich (`D-98`…`D-103`):**
+
+> **Rev. 13:** teilweise ersetzt durch `D-123` (Blockmarker deterministisch statt zufällig je Anfrage) und `D-139` (keine Linux-Sandbox in 1.0, Worker-Prozess mit Ressourcenlimits).
 - **Wirksamkeit.** `E-57` ändert Normtext in `docs/SPEC.md` (MSA v4.4), auf Anordnung des Nutzers vom 2026-12-08 endgültig entschieden und übernommen. `D-98`…`D-103` binden die Pakete `V0`, `V1`, `V4`, `F0.5`, `F1.2`, `F1.3`, `F1.4`, `F2.1`, `F2.3`, `F2.4`, `F3.5`, `F3.6`.
 - **Normänderungen (angewendet, MSA v4.4).** `SPEC` Kopf; §1 P4 (Verweis §5.5); §4 `R-2` (Geheimnis-Typen), `R-6` (`SnapshotExpired`), `R-10` (Reserve, `ReadOnlyDegraded`); §5.3 (Bündelung, Reserve, Nachweis); §5.5 neu (Garantiegrenze); §6.7 (HNSW-Snapshot bei G3 verworfen); §6.9 (Snapshot-Frist, Flush lässt gesperrte Slots aus); §7.2 (Sandbox des `ingest-worker`); §8.4/§8.5 (Statistik über `QueryScope`); §8.6 (Blockgrenzen); §8.10 Nr. 7; §9.1, §9.3, §9.4 (Reserve, Frist, Host-Diagnose); §10.1 (Sprachgate, Geheimnis-Gate); §10.3; §11 (`V0`, `V1`, `V4`, `F0.5`, `F1.2`, `F1.3`, `F1.4`, `F2.1`, `F2.3`, `F2.4`, `F3.5`, `F3.6`).
 - **Ersetzt oder präzisiert.** Grenzsatz in `D-54` ersetzt durch `D-100`. Alle Verweise auf „`AGENTS.md` Regel 8“ (`D-01`, `D-34`, `D-42`, `D-64`, `SPEC` §1, §8.5, §8.10) zeigen auf `SPEC` §5.5 (`D-101`). `D-52` Rendering um zufällige Blockgrenzen ergänzt: Jede `recall`-Antwort begrenzt Belegblöcke mit einer je Anfrage über `Rng` gewürfelten Marke (16 Hex-Zeichen), die im Belegtext nicht vorkommt (sonst neu würfeln); Steuerzeichen werden aus Belegen entfernt. `D-50` ergänzt: Unter Linux läuft `contextra ingest-worker` zusätzlich unter Landlock (kein Dateisystemzugriff außer stdin/stdout) und einer seccomp-Positivliste mit `PR_SET_NO_NEW_PRIVS`, über die Crates `landlock` und `seccompiler` hinter Feature `sandbox` (Default an im Binary unter Linux); macOS und Windows behalten die Prozessisolation ohne Zusatzschicht. `D-36`/`R-2` ergänzt: Typen mit Schlüsselmaterial (`KeyManager`, Teilschlüssel, DEK/KEK aus `D-63`) implementieren weder `Clone`, `Default` noch `Serialize` und nur ein geschwärztes `Debug`; `tests/arch` prüft das per Typliste. `contextra doctor` (`SPEC` §9.4) meldet zusätzlich Swap (aktiv/verschlüsselt/unbekannt), Core-Dump-Einstellung und `erase_reserve`, nur als Diagnose.
@@ -107,7 +109,7 @@ Legende: ✔ Code (gelesen) · ✔ Lauf (ausgeführt) · ▷ Lauf nötig (Konseq
 | PA | Gegenstand | Vorgehen | Erwartetes Ergebnis | Folge je Ausgang |
 |
 
-**Prüfaufträge aus der Inventar-Konsolidierung (2026-12-08).** Befunde ohne D-Eintrag aus `docs/fehlerinventar.md`; keiner ist entschieden.
+**Prüfaufträge aus der Inventar-Konsolidierung (2026-12-08).** Befunde ohne D-Eintrag aus `docs/fehlerinventar.md`. **Rev. 13:** alle sechs entschieden in `D-117` (Standardwert, Messgate, WP).
 
 | ID | Gegenstand | Vorgehen | Folge je Ausgang |
 | --- | --- | --- | --- |
@@ -166,6 +168,8 @@ Legende: ✔ Code (gelesen) · ✔ Lauf (ausgeführt) · ▷ Lauf nötig (Konseq
 ---
 
 ## 4. Verbindlicher Umsetzungsplan
+
+> **Rev. 13:** Reihenfolge und neue WP (`V3E`, `V3R`, `F0.6`, `F1.8`, `F1.9`) nach `D-115`; Schritte je Crate in `crates/*/PLAN.md`. Die Tabelle „Offene Punkte“ unten ist historisch; offene Messwerte stehen in SPEC §10.6.
 
 Der verbindliche Plan ist [`docs/SPEC.md` §11](SPEC.md) (Phasen `V`, `F0`–`F4`; `D-47`, `D-76`). Die Pakete `R0.1`…`R4.1` aus Rev. 7 bleiben als Arbeitspakete innerhalb dieser Phasen erhalten.
 
