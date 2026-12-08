@@ -19,12 +19,32 @@ use crate::hyperedge::HyperEdgeId;
 #[derive(Clone)]
 pub struct GraphScanner {
     graph: Arc<CsrGraph>,
+    /// Treffer-Prädikat `(Dokument, breiter Scope, Ziel-Dokumente)`; Scan und
+    /// Positivkontrolle nutzen dasselbe (KA-01).
+    detect: fn(DocId, bool, &BTreeSet<DocId>) -> bool,
+}
+
+fn default_detect(doc: DocId, broad: bool, targets: &BTreeSet<DocId>) -> bool {
+    broad || targets.contains(&doc)
 }
 
 impl GraphScanner {
     /// Erzeugt einen neuen [`GraphScanner`].
     pub fn new(graph: Arc<CsrGraph>) -> Self {
-        Self { graph }
+        Self {
+            graph,
+            detect: default_detect,
+        }
+    }
+
+    /// Testhilfe: ersetzt das Treffer-Prädikat, z. B. durch einen blinden Scanner.
+    #[cfg(test)]
+    pub(crate) fn with_detector(
+        mut self,
+        detect: fn(DocId, bool, &BTreeSet<DocId>) -> bool,
+    ) -> Self {
+        self.detect = detect;
+        self
     }
 
     fn scan_positive_control(&self, session: &mut ScanSession) -> Result<()> {
@@ -54,13 +74,16 @@ impl GraphScanner {
             inner.pending_edge_count += 1;
             inner.is_dirty = true;
         }
-        let guard = canary.inner_read();
-        let matched = guard
-            .doc_to_edges
-            .get(&canary_doc)
-            .is_some_and(|edges| !edges.is_empty());
-        drop(guard);
-        if matched {
+        // KA-01: Dieselbe Scan-Routine wie im Ziel-Scan muss das Kanarien-Dokument finden.
+        let mut hits = 0u64;
+        Self::scan_graph(
+            &canary,
+            false,
+            &BTreeSet::from([canary_doc]),
+            self.detect,
+            &mut |_| hits = hits.saturating_add(1),
+        );
+        if hits > 0 {
             let hash = *blake3::hash(b"graph_canary_positive_control").as_bytes();
             session.record_unit(hash, false);
             session.record_control_match();
@@ -70,8 +93,22 @@ impl GraphScanner {
 
     fn scan_residuals(&self, session: &mut ScanSession, scope: &ResolvedScope) -> Result<()> {
         let (broad, target_docs) = extract_scope_docs(scope);
-        let matches = |doc: DocId| broad || target_docs.contains(&doc);
-        let inner = self.graph.inner_read();
+        Self::scan_graph(&self.graph, broad, &target_docs, self.detect, &mut |hash| {
+            session.record_unit(hash, true);
+        });
+        Ok(())
+    }
+
+    /// Meldet jede Spur eines Ziel-Dokuments als Rest an `sink`.
+    fn scan_graph(
+        graph: &CsrGraph,
+        broad: bool,
+        target_docs: &BTreeSet<DocId>,
+        detect: fn(DocId, bool, &BTreeSet<DocId>) -> bool,
+        sink: &mut dyn FnMut([u8; 32]),
+    ) {
+        let matches = |doc: DocId| detect(doc, broad, target_docs);
+        let inner = graph.inner_read();
 
         for (&doc_id, edges) in inner.doc_to_edges.iter() {
             if matches(doc_id) {
@@ -82,7 +119,7 @@ impl GraphScanner {
                         from.inner(),
                         to.inner()
                     );
-                    session.record_unit(*blake3::hash(key.as_bytes()).as_bytes(), true);
+                    sink(*blake3::hash(key.as_bytes()).as_bytes());
                 }
             }
         }
@@ -95,7 +132,7 @@ impl GraphScanner {
                 if let Some(doc_id) = inner.source_doc_id_at(j) {
                     if matches(doc_id) {
                         let key = format!("csr_edge:{f_idx}:{j}:{}", doc_id.inner());
-                        session.record_unit(*blake3::hash(key.as_bytes()).as_bytes(), true);
+                        sink(*blake3::hash(key.as_bytes()).as_bytes());
                     }
                 }
             }
@@ -106,7 +143,7 @@ impl GraphScanner {
                 if let Some(doc_id) = edge.source_doc_id {
                     if matches(doc_id) {
                         let key = format!("pending_edge:{from_idx}:{pos}:{}", doc_id.inner());
-                        session.record_unit(*blake3::hash(key.as_bytes()).as_bytes(), true);
+                        sink(*blake3::hash(key.as_bytes()).as_bytes());
                     }
                 }
             }
@@ -122,7 +159,7 @@ impl GraphScanner {
                             from_ent.inner(),
                             doc_id.inner()
                         );
-                        session.record_unit(*blake3::hash(key.as_bytes()).as_bytes(), true);
+                        sink(*blake3::hash(key.as_bytes()).as_bytes());
                     }
                 }
             }
@@ -132,7 +169,7 @@ impl GraphScanner {
             if let Some(doc_id) = he.source_doc_id {
                 if matches(doc_id) {
                     let key = format!("hyperedge:{}:{}", he_id.inner(), doc_id.inner());
-                    session.record_unit(*blake3::hash(key.as_bytes()).as_bytes(), true);
+                    sink(*blake3::hash(key.as_bytes()).as_bytes());
                 }
             }
         }
@@ -140,11 +177,9 @@ impl GraphScanner {
         for (&doc_id, he_ids) in inner.doc_to_hyperedges.iter() {
             if matches(doc_id) && !he_ids.is_empty() {
                 let key = format!("doc_to_hyperedges:{}:{}", doc_id.inner(), he_ids.len());
-                session.record_unit(*blake3::hash(key.as_bytes()).as_bytes(), true);
+                sink(*blake3::hash(key.as_bytes()).as_bytes());
             }
         }
-
-        Ok(())
     }
 }
 
@@ -545,6 +580,26 @@ mod tests {
             }],
             0,
         )
+    }
+
+    /// KA-01: Ein blinder Graph-Scanner (Prädikat schlägt nie an) darf keinen Nachweis erzeugen.
+    #[test]
+    fn blind_graph_scanner_never_mints_witness() {
+        let graph = Arc::new(CsrGraph::new());
+        let scope = doc_scope(DocId::new(42));
+        let clock = SystemClock::new();
+        let ctx = RequestContext::new(TenantId::SYSTEM, TxId::new(2));
+        let seeing = GraphScanner::new(Arc::clone(&graph));
+        assert!(seeing
+            .scan(&ctx, &scope, ScanTechnique::IndexIntrospection, &clock)
+            .is_ok());
+        let blind = GraphScanner::new(graph).with_detector(|_, _, _| false);
+        assert!(
+            blind
+                .scan(&ctx, &scope, ScanTechnique::IndexIntrospection, &clock)
+                .is_err(),
+            "blinder Graph-Scanner darf keinen Nachweis liefern"
+        );
     }
 
     #[tokio::test]
