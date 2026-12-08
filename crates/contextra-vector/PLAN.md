@@ -106,7 +106,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Nr. | WP | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe | Rückbau |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `V1` | `flat.rs` mit `search(q, k, allowed)` | `flat_exact_recall_is_one` auf 5k-Fixture (rot: Modul fehlt) | Recall = 1,0, p50 20k×384 ≤ 1 ms Ziel | M | 0 % |
-| 2 | `V1` | `VectorIndex` kombiniert HNSW + Flat-Tail | `tail_is_searched_before_hnsw_covers` (rot) | Insert wartet nie auf HNSW | M | 10 % |
+| 2 | `V1` | `VectorIndex` kombiniert HNSW + Flat-Tail; Sichtbarkeit nur über `allowed`, `seq_log` und `compact_seq_log` entfallen (`A-03`, `A-04`) | `tail_is_searched_before_hnsw_covers` und `search_does_not_copy_seq_log` (rot) | Insert wartet nie auf HNSW; `rg seq_log crates/contextra-vector` leer | M | 10 % |
 | 3 | `F3.4` | Löschreparatur 2-Hop und Hintergrund-Neuaufbau ab Schwelle; `partial_rebuild.rs` und Feature entfernen | `recall_after_20pct_delete_ge_095` auf echter Fixture (rot: 0,436-Pfad) | ≥ 0,95 bei 20 % | L | 40 % |
 | 4 | `F1.3` | NaN/Inf-Prüfung beim Einfügen | `insert_nan_rejected` (rot: wird akzeptiert oder in Kernel geprüft) | Fehler `InvalidInput` | S | 0 % |
 | 5 | `F3.4` | ACORN mit exaktem Rückfall bei `|allowed| ≤ flat_threshold` | `filtered_1pct_recall` (rot: ACORN-1 verliert Treffer) | Recall@10 ≥ 0,95 bei 1 % | M | 10 % |

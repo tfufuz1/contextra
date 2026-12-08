@@ -145,7 +145,7 @@ Reihenfolge nach Nutzwert und Abhängigkeit. Ein WP endet an seinem Gate. Die Sc
 | 19 | `F1.5` | `bincode`/`sha2`/`docid-128` entfernen (`D-126`, `D-133`), `checkpoint` ohne Hardlinks über `sys` (`D-137`), `serde_json` ohne Advisory | `types`, `text`, `graph`, `checkpoint` | `cargo deny` mit `ignore = []`, Restore-Crash-Test |
 | 20 | `F1.6` | Argon2id-Schlüsselhülle, `WalHmac` entfernen, `SecretString` (`D-131`) | `crypto`, `store` | Ablehnungs-Fixture ohne `keys.hdr`, Ableitung ≤ 1 s |
 | 21 | `F1.7` | Rückbau `graph`-Module (`D-134`) | `graph`, `engine` | `tests/arch` grün |
-| 22 | `V4` | Verschmolzener Flush, Vektor-/Text-Segmente, Start ohne Neuaufbau, `durable.rs` → `sys`, Teildateien, Scanner für Segmente (`D-69`, `D-70`, `D-80`, `D-98`, `D-99`, `D-102`) | `store`, `vector`, `text`, `sys`, `engine` | B-7, T-13, T-14, Kaltstart-Gate |
+| 22 | `V4` | Verschmolzener Flush, Vektor-/Text-Segmente, Start ohne Neuaufbau, Teildateien, Scanner für Segmente (`D-69`, `D-70`, `D-80`, `D-98`, `D-99`, `D-102`) | `store`, `vector`, `text`, `sys`, `engine` | B-7, T-13, T-14, Kaltstart-Gate |
 | 23 | `F2.5` | Eval-Suite, Goldsets (`D-121`), Experimente `E-F1`, `E-A1` | `cli`, `contextra-bench` | §10.5 |
 | 24 | `F3.1`…`F3.6` | Leistung: Keyspace/Typen-Bench, Store-Lesepfad + `E-S1` (`PA-39`), Hybrid parallel + Rerank-Feature (`E-R1`), Vektor (`E-V1`…`E-V3`, `PA-38`), Text (`E-T1`, `PA-36`), Ressourcenbudget | je WP | §10.2, §10.6 |
 | 25 | `V5`/`F3.7` | Synchrone Index-Traits; `graph` optional, Default aus, nicht in `default-members` (`D-72`, `D-73`, `D-134`) | `engine`, `graph` | Build mit/ohne `graph` |
@@ -153,7 +153,7 @@ Reihenfolge nach Nutzwert und Abhängigkeit. Ein WP endet an seinem Gate. Die Sc
 | 27 | `F4.2` | Pakete je OS, SBOM, Meldeweg, `backup`/`restore` (`D-137`) | `cli`, `checkpoint` | Release-Checkliste |
 | – | nach 1.0 | `contextra-py`, `privacy-lite`, Graph als Default, `gui`, weitere Formate, Worker-Sandbox | – | je §3.3 |
 
-Erledigt oder aufgegangen: `F0.1` (Rot-Tests `E2E-0`…`E2E-3` liegen in `tests/e2e`), `F0.3` (in `V3`/`V3E`), `F1.0` (`D-83`), `V2` und der Store-Teil von `V3` (Code am HEAD, `D-104`, `D-105`). GUI-Pakete `G.1`/`G.2` nach 1.0 (`D-144`).
+Erledigt oder aufgegangen: `F0.1` (Rot-Tests `E2E-0`…`E2E-3` liegen in `tests/e2e`), `F0.3` (in `V3`/`V3E`), `F1.0` (`D-83`), der Store-Teil von `V2` und `V3` (Code am HEAD, `D-104`, `D-105`); der Vektor-Teil von `V2` (`seq_log`, `A-03`, `A-04`) geht in `V1` auf (`W-137`). GUI-Pakete `G.1`/`G.2` nach 1.0 (`D-144`).
 
 ---
 
