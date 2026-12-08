@@ -1,26 +1,50 @@
-//! # Crash-Recovery des LSM-Trees (Ring 1)
+//! # Crash-Recovery des LSM-Trees (`MFW5` + `MANIFEST V5`, `D-81`, `D-90`, `D-92`, `D-96`)
 //!
-//! Stellt den letzten konsistenten Zustand durch Manifest- und WAL-Replay wieder her.
+//! Prüft zuerst Dateisystemklasse (`SPEC §9.3`) und Store-Format rein lesend (`D-92`),
+//! lädt gültige SSTables, spielt ausstehende `MFW5`-Segmente streaming mit 1-MiB-Puffer
+//! über `CommitApplier` ein (`I-9`..`I-12`, `T-APPLY-1`, `T-APPLY-2`) und startet den
+//! WAL-Writer-Aktor sowie Applier-Task.
 
+use super::actor::{apply_batch_to_memtable, ActorInit, Mfw5PipelineHandle};
 use super::*;
+use crate::budget::BudgetLedger;
 use crate::compaction::{CompactionEngine, MergeOperator};
 use crate::io_seam::RealFs;
+use crate::manifest::{Manifest, ManifestEntry, StoreOpenKind, STORE_FORMAT_V5};
 use crate::memtable::MemTable;
+use crate::record::{decode_catalog_key, decode_manifest_key, decode_record_key, DocumentManifest};
 use crate::sstable::{create_block_cache_with_shards, SstableReader};
+use crate::time_index::TimeIndex;
 use crate::txn::{SnapshotRegistry, TxBuffer};
+use crate::wal::mfw5::{list_mfw5_segments, replay_segment_streaming, OpenReport};
 use crate::wal::KeyManager;
-use crate::wal::{Wal, WalOp};
 use contextra_ports::gate::ReadGate;
-use contextra_ports::Vfs;
-use contextra_ports::{ResourceBudget, ResourceTracker};
-use contextra_types::{ContextraError, Result, TxId, TOMBSTONE_BIT};
-use std::sync::atomic::{AtomicU64, Ordering};
+use contextra_ports::{
+    CommitApplier, NoopCommitApplier, ResourceBudget, ResourceTracker, SeededRng, Vfs, WalOp,
+};
+use contextra_sys::{classify_filesystem, SysFsClass};
+use contextra_types::{
+    CatalogColId, CollectionName, CommitSeq, ContextraError, DocKey, FsClass, GenerationId, Result,
+    TenantId, TOMBSTONE_BIT,
+};
+use std::collections::BTreeMap;
+use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 
-// Temp-Dateizaehler liegt in `crate::util` (ungegatet, von `wal` mitbenutzt).
 pub(crate) use crate::util::next_temp_file_counter;
 
-/// Helper to generate a 32-byte cryptographic salt using the provided [`KeyMaterialSource`].
+fn map_fs_class(sys: SysFsClass) -> FsClass {
+    match sys {
+        SysFsClass::Local => FsClass::Local,
+        SysFsClass::CowWithHint => FsClass::CowWithHint,
+        SysFsClass::Network => FsClass::Network,
+        SysFsClass::Fuse => FsClass::Fuse,
+        SysFsClass::CloudSync => FsClass::CloudSync,
+        SysFsClass::FatExfat => FsClass::FatExfat,
+        SysFsClass::Unknown => FsClass::Unknown,
+    }
+}
+
 pub(crate) fn generate_crypto_salt_with_source(
     key_source: &dyn crate::key_source::KeyMaterialSource,
 ) -> Result<[u8; 32]> {
@@ -29,13 +53,11 @@ pub(crate) fn generate_crypto_salt_with_source(
     Ok(buf)
 }
 
-/// Helper to generate a 32-byte cryptographic salt with default OS-CSPRNG.
 pub(crate) fn generate_crypto_salt() -> Result<[u8; 32]> {
     let source = crate::key_source::OsKeyMaterialSource;
     generate_crypto_salt_with_source(&source)
 }
 
-/// Testhilfe: `SALT` atomar über das echte Dateisystem schreiben.
 #[cfg(test)]
 pub(crate) async fn write_salt_atomically(
     salt_path: &std::path::Path,
@@ -74,7 +96,9 @@ pub(super) async fn directory_is_pristine(
             .and_then(|n| n.to_str())
             .unwrap_or("");
         if name_str.starts_with("wal-")
+            || name_str.starts_with("wal_")
             || name_str == "wal.log"
+            || name_str.ends_with(".wal")
             || name_str.ends_with(".sst")
             || name_str == "MANIFEST"
         {
@@ -85,30 +109,104 @@ pub(super) async fn directory_is_pristine(
     Ok(true)
 }
 
-struct PendingTxOp {
-    lsn: u64,
-    op: WalOp,
+fn contains_legacy_tx_intent_key(sst: &SstableReader) -> Result<bool> {
+    const PREFIX: &[u8] = b"__tx_intent:";
+    const PREFIX_END: &[u8] = b"__tx_intent;";
+    let first = sst.first_key();
+    let last = sst.last_key();
+    if !first.is_empty() && !last.is_empty() && (PREFIX_END < first.as_ref() || PREFIX > last.as_ref()) {
+        return Ok(false);
+    }
+    let mut found = false;
+    sst.scan_keys_sync(|k, _| {
+        if k.starts_with(PREFIX) {
+            found = true;
+            return Ok(false);
+        }
+        Ok(k <= PREFIX_END)
+    })?;
+    Ok(found)
+}
+
+fn absorb_recovered_kv(
+    key: &[u8],
+    val: &[u8],
+    is_tombstone: bool,
+    catalog: &mut BTreeMap<(TenantId, CollectionName), CatalogColId>,
+    fingerprints: &mut BTreeMap<(TenantId, CatalogColId), (u32, Vec<u8>)>,
+    manifest_versions: &mut BTreeMap<(TenantId, CatalogColId, DocKey), u64>,
+    next_slots: &mut BTreeMap<(TenantId, CatalogColId, GenerationId), u32>,
+) {
+    if let Some((tenant, name)) = decode_catalog_key(key) {
+        if is_tombstone {
+            catalog.remove(&(tenant, name));
+        } else if let Ok(arr) = <[u8; 4]>::try_from(val) {
+            catalog.insert((tenant, name), CatalogColId(u32::from_le_bytes(arr)));
+        }
+        return;
+    }
+    if let Some((tenant, col, slot)) = decode_record_key(key) {
+        let entry = next_slots
+            .entry((tenant, col, GenerationId::INITIAL))
+            .or_insert(0);
+        let next = slot.as_u32().saturating_add(1);
+        if next > *entry {
+            *entry = next;
+        }
+        return;
+    }
+    if let Some((tenant, col, doc_key)) = decode_manifest_key(key) {
+        if is_tombstone {
+            manifest_versions.remove(&(tenant, col, doc_key));
+        } else if let Ok(dm) = DocumentManifest::decode(val) {
+            manifest_versions.insert((tenant, col, doc_key), dm.version);
+        }
+        return;
+    }
+    if let Ok(s) = std::str::from_utf8(key) {
+        if let Some(rest) = s.strip_prefix("t:") {
+            if let Some((t_str, rest2)) = rest.split_once(":c:") {
+                if let Some(c_str) = rest2.strip_suffix(":fp") {
+                    if let (Ok(t_id), Ok(c_id)) = (t_str.parse::<u64>(), c_str.parse::<u32>()) {
+                        let k = (TenantId(t_id), CatalogColId(c_id));
+                        if is_tombstone {
+                            fingerprints.remove(&k);
+                        } else if val.len() >= 4 {
+                            // Standard-Default-Dim falls nur rohe Fingerprint-Bytes vorliegen
+                            let dim = u32::try_from(val.len() / 4).unwrap_or(1).max(1);
+                            fingerprints.insert(k, (dim, val.to_vec()));
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 impl LsmStorage {
     pub async fn new(config: LsmConfig) -> Result<Self> {
-        Self::new_with_merge_operator_and_policy(
+        Self::open_full(
             config,
             None,
             super::config::RecoveryPolicy::Quarantine,
+            Arc::new(NoopCommitApplier),
         )
         .await
     }
 
-    /// Opens storage with an explicit policy for SSTables absent from the manifest.
     pub async fn new_with_recovery_policy(
         config: LsmConfig,
         recovery_policy: super::config::RecoveryPolicy,
     ) -> Result<Self> {
-        Self::new_with_merge_operator_and_policy(config, None, recovery_policy).await
+        Self::open_full(
+            config,
+            None,
+            recovery_policy,
+            Arc::new(NoopCommitApplier),
+        )
+        .await
     }
 
-    /// Opens storage with an explicit policy for unmanifested SSTables.
     pub async fn open_with_recovery_policy(
         config: LsmConfig,
         recovery_policy: super::config::RecoveryPolicy,
@@ -120,18 +218,20 @@ impl LsmStorage {
         config: LsmConfig,
         merge_operator: Option<Arc<dyn MergeOperator>>,
     ) -> Result<Self> {
-        Self::new_with_merge_operator_and_policy(
+        Self::open_full(
             config,
             merge_operator,
             super::config::RecoveryPolicy::Quarantine,
+            Arc::new(NoopCommitApplier),
         )
         .await
     }
 
-    async fn new_with_merge_operator_and_policy(
+    pub(super) async fn open_full(
         config: LsmConfig,
         merge_operator: Option<Arc<dyn MergeOperator>>,
         recovery_policy: super::config::RecoveryPolicy,
+        applier: Arc<dyn CommitApplier>,
     ) -> Result<Self> {
         if config.block_cache_shards == 0 || !config.block_cache_shards.is_power_of_two() {
             return Err(ContextraError::InvalidInput(format!(
@@ -140,23 +240,32 @@ impl LsmStorage {
             )));
         }
 
+        // F1.3: Dateisystemklasse vor jedem Schreibzugriff prüfen (`SPEC §9.3`, `D-57`).
+        let fs_class = map_fs_class(classify_filesystem(&config.path));
+        if fs_class.is_rejected() {
+            return Err(ContextraError::UnsupportedFilesystem { class: fs_class });
+        }
+
         let vfs: Arc<dyn Vfs> = config
             .vfs
             .clone()
             .map(|s| s.vfs().clone())
             .unwrap_or_else(|| Arc::new(RealFs));
 
-        vfs.create_dir_all(&config.path)?;
-        if let Some(parent) = config.path.parent() {
-            vfs.sync_dir(parent)?;
-        }
-
         let store_io = config
             .vfs
             .clone()
             .unwrap_or_else(|| crate::io_seam::StoreIo::new(Arc::clone(&vfs)));
 
-        // WP-L1: gebundenes Warten auf die Sperre (vorherige Instanz beendet evtl. noch Tasks).
+        // D-92: Bestehendes Verzeichnis rein lesend auf `store_format = 5` prüfen BEVOR irgendein
+        // Schreiben (`SALT`, `MANIFEST`, Lock, Journal) stattfindet!
+        let open_kind = Manifest::inspect_store_format_v5(&config.path, &store_io).await?;
+
+        vfs.create_dir_all(&config.path)?;
+        if let Some(parent) = config.path.parent() {
+            vfs.sync_dir(parent)?;
+        }
+
         let lock_clock = contextra_ports::SystemClock::new();
         let dir_lock = super::lifetime::acquire_dir_lock(
             &config.path,
@@ -199,9 +308,6 @@ impl LsmStorage {
             .map(|p| KeyManager::try_new(p, &salt).map(Arc::new))
             .transpose()?;
 
-        // Drain pending-delete.list (via open_early) BEFORE listing WAL files so that
-        // any old WAL already committed to SSTables/MANIFEST and queued for deletion is
-        // removed prior to directory enumeration, preventing NotFound during WAL replay.
         let health = Arc::new(parking_lot::RwLock::new(StorageHealth::Healthy));
         let clock_arc: Arc<dyn contextra_ports::Clock> =
             Arc::new(contextra_ports::SystemClock::new());
@@ -210,10 +316,7 @@ impl LsmStorage {
             contextra_ports::NoopMetricsSink,
         )
             as Arc<dyn contextra_ports::MetricsSink>));
-        let wal_telemetry = crate::wal::telemetry::WalTelemetry::new(
-            Arc::clone(&clock_lock),
-            Arc::clone(&metrics_sink_container),
-        );
+
         let erasure_cfg = crate::erasure::StoreErasureConfig::for_data_dir(&config.path);
         let key_source = crate::key_source::OsKeyMaterialSource;
         let (erasure_kernel, mut erasure_boot_report) =
@@ -229,229 +332,40 @@ impl LsmStorage {
             .map_err(|e| ContextraError::Storage(format!("Erasure kernel open failed: {e}")))?;
         let erasure = Arc::new(erasure_kernel);
 
-        let mut max_wal_id: Option<u64> = None;
-        let mut wal_files = Vec::new();
-        let dir_entries = store_io
-            .read_dir(&config.path)
-            .await
-            .map_err(|e| ContextraError::Storage(format!("Failed to read data dir: {e}")))?;
-
-        for entry_path in dir_entries {
-            let name_str = entry_path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("");
-            if name_str.starts_with("wal-") && name_str.ends_with(".log") {
-                if let Ok(seq_component) = name_str[4..name_str.len() - 4].parse::<u128>() {
-                    wal_files.push((seq_component, entry_path.clone()));
-                    match u64::try_from(seq_component) {
-                        Ok(id) => {
-                            max_wal_id = Some(max_wal_id.unwrap_or(id).max(id));
-                        }
-                        Err(_) => {
-                            tracing::warn!(
-                                path = ?entry_path,
-                                seq_component = seq_component,
-                                "WAL filename sequence component overflows u64; ignoring from max_wal_id calculation"
-                            );
-                        }
-                    }
-                }
-            } else if name_str == "wal.log" {
-                wal_files.push((0, entry_path));
-                max_wal_id = Some(max_wal_id.unwrap_or(0));
-            }
-        }
-
-        wal_files.sort_by(|(ts_a, path_a), (ts_b, path_b)| {
-            ts_a.cmp(ts_b).then_with(|| path_a.cmp(path_b))
-        });
-
         let manifest_path = config.path.join("MANIFEST");
-        let manifest_exists = store_io.exists(&manifest_path).await?;
-        let manifest = Arc::new(
-            crate::manifest::Manifest::open_with_io(&manifest_path, store_io.clone()).await?,
-        );
-        #[allow(clippy::type_complexity)]
-        let (valid_manifest_sstables, dead_manifest_sstables, manifest_hwm): (
-            Option<std::collections::BTreeSet<std::path::PathBuf>>,
-            Option<std::collections::BTreeSet<std::path::PathBuf>>,
-            Option<[u8; 32]>,
-        ) = if manifest_exists {
+        let manifest = Arc::new(Manifest::open_with_io(&manifest_path, store_io.clone()).await?);
+        if open_kind == StoreOpenKind::Fresh {
+            manifest
+                .append(&ManifestEntry::StoreFormat {
+                    version: STORE_FORMAT_V5,
+                })
+                .await?;
+        }
+
+        let (valid_manifest_sstables, dead_manifest_sstables, wal_checkpoint_v5, manifest_applied_seq) = {
             let state = manifest.state_snapshot().await;
-            let valid_set = state.live().keys().map(|name| name.to_path_buf()).collect();
-            let dead_set = state.dead().iter().map(|name| name.to_path_buf()).collect();
-            let hwm = state.wal_hwm();
-            (Some(valid_set), Some(dead_set), hwm)
-        } else {
-            (None, None, None)
+            let valid_set: Option<std::collections::BTreeSet<std::path::PathBuf>> =
+                if matches!(open_kind, StoreOpenKind::ExistingV5 { .. }) {
+                    Some(state.live().keys().map(|name| name.to_path_buf()).collect())
+                } else {
+                    None
+                };
+            let dead_set: Option<std::collections::BTreeSet<std::path::PathBuf>> =
+                if matches!(open_kind, StoreOpenKind::ExistingV5 { .. }) {
+                    Some(state.dead().iter().map(|name| name.to_path_buf()).collect())
+                } else {
+                    None
+                };
+            (
+                valid_set,
+                dead_set,
+                state.wal_checkpoint_v5(),
+                state.applied_seq(),
+            )
         };
 
-        let memtable = MemTable::new();
-        let mut max_seq = 0u64;
-        let mut max_tx = 0u64;
-        let mut replayed_size = 0u64;
-        let mut pending_tx_map: std::collections::BTreeMap<u64, Vec<PendingTxOp>> =
-            std::collections::BTreeMap::new();
-
-        let mut last_replayed_hmac: Option<[u8; 32]> = None;
-        let mut replayed_hmac_set = std::collections::BTreeSet::new();
-        replayed_hmac_set.insert([0u8; 32]);
-
-        for (_ts, wal_path) in &wal_files {
-            let wal = Wal::open_read_only(wal_path, key_manager.clone()).await?;
-            let wal_entries = wal.replay().await?;
-
-            if let Some((_, last_entry, _)) = wal_entries.last() {
-                last_replayed_hmac = Some(last_entry.checksum);
-            }
-
-            for (lsn, entry, _offset) in &wal_entries {
-                replayed_hmac_set.insert(entry.checksum);
-                let raw_lsn = *lsn & !TOMBSTONE_BIT;
-                if raw_lsn > max_seq {
-                    max_seq = raw_lsn;
-                }
-
-                match &entry.op {
-                    WalOp::Put { .. } | WalOp::Delete { .. } => {
-                        let tx_id = entry.tx_id().inner();
-                        if tx_id > max_tx && tx_id < TxId::INTERNAL_BASE {
-                            max_tx = tx_id;
-                        }
-                        pending_tx_map.entry(tx_id).or_default().push(PendingTxOp {
-                            lsn: *lsn,
-                            op: entry.op.clone(),
-                        });
-                    }
-                    WalOp::TxEnd { tx_id, committed } => {
-                        let tx_raw = tx_id.inner();
-                        if tx_raw > max_tx && tx_raw < TxId::INTERNAL_BASE {
-                            max_tx = tx_raw;
-                        }
-                        if *committed {
-                            let gate = erasure.gate_ref();
-                            let gate_active = gate.is_active();
-                            if let Some(ops) = pending_tx_map.remove(&tx_raw) {
-                                for op in ops {
-                                    match op.op {
-                                        WalOp::Put { key, value, tx_id } => {
-                                            if gate_active
-                                                && gate.discard_rule(
-                                                    &key,
-                                                    contextra_types::Seq(op.lsn & !TOMBSTONE_BIT),
-                                                ) == contextra_ports::gate::DiscardRule::MayDrop
-                                            {
-                                                continue;
-                                            }
-                                            replayed_size += (key.len() + value.len()) as u64;
-                                            memtable.put(
-                                                Bytes::from(key),
-                                                Bytes::from(value),
-                                                op.lsn,
-                                                tx_id.inner(),
-                                            );
-                                        }
-                                        WalOp::Delete { key, tx_id } => {
-                                            if gate_active
-                                                && gate.discard_rule(
-                                                    &key,
-                                                    contextra_types::Seq(op.lsn & !TOMBSTONE_BIT),
-                                                ) == contextra_ports::gate::DiscardRule::MayDrop
-                                            {
-                                                continue;
-                                            }
-                                            replayed_size += key.len() as u64;
-                                            memtable.put(
-                                                Bytes::from(key),
-                                                Bytes::new(),
-                                                op.lsn | TOMBSTONE_BIT,
-                                                tx_id.inner(),
-                                            );
-                                        }
-                                        WalOp::TxEnd { .. } => {}
-                                    }
-                                }
-                            }
-                        } else {
-                            pending_tx_map.remove(&tx_raw);
-                        }
-                    }
-                }
-            }
-
-            let orphan_ops: usize = pending_tx_map.values().map(|v| v.len()).sum();
-            if orphan_ops > 0 {
-                tracing::warn!(
-                    orphan_ops = orphan_ops,
-                    wal_path = ?wal_path,
-                    "Discarded uncommitted orphan transaction operations from WAL segment"
-                );
-                pending_tx_map.clear();
-            }
-
-            drop(wal);
-        }
-
-        if let Some(expected_hwm) = manifest_hwm {
-            let actual_tail_hmac = last_replayed_hmac.unwrap_or([0u8; 32]);
-            let check_hmac = if replayed_hmac_set.contains(&expected_hwm)
-                || valid_manifest_sstables
-                    .as_ref()
-                    .is_some_and(|s| !s.is_empty())
-            {
-                expected_hwm
-            } else {
-                actual_tail_hmac
-            };
-            if contextra_crypto::verify_wal_chain_completeness(&check_hmac, &expected_hwm).is_err()
-            {
-                return Err(ContextraError::wal_truncation_detected(
-                    expected_hwm,
-                    actual_tail_hmac,
-                ));
-            }
-        }
-
-        let active_wal_path = if let Some((_, last_path)) = wal_files.last() {
-            last_path.clone()
-        } else {
-            config.path.join("wal.log")
-        };
-        let wal_config =
-            crate::wal::WalConfig::for_lsm(key_manager.clone(), config.wal_flusher_window_micros)
-                .with_keep_alive(lifetime.keep_alive())
-                .with_durability(config.durability_mode);
-        #[cfg(feature = "fault-injection")]
-        let wal_faults = crate::wal::WalFaults::default();
-        #[cfg(feature = "fault-injection")]
-        let wal_config = wal_config.with_faults(wal_faults.clone());
-        let wal = Wal::open_for_lsm_with_config(
-            &active_wal_path,
-            wal_config,
-            Some(wal_telemetry.clone()),
-        )
-        .await?;
-
-        let budget_config = ResourceBudget {
-            memory_limit: config.max_ram_mb * 1024 * 1024,
-        };
-        let resource_tracker = Arc::new(ResourceTracker::new(budget_config));
-        if replayed_size > 0 {
-            if let Err(e) = resource_tracker.consume_memory(replayed_size) {
-                tracing::warn!(
-                    replayed_bytes = replayed_size,
-                    "Memory budget tracking nach WAL-Replay fehlgeschlagen: {e}. \
-                     Budget-Accounting unpräzise bis zum nächsten Flush."
-                );
-            }
-        }
-
-        let tx_buffer = TxBuffer::new_with_config(16, config.tx_timeout);
-
-        let mut pending_rollbacks = Vec::new();
         let mut sst_files = Vec::new();
-        let mut adopted_orphans = std::collections::BTreeSet::new();
+        let mut adopted_entries = std::collections::BTreeSet::new();
         let mut reported_orphans = Vec::new();
         let dir_entries = store_io
             .read_dir(&config.path)
@@ -460,28 +374,13 @@ impl LsmStorage {
 
         for path in dir_entries {
             let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            if file_name.starts_with("rollback-") && file_name.ends_with(".intent") {
-                let hex_part = &file_name[9..file_name.len() - 7];
-                if hex_part.len() == 16 {
-                    if let Ok(target_tx) = u64::from_str_radix(hex_part, 16) {
-                        tracing::error!(
-                            target_tx = target_tx,
-                            intent_path = ?path,
-                            "Unfinished rollback intent file detected during LsmStorage startup! Recovery required."
-                        );
-                        pending_rollbacks.push(target_tx);
-                    }
-                }
-            } else if file_name.ends_with(".tmp")
+            if file_name.ends_with(".tmp")
                 || path.extension().is_some_and(|ext| ext == "tmp")
                 || file_name.starts_with("SALT.tmp.")
                 || file_name.starts_with("MANIFEST.new.")
                 || crate::io_seam::is_legacy_temp_name(file_name)
             {
-                tracing::warn!("Removing leftover un-renamed temp file: {:?}", path);
-                if let Err(e) = store_io.remove_file(&path).await {
-                    tracing::warn!("Failed to remove leftover temp file {:?}: {}", path, e);
-                }
+                let _ = store_io.remove_file(&path).await;
             } else if path.extension().is_some_and(|ext| ext == "sst") {
                 if let Some(ref valid_set) = valid_manifest_sstables {
                     let path_key = std::path::Path::new(file_name);
@@ -491,10 +390,7 @@ impl LsmStorage {
                         .as_ref()
                         .is_some_and(|dead_set| dead_set.contains(path_key))
                     {
-                        tracing::info!("Removing dead SSTable file proven by MANIFEST: {:?}", path);
-                        if let Err(e) = store_io.remove_file(&path).await {
-                            tracing::warn!("Failed to remove dead SSTable {:?}: {}", path, e);
-                        }
+                        let _ = store_io.remove_file(&path).await;
                     } else {
                         match recovery_policy {
                             super::config::RecoveryPolicy::Fail => {
@@ -504,7 +400,7 @@ impl LsmStorage {
                                 )));
                             }
                             super::config::RecoveryPolicy::Adopt => {
-                                adopted_orphans.insert(path.clone());
+                                adopted_entries.insert(path.clone());
                                 reported_orphans.push(path.clone());
                                 sst_files.push(path);
                             }
@@ -536,11 +432,6 @@ impl LsmStorage {
                                 store_io.sync_dir(&quarantine_dir).await?;
                                 store_io.sync_dir(&config.path).await?;
                                 reported_orphans.push(path.clone());
-                                tracing::warn!(
-                                    "Unmanifested or orphaned SSTable quarantined: {:?} -> {:?}",
-                                    path,
-                                    quarantine_path
-                                );
                             }
                         }
                     }
@@ -551,42 +442,33 @@ impl LsmStorage {
             }
         }
         erasure_boot_report.orphans = reported_orphans;
-        // Fail-closed: Eine lebende, aber fehlende SSTable bedeutet verlorene Daten. Nur ein
-        // offener Rollback-Intent erklärt das Fehlen; dann wird die Datei ausgetragen, sonst
-        // führte das Manifest sie auch nach dem fortgesetzten Rollback weiter.
+
         if let Some(ref valid_set) = valid_manifest_sstables {
             let present: std::collections::BTreeSet<&std::ffi::OsStr> = sst_files
                 .iter()
                 .filter_map(|path| path.file_name())
                 .collect();
-            let missing: Vec<&PathBuf> = valid_set
+            let missing: Vec<&std::path::PathBuf> = valid_set
                 .iter()
                 .filter(|name| !present.contains(name.as_os_str()))
                 .collect();
             if !missing.is_empty() {
-                if pending_rollbacks.is_empty() {
-                    return Err(ContextraError::Storage(format!(
-                        "MissingSstable: MANIFEST lists {missing:?} but the files do not exist"
-                    )));
-                }
-                tracing::warn!(
-                    ?missing,
-                    "Removing SSTables lost to an unfinished rollback from MANIFEST"
-                );
-                let removals: Vec<_> = missing
-                    .into_iter()
-                    .map(|name| crate::manifest::ManifestEntry::Remove { path: name.clone() })
-                    .collect();
-                manifest.append_batch(&removals).await?;
+                return Err(ContextraError::Storage(format!(
+                    "MissingSstable: MANIFEST lists {missing:?} but the files do not exist"
+                )));
             }
         }
-        pending_rollbacks.sort_unstable();
+
         sst_files.sort();
-
         let block_cache = create_block_cache_with_shards(64, config.block_cache_shards);
+        let mut sstables_vec = Vec::new();
+        let mut max_sst_seq = 0u64;
+        let mut initial_catalog = BTreeMap::new();
+        let mut initial_fingerprints = BTreeMap::new();
+        let mut initial_manifest_versions = BTreeMap::new();
+        let mut initial_next_slots = BTreeMap::new();
+        let mut adopt_batch = Vec::new();
 
-        let mut sstables = Vec::new();
-        let mut adopted_entries = Vec::new();
         for path in sst_files {
             let reader = SstableReader::open_with_vfs(
                 &path,
@@ -596,52 +478,338 @@ impl LsmStorage {
             )
             .await?;
 
-            if adopted_orphans.contains(&path) {
-                adopted_entries.push(crate::manifest::ManifestEntry::Add {
+            if contains_legacy_tx_intent_key(&reader)? {
+                return Err(ContextraError::UnsupportedStoreVersion {
+                    found: "legacy __tx_intent key in SSTable".into(),
+                });
+            }
+
+            if adopted_entries.contains(&path) {
+                adopt_batch.push(ManifestEntry::Add {
                     path: path.clone(),
                     max_tx: reader.metadata().max_tx_id,
                 });
             }
 
             let raw_sst_max_seq = reader.metadata().max_seq & !TOMBSTONE_BIT;
-            if raw_sst_max_seq > max_seq {
-                max_seq = raw_sst_max_seq;
+            if raw_sst_max_seq > max_sst_seq {
+                max_sst_seq = raw_sst_max_seq;
             }
-            if reader.metadata().max_tx_id > max_tx
-                && reader.metadata().max_tx_id < TxId::INTERNAL_BASE
-            {
-                max_tx = reader.metadata().max_tx_id;
-            }
-
-            sstables.push(Arc::new(reader));
+            sstables_vec.push(Arc::new(reader));
         }
 
-        sstables.sort_by_key(|sst| sst.metadata().max_seq & !TOMBSTONE_BIT);
+        sstables_vec.sort_by_key(|sst| sst.metadata().max_seq & !TOMBSTONE_BIT);
+        if !adopt_batch.is_empty() {
+            manifest.append_batch(&adopt_batch).await?;
+        }
+
+        // Rekonstruiere Katalog-, Fingerprint-, Manifestversion- und Slot-Zähler aus SSTables.
+        for sst in &sstables_vec {
+            let mut stream = sst.stream().await?;
+            while let Some((k, v, seq, _tx)) = stream.next_entry().await? {
+                absorb_recovered_kv(
+                    k.as_ref(),
+                    v.as_ref(),
+                    (seq & TOMBSTONE_BIT) != 0,
+                    &mut initial_catalog,
+                    &mut initial_fingerprints,
+                    &mut initial_manifest_versions,
+                    &mut initial_next_slots,
+                );
+            }
+        }
+
+        let max_ram_bytes = config
+            .max_ram_mb
+            .saturating_mul(1024 * 1024)
+            .max(256 * 1024);
+        let budget_ledger = Arc::new(BudgetLedger::new(max_ram_bytes));
+        let budget_config = ResourceBudget {
+            memory_limit: max_ram_bytes,
+        };
+        let resource_tracker = Arc::new(ResourceTracker::new(budget_config));
+        let replay_flush_threshold = budget_ledger.write_share_bytes().max(64 * 1024);
+
+        // Lade persistierten TimeIndex (falls vorhanden; V4).
+        let mut time_index = TimeIndex::new();
+        let ti_path = config.path.join("time_index.bin");
+        if let Ok(ti_bytes) = store_io.read(&ti_path).await {
+            if let Ok(pairs) = TimeIndex::decode_raw(&ti_bytes) {
+                let decoded = pairs
+                    .into_iter()
+                    .map(|(ts, seq)| (ts, CommitSeq::from_wire(seq)))
+                    .collect();
+                if let Ok(idx) = TimeIndex::from_decoded(decoded) {
+                    time_index = idx;
+                }
+            }
+        }
+
+        let wal_segments = list_mfw5_segments(&config.path)?;
+        let min_replay_seg_id = wal_checkpoint_v5.map_or(0, |cp| cp.min_replay_seg_id);
+        let mut current_tag = wal_checkpoint_v5.map_or([0u8; 16], |cp| cp.anchor_tag);
+        let base_checkpoint_seq = wal_checkpoint_v5
+            .map_or(CommitSeq::ZERO, |cp| cp.retired_hwm_seq)
+            .max(manifest_applied_seq)
+            .max(CommitSeq::from_wire(max_sst_seq));
+        let mut next_expected_seq = base_checkpoint_seq
+            .next()
+            .unwrap_or(CommitSeq::from_wire(1));
+        let mut highest_seq = base_checkpoint_seq;
+
+        let mut open_report = OpenReport::default();
+        let mut replay_memtable = MemTable::new();
+        let segment_counter = Arc::new(AtomicU64::new(0));
+        let snapshot_registry = Arc::new(SnapshotRegistry::new());
+        let replay_quarantine_dir = config.path.join("wal.quarantine");
+        let gate = erasure.gate_ref();
+        let gate_active = gate.is_active();
+
+        let mut last_seg_info: Option<(u32, std::path::PathBuf, u64, [u8; 16])> = None;
+
+        for (seg_id, seg_path) in &wal_segments {
+            if *seg_id < min_replay_seg_id {
+                continue;
+            }
+            let mut replay_batches = Vec::new();
+            let (_hdr, seg_rep) = replay_segment_streaming(
+                seg_path,
+                &replay_quarantine_dir,
+                key_manager.as_ref(),
+                config.wal_tail_policy,
+                config.durability_mode,
+                next_expected_seq,
+                current_tag,
+                |batch| {
+                    replay_batches.push(batch);
+                    Ok(())
+                },
+            )?;
+
+            open_report.frames_replayed = open_report
+                .frames_replayed
+                .saturating_add(seg_rep.frames_replayed);
+            open_report.wal_torn_tail_total = open_report
+                .wal_torn_tail_total
+                .saturating_add(seg_rep.wal_torn_tail_total);
+            if seg_rep.recovered_with_loss {
+                open_report.recovered_with_loss = true;
+            }
+            if seg_rep.wal_tail_loss.is_some() {
+                open_report.wal_tail_loss = seg_rep.wal_tail_loss;
+            }
+            current_tag = seg_rep.last_tag;
+            if let Some(last_s) = seg_rep.last_seq {
+                if last_s > highest_seq {
+                    highest_seq = last_s;
+                }
+                next_expected_seq = last_s.next().unwrap_or(last_s);
+            }
+            last_seg_info = Some((
+                *seg_id,
+                seg_path.clone(),
+                seg_rep.valid_end_offset,
+                current_tag,
+            ));
+
+            for batch in replay_batches {
+                // D-92: Alt-Keys im Replay strikt verweigern.
+                for op in &batch.ops {
+                    match op {
+                        WalOp::KvPut { key, value } => {
+                            if key.as_ref().starts_with(b"__tx_intent:") {
+                                return Err(ContextraError::UnsupportedStoreVersion {
+                                    found: "legacy __tx_intent key in WAL".into(),
+                                });
+                            }
+                            absorb_recovered_kv(
+                                key.as_ref(),
+                                value.as_ref(),
+                                false,
+                                &mut initial_catalog,
+                                &mut initial_fingerprints,
+                                &mut initial_manifest_versions,
+                                &mut initial_next_slots,
+                            );
+                        }
+                        WalOp::KvDelete { key } => {
+                            if key.as_ref().starts_with(b"__tx_intent:") {
+                                return Err(ContextraError::UnsupportedStoreVersion {
+                                    found: "legacy __tx_intent key in WAL".into(),
+                                });
+                            }
+                            absorb_recovered_kv(
+                                key.as_ref(),
+                                &[],
+                                true,
+                                &mut initial_catalog,
+                                &mut initial_fingerprints,
+                                &mut initial_manifest_versions,
+                                &mut initial_next_slots,
+                            );
+                        }
+                        WalOp::PutRecord {
+                            tenant,
+                            col,
+                            slot,
+                            record_bytes,
+                        } => {
+                            let k = crate::record::record_key(*tenant, *col, *slot);
+                            absorb_recovered_kv(
+                                k.as_ref(),
+                                record_bytes.as_ref(),
+                                false,
+                                &mut initial_catalog,
+                                &mut initial_fingerprints,
+                                &mut initial_manifest_versions,
+                                &mut initial_next_slots,
+                            );
+                        }
+                        WalOp::PutManifest {
+                            tenant,
+                            col,
+                            doc_key,
+                            manifest_bytes,
+                            ..
+                        } => {
+                            let k = crate::record::manifest_key(*tenant, *col, doc_key);
+                            absorb_recovered_kv(
+                                k.as_ref(),
+                                manifest_bytes.as_ref(),
+                                false,
+                                &mut initial_catalog,
+                                &mut initial_fingerprints,
+                                &mut initial_manifest_versions,
+                                &mut initial_next_slots,
+                            );
+                        }
+                        WalOp::PutVector { .. } | WalOp::Retire { .. } => {}
+                    }
+                }
+
+                // T-APPLY-2 (`D-90`): Deterministische Invariantenverletzung stoppt Open fail-closed.
+                if let Err(violation) = applier.apply_batch(&batch) {
+                    return Err(ContextraError::WalApplyFailed {
+                        seq: violation.seq.as_u64(),
+                    });
+                }
+
+                // Filter ggf. über aktives Erasure-Gate (`MayDrop`).
+                if gate_active {
+                    let seq_val = batch.commit_seq.as_u64();
+                    for op in &batch.ops {
+                        match op {
+                            WalOp::KvPut { key, value } => {
+                                if gate.discard_rule(key.as_ref(), contextra_types::Seq(seq_val))
+                                    != contextra_ports::gate::DiscardRule::MayDrop
+                                {
+                                    replay_memtable.put(
+                                        key.clone(),
+                                        value.clone(),
+                                        seq_val,
+                                        seq_val,
+                                    );
+                                }
+                            }
+                            WalOp::KvDelete { key } => {
+                                if gate.discard_rule(key.as_ref(), contextra_types::Seq(seq_val))
+                                    != contextra_ports::gate::DiscardRule::MayDrop
+                                {
+                                    replay_memtable.put(
+                                        key.clone(),
+                                        Bytes::new(),
+                                        seq_val | TOMBSTONE_BIT,
+                                        seq_val,
+                                    );
+                                }
+                            }
+                            _ => apply_batch_to_memtable(
+                                &replay_memtable,
+                                &contextra_ports::DurableBatch {
+                                    commit_seq: batch.commit_seq,
+                                    commit_unix_ms: batch.commit_unix_ms,
+                                    ops: vec![op.clone()],
+                                    applied_bytes: 0,
+                                },
+                            ),
+                        }
+                    }
+                } else {
+                    apply_batch_to_memtable(&replay_memtable, &batch);
+                }
+
+                if batch.commit_seq > base_checkpoint_seq
+                    && time_index
+                        .entries()
+                        .last()
+                        .is_none_or(|&(_, last_ti_seq)| batch.commit_seq > last_ti_seq)
+                {
+                    time_index.record(batch.commit_unix_ms, batch.commit_seq)?;
+                }
+
+                // T-APPLY-1 (`D-90`): Inkrementeller SSTable-Flush bei Budgetüberschreitung während WAL-Replay.
+                if replay_memtable.size() as u64 >= replay_flush_threshold {
+                    let count = segment_counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let sst_path = config.path.join(format!(
+                        "sst-{:020}-{:06}.sst",
+                        batch.commit_seq.as_u64(),
+                        count % 1_000_000
+                    ));
+                    let mut builder = SstableBuilder::create_with_vfs(
+                        &sst_path,
+                        key_manager.clone(),
+                        Arc::clone(&vfs),
+                    )
+                    .await?
+                    .with_max_seq_override(batch.commit_seq.as_u64());
+                    for (k, v, seq, tx) in replay_memtable.iter() {
+                        builder.add(&k, &v, seq, tx).await?;
+                    }
+                    builder.finish().await?;
+                    let reader = SstableReader::open_with_vfs(
+                        &sst_path,
+                        Arc::clone(&block_cache),
+                        key_manager.clone(),
+                        Arc::clone(&vfs),
+                    )
+                    .await?;
+                    manifest
+                        .append(&ManifestEntry::Add {
+                            path: sst_path,
+                            max_tx: batch.commit_seq.as_u64(),
+                        })
+                        .await?;
+                    sstables_vec.push(Arc::new(reader));
+                    replay_memtable = MemTable::new();
+                }
+            }
+        }
+
+        // I-12: Replay-Ende unter retired_hwm_seq ist immer fail-stop (`WalTruncationDetected`).
+        if let Some(cp) = wal_checkpoint_v5 {
+            if highest_seq < cp.retired_hwm_seq {
+                let mut expected = [0u8; 32];
+                expected[0..8].copy_from_slice(&cp.retired_hwm_seq.as_u64().to_le_bytes());
+                let mut observed = [0u8; 32];
+                observed[0..8].copy_from_slice(&highest_seq.as_u64().to_le_bytes());
+                return Err(ContextraError::wal_truncation_detected(expected, observed));
+            }
+        }
+
+        sstables_vec.sort_by_key(|sst| sst.metadata().max_seq & !TOMBSTONE_BIT);
+        open_report.visible_seq = highest_seq;
+
+        let remaining_mem_bytes = replay_memtable.size() as u64;
+        if remaining_mem_bytes > 0 {
+            budget_ledger.add_memtable_bytes(remaining_mem_bytes);
+            let _ = resource_tracker.consume_memory(remaining_mem_bytes);
+        }
+
         let sstables = Arc::new(crate::lsm::lock_order::OrderedRwLock::new(
             crate::lsm::lock_order::RANK_SSTABLES_RWLOCK,
-            sstables,
+            sstables_vec,
         ));
 
-        if !manifest_exists {
-            let ssts_read = sstables.read().await;
-            let mut add_entries = Vec::with_capacity(ssts_read.len() + 1);
-            for sst in ssts_read.iter() {
-                add_entries.push(crate::manifest::ManifestEntry::Add {
-                    path: sst.file_path().to_path_buf(),
-                    max_tx: sst.metadata().max_tx_id,
-                });
-            }
-            let initial_wal_hmac = *wal.last_hmac.lock();
-            add_entries.push(crate::manifest::ManifestEntry::WalCheckpoint {
-                hmac: initial_wal_hmac,
-            });
-            manifest.append_batch(&add_entries).await?;
-        } else if !adopted_entries.is_empty() {
-            manifest.append_batch(&adopted_entries).await?;
-        }
-
-        let snapshot_registry = Arc::new(SnapshotRegistry::new());
-        // Vor jedem Flush und jeder Kompaktierung: sonst ginge gepinnte Historie verloren.
         let pins = Arc::new(
             super::pins::DurablePins::load(
                 config.path.clone(),
@@ -652,10 +820,6 @@ impl LsmStorage {
         );
 
         let spawner = lifetime.spawner();
-
-        let wal_queue_depth = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let wal_queue_depth_clone = Arc::clone(&wal_queue_depth);
-
         let pressure_monitor = crate::system_pressure::SystemPressureMonitor::new_with_clock(
             std::time::Duration::from_millis(100),
             Arc::clone(&clock_arc),
@@ -663,12 +827,11 @@ impl LsmStorage {
         let pressure_rx = pressure_monitor.pressure_rx.clone();
         let ct_pressure = spawner.cancel_token();
         let metrics_sink_for_pressure = Arc::clone(&metrics_sink_container);
-
         spawner.spawn(async move {
             pressure_monitor
                 .run_with_metrics_sink(
                     ct_pressure,
-                    move || wal_queue_depth_clone.load(Ordering::Relaxed),
+                    || 0,
                     || 0,
                     0,
                     Some(metrics_sink_for_pressure),
@@ -701,13 +864,11 @@ impl LsmStorage {
         if let Some(mo) = merge_operator {
             compaction_engine_builder = compaction_engine_builder.with_merge_operator(mo);
         }
-
         let compaction_engine = Arc::new(compaction_engine_builder);
 
         let compaction_engine_for_loop = Arc::clone(&compaction_engine);
         let compaction_sstables = Arc::clone(&sstables);
         let compaction_path = config.path.clone();
-
         let ct_clone = spawner.cancel_token();
         spawner.spawn(async move {
             compaction_engine_for_loop
@@ -716,73 +877,83 @@ impl LsmStorage {
         });
 
         let flush_notify = Arc::new(tokio::sync::Notify::new());
-
-        let ssi_max_tracked_keys = config.ssi_max_tracked_keys;
-
-        let default_ssi_val = Arc::new(
-            crate::txn::SequenceLogSsiValidator::new_with_bounds(ssi_max_tracked_keys)
-                .with_metrics_sink(Arc::clone(&metrics_sink_container)),
-        );
-
         let state = Arc::new(crate::lsm::lock_order::OrderedRwLock::new(
             crate::lsm::lock_order::RANK_STATE_RWLOCK,
             LsmState {
-                memtable: Arc::new(memtable),
+                memtable: Arc::new(replay_memtable),
                 immutable_memtables: Vec::new(),
             },
-        ));
-        let wal_lock = Arc::new(crate::lsm::lock_order::OrderedRwLock::new(
-            crate::lsm::lock_order::RANK_WAL_PTR_RWLOCK,
-            Arc::new(wal),
-        ));
-        let next_seq_no = Arc::new(AtomicU64::new(max_seq.saturating_add(1)));
-        let last_committed_tx = Arc::new(AtomicU64::new(max_tx));
-        let last_applied_seq = Arc::new(AtomicU64::new(max_seq));
-        let commit_mutex = Arc::new(crate::lsm::lock_order::OrderedMutex::new(
-            crate::lsm::lock_order::RANK_COMMIT_MUTEX,
-            (),
         ));
         let flush_mutex = Arc::new(crate::lsm::lock_order::OrderedMutex::new(
             crate::lsm::lock_order::RANK_FLUSH_MUTEX,
             (),
         ));
-        let pending_sealed_wals = Arc::new(tokio::sync::Mutex::new(Vec::new()));
-        let flush_counter = Arc::new(AtomicU64::new(
-            max_wal_id.map(|m| m.saturating_add(1)).unwrap_or(0),
-        ));
-        let segment_counter = Arc::new(AtomicU64::new(0));
+        let sealed_wal_paths = Arc::new(tokio::sync::Mutex::new(Vec::new()));
+
+        let (active_seg_id, active_seg_path, active_seg_offset, active_header_written, initial_prev_tag) =
+            match last_seg_info {
+                Some((seg_id, seg_path, valid_end_offset, last_tag)) => {
+                    (seg_id, seg_path, valid_end_offset, true, last_tag)
+                }
+                None => {
+                    let seg_id = min_replay_seg_id.max(1);
+                    let seg_path = config.path.join(format!("wal_{:06}.wal", seg_id));
+                    (seg_id, seg_path, 0, false, current_tag)
+                }
+            };
+
+        let max_segment_bytes = u64::try_from(config.memtable_size_limit)
+            .unwrap_or(64 * 1024 * 1024)
+            .max(64 * 1024);
+
+        let pipeline = Mfw5PipelineHandle::spawn(ActorInit {
+            data_dir: config.path.clone(),
+            durability_mode: config.durability_mode,
+            max_segment_bytes,
+            key_manager: key_manager.clone(),
+            clock: Arc::clone(&clock_arc),
+            rng: Arc::new(SeededRng::from_entropy()),
+            applier,
+            state: Arc::clone(&state),
+            snapshots: Arc::clone(&snapshot_registry),
+            budget: Arc::clone(&budget_ledger),
+            initial_seq: highest_seq,
+            initial_time_index: time_index,
+            active_seg_id,
+            active_seg_path,
+            active_seg_offset,
+            active_header_written,
+            initial_prev_tag,
+            initial_catalog,
+            initial_fingerprints,
+            initial_manifest_versions,
+            initial_next_slots,
+            #[cfg(feature = "fault-injection")]
+            faults: crate::wal::WalFaults::default(),
+        })?;
+
+        let tx_buffer = TxBuffer::new_with_config(16, config.tx_timeout);
 
         erasure.attach_deps(crate::erasure::purge_lsm::StoreDeps {
-            #[cfg(feature = "fault-injection")]
-            wal_faults: wal_faults.clone(),
             data_dir: config.path.clone(),
             io: store_io.clone(),
             key_manager: key_manager.clone(),
-            wal_flusher_window_micros: config.wal_flusher_window_micros,
-            wal_telemetry: wal_telemetry.clone(),
             state: Arc::clone(&state),
             sstables: Arc::clone(&sstables),
-            wal: Arc::clone(&wal_lock),
+            pipeline: pipeline.clone(),
             snapshot_registry: Arc::clone(&snapshot_registry),
             manifest: Arc::clone(&manifest),
             block_cache: Arc::clone(&block_cache),
             budget: Arc::clone(&resource_tracker),
-            next_seq_no: Arc::clone(&next_seq_no),
-            last_committed_tx: Arc::clone(&last_committed_tx),
-            last_applied_seq: Arc::clone(&last_applied_seq),
-            commit_mutex: Arc::clone(&commit_mutex),
             flush_mutex: Arc::clone(&flush_mutex),
             catalog_mutex: Arc::clone(&catalog_mutex),
-            pending_sealed_wals: Arc::clone(&pending_sealed_wals),
-            flush_counter: Arc::clone(&flush_counter),
+            sealed_wal_paths: Arc::clone(&sealed_wal_paths),
             segment_counter: Arc::clone(&segment_counter),
-            keep_alive: lifetime.keep_alive(),
+            quarantine_retention: config.quarantine_retention,
             spawner: lifetime.spawner(),
         });
 
         let storage = Self {
-            #[cfg(feature = "fault-injection")]
-            wal_faults,
             config,
             key_manager,
             state,
@@ -790,347 +961,36 @@ impl LsmStorage {
             tx_buffer,
             budget: resource_tracker,
             block_cache,
-            wal: wal_lock,
+            pipeline,
+            open_report,
             snapshot_registry,
             pins,
             compaction_engine,
             manifest,
-            next_seq_no,
-            last_committed_tx,
-            last_applied_seq,
             flush_notify,
             health,
-            commit_mutex,
             flush_mutex,
             catalog_mutex,
-            pending_sealed_wals,
+            sealed_wal_paths,
             lifetime,
             closed: std::sync::atomic::AtomicBool::new(false),
-            rollback_incomplete: std::sync::atomic::AtomicBool::new(false),
             close_outcome: tokio::sync::OnceCell::new(),
-            flush_counter,
             segment_counter,
-            budget_tracking_drift_bytes: std::sync::atomic::AtomicU64::new(0),
-            pending_commit_queue: parking_lot::Mutex::new(None),
-            in_flight_commits: std::sync::atomic::AtomicUsize::new(0),
-            commit_join_notify: tokio::sync::Notify::new(),
-            wal_queue_depth,
             pressure_rx,
-            intent_locks: parking_lot::Mutex::new(std::collections::BTreeMap::new()),
-            observer_registry: super::observer::ObserverRegistry::new(),
             clock: clock_lock,
-            ssi_validator: Arc::clone(&default_ssi_val)
-                as Arc<dyn crate::txn::SsiValidator + Send + Sync>,
-            sequence_log_ssi_validator: Some(default_ssi_val),
             metrics_sink: metrics_sink_container,
             erasure,
             erasure_boot_report,
         };
 
-        if replayed_size > 0 && !wal_files.is_empty() {
-            tracing::info!(
-                replayed_bytes = replayed_size,
-                "Forcing startup flush to persist replayed WAL entries before old WAL cleanup"
-            );
-            storage.flush().await.map_err(|e| {
-                ContextraError::Storage(format!("Startup flush after WAL replay failed: {e}"))
-            })?;
-        }
-
-        if wal_files.len() > 1 {
-            let active_wal_path = {
-                let wal = storage.wal.read().await;
-                wal.path().to_path_buf()
-            };
-            let sealed_wals = wal_files.split_last().map_or(&[][..], |(_, rest)| rest);
-            for (_ts, old_wal_path) in sealed_wals {
-                if old_wal_path != &active_wal_path {
-                    let uuid_sidecar = PathBuf::from(format!("{}.uuid", old_wal_path.display()));
-                    if let Err(e) = storage
-                        .erasure
-                        .pending_ref()
-                        .remove_after_commit(&[old_wal_path.clone(), uuid_sidecar])
-                        .await
-                    {
-                        tracing::warn!("Failed to remove old WAL file {:?}: {}", old_wal_path, e);
-                    }
-                }
-            }
-        }
-
-        for target_tx in pending_rollbacks {
-            tracing::info!(
-                target_tx = target_tx,
-                "Executing pending rollback recovery for TxId({})",
-                target_tx
-            );
-            storage
-                .rollback_to_tx(TxId::new(target_tx))
-                .await
-                .map_err(|e| {
-                    ContextraError::Storage(format!(
-                        "Startup rollback recovery failed for target_tx {}: {}. Please inspect data directory '{:?}' manually.",
-                        target_tx,
-                        e,
-                        storage.config.path
-                    ))
-                })?;
-            tracing::info!(
-                target_tx = target_tx,
-                "Successfully completed pending rollback recovery for TxId({})",
-                target_tx
-            );
-        }
-
-        let boot_seq = storage
-            .last_applied_seq
-            .load(std::sync::atomic::Ordering::Acquire);
         storage
             .erasure
-            .finalize_boot_gates(boot_seq)
+            .finalize_boot_gates(highest_seq.as_u64())
             .await
             .map_err(|e| {
                 ContextraError::Storage(format!("Failed to finalize erasure boot gates: {e}"))
             })?;
 
         Ok(storage)
-    }
-
-    pub async fn rollback_to_tx(&self, target_tx: TxId) -> Result<()> {
-        crate::lsm::lock_order::operation(async move {
-            let _commit_lock = self.commit_mutex.lock().await;
-            let commit_guard = CommitGuard {
-                _lock: &_commit_lock,
-            };
-            self.rollback_to_tx_locked(target_tx, &commit_guard).await
-        })
-        .await
-    }
-
-    pub(super) async fn rollback_to_tx_locked(
-        &self,
-        target_tx: TxId,
-        _guard: &CommitGuard<'_>,
-    ) -> Result<()> {
-        self.ensure_rollback_complete()?;
-        // Scharf vor dem Intent: Abbruch oder Fehler ab hier sperrt die Instanz.
-        let mut incomplete = RollbackGuard {
-            flag: &self.rollback_incomplete,
-            done: false,
-        };
-        self.clear_intent_locks_above_tx(target_tx);
-
-        let intent_path = self
-            .config
-            .path
-            .join(format!("rollback-{:016x}.intent", target_tx.inner()));
-        {
-            const INTENT_MAGIC: &[u8] = b"MFRLBK\0\0";
-            let mut intent_bytes = Vec::with_capacity(16);
-            intent_bytes.extend_from_slice(INTENT_MAGIC);
-            intent_bytes.extend_from_slice(&target_tx.inner().to_le_bytes());
-            let store_io = self.config.vfs.clone().unwrap_or_default();
-            store_io
-                .write_atomic(&intent_path, intent_bytes)
-                .await
-                .map_err(|e| {
-                    ContextraError::Storage(format!("Failed to write rollback intent file: {e}"))
-                })?;
-            store_io.sync_dir(&self.config.path).await?;
-        }
-
-        let _catalog_guard = self.catalog_mutex.lock().await;
-        let state = self.state.write().await;
-        let wal = self.wal.read().await.clone();
-        // Zuerst: ein abgebrochener Append würde sonst mitgezählt, und seine Vormerkung
-        // zeigte nach dem Kürzen auf einen veralteten Offset.
-        wal.repair_abandoned_append().await?;
-
-        let (target_offset, target_hmac, wal_last_seq) =
-            wal.find_tx_offset_and_seq(target_tx).await?;
-        // Neuer WAL-Stand VOR dem Kürzen ins Manifest: `target_hmac` (bzw. Null bei leerem
-        // Rest) liegt vorher und nachher in der Kette, jeder Crash dazwischen bleibt öffenbar.
-        self.manifest
-            .append(&crate::manifest::ManifestEntry::WalCheckpoint { hmac: target_hmac })
-            .await?;
-        let truncate_guard = wal.lock_truncate().await;
-        wal.truncate_locked(&truncate_guard, target_offset, target_hmac)
-            .await?;
-        wal.set_next_wal_seq_locked(&truncate_guard, wal_last_seq.saturating_add(1))?;
-        drop(truncate_guard);
-
-        fn prune_memtable_above_tx(memtable: &crate::memtable::MemTable, target_tx: u64) {
-            let txs_to_rollback: std::collections::BTreeSet<u64> = memtable
-                .iter()
-                .into_iter()
-                .map(|(_, _, _, tx)| tx)
-                .filter(|&tx| tx > target_tx)
-                .collect();
-            for tx_id in txs_to_rollback {
-                memtable.rollback(tx_id);
-            }
-        }
-
-        prune_memtable_above_tx(&state.memtable, target_tx.inner());
-        for imm in &state.immutable_memtables {
-            prune_memtable_above_tx(imm, target_tx.inner());
-        }
-
-        let mut sstables_lock = self.sstables.write().await;
-        let mut sst_to_remove = Vec::new();
-        let mut spanning_sstables = Vec::new();
-
-        sstables_lock.retain(|sst| {
-            let meta = sst.metadata();
-            if meta.min_tx_id > target_tx.inner() {
-                sst_to_remove.push(sst.file_path().to_path_buf());
-                false
-            } else if meta.min_tx_id <= target_tx.inner() && meta.max_tx_id > target_tx.inner() {
-                spanning_sstables.push(Arc::clone(sst));
-                false
-            } else {
-                true
-            }
-        });
-
-        let store_io = self.config.vfs.clone().unwrap_or_default();
-        let mut manifest_batch = Vec::new();
-        for spanning in spanning_sstables {
-            let mut surviving_entries = Vec::new();
-            let mut stream = spanning.stream().await?;
-            while let Some((k, v, seq, tx)) = stream.next_entry().await? {
-                if tx <= target_tx.inner() {
-                    surviving_entries.push((k, v, seq, tx));
-                }
-            }
-
-            // Überlebende gehören in eine neue SSTable: Ihr WAL ist seit dem Flush entsorgt,
-            // die MemTable allein überlebte keinen Neustart.
-            if !surviving_entries.is_empty() {
-                let count = self.segment_counter.fetch_add(1, Ordering::Relaxed);
-                let seq = self.next_seq_no.load(Ordering::Relaxed);
-                let new_sst_path =
-                    self.config
-                        .path
-                        .join(format!("sst-{:020}-{:06}.sst", seq, count % 1_000_000));
-
-                let mut builder = SstableBuilder::create_with_vfs(
-                    &new_sst_path,
-                    self.key_manager.clone(),
-                    Arc::clone(store_io.vfs()),
-                )
-                .await?;
-
-                for (k, v, seq, tx) in surviving_entries {
-                    builder.add(&k, &v, seq, tx).await?;
-                }
-                builder.finish().await?;
-
-                let new_reader = SstableReader::open_with_vfs(
-                    &new_sst_path,
-                    Arc::clone(&self.block_cache),
-                    self.key_manager.clone(),
-                    Arc::clone(store_io.vfs()),
-                )
-                .await?;
-
-                manifest_batch.push(crate::manifest::ManifestEntry::Add {
-                    path: new_sst_path,
-                    max_tx: new_reader.metadata().max_tx_id,
-                });
-                sstables_lock.push(Arc::new(new_reader));
-            }
-
-            sst_to_remove.push(spanning.file_path().to_path_buf());
-        }
-
-        sstables_lock.sort_by_key(|sst| sst.metadata().max_seq & !TOMBSTONE_BIT);
-
-        let mut max_seq = 0u64;
-        for sst in sstables_lock.iter() {
-            max_seq = max_seq.max(sst.metadata().max_seq & !TOMBSTONE_BIT);
-        }
-        for (_, _, seq, _) in state.memtable.iter() {
-            max_seq = max_seq.max(seq & !TOMBSTONE_BIT);
-        }
-        for imm in &state.immutable_memtables {
-            for (_, _, seq, _) in imm.iter() {
-                max_seq = max_seq.max(seq & !TOMBSTONE_BIT);
-            }
-        }
-        drop(sstables_lock);
-
-        // Manifest zuerst, in einem Batch: Neue und ersetzte Dateien wechseln atomar.
-        manifest_batch.extend(
-            sst_to_remove
-                .iter()
-                .map(|path| crate::manifest::ManifestEntry::Remove { path: path.clone() }),
-        );
-        manifest_batch.push(crate::manifest::ManifestEntry::RollbackComplete {
-            target_tx: target_tx.inner(),
-        });
-        self.manifest.append_batch(&manifest_batch).await?;
-
-        for path in sst_to_remove {
-            tracing::info!("Removing SSTable during rollback: {:?}", path);
-            if let Err(e) = store_io.remove_file(&path).await {
-                if !matches!(e, ContextraError::NotFound(_)) {
-                    tracing::error!(
-                        path = ?path,
-                        "Orphaned SSTable konnte nicht entfernt werden: {e}. Manuelles Cleanup nötig."
-                    );
-                }
-            }
-        }
-
-        drop(_catalog_guard);
-
-        if let Err(e) = store_io.remove_file(&intent_path).await {
-            if !matches!(e, ContextraError::NotFound(_)) {
-                tracing::warn!(
-                    "Could not remove rollback intent file {:?}: {} \
-                     (non-fatal — recovery will re-run on next startup)",
-                    intent_path,
-                    e
-                );
-            }
-        }
-
-        let max_seq = max_seq.max(wal_last_seq);
-        self.next_seq_no.store(max_seq + 1, Ordering::SeqCst);
-        self.last_committed_tx
-            .store(target_tx.inner(), Ordering::SeqCst);
-
-        {
-            let mut locks = crate::lsm::lock_order::ranked(
-                crate::lsm::lock_order::RANK_DOCUMENT_INTENT,
-                || self.intent_locks.lock(),
-            );
-            locks.retain(|_, v| v.inner() <= target_tx.inner());
-        }
-
-        tracing::info!(
-            "Rollback to TX {} successful. Max seq: {}, WAL offset: {}",
-            target_tx.inner(),
-            max_seq,
-            target_offset
-        );
-
-        incomplete.done = true;
-        Ok(())
-    }
-}
-
-/// Setzt `flag`, wenn der Rollback nicht bis zum Ende lief (Fehler oder Abbruch).
-struct RollbackGuard<'a> {
-    flag: &'a std::sync::atomic::AtomicBool,
-    done: bool,
-}
-
-impl Drop for RollbackGuard<'_> {
-    fn drop(&mut self) {
-        if !self.done {
-            self.flag.store(true, Ordering::SeqCst);
-        }
     }
 }

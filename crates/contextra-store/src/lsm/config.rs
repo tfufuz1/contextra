@@ -64,6 +64,11 @@ pub struct LsmConfig {
     /// Hält eine lebende Instanz die Sperre, schlägt `open()` nach dieser Frist mit
     /// „Datenverzeichnis bereits in Benutzung“ fehl. `Duration::ZERO`: genau ein Versuch.
     pub dir_lock_wait: Duration,
+    /// Politik für ein mehrdeutiges WAL-Ende (`D-81`, `D-91`, `D-96`).
+    #[serde(skip)]
+    pub wal_tail_policy: crate::wal::mfw5::WalTailPolicy,
+    /// Maximales Alter von Quarantäne-Dateien bevor `erase` weiterläuft (`D-91`, Default 7 Tage).
+    pub quarantine_retention: Duration,
 }
 
 /// Startup handling for SSTables that are absent from an otherwise valid manifest.
@@ -94,6 +99,8 @@ impl Default for LsmConfig {
             ssi_max_tracked_keys: 1_000_000,
             vfs: None,
             dir_lock_wait: Duration::from_secs(2),
+            wal_tail_policy: crate::wal::mfw5::WalTailPolicy::Quarantine,
+            quarantine_retention: Duration::from_secs(7 * 24 * 3600),
         }
     }
 }

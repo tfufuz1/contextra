@@ -9,57 +9,43 @@ use crate::erasure::pending::PendingDelete;
 use crate::io_seam::StoreIo;
 use crate::lsm::guard::LsmState;
 use crate::manifest::{Manifest, ManifestEntry};
-use crate::memtable::MemTable;
 use crate::sstable::{BlockCache, SstableBuilder, SstableReader};
 use crate::txn::SnapshotRegistry;
-use crate::wal::{KeyManager, Wal};
+use crate::wal::KeyManager;
 use bytes::Bytes;
 use contextra_ports::erasure::{
     IoClass, KeyPattern, PrivilegedRead, PurgeCx, ResolvedScope, Verdict,
 };
 use contextra_ports::scanner::{LayerScanner, ScanSession, WitnessLayer};
-use contextra_ports::{BoxFuture, ResourceTracker};
+use contextra_ports::{BoxFuture, ResourceTracker, WalOp};
 use contextra_types::{
     ContextraError, Cursor, ErasureError, ErasureId, LayerErrorKind, RequestContext, TOMBSTONE_BIT,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::Mutex;
-
-/// Versiegeltes WAL-Segment: Pfad und HMAC-Kettenkopf.
-pub(crate) type SealedWal = (PathBuf, [u8; 32]);
 
 /// Gemeinsame, zyklenfreie Abhängigkeiten des Erasure-Kernels auf die Store-Interna.
 #[derive(Clone)]
 pub(crate) struct StoreDeps {
-    #[cfg(feature = "fault-injection")]
-    pub wal_faults: crate::wal::WalFaults,
     pub data_dir: PathBuf,
     pub io: StoreIo,
     pub key_manager: Option<Arc<KeyManager>>,
-    pub wal_flusher_window_micros: Option<u64>,
-    pub wal_telemetry: crate::wal::telemetry::WalTelemetry,
     pub state: Arc<crate::lsm::lock_order::OrderedRwLock<LsmState>>,
     pub sstables: Arc<crate::lsm::lock_order::OrderedRwLock<Vec<Arc<SstableReader>>>>,
-    pub wal: Arc<crate::lsm::lock_order::OrderedRwLock<Arc<Wal>>>,
+    pub pipeline: crate::lsm::actor::Mfw5PipelineHandle,
     pub snapshot_registry: Arc<SnapshotRegistry>,
     pub manifest: Arc<Manifest>,
     pub block_cache: Arc<BlockCache>,
     pub budget: Arc<ResourceTracker>,
-    pub next_seq_no: Arc<AtomicU64>,
-    pub last_committed_tx: Arc<AtomicU64>,
-    pub last_applied_seq: Arc<AtomicU64>,
-    pub commit_mutex: Arc<crate::lsm::lock_order::OrderedMutex<()>>,
     pub flush_mutex: Arc<crate::lsm::lock_order::OrderedMutex<()>>,
     pub catalog_mutex: Arc<crate::lsm::lock_order::OrderedMutex<()>>,
-    pub pending_sealed_wals: Arc<Mutex<Vec<SealedWal>>>,
-    pub flush_counter: Arc<AtomicU64>,
-    pub segment_counter: Arc<AtomicU64>,
-    /// Lebensdauer-Anteil des Stores für Flusher rotierter WAL-Segmente (WP-L1).
-    pub keep_alive: crate::util::KeepAlive,
-    /// Spawner für abbruchsichere Commit-Abschnitte (WP-T2).
+    pub sealed_wal_paths: Arc<Mutex<Vec<PathBuf>>>,
+    pub segment_counter: Arc<std::sync::atomic::AtomicU64>,
+    pub quarantine_retention: std::time::Duration,
+    /// Spawner für abbruchsichere Commit-Abschnitte.
     pub spawner: crate::lsm::lifetime::StoreSpawner,
 }
 
@@ -461,49 +447,23 @@ async fn erase_wal_cut_inner(
         let (dropped, freed) = purge_memtables(deps, filter).await;
 
         let _flush_lock = deps.flush_mutex.lock().await;
-        let flush_id = deps.flush_counter.fetch_add(1, Ordering::SeqCst);
-        let new_wal_path = deps.data_dir.join(format!("wal-{:020}.log", flush_id));
-        let wal_config = crate::wal::WalConfig::for_lsm(
-            deps.key_manager.clone(),
-            deps.wal_flusher_window_micros,
-        )
-        .with_keep_alive(Arc::clone(&deps.keep_alive));
-        #[cfg(feature = "fault-injection")]
-        let wal_config = wal_config.with_faults(deps.wal_faults.clone());
-        let new_wal = Wal::open_for_lsm_with_config(
-            new_wal_path,
-            wal_config,
-            Some(deps.wal_telemetry.clone()),
-        )
-        .await
-        .map_err(|e| ErasureError::Io(e.to_string()))?;
+        let barrier = deps
+            .pipeline
+            .flush_barrier()
+            .await
+            .map_err(|e| ErasureError::Io(e.to_string()))?;
 
-        let (to_flush, old_wal) = {
-            let _commit_lock = deps.commit_mutex.lock().await;
-            let active_wal = deps.wal.read().await.clone();
-            active_wal
-                .repair_abandoned_append()
-                .await
-                .map_err(|e| ErasureError::Io(e.to_string()))?;
-            let mut st = deps.state.write().await;
+        if let Some(ref sealed) = barrier.sealed_wal_path {
+            deps.sealed_wal_paths.lock().await.push(sealed.clone());
+        }
 
-            let old_memtable = std::mem::replace(&mut st.memtable, Arc::new(MemTable::new()));
-            let old_wal = {
-                let mut wal_guard = deps.wal.write().await;
-                std::mem::replace(&mut *wal_guard, Arc::new(new_wal))
-            };
-            old_wal.sealed.store(true, Ordering::SeqCst);
-            let hmac = *old_wal.last_hmac.lock();
-            deps.pending_sealed_wals
-                .lock()
-                .await
-                .push((old_wal.path().to_path_buf(), hmac));
-
-            if !old_memtable.is_empty() {
-                st.immutable_memtables.push(old_memtable);
-            }
-            (st.immutable_memtables.clone(), old_wal)
+        let to_flush = {
+            let st = deps.state.read().await;
+            st.immutable_memtables.clone()
         };
+
+        let mut manifest_entries = Vec::new();
+        let mut written_sst: Option<(PathBuf, Arc<SstableReader>)> = None;
 
         if !to_flush.is_empty() {
             let floor_seq = deps.snapshot_registry.min_active_seqno();
@@ -520,10 +480,11 @@ async fn erase_wal_cut_inner(
 
             if !key_map.is_empty() {
                 let count = deps.segment_counter.fetch_add(1, Ordering::Relaxed);
-                let seq = deps.next_seq_no.load(Ordering::Relaxed);
-                let sst_path =
-                    deps.data_dir
-                        .join(format!("sst-{:020}-{:06}.sst", seq, count % 1_000_000));
+                let sst_path = deps.data_dir.join(format!(
+                    "sst-{:020}-{:06}.sst",
+                    barrier.cut_seq.as_u64(),
+                    count % 1_000_000
+                ));
 
                 let mut builder = SstableBuilder::create_with_vfs(
                     &sst_path,
@@ -531,7 +492,8 @@ async fn erase_wal_cut_inner(
                     Arc::clone(deps.io.vfs()),
                 )
                 .await
-                .map_err(|e| ErasureError::Io(e.to_string()))?;
+                .map_err(|e| ErasureError::Io(e.to_string()))?
+                .with_max_seq_override(barrier.cut_seq.as_u64());
 
                 for (k, mut versions) in key_map {
                     versions.sort_by(|a, b| (b.1 & !TOMBSTONE_BIT).cmp(&(a.1 & !TOMBSTONE_BIT)));
@@ -558,49 +520,49 @@ async fn erase_wal_cut_inner(
                 .await
                 .map_err(|e| ErasureError::Io(e.to_string()))?;
 
-                let _catalog = deps.catalog_mutex.lock().await;
-                deps.manifest
-                    .append(&ManifestEntry::Add {
-                        path: sst_path,
-                        max_tx: reader.metadata().max_tx_id,
-                    })
-                    .await
-                    .map_err(|e| ErasureError::Io(e.to_string()))?;
-
-                let mut st = deps.state.write().await;
-                let mut ssts = deps.sstables.write().await;
-                st.immutable_memtables
-                    .retain(|mt| !to_flush.iter().any(|tf| Arc::ptr_eq(mt, tf)));
-                ssts.push(Arc::new(reader));
-                ssts.sort_by_key(|s| s.metadata().max_seq & !TOMBSTONE_BIT);
-                drop(ssts);
-                drop(st);
-                drop(_catalog);
-            } else {
-                let mut st = deps.state.write().await;
-                st.immutable_memtables
-                    .retain(|mt| !to_flush.iter().any(|tf| Arc::ptr_eq(mt, tf)));
+                manifest_entries.push(ManifestEntry::Add {
+                    path: sst_path.clone(),
+                    max_tx: barrier.cut_seq.as_u64(),
+                });
+                written_sst = Some((sst_path, Arc::new(reader)));
             }
         }
 
-        // Alle versiegelten WAL-Dateien (inkl. der soeben rotierten) über Pending-Delete entsorgen.
-        let active_wal_path = deps.wal.read().await.path().to_path_buf();
-        let mut paths_to_delete = Vec::new();
+        let sst_files = written_sst
+            .as_ref()
+            .map(|(p, _)| vec![p.clone()])
+            .unwrap_or_default();
+        manifest_entries.push(ManifestEntry::WalCheckpointV5(barrier.wal_checkpoint));
+        manifest_entries.push(ManifestEntry::FusedFlush {
+            applied_seq: barrier.cut_seq,
+            sst_files,
+        });
+
         {
-            let mut psw = deps.pending_sealed_wals.lock().await;
-            for (wal_path, _) in psw.drain(..) {
-                if wal_path != active_wal_path {
-                    let uuid_sidecar = PathBuf::from(format!("{}.uuid", wal_path.display()));
-                    paths_to_delete.push(wal_path);
-                    paths_to_delete.push(uuid_sidecar);
-                }
+            let _catalog = deps.catalog_mutex.lock().await;
+            deps.manifest
+                .append_batch(&manifest_entries)
+                .await
+                .map_err(|e| ErasureError::Io(e.to_string()))?;
+
+            let mut st = deps.state.write().await;
+            let mut ssts = deps.sstables.write().await;
+            st.immutable_memtables
+                .retain(|mt| !to_flush.iter().any(|tf| Arc::ptr_eq(mt, tf)));
+            if let Some((_, reader)) = written_sst {
+                ssts.push(reader);
+                ssts.sort_by_key(|s| s.metadata().max_seq & !TOMBSTONE_BIT);
             }
         }
-        let _trunc = old_wal.truncate_lock.lock().await;
+
+        let paths_to_delete: Vec<PathBuf> = deps.sealed_wal_paths.lock().await.drain(..).collect();
         if !paths_to_delete.is_empty() {
             pending.remove_after_commit(&paths_to_delete).await?;
         }
-        drop(_trunc);
+
+        let bytes_freed: u64 = to_flush.iter().map(|mt| mt.size() as u64).sum();
+        deps.budget.release_memory(bytes_freed);
+        deps.pipeline.budget().release_memtable_bytes(bytes_freed);
 
         Ok((dropped, freed))
     })
@@ -651,8 +613,8 @@ impl PrivilegedRead for StorePrivilegedReader {
                 return Err(Self::scope_err());
             }
 
-            let seq_no = self.deps.last_applied_seq.load(Ordering::Acquire);
-            let snapshot_tx = self.deps.last_committed_tx.load(Ordering::Acquire);
+            let seq_no = self.deps.pipeline.visible_seq_u64();
+            let snapshot_tx = seq_no;
 
             let (memtable, immutables) = {
                 let st = self.deps.state.read().await;
@@ -713,7 +675,7 @@ impl PrivilegedRead for StorePrivilegedReader {
                 return Ok(Vec::new());
             }
 
-            let snapshot_tx = self.deps.last_committed_tx.load(Ordering::Acquire);
+            let snapshot_tx = self.deps.pipeline.visible_seq_u64();
             let mut merged: BTreeMap<Bytes, (Bytes, u64)> = BTreeMap::new();
 
             let ssts = self.deps.sstables.read().await.clone();
@@ -864,38 +826,37 @@ impl LayerScanner for KernelStoreScanner {
                 Ok(())
             }
             WitnessLayer::WalAllSegments => {
-                let wal = match self.deps.wal.try_read() {
-                    Ok(g) => Arc::clone(&*g),
-                    Err(_) => {
-                        return Err(ContextraError::Storage(
-                            "wal locked during synchronous scan".into(),
-                        ))
-                    }
-                };
-                let wal_path = wal.path().to_path_buf();
-                if !self.deps.io.vfs().exists(&wal_path).unwrap_or(false) {
-                    return Ok(());
+                let segments = crate::wal::mfw5::list_mfw5_segments(&self.deps.data_dir)?;
+                for (_seg_id, wal_path) in segments {
+                    crate::wal::mfw5::scan_segment_readonly(
+                        &wal_path,
+                        self.deps.key_manager.as_ref(),
+                        [0u8; 16],
+                        |batch| {
+                            let seq = batch.commit_seq.as_u64();
+                            for op in &batch.ops {
+                                let key_owned: Bytes = match op {
+                                    WalOp::PutRecord { tenant, col, slot, .. }
+                                    | WalOp::Retire { tenant, col, slot } => {
+                                        crate::record::record_key(*tenant, *col, *slot)
+                                    }
+                                    WalOp::PutManifest { tenant, col, doc_key, .. } => {
+                                        crate::record::manifest_key(*tenant, *col, doc_key)
+                                    }
+                                    WalOp::KvPut { key, .. } | WalOp::KvDelete { key } => key.clone(),
+                                    WalOp::PutVector { .. } => continue,
+                                };
+                                let key = key_owned.as_ref();
+                                let mut hasher = blake3::Hasher::new();
+                                hasher.update(key);
+                                hasher.update(&seq.to_le_bytes());
+                                let matched = !Self::is_canary_key(key) && scope.keys.contains(key);
+                                session.record_unit(*hasher.finalize().as_bytes(), matched);
+                            }
+                            Ok(true)
+                        },
+                    )?;
                 }
-                let bytes = self
-                    .deps
-                    .io
-                    .vfs()
-                    .read(&wal_path)
-                    .map_err(|e| ContextraError::Storage(e.to_string()))?;
-                session.record_unit(*blake3::hash(&bytes).as_bytes(), false);
-                wal.scan_entries_from_slice(&bytes, bytes.len() as u64, |_seq, entry, _pos| {
-                    let key = match &entry.op {
-                        crate::wal::WalOp::Put { key, .. }
-                        | crate::wal::WalOp::Delete { key, .. } => key.as_slice(),
-                        crate::wal::WalOp::TxEnd { .. } => return true,
-                    };
-                    let mut hasher = blake3::Hasher::new();
-                    hasher.update(key);
-                    hasher.update(&entry.seq_no.to_le_bytes());
-                    let matched = !Self::is_canary_key(key) && scope.keys.contains(key);
-                    session.record_unit(*hasher.finalize().as_bytes(), matched);
-                    true
-                })?;
                 Ok(())
             }
             _ => Ok(()),

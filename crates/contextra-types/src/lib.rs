@@ -67,13 +67,19 @@ pub use erasure::{
     ReinsertPolicy, TargetKind,
 };
 #[allow(deprecated)]
-pub use ids::{ErasureId, FileId, GateId, Seq, StoreId, Timestamp};
+pub use ids::{
+    CatalogColId, ChunkSlot, CollectionName, CommitSeq, ErasureId, FileId, GateId, GenerationId,
+    Seq, StoreId, Timestamp,
+};
 pub use refs::{CollectionRef, DocKey, OperatorRef, SubjectRef, TenantRef, MAX_REF_LEN};
 
 #[allow(deprecated)]
 pub use durability::DurabilityMode;
 #[allow(deprecated)]
-pub use error::{ContextraError, HnswDeletionError, ModelMismatchDetail, PoisonCauseKind, Result};
+pub use error::{
+    ContextraError, FsClass, HnswDeletionError, ModelMismatchDetail, PoisonCauseKind, Result,
+    WalTailAmbiguousDetail,
+};
 pub use error_dto::ContextraErrorDto;
 pub use model_fingerprint::ModelFingerprint;
 pub use retrieval_strategy::RetrievalStrategy;

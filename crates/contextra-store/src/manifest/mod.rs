@@ -16,6 +16,7 @@ mod state;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use core::{StoreOpenKind, STORE_FORMAT_V5};
 pub use core::Manifest;
 pub use entry::ManifestEntry;
 

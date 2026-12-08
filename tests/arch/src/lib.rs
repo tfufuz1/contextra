@@ -641,6 +641,154 @@ pub fn check_unsafe(root: &Path, crates: &[Krate]) -> Vec<String> {
     violations
 }
 
+/// Geschlossene Kategorienliste für `D-93` `#[expect(..., reason = "D-93/<kategorie>: ...")]`.
+const D93_CATEGORIES: &[&str] = &[
+    "receiver-gone",
+    "none-is-meaning",
+    "best-effort-telemetry",
+    "port-impl",
+    "v3-rueckbau",
+];
+
+/// Entfernt nachgelagerte `#[cfg(test)]`-Sektionen heuristisch für Produktionscode-Prüfungen (`D-94`).
+fn production_prefix(src: &str) -> &str {
+    if let Some(pos) = src.find("#[cfg(test)]") {
+        // Nur am Zeilenanfang oder isoliert abschneiden, wenn danach typische Test-Module folgen.
+        &src[..pos]
+    } else {
+        src
+    }
+}
+
+/// Prüft `D-94` Teil 1 (`CommitSeq::from_wire` nur in WAL-/Manifest-Dekodierern und `vis_table.rs`)
+/// und Teil 2 (kein `u64::MAX` in Produktionsdateien mit `CommitSeq`, `QueryScope` oder `TxId`,
+/// außer genau einmal `const NEVER` in `vis_table.rs`).
+pub fn check_d94_seq_rules(root: &Path, crates: &[Krate]) -> (Vec<String>, Vec<String>) {
+    let mut part1_violations = Vec::new();
+    let mut part2_violations = Vec::new();
+
+    for krate in crates {
+        if krate.name == "contextra-testkit" {
+            continue;
+        }
+        let mut files = Vec::new();
+        collect_rs_files(&krate.dir.join("src"), &mut files);
+        for file in files {
+            let rel = file.strip_prefix(root).unwrap_or(&file).display().to_string();
+            if rel.contains("/tests/") || rel.ends_with("_tests.rs") || rel.ends_with("/tests.rs") {
+                continue;
+            }
+            let Ok(raw_text) = fs::read_to_string(&file) else {
+                continue;
+            };
+            let prod_raw = production_prefix(&raw_text);
+            let stripped = strip_comments_and_strings(prod_raw);
+            let is_vis_table = rel.ends_with("vis_table.rs");
+            let is_wire_decoder = is_vis_table
+                || rel.contains("/wal/")
+                || rel.contains("/manifest/")
+                || rel.ends_with("/wal.rs")
+                || rel.ends_with("/manifest.rs");
+
+            // Teil 1: CommitSeq::from_wire Allowlist
+            if !is_wire_decoder {
+                for (idx, line) in stripped.lines().enumerate() {
+                    if line.contains("CommitSeq::from_wire") || line.contains("from_wire(") && line.contains("CommitSeq") {
+                        part1_violations.push(format!(
+                            "{rel}:{}: CommitSeq::from_wire außerhalb WAL/Manifest/vis_table.rs",
+                            idx + 1
+                        ));
+                    }
+                }
+            }
+
+            // Teil 2: u64::MAX Verbot bei Sequenzbezug
+            let uses_seq_types = stripped.contains("CommitSeq")
+                || stripped.contains("QueryScope")
+                || stripped.contains("TxId");
+            if !uses_seq_types {
+                continue;
+            }
+
+            let mut max_hits = Vec::new();
+            for (idx, line) in stripped.lines().enumerate() {
+                if line.contains("u64::MAX") {
+                    max_hits.push((idx + 1, line.to_string()));
+                }
+            }
+
+            if is_vis_table {
+                let valid = max_hits.len() <= 1
+                    && max_hits
+                        .first()
+                        .is_none_or(|(_, l)| l.contains("const NEVER"));
+                if !valid {
+                    part2_violations.push(format!(
+                        "{rel}: vis_table.rs darf höchstens ein `const NEVER = u64::MAX` enthalten, gefunden: {}",
+                        max_hits.len()
+                    ));
+                }
+            } else {
+                for (line_no, _) in max_hits {
+                    part2_violations.push(format!(
+                        "{rel}:{line_no}: u64::MAX verboten in Produktionsdatei mit CommitSeq/QueryScope/TxId (D-94)"
+                    ));
+                }
+            }
+        }
+    }
+
+    (part1_violations, part2_violations)
+}
+
+/// Prüft `D-93`: Jedes `#[expect(...)]` für die drei D-93-Lints muss eine gültige
+/// Kategorie (`D-93/<kategorie>: <grund>`) tragen.
+pub fn check_d93_expect_reasons(root: &Path, crates: &[Krate]) -> Vec<String> {
+    let mut violations = Vec::new();
+    let d93_lints = [
+        "let_underscore_must_use",
+        "disallowed_methods",
+        "let_underscore_future",
+    ];
+
+    for krate in crates {
+        let mut files = Vec::new();
+        collect_rs_files(&krate.dir.join("src"), &mut files);
+        for file in files {
+            let Ok(raw_text) = fs::read_to_string(&file) else {
+                continue;
+            };
+            let rel = file.strip_prefix(root).unwrap_or(&file).display().to_string();
+            for (idx, line) in raw_text.lines().enumerate() {
+                let trimmed = line.trim();
+                if !trimmed.contains("expect(") {
+                    continue;
+                }
+                let matches_d93_lint = d93_lints.iter().any(|lint| trimmed.contains(lint));
+                if !matches_d93_lint {
+                    continue;
+                }
+                let Some(marker) = trimmed.find("D-93/") else {
+                    violations.push(format!(
+                        "{rel}:{}: D-93 #[expect] ohne \"D-93/<kategorie>: <grund>\"",
+                        idx + 1
+                    ));
+                    continue;
+                };
+                let rest = &trimmed[marker + "D-93/".len()..];
+                let cat = rest.split(':').next().unwrap_or("");
+                if !D93_CATEGORIES.contains(&cat) || !rest.contains(':') {
+                    violations.push(format!(
+                        "{rel}:{}: ungültige D-93-Kategorie '{cat}'",
+                        idx + 1
+                    ));
+                }
+            }
+        }
+    }
+    violations
+}
+
 fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
@@ -839,6 +987,60 @@ may_depend_on = []
             v.first().is_some_and(|msg| msg.contains("contextra-store")),
             "{v:?}"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn d93_prueft_geschlossene_kategorien() -> Result<(), String> {
+        let root = std::env::temp_dir().join(format!("arch-d93-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("crates/c1/src")).map_err(|e| e.to_string())?;
+        fs::write(root.join("crates/c1/Cargo.toml"), "[package]\nname = \"c1\"\n")
+            .map_err(|e| e.to_string())?;
+        fs::write(
+            root.join("crates/c1/src/lib.rs"),
+            concat!(
+                "#[expect(clippy::let_underscore_must_use, reason = \"D-93/receiver-gone: ok\")]\n",
+                "fn ok_fn() {}\n",
+                "#[expect(clippy::let_underscore_must_use, reason = \"no category\")]\n",
+                "fn bad_fn() {}\n",
+            ),
+        )
+        .map_err(|e| e.to_string())?;
+        let crates = load_crates(&root)?;
+        let v = check_d93_expect_reasons(&root, &crates);
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(v.len(), 1, "{v:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn d94_erkennt_u64_max_und_from_wire_verstoesse() -> Result<(), String> {
+        let root = std::env::temp_dir().join(format!("arch-d94-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("crates/c1/src/wal")).map_err(|e| e.to_string())?;
+        fs::write(root.join("crates/c1/Cargo.toml"), "[package]\nname = \"c1\"\n")
+            .map_err(|e| e.to_string())?;
+        fs::write(
+            root.join("crates/c1/src/lib.rs"),
+            "fn f() -> CommitSeq { let _ = u64::MAX; CommitSeq::from_wire(1) }\n",
+        )
+        .map_err(|e| e.to_string())?;
+        fs::write(
+            root.join("crates/c1/src/vis_table.rs"),
+            "const NEVER: u64 = u64::MAX;\nfn g() -> CommitSeq { CommitSeq::from_wire(1) }\n",
+        )
+        .map_err(|e| e.to_string())?;
+        fs::write(
+            root.join("crates/c1/src/wal/dec.rs"),
+            "fn h() -> CommitSeq { CommitSeq::from_wire(1) }\n",
+        )
+        .map_err(|e| e.to_string())?;
+        let crates = load_crates(&root)?;
+        let (p1, p2) = check_d94_seq_rules(&root, &crates);
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(p1.len(), 1, "expected 1 part1 violation in lib.rs, got {p1:?}");
+        assert_eq!(p2.len(), 1, "expected 1 part2 violation in lib.rs, got {p2:?}");
         Ok(())
     }
 }

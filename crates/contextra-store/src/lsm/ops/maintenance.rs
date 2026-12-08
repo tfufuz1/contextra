@@ -5,23 +5,26 @@
 use super::super::engine::LsmStorage;
 use contextra_ports::StorageStats;
 use contextra_types::{ContextraError, Result, TxId};
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 pub(super) async fn rollback(storage: &LsmStorage, tx_id: TxId) -> Result<()> {
     storage.tx_buffer.discard_kv(tx_id);
-    storage.cleanup_intent_locks_for_tx(tx_id);
     Ok(())
 }
 
 pub(super) async fn rollback_to_tx(storage: &LsmStorage, tx_id: TxId) -> Result<()> {
-    LsmStorage::rollback_to_tx(storage, tx_id).await
+    let cur = storage.pipeline.visible_seq_u64();
+    if tx_id.inner() >= cur {
+        return Ok(());
+    }
+    Err(ContextraError::Transaction(format!(
+        "rollback_to_tx({tx_id}) below current CommitSeq({cur}) is unsupported on append-only MFW5 WAL"
+    )))
 }
 
 pub(super) async fn pin_checkpoint(storage: &LsmStorage, seq_no: u64) -> Result<()> {
     storage.ensure_open()?;
     let pins = Arc::clone(&storage.pins);
-    // Datei und Registry ändern sich gemeinsam, auch wenn der Aufrufer abbricht.
     storage
         .lifetime
         .spawner()
@@ -63,9 +66,9 @@ pub(super) async fn stats(storage: &LsmStorage) -> Result<StorageStats> {
 }
 
 pub(super) async fn last_seq_no(storage: &LsmStorage) -> Result<u64> {
-    Ok(storage.next_seq_no.load(Ordering::SeqCst).saturating_sub(1))
+    Ok(storage.pipeline.visible_seq_u64())
 }
 
 pub(super) async fn last_tx_id(storage: &LsmStorage) -> Result<TxId> {
-    Ok(TxId::new(storage.last_committed_tx.load(Ordering::SeqCst)))
+    Ok(TxId::new(storage.pipeline.visible_seq_u64()))
 }

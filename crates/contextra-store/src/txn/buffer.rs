@@ -34,7 +34,6 @@
 
 // INVARIANT: Sharded Transaction Buffer für lock-freie Concurrency.
 
-use super::ssi::ReadSet;
 use ahash::AHashMap;
 use bytes::Bytes;
 use contextra_ports::{Clock, SystemClock};
@@ -216,7 +215,6 @@ impl<T: Clone + StagedOpSize> IndexOp<T> {
 #[derive(Debug)]
 struct TxShard<T: Clone> {
     ops: AHashMap<TxId, (Vec<IndexOp<T>>, u64)>,
-    read_sets: AHashMap<TxId, ReadSet>,
     staged_bytes: AHashMap<TxId, usize>,
 }
 
@@ -224,7 +222,6 @@ impl<T: Clone> TxShard<T> {
     fn new() -> Self {
         Self {
             ops: AHashMap::new(),
-            read_sets: AHashMap::new(),
             staged_bytes: AHashMap::new(),
         }
     }
@@ -419,7 +416,6 @@ impl<T: Clone> TxBuffer<T> {
                 .ops
                 .entry(tx)
                 .or_insert_with(|| (Vec::with_capacity(16), at_nanos));
-            shard.read_sets.entry(tx).or_default();
             shard.staged_bytes.entry(tx).or_insert(0);
         }
     }
@@ -428,102 +424,6 @@ impl<T: Clone> TxBuffer<T> {
     pub fn begin(&self, tx: TxId) {
         let now_nanos = self.clock.monotonic_nanos();
         self.begin_at(tx, now_nanos);
-    }
-
-    /// Registriert einen Lesezugriff im ReadSet der Transaktion `tx`.
-    pub fn register_read(&self, tx: TxId, key: impl Into<Vec<u8>>, snapshot_seq: u64) {
-        let shard_idx = self.shard_idx(tx);
-        if let Some(shard_lock) = self.shards.get(shard_idx) {
-            let mut shard = shard_lock.write();
-            shard
-                .read_sets
-                .entry(tx)
-                .or_default()
-                .record_read(key, snapshot_seq);
-        }
-    }
-
-    /// Registriert einen gelesenen Präfix-Bereich im ReadSet der Transaktion `tx`
-    /// (Phantomschutz: auch neu eingefügte Schlüssel darunter sind ein Konflikt).
-    pub fn register_prefix(&self, tx: TxId, prefix: impl Into<Vec<u8>>, snapshot_seq: u64) {
-        let shard_idx = self.shard_idx(tx);
-        if let Some(shard_lock) = self.shards.get(shard_idx) {
-            let mut shard = shard_lock.write();
-            shard
-                .read_sets
-                .entry(tx)
-                .or_default()
-                .record_prefix(prefix, snapshot_seq);
-        }
-    }
-
-    /// Registriert einen gelesenen Schlüssel für Transaktion `tx` mit Obergrenzen-Prüfung (`max_keys`).
-    ///
-    /// Verhindert unbegrenztes Speicherwachstum bei massiven Lese-Scans.
-    ///
-    /// ### Fehlerfälle:
-    /// Gibt `Err(ContextraError::LimitExceeded)` zurück, falls das ReadSet bereits `max_keys` erreicht hat
-    /// und ein bisher unbekannter Schlüssel hinzugefügt werden soll.
-    pub fn try_register_read(
-        &self,
-        tx: TxId,
-        key: impl Into<Vec<u8>>,
-        snapshot_seq: u64,
-        max_keys: usize,
-    ) -> Result<()> {
-        let shard_idx = self.shard_idx(tx);
-        let shard_lock = self
-            .shards
-            .get(shard_idx)
-            .ok_or_else(|| ContextraError::Storage("Shard index out of bounds".to_string()))?;
-        let mut shard = shard_lock.write();
-        let rs = shard.read_sets.entry(tx).or_default();
-
-        let k = key.into();
-        if rs.get(&k).is_none() && rs.len() >= max_keys {
-            return Err(ContextraError::limit_exceeded(
-                max_keys,
-                format!("Read set size limit exceeded for transaction {tx}"),
-            ));
-        }
-
-        rs.record_read(k, snapshot_seq);
-        Ok(())
-    }
-
-    /// Alias-Funktion für [`TxBuffer::register_read`].
-    pub fn record_read(&self, tx: TxId, key: impl Into<Vec<u8>>, snapshot_seq: u64) {
-        self.register_read(tx, key, snapshot_seq);
-    }
-
-    /// Findet die kleinste Snapshot-Sequenznummer über alle aktiven ReadSets aller Shards hinweg.
-    ///
-    /// Dient der Bestimmung des globalen GC-Schwellenwerts (Tombstone-Compaction-Floor).
-    /// Durchläuft alle Shards sequentiell (0 bis $N-1$) unter kurzem Read-Lock.
-    pub fn min_read_snapshot(&self) -> Option<u64> {
-        let mut overall_min: Option<u64> = None;
-        for shard_lock in &self.shards {
-            let shard = shard_lock.read();
-            for rs in shard.read_sets.values() {
-                if let Some(min_seq) = rs.min_snapshot_seq() {
-                    overall_min = Some(overall_min.map_or(min_seq, |curr| curr.min(min_seq)));
-                }
-            }
-        }
-        overall_min
-    }
-
-    /// Liefert eine Kopie des angesammelten [`ReadSet`] für Transaktion `tx`.
-    pub fn get_read_set(&self, tx: TxId) -> Option<ReadSet> {
-        let shard_idx = self.shard_idx(tx);
-        let shard_lock = self.shards.get(shard_idx)?;
-        let shard = shard_lock.read();
-        shard.read_sets.get(&tx).cloned()
-    }
-
-    /// Alias-Funktion für [`TxBuffer::get_read_set`].
-    pub fn read_set(&self, tx: TxId) -> Option<ReadSet> {
-        self.get_read_set(tx)
     }
 
     /// Puffert eine Indexoperation für die Transaktion `tx` unter Prüfung aller Speichergrenzen.
@@ -670,7 +570,6 @@ impl<T: Clone> TxBuffer<T> {
         let shard_idx = self.shard_idx(tx);
         if let Some(shard_lock) = self.shards.get(shard_idx) {
             let mut shard = shard_lock.write();
-            shard.read_sets.remove(&tx);
             let tx_bytes = shard.staged_bytes.remove(&tx).unwrap_or(0);
             if tx_bytes > 0 {
                 self.global_staged_bytes
@@ -686,12 +585,11 @@ impl<T: Clone> TxBuffer<T> {
         }
     }
 
-    /// Verwirft alle gepufferten Operationen und das ReadSet einer Transaktion (Rollback).
+    /// Verwirft alle gepufferten Operationen einer Transaktion (Rollback).
     pub fn discard(&self, tx: TxId) {
         let shard_idx = self.shard_idx(tx);
         if let Some(shard_lock) = self.shards.get(shard_idx) {
             let mut shard = shard_lock.write();
-            shard.read_sets.remove(&tx);
             let tx_bytes = shard.staged_bytes.remove(&tx).unwrap_or(0);
             if tx_bytes > 0 {
                 self.global_staged_bytes
@@ -760,7 +658,6 @@ impl<T: Clone> TxBuffer<T> {
                     }
                 });
                 for (tx, _) in &shard_expired {
-                    shard.read_sets.remove(tx);
                     let tx_bytes = shard.staged_bytes.remove(tx).unwrap_or(0);
                     if tx_bytes > 0 {
                         self.global_staged_bytes
@@ -947,29 +844,6 @@ mod tests {
     use contextra_testkit::ManualClock;
     use proptest::{prop_assert, prop_assert_eq};
     use std::sync::Arc;
-
-    // Prüft das Registrieren und Verfolgen von Lesezugriffen im ReadSet einer Transaktion sowie die Freigabe beim Drain.
-    #[test]
-    fn test_tx_buffer_read_set_tracking() {
-        let buffer = TxBuffer::<String>::new();
-        let tx = TxId::new(10);
-        buffer.begin(tx);
-
-        let initial_rs = buffer.get_read_set(tx);
-        assert!(initial_rs.as_ref().is_some_and(|rs| rs.is_empty()));
-
-        buffer.register_read(tx, b"key_a".to_vec(), 100);
-        buffer.record_read(tx, b"key_b".to_vec(), 105);
-
-        let rs = buffer.read_set(tx).expect("read set present"); // #[cfg(test)]
-        assert_eq!(rs.len(), 2);
-        assert_eq!(rs.get(b"key_a"), Some(100));
-        assert_eq!(rs.get(b"key_b"), Some(105));
-
-        // Drain cleans up read_set
-        buffer.drain(tx);
-        assert!(buffer.get_read_set(tx).is_none());
-    }
 
     // Prüft, dass die maximale Operationsanzahl pro Transaktion (max_ops_per_tx) strikt durchgesetzt wird.
     #[test]

@@ -8,20 +8,14 @@
 //! |---|---|---|
 //! | 100 | [`RANK_FLUSH_MUTEX`] | `LsmStorage::flush_mutex` |
 //! | 150 | [`RANK_ERASURE_KERNEL`] | `StoreErasureKernel::state` |
-//! | 200 | [`RANK_COMMIT_MUTEX`] | `LsmStorage::commit_mutex` |
-//! | 250 | [`RANK_PENDING_COMMIT_QUEUE`] | `LsmStorage::pending_commit_queue` |
 //! | 350 | [`RANK_CATALOG_MUTEX`] | `LsmStorage::catalog_mutex` |
 //! | 400 | [`RANK_STATE_RWLOCK`] | `LsmStorage::state` |
-//! | 450 | [`RANK_WAL_PTR_RWLOCK`] | `LsmStorage::wal` |
-//! | 500 | [`RANK_WAL_TRUNCATE`] | `Wal::truncate_lock` |
-//! | 550 | [`RANK_WAL_HMAC`] | `Wal::last_hmac` |
 //! | 600 | [`RANK_SSTABLES_RWLOCK`] | `LsmStorage::sstables` |
 //! | 700 | [`RANK_MEMTABLE_SHARDS`] | `MemTable::shards` |
 //! | 800 | [`RANK_MANIFEST_MUTEX`] | `Manifest::operation_lock` |
-//! | 850 | [`RANK_DOCUMENT_INTENT`] | `LsmStorage::intent_locks` |
-//! | 900 | [`RANK_OBSERVER_REGISTRY`] | `ObserverRegistry::observers` |
 //! | 950 | [`RANK_BLOCK_CACHE`] | `SieveCacheBackend::state` |
 //! | 960 | [`RANK_ERASURE_GATE`] | `StoreGate::snap` |
+//! | 970 | [`RANK_SNAPSHOT_REGISTRY`] | `SnapshotRegistry::active` |
 //!
 //! Mit `debug_assertions` prüfen [`OrderedMutex`], [`OrderedRwLock`] und [`enter`] die
 //! Ordnung je Speicheroperation ([`operation`]), außerhalb davon je Task (ohne Task: je
@@ -35,47 +29,32 @@ use std::sync::Arc;
 
 pub const RANK_FLUSH_MUTEX: u32 = 100;
 pub const RANK_ERASURE_KERNEL: u32 = 150;
-pub const RANK_COMMIT_MUTEX: u32 = 200;
-pub const RANK_PENDING_COMMIT_QUEUE: u32 = 250;
 pub const RANK_CATALOG_MUTEX: u32 = 350;
 pub const RANK_STATE_RWLOCK: u32 = 400;
-pub const RANK_WAL_PTR_RWLOCK: u32 = 450;
-pub const RANK_WAL_TRUNCATE: u32 = 500;
-pub const RANK_WAL_HMAC: u32 = 550;
 pub const RANK_SSTABLES_RWLOCK: u32 = 600;
 pub const RANK_MEMTABLE_SHARDS: u32 = 700;
 pub const RANK_MANIFEST_MUTEX: u32 = 800;
-pub const RANK_DOCUMENT_INTENT: u32 = 850;
-pub const RANK_OBSERVER_REGISTRY: u32 = 900;
 pub const RANK_BLOCK_CACHE: u32 = 950;
 pub const RANK_ERASURE_GATE: u32 = 960;
+pub const RANK_SNAPSHOT_REGISTRY: u32 = 970;
 
 /// Alle Ränge in aufsteigender Reihenfolge.
-pub const ALL_RANKS: [u32; 16] = [
+pub const ALL_RANKS: [u32; 10] = [
     RANK_FLUSH_MUTEX,
     RANK_ERASURE_KERNEL,
-    RANK_COMMIT_MUTEX,
-    RANK_PENDING_COMMIT_QUEUE,
     RANK_CATALOG_MUTEX,
     RANK_STATE_RWLOCK,
-    RANK_WAL_PTR_RWLOCK,
-    RANK_WAL_TRUNCATE,
-    RANK_WAL_HMAC,
     RANK_SSTABLES_RWLOCK,
     RANK_MEMTABLE_SHARDS,
     RANK_MANIFEST_MUTEX,
-    RANK_DOCUMENT_INTENT,
-    RANK_OBSERVER_REGISTRY,
     RANK_BLOCK_CACHE,
     RANK_ERASURE_GATE,
+    RANK_SNAPSHOT_REGISTRY,
 ];
 
 /// Ränge, unter denen mehrere Instanzen gleichzeitig gehalten werden dürfen.
 pub const fn allows_same_rank(rank: u32) -> bool {
-    matches!(
-        rank,
-        RANK_WAL_TRUNCATE | RANK_MEMTABLE_SHARDS | RANK_BLOCK_CACHE
-    )
+    matches!(rank, RANK_MEMTABLE_SHARDS | RANK_BLOCK_CACHE)
 }
 
 #[cfg(debug_assertions)]
@@ -318,7 +297,7 @@ mod tests {
     #[should_panic(expected = "Lock-Rangverletzung")]
     fn descending_acquisition_is_rejected() {
         let _high = enter(RANK_STATE_RWLOCK);
-        let _low = enter(RANK_COMMIT_MUTEX);
+        let _low = enter(RANK_FLUSH_MUTEX);
     }
 }
 
@@ -330,7 +309,7 @@ mod operation_tests {
     #[tokio::test]
     async fn joined_operations_are_checked_separately() {
         let high = OrderedMutex::new(RANK_CATALOG_MUTEX, ());
-        let low = OrderedMutex::new(RANK_COMMIT_MUTEX, ());
+        let low = OrderedMutex::new(RANK_FLUSH_MUTEX, ());
         tokio::join!(
             operation(async {
                 let _high = high.lock().await;
@@ -346,7 +325,7 @@ mod operation_tests {
     #[should_panic(expected = "Lock-Rangverletzung")]
     async fn nested_operation_inherits_the_outer_locks() {
         let high = OrderedMutex::new(RANK_CATALOG_MUTEX, ());
-        let low = OrderedMutex::new(RANK_COMMIT_MUTEX, ());
+        let low = OrderedMutex::new(RANK_FLUSH_MUTEX, ());
         operation(async {
             let _high = high.lock().await;
             operation(async {

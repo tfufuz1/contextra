@@ -8,12 +8,12 @@ Contextra ist eine lokale Wissensschicht für LLMs und Agenten (Rust-Bibliothek 
 
 Bei Widerspruch gilt die niedrigere Nummer (`docs/SPEC.md` §2):
 
-1. `docs/SPEC.md` (MSA v4.2): vor jeder Änderung §1–§4 und §11 lesen, dazu den Abschnitt des Arbeitspakets (Lesekarte in §0). §6.9 (Commit- und Sichtbarkeitsmodell) geht älteren Abschnitten vor.
-2. `docs/ENTSCHEIDUNGEN.md`: Entscheidungsregister `D-01`…`D-87`, Errata `E-xx`
+1. `docs/SPEC.md` (MSA v4.4): vor jeder Änderung §1–§4 und §11 lesen, dazu den Abschnitt des Arbeitspakets (Lesekarte in §0). §6.9 (Commit- und Sichtbarkeitsmodell) geht älteren Abschnitten vor.
+2. `docs/ENTSCHEIDUNGEN.md`: Entscheidungsregister `D-01`…`D-103`, Errata `E-xx`
 3. `capabilities.toml`: Ring, Klasse und erlaubte interne Kanten (`may_depend_on`) je Crate; `tests/arch` prüft das
 4. Code am HEAD mit grünen Tests
 
-`docs/architektur-neuentscheidung-2026-12-05.md` leitet die laufende vertikale Verschmelzung her (Befunde `A-xx`). `docs/concepts/*` ist nur informativ.
+Die Herleitung der vertikalen Verschmelzung steht im Register (§1f, §1g), alle Befunde (`A-xx`, `SV-xx`, `BX-xx`, `AU-xx` …) in `docs/fehlerinventar.md`. SPEC Anhang A ist nur ein Verweis; Errata-Wortlaut steht allein im Register §1e. `docs/concepts/*` ist nur informativ.
 
 **Veraltete Verweise:** SPEC, Register und Code-Kommentare nennen noch `AGENTS.md`, `TASKS.md`, `PLAN.md` und `scripts/verify.sh`. Diese Dateien gibt es nicht mehr. Die Verweise gelten als veraltet. Die alten Inhalte nicht aus der Git-Historie holen. `contextra-mvcc` ist kein Crate mehr; es liegt jetzt unter `crates/contextra-store/src/txn/`, der Loom-Test heißt dort `loom_txn`. Die `API.md` je Crate sind Crate-Doku (Rang 5).
 
@@ -78,7 +78,7 @@ Löschsemantik (`D-01`, `D-34`): `delete` ist ein Retire über einen Tombstone. 
 - Kein `.await` unter einem synchronen Lock; Store-Lock-Rangordnung nach SPEC R-5 (wird unter `debug_assertions` geprüft)
 - Neue `ContextraError`-Varianten nur am Ende anhängen
 - Test-Features (`test-hooks`, `fault-injection`, `memory-only-storage`, `test-utils`) dürfen nie in den Release-Abhängigkeitsbaum von `contextra` gelangen (CI prüft das)
-- Neue Crates nur nach SPEC §3.3: `capabilities.toml`, SPEC §3.1 und Anhang A im selben Schritt synchron halten
+- Neue Crates nur nach SPEC §3.3: `capabilities.toml` und SPEC §3.1 im selben Schritt synchron halten
 - Jedes neue Gate einmal absichtlich rot laufen lassen (R-12)
 
 Änderungen an `docs/SPEC.md`, `docs/ENTSCHEIDUNGEN.md`, `capabilities.toml`, `rust-toolchain.toml` und an den Benchmark-Baselines brauchen eine Rückfrage (`.claude/settings.json`).

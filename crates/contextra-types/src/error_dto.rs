@@ -414,6 +414,48 @@ impl From<&ContextraError> for ContextraErrorDto {
                     "path": path,
                 })),
             },
+            ContextraError::Overloaded { retry_after_ms } => Self {
+                kind: "Overloaded".to_string(),
+                message: err.to_string(),
+                details: Some(serde_json::json!({
+                    "retry_after_ms": retry_after_ms,
+                })),
+            },
+            ContextraError::ReadOnlyDegraded => Self {
+                kind: "ReadOnlyDegraded".to_string(),
+                message: err.to_string(),
+                details: None,
+            },
+            ContextraError::UnsupportedFilesystem { class } => Self {
+                kind: "UnsupportedFilesystem".to_string(),
+                message: err.to_string(),
+                details: Some(serde_json::json!({
+                    "class": class,
+                })),
+            },
+            ContextraError::UnsupportedStoreVersion { found } => Self {
+                kind: "UnsupportedStoreVersion".to_string(),
+                message: err.to_string(),
+                details: Some(serde_json::json!({
+                    "found": found,
+                })),
+            },
+            ContextraError::WalTailAmbiguous(detail) => Self {
+                kind: "WalTailAmbiguous".to_string(),
+                message: err.to_string(),
+                details: Some(serde_json::json!({
+                    "segment": detail.segment,
+                    "offset": detail.offset,
+                    "reason": detail.reason,
+                })),
+            },
+            ContextraError::WalApplyFailed { seq } => Self {
+                kind: "WalApplyFailed".to_string(),
+                message: err.to_string(),
+                details: Some(serde_json::json!({
+                    "seq": seq,
+                })),
+            },
         }
     }
 }

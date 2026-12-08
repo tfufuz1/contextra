@@ -21,9 +21,11 @@ use std::pin::Pin;
 
 /// Re-export canonical `contextra-types` submodules explicitly per Contract M3 / AR-10.
 pub use contextra_types::{
-    error, ids, model_fingerprint, refs, tenant_scope, types, witness, CollectionRef,
-    ConfigFingerprint, ContextChunk, ContextWindow, ContextraError, DocId, DocKey, EntityId,
-    ErasureId, FileId, GateId, ModelFingerprint, OperatorRef, QueryRewriteOutput, RequestContext,
+    error, ids, model_fingerprint, refs, tenant_scope, types, witness, CatalogColId, ChunkSlot,
+    CollectionName, CollectionRef, CommitSeq, ConfigFingerprint, ContextChunk, ContextWindow,
+    ContextraError, DocId, DocKey, EntityId, GenerationId,
+    ErasureId, FileId, FsClass, GateId, ModelFingerprint, OperatorRef, QueryRewriteOutput,
+    RequestContext, WalTailAmbiguousDetail,
     RerankResult, ResourceBudget, ResourceTracker, Result, RetrievalStrategy, SagaRecord,
     ScanMethod, ScoredEntry, Seq, StoreId, SubjectRef, TenantId, TenantRef, TenantScopeViolation,
     TenantScoped, Timestamp, TokenBudget, TxId, WorkflowState, MAX_REF_LEN,
@@ -37,6 +39,8 @@ pub type BoxStream<'a, T> = Pin<Box<dyn futures_util::stream::Stream<Item = T> +
 
 /// Checkpoint and snapshot traits.
 pub mod checkpoint;
+/// Synchroner Kernel-Port `CommitApplier` und `MFW5`-Vertragstypen (`V3`).
+pub mod commit_applier;
 /// Clock port trait and system time implementation.
 pub mod clock;
 /// Trait conformance assertions and wiring verification matrix.
@@ -86,6 +90,7 @@ pub mod policy;
 
 pub use checkpoint::*;
 pub use clock::*;
+pub use commit_applier::*;
 pub use conformance::*;
 pub use embedding::*;
 pub use graph::*;

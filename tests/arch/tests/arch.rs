@@ -1,7 +1,10 @@
 //! Führt die Architekturprüfungen gegen das echte Workspace aus. Ohne diese Datei würden die
 //! Prüfungen in keiner Pipeline laufen (Spezifikation N1).
 
-use contextra_arch_tests::{check_capabilities, check_layering, check_unsafe, load_crates};
+use contextra_arch_tests::{
+    check_capabilities, check_d93_expect_reasons, check_d94_seq_rules, check_layering,
+    check_unsafe, load_crates,
+};
 use std::path::PathBuf;
 
 fn workspace_root() -> PathBuf {
@@ -44,6 +47,46 @@ fn capabilities_kanten_gelten() -> Result<(), String> {
         violations.is_empty(),
         "Capabilities-Verstöße:\n{}",
         violations.join("\n")
+    );
+    Ok(())
+}
+
+#[test]
+fn d93_expect_kategorien_gelten() -> Result<(), String> {
+    let root = workspace_root();
+    let crates = load_crates(&root)?;
+    let violations = check_d93_expect_reasons(&root, &crates);
+    assert!(
+        violations.is_empty(),
+        "D-93 Expect-Verstöße:\n{}",
+        violations.join("\n")
+    );
+    Ok(())
+}
+
+#[test]
+fn d94_from_wire_allowlist_gilt() -> Result<(), String> {
+    let root = workspace_root();
+    let crates = load_crates(&root)?;
+    let (part1, _) = check_d94_seq_rules(&root, &crates);
+    assert!(
+        part1.is_empty(),
+        "D-94 Teil 1 Verstöße:\n{}",
+        part1.join("\n")
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "V1: S-0 D-94 — insert.rs:349,353, export.rs:151, builder_exec.rs:177 nutzen noch u64::MAX mit TxId/get_at_seq_tracked"]
+fn v0_red_d94_kein_u64_max_in_seq_pfad() -> Result<(), String> {
+    let root = workspace_root();
+    let crates = load_crates(&root)?;
+    let (_, part2) = check_d94_seq_rules(&root, &crates);
+    assert!(
+        part2.is_empty(),
+        "D-94 Teil 2 Verstöße:\n{}",
+        part2.join("\n")
     );
     Ok(())
 }

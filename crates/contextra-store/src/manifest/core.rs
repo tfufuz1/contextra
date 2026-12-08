@@ -24,6 +24,17 @@ use crate::io_seam::StoreIo;
 pub const MANIFEST_HEADER_MAGIC: &[u8; 4] = b"CMAN";
 pub const LEGACY_MANIFEST_HEADER_MAGIC: &[u8; 4] = b"MFMN";
 pub const CURRENT_MANIFEST_VERSION: u8 = 2;
+/// Verbindlicher Format-Marker ab `V3` (`SPEC §5.1`, `D-92`).
+pub const STORE_FORMAT_V5: u32 = 5;
+
+/// Ergebnis der schreibfreien Format-Prüfung eines Store-Verzeichnisses (`D-92`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum StoreOpenKind {
+    /// Leeres Verzeichnis — wird als `store_format = 5` neu angelegt.
+    Fresh,
+    /// Bestehender Store mit bestätigtem `store_format = 5`.
+    ExistingV5 { state: ManifestState },
+}
 
 async fn append_durable(
     file: Arc<parking_lot::Mutex<AppendFile>>,
@@ -475,7 +486,20 @@ impl Manifest {
                         .unwrap_or_else(|| path.clone());
                     valid_map.remove(&key);
                 }
-                ManifestEntry::RollbackComplete { .. } | ManifestEntry::WalCheckpoint { .. } => {}
+                ManifestEntry::RollbackComplete { .. }
+                | ManifestEntry::WalCheckpoint { .. }
+                | ManifestEntry::StoreFormat { .. }
+                | ManifestEntry::WalCheckpointV5(_) => {}
+                ManifestEntry::FusedFlush { sst_files, .. } => {
+                    for p in sst_files {
+                        let key = p.file_name().map(PathBuf::from).unwrap_or_else(|| p.clone());
+                        valid_map.entry(key).or_insert_with(|| {
+                            let r = next_rank;
+                            next_rank += 1;
+                            r
+                        });
+                    }
+                }
                 ManifestEntry::Replace { removed, added, .. } => {
                     for p in removed {
                         let key = p
@@ -533,7 +557,10 @@ impl Manifest {
                 }
                 ManifestEntry::Add { .. }
                 | ManifestEntry::RollbackComplete { .. }
-                | ManifestEntry::WalCheckpoint { .. } => {}
+                | ManifestEntry::WalCheckpoint { .. }
+                | ManifestEntry::StoreFormat { .. }
+                | ManifestEntry::WalCheckpointV5(_)
+                | ManifestEntry::FusedFlush { .. } => {}
             }
         }
 
@@ -552,5 +579,84 @@ impl Manifest {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Prüft ein Store-Verzeichnis **rein lesend** auf `store_format = 5` und lehnt Altbestände
+    /// ohne jede Dateisystemänderung mit `UnsupportedStoreVersion` ab (`D-92`).
+    pub(crate) async fn inspect_store_format_v5(dir: &Path, io: &StoreIo) -> Result<StoreOpenKind> {
+        if !io.exists(dir).await? {
+            return Ok(StoreOpenKind::Fresh);
+        }
+
+        let entries = io.read_dir(dir).await?;
+        let mut has_manifest = false;
+        let mut has_sst = false;
+        let mut wal_paths = Vec::new();
+
+        for path in entries {
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if name == "MANIFEST" {
+                has_manifest = true;
+            } else if name.ends_with(".sst") {
+                has_sst = true;
+            } else if name == "wal.log"
+                || ((name.starts_with("wal_") || name.starts_with("wal-"))
+                    && name.ends_with(".log"))
+                || name.ends_with(".wal")
+            {
+                wal_paths.push(path);
+            }
+        }
+
+        // Legacy WAL-Header (MFW2/3/4) strikt ablehnen ohne Veränderung (`D-92`).
+        for wal_path in &wal_paths {
+            let raw = io.read(wal_path).await?;
+            if let Some(magic) = raw.get(..4) {
+                if magic == b"MFW2" || magic == b"MFW3" || magic == b"MFW4" {
+                    let label = String::from_utf8_lossy(magic);
+                    return Err(ContextraError::UnsupportedStoreVersion {
+                        found: format!("WAL {label}").into_boxed_str(),
+                    });
+                }
+            }
+        }
+
+        let manifest_path = dir.join("MANIFEST");
+        if has_manifest {
+            let data = io.read(&manifest_path).await?;
+            if !data.is_empty() {
+                if data.get(..4) == Some(LEGACY_MANIFEST_HEADER_MAGIC.as_slice()) {
+                    return Err(ContextraError::UnsupportedStoreVersion {
+                        found: "MANIFEST v1 (MFMN)".into(),
+                    });
+                }
+                let (parsed_entries, _, _) = parse_manifest_bytes(&data).map_err(|_| {
+                    ContextraError::UnsupportedStoreVersion {
+                        found: "unrecognized legacy MANIFEST".into(),
+                    }
+                })?;
+                let state = ManifestState::from_entries(&parsed_entries)?;
+                if state.store_format() != Some(STORE_FORMAT_V5) {
+                    let found = match state.store_format() {
+                        Some(v) => format!("store_format={v}"),
+                        None => "MANIFEST v2 without store_format=5".to_string(),
+                    };
+                    return Err(ContextraError::UnsupportedStoreVersion {
+                        found: found.into_boxed_str(),
+                    });
+                }
+                return Ok(StoreOpenKind::ExistingV5 { state });
+            }
+        }
+
+        if has_sst || !wal_paths.is_empty() {
+            return Err(ContextraError::UnsupportedStoreVersion {
+                found: "existing store files without MANIFEST store_format=5".into(),
+            });
+        }
+
+        Ok(StoreOpenKind::Fresh)
     }
 }

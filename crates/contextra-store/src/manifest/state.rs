@@ -1,15 +1,33 @@
 use super::entry::SstName;
 use super::ManifestEntry;
-use contextra_types::{ContextraError, Result};
+use crate::wal::mfw5::WalCheckpoint;
+use contextra_types::{CommitSeq, ContextraError, Result};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Reduced durable state of the manifest.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ManifestState {
     live: BTreeMap<SstName, u64>,
     dead: BTreeSet<SstName>,
     rollbacks: BTreeSet<u64>,
     wal_hwm: Option<[u8; 32]>,
+    store_format: Option<u32>,
+    wal_checkpoint_v5: Option<WalCheckpoint>,
+    applied_seq: CommitSeq,
+}
+
+impl Default for ManifestState {
+    fn default() -> Self {
+        Self {
+            live: BTreeMap::new(),
+            dead: BTreeSet::new(),
+            rollbacks: BTreeSet::new(),
+            wal_hwm: None,
+            store_format: None,
+            wal_checkpoint_v5: None,
+            applied_seq: CommitSeq::ZERO,
+        }
+    }
 }
 
 impl ManifestState {
@@ -75,6 +93,25 @@ impl ManifestState {
                 self.rollbacks.insert(*target_tx);
             }
             ManifestEntry::WalCheckpoint { hmac } => self.wal_hwm = Some(*hmac),
+            ManifestEntry::StoreFormat { version } => {
+                self.store_format = Some(*version);
+            }
+            ManifestEntry::WalCheckpointV5(cp) => {
+                self.wal_checkpoint_v5 = Some(*cp);
+            }
+            ManifestEntry::FusedFlush {
+                applied_seq,
+                sst_files,
+            } => {
+                if *applied_seq > self.applied_seq {
+                    self.applied_seq = *applied_seq;
+                }
+                for path in sst_files {
+                    let key = SstName::try_from_path(path)?;
+                    self.dead.remove(&key);
+                    self.live.entry(key).or_insert(applied_seq.as_u64());
+                }
+            }
         }
         Ok(())
     }
@@ -87,8 +124,21 @@ impl ManifestState {
         &self.dead
     }
 
+    #[cfg(test)]
     pub(crate) fn wal_hwm(&self) -> Option<[u8; 32]> {
         self.wal_hwm
+    }
+
+    pub(crate) fn store_format(&self) -> Option<u32> {
+        self.store_format
+    }
+
+    pub(crate) fn wal_checkpoint_v5(&self) -> Option<WalCheckpoint> {
+        self.wal_checkpoint_v5
+    }
+
+    pub(crate) fn applied_seq(&self) -> CommitSeq {
+        self.applied_seq
     }
 
     pub(crate) fn snapshot_frame(&self) -> Result<Vec<u8>> {

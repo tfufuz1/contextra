@@ -99,11 +99,6 @@ impl StoreLifetime {
         }
     }
 
-    /// Typgelöschter Sperranteil für besitzgebundene, nicht getrackte Tasks (WAL-Flusher).
-    pub(crate) fn keep_alive(&self) -> crate::util::KeepAlive {
-        Arc::clone(&self.dir_lock) as crate::util::KeepAlive
-    }
-
     /// Signalisiert allen Tasks das Beenden (idempotent, synchron; auch aus `Drop`).
     pub(crate) fn cancel(&self) {
         self.cancel.cancel();

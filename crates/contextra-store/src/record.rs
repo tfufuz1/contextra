@@ -1,0 +1,706 @@
+//! Kanonisches Datensatz-, Manifest- und Schlüsselformat für Chunk-Slots (`D-49`, `D-68`, `D-69`, `D-86`, `D-88`).
+//!
+//! Physische Schlüssel (`I-15`):
+//! - Chunk-Datensatz: `t:{tenant}:c:{col_id}:r:{slot_be32}`
+//! - Dokument-Manifest: `t:{tenant}:c:{col_id}:dm:{doc_key}`
+//! - Katalog-Mapping: `t:{tenant}:cat:{collection_name}`
+//!
+//! Kodierung ist kanonisch (feste Feldreihenfolge, sortierte Metadaten, kein JSON, kein Vektor),
+//! sodass Slot-Wiederverwendung (`D-88`) über Byte-Gleichheit prüfbar bleibt.
+
+use bytes::{Bytes, BytesMut};
+use contextra_types::{
+    CatalogColId, ChunkSlot, ContextraError, DocKey, GenerationId, Result, TenantId,
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Aktuelle Formatversion eines binären Chunk-Datensatzes (`r:{slot}`).
+pub const CHUNK_RECORD_VERSION: u8 = 1;
+
+/// Aktuelle Formatversion eines Dokument-Manifests (`dm:{doc_key}`).
+pub const DOC_MANIFEST_VERSION: u8 = 1;
+
+/// Maximale Länge eines serialisierten Chunk-Datensatzes oder Manifests (16 MiB).
+const MAX_CODED_FIELD_LEN: usize = 16 * 1024 * 1024;
+
+/// Flags eines Chunk-Datensatzes (`D-88`): Taint-Bit und Version des Injection-Detektors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecordFlags {
+    pub tainted: bool,
+    pub detector_version: u8,
+}
+
+impl RecordFlags {
+    pub const fn new(tainted: bool, detector_version: u8) -> Self {
+        Self {
+            tainted,
+            detector_version,
+        }
+    }
+
+    pub const fn encode(self) -> u16 {
+        let low = if self.tainted { 1u16 } else { 0u16 };
+        let high = (self.detector_version as u16) << 8;
+        low | high
+    }
+
+    pub fn decode(raw: u16) -> Result<Self> {
+        let reserved = raw & 0x00FE;
+        if reserved != 0 {
+            return Err(ContextraError::Serialization(
+                "reserved bits set in RecordFlags".into(),
+            ));
+        }
+        Ok(Self {
+            tainted: (raw & 1) != 0,
+            detector_version: (raw >> 8) as u8,
+        })
+    }
+}
+
+/// Kanonisch kodierbarer Metadatenwert ohne JSON-Serialisierung.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MetadataScalar {
+    Null,
+    Bool(bool),
+    Int(i64),
+    FloatBits(u64),
+    Str(String),
+}
+
+/// Binärer Chunk-Datensatz ohne Vektor und ohne JSON (`SPEC §5.1`, `D-69`, `D-88`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChunkRecord {
+    pub doc_key: DocKey,
+    pub chunk_index: u32,
+    pub section_id: String,
+    pub flags: RecordFlags,
+    pub metadata: BTreeMap<String, MetadataScalar>,
+    pub text: String,
+}
+
+/// Herkunftsinformationen eines Dokuments im Manifest (`SPEC §5.1`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManifestSource {
+    pub uri: String,
+    pub mime: String,
+    pub pages: u32,
+}
+
+/// Dokument-Manifest unter `t:{tenant}:c:{col_id}:dm:{doc_key}` (`SPEC §5.1`, `D-88`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentManifest {
+    pub content_hash: [u8; 32],
+    pub chunk_count: u32,
+    pub chunk_slots: Vec<ChunkSlot>,
+    pub gen: GenerationId,
+    pub source: ManifestSource,
+    pub acl_labels: BTreeSet<String>,
+    pub embedding_fingerprint: Vec<u8>,
+    pub ingested_at_ms: u64,
+    pub version: u64,
+}
+
+/// Ergebnis der Idempotenz- und Aktualisierungsprüfung beim `upsert` (`D-88` Nr. 5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpsertPlan {
+    /// Identischer Inhalt, Fingerprint, Quelle und ACL-Labels -> No-op.
+    NoOp { existing_version: u64 },
+    /// Inhalt und Fingerprint gleich, nur `source` oder `acl_labels` geändert -> nur `PutManifest`.
+    PutManifestOnly,
+    /// Inhalt oder Fingerprint geändert -> neue/wiederverwendete Slots + neues Manifest.
+    ReplaceChunks,
+}
+
+/// Baut den physischen Datensatzschlüssel `t:{tenant}:c:{col_id}:r:{slot_be32}` (`I-15`).
+pub fn record_key(tenant: TenantId, col_id: CatalogColId, slot: ChunkSlot) -> Bytes {
+    let prefix = record_prefix(tenant, col_id);
+    let mut buf = BytesMut::with_capacity(prefix.len() + 4);
+    buf.extend_from_slice(&prefix);
+    buf.extend_from_slice(&slot.to_be_bytes());
+    buf.freeze()
+}
+
+/// Präfix aller Chunk-Datensätze einer Collection: `t:{tenant}:c:{col_id}:r:`.
+pub fn record_prefix(tenant: TenantId, col_id: CatalogColId) -> Vec<u8> {
+    format!("t:{}:c:{}:r:", tenant.as_u64(), col_id.as_u32()).into_bytes()
+}
+
+/// Baut den physischen Manifestschlüssel `t:{tenant}:c:{col_id}:dm:{doc_key}` (`I-15`).
+pub fn manifest_key(tenant: TenantId, col_id: CatalogColId, doc_key: &DocKey) -> Bytes {
+    let prefix = manifest_prefix(tenant, col_id);
+    let dk = doc_key.as_bytes();
+    let mut buf = BytesMut::with_capacity(prefix.len() + dk.len());
+    buf.extend_from_slice(&prefix);
+    buf.extend_from_slice(dk);
+    buf.freeze()
+}
+
+/// Präfix aller Dokument-Manifeste einer Collection: `t:{tenant}:c:{col_id}:dm:`.
+pub fn manifest_prefix(tenant: TenantId, col_id: CatalogColId) -> Vec<u8> {
+    format!("t:{}:c:{}:dm:", tenant.as_u64(), col_id.as_u32()).into_bytes()
+}
+
+/// Katalogschlüssel im Store für `(TenantId, CollectionName) -> CatalogColId`.
+pub fn catalog_key(tenant: TenantId, name: &str) -> Bytes {
+    Bytes::from(format!("t:{}:cat:{name}", tenant.as_u64()).into_bytes())
+}
+
+/// Dekodiert einen physischen Datensatzschlüssel `t:{tenant}:c:{col_id}:r:{slot_be32}`.
+pub fn decode_record_key(key: &[u8]) -> Option<(TenantId, CatalogColId, ChunkSlot)> {
+    let split = key.len().checked_sub(4)?;
+    let (prefix_bytes, slot_bytes) = key.split_at(split);
+    let Ok(prefix) = std::str::from_utf8(prefix_bytes) else {
+        return None;
+    };
+    let rest = prefix.strip_prefix("t:")?;
+    let (tenant_str, rest) = rest.split_once(":c:")?;
+    let col_str = rest.strip_suffix(":r:")?;
+    let Ok(tenant_raw) = tenant_str.parse::<u64>() else {
+        return None;
+    };
+    let Ok(col_raw) = col_str.parse::<u32>() else {
+        return None;
+    };
+    let Ok(arr) = <[u8; 4]>::try_from(slot_bytes) else {
+        return None;
+    };
+    Some((
+        TenantId(tenant_raw),
+        CatalogColId(col_raw),
+        ChunkSlot::from_be_bytes(arr),
+    ))
+}
+
+/// Dekodiert einen physischen Manifestschlüssel `t:{tenant}:c:{col_id}:dm:{doc_key}`.
+pub fn decode_manifest_key(key: &[u8]) -> Option<(TenantId, CatalogColId, DocKey)> {
+    let marker = b":dm:";
+    let pos = key.windows(marker.len()).position(|w| w == marker)?;
+    let prefix_bytes = key.get(..pos)?;
+    let doc_bytes = key.get(pos + marker.len()..)?;
+    let Ok(prefix) = std::str::from_utf8(prefix_bytes) else {
+        return None;
+    };
+    let rest = prefix.strip_prefix("t:")?;
+    let (tenant_str, col_str) = rest.split_once(":c:")?;
+    let Ok(tenant_raw) = tenant_str.parse::<u64>() else {
+        return None;
+    };
+    let Ok(col_raw) = col_str.parse::<u32>() else {
+        return None;
+    };
+    let Ok(doc_key) = DocKey::try_new(doc_bytes.to_vec()) else {
+        return None;
+    };
+    Some((TenantId(tenant_raw), CatalogColId(col_raw), doc_key))
+}
+
+/// Dekodiert einen Katalogschlüssel `t:{tenant}:cat:{collection_name}`.
+pub fn decode_catalog_key(key: &[u8]) -> Option<(TenantId, contextra_types::CollectionName)> {
+    let s = std::str::from_utf8(key).ok()?;
+    let rest = s.strip_prefix("t:")?;
+    let (tenant_str, col_name) = rest.split_once(":cat:")?;
+    let tenant_raw = tenant_str.parse::<u64>().ok()?;
+    let name = contextra_types::CollectionName::try_new(col_name.to_string()).ok()?;
+    Some((TenantId(tenant_raw), name))
+}
+
+impl ChunkRecord {
+    /// Kanonische binäre Kodierung (`version | flags | chunk_index | doc_key | section_id | sorted metadata | text`).
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        let dk = self.doc_key.as_bytes();
+        let dk_len = u16::try_from(dk.len())
+            .map_err(|_| ContextraError::InvalidInput("doc_key exceeds u16 length".into()))?;
+        let sec = self.section_id.as_bytes();
+        let sec_len = u16::try_from(sec.len())
+            .map_err(|_| ContextraError::InvalidInput("section_id exceeds u16 length".into()))?;
+        let meta_count = u32::try_from(self.metadata.len())
+            .map_err(|_| ContextraError::InvalidInput("metadata entries exceed u32".into()))?;
+        let text_bytes = self.text.as_bytes();
+        if text_bytes.len() > MAX_CODED_FIELD_LEN {
+            return Err(ContextraError::InvalidInput(
+                "chunk text exceeds maximum record length".into(),
+            ));
+        }
+        let text_len = u32::try_from(text_bytes.len())
+            .map_err(|_| ContextraError::InvalidInput("chunk text exceeds u32".into()))?;
+
+        let mut out = Vec::with_capacity(32 + dk.len() + sec.len() + text_bytes.len());
+        out.push(CHUNK_RECORD_VERSION);
+        out.extend_from_slice(&self.flags.encode().to_le_bytes());
+        out.extend_from_slice(&self.chunk_index.to_le_bytes());
+        out.extend_from_slice(&dk_len.to_le_bytes());
+        out.extend_from_slice(dk);
+        out.extend_from_slice(&sec_len.to_le_bytes());
+        out.extend_from_slice(sec);
+        out.extend_from_slice(&meta_count.to_le_bytes());
+
+        // BTreeMap garantiert deterministische Sortierung nach Key-Bytes.
+        for (k, v) in &self.metadata {
+            write_str_u16(&mut out, k)?;
+            match v {
+                MetadataScalar::Null => out.push(0),
+                MetadataScalar::Bool(b) => {
+                    out.push(1);
+                    out.push(u8::from(*b));
+                }
+                MetadataScalar::Int(i) => {
+                    out.push(2);
+                    out.extend_from_slice(&i.to_le_bytes());
+                }
+                MetadataScalar::FloatBits(bits) => {
+                    out.push(3);
+                    out.extend_from_slice(&bits.to_le_bytes());
+                }
+                MetadataScalar::Str(s) => {
+                    out.push(4);
+                    write_str_u32(&mut out, s)?;
+                }
+            }
+        }
+
+        out.extend_from_slice(&text_len.to_le_bytes());
+        out.extend_from_slice(text_bytes);
+        Ok(out)
+    }
+
+    /// Dekodiert einen kanonischen Chunk-Datensatz strikt und fail-closed.
+    pub fn decode(data: &[u8]) -> Result<Self> {
+        let mut cursor = Cursor::new(data);
+        let version = cursor.read_u8()?;
+        if version != CHUNK_RECORD_VERSION {
+            return Err(ContextraError::Serialization(format!(
+                "unsupported ChunkRecord version {version}"
+            )));
+        }
+        let flags = RecordFlags::decode(cursor.read_u16_le()?)?;
+        let chunk_index = cursor.read_u32_le()?;
+        let dk_len = usize::from(cursor.read_u16_le()?);
+        let dk_bytes = cursor.read_exact(dk_len)?;
+        let doc_key = DocKey::try_new(dk_bytes.to_vec())?;
+        let sec_len = usize::from(cursor.read_u16_le()?);
+        let sec_bytes = cursor.read_exact(sec_len)?;
+        let section_id = std::str::from_utf8(sec_bytes)
+            .map_err(|_| ContextraError::Serialization("invalid UTF-8 in section_id".into()))?
+            .to_string();
+
+        let meta_count = usize::try_from(cursor.read_u32_le()?)
+            .map_err(|_| ContextraError::Serialization("meta_count exceeds usize".into()))?;
+        let mut metadata = BTreeMap::new();
+        let mut prev_key: Option<String> = None;
+        for _ in 0..meta_count {
+            let k = cursor.read_str_u16()?;
+            if let Some(prev) = &prev_key {
+                if &k <= prev {
+                    return Err(ContextraError::Serialization(
+                        "non-canonical unsorted metadata keys in ChunkRecord".into(),
+                    ));
+                }
+            }
+            let val = match cursor.read_u8()? {
+                0 => MetadataScalar::Null,
+                1 => MetadataScalar::Bool(cursor.read_u8()? != 0),
+                2 => MetadataScalar::Int(i64::from_le_bytes(cursor.read_array::<8>()?)),
+                3 => MetadataScalar::FloatBits(u64::from_le_bytes(cursor.read_array::<8>()?)),
+                4 => MetadataScalar::Str(cursor.read_str_u32()?),
+                tag => {
+                    return Err(ContextraError::Serialization(format!(
+                        "unknown MetadataScalar tag {tag}"
+                    )));
+                }
+            };
+            prev_key = Some(k.clone());
+            metadata.insert(k, val);
+        }
+
+        let text = cursor.read_str_u32()?;
+        if !cursor.is_eof() {
+            return Err(ContextraError::Serialization(
+                "trailing bytes after ChunkRecord".into(),
+            ));
+        }
+
+        Ok(Self {
+            doc_key,
+            chunk_index,
+            section_id,
+            flags,
+            metadata,
+            text,
+        })
+    }
+}
+
+/// Entscheidet nach `D-88` Nr. 1, ob ein bestehender Slot byte-gleich wiederverwendet werden darf.
+pub fn can_reuse_slot(
+    existing_record_bytes: &[u8],
+    new_record: &ChunkRecord,
+    stored_fingerprint: &[u8],
+    new_fingerprint: &[u8],
+    has_vector: bool,
+) -> Result<bool> {
+    if !has_vector || stored_fingerprint != new_fingerprint {
+        return Ok(false);
+    }
+    let encoded = new_record.encode()?;
+    Ok(encoded.as_slice() == existing_record_bytes)
+}
+
+impl DocumentManifest {
+    /// Kanonische binäre Kodierung eines Dokument-Manifests (`D-49`, `D-88`).
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        if self.chunk_slots.len()
+            != usize::try_from(self.chunk_count).map_err(|_| {
+                ContextraError::InvalidInput("chunk_count exceeds platform usize".into())
+            })?
+        {
+            return Err(ContextraError::InvalidInput(
+                "DocumentManifest chunk_count != chunk_slots.len()".into(),
+            ));
+        }
+
+        let mut out = Vec::with_capacity(128);
+        out.push(DOC_MANIFEST_VERSION);
+        out.extend_from_slice(&self.content_hash);
+        out.extend_from_slice(&self.chunk_count.to_le_bytes());
+        for slot in &self.chunk_slots {
+            out.extend_from_slice(&slot.as_u32().to_le_bytes());
+        }
+        out.extend_from_slice(&self.gen.as_u64().to_le_bytes());
+        write_str_u16(&mut out, &self.source.uri)?;
+        write_str_u16(&mut out, &self.source.mime)?;
+        out.extend_from_slice(&self.source.pages.to_le_bytes());
+        let acl_count = u32::try_from(self.acl_labels.len())
+            .map_err(|_| ContextraError::InvalidInput("acl_labels exceed u32".into()))?;
+        out.extend_from_slice(&acl_count.to_le_bytes());
+        for label in &self.acl_labels {
+            write_str_u16(&mut out, label)?;
+        }
+        let fp_len = u32::try_from(self.embedding_fingerprint.len())
+            .map_err(|_| ContextraError::InvalidInput("fingerprint exceeds u32".into()))?;
+        out.extend_from_slice(&fp_len.to_le_bytes());
+        out.extend_from_slice(&self.embedding_fingerprint);
+        out.extend_from_slice(&self.ingested_at_ms.to_le_bytes());
+        out.extend_from_slice(&self.version.to_le_bytes());
+        Ok(out)
+    }
+
+    /// Dekodiert ein binäres Dokument-Manifest fail-closed.
+    pub fn decode(data: &[u8]) -> Result<Self> {
+        let mut cursor = Cursor::new(data);
+        let ver = cursor.read_u8()?;
+        if ver != DOC_MANIFEST_VERSION {
+            return Err(ContextraError::Serialization(format!(
+                "unsupported DocumentManifest version {ver}"
+            )));
+        }
+        let content_hash = cursor.read_array::<32>()?;
+        let chunk_count = cursor.read_u32_le()?;
+        let count_usize = usize::try_from(chunk_count)
+            .map_err(|_| ContextraError::Serialization("chunk_count exceeds usize".into()))?;
+        if count_usize > MAX_CODED_FIELD_LEN {
+            return Err(ContextraError::Serialization(
+                "chunk_count exceeds sanity limit".into(),
+            ));
+        }
+        let mut chunk_slots = Vec::with_capacity(count_usize);
+        for _ in 0..count_usize {
+            chunk_slots.push(ChunkSlot(cursor.read_u32_le()?));
+        }
+        let gen = GenerationId(cursor.read_u64_le()?);
+        let uri = cursor.read_str_u16()?;
+        let mime = cursor.read_str_u16()?;
+        let pages = cursor.read_u32_le()?;
+        let acl_count = usize::try_from(cursor.read_u32_le()?)
+            .map_err(|_| ContextraError::Serialization("acl_count exceeds usize".into()))?;
+        let mut acl_labels = BTreeSet::new();
+        for _ in 0..acl_count {
+            acl_labels.insert(cursor.read_str_u16()?);
+        }
+        let fp_len = usize::try_from(cursor.read_u32_le()?)
+            .map_err(|_| ContextraError::Serialization("fp_len exceeds usize".into()))?;
+        let embedding_fingerprint = cursor.read_exact(fp_len)?.to_vec();
+        let ingested_at_ms = cursor.read_u64_le()?;
+        let version = cursor.read_u64_le()?;
+        if !cursor.is_eof() {
+            return Err(ContextraError::Serialization(
+                "trailing bytes after DocumentManifest".into(),
+            ));
+        }
+        Ok(Self {
+            content_hash,
+            chunk_count,
+            chunk_slots,
+            gen,
+            source: ManifestSource { uri, mime, pages },
+            acl_labels,
+            embedding_fingerprint,
+            ingested_at_ms,
+            version,
+        })
+    }
+
+    /// Klassifiziert ein `upsert` gegen das bestehende Manifest (`D-88` Nr. 5).
+    pub fn classify_upsert(
+        &self,
+        content_hash: [u8; 32],
+        embedding_fingerprint: &[u8],
+        source: &ManifestSource,
+        acl_labels: &BTreeSet<String>,
+    ) -> UpsertPlan {
+        if self.content_hash != content_hash
+            || self.embedding_fingerprint.as_slice() != embedding_fingerprint
+        {
+            return UpsertPlan::ReplaceChunks;
+        }
+        if &self.source != source || &self.acl_labels != acl_labels {
+            return UpsertPlan::PutManifestOnly;
+        }
+        UpsertPlan::NoOp {
+            existing_version: self.version,
+        }
+    }
+}
+
+fn write_str_u16(out: &mut Vec<u8>, s: &str) -> Result<()> {
+    let bytes = s.as_bytes();
+    let len = u16::try_from(bytes.len())
+        .map_err(|_| ContextraError::InvalidInput("string exceeds u16 length".into()))?;
+    out.extend_from_slice(&len.to_le_bytes());
+    out.extend_from_slice(bytes);
+    Ok(())
+}
+
+fn write_str_u32(out: &mut Vec<u8>, s: &str) -> Result<()> {
+    let bytes = s.as_bytes();
+    if bytes.len() > MAX_CODED_FIELD_LEN {
+        return Err(ContextraError::InvalidInput(
+            "string exceeds MAX_CODED_FIELD_LEN".into(),
+        ));
+    }
+    let len = u32::try_from(bytes.len())
+        .map_err(|_| ContextraError::InvalidInput("string exceeds u32 length".into()))?;
+    out.extend_from_slice(&len.to_le_bytes());
+    out.extend_from_slice(bytes);
+    Ok(())
+}
+
+struct Cursor<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Cursor<'a> {
+    fn new(rest: &'a [u8]) -> Self {
+        Self { rest }
+    }
+
+    fn is_eof(&self) -> bool {
+        self.rest.is_empty()
+    }
+
+    fn read_exact(&mut self, n: usize) -> Result<&'a [u8]> {
+        if n > MAX_CODED_FIELD_LEN {
+            return Err(ContextraError::Serialization(
+                "decoded length exceeds MAX_CODED_FIELD_LEN".into(),
+            ));
+        }
+        let (head, tail) = self
+            .rest
+            .split_at_checked(n)
+            .ok_or_else(|| ContextraError::Serialization("unexpected EOF decoding record".into()))?;
+        self.rest = tail;
+        Ok(head)
+    }
+
+    fn read_array<const N: usize>(&mut self) -> Result<[u8; N]> {
+        let slice = self.read_exact(N)?;
+        slice
+            .try_into()
+            .map_err(|_| ContextraError::Serialization("slice length mismatch".into()))
+    }
+
+    fn read_u8(&mut self) -> Result<u8> {
+        Ok(self.read_array::<1>()?[0])
+    }
+
+    fn read_u16_le(&mut self) -> Result<u16> {
+        Ok(u16::from_le_bytes(self.read_array::<2>()?))
+    }
+
+    fn read_u32_le(&mut self) -> Result<u32> {
+        Ok(u32::from_le_bytes(self.read_array::<4>()?))
+    }
+
+    fn read_u64_le(&mut self) -> Result<u64> {
+        Ok(u64::from_le_bytes(self.read_array::<8>()?))
+    }
+
+    fn read_str_u16(&mut self) -> Result<String> {
+        let len = usize::from(self.read_u16_le()?);
+        let bytes = self.read_exact(len)?;
+        std::str::from_utf8(bytes)
+            .map(|s| s.to_string())
+            .map_err(|_| ContextraError::Serialization("invalid UTF-8 string".into()))
+    }
+
+    fn read_str_u32(&mut self) -> Result<String> {
+        let len = usize::try_from(self.read_u32_le()?)
+            .map_err(|_| ContextraError::Serialization("string length exceeds usize".into()))?;
+        let bytes = self.read_exact(len)?;
+        std::str::from_utf8(bytes)
+            .map(|s| s.to_string())
+            .map_err(|_| ContextraError::Serialization("invalid UTF-8 string".into()))
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    #[test]
+    fn physical_keys_encode_decode_roundtrip_and_big_endian_order() {
+        let t = TenantId::try_new(7).unwrap();
+        let c = CatalogColId(3);
+        let s1 = ChunkSlot(1);
+        let s2 = ChunkSlot(256);
+
+        let k1 = record_key(t, c, s1);
+        let k2 = record_key(t, c, s2);
+        assert!(k1 < k2, "big-endian slot ordering must hold");
+        assert!(k1.starts_with(&record_prefix(t, c)));
+        assert_eq!(decode_record_key(&k1), Some((t, c, s1)));
+        assert_eq!(decode_record_key(&k2), Some((t, c, s2)));
+
+        let dk = DocKey::try_new(b"docs/intro.md".to_vec()).unwrap();
+        let mk = manifest_key(t, c, &dk);
+        assert!(mk.starts_with(&manifest_prefix(t, c)));
+        assert_eq!(decode_manifest_key(&mk), Some((t, c, dk)));
+    }
+
+    #[test]
+    fn chunk_record_canonical_roundtrip_and_reuse_predicates() {
+        let dk = DocKey::try_new(b"doc-1".to_vec()).unwrap();
+        let mut meta = BTreeMap::new();
+        meta.insert("zeta".into(), MetadataScalar::Int(42));
+        meta.insert("alpha".into(), MetadataScalar::Str("m1".into()));
+
+        let rec = ChunkRecord {
+            doc_key: dk.clone(),
+            chunk_index: 0,
+            section_id: "sec-a".into(),
+            flags: RecordFlags::new(true, 3),
+            metadata: meta,
+            text: "hello world".into(),
+        };
+        let encoded = rec.encode().unwrap();
+        assert_eq!(ChunkRecord::decode(&encoded).unwrap(), rec);
+
+        // Identisch -> Reuse erlaubt, wenn has_vector && gleicher Fingerprint.
+        assert!(can_reuse_slot(&encoded, &rec, b"fp1", b"fp1", true).unwrap());
+        assert!(!can_reuse_slot(&encoded, &rec, b"fp1", b"fp1", false).unwrap());
+        assert!(!can_reuse_slot(&encoded, &rec, b"fp1", b"fp2", true).unwrap());
+
+        // Jede Änderung am ChunkRecord (Index, Metadaten, Flags, Taint, Section, Text) bricht Reuse (D-88).
+        let mut shifted = rec.clone();
+        shifted.chunk_index = 1;
+        assert!(!can_reuse_slot(&encoded, &shifted, b"fp1", b"fp1", true).unwrap());
+
+        let mut meta_changed = rec.clone();
+        meta_changed
+            .metadata
+            .insert("alpha".into(), MetadataScalar::Str("m2".into()));
+        assert!(!can_reuse_slot(&encoded, &meta_changed, b"fp1", b"fp1", true).unwrap());
+
+        let mut detector_updated = rec.clone();
+        detector_updated.flags.detector_version = 4;
+        assert!(!can_reuse_slot(&encoded, &detector_updated, b"fp1", b"fp1", true).unwrap());
+    }
+
+    #[test]
+    fn document_manifest_roundtrip_and_acl_upsert_classification() {
+        let hash = [0xABu8; 32];
+        let src = ManifestSource {
+            uri: "file:///a.md".into(),
+            mime: "text/markdown".into(),
+            pages: 2,
+        };
+        let acl1 = BTreeSet::from(["eng".to_string()]);
+        let acl2 = BTreeSet::from(["eng".to_string(), "sec".to_string()]);
+        let manifest = DocumentManifest {
+            content_hash: hash,
+            chunk_count: 2,
+            chunk_slots: vec![ChunkSlot(10), ChunkSlot(11)],
+            gen: GenerationId::INITIAL,
+            source: src.clone(),
+            acl_labels: acl1.clone(),
+            embedding_fingerprint: b"fp-v1".to_vec(),
+            ingested_at_ms: 1_700_000_000_000,
+            version: 5,
+        };
+        let encoded = manifest.encode().unwrap();
+        assert_eq!(DocumentManifest::decode(&encoded).unwrap(), manifest);
+
+        assert_eq!(
+            manifest.classify_upsert(hash, b"fp-v1", &src, &acl1),
+            UpsertPlan::NoOp {
+                existing_version: 5
+            }
+        );
+        // Nur ACL geändert -> PutManifestOnly (D-88 Nr. 5)
+        assert_eq!(
+            manifest.classify_upsert(hash, b"fp-v1", &src, &acl2),
+            UpsertPlan::PutManifestOnly
+        );
+        // Fingerprint geändert -> ReplaceChunks
+        assert_eq!(
+            manifest.classify_upsert(hash, b"fp-v2", &src, &acl1),
+            UpsertPlan::ReplaceChunks
+        );
+    }
+
+    proptest! {
+        #[test]
+        fn prop_chunk_record_reuse_only_on_byte_equality(
+            idx1 in 0u32..100,
+            idx2 in 0u32..100,
+            taint1 in any::<bool>(),
+            taint2 in any::<bool>(),
+            det1 in any::<u8>(),
+            det2 in any::<u8>(),
+            m1 in "[a-z]{1,8}",
+            m2 in "[a-z]{1,8}",
+            text1 in "[a-zA-Z0-9 ]{1,32}",
+            text2 in "[a-zA-Z0-9 ]{1,32}",
+            has_vec in any::<bool>(),
+            same_fp in any::<bool>(),
+        ) {
+            let dk = DocKey::try_new(b"doc-prop".to_vec()).unwrap();
+            let mut map1 = BTreeMap::new();
+            map1.insert("k".into(), MetadataScalar::Str(m1));
+            let mut map2 = BTreeMap::new();
+            map2.insert("k".into(), MetadataScalar::Str(m2));
+            let r1 = ChunkRecord {
+                doc_key: dk.clone(),
+                chunk_index: idx1,
+                section_id: "s".into(),
+                flags: RecordFlags::new(taint1, det1),
+                metadata: map1,
+                text: text1,
+            };
+            let r2 = ChunkRecord {
+                doc_key: dk,
+                chunk_index: idx2,
+                section_id: "s".into(),
+                flags: RecordFlags::new(taint2, det2),
+                metadata: map2,
+                text: text2,
+            };
+            let b1 = r1.encode().unwrap();
+            let fp2 = if same_fp { b"fp1".as_slice() } else { b"fp2".as_slice() };
+            let reused = can_reuse_slot(&b1, &r2, b"fp1", fp2, has_vec).unwrap();
+            prop_assert_eq!(reused, has_vec && same_fp && r1 == r2);
+        }
+    }
+}
