@@ -80,5 +80,7 @@ mod tenant_wrapper_coverage;
 mod tx_fault_injection;
 #[path = "tx_recovery_and_erasure.rs"]
 mod tx_recovery_and_erasure;
+#[path = "v0_red_hypotheses.rs"]
+mod v0_red_hypotheses;
 #[path = "write_skew_via_engine_api.rs"]
 mod write_skew_via_engine_api;

@@ -188,6 +188,127 @@ pub fn durable_flush_dir(path: &Path) -> IoResult<()> {
     }
 }
 
+/// Ergebnis eines plattformbewussten Verzeichnis-Syncs (`R-4`, `D-84`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DirSyncStatus {
+    /// Verzeichnis-Metadaten wurden physisch synchronisiert.
+    Synced,
+    /// Die Plattform unterstützt kein Verzeichnis-`fsync` (Windows + `MoveFileExW`).
+    UnsupportedOnPlatform,
+}
+
+/// Synchronisiert ein Verzeichnis und unterscheidet `Synced` vs. `UnsupportedOnPlatform` (`D-84`).
+///
+/// Ein echter I/O-Fehler (`Err`) bedeutet echten Fehler (Poison), während Windows planmäßig
+/// `Ok(DirSyncStatus::UnsupportedOnPlatform)` liefert ohne zu vergiften.
+pub fn sync_dir(path: &Path) -> IoResult<DirSyncStatus> {
+    #[cfg(unix)]
+    {
+        durable_flush_dir(path)?;
+        Ok(DirSyncStatus::Synced)
+    }
+
+    #[cfg(windows)]
+    {
+        let _ = path;
+        Ok(DirSyncStatus::UnsupportedOnPlatform)
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = path;
+        Err(IoError::new(
+            ErrorKind::Unsupported,
+            "sync_dir is not supported on this target architecture (fail-closed)",
+        ))
+    }
+}
+
+/// Benennt `src` atomar nach `dst` um (`MoveFileExW` mit `WRITE_THROUGH` unter Windows, `D-84`).
+pub fn atomic_rename_durable(src: &Path, dst: &Path) -> IoResult<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::{
+            MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+        };
+        let src_w: Vec<u16> = src
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let dst_w: Vec<u16> = dst
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        // SAFETY: `src_w` und `dst_w` sind gültige, nullterminierte UTF-16-Strings für Win32 `MoveFileExW`.
+        let ok = unsafe {
+            MoveFileExW(
+                src_w.as_ptr(),
+                dst_w.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        if ok != 0 {
+            Ok(())
+        } else {
+            Err(IoError::last_os_error())
+        }
+    }
+
+    #[cfg(not(windows))]
+    {
+        std::fs::rename(src, dst)
+    }
+}
+
+static ATOMIC_TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Schreibt `data` atomar nach `target` über `.{ziel}.{pid}.{counter}.tmp`, `sync_all`, Rename und [`sync_dir`] (`I-20`, `R-4`).
+pub fn write_atomic(target: &Path, data: &[u8]) -> IoResult<DirSyncStatus> {
+    let parent = target.parent().ok_or_else(|| {
+        IoError::new(
+            ErrorKind::InvalidInput,
+            "write_atomic target must have a parent directory",
+        )
+    })?;
+    let file_name = target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| {
+            IoError::new(
+                ErrorKind::InvalidInput,
+                "write_atomic target must have a valid UTF-8 file name",
+            )
+        })?;
+    let cnt = ATOMIC_TMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp_name = format!(".{file_name}.{}.{cnt}.tmp", std::process::id());
+    let tmp_path = parent.join(tmp_name);
+
+    let write_res = (|| -> IoResult<()> {
+        let mut tmp_file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_path)?;
+        write_all_durable(&mut tmp_file, data)?;
+        durable_flush_file(&tmp_file, true)?;
+        Ok(())
+    })();
+
+    if let Err(e) = write_res {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(e);
+    }
+
+    if let Err(e) = atomic_rename_durable(&tmp_path, target) {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(e);
+    }
+
+    sync_dir(parent)
+}
+
 // ANCHOR[contextra-sys:DUR-WRITE-ALL-001]
 /// Schreibt die gesamten Bytes aus `buf` zuverlässig in `file`, unter robuster Behandlung partieller Schreibvorgänge und Signal-Unterbrechungen.
 pub fn write_all_durable(file: &mut File, mut buf: &[u8]) -> IoResult<()> {
@@ -465,6 +586,23 @@ mod tests {
         assert!(matches!(get_ref, Err(Error::HandlePoisoned)));
 
         let _ = std::fs::remove_file(file_path);
+        Ok(())
+    }
+
+    #[test]
+    fn test_write_atomic_and_sync_dir_roundtrip() -> IoResult<()> {
+        let dir = std::env::temp_dir().join(format!(
+            "contextra_sys_write_atomic_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+        let target = dir.join("MANIFEST-TEST");
+        let status = write_atomic(&target, b"hello atomic")?;
+        #[cfg(unix)]
+        assert_eq!(status, DirSyncStatus::Synced);
+        assert_eq!(std::fs::read(&target)?, b"hello atomic");
+        let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }
 }

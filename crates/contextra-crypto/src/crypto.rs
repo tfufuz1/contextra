@@ -44,8 +44,8 @@
 
 use crate::error::{CryptoError, Result};
 use aes_gcm_siv::{
-    aead::{Aead, KeyInit},
-    Aes256GcmSiv, Nonce,
+    aead::{Aead, AeadInPlace, KeyInit},
+    Aes256GcmSiv, Nonce, Tag,
 };
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
@@ -270,6 +270,46 @@ impl KeyManager {
             .map_err(|e| CryptoError::Crypto(format!("Decryption failed: {}", e)))
     }
 
+    /// Verschlüsselt `plaintext` mit explizitem 12-Byte-Nonce und AAD (für `MFW5`, `I-13`, `SPEC §6.3`).
+    pub fn encrypt_with_nonce_and_aad(
+        &self,
+        nonce_bytes: &[u8; 12],
+        aad: &[u8],
+        plaintext: &[u8],
+    ) -> Result<(Vec<u8>, [u8; 16])> {
+        self.ensure_not_wiped()?;
+        let cipher = self.cipher()?;
+        let nonce = Nonce::from_slice(nonce_bytes);
+        let mut buf = plaintext.to_vec();
+        let tag = cipher
+            .encrypt_in_place_detached(nonce, aad, &mut buf)
+            .map_err(|e| CryptoError::Crypto(format!("AEAD encryption failed: {e}")))?;
+        let tag_bytes: [u8; 16] = tag
+            .as_slice()
+            .try_into()
+            .map_err(|_| CryptoError::Crypto("unexpected AEAD tag length".to_string()))?;
+        Ok((buf, tag_bytes))
+    }
+
+    /// Entschlüsselt `ciphertext` mit explizitem 12-Byte-Nonce, AAD und 16-Byte-Tag (`MFW5`, `SPEC §6.3`).
+    pub fn decrypt_with_nonce_and_aad(
+        &self,
+        nonce_bytes: &[u8; 12],
+        aad: &[u8],
+        ciphertext: &[u8],
+        tag_bytes: &[u8; 16],
+    ) -> Result<Vec<u8>> {
+        self.ensure_not_wiped()?;
+        let cipher = self.cipher()?;
+        let nonce = Nonce::from_slice(nonce_bytes);
+        let tag = Tag::from_slice(tag_bytes);
+        let mut buf = ciphertext.to_vec();
+        cipher
+            .decrypt_in_place_detached(nonce, aad, &mut buf, tag)
+            .map_err(|e| CryptoError::Crypto(format!("AEAD decryption failed: {e}")))?;
+        Ok(buf)
+    }
+
     /// Emergency Trigger: Explicitly wipes the key from memory and clears cipher cache.
     pub fn emergency_wipe(&mut self) {
         self.wiped.store(true, Ordering::Release);
@@ -425,6 +465,29 @@ mod tests {
             k2.inspect_key_bytes_for_test(),
             "Same passphrase+salt+path must produce same key"
         );
+    }
+
+    #[test]
+    fn test_aead_with_nonce_and_aad_roundtrip_and_tamper_detection() {
+        let km = KeyManager::try_new("secret", b"salt-mfw5").expect("init");
+        let nonce = [0x11u8; 12];
+        let aad = b"seg1|offset0|prevtag";
+        let (ct, tag) = km
+            .encrypt_with_nonce_and_aad(&nonce, aad, b"mfw5 payload")
+            .expect("encrypt");
+        assert_eq!(ct.len(), b"mfw5 payload".len());
+        let pt = km
+            .decrypt_with_nonce_and_aad(&nonce, aad, &ct, &tag)
+            .expect("decrypt");
+        assert_eq!(pt, b"mfw5 payload");
+        assert!(km
+            .decrypt_with_nonce_and_aad(&nonce, b"wrong aad", &ct, &tag)
+            .is_err());
+        let mut bad_tag = tag;
+        bad_tag[0] ^= 0xFF;
+        assert!(km
+            .decrypt_with_nonce_and_aad(&nonce, aad, &ct, &bad_tag)
+            .is_err());
     }
 
     #[test]

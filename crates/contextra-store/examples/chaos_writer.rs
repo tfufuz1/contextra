@@ -62,6 +62,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         log_file.flush()?;
         log_file.sync_all()?;
 
+        // 4. Emit ACK to stdout for parent witness protocol (K-020)
+        println!("ACK {i}");
+        std::io::stdout().flush()?;
+
         // Short sleep window to allow process kill injection
         tokio::time::sleep(Duration::from_millis(10)).await;
     }

@@ -133,6 +133,54 @@ pub struct ModelMismatchDetail {
     pub offered: String,
 }
 
+/// Dateisystem-Klassifikation für das Datenverzeichnis (`SPEC §9.3`, `D-57`, `R-6`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
+pub enum FsClass {
+    /// Lokales POSIX-/NTFS-Dateisystem ohne CoW-Besonderheit (`ext4`, `xfs`, `ntfs`, `tmpfs`).
+    Local,
+    /// Lokales Copy-on-Write-Dateisystem mit Hinweis (`btrfs`, `zfs`, `apfs`, `refs`).
+    CowWithHint,
+    /// Netzwerkdateisystem (SMB, NFS) — abgelehnt (`UnsupportedFilesystem`).
+    Network,
+    /// FUSE-Dateisystem — abgelehnt (`UnsupportedFilesystem`).
+    Fuse,
+    /// Cloud-Sync-Ordner (`OneDrive`, `Dropbox`, `iCloud Drive`, `Google Drive`) — abgelehnt.
+    CloudSync,
+    /// FAT32/exFAT ohne POSIX-/Durability-Garantien — abgelehnt.
+    FatExfat,
+    /// Nicht klassifizierbares Dateisystem.
+    Unknown,
+}
+
+impl FsClass {
+    /// Liefert `true`, wenn diese Klasse gemäß SPEC §9.3 beim Öffnen abzulehnen ist.
+    #[inline]
+    pub const fn is_rejected(self) -> bool {
+        matches!(
+            self,
+            Self::Network | Self::Fuse | Self::CloudSync | Self::FatExfat
+        )
+    }
+
+    /// Liefert `true` für CoW-Dateisysteme mit explizitem Lösch-Hinweis (§9.3).
+    #[inline]
+    pub const fn is_cow_hint(self) -> bool {
+        matches!(self, Self::CowWithHint)
+    }
+}
+
+/// Details eines mehrdeutigen WAL-Endes bei `WalTailPolicy::Fail` (`D-81`, `D-96`, `R-6`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WalTailAmbiguousDetail {
+    /// Betroffene WAL-Segment-ID.
+    pub segment: u32,
+    /// Byte-Offset des letzten mehrdeutigen Frames.
+    pub offset: u64,
+    /// Ursache bzw. Quarantäne-/Prüfsummenhinweis.
+    pub reason: Box<str>,
+}
+
 /// Convenience alias for `Result<T, ContextraError>`.
 // ANCHOR[contextra-types:ERR-004]
 pub type Result<T> = std::result::Result<T, ContextraError>;
@@ -446,6 +494,42 @@ pub enum ContextraError {
     /// Embedding fingerprint differs from the one bound to the collection (`D-48`).
     #[error("Model mismatch in collection '{}': stored {}, offered {}", .0.collection, .0.stored, .0.offered)]
     ModelMismatch(Box<ModelMismatchDetail>),
+
+    /// Write/query/inference admission budget temporarily saturated (`D-55`, `R-6`).
+    #[error("System overloaded; retry after {retry_after_ms} ms")]
+    Overloaded {
+        /// Suggested retry backoff in milliseconds.
+        retry_after_ms: u32,
+    },
+
+    /// Store degraded to read-only due to ENOSPC on flush/compaction (`R-10`, `R-6`).
+    #[error("Store is in read-only degraded mode (ENOSPC); reads and erase remain available")]
+    ReadOnlyDegraded,
+
+    /// Data directory resides on an unsupported filesystem (`D-57`, `SPEC §9.3`, `R-6`).
+    #[error("Unsupported filesystem class for data directory: {class:?}")]
+    UnsupportedFilesystem {
+        /// Classified filesystem category.
+        class: FsClass,
+    },
+
+    /// On-disk store format does not match the supported format version (`D-92`, `R-6`).
+    #[error("Unsupported store format version '{found}'; re-ingest from source documents required")]
+    UnsupportedStoreVersion {
+        /// Detected format description or marker.
+        found: Box<str>,
+    },
+
+    /// Last WAL frame has sync/length framing but failed integrity check (`D-56`, `D-81`, `R-6`).
+    #[error("Ambiguous WAL tail in segment {} at offset {}: {}", .0.segment, .0.offset, .0.reason)]
+    WalTailAmbiguous(Box<WalTailAmbiguousDetail>),
+
+    /// Validated WAL frame failed deterministic apply_batch (`D-90`, `R-6`).
+    #[error("WAL apply_batch invariant violation at CommitSeq({seq})")]
+    WalApplyFailed {
+        /// Commit sequence whose application failed.
+        seq: u64,
+    },
 }
 
 impl ContextraError {

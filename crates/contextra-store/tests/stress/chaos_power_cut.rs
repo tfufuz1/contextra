@@ -10,6 +10,7 @@ use contextra_types::ContextraError;
 use rand::{Rng, SeedableRng};
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -68,19 +69,46 @@ async fn test_chaos_power_cut_sigkill_recovery() {
 
         let n_writes = 100;
 
-        // 1. Spawn chaos_writer subprocess
+        // 1. Spawn chaos_writer subprocess with stdout pipe for K-020 ACK witness
         let mut child = Command::new(&chaos_writer_bin)
             .arg(&db_path)
             .arg(n_writes.to_string())
             .arg(&gt_log_path)
+            .stdout(Stdio::piped())
             .spawn()
             .expect("Failed to spawn chaos_writer process");
 
-        // 2. Wait randomized time between 30ms and 250ms
-        // P28: deterministischer Seed je Iteration (reproduzierbare Kill-Zeitpunkte).
+        let child_stdout = child
+            .stdout
+            .take()
+            .expect("capture chaos_writer stdout for K-020 ACK protocol");
+        let mut reader = BufReader::new(child_stdout);
+
+        // 2. Wait for >= target_ack confirmed ACKs (K-020) plus small jitter, then SIGKILL
         let mut rng = rand::rngs::StdRng::seed_from_u64(0xC0FF_EE00 ^ iteration as u64);
-        let sleep_ms = rng.gen_range(30..250);
-        tokio::time::sleep(Duration::from_millis(sleep_ms)).await;
+        let target_ack: u64 = rng.gen_range(1..=15);
+        let jitter_ms: u64 = rng.gen_range(0..15);
+        let mut last_ack: u64 = 0;
+
+        for line in (&mut reader).lines().map_while(Result::ok) {
+            if let Some(num_str) = line.trim().strip_prefix("ACK ") {
+                if let Ok(ack_n) = num_str.parse::<u64>() {
+                    last_ack = ack_n;
+                    if last_ack >= target_ack {
+                        if jitter_ms > 0 {
+                            tokio::time::sleep(Duration::from_millis(jitter_ms)).await;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+
+        // K-020: Parent MUST assert >= 1 ACK before killing child, never pass an empty run.
+        assert!(
+            last_ack >= 1 && last_ack >= target_ack,
+            "Iteration {iteration}: K-020 violation — child emitted only {last_ack} ACKs (target {target_ack}) before kill"
+        );
 
         // 3. SIGKILL process
         let _ = child.kill();
@@ -107,11 +135,11 @@ async fn test_chaos_power_cut_sigkill_recovery() {
             }
         };
 
-        // 5. Read external Ground-Truth log
-        if !gt_log_path.exists() {
-            // Process was killed before creating log file
-            continue;
-        }
+        // 5. Read external Ground-Truth log (K-020: >= 1 ACK means log MUST exist)
+        assert!(
+            gt_log_path.exists(),
+            "Iteration {iteration}: K-020 violation — ground truth log missing despite {last_ack} ACKs"
+        );
 
         let raw_log = fs::read(&gt_log_path).expect("read ground truth log");
         // Find last newline to ignore incomplete trailing line

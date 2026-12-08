@@ -33,6 +33,8 @@ mod group_commit_follower_timeout_chain;
 mod group_commit_overlapping_batch_rollback;
 mod group_commit_test;
 mod group_commit_timeout;
+mod t_apply_1_replay_over_budget;
+mod t_out_1_flusher_drop;
 mod wal_flusher_rollback;
 mod wal_hmac_rollback_race;
 mod wal_lifecycle_crash_point_matrix;

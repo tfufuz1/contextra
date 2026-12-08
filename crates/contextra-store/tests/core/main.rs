@@ -85,6 +85,7 @@ mod no_test_hooks_in_release_api;
 mod no_untracked_spawn;
 mod observer_blocking_failopen;
 mod observer_deadline_no_runtime_block;
+mod pa24_document_anomaly;
 mod proptest_sstable_zero_copy_block_decode;
 mod read_path_audit;
 mod recovery_pending_delete_ordering;
@@ -125,6 +126,7 @@ mod wal_key_file_permissions;
 mod wal_key_lifecycle;
 #[cfg(all(feature = "test-hooks", feature = "legacy-wal-key"))]
 mod wal_legacy_key_migration_store;
+mod wal_mfw5_v0_red;
 mod wal_no_hmac_replay;
 mod wal_observer;
 mod wal_observer_contract;

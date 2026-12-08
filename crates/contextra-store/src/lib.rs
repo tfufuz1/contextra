@@ -55,6 +55,8 @@
 )]
 
 #[cfg(not(contextra_loom))]
+pub mod budget;
+#[cfg(not(contextra_loom))]
 pub mod compaction;
 pub mod engine;
 #[cfg(not(contextra_loom))]
@@ -69,12 +71,15 @@ pub mod lsm;
 pub mod manifest;
 #[cfg(not(contextra_loom))]
 pub mod memtable;
+pub mod record;
 #[cfg(not(contextra_loom))]
 pub mod sstable;
 #[cfg(not(contextra_loom))]
 pub mod system_pressure;
 #[cfg(not(contextra_loom))]
 pub mod tenant_codec;
+#[cfg(not(contextra_loom))]
+pub mod time_index;
 pub mod txn;
 pub mod util;
 
@@ -107,8 +112,7 @@ pub use compaction::{
 pub use key_source::{KeyMaterialSource, OsKeyMaterialSource, StaticKeyMaterialSource};
 #[cfg(not(contextra_loom))]
 pub use lsm::{
-    CommittedBatch, LsmConfig, LsmStorage, ObserverRegistry, RecoveryPolicy, WalEntryRef,
-    WalObserver, WriteOrigin, DEFAULT_MAX_OBSERVER_LATENCY,
+    LsmConfig, LsmStorage, OpenReport, RecoveryPolicy, WalTailLossReport, WalTailPolicy,
 };
 #[cfg(not(contextra_loom))]
 pub use manifest::{Manifest, ManifestEntry};

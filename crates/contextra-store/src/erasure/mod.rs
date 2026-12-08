@@ -291,6 +291,7 @@ pub struct StoreErasureKernel {
     sealed_flags_cache: Arc<parking_lot::RwLock<BTreeMap<ErasureId, Arc<AtomicBool>>>>,
     global_collapse: Arc<parking_lot::RwLock<Arc<CollapseMap>>>,
     erasure_log_key: [u8; 32],
+    quarantine_first_seen: parking_lot::Mutex<BTreeMap<PathBuf, u64>>,
 }
 
 impl StoreErasureKernel {
@@ -437,6 +438,7 @@ impl StoreErasureKernel {
                 sealed_flags_cache: Arc::new(parking_lot::RwLock::new(BTreeMap::new())),
                 global_collapse: Arc::new(parking_lot::RwLock::new(Arc::new(CollapseMap::new()))),
                 erasure_log_key,
+                quarantine_first_seen: parking_lot::Mutex::new(BTreeMap::new()),
             };
             let report = BootReport {
                 fail_closed: true,
@@ -507,6 +509,7 @@ impl StoreErasureKernel {
             sealed_flags_cache: Arc::new(parking_lot::RwLock::new(sealed_flags)),
             global_collapse: Arc::new(parking_lot::RwLock::new(collapse_arc)),
             erasure_log_key,
+            quarantine_first_seen: parking_lot::Mutex::new(BTreeMap::new()),
         };
 
         let report = BootReport {
@@ -1092,10 +1095,9 @@ impl ErasureKernel for StoreErasureKernel {
                 }
             }
 
-            // Protokoll §6.2 Schritte 4..10 unter commit_mutex (Rang 200) -> snap (Rang 960)
+            // Protokoll §6.2 Schritt 4..10: aktueller visible_seq als Cut-Seq + Gate-Snapshot (Rang 960)
             let (gated_seq, epoch, target_kind, docs) = {
-                let _commit_lock = deps.commit_mutex.lock().await;
-                let seq_val = deps.next_seq_no.load(Ordering::SeqCst).saturating_sub(1);
+                let seq_val = deps.pipeline.visible_seq_u64();
                 let job_ref = ks.jobs.get(&id).ok_or(ErasureError::NotFound)?;
                 let mut jg = job_ref.to_job_gate();
                 jg.up_to = Seq(seq_val);
@@ -1371,6 +1373,21 @@ impl ErasureKernel for StoreErasureKernel {
             }
 
             let deps = self.deps_ref()?;
+            // D-91: Nicht abgelaufene Dateien in quarantine/ oder wal.quarantine/ blockieren `Sealed`!
+            let blockers = {
+                let clk = self.clock.read();
+                scan_and_prune_quarantine(
+                    &deps.data_dir,
+                    deps.quarantine_retention,
+                    clk.as_ref(),
+                    &self.quarantine_first_seen,
+                )?
+            };
+            if !blockers.is_empty() {
+                return Err(ErasureError::Busy {
+                    active: u32::try_from(blockers.len()).unwrap_or(u32::MAX),
+                });
+            }
             if let Some(gs) = gated_seq {
                 if let Some(min_snap) = deps.snapshot_registry.min_read_snapshot() {
                     if min_snap <= gs.0 {
@@ -1718,4 +1735,100 @@ impl ErasureKernel for StoreErasureKernel {
             Arc::new(KernelStoreScanner::new(WitnessLayer::WalAllSegments, deps)),
         ]
     }
+}
+
+impl StoreErasureKernel {
+    /// Prüft, ob in `quarantine/` oder `wal.quarantine/` noch nicht abgelaufene Dateien liegen (`D-91`).
+    pub fn quarantine_has_blockers(&self) -> Result<bool, ErasureError> {
+        let deps = self.deps_ref()?;
+        let clk = self.clock.read();
+        let blockers = scan_and_prune_quarantine(
+            &deps.data_dir,
+            deps.quarantine_retention,
+            clk.as_ref(),
+            &self.quarantine_first_seen,
+        )?;
+        Ok(!blockers.is_empty())
+    }
+
+    /// Verwirft alle Dateien in `quarantine/` und `wal.quarantine/` explizit (`D-91`).
+    pub fn discard_quarantine(&self) -> Result<usize, ErasureError> {
+        let deps = self.deps_ref()?;
+        let mut removed = 0usize;
+        let mut seen = self.quarantine_first_seen.lock();
+        for sub in ["quarantine", "wal.quarantine"] {
+            let dir = deps.data_dir.join(sub);
+            let rd = match std::fs::read_dir(&dir) {
+                Ok(rd) => rd,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(ErasureError::Io(e.to_string())),
+            };
+            for entry in rd {
+                let entry = entry.map_err(|e| ErasureError::Io(e.to_string()))?;
+                let path = entry.path();
+                if path.is_file() {
+                    if let Err(e) = std::fs::remove_file(&path) {
+                        if e.kind() != std::io::ErrorKind::NotFound {
+                            return Err(ErasureError::Io(e.to_string()));
+                        }
+                    }
+                    seen.remove(&path);
+                    removed += 1;
+                }
+            }
+            if let Err(e) = contextra_sys::sync_dir(&dir) {
+                tracing::warn!("sync_dir after discard_quarantine failed: {e}");
+            }
+        }
+        Ok(removed)
+    }
+}
+
+fn scan_and_prune_quarantine(
+    data_dir: &Path,
+    retention: std::time::Duration,
+    clock: &dyn contextra_ports::Clock,
+    seen_map: &parking_lot::Mutex<BTreeMap<PathBuf, u64>>,
+) -> Result<Vec<PathBuf>, ErasureError> {
+    let now_ns = clock.now_unix_nanos();
+    let retention_ns = u64::try_from(retention.as_nanos()).unwrap_or(u64::MAX);
+    let mut blockers = Vec::new();
+    let mut seen = seen_map.lock();
+
+    for sub in ["quarantine", "wal.quarantine"] {
+        let dir = data_dir.join(sub);
+        let rd = match std::fs::read_dir(&dir) {
+            Ok(rd) => rd,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(ErasureError::Io(e.to_string())),
+        };
+        for entry in rd {
+            let entry = entry.map_err(|e| ErasureError::Io(e.to_string()))?;
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let mtime_ns = entry
+                .metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .and_then(|d| u64::try_from(d.as_nanos()).ok());
+            let observed_since = match mtime_ns {
+                Some(m) if now_ns >= m => m,
+                _ => *seen.entry(path.clone()).or_insert(now_ns),
+            };
+            if now_ns.saturating_sub(observed_since) >= retention_ns {
+                if let Err(e) = std::fs::remove_file(&path) {
+                    if e.kind() != std::io::ErrorKind::NotFound {
+                        return Err(ErasureError::Io(e.to_string()));
+                    }
+                }
+                seen.remove(&path);
+            } else {
+                blockers.push(path);
+            }
+        }
+    }
+    Ok(blockers)
 }

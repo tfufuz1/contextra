@@ -68,24 +68,18 @@
 
 pub(super) use crate::memtable::MemTable;
 pub(super) use crate::sstable::{SstableBuilder, SstableReader};
-pub(super) use crate::wal::{Wal, WalOp};
 pub(super) use bytes::Bytes;
 pub(super) use contextra_ports::{BoxFuture, StorageEngine};
 use contextra_types::{ContextraError, Result, TxId};
-pub(super) use std::path::PathBuf;
-pub(super) use std::sync::atomic::Ordering;
 
+pub mod actor;
 pub mod config;
 pub(crate) mod engine;
 pub(crate) mod guard;
 pub(crate) mod lifetime;
-pub mod observer;
 mod validate;
 
-pub mod commit;
-pub(crate) mod commit_stage;
 pub mod flush;
-pub mod group_commit;
 pub mod lock_order;
 mod merge;
 pub mod recovery;
@@ -98,15 +92,10 @@ pub mod ops;
 pub(crate) mod pins;
 
 pub use config::{DurabilityMode, LsmConfig, RecoveryPolicy};
-#[cfg(any(test, feature = "fault-injection", feature = "test-hooks"))]
-pub use engine::LingerHold;
+pub use crate::wal::mfw5::{OpenReport, WalTailLossReport, WalTailPolicy};
 pub use engine::{LsmStorage, StorageHealth, STORE_CLOSED_MSG};
 
-pub(super) use guard::{CommitGuard, LsmState};
-pub use observer::{
-    AsyncObserverAdapter, CommitContext, CommittedBatch, ObserverRegistry, WalEntryRef,
-    WalObserver, WriteOrigin, DEFAULT_MAX_OBSERVER_LATENCY,
-};
+pub(super) use guard::LsmState;
 pub(super) use validate::validate_key;
 
 /// Maximum key size allowed for LSM operations (65,535 bytes).

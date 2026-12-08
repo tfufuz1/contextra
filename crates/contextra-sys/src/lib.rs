@@ -31,6 +31,7 @@ pub mod acl_win32;
 pub mod dirlock;
 pub mod durability;
 pub mod error;
+pub mod fsclass;
 pub mod mmap;
 pub mod posix;
 
@@ -48,7 +49,11 @@ pub mod map {
 // Öffentliche Re-Exports für ergonomischen Direktzugriff durch übergeordnete Ringe (z. B. contextra-store, contextra-vector).
 pub use acl_win32::{set_restrictive_file_acl, verify_file_acl_owner_only};
 pub use dirlock::{DirLock, DIR_LOCK_FILE};
-pub use durability::{durable_flush_dir, durable_flush_file, write_all_durable, DurableFile};
+pub use durability::{
+    atomic_rename_durable, durable_flush_dir, durable_flush_file, sync_dir, write_all_durable,
+    write_atomic, DirSyncStatus, DurableFile,
+};
 pub use error::{Error, Result};
+pub use fsclass::{classify_filesystem, SysFsClass};
 pub use mmap::{mmap_readonly, SealedFile, SealedMap, SealedReadOnly, Unsealed};
 pub use posix::{available_space, ensure_fd_limit, reopen_and_dup2, set_fd_limit};

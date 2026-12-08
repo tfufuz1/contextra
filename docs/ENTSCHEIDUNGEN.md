@@ -1,6 +1,6 @@
-# Contextra – Entscheidungsregister Rev. 10 (Synchronisiert mit MSA v4.2 + Erratum `E-54`)
+# Contextra – Entscheidungsregister Rev. 12 (Synchronisiert mit MSA v4.4 + Erratum `E-57`)
 
-**Stand:** 2026-12-07 · **Rev. 10:** `D-79`…`D-87` und Erratum `E-54` auf HEAD `55e121e26` (finale Bereinigung aller offenen Fragen und blinden Flecken, Korrektur von `SPEC` §6.9, `MFW5`, `CommitApplier`, Generationen-`compact()`, `has_vector`, Windows `DirSyncStatus`, Rückbau SSI/Observer) · **Rev. 9:** `D-66`…`D-77` und Erratum `E-50` auf HEAD `ad9f3cd99` (vertikale Verschmelzung, Herleitung `docs/architektur-neuentscheidung-2026-12-05.md`) · **Basis Rev. 8:** Branch `mvcc/wp-03b-registration`, HEAD `b739c6ab0` (Rev. 8: `D-46`…`D-64`, Erratum `E-46`; Nachtrag `D-65`/`E-47` auf `ce8ccd9e7`); Rev. 7 auf `ffd75a6b0`, Rev. 6 auf `7e17f1b58` · **Rolle:** Principal Rust Engineer · **Geltung:** normativ (Rang 2 nach `docs/SPEC.md` MSA v4.2); bei Widerspruch gilt `docs/SPEC.md` v4.2.
+**Stand:** 2026-12-08 · **Rev. 12:** `D-98`…`D-103` und Erratum `E-57` auf HEAD `d73cbe0c8` (Konzeptabgleich mit `docs/concepts/`: Neuschreib-Reserve für `erase` bei vollem Datenträger, gebündelte Löschkosten, BM25-Statistik über `QueryScope`, Garantiegrenze `SPEC` §5.5 mit Sprachgate, Löschnachweis mit echter Positivkontrolle, Frist für Lese-Halter; in `docs/SPEC.md` als MSA v4.4 übernommen) · **Rev. 11:** `D-88`…`D-97` und Erratum `E-56` auf HEAD `d73cbe0c8` (Slot-Reuse, `CommitOutcome`, totales `apply_batch`, Quarantäne als Löschschicht, keine Migration bis 1.0, Gate „Kein stilles Verwerfen“, Seq-Gate, `compact()`-Auslösung, P3-Wortlaut, FCW-Reichweite; in `docs/SPEC.md` als MSA v4.3 übernommen) · **Rev. 10:** `D-79`…`D-87` und Erratum `E-54` auf HEAD `55e121e26` (finale Bereinigung aller offenen Fragen und blinden Flecken, Korrektur von `SPEC` §6.9, `MFW5`, `CommitApplier`, Generationen-`compact()`, `has_vector`, Windows `DirSyncStatus`, Rückbau SSI/Observer) · **Rev. 9:** `D-66`…`D-77` und Erratum `E-50` auf HEAD `ad9f3cd99` (vertikale Verschmelzung, Herleitung `docs/architektur-neuentscheidung-2026-12-05.md`) · **Basis Rev. 8:** Branch `mvcc/wp-03b-registration`, HEAD `b739c6ab0` (Rev. 8: `D-46`…`D-64`, Erratum `E-46`; Nachtrag `D-65`/`E-47` auf `ce8ccd9e7`); Rev. 7 auf `ffd75a6b0`, Rev. 6 auf `7e17f1b58` · **Rolle:** Principal Rust Engineer · **Geltung:** normativ (Rang 2 nach `docs/SPEC.md` MSA v4.4); bei Widerspruch gilt `docs/SPEC.md` v4.4.
 
 > **Verifikationsgrenze (unverändert ehrlich).** Für die vorherige Basis (`a4dfa1e79`) wurden der Klon statisch gelesen (`grep`, `sed`, Typdefinitionen) und `python3 tools/erasure_gates.py` ausgeführt. Für **Rev. 6 (`D-34` / Erratum `E-34`) am `HEAD 7e17f1b58`** wurden zusätzlich `python3 tools/erasure_gates.py` (605 Dateien, 0 Verstöße, 28 Altlasten) sowie gezielte `cargo test`-Läufe der Löschkette ausgeführt (`contextra-store --lib erasure::` 14/14 PASS, `contextra-store --test core erasure_` 12/12 PASS, `contextra-engine --lib erasure::` 1/1 PASS, `contextra-engine --test tx_recovery_and_erasure` 6/6 PASS, `contextra --test deletion_e2e` 2/3 mit reproduziertem 60s-Timeout `K-51` in `test_tdel_1_canary_bytes_erased_after_erase_purged`). Ein vollständiger `--workspace`-Lauf steht für die R0-Pakete weiterhin aus. Jede Aussage trägt deshalb eine Evidenzklasse:
 > **✔ Code** am Klon gelesen · **✔ Lauf** ausgeführt · **◆ Entscheidung** Festlegung ohne Messbedarf · **▷ Abnahme** Entscheidung steht, ein Lauf bestätigt nur die Abnahmekriterien.
@@ -8,7 +8,7 @@
 
 **Namensraum.** `D-xx` bezeichnet ausschließlich Einträge dieses Registers; es ist **nicht** das `D-06` aus der Konzeptquelle (SPEC ADR A „revidiert D-06“) und nicht `V-D6` des Vectors.
 
-**Leseregel.** §1 = D-01…D-26, §1b = D-27…D-37, §1c = D-38…D-45, §1d = D-46…D-65, §1f = D-66…D-78 (Rev. 9), §1g = D-79…D-87 (Rev. 10), §1e = Wortlaut aller Errata. §2 = Prüfaufträge PA-xx mit Ergebnis. §3 = Korrekturen an den Eingangsdokumenten. §4 = Verweis auf den Umsetzungsplan.
+**Leseregel.** §1 = D-01…D-26, §1b = D-27…D-37, §1c = D-38…D-45, §1d = D-46…D-65, §1f = D-66…D-78 (Rev. 9, mit Herleitung), §1g = D-79…D-87 (Rev. 10, mit Herleitung), §1h = D-88…D-97 (Rev. 11, mit `V0`-Testspezifikation), §1i = D-98…D-103 (Rev. 12, Konzeptabgleich), §1e = Wortlaut **aller** Errata (einzige Fundstelle; `docs/SPEC.md` Anhang A verweist nur hierher). Befunde (`A-xx`, `SV-xx`, `BX-xx`, …) stehen in `docs/fehlerinventar.md`. §2 = Prüfaufträge PA-xx mit Ergebnis. §3 = Korrekturen an den Eingangsdokumenten. §4 = Verweis auf den Umsetzungsplan.
 
 ---
 
@@ -30,7 +30,7 @@
 **Begründung.** `contextra-sys` ist `unsafe_island` und Miri-Scope; eine Sync-Primitive hat keinen Grund, an dessen Prüfumfang und Review-Fläche zu hängen (R-1: `unsafe` wird auf Inseln begrenzt). Eine eigene Crate hält Klasse-A-Isolation (E-04: eine Primitive je Crate) und lässt sich per `cfg(loom)` getrennt bauen.
 **Folge.** (1) Root-`Cargo.toml`: Mitglied + `workspace.dependencies`. (2) `capabilities.toml`: neuer Block `[crates.contextra-sync]`, `klasse='A'`, `ring='Ring 0'`, `unsafe_island=false`, `may_depend_on=[]`, `test="cargo test -p contextra-sync --locked"`; Verbraucher (`store`, `mvcc`, `vector`) tragen `contextra-sync` in `may_depend_on` ein. (3) `deny.toml`: keine Änderung nötig (`deny.toml` enthält keine Sonderregeln für `loom`; geprüft ✔ Code), `loom` bleibt auf `cfg(loom)` beschränkt. (4) Layering-Gate: wirkt erst nach E-29 (Root-Tests laufen nie), siehe WP 0.2.
 **Abnahme.** `tests/layering.rs` (als Mitglied-Test, E-29) grün, `cargo tree -p contextra-sync` zeigt 0 interne Kanten.
-**Status (Rev. 5 / MSA v3.1):** **BESTÄTIGT**; zusätzlich wird `store/src/sync.rs` auf `contextra-sync` konsolidiert (`tests/arch` übernimmt das Layering-Gate). *Präzisiert durch Erratum `E-44` (`docs/SPEC.md` Anhang A): für `contextra-sync`/`contextra-mvcc` heißt das Cfg `contextra_loom`.*
+**Status (Rev. 5 / MSA v3.1):** **BESTÄTIGT**; zusätzlich wird `store/src/sync.rs` auf `contextra-sync` konsolidiert (`tests/arch` übernimmt das Layering-Gate). *Präzisiert durch Erratum `E-44` (§1e): für `contextra-sync`/`contextra-mvcc` heißt das Cfg `contextra_loom`.*
 
 ### D-03 Zielmedium für Durability-Messungen (Plan §12.3) ◆
 
@@ -144,7 +144,7 @@ Für jede Hypothese ist die Folge **unabhängig vom Diagnoseergebnis** festgeleg
 ---
 
 ### D-23 Bedeutung von `purged` und neues Feld `media` (K-61) ◆
-**Status (Rev. 6 / MSA v3.2):** **PRÄZISIERT / TEILWEISE SUPERSEDED durch D-34 (Rev. 6)** — ehrliche Definition „`purged` = aus allen aktiven Contextra-Dateien entfernt“ bleibt verbindlich (`AGENTS.md` Regel 8); `ErasureStatus.media`, `MediaResidue` und `StoreLedger` entfallen.
+**Status (Rev. 6 / MSA v3.2):** **PRÄZISIERT / TEILWEISE SUPERSEDED durch D-34 (Rev. 6)** — ehrliche Definition „`purged` = aus allen aktiven Contextra-Dateien entfernt“ bleibt verbindlich (Garantiegrenze `SPEC` §5.5, `D-101`); `ErasureStatus.media`, `MediaResidue` und `StoreLedger` entfallen.
 
 **Befund.** G3 entfernt Dateien per `remove_file` (`store/src/erasure/pending.rs:216`). Freie Blöcke behalten die Bytes. `Guarantee` kennt nur `gated`/`purged`/`crypto_erased`; `T-DEL-1` sucht nur in Dateien.
 **Entscheidung.** `purged` heißt ausschließlich „aus allen Contextra-Dateien und Zeugen entfernt“. `ErasureStatus` und Ledger führen `media ∈ {Unlinked, Overwritten, CryptoErased}`. Nur `CryptoErased` rechtfertigt „unwiederherstellbar“; sonst `exceptions += MediaResidue`. `Overwritten` ist Best Effort (SSD, CoW, Journaling-Dateisysteme) und nie gleichwertig. Default bleibt `Unlinked` (ADR B).
@@ -223,7 +223,7 @@ Entfernt werden:
   1. `KernelStoreScanner` auf `ResolvedScope` + echte Key-/WAL-Prüfung (`K-51`, behebt 60s-Timeout in `deletion_e2e::test_tdel_1`).
   2. `Journal::open` lazy / Reserve ≤ 64 KiB statt 8 MiB on Boot (`P2`).
   3. Dynamische `expected_layers` + Verdrahtung von `TextErasure`, `HnswErasure` (Leak-Fix + on-disk Compact-Save/Unlink) und schlankem `GraphErasure` im Collection-Lifecycle.
-  4. `delete` bleibt Retire, `drop_collection` nutzt `drop_collection_with_erasure` (`D-06`), `compact()` bleibt expliziter GC, Garantiegrenze strikt nach `AGENTS.md` Regel 8 (externe Checkpoints unter `OutOfScopeExternalCopies`).
+  4. `delete` bleibt Retire, `drop_collection` nutzt `drop_collection_with_erasure` (`D-06`), `compact()` bleibt expliziter GC, Garantiegrenze strikt nach `SPEC` §5.5 (`D-101`; externe Checkpoints unter `OutOfScopeExternalCopies`).
 
 ### D-35 Exakte Hot-Path-Algorithmen & Datenstrukturen ◆ ✔ Code ✔ Evidenz
 - **`MemTable` (`S-01`):** Reines deterministisches 64-Bit-Hash-Sharding über den gesamten Key auf 16 Shards + 16-Wege-`BinaryHeap`-Merge für Range-/Prefix-Scans (`HASH_BAND_*` entfällt); der Merge zieht synchron gepufferte Batches (`MEMTABLE_SCAN_BATCH = 256`) und hält niemals `RwLockReadGuard`s über `.await`.
@@ -239,6 +239,7 @@ Entfernt werden:
 - Profile: `[profile.release]` mit `lto = "thin"`, `[profile.bench]` mit `overflow-checks = false`, `[profile.release-dist]` mit `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`; Test-Binaries per `autotests = false` auf ≤ 8 je Crate konsolidiert.
 - `.github/workflows/ci.yml` prüft `fmt`, `clippy --all-targets -- -D warnings`, `test --workspace --locked` (inkl. `tests/arch`) und `deny`/`audit`.
 - `tools/contextra_bench_all.py`: korrekte Ausblendung von Testdateien, `#[cfg(loom)]`, Kommentaren und String-Literalen.
+- **Status (Rev. 12).** Ergänzt durch `E-57`: Gate für Typen mit Schlüsselmaterial in `tests/arch` (kein `Clone`/`Default`/`Serialize`, nur geschwärztes `Debug`).
 
 ### D-37 Einheitlicher Mandanten-Keyspace (`TenantId::DEFAULT = TenantId(1)`) ◆ ✔ Code
 `TenantId::DEFAULT` ist `TenantId(1)` (`TenantId(0)` bleibt `TenantId::SYSTEM` gemäß `INV-TENANT-1`). `db.collection(name)` delegiert immer an `db.collection_for_tenant(name, TenantId::DEFAULT)`. Alle Schlüssel liegen einheitlich unter `t:{tenant_id}:...` über eine einzige Collection-Registry; bestehende ungescopete Legacy-Datenbanken werden beim Öffnen einmalig crash-sicher nach `t:1:` migriert. `McpServer` nutzt denselben `tenant_id` für alle Tools.
@@ -270,7 +271,7 @@ Entfernt werden:
 
 ### D-42 Store-Lesepfad ohne Thread-Hop: `SealedMap` für versiegelte SSTables + `multi_get_at` (`contextra-store`, `contextra-sys`, `contextra-ports`) ◆ ✔ Code ✔ Evidenz
 - **Befund.** Jeder nicht gecachte Blockzugriff geht über `tokio::task::spawn_blocking` + `Vec`-Kopie (`crates/contextra-store/src/sstable/reader.rs:789-799`, `get_block` `:881-896`): `point_lookup_without_cache` **9,4 µs** vs. `with_cache` 0,74 µs; `competitive_kv` Random-Read 100k **1,50×** `redb`; `range_scan` **3,83×** `redb`. Hydration lädt Top-k-Dokumente in k getrennten Async-Aufrufen.
-- **Entscheidung.** (1) Versiegelte (nach `rename`+`fsync` unveränderliche) SSTables werden über `contextra_sys::SealedFile::new_verified` + `SealedMap` (`crates/contextra-sys/src/mmap.rs:48-100`) read-only gemappt; `madvise(MADV_RANDOM)` für Punktzugriffe, `MADV_SEQUENTIAL` für Scan-/Compaction-Streams (neue sichere Fassade `SealedMap::advise(Advice)` in `contextra-sys`); Blöcke werden als `Bytes::from_owner(MapSlice)` zero-copy ausgegeben, nur verschlüsselte/komprimierte Blöcke werden dekodiert. Kein `spawn_blocking` im Lesepfad versiegelter Dateien. Test-VFS (`CrashVfs`/`FaultVfs`) behalten den `VfsFile::read_at`-Pfad (synchron, ohne Thread-Hop); Schreibpfade bleiben unverändert über `Vfs`. (2) Erasure-Vertrag: `BlockCache::evict_file` + Drop aller Reader-`Arc`s **vor** `unlink`; die Garantie „aus aktiven Contextra-Dateien entfernt“ (Regel 8) bleibt unberührt. (3) Port: `StorageEngine::multi_get_at(&'a [&'a [u8]], seq) -> BoxFuture<'a, Result<Vec<Option<Bytes>>>>` (Keys sortiert, ein MemTable-Pass, ein Pass je SSTable), Default-Implementierung delegiert an `get_at_seq` (additiv, kein Bruch).
+- **Entscheidung.** (1) Versiegelte (nach `rename`+`fsync` unveränderliche) SSTables werden über `contextra_sys::SealedFile::new_verified` + `SealedMap` (`crates/contextra-sys/src/mmap.rs:48-100`) read-only gemappt; `madvise(MADV_RANDOM)` für Punktzugriffe, `MADV_SEQUENTIAL` für Scan-/Compaction-Streams (neue sichere Fassade `SealedMap::advise(Advice)` in `contextra-sys`); Blöcke werden als `Bytes::from_owner(MapSlice)` zero-copy ausgegeben, nur verschlüsselte/komprimierte Blöcke werden dekodiert. Kein `spawn_blocking` im Lesepfad versiegelter Dateien. Test-VFS (`CrashVfs`/`FaultVfs`) behalten den `VfsFile::read_at`-Pfad (synchron, ohne Thread-Hop); Schreibpfade bleiben unverändert über `Vfs`. (2) Erasure-Vertrag: `BlockCache::evict_file` + Drop aller Reader-`Arc`s **vor** `unlink`; die Garantie „aus aktiven Contextra-Dateien entfernt“ (`SPEC` §5.5) bleibt unberührt. (3) Port: `StorageEngine::multi_get_at(&'a [&'a [u8]], seq) -> BoxFuture<'a, Result<Vec<Option<Bytes>>>>` (Keys sortiert, ein MemTable-Pass, ein Pass je SSTable), Default-Implementierung delegiert an `get_at_seq` (additiv, kein Bruch).
 - **Gate (R1).** `point_lookup_without_cache` ≤ **2 µs**; `random_read` ≤ **0,8×** `redb`, `competitive_kv` Random-Read 100k ≤ **1,0×**, `range_scan` ≤ **1,2×**, `mixed_workload` ≤ **1,3×**, `sequential_write` 1M ≤ **1,0×**; `lsm_open_close` ≤ **5 ms** (heute 50,5 ms; lazy Journal, paralleles SST-Öffnen); `sstable_build/streaming_build` ≥ **200 MiB/s** ohne `fsync`-Anteil (Build und `fsync` getrennt messen).
 
 ### D-43 HNSW-Suchpfad strikt lesend, repräsentative Recall-Gates (`contextra-vector`) ◆ ✔ Code ✔ Evidenz
@@ -318,6 +319,7 @@ Entfernt werden:
 - **Befund.** Ohne Format-Import ist das Produkt für Unternehmen nicht einsetzbar. Das Archiv enthält eine durchdachte Ingest-Schicht (`limits.rs` mit `IngestLimits`, `safe/{archive,opc,xml}.rs`, `formats/*`, strukturbewusstes Chunking); die spätere Fassung kompilierte laut MSA v3.2 §3.2 nicht (fehlende Parser-Abhängigkeiten).
 - **Entscheidung.** Neues `contextra-ingest` (Ring 2, Klasse A, nur `types`), modulweise aus dem Archiv übernommen, ein Feature je Format in der Reihenfolge `text` → `pdf` → `docx` → `email` → `xlsx` → `pptx` → `odf`; kein OCR, keine OLE-Altformate in 1.0. Fremde Binärformate laufen im Unterprozess `contextra ingest-worker` mit Grenzen (Acta §9.1); PII-Markierung mit Prüfziffern als Feature `pii` (Archiv `contextra-privacy`, nur Erkennung); Prompt-Injection-Markierung über den vorhandenen Guard; Fehlerliste mit Wiederholung statt Abbruch (Archiv `contextra-agent::dlq`, nur das Muster). Chunker v1: 300/450/60 Wörter, Überlappung nur bei Fließtext, `heading_path`, `section_id`, `page` (Acta §9.1.1).
 - **Gate.** Fuzz-Target je Parser baut in CI; Golden-Tests Chunker; Ingest ohne Embedding ≥ 2000 Chunks/s (Markdown), ≥ 200 Seiten/s (PDF-Text) auf R1; Worker-Kill-Test.
+- **Status (Rev. 12).** Ergänzt durch `E-57`: Linux-Sandbox (Landlock, seccomp) für `contextra ingest-worker`, Feature `sandbox`.
 
 ### D-51 Embedding-Ökonomie ◆ ✔ Evidenz
 - **Befund.** Embedding dominiert die Ingest-Zeit (R1: `nomic-embed-text` 20,9 Dok/s, `qwen3-embedding:0.6b` 7,1 Dok/s); der MCP-Pfad bettet je Chunk einzeln ein; ein `fsync` kostet auf R1 ~5,8 ms (`journal_append/append_always_sync`), ein Commit je Chunk deckelt den Durchsatz bei ~170 Chunks/s.
@@ -329,6 +331,7 @@ Entfernt werden:
 - **Entscheidung.** `recall(query, budget_tokens)`: Hybrid-Kandidaten (k = 50) → MMR (λ = 0,7) und höchstens 3 Chunks je Dokument → Nachbar-Chunks derselben `section_id` zusammenführen → gierige Auswahl nach `score / token_cost` mit 3 % Marge und Kürzung auf das dichteste Satzfenster statt Verwerfen → Ordnung `StableFirst` (byte-gleiche Präfixe für den Prefix-Cache des Inferenz-Servers) oder `EdgesFirst` (gegen „Lost in the Middle“) → kompaktes Rendering mit kurzen Handles und Belegliste (Mnemos §8.3–8.5, EngramDB §4.2 Schritte 6–7, Acta §9.4 Kontextaufbau). Port `TokenCounter`, Default-Schätzer `ceil(chars / 3,6)`.
 - **Nicht in 1.0.** Zoom-Stufen mit LLM-Zusammenfassungen, Citation-Token mit MAC, Evidenz-/Enthaltungssignal (siehe `D-61`).
 - **Gate.** Packer ≤ 0,5 ms zusätzlich zur Hybrid-Query; Property-Tests: Budget nie überschritten, deterministische Ausgabe, kein Satzbruch; Eval: gleiche oder bessere Antwortqualität bei ≤ 70 % der Token von Top-k.
+- **Status (Rev. 12).** Ergänzt durch `E-57`: zufällige Blockgrenzen je Anfrage, Steuerzeichen entfernt.
 
 ### D-53 Vektorindex adaptiv: Flat bis 20 000, HNSW darüber ◆
 - **Befund.** Typische Unternehmens-Collections sind klein; HNSW kostet Bauzeit (R1: 3,74 ms je 100 Inserts), RAM und Recall (< 1,0). Gefilterte Suche wird bei kleiner Selektivität langsamer (1 % = 809 µs).
@@ -340,6 +343,7 @@ Entfernt werden:
 - **Befund.** Weder Engine noch MCP kennen Zugriffsrechte; für Unternehmen ist das ein Ausschlusskriterium.
 - **Entscheidung.** `acl_labels` je Dokument (≤ 32), `Principal { labels }` je Anfrage, Bitmap je Label, Filter vor dem Ranking und erneut bei der Hydration (Acta §9.4, EngramDB §2.7). Dokumentierte Grenze: BM25-Statistik ist je Collection global; strikte Trennung über Collections/Tenants. Der Stdio-Server authentifiziert nicht; er setzt den Principal aus der Startkonfiguration.
 - **Gate.** Property-Test: kein Treffer, Packer-Block oder `get` ohne passendes Label.
+- **Status (Rev. 12).** Die dokumentierte Grenze „BM25-Statistik je Collection global“ ist ersetzt durch `D-100` (Statistik über `QueryScope.allowed`).
 
 ### D-55 Ressourcenbudget und Admission Control ◆
 - **Befund.** Caches und MemTables haben getrennte Grenzen ohne Gesamtbuchführung; unter Last droht OOM statt Gegendruck; Compaction konkurriert ungebremst mit Queries.
@@ -376,7 +380,7 @@ Entfernt werden:
 | Idee (Quelle) | Grund der Ablehnung |
 | --- | --- |
 | Git-Semantik, Branches, Drei-Wege-Merge, Prolly-Trees (EngramDB §2.3/§3, Mnemos §6, SPEC(20) §8) | Neues Speicherformat, kein Beitrag zu Latenz oder RAM; Agenten-Sessions sind kein Ziel |
-| Krypto-Shredding je Löscheinheit, Cohort-Rewrap, Ledger mit Anker (Lethe, Erasure-Native Core, SPEC(20) §9) | Formatbruch, Keyring als Single Point of Loss; G1/G3-Löschkern genügt der Garantiegrenze aus Regel 8 |
+| Krypto-Shredding je Löscheinheit, Cohort-Rewrap, Ledger mit Anker (Lethe, Erasure-Native Core, SPEC(20) §9) | Formatbruch, Keyring als Single Point of Loss; G1/G3-Löschkern genügt der Garantiegrenze aus `SPEC` §5.5 |
 | Gelerntes Layout, Hot-Head/Cold-Tail-Extents (Mnemos §5.2–5.3) | Erst nach Messung eines I/O-Engpasses; 1× Hydration nach der Fusion deckt den Kern der Idee |
 | Prefix-/KV-Cache-Store (Mnemos §12, Archiv `contextra-kvcache`) | Zustände liegen im Inferenz-Server; stabile Präfixe (`D-52`) erzielen den Effekt ohne eigenen Store |
 | Adaptives Group-Commit-Fenster 50–500 µs (Lethe §4.1) | Messung `WAL_GroupCommit_Throughput` zeigt keinen belastbaren Fensterunterschied; `D-04` bleibt |
@@ -392,6 +396,7 @@ Entfernt werden:
 - **Gate.** Keine Archivdatei ohne zugehöriges WP in `TASKS.md`.
 
 ### D-63 Passphrase über Argon2id-KEK statt HKDF direkt ◆ ✔ Code
+**Status (Rev. 11):** **Migrationsabsatz ENTFÄLLT per `D-92`** (Store ohne `keys.hdr` ⇒ `UnsupportedStoreVersion`, keine Übernahme des HKDF-Schlüssels).
 - **Befund.** `KeyManager::try_new` (`crates/contextra-crypto/src/crypto.rs:99-120`) leitet den AES-Schlüssel per HKDF-SHA256 direkt aus der Passphrase ab. HKDF ist kein Passwort-Hash; eine schwache Passphrase ist offline mit hoher Rate zu raten. `D-29` hatte den Argon2-Pfad als ungenutzt entfernt.
 - **Entscheidung.** Zufälliger 256-Bit-DEK, umhüllt mit KEK = Argon2id(Passphrase, Salt 16 B), Defaults `m = 64 MiB`, `t = 3`, `p = 1`; Header `keys.hdr` (`CKH1`, Format in `docs/SPEC.md` §6.8) über `write_atomic`; Passphrasenwechsel = neu umhüllen. HKDF bleibt für Teilschlüssel je Datei. Migration: alter HKDF-Schlüssel wird zum DEK, Daten bleiben unverändert. Präzisiert `D-29` (Argon2id kehrt als einzige KDF für Passphrasen zurück).
 - **Gate.** Ableitung ≤ 1 s auf R1; Fixtures alt/neu; Crash-Test zwischen Header-Schreiben und `sync_dir`; falsche Passphrase ⇒ typisierter Fehler ohne Teildaten.
@@ -473,10 +478,11 @@ Grundlage: Algorithmen-Übersicht des Systems (Stand HEAD und Archiv) vom 03.12.
 
 ## 1f. Rev. 9 — Vertikale Verschmelzung (`D-66` … `D-77`, Erratum `E-50`)
 
-**Evidenzbasis.** Statische Code-Lektüre am HEAD `ad9f3cd99` sowie eine unabhängige Zweitanalyse, deren Befunde nur nach eigener Nachprüfung an der Zeile übernommen wurden. **Kein** Build, Test oder Benchmark für Rev. 9. Befund-IDs `A-01`…`A-20` und die Begründung je Entscheidung: `docs/architektur-neuentscheidung-2026-12-05.md`. Rev. 9 ist eine Neuentscheidung im Auftrag des Nutzers ohne Bindung an frühere Festlegungen. Wo sie einer älteren Entscheidung widerspricht, gilt Rev. 9; die alte Entscheidung trägt einen Rev.-9-Vermerk.
+**Evidenzbasis.** Statische Code-Lektüre am HEAD `ad9f3cd99` sowie eine unabhängige Zweitanalyse, deren Befunde nur nach eigener Nachprüfung an der Zeile übernommen wurden. **Kein** Build, Test oder Benchmark für Rev. 9. Befunde `A-01`…`A-22` mit Datei:Zeile: `docs/fehlerinventar.md`; Begründung je Entscheidung im Eintrag, Kernaussage, Wirkungsschätzung und Prüfung des Strategiepapiers am Ende dieses Abschnitts („Herleitung Rev. 9“). Rev. 9 ist eine Neuentscheidung im Auftrag des Nutzers ohne Bindung an frühere Festlegungen. Wo sie einer älteren Entscheidung widerspricht, gilt Rev. 9; die alte Entscheidung trägt einen Rev.-9-Vermerk.
 
 ### D-66 Eine Sequenzdomäne `CommitSeq` ◆ ✔ Code
 **Status (Rev. 10):** **PRÄZISIERT durch `D-79`** (`CommitSeq` ohne `From<u64>`/`From<TxId>`, gelocktes `SnapshotRegistry::pin_current`).
+**Status (Rev. 11):** **Gate PRÄZISIERT durch `D-94`** (Arch-Gate über Typ, `from_wire`-Allowlist und `u64::MAX`-Verbot in Seq-Dateien; am HEAD nicht vorhanden).
 - **Befund.** HNSW stempelt Sichtbarkeit mit der Engine-`TxId` (`crates/contextra-vector/src/hnsw/vector_index_impl.rs:289-307`), der Store vergibt Sequenzen je Operation (`crates/contextra-store/src/lsm/ops/write.rs:597-598`), Abfragen pinnen die Store-Sequenz (`crates/contextra-engine/src/collection/crud/read.rs:30-31`). Nach jedem Neustart tragen alle Vektoren dieselbe Sequenz (`crates/contextra-engine/src/collection/mod.rs:585-609`).
 - **Entscheidung.** Typ `CommitSeq(u64)` in `contextra-types`; der Store vergibt **eine** `CommitSeq` je Commit-Batch. `TxId` ist reine Puffer-Identität ohne Umwandlung in `CommitSeq`. Alle Sichtbarkeitsprüfungen nehmen `CommitSeq`; Lese-APIs ohne Sequenz entfallen; Zeitbezüge (`as_of`, TTL) laufen über einen Zeit→Sequenz-Index des Stores.
 - **Gate.** T-1 (Property: jedes Signal liefert zu jedem `s` exakt die Modellmenge), T-3 (Snapshot über Neustart), T-15 (Zeitreise/TTL); kein `u64::MAX` im Query-Pfad (Arch-Gate).
@@ -489,6 +495,7 @@ Grundlage: Algorithmen-Übersicht des Systems (Stand HEAD und Archiv) vom 03.12.
 
 ### D-68 Dichte Slots, append-only, eine Sichtbarkeitstabelle ◆ ✔ Code
 **Status (Rev. 10):** **PRÄZISIERT durch `D-79`** (`VisTable` als `OnceLock`-Page-Array ohne `arc-swap`, Initialisierung mit `NEVER = u64::MAX`).
+**Status (Rev. 11):** **Slot-Stabilität PRÄZISIERT durch `D-88`** (Reuse nur bei byte-gleichem Datensatz, Fingerprint und `has_vector`; ACL aus dem Manifest).
 - **Befund.** Interne IDs sind 64-Bit-Hashes (`crates/contextra-types/src/ids.rs`); Sichtbarkeit wird je Index getrennt geführt (HNSW-`seq_log` mit Vollscan je Kandidat und Kopie je Suche, `crates/contextra-vector/src/hnsw/seq_log.rs:194-211`, `vector_index_impl.rs:346-351`; Text-Tombstones je `(doc, term)`); `compact_seq_log` ohne Produktionsaufrufer.
 - **Entscheidung.** `ChunkSlot(u32)` dicht je Collection, append-only (Update = neuer Slot + `Retire` des alten). Eine Sichtbarkeitstabelle `ins_seq[slot]`, `ret_seq[slot]` je Collection ist die einzige Sichtbarkeitsquelle aller Signale (`O(1)`). `seq_log.rs`, `tbs:`-Keys und `deleted_nodes` entfallen. Renummerierung nur in `compact()` als neue Generation. Externe Identität `(doc_key, chunk_index)`. Ersetzt die Chunk-ID-Regel aus `D-49`. **Slot-Stabilität:** Beim Ersetzen eines Dokuments behalten Chunks mit gleichem `blake3(Text ‖ heading_path)` und gleichem Fingerprint ihren Slot; nur geänderte Chunks erhalten neue Slots, entfallene werden `Retire` (byte-gleiche Kontext-Pakete über Re-Ingests, kein unnötiger HNSW-Einbau).
 - **Gate.** T-11 Differenzialtest gegen naives Modell; T-4 Churn 10⁵ Insert+Delete: RSS beschränkt, `search` bei 10⁶ Retires ≤ 1,2× frisch.
@@ -529,9 +536,9 @@ Grundlage: Algorithmen-Übersicht des Systems (Stand HEAD und Archiv) vom 03.12.
 - **Gate.** T-19: gleiche Anfrage am gleichen `CommitSeq` ⇒ byte-gleiches Kontext-Paket und gleiche Quittung.
 
 ### D-76 Reihenfolge: Pilotpfad ◆ ✔ Code
-- **Befund.** Das Strategiepapier vom 2026-12-05 fordert „Speicher einfrieren, Manifest in Woche 2, Bitmasken in Woche 4“. Ein Manifest auf der heutigen Saga erbt `A-01`, `A-05` und `A-07`; Bitmasken brauchen dichte Slots. Die Prüfung steht in `docs/architektur-neuentscheidung-2026-12-05.md` §4.
+- **Befund.** Das Strategiepapier vom 2026-12-05 fordert „Speicher einfrieren, Manifest in Woche 2, Bitmasken in Woche 4“. Ein Manifest auf der heutigen Saga erbt `A-01`, `A-05` und `A-07`; Bitmasken brauchen dichte Slots. Die Prüfung steht in §1f „Herleitung Rev. 9“.
 - **Entscheidung.** Bis zum Piloten: `V0` Rot-Tests → `V1` `CommitSeq`, `QueryScope`, Flat-Scan mit HNSW als Hintergrund-Beschleuniger über dem Flat-Tail, RRF-Gewichte `1.0 / 0.65 / 0.35` als **eine** Konstante (`A-21`) → `V2` Slots + Sichtbarkeitstabelle → `V3` Ein-Commit + Dokument-Manifest + binärer Datensatz (übernimmt `F0.3`) → `F0.4` Text-/Markdown-Ingest und minimaler PDF/DOCX-Worker → `F2.3` Packer → `F2.4` ACL + Taint-Bitmap → **Pilot**. Danach `V4` (Segmente, Start ohne JSON-Parse), `V5`, `F3.x`. Der LSM bleibt bis zum Piloten eingefroren, außer Batch-Frame und `CommitSeq` je Batch. `F0.4` darf parallel zu `V0`–`V2` laufen, schreibt aber nur über die Dokument-API. Präzisiert `D-47`.
-- **Gate.** Je Paket in `TASKS.md` „Phase V“.
+- **Gate.** Je Paket in `docs/SPEC.md` §11 „Phase V“.
 
 ### D-77 Crate-Zuschnitt: fünf Crates gehen auf ◆ ✔ Code
 - **Befund.** Nach `D-66`…`D-69` hat eine Zeitbasis (`CommitSeq`) einen Eigentümer, den Store; trotzdem liegen Pins und Konfliktprüfung in `contextra-mvcc` (Nutzer: nur `store` und `engine`), die Lock-Fassade `contextra-sync` (103 Zeilen) dient nur `store` und `mvcc`, die RRF-Gewichte stehen an vier Stellen in zwei Crates (`A-21`), Checkpoints kopieren mit eigener `TxAllocator`-Logik Dateien, die nach `D-69` ohnehin ein Manifest-Eintrag vollständig aufzählt, und `contextra-db` ist seit `D-28` zum Abbau bestimmt. Jede Crate-Grenze kostet hier eine öffentliche API, Konvertierungstypen, ein eigenes Test-Binary und eine Doku-Garnitur, ohne einen Kapselungsgewinn.
@@ -551,6 +558,46 @@ Grundlage: Algorithmen-Übersicht des Systems (Stand HEAD und Archiv) vom 03.12.
 - **Verfügbarkeits-Kompromiss.** Ältere Commits werden konservativ auf höchstens `PREFIXES_PER_BUCKET = 2` gemeinsame LCP-Präfixe (im Extremfall `""`) verdichtet. Das garantiert **0 % False Negatives** (kein Write-Skew rutscht durch), kann jedoch für sehr alte Snapshots (`snapshot_seq < coarsened_seq_hi`) konservative False-Positive-Konflikte erzeugen. Jüngere, disjunkte Schreiber (`snapshot_seq >= coarsened_seq_hi`) behalten exakte Auflösung im jüngsten Fenster und werden bei `max_tracked_keys >= 4` nicht durch das Kapazitätslimit fail-closed abgewiesen. Das harte Fail-Closed-Limit in `validate_internal` bleibt als letzter Schutz bestehen (z. B. `max_tracked_keys <= 2` oder temporär während eines einzelnen übergroßen unbestätigten Batches).
 - **Gate.** `m7_full_register_does_not_reject_disjoint_transactions` aktiv und grün; Proptest + 1-Mio.-Commit-Test mit langlebigem Snapshot (`tests/ssi_coarsening_proptest.rs`); Loom-Modelle (`tests/loom_snapshot_registry.rs`, `--cfg contextra_loom`); `./scripts/verify.sh -p contextra-mvcc --nextest`. *(Verifiziert am `HEAD 55e121e26`: `m7_full_register_does_not_reject_disjoint_transactions` 1/1 grün; ab `V3` entfällt SSI per `D-83`.)*
 
+### Herleitung Rev. 9 (aufgenommen aus der Architektur-Neuentscheidung vom 2026-12-05)
+
+**Kernaussage.** Die Eigenbauten teilten sich einen Prozess, aber nicht dieselbe Wahrheit: (1) zwei Uhren (LSM-Sequenz je Operation, Engine-TxId je Transaktion, der HNSW vergleicht beide); (2) Saga statt Commit (vier durable Commits je Insert, Kompensation löscht); (3) HNSW nur im RAM, bei jedem Öffnen aus JSON neu gebaut; (4) Hash-IDs statt dichter Nummern, daher keine effizienten Bitmaps für Rechte, Löschung und Filter. Ein Eigenbau gewinnt gegen „Postgres + pgvector + Tantivy“ nur, wo er diese Grenzen auflöst: atomare Hybrid-Sichtbarkeit zu genau einem `CommitSeq`, eine Löschmaske für alle Signale, Hydration ohne Serialisierungsgrenze, ein `fsync` je Bündel. Ein Wechsel auf `redb` (`D-60`) löst keinen dieser Befunde; sie liegen in `engine` und `vector`. Bestätigt wurden: eigener LSM, eigener Text-, Vektor- und Graph-Kern, Stdio-only MCP, Zero-Panic-Lints, `Clock`/`Rng`/`Vfs`-Nähte, Crash-Tests für jeden Durability-Pfad.
+
+**Erwartete Wirkung (Schätzung, vor Umsetzung zu messen).**
+
+| Größe | Heute | Nach Phase V |
+| --- | --- | --- |
+| `fsync` je Dokument (`Synced`) | 4–5, im MCP-Ingest je Chunk | 1 je Bündel (≤ 64 Dokumente) |
+| Bytes je Chunk (384 d) im LSM | ≈ 4 KB Vektor-JSON + 2× Text + Metadaten | Text 1× + Metadaten; Vektor 1 536 B + 384 B im Segment, nicht kompaktiert |
+| Kaltstart 100k Chunks | vollständiger HNSW-Aufbau + JSON-Parse aller Dokumente | Manifest + `mmap` + WAL-Tail; Flat-Suche sofort |
+| Sichtbarkeitsprüfung je Kandidat | `O(Protokolllänge)` + Kopie je Suche | `O(1)`, ohne Lock und Kopie |
+| Löschung eines Chunks | Store-Tombstone + `T` Text-Tombstone-Keys + HNSW-Markierung | ein `Retire` (Bit + `ret_seq`) |
+| Engine-Transaktionscode | `transaction/` 1 461 Zeilen + Recovery | Batch-Builder (< 300 Zeilen) |
+
+**Prüfung des Strategiepapiers „vertikale Verschmelzung“ (2026-12-05).**
+
+| # | Aussage | Status | Beleg / Folge |
+| --- | --- | --- | --- |
+| P-1 | Workspace kompiliert, Clippy ohne Warnung | nicht geprüft | damals widersprüchliche Doku; heute `D-85`-Gate |
+| P-2 | 0 Panics im Store, Lesesperre ≈ 1 ns | übernommen | `K-001`, `K-011` |
+| P-3 | Group-Commit über 25 Tx; 14 Mio. Fuzz-Läufe | nicht belegt | nicht als Verkaufsargument verwenden |
+| P-4 | Hybrid zu gleichen Dritteln gewichtet | bestätigt | `A-21`, `D-76` |
+| P-5 | Löschreparatur senkt HNSW-Recall | teilweise | `Spez. P-02` nur auf Zufallsdaten; unter `flat_threshold` gegenstandslos (`D-70`) |
+| P-6 | Schreibsperre je Suche | teilweise | nur Feature `partial-index-rebuild`; Default: `seq_log.write()` bei Pin/Unpin; entfällt mit `D-68` |
+| P-7 | Läufe bei > 100 °C als bestanden gestempelt | teilweise | `evidence/scale-20261204-6dce125f4/summary.md:12` PASS bei INVALID; `F0.5` |
+| P-8 | Graph „weise abgeschaltet“ | teilweise | `D-58`, aber `A-17`; `D-73` |
+| P-9 | Prompt-Injection beim Einlesen markiert | widerlegt | Wächter nur auf Ergebnissen; `D-71` Taint-Bitmap |
+| P-10 | Flat-Scan „aktivieren“ | widerlegt | existiert nicht (`A-16`); `D-70` |
+| P-11 | „Fälschungssichere“ Quittung | widerlegt | `D-75` |
+| P-12 | Checkpoint beweist Inhalt **und** Löschung | widerlegt | `A-22`, `D-75` |
+| P-13 | Nachweis gegenüber Prüfern (EU AI Act) | nicht zusagbar | nur Anwendungs- und Dateisystem-Garantien |
+| P-14 | „Speicher einfrieren“ | teilweise | richtig für LSM-Interna, falsch für den Commit-Pfad; `D-76` |
+| P-15 | Bitmaske aus Rechten und laufender Löschung | übernommen | `D-71` (G1 als Bitmap) |
+| P-16 | Stabile Kennungen unveränderter Chunks beim Re-Ingest | übernommen | `D-68` Slot-Stabilität, präzisiert durch `D-88` |
+| P-17 | Leistungszahlen (redb, RRF 11 ms, Filter 809 µs, …) | übernommen | `docs/SPEC.md` §10.2 |
+| P-18 | Vier-Wochen-Plan | nicht prüfbar | Reihenfolge `D-76` |
+
+**Nachtrag `D-77`.** Befund am Code (statisch, `ad9f3cd99`): `contextra-mvcc` (5 582 Zeilen) nur von `store` und `engine` genutzt, `contextra-sync` (103 Zeilen) nur von `store` und `mvcc`, `contextra-rank` (3 055 Zeilen) von `engine`, `db`, `bench`, `mcp` (diese nur `ProvenanceRecord`), `contextra-checkpoint` (5 014 Zeilen) von `engine` und `db`. Die 24 Crate-`PLAN.md` wurden dabei von ≈ 6 000 auf ≈ 800 Zeilen verdichtet; die Altfassung liegt unter `git show ad9f3cd99:<pfad>/PLAN.md`.
+
 ---
 
 ## 1g. Rev. 10 — Finale Architektur-, Durability- und Konsistenz-Entscheidungen (`D-79` … `D-87`, Erratum `E-54`)
@@ -567,6 +614,7 @@ Grundlage: Algorithmen-Übersicht des Systems (Stand HEAD und Archiv) vom 03.12.
 - **Gate.** Loom-Modell L1 grün; `V1`/`V2`-Gates (`T-1`, `T-4`, `T-11`, `T-18`).
 
 ### D-80 Zweistufige Store-eigene Commit-Pipeline (WAL-Writer-Aktor → Applier-Task) und `FlushBarrier` ◆ ✔ Code
+**Status (Rev. 11):** **PRÄZISIERT durch `D-89`/`D-90`/`D-97`** (`CommitOutcome`, totales `apply_batch` mit Apply-Reservierung, Katalog und Fingerprint im Aktor).
 - **Befund (K-ARCH-3).** Heute koordiniert die Aufrufer-Future den Group-Commit-Leader (`lsm/ops/write.rs:1109-1117`) und der Flusher sendet `ack` zurück an den Aufrufer (`wal/flusher.rs`). Ein Future-Abbruch nach dem `fsync` verhindert Anwendung und Publikation. Zudem erzwingt die Zustandsteilung außerhalb des Flushers (`wal/io.rs:639-760`) `truncate_lock`/`truncate_epoch`/`prepare_batch`.
 - **Entscheidung.** Zwei Store-eigene Hintergrund-Tasks ersetzen den Aufrufer-Leader (`D-26` Option B entfällt ab `V3`):
   1. **WAL-Writer-Aktor** (besitzt Datei, `next_commit_seq`, Collection-`next_slot`, Manifest-Versionstabelle, `prev_tag`): zieht wartende `CommitRequest`s aus beschränktem Kanal (Group-Commit ohne Leerlauf-Timer, `D-04`), prüft FCW, vergibt `CommitSeq` + `ChunkSlot`s, kodiert `MFW5`-Frames, schreibt + `fsync`t den gesammelten Puffer in **einem** `spawn_blocking`-Aufruf und übergibt `Arc<DurableBatch>` in Sequenzreihenfolge an den Applier-Kanal.
@@ -577,6 +625,7 @@ Grundlage: Algorithmen-Übersicht des Systems (Stand HEAD und Archiv) vom 03.12.
 - **Gate.** Loom-Modelle L2/L3 grün; Crash-/Cancel-Tests in `V3` (`T-6`, `T-7a`).
 
 ### D-81 Einheitliches WAL-Format `MFW5` (Klartext + AEAD-verkettet), 3-Wege-Tail-Klassifikation, `I-WAL-1`, Streaming-Replay und explizite Migration `contextra migrate` ◆ ✔ Code
+**Status (Rev. 11):** **Nr. 5 ERSETZT durch `D-92`** (kein `contextra migrate`, kein Legacy-Replay, `UnsupportedStoreVersion`); **Nr. 4 PRÄZISIERT durch `D-91`** (`WalTailPolicy`, Quarantäne als Löschschicht).
 - **Befund (K-ARCH-4, E-1, E-2, E-3, E-5).** (1) `wal/v4.rs:1-120` implementiert bereits `MFW4` als per-Op-CRC-32-Format, während `SPEC` §6.3 `MFW4` als „nicht implementiert“ und als Batch-Frame beschreibt und verschlüsselte WALs auf dem alten per-Op-Format `MFW3` belässt. (2) `wal/v4.rs:103-112` klassifiziert jeden ungültigen Schlussframe pauschal als `Torn tail` (A1), und `wal/replay.rs:102-124` fällt bei Fehlern auf einen zweiten Pfad zurück. (3) `wal_flusher_rollback.rs:61-87` prüft am HEAD bereits dichte Sequenzen `1, 2`. (4) Automatische Migration beim `open()` scheitert am 30-s-Timeout (`E7`) und an fehlendem Collection-Feld in `CommitIntent::Pending` (`E6`).
 - **Entscheidung.**
   1. **Format `MFW5`:** Datei-Header 24 B (`"MFW5" | ver:u8(1) | flags:u8 | rsv:u16 | first_seq:u64le | hdr_crc:u32le | seg_id:u32le`, `flags & 0x01 = FLAG_ENCRYPTED`). Unverschlüsselt: `sync(0xC7F5_A5C7) | len | crc32 | [commit_seq | commit_unix_ms | op_count | ops..] | end(!len)`. Verschlüsselt: `sync | len | nonce[12] | aes_256_gcm_siv([commit_seq | commit_unix_ms | op_count | ops..], aad=[seg_id | frame_offset | prev_tag]) | tag[16] | end(!len)`. `nonce` = `boot_random[8 B] || frame_counter_u32le[4 B]` (je WAL-Open frisch aus `Entropy`/`Rng` gezogen, verhindert Nonce-Wiederverwendung auch nach Crash + Tail-Truncate am selben Offset, `DEC-04`). Vor dem Löschen eines versiegelten WAL-Segments persistiert `MANIFEST` `WalCheckpoint { min_replay_seg_id, min_replay_offset, anchor_tag, retired_hwm_seq }`; endet das Replay unter `retired_hwm_seq` oder weicht `anchor_tag` ab, bricht `open()` fail-stop mit `WalTruncationDetected`/`WalCorruption` ab (`CR-07`, `K-030`). Striktes Downgrade-Verbot bei aktivierter Verschlüsselung. Alle Slot-/Manifest-Ops tragen `(tenant: TenantId, col: CollectionId)` (`D-86`). `MFW4`/`MFW3`/`MFW2` bleiben Read-Only-Legacy.
@@ -592,6 +641,7 @@ Grundlage: Algorithmen-Übersicht des Systems (Stand HEAD und Archiv) vom 03.12.
 - **Gate.** `V3`-Build ohne Observer-Symbole.
 
 ### D-83 Finale Entscheidung zu `PA-24`: Dokument-Manifest-FCW ersetzt SSI in `V3`; `F1.0` entfällt ◆ ✔ Code ✔ Lauf
+**Status (Rev. 11):** **unter Vorbehalt von `PA-24` (erweitert) und `PA-25` (`D-97`).**
 - **Befund.** `cargo test -p contextra-mvcc --locked m7_full_register_does_not_reject_disjoint_transactions` lief am `HEAD 55e121e26` grün (1/1, 0.00 s; `U-02` behoben). Gleichzeitig fordert `D-46` ein eingebettetes RAG-System ohne Cross-Document-SQL-Transaktionen; Dokument-Atomarität (kein Ghost-Chunk bei konkurrierendem `upsert`/`delete`) erfordert lediglich atomare Versionsprüfung je Dokument.
 - **Entscheidung.** `PA-24` wird in `V0` als Belegtest für die Dokument-Anomalie ohne Konfliktprüfung ausgeführt. Ab `V3` wird der allgemeine SSI-Validator (`ssi.rs`, `committed.rs`, Coarsening, `ReadSet`) durch `O(1)` Dokument-Manifest-`expected_version`-FCW im WAL-Writer-Aktor ersetzt und vollständig gelöscht. `F1.0` entfällt; nur `SnapshotRegistry` und `TxBuffer` wandern nach `store/src/txn/` (`D-77`).
 - **Gate.** `PA-24`-Test in `V0`; FCW-Konflikttest in `V3`.
@@ -634,6 +684,261 @@ Grundlage: Algorithmen-Übersicht des Systems (Stand HEAD und Archiv) vom 03.12.
      - `competitive_kv` Mixed-Workload auf feste Batch-Granularität deckeln, identisch zwischen Contextra und `redb` (`F0.5`/`F3.2`).
      - `D7`: Die 4 realen Defektklassen aus `ad9f3cd99:crates/contextra-db/tests/` (`drop_collection`-Reste, Dimensions-Mismatch, Snapshot-Isolation, Orphan-Recovery) werden in `V0` gezielt nach `crates/contextra/tests/` übernommen; reine Fassaden-Dubletten entfallen.
 
+### Herleitung Rev. 10 (aufgenommen aus dem Lösungskonzept, Basis `c1bde28`)
+
+**Vier Wurzelursachen** der damals 60+ Inventarbefunde (`docs/fehlerinventar.md`):
+
+| Wurzel | Kern | Befunde (Auswahl) | Lösung |
+| --- | --- | --- | --- |
+| W1 Zwei Uhren, Saga statt Commit | Engine-`TxId` und Store-Sequenz sind verschiedene Zeitbasen; ein Insert sind 4–5 durable Commits mit löschender Kompensation | `A-01`…`A-12`, `D3`, `D4` | `D-66`…`D-68`, `D-79` |
+| W2 WAL-Recovery ohne Klassifikation | Torn Tail und Bitrot im quittierten Schlussframe ununterscheidbar, Replay lädt die ganze Datei, Zustand außerhalb des Flushers | `A1`…`A6`, `A9`, `BX-03`, `C2` | `D-81`, `D-80` |
+| W3 Fremdcode im Commit-Pfad, nicht abbruchsicher | Observer synchron im Commit; Abbruch nach `fsync` kann Anwendung und Publikation verlieren | `B1`…`B5`, `A9` | `D-80`, `D-82` |
+| W4 Verifikation trägt nicht | E2E strukturell rot, Panic-Scanner mit Blindfleck, Loom/Miri/Fuzz nicht gelaufen, Harness stirbt still | `F2`, `BX-01`, `BX-02`, `BX-09`, `BX-14`…`BX-22` | `D-85`, `D-87`, `D-93` |
+
+**Leitprinzipien.** (1) Ein Commit ist atomar, weil er ein Frame ist, nicht durch Kompensation. (2) Durable heißt sichtbar nach Replay; nach dem Append gibt es keinen fachlichen Fehlerpfad (`D-90`). (3) Wer die Datei besitzt, besitzt den Zustand: Sequenz, Kette und Truncate-Zustand leben im WAL-Aktor. (4) Typen statt Disziplin: `CommitSeq` ohne Umwandlung aus `TxId`/`u64`, Lese-API nur mit `Snapshot` (`D-94`). (5) Nie still: jeder Verlust-, Quarantäne- oder Überspringfall erzeugt einen typisierten Fehler oder einen Report mit Zähler (`D-93`, `D-96`). (6) Abbruchsicherheit: kein Zustandsübergang hängt davon ab, dass eine Aufrufer-Future zu Ende gepollt wird (`D-89`). **Keine Flickpatches** an Saga, `seq_log`, `load_index`, Intent-Recovery oder Observer: diese Module werden in `V3` gelöscht; Ausnahme sind die Rot-Tests in `V0`.
+
+**Verworfene Alternativen.**
+
+| Alternative | Grund |
+| --- | --- |
+| Saga reparieren (Marker-Fehler an Aufrufer, Kompensation auf Vorzustand) | Aufrufer erhielte `Err` für einen durablen Commit, Retry erzeugt Duplikate; mehr `fsync`s; widerspricht `D-67` |
+| Zwei-Phasen-Commit zwischen LSM und Indizes | zusätzliche `fsync`s, Recovery-Zustände multiplizieren sich; Indizes sind abgeleitete Sichten |
+| Globaler `RwLock` für Snapshot-Disziplin | Leser blockieren Schreiber; Pin-Register ist auf dem Lesepfad nicht blockierend (`D-79`) |
+| Observer behalten, `catch_unwind` je Profil dokumentieren | wirkungslos unter `panic = "abort"` (`B1`); `D-82` |
+| Observer in eigenem Prozess/Thread mit Abort-Grenze | unverhältnismäßig für einen eingebetteten Kern |
+| Zwischenschritt CRC-Variante vor dem Batch-Frame | zwei Formatwechsel hintereinander; Klassifikation gehört ins neue Format (`D-81`) |
+| Mid-Log-Salvage über Lücken hinweg | Frames hinter einer Lücke setzen fehlende Commits voraus; nur Präfix-Repair (`D-81`) |
+
+**Entscheidungsbedarf des Lösungskonzepts und Verbleib.** E-1 Default bei `Ambiguous`-Tail → `D-81` Nr. 4, `D-91` (`WalTailPolicy`). E-2 Formatname → `MFW5` (`D-81`). E-3 Gapless-Invariante `I-WAL-1` → `D-81`, Orakel `A10` korrigiert. E-4 Observer löschen → `D-82` (`watch<CommitSeq>` statt `CommitFeed`). E-5 Migration explizit → `D-81` Nr. 5, ersetzt durch `D-92` (keine Migration bis 1.0). E-6 SSI → `D-83`, `D-97`. E-7 Panic-Scanner ersetzen → `D-85` Nr. 3, `D-93`.
+
+**Loom-Modelle.** L1 Pin-Register/GC-Horizont (`V1`, `D-79`), L2 WAL-Aktor-Mailbox: `Append`/`Truncate`/`Rotate` serialisiert, keine Sequenzlücke (`V3`), L3 Applier und `visible_seq`: Publikation lückenlos geordnet, kein Leser sieht ungepublizierte Slots (`V3`).
+
+**Restrisiken.** Dateisystemverhalten bei Teilschreibung ist dateisystemabhängig; die Klassifikation `Torn`/`Ambiguous` ist konservativ und muss mit `CrashVfs` je Tier-1-Dateisystemklasse (`D-57`) belegt werden. Hypothesen bis zum Lauf: Ursache von `BX-03` (`PA-27`), Nicht-Monotonie von `next_wal_seq` bei nebenläufigen Acks, Race-Freiheit des Pin-Protokolls (nur Loom L1).
+
+---
+
+## 1h. Rev. 11 — Restentscheidungen vor `V0` (`D-88` … `D-97`, Erratum `E-56`)
+
+**Evidenzbasis.** HEAD `d73cbe0c87e6cfa14023294341dafaf13a5a291d` (2026-12-07), lokal gelesen. `docs/SPEC.md` und dieses Register waren gegenüber diesem HEAD unverändert. **✔ Lauf:** (1) `cargo clippy --workspace --lib --bins --locked -- -A clippy::all -W clippy::let_underscore_must_use -W clippy::let_underscore_future -W clippy::disallowed_methods` mit um `Result::ok`/`Result::unwrap_or_default` erweitertem `clippy.toml` (nur in einem Scratch-Verzeichnis über `CLIPPY_CONF_DIR`, Repo unverändert), Exit 0, 1 min 04 s; (2) `cargo test -p contextra-store --locked --test txn`: 74/74 grün, 0 ignoriert, 43 s. Alles Übrige ist ✔ Code. Phase V ist nicht begonnen: `CommitSeq`, `QueryScope`, `ChunkSlot`, `VisTable`, `CommitApplier`, `MFW5`, `NeedsMigration`, `WalTailAmbiguous`, `pin_current` haben je 0 Treffer in `crates/**/*.rs`. Alle zehn Entscheidungen betreffen deshalb Normtext und Tests, keinen bestehenden Phase-V-Code. `V0`-Testspezifikation: Ende dieses Abschnitts; Diagnoseplan: §2 (`PA-25`…`PA-34`); offene Punkte: §4.
+
+**Nutzerantwort zu N-5 (2026-12-08):** „Re-Ingest reicht." Es gibt keine Stores mit erhaltenswerten Daten, die ins neue Format überführt werden müssen.
+
+### D-88 Slot-Wiederverwendung nur bei byte-gleichem Datensatz; ACL aus dem Manifest (präzisiert `D-68`, `D-69`) ◆ ✔ Code
+- **Befund.** `D-68` erlaubt beim Ersetzen Slot-Erhalt bei gleichem `blake3(Text ‖ heading_path)` und gleichem Fingerprint. Der Datensatz `r:{slot}` hält mehr (`SPEC` §5.1: `doc_key`, `chunk_index`, `section_id`, Flags, Metadaten). ACL- und Taint-Bitmaps sind slot-gebunden (`SPEC` §6.9 Schritt 3). Ein behaltener Slot erzeugt kein `PutRecord`, der Applier aktualisiert diese Sichten also nicht. Folgen: veralteter `chunk_index` nach Verschieben eines Absatzes, alte Metadaten, alte ACL-Bits nach geänderten `acl_labels` (Rechteleck), alter Taint-Status nach Detektor-Update. Außerdem widerspricht `SPEC` §5.1 („Ein Ersetzen vergibt neue Slots") `SPEC` §6.9 und `D-68` (W-27).
+- **Entscheidung.**
+  1. Ein Slot `s` der Vorversion bleibt nur, wenn **alle** drei gelten: `encode(neuer Datensatz) == bytes(r:{s})`, gleicher Fingerprint und `has_vector[s]`. Sonst neuer Slot und `Retire(s)`.
+  2. Die Kodierung des Datensatzes ist kanonisch: feste Feldreihenfolge, Metadaten als sortierte Folge, keine Iteration über ungeordnete Maps. Die Flags tragen das Taint-Bit und die Version des Injection-Detektors.
+  3. Dokumentweite Rechte (`acl_labels`) stehen nur im Manifest. Der Applier setzt bei **jedem** `PutManifest` die ACL-Bits aller `chunk_slots` neu (Mengen-Semantik, im Replay idempotent).
+  4. Ableitungsregel: Jede slot-gebundene Sicht ist eine Funktion von `(r:{slot}, Vektor[slot], Manifest des Dokuments)`. Eine Sicht, die etwas anderes liest, braucht einen Register-Eintrag.
+  5. Dieselbe Lücke besteht auf Dokumentebene: `SPEC` §5.1 macht `upsert` bei gleichem `content_hash` und Fingerprint zum No-op, auch wenn sich `acl_labels` oder `source` ändern. Neu: No-op nur, wenn zusätzlich die übrigen Manifest-Felder gleich sind. Weichen nur diese ab, schreibt der Commit ein `PutManifest` ohne Chunk-Änderung. Der Applier setzt dann die ACL-Bits nach Nr. 3 neu.
+- **Verworfen.** (a) Position und Rechte ins Manifest, Reuse weiter über den Text-Hash (Vorschlag N-1): `chunk_index` gehört zur externen Identität `(doc_key, chunk_index)` und wird bei der Hydration ohne Manifest-Zugriff gebraucht; die Verlagerung kostet einen zweiten Lesezugriff je Treffer, ACL ins Manifest ist dagegen übernommen. (b) Reuse ganz streichen: gibt den Zweck aus `D-68` auf (kein HNSW-Neueinbau bei unverändertem Chunk). Bleibt Rückfallposition, falls `T-REUSE-2` nicht grün wird. (c) Bitmaps des alten Slots übernehmen: genau der Fehler.
+- **Gate.** `V0`: `T-REUSE-1` (HEAD-Analogon: gleicher Text, geänderte Metadaten; am HEAD gibt es weder `acl_labels` noch `chunk_index`, ✔ Code). `V2`/`V3`: `T-REUSE-2`, Property-Test gegen das `testkit`-Referenzmodell mit Reuse an/aus: gleiche Treffer, gleiche Packer-Ausgabe, gleiche ACL-Ergebnisse, jeder behaltene Slot byte-gleich.
+- **Normstellen.** `SPEC` §5.1 (Chunk-Identität, Datensatz), §6.9 (Ein Slot-Raum); `D-68`, `D-54`, `D-71`; Pakete `V0`, `V2`, `V3`, `F2.4`.
+
+### D-89 Dreiwertiges `CommitOutcome`; nach Eintritt in den Schreibpuffer nie `Rejected` (präzisiert `D-80`, `R-10`) ◆ ✔ Code
+- **Befund.** `ContextraError::DurabilityOutcomeUnknown` existiert (`crates/contextra-types/src/error.rs:425`). `crates/contextra-store/src/wal/io.rs:648-650` bildet einen abgerissenen Antwortkanal des Flushers auf `ContextraError::Storage("WAL flusher dropped")` ab, auch wenn der Frame bereits geschrieben und gesynct sein kann. `io.rs:711-712` („channel closed" vor Annahme) ist dagegen korrekt negativ. `lsm/ops/write.rs:561-568` (`append_failure`) reicht `Poisoned`/`DurabilityOutcomeUnknown` durch und verpackt alles andere als `Storage`. `wal/flusher.rs:489-493` verwirft einen Batch, wenn alle Aufrufer vor dem Schreiben abgebrochen haben.
+- **Entscheidung.**
+  1. Der WAL-Writer-Aktor beantwortet jede Anfrage mit genau einem `CommitOutcome`: `Committed(CommitSeq)` (Frame durable **und** publiziert, `visible_seq >= seq`), `Rejected(ContextraError)` (beweisbar nichts geschrieben: Validierung, FCW-Konflikt, `Overloaded`, `Poisoned` vor Annahme) oder `DurabilityOutcomeUnknown`.
+  2. Die Grenze ist der Eintritt der Anfrage in einen Schreibpuffer. Davor ist nur `Rejected` zulässig, danach nur `Committed` oder `DurabilityOutcomeUnknown`. Ein `Rejected` nach der Grenze ist ein Defekt.
+  3. Endet der Antwortkanal ohne Antwort, liefert die Aufruferseite `DurabilityOutcomeUnknown`, nie `Closed` oder `Storage`. Scheitert schon das Senden in den Eingangskanal, gilt `Rejected(Poisoned)`.
+  4. Bei Poison beantwortet der Aktor alle Anfragen im betroffenen Schreibpuffer mit `DurabilityOutcomeUnknown` und alle noch im Eingangskanal liegenden mit `Rejected(Poisoned)`.
+  5. Verwerfen bei abgebrochenem Aufrufer ist nur vor der Grenze erlaubt (wie heute `flusher.rs:489`). Danach laufen Schreiben, Anwenden und Publizieren weiter (`D-80`).
+  6. `Committed` erst nach Publikation. Scheitert `apply_batch` nach dem `fsync`, erhält die Anfrage `DurabilityOutcomeUnknown` (`D-90`).
+  7. Retry-Vertrag nach `DurabilityOutcomeUnknown`: Der Store wiederholt nichts (`R-10`). Der Aufrufer öffnet neu und liest das Manifest. `upsert` mit gleichem `content_hash` und Fingerprint ist ein No-op, `delete` ohne Manifest ebenfalls. Ein FCW-Konflikt mit gleichem `content_hash` gilt als erfolgreich committet.
+- **Verworfen.** Zweiwertig `Ok`/`Err`: vermischt „nichts geschehen" mit „unbekannt"; ein Retry ohne Idempotenz würde doppelt schreiben. Vierter Wert `DurableNotPublished`: Der Aufrufer behandelt ihn genauso wie `Unknown` (gleicher Retry-Vertrag), mehr API ohne Nutzen. Automatischer Retry im Store: verletzt `R-10`.
+- **Gate.** `V0`: `T-OUT-1` (Flusher endet nach `fsync`; Soll `DurabilityOutcomeUnknown`, am HEAD `Storage`). `V3`: `T-OUT-2`…`T-OUT-4`, Loom-Modell L2 um die Invariante „kein `Rejected` nach der Grenze" erweitert.
+- **Normstellen.** `SPEC` §6.3, §6.9 Schritt 2 und 4, `R-10`; `D-80`, `D-81`; Pakete `V0`, `V3`.
+
+### D-90 `apply_batch` ist total auf validierten Frames; Replay-Fehler fail-stop `WalApplyFailed`; Apply-Kosten vor dem Anhängen reservieren (präzisiert `D-80`, `D-86`, `D-55`) ◆ ✔ Code
+- **Befund.** `SPEC` §6.9: Bei `apply_batch`-Fehler vergiftet der Aktor das Handle, „beim nächsten Start stellt das Replay den konsistenten Zustand her". Das Replay ruft dasselbe deterministische `apply_batch` mit demselben Frame auf und scheitert genauso: Boot-Schleife oder stilles Überspringen (W-32). `SPEC` §6.5 (`apply_batch(&DurableBatch) -> Result<()>`) lässt offen, welche Fehler zulässig sind. Ein Allokationsfehler beendet einen Rust-Prozess (`handle_alloc_error`), ist also kein `Err`. Am HEAD lädt das Replay den ganzen WAL in die MemTable und meldet eine Budgetüberschreitung nur per `warn!` (`crates/contextra-store/src/lsm/recovery.rs:440-446`).
+- **Entscheidung.**
+  1. Der Aktor prüft vor dem Anhängen alles, woran die Anwendung scheitern könnte, gegen seinen eigenen Zustand: Slot-Dichte und `u32`-Grenze, Dimension, Existenz der Collection, Manifest-Version, Op-Größen. Ein Frame, der die Prüfung besteht, ist anwendbar.
+  2. Signatur `apply_batch(&DurableBatch) -> Result<(), ApplyInvariantViolation>`. Der Fehler meldet einen Defekt mit `seq` und Op-Index, keinen Betriebszustand.
+  3. Live: Fehler ⇒ Poison (`D-80`), Antwort `DurabilityOutcomeUnknown` (`D-89`).
+  4. Replay: Fehler ⇒ fail-stop `ContextraError::WalApplyFailed { seq }` (neue Variante am Ende, `R-6`) und `OpenReport`. Kein Überspringen, kein Kürzen. Auswege: ein korrigiertes Binary (das Replay ist deterministisch) oder ausdrücklich `contextra wal repair --truncate-from-seq <seq>`, das die Frames ab `seq` nach `wal.quarantine/` sichert (`D-91`) und den Verlust im Report ausweist.
+  5. Speicher (`D-55`): Der Aktor reserviert vor dem Anhängen eine obere Schranke der Apply-Kosten (MemTable-Bytes, neue `VisPage`s, Vektor-Tail, Text-RAM-Segment) im `BudgetLedger`. Reicht das Budget nicht, folgt `Rejected(Overloaded)`, und nichts wird geschrieben. Das Replay reserviert ebenso. Übersteigt die Summe das Budget, löst es einen Flush über die `FlushBarrier` aus, statt abzulehnen.
+  6. Ein Frame ist ≤ `MAX_WAL_ENTRY_SIZE`. Der Apply-Speicher je Frame ist ≤ `k` × Framegröße; `k` wird in `V3` mit einem zählenden Allokator gemessen (Messgate, kein gesetzter Wert).
+- **Verworfen.** Replay überspringt den Frame: stiller Verlust, bricht `I-WAL-1`. Apply-Fehler wie `Torn` behandeln: vermischt Fehlerklassen. `catch_unwind`: unter `panic = "abort"` wirkungslos (`D-82`). Fallible Allokation (`try_reserve`) überall: deckt nur einen Teil der Allokationen und ersetzt die Budgetbuchführung nicht.
+- **Gate.** `V0`: `T-APPLY-1` (Replay über Budget; am HEAD nur `warn!`). `V3`: `T-APPLY-2` (Test-Hook lässt `apply_batch` im Replay scheitern ⇒ `WalApplyFailed { seq }`, WAL-Bytes unverändert), Budget-Test (Batch über Budget ⇒ `Overloaded`, WAL unverändert), Replay-Flush-Test.
+- **Normstellen.** `SPEC` §6.5, §6.9 (Schritt 3, Absatz „Kompensation"), `R-6`, §9.1; `D-55`, `D-80`, `D-86`; Pakete `V0`, `V3`, `F3.6`.
+
+### D-91 Quarantäne ist eine Schicht der Löschkette; `WalTailPolicy` statt `RecoveryPolicy` (präzisiert `D-81` Nr. 4, `D-86` Nr. 4, `D-34`) ◆ ✔ Code
+- **Befund.** `D-81` legt beim `Ambiguous`-Tail Rohbytes in `wal.quarantine/` ab. Diese Kopie nennt weder G3 (`D-86` Nr. 4) noch die Löschkette, `T-DEL-1` kann also rot bleiben. Am HEAD gibt es dasselbe Problem schon für SSTables: `crates/contextra-store/src/lsm/recovery.rs:512-536` verschiebt unmanifestierte SSTables nach `quarantine/`. Kein Erasure-Pfad nennt dieses Verzeichnis (`rg quarantin crates/contextra-store/src/erasure crates/contextra-engine/src/erasure` findet nur den Job-Zustand `Quarantined`). Außerdem heißt die bestehende SSTable-Politik bereits `RecoveryPolicy::{Quarantine, Fail, Adopt}` (`crates/contextra-store/src/lsm/config.rs:71`), während `D-81` denselben Namen für den WAL-Tail vergibt (W-28).
+- **Entscheidung.**
+  1. `wal.quarantine/` und `quarantine/` sind Schichten der Löschkette. Ihr Inhalt ist nicht zuverlässig dekodierbar (defekte CRC bzw. AEAD), deshalb gibt es kein selektives Löschen.
+  2. Liegt in einem der Verzeichnisse eine Datei, bleibt jeder `erase`-Job vor `Sealed` im Zustand `Pending { blocker: Quarantine }`, sichtbar in `status` und `contextra doctor`.
+  3. Verworfen wird nur ausdrücklich (`contextra wal repair --discard-quarantine`: Unlink, `sync_dir`, Report) oder durch Ablauf von `quarantine_retention` (Default 7 Tage, gemessen über `Clock`, Unlink mit Report). Danach laufen blockierte Jobs weiter.
+  4. Die WAL-Tail-Politik heißt `WalTailPolicy::{Quarantine, Fail}` (Feld `LsmConfig::wal_tail_policy`). Die SSTable-`RecoveryPolicy` bleibt unverändert.
+- **Verworfen.** Quarantäne außerhalb der Löschkette (Vorschlag „Rohbytes behalten"): bricht `T-DEL-1`. Quarantäne verschlüsseln und Schlüssel verwerfen: Krypto-Shredding je Löscheinheit ist Nicht-Ziel (`SPEC` §1). Sofortiges Löschen der Quarantäne beim `erase`: zerstört ohne Rückfrage Beweisbytes für einen möglichen Verlust eines quittierten Frames (`D-96`). Automatische Frist ohne Default: lässt `erase` unbegrenzt blockieren.
+- **Gate.** `V0`: `T-QUAR-1` (SST mit Kanarienwort in `quarantine/`, `erase(…, Purged)` meldet am HEAD Erfolg). `V3`: derselbe Test für `wal.quarantine/`, Fristablauf über `MockClock`.
+- **Normstellen.** `SPEC` §5.3, §6.3 (`Ambiguous`), §9.4; `D-34`, `D-81`, `D-86`; Pakete `V0`, `V3`, `F1.2`.
+
+### D-92 Keine Formatmigration bis 1.0: Altbestand ⇒ `UnsupportedStoreVersion`, Neu-Einlesen (ersetzt `D-81` Nr. 5, präzisiert Regel 3 und `D-63`) ◆
+- **Befund.** `D-81` Nr. 5 verlangt `contextra migrate` mit Intent-Auflösung, Legacy-Replay `MFW2`/`3`/`4`, Fixtures und Crash-Tests je Schritt. Damit überlebt der Code, den `V3` löschen soll (Intent-Recovery, `WalHmac`, `wal/v4.rs`). Die Nutzerantwort vom 2026-12-08 lautet „Re-Ingest reicht". „Regel 3" (Formatmigration) stand in `AGENTS.md`. Die Datei gibt es nicht mehr (`CLAUDE.md`). Normativ ist Regel 3 nur noch über die Zitate in `SPEC` §5.1, §6.3, §6.8 und in `E-43`, `E-46`, `E-50` wirksam. `keys.hdr` (`D-63`) ist nicht implementiert (`CKH1` 0 Treffer, ✔ Code).
+- **Entscheidung.**
+  1. `ContextraError::UnsupportedStoreVersion { found: Box<str> }` ersetzt die geplante Variante `NeedsMigration` (nie im Code, daher keine Reihenfolgefrage in `R-6`).
+  2. Ab `V3` trägt das `MANIFEST` einen Format-Marker `store_format = 5`. `open()`: leeres Verzeichnis ⇒ anlegen. Marker = 5 ⇒ öffnen. Sonst (alter `MANIFEST`, WAL-Header `MFW2`/`3`/`4`, Keys `__tx_intent:*`, ungescopete `t:0:`-Keys, verschlüsselter Store ohne `keys.hdr`) ⇒ `UnsupportedStoreVersion`. Vor dieser Prüfung wird nichts geschrieben außer der Sperrdatei.
+  3. In `V3` entfallen ersatzlos: `contextra migrate`, Intent-Auflösung, Legacy-Replay `MFW2`/`3`/`4`, `WalHmac`, Migrations-Fixtures. Stattdessen gibt es Ablehnungs-Fixtures je abgelöstem Format.
+  4. Regel 3 gilt bis Freigabe 1.0 (`F4`) in dieser Form: Ein inkompatibler Formatwechsel ist zulässig, wenn `open()` den Altbestand typisiert ablehnt, dabei nichts verändert und ein Ablehnungs-Fixture existiert. Das gilt auch für Pilot-Bestände (`V4` ändert das Format nach dem Pilot). Ab 1.0 gilt die Migrationspflicht für jedes Format ab `store_format = 5`.
+  5. `D-63`: Der Migrationsabsatz entfällt. Ein verschlüsselter Store ohne `keys.hdr` ergibt `UnsupportedStoreVersion`. `F1.6` liefert die Schlüsselhülle ohne Migration.
+  6. `E-43` (SSTable-Reader V3/V4/V5) und `E-49` (`pending`-Dokumente im Altformat): Kompatibilitätspflicht entfällt bis 1.0. Bestehender Lesecode wird nicht vorsorglich angefasst, er entfällt beim nächsten Eingriff in das Modul.
+- **Verworfen.** Migration als isoliertes Legacy-Modul: kein Bestand rechtfertigt den Aufwand (Nutzerantwort). Automatische Neuanlage über einem Altbestand: stiller Datenverlust. Unbefristeter Verzicht auf Migration: nach 1.0 nicht vertretbar.
+- **Gate.** `V3`: Ablehnungs-Fixtures (`MFW3`- und `MFW4`-WAL, `__tx_intent:*`, Store ohne `keys.hdr`) ⇒ `UnsupportedStoreVersion`, Verzeichnis-Hash vor und nach `open()` bitgleich. `V3`-Build ohne `wal/v4.rs`, `WalHmac` und Intent-Recovery-Symbole.
+- **Normstellen.** `SPEC` §3.1 (`contextra-cli`, `contextra-crypto`), `R-6`, §5.1 (Migration), §6.3 (Legacy-Kompatibilität), §6.8 (Migration), §6.9 (Rückbau), §9.4, §10.3, §11 (`V3`, `F0.3`, `F1.6`, `F3.1`); `D-63`, `D-81`, `E-43`, `E-46`, `E-49`, `E-50`; Pakete `V3`, `F1.6`.
+
+### D-93 Gate „Kein stilles Verwerfen" (ergänzt `D-85` Nr. 3, `R-1`) ◆ ✔ Code ✔ Lauf
+- **Befund.** Das `-F`-Gate (`D-85` Nr. 3) erfasst Panics, nicht verschluckte Fehler. Probelauf am HEAD (✔ Lauf, siehe Evidenzbasis), Produktionscode ohne `contextra-testkit`: **192 Stellen** in `--lib --bins`, davon 81 `let_underscore_must_use`, 86 `Result::ok`, 25 `Result::unwrap_or_default`; `let_underscore_future` 0. `contextra-testkit` zusätzlich 69. Größte Einzeldatei: `crates/contextra-store/src/wal/flusher.rs` (20, überwiegend `let _ = ack.send(…)`). Beispiel `E3`: `crates/contextra-engine/src/transaction/db_transaction_commit.rs:325` `TenantId::try_new(1).unwrap_or_default()`. Am HEAD gibt es 17 `#[allow(clippy::disallowed_*)]` in 10 Dateien (u. a. Uhr-Implementierung). Unter `-F` sind sie unzulässig (`E0453`). Ein `-F` auf `disallowed_methods` ist daher ausgeschlossen.
+- **Entscheidung.**
+  1. Zweites Clippy-Gate auf dem Umfang des `-F`-Gates: `cargo clippy --workspace --lib --bins --locked -- -D clippy::let_underscore_must_use -D clippy::disallowed_methods -F clippy::let_underscore_future`. `let_underscore_future` hat keine legitime Ausnahme und wird darum verboten (`-F`).
+  2. `clippy.toml` erhält `disallowed-methods` für `core::result::Result::ok` und `core::result::Result::unwrap_or_default`.
+  3. Ausnahmen nur als `#[expect(<lint>, reason = "D-93/<kategorie>: <grund>")]`. `#[allow]` ist für diese drei Lints unzulässig. Geschlossene Kategorienliste: `receiver-gone` (Antwortkanal ohne Empfänger), `none-is-meaning` (`None`/Default ist die dokumentierte Bedeutung des Fehlers, z. B. Parse optionaler Felder), `best-effort-telemetry` (Metrik/Log), `port-impl` (Implementierung von `Clock`/`Rng`/`Env`), `v3-rueckbau` (Modul, das `V3` löscht).
+  4. `tests/arch` prüft Kategorie und Grund je `expect` sowie eine Obergrenze je Crate im Testquelltext, die nur sinken darf. Die Kategorie `v3-rueckbau` muss nach `V3` 0 sein.
+  5. Module, die `V3` löscht (`wal/flusher.rs`, `wal/hmac.rs`, `transaction/`, Observer, `seq_log`), werden nicht repariert, sondern mit `v3-rueckbau` markiert (Regel „Wurzel statt Symptom").
+  6. Aktiv ab `V0`, damit `V3`-Code von Beginn an unter dem Gate entsteht. Triage der 192 Stellen (beheben oder `expect` mit Kategorie) vor Beginn von `V3`.
+- **Verworfen.** `-F` für alle drei Lints: macht legitime Ausnahmen unmöglich und bricht die Uhr-Implementierung. Python-Scanner mit Baseline: von `D-85` abgeschafft, textbasiert blind. `clippy::map_err_ignore`: verwirft die Ursache, nicht den Fehler; der Fehler bleibt sichtbar, also kein „stilles" Verwerfen. Gate erst nach `V3`: neuer Code entstünde ungeprüft.
+- **Gate.** Gate grün nach Triage. Rot-Probe (`R-12`): ein `let _ = fallible()` in `contextra-engine` ⇒ rot. `tests/arch`-Rot-Probe: `expect` ohne Kategorie ⇒ rot.
+- **Normstellen.** `SPEC` `R-1`, §10.1; `D-85`; Pakete `V0`, `F1.1`.
+
+### D-94 `NEVER = u64::MAX` bleibt privat; Seq-Gate über Typ und Datei-Allowlist (präzisiert `D-66` Gate, `D-79` Nr. 4) ◆ ✔ Code
+- **Befund.** `D-66` nennt als Gate „kein `u64::MAX` im Query-Pfad (Arch-Gate)". `tests/arch` enthält keine solche Prüfung (`rg 'u64::MAX' tests/arch` 0 Treffer), das Gate existiert also nicht. `D-79` Nr. 4 verlangt `NEVER = u64::MAX` in der `VisTable` (W-30). Im Repo stehen 288 Roh-Treffer `u64::MAX` in 92 Dateien, überwiegend ohne Sequenzbezug; ein Literal-Verbot überall ist deshalb nicht prüfbar. Heutige Sequenz-Missbräuche: `crates/contextra-engine/src/collection/crud/insert.rs:349,353` (`get_at_seq_tracked(…, u64::MAX)`), `crates/contextra-engine/src/export.rs:151` (`TxId::new(u64::MAX)`), `crates/contextra-engine/src/collection/query_builder/builder_exec.rs:177` (`unwrap_or(TxId::new(u64::MAX))`, in der Vorlage zu N-7 nicht genannt).
+- **Entscheidung.**
+  1. Primär über den Typ: Lese-APIs nehmen nur `CommitSeq` bzw. `&QueryScope`. `CommitSeq` hat kein `MAX`, kein `From<u64>`, nur `from_wire` (`D-79` Nr. 2). `ret_seq`/`ins_seq` liefern `Option<CommitSeq>`; `NEVER` ist ein privates `const` in `vis_table.rs` und verlässt die Datei nie.
+  2. `tests/arch`, Teil 1: `CommitSeq::from_wire` nur in den Dekodier-Modulen von WAL und Manifest sowie in `vis_table.rs` (Datei-Allowlist).
+  3. `tests/arch`, Teil 2: In jeder Produktionsdatei, die `CommitSeq`, `QueryScope` oder `TxId` verwendet, ist das Token `u64::MAX` verboten. Ausnahme ist genau `vis_table.rs` mit genau einem Vorkommen (`const NEVER`).
+- **Verworfen.** Literal-Verbot nur außerhalb `vis_table.rs` für den ganzen Workspace (Vorschlag N-7): 288 Treffer, überwiegend legitim (Sättigungsgrenzen, Tests), erzwingt eine lange Allowlist ohne Aussage. `NEVER = 0` mit invertierter Logik: verworfen in `D-79` (Init mit `0` macht ungeschriebene Slots sichtbar). `Option<u64>` je Eintrag in der Tabelle: verdoppelt den Speicher je Slot.
+- **Gate.** `V0`: Teil 2 als Rot-Test, der die drei Fundstellen oben meldet. `V1`: Teil 1 und 2 grün.
+- **Normstellen.** `SPEC` §1 P3 (Klammer), §6.9, §10.1; `D-66`, `D-79`; Pakete `V0`, `V1`, `V2`.
+
+### D-95 Automatische `compact()`-Auslösung über `retired_ratio` mit Drossel; Wert per Messung (ergänzt `D-86` Nr. 2, `D-55`) ◆
+- **Befund.** `D-86` definiert, *wie* `compact()` läuft, nicht *wann*. Retirte Slots bleiben bis dahin im HNSW, im Flat-Tail und in den Segmenten. Das kostet Suchzeit, Speicher und Recall (`D-43`-Gate „nach 50 % Löschung"). Ein Wert für die Schwelle ist nicht gemessen.
+- **Entscheidung (Mechanismus, kein Wert).**
+  1. Je Collection-Generation führt der Applier `retired_slots` und `total_slots` (Zähler im `apply_batch`, `O(1)`).
+  2. Auslösung: `retired_slots / total_slots ≥ compact_retired_ratio` **und** `retired_slots ≥ compact_min_retired` **und** kein `compact()` derselben Collection aktiv. Prüfung nach jedem Apply, Start als Hintergrundjob.
+  3. Phase A läuft unter der Compaction-Drossel (`D-55`, ≤ 1 MiB je Schritt mit Abbruchpunkten). Phase B (`CompactCutover`) bleibt kurz (`D-86`).
+  4. Startwerte `compact_retired_ratio = 0,3`, `compact_min_retired = 4 096` sind Hypothesen. Den Wert legt die Messung in `F3.4` fest: Raster {0,1; 0,2; 0,3; 0,5}. Kriterien: Recall@10 ≥ 0,93 geclustert, Snapshot-Suche ≤ 1,2× frisch, Query-p99 während Compaction ≤ 2× Leerlauf, kleinste Schreibverstärkung unter diesen Nebenbedingungen.
+  5. `erase` (G3) und ein expliziter Aufruf lösen unabhängig von der Schwelle aus.
+- **Verworfen.** Nur manuell: Retires wachsen unbegrenzt. Zeitgesteuert: unabhängig von der Last. Wert jetzt festlegen: Entscheidung gegen Messbares (Regel 2).
+- **Gate.** `F3.4`: Messreihe nach `D-38` auf R1. `D-43`-Recall-Gate wird mit abgeschalteter Auslösung gemessen, damit es den HNSW und nicht die Kompaktierung prüft. `F3.6`: Query-p99-Gate unter Compaction.
+- **Normstellen.** `SPEC` §5.4, §9.1, §10.2; `D-43`, `D-55`, `D-86`; Pakete `V4`, `F3.4`, `F3.6`.
+
+### D-96 Wortlaut P3: „Kein stiller Verlust" mit benannter Garantiegrenze (korrigiert `SPEC` §1 P3 gegen `D-81`) ◆
+- **Befund.** `SPEC` §1 P3 sagt „Kein Verlust bestätigter Commits". `D-81` lässt im Fall `Ambiguous` (letzter Frame, volle Länge, `end == !len`, CRC/AEAD defekt) eine Kürzung zu, und im Modus `Buffered` gilt `RecoveredWithLoss` (W-29). Im Modus `Synced` kann ein quittierter Frame nur durch Medienfehler am letzten Frame betroffen sein, denn ein quittierter Frame ist vollständig gesynct.
+- **Entscheidung.** Wortlaut von P3 (Satz 1): „Kein stiller Verlust. Im Modus `Synced` bleibt jeder quittierte Commit erhalten. Einzige Ausnahme: Der letzte Frame eines Segments ist `Ambiguous`, also physisch nicht von einem nicht quittierten Teilschreiben zu unterscheiden. Dann sichert `open()` die Rohbytes (`WalTailPolicy::Quarantine`, Default) und meldet den Verlust in `OpenReport.wal_tail_loss`, oder es bricht ab (`WalTailPolicy::Fail`). Im Modus `Buffered` dürfen quittierte Commits seit dem letzten `fsync` fehlen; `open()` meldet `RecoveredWithLoss`. `MemoryOnly` sagt keine Dauerhaftigkeit zu."
+- **Verworfen.** Wortlaut ohne `Buffered`/`MemoryOnly` (Vorschlag N-9): lässt zwei Modi mit eigener Grenze unbenannt. Alten Wortlaut behalten: Zusage, die der Code nicht hält.
+- **Gate.** Kein neues; `D-81`-Fault-Tests (`Torn`/`Ambiguous`/`Corrupt`) belegen die Grenze, `T-QUAR-1` die Löschbarkeit der gesicherten Bytes.
+- **Normstellen.** `SPEC` §1 P3, §6.3; `D-81`, `D-91`; Paket `V3`.
+
+### D-97 FCW-Reichweite: Katalog und Fingerprint im Aktor, `PA-25`-Inventar, `D-83` unter Vorbehalt (präzisiert `D-83`, `D-79` Nr. 1) ◆ ✔ Code
+- **Befund.** Die FCW aus `D-83` deckt nur `PutManifest.expected_version`. Nicht abgedeckt sind `KvPut`/`KvDelete`, die `CollectionId`-Vergabe im Katalog, der Ingest-Fortschritt, der Fingerprint und dokumentübergreifende Relationen (`SUPERSEDES`, `E-53`). `D-83` wurde entschieden, bevor der `PA-24`-Test lief. Am HEAD schützt den Fingerprint nur ein prozesslokaler Lock-Shard je `Collection`-Objekt (`crates/contextra-engine/src/collection/fingerprint.rs:60-66`).
+- **Entscheidung.**
+  1. Der Aktor besitzt neben `next_commit_seq`, `next_slot` und der Manifest-Versionstabelle (`D-80`) auch den **Katalog** (`CollectionName → CollectionId` je `TenantId`) und den **Fingerprint je Collection**. Anlegen einer Collection und erstmaliges Binden des Fingerprints sind typisierte Anfragen an den Aktor. Er prüft gegen seinen Zustand, vergibt die `CollectionId` und schreibt das Ergebnis als `KvPut` in denselben Frame. Das `MFW5`-Op-Set bleibt unverändert, das Replay wendet nur `KvPut` an, und der Aktor baut seinen Zustand beim Öffnen aus dem Store auf.
+  2. `KvPut`/`KvDelete` bleiben blinde Schreibzugriffe ohne Bedingung. Wer liest und abhängig davon schreibt, braucht eine Klasse aus `PA-25`.
+  3. `PA-25` (in `V0`): Inventar aller Read-Modify-Write-Pfade mit Klasse (a) Aktor-Zustand, (b) FCW, (c) ein Schreiber per Konstruktion, (d) kommutativ/idempotent. Ein Pfad ohne Klasse ist ein roter Befund.
+  4. Der `PA-24`-Nachweis wird um einen dokumentübergreifenden Fall erweitert (`T-RMW-1` c): `upsert(A, supersedes B)` parallel zu `upsert(B')` und `delete(B)`. Soll: Endzustand gleich einer seriellen Reihenfolge nach `E-53` (Relation auf `doc_key`-Ebene).
+  5. `D-83` (SSI-Rückbau in `V3`) gilt unter dem Vorbehalt, dass `PA-24` (erweitert) und `PA-25` keinen Pfad ergeben, der weder (a) bis (d) erfüllt. Ergibt sich ein solcher Pfad, wird vor dem SSI-Rückbau neu entschieden.
+- **Verworfen.** Bedingte `KvPut` (`expect: Absent | Hash`) für beliebige Schlüssel: Der Aktor müsste beliebige Schlüssel inklusive noch nicht angewendeter Frames kennen (Overlay über den LSM). Das ist ein zweiter Konfliktprüfer, also SSI unter anderem Namen. SSI behalten: widerspricht `D-83` ohne Befund.
+- **Gate.** `V0`: `T-RMW-1` (a) bis (c), `PA-25`-Liste vollständig. `V3`: Konflikttest Katalog/Fingerprint gegen den Aktor.
+- **Normstellen.** `SPEC` §5.1, §6.6, §6.9 Schritt 2; `D-79`, `D-80`, `D-83`, `E-53`; Pakete `V0`, `V3`.
+
+### `V0`-Testspezifikation Rev. 11 (rote Tests)
+
+Regel aus `D-87`/`SPEC` §11: Jeder Test ist am HEAD rot aus dem benannten Grund oder wird begründet widerlegt. Kein Test darf an einem fehlenden Symbol scheitern (Compile-Fehler ist kein „richtiger Grund"). Tests gegen Ziel-APIs aus Phase V entstehen deshalb als HEAD-Analogon; die Ziel-Fassung folgt im Paket.
+
+| ID | Entscheidung | Ort | Ablauf | Soll | Rot am HEAD, weil |
+|
+
+---
+
+## 1i. Rev. 12 — Konzeptabgleich: Löschnachweis, Löschkosten, Statistik, Garantiegrenze (`D-98` … `D-103`, Erratum `E-57`)
+
+**Evidenzbasis.** HEAD `d73cbe0c87e6cfa14023294341dafaf13a5a291d`, ✔ Code (statisch gelesen), kein Lauf. Befunde: `docs/fehlerinventar.md` `KA-01`…`KA-05`. **Quelle der Mechanismen:** gezielter Abgleich mit `docs/concepts/SPEC(20).md` (contextra-storage R9.1) und `docs/concepts/ACTA-SPEC-FINAL.md` (Acta 2.0). Übernommen werden nur einzelne Mechanismen, die in den Ein-Prozess-Kern nach Phase V passen. Nicht übernommen und weiter verworfen (`D-46`, `D-61`, `D-64`): Cluster als Lösch- und Schlüsseldomäne, Schlüssel je Löscheinheit, `KeyProvider`/KMS, Tomb-Epochen, Rollback-Anker, Change-Feeds mit Index-Watermarks, K/P-Ebenen, Branches, unabhängiger Prüfer, Festkomma-Ranking, Mehrbetroffenen-Workflow. **Freigabe:** Der Nutzer hat am 2026-12-08 die endgültige Entscheidung und den SPEC-Diff angeordnet (MSA v4.4).
+
+**Bewertete und nicht übernommene Einzelideen** (damit die Frage nicht erneut aufkommt):
+
+| Idee (Quelle) | Urteil | Grund |
+| --- | --- | --- |
+| Positionsunabhängige AAD für Rohkopie bei Compaction (SPEC(20) §5.2) | verworfen | `compact()` nummeriert Slots dicht neu (`D-86`); Schlüssel `r:{slot}` und Segmentinhalte ändern sich, eine Rohkopie ist nie möglich. SSTs leiten den Schlüssel je Datei ab (`sstable/builder.rs:271`). |
+| Begrenzte Pipeline-Credits (SPEC(20) §6.1) | schon erfüllt | gebundener Kanal Aktor → Applier und Apply-Reservierung (`D-55`, `D-90`) |
+| Idempotenz-Token (SPEC(20) §6.5) | nicht nötig | `upsert` mit gleichem Inhalt ist ein No-op (`D-88`); nach `DurabilityOutcomeUnknown` wiederholt der Aufrufer per `upsert` (`SPEC` §6.9 Schritt 2) |
+| Epochenprüfung während der Generierung, Belegpflicht, Enthaltung (Acta §9.5, §9.6) | nicht anwendbar | Contextra erzeugt keine Antworten (`D-46`) |
+| Zufällige Blockgrenzen im Kontext-Packer (Acta §9.4) | übernommen als Teil von `D-52` (Erratum `E-57`) | wenige Zeilen über den `Rng`-Port |
+| Host-Diagnose Swap/Core-Dumps (SPEC(20) HostProbe, Acta §13.1) | übernommen in `contextra doctor` (Erratum `E-57`) | nur Diagnose, nie Startsperre |
+| Linux-Sandbox für `ingest-worker` (Acta §13.2) | übernommen als Zusatzschicht in `F2.1` (Erratum `E-57`) | `landlock`/`seccompiler` mit sicherer API, kein neues `unsafe` |
+| Typzwang für Geheimnisse (Acta G-CRY) | übernommen in `tests/arch` (Erratum `E-57`) | `KeyManager` schwärzt `Debug` bereits; `Clone`, `Default`, `Serialize` werden verboten |
+| `Derived<T>` mit Herkunft (Acta §5.2) | nicht nötig | `ChunkSlot` + `VisTable` sind die Herkunft; jeder Indexeintrag hängt an einem Slot |
+
+### D-98 `erase` bei vollem Datenträger: Neuschreib-Reserve, HNSW wird verworfen statt neu geschrieben (ergänzt `R-10`, `D-34`, `D-55`, `D-86`) ◆ ✔ Code
+- **Befund (`KA-03`).** `R-10` sagt zu: Bei ENOSPC laufen Reads weiter und `erase` bleibt möglich. G3 schreibt aber SSTables, Vektor- und Textsegmente und den HNSW-Snapshot neu (`SPEC` §5.3) und braucht freien Platz, genau wenn keiner da ist. Am HEAD wird `ReadOnlyDegraded` nirgends erzeugt (`crates/contextra-types/src/error.rs:507` nur Definition); `StorageFull` endet in `IoFault::NoSpace` (`crates/contextra-store/src/io_seam/append_file.rs:67`). Ein voller Datenträger ist zugleich ein typischer Anlass, Daten zu löschen.
+- **Entscheidung.**
+  1. Das Datenverzeichnis enthält die Datei `RESERVE` mit `erase_reserve_bytes`. `open()` legt sie an oder ergänzt sie durch Schreiben echter Nullbytes (kein `set_len`, keine Sparse-Datei, kein `fallocate`, also kein neues `unsafe`), danach `sync_all` + `sync_dir`. Gelingt das beim Öffnen nicht, startet der Store trotzdem; `Health.erase_reserve = Missing` und `contextra doctor` melden es.
+  2. `erase_reserve_bytes = 2 × max_rewrite_file_bytes`, Default 128 MiB bei `max_rewrite_file_bytes` = 64 MiB. Jede Datei, die G3 neu schreiben muss, ist höchstens `max_rewrite_file_bytes` groß: die SST-Zielgröße ist darauf begrenzt, Vektor- und Textsegmente werden ab `V4` in Teildateien je zusammenhängendem Slot-Bereich geschnitten (ein Slot liegt in genau einer Teildatei, alle Teile stehen im selben Manifest-Eintrag, `D-69`).
+  3. Der HNSW-Snapshot wird bei G3 **nicht** neu geschrieben, sondern verworfen (Manifest-Eintrag ohne Snapshot, `covered = 0`). Die Suche antwortet bis zum Hintergrundaufbau flach (`SPEC` §6.7, `D-70`). Damit braucht der größte abgeleitete Datenbestand keine Reserve, und G3 wird schneller.
+  4. Bei ENOSPC in Flush, Compaction oder WAL-Anhang geht die Engine in `ReadOnlyDegraded` (`R-10`): Writes erhalten den Fehler, Reads laufen, `erase` nimmt G1 sofort an. Nur der `erasure_worker` nutzt die Reserve: Er kürzt `RESERVE` um die Größe der nächsten Ersatzdatei, schreibt sie (Temp → `sync_all` → `rename` → `sync_dir`), entfernt die alte Datei nach Drop des letzten Halters und füllt `RESERVE` vor dem nächsten Neuschreiben wieder auf. Je Zeitpunkt läuft genau ein solches Neuschreiben.
+  5. G1 hängt nie an der Reserve. Reicht sie nicht oder fehlt sie, bleibt der Job vor `Sealed` in `Pending { blocker: NoSpace }` (in `status` und `contextra doctor` sichtbar), nie fälschlich `Sealed`.
+  6. Copy-on-Write-Dateisysteme (btrfs, ZFS, APFS, ReFS) garantieren durch vorab geschriebene Bytes keinen Platz. Dort meldet `Health.erase_reserve = Unproven`; die Zusage aus `R-10` gilt nur auf ext4, XFS und NTFS.
+  7. `ReadOnlyDegraded` endet, wenn freier Platz ≥ `erase_reserve_bytes` + MemTable-Anteil des Budgets (`D-55`) ist; Prüfung alle 5 s über `Clock` und `Vfs`-Freiplatzabfrage.
+- **Verworfen.** Keine Reserve: `erase` scheitert genau bei vollem Datenträger. `fallocate` in `contextra-sys`: neues `unsafe` für eine einmalige Ersparnis. Reserve proportional zur Storegröße: widerspricht dem Referenzgerät (§1). Getrennte Notfall-Pools je Dateiart (SPEC(20) §6.6): für einen Prozess mit genau einem Löschpfad unnötig. HNSW-Snapshot mitreservieren: der Snapshot ist ableitbar, Verwerfen ist billiger und sicherer.
+- **Gate.** `F1.4`: `FaultVfs` meldet ab einem Füllstand ENOSPC; danach `erase(Document, Purged)` ⇒ `ErasureState::Sealed`, Kanarienbytes in keiner aktiven Datei, Writes ⇒ `ReadOnlyDegraded`, Suche antwortet (flach). Rot-Probe (`R-12`): Reserve abgeschaltet ⇒ derselbe Test endet in `Pending { blocker: NoSpace }` statt `Sealed`. Crash-Matrix: Absturz zwischen Kürzen der Reserve und `rename` ⇒ `open()` stellt `RESERVE` wieder her, keine Datei verloren.
+- **Normstellen.** `SPEC` `R-6`, `R-10`, §5.3, §6.7, §9.1, §9.3, §9.4, §10.3, §11 (`F1.4`, `V4`); `D-34`, `D-55`, `D-69`, `D-70`, `D-86`. Konzeptquelle: SPEC(20) §6.6.
+
+### D-99 Löschkosten bündeln: gesperrte Slots beim Flush auslassen, ein Neuschreiben je Datei und Fenster, Compaction-Huckepack (ergänzt `D-34`, `D-86`, `D-95`) ◆ ✔ Code
+- **Befund.** G3 erzwingt je `erase` Flush, WAL-Rotation und das Neuschreiben jeder betroffenen Datei (`SPEC` §5.3). Viele Einzellöschungen schreiben dieselben Dateien mehrfach neu. Der Lösch-Treiber bündelt heute nur nach Fälligkeit (`crates/contextra-engine/src/erasure/driver.rs:476-481`), nicht nach Datei. Ein Dokument, das noch nur in MemTable und WAL liegt, wird beim erzwungenen Flush zuerst in Segmente geschrieben und danach wieder herausgeschrieben.
+- **Entscheidung.**
+  1. **Flush lässt gesperrte Slots aus.** Ist ein Slot beim Flush durch einen offenen `erase`-Job G1-gesperrt, schreibt der verschmolzene Flush (`D-69`) für ihn keine Nutzbytes: kein `r:{slot}`, kein Vektor (`has_vector = false`), keine Postings, Länge 0. Der `VisTable`-Eintrag bleibt. Das gilt nur für `erase`, nicht für `delete`, weil ein Retire für ältere Snapshots lesbar bleiben muss; G1 überstimmt Snapshots ohnehin (§5.3).
+  2. **Planung je Datei.** Jeder G3-Job führt die Menge betroffener Dateien. Der Planer vereinigt alle offenen Jobs je Datei; eine Datei wird je `erase_rewrite_window` höchstens einmal neu geschrieben und erfüllt dabei alle offenen Jobs dieser Datei. Das Fenster beginnt mit dem ersten offenen Job einer Datei. Default 5 s (Startwert ohne Messung, Messung in `F3.6`). `EraseOptions.urgent = true` schreibt sofort.
+  3. **Huckepack.** Schreibt eine LSM-Compaction oder Phase A von `compact()` (`D-86`) eine Datei mit offenen G3-Jobs ohnehin neu, lässt sie die gesperrten Schlüssel bzw. Slots weg und meldet die Datei für diese Jobs als erledigt.
+  4. **WAL.** Die WAL-Rotation aus G3 erfolgt einmal je Fenster für alle offenen Jobs, nicht je Job.
+  5. Unverändert: `Sealed` erst, wenn alle betroffenen Dateien ersetzt und entfernt sind und die Scanner nach `D-102` keinen Rest melden; Windows-Regel aus §9.3.
+- **Verworfen.** `purge_deadline` als Pflichtparameter je Auftrag (SPEC(20) §9.5): zu schwer für die Zielgruppe (`D-46`). Packgruppen nach Fälligkeit: setzen Cluster als Löscheinheit voraus (`D-64`). Neuschreiben je Job: Schreibverstärkung ohne Nutzen, G1 wirkt bereits. Fenster 60 s: verlängert `AwaitLevel::Purged` spürbar, ohne gemessenen Gewinn.
+- **Gate.** 100 Einzel-`erase` innerhalb eines Fensters ⇒ jede betroffene Datei genau einmal neu geschrieben (Zähler je Datei), alle Jobs `Sealed`. `erase` eines nur in MemTable/WAL liegenden Dokuments ⇒ 0 Segment-Neuschreibvorgänge. Rot-Probe: Bündelung abgeschaltet ⇒ Zählertest rot. `F3.6`: Query-p99 während eines Lösch-Schwalls ≤ 2× Leerlauf; Messung legt `erase_rewrite_window` fest.
+- **Normstellen.** `SPEC` §5.3, §6.9 (Eine Persistenzeinheit), §9.1, §11 (`F1.2`, `V4`, `F3.6`); `D-34`, `D-69`, `D-86`, `D-95`. Konzeptquelle: SPEC(20) §6.4, §9.5 (K-36).
+
+### D-100 BM25-Statistik über `QueryScope.allowed` statt global je Collection (ersetzt die Grenze in `D-54`, präzisiert `R-02`) ◆ ✔ Code
+- **Befund.** `SPEC` §8.4/§8.5 und `D-54` berechneten `idf` und `avgdl` je Collection global und dokumentierten als Grenze, dass Rangwerte von nicht zugänglichen Dokumenten beeinflusst werden (Seitenkanal auf Existenz und Häufigkeit von Begriffen in gesperrten Dokumenten). Zusätzlich zählen bis zum nächsten `compact()` retirte, ersetzte und gelöschte Slots mit und verzerren die Rangfolge. Am HEAD liegen `N`/`avgdl` global im Textindex (`crates/contextra-text/src/memory_index.rs:73,314`).
+- **Entscheidung.**
+  1. Die BM25-Statistik einer Anfrage wird über `allowed` des `QueryScope` (`D-71`) gebildet: `N = |allowed|`, `df(t) = |postings(t) ∩ allowed|`, `avgdl = Σ len(s) / N` über `s ∈ allowed`. `allowed` enthält bereits Sichtbarkeit unter `seq`, Zugriffsfilter, offene Löschjobs, Taint und Ersetzung; das beseitigt Seitenkanal und Verzerrung in einem Schritt.
+  2. Textsegmente führen je Slot die Feldlänge (`D-69`) und je Term die Postings so, dass `|postings(t) ∩ allowed|` als Roaring-Schnittmengen-Kardinalität ohne Materialisierung berechnet wird.
+  3. Schnellpfad: Ist `allowed` gleich der Menge aller unter `seq` sichtbaren Slots (keine Labels im Principal wirksam, keine offenen Löschjobs, kein Taint-Ausschluss), nutzt die Anfrage `N` und `Σ len`, die der Applier je Collection-Generation inkrementell führt. Sonst Cache für `N` und `Σ len` je `(Hash der Principal-Labels, exclude_tainted, GenerationId, visible_seq)` als SIEVE mit Byte-Budget (`D-55`). `df` wird je Anfrageterm berechnet.
+  4. Gleiche Anfrage und gleicher `QueryScope` ergeben dieselbe Statistik und Rangfolge.
+  5. Bleibende Grenze: Die Laufzeit hängt von `|allowed|` ab, also nur von der zugänglichen Menge. Das Vektorsignal hat keine Korpusstatistik.
+- **Verworfen.** Globale Statistik: Seitenkanal und Verzerrung. Vorberechnete Statistik je Label-Kombination: wächst exponentiell. Festkomma-BM25 (Acta §9.2): plattformübergreifender Bit-Determinismus ist kein Produktziel.
+- **Gate.** Property-Test: Zwei Korpora, die sich nur in für Principal `P` unzugänglichen Dokumenten unterscheiden, liefern für `P` bitgleiche BM25-Scores und Rangfolgen. Rot-Probe: globale Statistik ⇒ Test rot. Hybrid-Gate `D-44` gilt unverändert auch mit Labels; Messung mit 1, 8 und 32 Labels.
+- **Normstellen.** `SPEC` §8.4, §8.5, §10.2, §11 (`F2.4`, `F3.5`); `D-54`, `D-69`, `D-71`. Konzeptquelle: Acta §9.2, §9.4.
+
+### D-101 Garantiegrenze der Löschung als Normtext `SPEC` §5.5, Sprachgate, Stufe in jeder Löschmeldung (ersetzt alle Verweise auf „`AGENTS.md` Regel 8“) ◆ ✔ Code
+- **Befund (`KA-04`).** `SPEC` §1 P4, §8.5, §8.10 Nr. 7 und dieses Register (`D-01`, `D-34`, `D-42`, `D-64`) verwiesen für die Garantiegrenze auf „`AGENTS.md` Regel 8“. Die Datei gibt es nicht mehr; der Text wird nach Projektregel nicht aus der Git-Historie geholt. Bekannt ist aus dem Register nur der Kern „`purged` = aus allen aktiven Contextra-Dateien entfernt“. Kein Gate verhindert Überversprechen in README, MCP-, CLI- und Fehlertexten.
+- **Entscheidung.**
+  1. `SPEC` §5.5 „Garantiegrenze der Löschung“ ist die einzige Fassung (Wortlaut dort). Alle Verweise auf „`AGENTS.md` Regel 8“ zeigen auf §5.5.
+  2. Neues CI-Gate `tools/check_wording.py` mit `--self-test` (Muster wie `tools/erasure_gates.py`), nur Linux. Geprüft werden `README*`, `docs/SPEC.md`, `crates/*/README.md`, `crates/*/API.md` und String-Literale in `crates/contextra-cli`, `crates/contextra-mcp`, `crates/contextra-gui` und `crates/contextra-types/src/error*.rs`. Nicht geprüft: dieses Register, `docs/fehlerinventar.md`, `docs/concepts/`, Tests. Die verbotene Liste steht nur im Werkzeug. Startliste (Groß-/Kleinschreibung ignoriert): „DSGVO-konform“, „DSGVO-zertifiziert“, „rechtssicher“, „revisionssicher“, „garantiert gelöscht“, „unwiederbringlich“, „vollständig gelöscht“, „100 % gelöscht“, „löscht aus allen Backups“, „GDPR compliant“, „GDPR-compliant“, „permanently deleted“, „guaranteed deletion“, „unrecoverable“. Die Liste darf nur wachsen.
+  3. Antworten von `contextra_delete`, `contextra_erase`, `contextra_erase_status` und den CLI-Befehlen `delete`/`erase` tragen das Feld `stage ∈ {retired, gated, purging, purged}` und nennen eine Löschung nur zusammen mit diesem Feld.
+- **Verworfen.** `AGENTS.md` aus der Git-Historie wiederherstellen: verboten (`CLAUDE.md`). Verweise belassen: Norm ohne Text. Wortfilter über den ganzen Quelltext inklusive Tests: Tests zitieren die Liste legitimerweise.
+- **Gate.** `F0.5`: Gate in CI, Rot-Probe (`R-12`) „DSGVO-konform“ in `README.md` ⇒ rot. `F1.2`: Golden-Test über die drei MCP-Antworten, Rot-Probe „deleted“ ohne `stage` ⇒ rot.
+- **Normstellen.** `SPEC` §1 P4, §5.5 (neu), §8.5, §8.10 Nr. 7, §10.1, §11 (`F0.5`, `F1.2`); `D-01`, `D-34`, `D-42`, `D-64`. Konzeptquelle: Acta §1.6, §8.7.
+
+### D-102 Löschnachweis nur mit echter Positivkontrolle, vollständiger Aufzählung und ausgewiesener Messart je Schicht (präzisiert `D-34`, `D-91`) ◆ ✔ Code
+- **Befund (`KA-01`, `KA-02`).** Der Scanner-Vertrag lehnt einen Nachweis mit `control_matches == 0` ab (`crates/contextra-ports/src/scanner/session.rs:53-61`). `KernelStoreScanner` ruft `record_control_match()` aber unbedingt vor dem Scan auf und nimmt Kanarien-Schlüssel von der Treffersuche aus (`crates/contextra-store/src/erasure/purge_lsm.rs:783-807`). Der HNSW-Scanner zählt die Kontrolle, sobald der Kanarien-Index Knoten hat (`crates/contextra-vector/src/compat/scanner.rs:57-72`). Ein blinder Scanner erzeugt damit einen gültigen Nachweis. Memtable- und SST-Scan vergleichen nur Schlüssel; für Textsegmente, Checkpoints und `quarantine/` gibt es keine `WitnessLayer` (`crates/contextra-ports/src/scanner/layer.rs:12-27`).
+- **Entscheidung.**
+  1. **Positivkontrolle.** `record_control_match()` darf nur aufgerufen werden, wenn **dieselbe** Prüfroutine, die die echten Einheiten prüft, auf einer synthetischen Kontrolleinheit einen Treffer meldet. Die Kontrolleinheit wird mit dem Produktions-Encoder der Schicht erzeugt (SST-Builder, Segment-Writer, `MFW5`-Encoder, HNSW-Insert) und enthält ein Kanarienziel, das in den Scope der Prüfung aufgenommen wird. Findet die Routine es nicht, ist der Nachweis ungültig und der Job bleibt vor `Sealed`. Kanarienschlüssel werden nie aus der Treffersuche ausgenommen.
+  2. **Vollständigkeit.** Jeder Scanner zählt die geprüften Dateien und vergleicht sie mit der Aufzählung aus dem Manifest bzw. Verzeichnis seiner Schicht. Abweichung ⇒ Nachweis ungültig.
+  3. **Schichten.** `WitnessLayer` erhält `TextSegments`, `VectorSegments`, `Checkpoints` und `Quarantine` (`D-91`); `HnswIndex` prüft den Snapshot auf Platte. Für jede Schicht der Löschkette aus §5.3 gibt es genau einen Scanner.
+  4. **Messart.** Jeder Nachweis trägt `MeasureKind ∈ {Complete, Sample { n, total }, Declared, NotMeasured}`. Schlüssel- und Slot-Prüfung aller aktiven Dateien sind `Complete` und Pflicht für `Sealed`. Eine Inhaltsprüfung (Bytefenster aus den Zieldatensätzen, vor G3 im Job abgeleitet, keyed BLAKE3 mit Job-Zufallsschlüssel, nur im RAM) ist `Sample`. Dateisystem-Journal, Flash-Reste, Swap und externe Kopien sind `Declared` (§5.5). `contextra_erase_status` gibt die Messart je Schicht aus.
+  5. **Rot-Probe je Scanner.** Für jeden Scanner gibt es einen Test, der die Prüfroutine absichtlich blind macht (meldet nie einen Treffer); der Nachweis muss dann ungültig sein.
+- **Verworfen.** Kanarien-Dokument bei jedem `erase` in den echten Store schreiben (Acta §8.5): ein Schreibvorgang je Löschung, belastet den Store und den Nachweis selbst. Inhaltsscan aller Dateien als Pflicht: Kosten proportional zum Store; als Stichprobe ausreichend, weil Schlüssel und Slots vollständig geprüft werden. Attrappe behalten: Scheinnachweis.
+- **Gate.** `V0`: Rot-Test `T-SCAN-1` (Scanner mit blinder Routine liefert am HEAD einen gültigen Nachweis). `F1.2`: `T-SCAN-1` grün, Rot-Probe je Scanner, Vollständigkeitsabweichung ⇒ ungültig. `V4`: Scanner für Vektor- und Textsegmente.
+- **Normstellen.** `SPEC` §5.3, §5.5, §10.3, §11 (`V0`, `F1.2`, `V4`); `D-34`, `D-91`. Konzeptquelle: Acta §8.5, §16.4; SPEC(20) §13.2.1.
+
+### D-103 Frist für Lese-Halter: Höchstalter für Pins, Transaktionen und `CollectionView`, eigener Fehler `SnapshotExpired` (präzisiert `D-79`, `SPEC` §9.3) ◆ ✔ Code
+- **Befund (`KA-05`).** `SnapshotRegistryConfig.max_snapshot_age` (300 s) wird nirgends ausgewertet (`crates/contextra-store/src/txn/pins.rs:49,56`). Pins werden nur im Lösch-Treiber bereinigt, mit `max_pin_age` = 7 Tage (`crates/contextra-engine/src/erasure/config.rs:29`), und das Ergebnis wird per `let _ =` verworfen (`driver.rs:488`). Guards werden nie bereinigt. Ein vergessener Halter (offene Transaktion aus `begin_transaction`, langer Export) pinnt den GC-Horizont und auf Windows gemappte Dateien (§9.3) unbegrenzt und blockiert damit `compact()` und den Abschluss von `erase`.
+- **Entscheidung.**
+  1. Jede Pin-Registrierung (`PinGuard`, offene Transaktion, `Arc<CollectionView>` im `QueryScope`) hat ein Höchstalter `max_pin_age`, Default 60 s, gemessen über `Clock`. Eine einzelne Anfrage liegt weit darunter (`query_deadline` 1 s, §9.1).
+  2. Ein Store-Wartungstakt (alle 1 s) widerruft abgelaufene Registrierungen; die Bereinigung im Lösch-Treiber entfällt. Widerrufene Halter setzen `revoked`; Lese- und Commit-Pfade prüfen das zwischen den Signalen bzw. vor dem Commit und liefern `ContextraError::SnapshotExpired { seq }`, nie Daten und nie ein leeres Ergebnis. Der Halter gibt dabei seine `Arc<CollectionView>` frei.
+  3. Lange Exporte und Scans setzen nach `SnapshotExpired` mit neuem Snapshot fort (Wiederaufsetzpunkt über `(doc_key, chunk_index)`). Eine Verlängerung gibt es nicht.
+  4. `max_snapshot_age` und `max_active_snapshots` aus `SnapshotRegistryConfig` gehen in dieser Regel auf; `max_active_snapshots` bleibt als Admission-Grenze (`Overloaded`).
+  5. `erase` widerruft unabhängig von der Frist sofort (bestehender Pfad `revoke_covering`).
+- **Verworfen.** Verlängerbare Lease bis Höchstfrist (SPEC(20) §11.4): kein Bedarf für langlebige Leser in einer Bibliothek mit kurzen Anfragen; erhöht die Zustände. Keine Frist: ein Halter blockiert GC, Windows-Unlink und `erase`. Getrennte Fehler „Frist abgelaufen“ und „Stand nicht mehr vorhanden“: Contextra hält keine Historie unterhalb des GC-Horizonts lesbar, ein Fehler genügt.
+- **Gate.** `V1` (mit `pin_current`, Loom L1): Test mit `MockClock`: Pin älter als `max_pin_age` ⇒ Widerruf, nächster Zugriff `SnapshotExpired`, GC-Horizont rückt vor. Rot-Probe: Wartungstakt aus ⇒ Test rot. `F1.3`: Fehlervariante am Ende von `ContextraError` (`R-6`).
+- **Normstellen.** `SPEC` `R-6`, §6.9 (Snapshot-Pin), §9.1, §9.3, §11 (`V1`, `F1.3`); `D-79`. Konzeptquelle: SPEC(20) §11.4 (View-Lease), Acta §3.6 (`reader_drain_max`).
+
 ---
 
 ## 1e. Errata (Wortlaut)
@@ -661,16 +966,44 @@ Grundlage: Algorithmen-Übersicht des Systems (Stand HEAD und Archiv) vom 03.12.
 - **Normänderungen:** Produktdefinition `docs/SPEC.md` §1; neue Crates `contextra-ingest`, `contextra-cli`, Umbenennung `contextra-infer-ollama` → `contextra-infer-http` (§3.1; `capabilities.toml` folgt im jeweiligen WP, Regel 2); neue Fehlervarianten R-6; neue Persistenzformate Dokument-Manifest, Ingest-Fortschritt, Fingerprint, `keys.hdr` (Regel 3); Plan R0–R4 → F0–F4; `D-32` (Ingest-Teil) ersetzt durch `D-50`; `D-29` präzisiert durch `D-63`; `D-10` präzisiert durch `D-57`; `D-45`-Graph-Gates nur für Feature `graph`.
 - **Verifikation:** Build und Start des MCP-Binaries ausgeführt; alles Übrige statisch gelesen. Kein Test- oder Benchmark-Lauf für E-46.
 
-**Erratum `E-47` (2026-12-03, Basis `HEAD ce8ccd9e7`) — Lokale Oberfläche (`D-65`):** Wortlaut und Belege in `docs/SPEC.md` Anhang A. Verifikation: Crate-Tests, Clippy für `gui`/`cli` und `tests/arch` ausgeführt; `cargo deny check` grün, mit `--all-features` rot (`E7`); keine GUI mit Fenster gestartet.
+**Erratum `E-47` (2026-12-03, Basis `HEAD ce8ccd9e7`) — Lokale Oberfläche (`D-65`).** Normänderungen: §3.1 (neues Crate `contextra-gui`; `contextra-cli` als Grundgerüst mit optionaler Kante `gui`), §3.3 (befristete Ausnahme), neuer §8.10, §10.4 (`GUI-A1`…`A4`), §11 (Spur `G.0`…`G.3`); `deny.toml`: `contextra-gui` als `tokio`-Wrapper. Belege: `crates/contextra-gui/Cargo.toml` (interne Kanten), `crates/contextra-engine/src/erasure/api.rs:93-133` (`erase` auf Dokumentebene löst nur Basisschlüssel auf), `crates/contextra-engine/src/erasure/api.rs:212-249` (`docs` zählt nur `DocScope::Set`), `crates/contextra-gui/src/worker.rs` (Plan-Bindung). Verifikation: Crate-Tests, Clippy für `gui`/`cli` und `tests/arch` ausgeführt; `cargo deny check` grün, mit `--all-features` rot (`E7`); keine GUI mit Fenster gestartet.
+
+**Erratum `E-48` (2026-12-05, Basis `HEAD 420a6e176`) — `contextra-infer-http` im Workspace (`D-48`, WP `F0.2a`).** Normänderung: §3.1 Status. Neue Kanten in `capabilities.toml`: `contextra-infer-http` → `ports`, `types` (entspricht §3.1). Belege: `Cargo.toml` (`members`), `crates/contextra-infer-http/Cargo.toml` (`default = ["client", "ports-compat"]`), `crates/contextra-infer-http/src/client/config.rs` (`Dialect`), `crates/contextra-infer-http/tests/openai_dialect.rs`.
+
+**Erratum `E-49` (2026-12-05, Basis `HEAD 420a6e176`) — `contextra mcp` und degradierter Betrieb (`D-48`, WP `F0.2b`).** Normänderungen: §3.1 Status `contextra-cli`; Kanten `contextra-cli` → `contextra`, `mcp`, `infer-http`, `ports` (laut §3.1 vorgesehen; `infer-http` vorerst nicht optional). `deny.toml`: `contextra-cli`, `contextra-infer-http` als `tokio`-Wrapper. Neue Persistenzform: Dokument mit leerem `embedding` und Metadatum `embedding: "pending"`; `__meta:dimension` wird bei Start ohne Embedder nicht geschrieben. Ältere Builds finden `pending`-Dokumente nicht korrekt (kein Downgrade). Belege: `crates/contextra-engine/src/collection/crud/insert.rs` (`insert_pending`), `crates/contextra-engine/src/contextra_impl/lifecycle.rs` (`open_text_only`), `crates/contextra-engine/tests/pending_embeddings.rs`, `crates/contextra-cli/src/mcp.rs`.
 
 **Erratum `E-50` (2026-12-05, Basis `HEAD ad9f3cd99`) — Rev. 9 / MSA v4.1, vertikale Verschmelzung (`D-66`…`D-77`):**
 - **Belege am Code:** `crates/contextra-engine/src/transaction/db_transaction_commit.rs:224-385` (vier durable Commits, Saga), `crates/contextra-engine/src/transaction/compensating_actions.rs:255-330` (löschende Kompensation), `crates/contextra-vector/src/hnsw/vector_index_impl.rs:289-307,346-351` und `crates/contextra-vector/src/hnsw/seq_log.rs:194-211` (TxId als Sichtbarkeit, Vollscan je Kandidat), `crates/contextra-store/src/lsm/ops/write.rs:597-598` (Sequenz je Operation), `crates/contextra-engine/src/collection/mod.rs:81-101,579-609` (JSON-Embedding, Neuaufbau beim Öffnen), `crates/contextra-vector/src/hnsw/types.rs:600-604,795-801,1190-1212` (Persistenz ohne Produktionsaufrufer), `crates/contextra-mcp/src/server_tools.rs:306` (Commit je Chunk).
 - **Normänderungen:** `docs/SPEC.md` §3.1 (Graph optional in `engine`), §5.1 (Chunk-Identität), §5.2 (Löschen = `Retire` des Slots), §6.1 (ersetzt `D-60`), §6.3 (Batch-Frame), neuer §6.9 (Commit- und Sichtbarkeitsmodell), §6.7 (Checkpoint ohne Index-Neuaufbau), §8.2–§8.4 (`QueryScope`, Flat-Grundpfad, Text-Segmente), §10.2/§10.3 (neue Gates), §11 (Phase V). Neue Persistenzformate (Batch-Frame, `r:{slot}`, Vektor-/Text-Segmente, Sichtbarkeitstabelle, Manifest-Eintrag mit `applied_seq`) mit Migration, Fixture und Kompatibilitätstest.
+- **Herleitung:** §1f „Herleitung Rev. 9“; Befunde `A-01`…`A-22` in `docs/fehlerinventar.md`.
 - **Verifikation:** statisch; kein Build-, Test- oder Benchmark-Lauf. Die Wirkungsaussagen zu `A-01`, `A-02`, `A-07` sind Herleitungen und werden in `V0` durch rote Tests bestätigt oder widerlegt.
 
-**Erratum `E-53` (2026-12-05, Basis `HEAD cc648ddad`) — Semantik von `SUPERSEDES`:** Wortlaut in `docs/SPEC.md` §8.7 und Anhang A. Ersetzung ist Korpus-Eigenschaft unter `seq` und wirkt vor dem Top-k; Löschen der Quelle belebt das Ziel nicht; Sichtrechte der Quelle zählen nicht, die Mandantengrenze schon.
+**Erratum `E-51` (2026-12-05, Basis `HEAD ad9f3cd99`) — Konsumenten von `contextra-db` entkoppelt (`D-28`, Vorlauf `F3.1`):** Die Fassade `contextra` und `contextra-bench` binden `contextra-engine` (bzw. `contextra-ports` für `QueryRewriter`, `TextEmbeddingEngine`, `DriftStatusProvider`) direkt ein. Belege am Code: `crates/contextra/Cargo.toml` (Abhängigkeit `contextra-engine`), `crates/contextra/src/lib.rs:46-52` (Re-Exports), `crates/contextra/src/query_rewriter.rs:27`, `crates/contextra/src/builder.rs:32-81,160`, `crates/contextra/src/agent_memory.rs:31`, `benchmarks/contextra-bench/Cargo.toml` (`contextra-engine`), `benchmarks/contextra-bench/src/{main.rs,beir_eval.rs,bin/scale_100k.rs}`. Entfernt: die fünf nicht eingebundenen Quelldateien `benchmarks/{competitive_bench,migration_benchmarks,relate_bench,rrf_scale_bench,scale_bench}.rs` (in keinem `Cargo.toml`, `context_compaction` existiert nicht). `contextra-db` bleibt bis zur Testtriage (`F3.1`) Workspace-Mitglied, hat aber keinen Konsumenten mehr außer seinen eigenen Tests und Examples. Verifikation: siehe Bericht; kein Lauf in diesem Erratum-Eintrag selbst.
 
-**Erratum `E-54` (2026-12-07, Basis `HEAD 55e121e26`) — MSA v4.2 / Rev. 10, finale Architektur-, Durability- und Konsistenz-Entscheidungen (`D-79`…`D-87`):** Wortlaut und vollständige Belegliste in `docs/SPEC.md` Anhang A. Verifikation: `cargo test -p contextra-mvcc --locked m7_full_register_does_not_reject_disjoint_transactions` grün (1/1, 0.00 s); übrige Belege direkt am `HEAD 55e121e26` gelesen.
+**Erratum `E-52` (2026-12-05, Basis `HEAD ad9f3cd99`) — Entfernung von `contextra-db` und `contextra-infer-onnx` (`D-28`, `D-48`):** Beide Crates sind ohne Konsumenten. `contextra-db` war die Fassade vor `contextra`; alle Re-Exports stammen aus `contextra-engine` und `contextra-ports`, nur die Tests und Examples waren eigen (47 Testdateien, 4 Examples, `fuzz/`). Die Tests bleiben über `git show ad9f3cd99:crates/contextra-db/tests/<datei>` erreichbar; eine Übernahme nach `crates/contextra/tests/` ist nicht erfolgt. `contextra-infer-onnx` war außerhalb des Workspace und ohne Nutzer. Belege: `Cargo.toml` (Mitglieder und `[workspace.dependencies]` ohne beide Einträge), `capabilities.toml` (Block `[crates.contextra-db]` entfernt), `deny.toml` (Wrapper-Liste), `tests/arch/src/lib.rs` (`RING_TABLE` ohne beide Einträge; Fixture des Abwärts-Tests auf `contextra`), `Cargo.lock`. Verifikation: `cargo tree` ohne Kante auf `contextra-db`; siehe Bericht.
+
+**Erratum `E-53` (2026-12-05, Basis `HEAD cc648ddad`) — Semantik von `SUPERSEDES` (§8.7), vom Auftraggeber bestätigt.** Befund: `crates/contextra-engine/src/collection/search/hybrid/query.rs:568-597` leitet die Menge ersetzter Dokumente nur aus den Links der geprüften Treffer ab; passt die neue Fassung nicht zur Anfrage, wird die alte ausgeliefert. Normänderung: §8.7 Regeln 1–4. Umgesetzt in `crates/contextra-engine/src/collection/crud/supersedes.rs` (Format v1). Grenze zu `erase`: Einträge, in denen das gelöschte Dokument nur Quelle ist, behalten dessen gehashte `DocId`.
+
+**Erratum `E-54` (2026-12-07, Basis `HEAD 55e121e26`) — MSA v4.2 / Rev. 10, finale Architektur-, Durability- und Konsistenz-Entscheidungen (`D-79`…`D-87`).** Normänderungen: Kopf, §1 (`P3`/`P5`), §2, §3.1/§3.2/§3.3 (`contextra-infer-onnx` entfernt, `CommitApplier` in `ports`, `CollectionId`/`CollectionName`/`GenerationId` in `types`, `contextra-gui` nach 1.0, Rückbau Observer/SSI/`encryption-at-rest`/`vector/persistence/durable.rs`), §4 (`R-1` `-F`-Clippy-Gate, `R-4` `DirSyncStatus`, `R-5` Lock-Ordnung ab `V3`, `R-6` `NeedsMigration`/`WalTailAmbiguous`, `R-7` ab `F1.5`, `R-9` `[profile.bench]` `overflow-checks = true`), §5.1 (`t:{tenant}:c:{col_id}:r:{slot_be32}`, `chunk_slots`, explizites `contextra migrate`), §5.3/§5.4 (G1 auf allen Lesewegen, G3 inkl. WAL-Rotation & Segment-Rewrite, zweiphasiges `compact()` mit `GenerationId`), §6.3 (`MFW5` Klartext + AEAD-verkettet mit `boot_random[8]||counter[4]`-Nonce, `WalCheckpoint.retired_hwm_seq`, `(tenant, col_id)` je Op, `commit_unix_ms`, 3-Wege-Tail-Klassifikation über `RecoveryPolicy`, `I-WAL-1`, Streaming-Replay, WAL-Writer-Aktor), §6.4–§6.6 (`CommitApplier`, SSI entfällt ab `V3`), §6.9 (Schritt-2-Vergabe von `CommitSeq`+`ChunkSlot`+FCW, `TimeIndex`, gelocktes `pin_current`, `OnceLock`-`VisTable` mit `NEVER`, `has_vector`-Bitmap, Pipeline WAL-Writer-Aktor → Applier-Task über `CommitApplier`, `FlushBarrier`), §7.1/§8.2 (ohne `onnx`, `has_vector`-Nachholen), §8.10 (`E1`–`E7` final), §9.3/§9.4, §10.1–§10.3 (`tests/arch` + `#[ignore]`-Gate), §11, Anhang A. Belege: `crates/contextra-store/src/wal/v4.rs:1-120`, `crates/contextra-store/src/wal/flusher.rs:108-120`, `crates/contextra-store/src/wal/replay.rs:102-124`, `crates/contextra-store/src/wal/mod.rs:14-23,144-203`, `crates/contextra-store/src/lsm/ops/write.rs:603-607,1086-1196`, `crates/contextra-store/src/lsm/ops/read.rs:34-47,181-220`, `crates/contextra-store/src/lsm/config.rs:47-79`, `crates/contextra-store/src/erasure/purge_lsm.rs:819-820`, `crates/contextra-store/src/io_seam.rs:113-126`, `crates/contextra-store/tests/fault/wal_flusher_rollback.rs:61-87`, `crates/contextra-store/tests/core/no_encryption_feature.rs:1-18`, `crates/contextra-mvcc/src/snapshot.rs:312-430`, `crates/contextra-vector/src/persistence/durable.rs:167-202`, `crates/contextra-vector/src/compute_pool.rs:72-90`, `crates/contextra-cli/src/mcp.rs:1-120`, `tests/e2e/tests/e2e.rs:95-150`, `Cargo.toml:120-139,175-177`, `deny.toml:7-26`, `Cargo.lock` (`eframe 0.33.3`, `ttf-parser 0.25.1`). Verifikation: `cargo test -p contextra-mvcc --locked m7_full_register_does_not_reject_disjoint_transactions` grün (1/1, 0.00 s); übrige Belege direkt am `HEAD 55e121e26` gelesen.
+
+**Erratum `E-55` (2026-12-07, Basis `HEAD c1bde28`, Merge `store/v3-mvcc-to-txn`) — `contextra-mvcc` in `contextra-store` aufgenommen (`D-77`, Teil von `V3`).** Normänderungen: §3.1 (Zeile `contextra-mvcc` entfällt; `contextra-store` führt das Modul `txn/` und streicht `mvcc` aus den Abhängigkeiten). `capabilities.toml`: Abschnitt `crates.contextra-mvcc` entfernt; `contextra-mvcc` aus `may_depend_on` von `engine`, `store`, `vector` gestrichen (`vector` nutzte es nie im Code, `crates/contextra-vector/Cargo.toml`). Der Code ist verhaltensgleich verschoben (`crates/contextra-store/src/txn/{buffer,pins,ssi,seq_log,committed}.rs`; Tests `tests/txn/`). Einzige Verhaltens-Nähe: Der unerreichbare `_`-Arm in `crates/contextra-store/src/lsm/ops/write.rs` (`validate_commit_ops`) entfällt, weil `IndexOp` im eigenen Crate vollständig bekannt ist. Der tote `cfg(feature = "mvcc")`-Block in `crates/contextra-checkpoint/src/hardlink_cloner.rs` ist entfernt (das Feature war nie definiert). Der Rückbau von SSI (`D-83`) folgt im Zuge von `V3`. `contextra-sync` → `store/src/sync.rs` bleibt offen. Neue interne Kanten: keine (`engine` bindet `store` bereits).
+
+**Erratum `E-56` (2026-12-08, Basis `HEAD d73cbe0c87e6cfa14023294341dafaf13a5a291d`) — Rev. 11, Restentscheidungen vor `V0` (`D-88`…`D-97`):**
+- **Nummer.** Der Auftrag nannte `E-55`. Die Nummer ist seit dem Merge `a09bd95ca` durch die Aufnahme von `contextra-mvcc` belegt (`E-55`). Rev. 11 führt deshalb `E-56` (W-26).
+- **Wirksamkeit.** `E-56` ändert Normtext in `docs/SPEC.md`. Der SPEC-Diff ist nach Freigabe durch den Nutzer (2026-12-08) in `docs/SPEC.md` übernommen (MSA v4.3). `D-88`…`D-97` binden die Pakete ab `V0`.
+- **Normänderungen (angewendet, MSA v4.3).** `SPEC` Kopf, §1 P3 (`D-96`), §2, §3.1 (`contextra-cli` ohne `migrate`, `contextra-crypto` ohne Legacy-`WalHmac`), §4 `R-1` (`D-93`), `R-6` (`UnsupportedStoreVersion`, `WalApplyFailed`; `NeedsMigration` entfällt), §5.1 (Slot-Reuse, Idempotenz, kanonischer Datensatz, Altbestände ohne Migration), §5.3 (Quarantäne als Löschschicht), §5.4 (`compact()`-Auslösung), §6.3 (kein Legacy-Replay, `WalTailPolicy`), §6.5 (`apply_batch`-Signatur), §6.9 (Schritt 2, Kompensation, Slot-Raum, `NEVER`, Rückbau), §9.1, §9.4, §10.1, §10.3, §11 (`V0`, `V2`, `V3`, `F0.3`, `F1.6`, `F3.1`, `F3.4`), Anhang A (seit der Bereinigung vom 2026-12-08 nur noch Verweis auf dieses Register).
+- **Ersetzt oder präzisiert.** `D-81` Nr. 5 ersetzt durch `D-92`; `D-63` Migrationsabsatz entfällt; „Regel 3“ (Formatmigration, früher `AGENTS.md`) bis 1.0 nach `D-92` Nr. 4; `D-66`-Gate, `D-68`, `D-80`, `D-81` Nr. 4, `D-83` präzisiert (Statuszeilen an den Einträgen).
+- **Belege am Code.** `crates/contextra-store/src/wal/io.rs:60-90,648-650,711-712`; `crates/contextra-store/src/wal/flusher.rs:489-493`; `crates/contextra-store/src/lsm/ops/write.rs:561-568`; `crates/contextra-store/src/lsm/recovery.rs:440-446,512-536`; `crates/contextra-store/src/lsm/config.rs:69-79`; `crates/contextra-store/src/wal/v4.rs:98-114`; `crates/contextra-types/src/error.rs:425`; `crates/contextra-engine/src/collection/crud/insert.rs:349,353`; `crates/contextra-engine/src/export.rs:151`; `crates/contextra-engine/src/collection/query_builder/builder_exec.rs:177`; `crates/contextra-engine/src/collection/fingerprint.rs:60-66`; `crates/contextra-engine/src/transaction/db_transaction_commit.rs:325`; `crates/contextra-rank/src/fusion/types.rs:257` neben `crates/contextra-types/src/types/saos.rs:162`; `clippy.toml`.
+- **Verifikation.** ✔ Lauf: Clippy-Probelauf für `D-93` (192 Produktionsstellen), `cargo test -p contextra-store --locked --test txn` (74/74, 0 ignoriert). Alles Übrige statisch gelesen. Kein Build des Release-Binaries, kein E2E-, Loom-, Miri- oder Fuzz-Lauf.
+
+**Erratum `E-57` (2026-12-08, Basis `HEAD d73cbe0c87e6cfa14023294341dafaf13a5a291d`) — Rev. 12, Konzeptabgleich (`D-98`…`D-103`):**
+- **Wirksamkeit.** `E-57` ändert Normtext in `docs/SPEC.md` (MSA v4.4), auf Anordnung des Nutzers vom 2026-12-08 endgültig entschieden und übernommen. `D-98`…`D-103` binden die Pakete `V0`, `V1`, `V4`, `F0.5`, `F1.2`, `F1.3`, `F1.4`, `F2.1`, `F2.3`, `F2.4`, `F3.5`, `F3.6`.
+- **Normänderungen (angewendet, MSA v4.4).** `SPEC` Kopf; §1 P4 (Verweis §5.5); §4 `R-2` (Geheimnis-Typen), `R-6` (`SnapshotExpired`), `R-10` (Reserve, `ReadOnlyDegraded`); §5.3 (Bündelung, Reserve, Nachweis); §5.5 neu (Garantiegrenze); §6.7 (HNSW-Snapshot bei G3 verworfen); §6.9 (Snapshot-Frist, Flush lässt gesperrte Slots aus); §7.2 (Sandbox des `ingest-worker`); §8.4/§8.5 (Statistik über `QueryScope`); §8.6 (Blockgrenzen); §8.10 Nr. 7; §9.1, §9.3, §9.4 (Reserve, Frist, Host-Diagnose); §10.1 (Sprachgate, Geheimnis-Gate); §10.3; §11 (`V0`, `V1`, `V4`, `F0.5`, `F1.2`, `F1.3`, `F1.4`, `F2.1`, `F2.3`, `F2.4`, `F3.5`, `F3.6`).
+- **Ersetzt oder präzisiert.** Grenzsatz in `D-54` ersetzt durch `D-100`. Alle Verweise auf „`AGENTS.md` Regel 8“ (`D-01`, `D-34`, `D-42`, `D-64`, `SPEC` §1, §8.5, §8.10) zeigen auf `SPEC` §5.5 (`D-101`). `D-52` Rendering um zufällige Blockgrenzen ergänzt: Jede `recall`-Antwort begrenzt Belegblöcke mit einer je Anfrage über `Rng` gewürfelten Marke (16 Hex-Zeichen), die im Belegtext nicht vorkommt (sonst neu würfeln); Steuerzeichen werden aus Belegen entfernt. `D-50` ergänzt: Unter Linux läuft `contextra ingest-worker` zusätzlich unter Landlock (kein Dateisystemzugriff außer stdin/stdout) und einer seccomp-Positivliste mit `PR_SET_NO_NEW_PRIVS`, über die Crates `landlock` und `seccompiler` hinter Feature `sandbox` (Default an im Binary unter Linux); macOS und Windows behalten die Prozessisolation ohne Zusatzschicht. `D-36`/`R-2` ergänzt: Typen mit Schlüsselmaterial (`KeyManager`, Teilschlüssel, DEK/KEK aus `D-63`) implementieren weder `Clone`, `Default` noch `Serialize` und nur ein geschwärztes `Debug`; `tests/arch` prüft das per Typliste. `contextra doctor` (`SPEC` §9.4) meldet zusätzlich Swap (aktiv/verschlüsselt/unbekannt), Core-Dump-Einstellung und `erase_reserve`, nur als Diagnose.
+- **Belege am Code.** `crates/contextra-ports/src/scanner/session.rs:53-61`; `crates/contextra-store/src/erasure/purge_lsm.rs:783-860`; `crates/contextra-vector/src/compat/scanner.rs:57-72`; `crates/contextra-ports/src/scanner/layer.rs:12-27`; `crates/contextra-types/src/error.rs:507`; `crates/contextra-store/src/io_seam/append_file.rs:67`; `crates/contextra-engine/src/erasure/driver.rs:476-488`; `crates/contextra-engine/src/erasure/config.rs:29`; `crates/contextra-store/src/txn/pins.rs:49,56`; `crates/contextra-text/src/memory_index.rs:73,314`; `crates/contextra-crypto/src/crypto.rs:81-97`; `crates/contextra-store/src/sstable/builder.rs:271`.
+- **Verifikation.** Alles statisch gelesen. Kein Build, kein Testlauf.
+
+---
 
 ## 2. Prüfaufträge (PA) – Ergebnisse
 
@@ -697,7 +1030,33 @@ Legende: ✔ Code (gelesen) · ✔ Lauf (ausgeführt) · ▷ Lauf nötig (Konseq
 | PA-21 | `python3 tools/erasure_gates.py`: **487 Dateien, 1 Verstoß, 29 Altlasten**; Verstoß: `crates/contextra-crypto/src/dek.rs` hat Baseline-Eintrag `G-2 … 1`, aber 0 Funde | ✔ Lauf | **Baseline senken** (Eintrag streichen, nie erhöhen); bis dahin ist das Gate rot |
 | PA-23 | Re-Verifikation nach Pull auf `b6c2716` (29.11.2026): K-33 (`mod.rs:394`, `recovery.rs:288`), K-45 (`driver.rs:175`), K-46 (`driver.rs:127,335,339`), K-49 (`driver.rs:106–113`) bestätigt; A-4 im Kernel implementiert (`mod.rs:313,1187`); `erasure_gates.py` ⇒ 495 Dateien, 0 Verstöße, 28 Altlasten (PA-21 erledigt) | ✔ Code, ✔ Lauf | SPEC Rev. 4; K-61…K-64; Nichts wurde mit `cargo` gebaut oder getestet |
 | PA-22 | `TST-STORE-SST-3`, `TST-VEC-CB-1`, `TST-MCP-CUR-1`, `TST-STORE-LOCK-1` | ▷ | rot ⇒ WP in §9 ergänzen |
-| PA-24 | Braucht die Engine nach `D-67`/`D-68` noch SSI, oder genügt Snapshot-Isolation mit First-Committer-Wins auf dem Dokument-Manifest? | ◆ entschieden (`D-83`) | `PA-24`-Test in `V0` belegt Ghost-Chunk-Anomalie ohne Konfliktprüfung; in `V3` ersetzt `O(1)` Dokument-Manifest-FCW das SSI-Modul vollständig, SSI wird gelöscht, `F1.0` entfällt |
+| PA-24 | Braucht die Engine nach `D-67`/`D-68` noch SSI, oder genügt Snapshot-Isolation mit First-Committer-Wins auf dem Dokument-Manifest? | ◆ entschieden (`D-83`), erweitert (`D-97`) | `PA-24`-Test in `V0` belegt Ghost-Chunk-Anomalie ohne Konfliktprüfung; in `V3` ersetzt `O(1)` Dokument-Manifest-FCW das SSI-Modul vollständig, SSI wird gelöscht, `F1.0` entfällt. Rev. 11: zusätzlicher dokumentübergreifender Fall (`T-RMW-1` c); `D-83` steht unter Vorbehalt von `PA-25` |
+| PA-25 | Inventar aller Read-Modify-Write-Pfade (`D-97`) | ▷ `V0` | Klasse (a) Aktor / (b) FCW / (c) ein Schreiber / (d) idempotent je Pfad; Pfad ohne Klasse ⇒ Rot-Test und Neuentscheidung vor dem SSI-Rückbau |
+| PA-26 | OOM-Journal: Abbrüche der Messläufe vom 28.11., 05.12., 06.12. | ▷ Messhost | OOM belegt ⇒ Lauf unter `MemoryMax` wiederholen; nicht belegt ⇒ Heartbeat (`BX-19`) zuerst |
+| PA-27 | `BX-03`: `proof_concurrent_flush_and_truncate_no_panic` flackert | ▷ | reproduziert ⇒ Ursache benennen, Fix nur wenn der Pfad `V3` überlebt; 200 grüne Läufe ⇒ widerlegt |
+| PA-28 | `A7`/`A8` am HEAD (Subprozess-Kill mit Zeugenprotokoll, `chaos_task_massacre`, `fsync_timeout_triggers_clean_rollback`) | ▷ | rot ⇒ `V0`-Rot-Test, Behebung durch `V3`-Pipeline; grün ohne Zeugen ⇒ Test ungültig (`K-020`) |
+| PA-29 | Deep-Lauf Loom/Miri/Fuzz | ▷ | rot ⇒ Eintrag je Befund; Build rot ⇒ `F0.5` zuerst |
+| PA-30 | `BX-17`: Hybrid vs. bestes Einzelsignal | ▷ | unterschritten ⇒ Kalibrierung nach `D-59` |
+| PA-31 | `P-02`: `rebuild_region` senkt Recall | ▷ | rot ⇒ `F3.4`, vor der `D-95`-Messung |
+| PA-32 | `D-06`, `D-08` am HEAD | ▷ | Abweichung ⇒ Statuszeile |
+| PA-33 | Windows `sync_parent` (`vector/persistence/durable.rs:167-213`) | ▷ Windows | Poison bei `UnsupportedOnPlatform` bestätigt ⇒ bleibt im `V4`-Umzug (`D-84`) |
+| PA-34 | `#[ignore]` in `ssi.rs` | ✔ Code, ✔ Lauf | 0 `#[ignore]` in `store/src/txn` und `store/tests/txn`; `cargo test -p contextra-store --locked --test txn` 74/74 grün, 0 ignoriert (HEAD `d73cbe0c8`). Erledigt; SSI entfällt in `V3` |
+
+**Diagnoseplan Rev. 11 (Befehle und erwartete Ergebnisse).** Keine dieser Fragen ist entschieden; Eigentümer in §4.
+
+| PA | Gegenstand | Vorgehen | Erwartetes Ergebnis | Folge je Ausgang |
+|
+
+**Prüfaufträge aus der Inventar-Konsolidierung (2026-12-08).** Befunde ohne D-Eintrag aus `docs/fehlerinventar.md`; keiner ist entschieden.
+
+| ID | Gegenstand | Vorgehen | Folge je Ausgang |
+| --- | --- | --- | --- |
+| `PA-35` | `AU-N01`: kein automatischer MemTable-Flush (`store/lsm/engine.rs:479`, `request_flush()` ohne Wartenden) | Test: Dauer-Insert ohne `flush()` über `memtable_size` hinaus, MemTable-Größe und SST-Zahl beobachten | bestätigt ⇒ Rot-Test in `V0`, Flush-Auslösung über `FlushBarrier`/Budget (`D-80`, `D-55`) in `V3` festlegen; widerlegt ⇒ Befund schließen |
+| `PA-36` | `AU-F01`: quadratischer `plb:`-Rewrite im Textindex | Skalierung 1k/2k/4k/8k Dokumente, geschriebene Bytes je Dokument | quadratisch bestätigt ⇒ bleibt bis `V4` (`D-69`), Skalierungsgate bis dahin als bekannt rot führen |
+| `PA-37` | `AU-F13`, `AU-H03`: `fsync`-Messwerte auf tmpfs | `findmnt -T` für Bench-Tempdir; `sys_bench` auf ext4 wiederholen | tmpfs ⇒ alle `sys_bench`-Durability-Werte ungültig, Tempdir fest auf validiertes Medium (`D-38`) |
+| `PA-38` | `AU-T01`: Soft-Delete-Gate methodisch schwach | ABBA-Design, gleiche Instanz, ≥ 20 Läufe, Konfidenzintervall | Faktor > 1,5 im Intervall ⇒ Befund in `F3.4`; sonst Test ersetzen |
+| `PA-39` | `AU-F14`: Recovery-Bench misst kein WAL-Replay | Bench mit Prozess-Kill statt `close()` | Replay-Zeit messbar ⇒ Gate nach `D-69` (Kaltstart) |
+| `PA-40` | `Spez. P-03`, `AU-N06`, `AU-N07`: Graph-Mutation superlinear | Profil Kanten-Insert 60k→300k, Default-`rebuild_threshold` | Ursache benannt ⇒ `F3.7`; Graph bleibt bis dahin Default aus (`D-58`) |
 
 ---
 
@@ -730,9 +1089,42 @@ Legende: ✔ Code (gelesen) · ✔ Lauf (ausgeführt) · ▷ Lauf nötig (Konseq
 | W-23 | Degradierte `pending`-Embeddings ohne Vektor ↔ unveränderliche Vektorsegmente & `Flat([covered, next_slot))` | `D-86` (`has_vector`-Bitmap + append-only Nachhol-Batch) |
 | W-24 | `erase(..., Purged)` ohne WAL-Rotation/Segment-Neuschrieb & ohne `get()`-G1-Check ↔ `T-DEL-1` (`D-34`) | `D-86` (G1 auf allen Lesewegen, G3 inkl. WAL-Unlink & Segment-Rewrite) |
 | W-25 | Crate-`PLAN.md`s (`store`, `crypto`, `mvcc`, `cli`, `mcp`, `gui`, `ports`, `types`) führten noch `MFW4`-Batch, `onnx`, `PA-24` offen, `E7` offen | Synchronisiert auf Rev. 10 (`D-79`…`D-87`) |
+| W-26 | Auftrag Rev. 11 nennt Erratum `E-55` ↔ `E-55` belegt (mvcc → store), im Register nicht geführt | `E-56` für Rev. 11; `E-55` im Register nachgetragen |
+| W-27 | `SPEC` §5.1 „Ein Ersetzen vergibt neue Slots“ ↔ `SPEC` §6.9 / `D-68` „inhaltsgleiche Chunks behalten ihren Slot“; Reuse-Schlüssel deckt `r:{slot}` nicht ab | `D-88` |
+| W-28 | `D-81` `RecoveryPolicy::{Quarantine, Fail}` für den WAL-Tail ↔ bestehende SSTable-`RecoveryPolicy::{Quarantine, Fail, Adopt}` (`lsm/config.rs:71`) | `D-91` (`WalTailPolicy`) |
+| W-29 | `SPEC` §1 P3 „Kein Verlust bestätigter Commits“ ↔ `D-81` (`Ambiguous`, `Buffered`) | `D-96` |
+| W-30 | `D-66`-Gate „kein `u64::MAX` im Query-Pfad (Arch-Gate)“ in `tests/arch` nicht vorhanden ↔ `D-79` `NEVER = u64::MAX` | `D-94` |
+| W-31 | `D-81` Nr. 5, `D-63`, Regel 3 (Migrationspflicht) ↔ Nutzerantwort „Re-Ingest reicht“; Regel 3 nur noch über Zitate wirksam (`AGENTS.md` entfernt) | `D-92` |
+| W-32 | `SPEC` §6.9 „`apply_batch`-Fehler ⇒ Poison, Replay stellt Konsistenz her“ ↔ deterministisches Replay scheitert am selben Frame | `D-90` |
+| W-33 | `SPEC` §6.5 `apply_batch(&DurableBatch) -> Result<()>` ohne Fehlerklasse ↔ Totalität | `D-90` |
+| W-34 | `D-80` „Abbruch einer Aufrufer-Future bricht Schreiben nicht ab“ ↔ `flusher.rs:489` verwirft Batches mit lauter abgebrochenen Aufrufern | `D-89` Nr. 5 (zulässig nur vor Eintritt in den Schreibpuffer) |
+| W-35 | `D-85` Nr. 3 als vollständiges „Nie still“-Gate gelesen ↔ `-F`-Gate erfasst keine verworfenen `Result`s | `D-93` |
+| W-36 | `SPEC` §5.1 Idempotenz („gleicher `content_hash` + Fingerprint ⇒ No-op“) ↔ geänderte `acl_labels`/`source` gehen verloren | `D-88` Nr. 5 |
+| W-37 | Vorlage Rev. 11: „`A-21` erledigt“ ↔ zwei Konstanten (`types/saos.rs:162`, `rank/fusion/types.rs:257`), per Gleichheitstest (`rank/fusion/types.rs:534`) gekoppelt; `D-76` verlangt **eine** | teilweise erledigt; Rest mit `rank` → `engine` in `V1` (`D-77`) |
+| W-38 | Vorlage Rev. 11 zu N-7: drei Fundstellen ↔ vierte Fundstelle `builder_exec.rs:177` | `D-94` Befund |
 
 ---
 
 ## 4. Verbindlicher Umsetzungsplan
 
 Der verbindliche Plan ist [`docs/SPEC.md` §11](SPEC.md) (Phasen `V`, `F0`–`F4`; `D-47`, `D-76`). Die Pakete `R0.1`…`R4.1` aus Rev. 7 bleiben als Arbeitspakete innerhalb dieser Phasen erhalten.
+
+**Offene Punkte mit Eigentümer (Rev. 11).**
+
+| Punkt | Eigentümer | Fällig |
+| --- | --- | --- |
+| SPEC-Diff §1 anwenden (MSA v4.3) | erledigt 2026-12-08 | – |
+| `capabilities.toml`: keine Änderung nötig (keine neue Kante, kein neues Crate) | – | – |
+| `clippy.toml`: zwei `disallowed-methods`-Einträge (`D-93`) | Agent in `V0` | `V0` |
+| Triage der 192 `D-93`-Fundstellen (Fix oder `#[expect]` mit Kategorie) | Agent in `V0`/`F1.1` | vor `V3` |
+| `PA-25`…`PA-40` | Agent; `PA-26` auf dem Messhost des Nutzers | `PA-25` in `V0`, Rest vor `F4.1` |
+| `T-REUSE-1`, `T-OUT-1`, `T-APPLY-1`, `T-QUAR-1`, `T-RMW-1` anlegen | Agent | `V0` |
+| Quelldokumente der Pilot-Bestände aufbewahren (Neu-Einlesen statt Migration bis 1.0, `D-92`) | Nutzer/Pilotkunde | ab Pilot |
+| Wert `compact_retired_ratio`, `compact_min_retired` | Messung `F3.4` | `F3.4` |
+| Faktor `k` der Apply-Speicherschranke (`D-90`) | Messung `V3` | `V3` |
+| Doppelte RRF-Konstante (`rank/fusion/types.rs:257` neben `types/saos.rs:162`) | Agent | `V1` (`rank` → `engine`) |
+| SPEC-Diff Rev. 12 anwenden (MSA v4.4) | erledigt 2026-12-08 | – |
+| `T-SCAN-1` als Rot-Test (`D-102`) | Agent | `V0` |
+| Wert `erase_rewrite_window` (`D-99`) | Messung `F3.6` | `F3.6` |
+| `tools/check_wording.py` mit Self-Test und Rot-Probe (`D-101`) | Agent | `F0.5` |
+

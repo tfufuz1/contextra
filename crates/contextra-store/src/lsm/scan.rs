@@ -158,10 +158,10 @@ impl LsmStorage {
         let (active_memtable, immutable_memtables, sstables, vis) = {
             let state = self.state.read().await;
             let sstables = self.sstables.read().await;
+            let visible = self.pipeline.visible_seq_u64();
             let vis = Visibility {
-                snapshot_seq: (request.max_seq & !TOMBSTONE_BIT)
-                    .min(self.last_applied_seq.load(Ordering::Acquire)),
-                last_tx: self.last_committed_tx.load(Ordering::Acquire),
+                snapshot_seq: (request.max_seq & !TOMBSTONE_BIT).min(visible),
+                last_tx: visible,
             };
             (
                 std::sync::Arc::clone(&state.memtable),

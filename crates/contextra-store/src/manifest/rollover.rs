@@ -116,6 +116,22 @@ impl Manifest {
             header.extend_from_slice(super::core::MANIFEST_HEADER_MAGIC);
             header.push(super::core::CURRENT_MANIFEST_VERSION);
             header.extend_from_slice(&snapshot_frame);
+            let mut extra = Vec::new();
+            if let Some(fmt) = state_snapshot.store_format() {
+                extra.push(crate::manifest::ManifestEntry::StoreFormat { version: fmt });
+            }
+            if let Some(cp) = state_snapshot.wal_checkpoint_v5() {
+                extra.push(crate::manifest::ManifestEntry::WalCheckpointV5(cp));
+            }
+            if state_snapshot.applied_seq() > contextra_types::CommitSeq::ZERO {
+                extra.push(crate::manifest::ManifestEntry::FusedFlush {
+                    applied_seq: state_snapshot.applied_seq(),
+                    sst_files: Vec::new(),
+                });
+            }
+            if !extra.is_empty() {
+                header.extend_from_slice(&super::entry::encode_batch_frame(&extra)?);
+            }
 
             write_durable_temp(&self.io, &tmp_path, header).await?;
 

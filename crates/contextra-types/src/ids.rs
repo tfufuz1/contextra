@@ -232,3 +232,225 @@ impl Timestamp {
         self.0
     }
 }
+
+/// Streng monotone Commit-Sequenznummer aus dem WAL-Writer-Aktor (`D-66`, `D-79`, `I-3`).
+///
+/// Bewusst **ohne** `From<u64>`, **ohne** `From<TxId>` und **ohne** `MAX`-Sentinel;
+/// Deserialisierung erfolgt ausschließlich über [`CommitSeq::from_wire`].
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
+#[repr(transparent)]
+pub struct CommitSeq(u64);
+
+impl CommitSeq {
+    /// Anfangszustand eines leeren Stores vor dem ersten Commit (`0`).
+    pub const ZERO: Self = Self(0);
+
+    /// Konstruiert eine `CommitSeq` ausschließlich aus Persistenz-/Wire-Dekodierern (`D-94`).
+    #[inline]
+    pub const fn from_wire(raw: u64) -> Self {
+        Self(raw)
+    }
+
+    /// Liefert den inneren `u64`-Wert für Persistenz, Schlüsselbildung oder Telemetrie.
+    #[inline]
+    pub const fn as_u64(self) -> u64 {
+        self.0
+    }
+
+    /// Liefert `self + 1` oder `None` bei `u64`-Überlauf.
+    #[inline]
+    pub const fn next(self) -> Option<Self> {
+        match self.0.checked_add(1) {
+            Some(v) => Some(Self(v)),
+            None => None,
+        }
+    }
+
+    /// Addiert ein Delta mit Überlaufprüfung.
+    #[inline]
+    pub const fn checked_add(self, delta: u64) -> Option<Self> {
+        match self.0.checked_add(delta) {
+            Some(v) => Some(Self(v)),
+            None => None,
+        }
+    }
+
+    /// Subtrahiert sättigend bis minimal [`CommitSeq::ZERO`].
+    #[inline]
+    pub const fn saturating_sub(self, delta: u64) -> Self {
+        Self(self.0.saturating_sub(delta))
+    }
+}
+
+impl fmt::Display for CommitSeq {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// Dichte Chunk-Slot-Nummer innerhalb `(TenantId, CatalogColId, GenerationId)` (`D-68`, `D-86`, `V2`).
+#[derive(
+    Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize,
+)]
+#[repr(transparent)]
+pub struct ChunkSlot(pub u32);
+
+impl ChunkSlot {
+    /// Erster Slot (`0`).
+    pub const ZERO: Self = Self(0);
+
+    /// Liefert den inneren `u32`-Wert.
+    #[inline]
+    pub const fn as_u32(self) -> u32 {
+        self.0
+    }
+
+    /// Big-Endian-Kodierung für schlüsselgeordnete Store-Präfixe (`r:{slot_be32}`, `I-15`).
+    #[inline]
+    pub const fn to_be_bytes(self) -> [u8; 4] {
+        self.0.to_be_bytes()
+    }
+
+    /// Dekodiert Big-Endian-Bytes zu einem `ChunkSlot`.
+    #[inline]
+    pub const fn from_be_bytes(bytes: [u8; 4]) -> Self {
+        Self(u32::from_be_bytes(bytes))
+    }
+
+    /// Nächster dichter Slot mit Überlaufprüfung (`None` bei `u32::MAX`).
+    #[inline]
+    pub const fn next(self) -> Option<Self> {
+        match self.0.checked_add(1) {
+            Some(v) => Some(Self(v)),
+            None => None,
+        }
+    }
+}
+
+impl fmt::Display for ChunkSlot {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// Generations-ID einer Collection für zweiphasiges `compact()` (`D-86`, `V2`).
+#[derive(
+    Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize,
+)]
+#[repr(transparent)]
+pub struct GenerationId(pub u64);
+
+impl GenerationId {
+    /// Startgeneration (`0`).
+    pub const INITIAL: Self = Self(0);
+
+    /// Liefert den inneren `u64`-Wert.
+    #[inline]
+    pub const fn as_u64(self) -> u64 {
+        self.0
+    }
+
+    /// Nächste Generation (`self + 1`).
+    #[inline]
+    pub const fn next(self) -> Option<Self> {
+        match self.0.checked_add(1) {
+            Some(v) => Some(Self(v)),
+            None => None,
+        }
+    }
+}
+
+impl fmt::Display for GenerationId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// Dichte `u32`-Collection-ID pro `TenantId` im Store-Katalog (`SPEC §5.1`, `D-86`, `D-97`).
+#[derive(
+    Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize,
+)]
+#[repr(transparent)]
+pub struct CatalogColId(pub u32);
+
+impl CatalogColId {
+    /// Liefert den inneren `u32`-Wert.
+    #[inline]
+    pub const fn as_u32(self) -> u32 {
+        self.0
+    }
+
+    /// Nächste Katalog-ID mit Überlaufprüfung.
+    #[inline]
+    pub const fn next(self) -> Option<Self> {
+        match self.0.checked_add(1) {
+            Some(v) => Some(Self(v)),
+            None => None,
+        }
+    }
+}
+
+impl fmt::Display for CatalogColId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// Validierter Collection-Name (`1..=64` Zeichen ASCII `[a-zA-Z0-9_-]`, `SPEC §5.1`).
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
+pub struct CollectionName(String);
+
+impl CollectionName {
+    /// Maximale Länge in Bytes/ASCII-Zeichen.
+    pub const MAX_LEN: usize = 64;
+
+    /// Validiert und konstruiert einen [`CollectionName`].
+    pub fn try_new(name: impl Into<String>) -> Result<Self> {
+        let s = name.into();
+        if s.is_empty() || s.len() > Self::MAX_LEN {
+            return Err(ContextraError::InvalidInput(format!(
+                "CollectionName length must be 1..={}: got {}",
+                Self::MAX_LEN,
+                s.len()
+            )));
+        }
+        if !s
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            return Err(ContextraError::InvalidInput(
+                "CollectionName must contain only ASCII [a-zA-Z0-9_-]".into(),
+            ));
+        }
+        Ok(Self(s))
+    }
+
+    /// Liefert den validierten Namen als `&str`.
+    #[inline]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for CollectionName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+#[cfg(test)]
+mod commit_seq_tests {
+    use super::CommitSeq;
+
+    #[test]
+    fn commit_seq_wire_next_and_ordering() {
+        assert_eq!(CommitSeq::ZERO.as_u64(), 0);
+        let one = CommitSeq::ZERO.next().unwrap();
+        let two = one.next().unwrap();
+        assert!(CommitSeq::ZERO < one && one < two);
+        assert_eq!(CommitSeq::from_wire(42).as_u64(), 42);
+        assert_eq!(CommitSeq::from_wire(5).saturating_sub(10), CommitSeq::ZERO);
+        assert_eq!(CommitSeq::from_wire(u64::MAX).next(), None);
+        assert_eq!(format!("{two}"), "2");
+    }
+}

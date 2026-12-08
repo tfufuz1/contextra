@@ -428,6 +428,74 @@ impl SnapshotRegistry {
         self.min_read_snapshot().unwrap_or(current_seq)
     }
 
+    /// Pinnt die aktuell sichtbare Sequenz atomar zur `active`-Sperre (`I-4`, `D-79`, Loom **L1**).
+    ///
+    /// Lädt `visible.load(Ordering::Acquire)` **innerhalb** von `active.lock()`, sodass
+    /// [`Self::gc_horizon`] niemals einen gleichzeitig gepinnten kleineren Snapshot überholt.
+    pub fn pin_current(&self, visible: &AtomicU64) -> SnapshotGuard {
+        let now_nanos = self.inner.clock.monotonic_nanos();
+        let mut active = self.inner.active.lock();
+        let seq_no = visible.load(Ordering::Acquire) & !TOMBSTONE_BIT;
+        let (id, revoked) =
+            self.insert_meta_locked(&mut active, RegistrationKind::Guard, None, seq_no, now_nanos);
+        SnapshotGuard {
+            registry: Arc::clone(&self.inner),
+            id,
+            seq_no,
+            tenant: None,
+            revoked,
+        }
+    }
+
+    /// Wie [`Self::pin_current`], jedoch mandantenbezogen und fail-closed bei Kapazitätslimit (`I-4`).
+    pub fn try_pin_current(
+        &self,
+        tenant: Option<TenantId>,
+        visible: &AtomicU64,
+    ) -> Result<SnapshotGuard> {
+        let now_nanos = self.inner.clock.monotonic_nanos();
+        let max_active = self.config().max_active_snapshots;
+        let mut active = self.inner.active.lock();
+        let seq_no = visible.load(Ordering::Acquire) & !TOMBSTONE_BIT;
+
+        let total_active: usize = active.values().map(|v| v.len()).sum();
+        if total_active >= max_active {
+            return Err(ContextraError::limit_exceeded(
+                max_active,
+                format!(
+                    "Snapshot registry capacity exceeded ({} active snapshots >= max {})",
+                    total_active, max_active
+                ),
+            ));
+        }
+
+        let (id, revoked) = self.insert_meta_locked(
+            &mut active,
+            RegistrationKind::Guard,
+            tenant,
+            seq_no,
+            now_nanos,
+        );
+        Ok(SnapshotGuard {
+            registry: Arc::clone(&self.inner),
+            id,
+            seq_no,
+            tenant,
+            revoked,
+        })
+    }
+
+    /// Berechnet `min(visible, active.min())` unter derselben `active`-Sperre wie
+    /// [`Self::pin_current`] (`I-4`, `D-79`, Loom **L1**).
+    pub fn gc_horizon(&self, visible: &AtomicU64) -> u64 {
+        let active = self.inner.active.lock();
+        let vis = visible.load(Ordering::Acquire) & !TOMBSTONE_BIT;
+        match active.keys().next().copied() {
+            Some(min_active) => vis.min(min_active),
+            None => vis,
+        }
+    }
+
     /// Widerruft alle Registrierungen (`Guard` und `Pin`) des Mandanten im Bereich
     /// `seq ∈ range ∧ seq <= gated_seq`.
     ///
@@ -828,6 +896,29 @@ mod tests {
 
         drop(guard);
         assert_eq!(registry.min_active_seqno(), u64::MAX);
+    }
+
+    #[test]
+    fn test_pin_current_and_gc_horizon_atomic_contract() {
+        let registry = Arc::new(SnapshotRegistry::new());
+        let visible = AtomicU64::new(10);
+
+        assert_eq!(registry.gc_horizon(&visible), 10);
+        let guard = registry.pin_current(&visible);
+        assert_eq!(guard.seq_no(), 10);
+
+        visible.store(25, Ordering::Release);
+        assert_eq!(registry.gc_horizon(&visible), 10);
+
+        let guard_tenant = registry
+            .try_pin_current(Some(TenantId(7)), &visible)
+            .expect("try_pin_current");
+        assert_eq!(guard_tenant.seq_no(), 25);
+
+        drop(guard);
+        assert_eq!(registry.gc_horizon(&visible), 25);
+        drop(guard_tenant);
+        assert_eq!(registry.gc_horizon(&visible), 25);
     }
 
     // Prüft die korrekte Bestimmung der minimal aktiven Sequenznummer bei mehreren parallelen Snapshots.

@@ -109,6 +109,28 @@ fn encode_v2_entry(entry: &ManifestEntry, out: &mut Vec<u8>) -> Result<()> {
             out.push(5);
             out.extend_from_slice(hmac);
         }
+        ManifestEntry::StoreFormat { version } => {
+            out.push(6);
+            out.extend_from_slice(&version.to_le_bytes());
+        }
+        ManifestEntry::WalCheckpointV5(cp) => {
+            out.push(7);
+            out.extend_from_slice(&cp.min_replay_seg_id.to_le_bytes());
+            out.extend_from_slice(&cp.min_replay_offset.to_le_bytes());
+            out.extend_from_slice(&cp.anchor_tag);
+            out.extend_from_slice(&cp.retired_hwm_seq.as_u64().to_le_bytes());
+        }
+        ManifestEntry::FusedFlush {
+            applied_seq,
+            sst_files,
+        } => {
+            out.push(8);
+            out.extend_from_slice(&applied_seq.as_u64().to_le_bytes());
+            out.extend_from_slice(&checked_u32_len(sst_files.len(), "fused sst count")?.to_le_bytes());
+            for path in sst_files {
+                encode_name(path, out)?;
+            }
+        }
     }
     Ok(())
 }
@@ -261,6 +283,42 @@ fn decode_v2_entry(data: &[u8], pos: &mut usize) -> Result<ManifestEntry> {
                 .try_into()
                 .map_err(|_| ContextraError::Serialization("Invalid WAL HWM size".into()))?,
         }),
+        6 => Ok(ManifestEntry::StoreFormat {
+            version: take_u32(data, pos)?,
+        }),
+        7 => {
+            let min_replay_seg_id = take_u32(data, pos)?;
+            let min_replay_offset = take_u64(data, pos)?;
+            let anchor_tag: [u8; 16] = take(data, pos, 16)?
+                .try_into()
+                .map_err(|_| ContextraError::Serialization("Invalid WalCheckpointV5 anchor_tag".into()))?;
+            let retired_hwm_seq = contextra_types::CommitSeq::from_wire(take_u64(data, pos)?);
+            Ok(ManifestEntry::WalCheckpointV5(crate::wal::mfw5::WalCheckpoint {
+                min_replay_seg_id,
+                min_replay_offset,
+                anchor_tag,
+                retired_hwm_seq,
+            }))
+        }
+        8 => {
+            let applied_seq = contextra_types::CommitSeq::from_wire(take_u64(data, pos)?);
+            let count = usize::try_from(take_u32(data, pos)?).map_err(|_| {
+                ContextraError::Serialization("FusedFlush sst count not representable".into())
+            })?;
+            if count > data.len().saturating_sub(*pos) / 6 {
+                return Err(ContextraError::Serialization(
+                    "FusedFlush sst count exceeds remaining manifest frame".into(),
+                ));
+            }
+            let mut sst_files = Vec::with_capacity(count);
+            for _ in 0..count {
+                sst_files.push(take_name(data, pos)?);
+            }
+            Ok(ManifestEntry::FusedFlush {
+                applied_seq,
+                sst_files,
+            })
+        }
         _ => Err(ContextraError::Serialization(format!(
             "Unknown v2 manifest entry tag {tag}"
         ))),
@@ -395,6 +453,15 @@ pub enum ManifestEntry {
     },
     /// A WAL high-water-mark entry recording the valid WAL-tail HMAC at flush/checkpoint time.
     WalCheckpoint { hmac: [u8; 32] },
+    /// Canonical store format marker (`store_format = 5` from V3+, `D-92`).
+    StoreFormat { version: u32 },
+    /// Checkpoint-Anker vor dem Löschen versiegelter `MFW5`-Segmente (`I-12`, `D-81`).
+    WalCheckpointV5(crate::wal::mfw5::WalCheckpoint),
+    /// Verschmolzener Flush-Anker (`applied_seq = S`, `D-69`, `V4`).
+    FusedFlush {
+        applied_seq: contextra_types::CommitSeq,
+        sst_files: Vec<PathBuf>,
+    },
 }
 
 impl ManifestEntry {
@@ -453,6 +520,13 @@ impl ManifestEntry {
             ManifestEntry::WalCheckpoint { hmac } => {
                 payload.push(4u8); // op_tag = 4
                 payload.extend_from_slice(hmac);
+            }
+            ManifestEntry::StoreFormat { .. }
+            | ManifestEntry::WalCheckpointV5(_)
+            | ManifestEntry::FusedFlush { .. } => {
+                return Err(ContextraError::Serialization(
+                    "StoreFormat/WalCheckpointV5/FusedFlush require CMAN v2+ encoding".into(),
+                ));
             }
         }
 

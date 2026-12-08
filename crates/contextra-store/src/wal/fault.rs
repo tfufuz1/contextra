@@ -105,6 +105,7 @@ struct State {
     /// Ausgelöste Torn Writes `(id, bytes)`, die der Flusher noch ausführen muss.
     torn: Mutex<Vec<(u64, usize)>>,
     sync_block: Mutex<Option<(u64, Latch)>>,
+    drop_after_sync_id: Mutex<Option<u64>>,
 }
 
 /// Fault-Regeln einer WAL- bzw. Store-Instanz. Klone teilen sich den Zustand.
@@ -129,6 +130,10 @@ impl Drop for FaultGuard {
             .sync_block
             .lock()
             .take_if(|(id, _)| *id == self.id);
+        self.state
+            .drop_after_sync_id
+            .lock()
+            .take_if(|id| *id == self.id);
         if let Some(latch) = &self.latch {
             latch.release();
         }
@@ -241,12 +246,19 @@ impl WalFaults {
         (!torn.is_empty()).then(|| torn.remove(0).1)
     }
 
-    pub(crate) fn take_truncate_failure(&self) -> bool {
-        let mut rules = self.0.rules.lock();
-        let pos = rules
-            .iter()
-            .position(|r| matches!(r.action, Action::FailTruncate));
-        pos.map(|idx| rules.remove(idx)).is_some()
+    /// Beendet die Flusher-Task beim nächsten Append nach erfolgreichem `fsync` und vor `ack.send` (`T-OUT-1`).
+    pub fn drop_flusher_after_next_sync(&self) -> FaultGuard {
+        let id = self.next_id();
+        *self.0.drop_after_sync_id.lock() = Some(id);
+        FaultGuard {
+            state: Arc::clone(&self.0),
+            id,
+            latch: None,
+        }
+    }
+
+    pub(crate) fn take_drop_after_sync(&self) -> bool {
+        self.0.drop_after_sync_id.lock().take().is_some()
     }
 
     /// Verbraucht einen ausstehenden fsync-Fehler und liefert dessen `errno`.

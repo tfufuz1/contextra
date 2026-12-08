@@ -12,12 +12,6 @@ use std::path::Path;
 #[cfg(not(contextra_loom))]
 use crate::lsm::config::DurabilityMode;
 
-pub(crate) use crate::fsync::sync_parent_dir;
-
-/// Typgelöschter Lebensdauer-Anteil (WP-L1): hält z. B. die Verzeichnissperre eines Stores,
-/// solange ein nicht getrackter, aber besitzgebundener Hintergrund-Task (WAL-Flusher) läuft.
-pub(crate) type KeepAlive = std::sync::Arc<dyn std::any::Any + Send + Sync>;
-
 /// Sperre des Datenverzeichnisses.
 ///
 /// Hält `.dirlock` ([`contextra_sys::DirLock`]) und zusätzlich die bisherige Sperrdatei
@@ -193,12 +187,4 @@ pub(crate) fn saturating_f64_to_u64(x: f64) -> u64 {
 #[must_use]
 pub(crate) fn saturating_f64_to_usize(x: f64) -> usize {
     usize::try_from(saturating_f64_to_u64(x)).unwrap_or(usize::MAX)
-}
-
-/// Sättigende Konvertierung `u128 → u64` für Dauer-Metriken (z. B. `as_nanos()`).
-#[cfg_attr(contextra_loom, allow(dead_code))]
-#[inline]
-#[must_use]
-pub(crate) fn saturating_u128_to_u64(x: u128) -> u64 {
-    u64::try_from(x).unwrap_or(u64::MAX)
 }

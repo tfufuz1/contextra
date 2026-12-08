@@ -1,0 +1,245 @@
+# Contextra – Fehlerinventar (konsolidiert)
+
+**Stand:** 2026-12-08, HEAD `d73cbe0c87e6cfa14023294341dafaf13a5a291d`. **Rang:** informativ (Befundliste). Entscheidungen stehen nur in `docs/ENTSCHEIDUNGEN.md`, Normtext nur in `docs/SPEC.md`, Diagnoseaufträge nur im Register §2 (`PA-xx`). Dieses Inventar ist die **einzige** Befundliste; neue Befunde werden hier angehängt.
+
+**Zusammengeführt aus** (die ersten beiden Originale über `git show d73cbe0c8:docs/…`; das vertiefte Inventar war nie eingecheckt und ist vollständig hier aufgegangen):
+
+| Quelle | Prüfstand | ID-Raum hier |
+| --- | --- | --- |
+| Schwachstellen-Inventar (verifiziert), 07.12.2026 | Klon `2ac8f50`, Evidenz `evidence/` (23 Läufe), `clippy --lib --bins` | `SV-01`…`SV-08`, `A1`…`A10`, `B1`…`B5`, `C1`…`C4`, `D1`…`D7`, `E1`…`E8`, `F1`…`F10` |
+| Fehlerinventar v2, 06.12.2026 | Klon `c385a95`, Benchmark-Evidenz 28.11.–06.12. | `BX-01`…`BX-22`, `U-02`, `Audit F-xx` (Audit-Befundliste `fbd159d`), `Spez. P-xx/D-xx` (Inventar v3 `420a6e1`) |
+| Fehler- und Schwachstellen-Inventar (vertieft, Rev. 2), 07.12.2026 | Audit `evidence/audit-20261207T025943Z-357fd4207`, HEAD `d997920` | im Original `F-01`…`F-22`, `N-01`…`N-07`, `S-01`…`S-06`, `H-01`…`H-03`, `T-01`; hier mit Präfix **`AU-`** (`AU-F01`, `AU-N01`, …), weil `F-xx` mit `Audit F-xx` und `N-x` mit dem Rev.-11-Auftrag kollidiert |
+| Architektur-Neuentscheidung Rev. 9, 05.12.2026 (Befundteil) | HEAD `ad9f3cd99`, statisch | `A-01`…`A-22` (mit Bindestrich; nicht zu verwechseln mit `A1`…`A10`) |
+| Rev.-11-Prüfung, 08.12.2026 | HEAD `d73cbe0c8` | `R11-01`…`R11-07` |
+| Konzeptabgleich `docs/concepts/ACTA-SPEC-FINAL.md` und `SPEC(20).md`, 08.12.2026 | HEAD `d73cbe0c8`, statisch | `KA-01`…`KA-05` |
+
+**Schwere:** **P0** blockiert eine Kernzusage (Durability, Speicherstabilität, Abnahme) · **P1** Korrektheit oder fehlender Beleg für eine Kernzusage · **P2** Qualitäts- oder Prozessmangel · **P3** Nebenbefund. Umrechnung der Quellskalen: K → P0, H → P1, M → P2, N → P3.
+
+**Stand-Spalte:** ✔ Code = am genannten HEAD gelesen · ✔ Lauf = ausgeführt · Evidenz = aus fremdem Lauf, nicht reproduziert · Hypothese = plausibel, ungeprüft. „HEAD“ ohne Hash meint `d73cbe0c8`.
+
+**Lösungs-Spalte:** Register-Eintrag (`D-xx`) und Paket aus `SPEC` §11. Befunde in Modulen, die `V3` löscht, werden nicht geflickt (Register Rev. 11, Regel „Wurzel statt Symptom“).
+
+---
+
+## 1. Offene Befunde
+
+### 1.1 Commit-Modell, Saga, Sichtbarkeit
+
+| ID | Alias | Schw. | Befund | Ort | Stand | Lösung |
+| --- | --- | --- | --- | --- | --- | --- |
+| `A-01` | `SV-01`, `D1` | P1 | Zwei Uhren: HNSW stempelt `insert_seq = tx.inner()` (Engine-TxId), Abfragen pinnen die LSM-Sequenz je Operation. Der Hybridpfad ruft `search_filtered` ohne Sequenz und filtert erst bei der Hydration. `do_delete` entfernt sofort global (`core_rebuild.rs:423-427`) | `vector/hnsw/vector_index_impl.rs:290`, `store/lsm/ops/write.rs:597-598`, `engine/collection/search/filtered.rs:219` | ✔ Code HEAD | `D-66`, `D-79`; `V1` |
+| `A-02` | – | P1 | Nach jedem Neustart tragen alle Vektoren dieselbe `insert_seq` (ein `allocate_tx` für den ganzen Aufbau) | `engine/collection/mod.rs:585-609` | ✔ Code `ad9f3cd99` | `D-66`, `D-69`; `V1`/`V4` |
+| `A-03` | `SV-06`, `D5` | P1 | Snapshot-Suche kopiert das ganze `seq_log` und prüft jeden Kandidaten mit Vollscan; `rfind` je Insert | `vector/hnsw/seq_log.rs:164-211`, `vector_index_impl.rs:346-351` | ✔ Code `2ac8f50` | `D-68`, `D-79`; `V2` (`seq_log` entfällt) |
+| `A-04` | – | P2 | `compact_seq_log` ohne Produktionsaufrufer, Protokoll wächst unbegrenzt | `vector/hnsw/types.rs:663` | ✔ Code `ad9f3cd99` | `D-68`; `V2` |
+| `A-05` | `SV-02`, `E1` | P0 | Vier durable Store-Commits je Transaktion (Intent, Daten, Stage-1, Committed), ≈ 23 ms je Dokument bei `Synced`; Gate „≥ 2000 Chunks/s“ strukturell unerreichbar. Daten werden vor dem Committed-Marker sichtbar | `engine/transaction/db_transaction_commit.rs:224-399` | ✔ Code `2ac8f50` | `D-67`, `D-80`; `V3` |
+| `A-06` | – | P1 | Text-Postings in einem fünften `commit` nach dem Daten-Commit; Kommentar „atomically across all 4 indices“ falsch | `db_transaction_commit.rs:262,299`; `text/inverted/index_struct.rs:768-771` | ✔ Code `ad9f3cd99` | `D-67`; `V3` |
+| `A-07` | `SV-03`, `E2` | P1 | Kompensation löscht Index-Einträge statt den Vorzustand herzustellen; Delete-Fehler nur geloggt | `engine/transaction/compensating_actions.rs:255-330` | ✔ Code `2ac8f50` | `D-67`; `V3` (Rückbau) |
+| `A-08` | `E4` | P2 | `CompensateGraphAction` nach dem letzten fehlbaren Schritt eingereiht, unerreichbar | `db_transaction_commit.rs:336-351` | ✔ Code `2ac8f50` | `V3` (Rückbau) |
+| `A-09` | `E1`, `E5` | P1 | Stage-/Committed-Marker-Fehler verschluckt (`if let Ok`, `let _ =`, Ersatzmarker `b"{}"`), `commit` meldet `Ok(())`; `scan_pending_intents` deutet unlesbare Marker als „nicht pending“ | `db_transaction_commit.rs:285-305,357-399`; `transaction/cleanup.rs:111,115`; `lifecycle.rs:397-410` | ✔ Code `2ac8f50` | `D-67`, `D-89`; `V3` |
+| `A-10` | `E3` | P2 | HNSW-Kompensation mit fest `TenantId::try_new(1).unwrap_or_default()` | `db_transaction_commit.rs:325` | ✔ Code HEAD | `V3` (Rückbau); bis dahin `D-93` Kategorie `v3-rueckbau` |
+| `A-11` | `SV-05`, `E8` | P2 | Committete Intents nie gelöscht, Start scannt alle `__tx_intent:` | `contextra_impl/lifecycle.rs:394-436`; Löschpfade nur `collection/maintenance.rs:239,368` | ✔ Code `2ac8f50` | `D-67`, `D-92`; `V3` |
+| `E6` | – | P2 | `__tx_intent:`-Schlüssel pauschal der Collection „default“ zugeordnet; `CommitIntent::Pending` ohne Collection-Feld | `lifecycle.rs:231-245` | ✔ Code `c1bde28` | gegenstandslos mit `D-92` (keine Intent-Auflösung); `V3` |
+| `E7` | – | P2 | Hartes 30-s-Timeout bei `repair_on_open`; Open scheitert, Recovery beginnt neu | `lifecycle.rs:218-229` | ✔ Code `2ac8f50` | `D-92`; `V3` |
+| `A-12` | `D2` | P2 | Drei Lesezugriffe vor jedem Insert, Altwerte mit `u64::MAX` statt Tx-Snapshot; `get_at_seq_tracked(…, u64::MAX)` liest „neueste“, Laden von `current_seq` und Registrierung nicht atomar | `engine/collection/crud/insert.rs:323,344-362` (`:349,353`), `update.rs`, `delete.rs:52,56`, `links.rs:40-149`, `relate.rs:38`, `store/lsm/ops/read.rs:34-47` | ✔ Code HEAD (`insert.rs:349,353`) | `D-66`, `D-79`, `D-94`; `V1` |
+| `D3` | – | P2 | `scan_prefix_tracked` nimmt je Scan einen frischen Snapshot; zwei Scans einer Tx sehen verschiedene Stände | `store/lsm/ops/read.rs:49-67` | ✔ Code `2ac8f50` | `D-71`, `D-79`; `V1` |
+| `D4` | `Audit F-08` (Rest) | P2 | `TxId::new(u64::MAX)` als Ersatzkontext im Query- und Exportpfad: fehlender Kontext wird still „spätester Stand“ | `engine/collection/query_builder/builder_exec.rs:177`, `engine/src/export.rs:151` | ✔ Code HEAD | `D-94`; `V1` |
+| `Audit F-12` | – | P1 | `get_at_seq` filtert mit `last_committed_tx`, die getrackte Variante klemmt auf `last_applied_seq`; ob ein committeter, nicht angewendeter Commit sichtbar wird, ist offen | `store/lsm/ops/read.rs:~86` | Hypothese | entfällt mit `D-79`/`D-80` (publizierte Sequenz als einzige Quelle); `V1`/`V3` |
+| `A-22` | – | P1 | Checkpoint-Aufbewahrung und Löschgarantie schließen sich aus; ein Versprechen „Checkpoint belegt Inhalt und Löschung“ ist falsch | `engine/erasure/registry.rs:12-19`, `store/erasure/journal.rs:198` | ✔ Code `ad9f3cd99` | `D-75` (entschieden, Produktaussage) |
+| `R11-05` | – | P1 | `SPEC` §5.1 Idempotenz macht `upsert` bei gleichem `content_hash` + Fingerprint zum No-op, auch wenn `acl_labels`/`source` sich ändern; Slot-Reuse-Schlüssel deckt `r:{slot}` nicht ab | Normtext (MSA v4.2) | ✔ Code (Doku) | `D-88`; `V2`/`V3`/`F2.4` |
+| `R11-04` | – | P1 | Konsistenzschutz für Katalog und Fingerprint nur über prozesslokalen Lock-Shard je `Collection`-Objekt; FCW deckt nur `PutManifest` | `engine/collection/fingerprint.rs:60-66` | ✔ Code HEAD | `D-97`, `PA-25`; `V0`/`V3` |
+
+### 1.2 WAL, Durability, Recovery
+
+| ID | Alias | Schw. | Befund | Ort | Stand | Lösung |
+| --- | --- | --- | --- | --- | --- | --- |
+| `A1` | `SV-07` | P1 | Beschädigter letzter Frame gilt pauschal als Torn Tail, nur `warn!`; ein quittierter Commit kann still verloren gehen | `store/wal/v4.rs:98-114` | ✔ Code HEAD | `D-81`, `D-96`; `V3` |
+| `A2` | `SV-07` | P2 | `has_later_frame` prüft „größere Sequenz“, nicht „lückenlos anschließend“ (`D-56`) | `wal/v4.rs:~25-32` | ✔ Code `c1bde28` | `D-81` (`I-WAL-1`); `V3` |
+| `A3` | – | P3 | Byte-Scan ab jedem Offset mit CRC je Kandidat; teuer bei präparierten Dateien | `wal/v4.rs:~25` | ✔ Code `c1bde28` | `D-81` (Sync-Marke); `V3` |
+| `A4` | `Audit F-15` | P1 | V4-Replay liest die ganze WAL-Datei in einen `Vec` (RAM ∝ Segment, OOM-Kandidat) | `store/wal/io.rs:60-90` | ✔ Code HEAD | `D-81` (Streaming-Replay); `V3` |
+| `A5` | – | P2 | Kein Reparaturpfad für Mid-Log-Defekt im WAL (Salvage nur für SSTables) | `store/lsm/recovery.rs`, `lsm/config.rs:71` | ✔ Code `2ac8f50` | `D-81` (Präfix-Repair); `V3` |
+| `A6` | – | P2 | Im Modus `Buffered` kann nach Stromausfall „Korruption“ statt Verlust gemeldet werden | `lsm/config.rs:47-54` | ✔ Code `2ac8f50` | `D-81`, `D-96` (`RecoveredWithLoss`); `V3` |
+| `A7` | `K-020` | P0 | Store öffnete nach SIGKILL in 7/12 Läufen nicht (`wal-…000.log` fehlte); `crash_kill_durability` lief später leer (Exit 0 ohne Schreiben) | Evidenz `hd-store-nextest` (30.11.) | Evidenz, am HEAD unbekannt | `PA-28`; Zeugenprotokoll `V0` |
+| `A8` | – | P1 | `chaos_task_massacre` (Schlüssel fehlt in bestätigtem Commit), `fsync_timeout_triggers_clean_rollback` (Schlüssel abgebrochener Tx sichtbar) | Evidenz `hd-store-nextest` | Evidenz | `PA-28` |
+| `A9` | `R11-01` | P1 | `let _ = ack.send(…)` (20 Stellen) ohne Zähler; reißt der Antwortkanal nach Schreiben/`fsync` ab, erhält der Aufrufer `Storage("WAL flusher dropped")` statt `DurabilityOutcomeUnknown` | `store/wal/flusher.rs` (u. a. `:410,421`), `store/wal/io.rs:648-650` | ✔ Code HEAD | `D-80`, `D-89`; `V0` (`T-OUT-1`), `V3` |
+| `R11-02` | `AU-N02` (verwandt) | P1 | Replay lädt den ganzen WAL in die MemTable und meldet Budgetüberschreitung nur per `warn!`; ein `apply_batch`-Fehler würde im Replay erneut auftreten (Boot-Schleife) | `store/lsm/recovery.rs:440-446`; `SPEC` §6.9 (v4.2) | ✔ Code HEAD | `D-90`; `V0` (`T-APPLY-1`), `V3` |
+| `R11-03` | `SV-07` (Ergänzung) | P1 | Unmanifestierte SSTables landen in `quarantine/`, die Löschkette kennt das Verzeichnis nicht; `T-DEL-1` kann rot bleiben. Gleiches droht für `wal.quarantine/` | `store/lsm/recovery.rs:512-536` | ✔ Code HEAD | `D-91`; `V0` (`T-QUAR-1`), `V3` |
+| `R11-06` | – | P3 | `RecoveryPolicy` (SSTables, `Quarantine/Fail/Adopt`) und die WAL-Tail-Politik aus `D-81` tragen denselben Namen | `store/lsm/config.rs:69-79` | ✔ Code HEAD | `D-91` (`WalTailPolicy`) |
+| `Audit F-02` | – | P1 | Windows: `sync_parent` liefert immer `Err`; jeder HNSW-Save vergiftet den `DurabilityState` | `vector/persistence/durable.rs:167-213` | ✔ Code (v2) | `D-84`, `PA-33`; `V4` |
+| `Spez. D-08` | – | P1 | `HardlinkCloner` setzt `wal_tail_offset: None`; kein `sync_all`/`sync_dir`-Nachweis | `checkpoint/…/hardlink_cloner.rs:271` | ✔ Code `c385a95` | `PA-32`; `F1.5`/`V4` |
+| `AU-F14` | – | P1 | Recovery-Benchmark misst kein WAL-Replay (`close()` flusht vorher), nur Manifest-Laden | `benchmarks/contextra-bench/benches/competitive_kv.rs` (`bench_recovery_time_1m`), `store/lsm/engine.rs:290` | ✔ Code `d997920` | Messung neu aufsetzen (Kill statt `close`); `PA-39` |
+| `KA-03` | – | P1 | `SPEC` `R-10` sagt: ENOSPC ⇒ `ReadOnlyDegraded`, `erase` bleibt möglich. `ReadOnlyDegraded` ist nur als Variante definiert und wird nirgends erzeugt; `StorageFull` endet in `IoFault::NoSpace`. G3 muss SSTables, Segmente und HNSW neu schreiben und hat bei vollem Datenträger keinen Platz dafür; es gibt keine Reserve | `types/src/error.rs:507`, `store/src/io_seam/append_file.rs:67` | ✔ Code HEAD | `D-98`; `F1.4` |
+
+### 1.3 Speicher, Budget, Start, Datenmodell
+
+| ID | Alias | Schw. | Befund | Ort | Stand | Lösung |
+| --- | --- | --- | --- | --- | --- | --- |
+| `AU-N01` | – | P0 | Kein automatischer MemTable-Flush: `request_flush()` ruft nur `notify_one()`, niemand wartet darauf; im Dauerbetrieb wächst der Speicher monoton | `store/lsm/engine.rs:479`, `store/compaction/engine.rs:1072-1106`, `ops/write.rs:691-694,1166-1169` | ✔ Code `d997920` | **kein D-Eintrag**; Flush-Auslösung über `FlushBarrier` (`D-80`) und Budget (`D-55`) in `V3`/`F3.6` festzulegen; `PA-35` |
+| `AU-N02` | `R11-02` | P1 | Budget nicht bindend: `consume_memory` scheitert, `memtable.put` läuft trotzdem; HNSW-Arena außerhalb des Budgets | `store/…/commit.rs:135-147`, `write.rs:31` | ✔ Code `d997920` | `D-90` (Reservierung vor dem Anhängen), `D-55`; `V3`, `F3.6` |
+| `AU-F01` | – | P0 | Skalierungslauf 100k scheitert bei < 10 000 Dokumenten: `upsert_document` schreibt je Term die ganze `plb:`-Posting-Liste neu (≈ 25·n² Byte), zusammen mit `AU-N01` | `text/inverted/index_struct.rs:334,393-404`, `store/memtable.rs:237-274` | ✔ Code + Modell `d997920` | `D-69` (Text-Segmente, `plb:` entfällt); `V4`; Gegenprobe `PA-36` |
+| `AU-N03` | `A-15` | P1 | Schreibverstärkung je Dokument: Embedding als JSON im `user_key` (≈ 4 KB statt 1 536 B bei 384 d), Text doppelt, eine Tx je Einfügung | `engine/collection/mod.rs:81-101`, `crud/insert.rs:337-364` | ✔ Code `ad9f3cd99` | `D-69`, `D-74`; `V3`/`V4` |
+| `A-13` | `SV-04`, `D6` | P1 | `load_index` lädt die ganze Collection per `scan_prefix` in einen `Vec`, parst JSON, baut HNSW neu; `Err(_) => continue` überspringt still, `DocId::from_key(..)?` bricht dagegen ab | `engine/collection/mod.rs:579-609` (`:593,601`) | ✔ Code HEAD | `D-69`, `D-70`; `V4` (Start ohne Neuaufbau) |
+| `A-14` | `D6`, `K-036` | P2 | HNSW-Persistenz (`save`/`load_mmap`, ≈ 2 400 Zeilen) ohne Produktionsaufrufer | `vector/hnsw/types.rs:600-604,795-801,1190-1212` | ✔ Code `ad9f3cd99` | `D-70`; `V4` |
+| `C1` | – | P2 | `collect_sorted` hält alle 16 Shard-Guards über die gesamte MemTable (`next_batch` ist inzwischen begrenzt) | `store/memtable.rs:510` | ✔ Code HEAD | `D-85` Nr. 5; `F1.4` |
+
+### 1.4 Observer und Panic-Isolation
+
+| ID | Alias | Schw. | Befund | Ort | Stand | Lösung |
+| --- | --- | --- | --- | --- | --- | --- |
+| `B1` | – | P1 | `catch_unwind`-Isolation wirkt nur bei `panic = "unwind"`; `release-dist`/`release-abort` setzen `panic = "abort"` | `store/lsm/observer.rs:146`, `Cargo.toml:165,170` | ✔ Code HEAD | `D-82`; `V3` (Observer gelöscht) |
+| `B2` | `BX-04…08` (Teil) | P1 | Synchrones `recv_timeout` (1 ms) im Commit-Pfad, `entries.to_vec()` je Observer und Commit; Evidenz Close 1,32 s, Einbruch 3,1 s | `observer.rs:17,400,426` | ✔ Code `c1bde28` | `D-82`; `V3` |
+| `B3` | – | P1 | `AsyncObserverAdapter` ignoriert `try_send`-Fehler und sendet leere Batches | `observer.rs:227-236` | ✔ Code `c1bde28` | `D-82`; `V3` |
+| `B4` | – | P2 | Thread-Spawn per `.ok()` verschluckt, `_thread_handle` nie gejoint | `observer.rs:160` | ✔ Code `c1bde28` | `D-82`; `V3` |
+| `B5` | – | P3 | `catch_unwind` im Compute-Pool schluckt Job-Panics; Kommentar mit `// SAFETY:` ohne `unsafe` | `vector/compute_pool.rs:72-90` | ✔ Code HEAD | `D-85` Nr. 5; `F1.1` |
+
+### 1.5 Nebenläufigkeit und Latenz
+
+| ID | Alias | Schw. | Befund | Ort | Stand | Lösung |
+| --- | --- | --- | --- | --- | --- | --- |
+| `BX-03` | `C2` (Teil) | P0 | `wal_truncate_ordering::proof_concurrent_flush_and_truncate_no_panic` in drei Läufen je 4/6–7 rot (Timeout). Kandidat: Zustand außerhalb des Flusher-Aktors (`truncate_epoch`, `prepare_batch`) | `store/tests/core/wal_truncate_ordering.rs:138`; `wal/hmac.rs:146`, `wal/io.rs:639,717` | Evidenz, Ursache Hypothese | `PA-27`; strukturell `D-80` (`V3`) |
+| `C2` | `BX-04…08`, `BX-20`, `Audit F-27` | P1 | `stress__store` in drei Läufen FAIL mit 9–10 flaky Tests (`t1` grün, `par`/`t2n` rot): Wanduhr-Schwellen 10 ms…2 s bei fsync-Median 4,6–5,3 ms, p99 59 ms; fünf nextest-Timeouts; `test_compaction_stress_and_gc` 4/6 rot | Evidenz `flake_report` ×3 | Evidenz | Konsistenzanteil `D-80` (`V3`); Testanteil: zählende Asserts, `Clock`, exklusive nextest-Gruppe |
+| `C3` | `Spez. P-13` | P3 | `AHashMap` und `changes_since` je Read im SSI-Zustand | `store/src/txn/ssi.rs` | ✔ Code `c385a95` | entfällt mit SSI (`D-83`); `V3` |
+| `KA-05` | – | P2 | Snapshot-Höchstalter (`ReapPolicy.max_pin_age`, `max_snapshot_age` 300 s) wird nur im Lösch-Treiber durchgesetzt und dort per `let _ =` verworfen. Ohne laufenden `erase`-Job pinnt ein vergessener Halter unbegrenzt; `Arc<CollectionView>`/gemappte Dateien haben keine Frist (Windows-Unlink, `SPEC` §9.3). Kein eigener Fehler „Frist abgelaufen“ getrennt von „Stand nicht mehr vorhanden“ | `engine/src/erasure/driver.rs:483-488`, `store/src/txn/pins.rs:49,710` | ✔ Code HEAD | `D-103` (Frist 60 s, `SnapshotExpired`); `V1`, `F1.3` |
+
+### 1.6 Retrieval, Vektor, Text, Graph
+
+| ID | Alias | Schw. | Befund | Ort | Stand | Lösung |
+| --- | --- | --- | --- | --- | --- | --- |
+| `Spez. P-02` | `N-06` (v3) | P0 | `rebuild_region` senkt den Recall (50 % gelöscht: 0,436 statt 0,510); `test_partial_rebuild_node_degree_no_isolation` rot | `vector/hnsw/…`, PROGRESS.log 05.12. | Evidenz | `PA-31`; `F3.4` |
+| `A-16` | – | P1 | Flat-Scan (`D-53`) existiert nicht | `vector/src` | ✔ Code `ad9f3cd99` | `D-70`; `V1` |
+| `Audit F-07` | `K-004` | P1 | Hydration an drei Stellen vor der Fusion, je Dokument ein `get_at_seq`; `multi_get_at` ungenutzt | `engine/…/hybrid/query.rs:367,396,502`, `hydrate.rs:32,82` | ✔ Code `c385a95` | `F3.3`, `V1` |
+| `A-21` | `Spez. P-01` | P2 | RRF-Gewichte: Werte am HEAD korrekt `(0.5, 0.325, 0.175)`, aber als zwei Konstanten (per Gleichheitstest gekoppelt) statt einer | `types/src/types/saos.rs:162`, `rank/src/fusion/types.rs:257,534` | ✔ Code HEAD (teilweise erledigt) | `D-76`, `D-77`; `V1` (`rank` → `engine`) |
+| `Spez. P-12` | – | P3 | `AHashMap<String, …>` in der RRF-Fusion | `rank/fusion/rrf.rs:53,56` | ✔ Code `c385a95` | `D-39`; `V1` |
+| `A-17` | – | P2 | Graph-Staging je Insert, `CsrGraph` je Collection, `contextra-graph` Pflichtabhängigkeit | `insert.rs:375-378`, `collections.rs:130-133` | ✔ Code `ad9f3cd99` | `D-73`; `V5` |
+| `A-18` | – | P2 | `futures::executor::block_on` auf Store-Futures im Text-Scanner | `text/inverted/scanner.rs:78-83,135,204` | ✔ Code `ad9f3cd99` | `D-72`; `V5` |
+| `A-19` | – | P1 | MCP-Ingest schreibt jeden Chunk als eigene Transaktion | `mcp/src/server_tools.rs:306` | ✔ Code `ad9f3cd99` | `D-74`; `F0.4`/`V3` |
+| `A-20` | – | P3 | `insert_text_only` und `upsert_text_only` fast identisch | `insert.rs:19-99` | ✔ Code `ad9f3cd99` | `D-67`; `V3` |
+| `Spez. P-03` | `AU-F07` | P1 | Hyperkanten kopieren Maps je Mutation (`Arc::make_mut` auf Nicht-COW-Maps), 56 → 690 µs; superlineares Kanten-Insert 60k→300k (×12,9) | `graph/…/hyperedge.rs:161-179`, `graph/csr/graph_write/edge_mutation.rs:13`, `csr/inner/cow.rs:342` | ✔ Code + Messung | `D-58` (Graph aus); `F3.7`; Profil `PA-40` |
+| `AU-N06` | – | P1 | Synchrone Vollkompaktierung alle 1 000 Kanten im Aufruferpfad (Default `rebuild_threshold: 1000`); Benchmark misst mit 10⁷ ohne Compaction | `edge_mutation.rs:13-60`, `csr/types.rs:84`, `binary_edge_regression.rs:28` | ✔ Code `d997920` | `F3.7` |
+| `AU-N07` | – | P2 | Feste 1 024 Pending-Shards; unter gehaltenem Snapshot kopiert `Arc::make_mut` den ganzen Shard je Schreibvorgang | `graph/csr/inner/cow.rs:195-199,347-357` | Hypothese | `F3.7`, `PA-40` |
+| `AU-F03` | – | P1 | CSR-Compaction 100k: ≈ 645 s je Iteration; lineare Suche widerlegt, Setup im gemessenen Teil vermutet | `csr_traversal_bench.rs` | Messung, Ursache offen | Bench auf `iter_batched`; `F3.7` |
+| `AU-F06` | – | P1 | Vektor-Recall-Tests laufen in TIMEOUT (Rayon-Konkurrenz plausibel) | `contextra-vector` Integrationstests | Evidenz | `F3.4` |
+| `AU-F18` | – | P2 | Recall@10 = 1,0 bei allen `ef_search` (Messung ohne Aussage) | `audit_benchmarks` | Evidenz | `D-43` (repräsentative Daten); `F3.4` |
+| `BX-13` | – | P1 | Random-Read 1,6× langsamer als redb (INVALID-Lauf); Schreibvergleich nicht gleichwertig (1 Tx vs. 200 Commits) | `competitive_kv.json` | Evidenz | `D-87`, `F3.2` |
+| `BX-17` | – | P2 | Hybrid vs. bestes Einzelsignal, Recall-Skalierung und Reranking nie gemessen; Wirkung der RRF-Gewichte unbelegt | `summary.md` | Evidenz (Lücke) | `PA-30`; `F2.5` |
+| Abschn. G | – | P2 | `StorageEngine::scan` liefert `Vec<(Vec<u8>, Vec<u8>)>` (Range-Scan 3,15× redb); `BoxFuture` je `put`/`commit`; `compute_distance` untrusted 1,44–1,59× | `ports/src/storage.rs:242` | Evidenz | `F3.2` (`S-05`), `V5`, `F3.4` |
+
+### 1.7 Sicherheit
+
+| ID | Alias | Schw. | Befund | Ort | Stand | Lösung |
+| --- | --- | --- | --- | --- | --- | --- |
+| `AU-S01` | – | P1 | Passphrase per HKDF ohne Stretching: ein Rateversuch = eine HMAC-Auswertung; Passphrase-String evtl. nicht gelöscht (Hypothese) | `crypto/src/crypto.rs:99-120` | ✔ Code `d997920` | `D-63`; `F1.6` (ohne Migration, `D-92`) |
+| `Spez. D-06` | – | P1 | Kein `Zeroizing` in `contextra-store`/`contextra-sys` | – | ✔ Code `c385a95` | `PA-32` |
+| `AU-S03` | – | P2 | Egress-Allowlist prüft Hostnamen als String; DNS-Rebinding möglich, falls die IP nicht gepinnt wird | `infer-http/src/client/policy.rs` | Hypothese | Prüfauftrag (Rebinding-Experiment) |
+| `AU-S04` | – | P2 | Egress-Audit standardmäßig aus (`NoopEgressAuditSink`) | `infer-http/src/client/tests.rs:1697` | ✔ Code `d997920` | offen, kein D-Eintrag |
+| `R11-07` | `F2`, `AU-S06` | P1 | Verschluckte Fehler im Produktionscode: 192 Stellen (81 `let _` auf `must_use`, 86 `Result::ok`, 25 `Result::unwrap_or_default`), dazu `contextra-testkit` 69 | Clippy-Probelauf | ✔ Lauf HEAD | `D-93`; `V0`/`F1.1` |
+
+### 1.8 Verifikation, Tests, CI
+
+| ID | Alias | Schw. | Befund | Ort | Stand | Lösung |
+| --- | --- | --- | --- | --- | --- | --- |
+| `BX-01` | `F1`, `AU-F05` | P0 | E2E ruft `contextra ingest`, das CLI kennt nur `gui` und `mcp`; `E2E-0`/`E2E-3` deterministisch rot | `cli/src/lib.rs:38-58`, `tests/e2e/tests/e2e.rs:30,225` | ✔ Code HEAD | `F0.4` |
+| `BX-02` | – | P0 | Release-Gate (0 FAIL/TIMEOUT/PARTIAL/SKIPPED/INVALID) in keinem Lauf erreicht | alle `summary.md` | Evidenz | `F4.1` |
+| `BX-09` | `F3`, `AU-F16` | P0 | Seit 02.12. kein Loom-, Miri-, ASan-, TSan- oder Fuzz-Lauf. Stand 02.12.: Loom `engine`/`store`/`mvcc`/`vector` kompilieren nicht, `loom__testkit` Attrappe, Miri `store`/`sys` rot, 7 Fuzz-Manifeste nicht parsbar (inzwischen parsbar, nie gelaufen); Miri/ASan im Audit als Harness-Fehler | Evidenz `bench-20261202T011303Z-b792f7f32`, Audit-Logs 153/154 | Evidenz | `PA-29`; `SPEC` §10.1 |
+| `F2` | `SV-08` | P1 | Zwei Python-Scanner mit Testcode-Heuristik, Baseline „darf nur sinken“; Cut-Scanner verdeckt ≈ 5 900 Produktionszeilen in 17 Dateien | `tools/zero_panic_analyzer.py`, `.panic-baseline.json`, `tools/bench_lib/workspace.py:~185` | ✔ Code HEAD (Dateien vorhanden) | `D-85` Nr. 3 (Scanner entfallen); `F1.1` |
+| `Audit F-01` | – | P1 | CI nur `ubuntu-latest`, keine macOS-/Windows-Matrix | `.github/workflows/ci.yml` | ✔ Code `c385a95` | `D-57`; `F0.5` |
+| `Audit F-17` | – | P1 | 16 `#[ignore]` ohne Gate | Code | ✔ Code `c385a95` | `D-87`; `F4.1` (Ziel 0) |
+| `Audit F-20` | – | P2 | `tests/arch` prüft weder `dev-`/`build-dependencies` noch `benchmarks/` | `tests/arch/src/lib.rs` | ✔ Code `c385a95` | `D-87` |
+| `Audit F-26` | – | P2 | `test_wal_rotate_and_seal_readonly_guarantee` scheitert als root (kein `euid`-Guard) | Code | ✔ Code `c385a95` | `D-87`; `F1.4` |
+| `Audit F-28` | – | P2 | `deny.toml`-Fristen (tokio-Wrapper 2027-04-30, bincode „R1.3“) nicht erzwungen | `deny.toml` | ✔ Code `c385a95` | `D-87`; `F0.5` |
+| `Audit F-29` | – | P2 | `mutants-guarantees.toml` verweist auf nicht existierende Dateien | `mutants-guarantees.toml` | ✔ Code `c385a95` | `D-87`; `F1.7` |
+| `Audit F-18` | – | P2 | `bincode 1.3.3` als Persistenzformat in `text`, `types`, `graph` | Cargo-Manifeste | ✔ Code `c385a95` | `R-7`; `F1.5` |
+| `AU-T01` | `AU-F04` | P2 | Soft-Delete-Gate (`proof_search_throughput_not_degraded_by_deletes`) methodisch nicht belastbar: verschiedene Instanzen, kollineare Vektoren, keine Wiederholung; gemessen 1,68 bzw. 2,17 gegen Schwelle 1,5 | `vector/tests/deleted_nodes_lock_contention.rs:118-200` | ✔ Code `d997920` | Testneubau (ABBA, ≥ 20 Läufe); `PA-38` |
+| `AU-N05` | `AU-F02` | P1 | Release-Lauf in einem Prozess: RSS-Messung (`/proc/self/statm`) enthält fremde Tests; RSS-Wachstum im redb-Differentialtest ungeklärt | `redb_operation_sequence.rs:14,866` | ✔ Code + Hypothese | nextest je Prozess, Versionszahl statt RSS |
+| `AU-F08` | – | P2 | Fuzz-Ziel `fuzz_graph_persist` nicht kompilierbar (außerhalb des Workspaces) | `contextra-graph/fuzz` | ✔ Code `d997920` | `F0.5` |
+| `AU-F09` | – | P2 | Kaputter Intra-Doc-Link `ContextraError::LockConflict` | `crates/contextra/src/lib.rs:121` | ✔ Code `d997920` | Hygiene |
+| `AU-F10` | – | P2 | LICENSE-Datei fehlt | Repo-Root | ✔ Code HEAD | `F4.2` |
+| `AU-F11` | – | P2 | Feature `test-utils` in `contextra-store` referenziert, nicht definiert | `store/src/lsm/engine.rs:495` | ✔ Code `d997920` | Hygiene |
+| `AU-F12` | – | P2 | Binary `contextra-measure` fehlt | `benchmarks/contextra-bench/src/bin/` | ✔ Code `d997920` | Hygiene |
+| `AU-F17` | `AU-H02` | P2 | Gates PASS bei 0 Benchmarks; Hyperedge-Gate misst 1k→5k und erkennt Superlinearität bei 60k–300k strukturell nicht | Audit-Logs 094, 114, 119; `hyperedge_insert_scaling` | ✔ Code `d997920` | leere Benchmarks ⇒ FAIL (`D-38`); `F0.5` |
+| `AU-F20` | – | P2 | Reifegrad-Angaben in `capabilities.toml` ohne Beleg | `capabilities.toml` | offen | Prüfung |
+| `AU-F21` | – | P3 | Wanduhr-Test Prompt-Injection; Guard teuer (233 Ausführungen/s im Fuzzing) | `prompt_injection/tests.rs:254` | Evidenz | Hygiene |
+| `AU-F22` | – | P3 | Doctests, Dateigrößen | – | teilweise | Hygiene |
+| `KA-01` | – | P1 | Positivkontrolle der Lösch-Scanner ist eine Attrappe. Der Vertrag lehnt einen Nachweis mit `control_matches == 0` ab, aber `KernelStoreScanner` ruft `record_control_match()` unbedingt **vor** dem Scan auf; Kanarien-Schlüssel werden von der Treffersuche ausgenommen statt als Pflichtfund verlangt. Der HNSW-Scanner zählt die Kontrolle, sobald der Kanarien-Index Knoten hat, ohne dass `scan_index_content` den Kanarienvektor finden muss. Ein blinder Scanner erzeugt so einen gültigen Nachweis (`ErasureState::Sealed`) | `store/src/erasure/purge_lsm.rs:802-807`, `vector/src/compat/scanner.rs:57-72`, Vertrag `ports/src/scanner/session.rs:53-61` | ✔ Code HEAD | `D-102`; Rot-Test `T-SCAN-1` in `V0`, Behebung `F1.2`, `V4` |
+| `KA-02` | – | P1 | Scanner-Abdeckung lückenhaft: SST- und Memtable-Scan vergleichen nur Schlüssel gegen `scope.keys`, nie Wertbytes; es gibt keine `WitnessLayer` für Text-Postings bzw. Textsegmente, Checkpoints und `quarantine/` (`D-91`) | `store/src/erasure/purge_lsm.rs:820-860`, `ports/src/scanner/layer.rs:12-27` | ✔ Code HEAD | `D-102` Nr. 2–4; `F1.2`, `V4` |
+
+### 1.9 Harness und Messung
+
+| ID | Alias | Schw. | Befund | Ort | Stand | Lösung |
+| --- | --- | --- | --- | --- | --- | --- |
+| `BX-15` | `BX-19` | P1 | Kein Heartbeat, kein `final`-Marker, keine Speichermessung außerhalb der Bench-Schritte; ein hart beendeter Lauf sieht „aktiv“ aus. `MemoryMax=6G` ist inzwischen vorhanden (`tools/tests/test_harness_hardening.py:114`) | `contextra_bench_all.py:2476-2480` | teilweise erledigt | `F0.5`; Abbruchursache `PA-26` |
+| `BX-21` | `F4`, `Spez. M-03/M-05` | P1 | `INVALID` führt nicht zu FAIL (`competitive_kv` PARTIAL/INVALID, `crypto`/`checkpoint` DEGRADED als PASS) | `summary.md`, `telemetry.csv` | Evidenz | `D-38`; `F0.5` |
+| `BX-12` | `F4` | P1 | Messqualität: Swap 85 226 Seiten, 98,9–104,1 °C; Cool-Target 75 °C weit überschritten, `--tune` wirkungslos | `telemetry.csv` (Lauf A) | Evidenz | `D-38`; `F4.1` |
+| `BX-10` | `BX-11`, `F4` | P1 | `competitive_kv` in vier Läufen nie fertig: ≈ 50 000 synchrone Einzel-Commits je Iteration; redb-Mixed, Scan, Recovery fehlen | `competitive_kv.rs:253-330` | ✔ Code `c385a95` | `D-87` (Batch-Parität); `F0.5`/`F3.2` |
+| `BX-14` | – | P1 | Step-Detail meldet „0 Hang/Timeout/Crash“ trotz 5 TIMEOUT-Flakes | `summary.md` vs. `flake__stress__store.json` | Evidenz | `F0.5` |
+| `BX-22` | – | P2 | Lauf bei geändertem Arbeitsbaum gestartet: 11 Schritte UNGUELTIG | `summary.md` 05.12. | Evidenz | Start-Abbruch bei dirty tree; `F0.5` |
+| `BX-16` | `F4` | P2 | `RLIMIT_MEMLOCK` 8 MiB: `mlock(FailClosed)` in `sys_bench` scheitert, nur INFO | `env.txt` | Evidenz | `D-87` (Sonde entfernen) |
+| `AU-F13` | – | P1 | `durable_flush_file_no_meta` 1,13 µs: nur mit No-op-`fsync` erklärbar (tmpfs vermutet); alle `sys_bench`-Durability-Werte ungültig, WAL-Group-Commit-Werte prüfen | `sys/src/durability.rs:162`, `sys_bench.rs:46-75` | Hypothese (stark) | `PA-37` |
+| `AU-F15` | `AU-N04` | P2 | Mutation und Coverage ohne Daten; Umgebungsfehler ENOSPC/EAGAIN in `/tmp` | Audit-Logs 106, 112, 145 | Evidenz | Harness-Tempdir auf ext4 |
+| `AU-F19` | – | P2 | Rauschen und Messhygiene (Vergleich `--no-overflow-checks` offen) | – | teilweise | `D-38` |
+| `AU-H01` | – | P2 | Scale-Harness verliert Fortschritt eines abgebrochenen Intervalls; `aborted_at_docs` ist der Intervallstart | `scale_100k.rs:264` | ✔ Code `d997920` | Harness |
+| `AU-H03` | – | P2 | Bench-Tempdir vermutlich in `/tmp` (bei tmpfs zählen Daten zum RSS) | `create_bench_tempdir` | offen | `PA-37` |
+
+### 1.10 Hygiene und Doku
+
+| ID | Alias | Schw. | Befund | Ort | Stand | Lösung |
+| --- | --- | --- | --- | --- | --- | --- |
+| `F5` | – | P3 | Leeres Feature `encryption-at-rest` (schaltet 8 Krypto-WAL-Tests ab) | `store/Cargo.toml:22`, `Cargo.toml:120` | ✔ Code HEAD | `D-85` Nr. 4; `F1.4` |
+| `F6` | – | P3 | `contextra_loom`-Pfad: sechsfach verschachtelte `unwrap_or_else` bis `loop {}`; Mock-`remove_file` still `Ok` | `store/wal/mod.rs:136-203` | ✔ Code `2ac8f50` | `D-85` Nr. 5; `V3` |
+| `F7` | – | P3 | Eingebettete „REVIEW-PASS“/„zero unsafe verified“/„RESOLVED“-Kommentare | `text/src/lib.rs:358-359`, `morphology/tests.rs:246-261`, `collection/mod.rs:~577` | ✔ Code `2ac8f50` | `D-87`; `F1.1` |
+| `F8` | `BX-18` | P3 | Fester Nutzerpfad `/home/freddy/…` in `tools/local-llm` und Evidenz | `tools/local-llm/contextra-dev/src/main.rs`, `systemd/ollama-vulkan.service`, `flake__stress__e2e.json` | ✔ Code HEAD | `D-87`; `F0.5`/`F2.5` |
+| `F10` | – | P3 | `io_seam`-Guard laut Evidenz rot (24 direkte fs-Aufrufe, Limit 20); Zählweise strittig | `store/io_seam` | Evidenz | offen, eigene Zählung nötig |
+| `Audit F-30` | – | P2 | `io_seam.rs:122-125`: `n > data.len()` endet per `unwrap_or_default` als Erfolg | `store/src/io_seam.rs:122-125` | ✔ Code `c385a95` | `D-85` Nr. 5; `F1.4` |
+| `Audit F-31` | – | P2 | Atomic-Write-Protokoll dreifach (vector, sys, Vfs-Port) | – | übernommen | `D-27`, `D-84`; `V4` |
+| `Audit F-14` | – | P2 | Collection-Namensregel doppelt, abweichend in Erasure und MCP | `engine/…/collections.rs:93,212` | ✔ Code `c385a95` | `D-87` (`CollectionName`); `F1.3`/`F3.1` |
+| `Audit F-21` | – | P3 | `contextra-infer-ollama` noch erwähnt in `mcp/API.md`, `engine/API.md`, `types/API.md` | Crate-Doku | ✔ Code `c385a95` | Hygiene |
+| `KA-04` | – | P2 | Die Garantiegrenze der Löschung ist nur per Verweis auf „`AGENTS.md` Regel 8“ normiert (`SPEC` §1 P4, §8.5, §8.10 Nr. 7; Register `D-01`, `D-34`, `D-42`, `D-64`). Die Datei existiert nicht mehr, der Regeltext steht nirgends im Repo; kein Gate prüft Überversprechen in README, MCP- und CLI-Texten | `docs/SPEC.md:52,331,383`, `docs/ENTSCHEIDUNGEN.md:147,226,273,379` | ✔ Code HEAD | `D-101` (`SPEC` §5.5); Verweise ersetzt; Gate `F0.5`, `stage` `F1.2` |
+
+---
+
+## 2. Erledigt, widerlegt, zurückgenommen
+
+| ID | Befund | Ergebnis | Beleg |
+| --- | --- | --- | --- |
+| `U-02` (`C4`, `Audit F-19`) | SSI-Register wächst bis fail-closed | erledigt (`D-78`); SSI entfällt in `V3` (`D-83`) | ✔ Lauf `m7_full_register_does_not_reject_disjoint_transactions` am `55e121e26`; `cargo test -p contextra-store --test txn` 74/74, 0 ignoriert am HEAD |
+| `A10` | Testorakel erwartet Sequenzen 1, 3 nach Rollback | Orakel korrigiert auf 1, 2 (`I-WAL-1`) | `store/tests/fault/wal_flusher_rollback.rs:61-87` (`D-81` Befund 3) |
+| `Audit F-22` | `[profile.bench]` ohne `overflow-checks` | erledigt: `inherits = "release"` | `Cargo.toml` `[profile.bench]` am HEAD |
+| `Audit F-03` | `verify.sh` meldet `COMPLETE` ohne Pflicht-Gates | gegenstandslos: `scripts/verify.sh` existiert nicht mehr | HEAD |
+| `F9`, `Audit F-24` | `KNOWLEDGE.md` veraltet | gegenstandslos: Datei existiert nicht mehr | HEAD |
+| `Audit F-04` | BM25-Fallback las mit `u64::MAX` | behoben; Rest Adapter `wand.rs:674,814` prüfen | `text/…/wand.rs:297,346` (`c385a95`) |
+| `Audit F-05` | `decode_compact(..).ok()` verschluckt Korruption | behoben | `wand.rs:346` |
+| `Audit F-06`, `Spez. P-07` | `take_while(b != b'0')` kappt Namespace | behoben (`K-003`) | `wand.rs:304-312` |
+| `Audit F-09` | `truncate(k*3)` vor Supersedes-Filter | behoben | `query.rs:589` |
+| `Audit F-10` | `delete_document` verschluckt defekten Vorwärtsindex | behoben | `index_struct.rs:524-530` |
+| `Audit F-11` (Teil) | Defektes Dokument ergibt `Ok(None)` | behoben in `crud/read.rs:46-58`; `hydrate.rs` ungeprüft | `c385a95` |
+| `Audit F-08` (Teil) | `get_links` las `u64::MAX` | behoben (`get_links_at`) | `links.rs:279-301` |
+| `Audit F-13`, `Audit F-21` (Teil) | `contextra-db`, `contextra-infer-onnx`, `volatile_vault.rs` u. a. | entfernt | HEAD |
+| `Spez. G-01` | `fmt`, Clippy | grün (Stand 06.12.) | Lauf A/B |
+| `Spez. B-01`, `B-03` | `diskann`, Build-Blocker | entfernt | Lauf A/B |
+| `Spez. P-09` | MCP-Stdio-Tests | grün (167/167, Lauf A) | `mcp_test.rs:959` |
+| `Spez. P-14` | Bloom mit BLAKE3 | XXH3-128 ab Format 5 (`D-41`) | laut Spezifikation |
+| 05.12. `chaos_power_cut` | Binary nicht gefunden | in Lauf A/B 6/6 grün | Evidenz |
+| `K-013`, `Spez. P-16`, `B3` (alt) | Schreibsperre im Suchpfad | nur hinter nicht aktiviertem Feature `partial-index-rebuild`; kein Default-Befund | `vector/Cargo.toml:48` |
+| `D2` (alt, `block_next_sync`) | Fault-API ohne `cfg` | zurückgenommen: `pub mod fault` ist gegated | `wal/mod.rs:5-6` |
+| `AU-F03` (Hypothese) | lineare Suche in `tombstoned_edges` | widerlegt (`HashSet`, O(1)) | `csr/inner/mod.rs:48` |
+| `AU-S02`, `AU-S05` | Nonce-/AEAD-Design; MCP ohne Listener, Schreiben opt-in | positiv, kein Befund | `crypto.rs`; `cli/src/lib.rs:78`, `mcp.rs:173` |
+| Panic-Fläche, Unsafe, Lock über `.await` | – | 0 Produktions-Treffer (Stand `2ac8f50`); `-F`-Gate seit `D-85` | Schwachstellen-Inventar §4 |
+
+---
+
+## 3. Lauf-Historie der Evidenz
+
+| Lauf | Commit | Dauer | Ausgang |
+| --- | --- | --- | --- |
+| 28.11. | `ff2c2a41c` | 792 min | vollständig; 8 FAIL, 1 TIMEOUT; `harness_scale__100000` rc = −9 nach 5 671 s bei 12 292 MiB Swap |
+| 01.12. | `868a64362` | 433 min | Strg-C; 103 abgebrochen |
+| 02.12. | `b792f7f32` | 372 min | **letzter vollständiger Lauf**, einziger mit Deep-Stufe; 31 FAIL, 1 TIMEOUT, 2 PARTIAL, 8 SKIPPED |
+| 05.12. morgens | `dbfc0e6d8` | 249 min | Strg-C; 11 UNGUELTIG (`BX-22`) |
+| 05.12. abends (A) | `492100b77` | 286 min | endet ohne Abbruchgrund; 80 PENDING |
+| 06.12. (B) | `492100b77` | 47 min | endet ohne Abbruchgrund; 104 PENDING |
+| 07.12. Audit | `357fd4207` | – | Profil `standard`, `--jobs 1`; Quelle der `AU-`-Befunde |
+
+Abbruchursache von A und B (OOM, Suspend, Strom): `PA-26`.
+
+## 4. Nicht geprüft (Wissenslücken, keine Befunde)
+
+Audit F-16 (Qualität der `SAFETY`-Kommentare), F-25, F-32; Spez. D-01…D-05, D-07, D-09, P-05, P-06, P-08, P-10, P-11, P-15, P-17, P-18, M-02, M-04, M-06, M-08, V-03, V-05…V-07; Standardwert von `encryption_passphrase`; Snapshot-Verhalten von `CowPendingEdges` (`AU-N07`); Wirksamkeit des Prompt-Injection-Guards; MCP-Injection-Guard-Reihenfolge; vollständige Slice-Indexierung (nur Lint `indexing_slicing`).

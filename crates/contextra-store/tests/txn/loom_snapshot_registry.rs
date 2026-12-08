@@ -15,7 +15,7 @@ mod loom_tests {
         IndexOp, ReadSet, SequenceLog, SequenceLogSsiValidator, SnapshotRegistry, SsiValidator,
         TxBuffer,
     };
-    use contextra_sync::atomic::{AtomicBool, Ordering};
+    use contextra_sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use contextra_sync::{thread, Arc, RwLock};
 
     // Preemption-Bound explizit; `LOOM_MAX_PREEMPTIONS` übersteuert ihn.
@@ -454,6 +454,42 @@ mod loom_tests {
             assert!(ssi.validate(TxId::new(22), &read_of(b"k_new", 9)).is_ok());
         });
     }
+
+    // L1 (`I-4`, `D-79`): `pin_current(&visible)` lädt `visible.load(Acquire)` innerhalb
+    // von `active.lock()`; `gc_horizon(&visible)` berechnet `min(visible, active.min())`
+    // unter demselben Lock, sodass `gc_horizon` niemals einen aktiven Pin überholt.
+    #[test]
+    fn test_loom_l1_pin_current_vs_publish_and_gc_horizon() {
+        model(|| {
+            let registry = registry();
+            let visible = Arc::new(AtomicU64::new(1));
+
+            let v1 = Arc::clone(&visible);
+            let t1_pub = thread::spawn(move || {
+                v1.store(2, Ordering::Release);
+            });
+
+            let r2 = Arc::clone(&registry);
+            let v2 = Arc::clone(&visible);
+            let t2_pin = thread::spawn(move || r2.pin_current(&v2));
+
+            let r3 = Arc::clone(&registry);
+            let v3 = Arc::clone(&visible);
+            let t3_gc = thread::spawn(move || r3.gc_horizon(&v3));
+
+            t1_pub.join().unwrap();
+            let guard = t2_pin.join().unwrap();
+            let horizon = t3_gc.join().unwrap();
+
+            assert!(
+                horizon <= guard.seq_no(),
+                "L1 (I-4): gc_horizon ({horizon}) exceeded live pin ({})",
+                guard.seq_no()
+            );
+            drop(guard);
+            assert_eq!(registry.gc_horizon(&visible), 2);
+        });
+    }
 }
 
 #[cfg(not(contextra_loom))]
@@ -496,5 +532,23 @@ mod normal_tests {
         }
 
         assert_eq!(registry.min_active_seqno(), u64::MAX);
+    }
+
+    #[test]
+    fn test_pin_current_and_gc_horizon_contract() {
+        use std::sync::atomic::AtomicU64;
+
+        let registry = Arc::new(SnapshotRegistry::new());
+        let visible = Arc::new(AtomicU64::new(10));
+
+        assert_eq!(registry.gc_horizon(&visible), 10);
+        let guard = registry.pin_current(&visible);
+        assert_eq!(guard.seq_no(), 10);
+
+        visible.store(25, Ordering::Release);
+        assert_eq!(registry.gc_horizon(&visible), 10);
+
+        drop(guard);
+        assert_eq!(registry.gc_horizon(&visible), 25);
     }
 }

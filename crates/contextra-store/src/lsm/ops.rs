@@ -61,7 +61,7 @@ impl StorageEngine for LsmStorage {
     }
 
     fn supports_ssi_tracking(&self) -> bool {
-        true
+        false
     }
 
     fn scan_prefix_bounded<'a>(
