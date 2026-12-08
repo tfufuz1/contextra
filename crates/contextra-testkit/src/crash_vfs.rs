@@ -619,8 +619,13 @@ pub struct CrashVfs {
     state: Arc<Mutex<State>>,
 }
 
-/// Bildet I/O-Fehler wie `RealFs` ab: fehlende Datei ⇒ `NotFound`, sonst `Io`.
 fn lift<T>(r: io::Result<T>) -> Result<T> {
+    r.map_err(ContextraError::Io)
+}
+
+/// Wie `RealFs` bei `read`, `remove_file`, `len`, `set_readonly`, `sync_dir`:
+/// fehlende Datei ⇒ `NotFound`, sonst `Io`.
+fn lift_nf<T>(r: io::Result<T>) -> Result<T> {
     r.map_err(|e| {
         if e.kind() == io::ErrorKind::NotFound {
             ContextraError::NotFound(e.to_string().into())
@@ -1046,7 +1051,7 @@ impl Vfs for CrashVfs {
     fn read(&self, path: &Path) -> Result<Vec<u8>> {
         let mut s = self.state.lock();
         lift(s.alive())?;
-        let ino = lift(s.file(path))?;
+        let ino = lift_nf(s.file(path))?;
         Ok(lift(s.inode(ino))?.volatile.clone())
     }
 
@@ -1059,7 +1064,7 @@ impl Vfs for CrashVfs {
     }
 
     fn remove_file(&self, path: &Path) -> Result<()> {
-        lift(self.state.lock().remove(path))
+        lift_nf(self.state.lock().remove(path))
     }
 
     fn rename(&self, from: &Path, to: &Path) -> Result<()> {
@@ -1075,7 +1080,7 @@ impl Vfs for CrashVfs {
     fn len(&self, path: &Path) -> Result<u64> {
         let mut s = self.state.lock();
         lift(s.alive())?;
-        let ino = lift(s.file(path))?;
+        let ino = lift_nf(s.file(path))?;
         Ok(lift(s.inode(ino))?.volatile.len() as u64)
     }
 
@@ -1084,7 +1089,7 @@ impl Vfs for CrashVfs {
     }
 
     fn sync_dir(&self, path: &Path) -> Result<()> {
-        lift(self.state.lock().sync_dir(path))
+        lift_nf(self.state.lock().sync_dir(path))
     }
 }
 
