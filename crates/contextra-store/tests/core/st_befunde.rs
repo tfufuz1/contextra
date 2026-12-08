@@ -1010,3 +1010,28 @@ async fn st13_every_collection_hnsw_snapshot_is_referenced() {
         .collect();
     assert_eq!(reread, on_disk);
 }
+
+/// ST-03: `Committed` meldet die im Aktor vergebenen Slots je `PutChunk` in Batch-Reihenfolge,
+/// identisch zu dem, was der Applier sieht.
+#[tokio::test]
+async fn st03_committed_reports_assigned_slots() {
+    let dir = tempfile::tempdir().unwrap();
+    let rec = Arc::new(SlotRecorder::default());
+    let s = LsmStorage::open_with_applier(cfg(dir.path()), rec.clone())
+        .await
+        .unwrap();
+    let col = create_docs(&s).await;
+    let o = batch(&s, vec![chunk(col, None), chunk(col, None)]).await;
+    let CommitOutcome::Committed(receipt) = o else {
+        panic!("{o:?}");
+    };
+    let seen = rec.0.lock().unwrap().clone();
+    assert_eq!(receipt.slots, vec![ChunkSlot(0), ChunkSlot(1)]);
+    assert_eq!(receipt.slots, seen);
+    let o2 = batch(&s, vec![chunk(col, None)]).await;
+    let CommitOutcome::Committed(r2) = o2 else {
+        panic!("{o2:?}");
+    };
+    assert_eq!(r2.slots, vec![ChunkSlot(2)]);
+    assert!(r2.seq > receipt.seq);
+}

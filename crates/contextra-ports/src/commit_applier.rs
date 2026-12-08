@@ -181,11 +181,20 @@ pub enum CommitRequest {
     },
 }
 
+/// Quittung eines erfolgreichen Commits (ST-03).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitReceipt {
+    /// Vergebene Commit-Sequenz.
+    pub seq: CommitSeq,
+    /// Im Aktor vergebene Slots, je [`StagedOp::PutChunk`] in Batch-Reihenfolge.
+    pub slots: Vec<ChunkSlot>,
+}
+
 /// Dreiwertiges Ergebnis eines Commits an der Schreibpuffer-Grenze (`D-89`).
 #[derive(Debug)]
 pub enum CommitOutcome {
     /// Frame ist durable geschrieben **und** im Applier publiziert (`visible_seq >= seq`).
-    Committed(CommitSeq),
+    Committed(CommitReceipt),
     /// Vor Eintritt in den Schreibpuffer abgewiesen — beweisbar nichts geschrieben.
     Rejected(ContextraError),
     /// Nach Eintritt in den Schreibpuffer fehlgeschlagen oder Kanal abgerissen; Neustart-Replay klärt Zustand.
@@ -199,7 +208,7 @@ impl CommitOutcome {
     /// Wandelt ein [`CommitOutcome`] für Alt-Schnittstellen in `Result<CommitSeq>` um.
     pub fn into_result(self) -> Result<CommitSeq> {
         match self {
-            Self::Committed(seq) => Ok(seq),
+            Self::Committed(receipt) => Ok(receipt.seq),
             Self::Rejected(err) => Err(err),
             Self::DurabilityOutcomeUnknown { reason } => {
                 Err(ContextraError::DurabilityOutcomeUnknown { reason })

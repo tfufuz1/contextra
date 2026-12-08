@@ -1439,7 +1439,22 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCt
                     .store(batch.commit_seq.as_u64(), Ordering::Release);
                 // `send_replace` publiziert auch ohne aktive Empfänger (`SPEC §6.9` Schritt 4).
                 ctx.visible_watch_tx.send_replace(batch.commit_seq);
-                send_reply(reply, CommitOutcome::Committed(batch.commit_seq));
+                // ST-03: `PutRecord` entsteht genau einmal je `PutChunk`, in Batch-Reihenfolge.
+                let slots = batch
+                    .ops
+                    .iter()
+                    .filter_map(|op| match op {
+                        WalOp::PutRecord { slot, .. } => Some(*slot),
+                        _ => None,
+                    })
+                    .collect();
+                send_reply(
+                    reply,
+                    CommitOutcome::Committed(contextra_ports::CommitReceipt {
+                        seq: batch.commit_seq,
+                        slots,
+                    }),
+                );
             }
         }
     }
