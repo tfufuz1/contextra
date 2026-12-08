@@ -281,7 +281,7 @@ async fn test_storage_commit_failure_leaves_no_orphaned_index_entries() -> Resul
 async fn test_crash_after_storage_commit_recovers_indices_from_storage() -> Result<()> {
     let (col, storage, _dir) = create_faulty_collection().await;
 
-    let doc_id = DocId::new(602);
+    let doc_id = DocId::from_key("602")?;
     let tx_id = col.allocate_tx()?;
     let tx = DbTransaction::new(col.clone(), tx_id);
 
@@ -308,7 +308,10 @@ async fn test_crash_after_storage_commit_recovers_indices_from_storage() -> Resu
     storage.fail_after_commit.store(true, Ordering::SeqCst);
 
     // Execute transaction commit (storage commit durable, error reported)
-    assert!(tx.commit().await.is_err(), "Fehler nach dauerhaftem Commit muss gemeldet werden");
+    assert!(
+        tx.commit().await.is_err(),
+        "Fehler nach dauerhaftem Commit muss gemeldet werden"
+    );
     storage.fail_after_commit.store(false, Ordering::SeqCst);
 
     // Verify that storage contains document 602

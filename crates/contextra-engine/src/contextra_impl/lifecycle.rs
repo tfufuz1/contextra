@@ -140,7 +140,6 @@ impl Contextra {
 
         db.initialize_collections().await?;
 
-
         db.init_embedding_backend(&config.embedding_backend).await?;
 
         if config.tenant_policy != TenantPolicy::Required {

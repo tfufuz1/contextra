@@ -267,7 +267,10 @@ async fn test_durable_commit_reported_as_failure_keeps_data() -> Result<()> {
             Some(serde_json::json!({"text": "T06 persistent marker failure text"})),
         )
         .await;
-    assert!(res.is_err(), "Fehler nach dauerhaftem Commit muss gemeldet werden");
+    assert!(
+        res.is_err(),
+        "Fehler nach dauerhaftem Commit muss gemeldet werden"
+    );
     storage.fail_after_commit.store(false, Ordering::SeqCst);
 
     let doc_id = DocId::from_key("303")?;
@@ -298,4 +301,3 @@ async fn test_durable_commit_reported_as_failure_keeps_data() -> Result<()> {
 
     Ok(())
 }
-

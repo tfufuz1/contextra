@@ -62,19 +62,23 @@ async fn test_durability_after_wal_commit_and_simulated_crash() -> contextra_typ
         drop(db);
     }
 
-    // Phase 2: Verify WAL files or disk files exist after crash
+    // Phase 2: Nach dem Flush liegen die Daten in SST-Dateien (der WAL ist dann abgeräumt)
+    // oder noch im MFW5-WAL; das MANIFEST muss in jedem Fall existieren.
     let mut entries = tokio::fs::read_dir(&path).await.unwrap();
-    let mut found_wal = false;
+    let (mut found_manifest, mut found_data) = (false, false);
     while let Ok(Some(entry)) = entries.next_entry().await {
         let name = entry.file_name().to_string_lossy().to_string();
-        if name.starts_with("wal") && name.ends_with(".log") {
-            found_wal = true;
-            break;
-        }
+        found_manifest |= name == "MANIFEST";
+        found_data |=
+            name.ends_with(".sst") || (name.starts_with("wal_") && name.ends_with(".wal"));
     }
     assert!(
-        found_wal,
-        "WAL file (wal-*.log or wal.log) must exist on disk after flush"
+        found_manifest,
+        "MANIFEST muss nach dem Flush auf der Platte liegen"
+    );
+    assert!(
+        found_data,
+        "SST- oder WAL-Datei muss nach dem Flush auf der Platte liegen"
     );
 
     // Phase 3: Reopen engine from disk (triggers automatic repair_on_open)

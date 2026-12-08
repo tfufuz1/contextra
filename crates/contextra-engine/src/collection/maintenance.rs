@@ -171,8 +171,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
 
         tracing::info!("Starting integrity repair for collection '{}'", self.name);
         let start_nanos = self.clock().monotonic_nanos();
-        self.reconcile_indices_with_storage(docs)
-            .await?;
+        self.reconcile_indices_with_storage(docs).await?;
         let elapsed = std::time::Duration::from_nanos(
             self.clock().monotonic_nanos().saturating_sub(start_nanos),
         );

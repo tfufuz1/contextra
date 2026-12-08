@@ -98,7 +98,8 @@ async fn test_tx_no_orphaned_intents_after_commit_and_rollback() -> contextra_ty
     let storage = db.inner_storage();
     for (k, _) in storage.scan_prefix(b"").await? {
         assert!(
-            !k.windows(b"__tx_intent:".len()).any(|w| w == b"__tx_intent:"),
+            !k.windows(b"__tx_intent:".len())
+                .any(|w| w == b"__tx_intent:"),
             "Intent-Schlüssel {:?} darf nicht geschrieben werden",
             String::from_utf8_lossy(&k)
         );
@@ -287,4 +288,3 @@ async fn test_tx_multi_document_rollback() -> contextra_types::Result<()> {
     db.close().await?;
     Ok(())
 }
-
