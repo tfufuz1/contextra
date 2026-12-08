@@ -18,7 +18,7 @@ use contextra_ports::{Vfs, VfsFile, VfsOpenOptions};
 use contextra_sys::{SealedFile, SealedMap};
 use contextra_types::{ContextraError, Result};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 /// Helper function to parse block trailer across format versions v0..v4.
@@ -318,6 +318,10 @@ pub struct SstableReader {
     pub(super) has_crc: bool,
     /// Format version of the SSTable file (0 bis 5).
     pub format_version: u16,
+    /// Verwerf-Horizont (ST-00b, `D-103`): Beim Erzeugen dieser Tabelle in diesem Prozess
+    /// können Versionen mit `seq < history_floor` verworfen worden sein. Nur im Speicher;
+    /// beim Öffnen 0, denn jeder Leser eines neuen Prozesses liegt über allen Altdaten.
+    history_floor: AtomicU64,
 }
 
 impl Drop for SstableReader {
@@ -779,6 +783,7 @@ impl SstableReader {
             read_ahead_advised: AtomicBool::new(false),
             has_crc,
             format_version,
+            history_floor: AtomicU64::new(0),
         })
     }
 
@@ -1163,6 +1168,16 @@ impl SstableReader {
 
     pub fn metadata(&self) -> &SstableMetadata {
         &self.metadata
+    }
+
+    /// Verwerf-Horizont dieser Tabelle (ST-00b); siehe Feld `history_floor`.
+    pub(crate) fn history_floor(&self) -> u64 {
+        self.history_floor.load(Ordering::Acquire)
+    }
+
+    /// Hebt den Verwerf-Horizont an (nie ab). Vor der Veröffentlichung im Katalog aufrufen.
+    pub(crate) fn raise_history_floor(&self, floor: u64) {
+        self.history_floor.fetch_max(floor, Ordering::AcqRel);
     }
 
     #[allow(clippy::unused_async)]

@@ -4,7 +4,7 @@
 
 use super::super::guard::LsmState;
 use super::super::{MemTable, SstableBuilder, SstableReader};
-use crate::compaction::{retain_key_versions, OutputGuard};
+use crate::compaction::{retain_key_versions_with_horizon, OutputGuard};
 use crate::erasure::pending::PendingDelete;
 use crate::wal::mfw5::WalCheckpoint;
 use bytes::Bytes;
@@ -254,6 +254,7 @@ async fn build_and_commit_flush_sstable(
 ) -> Result<()> {
     let storage = &ctx.deps;
     let floor_seq = storage.snapshot_registry.min_active_seqno();
+    let mut history_floor = 0u64;
     let mut key_map: BTreeMap<Bytes, Vec<(Bytes, u64, u64)>> = BTreeMap::new();
     for mt in &to_flush {
         for (k, v, seq, tx) in mt.iter() {
@@ -297,7 +298,9 @@ async fn build_and_commit_flush_sstable(
         // Bei gleicher raw_seq (z. B. Put + Delete im selben Batch) zählt der spätere MemTable-Eintrag zuerst.
         versions.reverse();
         versions.sort_by(|a, b| (b.1 & !TOMBSTONE_BIT).cmp(&(a.1 & !TOMBSTONE_BIT)));
-        let retained = retain_key_versions(versions, |(_, seq, _)| *seq, floor_seq);
+        let (retained, dropped) =
+            retain_key_versions_with_horizon(versions, |(_, seq, _)| *seq, floor_seq);
+        history_floor = history_floor.max(dropped);
         for (v, seq, tx) in retained {
             builder.add(&k, &v, seq, tx).await?;
         }
@@ -312,6 +315,7 @@ async fn build_and_commit_flush_sstable(
         Arc::clone(storage.io.vfs()),
     )
     .await?;
+    reader.raise_history_floor(history_floor);
 
     let artifacts = write_fused_artifacts(
         ctx,

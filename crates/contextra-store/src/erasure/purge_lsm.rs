@@ -1,7 +1,7 @@
 //! Physisches Entfernen im LSM-Store: MemTable-Retain, Erase-Compaction, WAL-Schnitt,
 //! PrivilegedRead und Store-Scanner (§7).
 
-use crate::compaction::retain_key_versions;
+use crate::compaction::retain_key_versions_with_horizon;
 use crate::erasure::filter::{CollapseMap, Decision, EraseFilter};
 use crate::erasure::gate::StoreGate;
 use crate::erasure::journal::JournalRecord;
@@ -369,6 +369,8 @@ pub(crate) async fn erase_compact_tick(
                 .await
                 .map_err(|e| ErasureError::Io(e.to_string()))?,
             );
+            // ST-00b: Der 1:1-Ersatz verwirft keine Versionen, erbt aber den Horizont.
+            new_reader.raise_history_floor(sst.history_floor());
 
             let committed = finish(deps.spawner.run_to_completion(commit_swap(
                 deps.clone(),
@@ -498,10 +500,13 @@ async fn erase_wal_cut_inner(
                 .map_err(|e| ErasureError::Io(e.to_string()))?
                 .with_max_seq_override(barrier.cut_seq.as_u64());
 
+                let mut history_floor = 0u64;
                 for (k, mut versions) in key_map {
                     versions.reverse();
                     versions.sort_by(|a, b| (b.1 & !TOMBSTONE_BIT).cmp(&(a.1 & !TOMBSTONE_BIT)));
-                    let retained = retain_key_versions(versions, |(_, s, _)| *s, floor_seq);
+                    let (retained, dropped) =
+                        retain_key_versions_with_horizon(versions, |(_, s, _)| *s, floor_seq);
+                    history_floor = history_floor.max(dropped);
                     for (v, s, tx) in retained {
                         builder
                             .add(&k, &v, s, tx)
@@ -523,6 +528,7 @@ async fn erase_wal_cut_inner(
                 )
                 .await
                 .map_err(|e| ErasureError::Io(e.to_string()))?;
+                reader.raise_history_floor(history_floor);
 
                 manifest_entries.push(ManifestEntry::Add {
                     path: sst_path.clone(),

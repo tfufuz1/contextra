@@ -174,6 +174,9 @@ impl LsmStorage {
                 vis,
             )
         };
+        for sst in &sstables {
+            super::ops::read::ensure_history(sst, vis.snapshot_seq)?;
+        }
 
         let mut merge = MergeScan::new(
             KeyRange { start, end },
