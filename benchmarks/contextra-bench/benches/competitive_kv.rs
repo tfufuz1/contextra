@@ -82,7 +82,7 @@ fn generate_mixed_ops(dataset: &[(Vec<u8>, Vec<u8>)], count: usize, seed: u64) -
     ops
 }
 
-async fn create_contextra_db(dir: &Path) -> LsmStorage {
+async fn create_contextra_store(dir: &Path) -> LsmStorage {
     let config = LsmConfig {
         path: dir.to_path_buf(),
         ..Default::default()
@@ -150,7 +150,7 @@ fn bench_sequential_write_1m(c: &mut Criterion) {
                 let mut total_duration = Duration::ZERO;
                 for i in 0..iters {
                     let tmp = TempDir::new().expect("TempDir failed");
-                    let db = create_contextra_db(tmp.path()).await;
+                    let db = create_contextra_store(tmp.path()).await;
                     let start = Instant::now();
                     let mut tx_counter = i * 1_000_000 + 1;
                     for chunk in dataset.chunks(TX_BATCH_SIZE) {
@@ -218,7 +218,7 @@ fn bench_random_read_100k(c: &mut Criterion) {
     // Setup pre-populated stores
     let tmp_ctx = TempDir::new().expect("TempDir failed");
     let db_ctx = rt.block_on(async {
-        let db = create_contextra_db(tmp_ctx.path()).await;
+        let db = create_contextra_store(tmp_ctx.path()).await;
         populate_contextra(&db, &dataset).await;
         db
     });
@@ -277,7 +277,7 @@ fn bench_mixed_50_50(c: &mut Criterion) {
                 let mut total_duration = Duration::ZERO;
                 for iter in 0..iters {
                     let tmp = TempDir::new().expect("TempDir failed");
-                    let db = create_contextra_db(tmp.path()).await;
+                    let db = create_contextra_store(tmp.path()).await;
                     populate_contextra(&db, base_dataset).await;
 
                     let start = Instant::now();
@@ -395,7 +395,7 @@ fn bench_scan_10k_range(c: &mut Criterion) {
     // Setup pre-populated stores
     let tmp_ctx = TempDir::new().expect("TempDir failed");
     let db_ctx = rt.block_on(async {
-        let db = create_contextra_db(tmp_ctx.path()).await;
+        let db = create_contextra_store(tmp_ctx.path()).await;
         populate_contextra(&db, &dataset).await;
         db
     });
@@ -475,7 +475,7 @@ fn bench_recovery_time_1m(c: &mut Criterion) {
     let tmp_ctx = TempDir::new().expect("TempDir failed");
     let ctx_path = tmp_ctx.path().to_path_buf();
     rt.block_on(async {
-        let db = create_contextra_db(&ctx_path).await;
+        let db = create_contextra_store(&ctx_path).await;
         populate_contextra(&db, &dataset).await;
         if let Err(e) = db.close().await {
             eprintln!("[WARN] Contextra close failed during recovery prep: {e}");

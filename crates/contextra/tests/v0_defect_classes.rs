@@ -5,7 +5,7 @@
     clippy::panic,
     clippy::indexing_slicing
 )]
-//! Gezielte Übernahme der 4 Defektklassen aus `ad9f3cd99:crates/contextra-db/tests/` (`D-87` `D7`):
+//! Gezielte Übernahme der 4 Defektklassen aus historischen Integrationstests (`D-87` `D7`):
 //! 1. `drop_collection`-Reste
 //! 2. Dimensions-Mismatch
 //! 3. Snapshot-Isolation (inkl. Cross-Signal `A-01` Rot-Test)
