@@ -88,6 +88,8 @@ pub struct ActorInit {
     pub(crate) spawner: crate::lsm::lifetime::StoreSpawner,
     /// Erasure-Gate: jede Zulassung prüft die Zielschlüssel (ST-11).
     pub(crate) gate: Arc<StoreGate>,
+    /// Dateisystem für WAL-Segmente (ST-15).
+    pub(crate) io: crate::io_seam::StoreIo,
     #[cfg(feature = "fault-injection")]
     pub faults: crate::wal::WalFaults,
 }
@@ -245,6 +247,7 @@ impl Mfw5PipelineHandle {
             frame_counter: 0,
             catalog: init.initial_catalog_state,
             gate: init.gate,
+            io: init.io,
             cancel: init.spawner.cancel_token(),
             #[cfg(feature = "fault-injection")]
             faults: init.faults,
@@ -481,6 +484,7 @@ struct WalWriterActorCtx {
     frame_counter: u32,
     catalog: CatalogState,
     gate: Arc<StoreGate>,
+    io: crate::io_seam::StoreIo,
     #[cfg(feature = "fault-injection")]
     faults: crate::wal::WalFaults,
 }
@@ -1125,6 +1129,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     let injected_sync_errno: Option<i32> = None;
 
                     let seg_path = ctx.seg_path.clone();
+                    let vfs = ctx.io.clone();
                     let write_offset = ctx.seg_offset;
                     let do_sync = ctx.durability_mode == DurabilityMode::Synced;
 
@@ -1136,7 +1141,6 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                             ))
                         } else {
                             tokio::task::spawn_blocking(move || {
-                                let vfs = crate::io_seam::StoreIo::default();
                                 if let Some(parent) = seg_path.parent() {
                                     vfs.vfs().create_dir_all(parent).map_err(|e| {
                                         (
@@ -1499,6 +1503,7 @@ mod tests {
             initial_catalog_state: CatalogState::default(),
             spawner: lifetime.spawner(),
             gate: Arc::new(StoreGate::new()),
+            io: crate::io_seam::StoreEnv::system().io,
             #[cfg(feature = "fault-injection")]
             faults: crate::wal::WalFaults::default(),
         };

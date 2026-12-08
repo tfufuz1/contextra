@@ -140,7 +140,7 @@ async fn write_fused_artifacts(
     actor_state_bytes: &[u8],
     frozen_views: &contextra_ports::FrozenViews,
 ) -> Result<crate::manifest::FusedFlushArtifacts> {
-    let io = storage.config.vfs.clone().unwrap_or_default();
+    let io = storage.config.env.io.clone();
     let seq_val = cut_seq.as_u64();
     let mut artifacts = crate::manifest::FusedFlushArtifacts::default();
 

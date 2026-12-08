@@ -128,7 +128,11 @@ async fn copy_durable_streams_large_file_on_real_fs() {
     let data = pattern(3 * COPY_CHUNK_BYTES + 1234);
     std::fs::write(&from, &data).unwrap();
 
-    let copied = StoreIo::default().copy_durable(&from, &to).await.unwrap();
+    let copied = contextra_store::StoreEnv::system()
+        .io
+        .copy_durable(&from, &to)
+        .await
+        .unwrap();
     assert_eq!(copied, data.len() as u64);
     assert_eq!(std::fs::read(&to).unwrap(), data);
     assert_eq!(

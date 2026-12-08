@@ -70,11 +70,11 @@ async fn test_inv_atomic_write_lifecycle() -> Result<()> {
     let tmp_path = dir.path().join("atomic_target.dat.tmp");
 
     fs::write(&tmp_path, b"atomic payload content").await?;
-    contextra_store::fsync::sync_file(&tmp_path).await?;
+    contextra_store::StoreEnv::system().io.sync_file(&tmp_path).await?;
 
     // Atomic replace
     fs::rename(&tmp_path, &target_path).await?;
-    contextra_store::fsync::sync_parent_dir(&target_path).await?;
+    contextra_store::StoreEnv::system().io.sync_parent_dir(&target_path).await?;
 
     assert!(!tmp_path.exists());
     assert!(target_path.exists());

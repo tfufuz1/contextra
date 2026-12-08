@@ -285,7 +285,9 @@ impl Fixture {
     async fn open(&self) -> LsmStorage {
         LsmStorage::open(LsmConfig {
             path: self.dir.path().to_path_buf(),
-            vfs: Some(StoreIo::new(Arc::clone(&self.vfs) as Arc<dyn Vfs>)),
+            env: contextra_store::StoreEnv::with_io(StoreIo::new(
+                Arc::clone(&self.vfs) as Arc<dyn Vfs>
+            )),
             ..Default::default()
         })
         .await

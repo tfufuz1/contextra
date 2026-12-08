@@ -255,7 +255,7 @@ impl Manifest {
 
     /// Opens or creates an append-only Manifest file at `path`.
     pub async fn open(path: impl AsRef<Path>) -> Result<Self> {
-        Self::open_with_io(path, StoreIo::default()).await
+        Self::open_with_io(path, crate::io_seam::StoreEnv::system().io).await
     }
 
     /// Opens or creates an append-only Manifest file with the selected I/O port.
@@ -474,7 +474,7 @@ impl Manifest {
     /// safely by returning valid entries read up to the point of truncation.
     /// Mid-file corruption or CRC mismatches on complete frames return `Err`.
     pub async fn load(path: &Path) -> Result<Vec<ManifestEntry>> {
-        Self::load_with_io(path, StoreIo::default()).await
+        Self::load_with_io(path, crate::io_seam::StoreEnv::system().io).await
     }
 
     pub(crate) async fn load_with_io(path: &Path, io: StoreIo) -> Result<Vec<ManifestEntry>> {

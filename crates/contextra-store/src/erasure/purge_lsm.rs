@@ -833,13 +833,15 @@ impl LayerScanner for KernelStoreScanner {
                 Ok(())
             }
             WitnessLayer::WalAllSegments => {
-                let segments = crate::wal::mfw5::list_mfw5_segments(&self.deps.data_dir)?;
+                let segments =
+                    crate::wal::mfw5::list_mfw5_segments(&self.deps.io, &self.deps.data_dir)?;
                 let (anchor_seg_id, mut prev_tag) = *self.deps.wal_anchor.lock();
                 for (seg_id, wal_path) in segments {
                     if seg_id < anchor_seg_id {
                         continue;
                     }
                     prev_tag = crate::wal::mfw5::scan_segment_readonly(
+                        &self.deps.io,
                         &wal_path,
                         self.deps.key_manager.as_ref(),
                         prev_tag,

@@ -86,7 +86,7 @@ async fn test_flush_durability_on_failure() -> Result<()> {
     });
     let config = LsmConfig {
         path: dir.path().to_path_buf(),
-        vfs: Some(StoreIo::new(vfs)),
+        env: contextra_store::StoreEnv::with_io(StoreIo::new(vfs)),
         ..Default::default()
     };
     let storage = LsmStorage::new(config).await.unwrap();

@@ -790,6 +790,7 @@ impl Mfw5SegmentReader {
     /// Öffnet ein `MFW5`-Segment und prüft Header sowie Verschlüsselungspflicht.
     #[allow(clippy::too_many_arguments)]
     pub fn open(
+        io: &crate::io_seam::StoreIo,
         seg_path: &Path,
         quarantine_dir: &Path,
         key_manager: Option<&Arc<KeyManager>>,
@@ -798,8 +799,7 @@ impl Mfw5SegmentReader {
         min_expected_seq: CommitSeq,
         initial_prev_tag: [u8; 16],
     ) -> Result<Self> {
-        let store_io = crate::io_seam::StoreIo::default();
-        let vfs = Arc::clone(store_io.vfs());
+        let vfs = Arc::clone(io.vfs());
         let opts = contextra_ports::VfsOpenOptions {
             read: true,
             write: true,
@@ -1077,6 +1077,7 @@ impl Mfw5SegmentReader {
 /// defekte Enden strikt in `Torn`, `Ambiguous` oder `Corrupt`.
 #[allow(clippy::too_many_arguments)]
 pub fn replay_segment_streaming<F>(
+    io: &crate::io_seam::StoreIo,
     seg_path: &Path,
     quarantine_dir: &Path,
     key_manager: Option<&Arc<KeyManager>>,
@@ -1090,6 +1091,7 @@ where
     F: FnMut(DurableBatch) -> Result<()>,
 {
     let mut reader = Mfw5SegmentReader::open(
+        io,
         seg_path,
         quarantine_dir,
         key_manager,
@@ -1105,9 +1107,8 @@ where
 }
 
 /// Listet alle `MFW5`-Segmente (`wal_<seg_id>.wal`) deterministisch sortiert nach `seg_id`.
-pub fn list_mfw5_segments(dir: &Path) -> Result<Vec<(u32, PathBuf)>> {
-    let vfs = crate::io_seam::StoreIo::default();
-    let names = match vfs.vfs().list_dir(dir) {
+pub fn list_mfw5_segments(io: &crate::io_seam::StoreIo, dir: &Path) -> Result<Vec<(u32, PathBuf)>> {
+    let names = match io.vfs().list_dir(dir) {
         Ok(n) => n,
         Err(ContextraError::NotFound(_)) => return Ok(Vec::new()),
         Err(ContextraError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -1133,6 +1134,7 @@ pub fn list_mfw5_segments(dir: &Path) -> Result<Vec<(u32, PathBuf)>> {
 /// Liest gültige `MFW5`-Frames eines Segments **rein lesend** im 1-MiB-Streaming (`I-9`, `K-51`)
 /// und liefert das letzte beobachtete AEAD-Tag (`[0u8; 16]` im Klartext).
 pub fn scan_segment_readonly<F>(
+    io: &crate::io_seam::StoreIo,
     seg_path: &Path,
     key_manager: Option<&Arc<KeyManager>>,
     initial_prev_tag: [u8; 16],
@@ -1141,8 +1143,7 @@ pub fn scan_segment_readonly<F>(
 where
     F: FnMut(&DurableBatch) -> Result<bool>,
 {
-    let vfs = crate::io_seam::StoreIo::default();
-    let file = match vfs
+    let file = match io
         .vfs()
         .open(seg_path, &contextra_ports::VfsOpenOptions::read_only())
     {
@@ -1357,6 +1358,7 @@ mod tests {
 
         let mut replayed = Vec::new();
         let (_, rep) = replay_segment_streaming(
+            &crate::io_seam::StoreEnv::system().io,
             &seg,
             &qdir,
             None,
@@ -1394,6 +1396,7 @@ mod tests {
 
         // Fail policy bricht fail-stop mit WalTailAmbiguous ab und tastet Datei nicht an:
         let err = replay_segment_streaming(
+            &crate::io_seam::StoreEnv::system().io,
             &seg,
             &qdir,
             None,
@@ -1411,6 +1414,7 @@ mod tests {
 
         // Quarantine policy sichert Rohbytes nach wal.quarantine/ und setzt OpenReport-Feld:
         let (_, rep_q) = replay_segment_streaming(
+            &crate::io_seam::StoreEnv::system().io,
             &seg,
             &qdir,
             None,
@@ -1455,6 +1459,7 @@ mod tests {
             f.write_all(&f4_valid).unwrap();
         }
         let corrupt_err = replay_segment_streaming(
+            &crate::io_seam::StoreEnv::system().io,
             &seg,
             &qdir,
             None,
@@ -1516,6 +1521,7 @@ mod tests {
 
         let mut out = Vec::new();
         let (_, rep) = replay_segment_streaming(
+            &crate::io_seam::StoreEnv::system().io,
             &seg,
             &qdir,
             Some(&km),
@@ -1542,6 +1548,7 @@ mod tests {
         };
         std::fs::write(&plain_seg, plain_hdr.encode()).unwrap();
         let err = replay_segment_streaming(
+            &crate::io_seam::StoreEnv::system().io,
             &plain_seg,
             &qdir,
             Some(&km),
@@ -1570,6 +1577,7 @@ mod tests {
                 .join(format!("{}.wal", std::str::from_utf8(magic).unwrap()));
             std::fs::write(&p, bytes).unwrap();
             let err = replay_segment_streaming(
+                &crate::io_seam::StoreEnv::system().io,
                 &p,
                 &qdir,
                 None,
@@ -1614,6 +1622,7 @@ mod tests {
             f.write_all(&f3).unwrap();
         }
         let err = replay_segment_streaming(
+            &crate::io_seam::StoreEnv::system().io,
             &seg,
             &qdir,
             None,

@@ -271,7 +271,7 @@ mod tests {
     async fn test_pending_delete_roundtrip_and_not_found() {
         let dir = tempfile::tempdir().unwrap();
         let erasure_dir = dir.path().join("erasure");
-        let io = StoreIo::default();
+        let io = crate::io_seam::StoreEnv::system().io;
         let pdl = PendingDelete::open(io.clone(), &erasure_dir, dir.path().to_path_buf(), 10)
             .await
             .unwrap();

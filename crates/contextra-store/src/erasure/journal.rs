@@ -1736,7 +1736,7 @@ mod tests {
     #[tokio::test]
     async fn test_jrn_1_roundtrip_all_16_types() {
         let dir = tempfile::tempdir().unwrap();
-        let io = StoreIo::default();
+        let io = crate::io_seam::StoreEnv::system().io;
         let records = all_sample_records();
 
         {
@@ -1791,7 +1791,7 @@ mod tests {
     #[tokio::test]
     async fn test_jrn_3_torn_tail_vs_mid_corruption() {
         let dir = tempfile::tempdir().unwrap();
-        let io = StoreIo::default();
+        let io = crate::io_seam::StoreEnv::system().io;
         let id = sample_id(0x01);
         let r1 = JournalRecord::GateIntent { id, ts: 10 };
         let r2 = JournalRecord::PurgeStart { id, ts: 20 };
@@ -1843,7 +1843,7 @@ mod tests {
     #[tokio::test]
     async fn test_jrn_5_compaction_removes_target_bytes() {
         let dir = tempfile::tempdir().unwrap();
-        let io = StoreIo::default();
+        let io = crate::io_seam::StoreEnv::system().io;
         let canary = b"CANARY_SECRET_USER_KEY_999";
         let id = sample_id(0x77);
         let scope = ResolvedScope {

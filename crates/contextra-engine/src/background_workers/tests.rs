@@ -301,9 +301,13 @@ async fn test_deferred_hyperedge_worker_graceful_shutdown_preserves_queue() {
 async fn test_orphan_cleanup_rebuild_backoff_and_alert() {
     use contextra_store::txn::buffer::TxBuffer;
 
-    let buffer = Arc::new(TxBuffer::<String>::new_with_config(
+    let buffer = Arc::new(TxBuffer::<String>::new_with_config_ext(
         64,
         Duration::from_millis(500),
+        contextra_store::txn::buffer::TxBufferConfig {
+            tx_timeout: Duration::from_millis(500),
+            ..Default::default()
+        },
     ));
     let cancel_token = tokio_util::sync::CancellationToken::new();
 
@@ -451,9 +455,13 @@ async fn test_expiry_cleanup_worker_task_cleans_documents() {
 async fn test_orphan_cleanup_worker_removes_expired() {
     use contextra_store::txn::buffer::TxBuffer;
 
-    let buffer = Arc::new(TxBuffer::<String>::new_with_config(
+    let buffer = Arc::new(TxBuffer::<String>::new_with_config_ext(
         64,
         Duration::from_millis(50),
+        contextra_store::txn::buffer::TxBufferConfig {
+            tx_timeout: Duration::from_millis(50),
+            ..Default::default()
+        },
     ));
     let tx1 = TxId::new(1);
 

@@ -12,7 +12,6 @@ use super::builder::{SstableMetadata, TRAILER_LEN_V4, TRAILER_LEN_V5};
 use super::cursor::SstableCursor;
 use super::io::pread_exact;
 use super::stream::SstableStream;
-use crate::io_seam::RealFs;
 use crate::wal::KeyManager;
 use bytes::Bytes;
 use contextra_ports::{Vfs, VfsFile, VfsOpenOptions};
@@ -359,7 +358,13 @@ impl SstableReader {
 
     /// Opens an existing SSTable file for reading.
     pub async fn open(path: impl AsRef<Path>, block_cache: Arc<BlockCache>) -> Result<Self> {
-        Self::open_with_vfs(path, block_cache, None, Arc::new(RealFs)).await
+        Self::open_with_vfs(
+            path,
+            block_cache,
+            None,
+            Arc::clone(crate::io_seam::StoreEnv::system().io.vfs()),
+        )
+        .await
     }
 
     pub async fn open_with_key_manager(
@@ -367,7 +372,13 @@ impl SstableReader {
         block_cache: Arc<BlockCache>,
         key_manager: Option<Arc<KeyManager>>,
     ) -> Result<Self> {
-        Self::open_with_vfs(path, block_cache, key_manager, Arc::new(RealFs)).await
+        Self::open_with_vfs(
+            path,
+            block_cache,
+            key_manager,
+            Arc::clone(crate::io_seam::StoreEnv::system().io.vfs()),
+        )
+        .await
     }
 
     pub async fn open_with_vfs(

@@ -652,3 +652,106 @@ async fn st21_applier_violation_poisons_with_own_cause() {
         other => panic!("Poisoned erwartet, war {other:?}"),
     }
 }
+
+// ---------------------------------------------------------------------------
+// Umgebung (ST-15)
+// ---------------------------------------------------------------------------
+
+/// Delegiert an `RealFs` und protokolliert jeden über das VFS geöffneten Pfad.
+struct RecordingVfs {
+    inner: contextra_store::io_seam::RealFs,
+    opened: Mutex<Vec<std::path::PathBuf>>,
+}
+
+impl contextra_ports::Vfs for RecordingVfs {
+    fn open(
+        &self,
+        path: &std::path::Path,
+        opts: &contextra_ports::VfsOpenOptions,
+    ) -> contextra_types::Result<Box<dyn contextra_ports::VfsFile>> {
+        self.opened.lock().unwrap().push(path.to_path_buf());
+        self.inner.open(path, opts)
+    }
+    fn read(&self, path: &std::path::Path) -> contextra_types::Result<Vec<u8>> {
+        self.opened.lock().unwrap().push(path.to_path_buf());
+        self.inner.read(path)
+    }
+    fn write_atomic(&self, path: &std::path::Path, data: &[u8]) -> contextra_types::Result<()> {
+        self.inner.write_atomic(path, data)
+    }
+    fn create_dir_all(&self, path: &std::path::Path) -> contextra_types::Result<()> {
+        self.inner.create_dir_all(path)
+    }
+    fn remove_file(&self, path: &std::path::Path) -> contextra_types::Result<()> {
+        self.inner.remove_file(path)
+    }
+    fn rename(&self, from: &std::path::Path, to: &std::path::Path) -> contextra_types::Result<()> {
+        self.inner.rename(from, to)
+    }
+    fn read_dir(&self, path: &std::path::Path) -> contextra_types::Result<Vec<std::path::PathBuf>> {
+        self.inner.read_dir(path)
+    }
+    fn exists(&self, path: &std::path::Path) -> contextra_types::Result<bool> {
+        self.inner.exists(path)
+    }
+    fn len(&self, path: &std::path::Path) -> contextra_types::Result<u64> {
+        self.inner.len(path)
+    }
+    fn list_dir(&self, path: &std::path::Path) -> contextra_types::Result<Vec<String>> {
+        self.inner.list_dir(path)
+    }
+    fn sync_dir(&self, path: &std::path::Path) -> contextra_types::Result<()> {
+        self.inner.sync_dir(path)
+    }
+    fn set_readonly(&self, path: &std::path::Path) -> contextra_types::Result<()> {
+        self.inner.set_readonly(path)
+    }
+}
+
+/// ST-15: Der WAL-Writer und der Replay greifen am konfigurierten VFS vorbei direkt auf
+/// das Dateisystem zu.
+#[tokio::test]
+async fn st15_wal_goes_through_configured_vfs() {
+    let dir = tempfile::tempdir().unwrap();
+    let vfs = Arc::new(RecordingVfs {
+        inner: contextra_store::io_seam::RealFs,
+        opened: Mutex::new(Vec::new()),
+    });
+    let config = LsmConfig {
+        env: contextra_store::StoreEnv::with_io(contextra_store::io_seam::StoreIo::new(
+            Arc::clone(&vfs) as Arc<dyn contextra_ports::Vfs>,
+        )),
+        ..cfg(dir.path())
+    };
+    {
+        let s = LsmStorage::open(config.clone()).await.unwrap();
+        s.put(TxId::new(1), b"k", b"v").await.unwrap();
+        s.commit(TxId::new(1)).await.unwrap();
+        drop(s);
+    }
+    let is_wal = |p: &std::path::PathBuf| {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with("wal_") && n.ends_with(".wal"))
+    };
+    let writes = vfs
+        .opened
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|p| is_wal(p))
+        .count();
+    assert!(writes > 0, "WAL-Writer hat das VFS umgangen");
+    vfs.opened.lock().unwrap().clear();
+
+    let s = LsmStorage::open(config).await.unwrap();
+    assert_eq!(s.get(b"k").await.unwrap().as_deref(), Some(&b"v"[..]));
+    let reads = vfs
+        .opened
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|p| is_wal(p))
+        .count();
+    assert!(reads > 0, "WAL-Replay hat das VFS umgangen");
+}

@@ -83,6 +83,7 @@ fn format_golden_legacy_wal_fixtures_fail_stop_with_unsupported_version() {
         let (dir, path, km) = install_wal(&read_golden(name), encrypted);
         let quarantine = dir.path().join("wal.quarantine");
         let res = replay_segment_streaming(
+            &contextra_store::StoreEnv::system().io,
             &path,
             &quarantine,
             km.as_ref(),

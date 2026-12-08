@@ -3,7 +3,7 @@
 
 use contextra_arch_tests::{
     check_capabilities, check_d93_expect_reasons, check_d94_seq_rules, check_layering,
-    check_unsafe, load_crates,
+    check_store_env_injection, check_unsafe, load_crates,
 };
 use std::path::PathBuf;
 
@@ -87,6 +87,19 @@ fn v0_red_d94_kein_u64_max_in_seq_pfad() -> Result<(), String> {
         part2.is_empty(),
         "D-94 Teil 2 Verstöße:\n{}",
         part2.join("\n")
+    );
+    Ok(())
+}
+
+#[test]
+fn st15_store_umgebung_nur_injiziert() -> Result<(), String> {
+    let root = workspace_root();
+    let crates = load_crates(&root)?;
+    let violations = check_store_env_injection(&root, &crates);
+    assert!(
+        violations.is_empty(),
+        "ST-15 Verstöße:\n{}",
+        violations.join("\n")
     );
     Ok(())
 }

@@ -16,6 +16,7 @@ fuzz_target!(|data: &[u8]| {
     }
     let quarantine = dir.path().join("wal.quarantine");
     let _ = replay_segment_streaming(
+        &contextra_store::StoreEnv::system().io,
         &wal_path,
         &quarantine,
         None,

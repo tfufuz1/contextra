@@ -11,7 +11,14 @@ use std::time::Duration;
 
 #[test]
 fn reap_removes_key_tracking() {
-    let buffer = TxBuffer::<(Vec<u8>, Vec<u8>)>::new_with_config(2, Duration::ZERO);
+    let buffer = TxBuffer::<(Vec<u8>, Vec<u8>)>::new_with_config_ext(
+        2,
+        Duration::ZERO,
+        TxBufferConfig {
+            tx_timeout: Duration::ZERO,
+            ..Default::default()
+        },
+    );
     let tx = TxId::new(1);
     buffer.begin_at(tx, 0);
     buffer
