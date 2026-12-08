@@ -619,8 +619,15 @@ pub struct CrashVfs {
     state: Arc<Mutex<State>>,
 }
 
+/// Bildet I/O-Fehler wie `RealFs` ab: fehlende Datei ⇒ `NotFound`, sonst `Io`.
 fn lift<T>(r: io::Result<T>) -> Result<T> {
-    r.map_err(ContextraError::Io)
+    r.map_err(|e| {
+        if e.kind() == io::ErrorKind::NotFound {
+            ContextraError::NotFound(e.to_string().into())
+        } else {
+            ContextraError::Io(e)
+        }
+    })
 }
 
 impl CrashVfs {
