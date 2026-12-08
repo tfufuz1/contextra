@@ -159,7 +159,7 @@ async fn write_fused_artifacts(
     }
 
     if !frozen_views.collections.is_empty() {
-        let vis_bytes = crate::segments::encode_vis_table_snapshot(&frozen_views.collections)?;
+        let vis_bytes = crate::vis_table::encode_vis_table_snapshot(&frozen_views.collections)?;
         let vis_name = format!("vis_table-{seq_val:020}.bin");
         io.write_atomic(&storage.config.path.join(&vis_name), vis_bytes)
             .await?;

@@ -232,7 +232,7 @@
 | `ST-25` | – | P0 | [C] SIGKILL zwischen Anlegen eines neuen WAL-Segments und erstem Schreiben hinterließ eine 0-Byte-Datei; `open` scheiterte dauerhaft (`empty WAL segment without MFW5 header`), gefunden durch `crash_kill_durability` | `lsm/recovery.rs` | erledigt (S1) | Letztes Segment kürzer als der Header wird dauerhaft entfernt (nie bestätigt); Test `st25_empty_tail_segment_after_crash_opens` |
 | `ST-26` | – | P1 | [B] Workspace-Clippy schon am HEAD rot: `contextra-engine` (`allow(clippy::unreachable)` gegen `-F`, ~100 Stellen) und `contextra-bench` (`Result::ok`, D-93) | `contextra-engine`, `benchmarks/` | offen | Engine-Umbau S3 |
 | `ST-28` | – | P0 | [L] Engine schreibt noch `__tx_intent:`-Schlüssel; der Store-Replay verweigert sie seit `D-92` → `delete_document_removes_every_chunk_across_restart` scheitert beim Reopen mit `UnsupportedStoreVersion` (schon vor S2 rot) | `contextra-engine/src/collection/mod.rs` `namespaced_key` | offen | S3 (Engine umstellen) |
-| `ST-29` | – | P1 | [B] `tests/arch` am HEAD rot: `contextra-ingest` fehlt in `RING_TABLE`/`capabilities.toml`; `CommitSeq::from_wire` in `segments.rs:522/527` außerhalb der D-94-Allowlist | `tests/arch`, `crates/contextra-ingest`, `segments.rs` | offen | Rückfrage nötig (`capabilities.toml`); `segments.rs` in S4 |
+| `ST-29` | – | P1 | [B] `tests/arch` am HEAD rot: `contextra-ingest` fehlt in `RING_TABLE`/`capabilities.toml`; `CommitSeq::from_wire` in `segments.rs:522/527` außerhalb der D-94-Allowlist | `tests/arch`, `crates/contextra-ingest`, `segments.rs` | erledigt (S3) | `contextra-ingest` in `capabilities.toml` (Ring 2, Klasse A, nach Freigabe) und `RING_TABLE`; `VisTable`-Kodierung nach `src/vis_table.rs` verschoben |
 
 ## 2. Erledigt, widerlegt, zurückgenommen
 

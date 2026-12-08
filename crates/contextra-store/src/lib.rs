@@ -83,6 +83,7 @@ pub mod tenant_codec;
 pub mod time_index;
 pub mod txn;
 pub mod util;
+pub mod vis_table;
 
 /// Unter Loom gibt es vom LSM nur das Sperrenregister (`wal` braucht es).
 #[cfg(contextra_loom)]
