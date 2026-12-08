@@ -24,48 +24,6 @@ use contextra_types::{ContextraError, DocId, RequestContext, Result};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-// ANCHOR[contextra-text:SCAN-001]
-/// Geparstes Zielobjekt (Dokument-ID oder Kollektion) für den Scanner.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ParsedTextTarget {
-    Document(DocId),
-    Collection(String),
-}
-
-impl ParsedTextTarget {
-    /// Parses a target ID string into document ID or collection namespace.
-    pub fn parse(target_id: &str) -> Self {
-        if let Some(rest) = target_id.strip_prefix("doc:") {
-            if let Ok(id) = rest.parse::<u64>() {
-                return ParsedTextTarget::Document(DocId::new(id as _));
-            }
-        }
-        if let Some(rest) = target_id.strip_prefix("doc_id:") {
-            if let Ok(id) = rest.parse::<u64>() {
-                return ParsedTextTarget::Document(DocId::new(id as _));
-            }
-        }
-        #[cfg(not(feature = "docid-128"))]
-        if let Ok(id) = target_id.parse::<u64>() {
-            return ParsedTextTarget::Document(DocId::new(id as _));
-        }
-        #[cfg(feature = "docid-128")]
-        if let Ok(id) = target_id.parse::<u128>() {
-            return ParsedTextTarget::Document(DocId::new(id as _));
-        }
-        if let Some(rest) = target_id.strip_prefix("collection:") {
-            return ParsedTextTarget::Collection(rest.to_string());
-        }
-        if let Some(rest) = target_id.strip_prefix("ns:") {
-            return ParsedTextTarget::Collection(rest.to_string());
-        }
-        if let Some(rest) = target_id.strip_prefix("namespace:") {
-            return ParsedTextTarget::Collection(rest.to_string());
-        }
-        ParsedTextTarget::Collection(target_id.to_string())
-    }
-}
-
 /// Helper function to check if a byte slice contains a sub-slice.
 /// Executes an async block safely inside synchronous scanner methods.
 fn block_on_async<F: std::future::Future + Send + 'static>(f: F) -> F::Output
