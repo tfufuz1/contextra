@@ -148,6 +148,10 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.contextra-crypto]
 opt-level = 3
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
 
 [profile.release]
 panic = "unwind"

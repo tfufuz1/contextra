@@ -117,3 +117,35 @@ async fn test_encrypted_db_unreadable_as_plaintext() {
         "Secret value was found in plaintext in the database files!"
     );
 }
+
+/// AU-S01: Neuer verschlüsselter Store legt `KDF` (Argon2id) an; fehlt `KDF` neben Daten
+/// (Altformat mit HKDF), scheitert das Öffnen mit klarem Fehler statt falschem Schlüssel.
+#[tokio::test]
+async fn au_s01_kdf_file_created_and_required() {
+    let tmp = TempDir::new().expect("temp dir");
+    let config = LsmConfig {
+        path: tmp.path().to_path_buf(),
+        memtable_size_limit: 1024,
+        max_ram_mb: 64,
+        tx_timeout: Duration::from_secs(60),
+        encryption_passphrase: Some("au-s01-pass".to_string()),
+        ..Default::default()
+    };
+    {
+        let storage = LsmStorage::new(config.clone()).await.expect("create");
+        let tx = TxId::new(1);
+        storage.put(tx, b"k", b"v").await.expect("put");
+        storage.commit(tx).await.expect("commit");
+        storage.force_flush().await.expect("flush");
+    }
+    let kdf = std::fs::read(tmp.path().join("KDF")).expect("KDF-Datei angelegt");
+    let params = contextra_crypto::KdfParams::decode(&kdf).expect("KDF dekodierbar");
+    assert_eq!(params, contextra_crypto::KdfParams::DEFAULT);
+
+    std::fs::remove_file(tmp.path().join("KDF")).expect("remove KDF");
+    let err = LsmStorage::new(config)
+        .await
+        .err()
+        .expect("Öffnen ohne KDF muss scheitern");
+    assert!(format!("{err}").contains("KDF"), "{err}");
+}
