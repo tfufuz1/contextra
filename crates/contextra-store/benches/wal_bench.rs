@@ -14,7 +14,7 @@
 )]
 
 use bytes::Bytes;
-use contextra_ports::{CommitRequest, DurableBatch, StagedOp, StorageEngine, WalOp};
+use contextra_ports::{CommitRequest, DurableBatch, StagedOp, WalOp};
 use contextra_store::lsm::{LsmConfig, LsmStorage};
 use contextra_store::wal::mfw5::encode_frame;
 use contextra_store::wal::KeyManager;
@@ -52,6 +52,7 @@ fn bench_wal_encryption(c: &mut Criterion) {
             commit_seq: CommitSeq::from_wire(1),
             commit_unix_ms: 1_700_000_000_000,
             ops,
+            applied_bytes: 0,
         };
         group.throughput(Throughput::Elements(size as u64));
         group.bench_with_input(
@@ -117,7 +118,7 @@ fn bench_wal_group_commit_throughput(c: &mut Criterion) {
                         }
                         total += start.elapsed();
                     }
-                    let _ = StorageEngine::close(&*storage).await;
+                    let _ = storage.close().await;
                     let _ = TxId::new(1);
                     total
                 });
