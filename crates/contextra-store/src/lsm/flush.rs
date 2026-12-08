@@ -15,6 +15,8 @@ impl LsmStorage {
     /// across calls, preventing SSTable filename collisions (audit H-3).
     #[doc(hidden)]
     pub async fn maybe_compact(&self) -> Result<bool> {
+        // ST-06: nach Poison keine Änderung am Verzeichnis mehr.
+        self.pipeline.ensure_unpoisoned()?;
         let res = self
             .compaction_engine
             .maybe_compact(&self.sstables, &self.config.path)
