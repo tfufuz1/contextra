@@ -164,9 +164,9 @@
 
 - **Entscheidung.** Der SPEC-Kopf sagt „0 offene Fachfragen; N Werte sind Ziele mit Messgate (Liste SPEC §10.6)“. `PA-35` geschlossen durch `ST-18`. `PA-36` (`AU-F01`): Skalierungsmessung 1k/2k/4k/8k Dokumente in `F3.5`; Standard: Rewrite wird inkrementell (`D-133`). `PA-37`: Bench-Tempdir fest auf ext4 (`D-38`), tmpfs-Werte ungültig; WP `F4.1`. `PA-38`: Soft-Delete-Gate im ABBA-Design mit ≥ 20 Läufen in `F3.4`. `PA-39`: Recovery-Bench mit Prozess-Kill in `F3.2`. `PA-40`: Graph-Mutation bleibt ohne Profil, solange `graph` zurückgestellt ist (`D-134`); Profil Pflicht vor Wiederaufnahme.
 - **Ersetzt/präzisiert.** SPEC-Kopf v4.4 („0 offene Fachfragen“), Register §2 Zeile „keiner ist entschieden“.
-- **Begründung.** Der Kopf behauptete null offene Fragen, während sechs Prüfaufträge ausdrücklich unentschieden waren (`W-46`).
+- **Begründung.** Der Kopf behauptete, es gebe keine unentschiedenen Fachfragen, während sechs Prüfaufträge ausdrücklich unentschieden waren (`W-46`).
 - **Verworfen.** Prüfaufträge offen lassen: Auftrag verlangt Entscheidung mit Standardwert.
-- **Gate / Rückfall.** `docs_consistency.py`: keine Wörter „TBD“, „offen“, „später klären“ in normativen Abschnitten (Ausnahme: Statusbegriffe wie „offene Pins“). Rückfall: keiner.
+- **Gate / Rückfall.** `docs_consistency.py` Prüfung K7: keine Formulierung aus der Liste `OPEN_PHRASES` in normativen Abschnitten; Statusbegriffe wie „offene Pins“ sind erlaubt. Rückfall: keiner.
 - **Reversibilität.** leicht.
 - **Auswirkung.** SPEC §10.6 (neu), Register §2.
 
