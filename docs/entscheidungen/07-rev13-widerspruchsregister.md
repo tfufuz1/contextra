@@ -85,7 +85,7 @@ Der Auftrag nannte sie `S-01`…`S-16`. Umbenannt, weil `S-01`, `S-05`, `S-07` i
 | Goldset-Größe | `R2` 640–800 · `R3` 450 · `R5` ≥ 300 · `R4` 200–440 | 450 + 60 (`D-121`) |
 | RaBitQ | `R4`, `R5`, `R6` zurückholen (bedingt) · `R2` verworfen | zurückgestellt mit Auslöser (`D-124`) |
 | Krypto-Shredding | `R4`, `R6` nötig für SSD · `R2`, `D-61` verworfen | verworfen, Garantiegrenze präzisiert (`D-125`) |
-| Chunkgröße | SPEC 300 Tokens · `R5` 120–200 Wörter | 300 Tokens bleibt Ziel, Messung in `F2.5` (`D-139`) |
+| Chunkgröße | SPEC §7.3 300 Wörter · `R5` 120–200 Wörter | 300 Wörter bleibt Ziel, Messung in `F2.5` (`D-139`) |
 | Token-Schätzung | SPEC 3,6 · `R4` 3,0 · `R3` Tokenizer-Port | 3,0 konfigurierbar, `E-P1` (`D-123`) |
 | Packer-Marker | `E-57` Zufall je Anfrage · `R2` Z6 präfixstabil | deterministisch und geheim (`D-123`) |
 | Reranker | `R3` E4 testen · `R4` nur optional · `R6` ≤ 33M ONNX · `E-52` ONNX entfernt | HTTP-Rerank hinter Feature, Default aus (`D-124`, `D-138`) |
@@ -106,7 +106,7 @@ Fünf Kategorien × zehn Szenarien. „Behoben“ heißt: Entscheidung, SPEC-Tex
 | `W-84` | `compact` unter `--allow-erase` (`D-142`) vs. SPEC §8.8 („nur Lösch-Tools“) | behoben: SPEC §8.8 übernimmt die drei Stufen; `compact` löst physisches Entfernen aus (`D-95`) |
 | `W-85` | Feature `http-embeddings` Default an in `contextra` vs. R-7 „schwere Abhängigkeiten hinter Features“ | kein Widerspruch: Feature abschaltbar; `reqwest` liegt in Ring 2 |
 | `W-86` | `graph` bleibt Member, `gui` nicht | kein Widerspruch: `graph` zieht keine Advisory-Abhängigkeit; begründet in `D-134`/`D-144` |
-| `W-87` | `ErrorClass::Conflict` setzt eine FCW-Konfliktvariante voraus | behoben: `crates/contextra-types/PLAN.md` Schritt 2 ordnet die vorhandenen Varianten zu, keine neue Variante |
+| `W-87` | `ErrorClass::Conflict` setzt eine FCW-Konfliktvariante voraus | behoben: `crates/contextra-types/PLAN.md` Schritt 1 ordnet die vorhandenen Varianten zu, keine neue Variante |
 | `W-88` | `D-109` behält `checkpoint`, `D-77` absorbiert es | behoben: Supersede-Hinweis an `D-77` |
 | `W-89` | SPEC §10.4 `E2E-0` „drei OS“ in `F0.4`, CI blockiert erst ab `F0.5` | behoben: Gate `F0.4` = Linux; drei OS ab `F0.5` (SPEC §11) |
 
