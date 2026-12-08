@@ -15,7 +15,7 @@ Bei Widerspruch gilt die niedrigere Nummer (`docs/SPEC.md` §2):
 
 Die Herleitung der vertikalen Verschmelzung steht im Register (§1f, §1g), alle Befunde (`A-xx`, `SV-xx`, `BX-xx`, `AU-xx` …) in `docs/fehlerinventar.md`. SPEC Anhang A ist nur ein Verweis; Errata-Wortlaut steht allein im Register §1e. `docs/concepts/*` ist nur informativ.
 
-**Veraltete Verweise:** SPEC, Register und Code-Kommentare nennen noch `AGENTS.md`, `TASKS.md`, `PLAN.md` und `scripts/verify.sh`. Diese Dateien gibt es nicht mehr. Die Verweise gelten als veraltet. Die alten Inhalte nicht aus der Git-Historie holen. `contextra-mvcc` ist kein Crate mehr; es liegt jetzt unter `crates/contextra-store/src/txn/`, der Loom-Test heißt dort `loom_txn`. Die `API.md` je Crate sind Crate-Doku (Rang 5).
+**Veraltete Verweise:** SPEC, Register und Code-Kommentare nennen noch `AGENTS.md`, `TASKS.md`, `PLAN.md` und `scripts/verify.sh`. Diese Dateien gibt es nicht mehr. Die Verweise gelten als veraltet. Maßgeblich sind allein die aktuellen Dateien. `contextra-mvcc` ist kein Crate mehr; es liegt jetzt unter `crates/contextra-store/src/txn/`, der Loom-Test heißt dort `loom_txn`. Die `API.md` je Crate sind Crate-Doku (Rang 5).
 
 ## Befehle
 
@@ -72,22 +72,64 @@ Löschsemantik (`D-01`, `D-34`): `delete` ist ein Retire über einen Tombstone. 
 
 ## Harte Code-Regeln (SPEC §4, erzwungen durch Workspace-Lints und `clippy.toml`)
 
-- Kein `unwrap`/`expect`/`panic!`/`todo!`/`unreachable!`/Indexierung per `[]` im Produktionscode; `#[allow]` hilft wegen `-F` nicht
-- `unsafe` nur in `contextra-sys` und `contextra-simd`, jeder Block mit `// SAFETY:`
-- Determinismus: Zeit nur über den `Clock`-Port (`Instant::now`/`SystemTime::now` verboten), Zufall über `Rng`, kein `std::env::var` in der Kernlogik, kein `std::collections::HashMap`/`HashSet` (`BTreeMap` bzw. `ahash`/`twox-hash`)
-- Kein `.await` unter einem synchronen Lock; Store-Lock-Rangordnung nach SPEC R-5 (wird unter `debug_assertions` geprüft)
-- Neue `ContextraError`-Varianten nur am Ende anhängen
-- Test-Features (`test-hooks`, `fault-injection`, `memory-only-storage`, `test-utils`) dürfen nie in den Release-Abhängigkeitsbaum von `contextra` gelangen (CI prüft das)
-- Neue Crates nur nach SPEC §3.3: `capabilities.toml` und SPEC §3.1 im selben Schritt synchron halten
+- Produktionscode behandelt Fehler über `Result` und `?` und greift über `get`/Iteratoren auf Elemente zu (Zero-Panic-Gate mit `-F`, siehe Befehle)
+- `unsafe` gehört ausschließlich in `contextra-sys` und `contextra-simd`, jeder Block mit `// SAFETY:`
+- Determinismus: Zeit über den `Clock`-Port, Zufall über `Rng`, Konfiguration als Parameter in die Kernlogik reichen, Maps als `BTreeMap` bzw. `ahash`/`twox-hash`
+- Synchrone Locks vor jedem `.await` freigeben; Store-Lock-Rangordnung nach SPEC R-5 einhalten (wird unter `debug_assertions` geprüft)
+- Neue `ContextraError`-Varianten am Ende anhängen
+- Test-Features (`test-hooks`, `fault-injection`, `memory-only-storage`, `test-utils`) bleiben außerhalb des Release-Abhängigkeitsbaums von `contextra` (CI prüft das)
+- Neue Crates nach SPEC §3.3 anlegen: `capabilities.toml` und SPEC §3.1 im selben Schritt synchron halten
 - Jedes neue Gate einmal absichtlich rot laufen lassen (R-12)
 
 Änderungen an `docs/SPEC.md`, `docs/ENTSCHEIDUNGEN.md`, `capabilities.toml`, `rust-toolchain.toml` und an den Benchmark-Baselines brauchen eine Rückfrage (`.claude/settings.json`).
 
 ## Arbeitsweise
 
-- Direkt auf `main` arbeiten. Keine Branches oder Worktrees anlegen oder vorschlagen.
-- Keine Skills oder Agenten-Definitionen im Repo anlegen.
-- Prüfhinweise kurz hier festhalten.
+Handle als Principal Rust Engineer (Systemprogrammierung, Durability, Concurrency). Entscheide Technisches selbst mit kurzer, verständlicher Begründung und schlage aktiv die bessere Lösung vor. Frage nach bei Produktentscheidungen, Datenverlustrisiko, Änderungen am Plattenformat und an geschützten Dateien.
+
+### Ablauf
+
+1. Befund am Code verifizieren (HEAD gilt, das Inventar dient als Hinweis) und Fertig-Kriterium festlegen.
+2. Betroffene Tests als Baseline laufen lassen.
+3. Fehler zuerst durch einen roten Test belegen.
+4. Einfachste korrekte Lösung umsetzen, dann refaktorieren.
+5. `fmt`, beide `clippy`-Läufe und Tests ausführen; Nebenläufiges wiederholt und mit Loom prüfen.
+6. Kurz berichten: geändert, geprüft, ungeprüft, offen.
+
+### Refactoring
+
+- Im berührten Code jedes Optimierungspotenzial suchen: Duplikate, toter Code, überflüssige Abstraktionen und Allokationen, lange Funktionen, unklare Namen.
+- Kleines direkt umsetzen, als eigener Commit mit durch Tests gesichertem, gleichem Verhalten.
+- Großes oder Aufgabenfremdes mit Fundstelle, Nutzen und Risiko in `docs/fehlerinventar.md` eintragen.
+- Einfachheit vor Cleverness; Abstraktionen ab dem zweiten Anwendungsfall; Performance durch Messung belegen.
+
+### Pro-Patterns
+
+- Fehler weitergeben oder sichtbar behandeln, besonders bei Schreiben und `fsync`.
+- Erfolg erst nach dauerhafter Speicherung melden.
+- Zusammengehörige Änderungen an Platte und Speicher auch bei Abbruch des Aufrufers zu Ende führen.
+- Blockierende I/O in `spawn_blocking`, Store-Tasks über `StoreSpawner`.
+- Puffer und Queues begrenzen, Rückstau weitergeben.
+- Jedes Signal hat einen Empfänger, jede Funktion einen Aufrufer; Unfertiges liefert einen klaren Fehler.
+- Ursachen beheben, Prüfschärfe und Gate-Grenzwerte beibehalten.
+- Vorhandenes nutzen; neue Abhängigkeiten begründen.
+
+### Isolation
+
+- Eine Aufgabe je Sitzung, eigener Branch `claude/<name>` von `main`, Übernahme per Pull Request; parallel lokal mit eigenem `git worktree`.
+- Nur eigene Änderungen bearbeiten; vor `stash -u`, `reset --hard`, `clean` und `push --force` nachfragen.
+- Klein und lauffähig committen.
+
+### Kontext
+
+- Mit `rg` suchen, gezielt Zeilenbereiche lesen, lange Ausgaben in Dateien filtern.
+- Alles in der Hauptsitzung erledigen.
+- Projekt-Skills liegen in `.claude/skills/`; passenden Skill vor der Arbeit laden. Prüfhinweise kurz hier festhalten.
+
+## Prüfhinweise
+
+- Cloud-Sitzung ohne Zugriff auf Rust 1.89.0: `RUSTUP_TOOLCHAIN=stable` setzen und im Bericht angeben. `clippy`-Ergebnisse können dann von der CI abweichen.
+- Stand 2026-12-08 (HEAD `de7e71e`, Rust 1.97, als root) schon ohne Änderungen rot: `no_direct_fs_in_production`, `no_untracked_spawn`, `read_path_audit::test_model_btreemap_reference_comparison`, `chaos_dropped_write` (vermutlich, weil root Schreibschutz umgeht). Nach Behebung hier streichen.
 
 ## Lokales Dev-MCP
 
