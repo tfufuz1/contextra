@@ -95,4 +95,3 @@ async fn test_db_transaction_drop_triggers_cleanup() {
     assert!(results.is_ok());
     assert!(results.unwrap().is_empty());
 }
-
