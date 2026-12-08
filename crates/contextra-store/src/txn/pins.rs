@@ -721,7 +721,7 @@ impl SnapshotRegistry {
     /// Bereinigt überalterte Registrierungen gemäß der Registry-Konfiguration (`max_snapshot_age` = 60 s, `D-103`).
     pub fn reap_expired_now(&self) -> Vec<Reaped> {
         let max_age = self.inner.config.lock().max_snapshot_age;
-        let now_nanos = self.inner.clock.now_unix_nanos();
+        let now_nanos = self.inner.clock.monotonic_nanos();
         self.reap_expired(
             ReapPolicy {
                 max_pin_age: max_age,
@@ -1855,5 +1855,53 @@ mod tests {
                 prop_assert_eq!(blockers.len(), ref_map.len());
             }
         }
+    }
+
+    /// ST-00: Uhr mit getrennten Basen für Unix-Zeit und monotone Zeit.
+    struct SplitClock {
+        unix: AtomicU64,
+        mono: AtomicU64,
+    }
+
+    impl Clock for SplitClock {
+        fn now_unix_nanos(&self) -> u64 {
+            self.unix.load(Ordering::SeqCst)
+        }
+        fn monotonic_nanos(&self) -> u64 {
+            self.mono.load(Ordering::SeqCst)
+        }
+    }
+
+    /// ST-00: Ein Snapshot lebt bis `max_snapshot_age` (60 s, `D-103`) gemessen an
+    /// der monotonen Uhr; Sprünge der Unix-Uhr bleiben ohne Wirkung.
+    #[test]
+    fn st00_snapshot_lives_until_max_pin_age() {
+        const S: u64 = 1_000_000_000;
+        // Realistische Basen: Unix ~ 2026, monoton ~ Systemlaufzeit 1 s.
+        let clock = Arc::new(SplitClock {
+            unix: AtomicU64::new(1_796_000_000 * S),
+            mono: AtomicU64::new(S),
+        });
+        let registry = SnapshotRegistry::with_clock(clock.clone());
+        let guard = registry.register(1);
+
+        // Unix-Uhr springt vor und zurück: keine Wirkung.
+        clock.unix.fetch_add(3_600 * S, Ordering::SeqCst);
+        assert!(registry.reap_expired_now().is_empty());
+        clock.unix.fetch_sub(7_200 * S, Ordering::SeqCst);
+        assert!(registry.reap_expired_now().is_empty());
+
+        clock.mono.fetch_add(59 * S, Ordering::SeqCst);
+        assert!(registry.reap_expired_now().is_empty());
+        assert!(guard.check_valid().is_ok());
+        assert_eq!(registry.min_active_seqno(), 1);
+
+        clock.mono.fetch_add(2 * S, Ordering::SeqCst);
+        let reaped = registry.reap_expired_now();
+        assert_eq!(reaped.len(), 1);
+        assert!(matches!(
+            guard.check_valid(),
+            Err(ContextraError::SnapshotExpired { seq: 1 })
+        ));
     }
 }
