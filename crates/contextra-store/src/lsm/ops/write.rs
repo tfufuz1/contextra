@@ -170,28 +170,6 @@ pub(super) async fn delete_prefix(storage: &LsmStorage, tx_id: TxId, prefix: &[u
     storage.delete_many(tx_id, matching_keys).await
 }
 
-fn check_erasure_gate(storage: &LsmStorage, staged: &[StagedOp]) -> Result<()> {
-    let gate = storage.erasure.gate_ref();
-    if !gate.is_active() {
-        return Ok(());
-    }
-    if gate.is_fail_closed() {
-        return Err(ContextraError::Storage(
-            "erasure journal unreadable".to_string().into(),
-        ));
-    }
-    for op in staged {
-        let key: &[u8] = match op {
-            StagedOp::KvPut { key, .. } | StagedOp::KvDelete { key } => key.as_ref(),
-            _ => continue,
-        };
-        if gate.check(key).is_blocked() {
-            return Err(ContextraError::Erased);
-        }
-    }
-    Ok(())
-}
-
 pub(super) async fn commit(storage: &LsmStorage, tx_id: TxId) -> Result<()> {
     crate::lsm::lock_order::operation(async move {
         storage.ensure_open()?;
@@ -276,7 +254,6 @@ async fn commit_internal(storage: &LsmStorage, tx_id: TxId) -> Result<()> {
         tx_id,
         ops,
     };
-    check_erasure_gate(storage, &staged_ops)?;
 
     let outcome = storage
         .pipeline

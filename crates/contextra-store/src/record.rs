@@ -121,6 +121,26 @@ pub fn record_key(tenant: TenantId, col_id: CatalogColId, slot: ChunkSlot) -> By
     buf.freeze()
 }
 
+/// Physischer Schlüssel, den eine WAL-Operation schreibt oder (bei `Retire`) betrifft;
+/// `PutVector` hat keinen eigenen Schlüssel.
+pub fn wal_op_key(op: &contextra_ports::WalOp) -> Option<Bytes> {
+    use contextra_ports::WalOp;
+    match op {
+        WalOp::PutRecord {
+            tenant, col, slot, ..
+        }
+        | WalOp::Retire { tenant, col, slot } => Some(record_key(*tenant, *col, *slot)),
+        WalOp::PutManifest {
+            tenant,
+            col,
+            doc_key,
+            ..
+        } => Some(manifest_key(*tenant, *col, doc_key)),
+        WalOp::KvPut { key, .. } | WalOp::KvDelete { key } => Some(key.clone()),
+        WalOp::PutVector { .. } => None,
+    }
+}
+
 /// Präfix aller Chunk-Datensätze einer Collection: `t:{tenant}:c:{col_id}:r:`.
 pub fn record_prefix(tenant: TenantId, col_id: CatalogColId) -> Vec<u8> {
     format!("t:{}:c:{}:r:", tenant.as_u64(), col_id.as_u32()).into_bytes()

@@ -214,7 +214,7 @@
 | `ST-08` | – | P0 | [L] Vektor ohne gebundenen Fingerprint wird `Committed`; `NaN`/`Inf` werden nicht geprüft | `lsm/actor.rs` `admit_request` | erledigt (S2) | `validate_vector` in der Zulassung: Fingerprint gebunden, Dimension, endliche Werte; Test `st08_vector_without_fingerprint_rejected` |
 | `ST-09` | – | P0 | [L] `new_next_slot` aus `CompactCutover` fehlt im WAL; nach Reopen vergibt die neue Generation wieder Slot 0 | `lsm/actor.rs` | erledigt (S2) | `:gen`-Wert = `gen_le64 ‖ next_slot_le32` im WAL, `store_format` 6; Test `st09_cutover_next_slot_survives_reopen` grün |
 | `ST-10` | – | P1 | [C] `record_key` ohne `GenerationId` (auch SPEC §5.1) | `record.rs` | offen | S3 (Zielentwurf G), `store_format` 6 |
-| `ST-11` | – | P0 | [C] `submit_commit` umgeht das Erasure-Gate | `lsm/engine.rs`, `lsm/ops/write.rs` | offen | S3 |
+| `ST-11` | – | P0 | [C] `submit_commit` umgeht das Erasure-Gate | `lsm/engine.rs`, `lsm/ops/write.rs` | erledigt (S3): Gate in `admit_request` über `wal_op_key`, Test `st11_submit_commit_respects_erasure_gate` | S3 |
 | `ST-12` | – | P1 | [C] `gated_slots` immer leer (`D-99`) | `lsm/ops/compaction.rs` | offen | S4 |
 | `ST-13` | – | P0 | [L lt. Auftrag] Segmentliste im Manifest wird je Flush ersetzt; bei zwei Collections bleibt nur der HNSW der zweiten referenziert | `lsm/ops/compaction.rs`, `manifest/state.rs` | offen | S4; Rot-Test mit Sichten aus S5 (heute schreibt nur ein Applier mit Sichten HNSW) |
 | `ST-14` | – | P1 | [L] Alte Artefakte (`actor_state`, `time_index`, …) werden nie gelöscht: 3 Dateien nach 3 Flushes | `lsm/ops/compaction.rs` | offen | S4; Test `st14_old_artifacts_removed_after_flush` (ignoriert, rot belegt) |
