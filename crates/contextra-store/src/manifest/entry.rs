@@ -107,6 +107,18 @@ fn encode_str_vec(items: &[String], out: &mut Vec<u8>) -> Result<()> {
     Ok(())
 }
 
+fn encode_hnsw_item((covered, name): &(u32, String), out: &mut Vec<u8>) -> Result<()> {
+    out.extend_from_slice(&covered.to_le_bytes());
+    encode_str_opt(&Some(name.clone()), out)
+}
+
+fn decode_hnsw_item(data: &[u8], pos: &mut usize) -> Result<(u32, String)> {
+    let covered = take_u32(data, pos)?;
+    let name = decode_str_opt(data, pos)?
+        .ok_or_else(|| ContextraError::Serialization("missing hnsw snapshot name".into()))?;
+    Ok((covered, name))
+}
+
 fn decode_str_opt(data: &[u8], pos: &mut usize) -> Result<Option<String>> {
     let flag = *take(data, pos, 1)?
         .first()
@@ -202,12 +214,20 @@ fn encode_v2_entry(entry: &ManifestEntry, out: &mut Vec<u8>) -> Result<()> {
             encode_str_opt(&artifacts.vis_table_file, out)?;
             encode_str_vec(&artifacts.vector_segments, out)?;
             encode_str_vec(&artifacts.text_segments, out)?;
-            match &artifacts.hnsw_snapshot {
-                None => out.push(0),
-                Some((covered, name)) => {
+            // Flag 0 = kein Snapshot, 1 = genau einer (Altform), 2 = Liste mit `u32`-Anzahl
+            // (ST-13). Ein einzelner Snapshot bleibt in Altform, damit ältere Leser ihn lesen.
+            match artifacts.hnsw_snapshots.as_slice() {
+                [] => out.push(0),
+                [single] => {
                     out.push(1);
-                    out.extend_from_slice(&covered.to_le_bytes());
-                    encode_str_opt(&Some(name.clone()), out)?;
+                    encode_hnsw_item(single, out)?;
+                }
+                many => {
+                    out.push(2);
+                    out.extend_from_slice(&checked_u32_len(many.len(), "hnsw list")?.to_le_bytes());
+                    for item in many {
+                        encode_hnsw_item(item, out)?;
+                    }
                 }
             }
         }
@@ -405,14 +425,30 @@ fn decode_v2_entry(data: &[u8], pos: &mut usize) -> Result<ManifestEntry> {
                 let has_hnsw = *take(data, pos, 1)?.first().ok_or_else(|| {
                     ContextraError::Serialization("truncated hnsw flag in manifest".into())
                 })?;
-                let hnsw_snapshot = if has_hnsw == 0 {
-                    None
-                } else {
-                    let covered = take_u32(data, pos)?;
-                    let name = decode_str_opt(data, pos)?.ok_or_else(|| {
-                        ContextraError::Serialization("missing hnsw snapshot name".into())
-                    })?;
-                    Some((covered, name))
+                let hnsw_snapshots = match has_hnsw {
+                    0 => Vec::new(),
+                    1 => vec![decode_hnsw_item(data, pos)?],
+                    2 => {
+                        let count = usize::try_from(take_u32(data, pos)?).map_err(|_| {
+                            ContextraError::Serialization("hnsw list count overflow".into())
+                        })?;
+                        // Je Eintrag mindestens 4 (covered) + 1 (Flag) + 2 (Länge) Byte.
+                        if count > data.len().saturating_sub(*pos) / 7 {
+                            return Err(ContextraError::Serialization(
+                                "hnsw list count exceeds remaining frame".into(),
+                            ));
+                        }
+                        let mut items = Vec::with_capacity(count);
+                        for _ in 0..count {
+                            items.push(decode_hnsw_item(data, pos)?);
+                        }
+                        items
+                    }
+                    other => {
+                        return Err(ContextraError::Serialization(
+                            format!("unknown hnsw flag {other} in manifest").into(),
+                        ))
+                    }
                 };
                 FusedFlushArtifacts {
                     time_index_file,
@@ -420,7 +456,7 @@ fn decode_v2_entry(data: &[u8], pos: &mut usize) -> Result<ManifestEntry> {
                     vis_table_file,
                     vector_segments,
                     text_segments,
-                    hnsw_snapshot,
+                    hnsw_snapshots,
                 }
             } else {
                 FusedFlushArtifacts::default()
@@ -561,8 +597,8 @@ pub struct FusedFlushArtifacts {
     pub vector_segments: Vec<String>,
     /// Persistierte Text-Segment-Teildateien (`<= max_rewrite_file_bytes`).
     pub text_segments: Vec<String>,
-    /// Optionaler HNSW-Snapshot `(covered_slots, filename)`.
-    pub hnsw_snapshot: Option<(u32, String)>,
+    /// HNSW-Snapshots `(covered_slots, filename)`, einer je Collection-Generation (ST-13).
+    pub hnsw_snapshots: Vec<(u32, String)>,
 }
 
 /// An entry in the SSTable manifest log.
