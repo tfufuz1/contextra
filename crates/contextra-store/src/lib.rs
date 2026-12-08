@@ -25,7 +25,7 @@
 //! - **Eingehende Abhängigkeiten:** Wird genutzt von `contextra-engine`,
 //!   `contextra-checkpoint` und der übergeordneten Fassade `contextra`.
 //! - **Ausgehende Abhängigkeiten:** Nutzt `contextra-types`, `contextra-ports`, `contextra-crypto`,
-//!   `contextra-sys`, `contextra-sync`. Die Transaktionsschicht [`txn`] (früher `contextra-mvcc`)
+//!   `contextra-sys`, `contextra-sync`. Die Transaktionsschicht [`txn`]
 //!   ist Teil dieses Crates (`D-77`).
 
 #![forbid(unsafe_code)]

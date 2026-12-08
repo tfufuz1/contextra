@@ -380,6 +380,12 @@ impl LsmStorage {
         Arc::clone(&self.sstables)
     }
 
+    /// Testhilfe (KA-01): Abhängigkeiten der Store-Scanner.
+    #[cfg(test)]
+    pub(crate) fn store_deps_for_test(&self) -> crate::erasure::purge_lsm::StoreDeps {
+        self.flush_ctx.deps.clone()
+    }
+
     #[doc(hidden)]
     #[cfg(any(test, feature = "test-utils", feature = "test-hooks"))]
     pub fn block_cache_for_test(&self) -> Arc<crate::sstable::BlockCache> {
