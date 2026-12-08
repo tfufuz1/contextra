@@ -16,6 +16,6 @@ mod types;
 pub(crate) mod tests;
 
 pub use index_struct::InvertedIndex;
-pub use scanner::{text_scanner, ParsedTextTarget, TextScanner};
+pub use scanner::{text_scanner, TextScanner};
 pub(crate) use types::RemovedDocStats;
 pub use types::{Language, TextIndexMetadata};
