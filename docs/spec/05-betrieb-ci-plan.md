@@ -1,4 +1,4 @@
-<!-- Teil von docs/SPEC.md (MSA v4.4). Index: docs/SPEC.md. Nur diesen Teil lesen. -->
+<!-- Teil von docs/SPEC.md (MSA v5.0). Index: docs/SPEC.md. Nur diesen Teil lesen. -->
 # SPEC Teil 5: Betrieb, CI, Arbeitsplan
 
 ## 9. Ressourcen, Plattformen, Betrieb
@@ -34,6 +34,8 @@ Tier 1: `x86_64`/`aarch64` Linux (glibc), `aarch64`/`x86_64` macOS, `x86_64` Win
 
 ### 10.1 CI (`.github/workflows/ci.yml`)
 
+**Stand und Ziel (`D-113`).** Am `HEAD ec076072c` blockiert nur `ubuntu-latest`; macOS und Windows laufen mit `continue-on-error`. Ab `F0.5` blockieren alle drei. Ab `F0.5` laufen zusätzlich `python3 tools/docs_consistency.py --self-test && python3 tools/docs_consistency.py` (`D-106`) und das Sprachgate `tools/check_wording.py` (`D-101`).
+
 Je PR blockierend auf `ubuntu-latest`, `macos-latest`, `windows-latest`: `fmt --check`, `-F`-Clippy-Integritätsgate (`cargo clippy --workspace --lib --bins --locked -- -F clippy::unwrap_used -F clippy::expect_used -F clippy::panic -F clippy::indexing_slicing -F clippy::todo -F clippy::unimplemented -F clippy::unreachable` sowie `clippy --all-targets -- -D warnings`, `D-85`), Gate „Kein stilles Verwerfen“ (`R-1`, `D-93`), `test --workspace --locked` (ohne `encryption-at-rest`-Feature-Ausblendung, alle 8 Krypto-WAL-Tests aktiv; jedes `#[ignore]` trägt `#[ignore = "<WP-ID>: <Grund>"]` mit Zähler-Gate, Ziel 0 bei `F4.1`, `D-87`), `tests/arch` (prüft `dependencies`, `build-dependencies` und `benchmarks/`, `D-87`; `u64::MAX`- und `from_wire`-Gate, `D-94`; Kategorie- und Obergrenzen-Prüfung der `D-93`-Ausnahmen; Typliste für Schlüsselmaterial nach `R-2`). Nur Linux: `cargo deny` (mit CI-Ablaufdatum-Check), `cargo audit`, Erasure-Gates, Sprachgate `tools/check_wording.py` mit `--self-test` (`D-101`), Feature-Boundary, Release ohne Fault-Code, `cargo fuzz build` aller Targets. Nightly: gezielte Loom-Modelle **L1** (Pin-Registry), **L2** (WAL-Writer-Aktor), **L3** (Applier/`visible_seq`) unter `contextra_loom` (Attrappe `loom__testkit` entfernt), Miri (Nightly-Toolchain auf festes Datum gepinnt: `sys`, `simd`-Fallback, WAL-/Manifest-/Vektor-Parser), Fuzz-Smoke 60 s (Priorität JSON-RPC & Prompt-Injection-Guard), `E2E-0` auf allen drei OS. `./scripts/verify.sh` gibt `<promise>COMPLETE</promise>` nur aus, wenn alle Pflicht-Gates des Pakets (bei Store inkl. `--fault` und `--features fault-injection,test-hooks`, `K-031`) grün sind.
 
 ### 10.2 Benchmark-Gates (Referenzhost R1)
@@ -52,8 +54,8 @@ Je PR blockierend auf `ubuntu-latest`, `macos-latest`, `windows-latest`: `fmt --
 | `lsm_open_close` | 50,5 ms | ≤ 5 ms (`D-42`) |
 | HNSW `search_k10` | 28,4 µs (kleiner Index) | 100k×384 p50 ≤ 150 µs (`D-43`) |
 | Gefilterte Suche 1 % | 809 µs | ≤ 150 µs (`D-43`, `D-53`) |
-| Recall@10 geclustert, `ef=64` | 0,604 nur Zufallsdaten | ≥ 0,95 (`D-43`) |
-| **Flat-Scan 20k×384 SQ8 + Rescoring** | – | p50 ≤ 1 ms (`D-53`) |
+| Recall@10 auf echten Embeddings, `ef=64` | 0,604 nur Zufallsdaten | ≥ 0,95; CI-Fixture 5 000 × 384 f16, R1 ≥ 25 000 Chunks (`D-121`, `D-122`) |
+| **Flat-Scan 20k×384 SQ8 + Rescoring** | – | p50 ≤ 1 ms (`D-53`); Schwelle selbst ist Ziel (`E-V1`) |
 | Hybrid-Query 100k×384 | nicht gemessen | p50 ≤ 2 ms, p99 ≤ 8 ms, ≤ 256 KiB Heap (`D-44`) |
 | **`recall` (Packer) über 50 Kandidaten** | – | ≤ 0,5 ms zusätzlich zur Hybrid-Query (`D-52`) |
 | Hyperedge-Insert | 515 µs/Kante | ≤ 5 µs (`D-45`, nur für Feature `graph`) |
@@ -62,8 +64,8 @@ Je PR blockierend auf `ubuntu-latest`, `macos-latest`, `windows-latest`: `fmt --
 | **Re-Ingest unveränderter Ordner** | – | 0 Embedding-Aufrufe, ≥ 10× schneller als Erst-Ingest (`D-51`) |
 | **RSS 100k Chunks × 384 d** | – | ≤ 512 MiB ohne Modell (`D-55`) |
 | **Query-p99 während Compaction** | – | ≤ 2× Leerlauf-p99 (`D-55`) |
-| **Kaltstart bis erste Antwort (100k Chunks)** | – | ≤ 1 s ohne Modell-Laden (`D-42`, `D-53`) |
-| Recall@10 nach 50 % Löschung | 0,436 (`partial_rebuild`, Zufallsdaten) | ≥ 0,93 geclustert, ohne Neuaufbau (`D-43`, `D-64`) |
+| **Kaltstart bis erste Antwort (100k Chunks)** | – | ≤ 1 s ohne Modell-Laden, gilt ab `V4` (`D-42`, `D-53`, `W-100`) |
+| Recall@10 bei ≤ 20 % gelöschten Knoten (Reparatur), darüber Neuaufbau | 0,436 nach 50 % (`partial_rebuild`, Zufallsdaten) | ≥ 0,95 auf echten Embeddings (`D-122`) |
 | **Argon2id-Ableitung** | – | ≤ 1 s mit Defaults (`D-63`) |
 | **`fsync` je Commit (B-1)** | 4–5 je Dokument (`A-05`, Code) | ≤ 1 je Commit-Batch, `strace -c` (`D-67`) |
 | **Bytes je Chunk 384 d (B-4)** | ≈ 4 KB Vektor-JSON + Text 2× (`A-15`, Schätzung) | Text 1×, Vektor nur im Segment (`D-69`) |
@@ -79,6 +81,8 @@ Pflicht für jede Änderung an WAL, Flush, Manifest, `write_atomic`, `fsync`, Do
 
 | ID | Ablauf | Plattformen |
 | --- | --- | --- |
+Der Binary-Vertrag (Unterbefehle, Flags, JSON-Form, Umgebungsvariablen) steht in `tests/e2e/README.md` und ist Teil dieser Norm (`D-147`). Bis `F0.5` ist Linux das Gate; die Plattformspalte gilt ab `F0.5` (`W-89`).
+
 | `E2E-0` | Release-Binary, frisches Verzeichnis: `ingest` eines Fixture-Ordners (MD, PDF, DOCX) → `search` findet Kanarienwort mit Quelle → `delete` → `search` leer → Neustart → weiterhin leer | Linux, macOS, Windows |
 | `E2E-1` | MCP über Stdio: `initialize` → `insert` (langes Dokument, ≥ 3 Chunks) → `search` (ab `F2.3`: `recall` mit Budget) → `delete` → kein Chunk auffindbar | alle |
 | `E2E-2` | Start ohne Embedder: Server läuft, BM25-only mit `degraded`; Start mit Provider holt `pending` nach | Linux |
@@ -88,66 +92,71 @@ Pflicht für jede Änderung an WAL, Flush, Manifest, `write_atomic`, `fsync`, Do
 | `GUI-A3` | Löschen wirkt: einfügen, finden, `erase` über die GUI-Schicht, Suche leer | Linux |
 | `GUI-A4` | Dry-Run stimmt: angezeigte Dokumentzahl entspricht der tatsächlich gelöschten | Linux |
 
-### 10.5 Eval-Suite und Freigabe (`D-59`)
+### 10.5 Eval-Suite und Freigabe (`D-59`, `D-121`)
 
-`contextra eval` misst Recall@k, MRR, nDCG@10, p50/p95/p99 auf Goldsets. Pflicht-Goldsets: (a) deutscher Unternehmenskorpus mit ≥ 200 Fragen, davon ≥ 20 % ohne Antwort im Korpus; (b) Repo-Korpus mit ≥ 60 Fragen. Freigabe-Grenzen gegenüber dem letzten Release: Recall@10 −0,02, nDCG@10 −0,02, p95 +20 %. Hybrid muss auf beiden Goldsets ≥ bester Einzel-Retriever sein; sonst werden die RRF-Gewichte per `--calibrate` neu bestimmt, nicht das Gate gelockert.
+`contextra eval` misst Recall@k, MRR, nDCG@10, p50/p95/p99 auf Goldsets und meldet N und Teststärke. Pflicht-Goldsets: (a) deutscher Unternehmenskorpus mit 450 Fragen (≥ 20 % ohne Antwort) auf ≥ 25 000 realen Chunks; (b) Repo-Korpus mit ≥ 60 Fragen. **Freigabe:** Nicht-Unterlegenheit gegenüber dem letzten Release — Δ nDCG@10 ≥ −0,02 und Δ Recall@10 ≥ −0,02 (einseitiger gepaarter t-Test, α = 0,05) auf dem zusammengelegten Goldset, p95 ≤ +20 %. **Verbesserungen** (neuer Default) brauchen Δ ≥ +0,02 mit gepaartem t-Test und Benjamini-Hochberg-Korrektur über alle Varianten des Experiments. Unter 450 Fragen ist das Ergebnis `INVALID`; das blockiert `F4.1`, nicht einzelne PR. Recall-Gates laufen auf eingefrorenen echten Embeddings; Zufallsvektoren nur als Belastungstest.
 
----
+### 10.6 Werte mit Messvorbehalt (`D-117`)
 
-## 11. Arbeitsplan (`D-47`, 1 WP = 1 PR)
+Jeder Wert hier ist ein **Ziel**. Er gilt als Default, bis das Experiment auf R1 einen Messwert liefert; dann ersetzt der Messwert das Ziel per Registereintrag.
 
-Reihenfolge nach Nutzwert. Ein WP endet an seinem Gate.
+| Wert | Ziel | Experiment (Datensatz, Gerät, Schwelle) | Rückfall | WP |
+| --- | --- | --- | --- | --- |
+| `flat_threshold` | 20 000 | `E-V1`: N ∈ {5k, 10k, 20k, 40k} × d ∈ {384, 768}, R1; größtes N mit Flat-p50 ≤ HNSW-p50 bei Recall@10 ≥ 0,95 | gemessener Crossover | `F3.4` |
+| HNSW-Neuaufbau-Anteil | 20 % gelöschte Knoten | `E-V2`: Kadenz 10/15/20/25 %, 4 Seeds, 500 Anfragen, R1 | letzter Punkt mit Recall@10 ≥ 0,95 | `F3.4` |
+| Filter-Umschaltgrenze | `|allowed| ≤ flat_threshold` | `E-V3`: Selektivität 0,1/1/5/20 %, 500 Filteranfragen | gemessene Grenze | `F3.4` |
+| Fusion | RRF `k = 60`, 1,0/0,65/0,35 | `E-F1`: CC `α ∈ {0,3…0,8}`, RRF `k ∈ {10, 20, 60}`, Goldset §10.5 | RRF bleibt | `F2.5` |
+| BM25 `k1`/`b` | 1,5 / 0,75 | `E-T1`: `k1 ∈ {0,9; 1,2; 1,5}`, `b ∈ {0,4; 0,75}` | Bestand | `F3.5` |
+| `heading_path`-Gewicht | 2,0 | `E-T1` | 1,0 | `F3.5` |
+| `chars_per_token` | 3,0 | `E-P1`: 1 000 deutsche Chunks, Tokenizer von ≥ 3 Modellfamilien; p95-Budgetüberlauf ≤ 5 % | Tabelle je Modell | `F2.3` |
+| MMR, Nachbar-Expansion | aus | `E-P2`: 350 QA-Fälle unter 1 500/3 000 Tokens | aus | `F2.3` |
+| Block-Cache SIEVE | SIEVE | `E-S1`: SIEVE vs. S3-FIFO, Trefferquote | SIEVE | `F3.2` |
+| `compact_retired_ratio` | nach `D-95` | `F3.4`-Messung (10–30 %) | Bestand | `F3.4` |
+| `erase_rewrite_window` | 5 s (`D-99`) | `F3.6`-Messung | Bestand | `F3.6` |
+| Argon2id m/t/p | 64 MiB / 3 / 1 | Ableitungszeit auf R1 ≤ 1 s | m = 32 MiB | `F1.6` |
+| Worker-Speicherlimit | 512 MiB | 95. Perzentil PDF-Korpus | 1 GiB | `F2.1` |
+| Rerank-Latenz | p50 ≤ 100 ms bei 50 Paaren | `E-R1`, R1 | Rerank bleibt aus | `F3.3` |
 
-| Phase | WP | Inhalt | Gate |
-| --- | --- | --- | --- |
-| **V Verschmelzung (`D-76`, `D-79`…`D-103`)** | V0 | Rot-Tests der Hypothesen `A-01`, `A-02`, `A-07`, `A-13` (T-1, T-3, T-7a, T-13 u. a.), Subprozess-Zeugenprotokoll, `MFW5`-Klassifikationstests, `PA-24`-Nachweis, Triage der 4 realen Defektklassen aus `ad9f3cd99:crates/contextra-db/tests/` (`D-87`), Rot-Tests `T-REUSE-1`, `T-OUT-1`, `T-APPLY-1`, `T-QUAR-1`, `T-RMW-1` (`docs/ENTSCHEIDUNGEN.md` §1h, `V0`-Testspezifikation), `PA-25`-Inventar, Gate `D-93` aktiv, Arch-Gate `D-94`, Rot-Test `T-SCAN-1` (`D-102`) | Tests rot aus dem richtigen Grund |
-| | V1 | `CommitSeq`, `SnapshotRegistry::pin_current` (+ Loom L1), `QueryScope`, Flat-Scan + HNSW-Background-Accelerator, `contextra-rank` → `engine`, eine RRF-Konstante, Frist für Lese-Halter (`D-66`, `D-70`, `D-71`, `D-79`, `D-103`, `A-21`) | B-8, T-18, Loom L1, Frist-Test mit `MockClock` |
-| | V2 | `ChunkSlot`, `OnceLock`-`VisTable` (mit `NEVER`, ohne `arc-swap`), `seq_log`/`tbs:` entfernen (`D-68`, `D-79`, `D-88`) | T-1, T-4, T-11, Reuse-Differenztest `T-REUSE-2` |
-| | V3 | `MFW5` (Klartext + AEAD-verkettet, Streaming-Replay, 3-Wege-Tail-Klassifikation), WAL-Writer-Aktor (atomar `CommitSeq`+`ChunkSlot`+FCW) → Applier-Task (Loom L2/L3), Rückbau Saga/Intents/Observer/SSI/Legacy-Replay, Ablehnung von Altbeständen (`D-92`), `CommitOutcome` (`D-89`), totales `apply_batch` + Apply-Reservierung (`D-90`), Quarantäne als Löschschicht (`D-91`), Katalog/Fingerprint im Aktor (`D-97`), `mvcc`/`sync` → `store` (`D-67`, `D-74`, `D-80`…`D-83`; übernimmt F0.3) | B-1, T-6, T-7a, `E2E-1`, Ablehnungs-Fixtures, `T-OUT-1`…`4`, `T-APPLY-1`/`2`, `T-QUAR-1` grün |
-| | *Pilot* | nach `V3` + `F0.4` + `F2.3` + `F2.4` (`D-76`) | Pilot mit echten Daten |
-| | V4 | Verschmolzener Flush (`FlushBarrier`), Vektor-/Text-Segmente, Start ohne Neuaufbau, `vector/persistence/durable.rs` → `sys`, Teildateien ≤ `max_rewrite_file_bytes`, Flush ohne gesperrte Slots, Scanner für Vektor-/Textsegmente (`D-69`, `D-70`, `D-80`, `D-98`, `D-99`, `D-102`) — nach dem Pilot | B-7, T-13, T-14 |
-| | V5 | Synchrone Index-Traits, Graph-Feature (`D-72`, `D-73`) — nach dem Pilot | Arch-Gate, Build mit/ohne `graph` |
-| **F0 Durchstich** | F0.1 | `E2E-0`…`E2E-3` als rote Tests anlegen | Tests rot aus dem richtigen Grund |
-| | F0.2 | `contextra-infer-ollama` → `contextra-infer-http` (+ OpenAI-Dialekt), Workspace, `capabilities.toml`; Provider-Fabrik, Fingerprint, degradierter Modus (`D-48`) | `E2E-2` grün |
-| | F0.3 | Dokumentmodell (`D-49`) — **in V3 aufgegangen** | `E2E-1` (mit `search`) grün |
-| | F0.4 | `contextra-cli` mit `mcp`, `ingest` (Text-Formate, Chunker v1 aus dem Archiv), `search`, `delete`, `doctor` | `E2E-0` (ohne PDF/DOCX) grün auf drei OS |
-| | F0.5 | CI-Matrix drei OS (`D-57`), Fuzz-Manifeste, Runner fail-closed, Sprachgate (`D-101`) | CI grün, Rot-Probe Sprachgate |
-| **F1 Korrektheit** | ~~F1.0~~ | ~~MVCC `WP-03` abschließen~~ — **entfällt (`D-83`: `U-02` am `55e121e26` grün, SSI entfällt in `V3`)** | – |
-| | F1.1 | Clippy-Nullstand (`-F`-Integritätsgate, `D-85`) | 0 Warnungen |
-| | F1.2 | Löschkern fertig, `EraseTarget::Document` über Manifest, gebündelte Löschkosten (`D-99`), Scanner mit echter Positivkontrolle und Messart (`D-102`), `stage` in Löschantworten (`D-101`) | `deletion_e2e` 3× stabil, `T-SCAN-1` grün, Zählertest `D-99` |
-| | F1.3 | Fundament `sys`/`types`/`ports`: Fehlervarianten R-6 (inkl. `UnsupportedStoreVersion`, `WalTailAmbiguous`, `WalApplyFailed`), `FsClass`, Windows-`DirSyncStatus` + `MoveFileExW` (`D-84`), `SnapshotExpired` (`D-103`) | Tests auf drei OS |
-| | F1.4 | SSTable V5 (`bloom_hash_id`), ENOSPC-Pfad (`ReadOnlyDegraded`, Neuschreib-Reserve `D-98`), `encryption-at-rest`-Feature entfernen (`D-85`), `C1`/`Audit F-30`/`F6` (`MFW5` in `V3`) | Crash-Matrix §10.3 |
-| | F1.5 | `bincode`-Ersatz (Default-Crates), Checkpoint-Fixes | Restore-Crash-Test, Checkpoint-Gates |
-| | F1.6 | Argon2id-Schlüsselhülle (`D-63`, ohne Migration per `D-92`) | Ablehnungs-Fixture Store ohne `keys.hdr`, Crash-Test, Ableitung ≤ 1 s |
-| | F1.7 | Dead-Code-Rückbau `rank`/`graph` nach `D-64` | `tests/arch` grün |
-| **F2 Nutzen** | F2.1 | `contextra-ingest`: `pdf`, `docx`, `email`, Worker-Prozess mit Linux-Sandbox (`E-57`), PII-Markierung, Fehlerliste (`D-50`) | `E2E-0` vollständig, Fuzz baut |
-| | F2.2 | Embedding-Ökonomie, Bulk-Commit, Wiederaufnahme, `reembed` (`D-51`) | Re-Ingest-Gate, `E2E-3` |
-| | F2.3 | Kontext-Packer `recall` + MCP-Tool (`D-52`, Blockgrenzen `E-57`); `E2E-1` auf `recall` | Packer-Gate, Golden-Tests |
-| | F2.4 | Zugriffsfilter (`D-54`), BM25-Statistik über `QueryScope` (`D-100`) | Property-Test: kein Treffer ohne Label; Scores unabhängig von unzugänglichen Dokumenten |
-| | F2.5 | Eval-Suite + Goldsets + Kalibrierung (`D-59`) | Hybrid ≥ bester Einzel-Retriever |
-| **F3 Leistung** | F3.1 | Keyspace `t:1:`, `AutoExtractionState`, `types_bench` (`contextra-db` bereits entfernt per `E-52`) | `tests/arch` |
-| | F3.2 | Store-Lesepfad (`D-42`, `SealedMap`), Scans (`S-05`), `multi_get_at` (ohne SSI-Anteil, `D-83`) | Store-Gates §10.2 |
-| | F3.3 | Rank-Kern + Hybrid parallel + `FilterIndex` + Teilausfall-Semantik (`D-39`, `D-44`) | Hybrid-Gate |
-| | F3.4 | Vektor: Flat/HNSW adaptiv, lesender Suchpfad, Delete-and-Backfill, gefilterte Ausführung (`D-53`, `D-43`) | Vektor-Gates, Messung `compact_retired_ratio` (`D-95`) |
-| | F3.5 | Text-Skalierung, `heading_path`-Feld, Statistik-Cache (`R-02`, `D-64`, `D-100`) | Text-Gates, `D-44` mit 1/8/32 Labels |
-| | F3.6 | Ressourcenbudget, Admission, Compaction-Drossel (`D-55`), Messung `erase_rewrite_window` (`D-99`) | RSS- und Compaction-Gate, Query-p99 im Lösch-Schwall ≤ 2× Leerlauf |
-| | F3.7 | Graph hinter Feature, Default aus (`D-58`); blockiert 1.0 nicht | Build mit/ohne Feature |
-| **F4 Freigabe** | F4.1 | Vollständiger validierter Messlauf auf R1, Nightly Deep-Checks | 0 FAIL, 0 INVALID |
-| | F4.2 | Installer/Pakete je OS, SBOM, Sicherheits-Meldeweg (CRA), `backup`/`restore` | Release-Checkliste |
-| **Nach 1.0** | – | `contextra-py`, `privacy-lite`, Graph einschalten (`D-58`), `xlsx`/`pptx`/`odf`/`html`, Zoom-Stufen | je §3.3 |
+## 11. Arbeitsplan (`D-47`, `D-115`; 1 WP = 1 PR oder eine Folge von PR-Schritten aus `PLAN.md`)
 
-**Parallelspur GUI (`D-65`, `D-85`).** Zurückgestellt nach 1.0 bis eine Advisory-freie `eframe`-Version vorliegt; `G.3` ist endgültig verworfen.
+Reihenfolge nach Nutzwert und Abhängigkeit. Ein WP endet an seinem Gate. Die Schritte stehen in den `PLAN.md` der betroffenen Crates (§10 dort); dieser Plan nennt nur Inhalt und Gate.
 
-| WP | Inhalt | Vorbedingung | Gate |
-| --- | --- | --- | --- |
-| `G.0` | Grundgerüst: Crates, Schichten, Platzhalter, Mock | – | Crate-Tests, `tests/arch` (erledigt) |
-| `G.1` | Lesen: Suche, Dokument, Collections, Diagnose, Lock-Anzeige | nach 1.0 + Advisory-freies `eframe` (`D-85`), CI-Matrix (`F0.5`), Benchmark (§3.3) | `GUI-A1`, `GUI-A2` |
-| `G.2` | Löschen: Plan, Ausführung, Status, Collection | `G.1`, `V3` (Dokumentmodell), `F1.2`, Dokumentzahl im Löschplan | `GUI-A3`, `GUI-A4` |
+| Nr. | WP | Inhalt | Crates (`PLAN.md`) | Gate |
+| --- | --- | --- | --- | --- |
+| 1 | `V0` | Rot-Tests `T-1`, `T-3`, `T-7a`, `T-13`, `T-REUSE-1`, `T-OUT-1`, `T-APPLY-1`, `T-QUAR-1`, `T-RMW-1`, `T-SCAN-1`; Format-Golden-Fixtures `store_format` 6 (`D-111`); Gates `D-93`, `D-94` aktiv; Crash-Matrix als Tabelle (`D-145`) | `store`, `testkit`, `tests/arch` | Tests rot aus dem richtigen Grund |
+| 2 | `V3E` | Engine schreibt nur über `submit_commit` mit `PutManifest`/`expected_version`; `CommitApplier` für Vektor-, Text-, Zeitsicht; Altpfad `transaction/` entfernt (`D-118`, `D-140`); behebt `ST-02`, `ST-36`, `A-05`, `A7` | `engine`, `store`, `ports` | `delete_document_removes_every_chunk_across_restart`, `T-OUT-1`…`4`, Arch-Gate `TxBuffer` = 0 außerhalb `store`, `E2E-1` mit `search` |
+| 3 | `F0.2` | Provider-Fabrik in `infer-http`, Composition Root `contextra` (`D-138`, `D-141`), Fingerprint, degradierter Modus, Loopback-Regel (`D-125`) | `infer-http`, `contextra`, `cli` | `E2E-2` grün; Arch-Gate Fassadenkanten |
+| 4 | `F0.6` | `contextra-ingest` als Member: Ring 2, Kante `types`, Abhängigkeiten nur der Text-Formate, Nicht-1.0-Formate entfernt (`D-139`) | `ingest` | `cargo build -p contextra-ingest --locked`, Fuzz-Targets bauen |
+| 5 | `F0.4` | CLI `ingest`, `search --json`, `delete`, `doctor`; Chunker v1 in `ingest`; `engine/src/chunker` entfällt (`D-143`) | `cli`, `ingest`, `contextra`, `engine` | `E2E-0` (Text-Formate) grün auf Linux |
+| 6 | `F0.5` | CI drei OS blockierend (`D-113`), `capabilities.toml` nach Register Teil 9, `docs_consistency.py` und `check_wording.py` in CI, E2E-Job, Ausgabepfade generierter Berichte (`D-119`) | `tests/arch`, `tests/e2e`, Werkzeuge | CI grün auf drei OS; Rot-Probe je neuem Gate |
+| 7 | `F1.1` | Clippy-Nullstand (`-F`-Gate, `D-85`), Triage `D-93`-Fundstellen | alle | 0 Warnungen |
+| 8 | `V1` | `QueryScope` (`D-140`), `SnapshotRegistry::pin_current` + Loom L1, Flat-Scan + HNSW-Beschleuniger, `rank` → `engine` (`D-135`), eine RRF-Konstante, `max_pin_age` (`D-103`) | `engine`, `vector`, `rank`, `store`, `mcp`, `contextra-bench` | B-8, T-18, Loom L1, Frist-Test mit `MockClock` |
+| 9 | `V3R` | `sync` → `store` (`D-128`), Observer-Testreste (`ST-23`), `ST-13`, Modul-Doku `store/src/lib.rs` | `store`, `sync` | Loom L2/L3, `tests/arch` |
+| 10 | `F1.8` | Rückbau Fremdmodule in `engine`, `infer-http`, `mcp`; MCP-Rechte-Stufen (`D-142`) | `engine`, `infer-http`, `mcp` | `tools/list` je Stufe; Zeilenzahl sinkt |
+| 11 | `F1.9` | `gui` aus dem Workspace (`D-144`) | `gui`, `cli` | `cargo deny check` ohne `eframe`-Ausnahme |
+| 12 | `F2.3` | Kontext-Packer `recall` + MCP-Tool, Marker `D-123`, Token-Schätzung | `engine`, `crypto`, `mcp`, `cli` | Golden-Test byte-gleich; `E2E-1` auf `recall` |
+| 13 | `F2.4` | Zugriffsfilter (`D-54`), BM25-Statistik über `allowed` (`D-100`, `D-133`), Direktzugriffe durch `QueryScope` (`W-121`) | `engine`, `text` | Property-Tests: kein Treffer ohne Label; Scores unabhängig von unzugänglichen Dokumenten |
+| 14 | `F2.1` | Ingest `pdf`, `docx`, `email`, Worker-Prozess mit Limits (`D-139`), PII-Markierung, Fehlerliste | `ingest`, `cli` | `E2E-0` vollständig, Fuzz baut, Worker-Kill-Test |
+| 15 | `F2.2` | Embedding-Ökonomie, Bulk-Commit, Wiederaufnahme, `reembed` (`D-51`, `W-93`) | `engine`, `cli` | Re-Ingest-Gate, `E2E-3` |
+| – | *Pilot* | nach Nr. 1–15 (`D-76`) | – | Pilot mit echten Daten |
+| 16 | `F1.2` | Löschkern fertig, `EraseTarget::Document`, `D-99`, Scanner mit Positivkontrolle (`D-102`), `stage` in Antworten, SSD-Grenze (`D-125`) | `store`, `engine`, `mcp`, `cli`, `testkit` | `deletion_e2e` 3× stabil, `T-SCAN-1` grün |
+| 17 | `F1.3` | `types`/`ports`/`sys`/`simd`: `ErrorClass` (`D-110`), `FsClass` echt, `DirSyncStatus`, `SnapshotExpired`, NaN an der Einfügegrenze | `types`, `ports`, `sys`, `simd` | Tests auf drei OS |
+| 18 | `F1.4` | SSTable V5, ENOSPC-Pfad mit Reserve (`D-98`), `wal inspect|repair` | `store`, `cli` | Crash-Matrix §10.3 |
+| 19 | `F1.5` | `bincode`/`sha2`/`docid-128` entfernen (`D-126`, `D-133`), `checkpoint` ohne Hardlinks über `sys` (`D-137`), `serde_json` ohne Advisory | `types`, `text`, `graph`, `checkpoint` | `cargo deny` mit `ignore = []`, Restore-Crash-Test |
+| 20 | `F1.6` | Argon2id-Schlüsselhülle, `WalHmac` entfernen, `SecretString` (`D-131`) | `crypto`, `store` | Ablehnungs-Fixture ohne `keys.hdr`, Ableitung ≤ 1 s |
+| 21 | `F1.7` | Rückbau `graph`-Module (`D-134`) | `graph`, `engine` | `tests/arch` grün |
+| 22 | `V4` | Verschmolzener Flush, Vektor-/Text-Segmente, Start ohne Neuaufbau, `durable.rs` → `sys`, Teildateien, Scanner für Segmente (`D-69`, `D-70`, `D-80`, `D-98`, `D-99`, `D-102`) | `store`, `vector`, `text`, `sys`, `engine` | B-7, T-13, T-14, Kaltstart-Gate |
+| 23 | `F2.5` | Eval-Suite, Goldsets (`D-121`), Experimente `E-F1`, `E-A1` | `cli`, `contextra-bench` | §10.5 |
+| 24 | `F3.1`…`F3.6` | Leistung: Keyspace/Typen-Bench, Store-Lesepfad + `E-S1` (`PA-39`), Hybrid parallel + Rerank-Feature (`E-R1`), Vektor (`E-V1`…`E-V3`, `PA-38`), Text (`E-T1`, `PA-36`), Ressourcenbudget | je WP | §10.2, §10.6 |
+| 25 | `V5`/`F3.7` | Synchrone Index-Traits; `graph` optional, Default aus, nicht in `default-members` (`D-72`, `D-73`, `D-134`) | `engine`, `graph` | Build mit/ohne `graph` |
+| 26 | `F4.1` | Vollständiger Messlauf auf R1 (`PA-37`), Nightly Deep-Checks | `contextra-bench` | 0 FAIL, 0 INVALID |
+| 27 | `F4.2` | Pakete je OS, SBOM, Meldeweg, `backup`/`restore` (`D-137`) | `cli`, `checkpoint` | Release-Checkliste |
+| – | nach 1.0 | `contextra-py`, `privacy-lite`, Graph als Default, `gui`, weitere Formate, Worker-Sandbox | – | je §3.3 |
 
-Ausführliche Pakete (Scope, Abhängigkeiten, Alt-ID-Zuordnung `R0.1`…`R4.1`): `TASKS.md`.
+Erledigt oder aufgegangen: `F0.1` (Rot-Tests `E2E-0`…`E2E-3` liegen in `tests/e2e`), `F0.3` (in `V3`/`V3E`), `F1.0` (`D-83`), `V2` und der Store-Teil von `V3` (Code am HEAD, `D-104`, `D-105`). GUI-Pakete `G.1`/`G.2` nach 1.0 (`D-144`).
 
 ---
 
 ## Anhang A – Entscheidungsregister
 
-Entscheidungen (`D-01`…`D-103`), Wortlaut **aller** Errata (`E-xx`) und Prüfaufträge (`PA-xx`) stehen ausschließlich in [`docs/ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) (Rev. 12; Errata in §1e). Befunde stehen in [`docs/fehlerinventar.md`](fehlerinventar.md). Dieser Anhang führt keine Kurzfassung mehr, damit es keine zweite Fassung gibt (Bereinigung vom 2026-12-08).
+Entscheidungen (`D-01`…`D-148`), Wortlaut aller Errata (`E-xx`), Prüfaufträge (`PA-xx`) und Widersprüche (`W-xx`) stehen ausschließlich in [`docs/ENTSCHEIDUNGEN.md`](../ENTSCHEIDUNGEN.md) (Rev. 13). Befunde stehen in [`docs/fehlerinventar.md`](../fehlerinventar.md). Dieser Anhang führt keine Kurzfassung.

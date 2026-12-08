@@ -567,7 +567,7 @@ Disposition: **behalten** · **umbauen** · **verschmelzen in X** · **entfernen
 
 `E ✔ · C ✔ · T ◐ · M ◐`
 
-- **Entscheidung.** Schwellen stehen nur in SPEC §10.2 und werden von `tools/bench_inventory_gate.py` geprüft; `benchmarks/budget.toml` enthält nur Laufzeit- und Speichergrenzen der Läufe. Kante zu `contextra-rank` entfällt mit `V1` (bis dahin Übergang im Diff). Messregeln `D-38`. `[profile.bench]` erbt `overflow-checks = true` (`D-87`). Neue Experimente `E-F1`, `E-V1`, `E-V2`, `E-T1`, `E-P1`, `E-P2`, `E-S1`, `E-A1` liegen hier.
+- **Entscheidung.** Schwellen stehen nur in SPEC §10.2 und werden von `tools/bench_inventory_gate.py` geprüft; `benchmarks/budget.toml` enthält nur Laufzeit- und Speichergrenzen der Läufe. Kante zu `contextra-rank` entfällt mit `V1` (bis dahin Übergang im Diff). Messregeln `D-38`. `[profile.bench]` erbt `overflow-checks = true` (`D-87`). Neue Experimente `E-F1`, `E-V1`, `E-V2`, `E-V3`, `E-T1`, `E-P1`, `E-P2`, `E-S1`, `E-A1`, `E-R1` (SPEC §10.6) liegen hier.
 - **Ersetzt/präzisiert.** `D-36` (Teil `overflow-checks = false` im Bench) — ersetzt durch `D-87`; `D-38` bestätigt.
 - **Begründung.** `bench → rank` ist laut `capabilities.toml` nicht erlaubt (`W-41`).
 - **Verworfen.** Schwellen in `budget.toml`: zweiter Ort.

@@ -1,4 +1,4 @@
-<!-- Teil von docs/SPEC.md (MSA v4.4). Index: docs/SPEC.md. Nur diesen Teil lesen. -->
+<!-- Teil von docs/SPEC.md (MSA v5.0). Index: docs/SPEC.md. Nur diesen Teil lesen. -->
 # SPEC Teil 4: Ingest und Abruf
 
 ## 7. Ingest, Inferenz und Embedding-Ökonomie
@@ -16,8 +16,8 @@
 Datei ─► Erkennung ─► Extraktion (Worker-Prozess) ─► Normalisierung ─► Chunking ─► Hash-Abgleich ─► Batch-Embedding ─► 1 Tx je Dokument
 ```
 
-- **Formate**, je ein Feature in `contextra-ingest`, in dieser Reihenfolge: `text` (TXT, Markdown, Quellcode, CSV, JSON, HTML) → `pdf` (nur Textebene, kein OCR) → `docx` → `email` (EML, MBOX; MSG später) → `xlsx` → `pptx` → `odf`. Alte OLE-Formate (DOC, PPT) sind kein Ziel für 1.0.
-- **Isolation:** Extraktion fremder Binärformate läuft im Unterprozess `contextra ingest-worker` (gleiches Binary; stdin/stdout, längenpräfixierte Rahmen u32 LE, ≤ 64 MiB; ein Dokument je Aufruf). Ein Absturz oder Zeitlimit betrifft nur dieses Dokument. Text-Formate dürfen im Prozess laufen. Unter Linux läuft der Worker zusätzlich unter Landlock (kein Dateisystemzugriff außer stdin/stdout) und einer seccomp-Positivliste mit `PR_SET_NO_NEW_PRIVS` (Crates `landlock`, `seccompiler`, Feature `sandbox`, Default an im Linux-Binary); macOS und Windows behalten die Prozessisolation (`E-57`).
+- **Formate**, je ein Feature in `contextra-ingest`, für 1.0 (`D-139`): `text` (TXT, Markdown, Quellcode, CSV, JSON) → `pdf` (nur Textebene, kein OCR) → `docx` → `email` (EML, MBOX). Nach 1.0: HTML, MSG, `xlsx`, `pptx`, `odf`, OLE-Formate; ihr Code wird bis dahin aus dem Crate entfernt.
+- **Isolation:** Extraktion fremder Binärformate läuft im Unterprozess `contextra ingest-worker` (gleiches Binary; stdin/stdout, längenpräfixierte Rahmen u32 LE, ≤ 64 MiB; ein Dokument je Aufruf). Ein Absturz oder Zeitlimit betrifft nur dieses Dokument. Text-Formate dürfen im Prozess laufen. Der Worker erhält die Dateibytes über stdin, nie einen Pfad des Datenverzeichnisses; Grenzen: Zeit 60 s je Datei, Speicher 512 MiB (**Ziel**) über `setrlimit` auf Unix, auf Windows nur Zeitlimit. **Grenze (`D-139`, `W-124`):** Die Isolation fängt Abstürze und Speicherexplosionen, nicht die Ausnutzung eines Parserfehlers; eine Sandbox (Landlock, seccomp) folgt nach 1.0.
 - **Grenzen** (`IngestLimits` aus dem Archiv, Startwerte): Eingabe 256 MiB, dekomprimiert 1 GiB, Kompressionsverhältnis 100:1, Archiv-Einträge 10 000, Verschachtelung 8, XML-Tiefe 256, Zeit 60 s, Chunks 50 000 je Dokument. Verletzung ⇒ `LimitExceeded`, nichts wird geschrieben.
 - **Normalisierung:** Unicode NFC, Steuerzeichen entfernt, Spracherkennung `de | en | und`.
 - **PII-Markierung (Feature `pii`, Default an im Binary):** deterministische Erkennung mit Prüfziffern (IBAN ISO 7064 Mod 97-10, Luhn, deutsche Steuer-ID, E-Mail, Telefon) setzt `pii: [typ]` als Chunk-Metadatum. Nutzen: Filter, gezieltes `erase`, Warnhinweis im Packer. Keine Pseudonymisierung in 1.0.
@@ -26,7 +26,7 @@ Datei ─► Erkennung ─► Extraktion (Worker-Prozess) ─► Normalisierung 
 
 ### 7.3 Chunker (`D-50`)
 
-Reine Funktion `(Text, ChunkConfig) → Vec<Chunk>`, deterministisch, Golden-Tests. Einheit: Wörter nach UAX #29. Version 1: Ziel 300, Maximum 450, Minimum 60 Wörter; Überlappung 40 Wörter **nur** bei unstrukturiertem Text. Grenzen in Priorität: Überschrift > Absatz/§ > Listengruppe > Satz > Wort. Tabellen zeilenweise mit wiederholter Kopfzeile. Jeder Chunk trägt `heading_path` (≤ 6 Ebenen), `section_id`, `page` (falls bekannt). `heading_path` wird dem Embedding-Text **vorangestellt**; in BM25 wird es als eigenes Feld mit Gewicht 2,0 (Body 1,0) indexiert. Im Belegtext wird es nicht wiederholt. Eine Änderung von `ChunkConfig` erhöht `chunk_cfg_version` und erzwingt Neu-Chunking beim nächsten `upsert`.
+Besitzer ist allein `contextra-ingest` (`D-139`); `engine/src/chunker` entfällt. Reine Funktion `(Text, ChunkConfig) → Vec<Chunk>`, deterministisch, Golden-Tests. Einheit: Wörter nach UAX #29. Version 1: Ziel 300, Maximum 450, Minimum 60 Wörter; Überlappung 40 Wörter **nur** bei unstrukturiertem Text. Grenzen in Priorität: Überschrift > Absatz/§ > Listengruppe > Satz > Wort. Tabellen zeilenweise mit wiederholter Kopfzeile. Jeder Chunk trägt `heading_path` (≤ 6 Ebenen), `section_id`, `page` (falls bekannt). `heading_path` wird dem Embedding-Text **vorangestellt**; in BM25 wird es als eigenes Feld mit Gewicht 2,0 (Body 1,0) indexiert. Im Belegtext wird es nicht wiederholt. Eine Änderung von `ChunkConfig` erhöht `chunk_cfg_version` und erzwingt Neu-Chunking beim nächsten `upsert`.
 
 ### 7.4 Embedding-Ökonomie (`D-51`)
 
@@ -50,20 +50,20 @@ Reine Funktion `(Text, ChunkConfig) → Vec<Chunk>`, deterministisch, Golden-Tes
 1. **Snapshot-Pin** (`PinGuard`) auf eine publizierte `CommitSeq` vor jedem Signal (§6.9).
 2. **`QueryScope` (`D-71`):** `QueryScope { seq, tenant, allowed, exclude_tainted }` mit `allowed = FilterIndex(Metadaten) ∩ AccessFilter(Principal) ∖ OffeneLöschjobs(G1) ∖ Taint` als `RoaringBitmap` über `ChunkSlot`; `exclude_tainted` je Anfrage (MCP-Modus `privileged`). Jedes Signal und die Hydration nehmen ausschließlich `&QueryScope`; Sichtbarkeit prüft jedes Signal in `O(1)` gegen die Sichtbarkeitstabelle. Varianten ohne Scope existieren nicht.
 3. **Parallele Signale:** `rayon::join(vector(&scope), text(&scope))` auf dem Rechen-Pool (synchrone Index-Traits, `D-72`); Graph nur mit Feature `graph` und gesetzten Ankern. Kandidatenpool je Signal `max(4·k, 50)`.
-4. **Fusion** über `fuse_weighted` (`ChunkSlot`, sort-merge, Top-k per `select_nth_unstable`). Defaults `k_rrf = 60`, `w_vec = 1.0`, `w_text = 0.65`, `w_graph = 0.35`, **kalibrierbar je Collection** über `contextra eval --calibrate` (`D-59`). mRRF und Resonanz-Bonus (`fusion/resonance.rs`) bleiben Eval-Varianten und werden nur Default, wenn sie auf beiden Goldsets ≥ 0,02 nDCG@10 gewinnen. Teilausfälle folgen `BestEffortDegrade` (Default, mit `degraded`-Feld); `FailFast` und `RequirePrimarySignal` sind je Query wählbar.
-5. **Optionales Reranking** (Cross-Encoder über `contextra-infer-http`) über `max(rerank_k, 4·k)` Kandidaten.
+4. **Fusion** über `fuse_weighted` (`ChunkSlot`, sort-merge, Top-k per `select_nth_unstable`). Defaults `k_rrf = 60`, `w_vec = 1.0`, `w_text = 0.65`, `w_graph = 0.35`, **kalibrierbar je Collection** über `contextra eval --calibrate` (`D-59`). Einziger Kandidat für einen anderen Default ist die konvexe Kombination `α·minmax(vec) + (1−α)·minmax(text)` nach Experiment `E-F1` (`D-120`); mRRF, Resonanz-Bonus und query-adaptive Router entfallen. Teilausfälle folgen `BestEffortDegrade` (Default, mit `degraded`-Feld); `FailFast` und `RequirePrimarySignal` sind je Query wählbar.
+5. **Optionales Reranking** (Cross-Encoder über `contextra-infer-http`, Feature `rerank`, Default aus, `D-124`) über `max(rerank_k, 4·k)` Kandidaten.
 6. **Genau 1× Hydration** der Top-k-Slots via `multi_get_at` über `r:{slot}` unter `seq` (binär, ohne JSON); `supersedes` unter demselben `seq`. Unsichtbare Kandidaten erreichen die Hydration nie.
 
-**Status:** Am HEAD laufen die Signale sequenziell; `FilterIndex` und `fuse_weighted` fehlen (`P-17`), `multi_get_at` ist im Store vorhanden (`lsm/ops/read.rs:181`), in der Engine aber noch ungenutzt. Das Vektorsignal ignoriert den Snapshot (`search_filtered` ohne `seq`) und verwirft Unsichtbares erst bei der Hydration (`A-01`).
+**Status (`D-107`):** E ✔ · C ✗ · T ✗ · M ✗. Am `HEAD ec076072c` gibt es den Typ `QueryScope` nicht; `FilterIndex` und `fuse_weighted` fehlen (`P-17`); die Signale laufen sequenziell. Umsetzung: `crates/contextra-engine/PLAN.md` (WP `V1`, `F2.4`).
 
 ### 8.3 Vektorindex: adaptiv flach oder HNSW (`D-53`, `D-43`)
 
 - **Flat als Grundpfad (`D-70`):** Der Flat-Scan durchsucht immer den Tail `[covered, next_slot)`, den der HNSW noch nicht abdeckt; Suche = `HNSW([0, covered)) ∪ Flat(tail)`. Ein Commit wartet nie auf den HNSW-Einbau; Tail-Grenze Default 8 192 Slots. SQ8 ist Default. Daten liegen in Vektorsegmenten (§6.9), gelesen per `mmap`.
-- **Flat-Modus:** Bis `flat_threshold` Vektoren je Collection (Default 20 000) gibt es keinen HNSW-Graphen. Suche = exakter SIMD-Scan über SQ8-Codes mit f32-Rescoring der Top `max(2·k, 64)`. Recall@k = 1,0 (bis auf SQ8-Rescoring-Grenze), keine Graph-Bauzeit beim Ingest, kein Graph-RAM.
+- **Flat-Modus:** Bis `flat_threshold` Vektoren je Collection (Default 20 000, **Ziel**, Messung `E-V1`, `D-122`) gibt es keinen HNSW-Graphen. Suche = exakter SIMD-Scan über SQ8-Codes mit f32-Rescoring der Top `max(2·k, 64)`. Recall@k = 1,0 (bis auf SQ8-Rescoring-Grenze), keine Graph-Bauzeit beim Ingest, kein Graph-RAM.
 - **Übergang:** Überschreitet die Collection den Schwellwert, baut ein Hintergrundjob den HNSW-Graphen; bis zur Veröffentlichung bleibt Flat aktiv. Unterhalb von `0,5 · flat_threshold` (nach Löschungen) wird der Graph bei `compact()` verworfen.
 - **HNSW-Suchpfad (`D-43`):** strikt lesend, Telemetrie gesampelt per `try_write`, thread-lokaler `SearchScratch` mit Epoch-`VisitedSet`, SQ8-Rescoring, `ef_search ≥ 2·k`.
-- **Löschen ohne Neuaufbau:** Gelöschte Knoten werden per Delete-and-Backfill repariert (Eingangsnachbarn erhalten Kandidaten aus der 2-Hop-Umgebung, Auswahl über die Diversitäts-Heuristik; Entry-Point-Nachfolge deterministisch). Das ersetzt `partial_rebuild` als Standardpfad (`P-02`: Recall 0,436 nach 50 % Löschung).
-- **Gefilterte Ausführung** nach Selektivität σ = |allowed| / N: (A) σ·N ≤ `max(4096, 2·ef·m)` ⇒ exakter Flat-Scan über `allowed`; (B) sonst ACORN-Traversierung; (C) σ ≥ 0,5 ⇒ ungefilterte Suche mit Overfetch `⌈k/σ⌉·1,2` und Nachfilter. Liefert (B) nach `ef` Pops weniger als k Treffer, fällt die Query auf (A) zurück.
+- **Löschen ohne Neuaufbau:** Gelöschte Knoten werden per Delete-and-Backfill repariert (Eingangsnachbarn erhalten Kandidaten aus der 2-Hop-Umgebung, Auswahl über die Diversitäts-Heuristik; Entry-Point-Nachfolge deterministisch). Erreicht der Anteil gelöschter Knoten 20 % (**Ziel**, Messung `E-V2`), baut ein Hintergrundjob den Graphen neu; bis zur Veröffentlichung bleibt der alte Graph mit Reparaturen aktiv. `partial_rebuild` und Feature `partial-index-rebuild` entfallen (`D-122`; `P-02`: Recall 0,436 nach 50 % Löschung).
+- **Gefilterte Ausführung (`D-122`):** (A) `|allowed| ≤ flat_threshold` ⇒ exakter Flat-Scan über `allowed`; (B) sonst ACORN-Traversierung mit Nachfüllen bis k; liefert (B) nach `ef` Pops weniger als k Treffer, fällt die Query auf (A) zurück. Die Umschaltgrenze misst `E-V3` (Selektivität 0,1 %, 1 %, 5 %, 20 %).
 
 ### 8.4 Volltext (`R-02`)
 
@@ -81,12 +81,12 @@ Reine Funktion `(Text, ChunkConfig) → Vec<Chunk>`, deterministisch, Golden-Tes
 `recall(query, RecallOptions { budget_tokens, tokenizer, max_chunks_per_doc = 3, neighbor_expand = 1, mmr_lambda = 0.7, order = StableFirst, render = Compact })`:
 
 1. Kandidaten: Hybrid-Suche mit `k = 50`.
-2. Diversität: MMR über die gespeicherten Vektoren (λ = 0,7); höchstens `max_chunks_per_doc` je Dokument.
-3. Nachbarn: benachbarte Chunks derselben `section_id` werden zusammengeführt, überlappende Spannen vereinigt.
+2. Diversität: höchstens `max_chunks_per_doc` je Dokument; byte-gleiche Chunks werden zusammengefasst. MMR (λ = 0,7) ist Default aus, bis `E-P2` einen Gewinn ≥ +0,02 zeigt (`D-123`).
+3. Nachbarn: `neighbor_expand` ist Default 0 bis `E-P2`; eingeschaltet werden benachbarte Chunks derselben `section_id` zusammengeführt und überlappende Spannen vereinigt.
 4. Auswahl: gierig nach `score / token_cost` bis `budget_tokens` (Sicherheitsmarge 3 %). Passt ein Block nicht mehr ganz, wird er auf das Satzfenster mit der höchsten Dichte an Anfrage-Termen gekürzt (Satzgrenzen, nie mitten im Satz), statt ihn zu verwerfen; ein einzelner Block über Budget wird nur so aufgenommen (Fortschrittsgarantie).
 5. Ordnung: `StableFirst` sortiert ausgewählte Blöcke nach `(doc_key, chunk_index)` — gleiche Treffer ergeben byte-gleiche Präfixe und nutzen den Prefix-Cache des Inferenz-Servers; alternativ `EdgesFirst` (Rang 1, n, 2, n−1 … gegen „Lost in the Middle“).
-6. Rendering: `[1] Titel › Abschnitt (Seite) …Text…`; jeder Belegblock ist durch eine je Anfrage über `Rng` gewürfelte Marke (16 Hex-Zeichen) begrenzt, die im Belegtext nicht vorkommt (sonst neu würfeln); Steuerzeichen werden aus Belegen entfernt (`E-57`); Antwort enthält die Belegliste (`handle`, `doc_key`, `source`, `page`, `heading_path`, `score`, `taint`) und `omitted` (Anzahl und Handles der weggelassenen Kandidaten). Handles sind anfragelokal kurz (`[1]`…`[n]`), Token-sparend.
-7. Token-Zählung: Port `TokenCounter`; Default-Schätzer `ceil(utf8_chars / 3.6)` für Deutsch, exakt, wenn der Provider einen Tokenizer liefert.
+6. Rendering: `[1] Titel › Abschnitt (Seite) …Text…`; jeder Belegblock ist durch die Marke `hex16(BLAKE3-keyed(install_key, Blocktext))` begrenzt; kommt sie im Belegtext vor, wird mit Zähler neu gehasht (`D-123`; gleiche Anfrage ⇒ byte-gleicher Kontext); Steuerzeichen werden aus Belegen entfernt (`E-57`); Antwort enthält die Belegliste (`handle`, `doc_key`, `source`, `page`, `heading_path`, `score`, `taint`) und `omitted` (Anzahl und Handles der weggelassenen Kandidaten). Handles sind anfragelokal kurz (`[1]`…`[n]`), Token-sparend.
+7. Token-Zählung: `ceil(utf8_chars / chars_per_token)`, Default `chars_per_token` = 3,0 (**Ziel**, Messung `E-P1`), konfigurierbar je Modell (`D-123`).
 
 Zusammenfassungsstufen (Zoom-Leiter) und Evidenzsignale sind nicht Teil von 1.0 (`D-61`).
 
@@ -105,13 +105,15 @@ Automatische Extraktion (`open_ie`, `rule_based`) ist Default `Off` und wird nur
 
 ### 8.8 MCP-Oberfläche
 
-Tools: `contextra_search`, `contextra_recall` (Kontext-Packer), `contextra_get`, `contextra_collections`, `contextra_explain`, `contextra_insert`, `contextra_upsert`, `contextra_delete`, `contextra_create_collection`, `contextra_drop_collection`, `contextra_compact`, `contextra_erase`, `contextra_erase_status`, `contextra_erase_dry_run` (nur mit `allow_erase` + `confirm: true`). Entfernt: `contextra_forget`, `contextra_cloud_query`, `contextra_consolidate`. Schreib-Tools nur mit `--allow-write`. Fehler sind für LLMs lesbar: Code, Ursache, nächster Schritt.
+Tools in drei Stufen (`D-142`): ohne Flag nur Lesen — `contextra_search`, `contextra_recall` (Kontext-Packer), `contextra_get`, `contextra_collections`, `contextra_explain`; mit `--allow-write` zusätzlich `contextra_insert`, `contextra_upsert`, `contextra_delete`, `contextra_create_collection`, `contextra_drop_collection`; mit `--allow-erase` zusätzlich `contextra_erase`, `contextra_erase_status`, `contextra_erase_dry_run` (mit `confirm: true`), `contextra_compact`. Entfernt: `contextra_forget`, `contextra_cloud_query`, `contextra_consolidate`. Das Python-Paket in `contextra-mcp` entfällt (`contextra-py` nach 1.0). `tools/list` zeigt nur die freigegebenen Tools. Fehler sind für LLMs lesbar: Klasse (`ErrorClass`, `D-110`), Code, Ursache, nächster Schritt; nie Dokumenttext oder Geheimnisse (`D-125`).
 
 ### 8.9 Algorithmenkatalog (`D-64`)
 
-Die Einordnung aller im System oder im Archiv vorhandenen Verfahren (behalten, hinter Feature, nur Eval-Variante, zurückholen, verwerfen) steht verbindlich in `docs/ENTSCHEIDUNGEN.md` `D-64`. Kein verworfenes Verfahren wird ohne neuen Registereintrag mit Messbeleg zurückgeholt.
+Die Einordnung aller im System oder im Archiv vorhandenen Verfahren (behalten, hinter Feature, nur Eval-Variante, zurückholen, verwerfen) steht verbindlich in `docs/ENTSCHEIDUNGEN.md` `D-64`, präzisiert durch die Rückholtabelle `D-124`. Kein verworfenes Verfahren wird ohne neuen Registereintrag mit Messbeleg zurückgeholt.
 
 ### 8.10 Lokale Oberfläche `contextra-gui` (`D-65`)
+
+**Status (`D-144`).** Zurückgestellt nach 1.0; das Crate verlässt in `F1.9` den Workspace. Die Regeln unten gelten bei Wiederaufnahme.
 
 **Zweck.** Betrieb, Prüfung und Löschung auf einem Arbeitsplatz für den IT-Verantwortlichen im Pilotbetrieb; kein Endnutzerprodukt. Detailspezifikation: `crates/contextra-gui/PLAN.md`.
 

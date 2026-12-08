@@ -1,65 +1,72 @@
-<!-- Teil von docs/SPEC.md (MSA v4.4). Index: docs/SPEC.md. Nur diesen Teil lesen. -->
+<!-- Teil von docs/SPEC.md (MSA v5.0). Index: docs/SPEC.md. Nur diesen Teil lesen. -->
 # SPEC Teil 2: Architektur und Engineering-Regeln
 
 ## 3. Ziel-Architektur
 
-### 3.1 Crate-Karte
+### 3.1 Crate-Karte (`D-108`, `D-114`, Dispositionen `D-126`…`D-148`)
 
-Ring 0 ist frei von `tokio`. `[dev-dependencies]` dürfen `contextra-testkit` und niedrigere Ringe nutzen. **Status** beschreibt den HEAD.
+Ring 0 ist frei von `tokio`. `[dev-dependencies]` dürfen `contextra-testkit` und niedrigere Ringe nutzen. Klassen: **A** austauschbarer Baustein, **B** Fundament mit Format- oder Typvertrag, **C** Komposition, **T** Test und Messung. „Kanten HEAD“ = interne `[dependencies]` laut `Cargo.toml` am `HEAD ec076072c` (opt. = hinter Feature); „Zielkanten“ nach Abschluss der genannten WP (Soll-Diff für `capabilities.toml`: Register Teil 9). Status nach `D-107`: **E** entschieden · **C** Zielbild im Code · **T** durch Test belegt · **M** durch Messung belegt (`✔` ja, `◐` teilweise, `✗` nein, `–` nicht anwendbar). Umsetzung je Crate: `PLAN.md` im Crate-Verzeichnis.
 
-| Crate | Ring/Klasse | Zweck | Interne `[dependencies]` | Unsafe | Status |
-| --- | --- | --- | --- | --- | --- |
-| `contextra-types` | 0/B | Grundtypen (`CommitSeq`, `ChunkSlot`, `CollectionId`, `CollectionName`, `GenerationId`), `ContextraError` ≤ 24 B | – | nein | vorhanden |
-| `contextra-ports` | 0/B | Traits (`Clock`, `Rng`, `Vfs`, `StorageEngine`, `CommitApplier`, `EmbeddingProvider`, `Erasure*`) | `types` | nein | vorhanden |
-| `contextra-sync` | 0/A | Sync-Fassade (`parking_lot` / `cfg(contextra_loom)`) | – | nein | vorhanden |
-| `contextra-sys` | 0/A | OS-Schicht: `mmap`, `DirLock`, `write_atomic`, `sync_dir`, `FsClass`, `PlatformCaps` | – | **Insel** | vorhanden |
-| `contextra-simd` | 0/A | Distanz-Kernels (AVX2, AVX-512, NEON) mit NaN/Inf-Prüfung | `types` (opt.) | **Insel** | vorhanden |
-| `contextra-crypto` | 0/A | `KeyManager` (Argon2id/HKDF/AES-256-GCM-SIV), `MFW5`-Frame-AEAD, `hkdf_expand`/`ledger_mac` | `ports`, `types` | nein | vorhanden |
-| `contextra-vector` | 0/A | Flat-Scan (Grundpfad) + HNSW (Beschleuniger), SQ8, Vektorsegmente per `mmap`, ACORN (`D-70`) | `mvcc`, `ports`, `simd`, `sys`, `types` | nein | vorhanden; Flat-Pfad fehlt, Persistenz unverdrahtet (`A-14`, `A-16`) |
-| `contextra-text` | 0/A | BM25/WAND, deutscher Analyzer, Delta-Postings, SIEVE-Cache | `ports`, `types` | nein | vorhanden |
-| `contextra-graph` | 0/A | CSR-Graph, PPR, Hyperedges — **Feature `graph`, Default aus** (`D-58`) | `ports`, `types` | nein | vorhanden |
-| `contextra-rank` | 0/A | Gewichtetes RRF, Top-k, `ProvenanceRecord` | `ports`, `types` | nein | vorhanden |
-| `contextra-store` | 1/B | LSM, WAL, Manifest, SIEVE-Block-Cache, Löschkern, `txn/` (Pins, Staging-Puffer, SSI; aus `mvcc`) | `crypto`, `ports`, `sync`, `sys`, `types` | nein | vorhanden |
-| `contextra-checkpoint` | 1/B | Backup und Restore mit Index-Rebuild-Vertrag | `ports`, `types` | nein | vorhanden |
-| `contextra-ingest` | 2/A | **neu** (`D-50`): Format-Extraktion, Normalisierung, strukturbewusster Chunker | `types` | nein | im Workspace, noch ohne Aufrufer |
-| `contextra-infer-http` | 2/A | **umbenannt aus `contextra-infer-ollama`** (`D-48`): Ollama- und OpenAI-kompatible Embedding-/Rerank-Endpunkte | `ports`, `types` | nein | vorhanden (OpenAI-Dialekt nur Embedding) |
-| `contextra-infer-onnx` | 2/A | ~~Optional: In-Process-Embedding und Cross-Encoder~~ | – | – | **entfernt** (`E-52`) |
-| `contextra-engine` | 3/C | Collections, Dokumentmodell, Batch-Commit, Sichtbarkeitstabelle, Hybrid-Suche, Kontext-Packer, Löschkette | `checkpoint`, `graph` (opt.), `mvcc`, `ports`, `rank`, `store`, `text`, `types`, `vector` | nein | vorhanden; `graph` am HEAD Pflicht (`A-17`, `D-73`) |
-| `contextra` | 4/C | Öffentliche Fassade und Builder | `engine`, `ports`, `types` | nein | vorhanden; keine Kante mehr zu `contextra-db` (`E-51`) |
-| `contextra-mcp` | 4/C | MCP-Protokoll und Tools (Bibliothek, Stdio, kein HTTP) | `contextra`, `ports`, `rank`, `types` | nein | vorhanden |
-| `contextra-gui` | 4/C | **neu** (`D-65`): lokale Oberfläche (Bibliothek, §8.10); `eframe` nur hinter Feature `window` | `contextra`, `types` | nein | Grundgerüst, Alpha; zurückgestellt nach 1.0 (`D-85`, `E7`: keine Advisory-Ausnahme in `deny.toml`) |
-| `contextra-cli` | 4/C | **neu** (`D-48`): Binary `contextra` mit `mcp`, `ingest`, `search`, `recall`, `delete`, `eval`, `doctor`, `backup`, `restore`, `reembed`, `ingest-worker`, `wal inspect\|repair` | `contextra`, `mcp`, `ingest`, `infer-http` (opt.), `gui` (opt.), `ports`, `types` | nein | Grundgerüst: `gui` (`D-65`), `mcp` |
-| `contextra-testkit` | T | Mocks, `CrashVfs`, `FaultVfs`, Referenzmodell | `ports`, `types` | nein | vorhanden |
-| `contextra-bench` | T | Mikro-, `redb`- und End-to-End-Benchmarks | `contextra`, `engine`, `ports`, `rank`, `store`, `text`, `types`, `vector` | nein | vorhanden |
-| `tests/arch` | T | Architektur- und Unsafe-Insel-Gate | – | nein | vorhanden |
+| Crate | Ring/Klasse | Zweck | Kanten HEAD | Zielkanten | Disposition | E | C | T | M | Erstes WP |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `contextra-types` | 0/B | Grundtypen (`CommitSeq`, `ChunkSlot`, `GenerationId`, `CollectionId`, `CollectionName`, `DocId`, `ProvenanceRecord`), `ContextraError` ≤ 24 B, `ErrorClass` | – | – | umbauen (`D-126`) | ✔ | ◐ | ✔ | – | `F1.3` |
+| `contextra-ports` | 0/B | Traits: synchron für Speicher/Index (`Clock`, `Rng`, `Vfs`, `StorageEngine`, `CommitApplier`), `async fn` für Netz (`EmbeddingProvider`, `Reranker`) | `types` | `types` | umbauen (`D-127`) | ✔ | ◐ | ◐ | – | `V3E` |
+| `contextra-sync` | 0/A | Sync-Fassade (`parking_lot` / `cfg(contextra_loom)`) | – | entfällt | verschmelzen in `store` (`D-128`) | ✔ | ✗ | ✔ | – | `V3R` |
+| `contextra-sys` | 0/A | Einziger Durable-Write-Pfad: `fsync`, `sync_dir`/`DirSyncStatus`, `write_atomic`, `DirLock`, `mmap`, `FsClass`, Windows-ACL | – | – | behalten (`D-129`) | ✔ | ◐ | ◐ | ◐ | `F1.3` |
+| `contextra-simd` | 0/A | Distanz-Kernels (AVX2, NEON; AVX-512 hinter Feature, Default aus) | `types` (opt.) | `types` (opt.) | behalten (`D-130`) | ✔ | ✔ | ✔ | ◐ | `F1.3` |
+| `contextra-crypto` | 0/A | `KeyManager` (Argon2id, HKDF), `MFW5`-AEAD, `ledger_mac`, `install_key` | `ports`, `types` | `ports`, `types` | umbauen (`D-131`) | ✔ | ◐ | ◐ | ✗ | `F1.6` |
+| `contextra-vector` | 0/A | Flat-Scan (Grundpfad) + HNSW (Beschleuniger), SQ8, ACORN mit exaktem Rückfall, Segmente per `mmap` | `simd`, `ports`/`sys`/`types` (opt.) | `simd`, `ports`, `sys`, `types` | umbauen (`D-132`) | ✔ | ◐ | ◐ | ◐ | `V1` |
+| `contextra-text` | 0/A | BM25/WAND, BM25F mit `heading_path`, deutscher Analyzer, Statistik über `allowed` | `ports`/`types` (opt.) | `ports`, `types` | umbauen (`D-133`) | ✔ | ◐ | ◐ | ◐ | `F2.4` |
+| `contextra-graph` | 0/A | CSR-Graph, PPR | `ports`/`types` (opt.) | unverändert | zurückstellen nach 1.0 (`D-134`) | ✔ | ◐ | ◐ | ◐ | `F1.7` |
+| `contextra-rank` | 0/A | RRF, Top-k | `ports`/`types` (opt.) | entfällt | verschmelzen in `engine` (`D-135`) | ✔ | ✗ | ✔ | ◐ | `V1` |
+| `contextra-store` | 1/B | LSM, `MFW5`-WAL, WAL-Writer-Aktor, `CatalogState`, `VisTable`, `txn/`, Löschkern, `store_format` 6 | `crypto`, `ports`, `sync`, `sys`, `types` | `crypto`, `ports`, `sys`, `types` | umbauen (`D-136`) | ✔ | ◐ | ◐ | ◐ | `V3E` |
+| `contextra-checkpoint` | 1/B | Sicherung und Wiederherstellung mit Index-Neuaufbau | `ports`, `types` | `ports`, `sys`, `types` | umbauen (`D-137`) | ✔ | ◐ | ◐ | ✗ | `F1.5` |
+| `contextra-infer-http` | 2/A | Embedding über Ollama/OpenAI-kompatibel, Provider-Fabrik, Fingerprint, degradierter Modus; Rerank hinter Feature | `ports`/`types` (opt.) | `ports`, `types` | umbauen (`D-138`) | ✔ | ◐ | ◐ | ✗ | `F0.2` |
+| `contextra-ingest` | 2/A | Format-Extraktion (Text, PDF, DOCX, E-Mail), Normalisierung, einziger Chunker, Worker-Protokoll | – (kein Member, baut nicht) | `types` | umbauen und aufnehmen (`D-139`) | ✔ | ✗ | ✗ | ✗ | `F0.6` |
+| `contextra-engine` | 3/C | Collections, Dokumentmodell, Commit über `submit_commit`, `CommitApplier`-Sichten, Hybrid-Suche mit `QueryScope`, Fusion, Kontext-Packer, Löschkette | `checkpoint`, `graph`, `ports`, `rank`, `store`, `text`, `types`, `vector` | `checkpoint`, `crypto`, `graph` (opt.), `ports`, `store`, `text`, `types`, `vector` | umbauen (`D-140`) | ✔ | ◐ | ◐ | ✗ | `V3E` |
+| `contextra` | 4/C | Fassade (≤ 20 `pub fn`), `ContextraBuilder`, Composition Root | `engine`, `ports`, `types` | `engine`, `ports`, `types`, `infer-http` (opt.), `ingest` (opt.) | umbauen (`D-141`) | ✔ | ◐ | ◐ | – | `F0.2` |
+| `contextra-mcp` | 4/C | MCP über Stdio, drei Rechte-Stufen (§8.8) | `contextra`, `ports`, `rank`, `types` | `contextra`, `types` | umbauen (`D-142`) | ✔ | ◐ | ◐ | – | `F1.8` |
+| `contextra-cli` | 4/C | Binary `contextra` (CLI, `mcp`, `ingest-worker`) | `contextra`, `gui` (opt.), `infer-http`, `mcp`, `ports` | `contextra`, `mcp` | ausbauen (`D-143`) | ✔ | ◐ | ✗ | – | `F0.4` |
+| `contextra-gui` | 4/C | Lokale Oberfläche (§8.10) | `contextra`, `types` | kein Member | zurückstellen nach 1.0 (`D-144`) | ✔ | ◐ | ◐ | – | `F1.9` |
+| `contextra-testkit` | T | Mocks, `CrashVfs`, `FaultVfs`, Referenzmodell, Crash-Matrix, Port-Vertragstests | `ports`, `types` | `ports`, `types` | behalten (`D-145`) | ✔ | ✔ | ✔ | – | `V0` |
+| `contextra-bench` | T | Mikro-, `redb`- und End-to-End-Benchmarks, Experimente `E-*` | `engine`, `ports`, `rank`, `store`, `text`, `types`, `vector` | ohne `rank` | behalten (`D-148`) | ✔ | ✔ | ◐ | ◐ | `V1` |
+| `tests/arch` | T | Architektur-, Unsafe-, Kanten-, `D-93`-, `D-94`-Gates | – | – | behalten (`D-146`) | ✔ | ✔ | ✔ | – | `V0` |
+| `tests/e2e` | T | Produkt-Abnahme `E2E-0`…`E2E-3` gegen das Release-Binary | – | – | behalten (`D-147`) | ✔ | ✔ | ✗ | – | `F0.4` |
 
-**Später (nach Freigabe 1.0, je mit Aufnahmekriterien §3.3):** `contextra-py` (PyO3, nach API-Freeze), `privacy-lite` (PII-Erkennung, nur bei belegtem Bedarf). `contextra-mcp` verliert sein eigenes Binary; `contextra-mcp-server` lebt bis zur Umstellung als Alias weiter.
+**Nach 1.0 (je mit §3.3):** `contextra-py` (PyO3, nach API-Freeze), `privacy-lite`, `graph` als Default, `gui`, weitere Ingest-Formate, Sandbox für den Ingest-Worker.
 
-### 3.2 Rückbau (unverändert gegenüber v3.2, sofern nicht erledigt)
+### 3.2 Rückbau (`D-109`, `D-115`)
 
-1. `crates/contextra-db/` aufgelöst (`E-52`); `contextra` und `contextra-bench` binden `contextra-engine` (`D-28`, `E-51`).
-1a. `D-77`/`D-82`/`D-83`/`D-85`: `contextra-rank` → `engine/src/search/fusion/` (`V1`); `contextra-mvcc` → `store/src/txn/` (**Umzug erledigt**, `E-55`; Rückbau SSI-Validator `ssi.rs`/`committed.rs`/Coarsening/`ReadSet` per `D-83` folgt in `V3`), `contextra-sync` → `store/src/sync.rs`, `WalObserver`/`ObserverRegistry`/`AsyncObserverAdapter`/`BoundedObserverWorker` gelöscht (`D-82`), leeres Feature `encryption-at-rest` gelöscht (`D-85`) (`V3`); `contextra-checkpoint` → `store/src/checkpoint/` und `vector/persistence/durable.rs` → `contextra-sys` (`D-27`/`D-84`) (`V4`).
-2. Toter Code nach `D-29`…`D-31`, `D-33`, `D-34` (Compliance-Mantel, Alt-Purger, `vault`/`mlock`, Lizenz-Gate, `diskann`, `quantize_rabitq`, tote `graph`-/`rank`-Module, `bincode`, `flatbuffers`).
-3. `contextra-mcp`: das Mock-only-Provider-Gerüst in `config.rs` entfällt zugunsten der Provider-Fabrik aus `D-48`.
+| Rückbau | WP | Entscheidung |
+| --- | --- | --- |
+| `contextra-rank` → `engine/src/search/fusion/`; `ProvenanceRecord` → `types` | `V1` | `D-77`, `D-135` |
+| `contextra-sync` → `store/src/sync.rs`; Observer-Testreste (`ST-23`) | `V3R` | `D-82`, `D-128`, `D-136` |
+| Engine-Altschreibpfad `engine/src/transaction/` | `V3E` | `D-118`, `D-140` |
+| `vector/src/persistence/durable.rs` → `contextra-sys` | `V4` | `D-84`, `D-129` |
+| `checkpoint/src/hardlink_cloner.rs`, Testartefakte im Crate-Wurzelverzeichnis | `F1.5` | `D-137` |
+| Fremdmodule: `engine` (`chunker/`, `extraction/`, `decay_controller.rs`, `orchestration/`), `infer-http` (`query_rewriter`, `importance`, `context_prefixer`), `mcp` (`forget`, `cloud_query`, `consolidate`, `python/`) | `F1.8` | `D-138`, `D-140`, `D-142` |
+| `graph`: `community/`, `percolation`, `path_rag`, `hyperedge`, `cascade` | `F1.7` | `D-134` |
+| `vector`: `partial_rebuild.rs`, `compat/` | `F3.4` | `D-122`, `D-132` |
+| `bincode` in `types`, `text`, `graph`; `sha2` in `types`; Feature `docid-128` | `F1.5` | `D-126`, `D-133` |
+| `contextra-gui` aus dem Workspace | `F1.9` | `D-144` |
+| `crypto`: `WalHmac` | `F1.6` | `D-131` |
 
 ### 3.3 Aufnahmekriterien für neue oder zurückgeholte Crates
 
-Ein Crate wird nur Workspace-Member, wenn im selben PR: (1) `capabilities.toml` und §3.1 synchron sind; (2) jeder Parser fremder Daten ein Fuzz-Target hat, das in CI baut; (3) mindestens ein Benchmark mit Schwelle aus §10 existiert; (4) CI auf Linux, macOS und Windows grün ist; (5) optionale Abhängigkeiten hinter Features liegen; (6) eine Zeilenobergrenze im PR begründet ist.
+Ein Crate wird nur Workspace-Member, wenn im selben PR: (1) `capabilities.toml` und §3.1 synchron sind; (2) jeder Parser fremder Daten ein Fuzz-Target hat, das in CI baut; (3) mindestens ein Benchmark mit Schwelle aus §10 existiert; (4) CI auf Linux, macOS und Windows grün ist; (5) optionale Abhängigkeiten hinter Features liegen; (6) eine Zeilenobergrenze im PR begründet ist; (7) eine `PLAN.md` mit den 15 Pflichtüberschriften existiert (`D-106`); (8) das Crate Workspace-Member ist und mit `--locked` baut (`D-108`).
 
-**Befristete Ausnahme (`E-47`, präzisiert `D-85`).** `contextra-gui` und das Grundgerüst `contextra-cli` sind Member, obwohl (3) Benchmark und (4) CI auf drei OS noch fehlen. Für `contextra-cli` ist beides Abnahmebedingung für `F0.4`/`F0.5`. `contextra-gui` bleibt hinter Feature `gui` (Default aus) und ist **nicht Teil der Freigabe 1.0** bis eine Advisory-freie `eframe`-Version vorliegt (`D-85`).
+**Befristete Ausnahme (`E-47`, beendet durch `D-144`).** `contextra-cli` ist Member, obwohl (3) Benchmark und (4) CI auf drei OS fehlen; beides ist Abnahmebedingung für `F0.4`/`F0.5`. `contextra-gui` verlässt in `F1.9` den Workspace.
 
-### 3.4 Archiv (Stand 10.11.2026, Commit `b0ec208dc`)
+### 3.4 Archiv (Commit `b0ec208dc`, 10.11.2026)
 
-Das frühere Verzeichnis `crates/archive/` war bitgleich mit `crates/` in Commit `b0ec208dc` und wurde am 2026-12-03 gelöscht; der Stand bleibt über Git abrufbar (`D-62`). Was übernommen wird, steht mit Datei, Zeilen, Ziel-WP und nötiger Anpassung in `docs/archiv-extrakt-2026-11-10.md`:
+Das frühere Verzeichnis `crates/archive/` ist gelöscht und über Git abrufbar (`D-62`). Ein eigenes Extrakt-Dokument gibt es nicht (`D-119`). Übernahmen:
 
 | Archiv-Quelle (`b0ec208dc:crates/…`) | Übernahme nach | WP |
 | --- | --- | --- |
-| `contextra-ingest/src/{limits,ir,extractor,registry,pipeline,detect}`, `formats/text`, `chunking/prose` | `contextra-ingest` | `F0.4` |
+| `contextra-ingest/src/{limits,ir,extractor,registry,pipeline,detect}`, `formats/text`, `chunking/prose` | `contextra-ingest` | `F0.6`, `F0.4` |
 | `contextra-ingest/src/{safe,formats/{pdf,docx,email},chunking/{paged,email}}`, Tests, Fuzz | `contextra-ingest` | `F2.1` |
 | `contextra-privacy/src/entity_recognizer.rs` (nur Erkenner) | `contextra-ingest` Feature `pii` | `F2.1` |
-| `contextra-agent/src/dlq.rs` (nur Muster) | Ingest-Fehlerliste | `F2.1` |
-| `contextra-durable-fs/src/lib.rs:50-110` (`FsClass`, Cloud-Sync-Pfade) | `contextra-sys`, ergänzt um echte FS-Erkennung | `F1.3` |
-| `contextra-mcp/src/config.rs:17-60`, `Cargo.toml` (Features) | `contextra-cli`, `contextra-mcp` | `F0.2` |
+| `contextra-durable-fs/src/lib.rs:50-110` (`FsClass`, Cloud-Sync-Pfade) | `contextra-sys` | `F1.3` |
 | alle übrigen Crates | – | nicht übernommen (`D-61`, `D-64`) |
 
 ---
@@ -70,8 +77,8 @@ Das frühere Verzeichnis `crates/archive/` war bitgleich mit `crates/` in Commit
 - **R-2 Unsafe-Inseln und Geheimnisse.** `#![forbid(unsafe_code)]` außer in `contextra-sys` und `contextra-simd`; jeder Block mit `// SAFETY:`. Typen mit Schlüsselmaterial (`KeyManager`, Teilschlüssel, DEK/KEK nach `D-63`) implementieren weder `Clone`, `Default` noch `Serialize` und nur ein geschwärztes `Debug`; `tests/arch` prüft das per Typliste (`E-57`).
 - **R-3 Determinismus.** Zeit über `Clock`, Zufall über `Rng`, keine `std::collections::HashMap`/`HashSet` in Entscheidungslogik; persistente Strukturen `BTreeMap`/`BTreeSet`.
 - **R-4 Durable Write (`INV-FSYNC-1`, präzisiert `D-84`).** `DirLock` über `File::try_lock` ohne Unlink-on-Drop; `write_atomic` mit `.{ziel}.{pid}.{counter}.tmp`; nach fehlgeschlagenem `sync_all`/`sync_data`/`sync_dir` (echter I/O-Fehler `Err`) ist der Handle vergiftet (`ContextraError::Poisoned`), **kein** zweiter `fsync`. `contextra_sys::sync_dir` liefert `Result<DirSyncStatus>` (`Synced | UnsupportedOnPlatform`): Windows liefert `Ok(DirSyncStatus::UnsupportedOnPlatform)` zusammen mit `MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)` und setzt `Health.dir_sync = Unproven`, vergiftet den Store aber **nicht**. `ContextraError::DirSyncUnavailable` wird nur bei expliziter Strikt-Anforderung (`require_proven_dir_sync = true`) zurückgegeben.
-- **R-5 Lock-Ordnung.** Ring 0 ohne `tokio`; kein `.await` unter synchronem Lock. Store-Rangordnung am Übergangs-HEAD (unter `debug_assertions` geprüft): `100 FLUSH_MUTEX → 150 ERASURE_KERNEL → 200 COMMIT_MUTEX → 250 PENDING_COMMIT_QUEUE → 350 CATALOG_MUTEX → 400 STATE_RWLOCK → 450 WAL_PTR_RWLOCK → 500 WAL_TRUNCATE → 550 WAL_HMAC → 600 SSTABLES_RWLOCK → 700 MEMTABLE_SHARDS → 800 MANIFEST_MUTEX → 850 DOCUMENT_INTENT → 900 OBSERVER_REGISTRY → 950 BLOCK_CACHE → 960 ERASURE_GATE`. **Ziel ab `V3` (`D-80`/`D-82`):** `COMMIT_MUTEX`, `PENDING_COMMIT_QUEUE`, `WAL_TRUNCATE`, `WAL_HMAC`, `DOCUMENT_INTENT` und `OBSERVER_REGISTRY` entfallen (ersetzt durch Einzelschreiber-WAL-Writer-Aktor und Applier-Task); es verbleiben `100 FLUSH_MUTEX → 150 ERASURE_KERNEL → 350 CATALOG_MUTEX → 400 STATE_RWLOCK → 450 WAL_PTR_RWLOCK → 600 SSTABLES_RWLOCK → 700 MEMTABLE_SHARDS → 800 MANIFEST_MUTEX → 950 BLOCK_CACHE → 960 ERASURE_GATE`. Neue Locks aus `D-55` (`BudgetLedger`) sind lock-frei (`AtomicU64`).
-- **R-6 Fehlerdesign.** `const _: () = assert!(size_of::<ContextraError>() <= 24);`. Neue Varianten am Ende: `Poisoned { reason: Box<str> }`, `DurabilityOutcomeUnknown { reason: Box<str> }`, `DirSyncUnavailable { path: Box<str> }`, **`Overloaded { retry_after_ms: u32 }`**, **`ReadOnlyDegraded`**, **`ModelMismatch(Box<ModelMismatchDetail>)`**, **`UnsupportedFilesystem { class: FsClass }`**, **`UnsupportedStoreVersion { found: Box<str> }`**, **`WalTailAmbiguous(Box<WalTailAmbiguousDetail>)`**, **`WalApplyFailed { seq: u64 }`**, **`SnapshotExpired { seq: u64 }`** (`D-55`, `D-48`, `D-57`, `D-81`, `D-90`, `D-92`, `D-103`). `NeedsMigration` entfällt (`D-92`, nie im Code).
+- **R-5 Lock-Ordnung (`D-112`).** Ring 0 ohne `tokio`; kein `.await` unter synchronem Lock. Store-Rangordnung (Quelle `store/src/lsm/lock_order.rs`, unter `debug_assertions` geprüft): `100 FLUSH_MUTEX → 150 ERASURE_KERNEL → 350 CATALOG_MUTEX → 400 STATE_RWLOCK → 600 SSTABLES_RWLOCK → 700 MEMTABLE_SHARDS → 800 MANIFEST_MUTEX → 950 BLOCK_CACHE → 960 ERASURE_GATE → 970 SNAPSHOT_REGISTRY`. Ein neuer Lock bekommt im selben PR einen Rang in Datei und SPEC. Locks aus `D-55` (`BudgetLedger`) sind lock-frei (`AtomicU64`).
+- **R-6 Fehlerdesign.** `const _: () = assert!(size_of::<ContextraError>() <= 24);`. Neue Varianten am Ende: `Poisoned { reason: Box<str> }`, `DurabilityOutcomeUnknown { reason: Box<str> }`, `DirSyncUnavailable { path: Box<str> }`, **`Overloaded { retry_after_ms: u32 }`**, **`ReadOnlyDegraded`**, **`ModelMismatch(Box<ModelMismatchDetail>)`**, **`UnsupportedFilesystem { class: FsClass }`**, **`UnsupportedStoreVersion { found: Box<str> }`**, **`WalTailAmbiguous(Box<WalTailAmbiguousDetail>)`**, **`WalApplyFailed { seq: u64 }`**, **`SnapshotExpired { seq: u64 }`** (`D-55`, `D-48`, `D-57`, `D-81`, `D-90`, `D-92`, `D-103`). `NeedsMigration` entfällt (`D-92`, nie im Code). Jede Variante hat eine Klasse über `ContextraError::class() -> ErrorClass` (vollständiges `match`, `D-110`).
 - **R-7 Supply Chain.** 0 Advisory-Ausnahmen ab `F1.5` (`bincode` in `types` und `text` entfernt, in `graph` hinter Feature / in `F3.7` ersetzt; `deny.toml` `advisories.ignore = []` mit CI-Ablaufdatum-Check für befristete Alt-Einträge); kein `bincode`, `flatbuffers`, `sled`, `scc`, `lru`, `ed25519-dalek`. Neue schwere Abhängigkeiten (Parser, `reqwest`) nur hinter Features in Ring 2.
 - **R-8 Prüfsummen.** CRC-32 IEEE (`crc32fast`) für Frames, Blöcke, Header; BLAKE3 für Vollintegrität und Inhalts-Hashes (`content_hash`, `D-51`); XXH3 nur für nicht-kryptografische Hot-Path-Hashes (`D-41`).
 - **R-9 Build-Profile.** `[profile.release]` `lto = "thin"`, `overflow-checks = true`; `[profile.bench]` erbt `overflow-checks = true` unverändert (`D-87`, identische Semantik wie Produktion); `[profile.release-dist]` `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`; Test-Binaries ≤ 8 je Crate.
