@@ -14,7 +14,6 @@ pub mod snapshot;
 pub use snapshot::SnapshotPathGraph;
 
 pub use crate::hyperedge::{HyperEdge, HyperEdgeId, RoleBinding, RoleId};
-use ahash::AHashMap;
 use contextra_types::DocId;
 pub use contextra_types::EntityId;
 use std::cmp::Reverse;
@@ -59,97 +58,6 @@ pub trait PathGraph: Send + Sync {
             None => Arc::from([]),
         }
     }
-}
-
-/// Configuration parameters for Forward-Push Personalized PageRank (PPR).
-#[derive(Debug, Clone, PartialEq)]
-// ANCHOR[contextra-graph:SRC-PATH-RAG-MOD-003]
-pub struct PprParams {
-    /// Teleport probability ($\alpha$, default: 0.15).
-    pub alpha: f32,
-    /// Convergence error tolerance threshold ($\epsilon$, default: 1e-4).
-    pub epsilon: f32,
-    /// Discount factor applied to virtual hyperedge neighbor push shares (default: 0.85).
-    pub hyperedge_decay: f32,
-}
-
-impl Default for PprParams {
-    fn default() -> Self {
-        Self {
-            alpha: 0.15,
-            epsilon: 1e-4,
-            hyperedge_decay: 0.85,
-        }
-    }
-}
-
-/// Andersen-Chung-Lang Forward-Push PPR implementation with Hyperedge Expansion (§6.6, H3).
-///
-/// Runtime is $O(1/(\alpha \cdot \epsilon))$, independent of $|V| + |E|$ (P24).
-// ANCHOR[contextra-graph:SRC-PATH-RAG-MOD-004]
-pub fn forward_push_ppr<G: PathGraph>(
-    graph: &G,
-    seeds: &[EntityId],
-    params: &PprParams,
-) -> AHashMap<EntityId, f32> {
-    let mut p: AHashMap<EntityId, f32> = AHashMap::default();
-    if seeds.is_empty() {
-        return p;
-    }
-
-    let mut r: AHashMap<EntityId, f32> = seeds
-        .iter()
-        .map(|&s| (s, 1.0 / seeds.len() as f32))
-        .collect();
-    let mut queue: std::collections::VecDeque<EntityId> = seeds.iter().copied().collect();
-    let mut in_queue: ahash::AHashSet<EntityId> = seeds.iter().copied().collect();
-
-    while let Some(u) = queue.pop_front() {
-        in_queue.remove(&u);
-
-        let binary_neighbors = graph.neighbors_with_weights(u);
-        let mut hyper_participants = Vec::new();
-        for hedge_id in graph.hyperedges_for_entity(u) {
-            for role_binding in graph.hyperedge_participants(hedge_id).iter() {
-                if role_binding.entity != u {
-                    hyper_participants.push(role_binding.entity);
-                }
-            }
-        }
-
-        let total_neighbors_count = binary_neighbors.len() + hyper_participants.len();
-        let degree = (total_neighbors_count as f32).max(1.0);
-
-        let r_u = *r.get(&u).unwrap_or(&0.0);
-        if r_u / degree <= params.epsilon {
-            continue;
-        }
-
-        *p.entry(u).or_insert(0.0) += params.alpha * r_u;
-        r.insert(u, 0.0);
-
-        let push_share = (1.0 - params.alpha) * r_u / degree;
-
-        // Binary neighbors (unmodified hotpath invariant).
-        for (v, _w) in binary_neighbors {
-            let entry = r.entry(v).or_insert(0.0);
-            *entry += push_share;
-            if in_queue.insert(v) {
-                queue.push_back(v);
-            }
-        }
-
-        // Virtual neighbors from hyperedges (§6.6, H3) with hyperedge_decay discount.
-        for v in hyper_participants {
-            let entry = r.entry(v).or_insert(0.0);
-            *entry += push_share * params.hyperedge_decay;
-            if in_queue.insert(v) {
-                queue.push_back(v);
-            }
-        }
-    }
-
-    p
 }
 
 /// Normativer Default-Schwellenwert für das Sufficiency-Gate (ADR-067).
