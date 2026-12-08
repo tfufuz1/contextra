@@ -107,3 +107,307 @@ async fn st25_empty_tail_segment_after_crash_opens() {
         drop(s);
     }
 }
+
+// ---------------------------------------------------------------------------
+// Aktor-Zulassung (Pakete S2/S3)
+// ---------------------------------------------------------------------------
+
+use bytes::Bytes;
+use contextra_ports::{
+    ApplyInvariantViolation, CommitApplier, CommitOutcome, CommitRequest, DurableBatch,
+    FrozenViews, StagedOp, WalOp,
+};
+use contextra_types::{
+    CatalogColId, ChunkSlot, CollectionName, CommitSeq, DocKey, GenerationId, TenantId,
+};
+use std::sync::{Arc, Mutex};
+
+fn tenant() -> TenantId {
+    TenantId::try_new(1).unwrap()
+}
+
+fn doc(k: &str) -> DocKey {
+    DocKey::try_new(k.as_bytes().to_vec()).unwrap()
+}
+
+async fn submit(s: &LsmStorage, req: CommitRequest) -> CommitOutcome {
+    s.submit_commit(req).await
+}
+
+async fn batch(s: &LsmStorage, ops: Vec<StagedOp>) -> CommitOutcome {
+    submit(s, CommitRequest::SubmitBatch { ops }).await
+}
+
+/// Legt Collection `docs` an; der Aktor vergibt für den ersten Namen `CatalogColId(1)`.
+async fn create_docs(s: &LsmStorage) -> CatalogColId {
+    let o = submit(
+        s,
+        CommitRequest::CreateCollection {
+            tenant: tenant(),
+            name: CollectionName::try_new("docs").unwrap(),
+        },
+    )
+    .await;
+    assert!(matches!(o, CommitOutcome::Committed(_)), "{o:?}");
+    CatalogColId(1)
+}
+
+fn chunk(col: CatalogColId, vector: Option<(u32, Vec<f32>)>) -> StagedOp {
+    StagedOp::PutChunk {
+        tenant: tenant(),
+        col,
+        record_bytes: Bytes::from_static(b"rec"),
+        vector,
+    }
+}
+
+fn assert_rejected(o: &CommitOutcome, what: &str) {
+    assert!(matches!(o, CommitOutcome::Rejected(_)), "{what}: {o:?}");
+}
+
+/// ST-04: Zwei `PutManifest` desselben `doc_key` in einem Batch umgehen FCW.
+#[tokio::test]
+#[ignore = "ST-04 offen (Paket S3)"]
+async fn st04_two_manifests_same_doc_in_one_batch_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = LsmStorage::open(cfg(dir.path())).await.unwrap();
+    let col = create_docs(&s).await;
+    let put = |b: &'static [u8]| StagedOp::PutManifest {
+        tenant: tenant(),
+        col,
+        expected_version: None,
+        doc_key: doc("d1"),
+        manifest_bytes: Bytes::from_static(b),
+    };
+    let o = batch(&s, vec![put(b"m1"), put(b"m2")]).await;
+    assert_rejected(&o, "doppeltes PutManifest im Batch");
+}
+
+/// ST-04: Rohes `KvPut` auf einen Systemschlüssel (Manifest, Katalog, `:fp`, `:gen`) umgeht
+/// FCW und Katalog.
+#[tokio::test]
+#[ignore = "ST-04 offen (Paket S3)"]
+async fn st04_raw_kv_put_on_system_keys_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = LsmStorage::open(cfg(dir.path())).await.unwrap();
+    let col = create_docs(&s).await;
+    let keys = [
+        contextra_store::record::manifest_key(tenant(), col, &doc("d1")),
+        contextra_store::record::catalog_key(tenant(), "andere"),
+        contextra_store::record::record_key(tenant(), col, ChunkSlot(0)),
+        Bytes::from_static(b"t:1:c:1:fp"),
+        Bytes::from_static(b"t:1:c:1:gen"),
+    ];
+    for key in keys {
+        let o = batch(
+            &s,
+            vec![StagedOp::KvPut {
+                key: key.clone(),
+                value: Bytes::from_static(b"x"),
+            }],
+        )
+        .await;
+        assert_rejected(
+            &o,
+            &format!("KvPut auf {:?}", String::from_utf8_lossy(&key)),
+        );
+    }
+}
+
+/// ST-07: Ein zweites `Retire` desselben Slots wird angenommen.
+#[tokio::test]
+#[ignore = "ST-07 offen (Paket S3)"]
+async fn st07_double_retire_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = LsmStorage::open(cfg(dir.path())).await.unwrap();
+    let col = create_docs(&s).await;
+    let o = batch(&s, vec![chunk(col, None)]).await;
+    assert!(matches!(o, CommitOutcome::Committed(_)), "{o:?}");
+    let retire = || StagedOp::Retire {
+        tenant: tenant(),
+        col,
+        slot: ChunkSlot(0),
+    };
+    let first = batch(&s, vec![retire()]).await;
+    assert!(matches!(first, CommitOutcome::Committed(_)), "{first:?}");
+    let second = batch(&s, vec![retire()]).await;
+    assert_rejected(&second, "zweites Retire desselben Slots");
+}
+
+/// ST-08: Ohne gebundenen Fingerprint nimmt der Aktor jede Dimension und `NaN` an.
+#[tokio::test]
+#[ignore = "ST-08 offen (Paket S2)"]
+async fn st08_vector_without_fingerprint_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = LsmStorage::open(cfg(dir.path())).await.unwrap();
+    let col = create_docs(&s).await;
+    let o = batch(&s, vec![chunk(col, Some((3, vec![1.0, 2.0, 3.0])))]).await;
+    assert_rejected(&o, "Vektor ohne Fingerprint");
+
+    let bind = submit(
+        &s,
+        CommitRequest::BindFingerprint {
+            tenant: tenant(),
+            col,
+            dim: 3,
+            fingerprint_bytes: Bytes::from_static(b"fp"),
+        },
+    )
+    .await;
+    assert!(matches!(bind, CommitOutcome::Committed(_)), "{bind:?}");
+    let nan = batch(&s, vec![chunk(col, Some((3, vec![1.0, f32::NAN, 3.0])))]).await;
+    assert_rejected(&nan, "NaN im Vektor");
+    let inf = batch(
+        &s,
+        vec![chunk(col, Some((3, vec![f32::INFINITY, 0.0, 0.0])))],
+    )
+    .await;
+    assert_rejected(&inf, "Inf im Vektor");
+}
+
+/// Zeichnet die Slots aller `PutRecord`-Ops auf.
+#[derive(Default)]
+struct SlotRecorder(Mutex<Vec<ChunkSlot>>);
+
+impl CommitApplier for SlotRecorder {
+    fn apply_batch(&self, b: &DurableBatch) -> Result<(), ApplyInvariantViolation> {
+        let mut g = self.0.lock().unwrap();
+        for op in &b.ops {
+            if let WalOp::PutRecord { slot, .. } = op {
+                g.push(*slot);
+            }
+        }
+        Ok(())
+    }
+
+    fn freeze_at(&self, seq: CommitSeq) -> contextra_types::Result<FrozenViews> {
+        Ok(FrozenViews {
+            seq,
+            collections: Vec::new(),
+        })
+    }
+}
+
+/// ST-09: `new_next_slot` aus `CompactCutover` steht nicht im WAL; nach Reopen beginnt die
+/// neue Generation wieder bei Slot 0 und vergibt Slots doppelt.
+#[tokio::test]
+#[ignore = "ST-09 offen (Paket S2)"]
+async fn st09_cutover_next_slot_survives_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let s = LsmStorage::open(cfg(dir.path())).await.unwrap();
+        let col = create_docs(&s).await;
+        let o = submit(
+            &s,
+            CommitRequest::CompactCutover {
+                tenant: tenant(),
+                col,
+                new_gen: GenerationId(1),
+                new_next_slot: 7,
+                rewritten_manifests: Vec::new(),
+            },
+        )
+        .await;
+        assert!(matches!(o, CommitOutcome::Committed(_)), "{o:?}");
+        drop(s);
+    }
+    let rec = Arc::new(SlotRecorder::default());
+    let s = LsmStorage::open_with_applier(cfg(dir.path()), rec.clone())
+        .await
+        .unwrap();
+    let o = batch(&s, vec![chunk(CatalogColId(1), None)]).await;
+    assert!(matches!(o, CommitOutcome::Committed(_)), "{o:?}");
+    let slots = rec.0.lock().unwrap().clone();
+    assert_eq!(slots.last().copied(), Some(ChunkSlot(7)), "{slots:?}");
+}
+
+// ---------------------------------------------------------------------------
+// Flush und Aufräumen (Paket S4)
+// ---------------------------------------------------------------------------
+
+fn count_files(dir: &std::path::Path, pred: impl Fn(&str) -> bool) -> usize {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(Result::unwrap)
+        .filter(|e| pred(&e.file_name().to_string_lossy()))
+        .count()
+}
+
+/// ST-14: Jeder Flush legt neue Artefakte an, alte werden nie gelöscht.
+#[tokio::test]
+#[ignore = "ST-14 offen (Paket S4)"]
+async fn st14_old_artifacts_removed_after_flush() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = LsmStorage::open(cfg(dir.path())).await.unwrap();
+    for round in 1..=3u64 {
+        s.put(TxId::new(round), format!("k{round}").as_bytes(), b"v")
+            .await
+            .unwrap();
+        s.commit(TxId::new(round)).await.unwrap();
+        s.flush().await.unwrap();
+    }
+    for prefix in ["actor_state", "time_index"] {
+        let n = count_files(dir.path(), |n| n.starts_with(prefix));
+        assert!(n <= 1, "{prefix}: {n} Dateien nach drei Flushes");
+    }
+}
+
+/// ST-17: Nach Reopen und Flush bleiben alte WAL-Segmente liegen.
+#[tokio::test]
+#[ignore = "ST-17 offen (Paket S4)"]
+async fn st17_old_wal_segments_removed_after_reopen_flush() {
+    let dir = tempfile::tempdir().unwrap();
+    let small = LsmConfig {
+        memtable_size_limit: 64 * 1024,
+        ..cfg(dir.path())
+    };
+    let value = vec![0x5Au8; 8 * 1024];
+    {
+        let s = LsmStorage::open(small.clone()).await.unwrap();
+        for i in 1..=40u64 {
+            s.put(TxId::new(i), format!("k{i:03}").as_bytes(), &value)
+                .await
+                .unwrap();
+            s.commit(TxId::new(i)).await.unwrap();
+        }
+        drop(s);
+    }
+    let is_wal = |n: &str| n.starts_with("wal_") && n.ends_with(".wal");
+    let before = count_files(dir.path(), is_wal);
+    assert!(before >= 3, "Vorbedingung: mehrere Segmente, sind {before}");
+    let s = LsmStorage::open(small).await.unwrap();
+    s.flush().await.unwrap();
+    let after = count_files(dir.path(), is_wal);
+    assert!(
+        after <= 1,
+        "{after} WAL-Segmente nach Flush (vorher {before})"
+    );
+}
+
+/// ST-18: Kein automatischer Flush; die MemTable wächst über `memtable_size_limit`.
+#[tokio::test]
+#[ignore = "ST-18 offen (Paket S4)"]
+async fn st18_auto_flush_after_memtable_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let small = LsmConfig {
+        memtable_size_limit: 64 * 1024,
+        ..cfg(dir.path())
+    };
+    let s = LsmStorage::open(small).await.unwrap();
+    let value = vec![0x33u8; 8 * 1024];
+    for i in 1..=50u64 {
+        s.put(TxId::new(i), format!("k{i:03}").as_bytes(), &value)
+            .await
+            .unwrap();
+        s.commit(TxId::new(i)).await.unwrap();
+    }
+    let mut ssts = 0;
+    for _ in 0..40 {
+        ssts = count_files(dir.path(), |n| n.ends_with(".sst"));
+        if ssts > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(ssts > 0, "keine SST nach ~400 KiB bei Limit 64 KiB");
+}
