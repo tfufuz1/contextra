@@ -203,7 +203,6 @@ async fn test_tenant_scoped_storage_full_coverage() -> contextra_types::Result<(
     // 9. RECOVERY & REPAIR ASSERTIONS
     col_a.repair().await?;
     col_b.repair().await?;
-    db.repair_on_open().await?;
 
     // Post-repair raw storage verification
     let post_repair_raw = db.inner_storage().scan_prefix(b"").await?;

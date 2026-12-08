@@ -12,7 +12,6 @@
     clippy::indexing_slicing
 )]
 
-use contextra_engine::transaction::{recover_pending_intents, CommitIntent};
 use contextra_engine::{Collection, Contextra, ContextraConfig};
 use contextra_ports::StorageEngine;
 use contextra_types::{DocId, TxId};
@@ -95,18 +94,14 @@ async fn test_tx_no_orphaned_intents_after_commit_and_rollback() -> contextra_ty
     .await?;
     tx2.rollback().await?;
 
-    // Scan intent namespace in storage
+    // Ein Commit = ein WAL-Frame: es darf keinerlei Intent-Schlüssel mehr geben.
     let storage = db.inner_storage();
-    let pending_scan = storage.scan_prefix(b"__tx_intent:").await?;
-
-    for (k, v) in pending_scan {
-        if let Ok(intent) = serde_json::from_slice::<CommitIntent>(&v) {
-            assert!(
-                !matches!(intent, CommitIntent::Pending { .. }),
-                "No orphaned Pending intent key {:?} should remain after completion",
-                String::from_utf8_lossy(&k)
-            );
-        }
+    for (k, _) in storage.scan_prefix(b"").await? {
+        assert!(
+            !k.windows(b"__tx_intent:".len()).any(|w| w == b"__tx_intent:"),
+            "Intent-Schlüssel {:?} darf nicht geschrieben werden",
+            String::from_utf8_lossy(&k)
+        );
     }
 
     db.close().await?;
@@ -293,56 +288,3 @@ async fn test_tx_multi_document_rollback() -> contextra_types::Result<()> {
     Ok(())
 }
 
-// ANCHOR[contextra-engine:TST39-006]
-/// Testblock zur Überprüfung von `test_tx_idempotency_of_compensation_and_recovery`.
-#[tokio::test]
-async fn test_tx_idempotency_of_compensation_and_recovery() -> contextra_types::Result<()> {
-    let tmp = TempDir::new().expect("Failed to create tempdir");
-    let config = ContextraConfig {
-        dimension: 4,
-        consolidation_enabled: false,
-        ..Default::default()
-    };
-
-    let db = Contextra::open_with_config(tmp.path(), config).await?;
-    let storage = db.inner_storage();
-    let next_tx = Arc::new(AtomicU64::new(100));
-
-    // Store a pending intent
-    let intent_key = b"__tx_intent:999".to_vec();
-    let doc_id = DocId::new(999);
-    let pending = CommitIntent::Pending {
-        doc_ids: Arc::new(vec![doc_id]),
-        has_text: true,
-        has_graph: false,
-        stages_completed: 0,
-    };
-    let intent_bytes = serde_json::to_vec(&pending)?;
-    storage
-        .put(TxId::new(1), &intent_key, &intent_bytes)
-        .await?;
-    storage.commit(TxId::new(1)).await?;
-
-    // Run recovery 1st time
-    let rec1 = recover_pending_intents(storage.as_ref(), &next_tx).await?;
-    assert_eq!(rec1, 1);
-
-    // Run recovery 2nd time
-    let rec2 = recover_pending_intents(storage.as_ref(), &next_tx).await?;
-    assert_eq!(
-        rec2, 0,
-        "Second recovery pass should find 0 pending intents"
-    );
-
-    // Run recovery 3rd time
-    let rec3 = recover_pending_intents(storage.as_ref(), &next_tx).await?;
-    assert_eq!(rec3, 0, "Third recovery pass should find 0 pending intents");
-
-    let val = storage.get(&intent_key).await?;
-    assert!(val.is_some());
-    let final_intent: CommitIntent = serde_json::from_slice(&val.unwrap())?;
-    assert!(matches!(final_intent, CommitIntent::Aborted));
-
-    db.close().await?;
-    Ok(())
-}

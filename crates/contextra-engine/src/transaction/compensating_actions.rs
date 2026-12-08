@@ -5,7 +5,6 @@
 //! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, ACID/SSI-Transaktionsgarantien.
 
-use super::intent::{CommitIntent, StagedKeyOp};
 use crate::Collection;
 use contextra_ports::{BoxFuture, GraphIndex, StorageEngine, TextIndex, VectorIndex};
 use contextra_types::{ContextraError, DocId, EntityId, Result, TenantId, TxId};
@@ -48,11 +47,13 @@ impl CommitLedger {
     }
 }
 
+/// Vorab gesicherter Schlüsselzustand `(key, alter Wert)` für die Kompensation.
+pub(super) type StagedKeyOp = (Vec<u8>, Option<bytes::Bytes>);
+
 // ANCHOR[contextra-engine:COM-047]
 /// Dokumentation für `CompensateLsmAction` im Rahmen der Transaktions- und Facade-Orchestrierung.
 pub struct CompensateLsmAction<S: StorageEngine, V: VectorIndex> {
     pub(super) collection: Collection<S, V>,
-    pub(super) intent_key: Vec<u8>,
     pub(super) doc_ids: Arc<Vec<DocId>>,
     pub(super) f_keys: Vec<StagedKeyOp>,
     pub(super) r_keys: Vec<StagedKeyOp>,
@@ -63,14 +64,12 @@ impl<S: StorageEngine, V: VectorIndex> CompensateLsmAction<S, V> {
     /// Dokumentation für `new` im Rahmen der Transaktions- und Facade-Orchestrierung.
     pub fn new(
         collection: Collection<S, V>,
-        intent_key: Vec<u8>,
         doc_ids: Arc<Vec<DocId>>,
         f_keys: Vec<StagedKeyOp>,
         r_keys: Vec<StagedKeyOp>,
     ) -> Self {
         Self {
             collection,
-            intent_key,
             doc_ids,
             f_keys,
             r_keys,
@@ -134,23 +133,6 @@ impl<S: StorageEngine, V: VectorIndex> CompensatingAction for CompensateLsmActio
                         );
                         comp_failed = true;
                     }
-                }
-
-                let abort_bytes = match serde_json::to_vec(&CommitIntent::Aborted) {
-                    Ok(b) => b,
-                    Err(e) => {
-                        tracing::error!("[INV-DB-3] Failed to serialize Aborted intent: {}", e);
-                        b"{}".to_vec()
-                    }
-                };
-                if let Err(e) = self
-                    .collection
-                    .storage
-                    .put(rollback_tx, &self.intent_key, &abort_bytes)
-                    .await
-                {
-                    tracing::error!("[INV-DB-3] Failed to write aborted intent marker: {}", e);
-                    comp_failed = true;
                 }
 
                 if let Err(e) = self.collection.storage.commit(rollback_tx).await {

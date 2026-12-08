@@ -6,7 +6,6 @@
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, ACID/SSI-Transaktionsgarantien.
 
 use super::db_transaction::DbTransaction;
-use super::intent::CommitIntent;
 use crate::Collection;
 use contextra_graph::CsrGraph;
 use contextra_store::LsmStorage;
@@ -97,37 +96,3 @@ async fn test_db_transaction_drop_triggers_cleanup() {
     assert!(results.unwrap().is_empty());
 }
 
-#[test]
-fn test_commit_intent_arc_serde_kompatibel_mit_vec() {
-    let doc_ids_vec = vec![
-        contextra_types::DocId::new(1),
-        contextra_types::DocId::new(2),
-    ];
-    let doc_ids_arc: Arc<Vec<contextra_types::DocId>> = Arc::new(doc_ids_vec.clone());
-
-    let intent_arc = CommitIntent::Pending {
-        doc_ids: doc_ids_arc,
-        has_text: false,
-        has_graph: false,
-        stages_completed: 0,
-    };
-    let json_arc = serde_json::to_string(&intent_arc).expect("serialize Arc");
-
-    let legacy_json =
-        r#"{"Pending":{"doc_ids":[1,2],"has_text":false,"has_graph":false,"stages_completed":0}}"#;
-
-    assert_eq!(
-        json_arc, legacy_json,
-        "Arc<Vec<DocId>> and Vec<DocId> must produce identical JSON representations"
-    );
-
-    let roundtrip: CommitIntent = serde_json::from_str(&json_arc).expect("deserialize json");
-    match roundtrip {
-        CommitIntent::Pending { doc_ids, .. } => {
-            assert_eq!(doc_ids.len(), 2);
-            assert_eq!(doc_ids[0], contextra_types::DocId::new(1));
-            assert_eq!(doc_ids[1], contextra_types::DocId::new(2));
-        }
-        _ => panic!("Unexpected CommitIntent variant"),
-    }
-}

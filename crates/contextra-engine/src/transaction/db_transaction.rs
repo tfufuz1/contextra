@@ -5,7 +5,7 @@
 //! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
 //! Eingehaltene Invarianten: Fail-Closed bei Fehlern, ACID/SSI-Transaktionsgarantien.
 
-use super::intent::StagedKeyOp;
+use super::compensating_actions::StagedKeyOp;
 use crate::Collection;
 use bytes::Bytes;
 use contextra_ports::{GraphIndex, StorageEngine, TextIndex, VectorIndex};
