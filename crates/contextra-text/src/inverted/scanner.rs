@@ -16,11 +16,11 @@
 //! durchgeführt, um Fehlalarme (False Negatives) auszuschließen.
 
 use crate::inverted::index_struct::InvertedIndex;
-use crate::posting_list::PostingList;
+use crate::posting_list::{Posting, PostingList};
 use contextra_ports::erasure::{DocScope, ResolvedScope};
 use contextra_ports::scanner::{LayerScanner, ScanSession, WitnessLayer};
-use contextra_ports::{StorageEngine, TextIndex};
-use contextra_types::{ContextraError, DocId, RequestContext, Result, TxId};
+use contextra_ports::StorageEngine;
+use contextra_types::{ContextraError, DocId, RequestContext, Result};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -67,13 +67,6 @@ impl ParsedTextTarget {
 }
 
 /// Helper function to check if a byte slice contains a sub-slice.
-fn slice_contains(haystack: &[u8], needle: &[u8]) -> bool {
-    if needle.is_empty() || haystack.len() < needle.len() {
-        return false;
-    }
-    haystack.windows(needle.len()).any(|w| w == needle)
-}
-
 /// Executes an async block safely inside synchronous scanner methods.
 fn block_on_async<F: std::future::Future + Send + 'static>(f: F) -> F::Output
 where
@@ -85,11 +78,18 @@ where
 /// Löschumfang: betroffene Dokumente, betroffene Terme, gesamte Kollektion.
 type ErasureScope = (BTreeSet<DocId>, BTreeSet<String>, bool);
 
+fn default_doc_hit(doc: DocId, targets: &BTreeSet<DocId>) -> bool {
+    targets.contains(&doc)
+}
+
 // ANCHOR[contextra-text:SCAN-002]
 /// Scanner zur Feststellung verbleibender Restdaten im Textindex.
 pub struct TextScanner<S: StorageEngine + 'static> {
     index: Arc<InvertedIndex<S>>,
     erasure_scope: Arc<parking_lot::RwLock<Option<ErasureScope>>>,
+    /// Dokument-Treffer `(Dokument, Ziel-Dokumente)`; Scan und Positivkontrolle nutzen
+    /// dasselbe (KA-01).
+    doc_hit: fn(DocId, &BTreeSet<DocId>) -> bool,
 }
 
 impl<S: StorageEngine + 'static> TextScanner<S> {
@@ -99,6 +99,7 @@ impl<S: StorageEngine + 'static> TextScanner<S> {
         Self {
             index,
             erasure_scope: Arc::new(parking_lot::RwLock::new(None)),
+            doc_hit: default_doc_hit,
         }
     }
 
@@ -112,65 +113,99 @@ impl<S: StorageEngine + 'static> TextScanner<S> {
         *self.erasure_scope.write() = Some((docs, terms, whole_collection));
     }
 
+    /// Testhilfe: ersetzt den Dokument-Treffer, z. B. durch einen blinden Scanner.
+    #[cfg(test)]
+    pub(crate) fn with_doc_hit(mut self, doc_hit: fn(DocId, &BTreeSet<DocId>) -> bool) -> Self {
+        self.doc_hit = doc_hit;
+        self
+    }
+
     // ANCHOR[contextra-text:SCAN-007]
-    // Positivkontrolle: Schreibt temporär ein Kanarienvogel-Dokument, prüft dessen Erkennung im Scan und löscht es wieder.
+    // Positivkontrolle (KA-01): Derselbe Klassifizierer wie im Scan muss einen Kanarien-
+    // Eintrag (Posting-Liste mit dem Kanarien-Dokument) als Rest erkennen. Rein im Speicher,
+    // der Scan schreibt nichts in den Store.
     fn run_positive_control(&self, session: &mut ScanSession) -> Result<()> {
-        let canary_ns = "scratch_canary_pctl";
-        let canary_doc_id = DocId::from(999_999_999u64);
-        let scratch_index = InvertedIndex::new(self.index.storage().clone(), canary_ns);
-
-        let tx = TxId::new(999_999_999);
-        let scratch_index_arc = Arc::new(scratch_index);
-        let scratch_c = scratch_index_arc.clone();
-        block_on_async(async move {
-            scratch_c
-                .upsert_document(tx, canary_doc_id, "canary_positive_control_term")
-                .await?;
-            scratch_c.commit(tx).await
-        })?;
-
-        let mut found_canary = false;
-        let prefix = scratch_index_arc.prefix().to_vec();
-        let storage = scratch_index_arc.storage().clone();
-        let raw_entries = block_on_async(async move { storage.scan_prefix(&prefix).await })?;
-
-        let canary_suffix = format!(":{}", canary_doc_id.inner()).into_bytes();
-        let canary_infix = format!(":{}:", canary_doc_id.inner()).into_bytes();
-
-        for (k, v) in &raw_entries {
-            if k.ends_with(&canary_suffix) || slice_contains(k, &canary_infix) {
-                found_canary = true;
-                break;
-            }
-            if k.starts_with(&scratch_index_arc.key("plb:")) {
-                if let Ok(plist) = PostingList::decode_compact(v) {
-                    if plist.as_slice().iter().any(|p| p.doc_id() == canary_doc_id) {
-                        found_canary = true;
-                        break;
-                    }
-                }
-            }
-        }
-
-        // Clean up canary document from scratch namespace
-        let scratch_c = scratch_index_arc.clone();
-        let cleanup_res = block_on_async(async move {
-            let tx_del = TxId::new(999_999_998);
-            for (k, _) in raw_entries {
-                scratch_c.storage().delete(tx_del, &k).await?;
-            }
-            scratch_c.commit(tx_del).await
-        });
-        drop(cleanup_res);
-
-        if found_canary {
-            session.record_control_match();
-            Ok(())
-        } else {
-            Err(ContextraError::Internal(
+        let canary_doc = DocId::new(999_999_999u64 as _);
+        let terms_prefix = self.index.key("plb:");
+        let legacy_prefix = self.index.key("pl:");
+        let mut key = terms_prefix.clone();
+        key.extend_from_slice(b"ctx_canary_term");
+        let value = PostingList::new(vec![Posting::new(canary_doc, 1, 1)]).encode_compact()?;
+        let mut terms = BTreeSet::new();
+        let hit = self.classify_entry(
+            &key,
+            &value,
+            &terms_prefix,
+            &legacy_prefix,
+            &BTreeSet::from([canary_doc]),
+            false,
+            &mut terms,
+        )?;
+        if hit != Some(true) {
+            return Err(ContextraError::Internal(
                 "Positive control check failed: canary document was not detected".into(),
-            ))
+            ));
         }
+        session.record_unit(
+            *blake3::hash(b"text_canary_positive_control").as_bytes(),
+            false,
+        );
+        session.record_control_match();
+        Ok(())
+    }
+
+    /// Klassifiziert einen Index-Eintrag: `None` = kein Text-Eintrag, sonst `Some(Rest?)`.
+    /// Gefundene Terme landen in `terms`.
+    #[allow(clippy::too_many_arguments)]
+    fn classify_entry(
+        &self,
+        key: &[u8],
+        value: &[u8],
+        terms_prefix: &[u8],
+        legacy_prefix: &[u8],
+        scope_docs: &BTreeSet<DocId>,
+        whole_collection: bool,
+        terms: &mut BTreeSet<String>,
+    ) -> Result<Option<bool>> {
+        let hit = |doc: DocId| (self.doc_hit)(doc, scope_docs);
+        if key.starts_with(terms_prefix) {
+            let raw_term_bytes = key
+                .get(terms_prefix.len()..)
+                .ok_or_else(|| ContextraError::Internal("Invalid text dictionary key".into()))?;
+            let raw_term = std::str::from_utf8(raw_term_bytes)
+                .map_err(|_| ContextraError::Internal("Invalid text dictionary key".into()))?;
+            terms.insert(raw_term.to_owned());
+            let postings = PostingList::decode_compact(value)?;
+            return Ok(Some(
+                whole_collection || postings.as_slice().iter().any(|p| hit(p.doc_id())),
+            ));
+        }
+        if !key.starts_with(legacy_prefix) {
+            return Ok(None);
+        }
+        let suffix = key
+            .get(legacy_prefix.len()..)
+            .ok_or_else(|| ContextraError::Internal("Invalid legacy text key".into()))?;
+        let Some(split) = suffix.iter().rposition(|b| *b == b':') else {
+            return Ok(None);
+        };
+        let term_bytes = suffix
+            .get(..split)
+            .ok_or_else(|| ContextraError::Internal("Invalid legacy text key".into()))?;
+        let id_bytes = suffix
+            .get(split + 1..)
+            .ok_or_else(|| ContextraError::Internal("Invalid legacy document key".into()))?;
+        let term = std::str::from_utf8(term_bytes)
+            .map_err(|_| ContextraError::Internal("Invalid legacy text key".into()))?;
+        let id_raw = std::str::from_utf8(id_bytes)
+            .map_err(|_| ContextraError::Internal("Invalid legacy document key".into()))?;
+        #[cfg(not(feature = "docid-128"))]
+        let id = id_raw.parse::<u64>().map(|v| DocId::new(v as _));
+        #[cfg(feature = "docid-128")]
+        let id = id_raw.parse::<u128>().map(|v| DocId::new(v as _));
+        let id = id.map_err(|_| ContextraError::Internal("Invalid legacy document id".into()))?;
+        terms.insert(term.to_owned());
+        Ok(Some(whole_collection || hit(id)))
     }
 }
 
@@ -240,48 +275,17 @@ impl<S: StorageEngine + 'static> LayerScanner for TextScanner<S> {
         let terms_prefix = self.index.key("plb:");
         let legacy_prefix = self.index.key("pl:");
         for (key, value) in &raw_entries {
-            let is_plb = key.starts_with(&terms_prefix);
-            let is_legacy = key.starts_with(&legacy_prefix);
-            if !is_plb && !is_legacy {
+            let Some(residual) = self.classify_entry(
+                key,
+                value,
+                &terms_prefix,
+                &legacy_prefix,
+                &scope_docs,
+                whole_collection,
+                &mut allowed_terms,
+            )?
+            else {
                 continue;
-            }
-            let residual = if is_plb {
-                let raw_term_bytes = key.get(terms_prefix.len()..).ok_or_else(|| {
-                    ContextraError::Internal("Invalid text dictionary key".into())
-                })?;
-                let raw_term = std::str::from_utf8(raw_term_bytes)
-                    .map_err(|_| ContextraError::Internal("Invalid text dictionary key".into()))?;
-                allowed_terms.insert(raw_term.to_owned());
-                let postings = PostingList::decode_compact(value)?;
-                whole_collection
-                    || postings
-                        .as_slice()
-                        .iter()
-                        .any(|p| scope_docs.contains(&p.doc_id()))
-            } else {
-                let suffix = key
-                    .get(legacy_prefix.len()..)
-                    .ok_or_else(|| ContextraError::Internal("Invalid legacy text key".into()))?;
-                let split = suffix.iter().rposition(|b| *b == b':');
-                let Some(split) = split else { continue };
-                let term_bytes = suffix
-                    .get(..split)
-                    .ok_or_else(|| ContextraError::Internal("Invalid legacy text key".into()))?;
-                let id_bytes = suffix.get(split + 1..).ok_or_else(|| {
-                    ContextraError::Internal("Invalid legacy document key".into())
-                })?;
-                let term = std::str::from_utf8(term_bytes)
-                    .map_err(|_| ContextraError::Internal("Invalid legacy text key".into()))?;
-                let id_raw = std::str::from_utf8(id_bytes)
-                    .map_err(|_| ContextraError::Internal("Invalid legacy document key".into()))?;
-                #[cfg(not(feature = "docid-128"))]
-                let id = id_raw.parse::<u64>().map(|v| DocId::new(v as _));
-                #[cfg(feature = "docid-128")]
-                let id = id_raw.parse::<u128>().map(|v| DocId::new(v as _));
-                let id =
-                    id.map_err(|_| ContextraError::Internal("Invalid legacy document id".into()))?;
-                allowed_terms.insert(term.to_owned());
-                whole_collection || scope_docs.contains(&id)
             };
             let mut hasher = blake3::Hasher::new();
             hasher.update(key);
@@ -299,7 +303,7 @@ impl<S: StorageEngine + 'static> LayerScanner for TextScanner<S> {
                     || list
                         .as_slice()
                         .iter()
-                        .any(|p| scope_docs.contains(&p.doc_id()));
+                        .any(|p| (self.doc_hit)(p.doc_id(), &scope_docs));
                 let mut hasher = blake3::Hasher::new();
                 hasher.update(b"resident:");
                 hasher.update(term.as_bytes());
@@ -317,4 +321,56 @@ pub fn text_scanner<S: StorageEngine + 'static>(
     index: Arc<InvertedIndex<S>>,
 ) -> Arc<dyn LayerScanner> {
     Arc::new(TextScanner::new(index))
+}
+
+#[cfg(test)]
+mod ka01_tests {
+    use super::TextScanner;
+    use crate::inverted::index_struct::InvertedIndex;
+    use crate::inverted::tests::mock::MockStorage;
+    use contextra_ports::clock::SystemClock;
+    use contextra_ports::erasure::{
+        DocScope, EraseTarget, ErasureId, KeyScope, ResolvedScope, TargetKind,
+    };
+    use contextra_ports::scanner::{LayerScanner, ScanTechnique};
+    use contextra_types::{DocId, RequestContext, TenantId, TxId};
+    use std::collections::BTreeSet;
+    use std::sync::Arc;
+
+    /// KA-01: Ein blinder Text-Scanner (erkennt nie ein Dokument) darf keinen Nachweis erzeugen.
+    #[test]
+    fn blind_text_scanner_never_mints_witness() {
+        let index = Arc::new(InvertedIndex::new(Arc::new(MockStorage::new()), "ns"));
+        let tenant = TenantId::SYSTEM;
+        let target = EraseTarget::Document {
+            tenant,
+            collection: "ns".to_string(),
+            key: "doc:7".to_string(),
+        };
+        let scope = ResolvedScope::new(
+            ErasureId([0x03; 16]),
+            TargetKind::Document,
+            &target,
+            KeyScope::default(),
+            vec![DocScope::Set {
+                tenant,
+                collection: "ns".to_string(),
+                docs: BTreeSet::from([DocId::new(7)]),
+            }],
+            0,
+        );
+        let ctx = RequestContext::new(tenant, TxId::new(2));
+        let clock = SystemClock::new();
+        let seeing = TextScanner::new(Arc::clone(&index));
+        assert!(seeing
+            .scan(&ctx, &scope, ScanTechnique::IndexIntrospection, &clock)
+            .is_ok());
+        let blind = TextScanner::new(index).with_doc_hit(|_, _| false);
+        assert!(
+            blind
+                .scan(&ctx, &scope, ScanTechnique::IndexIntrospection, &clock)
+                .is_err(),
+            "blinder Text-Scanner darf keinen Nachweis liefern"
+        );
+    }
 }
