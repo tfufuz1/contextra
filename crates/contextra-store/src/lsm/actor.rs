@@ -63,6 +63,17 @@ pub struct FlushBarrierSnapshot {
     pub sealed_wal_path: Option<PathBuf>,
 }
 
+/// Auslöser für den automatischen Flush (ST-18).
+///
+/// Der Applier signalisiert, sobald die aktive MemTable `limit_bytes` erreicht. `Notify`
+/// speichert höchstens eine Erlaubnis: Mehrere Signale vor dem nächsten Flush fallen zu
+/// einem zusammen, es entsteht keine Warteschlange.
+#[derive(Clone)]
+pub(crate) struct FlushTrigger {
+    pub(crate) notify: Arc<tokio::sync::Notify>,
+    pub(crate) limit_bytes: usize,
+}
+
 /// Konfigurations- und Initialparameter für den WAL-Writer-Aktor beim Store-Start.
 pub struct ActorInit {
     pub data_dir: PathBuf,
@@ -90,6 +101,8 @@ pub struct ActorInit {
     pub(crate) gate: Arc<StoreGate>,
     /// Dateisystem für WAL-Segmente (ST-15).
     pub(crate) io: crate::io_seam::StoreIo,
+    /// Signal an die Flush-Schleife; `None` = kein automatischer Flush (Unit-Tests).
+    pub(crate) flush_trigger: Option<FlushTrigger>,
     #[cfg(feature = "fault-injection")]
     pub faults: crate::wal::WalFaults,
 }
@@ -183,6 +196,7 @@ impl Mfw5PipelineHandle {
             visible_watch_tx,
             poisoned_code: Arc::clone(&poisoned_code),
             budget: Arc::clone(&init.budget),
+            flush_trigger: init.flush_trigger.clone(),
         };
         init.spawner
             .spawn(run_applier_task(apply_rx, applier_task_ctx));
@@ -1314,6 +1328,7 @@ struct ApplierTaskCtx {
     visible_watch_tx: watch::Sender<CommitSeq>,
     poisoned_code: Arc<AtomicU8>,
     budget: Arc<BudgetLedger>,
+    flush_trigger: Option<FlushTrigger>,
 }
 
 async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCtx) {
@@ -1376,9 +1391,16 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCt
                 }
 
                 // Schritt 3a (`I-5`): MemTable & TimeIndex zuerst aktualisieren.
-                {
+                let memtable_size = {
                     let guard = ctx.state.read().await;
                     apply_batch_to_memtable(&guard.memtable, &batch);
+                    guard.memtable.size()
+                };
+                // ST-18: Limit erreicht -> Flush-Schleife wecken (Signale fallen zusammen).
+                if let Some(trigger) = &ctx.flush_trigger {
+                    if memtable_size >= trigger.limit_bytes {
+                        trigger.notify.notify_one();
+                    }
                 }
                 if let Err(e) = ctx
                     .time_index
@@ -1504,6 +1526,7 @@ mod tests {
             spawner: lifetime.spawner(),
             gate: Arc::new(StoreGate::new()),
             io: crate::io_seam::StoreEnv::system().io,
+            flush_trigger: None,
             #[cfg(feature = "fault-injection")]
             faults: crate::wal::WalFaults::default(),
         };
