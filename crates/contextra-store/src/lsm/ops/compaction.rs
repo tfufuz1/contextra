@@ -232,7 +232,7 @@ async fn write_fused_artifacts(
                 );
                 io.write_atomic(&storage.data_dir.join(&name), hnsw_bytes.to_vec())
                     .await?;
-                artifacts.hnsw_snapshot = Some((covered, name));
+                artifacts.hnsw_snapshots.push((covered, name));
             }
         }
     }

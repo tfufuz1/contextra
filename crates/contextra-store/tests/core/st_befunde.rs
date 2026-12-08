@@ -940,3 +940,73 @@ async fn st15_wal_goes_through_configured_vfs() {
         .count();
     assert!(reads > 0, "WAL-Replay hat das VFS umgangen");
 }
+
+/// Liefert beim Einfrieren zwei Collections mit je einem HNSW-Snapshot.
+struct TwoHnswApplier;
+
+impl CommitApplier for TwoHnswApplier {
+    fn apply_batch(&self, _b: &DurableBatch) -> Result<(), ApplyInvariantViolation> {
+        Ok(())
+    }
+
+    fn freeze_at(&self, seq: CommitSeq) -> contextra_types::Result<FrozenViews> {
+        let view = |col: u32| contextra_ports::FrozenCollectionView {
+            tenant: tenant(),
+            col: CatalogColId(col),
+            gen: GenerationId(0),
+            next_slot: 0,
+            vectors: Vec::new(),
+            text_postings: Vec::new(),
+            doc_lengths: Vec::new(),
+            vis_entries: Vec::new(),
+            hnsw_snapshot: Some((0, Bytes::from(vec![u8::try_from(col).unwrap(); 8]))),
+        };
+        Ok(FrozenViews {
+            seq,
+            collections: vec![view(1), view(2)],
+        })
+    }
+}
+
+/// ST-13: Das Manifest hält je Flush nur einen HNSW-Snapshot; bei zwei Collections bleibt
+/// nur der der letzten referenziert, die anderen Dateien sind verwaist.
+#[tokio::test]
+async fn st13_every_collection_hnsw_snapshot_is_referenced() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = LsmStorage::open_with_applier(cfg(dir.path()), Arc::new(TwoHnswApplier))
+        .await
+        .unwrap();
+    let col = create_docs(&s).await;
+    let o = batch(&s, vec![chunk(col, None)]).await;
+    assert!(matches!(o, CommitOutcome::Committed(_)), "{o:?}");
+    s.force_flush().await.unwrap();
+
+    let on_disk: std::collections::BTreeSet<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter_map(|e| e.unwrap().file_name().into_string().ok())
+        .filter(|n| n.starts_with("hnsw-"))
+        .collect();
+    assert_eq!(on_disk.len(), 2, "{on_disk:?}");
+    let referenced: std::collections::BTreeSet<String> = s
+        .latest_fused_artifacts()
+        .await
+        .hnsw_snapshots
+        .into_iter()
+        .map(|(_, n)| n)
+        .collect();
+    assert_eq!(referenced, on_disk);
+
+    // Liste übersteht das Wiedereinlesen des Manifests (Flag 2).
+    drop(s);
+    let s = LsmStorage::open_with_applier(cfg(dir.path()), Arc::new(TwoHnswApplier))
+        .await
+        .unwrap();
+    let reread: std::collections::BTreeSet<String> = s
+        .latest_fused_artifacts()
+        .await
+        .hnsw_snapshots
+        .into_iter()
+        .map(|(_, n)| n)
+        .collect();
+    assert_eq!(reread, on_disk);
+}
