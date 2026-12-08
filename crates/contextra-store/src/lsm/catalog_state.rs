@@ -1,0 +1,744 @@
+//! Ein Zustandsautomat für Katalog, Fingerprints, Dokument-Versionen und Slots
+//! (ST-05, ST-07, ST-09, ST-27; Zielentwurf B).
+//!
+//! [`CatalogState::apply_batch`] ist die einzige Mutation. Der WAL-Writer-Aktor nutzt sie über
+//! eine [`CatalogTxn`] bei der Zulassung, die Recovery beim Replay. Damit ist der Live-Zustand
+//! nach Konstruktion gleich dem Replay-Zustand. Eine Transaktion wird ganz oder gar nicht
+//! übernommen: Scheitert eine Operation, rollt `Drop` alle vorherigen zurück.
+
+use crate::record::{
+    catalog_key, decode_catalog_key, decode_manifest_key, decode_record_key, manifest_key,
+};
+use bytes::Bytes;
+use contextra_ports::WalOp;
+use contextra_types::{
+    CatalogColId, ChunkSlot, CollectionName, ContextraError, DocKey, GenerationId, Result, TenantId,
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+type ColKey = (TenantId, CatalogColId);
+type DocMapKey = (TenantId, CatalogColId, DocKey);
+type SlotKey = (TenantId, CatalogColId, ChunkSlot);
+
+/// Zustand einer Collection in ihrer aktiven Generation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ColMeta {
+    pub generation: GenerationId,
+    pub next_slot: u32,
+    /// Gebundener Embedding-Fingerprint `(dim, bytes)`.
+    pub fingerprint: Option<(u32, Vec<u8>)>,
+}
+
+impl Default for ColMeta {
+    fn default() -> Self {
+        Self {
+            generation: GenerationId::INITIAL,
+            next_slot: 0,
+            fingerprint: None,
+        }
+    }
+}
+
+/// Stand eines Dokument-Manifests: vorhanden und letzte vergebene Version. Die Version zählt
+/// auch nach einem Delete weiter (ABA-Schutz, `D-83`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct DocState {
+    pub present: bool,
+    pub version: u64,
+}
+
+/// Systemschlüssel einer Collection außerhalb von Record und Manifest.
+enum ColMetaKey {
+    Fingerprint,
+    Generation,
+}
+
+/// Dekodiert `t:{tenant}:c:{col}:fp` bzw. `:gen`.
+fn decode_col_meta_key(key: &[u8]) -> Option<(ColKey, ColMetaKey)> {
+    let Ok(s) = std::str::from_utf8(key) else {
+        return None;
+    };
+    let (t, rest) = s.strip_prefix("t:")?.split_once(":c:")?;
+    let (c, kind) = if let Some(c) = rest.strip_suffix(":fp") {
+        (c, ColMetaKey::Fingerprint)
+    } else {
+        (rest.strip_suffix(":gen")?, ColMetaKey::Generation)
+    };
+    match (t.parse::<u64>(), c.parse::<u32>()) {
+        (Ok(t), Ok(c)) => Some(((TenantId(t), CatalogColId(c)), kind)),
+        _ => None,
+    }
+}
+
+/// Schlüssel des gebundenen Fingerprints einer Collection.
+pub(crate) fn fingerprint_key(tenant: TenantId, col: CatalogColId) -> Bytes {
+    Bytes::from(format!("t:{}:c:{}:fp", tenant.as_u64(), col.as_u32()).into_bytes())
+}
+
+/// Schlüssel der aktiven Generation; Wert `gen_le64 || next_slot_le32` (ST-09).
+pub(crate) fn generation_key(tenant: TenantId, col: CatalogColId) -> Bytes {
+    Bytes::from(format!("t:{}:c:{}:gen", tenant.as_u64(), col.as_u32()).into_bytes())
+}
+
+/// Wert zu [`generation_key`].
+pub(crate) fn generation_value(generation: GenerationId, next_slot: u32) -> Bytes {
+    let mut v = Vec::with_capacity(12);
+    v.extend_from_slice(&generation.as_u64().to_le_bytes());
+    v.extend_from_slice(&next_slot.to_le_bytes());
+    Bytes::from(v)
+}
+
+/// `true`, wenn der Schlüssel dem Store gehört (Katalog, Record, Manifest, `:fp`, `:gen`).
+/// Rohe `KvPut`/`KvDelete` darauf sind verboten (ST-04); die Prüfung nutzt dieselben
+/// Decoder wie [`CatalogState::apply`].
+pub(crate) fn is_system_key(key: &[u8]) -> bool {
+    decode_catalog_key(key).is_some()
+        || decode_record_key(key).is_some()
+        || decode_manifest_key(key).is_some()
+        || decode_col_meta_key(key).is_some()
+}
+
+fn not_found(tenant: TenantId, col: CatalogColId) -> ContextraError {
+    ContextraError::NotFound(
+        format!(
+            "collection t:{}:c:{} does not exist",
+            tenant.as_u64(),
+            col.as_u32()
+        )
+        .into(),
+    )
+}
+
+fn bad_value(what: &str) -> ContextraError {
+    ContextraError::Serialization(format!("invalid {what} value").into())
+}
+
+/// Katalogzustand des Aktors.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CatalogState {
+    names: BTreeMap<(TenantId, CollectionName), CatalogColId>,
+    cols: BTreeMap<ColKey, ColMeta>,
+    docs: BTreeMap<DocMapKey, DocState>,
+    /// Retirete Slots der aktiven Generation; ein Generationswechsel leert sie.
+    retired: BTreeSet<SlotKey>,
+    /// Abgeleitet aus `names`: nächste freie `CatalogColId` je Mandant.
+    next_col_ids: BTreeMap<TenantId, u32>,
+}
+
+enum Undo {
+    Name((TenantId, CollectionName), Option<CatalogColId>),
+    Col(ColKey, Option<ColMeta>),
+    Doc(DocMapKey, Option<DocState>),
+    RetiredInserted(SlotKey),
+    RetiredRemoved(Vec<SlotKey>),
+    NextColId(TenantId, Option<u32>),
+}
+
+impl CatalogState {
+    /// Collection-ID zu einem Namen.
+    pub(crate) fn col_id(&self, tenant: TenantId, name: &CollectionName) -> Option<CatalogColId> {
+        self.names.get(&(tenant, name.clone())).copied()
+    }
+
+    /// Zustand einer Collection.
+    pub(crate) fn col(&self, tenant: TenantId, col: CatalogColId) -> Option<&ColMeta> {
+        self.cols.get(&(tenant, col))
+    }
+
+    /// Stand eines Dokument-Manifests.
+    pub(crate) fn doc(&self, tenant: TenantId, col: CatalogColId, doc_key: &DocKey) -> DocState {
+        self.docs
+            .get(&(tenant, col, doc_key.clone()))
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// Nächste freie `CatalogColId` des Mandanten.
+    pub(crate) fn next_col_id(&self, tenant: TenantId) -> Result<CatalogColId> {
+        let id = self.next_col_ids.get(&tenant).copied().unwrap_or(1);
+        if id == u32::MAX {
+            return Err(ContextraError::limit_exceeded(
+                u32::MAX as usize,
+                "CatalogColId u32 overflow",
+            ));
+        }
+        Ok(CatalogColId(id))
+    }
+
+    /// Beginnt eine Transaktion; ohne [`CatalogTxn::commit`] rollt `Drop` sie zurück.
+    pub(crate) fn begin(&mut self) -> CatalogTxn<'_> {
+        CatalogTxn {
+            state: self,
+            undo: Vec::new(),
+            docs_in_batch: BTreeSet::new(),
+            committed: false,
+        }
+    }
+
+    /// Wendet alle Operationen eines Frames atomar an (Replay).
+    pub(crate) fn apply_batch(&mut self, ops: &[WalOp]) -> Result<()> {
+        let mut txn = self.begin();
+        for op in ops {
+            txn.apply(op)?;
+        }
+        txn.commit();
+        Ok(())
+    }
+}
+
+/// Transaktion über [`CatalogState`]; hält eine Rückgängig-Liste.
+pub(crate) struct CatalogTxn<'a> {
+    state: &'a mut CatalogState,
+    undo: Vec<Undo>,
+    /// Je Batch höchstens eine Manifest-Operation pro Dokument (ST-04).
+    docs_in_batch: BTreeSet<DocMapKey>,
+    committed: bool,
+}
+
+impl CatalogTxn<'_> {
+    /// Lesender Zugriff auf den Zustand inklusive der bisherigen Operationen.
+    pub(crate) fn state(&self) -> &CatalogState {
+        self.state
+    }
+
+    /// Übernimmt alle Operationen.
+    pub(crate) fn commit(mut self) {
+        self.committed = true;
+    }
+
+    fn set_name(&mut self, key: (TenantId, CollectionName), val: Option<CatalogColId>) {
+        let old = match val {
+            Some(v) => self.state.names.insert(key.clone(), v),
+            None => self.state.names.remove(&key),
+        };
+        self.undo.push(Undo::Name(key, old));
+    }
+
+    fn set_col(&mut self, key: ColKey, val: ColMeta) {
+        let old = self.state.cols.insert(key, val);
+        self.undo.push(Undo::Col(key, old));
+    }
+
+    fn set_doc(&mut self, key: DocMapKey, val: DocState) {
+        let old = self.state.docs.insert(key.clone(), val);
+        self.undo.push(Undo::Doc(key, old));
+    }
+
+    fn existing_col(&self, tenant: TenantId, col: CatalogColId) -> Result<ColMeta> {
+        self.state
+            .cols
+            .get(&(tenant, col))
+            .cloned()
+            .ok_or_else(|| not_found(tenant, col))
+    }
+
+    /// Einzige Mutation des Katalogzustands.
+    pub(crate) fn apply(&mut self, op: &WalOp) -> Result<()> {
+        match op {
+            WalOp::KvPut { key, value } => self.apply_kv_put(key, value),
+            WalOp::KvDelete { key } => self.apply_kv_delete(key),
+            WalOp::PutRecord {
+                tenant, col, slot, ..
+            } => {
+                let mut meta = self.existing_col(*tenant, *col)?;
+                if slot.as_u32() < meta.next_slot {
+                    return Err(ContextraError::invalid_input(format!(
+                        "PutRecord slot {} below next_slot {}",
+                        slot.as_u32(),
+                        meta.next_slot
+                    )));
+                }
+                meta.next_slot = slot.as_u32().checked_add(1).ok_or_else(|| {
+                    ContextraError::limit_exceeded(u32::MAX as usize, "ChunkSlot u32 overflow")
+                })?;
+                self.set_col((*tenant, *col), meta);
+                Ok(())
+            }
+            WalOp::PutVector {
+                tenant,
+                col,
+                slot,
+                dim,
+                values,
+            } => {
+                let meta = self.existing_col(*tenant, *col)?;
+                let bound = meta.fingerprint.as_ref().map(|(d, _)| *d);
+                if bound != Some(*dim) || values.len() != *dim as usize {
+                    return Err(ContextraError::EmbeddingDimensionMismatch {
+                        expected: bound.unwrap_or(0) as usize,
+                        got: values.len(),
+                    });
+                }
+                if slot.as_u32() >= meta.next_slot {
+                    return Err(ContextraError::invalid_input(
+                        "PutVector for unallocated slot",
+                    ));
+                }
+                Ok(())
+            }
+            WalOp::Retire { tenant, col, slot } => {
+                let meta = self.existing_col(*tenant, *col)?;
+                let key = (*tenant, *col, *slot);
+                if slot.as_u32() >= meta.next_slot || self.state.retired.contains(&key) {
+                    return Err(ContextraError::invalid_input(format!(
+                        "Retire slot {} for t:{}:c:{} is not live (next_slot {})",
+                        slot.as_u32(),
+                        tenant.as_u64(),
+                        col.as_u32(),
+                        meta.next_slot
+                    )));
+                }
+                self.state.retired.insert(key);
+                self.undo.push(Undo::RetiredInserted(key));
+                Ok(())
+            }
+            WalOp::PutManifest {
+                tenant,
+                col,
+                expected_version,
+                doc_key,
+                ..
+            } => {
+                self.existing_col(*tenant, *col)?;
+                let key = (*tenant, *col, doc_key.clone());
+                self.claim_doc(&key)?;
+                let cur = self.state.doc(*tenant, *col, doc_key);
+                let current = cur.present.then_some(cur.version);
+                if current != *expected_version {
+                    return Err(ContextraError::Conflict(
+                        format!(
+                            "FCW manifest version mismatch on t:{}:c:{}:dm: expected {:?}, current {:?}",
+                            tenant.as_u64(),
+                            col.as_u32(),
+                            expected_version,
+                            current
+                        )
+                        .into(),
+                    ));
+                }
+                self.set_doc(
+                    key,
+                    DocState {
+                        present: true,
+                        version: cur.version.saturating_add(1),
+                    },
+                );
+                Ok(())
+            }
+        }
+    }
+
+    fn claim_doc(&mut self, key: &DocMapKey) -> Result<()> {
+        if !self.docs_in_batch.insert(key.clone()) {
+            return Err(ContextraError::invalid_input(
+                "batch contains more than one manifest operation for the same document",
+            ));
+        }
+        Ok(())
+    }
+
+    fn apply_kv_put(&mut self, key: &[u8], value: &[u8]) -> Result<()> {
+        if let Some((tenant, name)) = decode_catalog_key(key) {
+            let arr = <[u8; 4]>::try_from(value).map_err(|_| bad_value("catalog"))?;
+            let id = CatalogColId(u32::from_le_bytes(arr));
+            if id.as_u32() == 0 || id.as_u32() == u32::MAX {
+                return Err(bad_value("catalog"));
+            }
+            if let Some(existing) = self.state.names.get(&(tenant, name.clone())) {
+                return if *existing == id {
+                    Ok(())
+                } else {
+                    Err(bad_value("catalog"))
+                };
+            }
+            if self.state.cols.contains_key(&(tenant, id)) {
+                return Err(bad_value("catalog"));
+            }
+            self.set_name((tenant, name), Some(id));
+            self.set_col((tenant, id), ColMeta::default());
+            let next = self.state.next_col_ids.get(&tenant).copied();
+            if next.unwrap_or(1) <= id.as_u32() {
+                self.state
+                    .next_col_ids
+                    .insert(tenant, id.as_u32().saturating_add(1));
+                self.undo.push(Undo::NextColId(tenant, next));
+            }
+            return Ok(());
+        }
+        if let Some(((tenant, col), kind)) = decode_col_meta_key(key) {
+            let mut meta = self.existing_col(tenant, col)?;
+            match kind {
+                ColMetaKey::Fingerprint => {
+                    let (dim, fp) = value
+                        .split_first_chunk::<4>()
+                        .ok_or_else(|| bad_value("fingerprint"))?;
+                    let dim = u32::from_le_bytes(*dim);
+                    if dim == 0 || meta.fingerprint.is_some() {
+                        return Err(bad_value("fingerprint"));
+                    }
+                    meta.fingerprint = Some((dim, fp.to_vec()));
+                }
+                ColMetaKey::Generation => {
+                    let (generation, rest) = value
+                        .split_first_chunk::<8>()
+                        .ok_or_else(|| bad_value("generation"))?;
+                    let next = <[u8; 4]>::try_from(rest).map_err(|_| bad_value("generation"))?;
+                    let generation = GenerationId(u64::from_le_bytes(*generation));
+                    if generation <= meta.generation {
+                        return Err(bad_value("generation"));
+                    }
+                    meta.generation = generation;
+                    meta.next_slot = u32::from_le_bytes(next);
+                    let removed: Vec<SlotKey> = self
+                        .state
+                        .retired
+                        .range((tenant, col, ChunkSlot(0))..=(tenant, col, ChunkSlot(u32::MAX)))
+                        .copied()
+                        .collect();
+                    for k in &removed {
+                        self.state.retired.remove(k);
+                    }
+                    self.undo.push(Undo::RetiredRemoved(removed));
+                }
+            }
+            self.set_col((tenant, col), meta);
+            return Ok(());
+        }
+        if decode_record_key(key).is_some() || decode_manifest_key(key).is_some() {
+            return Err(ContextraError::invalid_input(
+                "record and manifest keys are written only via PutRecord/PutManifest",
+            ));
+        }
+        Ok(())
+    }
+
+    fn apply_kv_delete(&mut self, key: &[u8]) -> Result<()> {
+        if let Some((tenant, col, doc_key)) = decode_manifest_key(key) {
+            let mk = (tenant, col, doc_key);
+            self.claim_doc(&mk)?;
+            let cur = self.state.doc(mk.0, mk.1, &mk.2);
+            if !cur.present {
+                return Err(ContextraError::invalid_input(
+                    "manifest delete of absent document",
+                ));
+            }
+            self.set_doc(
+                mk,
+                DocState {
+                    present: false,
+                    version: cur.version,
+                },
+            );
+            return Ok(());
+        }
+        if is_system_key(key) {
+            return Err(ContextraError::invalid_input(
+                "system keys other than manifests cannot be deleted",
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl Drop for CatalogTxn<'_> {
+    fn drop(&mut self) {
+        if self.committed {
+            return;
+        }
+        while let Some(u) = self.undo.pop() {
+            match u {
+                Undo::Name(k, Some(v)) => {
+                    self.state.names.insert(k, v);
+                }
+                Undo::Name(k, None) => {
+                    self.state.names.remove(&k);
+                }
+                Undo::Col(k, Some(v)) => {
+                    self.state.cols.insert(k, v);
+                }
+                Undo::Col(k, None) => {
+                    self.state.cols.remove(&k);
+                }
+                Undo::Doc(k, Some(v)) => {
+                    self.state.docs.insert(k, v);
+                }
+                Undo::Doc(k, None) => {
+                    self.state.docs.remove(&k);
+                }
+                Undo::RetiredInserted(k) => {
+                    self.state.retired.remove(&k);
+                }
+                Undo::RetiredRemoved(ks) => self.state.retired.extend(ks),
+                Undo::NextColId(t, Some(v)) => {
+                    self.state.next_col_ids.insert(t, v);
+                }
+                Undo::NextColId(t, None) => {
+                    self.state.next_col_ids.remove(&t);
+                }
+            }
+        }
+    }
+}
+
+/// Bausteine der Aktor-Zulassung, die Ops für den Katalogzustand erzeugen.
+pub(crate) fn catalog_put(tenant: TenantId, name: &CollectionName, id: CatalogColId) -> WalOp {
+    WalOp::KvPut {
+        key: catalog_key(tenant, name.as_str()),
+        value: Bytes::copy_from_slice(&id.as_u32().to_le_bytes()),
+    }
+}
+
+/// `KvDelete` eines Dokument-Manifests.
+pub(crate) fn manifest_delete(tenant: TenantId, col: CatalogColId, doc_key: &DocKey) -> WalOp {
+    WalOp::KvDelete {
+        key: manifest_key(tenant, col, doc_key),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Persistenter Snapshot (`actor_state-*.bin`, `store_format` 6)
+// ---------------------------------------------------------------------------
+
+const MAGIC: &[u8; 4] = b"ACT6";
+
+struct Writer(Vec<u8>);
+
+impl Writer {
+    fn u32(&mut self, v: u32) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
+    fn u64(&mut self, v: u64) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
+    fn len(&mut self, n: usize) -> Result<()> {
+        let n = u32::try_from(n)
+            .map_err(|_| ContextraError::Serialization("actor_state length exceeds u32".into()))?;
+        self.u32(n);
+        Ok(())
+    }
+    fn bytes(&mut self, b: &[u8]) -> Result<()> {
+        self.len(b.len())?;
+        self.0.extend_from_slice(b);
+        Ok(())
+    }
+}
+
+struct Reader<'a>(&'a [u8]);
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8]> {
+        if self.0.len() < n {
+            return Err(ContextraError::Serialization(
+                "actor_state truncated".into(),
+            ));
+        }
+        let (head, tail) = self.0.split_at(n);
+        self.0 = tail;
+        Ok(head)
+    }
+    fn arr<const N: usize>(&mut self) -> Result<[u8; N]> {
+        <[u8; N]>::try_from(self.take(N)?)
+            .map_err(|_| ContextraError::Serialization("actor_state truncated".into()))
+    }
+    fn u8(&mut self) -> Result<u8> {
+        let [b] = self.arr::<1>()?;
+        Ok(b)
+    }
+    fn u32(&mut self) -> Result<u32> {
+        Ok(u32::from_le_bytes(self.arr()?))
+    }
+    fn u64(&mut self) -> Result<u64> {
+        Ok(u64::from_le_bytes(self.arr()?))
+    }
+    fn len(&mut self) -> Result<usize> {
+        usize::try_from(self.u32()?)
+            .map_err(|_| ContextraError::Serialization("actor_state length".into()))
+    }
+    fn bytes(&mut self) -> Result<&'a [u8]> {
+        let n = self.len()?;
+        self.take(n)
+    }
+}
+
+impl CatalogState {
+    /// Kodiert den Zustand kanonisch mit CRC-32-Prüfsumme.
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        let mut w = Writer(Vec::new());
+        w.len(self.names.len())?;
+        for ((t, name), col) in &self.names {
+            w.u64(t.as_u64());
+            w.bytes(name.as_str().as_bytes())?;
+            w.u32(col.as_u32());
+        }
+        w.len(self.cols.len())?;
+        for ((t, col), meta) in &self.cols {
+            w.u64(t.as_u64());
+            w.u32(col.as_u32());
+            w.u64(meta.generation.as_u64());
+            w.u32(meta.next_slot);
+            match &meta.fingerprint {
+                Some((dim, fp)) => {
+                    w.u32(*dim);
+                    w.bytes(fp)?;
+                }
+                None => w.u32(0),
+            }
+        }
+        w.len(self.docs.len())?;
+        for ((t, col, dk), d) in &self.docs {
+            w.u64(t.as_u64());
+            w.u32(col.as_u32());
+            w.bytes(dk.as_bytes())?;
+            w.0.push(u8::from(d.present));
+            w.u64(d.version);
+        }
+        w.len(self.retired.len())?;
+        for (t, col, slot) in &self.retired {
+            w.u64(t.as_u64());
+            w.u32(col.as_u32());
+            w.u32(slot.as_u32());
+        }
+        let body = w.0;
+        let mut out = Vec::with_capacity(8 + body.len());
+        out.extend_from_slice(MAGIC);
+        out.extend_from_slice(&crc32fast::hash(&body).to_le_bytes());
+        out.extend_from_slice(&body);
+        Ok(out)
+    }
+
+    /// Dekodiert und prüft einen gespeicherten Zustand.
+    pub fn decode(data: &[u8]) -> Result<Self> {
+        let mut r = Reader(data);
+        if r.take(4)? != MAGIC.as_slice() {
+            return Err(ContextraError::Serialization(
+                "invalid actor_state magic".into(),
+            ));
+        }
+        let crc = r.u32()?;
+        if crc32fast::hash(r.0) != crc {
+            return Err(ContextraError::Serialization(
+                "actor_state crc mismatch".into(),
+            ));
+        }
+        let mut s = Self::default();
+        for _ in 0..r.len()? {
+            let t = TenantId(r.u64()?);
+            let name = std::str::from_utf8(r.bytes()?)
+                .map_err(|_| ContextraError::Serialization("actor_state name utf8".into()))?;
+            let name = CollectionName::try_new(name)?;
+            let col = CatalogColId(r.u32()?);
+            let next = s.next_col_ids.entry(t).or_insert(1);
+            *next = (*next).max(col.as_u32().saturating_add(1));
+            s.names.insert((t, name), col);
+        }
+        for _ in 0..r.len()? {
+            let key = (TenantId(r.u64()?), CatalogColId(r.u32()?));
+            let generation = GenerationId(r.u64()?);
+            let next_slot = r.u32()?;
+            let dim = r.u32()?;
+            let fingerprint = if dim == 0 {
+                None
+            } else {
+                Some((dim, r.bytes()?.to_vec()))
+            };
+            s.cols.insert(
+                key,
+                ColMeta {
+                    generation,
+                    next_slot,
+                    fingerprint,
+                },
+            );
+        }
+        for _ in 0..r.len()? {
+            let t = TenantId(r.u64()?);
+            let col = CatalogColId(r.u32()?);
+            let dk = DocKey::try_new(r.bytes()?.to_vec())?;
+            let present = r.u8()? != 0;
+            let version = r.u64()?;
+            s.docs.insert((t, col, dk), DocState { present, version });
+        }
+        for _ in 0..r.len()? {
+            s.retired.insert((
+                TenantId(r.u64()?),
+                CatalogColId(r.u32()?),
+                ChunkSlot(r.u32()?),
+            ));
+        }
+        if !r.0.is_empty() {
+            return Err(ContextraError::Serialization(
+                "trailing bytes in actor_state".into(),
+            ));
+        }
+        Ok(s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn t() -> TenantId {
+        TenantId(1)
+    }
+
+    fn created() -> CatalogState {
+        let mut s = CatalogState::default();
+        let name = CollectionName::try_new("docs").unwrap();
+        s.apply_batch(&[catalog_put(t(), &name, CatalogColId(1))])
+            .unwrap();
+        s
+    }
+
+    #[test]
+    fn failed_batch_rolls_back_everything() {
+        let mut s = created();
+        let before = s.clone();
+        let ops = [
+            WalOp::PutRecord {
+                tenant: t(),
+                col: CatalogColId(1),
+                slot: ChunkSlot(0),
+                record_bytes: Bytes::new(),
+            },
+            WalOp::Retire {
+                tenant: t(),
+                col: CatalogColId(1),
+                slot: ChunkSlot(5),
+            },
+        ];
+        assert!(s.apply_batch(&ops).is_err());
+        assert_eq!(s, before);
+    }
+
+    #[test]
+    fn snapshot_roundtrip() {
+        let mut s = created();
+        s.apply_batch(&[
+            WalOp::KvPut {
+                key: fingerprint_key(t(), CatalogColId(1)),
+                value: Bytes::from_static(&[3, 0, 0, 0, 9]),
+            },
+            WalOp::PutRecord {
+                tenant: t(),
+                col: CatalogColId(1),
+                slot: ChunkSlot(0),
+                record_bytes: Bytes::new(),
+            },
+            WalOp::Retire {
+                tenant: t(),
+                col: CatalogColId(1),
+                slot: ChunkSlot(0),
+            },
+            WalOp::PutManifest {
+                tenant: t(),
+                col: CatalogColId(1),
+                expected_version: None,
+                doc_key: DocKey::try_new(b"d".to_vec()).unwrap(),
+                manifest_bytes: Bytes::new(),
+            },
+        ])
+        .unwrap();
+        assert_eq!(CatalogState::decode(&s.encode().unwrap()).unwrap(), s);
+    }
+}

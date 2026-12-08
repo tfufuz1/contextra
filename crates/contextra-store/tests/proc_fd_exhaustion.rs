@@ -29,7 +29,7 @@ async fn test_recovery_fd_exhaustion_regression() {
 
     let manifest = Manifest::open(&db_path.join("MANIFEST")).await.unwrap();
     manifest
-        .append(&ManifestEntry::StoreFormat { version: 5 })
+        .append(&ManifestEntry::StoreFormat { version: 6 })
         .await
         .unwrap();
 

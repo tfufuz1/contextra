@@ -120,6 +120,9 @@ pub enum PoisonCauseKind {
     HmacChainDiverged,
     /// Unvollständiger Frame am Dateiende. Durch Recovery behebbar.
     TornWrite,
+    /// Ein dauerhafter Commit ließ sich nicht auf MemTable, Zeitindex oder abgeleitete
+    /// Sichten anwenden (ST-21). Irreversibel; die Recovery spielt das WAL neu ein.
+    ApplyInvariantViolated,
 }
 
 /// Details of [`ContextraError::WalCorruption`].

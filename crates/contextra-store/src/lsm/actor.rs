@@ -8,10 +8,13 @@
 //! ```
 
 use crate::budget::{BudgetLedger, BudgetReservation};
+use crate::lsm::catalog_state::{
+    catalog_put, fingerprint_key, generation_key, generation_value, is_system_key, manifest_delete,
+    CatalogState, CatalogTxn, ColMeta,
+};
 use crate::lsm::guard::LsmState;
 use crate::lsm::lock_order::OrderedRwLock;
 use crate::memtable::MemTable;
-use crate::record::{catalog_key, manifest_key};
 use crate::time_index::TimeIndex;
 use crate::txn::SnapshotRegistry;
 use crate::wal::mfw5::{
@@ -24,10 +27,9 @@ use contextra_ports::{
     WalOp,
 };
 use contextra_types::{
-    CatalogColId, ChunkSlot, CollectionName, CommitSeq, ContextraError, DocKey, DurabilityMode,
-    GenerationId, ModelMismatchDetail, PoisonCauseKind, Result, TenantId, TOMBSTONE_BIT,
+    CatalogColId, ChunkSlot, CommitSeq, ContextraError, DurabilityMode, ModelMismatchDetail,
+    PoisonCauseKind, Result, TenantId, TOMBSTONE_BIT,
 };
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
@@ -39,184 +41,6 @@ const WRITER_CHANNEL_CAP: usize = 1024;
 const APPLIER_CHANNEL_CAP: usize = 256;
 /// Maximale Commits je Group-Commit-Batch (`D-04`).
 const MAX_BATCH_COMMITS: usize = 128;
-
-/// Persistenter Snapshot des Aktor-Zustands für O(1)-Kaltstart ohne SSTable-Volllesung (`SPEC §6.9`).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ActorCatalogSnapshot {
-    pub catalog: BTreeMap<(TenantId, CollectionName), CatalogColId>,
-    pub fingerprints: BTreeMap<(TenantId, CatalogColId), (u32, Vec<u8>)>,
-    pub manifest_versions: BTreeMap<(TenantId, CatalogColId, DocKey), (bool, u64)>,
-    pub next_slots: BTreeMap<(TenantId, CatalogColId, GenerationId), u32>,
-    pub active_generations: BTreeMap<(TenantId, CatalogColId), GenerationId>,
-}
-
-const ACTOR_SNAP_MAGIC: &[u8; 4] = b"ACTS";
-
-impl ActorCatalogSnapshot {
-    /// Kodiert den Aktor-Zustand kanonisch mit CRC-32-Prüfsumme.
-    pub fn encode(&self) -> Result<Vec<u8>> {
-        let mut body = Vec::new();
-        let write_u32 = |out: &mut Vec<u8>, v: usize, what: &str| -> Result<()> {
-            let u = u32::try_from(v)
-                .map_err(|_| ContextraError::Serialization(format!("{what} exceeds u32").into()))?;
-            out.extend_from_slice(&u.to_le_bytes());
-            Ok(())
-        };
-        write_u32(&mut body, self.catalog.len(), "catalog")?;
-        for ((t, name), col) in &self.catalog {
-            body.extend_from_slice(&t.as_u64().to_le_bytes());
-            let nb = name.as_str().as_bytes();
-            write_u32(&mut body, nb.len(), "col name")?;
-            body.extend_from_slice(nb);
-            body.extend_from_slice(&col.as_u32().to_le_bytes());
-        }
-        write_u32(&mut body, self.fingerprints.len(), "fingerprints")?;
-        for ((t, col), (dim, fp)) in &self.fingerprints {
-            body.extend_from_slice(&t.as_u64().to_le_bytes());
-            body.extend_from_slice(&col.as_u32().to_le_bytes());
-            body.extend_from_slice(&dim.to_le_bytes());
-            write_u32(&mut body, fp.len(), "fingerprint")?;
-            body.extend_from_slice(fp);
-        }
-        write_u32(&mut body, self.manifest_versions.len(), "manifest_versions")?;
-        for ((t, col, dk), (present, ver)) in &self.manifest_versions {
-            body.extend_from_slice(&t.as_u64().to_le_bytes());
-            body.extend_from_slice(&col.as_u32().to_le_bytes());
-            let db = dk.as_bytes();
-            write_u32(&mut body, db.len(), "doc_key")?;
-            body.extend_from_slice(db);
-            body.push(u8::from(*present));
-            body.extend_from_slice(&ver.to_le_bytes());
-        }
-        write_u32(&mut body, self.next_slots.len(), "next_slots")?;
-        for ((t, col, gen), next) in &self.next_slots {
-            body.extend_from_slice(&t.as_u64().to_le_bytes());
-            body.extend_from_slice(&col.as_u32().to_le_bytes());
-            body.extend_from_slice(&gen.as_u64().to_le_bytes());
-            body.extend_from_slice(&next.to_le_bytes());
-        }
-        write_u32(
-            &mut body,
-            self.active_generations.len(),
-            "active_generations",
-        )?;
-        for ((t, col), gen) in &self.active_generations {
-            body.extend_from_slice(&t.as_u64().to_le_bytes());
-            body.extend_from_slice(&col.as_u32().to_le_bytes());
-            body.extend_from_slice(&gen.as_u64().to_le_bytes());
-        }
-        let crc = crc32fast::hash(&body);
-        let mut out = Vec::with_capacity(8 + body.len());
-        out.extend_from_slice(ACTOR_SNAP_MAGIC);
-        out.extend_from_slice(&crc.to_le_bytes());
-        out.extend_from_slice(&body);
-        Ok(out)
-    }
-
-    /// Dekodiert und prüft CRC-32 eines gespeicherten Aktor-Snapshots.
-    pub fn decode(data: &[u8]) -> Result<Self> {
-        if data.len() < 8 || data.get(..4) != Some(ACTOR_SNAP_MAGIC.as_slice()) {
-            return Err(ContextraError::Serialization(
-                "invalid actor_state magic/header".into(),
-            ));
-        }
-        let crc_bytes: [u8; 4] = data
-            .get(4..8)
-            .ok_or_else(|| ContextraError::Serialization("actor_state crc missing".into()))?
-            .try_into()
-            .map_err(|_| ContextraError::Serialization("actor_state crc missing".into()))?;
-        let expected_crc = u32::from_le_bytes(crc_bytes);
-        let body = data.get(8..).unwrap_or(&[]);
-        if crc32fast::hash(body) != expected_crc {
-            return Err(ContextraError::Serialization(
-                "actor_state crc mismatch".into(),
-            ));
-        }
-        let mut pos = 0usize;
-        let take = |pos: &mut usize, n: usize| -> Result<&[u8]> {
-            let end = pos
-                .checked_add(n)
-                .ok_or_else(|| ContextraError::Serialization("actor_state overflow".into()))?;
-            let slice = body
-                .get(*pos..end)
-                .ok_or_else(|| ContextraError::Serialization("actor_state truncated".into()))?;
-            *pos = end;
-            Ok(slice)
-        };
-        let take_u32 = |pos: &mut usize| -> Result<u32> {
-            let b: [u8; 4] = take(pos, 4)?
-                .try_into()
-                .map_err(|_| ContextraError::Serialization("actor_state u32".into()))?;
-            Ok(u32::from_le_bytes(b))
-        };
-        let take_u64 = |pos: &mut usize| -> Result<u64> {
-            let b: [u8; 8] = take(pos, 8)?
-                .try_into()
-                .map_err(|_| ContextraError::Serialization("actor_state u64".into()))?;
-            Ok(u64::from_le_bytes(b))
-        };
-
-        let mut snap = Self::default();
-        let cat_len = usize::try_from(take_u32(&mut pos)?)
-            .map_err(|_| ContextraError::Serialization("catalog len".into()))?;
-        for _ in 0..cat_len {
-            let t = TenantId(take_u64(&mut pos)?);
-            let nlen = usize::try_from(take_u32(&mut pos)?)
-                .map_err(|_| ContextraError::Serialization("name len".into()))?;
-            let name_str = std::str::from_utf8(take(&mut pos, nlen)?)
-                .map_err(|_| ContextraError::Serialization("name utf8".into()))?;
-            let name = CollectionName::try_new(name_str)?;
-            let col = CatalogColId(take_u32(&mut pos)?);
-            snap.catalog.insert((t, name), col);
-        }
-        let fp_len = usize::try_from(take_u32(&mut pos)?)
-            .map_err(|_| ContextraError::Serialization("fp len".into()))?;
-        for _ in 0..fp_len {
-            let t = TenantId(take_u64(&mut pos)?);
-            let col = CatalogColId(take_u32(&mut pos)?);
-            let dim = take_u32(&mut pos)?;
-            let blen = usize::try_from(take_u32(&mut pos)?)
-                .map_err(|_| ContextraError::Serialization("fp bytes len".into()))?;
-            let bytes = take(&mut pos, blen)?.to_vec();
-            snap.fingerprints.insert((t, col), (dim, bytes));
-        }
-        let mv_len = usize::try_from(take_u32(&mut pos)?)
-            .map_err(|_| ContextraError::Serialization("mv len".into()))?;
-        for _ in 0..mv_len {
-            let t = TenantId(take_u64(&mut pos)?);
-            let col = CatalogColId(take_u32(&mut pos)?);
-            let dlen = usize::try_from(take_u32(&mut pos)?)
-                .map_err(|_| ContextraError::Serialization("doc_key len".into()))?;
-            let dk = DocKey::try_new(take(&mut pos, dlen)?.to_vec())?;
-            let present = take(&mut pos, 1)?.first().copied().unwrap_or(0) != 0;
-            let ver = take_u64(&mut pos)?;
-            snap.manifest_versions.insert((t, col, dk), (present, ver));
-        }
-        let ns_len = usize::try_from(take_u32(&mut pos)?)
-            .map_err(|_| ContextraError::Serialization("ns len".into()))?;
-        for _ in 0..ns_len {
-            let t = TenantId(take_u64(&mut pos)?);
-            let col = CatalogColId(take_u32(&mut pos)?);
-            let gen = GenerationId(take_u64(&mut pos)?);
-            let next = take_u32(&mut pos)?;
-            snap.next_slots.insert((t, col, gen), next);
-        }
-        let ag_len = usize::try_from(take_u32(&mut pos)?)
-            .map_err(|_| ContextraError::Serialization("ag len".into()))?;
-        for _ in 0..ag_len {
-            let t = TenantId(take_u64(&mut pos)?);
-            let col = CatalogColId(take_u32(&mut pos)?);
-            let gen = GenerationId(take_u64(&mut pos)?);
-            snap.active_generations.insert((t, col), gen);
-        }
-        if pos != body.len() {
-            return Err(ContextraError::Serialization(
-                "trailing bytes in actor_state".into(),
-            ));
-        }
-        Ok(snap)
-    }
-}
 
 /// Ergebnis einer `FlushBarrier` durch die Pipeline (`D-80`, `V4`).
 #[derive(Debug)]
@@ -256,13 +80,8 @@ pub struct ActorInit {
     pub active_seg_offset: u64,
     pub active_header_written: bool,
     pub initial_prev_tag: [u8; 16],
-    pub initial_catalog: BTreeMap<(TenantId, CollectionName), CatalogColId>,
-    pub initial_fingerprints: BTreeMap<(TenantId, CatalogColId), (u32, Vec<u8>)>,
-    /// `(present, last_version)` je Dokument-Manifest zur ABA-freien FCW (`D-83`).
-    pub initial_manifest_versions: BTreeMap<(TenantId, CatalogColId, DocKey), (bool, u64)>,
-    pub initial_next_slots: BTreeMap<(TenantId, CatalogColId, GenerationId), u32>,
-    /// Aktive Generation je Collection (`GenerationId::INITIAL` falls nicht vorhanden, `D-86`).
-    pub initial_active_generations: BTreeMap<(TenantId, CatalogColId), GenerationId>,
+    /// Katalogzustand aus Snapshot und Replay (ST-05).
+    pub initial_catalog_state: CatalogState,
     /// Einziger Weg für Hintergrund-Tasks (Writer, Applier, Reaper); hält die Verzeichnissperre.
     pub(crate) spawner: crate::lsm::lifetime::StoreSpawner,
     #[cfg(feature = "fault-injection")]
@@ -396,14 +215,6 @@ impl Mfw5PipelineHandle {
             .initial_seq
             .next()
             .ok_or_else(|| ContextraError::InvalidSequenceNumber(init.initial_seq.as_u64()))?;
-        let mut next_col_ids: BTreeMap<TenantId, u32> = BTreeMap::new();
-        for (&(tenant, _), &col) in &init.initial_catalog {
-            let entry = next_col_ids.entry(tenant).or_insert(1);
-            if col.as_u32() >= *entry {
-                *entry = col.as_u32().saturating_add(1);
-            }
-        }
-
         let mut boot_random = [0u8; 8];
         init.rng.fill_bytes(&mut boot_random);
 
@@ -428,12 +239,7 @@ impl Mfw5PipelineHandle {
             prev_tag: init.initial_prev_tag,
             boot_random,
             frame_counter: 0,
-            catalog: init.initial_catalog,
-            next_col_ids,
-            fingerprints: init.initial_fingerprints,
-            manifest_versions: init.initial_manifest_versions,
-            next_slots: init.initial_next_slots,
-            active_generations: init.initial_active_generations,
+            catalog: init.initial_catalog_state,
             cancel: init.spawner.cancel_token(),
             #[cfg(feature = "fault-injection")]
             faults: init.faults,
@@ -588,9 +394,6 @@ impl Mfw5PipelineHandle {
     }
 }
 
-/// Schlüssel der FCW-Versionstabelle je Dokument-Manifest (`D-83`).
-type ManifestKey = (TenantId, CatalogColId, DocKey);
-
 /// Beantwortet einen Oneshot; ein bereits verschwundener Empfänger ist kein Fehler (`I-6`).
 fn send_reply<T>(tx: oneshot::Sender<T>, value: T) {
     #[expect(
@@ -620,6 +423,8 @@ fn encode_poison_code(cause: PoisonCauseKind) -> u8 {
         PoisonCauseKind::WriteFailed => 2,
         PoisonCauseKind::TruncateFailed => 3,
         PoisonCauseKind::HmacChainDiverged => 4,
+        PoisonCauseKind::TornWrite => 5,
+        PoisonCauseKind::ApplyInvariantViolated => 6,
         _ => 1,
     }
 }
@@ -640,6 +445,8 @@ fn decode_poison_code(code: u8) -> PoisonCauseKind {
         2 => PoisonCauseKind::WriteFailed,
         3 => PoisonCauseKind::TruncateFailed,
         4 => PoisonCauseKind::HmacChainDiverged,
+        5 => PoisonCauseKind::TornWrite,
+        6 => PoisonCauseKind::ApplyInvariantViolated,
         _ => PoisonCauseKind::FsyncFailed,
     }
 }
@@ -667,12 +474,7 @@ struct WalWriterActorCtx {
     prev_tag: [u8; 16],
     boot_random: [u8; 8],
     frame_counter: u32,
-    catalog: BTreeMap<(TenantId, CollectionName), CatalogColId>,
-    next_col_ids: BTreeMap<TenantId, u32>,
-    fingerprints: BTreeMap<(TenantId, CatalogColId), (u32, Vec<u8>)>,
-    manifest_versions: BTreeMap<(TenantId, CatalogColId, DocKey), (bool, u64)>,
-    next_slots: BTreeMap<(TenantId, CatalogColId, GenerationId), u32>,
-    active_generations: BTreeMap<(TenantId, CatalogColId), GenerationId>,
+    catalog: CatalogState,
     #[cfg(feature = "fault-injection")]
     faults: crate::wal::WalFaults,
 }
@@ -684,56 +486,6 @@ impl WalWriterActorCtx {
 
     fn is_poisoned(&self) -> bool {
         self.poisoned_code.load(Ordering::Acquire) != 0
-    }
-
-    fn catalog_col_exists(&self, tenant: TenantId, col: CatalogColId) -> bool {
-        self.catalog
-            .iter()
-            .any(|(&(t, _), &c)| t == tenant && c == col)
-    }
-
-    fn active_gen(&self, tenant: TenantId, col: CatalogColId) -> GenerationId {
-        self.active_generations
-            .get(&(tenant, col))
-            .copied()
-            .unwrap_or(GenerationId::INITIAL)
-    }
-
-    /// Vektor nur bei gebundenem Fingerprint, mit dessen Dimension und nur endlichen Werten
-    /// (ST-08, Zielentwurf F).
-    fn validate_vector(
-        &self,
-        tenant: TenantId,
-        col: CatalogColId,
-        dim: u32,
-        vals: &[f32],
-    ) -> Result<()> {
-        let Some(&(bound_dim, _)) = self.fingerprints.get(&(tenant, col)) else {
-            return Err(ContextraError::invalid_input(
-                "vector without bound embedding fingerprint",
-            ));
-        };
-        if dim != bound_dim || vals.len() != bound_dim as usize {
-            return Err(ContextraError::EmbeddingDimensionMismatch {
-                expected: bound_dim as usize,
-                got: vals.len(),
-            });
-        }
-        if !vals.iter().all(|v| v.is_finite()) {
-            return Err(ContextraError::invalid_input(
-                "vector contains NaN or infinite values",
-            ));
-        }
-        Ok(())
-    }
-
-    fn next_col_id(&mut self, tenant: TenantId) -> Result<CatalogColId> {
-        let entry = self.next_col_ids.entry(tenant).or_insert(1);
-        let id = CatalogColId(*entry);
-        *entry = entry.checked_add(1).ok_or_else(|| {
-            ContextraError::limit_exceeded(u32::MAX as usize, "CatalogColId u32 overflow")
-        })?;
-        Ok(id)
     }
 
     /// Validiert & übersetzt einen `CommitRequest` VOR Eintritt in den Schreibpuffer (`D-89`, `D-90`, `D-97`).
@@ -753,22 +505,23 @@ impl WalWriterActorCtx {
         let est_bytes = estimate_request_bytes(&req);
         let reservation = self.budget.try_reserve_write(est_bytes, 25)?;
 
-        // Konkrete Vorab-Prüfung ohne bleibende Mutation bei Fehlern.
-        let mut temp_next_slots = self.next_slots.clone();
-        let mut concrete_ops = Vec::new();
-
+        // Übersetzen und sofort auf den Katalogzustand anwenden; jeder Fehler rollt die
+        // ganze Anfrage zurück (`CatalogTxn`, ST-27). Schlägt danach das Schreiben fehl,
+        // vergiftet der Aktor den Store, der RAM-Zustand wird nie wieder benutzt.
+        let mut txn = self.catalog.begin();
+        let mut ops = Vec::new();
+        let mut push = |txn: &mut CatalogTxn<'_>, op: WalOp| -> Result<()> {
+            txn.apply(&op)?;
+            ops.push(op);
+            Ok(())
+        };
         match req {
             CommitRequest::CreateCollection { tenant, name } => {
-                let col_id = if let Some(&existing) = self.catalog.get(&(tenant, name.clone())) {
-                    existing
-                } else {
-                    self.next_col_id(tenant)?
+                let id = match txn.state().col_id(tenant, &name) {
+                    Some(existing) => existing,
+                    None => txn.state().next_col_id(tenant)?,
                 };
-                // Schreibe Katalogeintrag als KvPut (`D-97` Nr. 1)
-                let key = catalog_key(tenant, name.as_str());
-                let val = Bytes::copy_from_slice(&col_id.as_u32().to_le_bytes());
-                concrete_ops.push(WalOp::KvPut { key, value: val });
-                self.catalog.insert((tenant, name), col_id);
+                push(&mut txn, catalog_put(tenant, &name, id))?;
             }
             CommitRequest::BindFingerprint {
                 tenant,
@@ -776,23 +529,19 @@ impl WalWriterActorCtx {
                 dim,
                 fingerprint_bytes,
             } => {
-                if !self.catalog_col_exists(tenant, col) {
-                    return Err(ContextraError::NotFound(
-                        format!(
-                            "collection t:{}:c:{} does not exist",
-                            tenant.as_u64(),
-                            col.as_u32()
-                        )
-                        .into(),
-                    ));
-                }
+                let meta = txn
+                    .state()
+                    .col(tenant, col)
+                    .ok_or_else(|| col_not_found(tenant, col))?;
                 if dim == 0 {
                     return Err(ContextraError::invalid_input(
                         "embedding dimension must be > 0",
                     ));
                 }
-                if let Some((stored_dim, stored_fp)) = self.fingerprints.get(&(tenant, col)) {
-                    if *stored_dim != dim || *stored_fp != fingerprint_bytes {
+                match &meta.fingerprint {
+                    Some((stored_dim, stored_fp))
+                        if *stored_dim != dim || *stored_fp != fingerprint_bytes =>
+                    {
                         return Err(ContextraError::ModelMismatch(Box::new(
                             ModelMismatchDetail {
                                 collection: format!("t:{}:c:{}", tenant.as_u64(), col.as_u32()),
@@ -802,19 +551,19 @@ impl WalWriterActorCtx {
                         )));
                     }
                     // Idempotent identischer Fingerprint: keine erneute Mutation nötig.
-                } else {
-                    let key = Bytes::from(
-                        format!("t:{}:c:{}:fp", tenant.as_u64(), col.as_u32()).into_bytes(),
-                    );
-                    let mut val = Vec::with_capacity(4 + fingerprint_bytes.len());
-                    val.extend_from_slice(&dim.to_le_bytes());
-                    val.extend_from_slice(&fingerprint_bytes);
-                    concrete_ops.push(WalOp::KvPut {
-                        key,
-                        value: Bytes::from(val),
-                    });
-                    self.fingerprints
-                        .insert((tenant, col), (dim, fingerprint_bytes.to_vec()));
+                    Some(_) => {}
+                    None => {
+                        let mut val = Vec::with_capacity(4 + fingerprint_bytes.len());
+                        val.extend_from_slice(&dim.to_le_bytes());
+                        val.extend_from_slice(&fingerprint_bytes);
+                        push(
+                            &mut txn,
+                            WalOp::KvPut {
+                                key: fingerprint_key(tenant, col),
+                                value: Bytes::from(val),
+                            },
+                        )?;
+                    }
                 }
             }
             CommitRequest::CompactCutover {
@@ -824,70 +573,38 @@ impl WalWriterActorCtx {
                 new_next_slot,
                 rewritten_manifests,
             } => {
-                if !self.catalog_col_exists(tenant, col) {
-                    return Err(ContextraError::NotFound(
-                        format!(
-                            "collection t:{}:c:{} does not exist",
-                            tenant.as_u64(),
-                            col.as_u32()
-                        )
-                        .into(),
-                    ));
-                }
-                let cur_gen = self.active_gen(tenant, col);
+                let cur_gen = txn
+                    .state()
+                    .col(tenant, col)
+                    .ok_or_else(|| col_not_found(tenant, col))?
+                    .generation;
                 if new_gen <= cur_gen {
                     return Err(ContextraError::invalid_input(format!(
                         "CompactCutover new_gen ({new_gen}) must be > current ({cur_gen})"
                     )));
                 }
-                let mut staged_manifest_updates = Vec::with_capacity(rewritten_manifests.len());
                 for (doc_key, expected_version, manifest_bytes) in rewritten_manifests {
-                    let mk = (tenant, col, doc_key.clone());
-                    let (present, last_ver) = self
-                        .manifest_versions
-                        .get(&mk)
-                        .copied()
-                        .unwrap_or((false, 0));
-                    let current = if present { Some(last_ver) } else { None };
-                    if current != expected_version {
-                        return Err(ContextraError::Conflict(
-                            format!(
-                                "CompactCutover FCW mismatch on t:{}:c:{}: expected {:?}, current {:?}",
-                                tenant.as_u64(),
-                                col.as_u32(),
-                                expected_version,
-                                current
-                            )
-                            .into(),
-                        ));
-                    }
-                    let new_ver = last_ver.saturating_add(1);
-                    staged_manifest_updates.push((mk, (true, new_ver)));
-                    concrete_ops.push(WalOp::PutManifest {
-                        tenant,
-                        col,
-                        expected_version,
-                        doc_key,
-                        manifest_bytes,
-                    });
+                    push(
+                        &mut txn,
+                        WalOp::PutManifest {
+                            tenant,
+                            col,
+                            expected_version,
+                            doc_key,
+                            manifest_bytes,
+                        },
+                    )?;
                 }
-                let gen_key = Bytes::from(
-                    format!("t:{}:c:{}:gen", tenant.as_u64(), col.as_u32()).into_bytes(),
-                );
-                concrete_ops.push(WalOp::KvPut {
-                    key: gen_key,
-                    value: Bytes::copy_from_slice(&new_gen.as_u64().to_le_bytes()),
-                });
-                self.active_generations.insert((tenant, col), new_gen);
-                self.next_slots
-                    .insert((tenant, col, new_gen), new_next_slot);
-                for (mk, state) in staged_manifest_updates {
-                    self.manifest_versions.insert(mk, state);
-                }
+                push(
+                    &mut txn,
+                    WalOp::KvPut {
+                        key: generation_key(tenant, col),
+                        value: generation_value(new_gen, new_next_slot),
+                    },
+                )?;
             }
-            CommitRequest::SubmitBatch { ops } => {
-                let mut staged_manifest_updates: Vec<(ManifestKey, (bool, u64))> = Vec::new();
-                for op in ops {
+            CommitRequest::SubmitBatch { ops: staged } => {
+                for op in staged {
                     match op {
                         StagedOp::PutChunk {
                             tenant,
@@ -895,72 +612,38 @@ impl WalWriterActorCtx {
                             record_bytes,
                             vector,
                         } => {
-                            if !self.catalog_col_exists(tenant, col) {
-                                return Err(ContextraError::NotFound(
-                                    format!(
-                                        "collection t:{}:c:{} does not exist",
-                                        tenant.as_u64(),
-                                        col.as_u32()
-                                    )
-                                    .into(),
-                                ));
-                            }
+                            let meta = txn
+                                .state()
+                                .col(tenant, col)
+                                .ok_or_else(|| col_not_found(tenant, col))?;
                             if let Some((dim, ref vals)) = vector {
-                                self.validate_vector(tenant, col, dim, vals)?;
+                                validate_vector(meta, dim, vals)?;
                             }
-                            let gen = self.active_gen(tenant, col);
-                            let key = (tenant, col, gen);
-                            let cur = temp_next_slots.get(&key).copied().unwrap_or(0);
-                            let next = cur.checked_add(1).ok_or_else(|| {
-                                ContextraError::limit_exceeded(
-                                    u32::MAX as usize,
-                                    "ChunkSlot u32 overflow",
-                                )
-                            })?;
-                            temp_next_slots.insert(key, next);
-                            let slot = ChunkSlot(cur);
-                            concrete_ops.push(WalOp::PutRecord {
-                                tenant,
-                                col,
-                                slot,
-                                record_bytes,
-                            });
-                            if let Some((dim, values)) = vector {
-                                concrete_ops.push(WalOp::PutVector {
+                            let slot = ChunkSlot(meta.next_slot);
+                            push(
+                                &mut txn,
+                                WalOp::PutRecord {
                                     tenant,
                                     col,
                                     slot,
-                                    dim,
-                                    values,
-                                });
+                                    record_bytes,
+                                },
+                            )?;
+                            if let Some((dim, values)) = vector {
+                                push(
+                                    &mut txn,
+                                    WalOp::PutVector {
+                                        tenant,
+                                        col,
+                                        slot,
+                                        dim,
+                                        values,
+                                    },
+                                )?;
                             }
                         }
                         StagedOp::Retire { tenant, col, slot } => {
-                            if !self.catalog_col_exists(tenant, col) {
-                                return Err(ContextraError::NotFound(
-                                    format!(
-                                        "collection t:{}:c:{} does not exist",
-                                        tenant.as_u64(),
-                                        col.as_u32()
-                                    )
-                                    .into(),
-                                ));
-                            }
-                            let gen = self.active_gen(tenant, col);
-                            let cur_next = temp_next_slots
-                                .get(&(tenant, col, gen))
-                                .copied()
-                                .unwrap_or(0);
-                            if slot.as_u32() >= cur_next {
-                                return Err(ContextraError::invalid_input(format!(
-                                    "Retire slot {} >= next_slot {} for t:{}:c:{}",
-                                    slot.as_u32(),
-                                    cur_next,
-                                    tenant.as_u64(),
-                                    col.as_u32()
-                                )));
-                            }
-                            concrete_ops.push(WalOp::Retire { tenant, col, slot });
+                            push(&mut txn, WalOp::Retire { tenant, col, slot })?;
                         }
                         StagedOp::PutManifest {
                             tenant,
@@ -969,42 +652,16 @@ impl WalWriterActorCtx {
                             doc_key,
                             manifest_bytes,
                         } => {
-                            if !self.catalog_col_exists(tenant, col) {
-                                return Err(ContextraError::NotFound(
-                                    format!(
-                                        "collection t:{}:c:{} does not exist",
-                                        tenant.as_u64(),
-                                        col.as_u32()
-                                    )
-                                    .into(),
-                                ));
-                            }
-                            let mk = (tenant, col, doc_key.clone());
-                            let (present, last_ver) = self
-                                .manifest_versions
-                                .get(&mk)
-                                .copied()
-                                .unwrap_or((false, 0));
-                            let current = if present { Some(last_ver) } else { None };
-                            if current != expected_version {
-                                return Err(ContextraError::Conflict(format!(
-                                    "FCW manifest version mismatch on t:{}:c:{}:dm: expected {:?}, current {:?}",
-                                    tenant.as_u64(),
-                                    col.as_u32(),
+                            push(
+                                &mut txn,
+                                WalOp::PutManifest {
+                                    tenant,
+                                    col,
                                     expected_version,
-                                    current
-                                ).into()));
-                            }
-                            // Monoton weiterzählen auch nach Delete (verhindert ABA bei Re-Insert).
-                            let new_ver = last_ver.saturating_add(1);
-                            staged_manifest_updates.push((mk, (true, new_ver)));
-                            concrete_ops.push(WalOp::PutManifest {
-                                tenant,
-                                col,
-                                expected_version,
-                                doc_key,
-                                manifest_bytes,
-                            });
+                                    doc_key,
+                                    manifest_bytes,
+                                },
+                            )?;
                         }
                         StagedOp::DeleteManifest {
                             tenant,
@@ -1012,56 +669,35 @@ impl WalWriterActorCtx {
                             expected_version,
                             doc_key,
                         } => {
-                            if !self.catalog_col_exists(tenant, col) {
-                                return Err(ContextraError::NotFound(
-                                    format!(
-                                        "collection t:{}:c:{} does not exist",
-                                        tenant.as_u64(),
-                                        col.as_u32()
-                                    )
-                                    .into(),
-                                ));
+                            if txn.state().col(tenant, col).is_none() {
+                                return Err(col_not_found(tenant, col));
                             }
-                            let mk = (tenant, col, doc_key.clone());
-                            let (present, last_ver) = self
-                                .manifest_versions
-                                .get(&mk)
-                                .copied()
-                                .unwrap_or((false, 0));
-                            if !present || last_ver != expected_version {
+                            let cur = txn.state().doc(tenant, col, &doc_key);
+                            if !cur.present || cur.version != expected_version {
                                 return Err(ContextraError::Conflict(format!(
                                     "FCW delete manifest mismatch on t:{}:c:{}:dm: expected {}, current {:?}",
                                     tenant.as_u64(),
                                     col.as_u32(),
                                     expected_version,
-                                    if present { Some(last_ver) } else { None }
+                                    cur.present.then_some(cur.version)
                                 ).into()));
                             }
-                            staged_manifest_updates.push((mk, (false, last_ver)));
-                            concrete_ops.push(WalOp::KvDelete {
-                                key: manifest_key(tenant, col, &doc_key),
-                            });
+                            push(&mut txn, manifest_delete(tenant, col, &doc_key))?;
                         }
                         StagedOp::KvPut { key, value } => {
-                            concrete_ops.push(WalOp::KvPut { key, value });
+                            reject_system_key(&key)?;
+                            push(&mut txn, WalOp::KvPut { key, value })?;
                         }
                         StagedOp::KvDelete { key } => {
-                            if crate::record::decode_manifest_key(&key).is_some() {
-                                return Err(ContextraError::invalid_input(
-                                    "manifest keys must be deleted via StagedOp::DeleteManifest with expected_version",
-                                ));
-                            }
-                            concrete_ops.push(WalOp::KvDelete { key });
+                            reject_system_key(&key)?;
+                            push(&mut txn, WalOp::KvDelete { key })?;
                         }
                     }
                 }
-                // Ab hier kann nichts mehr scheitern: spekulative Zähler festschreiben.
-                self.next_slots = temp_next_slots;
-                for (mk, state) in staged_manifest_updates {
-                    self.manifest_versions.insert(mk, state);
-                }
             }
         }
+        txn.commit();
+        let concrete_ops = ops;
 
         let commit_seq = self.next_seq;
         self.next_seq = commit_seq
@@ -1098,6 +734,49 @@ impl WalWriterActorCtx {
         self.rng.fill_bytes(&mut self.boot_random);
         old
     }
+}
+
+/// Vektor nur bei gebundenem Fingerprint, mit dessen Dimension und nur endlichen Werten
+/// (ST-08, Zielentwurf F).
+fn validate_vector(meta: &ColMeta, dim: u32, vals: &[f32]) -> Result<()> {
+    let Some((bound_dim, _)) = &meta.fingerprint else {
+        return Err(ContextraError::invalid_input(
+            "vector without bound embedding fingerprint",
+        ));
+    };
+    if dim != *bound_dim || vals.len() != *bound_dim as usize {
+        return Err(ContextraError::EmbeddingDimensionMismatch {
+            expected: *bound_dim as usize,
+            got: vals.len(),
+        });
+    }
+    if !vals.iter().all(|v| v.is_finite()) {
+        return Err(ContextraError::invalid_input(
+            "vector contains NaN or infinite values",
+        ));
+    }
+    Ok(())
+}
+
+/// Rohe KV-Operationen auf Systemschlüssel umgehen FCW und Katalog (ST-04).
+fn reject_system_key(key: &[u8]) -> Result<()> {
+    if is_system_key(key) {
+        return Err(ContextraError::invalid_input(
+            "raw KvPut/KvDelete on store system keys is not allowed",
+        ));
+    }
+    Ok(())
+}
+
+fn col_not_found(tenant: TenantId, col: CatalogColId) -> ContextraError {
+    ContextraError::NotFound(
+        format!(
+            "collection t:{}:c:{} does not exist",
+            tenant.as_u64(),
+            col.as_u32()
+        )
+        .into(),
+    )
 }
 
 fn is_delete_only(req: &CommitRequest) -> bool {
@@ -1214,15 +893,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     continue;
                 }
                 let cut_seq = ctx.next_seq.saturating_sub(1);
-                let actor_state_bytes = match (ActorCatalogSnapshot {
-                    catalog: ctx.catalog.clone(),
-                    fingerprints: ctx.fingerprints.clone(),
-                    manifest_versions: ctx.manifest_versions.clone(),
-                    next_slots: ctx.next_slots.clone(),
-                    active_generations: ctx.active_generations.clone(),
-                })
-                .encode()
-                {
+                let actor_state_bytes = match ctx.catalog.encode() {
                     Ok(b) => b,
                     Err(e) => {
                         send_reply(reply, Err(e));
@@ -1667,7 +1338,7 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCt
                     .write()
                     .record(batch.commit_unix_ms, batch.commit_seq)
                 {
-                    poison_once(&ctx.poisoned_code, PoisonCauseKind::HmacChainDiverged);
+                    poison_once(&ctx.poisoned_code, PoisonCauseKind::ApplyInvariantViolated);
                     send_reply(
                         reply,
                         CommitOutcome::DurabilityOutcomeUnknown {
@@ -1680,7 +1351,7 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCt
 
                 // Schritt 3b (`I-5`, `D-90`): CommitApplier::apply_batch synchron aufrufen.
                 if let Err(violation) = ctx.applier.apply_batch(&batch) {
-                    poison_once(&ctx.poisoned_code, PoisonCauseKind::HmacChainDiverged);
+                    poison_once(&ctx.poisoned_code, PoisonCauseKind::ApplyInvariantViolated);
                     send_reply(
                         reply,
                         CommitOutcome::DurabilityOutcomeUnknown {
@@ -1727,7 +1398,7 @@ pub(crate) fn apply_batch_to_memtable(memtable: &MemTable, batch: &DurableBatch)
                 manifest_bytes,
                 ..
             } => {
-                let key = manifest_key(*tenant, *col, doc_key);
+                let key = crate::record::manifest_key(*tenant, *col, doc_key);
                 memtable.put(key, manifest_bytes.clone(), seq, seq);
             }
             WalOp::KvPut { key, value } => {
@@ -1781,11 +1452,7 @@ mod tests {
             active_seg_offset: 0,
             active_header_written: false,
             initial_prev_tag: [0u8; 16],
-            initial_catalog: BTreeMap::new(),
-            initial_fingerprints: BTreeMap::new(),
-            initial_manifest_versions: BTreeMap::new(),
-            initial_next_slots: BTreeMap::new(),
-            initial_active_generations: BTreeMap::new(),
+            initial_catalog_state: CatalogState::default(),
             spawner: lifetime.spawner(),
             #[cfg(feature = "fault-injection")]
             faults: crate::wal::WalFaults::default(),
@@ -1821,7 +1488,7 @@ mod tests {
         let handle = Mfw5PipelineHandle::spawn(init).unwrap();
 
         let t = TenantId::try_new(1).unwrap();
-        let col_name = CollectionName::try_new("docs").unwrap();
+        let col_name = contextra_types::CollectionName::try_new("docs").unwrap();
         // D-97 (b): concurrent collection creation allocates exactly one ID.
         let (o1, o2) = tokio::join!(
             handle.submit(CommitRequest::CreateCollection {
@@ -1866,7 +1533,7 @@ mod tests {
         );
 
         // PutChunk + PutManifest FCW (`I-2`, `D-83`)
-        let dk = DocKey::try_new(b"d1".to_vec()).unwrap();
+        let dk = contextra_types::DocKey::try_new(b"d1".to_vec()).unwrap();
         let ok1 = handle
             .submit(CommitRequest::SubmitBatch {
                 ops: vec![
@@ -1949,7 +1616,7 @@ mod tests {
         );
 
         // DeleteManifest + re-insert must NOT reset version to 1 (ABA prevention)
-        let dk2 = DocKey::try_new(b"d_aba".to_vec()).unwrap();
+        let dk2 = contextra_types::DocKey::try_new(b"d_aba".to_vec()).unwrap();
         assert!(matches!(
             handle
                 .submit(CommitRequest::SubmitBatch {

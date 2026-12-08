@@ -25,15 +25,15 @@ pub const MANIFEST_HEADER_MAGIC: &[u8; 4] = b"CMAN";
 pub const LEGACY_MANIFEST_HEADER_MAGIC: &[u8; 4] = b"MFMN";
 pub const CURRENT_MANIFEST_VERSION: u8 = 2;
 /// Verbindlicher Format-Marker ab `V3` (`SPEC §5.1`, `D-92`).
-pub const STORE_FORMAT_V5: u32 = 5;
+pub const STORE_FORMAT: u32 = 6;
 
 /// Ergebnis der schreibfreien Format-Prüfung eines Store-Verzeichnisses (`D-92`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum StoreOpenKind {
-    /// Leeres Verzeichnis — wird als `store_format = 5` neu angelegt.
+    /// Leeres Verzeichnis — wird als `store_format = 6` neu angelegt.
     Fresh,
-    /// Bestehender Store mit bestätigtem `store_format = 5`.
-    ExistingV5 { state: Box<ManifestState> },
+    /// Bestehender Store mit bestätigtem `store_format = 6`.
+    Existing { state: Box<ManifestState> },
 }
 
 async fn append_durable(
@@ -612,9 +612,9 @@ impl Manifest {
         &self.path
     }
 
-    /// Prüft ein Store-Verzeichnis **rein lesend** auf `store_format = 5` und lehnt Altbestände
+    /// Prüft ein Store-Verzeichnis **rein lesend** auf `store_format = 6` und lehnt Altbestände
     /// ohne jede Dateisystemänderung mit `UnsupportedStoreVersion` ab (`D-92`).
-    pub(crate) async fn inspect_store_format_v5(dir: &Path, io: &StoreIo) -> Result<StoreOpenKind> {
+    pub(crate) async fn inspect_store_format(dir: &Path, io: &StoreIo) -> Result<StoreOpenKind> {
         if !io.exists(dir).await? {
             return Ok(StoreOpenKind::Fresh);
         }
@@ -669,16 +669,16 @@ impl Manifest {
                     }
                 })?;
                 let state = ManifestState::from_entries(&parsed_entries)?;
-                if state.store_format() != Some(STORE_FORMAT_V5) {
+                if state.store_format() != Some(STORE_FORMAT) {
                     let found = match state.store_format() {
                         Some(v) => format!("store_format={v}"),
-                        None => "MANIFEST v2 without store_format=5".to_string(),
+                        None => "MANIFEST v2 without store_format=6".to_string(),
                     };
                     return Err(ContextraError::UnsupportedStoreVersion {
                         found: found.into_boxed_str(),
                     });
                 }
-                return Ok(StoreOpenKind::ExistingV5 {
+                return Ok(StoreOpenKind::Existing {
                     state: Box::new(state),
                 });
             }
@@ -686,7 +686,7 @@ impl Manifest {
 
         if has_sst || !wal_paths.is_empty() {
             return Err(ContextraError::UnsupportedStoreVersion {
-                found: "existing store files without MANIFEST store_format=5".into(),
+                found: "existing store files without MANIFEST store_format=6".into(),
             });
         }
 
