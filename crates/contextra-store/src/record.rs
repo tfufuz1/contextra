@@ -1,7 +1,7 @@
 //! Kanonisches Datensatz-, Manifest- und Schlüsselformat für Chunk-Slots (`D-49`, `D-68`, `D-69`, `D-86`, `D-88`).
 //!
 //! Physische Schlüssel (`I-15`):
-//! - Chunk-Datensatz: `t:{tenant}:c:{col_id}:r:{slot_be32}`
+//! - Chunk-Datensatz: `t:{tenant}:c:{col_id}:g:{gen}:r:{slot_be32}`
 //! - Dokument-Manifest: `t:{tenant}:c:{col_id}:dm:{doc_key}`
 //! - Katalog-Mapping: `t:{tenant}:cat:{collection_name}`
 //!
@@ -112,9 +112,14 @@ pub enum UpsertPlan {
     ReplaceChunks,
 }
 
-/// Baut den physischen Datensatzschlüssel `t:{tenant}:c:{col_id}:r:{slot_be32}` (`I-15`).
-pub fn record_key(tenant: TenantId, col_id: CatalogColId, slot: ChunkSlot) -> Bytes {
-    let prefix = record_prefix(tenant, col_id);
+/// Baut den physischen Datensatzschlüssel `t:{tenant}:c:{col_id}:g:{gen}:r:{slot_be32}` (`I-15`).
+pub fn record_key(
+    tenant: TenantId,
+    col_id: CatalogColId,
+    gen: GenerationId,
+    slot: ChunkSlot,
+) -> Bytes {
+    let prefix = record_prefix(tenant, col_id, gen);
     let mut buf = BytesMut::with_capacity(prefix.len() + 4);
     buf.extend_from_slice(&prefix);
     buf.extend_from_slice(&slot.to_be_bytes());
@@ -127,9 +132,18 @@ pub fn wal_op_key(op: &contextra_ports::WalOp) -> Option<Bytes> {
     use contextra_ports::WalOp;
     match op {
         WalOp::PutRecord {
-            tenant, col, slot, ..
+            tenant,
+            col,
+            gen,
+            slot,
+            ..
         }
-        | WalOp::Retire { tenant, col, slot } => Some(record_key(*tenant, *col, *slot)),
+        | WalOp::Retire {
+            tenant,
+            col,
+            gen,
+            slot,
+        } => Some(record_key(*tenant, *col, *gen, *slot)),
         WalOp::PutManifest {
             tenant,
             col,
@@ -141,9 +155,15 @@ pub fn wal_op_key(op: &contextra_ports::WalOp) -> Option<Bytes> {
     }
 }
 
-/// Präfix aller Chunk-Datensätze einer Collection: `t:{tenant}:c:{col_id}:r:`.
-pub fn record_prefix(tenant: TenantId, col_id: CatalogColId) -> Vec<u8> {
-    format!("t:{}:c:{}:r:", tenant.as_u64(), col_id.as_u32()).into_bytes()
+/// Präfix aller Chunk-Datensätze einer Collection-Generation: `t:{tenant}:c:{col_id}:g:{gen}:r:`.
+pub fn record_prefix(tenant: TenantId, col_id: CatalogColId, gen: GenerationId) -> Vec<u8> {
+    format!(
+        "t:{}:c:{}:g:{}:r:",
+        tenant.as_u64(),
+        col_id.as_u32(),
+        gen.as_u64()
+    )
+    .into_bytes()
 }
 
 /// Baut den physischen Manifestschlüssel `t:{tenant}:c:{col_id}:dm:{doc_key}` (`I-15`).
@@ -166,8 +186,8 @@ pub fn catalog_key(tenant: TenantId, name: &str) -> Bytes {
     Bytes::from(format!("t:{}:cat:{name}", tenant.as_u64()).into_bytes())
 }
 
-/// Dekodiert einen physischen Datensatzschlüssel `t:{tenant}:c:{col_id}:r:{slot_be32}`.
-pub fn decode_record_key(key: &[u8]) -> Option<(TenantId, CatalogColId, ChunkSlot)> {
+/// Dekodiert einen physischen Datensatzschlüssel `t:{tenant}:c:{col_id}:g:{gen}:r:{slot_be32}`.
+pub fn decode_record_key(key: &[u8]) -> Option<(TenantId, CatalogColId, GenerationId, ChunkSlot)> {
     let split = key.len().checked_sub(4)?;
     let (prefix_bytes, slot_bytes) = key.split_at(split);
     let Ok(prefix) = std::str::from_utf8(prefix_bytes) else {
@@ -175,11 +195,15 @@ pub fn decode_record_key(key: &[u8]) -> Option<(TenantId, CatalogColId, ChunkSlo
     };
     let rest = prefix.strip_prefix("t:")?;
     let (tenant_str, rest) = rest.split_once(":c:")?;
-    let col_str = rest.strip_suffix(":r:")?;
+    let (col_str, rest) = rest.split_once(":g:")?;
+    let gen_str = rest.strip_suffix(":r:")?;
     let Ok(tenant_raw) = tenant_str.parse::<u64>() else {
         return None;
     };
     let Ok(col_raw) = col_str.parse::<u32>() else {
+        return None;
+    };
+    let Ok(gen_raw) = gen_str.parse::<u64>() else {
         return None;
     };
     let Ok(arr) = <[u8; 4]>::try_from(slot_bytes) else {
@@ -188,6 +212,7 @@ pub fn decode_record_key(key: &[u8]) -> Option<(TenantId, CatalogColId, ChunkSlo
     Some((
         TenantId(tenant_raw),
         CatalogColId(col_raw),
+        GenerationId(gen_raw),
         ChunkSlot::from_be_bytes(arr),
     ))
 }
@@ -589,12 +614,14 @@ mod tests {
         let s1 = ChunkSlot(1);
         let s2 = ChunkSlot(256);
 
-        let k1 = record_key(t, c, s1);
-        let k2 = record_key(t, c, s2);
+        let g = GenerationId(2);
+        let k1 = record_key(t, c, g, s1);
+        let k2 = record_key(t, c, g, s2);
         assert!(k1 < k2, "big-endian slot ordering must hold");
-        assert!(k1.starts_with(&record_prefix(t, c)));
-        assert_eq!(decode_record_key(&k1), Some((t, c, s1)));
-        assert_eq!(decode_record_key(&k2), Some((t, c, s2)));
+        assert!(k1.starts_with(&record_prefix(t, c, g)));
+        assert!(!k1.starts_with(&record_prefix(t, c, GenerationId(3))));
+        assert_eq!(decode_record_key(&k1), Some((t, c, g, s1)));
+        assert_eq!(decode_record_key(&k2), Some((t, c, g, s2)));
 
         let dk = DocKey::try_new(b"docs/intro.md".to_vec()).unwrap();
         let mk = manifest_key(t, c, &dk);

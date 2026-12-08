@@ -15,8 +15,8 @@ use bytes::Bytes;
 use contextra_crypto::KeyManager;
 use contextra_ports::{DurableBatch, WalOp};
 use contextra_types::{
-    CatalogColId, ChunkSlot, CommitSeq, ContextraError, DocKey, DurabilityMode, Result, TenantId,
-    WalTailAmbiguousDetail,
+    CatalogColId, ChunkSlot, CommitSeq, ContextraError, DocKey, DurabilityMode, GenerationId,
+    Result, TenantId, WalTailAmbiguousDetail,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -212,12 +212,14 @@ pub fn encode_batch_payload(batch: &DurableBatch) -> Result<Vec<u8>> {
             WalOp::PutRecord {
                 tenant,
                 col,
+                gen,
                 slot,
                 record_bytes,
             } => {
                 out.push(0x01);
                 out.extend_from_slice(&tenant.as_u64().to_le_bytes());
                 out.extend_from_slice(&col.as_u32().to_le_bytes());
+                out.extend_from_slice(&gen.as_u64().to_le_bytes());
                 out.extend_from_slice(&slot.as_u32().to_le_bytes());
                 write_bytes_u32(&mut out, record_bytes)?;
             }
@@ -241,10 +243,16 @@ pub fn encode_batch_payload(batch: &DurableBatch) -> Result<Vec<u8>> {
                     out.extend_from_slice(&v.to_le_bytes());
                 }
             }
-            WalOp::Retire { tenant, col, slot } => {
+            WalOp::Retire {
+                tenant,
+                col,
+                gen,
+                slot,
+            } => {
                 out.push(0x03);
                 out.extend_from_slice(&tenant.as_u64().to_le_bytes());
                 out.extend_from_slice(&col.as_u32().to_le_bytes());
+                out.extend_from_slice(&gen.as_u64().to_le_bytes());
                 out.extend_from_slice(&slot.as_u32().to_le_bytes());
             }
             WalOp::PutManifest {
@@ -314,11 +322,13 @@ pub fn decode_batch_payload(data: &[u8], frame_offset: u64) -> Result<DurableBat
             0x01 => {
                 let tenant = TenantId(cur.read_u64_le()?);
                 let col = CatalogColId(cur.read_u32_le()?);
+                let gen = GenerationId(cur.read_u64_le()?);
                 let slot = ChunkSlot(cur.read_u32_le()?);
                 let record_bytes = Bytes::copy_from_slice(cur.read_bytes_u32()?);
                 WalOp::PutRecord {
                     tenant,
                     col,
+                    gen,
                     slot,
                     record_bytes,
                 }
@@ -353,8 +363,14 @@ pub fn decode_batch_payload(data: &[u8], frame_offset: u64) -> Result<DurableBat
             0x03 => {
                 let tenant = TenantId(cur.read_u64_le()?);
                 let col = CatalogColId(cur.read_u32_le()?);
+                let gen = GenerationId(cur.read_u64_le()?);
                 let slot = ChunkSlot(cur.read_u32_le()?);
-                WalOp::Retire { tenant, col, slot }
+                WalOp::Retire {
+                    tenant,
+                    col,
+                    gen,
+                    slot,
+                }
             }
             0x04 => {
                 let tenant = TenantId(cur.read_u64_le()?);
@@ -1296,6 +1312,7 @@ mod tests {
                 WalOp::PutRecord {
                     tenant: TenantId::try_new(1).unwrap(),
                     col: CatalogColId(2),
+                    gen: GenerationId(seq),
                     slot: ChunkSlot(seq as u32),
                     record_bytes: Bytes::from_static(b"rec-bytes"),
                 },

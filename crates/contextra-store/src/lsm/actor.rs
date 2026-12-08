@@ -626,11 +626,13 @@ impl WalWriterActorCtx {
                                 validate_vector(meta, dim, vals)?;
                             }
                             let slot = ChunkSlot(meta.next_slot);
+                            let gen = meta.generation;
                             push(
                                 &mut txn,
                                 WalOp::PutRecord {
                                     tenant,
                                     col,
+                                    gen,
                                     slot,
                                     record_bytes,
                                 },
@@ -649,7 +651,20 @@ impl WalWriterActorCtx {
                             }
                         }
                         StagedOp::Retire { tenant, col, slot } => {
-                            push(&mut txn, WalOp::Retire { tenant, col, slot })?;
+                            let gen = txn
+                                .state()
+                                .col(tenant, col)
+                                .ok_or_else(|| col_not_found(tenant, col))?
+                                .generation;
+                            push(
+                                &mut txn,
+                                WalOp::Retire {
+                                    tenant,
+                                    col,
+                                    gen,
+                                    slot,
+                                },
+                            )?;
                         }
                         StagedOp::PutManifest {
                             tenant,
@@ -1413,10 +1428,11 @@ pub(crate) fn apply_batch_to_memtable(memtable: &MemTable, batch: &DurableBatch)
             WalOp::PutRecord {
                 tenant,
                 col,
+                gen,
                 slot,
                 record_bytes,
             } => {
-                let key = crate::record::record_key(*tenant, *col, *slot);
+                let key = crate::record::record_key(*tenant, *col, *gen, *slot);
                 memtable.put(key, record_bytes.clone(), seq, seq);
             }
             WalOp::PutManifest {

@@ -19,6 +19,8 @@ pub enum WalOp {
         tenant: TenantId,
         /// Dichte Collection-ID.
         col: CatalogColId,
+        /// Generation der Collection, in der der Slot vergeben wurde (ST-10).
+        gen: GenerationId,
         /// Vom WAL-Writer-Aktor in WAL-Reihenfolge vergebener Chunk-Slot.
         slot: ChunkSlot,
         /// Kanonisch binär kodierte Datensatz-Bytes (`D-88`).
@@ -43,6 +45,8 @@ pub enum WalOp {
         tenant: TenantId,
         /// Dichte Collection-ID.
         col: CatalogColId,
+        /// Aktuelle Generation der Collection (ST-10).
+        gen: GenerationId,
         /// Zu retirender Slot.
         slot: ChunkSlot,
     },

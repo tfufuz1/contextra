@@ -192,7 +192,7 @@ async fn st04_raw_kv_put_on_system_keys_rejected() {
     let keys = [
         contextra_store::record::manifest_key(tenant(), col, &doc("d1")),
         contextra_store::record::catalog_key(tenant(), "andere"),
-        contextra_store::record::record_key(tenant(), col, ChunkSlot(0)),
+        contextra_store::record::record_key(tenant(), col, GenerationId(0), ChunkSlot(0)),
         Bytes::from_static(b"t:1:c:1:fp"),
         Bytes::from_static(b"t:1:c:1:gen"),
     ];
@@ -314,6 +314,48 @@ async fn st09_cutover_next_slot_survives_reopen() {
     assert!(matches!(o, CommitOutcome::Committed(_)), "{o:?}");
     let slots = rec.0.lock().unwrap().clone();
     assert_eq!(slots.last().copied(), Some(ChunkSlot(7)), "{slots:?}");
+}
+
+/// ST-10: Der Datensatzschlüssel trägt keine Generation. Nach einem Cutover mit
+/// `new_next_slot = 0` überschreibt Slot 0 der neuen Generation den Datensatz der alten.
+#[tokio::test]
+async fn st10_record_key_separates_generations() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = LsmStorage::open(cfg(dir.path())).await.unwrap();
+    let col = create_docs(&s).await;
+    let put = |rec: &'static [u8]| StagedOp::PutChunk {
+        tenant: tenant(),
+        col,
+        record_bytes: Bytes::from_static(rec),
+        vector: None,
+    };
+    let o = batch(&s, vec![put(b"alt")]).await;
+    assert!(matches!(o, CommitOutcome::Committed(_)), "{o:?}");
+    let o = submit(
+        &s,
+        CommitRequest::CompactCutover {
+            tenant: tenant(),
+            col,
+            new_gen: GenerationId(1),
+            new_next_slot: 0,
+            rewritten_manifests: Vec::new(),
+        },
+    )
+    .await;
+    assert!(matches!(o, CommitOutcome::Committed(_)), "{o:?}");
+    let o = batch(&s, vec![put(b"neu")]).await;
+    assert!(matches!(o, CommitOutcome::Committed(_)), "{o:?}");
+
+    let mut values: Vec<Vec<u8>> = s
+        .scan_prefix(b"t:1:c:1:")
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(_, v)| v.to_vec())
+        .filter(|v| v == b"alt" || v == b"neu")
+        .collect();
+    values.sort();
+    assert_eq!(values, vec![b"alt".to_vec(), b"neu".to_vec()]);
 }
 
 // ---------------------------------------------------------------------------
