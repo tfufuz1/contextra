@@ -869,6 +869,7 @@ impl LsmStorage {
             initial_prev_tag,
             initial_catalog_state: initial_state,
             spawner: lifetime.spawner(),
+            gate: Arc::clone(erasure.gate_ref()),
             #[cfg(feature = "fault-injection")]
             faults: crate::wal::WalFaults::default(),
         })?;

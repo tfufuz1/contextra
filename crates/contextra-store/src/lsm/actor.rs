@@ -8,6 +8,7 @@
 //! ```
 
 use crate::budget::{BudgetLedger, BudgetReservation};
+use crate::erasure::gate::StoreGate;
 use crate::lsm::catalog_state::{
     catalog_put, fingerprint_key, generation_key, generation_value, is_system_key, manifest_delete,
     CatalogState, CatalogTxn, ColMeta,
@@ -22,6 +23,7 @@ use crate::wal::mfw5::{
 };
 use bytes::Bytes;
 use contextra_crypto::KeyManager;
+use contextra_ports::gate::ReadGate;
 use contextra_ports::{
     Clock, CommitApplier, CommitOutcome, CommitRequest, DurableBatch, FrozenViews, Rng, StagedOp,
     WalOp,
@@ -84,6 +86,8 @@ pub struct ActorInit {
     pub initial_catalog_state: CatalogState,
     /// Einziger Weg für Hintergrund-Tasks (Writer, Applier, Reaper); hält die Verzeichnissperre.
     pub(crate) spawner: crate::lsm::lifetime::StoreSpawner,
+    /// Erasure-Gate: jede Zulassung prüft die Zielschlüssel (ST-11).
+    pub(crate) gate: Arc<StoreGate>,
     #[cfg(feature = "fault-injection")]
     pub faults: crate::wal::WalFaults,
 }
@@ -240,6 +244,7 @@ impl Mfw5PipelineHandle {
             boot_random,
             frame_counter: 0,
             catalog: init.initial_catalog_state,
+            gate: init.gate,
             cancel: init.spawner.cancel_token(),
             #[cfg(feature = "fault-injection")]
             faults: init.faults,
@@ -475,6 +480,7 @@ struct WalWriterActorCtx {
     boot_random: [u8; 8],
     frame_counter: u32,
     catalog: CatalogState,
+    gate: Arc<StoreGate>,
     #[cfg(feature = "fault-injection")]
     faults: crate::wal::WalFaults,
 }
@@ -696,6 +702,7 @@ impl WalWriterActorCtx {
                 }
             }
         }
+        check_erasure_gate(&self.gate, &ops)?;
         txn.commit();
         let concrete_ops = ops;
 
@@ -734,6 +741,27 @@ impl WalWriterActorCtx {
         self.rng.fill_bytes(&mut self.boot_random);
         old
     }
+}
+
+/// Weist jede Operation auf einen vom Erasure-Gate gesperrten Schlüssel ab (ST-11);
+/// bei unlesbarem Journal (Fail-Closed) jede schreibende Anfrage.
+fn check_erasure_gate(gate: &StoreGate, ops: &[WalOp]) -> Result<()> {
+    if !gate.is_active() {
+        return Ok(());
+    }
+    if gate.is_fail_closed() {
+        return Err(ContextraError::Storage(
+            "erasure journal unreadable".to_string().into(),
+        ));
+    }
+    for op in ops {
+        if let Some(key) = crate::record::wal_op_key(op) {
+            if gate.check(&key).is_blocked() {
+                return Err(ContextraError::Erased);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Vektor nur bei gebundenem Fingerprint, mit dessen Dimension und nur endlichen Werten
@@ -1454,6 +1482,7 @@ mod tests {
             initial_prev_tag: [0u8; 16],
             initial_catalog_state: CatalogState::default(),
             spawner: lifetime.spawner(),
+            gate: Arc::new(StoreGate::new()),
             #[cfg(feature = "fault-injection")]
             faults: crate::wal::WalFaults::default(),
         };

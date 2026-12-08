@@ -17,7 +17,7 @@ use contextra_ports::erasure::{
     IoClass, KeyPattern, PrivilegedRead, PurgeCx, ResolvedScope, Verdict,
 };
 use contextra_ports::scanner::{LayerScanner, ScanSession, WitnessLayer};
-use contextra_ports::{BoxFuture, ResourceTracker, WalOp};
+use contextra_ports::{BoxFuture, ResourceTracker};
 use contextra_types::{
     ContextraError, Cursor, ErasureError, ErasureId, LayerErrorKind, RequestContext, TOMBSTONE_BIT,
 };
@@ -532,10 +532,7 @@ async fn erase_wal_cut_inner(
             }
         }
 
-        let sst_files = written_sst
-            .as_ref()
-            .map(|(p, _)| vec![p.clone()])
-            .unwrap_or_default();
+        let sst_files: Vec<PathBuf> = written_sst.iter().map(|(p, _)| p.clone()).collect();
         manifest_entries.push(ManifestEntry::WalCheckpointV5(barrier.wal_checkpoint));
         manifest_entries.push(ManifestEntry::FusedFlush {
             applied_seq: barrier.cut_seq,
@@ -849,23 +846,8 @@ impl LayerScanner for KernelStoreScanner {
                         |batch| {
                             let seq = batch.commit_seq.as_u64();
                             for op in &batch.ops {
-                                let key_owned: Bytes = match op {
-                                    WalOp::PutRecord {
-                                        tenant, col, slot, ..
-                                    }
-                                    | WalOp::Retire { tenant, col, slot } => {
-                                        crate::record::record_key(*tenant, *col, *slot)
-                                    }
-                                    WalOp::PutManifest {
-                                        tenant,
-                                        col,
-                                        doc_key,
-                                        ..
-                                    } => crate::record::manifest_key(*tenant, *col, doc_key),
-                                    WalOp::KvPut { key, .. } | WalOp::KvDelete { key } => {
-                                        key.clone()
-                                    }
-                                    WalOp::PutVector { .. } => continue,
+                                let Some(key_owned) = crate::record::wal_op_key(op) else {
+                                    continue;
                                 };
                                 let key = key_owned.as_ref();
                                 let mut hasher = blake3::Hasher::new();

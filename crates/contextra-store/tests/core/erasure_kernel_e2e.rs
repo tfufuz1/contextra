@@ -663,3 +663,51 @@ async fn test_k51_store_scanner_distinguishes_two_docs_in_same_tenant() {
         Some(Bytes::from_static(b"neighbor_wal"))
     );
 }
+
+/// ST-11: Auch der direkte Aktor-Eingang `submit_commit` setzt das Erasure-Gate durch;
+/// ein Schreiben auf einen gesperrten Schlüssel wird vor dem WAL abgewiesen.
+#[tokio::test]
+async fn st11_submit_commit_respects_erasure_gate() {
+    use contextra_ports::{CommitOutcome, CommitRequest, StagedOp};
+
+    let dir = tempdir().unwrap();
+    let storage = LsmStorage::open(LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    let kernel = storage.erasure_kernel();
+    let tenant = TenantId::try_new(7).unwrap();
+    let key = TenantKeyCodec::new(tenant).encode_chunk_key(&CollectionId(1), DocId(3));
+    let other = TenantKeyCodec::new(TenantId::try_new(8).unwrap())
+        .encode_chunk_key(&CollectionId(1), DocId(3));
+
+    let (req, plan) = tenant_plan(tenant, 0x78);
+    kernel.accept(&req, &plan).await.unwrap();
+    kernel.publish_gate(req.id).await.unwrap();
+
+    let blocked = storage
+        .submit_commit(CommitRequest::SubmitBatch {
+            ops: vec![StagedOp::KvPut {
+                key: Bytes::from(key.clone()),
+                value: Bytes::from_static(b"v"),
+            }],
+        })
+        .await;
+    assert!(
+        matches!(blocked, CommitOutcome::Rejected(ContextraError::Erased)),
+        "gesperrter Schlüssel angenommen: {blocked:?}"
+    );
+    assert_eq!(storage.get(&key).await.unwrap(), None);
+
+    let open = storage
+        .submit_commit(CommitRequest::SubmitBatch {
+            ops: vec![StagedOp::KvPut {
+                key: Bytes::from(other.clone()),
+                value: Bytes::from_static(b"v"),
+            }],
+        })
+        .await;
+    assert!(open.into_result().is_ok());
+}
