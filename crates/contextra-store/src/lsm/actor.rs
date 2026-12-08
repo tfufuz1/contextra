@@ -263,6 +263,8 @@ pub struct ActorInit {
     pub initial_next_slots: BTreeMap<(TenantId, CatalogColId, GenerationId), u32>,
     /// Aktive Generation je Collection (`GenerationId::INITIAL` falls nicht vorhanden, `D-86`).
     pub initial_active_generations: BTreeMap<(TenantId, CatalogColId), GenerationId>,
+    /// Einziger Weg für Hintergrund-Tasks (Writer, Applier, Reaper); hält die Verzeichnissperre.
+    pub(crate) spawner: crate::lsm::lifetime::StoreSpawner,
     #[cfg(feature = "fault-injection")]
     pub faults: crate::wal::WalFaults,
 }
@@ -357,22 +359,34 @@ impl Mfw5PipelineHandle {
             poisoned_code: Arc::clone(&poisoned_code),
             budget: Arc::clone(&init.budget),
         };
-        tokio::spawn(run_applier_task(apply_rx, applier_task_ctx));
+        init.spawner
+            .spawn(run_applier_task(apply_rx, applier_task_ctx));
 
-        // D-103: Wartungstakt (alle 1 s) widerruft abgelaufene Snapshot-Registrierungen (max_pin_age = 60 s).
+        // D-103: Wartungstakt (alle 1 s) widerruft abgelaufene Snapshot-Registrierungen
+        // (max_pin_age = 60 s). Das Alter misst die Registry mit ihrer injizierten Uhr.
         #[cfg(not(contextra_loom))]
         {
             let reaper_snapshots = Arc::clone(&init.snapshots);
             let reaper_shutdown = visible_watch_rx.clone();
-            tokio::spawn(async move {
+            let cancel = init.spawner.cancel_token();
+            init.spawner.spawn(async move {
                 let mut ticker = tokio::time::interval(std::time::Duration::from_secs(1));
                 ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
                 loop {
-                    ticker.tick().await;
+                    tokio::select! {
+                        () = cancel.cancelled() => break,
+                        _ = ticker.tick() => {}
+                    }
                     if reaper_shutdown.has_changed().is_err() {
                         break;
                     }
-                    let _reaped = reaper_snapshots.reap_expired_now();
+                    let reaped = reaper_snapshots.reap_expired_now();
+                    if !reaped.is_empty() {
+                        tracing::warn!(
+                            count = reaped.len(),
+                            "D-103: abgelaufene Snapshots widerrufen"
+                        );
+                    }
                 }
             });
         }
@@ -420,10 +434,11 @@ impl Mfw5PipelineHandle {
             manifest_versions: init.initial_manifest_versions,
             next_slots: init.initial_next_slots,
             active_generations: init.initial_active_generations,
+            cancel: init.spawner.cancel_token(),
             #[cfg(feature = "fault-injection")]
             faults: init.faults,
         };
-        tokio::spawn(run_wal_writer_actor(writer_ctx));
+        init.spawner.spawn(run_wal_writer_actor(writer_ctx));
 
         Ok(Self {
             tx,
@@ -544,6 +559,14 @@ impl Mfw5PipelineHandle {
         self.poisoned_code.load(Ordering::Acquire) != 0
     }
 
+    /// Gespeicherte Poison-Ursache (erste gewinnt), `None` solange unvergiftet.
+    pub fn poison_cause(&self) -> Option<PoisonCauseKind> {
+        match self.poisoned_code.load(Ordering::Acquire) {
+            0 => None,
+            code => Some(decode_poison_code(code)),
+        }
+    }
+
     /// Prüft auf `ReadOnlyDegraded` (`I-8`).
     pub fn is_read_only_degraded(&self) -> bool {
         self.read_only_degraded.load(Ordering::Acquire)
@@ -607,6 +630,8 @@ fn decode_poison_code(code: u8) -> PoisonCauseKind {
 
 struct WalWriterActorCtx {
     rx: mpsc::Receiver<WriterCmd>,
+    /// Abbruch des Stores: schließt den Eingang, bereits angenommene Befehle laufen zu Ende.
+    cancel: tokio_util::sync::CancellationToken,
     apply_tx: mpsc::Sender<ApplierMsg>,
     data_dir: PathBuf,
     durability_mode: DurabilityMode,
@@ -1111,14 +1136,28 @@ fn estimate_request_bytes(req: &CommitRequest) -> u64 {
 
 async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
     let mut pending_cmd: Option<WriterCmd> = None;
+    let mut draining = false;
 
     loop {
         let first = match pending_cmd.take() {
             Some(c) => c,
-            None => match ctx.rx.recv().await {
-                Some(c) => c,
-                None => break,
-            },
+            None => {
+                let cancel = ctx.cancel.clone();
+                let next = tokio::select! {
+                    biased;
+                    c = ctx.rx.recv() => c,
+                    () = cancel.cancelled(), if !draining => {
+                        // Keine neuen Befehle mehr; was im Kanal liegt, wird noch beantwortet.
+                        draining = true;
+                        ctx.rx.close();
+                        continue;
+                    }
+                };
+                match next {
+                    Some(c) => c,
+                    None => break,
+                }
+            }
         };
 
         match first {
@@ -1671,7 +1710,14 @@ mod tests {
     use contextra_ports::{ApplyInvariantViolation, NoopCommitApplier, SeededRng, SystemClock};
     use std::sync::atomic::AtomicUsize;
 
-    fn test_init(dir: &std::path::Path, applier: Arc<dyn CommitApplier>) -> ActorInit {
+    fn test_init(
+        dir: &std::path::Path,
+        applier: Arc<dyn CommitApplier>,
+    ) -> (ActorInit, crate::lsm::lifetime::StoreLifetime) {
+        let lock = crate::util::StoreDirLock::try_acquire(dir, DurabilityMode::Synced)
+            .unwrap()
+            .unwrap();
+        let lifetime = crate::lsm::lifetime::StoreLifetime::new(lock);
         let state = Arc::new(OrderedRwLock::new(
             crate::lsm::lock_order::RANK_STATE_RWLOCK,
             LsmState {
@@ -1679,7 +1725,7 @@ mod tests {
                 immutable_memtables: Vec::new(),
             },
         ));
-        ActorInit {
+        let init = ActorInit {
             data_dir: dir.to_path_buf(),
             durability_mode: DurabilityMode::Synced,
             max_segment_bytes: 1024 * 1024,
@@ -1702,9 +1748,11 @@ mod tests {
             initial_manifest_versions: BTreeMap::new(),
             initial_next_slots: BTreeMap::new(),
             initial_active_generations: BTreeMap::new(),
+            spawner: lifetime.spawner(),
             #[cfg(feature = "fault-injection")]
             faults: crate::wal::WalFaults::default(),
-        }
+        };
+        (init, lifetime)
     }
 
     #[tokio::test]
@@ -1728,7 +1776,7 @@ mod tests {
             }
         }
 
-        let init = test_init(
+        let (init, _lifetime) = test_init(
             dir.path(),
             Arc::new(CountingApplier(Arc::clone(&applied_count))),
         );
@@ -1964,7 +2012,7 @@ mod tests {
     async fn t_out_2_and_3_poison_and_budget_rejection_boundaries() {
         // Budget boundary test: batch over budget => Rejected(Overloaded), nothing written
         let dir = tempfile::tempdir().unwrap();
-        let mut init = test_init(dir.path(), Arc::new(NoopCommitApplier));
+        let (mut init, _lifetime) = test_init(dir.path(), Arc::new(NoopCommitApplier));
         init.budget = Arc::new(BudgetLedger::with_write_limit(1000, 128));
         let handle = Mfw5PipelineHandle::spawn(init).unwrap();
 

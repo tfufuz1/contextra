@@ -17,7 +17,7 @@ use bytes::Bytes;
 use contextra_ports::{
     CommitApplier, CommitOutcome, CommitRequest, KvPair, ResourceTracker, StorageEngine,
 };
-use contextra_types::{CommitSeq, ContextraError, PoisonCauseKind, Result};
+use contextra_types::{CommitSeq, ContextraError, Result};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -228,10 +228,8 @@ impl LsmStorage {
         if self.closed.load(Ordering::SeqCst) {
             return Err(ContextraError::Storage(STORE_CLOSED_MSG.into()));
         }
-        if self.pipeline.is_poisoned() {
-            return Err(ContextraError::Poisoned {
-                cause: PoisonCauseKind::FsyncFailed,
-            });
+        if let Some(cause) = self.pipeline.poison_cause() {
+            return Err(ContextraError::Poisoned { cause });
         }
         Ok(())
     }
@@ -276,13 +274,11 @@ impl LsmStorage {
     async fn close_once(&self) -> Result<()> {
         crate::lsm::lock_order::operation(async move {
             self.closed.store(true, Ordering::SeqCst);
-            if self.pipeline.is_poisoned() {
+            if let Some(cause) = self.pipeline.poison_cause() {
                 #[expect(clippy::let_underscore_must_use, reason = "D-93/none-is-meaning: Store ist vergiftet; Poisoned wird unten gemeldet und überlagert jeden Shutdown-Fehler")]
                 let _ = self.pipeline.shutdown().await;
                 self.wait_shutdown().await;
-                return Err(ContextraError::Poisoned {
-                    cause: PoisonCauseKind::FsyncFailed,
-                });
+                return Err(ContextraError::Poisoned { cause });
             }
             let flush_res = self.flush().await;
             let shut_res = self.pipeline.shutdown().await;

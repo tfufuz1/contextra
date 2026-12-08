@@ -76,19 +76,9 @@ pub enum RecoveryPolicy {
 impl LsmConfig {
     /// Ermittelt den Standard-Speicherbudget-Anteil (25 % des physischen RAM, mindestens 256 MiB, `SPEC §9.1`, `D-55`).
     pub fn default_max_ram_mb() -> u64 {
-        #[cfg(target_os = "linux")]
-        if let Ok(meminfo) = std::fs::read_to_string("/proc/meminfo") {
-            for line in meminfo.lines() {
-                if let Some(rest) = line.strip_prefix("MemTotal:") {
-                    let kb_str = rest.trim().trim_end_matches("kB").trim();
-                    if let Ok(kb) = kb_str.parse::<u64>() {
-                        let mb = kb / 1024;
-                        return (mb / 4).max(256);
-                    }
-                }
-            }
-        }
-        256
+        contextra_sys::physical_memory_bytes()
+            .map(|bytes| (bytes / (1024 * 1024) / 4).max(256))
+            .unwrap_or(256)
     }
 }
 

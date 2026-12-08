@@ -974,6 +974,7 @@ impl LsmStorage {
             initial_manifest_versions: initial_state.manifest_versions,
             initial_next_slots: initial_state.next_slots,
             initial_active_generations: initial_state.active_generations,
+            spawner: lifetime.spawner(),
             #[cfg(feature = "fault-injection")]
             faults: crate::wal::WalFaults::default(),
         })?;
