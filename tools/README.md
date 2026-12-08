@@ -160,3 +160,21 @@ Jeder Messschritt trennt sauber zwischen **Programmlauf (`status`)** und **physi
    ```bash
    python3 -m unittest discover -s tools/tests -v
    ```
+
+---
+
+## 4. `tools/cc/`: knappe Ausgabe für Claude Code
+
+Die Skripte in `tools/cc/` schreiben die volle Ausgabe nach `target/cc-logs/` und zeigen auf stdout nur eine Zeile je Schritt (`OK`/`FAIL` mit Sekunden). Bei `FAIL` folgen höchstens 60 gefilterte Fehlerzeilen und der Log-Pfad. Exit-Code ungleich 0 bei Fehlschlag.
+
+| Skript | Zweck |
+| --- | --- |
+| `tools/cc/gate.sh fast` | `fmt --check` und `cargo check` |
+| `tools/cc/gate.sh lint` | Clippy Standard (`-D warnings`) und Zero-Panic-Lauf |
+| `tools/cc/gate.sh test <filter>` | `cargo nextest run` (Fallback `cargo test`); `-p <crate>` ist durchreichbar |
+| `tools/cc/gate.sh arch` | Ring-, Unsafe- und Kanten-Gate (`contextra-arch-tests`) |
+| `tools/cc/gate.sh ci [loom] [e2e]` | Alle Pflicht-Gates aus `CLAUDE.md`; stoppt beim ersten `FAIL` |
+| `tools/cc/lookup.sh <ID>` | Sucht `ST-xx`, `D-xx`, `E-xx`, `PA-xx` in den drei Normdokumenten |
+| `tools/cc/spec.sh <Nr> [--head N]` | Gibt einen Abschnitt aus `docs/SPEC.md` aus, z. B. `6.9` |
+
+Die Skripte laufen nicht in `.github/workflows/ci.yml`. Die CI ruft die Befehle weiterhin direkt auf.
