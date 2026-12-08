@@ -1,0 +1,109 @@
+<!-- PLAN.md, Rang 4 nach docs/SPEC.md §2 (D-106). Normtext steht in der SPEC; diese Datei beschreibt nur die Umsetzung. -->
+# PLAN `contextra-arch-tests`
+
+## 1. Kopf
+
+| Feld | Wert |
+| --- | --- |
+| Crate | `contextra-arch-tests` (`tests/arch`) |
+| Ring/Klasse | T |
+| Disposition | behalten und erweitern (`D-146`) |
+| Stand | 08.12.2026, `HEAD ec076072c` |
+| Reifegrad | stabil, 8 Gates |
+| Entscheidungen | D-146, D-93, D-94, D-109, D-110, D-118, D-141 |
+| Befunde | `W-41` |
+| SPEC | §4, §10.1 |
+
+## 2. Zweck und Abgrenzung
+
+Statische Architektur-Gates als Rust-Tests: Ringe, Unsafe-Inseln, Kanten, `D-93`-Ausnahmen, `D-94`, Umgebungszugriffe, Entfernungsliste.
+
+**Nicht Aufgabe dieses Crates:**
+
+- Laufzeitverhalten
+- Dokumentkonsistenz (macht `tools/docs_consistency.py`)
+
+## 3. Ist-Stand
+
+Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **2** Rust-Dateien, **1287** Zeilen gesamt, davon **1144** unter `src/`, **13** `pub fn`. Tests: `ring_regeln_gelten`, `unsafe_nur_in_inseln`, `capabilities_kanten_gelten`, `d93_expect_kategorien_gelten`, `d94_from_wire_allowlist_gilt`, `v0_red_d94_kein_u64_max_in_seq_pfad`, `st15_store_umgebung_nur_injiziert`, `wp1_abgeschlossene_entfernungen_bleiben_absent` (`tests/arch.rs`).
+
+**Fähigkeiten** (Statusmarker nach `D-107`: E entschieden · C im Code · T durch Test · M durch Messung):
+
+| Fähigkeit | E | C | T | M | Fundstelle / Anmerkung |
+| --- | --- | --- | --- | --- | --- |
+| 8 Gates | ✔ | ✔ | ✔ | – | `tests/arch/tests/arch.rs` |
+| `capabilities`-Eintrag | ✔ | ✗ | – | – | `W-41` |
+| Gates `D-109`, `D-110`, `D-118`, `D-141`, Netz in `mcp` | ✔ | ✗ | ✗ | – | neu |
+
+## 4. Abhängigkeiten
+
+| Richtung | Am HEAD | Ziel | Grund |
+| --- | --- | --- | --- |
+| intern | – | – | liest Quelltext und Manifeste |
+
+## 5. Zielarchitektur
+
+Ein Test je Gate in `tests/arch.rs`, Logik in `src/lib.rs`. Ausnahmelisten nur sinkend, mit Datum.
+
+## 6. Datenformate und Persistenz
+
+Keine.
+
+## 7. Fehlerverhalten
+
+| Fall | Verhalten | Beleg (Test) |
+| --- | --- | --- |
+| Gate verletzt | Test rot mit Fundstelle | Rot-Probe je Gate |
+
+## 8. Invarianten und Garantiegrenzen
+
+1. **I-ARC-1** Jedes Gate hat eine dokumentierte Rot-Probe (R-12).
+2. **I-ARC-2** Ausnahmelisten wachsen nicht.
+
+## 9. Öffentliche API
+
+Keine.
+
+## 10. Umsetzungsschritte
+
+Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot aus dem genannten Grund; danach die einfachste korrekte Umsetzung. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen. „Rückbau“ = Anteil gelöschter Zeilen.
+
+| Nr. | WP | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe | Rückbau |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | `F0.5` | `capabilities.toml`-Eintrag (Register Teil 9) | `capabilities_kanten_gelten` kennt `tests/arch` (rot) | grün | S | 0 % |
+| 2 | `F0.5` | Gate „kein `sync_all` außerhalb `sys`“ (Gegenstück `sys` Schritt 1) | Rot-Probe mit `checkpoint` | Ausnahmeliste dokumentiert | S | 0 % |
+| 3 | `V3E` | Gate `TxBuffer`-Nutzer außerhalb `store` (Gegenstück `engine` Schritt 3) | Rot-Probe | 0 nach `V3E` | S | 0 % |
+| 4 | `F0.2` | Gate Fassadenkanten und `pub fn` ≤ 20 (Gegenstück `contextra` Schritt 1) | Rot-Probe | grün nach `F1.8` | S | 0 % |
+| 5 | `F1.3` | Gate `class()` ohne Wildcard (Gegenstück `types` Schritt 1); Netz-Typen in `mcp` | Rot-Probe | grün | S | 0 % |
+
+## 11. Teststrategie
+
+- Jedes Gate mit Rot-Probe im PR-Bericht.
+
+## 12. Gates und Messungen
+
+| Gate | Befehl / Messung | Schwelle | Status |
+| --- | --- | --- | --- |
+| `cargo test -p contextra-arch-tests --locked` | CI drei OS | grün | ✔ |
+
+## 13. Risiken und Rückfall
+
+| Risiko | Wirkung | Rückfall |
+| --- | --- | --- |
+| Textsuche erzeugt Fehlalarme | Lärm | Gates auf Token-Ebene (`is_ident_byte`) wie bisher |
+
+## 14. Offene Abhängigkeiten zu anderen Crates
+
+| Partner | Abhängigkeit | Gegenstück |
+| --- | --- | --- |
+| `contextra-engine` | Gate `TxBuffer` (arch Schritt 3) | `crates/contextra-engine/PLAN.md` §14 |
+| `contextra` | Gate Fassade (arch Schritt 4) | `crates/contextra/PLAN.md` §14 |
+| `contextra-sys` | Gate `sync_all` (arch Schritt 2) | `crates/contextra-sys/PLAN.md` §14 |
+| `contextra-types` | Gate `class()` (arch Schritt 5) | `crates/contextra-types/PLAN.md` §14 |
+| `contextra-crypto` | R-2-Typliste | `crates/contextra-crypto/PLAN.md` §14 |
+
+## 15. Änderungsprotokoll
+
+| Datum | HEAD | Änderung | Entscheidung |
+| --- | --- | --- | --- |
+| 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-146 |

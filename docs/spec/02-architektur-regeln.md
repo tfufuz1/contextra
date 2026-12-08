@@ -42,7 +42,7 @@ Ring 0 ist frei von `tokio`. `[dev-dependencies]` dürfen `contextra-testkit` un
 | `contextra-rank` → `engine/src/search/fusion/`; `ProvenanceRecord` → `types` | `V1` | `D-77`, `D-135` |
 | `contextra-sync` → `store/src/sync.rs`; Observer-Testreste (`ST-23`) | `V3R` | `D-82`, `D-128`, `D-136` |
 | Engine-Altschreibpfad `engine/src/transaction/` | `V3E` | `D-118`, `D-140` |
-| `vector/src/persistence/durable.rs` → `contextra-sys` | `V4` | `D-84`, `D-129` |
+| `vector/src/persistence/durable.rs` → `contextra-sys/src/durable.rs` | erledigt (HEAD) | `D-84`, `D-129`, `W-130` |
 | `checkpoint/src/hardlink_cloner.rs`, Testartefakte im Crate-Wurzelverzeichnis | `F1.5` | `D-137` |
 | Fremdmodule: `engine` (`chunker/`, `extraction/`, `decay_controller.rs`, `orchestration/`), `infer-http` (`query_rewriter`, `importance`, `context_prefixer`), `mcp` (`forget`, `cloud_query`, `consolidate`, `python/`) | `F1.8` | `D-138`, `D-140`, `D-142` |
 | `graph`: `community/`, `percolation`, `path_rag`, `hyperedge`, `cascade` | `F1.7` | `D-134` |

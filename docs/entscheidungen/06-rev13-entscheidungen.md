@@ -66,7 +66,7 @@
 
 `E ✔ · C ✗ · T ✗ · M –`
 
-- **Entscheidung.** `contextra-rank` wird Modul `engine/src/search/fusion/` (WP `V1`). `contextra-sync` wird `store/src/sync.rs` (WP `V3R`), denn `store` ist der einzige Nutzer (`Cargo.toml`-Kanten am HEAD). `vector/src/persistence/durable.rs` wandert nach `contextra-sys` (WP `V4`). `contextra-checkpoint` bleibt eigenes Crate in Ring 1; es nutzt für jedes dauerhafte Schreiben ausschließlich `contextra-sys` (keine eigenen `sync_all`-Aufrufe) und verliert den `hardlink_cloner`.
+- **Entscheidung.** `contextra-rank` wird Modul `engine/src/search/fusion/` (WP `V1`). `contextra-sync` wird `store/src/sync.rs` (WP `V3R`), denn `store` ist der einzige Nutzer (`Cargo.toml`-Kanten am HEAD). `vector/src/persistence/durable.rs` liegt bereits in `contextra-sys/src/durable.rs` (`W-130`). `contextra-checkpoint` bleibt eigenes Crate in Ring 1; es nutzt für jedes dauerhafte Schreiben ausschließlich `contextra-sys` (keine eigenen `sync_all`-Aufrufe) und verliert den `hardlink_cloner`.
 - **Ersetzt/präzisiert.** `D-77` (Teil „`contextra-checkpoint` → `store/src/checkpoint/` als Hardlink-Klon“) — ersetzt; SPEC §3.2 Nr. 1a (Teil `checkpoint`); übrige Teile von `D-77` sowie `D-27`, `D-82`, `D-84` bestätigt.
 - **Begründung.** `checkpoint` hängt nur von `ports` und `types` ab und hat eine klare Grenze (Sicherungsformat); im `store` würde es 5 435 Zeilen in das größte Crate (37 982 Zeilen `src`) tragen, während dort der Umbau läuft. `D-77` plante den Checkpoint als Hardlink-Klon im Store; das bringt einen zweiten Durable-Write-Pfad: `checkpoint/src/hardlink_cloner.rs` ruft selbst `sync_all` (3 Stellen). Der wird entfernt; damit entfällt der Grund für die Absorption. Hardlinks sind zudem unter NTFS auf 1 023 je Datei begrenzt (laut `R3` §C Streichliste, Grad C).
 - **Verworfen.** Absorption jetzt: großes Risiko während `V3E`. `sync` als Crate behalten: ein Crate mit einem Nutzer und 103 Zeilen kostet mehr, als es trennt.
@@ -150,7 +150,7 @@
 
 `E ✔ · C ◐ · T ◐ · M –`
 
-- **Entscheidung.** Von 22 als P0 geführten Zeilen sind 11 erledigt und werden mit Verweis geschlossen (`ST-00a`, `ST-00b`, `ST-01`, `ST-04`, `ST-06`, `ST-07`, `ST-08`, `ST-09`, `ST-11`, `ST-25`, `ST-28`). `AU-N01` ist durch `ST-18` erledigt. Die übrigen 10 bekommen je ein WP: `A-05` → `V3E`; `A7` → `V3E`; `ST-02` → `V3E`; `ST-13` → `V3R`; `AU-F01` → `F3.5` (mit Skalierungsgate als bekannt rot bis dahin); `BX-01` → `F0.4`; `BX-02` → `F0.4`; `BX-09` → `F0.4`; `BX-03` → `F0.2`; `Spez. P-02` → `F3.4` (`D-122`). Jede Zuordnung steht in der Spalte „Rev. 13“ des Inventars.
+- **Entscheidung.** Von 22 als P0 geführten Zeilen sind 11 erledigt und werden mit Verweis geschlossen (`ST-00a`, `ST-00b`, `ST-01`, `ST-04`, `ST-06`, `ST-07`, `ST-08`, `ST-09`, `ST-11`, `ST-25`, `ST-28`). `AU-N01` ist durch `ST-18` erledigt. Die übrigen 10 bekommen je ein WP: `A-05` → `V3E` (ein Commit je Dokument statt vier); `A7` → `V0` (Zeugenprotokoll) und `V3E`; `ST-02` → `V3E` (Wiederherstellung der Sichten über `CommitApplier`); `ST-13` → `V3E` (Rot-Test mit Sichten zweier Collections; Code-Korrektur `ea7ed298f` liegt vor); `BX-03` → `V3R` (Truncate-Nebenläufigkeit im Store); `AU-F01` → `F3.5` (Skalierungsgate bis dahin als bekannt rot); `BX-01` → `F0.4`; `BX-09` → `F0.5` (Loom-, Fuzz-Build in CI); `BX-02` → `F4.1`; `Spez. P-02` → `F3.4` (`D-122`). Jede Zuordnung steht in der Spalte „Rev. 13“ des Inventars.
 - **Ersetzt/präzisiert.** Register §4 „Offene Punkte“ (Rev. 11).
 - **Begründung.** Die Zahl „22 P0“ war durch erledigte Zeilen aufgebläht (`W-46`); ohne WP-Zuordnung bleibt ein P0 liegen.
 - **Verworfen.** Alle P0 vor jeder anderen Arbeit: `AU-F01` hängt am Textindex-Umbau, ein Vorziehen erzeugt Doppelarbeit.
@@ -339,7 +339,7 @@ Disposition: **behalten** · **umbauen** · **verschmelzen in X** · **entfernen
 
 `E ✔ · C ◐ (durability.rs, fsclass.rs, acl_win32.rs, mmap.rs) · T ◐ · M –`
 
-- **Entscheidung.** Einziger Ort für `fsync`, `sync_dir`, `write_atomic`, `DirLock`, `mmap`, `FsClass` und Windows-ACL. Übernimmt `vector/src/persistence/durable.rs` (`V4`). `FsClass` erkennt Dateisysteme echt (Linux `statfs`-Magic, macOS `statfs.f_fstypename`, Windows `GetVolumeInformationW`), nicht nur über Pfadmuster. `sync_dir` liefert `DirSyncStatus` (`D-84`). Miri läuft nicht in der CI (gepinnte stabile Toolchain); stattdessen hat jeder `unsafe`-Block einen eigenen Test.
+- **Entscheidung.** Einziger Ort für `fsync`, `sync_dir`, `write_atomic`, `DirLock`, `mmap`, `FsClass` und Windows-ACL. Hat `durable.rs` aus `vector` bereits übernommen (`src/durable.rs`, `W-130`). `FsClass` erkennt Dateisysteme echt (Linux `statfs`-Magic, macOS `statfs.f_fstypename`, Windows `GetVolumeInformationW`), nicht nur über Pfadmuster. `sync_dir` liefert `DirSyncStatus` (`D-84`). Miri läuft nicht in der CI (gepinnte stabile Toolchain); stattdessen hat jeder `unsafe`-Block einen eigenen Test.
 - **Ersetzt/präzisiert.** `D-27`, `D-84` (bestätigt), `D-109`.
 - **Begründung.** Ein Durable-Write-Pfad statt drei (`vector`, `checkpoint`, `store`).
 - **Verworfen.** Miri per Nightly: bricht die Toolchain-Regel.
@@ -375,7 +375,7 @@ Disposition: **behalten** · **umbauen** · **verschmelzen in X** · **entfernen
 
 `E ✔ · C ◐ (hnsw/, persistence/, partial_rebuild.rs, compat/) · T ◐ · M ◐`
 
-- **Entscheidung.** Flat-Scan (SQ8 + Rescoring) ist der Grundpfad, HNSW der Beschleuniger über `flat_threshold` (`D-122`). Entfernt werden: Feature `partial-index-rebuild` mit `partial_rebuild.rs`, `compat/` mit Feature `ports-compat`, Feature `docid-128`. ACORN bleibt mit exaktem Rückfall (`D-122`). `persistence/durable.rs` geht nach `sys`. Ziel nach Rückbau: ≤ 70 Dateien `src`.
+- **Entscheidung.** Flat-Scan (SQ8 + Rescoring) ist der Grundpfad, HNSW der Beschleuniger über `flat_threshold` (`D-122`). Entfernt werden: Feature `partial-index-rebuild` mit `partial_rebuild.rs`, `compat/` mit Feature `ports-compat`, Feature `docid-128`. ACORN bleibt mit exaktem Rückfall (`D-122`). `durable.rs` liegt schon in `sys`. Ziel nach Rückbau: ≤ 70 Dateien `src`.
 - **Ersetzt/präzisiert.** `D-43`, `D-53`, `D-64` (s. `D-122`).
 - **Begründung.** 114 Dateien, Flat-Pfad fehlt laut SPEC §3.1 (`A-14`), Persistenz unverdrahtet (`A-16`).
 - **Verworfen.** HNSW-only: Kleinbestände zahlen Indexkosten ohne Nutzen.

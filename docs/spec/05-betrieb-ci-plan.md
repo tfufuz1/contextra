@@ -124,14 +124,14 @@ Reihenfolge nach Nutzwert und Abhängigkeit. Ein WP endet an seinem Gate. Die Sc
 | Nr. | WP | Inhalt | Crates (`PLAN.md`) | Gate |
 | --- | --- | --- | --- | --- |
 | 1 | `V0` | Rot-Tests `T-1`, `T-3`, `T-7a`, `T-13`, `T-REUSE-1`, `T-OUT-1`, `T-APPLY-1`, `T-QUAR-1`, `T-RMW-1`, `T-SCAN-1`; Format-Golden-Fixtures `store_format` 6 (`D-111`); Gates `D-93`, `D-94` aktiv; Crash-Matrix als Tabelle (`D-145`) | `store`, `testkit`, `tests/arch` | Tests rot aus dem richtigen Grund |
-| 2 | `V3E` | Engine schreibt nur über `submit_commit` mit `PutManifest`/`expected_version`; `CommitApplier` für Vektor-, Text-, Zeitsicht; Altpfad `transaction/` entfernt (`D-118`, `D-140`); behebt `ST-02`, `ST-36`, `A-05`, `A7` | `engine`, `store`, `ports` | `delete_document_removes_every_chunk_across_restart`, `T-OUT-1`…`4`, Arch-Gate `TxBuffer` = 0 außerhalb `store`, `E2E-1` mit `search` |
+| 2 | `V3E` | Engine schreibt nur über `submit_commit` mit `PutManifest`/`expected_version`; `CommitApplier` für Vektor-, Text-, Zeitsicht; Altpfad `transaction/` entfernt (`D-118`, `D-140`); behebt `ST-02`, `ST-13`, `ST-36`, `A-05`, `A7` | `engine`, `store`, `ports` | `delete_document_removes_every_chunk_across_restart`, `T-OUT-1`…`4`, Arch-Gate `TxBuffer` = 0 außerhalb `store`, `E2E-1` mit `search` |
 | 3 | `F0.2` | Provider-Fabrik in `infer-http`, Composition Root `contextra` (`D-138`, `D-141`), Fingerprint, degradierter Modus, Loopback-Regel (`D-125`) | `infer-http`, `contextra`, `cli` | `E2E-2` grün; Arch-Gate Fassadenkanten |
 | 4 | `F0.6` | `contextra-ingest` als Member: Ring 2, Kante `types`, Abhängigkeiten nur der Text-Formate, Nicht-1.0-Formate entfernt (`D-139`) | `ingest` | `cargo build -p contextra-ingest --locked`, Fuzz-Targets bauen |
 | 5 | `F0.4` | CLI `ingest`, `search --json`, `delete`, `doctor`; Chunker v1 in `ingest`; `engine/src/chunker` entfällt (`D-143`) | `cli`, `ingest`, `contextra`, `engine` | `E2E-0` (Text-Formate) grün auf Linux |
-| 6 | `F0.5` | CI drei OS blockierend (`D-113`), `capabilities.toml` nach Register Teil 9, `docs_consistency.py` und `check_wording.py` in CI, E2E-Job, Ausgabepfade generierter Berichte (`D-119`) | `tests/arch`, `tests/e2e`, Werkzeuge | CI grün auf drei OS; Rot-Probe je neuem Gate |
+| 6 | `F0.5` | CI drei OS blockierend (`D-113`), `capabilities.toml` nach Register Teil 9, `docs_consistency.py` und `check_wording.py` in CI, E2E-Job, Loom- und Fuzz-Build-Jobs (`BX-09`), Ausgabepfade generierter Berichte (`D-119`) | `tests/arch`, `tests/e2e`, Werkzeuge | CI grün auf drei OS; Rot-Probe je neuem Gate |
 | 7 | `F1.1` | Clippy-Nullstand (`-F`-Gate, `D-85`), Triage `D-93`-Fundstellen | alle | 0 Warnungen |
 | 8 | `V1` | `QueryScope` (`D-140`), `SnapshotRegistry::pin_current` + Loom L1, Flat-Scan + HNSW-Beschleuniger, `rank` → `engine` (`D-135`), eine RRF-Konstante, `max_pin_age` (`D-103`) | `engine`, `vector`, `rank`, `store`, `mcp`, `contextra-bench` | B-8, T-18, Loom L1, Frist-Test mit `MockClock` |
-| 9 | `V3R` | `sync` → `store` (`D-128`), Observer-Testreste (`ST-23`), `ST-13`, Modul-Doku `store/src/lib.rs` | `store`, `sync` | Loom L2/L3, `tests/arch` |
+| 9 | `V3R` | `sync` → `store` (`D-128`), Observer-Testreste (`ST-23`), Truncate-Nebenläufigkeit (`BX-03`), Modul-Doku `store/src/lib.rs` | `store`, `sync` | Loom L2/L3, `tests/arch` |
 | 10 | `F1.8` | Rückbau Fremdmodule in `engine`, `infer-http`, `mcp`; MCP-Rechte-Stufen (`D-142`) | `engine`, `infer-http`, `mcp` | `tools/list` je Stufe; Zeilenzahl sinkt |
 | 11 | `F1.9` | `gui` aus dem Workspace (`D-144`) | `gui`, `cli` | `cargo deny check` ohne `eframe`-Ausnahme |
 | 12 | `F2.3` | Kontext-Packer `recall` + MCP-Tool, Marker `D-123`, Token-Schätzung | `engine`, `crypto`, `mcp`, `cli` | Golden-Test byte-gleich; `E2E-1` auf `recall` |
@@ -141,7 +141,7 @@ Reihenfolge nach Nutzwert und Abhängigkeit. Ein WP endet an seinem Gate. Die Sc
 | – | *Pilot* | nach Nr. 1–15 (`D-76`) | – | Pilot mit echten Daten |
 | 16 | `F1.2` | Löschkern fertig, `EraseTarget::Document`, `D-99`, Scanner mit Positivkontrolle (`D-102`), `stage` in Antworten, SSD-Grenze (`D-125`) | `store`, `engine`, `mcp`, `cli`, `testkit` | `deletion_e2e` 3× stabil, `T-SCAN-1` grün |
 | 17 | `F1.3` | `types`/`ports`/`sys`/`simd`: `ErrorClass` (`D-110`), `FsClass` echt, `DirSyncStatus`, `SnapshotExpired`, NaN an der Einfügegrenze | `types`, `ports`, `sys`, `simd` | Tests auf drei OS |
-| 18 | `F1.4` | SSTable V5, ENOSPC-Pfad mit Reserve (`D-98`), `wal inspect|repair` | `store`, `cli` | Crash-Matrix §10.3 |
+| 18 | `F1.4` | SSTable V5, ENOSPC-Pfad mit Reserve (`D-98`), `wal inspect\|repair` | `store`, `cli` | Crash-Matrix §10.3 |
 | 19 | `F1.5` | `bincode`/`sha2`/`docid-128` entfernen (`D-126`, `D-133`), `checkpoint` ohne Hardlinks über `sys` (`D-137`), `serde_json` ohne Advisory | `types`, `text`, `graph`, `checkpoint` | `cargo deny` mit `ignore = []`, Restore-Crash-Test |
 | 20 | `F1.6` | Argon2id-Schlüsselhülle, `WalHmac` entfernen, `SecretString` (`D-131`) | `crypto`, `store` | Ablehnungs-Fixture ohne `keys.hdr`, Ableitung ≤ 1 s |
 | 21 | `F1.7` | Rückbau `graph`-Module (`D-134`) | `graph`, `engine` | `tests/arch` grün |
