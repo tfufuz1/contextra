@@ -39,6 +39,21 @@ pub(crate) async fn scan_prefix_tracked(
     storage.scan_prefix_at(prefix, snapshot_seq).await
 }
 
+/// ST-00b (`D-103`): Hat eine Tabelle beim Erzeugen Versionen unterhalb von `eff_seq`
+/// verworfen, darf ein Leser bei `eff_seq` sie nicht befragen. Er bekäme still eine
+/// falsche Antwort; stattdessen `SnapshotExpired`.
+pub(in crate::lsm) fn ensure_history(
+    sst: &crate::sstable::SstableReader,
+    eff_seq: u64,
+) -> Result<()> {
+    if eff_seq < sst.history_floor() {
+        return Err(contextra_types::ContextraError::SnapshotExpired {
+            seq: eff_seq,
+        });
+    }
+    Ok(())
+}
+
 pub(super) async fn get(storage: &LsmStorage, key: &[u8]) -> Result<Option<Bytes>> {
     validate_key(key)?;
     let snapshot_seq = storage.pipeline.visible_seq_u64();
@@ -98,6 +113,8 @@ pub(super) async fn get_at_seq(
 
     let sstables = storage.sstables.read().await.clone();
     for sst in sstables.iter().rev() {
+        // Vor dem `min_seq`-Sprung: eine Tabelle, die nur neuere Versionen behielt, verdeckt sonst den Verlust.
+        ensure_history(sst, eff_seq)?;
         if (sst.metadata().min_tx_id < contextra_types::TxId::INTERNAL_BASE
             && snapshot_tx < sst.metadata().min_tx_id)
             || eff_seq < sst.metadata().min_seq
@@ -183,6 +200,7 @@ pub(super) async fn multi_get_at(
             if pending.is_empty() {
                 break;
             }
+            ensure_history(sst, eff_seq)?;
             if (sst.metadata().min_tx_id < contextra_types::TxId::INTERNAL_BASE
                 && snapshot_tx < sst.metadata().min_tx_id)
                 || eff_seq < sst.metadata().min_seq

@@ -526,14 +526,15 @@ impl CompactionEngine {
         }
         // Vor dem Merge: auch ein verworfener Merge lässt keine Teildatei zurück.
         let output_guard = OutputGuard::new(Arc::clone(&self.vfs), output_path.clone());
-        self.merge_sstables_with_cancel(
-            &input_ssts,
-            &output_path,
-            min_snapshot_seq,
-            is_full_compaction,
-            cancel_token,
-        )
-        .await?;
+        let dropped_floor = self
+            .merge_sstables_with_cancel(
+                &input_ssts,
+                &output_path,
+                min_snapshot_seq,
+                is_full_compaction,
+                cancel_token,
+            )
+            .await?;
 
         // Explicit fsync of output file and parent directory
         if let Some(parent) = output_path.parent() {
@@ -549,6 +550,13 @@ impl CompactionEngine {
                 Arc::clone(&self.vfs),
             )
             .await?,
+        );
+        // ST-00b: Die Ausgabe erbt die Horizonte der Eingaben und trägt den eigenen.
+        new_reader.raise_history_floor(
+            input_ssts
+                .iter()
+                .map(|sst| sst.history_floor())
+                .fold(dropped_floor, u64::max),
         );
 
         // Catalog mutations serialize publication, while the SSTables write lock covers only RAM work.
@@ -665,7 +673,7 @@ impl CompactionEngine {
         output_path: &std::path::Path,
         min_snapshot_seq: u64,
         is_full_compaction: bool,
-    ) -> Result<()> {
+    ) -> Result<u64> {
         self.merge_sstables_with_cancel(
             inputs,
             output_path,
@@ -684,7 +692,7 @@ impl CompactionEngine {
         min_snapshot_seq: u64,
         is_full_compaction: bool,
         cancel_token: Option<&tokio_util::sync::CancellationToken>,
-    ) -> Result<()> {
+    ) -> Result<u64> {
         let merge_res = self
             .merge_sstables_inner(
                 inputs,
@@ -717,7 +725,7 @@ impl CompactionEngine {
         min_snapshot_seq: u64,
         is_full_compaction: bool,
         cancel_token: Option<&tokio_util::sync::CancellationToken>,
-    ) -> Result<()> {
+    ) -> Result<u64> {
         struct HeapItem {
             key: bytes::Bytes,
             value: bytes::Bytes,
@@ -793,6 +801,10 @@ impl CompactionEngine {
         );
         let mut last_key: Option<bytes::Bytes> = None;
         let mut floor_emitted = false;
+        // ST-00b: Seq der behaltenen Boden-Version des aktuellen Schlüssels und der
+        // Verwerf-Horizont. Leser unter dem Horizont könnten eine verworfene Version brauchen.
+        let mut floor_version_seq = 0u64;
+        let mut history_floor = 0u64;
         let mut processed_count = 0;
 
         // Token-Bucket-State für I/O-Rate-Limiting (WP-4.0 Extraktion)
@@ -963,6 +975,9 @@ impl CompactionEngine {
 
                                     last_key = Some(item.key.clone());
                                     floor_emitted = true;
+                                    floor_version_seq = raw_seq;
+                                    // Die ältere Version ist im Merge-Ergebnis aufgegangen.
+                                    history_floor = history_floor.max(raw_seq);
                                     merged = true;
                                 }
                                 Err(err) => {
@@ -989,9 +1004,11 @@ impl CompactionEngine {
                 } else if !floor_emitted {
                     if !failed_merge_keep {
                         floor_emitted = true;
+                        floor_version_seq = raw_seq;
                     }
                     true
                 } else {
+                    history_floor = history_floor.max(floor_version_seq);
                     false
                 };
 
@@ -1038,7 +1055,7 @@ impl CompactionEngine {
             }
         }
         builder.finish().await?;
-        Ok(())
+        Ok(history_floor)
     }
 
     /// Generates a compaction output path that does not name an existing file.

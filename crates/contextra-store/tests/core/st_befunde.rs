@@ -370,6 +370,54 @@ fn count_files(dir: &std::path::Path, pred: impl Fn(&str) -> bool) -> usize {
         .count()
 }
 
+/// ST-00b: Ein ungepinnter Leser bei alter Seq darf nach einem Flush, der die gesuchte
+/// Version verworfen hat, kein leeres oder falsches Ergebnis bekommen, sondern
+/// `SnapshotExpired` (`D-103`). `get_at_seq`, `multi_get_at` und `scan_prefix_at`.
+#[tokio::test]
+async fn st00b_read_below_flush_horizon_is_snapshot_expired() {
+    use contextra_types::ContextraError;
+    let dir = tempfile::tempdir().unwrap();
+    let s = LsmStorage::open(cfg(dir.path())).await.unwrap();
+    s.put(TxId::new(1), b"p:k", b"alt").await.unwrap();
+    s.commit(TxId::new(1)).await.unwrap();
+    let old_seq = s.last_seq_no().await.unwrap();
+    s.put(TxId::new(2), b"p:k", b"neu").await.unwrap();
+    s.commit(TxId::new(2)).await.unwrap();
+    s.flush().await.unwrap();
+
+    fn expired<T>(r: &contextra_types::Result<T>) -> bool {
+        matches!(r, Err(ContextraError::SnapshotExpired { .. }))
+    }
+    let got = s.get_at_seq(b"p:k", old_seq).await;
+    assert!(expired(&got), "get_at_seq: {got:?}");
+    let many = s.multi_get_at(&[&b"p:k"[..]], old_seq).await;
+    assert!(expired(&many), "multi_get_at: {many:?}");
+    let scan = s.scan_prefix_at(b"p:", old_seq).await;
+    assert!(expired(&scan), "scan_prefix_at: {scan:?}");
+
+    // Aktueller Stand und gepinnte Leser bleiben unberührt (ST-00a: keine Fehlablehnung).
+    let now = s.last_seq_no().await.unwrap();
+    assert_eq!(
+        s.get_at_seq(b"p:k", now).await.unwrap().as_deref(),
+        Some(&b"neu"[..])
+    );
+    let guard = s.pin_current();
+    s.put(TxId::new(3), b"p:k", b"neuer").await.unwrap();
+    s.commit(TxId::new(3)).await.unwrap();
+    s.flush().await.unwrap();
+    assert_eq!(
+        s.get_at_seq(b"p:k", guard.seq_no())
+            .await
+            .unwrap()
+            .as_deref(),
+        Some(&b"neu"[..])
+    );
+    assert_eq!(
+        s.scan_prefix_at(b"p:", guard.seq_no()).await.unwrap().len(),
+        1
+    );
+}
+
 /// ST-14: Jeder Flush legt neue Artefakte an, alte werden nie gelöscht.
 #[tokio::test]
 async fn st14_old_artifacts_removed_after_flush() {

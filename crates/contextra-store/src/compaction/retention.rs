@@ -17,20 +17,37 @@ pub fn retain_key_versions<T, F>(entries: Vec<T>, get_seq: F, floor_seq: u64) ->
 where
     F: Fn(&T) -> u64,
 {
+    retain_key_versions_with_horizon(entries, get_seq, floor_seq).0
+}
+
+/// Wie [`retain_key_versions`], liefert zusätzlich den Verwerf-Horizont (ST-00b): die Seq
+/// der behaltenen Boden-Version, falls darunter etwas verworfen wurde, sonst 0. Ein Leser
+/// mit kleinerer Seq bräuchte womöglich eine verworfene Version.
+pub fn retain_key_versions_with_horizon<T, F>(
+    entries: Vec<T>,
+    get_seq: F,
+    floor_seq: u64,
+) -> (Vec<T>, u64)
+where
+    F: Fn(&T) -> u64,
+{
     let mut retained = Vec::with_capacity(entries.len());
-    let mut found_floor_version = false;
+    let mut floor_version: Option<u64> = None;
+    let mut horizon = 0u64;
 
     for entry in entries {
         let raw_seq = get_seq(&entry) & !TOMBSTONE_BIT;
         if raw_seq > floor_seq {
             retained.push(entry);
-        } else if !found_floor_version {
+        } else if let Some(kept) = floor_version {
+            horizon = horizon.max(kept);
+        } else {
             retained.push(entry);
-            found_floor_version = true;
+            floor_version = Some(raw_seq);
         }
     }
 
-    retained
+    (retained, horizon)
 }
 
 #[cfg(test)]
