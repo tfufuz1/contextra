@@ -285,6 +285,10 @@ pub fn parse_importance_score_response(raw_response: &str) -> ImportanceAssessme
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "D-93 gilt für Produktionscode; Tests werten Ok/Err gezielt aus"
+)]
 mod tests {
     use super::*;
     #[cfg(feature = "client")]

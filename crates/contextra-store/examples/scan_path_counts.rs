@@ -5,6 +5,10 @@
 //! dann in SSTables) und führt `scans` Range-Scans über je `WINDOW` Einträge aus.
 //! Für `valgrind --tool=dhat` ist die Differenz zweier Läufe (scans=1 gegen scans=101) die
 //! Allokationslast je Scan. Aufruf: `scan_path_counts <scans>`.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "D-93 gilt für Produktionscode; Tests werten Ok/Err gezielt aus"
+)]
 
 use contextra_ports::StorageEngine;
 use contextra_store::lsm::{LsmConfig, LsmStorage};

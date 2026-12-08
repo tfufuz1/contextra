@@ -1,3 +1,7 @@
+#![allow(
+    clippy::disallowed_methods,
+    reason = "D-93 gilt für Produktionscode; Tests werten Ok/Err gezielt aus"
+)]
 use contextra::Contextra;
 use contextra_mcp::io::read_line_bounded;
 use contextra_mcp::prompt_injection::PromptInjectionGuard;

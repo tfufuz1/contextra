@@ -66,8 +66,13 @@ impl KvKeyLocks {
     // ANCHOR[contextra-engine:COL-TRY-053]
     /// Dokumentation für `try_lock_shard` im Rahmen der Collection- und Suchabstraktion.
     #[cfg(test)]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "D-93 gilt für Produktionscode; Testhilfe wertet belegten Shard als None"
+    )]
     pub fn try_lock_shard<'a>(&'a self, idx: usize) -> Option<KeyGuard<'a>> {
-        self.shards[idx]
+        self.shards
+            .get(idx)?
             .try_lock()
             .ok()
             .map(|guard| KeyGuard { _guard: guard })

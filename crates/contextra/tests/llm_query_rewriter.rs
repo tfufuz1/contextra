@@ -1,3 +1,7 @@
+#![allow(
+    clippy::disallowed_methods,
+    reason = "D-93 gilt für Produktionscode; Tests werten Ok/Err gezielt aus"
+)]
 // FILE-CONTEXT
 // ZWECK: Integrationstests für LLM-gestützten QueryRewriter in contextra.
 // INVARIANTEN: Zero Panic; Fake-Generator ohne Netzzugriff.

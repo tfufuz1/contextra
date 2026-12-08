@@ -9,6 +9,10 @@
 //!
 //! Die Ring-Zuordnung folgt `docs/SPEC.md` §3.1 (`MSA v3.2`) und `capabilities.toml`.
 //! `contextra-engine` liegt in Ring 3.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "D-93 gilt für Produktionscode; Tests werten Ok/Err gezielt aus"
+)]
 
 use std::collections::BTreeSet;
 use std::fs;

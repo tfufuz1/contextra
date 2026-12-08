@@ -1,5 +1,9 @@
 #![cfg(feature = "ports-compat")]
 #![allow(clippy::indexing_slicing, clippy::field_reassign_with_default)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "D-93 gilt für Produktionscode; Tests werten Ok/Err gezielt aus"
+)]
 
 #[cfg(test)]
 use super::*;

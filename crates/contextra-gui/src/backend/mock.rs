@@ -57,7 +57,7 @@ impl Backend for MockBackend {
             .iter()
             .map(|(name, docs)| CollectionInfo {
                 name: name.clone(),
-                documents: u64::try_from(docs.len()).ok(),
+                documents: contextra_types::try_narrow(docs.len()),
             })
             .collect())
     }
@@ -112,7 +112,7 @@ impl Backend for MockBackend {
                 if self.grow_on_plan {
                     docs.insert(format!("neu-{count}"), String::new());
                 }
-                u64::try_from(count).ok()
+                contextra_types::try_narrow(count)
             }
             GuiEraseTarget::Document { .. } => Some(1),
         };

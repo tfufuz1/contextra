@@ -6,6 +6,10 @@
 //! a. Data-Block-Korruption -> `ContextraError::ChecksumMismatch` MUSS zurückkommen, NIEMALS ein stillschweigend falscher Wert.
 //! b. Bloom-Filter-Korruption -> Darf NIEMALS zu False Negatives (`Ok(None)`) für existierende Keys führen (Datenverlust).
 //! c. Index-Korruption -> MUSS deterministisch mit Fehler behandeln (z.B. ChecksumMismatch oder ParseError), NIEMALS Panik.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "D-93 gilt für Produktionscode; Tests werten Ok/Err gezielt aus"
+)]
 
 use contextra_ports::StorageEngine;
 use contextra_store::lsm::{LsmConfig, LsmStorage};
