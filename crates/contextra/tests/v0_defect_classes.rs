@@ -276,7 +276,7 @@ async fn v0_red_d7_cross_signal_snapshot_isolation_hnsw_loses_deleted_doc() {
 // ============================================================================
 
 #[tokio::test]
-async fn d7_orphan_registry_and_pending_intent_reconciled_on_reopen() {
+async fn d7_orphan_registry_persisted_and_clean_reopen() {
     let tmp1 = TempDir::new().unwrap();
     let tmp2 = TempDir::new().unwrap();
 
@@ -292,36 +292,42 @@ async fn d7_orphan_registry_and_pending_intent_reconciled_on_reopen() {
         assert!(db1.orphan_registry().get_orphan_pins().is_empty());
         assert!(db2.orphan_registry().get_orphaned_checkpoints().is_empty());
 
-        // Verwaisten Pending-Intent ohne Datensatz direkt in den Store schreiben.
-        let tx = TxId::new(9_001);
-        let pending = br#"{"Pending":{"doc_ids":[9001],"has_text":true,"has_graph":false,"stages_completed":0}}"#;
-        db1.inner_storage()
-            .put(tx, b"__tx_intent:9001", pending)
-            .await
-            .unwrap();
-        db1.inner_storage().commit(tx).await.unwrap();
-
         db1.close().await.unwrap();
         db2.close().await.unwrap();
     }
 
-    // Reopen bereinigt den verwaisten Intent ohne Phantom-Dokumente.
+    // Reopen ohne Phantom-Dokumente.
     let db1_reopen = open(tmp1.path()).await.unwrap();
     let col = db1_reopen.collection("default").await.unwrap();
     assert_eq!(col.len().await, 0);
-    let val = db1_reopen
-        .inner_storage()
-        .get(b"__tx_intent:9001")
-        .await
-        .unwrap();
-    if let Some(bytes) = val {
-        let s = String::from_utf8_lossy(&bytes);
-        assert!(
-            s.contains("Aborted"),
-            "orphan pending intent must reconcile to Aborted, got {s}"
-        );
-    }
     db1_reopen.close().await.unwrap();
+}
+
+/// Ein-Commit-Modell (SPEC §6.9, `D-82`, `D-92`, ST-28/ST-31): Intent-Marker gibt es nicht mehr.
+/// Ein Altbestand mit `__tx_intent`-Schlüssel wird beim Öffnen fail-closed mit
+/// `UnsupportedStoreVersion` abgelehnt, nie still bereinigt oder als Daten gelesen.
+#[tokio::test]
+async fn d7_legacy_pending_intent_rejected_on_reopen() {
+    let tmp = TempDir::new().unwrap();
+    {
+        let db = open(tmp.path()).await.unwrap();
+        let tx = TxId::new(9_001);
+        let pending = br#"{"Pending":{"doc_ids":[9001],"has_text":true,"has_graph":false,"stages_completed":0}}"#;
+        db.inner_storage()
+            .put(tx, b"__tx_intent:9001", pending)
+            .await
+            .unwrap();
+        db.inner_storage().commit(tx).await.unwrap();
+        db.close().await.unwrap();
+    }
+
+    match open(tmp.path()).await {
+        Err(contextra_types::ContextraError::UnsupportedStoreVersion { found }) => {
+            assert!(found.contains("__tx_intent"), "unerwarteter Grund: {found}");
+        }
+        Err(other) => panic!("erwartet UnsupportedStoreVersion, erhalten {other:?}"),
+        Ok(_) => panic!("Altbestand mit Intent-Schlüssel darf nicht geöffnet werden"),
+    }
 }
 
 /// `T-RMW-1` (`D-97`, Rev. 11 `V0`):
