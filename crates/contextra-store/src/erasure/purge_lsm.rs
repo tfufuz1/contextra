@@ -212,6 +212,8 @@ pub(crate) async fn erase_compact_tick(
         // Deterministische Sortierung nach Dateipfad (bzw. .uuid-Name) für Cursor-Wiederaufnahme (§7.3.2).
         candidates.sort_by(|a, b| a.file_path().cmp(b.file_path()));
 
+        // Ungültiger Cursor: Purge beginnt von vorn; das ist idempotent und damit sicher.
+        #[expect(clippy::disallowed_methods, reason = "D-93/none-is-meaning: kein lesbarer Cursor heißt Neustart des idempotenten Purge")]
         let resume_after = cx
             .cursor
             .as_ref()
@@ -538,6 +540,7 @@ async fn erase_wal_cut_inner(
         manifest_entries.push(ManifestEntry::FusedFlush {
             applied_seq: barrier.cut_seq,
             sst_files,
+            artifacts: Default::default(),
         });
 
         {

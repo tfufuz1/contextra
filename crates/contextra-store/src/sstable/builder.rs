@@ -380,7 +380,7 @@ impl SstableBuilder {
         }
         if key.is_empty() {
             return Err(ContextraError::InvalidInput(
-                "SSTable key cannot be empty".to_string(),
+                "SSTable key cannot be empty".to_string().into(),
             ));
         }
         if key.len() > 65535 || value.len() > crate::lsm::MAX_VALUE_SIZE {
@@ -388,25 +388,28 @@ impl SstableBuilder {
                 "Key ({} bytes) exceeds 65535 limit or value ({} bytes) exceeds MAX_VALUE_SIZE limit",
                 key.len(),
                 value.len()
-            )));
+            ).into()));
         }
 
         let raw_seq = seq_no & !contextra_types::TOMBSTONE_BIT;
 
         if let Some(prev_k) = &self.last_key {
             if key < prev_k.as_ref() {
-                return Err(ContextraError::InvalidInput(format!(
-                    "Keys added to SSTable out of order: previous '{:?}', current '{:?}'",
-                    prev_k.as_ref(),
-                    key
-                )));
+                return Err(ContextraError::InvalidInput(
+                    format!(
+                        "Keys added to SSTable out of order: previous '{:?}', current '{:?}'",
+                        prev_k.as_ref(),
+                        key
+                    )
+                    .into(),
+                ));
             } else if key == prev_k.as_ref() {
                 if let Some(prev_s) = self.prev_key_last_seq {
                     if raw_seq >= prev_s {
                         return Err(ContextraError::InvalidInput(format!(
                             "Duplicate key versions must be added in strictly descending sequence order: previous seq {}, current seq {}",
                             prev_s, raw_seq
-                        )));
+                        ).into()));
                     }
                 }
             }
@@ -419,11 +422,14 @@ impl SstableBuilder {
         if !self.block_builder.add(key, value, seq_no, tx_id) {
             self.flush_block().await?;
             if !self.block_builder.add(key, value, seq_no, tx_id) {
-                return Err(ContextraError::Storage(format!(
+                return Err(ContextraError::Storage(
+                    format!(
                     "Key-value entry too large for SSTable block (key: {} bytes, val: {} bytes)",
                     key.len(),
                     value.len()
-                )));
+                )
+                    .into(),
+                ));
             }
         }
 
@@ -482,10 +488,19 @@ impl SstableBuilder {
         Ok(())
     }
 
+    /// Entfernt die Temp-Datei nach einem Fehlschlag; der Primärfehler hat Vorrang.
+    fn discard_tmp(&self) {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "D-93/none-is-meaning: Aufräumen nach Fehlschlag; Recovery löscht verwaiste .tmp beim nächsten Öffnen"
+        )]
+        let _ = self.vfs.remove_file(&self.tmp_path);
+    }
+
     /// Finalizes the SSTable and returns metadata.
     pub async fn finish(mut self) -> Result<SstableMetadata> {
         if self.poisoned {
-            let _ = self.vfs.remove_file(&self.tmp_path);
+            self.discard_tmp();
             return Err(ContextraError::Storage(
                 "Cannot finish poisoned SstableBuilder (INV-FSYNC-1)".into(),
             ));
@@ -493,7 +508,7 @@ impl SstableBuilder {
 
         if let Err(e) = self.flush_block().await {
             self.poisoned = true;
-            let _ = self.vfs.remove_file(&self.tmp_path);
+            self.discard_tmp();
             return Err(e);
         }
 
@@ -520,7 +535,7 @@ impl SstableBuilder {
 
         if let Err(e) = self.write_to_file(&index_to_write, self.offset) {
             self.poisoned = true;
-            let _ = self.vfs.remove_file(&self.tmp_path);
+            self.discard_tmp();
             return Err(e);
         }
         let index_write_len = u64::try_from(index_to_write.len())
@@ -540,7 +555,7 @@ impl SstableBuilder {
 
         if let Err(e) = self.write_to_file(&bloom_to_write, self.offset) {
             self.poisoned = true;
-            let _ = self.vfs.remove_file(&self.tmp_path);
+            self.discard_tmp();
             return Err(e);
         }
         let bloom_write_len = u64::try_from(bloom_to_write.len())
@@ -571,7 +586,7 @@ impl SstableBuilder {
 
         if let Err(e) = self.write_to_file(&trailer, self.offset) {
             self.poisoned = true;
-            let _ = self.vfs.remove_file(&self.tmp_path);
+            self.discard_tmp();
             return Err(e);
         }
         self.offset += if self.format_version >= 5 {
@@ -586,7 +601,7 @@ impl SstableBuilder {
         })?;
         if let Err(e) = file.sync_all() {
             self.poisoned = true;
-            let _ = self.vfs.remove_file(&self.tmp_path);
+            self.discard_tmp();
             return Err(ContextraError::Io(e));
         }
 
@@ -594,7 +609,7 @@ impl SstableBuilder {
             Ok(s) => s,
             Err(e) => {
                 self.poisoned = true;
-                let _ = self.vfs.remove_file(&self.tmp_path);
+                self.discard_tmp();
                 return Err(ContextraError::Io(e));
             }
         };
@@ -605,7 +620,7 @@ impl SstableBuilder {
         // 2. Atomic rename from tmp_path to path
         if let Err(e) = self.vfs.rename(&self.tmp_path, &self.path) {
             self.poisoned = true;
-            let _ = self.vfs.remove_file(&self.tmp_path);
+            self.discard_tmp();
             return Err(e);
         }
 
@@ -641,7 +656,7 @@ impl SstableBuilder {
 impl Drop for SstableBuilder {
     fn drop(&mut self) {
         if !self.finished {
-            let _ = self.vfs.remove_file(&self.tmp_path);
+            self.discard_tmp();
         }
     }
 }

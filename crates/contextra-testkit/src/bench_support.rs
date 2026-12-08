@@ -29,6 +29,10 @@ pub fn require_real_fsync() -> io::Result<()> {
     let probe_path = path.join(format!(".contextra_fsync_probe_{}", std::process::id()));
     let result = measure_fsync(&probe_path);
     if result.is_err() {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "D-93/none-is-meaning: Aufräumen nach fehlgeschlagener Messung; der Messfehler hat Vorrang"
+        )]
         let _ = fs::remove_file(&probe_path);
     }
     let median_us = result?;
@@ -57,6 +61,10 @@ fn probe_directory() -> io::Result<PathBuf> {
     Ok(path)
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "D-93/best-effort-telemetry: Dateisystemtyp ist nur Messkontext; fehlt findmnt, bleibt er leer"
+)]
 fn filesystem_type(path: &Path) -> Option<String> {
     let output = std::process::Command::new("findmnt")
         .args(["-n", "-o", "FSTYPE", "-T"])

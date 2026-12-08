@@ -364,8 +364,8 @@ mod tests {
         // Test search_filtered default error
         let res = index.search_filtered(&[1.0], 1, Some(&|_| true)).await;
         match res {
-            Err(crate::error::ContextraError::CapabilityUnsupported { capability, .. }) => {
-                assert_eq!(capability, "vector_filtered_search");
+            Err(crate::error::ContextraError::CapabilityUnsupported(d)) => {
+                assert_eq!(d.capability, "vector_filtered_search");
             }
             _ => panic!("Expected CapabilityUnsupported for search_filtered"),
         }
@@ -373,9 +373,13 @@ mod tests {
         // Test search_at default error
         let res2 = index.search_at(&[1.0], 1, 42).await;
         match res2 {
-            Err(crate::error::ContextraError::CapabilityUnsupported { capability, reason }) => {
-                assert_eq!(capability, "snapshot_read_at");
-                assert!(reason.contains("ADR-024"), "Unexpected reason: {reason}");
+            Err(crate::error::ContextraError::CapabilityUnsupported(d)) => {
+                assert_eq!(d.capability, "snapshot_read_at");
+                assert!(
+                    d.reason.contains("ADR-024"),
+                    "Unexpected reason: {}",
+                    d.reason
+                );
             }
             _ => panic!("Expected CapabilityUnsupported with ADR-024 for search_at"),
         }

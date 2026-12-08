@@ -235,7 +235,7 @@ impl SystemPressureMonitor {
                         last_level = pressure.pressure_level;
                     }
 
-                    let _ = self.pressure_tx.send(pressure);
+                    self.pressure_tx.send_replace(pressure);
                 }
             }
         }

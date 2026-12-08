@@ -26,9 +26,9 @@ impl SstName {
             .and_then(|name| name.to_str())
             .ok_or_else(|| ContextraError::Serialization("SST name is not valid UTF-8".into()))?;
         if !name.ends_with(".sst") || name.contains('/') || name.contains('\\') {
-            return Err(ContextraError::Serialization(format!(
-                "Invalid SST name: {name}"
-            )));
+            return Err(ContextraError::Serialization(
+                format!("Invalid SST name: {name}").into(),
+            ));
         }
         Ok(Self(name.to_owned()))
     }
@@ -49,13 +49,16 @@ impl Borrow<Path> for SstName {
 }
 
 fn checked_u32_len(len: usize, field: &str) -> Result<u32> {
-    u32::try_from(len)
-        .map_err(|_| ContextraError::Serialization(format!("Manifest {field} exceeds u32 length")))
+    u32::try_from(len).map_err(|_| {
+        ContextraError::Serialization(format!("Manifest {field} exceeds u32 length").into())
+    })
 }
 
 fn u32_len_to_usize(len: u32, field: &str) -> Result<usize> {
     usize::try_from(len).map_err(|_| {
-        ContextraError::Serialization(format!("Manifest {field} is not representable as usize"))
+        ContextraError::Serialization(
+            (format!("Manifest {field} is not representable as usize")).into(),
+        )
     })
 }
 
@@ -65,9 +68,9 @@ fn encode_name(path: &Path, out: &mut Vec<u8>) -> Result<()> {
         .and_then(|name| name.to_str())
         .ok_or_else(|| ContextraError::Serialization("SST name is not valid UTF-8".into()))?;
     if !name.ends_with(".sst") || name.contains('/') || name.contains('\\') {
-        return Err(ContextraError::Serialization(format!(
-            "Invalid SST name: {name}"
-        )));
+        return Err(ContextraError::Serialization(
+            format!("Invalid SST name: {name}").into(),
+        ));
     }
     let bytes = name.as_bytes();
     let len = u16::try_from(bytes.len())
@@ -75,6 +78,67 @@ fn encode_name(path: &Path, out: &mut Vec<u8>) -> Result<()> {
     out.extend_from_slice(&len.to_le_bytes());
     out.extend_from_slice(bytes);
     Ok(())
+}
+
+fn encode_str_opt(opt: &Option<String>, out: &mut Vec<u8>) -> Result<()> {
+    match opt {
+        None => out.push(0),
+        Some(s) => {
+            out.push(1);
+            let b = s.as_bytes();
+            let len = u16::try_from(b.len())
+                .map_err(|_| ContextraError::Serialization("artifact name exceeds u16".into()))?;
+            out.extend_from_slice(&len.to_le_bytes());
+            out.extend_from_slice(b);
+        }
+    }
+    Ok(())
+}
+
+fn encode_str_vec(items: &[String], out: &mut Vec<u8>) -> Result<()> {
+    out.extend_from_slice(&checked_u32_len(items.len(), "artifact vec")?.to_le_bytes());
+    for s in items {
+        let b = s.as_bytes();
+        let len = u16::try_from(b.len())
+            .map_err(|_| ContextraError::Serialization("artifact name exceeds u16".into()))?;
+        out.extend_from_slice(&len.to_le_bytes());
+        out.extend_from_slice(b);
+    }
+    Ok(())
+}
+
+fn decode_str_opt(data: &[u8], pos: &mut usize) -> Result<Option<String>> {
+    let flag = *take(data, pos, 1)?
+        .first()
+        .ok_or_else(|| ContextraError::Serialization("truncated option flag in manifest".into()))?;
+    if flag == 0 {
+        return Ok(None);
+    }
+    let len = usize::from(take_u16(data, pos)?);
+    let raw = take(data, pos, len)?;
+    let s = std::str::from_utf8(raw)
+        .map_err(|_| ContextraError::Serialization("invalid utf-8 in manifest artifact".into()))?;
+    Ok(Some(s.to_owned()))
+}
+
+fn decode_str_vec(data: &[u8], pos: &mut usize) -> Result<Vec<String>> {
+    let count = usize::try_from(take_u32(data, pos)?)
+        .map_err(|_| ContextraError::Serialization("artifact vec count overflow".into()))?;
+    if count > data.len().saturating_sub(*pos) / 2 {
+        return Err(ContextraError::Serialization(
+            "artifact vec count exceeds remaining frame".into(),
+        ));
+    }
+    let mut out = Vec::with_capacity(count);
+    for _ in 0..count {
+        let len = usize::from(take_u16(data, pos)?);
+        let raw = take(data, pos, len)?;
+        let s = std::str::from_utf8(raw).map_err(|_| {
+            ContextraError::Serialization("invalid utf-8 in manifest artifact".into())
+        })?;
+        out.push(s.to_owned());
+    }
+    Ok(out)
 }
 
 fn encode_v2_entry(entry: &ManifestEntry, out: &mut Vec<u8>) -> Result<()> {
@@ -123,6 +187,7 @@ fn encode_v2_entry(entry: &ManifestEntry, out: &mut Vec<u8>) -> Result<()> {
         ManifestEntry::FusedFlush {
             applied_seq,
             sst_files,
+            artifacts,
         } => {
             out.push(8);
             out.extend_from_slice(&applied_seq.as_u64().to_le_bytes());
@@ -131,6 +196,19 @@ fn encode_v2_entry(entry: &ManifestEntry, out: &mut Vec<u8>) -> Result<()> {
             );
             for path in sst_files {
                 encode_name(path, out)?;
+            }
+            encode_str_opt(&artifacts.time_index_file, out)?;
+            encode_str_opt(&artifacts.actor_state_file, out)?;
+            encode_str_opt(&artifacts.vis_table_file, out)?;
+            encode_str_vec(&artifacts.vector_segments, out)?;
+            encode_str_vec(&artifacts.text_segments, out)?;
+            match &artifacts.hnsw_snapshot {
+                None => out.push(0),
+                Some((covered, name)) => {
+                    out.push(1);
+                    out.extend_from_slice(&covered.to_le_bytes());
+                    encode_str_opt(&Some(name.clone()), out)?;
+                }
             }
         }
     }
@@ -234,12 +312,12 @@ fn take_name(data: &[u8], pos: &mut usize) -> Result<std::path::PathBuf> {
     let len = usize::from(take_u16(data, pos)?);
     let bytes = take(data, pos, len)?;
     let name = std::str::from_utf8(bytes).map_err(|error| {
-        ContextraError::Serialization(format!("Invalid SST name UTF-8: {error}"))
+        ContextraError::Serialization(format!("Invalid SST name UTF-8: {error}").into())
     })?;
     if !name.ends_with(".sst") || name.contains('/') || name.contains('\\') {
-        return Err(ContextraError::Serialization(format!(
-            "Invalid SST name: {name}"
-        )));
+        return Err(ContextraError::Serialization(
+            format!("Invalid SST name: {name}").into(),
+        ));
     }
     Ok(std::path::PathBuf::from(name))
 }
@@ -318,14 +396,44 @@ fn decode_v2_entry(data: &[u8], pos: &mut usize) -> Result<ManifestEntry> {
             for _ in 0..count {
                 sst_files.push(take_name(data, pos)?);
             }
+            let artifacts = if *pos < data.len() {
+                let time_index_file = decode_str_opt(data, pos)?;
+                let actor_state_file = decode_str_opt(data, pos)?;
+                let vis_table_file = decode_str_opt(data, pos)?;
+                let vector_segments = decode_str_vec(data, pos)?;
+                let text_segments = decode_str_vec(data, pos)?;
+                let has_hnsw = *take(data, pos, 1)?.first().ok_or_else(|| {
+                    ContextraError::Serialization("truncated hnsw flag in manifest".into())
+                })?;
+                let hnsw_snapshot = if has_hnsw == 0 {
+                    None
+                } else {
+                    let covered = take_u32(data, pos)?;
+                    let name = decode_str_opt(data, pos)?.ok_or_else(|| {
+                        ContextraError::Serialization("missing hnsw snapshot name".into())
+                    })?;
+                    Some((covered, name))
+                };
+                FusedFlushArtifacts {
+                    time_index_file,
+                    actor_state_file,
+                    vis_table_file,
+                    vector_segments,
+                    text_segments,
+                    hnsw_snapshot,
+                }
+            } else {
+                FusedFlushArtifacts::default()
+            };
             Ok(ManifestEntry::FusedFlush {
                 applied_seq,
                 sst_files,
+                artifacts,
             })
         }
-        _ => Err(ContextraError::Serialization(format!(
-            "Unknown v2 manifest entry tag {tag}"
-        ))),
+        _ => Err(ContextraError::Serialization(
+            format!("Unknown v2 manifest entry tag {tag}").into(),
+        )),
     }
 }
 
@@ -427,9 +535,9 @@ pub(crate) fn decode_v2_frame(raw: &[u8]) -> Result<Vec<ManifestEntry>> {
             }
         }
         _ => {
-            return Err(ContextraError::Serialization(format!(
-                "Unknown v2 manifest frame tag {tag}"
-            )))
+            return Err(ContextraError::Serialization(
+                format!("Unknown v2 manifest frame tag {tag}").into(),
+            ))
         }
     }
     if pos != payload.len() {
@@ -438,6 +546,23 @@ pub(crate) fn decode_v2_frame(raw: &[u8]) -> Result<Vec<ManifestEntry>> {
         ));
     }
     Ok(entries)
+}
+
+/// Neben-Artefakte eines verschmolzenen V4-Flushes im selben Manifest-Eintrag (`D-69`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FusedFlushArtifacts {
+    /// Persistierter `TimeIndex` (`time_index-<seq>.bin`).
+    pub time_index_file: Option<String>,
+    /// Persistierter Aktor-Zustand (`actor_state-<seq>.bin`).
+    pub actor_state_file: Option<String>,
+    /// Persistierte Sichtbarkeitstabelle (`vis_table-<seq>.bin`).
+    pub vis_table_file: Option<String>,
+    /// Persistierte Vektor-Segment-Teildateien (`<= max_rewrite_file_bytes`).
+    pub vector_segments: Vec<String>,
+    /// Persistierte Text-Segment-Teildateien (`<= max_rewrite_file_bytes`).
+    pub text_segments: Vec<String>,
+    /// Optionaler HNSW-Snapshot `(covered_slots, filename)`.
+    pub hnsw_snapshot: Option<(u32, String)>,
 }
 
 /// An entry in the SSTable manifest log.
@@ -465,6 +590,7 @@ pub enum ManifestEntry {
     FusedFlush {
         applied_seq: contextra_types::CommitSeq,
         sst_files: Vec<PathBuf>,
+        artifacts: FusedFlushArtifacts,
     },
 }
 
@@ -539,10 +665,13 @@ impl ManifestEntry {
         })?;
         let total_payload_size = checked_u32_len(entry_len, "entry")?;
         if total_payload_size > MAX_MANIFEST_ENTRY_SIZE {
-            return Err(ContextraError::Serialization(format!(
-                "Manifest entry exceeds max size: {} bytes",
-                total_payload_size
-            )));
+            return Err(ContextraError::Serialization(
+                format!(
+                    "Manifest entry exceeds max size: {} bytes",
+                    total_payload_size
+                )
+                .into(),
+            ));
         }
 
         let crc = crc32fast::hash(&payload);
@@ -586,10 +715,13 @@ impl ManifestEntry {
         let computed_crc = crc32fast::hash(payload);
 
         if stored_crc != computed_crc {
-            return Err(ContextraError::Serialization(format!(
-                "CRC mismatch: stored={:#010x}, computed={:#010x}",
-                stored_crc, computed_crc
-            )));
+            return Err(ContextraError::Serialization(
+                format!(
+                    "CRC mismatch: stored={:#010x}, computed={:#010x}",
+                    stored_crc, computed_crc
+                )
+                .into(),
+            ));
         }
 
         let op_tag = *payload
@@ -631,13 +763,13 @@ impl ManifestEntry {
                         "Add payload length mismatch or trailing unparsed bytes: expected {}, got {}",
                         expected_len,
                         remaining.len()
-                    )));
+                    ).into()));
                 }
                 let path_bytes = remaining.get(12..expected_len).ok_or_else(|| {
                     ContextraError::Serialization("Add path bytes missing".into())
                 })?;
                 let path_str = std::str::from_utf8(path_bytes).map_err(|e| {
-                    ContextraError::Serialization(format!("Invalid path UTF-8: {}", e))
+                    ContextraError::Serialization(format!("Invalid path UTF-8: {}", e).into())
                 })?;
                 Ok(ManifestEntry::Add {
                     path: PathBuf::from(path_str),
@@ -668,13 +800,13 @@ impl ManifestEntry {
                         "Remove payload length mismatch or trailing unparsed bytes: expected {}, got {}",
                         expected_len,
                         remaining.len()
-                    )));
+                    ).into()));
                 }
                 let path_bytes = remaining.get(4..expected_len).ok_or_else(|| {
                     ContextraError::Serialization("Remove path bytes missing".into())
                 })?;
                 let path_str = std::str::from_utf8(path_bytes).map_err(|e| {
-                    ContextraError::Serialization(format!("Invalid path UTF-8: {}", e))
+                    ContextraError::Serialization(format!("Invalid path UTF-8: {}", e).into())
                 })?;
                 Ok(ManifestEntry::Remove {
                     path: PathBuf::from(path_str),
@@ -683,10 +815,13 @@ impl ManifestEntry {
             2 => {
                 // RollbackComplete
                 if remaining.len() != 8 {
-                    return Err(ContextraError::Serialization(format!(
-                        "RollbackComplete payload length mismatch: expected 8, got {}",
-                        remaining.len()
-                    )));
+                    return Err(ContextraError::Serialization(
+                        format!(
+                            "RollbackComplete payload length mismatch: expected 8, got {}",
+                            remaining.len()
+                        )
+                        .into(),
+                    ));
                 }
                 let target_tx_bytes = remaining.get(0..8).ok_or_else(|| {
                     ContextraError::Serialization("target_tx bytes missing".into())
@@ -736,7 +871,7 @@ impl ManifestEntry {
                     ContextraError::Serialization("added_path bytes missing".into())
                 })?;
                 let added_str = std::str::from_utf8(added_path_bytes).map_err(|e| {
-                    ContextraError::Serialization(format!("Invalid added path UTF-8: {}", e))
+                    ContextraError::Serialization(format!("Invalid added path UTF-8: {}", e).into())
                 })?;
                 let added = PathBuf::from(added_str);
                 offset = added_path_end;
@@ -762,10 +897,13 @@ impl ManifestEntry {
 
                 let max_possible_removed = remaining.get(offset..).map_or(0, |r| r.len() / 4);
                 if removed_count > max_possible_removed {
-                    return Err(ContextraError::Serialization(format!(
-                        "Invalid removed_count {} exceeds remaining buffer capacity {}",
-                        removed_count, max_possible_removed
-                    )));
+                    return Err(ContextraError::Serialization(
+                        format!(
+                            "Invalid removed_count {} exceeds remaining buffer capacity {}",
+                            removed_count, max_possible_removed
+                        )
+                        .into(),
+                    ));
                 }
 
                 let mut removed = Vec::with_capacity(removed_count);
@@ -802,18 +940,23 @@ impl ManifestEntry {
                         ContextraError::Serialization("r_path bytes missing".into())
                     })?;
                     let r_str = std::str::from_utf8(r_bytes).map_err(|e| {
-                        ContextraError::Serialization(format!("Invalid removed path UTF-8: {}", e))
+                        ContextraError::Serialization(
+                            format!("Invalid removed path UTF-8: {}", e).into(),
+                        )
                     })?;
                     removed.push(PathBuf::from(r_str));
                     offset = r_end;
                 }
 
                 if offset != remaining.len() {
-                    return Err(ContextraError::Serialization(format!(
-                        "Replace payload trailing unparsed bytes: consumed {}, total {}",
-                        offset,
-                        remaining.len()
-                    )));
+                    return Err(ContextraError::Serialization(
+                        format!(
+                            "Replace payload trailing unparsed bytes: consumed {}, total {}",
+                            offset,
+                            remaining.len()
+                        )
+                        .into(),
+                    ));
                 }
 
                 Ok(ManifestEntry::Replace {
@@ -825,10 +968,13 @@ impl ManifestEntry {
             4 => {
                 // WalCheckpoint
                 if remaining.len() != 32 {
-                    return Err(ContextraError::Serialization(format!(
-                        "WalCheckpoint payload length mismatch: expected 32, got {}",
-                        remaining.len()
-                    )));
+                    return Err(ContextraError::Serialization(
+                        format!(
+                            "WalCheckpoint payload length mismatch: expected 32, got {}",
+                            remaining.len()
+                        )
+                        .into(),
+                    ));
                 }
                 let hmac_bytes = remaining.get(0..32).ok_or_else(|| {
                     ContextraError::Serialization("WalCheckpoint hmac bytes missing".into())
@@ -838,10 +984,9 @@ impl ManifestEntry {
                     .map_err(|_| ContextraError::Serialization("Invalid hmac format".into()))?;
                 Ok(ManifestEntry::WalCheckpoint { hmac })
             }
-            _ => Err(ContextraError::Serialization(format!(
-                "Unknown Manifest op tag: {}",
-                op_tag
-            ))),
+            _ => Err(ContextraError::Serialization(
+                format!("Unknown Manifest op tag: {}", op_tag).into(),
+            )),
         }
     }
 }

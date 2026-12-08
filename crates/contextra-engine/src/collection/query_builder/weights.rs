@@ -31,6 +31,10 @@ impl SignalWeights {
 }
 
 impl From<SignalWeights> for FusionWeights {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "D-93/none-is-meaning: unparsbarer optionaler Wert gilt als nicht gesetzt"
+    )]
     fn from(w: SignalWeights) -> Self {
         FusionWeights::new(w.vector, w.text, w.graph).unwrap_or_default()
     }

@@ -44,6 +44,10 @@ pub(crate) fn encode_layer(layer: &WitnessLayer, out: &mut Vec<u8>) -> Result<()
         WitnessLayer::WalAllSegments => out.push(4),
         WitnessLayer::CsrGraph => out.push(5),
         WitnessLayer::EmbeddingCache => out.push(7),
+        WitnessLayer::TextSegments => out.push(8),
+        WitnessLayer::VectorSegments => out.push(9),
+        WitnessLayer::Checkpoints => out.push(10),
+        WitnessLayer::Quarantine => out.push(11),
         WitnessLayer::Custom(s) => {
             let b = s.as_bytes();
             if b.len() > 64 {
@@ -75,6 +79,10 @@ pub(crate) fn decode_layer(r: &mut ByteReader<'_>) -> Result<WitnessLayer, Erasu
         5 => Ok(WitnessLayer::CsrGraph),
         // 6: reserviert (ehem. KvCacheSegments, entfernt). Nicht wiederverwenden.
         7 => Ok(WitnessLayer::EmbeddingCache),
+        8 => Ok(WitnessLayer::TextSegments),
+        9 => Ok(WitnessLayer::VectorSegments),
+        10 => Ok(WitnessLayer::Checkpoints),
+        11 => Ok(WitnessLayer::Quarantine),
         0xFF => {
             let len = r.read_u8()? as usize;
             if len > 64 {
@@ -99,6 +107,10 @@ pub(crate) fn layer_sort_key(layer: &WitnessLayer) -> (u8, &str) {
         WitnessLayer::WalAllSegments => (4, ""),
         WitnessLayer::CsrGraph => (5, ""),
         WitnessLayer::EmbeddingCache => (7, ""),
+        WitnessLayer::TextSegments => (8, ""),
+        WitnessLayer::VectorSegments => (9, ""),
+        WitnessLayer::Checkpoints => (10, ""),
+        WitnessLayer::Quarantine => (11, ""),
         WitnessLayer::Custom(s) => (0xFF, s.as_str()),
     }
 }
@@ -1151,7 +1163,7 @@ impl Journal {
         let magic_ok = bytes.get(..8) == Some(JOURNAL_MAGIC.as_slice());
         let ver_ok = bytes
             .get(8..10)
-            .and_then(|s| <[u8; 2]>::try_from(s).ok())
+            .and_then(|s| s.first_chunk::<2>().copied())
             .map(u16::from_le_bytes)
             == Some(JOURNAL_VERSION);
         if !magic_ok || !ver_ok {

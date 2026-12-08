@@ -9,6 +9,7 @@
 //! 3. **Mehrstufige Traversierung:** `traverse` findet Knoten über mehrere Hops hinweg (z. B. 2 Hops).
 //! 4. **Selbstkanten (Self-Loops):** Kanten von einem Knoten auf sich selbst führen nicht zu Endlosschleifen.
 
+use super::failure::setup_step;
 use super::failure::{ConformanceFailure, ConformanceResult};
 use contextra_ports::GraphIndex;
 use contextra_types::{Edge, Entity, EntityId, TxId};
@@ -41,8 +42,8 @@ where
         let tx = TxId::new(1);
         let e1 = Entity::new(EntityId::new(1), "NodeA", "Concept");
         let e2 = Entity::new(EntityId::new(2), "NodeB", "Concept");
-        let _ = graph.add_entity(tx, e1).await;
-        let _ = graph.add_entity(tx, e2).await;
+        setup_step(suite, graph.add_entity(tx, e1).await)?;
+        setup_step(suite, graph.add_entity(tx, e2).await)?;
         if let Err(e) = graph
             .add_edge(
                 tx,
@@ -56,7 +57,7 @@ where
                 format!("add_edge failed: {e:?}"),
             ));
         }
-        let _ = graph.commit(tx).await;
+        setup_step(suite, graph.commit(tx).await)?;
 
         let nbs = match graph.neighbors(EntityId::new(1)).await {
             Ok(n) => n,
@@ -81,10 +82,13 @@ where
     {
         let graph = factory().await;
         let tx1 = TxId::new(10);
-        let _ = graph
-            .add_edge(tx1, Edge::new(EntityId::new(10), EntityId::new(20), "rel"))
-            .await;
-        let _ = graph.commit(tx1).await;
+        setup_step(
+            suite,
+            graph
+                .add_edge(tx1, Edge::new(EntityId::new(10), EntityId::new(20), "rel"))
+                .await,
+        )?;
+        setup_step(suite, graph.commit(tx1).await)?;
 
         let tx2 = TxId::new(11);
         if let Err(e) = graph
@@ -97,7 +101,7 @@ where
                 format!("remove_edge failed: {e:?}"),
             ));
         }
-        let _ = graph.commit(tx2).await;
+        setup_step(suite, graph.commit(tx2).await)?;
 
         let nbs = match graph.neighbors(EntityId::new(10)).await {
             Ok(n) => n,
@@ -122,19 +126,25 @@ where
     {
         let graph = factory().await;
         let tx = TxId::new(20);
-        let _ = graph
-            .add_edge(
-                tx,
-                Edge::new(EntityId::new(100), EntityId::new(101), "link"),
-            )
-            .await;
-        let _ = graph
-            .add_edge(
-                tx,
-                Edge::new(EntityId::new(101), EntityId::new(102), "link"),
-            )
-            .await;
-        let _ = graph.commit(tx).await;
+        setup_step(
+            suite,
+            graph
+                .add_edge(
+                    tx,
+                    Edge::new(EntityId::new(100), EntityId::new(101), "link"),
+                )
+                .await,
+        )?;
+        setup_step(
+            suite,
+            graph
+                .add_edge(
+                    tx,
+                    Edge::new(EntityId::new(101), EntityId::new(102), "link"),
+                )
+                .await,
+        )?;
+        setup_step(suite, graph.commit(tx).await)?;
 
         let trav = match graph.traverse(EntityId::new(100), 2).await {
             Ok(t) => t,
@@ -161,8 +171,8 @@ where
         let graph = factory().await;
         let tx = TxId::new(30);
         let loop_edge = Edge::new(EntityId::new(50), EntityId::new(50), "self_loop");
-        let _ = graph.add_edge(tx, loop_edge).await;
-        let _ = graph.commit(tx).await;
+        setup_step(suite, graph.add_edge(tx, loop_edge).await)?;
+        setup_step(suite, graph.commit(tx).await)?;
 
         let nbs = match graph.neighbors(EntityId::new(50)).await {
             Ok(n) => n,

@@ -89,7 +89,7 @@ async fn test_scan_prefix_explicit_limit_smaller_than_count_returns_limit_exceed
     let res = col.scan_prefix("", Some(10)).await;
     assert!(matches!(
         res,
-        Err(contextra_types::ContextraError::LimitExceeded { limit: 10, .. })
+        Err(contextra_types::ContextraError::LimitExceeded(ref d)) if d.limit == 10
     ));
 
     let res_exact = col.scan_prefix("", Some(15)).await;
@@ -181,7 +181,7 @@ async fn test_scan_explicit_limit_smaller_than_count_returns_limit_exceeded() {
     let res = col.scan(Bound::Unbounded, Bound::Unbounded, Some(10)).await;
     assert!(matches!(
         res,
-        Err(contextra_types::ContextraError::LimitExceeded { limit: 10, .. })
+        Err(contextra_types::ContextraError::LimitExceeded(ref d)) if d.limit == 10
     ));
 
     let res_exact = col.scan(Bound::Unbounded, Bound::Unbounded, Some(15)).await;

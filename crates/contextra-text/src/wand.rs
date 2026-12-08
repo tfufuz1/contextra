@@ -356,8 +356,16 @@ pub async fn block_max_wand_search<S: StorageEngine>(
                         for (key, val_bytes) in raw_entries {
                             let suffix_bytes = key.get(prefix.len()..).unwrap_or(&[]);
                             if let Ok(suffix) = std::str::from_utf8(suffix_bytes) {
+                                #[expect(
+                                    clippy::disallowed_methods,
+                                    reason = "D-93/none-is-meaning: kein Dezimal-Suffix heißt fremder Schlüssel, der übersprungen wird"
+                                )]
                                 #[cfg(not(feature = "docid-128"))]
                                 let parsed_doc_id = suffix.parse::<u64>().ok();
+                                #[expect(
+                                    clippy::disallowed_methods,
+                                    reason = "D-93/none-is-meaning: kein Dezimal-Suffix heißt fremder Schlüssel, der übersprungen wird"
+                                )]
                                 #[cfg(feature = "docid-128")]
                                 let parsed_doc_id = suffix.parse::<u128>().ok();
 
@@ -426,8 +434,16 @@ pub async fn block_max_wand_search<S: StorageEngine>(
                 let Some(Ok(doc_id_str)) = suffix.get(..colon_pos).map(std::str::from_utf8) else {
                     continue;
                 };
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "D-93/none-is-meaning: kein Dezimal-Suffix heißt fremder Schlüssel, der übersprungen wird"
+                )]
                 #[cfg(not(feature = "docid-128"))]
                 let parsed_doc_id = doc_id_str.parse::<u64>().ok();
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "D-93/none-is-meaning: kein Dezimal-Suffix heißt fremder Schlüssel, der übersprungen wird"
+                )]
                 #[cfg(feature = "docid-128")]
                 let parsed_doc_id = doc_id_str.parse::<u128>().ok();
 

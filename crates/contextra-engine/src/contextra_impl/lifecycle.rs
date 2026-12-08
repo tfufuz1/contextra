@@ -52,7 +52,6 @@ impl Contextra {
             path: path.as_ref().to_path_buf(),
             encryption_passphrase: config.encryption_passphrase.clone(),
             max_ram_mb: config.max_ram_mb,
-            group_commit_window_micros: config.group_commit_window_micros,
             durability_mode: config.durability_mode,
             memtable_size_limit: config.memtable_size_limit,
             ..Default::default()
@@ -222,7 +221,9 @@ impl Contextra {
             Err(_) => {
                 tracing::error!("repair_on_open: Startup recovery timed out after 30 seconds");
                 Err(contextra_types::ContextraError::Storage(
-                    "repair_on_open: Startup recovery timed out after 30s".to_string(),
+                    "repair_on_open: Startup recovery timed out after 30s"
+                        .to_string()
+                        .into(),
                 ))
             }
         }
@@ -267,9 +268,18 @@ impl Contextra {
         for intent_key in pending_intents {
             let col_name = collection_name_from_key(&intent_key);
             let value_opt = self.storage.get(&intent_key).await?;
-            let intent_opt = value_opt.and_then(|val| {
-                serde_json::from_slice::<crate::transaction::CommitIntent>(&val).ok()
-            });
+            let intent_opt = match value_opt {
+                None => None,
+                Some(val) => {
+                    match serde_json::from_slice::<crate::transaction::CommitIntent>(&val) {
+                        Ok(i) => Some(i),
+                        Err(e) => {
+                            tracing::warn!("repair_on_open: Intent nicht dekodierbar: {e}");
+                            None
+                        }
+                    }
+                }
+            };
             intents_by_col
                 .entry(col_name)
                 .or_default()
@@ -289,12 +299,9 @@ impl Contextra {
 
                     let failed_intent =
                         crate::transaction::CommitIntent::Failed { reason: err_msg };
-                    let failed_bytes = serde_json::to_vec(&failed_intent).unwrap_or_default();
                     for (intent_key, _) in col_intents {
-                        if let Ok(tx) = self.allocate_tx() {
-                            let _ = self.storage.put(tx, &intent_key, &failed_bytes).await;
-                            let _ = self.storage.commit(tx).await;
-                        }
+                        self.write_intent_state_logged(&intent_key, &failed_intent)
+                            .await;
                     }
                     continue;
                 }
@@ -310,18 +317,12 @@ impl Contextra {
                 repair_errors.push(err_msg.clone());
 
                 let failed_intent = crate::transaction::CommitIntent::Failed { reason: err_msg };
-                let failed_bytes = serde_json::to_vec(&failed_intent).unwrap_or_default();
                 for (intent_key, _) in col_intents {
-                    if let Ok(tx) = self.allocate_tx() {
-                        let _ = self.storage.put(tx, &intent_key, &failed_bytes).await;
-                        let _ = self.storage.commit(tx).await;
-                    }
+                    self.write_intent_state_logged(&intent_key, &failed_intent)
+                        .await;
                 }
             } else {
                 total_repairs += 1;
-
-                let committed_intent = crate::transaction::CommitIntent::Committed;
-                let committed_bytes = serde_json::to_vec(&committed_intent).unwrap_or_default();
 
                 for (intent_key, intent_opt) in col_intents {
                     let mut should_abort = false;
@@ -333,7 +334,8 @@ impl Contextra {
                             let mut any_doc_exists = false;
                             for &doc_id in doc_ids.iter() {
                                 let doc_key = col.namespaced_key(&doc_id.inner().to_le_bytes(), 1);
-                                if col.storage.get(&doc_key).await.unwrap_or(None).is_some() {
+                                // Lesefehler propagieren: als „fehlt“ gewertet würde der Intent fälschlich verworfen.
+                                if col.storage.get(&doc_key).await?.is_some() {
                                     any_doc_exists = true;
                                     break;
                                 }
@@ -344,26 +346,13 @@ impl Contextra {
                         }
                     }
 
-                    let final_bytes = if should_abort {
-                        let abort_intent = crate::transaction::CommitIntent::Aborted;
-                        serde_json::to_vec(&abort_intent).unwrap_or_default()
+                    let final_intent = if should_abort {
+                        crate::transaction::CommitIntent::Aborted
                     } else {
-                        committed_bytes.clone()
+                        crate::transaction::CommitIntent::Committed
                     };
-
-                    if let Ok(tx) = self.allocate_tx() {
-                        if let Err(e) = self.storage.put(tx, &intent_key, &final_bytes).await {
-                            tracing::error!(
-                                "repair_on_open: failed to write final intent state: {}",
-                                e
-                            );
-                        } else if let Err(e) = self.storage.commit(tx).await {
-                            tracing::error!(
-                                "repair_on_open: failed to commit final intent state: {}",
-                                e
-                            );
-                        }
-                    }
+                    self.write_intent_state_logged(&intent_key, &final_intent)
+                        .await;
                 }
             }
         }
@@ -378,16 +367,42 @@ impl Contextra {
         );
 
         if !repair_errors.is_empty() {
-            return Err(contextra_types::ContextraError::Storage(format!(
-                "repair_on_open: {} Collection(s) konnten nach Crash nicht \
+            return Err(contextra_types::ContextraError::Storage(
+                format!(
+                    "repair_on_open: {} Collection(s) konnten nach Crash nicht \
                  wiederhergestellt werden: {}. \
                  Datenbankintegrität nicht garantiert — manuelle Intervention erforderlich.",
-                repair_errors.len(),
-                repair_errors.join(", ")
-            )));
+                    repair_errors.len(),
+                    repair_errors.join(", ")
+                )
+                .into(),
+            ));
         }
 
         Ok(())
+    }
+
+    /// Schreibt den Endzustand eines Commit-Intents in einer eigenen Transaktion.
+    /// Fehler werden geloggt, nicht propagiert: `repair_on_open` soll alle Collections
+    /// abarbeiten, ein offen gebliebener Intent wird beim nächsten Öffnen erneut repariert.
+    async fn write_intent_state_logged(
+        &self,
+        intent_key: &[u8],
+        intent: &crate::transaction::CommitIntent,
+    ) {
+        let res: Result<()> = async {
+            let bytes = serde_json::to_vec(intent).map_err(|e| {
+                contextra_types::ContextraError::Storage(format!("intent encode: {e}").into())
+            })?;
+            let tx = self.allocate_tx()?;
+            self.storage.put(tx, intent_key, &bytes).await?;
+            self.storage.commit(tx).await?;
+            Ok(())
+        }
+        .await;
+        if let Err(e) = res {
+            tracing::error!("repair_on_open: Intent-Zustand nicht geschrieben: {e}");
+        }
     }
 
     #[tracing::instrument(level = "trace", skip(self))]
@@ -571,7 +586,6 @@ mod consolidation_launcher_tests {
         let config = ContextraConfig {
             max_ram_mb: 512,
             durability_mode: DurabilityMode::MemoryOnly,
-            group_commit_window_micros: 100,
             memtable_size_limit: 32 * 1024 * 1024,
             ..Default::default()
         };

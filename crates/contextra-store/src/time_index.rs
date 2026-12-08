@@ -109,7 +109,7 @@ impl TimeIndex {
         }
         let count_bytes: [u8; 4] = data
             .get(1..5)
-            .and_then(|s| s.try_into().ok())
+            .and_then(|s| s.first_chunk().copied())
             .ok_or_else(|| ContextraError::Serialization("TimeIndex count missing".into()))?;
         let count = usize::try_from(u32::from_le_bytes(count_bytes))
             .map_err(|_| ContextraError::Serialization("TimeIndex count exceeds usize".into()))?;
@@ -121,23 +121,26 @@ impl TimeIndex {
             )
             .ok_or_else(|| ContextraError::Serialization("TimeIndex total size overflow".into()))?;
         if data.len() != expected {
-            return Err(ContextraError::Serialization(format!(
-                "TimeIndex length mismatch: expected {expected}, got {}",
-                data.len()
-            )));
+            return Err(ContextraError::Serialization(
+                format!(
+                    "TimeIndex length mismatch: expected {expected}, got {}",
+                    data.len()
+                )
+                .into(),
+            ));
         }
         let mut out = Vec::with_capacity(count);
         for chunk in data.get(5..).unwrap_or(&[]).chunks_exact(16) {
             let ts = u64::from_le_bytes(
                 chunk
                     .get(0..8)
-                    .and_then(|s| s.try_into().ok())
+                    .and_then(|s| s.first_chunk().copied())
                     .ok_or_else(|| ContextraError::Serialization("bad ts".into()))?,
             );
             let seq = u64::from_le_bytes(
                 chunk
                     .get(8..16)
-                    .and_then(|s| s.try_into().ok())
+                    .and_then(|s| s.first_chunk().copied())
                     .ok_or_else(|| ContextraError::Serialization("bad seq".into()))?,
             );
             out.push((ts, seq));

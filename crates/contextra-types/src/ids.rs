@@ -402,11 +402,14 @@ impl CollectionName {
     pub fn try_new(name: impl Into<String>) -> Result<Self> {
         let s = name.into();
         if s.is_empty() || s.len() > Self::MAX_LEN {
-            return Err(ContextraError::InvalidInput(format!(
-                "CollectionName length must be 1..={}: got {}",
-                Self::MAX_LEN,
-                s.len()
-            )));
+            return Err(ContextraError::InvalidInput(
+                format!(
+                    "CollectionName length must be 1..={}: got {}",
+                    Self::MAX_LEN,
+                    s.len()
+                )
+                .into_boxed_str(),
+            ));
         }
         if !s
             .bytes()

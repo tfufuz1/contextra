@@ -46,14 +46,17 @@ pub fn execute_boot_sequence(
     if dimension == 0 {
         return Err(ContextraError::InvalidInput(
             "Boot phase B0 (ConfigValidation) rejected: dimension must be greater than 0"
-                .to_string(),
+                .to_string()
+                .into(),
         ));
     }
 
     // Phase B1: Datenverzeichnis prüfen
     if path.as_os_str().is_empty() {
         return Err(ContextraError::InvalidInput(
-            "Boot phase B1 (StoragePath) rejected: storage path must not be empty".to_string(),
+            "Boot phase B1 (StoragePath) rejected: storage path must not be empty"
+                .to_string()
+                .into(),
         ));
     }
 
@@ -61,7 +64,8 @@ pub fn execute_boot_sequence(
     if empty_passphrase {
         return Err(ContextraError::InvalidInput(
             "Boot phase B2 (KeyProvider) rejected: encryption passphrase cannot be empty"
-                .to_string(),
+                .to_string()
+                .into(),
         ));
     }
 
@@ -70,7 +74,7 @@ pub fn execute_boot_sequence(
     if path.exists() && !path.is_dir() {
         return Err(ContextraError::InvalidInput(
             "Boot phase B3 (SidecarValidation) rejected: storage path exists but is not a directory"
-                .to_string(),
+                .to_string().into(),
         ));
     }
 
@@ -80,7 +84,8 @@ pub fn execute_boot_sequence(
         if !parent.as_os_str().is_empty() && parent.exists() && !parent.is_dir() {
             return Err(ContextraError::InvalidInput(
                 "Boot phase B4 (WalRecovery) rejected: storage parent path is not a directory"
-                    .to_string(),
+                    .to_string()
+                    .into(),
             ));
         }
     }
@@ -88,7 +93,9 @@ pub fn execute_boot_sequence(
     // Phase B5: Idempotente Intent-Vorbereitung (validiert Konsistenz der Konfiguration)
     if passphrase_configured && empty_passphrase {
         return Err(ContextraError::InvalidInput(
-            "Boot phase B5 (IntentApplication) rejected: invalid credentials".to_string(),
+            "Boot phase B5 (IntentApplication) rejected: invalid credentials"
+                .to_string()
+                .into(),
         ));
     }
 

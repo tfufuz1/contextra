@@ -189,7 +189,9 @@ impl HyperEdge {
     // ANCHOR[contextra-graph:SRC-HYPEREDGE-011]
     pub fn serialize(&self) -> Result<Vec<u8>> {
         bincode::serialize(self).map_err(|e| {
-            ContextraError::Internal(format!("Failed to serialize hyperedge {}: {e}", self.id))
+            ContextraError::Internal(
+                format!("Failed to serialize hyperedge {}: {e}", self.id).into(),
+            )
         })
     }
 
@@ -200,7 +202,7 @@ impl HyperEdge {
             return Ok(edge);
         }
         let legacy: LegacyHyperEdgeV1 = bincode::deserialize(bytes).map_err(|e| {
-            ContextraError::Internal(format!("Failed to deserialize hyperedge: {e}"))
+            ContextraError::Internal(format!("Failed to deserialize hyperedge: {e}").into())
         })?;
         Ok(Self {
             id: legacy.id,

@@ -298,73 +298,73 @@ fn test_all_error_variant_constructors_and_helpers() {
     let err_limit = ContextraError::limit_exceeded(100, "scan");
     assert!(matches!(
         err_limit,
-        ContextraError::LimitExceeded { limit: 100, ref context } if context == "scan"
+        ContextraError::LimitExceeded(ref d) if d.limit == 100 && d.context == "scan"
     ));
 
     let err_model = ContextraError::model_load("path.gguf", "bad header");
     assert!(matches!(
         err_model,
-        ContextraError::ModelLoad { ref path, ref reason } if path == "path.gguf" && reason == "bad header"
+        ContextraError::ModelLoad(ref d) if d.path == "path.gguf" && d.reason == "bad header"
     ));
 
     let err_snap = ContextraError::snapshot_unsupported_for_signal("PPR");
     assert!(matches!(
         err_snap,
-        ContextraError::SnapshotUnsupportedForSignal(ref s) if s == "PPR"
+        ContextraError::SnapshotUnsupportedForSignal(ref s) if &**s == "PPR"
     ));
 
     let err_orphan = ContextraError::orphaned_vector_reference("doc_1", "vec_1");
     assert!(matches!(
         err_orphan,
-        ContextraError::OrphanedVectorReference { ref doc_id, ref index_id } if doc_id == "doc_1" && index_id == "vec_1"
+        ContextraError::OrphanedVectorReference(ref d) if d.doc_id == "doc_1" && d.index_id == "vec_1"
     ));
 
     let err_cap = ContextraError::capability_unsupported("simd", "no_avx2");
     assert!(matches!(
         err_cap,
-        ContextraError::CapabilityUnsupported { ref capability, ref reason } if capability == "simd" && reason == "no_avx2"
+        ContextraError::CapabilityUnsupported(ref d) if d.capability == "simd" && d.reason == "no_avx2"
     ));
 
     let err_inv = ContextraError::invalid_input("key missing");
     assert!(matches!(
         err_inv,
-        ContextraError::InvalidInput(ref msg) if msg == "key missing"
+        ContextraError::InvalidInput(ref msg) if &**msg == "key missing"
     ));
 
     let err_wal = ContextraError::wal_corruption(512, "crc fail");
     assert!(matches!(
         err_wal,
-        ContextraError::WalCorruption { offset: 512, ref reason, .. } if reason == "crc fail"
+        ContextraError::WalCorruption(ref d) if d.offset == 512 && &*d.reason == "crc fail"
     ));
 
     let err_chk = ContextraError::checksum_mismatch("file.sst", 3);
     assert!(matches!(
         err_chk,
-        ContextraError::ChecksumMismatch { ref path, block_id: 3, .. } if path == "file.sst"
+        ContextraError::ChecksumMismatch(ref d) if d.path == "file.sst" && d.block_id == 3
     ));
 
     let err_kv = ContextraError::kv_quantization("out of bounds");
     assert!(matches!(
         err_kv,
-        ContextraError::KvQuantization(ref msg) if msg == "out of bounds"
+        ContextraError::KvQuantization(ref msg) if &**msg == "out of bounds"
     ));
 
     let err_dur = ContextraError::durability_config("sync required");
     assert!(matches!(
         err_dur,
-        ContextraError::DurabilityConfig(ref msg) if msg == "sync required"
+        ContextraError::DurabilityConfig(ref msg) if &**msg == "sync required"
     ));
 
     let err_link = ContextraError::cross_device_link("/a", "/b");
     assert!(matches!(
         err_link,
-        ContextraError::CrossDeviceLink { ref source_path, ref target_path } if source_path == "/a" && target_path == "/b"
+        ContextraError::CrossDeviceLink(ref d) if d.source_path == "/a" && d.target_path == "/b"
     ));
 
     let err_trunc = ContextraError::wal_truncation_detected([1u8; 32], [2u8; 32]);
     assert!(matches!(
         err_trunc,
-        ContextraError::WalTruncationDetected { expected_hmac, actual_hmac } if expected_hmac == [1u8; 32] && actual_hmac == [2u8; 32]
+        ContextraError::WalTruncationDetected(ref d) if d.expected_hmac == [1u8; 32] && d.actual_hmac == [2u8; 32]
     ));
 
     assert!(ContextraError::StaleRead("conflict".into()).is_occ_conflict());

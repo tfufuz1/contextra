@@ -209,7 +209,7 @@ pub mod check {
         req: &crate::erasure::EraseRequest,
         id: crate::ErasureId,
     ) {
-        let _ = e.layer();
+        drop(e.layer());
         drop(e.on_gate(scope));
         drop(e.purge(scope, cx));
         let _ = e.scanner();
@@ -218,11 +218,11 @@ pub mod check {
         drop(k.purge_store(id, cx));
         drop(k.seal(id, &[]));
         drop(k.complete(id));
-        let _ = k.open_jobs();
-        let _ = k.status(id);
-        let _ = k.privileged_reader(id);
-        let _ = k.gate();
-        let _ = k.store_scanners();
+        drop(k.open_jobs());
+        drop(k.status(id));
+        drop(k.privileged_reader(id));
+        drop(k.gate());
+        drop(k.store_scanners());
     }
 
     /// Verifies dynamic object-safety and evaluation conformance of [`crate::policy::EgressPolicy`].

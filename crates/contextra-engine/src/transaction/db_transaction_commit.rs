@@ -240,7 +240,7 @@ impl<S: StorageEngine, V: VectorIndex> DbTransaction<S, V> {
             stages_completed: 0,
         };
         let intent_bytes = serde_json::to_vec(&intent).map_err(|e| {
-            ContextraError::Transaction(format!("Failed to serialize commit intent: {}", e))
+            ContextraError::Transaction(format!("Failed to serialize commit intent: {}", e).into())
         })?;
 
         if let Err(e) = self
@@ -250,27 +250,24 @@ impl<S: StorageEngine, V: VectorIndex> DbTransaction<S, V> {
             .await
         {
             ledger.execute_rollback().await;
-            return Err(ContextraError::Transaction(format!(
-                "Failed to write commit intent: {}",
-                e
-            )));
+            return Err(ContextraError::Transaction(
+                format!("Failed to write commit intent: {}", e).into(),
+            ));
         }
 
         if let Err(e) = self.collection.storage.commit(intent_tx).await {
             ledger.execute_rollback().await;
-            return Err(ContextraError::Transaction(format!(
-                "Failed to commit intent transaction: {}",
-                e
-            )));
+            return Err(ContextraError::Transaction(
+                format!("Failed to commit intent transaction: {}", e).into(),
+            ));
         }
 
         // Phase (b): Commit LSM storage first so document payload and metadata are durable before index staging/commit
         if let Err(storage_err) = self.collection.storage.commit(self.tx_id).await {
             ledger.execute_rollback().await;
-            return Err(ContextraError::Transaction(format!(
-                "Storage commit failed: {}",
-                storage_err
-            )));
+            return Err(ContextraError::Transaction(
+                format!("Storage commit failed: {}", storage_err).into(),
+            ));
         }
 
         ledger.push(CompensateLsmAction::new(
@@ -288,20 +285,25 @@ impl<S: StorageEngine, V: VectorIndex> DbTransaction<S, V> {
             has_graph,
             stages_completed: 1,
         };
-        if let Ok(stage1_bytes) = serde_json::to_vec(&stage1_intent) {
+        // Der Stufen-Marker ist nur ein Hinweis für `repair_on_open` (die Reparatur prüft
+        // die Dokumente selbst); ein Fehler bricht den Commit daher nicht ab, wird aber geloggt.
+        let stage1_res: Result<()> = async {
+            let stage1_bytes = serde_json::to_vec(&stage1_intent)
+                .map_err(|e| ContextraError::Storage(format!("intent encode: {e}").into()))?;
             let stage1_tx = TxId::new(
                 self.collection
                     .next_tx
                     .fetch_add(1, std::sync::atomic::Ordering::SeqCst),
             );
-            if let Ok(()) = self
-                .collection
+            self.collection
                 .storage
                 .put(stage1_tx, &intent_key, &stage1_bytes)
-                .await
-            {
-                let _ = self.collection.storage.commit(stage1_tx).await;
-            }
+                .await?;
+            self.collection.storage.commit(stage1_tx).await
+        }
+        .await;
+        if let Err(e) = stage1_res {
+            tracing::warn!("[INV-DB-3] Stufe-1-Intent-Marker nicht persistiert: {e}");
         }
 
         // Phase (c): Execute staged index steps and commit vector, text, graph indices
@@ -317,12 +319,11 @@ impl<S: StorageEngine, V: VectorIndex> DbTransaction<S, V> {
 
         if let Err(index_err) = self.collection.index.commit(self.tx_id).await {
             ledger.execute_rollback().await;
-            return Err(ContextraError::Transaction(format!(
-                "HNSW index commit failed: {}",
-                index_err
-            )));
+            return Err(ContextraError::Transaction(
+                format!("HNSW index commit failed: {}", index_err).into(),
+            ));
         }
-        let tenant_id = TenantId::try_new(1).unwrap_or_default();
+        let tenant_id = TenantId::try_new(1)?;
         ledger.push(CompensateHnswAction::new(
             self.collection.clone(),
             tenant_id,
@@ -331,10 +332,9 @@ impl<S: StorageEngine, V: VectorIndex> DbTransaction<S, V> {
 
         if let Err(text_err) = self.collection.text_index.commit(self.tx_id).await {
             ledger.execute_rollback().await;
-            return Err(ContextraError::Transaction(format!(
-                "Text index commit failed: {}",
-                text_err
-            )));
+            return Err(ContextraError::Transaction(
+                format!("Text index commit failed: {}", text_err).into(),
+            ));
         }
         ledger.push(CompensateTextAction::new(
             self.collection.clone(),
@@ -343,10 +343,9 @@ impl<S: StorageEngine, V: VectorIndex> DbTransaction<S, V> {
 
         if let Err(graph_err) = self.collection.graph_index.commit(self.tx_id).await {
             ledger.execute_rollback().await;
-            return Err(ContextraError::Transaction(format!(
-                "Graph index commit failed: {}",
-                graph_err
-            )));
+            return Err(ContextraError::Transaction(
+                format!("Graph index commit failed: {}", graph_err).into(),
+            ));
         }
         ledger.push(CompensateGraphAction {
             collection: self.collection.clone(),

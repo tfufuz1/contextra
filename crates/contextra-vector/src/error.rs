@@ -168,3 +168,16 @@ impl From<std::io::Error> for VectorError {
         Self::Io(err.to_string())
     }
 }
+
+impl From<contextra_sys::durable::DurableError> for VectorError {
+    fn from(e: contextra_sys::durable::DurableError) -> Self {
+        use contextra_sys::durable::DurableStep;
+        if matches!(e.step, DurableStep::DirOpen | DurableStep::DirSync)
+            && (cfg!(windows) || e.source.kind() == std::io::ErrorKind::Unsupported)
+        {
+            Self::DirSyncUnavailable(e.to_string())
+        } else {
+            Self::Io(e.to_string())
+        }
+    }
+}

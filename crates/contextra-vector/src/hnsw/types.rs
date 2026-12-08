@@ -224,7 +224,7 @@ impl HnswHotCore {
     #[inline]
     pub fn set_entry_point(&self, ep: Option<usize>) {
         let val = ep
-            .and_then(|idx| u32::try_from(idx).ok())
+            .and_then(contextra_types::try_narrow::<_, u32>)
             .unwrap_or(SENTINEL_NO_ENTRY_POINT);
         // NOTE: Release ensures node connections and memory are fully visible before entry point is published.
         self.entry_point.store(val, Ordering::Release);
@@ -252,7 +252,7 @@ impl HnswHotCore {
     #[inline]
     pub fn set_ram_entry_point(&self, ep: Option<usize>) {
         let val = ep
-            .and_then(|idx| u32::try_from(idx).ok())
+            .and_then(contextra_types::try_narrow::<_, u32>)
             .unwrap_or(SENTINEL_NO_ENTRY_POINT);
         // NOTE: Release synchronizes RAM node initialization with concurrent readers.
         self.ram_entry_point.store(val, Ordering::Release);
@@ -694,17 +694,13 @@ impl HnswIndex {
             .mmap_index
             .read()
             .as_ref()
-            .and_then(|m| usize::try_from(m.header().node_count()).ok())
+            .and_then(|m| contextra_types::try_narrow::<_, usize>(m.header().node_count()))
             .unwrap_or(0);
         let m = self.inner.cold.config.m;
         if node_idx < mmap_count {
             let mmap_guard = self.inner.cold.mmap_index.read();
             if let Some(mmap) = mmap_guard.as_ref() {
-                if let Ok(rec) = mmap.get_node_record(node_idx) {
-                    mmap.get_connections(&rec, 0).unwrap_or_default()
-                } else {
-                    Vec::new()
-                }
+                mmap.connections_lossy(node_idx, 0)
             } else {
                 Vec::new()
             }
@@ -805,7 +801,7 @@ impl HnswIndex {
         &self,
         mmap_index: crate::persistence::MmapIndex,
     ) -> Result<()> {
-        let ep = usize::try_from(mmap_index.header().entry_point()).ok();
+        let ep = contextra_types::try_narrow::<_, usize>(mmap_index.header().entry_point());
 
         let max_layer = if let Some(e) = ep {
             let record = mmap_index.get_node_record(e)?;

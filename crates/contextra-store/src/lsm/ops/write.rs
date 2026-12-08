@@ -122,11 +122,14 @@ pub(super) async fn delete_many(
 ) -> Result<u64> {
     storage.ensure_open()?;
     if keys.len() > MAX_BATCH_SIZE {
-        return Err(ContextraError::InvalidInput(format!(
-            "Batch size ({} items) exceeds limit of {} items",
-            keys.len(),
-            MAX_BATCH_SIZE
-        )));
+        return Err(ContextraError::InvalidInput(
+            format!(
+                "Batch size ({} items) exceeds limit of {} items",
+                keys.len(),
+                MAX_BATCH_SIZE
+            )
+            .into(),
+        ));
     }
     for key in &keys {
         validate_key(key)?;
@@ -174,7 +177,7 @@ fn check_erasure_gate(storage: &LsmStorage, staged: &[StagedOp]) -> Result<()> {
     }
     if gate.is_fail_closed() {
         return Err(ContextraError::Storage(
-            "erasure journal unreadable".to_string(),
+            "erasure journal unreadable".to_string().into(),
         ));
     }
     for op in staged {

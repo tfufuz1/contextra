@@ -320,7 +320,6 @@ async fn test_memory_only_commit_succeeds() {
     let config = LsmConfig {
         path: tmp.path().to_path_buf(),
         durability_mode: DurabilityMode::MemoryOnly,
-        group_commit_window_micros: 0,
         ..Default::default()
     };
     let storage = LsmStorage::new(config).await.expect("create storage");

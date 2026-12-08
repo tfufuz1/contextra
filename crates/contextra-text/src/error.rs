@@ -47,17 +47,22 @@ pub type Result<T> = core::result::Result<T, TextError>;
 impl From<TextError> for contextra_types::ContextraError {
     fn from(err: TextError) -> Self {
         match err {
-            TextError::InvalidInput(msg) => contextra_types::ContextraError::InvalidInput(msg),
-            TextError::Text(msg) => contextra_types::ContextraError::Text(msg),
-            TextError::CapacityExceeded { requested, maximum } => {
-                contextra_types::ContextraError::InvalidInput(format!(
-                    "Kapazitätsgrenze überschritten: gefordert {requested}, maximal {maximum}"
-                ))
+            TextError::InvalidInput(msg) => {
+                contextra_types::ContextraError::InvalidInput(msg.into())
             }
-            TextError::Storage(msg) => contextra_types::ContextraError::Storage(msg),
-            TextError::Serialization(msg) => contextra_types::ContextraError::Storage(msg),
+            TextError::Text(msg) => contextra_types::ContextraError::Text(msg.into()),
+            TextError::CapacityExceeded { requested, maximum } => {
+                contextra_types::ContextraError::InvalidInput(
+                    format!(
+                        "Kapazitätsgrenze überschritten: gefordert {requested}, maximal {maximum}"
+                    )
+                    .into(),
+                )
+            }
+            TextError::Storage(msg) => contextra_types::ContextraError::Storage(msg.into()),
+            TextError::Serialization(msg) => contextra_types::ContextraError::Storage(msg.into()),
             TextError::Io(e) => contextra_types::ContextraError::Io(e),
-            TextError::Internal(msg) => contextra_types::ContextraError::Internal(msg),
+            TextError::Internal(msg) => contextra_types::ContextraError::Internal(msg.into()),
         }
     }
 }
@@ -66,9 +71,11 @@ impl From<TextError> for contextra_types::ContextraError {
 impl From<contextra_types::ContextraError> for TextError {
     fn from(err: contextra_types::ContextraError) -> Self {
         match err {
-            contextra_types::ContextraError::InvalidInput(msg) => TextError::InvalidInput(msg),
-            contextra_types::ContextraError::Text(msg) => TextError::Text(msg),
-            contextra_types::ContextraError::Storage(msg) => TextError::Storage(msg),
+            contextra_types::ContextraError::InvalidInput(msg) => {
+                TextError::InvalidInput(msg.into())
+            }
+            contextra_types::ContextraError::Text(msg) => TextError::Text(msg.into()),
+            contextra_types::ContextraError::Storage(msg) => TextError::Storage(msg.into()),
             contextra_types::ContextraError::Io(e) => TextError::Storage(e.to_string()),
             other => TextError::Internal(other.to_string()),
         }

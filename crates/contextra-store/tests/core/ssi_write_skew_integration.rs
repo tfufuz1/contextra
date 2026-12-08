@@ -21,7 +21,6 @@ async fn test_ssi_write_skew_group_commit_disabled() {
     let tmp = TempDir::new().expect("temp dir");
     let config = LsmConfig {
         path: tmp.path().to_path_buf(),
-        group_commit_window_micros: 0,
         ..Default::default()
     };
 
@@ -102,7 +101,6 @@ async fn test_ssi_write_skew_group_commit_enabled() {
     let tmp = TempDir::new().expect("temp dir");
     let config = LsmConfig {
         path: tmp.path().to_path_buf(),
-        group_commit_window_micros: 5_000, // 5ms group commit window
         ..Default::default()
     };
 
@@ -190,7 +188,6 @@ async fn test_ssi_conflict_rejection_no_sequence_gap_or_wal_leak() {
     let tmp = TempDir::new().expect("temp dir");
     let config = LsmConfig {
         path: tmp.path().to_path_buf(),
-        group_commit_window_micros: 0,
         ..Default::default()
     };
 
@@ -263,7 +260,6 @@ async fn test_untracked_get_no_conflict_regression() {
     let tmp = TempDir::new().expect("temp dir");
     let config = LsmConfig {
         path: tmp.path().to_path_buf(),
-        group_commit_window_micros: 0,
         ..Default::default()
     };
 

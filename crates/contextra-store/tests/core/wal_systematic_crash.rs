@@ -40,7 +40,6 @@ async fn systematic_crash_at_every_wal_io_point() {
 
         let config = LsmConfig {
             path: path.clone(),
-            group_commit_window_micros: 0, // immediate commit without group batching for deterministic WAL writes
             ..Default::default()
         };
 
@@ -150,7 +149,6 @@ async fn crash_exactly_at_fsync_after_commit_marker() {
 
     let config = LsmConfig {
         path: path.clone(),
-        group_commit_window_micros: 0,
         ..Default::default()
     };
 

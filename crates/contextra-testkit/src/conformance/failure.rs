@@ -59,3 +59,15 @@ impl std::error::Error for ConformanceFailure {}
 // ANCHOR[contextra-testkit:CONF-RESULT-TYPE-001]
 /// Spezialisierter Result-Typ für Konformitätsläufe: `Ok(())` oder `Err(ConformanceFailure)`.
 pub type ConformanceResult = Result<(), ConformanceFailure>;
+
+/// Hebt einen Fehler aus dem Vorbereitungsschritt eines Testfalls als Vertragsverletzung hervor.
+///
+/// Ein verschluckter Setup-Fehler würde nachfolgende Prüfungen vakuös bestehen lassen (`D-93`).
+pub(crate) fn setup_step<T, E: fmt::Debug>(
+    suite_name: &'static str,
+    result: Result<T, E>,
+) -> Result<T, ConformanceFailure> {
+    result.map_err(|e| {
+        ConformanceFailure::new(suite_name, "setup", format!("setup step failed: {e:?}"))
+    })
+}

@@ -19,6 +19,10 @@ impl EnvSource for BTreeMap<String, String> {
 }
 
 /// Deterministischer Snapshot des Prozess-Environments (nur UTF-8-Einträge).
+#[expect(
+    clippy::disallowed_methods,
+    reason = "D-93/none-is-meaning: Fehler bzw. leerer Kanal bedeutet hier fachlich „kein Wert“"
+)]
 pub(crate) fn process_env_snapshot() -> BTreeMap<String, String> {
     std::env::vars_os()
         .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))

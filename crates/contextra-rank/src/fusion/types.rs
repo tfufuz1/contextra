@@ -306,10 +306,9 @@ impl TryFrom<SearchResult> for contextra_types::ContextChunk {
 
     fn try_from(r: SearchResult) -> std::result::Result<Self, Self::Error> {
         let doc_id = contextra_types::DocId::from_key(&r.id).map_err(|e| {
-            contextra_types::ContextraError::InvalidInput(format!(
-                "SearchResult-ID '{}' ungültig: {e}",
-                r.id
-            ))
+            contextra_types::ContextraError::InvalidInput(
+                format!("SearchResult-ID '{}' ungültig: {e}", r.id).into(),
+            )
         })?;
         let content = r
             .metadata
@@ -319,12 +318,15 @@ impl TryFrom<SearchResult> for contextra_types::ContextChunk {
             .unwrap_or("")
             .to_string();
         let token_count = estimate_tokens(&content);
-        let links: Vec<contextra_types::MemoryLink> = r
-            .metadata
-            .as_ref()
-            .and_then(|m| m.get("links"))
-            .and_then(|v| serde_json::from_value(v.clone()).ok())
-            .unwrap_or_default();
+        let links: Vec<contextra_types::MemoryLink> =
+            match r.metadata.as_ref().and_then(|m| m.get("links")) {
+                Some(v) => serde_json::from_value(v.clone()).map_err(|e| {
+                    contextra_types::ContextraError::Serialization(
+                        format!("invalid metadata.links: {e}").into(),
+                    )
+                })?,
+                None => Vec::new(),
+            };
         Ok(contextra_types::ContextChunk {
             doc_id,
             content,

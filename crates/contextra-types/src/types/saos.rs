@@ -194,10 +194,9 @@ impl FusionWeights {
         }
         let sum = vector + text + graph;
         if (sum - 1.0).abs() > 1e-6 {
-            return Err(ContextraError::InvalidInput(format!(
-                "Fusion weights must sum exactly to 1.0, got {}",
-                sum
-            )));
+            return Err(ContextraError::InvalidInput(
+                format!("Fusion weights must sum exactly to 1.0, got {sum}").into(),
+            ));
         }
         Ok(Self {
             vector,
@@ -732,13 +731,13 @@ mod tests {
         let res_neg = FusionWeights::new(-0.1, 0.6, 0.5);
         assert!(res_neg.is_err());
         if let Err(ContextraError::InvalidInput(msg)) = res_neg {
-            assert_eq!(msg, "Fusion weights must be non-negative");
+            assert_eq!(&*msg, "Fusion weights must be non-negative");
         }
 
         let res_inf = FusionWeights::new(f32::INFINITY, 0.5, 0.5);
         assert!(res_inf.is_err());
         if let Err(ContextraError::InvalidInput(msg)) = res_inf {
-            assert_eq!(msg, "Fusion weights must be finite numbers");
+            assert_eq!(&*msg, "Fusion weights must be finite numbers");
         }
     }
 
@@ -747,7 +746,7 @@ mod tests {
         let res = FusionWeights::new(f32::NAN, 0.5, 0.5);
         assert!(res.is_err());
         if let Err(ContextraError::InvalidInput(msg)) = res {
-            assert_eq!(msg, "Fusion weights must not be NaN");
+            assert_eq!(&*msg, "Fusion weights must not be NaN");
         } else {
             panic!("Expected InvalidInput error");
         }
@@ -764,7 +763,7 @@ mod tests {
             if v.is_nan() || t.is_nan() || g.is_nan() {
                 let err = res.expect_err("NaN inputs must return an error"); // expect allowed
                 if let ContextraError::InvalidInput(msg) = err {
-                    proptest::prop_assert_eq!(msg, "Fusion weights must not be NaN");
+                    proptest::prop_assert_eq!(&*msg, "Fusion weights must not be NaN");
                 } else {
                     proptest::prop_assert!(false, "Expected InvalidInput for NaN");
                 }

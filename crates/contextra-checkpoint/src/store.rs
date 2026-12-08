@@ -174,11 +174,20 @@ async fn determine_tx_counter_bounds<S: contextra_ports::StorageEngine>(
     }
 
     let counter_key = format!("{namespace}:checkpoint:__sys_tx_counter__");
-    let persisted_val: Option<u64> = match storage.get(counter_key.as_bytes()).await {
-        Ok(Some(bytes)) => serde_json::from_slice::<TxCounterMeta>(&bytes)
-            .map(|m| m.high_water_mark)
-            .ok(),
-        _ => None,
+    // Ein unlesbarer oder korrupter Zähler darf nicht als „kein Zähler" gelten:
+    // sonst könnte die Vergabe unter eine bereits vergebene TxId zurückfallen.
+    let persisted_val: Option<u64> = match storage.get(counter_key.as_bytes()).await? {
+        Some(bytes) => Some(
+            serde_json::from_slice::<TxCounterMeta>(&bytes)
+                .map_err(|e| {
+                    ContextraError::Serialization(
+                        format!("corrupt checkpoint tx counter in namespace '{namespace}': {e}")
+                            .into(),
+                    )
+                })?
+                .high_water_mark,
+        ),
+        None => None,
     };
 
     if let (Some(persisted), Some(scanned)) = (persisted_val, scanned_max_raw) {
@@ -186,13 +195,17 @@ async fn determine_tx_counter_bounds<S: contextra_ports::StorageEngine>(
             return Err(ContextraError::Internal(format!(
                 "TxId collision / regression detected in namespace '{namespace}': \
                  persisted tx_counter HWM ({persisted}) is strictly less than highest tx_id found in store ({scanned})"
-            )));
+            ).into()));
         }
     }
 
     let start_raw = match (persisted_val, scanned_max_raw) {
-        (Some(p), _) => p + 1,
-        (None, Some(s)) => s + 1,
+        (Some(p), _) => p
+            .checked_add(1)
+            .ok_or_else(|| ContextraError::Internal("checkpoint tx counter exhausted".into()))?,
+        (None, Some(s)) => s
+            .checked_add(1)
+            .ok_or_else(|| ContextraError::Internal("checkpoint tx counter exhausted".into()))?,
         (None, None) => 0,
     };
     let initial_hwm = persisted_val.unwrap_or_else(|| scanned_max_raw.unwrap_or(0));
@@ -208,8 +221,8 @@ async fn persist_hwm_internal<S: contextra_ports::StorageEngine>(
     let meta = TxCounterMeta {
         high_water_mark: hwm,
     };
-    let bytes =
-        serde_json::to_vec(&meta).map_err(|e| ContextraError::Serialization(e.to_string()))?;
+    let bytes = serde_json::to_vec(&meta)
+        .map_err(|e| ContextraError::Serialization(e.to_string().into()))?;
     let key = format!("{namespace}:checkpoint:__sys_tx_counter__");
     let tx = TxId::new(TxId::INTERNAL_BASE + hwm);
     storage.put(tx, key.as_bytes(), &bytes).await?;
@@ -364,7 +377,7 @@ impl<S: contextra_ports::StorageEngine> PersistentCheckpointStore<S> {
                     let rt = tokio::runtime::Builder::new_current_thread()
                         .enable_all()
                         .build()
-                        .map_err(|e| ContextraError::Internal(e.to_string()))?;
+                        .map_err(|e| ContextraError::Internal(e.to_string().into()))?;
                     rt.block_on(Self::open_with_orphan_registry(
                         storage_clone,
                         ns_clone,
@@ -384,7 +397,7 @@ impl<S: contextra_ports::StorageEngine> PersistentCheckpointStore<S> {
                 .enable_all()
                 .build()
                 .map_err(|e| {
-                    ContextraError::Internal(format!("Failed to create Tokio runtime: {e}"))
+                    ContextraError::Internal(format!("Failed to create Tokio runtime: {e}").into())
                 })?;
             rt.block_on(Self::open_with_orphan_registry(
                 storage_clone,
@@ -394,9 +407,10 @@ impl<S: contextra_ports::StorageEngine> PersistentCheckpointStore<S> {
         };
 
         res.map_err(|e| {
-            ContextraError::Internal(format!(
-                "Failed to initialize PersistentCheckpointStore for namespace '{ns}': {e}"
-            ))
+            ContextraError::Internal(
+                format!("Failed to initialize PersistentCheckpointStore for namespace '{ns}': {e}")
+                    .into(),
+            )
         })
     }
 
@@ -415,7 +429,7 @@ impl<S: contextra_ports::StorageEngine> PersistentCheckpointStore<S> {
         let raw = self.tx_counter.fetch_add(1, Ordering::SeqCst);
         if raw >= 1_000_000 {
             return Err(ContextraError::Internal(
-                "Checkpoint TxId counter overflow".to_string(),
+                "Checkpoint TxId counter overflow".to_string().into(),
             ));
         }
 
@@ -655,7 +669,7 @@ impl<S: contextra_ports::StorageEngine> PersistentCheckpointStore<S> {
         let key = format!("{}:checkpoint:{}", self.namespace, meta.name);
         let manifest = CheckpointManifest::new(meta.clone(), vec!["storage".to_string()])?;
         let value = serde_json::to_vec(&manifest)
-            .map_err(|e| ContextraError::Serialization(e.to_string()))?;
+            .map_err(|e| ContextraError::Serialization(e.to_string().into()))?;
 
         let tx = self.allocate_tx().await?;
         if let Err(e) = self.storage.put(tx, key.as_bytes(), &value).await {
@@ -693,7 +707,7 @@ impl<S: contextra_ports::StorageEngine> PersistentCheckpointStore<S> {
                         manifest.meta
                     } else {
                         serde_json::from_slice::<CheckpointMeta>(&bytes)
-                            .map_err(|e| ContextraError::Serialization(e.to_string()))?
+                            .map_err(|e| ContextraError::Serialization(e.to_string().into()))?
                     };
                 self.index.write().insert(meta.clone());
                 Ok(Some(meta))
@@ -727,7 +741,7 @@ impl<S: contextra_ports::StorageEngine> PersistentCheckpointStore<S> {
                     manifest.meta
                 } else {
                     serde_json::from_slice::<CheckpointMeta>(&value_bytes)
-                        .map_err(|e| ContextraError::Serialization(e.to_string()))?
+                        .map_err(|e| ContextraError::Serialization(e.to_string().into()))?
                 };
             result.push(meta);
         }
@@ -777,7 +791,7 @@ impl<S: contextra_ports::StorageEngine> PersistentCheckpointStore<S> {
                 name,
                 meta.tx_id.inner(),
                 last_tx.inner()
-            )));
+            ).into()));
         }
 
         // The gate is memory-resident and may change while checkpoint metadata is loaded.
@@ -820,7 +834,9 @@ impl<S: contextra_ports::StorageEngine> PersistentCheckpointStore<S> {
         self.orphan_registry
             .flush_orphan_registry()
             .await
-            .map_err(|e| ContextraError::Internal(format!("Failed to flush orphan registry: {e}")))
+            .map_err(|e| {
+                ContextraError::Internal(format!("Failed to flush orphan registry: {e}").into())
+            })
     }
 
     /// Führt einen expliziten Flush der Orphan-Registry beim Herunterfahren durch.

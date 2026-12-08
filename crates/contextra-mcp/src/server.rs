@@ -12,6 +12,10 @@ use std::sync::Arc;
 use tokio::io::{AsyncWriteExt, BufReader};
 
 /// Leerlauf-Timeout des stdio-Loops in Sekunden (Default 30) aus injizierter Quelle.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "D-93/none-is-meaning: Fehler bzw. leerer Kanal bedeutet hier fachlich „kein Wert“"
+)]
 fn idle_timeout_secs(env: &dyn EnvSource) -> u64 {
     env.var("CONTEXTRA_MCP_IDLE_TIMEOUT_SECS")
         .and_then(|s| s.trim().parse::<u64>().ok())
@@ -58,6 +62,10 @@ impl McpServer {
         ))
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "D-93/none-is-meaning: Fehler bzw. leerer Kanal bedeutet hier fachlich „kein Wert“"
+    )]
     pub fn with_sandbox(
         db: Arc<Contextra>,
         embedder: Arc<dyn EmbeddingProvider>,
@@ -129,14 +137,9 @@ impl McpServer {
 
                     let response_opt = match serde_json::from_str::<Value>(trimmed) {
                         Ok(val) => self.handle_value(val).await,
-                        Err(e) => Some(
-                            serde_json::to_value(JsonRpcResponse::err(
-                                None,
-                                -32700,
-                                format!("Parse error: {e}"),
-                            ))
-                            .unwrap_or_default(),
-                        ),
+                        Err(e) => Some(crate::server_dispatch::response_value(
+                            JsonRpcResponse::err(None, -32700, format!("Parse error: {e}")),
+                        )),
                     };
 
                     if let Some(resp) = response_opt {

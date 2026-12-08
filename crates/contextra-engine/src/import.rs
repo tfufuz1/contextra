@@ -41,7 +41,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                 obj.insert(
                     "memory_type".to_string(),
                     serde_json::to_value(mem.memory_type).map_err(|e| {
-                        contextra_types::ContextraError::Serialization(e.to_string())
+                        contextra_types::ContextraError::Serialization(e.to_string().into())
                     })?,
                 );
                 if let Some(ref text) = mem.content {
@@ -59,7 +59,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                 }
                 if !mem.links.is_empty() {
                     let links_val = serde_json::to_value(&mem.links).map_err(|e| {
-                        contextra_types::ContextraError::Serialization(e.to_string())
+                        contextra_types::ContextraError::Serialization(e.to_string().into())
                     })?;
                     obj.insert("links".to_string(), links_val);
                 }

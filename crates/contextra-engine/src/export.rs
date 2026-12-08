@@ -86,6 +86,10 @@ pub struct ExportRelationV1 {
 
 impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     /// Exportiert alle Memories und Graph-Relationen der Collection in das ExportCollectionV1 Schema.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "D-93/none-is-meaning: unparsbarer optionaler Wert gilt als nicht gesetzt"
+    )]
     pub async fn export_memories(&self) -> Result<ExportCollectionV1> {
         let mut memories = Vec::new();
 

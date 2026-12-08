@@ -66,19 +66,19 @@ impl ScanSession {
             ScanTechnique::NotMeasured(reason) => {
                 if reason.trim().is_empty() {
                     return Err(ContextraError::Internal(
-                        "INV-WITNESS-MINT-1 violation: NotMeasured technique requires non-empty reason".to_string(),
+                        "INV-WITNESS-MINT-1 violation: NotMeasured technique requires non-empty reason".into(),
                     ));
                 }
             }
             _ => {
                 if self.scanned == 0 {
                     return Err(ContextraError::Internal(
-                        "INV-WITNESS-MINT-1 violation: scanned count cannot be 0 for active scan technique".to_string(),
+                        "INV-WITNESS-MINT-1 violation: scanned count cannot be 0 for active scan technique".into(),
                     ));
                 }
                 if self.control_matches == 0 {
                     return Err(ContextraError::Internal(
-                        "INV-WITNESS-MINT-1 violation: positive control check failed (control_matches == 0)".to_string(),
+                        "INV-WITNESS-MINT-1 violation: positive control check failed (control_matches == 0)".into(),
                     ));
                 }
             }

@@ -38,6 +38,10 @@ pub mod error_dto;
 // ANCHOR[contextra-types:MOD-FP]
 /// Kryptografische Modell-Fingerabdrücke zur Validierung von Embedding- und Inferenz-Konfigurationen.
 pub mod model_fingerprint;
+
+/// Verengende Zahlkonvertierung mit `None` als fachlicher Bedeutung.
+pub mod narrow;
+pub use narrow::try_narrow;
 // ANCHOR[contextra-types:MOD-RET]
 /// Retrieval-Strategien und Routing-Optionen für die hybride Suche.
 pub mod retrieval_strategy;
@@ -77,8 +81,10 @@ pub use refs::{CollectionRef, DocKey, OperatorRef, SubjectRef, TenantRef, MAX_RE
 pub use durability::DurabilityMode;
 #[allow(deprecated)]
 pub use error::{
-    ContextraError, FsClass, HnswDeletionError, ModelMismatchDetail, PoisonCauseKind, Result,
-    WalTailAmbiguousDetail,
+    CapabilityUnsupportedDetail, ChecksumMismatchDetail, ContextraError, CrossDeviceLinkDetail,
+    FsClass, HnswDeletionError, LimitExceededDetail, ModelLoadDetail, ModelMismatchDetail,
+    OrphanedVectorReferenceDetail, PoisonCauseKind, Result, TimeoutDetail, WalCorruptionDetail,
+    WalTailAmbiguousDetail, WalTruncationDetectedDetail,
 };
 pub use error_dto::ContextraErrorDto;
 pub use model_fingerprint::ModelFingerprint;

@@ -124,18 +124,14 @@ async fn test_cross_device_link_error_handling() -> contextra_types::Result<()> 
     let _ = fs::remove_dir_all(&target_dir_path);
 
     match result {
-        Err(ContextraError::CrossDeviceLink {
-            source_path,
-            target_path,
-            ..
-        }) => {
-            assert!(source_path.contains("000001.sst"));
-            assert!(target_path.contains("000001.sst"));
+        Err(ContextraError::CrossDeviceLink(d)) => {
+            assert!(d.source_path.contains("000001.sst"));
+            assert!(d.target_path.contains("000001.sst"));
             Ok(())
         }
-        Err(other) => Err(ContextraError::Internal(format!(
-            "Expected CrossDeviceLink error, got: {other:?}"
-        ))),
+        Err(other) => Err(ContextraError::Internal(
+            format!("Expected CrossDeviceLink error, got: {other:?}").into(),
+        )),
         Ok(_) => {
             // In case /dev/shm happens to be on the same filesystem in some container environments,
             // verify hardlink created successfully

@@ -72,10 +72,18 @@ fn copy_durable_blocking(vfs: &dyn Vfs, from: &Path, to: &Path) -> Result<u64> {
         .and_then(|()| dst.sync_all().map_err(ContextraError::Io));
     drop(dst);
     if let Err(e) = copy_res {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "D-93/none-is-meaning: Aufräumen nach Fehlschlag; der Primärfehler hat Vorrang, Recovery entfernt verwaiste Temp-Dateien"
+        )]
         let _ = vfs.remove_file(&tmp);
         return Err(e);
     }
     if let Err(e) = vfs.rename(&tmp, to) {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "D-93/none-is-meaning: Aufräumen nach Fehlschlag; der Primärfehler hat Vorrang, Recovery entfernt verwaiste Temp-Dateien"
+        )]
         let _ = vfs.remove_file(&tmp);
         return Err(e);
     }
@@ -194,7 +202,9 @@ impl StoreIo {
         let path = path.to_path_buf();
         tokio::task::spawn_blocking(move || vfs.open(&path, &opts))
             .await
-            .map_err(|error| ContextraError::Storage(format!("VFS open task failed: {error}")))?
+            .map_err(|error| {
+                ContextraError::Storage(format!("VFS open task failed: {error}").into())
+            })?
     }
 
     /// Reads an entire file to a vector of bytes.
@@ -203,7 +213,7 @@ impl StoreIo {
         let p = path.to_path_buf();
         tokio::task::spawn_blocking(move || vfs.read(&p))
             .await
-            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e)))?
+            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e).into()))?
     }
 
     /// Reads data positionally from `offset` into `buf`.
@@ -236,7 +246,7 @@ impl StoreIo {
             Ok(buf)
         })
         .await
-        .map_err(|e| ContextraError::Storage(format!("Join error: {}", e)))?
+        .map_err(|e| ContextraError::Storage(format!("Join error: {}", e).into()))?
     }
 
     /// Atomically writes data to `path` with crash-consistency.
@@ -245,7 +255,7 @@ impl StoreIo {
         let p = path.to_path_buf();
         tokio::task::spawn_blocking(move || vfs.write_atomic(&p, &data))
             .await
-            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e)))?
+            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e).into()))?
     }
 
     /// Marks `path` read-only through the configured VFS.
@@ -257,13 +267,15 @@ impl StoreIo {
             let p = path.to_path_buf();
             tokio::task::spawn_blocking(move || real_fs::set_readonly_verified(&p))
                 .await
-                .map_err(|error| ContextraError::Storage(format!("Join error: {error}")))??;
+                .map_err(|error| {
+                    ContextraError::Storage(format!("Join error: {error}").into())
+                })??;
         }
         let vfs = Arc::clone(&self.vfs);
         let p = path.to_path_buf();
         tokio::task::spawn_blocking(move || vfs.set_readonly(&p))
             .await
-            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e)))?
+            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e).into()))?
     }
 
     /// Copies `from` to `to` durably and streaming (`S-06`, `R-4`).
@@ -277,7 +289,7 @@ impl StoreIo {
         let (from, to) = (from.to_path_buf(), to.to_path_buf());
         tokio::task::spawn_blocking(move || copy_durable_blocking(vfs.as_ref(), &from, &to))
             .await
-            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e)))?
+            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e).into()))?
     }
 
     /// Creates directories along `path`.
@@ -286,7 +298,7 @@ impl StoreIo {
         let p = path.to_path_buf();
         tokio::task::spawn_blocking(move || vfs.create_dir_all(&p))
             .await
-            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e)))?
+            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e).into()))?
     }
 
     /// Removes a file at `path`.
@@ -295,7 +307,7 @@ impl StoreIo {
         let p = path.to_path_buf();
         tokio::task::spawn_blocking(move || vfs.remove_file(&p))
             .await
-            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e)))?
+            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e).into()))?
     }
 
     /// Atomically renames a file.
@@ -305,7 +317,7 @@ impl StoreIo {
         let t = to.to_path_buf();
         tokio::task::spawn_blocking(move || vfs.rename(&f, &t))
             .await
-            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e)))?
+            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e).into()))?
     }
 
     /// Checks if a file exists.
@@ -314,7 +326,7 @@ impl StoreIo {
         let p = path.to_path_buf();
         tokio::task::spawn_blocking(move || vfs.exists(&p))
             .await
-            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e)))?
+            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e).into()))?
     }
 
     /// Returns the length in bytes of the file at `path`.
@@ -323,7 +335,7 @@ impl StoreIo {
         let p = path.to_path_buf();
         tokio::task::spawn_blocking(move || vfs.len(&p))
             .await
-            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e)))?
+            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e).into()))?
     }
 
     /// Reads directory entries as PathBufs.
@@ -332,7 +344,7 @@ impl StoreIo {
         let p = path.to_path_buf();
         tokio::task::spawn_blocking(move || vfs.read_dir(&p))
             .await
-            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e)))?
+            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e).into()))?
     }
 
     /// Syncs the parent directory of `path` (empty parent means the current directory).
@@ -343,10 +355,9 @@ impl StoreIo {
         {
             let dir_path = parent_dir(path);
             self.sync_dir(dir_path).await.map_err(|e| {
-                ContextraError::Storage(format!(
-                    "Directory fsync failed for {}: {e}",
-                    dir_path.display()
-                ))
+                ContextraError::Storage(
+                    format!("Directory fsync failed for {}: {e}", dir_path.display()).into(),
+                )
             })
         }
         #[cfg(windows)]
@@ -369,19 +380,17 @@ impl StoreIo {
                 .open_async(path, VfsOpenOptions::read_only())
                 .await
                 .map_err(|e| {
-                    ContextraError::Storage(format!(
-                        "File open failed for fsync on {}: {e}",
-                        path.display()
-                    ))
+                    ContextraError::Storage(
+                        format!("File open failed for fsync on {}: {e}", path.display()).into(),
+                    )
                 })?;
             tokio::task::spawn_blocking(move || file.sync_all())
                 .await
-                .map_err(|e| ContextraError::Storage(format!("Join error: {}", e)))?
+                .map_err(|e| ContextraError::Storage(format!("Join error: {}", e).into()))?
                 .map_err(|e| {
-                    ContextraError::Storage(format!(
-                        "File fsync failed for {}: {e}",
-                        path.display()
-                    ))
+                    ContextraError::Storage(
+                        format!("File fsync failed for {}: {e}", path.display()).into(),
+                    )
                 })
         }
         #[cfg(windows)]
@@ -400,6 +409,6 @@ impl StoreIo {
         let p = path.to_path_buf();
         tokio::task::spawn_blocking(move || vfs.sync_dir(&p))
             .await
-            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e)))?
+            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e).into()))?
     }
 }

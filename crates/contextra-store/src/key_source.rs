@@ -23,7 +23,7 @@ impl KeyMaterialSource for OsKeyMaterialSource {
 
         OsRng
             .try_fill_bytes(dest)
-            .map_err(|e| ContextraError::Storage(format!("OS entropy source error: {e}")))
+            .map_err(|e| ContextraError::Storage(format!("OS entropy source error: {e}").into()))
     }
 }
 

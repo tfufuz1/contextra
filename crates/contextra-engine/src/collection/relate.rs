@@ -111,10 +111,13 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
         source_doc_id: Option<&str>,
     ) -> Result<contextra_graph::hyperedge::HyperEdgeId> {
         if participants.len() < 2 {
-            return Err(contextra_types::ContextraError::InvalidInput(format!(
-                "relate_n_ary requires at least 2 participants, found {}",
-                participants.len()
-            )));
+            return Err(contextra_types::ContextraError::InvalidInput(
+                format!(
+                    "relate_n_ary requires at least 2 participants, found {}",
+                    participants.len()
+                )
+                .into(),
+            ));
         }
 
         for &(doc_id_str, _) in participants {
@@ -170,7 +173,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
 
         hyperedge
             .validate()
-            .map_err(|e| contextra_types::ContextraError::InvalidInput(e.to_string()))?;
+            .map_err(|e| contextra_types::ContextraError::InvalidInput(e.to_string().into()))?;
 
         // 4. Persist HyperEdge in LSM storage under __graph:hyperedge:{id}
         let hyperedge_key = format!(

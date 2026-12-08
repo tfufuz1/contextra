@@ -124,11 +124,7 @@ impl GhostFreeVectorIndex for HnswIndex {
 
                     let existing_conns = if neighbor_idx < mmap_node_count {
                         if let Some(mmap) = mmap_guard.as_ref() {
-                            if let Ok(rec) = mmap.get_node_record(neighbor_idx) {
-                                mmap.get_connections(&rec, layer).unwrap_or_default()
-                            } else {
-                                Vec::new()
-                            }
+                            mmap.connections_lossy(neighbor_idx, layer)
                         } else {
                             Vec::new()
                         }
@@ -159,11 +155,7 @@ impl GhostFreeVectorIndex for HnswIndex {
                             }
                             let rem_conns = if (rem as usize) < mmap_node_count {
                                 if let Some(mmap) = mmap_guard.as_ref() {
-                                    if let Ok(rec) = mmap.get_node_record(rem as usize) {
-                                        mmap.get_connections(&rec, layer).unwrap_or_default()
-                                    } else {
-                                        Vec::new()
-                                    }
+                                    mmap.connections_lossy(rem as usize, layer)
                                 } else {
                                     Vec::new()
                                 }
@@ -232,12 +224,12 @@ impl GhostFreeVectorIndex for HnswIndex {
                         // Apply updated connections if neighbor is a RAM node
                         if neighbor_idx >= mmap_node_count {
                             let neighbor_ram_idx = neighbor_idx - mmap_node_count;
-                            let _ = self.inner.hot.arena.update_backlink(
+                            self.inner.hot.arena.update_backlink(
                                 neighbor_ram_idx,
                                 layer,
                                 m,
                                 &updated_conns,
-                            );
+                            )?;
                         }
                     }
                 }
@@ -325,7 +317,7 @@ impl HnswIndex {
             .mmap_index
             .read()
             .as_ref()
-            .and_then(|m| usize::try_from(m.header().node_count()).ok())
+            .and_then(|m| contextra_types::try_narrow::<_, usize>(m.header().node_count()))
             .unwrap_or(0);
 
         let nodes_read = self.inner.hot.nodes.read();
@@ -366,11 +358,7 @@ impl HnswIndex {
                 for layer in 0..=max_layer {
                     let conns = if i < mmap_node_count {
                         if let Some(mmap) = mmap_guard.as_ref() {
-                            if let Ok(rec) = mmap.get_node_record(i) {
-                                mmap.get_connections(&rec, layer).unwrap_or_default()
-                            } else {
-                                Vec::new()
-                            }
+                            mmap.connections_lossy(i, layer)
                         } else {
                             Vec::new()
                         }

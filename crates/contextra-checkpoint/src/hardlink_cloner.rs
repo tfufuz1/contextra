@@ -357,7 +357,7 @@ async fn run_blocking<T: Send + 'static>(
 ) -> Result<T> {
     tokio::task::spawn_blocking(work)
         .await
-        .map_err(|e| ContextraError::Storage(format!("checkpoint clone task failed: {e}")))?
+        .map_err(|e| ContextraError::Storage(format!("checkpoint clone task failed: {e}").into()))?
 }
 
 #[cfg(loom)]

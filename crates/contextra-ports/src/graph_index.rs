@@ -467,9 +467,13 @@ mod tests {
         let index = MockGraphIndex;
         let res = index.traverse_at(EntityId::new(1), 2, 42).await;
         match res {
-            Err(crate::error::ContextraError::CapabilityUnsupported { capability, reason }) => {
-                assert_eq!(capability, "graph_traverse_at");
-                assert!(reason.contains("ADR-024"), "Unexpected reason: {reason}");
+            Err(crate::error::ContextraError::CapabilityUnsupported(d)) => {
+                assert_eq!(d.capability, "graph_traverse_at");
+                assert!(
+                    d.reason.contains("ADR-024"),
+                    "Unexpected reason: {}",
+                    d.reason
+                );
             }
             _ => panic!("Expected CapabilityUnsupported with ADR-024"),
         }
@@ -478,8 +482,8 @@ mod tests {
             .traverse_at_time(EntityId::new(1), 2, TxId::new(10))
             .await;
         match res_time {
-            Err(crate::error::ContextraError::CapabilityUnsupported { capability, .. }) => {
-                assert_eq!(capability, "graph_traverse_at_time");
+            Err(crate::error::ContextraError::CapabilityUnsupported(d)) => {
+                assert_eq!(d.capability, "graph_traverse_at_time");
             }
             _ => panic!("Expected CapabilityUnsupported for traverse_at_time"),
         }
@@ -488,8 +492,8 @@ mod tests {
             .personalized_page_rank(&[EntityId::new(1)], &PprConfig::default())
             .await;
         match res_ppr {
-            Err(crate::error::ContextraError::CapabilityUnsupported { capability, .. }) => {
-                assert_eq!(capability, "graph_ppr");
+            Err(crate::error::ContextraError::CapabilityUnsupported(d)) => {
+                assert_eq!(d.capability, "graph_ppr");
             }
             _ => panic!("Expected CapabilityUnsupported for personalized_page_rank"),
         }
@@ -498,9 +502,13 @@ mod tests {
             .personalized_page_rank_at(&[EntityId::new(1)], &PprConfig::default(), 42)
             .await;
         match res_ppr_at {
-            Err(crate::error::ContextraError::CapabilityUnsupported { capability, reason }) => {
-                assert_eq!(capability, "graph_ppr_snapshot");
-                assert!(reason.contains("ADR-024"), "Unexpected reason: {reason}");
+            Err(crate::error::ContextraError::CapabilityUnsupported(d)) => {
+                assert_eq!(d.capability, "graph_ppr_snapshot");
+                assert!(
+                    d.reason.contains("ADR-024"),
+                    "Unexpected reason: {}",
+                    d.reason
+                );
             }
             _ => panic!("Expected CapabilityUnsupported for personalized_page_rank_at"),
         }
@@ -510,7 +518,7 @@ mod tests {
             Err(crate::error::ContextraError::SnapshotUnsupportedForSignal(msg)) => {
                 assert_eq!(
                     msg,
-                    "PathRag strategy does not support snapshot-isolated retrieval"
+                    "PathRag strategy does not support snapshot-isolated retrieval".into()
                 );
             }
             _ => panic!("Expected SnapshotUnsupportedForSignal for path_rag_at"),

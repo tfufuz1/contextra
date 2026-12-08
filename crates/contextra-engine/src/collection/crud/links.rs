@@ -12,6 +12,10 @@ use contextra_types::{DocId, Result};
 impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     /// Links two memories together with a specific relation (Zettelkasten A-MEM).
     #[tracing::instrument(level = "trace", skip(self))]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "D-93/none-is-meaning: unparsbarer optionaler Wert gilt als nicht gesetzt"
+    )]
     pub async fn link_memories(
         &self,
         from: DocId,
@@ -86,7 +90,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                                     });
                                     let links_val = serde_json::to_value(links).map_err(|e| {
                                         contextra_types::ContextraError::Serialization(
-                                            e.to_string(),
+                                            e.to_string().into(),
                                         )
                                     })?;
                                     obj.insert("links".to_string(), links_val);
@@ -185,10 +189,13 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                 break;
             }
             if curr == from {
-                return Err(contextra_types::ContextraError::InvalidInput(format!(
-                    "Cyclic {:?} relation detected: document {:?} transitively reaches {:?}",
-                    relation, to, from
-                )));
+                return Err(contextra_types::ContextraError::InvalidInput(
+                    format!(
+                        "Cyclic {:?} relation detected: document {:?} transitively reaches {:?}",
+                        relation, to, from
+                    )
+                    .into(),
+                ));
             }
             let links = self.get_links(curr).await?;
             for link in links {
@@ -201,6 +208,10 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     }
 
     /// Appends memory link to stored document metadata/full struct.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "D-93/none-is-meaning: unparsbarer optionaler Wert gilt als nicht gesetzt"
+    )]
     async fn update_metadata_links(
         &self,
         tx: contextra_types::TxId,
@@ -232,7 +243,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                     });
 
                     let links_val = serde_json::to_value(links).map_err(|e| {
-                        contextra_types::ContextraError::Serialization(e.to_string())
+                        contextra_types::ContextraError::Serialization(e.to_string().into())
                     })?;
                     obj.insert("links".to_string(), links_val);
                     obj.insert("updated_at_tx".to_string(), serde_json::json!(tx.inner()));
@@ -261,7 +272,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                     });
 
                     let links_val = serde_json::to_value(links).map_err(|e| {
-                        contextra_types::ContextraError::Serialization(e.to_string())
+                        contextra_types::ContextraError::Serialization(e.to_string().into())
                     })?;
                     obj.insert("links".to_string(), links_val);
                     obj.insert("updated_at_tx".to_string(), serde_json::json!(tx.inner()));

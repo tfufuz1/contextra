@@ -26,7 +26,6 @@ async fn test_group_commit_hmac_chain_no_bifurcation() {
     let dir = tempdir().expect("tempdir creation failed");
     let config = LsmConfig {
         path: dir.path().to_path_buf(),
-        group_commit_window_micros: 500,
         ..Default::default()
     };
 
@@ -129,7 +128,6 @@ async fn test_out_of_order_append_hmac_chain_ordering() {
     let dir = tempdir().expect("tempdir creation failed");
     let config = LsmConfig {
         path: dir.path().to_path_buf(),
-        group_commit_window_micros: 0,
         ..Default::default()
     };
 

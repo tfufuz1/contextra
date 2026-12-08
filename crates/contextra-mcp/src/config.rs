@@ -31,11 +31,14 @@ fn no_provider_error() -> ContextraError {
     } else {
         avail.join(", ")
     };
-    ContextraError::InvalidInput(format!(
-        "Kein Embedding-Provider konfiguriert / No embedding provider configured. \
+    ContextraError::InvalidInput(
+        format!(
+            "Kein Embedding-Provider konfiguriert / No embedding provider configured. \
          Bitte CONTEXTRA_EMBEDDING_PROVIDER setzen. \
          Einkompilierte Provider / Available compiled providers: [{avail_str}]."
-    ))
+        )
+        .into(),
+    )
 }
 
 #[cfg(not(any(test, feature = "test-utils")))]
@@ -46,13 +49,13 @@ fn uncompiled_provider_error(provider: &str) -> ContextraError {
     } else {
         avail.join(", ")
     };
-    ContextraError::CapabilityUnsupported {
-        capability: format!("{provider} embedding backend"),
-        reason: format!(
+    ContextraError::capability_unsupported(
+        format!("{provider} embedding backend"),
+        format!(
             "Provider '{provider}' ist nicht einkompiliert / Provider '{provider}' is not compiled in (Feature '{provider}' erforderlich). \
              Verfügbare einkompilierte Provider / Available compiled providers: [{avail_str}]."
         ),
-    }
+    )
 }
 
 fn unknown_provider_error(provider: &str) -> ContextraError {
@@ -62,10 +65,13 @@ fn unknown_provider_error(provider: &str) -> ContextraError {
     } else {
         avail.join(", ")
     };
-    ContextraError::InvalidInput(format!(
+    ContextraError::InvalidInput(
+        format!(
         "Unbekannter Embedding-Provider '{provider}' / Unknown embedding provider '{provider}'. \
          Verfügbare einkompilierte Provider / Available compiled providers: [{avail_str}]."
-    ))
+    )
+        .into(),
+    )
 }
 
 /// Startup embedding self-test (probe) verifying provider functionality.
@@ -83,23 +89,24 @@ pub fn verify_embedding_provider(
                 .enable_all()
                 .build()
                 .map_err(|e| {
-                    ContextraError::Internal(format!(
-                        "Konnte Tokio-Laufzeit für Probe nicht erstellen: {e}"
-                    ))
+                    ContextraError::Internal(
+                        format!("Konnte Tokio-Laufzeit für Probe nicht erstellen: {e}").into(),
+                    )
                 })?;
             rt.block_on(probe_fut)
         }
     }
     .map_err(|e| {
-        ContextraError::Internal(format!(
-            "Embedding-Selbsttest Probe fehlgeschlagen / Embedding probe failed: {e}"
-        ))
+        ContextraError::Internal(
+            format!("Embedding-Selbsttest Probe fehlgeschlagen / Embedding probe failed: {e}")
+                .into(),
+        )
     })?;
 
     // Probe check 1: Dimension > 0
     if vec.is_empty() {
         return Err(ContextraError::Internal(
-            "Embedding-Selbsttest fehlgeschlagen: Vektordimension ist 0 / Embedding self-test failed: vector dimension is 0".to_string(),
+            ("Embedding-Selbsttest fehlgeschlagen: Vektordimension ist 0 / Embedding self-test failed: vector dimension is 0".to_string()).into(),
         ));
     }
 
@@ -107,7 +114,7 @@ pub fn verify_embedding_provider(
     let is_all_zero = vec.iter().all(|&x| x == 0f32);
     if is_all_zero {
         return Err(ContextraError::Internal(
-            "Embedding-Selbsttest fehlgeschlagen: Vektor ist komplett Null / Embedding self-test failed: vector is all zeros".to_string(),
+            ("Embedding-Selbsttest fehlgeschlagen: Vektor ist komplett Null / Embedding self-test failed: vector is all zeros".to_string()).into(),
         ));
     }
 
@@ -116,7 +123,7 @@ pub fn verify_embedding_provider(
     if !norm.is_finite() || !(1e-6..=1e6).contains(&norm) {
         return Err(ContextraError::Internal(format!(
             "Embedding-Selbsttest fehlgeschlagen: Unplausibler Normwert {norm} / Embedding self-test failed: implausible norm {norm}"
-        )));
+        ).into()));
     }
 
     // Probe check 4: Dimension matches expected_dim if provided
@@ -125,7 +132,7 @@ pub fn verify_embedding_provider(
             return Err(ContextraError::Internal(format!(
                 "Embedding-Selbsttest fehlgeschlagen: Dimension {got} stimmt nicht mit erwarteter Indexdimension {exp} überein / Dimension mismatch: got {got}, expected {exp}",
                 got = vec.len()
-            )));
+            ).into()));
         }
     }
 
@@ -297,7 +304,8 @@ pub fn create_llm_text_generator(
         Some(p) if !p.trim().is_empty() => p.trim().to_lowercase(),
         _ => {
             return Err(ContextraError::InvalidInput(
-                "Kein LLM-Generator konfiguriert / No LLM generator configured.".to_string(),
+                ("Kein LLM-Generator konfiguriert / No LLM generator configured.".to_string())
+                    .into(),
             ))
         }
     };

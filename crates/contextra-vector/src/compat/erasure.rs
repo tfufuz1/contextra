@@ -103,7 +103,7 @@ impl HnswErasure {
             .mmap_index
             .read()
             .as_ref()
-            .and_then(|m| usize::try_from(m.header().node_count()).ok())
+            .and_then(|m| contextra_types::try_narrow::<_, usize>(m.header().node_count()))
             .unwrap_or(0);
         if let Some(mmap_idx) = self.index.inner.cold.mmap_index.read().as_ref() {
             for idx in 0..mmap_count {
@@ -143,7 +143,7 @@ impl HnswErasure {
             .mmap_index
             .read()
             .as_ref()
-            .and_then(|m| usize::try_from(m.header().node_count()).ok())
+            .and_then(|m| contextra_types::try_narrow::<_, usize>(m.header().node_count()))
             .unwrap_or(0);
         let m = self.index.inner.cold.config.m;
         let mut zeroized = false;
@@ -285,7 +285,7 @@ impl ErasureLayer for HnswErasure {
                 {
                     let cursor_bytes: [u8; 8] = bytes
                         .get(9..17)
-                        .and_then(|s| s.try_into().ok())
+                        .and_then(|s| s.first_chunk().copied())
                         .ok_or_else(|| {
                             Self::layer_error(
                                 contextra_types::LayerErrorKind::Permanent,

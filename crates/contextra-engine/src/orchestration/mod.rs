@@ -130,7 +130,9 @@ impl WorkflowState<Draft> {
     pub fn prepare(self) -> Result<WorkflowState<Prepared>> {
         if self.steps.is_empty() {
             return Err(ContextraError::Internal(
-                "Workflow enthält keine Ausführungsschritte".to_string(),
+                "Workflow enthält keine Ausführungsschritte"
+                    .to_string()
+                    .into(),
             ));
         }
         Ok(WorkflowState {
@@ -259,7 +261,11 @@ mod tests {
             &'a self,
             _context: &'a mut WorkflowContext,
         ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
-            Box::pin(async move { Err(ContextraError::Internal("Simulierter Fehler".to_string())) })
+            Box::pin(async move {
+                Err(ContextraError::Internal(
+                    "Simulierter Fehler".to_string().into(),
+                ))
+            })
         }
     }
 

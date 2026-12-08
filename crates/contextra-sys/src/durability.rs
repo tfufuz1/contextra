@@ -294,11 +294,19 @@ pub fn write_atomic(target: &Path, data: &[u8]) -> IoResult<DirSyncStatus> {
     })();
 
     if let Err(e) = write_res {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "D-93/none-is-meaning: Aufräumen nach Fehlschlag; der Primärfehler hat Vorrang, eine verwaiste Temp-Datei wird nie gelesen"
+        )]
         let _ = std::fs::remove_file(&tmp_path);
         return Err(e);
     }
 
     if let Err(e) = atomic_rename_durable(&tmp_path, target) {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "D-93/none-is-meaning: Aufräumen nach Fehlschlag; der Primärfehler hat Vorrang, eine verwaiste Temp-Datei wird nie gelesen"
+        )]
         let _ = std::fs::remove_file(&tmp_path);
         return Err(e);
     }

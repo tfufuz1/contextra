@@ -81,7 +81,7 @@ fn parse_mcp(mut args: impl Iterator<Item = OsString>) -> Result<McpArgs, &'stat
         embed_model: None,
     };
     while let Some(arg) = args.next() {
-        let mut text = || args.next().and_then(|v| v.into_string().ok()).ok_or(USAGE);
+        let mut text = || args.next().ok_or(USAGE)?.into_string().map_err(|_| USAGE);
         match arg.to_str() {
             Some("--data-dir") => parsed.data_dir = args.next().ok_or(USAGE)?.into(),
             Some("--allow-write") => parsed.allow_write = true,

@@ -16,7 +16,6 @@ async fn test_group_commit_concurrency_stress_200_tasks() {
         path: tmp.path().to_path_buf(),
         memtable_size_limit: 64 * 1024 * 1024,
         max_ram_mb: 512,
-        group_commit_window_micros: 500,
         ..Default::default()
     };
 
@@ -82,7 +81,6 @@ async fn run_latency_benchmark(
         path: tmp.path().to_path_buf(),
         memtable_size_limit: 64 * 1024 * 1024,
         max_ram_mb: 512,
-        group_commit_window_micros: 500,
         ..Default::default()
     };
 

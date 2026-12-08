@@ -12,7 +12,6 @@ async fn test_commit_cancel_safety_future_dropped_leaves_chain_or_state_corrupt(
 
     let config = LsmConfig {
         path: path.clone(),
-        group_commit_window_micros: 0, // Single commit mode
         ..Default::default()
     };
 

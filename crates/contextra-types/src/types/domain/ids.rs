@@ -60,7 +60,7 @@ impl TenantId {
     pub fn try_new(id: u64) -> Result<Self> {
         if id == 0 {
             Err(ContextraError::InvalidInput(
-                "TenantId(0) is reserved for TenantId::SYSTEM".to_string(),
+                "TenantId(0) is reserved for TenantId::SYSTEM".into(),
             ))
         } else {
             Ok(Self(id))
@@ -126,7 +126,7 @@ impl CollectionId {
     pub fn try_new(id: u64) -> Result<Self> {
         if id == 0 {
             Err(ContextraError::InvalidInput(
-                "CollectionId cannot be 0".to_string(),
+                "CollectionId cannot be 0".into(),
             ))
         } else {
             Ok(Self(id))
@@ -222,9 +222,7 @@ impl DocId {
     /// See **ADR-016** in `DECISIONS.md`.
     pub fn from_key(key: &str) -> Result<Self> {
         if key.is_empty() {
-            return Err(ContextraError::InvalidInput(
-                "Key cannot be empty".to_string(),
-            ));
+            return Err(ContextraError::InvalidInput("Key cannot be empty".into()));
         }
         Ok(Self(hash_key_u64(key)))
     }
@@ -264,9 +262,7 @@ impl DocId {
     /// collision probability p(k) ≈ 10^-15 at 1 trillion documents.
     pub fn from_key(key: &str) -> Result<Self> {
         if key.is_empty() {
-            return Err(ContextraError::InvalidInput(
-                "Key cannot be empty".to_string(),
-            ));
+            return Err(ContextraError::InvalidInput("Key cannot be empty".into()));
         }
         Ok(Self(hash_key_u128(key)))
     }
@@ -505,10 +501,13 @@ impl TxId {
             .checked_add(offset)
             .map(Self)
             .ok_or_else(|| {
-                ContextraError::Transaction(format!(
-                    "Internal TxId allocation offset {offset} overflows u64::MAX (INTERNAL_BASE={})",
-                    Self::INTERNAL_BASE
-                ))
+                ContextraError::Transaction(
+                    format!(
+                        "Internal TxId allocation offset {offset} overflows u64::MAX (INTERNAL_BASE={})",
+                        Self::INTERNAL_BASE
+                    )
+                    .into(),
+                )
             })
     }
 

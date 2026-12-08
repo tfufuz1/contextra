@@ -83,7 +83,6 @@ impl WalObserver for TestObserver {
 async fn create_test_storage(dir: &std::path::Path, group_commit_micros: u64) -> Arc<LsmStorage> {
     let config = LsmConfig {
         path: dir.to_path_buf(),
-        group_commit_window_micros: group_commit_micros,
         memtable_size_limit: 4 * 1024 * 1024,
         ..Default::default()
     };

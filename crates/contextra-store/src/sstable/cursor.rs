@@ -19,7 +19,7 @@ pub(super) struct EntryRef {
 }
 
 fn malformed(what: &str) -> ContextraError {
-    ContextraError::Storage(format!("malformed block: {what}"))
+    ContextraError::Storage(format!("malformed block: {what}").into())
 }
 
 /// Dekodiert Eintrag `idx`: `klen:u16 | key | seq:u64 | tx:u64 | vlen:u32 | value`.

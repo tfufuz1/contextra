@@ -27,7 +27,7 @@ pub(crate) fn map_erasure_error(e: ErasureError) -> ContextraError {
             )
         }
         ErasureError::NotFound => ContextraError::NotFound("erasure job".into()),
-        other => ContextraError::Storage(other.to_string()),
+        other => ContextraError::Storage(other.to_string().into()),
     }
 }
 

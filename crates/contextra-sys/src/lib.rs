@@ -30,6 +30,7 @@
 pub mod acl_win32;
 pub mod dirlock;
 pub mod durability;
+pub mod durable;
 pub mod error;
 pub mod fsclass;
 pub mod mmap;

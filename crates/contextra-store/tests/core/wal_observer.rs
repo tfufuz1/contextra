@@ -52,7 +52,6 @@ async fn test_observer_single_commit_and_properties() {
     let dir = TempDir::new().unwrap();
     let config = LsmConfig {
         path: dir.path().to_path_buf(),
-        group_commit_window_micros: 0,
         ..Default::default()
     };
     let storage = LsmStorage::new(config).await.expect("create storage");
@@ -83,7 +82,6 @@ async fn test_multiple_observers_order() {
     let dir = TempDir::new().unwrap();
     let config = LsmConfig {
         path: dir.path().to_path_buf(),
-        group_commit_window_micros: 0,
         ..Default::default()
     };
     let storage = LsmStorage::new(config).await.expect("create storage");
@@ -115,7 +113,6 @@ async fn test_observer_fail_open_timeout_deregistration() {
     let dir = TempDir::new().unwrap();
     let config = LsmConfig {
         path: dir.path().to_path_buf(),
-        group_commit_window_micros: 0,
         ..Default::default()
     };
     let storage = LsmStorage::new(config).await.expect("create storage");
@@ -178,7 +175,6 @@ async fn test_observer_group_commit_path() {
     let dir = TempDir::new().unwrap();
     let config = LsmConfig {
         path: dir.path().to_path_buf(),
-        group_commit_window_micros: 5_000,
         ..Default::default()
     };
     let storage = Arc::new(LsmStorage::new(config).await.expect("create storage"));

@@ -55,7 +55,9 @@ impl StorageEngine for MockStorage {
         Box::pin(async move {
             if let Some(fail_key) = self.fail_on_put.lock().as_ref() {
                 if key == fail_key {
-                    return Err(ContextraError::Internal("Mock Storage Error".to_string()));
+                    return Err(ContextraError::Internal(
+                        "Mock Storage Error".to_string().into(),
+                    ));
                 }
             }
             self.data.lock().insert(key.to_vec(), value.to_vec());

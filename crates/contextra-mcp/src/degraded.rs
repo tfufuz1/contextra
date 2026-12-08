@@ -102,7 +102,7 @@ impl McpServer {
                     .embedder
                     .embed_batch(&texts)
                     .await
-                    .map_err(|e| ContextraError::Internal(format!("Nachholen: {e}")))?;
+                    .map_err(|e| ContextraError::Internal(format!("Nachholen: {e}").into()))?;
                 if vectors.len() != pending.len() {
                     return Err(ContextraError::Internal(
                         "Nachholen: falsche Anzahl Embeddings".into(),

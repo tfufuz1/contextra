@@ -89,7 +89,6 @@ impl WalObserver for RecordingObserver {
 async fn create_test_storage(dir: &TempDir, group_commit_window_micros: u64) -> Arc<LsmStorage> {
     let config = LsmConfig {
         path: dir.path().to_path_buf(),
-        group_commit_window_micros,
         memtable_size_limit: 4 * 1024 * 1024,
         ..Default::default()
     };

@@ -33,6 +33,10 @@ impl contextra_ports::LlmTextGeneratorStreaming for OllamaClient {
                 .await;
 
             if let Err(err) = res {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "D-93/receiver-gone: Stream-Konsument hat abgebrochen; niemand wartet mehr auf den Fehler"
+                )]
                 let _ = tx.send(Err(err.into())).await;
             }
         });

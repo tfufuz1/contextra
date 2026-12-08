@@ -24,16 +24,16 @@ async fn write_durable_temp(io: &StoreIo, path: &Path, contents: Vec<u8>) -> Res
     tokio::task::spawn_blocking(move || append_file.lock().append_durable(&contents))
         .await
         .map_err(|error| {
-            ContextraError::Storage(format!("Temporary MANIFEST write task failed: {error}"))
+            ContextraError::Storage(format!("Temporary MANIFEST write task failed: {error}").into())
         })?
-        .map_err(|error| ContextraError::Storage(error.to_string()))?;
+        .map_err(|error| ContextraError::Storage(error.to_string().into()))?;
     let sync_file = Arc::clone(&file);
     tokio::task::spawn_blocking(move || sync_file.lock().sync_all())
         .await
         .map_err(|error| {
-            ContextraError::Storage(format!("Temporary MANIFEST sync task failed: {error}"))
+            ContextraError::Storage(format!("Temporary MANIFEST sync task failed: {error}").into())
         })?
-        .map_err(|error| ContextraError::Storage(error.to_string()))?;
+        .map_err(|error| ContextraError::Storage(error.to_string().into()))?;
     drop(file);
     Ok(())
 }
@@ -63,10 +63,13 @@ impl Manifest {
     pub async fn maybe_rollover(&self, threshold_bytes: u64) -> Result<bool> {
         let _operation = self.operation_lock.lock().await;
         if self.is_poisoned() {
-            return Err(ContextraError::Storage(format!(
-                "Manifest handle for {} is poisoned and cannot roll over",
-                self.path.display()
-            )));
+            return Err(ContextraError::Storage(
+                format!(
+                    "Manifest handle for {} is poisoned and cannot roll over",
+                    self.path.display()
+                )
+                .into(),
+            ));
         }
         let current_len = self.file.lock().committed_len();
         let state_snapshot = self.state.lock().await.clone();
@@ -98,10 +101,13 @@ impl Manifest {
                 break path;
             }
             if attempt >= MAX_ATTEMPTS {
-                return Err(ContextraError::Storage(format!(
-                    "Exhausted {} attempts trying to create temporary MANIFEST file {:?}",
-                    MAX_ATTEMPTS, path
-                )));
+                return Err(ContextraError::Storage(
+                    format!(
+                        "Exhausted {} attempts trying to create temporary MANIFEST file {:?}",
+                        MAX_ATTEMPTS, path
+                    )
+                    .into(),
+                ));
             }
         };
 
@@ -127,6 +133,7 @@ impl Manifest {
                 extra.push(crate::manifest::ManifestEntry::FusedFlush {
                     applied_seq: state_snapshot.applied_seq(),
                     sst_files: Vec::new(),
+                    artifacts: state_snapshot.latest_artifacts().clone(),
                 });
             }
             if !extra.is_empty() {
@@ -140,10 +147,13 @@ impl Manifest {
             // Datei. Wird das Future vor dem Handle-Tausch verworfen, vergiftet der Guard.
             swap_guard.armed = true;
             self.io.rename(&tmp_path, &self.path).await.map_err(|e| {
-                ContextraError::Storage(format!(
-                    "Failed to rename temporary MANIFEST from {:?} to {:?}: {e}",
-                    tmp_path, self.path
-                ))
+                ContextraError::Storage(
+                    format!(
+                        "Failed to rename temporary MANIFEST from {:?} to {:?}: {e}",
+                        tmp_path, self.path
+                    )
+                    .into(),
+                )
             })?;
             renamed = true;
 
@@ -163,7 +173,9 @@ impl Manifest {
             })
             .await
             .map_err(|error| {
-                ContextraError::Storage(format!("Reopen MANIFEST metadata task failed: {error}"))
+                ContextraError::Storage(
+                    format!("Reopen MANIFEST metadata task failed: {error}").into(),
+                )
             })??;
 
             self.file.lock().replace_file(reopened_file, len);

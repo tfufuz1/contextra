@@ -111,11 +111,6 @@ async fn child_writer() {
     let db_path_str = std::env::var("CRASH_DB_PATH").expect("CRASH_DB_PATH environment variable");
     let db_path = PathBuf::from(db_path_str);
 
-    let group_commit_micros: u64 = std::env::var("CRASH_GROUP_COMMIT_WINDOW_MICROS")
-        .unwrap_or_else(|_| "500".to_string())
-        .parse()
-        .expect("valid u64 for CRASH_GROUP_COMMIT_WINDOW_MICROS");
-
     let encrypted = std::env::var("CRASH_ENCRYPTION").as_deref() == Ok("1");
 
     let passphrase = if encrypted {
@@ -126,7 +121,6 @@ async fn child_writer() {
 
     let config = LsmConfig {
         path: db_path,
-        group_commit_window_micros: group_commit_micros,
         encryption_passphrase: passphrase,
         ..Default::default()
     };
@@ -213,8 +207,6 @@ async fn test_crash_kill_durability() {
     let current_exe = std::env::current_exe().expect("locate current test binary executable");
 
     for iter in 1..=num_iters {
-        let group_commit_micros: u64 = if rng.gen_bool(0.5) { 0 } else { 2000 };
-
         let encrypted = rng.gen_bool(0.5);
 
         let tmp_dir = TempDir::new().expect("create iteration temp directory");
@@ -229,10 +221,6 @@ async fn test_crash_kill_durability() {
             .env("CRASH_CHILD", "1")
             .env("CRASH_DB_PATH", tmp_dir.path())
             .env("CRASH_ENCRYPTION", if encrypted { "1" } else { "0" })
-            .env(
-                "CRASH_GROUP_COMMIT_WINDOW_MICROS",
-                group_commit_micros.to_string(),
-            )
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .spawn()
@@ -285,7 +273,6 @@ async fn test_crash_kill_durability() {
 
         let config = LsmConfig {
             path: tmp_dir.path().to_path_buf(),
-            group_commit_window_micros: group_commit_micros,
             encryption_passphrase: passphrase.clone(),
             ..Default::default()
         };
@@ -486,7 +473,6 @@ async fn test_crash_kill_durability() {
         if found_file_to_corrupt {
             let corrupt_config = LsmConfig {
                 path: corrupt_tmp.path().to_path_buf(),
-                group_commit_window_micros: group_commit_micros,
                 encryption_passphrase: passphrase.clone(),
                 ..Default::default()
             };

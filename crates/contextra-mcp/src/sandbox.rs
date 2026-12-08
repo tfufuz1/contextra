@@ -256,25 +256,28 @@ impl McpSandbox {
     /// unbedenklich ist (z. B. Schutz vor Bulk-Exfiltration).
     pub fn validate_tool_call(&self, method: &str, _params: &Value) -> Result<()> {
         if method.is_empty() || method.len() > 256 {
-            return Err(ContextraError::InvalidInput(format!(
-                "Sandbox: Tool call method name length invalid: {}",
-                method.len()
-            )));
+            return Err(ContextraError::InvalidInput(
+                format!(
+                    "Sandbox: Tool call method name length invalid: {}",
+                    method.len()
+                )
+                .into(),
+            ));
         }
         let category = Self::try_classify_method(method)?;
         match category {
             ToolCategory::DatabaseRead => {
                 if !self.policy.allow_db_reads {
-                    return Err(ContextraError::InvalidInput(format!(
-                        "Sandbox: DB-Lesezugriff gesperrt für '{method}'"
-                    )));
+                    return Err(ContextraError::InvalidInput(
+                        format!("Sandbox: DB-Lesezugriff gesperrt für '{method}'").into(),
+                    ));
                 }
             }
             ToolCategory::DatabaseWrite => {
                 if !self.policy.allow_db_writes {
-                    return Err(ContextraError::InvalidInput(format!(
-                        "Sandbox: DB-Schreibzugriff gesperrt für '{method}'"
-                    )));
+                    return Err(ContextraError::InvalidInput(
+                        format!("Sandbox: DB-Schreibzugriff gesperrt für '{method}'").into(),
+                    ));
                 }
             }
             ToolCategory::DatabaseErase => {
@@ -292,7 +295,7 @@ impl McpSandbox {
                 if !self.policy.allow_cloud_egress {
                     return Err(ContextraError::InvalidInput(format!(
                         "Sandbox: Cloud-Egress gesperrt für '{method}' — erfordert explizites Opt-in via `allow_cloud_egress`"
-                    )));
+                    ).into()));
                 }
             }
         }
@@ -308,7 +311,9 @@ impl McpSandbox {
                 return Ok(tool.category.clone());
             }
         }
-        Err(ContextraError::InvalidInput("unknown tool".to_string()))
+        Err(ContextraError::InvalidInput(
+            "unknown tool".to_string().into(),
+        ))
     }
 
     /// Klassifiziert die MCP-Methode bzw. den Tool-Namen in eine `ToolCategory`.
@@ -336,10 +341,13 @@ impl McpSandbox {
     {
         let duration = std::time::Duration::from_millis(self.policy.max_execution_ms);
         tokio::time::timeout(duration, fut).await.map_err(|_| {
-            E::from(ContextraError::Internal(format!(
-                "Tool '{}' überschritt Timeout {}ms",
-                tool_name, self.policy.max_execution_ms
-            )))
+            E::from(ContextraError::Internal(
+                format!(
+                    "Tool '{}' überschritt Timeout {}ms",
+                    tool_name, self.policy.max_execution_ms
+                )
+                .into(),
+            ))
         })?
     }
 }

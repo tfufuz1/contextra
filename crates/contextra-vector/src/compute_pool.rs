@@ -54,19 +54,21 @@ impl ComputePool {
             is_shutdown: AtomicBool::new(false),
         });
 
+        let mut started = 0usize;
         for i in 0..workers {
             let rx = Arc::clone(&job_rx);
             let state_clone = Arc::clone(&state);
-            let _ = thread::Builder::new()
+            let spawned = thread::Builder::new()
                 .name(format!("contextra-compute-{}", i))
                 .spawn(move || loop {
                     let job_opt = {
                         let rx_guard = rx.lock();
-                        rx_guard.recv().ok()
+                        // `Err` heißt: Sender geschlossen, der Pool wird abgebaut.
+                        rx_guard.recv()
                     };
 
                     match job_opt {
-                        Some(job) => {
+                        Ok(job) => {
                             state_clone.active_jobs.fetch_add(1, Ordering::SeqCst);
 
                             // SAFETY: `AssertUnwindSafe` is safe here because each job closure
@@ -93,9 +95,20 @@ impl ComputePool {
                             let _lock = state_clone.active_jobs_mutex.lock();
                             state_clone.active_jobs_condvar.notify_all();
                         }
-                        None => break, // Channel closed when PoolState is dropped
+                        Err(_) => break, // Channel closed when PoolState is dropped
                     }
                 });
+            match spawned {
+                Ok(_) => started = started.saturating_add(1),
+                Err(e) => {
+                    tracing::error!(worker = i, error = %e, "ComputePool: Worker-Thread konnte nicht gestartet werden")
+                }
+            }
+        }
+        if started == 0 {
+            // Ohne Worker würde jeder Job ewig warten; Pool gilt als beendet, Jobs werden verworfen
+            // und `TaskHandle` meldet den getrennten Kanal.
+            state.is_shutdown.store(true, Ordering::Release);
         }
 
         Self { inner: state }
@@ -119,6 +132,10 @@ impl ComputePool {
         if self.inner.is_shutdown.load(Ordering::Relaxed) {
             return;
         }
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "D-93/receiver-gone: alle Worker beendet; der verworfene Job trennt den TaskHandle-Kanal"
+        )]
         let _ = self.inner.job_tx.send(Box::new(f));
     }
 
@@ -131,6 +148,10 @@ impl ComputePool {
         let (tx, rx) = channel();
         let job = Box::new(move || {
             let res = f();
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "D-93/receiver-gone: Aufrufer hat den TaskHandle fallen gelassen"
+            )]
             let _ = tx.send(res);
         });
         self.execute(job);

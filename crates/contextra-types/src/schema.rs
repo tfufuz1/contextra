@@ -88,9 +88,9 @@ impl ManifestSchemaVersion {
         match version_byte {
             1 => Ok(Self::V1),
             2 => Ok(Self::V2),
-            other => Err(ContextraError::Serialization(format!(
-                "Unsupported Manifest schema version byte: {other}"
-            ))),
+            other => Err(ContextraError::Serialization(
+                format!("Unsupported Manifest schema version byte: {other}").into(),
+            )),
         }
     }
 

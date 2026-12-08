@@ -465,7 +465,7 @@ impl HnswIndexCore {
             .mmap_index
             .read()
             .as_ref()
-            .and_then(|m| usize::try_from(m.header().node_count()).ok())
+            .and_then(|m| contextra_types::try_narrow::<_, usize>(m.header().node_count()))
             .unwrap_or(0);
         let total = mmap_count + self.hot.nodes.read().len();
         if total == 0 {
@@ -510,7 +510,7 @@ impl HnswIndexCore {
             .mmap_index
             .read()
             .as_ref()
-            .and_then(|m| usize::try_from(m.header().node_count()).ok())
+            .and_then(|m| contextra_types::try_narrow::<_, usize>(m.header().node_count()))
             .unwrap_or(0);
         let m = self.cold.config.m;
 
@@ -524,11 +524,7 @@ impl HnswIndexCore {
             let conns = if current < mmap_count {
                 let mmap_guard = self.cold.mmap_index.read();
                 if let Some(mmap) = mmap_guard.as_ref() {
-                    if let Ok(rec) = mmap.get_node_record(current) {
-                        mmap.get_connections(&rec, 0).unwrap_or_default()
-                    } else {
-                        Vec::new()
-                    }
+                    mmap.connections_lossy(current, 0)
                 } else {
                     Vec::new()
                 }

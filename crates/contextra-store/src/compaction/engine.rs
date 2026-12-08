@@ -32,7 +32,9 @@ fn stream_at(
     idx: usize,
 ) -> Result<&mut crate::sstable::SstableStream> {
     streams.get_mut(idx).ok_or_else(|| {
-        contextra_types::ContextraError::Internal(format!("compaction: invalid stream index {idx}"))
+        contextra_types::ContextraError::Internal(
+            format!("compaction: invalid stream index {idx}").into(),
+        )
     })
 }
 
@@ -602,7 +604,7 @@ impl CompactionEngine {
                 .map_err(|e| {
                     contextra_types::ContextraError::Storage(format!(
                         "Compaction commit task failed: {e}"
-                    ))
+                    ).into())
                 })??,
             None => commit.run().await?,
         }

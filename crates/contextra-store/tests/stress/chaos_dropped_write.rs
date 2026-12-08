@@ -98,14 +98,10 @@ async fn test_chaos_dropped_write_error_propagation_and_recovery() {
                 io_err
             );
         }
-        Err(ContextraError::DurabilityOutcomeUnknown { cause, .. }) => {
+        Err(ContextraError::DurabilityOutcomeUnknown { reason }) => {
             assert!(
-                matches!(
-                    cause,
-                    contextra_types::PoisonCauseKind::WriteFailed
-                        | contextra_types::PoisonCauseKind::FsyncFailed
-                ),
-                "unexpected poison cause: {cause:?}"
+                !reason.trim().is_empty(),
+                "DurabilityOutcomeUnknown muss einen Grund tragen"
             );
         }
         Err(other) => {

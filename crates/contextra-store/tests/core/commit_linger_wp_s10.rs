@@ -21,7 +21,6 @@ const BOUND: Duration = Duration::from_millis(2_000);
 fn config(dir: &TempDir) -> LsmConfig {
     LsmConfig {
         path: dir.path().to_path_buf(),
-        group_commit_window_micros: HUGE_WINDOW_MICROS,
         ..Default::default()
     }
 }

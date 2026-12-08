@@ -498,7 +498,6 @@ async fn test_concurrent_commits_with_gate_and_wal_cut() {
     let dir = tempdir().unwrap();
     let cfg = LsmConfig {
         path: dir.path().to_path_buf(),
-        group_commit_window_micros: 500,
         ..Default::default()
     };
     let storage = Arc::new(LsmStorage::open(cfg).await.unwrap());

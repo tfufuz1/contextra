@@ -6,7 +6,7 @@
 
 //! HNSW Persistence Layer — Serialisierung und mmap-Mapping für Vektor-Indizes.
 
-pub mod durable;
+pub use contextra_sys::durable;
 mod header;
 pub(crate) mod mmap;
 mod node;

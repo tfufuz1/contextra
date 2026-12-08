@@ -38,7 +38,9 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                     } else {
                         // Korruption ist kein Tombstone (F-11).
                         return Err(contextra_types::ContextraError::Storage(
-                            "Korrupte Dokument-Metadaten bei der Hydration".to_string(),
+                            "Korrupte Dokument-Metadaten bei der Hydration"
+                                .to_string()
+                                .into(),
                         ));
                     };
                 let rank = u32::try_from(results.len() + 1).unwrap_or(u32::MAX);
@@ -88,7 +90,9 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                     } else {
                         // Korruption ist kein Tombstone (F-11).
                         return Err(contextra_types::ContextraError::Storage(
-                            "Korrupte Dokument-Metadaten bei der Hydration".to_string(),
+                            "Korrupte Dokument-Metadaten bei der Hydration"
+                                .to_string()
+                                .into(),
                         ));
                     };
                 let prov = crate::ProvenanceRecord {

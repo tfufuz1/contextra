@@ -172,7 +172,9 @@ impl ErasureRuntime {
         self.inner.notify.notify_one();
         let handle = self.worker.lock().take();
         if let Some(h) = handle {
-            let _ = h.await;
+            if let Err(e) = h.await {
+                tracing::error!("erasure worker endete abnormal: {e}");
+            }
         }
     }
 }

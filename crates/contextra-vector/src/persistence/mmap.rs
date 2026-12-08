@@ -267,6 +267,23 @@ impl MmapIndex {
         Ok(slice)
     }
 
+    /// Nachbarliste von Knoten `idx` auf `layer`; ein Lesefehler wird gemeldet und als leer behandelt.
+    ///
+    /// Für Traversierung und Reparatur, die einen beschädigten Knoten überspringen sollen.
+    /// Der Fehler wird sichtbar geloggt statt verschluckt (`D-93`).
+    pub fn connections_lossy(&self, idx: usize, layer: usize) -> Vec<u32> {
+        match self
+            .get_node_record(idx)
+            .and_then(|rec| self.get_connections(&rec, layer))
+        {
+            Ok(conns) => conns,
+            Err(e) => {
+                tracing::warn!(node = idx, layer, error = %e, "HNSW-Mmap: Nachbarliste unlesbar, Knoten wird übersprungen");
+                Vec::new()
+            }
+        }
+    }
+
     pub fn get_connections(&self, record: &NodeRecord, layer: usize) -> Result<Vec<u32>> {
         let offset = crate::casting::u64_to_usize(record.connections_offset)?;
         let num_layers_byte = *self

@@ -230,10 +230,13 @@ impl TokenBudget {
                 .saturating_sub(current_consumed);
 
             if avail == 0 || avail < amount {
-                return Err(ContextraError::Internal(format!(
-                    "Token budget exhausted before step execution (available: {}, required: {})",
-                    avail, amount
-                )));
+                return Err(ContextraError::Internal(
+                    format!(
+                        "Token budget exhausted before step execution (available: {}, required: {})",
+                        avail, amount
+                    )
+                    .into(),
+                ));
             }
 
             let next_consumed = current_consumed.saturating_add(amount);
@@ -262,10 +265,13 @@ impl TokenBudget {
     pub fn try_reserve(&self, tokens: usize) -> Result<()> {
         let avail = self.available();
         if avail == 0 || avail < tokens {
-            return Err(ContextraError::Internal(format!(
-                "Token budget exhausted before step execution (available: {}, required: {})",
-                avail, tokens
-            )));
+            return Err(ContextraError::Internal(
+                format!(
+                    "Token budget exhausted before step execution (available: {}, required: {})",
+                    avail, tokens
+                )
+                .into(),
+            ));
         }
         self.consume(tokens);
         Ok(())

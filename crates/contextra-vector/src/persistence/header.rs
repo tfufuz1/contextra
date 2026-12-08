@@ -653,15 +653,14 @@ pub(crate) fn verify_v3_trailer_frame(bytes: &[u8]) -> Result<usize> {
         offset: trailer_offset_u64,
         kind: crate::error::CorruptKind::Truncated,
     })?;
-    let magic_bytes: [u8; 8] =
-        trailer
-            .get(0..8)
-            .and_then(|s| s.try_into().ok())
-            .ok_or(VectorError::Corrupt {
-                section: crate::error::Section::Trailer,
-                offset: trailer_offset_u64,
-                kind: crate::error::CorruptKind::OutOfBounds,
-            })?;
+    let magic_bytes: [u8; 8] = trailer
+        .get(0..8)
+        .and_then(|s| s.first_chunk().copied())
+        .ok_or(VectorError::Corrupt {
+            section: crate::error::Section::Trailer,
+            offset: trailer_offset_u64,
+            kind: crate::error::CorruptKind::OutOfBounds,
+        })?;
     let magic = u64::from_le_bytes(magic_bytes);
     if magic != HNSW_V3_COMMIT_MAGIC {
         return Err(VectorError::Corrupt {
@@ -671,15 +670,14 @@ pub(crate) fn verify_v3_trailer_frame(bytes: &[u8]) -> Result<usize> {
         });
     }
 
-    let recorded_len_bytes: [u8; 8] =
-        trailer
-            .get(8..16)
-            .and_then(|s| s.try_into().ok())
-            .ok_or(VectorError::Corrupt {
-                section: crate::error::Section::Trailer,
-                offset: trailer_offset_u64.saturating_add(8),
-                kind: crate::error::CorruptKind::OutOfBounds,
-            })?;
+    let recorded_len_bytes: [u8; 8] = trailer
+        .get(8..16)
+        .and_then(|s| s.first_chunk().copied())
+        .ok_or(VectorError::Corrupt {
+            section: crate::error::Section::Trailer,
+            offset: trailer_offset_u64.saturating_add(8),
+            kind: crate::error::CorruptKind::OutOfBounds,
+        })?;
     let recorded_len = u64::from_le_bytes(recorded_len_bytes);
     let recorded_len_usize =
         crate::casting::u64_to_usize(recorded_len).map_err(|_| VectorError::Corrupt {

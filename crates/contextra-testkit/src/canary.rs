@@ -253,6 +253,10 @@ pub fn canary_scan(root: &Path, canary: &Canary) -> io::Result<Vec<Hit>> {
     scan_tree(root, &needles, ScanOpts::default())
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "D-93/none-is-meaning: Nicht-UTF-8 heißt kein JSON-Inhalt, der Kanarienvogel greift dann nicht"
+)]
 fn json_escape_contents(bytes: &[u8]) -> Option<Vec<u8>> {
     let text = std::str::from_utf8(bytes).ok()?;
     let mut escaped = Vec::with_capacity(bytes.len());

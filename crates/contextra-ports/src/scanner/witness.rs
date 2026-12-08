@@ -5,7 +5,7 @@
 
 #![forbid(unsafe_code)]
 
-use super::layer::{ScanTechnique, WitnessLayer};
+use super::layer::{MeasureKind, ScanTechnique, WitnessLayer};
 use crate::ScanMethod;
 use serde::Serialize;
 
@@ -19,6 +19,7 @@ pub struct LayerWitness {
     scanned: u64,
     remaining: u64,
     technique: ScanTechnique,
+    measure_kind: MeasureKind,
     method: ScanMethod,
     digest: [u8; 32],
     measured_at: u64,
@@ -42,11 +43,24 @@ impl LayerWitness {
             ScanTechnique::NotMeasured(reason) => ScanMethod::NotMeasured(reason.clone()),
             ScanTechnique::FeatureDisabled => ScanMethod::FeatureDisabled,
         };
+        let measure_kind = match &technique {
+            ScanTechnique::Structural
+            | ScanTechnique::DecryptedView
+            | ScanTechnique::IndexIntrospection => MeasureKind::Complete,
+            ScanTechnique::NeedleScan => MeasureKind::Sample {
+                n: scanned,
+                total: scanned,
+            },
+            ScanTechnique::NotMeasured(_) | ScanTechnique::FeatureDisabled => {
+                MeasureKind::NotMeasured
+            }
+        };
         Self {
             layer,
             scanned,
             remaining,
             technique,
+            measure_kind,
             method,
             digest,
             measured_at,
@@ -76,6 +90,11 @@ impl LayerWitness {
     /// Gibt die angewandte Scantechnik zurück.
     pub fn technique(&self) -> &ScanTechnique {
         &self.technique
+    }
+
+    /// Gibt die Messart nach `D-102` zurück.
+    pub fn measure_kind(&self) -> MeasureKind {
+        self.measure_kind
     }
 
     /// Gibt die ScanMethod-Entsprechung zurück.

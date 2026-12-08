@@ -116,10 +116,13 @@ impl ErasureRuntimeInner {
             Ok(g) => g,
             Err(e) => {
                 // Before `Gated` the job is aborted; the gate was never published.
-                let _ = self
+                if let Err(fail_err) = self
                     .kernel
                     .fail(req.id, None, LayerErrorKind::Permanent)
-                    .await;
+                    .await
+                {
+                    tracing::error!("erasure: Abbruch nach Gate-Fehler nicht vermerkt: {fail_err}");
+                }
                 return Err(e);
             }
         };
@@ -327,14 +330,19 @@ impl ErasureRuntimeInner {
             LayerErrorKind::Cancelled => DriveOutcome::Paused,
             LayerErrorKind::Poisoned => DriveOutcome::Poisoned,
             LayerErrorKind::Retryable => {
-                let _ = self
+                if let Err(e) = self
                     .kernel
                     .fail(id, layer.as_ref(), LayerErrorKind::Retryable)
-                    .await;
+                    .await
+                {
+                    tracing::error!("erasure: Retry-Vermerk fehlgeschlagen: {e}");
+                }
                 DriveOutcome::Retry(self.backoff(job.attempt))
             }
             LayerErrorKind::Permanent | LayerErrorKind::ScopeViolation => {
-                let _ = self.kernel.fail(id, layer.as_ref(), kind).await;
+                if let Err(e) = self.kernel.fail(id, layer.as_ref(), kind).await {
+                    tracing::error!("erasure: Quarantäne-Vermerk fehlgeschlagen: {e}");
+                }
                 tracing::error!("erasure job quarantined");
                 DriveOutcome::Quarantined
             }
@@ -483,9 +491,15 @@ impl ErasureRuntimeInner {
         if let Some(snaps) = &self.snapshots {
             let policy = contextra_store::txn::ReapPolicy {
                 max_pin_age: self.cfg.max_pin_age,
-                max_guard_age: None,
+                max_guard_age: Some(self.cfg.max_pin_age),
             };
-            let _ = snaps.reap_expired(policy, now_unix);
+            let reaped = snaps.reap_expired(policy, now_unix);
+            if !reaped.is_empty() {
+                tracing::debug!(
+                    count = reaped.len(),
+                    "Reaped expired snapshot registrations"
+                );
+            }
         }
 
         for job in batch {

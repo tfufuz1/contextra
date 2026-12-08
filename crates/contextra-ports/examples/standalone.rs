@@ -134,7 +134,7 @@ impl Vfs for InMemoryVfs {
             .lock()
             .map_err(|_| ContextraError::Internal("lock failed".into()))?;
         let len = files.get(path).map(|v| v.len()).unwrap_or(0);
-        u64::try_from(len).map_err(|e| ContextraError::Internal(e.to_string()))
+        u64::try_from(len).map_err(|e| ContextraError::Internal(e.to_string().into()))
     }
 
     fn list_dir(&self, path: &Path) -> Result<Vec<String>, ContextraError> {

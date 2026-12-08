@@ -140,13 +140,13 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
 
                 if let Ok(val) = serde_json::from_slice(&v) {
                     if results.len() >= effective_limit {
-                        return Err(contextra_types::ContextraError::LimitExceeded {
-                            limit: effective_limit,
-                            context: format!(
+                        return Err(contextra_types::ContextraError::limit_exceeded(
+                            effective_limit,
+                            format!(
                                 "scan_prefix(prefix={})",
                                 String::from_utf8_lossy(&real_prefix)
                             ),
-                        });
+                        ));
                     }
                     results.push((user_key, val));
                 }
@@ -231,10 +231,10 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
 
                 if let Ok(val) = serde_json::from_slice(&v) {
                     if results.len() >= effective_limit {
-                        return Err(contextra_types::ContextraError::LimitExceeded {
-                            limit: effective_limit,
-                            context: "scan()".to_string(),
-                        });
+                        return Err(contextra_types::ContextraError::limit_exceeded(
+                            effective_limit,
+                            "scan()",
+                        ));
                     }
                     results.push((user_key, val));
                 }

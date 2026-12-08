@@ -67,9 +67,9 @@ pub(crate) fn collect_entity_incident_edges(
 
 pub(crate) fn validate_traversal_params(max_hops: usize) -> Result<()> {
     if max_hops > 100 {
-        return Err(ContextraError::InvalidInput(format!(
-            "max_hops {max_hops} exceeds upper safety limit of 100"
-        )));
+        return Err(ContextraError::InvalidInput(
+            format!("max_hops {max_hops} exceeds upper safety limit of 100").into(),
+        ));
     }
     if max_hops > MAX_TRAVERSAL_HOPS as usize {
         tracing::warn!(

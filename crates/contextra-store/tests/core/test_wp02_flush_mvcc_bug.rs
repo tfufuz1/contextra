@@ -14,7 +14,6 @@ async fn test_flush_loses_old_mvcc_versions_bug() -> contextra_types::Result<()>
     let tmp = tempfile::TempDir::new().unwrap();
     let config = LsmConfig {
         path: tmp.path().to_path_buf(),
-        group_commit_window_micros: 0,
         ..Default::default()
     };
 

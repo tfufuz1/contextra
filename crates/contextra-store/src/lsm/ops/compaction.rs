@@ -69,14 +69,25 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
         let cut_seq = barrier.cut_seq;
         let wal_checkpoint = barrier.wal_checkpoint;
         let time_index_bytes = barrier.time_index_bytes;
+        let actor_state_bytes = barrier.actor_state_bytes;
+        let frozen_views = barrier.frozen_views;
 
         if to_flush.is_empty() {
+            let artifacts = write_fused_artifacts(
+                storage,
+                cut_seq,
+                &time_index_bytes,
+                &actor_state_bytes,
+                &frozen_views,
+            )
+            .await?;
             let _catalog_lock = storage.catalog_mutex.lock().await;
             let manifest_entries = vec![
                 crate::manifest::ManifestEntry::WalCheckpointV5(wal_checkpoint),
                 crate::manifest::ManifestEntry::FusedFlush {
                     applied_seq: cut_seq,
                     sst_files: Vec::new(),
+                    artifacts,
                 },
             ];
             storage.manifest.append_batch(&manifest_entries).await?;
@@ -99,6 +110,8 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
             cut_seq,
             wal_checkpoint,
             time_index_bytes,
+            actor_state_bytes,
+            frozen_views,
         )
         .await;
 
@@ -117,6 +130,101 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
     .await
 }
 
+async fn write_fused_artifacts(
+    storage: &LsmStorage,
+    cut_seq: CommitSeq,
+    time_index_bytes: &[u8],
+    actor_state_bytes: &[u8],
+    frozen_views: &contextra_ports::FrozenViews,
+) -> Result<crate::manifest::FusedFlushArtifacts> {
+    let io = storage.config.vfs.clone().unwrap_or_default();
+    let seq_val = cut_seq.as_u64();
+    let mut artifacts = crate::manifest::FusedFlushArtifacts::default();
+
+    if !time_index_bytes.is_empty() {
+        let name = format!("time_index-{seq_val:020}.bin");
+        io.write_atomic(&storage.config.path.join(&name), time_index_bytes.to_vec())
+            .await?;
+        artifacts.time_index_file = Some(name);
+    }
+
+    if !actor_state_bytes.is_empty() {
+        let name = format!("actor_state-{seq_val:020}.bin");
+        io.write_atomic(&storage.config.path.join(&name), actor_state_bytes.to_vec())
+            .await?;
+        artifacts.actor_state_file = Some(name);
+    }
+
+    if !frozen_views.collections.is_empty() {
+        let vis_bytes = crate::segments::encode_vis_table_snapshot(&frozen_views.collections)?;
+        let vis_name = format!("vis_table-{seq_val:020}.bin");
+        io.write_atomic(&storage.config.path.join(&vis_name), vis_bytes)
+            .await?;
+        artifacts.vis_table_file = Some(vis_name);
+
+        let gated_slots = std::collections::BTreeSet::new();
+        let max_part = usize::try_from(crate::segments::DEFAULT_MAX_REWRITE_FILE_BYTES)
+            .unwrap_or(64 * 1024 * 1024);
+
+        for col in &frozen_views.collections {
+            let vparts = crate::segments::encode_vector_segment_parts(
+                col.tenant,
+                col.col,
+                col.gen,
+                &col.vectors,
+                &gated_slots,
+                max_part,
+            )?;
+            for (part_idx, bytes) in vparts.into_iter().enumerate() {
+                let name = format!(
+                    "vec-t{}-c{}-g{}-s{seq_val:020}-p{part_idx:04}.vseg",
+                    col.tenant.as_u64(),
+                    col.col.as_u32(),
+                    col.gen.as_u64()
+                );
+                io.write_atomic(&storage.config.path.join(&name), bytes)
+                    .await?;
+                artifacts.vector_segments.push(name);
+            }
+
+            let tparts = crate::segments::encode_text_segment_parts(
+                col.tenant,
+                col.col,
+                col.gen,
+                &col.doc_lengths,
+                &col.text_postings,
+                &gated_slots,
+                max_part,
+            )?;
+            for (part_idx, bytes) in tparts.into_iter().enumerate() {
+                let name = format!(
+                    "txt-t{}-c{}-g{}-s{seq_val:020}-p{part_idx:04}.tseg",
+                    col.tenant.as_u64(),
+                    col.col.as_u32(),
+                    col.gen.as_u64()
+                );
+                io.write_atomic(&storage.config.path.join(&name), bytes)
+                    .await?;
+                artifacts.text_segments.push(name);
+            }
+
+            if let Some((covered, ref hnsw_bytes)) = col.hnsw_snapshot {
+                let name = format!(
+                    "hnsw-t{}-c{}-g{}-s{seq_val:020}.bin",
+                    col.tenant.as_u64(),
+                    col.col.as_u32(),
+                    col.gen.as_u64()
+                );
+                io.write_atomic(&storage.config.path.join(&name), hnsw_bytes.to_vec())
+                    .await?;
+                artifacts.hnsw_snapshot = Some((covered, name));
+            }
+        }
+    }
+
+    Ok(artifacts)
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn build_and_commit_flush_sstable(
     storage: &LsmStorage,
@@ -126,6 +234,8 @@ async fn build_and_commit_flush_sstable(
     cut_seq: CommitSeq,
     wal_checkpoint: WalCheckpoint,
     time_index_bytes: Vec<u8>,
+    actor_state_bytes: Vec<u8>,
+    frozen_views: contextra_ports::FrozenViews,
 ) -> Result<()> {
     let floor_seq = storage.snapshot_registry.min_active_seqno();
     let mut key_map: BTreeMap<Bytes, Vec<(Bytes, u64, u64)>> = BTreeMap::new();
@@ -188,11 +298,14 @@ async fn build_and_commit_flush_sstable(
     )
     .await?;
 
-    if !time_index_bytes.is_empty() {
-        let ti_path = storage.config.path.join("time_index.bin");
-        let io = storage.config.vfs.clone().unwrap_or_default();
-        io.write_atomic(&ti_path, time_index_bytes).await?;
-    }
+    let artifacts = write_fused_artifacts(
+        storage,
+        cut_seq,
+        &time_index_bytes,
+        &actor_state_bytes,
+        &frozen_views,
+    )
+    .await?;
 
     let manifest_entries = vec![
         crate::manifest::ManifestEntry::Add {
@@ -203,6 +316,7 @@ async fn build_and_commit_flush_sstable(
         crate::manifest::ManifestEntry::FusedFlush {
             applied_seq: cut_seq,
             sst_files: vec![sst_path],
+            artifacts,
         },
     ];
 
@@ -229,7 +343,7 @@ async fn build_and_commit_flush_sstable(
         .spawner()
         .run_to_completion(commit.run())
         .await
-        .map_err(|e| ContextraError::Storage(format!("Flush commit task failed: {e}")))??;
+        .map_err(|e| ContextraError::Storage(format!("Flush commit task failed: {e}").into()))??;
 
     tracing::info!("Flushed memtable to SSTable: {} bytes", bytes_freed);
     Ok(())

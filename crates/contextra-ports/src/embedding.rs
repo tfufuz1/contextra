@@ -165,7 +165,7 @@ impl<T: EmbeddingProvider> TextEmbeddingEngine for T {
         Box::pin(async move {
             T::embed(self, text)
                 .await
-                .map_err(|e| crate::ContextraError::Internal(e.to_string()))
+                .map_err(|e| crate::ContextraError::Internal(e.to_string().into()))
         })
     }
 
@@ -176,7 +176,7 @@ impl<T: EmbeddingProvider> TextEmbeddingEngine for T {
         Box::pin(async move {
             T::embed_batch(self, texts)
                 .await
-                .map_err(|e| crate::ContextraError::Internal(e.to_string()))
+                .map_err(|e| crate::ContextraError::Internal(e.to_string().into()))
         })
     }
 }

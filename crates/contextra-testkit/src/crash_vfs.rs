@@ -237,6 +237,10 @@ impl Names {
                 self.files.insert(to.clone(), *ino);
             }
             NsOp::RenameDir { from, to } => {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "D-93/none-is-meaning: Pfad liegt nicht unter dem umbenannten Verzeichnis"
+                )]
                 let moved = |p: &Path| p.strip_prefix(from).ok().map(|rel| join_rel(to, rel));
                 self.dirs = std::mem::take(&mut self.dirs)
                     .into_iter()
@@ -553,7 +557,9 @@ impl State {
             let pick = usize::try_from(rng.below(candidates.len() as u64)).unwrap_or(0);
             if let Some(bytes) = candidates.get(pick).and_then(|i| data.get_mut(i)) {
                 let bit = rng.below(bytes.len() as u64 * 8);
-                if let Some(b) = usize::try_from(bit / 8).ok().and_then(|i| bytes.get_mut(i)) {
+                if let Some(b) =
+                    contextra_types::try_narrow::<_, usize>(bit / 8).and_then(|i| bytes.get_mut(i))
+                {
                     *b ^= 1 << (bit % 8);
                 }
             }
@@ -593,7 +599,8 @@ fn torn(inode: &Inode, sector: u64, rng: &mut XorShift) -> Vec<u8> {
                 } else {
                     budget -= len;
                 }
-                let prefix = usize::try_from(take).ok().and_then(|t| data.get(..t));
+                let prefix =
+                    contextra_types::try_narrow::<_, usize>(take).and_then(|t| data.get(..t));
                 if let (Ok(off), Some(prefix)) = (usize::try_from(*offset), prefix) {
                     // Offsets wurden beim Schreiben geprüft; ein leerer Abriss ändert nichts.
                     if !prefix.is_empty() && splice(&mut out, off, prefix).is_err() {
@@ -796,8 +803,7 @@ impl VfsFile for CrashFile {
             ));
         }
         let data = &s.inode(self.ino)?.volatile;
-        let tail = usize::try_from(offset)
-            .ok()
+        let tail = contextra_types::try_narrow::<_, usize>(offset)
             .and_then(|o| data.get(o..))
             .unwrap_or(&[]);
         let n = tail.len().min(buf.len());

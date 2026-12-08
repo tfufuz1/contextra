@@ -109,7 +109,7 @@ mod tests {
         );
         let long = "x".repeat(1_000);
         assert_eq!(
-            map(ContextraError::PolicyViolation(long)),
+            map(ContextraError::PolicyViolation(long.into())),
             GuiError::Rejected("x".repeat(MAX_DETAIL_CHARS))
         );
     }

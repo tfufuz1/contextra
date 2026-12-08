@@ -387,7 +387,7 @@ async fn prop_run_text_erasure(
     layer
         .on_gate(scope)
         .await
-        .map_err(|e| ContextraError::Internal(format!("{e:?}")))?;
+        .map_err(|e| ContextraError::Internal(format!("{e:?}").into()))?;
     let clock = SystemClock::new();
     let cancel = NoCancel;
     let budget = NoBudget;
@@ -408,7 +408,7 @@ async fn prop_run_text_erasure(
         let outcome = layer
             .purge(scope, &cx)
             .await
-            .map_err(|e| ContextraError::Internal(format!("{e:?}")))?;
+            .map_err(|e| ContextraError::Internal(format!("{e:?}").into()))?;
         if outcome.progress.cursor.is_none() {
             break;
         }

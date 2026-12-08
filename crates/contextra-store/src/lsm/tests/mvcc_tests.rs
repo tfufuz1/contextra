@@ -515,7 +515,6 @@ async fn test_commit_mutex_released_before_flusher_await() {
         memtable_size_limit: 1024 * 1024,
         max_ram_mb: 64,
         tx_timeout: Duration::from_secs(60),
-        group_commit_window_micros: 10_000, // 10ms window to force group commit
         compaction: CompactionConfig::default(),
         encryption_passphrase: None,
         ..Default::default()

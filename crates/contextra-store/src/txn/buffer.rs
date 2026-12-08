@@ -449,26 +449,31 @@ impl<T: Clone> TxBuffer<T> {
     {
         let op_bytes = op.estimated_bytes();
         let shard_idx = self.shard_idx(tx);
-        let shard_lock = self
-            .shards
-            .get(shard_idx)
-            .ok_or_else(|| ContextraError::Storage("Shard index out of bounds".to_string()))?;
+        let shard_lock = self.shards.get(shard_idx).ok_or_else(|| {
+            ContextraError::Storage("Shard index out of bounds".to_string().into())
+        })?;
         let mut shard = shard_lock.write();
 
         let curr_tx_bytes = *shard.staged_bytes.entry(tx).or_insert(0);
         if curr_tx_bytes + op_bytes > self.config.max_tx_staged_bytes {
-            return Err(ContextraError::Storage(format!(
-                "Transaction {tx} staging budget exceeded: {} + {op_bytes} > {}",
-                curr_tx_bytes, self.config.max_tx_staged_bytes
-            )));
+            return Err(ContextraError::Storage(
+                format!(
+                    "Transaction {tx} staging budget exceeded: {} + {op_bytes} > {}",
+                    curr_tx_bytes, self.config.max_tx_staged_bytes
+                )
+                .into(),
+            ));
         }
 
         let curr_global = self.global_staged_bytes.load(Ordering::Relaxed);
         if curr_global + op_bytes > self.config.max_total_staged_bytes {
-            return Err(ContextraError::Storage(format!(
-                "Global staging budget exceeded: {curr_global} + {op_bytes} > {}",
-                self.config.max_total_staged_bytes
-            )));
+            return Err(ContextraError::Storage(
+                format!(
+                    "Global staging budget exceeded: {curr_global} + {op_bytes} > {}",
+                    self.config.max_total_staged_bytes
+                )
+                .into(),
+            ));
         }
 
         let max_ops = self.config.max_ops_per_tx;
@@ -479,10 +484,13 @@ impl<T: Clone> TxBuffer<T> {
             .or_insert_with(|| (Vec::with_capacity(16), now_nanos));
 
         if entry.0.len() >= max_ops {
-            return Err(ContextraError::Transaction(format!(
-                "Transaction {} exceeded max staging capacity ({} ops)",
-                tx, max_ops
-            )));
+            return Err(ContextraError::Transaction(
+                format!(
+                    "Transaction {} exceeded max staging capacity ({} ops)",
+                    tx, max_ops
+                )
+                .into(),
+            ));
         }
 
         entry.0.push(op);
@@ -501,26 +509,31 @@ impl<T: Clone> TxBuffer<T> {
         let total_op_bytes: usize = ops_vec.iter().map(|op| op.estimated_bytes()).sum();
 
         let shard_idx = self.shard_idx(tx);
-        let shard_lock = self
-            .shards
-            .get(shard_idx)
-            .ok_or_else(|| ContextraError::Storage("Shard index out of bounds".to_string()))?;
+        let shard_lock = self.shards.get(shard_idx).ok_or_else(|| {
+            ContextraError::Storage("Shard index out of bounds".to_string().into())
+        })?;
         let mut shard = shard_lock.write();
 
         let curr_tx_bytes = *shard.staged_bytes.entry(tx).or_insert(0);
         if curr_tx_bytes + total_op_bytes > self.config.max_tx_staged_bytes {
-            return Err(ContextraError::Storage(format!(
-                "Transaction {tx} staging budget exceeded: {} + {total_op_bytes} > {}",
-                curr_tx_bytes, self.config.max_tx_staged_bytes
-            )));
+            return Err(ContextraError::Storage(
+                format!(
+                    "Transaction {tx} staging budget exceeded: {} + {total_op_bytes} > {}",
+                    curr_tx_bytes, self.config.max_tx_staged_bytes
+                )
+                .into(),
+            ));
         }
 
         let curr_global = self.global_staged_bytes.load(Ordering::Relaxed);
         if curr_global + total_op_bytes > self.config.max_total_staged_bytes {
-            return Err(ContextraError::Storage(format!(
-                "Global staging budget exceeded: {curr_global} + {total_op_bytes} > {}",
-                self.config.max_total_staged_bytes
-            )));
+            return Err(ContextraError::Storage(
+                format!(
+                    "Global staging budget exceeded: {curr_global} + {total_op_bytes} > {}",
+                    self.config.max_total_staged_bytes
+                )
+                .into(),
+            ));
         }
 
         let max_ops = self.config.max_ops_per_tx;
@@ -531,10 +544,13 @@ impl<T: Clone> TxBuffer<T> {
             .or_insert_with(|| (Vec::new(), now_nanos));
 
         if entry.0.len() + ops_vec.len() > max_ops {
-            return Err(ContextraError::Transaction(format!(
-                "Transaction {} exceeded max staging capacity ({} ops)",
-                tx, max_ops
-            )));
+            return Err(ContextraError::Transaction(
+                format!(
+                    "Transaction {} exceeded max staging capacity ({} ops)",
+                    tx, max_ops
+                )
+                .into(),
+            ));
         }
 
         entry.0.extend(ops_vec);
@@ -554,10 +570,13 @@ impl<T: Clone> TxBuffer<T> {
             let shard = shard_lock.read();
             if let Some((ops, _)) = shard.ops.get(&tx) {
                 if ops.is_empty() {
-                    return Err(ContextraError::Transaction(format!(
-                        "Transaction {} was registered but has no pending operations",
-                        tx
-                    )));
+                    return Err(ContextraError::Transaction(
+                        format!(
+                            "Transaction {} was registered but has no pending operations",
+                            tx
+                        )
+                        .into(),
+                    ));
                 }
             }
         }

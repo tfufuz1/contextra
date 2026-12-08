@@ -696,14 +696,14 @@ async fn test_concurrent_two_session_rollback_race_stress_100_iterations() {
 
             // Verify checksum matches
             if storage_a.user_state_checksum() != checksum_a_base {
-                return Err(contextra_types::ContextraError::Internal(format!(
-                    "Alpha checksum mismatch in stress iteration {iter}"
-                )));
+                return Err(contextra_types::ContextraError::Internal(
+                    format!("Alpha checksum mismatch in stress iteration {iter}").into(),
+                ));
             }
             if storage_b.user_state_checksum() != checksum_b_base {
-                return Err(contextra_types::ContextraError::Internal(format!(
-                    "Beta checksum mismatch in stress iteration {iter}"
-                )));
+                return Err(contextra_types::ContextraError::Internal(
+                    format!("Beta checksum mismatch in stress iteration {iter}").into(),
+                ));
             }
 
             Ok::<(), contextra_types::ContextraError>(())
