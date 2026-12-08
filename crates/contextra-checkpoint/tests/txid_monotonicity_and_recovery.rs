@@ -182,10 +182,12 @@ async fn test_txid_monotonicity_across_process_restart() {
 }
 
 /// Test 2: Crash-recovery test.
-/// Counter metadata entry is missing or corrupted, but store contains existing checkpoints.
-/// Verifies that the highest existing TxId is reconstructed and next allocated TxId is strictly greater.
+/// Fehlt der Zähler, wird die höchste TxId aus den Checkpoints rekonstruiert.
+/// Ist der Zähler korrupt, lehnt das Öffnen fail-closed mit `Serialization` ab (ST-32):
+/// Der korrupte Wert kann eine vergebene TxId ohne Checkpoint verdecken, eine Rekonstruktion
+/// aus den Checkpoints allein könnte diese TxId daher ein zweites Mal vergeben.
 #[tokio::test]
-async fn test_crash_recovery_reconstructs_highest_txid_when_meta_missing_or_corrupt() {
+async fn test_crash_recovery_reconstructs_when_meta_missing_and_rejects_corrupt_meta() {
     let storage = Arc::new(MockPersistentStorage::new());
 
     // 1. Manually populate storage with existing checkpoints (simulating pre-crash store)
@@ -241,18 +243,13 @@ async fn test_crash_recovery_reconstructs_highest_txid_when_meta_missing_or_corr
         .lock()
         .insert(meta_key.to_vec(), b"corrupted json bytes {{{".to_vec());
 
-    let store_corrupt = PersistentCheckpointStore::open(storage.clone(), "ns_rec")
-        .await
-        .unwrap();
-
-    let corrupt_recovered_tx = store_corrupt.allocate_tx().await.unwrap();
-
-    assert!(
-        corrupt_recovered_tx.inner() > next_allocated.inner(),
-        "TxId after corrupt meta recovery ({}) must be strictly greater than previous TxId ({})",
-        corrupt_recovered_tx.inner(),
-        next_allocated.inner()
-    );
+    match PersistentCheckpointStore::open(storage.clone(), "ns_rec").await {
+        Err(ContextraError::Serialization(msg)) => {
+            assert!(msg.contains("corrupt checkpoint tx counter"), "Grund: {msg}");
+        }
+        Err(other) => panic!("erwartet Serialization, erhalten {other:?}"),
+        Ok(_) => panic!("korrupter TxId-Zähler darf nicht still rekonstruiert werden"),
+    }
 }
 
 /// Test 3: Consistency check failure on TxId collision / regression.
