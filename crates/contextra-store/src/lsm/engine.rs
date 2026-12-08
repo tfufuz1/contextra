@@ -9,17 +9,16 @@ use super::guard::LsmState;
 use super::ops::read;
 use crate::budget::BudgetLedger;
 use crate::compaction::{CompactionEngine, MergeOperator};
-use crate::sstable::{BlockCache, SstableReader};
+use crate::sstable::SstableReader;
 use crate::txn::{SnapshotGuard, SnapshotRegistry, TxBuffer};
 use crate::wal::mfw5::OpenReport;
-use crate::wal::KeyManager;
 use bytes::Bytes;
 use contextra_ports::{
     CommitApplier, CommitOutcome, CommitRequest, KvPair, ResourceTracker, StorageEngine,
 };
 use contextra_types::{CommitSeq, ContextraError, Result};
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tokio::sync::watch;
 
@@ -38,13 +37,11 @@ pub const STORE_CLOSED_MSG: &str = "Store ist geschlossen (close()); Schreibzugr
 // ANCHOR[contextra-store:LSM-ENG-001]
 pub struct LsmStorage {
     pub(super) config: LsmConfig,
-    pub(super) key_manager: Option<Arc<KeyManager>>,
     pub(super) state: Arc<crate::lsm::lock_order::OrderedRwLock<LsmState>>,
     /// SSTables stored separately for shared access with compaction engine.
     pub(super) sstables: Arc<crate::lsm::lock_order::OrderedRwLock<Vec<Arc<SstableReader>>>>,
     pub(super) tx_buffer: TxBuffer<(Vec<u8>, Vec<u8>)>,
     pub(super) budget: Arc<ResourceTracker>,
-    pub(super) block_cache: Arc<BlockCache>,
     pub(super) pipeline: Mfw5PipelineHandle,
     pub(super) open_report: OpenReport,
     pub snapshot_registry: Arc<SnapshotRegistry>,
@@ -55,26 +52,19 @@ pub struct LsmStorage {
     pub(super) manifest: Arc<crate::manifest::Manifest>,
     pub(super) flush_notify: Arc<tokio::sync::Notify>,
     pub(super) health: Arc<parking_lot::RwLock<StorageHealth>>,
-    /// Mutex to serialize flush executions and prevent duplicate SST races.
-    pub(super) flush_mutex: Arc<crate::lsm::lock_order::OrderedMutex<()>>,
-    /// Serializes durable manifest publication with the in-memory SSTable catalog swap.
-    pub(super) catalog_mutex: Arc<crate::lsm::lock_order::OrderedMutex<()>>,
-    /// Versiegelte MFW5-WAL-Segmente, die auf SST-Flush + Manifest-Checkpoint warten.
-    pub(super) sealed_wal_paths: Arc<tokio::sync::Mutex<Vec<PathBuf>>>,
-    /// Jüngster im Manifest verankerter `WalCheckpointV5`-Start `(min_replay_seg_id, anchor_tag)`.
-    pub(super) wal_anchor: Arc<parking_lot::Mutex<(u32, [u8; 16])>>,
     /// Verzeichnissperre, Task-Tracker und Abbruch-Token.
     pub(super) lifetime: super::lifetime::StoreLifetime,
     /// Fail-closed-Flag: ab `close()` lehnen alle Schreib-APIs ab.
     pub(super) closed: std::sync::atomic::AtomicBool,
     /// Ergebnis des ersten `close()`.
     pub(super) close_outcome: tokio::sync::OnceCell<bool>,
-    pub(super) segment_counter: Arc<AtomicU64>,
     pub(super) pressure_rx: tokio::sync::watch::Receiver<crate::system_pressure::SystemPressure>,
     pub(super) clock: Arc<parking_lot::RwLock<Arc<dyn contextra_ports::Clock>>>,
     pub(super) metrics_sink: Arc<parking_lot::RwLock<Arc<dyn contextra_ports::MetricsSink>>>,
     pub(super) erasure: Arc<crate::erasure::StoreErasureKernel>,
     pub(super) erasure_boot_report: crate::erasure::BootReport,
+    /// Geteilte Handles für Flush (manuell und Flush-Schleife, ST-18).
+    pub(super) flush_ctx: super::ops::compaction::FlushCtx,
 }
 
 impl Drop for LsmStorage {
@@ -392,8 +382,8 @@ impl LsmStorage {
 
     #[doc(hidden)]
     #[cfg(any(test, feature = "test-utils", feature = "test-hooks"))]
-    pub fn block_cache_for_test(&self) -> Arc<BlockCache> {
-        Arc::clone(&self.block_cache)
+    pub fn block_cache_for_test(&self) -> Arc<crate::sstable::BlockCache> {
+        Arc::clone(&self.flush_ctx.deps.block_cache)
     }
 
     #[doc(hidden)]

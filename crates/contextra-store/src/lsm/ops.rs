@@ -146,7 +146,7 @@ impl StorageEngine for LsmStorage {
     }
 
     fn flush<'a>(&'a self) -> BoxFuture<'a, Result<()>> {
-        Box::pin(compaction::flush(self))
+        Box::pin(compaction::flush(&self.flush_ctx))
     }
 
     fn stats<'a>(&'a self) -> BoxFuture<'a, Result<contextra_ports::StorageStats>> {

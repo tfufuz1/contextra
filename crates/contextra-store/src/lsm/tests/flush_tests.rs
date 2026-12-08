@@ -116,8 +116,8 @@ async fn test_pin_unpin_checkpoint_prevents_gc() {
     let engine = CompactionEngine::new(
         config.compaction.clone(),
         storage.snapshot_registry.clone(),
-        storage.block_cache.clone(),
-        storage.key_manager.clone(),
+        storage.flush_ctx.deps.block_cache.clone(),
+        storage.flush_ctx.deps.key_manager.clone(),
         Arc::clone(&storage.budget),
         Some(Arc::clone(&storage.manifest)),
     );
@@ -222,7 +222,11 @@ async fn test_flush_phase3_failure_retains_immutable_memtable_and_data() {
     let initial_budget_used = storage.budget.memory_used();
 
     let seq = storage.last_applied_seq();
-    let count = storage.segment_counter.load(Ordering::Relaxed);
+    let count = storage
+        .flush_ctx
+        .deps
+        .segment_counter
+        .load(Ordering::Relaxed);
     let sst_path = tmp
         .path()
         .join(format!("sst-{:020}-{:06}.sst", seq, count % 1_000_000));

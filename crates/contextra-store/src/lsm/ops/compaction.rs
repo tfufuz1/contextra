@@ -2,7 +2,6 @@
 //!
 //! Verschmolzener Flush (`V4`, `I-12`, `F1.4` ENOSPC) über [`FlushBarrier`].
 
-use super::super::engine::LsmStorage;
 use super::super::guard::LsmState;
 use super::super::{MemTable, SstableBuilder, SstableReader};
 use crate::compaction::{retain_key_versions, OutputGuard};
@@ -37,9 +36,21 @@ fn is_enospc_io(io_err: &std::io::Error) -> bool {
     matches!(io_err.raw_os_error(), Some(28) | Some(112))
 }
 
+/// Alles, was ein Flush braucht, als Bündel geteilter Handles (ST-18).
+///
+/// `LsmStorage` ist kein `Arc`; ein Hintergrund-Task kann ihn daher nicht halten. Der Kontext
+/// besteht nur aus `Arc`s bzw. klonbaren Handles, die der Store ohnehin teilt, und kann so
+/// ohne Lebensdauer-Zyklus an die Flush-Schleife gegeben werden.
+#[derive(Clone)]
+pub(crate) struct FlushCtx {
+    pub(crate) deps: crate::erasure::purge_lsm::StoreDeps,
+    pub(crate) erasure: Arc<crate::erasure::StoreErasureKernel>,
+}
+
 /// Führt eine `FlushBarrier` durch WAL-Writer -> Applier aus und schreibt die eingefrorene
 /// MemTable atomar als SSTable samt `WalCheckpointV5` und `FusedFlush` (`V4`, `I-12`).
-pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
+pub(crate) async fn flush(ctx: &FlushCtx) -> Result<()> {
+    let storage = &ctx.deps;
     crate::lsm::lock_order::operation(async move {
         storage.pipeline.ensure_unpoisoned()?;
         let flush_lock = Arc::clone(&storage.flush_mutex).lock_owned().await;
@@ -77,7 +88,7 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
 
         if to_flush.is_empty() {
             let artifacts = write_fused_artifacts(
-                storage,
+                ctx,
                 cut_seq,
                 &time_index_bytes,
                 &actor_state_bytes,
@@ -94,19 +105,19 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
                 },
             ];
             storage.manifest.append_batch(&manifest_entries).await?;
-            cleanup_sealed_wals(&storage.sealed_wal_paths, storage.erasure.pending_ref()).await;
+            cleanup_sealed_wals(&storage.sealed_wal_paths, ctx.erasure.pending_ref()).await;
             return Ok(());
         }
 
         let count = storage.segment_counter.fetch_add(1, Ordering::Relaxed);
-        let sst_path = storage.config.path.join(format!(
+        let sst_path = storage.data_dir.join(format!(
             "sst-{:020}-{:06}.sst",
             cut_seq.as_u64(),
             count % 1_000_000
         ));
 
         let phase3_res: Result<()> = build_and_commit_flush_sstable(
-            storage,
+            ctx,
             flush_lock,
             to_flush,
             sst_path,
@@ -134,26 +145,27 @@ pub(super) async fn flush(storage: &LsmStorage) -> Result<()> {
 }
 
 async fn write_fused_artifacts(
-    storage: &LsmStorage,
+    ctx: &FlushCtx,
     cut_seq: CommitSeq,
     time_index_bytes: &[u8],
     actor_state_bytes: &[u8],
     frozen_views: &contextra_ports::FrozenViews,
 ) -> Result<crate::manifest::FusedFlushArtifacts> {
-    let io = storage.config.env.io.clone();
+    let storage = &ctx.deps;
+    let io = storage.io.clone();
     let seq_val = cut_seq.as_u64();
     let mut artifacts = crate::manifest::FusedFlushArtifacts::default();
 
     if !time_index_bytes.is_empty() {
         let name = format!("time_index-{seq_val:020}.bin");
-        io.write_atomic(&storage.config.path.join(&name), time_index_bytes.to_vec())
+        io.write_atomic(&storage.data_dir.join(&name), time_index_bytes.to_vec())
             .await?;
         artifacts.time_index_file = Some(name);
     }
 
     if !actor_state_bytes.is_empty() {
         let name = format!("actor_state-{seq_val:020}.bin");
-        io.write_atomic(&storage.config.path.join(&name), actor_state_bytes.to_vec())
+        io.write_atomic(&storage.data_dir.join(&name), actor_state_bytes.to_vec())
             .await?;
         artifacts.actor_state_file = Some(name);
     }
@@ -161,7 +173,7 @@ async fn write_fused_artifacts(
     if !frozen_views.collections.is_empty() {
         let vis_bytes = crate::vis_table::encode_vis_table_snapshot(&frozen_views.collections)?;
         let vis_name = format!("vis_table-{seq_val:020}.bin");
-        io.write_atomic(&storage.config.path.join(&vis_name), vis_bytes)
+        io.write_atomic(&storage.data_dir.join(&vis_name), vis_bytes)
             .await?;
         artifacts.vis_table_file = Some(vis_name);
 
@@ -185,7 +197,7 @@ async fn write_fused_artifacts(
                     col.col.as_u32(),
                     col.gen.as_u64()
                 );
-                io.write_atomic(&storage.config.path.join(&name), bytes)
+                io.write_atomic(&storage.data_dir.join(&name), bytes)
                     .await?;
                 artifacts.vector_segments.push(name);
             }
@@ -206,7 +218,7 @@ async fn write_fused_artifacts(
                     col.col.as_u32(),
                     col.gen.as_u64()
                 );
-                io.write_atomic(&storage.config.path.join(&name), bytes)
+                io.write_atomic(&storage.data_dir.join(&name), bytes)
                     .await?;
                 artifacts.text_segments.push(name);
             }
@@ -218,7 +230,7 @@ async fn write_fused_artifacts(
                     col.col.as_u32(),
                     col.gen.as_u64()
                 );
-                io.write_atomic(&storage.config.path.join(&name), hnsw_bytes.to_vec())
+                io.write_atomic(&storage.data_dir.join(&name), hnsw_bytes.to_vec())
                     .await?;
                 artifacts.hnsw_snapshot = Some((covered, name));
             }
@@ -230,7 +242,7 @@ async fn write_fused_artifacts(
 
 #[allow(clippy::too_many_arguments)]
 async fn build_and_commit_flush_sstable(
-    storage: &LsmStorage,
+    ctx: &FlushCtx,
     flush_lock: crate::lsm::lock_order::Ranked<OwnedMutexGuard<()>>,
     to_flush: Vec<Arc<MemTable>>,
     sst_path: PathBuf,
@@ -240,6 +252,7 @@ async fn build_and_commit_flush_sstable(
     actor_state_bytes: Vec<u8>,
     frozen_views: contextra_ports::FrozenViews,
 ) -> Result<()> {
+    let storage = &ctx.deps;
     let floor_seq = storage.snapshot_registry.min_active_seqno();
     let mut key_map: BTreeMap<Bytes, Vec<(Bytes, u64, u64)>> = BTreeMap::new();
     for mt in &to_flush {
@@ -248,22 +261,21 @@ async fn build_and_commit_flush_sstable(
         }
     }
 
-    let output_guard =
-        OutputGuard::new(Arc::clone(&storage.compaction_engine.vfs), sst_path.clone());
+    let output_guard = OutputGuard::new(Arc::clone(storage.io.vfs()), sst_path.clone());
 
     let mut builder = SstableBuilder::create_with_vfs(
         &sst_path,
         storage.key_manager.clone(),
-        Arc::clone(&storage.compaction_engine.vfs),
+        Arc::clone(storage.io.vfs()),
     )
     .await?
     .with_max_seq_override(cut_seq.as_u64());
 
-    let gate = storage.erasure.gate_ref();
+    let gate = ctx.erasure.gate_ref();
     let filter_opt = if gate.is_active() {
         Some(crate::erasure::purge_lsm::build_filter(
             gate,
-            &storage.erasure.collapse_snapshot(),
+            &ctx.erasure.collapse_snapshot(),
         ))
     } else {
         None
@@ -297,12 +309,12 @@ async fn build_and_commit_flush_sstable(
         &sst_path,
         Arc::clone(&storage.block_cache),
         storage.key_manager.clone(),
-        Arc::clone(&storage.compaction_engine.vfs),
+        Arc::clone(storage.io.vfs()),
     )
     .await?;
 
     let artifacts = write_fused_artifacts(
-        storage,
+        ctx,
         cut_seq,
         &time_index_bytes,
         &actor_state_bytes,
@@ -335,15 +347,14 @@ async fn build_and_commit_flush_sstable(
         sealed_wal_paths: Arc::clone(&storage.sealed_wal_paths),
         wal_anchor: Arc::clone(&storage.wal_anchor),
         wal_anchor_next: (wal_checkpoint.min_replay_seg_id, wal_checkpoint.anchor_tag),
-        pending_delete: Arc::clone(storage.erasure.pending_ref()),
+        pending_delete: Arc::clone(ctx.erasure.pending_ref()),
         budget: Arc::clone(&storage.budget),
         budget_ledger: Arc::clone(storage.pipeline.budget()),
         to_flush,
     };
 
     let bytes_freed = storage
-        .lifetime
-        .spawner()
+        .spawner
         .run_to_completion(commit.run())
         .await
         .map_err(|e| ContextraError::Storage(format!("Flush commit task failed: {e}").into()))??;

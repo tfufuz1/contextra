@@ -880,7 +880,7 @@ impl LsmStorage {
             wal_checkpoint_v5.map_or([0u8; 16], |cp| cp.anchor_tag),
         )));
 
-        erasure.attach_deps(crate::erasure::purge_lsm::StoreDeps {
+        let store_deps = crate::erasure::purge_lsm::StoreDeps {
             data_dir: config.path.clone(),
             io: store_io.clone(),
             key_manager: key_manager.clone(),
@@ -898,16 +898,19 @@ impl LsmStorage {
             segment_counter: Arc::clone(&segment_counter),
             quarantine_retention: config.quarantine_retention,
             spawner: lifetime.spawner(),
-        });
+        };
+        erasure.attach_deps(store_deps.clone());
+        let flush_ctx = super::ops::compaction::FlushCtx {
+            deps: store_deps,
+            erasure: Arc::clone(&erasure),
+        };
 
         let storage = Self {
             config,
-            key_manager,
             state,
             sstables,
             tx_buffer,
             budget: resource_tracker,
-            block_cache,
             pipeline,
             open_report,
             snapshot_registry,
@@ -916,19 +919,15 @@ impl LsmStorage {
             manifest,
             flush_notify,
             health,
-            flush_mutex,
-            catalog_mutex,
-            sealed_wal_paths,
-            wal_anchor,
             lifetime,
             closed: std::sync::atomic::AtomicBool::new(false),
             close_outcome: tokio::sync::OnceCell::new(),
-            segment_counter,
             pressure_rx,
             clock: clock_lock,
             metrics_sink: metrics_sink_container,
             erasure,
             erasure_boot_report,
+            flush_ctx,
         };
 
         storage
